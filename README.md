@@ -41,7 +41,7 @@ support, lifecycle hooks, events, source-level debugging and the IDE remain
 unfinished.
 
 - **Work currently being done:**
-  - Extensive refactoring of compiler-logic.
+  - Extensive refactoring of internal compiler-logic.
   - New commits may not happen before christmas.
 
 
