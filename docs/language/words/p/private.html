@@ -9,14 +9,7 @@
     <p class="lede">Limits a module member to its declaring module or class.</p>
     <h2>Syntax</h2>
 <pre><code>Private name As type
-Private Const name As type = constantExpression
-Private Type name
-Private Enum name
-Private Event name([parameters])
-Private Sub name([parameters])
-Private Function name([parameters]) As type
-Private Property Get | Let | Set name([parameters])
-Private Declare Sub | Function name Lib "library" ([parameters])</code></pre><dl><dt><code>name</code></dt><dd>The identifier being declared.</dd><dt><code>type</code></dt><dd>The explicit datatype of the declared value or result.</dd><dt><code>constantExpression</code></dt><dd>The compile-time value of the constant.</dd><dt><code>parameters</code></dt><dd>Comma-separated parameter declarations.</dd><dt><code>library</code></dt><dd>The native library supplying the external procedure.</dd></dl></section><section id="details"><h2>Details</h2>
+Private Const | Type | Enum | Event | Sub | Function | Property | Declare declaration</code></pre><dl><dt><code>name</code></dt><dd>The variable being declared.</dd><dt><code>type</code></dt><dd>The explicit datatype of the variable.</dd><dt><code>Const | Type | Enum | Event | Sub | Function | Property | Declare</code></dt><dd>The kind of declaration being given this visibility. Write exactly one of these keywords.</dd><dt><code>declaration</code></dt><dd>The rest of that declaration, written as described on the page for its keyword.</dd></dl></section><section id="details"><h2>Details</h2>
     <p>Private members cannot be referenced from unrelated modules.</p>
 
 
