@@ -137,6 +137,54 @@ and shared-state rules are in the development plan's concurrency requirement.
   measured a 9.63% reduction with two workers. Successive self-builds and the
   shared conformance corpus pass; commands, evidence and limits are in Progress.md.
 
+## Align the compiler with the language definition
+
+The language is defined by [`../lang-doc/UBE-language.md`](../lang-doc/UBE-language.md)
+since 2026-11-30: Visual Basic 6 plus the owner's additions. The items below
+bring the compiler, the bootstrap and their own sources in line with it. They
+are ordered so that each can be finished, verified and pushed by itself. Items
+further down in this file that rest on the earlier specification are superseded
+where they disagree with this section.
+
+- [ ] **VB6 source headers.** Accept a source file that starts the way VB6
+  writes it (`Attribute VB_Name = "…"`, and `VERSION 1.0 CLASS` for a class)
+  with no `UBE SOURCE` line. Then convert this repository's own sources and
+  remove the `UBE SOURCE` header from the compiler and the bootstrap.
+- [ ] **VB6 names and declarations.** Type-declaration characters on names
+  (`Dim s$`, `Mid$`), and `Const MAX = 10` without `As`. `Option Explicit` stays
+  always on.
+- [ ] **Remove the forms that are not VB6** from the compiler and from its own
+  source: declaration initializers (`Dim x As T = value`, 68 uses in the
+  compiler and UBECore), `IsNot`, `Exit Loop`, `Exit While`, and yes/no library
+  results typed `Long` instead of `Boolean`.
+- [ ] **The VB6 statements still missing**: `Select Case`, `With`, `Property`
+  procedures, `Enum`, `Optional` and `ParamArray`, `ReDim` and `Erase` as
+  statements, `Declare` with `ByVal` at the call site, `GoSub`/`Return`,
+  `On … GoTo`, the numbered-file statements.
+- [ ] **VB6 values**: `Date` as a day count, `Currency`, `Variant` in full,
+  fixed-length `String`, default properties, late binding on `Object`, VB6's
+  implicit conversions and arithmetic result types.
+- [ ] **VB6 strings.** A `String` that can be changed in place (`Mid(...) =`)
+  and that VB6 code can measure and index as VB6 does. Needs a design note
+  first, because the runtime stores text as UTF-8 today.
+- [ ] **VB6 object lifetime.** `Class_Terminate` runs as soon as the last
+  reference is gone; objects that only refer to each other are still cleaned
+  up. Needs a design note first, because the runtime has a tracing collector
+  today.
+- [ ] **Design, with the owner, then build**: self-referencing types,
+  extensible native types, inline assembly.
+
+Carried over from the clean-up, to finish alongside:
+
+- [ ] Name the diagnostic numbers in the modules that do not report through
+  `Reject`. The survey is summarized in `Progress.md`.
+- [ ] The three gates that fail from unfinished earlier work
+  (`debug-capability`, `concurrent-compilation`, `support-install-check`).
+
+A constraint to keep in mind: the bootstrap accepts at most 262,144 tokens per
+project and the compiler is close to that. Either the limit is raised in the
+bootstrap or the compiler source has to stay within it as features are added.
+
 ## Complete language and product support
 
 - [ ] Make the native runtime part of UBECore, as the owner decided on

@@ -1,5 +1,10 @@
 # UBE project, project-group, and resource files
 
+> **Replaced on 2026-11-30.** The language is defined by [UBE-language.md](UBE-language.md).
+> This file was written earlier and was found unreliable in the
+> [specification audit](../project-docs/Specification-Audit.md). The `.UBE`, `.UBG` and `.UBR` project files are the owner's and are what the compiler reads today. The mandatory `UBE SOURCE` source header and the `.UBL` format described here are not part of UBE.
+> It is kept until what is still useful in it has been moved elsewhere.
+
 **Status:** normative project format for UBE 1.0
 
 UBE uses distinct extensions for source, build manifests, and binary resources.

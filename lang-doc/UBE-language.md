@@ -13,9 +13,9 @@ disagree with it.**
 
 ## 1. What UBE is
 
-UBE is Visual Basic 6, compiled to native 64-bit code, with five additions:
+UBE is Visual Basic 6, compiled to native 64-bit code, with six additions:
 self-referencing types, multithreading, what it needs to compile itself, silent
-errors, and extensible native types.
+errors, extensible native types, and inline assembly.
 
 The owner also pointed to the list he wrote in the root `README.md` under
 "How is UBE different from VB6?" as his own, on 2026-11-30: "I think the most
@@ -160,6 +160,24 @@ Every variable must be declared; `Option Explicit` cannot be switched off.
 Types are checked. Conversions between types are VB6's: a number assigned to a
 `String` becomes text, text assigned to a number is converted, and so on.
 
+### 3.7 Inline assembly
+
+Owner, 2026-11-30: "I just remember: Inline assembly too, obviously :)"
+
+A procedure may contain machine instructions written as assembly text:
+
+```vb
+Asm
+    ' assembly instructions
+End Asm
+```
+
+The text between `Asm` and `End Asm` is not UBE source and is not parsed as
+such. **Not designed yet:** which assembly dialect is accepted on each target,
+how the block reads and writes UBE variables, and what a block may not do.
+Assembly is by nature specific to one processor, so code that uses it is not
+portable. Nothing implements it today.
+
 ## 4. Differences that follow from being 64-bit and native
 
 - The compiler understands only the essential building blocks. Everything else,
@@ -207,9 +225,13 @@ Not part of UBE, because they are not VB6 and are not among the owner's
 additions: `Interface … End Interface`, `AndAlso`, `OrElse`, `IsNot`,
 `Exit Loop`, `Exit While`, `Dim x As T = value`, variable hooks (`On Get`,
 `On Set`), `Module_Initialize`, a start-up form that loads before `Main`,
-`Export`, `Inline`, `ForceInline`, the `Default` keyword, `Asm`, `Bytecode`,
+`Export`, `Inline`, `ForceInline`, the `Default` keyword, `Bytecode`,
 `Adaptive`, `IntPtr`, `UIntPtr`, `Enum … As`, the `UBE SOURCE` file header,
 `.UBL` files, and comparing whole `Type` values with `=`.
+
+`Bytecode` was the owner's own idea and he withdrew it on 2026-11-30: "It is
+not Basic, not in any meaningful way. People who want to play with that, can do
+it manually with advanced coding."
 
 Some of these are implemented in the compiler or used by its source today
 (`IsNot`, `Exit Loop`, `Dim x As T = value`, the `UBE SOURCE` header). They are
@@ -230,6 +252,7 @@ Kept short. Each needs one answer from the owner.
 
 1. **The design of self-referencing types** (section 3.1).
 2. **The design of extensible native types** (section 3.5).
+3. **The design of inline assembly** (section 3.7).
 
 Details of the error rules that follow VB6 unless the owner says otherwise:
 when `Err` is cleared, the members of `Err`, `Resume`, and the `Error`

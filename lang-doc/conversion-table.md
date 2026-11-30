@@ -1,5 +1,10 @@
 # UBE 1.0 conversion table
 
+> **Replaced on 2026-11-30.** The language is defined by [UBE-language.md](UBE-language.md).
+> This file was written earlier and was found unreliable in the
+> [specification audit](../project-docs/Specification-Audit.md). Conversions in UBE are Visual Basic 6's. Where this table differs from VB6, VB6 applies.
+> It is kept until what is still useful in it has been moved elsewhere.
+
 **Status:** normative UBE 1.0 contract
 **Applies to:** implicit assignment, argument, return, constant, and operator-required scalar conversion
 

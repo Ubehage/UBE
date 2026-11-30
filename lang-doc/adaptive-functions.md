@@ -1,5 +1,10 @@
 # Adaptive String-result functions
 
+> **Replaced on 2026-11-30.** The language is defined by [UBE-language.md](UBE-language.md).
+> This file was written earlier and was found unreliable in the
+> [specification audit](../project-docs/Specification-Audit.md). Adaptive functions are not part of UBE.
+> It is kept until what is still useful in it has been moved elsewhere.
+
 **Status:** owner-proposed language addition, 2026-11-10; declaration syntax
 and detailed context rules pending reconciliation with the normative grammar.
 No compiler support is claimed.

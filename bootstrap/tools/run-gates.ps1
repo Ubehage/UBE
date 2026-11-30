@@ -43,6 +43,11 @@ $supplied = @{ CompilerExe = $CompilerExe; BootstrapExe = $BootstrapExe; SeedExe
 $scripts = foreach ($folder in 'bootstrap\tests', 'compiler\tests', 'runtime\tests', 'std-lib\tests') {
     Get-ChildItem -LiteralPath (Join-Path $root $folder) -Recurse -Filter *.ps1
 }
+# Many gates start VB6, which sometimes opens a harmless message box and waits. The
+# watcher closes that box; it ends by itself when this script ends.
+$watcher = Join-Path $PSScriptRoot 'dismiss-vb6-message.ps1'
+$null = Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "' + $watcher + '" -ParentId ' + $PID)
+
 $failed = 0
 $number = 0
 foreach ($script in ($scripts | Sort-Object FullName)) {

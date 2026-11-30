@@ -163,6 +163,7 @@ statement           = local-declaration
                     | event-statement
                     | file-statement
                     | thread-statement
+                    | assembly-block
                     | "Stop"
                     | "End" ;
 
@@ -256,6 +257,12 @@ output-item         = expression | "Spc", "(", expression, ")" | "Tab", [ "(", e
 (* UBE additions for multithreading; see ../UBE-language.md section 3.2. *)
 thread-statement    = "CallNew", value-expression
                     | "SyncLock", expression, end-of-line, block, "End", "SyncLock" ;
+
+
+(* UBE addition: inline assembly; see ../UBE-language.md section 3.7. The lines
+   between the two markers are assembly text, not UBE source: they are taken as
+   they stand, up to the first line that consists of "End Asm". *)
+assembly-block      = "Asm", NEWLINE, { ASSEMBLY_LINE, NEWLINE }, "End", "Asm" ;
 
 
 (* ---------- Expressions ---------- *)

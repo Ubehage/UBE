@@ -1,5 +1,10 @@
 # UBE 1.0 expanded language definition
 
+> **Replaced on 2026-11-30.** The language is defined by [UBE-language.md](UBE-language.md).
+> This file was written earlier and was found unreliable in the
+> [specification audit](../project-docs/Specification-Audit.md). It calls itself approved and frozen without a record of what was approved. Nothing in it is authoritative.
+> It is kept until what is still useful in it has been moved elsewhere.
+
 **Status:** approved and frozen UBE 1.0 target; not yet fully implemented
 
 This document consolidates the owner-confirmed language and architecture

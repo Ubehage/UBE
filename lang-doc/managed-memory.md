@@ -1,5 +1,10 @@
 # UBE 1.0 managed-memory contract
 
+> **Replaced on 2026-11-30.** The language is defined by [UBE-language.md](UBE-language.md).
+> This file was written earlier and was found unreliable in the
+> [specification audit](../project-docs/Specification-Audit.md). Memory in UBE behaves as in Visual Basic 6, with cycles cleaned up as well (`UBE-language.md` section 7). This file describes one runtime design, not the language.
+> It is kept until what is still useful in it has been moved elsewhere.
+
 **Status:** normative UBE 1.0 contract
 
 UBE has automatic, cycle-safe, precise tracing garbage collection. The

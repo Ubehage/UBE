@@ -21,7 +21,23 @@ records that now live in these files:
 | Concurrent compilation | `CONCURRENCY.md` |
 | Runnable compiler, self-hosting, native lowering and all earlier bootstrap gates | `../bootstrap/RECORDS.md` |
 
-## Active task: code clean-up — started 2026-11-30
+## Active task: align the compiler with the language definition
+
+Started 2026-11-30. The language is defined by `../lang-doc/UBE-language.md`
+(Visual Basic 6 plus the owner's additions). The ordered work list is the
+section "Align the compiler with the language definition" in `Roadmap.md`.
+
+**Current item: VB6 source headers.** Not started. The first thing to find out
+is where the `UBE SOURCE` line is required: the parser rejects a file without it
+(`SourceParser.ParseEnvelope`, reason `InvalidSourceHeader`), the bootstrap has
+its own check, and test scripts generate sources with it.
+
+Standing arrangement with the owner: at each completed step, update the project
+status in the root `README.md`, commit and push.
+
+The clean-up task below is paused where its last section says.
+
+## Earlier task: code clean-up — started 2026-11-30
 
 The owner approved refactoring (not rewriting) the compiler and UBECore: named
 constants in place of bare numbers, then readability, with behavior unchanged.
@@ -228,9 +244,15 @@ Named so far (2026-11-30), about 400 sites: `SourceScanner`, `SourceParser`,
 `DeclarationBinder`, `ExpressionBinder`, `PrimitiveRoles`, `NativePlanning`,
 `AggregateLayout`, `ManagedSupport`, `ConditionalExpressions`,
 `ConditionalSource`. These are all the modules that report through `Reject`.
-The seed and the self-built compiler build these sources. The rebuild check,
-the conformance check and the full gate run on this state were started and
-their result is not recorded here yet.
+Verified on 2026-11-30 with a compiler built from these sources by the seed and
+then by itself: `rebuild-check.ps1` passes (LLVM SHA256
+`95671CA61CB9AFA56E4566872FEDB72A2D3B43860346764E35D512C5D425E88E`);
+conformance passes 1012 assertions; `run-gates.ps1` gives 116 passed, 3 failed,
+26 skipped. The three failures are the known ones (`debug-capability`,
+`concurrent-compilation`, `support-install-check`). `host-ide` passed in this
+run. Its earlier timeouts have a more likely cause than the locked workstation
+first suspected: the owner reported that VB6 sometimes starts with a
+"VB 6 Resource Editor" message box that blocks it until closed (see `../VB6.md`).
 
 Still to name: the modules that report through `Failure`,
 `FailureCode`/`FailureReason`, `Stage`, `Mode` or `Operation` values instead of

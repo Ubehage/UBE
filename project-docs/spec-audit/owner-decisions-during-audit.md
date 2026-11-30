@@ -34,3 +34,11 @@ Earlier the same day:
 9. The README list is the owner's:
    "I think the most profound changes to Visual Basic that I introuced, it listed in the Readme under differences from VB6:" followed by the five README entries: a minimal compiler core; extensible native types; modern compilation (LLVM); strict declarations, friendly conversions; a different approach to runtime errors.
    -> Extensible native types is an owner addition (design open). The README list is quoted in `lang-doc/UBE-language.md` section 1 as the authority.
+
+10. Inline assembly:
+   "I just remember: Inline assembly too, obviously :)"
+   -> Owner addition. `Asm ... End Asm` is in `lang-doc/UBE-language.md` section 3.7; design open. `Bytecode` stays out.
+
+11. Bytecode:
+   "I'm not sure about bytecode. It was my idea, but I have tried using it in other languages since. It is not Basic, not in any meaningful way. People who want to play with that, can do it manually with advanced coding."
+   -> Withdrawn by the owner. `Bytecode` is not part of UBE.

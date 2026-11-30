@@ -1,5 +1,10 @@
 # UBE core language specification
 
+> **Replaced on 2026-11-30.** The language is defined by [UBE-language.md](UBE-language.md).
+> This file was written earlier and was found unreliable in the
+> [specification audit](../project-docs/Specification-Audit.md). It mixes Visual Basic 6 rules with many rules that are not the owner's, and with compiler internals. Nothing in it is authoritative.
+> It is kept until what is still useful in it has been moved elsewhere.
+
 **Target version:** 1.0  
 **Status:** frozen UBE 1.0 core language contract; implementation pending  
 **Grammar:** [`grammar/ube.ebnf`](grammar/ube.ebnf)

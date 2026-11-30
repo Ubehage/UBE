@@ -39,6 +39,10 @@ Write-Output 'STEP: build the seed with VB6'
 $project = Join-Path $root 'bootstrap\UBE-Bootstrap.vbp'
 $log = Join-Path $seedDirectory 'vb6-build.log'
 $arguments = '/make "' + $project + '" /out "' + $log + '" /outdir "' + $seedDirectory + '"'
+# VB6 sometimes opens a harmless message box at start-up and waits. The watcher closes
+# that box; it ends by itself when this script ends.
+$watcher = Join-Path $PSScriptRoot 'dismiss-vb6-message.ps1'
+$null = Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "' + $watcher + '" -ParentId ' + $PID)
 $process = Start-Process -FilePath $VB6 -ArgumentList $arguments -Wait -PassThru
 if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log }
 $seed = Join-Path $seedDirectory 'UBE-Bootstrap.exe'

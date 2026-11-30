@@ -1,5 +1,10 @@
 # UBE 1.0 threading and memory model
 
+> **Replaced on 2026-11-30.** The language is defined by [UBE-language.md](UBE-language.md).
+> This file was written earlier and was found unreliable in the
+> [specification audit](../project-docs/Specification-Audit.md). Multithreading is stated in `UBE-language.md` section 3.2. This file is mostly runtime design; treat it as implementation notes for the runtime that exists.
+> It is kept until what is still useful in it has been moved elsewhere.
+
 **Status:** normative UBE 1.0 contract
 
 This contract supplements the source forms and lifecycle rules in

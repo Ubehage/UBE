@@ -1,5 +1,10 @@
 # UBE 1.0 language-closure audit
 
+> **Replaced on 2026-11-30.** The language is defined by [UBE-language.md](UBE-language.md).
+> This file was written earlier and was found unreliable in the
+> [specification audit](../project-docs/Specification-Audit.md). The decisions it records as closed were not traceable to the owner.
+> It is kept until what is still useful in it has been moved elsewhere.
+
 **Status:** historical language-closure record; current gaps and implementation evidence remain active
 **Purpose:** preserve the decisions and proof work used to freeze the UBE 1.0
 language specification and EBNF

@@ -1,5 +1,10 @@
 # UBE 1.0 foreign-library ABI contract
 
+> **Replaced on 2026-11-30.** The language is defined by [UBE-language.md](UBE-language.md).
+> This file was written earlier and was found unreliable in the
+> [specification audit](../project-docs/Specification-Audit.md). Calling external libraries follows Visual Basic 6's `Declare`. The export design in this file is not part of UBE.
+> It is kept until what is still useful in it has been moved elsewhere.
+
 **Status:** normative UBE 1.0 contract
 
 `Public Export` produces a target-specific shared-library symbol plus

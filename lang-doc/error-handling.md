@@ -1,5 +1,10 @@
 # UBE failure and continuation contract
 
+> **Replaced on 2026-11-30.** The language is defined by [UBE-language.md](UBE-language.md).
+> This file was written earlier and was found unreliable in the
+> [specification audit](../project-docs/Specification-Audit.md). The error model is now stated in `UBE-language.md` section 3.4 in the owner's words. This file agrees with it in outline; its details are not authoritative.
+> It is kept until what is still useful in it has been moved elsewhere.
+
 **Status:** owner-approved core behavior, 2026-11-10, with the If correction of
 2026-11-28. If/ElseIf default continuation is qualified at O0/O2 through both
 compiler paths; explicit Resume syntax remains outside the implemented subset.

@@ -20,3 +20,27 @@ VB6[.EXE] [{/run | /r}] | [/runexit] | [{/make | /m}] projectname] [/out filenam
 | /mdi or /sdi | Changes the Visual Basic environment to either Single Document Interface (SDI) or Multiple Document Interface (MDI) mode. Visual Basic remains in this mode until you change it. |
 
 You may use a group name in place of projectname in any of the above switches.
+## Known start-up problem
+
+VB6 sometimes shows a message box with the text `Method '~' of object '~' failed`
+when it starts. The title names whichever part of VB6 was loading: seen so far are
+"VB 6 Resource Editor", "Visual Component Manager" and "Data View". The message
+means nothing for the build, but VB6 does not continue until someone closes it.
+
+It appears at random and has done so since Windows 7. Clearing "Load on Startup"
+for every entry in the Add-In Manager makes it rarer but does not stop it, because
+"Data View" is not an add-in.
+
+A script that starts `VB6.EXE` would otherwise wait for the box and report a
+timeout. `bootstrap/tools/dismiss-vb6-message.ps1` closes it: it watches for a
+dialog box of a `VB6` process that shows exactly that text and closes only that.
+`run-gates.ps1` and `build-from-vb6.ps1` start the watcher themselves. When
+running a single VB6 gate by hand, either start the watcher first or close the box
+yourself:
+
+```powershell
+Start-Process powershell -WindowStyle Hidden -ArgumentList "-NoProfile -File bootstrap/tools/dismiss-vb6-message.ps1 -ParentId $PID"
+```
+
+While the watcher runs it also closes that message in a VB6 window you opened
+yourself.
