@@ -14,7 +14,7 @@ but did not establish a detailed layout, docking design, color system, icon
 family, or implementation architecture. Those inherited requirements remain
 binding:
 
-- `../AGENTS.md` requires a native IDE with VB6-like ease of use and forbids
+- `../CLAUDE.md` requires a native IDE with VB6-like ease of use and forbids
   Tauri, Electron, and webview shells.
 - `../project-docs/Roadmap.md` requires project creation, editing, building,
   running, debugging, a code editor, form/control designers, Project Explorer,
@@ -460,6 +460,6 @@ does not become a general-purpose collection of unrelated tools.
 resumable IDE roadmap. The application will live in `IDE/UBE-IDE/`.
 
 An accepted independently deliverable subsystem may receive its own folder,
-`DESIGN.md`, `Workplan.md`, tests, and local `AGENTS.md`. An unaccepted idea
+`DESIGN.md`, `Workplan.md`, tests, and local `CLAUDE.md`. An unaccepted idea
 does not receive an empty folder merely for existing. Reader-facing material
 belongs in `README.md`; internal architecture belongs in `DESIGN.md`.

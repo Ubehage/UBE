@@ -410,7 +410,7 @@ per-thread Err preserved. Add genuine cross-language clients using generated
 declarations.
 
 Source incorporation with a shared memory manager is approved and synchronized
-into project-files.md, v3-language-definition.md and Development-Plan.md. Completing
+into project-files.md, language-definition.md and Development-Plan.md. Completing
 and qualifying the compiled metadata schema and explicit native-library ABI/unload
 behavior remain obligations; isolated runtime libraries are not the selected
 behavior for source References.
@@ -538,7 +538,7 @@ refusal, mandatory `As`, and compact signed powers against native VB6.
 
 The old `lang-doc/deferred-questions.md` references point to a missing file. This
 register can replace that missing architectural decision destination once linked
-from language-spec.md, v3-language-definition.md and v3-closure-audit.md. Those link
+from language-spec.md, language-definition.md and closure-audit.md. Those link
 edits are coordinated separately with the language-definition owner; do not create
 two competing registers. Error-flow details already owned by
 [Error-Handling.md](Error-Handling.md) remain there. Adaptive decisions remain in

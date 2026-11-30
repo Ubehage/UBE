@@ -163,5 +163,5 @@ it does not promise the same speedup for other projects or hardware. Raw times,
 hardware identity, frozen source ledger and driver/runtime hashes are retained
 with the evidence. The separate final self-hosting comparison passed in
 `ube compiler rebuild 18c217dd-d417-4e79-b96a-198202d3613a`; common conformance
-passed 860 assertions for the bootstrap/generation 2 and 446 for generation 1.
+passed 860 assertions for the bootstrap and the second self-build and 446 for the first self-build.
 Exact commands and artifact identities are recorded in compiler/Progress.md.

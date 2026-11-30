@@ -8,7 +8,7 @@ implementation:
 rtk proxy powershell -NoProfile -File compiler/tests/class-members/baseline-check.ps1 -CompilerExe <UBE.exe>
 ```
 
-The qualified 5c66c361 generation-2 compiler (SHA256
+The qualified 5c66c361 second self-build compiler (SHA256
 `3BB5B9E82A39BBEC607F5ED07926FF3B8E30A3B54EA03CD129FAD8E52D492116`) passes four
 baseline cases. An empty class emits LLVM. A numeric field, an ordinary method,
 and a method returning Me each reject at `Gate.cls:4:1`, with exact

@@ -39,7 +39,11 @@ Then run the sample smoke test from this directory:
 & ./tests/smoke.ps1
 ```
 
-The smoke test uses the preserved UBE Compiler v3 RP8 executable and LLVM/Clang
+**Outdated:** `tests/smoke.ps1` still defaults to a compiler executable from an
+earlier attempt that no longer exists, so it cannot run without an explicit
+compiler path. It has not been updated for the current compiler.
+
+The smoke test uses a UBE compiler executable and LLVM/Clang
 23, builds into a unique temporary directory, runs the resulting program,
 checks its complete output and exit code, and removes its temporary files. Its
 parameters may be used to select other compatible compiler, Clang, and runtime

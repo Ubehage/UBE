@@ -127,12 +127,12 @@ Oracle coverage is not exhaustive enumeration of all floating operand pairs.
 
 Command: `bootstrap/tests/self-hosting/rebuild-check.ps1
 -InitialCompilerExe <afb4bdc8 generation-2/UBE.exe>
--FirstGenerationDirectory <b1909b95 generation-1>`.
+-FirstGenerationDirectory <b1909b95 first self-build>`.
 
-The first generation was built from current sources in
+The first self-build was built from current sources in
 `ube compiler rebuild b1909b95-2f5c-4da8-84fb-e39ea2c215b3` (30,935 ms).
 The final comparison explicitly reused that successful package and built
-generation 2 in `ube compiler rebuild bd4240e3-5cdd-434a-81d9-a09803a0aedf`
+the second self-build in `ube compiler rebuild bd4240e3-5cdd-434a-81d9-a09803a0aedf`
 (29,216 ms). Both source ledgers and all native assets matched current files.
 LLVM matched byte for byte, SHA256
 `BED973DBF3A0E12AE5BAE2A608AD78EA6D7C11BEC3484D7AAB2FD348BF06B8AA`.
@@ -156,7 +156,7 @@ strings (UUID `dbd8a0ae-04e2-4a2d-9bbe-71bb050f85df`), and
 `-AllocationFailure` asserts two refused allocation attempts, preserved
 destination/roots and recovery (`a14d0c11-631f-43c9-bc12-dd95f7c106de`).
 The `-Threads` gate passes retained payloads and concurrent collectors
-(`18f3dfd7-1803-46fe-956c-84d70f6d662a`, afb4bdc8 generation 2).
+(`18f3dfd7-1803-46fe-956c-84d70f6d662a`, afb4bdc8 second self-build).
 These are O0/O2 gates with negative controls.
 `fault-check.ps1 -ProgramIR <CollectorFast.ll>` in the same directory passes
 ordinary faults, `-Growth`, `-Graph` (5000 records) and `-Rendezvous`;
@@ -185,3 +185,60 @@ functions, objects/events/finalizers, broader foreign ABI, debugger and IDE
 remain outside this increment. The earlier rejection baseline is retained in
 `runtime/tests/floating-point/rejection-baseline.ps1`; the old compiler rejected
 Single/Double declarations while preserving sentinel output.
+
+## Records moved from compiler/Progress.md on 2026-11-30
+
+These sections were moved here unchanged when `Progress.md` was reduced to the
+active task.
+
+### Completed: Single and Double support — 2026-11-27
+
+The UBE-written Windows x64 compiler now supports Single/Double literals,
+storage, constant/runtime arithmetic and comparisons, admitted scalar/text
+conversions, parameters/results, arrays, nested records and worker captures.
+Ordinary numerical and text algorithms remain in UBE; native executables
+require no additional UBE runtime or math DLL.
+
+The owner-approved rules are finite values only, classic !/#/@ real suffixes,
+shortest round-trip text with negative zero preserved, and LongLong rounding
+for floating operands of integer division/Mod. Currency remains unimplemented.
+See [FLOATING-POINT.md](FLOATING-POINT.md) for the precise scope, errors,
+architecture, acceptance commands, artifact identities and limitations.
+
+Qualification passed:
+
+- Actual native emitter: 1366 scalar vectors at O0/O2 with negative controls.
+- Independent library oracles: parser 97, formatter 86, power 180,
+  floating-to-integer 320, arithmetic 608 and comparisons 152; O0/O2,
+  failure/destination preservation and changed-expectation controls.
+- Final compiler: all nine floating source fixtures and eight rejection cases,
+  including aggregate storage, worker captures and output preservation.
+- Self-host fixed point: byte-identical LLVM and native images differing only
+  in the PE timestamp. The successful builds took 30,935 and 29,216 ms.
+- Final common CLI: 518 compiler-only assertions, reusing the separately
+  passing seed corpus; current-source concurrent-compilation gate passed.
+- Frame allocation/depth recovery, exact root restoration, managed text,
+  retained worker payloads, 5000-record collection, metadata growth,
+  allocation faults and collector rendezvous passed their scoped gates.
+
+Fixed heap/project/output and collector-workspace quotas were replaced with
+checked growth where documented. Small procedure frames use bounded stack
+storage; larger frames use checked heap storage. Existing index, parsing,
+work, depth and backend-timeout limits remain; this is not unlimited admission.
+The final compiler is in
+`%TEMP%/ube compiler rebuild bd4240e3-5cdd-434a-81d9-a09803a0aedf/generation-2/UBE.exe`.
+Its source ledger and three native assets were checked against the repository.
+Exact comparison provenance and retained evidence are in FLOATING-POINT.md.
+
+### Language work following the numeric checkpoint
+
+The already approved `Exit Loop` definition exits the outermost enclosing loop
+of the current procedure invocation. Its implementation is now active in the
+handoff above; complete mixed-loop and cleanup acceptance remains pending.
+This completed numeric increment does not claim For/For Each/While admission,
+objects/events, Variant/Decimal/Currency, foreign ABI completion, debugging
+or the IDE.
+
+The sections below preserve earlier milestone evidence. Their historical
+quotas and timing observations do not supersede the current numeric checkpoint.
+

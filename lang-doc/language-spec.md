@@ -5,7 +5,7 @@
 **Grammar:** [`grammar/ube.ebnf`](grammar/ube.ebnf)
 
 This specification and the focused contracts below form the normative UBE 1.0
-language definition for Compiler v3. Current unresolved architecture choices
+language definition. Current unresolved architecture choices
 and recommendations are tracked in
 [Architecture-Decisions.md](../project-docs/Architecture-Decisions.md).
 That register contains unapproved proposals, not additional normative rules,
@@ -24,7 +24,7 @@ decision records.
 - [`foreign-abi.md`](foreign-abi.md) defines the generated boundary used by
   exported UBE libraries.
 
-[`v3-language-definition.md`](v3-language-definition.md) is the normative
+[`language-definition.md`](language-definition.md) is the normative
 expanded semantic definition and supplies detailed lifecycle and behavioral
 rules not repeated here. If wording there conflicts with this specification or
 one of the focused normative contracts, this specification and the focused
@@ -838,7 +838,7 @@ managed-memory contract. CopyBytes likewise uses its explicitly documented
 record-only Boolean status; neither its name nor a nonzero Err implicitly
 changes that status into a language-level control transfer.
 
-These are bounded bootstrap bindings: v2 uses one-dimensional arrays and
+These are bounded bootstrap bindings: they use one-dimensional arrays and
 signed Long index/count arguments. They do not redefine the complete language's
 array index/rank contract. Ordinary Byte arrays and finite array-containing
 records have independent assignment, ByVal and result semantics with precise

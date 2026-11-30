@@ -69,13 +69,13 @@ session terminates the child. An environment value alone cannot grant membership
 The repository integration fixture implements this host contract; this is not a
 claim of a finished graphical IDE or source-level debugger.
 
-The final compiler `5c66c361` generation 2 passes the 35-check hosted session gate
+The final compiler `5c66c361` second self-build passes the 35-check hosted session gate
 (`ube ide session 619cd81c-46a9-4a8a-91a5-d36c1392bd57`), including actual
 hosted True and standalone False execution and refusal/lifecycle checks.
 The hosted runtime/session gates and current compiler identity are recorded in
 [IDE-CONTEXT.md](../compiler/IDE-CONTEXT.md). The following standalone checkpoint
 is retained as earlier evidence:
-Compiler `35885756` generation 2 passes successive self-build fixed-point checks
+Compiler `35885756` second self-build passes successive self-build fixed-point checks
 and `compiler/tests/conditional-compilation/project-check.ps1`: 12 O0/O2 native
 runs, four builtin rejection cases, original-coordinate diagnostics, output
 preservation and deterministic recovery. Evidence is
@@ -456,8 +456,8 @@ layout under `../bootstrap/SEMANTIC-STORAGE.md`. Production lowering is now
 implemented in UBE, with the VB6 bootstrap retained as an independent reference.
 An earlier integrated compiler reached the successive self-build fixed point
 (`ube compiler rebuild 18c217dd-d417-4e79-b96a-198202d3613a`). The matching
-common-conformance checks also passed: 860 assertions for bootstrap/generation 2
-and 446 for generation 1, including both optimization modes and backend recovery.
+common-conformance checks also passed: 860 assertions for bootstrap and the second self-build
+and 446 for the first self-build, including both optimization modes and backend recovery.
 Exact native and failure-gate evidence is in `../compiler/Progress.md`;
 the current Single/Double rebuild and conformance results are linked above.
 

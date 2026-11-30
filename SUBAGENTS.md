@@ -11,8 +11,8 @@ Delegation does not expand the authorized task scope or permissions. Each agent 
 ## Sub-agent context propagation
 
 - **Pass on information:**
-	Ensure the sub-agent receives and follows all applicable AGENTS.md instructions, including instructions from parent directories and task-specific subdirectories.
-	Explicitly instruct the sub-agent to read the applicable AGENTS.md files before beginning its work.
+	Ensure the sub-agent receives and follows all applicable CLAUDE.md instructions, including instructions from parent directories and task-specific subdirectories.
+	Explicitly instruct the sub-agent to read the applicable CLAUDE.md files before beginning its work.
 - **Double-check:**
 	Require the sub-agent to report missing context that affects correctness, scope, architecture, or authorization, and any conflicting instructions. Routine implementation choices within established guidance do not require escalation.
 

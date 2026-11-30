@@ -4,7 +4,7 @@
 **Applies to:** implicit assignment, argument, return, constant, and operator-required scalar conversion
 
 This table closes the conversion relationships approved in
-`v3-language-definition.md`. “Checked” means a known-invalid constant is a
+`language-definition.md`. “Checked” means a known-invalid constant is a
 compile-time error, while a runtime-dependent failure records the current
 thread's Err and returns FAIL. The containing statement is abandoned under the
 default mode, or control transfers to its enabled handler. An unfinished

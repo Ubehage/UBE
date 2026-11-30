@@ -172,13 +172,13 @@ observable semantics.
 names a compiled-library bundle plus the version and canonical uppercase
 64-digit SHA-256 interface
 identity required by the consumer. The compiler rejects a bundle unless all
-three values and the selected target match its frozen manifest. During RP8, source
+three values and the selected target match its frozen manifest. Currently, source
 declarations still come from an explicit `Reference` to the matching `.UBE`
 project; the bundle supplies the verified target artifact and frozen
 compatibility record. This paired form keeps source lookup and linking
-deterministic: RP8 compiles and links the declared source reference while
+deterministic: the compiler compiles and links the declared source reference while
 verifying that the paired target artifact is compatible. Direct extraction of
-the cached artifact is not part of the RP8 linker handoff. The compiler never
+the cached artifact is not part of the linker handoff. The compiler never
 infers metadata from a platform library filename.
 
 Pairing a bundle with a source Reference does not override the source-integration
@@ -241,7 +241,7 @@ entries in canonical order: `Artifact`, `Interface`, and `Manifest`.
 `Manifest` is UTF-8 line metadata and records at least the bundle format,
 package name, semantic version, UBE language version, intrinsic ABI, target
 triple, object format, pointer width, public-interface SHA-256, and artifact
-SHA-256. RP8 requires language `1.0`, intrinsic ABI
+SHA-256. The compiler requires language `1.0`, intrinsic ABI
 `ube-intrinsic-abi-1`, a matching target triple, and valid hashes before a
 bundle is accepted. `Interface` is the canonical public declaration record;
 `Artifact` is the target-specific native library. Unknown format versions,

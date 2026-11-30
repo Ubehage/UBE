@@ -69,7 +69,7 @@ implementation machinery, not source-language built-ins.
 ## Established boundary
 
 The [UBE specification](../lang-doc/language-spec.md) and
-[expanded definition](../lang-doc/v3-language-definition.md) already establish:
+[expanded definition](../lang-doc/language-definition.md) already establish:
 
 - The compiler owns lexical rules, grammar, declarations, name resolution,
   types, conversions selected from the approved matrix, control flow,

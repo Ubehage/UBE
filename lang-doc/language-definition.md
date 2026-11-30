@@ -1,11 +1,9 @@
-# UBE 1.0 expanded language definition for Compiler v3
+# UBE 1.0 expanded language definition
 
-**Status:** approved and frozen UBE 1.0 target; not yet fully implemented  
-**Historical implementation target:** `compiler/archived/UBE_Compiler_v3/`
-**Bootstrap compiler:** preserved UBE Compiler v2
+**Status:** approved and frozen UBE 1.0 target; not yet fully implemented
 
 This document consolidates the owner-confirmed language and architecture
-requirements introduced for v3. Approved decisions and the results of the
+requirements for UBE 1.0. Approved decisions and the results of the
 completed cross-specification review are recorded here.
 This file retains the complete expanded rules, examples, and design context.
 `language-spec.md` defines precedence among the normative sources if wording
@@ -17,7 +15,7 @@ statement skipping, caller-side handlers and explicit cleanup before Err.Raise.
 This reconciles the earlier neutral-result-continuation design; it does not
 claim that the new runtime behavior has been implemented.
 
-V3 is the first public-release compiler target. “Final” in this context means
+UBE 1.0 is the first public-release target. “Final” in this context means
 a frozen, versioned UBE 1.0 contract; later language versions may evolve it
 deliberately without silently changing 1.0 programs.
 
@@ -1408,14 +1406,14 @@ linked-support and library boundaries.
 The owner-level decisions recorded in the preceding sections are approved.
 The focused conversion, managed-memory, threading, and foreign-ABI contracts
 remain normative for those subjects. The historical cross-specification closure
-record is in [v3-closure-audit.md](v3-closure-audit.md); it does not establish
+record is in [closure-audit.md](closure-audit.md); it does not establish
 that later review found no remaining gaps. Current unresolved choices and
 unapproved recommendations are tracked in
 [Architecture-Decisions.md](../project-docs/Architecture-Decisions.md).
 Those proposals require an owner decision before they become normative, and
 the register does not reconstruct missing historical decisions or evidence.
 
-Promotion freezes the target; it does not claim implementation. Compiler v3
+Promotion freezes the target; it does not claim implementation. The compiler
 must still derive positive, negative, boundary, recovery, and runtime
 conformance coverage from every applicable rule. Public documentation must
 continue to distinguish specified behavior from implemented behavior until the

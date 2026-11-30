@@ -14,4 +14,3 @@ Contributions are acknowledged regardless of their size. A bug report, a line of
 
 ## Contributors
 - **Ubehage** - Project creator, language vision and design.
-- **OpenAI Codex** - AI assisted development and implementation.

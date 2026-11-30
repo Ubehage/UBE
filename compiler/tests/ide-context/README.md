@@ -53,7 +53,7 @@ covered by the runtime guard's focused gate; this session gate uses real Windows
 jobs and processes. Neither gate substitutes for final compiler self-build,
 conformance or compiler-concurrency qualification.
 
-The complete gate passed35 checks with the qualified generation-2 compiler at
+The complete gate passed35 checks with the qualified second self-build compiler at
 `%TEMP%\ube compiler rebuild 5c66c361-60ad-4cae-9670-1c1ab27e8e10\generation-2\UBE.exe`,
 SHA256 `3BB5B9E82A39BBEC607F5ED07926FF3B8E30A3B54EA03CD129FAD8E52D492116`.
 Run the command above with that path. Evidence is retained at

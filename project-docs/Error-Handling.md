@@ -64,7 +64,7 @@ The waiter's own statement/handler rules apply. Stale Err on normal worker
 return is not failed completion; fresh FAIL with error number zero still is.
 
 The normative details are in `../lang-doc/threading.md` and section 5.3 of
-`../lang-doc/v3-language-definition.md`. This decision adds no separate
+`../lang-doc/language-definition.md`. This decision adds no separate
 ThreadCompletion query API and does not close event/UI, foreign-callback or
 module-lifecycle failure boundaries. Implementation and acceptance remain
 pending; this record is not evidence of native concurrency.

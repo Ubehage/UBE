@@ -17,7 +17,7 @@ error publication, including an owned opportunistic failure, and rejection of
 an invalid nonzero edge before sealing. A changed expected release count must
 fail at both levels.
 
-Command with generation-2 compiler from rebuild `30c8f236` passed all of these
+Command with the second self-build compiler from rebuild `30c8f236` passed all of these
 assertions in evidence directory
 `%TEMP%\ube collector algorithm 23f188b9-40f6-4e17-beea-8c041ac38600`.
 

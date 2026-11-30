@@ -1,6 +1,6 @@
 # UBE 1.0 managed-memory contract
 
-**Status:** normative UBE 1.0 contract for Compiler v3
+**Status:** normative UBE 1.0 contract
 
 UBE has automatic, cycle-safe, precise tracing garbage collection. The
 collector and its target-specific primitives are linked into each native
@@ -51,7 +51,7 @@ under the identity-wide lifecycle before reclamation can occur.
 
 ## Safe points and thread coordination
 
-Compiler v3 emits safe points at allocation, UBE call boundaries, loop
+The compiler emits safe points at allocation, UBE call boundaries, loop
 backedges, blocking waits, `ThreadYield`, callback transitions, and explicit
 `CollectGarbage()` calls. Root locations are published before a thread blocks
 or enters foreign code.

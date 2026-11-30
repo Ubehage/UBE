@@ -1,9 +1,9 @@
 # UBE 1.0 threading and memory model
 
-**Status:** normative UBE 1.0 contract for Compiler v3
+**Status:** normative UBE 1.0 contract
 
 This contract supplements the source forms and lifecycle rules in
-`v3-language-definition.md`. Thread support is linked into programs that use it;
+`language-definition.md`. Thread support is linked into programs that use it;
 there is no external scheduler or VM.
 
 Language-facing failures use `error-handling.md`: a fresh FAIL outcome and

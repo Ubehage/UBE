@@ -83,7 +83,7 @@ retry. Full paths, source hashes, commands and exclusions are in
 | Automatic lock cleanup | MixedExit observes inner worker phase 1 and retained outer worker phase 2. ReentrantExit checks depths 2 then 1. Failure/return tests prove one terminal cleanup, no acquired-release retry and later successful acquisition. |
 | Preserve explicit user resources | resource-control preserves the file token, writes after Exit Loop, then explicitly closes. The harness requires exact file bytes 41,42. |
 | Ordinary flow and failure recovery | Err 17 survives Exit Loop; unexpected FAIL controls fail independently. Header/conversion/allocation/retirement failure gates preserve unfinished destinations and recover without using failed values. |
-| Regression qualification | Renewed fixed point, both generations' 518 common CLI assertions, unchanged fresh seed corpus, current-source concurrency and 340 package assertions pass. Exact provenance follows. |
+| Regression qualification | Renewed fixed point, both self-builds' 518 common CLI assertions, unchanged fresh seed corpus, current-source concurrency and 340 package assertions pass. Exact provenance follows. |
 | Documentation | All 32 final-compiler manual-example checks, structural validation and 13 navigation-logic groups pass. Fresh browser rendering remains unverified due to tool-access restrictions; no visual pass is claimed. |
 
 The ownership observer checks six selected identities and real contention;
@@ -92,7 +92,7 @@ and usability, not a reclamation time. These are the scopes of the evidence.
 
 ## Corrected compiler qualification update
 
-These results use generation 2 of `68e264aa` identified below and supersede
+These results use the second self-build of `68e264aa` identified below and supersede
 the earlier checkpoint results for these gates. Each script uses
 `rtk proxy powershell -NoProfile -File` and `-CompilerExe` pointing to that
 executable. Evidence directories are under `%TEMP%`.
@@ -109,7 +109,7 @@ executable. Evidence directories are under `%TEMP%`.
 | `object-monitors/admission-check.ps1` | 13 admission cases | `ube class admission 272859cc-813e-46af-8c1c-c44e5639918c` |
 | `loop-control/construct-diagnostics.ps1` | 7 diagnostic/recovery cases | `ube construct diagnostics bc55725e-e667-4124-9b74-03ca6460a100` |
 
-Corrected generation 1 also passes all 518 compiler-only common CLI assertions
+Corrected first self-build also passes all 518 compiler-only common CLI assertions
 in `ube compiler conformance d3734aab-c932-423a-a23b-4ab9237472bd`, using
 `bootstrap/tests/self-hosting/check.ps1 -CompilerExe <generation-1/UBE.exe>
 -CompilerOnly`. This explicitly reuses the unchanged seed corpus described below.
@@ -124,7 +124,7 @@ increment block compares index >= upper bound and exits before advancing.
 `CompareGreaterEqual` emits signed `icmp sge i64`; subtracting -1 to advance
 is reached only below the upper bound. This resolves the suspected maximum-index
 wrap concern by source inspection, not a new runtime-test claim.
-Final object/monitor repetitions also pass on corrected generation 2:
+Final object/monitor repetitions also pass on corrected second self-build:
 
 | Script under `compiler/tests/object-monitors/` | Result | Evidence directory under `%TEMP%` |
 |---|---|---|
@@ -176,12 +176,12 @@ quotas and competing publication. Backend timeout/isolation checks include a
 real 30.824-second timeout followed by recovery. The original O0 link defect
 is resolved with no missing helper or runtime shim.
 
-Corrected generation 2 also passes all 518 compiler-only common CLI assertions
+Corrected second self-build also passes all 518 compiler-only common CLI assertions
 in `ube compiler conformance c2db950e-ea62-431e-bdcc-d3e8ab45835b`, using
 `bootstrap/tests/self-hosting/check.ps1 -CompilerExe <68e264aa generation-2/UBE.exe>
 -CompilerOnly`. The unchanged fresh seed's assertions are explicitly reused
 from the passing full 1004-assertion run `2564cada`; this is not a claim that the
-corrected compiler and seed were rerun together in one invocation. Generation 1
+corrected compiler and seed were rerun together in one invocation. The first self-build
 and the final focused fixture repetitions pass as recorded above.
 
 Earlier checkpoint rebuild qualification passed in `ube compiler rebuild
@@ -199,9 +199,9 @@ The current-source VB6 seed passed all 90 source-scanning groups in
 Its later integrated gates exposed the O0 frame issue described next; the
 corrected 68e264aa results above supersede this checkpoint.
 
-Common CLI qualification passed on this checkpoint: generation 2 plus the fresh
+Common CLI qualification passed on this checkpoint: the second self-build plus the fresh
 seed passed 1004 assertions (`ube compiler conformance
-2564cada-70ed-459e-819a-596ab0fe4f90`), and generation 1 passed the 518
+2564cada-70ed-459e-819a-596ab0fe4f90`), and the first self-build passed the 518
 compiler-only assertions while explicitly reusing that seed result
 (`ube compiler conformance d57b17a5-58f9-4db7-9ae0-0eb810d5fc20`).
 The current-source concurrency gate then stopped before its assertions because
@@ -346,7 +346,7 @@ No production changes followed the corrected fixed-point build. The final audit
 added one test-only nearest-While assertion: two nested While loops separated
 by Do must leave the inner While and execute the outer body twice.
 
-Both commands use the corrected generation-2 executable:
+Both commands use the corrected second self-build executable:
 
 - `rtk proxy powershell -NoProfile -File compiler/tests/loop-control/check.ps1 -CompilerExe <UBE>`: seven rejections and eight O0/O2 positive/negative executions pass, evidence `ube loop control 6884158a-640b-41c8-87a4-cf5be1fce47a`.
 - `rtk proxy powershell -NoProfile -File compiler/tests/loop-control/helper-failure-check.ps1 -CompilerExe <UBE>`: all ten injected escaping-FAIL controls pass, evidence `ube loop helper failure b6efe30d-f2bf-4f28-b997-bddedf25b9f2`.
@@ -534,3 +534,39 @@ All 1004 assertions passed: O0/O2 execution, deterministic IR, source/output
 identity guards, malformed input, missing/failing/empty/timed-out backend
 preservation and recovery. This qualifies the shared corpus for this checkpoint;
 it does not supply the remaining For/For Each or cleanup acceptance.
+
+## Records moved from compiler/Progress.md on 2026-11-30
+
+These sections were moved here unchanged when `Progress.md` was reduced to the
+active task.
+
+### Completed: Exit Loop and loop dependencies — 2026-11-27
+
+The full approved Exit Loop contract passes on corrected fixed-point compiler
+68e264aa second self-build: outermost lexical exit across all four loop kinds,
+current-invocation isolation, skipped bodies/increments/conditions, invalid
+placement, unchanged nearest named exits, automatic enumeration/monitor cleanup,
+procedure-local lifetime and explicit user-resource ownership.
+
+Both compiler paths admit Do/While/counted For; UBE additionally admits floating
+counters, rank-one array For Each with Variant controls, real managed boxes,
+empty named classes and SyncLock. Broader class/Variant/collection features
+remain outside this increment. Header-failure choices follow the delegated
+rule without changing established Err.Raise semantics.
+
+Qualification: renewed self-host fixed point; 518 common CLI assertions on each
+corrected self-build with the unchanged fresh seed corpus explicitly reused;
+current-source concurrency; 340 package assertions; focused O0/O2 loop, diagnostic,
+allocation/failure, exact lease/root and monitor gates. Final monitor suites pass
+24 native runs; all 32 extracted manual-example runs pass. The final nearest-While
+test addition passes eight native controls and ten injected helper-FAIL controls.
+
+Exact commands, artifact hashes, source provenance, scope and clause-by-clause
+evidence are in [LOOP-CONTROL.md](LOOP-CONTROL.md). The compiler remains free of
+the previously unavailable O0 stack-probe dependency after focused helper
+extraction; no runtime shim or suppressed stack checks were introduced.
+
+Documentation structural validation and 13 navigation-logic groups pass. Fresh
+browser rendering remains unverified because browser automation could not
+enforce URL policy; no visual pass is claimed.
+

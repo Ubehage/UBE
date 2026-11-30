@@ -15,7 +15,7 @@ These are record-only Boolean library operations; the language conversion
 wrapper must turn an unsuccessful operation into the ordinary fresh FAIL.
 
 The implementation follows the frozen conversion rules in
-`lang-doc/v3-language-definition.md` section 3.3:
+`lang-doc/language-definition.md` section 3.3:
 
 - Decimal forms accept a sign, fractional part, and E/e exponent. Integer
   conversion rounds exact decimal values to nearest with ties to even, then
@@ -42,7 +42,7 @@ invariant, range-checked, mathematical-value rules. Microsoft's
 also describes locale-aware conversions; it is compatibility context rather
 than the production conversion algorithm.
 
-Actual generation-2 UBE from rebuild `30c8f236` passed the 163-case gate at O0
+Actual second self-build UBE from rebuild `30c8f236` passed the 163-case gate at O0
 and O2, including independently calculated 21–80-digit inputs, all destination
 integer boundaries, minimum signed magnitude, exact half ties and sticky
 digits, malformed Unicode and numeric forms, counted subspans, unchanged

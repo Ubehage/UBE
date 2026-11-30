@@ -1,6 +1,6 @@
 # UBE 1.0 foreign-library ABI contract
 
-**Status:** normative UBE 1.0 contract for Compiler v3
+**Status:** normative UBE 1.0 contract
 
 `Public Export` produces a target-specific shared-library symbol plus
 versioned machine-readable ABI metadata and generated C-compatible declarations.

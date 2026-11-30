@@ -1,8 +1,8 @@
 # UBE 1.0 language-closure audit
 
 **Status:** historical language-closure record; current gaps and implementation evidence remain active
-**Purpose:** preserve the decisions and proof work used to freeze the Compiler
-v3 language specification and EBNF
+**Purpose:** preserve the decisions and proof work used to freeze the UBE 1.0
+language specification and EBNF
 
 This is not a public language specification. It records gaps found while
 cross-checking `language-spec.md`, the focused normative contracts, and
@@ -21,7 +21,7 @@ the normative sources and [bootstrap-profile.md](bootstrap-profile.md).
 
 ## Release-proof rule
 
-The core definition is frozen. Compiler v3 may claim complete UBE 1.0
+The core definition is frozen. The compiler may claim complete UBE 1.0
 conformance only when:
 
 - every item in **Owner decisions** is approved or explicitly reserved for a
@@ -56,7 +56,7 @@ Approved contract:
 - local `WithEvents` and dynamic `AddHandler` are reserved beyond UBE 1.0.
 
 The rule is now incorporated into `language-spec.md`,
-`v3-language-definition.md`, `threading.md`, and `grammar/ube.ebnf`.
+`language-definition.md`, `threading.md`, and `grammar/ube.ebnf`.
 
 ### 2. Property contract
 
@@ -74,7 +74,7 @@ The approved VB-style property contract defines:
   or interference with `Set` identity assignment.
 
 The contract is incorporated into `language-spec.md`,
-`v3-language-definition.md`, and `grammar/ube.ebnf`.
+`language-definition.md`, and `grammar/ube.ebnf`.
 
 ### 3. Calls and parameters
 
@@ -118,7 +118,7 @@ Form_Load, control containment, rollback, aliases, GC roots, event binding,
 `StartupForm`, and startup-before-Main ordering are defined.
 The historical `audits/forms-controls.md` analysis is not retained; surviving
 rules are in language-spec.md sections 5, 6.1 and 12 and
-[v3-language-definition.md section 4.3](v3-language-definition.md#43-object-assignment-and-construction).
+[language-definition.md section 4.3](language-definition.md#43-object-assignment-and-construction).
 The default-form choice is resolved: the first bare reference creates the default identity on demand,
 but accepted unload records an explicit user decision and prevents later bare
 recreation. A fresh lifetime then requires `Load FormName`.
@@ -217,7 +217,7 @@ The current register does not claim to preserve every missing historical item.
 These do not prevent the language definition from being frozen once their
 contracts are already precise:
 
-- implementing Compiler v3 in the v2-compatible source profile;
+- implementing the compiler in the bootstrap source profile;
 - designing internal syntax-tree or IR data structures;
 - selecting concrete standard-library algorithms;
 - implementing LLVM lowering and target adapters; and

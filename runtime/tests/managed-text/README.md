@@ -40,7 +40,7 @@ It checks text values, conversions, failure preservation, aggregate and worker
 roots, and allocation pressure at O0/O2, plus a changed scalar-count control.
 `-Simple` selects a smaller literal/ByVal/result/comparison client and its
 changed-value control for isolating integration failures. Final O0/O2 runs use
-generation 2 from `ube compiler rebuild 2a484f43-e11e-4490-8436-686fe60cb92a`:
+the second self-build from `ube compiler rebuild 2a484f43-e11e-4490-8436-686fe60cb92a`:
 full-client evidence `299a500f-fb4c-41fe-a5fa-3af04a7db266`, simple-client
 evidence `a6271c60-763d-4b23-be3e-6ea3562f19ec`, each under `%TEMP%/ube managed text `.
 At that checkpoint the full client also filled the retained-allocation quota, asserted unchanged
@@ -58,7 +58,7 @@ and preserving values. Full collection occurs before release; worker read/write
 results and the independent replacement descriptor are checked exactly. Three
 live workers also allocate and collect repeatedly, with exact independent final
 strings. All waits and loops are bounded. O0/O2 passed, including a changed
-retained-value negative control, using that final generation 2 compiler.
+retained-value negative control, using that final second self-build compiler.
 The final client also checks grouped ByRef conversions in both directions:
 numeric boxes must not be treated as String roots, and converted String boxes
 must survive collection. Evidence:
@@ -79,7 +79,7 @@ the existing real IR/executable bytes, and allow subsequent numeric recovery
 with exactly the original IR hash. Unsupported String locals, literal
 expressions and Function results are checked independently.
 
-Passed using generation 2 from `ube compiler rebuild
+Passed using the second self-build from `ube compiler rebuild
 30c8f236-462a-4e4f-a55d-7cf29fe9b408`. Original evidence is
 `ube managed text admission e8f82468-c9c5-468a-91b9-1fb69cc716c8`; rerun after
 argument-quoting cleanup also passed in
@@ -125,7 +125,7 @@ including exact `Memory.Collect` activation and longer-name refusal: evidence
 
 After the final reviewed-source comment update and self-build, packaging passed
 again (`ube support package 0c89e5c4-1041-4fbc-99e7-fb6ed2665661`) and the full
-installed-asset gate passed against generation 2 (`ube support install
+installed-asset gate passed against the second self-build (`ube support install
 b1559fc8-17eb-4621-b790-320762b5b74d`).
 
 `publication-check.ps1` instruments the typed publication boundary while

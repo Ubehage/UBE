@@ -1,7 +1,13 @@
-# AGENTS.md: guide for AI agents and contributors
+# CLAUDE.md: guide for AI agents and contributors
 
 UBE is an open-source, native, compiler for a new language derived from classic Visual Basic 6, written entirely in UBE.
 Its source syntax is intended to accept classic VB6 source while giving new features well-defined, modern semantics.
+
+Two things are not written in UBE, and they are the only exceptions:
+- The bootstrap in `bootstrap/` is written in VB6. It exists only to build the first UBE-written compiler.
+- Test and maintenance scripts are written in PowerShell.
+
+The rules in this file are written for the final product: the compiler, its runtime support, the standard library and the IDE. The bootstrap and the scripts are tools for getting there and may be modified as needed.
 
 The product name is always written **UBE** (acronym for Ube's Basic Experiment)
 
@@ -12,25 +18,31 @@ The compiler must also support source-level debugging, as an IDE mimicking VB6's
 
 ## 1. Orientation
 Reference `/navigation.md` for details on navigating the repository.
+Reference `/VB6.md` for the local VB6 installation used to build the bootstrap.
 
-Before reading or modifying files in a folder, check for an `AGENTS.md` in that folder and any parent folders up to the repository root. Read and follow all applicable instructions. Instructions already read need not be reread unless they have changed.
+Before reading or modifying files in a folder, check for a `CLAUDE.md` in that folder and any parent folders up to the repository root. Read and follow all applicable instructions. Instructions already read need not be reread unless they have changed.
 
 
 
 ## 2. Golden rules
-## Never crash (outranks every other rule)
+#### Never crash (outranks every other rule)
 Coders spend hours and hours coding in UBE, and a crash loses their work. A malformed file, a bad command, a corrupt settings file, an odd keystroke or a full disk must produce an error the user or agent can act on. Don't ship a feature by adding a panic path; fix a crash before building on top of it.
-- **Non-test code never panics.**
+- **Non-test code never panics.** A panic is any uncontrolled termination: an unhandled runtime error, an access violation, or an abnormal exit.
 - **Prove it.** Every crash fix comes with a small synthetic regression test that panicked before the fix.
+
+### When in doubt, do it like VB6
+When a question comes up about how a specific function or language feature should behave, the answer is: just like VB6 does it, unless that contradicts a UBE definition. The UBE definitions are the normative documents in `lang-doc/`.
 
 ### Keep the root clean and stay within your folder
 Agents must never add temporary files, scripts, or similar task artifacts to the repository root. The root must remain the root, nothing more.
 
 All agents working on a task must remain within their assigned folder unless instructions explicitly say otherwise or working outside that folder is necessary to comply with established contracts. These exceptions do not permit temporary artifacts in the repository root.
 
+The assigned folder is the one the task names. When the task names none, it is the folder that holds the subject of the task. A task the owner gives across several folders covers those folders.
+
 ### Follow the approved plan and final architecture.
 Before changing code, identify the active roadmap or workplan item being implemented. Keep the change within that item and its stated dependencies. Do not invent new phases, stage labels, compiler generations, subsystems, or architectural boundaries unless they are already part of the documented plan or the owner explicitly approves them.
-Temporary implementation steps must contribute directly to the final architecture. Do not leave milestone-specific behavior, flags, naming, duplication, or dead-end abstractions in production code. Existing documented bootstrap-stage terminology remains valid.
+Temporary implementation steps must contribute directly to the final architecture. Do not leave milestone-specific behavior, flags, naming, duplication, or dead-end abstractions in production code. The documented bootstrap terms remain valid: the *bootstrap* (the VB6 program in `bootstrap/`), the *seed* (the bootstrap executable built by VB6), and the *first* and *second self-build* (the UBE compiler rebuilt by itself, which the self-hosting test writes to `generation-1/` and `generation-2/`).
 
 Production identifiers must describe their lasting domain purpose. Never name functions, procedures, types, modules, files, flags, or other implementation elements after task numbers, roadmap items, phases, temporary milestones, agent plans, or work sessions. Examples of forbidden naming include Task4*, Phase2*, and Step3*.
 
@@ -66,3 +78,7 @@ Reference `Agent-permissions.md` for details on agent permissions.
 ## 7. Spawning new agents and sub-agents
 All agents may spawn new sub-agents when needed.
 Reference `SUBAGENTS.md` for detailed rules on spawning new agents
+
+
+## 8. Code comments
+Reference `COMMENTS.md` for the rules on documenting code with comments.

@@ -39,7 +39,7 @@ code, then passes the output to `check.ps1 -LoweredIR <path>`. Both the old and
 fixed outputs are independently compiled and executed at O0 and O2. Every
 external process has a deadline and retained evidence.
 
-On 2026-11-13, the unfixed generation-2 compiler from
+On 2026-11-13, the unfixed second self-build compiler from
 `ube compiler rebuild ee02eff8-ab8e-476f-83e3-5f7d9e2e0e0f` failed all three
 assertion groups (exit 7) at O0/O2. Evidence:
 `ube array declaration 2bfb23cc-8b58-461b-91e4-18dfd8e92e85`.
