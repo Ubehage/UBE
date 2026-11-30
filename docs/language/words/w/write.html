@@ -9,7 +9,7 @@
     <p class="lede">Selects file-write access or writes formatted values to an open file.</p>
     <h2>Syntax</h2>
 <pre><code>Open path For Binary Access Write As [#]fileNumber
-Write #fileNumber, value [, value ...]</code></pre><dl><dt><code>path</code></dt><dd>A String expression naming the file or directory.</dd><dt><code>fileNumber</code></dt><dd>The numeric identifier used to refer to this open file in later file operations.</dd><dt><code>value</code></dt><dd>The value supplied to this operation.</dd></dl></section><section id="details"><h2>Details</h2>
+Write #fileNumber, value [, value ...]</code></pre><dl><dt><code>path</code></dt><dd>A String expression naming the file or directory.</dd><dt><code>fileNumber</code></dt><dd>The numeric identifier used to refer to this open file in later file operations.</dd><dt><code>value</code></dt><dd>An expression written to the file; separate several values with commas.</dd></dl></section><section id="details"><h2>Details</h2>
     <p>In Open, Write may combine with Read as Read Write. Write # is a separate legacy file-output statement; its formatting and error behavior belong to the linked file library. Close the file when finished.</p>
 
 

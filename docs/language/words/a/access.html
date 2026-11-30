@@ -8,7 +8,7 @@
 
     <p class="lede">Access mode in an Open statement. It limits the operations allowed on the opened file.</p>
     <h2>Syntax</h2>
-<pre><code>Open fileName For mode Access Read|Write|Read Write As [#]fileNumber</code></pre><dl><dt><code>fileName</code></dt><dd>A String expression naming the file to open.</dd><dt><code>mode</code></dt><dd>Input, Output, Append, Binary or Random, selecting the file operation mode.</dd><dt><code>fileNumber</code></dt><dd>The numeric identifier used to refer to this open file in later file operations.</dd></dl></section><section id="details"><h2>Details</h2>
+<pre><code>Open path For Input | Output | Append | Binary | Random Access Read|Write|Read Write As [#]fileNumber</code></pre><dl><dt><code>path</code></dt><dd>A String expression naming the file to open.</dd><dt><code>Input | Output | Append | Binary | Random</code></dt><dd>The file operation mode. Write exactly one of these keywords.</dd><dt><code>fileNumber</code></dt><dd>The numeric identifier used to refer to this open file in later file operations.</dd></dl></section><section id="details"><h2>Details</h2>
     <p>Access is used only in an Open statement. The requested access must agree with the operations the program performs.</p>
 
 

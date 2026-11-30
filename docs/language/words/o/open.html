@@ -8,9 +8,9 @@
 
     <p class="lede">Opens a file for reading, writing, appending, or random access.</p>
     <h2>Syntax</h2>
-<pre><code>Open path For mode [Access Read | Write | Read Write] _
+<pre><code>Open path For Input | Output | Append | Binary | Random [Access Read | Write | Read Write] _
     [Shared | Lock Read | Lock Write | Lock Read Write] _
-    As [#]fileNumber [Len = recordLength]</code></pre><dl><dt><code>path</code></dt><dd>A String expression naming the file or directory.</dd><dt><code>mode</code></dt><dd>Input, Output, Append, Binary or Random, selecting the file operation mode.</dd><dt><code>fileNumber</code></dt><dd>The numeric identifier used to refer to this open file in later file operations.</dd><dt><code>recordLength</code></dt><dd>The record size for random-access file operations.</dd></dl></section><section id="details"><h2>Details</h2>
+    As [#]fileNumber [Len = recordLength]</code></pre><dl><dt><code>path</code></dt><dd>A String expression naming the file or directory.</dd><dt><code>Input | Output | Append | Binary | Random</code></dt><dd>The file operation mode. Write exactly one of these keywords.</dd><dt><code>fileNumber</code></dt><dd>The numeric identifier used to refer to this open file in later file operations.</dd><dt><code>recordLength</code></dt><dd>The record size for random-access file operations.</dd></dl></section><section id="details"><h2>Details</h2>
     <p>Close every file that the program opens. File cleanup is the program's responsibility.</p>
 
 

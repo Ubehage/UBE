@@ -8,7 +8,7 @@
 
     <p class="lede">Writes a value or record to an open file.</p>
     <h2>Syntax</h2>
-<pre><code>Put [#]fileNumber, [position], value</code></pre><dl><dt><code>fileNumber</code></dt><dd>The numeric identifier used to refer to this open file in later file operations.</dd><dt><code>position</code></dt><dd>The file or output position required by the operation.</dd><dt><code>value</code></dt><dd>The value supplied to this operation.</dd></dl></section><section id="details"><h2>Details</h2>
+<pre><code>Put [#]fileNumber, [position], value</code></pre><dl><dt><code>fileNumber</code></dt><dd>The numeric identifier used to refer to this open file in later file operations.</dd><dt><code>position</code></dt><dd>The record number or byte position at which to write, depending on the file mode.</dd><dt><code>value</code></dt><dd>The variable or expression whose value is written to the file.</dd></dl></section><section id="details"><h2>Details</h2>
     <p>The file must be open in a mode that permits writing. Close it when finished.</p>
 
 

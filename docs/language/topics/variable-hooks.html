@@ -5,7 +5,7 @@
 <main id="content" class="article"><p class="breadcrumbs">UBE language help / Variable access hooks</p><section id="overview"><h1>Variable access hooks</h1><div class="metadata"><span class="badge status">Specified</span></div>
 
 <p class="lede">Attach procedures to reads and writes of a stored variable while callers keep ordinary variable syntax. The variable still owns real backing storage.</p>
-<h2>Syntax</h2><pre><code>visibility variableName As type
+<h2>Syntax</h2><pre><code>[Public | Private | Friend] variableName As type
     On Get getProcedure
     On Set setProcedure
 End Variable</code></pre><p class="availability callout">Not yet implemented. This feature may change.</p></section><section id="details"><h2>Details</h2><h3>Signatures and behavior</h3><p>For a variable of type T, the get hook is <code>Function GetHook(ByRef Storage As T) As T</code> and the set hook is <code>Sub SetHook(ByRef Storage As T, ByVal Value As T)</code>. Parameter names do not matter. Each hook occurs at most once and its procedure name resolves in the declaration's lexical scope.</p>

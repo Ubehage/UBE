@@ -9,7 +9,7 @@
     <p class="lede">Introduces a declared type. In Open statements, it introduces the file number.</p>
     <h2>Syntax</h2>
 <pre><code>Dim name As type
-Open fileName For mode As [#]fileNumber</code></pre><dl><dt><code>name</code></dt><dd>The identifier being declared.</dd><dt><code>type</code></dt><dd>The explicit datatype of the declared value or result.</dd><dt><code>fileName</code></dt><dd>A String expression naming the file to open.</dd><dt><code>mode</code></dt><dd>Input, Output, Append, Binary or Random, selecting the file operation mode.</dd><dt><code>fileNumber</code></dt><dd>The numeric identifier used to refer to this open file in later file operations.</dd></dl></section><section id="details"><h2>Details</h2>
+Open path For Input | Output | Append | Binary | Random As [#]fileNumber</code></pre><dl><dt><code>name</code></dt><dd>The identifier being declared.</dd><dt><code>type</code></dt><dd>The explicit datatype of the declared value or result.</dd><dt><code>path</code></dt><dd>A String expression naming the file to open.</dd><dt><code>Input | Output | Append | Binary | Random</code></dt><dd>The file operation mode. Write exactly one of these keywords.</dd><dt><code>fileNumber</code></dt><dd>The numeric identifier used to refer to this open file in later file operations.</dd></dl></section><section id="details"><h2>Details</h2>
     <p>Variables, constants, parameters, properties, and function results require an explicit type in UBE.</p>
 
 
