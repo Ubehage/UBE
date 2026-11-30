@@ -174,8 +174,9 @@ where they disagree with this section.
   implicit conversions and arithmetic result types. Also: the type of a
   whole-number literal without a character (`Integer` in VB6 when it fits,
   `Long` in the compiler today), declarations without a type (`Dim x` is a
-  `Variant`), the `@` type character, and whether VB6 accepts `Name` and
-  similar statement words as ordinary names.
+  `Variant`), the `@` type character, type characters on the members of a
+  `Type` declaration, and whether VB6 accepts `Name` and similar statement
+  words as ordinary names.
 - [ ] **VB6 strings.** A `String` that can be changed in place (`Mid(...) =`)
   and that VB6 code can measure and index as VB6 does. Needs a design note
   first, because the runtime stores text as UTF-8 today.

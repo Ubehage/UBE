@@ -31,8 +31,28 @@ section "Align the compiler with the language definition" in `Roadmap.md`.
 
 Scope, from `Roadmap.md`: declaration initializers (`Dim x As T = value`, 68
 uses in the compiler and UBECore), `IsNot`, `Exit Loop`, `Exit While`, and
-yes/no library results typed `Long` instead of `Boolean`. Not started; the
-owner asked on 2026-11-30 to stop after the previous item and wait for him.
+yes/no library results typed `Long` instead of `Boolean`. Not started. The previous agent
+stopped after "VB6 names and declarations" at the owner's request on
+2026-11-30; this item is the next one to begin.
+
+Things the previous items taught, needed for this one:
+- The compiler's own source must stay within what the seed accepts. Removing a
+  form from the compiler means first rewriting the compiler's and UBECore's
+  own uses of it, then removing it from the compiler and the seed.
+- No procedure may grow so large that its frame needs a stack probe:
+  unoptimized builds then fail to link with `undefined symbol: __chkstk`.
+  `ExpressionBinder.BindExpression` is close to that limit; put new work in a
+  procedure of its own.
+- The seed does not accept a function's own name read as a value in a
+  condition (`If F = 0 Then` inside `F`); use a local variable.
+- Diagnostic reason numbers appear in test expectations. Add new ones at the
+  end; do not renumber.
+- Verify in this order: `build-from-vb6.ps1 -Verify`, the item's own gate,
+  `bootstrap/tests/self-hosting/check.ps1`, then `run-gates.ps1` over
+  everything (about 45 minutes). Commands are in `../bootstrap/CLAUDE.md`. Do
+  not edit sources while gates run.
+- `git push` alone is refused because `main` has two upstream branches
+  configured; `git push origin main:main` works.
 
 Finished items and their records: VB6 source headers
 (`tests/source-headers/README.md`), VB6 names and declarations
