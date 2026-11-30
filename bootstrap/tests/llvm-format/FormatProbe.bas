@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "FormatProbe"
+Attribute VB_Name = "FormatProbe"
 ' Compares the portable formatter against independently generated exact byte expectations.
 Private Shifted(1 To 2) As Byte
 

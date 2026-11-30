@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "QuotaProbe"
+Attribute VB_Name = "QuotaProbe"
 ' Exercises the production charged-page quota with finite record payloads.
 Public Type WideRecord
     Cell0 As LongLong

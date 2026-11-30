@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Acceptance"
+Attribute VB_Name = "Acceptance"
 ' Keeps the executable bridge separate from the reusable library assertions.
 Public Function Main() As Long
     Dim Result As Long

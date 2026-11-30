@@ -25,7 +25,7 @@ function Run([string]$Executable,[string[]]$Arguments,[string]$Name) {
 }
 function Project([string]$Name,[string]$Body,[string]$Optimization='0') {
  $source=Join-Path $evidence ($Name+'.bas')
- [IO.File]::WriteAllText($source,"UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"Probe`"`r`n"+$Body,$utf)
+ [IO.File]::WriteAllText($source,"Attribute VB_Name = `"Probe`"`r`n"+$Body,$utf)
  $manifest=Join-Path $evidence ($Name+'.UBE')
  [IO.File]::WriteAllText($manifest,"UBE-Project 1`r`nName = `"Probe`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nOptimization = `"$Optimization`"`r`nSource = `"$Name.bas`"`r`n",$utf)
  return $manifest

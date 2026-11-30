@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "MonitorSupport"
+Attribute VB_Name = "MonitorSupport"
 ' Reentrant ownership uses native atomics; ordinary waiting policy remains portable UBE.
 ' The compiler retains the object root before calling and marks acquired only on success.
 Public Function Enter(ByVal Identity As LongLong) As Boolean

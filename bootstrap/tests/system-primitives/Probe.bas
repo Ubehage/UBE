@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "SystemProbe"
+Attribute VB_Name = "SystemProbe"
 ' Observes source calls, preservation, sticky Err and actual inherited streams.
 Private Nonzero(9 To 264) As Byte
 Public Function Main() As Long

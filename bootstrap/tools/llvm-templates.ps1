@@ -44,7 +44,7 @@ foreach ($item in $items) {
     $declarations.Add("Public Const $name As Long = $id")
     $spans.Add("    If Id = $id Then Start = $start" + ': Count = ' + $text.Length + ': TrySpan = True: Exit Function')
 }
-$lines = @('UBE SOURCE 1 MODULE','Attribute UBE_Name = "LLVMTemplates"',"' Generated from compiler/llvm/templates.json by bootstrap/tools/llvm-templates.ps1.")
+$lines = @('Attribute VB_Name = "LLVMTemplates"',"' Generated from compiler/llvm/templates.json by bootstrap/tools/llvm-templates.ps1.")
 $lines += $declarations.ToArray()
 $lines += @("Public Const TemplateCount As Long = $id","Public Const CatalogLength As Long = $($bytes.Count)","Public Const CatalogByteSum As Long = $sum",'',"' Returns one exact span without changing caller outputs for an unknown identity.",'Public Function TrySpan(ByVal Id As Long, ByRef Start As Long, ByRef Count As Long) As Boolean')
 $lines += $spans.ToArray()

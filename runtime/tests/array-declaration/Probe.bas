@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ArrayDeclarationProbe"
+Attribute VB_Name = "ArrayDeclarationProbe"
 Private Armed As Boolean
 Private Ready As Boolean
 Private WorkerId As LongLong

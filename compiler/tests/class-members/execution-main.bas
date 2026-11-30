@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "MemberProbe"
+Attribute VB_Name = "MemberProbe"
 Option Explicit
 
 Private Function Fields() As Boolean

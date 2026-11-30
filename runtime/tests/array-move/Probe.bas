@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Probe"
+Attribute VB_Name = "Probe"
 Private DepthReached As Boolean
 
 Private Sub BeyondDepth()

@@ -177,7 +177,7 @@ function Call-Probe([string]$Name,[object[]]$Arguments=@()) {
 
 # Creates an input module as data, never compiling its body through the host binder.
 function Module-Source([string]$Name,[string]$Body) {
-    return ('UBE SOURCE 1 MODULE' + "`r`n" + 'Attribute UBE_Name = "' + $Name + '"' + "`r`n" + $Body.Replace("`r`n","`n").Replace("`n","`r`n") + "`r`n")
+    return ('Attribute VB_Name = "' + $Name + '"' + "`r`n" + $Body.Replace("`r`n","`n").Replace("`n","`r`n") + "`r`n")
 }
 
 # Initializes a fresh logical project while retaining independently published symbols.
@@ -408,7 +408,7 @@ foreach ($case in $negative) {
     Check-Value $value $case[2] "diagnostic category $($case[0])"
     if ($case[0] -eq 'duplicate local') {
         $offset = $source.IndexOf('[x]',[StringComparison]::Ordinal)
-        foreach ($coordinate in @(@(2,0),@(5,$offset),@(6,($offset+1)),@(7,5),@(8,5))) {
+        foreach ($coordinate in @(@(2,0),@(5,$offset),@(6,($offset+1)),@(7,4),@(8,5))) {
             $value = Call-Probe 'DiagnosticField' @($coordinate[0])
             Check-Value $value $coordinate[1] 'duplicate declaration exact original position'
         }
@@ -442,7 +442,7 @@ foreach ($case in $projectCases) {
     if ($case.Name -eq 'second module missing type') {
         $source = $case.Sources[1]
         $offset = $source.IndexOf('Value',[StringComparison]::Ordinal)
-        foreach ($coordinate in @(@(2,1),@(5,$offset),@(6,($offset+1)),@(7,3),@(8,5))) {
+        foreach ($coordinate in @(@(2,1),@(5,$offset),@(6,($offset+1)),@(7,2),@(8,5))) {
             $value = Call-Probe 'DiagnosticField' @($coordinate[0])
             Check-Value $value $coordinate[1] 'second module diagnostic uses original local source position'
         }

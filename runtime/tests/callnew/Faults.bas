@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "CaptureFaults"
+Attribute VB_Name = "CaptureFaults"
 ' Exercises every allocation involved in boxes, snapshots, grouped captures and native worker startup.
 Private Ready As Boolean
 Private Observed As Long

@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "CompilerMessages"
+Attribute VB_Name = "CompilerMessages"
 ' Formats bounded command diagnostics and success markers without shared mutable state.
 
 Public Const UsageError As Long = 1

@@ -35,7 +35,7 @@ foreach($path in $dependencies){Copy-Item -LiteralPath $path -Destination $evide
 $generated=New-Object Text.StringBuilder
 for($i=0;$i -lt $cases.Count;$i++){
  $case=$cases[$i];$module='Sample';if($case[0] -eq 'module'){$module='IS_IN_IDE'}
- $source="UBE SOURCE 1 MODULE`nAttribute UBE_Name = `"$module`"`n"+$case[1]+"`n"
+ $source="Attribute VB_Name = `"$module`"`n"+$case[1]+"`n"
  $bytes=[Text.Encoding]::UTF8.GetBytes($source)
  for($part=0;$part -lt $bytes.Length;$part+=24){
   $null=$generated.AppendLine("Private Sub Fill${i}Part$part(ByRef B() As Byte)")

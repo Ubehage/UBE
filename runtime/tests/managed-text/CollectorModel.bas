@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ManagedPrimitives"
+Attribute VB_Name = "ManagedPrimitives"
 ' Test-only deterministic snapshot adapter, not a native runtime implementation.
 Public Live(0 To 127) As Boolean
 Private Marks(0 To 127) As Boolean

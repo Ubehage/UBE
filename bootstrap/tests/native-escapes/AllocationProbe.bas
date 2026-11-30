@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "EscapeAllocationProbe"
+Attribute VB_Name = "EscapeAllocationProbe"
 ' Exercises escape-plan publication with the shared allocation-failure harness.
 Private Bytes() As Byte
 Private Tokens() As SourceScanner.SourceToken

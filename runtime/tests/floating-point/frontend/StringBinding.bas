@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "StringBinding"
+Attribute VB_Name = "StringBinding"
 
 Private Function EchoText(ByVal Value As String) As String
     EchoText = Value

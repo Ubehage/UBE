@@ -16,7 +16,7 @@ foreach($case in $Cases){
  if($case -eq 'syntax'){$count=1}
  for($index=0;$index -lt $count;$index++){
   $name='Module'+$index
-  $body="UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"$name`"`r`n"
+  $body="Attribute VB_Name = `"$name`"`r`n"
   if($case -eq 'syntax'){
    $body+="Public Function Main() As Long`r`nDim Value As Long`r`n"+("Value = 1 + 2`r`n"*45000)+"End Function`r`n"
   }elseif($index -eq 0){$body+="Public Function Main() As Long`r`nEnd Function`r`n"}

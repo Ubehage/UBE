@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Runner"
+Attribute VB_Name = "Runner"
 Option Explicit
 Public Function Main() As Long
     Dim Value As Gate

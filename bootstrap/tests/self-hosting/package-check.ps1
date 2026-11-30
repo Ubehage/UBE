@@ -55,7 +55,7 @@ for ($i=0; $i -lt $expected.Count; $i++) {
 }
 Require ($manifest -notmatch 'Startup =') 'Library package unexpectedly declares Main'
 $driver = Join-Path $artifacts 'CommandDriver.bas'
-[IO.File]::WriteAllBytes($driver, $encoding.GetBytes("UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"CommandDriver`"`r`nPublic Function Main() As Long`r`nEnd Function`r`n"))
+[IO.File]::WriteAllBytes($driver, $encoding.GetBytes("Attribute VB_Name = `"CommandDriver`"`r`nPublic Function Main() As Long`r`nEnd Function`r`n"))
 $executable = & $tool -Destination (Join-Path $artifacts 'executable') -AdditionalSources @($driver) -Kind Exe -Optimization 2
 $exeManifest = [IO.File]::ReadAllText($executable.Manifest, $encoding)
 Require ($executable.Sources.Count -eq $expected.Count + 1 -and $executable.Sources[$expected.Count].RelativePath -ceq 'CommandDriver.bas') 'Additional driver order differs'

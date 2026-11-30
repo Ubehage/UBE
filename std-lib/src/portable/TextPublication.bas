@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "TextPublication"
+Attribute VB_Name = "TextPublication"
 ' Installed support validates a private candidate before the raw publication barrier.
 
 ' One Unicode scalar value takes at most this many bytes in UTF-8.

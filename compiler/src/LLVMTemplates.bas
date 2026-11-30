@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "LLVMTemplates"
+Attribute VB_Name = "LLVMTemplates"
 ' Generated from compiler/llvm/templates.json by bootstrap/tools/llvm-templates.ps1.
 Public Const UnpackSingle As Long = 1
 Public Const PackSingle As Long = 2

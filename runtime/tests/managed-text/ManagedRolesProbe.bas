@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ManagedRolesProbe"
+Attribute VB_Name = "ManagedRolesProbe"
 ' Observes declaration role maps without invoking managed runtime operations.
 
 Private Intrinsic Function RoleLength(ByRef Values() As Long) As Long

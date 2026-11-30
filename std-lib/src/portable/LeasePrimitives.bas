@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "LeasePrimitives"
+Attribute VB_Name = "LeasePrimitives"
 ' Owns fail-immediate, process-lifetime named reservations at the operating-system boundary.
 
 ' Acquires a case-insensitive named lease; failure 19 means another live owner holds the key.

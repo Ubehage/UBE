@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "SupportProbe"
+Attribute VB_Name = "SupportProbe"
 ' Executes role binding against independently supplied source and trusted domain inputs.
 
 Private Intrinsic Function ResizeModules(ByRef Values() As ProjectSyntax.ParsedModule, ByVal Count As Long, ByVal Preserve As Boolean) As Boolean

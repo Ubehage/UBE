@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "InvariantNumbers"
+Attribute VB_Name = "InvariantNumbers"
 ' Parses complete invariant numeric text without floating point or host locale state.
 
 ' Number bases accepted in invariant numeric text.

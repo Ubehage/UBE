@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Program"
+Attribute VB_Name = "Program"
 ' Exercises native scalar statements and cross-module initialization/failure behavior.
 Public EarlyValue As Long = Helpers.MarkInitial()
 ' Tests native cross-module state, argument ordering, aliases and checked failures.

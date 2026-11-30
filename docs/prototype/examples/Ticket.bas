@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Ticket"
+Attribute VB_Name = "Ticket"
 
 Public Function Main() As Long
     Dim Age As Long

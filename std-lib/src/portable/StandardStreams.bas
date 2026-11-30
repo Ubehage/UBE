@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "StandardStreams"
+Attribute VB_Name = "StandardStreams"
 ' Completes counted standard-stream writes through bounded progress operations.
 
 ' Values of the Stream argument.

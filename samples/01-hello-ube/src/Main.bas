@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Main"
+Attribute VB_Name = "Main"
 
 ' This module contains the entry point for the introductory console sample.
 

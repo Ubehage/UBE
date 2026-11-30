@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "DirectoryPrimitives"
+Attribute VB_Name = "DirectoryPrimitives"
 ' Declares single-directory namespace operations; callers own names, retry and cleanup policy.
 
 ' Creates one new directory exclusively and reports an existing name as failure seventeen.

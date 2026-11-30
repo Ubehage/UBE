@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Entry"
+Attribute VB_Name = "Entry"
 ' Exercises independently owned dynamic byte storage, preservation and checked spans.
 Public Function Main() As Long
     Dim Values() As Byte

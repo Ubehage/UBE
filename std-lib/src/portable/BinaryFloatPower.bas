@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "BinaryFloatPower"
+Attribute VB_Name = "BinaryFloatPower"
 ' Correct rounding from directed fixed-point intervals; no host floating point.
 
 ' The fixed-point numbers here are arrays of bytes, lowest byte first.

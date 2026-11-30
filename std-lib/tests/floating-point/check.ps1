@@ -51,8 +51,7 @@ function Dyadic([Numerics.BigInteger]$Mantissa,[int]$Exponent) {
 }
 $lines=New-Object 'Collections.Generic.List[string]'
 $lines.Add(@'
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Probe"
+Attribute VB_Name = "Probe"
 Private Sub PutByte(ByRef Bytes() As Byte, ByVal Index As Long, ByVal Value As Byte)
     Bytes(Index) = Value
 End Sub

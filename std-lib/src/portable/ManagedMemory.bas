@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ManagedMemory"
+Attribute VB_Name = "ManagedMemory"
 ' Iterative precise tracing over a stopped program snapshot.
 
 ' A first discovery is queued once, bounding workspace by the allocation count.

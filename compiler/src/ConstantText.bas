@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ConstantText"
+Attribute VB_Name = "ConstantText"
 ' Owns immutable UTF-8 spans in a request-local, zero-based constant arena.
 
 ' Formats admitted scalar constants with the ordinary invariant library algorithms.

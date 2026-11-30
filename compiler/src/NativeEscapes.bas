@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "NativeEscapes"
+Attribute VB_Name = "NativeEscapes"
 ' Determines the storage owners that must survive asynchronous procedure calls.
 Public Const ProgramOwner As Long = 1
 Public Const SymbolOwner As Long = 2

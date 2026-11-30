@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ArgumentProbe"
+Attribute VB_Name = "ArgumentProbe"
 ' Observes exact Windows argument bytes, preservation and failure status independently.
 
 ' Compares quoted bytes before writing the observed result for the native Windows parser oracle.

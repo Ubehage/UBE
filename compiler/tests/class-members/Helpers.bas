@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Helpers"
+Attribute VB_Name = "Helpers"
 Option Explicit
 Public Held As Gate
 Public Evaluations As Long

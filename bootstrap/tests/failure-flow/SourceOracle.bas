@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "FailureFlowOracle"
+Attribute VB_Name = "FailureFlowOracle"
 
 ' Source-level acceptance oracle compiled and executed by the native-compilation gate.
 Private AfterRaise As Long

@@ -42,8 +42,8 @@ foreach($path in $dependencies){Copy-Item -LiteralPath $path -Destination $evide
 $generated=New-Object Text.StringBuilder
 for($i=0;$i -lt $cases.Count;$i++){
  $case=$cases[$i]
- $source="UBE SOURCE 1 CLASS`nAttribute UBE_Name = `"Gate`"`n"+$case[1]+"`n"
- $caller="UBE SOURCE 1 MODULE`nAttribute UBE_Name = `"Caller`"`n"+$case[2]+"`n"
+ $source="VERSION 1.0 CLASS`nAttribute VB_Name = `"Gate`"`n"+$case[1]+"`n"
+ $caller="Attribute VB_Name = `"Caller`"`n"+$case[2]+"`n"
  $arrays=@([Text.Encoding]::UTF8.GetBytes($source),[Text.Encoding]::UTF8.GetBytes($caller))
  for($v=0;$v -lt 2;$v++){
   $bytes=$arrays[$v]

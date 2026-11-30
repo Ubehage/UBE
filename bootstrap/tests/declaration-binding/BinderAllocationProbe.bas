@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "BinderAllocationProbe"
+Attribute VB_Name = "BinderAllocationProbe"
 ' Observes declaration publication and cleanup independently of allocation failures.
 Private Bytes() As Byte
 Private Tokens() As SourceScanner.SourceToken

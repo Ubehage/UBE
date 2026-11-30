@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ManagedSupport"
+Attribute VB_Name = "ManagedSupport"
 ' Resolves ordinary UBE target-support identities without exposing their source namespace.
 Public Type RolePlan
     ConcatSymbol As Long

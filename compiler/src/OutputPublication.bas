@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "OutputPublication"
+Attribute VB_Name = "OutputPublication"
 ' Guards adjacent private stages and atomic publication against project input aliases.
 Public Const InputIR As Long = 1
 Public Const Executable As Long = 2

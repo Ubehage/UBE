@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "LeaseProbe"
+Attribute VB_Name = "LeaseProbe"
 ' Exercises real physical output ownership independently of compiler command rendering.
 Public Function CheckPair(ByRef First() As Byte, ByRef Second() As Byte, ByVal Overlap As Boolean) As Long
     Dim Output() As Byte

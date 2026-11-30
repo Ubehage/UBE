@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "WindowsArguments"
+Attribute VB_Name = "WindowsArguments"
 ' Encodes counted arguments for Windows child-process command lines without shell interpretation.
 
 ' The longest command line, or one encoded argument, in bytes.

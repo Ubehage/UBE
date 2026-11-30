@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "InnerCancellationProbe"
+Attribute VB_Name = "InnerCancellationProbe"
 Private Intrinsic Function TextLength(ByRef Value As String) As LongLong
 Attribute TextLength.UBE_Primitive = "Text.ByteLength"
 End Function

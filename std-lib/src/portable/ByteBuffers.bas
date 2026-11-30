@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ByteBuffers"
+Attribute VB_Name = "ByteBuffers"
 ' Implements counted-buffer publication policy as ordinary portable UBE source.
 
 ' Appends a source span and publishes the new used count only after successful copying.

@@ -107,8 +107,8 @@ function Fixture([string]$Name,[string[]]$Paths,[string[]]$Bodies){
  Write-Text $path (($rows -join $nl)+$nl)
  return [pscustomobject]@{Path=$path;Folder=$folder;Bytes=$utf8.GetBytes($all);First=[IO.Path]::GetFullPath((Join-Path $folder $Paths[0]));Last=[IO.Path]::GetFullPath((Join-Path $folder $Paths[-1]));Count=$Paths.Count;ManifestBytes=([IO.File]::ReadAllBytes($path)).Length}
 }
-$first=@('UBE SOURCE 1 MODULE','Attribute UBE_Name = "First"','Public Function Value() As Long','    Value = 42','End Function','') -join $nl
-$last=@('UBE SOURCE 1 MODULE','Attribute UBE_Name = "Last"','Public Function Other() As Long','    Other = 17','End Function','') -join $nl
+$first=@('Attribute VB_Name = "First"','Public Function Value() As Long','    Value = 42','End Function','') -join $nl
+$last=@('Attribute VB_Name = "Last"','Public Function Other() As Long','    Other = 17','End Function','') -join $nl
 $valid=Fixture 'ordered sources' @('z-first.bas','sub/a-last.bas') @($first,$last)
 $missing=Fixture 'missing source' @('absent.bas') @()
 $syntax=Fixture 'invalid source' @('first.bas','bad.bas') @($first,'NotASource'+$nl)
@@ -217,7 +217,7 @@ foreach($level in @('O0','O2')){
  Write-Output "PASS $level : all $allocationSites allocation sites/retries, invalid partial results, exact recovery and balanced owners"
 }
 # Altering expected retained source bytes must reject the first otherwise-valid case.
-$needle='@bytes0.data = global ['+$valid.Bytes.Length+' x i64] [i64 85,'
+$needle='@bytes0.data = global ['+$valid.Bytes.Length+' x i64] [i64 65,'
 $replacement='@bytes0.data = global ['+$valid.Bytes.Length+' x i64] [i64 88,'
 $negative=$combined.Replace($needle,$replacement)
 Require ($negative -cne $combined) 'Missing source negative-control substitution'

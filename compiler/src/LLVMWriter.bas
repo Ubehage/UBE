@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "LLVMWriter"
+Attribute VB_Name = "LLVMWriter"
 ' Streams ASCII IR into a caller-owned private staging token, never a published destination.
 Public Const BufferSize As Long = 65536
 

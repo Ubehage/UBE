@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "StorageProbe"
+Attribute VB_Name = "StorageProbe"
 ' Retains source bytes, token spans and linked tree nodes in independent values.
 Private Const FirstTokenIndex As LongLong = -1
 Private Const LastTokenIndex As LongLong = 1

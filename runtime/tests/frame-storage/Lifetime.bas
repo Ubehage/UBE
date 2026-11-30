@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "FrameLifetime"
+Attribute VB_Name = "FrameLifetime"
 
 Private Calls As Long
 Private Intrinsic Function CollectGarbage() As Long

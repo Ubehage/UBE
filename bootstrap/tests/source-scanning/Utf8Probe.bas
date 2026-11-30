@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Utf8Probe"
+Attribute VB_Name = "Utf8Probe"
 ' Independent byte-width, UTF-16-width, status and error observations for the portable UTF-8 helper.
 
 ' Seeds an old runtime error without making a later successful helper erase it.

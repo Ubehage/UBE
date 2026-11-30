@@ -177,7 +177,7 @@ function Call-Probe([string]$Name,[object[]]$Arguments=@()) {
 
 # Creates an input module as data, never compiling its body through the host binder.
 function Module-Source([string]$Name,[string]$Body) {
-    return ('UBE SOURCE 1 MODULE' + "`r`n" + 'Attribute UBE_Name = "' + $Name + '"' + "`r`n" + $Body.Replace("`r`n","`n").Replace("`n","`r`n") + "`r`n")
+    return ('Attribute VB_Name = "' + $Name + '"' + "`r`n" + $Body.Replace("`r`n","`n").Replace("`n","`r`n") + "`r`n")
 }
 
 # Initializes a fresh logical project while retaining independently published symbols.
@@ -548,10 +548,10 @@ foreach($mode in @(0,1)) {
     Append-Source $goodPath
     if($mode -eq 0){
         $source=Module-Source 'SecondModule' ((Primitive-Source 'Broken' $roles[0][1] 'Long' 'Array.Length').Replace('Attribute Broken.','Attribute Other.'))
-        $needle='Attribute Other.'; $code=3; $reason=3; $line=4
+        $needle='Attribute Other.'; $code=3; $reason=3; $line=3
     }else{
         $source=Module-Source 'SecondModule' $record129
-        $needle='Extra As Long'; $code=6; $reason=42; $line=132
+        $needle='Extra As Long'; $code=6; $reason=42; $line=131
     }
     $path=Join-Path $artifacts ('diagnostic-second-'+$mode+'.bas')
     Write-Text $path $source; Append-Source $path

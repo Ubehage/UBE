@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Probe"
+Attribute VB_Name = "Probe"
 ' Drives independent compiler requests in one process with retained structured outcomes.
 
 ' Test injection uses real field binding so added state fields cannot redirect the quota oracle.

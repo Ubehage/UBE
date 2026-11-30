@@ -20,7 +20,7 @@ function Project([string]$Name,[string]$Main,[string]$Level,[string]$Class=''){
  foreach($file in @('Gate.cls','RecordTypes.bas','Helpers.bas')){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $folder}
  if($Class -ne ''){
   [IO.File]::WriteAllText((Join-Path $folder 'Gate.cls'),$Class,$utf)
-  [IO.File]::WriteAllLines((Join-Path $folder 'Helpers.bas'),@('UBE SOURCE 1 MODULE','Attribute UBE_Name = "Helpers"','Public Sub ClearReference(ByRef Value As Gate)','Set Value = Nothing','End Sub'),$utf)
+  [IO.File]::WriteAllLines((Join-Path $folder 'Helpers.bas'),@('Attribute VB_Name = "Helpers"','Public Sub ClearReference(ByRef Value As Gate)','Set Value = Nothing','End Sub'),$utf)
  }
  [IO.File]::WriteAllText((Join-Path $folder 'Main.bas'),$Main,$utf)
  $manifest=Join-Path $folder 'Probe.UBE'
@@ -88,15 +88,15 @@ try{
   }}
  }}
  if($Suite -in @('All','Diagnostics')){
-  $head="UBE SOURCE 1 CLASS`r`nAttribute UBE_Name = `"Gate`"`r`nOption Explicit`r`n"
+  $head="VERSION 1.0 CLASS`r`nAttribute VB_Name = `"Gate`"`r`nOption Explicit`r`n"
   $class=$head+"Private Hidden As Long`r`nPublic Function ReadValue() As Long`r`nReadValue = Hidden`r`nEnd Function`r`n"
-  $module="UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"Runner`"`r`nOption Explicit`r`nPublic Function Main() As Long`r`nDim Value As Gate`r`nSet Value = New Gate`r`n' OPERATION`r`nEnd Function`r`n"
+  $module="Attribute VB_Name = `"Runner`"`r`nOption Explicit`r`nPublic Function Main() As Long`r`nDim Value As Gate`r`nSet Value = New Gate`r`n' OPERATION`r`nEnd Function`r`n"
   $cases=@(
-   @{Name='private';Main=$module.Replace("' OPERATION",'Main = Value.Hidden');Class=$class;File='Main.bas';Line=7;Code='E_COMPILE'},
-   @{Name='member-leak';Main=$module.Replace("' OPERATION",'Main = ReadValue()');Class=$class;File='Main.bas';Line=7;Code='E_COMPILE'},
-   @{Name='static-instance';Main=$module.Replace("' OPERATION",'Main = Gate.ReadValue()');Class=$class;File='Main.bas';Line=7;Code='E_COMPILE'},
-   @{Name='module-me';Main=$module.Replace("' OPERATION",'Set Value = Me');Class=$class;File='Main.bas';Line=7;Code='E_COMPILE'},
-   @{Name='callnew-instance';Main=$module.Replace("' OPERATION",'CallNew Value.ReadValue()');Class=$class;File='Main.bas';Line=7;Code='E_COMPILE'},
+   @{Name='private';Main=$module.Replace("' OPERATION",'Main = Value.Hidden');Class=$class;File='Main.bas';Line=6;Code='E_COMPILE'},
+   @{Name='member-leak';Main=$module.Replace("' OPERATION",'Main = ReadValue()');Class=$class;File='Main.bas';Line=6;Code='E_COMPILE'},
+   @{Name='static-instance';Main=$module.Replace("' OPERATION",'Main = Gate.ReadValue()');Class=$class;File='Main.bas';Line=6;Code='E_COMPILE'},
+   @{Name='module-me';Main=$module.Replace("' OPERATION",'Set Value = Me');Class=$class;File='Main.bas';Line=6;Code='E_COMPILE'},
+   @{Name='callnew-instance';Main=$module.Replace("' OPERATION",'CallNew Value.ReadValue()');Class=$class;File='Main.bas';Line=6;Code='E_COMPILE'},
    @{Name='write-me';Main=$module;Class=($head+"Public Sub Change()`r`nSet Me = Nothing`r`nEnd Sub`r`n");File='Gate.cls';Line=5;Code='E_COMPILE'},
    @{Name='byref-me';Main=$module;Class=($head+"Public Sub Change()`r`nHelpers.ClearReference Me`r`nEnd Sub`r`n");File='Gate.cls';Line=5;Code='E_COMPILE'}
   )
@@ -106,8 +106,8 @@ try{
   $fieldClass=$head+"Public Value As Long`r`n"
   $worker="Private Sub Worker(ByRef Cell As Long)`r`nCell = 42`r`nEnd Sub`r`n"
   $forward="Private Sub Forward(ByRef Cell As Long)`r`nCallNew Worker(Cell)`r`nEnd Sub`r`n"
-  $cases+=@{Name='async-field-alias';Main=($module.Replace("' OPERATION",'CallNew Worker(Value.Value)')+$worker);Class=$fieldClass;File='Main.bas';Line=7;Code='E_COMPILE';Detail='8/55'}
-  $cases+=@{Name='forwarded-async-field-alias';Main=($module.Replace("' OPERATION",'Forward Value.Value')+$worker+$forward);Class=$fieldClass;File='Main.bas';Line=7;Code='E_COMPILE';Detail='8/55'}
+  $cases+=@{Name='async-field-alias';Main=($module.Replace("' OPERATION",'CallNew Worker(Value.Value)')+$worker);Class=$fieldClass;File='Main.bas';Line=6;Code='E_COMPILE';Detail='8/55'}
+  $cases+=@{Name='forwarded-async-field-alias';Main=($module.Replace("' OPERATION",'Forward Value.Value')+$worker+$forward);Class=$fieldClass;File='Main.bas';Line=6;Code='E_COMPILE';Detail='8/55'}
   foreach($case in $cases){
    $name='reject-'+$case.Name;$manifest=Project $name $case.Main '0' $case.Class;$output=Join-Path (Split-Path -Parent $manifest) 'out.ll'
    [IO.File]::WriteAllText($output,'PRESERVE',$utf)

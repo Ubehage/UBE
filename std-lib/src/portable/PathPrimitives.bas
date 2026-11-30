@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "PathPrimitives"
+Attribute VB_Name = "PathPrimitives"
 ' Declares counted target path operations without compiler or containment policy.
 
 ' Resolves lexical full-path spelling into caller-provided UTF-8 capacity.

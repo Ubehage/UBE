@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Hello"
+Attribute VB_Name = "Hello"
 
 ' Writes one line of text to standard output and returns 0 when that worked.
 Public Function Main() As Long

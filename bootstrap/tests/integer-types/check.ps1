@@ -49,7 +49,7 @@ function Write-Text([string]$Path, [string]$Text) {
 
 # Wraps a body in its native module envelope and normalizes physical newlines.
 function Module-Text([string]$Name, [string]$Body) {
-    return "UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"$Name`"`r`n" + $Body.Replace("`r`n", "`n").Replace("`n", "`r`n")
+    return "Attribute VB_Name = `"$Name`"`r`n" + $Body.Replace("`r`n", "`n").Replace("`n", "`r`n")
 }
 
 # Creates an ordered Library manifest and isolated source modules for one case.
@@ -175,7 +175,7 @@ function Assert-Rejected([string]$Name, [string]$Body, [string]$Code) {
 }
 
 $types = @('Byte','Integer','Long','LongLong','Boolean')
-$matrix = @('UBE SOURCE 1 MODULE','Attribute UBE_Name = "ConversionMatrix"',"' Covers every admitted scalar assignment, argument and result conversion.")
+$matrix = @('Attribute VB_Name = "ConversionMatrix"',"' Covers every admitted scalar assignment, argument and result conversion.")
 foreach ($source in $types) {
     foreach ($destination in $types) {
         $matrix += @("' Converts a runtime argument at the function-result boundary.","Public Function From${source}To${destination}(ByVal Value As $source) As $destination", "    From${source}To${destination} = Value",'End Function')
@@ -236,7 +236,7 @@ $byteOperations = @()
 foreach ($line in $ast.Stdout.Replace("`r`n","`n").Split("`n")) {
     if ($line.StartsWith('NODE ')) {
         $f = $line.Substring(5).Split('|')
-        if ($f[3] -eq '0' -and $f[1] -eq 'binary' -and $f[2] -eq '+' -and $f[4] -eq '17') { $byteOperations += [int]$f[0] }
+        if ($f[3] -eq '0' -and $f[1] -eq 'binary' -and $f[2] -eq '+' -and $f[4] -eq '16') { $byteOperations += [int]$f[0] }
     }
 }
 Require ($byteOperations.Count -eq 1 -and $bound.Nodes[$byteOperations[0]].Type -eq 'Integer') 'Byte+Byte did not retain promoted Integer operation'
@@ -275,7 +275,7 @@ $script:passed++
 Write-Output 'PASS: runtime-input negative control detects all four integer oracle failures'
 
 # Generates typed runtime probes for every permitted cell at representable boundaries.
-$boundarySource = @('UBE SOURCE 1 MODULE','Attribute UBE_Name = "BoundaryMatrix"',"' Verifies conversion boundaries without compile-time source-value substitution.")
+$boundarySource = @('Attribute VB_Name = "BoundaryMatrix"',"' Verifies conversion boundaries without compile-time source-value substitution.")
 foreach ($source in $types) {
     foreach ($destination in $types) {
         $sentinel = '1'

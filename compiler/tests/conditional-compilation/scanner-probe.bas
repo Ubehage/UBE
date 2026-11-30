@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ScannerProbe"
+Attribute VB_Name = "ScannerProbe"
 Private Source() As Byte
 Private Tokens() As SourceScanner.SourceToken
 Private Count As Long

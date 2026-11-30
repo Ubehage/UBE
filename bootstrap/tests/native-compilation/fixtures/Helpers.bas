@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Helpers"
+Attribute VB_Name = "Helpers"
 ' Supplies observable scalar calls, initialization and reusable failure checks.
 Public FailedValue As Long = Problem.RaiseNow()
 Public InitialValue As Long = 7

@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "StorageProbe"
+Attribute VB_Name = "StorageProbe"
 ' Observes versioned primitive identities and finite layout facts over runtime source files.
 Private InputPath() As Byte
 Private Source() As Byte

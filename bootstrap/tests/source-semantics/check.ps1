@@ -48,7 +48,7 @@ function Write-Text([string]$Path, [string]$Text) {
 
 # Wraps a body in its native module envelope and normalizes physical newlines.
 function Module-Text([string]$Name, [string]$Body) {
-    return "UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"$Name`"`r`n" + $Body.Replace("`r`n", "`n").Replace("`n", "`r`n")
+    return "Attribute VB_Name = `"$Name`"`r`n" + $Body.Replace("`r`n", "`n").Replace("`n", "`r`n")
 }
 
 # Creates an ordered Library manifest and isolated source modules for one case.
@@ -299,44 +299,44 @@ $script:passed++
 Write-Output 'PASS: user Err member has ordinary declaration identity'
 
 $negativeCases = @(
-    @{ Name='undeclared value'; Body="Sub Run()`nMissing = 1`nEnd Sub"; Code='E_NAME'; Line=4 },
-    @{ Name='Public Dim invalid introducer'; Body='Public Dim Value As Long'; Code='E_PARSE'; Line=3 },
-    @{ Name='bare function not implicit call'; Body="Function GetValue() As Long`nEnd Function`nSub Run()`nDim Value As Long = GetValue`nEnd Sub"; Code='E_TYPE'; Line=6 },
-    @{ Name='duplicate casefold locals'; Body="Sub Run()`nDim Value As Long`nDim vAlUe As Long`nEnd Sub"; Code='E_DUPLICATE'; Line=5 },
-    @{ Name='duplicate bracket identity'; Body="Sub Run()`nDim X As Long`nDim [x] As Long`nEnd Sub"; Code='E_DUPLICATE'; Line=5 },
-    @{ Name='Global procedure invalid'; Body="Global Sub Run()`nEnd Sub"; Code='E_TYPE'; Line=3 },
-    @{ Name='parameter local collision'; Body="Sub Run(ByVal Value As Long)`nDim Value As Long`nEnd Sub"; Code='E_DUPLICATE'; Line=4 },
-    @{ Name='member procedure collision'; Body="Private Value As Long`nSub Value()`nEnd Sub"; Code='E_DUPLICATE'; Line=4 },
-    @{ Name='too few arguments'; Body="Sub Take(ByVal Value As Long)`nEnd Sub`nSub Run()`nTake`nEnd Sub"; Code='E_ARGUMENT'; Line=6 },
-    @{ Name='too many arguments'; Body="Sub Take()`nEnd Sub`nSub Run()`nTake 1`nEnd Sub"; Code='E_ARGUMENT'; Line=6 },
-    @{ Name='direct ByRef literal'; Body="Sub Take(ByRef Value As Long)`nEnd Sub`nSub Run()`nTake 1`nEnd Sub"; Code='E_ARGUMENT'; Line=6 },
-    @{ Name='direct ByRef type mismatch'; Body="Sub Take(ByRef Value As Long)`nEnd Sub`nSub Run()`nDim Flag As Boolean`nTake Flag`nEnd Sub"; Code='E_ARGUMENT'; Line=7 },
-    @{ Name='direct ByRef constant'; Body="Sub Take(ByRef Value As Long)`nEnd Sub`nSub Run()`nConst Value As Long = 1`nTake Value`nEnd Sub"; Code='E_ARGUMENT'; Line=7 },
-    @{ Name='Sub used as value'; Body="Sub Take()`nEnd Sub`nSub Run()`nDim Value As Long`nValue = Take()`nEnd Sub"; Code='E_TYPE'; Line=7 },
-    @{ Name='assignment to other function'; Body="Function Value() As Long`nEnd Function`nSub Run()`nValue = 1`nEnd Sub"; Code='E_TYPE'; Line=6 },
-    @{ Name='assignment to constant'; Body="Sub Run()`nConst Value As Long = 1`nValue = 2`nEnd Sub"; Code='E_TYPE'; Line=5 },
-    @{ Name='constant reads variable'; Body="Dim Value As Long`nConst Bad As Long = Value"; Code='E_CONSTANT'; Line=4 },
-    @{ Name='constant calls function'; Body="Function Value() As Long`nEnd Function`nConst Bad As Long = Value()"; Code='E_CONSTANT'; Line=5 },
-    @{ Name='constant self cycle'; Body='Const Bad As Long = Bad'; Code='E_CONSTANT'; Line=3 },
-    @{ Name='constant dependency cycle'; Body="Const First As Long = Second`nConst Second As Long = First"; Code='E_CONSTANT'; Line=3 },
-    @{ Name='Long addition overflow'; Body="Sub Run()`nDim Value As Long = 2147483647 + 1`nEnd Sub"; Code='E_CONSTANT'; Line=4 },
-    @{ Name='Long assignment overflow'; Body="Sub Run()`nDim Value As Long = 2147483648`nEnd Sub"; Code='E_CONSTANT'; Line=4 },
-    @{ Name='Long suffix literal overflow'; Body="Sub Run()`nDim Value As Long = 2147483648&`nEnd Sub"; Code='E_CONSTANT'; Line=4 },
-    @{ Name='signed64 literal overflow'; Body="Sub Run()`nDim Value As Long = 9223372036854775808`nEnd Sub"; Code='E_CONSTANT'; Line=4 },
-    @{ Name='signed64 arithmetic overflow'; Body="Sub Run()`nDim Value As Long = 9223372036854775807 + 1`nEnd Sub"; Code='E_CONSTANT'; Line=4 },
-    @{ Name='signed64 unary overflow'; Body="Sub Run()`nDim Value As Long = -(-9223372036854775808)`nEnd Sub"; Code='E_CONSTANT'; Line=4 },
-    @{ Name='grouped suffix magnitude invalid'; Body="Sub Run()`nDim Value As Long = -(2147483648&)`nEnd Sub"; Code='E_CONSTANT'; Line=4 },
-    @{ Name='missing goto label'; Body="Sub Run()`nGoTo Missing`nEnd Sub"; Code='E_LABEL'; Line=4 },
-    @{ Name='missing handler label'; Body="Sub Run()`nOn Error GoTo Missing`nEnd Sub"; Code='E_LABEL'; Line=4 },
-    @{ Name='cross procedure goto'; Body="Sub Other()`nTarget:`nEnd Sub`nSub Run()`nGoTo Target`nEnd Sub"; Code='E_LABEL'; Line=7 },
-    @{ Name='duplicate folded label'; Body="Sub Run()`nTarget:`ntArGeT:`nEnd Sub"; Code='E_DUPLICATE'; Line=5 },
-    @{ Name='local Err shadows support'; Body="Sub Run()`nDim Err As Long`nErr.Raise 5`nEnd Sub"; Code='E_TYPE'; Line=5 },
-    @{ Name='readonly Err Number assignment'; Body="Sub Run()`nErr.Number = 5`nEnd Sub"; Code='E_TYPE'; Line=4 },
-    @{ Name='readonly Err Number ByRef'; Body="Sub Take(ByRef Value As Long)`nEnd Sub`nSub Run()`nTake Err.Number`nEnd Sub"; Code='E_ARGUMENT'; Line=6 },
-    @{ Name='Err Raise wrong arity'; Body="Sub Run()`nErr.Raise`nEnd Sub"; Code='E_ARGUMENT'; Line=4 },
-    @{ Name='Err Clear used as value'; Body="Sub Run()`nDim Value As Long = Err.Clear()`nEnd Sub"; Code='E_TYPE'; Line=4 },
-    @{ Name='hex semantics deferred'; Body="Sub Run()`nDim Value As Long = &H10&`nEnd Sub"; Code='E_UNSUPPORTED'; Line=4 },
-    @{ Name='mixed Boolean numeric operator deferred'; Body="Sub Run()`nDim Value As Long = True + 1`nEnd Sub"; Code='E_UNSUPPORTED'; Line=4 }
+    @{ Name='undeclared value'; Body="Sub Run()`nMissing = 1`nEnd Sub"; Code='E_NAME'; Line=3 },
+    @{ Name='Public Dim invalid introducer'; Body='Public Dim Value As Long'; Code='E_PARSE'; Line=2 },
+    @{ Name='bare function not implicit call'; Body="Function GetValue() As Long`nEnd Function`nSub Run()`nDim Value As Long = GetValue`nEnd Sub"; Code='E_TYPE'; Line=5 },
+    @{ Name='duplicate casefold locals'; Body="Sub Run()`nDim Value As Long`nDim vAlUe As Long`nEnd Sub"; Code='E_DUPLICATE'; Line=4 },
+    @{ Name='duplicate bracket identity'; Body="Sub Run()`nDim X As Long`nDim [x] As Long`nEnd Sub"; Code='E_DUPLICATE'; Line=4 },
+    @{ Name='Global procedure invalid'; Body="Global Sub Run()`nEnd Sub"; Code='E_TYPE'; Line=2 },
+    @{ Name='parameter local collision'; Body="Sub Run(ByVal Value As Long)`nDim Value As Long`nEnd Sub"; Code='E_DUPLICATE'; Line=3 },
+    @{ Name='member procedure collision'; Body="Private Value As Long`nSub Value()`nEnd Sub"; Code='E_DUPLICATE'; Line=3 },
+    @{ Name='too few arguments'; Body="Sub Take(ByVal Value As Long)`nEnd Sub`nSub Run()`nTake`nEnd Sub"; Code='E_ARGUMENT'; Line=5 },
+    @{ Name='too many arguments'; Body="Sub Take()`nEnd Sub`nSub Run()`nTake 1`nEnd Sub"; Code='E_ARGUMENT'; Line=5 },
+    @{ Name='direct ByRef literal'; Body="Sub Take(ByRef Value As Long)`nEnd Sub`nSub Run()`nTake 1`nEnd Sub"; Code='E_ARGUMENT'; Line=5 },
+    @{ Name='direct ByRef type mismatch'; Body="Sub Take(ByRef Value As Long)`nEnd Sub`nSub Run()`nDim Flag As Boolean`nTake Flag`nEnd Sub"; Code='E_ARGUMENT'; Line=6 },
+    @{ Name='direct ByRef constant'; Body="Sub Take(ByRef Value As Long)`nEnd Sub`nSub Run()`nConst Value As Long = 1`nTake Value`nEnd Sub"; Code='E_ARGUMENT'; Line=6 },
+    @{ Name='Sub used as value'; Body="Sub Take()`nEnd Sub`nSub Run()`nDim Value As Long`nValue = Take()`nEnd Sub"; Code='E_TYPE'; Line=6 },
+    @{ Name='assignment to other function'; Body="Function Value() As Long`nEnd Function`nSub Run()`nValue = 1`nEnd Sub"; Code='E_TYPE'; Line=5 },
+    @{ Name='assignment to constant'; Body="Sub Run()`nConst Value As Long = 1`nValue = 2`nEnd Sub"; Code='E_TYPE'; Line=4 },
+    @{ Name='constant reads variable'; Body="Dim Value As Long`nConst Bad As Long = Value"; Code='E_CONSTANT'; Line=3 },
+    @{ Name='constant calls function'; Body="Function Value() As Long`nEnd Function`nConst Bad As Long = Value()"; Code='E_CONSTANT'; Line=4 },
+    @{ Name='constant self cycle'; Body='Const Bad As Long = Bad'; Code='E_CONSTANT'; Line=2 },
+    @{ Name='constant dependency cycle'; Body="Const First As Long = Second`nConst Second As Long = First"; Code='E_CONSTANT'; Line=2 },
+    @{ Name='Long addition overflow'; Body="Sub Run()`nDim Value As Long = 2147483647 + 1`nEnd Sub"; Code='E_CONSTANT'; Line=3 },
+    @{ Name='Long assignment overflow'; Body="Sub Run()`nDim Value As Long = 2147483648`nEnd Sub"; Code='E_CONSTANT'; Line=3 },
+    @{ Name='Long suffix literal overflow'; Body="Sub Run()`nDim Value As Long = 2147483648&`nEnd Sub"; Code='E_CONSTANT'; Line=3 },
+    @{ Name='signed64 literal overflow'; Body="Sub Run()`nDim Value As Long = 9223372036854775808`nEnd Sub"; Code='E_CONSTANT'; Line=3 },
+    @{ Name='signed64 arithmetic overflow'; Body="Sub Run()`nDim Value As Long = 9223372036854775807 + 1`nEnd Sub"; Code='E_CONSTANT'; Line=3 },
+    @{ Name='signed64 unary overflow'; Body="Sub Run()`nDim Value As Long = -(-9223372036854775808)`nEnd Sub"; Code='E_CONSTANT'; Line=3 },
+    @{ Name='grouped suffix magnitude invalid'; Body="Sub Run()`nDim Value As Long = -(2147483648&)`nEnd Sub"; Code='E_CONSTANT'; Line=3 },
+    @{ Name='missing goto label'; Body="Sub Run()`nGoTo Missing`nEnd Sub"; Code='E_LABEL'; Line=3 },
+    @{ Name='missing handler label'; Body="Sub Run()`nOn Error GoTo Missing`nEnd Sub"; Code='E_LABEL'; Line=3 },
+    @{ Name='cross procedure goto'; Body="Sub Other()`nTarget:`nEnd Sub`nSub Run()`nGoTo Target`nEnd Sub"; Code='E_LABEL'; Line=6 },
+    @{ Name='duplicate folded label'; Body="Sub Run()`nTarget:`ntArGeT:`nEnd Sub"; Code='E_DUPLICATE'; Line=4 },
+    @{ Name='local Err shadows support'; Body="Sub Run()`nDim Err As Long`nErr.Raise 5`nEnd Sub"; Code='E_TYPE'; Line=4 },
+    @{ Name='readonly Err Number assignment'; Body="Sub Run()`nErr.Number = 5`nEnd Sub"; Code='E_TYPE'; Line=3 },
+    @{ Name='readonly Err Number ByRef'; Body="Sub Take(ByRef Value As Long)`nEnd Sub`nSub Run()`nTake Err.Number`nEnd Sub"; Code='E_ARGUMENT'; Line=5 },
+    @{ Name='Err Raise wrong arity'; Body="Sub Run()`nErr.Raise`nEnd Sub"; Code='E_ARGUMENT'; Line=3 },
+    @{ Name='Err Clear used as value'; Body="Sub Run()`nDim Value As Long = Err.Clear()`nEnd Sub"; Code='E_TYPE'; Line=3 },
+    @{ Name='hex semantics deferred'; Body="Sub Run()`nDim Value As Long = &H10&`nEnd Sub"; Code='E_UNSUPPORTED'; Line=3 },
+    @{ Name='mixed Boolean numeric operator deferred'; Body="Sub Run()`nDim Value As Long = True + 1`nEnd Sub"; Code='E_UNSUPPORTED'; Line=3 }
 )
 foreach ($case in $negativeCases) {
     $manifest = New-Fixture $case.Name @($case.Body)
@@ -355,20 +355,20 @@ foreach ($case in $entryCases) {
     Assert-Rejected $case.Name $manifest 'E_ENTRY' ''
 }
 $manifest = New-Fixture 'private foreign procedure' @("Sub Run()`nOther.Hidden`nEnd Sub", "Private Sub Hidden()`nEnd Sub") @('Program','Other')
-Assert-Rejected 'private procedure inaccessible from another module' $manifest 'E_NAME' 'Program.bas:4:'
+Assert-Rejected 'private procedure inaccessible from another module' $manifest 'E_NAME' 'Program.bas:3:'
 foreach ($declaration in @('Dim Value As Long','Const Value As Long = 1')) {
     $caseName = 'default private ' + $declaration.Split(' ')[0]
     $manifest = New-Fixture $caseName @("Sub Run()`nDim Result As Long = Other.Value`nEnd Sub",$declaration) @('Program','Other')
-    Assert-Rejected $caseName $manifest 'E_NAME' 'Program.bas:4:'
+    Assert-Rejected $caseName $manifest 'E_NAME' 'Program.bas:3:'
 }
 $manifest = New-Fixture 'Global field visible' @("Sub Run()`nOther.Value = 1`nEnd Sub",'Global Value As Long') @('Program','Other')
 Assert-Accepted 'Global module variable is public' $manifest @('PROJECT SemanticFixture','MODULE Program','MODULE Other','ANALYZE OK')
 $manifest = New-Fixture 'selected signature no fallback' @("Sub Choose(ByVal Value As Long)`nEnd Sub`nSub Run()`nChoose`nEnd Sub", "Public Sub Choose()`nEnd Sub") @('Program','Other')
-Assert-Rejected 'current module wrong arity does not fall back to package member' $manifest 'E_ARGUMENT' 'Program.bas:6:'
+Assert-Rejected 'current module wrong arity does not fall back to package member' $manifest 'E_ARGUMENT' 'Program.bas:5:'
 $manifest = New-Fixture 'local shadow no fallback' @("Sub Run()`nDim Choose As Long`nChoose 1`nEnd Sub", "Public Sub Choose(ByVal Value As Long)`nEnd Sub") @('Program','Other')
-Assert-Rejected 'local storage shadow does not fall back to package procedure' $manifest 'E_TYPE' 'Program.bas:5:'
+Assert-Rejected 'local storage shadow does not fall back to package procedure' $manifest 'E_TYPE' 'Program.bas:4:'
 $manifest = New-Fixture 'ambiguous package procedure' @("Sub Run()`nChoose`nEnd Sub", "Public Sub Choose()`nEnd Sub", "Public Sub Choose()`nEnd Sub") @('Program','First','Second')
-Assert-Rejected 'package lookup ambiguity is not manifest order' $manifest 'E_AMBIGUOUS' 'Program.bas:4:'
+Assert-Rejected 'package lookup ambiguity is not manifest order' $manifest 'E_AMBIGUOUS' 'Program.bas:3:'
 $manifest = New-Fixture 'qualified ambiguous package members' @("Sub Run()`nFirst.Choose`nSecond.Choose`nEnd Sub", "Public Sub Choose()`nEnd Sub", "Public Sub Choose()`nEnd Sub") @('Program','First','Second')
 Assert-Accepted 'qualification resolves otherwise ambiguous public members' $manifest @('PROJECT SemanticFixture','MODULE Program','MODULE First','MODULE Second','ANALYZE OK')
 $qualifiedBound = Read-Bound $manifest
@@ -393,11 +393,11 @@ Require (@($packageFunctionBound.Nodes.Values | Where-Object { $_.Symbol -eq $pa
 $script:passed++
 Write-Output 'PASS: package-qualified function identity'
 $manifest = New-Fixture 'cross module constant dependency deferred' @('Const Value As Long = Helpers.Answer',$helpersBody) @('Program','Helpers')
-Assert-Rejected 'cross-module required constant dependency explicitly deferred' $manifest 'E_UNSUPPORTED' 'Program.bas:3:'
+Assert-Rejected 'cross-module required constant dependency explicitly deferred' $manifest 'E_UNSUPPORTED' 'Program.bas:2:'
 $manifest = New-Fixture 'package module qualifier collision' @("Sub Run()`nDim Value As Long = SemanticFixture.Helper.Value()`nEnd Sub", "Function Value() As Long`nValue = 1`nEnd Function", "Function Value() As Long`nValue = 2`nEnd Function") @('Program','SemanticFixture','Helper')
-Assert-Rejected 'colliding package and module qualifier explicitly deferred' $manifest 'E_UNSUPPORTED' 'Program.bas:4:'
+Assert-Rejected 'colliding package and module qualifier explicitly deferred' $manifest 'E_UNSUPPORTED' 'Program.bas:3:'
 $manifest = New-Fixture 'user Err missing member' @("Sub Run()`nErr.Clear`nEnd Sub",$userErrBody) @('Program','Err')
-Assert-Rejected 'user Err module prevents builtin member fallback' $manifest 'E_NAME' 'Program.bas:4:'
+Assert-Rejected 'user Err module prevents builtin member fallback' $manifest 'E_NAME' 'Program.bas:3:'
 $failedDump = Invoke-BoundedProcess $BootstrapExe @('--dump-bound', $manifest)
 Require ($failedDump.ExitCode -eq 1 -and $failedDump.Stdout -notmatch '(?m)^(SYMBOL |BOUND |ANALYZE OK)') 'Failed analysis published partial binding evidence'
 $script:passed++

@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ConstantBinding"
+Attribute VB_Name = "ConstantBinding"
 
 Private Const Sum As Single = 1.5! + 2.0!
 Private Const Quotient As Double = 1 / 2

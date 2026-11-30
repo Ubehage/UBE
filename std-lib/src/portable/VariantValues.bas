@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "VariantValues"
+Attribute VB_Name = "VariantValues"
 ' Reflection is ordinary UBE; storage inspection is the sole intrinsic boundary.
 Public Function IsEmpty(ByVal Value As Variant) As Boolean
     IsEmpty = VariantPrimitives.GetTag(Value) = 0

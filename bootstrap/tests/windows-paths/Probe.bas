@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "PathProbe"
+Attribute VB_Name = "PathProbe"
 ' Observes path-policy outputs and atomic publication independently of implementation details.
 
 ' Selects the public helper without changing its inputs or expected failure semantics.

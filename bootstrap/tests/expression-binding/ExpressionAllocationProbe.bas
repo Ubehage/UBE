@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ExpressionAllocationProbe"
+Attribute VB_Name = "ExpressionAllocationProbe"
 ' Observes complete expression publication independently of allocator failures.
 Private Bytes() As Byte
 Private Tokens() As SourceScanner.SourceToken

@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "BinaryFloatMath"
+Attribute VB_Name = "BinaryFloatMath"
 ' Exact IEEE constant arithmetic, independent of host floating point.
 
 ' Values of the Operation argument of TryBinary.

@@ -51,15 +51,43 @@ Evidence for that step, on the self-built compiler:
 - A hand-made project with a VB6-headed module and class built and ran; this is
   not yet a checked-in test. Add one when the sources are converted.
 
-Remaining, in order:
-1. Teach the seed the same headers (`bootstrap/src/ProjectLoader.bas`
-   `ValidateSource`, `bootstrap/src/SourceParser.bas` `ParseEnvelope`); rebuild
-   the seed with VB6.
-2. Convert the repository's sources (about 300 files, and test scripts that
-   write sources as text) to VB6 headers.
-3. Remove the `UBE SOURCE` line and `UBE_Name` from compiler and seed, with
-   tests that a VB6-headed project builds and that a file without a name is
-   rejected.
+Done (2026-11-30): the seed accepts a module that starts with
+`Attribute VB_Name` (`bootstrap/src/ProjectLoader.bas` `ValidateSource`,
+`bootstrap/src/SourceParser.bas` `ParseEnvelope`), and every source in the
+repository uses the VB6 header: 227 source files, the generated modules
+(`CompilerText.bas`, `LLVMTemplates.bas`, `ManagedSourceAssets.bas`) and the
+test scripts that write sources as text. Class files written by scripts start
+with `VERSION 1.0 CLASS` and no `BEGIN` block; checked-in class files have the
+block. `docs/` was not converted; that belongs to the documentation task.
+
+Evidence, with seed and compiler built by `bootstrap/tools/build-from-vb6.ps1`
+and the compiler then rebuilt from the converted sources by seed and by itself:
+- `bootstrap/tests/self-hosting/rebuild-check.ps1`: fixed-point comparisons pass.
+- `bootstrap/tests/self-hosting/check.ps1`: 1012 assertions pass (after one
+  expected line number was corrected).
+- `bootstrap/tools/run-gates.ps1` (all gates): 115 passed, 4 failed: the three
+  long-known failures and `bootstrap/tests/host-ide/check.ps1`, which was VB6
+  waiting on a start-up box the watcher did not know (see `../VB6.md`); with
+  the watcher updated that gate passes.
+- Thirteen gates first failed only because expected line numbers were one too
+  high after the header line was removed; the expectations were corrected.
+
+Remaining:
+1. Remove the `UBE SOURCE` line and `UBE_Name` from compiler and seed
+   (`ParseNativeHeaderLine`, the `KwUbe`/`KwSource`/`KwUbeName` tokens if nothing
+   else uses them, reason `InvalidSourceHeader` where it only served that line),
+   and the seed tests in `bootstrap/tests/project-loading/check.ps1` that still
+   exercise the old line.
+2. `compiler/src/ProjectLoader.bas` reports "file kind does not match its
+   extension" (reason 43) at a fixed line 1, column 14, which pointed at the
+   kind word of the old line. Point it at the start of the file.
+3. Add a checked-in test: a project with a VB6-written module and class
+   (including a `BEGIN ... END` block and other `VB_` attributes) builds and
+   runs, and a file without a name is rejected.
+4. `compiler/tests/ide-context/loading-probe.bas` skips tokens with
+   `Line > 2`; correct but no longer tied to a two-line header.
+5. `bootstrap/tests/concurrent-compilation/check.ps1` is one of the known
+   failures, so position expectations inside it could not be confirmed.
 
 Standing arrangement with the owner: at each completed step, update the project
 status in the root `README.md`, commit and push.

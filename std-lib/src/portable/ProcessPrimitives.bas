@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ProcessPrimitives"
+Attribute VB_Name = "ProcessPrimitives"
 ' Declares owned child-process operations; ordinary callers choose deadlines and diagnostic policy.
 
 ' Starts a contained child with null stdin and one private log for stdout/stderr; failures may retain a cleanup owner.

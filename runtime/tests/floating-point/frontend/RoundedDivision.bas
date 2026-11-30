@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "RoundedDivision"
+Attribute VB_Name = "RoundedDivision"
 
 Private Function RuntimeValue(ByVal Value As Double) As Double
     RuntimeValue = Value

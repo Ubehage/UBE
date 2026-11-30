@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "NativeText"
+Attribute VB_Name = "NativeText"
 ' Emits immutable byte inputs and calls ordinary UBE text support by bound identity.
 
 ' Stable language value tags are independent of parser keyword numbering.

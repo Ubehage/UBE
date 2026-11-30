@@ -71,7 +71,7 @@ End Sub
 $project = [IO.File]::ReadAllText((Join-Path $root 'UBE-Bootstrap.vbp')).Replace('src\', '').Replace('..\runtime\bootstrap\', '').Replace('Module=BootstrapMain;', "Module=Probe; Probe.bas`r`nModule=BootstrapMain;")
 Write-Source 'Probe.vbp' $project
 Write-Source 'fixture.UBE' "UBE-Project 1`r`nName = `"Probe`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nSource = `"Example.bas`"`r`n"
-Write-Source 'Example.bas' "UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"Example`"`r`nPublic Sub Main()`r`nEnd Sub`r`n"
+Write-Source 'Example.bas' "Attribute VB_Name = `"Example`"`r`nPublic Sub Main()`r`nEnd Sub`r`n"
 $vbp = Join-Path $artifacts 'Probe.vbp'
 $log = Join-Path $artifacts 'build.log'
 $code = Run-Process $VB6 @('/make', $vbp, '/out', $log, '/outdir', $artifacts)

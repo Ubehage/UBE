@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "NativeStorage"
+Attribute VB_Name = "NativeStorage"
 ' Boxes a record using its authoritative nominal layout and the ordinary typed copy barrier.
 Public Function BoxRecord(ByRef A() As DeclarationBinder.BoundSymbol, ByRef L() As AggregateLayout.StorageFact, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByVal Source As Long, ByVal TypeSymbol As Long) As Long
     Dim Cells As Long

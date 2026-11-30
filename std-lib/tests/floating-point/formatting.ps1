@@ -64,8 +64,7 @@ function Expected([string]$Bits,[int]$W){
 }
 $lines=New-Object 'Collections.Generic.List[string]'
 $lines.Add(@'
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Probe"
+Attribute VB_Name = "Probe"
 Private Function FailureCases() As Boolean
     Dim Bytes(0 To 2) As Byte
     Dim Used As Long = 1

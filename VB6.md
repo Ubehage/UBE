@@ -31,9 +31,15 @@ It appears at random and has done so since Windows 7. Clearing "Load on Startup"
 for every entry in the Add-In Manager makes it rarer but does not stop it, because
 "Data View" is not an add-in.
 
+The cause appears to be the Windows Clipboard being held by another program. On
+2026-11-30 all three boxes appeared in a row at every start, followed by a box
+from the vbAdvance add-in that says so outright: `An error occured while accessing
+the Windows Clipboard. It is possible that another application has it locked.`
+
 A script that starts `VB6.EXE` would otherwise wait for the box and report a
-timeout. `bootstrap/tools/dismiss-vb6-message.ps1` closes it: it watches for a
-dialog box of a `VB6` process that shows exactly that text and closes only that.
+timeout. `bootstrap/tools/dismiss-vb6-message.ps1` closes these boxes: it watches
+for a dialog box of a `VB6` process that shows exactly one of those two texts and
+closes only that.
 `run-gates.ps1` and `build-from-vb6.ps1` start the watcher themselves. When
 running a single VB6 gate by hand, either start the watcher first or close the box
 yourself:

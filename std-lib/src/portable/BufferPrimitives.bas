@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "BufferPrimitives"
+Attribute VB_Name = "BufferPrimitives"
 ' Declares the versioned, representation-aware operations used by counted buffers.
 
 ' Returns the number of logical elements without changing the visible error record.

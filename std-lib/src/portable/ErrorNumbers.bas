@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ErrorNumbers"
+Attribute VB_Name = "ErrorNumbers"
 ' Names the runtime error numbers recorded in Err. The numbers are the classic Visual Basic ones.
 
 ' An argument or request is not valid.

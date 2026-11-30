@@ -21,13 +21,13 @@ foreach($module in @('SourceScanner','SyntaxTokens','CompilerText','SourceParser
 foreach($path in $dependencies){Copy-Item -LiteralPath $path -Destination $evidence}
 $inputDirectory=Join-Path $evidence 'input'
 $null=New-Item -ItemType Directory -Path $inputDirectory
-$source="UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"First`"`r`n' "+[char]0x00e9+[char]::ConvertFromUtf32(0x1f642)+"`r`n#If IS_IN_IDE Then`r`nPublic Const Selected As Long = 1`r`n#Else`r`nPublic Const Selected As Long = 0`r`n#End If`r`n"
-$spoof="UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"Spoof`"`r`n#Const [is_in_ide] = True`r`n"
+$source="Attribute VB_Name = `"First`"`r`n' "+[char]0x00e9+[char]::ConvertFromUtf32(0x1f642)+"`r`n#If IS_IN_IDE Then`r`nPublic Const Selected As Long = 1`r`n#Else`r`nPublic Const Selected As Long = 0`r`n#End If`r`n"
+$spoof="Attribute VB_Name = `"Spoof`"`r`n#Const [is_in_ide] = True`r`n"
 [IO.File]::WriteAllText((Join-Path $inputDirectory 'First.bas'),$source,$utf)
 [IO.File]::WriteAllText((Join-Path $inputDirectory 'Second.bas'),$source.Replace('"First"','"Second"'),$utf)
 [IO.File]::WriteAllText((Join-Path $inputDirectory 'Spoof.bas'),$spoof,$utf)
 [IO.File]::WriteAllText((Join-Path $inputDirectory 'input.UBE'),"UBE-Project 1`r`nName = `"Input`"`r`nKind = `"Library`"`r`nSource = `"First.bas`"`r`n",$utf)
-[IO.File]::WriteAllText((Join-Path $evidence 'RequestGate.cls'),"UBE SOURCE 1 CLASS`r`nAttribute UBE_Name = `"RequestGate`"`r`nOption Explicit`r`n",$utf)
+[IO.File]::WriteAllText((Join-Path $evidence 'RequestGate.cls'),"VERSION 1.0 CLASS`r`nAttribute VB_Name = `"RequestGate`"`r`nOption Explicit`r`n",$utf)
 $paths=@('input.UBE','Second.bas','Spoof.bas','First.bas')
 $generated=New-Object Text.StringBuilder
 for($index=0;$index -lt $paths.Count;$index++){

@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Probe"
+Attribute VB_Name = "Probe"
 Option Explicit
 #Const Choice = 7
 #If Choice = 7 Then

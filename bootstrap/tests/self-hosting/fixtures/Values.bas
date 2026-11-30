@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Entry"
+Attribute VB_Name = "Entry"
 Public Type Span
     Start As LongLong
     Count As Long

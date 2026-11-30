@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Probe"
+Attribute VB_Name = "Probe"
 Private Const Mode As Long = 0
 Private Intrinsic Function Observe() As LongLong
 Attribute Observe.UBE_Primitive = "Thread.CurrentId"

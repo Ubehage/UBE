@@ -28,7 +28,7 @@ function Run([string]$Exe,[string[]]$Arguments,[string]$Name) {
  } finally {$p.Dispose()}
 }
 function Project([string]$Name,[string]$Body,[string]$Optimization='0') {
- $source="UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"Probe`"`r`n"+$Body
+ $source="Attribute VB_Name = `"Probe`"`r`n"+$Body
  [IO.File]::WriteAllText((Join-Path $evidence ($Name+'.bas')),$source,$utf)
  $path=Join-Path $evidence ($Name+'.UBE')
  [IO.File]::WriteAllText($path,"UBE-Project 1`r`nName = `"Probe`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nOptimization = `"$Optimization`"`r`nSource = `"$Name.bas`"`r`n",$utf)
@@ -52,9 +52,9 @@ if($AdmissionBaseline) {
   @('synclock',"Dim Value As Long`r`nSyncLock Value`r`nEnd SyncLock")
  )) {Reject $probe[0] ("Public Function Main() As Long`r`n"+$probe[1]+"`r`nEnd Function")}
 }
-Reject 'outside-loop' "Public Function Main() As Long`r`nExit Loop`r`nEnd Function" '4:6'
-Reject 'caller-loop' "Private Sub Helper()`r`nExit Loop`r`nEnd Sub`r`nPublic Function Main() As Long`r`nDo`r`nHelper`r`nExit Do`r`nLoop`r`nEnd Function" '4:6'
-Reject 'after-loop' "Public Function Main() As Long`r`nDo`r`nExit Do`r`nLoop`r`nExit Loop`r`nEnd Function" '7:6'
+Reject 'outside-loop' "Public Function Main() As Long`r`nExit Loop`r`nEnd Function" '3:6'
+Reject 'caller-loop' "Private Sub Helper()`r`nExit Loop`r`nEnd Sub`r`nPublic Function Main() As Long`r`nDo`r`nHelper`r`nExit Do`r`nLoop`r`nEnd Function" '3:6'
+Reject 'after-loop' "Public Function Main() As Long`r`nDo`r`nExit Do`r`nLoop`r`nExit Loop`r`nEnd Function" '6:6'
 $fixtures=@('do','while')
 if($Counted){$fixtures+=@('for')}
 if($Floating){$fixtures+=@('for-floating')}
@@ -74,10 +74,10 @@ if($Counted) {
 }
 if($AdmissionBaseline){$fixtures=@('do')}
 else {
- Reject 'wrong-do-exit' "Public Function Main() As Long`r`nWhile True`r`nExit Do`r`nWend`r`nEnd Function" '5:6'
- Reject 'wrong-while-exit' "Public Function Main() As Long`r`nDo`r`nExit While`r`nLoop`r`nEnd Function" '5:6'
- Reject 'mismatched-wend' "Public Function Main() As Long`r`nDo`r`nWend`r`nEnd Function" '5:1'
- Reject 'mismatched-loop' "Public Function Main() As Long`r`nWhile True`r`nLoop`r`nEnd Function" '5:1'
+ Reject 'wrong-do-exit' "Public Function Main() As Long`r`nWhile True`r`nExit Do`r`nWend`r`nEnd Function" '4:6'
+ Reject 'wrong-while-exit' "Public Function Main() As Long`r`nDo`r`nExit While`r`nLoop`r`nEnd Function" '4:6'
+ Reject 'mismatched-wend' "Public Function Main() As Long`r`nDo`r`nWend`r`nEnd Function" '4:1'
+ Reject 'mismatched-loop' "Public Function Main() As Long`r`nWhile True`r`nLoop`r`nEnd Function" '4:1'
 }
 foreach($fixture in $fixtures) {
 $body=[IO.File]::ReadAllText((Join-Path $PSScriptRoot ($fixture+'-control.bas')),$utf)

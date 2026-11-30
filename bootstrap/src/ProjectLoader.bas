@@ -136,7 +136,8 @@ Private Function WithoutComment(ByVal Text As String) As String
     WithoutComment = Text
 End Function
 
-' Validates native source identity without claiming that the body is parsed.
+' Validates the head of a source file: an optional earlier "UBE SOURCE 1 MODULE" line, then
+' "Attribute VB_Name" as VB6 writes it. The body is not parsed here.
 Private Function ValidateSource(ByRef Source As SourceUnit, ByRef Diagnostic As String) As Boolean
     Dim Lines() As String
     Dim Index As Long
@@ -145,28 +146,36 @@ Private Function ValidateSource(ByRef Source As SourceUnit, ByRef Diagnostic As 
     Dim Value As String
     Dim State As Long
     Dim Context As String
+    Dim HeaderLine As Boolean
     Lines = Split(Replace(Source.SourceText, vbCrLf, vbLf), vbLf)
     For Index = 0 To UBound(Lines)
         Line = TrimHorizontal(WithoutComment(Lines(Index)))
         If Len(Line) > 0 Then
             Context = Source.FilePath & ":" & CStr(Index + 1)
+            HeaderLine = False
             If State = 0 Then
-                If HeaderWords(Line) <> "ube source 1 module" Then
-                    ValidateSource = Reject(Diagnostic, "E_SOURCE_HEADER", Context & " expected UBE SOURCE 1 MODULE")
-                    Exit Function
-                End If
                 State = 1
+                If Left$(HeaderWords(Line), 4) = "ube " Then
+                    If HeaderWords(Line) <> "ube source 1 module" Then
+                        ValidateSource = Reject(Diagnostic, "E_SOURCE_HEADER", Context & " expected UBE SOURCE 1 MODULE")
+                        Exit Function
+                    End If
+                    HeaderLine = True
+                End If
+            End If
+            If HeaderLine Then
+                ' The earlier header line carries nothing further.
             ElseIf State = 1 Then
                 If FoldAscii(Left$(Line, 10)) <> "attribute " And FoldAscii(Left$(Line, 10)) <> "attribute" & vbTab Then
-                    ValidateSource = Reject(Diagnostic, "E_SOURCE_IDENTITY", Context & " expected Attribute UBE_Name")
+                    ValidateSource = Reject(Diagnostic, "E_SOURCE_IDENTITY", Context & " expected Attribute VB_Name")
                     Exit Function
                 End If
                 If Not ParseEntry(TrimHorizontal(Mid$(Line, 10)), Key, Value) Then
                     ValidateSource = Reject(Diagnostic, "E_SOURCE_IDENTITY", Context & " invalid identity attribute")
                     Exit Function
                 End If
-                If Key <> "ube_name" Then
-                    ValidateSource = Reject(Diagnostic, "E_SOURCE_IDENTITY", Context & " expected UBE_Name")
+                If Key <> "ube_name" And Key <> "vb_name" Then
+                    ValidateSource = Reject(Diagnostic, "E_SOURCE_IDENTITY", Context & " expected VB_Name")
                     Exit Function
                 End If
                 If Not ValidIdentifier(Value) Then
@@ -178,8 +187,8 @@ Private Function ValidateSource(ByRef Source As SourceUnit, ByRef Diagnostic As 
             Else
                 If FoldAscii(Left$(Line, 10)) = "attribute " Or FoldAscii(Left$(Line, 10)) = "attribute" & vbTab Then
                     If ParseEntry(TrimHorizontal(Mid$(Line, 10)), Key, Value) Then
-                        If Key = "ube_name" Then
-                            ValidateSource = Reject(Diagnostic, "E_SOURCE_IDENTITY", Context & " duplicate UBE_Name")
+                        If Key = "ube_name" Or Key = "vb_name" Then
+                            ValidateSource = Reject(Diagnostic, "E_SOURCE_IDENTITY", Context & " duplicate module name")
                             Exit Function
                         End If
                         If Left$(Key, 4) = "ube_" Then

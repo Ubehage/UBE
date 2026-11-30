@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Fault"
+Attribute VB_Name = "Fault"
 Public Before As Long = 3
 Public Missing As Long = Fail()
 Public Following As Long = 7

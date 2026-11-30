@@ -24,7 +24,7 @@ $cases=@(
 foreach($case in $cases){
  $fixture=[IO.File]::ReadAllText((Join-Path $PSScriptRoot ($case[0]+'.bas')),$utf)
  if(([regex]::Matches($fixture,[regex]::Escape($case[1]))).Count -ne 1){throw "Ambiguous helper injection $($case[0])"}
- $source="UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"Probe`"`r`n"+$fixture.Replace($case[1],$case[1]+"`r`n    Err.Raise 47")
+ $source="Attribute VB_Name = `"Probe`"`r`n"+$fixture.Replace($case[1],$case[1]+"`r`n    Err.Raise 47")
  foreach($level in @('0','2')){
   $name=$case[0]+'-o'+$level
   [IO.File]::WriteAllText((Join-Path $evidence ($name+'.bas')),$source,$utf)

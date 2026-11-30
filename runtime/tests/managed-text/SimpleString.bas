@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "SimpleString"
+Attribute VB_Name = "SimpleString"
 ' Small native diagnostic independent of the full acceptance client's frame size.
 Private Function Echo(ByVal Value As String) As String
     Echo = Value

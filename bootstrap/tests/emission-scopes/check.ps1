@@ -110,8 +110,7 @@ foreach($name in @('dynamic-storage','aggregate-storage')){
  Compare-Corpus (Fixture $name $sources)
 }
 $complex=@'
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ScopeCorpus"
+Attribute VB_Name = "ScopeCorpus"
 ' Exercises scope-local arrays, grouped ByRef slots and multiple failure continuations.
 Private Intrinsic Function Resize(ByRef Values() As Long, ByVal Count As Long, ByVal Preserve As Boolean) As Boolean
 Attribute Resize.UBE_Primitive = "Array.TryResize"
@@ -152,7 +151,7 @@ End Function
 Compare-Corpus (Fixture 'handlers-temporaries' @{'ScopeCorpus.bas'=$complex})
 # A compact project exceeds the old repeated-scan budget while staying below all declared source limits.
 $functionCount=400
-$source=@('UBE SOURCE 1 MODULE','Attribute UBE_Name = "ManyScopes"',"' Each function has an independently expected result and a separate declaration region.")
+$source=@('Attribute VB_Name = "ManyScopes"',"' Each function has an independently expected result and a separate declaration region.")
 for($i=0;$i -lt $functionCount;$i++){
  $source+="Public Function F$i(ByVal Seed As Long) As Long"
  foreach($local in 0..11){$source+="    Dim Local$local As Long"}

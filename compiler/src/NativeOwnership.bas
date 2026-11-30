@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "NativeOwnership"
+Attribute VB_Name = "NativeOwnership"
 ' Emits retained storage owners for arguments that can outlive an invocation.
 
 ' Borrowed pointers carry their owner's block only when an asynchronous alias can escape.

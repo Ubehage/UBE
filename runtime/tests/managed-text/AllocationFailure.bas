@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "AllocationFailure"
+Attribute VB_Name = "AllocationFailure"
 
 Public Function Main() As Long
     Dim Value As String = "retained"

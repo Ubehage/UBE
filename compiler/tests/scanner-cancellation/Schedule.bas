@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "CancellationSchedule"
+Attribute VB_Name = "CancellationSchedule"
 Public Target As Long
 Public Owner As LongLong
 Public Visits As Long

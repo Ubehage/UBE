@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "FloatFormats"
+Attribute VB_Name = "FloatFormats"
 ' Names the fixed numbers of the two IEEE 754 binary formats: Single (32 bits) and Double (64 bits).
 ' The floating-point modules pass an encoding as a LongLong that holds its bits.
 

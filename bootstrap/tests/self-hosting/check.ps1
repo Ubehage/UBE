@@ -34,7 +34,7 @@ function Run([string]$File,[string[]]$Arguments,[string]$Directory=$artifacts,[i
 function Project([string]$Name,[string[]]$Sources,[string]$Optimization){
  $directory=Join-Path $artifacts $Name;$null=New-Item -ItemType Directory -Path $directory
  $lines=@('UBE-Project 1',('Name = "'+$Name+'"'),'Kind = "Exe"','Startup = "Main"',('Optimization = "'+$Optimization+'"'),'DebugInformation = "None"');$modules=@();$copies=@()
- foreach($source in $Sources){$leaf=[IO.Path]::GetFileName($source);$destination=Join-Path $directory $leaf;Copy-Item -LiteralPath $source -Destination $destination;$text=[IO.File]::ReadAllText($destination,$utf8);Require ($text -match 'Attribute UBE_Name = "([^"]+)"') "Fixture has no module identity: $source";$modules+=$Matches[1];$copies+=$destination;$lines+='Source = "'+$leaf+'"'}
+ foreach($source in $Sources){$leaf=[IO.Path]::GetFileName($source);$destination=Join-Path $directory $leaf;Copy-Item -LiteralPath $source -Destination $destination;$text=[IO.File]::ReadAllText($destination,$utf8);Require ($text -match 'Attribute VB_Name = "([^"]+)"') "Fixture has no module identity: $source";$modules+=$Matches[1];$copies+=$destination;$lines+='Source = "'+$leaf+'"'}
  $manifest=Join-Path $directory 'project.UBE';Write-Text $manifest (($lines -join "`r`n")+"`r`n")
  return [pscustomobject]@{Name=$Name;Directory=$directory;Manifest=$manifest;Modules=$modules;Sources=$copies}
 }
@@ -126,7 +126,7 @@ foreach($compiler in $compilers){
   $args=@($mode,$badProject.Manifest,$output);if($mode -eq '--build'){$args+=@('--clang',$Clang)}
   $malformed=Run $compiler.Path $args
   Failure $malformed $output $hash
-  Require ($malformed.Stderr.Contains('Malformed.bas:5:17')) "Malformed source diagnostic lost its exact source location: $($malformed.Evidence)"
+  Require ($malformed.Stderr.Contains('Malformed.bas:4:17')) "Malformed source diagnostic lost its exact source location: $($malformed.Evidence)"
  }
  foreach($missing in @('manifest','source')){
   $project=Project ($compiler.Name+'Missing'+$missing) @((Join-Path $fixture 'Return.bas')) '0'

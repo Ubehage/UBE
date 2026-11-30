@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "FilePrimitives"
+Attribute VB_Name = "FilePrimitives"
 ' Declares counted file operations at the portable target boundary.
 
 ' Opens a bounded regular byte file and returns its explicit resource owner.

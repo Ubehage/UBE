@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "LockProbe"
+Attribute VB_Name = "LockProbe"
 Option Explicit
 
 Private Entered(0 To 8) As Long

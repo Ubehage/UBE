@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "NamespaceProbe"
+Attribute VB_Name = "NamespaceProbe"
 ' Exercises individual namespace mutations without hiding publication or cleanup policy.
 Public Function Main() As Long
     Dim Directory(0 To 4) As Byte

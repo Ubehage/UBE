@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "UnicodeScalarProbe"
+Attribute VB_Name = "UnicodeScalarProbe"
 ' Checks scalar codecs independently, then exports every valid scalar for a host byte oracle.
 
 Private Sub SeedError()

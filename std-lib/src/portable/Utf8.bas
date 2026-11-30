@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Utf8"
+Attribute VB_Name = "Utf8"
 ' Validates scalar UTF-8 sequences in zero-based counted byte storage without String allocation.
 
 ' Byte values that structure a UTF-8 sequence.

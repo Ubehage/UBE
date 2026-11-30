@@ -26,8 +26,8 @@ Refused {& $tool -Destination $target} 'already exists'
 # A private source-root fixture proves catalog validation and preflight-before-write behavior.
 $source=Join-Path $evidence 'source'
 $null=New-Item -ItemType Directory (Join-Path $source 'src/portable') -Force
-[IO.File]::WriteAllText((Join-Path $source 'src/portable/One.bas'),"UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"One`"`r`n",$utf8)
-[IO.File]::WriteAllText((Join-Path $source 'src/portable/Two.bas'),"UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"One`"`r`n",$utf8)
+[IO.File]::WriteAllText((Join-Path $source 'src/portable/One.bas'),"Attribute VB_Name = `"One`"`r`n",$utf8)
+[IO.File]::WriteAllText((Join-Path $source 'src/portable/Two.bas'),"Attribute VB_Name = `"One`"`r`n",$utf8)
 $header="UBE-Project 1`r`nName = `"UBECore`"`r`nKind = `"Library`"`r`n"
 $core=Join-Path $source 'UBECore.UBE';$platform=Join-Path $source 'UBECore.Windows.UBE'
 [IO.File]::WriteAllText($core,$header+"Source = `"src/portable/One.bas`"`r`n",$utf8)

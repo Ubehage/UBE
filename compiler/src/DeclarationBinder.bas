@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "DeclarationBinder"
+Attribute VB_Name = "DeclarationBinder"
 ' Collects declaration identities and resolves signatures without checking executable expressions or layouts.
 Public Const ModuleRegion As Long = 1
 Public Const ValueRegion As Long = 2

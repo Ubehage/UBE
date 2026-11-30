@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "SourceParser"
+Attribute VB_Name = "SourceParser"
 ' Retains caller-owned syntax trees over immutable source bytes and scanner tokens.
 Public Const ModuleNode As Long = 1
 Public Const OptionNode As Long = 2

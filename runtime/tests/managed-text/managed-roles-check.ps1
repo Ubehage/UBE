@@ -56,7 +56,7 @@ $cases=@(@{Name='ordinary copies cannot acquire collection control';First=$manag
 $roleNames=@('Managed.BeginCollection','Managed.EndCollection','Managed.SnapshotCounts','Managed.AllocationAt','Managed.RootAt','Managed.Mark','Managed.Marked','Managed.EdgeCount','Managed.EdgeAt','Managed.SealCollection','Managed.Reclaim','Text.ByteLength','Text.ScalarLength','Text.ReadByte','Text.Create','Text.WriteByte','Text.Publish','Text.Abandon')
 $roleNames+=@('Memory.Collect','Managed.Workspace')
 $blocks=@([regex]::Matches($managed+$nl+$text+$nl+$memory,'(?ms)^Public Intrinsic Function ([A-Za-z_][A-Za-z0-9_]*)\([^\r\n]*\).*?^End Function'))
-function Module-Source([string]$Body){return (@('UBE SOURCE 1 MODULE','Attribute UBE_Name = "Probe"',$Body,'') -join $nl)}
+function Module-Source([string]$Body){return (@('Attribute VB_Name = "Probe"',$Body,'') -join $nl)}
 for($i=0;$i -lt $roleNames.Count;$i++){
  $role=$roleNames[$i]
  $selected=@($blocks|Where-Object{$_.Value.Contains('"'+$role+'"')})

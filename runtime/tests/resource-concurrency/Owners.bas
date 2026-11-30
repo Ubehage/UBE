@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ResourceOwners"
+Attribute VB_Name = "ResourceOwners"
 Private Ready As Boolean
 Private Stages(0 To 7) As Long
 Private Results(0 To 7) As Long

@@ -105,7 +105,7 @@ $invalidSuffixes.Add(@{Name='missing-as';Body='Dim Value'})
 foreach($case in $invalidSuffixes){
  $folder=Join-Path $evidence $case.Name
  $null=New-Item -ItemType Directory -Path $folder
- $source='UBE SOURCE 1 MODULE'+[Environment]::NewLine+'Attribute UBE_Name = "RejectedSuffix"'+[Environment]::NewLine+'Public Function Main() As Long'+[Environment]::NewLine+$case.Body+[Environment]::NewLine+'End Function'+[Environment]::NewLine
+ $source='Attribute VB_Name = "RejectedSuffix"'+[Environment]::NewLine+'Public Function Main() As Long'+[Environment]::NewLine+$case.Body+[Environment]::NewLine+'End Function'+[Environment]::NewLine
  [IO.File]::WriteAllText((Join-Path $folder 'Probe.bas'),$source,$encoding)
  $manifest=Join-Path $folder 'Probe.UBE'
  $lines=@('UBE-Project 1','Name = "RejectedSuffix"','Kind = "Exe"','DebugInformation = "None"','Startup = "Main"','Source = "Probe.bas"')

@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "NativeIntrinsics"
+Attribute VB_Name = "NativeIntrinsics"
 ' Emits identity-bound primitive wrappers from freshly validated declarations and role facts.
 
 ' Selects reviewed private ABI bodies; ordinary source spellings never confer authority.

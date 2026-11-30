@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "NativeLowering"
+Attribute VB_Name = "NativeLowering"
 ' Owns freshly validated facts and streams complete native IR only into a caller-owned private stage.
 Private Const RuntimeLength As Long = 268898
 Private Const RuntimeByteSum As Long = 21863854

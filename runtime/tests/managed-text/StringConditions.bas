@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "StringConditions"
+Attribute VB_Name = "StringConditions"
 
 Private Function Echo(ByVal Value As String) As String
     Echo = Value

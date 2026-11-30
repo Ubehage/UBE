@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ByteText"
+Attribute VB_Name = "ByteText"
 ' Formats exact scalar values into caller-owned counted ASCII bytes.
 
 ' A LongLong has at most this many decimal digits. The digit buffers below are sized from it:

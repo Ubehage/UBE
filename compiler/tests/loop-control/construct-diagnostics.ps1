@@ -15,7 +15,7 @@ function Run([string[]]$Arguments,[string]$Name){
  try{$null=$p.Handle;if(-not $p.WaitForExit(30000)){$p.Kill();throw "Deadline: $Name"};$p.Refresh();if($null -eq $p.ExitCode){throw "Missing exit code: $Name"};return [pscustomobject]@{Code=$p.ExitCode;Log=([IO.File]::ReadAllText($out,$utf)+[IO.File]::ReadAllText($err,$utf))}}finally{$p.Dispose()}
 }
 function Project([string]$Name,[string]$Body){
- $source="UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"Probe`"`r`nPublic Function Main() As Long`r`n"+$Body+"`r`nEnd Function`r`n"
+ $source="Attribute VB_Name = `"Probe`"`r`nPublic Function Main() As Long`r`n"+$Body+"`r`nEnd Function`r`n"
  [IO.File]::WriteAllText((Join-Path $evidence ($Name+'.bas')),$source,$utf)
  $manifest=Join-Path $evidence ($Name+'.UBE')
  [IO.File]::WriteAllText($manifest,"UBE-Project 1`r`nName = `"Probe`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nSource = `"$Name.bas`"`r`n",$utf)
@@ -30,13 +30,13 @@ $exit=@('Dim Guard As Object','SyncLock Guard','Exit Loop','End SyncLock') -join
 $target=@('Dim Guard As Long','SyncLock Guard','End SyncLock') -join $newline
 $afterEach=@('Dim Values(0 To 1) As Long','Dim Item As Variant','Dim Guard As Object','SyncLock Guard','For Each Item In Values','Next Item','Exit Loop','End SyncLock') -join $newline
 $cases=@(
- @{Name='scalar-counter';Body=$counter;Valid=$counter.Replace('Item As Long','Item As Variant');Location='6:10';Category='E_COMPILE'},
- @{Name='next-mismatch';Body=$next;Valid=$next.Replace('Next Other','Next Item');Location='8:6';Category='E_COMPILE'},
- @{Name='next-crosses-lock';Body=$crossing;Valid=$crossing.Replace('Next Inner,Outer','Next Inner');Location='11:11';Category='E_LOAD'},
- @{Name='wrong-lock-delimiter';Body=$delimiter;Valid=$delimiter.Replace('End If','End SyncLock');Location='6:5';Category='E_LOAD'},
- @{Name='exit-without-loop';Body=$exit;Valid=$exit.Replace('Exit Loop','Main = 0');Location='6:6';Category='E_LOAD'},
- @{Name='scalar-lock-target';Body=$target;Valid=$target.Replace('Guard As Long','Guard As Object');Location='5:10';Category='E_COMPILE'},
- @{Name='exit-after-each';Body=$afterEach;Valid=$afterEach.Replace('Exit Loop','Main = 0');Location='10:6';Category='E_LOAD'}
+ @{Name='scalar-counter';Body=$counter;Valid=$counter.Replace('Item As Long','Item As Variant');Location='5:10';Category='E_COMPILE'},
+ @{Name='next-mismatch';Body=$next;Valid=$next.Replace('Next Other','Next Item');Location='7:6';Category='E_COMPILE'},
+ @{Name='next-crosses-lock';Body=$crossing;Valid=$crossing.Replace('Next Inner,Outer','Next Inner');Location='10:11';Category='E_LOAD'},
+ @{Name='wrong-lock-delimiter';Body=$delimiter;Valid=$delimiter.Replace('End If','End SyncLock');Location='5:5';Category='E_LOAD'},
+ @{Name='exit-without-loop';Body=$exit;Valid=$exit.Replace('Exit Loop','Main = 0');Location='5:6';Category='E_LOAD'},
+ @{Name='scalar-lock-target';Body=$target;Valid=$target.Replace('Guard As Long','Guard As Object');Location='4:10';Category='E_COMPILE'},
+ @{Name='exit-after-each';Body=$afterEach;Valid=$afterEach.Replace('Exit Loop','Main = 0');Location='9:6';Category='E_LOAD'}
 )
 $recovery=Project 'recovery' (@('Dim Values(0 To 1) As Long','Dim Item As Variant','Dim Guard As Object','For Each Item In Values','SyncLock Guard','Exit Loop','End SyncLock','Next Item') -join $newline)
 $reference=Join-Path $evidence 'reference.ll'

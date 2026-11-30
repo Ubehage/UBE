@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Entry"
+Attribute VB_Name = "Entry"
 ' Roundtrips exact bytes through explicit file owners in the harness's private working directory.
 Public Function Main() As Long
     Dim Path(0 To 12) As Byte

@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ReferenceProbe"
+Attribute VB_Name = "ReferenceProbe"
 Option Explicit
 
 Private Intrinsic Function CollectGarbage() As Long

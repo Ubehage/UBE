@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ConditionalSource"
+Attribute VB_Name = "ConditionalSource"
 ' Selects source ranges using file-local directive state and immutable supplied symbols.
 
 ' Diagnostic codes and reasons of conditional compilation. Each code is followed by the reasons it is

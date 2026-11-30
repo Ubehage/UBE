@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "AggregateLayout"
+Attribute VB_Name = "AggregateLayout"
 ' Computes bounded logical cell layouts from freshly checked project syntax without assigning native frame addresses.
 
 ' Reasons this module reports. The codes are DeclarationBinder's; the numbers are part of the

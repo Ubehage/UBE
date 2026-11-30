@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Workers"
+Attribute VB_Name = "Workers"
 ' Native ownership cases deliberately release the creator frame before worker access.
 Private Ready As Boolean
 Private Observed As Long

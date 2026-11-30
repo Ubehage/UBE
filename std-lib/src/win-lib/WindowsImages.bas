@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "WindowsImages"
+Attribute VB_Name = "WindowsImages"
 ' Checks bounded Windows executable framing using counted reads and explicit file ownership.
 
 ' Reported through the Failure argument when the file is not an AMD64 executable.

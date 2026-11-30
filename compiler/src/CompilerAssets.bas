@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "CompilerAssets"
+Attribute VB_Name = "CompilerAssets"
 ' Loads reviewed target support beside the running compiler, independently of the working directory.
 
 ' Selects an installed support path, relative to the compiler, independently of the working directory.

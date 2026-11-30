@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "SourceScanner"
+Attribute VB_Name = "SourceScanner"
 ' Scans immutable zero-based UTF-8 bytes into retained spans; source storage must outlive its tokens.
 Public Const WordToken As Long = 1
 Public Const IdentifierToken As Long = 2

@@ -40,7 +40,7 @@ try {
   Write-Output "PASS $name exit=$expected"
  }}
  # Standalone execution context must agree in directives, initializers and native code.
- $context=@('UBE SOURCE 1 MODULE','Attribute UBE_Name = "Probe"','Option Explicit','#If IS_IN_IDE Then','Invalid selected hosted branch !!!','#Else','Private Const Hosted As Boolean = IS_IN_IDE','#End If','Private Sub Change(ByRef Value As Boolean)','Value = True','End Sub','Public Function Main() As Long','On Error GoTo Failed','If IS_IN_IDE Then Main = 7: Exit Function','If Hosted Then Main = 8: Exit Function','Change (IS_IN_IDE)','If IS_IN_IDE Then Main = 9: Exit Function','Exit Function','Failed:','Main = 99','End Function') -join "`r`n"
+ $context=@('Attribute VB_Name = "Probe"','Option Explicit','#If IS_IN_IDE Then','Invalid selected hosted branch !!!','#Else','Private Const Hosted As Boolean = IS_IN_IDE','#End If','Private Sub Change(ByRef Value As Boolean)','Value = True','End Sub','Public Function Main() As Long','On Error GoTo Failed','If IS_IN_IDE Then Main = 7: Exit Function','If Hosted Then Main = 8: Exit Function','Change (IS_IN_IDE)','If IS_IN_IDE Then Main = 9: Exit Function','Exit Function','Failed:','Main = 99','End Function') -join "`r`n"
  foreach($optimization in @('0','2')) {foreach($control in @(0,1,2)) {
   $name="context-o$optimization-control$control";$source=$context;$expected=0
   if($control -eq 1){$source=$source.Replace('If IS_IN_IDE Then Main = 7','If Not IS_IN_IDE Then Main = 7');$expected=7}
@@ -54,7 +54,7 @@ try {
   $results.Add([pscustomobject]@{Name=$name;Expected=$expected;Actual=$run.Code;Pass=$true})
   Write-Output "PASS $name exit=$expected"
  }}
- # Both selected branches must be valid so rejection tests reach the operation on line16.
+ # Both selected branches must be valid so rejection tests reach the operation on line15.
  $bothContexts=$context.Replace('Invalid selected hosted branch !!!','Private Const Hosted As Boolean = IS_IN_IDE')
  foreach($mode in @('--emit-llvm','--emit-llvm-ide')) {
   $name='context-valid'+$mode;$manifest=WriteProject $name $bothContexts $other '0';$output=Join-Path $evidence ($name+'.ll')
@@ -67,14 +67,14 @@ try {
    $name='context-reject-'+$case[0]+$mode;$manifest=WriteProject $name $source $other '0';$output=Join-Path $evidence ($name+'.ll')
    [IO.File]::WriteAllText($output,'PRESERVE',$utf)
    $run=Run $CompilerExe @($mode,$manifest,$output) $name
-   if($run.Code -ne 1 -or -not $run.Error.Contains($case[2]) -or -not $run.Error.Contains($name+'-main.bas:16:') -or [IO.File]::ReadAllText($output,$utf) -cne 'PRESERVE'){throw "Context rejection failed: $name $($run.Out) $($run.Error)"}
-   $results.Add([pscustomobject]@{Name=$name;Pass=$true;Line=16;OutputPreserved=$true})
-   Write-Output "PASS $name line16 and prior output preserved"
+   if($run.Code -ne 1 -or -not $run.Error.Contains($case[2]) -or -not $run.Error.Contains($name+'-main.bas:15:') -or [IO.File]::ReadAllText($output,$utf) -cne 'PRESERVE'){throw "Context rejection failed: $name $($run.Out) $($run.Error)"}
+   $results.Add([pscustomobject]@{Name=$name;Pass=$true;Line=15;OutputPreserved=$true})
+   Write-Output "PASS $name line15 and prior output preserved"
   }
  }
  # A hosted launch artifact must be executable; ordinary library LLVM remains admitted.
  $library=Join-Path $evidence 'library.UBE';$librarySource=Join-Path $evidence 'library.bas'
- [IO.File]::WriteAllLines($librarySource,@('UBE SOURCE 1 MODULE','Attribute UBE_Name = "LibraryProbe"','Public Function Value() As Long','Value = 42','End Function'),$utf)
+ [IO.File]::WriteAllLines($librarySource,@('Attribute VB_Name = "LibraryProbe"','Public Function Value() As Long','Value = 42','End Function'),$utf)
  [IO.File]::WriteAllLines($library,@('UBE-Project 1','Name = "LibraryProbe"','Kind = "Library"','DebugInformation = "None"','Source = "library.bas"'),$utf)
  $ordinaryOutput=Join-Path $evidence 'library-ordinary.ll'
  $run=Run $CompilerExe @('--emit-llvm',$library,$ordinaryOutput) 'library-ordinary'
@@ -89,7 +89,7 @@ try {
   $results.Add([pscustomobject]@{Name=$name;Pass=$true;OutputPreserved=$true});Write-Output "PASS $name prior output preserved"
  }
  # Removed Unicode source must not move the later binder diagnostic.
- $bad=@('UBE SOURCE 1 MODULE','Attribute UBE_Name = "Probe"','Option Explicit','#If False Then',('"unterminated '+[char]0xE5+' '+[char]::ConvertFromUtf32(0x1F600)),'#End If','Public Function Main() As Long','Main = Missing','End Function') -join "`r`n"
+ $bad=@('Attribute VB_Name = "Probe"','Option Explicit','#If False Then',('"unterminated '+[char]0xE5+' '+[char]::ConvertFromUtf32(0x1F600)),'#End If','Public Function Main() As Long','Main = Missing','End Function') -join "`r`n"
  $manifest=WriteProject 'location' $bad $other '0'
  foreach($mode in @('--emit-llvm','--build')) {
   $output=Join-Path $evidence ('location'+$mode+'.output')
@@ -97,8 +97,8 @@ try {
   $arguments=@($mode,$manifest,$output);if($mode -eq '--build'){$arguments+=@('--clang',$Clang)}
   $run=Run $CompilerExe $arguments ('location'+$mode)
   $log=$run.Out+$run.Error
-  if($run.Code -ne 1 -or -not $log.Contains('E_COMPILE') -or -not $log.Contains('location-main.bas:8:8') -or [IO.File]::ReadAllText($output,$utf) -cne 'PRESERVE'){throw "Expected located binding rejection and preserved output: $log"}
-  $results.Add([pscustomobject]@{Name='location'+$mode;Pass=$true;Location='8:8';OutputPreserved=$true})
+  if($run.Code -ne 1 -or -not $log.Contains('E_COMPILE') -or -not $log.Contains('location-main.bas:7:8') -or [IO.File]::ReadAllText($output,$utf) -cne 'PRESERVE'){throw "Expected located binding rejection and preserved output: $log"}
+  $results.Add([pscustomobject]@{Name='location'+$mode;Pass=$true;Location='7:8';OutputPreserved=$true})
  }
  $fixed=WriteProject 'corrected' ($bad.Replace('Main = Missing','Main = 0')) $other '0'
  $before=Join-Path $evidence 'corrected-before.ll'

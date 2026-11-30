@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "SystemPrimitives"
+Attribute VB_Name = "SystemPrimitives"
 ' Declares counted operating-system input and standard-stream output boundaries.
 
 ' Copies the raw UTF-8 command line atomically into caller-provided capacity.

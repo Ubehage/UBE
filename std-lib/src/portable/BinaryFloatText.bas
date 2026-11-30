@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "BinaryFloatText"
+Attribute VB_Name = "BinaryFloatText"
 ' Shortest invariant decimal coefficients, checked against exact IEEE intervals.
 
 ' The most significant decimal digits ever needed to write a value so that it reads back unchanged.

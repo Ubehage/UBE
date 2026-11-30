@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "NativeCompilation"
+Attribute VB_Name = "NativeCompilation"
 ' Coordinates bounded independent emission while retaining ordered results and private publication.
 Public Const MaximumWorkers As Long = 2
 Public Type RangeResult

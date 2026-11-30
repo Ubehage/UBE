@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "TextProbe"
+Attribute VB_Name = "TextProbe"
 ' Native managed String acceptance client; no substitute storage implementation.
 
 Private GlobalText As String

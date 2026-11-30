@@ -24,7 +24,9 @@ function Run([string]$Project,[string]$Output,[string]$Name){
  }finally{$p.Dispose()}
 }
 function Source([string]$Kind,[string]$Name,[string]$Body=''){
- return "UBE SOURCE 1 $Kind`r`nAttribute UBE_Name = `"$Name`"`r`n"+$Body
+ $head=''
+ if($Kind -eq 'CLASS'){$head="VERSION 1.0 CLASS`r`n"}
+ return $head+"Attribute VB_Name = `"$Name`"`r`n"+$Body
 }
 function Main([string]$Type='Gate'){
  return Source 'MODULE' 'Runner' "Public Function Main() As Long`r`nDim Value As $Type`r`nMain = 42`r`nEnd Function`r`n"
@@ -67,8 +69,8 @@ Accept 'empty-class' ([ordered]@{'Gate.cls'=$class;'Main.bas'=(Main)})
 Accept 'explicit-class' ([ordered]@{'Gate.cls'=$explicit;'Main.bas'=(Main)})
 Accept 'package-class' ([ordered]@{'Gate.cls'=$class;'Main.bas'=(Main 'Probe.Gate')})
 # Variable declaration nodes begin at the declared name, after the Dim keyword.
-Reject 'repeated-package-class' ([ordered]@{'Gate.cls'=$class;'Main.bas'=(Main 'Probe.Probe.Gate')}) 'Main.bas' '4:5'
-Reject 'module-shadows-package' ([ordered]@{'Gate.cls'=$class;'Main.bas'=((Main 'Probe.Gate').Replace('UBE_Name = "Runner"','UBE_Name = "Probe"'))}) 'Main.bas' '4:5'
+Reject 'repeated-package-class' ([ordered]@{'Gate.cls'=$class;'Main.bas'=(Main 'Probe.Probe.Gate')}) 'Main.bas' '3:5'
+Reject 'module-shadows-package' ([ordered]@{'Gate.cls'=$class;'Main.bas'=((Main 'Probe.Gate').Replace('VB_Name = "Runner"','VB_Name = "Probe"'))}) 'Main.bas' '3:5'
 Accept 'contextual-class-name' ([ordered]@{'Gate.cls'=$class;'Main.bas'=(Source 'MODULE' 'Probe' "Public Function Main() As Long`r`nDim Class As Long`r`nClass = 42`r`nMain = Class`r`nEnd Function`r`n")})
 Reject 'class-bas-extension' ([ordered]@{'Gate.bas'=$class;'Main.bas'=(Main)}) 'Gate.bas' $HeaderMismatchLocation
 Reject 'module-cls-extension' ([ordered]@{'Gate.cls'=(Source 'MODULE' 'Gate');'Main.bas'=(Main)}) 'Gate.cls' $HeaderMismatchLocation

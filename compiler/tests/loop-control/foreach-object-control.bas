@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Probe"
+Attribute VB_Name = "Probe"
 Private Const Control As Long = 0
 Private Intrinsic Function Tag(ByVal Value As Variant) As Long
 Attribute Tag.UBE_Primitive = "Variant.Tag"

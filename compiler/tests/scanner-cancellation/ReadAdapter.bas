@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "FilePrimitives"
+Attribute VB_Name = "FilePrimitives"
 Public Mode As Long
 Public Reads As Long
 Public Closes As Long

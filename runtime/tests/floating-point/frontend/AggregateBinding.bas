@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "AggregateBinding"
+Attribute VB_Name = "AggregateBinding"
 
 Private Type Measurement
     Value As Double

@@ -27,7 +27,7 @@ function Require([bool]$Condition,[string]$Message) {if(-not $Condition){throw $
 # Isolates each missing admission path behind the same valid module and executable entry.
 function Fixture([string]$Name,[string]$Body) {
  $directory=Join-Path $artifacts $Name;$null=New-Item -ItemType Directory -Path $directory
- [IO.File]::WriteAllText((Join-Path $directory 'Probe.bas'),("UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"Probe`"`r`n"+($Body -replace '\r?\n',"`r`n")),$utf8)
+ [IO.File]::WriteAllText((Join-Path $directory 'Probe.bas'),("Attribute VB_Name = `"Probe`"`r`n"+($Body -replace '\r?\n',"`r`n")),$utf8)
  $manifest=Join-Path $directory 'Project.UBE'
  [IO.File]::WriteAllText($manifest,"UBE-Project 1`r`nName = `"TextAdmission`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nDebugInformation = `"None`"`r`nSource = `"Probe.bas`"`r`n",$utf8)
  return $manifest

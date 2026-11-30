@@ -22,7 +22,7 @@ function Require([bool]$Condition,[string]$Message) {if(-not $Condition){throw $
 function Fixture([string]$Name,[string]$Body,[string]$Level='0') {
  $directory=Join-Path $artifacts $Name;$null=New-Item -ItemType Directory -Path $directory -Force
  $source=Join-Path $directory 'Probe.bas'
- [IO.File]::WriteAllText($source,("UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"Probe`"`r`n"+($Body -replace '\r?\n',"`r`n")),$utf8)
+ [IO.File]::WriteAllText($source,("Attribute VB_Name = `"Probe`"`r`n"+($Body -replace '\r?\n',"`r`n")),$utf8)
  $manifest=Join-Path $directory 'Project.UBE'
  [IO.File]::WriteAllText($manifest,("UBE-Project 1`r`nName = `"IntegerOperations`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nOptimization = `"$Level`"`r`nSource = `"Probe.bas`"`r`n"),$utf8)
  return [pscustomobject]@{Manifest=$manifest;Source=$source;IR=(Join-Path $directory 'result.ll');Exe=(Join-Path $directory 'result.exe')}

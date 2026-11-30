@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "WindowsPaths"
+Attribute VB_Name = "WindowsPaths"
 ' Applies bounded Windows path policy using ordinary byte algorithms and OS ordinal comparison.
 
 ' The longest path these helpers accept or return, in UTF-8 bytes.

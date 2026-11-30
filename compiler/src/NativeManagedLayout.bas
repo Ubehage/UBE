@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "NativeManagedLayout"
+Attribute VB_Name = "NativeManagedLayout"
 ' Emits immutable precise metadata for value layouts and permanent program storage.
 
 ' Emits one finite nominal value's ordered offsets and its descriptor wrapper.

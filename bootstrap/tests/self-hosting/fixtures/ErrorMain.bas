@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Entry"
+Attribute VB_Name = "Entry"
 ' Checks initializer FAIL propagation, sticky Err, recovery and successful execution afterward.
 Public Function Main() As Long
     On Error GoTo Failed

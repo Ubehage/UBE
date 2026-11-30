@@ -6,8 +6,7 @@ $null=New-Item -ItemType Directory -Path $evidence
 $utf=New-Object Text.UTF8Encoding($false)
 foreach($kind in @('Long','Single','Double')) {
  $source=@"
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Probe"
+Attribute VB_Name = "Probe"
 Public Function Main() As Long
     Dim Value As $kind
     Value = 1

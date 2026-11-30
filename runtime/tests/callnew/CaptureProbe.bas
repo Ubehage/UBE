@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "CaptureProbe"
+Attribute VB_Name = "CaptureProbe"
 ' Exercises detached aggregate aliases and ordered value snapshots through source CallNew.
 Private Gate As Boolean
 Private Observed As Long

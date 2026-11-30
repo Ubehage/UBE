@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ProcessProbe"
+Attribute VB_Name = "ProcessProbe"
 ' Observes child ownership and fresh process outcomes while the native harness injects target failures.
 Private LogToken As Long
 Private ChildToken As Long

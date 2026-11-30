@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "NativeThreads"
+Attribute VB_Name = "NativeThreads"
 ' Emits asynchronous captures and statically bound entry thunks using ordinary call semantics.
 
 Private Intrinsic Function ResizeValues(ByRef Values() As Long, ByVal Count As Long, ByVal Preserve As Boolean) As Boolean

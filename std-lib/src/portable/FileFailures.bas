@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "FileFailures"
+Attribute VB_Name = "FileFailures"
 ' Names the values that file operations report through their Failure argument.
 ' FILE-BYTES-CONTRACT.md in the std-lib folder defines them.
 

@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "OperatorPrecedence"
+Attribute VB_Name = "OperatorPrecedence"
 
 Private Function RuntimeValue(ByVal Value As Long) As Long
     RuntimeValue = Value

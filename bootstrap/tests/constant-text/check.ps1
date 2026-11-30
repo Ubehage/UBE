@@ -21,8 +21,7 @@ function Run([string]$File,[string[]]$Arguments,[int]$Expected=0) {
  try {$handle=$p.Handle;if(-not $p.WaitForExit(60000)){$p.Kill();throw "Deadline: $prefix"};$p.Refresh();$errorText=[IO.File]::ReadAllText($prefix+'.stderr');if($p.ExitCode -ne $Expected -or $errorText){throw "Exit $($p.ExitCode), expected $Expected`: $errorText Evidence $prefix"}} finally {$p.Dispose()}
 }
 $lines=New-Object 'Collections.Generic.List[string]'
-$lines.Add('UBE SOURCE 1 MODULE')
-$lines.Add('Attribute UBE_Name = "Probe"')
+$lines.Add('Attribute VB_Name = "Probe"')
 $lines.Add(@'
 Private Intrinsic Function SetError(ByVal Number As Long) As Boolean
 Attribute SetError.UBE_Primitive = "Error.Set"

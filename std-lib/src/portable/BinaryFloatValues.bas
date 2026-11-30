@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "BinaryFloatValues"
+Attribute VB_Name = "BinaryFloatValues"
 ' Integer-only IEEE representation helpers shared by compiler and library algorithms.
 
 ' The smallest LongLong, and 2 ^ 62: the largest power of two a LongLong holds.

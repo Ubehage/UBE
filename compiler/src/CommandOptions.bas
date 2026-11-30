@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "CommandOptions"
+Attribute VB_Name = "CommandOptions"
 ' Parses the admitted compiler command forms without filesystem or process operations.
 Public Type CommandRequest
     Mode As Long

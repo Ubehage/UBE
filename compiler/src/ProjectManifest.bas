@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ProjectManifest"
+Attribute VB_Name = "ProjectManifest"
 ' Parses the bounded native manifest without I/O or mutable shared state.
 Public Type ValueSpan
     Start As Long

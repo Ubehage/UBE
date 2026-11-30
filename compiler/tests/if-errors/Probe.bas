@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Entry"
+Attribute VB_Name = "Entry"
 
 Private Function Condition(ByVal Seed As Long, ByRef Calls As Long) As Boolean
     Calls = Calls + 1

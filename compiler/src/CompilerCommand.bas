@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "CompilerCommand"
+Attribute VB_Name = "CompilerCommand"
 ' Owns one command request and connects project loading, checked lowering and guarded publication.
 
 

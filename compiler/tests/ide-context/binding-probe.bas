@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ContextBindingProbe"
+Attribute VB_Name = "ContextBindingProbe"
 Private Const Control As Long = 0
 
 ' Exercises the actual binder with explicit module-owned input, without a launch protocol.

@@ -34,7 +34,7 @@ function Run([string[]]$Arguments,[string]$Executable=$compiler){
 }
 function Fixture([string]$Name,[string]$Body){
  $folder=Join-Path $artifacts $Name;$null=New-Item -ItemType Directory -Path $folder
- [IO.File]::WriteAllText((Join-Path $folder 'Main.bas'),"UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"MainModule`"`r`n"+$Body,$utf8)
+ [IO.File]::WriteAllText((Join-Path $folder 'Main.bas'),"Attribute VB_Name = `"MainModule`"`r`n"+$Body,$utf8)
  $path=Join-Path $folder 'Project.UBE'
  [IO.File]::WriteAllText($path,"UBE-Project 1`r`nName=`"Fixture`"`r`nKind=`"Exe`"`r`nStartup=`"Main`"`r`nSource=`"Main.bas`"`r`n",$utf8)
  return $path

@@ -153,22 +153,22 @@ $null = & (Join-Path $root 'runtime/package-managed-support.ps1') -Destination (
 # Creates two-module source inputs with distinct source-dependent outputs.
 function New-Project([string]$Name,[int]$Value,[bool]$Invalid=$false,[bool]$Executable=$false,[bool]$DistinctShape=$false,[bool]$ClassMembers=$false) {
     $folder=Join-Path $artifacts $Name
-    $body="UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"First`"`r`nPublic Function Value(ByVal Seed As Long) As Long`r`nValue = Seed + $Value`r`nEnd Function`r`n"
+    $body="Attribute VB_Name = `"First`"`r`nPublic Function Value(ByVal Seed As Long) As Long`r`nValue = Seed + $Value`r`nEnd Function`r`n"
     if($Invalid){$body=$body.Replace('Seed + '+$Value,'MissingName')}
     if($DistinctShape){$body+="Private Const Extra As Long = 1`r`n"}
     Write-Text (Join-Path $folder 'First.bas') $body
-    Write-Text (Join-Path $folder 'Second.bas') "UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"Second`"`r`nPublic Function Run(ByVal Seed As Long) As Long`r`nRun = First.Value(Seed) + $Value`r`nEnd Function`r`n"
+    Write-Text (Join-Path $folder 'Second.bas') "Attribute VB_Name = `"Second`"`r`nPublic Function Run(ByVal Seed As Long) As Long`r`nRun = First.Value(Seed) + $Value`r`nEnd Function`r`n"
     $path=Join-Path $folder 'project.UBE'
     Write-Text $path "UBE-Project 1`r`nName = `"ConcurrentInput`"`r`nKind = `"Library`"`r`nSource = `"First.bas`"`r`nSource = `"Second.bas`"`r`n"
     if($Executable) {
-        Write-Text (Join-Path $folder 'Second.bas') "UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"Second`"`r`nPublic Function Main() As Long`r`nMain = First.Value(1) + $Value`r`nEnd Function`r`n"
+        Write-Text (Join-Path $folder 'Second.bas') "Attribute VB_Name = `"Second`"`r`nPublic Function Main() As Long`r`nMain = First.Value(1) + $Value`r`nEnd Function`r`n"
         Write-Text $path "UBE-Project 1`r`nName = `"ConcurrentInput`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nSource = `"First.bas`"`r`nSource = `"Second.bas`"`r`n"
     }
     if($ClassMembers) {
         $fields="Private Value As Long`r`n"
         if($DistinctShape){$fields="Private Padding As String`r`nPrivate Extra As LongLong`r`n"+$fields}
-        Write-Text (Join-Path $folder 'Gate.cls') ("UBE SOURCE 1 CLASS`r`nAttribute UBE_Name = `"Gate`"`r`n"+$fields+"Public Sub StoreValue(ByVal Seed As Long)`r`nMe.Value = Seed`r`nEnd Sub`r`nPublic Function ReadValue() As Long`r`nReadValue = Me.Value + $Value`r`nEnd Function`r`n")
-        Write-Text (Join-Path $folder 'First.bas') "UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"First`"`r`nPublic Function Value(ByVal Seed As Long) As Long`r`nDim Item As Gate`r`nSet Item = New Gate`r`nItem.StoreValue Seed`r`nValue = Item.ReadValue()`r`nEnd Function`r`n"
+        Write-Text (Join-Path $folder 'Gate.cls') ("VERSION 1.0 CLASS`r`nAttribute VB_Name = `"Gate`"`r`n"+$fields+"Public Sub StoreValue(ByVal Seed As Long)`r`nMe.Value = Seed`r`nEnd Sub`r`nPublic Function ReadValue() As Long`r`nReadValue = Me.Value + $Value`r`nEnd Function`r`n")
+        Write-Text (Join-Path $folder 'First.bas') "Attribute VB_Name = `"First`"`r`nPublic Function Value(ByVal Seed As Long) As Long`r`nDim Item As Gate`r`nSet Item = New Gate`r`nItem.StoreValue Seed`r`nValue = Item.ReadValue()`r`nEnd Function`r`n"
         Write-Text $path ([IO.File]::ReadAllText($path,$utf8)+"Source = `"Gate.cls`"`r`n")
     }
     return $path
@@ -761,7 +761,7 @@ Require ($runB.ExitCode -eq 21) 'Subsequent same-process native request was unus
 # Opposing complete requests use the existing observed worker/request barriers.
 if(-not $MeasureOnly -and -not $ClassOnly) {
     $contextInput=New-Project 'context input' 7 $false $true
-    Write-Text (Join-Path ([IO.Path]::GetDirectoryName($contextInput)) 'First.bas') "UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"First`"`r`nPublic Function Value(ByVal Seed As Long) As Long`r`n#If IS_IN_IDE Then`r`nValue = Seed + 901733`r`n#Else`r`nValue = Seed + 901729`r`n#End If`r`nEnd Function`r`n"
+    Write-Text (Join-Path ([IO.Path]::GetDirectoryName($contextInput)) 'First.bas') "Attribute VB_Name = `"First`"`r`nPublic Function Value(ByVal Seed As Long) As Long`r`n#If IS_IN_IDE Then`r`nValue = Seed + 901733`r`n#Else`r`nValue = Seed + 901729`r`n#End If`r`nEnd Function`r`n"
     $ordinary=Join-Path $artifacts 'context-ordinary-baseline.ll'
     $hosted=Join-Path $artifacts 'context-hosted-baseline.ll'
     $contextA=Join-Path $artifacts 'context-a.ll'

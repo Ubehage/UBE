@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "RequestCancellationProbe"
+Attribute VB_Name = "RequestCancellationProbe"
 
 Private Sub CheckStopped(ByRef Manifest() As Byte, ByRef Output() As Byte, ByRef Result As Long)
     Dim Resources As CompilationRequest.RequestResources

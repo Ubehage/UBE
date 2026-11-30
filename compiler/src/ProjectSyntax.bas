@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ProjectSyntax"
+Attribute VB_Name = "ProjectSyntax"
 ' Arena counts and source coordinates use Long; additions are checked before allocation.
 ' Retains module syntax in caller-owned flat arenas with committed logical prefixes.
 Public Type ParsedModule

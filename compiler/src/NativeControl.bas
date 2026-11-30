@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "NativeControl"
+Attribute VB_Name = "NativeControl"
 ' Emits statement continuations independently of sticky Err, including False branches for failed If tests.
 Public Function SequenceEntry(ByRef N() As SourceParser.SyntaxNode, ByVal Parent As Long, ByVal Continuation As Long) As Long
     On Error GoTo Failed

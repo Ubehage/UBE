@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "OpenFileProbe"
+Attribute VB_Name = "OpenFileProbe"
 ' Observes already-open byte reads without hiding owner lifetime in the reader.
 
 ' Checks exact bytes/status and proves the owner remains usable until caller close.

@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "DeclarationProbe"
+Attribute VB_Name = "DeclarationProbe"
 ' Observes caller-owned declaration identities over real scanned and parsed module files.
 Private InputPath() As Byte
 Private Source() As Byte

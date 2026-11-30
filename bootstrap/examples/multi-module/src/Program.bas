@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Program"
+Attribute VB_Name = "Program"
 ' Demonstrates a project entry point using another source module.
 Option Explicit
 

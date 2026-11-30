@@ -48,7 +48,7 @@ function Write-Text([string]$Path, [string]$Text) {
 
 # Wraps a body in its native module envelope and normalizes physical newlines.
 function Module-Text([string]$Name, [string]$Body) {
-    return "UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"$Name`"`r`n" + $Body.Replace("`r`n", "`n").Replace("`n", "`r`n")
+    return "Attribute VB_Name = `"$Name`"`r`n" + $Body.Replace("`r`n", "`n").Replace("`n", "`r`n")
 }
 
 # Creates an ordered Library manifest and isolated source modules for one case.
@@ -216,7 +216,7 @@ Require ($ast.Raw -ceq $repeat.Raw) 'Repeated AST output differs'
 $summary = Invoke-BoundedProcess $BootstrapExe @('--parse', $manifest)
 Require ($summary.ExitCode -eq 0 -and $summary.Stderr.Length -eq 0 -and $summary.Stdout.Replace("`r`n", "`n").TrimEnd("`n") -ceq "PROJECT ParserFixture`nMODULE Scalar`nMODULE Second`nPARSE OK") 'Parse summary mismatch'
 $mix = Find-One $ast 'function' 'Mix'
-Require ($mix.Type -ieq 'Long' -and $mix.Line -eq 4 -and $mix.Column -ge 1) 'Function result type/span mismatch'
+Require ($mix.Type -ieq 'Long' -and $mix.Line -eq 3-and $mix.Column -ge 1) 'Function result type/span mismatch'
 $parameters = @(Children $ast $mix | Where-Object { $_.Kind -eq 'parameter' })
 Require ($parameters.Count -eq 2 -and $parameters[0].Text -eq 'A' -and $parameters[1].Text -eq 'B' -and $parameters[0].Modifiers -match 'byval' -and $parameters[1].Modifiers -match 'byref') 'Parameter order/mode mismatch'
 $shapes = @($ast.Nodes.Values | Where-Object { $_.Kind -eq 'binary' } | ForEach-Object { Shape $ast $_ })
@@ -225,7 +225,7 @@ Require ($shapes -contains 'binary:and(binary:=(binary:+(name:a,number:1),name:b
 $three = Find-One $ast 'number' '3'
 $scalarText = Module-Text 'Scalar' $body
 $threeOffset = $scalarText.IndexOf('A + 2 + 3') + 'A + 2 + '.Length + 1
-Require ($three.Module -eq 0 -and $three.Line -eq 7 -and $three.Column -eq 22 -and $three.Offset -eq $threeOffset -and $three.Length -eq 1) 'Literal exact UTF16 source span mismatch'
+Require ($three.Module -eq 0 -and $three.Line -eq 6-and $three.Column -eq 22 -and $three.Offset -eq $threeOffset -and $three.Length -eq 1) 'Literal exact UTF16 source span mismatch'
 Require ($scalarText.Substring($three.Offset - 1, $three.Length) -ceq '3') 'Source span does not slice back to original literal'
 $calls = @($ast.Nodes.Values | Where-Object { $_.Kind -eq 'call' } | ForEach-Object { Shape $ast $_ })
 Require (@($calls | Where-Object { $_ -match '^call:.*\(name:mix,name:a,name:b\)$' }).Count -eq 1) 'Call positional argument order mismatch'
@@ -236,7 +236,7 @@ foreach ($node in $ifs) {
     Require ($parts.Count -ge 2 -and $parts[1].Kind -eq 'then') 'If condition/then child order mismatch'
     if ($parts.Count -gt 2) { Require ($parts[2].Kind -eq 'else') 'If else child order mismatch' }
 }
-$inlineIf = @($ifs | Where-Object { $_.Module -eq 0 -and $_.Line -eq 9 })
+$inlineIf = @($ifs | Where-Object { $_.Module -eq 0 -and $_.Line -eq 8 })
 Require ($inlineIf.Count -eq 1) 'Single-line If span missing'
 $inlineParts = @(Children $ast $inlineIf[0])
 $thenShape = Shape $ast $inlineParts[1]
@@ -318,7 +318,7 @@ $grammarAst = Read-Ast $manifest
 $null = Find-One $grammarAst 'function' 'Select'
 $grammarIfs = @($grammarAst.Nodes.Values | Where-Object { $_.Kind -eq 'if' })
 Require ($grammarIfs.Count -eq 2) 'ElseIf did not create nested If structure'
-$outerIf = @($grammarIfs | Where-Object { $_.Line -eq 7 })
+$outerIf = @($grammarIfs | Where-Object { $_.Line -eq 6 })
 Require ($outerIf.Count -eq 1) 'Outer If span mismatch'
 $outerParts = @(Children $grammarAst $outerIf[0])
 $elseChildren = @(Children $grammarAst $outerParts[2])
@@ -338,7 +338,7 @@ $labelAst = Read-Ast $manifest
 $ten = Find-One $labelAst 'label' '10'
 $twenty = Find-One $labelAst 'label' '20'
 $null = Find-One $labelAst 'goto' '10'
-Require ($ten.Line -eq 4 -and $twenty.Line -eq 5) 'Numeric label source lines mismatch'
+Require ($ten.Line -eq 3 -and $twenty.Line -eq 4) 'Numeric label source lines mismatch'
 Require (@($labelAst.Nodes.Values | Where-Object { $_.Kind -eq 'call' }).Count -eq 0) 'Rem after numeric label became a call'
 $script:passed++
 Write-Output 'PASS: numeric line labels with Rem comments'
@@ -417,29 +417,29 @@ $script:passed++
 Write-Output 'PASS: thread start expression and ignored-result statement retain distinct AST nodes'
 
 $invalidCases = @(
-    @{ Name='CallNew arguments require parentheses'; Body="Sub Run()`nCallNew Worker 1`nEnd Sub"; Code='E_UNSUPPORTED'; Location='Example.bas:4:' },
-    @{ Name='CallNew requires spacing'; Body="Sub Run()`nCallNew[Worker]()`nEnd Sub"; Code='E_PARSE'; Location='Example.bas:4:' },
-    @{ Name='CallNew rejects computed target'; Body="Sub Run()`nCallNew (Worker)()`nEnd Sub"; Code='E_UNSUPPORTED'; Location='Example.bas:4:' },
-    @{ Name='CallNew rejects trailing capture comma'; Body="Sub Run()`nCallNew Worker(1,)`nEnd Sub"; Code='E_PARSE'; Location='Example.bas:4:' },
-    @{ Name='unterminated string'; Body="Sub Main()`nErr.Raise `"unterminated`nEnd Sub"; Code='E_LEXICAL'; Location='Example.bas:4:' },
-    @{ Name='truncated hex'; Body="Sub Main()`nErr.Raise &H`nEnd Sub"; Code='E_LEXICAL'; Location='Example.bas:4:' },
-    @{ Name='invalid character'; Body="Sub Main()`nErr.Raise ?`nEnd Sub"; Code='E_LEXICAL'; Location='Example.bas:4:' },
-    @{ Name='unfinished continuation'; Body="Sub Main()`nErr.Raise 1 + _"; Code='E_LEXICAL'; Location='Example.bas:4:' },
-    @{ Name='mismatched procedure end'; Body="Sub Main()`nEnd Function"; Code='E_PARSE'; Location='Example.bas:4:' },
+    @{ Name='CallNew arguments require parentheses'; Body="Sub Run()`nCallNew Worker 1`nEnd Sub"; Code='E_UNSUPPORTED'; Location='Example.bas:3:' },
+    @{ Name='CallNew requires spacing'; Body="Sub Run()`nCallNew[Worker]()`nEnd Sub"; Code='E_PARSE'; Location='Example.bas:3:' },
+    @{ Name='CallNew rejects computed target'; Body="Sub Run()`nCallNew (Worker)()`nEnd Sub"; Code='E_UNSUPPORTED'; Location='Example.bas:3:' },
+    @{ Name='CallNew rejects trailing capture comma'; Body="Sub Run()`nCallNew Worker(1,)`nEnd Sub"; Code='E_PARSE'; Location='Example.bas:3:' },
+    @{ Name='unterminated string'; Body="Sub Main()`nErr.Raise `"unterminated`nEnd Sub"; Code='E_LEXICAL'; Location='Example.bas:3:' },
+    @{ Name='truncated hex'; Body="Sub Main()`nErr.Raise &H`nEnd Sub"; Code='E_LEXICAL'; Location='Example.bas:3:' },
+    @{ Name='invalid character'; Body="Sub Main()`nErr.Raise ?`nEnd Sub"; Code='E_LEXICAL'; Location='Example.bas:3:' },
+    @{ Name='unfinished continuation'; Body="Sub Main()`nErr.Raise 1 + _"; Code='E_LEXICAL'; Location='Example.bas:3:' },
+    @{ Name='mismatched procedure end'; Body="Sub Main()`nEnd Function"; Code='E_PARSE'; Location='Example.bas:3:' },
     @{ Name='missing procedure end'; Body="Sub Main()`nErr.Clear"; Code='E_PARSE'; Location='Example.bas:' },
-    @{ Name='missing endif'; Body="Sub Main()`nIf True Then`nErr.Clear`nEnd Sub"; Code='E_PARSE'; Location='Example.bas:6:' },
-    @{ Name='unexpected else'; Body="Sub Main()`nElse`nEnd Sub"; Code='E_PARSE'; Location='Example.bas:4:' },
-    @{ Name='missing operand'; Body="Sub Main()`nDim X As Long`nX = 1 +`nEnd Sub"; Code='E_PARSE'; Location='Example.bas:5:' },
-    @{ Name='continued physical error line'; Body="Sub Main()`nDim X As Long`nX = 1 + _`n    ?`nEnd Sub"; Code='E_LEXICAL'; Location='Example.bas:6:' },
-    @{ Name='loop exit outside loop'; Body="Sub Main()`nExit Loop`nEnd Sub"; Code='E_PARSE'; Location='Example.bas:4:' },
-    @{ Name='unsupported string storage'; Body="Sub Main()`nDim X As String`nEnd Sub"; Code='E_UNSUPPORTED'; Location='Example.bas:4:' },
-    @{ Name='unsupported asm'; Body="Sub Main()`nAsm`nEnd Asm`nEnd Sub"; Code='E_UNSUPPORTED'; Location='Example.bas:4:' },
-    @{ Name='reserved procedure name'; Body="Sub Empty()`nEnd Sub"; Code='E_UNSUPPORTED'; Location='Example.bas:3:' },
-    @{ Name='member keyword must not start Rem comment'; Body="Sub Main()`nThing.Then Rem text`nEnd Sub"; Code='E_UNSUPPORTED'; Location='Example.bas:4:' },
-    @{ Name='Option Explicit Off'; Body="Option Explicit Off`nSub Main()`nEnd Sub"; Code='E_UNSUPPORTED'; Location='Example.bas:3:' },
-    @{ Name='Dim requires spacing'; Body="Sub Main()`nDim[x] As Long`nEnd Sub"; Code='E_PARSE'; Location='Example.bas:4:' },
-    @{ Name='ByVal requires spacing'; Body="Sub Main(ByVal[x] As Long)`nEnd Sub"; Code='E_PARSE'; Location='Example.bas:3:' },
-    @{ Name='GoTo requires spacing'; Body="Sub Main()`nGoTo[label]`nlabel:`nEnd Sub"; Code='E_PARSE'; Location='Example.bas:4:' }
+    @{ Name='missing endif'; Body="Sub Main()`nIf True Then`nErr.Clear`nEnd Sub"; Code='E_PARSE'; Location='Example.bas:5:' },
+    @{ Name='unexpected else'; Body="Sub Main()`nElse`nEnd Sub"; Code='E_PARSE'; Location='Example.bas:3:' },
+    @{ Name='missing operand'; Body="Sub Main()`nDim X As Long`nX = 1 +`nEnd Sub"; Code='E_PARSE'; Location='Example.bas:4:' },
+    @{ Name='continued physical error line'; Body="Sub Main()`nDim X As Long`nX = 1 + _`n    ?`nEnd Sub"; Code='E_LEXICAL'; Location='Example.bas:5:' },
+    @{ Name='loop exit outside loop'; Body="Sub Main()`nExit Loop`nEnd Sub"; Code='E_PARSE'; Location='Example.bas:3:' },
+    @{ Name='unsupported string storage'; Body="Sub Main()`nDim X As String`nEnd Sub"; Code='E_UNSUPPORTED'; Location='Example.bas:3:' },
+    @{ Name='unsupported asm'; Body="Sub Main()`nAsm`nEnd Asm`nEnd Sub"; Code='E_UNSUPPORTED'; Location='Example.bas:3:' },
+    @{ Name='reserved procedure name'; Body="Sub Empty()`nEnd Sub"; Code='E_UNSUPPORTED'; Location='Example.bas:2:' },
+    @{ Name='member keyword must not start Rem comment'; Body="Sub Main()`nThing.Then Rem text`nEnd Sub"; Code='E_UNSUPPORTED'; Location='Example.bas:3:' },
+    @{ Name='Option Explicit Off'; Body="Option Explicit Off`nSub Main()`nEnd Sub"; Code='E_UNSUPPORTED'; Location='Example.bas:2:' },
+    @{ Name='Dim requires spacing'; Body="Sub Main()`nDim[x] As Long`nEnd Sub"; Code='E_PARSE'; Location='Example.bas:3:' },
+    @{ Name='ByVal requires spacing'; Body="Sub Main(ByVal[x] As Long)`nEnd Sub"; Code='E_PARSE'; Location='Example.bas:2:' },
+    @{ Name='GoTo requires spacing'; Body="Sub Main()`nGoTo[label]`nlabel:`nEnd Sub"; Code='E_PARSE'; Location='Example.bas:3:' }
 )
 foreach ($case in $invalidCases) {
     $manifest = New-Fixture $case.Name @($case.Body)
@@ -452,7 +452,7 @@ Require ((Shape $whileAst $whileNode) -eq 'while:pre-while(boolean:true,body:)')
 $script:passed++
 Write-Output 'PASS: While retains pretest condition and body'
 $manifest = New-Fixture 'second module syntax error' @("Sub First()`nEnd Sub", "Sub Second()`nElse`nEnd Sub") @('First','Second')
-Assert-Rejected 'second module location and no published success' $manifest 'E_PARSE' 'Second.bas:4:'
+Assert-Rejected 'second module location and no published success' $manifest 'E_PARSE' 'Second.bas:3:'
 $dumpFailure = Invoke-BoundedProcess $BootstrapExe @('--dump-ast', $manifest)
 Require ($dumpFailure.ExitCode -eq 1 -and $dumpFailure.Stdout -notmatch '(?m)^(NODE |PARSE OK)') 'Failed module published partial AST/success'
 

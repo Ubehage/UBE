@@ -198,8 +198,10 @@ Assert-Rejected 'malformed UTF8 source' $manifest 'E_ENCODING'
 $manifest = New-Fixture 'nul source' $normal @{ 'Main.bas'=($main + [char]0) }
 Assert-Rejected 'source NUL' $manifest 'E_ENCODING'
 
-$manifest = New-Fixture 'missing source header' $normal @{ 'Main.bas'='Attribute UBE_Name = "Main"' }
-Assert-Rejected 'missing native source header' $manifest 'E_SOURCE_HEADER' 'Main.bas:1'
+$manifest = New-Fixture 'vb6 source header' $normal @{ 'Main.bas'='Attribute VB_Name = "Main"' }
+Assert-Accepted 'a module that starts as VB6 writes it' $manifest @('PROJECT Example','MODULE Main','CHECK OK')
+$manifest = New-Fixture 'unnamed source' $normal @{ 'Main.bas'="Option Explicit`r`n" }
+Assert-Rejected 'a module without a name' $manifest 'E_SOURCE_IDENTITY' 'Main.bas:1'
 $manifest = New-Fixture 'missing source identity' $normal @{ 'Main.bas'="UBE SOURCE 1 MODULE`r`n' No identity.`r`n" }
 Assert-Rejected 'missing source identity' $manifest 'E_SOURCE_IDENTITY'
 $manifest = New-Fixture 'unknown reserved attribute' $normal @{ 'Main.bas'=("UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"Main`"`r`nAttribute UBE_Unknown = `"x`"`r`n") }

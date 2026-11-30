@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ManifestProbe"
+Attribute VB_Name = "ManifestProbe"
 ' Checks parser observations against independent runtime expectations.
 ' Reserves sentinel span storage for atomic-publication observations.
 Private Intrinsic Function ResizeSpans(ByRef Values() As ProjectManifest.ValueSpan, ByVal Count As Long, ByVal Preserve As Boolean) As Boolean

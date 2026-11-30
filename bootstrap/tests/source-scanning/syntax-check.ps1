@@ -15,7 +15,7 @@ function Run-Case([string]$Name, [string]$Body, [string]$Code = '', [hashtable]$
     New-Item -ItemType Directory -Path $folder -Force | Out-Null
     $manifest = Join-Path $folder 'project.UBE'
     [IO.File]::WriteAllText($manifest, "UBE-Project 1`r`nName = `"Focus`"`r`nKind = `"Library`"`r`nSource = `"Probe.bas`"`r`n", $utf8)
-    [IO.File]::WriteAllText((Join-Path $folder 'Probe.bas'), "UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"Probe`"`r`n" + $Body.Replace("`r`n", "`n").Replace("`n", "`r`n") + "`r`n", $utf8)
+    [IO.File]::WriteAllText((Join-Path $folder 'Probe.bas'), "Attribute VB_Name = `"Probe`"`r`n" + $Body.Replace("`r`n", "`n").Replace("`n", "`r`n") + "`r`n", $utf8)
     $process = Start-Process -FilePath $exe -ArgumentList ('--dump-bound "' + $manifest + '"') -WorkingDirectory $root -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $folder 'stdout') -RedirectStandardError (Join-Path $folder 'stderr')
     try {
         $handle = $process.Handle

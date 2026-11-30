@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ScannerCancellationProbe"
+Attribute VB_Name = "ScannerCancellationProbe"
 
 Private Sub CheckStopped(ByRef Source() As Byte, ByRef Outcome As Long)
     Dim Tokens() As SourceScanner.SourceToken

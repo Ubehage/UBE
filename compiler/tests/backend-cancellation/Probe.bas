@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "BackendCancellationProbe"
+Attribute VB_Name = "BackendCancellationProbe"
 
 Private Sub RunTool(ByRef Application() As Byte, ByRef Command() As Byte, ByRef Stage() As Byte, ByRef LogPath() As Byte, ByVal StopBefore As Boolean, ByRef Outcome As Long)
     Dim FileToken As Long

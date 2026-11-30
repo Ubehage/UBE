@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ThreadPrimitives"
+Attribute VB_Name = "ThreadPrimitives"
 ' Declares native worker observations with explicit timeouts and fresh failure outcomes.
 
 ' Returns the stable process-wide identity of the calling UBE thread.

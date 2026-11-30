@@ -36,8 +36,7 @@ foreach($width in @(32,64)){
  }}
 }
 $head=@'
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Probe"
+Attribute VB_Name = "Probe"
 Private Intrinsic Function SetError(ByVal Number As Long) As Boolean
 Attribute SetError.UBE_Primitive = "Error.Set"
 End Function

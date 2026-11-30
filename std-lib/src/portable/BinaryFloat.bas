@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "BinaryFloat"
+Attribute VB_Name = "BinaryFloat"
 ' Exact invariant decimal conversion using integer IEEE encodings only.
 
 ' TryDecimalDigits expands Mantissa * 2 ^ Exponent for exponents in this range.

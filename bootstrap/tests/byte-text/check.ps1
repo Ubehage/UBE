@@ -132,8 +132,7 @@ Require ($run.ExitCode -eq 99) 'Changed runtime input must fail exact oracle'
 Write-Output 'PASS negative runtime integer control'
 if($CompilerExe.Length -gt 0){
  $main=@'
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "BooleanMain"
+Attribute VB_Name = "BooleanMain"
 Public Function Main() As Long
     Dim TrueBytes(0 To 3) As Byte
     Dim FalseBytes(0 To 4) As Byte

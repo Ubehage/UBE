@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "PowerBinding"
+Attribute VB_Name = "PowerBinding"
 Private Function RuntimeValue(ByVal Value As Double) As Double
     RuntimeValue = Value
 End Function

@@ -30,7 +30,7 @@ function Rounded([string]$Text) {
  if($negative){$value=-$value};return $value
 }
 $lines=New-Object 'Collections.Generic.List[string]'
-$lines.Add('UBE SOURCE 1 MODULE');$lines.Add('Attribute UBE_Name = "Probe"')
+$lines.Add('Attribute VB_Name = "Probe"')
 $lines.Add(@'
 ' Keeps each test fixture write in a small ordinary procedure at native O0.
 Private Sub PutByte(ByRef Bytes() As Byte, ByVal Index As Long, ByVal Value As Byte)

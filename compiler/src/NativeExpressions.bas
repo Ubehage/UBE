@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "NativeExpressions"
+Attribute VB_Name = "NativeExpressions"
 ' Lowers validated expressions in written order, preserving fresh failures and storage identities.
 
 ' Holds prepared argument SSA identities without consuming a large fixed compiler frame.

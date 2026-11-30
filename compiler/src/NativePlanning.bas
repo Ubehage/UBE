@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "NativePlanning"
+Attribute VB_Name = "NativePlanning"
 ' Plans bounded native storage and initialization from matching facts privately validated by the emitter.
 
 ' Reasons this module reports. The codes are DeclarationBinder's; the numbers are part of the

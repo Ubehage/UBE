@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ContextLoadingProbe"
+Attribute VB_Name = "ContextLoadingProbe"
 Private Const Control As Long = 0
 Private ManifestPath() As Byte
 Private SecondPath() As Byte
@@ -25,14 +24,14 @@ Private Function Inspect(ByRef Bytes() As Byte, ByRef Tokens() As SourceScanner.
     Dim Token As Long
     Dim Found As Long
     Dim Expected As Long
-    Dim ExpectedLine As Long = 7
+    Dim ExpectedLine As Long = 6
     Dim ExpectedByte As Long = FALSE_BYTE
     Dim ExpectedUnit As Long = FALSE_UNIT
     Dim Difference As Long
     On Error GoTo Failed
     If Hosted Then
         Expected = 1
-        ExpectedLine = 5
+        ExpectedLine = 4
         ExpectedByte = TRUE_BYTE
         ExpectedUnit = TRUE_UNIT
     End If
@@ -102,7 +101,7 @@ Private Function CheckRequest(ByVal Hosted As Boolean, ByVal UseDefault As Boole
         If Not ReadSource(SpoofPath, Source) Then Exit Function
         If ProjectSyntax.TryAppendModule(Source, Bytes, Tokens, Nodes, Modules, Counts, ParseError) Then Exit Function
         If ParseError.Stage <> 1 Or ParseError.Code <> 2 Or ParseError.Reason <> 3 Then Exit Function
-        If ParseError.Line <> 3 Or ParseError.Column <> 1 Then Exit Function
+        If ParseError.Line <> 2 Or ParseError.Column <> 1 Then Exit Function
         If ParseError.ByteOffset <> SPOOF_BYTE Then Exit Function
         If Counts.ModuleCount <> Saved.ModuleCount Or Counts.NodeCount <> Saved.NodeCount Or Counts.TokenCount <> Saved.TokenCount Or Counts.ByteCount <> Saved.ByteCount Then Exit Function
         If Not Inspect(Bytes, Tokens, Modules, Counts, Hosted, Actual) Then Exit Function

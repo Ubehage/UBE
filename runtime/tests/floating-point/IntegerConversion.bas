@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "IntegerConversion"
+Attribute VB_Name = "IntegerConversion"
 
 Public Function Main() As Long
     Dim Value As LongLong

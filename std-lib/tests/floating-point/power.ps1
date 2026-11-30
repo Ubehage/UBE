@@ -21,8 +21,7 @@ function Run([string]$File,[string[]]$Arguments,[int]$Expected=0){
 }
 $lines=New-Object 'Collections.Generic.List[string]'
 $lines.Add(@'
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Probe"
+Attribute VB_Name = "Probe"
 Private Function Check(ByVal BaseBits As LongLong, ByVal PowerBits As LongLong, ByVal Expected As LongLong, ByVal Failure As Long) As Boolean
     Dim Value As LongLong = 42
     Dim Status As Boolean
@@ -89,7 +88,7 @@ foreach($level in @('0','2')){
 $powerSource=Join-Path $artifacts 'BinaryFloatPower.bas'
 $powerOriginal=[IO.File]::ReadAllText($powerSource,$utf8)
 $powerRetry=$powerOriginal.Replace('Dim FractionBytes As Long = 8','Dim FractionBytes As Long = 7')
-$powerRetry=$powerRetry.Replace('Attribute UBE_Name = "BinaryFloatPower"','Attribute UBE_Name = "BinaryFloatPower"'+"`r`n"+'Public RetryCount As Long')
+$powerRetry=$powerRetry.Replace('Attribute VB_Name = "BinaryFloatPower"','Attribute VB_Name = "BinaryFloatPower"'+"`r`n"+'Public RetryCount As Long')
 $powerRetry=$powerRetry.Replace('FractionBytes = FractionBytes * 2','RetryCount = RetryCount + 1'+"`r`n"+'            FractionBytes = FractionBytes * 2')
 if($powerRetry -ceq $powerOriginal){throw 'Missing refinement control marker'}
 [IO.File]::WriteAllText($powerSource,$powerRetry,$utf8)
@@ -100,7 +99,7 @@ Write-Output "PASS O2 lower-start-precision refinement control, all $cases exact
 $allocationCall='BufferPrimitives.TryResizeBytes(A, Count, False)'
 if(([regex]::Matches($powerOriginal,[regex]::Escape($allocationCall))).Count -ne 1){throw 'Expected one power workspace allocation site'}
 $resourcePower=$powerOriginal.Replace($allocationCall,'ResourceResize(A, Count, False)')
-$resourcePower=$resourcePower.Replace('Attribute UBE_Name = "BinaryFloatPower"','Attribute UBE_Name = "BinaryFloatPower"'+"`r`n"+'Public AllocationFailures As Long')
+$resourcePower=$resourcePower.Replace('Attribute VB_Name = "BinaryFloatPower"','Attribute VB_Name = "BinaryFloatPower"'+"`r`n"+'Public AllocationFailures As Long')
 # Test-only failure at the real workspace call site, independent of machine RAM or former quotas.
 $resourcePower+=@'
 
@@ -115,8 +114,7 @@ End Function
 '@
 [IO.File]::WriteAllText($powerSource,$resourcePower,$utf8)
 $resourceProbe=@'
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Probe"
+Attribute VB_Name = "Probe"
 Public Function Main() As Long
     Dim Value As LongLong = 42
     Dim Status As Boolean = True

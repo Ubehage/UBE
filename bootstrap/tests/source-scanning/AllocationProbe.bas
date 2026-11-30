@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "AllocationProbe"
+Attribute VB_Name = "AllocationProbe"
 ' Checks failure-atomic token publication with faults injected only at native allocation wrappers.
 Private Source() As Byte
 Private Tokens() As SourceScanner.SourceToken

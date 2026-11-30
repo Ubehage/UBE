@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "RoundedZero"
+Attribute VB_Name = "RoundedZero"
 Public Function Main() As Long
     Dim Value As Double
     Value = 1

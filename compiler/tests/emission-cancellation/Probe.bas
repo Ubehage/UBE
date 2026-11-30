@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "EmissionCancellationProbe"
+Attribute VB_Name = "EmissionCancellationProbe"
 
 ' Stop arrives after real work; the next bounded batch must stop within one procedure.
 Private Sub CheckWorker(ByVal PriorFailure As Boolean, ByRef Outcome As Long)

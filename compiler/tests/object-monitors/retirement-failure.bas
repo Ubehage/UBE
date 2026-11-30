@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "RetirementFailureProbe"
+Attribute VB_Name = "RetirementFailureProbe"
 Option Explicit
 
 Private Intrinsic Function RecordError(ByVal Number As Long) As Boolean

@@ -16,8 +16,7 @@ function Run([string]$File,[string[]]$Arguments,[int]$Expected=0){
 . (Join-Path $PSScriptRoot 'rational-oracle.ps1')
 $lines=New-Object 'Collections.Generic.List[string]'
 $lines.Add(@'
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Probe"
+Attribute VB_Name = "Probe"
 Private Function ArithmeticCase(ByVal LeftBits As LongLong, ByVal RightBits As LongLong, ByVal BitWidth As Long, ByVal Operation As Long, ByVal Expected As LongLong, ByVal Failure As Long) As Boolean
     Dim Value As LongLong = 123
     Dim Status As Boolean

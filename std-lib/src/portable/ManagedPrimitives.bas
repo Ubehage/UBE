@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ManagedPrimitives"
+Attribute VB_Name = "ManagedPrimitives"
 ' Precise snapshot access for the ordinary UBE collector; see runtime/managed-memory.md.
 ' The compiler validates these declarations against the native managed-memory interface.
 

@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "NativeBackend"
+Attribute VB_Name = "NativeBackend"
 ' Runs native tools in a caller-owned private stage; publication belongs to OutputPublication.
 Public Const Cancelled As Long = 104
 Public Type ToolDiagnostic

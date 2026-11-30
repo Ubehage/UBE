@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ThreadTextProbe"
+Attribute VB_Name = "ThreadTextProbe"
 ' Actual managed worker roots and retained array payloads across descriptor replacement.
 
 Private Intrinsic Function ResizeTexts(ByRef Values() As String, ByVal Count As Long, ByVal Preserve As Boolean) As Boolean

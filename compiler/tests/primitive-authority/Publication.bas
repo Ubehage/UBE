@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "PublicationProbe"
+Attribute VB_Name = "PublicationProbe"
 Private WorkerResult As Long
 
 Private Function RejectBytes(ByVal A As Byte, ByVal B As Byte, ByVal C As Byte, ByVal D As Byte, ByVal Count As LongLong, ByVal Scalars As LongLong) As Boolean

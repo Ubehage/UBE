@@ -50,7 +50,7 @@ function Write-Text([string]$Path, [string]$Text) {
 
 # Wraps a body in its native module envelope and normalizes physical newlines.
 function Module-Text([string]$Name, [string]$Body) {
-    return "UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"$Name`"`r`n" + $Body.Replace("`r`n", "`n").Replace("`n", "`r`n")
+    return "Attribute VB_Name = `"$Name`"`r`n" + $Body.Replace("`r`n", "`n").Replace("`n", "`r`n")
 }
 
 # Creates an ordered Library manifest and isolated source modules for one case.
@@ -162,7 +162,7 @@ foreach ($name in @('allocate','release')) {
     $observed = [regex]::Replace($observed,$pattern,('${1}@test.real.' + $name + '('))
 }
 # Three hundred locals require 303 symbols and candidate capacities 128, 256, 512.
-$sourceText = "UBE SOURCE 1 MODULE`nAttribute UBE_Name = `"Example`"`nPublic Function Main() As Long`n"
+$sourceText = "Attribute VB_Name = `"Example`"`nPublic Function Main() As Long`n"
 foreach ($index in 1..300) { $sourceText += "Dim Value$index As Long`n" }
 $sourceText += "Value1 = Value2 + 1`nMain = Value1`nEnd Function`n"
 if($Analysis -eq 'Expression'){$sourceText += 'Public Const Caption As String = "Az" & ":" & True & 42' + "`n"}

@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ScannerProbe"
+Attribute VB_Name = "ScannerProbe"
 ' Exposes actual retained scanner records to independent native acceptance assertions.
 Private InputPath() As Byte
 Private SourceBytes() As Byte

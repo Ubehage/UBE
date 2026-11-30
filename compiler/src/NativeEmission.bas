@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "NativeEmission"
+Attribute VB_Name = "NativeEmission"
 ' Holds request-owned LLVM numbering and failure edges; source operations remain checked by the frontend.
 Public Const MaximumWork As Long = 10000000
 Public Const Cancelled As Long = 104

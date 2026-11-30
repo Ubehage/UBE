@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ByteTextProbe"
+Attribute VB_Name = "ByteTextProbe"
 ' Observes exact formatter output and failure publication independently of its implementation.
 
 Public Function CheckBoolean(ByVal Value As Boolean, ByRef Expected() As Byte) As Long

@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "GraphProbe"
+Attribute VB_Name = "GraphProbe"
 Option Explicit
 
 ' The gate substitutes an observation-only native helper at this existing primitive call.

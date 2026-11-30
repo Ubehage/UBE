@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ConstantValues"
+Attribute VB_Name = "ConstantValues"
 ' Checks exact typed integer constants without executing invalid arithmetic or changing Err.
 
 Private Intrinsic Function RecordError(ByVal Number As Long) As Boolean

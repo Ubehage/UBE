@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "SelectionProbe"
+Attribute VB_Name = "SelectionProbe"
 
 Private Intrinsic Function SpanLength(ByRef Values() As SourceScanner.SourceSpan) As Long
 Attribute SpanLength.UBE_Primitive = "Array.Length"

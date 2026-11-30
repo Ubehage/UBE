@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "WorkerCapacity"
+Attribute VB_Name = "WorkerCapacity"
 ' Checks the admitted 64-live-worker bound without changing any runtime limit.
 Private Released As Boolean
 Private Completed(0 To 63) As Long

@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "SuffixConflict"
+Attribute VB_Name = "SuffixConflict"
 
 Public Function Main() As Long
     Dim Value! As Double

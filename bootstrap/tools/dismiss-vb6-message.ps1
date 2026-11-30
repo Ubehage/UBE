@@ -1,12 +1,13 @@
 # Closes the message box that VB6 sometimes shows when it starts, so that scripted VB6
 # runs are not left waiting for someone to click OK.
 #
-# The box says "Method '~' of object '~' failed". Its title names whichever part of VB6
-# was loading (Resource Editor, Visual Component Manager, Data View). It is harmless,
-# appears at random, and cannot be switched off; see VB6.md.
+# The usual box says "Method '~' of object '~' failed". Its title names whichever part of VB6
+# was loading (Resource Editor, Visual Component Manager, Data View). The vbAdvance add-in
+# shows its own box about the Windows Clipboard for the same reason. They are harmless,
+# appear at random, and cannot be switched off; see VB6.md.
 #
 # This script watches until the process given by -ParentId has ended. It closes only
-# dialog boxes that belong to a process named -ProcessName and show exactly that text.
+# dialog boxes that belong to a process named -ProcessName and show exactly one of those texts.
 param(
     [Parameter(Mandatory=$true)][int]$ParentId,
     [string]$ProcessName = 'VB6',
@@ -35,7 +36,7 @@ public static class StartupMessageWindows {
     private const string DialogClass = "#32770";    // the standard Windows dialog box
 
     private static string Text(IntPtr window) {
-        StringBuilder text = new StringBuilder(512);
+        StringBuilder text = new StringBuilder(1024);
         GetWindowText(window, text, text.Capacity);
         return text.ToString();
     }
@@ -68,13 +69,18 @@ public static class StartupMessageWindows {
 }
 '@
 
-$message = "Method '~' of object '~' failed"
+$messages = @(
+    "Method '~' of object '~' failed",
+    'An error occured while accessing the Windows Clipboard. It is possible that another application has it locked. As a result, some or all of the vbAdvance toolbar icons may not be displayed.'
+)
 while ($true) {
     if ($null -eq (Get-Process -Id $ParentId -ErrorAction SilentlyContinue)) { break }
     $ids = @(Get-Process -Name $ProcessName -ErrorAction SilentlyContinue | ForEach-Object { [uint32]$_.Id })
     if ($ids.Count -gt 0) {
-        foreach ($title in [StartupMessageWindows]::Close([uint32[]]$ids, $message)) {
-            Write-Output "Closed the VB6 start-up message from: $title"
+        foreach ($message in $messages) {
+            foreach ($title in [StartupMessageWindows]::Close([uint32[]]$ids, $message)) {
+                Write-Output "Closed the VB6 start-up message from: $title"
+            }
         }
     }
     Start-Sleep -Milliseconds $IntervalMilliseconds

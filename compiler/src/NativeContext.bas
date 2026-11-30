@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "NativeContext"
+Attribute VB_Name = "NativeContext"
 ' Emits private execution contexts and native launchers from matching validated plans.
 
 ' Emits exact module storage, disposal ownership and manifest-order initialization.

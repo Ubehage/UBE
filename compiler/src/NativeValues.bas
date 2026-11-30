@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "NativeValues"
+Attribute VB_Name = "NativeValues"
 ' Emits checked scalar operations over validated, canonically extended i64 SSA operands.
 
 ' Floating values travel through the existing atomic cell ABI as IEEE bits.

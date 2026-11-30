@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "NumericSuffix"
+Attribute VB_Name = "NumericSuffix"
 Public Function Main() As Long
     Dim Wide As LongLong = -9223372036854775808&&
     Dim Small As Integer = 2%

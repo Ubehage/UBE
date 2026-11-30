@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "RecordTypes"
+Attribute VB_Name = "RecordTypes"
 Option Explicit
 Public Type Payload
     Number As Long

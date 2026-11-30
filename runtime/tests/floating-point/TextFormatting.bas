@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "TextFormatting"
+Attribute VB_Name = "TextFormatting"
 Public Function Main() As Long
     Dim Bytes(0 To 47) As Byte
     Dim Used As Long

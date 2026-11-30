@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "AllocationProbe"
+Attribute VB_Name = "AllocationProbe"
 ' Retains module owners while the native harness injects target allocator failures.
 Private Destination() As Byte
 Private Source() As Byte

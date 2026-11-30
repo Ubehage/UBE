@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "IntegerProbe"
+Attribute VB_Name = "IntegerProbe"
 ' Exercises admitted integer widths through runtime inputs and checked failure edges.
 Public Const ByteMax As Byte = 255
 Public Const IntegerMin As Integer = -32768%

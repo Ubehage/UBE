@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ArgumentProbe"
+Attribute VB_Name = "ArgumentProbe"
 ' Observes ordinary ByVal aggregate snapshots, evaluation order and failure cleanup.
 Public Type Pair
     Left As Long

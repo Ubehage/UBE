@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ExpressionBinder"
+Attribute VB_Name = "ExpressionBinder"
 ' Checks retained references, values and constants without assigning source primitive authority or native layouts.
 Public Type BoundExpression
     SymbolIndex As Long

@@ -8,7 +8,7 @@ Write-Output "Evidence: $evidence"
 function Check([string]$Name,[string]$Body,[string]$Expected) {
     if($Expected -eq 'E_TYPE'){$Expected='E_TYPE|E_UNSUPPORTED|operation/code/reason 0/3/21'}
     if($Expected -eq 'E_SYNTAX'){$Expected='E_SYNTAX|operation/code/reason 8/2/'}
-    $source="UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"Probe`"`r`nPublic Function Main() As Long`r`nDim Values(0 To 1) As Long`r`nDim Item As Long`r`nDim Index As Long`r`n"+$Body+"`r`nEnd Function`r`n"
+    $source="Attribute VB_Name = `"Probe`"`r`nPublic Function Main() As Long`r`nDim Values(0 To 1) As Long`r`nDim Item As Long`r`nDim Index As Long`r`n"+$Body+"`r`nEnd Function`r`n"
     [IO.File]::WriteAllText((Join-Path $evidence ($Name+'.bas')),$source,$encoding)
     $project=Join-Path $evidence ($Name+'.UBE')
     [IO.File]::WriteAllText($project,"UBE-Project 1`r`nName = `"Probe`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nSource = `"$Name.bas`"`r`n",$encoding)

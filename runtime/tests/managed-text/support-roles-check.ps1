@@ -56,8 +56,7 @@ $r=Invoke-BoundedProcess $BootstrapExe @('--emit-llvm',$project,$ir)
 Require ($r.ExitCode -eq 0 -and $r.Stdout -match 'EMIT OK') "Emission failed: $($r.Evidence)"
 $production=[IO.File]::ReadAllText($ir,$utf8)
 $text=@'
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Text"
+Attribute VB_Name = "Text"
 Public Function Concat(ByVal Left As String, ByVal Right As String) As String
 Concat = Left
 End Function
@@ -87,29 +86,25 @@ ToFloating = 0
 End Function
 '@
 $power=@'
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "BinaryFloatPower"
+Attribute VB_Name = "BinaryFloatPower"
 Public Function Evaluate(ByVal BaseBits As LongLong, ByVal PowerBits As LongLong) As LongLong
 Evaluate = 0
 End Function
 '@
 $collector=@'
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ManagedMemory"
+Attribute VB_Name = "ManagedMemory"
 Public Function Collect(ByVal ReportFailure As Boolean) As Long
 Collect = 0
 End Function
 '@
 $numeric=@'
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "User"
+Attribute VB_Name = "User"
 Public Sub Work()
 Exit Sub
 End Sub
 '@
 $publication=@'
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "TextPublication"
+Attribute VB_Name = "TextPublication"
 Public Function Publish(ByRef Destination As String, ByVal Candidate As LongLong) As Boolean
 Publish = False
 End Function
@@ -190,7 +185,7 @@ $needs=@(
 )
 for($i=0;$i -lt $needs.Count;$i++){
  $ordinal=$cases.Count+$i
- $source="UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"String`"`r`n"+$needs[$i].Body+"`r`n"
+ $source="Attribute VB_Name = `"String`"`r`n"+$needs[$i].Body+"`r`n"
  $globals+=Descriptor ('need'+$i) ($utf8.GetBytes($source))
  $code+=@("case$($ordinal):","%need$i=call {i1,i64} @ube.proc.$checkNeed(ptr @test.context,ptr @need$i,i64 $($needs[$i].Expected))","%need.fresh$i=extractvalue {i1,i64} %need$i,0","%need.value$i=extractvalue {i1,i64} %need$i,1","%need.zero$i=icmp eq i64 %need.value$i,0","%need.ok$i=and i1 %need.fresh$i,%need.zero$i","br i1 %need.ok$i,label %case$($ordinal+1),label %need.failed$i","need.failed$($i):","ret i32 $($ordinal+1)")
 }

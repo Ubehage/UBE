@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "TextPrimitives"
+Attribute VB_Name = "TextPrimitives"
 ' Storage access only; validation, comparison and construction algorithms live in UBE.
 ' Implementation declarations: native binding/qualification remain pending.
 

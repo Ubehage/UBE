@@ -1,6 +1,5 @@
-UBE SOURCE 1 MODULE
+Attribute VB_Name = "Workload"
 ' Bounded garbage regression: fixed live values must not require allocation failure to collect.
-Attribute UBE_Name = "Workload"
 Option Explicit
 Public Const IterationsPerBatch As Long = 128
 ' The gate substitutes a read-only native observer at this allowed primitive call.

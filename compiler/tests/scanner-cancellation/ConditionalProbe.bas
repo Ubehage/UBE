@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ConditionalCancellationProbe"
+Attribute VB_Name = "ConditionalCancellationProbe"
 Private Intrinsic Function ResizeSymbols(ByRef Values() As ConditionalExpressions.SymbolFact, ByVal Count As Long, ByVal Preserve As Boolean) As Boolean
 Attribute ResizeSymbols.UBE_Primitive = "Array.TryResize"
 End Function

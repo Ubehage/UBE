@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ReadCancellationProbe"
+Attribute VB_Name = "ReadCancellationProbe"
 Private Sub CheckRead(ByVal Mode As Long, ByRef Outcome As Long)
     Dim Result() As Byte
     Dim Failure As Long

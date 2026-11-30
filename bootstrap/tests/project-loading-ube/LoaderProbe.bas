@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "LoaderProbe"
+Attribute VB_Name = "LoaderProbe"
 ' Observes project loading, diagnostic locations and explicit owner cleanup.
 
 Private Function SameTokens(ByRef Left() As SourceScanner.SourceToken, ByRef Right() As SourceScanner.SourceToken, ByVal Count As Long) As Boolean

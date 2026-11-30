@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "MetadataProbe"
+Attribute VB_Name = "MetadataProbe"
 ' Observes metadata on existing owners, directory admission and process-local system values.
 Public Function Main() As Long
     Dim NameA(0 To 4) As Byte

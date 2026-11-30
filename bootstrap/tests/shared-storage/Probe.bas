@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "SharedStorage"
+Attribute VB_Name = "SharedStorage"
 ' Exercises program-shared arrays from independently owned native execution headers.
 Private Values() As Long
 

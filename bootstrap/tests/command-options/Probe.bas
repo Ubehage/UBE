@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "CommandProbe"
+Attribute VB_Name = "CommandProbe"
 ' Asserts command admission, diagnostic freshness and preservation of caller-owned request fields.
 
 ' Compares exact command results and records against independently supplied expectations.

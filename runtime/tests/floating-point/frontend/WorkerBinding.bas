@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "WorkerBinding"
+Attribute VB_Name = "WorkerBinding"
 
 Private Intrinsic Function Wait(ByVal Id As LongLong, ByVal Timeout As LongLong) As Long
 Attribute Wait.UBE_Primitive = "Thread.Wait"

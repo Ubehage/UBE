@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "PrimitiveRoles"
+Attribute VB_Name = "PrimitiveRoles"
 ' Grants primitive identities only to validated attributed declarations in caller-owned syntax.
 Public Const ArrayLength As Long = 1
 Public Const MemoryCopyBytes As Long = 2

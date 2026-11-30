@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "InstanceBindingProbe"
+Attribute VB_Name = "InstanceBindingProbe"
 Private Const Control As Long = 0
 Private Function Check(ByRef Source() As Byte, ByRef Caller() As Byte, ByVal ExpectedCode As Long, ByVal ExpectedReason As Long, ByVal ExpectedMe As Long, ByVal ExpectedFields As Long, ByVal ExpectedReceivers As Long, ByVal ExpectedTemporary As Long) As Boolean
     Dim Bytes() As Byte

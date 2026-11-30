@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "DebugCapabilityProbe"
+Attribute VB_Name = "DebugCapabilityProbe"
 
 ' Exercises request metadata through the public APIs without invoking command rendering.
 Public Function Main() As Long

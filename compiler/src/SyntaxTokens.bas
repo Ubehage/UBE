@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "SyntaxTokens"
+Attribute VB_Name = "SyntaxTokens"
 ' Classifies retained ASCII token spellings without allocating text or sharing mutable state.
 
 Public Const CodeUnknown As Long = 0

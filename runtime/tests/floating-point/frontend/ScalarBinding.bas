@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ScalarBinding"
+Attribute VB_Name = "ScalarBinding"
 
 Private Type Pair
     First As Single

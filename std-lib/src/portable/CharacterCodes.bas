@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "CharacterCodes"
+Attribute VB_Name = "CharacterCodes"
 ' Names the ASCII character codes, so code that inspects bytes of text can say which character it means.
 
 ' Control characters that occur in text.

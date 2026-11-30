@@ -23,8 +23,7 @@ foreach($failedCall in @(1,2)){foreach($handler in @($false,$true)){
  $handlerStart='';$handlerEnd=''
  if($handler){$handlerStart='On Error GoTo FailedHeader';$handlerEnd="Main = 90`r`nExit Function`r`nFailedHeader:"}
  $source=@"
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Probe"
+Attribute VB_Name = "Probe"
 Private Intrinsic Function Tag(ByVal Value As Variant) As Long
 Attribute Tag.UBE_Primitive = "Variant.Tag"
 End Function

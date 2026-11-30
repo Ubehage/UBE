@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "HandlerScopeProbe"
+Attribute VB_Name = "HandlerScopeProbe"
 ' Observes invocation-local handler modes and the independently shared sticky Err record.
 Private Trace As Long
 

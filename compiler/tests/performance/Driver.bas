@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "BenchmarkDriver"
+Attribute VB_Name = "BenchmarkDriver"
 Option Explicit
 
 ' Runtime input uses two deliberately bounded single-digit arguments: batch and seed.

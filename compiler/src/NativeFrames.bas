@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "NativeFrames"
+Attribute VB_Name = "NativeFrames"
 ' Emits invocation-local control cells, preallocated storage and balanced native returns.
 
 Private Intrinsic Function ResizeNumbers(ByRef Values() As Long, ByVal Count As Long, ByVal Preserve As Boolean) As Boolean

@@ -17,7 +17,7 @@ $fixture=[IO.File]::ReadAllText((Join-Path $PSScriptRoot ($kind+'-control.bas'))
 $classes=''
 if($kind -eq 'foreach-object'){
  foreach($class in @('Box','OtherBox')){
-  [IO.File]::WriteAllText((Join-Path $evidence ($class+'.cls')),"UBE SOURCE 1 CLASS`r`nAttribute UBE_Name = `"$class`"`r`nOption Explicit`r`n",$encoding)
+  [IO.File]::WriteAllText((Join-Path $evidence ($class+'.cls')),"VERSION 1.0 CLASS`r`nAttribute VB_Name = `"$class`"`r`nOption Explicit`r`n",$encoding)
   $classes+="Source = `"$class.cls`"`r`n"
  }
 }

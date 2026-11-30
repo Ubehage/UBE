@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ProjectLoader"
+Attribute VB_Name = "ProjectLoader"
 ' Loads an ordered manifest and source tree through explicit owners into caller-owned request storage.
 
 Public Type SourcePath

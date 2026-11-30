@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "FileBytes"
+Attribute VB_Name = "FileBytes"
 ' Implements bounded file progress and publication policy in ordinary UBE source.
 
 ' The largest file these routines read, in bytes (one mebibyte).

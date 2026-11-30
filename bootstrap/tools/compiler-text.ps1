@@ -100,8 +100,7 @@ Add-Selection $lengths $names.ToArray() $lengthStatements.ToArray() 0 ($id - 1) 
 Add-Selection $words $names.ToArray() $wordStatements.ToArray() 0 ($id - 1) '    '
 
 $lines = @(
-    'UBE SOURCE 1 MODULE',
-    'Attribute UBE_Name = "CompilerText"',
+    'Attribute VB_Name = "CompilerText"',
     "' The fixed ASCII texts of the compiler: messages, tool arguments, file names and reserved spellings.",
     "' Generated from compiler/text/catalog.json by bootstrap/tools/compiler-text.ps1. Edit the catalog, not this file.",
     "' Each text is stored as LongLong words of seven characters; the first character is the lowest byte of its word."

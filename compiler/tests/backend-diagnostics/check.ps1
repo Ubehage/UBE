@@ -63,7 +63,7 @@ foreach($case in $cases){
   Copy-Item -LiteralPath $importTool -Destination (Join-Path $directory 'llvm-dlltool.exe')
   Make-Tool $tool $case.Bytes
  }
- Write-Text (Join-Path $directory 'Probe.bas') "UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"Probe`"`r`nPublic Function Main() As Long`r`nMain = 42`r`nEnd Function`r`n"
+ Write-Text (Join-Path $directory 'Probe.bas') "Attribute VB_Name = `"Probe`"`r`nPublic Function Main() As Long`r`nMain = 42`r`nEnd Function`r`n"
  $manifest=Join-Path $directory 'Probe.UBE'
  Write-Text $manifest "UBE-Project 1`r`nName = `"Probe`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nOptimization = `"0`"`r`nSource = `"Probe.bas`"`r`n"
  $output=Join-Path $directory 'output.exe';Write-Text $output 'retained output sentinel'

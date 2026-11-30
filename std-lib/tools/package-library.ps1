@@ -57,7 +57,7 @@ foreach($name in $manifests){
   if($item.PSIsContainer){throw "Library source is a directory: $relative"}
   $bytes=[IO.File]::ReadAllBytes($path)
   $text=$encoding.GetString($bytes)
-  $declarations=[regex]::Matches($text,'(?m)^Attribute UBE_Name = "([A-Za-z_][A-Za-z0-9_]*)"\r?$')
+  $declarations=[regex]::Matches($text,'(?m)^Attribute VB_Name = "([A-Za-z_][A-Za-z0-9_]*)"\r?$')
   if($declarations.Count -ne 1 -or -not $modules.Add($declarations[0].Groups[1].Value)){throw "Missing or duplicate library module identity: $relative"}
   $hasher=[Security.Cryptography.SHA256]::Create()
   try{$hash=[BitConverter]::ToString($hasher.ComputeHash($bytes)).Replace('-','')}finally{$hasher.Dispose()}

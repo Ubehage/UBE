@@ -27,7 +27,7 @@ function Run([string]$File,[string[]]$Arguments,[int]$Deadline=180000){
 }
 function Project([string]$Name,[string]$Debug,[string]$Optimization='0',[bool]$Invalid=$false){
  $directory=Join-Path $evidence $Name;$null=New-Item -ItemType Directory -Path $directory
- $body="UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"Probe`"`r`nPublic Function Main() As Long`r`nMain = 42`r`nEnd Function`r`n"
+ $body="Attribute VB_Name = `"Probe`"`r`nPublic Function Main() As Long`r`nMain = 42`r`nEnd Function`r`n"
  if($Invalid){$body=$body.Replace('Main = 42','Main = MissingName')}
  Write-Text (Join-Path $directory 'Probe.bas') $body
  $lines=@('UBE-Project 1','Name = "Probe"','Kind = "Exe"','Startup = "Main"',('Optimization = "'+$Optimization+'"'),'Source = "Probe.bas"')

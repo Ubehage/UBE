@@ -22,7 +22,7 @@ function Run([string[]]$Arguments,[string]$Name) {
 }
 function Project([string]$Name,[string[]]$Lines) {
  $source=Join-Path $evidence ($Name+'.bas')
- $text=@('UBE SOURCE 1 MODULE','Attribute UBE_Name = "Probe"','Option Explicit')+$Lines
+ $text=@('Attribute VB_Name = "Probe"','Option Explicit')+$Lines
  [IO.File]::WriteAllText($source,($text -join "`r`n")+"`r`n",$utf)
  $manifest=Join-Path $evidence ($Name+'.UBE')
  [IO.File]::WriteAllText($manifest,"UBE-Project 1`r`nName = `"Probe`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nDebugInformation = `"None`"`r`nSource = `"$Name.bas`"`r`n",$utf)

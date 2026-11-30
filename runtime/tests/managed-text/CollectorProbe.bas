@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "CollectorProbe"
+Attribute VB_Name = "CollectorProbe"
 ' Exercises the production traversal with the deterministic test snapshot adapter.
 Public Function Main() As Long
     Dim I As Long

@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "FiniteFailures"
+Attribute VB_Name = "FiniteFailures"
 
 Private Intrinsic Function SetError(ByVal Number As Long) As Boolean
 Attribute SetError.UBE_Primitive = "Error.Set"

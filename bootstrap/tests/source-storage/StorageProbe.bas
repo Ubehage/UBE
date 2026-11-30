@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "StorageProbe"
+Attribute VB_Name = "StorageProbe"
 ' Exercises larger byte buffers, counted file chunks, and per-block allocation admission.
 Private InputPath() As Byte
 Private OutputPath() As Byte

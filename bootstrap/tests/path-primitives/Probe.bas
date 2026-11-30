@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "PathProbe"
+Attribute VB_Name = "PathProbe"
 ' Exercises path spelling, UTF-8, output preservation and the existing file owner.
 Public Function Main() As Long
     Dim Relative(3 To 15) As Byte

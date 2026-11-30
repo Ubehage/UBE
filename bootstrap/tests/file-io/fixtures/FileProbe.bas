@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "FileProbe"
+Attribute VB_Name = "FileProbe"
 ' Exercises portable counted file APIs using paths supplied by the independent harness.
 Private InputPath() As Byte
 Private OutputPath() As Byte

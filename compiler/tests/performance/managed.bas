@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Workload"
+Attribute VB_Name = "Workload"
 Option Explicit
 Public Const IterationsPerBatch As Long = 2000
 

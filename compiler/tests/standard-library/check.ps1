@@ -25,14 +25,13 @@ function Catalog([string]$Directory,[string]$Body,[string]$Name='UBECore'){
 }
 function Project([string]$Name,[string]$Expression,[string]$Optimization){
  $directory=Join-Path $evidence $Name;$null=New-Item -ItemType Directory -Path $directory -Force
- Write-Text (Join-Path $directory 'Main.bas') "UBE SOURCE 1 MODULE`nAttribute UBE_Name = `"Probe`"`nPublic Function Main() As Long`nMain = $Expression`nEnd Function`n"
+ Write-Text (Join-Path $directory 'Main.bas') "Attribute VB_Name = `"Probe`"`nPublic Function Main() As Long`nMain = $Expression`nEnd Function`n"
  $path=Join-Path $directory 'Probe.UBE'
  Write-Text $path "UBE-Project 1`nName = `"Probe`"`nKind = `"Exe`"`nStartup = `"Main`"`nDebugInformation = `"None`"`nOptimization = `"$Optimization`"`nSource = `"Main.bas`"`n"
  return $path
 }
 $body=@'
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Values"
+Attribute VB_Name = "Values"
 Private Initial As Long = 40
 Public Function Answer() As Long
 Answer = Helper() + 2
@@ -105,7 +104,7 @@ $r=Run $CompilerExe @('--build',$rootShadow,$output,'--stdlib',$library,'--clang
 Require ($r.Exit -eq 0 -and $r.Error -ceq '') ('Project-first lookup: '+$r.Error)
 $r=Run $output @();Require ($r.Exit -eq 73) 'Library overrode project declaration'
 $ambiguous=Catalog (Join-Path $evidence 'ambiguous') $body
-Write-Text (Join-Path (Split-Path $ambiguous) 'Other.bas') ($body.Replace('UBE_Name = "Values"','UBE_Name = "Other"'))
+Write-Text (Join-Path (Split-Path $ambiguous) 'Other.bas') ($body.Replace('VB_Name = "Values"','VB_Name = "Other"'))
 Write-Text $ambiguous ([IO.File]::ReadAllText($ambiguous)+"Source = `"Other.bas`"`n")
 $project=Project 'ambiguous-name' 'Answer()' '2';$output=Join-Path (Split-Path $project) 'program.ll';Write-Text $output 'PRESERVE'
 $r=Run $CompilerExe @('--emit-llvm',$project,$output,'--stdlib',$ambiguous)

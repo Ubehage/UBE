@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "QuotedTypes"
+Attribute VB_Name = "QuotedTypes"
 ' Keeps bracketed nominal types distinct from intrinsic names and dump delimiters.
 Public Type [Long]
     Value As Byte

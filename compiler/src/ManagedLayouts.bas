@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ManagedLayouts"
+Attribute VB_Name = "ManagedLayouts"
 ' Text, boxed Variant values and object references carry one traced managed identity.
 Public Function IsManagedScalar(ByVal TypeCode As Long) As Boolean
     IsManagedScalar = TypeCode = SyntaxTokens.KwString Or TypeCode = SyntaxTokens.KwVariant Or TypeCode = SyntaxTokens.KwObject

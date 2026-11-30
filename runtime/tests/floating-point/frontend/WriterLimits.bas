@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "WriterLimits"
+Attribute VB_Name = "WriterLimits"
 
 Public Function Main() As Long
     Dim State As LLVMWriter.WriterState

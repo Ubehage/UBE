@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "LLVMFormat"
+Attribute VB_Name = "LLVMFormat"
 ' Substitutes exact numeric operands into reviewed ASCII fragments without managed Strings.
 
 ' Invalid template input latches the writer without masking an earlier emission failure.

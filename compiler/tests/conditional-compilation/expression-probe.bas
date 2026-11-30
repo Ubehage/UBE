@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ExpressionProbe"
+Attribute VB_Name = "ExpressionProbe"
 Private Const Control As Long = 0
 
 ' Changes the sticky record without returning FAIL to the caller.

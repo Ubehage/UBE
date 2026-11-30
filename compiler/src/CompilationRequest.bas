@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "CompilationRequest"
+Attribute VB_Name = "CompilationRequest"
 ' Owns reusable compilation requests and structured diagnostics independently of command rendering.
 Public Type RequestResources
     FileToken As Long

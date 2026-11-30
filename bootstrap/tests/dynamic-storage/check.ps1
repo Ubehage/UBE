@@ -50,7 +50,7 @@ function Write-Text([string]$Path, [string]$Text) {
 
 # Wraps a body in its native module envelope and normalizes physical newlines.
 function Module-Text([string]$Name, [string]$Body) {
-    return "UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"$Name`"`r`n" + $Body.Replace("`r`n", "`n").Replace("`n", "`r`n")
+    return "Attribute VB_Name = `"$Name`"`r`n" + $Body.Replace("`r`n", "`n").Replace("`n", "`r`n")
 }
 
 # Creates an ordered Library manifest and isolated source modules for one case.

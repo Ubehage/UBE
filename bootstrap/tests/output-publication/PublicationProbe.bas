@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "PublicationProbe"
+Attribute VB_Name = "PublicationProbe"
 ' Observes guarded publication with real private fixture files and explicit cleanup.
 Private SavedOutput() As Byte
 Private SavedStage() As Byte

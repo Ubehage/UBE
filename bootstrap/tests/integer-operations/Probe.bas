@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Probe"
+Attribute VB_Name = "Probe"
 ' Exercises the owner-approved VB6 arithmetic grouping with checked UBE values.
 Private Const MixedProduct As Long = 20 * 9 \ 4
 Private Const MixedModulus As Long = 20 \ 7 Mod 4

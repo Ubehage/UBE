@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Arithmetic"
+Attribute VB_Name = "Arithmetic"
 ' Supplies a value to the separate program module.
 Option Explicit
 

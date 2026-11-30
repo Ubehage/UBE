@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "NativeToolArguments"
+Attribute VB_Name = "NativeToolArguments"
 ' Builds exact reviewed LLVM tool argv with private counted buffers and no shell.
 Private Const MaximumCommandBytes As Long = 131072
 

@@ -47,7 +47,7 @@ foreach($role in $restricted){
  foreach($rename in $false,$true){
   $dir=Join-Path $evidence ($role+'-'+$rename);$null=New-Item -ItemType Directory -Path $dir
   $body=$match.Value;if($rename){$originalName=$match.Groups[2].Value;$body=$body.Replace('Function '+$originalName+'(','Function Renamed(').Replace('Attribute '+$originalName+'.','Attribute Renamed.')}
-  WriteText (Join-Path $dir 'Forged.bas') ("UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"ManagedPrimitives`"`r`n"+$body+"`r`n")
+  WriteText (Join-Path $dir 'Forged.bas') ("Attribute VB_Name = `"ManagedPrimitives`"`r`n"+$body+"`r`n")
   $manifest=Join-Path $dir 'Forged.UBE';WriteText $manifest "UBE-Project 1`r`nName = `"Forged`"`r`nKind = `"Library`"`r`nDebugInformation = `"None`"`r`nSource = `"Forged.bas`"`r`n"
   $output=Join-Path $dir 'out.ll';WriteText $output 'PRESERVE'
   $result=Run $CompilerExe @('--emit-llvm',$manifest,$output)

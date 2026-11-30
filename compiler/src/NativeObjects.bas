@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "NativeObjects"
+Attribute VB_Name = "NativeObjects"
 ' Emits nominal class identities and managed reference operations without value-record copying.
 
 ' Distinct descriptors retain the declaration identity even for classes with no fields.

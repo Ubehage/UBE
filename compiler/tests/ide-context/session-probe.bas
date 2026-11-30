@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "SessionProbe"
+Attribute VB_Name = "SessionProbe"
 Option Explicit
 
 #If IS_IN_IDE Then

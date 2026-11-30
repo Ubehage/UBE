@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ImageProbe"
+Attribute VB_Name = "ImageProbe"
 ' Observes executable validation independently from native backend invocation.
 
 ' Checks exact success/failure and verifies that the image reader released its owner.

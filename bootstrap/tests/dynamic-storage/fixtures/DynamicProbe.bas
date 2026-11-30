@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "DynamicProbe"
+Attribute VB_Name = "DynamicProbe"
 ' Exercises dynamic leaf values and observable original-storage alias lifetimes.
 Public Type Token
     Start As LongLong

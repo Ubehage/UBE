@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "AllocationProbe"
+Attribute VB_Name = "AllocationProbe"
 Option Explicit
 
 Private Intrinsic Function Observe() As LongLong

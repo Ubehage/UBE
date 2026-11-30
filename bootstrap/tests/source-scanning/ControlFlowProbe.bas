@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ControlFlowProbe"
+Attribute VB_Name = "ControlFlowProbe"
 ' Exercises scanning operators, loop boundaries and fresh condition failures.
 
 ' Makes both operands observable even when the first Boolean decides the value.

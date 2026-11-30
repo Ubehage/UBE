@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "Text"
+Attribute VB_Name = "Text"
 ' Unicode text algorithms over immutable, precisely rooted UTF-8 storage.
 
 ' The largest values of Long and LongLong.

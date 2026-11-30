@@ -1,5 +1,4 @@
-UBE SOURCE 1 MODULE
-Attribute UBE_Name = "ConditionalExpressions"
+Attribute VB_Name = "ConditionalExpressions"
 ' Evaluates the directive grammar using caller-owned symbols and scalar constant operations.
 
 ' Diagnostic codes and reasons of directive expressions. Each code is followed by the reasons it is
