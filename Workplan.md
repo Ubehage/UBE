@@ -5,31 +5,23 @@ Owner-defined release requirements live in `Release-Requirements.md`; long-term
 sequencing lives in `project-docs/Roadmap.md`; module-specific work may use a
 nearer roadmap or progress file.
 
-## Owner-requested pause — 2026-11-28
+## Where to resume
 
-The owner requested stopping after the suffix issue to conserve agent usage.
-That issue is complete: LongLong numeric literals use `&&`, `^` exclusively
-denotes exponentiation, identifier suffixes are rejected, and declarations use
-`As datatype`. Strings are unchanged. Compiler/seed O0/O2 gates and documentation
-validation pass. Broader architecture work remains unfinished; resume from the
-dated handoff at the top of `compiler/Progress.md` and `compiler/Roadmap.md`.
+Updated 2026-11-30.
 
-The current combined artifact and fresh seed are identified there. Two successive
-self-builds pass exact LLVM/timestamp-normalized native comparisons, and the
-already-running common gate finished with 1004 passing CLI assertions. No new
-unrelated work should be inferred from these results. First resume tasks are the
-debug API regression, remaining ordinary-library API isolation/acceptance, the
-strengthened primitive-authority test, and final concurrency/cancellation gates.
-Preserve all uncommitted work and new fixtures; no commit/push was requested.
+- The language is defined by `lang-doc/UBE-language.md`: Visual Basic 6 plus
+  the owner's additions.
+- The current goal is to bring the compiler in line with that definition. The
+  ordered list is in `compiler/Roadmap.md`, section "Align the compiler with
+  the language definition"; the item in hand is in `compiler/Progress.md`.
+- How to build and run every test gate is in `bootstrap/CLAUDE.md`. Three gates
+  are known to fail from unfinished earlier work; `compiler/Roadmap.md` names
+  them.
+- The checklists below this note were written before 2026-11-30. They record
+  what was built. Where they speak of an "approved" or "frozen" language they
+  are superseded by the language definition.
 
 ## Status markers
-
-Completed focused owner request, 2026-11-28: fix If/ElseIf runtime-error
-continuation. Both emitters now select the False destination with Err retained;
-focused O0/O2 gates pass through the seed and final self-built compiler.
-Repeated self-build comparisons, 90 scanner groups and 1004 common conformance
-assertions pass. Updated compiler/seed locations and exact evidence are at the
-top of `compiler/Progress.md`. Broader architecture work remains paused.
 
 - `[ ]` not started
 - `[~]` in progress

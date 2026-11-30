@@ -654,13 +654,16 @@ Private Function ResolveSignatures(ByRef B() As Byte, ByRef T() As SourceScanner
             End If
             Code = 0
             First = N(Node - 1).TypeFirstToken
-            If First >= 0 Then Code = SyntaxTokens.TokenCode(B, T, First, C.TokenCount)
+            If First >= 0 Then Code = SyntaxTokens.DeclaredTypeCode(B, T, First, C.TokenCount)
             If Code = SyntaxTokens.KwBoolean Or Code = SyntaxTokens.KwByte Or Code = SyntaxTokens.KwInteger Or Code = SyntaxTokens.KwLong Or Code = SyntaxTokens.KwLongLong Or Code = SyntaxTokens.KwSingle Or Code = SyntaxTokens.KwDouble Or Code = SyntaxTokens.KwString Or Code = SyntaxTokens.KwVariant Or Code = SyntaxTokens.KwObject Then
                 If Kind = SourceParser.ConstantNode And (Code = SyntaxTokens.KwVariant Or Code = SyntaxTokens.KwObject) Then ResolveSignatures = Reject(T, N, D, InvalidUse, InvalidDeclaredType, A(Index).ModuleIndex, Node): Exit Function
                 If First >= 0 Then
                     If N(Node - 1).TypeLastToken <> First Then ResolveSignatures = Reject(T, N, D, InvalidUse, InvalidDeclaredType, A(Index).ModuleIndex, Node): Exit Function
                 End If
                 A(Index).TypeCode = Code
+            ElseIf Kind = SourceParser.ConstantNode And First < 0 Then
+                ' A constant written without a type has no type until its value is bound.
+                A(Index).TypeCode = 0
             Else
                 If First < 0 Then ResolveSignatures = Reject(T, N, D, InvalidUse, InvalidDeclaredType, A(Index).ModuleIndex, Node): Exit Function
                 Selected = ResolveTypeNode(B, T, N, C, PackageName, A, Buckets, Links, ModuleSymbols, S, D, Node, A(Index).ModuleIndex, A(Index).LookupDomain)

@@ -59,6 +59,7 @@ Private Const IncompatibleAssignment As Long = 22
 Private Const ExitOutsideConstruct As Long = 23
 Private Const LoopVariableInUse As Long = 23
 Private Const NextVariableMismatch As Long = 23
+Private Const TypeCharacterMismatch As Long = 24
 
 ' Reasons reported with DeclarationBinder.AmbiguousName: a name matches more than one declaration.
 Private Const AmbiguousReference As Long = 10
@@ -101,6 +102,7 @@ Private Const ConstantUnaryInvalid As Long = 26
 Private Const RuntimeValueInConstant As Long = 27
 Private Const BoundsNotConstant As Long = 28
 Private Const BoundsReversed As Long = 29
+Private Const ConstantTypeNotScalar As Long = 30
 
 ' Reasons reported with DeclarationBinder.UnknownLabel: a GoTo or On Error names a label that is not declared.
 Private Const LabelNotFound As Long = 10
@@ -559,6 +561,21 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' As in VB6, a type-declaration character written on a used name must agree with the declared type.
+' Kept apart from ResolveReference so that procedure's frame stays small enough to need no stack probe.
+Private Function TypeCharacterAgrees(ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long) As Boolean
+    Dim Character As Long
+    On Error GoTo Failed
+    Character = N(Node - 1).Modifier
+    If Character <> 0 Then
+        If F(Node - 1).TypeCode <> SyntaxTokens.TypeCharacterType(Character) Then TypeCharacterAgrees = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, TypeCharacterMismatch, Node): Exit Function
+    End If
+    TypeCharacterAgrees = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' Resolves ordinary receivers, fields and the separately reviewed error-support receiver.
 Private Function ResolveReference(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef P() As Byte, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef K() As Long, ByRef X() As Byte, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long, ByVal Assignment As Boolean) As Boolean
     Dim Receiver As Long
@@ -591,6 +608,7 @@ Private Function ResolveReference(ByRef B() As Byte, ByRef T() As SourceScanner.
     Else
         ResolveReference = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, NotAReference, Node): Exit Function
     End If
+    If Not TypeCharacterAgrees(N, M, A, F, D, Node) Then Exit Function
     S.Depth = S.Depth - 1
     ResolveReference = True
     Exit Function
@@ -819,6 +837,7 @@ Private Function EvaluateConstant(ByRef B() As Byte, ByRef T() As SourceScanner.
     Dim Initializer As Long
     Dim Value As LongLong
     Dim Reason As Long
+    Dim ValueType As Long
     On Error GoTo Failed
     Node = A(Symbol - 1).DeclarationNode
     If K(Symbol - 1) = 2 Then EvaluateConstant = True: Exit Function
@@ -829,6 +848,13 @@ Private Function EvaluateConstant(ByRef B() As Byte, ByRef T() As SourceScanner.
     If Initializer = 0 Then EvaluateConstant = Reject(N, M, A, F, D, DeclarationBinder.InvalidConstant, InitializerNotConstant, Node): Exit Function
     If BindExpression(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Initializer, Symbol, A(Symbol - 1).TypeCode) = False Then Exit Function
     If F(Initializer - 1).ConstantKnown = False Then EvaluateConstant = Reject(N, M, A, F, D, DeclarationBinder.InvalidConstant, InitializerNotConstant, Node): Exit Function
+    If A(Symbol - 1).TypeCode = 0 Then
+        ' A constant written without a type takes the type of its value; the declaration's facts keep it for later stages.
+        ValueType = F(Initializer - 1).TypeCode
+        If ValueType <> SyntaxTokens.KwString And ValueType <> SyntaxTokens.KwBoolean And Not ConstantValues.IsNumeric(ValueType) Then EvaluateConstant = Reject(N, M, A, F, D, DeclarationBinder.InvalidConstant, ConstantTypeNotScalar, Node): Exit Function
+        A(Symbol - 1).TypeCode = ValueType
+        F(Node - 1).TypeCode = ValueType
+    End If
     If ConvertValue(N, M, A, F, X, S, D, Initializer, A(Symbol - 1).TypeCode) = False Then Exit Function
     If A(Symbol - 1).TypeCode = SyntaxTokens.KwString Then
         If Not AsText(F, X, S, Initializer, F(Node - 1).ConstantTextStart, F(Node - 1).ConstantTextLength) Then EvaluateConstant = Reject(N, M, A, F, D, DeclarationBinder.OutOfStorage, WorkingStorage, Node): Exit Function
@@ -842,6 +868,25 @@ Private Function EvaluateConstant(ByRef B() As Byte, ByRef T() As SourceScanner.
     K(Symbol - 1) = 2
     S.Depth = S.Depth - 1
     EvaluateConstant = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Gives a name that refers to a constant the constant's type and value, evaluating the constant first if needed.
+' The type is copied after evaluation because a constant written without a type has none before it.
+' Kept apart from BindExpression so that procedure's frame stays small enough to need no stack probe.
+Private Function BindConstantUse(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef P() As Byte, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef K() As Long, ByRef X() As Byte, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long, ByVal Symbol As Long) As Boolean
+    Dim Declaration As Long
+    On Error GoTo Failed
+    If EvaluateConstant(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Symbol) = False Then Exit Function
+    Declaration = A(Symbol - 1).DeclarationNode
+    F(Node - 1).TypeCode = A(Symbol - 1).TypeCode
+    F(Node - 1).ConstantKnown = True
+    F(Node - 1).ConstantValue = F(Declaration - 1).ConstantValue
+    F(Node - 1).ConstantTextStart = F(Declaration - 1).ConstantTextStart
+    F(Node - 1).ConstantTextLength = F(Declaration - 1).ConstantTextLength
+    BindConstantUse = True
     Exit Function
 Failed:
     Err.Raise Err.Number
@@ -1059,11 +1104,7 @@ Private Function BindExpression(ByRef B() As Byte, ByRef T() As SourceScanner.So
             If Symbol = 0 Then BindExpression = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, NameNotAValue, Node): Exit Function
             Kind = A(Symbol - 1).Kind
             If Kind = SourceParser.ConstantNode Then
-                If EvaluateConstant(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Symbol) = False Then Exit Function
-                F(Node - 1).ConstantKnown = True
-                F(Node - 1).ConstantValue = F(A(Symbol - 1).DeclarationNode - 1).ConstantValue
-                F(Node - 1).ConstantTextStart = F(A(Symbol - 1).DeclarationNode - 1).ConstantTextStart
-                F(Node - 1).ConstantTextLength = F(A(Symbol - 1).DeclarationNode - 1).ConstantTextLength
+                If Not BindConstantUse(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Node, Symbol) Then Exit Function
             ElseIf Kind <> SourceParser.VariableNode And Kind <> SourceParser.ParameterNode And Kind <> SourceParser.FieldNode And Kind <> DeclarationBinder.ResultSymbol Then
                 BindExpression = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, NameNotAValue, Node): Exit Function
             End If
@@ -1427,6 +1468,20 @@ Private Function CheckRoots(ByRef B() As Byte, ByRef T() As SourceScanner.Source
 Failed:
     Err.Raise Err.Number
 End Function
+
+' Gives each constant written without a type the type its value was bound with.
+' Declaration binding alone cannot know it, so callers that bind declarations and expressions separately call this afterwards.
+Public Sub ApplyConstantValueTypes(ByRef Symbols() As DeclarationBinder.BoundSymbol, ByVal SymbolCount As Long, ByRef Bindings() As BoundExpression)
+    Dim Index As Long
+    On Error GoTo Failed
+    Do While Index < SymbolCount
+        If Symbols(Index).Kind = SourceParser.ConstantNode And Symbols(Index).TypeCode = 0 Then Symbols(Index).TypeCode = Bindings(Symbols(Index).DeclarationNode - 1).TypeCode
+        Index = Index + 1
+    Loop
+    Exit Sub
+Failed:
+    Err.Raise Err.Number
+End Sub
 
 ' Derives private declaration identities and publishes one complete independent expression-fact array.
 Public Function TryBindExpressions(ByRef Bytes() As Byte, ByRef Tokens() As SourceScanner.SourceToken, ByRef Nodes() As SourceParser.SyntaxNode, ByRef Modules() As ProjectSyntax.ParsedModule, ByRef Counts As ProjectSyntax.ProjectCounts, ByRef PackageName() As Byte, ByVal IsExecutable As Boolean, ByRef Bindings() As BoundExpression, ByRef BindingCount As Long, ByRef TextArena() As Byte, ByRef TextUsed As Long, ByRef Diagnostic As DeclarationBinder.BindingDiagnostic) As Boolean

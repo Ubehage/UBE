@@ -223,6 +223,24 @@ and similar." Claude recommended this smaller rule instead and the owner
 approved it on 2026-11-30: "I approve your feedback." `Adaptive` is not part of
 UBE.
 
+### 3.9 A program starts in `Main`
+
+A UBE program always starts in `Main`, written as `Sub Main()` or as
+`Function Main() As Long`. A UBE project cannot name a form as its start, as a
+VB6 project can.
+
+For an older project that starts in a form, the IDE adds the `Main` that shows
+that form, so the project keeps working. The language itself knows only `Main`.
+
+The owner's words, 2026-11-30: "Application entry point is always Main. It can
+be `Sub Main()` or `Function Main() As Long`. Support for starting in a form
+will be added automatically by the IDE, for compatibility with older projects.
+Native UBE projects only start in Main."
+
+The compiler already works this way (`DeclarationBinder.SelectEntry`). The
+`StartupForm` project key described in `project-files.md` comes from the
+earlier documents and must be checked against this rule when the IDE is built.
+
 ## 4. Differences that follow from being 64-bit and native
 
 - The compiler understands only the essential building blocks. Everything else,

@@ -1,8 +1,15 @@
 # UBE compiler roadmap
 
-The owner authorized a restart on 2026-11-10. This plan preserves the approved
-UBE language and minimal compiler/library boundary. It does not carry forward
-completion claims from removed implementations.
+**Where to start:** the active task is in [Progress.md](Progress.md). The work
+in hand is the section "Align the compiler with the language definition"
+below, taken in order. The language is defined by
+[`../lang-doc/UBE-language.md`](../lang-doc/UBE-language.md); sections of this
+file written before 2026-11-30 speak of an "approved" or "frozen" language
+that has since been replaced, and are kept as a record of what was built.
+
+The owner authorized a restart on 2026-11-10. This plan keeps the minimal
+compiler/library boundary. It does not carry forward completion claims from
+removed implementations.
 
 The final UBE-written compiler must be multithreaded, with all compiler code
 thread-safe from its initial design. This is mandatory independently of the
@@ -151,9 +158,9 @@ where they disagree with this section.
   with no `UBE SOURCE` line. Then convert this repository's own sources and
   remove the `UBE SOURCE` header from the compiler and the bootstrap. Done
   2026-11-30; the test is `tests/source-headers/check.ps1`.
-- [ ] **VB6 names and declarations.** Type-declaration characters on names
+- [x] **VB6 names and declarations.** Type-declaration characters on names
   (`Dim s$`, `Mid$`), and `Const MAX = 10` without `As`. `Option Explicit` stays
-  always on.
+  always on. Done 2026-11-30; the record is `tests/type-characters/README.md`.
 - [ ] **Remove the forms that are not VB6** from the compiler and from its own
   source: declaration initializers (`Dim x As T = value`, 68 uses in the
   compiler and UBECore), `IsNot`, `Exit Loop`, `Exit While`, and yes/no library
@@ -164,7 +171,11 @@ where they disagree with this section.
   `On … GoTo`, the numbered-file statements.
 - [ ] **VB6 values**: `Date` as a day count, `Currency`, `Variant` in full,
   fixed-length `String`, default properties, late binding on `Object`, VB6's
-  implicit conversions and arithmetic result types.
+  implicit conversions and arithmetic result types. Also: the type of a
+  whole-number literal without a character (`Integer` in VB6 when it fits,
+  `Long` in the compiler today), declarations without a type (`Dim x` is a
+  `Variant`), the `@` type character, and whether VB6 accepts `Name` and
+  similar statement words as ordinary names.
 - [ ] **VB6 strings.** A `String` that can be changed in place (`Mid(...) =`)
   and that VB6 code can measure and index as VB6 does. Needs a design note
   first, because the runtime stores text as UTF-8 today.
@@ -194,9 +205,20 @@ where they disagree with this section.
 Carried over from the clean-up, to finish alongside:
 
 - [ ] Name the diagnostic numbers in the modules that do not report through
-  `Reject`. The survey is summarized in `Progress.md`.
+  `Reject`. The survey is in `RECORDS.md`, in the paused clean-up notes.
 - [ ] The three gates that fail from unfinished earlier work
   (`debug-capability`, `concurrent-compilation`, `support-install-check`).
+
+Paused earlier work. Notes are in `RECORDS.md`, section "Unfinished work moved
+from compiler/Progress.md on 2026-11-30":
+
+- [~] Code clean-up of the compiler and UBECore (named constants, then
+  readability, behavior unchanged). Started 2026-11-30 and paused when the
+  language was redefined.
+- [~] Architecture-review follow-up from 2026-11-28: cancellation across
+  compiler phases, runtime value and collector invariants, refusal of
+  overlapping builds to one output, the debug-capability regression. The list
+  is in `../Workplan.md` under "Architecture review follow-up".
 
 A constraint to keep in mind: the bootstrap accepts at most 262,144 tokens per
 project and the compiler is close to that. Either the limit is raised in the

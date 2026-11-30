@@ -94,11 +94,13 @@ foreach($name in @('SuffixConflict','FloatingLogical','RoundedZero','ConstantZer
  if($output -notmatch 'E_LOAD|E_BIND|E_COMPILE' -or [IO.File]::ReadAllText($ir) -cne 'retained'){throw "Invalid rejection/publication: $name"}
  Write-Output "PASS $name rejected; destination preserved"
 }
-# Identifier suffixes are forbidden even when they agree with an explicit As type.
+# A type-declaration character may not be combined with an As clause, and a character on a used
+# name must agree with the declared type. The agreeing use (Value& on a Long) is valid, as in VB6,
+# and is covered by compiler/tests/type-characters.
 $invalidSuffixes=New-Object Collections.Generic.List[object]
 foreach($suffix in @('$','%','&','&&','^','!','#','@')){
  $invalidSuffixes.Add(@{Name=('suffix-declaration-'+$invalidSuffixes.Count);Body=('Dim Value'+$suffix+' As Long')})
- $invalidSuffixes.Add(@{Name=('suffix-use-'+$invalidSuffixes.Count);Body=('Dim Value As Long'+[Environment]::NewLine+'Value'+$suffix+' = 1')})
+ if($suffix -ne '&'){$invalidSuffixes.Add(@{Name=('suffix-use-'+$invalidSuffixes.Count);Body=('Dim Value As Long'+[Environment]::NewLine+'Value'+$suffix+' = 1')})}
 }
 $invalidSuffixes.Add(@{Name='old-longlong-suffix';Body='Dim Value As LongLong = 2^'})
 $invalidSuffixes.Add(@{Name='missing-as';Body='Dim Value'})

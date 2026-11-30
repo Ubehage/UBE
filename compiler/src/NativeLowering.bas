@@ -120,6 +120,7 @@ Public Function TryPrepare(ByRef Bytes() As Byte, ByRef Tokens() As SourceScanne
     Diagnostic.Column = 1
     If DeclarationBinder.TryBindDeclarations(Bytes, Tokens, Nodes, Modules, Counts, PackageName, IsExecutable, Symbols, SymbolCount, EntrySymbol, Diagnostic) = False Then GoTo Rejected
     If ExpressionBinder.TryBindExpressions(Bytes, Tokens, Nodes, Modules, Counts, PackageName, IsExecutable, Expressions, FactCount, TextArena, TextUsed, Diagnostic) = False Then GoTo Rejected
+    ExpressionBinder.ApplyConstantValueTypes Symbols, SymbolCount, Expressions
     If PrimitiveRoles.TryBindPrimitives(Bytes, Tokens, Nodes, Modules, Counts, PackageName, IsExecutable, Roles, FactCount, Diagnostic) = False Then GoTo Rejected
     If AggregateLayout.TryLayoutPrepared(Bytes, Tokens, Nodes, Modules, Counts, Symbols, SymbolCount, Expressions, Counts.NodeCount, Layouts, FactCount, Diagnostic) = False Then GoTo Rejected
     If Not ManagedSourceAssets.ValidateProject(Bytes, Modules, Counts, BadSupportModule) Then

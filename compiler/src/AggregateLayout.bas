@@ -326,6 +326,7 @@ Public Function TryLayout(ByRef Bytes() As Byte, ByRef Tokens() As SourceScanner
     If Not DeclarationBinder.TryBindDeclarations(Bytes, Tokens, Nodes, Modules, Counts, PackageName, IsExecutable, Symbols, SymbolCount, EntrySymbol, Diagnostic) Then Exit Function
     If Not ValidArrayShapes(Nodes, Modules, Symbols, SymbolCount, Diagnostic) Then Exit Function
     If Not ExpressionBinder.TryBindExpressions(Bytes, Tokens, Nodes, Modules, Counts, PackageName, IsExecutable, Expressions, ExpressionCount, TextArena, TextUsed, Diagnostic) Then Exit Function
+    ExpressionBinder.ApplyConstantValueTypes Symbols, SymbolCount, Expressions
     TryLayout = TryLayoutPrepared(Bytes, Tokens, Nodes, Modules, Counts, Symbols, SymbolCount, Expressions, ExpressionCount, Layout, LayoutCount, Diagnostic)
     Exit Function
 StorageFailure:

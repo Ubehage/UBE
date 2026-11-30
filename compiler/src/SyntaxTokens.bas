@@ -468,6 +468,30 @@ Failed:
 End Function
 
 
+' Names the type a VB6 type-declaration character stands for; zero for any other token code.
+' The Currency character is not listed because Currency is not supported yet.
+Public Function TypeCharacterType(ByVal Code As Long) As Long
+    If Code = SymPercent Then TypeCharacterType = KwInteger
+    If Code = SymAmpersand Then TypeCharacterType = KwLong
+    If Code = SymBang Then TypeCharacterType = KwSingle
+    If Code = SymHash Then TypeCharacterType = KwDouble
+    If Code = SymDollar Then TypeCharacterType = KwString
+End Function
+
+' Classifies the first token of a declared type: a type word, or the type its type-declaration character names.
+Public Function DeclaredTypeCode(ByRef Source() As Byte, ByRef Tokens() As SourceScanner.SourceToken, ByVal Index As Long, ByVal Count As Long) As Long
+    Dim Code As Long
+    Dim Named As Long
+    On Error GoTo Failed
+    Code = TokenCode(Source, Tokens, Index, Count)
+    Named = TypeCharacterType(Code)
+    If Named = 0 Then Named = Code
+    DeclaredTypeCode = Named
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' Classifies identifier contents only when a metadata consumer explicitly requests decoded spelling.
 Public Function DecodedIdentifierCode(ByRef Source() As Byte, ByRef Tokens() As SourceScanner.SourceToken, ByVal Index As Long, ByVal Count As Long) As Long
     On Error GoTo Failed

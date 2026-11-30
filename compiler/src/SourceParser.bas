@@ -60,6 +60,7 @@ Private Const MisplacedOption As Long = 34
 Private Const IntrinsicNotProcedure As Long = 35
 Private Const VisibilityWithDim As Long = 36
 Private Const InvalidTokenStream As Long = 39
+Private Const TypeCharacterWithAs As Long = 44
 
 ' Code: the source uses a form the compiler does not support.
 Private Const UnsupportedSyntax As Long = 3
@@ -68,6 +69,7 @@ Private Const RecordRepresentation As Long = 28
 Private Const ExpectedDeclaration As Long = 37
 Private Const DottedTypeName As Long = 40
 Private Const InvalidClassMember As Long = 42
+Private Const CurrencyType As Long = 45
 
 ' Code: a size or nesting limit was exceeded.
 Private Const SyntaxLimit As Long = 4
@@ -358,6 +360,79 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' Recognizes a VB6 type-declaration character: one of % & ! # $ @ written directly after a name.
+' A ! directly followed by another name is not one. Returns the token code, or zero.
+Private Function TypeCharacterAt(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef S As ParserState, ByVal Ahead As Long) As Long
+    Dim Index As Long
+    Dim Code As Long
+    Dim Kind As Long
+    On Error GoTo Failed
+    Index = S.Position + Ahead
+    If Index < 1 Or Index >= S.TokenCount Then Exit Function
+    Kind = T(Index - 1).Kind
+    If Kind <> SourceScanner.WordToken And Kind <> SourceScanner.IdentifierToken Then Exit Function
+    If T(Index - 1).ByteStart + T(Index - 1).ByteLength <> T(Index).ByteStart Then Exit Function
+    Code = CodeAt(B, T, S, Ahead)
+    If SyntaxTokens.TypeCharacterType(Code) = 0 And Code <> SyntaxTokens.SymAt Then Exit Function
+    If Code = SyntaxTokens.SymBang And Index + 1 < S.TokenCount Then
+        Kind = T(Index + 1).Kind
+        If Kind = SourceScanner.WordToken Or Kind = SourceScanner.IdentifierToken Then
+            If T(Index).ByteStart + T(Index).ByteLength = T(Index + 1).ByteStart Then Exit Function
+        End If
+    End If
+    TypeCharacterAt = Code
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Reads the type-declaration character after a declared name, if there is one, as the declared type.
+Private Function ReadTypeCharacter(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Node As Long, ByRef Found As Boolean) As Boolean
+    Dim Code As Long
+    On Error GoTo Failed
+    Found = False
+    Code = TypeCharacterAt(B, T, S, 0)
+    If Code = SyntaxTokens.SymAt Then ReadTypeCharacter = Reject(T, S, D, UnsupportedSyntax, CurrencyType): Exit Function
+    If Code <> 0 Then
+        N(Node - 1).TypeFirstToken = S.Position
+        N(Node - 1).TypeLastToken = S.Position
+        S.Position = S.Position + 1
+        Found = True
+    End If
+    ReadTypeCharacter = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Reads the type of a declaration whose name may carry a type-declaration character.
+' VB6 does not allow both the character and an As clause.
+Private Function ReadDeclaredType(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Node As Long, ByVal HasTypeCharacter As Boolean) As Boolean
+    On Error GoTo Failed
+    If Not HasTypeCharacter Then ReadDeclaredType = ReadType(B, T, N, S, D, Node): Exit Function
+    If CodeAt(B, T, S, 0) = SyntaxTokens.KwAs Then ReadDeclaredType = Reject(T, S, D, MalformedSyntax, TypeCharacterWithAs): Exit Function
+    ReadDeclaredType = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Records the type-declaration character written after a name in an expression, for the binder to check.
+Private Function ReadNameTypeCharacter(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Node As Long) As Boolean
+    Dim Code As Long
+    On Error GoTo Failed
+    Code = TypeCharacterAt(B, T, S, 0)
+    If Code = SyntaxTokens.SymAt Then ReadNameTypeCharacter = Reject(T, S, D, UnsupportedSyntax, CurrencyType): Exit Function
+    If Code <> 0 Then
+        N(Node - 1).Modifier = Code
+        S.Position = S.Position + 1
+    End If
+    ReadNameTypeCharacter = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' Retains one scalar or qualified nominal type spelling for declarations and construction.
 Private Function ReadTypeName(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Node As Long) As Boolean
     Dim Start As Long
@@ -419,6 +494,7 @@ Private Function ParseName(ByRef B() As Byte, ByRef T() As SourceScanner.SourceT
     Node = NewNode(T, N, S, D, NameNode, Start)
     If Node = 0 Then Exit Function
     N(Node - 1).NameToken = NameIndex
+    If Not ReadNameTypeCharacter(B, T, N, S, D, Node) Then Exit Function
     FinishNode T, N, S, Node
     Do While CodeAt(B, T, S, 0) = SyntaxTokens.SymDot
         If Not Checkpoint(T, S, D) Then Exit Function
@@ -428,6 +504,7 @@ Private Function ParseName(ByRef B() As Byte, ByRef T() As SourceScanner.SourceT
         Member = NewNode(T, N, S, D, MemberNode, Start)
         If Member = 0 Then Exit Function
         N(Member - 1).NameToken = NameIndex
+        If Not ReadNameTypeCharacter(B, T, N, S, D, Member) Then Exit Function
         AddChild N, Member, Node
         Node = Member
         FinishNode T, N, S, Node
@@ -511,6 +588,7 @@ Private Function ParsePostfix(ByRef B() As Byte, ByRef T() As SourceScanner.Sour
             Node = NewNode(T, N, S, D, MemberNode, Start)
             If Node = 0 Then Exit Function
             N(Node - 1).NameToken = NameIndex
+            If Not ReadNameTypeCharacter(B, T, N, S, D, Node) Then ParsePostfix = 0: Exit Function
             AddChild N, Node, Child
         Else
             Exit Do
@@ -714,6 +792,7 @@ Private Function ParseVariables(ByRef B() As Byte, ByRef T() As SourceScanner.So
     Dim NameIndex As Long
     Dim Kind As Long
     Dim Shape As Long
+    Dim HasTypeCharacter As Boolean
     On Error GoTo Failed
     Kind = VariableNode
     If Constant Then Kind = ConstantNode
@@ -729,13 +808,17 @@ Private Function ParseVariables(ByRef B() As Byte, ByRef T() As SourceScanner.So
         If Node = 0 Then Exit Function
         N(Node - 1).NameToken = NameIndex
         N(Node - 1).Modifier = Visibility
+        If Not ReadTypeCharacter(B, T, N, S, D, Node, HasTypeCharacter) Then Exit Function
         If CodeAt(B, T, S, 0) = SyntaxTokens.SymOpen Then
             If Constant Then Reject T, S, D, 2, 15: Exit Function
             Shape = ParseArrayShape(B, T, N, S, D)
             If Shape = 0 Then Exit Function
             AddChild N, Node, Shape
         End If
-        If ReadType(B, T, N, S, D, Node) = False Then Exit Function
+        ' As in VB6, a constant written without a type takes the type of its value.
+        If HasTypeCharacter Or Not Constant Or CodeAt(B, T, S, 0) = SyntaxTokens.KwAs Then
+            If Not ReadDeclaredType(B, T, N, S, D, Node, HasTypeCharacter) Then Exit Function
+        End If
         If CodeAt(B, T, S, 0) = SyntaxTokens.SymEqual Then
             S.Position = S.Position + 1
             Value = ParseExpression(B, T, N, S, D, 1)
@@ -779,7 +862,7 @@ Private Function AssignmentAhead(ByRef B() As Byte, ByRef T() As SourceScanner.S
     Ahead = 1
     Do
         If Not Checkpoint(T, S, D) Then Exit Function
-        Code = CodeAt(B, T, S, Ahead)
+        If TypeCharacterAt(B, T, S, Ahead) <> 0 Then Ahead = Ahead + 1
         Code = CodeAt(B, T, S, Ahead)
         If Code = SyntaxTokens.SymDot Then
             Kind = KindAt(T, S, Ahead + 1)
@@ -1313,6 +1396,7 @@ Private Function ParseParameters(ByRef B() As Byte, ByRef T() As SourceScanner.S
     Dim Mode As Long
     Dim Shape As Long
     Dim Code As Long
+    Dim HasTypeCharacter As Boolean
     On Error GoTo Failed
     S.Position = S.Position + 1
     If CodeAt(B, T, S, 0) <> SyntaxTokens.SymClose Then
@@ -1332,13 +1416,14 @@ Private Function ParseParameters(ByRef B() As Byte, ByRef T() As SourceScanner.S
             If Node = 0 Then Exit Function
             N(Node - 1).NameToken = NameIndex
             N(Node - 1).Modifier = Mode
+            If Not ReadTypeCharacter(B, T, N, S, D, Node, HasTypeCharacter) Then Exit Function
             If CodeAt(B, T, S, 0) = SyntaxTokens.SymOpen Then
                 Shape = ParseArrayShape(B, T, N, S, D)
                 If Shape = 0 Then Exit Function
                 If N(Shape - 1).Value <> 2 Then Reject T, S, D, 2, 24: Exit Function
                 AddChild N, Node, Shape
             End If
-            If ReadType(B, T, N, S, D, Node) = False Then Exit Function
+            If Not ReadDeclaredType(B, T, N, S, D, Node, HasTypeCharacter) Then Exit Function
             FinishNode T, N, S, Node
             AddChild N, Parent, Node
             If CodeAt(B, T, S, 0) <> SyntaxTokens.SymComma Then Exit Do
@@ -1388,6 +1473,7 @@ Private Function ParseProcedure(ByRef B() As Byte, ByRef T() As SourceScanner.So
     Dim Kind As Long
     Dim Node As Long
     Dim Body As Long
+    Dim HasTypeCharacter As Boolean
     On Error GoTo Failed
     Start = S.Position
     If IsIntrinsic Then Start = Start - 1
@@ -1403,11 +1489,14 @@ Private Function ParseProcedure(ByRef B() As Byte, ByRef T() As SourceScanner.So
     N(Node - 1).NameToken = NameIndex
     N(Node - 1).Modifier = Visibility
     N(Node - 1).IsIntrinsic = IsIntrinsic
+    If Kind = FunctionNode Then
+        If Not ReadTypeCharacter(B, T, N, S, D, Node, HasTypeCharacter) Then Exit Function
+    End If
     If CodeAt(B, T, S, 0) = SyntaxTokens.SymOpen Then
         If ParseParameters(B, T, N, S, D, Node) = False Then Exit Function
     End If
     If Kind = FunctionNode Then
-        If ReadType(B, T, N, S, D, Node) = False Then Exit Function
+        If Not ReadDeclaredType(B, T, N, S, D, Node, HasTypeCharacter) Then Exit Function
     End If
     If EndLine(T, S, D) = False Then Exit Function
     If Not SkipLines(T, S, D) Then Exit Function
