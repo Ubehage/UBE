@@ -37,7 +37,7 @@ $cases=@(
 )
 $dependencies=@()
 foreach($name in @('BufferPrimitives','FilePrimitives','ByteText','Utf8','CharacterCodes','ErrorNumbers','FileFailures','FloatFormats','InvariantNumbers','BinaryFloat','BinaryFloatValues','BinaryFloatMath','BinaryFloatPower','BinaryFloatText','ThreadPrimitives')){$dependencies+=Join-Path $root ('std-lib/src/portable/'+$name+'.bas')}
-foreach($name in @('SourceScanner','SyntaxTokens','SourceParser','ProjectSyntax','DeclarationBinder','ConstantValues','ConstantText','ConditionalExpressions','ConditionalSource','ExpressionBinder','ManagedLayouts','AggregateLayout')){$dependencies+=Join-Path $root ('compiler/src/'+$name+'.bas')}
+foreach($name in @('SourceScanner','SyntaxTokens','CompilerText','SourceParser','ProjectSyntax','DeclarationBinder','ConstantValues','ConstantText','ConditionalExpressions','ConditionalSource','ExpressionBinder','ManagedLayouts','AggregateLayout')){$dependencies+=Join-Path $root ('compiler/src/'+$name+'.bas')}
 foreach($path in $dependencies){Copy-Item -LiteralPath $path -Destination $evidence}
 $generated=New-Object Text.StringBuilder
 for($i=0;$i -lt $cases.Count;$i++){

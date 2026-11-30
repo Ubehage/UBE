@@ -64,7 +64,7 @@ $errorColumns[(('('*60)+'True'+(')'*60))]=49
 $modules=@('BufferPrimitives','FilePrimitives','ByteText','Utf8','CharacterCodes','ErrorNumbers','FileFailures','FloatFormats','InvariantNumbers','BinaryFloat','BinaryFloatValues','BinaryFloatMath','BinaryFloatPower','BinaryFloatText','ThreadPrimitives')
 $sources=@()
 foreach($name in $modules){$sources+=Join-Path $root ('std-lib/src/portable/'+$name+'.bas')}
-foreach($name in @('SourceScanner','SyntaxTokens','SourceParser','ConstantValues','ConstantText','ConditionalExpressions')){$sources+=Join-Path $root ('compiler/src/'+$name+'.bas')}
+foreach($name in @('SourceScanner','SyntaxTokens','CompilerText','SourceParser','ConstantValues','ConstantText','ConditionalExpressions')){$sources+=Join-Path $root ('compiler/src/'+$name+'.bas')}
 foreach($path in $sources){Copy-Item -LiteralPath $path -Destination (Join-Path $evidence ([IO.Path]::GetFileName($path)))}
 $generated=New-Object Text.StringBuilder
 for($i=0;$i -lt $cases.Count;$i++){

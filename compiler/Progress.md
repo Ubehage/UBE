@@ -27,10 +27,39 @@ Started 2026-11-30. The language is defined by `../lang-doc/UBE-language.md`
 (Visual Basic 6 plus the owner's additions). The ordered work list is the
 section "Align the compiler with the language definition" in `Roadmap.md`.
 
-**Current item: VB6 source headers.** Not started. The first thing to find out
-is where the `UBE SOURCE` line is required: the parser rejects a file without it
-(`SourceParser.ParseEnvelope`, reason `InvalidSourceHeader`), the bootstrap has
-its own check, and test scripts generate sources with it.
+**Current item: VB6 source headers.**
+
+Done (2026-11-30): the compiler accepts files as VB6 writes them. A standard
+module starts with `Attribute VB_Name = "..."`; a class starts with
+`VERSION 1.0 CLASS`, a `BEGIN ... END` block and then its attributes. Other
+`VB_` attributes are accepted and ignored. The old `UBE SOURCE 1 MODULE|CLASS`
+line and `Attribute UBE_Name` are still accepted, only because this
+repository's own sources still carry them (`SourceParser.ParseEnvelope`,
+`ParseClassPreamble`, `ParseNativeHeaderLine`).
+
+Evidence for that step, on the self-built compiler:
+- `bootstrap/tests/self-hosting/rebuild-check.ps1`: fixed-point comparisons pass.
+- `bootstrap/tests/self-hosting/check.ps1`: 1012 assertions pass.
+- `bootstrap/tools/run-gates.ps1` (all gates): 108 passed. Seven failed because
+  test module lists lacked `CompilerText.bas` or had a broken path list; after
+  the lists were repaired, a filtered rerun of those folders passed (21 of 21).
+  `bootstrap/tests/shared-storage/check.ps1` timed out once at 1500 s with an
+  empty log and passed in 3 s on the rerun; cause not found.
+  The three long-known failures remain (`compiler/tests/debug-capability/check.ps1`,
+  `bootstrap/tests/concurrent-compilation/check.ps1`,
+  `runtime/tests/managed-text/support-install-check.ps1`).
+- A hand-made project with a VB6-headed module and class built and ran; this is
+  not yet a checked-in test. Add one when the sources are converted.
+
+Remaining, in order:
+1. Teach the seed the same headers (`bootstrap/src/ProjectLoader.bas`
+   `ValidateSource`, `bootstrap/src/SourceParser.bas` `ParseEnvelope`); rebuild
+   the seed with VB6.
+2. Convert the repository's sources (about 300 files, and test scripts that
+   write sources as text) to VB6 headers.
+3. Remove the `UBE SOURCE` line and `UBE_Name` from compiler and seed, with
+   tests that a VB6-headed project builds and that a file without a name is
+   rejected.
 
 Standing arrangement with the owner: at each completed step, update the project
 status in the root `README.md`, commit and push.

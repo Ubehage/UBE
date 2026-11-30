@@ -136,6 +136,38 @@ the label instead of continuing with the next statement.
 
 This is what the compiler implements today.
 
+#### `WasError`
+
+Owner, 2026-11-30:
+
+> I want to also introduce `WasError`, a statement that returns True if there
+> was an error that has not yet been handled. Meaning, if Err contains
+> information about a recent error. It only reports True once. After that, it
+> considers that error to be handled regardless of information in Err. Until a
+> new error is raised. Even if its the same errorcode.
+
+`WasError` is a `Boolean` value that a program can test:
+
+```vb
+Number = CLng(Text)
+If WasError Then
+    ' Text was not a number. Err holds the details.
+End If
+```
+
+The rules:
+
+1. Every error that is recorded in `Err` also marks itself as not yet handled.
+2. `WasError` is `True` if an error is marked as not yet handled, and reading it
+   removes the mark. The next read is `False`.
+3. Reading `WasError` does not change `Err`. The error's number and description
+   stay available.
+4. A new error sets the mark again, even if it has the same error number.
+5. `Err.Clear` also removes the mark.
+6. Like `Err`, the mark belongs to one thread.
+
+Not implemented yet.
+
 ### 3.5 Extensible native types
 
 A programmer can define a new native data type: what it looks like in memory,
@@ -177,6 +209,19 @@ such. **Not designed yet:** which assembly dialect is accepted on each target,
 how the block reads and writes UBE variables, and what a block may not do.
 Assembly is by nature specific to one processor, so code that uses it is not
 portable. Nothing implements it today.
+
+### 3.8 One function for `Left` and `Left$`
+
+A function may be called with or without its type character: `Left` and `Left$`
+are the same function. The library therefore holds one of each such function,
+returning a `String`, and VB6's ordinary conversions give the caller the type
+it needs (`Count = Left("12345", 2)` stores 12).
+
+This replaces the owner's earlier idea of an `Adaptive Function` keyword, which
+had the same aim: "an easy fix to making identical functions like Left, Left$
+and similar." Claude recommended this smaller rule instead and the owner
+approved it on 2026-11-30: "I approve your feedback." `Adaptive` is not part of
+UBE.
 
 ## 4. Differences that follow from being 64-bit and native
 
@@ -226,8 +271,15 @@ additions: `Interface … End Interface`, `AndAlso`, `OrElse`, `IsNot`,
 `Exit Loop`, `Exit While`, `Dim x As T = value`, variable hooks (`On Get`,
 `On Set`), `Module_Initialize`, a start-up form that loads before `Main`,
 `Export`, `Inline`, `ForceInline`, the `Default` keyword, `Bytecode`,
-`Adaptive`, `IntPtr`, `UIntPtr`, `Enum … As`, the `UBE SOURCE` file header,
+`IntPtr`, `UIntPtr`, `Enum … As`, the `UBE SOURCE` file header,
 `.UBL` files, and comparing whole `Type` values with `=`.
+
+`Inline` and `ForceInline` were discussed with the owner on 2026-11-30. His aim
+was "functions that are incorporated directly into the caller and thus is
+technically not a called function." The compiler does this by itself where it
+pays, so no keyword is needed; the owner agreed: "Your recommendation is
+sound." Where the language needs a guarantee, as for the accessors of
+extensible native types, the compiler gives it without being asked.
 
 `Bytecode` was the owner's own idea and he withdrew it on 2026-11-30: "It is
 not Basic, not in any meaningful way. People who want to play with that, can do

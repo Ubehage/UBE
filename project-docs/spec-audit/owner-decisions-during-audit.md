@@ -42,3 +42,18 @@ Earlier the same day:
 11. Bytecode:
    "I'm not sure about bytecode. It was my idea, but I have tried using it in other languages since. It is not Basic, not in any meaningful way. People who want to play with that, can do it manually with advanced coding."
    -> Withdrawn by the owner. `Bytecode` is not part of UBE.
+
+12. Adaptive Function:
+   "I just remember, I also approved `Adaptive Function` in UBE. It was a suggestion from me: What I think might be an easy fix to making identical functions like Left, Left$ and similar. Adaptive tells the compiler that a given function must return a String internally, but the caller can request whatever datatype they need. What do you think of that?"
+   -> The owner's idea; he asked for Claude's opinion. Recorded as an open point in `lang-doc/UBE-language.md` section 8 until he decides.
+   Decision, after Claude recommended leaving `Adaptive` out and instead letting `Left` and `Left$` name the same function: "I approve your feedback. I trust your expertise."
+   -> `Adaptive` is not part of UBE. Rule recorded in `lang-doc/UBE-language.md` section 3.8.
+
+13. Inline functions (question to Claude):
+   "What about Inline functions. They are meant to be functions that are incorporated directly into the caller and thus is technically not a called function."
+   Decision, after Claude recommended leaving `Inline` out because the compiler inlines automatically: "Alright. Your recommendation is sound."
+   -> `Inline` and `ForceInline` are not part of UBE.
+
+14. WasError:
+   "I remember one more thing about error-handling: I want to also introduce `WasError`, a statement that returns True if there was an error that has not yet been handled. Meaning, if Err contains information about a recent error. It only reports True once. After that, it considers that error to be handled regardless of information in Err. Until a new error is raised. Even if its the same errorcode."
+   -> Owner addition, in `lang-doc/UBE-language.md` section 3.4. Claude's additions to it, to be confirmed: `Err.Clear` also removes the mark; the mark is per thread.

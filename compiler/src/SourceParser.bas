@@ -1493,51 +1493,121 @@ Failed:
     Err.Raise Err.Number
 End Function
 
-' CLASS is contextual source metadata, not a globally reserved identifier.
-Private Function IsClassHeader(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef S As ParserState) As Boolean
+' Tells whether the current token is a word spelled as the given catalog text, ignoring case.
+Private Function WordIs(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef S As ParserState, ByVal Text As Long) As Boolean
+    Dim Position As Long
+    Dim Expected As Long
     If KindAt(T, S, 0) <> SourceScanner.WordToken Then Exit Function
-    If SyntaxTokens.SpellingByte(B, T, S.Position, S.TokenCount, 0) <> 99 Then Exit Function
-    If SyntaxTokens.SpellingByte(B, T, S.Position, S.TokenCount, 1) <> 108 Then Exit Function
-    If SyntaxTokens.SpellingByte(B, T, S.Position, S.TokenCount, 2) <> 97 Then Exit Function
-    If SyntaxTokens.SpellingByte(B, T, S.Position, S.TokenCount, 3) <> 115 Then Exit Function
-    If SyntaxTokens.SpellingByte(B, T, S.Position, S.TokenCount, 4) <> 115 Then Exit Function
-    IsClassHeader = SyntaxTokens.SpellingByte(B, T, S.Position, S.TokenCount, 5) = -1
+    Do
+        Expected = CompilerText.Character(Text, Position)
+        If SyntaxTokens.SpellingByte(B, T, S.Position, S.TokenCount, Position) <> Expected Then Exit Function
+        If Expected = -1 Then WordIs = True: Exit Function
+        Position = Position + 1
+    Loop
 End Function
 
-' Checks the native source envelope and retains its validated quoted identity token.
-Private Function ParseEnvelope(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Root As Long) As Boolean
+' Moves to the end of the current line without interpreting what is on it.
+Private Function SkipRestOfLine(ByRef T() As SourceScanner.SourceToken, ByRef S As ParserState, ByRef D As ParseDiagnostic) As Boolean
+    On Error GoTo Failed
+    Do While KindAt(T, S, 0) <> SourceScanner.NewlineToken And KindAt(T, S, 0) <> SourceScanner.EndToken
+        If Not Checkpoint(T, S, D) Then Exit Function
+        S.Position = S.Position + 1
+    Loop
+    SkipRestOfLine = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Reads the "UBE SOURCE 1 MODULE" line that this repository's own sources still carry.
+' It is not part of the language and goes away when those sources are converted.
+Private Function ParseNativeHeaderLine(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Root As Long) As Boolean
     Dim HeaderLine As Long
     On Error GoTo Failed
-    If Not SkipLines(T, S, D) Then Exit Function
     HeaderLine = T(S.Position).Line
     If Expect(B, T, S, D, SyntaxTokens.KwUbe) = False Then Exit Function
     If RequireSpace(T, S, D) = False Then Exit Function
     If Expect(B, T, S, D, SyntaxTokens.KwSource) = False Then Exit Function
     If RequireSpace(T, S, D) = False Then Exit Function
-    If KindAt(T, S, 0) <> SourceScanner.NumberToken Then ParseEnvelope = Reject(T, S, D, MalformedSyntax, InvalidSourceHeader): Exit Function
-    If T(S.Position).ByteLength <> 1 Then ParseEnvelope = Reject(T, S, D, MalformedSyntax, InvalidSourceHeader): Exit Function
-    If B(T(S.Position).ByteStart) <> 49 Then ParseEnvelope = Reject(T, S, D, MalformedSyntax, InvalidSourceHeader): Exit Function
+    If KindAt(T, S, 0) <> SourceScanner.NumberToken Then ParseNativeHeaderLine = Reject(T, S, D, MalformedSyntax, InvalidSourceHeader): Exit Function
+    If T(S.Position).ByteLength <> 1 Then ParseNativeHeaderLine = Reject(T, S, D, MalformedSyntax, InvalidSourceHeader): Exit Function
+    If B(T(S.Position).ByteStart) <> CharacterCodes.Digit0 + 1 Then ParseNativeHeaderLine = Reject(T, S, D, MalformedSyntax, InvalidSourceHeader): Exit Function
     S.Position = S.Position + 1
     If RequireSpace(T, S, D) = False Then Exit Function
-    If IsClassHeader(B, T, S) Then
+    If WordIs(B, T, S, CompilerText.SourceHeaderClass) Then
         N(Root - 1).Kind = ClassNode
         S.Position = S.Position + 1
     Else
         If Expect(B, T, S, D, SyntaxTokens.KwModule) = False Then Exit Function
     End If
-    If T(S.Position - 1).Line <> HeaderLine Then ParseEnvelope = Reject(T, S, D, MalformedSyntax, InvalidSourceHeader): Exit Function
+    If T(S.Position - 1).Line <> HeaderLine Then ParseNativeHeaderLine = Reject(T, S, D, MalformedSyntax, InvalidSourceHeader): Exit Function
+    ParseNativeHeaderLine = EndLine(T, S, D)
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Reads the start of a class file as VB6 writes it: "VERSION 1.0 CLASS", then a BEGIN ... END block.
+' The block holds designer settings that the compiler does not use.
+Private Function ParseClassPreamble(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Root As Long) As Boolean
+    On Error GoTo Failed
+    S.Position = S.Position + 1
+    If KindAt(T, S, 0) <> SourceScanner.NumberToken Then ParseClassPreamble = Reject(T, S, D, MalformedSyntax, InvalidSourceHeader): Exit Function
+    S.Position = S.Position + 1
+    If WordIs(B, T, S, CompilerText.SourceHeaderClass) Then
+        N(Root - 1).Kind = ClassNode
+        S.Position = S.Position + 1
+    End If
     If EndLine(T, S, D) = False Then Exit Function
     If Not SkipLines(T, S, D) Then Exit Function
-    HeaderLine = T(S.Position).Line
-    If Expect(B, T, S, D, SyntaxTokens.KwAttribute) = False Then Exit Function
-    If RequireSpace(T, S, D) = False Then Exit Function
-    If Expect(B, T, S, D, SyntaxTokens.KwUbeName) = False Then Exit Function
-    If Expect(B, T, S, D, SyntaxTokens.SymEqual) = False Then Exit Function
-    If SyntaxTokens.IsModuleNameToken(B, T, S.Position, S.TokenCount) = False Then ParseEnvelope = Reject(T, S, D, MalformedSyntax, InvalidModuleName): Exit Function
-    If T(S.Position).Line <> HeaderLine Then ParseEnvelope = Reject(T, S, D, MalformedSyntax, InvalidModuleName): Exit Function
-    N(Root - 1).NameToken = S.Position
-    S.Position = S.Position + 1
-    ParseEnvelope = EndLine(T, S, D)
+    If Not WordIs(B, T, S, CompilerText.SourceHeaderBegin) Then ParseClassPreamble = True: Exit Function
+    Do
+        If Not SkipRestOfLine(T, S, D) Then Exit Function
+        If KindAt(T, S, 0) = SourceScanner.EndToken Then ParseClassPreamble = Reject(T, S, D, MalformedSyntax, InvalidSourceHeader): Exit Function
+        If Not SkipLines(T, S, D) Then Exit Function
+    Loop Until CodeAt(B, T, S, 0) = SyntaxTokens.KwEnd
+    If Not SkipRestOfLine(T, S, D) Then Exit Function
+    ParseClassPreamble = EndLine(T, S, D)
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Reads the head of a source file and retains its quoted name.
+' A file starts as VB6 writes it: nothing for a standard module, "VERSION 1.0 CLASS" for a class,
+' then "Attribute VB_Name = ...". Other VB_ attributes are accepted and ignored.
+Private Function ParseEnvelope(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Root As Long) As Boolean
+    Dim HeaderLine As Long
+    Dim Named As Boolean
+    On Error GoTo Failed
+    If Not SkipLines(T, S, D) Then Exit Function
+    If CodeAt(B, T, S, 0) = SyntaxTokens.KwUbe Then
+        If Not ParseNativeHeaderLine(B, T, N, S, D, Root) Then Exit Function
+    ElseIf WordIs(B, T, S, CompilerText.SourceHeaderVersion) Then
+        If Not ParseClassPreamble(B, T, N, S, D, Root) Then Exit Function
+    End If
+    If Not SkipLines(T, S, D) Then Exit Function
+    Do While CodeAt(B, T, S, 0) = SyntaxTokens.KwAttribute
+        HeaderLine = T(S.Position).Line
+        S.Position = S.Position + 1
+        If RequireSpace(T, S, D) = False Then Exit Function
+        If CodeAt(B, T, S, 0) = SyntaxTokens.KwUbeName Or WordIs(B, T, S, CompilerText.SourceHeaderVbName) Then
+            If Named Then ParseEnvelope = Reject(T, S, D, MalformedSyntax, InvalidModuleName): Exit Function
+            S.Position = S.Position + 1
+            If Expect(B, T, S, D, SyntaxTokens.SymEqual) = False Then Exit Function
+            If SyntaxTokens.IsModuleNameToken(B, T, S.Position, S.TokenCount) = False Then ParseEnvelope = Reject(T, S, D, MalformedSyntax, InvalidModuleName): Exit Function
+            If T(S.Position).Line <> HeaderLine Then ParseEnvelope = Reject(T, S, D, MalformedSyntax, InvalidModuleName): Exit Function
+            N(Root - 1).NameToken = S.Position
+            S.Position = S.Position + 1
+            Named = True
+        Else
+            If Not SkipRestOfLine(T, S, D) Then Exit Function
+        End If
+        If EndLine(T, S, D) = False Then Exit Function
+        If Not SkipLines(T, S, D) Then Exit Function
+    Loop
+    If Not Named Then ParseEnvelope = Reject(T, S, D, MalformedSyntax, InvalidModuleName): Exit Function
+    ParseEnvelope = True
     Exit Function
 Failed:
     Err.Raise Err.Number

@@ -174,6 +174,22 @@ where they disagree with this section.
 - [ ] **Design, with the owner, then build**: self-referencing types,
   extensible native types, inline assembly.
 
+- [ ] **Update the documentation website** (`../docs/`) to the language
+  definition. Recorded at the owner's request on 2026-11-30; to be done later,
+  not now. What it involves:
+  - Bring back pages the earlier clean-up removed where VB6 has the thing:
+    `Print #` as a file statement, and `Print`, `Spc` and `Tab` as what they are
+    on objects such as `Debug` and forms.
+  - Remove or rewrite pages for what is no longer part of UBE (`Interface`,
+    `AndAlso`, `OrElse`, `IsNot`, `Exit Loop`, `Inline`, `Adaptive`, `Bytecode`,
+    variable hooks, the `UBE SOURCE` header and the rest of the list in
+    `UBE-language.md` section 6).
+  - Add pages for the owner's additions as they are designed and built.
+  - Switch the docs tools (`docs/assets/tools/validate-docs.ps1`,
+    `check-validator.ps1`) from `lang-doc/grammar/ube.ebnf` to
+    `lang-doc/grammar/language.ebnf`; only then can the old grammar be removed.
+  - Keep the site's rule that every page says whether a feature is implemented.
+
 Carried over from the clean-up, to finish alongside:
 
 - [ ] Name the diagnostic numbers in the modules that do not report through

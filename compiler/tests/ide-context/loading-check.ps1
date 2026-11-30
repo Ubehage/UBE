@@ -17,7 +17,7 @@ function Run([string]$File,[string[]]$Arguments,[string]$Name){
 $dependencies=@()
 foreach($module in @('BufferPrimitives','FilePrimitives','FileBytes','PathPrimitives','ThreadPrimitives','ByteText','Utf8','CharacterCodes','ErrorNumbers','FileFailures','FloatFormats','InvariantNumbers','BinaryFloat','BinaryFloatValues','BinaryFloatMath','BinaryFloatPower','BinaryFloatText')){$dependencies+=Join-Path $root ('std-lib/src/portable/'+$module+'.bas')}
 $dependencies+=Join-Path $root 'std-lib/src/win-lib/WindowsPaths.bas'
-foreach($module in @('SourceScanner','SyntaxTokens','SourceParser','ProjectSyntax','ProjectManifest','ProjectLoader','ManagedSourceAssets','ConstantValues','ConstantText','ConditionalExpressions','ConditionalSource')){$dependencies+=Join-Path $root ('compiler/src/'+$module+'.bas')}
+foreach($module in @('SourceScanner','SyntaxTokens','CompilerText','SourceParser','ProjectSyntax','ProjectManifest','ProjectLoader','ManagedSourceAssets','ConstantValues','ConstantText','ConditionalExpressions','ConditionalSource')){$dependencies+=Join-Path $root ('compiler/src/'+$module+'.bas')}
 foreach($path in $dependencies){Copy-Item -LiteralPath $path -Destination $evidence}
 $inputDirectory=Join-Path $evidence 'input'
 $null=New-Item -ItemType Directory -Path $inputDirectory

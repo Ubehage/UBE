@@ -25,7 +25,7 @@ function Run([string]$File,[string[]]$Arguments,[int]$Deadline=180000){
 foreach($optimization in @('0','2')){
  $folder=Join-Path $evidence ('o'+$optimization)
  $null=New-Item -ItemType Directory -Path $folder
- $sources=@('std-lib/src/portable/BufferPrimitives.bas','std-lib/src/portable/FilePrimitives.bas','std-lib/src/portable/Utf8.bas','std-lib/src/portable/ThreadPrimitives.bas','compiler/src/SourceScanner.bas','std-lib/src/portable/TextPrimitives.bas','compiler/src/SyntaxTokens.bas','compiler/src/SourceParser.bas','compiler/tests/scanner-cancellation/Schedule.bas','compiler/tests/scanner-cancellation/InnerProbe.bas')
+ $sources=@('std-lib/src/portable/BufferPrimitives.bas','std-lib/src/portable/FilePrimitives.bas','std-lib/src/portable/Utf8.bas','std-lib/src/portable/ThreadPrimitives.bas','compiler/src/SourceScanner.bas','std-lib/src/portable/TextPrimitives.bas','compiler/src/SyntaxTokens.bas','compiler/src/CompilerText.bas','compiler/src/SourceParser.bas','compiler/tests/scanner-cancellation/Schedule.bas','compiler/tests/scanner-cancellation/InnerProbe.bas')
  $lines=@('UBE-Project 1','Name = "ScannerCancellation"','Kind = "Exe"','Startup = "Main"','DebugInformation = "None"',('Optimization = "'+$optimization+'"'))
  foreach($source in $sources){
   $leaf=Split-Path $source -Leaf

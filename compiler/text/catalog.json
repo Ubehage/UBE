@@ -56,6 +56,12 @@
       {"name":"EmissionSuffix","text":".ll"},
       {"name":"StagePrefix","text":".ube-"}
   ]},
+  {"group":"SourceHeader","texts":[
+      {"name":"Version","text":"version"},
+      {"name":"Class","text":"class"},
+      {"name":"Begin","text":"begin"},
+      {"name":"VbName","text":"vb_name"}
+  ]},
   {"group":"SupportName","texts":[
       {"name":"Concat","text":"concat"},
       {"name":"CompareBinary","text":"comparebinary"},
