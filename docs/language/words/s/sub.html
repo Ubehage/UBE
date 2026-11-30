@@ -10,13 +10,18 @@
     <h2>Syntax</h2>
 <pre><code>Sub name(parameters)
     statements
-End Sub</code></pre><dl><dt><code>name</code></dt><dd>The identifier being declared.</dd><dt><code>parameters</code></dt><dd>Comma-separated parameter declarations, each with its name, explicit type and any passing modifier.</dd><dt><code>statements</code></dt><dd>The statements executed in this body.</dd></dl></section><section id="details"><h2>Details</h2><p>A Sub has no return value. End Sub or Exit Sub returns to the caller. Use Function when the caller needs a result. Parameters follow ordinary ByVal, ByRef and optional-argument rules.</p></section><section id="example"><h2>Example</h2><pre><code>Private Sub AddOne(ByRef Value As Long)
-    Value = Value + 1
+End Sub</code></pre><dl><dt><code>name</code></dt><dd>The identifier being declared.</dd><dt><code>parameters</code></dt><dd>Comma-separated parameter declarations, each with its name, explicit type and any passing modifier.</dd><dt><code>statements</code></dt><dd>The statements executed in this body.</dd></dl></section><section id="details"><h2>Details</h2><p>A Sub has no return value. End Sub or Exit Sub returns to the caller. Use Function when the caller needs a result. Parameters follow ordinary ByVal, ByRef and optional-argument rules.</p></section><section id="example"><h2>Example</h2><p>A Sub carries out an action and returns no value. This one records votes in two module-level counters.</p><pre><code data-example="main" data-result="66">Private Votes As Long
+Private YesVotes As Long
+
+Private Sub CastVote(ByVal InFavour As Boolean)
+    Votes = Votes + 1
+    If Not InFavour Then Exit Sub       ' Leave early; the rest is skipped.
+    YesVotes = YesVotes + 1
 End Sub
 
 Public Function Main() As Long
-    Dim Count As Long
-    Count = 4
-    Call AddOne(Count)
-    Main = Count
-End Function</code></pre><p>Main returns 5 because AddOne changes Count through its ByRef parameter.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/private.html">Private</a><a href="../b/byref.html">ByRef</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../e/end.html">End</a><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../d/dim.html">Dim</a><a href="../c/call.html">Call</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../s/string.html" data-doc-path="language/words/s/string.html">← Previous: String</a><a href="../s/synclock.html" data-doc-path="language/words/s/synclock.html">Next: SyncLock →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+    CastVote True
+    CastVote False
+    CastVote True
+    Main = YesVotes * 100 \ Votes       ' The percentage in favour.
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 66: two of three votes are in favour, and integer division drops the fraction of 66.67.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/private.html">Private</a><a href="../b/byref.html">ByRef</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../e/end.html">End</a><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../d/dim.html">Dim</a><a href="../c/call.html">Call</a><a href="../b/byval.html">ByVal</a><a href="../b/boolean.html">Boolean</a><a href="../i/if.html">If</a><a href="../n/not.html">Not</a><a href="../t/then.html">Then</a><a href="../e/exit.html">Exit</a><a href="../t/true.html">True</a><a href="../f/false.html">False</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../s/string.html" data-doc-path="language/words/s/string.html">← Previous: String</a><a href="../s/synclock.html" data-doc-path="language/words/s/synclock.html">Next: SyncLock →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

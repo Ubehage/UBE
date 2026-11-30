@@ -2,6 +2,10 @@ UBE SOURCE 1 MODULE
 Attribute UBE_Name = "Text"
 ' Unicode text algorithms over immutable, precisely rooted UTF-8 storage.
 
+' The largest values of Long and LongLong.
+Private Const LongMaximum As Long = 2147483647
+Private Const LongLongMaximum As LongLong = 9223372036854775807&&
+
 ' Counts Unicode scalar values, including embedded zero.
 Public Function Length(ByRef Value As String) As LongLong
     On Error GoTo Failed
@@ -22,15 +26,15 @@ Public Function FromUtf8(ByRef Bytes() As Byte, ByVal Offset As Long, ByVal Coun
     Dim Candidate As LongLong
     Dim Failure As Long
     On Error GoTo Failed
-    If Count < 0 Then Err.Raise 5
+    If Count < 0 Then Err.Raise ErrorNumbers.InvalidProcedureCall
     Capacity = BufferPrimitives.ByteStorageLength(Bytes)
-    If Offset < 0 Or Offset > Capacity Then Err.Raise 9
-    If Count > Capacity - Offset Then Err.Raise 9
+    If Offset < 0 Or Offset > Capacity Then Err.Raise ErrorNumbers.SubscriptOutOfRange
+    If Count > Capacity - Offset Then Err.Raise ErrorNumbers.SubscriptOutOfRange
     If Count = 0 Then Exit Function
     If Not BufferPrimitives.TryResizeBytes(Snapshot, Count, False) Then GoTo Failed
     If Not BufferPrimitives.CopyByteRange(Bytes, Offset, Snapshot, 0, Count) Then GoTo Failed
     Do While Position < Count
-        If Not Utf8.TryDecodeScalar(Snapshot, Position, Count, Scalar, ByteWidth) Then Err.Raise 13
+        If Not Utf8.TryDecodeScalar(Snapshot, Position, Count, Scalar, ByteWidth) Then Err.Raise ErrorNumbers.TypeMismatch
         Scalars = Scalars + 1
         Position = Position + ByteWidth
     Loop
@@ -60,7 +64,7 @@ Public Sub ToUtf8(ByRef Value As String, ByRef Result() As Byte)
     On Error GoTo Failed
     Snapshot = Value
     Size = TextPrimitives.ByteLength(Snapshot)
-    If Size > 2147483647 Then Err.Raise 7
+    If Size > LongMaximum Then Err.Raise ErrorNumbers.OutOfMemory
     Count = Size
     If Not BufferPrimitives.TryResizeBytes(Bytes, Count, False) Then Err.Raise Err.Number
     Do While Position < Count
@@ -86,7 +90,7 @@ Public Function Concat(ByVal Left As String, ByVal Right As String) As String
     On Error GoTo Failed
     LeftBytes = TextPrimitives.ByteLength(Left)
     RightBytes = TextPrimitives.ByteLength(Right)
-    If LeftBytes > 9223372036854775807&& - RightBytes Then Err.Raise 7
+    If LeftBytes > LongLongMaximum - RightBytes Then Err.Raise ErrorNumbers.OutOfMemory
     Scalars = TextPrimitives.ScalarLength(Left) + TextPrimitives.ScalarLength(Right)
     If Not TextPrimitives.TryCreate(LeftBytes + RightBytes, Scalars, Candidate) Then GoTo Failed
     Do While Position < LeftBytes

@@ -1,6 +1,37 @@
 UBE SOURCE 1 MODULE
 Attribute UBE_Name = "ConditionalExpressions"
 ' Evaluates the directive grammar using caller-owned symbols and scalar constant operations.
+
+' Diagnostic codes and reasons of directive expressions. Each code is followed by the reasons it is
+' reported with. The numbers are part of the compiler's output and tests assert them; do not renumber them.
+
+' Code: the expression does not follow the directive grammar.
+Private Const MalformedExpression As Long = 2
+Private Const MissingOperand As Long = 1
+Private Const MissingSpace As Long = 2
+Private Const MissingCloseParenthesis As Long = 3
+Private Const UnexpectedToken As Long = 4
+Private Const ChainedComparison As Long = 5
+Private Const TrailingTokens As Long = 6
+
+' Code: a name or operand cannot be used.
+Private Const InvalidOperand As Long = 3
+Private Const UnknownSymbol As Long = 1
+Private Const AmbiguousSymbol As Long = 2
+Private Const OperandTypeMismatch As Long = 3
+Private Const InvalidEvaluationInput As Long = 4
+
+' Code: a nesting or work limit was exceeded.
+Private Const ExpressionLimit As Long = 4
+Private Const NestingTooDeep As Long = 1
+Private Const EvaluationWorkLimit As Long = 2
+
+' Code: constant text storage could not be allocated.
+Private Const TextStorageFailure As Long = 5
+Private Const TextStorage As Long = 1
+
+' Code: a constant operation failed; the reason is the one ConstantValues reports.
+Private Const ConstantFailure As Long = 6
 Public Type ValueFact
     TypeCode As Long
     Number As LongLong
@@ -105,7 +136,7 @@ Private Function ResolveName(ByRef B() As Byte, ByRef T() As SourceScanner.Sourc
         Offset = 0
         Do While Offset < Symbols(Index).NameLength
             If Not Checkpoint(T, S, D) Then Exit Function
-            If S.Work >= 10000000 Then ResolveName = Reject(T, S, D, Token, 4, 2): Exit Function
+            If S.Work >= 10000000 Then ResolveName = Reject(T, S, D, Token, ExpressionLimit, EvaluationWorkLimit): Exit Function
             S.Work = S.Work + 1
             Character = SyntaxTokens.SpellingByte(B, T, Token, S.TokenCount, Offset)
             If Character <> Names(Symbols(Index).NameStart + Offset) Then Same = False: Exit Do
@@ -115,13 +146,13 @@ Private Function ResolveName(ByRef B() As Byte, ByRef T() As SourceScanner.Sourc
             If SyntaxTokens.SpellingByte(B, T, Token, S.TokenCount, Offset) <> -1 Then Same = False
         End If
         If Same Then
-            If Found Then ResolveName = Reject(T, S, D, Token, 3, 2): Exit Function
+            If Found Then ResolveName = Reject(T, S, D, Token, InvalidOperand, AmbiguousSymbol): Exit Function
             Result = Symbols(Index).Value
             Found = True
         End If
         Index = Index + 1
     Loop
-    If Not Found Then ResolveName = Reject(T, S, D, Token, 3, 1): Exit Function
+    If Not Found Then ResolveName = Reject(T, S, D, Token, InvalidOperand, UnknownSymbol): Exit Function
     ResolveName = True
 End Function
 
@@ -147,17 +178,17 @@ Private Function TextBinary(ByRef T() As SourceScanner.SourceToken, ByRef Arena(
     If Operator = SyntaxTokens.SymAmpersand Then
         Result.TypeCode = SyntaxTokens.KwString
     Else
-        If LeftValue.TypeCode <> SyntaxTokens.KwString Or RightValue.TypeCode <> SyntaxTokens.KwString Or OperatorRank(Operator) <> 7 Then TextBinary = Reject(T, S, D, Token, 3, 3): Exit Function
+        If LeftValue.TypeCode <> SyntaxTokens.KwString Or RightValue.TypeCode <> SyntaxTokens.KwString Or OperatorRank(Operator) <> 7 Then TextBinary = Reject(T, S, D, Token, InvalidOperand, OperandTypeMismatch): Exit Function
         Result.TypeCode = SyntaxTokens.KwBoolean
     End If
     If Not Enabled Then TextBinary = True: Exit Function
-    If Not AsText(LeftValue, Arena, S, LeftStart, LeftLength) Then TextBinary = Reject(T, S, D, Token, 5, 1): Exit Function
-    If Not AsText(RightValue, Arena, S, RightStart, RightLength) Then TextBinary = Reject(T, S, D, Token, 5, 1): Exit Function
+    If Not AsText(LeftValue, Arena, S, LeftStart, LeftLength) Then TextBinary = Reject(T, S, D, Token, TextStorageFailure, TextStorage): Exit Function
+    If Not AsText(RightValue, Arena, S, RightStart, RightLength) Then TextBinary = Reject(T, S, D, Token, TextStorageFailure, TextStorage): Exit Function
     If Operator = SyntaxTokens.SymAmpersand Then
-        If Not ConstantText.TryConcatenate(Arena, S.TextUsed, LeftStart, LeftLength, RightStart, RightLength, Result.TextStart, Result.TextLength) Then TextBinary = Reject(T, S, D, Token, 5, 1): Exit Function
+        If Not ConstantText.TryConcatenate(Arena, S.TextUsed, LeftStart, LeftLength, RightStart, RightLength, Result.TextStart, Result.TextLength) Then TextBinary = Reject(T, S, D, Token, TextStorageFailure, TextStorage): Exit Function
     Else
-        If Not ConstantText.TryCompare(Arena, S.TextUsed, LeftStart, LeftLength, RightStart, RightLength, Order) Then TextBinary = Reject(T, S, D, Token, 5, 1): Exit Function
-        If Not ConstantValues.TryBinary(Operator, Order, SyntaxTokens.KwLong, 0, SyntaxTokens.KwLong, Result.Number, Result.TypeCode, Reason) Then TextBinary = Reject(T, S, D, Token, 6, Reason): Exit Function
+        If Not ConstantText.TryCompare(Arena, S.TextUsed, LeftStart, LeftLength, RightStart, RightLength, Order) Then TextBinary = Reject(T, S, D, Token, TextStorageFailure, TextStorage): Exit Function
+        If Not ConstantValues.TryBinary(Operator, Order, SyntaxTokens.KwLong, 0, SyntaxTokens.KwLong, Result.Number, Result.TypeCode, Reason) Then TextBinary = Reject(T, S, D, Token, ConstantFailure, Reason): Exit Function
     End If
     TextBinary = True
 End Function
@@ -165,7 +196,7 @@ End Function
 Private Function ApplyBinary(ByRef T() As SourceScanner.SourceToken, ByRef Arena() As Byte, ByRef S As EvaluationState, ByRef D As SourceParser.ParseDiagnostic, ByVal Token As Long, ByVal Operator As Long, ByVal Enabled As Boolean, ByRef LeftValue As ValueFact, ByRef RightValue As ValueFact, ByRef Result As ValueFact) As Boolean
     Dim Reason As Long
     If Operator = SyntaxTokens.KwAndAlso Or Operator = SyntaxTokens.KwOrElse Then
-        If LeftValue.TypeCode <> SyntaxTokens.KwBoolean Or RightValue.TypeCode <> SyntaxTokens.KwBoolean Then ApplyBinary = Reject(T, S, D, Token, 3, 3): Exit Function
+        If LeftValue.TypeCode <> SyntaxTokens.KwBoolean Or RightValue.TypeCode <> SyntaxTokens.KwBoolean Then ApplyBinary = Reject(T, S, D, Token, InvalidOperand, OperandTypeMismatch): Exit Function
         Result.TypeCode = SyntaxTokens.KwBoolean
         If Enabled Then
             If Operator = SyntaxTokens.KwAndAlso Then
@@ -179,9 +210,9 @@ Private Function ApplyBinary(ByRef T() As SourceScanner.SourceToken, ByRef Arena
         Exit Function
     Else
         Result.TypeCode = ConstantValues.BinaryResultType(Operator, LeftValue.TypeCode, RightValue.TypeCode)
-        If Result.TypeCode = 0 Then ApplyBinary = Reject(T, S, D, Token, 3, 3): Exit Function
+        If Result.TypeCode = 0 Then ApplyBinary = Reject(T, S, D, Token, InvalidOperand, OperandTypeMismatch): Exit Function
         If Enabled Then
-            If Not ConstantValues.TryBinary(Operator, LeftValue.Number, LeftValue.TypeCode, RightValue.Number, RightValue.TypeCode, Result.Number, Result.TypeCode, Reason) Then ApplyBinary = Reject(T, S, D, Token, 6, Reason): Exit Function
+            If Not ConstantValues.TryBinary(Operator, LeftValue.Number, LeftValue.TypeCode, RightValue.Number, RightValue.TypeCode, Result.Number, Result.TypeCode, Reason) Then ApplyBinary = Reject(T, S, D, Token, ConstantFailure, Reason): Exit Function
         End If
     End If
     ApplyBinary = True
@@ -197,18 +228,18 @@ Private Function ReadPrimary(ByRef B() As Byte, ByRef T() As SourceScanner.Sourc
     Dim Ignored As LongLong
     Token = S.Position
     Code = CodeAt(B, T, S)
-    If S.Position >= S.Finish Then ReadPrimary = Reject(T, S, D, Token, 2, 1): Exit Function
+    If S.Position >= S.Finish Then ReadPrimary = Reject(T, S, D, Token, MalformedExpression, MissingOperand): Exit Function
     S.Position = S.Position + 1
     If Code = SyntaxTokens.SymPlus Or Code = SyntaxTokens.SymMinus Or Code = SyntaxTokens.KwNot Then
         Minimum = 13
         If Code = SyntaxTokens.KwNot Then
             Minimum = 6
-            If S.Position >= S.Finish Then ReadPrimary = Reject(T, S, D, Token, 2, 1): Exit Function
-            If T(S.Position).ByteStart <= T(Token).ByteStart + T(Token).ByteLength Then ReadPrimary = Reject(T, S, D, Token, 2, 2): Exit Function
+            If S.Position >= S.Finish Then ReadPrimary = Reject(T, S, D, Token, MalformedExpression, MissingOperand): Exit Function
+            If T(S.Position).ByteStart <= T(Token).ByteStart + T(Token).ByteLength Then ReadPrimary = Reject(T, S, D, Token, MalformedExpression, MissingSpace): Exit Function
         ElseIf Code = SyntaxTokens.SymMinus And S.Position < S.Finish Then
             If T(S.Position).Kind = SourceScanner.NumberToken Then
                 If T(S.Position).ByteStart = T(Token).ByteStart + T(Token).ByteLength Then
-                    If Not ConstantValues.TryLiteral(B, T(S.Position), 0, True, Result.Number, Result.TypeCode, Reason) Then ReadPrimary = Reject(T, S, D, S.Position, 6, Reason): Exit Function
+                    If Not ConstantValues.TryLiteral(B, T(S.Position), 0, True, Result.Number, Result.TypeCode, Reason) Then ReadPrimary = Reject(T, S, D, S.Position, ConstantFailure, Reason): Exit Function
                     S.Position = S.Position + 1
                     ReadPrimary = True
                     Exit Function
@@ -216,26 +247,26 @@ Private Function ReadPrimary(ByRef B() As Byte, ByRef T() As SourceScanner.Sourc
             End If
         End If
         If Not ReadExpression(B, T, Names, Symbols, Arena, S, D, Minimum, Enabled, Operand) Then Exit Function
-        If Not ConstantValues.TryUnary(Code, 0, Operand.TypeCode, Ignored, Result.TypeCode, Reason) Then ReadPrimary = Reject(T, S, D, Token, 3, 3): Exit Function
+        If Not ConstantValues.TryUnary(Code, 0, Operand.TypeCode, Ignored, Result.TypeCode, Reason) Then ReadPrimary = Reject(T, S, D, Token, InvalidOperand, OperandTypeMismatch): Exit Function
         If Enabled Then
-            If Not ConstantValues.TryUnary(Code, Operand.Number, Operand.TypeCode, Result.Number, Result.TypeCode, Reason) Then ReadPrimary = Reject(T, S, D, Token, 6, Reason): Exit Function
+            If Not ConstantValues.TryUnary(Code, Operand.Number, Operand.TypeCode, Result.Number, Result.TypeCode, Reason) Then ReadPrimary = Reject(T, S, D, Token, ConstantFailure, Reason): Exit Function
         End If
     ElseIf Code = SyntaxTokens.SymOpen Then
         If Not ReadExpression(B, T, Names, Symbols, Arena, S, D, 1, Enabled, Result) Then Exit Function
-        If CodeAt(B, T, S) <> SyntaxTokens.SymClose Then ReadPrimary = Reject(T, S, D, S.Position, 2, 3): Exit Function
+        If CodeAt(B, T, S) <> SyntaxTokens.SymClose Then ReadPrimary = Reject(T, S, D, S.Position, MalformedExpression, MissingCloseParenthesis): Exit Function
         S.Position = S.Position + 1
     ElseIf T(Token).Kind = SourceScanner.NumberToken Then
-        If Not ConstantValues.TryLiteral(B, T(Token), 0, False, Result.Number, Result.TypeCode, Reason) Then ReadPrimary = Reject(T, S, D, Token, 6, Reason): Exit Function
+        If Not ConstantValues.TryLiteral(B, T(Token), 0, False, Result.Number, Result.TypeCode, Reason) Then ReadPrimary = Reject(T, S, D, Token, ConstantFailure, Reason): Exit Function
     ElseIf T(Token).Kind = SourceScanner.StringToken Then
         Result.TypeCode = SyntaxTokens.KwString
-        If Not ConstantText.TryAppendLiteral(B, T(Token).ByteStart, T(Token).ByteLength, Arena, S.TextUsed, Result.TextStart, Result.TextLength) Then ReadPrimary = Reject(T, S, D, Token, 5, 1): Exit Function
+        If Not ConstantText.TryAppendLiteral(B, T(Token).ByteStart, T(Token).ByteLength, Arena, S.TextUsed, Result.TextStart, Result.TextLength) Then ReadPrimary = Reject(T, S, D, Token, TextStorageFailure, TextStorage): Exit Function
     ElseIf Code = SyntaxTokens.KwTrue Or Code = SyntaxTokens.KwFalse Then
         Result.TypeCode = SyntaxTokens.KwBoolean
         If Code = SyntaxTokens.KwTrue Then Result.Number = -1
     ElseIf SyntaxTokens.IsIdentifierToken(B, T, Token, S.TokenCount, False) Then
         If Not ResolveName(B, T, Names, Symbols, S, D, Token, Result) Then Exit Function
     Else
-        ReadPrimary = Reject(T, S, D, Token, 2, 4): Exit Function
+        ReadPrimary = Reject(T, S, D, Token, MalformedExpression, UnexpectedToken): Exit Function
     End If
     ReadPrimary = True
 End Function
@@ -251,9 +282,9 @@ Private Function ReadExpression(ByRef B() As Byte, ByRef T() As SourceScanner.So
     Dim Token As Long
     Dim ComparisonSeen As Boolean
     Dim RightEnabled As Boolean
-    If S.Depth >= 48 Then ReadExpression = Reject(T, S, D, S.Position, 4, 1): Exit Function
+    If S.Depth >= 48 Then ReadExpression = Reject(T, S, D, S.Position, ExpressionLimit, NestingTooDeep): Exit Function
     S.Depth = S.Depth + 1
-    If Minimum > 6 And CodeAt(B, T, S) = SyntaxTokens.KwNot Then ReadExpression = Reject(T, S, D, S.Position, 2, 4): Exit Function
+    If Minimum > 6 And CodeAt(B, T, S) = SyntaxTokens.KwNot Then ReadExpression = Reject(T, S, D, S.Position, MalformedExpression, UnexpectedToken): Exit Function
     If Not ReadPrimary(B, T, Names, Symbols, Arena, S, D, Enabled, LeftValue) Then Exit Function
     Do
         If Not Checkpoint(T, S, D) Then Exit Function
@@ -262,17 +293,17 @@ Private Function ReadExpression(ByRef B() As Byte, ByRef T() As SourceScanner.So
         If Rank = 0 Or Rank < Minimum Then Exit Do
         Token = S.Position
         If Rank = 7 Then
-            If ComparisonSeen Then ReadExpression = Reject(T, S, D, Token, 2, 5): Exit Function
+            If ComparisonSeen Then ReadExpression = Reject(T, S, D, Token, MalformedExpression, ChainedComparison): Exit Function
             ComparisonSeen = True
         End If
         If Rank <= 5 Or Code = SyntaxTokens.KwMod Then
-            If Token = 0 Or Token + 1 >= S.Finish Then ReadExpression = Reject(T, S, D, Token, 2, 2): Exit Function
-            If T(Token).ByteStart <= T(Token - 1).ByteStart + T(Token - 1).ByteLength Or T(Token + 1).ByteStart <= T(Token).ByteStart + T(Token).ByteLength Then ReadExpression = Reject(T, S, D, Token, 2, 2): Exit Function
+            If Token = 0 Or Token + 1 >= S.Finish Then ReadExpression = Reject(T, S, D, Token, MalformedExpression, MissingSpace): Exit Function
+            If T(Token).ByteStart <= T(Token - 1).ByteStart + T(Token - 1).ByteLength Or T(Token + 1).ByteStart <= T(Token).ByteStart + T(Token).ByteLength Then ReadExpression = Reject(T, S, D, Token, MalformedExpression, MissingSpace): Exit Function
         End If
         S.Position = S.Position + 1
         RightEnabled = Enabled
         If Code = SyntaxTokens.KwAndAlso Or Code = SyntaxTokens.KwOrElse Then
-            If LeftValue.TypeCode <> SyntaxTokens.KwBoolean Then ReadExpression = Reject(T, S, D, Token, 3, 3): Exit Function
+            If LeftValue.TypeCode <> SyntaxTokens.KwBoolean Then ReadExpression = Reject(T, S, D, Token, InvalidOperand, OperandTypeMismatch): Exit Function
             If Code = SyntaxTokens.KwAndAlso And LeftValue.Number = 0 Then RightEnabled = False
             If Code = SyntaxTokens.KwOrElse And LeftValue.Number <> 0 Then RightEnabled = False
         End If
@@ -339,7 +370,7 @@ Public Function TryEvaluate(ByRef Source() As Byte, ByRef Tokens() As SourceScan
     S.SymbolCount = SymbolCount
     S.TextUsed = TextUsed
     If Not ValidateInputs(Source, Tokens, Names, Symbols, TextArena, S, D) Then
-        If D.Code = 0 Then D.Code = 3: D.Reason = 4
+        If D.Code = 0 Then D.Code = InvalidOperand: D.Reason = InvalidEvaluationInput
         GoTo Rejected
     End If
     If Not BufferPrimitives.TryResizeBytes(Arena, TextUsed, False) Then GoTo Failed
@@ -348,7 +379,7 @@ Public Function TryEvaluate(ByRef Source() As Byte, ByRef Tokens() As SourceScan
     End If
     If Not ReadExpression(Source, Tokens, Names, Symbols, Arena, S, D, 1, True, Candidate) Then GoTo Rejected
     If S.Position <> S.Finish Then
-        Reject Tokens, S, D, S.Position, 2, 6
+        Reject Tokens, S, D, S.Position, MalformedExpression, TrailingTokens
         GoTo Rejected
     End If
     If Not MoveBytes(TextArena, Arena) Then GoTo Failed
@@ -359,7 +390,7 @@ Public Function TryEvaluate(ByRef Source() As Byte, ByRef Tokens() As SourceScan
     TryEvaluate = True
     Exit Function
 Failed:
-    If D.Code = 0 Then D.Code = 5: D.Reason = 1
+    If D.Code = 0 Then D.Code = TextStorageFailure: D.Reason = TextStorage
 Rejected:
     Diagnostic = D
     If PriorError = 0 Then Err.Clear Else Restored = RecordError(PriorError)

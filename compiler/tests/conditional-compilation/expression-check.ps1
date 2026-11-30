@@ -61,7 +61,7 @@ $errorColumns=@{
  '(1 + 2'=7; '1 + Not True'=5; '&HFF'=1
 }
 $errorColumns[(('('*60)+'True'+(')'*60))]=49
-$modules=@('BufferPrimitives','FilePrimitives','ByteText','Utf8','InvariantNumbers','BinaryFloat','BinaryFloatValues','BinaryFloatMath','BinaryFloatPower','BinaryFloatText','ThreadPrimitives')
+$modules=@('BufferPrimitives','FilePrimitives','ByteText','Utf8','CharacterCodes','ErrorNumbers','FileFailures','FloatFormats','InvariantNumbers','BinaryFloat','BinaryFloatValues','BinaryFloatMath','BinaryFloatPower','BinaryFloatText','ThreadPrimitives')
 $sources=@()
 foreach($name in $modules){$sources+=Join-Path $root ('std-lib/src/portable/'+$name+'.bas')}
 foreach($name in @('SourceScanner','SyntaxTokens','SourceParser','ConstantValues','ConstantText','ConditionalExpressions')){$sources+=Join-Path $root ('compiler/src/'+$name+'.bas')}

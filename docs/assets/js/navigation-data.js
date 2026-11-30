@@ -914,11 +914,6 @@ window.UBE_DOCS = {
                       "path": "language/words/p/preserve.html"
                     },
                     {
-                      "id": "language.word.print",
-                      "title": "Print",
-                      "path": "language/words/p/print.html"
-                    },
-                    {
                       "id": "language.word.private",
                       "title": "Private",
                       "path": "language/words/p/private.html"
@@ -1049,11 +1044,6 @@ window.UBE_DOCS = {
                       "path": "language/words/s/source.html"
                     },
                     {
-                      "id": "language.word.spc",
-                      "title": "Spc",
-                      "path": "language/words/s/spc.html"
-                    },
-                    {
                       "id": "language.word.static",
                       "title": "Static",
                       "path": "language/words/s/static.html"
@@ -1090,11 +1080,6 @@ window.UBE_DOCS = {
                   "title": "T language words",
                   "path": "language/words/t/index.html",
                   "children": [
-                    {
-                      "id": "language.word.tab",
-                      "title": "Tab",
-                      "path": "language/words/t/tab.html"
-                    },
                     {
                       "id": "language.word.text",
                       "title": "Text",

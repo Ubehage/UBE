@@ -2,6 +2,10 @@ UBE SOURCE 1 MODULE
 Attribute UBE_Name = "BinaryFloatValues"
 ' Integer-only IEEE representation helpers shared by compiler and library algorithms.
 
+' The smallest LongLong, and 2 ^ 62: the largest power of two a LongLong holds.
+Private Const LongLongMinimum As LongLong = -9223372036854775808&&
+Private Const LongLongTopPower As LongLong = 4611686018427387904&&
+
 Private Intrinsic Function RecordError(ByVal Number As Long) As Boolean
 Attribute RecordError.UBE_Primitive = "Error.Set"
 End Function
@@ -27,21 +31,21 @@ Private Function PackFinite(ByVal Negative As Boolean, ByVal Significand As Long
     Dim Candidate As LongLong
     Dim Overflowed As Boolean
     On Error GoTo Failed
-    If Significand < 0 Then PackFinite = RecordError(5): Exit Function
-    If BitWidth = 32 Then
-        Unit = 8388608&&
-        MinimumExponent = -149
-        MaximumExponent = 104
-        Bias = 127
-        FractionWidth = 23
-    ElseIf BitWidth = 64 Then
-        Unit = 4503599627370496&&
-        MinimumExponent = -1074
-        MaximumExponent = 971
-        Bias = 1023
-        FractionWidth = 52
+    If Significand < 0 Then PackFinite = RecordError(ErrorNumbers.InvalidProcedureCall): Exit Function
+    If BitWidth = FloatFormats.SingleBitWidth Then
+        Unit = FloatFormats.SingleLeadingBit
+        MinimumExponent = FloatFormats.SingleMinimumExponent
+        MaximumExponent = FloatFormats.SingleMaximumExponent
+        Bias = FloatFormats.SingleExponentBias
+        FractionWidth = FloatFormats.SingleFractionBits
+    ElseIf BitWidth = FloatFormats.DoubleBitWidth Then
+        Unit = FloatFormats.DoubleLeadingBit
+        MinimumExponent = FloatFormats.DoubleMinimumExponent
+        MaximumExponent = FloatFormats.DoubleMaximumExponent
+        Bias = FloatFormats.DoubleExponentBias
+        FractionWidth = FloatFormats.DoubleFractionBits
     Else
-        PackFinite = RecordError(5): Exit Function
+        PackFinite = RecordError(ErrorNumbers.InvalidProcedureCall): Exit Function
     End If
     If Significand <> 0 Then
         Do While Significand >= Unit * 2 Or Exponent < MinimumExponent
@@ -60,9 +64,9 @@ Private Function PackFinite(ByVal Negative As Boolean, ByVal Significand As Long
             Exponent = Exponent - 1
         Loop
         If Not Arithmetic Then
-            If Exponent > MaximumExponent Then PackFinite = RecordError(6): Exit Function
+            If Exponent > MaximumExponent Then PackFinite = RecordError(ErrorNumbers.Overflow): Exit Function
             If Exponent = MaximumExponent And Significand = Unit * 2 - 1 Then
-                If Guard <> 0 Or Sticky Then PackFinite = RecordError(6): Exit Function
+                If Guard <> 0 Or Sticky Then PackFinite = RecordError(ErrorNumbers.Overflow): Exit Function
             End If
         End If
         If Guard <> 0 Then
@@ -74,15 +78,15 @@ Private Function PackFinite(ByVal Negative As Boolean, ByVal Significand As Long
         End If
         Overflowed = Exponent > MaximumExponent
         If Overflowed Then
-            PackFinite = RecordError(6): Exit Function
+            PackFinite = RecordError(ErrorNumbers.Overflow): Exit Function
         Else
             Candidate = Significand
             If Significand >= Unit Then Candidate = (Exponent + Bias + FractionWidth) * Unit + Significand - Unit
         End If
     End If
     If Negative Then
-        If BitWidth = 32 Then Candidate = Candidate Or 2147483648&&
-        If BitWidth = 64 Then Candidate = Candidate Or -9223372036854775808&&
+        If BitWidth = FloatFormats.SingleBitWidth Then Candidate = Candidate Or FloatFormats.SingleSignBit
+        If BitWidth = FloatFormats.DoubleBitWidth Then Candidate = Candidate Or FloatFormats.DoubleSignBit
     End If
     Bits = Candidate
     PackFinite = True
@@ -95,8 +99,8 @@ Public Function TryFromInteger(ByVal Value As LongLong, ByVal BitWidth As Long, 
     Dim Magnitude As LongLong
     Dim Exponent As Long
     On Error GoTo Failed
-    If Value = -9223372036854775808&& Then
-        Magnitude = 4611686018427387904&&
+    If Value = LongLongMinimum Then
+        Magnitude = LongLongTopPower
         Exponent = 1
     Else
         Magnitude = Value
@@ -114,9 +118,9 @@ Public Function TryConvertWidth(ByVal InputBits As LongLong, ByVal SourceWidth A
     Dim Exponent As Long
     Dim Kind As Long
     On Error GoTo Failed
-    If DestinationWidth <> 32 And DestinationWidth <> 64 Then TryConvertWidth = RecordError(5): Exit Function
+    If DestinationWidth <> FloatFormats.SingleBitWidth And DestinationWidth <> FloatFormats.DoubleBitWidth Then TryConvertWidth = RecordError(ErrorNumbers.InvalidProcedureCall): Exit Function
     If Not TryDecode(InputBits, SourceWidth, Negative, Significand, Exponent, Kind) Then Exit Function
-    If Kind <> 0 Then TryConvertWidth = RecordError(6): Exit Function
+    If Kind <> FloatFormats.FiniteKind Then TryConvertWidth = RecordError(ErrorNumbers.Overflow): Exit Function
     If SourceWidth = DestinationWidth Then Bits = InputBits: TryConvertWidth = True: Exit Function
     TryConvertWidth = TryPack(Negative, Significand, Exponent, DestinationWidth, Bits)
     Exit Function
@@ -138,29 +142,29 @@ Public Function TryDecode(ByVal Bits As LongLong, ByVal BitWidth As Long, ByRef 
     Dim CandidateExponent As Long
     Dim CandidateKind As Long
     On Error GoTo Failed
-    If BitWidth = 32 Then
-        If Bits < 0 Or Bits > 4294967295&& Then TryDecode = RecordError(5): Exit Function
-        CandidateNegative = Bits >= 2147483648&&
-        Magnitude = Bits And 2147483647&&
-        FractionUnit = 8388608&&
-        MaximumExponent = 255
-        Bias = 127
-        FractionWidth = 23
-    ElseIf BitWidth = 64 Then
+    If BitWidth = FloatFormats.SingleBitWidth Then
+        If Bits < 0 Or Bits > FloatFormats.SingleEncodingLimit Then TryDecode = RecordError(ErrorNumbers.InvalidProcedureCall): Exit Function
+        CandidateNegative = Bits >= FloatFormats.SingleSignBit
+        Magnitude = Bits And FloatFormats.SingleMagnitudeMask
+        FractionUnit = FloatFormats.SingleLeadingBit
+        MaximumExponent = FloatFormats.SingleSpecialExponent
+        Bias = FloatFormats.SingleExponentBias
+        FractionWidth = FloatFormats.SingleFractionBits
+    ElseIf BitWidth = FloatFormats.DoubleBitWidth Then
         CandidateNegative = Bits < 0
-        Magnitude = Bits And 9223372036854775807&&
-        FractionUnit = 4503599627370496&&
-        MaximumExponent = 2047
-        Bias = 1023
-        FractionWidth = 52
+        Magnitude = Bits And FloatFormats.DoubleMagnitudeMask
+        FractionUnit = FloatFormats.DoubleLeadingBit
+        MaximumExponent = FloatFormats.DoubleSpecialExponent
+        Bias = FloatFormats.DoubleExponentBias
+        FractionWidth = FloatFormats.DoubleFractionBits
     Else
-        TryDecode = RecordError(5): Exit Function
+        TryDecode = RecordError(ErrorNumbers.InvalidProcedureCall): Exit Function
     End If
     EncodedExponent = Magnitude \ FractionUnit
     CandidateSignificand = Magnitude Mod FractionUnit
     If EncodedExponent = MaximumExponent Then
-        CandidateKind = 1
-        If CandidateSignificand <> 0 Then CandidateKind = 2
+        CandidateKind = FloatFormats.InfinityKind
+        If CandidateSignificand <> 0 Then CandidateKind = FloatFormats.NotANumberKind
     Else
         CandidateExponent = 1 - Bias - FractionWidth
         If EncodedExponent <> 0 Then
@@ -190,7 +194,7 @@ Public Function TryToInteger(ByVal Bits As LongLong, ByVal BitWidth As Long, ByR
     Dim Candidate As LongLong
     On Error GoTo Failed
     If Not TryDecode(Bits, BitWidth, Negative, Significand, Exponent, Kind) Then Exit Function
-    If Kind <> 0 Then TryToInteger = RecordError(6): Exit Function
+    If Kind <> FloatFormats.FiniteKind Then TryToInteger = RecordError(ErrorNumbers.Overflow): Exit Function
     If Significand = 0 Then Value = 0: TryToInteger = True: Exit Function
     Do While Exponent < 0
         If Guard <> 0 Then Sticky = True
@@ -204,12 +208,12 @@ Public Function TryToInteger(ByVal Bits As LongLong, ByVal BitWidth As Long, ByR
     ' Accumulate negatively to include the asymmetric LongLong minimum.
     Candidate = -Significand
     Do While Exponent > 0
-        If Candidate < -4611686018427387904&& Then TryToInteger = RecordError(6): Exit Function
+        If Candidate < -LongLongTopPower Then TryToInteger = RecordError(ErrorNumbers.Overflow): Exit Function
         Candidate = Candidate * 2
         Exponent = Exponent - 1
     Loop
     If Not Negative Then
-        If Candidate = -9223372036854775808&& Then TryToInteger = RecordError(6): Exit Function
+        If Candidate = LongLongMinimum Then TryToInteger = RecordError(ErrorNumbers.Overflow): Exit Function
         Candidate = -Candidate
     End If
     Value = Candidate

@@ -7,6 +7,71 @@ Public Const LabelRegion As Long = 3
 Public Const ResultRegion As Long = 4
 Public Const ResultSymbol As Long = 30
 
+' Diagnostic codes of BindingDiagnostic, shared by every module that reports one, and the reasons this
+' module reports with each. A cancelled request reports SourceScanner.Cancelled instead of one of these.
+' The numbers are part of the compiler's output and tests assert them; do not renumber them.
+
+' Code: a name is declared twice or is reserved.
+Public Const DuplicateName As Long = 1
+Private Const AlreadyDeclared As Long = 1
+Private Const ReservedContextName As Long = 2
+
+' Code: a name is not declared or not visible from here.
+Public Const UnknownName As Long = 2
+Private Const TypeNotFound As Long = 1
+Private Const PackageNotFound As Long = 2
+Private Const TypeNotVisible As Long = 3
+
+' Code: a declaration or expression is used where the language does not allow it.
+Public Const InvalidUse As Long = 3
+Private Const MisplacedGlobal As Long = 1
+Private Const ConstantArray As Long = 2
+Private Const EmptyType As Long = 3
+Private Const MissingPassingMode As Long = 4
+Private Const InvalidDeclaredType As Long = 5
+Private Const IntrinsicEntry As Long = 6
+
+' Code: a name matches more than one declaration.
+Public Const AmbiguousName As Long = 4
+Private Const AmbiguousType As Long = 1
+
+' Code: the project's start procedure is missing or unsuitable.
+Public Const InvalidEntry As Long = 5
+Private Const EntryMissing As Long = 1
+Private Const EntrySignature As Long = 2
+Private Const EntryRepeated As Long = 3
+
+' Code: a size, depth or work limit was exceeded.
+Public Const LimitExceeded As Long = 6
+Private Const TooManySymbols As Long = 1
+Private Const BindingWorkLimit As Long = 2
+
+' Code: working storage could not be allocated; Err keeps its number.
+Public Const OutOfStorage As Long = 7
+Private Const SymbolStorage As Long = 1
+
+' Code: the source uses a feature the compiler does not support yet.
+Public Const Unsupported As Long = 8
+Private Const PackageQualifiedModule As Long = 1
+Private Const ClassFieldForm As Long = 11
+Private Const LifecycleProcedure As Long = 50
+
+' Code: the syntax handed over by an earlier stage is inconsistent.
+Public Const InvalidFacts As Long = 9
+Private Const InvalidProject As Long = 1
+Private Const LocalOutsideProcedure As Long = 2
+Private Const InvalidPackageName As Long = 3
+Private Const InvalidTree As Long = 4
+
+' Code: a call or index has the wrong number or kind of arguments.
+Public Const InvalidArguments As Long = 10
+
+' Code: a constant expression cannot be evaluated or is out of range.
+Public Const InvalidConstant As Long = 11
+
+' Code: a GoTo or On Error names a label that is not declared.
+Public Const UnknownLabel As Long = 12
+
 Public Type BoundSymbol
     ModuleIndex As Long
     ScopeSymbol As Long
@@ -206,9 +271,9 @@ Private Function DeclareSymbol(ByRef B() As Byte, ByRef T() As SourceScanner.Sou
     Dim Index As Long
     On Error GoTo Failed
     Existing = FindSymbol(B, T, TokenCount, A, Buckets, Links, S, Item.ScopeSymbol, Item.Region, Item.NameToken, Item.LookupDomain)
-    If S.Work >= 4000000 Then Reject T, N, D, 6, 2, Item.ModuleIndex, Item.DeclarationNode: Exit Function
-    If Existing <> 0 Then Reject T, N, D, 1, 1, Item.ModuleIndex, Item.DeclarationNode: Exit Function
-    If S.Count = 2147483647 Then Reject T, N, D, 6, 1, Item.ModuleIndex, Item.DeclarationNode: Exit Function
+    If S.Work >= 4000000 Then Reject T, N, D, LimitExceeded, BindingWorkLimit, Item.ModuleIndex, Item.DeclarationNode: Exit Function
+    If Existing <> 0 Then Reject T, N, D, DuplicateName, AlreadyDeclared, Item.ModuleIndex, Item.DeclarationNode: Exit Function
+    If S.Count = 2147483647 Then Reject T, N, D, LimitExceeded, TooManySymbols, Item.ModuleIndex, Item.DeclarationNode: Exit Function
     If S.Count = S.Capacity Then
         If S.Capacity > 1073741823 Then
             Capacity = 2147483647
@@ -217,8 +282,8 @@ Private Function DeclareSymbol(ByRef B() As Byte, ByRef T() As SourceScanner.Sou
         End If
         If Capacity = 0 Then Capacity = 128
 
-        If ResizeSymbols(A, Capacity, True) = False Then Reject T, N, D, 7, 1, Item.ModuleIndex, Item.DeclarationNode: Exit Function
-        If ResizeIndex(Links, Capacity, True) = False Then Reject T, N, D, 7, 1, Item.ModuleIndex, Item.DeclarationNode: Exit Function
+        If ResizeSymbols(A, Capacity, True) = False Then Reject T, N, D, OutOfStorage, SymbolStorage, Item.ModuleIndex, Item.DeclarationNode: Exit Function
+        If ResizeIndex(Links, Capacity, True) = False Then Reject T, N, D, OutOfStorage, SymbolStorage, Item.ModuleIndex, Item.DeclarationNode: Exit Function
         S.Capacity = Capacity
     End If
     Index = S.Count
@@ -285,9 +350,9 @@ Private Function AddDeclaration(ByRef B() As Byte, ByRef T() As SourceScanner.So
     Item.LookupDomain = ModuleDomain
     If Scope <> 0 Then Item.LookupDomain = A(Scope - 1).LookupDomain
     If DeclarationFacts(N, Item) = False Then Exit Function
-    If Item.NameToken < 0 Or Item.NameToken >= TokenCount Then Reject T, N, D, 9, 1, ModuleIndex, Node: Exit Function
+    If Item.NameToken < 0 Or Item.NameToken >= TokenCount Then Reject T, N, D, InvalidFacts, InvalidProject, ModuleIndex, Node: Exit Function
     If Region = ModuleRegion Or (Region = ValueRegion And Kind <> SourceParser.FieldNode) Then
-        If SyntaxTokens.IsIDEContextName(B, T, Item.NameToken, TokenCount) Then Reject T, N, D, 1, 2, ModuleIndex, Node: Exit Function
+        If SyntaxTokens.IsIDEContextName(B, T, Item.NameToken, TokenCount) Then Reject T, N, D, DuplicateName, ReservedContextName, ModuleIndex, Node: Exit Function
     End If
     If Kind = SourceParser.ModuleNode Or Kind = SourceParser.ClassNode Then
         Item.Visibility = SyntaxTokens.KwPublic
@@ -295,8 +360,8 @@ Private Function AddDeclaration(ByRef B() As Byte, ByRef T() As SourceScanner.So
         ParentKind = A(Scope - 1).Kind
         If ParentKind = SourceParser.ModuleNode Or ParentKind = SourceParser.ClassNode Then
             If Item.Visibility = SyntaxTokens.KwGlobal Then
-                If ParentKind = SourceParser.ClassNode Then Reject T, N, D, 3, 1, ModuleIndex, Node: Exit Function
-                If Kind <> SourceParser.VariableNode Then Reject T, N, D, 3, 1, ModuleIndex, Node: Exit Function
+                If ParentKind = SourceParser.ClassNode Then Reject T, N, D, InvalidUse, MisplacedGlobal, ModuleIndex, Node: Exit Function
+                If Kind <> SourceParser.VariableNode Then Reject T, N, D, InvalidUse, MisplacedGlobal, ModuleIndex, Node: Exit Function
                 Item.Visibility = SyntaxTokens.KwPublic
             ElseIf Item.Visibility = 0 Then
                 Item.Visibility = SyntaxTokens.KwPrivate
@@ -306,12 +371,12 @@ Private Function AddDeclaration(ByRef B() As Byte, ByRef T() As SourceScanner.So
             Item.Visibility = 0
         End If
     End If
-    If Item.Kind = SourceParser.ConstantNode And Item.ArrayRank <> 0 Then Reject T, N, D, 3, 2, ModuleIndex, Node: Exit Function
+    If Item.Kind = SourceParser.ConstantNode And Item.ArrayRank <> 0 Then Reject T, N, D, InvalidUse, ConstantArray, ModuleIndex, Node: Exit Function
     If ParentKind = SourceParser.ClassNode And (Kind = SourceParser.SubNode Or Kind = SourceParser.FunctionNode) Then
-        If SyntaxTokens.IsLifecycleName(B, T, TokenCount, Item.NameToken, True) Then Reject T, N, D, 8, 50, ModuleIndex, Node: Exit Function
+        If SyntaxTokens.IsLifecycleName(B, T, TokenCount, Item.NameToken, True) Then Reject T, N, D, Unsupported, LifecycleProcedure, ModuleIndex, Node: Exit Function
     End If
     If ParentKind = SourceParser.ClassNode And Kind = SourceParser.VariableNode Then
-        If Item.ArrayRank <> 0 Or N(Node - 1).FirstChild <> 0 Then Reject T, N, D, 8, 11, ModuleIndex, Node: Exit Function
+        If Item.ArrayRank <> 0 Or N(Node - 1).FirstChild <> 0 Then Reject T, N, D, Unsupported, ClassFieldForm, ModuleIndex, Node: Exit Function
     End If
     AddDeclaration = DeclareSymbol(B, T, N, TokenCount, A, Buckets, Links, S, D, Item)
     Exit Function
@@ -340,7 +405,7 @@ Private Function CollectTop(ByRef B() As Byte, ByRef T() As SourceScanner.Source
     Dim PreviousField As Long
     On Error GoTo Failed
     Do While Index < C.ModuleCount
-        If Not ContinueBinding(S) Then CollectTop = Reject(T, N, D, 6, 2, -1, 0): Exit Function
+        If Not ContinueBinding(S) Then CollectTop = Reject(T, N, D, LimitExceeded, BindingWorkLimit, -1, 0): Exit Function
         Node = M(Index).RootNode
         Symbol = AddDeclaration(B, T, N, C.TokenCount, A, Buckets, Links, S, D, Index, Node, 0, ModuleRegion, N(Node - 1).Kind, M(Index).LookupDomain)
         If Symbol = 0 Then Exit Function
@@ -350,12 +415,12 @@ Private Function CollectTop(ByRef B() As Byte, ByRef T() As SourceScanner.Source
     Loop
     Index = 0
     Do While Index < C.ModuleCount
-        If Not ContinueBinding(S) Then CollectTop = Reject(T, N, D, 6, 2, -1, 0): Exit Function
+        If Not ContinueBinding(S) Then CollectTop = Reject(T, N, D, LimitExceeded, BindingWorkLimit, -1, 0): Exit Function
         PreviousField = 0
         Node = N(M(Index).RootNode - 1).FirstChild
         Do While Node <> 0
-            If Not ContinueBinding(S) Then CollectTop = Reject(T, N, D, 6, 2, -1, 0): Exit Function
-            If Charge(S) = False Then CollectTop = Reject(T, N, D, 6, 2, Index, Node): Exit Function
+            If Not ContinueBinding(S) Then CollectTop = Reject(T, N, D, LimitExceeded, BindingWorkLimit, -1, 0): Exit Function
+            If Charge(S) = False Then CollectTop = Reject(T, N, D, LimitExceeded, BindingWorkLimit, Index, Node): Exit Function
             Kind = N(Node - 1).Kind
             If Kind = SourceParser.SubNode Or Kind = SourceParser.FunctionNode Or Kind = SourceParser.TypeNode Or Kind = SourceParser.VariableNode Or Kind = SourceParser.ConstantNode Then
                 Symbol = AddDeclaration(B, T, N, C.TokenCount, A, Buckets, Links, S, D, Index, Node, ModuleSymbols(Index), ValueRegion, Kind, 0)
@@ -389,7 +454,7 @@ Private Function CollectMembers(ByRef B() As Byte, ByRef T() As SourceScanner.So
     On Error GoTo Failed
     TopCount = S.Count
     Do While Index < TopCount
-        If Not ContinueBinding(S) Then CollectMembers = Reject(T, N, D, 6, 2, -1, 0): Exit Function
+        If Not ContinueBinding(S) Then CollectMembers = Reject(T, N, D, LimitExceeded, BindingWorkLimit, -1, 0): Exit Function
         Kind = A(Index).Kind
         Node = A(Index).DeclarationNode
         ModuleIndex = A(Index).ModuleIndex
@@ -401,8 +466,8 @@ Private Function CollectMembers(ByRef B() As Byte, ByRef T() As SourceScanner.So
             Previous = 0
             Child = N(Node - 1).FirstChild
             Do While Child <> 0
-                If Not ContinueBinding(S) Then CollectMembers = Reject(T, N, D, 6, 2, -1, 0): Exit Function
-                If Charge(S) = False Then CollectMembers = Reject(T, N, D, 6, 2, ModuleIndex, Child): Exit Function
+                If Not ContinueBinding(S) Then CollectMembers = Reject(T, N, D, LimitExceeded, BindingWorkLimit, -1, 0): Exit Function
+                If Charge(S) = False Then CollectMembers = Reject(T, N, D, LimitExceeded, BindingWorkLimit, ModuleIndex, Child): Exit Function
                 If N(Child - 1).Kind = SourceParser.ParameterNode Or N(Child - 1).Kind = SourceParser.FieldNode Then
                     Symbol = AddDeclaration(B, T, N, C.TokenCount, A, Buckets, Links, S, D, ModuleIndex, Child, Index + 1, ValueRegion, N(Child - 1).Kind, 0)
                     If Symbol = 0 Then Exit Function
@@ -417,7 +482,7 @@ Private Function CollectMembers(ByRef B() As Byte, ByRef T() As SourceScanner.So
                 End If
                 Child = N(Child - 1).NextSibling
             Loop
-            If Kind = SourceParser.TypeNode And Previous = 0 Then CollectMembers = Reject(T, N, D, 3, 3, ModuleIndex, Node): Exit Function
+            If Kind = SourceParser.TypeNode And Previous = 0 Then CollectMembers = Reject(T, N, D, InvalidUse, EmptyType, ModuleIndex, Node): Exit Function
         End If
         Index = Index + 1
     Loop
@@ -438,17 +503,17 @@ Private Function CollectLocals(ByRef B() As Byte, ByRef T() As SourceScanner.Sou
     Dim Symbol As Long
     On Error GoTo Failed
     Do While ModuleIndex < C.ModuleCount
-        If Not ContinueBinding(S) Then CollectLocals = Reject(T, N, D, 6, 2, -1, 0): Exit Function
+        If Not ContinueBinding(S) Then CollectLocals = Reject(T, N, D, LimitExceeded, BindingWorkLimit, -1, 0): Exit Function
         Node = M(ModuleIndex).NodeBase + 1
         Finish = M(ModuleIndex).NodeBase + M(ModuleIndex).NodeCount
         Do While Node <= Finish
-            If Not ContinueBinding(S) Then CollectLocals = Reject(T, N, D, 6, 2, -1, 0): Exit Function
+            If Not ContinueBinding(S) Then CollectLocals = Reject(T, N, D, LimitExceeded, BindingWorkLimit, -1, 0): Exit Function
             Kind = N(Node - 1).Kind
             If NodeSymbols(Node - 1) = 0 And (Kind = SourceParser.VariableNode Or Kind = SourceParser.ConstantNode Or Kind = SourceParser.LabelNode) Then
                 Scope = ContainerScope(N, NodeSymbols, S, Node)
-                If S.Work >= 4000000 Then CollectLocals = Reject(T, N, D, 6, 2, ModuleIndex, Node): Exit Function
-                If Scope = 0 Then CollectLocals = Reject(T, N, D, 9, 2, ModuleIndex, Node): Exit Function
-                If A(Scope - 1).Kind <> SourceParser.FunctionNode And A(Scope - 1).Kind <> SourceParser.SubNode Then CollectLocals = Reject(T, N, D, 9, 2, ModuleIndex, Node): Exit Function
+                If S.Work >= 4000000 Then CollectLocals = Reject(T, N, D, LimitExceeded, BindingWorkLimit, ModuleIndex, Node): Exit Function
+                If Scope = 0 Then CollectLocals = Reject(T, N, D, InvalidFacts, LocalOutsideProcedure, ModuleIndex, Node): Exit Function
+                If A(Scope - 1).Kind <> SourceParser.FunctionNode And A(Scope - 1).Kind <> SourceParser.SubNode Then CollectLocals = Reject(T, N, D, InvalidFacts, LocalOutsideProcedure, ModuleIndex, Node): Exit Function
                 Region = ValueRegion
                 If Kind = SourceParser.LabelNode Then Region = LabelRegion
                 Symbol = AddDeclaration(B, T, N, C.TokenCount, A, Buckets, Links, S, D, ModuleIndex, Node, Scope, Region, Kind, 0)
@@ -519,7 +584,7 @@ Public Function ResolveTypeNode(ByRef B() As Byte, ByRef T() As SourceScanner.So
                 Candidate = FindSymbol(B, T, C.TokenCount, A, Buckets, Links, S, ModuleSymbols(Index), ValueRegion, First, LookupDomain)
                 If Candidate <> 0 Then
                     If A(Candidate - 1).Visibility = SyntaxTokens.KwPublic Or (A(Candidate - 1).Visibility = SyntaxTokens.KwFriend And LookupDomain = A(ModuleSymbols(ModuleIndex) - 1).LookupDomain) Then
-                        If Selected <> 0 Then Reject T, N, D, 4, 1, ModuleIndex, Node: Exit Function
+                        If Selected <> 0 Then Reject T, N, D, AmbiguousName, AmbiguousType, ModuleIndex, Node: Exit Function
                         Selected = Candidate
                     End If
                 End If
@@ -528,16 +593,16 @@ Public Function ResolveTypeNode(ByRef B() As Byte, ByRef T() As SourceScanner.So
             Candidate = FindSymbol(B, T, C.TokenCount, A, Buckets, Links, S, 0, ModuleRegion, First, LookupDomain)
             If Candidate <> 0 Then
                 If A(Candidate - 1).Kind = SourceParser.ClassNode Then
-                    If Selected <> 0 Then Reject T, N, D, 4, 1, ModuleIndex, Node: Exit Function
+                    If Selected <> 0 Then Reject T, N, D, AmbiguousName, AmbiguousType, ModuleIndex, Node: Exit Function
                     Selected = Candidate
                 End If
             End If
         End If
     ElseIf Last - First = 2 Or Last - First = 4 Then
         If Last - First = 4 Then
-            If Not PackageMatches(B, T, C.TokenCount, First, PackageName) And Not (LookupDomain = 2 And StandardPackageMatches(B, T, C.TokenCount, First)) Then Reject T, N, D, 2, 2, ModuleIndex, Node: Exit Function
+            If Not PackageMatches(B, T, C.TokenCount, First, PackageName) And Not (LookupDomain = 2 And StandardPackageMatches(B, T, C.TokenCount, First)) Then Reject T, N, D, UnknownName, PackageNotFound, ModuleIndex, Node: Exit Function
             Candidate = FindSymbol(B, T, C.TokenCount, A, Buckets, Links, S, 0, ModuleRegion, First, LookupDomain)
-            If Candidate <> 0 Then Reject T, N, D, 8, 1, ModuleIndex, Node: Exit Function
+            If Candidate <> 0 Then Reject T, N, D, Unsupported, PackageQualifiedModule, ModuleIndex, Node: Exit Function
             First = First + 2
         End If
         ModuleSymbol = FindSymbol(B, T, C.TokenCount, A, Buckets, Links, S, 0, ModuleRegion, First, LookupDomain)
@@ -551,17 +616,17 @@ Public Function ResolveTypeNode(ByRef B() As Byte, ByRef T() As SourceScanner.So
             End If
         End If
     End If
-    If S.Work >= 4000000 Then Reject T, N, D, 6, 2, ModuleIndex, Node: Exit Function
+    If S.Work >= 4000000 Then Reject T, N, D, LimitExceeded, BindingWorkLimit, ModuleIndex, Node: Exit Function
     If Selected = 0 And LookupDomain = 0 And ModuleSymbol = 0 And N(Node - 1).TypeLastToken - N(Node - 1).TypeFirstToken <= 2 Then
         If Last = First Or Not PackageMatches(B, T, C.TokenCount, First, PackageName) Then
             ResolveTypeNode = ResolveTypeNode(B, T, N, C, PackageName, A, Buckets, Links, ModuleSymbols, S, D, Node, ModuleIndex, 2)
             Exit Function
         End If
     End If
-    If Selected = 0 Then Reject T, N, D, 2, 1, ModuleIndex, Node: Exit Function
-    If A(Selected - 1).Kind <> SourceParser.TypeNode And A(Selected - 1).Kind <> SourceParser.ClassNode Then Reject T, N, D, 3, 5, ModuleIndex, Node: Exit Function
-    If A(Selected - 1).Visibility = SyntaxTokens.KwPrivate And A(Selected - 1).ModuleIndex <> ModuleIndex Then Reject T, N, D, 2, 3, ModuleIndex, Node: Exit Function
-    If A(Selected - 1).LookupDomain <> A(ModuleSymbols(ModuleIndex) - 1).LookupDomain And A(Selected - 1).Visibility <> SyntaxTokens.KwPublic Then Reject T, N, D, 2, 3, ModuleIndex, Node: Exit Function
+    If Selected = 0 Then Reject T, N, D, UnknownName, TypeNotFound, ModuleIndex, Node: Exit Function
+    If A(Selected - 1).Kind <> SourceParser.TypeNode And A(Selected - 1).Kind <> SourceParser.ClassNode Then Reject T, N, D, InvalidUse, InvalidDeclaredType, ModuleIndex, Node: Exit Function
+    If A(Selected - 1).Visibility = SyntaxTokens.KwPrivate And A(Selected - 1).ModuleIndex <> ModuleIndex Then Reject T, N, D, UnknownName, TypeNotVisible, ModuleIndex, Node: Exit Function
+    If A(Selected - 1).LookupDomain <> A(ModuleSymbols(ModuleIndex) - 1).LookupDomain And A(Selected - 1).Visibility <> SyntaxTokens.KwPublic Then Reject T, N, D, UnknownName, TypeNotVisible, ModuleIndex, Node: Exit Function
     ResolveTypeNode = Selected
     Exit Function
 Failed:
@@ -578,7 +643,7 @@ Private Function ResolveSignatures(ByRef B() As Byte, ByRef T() As SourceScanner
     Dim Selected As Long
     On Error GoTo Failed
     Do While Index < S.Count
-        If Not ContinueBinding(S) Then ResolveSignatures = Reject(T, N, D, 6, 2, -1, 0): Exit Function
+        If Not ContinueBinding(S) Then ResolveSignatures = Reject(T, N, D, LimitExceeded, BindingWorkLimit, -1, 0): Exit Function
         Node = A(Index).DeclarationNode
         Kind = A(Index).Kind
         If Kind = SourceParser.TypeNode Or Kind = SourceParser.ClassNode Then
@@ -586,22 +651,22 @@ Private Function ResolveSignatures(ByRef B() As Byte, ByRef T() As SourceScanner
             If Kind = SourceParser.ClassNode Then A(Index).TypeCode = SyntaxTokens.KwObject
         ElseIf Kind = SourceParser.VariableNode Or Kind = SourceParser.ConstantNode Or Kind = SourceParser.FieldNode Or Kind = SourceParser.ParameterNode Or Kind = SourceParser.FunctionNode Or Kind = ResultSymbol Then
             If Kind = SourceParser.ParameterNode Then
-                If A(Index).PassingMode <> SyntaxTokens.KwByRef And A(Index).PassingMode <> SyntaxTokens.KwByVal Then ResolveSignatures = Reject(T, N, D, 3, 4, A(Index).ModuleIndex, Node): Exit Function
+                If A(Index).PassingMode <> SyntaxTokens.KwByRef And A(Index).PassingMode <> SyntaxTokens.KwByVal Then ResolveSignatures = Reject(T, N, D, InvalidUse, MissingPassingMode, A(Index).ModuleIndex, Node): Exit Function
             End If
             Code = 0
             First = N(Node - 1).TypeFirstToken
             If First >= 0 Then Code = SyntaxTokens.TokenCode(B, T, First, C.TokenCount)
             If Code = SyntaxTokens.KwBoolean Or Code = SyntaxTokens.KwByte Or Code = SyntaxTokens.KwInteger Or Code = SyntaxTokens.KwLong Or Code = SyntaxTokens.KwLongLong Or Code = SyntaxTokens.KwSingle Or Code = SyntaxTokens.KwDouble Or Code = SyntaxTokens.KwString Or Code = SyntaxTokens.KwVariant Or Code = SyntaxTokens.KwObject Then
-                If Kind = SourceParser.ConstantNode And (Code = SyntaxTokens.KwVariant Or Code = SyntaxTokens.KwObject) Then ResolveSignatures = Reject(T, N, D, 3, 5, A(Index).ModuleIndex, Node): Exit Function
+                If Kind = SourceParser.ConstantNode And (Code = SyntaxTokens.KwVariant Or Code = SyntaxTokens.KwObject) Then ResolveSignatures = Reject(T, N, D, InvalidUse, InvalidDeclaredType, A(Index).ModuleIndex, Node): Exit Function
                 If First >= 0 Then
-                    If N(Node - 1).TypeLastToken <> First Then ResolveSignatures = Reject(T, N, D, 3, 5, A(Index).ModuleIndex, Node): Exit Function
+                    If N(Node - 1).TypeLastToken <> First Then ResolveSignatures = Reject(T, N, D, InvalidUse, InvalidDeclaredType, A(Index).ModuleIndex, Node): Exit Function
                 End If
                 A(Index).TypeCode = Code
             Else
-                If First < 0 Then ResolveSignatures = Reject(T, N, D, 3, 5, A(Index).ModuleIndex, Node): Exit Function
+                If First < 0 Then ResolveSignatures = Reject(T, N, D, InvalidUse, InvalidDeclaredType, A(Index).ModuleIndex, Node): Exit Function
                 Selected = ResolveTypeNode(B, T, N, C, PackageName, A, Buckets, Links, ModuleSymbols, S, D, Node, A(Index).ModuleIndex, A(Index).LookupDomain)
                 If Selected = 0 Then Exit Function
-                If Kind = SourceParser.ConstantNode And A(Selected - 1).Kind = SourceParser.ClassNode Then ResolveSignatures = Reject(T, N, D, 3, 5, A(Index).ModuleIndex, Node): Exit Function
+                If Kind = SourceParser.ConstantNode And A(Selected - 1).Kind = SourceParser.ClassNode Then ResolveSignatures = Reject(T, N, D, InvalidUse, InvalidDeclaredType, A(Index).ModuleIndex, Node): Exit Function
                 A(Index).TypeSymbol = Selected
                 If A(Selected - 1).Kind = SourceParser.ClassNode Then A(Index).TypeCode = SyntaxTokens.KwObject
             End If
@@ -635,23 +700,23 @@ Private Function SelectEntry(ByRef B() As Byte, ByRef T() As SourceScanner.Sourc
     On Error GoTo Failed
     If IsExecutable = False Then SelectEntry = True: Exit Function
     Do While Index < S.Count
-        If Not ContinueBinding(S) Then SelectEntry = Reject(T, N, D, 6, 2, -1, 0): Exit Function
+        If Not ContinueBinding(S) Then SelectEntry = Reject(T, N, D, LimitExceeded, BindingWorkLimit, -1, 0): Exit Function
         Kind = A(Index).Kind
         If (Kind = SourceParser.SubNode Or Kind = SourceParser.FunctionNode) And A(Index).LookupDomain = 0 And Not IsInstanceMember(A, Index + 1) Then
             If IsMain(B, T, C.TokenCount, A(Index).NameToken) Then
                 Node = A(Index).DeclarationNode
-                If N(Node - 1).IsIntrinsic Then SelectEntry = Reject(T, N, D, 3, 6, A(Index).ModuleIndex, Node): Exit Function
-                If A(Index).ParameterCount <> 0 Then SelectEntry = Reject(T, N, D, 5, 2, A(Index).ModuleIndex, Node): Exit Function
+                If N(Node - 1).IsIntrinsic Then SelectEntry = Reject(T, N, D, InvalidUse, IntrinsicEntry, A(Index).ModuleIndex, Node): Exit Function
+                If A(Index).ParameterCount <> 0 Then SelectEntry = Reject(T, N, D, InvalidEntry, EntrySignature, A(Index).ModuleIndex, Node): Exit Function
                 If Kind = SourceParser.FunctionNode Then
-                    If A(Index).TypeCode <> SyntaxTokens.KwLong Or A(Index).ArrayRank <> 0 Then SelectEntry = Reject(T, N, D, 5, 2, A(Index).ModuleIndex, Node): Exit Function
+                    If A(Index).TypeCode <> SyntaxTokens.KwLong Or A(Index).ArrayRank <> 0 Then SelectEntry = Reject(T, N, D, InvalidEntry, EntrySignature, A(Index).ModuleIndex, Node): Exit Function
                 End If
-                If Entry <> 0 Then SelectEntry = Reject(T, N, D, 5, 3, A(Index).ModuleIndex, Node): Exit Function
+                If Entry <> 0 Then SelectEntry = Reject(T, N, D, InvalidEntry, EntryRepeated, A(Index).ModuleIndex, Node): Exit Function
                 Entry = Index + 1
             End If
         End If
         Index = Index + 1
     Loop
-    If Entry = 0 Then SelectEntry = Reject(T, N, D, 5, 1, -1, 0): Exit Function
+    If Entry = 0 Then SelectEntry = Reject(T, N, D, InvalidEntry, EntryMissing, -1, 0): Exit Function
     SelectEntry = True
     Exit Function
 Failed:
@@ -664,15 +729,15 @@ Private Function ValidateProject(ByRef B() As Byte, ByRef T() As SourceScanner.S
     Dim Length As Long
     Dim Character As Long
     On Error GoTo Failed
-    If ProjectSyntax.IsValidProject(B, T, N, M, C) = False Then ValidateProject = Reject(T, N, D, 9, 1, -1, 0): Exit Function
-    If C.ModuleCount = 0 Then ValidateProject = Reject(T, N, D, 9, 1, -1, 0): Exit Function
+    If ProjectSyntax.IsValidProject(B, T, N, M, C) = False Then ValidateProject = Reject(T, N, D, InvalidFacts, InvalidProject, -1, 0): Exit Function
+    If C.ModuleCount = 0 Then ValidateProject = Reject(T, N, D, InvalidFacts, InvalidProject, -1, 0): Exit Function
     Length = ByteLength(PackageName)
-    If Length < 1 Or Length > 128 Then ValidateProject = Reject(T, N, D, 9, 3, -1, 0): Exit Function
+    If Length < 1 Or Length > 128 Then ValidateProject = Reject(T, N, D, InvalidFacts, InvalidPackageName, -1, 0): Exit Function
     Do While Index < Length
         Character = PackageName(Index)
         If Character >= 65 And Character <= 90 Then Character = Character + 32
         If (Character < 97 Or Character > 122) And Character <> 95 Then
-            If Index = 0 Or Character < 48 Or Character > 57 Then ValidateProject = Reject(T, N, D, 9, 3, -1, 0): Exit Function
+            If Index = 0 Or Character < 48 Or Character > 57 Then ValidateProject = Reject(T, N, D, InvalidFacts, InvalidPackageName, -1, 0): Exit Function
         End If
         Index = Index + 1
     Loop
@@ -692,47 +757,47 @@ Private Function ValidateTrees(ByRef T() As SourceScanner.SourceToken, ByRef N()
     Dim Reached As Long
     On Error GoTo Failed
     Do While Index < C.ModuleCount
-        If Not ContinueBinding(S) Then ValidateTrees = Reject(T, N, D, 6, 2, -1, 0): Exit Function
+        If Not ContinueBinding(S) Then ValidateTrees = Reject(T, N, D, LimitExceeded, BindingWorkLimit, -1, 0): Exit Function
         Root = M(Index).RootNode
         Node = Root
         Reached = 0
-        If N(Root - 1).Parent <> 0 Or N(Root - 1).NextSibling <> 0 Then ValidateTrees = Reject(T, N, D, 9, 4, Index, Root): Exit Function
+        If N(Root - 1).Parent <> 0 Or N(Root - 1).NextSibling <> 0 Then ValidateTrees = Reject(T, N, D, InvalidFacts, InvalidTree, Index, Root): Exit Function
         Do
-            If Not ContinueBinding(S) Then ValidateTrees = Reject(T, N, D, 6, 2, -1, 0): Exit Function
-            If Charge(S) = False Then ValidateTrees = Reject(T, N, D, 6, 2, Index, Node): Exit Function
-            If Marks(Node - 1) <> 0 Then ValidateTrees = Reject(T, N, D, 9, 4, Index, Node): Exit Function
+            If Not ContinueBinding(S) Then ValidateTrees = Reject(T, N, D, LimitExceeded, BindingWorkLimit, -1, 0): Exit Function
+            If Charge(S) = False Then ValidateTrees = Reject(T, N, D, LimitExceeded, BindingWorkLimit, Index, Node): Exit Function
+            If Marks(Node - 1) <> 0 Then ValidateTrees = Reject(T, N, D, InvalidFacts, InvalidTree, Index, Node): Exit Function
             Marks(Node - 1) = 1
             Reached = Reached + 1
             Child = N(Node - 1).FirstChild
             If Child <> 0 Then
-                If N(Child - 1).Parent <> Node Then ValidateTrees = Reject(T, N, D, 9, 4, Index, Child): Exit Function
+                If N(Child - 1).Parent <> Node Then ValidateTrees = Reject(T, N, D, InvalidFacts, InvalidTree, Index, Child): Exit Function
                 Node = Child
             Else
-                If N(Node - 1).LastChild <> 0 Then ValidateTrees = Reject(T, N, D, 9, 4, Index, Node): Exit Function
+                If N(Node - 1).LastChild <> 0 Then ValidateTrees = Reject(T, N, D, InvalidFacts, InvalidTree, Index, Node): Exit Function
                 Do
-                    If Not ContinueBinding(S) Then ValidateTrees = Reject(T, N, D, 6, 2, -1, 0): Exit Function
+                    If Not ContinueBinding(S) Then ValidateTrees = Reject(T, N, D, LimitExceeded, BindingWorkLimit, -1, 0): Exit Function
                     If Node = Root Then Exit Do
-                    If Charge(S) = False Then ValidateTrees = Reject(T, N, D, 6, 2, Index, Node): Exit Function
+                    If Charge(S) = False Then ValidateTrees = Reject(T, N, D, LimitExceeded, BindingWorkLimit, Index, Node): Exit Function
                     Parent = N(Node - 1).Parent
-                    If Parent = 0 Then ValidateTrees = Reject(T, N, D, 9, 4, Index, Node): Exit Function
+                    If Parent = 0 Then ValidateTrees = Reject(T, N, D, InvalidFacts, InvalidTree, Index, Node): Exit Function
                     Child = N(Node - 1).NextSibling
                     If Child <> 0 Then
-                        If N(Child - 1).Parent <> Parent Then ValidateTrees = Reject(T, N, D, 9, 4, Index, Child): Exit Function
+                        If N(Child - 1).Parent <> Parent Then ValidateTrees = Reject(T, N, D, InvalidFacts, InvalidTree, Index, Child): Exit Function
                         Node = Child
                         Exit Do
                     End If
-                    If N(Parent - 1).LastChild <> Node Then ValidateTrees = Reject(T, N, D, 9, 4, Index, Parent): Exit Function
+                    If N(Parent - 1).LastChild <> Node Then ValidateTrees = Reject(T, N, D, InvalidFacts, InvalidTree, Index, Parent): Exit Function
                     Node = Parent
                 Loop
                 If Node = Root Then Exit Do
             End If
         Loop
-        If Reached <> M(Index).NodeCount Then ValidateTrees = Reject(T, N, D, 9, 4, Index, Root): Exit Function
+        If Reached <> M(Index).NodeCount Then ValidateTrees = Reject(T, N, D, InvalidFacts, InvalidTree, Index, Root): Exit Function
         Index = Index + 1
     Loop
     Index = 0
     Do While Index < C.NodeCount
-        If Not ContinueBinding(S) Then ValidateTrees = Reject(T, N, D, 6, 2, -1, 0): Exit Function
+        If Not ContinueBinding(S) Then ValidateTrees = Reject(T, N, D, LimitExceeded, BindingWorkLimit, -1, 0): Exit Function
         Marks(Index) = 0
         Index = Index + 1
     Loop
@@ -852,7 +917,7 @@ Public Function TryBindDeclarations(ByRef Bytes() As Byte, ByRef Tokens() As Sou
     TryBindDeclarations = True
     Exit Function
 Rejected:
-    If State.CancelledObserved And Diagnostic.Code = 6 And Diagnostic.Reason = 2 Then
+    If State.CancelledObserved And Diagnostic.Code = LimitExceeded And Diagnostic.Reason = BindingWorkLimit Then
         Diagnostic.Code = SourceScanner.Cancelled
         Diagnostic.Reason = 0
     End If
@@ -865,8 +930,8 @@ Rejected:
 StorageFailure:
     SymbolCount = 0
     EntrySymbol = 0
-    Diagnostic.Code = 7
-    Diagnostic.Reason = 1
+    Diagnostic.Code = OutOfStorage
+    Diagnostic.Reason = SymbolStorage
     Diagnostic.ModuleIndex = -1
     Diagnostic.Node = 0
     Diagnostic.TokenIndex = -1

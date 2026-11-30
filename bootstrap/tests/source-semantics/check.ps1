@@ -303,7 +303,7 @@ $negativeCases = @(
     @{ Name='Public Dim invalid introducer'; Body='Public Dim Value As Long'; Code='E_PARSE'; Line=3 },
     @{ Name='bare function not implicit call'; Body="Function GetValue() As Long`nEnd Function`nSub Run()`nDim Value As Long = GetValue`nEnd Sub"; Code='E_TYPE'; Line=6 },
     @{ Name='duplicate casefold locals'; Body="Sub Run()`nDim Value As Long`nDim vAlUe As Long`nEnd Sub"; Code='E_DUPLICATE'; Line=5 },
-    @{ Name='duplicate suffix bracket identity'; Body="Sub Run()`nDim X&`nDim [x] As Long`nEnd Sub"; Code='E_DUPLICATE'; Line=5 },
+    @{ Name='duplicate bracket identity'; Body="Sub Run()`nDim X As Long`nDim [x] As Long`nEnd Sub"; Code='E_DUPLICATE'; Line=5 },
     @{ Name='Global procedure invalid'; Body="Global Sub Run()`nEnd Sub"; Code='E_TYPE'; Line=3 },
     @{ Name='parameter local collision'; Body="Sub Run(ByVal Value As Long)`nDim Value As Long`nEnd Sub"; Code='E_DUPLICATE'; Line=4 },
     @{ Name='member procedure collision'; Body="Private Value As Long`nSub Value()`nEnd Sub"; Code='E_DUPLICATE'; Line=4 },

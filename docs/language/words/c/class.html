@@ -12,21 +12,32 @@ VERSION major.minor CLASS</code></pre><dl><dt><code>major</code></dt><dd>The maj
     </section><section id="details"><h2>Details</h2><p>CLASS is the native source kind for a .cls file. The VERSION form is imported compatibility metadata. CLASS is contextual in these headers; it is not a standalone class-declaration statement. The development implementation admits per-instance scalar, String, Variant, object-reference and finite-record fields, and ordinary Sub/Function methods. Members are selected through an instance; a class name is not a shared instance. Array fields, declaration initializers, lifecycle hooks, properties, events, interfaces and instance CallNew targets remain unavailable.</p>
 
 
-  </section><section id="example"><h2>Example</h2><p>Put these members in a class named <code>Counter</code>. Each new instance starts with its own zero-valued <code>Total</code>.</p><pre><code data-example="counter-class">Private Total As Long
+  </section><section id="example"><h2>Example</h2><p>Put these members in a class named <code>Account</code>. The balance is Private, so code outside the class can change it only through <code>Deposit</code> and <code>Withdraw</code>.</p><pre><code data-example="class" data-class="Account">Private Balance As Long
 
-Public Sub Add(ByVal Amount As Long)
-    Me.Total = Me.Total + Amount
+Public Sub Deposit(ByVal Amount As Long)
+    Balance = Balance + Amount
 End Sub
 
-Public Function Value() As Long
-    Value = Me.Total
-End Function</code></pre><p>Use the class from a standard module. <code>Main</code> returns 6.</p><pre><code data-example="counter-main">Public Function Main() As Long
-    Dim Counter As Counter
-    On Error GoTo Failed
-    Set Counter = New Counter
-    Counter.Add 6
-    Main = Counter.Value()
-    Exit Function
-Failed:
-    Main = 99
-End Function</code></pre></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../m/me.html">Me</a><a href="../n/new.html">New</a><a href="../s/set.html">Set</a><a href="../f/function.html">Function</a><a href="../b/byval.html">ByVal</a><a href="../u/ube.html">UBE</a><a href="../s/source.html">SOURCE</a><a href="../m/module.html">Module</a><a href="../f/form.html">Form</a><a href="../a/attribute.html">Attribute</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../c/chdrive.html" data-doc-path="language/words/c/chdrive.html">← Previous: ChDrive</a><a href="../c/close.html" data-doc-path="language/words/c/close.html">Next: Close →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+' Takes money out only when there is enough. Returns True when it did.
+Public Function Withdraw(ByVal Amount As Long) As Boolean
+    If Amount &gt; Balance Then Exit Function
+    Balance = Balance - Amount
+    Withdraw = True
+End Function
+
+Public Function CurrentBalance() As Long
+    CurrentBalance = Balance
+End Function</code></pre><p>Use the class from a standard module. Each object made with New has its own balance.</p><pre><code data-example="main" data-result="630">Public Function Main() As Long
+    Dim Savings As Account
+    Dim Spending As Account
+    Set Savings = New Account
+    Set Spending = New Account
+
+    Savings.Deposit 500
+    Spending.Deposit 80
+
+    ' Spending holds only 80, so this is refused. Savings is not involved.
+    If Not Spending.Withdraw(120) Then Spending.Deposit 50
+
+    Main = Savings.CurrentBalance() + Spending.CurrentBalance()
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 630: 500 in <code>Savings</code> and 130 in <code>Spending</code>. The refused withdrawal changed nothing.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../m/me.html">Me</a><a href="../n/new.html">New</a><a href="../s/set.html">Set</a><a href="../f/function.html">Function</a><a href="../b/byval.html">ByVal</a><a href="../u/ube.html">UBE</a><a href="../s/source.html">SOURCE</a><a href="../m/module.html">Module</a><a href="../f/form.html">Form</a><a href="../a/attribute.html">Attribute</a><a href="../p/private.html">Private</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../p/public.html">Public</a><a href="../s/sub.html">Sub</a><a href="../e/end.html">End</a><a href="../b/boolean.html">Boolean</a><a href="../i/if.html">If</a><a href="../t/then.html">Then</a><a href="../e/exit.html">Exit</a><a href="../t/true.html">True</a><a href="../d/dim.html">Dim</a><a href="../n/not.html">Not</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../c/chdrive.html" data-doc-path="language/words/c/chdrive.html">← Previous: ChDrive</a><a href="../c/close.html" data-doc-path="language/words/c/close.html">Next: Close →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

@@ -130,7 +130,7 @@ function Copy-Fixtures([string]$Name, [string[]]$Files, [string]$Level = '2', [s
 
 
 $core = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../../std-lib/src/portable'))
-$files=@('BufferPrimitives','FilePrimitives','SystemPrimitives','StandardStreams','PathPrimitives') | ForEach-Object {Join-Path $core ($_+'.bas')}
+$files=@('CharacterCodes','ErrorNumbers','FileFailures','FloatFormats','BufferPrimitives','FilePrimitives','SystemPrimitives','StandardStreams','PathPrimitives') | ForEach-Object {Join-Path $core ($_+'.bas')}
 $files+=Join-Path $PSScriptRoot 'Probe.bas'
 $inputName='case-'+[char]0x00e6+'.bin'
 $inputPath=Join-Path $workingDirectory $inputName

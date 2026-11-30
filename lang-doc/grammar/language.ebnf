@@ -1,0 +1,352 @@
+(* The UBE grammar: Visual Basic 6 plus the additions listed in ../UBE-language.md.
+
+   Written 2026-11-30 to replace ube.ebnf. Where the two disagree, this file wins.
+
+   Status: first version. Written from knowledge of VB6; not yet checked against a
+   corpus of VB6 source or by a tool. Additions to VB6 are marked "UBE addition".
+
+   Conventions
+   - Notation is ISO EBNF: "," sequence, "|" choice, [ ] optional, { } repeated.
+   - Words are matched without regard to case.
+   - Tokens are separated by spaces or tabs. Spacing is not written in the rules,
+     except where VB6 depends on it; those places are described in comments.
+   - A logical line is one or more physical lines joined by " _" at a line end.
+   - A comment starts with ' or with Rem at the start of a statement, and runs to
+     the end of the logical line. Comments and blank lines are allowed wherever a
+     line may start, including inside Type, Enum and Select Case.
+   - Library procedures and functions (Mid$, Len, MsgBox, Kill, MkDir, Load, Unload
+     and so on) are not in this grammar. They are ordinary names and ordinary calls.
+   - Methods of objects (Debug.Print, Form.Print, Form.Line, Form.Circle, Form.PSet)
+     are not statements. The special argument forms VB6 allows after them are given
+     in "method arguments" at the end. *)
+
+
+(* ---------- Source file ---------- *)
+
+source-file         = [ file-header ], { attribute-line }, module-body ;
+
+(* A .bas file has no header. Class, form and control files start as VB6 writes
+   them. The designer text of a form is a file format, not language, and is
+   described in ../project-files.md. *)
+file-header         = "VERSION", version-number, [ "CLASS" ], NEWLINE, [ header-block ] ;
+header-block        = (* the BEGIN ... END block written by VB6; see ../project-files.md *) ;
+attribute-line      = "Attribute", qualified-name, "=", expression, { ",", expression }, NEWLINE ;
+
+module-body         = { module-line } ;
+module-line         = [ module-item ], end-of-line ;
+end-of-line         = [ comment ], NEWLINE ;
+comment             = "'", COMMENT_TEXT | "Rem", COMMENT_TEXT ;
+
+module-item         = option-statement
+                    | deftype-statement
+                    | implements-statement
+                    | declare-statement
+                    | const-declaration
+                    | variable-declaration
+                    | type-declaration
+                    | enum-declaration
+                    | event-declaration
+                    | procedure
+                    | attribute-line ;
+
+
+(* ---------- Module-level declarations ---------- *)
+
+option-statement    = "Option", ( "Explicit"
+                                | "Base", ( "0" | "1" )
+                                | "Compare", ( "Binary" | "Text" )
+                                | "Private", "Module" ) ;
+(* Option Explicit is always in force, whether written or not. *)
+
+deftype-statement   = deftype-word, letter-range, { ",", letter-range } ;
+deftype-word        = "DefBool" | "DefByte" | "DefInt" | "DefLng" | "DefCur" | "DefSng"
+                    | "DefDbl" | "DefDec" | "DefDate" | "DefStr" | "DefObj" | "DefVar" ;
+letter-range        = LETTER, [ "-", LETTER ] ;
+
+implements-statement = "Implements", qualified-name ;
+
+visibility          = "Public" | "Private" | "Friend" | "Global" ;
+(* Which word is allowed where follows VB6: Friend only on procedures in object
+   modules; Global only in standard modules, as Public. *)
+
+const-declaration   = [ visibility ], "Const", const-item, { ",", const-item } ;
+const-item          = declared-name, [ as-clause ], "=", expression ;
+
+variable-declaration = ( "Dim" | "Static" | visibility ), [ "WithEvents" ],
+                       variable-item, { ",", variable-item } ;
+variable-item       = declared-name, [ array-bounds ], [ as-clause ] ;
+(* "Static" introduces a variable only inside a procedure. *)
+
+declared-name       = IDENTIFIER, [ TYPE_CHARACTER ] ;
+as-clause           = "As", [ "New" ], type-name ;
+type-name           = builtin-type | qualified-name | "String", "*", ( INTEGER | qualified-name ) ;
+builtin-type        = "Boolean" | "Byte" | "Integer" | "Long" | "Single" | "Double"
+                    | "Currency" | "Date" | "String" | "Object" | "Variant"
+                    | "LongLong"     (* UBE addition: 64-bit integer *)
+                    | "LongPtr" ;    (* UBE addition: pointer-sized integer *)
+
+array-bounds        = "(", [ bound, { ",", bound } ], ")" ;
+bound               = [ expression, "To" ], expression ;
+
+type-declaration    = [ visibility ], "Type", IDENTIFIER, end-of-line,
+                      { [ type-member ], end-of-line },
+                      "End", "Type" ;
+type-member         = IDENTIFIER, [ array-bounds ], "As", type-name ;
+(* UBE addition: a member's type may be the type being declared, or a type that
+   contains it. See ../UBE-language.md section 3.1. *)
+
+enum-declaration    = [ visibility ], "Enum", IDENTIFIER, end-of-line,
+                      { [ enum-member ], end-of-line },
+                      "End", "Enum" ;
+enum-member         = IDENTIFIER, [ "=", expression ] ;
+
+event-declaration   = [ "Public" ], "Event", IDENTIFIER, [ parameter-list ] ;
+
+declare-statement   = [ visibility ], "Declare",
+                      ( "Sub", IDENTIFIER, lib-clause, [ parameter-list ]
+                      | "Function", declared-name, lib-clause, [ parameter-list ], [ as-clause ] ) ;
+lib-clause          = "Lib", STRING, [ "Alias", STRING ] ;
+
+
+(* ---------- Procedures ---------- *)
+
+procedure           = sub-procedure | function-procedure | property-procedure
+                    | intrinsic-procedure ;
+
+procedure-modifiers = [ visibility ], [ "Static" ] ;
+
+sub-procedure       = procedure-modifiers, "Sub", IDENTIFIER, [ parameter-list ], end-of-line,
+                      block, "End", "Sub" ;
+function-procedure  = procedure-modifiers, "Function", declared-name, [ parameter-list ],
+                      [ as-clause ], end-of-line,
+                      block, "End", "Function" ;
+property-procedure  = procedure-modifiers, "Property", ( "Get" | "Let" | "Set" ), declared-name,
+                      [ parameter-list ], [ as-clause ], end-of-line,
+                      block, "End", "Property" ;
+
+(* UBE addition: a procedure of the standard library that has no body and is bound to
+   an operation the compiler supplies. The Attribute line names the operation. *)
+intrinsic-procedure = [ visibility ], "Intrinsic",
+                      ( "Sub", IDENTIFIER, [ parameter-list ], end-of-line,
+                        { attribute-line }, "End", "Sub"
+                      | "Function", declared-name, [ parameter-list ], [ as-clause ], end-of-line,
+                        { attribute-line }, "End", "Function" ) ;
+
+parameter-list      = "(", [ parameter, { ",", parameter } ], ")" ;
+parameter           = [ "Optional" ], [ "ByVal" | "ByRef" ], [ "ParamArray" ],
+                      declared-name, [ "(", ")" ], [ "As", parameter-type ], [ "=", expression ] ;
+parameter-type      = type-name | "Any" ;      (* Any only in a Declare *)
+
+
+(* ---------- Statements ---------- *)
+
+block               = { block-line } ;
+block-line          = [ line-label ], [ statement-list ], end-of-line ;
+line-label          = IDENTIFIER, ":" | INTEGER, [ ":" ] ;
+statement-list      = [ statement ], { ":", [ statement ] } ;
+(* The colon separates statements anywhere a statement may stand, including after
+   Dim, after Case, and after the header of For, Do, While, With and Else. *)
+
+statement           = local-declaration
+                    | assignment
+                    | call-statement
+                    | if-statement
+                    | select-statement
+                    | for-statement
+                    | for-each-statement
+                    | do-statement
+                    | while-statement
+                    | with-statement
+                    | jump-statement
+                    | error-statement
+                    | array-statement
+                    | event-statement
+                    | file-statement
+                    | thread-statement
+                    | "Stop"
+                    | "End" ;
+
+local-declaration   = const-declaration | variable-declaration ;
+
+assignment          = [ "Let" | "Set" ], target, "=", expression
+                    | ( "LSet" | "RSet" ), target, "=", expression
+                    | ( "Mid" | "Mid$" | "MidB" | "MidB$" ),
+                      "(", target, ",", expression, [ ",", expression ], ")", "=", expression ;
+target              = value-expression ;
+
+(* A call without Call takes its arguments without parentheses; with Call it takes
+   them in parentheses. The called thing may be any value expression, including one
+   that passes through indexes and calls, for example Forms(0).Show or
+   List.Item(1).Delete. *)
+call-statement      = "Call", value-expression
+                    | value-expression, [ argument, { ",", [ argument ] } ] ;
+
+if-statement        = "If", expression, "Then", statement-list, [ "Else", statement-list ]
+                    | "If", expression, "Then", end-of-line, block,
+                      { "ElseIf", expression, "Then", [ statement-list ], end-of-line, block },
+                      [ "Else", [ statement-list ], end-of-line, block ],
+                      "End", "If" ;
+(* On one line, "Then 100" and "Else 100" mean GoTo 100. *)
+
+select-statement    = "Select", "Case", expression, end-of-line,
+                      { [ comment ], NEWLINE },
+                      { "Case", ( "Else" | case-test, { ",", case-test } ),
+                        [ ":", statement-list ], end-of-line, block },
+                      "End", "Select" ;
+case-test           = expression, [ "To", expression ]
+                    | [ "Is" ], comparison-operator, expression ;
+
+for-statement       = "For", target, "=", expression, "To", expression, [ "Step", expression ],
+                      [ ":", statement-list ], end-of-line, block,
+                      "Next", [ target, { ",", target } ] ;
+(* "Next J, I" closes the two innermost loops, J first. *)
+for-each-statement  = "For", "Each", target, "In", expression,
+                      [ ":", statement-list ], end-of-line, block,
+                      "Next", [ target ] ;
+
+do-statement        = "Do", [ ( "While" | "Until" ), expression ],
+                      [ ":", statement-list ], end-of-line, block,
+                      "Loop", [ ( "While" | "Until" ), expression ] ;
+(* A condition may stand after Do or after Loop, not both. *)
+while-statement     = "While", expression, [ ":", statement-list ], end-of-line, block, "Wend" ;
+
+with-statement      = "With", expression, [ ":", statement-list ], end-of-line, block,
+                      "End", "With" ;
+
+jump-statement      = "GoTo", label-name
+                    | "GoSub", label-name
+                    | "Return"
+                    | "On", expression, ( "GoTo" | "GoSub" ), label-name, { ",", label-name }
+                    | "Exit", ( "Do" | "For" | "Function" | "Property" | "Sub" ) ;
+label-name          = IDENTIFIER | INTEGER ;
+
+error-statement     = "On", [ "Local" ], "Error", ( "GoTo", ( label-name | "0" ) | "Resume", "Next" )
+                    | "Resume", [ "Next" | label-name ]
+                    | "Error", expression ;
+
+array-statement     = "ReDim", [ "Preserve" ], redim-item, { ",", redim-item }
+                    | "Erase", target, { ",", target } ;
+redim-item          = target-name, array-bounds, [ as-clause ] ;
+target-name         = value-expression ;
+
+event-statement     = "RaiseEvent", IDENTIFIER, [ "(", [ argument, { ",", argument } ], ")" ] ;
+
+(* The VB6 statements for numbered files. "Print #" writes text to a file; it is the
+   only Print that is a statement. *)
+file-statement      = "Open", expression, [ "For", open-mode ], [ "Access", access-mode ],
+                      [ lock-mode ], "As", [ "#" ], expression, [ "Len", "=", expression ]
+                    | "Close", [ file-number, { ",", file-number } ]
+                    | "Print", "#", expression, ",", [ output-list ]
+                    | "Write", "#", expression, ",", [ output-list ]
+                    | "Input", "#", expression, ",", target, { ",", target }
+                    | "Line", "Input", "#", expression, ",", target
+                    | ( "Get" | "Put" ), file-number, ",", [ expression ], ",", target
+                    | "Seek", file-number, ",", expression
+                    | ( "Lock" | "Unlock" ), file-number, [ ",", record-range ]
+                    | "Width", "#", expression, ",", expression
+                    | "Name", expression, "As", expression ;
+open-mode           = "Append" | "Binary" | "Input" | "Output" | "Random" ;
+access-mode         = "Read", [ "Write" ] | "Write" ;
+lock-mode           = "Shared" | "Lock", ( "Read", [ "Write" ] | "Write" ) ;
+file-number         = [ "#" ], expression ;
+record-range        = expression, [ "To", expression ] | "To", expression ;
+output-list         = [ output-item ], { ( ";" | "," ), [ output-item ] } ;
+output-item         = expression | "Spc", "(", expression, ")" | "Tab", [ "(", expression, ")" ] ;
+
+(* UBE additions for multithreading; see ../UBE-language.md section 3.2. *)
+thread-statement    = "CallNew", value-expression
+                    | "SyncLock", expression, end-of-line, block, "End", "SyncLock" ;
+
+
+(* ---------- Expressions ---------- *)
+
+(* Lowest precedence first. Binary operators of one level group from the left,
+   including ^ . Comparisons are ordinary operators and may follow one another:
+   a = b = c means (a = b) = c. *)
+expression          = imp-expression ;
+imp-expression      = eqv-expression, { "Imp", eqv-expression } ;
+eqv-expression      = xor-expression, { "Eqv", xor-expression } ;
+xor-expression      = or-expression, { "Xor", or-expression } ;
+or-expression       = and-expression, { "Or", and-expression } ;
+and-expression      = not-expression, { "And", not-expression } ;
+not-expression      = "Not", not-expression | comparison ;
+comparison          = concatenation, { ( comparison-operator | "Like" | "Is" ), concatenation } ;
+comparison-operator = "=" | "<>" | "<" | ">" | "<=" | ">=" ;
+concatenation       = sum, { "&", sum } ;
+sum                 = modulus, { ( "+" | "-" ), modulus } ;
+modulus             = integer-quotient, { "Mod", integer-quotient } ;
+integer-quotient    = product, { "\", product } ;
+product             = signed, { ( "*" | "/" ), signed } ;
+signed              = ( "-" | "+" ), signed | power ;
+power               = value-expression, { "^", [ "-" | "+" ], value-expression } ;
+(* So -2 ^ 2 is -(2 ^ 2), and 2 ^ -2 is allowed.
+   Not yet expressed in these rules: VB6 also accepts "Not" as the right operand of
+   a binary operator, as in a = Not b. *)
+
+value-expression    = primary, { "." , member-name
+                               | "!", member-name
+                               | "(", [ argument, { ",", [ argument ] } ], ")" } ;
+primary             = literal
+                    | IDENTIFIER, [ TYPE_CHARACTER ]
+                    | "Me"
+                    | "(", expression, ")"
+                    | ".", member-name            (* inside With *)
+                    | "!", member-name            (* inside With *)
+                    | "New", qualified-name
+                    | "TypeOf", value-expression, "Is", qualified-name
+                    | "AddressOf", qualified-name
+                    | "CallNew", value-expression ;   (* UBE addition: yields the new thread's identifier *)
+member-name         = IDENTIFIER, [ TYPE_CHARACTER ] | KEYWORD ;
+(* After a dot any word may be a member name, for example Debug.Print or Me.Name. *)
+
+argument            = [ IDENTIFIER, ":=" ], [ "ByVal" ], expression ;
+(* "ByVal" before an argument is for calls to Declare procedures. An omitted
+   argument is written as nothing between two commas. *)
+
+qualified-name      = IDENTIFIER, { ".", IDENTIFIER } ;
+
+literal             = INTEGER, [ INTEGER_SUFFIX ]
+                    | HEX_INTEGER, [ INTEGER_SUFFIX ]
+                    | OCTAL_INTEGER, [ INTEGER_SUFFIX ]
+                    | REAL, [ REAL_SUFFIX ]
+                    | STRING
+                    | DATE
+                    | "True" | "False" | "Nothing" | "Null" | "Empty" ;
+
+
+(* ---------- Method arguments ---------- *)
+
+(* VB6 allows special argument forms after a few methods of objects. They are not
+   statements; the word before them is an ordinary member name.
+
+     object.Print [ output-list ]                              Debug, forms, pictures, printers
+     object.Line [ [ Step ] (x, y) ] - [ Step ] (x, y) [, colour [, B [ F ] ] ]
+     object.Circle [ Step ] (x, y), radius [, colour [, start [, end [, aspect ] ] ] ]
+     object.PSet [ Step ] (x, y) [, colour ]
+     object.Scale [ (x, y) - (x, y) ]
+
+   Inside a form, the object and the dot may be left out, as VB6 allows, because the
+   form itself is the object. *)
+
+
+(* ---------- Tokens ---------- *)
+
+(* IDENTIFIER       a letter followed by letters, digits and underscores, at most 255
+                    characters; or any text in square brackets, [like this].
+   TYPE_CHARACTER   one of % & ! # @ $ directly after a name, with no space.
+                    Names such as Mid$ and Left$ are identifiers with a type character.
+   KEYWORD          any reserved word of this grammar.
+   INTEGER          decimal digits.
+   HEX_INTEGER      &H followed by hexadecimal digits.
+   OCTAL_INTEGER    &O or & followed by octal digits.
+   INTEGER_SUFFIX   % (Integer), & (Long), or && (LongLong; UBE addition).
+   REAL             digits with a decimal point and/or an exponent written E or D.
+   REAL_SUFFIX      ! (Single), # (Double), @ (Currency).
+   STRING           text in double quotes; "" inside stands for one quote.
+   DATE             a date and/or time between # signs, as VB6 writes it: #10/13/2026#,
+                    #1:30:00 PM#, #10/13/2026 1:30:00 PM#. Month comes first.
+   NEWLINE          the end of a logical line.
+   COMMENT_TEXT     everything up to the end of the logical line. *)
+
+(* Conditional compilation (#Const, #If, #ElseIf, #Else, #End If) is applied to the
+   lines of a file before this grammar; see conditional-compilation.ebnf. *)

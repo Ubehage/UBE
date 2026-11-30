@@ -12,4 +12,19 @@
     <p>UBE never declares Variant implicitly. Write As Variant when this flexibility is required.</p>
     <p>A <code>Variant</code> begins as <code>Empty</code> and preserves the exact type assigned to it. <code>Null</code> remains <code>Null</code> when copied to another Variant and propagates through Variant operations. Object references crossing a Variant boundary still require <code>Set</code>.</p>
 
-  </section><section id="example"><h2>Example</h2><p>The development compiler supports boxed scalar values, Strings, supported value records and class references, with checked extraction and array enumeration. General Variant arithmetic and the complete Null/Decimal/Currency surface remain unavailable. See the <a href="../e/each.html#example">Variant counter example under Each</a>.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../e/empty.html">Empty</a><a href="../n/null.html">Null</a><a href="../i/isempty.html">IsEmpty</a><a href="../i/isnull.html">IsNull</a><a href="../../topics/conversions.html">Conversions</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../v/variable.html" data-doc-path="language/words/v/variable.html">← Previous: Variable</a><a href="../v/version.html" data-doc-path="language/words/v/version.html">Next: Version →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+  </section><section id="example"><h2>Example</h2><p>A Variant can hold values of different types at different times. Taking a value out checks that it suits the destination.</p><pre><code data-example="main" data-result="12">Public Function Main() As Long
+    Dim Anything As Variant
+    Dim Count As Long
+    Dim Label As String
+
+    Anything = 12                       ' Holds a Long.
+    Count = Anything
+
+    Anything = "twelve"                 ' The same variable now holds a String.
+    Label = Anything
+
+    ' "twelve" is not a number: error 13 (Type mismatch), and Count keeps 12.
+    Count = Anything
+
+    If Label = "twelve" And Err.Number = 13 Then Main = Count
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 12. Prefer a specific type when you know what a variable will hold; the compiler can then catch a mismatch before the program runs. General Variant arithmetic is not yet implemented.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../e/empty.html">Empty</a><a href="../n/null.html">Null</a><a href="../i/isempty.html">IsEmpty</a><a href="../i/isnull.html">IsNull</a><a href="../../topics/conversions.html">Conversions</a><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../s/string.html">String</a><a href="../i/if.html">If</a><a href="../a/and.html">And</a><a href="../t/then.html">Then</a><a href="../e/end.html">End</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../v/variable.html" data-doc-path="language/words/v/variable.html">← Previous: Variable</a><a href="../v/version.html" data-doc-path="language/words/v/version.html">Next: Version →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

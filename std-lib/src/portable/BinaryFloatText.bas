@@ -2,6 +2,15 @@ UBE SOURCE 1 MODULE
 Attribute UBE_Name = "BinaryFloatText"
 ' Shortest invariant decimal coefficients, checked against exact IEEE intervals.
 
+' The most significant decimal digits ever needed to write a value so that it reads back unchanged.
+Private Const SingleRoundTripDigits As Long = 9
+Private Const DoubleRoundTripDigits As Long = 17
+
+Private Const DecimalRadix As Long = 10
+
+' A dropped digit above this rounds up; exactly this is a tie.
+Private Const RoundingTie As Long = 5
+
 ' Compares Coefficient * 10^DecimalExponent with an exact decimal expansion.
 Private Function CompareDecimal(ByVal Coefficient As LongLong, ByVal DecimalExponent As Long, ByRef Digits() As Byte, ByVal DigitCount As Long, ByVal Scale As Long) As Long
     Dim Candidate(0 To 19) As Byte
@@ -10,8 +19,8 @@ Private Function CompareDecimal(ByVal Coefficient As LongLong, ByVal DecimalExpo
     Dim Other As Long
     Dim Expected As Long
     Do While Coefficient <> 0
-        Candidate(Count) = Coefficient Mod 10
-        Coefficient = Coefficient \ 10
+        Candidate(Count) = Coefficient Mod DecimalRadix
+        Coefficient = Coefficient \ DecimalRadix
         Count = Count + 1
     Loop
     If Count + DecimalExponent < DigitCount + Scale Then CompareDecimal = -1: Exit Function
@@ -40,8 +49,8 @@ Private Sub Render(ByRef Bytes() As Byte, ByRef Used As Long, ByVal Negative As 
     Dim Position As Long
     Dim AbsoluteExponent As Long
     On Error GoTo Failed
-    Do While Coefficient Mod 10 = 0 And Coefficient <> 0
-        Coefficient = Coefficient \ 10
+    Do While Coefficient Mod DecimalRadix = 0 And Coefficient <> 0
+        Coefficient = Coefficient \ DecimalRadix
         DecimalExponent = DecimalExponent + 1
     Loop
     If Not ByteText.TryAppendInteger(Digits, Count, Coefficient) Then Err.Raise Err.Number
@@ -52,9 +61,9 @@ Private Sub Render(ByRef Bytes() As Byte, ByRef Used As Long, ByVal Negative As 
         ScientificLength = ScientificLength + 2
         AbsoluteExponent = ScientificExponent
         If AbsoluteExponent < 0 Then ScientificLength = ScientificLength + 1: AbsoluteExponent = -AbsoluteExponent
-        Do While AbsoluteExponent >= 10
+        Do While AbsoluteExponent >= DecimalRadix
             ScientificLength = ScientificLength + 1
-            AbsoluteExponent = AbsoluteExponent \ 10
+            AbsoluteExponent = AbsoluteExponent \ DecimalRadix
         Loop
     End If
     Position = Count + DecimalExponent
@@ -65,35 +74,35 @@ Private Sub Render(ByRef Bytes() As Byte, ByRef Used As Long, ByVal Negative As 
         If Position <= 0 Then FixedLength = 2 - DecimalExponent
     End If
     Used = 0
-    If Negative Then Bytes(Used) = 45: Used = Used + 1
+    If Negative Then Bytes(Used) = CharacterCodes.MinusSign: Used = Used + 1
     If FixedLength <= ScientificLength Then
         If Position <= 0 Then
-            Bytes(Used) = 48: Used = Used + 1
-            Bytes(Used) = 46: Used = Used + 1
+            Bytes(Used) = CharacterCodes.Digit0: Used = Used + 1
+            Bytes(Used) = CharacterCodes.Period: Used = Used + 1
             Do While Position < 0
-                Bytes(Used) = 48: Used = Used + 1
+                Bytes(Used) = CharacterCodes.Digit0: Used = Used + 1
                 Position = Position + 1
             Loop
         End If
         Do While Index < Count
-            If Index = Position And Position > 0 Then Bytes(Used) = 46: Used = Used + 1
+            If Index = Position And Position > 0 Then Bytes(Used) = CharacterCodes.Period: Used = Used + 1
             Bytes(Used) = Digits(Index): Used = Used + 1
             Index = Index + 1
         Loop
         Do While Index < Position
-            Bytes(Used) = 48: Used = Used + 1
+            Bytes(Used) = CharacterCodes.Digit0: Used = Used + 1
             Index = Index + 1
         Loop
     Else
         Bytes(Used) = Digits(0): Used = Used + 1
         Index = 1
-        If Count > 1 Then Bytes(Used) = 46: Used = Used + 1
+        If Count > 1 Then Bytes(Used) = CharacterCodes.Period: Used = Used + 1
         Do While Index < Count
             Bytes(Used) = Digits(Index): Used = Used + 1
             Index = Index + 1
         Loop
         If ScientificExponent <> 0 Then
-            Bytes(Used) = 69: Used = Used + 1
+            Bytes(Used) = CharacterCodes.UpperE: Used = Used + 1
             If Not ByteText.TryAppendInteger(Bytes, Used, ScientificExponent) Then Err.Raise Err.Number
         End If
     End If
@@ -115,7 +124,7 @@ Public Function TryAppend(ByRef Destination() As Byte, ByRef Used As Long, ByVal
     Dim Scale As Long
     Dim Count As Long
     Dim Precision As Long
-    Dim Limit As Long = 17
+    Dim Limit As Long = DoubleRoundTripDigits
     Dim Index As Long
     Dim Coefficient As LongLong
     Dim Rounded As LongLong
@@ -130,9 +139,9 @@ Public Function TryAppend(ByRef Destination() As Byte, ByRef Used As Long, ByVal
     Dim UpperCount As Long
     Dim LowerScale As Long
     Dim UpperScale As Long
-    Dim Unit As LongLong = 4503599627370496&&
-    Dim MinimumExponent As Long = -1074
-    Dim MaximumExponent As Long = 971
+    Dim Unit As LongLong = FloatFormats.DoubleLeadingBit
+    Dim MinimumExponent As Long = FloatFormats.DoubleMinimumExponent
+    Dim MaximumExponent As Long = FloatFormats.DoubleMaximumExponent
     Dim LowerMantissa As LongLong
     Dim LowerExponent As Long
     Dim LowerClosed As Boolean
@@ -141,20 +150,20 @@ Public Function TryAppend(ByRef Destination() As Byte, ByRef Used As Long, ByVal
     Dim Endpoint As Byte
     On Error GoTo Failed
     Capacity = BufferPrimitives.ByteStorageLength(Destination)
-    If Used < 0 Then TryAppend = FilePrimitives.SetError(5): Exit Function
-    If Used > Capacity Then TryAppend = FilePrimitives.SetError(9): Exit Function
+    If Used < 0 Then TryAppend = FilePrimitives.SetError(ErrorNumbers.InvalidProcedureCall): Exit Function
+    If Used > Capacity Then TryAppend = FilePrimitives.SetError(ErrorNumbers.SubscriptOutOfRange): Exit Function
     If Capacity > 0 Then Endpoint = Destination(0): Endpoint = Destination(Capacity - 1)
     If Not BinaryFloatValues.TryDecode(Bits, BitWidth, Negative, Mantissa, Exponent, Kind) Then Exit Function
-    If Kind <> 0 Then TryAppend = FilePrimitives.SetError(6): Exit Function
+    If Kind <> FloatFormats.FiniteKind Then TryAppend = FilePrimitives.SetError(ErrorNumbers.Overflow): Exit Function
     If Mantissa = 0 Then
-        If Negative Then Scratch(0) = 45: Count = 1
-        Scratch(Count) = 48: Count = Count + 1
+        If Negative Then Scratch(0) = CharacterCodes.MinusSign: Count = 1
+        Scratch(Count) = CharacterCodes.Digit0: Count = Count + 1
     Else
-        If Not BufferPrimitives.TryResizeBytes(Digits, 1100, False) Then Exit Function
+        If Not BufferPrimitives.TryResizeBytes(Digits, FloatFormats.DecimalExpansionBytes, False) Then Exit Function
         If Not BinaryFloat.TryDecimalDigits(Mantissa, Exponent, Digits, DigitCount, Scale) Then Exit Function
-        If Not BufferPrimitives.TryResizeBytes(LowerDigits, 1100, False) Then Exit Function
-        If Not BufferPrimitives.TryResizeBytes(UpperDigits, 1100, False) Then Exit Function
-        If BitWidth = 32 Then Limit = 9: Unit = 8388608: MinimumExponent = -149: MaximumExponent = 104
+        If Not BufferPrimitives.TryResizeBytes(LowerDigits, FloatFormats.DecimalExpansionBytes, False) Then Exit Function
+        If Not BufferPrimitives.TryResizeBytes(UpperDigits, FloatFormats.DecimalExpansionBytes, False) Then Exit Function
+        If BitWidth = FloatFormats.SingleBitWidth Then Limit = SingleRoundTripDigits: Unit = FloatFormats.SingleLeadingBit: MinimumExponent = FloatFormats.SingleMinimumExponent: MaximumExponent = FloatFormats.SingleMaximumExponent
         LowerMantissa = Mantissa * 2 - 1
         LowerExponent = Exponent - 1
         If Mantissa = Unit And Exponent > MinimumExponent Then LowerMantissa = Mantissa * 4 - 1: LowerExponent = Exponent - 2
@@ -171,7 +180,7 @@ Public Function TryAppend(ByRef Destination() As Byte, ByRef Used As Long, ByVal
         Precision = 1
         Do While Precision <= Limit And Not Accepted
             Index = DigitCount - Precision
-            Coefficient = Coefficient * 10
+            Coefficient = Coefficient * DecimalRadix
             If Index >= 0 Then Coefficient = Coefficient + Digits(Index)
             DecimalExponent = DigitCount + Scale - Precision
             Rounded = Coefficient
@@ -183,8 +192,8 @@ Public Function TryAppend(ByRef Destination() As Byte, ByRef Used As Long, ByVal
                     If Digits(Attempt) <> 0 Then Tail = True
                     Attempt = Attempt - 1
                 Loop
-                If Digits(Index - 1) > 5 Then RoundUp = True
-                If Digits(Index - 1) = 5 Then RoundUp = Tail Or Coefficient Mod 2 <> 0
+                If Digits(Index - 1) > RoundingTie Then RoundUp = True
+                If Digits(Index - 1) = RoundingTie Then RoundUp = Tail Or Coefficient Mod 2 <> 0
             End If
             If RoundUp Then Rounded = Rounded + 1
             Attempt = 0
@@ -205,9 +214,9 @@ Public Function TryAppend(ByRef Destination() As Byte, ByRef Used As Long, ByVal
             Loop
             Precision = Precision + 1
         Loop
-        If Not Accepted Then TryAppend = FilePrimitives.SetError(13): Exit Function
+        If Not Accepted Then TryAppend = FilePrimitives.SetError(ErrorNumbers.TypeMismatch): Exit Function
     End If
-    If Count > Capacity - Used Then TryAppend = FilePrimitives.SetError(9): Exit Function
+    If Count > Capacity - Used Then TryAppend = FilePrimitives.SetError(ErrorNumbers.SubscriptOutOfRange): Exit Function
     If Not BufferPrimitives.CopyByteRange(Scratch, 0, Destination, Used, Count) Then Exit Function
     Used = Used + Count
     TryAppend = True

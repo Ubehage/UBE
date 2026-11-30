@@ -39,6 +39,46 @@ tool, not part of the final product. Generated UBE programs never depend on VB6.
 Both are temporary prerequisites under `../Dependencies.md`. Do not add others
 without the owner's approval.
 
+## Building and testing
+
+Run these from the repository root. Build output never goes inside the
+repository; give a folder outside it, for example under `%TEMP%`.
+
+Build everything from VB6 and the sources:
+
+```powershell
+powershell -NoProfile -File bootstrap/tools/build-from-vb6.ps1 -Destination <new folder> -Verify
+```
+
+This writes three folders under the destination:
+
+| Folder | Contains | Built by |
+|---|---|---|
+| `seed` | `UBE-Bootstrap.exe` | VB6, from `UBE-Bootstrap.vbp` |
+| `initial` | `UBE.exe` | the seed |
+| `compiler` | `UBE.exe`, the compiler to use | the `initial` compiler |
+
+`-Verify` then rebuilds the compiler twice more with itself and requires the
+two results to be identical (`tests/self-hosting/rebuild-check.ps1`).
+
+Run every test gate against a built compiler and seed:
+
+```powershell
+powershell -NoProfile -File bootstrap/tools/run-gates.ps1 -CompilerExe <compiler\UBE.exe> -BootstrapExe <seed\UBE-Bootstrap.exe> -Output <new folder>
+```
+
+It writes `results.tsv` with one line per gate and exits 0 only when no gate
+failed. `-Filter <regex>` limits the run to gates whose path matches.
+
+To rebuild only the compiler with an existing compiler, use
+`tools/build-compiler.ps1`, as `../compiler/README.md` describes.
+
+A single gate is run directly, for example
+`powershell -NoProfile -File compiler/tests/if-errors/check.ps1 -CompilerExe <UBE.exe>`.
+Test projects that do not test debug information set
+`DebugInformation = "None"`, because a default build prints a warning that
+source-level debugging is not available yet.
+
 ## Recording work
 
 Bootstrap work is tracked in `../compiler/Roadmap.md` and

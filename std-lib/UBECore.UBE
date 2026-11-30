@@ -1,6 +1,10 @@
 UBE-Project 1
 Name = "UBECore"
 Kind = "Library"
+Source = "src/portable/CharacterCodes.bas"
+Source = "src/portable/ErrorNumbers.bas"
+Source = "src/portable/FileFailures.bas"
+Source = "src/portable/FloatFormats.bas"
 Source = "src/portable/BufferPrimitives.bas"
 Source = "src/portable/ByteBuffers.bas"
 Source = "src/portable/ByteText.bas"

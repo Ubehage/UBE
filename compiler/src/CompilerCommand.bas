@@ -4,47 +4,6 @@ Attribute UBE_Name = "CompilerCommand"
 
 
 
-' Supplies the documented bootstrap backend default; an explicit --clang argument overrides it.
-Private Function DefaultClang(ByRef Result() As Byte) As Boolean
-    If Not BufferPrimitives.TryResizeBytes(Result, 35, False) Then Exit Function
-    Result(0) = 67
-    Result(1) = 58
-    Result(2) = 92
-    Result(3) = 80
-    Result(4) = 114
-    Result(5) = 111
-    Result(6) = 103
-    Result(7) = 114
-    Result(8) = 97
-    Result(9) = 109
-    Result(10) = 32
-    Result(11) = 70
-    Result(12) = 105
-    Result(13) = 108
-    Result(14) = 101
-    Result(15) = 115
-    Result(16) = 92
-    Result(17) = 76
-    Result(18) = 76
-    Result(19) = 86
-    Result(20) = 77
-    Result(21) = 92
-    Result(22) = 98
-    Result(23) = 105
-    Result(24) = 110
-    Result(25) = 92
-    Result(26) = 99
-    Result(27) = 108
-    Result(28) = 97
-    Result(29) = 110
-    Result(30) = 103
-    Result(31) = 46
-    Result(32) = 101
-    Result(33) = 120
-    Result(34) = 101
-    DefaultClang = True
-End Function
-
 ' Decodes the admitted command paths and keeps source-independent request state local.
 Private Function TryExecute(ByRef CommandLine() As Byte, ByRef Options As CommandOptions.CommandRequest, ByRef Resources As CompilationRequest.RequestResources, ByRef Stage() As Byte, ByRef Ranges() As NativeCompilation.RangeResult) As Boolean
     Dim ManifestPath() As Byte
@@ -71,7 +30,8 @@ Private Function TryExecute(ByRef CommandLine() As Byte, ByRef Options As Comman
     If Not Found Then GoTo Failed
     If Options.Mode = 2 Then
         If Options.ClangArgument = 0 Then
-            If Not DefaultClang(ClangInput) Then GoTo Failed
+            ' The documented bootstrap backend default; an explicit --clang argument overrides it.
+            If Not CompilerText.TryCopy(CompilerText.ToolPathDefaultClang, ClangInput) Then GoTo Failed
         Else
             If Not WindowsArguments.TryReadArgument(CommandLine, Options.ClangArgument, ClangInput, Found) Then GoTo Failed
             If Not Found Then GoTo Failed

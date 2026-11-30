@@ -12,12 +12,18 @@
     <p>A new line after Then starts block form, which must end with End If.</p>
 
 
-  </section><section id="example"><h2>Example</h2><pre><code>Public Function Main() As Long
-    Dim Age As Long
-    Age = 12
-    If Age &lt; 16 Then
-        Main = 10
-    Else
-        Main = 20
+  </section><section id="example"><h2>Example</h2><p>What follows Then decides the form of an If: a statement on the same line makes a single-line If; nothing after Then starts a block.</p><pre><code data-example="main" data-result="11">Public Function Main() As Long
+    Dim Volume As Long
+    Dim Clipped As Boolean
+    Volume = 14
+
+    If Volume &lt; 0 Then Volume = 0       ' Single line: complete as it stands.
+
+    If Volume &gt; 10 Then                 ' Block: runs to End If.
+        Volume = 10
+        Clipped = True
     End If
-End Function</code></pre><p>Main returns 10. Change Age to 30 to select the Else branch and return 20.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../i/if.html">If</a><a href="../e/else.html">Else</a><a href="../e/end.html">End</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../t/text.html" data-doc-path="language/words/t/text.html">← Previous: Text</a><a href="../t/threadevent.html" data-doc-path="language/words/t/threadevent.html">Next: ThreadEvent →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+
+    Main = Volume
+    If Clipped Then Main = Main + 1
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 11: the volume is limited to 10, and 1 is added to show that it was clipped.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../i/if.html">If</a><a href="../e/else.html">Else</a><a href="../e/end.html">End</a><a href="../b/boolean.html">Boolean</a><a href="true.html">True</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../t/text.html" data-doc-path="language/words/t/text.html">← Previous: Text</a><a href="../t/threadevent.html" data-doc-path="language/words/t/threadevent.html">Next: ThreadEvent →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

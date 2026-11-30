@@ -10,8 +10,17 @@
     <h2>Syntax</h2>
 <pre><code>Dim name [(bounds)] As type [= expression] [, otherDeclaration]</code></pre><dl><dt><code>name</code></dt><dd>The identifier being declared.</dd><dt><code>bounds</code></dt><dd>Comma-separated dimensions, each written [lower To] upper; bounds use LongLong values.</dd><dt><code>type</code></dt><dd>The explicit datatype of the declared value or result.</dd><dt><code>expression</code></dt><dd>The initial value assigned to the variable.</dd><dt><code>otherDeclaration</code></dt><dd>Another separately typed variable declaration; a type does not carry across a comma.</dd></dl></section><section id="details"><h2>Details</h2><p>Every variable requires an explicit <code>As</code> type. A local variable has the scope of its containing block or procedure under the declaration rules. Scalar initialization first creates neutral storage and then evaluates the initializer; failed initialization preserves that neutral value.</p>
 
-  </section><section id="example"><h2>Example</h2><pre><code>Public Function Main() As Long
-    Dim Count As Long
-    Count = 3
-    Main = Count
-End Function</code></pre><p>Main returns 3.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../e/end.html">End</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../d/defvar.html" data-doc-path="language/words/d/defvar.html">← Previous: DefVar</a><a href="../d/do.html" data-doc-path="language/words/d/do.html">Next: Do →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+  </section><section id="example"><h2>Example</h2><p>Dim declares the variables and the array needed to average a week of temperatures.</p><pre><code data-example="main" data-result="16">Public Function Main() As Long
+    Dim Readings(1 To 7) As Long        ' An array with elements 1 to 7.
+    Dim Day As Long                     ' A number starts at 0.
+    Dim Total As Long
+    Dim DaysInWeek As Long = 7          ' An initial value can follow the type.
+
+    Readings(1) = 14: Readings(2) = 17: Readings(3) = 15: Readings(4) = 12
+    Readings(5) = 18: Readings(6) = 21: Readings(7) = 15
+
+    For Day = 1 To DaysInWeek
+        Total = Total + Readings(Day)
+    Next Day
+    Main = Total \ DaysInWeek
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 16: the readings total 112, and 112 divided by 7 is 16. <code>Total</code> needed no starting assignment because Dim gives it the value 0.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../e/end.html">End</a><a href="../t/to.html">To</a><a href="../f/for.html">For</a><a href="../n/next.html">Next</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../d/defvar.html" data-doc-path="language/words/d/defvar.html">← Previous: DefVar</a><a href="../d/do.html" data-doc-path="language/words/d/do.html">Next: Do →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

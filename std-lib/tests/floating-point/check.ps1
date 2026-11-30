@@ -84,15 +84,15 @@ Private Function SpanCases() As Boolean
     Bytes(3) = 53
     Status = FilePrimitives.SetError(57)
     If Not BinaryFloat.TryParse(Bytes, 1, 3, 64, Value) Then Exit Function
-    If Value <> 4609434218613702656^ Or Err.Number <> 57 Then Exit Function
+    If Value <> 4609434218613702656&& Or Err.Number <> 57 Then Exit Function
     If BinaryFloat.TryParse(Bytes, 0, 4, 64, Value) Then Exit Function
-    If Value <> 4609434218613702656^ Or Err.Number <> 13 Then Exit Function
+    If Value <> 4609434218613702656&& Or Err.Number <> 13 Then Exit Function
     If BinaryFloat.TryParse(Bytes, -1, 4, 64, Value) Then Exit Function
-    If Value <> 4609434218613702656^ Or Err.Number <> 5 Then Exit Function
+    If Value <> 4609434218613702656&& Or Err.Number <> 5 Then Exit Function
     If BinaryFloat.TryParse(Bytes, 1, 4, 64, Value) Then Exit Function
-    If Value <> 4609434218613702656^ Or Err.Number <> 5 Then Exit Function
+    If Value <> 4609434218613702656&& Or Err.Number <> 5 Then Exit Function
     If BinaryFloat.TryParse(Bytes, 1, 3, 16, Value) Then Exit Function
-    If Value <> 4609434218613702656^ Or Err.Number <> 5 Then Exit Function
+    If Value <> 4609434218613702656&& Or Err.Number <> 5 Then Exit Function
     SpanCases = True
 End Function
 '@)
@@ -108,10 +108,10 @@ function AddCase([string]$Text,[int]$BitWidth,[string]$Expected='',[int]$Failure
    $count=0;$digits=''
    while($i+$count -lt $bytes.Length -and $count -lt 18 -and $bytes[$i+$count] -ge 48 -and $bytes[$i+$count] -le 57){$digits+=[char]$bytes[$i+$count];$count++}
    $number=[Int64]::Parse($digits,[Globalization.CultureInfo]::InvariantCulture)
-   $lines.Add("Call PutDigits(Bytes, $i, $count, $number^)");$i+=$count
+   $lines.Add("Call PutDigits(Bytes, $i, $count, $number&&)");$i+=$count
   }else{$lines.Add("Call PutByte(Bytes, $i, $($bytes[$i]))");$i++}
  }
- $lines.Add("Case$script:cases = CheckValue(Bytes, $BitWidth, $Expected^, $Failure)")
+ $lines.Add("Case$script:cases = CheckValue(Bytes, $BitWidth, $Expected&&, $Failure)")
  $lines.Add('End Function')
  $calls.Add("If Not Case$script:cases() Then Main = $script:cases`: Exit Function")
 }
@@ -146,11 +146,11 @@ foreach($w in @(32,64)){
 $lines.Add('Public Function Main() As Long');$lines.Add('If Not SpanCases() Then Main = 250: Exit Function');foreach($call in $calls){$lines.Add($call)};$lines.Add('End Function')
 $source=Join-Path $artifacts 'Probe.bas';[IO.File]::WriteAllText($source,($lines -join "`r`n")+"`r`n",$utf8)
 $repo=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
-$modules=@('BinaryFloat','InvariantNumbers','Utf8','BufferPrimitives','FilePrimitives')
+$modules=@('BinaryFloat','CharacterCodes','ErrorNumbers','FileFailures','FloatFormats','InvariantNumbers','Utf8','BufferPrimitives','FilePrimitives')
 foreach($name in $modules){Copy-Item -LiteralPath (Join-Path $repo "std-lib/src/portable/$name.bas") -Destination $artifacts}
 foreach($level in @('0','2')){
  $manifest=Join-Path $artifacts ('Project'+$level+'.UBE')
- $text="UBE-Project 1`r`nName = `"FloatingPointTest`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nOptimization = `"$level`"`r`n"
+ $text="UBE-Project 1`r`nName = `"FloatingPointTest`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nDebugInformation = `"None`"`r`nOptimization = `"$level`"`r`n"
  foreach($name in ($modules+@('Probe'))){$text+="Source = `"$name.bas`"`r`n"}
  [IO.File]::WriteAllText($manifest,$text,$utf8)
  $exe=Join-Path $artifacts ('Probe'+$level+'.exe')

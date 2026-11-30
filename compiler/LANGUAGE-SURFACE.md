@@ -41,7 +41,7 @@ and conditional expressions; the host fixture qualifies the launch contract.
 | Objects | New, Set, Nothing, Me, TypeOf, initialization, alias/lifetime and interface rules | Allocation, collector and lifecycle support behind explicit primitives |
 | Errors | On Error, Resume, failing-operation branches and source locations | Thread-local Err state, descriptions and public helpers |
 | Threads/events | CallNew capture, SyncLock cleanup, event declarations, RaiseEvent, WithEvents binding | Thread creation, synchronization, dispatch, cancellation and liveness support |
-| Legacy I/O | Statement grammar, argument evaluation, assignment destinations, Print separators, Mid assignment | File operations, encoding, formatting, resource ownership and adapters |
+| Legacy I/O | Statement grammar, argument evaluation, assignment destinations, Mid assignment | File operations, encoding, formatting, resource ownership and adapters |
 | Forms | Load/Unload syntax and typed lifetime obligations | Native framework, windows, controls, UI dispatch |
 | Foreign/low-level | Declare, AddressOf restrictions, Public Export, Intrinsic binding, Inline/ForceInline, Asm/Bytecode validation | Target adapters and small irreducible operations |
 

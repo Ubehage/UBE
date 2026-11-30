@@ -26,10 +26,18 @@
     <h3>Current support</h3>
     <p>The development compiler supports Boolean, decimal integer, finite Single/Double and String constant expressions. Hexadecimal/octal signed-width rules in directives remain deferred. Date, Currency, Decimal and general Variant expressions are not implemented.</p>
     <p><code>IS_IN_IDE</code> is a supplied read-only Boolean constant. Standalone builds use False in both ordinary code and directives, even when the compiler is started from an editor or debug information is enabled. You cannot redefine or assign it. <a href="../../tools/command-line.html">IDE-run builds</a> use True in both places and require a live UBE host session before any source initializer or entry procedure runs. The current host is an integration fixture, not a finished graphical IDE or source debugger.</p>
-    </section><section id="example"><h2>Example</h2><pre><code data-example="conditional-context">Public Function Main() As Long
-#If IS_IN_IDE Then
-    Main = 99
+    </section><section id="example"><h2>Example</h2><p>One source file builds a demo edition or a full edition of a report tool. The choice is made while compiling, so the unused branch is not in the program at all.</p><pre><code data-example="main" data-result="3">#Const DemoEdition = True
+
+Public Function Main() As Long
+    ' The number of pages a report may have.
+#If DemoEdition Then
+    Main = 3
 #Else
-    Main = 6
+    Main = 500
 #End If
-End Function</code></pre><p>A standalone build returns <strong>6</strong>. Only the selected branch is compiled.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../words/c/const.html">Const</a><a href="../words/i/if.html">If</a><a href="lexical-structure.html">Lexical structure</a><a href="../words/f/function.html">Function</a><a href="../words/l/long.html">Long</a></div></section><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+
+    ' IS_IN_IDE is supplied by the compiler. It is False in a standalone build.
+#If IS_IN_IDE Then
+    Main = Main + 1000
+#End If
+End Function</code></pre><h3>Result</h3><p>A standalone build returns 3. Change the first line to <code>#Const DemoEdition = False</code> and it returns 500. The last block is compiled only into a program that is run from the IDE.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../words/c/const.html">Const</a><a href="../words/i/if.html">If</a><a href="lexical-structure.html">Lexical structure</a><a href="../words/f/function.html">Function</a><a href="../words/l/long.html">Long</a><a href="../words/t/true.html">True</a><a href="../words/p/public.html">Public</a><a href="../words/a/as.html">As</a><a href="../words/t/then.html">Then</a><a href="../words/e/else.html">Else</a><a href="../words/e/end.html">End</a></div></section><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

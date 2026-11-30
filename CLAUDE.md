@@ -82,3 +82,5 @@ Reference `SUBAGENTS.md` for detailed rules on spawning new agents
 
 ## 8. Code comments
 Reference `COMMENTS.md` for the rules on documenting code with comments.
+
+@C:\Users\Ubehage\.codex\RTK.md

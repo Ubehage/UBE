@@ -12,8 +12,21 @@
     <p>Byte accepts values from 0 through 255. A value outside the range is invalid or overflows according to the applicable conversion rules.</p>
 
 
-  </section><section id="example"><h2>Example</h2><pre><code>Public Function Main() As Long
-    Dim Level As Byte
-    Level = 255
-    Main = Level
-End Function</code></pre><p>Main returns 255.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../e/end.html">End</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../b/byref.html" data-doc-path="language/words/b/byref.html">← Previous: ByRef</a><a href="../b/bytecode.html" data-doc-path="language/words/b/bytecode.html">Next: Bytecode →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+  </section><section id="example"><h2>Example</h2><p>Three colour channels, each from 0 to 255, are averaged into one grey level.</p><pre><code data-example="main" data-result="120">Public Function Main() As Long
+    Dim Red As Byte
+    Dim Green As Byte
+    Dim Blue As Byte
+    Dim Grey As Byte
+    Red = 200
+    Green = 120
+    Blue = 40
+
+    ' The sum 360 is too large for a Byte, but only the final result is stored.
+    Grey = (Red + Green + Blue) \ 3
+
+    ' 255 is the largest Byte. This sum is 320, so the assignment fails
+    ' with error 6 (Overflow) and Grey keeps the value it had.
+    Grey = Grey + 200
+
+    If Err.Number = 6 Then Main = Grey
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 120. The average fits in a Byte; the second assignment does not, so it is skipped and the error is recorded in <code>Err</code>.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../e/end.html">End</a><a href="../i/if.html">If</a><a href="../t/then.html">Then</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../b/byref.html" data-doc-path="language/words/b/byref.html">← Previous: ByRef</a><a href="../b/bytecode.html" data-doc-path="language/words/b/bytecode.html">Next: Bytecode →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

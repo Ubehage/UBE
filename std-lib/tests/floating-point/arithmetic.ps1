@@ -62,7 +62,7 @@ function Pair([string]$Left,[string]$Right,[int]$W){
    if((Decode $expected $W).Kind -ne 0){$failure=6;$expected='123'}
   }
   $script:cases++
-  $lines.Add("If Not ArithmeticCase($Left^, $Right^, $W, $op, $expected^, $failure) Then Exit Function")
+  $lines.Add("If Not ArithmeticCase($Left&&, $Right&&, $W, $op, $expected&&, $failure) Then Exit Function")
  }
  $a=Decode $Left $W;$b=Decode $Right $W;$order=0;$unordered=$a.Kind -eq 2 -or $b.Kind -eq 2
  if(-not $unordered){
@@ -72,7 +72,7 @@ function Pair([string]$Left,[string]$Right,[int]$W){
   }else{$an=$a.N;$bn=$b.N;if($a.Negative){$an=-$an};if($b.Negative){$bn=-$bn};$order=[Numerics.BigInteger]::Compare($an*$b.D,$bn*$a.D)}
  }
  $failure=0;if($a.Kind -ne 0 -or $b.Kind -ne 0){$failure=6}
- $lines.Add("If Not CompareCase($Left^, $Right^, $W, $order, $unordered, $failure) Then Exit Function")
+ $lines.Add("If Not CompareCase($Left&&, $Right&&, $W, $order, $unordered, $failure) Then Exit Function")
  $lines.Add("Pair$script:pairs = True");$lines.Add('End Function')
 }
 foreach($w in @(32,64)){
@@ -104,7 +104,7 @@ $source=Join-Path $artifacts 'Probe.bas';[IO.File]::WriteAllText($source,($lines
 $repo=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'));$modules=@('BinaryFloatMath','BinaryFloatValues','BufferPrimitives','FilePrimitives')
 foreach($name in $modules){Copy-Item -LiteralPath (Join-Path $repo "std-lib/src/portable/$name.bas") -Destination $artifacts}
 foreach($level in @('0','2')){
- $manifest=Join-Path $artifacts ('Project'+$level+'.UBE');$text="UBE-Project 1`r`nName = `"FloatingMathTest`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nOptimization = `"$level`"`r`n"
+ $manifest=Join-Path $artifacts ('Project'+$level+'.UBE');$text="UBE-Project 1`r`nName = `"FloatingMathTest`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nDebugInformation = `"None`"`r`nOptimization = `"$level`"`r`n"
  foreach($name in ($modules+@('Probe'))){$text+="Source = `"$name.bas`"`r`n"};[IO.File]::WriteAllText($manifest,$text,$utf8)
  $exe=Join-Path $artifacts ('Probe'+$level+'.exe');Run $CompilerExe @('--build',$manifest,$exe,'--clang',$Clang);Run $exe @()
  Write-Output "PASS O$level $script:cases exact arithmetic cases and $($script:cases/4) comparisons"

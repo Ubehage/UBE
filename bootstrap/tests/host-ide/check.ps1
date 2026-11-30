@@ -20,6 +20,7 @@ function Run-Process([string]$File, [string[]]$Arguments) {
 }
 # Compile actual Main and its helpers. Only command input/output are test doubles.
 foreach ($f in Get-ChildItem (Join-Path $root 'src') -Filter *.bas) { Copy-Item -LiteralPath $f.FullName -Destination $artifacts }
+foreach ($f in Get-ChildItem (Join-Path $root '..\runtime\bootstrap') -Filter *.bas) { Copy-Item -LiteralPath $f.FullName -Destination $artifacts }
 $main = [IO.File]::ReadAllText((Join-Path $artifacts 'BootstrapMain.bas'))
 if ([regex]::Matches($main, '(?m)^    If Not IS_IN_IDE Then NativeExitProcess ExitCode\r?$').Count -ne 1 -or [regex]::Matches($main, '(?m)^    NativeExitProcess ').Count -ne 0) { throw 'Unprotected host termination' }
 Write-Source 'BootstrapMain.bas' ($main.Replace('Public Sub Main()', 'Public Sub RunCommand()'))
@@ -67,7 +68,7 @@ Public Sub Main()
     Close #FileNumber
 End Sub
 '@
-$project = [IO.File]::ReadAllText((Join-Path $root 'UBE-Bootstrap.vbp')).Replace('src\', '').Replace('Module=BootstrapMain;', "Module=Probe; Probe.bas`r`nModule=BootstrapMain;")
+$project = [IO.File]::ReadAllText((Join-Path $root 'UBE-Bootstrap.vbp')).Replace('src\', '').Replace('..\runtime\bootstrap\', '').Replace('Module=BootstrapMain;', "Module=Probe; Probe.bas`r`nModule=BootstrapMain;")
 Write-Source 'Probe.vbp' $project
 Write-Source 'fixture.UBE' "UBE-Project 1`r`nName = `"Probe`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nSource = `"Example.bas`"`r`n"
 Write-Source 'Example.bas' "UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"Example`"`r`nPublic Sub Main()`r`nEnd Sub`r`n"

@@ -10,6 +10,45 @@ Public Const NewlineToken As Long = 6
 Public Const EndToken As Long = 7
 Public Const Cancelled As Long = 104
 
+' Diagnostic codes and reasons. Each code is followed by the reasons it is reported with.
+' The numbers are part of the compiler's output and are listed in
+' ../../bootstrap/SOURCE-SCANNING.md; do not renumber them.
+
+' Code: the source is not valid text.
+Private Const InvalidText As Long = 1
+Private Const InvalidUtf8 As Long = 1
+Private Const ControlCharacter As Long = 2
+Private Const LoneCarriageReturn As Long = 3
+
+' Code: a token is malformed, or the caller asked for an invalid range.
+Private Const MalformedToken As Long = 2
+Private Const UnterminatedQuote As Long = 1
+Private Const MalformedNumber As Long = 2
+Private Const MalformedContinuation As Long = 3
+Private Const InvalidCharacter As Long = 4
+Private Const UnterminatedAssembly As Long = 5
+Private Const InvalidScanRange As Long = 6
+
+' Code: the source uses a form the compiler does not support.
+Private Const UnsupportedForm As Long = 3
+Private Const InlineAssembly As Long = 1
+Private Const UnsupportedCharacter As Long = 2
+
+' Code: a size limit was exceeded.
+Private Const LimitExceeded As Long = 4
+Private Const SourceTooLong As Long = 1
+Private Const TokenTooLong As Long = 2
+Private Const TooManyTokens As Long = 3
+Private Const IdentifierTooLong As Long = 4
+
+' Code: token storage could not be allocated, grown or published.
+Private Const StorageFailure As Long = 5
+Private Const TokenStorage As Long = 1
+
+' Code: an unexpected run-time error was caught; Err keeps its number.
+Private Const InternalFailure As Long = 6
+Private Const PropagatedError As Long = 1
+
 Public Type SourceToken
     Kind As Long
     ByteStart As Long
@@ -77,15 +116,15 @@ Private Function ScanQuoted(ByRef Source() As Byte, ByVal Length As Long, ByRef 
             If ByteAt(Source, Position.ByteOffset, Length) <> Closing Then Closed = True: Exit Do
         End If
         If Kind = IdentifierToken Then
-            If Value < 32 Or Value > 126 Then ScanQuoted = Reject(Diagnostic, 3, 2, Start): Exit Function
+            If Value < 32 Or Value > 126 Then ScanQuoted = Reject(Diagnostic, UnsupportedForm, UnsupportedCharacter, Start): Exit Function
         End If
         Decoded = Decoded + 1
         Advance Source, Length, Position
-        If Position.Utf16Offset - Start.Utf16Offset > 4096 Then ScanQuoted = Reject(Diagnostic, 4, 2, Start): Exit Function
+        If Position.Utf16Offset - Start.Utf16Offset > 4096 Then ScanQuoted = Reject(Diagnostic, LimitExceeded, TokenTooLong, Start): Exit Function
     Loop
-    If Closed = False Then ScanQuoted = Reject(Diagnostic, 2, 1, Start): Exit Function
+    If Closed = False Then ScanQuoted = Reject(Diagnostic, MalformedToken, UnterminatedQuote, Start): Exit Function
     If Kind = IdentifierToken Then
-        If Decoded = 0 Or Decoded > 128 Then ScanQuoted = Reject(Diagnostic, 4, 4, Start): Exit Function
+        If Decoded = 0 Or Decoded > 128 Then ScanQuoted = Reject(Diagnostic, LimitExceeded, IdentifierTooLong, Start): Exit Function
     End If
     ScanQuoted = True
     Exit Function
@@ -126,7 +165,7 @@ Private Function ScanNumber(ByRef Source() As Byte, ByVal Length As Long, ByRef 
         If Not Checkpoint(Diagnostic, Position, Work) Then Exit Function
         Advance Source, Length, Position
     Loop
-    If Radix <> 10 And Position.ByteOffset = DigitsStart Then ScanNumber = Reject(Diagnostic, 2, 2, Start): Exit Function
+    If Radix <> 10 And Position.ByteOffset = DigitsStart Then ScanNumber = Reject(Diagnostic, MalformedToken, MalformedNumber, Start): Exit Function
     If Radix = 10 Then
         If ByteAt(Source, Position.ByteOffset, Length) = 46 Then
             RealNumber = True
@@ -146,7 +185,7 @@ Private Function ScanNumber(ByRef Source() As Byte, ByVal Length As Long, ByRef 
                 If Not Checkpoint(Diagnostic, Position, Work) Then Exit Function
                 Advance Source, Length, Position
             Loop
-            If DigitsStart = Position.ByteOffset Then ScanNumber = Reject(Diagnostic, 2, 2, Start): Exit Function
+            If DigitsStart = Position.ByteOffset Then ScanNumber = Reject(Diagnostic, MalformedToken, MalformedNumber, Start): Exit Function
         End If
     End If
     Value = FoldAscii(ByteAt(Source, Position.ByteOffset, Length))
@@ -157,7 +196,7 @@ Private Function ScanNumber(ByRef Source() As Byte, ByVal Length As Long, ByRef 
         If Radix = 10 And (Value = 33 Or Value = 35 Or Value = 64) Then Advance Source, Length, Position
     End If
     Value = ByteAt(Source, Position.ByteOffset, Length)
-    If NameStart(Value) Or Digit(Value) Then ScanNumber = Reject(Diagnostic, 2, 2, Start): Exit Function
+    If NameStart(Value) Or Digit(Value) Then ScanNumber = Reject(Diagnostic, MalformedToken, MalformedNumber, Start): Exit Function
     ScanNumber = True
     Exit Function
 InvalidStorage:
@@ -244,7 +283,7 @@ Public Function TryBeginSource(ByRef Source() As Byte, ByRef Position As SourceP
     TryBeginSource = True
     Exit Function
 Failed:
-    TryBeginSource = Reject(Diagnostic, 6, 1, Initial)
+    TryBeginSource = Reject(Diagnostic, InternalFailure, PropagatedError, Initial)
 End Function
 
 ' Tests only a complete physical delimiter, before comment or continuation processing.
@@ -302,7 +341,7 @@ Private Function ReadAssembly(ByRef Source() As Byte, ByVal Length As Long, ByRe
         If Position.ByteOffset < Length Then AdvanceNewline Source, Length, Position
         If Closing Then ReadAssembly = True: Exit Function
     Loop
-    ReadAssembly = Reject(Diagnostic, 2, 5, Opening)
+    ReadAssembly = Reject(Diagnostic, MalformedToken, UnterminatedAssembly, Opening)
     Exit Function
 Failed:
     Err.Raise Err.Number
@@ -323,8 +362,8 @@ Public Function TryReadLogicalLine(ByRef Source() As Byte, ByRef Position As Sou
     Dim MemberWord As Boolean
     On Error GoTo Failed
     Length = BufferPrimitives.ByteStorageLength(Source)
-    If Position.ByteOffset < 0 Or Position.ByteOffset > Length Or Position.Line < 1 Or Position.Column < 1 Or Position.Utf16Offset < 1 Then TryReadLogicalLine = Reject(Diagnostic, 2, 6, Position): Exit Function
-    If Position.ByteOffset < Length And Position.Column <> 1 Then TryReadLogicalLine = Reject(Diagnostic, 2, 6, Position): Exit Function
+    If Position.ByteOffset < 0 Or Position.ByteOffset > Length Or Position.Line < 1 Or Position.Column < 1 Or Position.Utf16Offset < 1 Then TryReadLogicalLine = Reject(Diagnostic, MalformedToken, InvalidScanRange, Position): Exit Function
+    If Position.ByteOffset < Length And Position.Column <> 1 Then TryReadLogicalLine = Reject(Diagnostic, MalformedToken, InvalidScanRange, Position): Exit Function
     Candidate.Start = Position
     Cursor = Position
     Candidate.Kind = EndSpan
@@ -402,7 +441,7 @@ Complete:
     TryReadLogicalLine = True
     Exit Function
 Failed:
-    TryReadLogicalLine = Reject(Diagnostic, 6, 1, Position)
+    TryReadLogicalLine = Reject(Diagnostic, InternalFailure, PropagatedError, Position)
 End Function
 
 ' Advances only across complete original scalars and physical newline sequences.
@@ -513,14 +552,14 @@ Private Function ScanSource(ByRef Source() As Byte, ByVal RangeStart As Long, By
     Position = Initial
     If RangeFinish = -1 Then RangeFinish = Length
     If RangeStart = 0 Then RangeStart = Initial.ByteOffset
-    If RangeStart < Initial.ByteOffset Or RangeFinish < RangeStart Or RangeFinish > Length Then ScanSource = Reject(Diagnostic, 2, 6, Initial): Exit Function
-    If Not ReachPosition(Source, Length, RangeStart, Position, Diagnostic) Then ScanSource = Reject(Diagnostic, 2, 6, Initial): Exit Function
+    If RangeStart < Initial.ByteOffset Or RangeFinish < RangeStart Or RangeFinish > Length Then ScanSource = Reject(Diagnostic, MalformedToken, InvalidScanRange, Initial): Exit Function
+    If Not ReachPosition(Source, Length, RangeStart, Position, Diagnostic) Then ScanSource = Reject(Diagnostic, MalformedToken, InvalidScanRange, Initial): Exit Function
     If RangeFinish <> Length Then
         Look = Position
-        If Not ReachPosition(Source, Length, RangeFinish, Look, Diagnostic) Then ScanSource = Reject(Diagnostic, 2, 6, Initial): Exit Function
+        If Not ReachPosition(Source, Length, RangeFinish, Look, Diagnostic) Then ScanSource = Reject(Diagnostic, MalformedToken, InvalidScanRange, Initial): Exit Function
     End If
     If Selection Then
-        If Not ValidateSelection(Source, Length, Initial, Selected, SelectedCount, Diagnostic) Then ScanSource = Reject(Diagnostic, 2, 6, Initial): Exit Function
+        If Not ValidateSelection(Source, Length, Initial, Selected, SelectedCount, Diagnostic) Then ScanSource = Reject(Diagnostic, MalformedToken, InvalidScanRange, Initial): Exit Function
     End If
     Length = RangeFinish
     Do While Position.ByteOffset < Length
@@ -575,7 +614,7 @@ Private Function ScanSource(ByRef Source() As Byte, ByVal RangeStart As Long, By
                     Position = Look
                     GoTo NextPosition
                 End If
-                If Look.ByteOffset = ScanFinish Then ScanSource = Reject(Diagnostic, 2, 3, Start): Exit Function
+                If Look.ByteOffset = ScanFinish Then ScanSource = Reject(Diagnostic, MalformedToken, MalformedContinuation, Start): Exit Function
             End If
         End If
         Kind = SymbolToken
@@ -590,12 +629,12 @@ Private Function ScanSource(ByRef Source() As Byte, ByVal RangeStart As Long, By
                 Do
                     If Not Checkpoint(Diagnostic, Position, Work) Then Exit Function
                     Advance Source, Length, Position
-                    If Position.ByteOffset - Start.ByteOffset > 128 Then ScanSource = Reject(Diagnostic, 4, 4, Start): Exit Function
+                    If Position.ByteOffset - Start.ByteOffset > 128 Then ScanSource = Reject(Diagnostic, LimitExceeded, IdentifierTooLong, Start): Exit Function
                     Following = ByteAt(Source, Position.ByteOffset, Length)
                 Loop While NameStart(Following) Or Digit(Following)
-                If Position.ByteOffset - Start.ByteOffset > 128 Then ScanSource = Reject(Diagnostic, 4, 4, Start): Exit Function
+                If Position.ByteOffset - Start.ByteOffset > 128 Then ScanSource = Reject(Diagnostic, LimitExceeded, IdentifierTooLong, Start): Exit Function
                 If StatementStart And Position.ByteOffset - Start.ByteOffset = 3 Then
-                    If FoldAscii(Value) = 97 And FoldAscii(ByteAt(Source, Start.ByteOffset + 1, Length)) = 115 And FoldAscii(ByteAt(Source, Start.ByteOffset + 2, Length)) = 109 Then ScanSource = Reject(Diagnostic, 3, 1, Start): Exit Function
+                    If FoldAscii(Value) = 97 And FoldAscii(ByteAt(Source, Start.ByteOffset + 1, Length)) = 115 And FoldAscii(ByteAt(Source, Start.ByteOffset + 2, Length)) = 109 Then ScanSource = Reject(Diagnostic, UnsupportedForm, InlineAssembly, Start): Exit Function
                 End If
             Else
                 Following = FoldAscii(ByteAt(Source, Position.ByteOffset + 1, Length))
@@ -604,13 +643,13 @@ Private Function ScanSource(ByRef Source() As Byte, ByVal RangeStart As Long, By
                     Status = ScanNumber(Source, Length, Position, Diagnostic)
                     If Status = False Then ScanSource = False: Exit Function
                 Else
-                    If Value > 127 Then ScanSource = Reject(Diagnostic, 3, 2, Start): Exit Function
+                    If Value > 127 Then ScanSource = Reject(Diagnostic, UnsupportedForm, UnsupportedCharacter, Start): Exit Function
                     If Value = 35 Then
-                        If CandidateCount = 0 Then ScanSource = Reject(Diagnostic, 3, 2, Start): Exit Function
-                        If Candidate(CandidateCount - 1).Kind <> WordToken And Candidate(CandidateCount - 1).Kind <> IdentifierToken Then ScanSource = Reject(Diagnostic, 3, 2, Start): Exit Function
-                        If Candidate(CandidateCount - 1).ByteStart + Candidate(CandidateCount - 1).ByteLength <> Start.ByteOffset Then ScanSource = Reject(Diagnostic, 3, 2, Start): Exit Function
+                        If CandidateCount = 0 Then ScanSource = Reject(Diagnostic, UnsupportedForm, UnsupportedCharacter, Start): Exit Function
+                        If Candidate(CandidateCount - 1).Kind <> WordToken And Candidate(CandidateCount - 1).Kind <> IdentifierToken Then ScanSource = Reject(Diagnostic, UnsupportedForm, UnsupportedCharacter, Start): Exit Function
+                        If Candidate(CandidateCount - 1).ByteStart + Candidate(CandidateCount - 1).ByteLength <> Start.ByteOffset Then ScanSource = Reject(Diagnostic, UnsupportedForm, UnsupportedCharacter, Start): Exit Function
                     End If
-                    If Not SymbolCharacter(Value) Then ScanSource = Reject(Diagnostic, 2, 4, Start): Exit Function
+                    If Not SymbolCharacter(Value) Then ScanSource = Reject(Diagnostic, MalformedToken, InvalidCharacter, Start): Exit Function
                     Advance Source, Length, Position
                     Following = ByteAt(Source, Position.ByteOffset, Length)
                     If ((Value = 60 Or Value = 62 Or Value = 58) And Following = 61) Or (Value = 60 And Following = 62) Then Advance Source, Length, Position
@@ -651,16 +690,16 @@ NextPosition:
     Status = AddToken(Candidate, CandidateCount, Capacity, EndToken, Position, Position, Diagnostic)
     If Status = False Then ScanSource = False: Exit Function
     Status = ResizeTokens(Candidate, CandidateCount, True)
-    If Status = False Then ScanSource = Reject(Diagnostic, 5, 1, Position): Exit Function
+    If Status = False Then ScanSource = Reject(Diagnostic, StorageFailure, TokenStorage, Position): Exit Function
     Status = CopyTokens(Tokens, Candidate)
-    If Status = False Then ScanSource = Reject(Diagnostic, 5, 1, Position): Exit Function
+    If Status = False Then ScanSource = Reject(Diagnostic, StorageFailure, TokenStorage, Position): Exit Function
     Count = CandidateCount
     ScanSource = True
     Exit Function
 InvalidStorage:
     Count = 0
-    Diagnostic.Code = 6
-    Diagnostic.Reason = 1
+    Diagnostic.Code = InternalFailure
+    Diagnostic.Reason = PropagatedError
     Diagnostic.ByteOffset = Position.ByteOffset
     Diagnostic.Utf16Offset = Position.Utf16Offset
     Diagnostic.Line = Position.Line
@@ -748,7 +787,7 @@ Private Sub Advance(ByRef Source() As Byte, ByVal Length As Long, ByRef Position
     Dim Status As Boolean
     On Error GoTo InvalidStorage
     Status = Utf8.TrySequenceWidth(Source, Position.ByteOffset, Length, ByteWidth, Units)
-    If Status = False Then Err.Raise 5
+    If Status = False Then Err.Raise ErrorNumbers.InvalidProcedureCall
     Position.ByteOffset = Position.ByteOffset + ByteWidth
     Position.Utf16Offset = Position.Utf16Offset + Units
     Position.Column = Position.Column + Units
@@ -786,7 +825,7 @@ Private Function ValidateSource(ByRef Source() As Byte, ByVal Length As Long, By
     Initial.Column = 1
     Position = Initial
     If ThreadPrimitives.StopRequested() Then ValidateSource = Reject(Diagnostic, Cancelled, 0, Position): Exit Function
-    If Length = 2147483647 Then ValidateSource = Reject(Diagnostic, 4, 1, Initial): Exit Function
+    If Length = 2147483647 Then ValidateSource = Reject(Diagnostic, LimitExceeded, SourceTooLong, Initial): Exit Function
     If ByteAt(Source, 0, Length) = 239 And ByteAt(Source, 1, Length) = 187 And ByteAt(Source, 2, Length) = 191 Then Initial.ByteOffset = 3
     Position = Initial
     Do While Position.ByteOffset < Length
@@ -797,10 +836,10 @@ Private Function ValidateSource(ByRef Source() As Byte, ByVal Length As Long, By
         Work = Work + 1
         Value = ByteAt(Source, Position.ByteOffset, Length)
         Status = Utf8.TrySequenceWidth(Source, Position.ByteOffset, Length, ByteWidth, Units)
-        If Status = False Then ValidateSource = Reject(Diagnostic, 1, 1, Position): Exit Function
-        If Value = 127 Or (Value < 32 And Value <> 9 And Value <> 10 And Value <> 13) Then ValidateSource = Reject(Diagnostic, 1, 2, Position): Exit Function
+        If Status = False Then ValidateSource = Reject(Diagnostic, InvalidText, InvalidUtf8, Position): Exit Function
+        If Value = 127 Or (Value < 32 And Value <> 9 And Value <> 10 And Value <> 13) Then ValidateSource = Reject(Diagnostic, InvalidText, ControlCharacter, Position): Exit Function
         If Value = 13 Then
-            If ByteAt(Source, Position.ByteOffset + 1, Length) <> 10 Then ValidateSource = Reject(Diagnostic, 1, 3, Position): Exit Function
+            If ByteAt(Source, Position.ByteOffset + 1, Length) <> 10 Then ValidateSource = Reject(Diagnostic, InvalidText, LoneCarriageReturn, Position): Exit Function
         End If
         If Value = 13 Or Value = 10 Then
             AdvanceNewline Source, Length, Position
@@ -821,8 +860,8 @@ Private Function AddToken(ByRef Candidate() As SourceToken, ByRef Count As Long,
     Dim Status As Boolean
     Dim Token As SourceToken
     On Error GoTo InvalidStorage
-    If Count = 2147483647 Then AddToken = Reject(Diagnostic, 4, 3, Start): Exit Function
-    If Finish.Utf16Offset - Start.Utf16Offset > 4096 Then AddToken = Reject(Diagnostic, 4, 2, Start): Exit Function
+    If Count = 2147483647 Then AddToken = Reject(Diagnostic, LimitExceeded, TooManyTokens, Start): Exit Function
+    If Finish.Utf16Offset - Start.Utf16Offset > 4096 Then AddToken = Reject(Diagnostic, LimitExceeded, TokenTooLong, Start): Exit Function
     If Count = Capacity Then
         If Capacity = 0 Then
             Capacity = 32
@@ -833,7 +872,7 @@ Private Function AddToken(ByRef Candidate() As SourceToken, ByRef Count As Long,
         End If
 
         Status = ResizeTokens(Candidate, Capacity, True)
-        If Status = False Then AddToken = Reject(Diagnostic, 5, 1, Start): Exit Function
+        If Status = False Then AddToken = Reject(Diagnostic, StorageFailure, TokenStorage, Start): Exit Function
     End If
     Token.Kind = Kind
     Token.ByteStart = Start.ByteOffset

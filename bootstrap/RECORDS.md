@@ -1247,3 +1247,33 @@ The sandboxed invocation failed on registry access; the outside-sandbox build
 succeeded without a registry change. This proves the fixed IR bridge only.
 It does not parse UBE source or establish self-hosting. Tool versions are
 recorded, not yet packaged or enforced as release prerequisites.
+
+## Gates retired on 2026-11-30
+
+The owner approved retiring bootstrap gates that no longer ran and whose
+purpose is covered elsewhere. Each of them compiled its own fixed list of
+compiler and library modules through a probe program; the lists and
+expectations had fallen behind the sources, so the probes no longer compiled.
+What they protected is covered by `tests/self-hosting/check.ps1` (the seed and
+the compiler side by side, 1004 assertions), by
+`tests/self-hosting/rebuild-check.ps1`, and by the gates under
+`../compiler/tests`, `../runtime/tests` and `../std-lib/tests`.
+
+Removed folders: `counted-buffers`, `host-error-recovery`, `llvm-writing`,
+`module-parsing`, `native-backend-ube`, `native-context`, `native-intrinsics`,
+`native-lowering`, `native-planning`, `native-tool-arguments`, `native-values`.
+
+Removed scripts in folders that remain: `aggregate-storage/check.ps1` (its
+fixtures stay because `emission-scopes` uses them), `expression-binding/check.ps1`,
+`declaration-binding/append-check.ps1`, `resource-metadata/fault-check.ps1`,
+`semantic-storage/allocation-check.ps1`, with the probe files only they used.
+
+Consequence: `native-lowering/check.ps1` produced the lowered IR that three
+runtime gates take as input (`../runtime/tests/callnew/fault-check.ps1`,
+`../runtime/tests/resource-concurrency/check.ps1` and
+`../runtime/tests/array-declaration/check.ps1` with `-LoweredIR`). Those three
+have no producer now and need a new one before they can run.
+
+Earlier sections of this file and other documents still describe the removed
+gates as they were when they passed. The files are in the Git history before
+this date.

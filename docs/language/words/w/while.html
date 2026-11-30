@@ -18,13 +18,17 @@ Loop While condition
 
 While condition
     statements
-Wend</code></pre><dl><dt><code>condition</code></dt><dd>The Boolean expression controlling repetition; its position determines when it is tested. False ends the loop.</dd><dt><code>statements</code></dt><dd>The statements executed in this body.</dd></dl></section><section id="details"><h2>Details</h2><p>While repeats while its Boolean condition is True. After Do it tests before the body; after Loop it tests after the body, so the body runs at least once. The standalone While ... Wend form also tests before the body.</p><p>All three forms are supported. A failed condition skips the complete loop by default; an enabled handler receives control. Exit While leaves the nearest standalone While loop. Exit Do applies to Do loops.</p></section><section id="example"><h2>Example</h2><pre><code>Public Function Main() As Long
-    Dim Count As Long
-    Dim Total As Long
-    Count = 3
-    While Count &gt; 0
-        Total = Total + Count
-        Count = Count - 1
+Wend</code></pre><dl><dt><code>condition</code></dt><dd>The Boolean expression controlling repetition; its position determines when it is tested. False ends the loop.</dd><dt><code>statements</code></dt><dd>The statements executed in this body.</dd></dl></section><section id="details"><h2>Details</h2><p>While repeats while its Boolean condition is True. After Do it tests before the body; after Loop it tests after the body, so the body runs at least once. The standalone While ... Wend form also tests before the body.</p><p>All three forms are supported. A failed condition skips the complete loop by default; an enabled handler receives control. Exit While leaves the nearest standalone While loop. Exit Do applies to Do loops.</p></section><section id="example"><h2>Example</h2><p>While repeats its block for as long as the condition stays True. This loop finds the largest number that divides both 84 and 36.</p><pre><code data-example="main" data-result="12">Public Function Main() As Long
+    Dim First As Long
+    Dim Second As Long
+    Dim Remainder As Long
+    First = 84
+    Second = 36
+
+    While Second &lt;&gt; 0                   ' Tested before every pass.
+        Remainder = First Mod Second
+        First = Second
+        Second = Remainder
     Wend
-    Main = Total
-End Function</code></pre><p>Main returns 6: the sum of 3, 2 and 1.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../d/do.html">Do</a><a href="../l/loop.html">Loop</a><a href="../e/end.html">End</a><a href="../w/wend.html">Wend</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../w/wend.html" data-doc-path="language/words/w/wend.html">← Previous: Wend</a><a href="../w/width.html" data-doc-path="language/words/w/width.html">Next: Width →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+    Main = First
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 12. The pairs tested are 84 and 36, then 36 and 12, then 12 and 0, where the loop stops. <code>Do While ... Loop</code> is the same loop in its newer spelling.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../d/do.html">Do</a><a href="../l/loop.html">Loop</a><a href="../e/end.html">End</a><a href="../w/wend.html">Wend</a><a href="../m/mod.html">Mod</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../w/wend.html" data-doc-path="language/words/w/wend.html">← Previous: Wend</a><a href="../w/width.html" data-doc-path="language/words/w/width.html">Next: Width →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

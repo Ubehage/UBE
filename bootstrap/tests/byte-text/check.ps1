@@ -65,7 +65,7 @@ $nl=[Environment]::NewLine
 Write-Output "Artifacts retained: $artifacts"
 $core=Join-Path $PSScriptRoot '../../../std-lib/src/portable'
 $lines=@('UBE-Project 1','Name = "TextOutput"','Kind = "Library"')
-foreach($name in @('BufferPrimitives','FilePrimitives','FileBytes','ByteText','ByteTextProbe')){
+foreach($name in @('CharacterCodes','ErrorNumbers','FileFailures','FloatFormats','BufferPrimitives','FilePrimitives','FileBytes','ByteText','ByteTextProbe')){
  $source=Join-Path $core "$name.bas"
  if($name -eq 'ByteTextProbe'){$source=Join-Path $PSScriptRoot "$name.bas"}
  Copy-Item -LiteralPath $source -Destination (Join-Path $artifacts "$name.bas")

@@ -14,11 +14,15 @@ Public Function Main() As Long
 Failed:
     Main = Err.Number
     Err.Clear
-End Function</code></pre><h3>Read Err carefully</h3><p>Success does not clear Err, so an old error number does not prove that the latest operation failed. Err.Clear clears it; a new failure replaces the record. A failure inside an already active handler skips its statement without re-entering the handler.</p><aside class="callout"><strong>Note</strong><p>Additional Err members and Resume forms are not all implemented. See <a href="../language/words/r/resume.html">Resume</a> for the wider contract.</p></aside></section><section id="example"><h2>Example</h2><pre><code data-example="errors">Public Function Main() As Long
-    Dim Count As Long
-    Dim TextValue As String
-    TextValue = "not a number"
-    Count = 25
-    Count = TextValue
-    Main = Count
-End Function</code></pre><h3>Result</h3><p>The program returns <code>25</code>. Converting the text to Long fails, so the unfinished assignment is skipped. No zero is substituted for the failed conversion.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../language/words/p/private.html">Private</a><a href="../language/words/b/byval.html">ByVal</a><a href="../language/words/i/if.html">If</a><a href="../language/words/t/then.html">Then</a><a href="../language/words/o/on.html">On</a><a href="../language/words/e/error.html">Error</a><a href="../language/words/g/goto.html">GoTo</a><a href="../language/words/e/exit.html">Exit</a><a href="../language/words/p/public.html">Public</a><a href="../language/words/f/function.html">Function</a><a href="../language/words/a/as.html">As</a><a href="../language/words/l/long.html">Long</a><a href="../language/words/d/dim.html">Dim</a><a href="../language/words/s/string.html">String</a><a href="../language/words/e/end.html">End</a></div></section><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+End Function</code></pre><h3>Read Err carefully</h3><p>Success does not clear Err, so an old error number does not prove that the latest operation failed. Err.Clear clears it; a new failure replaces the record. A failure inside an already active handler skips its statement without re-entering the handler.</p><aside class="callout"><strong>Note</strong><p>Additional Err members and Resume forms are not all implemented. See <a href="../language/words/r/resume.html">Resume</a> for the wider contract.</p></aside></section><section id="example"><h2>Example</h2><p>A quantity arrives as text. When the text is not a number, the conversion fails and the variable keeps the value it already had.</p><pre><code data-example="main" data-result="1301">Public Function Main() As Long
+    Dim Typed As String
+    Dim Quantity As Long
+    Quantity = 1                        ' A sensible default.
+    Typed = "three"
+
+    ' Error 13 (Type mismatch). The assignment is skipped, and the
+    ' program carries on with the next statement.
+    Quantity = Typed
+
+    Main = Err.Number * 100 + Quantity
+End Function</code></pre><h3>Result</h3><p>The program returns 1301: error number 13, and a quantity that is still 1. No zero is substituted for the failed conversion. With <code>Typed</code> set to <code>"3"</code> the program returns 3.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../language/words/p/private.html">Private</a><a href="../language/words/b/byval.html">ByVal</a><a href="../language/words/i/if.html">If</a><a href="../language/words/t/then.html">Then</a><a href="../language/words/o/on.html">On</a><a href="../language/words/e/error.html">Error</a><a href="../language/words/g/goto.html">GoTo</a><a href="../language/words/e/exit.html">Exit</a><a href="../language/words/p/public.html">Public</a><a href="../language/words/f/function.html">Function</a><a href="../language/words/a/as.html">As</a><a href="../language/words/l/long.html">Long</a><a href="../language/words/d/dim.html">Dim</a><a href="../language/words/s/string.html">String</a><a href="../language/words/e/end.html">End</a></div></section><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

@@ -497,10 +497,10 @@ edge. Materialization proceeds only as deeply as the executed source accesses:
 ```ube
 Dim Root As NewData
 Root.Data.Property1 = 42
-Print Root.Data.Data.Property1
+Value = Root.Data.Data.Property1
 ```
 
-The first statement through `Data` materializes one descendant. The `Print`
+The first statement through `Data` materializes one descendant. The last
 statement materializes a second descendant. Code cannot distinguish an
 unmaterialized field from a materialized field containing its type's neutral
 value except through the ordinary effects of subsequently stored data.
@@ -1295,7 +1295,7 @@ UBE 1.0 binds object events through VB-style `WithEvents` fields:
 Private WithEvents Worker As WorkerClass
 
 Private Sub Worker_Progress(ByVal Percent As Long)
-    Print Percent
+    LastPercent = Percent
 End Sub
 ```
 

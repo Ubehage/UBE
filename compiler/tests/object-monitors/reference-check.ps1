@@ -45,7 +45,7 @@ foreach($level in @('0','2')){
   }
   [IO.File]::WriteAllText((Join-Path $evidence 'Main.bas'),$text,$utf)
   $project=Join-Path $evidence ($name+'.UBE')
-  [IO.File]::WriteAllText($project,"UBE-Project 1`r`nName = `"ObjectReferences`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nOptimization = `"$level`"`r`nSource = `"Gate.cls`"`r`nSource = `"Main.bas`"`r`n",$utf)
+  [IO.File]::WriteAllText($project,"UBE-Project 1`r`nName = `"ObjectReferences`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nDebugInformation = `"None`"`r`nOptimization = `"$level`"`r`nSource = `"Gate.cls`"`r`nSource = `"Main.bas`"`r`n",$utf)
   $exe=Join-Path $evidence ($name+'.exe')
   $built=Run $CompilerExe @('--build',$project,$exe,'--clang',$Clang) ($name+'-build') 0
   if($built -notmatch '(?m)^BUILD OK\r?$'){throw "Missing build success: $name"}

@@ -8,13 +8,19 @@
 
     <p class="lede">Passes a reference to the caller's value so the procedure can change that value.</p>
     <h2>Syntax</h2>
-<pre><code>Sub name(ByRef parameter As type)</code></pre><dl><dt><code>name</code></dt><dd>The procedure name.</dd><dt><code>parameter</code></dt><dd>The parameter name used inside the procedure.</dd><dt><code>type</code></dt><dd>The exact declared type required for direct caller storage.</dd></dl></section><section id="details"><h2>Details</h2><p>Direct ByRef arguments must be writable storage of exactly the declared parameter type. Assignments update that caller storage. ByRef is the default when neither modifier is written. An extra pair of parentheses around one actual argument requests a converted temporary; writes to that temporary are discarded after the call.</p></section><section id="example"><h2>Example</h2><pre><code>Private Sub AddOne(ByRef Value As Long)
-    Value = Value + 1
+<pre><code>Sub name(ByRef parameter As type)</code></pre><dl><dt><code>name</code></dt><dd>The procedure name.</dd><dt><code>parameter</code></dt><dd>The parameter name used inside the procedure.</dd><dt><code>type</code></dt><dd>The exact declared type required for direct caller storage.</dd></dl></section><section id="details"><h2>Details</h2><p>Direct ByRef arguments must be writable storage of exactly the declared parameter type. Assignments update that caller storage. ByRef is the default when neither modifier is written. An extra pair of parentheses around one actual argument requests a converted temporary; writes to that temporary are discarded after the call.</p></section><section id="example"><h2>Example</h2><p>A ByRef parameter is another name for the caller's variable, so a procedure can hand back more than one result.</p><pre><code data-example="main" data-result="38">' Exchanges the values of two variables that belong to the caller.
+Private Sub Swap(ByRef First As Long, ByRef Second As Long)
+    Dim Spare As Long
+    Spare = First
+    First = Second
+    Second = Spare
 End Sub
 
 Public Function Main() As Long
-    Dim Count As Long
-    Count = 4
-    Call AddOne(Count)
-    Main = Count
-End Function</code></pre><p>Main returns 5 because AddOne changes Count through its ByRef parameter.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/private.html">Private</a><a href="../s/sub.html">Sub</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../e/end.html">End</a><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../d/dim.html">Dim</a><a href="../c/call.html">Call</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../b/boolean.html" data-doc-path="language/words/b/boolean.html">← Previous: Boolean</a><a href="../b/byte.html" data-doc-path="language/words/b/byte.html">Next: Byte →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+    Dim Low As Long
+    Dim High As Long
+    Low = 8
+    High = 3
+    If Low &gt; High Then Swap Low, High   ' Low and High themselves change places.
+    Main = Low * 10 + High
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 38: after the call <code>Low</code> is 3 and <code>High</code> is 8. With ByVal parameters <code>Swap</code> would only exchange its own copies and the result would be 83.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/private.html">Private</a><a href="../s/sub.html">Sub</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../e/end.html">End</a><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../d/dim.html">Dim</a><a href="../c/call.html">Call</a><a href="../i/if.html">If</a><a href="../t/then.html">Then</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../b/boolean.html" data-doc-path="language/words/b/boolean.html">← Previous: Boolean</a><a href="../b/byte.html" data-doc-path="language/words/b/byte.html">Next: Byte →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

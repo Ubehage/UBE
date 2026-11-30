@@ -1,6 +1,29 @@
 UBE SOURCE 1 MODULE
 Attribute UBE_Name = "NativePlanning"
 ' Plans bounded native storage and initialization from matching facts privately validated by the emitter.
+
+' Reasons this module reports. The codes are DeclarationBinder's; the numbers are part of the
+' compiler's output and tests assert them, so do not renumber them.
+
+' Reasons reported with DeclarationBinder.LimitExceeded: a size or work limit was exceeded.
+Private Const FrameTooLarge As Long = 50
+Private Const TooManyParameters As Long = 51
+Private Const DependencyWorkLimit As Long = 52
+Private Const DependencyGraphTooLarge As Long = 53
+Private Const ModuleStorageTooLarge As Long = 54
+Private Const PlanningWorkLimit As Long = 55
+Private Const TextOutsideStatement As Long = 55
+
+' Reasons reported with DeclarationBinder.OutOfStorage: planning storage could not be allocated; Err keeps its number.
+Private Const PlanStorage As Long = 1
+
+' Reasons reported with DeclarationBinder.Unsupported: the source uses a feature the compiler does not support yet.
+Private Const LifecycleProcedure As Long = 50
+Private Const RaiseInEntryProcedure As Long = 51
+Private Const InitializerCycle As Long = 52
+
+' Reasons reported with DeclarationBinder.InvalidFacts: the facts handed over by an earlier stage are inconsistent.
+Private Const InvalidPlanningInput As Long = 50
 Public Type NativeSymbolPlan
     IsReachable As Boolean
     ContextOffset As Long
@@ -122,7 +145,7 @@ Private Function PlanReachability(ByRef N() As SourceParser.SyntaxNode, ByRef M(
     PlanReachability = True
     Exit Function
 Failed:
-    PlanReachability = Reject(N, M, C, D, 0, 7, 1)
+    PlanReachability = Reject(N, M, C, D, 0, DeclarationBinder.OutOfStorage, PlanStorage)
 End Function
 
 ' Allocates bounded numeric indexes and dependency traversal workspaces.
@@ -187,7 +210,7 @@ End Function
 ' Reserves heap-frame capacity with checked indexing; controls are already charged.
 Private Function AddCells(ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef Plans() As NativeSymbolPlan, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Scope As Long, ByVal Cells As Long, ByVal Node As Long) As Boolean
     On Error GoTo Failed
-    If Cells < 0 Or Cells > 2147483647 - Plans(Scope - 1).FrameCells Then AddCells = Reject(N, M, C, D, Node, 6, 50): Exit Function
+    If Cells < 0 Or Cells > 2147483647 - Plans(Scope - 1).FrameCells Then AddCells = Reject(N, M, C, D, Node, DeclarationBinder.LimitExceeded, FrameTooLarge): Exit Function
     Plans(Scope - 1).FrameCells = Plans(Scope - 1).FrameCells + Cells
     AddCells = True
     Exit Function
@@ -233,8 +256,8 @@ Private Function PlanSymbols(ByRef B() As Byte, ByRef T() As SourceScanner.Sourc
         Kind = A(Index).Kind
         Node = A(Index).DeclarationNode
         If Kind = SourceParser.SubNode Or Kind = SourceParser.FunctionNode Then
-            If SyntaxTokens.IsLifecycleName(B, T, C.TokenCount, A(Index).NameToken, False) Then PlanSymbols = Reject(N, M, C, D, Node, 8, 50): Exit Function
-            If A(Index).ParameterCount > 64 Then PlanSymbols = Reject(N, M, C, D, Node, 6, 51): Exit Function
+            If SyntaxTokens.IsLifecycleName(B, T, C.TokenCount, A(Index).NameToken, False) Then PlanSymbols = Reject(N, M, C, D, Node, DeclarationBinder.Unsupported, LifecycleProcedure): Exit Function
+            If A(Index).ParameterCount > 64 Then PlanSymbols = Reject(N, M, C, D, Node, DeclarationBinder.LimitExceeded, TooManyParameters): Exit Function
         ElseIf Kind = SourceParser.VariableNode Or Kind = SourceParser.ParameterNode Or Kind = DeclarationBinder.ResultSymbol Then
             Scope = A(Index).ScopeSymbol
             Cells = L(Node - 1).StorageCells
@@ -242,7 +265,7 @@ Private Function PlanSymbols(ByRef B() As Byte, ByRef T() As SourceScanner.Sourc
                 ' Instance fields belong to the managed object payload, never an invocation frame.
             ElseIf A(Scope - 1).Kind = SourceParser.ModuleNode Then
                 If Not Plans(Index).IsReachable Then GoTo NextSymbol
-                If Cells < 1 Or Cells > 65536 - ContextCells Then PlanSymbols = Reject(N, M, C, D, Node, 6, 54): Exit Function
+                If Cells < 1 Or Cells > 65536 - ContextCells Then PlanSymbols = Reject(N, M, C, D, Node, DeclarationBinder.LimitExceeded, ModuleStorageTooLarge): Exit Function
                 Plans(Index).ContextOffset = ContextCells
                 ContextCells = ContextCells + Cells
             Else
@@ -288,7 +311,7 @@ Private Function PlanTextSlots(ByRef N() As SourceParser.SyntaxNode, ByRef M() A
         If ManagedLayouts.NeedsTextSlot(N, E, Node) Then
             Scope = E(Node - 1).ScopeSymbol
             Statement = ManagedLayouts.StatementOf(N, Node)
-            If Statement = 0 Then PlanTextSlots = Reject(N, M, C, D, Node, 6, 55): Exit Function
+            If Statement = 0 Then PlanTextSlots = Reject(N, M, C, D, Node, DeclarationBinder.LimitExceeded, TextOutsideStatement): Exit Function
             StatementText(Statement - 1) = StatementText(Statement - 1) + 1
             If StatementText(Statement - 1) > Plans(Scope - 1).TextSlotCount Then
                 Cells = 2
@@ -430,7 +453,7 @@ Private Function PlanNodes(ByRef N() As SourceParser.SyntaxNode, ByRef M() As Pr
             Parent = N(Statement - 1).Parent
             Do While Parent <> 0
                 If Not DeclarationBinder.ContinueBinding(Cancellation) Then PlanNodes = Reject(N, M, C, D, 0, SourceScanner.Cancelled, 0): Exit Function
-                If Work >= 10000000 Then PlanNodes = Reject(N, M, C, D, Node, 6, 55): Exit Function
+                If Work >= 10000000 Then PlanNodes = Reject(N, M, C, D, Node, DeclarationBinder.LimitExceeded, PlanningWorkLimit): Exit Function
                 Work = Work + 1
                 Kind = N(Parent - 1).Kind
                 If Kind = SourceParser.BodyNode Or Kind = SourceParser.ThenNode Or Kind = SourceParser.ElseNode Or Kind = SourceParser.ModuleNode Then Exit Do
@@ -447,7 +470,7 @@ Private Function PlanNodes(ByRef N() As SourceParser.SyntaxNode, ByRef M() As Pr
             End If
         End If
         Kind = N(Node - 1).Kind
-        If IsExecutable And Kind = SourceParser.CallNode And Scope = EntrySymbol And E(Node - 1).TrustedRole = 2 Then PlanNodes = Reject(N, M, C, D, Node, 8, 51): Exit Function
+        If IsExecutable And Kind = SourceParser.CallNode And Scope = EntrySymbol And E(Node - 1).TrustedRole = 2 Then PlanNodes = Reject(N, M, C, D, Node, DeclarationBinder.Unsupported, RaiseInEntryProcedure): Exit Function
         Node = Node + 1
     Loop
     PlanNodes = True
@@ -488,7 +511,7 @@ Private Function InitializerDependencies(ByRef N() As SourceParser.SyntaxNode, B
     Dim Other As Long
     Dim MatrixCells As Long
     On Error GoTo Failed
-    If SymbolCount > 2147483647 - C.NodeCount Then InitializerDependencies = Reject(N, M, C, D, 0, 6, 53): Exit Function
+    If SymbolCount > 2147483647 - C.NodeCount Then InitializerDependencies = Reject(N, M, C, D, 0, DeclarationBinder.LimitExceeded, DependencyGraphTooLarge): Exit Function
     Capacity = C.NodeCount + SymbolCount
     If Not ResizeNumbers(Stack, Capacity, False) Then GoTo Failed
     If Not ResizeNumbers(Seen, SymbolCount, False) Then GoTo Failed
@@ -496,7 +519,7 @@ Private Function InitializerDependencies(ByRef N() As SourceParser.SyntaxNode, B
     Do While Index < C.ModuleCount
         If Not DeclarationBinder.ContinueBinding(Cancellation) Then InitializerDependencies = Reject(N, M, C, D, 0, SourceScanner.Cancelled, 0): Exit Function
         Bases(Index) = MatrixCells
-        If C.ModuleCount > 2147483647 - MatrixCells Then InitializerDependencies = Reject(N, M, C, D, 0, 6, 53): Exit Function
+        If C.ModuleCount > 2147483647 - MatrixCells Then InitializerDependencies = Reject(N, M, C, D, 0, DeclarationBinder.LimitExceeded, DependencyGraphTooLarge): Exit Function
         MatrixCells = MatrixCells + C.ModuleCount
         Index = Index + 1
     Loop
@@ -510,7 +533,7 @@ Private Function InitializerDependencies(ByRef N() As SourceParser.SyntaxNode, B
             If N(Node - 1).Kind = SourceParser.VariableNode Then
                 Child = ExpressionBinder.InitializerNode(N, Node)
                 If Child <> 0 Then
-                    If Not PushNode(Stack, Count, Capacity, Child) Then InitializerDependencies = Reject(N, M, C, D, Node, 6, 53): Exit Function
+                    If Not PushNode(Stack, Count, Capacity, Child) Then InitializerDependencies = Reject(N, M, C, D, Node, DeclarationBinder.LimitExceeded, DependencyGraphTooLarge): Exit Function
                 End If
             End If
             Node = N(Node - 1).NextSibling
@@ -519,7 +542,7 @@ Private Function InitializerDependencies(ByRef N() As SourceParser.SyntaxNode, B
             If Not DeclarationBinder.ContinueBinding(Cancellation) Then InitializerDependencies = Reject(N, M, C, D, 0, SourceScanner.Cancelled, 0): Exit Function
             Count = Count - 1
             Node = Stack(Count)
-            If Work >= 10000000 Then InitializerDependencies = Reject(N, M, C, D, Node, 6, 52): Exit Function
+            If Work >= 10000000 Then InitializerDependencies = Reject(N, M, C, D, Node, DeclarationBinder.LimitExceeded, DependencyWorkLimit): Exit Function
             Work = Work + 1
             Symbol = E(Node - 1).SymbolIndex
             If Symbol <> 0 Then
@@ -535,7 +558,7 @@ Private Function InitializerDependencies(ByRef N() As SourceParser.SyntaxNode, B
                         Do While Child <> 0
                             If Not DeclarationBinder.ContinueBinding(Cancellation) Then InitializerDependencies = Reject(N, M, C, D, 0, SourceScanner.Cancelled, 0): Exit Function
                             If N(Child - 1).Kind = SourceParser.BodyNode Then
-                                If Not PushNode(Stack, Count, Capacity, Child) Then InitializerDependencies = Reject(N, M, C, D, Node, 6, 53): Exit Function
+                                If Not PushNode(Stack, Count, Capacity, Child) Then InitializerDependencies = Reject(N, M, C, D, Node, DeclarationBinder.LimitExceeded, DependencyGraphTooLarge): Exit Function
                             End If
                             Child = N(Child - 1).NextSibling
                         Loop
@@ -543,7 +566,7 @@ Private Function InitializerDependencies(ByRef N() As SourceParser.SyntaxNode, B
                 End If
                 If Target >= 0 Then
                     If Target = Origin Then
-                        If A(E(Node - 1).ScopeSymbol - 1).ModuleIndex <> Origin Then InitializerDependencies = Reject(N, M, C, D, Node, 8, 52): Exit Function
+                        If A(E(Node - 1).ScopeSymbol - 1).ModuleIndex <> Origin Then InitializerDependencies = Reject(N, M, C, D, Node, DeclarationBinder.Unsupported, InitializerCycle): Exit Function
                     Else
                         Dependencies(Bases(Origin) + Target) = 1
                     End If
@@ -552,7 +575,7 @@ Private Function InitializerDependencies(ByRef N() As SourceParser.SyntaxNode, B
             Child = N(Node - 1).FirstChild
             Do While Child <> 0
                 If Not DeclarationBinder.ContinueBinding(Cancellation) Then InitializerDependencies = Reject(N, M, C, D, 0, SourceScanner.Cancelled, 0): Exit Function
-                If Not PushNode(Stack, Count, Capacity, Child) Then InitializerDependencies = Reject(N, M, C, D, Node, 6, 53): Exit Function
+                If Not PushNode(Stack, Count, Capacity, Child) Then InitializerDependencies = Reject(N, M, C, D, Node, DeclarationBinder.LimitExceeded, DependencyGraphTooLarge): Exit Function
                 Child = N(Child - 1).NextSibling
             Loop
         Loop
@@ -578,7 +601,7 @@ Private Function InitializerDependencies(ByRef N() As SourceParser.SyntaxNode, B
     Index = 0
     Do While Index < C.ModuleCount
         If Not DeclarationBinder.ContinueBinding(Cancellation) Then InitializerDependencies = Reject(N, M, C, D, 0, SourceScanner.Cancelled, 0): Exit Function
-        If Dependencies(Bases(Index) + Index) <> 0 Then InitializerDependencies = Reject(N, M, C, D, M(Index).RootNode, 8, 52): Exit Function
+        If Dependencies(Bases(Index) + Index) <> 0 Then InitializerDependencies = Reject(N, M, C, D, M(Index).RootNode, DeclarationBinder.Unsupported, InitializerCycle): Exit Function
         Index = Index + 1
     Loop
     InitializerDependencies = True
@@ -604,7 +627,7 @@ Public Function TryPlanNative(ByRef B() As Byte, ByRef T() As SourceScanner.Sour
     Summary.ContextCells = 0
     Summary.EntrySymbol = 0
     Diagnostic.Code = 0
-    If SymbolCount < 1 Or C.NodeCount < 1 Or C.ModuleCount < 1 Or EntrySymbol < 0 Or EntrySymbol > SymbolCount Then TryPlanNative = Reject(N, M, C, Diagnostic, 0, 9, 50): Exit Function
+    If SymbolCount < 1 Or C.NodeCount < 1 Or C.ModuleCount < 1 Or EntrySymbol < 0 Or EntrySymbol > SymbolCount Then TryPlanNative = Reject(N, M, C, Diagnostic, 0, DeclarationBinder.InvalidFacts, InvalidPlanningInput): Exit Function
     If Not ResizePlans(Plans, SymbolCount, False) Then GoTo StorageFailure
     If Not PlanReachability(N, M, C, A, SymbolCount, E, Roles, Support, Plans, Diagnostic) Then GoTo StorageFailure
     ' Only reached managed expressions require precise roots, including implicit text conversions.
@@ -666,8 +689,8 @@ StorageFailure:
     Summary.ContextCells = 0
     Summary.EntrySymbol = 0
     If Diagnostic.Code <> 0 Then Exit Function
-    Diagnostic.Code = 7
-    Diagnostic.Reason = 1
+    Diagnostic.Code = DeclarationBinder.OutOfStorage
+    Diagnostic.Reason = PlanStorage
     Diagnostic.ModuleIndex = -1
     Diagnostic.Node = 0
     Diagnostic.TokenIndex = -1

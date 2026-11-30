@@ -12,8 +12,12 @@
     <p>The initializer must be a constant expression. A constant requires an explicit <code>As</code> type.</p>
 
 
-  </section><section id="example"><h2>Example</h2><pre><code>Private Const Answer As Long = 42
+  </section><section id="example"><h2>Example</h2><p>Named constants turn a duration into seconds without unexplained numbers in the calculation.</p><pre><code data-example="main" data-result="8100">Private Const SecondsPerMinute As Long = 60
+Private Const SecondsPerHour As Long = SecondsPerMinute * 60    ' Built from another constant.
 
 Public Function Main() As Long
-    Main = Answer
-End Function</code></pre><p>Main returns 42.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/private.html">Private</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../e/end.html">End</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../c/compare.html" data-doc-path="language/words/c/compare.html">← Previous: Compare</a><a href="../c/control.html" data-doc-path="language/words/c/control.html">Next: CONTROL →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+    Const Hours As Long = 2             ' Known only inside this procedure.
+    Dim Minutes As Long
+    Minutes = 15
+    Main = Hours * SecondsPerHour + Minutes * SecondsPerMinute
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 8100, the seconds in 2 hours 15 minutes. A constant cannot be assigned to; changing its declaration updates every place that uses it.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/private.html">Private</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../e/end.html">End</a><a href="../d/dim.html">Dim</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../c/compare.html" data-doc-path="language/words/c/compare.html">← Previous: Compare</a><a href="../c/control.html" data-doc-path="language/words/c/control.html">Next: CONTROL →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

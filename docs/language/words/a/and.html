@@ -8,8 +8,18 @@
 
     <p class="lede">Combines two logical expressions. The result is true only when both expressions are true.</p>
     <h2>Syntax</h2>
-<pre><code>leftExpression And rightExpression</code></pre><dl><dt><code>leftExpression</code></dt><dd>The left operand, evaluated before the right operand.</dd><dt><code>rightExpression</code></dt><dd>The right operand of the operation.</dd></dl></section><section id="details"><h2>Details</h2><p>Both operands are evaluated. Boolean operands produce True only when both are True; integral operands perform bitwise AND in their common integer type. Use AndAlso when the right operand must be skipped after a False left operand.</p></section><section id="example"><h2>Example</h2><pre><code>Public Function Main() As Long
-    Dim Ready As Boolean
-    Ready = True And (2 &lt; 3)
-    If Ready Then Main = 1
-End Function</code></pre><p>Both operands are True, so Main returns 1.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../b/boolean.html">Boolean</a><a href="../t/true.html">True</a><a href="../i/if.html">If</a><a href="../t/then.html">Then</a><a href="../e/end.html">End</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../a/alias.html" data-doc-path="language/words/a/alias.html">← Previous: Alias</a><a href="../a/andalso.html" data-doc-path="language/words/a/andalso.html">Next: AndAlso →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+<pre><code>leftExpression And rightExpression</code></pre><dl><dt><code>leftExpression</code></dt><dd>The left operand, evaluated before the right operand.</dd><dt><code>rightExpression</code></dt><dd>The right operand of the operation.</dd></dl></section><section id="details"><h2>Details</h2><p>Both operands are evaluated. Boolean operands produce True only when both are True; integral operands perform bitwise AND in their common integer type. Use AndAlso when the right operand must be skipped after a False left operand.</p></section><section id="example"><h2>Example</h2><p>A fairground ride accepts a rider who is both tall enough and old enough.</p><pre><code data-example="main" data-result="9">Public Function Main() As Long
+    Dim HeightCm As Long
+    Dim Age As Long
+    Dim MayRide As Boolean
+    HeightCm = 142
+    Age = 9
+
+    ' And is True only when both comparisons are True.
+    MayRide = (HeightCm &gt;= 130) And (Age &gt;= 8)
+    If MayRide Then Main = 1
+
+    ' With whole numbers, And keeps the bits that are set in both operands.
+    ' 12 is binary 1100 and 10 is binary 1010, which leaves 1000: the value 8.
+    Main = Main + (12 And 10)
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 9: 1 because the rider passes both tests, plus 8 from the bitwise And. Change <code>Age</code> to 7 and the result is 8. And always evaluates both operands, even when the first is already False.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../b/boolean.html">Boolean</a><a href="../t/true.html">True</a><a href="../i/if.html">If</a><a href="../t/then.html">Then</a><a href="../e/end.html">End</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../a/alias.html" data-doc-path="language/words/a/alias.html">← Previous: Alias</a><a href="../a/andalso.html" data-doc-path="language/words/a/andalso.html">Next: AndAlso →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

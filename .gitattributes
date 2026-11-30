@@ -17,3 +17,4 @@ bootstrap/src/*.bas text eol=crlf
 compiler/llvm/templates.bin binary
 compiler/llvm/windows-runtime.ll -text whitespace=cr-at-eol
 compiler/src/LLVMTemplates.bas text eol=crlf
+compiler/src/CompilerText.bas text eol=crlf

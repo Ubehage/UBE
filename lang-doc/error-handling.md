@@ -34,7 +34,7 @@ For example, using a parameter name that is not a reserved word:
 ```vb
 Function Foo(ByVal Value As Long) As Long
     Err.Raise 5
-    Print "You will never see this."
+    Foo = Value    ' Never runs.
 End Function
 ```
 
@@ -61,11 +61,11 @@ For a call whose failure depends on runtime input:
 ```vb
 Count = 25
 Count = ReadCount(InputText) + 10
-Print Count
+Report Count
 ```
 
 If ReadCount fails and no label handler is enabled, Count remains 25, the
-addition is not performed, and Print executes. No neutral zero is substituted
+addition is not performed, and the Report call executes. No neutral zero is substituted
 to make Count become 10. The new error remains available through Err.
 
 Recoverable language-operation failures, including checked conversion and

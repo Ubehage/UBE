@@ -13,9 +13,15 @@ Public Const | Type | Enum | Event | Sub | Function | Property | Declare declara
     <p>Public does not bypass project or package boundaries.</p>
 
 
-  </section><section id="example"><h2>Example</h2><pre><code>Public Counter As Long
+  </section><section id="example"><h2>Example</h2><p>Public members are the part of a module that the rest of the project may use.</p><pre><code data-example="main" data-result="42">Public Const WinningScore As Long = 40  ' Any module may read this.
+Public Score As Long                    ' Any module may read and change this.
+
+Public Sub AddPoints(ByVal Points As Long)
+    Score = Score + Points
+End Sub
 
 Public Function Main() As Long
-    Counter = 7
-    Main = Counter
-End Function</code></pre><p>Main returns 7. Counter is visible to permitted callers outside its module.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../f/function.html">Function</a><a href="../e/end.html">End</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../p/property.html" data-doc-path="language/words/p/property.html">← Previous: Property</a><a href="../p/put.html" data-doc-path="language/words/p/put.html">Next: Put →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+    AddPoints 30
+    AddPoints 12
+    If Score &gt;= WinningScore Then Main = Score
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 42. Code in another module of the project can call <code>AddPoints</code> and read <code>Score</code> in the same way. Prefer a Public procedure to a Public variable when changes should be checked.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../f/function.html">Function</a><a href="../e/end.html">End</a><a href="../c/const.html">Const</a><a href="../s/sub.html">Sub</a><a href="../b/byval.html">ByVal</a><a href="../i/if.html">If</a><a href="../t/then.html">Then</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../p/property.html" data-doc-path="language/words/p/property.html">← Previous: Property</a><a href="../p/put.html" data-doc-path="language/words/p/put.html">Next: Put →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

@@ -7,4 +7,19 @@
 <h2>Syntax</h2><pre><code>For Each item In collection
     statements
 Next [item]</code></pre><dl><dt><code>item</code></dt><dd>The assignable loop variable receiving the next element.</dd><dt><code>collection</code></dt><dd>The array or collection whose elements are visited.</dd><dt><code>statements</code></dt><dd>The statements executed in this body.</dd></dl></section><section id="details"><h2>Details</h2><p><code>In</code> is used in <code>For Each</code> statements.</p>
-</section><section id="example"><h2>Example</h2><p>See the working array example under <a href="../e/each.html#example">Each</a>. The loop variable is a Variant. Collection enumeration is not yet implemented.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../f/for.html">For</a><a href="../e/each.html">Each</a><a href="../n/next.html">Next</a><a href="../s/step.html">Step</a><a href="../t/to.html">To</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="implements.html" data-doc-path="language/words/i/implements.html">← Previous: Implements</a><a href="inline.html" data-doc-path="language/words/i/inline.html">Next: Inline →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+</section><section id="example"><h2>Example</h2><p>In names the array that For Each walks through. This loop counts the long names in a list.</p><pre><code data-example="main" data-result="2">Public Function Main() As Long
+    Dim Planets(1 To 4) As String
+    Dim Planet As Variant
+    Dim Current As String
+    Dim LongNames As Long
+    Planets(1) = "Mercury"
+    Planets(2) = "Venus"
+    Planets(3) = "Earth"
+    Planets(4) = "Jupiter"
+
+    For Each Planet In Planets
+        Current = Planet
+        If Text.Length(Current) &gt; 5 Then LongNames = LongNames + 1
+    Next Planet
+    Main = LongNames
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 2: Mercury and Jupiter have more than five characters. Collection enumeration is not yet implemented; In currently accepts a one-dimensional array.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../f/for.html">For</a><a href="../e/each.html">Each</a><a href="../n/next.html">Next</a><a href="../s/step.html">Step</a><a href="../t/to.html">To</a><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../s/string.html">String</a><a href="../v/variant.html">Variant</a><a href="if.html">If</a><a href="../../../library/text.html">Text library</a><a href="../t/then.html">Then</a><a href="../e/end.html">End</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="implements.html" data-doc-path="language/words/i/implements.html">← Previous: Implements</a><a href="inline.html" data-doc-path="language/words/i/inline.html">Next: Inline →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

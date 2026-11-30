@@ -155,7 +155,7 @@ function Read-Procedures([string]$Manifest) {
 
 # Compiles unchanged storage policy and probes through the real source compiler.
 $coreDirectory = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../../std-lib/src/portable'))
-$manifest = Copy-Fixtures 'storage library' @((Join-Path $coreDirectory 'BufferPrimitives.bas'),(Join-Path $coreDirectory 'FilePrimitives.bas'),(Join-Path $coreDirectory 'FileBytes.bas'),(Join-Path $PSScriptRoot 'StorageProbe.bas')) '0' 'Library'
+$manifest = Copy-Fixtures 'storage library' @((Join-Path $coreDirectory 'CharacterCodes.bas'),(Join-Path $coreDirectory 'ErrorNumbers.bas'),(Join-Path $coreDirectory 'FileFailures.bas'),(Join-Path $coreDirectory 'FloatFormats.bas'),(Join-Path $coreDirectory 'BufferPrimitives.bas'),(Join-Path $coreDirectory 'FilePrimitives.bas'),(Join-Path $coreDirectory 'FileBytes.bas'),(Join-Path $PSScriptRoot 'StorageProbe.bas')) '0' 'Library'
 $procedures = Read-Procedures $manifest
 $ir = Join-Path $artifacts 'storage.ll'
 $null = Invoke-Compiler @('--emit-llvm',$manifest,$ir) 'EMIT OK'

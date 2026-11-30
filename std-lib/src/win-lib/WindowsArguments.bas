@@ -2,6 +2,9 @@ UBE SOURCE 1 MODULE
 Attribute UBE_Name = "WindowsArguments"
 ' Encodes counted arguments for Windows child-process command lines without shell interpretation.
 
+' The longest command line, or one encoded argument, in bytes.
+Private Const MaximumCommandLineBytes As Long = 131072
+
 ' Appends one quoted argument atomically; the caller supplies any separating space.
 Public Function TryAppendQuotedArgument(ByRef Source() As Byte, ByVal Start As Long, ByVal Count As Long, ByRef Destination() As Byte, ByRef Used As Long) As Boolean
     Dim Scratch() As Byte
@@ -14,40 +17,40 @@ Public Function TryAppendQuotedArgument(ByRef Source() As Byte, ByVal Start As L
     Dim Value As Byte
     On Error GoTo Failed
     Capacity = BufferPrimitives.ByteStorageLength(Source)
-    If Start < 0 Or Count < 0 Or Used < 0 Then TryAppendQuotedArgument = FilePrimitives.SetError(5): Exit Function
-    If Start > Capacity Then TryAppendQuotedArgument = FilePrimitives.SetError(9): Exit Function
-    If Count > Capacity - Start Then TryAppendQuotedArgument = FilePrimitives.SetError(9): Exit Function
+    If Start < 0 Or Count < 0 Or Used < 0 Then TryAppendQuotedArgument = FilePrimitives.SetError(ErrorNumbers.InvalidProcedureCall): Exit Function
+    If Start > Capacity Then TryAppendQuotedArgument = FilePrimitives.SetError(ErrorNumbers.SubscriptOutOfRange): Exit Function
+    If Count > Capacity - Start Then TryAppendQuotedArgument = FilePrimitives.SetError(ErrorNumbers.SubscriptOutOfRange): Exit Function
     Capacity = BufferPrimitives.ByteStorageLength(Destination)
-    If Used > Capacity Then TryAppendQuotedArgument = FilePrimitives.SetError(9): Exit Function
+    If Used > Capacity Then TryAppendQuotedArgument = FilePrimitives.SetError(ErrorNumbers.SubscriptOutOfRange): Exit Function
     Needed = 2
     Do While Index < Count
         Value = Source(Start + Index)
-        If Value = 0 Then TryAppendQuotedArgument = FilePrimitives.SetError(5): Exit Function
-        If Value = 92 Then
+        If Value = 0 Then TryAppendQuotedArgument = FilePrimitives.SetError(ErrorNumbers.InvalidProcedureCall): Exit Function
+        If Value = CharacterCodes.Backslash Then
             Slashes = Slashes + 1
         Else
             Needed = Needed + Slashes + 1
-            If Value = 34 Then Needed = Needed + Slashes + 1
+            If Value = CharacterCodes.Quote Then Needed = Needed + Slashes + 1
             Slashes = 0
         End If
         Index = Index + 1
     Loop
     Needed = Needed + Slashes + Slashes
-    If Needed > 131072 Or Needed > Capacity - Used Then TryAppendQuotedArgument = FilePrimitives.SetError(9): Exit Function
+    If Needed > MaximumCommandLineBytes Or Needed > Capacity - Used Then TryAppendQuotedArgument = FilePrimitives.SetError(ErrorNumbers.SubscriptOutOfRange): Exit Function
     If Not BufferPrimitives.TryResizeBytes(Scratch, Needed, False) Then Exit Function
-    Scratch(0) = 34
+    Scratch(0) = CharacterCodes.Quote
     Position = 1
     Index = 0
     Slashes = 0
     Do While Index < Count
         Value = Source(Start + Index)
-        If Value = 92 Then
+        If Value = CharacterCodes.Backslash Then
             Slashes = Slashes + 1
         Else
             Copies = Slashes
-            If Value = 34 Then Copies = Slashes + Slashes + 1
+            If Value = CharacterCodes.Quote Then Copies = Slashes + Slashes + 1
             Do While Copies > 0
-                Scratch(Position) = 92
+                Scratch(Position) = CharacterCodes.Backslash
                 Position = Position + 1
                 Copies = Copies - 1
             Loop
@@ -59,11 +62,11 @@ Public Function TryAppendQuotedArgument(ByRef Source() As Byte, ByVal Start As L
     Loop
     Copies = Slashes + Slashes
     Do While Copies > 0
-        Scratch(Position) = 92
+        Scratch(Position) = CharacterCodes.Backslash
         Position = Position + 1
         Copies = Copies - 1
     Loop
-    Scratch(Position) = 34
+    Scratch(Position) = CharacterCodes.Quote
     If Not BufferPrimitives.CopyByteRange(Scratch, 0, Destination, Used, Needed) Then Exit Function
     Used = Used + Needed
     TryAppendQuotedArgument = True
@@ -88,28 +91,28 @@ Public Function TryReadArgument(ByRef CommandLine() As Byte, ByVal Requested As 
     Dim Value As Byte
     On Error GoTo Failed
     Length = BufferPrimitives.ByteStorageLength(CommandLine)
-    If Requested < 0 Or Length < 1 Or Length > 131072 Then TryReadArgument = FilePrimitives.SetError(5): Exit Function
+    If Requested < 0 Or Length < 1 Or Length > MaximumCommandLineBytes Then TryReadArgument = FilePrimitives.SetError(ErrorNumbers.InvalidProcedureCall): Exit Function
     Do While Index < Length
-        If CommandLine(Index) = 0 Then TryReadArgument = FilePrimitives.SetError(5): Exit Function
-        If Not Utf8.TrySequenceWidth(CommandLine, Index, Length, SequenceWidth, Units) Then TryReadArgument = FilePrimitives.SetError(5): Exit Function
+        If CommandLine(Index) = 0 Then TryReadArgument = FilePrimitives.SetError(ErrorNumbers.InvalidProcedureCall): Exit Function
+        If Not Utf8.TrySequenceWidth(CommandLine, Index, Length, SequenceWidth, Units) Then TryReadArgument = FilePrimitives.SetError(ErrorNumbers.InvalidProcedureCall): Exit Function
         Index = Index + SequenceWidth
     Loop
     If Not BufferPrimitives.TryResizeBytes(Scratch, Length, False) Then Exit Function
     Index = 0
     ' Windows treats the executable spelling separately: backslashes are literal here.
-    If CommandLine(0) = 34 Then
+    If CommandLine(0) = CharacterCodes.Quote Then
         Index = 1
         Do While Index < Length
             Value = CommandLine(Index)
             Index = Index + 1
-            If Value = 34 Then Exit Do
+            If Value = CharacterCodes.Quote Then Exit Do
             Scratch(Used) = Value
             Used = Used + 1
         Loop
     Else
         Do While Index < Length
             Value = CommandLine(Index)
-            If Value = 32 Or Value = 9 Then Exit Do
+            If Value = CharacterCodes.Space Or Value = CharacterCodes.HorizontalTab Then Exit Do
             Scratch(Used) = Value
             Used = Used + 1
             Index = Index + 1
@@ -119,7 +122,7 @@ Public Function TryReadArgument(ByRef CommandLine() As Byte, ByVal Requested As 
     Do
         Do While Index < Length
             Value = CommandLine(Index)
-            If Value <> 32 And Value <> 9 Then Exit Do
+            If Value <> CharacterCodes.Space And Value <> CharacterCodes.HorizontalTab Then Exit Do
             Index = Index + 1
         Loop
         If Index = Length Then Found = False: TryReadArgument = True: Exit Function
@@ -130,14 +133,14 @@ Public Function TryReadArgument(ByRef CommandLine() As Byte, ByVal Requested As 
         Do While Index < Length
             Value = CommandLine(Index)
             If Quotes = 0 Then
-                If Value = 32 Or Value = 9 Then Exit Do
+                If Value = CharacterCodes.Space Or Value = CharacterCodes.HorizontalTab Then Exit Do
             End If
-            If Value = 92 Then
+            If Value = CharacterCodes.Backslash Then
                 Scratch(Used) = Value
                 Used = Used + 1
                 Slashes = Slashes + 1
                 Index = Index + 1
-            ElseIf Value = 34 Then
+            ElseIf Value = CharacterCodes.Quote Then
                 Pairs = 0
                 Do While Slashes >= 2
                     Pairs = Pairs + 1
@@ -147,15 +150,15 @@ Public Function TryReadArgument(ByRef CommandLine() As Byte, ByVal Requested As 
                 If Slashes = 0 Then
                     Quotes = Quotes + 1
                 Else
-                    Scratch(Used - 1) = 34
+                    Scratch(Used - 1) = CharacterCodes.Quote
                 End If
                 Index = Index + 1
                 Slashes = 0
                 Do While Index < Length
-                    If CommandLine(Index) <> 34 Then Exit Do
+                    If CommandLine(Index) <> CharacterCodes.Quote Then Exit Do
                     Quotes = Quotes + 1
                     If Quotes = 3 Then
-                        Scratch(Used) = 34
+                        Scratch(Used) = CharacterCodes.Quote
                         Used = Used + 1
                         Quotes = 0
                     End If

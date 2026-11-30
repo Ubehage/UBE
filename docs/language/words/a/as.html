@@ -13,8 +13,19 @@ Open path For Input | Output | Append | Binary | Random As [#]fileNumber</code><
     <p>Variables, constants, parameters, properties, and function results require an explicit type in UBE.</p>
 
 
-  </section><section id="example"><h2>Example</h2><pre><code>Public Function Main() As Long
-    Dim Count As Long
-    Count = 3
-    Main = Count
-End Function</code></pre><p>Main returns 3.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../e/end.html">End</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../a/append.html" data-doc-path="language/words/a/append.html">← Previous: Append</a><a href="../a/asm.html" data-doc-path="language/words/a/asm.html">Next: Asm →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+  </section><section id="example"><h2>Example</h2><p>As gives a type to a constant, to each parameter, to a function result, to a variable and to the elements of an array.</p><pre><code data-example="main" data-result="12">Private Const MaximumSeats As Long = 40
+
+' The As after the parentheses is the type of the value the function returns.
+Private Function SeatsLeft(ByVal Booked As Long) As Long
+    SeatsLeft = MaximumSeats - Booked
+End Function
+
+Public Function Main() As Long
+    Dim Route As String                 ' One variable.
+    Dim Bookings(1 To 3) As Long        ' Every element of an array.
+    Route = "Harbour line"
+    Bookings(1) = 12
+    Bookings(2) = 9
+    Bookings(3) = 7
+    Main = SeatsLeft(Bookings(1) + Bookings(2) + Bookings(3))
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 12, the seats left after 28 bookings out of 40. Every declaration names its type with As; a declaration without one is rejected.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../e/end.html">End</a><a href="../p/private.html">Private</a><a href="../c/const.html">Const</a><a href="../b/byval.html">ByVal</a><a href="../s/string.html">String</a><a href="../t/to.html">To</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../a/append.html" data-doc-path="language/words/a/append.html">← Previous: Append</a><a href="../a/asm.html" data-doc-path="language/words/a/asm.html">Next: Asm →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

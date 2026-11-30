@@ -59,7 +59,7 @@ Require ([IO.File]::Exists($CompilerExe)) 'Compiler executable is missing'
 Write-Text (Join-Path $artifacts 'compiler.sha256') ((Get-FileHash -LiteralPath $CompilerExe -Algorithm SHA256).Hash)
 foreach($level in @('0','2')){
  $directory=Join-Path $artifacts ('O'+$level);$null=New-Item -ItemType Directory -Path $directory
- $manifestLines=@('UBE-Project 1','Name = "UnicodeScalars"','Kind = "Exe"','Startup = "Main"',('Optimization = "'+$level+'"'))
+ $manifestLines=@('UBE-Project 1','Name = "UnicodeScalars"','Kind = "Exe"','Startup = "Main"','DebugInformation = "None"',('Optimization = "'+$level+'"'))
  $sources=@('BufferPrimitives','FilePrimitives','FileBytes','Utf8')
  foreach($name in $sources){Copy-Item -LiteralPath (Join-Path $root ('std-lib/src/portable/'+$name+'.bas')) -Destination (Join-Path $directory ($name+'.bas'));$manifestLines+='Source = "'+$name+'.bas"'}
  Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Probe.bas') -Destination (Join-Path $directory 'Probe.bas')

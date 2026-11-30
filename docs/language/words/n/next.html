@@ -17,11 +17,16 @@ Resume Next</code></pre><dl><dt><code>counter</code></dt><dd>The assignable nume
     <p>The name after Next is optional. If supplied, it must identify the active loop variable. A list such as Next inner, outer closes nested For loops in that order. For Each uses Next to advance through its retained array storage. Explicit Resume Next remains unimplemented.</p>
 
 
-  <p>In On Error Resume Next, Next selects continuation after a failed statement without clearing Err. Resume Next is used inside an active handler to continue after its failed statement and clear Err. Neither form advances a For loop.</p></section><section id="example"><h2>Example</h2><p>For-loop form:</p><pre><code>Public Function Main() As Long
-    Dim Index As Long
-    Dim Total As Long
-    For Index = 1 To 3
-        Total = Total + Index
-    Next Index
-    Main = Total
-End Function</code></pre><p>Main returns 6.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../d/dim.html">Dim</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../e/end.html">End</a><a href="../f/for.html">For</a><a href="../e/each.html">Each</a><a href="../s/step.html">Step</a><a href="../r/resume.html">Resume</a><a href="../o/on.html">On</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../n/new.html" data-doc-path="language/words/n/new.html">← Previous: New</a><a href="../n/not.html" data-doc-path="language/words/n/not.html">Next: Not →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+  <p>In On Error Resume Next, Next selects continuation after a failed statement without clearing Err. Resume Next is used inside an active handler to continue after its failed statement and clear Err. Neither form advances a For loop.</p></section><section id="example"><h2>Example</h2><p>Each Next closes the nearest open For. Naming the counter after Next shows which loop it ends.</p><pre><code data-example="main" data-result="15">Public Function Main() As Long
+    Dim Row As Long
+    Dim Column As Long
+    Dim Cells As Long
+
+    ' Count the cells on or below the diagonal of a 5 by 5 table.
+    For Row = 1 To 5
+        For Column = 1 To Row
+            Cells = Cells + 1
+        Next Column                     ' Ends the inner loop.
+    Next Row                            ' Ends the outer loop.
+    Main = Cells
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 15, which is 1 + 2 + 3 + 4 + 5. The counter names are optional: a bare <code>Next</code> closes the same loops.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../d/dim.html">Dim</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../e/end.html">End</a><a href="../f/for.html">For</a><a href="../e/each.html">Each</a><a href="../s/step.html">Step</a><a href="../r/resume.html">Resume</a><a href="../o/on.html">On</a><a href="../t/to.html">To</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../n/new.html" data-doc-path="language/words/n/new.html">← Previous: New</a><a href="../n/not.html" data-doc-path="language/words/n/not.html">Next: Not →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

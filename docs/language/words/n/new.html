@@ -9,15 +9,23 @@
     <p class="lede">Creates an instance of a class or other object type.</p>
     <h2>Syntax</h2>
 <pre><code>Set name = New typeName
-Dim name As New typeName</code></pre><dl><dt><code>name</code></dt><dd>The identifier being declared.</dd><dt><code>typeName</code></dt><dd>The instantiable object type to construct; custom Type values do not use New.</dd></dl></section><section id="details"><h2>Details</h2><p>The development compiler supports New expressions for classes declared in .cls sources. The member implementation adds per-instance scalar, String, Variant, object-reference and finite-record fields, ordinary Sub/Function methods and Me. Fields start with neutral values. Initialization/termination hooks, field declaration initializers and Dim As New remain unavailable.</p><p>New creates an object, never a custom Type value. Dim name As New typeName constructs it when execution enters the scope. Setting the variable to Nothing later does not recreate it automatically. Construction is parameterless; configure an instance through ordinary methods.</p></section><section id="example"><h2>Example</h2><p>This example requires an empty class named Gate in the project. Main returns 6.</p><pre><code>Public Function Main() As Long
-    Dim First As Gate
-    Dim Other As Gate
-    Dim Total As Long
-    Set First = New Gate
-    If First Is Nothing Then Main = 99: Exit Function
-    Set Other = First
-    Set First = Nothing
-    If Other Is Nothing Then Main = 99: Exit Function
-    Total = 6
-    Main = Total
-End Function</code></pre></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../d/dim.html">Dim</a><a href="../a/as.html">As</a><a href="../f/function.html">Function</a><a href="../l/long.html">Long</a><a href="../i/is.html">Is</a><a href="../e/exit.html">Exit</a><a href="../o/object.html">Object</a><a href="../s/set.html">Set</a><a href="nothing.html">Nothing</a><a href="../m/me.html">Me</a><a href="../t/typeof.html">TypeOf</a><a href="../i/interface.html">Interface</a><a href="../i/implements.html">Implements</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../n/name.html" data-doc-path="language/words/n/name.html">← Previous: Name</a><a href="../n/next.html" data-doc-path="language/words/n/next.html">Next: Next →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+Dim name As New typeName</code></pre><dl><dt><code>name</code></dt><dd>The identifier being declared.</dd><dt><code>typeName</code></dt><dd>The instantiable object type to construct; custom Type values do not use New.</dd></dl></section><section id="details"><h2>Details</h2><p>The development compiler supports New expressions for classes declared in .cls sources. The member implementation adds per-instance scalar, String, Variant, object-reference and finite-record fields, ordinary Sub/Function methods and Me. Fields start with neutral values. Initialization/termination hooks, field declaration initializers and Dim As New remain unavailable.</p><p>New creates an object, never a custom Type value. Dim name As New typeName constructs it when execution enters the scope. Setting the variable to Nothing later does not recreate it automatically. Construction is parameterless; configure an instance through ordinary methods.</p></section><section id="example"><h2>Example</h2><p>Put these members in a class named <code>Basket</code>.</p><pre><code data-example="class" data-class="Basket">Private Items As Long
+
+Public Sub Add(ByVal Quantity As Long)
+    Items = Items + Quantity
+End Sub
+
+Public Function Count() As Long
+    Count = Items
+End Function</code></pre><p>A class variable refers to no object until New creates one. Every New creates a separate object.</p><pre><code data-example="main" data-result="54">Public Function Main() As Long
+    Dim Mine As Basket
+    Dim Yours As Basket
+
+    If Mine Is Nothing Then Set Mine = New Basket   ' True: nothing was assigned yet.
+    Set Yours = New Basket
+
+    Mine.Add 3
+    Yours.Add 4
+    Mine.Add 2
+    Main = Mine.Count() * 10 + Yours.Count()
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 54: 5 items in <code>Mine</code> and 4 in <code>Yours</code>. If no storage is available, New fails with error 7 and the variable keeps its previous value.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../d/dim.html">Dim</a><a href="../a/as.html">As</a><a href="../f/function.html">Function</a><a href="../l/long.html">Long</a><a href="../i/is.html">Is</a><a href="../e/exit.html">Exit</a><a href="../o/object.html">Object</a><a href="../s/set.html">Set</a><a href="nothing.html">Nothing</a><a href="../m/me.html">Me</a><a href="../t/typeof.html">TypeOf</a><a href="../i/interface.html">Interface</a><a href="../i/implements.html">Implements</a><a href="../p/private.html">Private</a><a href="../p/public.html">Public</a><a href="../s/sub.html">Sub</a><a href="../b/byval.html">ByVal</a><a href="../e/end.html">End</a><a href="../i/if.html">If</a><a href="../t/then.html">Then</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../n/name.html" data-doc-path="language/words/n/name.html">← Previous: Name</a><a href="../n/next.html" data-doc-path="language/words/n/next.html">Next: Next →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

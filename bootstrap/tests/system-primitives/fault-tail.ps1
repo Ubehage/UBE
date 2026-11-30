@@ -1,6 +1,6 @@
 # Exercises the production runtime and UBE progress helper with isolated native faults.
 $core = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../../std-lib/src/portable'))
-$files = @('BufferPrimitives','FilePrimitives','SystemPrimitives','StandardStreams') | ForEach-Object { Join-Path $core ($_+'.bas') }
+$files = @('CharacterCodes','ErrorNumbers','FileFailures','FloatFormats','BufferPrimitives','FilePrimitives','SystemPrimitives','StandardStreams') | ForEach-Object { Join-Path $core ($_+'.bas') }
 $manifest = Copy-Fixtures 'fault-library' $files '0' 'Library'
 $library = Join-Path $artifacts 'library.ll'
 $null = Invoke-Compiler @('--emit-llvm',$manifest,$library) 'EMIT OK'

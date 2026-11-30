@@ -12,4 +12,16 @@
     <p>Use Set for object-reference assignment. Property Set declares an object-valued property setter.</p>
     <p><code>Set</code> is mandatory whenever the destination is an object, class, interface, form, or control reference, including reference values entering or leaving a <code>Variant</code>. Assignment shares identity and does not clone the object. <code>Set A = Nothing</code> clears only <code>A</code>; other aliases remain valid.</p>
 
-  </section><section id="example"><h2>Example</h2><p>The development compiler supports class identity, reference assignment, Nothing and Is/IsNot comparisons. Class fields, ordinary methods and Me are implemented. Member access uses the receiver's static class type; Object and Variant do not enable late-bound calls. Lifecycle hooks, Property Set, TypeOf and interfaces remain unavailable. See the <a href="../n/new.html#example">reference example under New</a>.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/property.html">Property</a><a href="../g/get.html">Get</a><a href="../l/let.html">Let</a><a href="../o/object.html">Object</a><a href="../n/nothing.html">Nothing</a><a href="../n/new.html">New</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../s/semaphore.html" data-doc-path="language/words/s/semaphore.html">← Previous: Semaphore</a><a href="../s/shared.html" data-doc-path="language/words/s/shared.html">Next: Shared →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+  </section><section id="example"><h2>Example</h2><p>This example uses the <code>Basket</code> class shown under <a href="../n/new.html#example">New</a>. Set makes a variable refer to an object. It never copies the object.</p><pre><code data-example="main" data-result="6" data-requires="Basket">Public Function Main() As Long
+    Dim Trolley As Basket
+    Dim SameTrolley As Basket
+
+    Set Trolley = New Basket            ' Refer to a new object.
+    Set SameTrolley = Trolley           ' Refer to that same object.
+
+    SameTrolley.Add 5                   ' Seen through both variables.
+    Set SameTrolley = Nothing           ' Drop one reference; the object lives on.
+
+    Trolley.Add 1
+    Main = Trolley.Count()
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 6. There was only ever one basket, so the 5 items added through <code>SameTrolley</code> are counted through <code>Trolley</code>.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/property.html">Property</a><a href="../g/get.html">Get</a><a href="../l/let.html">Let</a><a href="../o/object.html">Object</a><a href="../n/nothing.html">Nothing</a><a href="../n/new.html">New</a><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../e/end.html">End</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../s/semaphore.html" data-doc-path="language/words/s/semaphore.html">← Previous: Semaphore</a><a href="../s/shared.html" data-doc-path="language/words/s/shared.html">Next: Shared →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

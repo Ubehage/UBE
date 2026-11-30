@@ -10,7 +10,7 @@ foreach($case in $Cases){
  $null=New-Item -ItemType Directory -Path $folder
  $manifest=Join-Path $folder 'Probe.UBE'
  $output=Join-Path $folder 'retained.ll'
- $text="UBE-Project 1`r`nName = `"Probe`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`n"
+ $text="UBE-Project 1`r`nName = `"Probe`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nDebugInformation = `"None`"`r`n"
  $count=129
  if($case -eq 'sourcebytes' -or $case -eq 'symbols'){$count=2}
  if($case -eq 'syntax'){$count=1}

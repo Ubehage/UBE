@@ -43,10 +43,10 @@ Private Function EvaluateCases() As Boolean
     Dim Status As Boolean
     On Error GoTo Failed
     Status = FilePrimitives.SetError(57)
-    Value = BinaryFloatPower.Evaluate(4611686018427387904^, 4613937818241073152^)
-    If Value <> 4620693217682128896^ Or Err.Number <> 57 Then Exit Function
+    Value = BinaryFloatPower.Evaluate(4611686018427387904&&, 4613937818241073152&&)
+    If Value <> 4620693217682128896&& Or Err.Number <> 57 Then Exit Function
     Value = 23
-    Value = BinaryFloatPower.Evaluate(0, -4616189618054758400^)
+    Value = BinaryFloatPower.Evaluate(0, -4616189618054758400&&)
     Exit Function
 Failed:
     EvaluateCases = Value = 23 And Err.Number = 5
@@ -55,7 +55,7 @@ Public Function Main() As Long
     If Not EvaluateCases() Then Main = 250: Exit Function
 '@)
 $cases=0
-foreach($f in $fixtures){$cases++;$lines.Add("If Not Check($($f.BaseBits)^, $($f.PowerBits)^, $($f.ExpectedBits)^, $($f.Error)) Then Main = $cases`: Exit Function")}
+foreach($f in $fixtures){$cases++;$lines.Add("If Not Check($($f.BaseBits)&&, $($f.PowerBits)&&, $($f.ExpectedBits)&&, $($f.Error)) Then Main = $cases`: Exit Function")}
 $extras=@(
  @('0','0','4607182418800017408',0),
  @('0','-4616189618054758400','42',5),
@@ -71,13 +71,13 @@ $extras=@(
  @('4611686018427387904','4841369599423283200','42',6),
  @('4602678819172646912','4841369599423283200','0',0)
 )
-foreach($f in $extras){$cases++;$lines.Add("If Not Check($($f[0])^, $($f[1])^, $($f[2])^, $($f[3])) Then Main = $cases`: Exit Function")}
+foreach($f in $extras){$cases++;$lines.Add("If Not Check($($f[0])&&, $($f[1])&&, $($f[2])&&, $($f[3])) Then Main = $cases`: Exit Function")}
 $lines.Add('End Function')
 $source=Join-Path $artifacts 'Probe.bas';[IO.File]::WriteAllText($source,($lines -join "`r`n")+"`r`n",$utf8)
 $repo=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'));$modules=@('BinaryFloatPower','BinaryFloatValues','BufferPrimitives','FilePrimitives')
 foreach($name in $modules){Copy-Item -LiteralPath (Join-Path $repo "std-lib/src/portable/$name.bas") -Destination $artifacts}
 foreach($level in @('0','2')){
- $manifest=Join-Path $artifacts ('Project'+$level+'.UBE');$text="UBE-Project 1`r`nName = `"FloatingPowerTest`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nOptimization = `"$level`"`r`n"
+ $manifest=Join-Path $artifacts ('Project'+$level+'.UBE');$text="UBE-Project 1`r`nName = `"FloatingPowerTest`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nDebugInformation = `"None`"`r`nOptimization = `"$level`"`r`n"
  foreach($name in ($modules+@('Probe'))){$text+="Source = `"$name.bas`"`r`n"};[IO.File]::WriteAllText($manifest,$text,$utf8)
  $exe=Join-Path $artifacts ('Probe'+$level+'.exe');$build=Run $CompilerExe @('--build',$manifest,$exe,'--clang',$Clang);$run=Run $exe @()
  Write-Output "PASS O$level $cases exact powers/domain checks, output preservation/staleErr; build $build sec; execution $run sec"
@@ -121,15 +121,15 @@ Public Function Main() As Long
     Dim Value As LongLong = 42
     Dim Status As Boolean = True
     On Error GoTo FirstFailure
-    Status = BinaryFloatPower.TryPower(4611686018427387904^, 4602678819172646912^, Value)
+    Status = BinaryFloatPower.TryPower(4611686018427387904&&, 4602678819172646912&&, Value)
     Main = 1
     Exit Function
 FirstFailure:
     If Not Status Or Value <> 42 Or Err.Number <> 7 Or BinaryFloatPower.AllocationFailures <> 1 Then Main = 4: Exit Function
     On Error GoTo 0
     On Error GoTo Failed
-    Status = BinaryFloatPower.TryPower(4611686018427387904^, 4602678819172646912^, Value)
-    If Not Status Or Value <> 4609047870845172685^ Or Err.Number <> 7 Then Main = 2: Exit Function
+    Status = BinaryFloatPower.TryPower(4611686018427387904&&, 4602678819172646912&&, Value)
+    If Not Status Or Value <> 4609047870845172685&& Or Err.Number <> 7 Then Main = 2: Exit Function
     Exit Function
 Failed:
     Main = 3

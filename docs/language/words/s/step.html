@@ -12,11 +12,18 @@
     <p>A negative Step counts downward; a positive Step counts upward. The default is 1. Zero leaves the counter unchanged, so use an explicit exit to avoid endless repetition. Step is evaluated once on loop entry and converted to the counter type. Increment overflow reports an error and abandons the loop without overwriting the counter.</p>
 
 
-  </section><section id="example"><h2>Example</h2><pre><code>Public Function Main() As Long
-    Dim Index As Long
-    Dim Total As Long
-    For Index = 3 To 1 Step -1
-        Total = Total + Index
-    Next Index
-    Main = Total
-End Function</code></pre><p>Main returns 6, adding 3, 2 and 1.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../d/dim.html">Dim</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../e/end.html">End</a><a href="../f/for.html">For</a><a href="../e/each.html">Each</a><a href="../i/in.html">In</a><a href="../n/next.html">Next</a><a href="../t/to.html">To</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../s/static.html" data-doc-path="language/words/s/static.html">← Previous: Static</a><a href="../s/stop.html" data-doc-path="language/words/s/stop.html">Next: Stop →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+  </section><section id="example"><h2>Example</h2><p>Step sets how much the counter changes after each pass. A negative step counts down.</p><pre><code data-example="main" data-result="114">Public Function Main() As Long
+    Dim Number As Long
+    Dim EvenTotal As Long
+    Dim Launches As Long
+
+    For Number = 2 To 20 Step 2         ' 2, 4, 6 ... 20
+        EvenTotal = EvenTotal + Number
+    Next Number
+
+    For Number = 10 To 1 Step -3        ' 10, 7, 4, 1
+        Launches = Launches + 1
+    Next Number
+
+    Main = EvenTotal + Launches
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 114: the even numbers total 110, and the countdown loop runs 4 times. Without Step the counter goes up by 1.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../d/dim.html">Dim</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../e/end.html">End</a><a href="../f/for.html">For</a><a href="../e/each.html">Each</a><a href="../i/in.html">In</a><a href="../n/next.html">Next</a><a href="../t/to.html">To</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../s/static.html" data-doc-path="language/words/s/static.html">← Previous: Static</a><a href="../s/stop.html" data-doc-path="language/words/s/stop.html">Next: Stop →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

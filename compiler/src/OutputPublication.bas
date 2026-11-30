@@ -10,123 +10,15 @@ Public Const CompilerLog As Long = 6
 
 ' Selects a reviewed fixed stage filename without permitting arbitrary cleanup paths.
 Private Function StageLeaf(ByVal Kind As Long, ByRef Leaf() As Byte) As Boolean
-    If Kind = InputIR Then StageLeaf = InputIRLeaf(Leaf): Exit Function
-    If Kind = Executable Then StageLeaf = ExecutableLeaf(Leaf): Exit Function
-    If Kind = ImportDefinition Then StageLeaf = ImportDefinitionLeaf(Leaf): Exit Function
-    If Kind = ImportLibrary Then StageLeaf = ImportLibraryLeaf(Leaf): Exit Function
-    If Kind = ImportLog Then StageLeaf = ImportLogLeaf(Leaf): Exit Function
-    If Kind = CompilerLog Then StageLeaf = CompilerLogLeaf(Leaf): Exit Function
-End Function
-
-' Supplies the exact input.ll stage leaf.
-Private Function InputIRLeaf(ByRef Leaf() As Byte) As Boolean
-    If BufferPrimitives.TryResizeBytes(Leaf, 8, False) = False Then Exit Function
-    Leaf(0) = 105
-    Leaf(1) = 110
-    Leaf(2) = 112
-    Leaf(3) = 117
-    Leaf(4) = 116
-    Leaf(5) = 46
-    Leaf(6) = 108
-    Leaf(7) = 108
-    InputIRLeaf = True
-End Function
-
-' Supplies the exact output.exe stage leaf.
-Private Function ExecutableLeaf(ByRef Leaf() As Byte) As Boolean
-    If BufferPrimitives.TryResizeBytes(Leaf, 10, False) = False Then Exit Function
-    Leaf(0) = 111
-    Leaf(1) = 117
-    Leaf(2) = 116
-    Leaf(3) = 112
-    Leaf(4) = 117
-    Leaf(5) = 116
-    Leaf(6) = 46
-    Leaf(7) = 101
-    Leaf(8) = 120
-    Leaf(9) = 101
-    ExecutableLeaf = True
-End Function
-
-' Supplies the exact kernel32-memory.def stage leaf.
-Private Function ImportDefinitionLeaf(ByRef Leaf() As Byte) As Boolean
-    If BufferPrimitives.TryResizeBytes(Leaf, 19, False) = False Then Exit Function
-    Leaf(0) = 107
-    Leaf(1) = 101
-    Leaf(2) = 114
-    Leaf(3) = 110
-    Leaf(4) = 101
-    Leaf(5) = 108
-    Leaf(6) = 51
-    Leaf(7) = 50
-    Leaf(8) = 45
-    Leaf(9) = 109
-    Leaf(10) = 101
-    Leaf(11) = 109
-    Leaf(12) = 111
-    Leaf(13) = 114
-    Leaf(14) = 121
-    Leaf(15) = 46
-    Leaf(16) = 100
-    Leaf(17) = 101
-    Leaf(18) = 102
-    ImportDefinitionLeaf = True
-End Function
-
-' Supplies the exact kernel32-memory.lib stage leaf.
-Private Function ImportLibraryLeaf(ByRef Leaf() As Byte) As Boolean
-    If BufferPrimitives.TryResizeBytes(Leaf, 19, False) = False Then Exit Function
-    Leaf(0) = 107
-    Leaf(1) = 101
-    Leaf(2) = 114
-    Leaf(3) = 110
-    Leaf(4) = 101
-    Leaf(5) = 108
-    Leaf(6) = 51
-    Leaf(7) = 50
-    Leaf(8) = 45
-    Leaf(9) = 109
-    Leaf(10) = 101
-    Leaf(11) = 109
-    Leaf(12) = 111
-    Leaf(13) = 114
-    Leaf(14) = 121
-    Leaf(15) = 46
-    Leaf(16) = 108
-    Leaf(17) = 105
-    Leaf(18) = 98
-    ImportLibraryLeaf = True
-End Function
-
-' Supplies the exact import.log stage leaf.
-Private Function ImportLogLeaf(ByRef Leaf() As Byte) As Boolean
-    If BufferPrimitives.TryResizeBytes(Leaf, 10, False) = False Then Exit Function
-    Leaf(0) = 105
-    Leaf(1) = 109
-    Leaf(2) = 112
-    Leaf(3) = 111
-    Leaf(4) = 114
-    Leaf(5) = 116
-    Leaf(6) = 46
-    Leaf(7) = 108
-    Leaf(8) = 111
-    Leaf(9) = 103
-    ImportLogLeaf = True
-End Function
-
-' Supplies the exact clang.log stage leaf.
-Private Function CompilerLogLeaf(ByRef Leaf() As Byte) As Boolean
-    If BufferPrimitives.TryResizeBytes(Leaf, 9, False) = False Then Exit Function
-    Leaf(0) = 99
-    Leaf(1) = 108
-    Leaf(2) = 97
-    Leaf(3) = 110
-    Leaf(4) = 103
-    Leaf(5) = 46
-    Leaf(6) = 108
-    Leaf(7) = 111
-    Leaf(8) = 103
-    CompilerLogLeaf = True
+    Dim Text As Long
+    If Kind = InputIR Then Text = CompilerText.StageLeafInputIR
+    If Kind = Executable Then Text = CompilerText.StageLeafExecutable
+    If Kind = ImportDefinition Then Text = CompilerText.StageLeafImportDefinition
+    If Kind = ImportLibrary Then Text = CompilerText.StageLeafImportLibrary
+    If Kind = ImportLog Then Text = CompilerText.StageLeafImportLog
+    If Kind = CompilerLog Then Text = CompilerText.StageLeafCompilerLog
+    If Text = 0 Then Exit Function
+    StageLeaf = CompilerText.TryCopy(Text, Leaf)
 End Function
 
 ' Resolves one of the six reviewed leaves within a stage and preserves Result on failure.
@@ -134,7 +26,7 @@ Public Function TryStagePath(ByRef Stage() As Byte, ByVal Kind As Long, ByRef Re
     Dim Leaf() As Byte
     On Error GoTo Failed
     Failure = 1
-    If Kind < InputIR Or Kind > CompilerLog Then TryStagePath = FilePrimitives.SetError(5): Exit Function
+    If Kind < InputIR Or Kind > CompilerLog Then TryStagePath = FilePrimitives.SetError(ErrorNumbers.InvalidProcedureCall): Exit Function
     Failure = 3
     If StageLeaf(Kind, Leaf) = False Then Exit Function
     TryStagePath = WindowsPaths.TryResolveSource(Stage, Leaf, Result, Failure)
@@ -147,23 +39,15 @@ End Function
 ' Resolves one bounded emission chunk; ordinal two is reserved for quota-diagnostic replay.
 Public Function TryEmissionPath(ByRef Stage() As Byte, ByVal Ordinal As Long, ByRef Result() As Byte, ByRef Failure As Long) As Boolean
     Dim Leaf() As Byte
+    Dim Used As Long
     On Error GoTo Failed
     Failure = 1
-    If Ordinal < 0 Or Ordinal > 2 Then TryEmissionPath = FilePrimitives.SetError(5): Exit Function
-    If Not BufferPrimitives.TryResizeBytes(Leaf, 13, False) Then Exit Function
-    Leaf(0) = 101
-    Leaf(1) = 109
-    Leaf(2) = 105
-    Leaf(3) = 115
-    Leaf(4) = 115
-    Leaf(5) = 105
-    Leaf(6) = 111
-    Leaf(7) = 110
-    Leaf(8) = 45
-    Leaf(9) = 48 + Ordinal
-    Leaf(10) = 46
-    Leaf(11) = 108
-    Leaf(12) = 108
+    If Ordinal < 0 Or Ordinal > 2 Then TryEmissionPath = FilePrimitives.SetError(ErrorNumbers.InvalidProcedureCall): Exit Function
+    If Not BufferPrimitives.TryResizeBytes(Leaf, CompilerText.Length(CompilerText.StageLeafEmissionPrefix) + 1 + CompilerText.Length(CompilerText.StageLeafEmissionSuffix), False) Then Exit Function
+    If Not CompilerText.TryAppend(CompilerText.StageLeafEmissionPrefix, Leaf, Used) Then Exit Function
+    Leaf(Used) = CharacterCodes.Digit0 + Ordinal
+    Used = Used + 1
+    If Not CompilerText.TryAppend(CompilerText.StageLeafEmissionSuffix, Leaf, Used) Then Exit Function
     TryEmissionPath = WindowsPaths.TryResolveSource(Stage, Leaf, Result, Failure)
     Exit Function
 Failed:
@@ -178,7 +62,7 @@ End Function
 ' Records an invalid publication request without consuming a prior resource owner.
 Private Function InvalidRequest(ByRef Failure As Long) As Boolean
     Failure = 1
-    InvalidRequest = FilePrimitives.SetError(5)
+    InvalidRequest = FilePrimitives.SetError(ErrorNumbers.InvalidProcedureCall)
 End Function
 
 ' Reads canonical spelling and hard-link identity through one owner, closing before the next input.
@@ -225,7 +109,7 @@ Private Function CheckInput(ByRef InputPath() As Byte, ByRef Output() As Byte, B
     Exit Function
 InputAlias:
     Failure = 120
-    CheckInput = FilePrimitives.SetError(5)
+    CheckInput = FilePrimitives.SetError(ErrorNumbers.InvalidProcedureCall)
     Exit Function
 Failed:
     Failure = 1
@@ -321,17 +205,18 @@ Private Function IdentityKey(ByVal NamespaceKey As Boolean, ByRef Identity() As 
     If NamespaceKey Then Length = BufferPrimitives.ByteStorageLength(Leaf)
     If Length > 4068 Then Exit Function
     If Not BufferPrimitives.TryResizeBytes(Key, 28 + Length, False) Then Exit Function
-    Key(0) = 79
-    Key(1) = 70
-    If NamespaceKey Then Key(1) = 78
-    Key(2) = 47
+    ' The key is ON/ or OF/ (namespace or file), 24 hexadecimal digits, a slash and, for a namespace key, the leaf.
+    Key(0) = CharacterCodes.UpperO
+    Key(1) = CharacterCodes.UpperF
+    If NamespaceKey Then Key(1) = CharacterCodes.UpperN
+    Key(2) = CharacterCodes.Slash
     Do While Index < 24
         Digit = Identity(Index \ 2)
         If Index Mod 2 = 0 Then Digit = Digit \ 16 Else Digit = Digit Mod 16
-        If Digit < 10 Then Key(Index + 3) = Digit + 48 Else Key(Index + 3) = Digit + 55
+        If Digit < 10 Then Key(Index + 3) = Digit + CharacterCodes.Digit0 Else Key(Index + 3) = Digit - 10 + CharacterCodes.UpperA
         Index = Index + 1
     Loop
-    Key(27) = 47
+    Key(27) = CharacterCodes.Slash
     If Length > 0 Then
         If Not BufferPrimitives.CopyByteRange(Leaf, 0, Key, 28, Length) Then Exit Function
     End If
@@ -396,7 +281,7 @@ Public Function TryValidateReservation(ByRef Output() As Byte, ByRef Snapshot() 
     Exit Function
 Changed:
     Failure = 19
-    TryValidateReservation = FilePrimitives.SetError(58)
+    TryValidateReservation = FilePrimitives.SetError(ErrorNumbers.FileAlreadyExists)
     Exit Function
 Failed:
     Failure = 1
@@ -456,15 +341,11 @@ End Function
 ' Creates the bounded .ube-<monotonic tick>-<attempt> leaf in ordinary counted-byte code.
 Private Function StageName(ByVal Tick As LongLong, ByVal Attempt As Long, ByRef Result() As Byte) As Boolean
     Dim Buffer(0 To 63) As Byte
-    Dim Used As Long = 5
+    Dim Used As Long
     On Error GoTo Failed
-    Buffer(0) = 46
-    Buffer(1) = 117
-    Buffer(2) = 98
-    Buffer(3) = 101
-    Buffer(4) = 45
+    If Not CompilerText.TryAppend(CompilerText.StageLeafStagePrefix, Buffer, Used) Then Exit Function
     If ByteText.TryAppendInteger(Buffer, Used, Tick) = False Then Exit Function
-    Buffer(Used) = 45
+    Buffer(Used) = CharacterCodes.MinusSign
     Used = Used + 1
     If ByteText.TryAppendInteger(Buffer, Used, Attempt) = False Then Exit Function
     If BufferPrimitives.TryResizeBytes(Buffer, Used, True) = False Then Exit Function
@@ -507,7 +388,7 @@ Public Function TryPrepare(ByRef Requested() As Byte, ByRef ManifestPath() As By
         Attempt = Attempt + 1
     Loop
     Failure = 121
-    TryPrepare = FilePrimitives.SetError(58)
+    TryPrepare = FilePrimitives.SetError(ErrorNumbers.FileAlreadyExists)
     Exit Function
 Failed:
     Failure = 1

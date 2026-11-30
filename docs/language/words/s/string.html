@@ -9,8 +9,18 @@
     <p class="lede">Stores Unicode text.</p>
     <h2>Syntax</h2>
 <pre><code>Dim name As String
-Dim name As String * length</code></pre><dl><dt><code>name</code></dt><dd>The identifier being declared.</dd><dt><code>length</code></dt><dd>The fixed character length used by the String * length declaration.</dd></dl></section><section id="details"><h2>Details</h2><p>A plain String holds variable-length Unicode text with value semantics: assigning it copies the value, so later replacement of one variable does not replace another. Use &amp; to concatenate text. Character lengths count Unicode scalar values. Binary comparison compares those values case-sensitively; supported conversions follow the conversion rules.</p><aside class="callout"><p>The separate fixed-length String * length form is not yet implemented.</p></aside></section><section id="example"><h2>Example</h2><pre><code>Public Function Main() As Long
+Dim name As String * length</code></pre><dl><dt><code>name</code></dt><dd>The identifier being declared.</dd><dt><code>length</code></dt><dd>The fixed character length used by the String * length declaration.</dd></dl></section><section id="details"><h2>Details</h2><p>A plain String holds variable-length Unicode text with value semantics: assigning it copies the value, so later replacement of one variable does not replace another. Use &amp; to concatenate text. Character lengths count Unicode scalar values. Binary comparison compares those values case-sensitively; supported conversions follow the conversion rules.</p><aside class="callout"><p>The separate fixed-length String * length form is not yet implemented.</p></aside></section><section id="example"><h2>Example</h2><p>A greeting is built from separate pieces of text and a number.</p><pre><code data-example="main" data-result="26">Public Function Main() As Long
+    Dim FirstName As String             ' A new String is empty: "".
     Dim Greeting As String
-    Greeting = "Hello" &amp; ", UBE"
-    If Greeting = "Hello, UBE" Then Main = 1
-End Function</code></pre><p>Greeting becomes "Hello, UBE" and Main returns 1.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../i/if.html">If</a><a href="../t/then.html">Then</a><a href="../e/end.html">End</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../s/stop.html" data-doc-path="language/words/s/stop.html">← Previous: Stop</a><a href="../s/sub.html" data-doc-path="language/words/s/sub.html">Next: Sub →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+    Dim Visits As Long
+    FirstName = "Ada"
+    Visits = 3
+
+    ' &amp; joins text. A number is turned into text as it is joined.
+    Greeting = "Welcome back, " &amp; FirstName &amp; "! Visit " &amp; Visits
+
+    ' = compares every character, and upper case differs from lower case.
+    If Greeting = "Welcome back, Ada! Visit 3" Then
+        Main = Text.Length(Greeting)
+    End If
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 26, the number of characters in the finished greeting. Assigning a String makes an independent value: changing <code>Greeting</code> later never changes <code>FirstName</code>.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../i/if.html">If</a><a href="../t/then.html">Then</a><a href="../e/end.html">End</a><a href="../../../library/text.html">Text library</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../s/stop.html" data-doc-path="language/words/s/stop.html">← Previous: Stop</a><a href="../s/sub.html" data-doc-path="language/words/s/sub.html">Next: Sub →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

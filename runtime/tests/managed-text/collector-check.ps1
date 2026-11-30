@@ -38,7 +38,7 @@ $collector=Join-Path $evidence 'ManagedMemory.bas'
 $collectorOriginal=[IO.File]::ReadAllText($collector,$encoding)
 foreach($level in @('0','2')) {
  $manifest=Join-Path $evidence ('Project'+$level+'.UBE')
- $text="UBE-Project 1`r`nName = `"CollectorAlgorithm`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nOptimization = `"$level`"`r`n"
+ $text="UBE-Project 1`r`nName = `"CollectorAlgorithm`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nDebugInformation = `"None`"`r`nOptimization = `"$level`"`r`n"
  foreach($name in @('ManagedMemory','CollectorModel','CollectorProbe')){$text+="Source = `"$name.bas`"`r`n"}
  [IO.File]::WriteAllText($manifest,$text,$encoding)
  $exe=Join-Path $evidence ('Probe'+$level+'.exe')

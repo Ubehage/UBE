@@ -133,12 +133,10 @@ This is not a reserved-keyword list. Contextual words, metadata names and recogn
 | `PAGE` | lang-doc/grammar/ube.ebnf |
 | `ParamArray` | lang-doc/grammar/ube.ebnf |
 | `Preserve` | lang-doc/grammar/ube.ebnf |
-| `Print` | lang-doc/grammar/ube.ebnf |
 | `Private` | lang-doc/grammar/ube.ebnf |
 | `PROPERTY` | lang-doc/grammar/ube.ebnf |
 | `Public` | lang-doc/grammar/ube.ebnf |
 | `Put` | lang-doc/grammar/ube.ebnf |
-| `R` | lang-doc/grammar/ube.ebnf |
 | `RaiseEvent` | lang-doc/grammar/ube.ebnf |
 | `Random` | lang-doc/grammar/ube.ebnf |
 | `Read` | lang-doc/grammar/ube.ebnf |
@@ -156,14 +154,12 @@ This is not a reserved-keyword list. Contextual words, metadata names and recogn
 | `Shared` | lang-doc/grammar/ube.ebnf |
 | `Single` | lang-doc/grammar/ube.ebnf |
 | `SOURCE` | lang-doc/grammar/ube.ebnf |
-| `Spc` | lang-doc/grammar/ube.ebnf |
 | `Static` | lang-doc/grammar/ube.ebnf |
 | `Step` | lang-doc/grammar/ube.ebnf |
 | `Stop` | lang-doc/grammar/ube.ebnf |
 | `String` | lang-doc/grammar/ube.ebnf |
 | `Sub` | lang-doc/grammar/ube.ebnf |
 | `SyncLock` | lang-doc/grammar/ube.ebnf |
-| `Tab` | lang-doc/grammar/ube.ebnf |
 | `Text` | lang-doc/grammar/ube.ebnf |
 | `Then` | lang-doc/grammar/ube.ebnf, lang-doc/grammar/conditional-compilation.ebnf |
 | `To` | lang-doc/grammar/ube.ebnf |
@@ -188,4 +184,4 @@ This is not a reserved-keyword list. Contextual words, metadata names and recogn
 | `Write` | lang-doc/grammar/ube.ebnf |
 | `Xor` | lang-doc/grammar/ube.ebnf, lang-doc/grammar/conditional-compilation.ebnf |
 
-Total: 181 distinct alphabetic literals.
+Total: 177 distinct alphabetic literals.

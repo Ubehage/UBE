@@ -139,6 +139,21 @@ and shared-state rules are in the development plan's concurrency requirement.
 
 ## Complete language and product support
 
+- [ ] Make the native runtime part of UBECore, as the owner decided on
+  2026-11-30. First move ownership: the runtime text becomes UBECore source,
+  split into the per-platform `ube.target.*` layer and the portable rest, and is
+  no longer authored inside VB6 modules. Then rewrite pieces in UBE as `Declare`,
+  `AddressOf` and pointer types become available. Starts after the test baseline
+  is settled. Decision, measurements and open details:
+  [Architecture-Decisions.md](../project-docs/Architecture-Decisions.md#runtime-ownership).
+
+- [ ] Make `String` literals static, so that evaluating one allocates nothing,
+  and let the compiler source hold its fixed text in place. Today a literal is a
+  managed allocation on every evaluation, so the compiler keeps its text in
+  [the text catalog](text/README.md) instead. This needs static text in the
+  managed runtime and a literal-only `String` subset in the bootstrap. When it
+  is done, the catalog and its generated module can be retired.
+
 - [x] Align existing arithmetic parsing and evaluation with the owner's
   2026-11-28 VB6 grouping decision. The corrected normative order is
   multiplication/division above integer division above Mod, with left-associative

@@ -2,16 +2,23 @@ UBE SOURCE 1 MODULE
 Attribute UBE_Name = "BinaryFloat"
 ' Exact invariant decimal conversion using integer IEEE encodings only.
 
+' TryDecimalDigits expands Mantissa * 2 ^ Exponent for exponents in this range.
+' It covers every Double and the midpoint between any two neighbouring Doubles.
+Private Const SmallestDyadicExponent As Long = -1075
+Private Const LargestDyadicExponent As Long = 1024
+
+Private Const DecimalRadix As Long = 10
+
 Public Function TryParse(ByRef Bytes() As Byte, ByVal Start As Long, ByVal Count As Long, ByVal BitWidth As Long, ByRef Bits As LongLong) As Boolean
     TryParse = InvariantNumbers.TryParseFloating(Bytes, Start, Count, BitWidth, Bits)
 End Function
 
 ' Decodes a nonnegative finite IEEE encoding as Mantissa * 2 ^ Exponent.
 Private Sub Decode(ByVal Bits As LongLong, ByVal BitWidth As Long, ByRef Mantissa As LongLong, ByRef Exponent As Long)
-    Dim Unit As LongLong = 4503599627370496&&
-    Dim Bias As Long = 1075
+    Dim Unit As LongLong = FloatFormats.DoubleLeadingBit
+    Dim Bias As Long = FloatFormats.DoubleExponentBias + FloatFormats.DoubleFractionBits
     Dim Field As Long
-    If BitWidth = 32 Then Unit = 8388608: Bias = 150
+    If BitWidth = FloatFormats.SingleBitWidth Then Unit = FloatFormats.SingleLeadingBit: Bias = FloatFormats.SingleExponentBias + FloatFormats.SingleFractionBits
     Field = Bits \ Unit
     Mantissa = Bits Mod Unit
     If Field = 0 Then
@@ -32,12 +39,12 @@ Public Function TryDecimalDigits(ByVal Mantissa As LongLong, ByVal Exponent As L
     Dim Index As Long
     Dim Carry As Long
     Dim Product As Long
-    If Mantissa < 0 Or Exponent < -1075 Or Exponent > 1024 Then TryDecimalDigits = FilePrimitives.SetError(5): Exit Function
-    If BufferPrimitives.ByteStorageLength(Digits) < 1100 Then TryDecimalDigits = FilePrimitives.SetError(9): Exit Function
+    If Mantissa < 0 Or Exponent < SmallestDyadicExponent Or Exponent > LargestDyadicExponent Then TryDecimalDigits = FilePrimitives.SetError(ErrorNumbers.InvalidProcedureCall): Exit Function
+    If BufferPrimitives.ByteStorageLength(Digits) < FloatFormats.DecimalExpansionBytes Then TryDecimalDigits = FilePrimitives.SetError(ErrorNumbers.SubscriptOutOfRange): Exit Function
     If Mantissa = 0 Then Digits(0) = 0: CandidateUsed = 1
     Do While Mantissa <> 0
-        Digits(CandidateUsed) = Mantissa Mod 10
-        Mantissa = Mantissa \ 10
+        Digits(CandidateUsed) = Mantissa Mod DecimalRadix
+        Mantissa = Mantissa \ DecimalRadix
         CandidateUsed = CandidateUsed + 1
     Loop
     If Exponent < 0 Then Factor = 5: Count = -Exponent: CandidateScale = Exponent
@@ -46,8 +53,8 @@ Public Function TryDecimalDigits(ByVal Mantissa As LongLong, ByVal Exponent As L
         Carry = 0
         Do While Index < CandidateUsed
             Product = Digits(Index) * Factor + Carry
-            Digits(Index) = Product Mod 10
-            Carry = Product \ 10
+            Digits(Index) = Product Mod DecimalRadix
+            Carry = Product \ DecimalRadix
             Index = Index + 1
         Loop
         If Carry <> 0 Then Digits(CandidateUsed) = Carry: CandidateUsed = CandidateUsed + 1
@@ -73,11 +80,11 @@ Private Function CompareDyadic(ByRef Bytes() As Byte, ByVal First As Long, ByVal
     If Places > Used + Scale Then CompareDyadic = 1: Exit Function
     Index = Used - 1
     Do While Position < Last
-        If Bytes(Position) <> 46 Then
+        If Bytes(Position) <> CharacterCodes.Period Then
             If Skipped < LeadingZeros Then
                 Skipped = Skipped + 1
             Else
-                InputDigit = Bytes(Position) - 48
+                InputDigit = Bytes(Position) - CharacterCodes.Digit0
                 Expected = 0
                 If Index >= 0 Then Expected = Digits(Index)
                 If InputDigit < Expected Then CompareDyadic = -1: Exit Function
@@ -96,7 +103,7 @@ End Function
 ' Called only after complete syntax validation by InvariantNumbers.
 Public Function TryParseDecimal(ByRef Bytes() As Byte, ByVal First As Long, ByVal Last As Long, ByVal LeadingZeros As Long, ByVal IntegerDigits As Long, ByVal DecimalExponent As LongLong, ByVal Negative As Boolean, ByVal Nonzero As Boolean, ByVal BitWidth As Long, ByRef Bits As LongLong) As Boolean
     Dim Low As LongLong
-    Dim High As LongLong = 9218868437227405311&&
+    Dim High As LongLong = FloatFormats.DoubleLargestFinite
     Dim Middle As LongLong
     Dim Mantissa As LongLong
     Dim Exponent As Long
@@ -105,14 +112,14 @@ Public Function TryParseDecimal(ByRef Bytes() As Byte, ByVal First As Long, ByVa
     Dim Result As LongLong
     Dim Digits() As Byte
     On Error GoTo Failed
-    If BitWidth <> 32 And BitWidth <> 64 Then TryParseDecimal = FilePrimitives.SetError(5): Exit Function
-    If BitWidth = 32 Then High = 2139095039
+    If BitWidth <> FloatFormats.SingleBitWidth And BitWidth <> FloatFormats.DoubleBitWidth Then TryParseDecimal = FilePrimitives.SetError(ErrorNumbers.InvalidProcedureCall): Exit Function
+    If BitWidth = FloatFormats.SingleBitWidth Then High = FloatFormats.SingleLargestFinite
     Places = Places - LeadingZeros + DecimalExponent
     If Nonzero Then
-        If Not BufferPrimitives.TryResizeBytes(Digits, 1100, False) Then Exit Function
+        If Not BufferPrimitives.TryResizeBytes(Digits, FloatFormats.DecimalExpansionBytes, False) Then Exit Function
         ' Conversions check the mathematical range before nearest/even rounding.
         Call Decode(High, BitWidth, Mantissa, Exponent)
-        If CompareDyadic(Bytes, First, Last, LeadingZeros, Places, Mantissa, Exponent, Digits) > 0 Then TryParseDecimal = FilePrimitives.SetError(6): Exit Function
+        If CompareDyadic(Bytes, First, Last, LeadingZeros, Places, Mantissa, Exponent, Digits) > 0 Then TryParseDecimal = FilePrimitives.SetError(ErrorNumbers.Overflow): Exit Function
         Do While Low < High
             Middle = Low + (High - Low) \ 2 + 1
             Call Decode(Middle, BitWidth, Mantissa, Exponent)
@@ -130,17 +137,17 @@ Public Function TryParseDecimal(ByRef Bytes() As Byte, ByVal First As Long, ByVa
         Exponent = Exponent - 1
         Order = CompareDyadic(Bytes, First, Last, LeadingZeros, Places, Mantissa, Exponent, Digits)
         If Order > 0 Or (Order = 0 And Low Mod 2 <> 0) Then Result = Result + 1
-        If BitWidth = 32 Then
-            If Result = 2139095040 Then TryParseDecimal = FilePrimitives.SetError(6): Exit Function
+        If BitWidth = FloatFormats.SingleBitWidth Then
+            If Result = FloatFormats.SingleInfinity Then TryParseDecimal = FilePrimitives.SetError(ErrorNumbers.Overflow): Exit Function
         Else
-            If Result = 9218868437227405312&& Then TryParseDecimal = FilePrimitives.SetError(6): Exit Function
+            If Result = FloatFormats.DoubleInfinity Then TryParseDecimal = FilePrimitives.SetError(ErrorNumbers.Overflow): Exit Function
         End If
     End If
     If Negative Then
-        If BitWidth = 32 Then
-            Result = Result + 2147483648&&
+        If BitWidth = FloatFormats.SingleBitWidth Then
+            Result = Result + FloatFormats.SingleSignBit
         Else
-            Result = -9223372036854775808&& + Result
+            Result = FloatFormats.DoubleSignBit + Result
         End If
     End If
     Bits = Result

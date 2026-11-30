@@ -2,6 +2,12 @@ UBE SOURCE 1 MODULE
 Attribute UBE_Name = "FileBytes"
 ' Implements bounded file progress and publication policy in ordinary UBE source.
 
+' The largest file these routines read, in bytes (one mebibyte).
+Private Const MaximumFileBytes As Long = 1048576
+
+' One read or write request moves at most this many bytes.
+Private Const TransferChunkBytes As Long = 65536
+
 Private Intrinsic Function StopRequested() As Boolean
 Attribute StopRequested.UBE_Primitive = "Thread.StopRequested"
 End Function
@@ -22,35 +28,35 @@ Private Function TryReadBuffer(ByVal Token As Long, ByVal Length As Long, ByRef 
     Dim Progress As Long
     Dim Request As Long
     On Error GoTo RuntimeFailure
-    Failure = 0
+    Failure = FileFailures.Success
     WasCancelled = False
-    If Length < 0 Or Length > 1048576 Then
-        Failure = 1
-        TryReadBuffer = FilePrimitives.SetError(5)
+    If Length < 0 Or Length > MaximumFileBytes Then
+        Failure = FileFailures.InvalidRequest
+        TryReadBuffer = FilePrimitives.SetError(ErrorNumbers.InvalidProcedureCall)
         Exit Function
     End If
     If Not ContinueRead(Cancellable, WasCancelled) Then Exit Function
     Status = BufferPrimitives.TryResizeBytes(Buffer, Length, False)
-    If Status = False Then Failure = 8: Exit Function
+    If Status = False Then Failure = FileFailures.AllocationFailed: Exit Function
 ReadNext:
     If Not ContinueRead(Cancellable, WasCancelled) Then Exit Function
     If Offset = Length Then GoTo ProbeEnd
     Request = Length - Offset
-    If Request > 65536 Then Request = 65536
+    If Request > TransferChunkBytes Then Request = TransferChunkBytes
     Status = FilePrimitives.TryRead(Token, Buffer, Offset, Request, Progress, Failure)
     If Status = False Then Exit Function
-    If Progress <= 0 Or Progress > Request Then Failure = 6: TryReadBuffer = FilePrimitives.SetError(57): Exit Function
+    If Progress <= 0 Or Progress > Request Then Failure = FileFailures.PrematureEnd: TryReadBuffer = FilePrimitives.SetError(ErrorNumbers.DeviceIOError): Exit Function
     Offset = Offset + Progress
     GoTo ReadNext
 ProbeEnd:
     If Not ContinueRead(Cancellable, WasCancelled) Then Exit Function
     Status = FilePrimitives.TryRead(Token, Probe, 0, 1, Progress, Failure)
     If Status = False Then Exit Function
-    If Progress <> 0 Then Failure = 11: TryReadBuffer = FilePrimitives.SetError(57): Exit Function
+    If Progress <> 0 Then Failure = FileFailures.InputGrew: TryReadBuffer = FilePrimitives.SetError(ErrorNumbers.DeviceIOError): Exit Function
     TryReadBuffer = True
     Exit Function
 RuntimeFailure:
-    Failure = 1
+    Failure = FileFailures.InvalidRequest
     Exit Function
 End Function
 
@@ -60,11 +66,11 @@ Public Function TryReadOpenBytes(ByVal Token As Long, ByVal Length As Long, ByRe
     Dim WasCancelled As Boolean
     On Error GoTo RuntimeFailure
     If TryReadBuffer(Token, Length, Buffer, Failure, False, WasCancelled) = False Then Exit Function
-    If BufferPrimitives.TryCopyBytes(Result, Buffer) = False Then Failure = 8: Exit Function
+    If BufferPrimitives.TryCopyBytes(Result, Buffer) = False Then Failure = FileFailures.AllocationFailed: Exit Function
     TryReadOpenBytes = True
     Exit Function
 RuntimeFailure:
-    Failure = 1
+    Failure = FileFailures.InvalidRequest
     Exit Function
 End Function
 
@@ -76,11 +82,11 @@ Public Function TryReadOpenBytesCancellable(ByVal Token As Long, ByVal Length As
     WasCancelled = False
     If Not TryReadBuffer(Token, Length, Buffer, Failure, True, WasCancelled) Then Exit Function
     If Not ContinueRead(True, WasCancelled) Then Exit Function
-    If Not BufferPrimitives.TryCopyBytes(Result, Buffer) Then Failure = 8: Exit Function
+    If Not BufferPrimitives.TryCopyBytes(Result, Buffer) Then Failure = FileFailures.AllocationFailed: Exit Function
     TryReadOpenBytesCancellable = True
     Exit Function
 RuntimeFailure:
-    Failure = 1
+    Failure = FileFailures.InvalidRequest
 End Function
 
 ' Attempts one explicit close while preserving any primary failure and retaining unsuccessful ownership.
@@ -90,7 +96,7 @@ Public Function TryClosePreservingError(ByRef Token As Long, ByRef Failure As Lo
     Dim Status As Boolean
     PrimaryError = Err.Number
     Status = FilePrimitives.TryClose(Token, CloseFailure)
-    If Failure <> 0 Then
+    If Failure <> FileFailures.Success Then
         TryClosePreservingError = Status
         Status = FilePrimitives.SetError(PrimaryError)
         Exit Function
@@ -107,7 +113,7 @@ Public Function TryReadAllBytes(ByRef PathUtf8() As Byte, ByVal MaximumBytes As 
     Dim EffectiveMaximum As Long
     Dim WasCancelled As Boolean
     EffectiveMaximum = MaximumBytes
-    If EffectiveMaximum > 1048576 Then EffectiveMaximum = 1048576
+    If EffectiveMaximum > MaximumFileBytes Then EffectiveMaximum = MaximumFileBytes
     Status = FilePrimitives.TryOpen(PathUtf8, EffectiveMaximum, Token, Length, Failure)
     If Status = False Then TryReadAllBytes = False: Exit Function
     Status = TryReadBuffer(Token, Length, Buffer, Failure, False, WasCancelled)
@@ -115,9 +121,9 @@ Public Function TryReadAllBytes(ByRef PathUtf8() As Byte, ByVal MaximumBytes As 
         Status = TryClosePreservingError(Token, Failure)
         If Status = False Then GoTo Failed
     End If
-    If Failure <> 0 Then GoTo Failed
+    If Failure <> FileFailures.Success Then GoTo Failed
     Status = BufferPrimitives.TryCopyBytes(Result, Buffer)
-    If Status = False Then Failure = 8: GoTo Failed
+    If Status = False Then Failure = FileFailures.AllocationFailed: GoTo Failed
     TryReadAllBytes = True
     Exit Function
 Failed:
@@ -134,7 +140,7 @@ Public Function TryWriteByteRange(ByVal Token As Long, ByRef Source() As Byte, B
     Dim Request As Long
     On Error GoTo RuntimeFailure
     Length = BufferPrimitives.ByteStorageLength(Source)
-    Failure = 0
+    Failure = FileFailures.Success
     If Start < 0 Or Count < 0 Or Start > Length Then GoTo InvalidRequest
     If Count > Length - Start Then GoTo InvalidRequest
     If Count = 0 Then
@@ -144,18 +150,18 @@ Public Function TryWriteByteRange(ByVal Token As Long, ByRef Source() As Byte, B
 WriteNext:
     If Offset = Count Then TryWriteByteRange = True: Exit Function
     Request = Count - Offset
-    If Request > 65536 Then Request = 65536
+    If Request > TransferChunkBytes Then Request = TransferChunkBytes
     Status = FilePrimitives.TryWrite(Token, Source, Start + Offset, Request, Progress, Failure)
     If Status = False Then TryWriteByteRange = False: Exit Function
-    If Progress <= 0 Or Progress > Request Then Failure = 15: TryWriteByteRange = FilePrimitives.SetError(57): Exit Function
+    If Progress <= 0 Or Progress > Request Then Failure = FileFailures.WriteFailed: TryWriteByteRange = FilePrimitives.SetError(ErrorNumbers.DeviceIOError): Exit Function
     Offset = Offset + Progress
     GoTo WriteNext
 InvalidRequest:
-    Failure = 1
-    TryWriteByteRange = FilePrimitives.SetError(5)
+    Failure = FileFailures.InvalidRequest
+    TryWriteByteRange = FilePrimitives.SetError(ErrorNumbers.InvalidProcedureCall)
     Exit Function
 RuntimeFailure:
-    Failure = 1
+    Failure = FileFailures.InvalidRequest
     TryWriteByteRange = False
 End Function
 
@@ -168,6 +174,6 @@ Public Function TryWriteAllBytes(ByVal Token As Long, ByRef Source() As Byte, By
     TryWriteAllBytes = FilePrimitives.TryFlush(Token, Failure)
     Exit Function
 RuntimeFailure:
-    Failure = 1
+    Failure = FileFailures.InvalidRequest
     TryWriteAllBytes = False
 End Function

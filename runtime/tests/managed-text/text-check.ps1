@@ -30,7 +30,7 @@ function Run([string]$File,[string[]]$Arguments,[int]$Expected=0,[switch]$Build)
   if($Build -and $output -notmatch '(?m)^BUILD OK\r?$'){throw "Missing build success: $prefix"}
  }finally{$process.Dispose()}
 }
-$modules=@('Text','TextPrimitives','Utf8','BufferPrimitives','ByteText','InvariantNumbers','BinaryFloat','BinaryFloatValues','BinaryFloatText','FilePrimitives','ThreadPrimitives','Memory')
+$modules=@('Text','TextPrimitives','Utf8','BufferPrimitives','ByteText','CharacterCodes','ErrorNumbers','FileFailures','FloatFormats','InvariantNumbers','BinaryFloat','BinaryFloatValues','BinaryFloatText','FilePrimitives','ThreadPrimitives','Memory')
 foreach($name in $modules){Copy-Item -LiteralPath (Join-Path $repo "std-lib/src/portable/$name.bas") -Destination $evidence}
 $probe=Join-Path $evidence 'TextProbe.bas'
 $probeName='TextProbe.bas'
@@ -42,7 +42,7 @@ if(([int]$Simple.IsPresent+[int]$Conditions.IsPresent+[int]$Threads.IsPresent+[i
 $original=[IO.File]::ReadAllText((Join-Path $PSScriptRoot $probeName),$encoding)
 foreach($level in @('0','2')) {
  $manifest=Join-Path $evidence ('Project'+$level+'.UBE')
- $text="UBE-Project 1`r`nName = `"ManagedTextTest`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nOptimization = `"$level`"`r`n"
+ $text="UBE-Project 1`r`nName = `"ManagedTextTest`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nDebugInformation = `"None`"`r`nOptimization = `"$level`"`r`n"
  foreach($name in ($modules+@('TextProbe'))){$text+="Source = `"$name.bas`"`r`n"}
  [IO.File]::WriteAllText($manifest,$text,$encoding)
  foreach($negative in @($false,$true)) {

@@ -39,6 +39,46 @@ Public Const NewObjectNode As Long = 35
 Public Const NothingNode As Long = 36
 Public Const SyncLockNode As Long = 37
 
+' Diagnostic codes and reasons. Each code is followed by the reasons it is reported with.
+' The numbers are part of the compiler's output and tests assert them; do not renumber them.
+' Reasons are numbered across the whole module; the gaps are reasons that are no longer reported.
+
+' Code: the source does not follow the grammar.
+Private Const MalformedSyntax As Long = 2
+Private Const UnexpectedToken As Long = 1
+Private Const MissingSpace As Long = 2
+Private Const ExpectedLineEnd As Long = 3
+Private Const ExpectedAs As Long = 8
+Private Const BlockInSingleLineIf As Long = 21
+Private Const ExpectedRoleText As Long = 26
+Private Const IntrinsicHasBody As Long = 27
+Private Const UnterminatedRecord As Long = 29
+Private Const FieldInitializer As Long = 30
+Private Const EmptyRecord As Long = 31
+Private Const InvalidSourceHeader As Long = 32
+Private Const InvalidModuleName As Long = 33
+Private Const MisplacedOption As Long = 34
+Private Const IntrinsicNotProcedure As Long = 35
+Private Const VisibilityWithDim As Long = 36
+Private Const InvalidTokenStream As Long = 39
+
+' Code: the source uses a form the compiler does not support.
+Private Const UnsupportedSyntax As Long = 3
+Private Const UnknownAttribute As Long = 25
+Private Const RecordRepresentation As Long = 28
+Private Const ExpectedDeclaration As Long = 37
+Private Const DottedTypeName As Long = 40
+Private Const InvalidClassMember As Long = 42
+
+' Code: a size or nesting limit was exceeded.
+Private Const SyntaxLimit As Long = 4
+Private Const NestingTooDeep As Long = 7
+Private Const InvalidTokenCount As Long = 38
+
+' Code: syntax node storage could not be allocated; Err keeps its number.
+Private Const NodeStorageFailure As Long = 5
+Private Const NodeStorage As Long = 6
+
 Public Type SyntaxNode
     Kind As Long
     Value As Long
@@ -159,7 +199,7 @@ Private Function RequireSpace(ByRef T() As SourceScanner.SourceToken, ByRef S As
     On Error GoTo Failed
     If S.Position > 0 And S.Position < S.TokenCount Then
         If T(S.Position - 1).ByteStart + T(S.Position - 1).ByteLength >= T(S.Position).ByteStart Then
-            RequireSpace = Reject(T, S, D, 2, 2): Exit Function
+            RequireSpace = Reject(T, S, D, MalformedSyntax, MissingSpace): Exit Function
         End If
     End If
     RequireSpace = True
@@ -171,7 +211,7 @@ End Function
 ' Requires one classified terminal and advances only on a match.
 Private Function Expect(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Code As Long) As Boolean
     On Error GoTo Failed
-    If CodeAt(B, T, S, 0) <> Code Then Expect = Reject(T, S, D, 2, 1): Exit Function
+    If CodeAt(B, T, S, 0) <> Code Then Expect = Reject(T, S, D, MalformedSyntax, UnexpectedToken): Exit Function
     S.Position = S.Position + 1
     Expect = True
     Exit Function
@@ -182,7 +222,7 @@ End Function
 ' Consumes one logical newline without admitting trailing unsupported syntax.
 Private Function EndLine(ByRef T() As SourceScanner.SourceToken, ByRef S As ParserState, ByRef D As ParseDiagnostic) As Boolean
     On Error GoTo Failed
-    If KindAt(T, S, 0) <> SourceScanner.NewlineToken Then EndLine = Reject(T, S, D, 2, 3): Exit Function
+    If KindAt(T, S, 0) <> SourceScanner.NewlineToken Then EndLine = Reject(T, S, D, MalformedSyntax, ExpectedLineEnd): Exit Function
     S.Position = S.Position + 1
     EndLine = True
     Exit Function
@@ -293,7 +333,7 @@ End Sub
 ' Bounds recursive syntax before descent, independently of runtime call depth.
 Private Function EnterSyntax(ByRef T() As SourceScanner.SourceToken, ByRef S As ParserState, ByRef D As ParseDiagnostic) As Boolean
     On Error GoTo Failed
-    If S.Depth >= 48 Then EnterSyntax = Reject(T, S, D, 4, 7): Exit Function
+    If S.Depth >= 48 Then EnterSyntax = Reject(T, S, D, SyntaxLimit, NestingTooDeep): Exit Function
     S.Depth = S.Depth + 1
     EnterSyntax = True
     Exit Function
@@ -310,7 +350,7 @@ Private Function TypeComponent(ByRef B() As Byte, ByRef T() As SourceScanner.Sou
     Finish = Position + T(Index).ByteLength
     Do While Position < Finish
         If Not Checkpoint(T, S, D) Then Exit Function
-        If B(Position) = 46 Then TypeComponent = Reject(T, S, D, 3, 40): Exit Function
+        If B(Position) = 46 Then TypeComponent = Reject(T, S, D, UnsupportedSyntax, DottedTypeName): Exit Function
         Position = Position + 1
     Loop
     TypeComponent = True
@@ -352,7 +392,7 @@ End Function
 ' Requires an explicit As clause before reading the shared type spelling.
 Private Function ReadType(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Node As Long) As Boolean
     On Error GoTo Failed
-    If CodeAt(B, T, S, 0) <> SyntaxTokens.KwAs Then ReadType = Reject(T, S, D, 2, 8): Exit Function
+    If CodeAt(B, T, S, 0) <> SyntaxTokens.KwAs Then ReadType = Reject(T, S, D, MalformedSyntax, ExpectedAs): Exit Function
     If RequireSpace(T, S, D) = False Then Exit Function
     S.Position = S.Position + 1
     If RequireSpace(T, S, D) = False Then Exit Function
@@ -938,7 +978,7 @@ Private Function ParseStatementLine(ByRef B() As Byte, ByRef T() As SourceScanne
     On Error GoTo Failed
     Do
         If Not Checkpoint(T, S, D) Then Exit Function
-        If Inline And (CodeAt(B, T, S, 0) = SyntaxTokens.KwDo Or CodeAt(B, T, S, 0) = SyntaxTokens.KwWhile Or CodeAt(B, T, S, 0) = SyntaxTokens.KwFor Or CodeAt(B, T, S, 0) = SyntaxTokens.KwSyncLock) Then ParseStatementLine = Reject(T, S, D, 2, 21): Exit Function
+        If Inline And (CodeAt(B, T, S, 0) = SyntaxTokens.KwDo Or CodeAt(B, T, S, 0) = SyntaxTokens.KwWhile Or CodeAt(B, T, S, 0) = SyntaxTokens.KwFor Or CodeAt(B, T, S, 0) = SyntaxTokens.KwSyncLock) Then ParseStatementLine = Reject(T, S, D, MalformedSyntax, BlockInSingleLineIf): Exit Function
         Node = ParseStatement(B, T, N, S, D)
         If Node = 0 Then Exit Function
         AddChild N, Parent, Node
@@ -948,7 +988,7 @@ Private Function ParseStatementLine(ByRef B() As Byte, ByRef T() As SourceScanne
         If KindAt(T, S, 0) = SourceScanner.NewlineToken Then Exit Do
     Loop
     If Inline And CodeAt(B, T, S, 0) = SyntaxTokens.KwElse Then ParseStatementLine = True: Exit Function
-    If KindAt(T, S, 0) <> SourceScanner.NewlineToken Then ParseStatementLine = Reject(T, S, D, 2, 3): Exit Function
+    If KindAt(T, S, 0) <> SourceScanner.NewlineToken Then ParseStatementLine = Reject(T, S, D, MalformedSyntax, ExpectedLineEnd): Exit Function
     ParseStatementLine = True
     Exit Function
 Failed:
@@ -1324,10 +1364,10 @@ Private Function ParsePrimitiveAttribute(ByRef B() As Byte, ByRef T() As SourceS
     Target = ReadName(B, T, S, D, False)
     If Target < 0 Then Exit Function
     If Expect(B, T, S, D, SyntaxTokens.SymDot) = False Then Exit Function
-    If SyntaxTokens.DecodedIdentifierCode(B, T, S.Position, S.TokenCount) <> SyntaxTokens.KwUbePrimitive Then ParsePrimitiveAttribute = Reject(T, S, D, 3, 25): Exit Function
+    If SyntaxTokens.DecodedIdentifierCode(B, T, S.Position, S.TokenCount) <> SyntaxTokens.KwUbePrimitive Then ParsePrimitiveAttribute = Reject(T, S, D, UnsupportedSyntax, UnknownAttribute): Exit Function
     S.Position = S.Position + 1
     If Expect(B, T, S, D, SyntaxTokens.SymEqual) = False Then Exit Function
-    If KindAt(T, S, 0) <> SourceScanner.StringToken Then ParsePrimitiveAttribute = Reject(T, S, D, 2, 26): Exit Function
+    If KindAt(T, S, 0) <> SourceScanner.StringToken Then ParsePrimitiveAttribute = Reject(T, S, D, MalformedSyntax, ExpectedRoleText): Exit Function
     Node = NewNode(T, N, S, D, PrimitiveNode, Start)
     If Node = 0 Then Exit Function
     N(Node - 1).NameToken = S.Position
@@ -1381,7 +1421,7 @@ Private Function ParseProcedure(ByRef B() As Byte, ByRef T() As SourceScanner.So
     If Body = 0 Then Exit Function
     AddChild N, Node, Body
     If IsIntrinsic Then
-        If CodeAt(B, T, S, 0) <> SyntaxTokens.KwEnd Then ParseProcedure = Reject(T, S, D, 2, 27): Exit Function
+        If CodeAt(B, T, S, 0) <> SyntaxTokens.KwEnd Then ParseProcedure = Reject(T, S, D, MalformedSyntax, IntrinsicHasBody): Exit Function
     Else
         If ParseBody(B, T, N, S, D, Body) = False Then Exit Function
     End If
@@ -1416,13 +1456,13 @@ Private Function ParseRecord(ByRef B() As Byte, ByRef T() As SourceScanner.Sourc
     If Node = 0 Then Exit Function
     N(Node - 1).NameToken = NameIndex
     N(Node - 1).Modifier = Visibility
-    If CodeAt(B, T, S, 0) = SyntaxTokens.KwAs Then ParseRecord = Reject(T, S, D, 3, 28): Exit Function
+    If CodeAt(B, T, S, 0) = SyntaxTokens.KwAs Then ParseRecord = Reject(T, S, D, UnsupportedSyntax, RecordRepresentation): Exit Function
     If EndLine(T, S, D) = False Then Exit Function
     Do
         If Not Checkpoint(T, S, D) Then Exit Function
         If Not SkipLines(T, S, D) Then Exit Function
         If CodeAt(B, T, S, 0) = SyntaxTokens.KwEnd Then Exit Do
-        If KindAt(T, S, 0) = SourceScanner.EndToken Then ParseRecord = Reject(T, S, D, 2, 29): Exit Function
+        If KindAt(T, S, 0) = SourceScanner.EndToken Then ParseRecord = Reject(T, S, D, MalformedSyntax, UnterminatedRecord): Exit Function
         Start = S.Position
         NameIndex = ReadName(B, T, S, D, False)
         If NameIndex < 0 Then Exit Function
@@ -1435,13 +1475,13 @@ Private Function ParseRecord(ByRef B() As Byte, ByRef T() As SourceScanner.Sourc
             AddChild N, Field, Shape
         End If
         If ReadType(B, T, N, S, D, Field) = False Then Exit Function
-        If CodeAt(B, T, S, 0) = SyntaxTokens.SymEqual Then ParseRecord = Reject(T, S, D, 2, 30): Exit Function
+        If CodeAt(B, T, S, 0) = SyntaxTokens.SymEqual Then ParseRecord = Reject(T, S, D, MalformedSyntax, FieldInitializer): Exit Function
         FinishNode T, N, S, Field
         AddChild N, Node, Field
         FieldCount = FieldCount + 1
         If EndLine(T, S, D) = False Then Exit Function
     Loop
-    If FieldCount = 0 Then ParseRecord = Reject(T, S, D, 2, 31): Exit Function
+    If FieldCount = 0 Then ParseRecord = Reject(T, S, D, MalformedSyntax, EmptyRecord): Exit Function
     S.Position = S.Position + 1
     If Expect(B, T, S, D, SyntaxTokens.KwType) = False Then Exit Function
     FinishNode T, N, S, Node
@@ -1474,9 +1514,9 @@ Private Function ParseEnvelope(ByRef B() As Byte, ByRef T() As SourceScanner.Sou
     If RequireSpace(T, S, D) = False Then Exit Function
     If Expect(B, T, S, D, SyntaxTokens.KwSource) = False Then Exit Function
     If RequireSpace(T, S, D) = False Then Exit Function
-    If KindAt(T, S, 0) <> SourceScanner.NumberToken Then ParseEnvelope = Reject(T, S, D, 2, 32): Exit Function
-    If T(S.Position).ByteLength <> 1 Then ParseEnvelope = Reject(T, S, D, 2, 32): Exit Function
-    If B(T(S.Position).ByteStart) <> 49 Then ParseEnvelope = Reject(T, S, D, 2, 32): Exit Function
+    If KindAt(T, S, 0) <> SourceScanner.NumberToken Then ParseEnvelope = Reject(T, S, D, MalformedSyntax, InvalidSourceHeader): Exit Function
+    If T(S.Position).ByteLength <> 1 Then ParseEnvelope = Reject(T, S, D, MalformedSyntax, InvalidSourceHeader): Exit Function
+    If B(T(S.Position).ByteStart) <> 49 Then ParseEnvelope = Reject(T, S, D, MalformedSyntax, InvalidSourceHeader): Exit Function
     S.Position = S.Position + 1
     If RequireSpace(T, S, D) = False Then Exit Function
     If IsClassHeader(B, T, S) Then
@@ -1485,7 +1525,7 @@ Private Function ParseEnvelope(ByRef B() As Byte, ByRef T() As SourceScanner.Sou
     Else
         If Expect(B, T, S, D, SyntaxTokens.KwModule) = False Then Exit Function
     End If
-    If T(S.Position - 1).Line <> HeaderLine Then ParseEnvelope = Reject(T, S, D, 2, 32): Exit Function
+    If T(S.Position - 1).Line <> HeaderLine Then ParseEnvelope = Reject(T, S, D, MalformedSyntax, InvalidSourceHeader): Exit Function
     If EndLine(T, S, D) = False Then Exit Function
     If Not SkipLines(T, S, D) Then Exit Function
     HeaderLine = T(S.Position).Line
@@ -1493,8 +1533,8 @@ Private Function ParseEnvelope(ByRef B() As Byte, ByRef T() As SourceScanner.Sou
     If RequireSpace(T, S, D) = False Then Exit Function
     If Expect(B, T, S, D, SyntaxTokens.KwUbeName) = False Then Exit Function
     If Expect(B, T, S, D, SyntaxTokens.SymEqual) = False Then Exit Function
-    If SyntaxTokens.IsModuleNameToken(B, T, S.Position, S.TokenCount) = False Then ParseEnvelope = Reject(T, S, D, 2, 33): Exit Function
-    If T(S.Position).Line <> HeaderLine Then ParseEnvelope = Reject(T, S, D, 2, 33): Exit Function
+    If SyntaxTokens.IsModuleNameToken(B, T, S.Position, S.TokenCount) = False Then ParseEnvelope = Reject(T, S, D, MalformedSyntax, InvalidModuleName): Exit Function
+    If T(S.Position).Line <> HeaderLine Then ParseEnvelope = Reject(T, S, D, MalformedSyntax, InvalidModuleName): Exit Function
     N(Root - 1).NameToken = S.Position
     S.Position = S.Position + 1
     ParseEnvelope = EndLine(T, S, D)
@@ -1524,7 +1564,7 @@ Private Function ParseModule(ByRef B() As Byte, ByRef T() As SourceScanner.Sourc
         Start = S.Position
         Code = CodeAt(B, T, S, 0)
         If Code = SyntaxTokens.KwOption Then
-            If OptionsClosed Or ExplicitSeen Then ParseModule = Reject(T, S, D, 2, 34): Exit Function
+            If OptionsClosed Or ExplicitSeen Then ParseModule = Reject(T, S, D, MalformedSyntax, MisplacedOption): Exit Function
             S.Position = S.Position + 1
             If Expect(B, T, S, D, SyntaxTokens.KwExplicit) = False Then Exit Function
             If CodeAt(B, T, S, 0) = SyntaxTokens.KwOn Then S.Position = S.Position + 1
@@ -1544,16 +1584,16 @@ Private Function ParseModule(ByRef B() As Byte, ByRef T() As SourceScanner.Sourc
             End If
             Code = CodeAt(B, T, S, 0)
             If N(Root - 1).Kind = ClassNode Then
-                If Visibility = SyntaxTokens.KwGlobal Then ParseModule = Reject(T, S, D, 3, 42): Exit Function
+                If Visibility = SyntaxTokens.KwGlobal Then ParseModule = Reject(T, S, D, UnsupportedSyntax, InvalidClassMember): Exit Function
                 If Code <> SyntaxTokens.KwSub And Code <> SyntaxTokens.KwFunction And Code <> SyntaxTokens.KwDim Then
-                    If Visibility = 0 Or Not SyntaxTokens.IsIdentifierToken(B, T, S.Position, S.TokenCount, False) Then ParseModule = Reject(T, S, D, 3, 42): Exit Function
+                    If Visibility = 0 Or Not SyntaxTokens.IsIdentifierToken(B, T, S.Position, S.TokenCount, False) Then ParseModule = Reject(T, S, D, UnsupportedSyntax, InvalidClassMember): Exit Function
                 End If
             End If
             If Code = SyntaxTokens.KwIntrinsic Then
                 S.Position = S.Position + 1
                 If RequireSpace(T, S, D) = False Then Exit Function
                 Code = CodeAt(B, T, S, 0)
-                If Code <> SyntaxTokens.KwSub And Code <> SyntaxTokens.KwFunction Then ParseModule = Reject(T, S, D, 2, 35): Exit Function
+                If Code <> SyntaxTokens.KwSub And Code <> SyntaxTokens.KwFunction Then ParseModule = Reject(T, S, D, MalformedSyntax, IntrinsicNotProcedure): Exit Function
                 If ParseProcedure(B, T, N, S, D, Root, Visibility, True) = False Then Exit Function
             ElseIf Code = SyntaxTokens.KwSub Or Code = SyntaxTokens.KwFunction Then
                 If ParseProcedure(B, T, N, S, D, Root, Visibility, False) = False Then Exit Function
@@ -1561,11 +1601,11 @@ Private Function ParseModule(ByRef B() As Byte, ByRef T() As SourceScanner.Sourc
                 If ParseRecord(B, T, N, S, D, Root, Visibility) = False Then Exit Function
             Else
                 Constant = Code = SyntaxTokens.KwConst
-                If Visibility <> 0 And Code = SyntaxTokens.KwDim Then ParseModule = Reject(T, S, D, 2, 36): Exit Function
+                If Visibility <> 0 And Code = SyntaxTokens.KwDim Then ParseModule = Reject(T, S, D, MalformedSyntax, VisibilityWithDim): Exit Function
                 If Code = SyntaxTokens.KwDim Or Constant Then
                     S.Position = S.Position + 1
                 ElseIf Visibility = 0 Then
-                    ParseModule = Reject(T, S, D, 3, 37): Exit Function
+                    ParseModule = Reject(T, S, D, UnsupportedSyntax, ExpectedDeclaration): Exit Function
                 End If
                 If ParseVariables(B, T, N, S, D, Root, Visibility, Constant) = False Then Exit Function
                 If EndLine(T, S, D) = False Then Exit Function
@@ -1590,7 +1630,7 @@ Private Function ValidateTokens(ByRef B() As Byte, ByRef T() As SourceScanner.So
     On Error GoTo Failed
     Length = SourceLength(B)
     Actual = TokenLength(T)
-    If Length = 2147483647 Or S.TokenCount < 2 Or S.TokenCount > Actual Then ValidateTokens = Reject(T, S, D, 4, 38): Exit Function
+    If Length = 2147483647 Or S.TokenCount < 2 Or S.TokenCount > Actual Then ValidateTokens = Reject(T, S, D, SyntaxLimit, InvalidTokenCount): Exit Function
     If Length > 0 Then
         Probe = B(0)
         Probe = B(Length - 1)
@@ -1601,19 +1641,19 @@ Private Function ValidateTokens(ByRef B() As Byte, ByRef T() As SourceScanner.So
     Do While Index < S.TokenCount
         If Not Checkpoint(T, S, D) Then Exit Function
         S.Position = Index
-        If T(Index).Kind < SourceScanner.WordToken Or T(Index).Kind > SourceScanner.EndToken Then ValidateTokens = Reject(T, S, D, 2, 39): Exit Function
-        If T(Index).ByteStart < LastEnd Or T(Index).ByteLength < 0 Or T(Index).ByteStart > Length Then ValidateTokens = Reject(T, S, D, 2, 39): Exit Function
-        If T(Index).ByteLength > Length - T(Index).ByteStart Then ValidateTokens = Reject(T, S, D, 2, 39): Exit Function
-        If T(Index).Utf16Start < 1 Or T(Index).Utf16Start < LastUtf16 Or T(Index).Utf16Start > Length + 1 Or T(Index).Utf16Length < 0 Then ValidateTokens = Reject(T, S, D, 2, 39): Exit Function
-        If T(Index).Utf16Length > Length + 1 - T(Index).Utf16Start Then ValidateTokens = Reject(T, S, D, 2, 39): Exit Function
-        If T(Index).Line < 1 Or T(Index).Line > Length + 1 Or T(Index).Column < 1 Or T(Index).Column > Length + 1 Then ValidateTokens = Reject(T, S, D, 2, 39): Exit Function
-        If T(Index).Kind = SourceScanner.EndToken And Index <> S.TokenCount - 1 Then ValidateTokens = Reject(T, S, D, 2, 39): Exit Function
+        If T(Index).Kind < SourceScanner.WordToken Or T(Index).Kind > SourceScanner.EndToken Then ValidateTokens = Reject(T, S, D, MalformedSyntax, InvalidTokenStream): Exit Function
+        If T(Index).ByteStart < LastEnd Or T(Index).ByteLength < 0 Or T(Index).ByteStart > Length Then ValidateTokens = Reject(T, S, D, MalformedSyntax, InvalidTokenStream): Exit Function
+        If T(Index).ByteLength > Length - T(Index).ByteStart Then ValidateTokens = Reject(T, S, D, MalformedSyntax, InvalidTokenStream): Exit Function
+        If T(Index).Utf16Start < 1 Or T(Index).Utf16Start < LastUtf16 Or T(Index).Utf16Start > Length + 1 Or T(Index).Utf16Length < 0 Then ValidateTokens = Reject(T, S, D, MalformedSyntax, InvalidTokenStream): Exit Function
+        If T(Index).Utf16Length > Length + 1 - T(Index).Utf16Start Then ValidateTokens = Reject(T, S, D, MalformedSyntax, InvalidTokenStream): Exit Function
+        If T(Index).Line < 1 Or T(Index).Line > Length + 1 Or T(Index).Column < 1 Or T(Index).Column > Length + 1 Then ValidateTokens = Reject(T, S, D, MalformedSyntax, InvalidTokenStream): Exit Function
+        If T(Index).Kind = SourceScanner.EndToken And Index <> S.TokenCount - 1 Then ValidateTokens = Reject(T, S, D, MalformedSyntax, InvalidTokenStream): Exit Function
         LastEnd = T(Index).ByteStart + T(Index).ByteLength
         LastUtf16 = T(Index).Utf16Start + T(Index).Utf16Length
         Index = Index + 1
     Loop
-    If T(S.TokenCount - 1).Kind <> SourceScanner.EndToken Or T(S.TokenCount - 1).ByteStart <> Length Or T(S.TokenCount - 1).ByteLength <> 0 Then ValidateTokens = Reject(T, S, D, 2, 39): Exit Function
-    If T(S.TokenCount - 2).Kind <> SourceScanner.NewlineToken Then ValidateTokens = Reject(T, S, D, 2, 39): Exit Function
+    If T(S.TokenCount - 1).Kind <> SourceScanner.EndToken Or T(S.TokenCount - 1).ByteStart <> Length Or T(S.TokenCount - 1).ByteLength <> 0 Then ValidateTokens = Reject(T, S, D, MalformedSyntax, InvalidTokenStream): Exit Function
+    If T(S.TokenCount - 2).Kind <> SourceScanner.NewlineToken Then ValidateTokens = Reject(T, S, D, MalformedSyntax, InvalidTokenStream): Exit Function
     S.Position = 0
     ValidateTokens = True
     Exit Function
@@ -1647,7 +1687,7 @@ Public Function TryParseModule(ByRef Source() As Byte, ByRef Tokens() As SourceS
 StorageFailure:
     NodeCount = 0
     RootNode = 0
-    Diagnostic.Code = 5
-    Diagnostic.Reason = 6
+    Diagnostic.Code = NodeStorageFailure
+    Diagnostic.Reason = NodeStorage
     Diagnostic.TokenIndex = State.Position
 End Function

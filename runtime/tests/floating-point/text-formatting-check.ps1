@@ -3,7 +3,7 @@ $ErrorActionPreference='Stop'
 $evidence=Join-Path ([IO.Path]::GetTempPath()) ('ube floating format '+[guid]::NewGuid())
 $null=New-Item -ItemType Directory -Path $evidence
 $utf=New-Object Text.UTF8Encoding($false)
-$modules=@('BinaryFloatText','BinaryFloatValues','BinaryFloat','InvariantNumbers','ByteText','Utf8','BufferPrimitives','FilePrimitives')
+$modules=@('BinaryFloatText','BinaryFloatValues','BinaryFloat','CharacterCodes','ErrorNumbers','FileFailures','FloatFormats','InvariantNumbers','ByteText','Utf8','BufferPrimitives','FilePrimitives')
 foreach($module in $modules){Copy-Item -LiteralPath (Join-Path $PSScriptRoot "../../../std-lib/src/portable/$module.bas") -Destination $evidence}
 $original=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'TextFormatting.bas'))
 foreach($level in @('0','2')) {

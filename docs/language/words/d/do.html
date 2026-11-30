@@ -20,10 +20,15 @@ Loop [While | Until condition]</code></pre><dl><dt><code>condition</code></dt><d
 
 
 
-  </section><section id="example"><h2>Example</h2><pre><code>Public Function Main() As Long
-    Dim Count As Long
-    Do Until Count = 3
-        Count = Count + 1
+  </section><section id="example"><h2>Example</h2><p>How many years does it take for savings to double at 7 percent interest?</p><pre><code data-example="main" data-result="11">Public Function Main() As Long
+    Dim Balance As Double
+    Dim Years As Long
+    Balance = 1000
+
+    ' The test comes first, so the body does not run at all if it is already False.
+    Do While Balance &lt; 2000
+        Balance = Balance * 1.07
+        Years = Years + 1
     Loop
-    Main = Count
-End Function</code></pre><p>Main returns 3 after three iterations.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="dim.html">Dim</a><a href="../u/until.html">Until</a><a href="../l/loop.html">Loop</a><a href="../e/end.html">End</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../d/dim.html" data-doc-path="language/words/d/dim.html">← Previous: Dim</a><a href="../d/double.html" data-doc-path="language/words/d/double.html">Next: Double →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+    Main = Years
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 11. After ten years the balance is about 1967, so the loop runs once more. <code>Do Until Balance >= 2000</code> is the same loop written with the opposite test.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="dim.html">Dim</a><a href="../u/until.html">Until</a><a href="../l/loop.html">Loop</a><a href="../e/end.html">End</a><a href="double.html">Double</a><a href="../w/while.html">While</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../d/dim.html" data-doc-path="language/words/d/dim.html">← Previous: Dim</a><a href="../d/double.html" data-doc-path="language/words/d/double.html">Next: Double →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

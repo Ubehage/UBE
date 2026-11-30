@@ -2,6 +2,19 @@ UBE SOURCE 1 MODULE
 Attribute UBE_Name = "BinaryFloatMath"
 ' Exact IEEE constant arithmetic, independent of host floating point.
 
+' Values of the Operation argument of TryBinary.
+Public Const Addition As Long = 1
+Public Const Subtraction As Long = 2
+Public Const Multiplication As Long = 3
+Public Const Division As Long = 4
+
+' Binary digits of scratch storage, one per byte. It holds the exact sum or product of any two Doubles.
+Private Const BinaryDigitCapacity As Long = 2200
+
+' Leading bits kept from an exact result before rounding. It leaves guard and
+' rounding bits beyond the 53 bits of a Double.
+Private Const RetainedBits As Long = 60
+
 ' Adds one exact significand at a nonnegative bit offset.
 Private Sub AddMagnitude(ByRef Digits() As Byte, ByVal Position As Long, ByVal Value As LongLong)
     Dim Sum As Long
@@ -28,7 +41,7 @@ End Sub
 
 ' At most 60 retained bits leave guard/round bits for either target precision.
 Private Function PackDigits(ByRef Digits() As Byte, ByVal Negative As Boolean, ByVal Exponent As Long, ByVal BitWidth As Long, ByRef Result As LongLong) As Boolean
-    Dim Index As Long = 2199
+    Dim Index As Long = BinaryDigitCapacity - 1
     Dim Low As Long
     Dim Significand As LongLong
     Dim Sticky As Boolean
@@ -36,7 +49,7 @@ Private Function PackDigits(ByRef Digits() As Byte, ByVal Negative As Boolean, B
         If Digits(Index) <> 0 Then Exit Do
         Index = Index - 1
     Loop
-    Low = Index - 59
+    Low = Index - RetainedBits + 1
     If Low < 0 Then Low = 0
     Exponent = Exponent + Low
     Do While Index >= Low
@@ -75,16 +88,16 @@ Public Function TryBinary(ByVal LeftBits As LongLong, ByVal RightBits As LongLon
     Dim LeftMagnitude As LongLong
     Dim RightMagnitude As LongLong
     On Error GoTo Failed
-    If Operation < 1 Or Operation > 4 Then TryBinary = FilePrimitives.SetError(5): Exit Function
+    If Operation < Addition Or Operation > Division Then TryBinary = FilePrimitives.SetError(ErrorNumbers.InvalidProcedureCall): Exit Function
     If Not BinaryFloatValues.TryDecode(LeftBits, BitWidth, LeftNegative, LeftSignificand, LeftExponent, LeftKind) Then Exit Function
     If Not BinaryFloatValues.TryDecode(RightBits, BitWidth, RightNegative, RightSignificand, RightExponent, RightKind) Then Exit Function
-    If LeftKind <> 0 Or RightKind <> 0 Then TryBinary = FilePrimitives.SetError(6): Exit Function
-    If Operation = 2 Then RightNegative = Not RightNegative
+    If LeftKind <> FloatFormats.FiniteKind Or RightKind <> FloatFormats.FiniteKind Then TryBinary = FilePrimitives.SetError(ErrorNumbers.Overflow): Exit Function
+    If Operation = Subtraction Then RightNegative = Not RightNegative
     Negative = LeftNegative <> RightNegative
-    If Operation <= 2 Then
-        LeftMagnitude = LeftBits And 9223372036854775807&&
-        RightMagnitude = RightBits And 9223372036854775807&&
-        If BitWidth = 32 Then LeftMagnitude = LeftBits And 2147483647&&: RightMagnitude = RightBits And 2147483647&&
+    If Operation <= Subtraction Then
+        LeftMagnitude = LeftBits And FloatFormats.DoubleMagnitudeMask
+        RightMagnitude = RightBits And FloatFormats.DoubleMagnitudeMask
+        If BitWidth = FloatFormats.SingleBitWidth Then LeftMagnitude = LeftBits And FloatFormats.SingleMagnitudeMask: RightMagnitude = RightBits And FloatFormats.SingleMagnitudeMask
         If LeftMagnitude < RightMagnitude Then
             SwapValue = LeftSignificand: LeftSignificand = RightSignificand: RightSignificand = SwapValue
             SwapExponent = LeftExponent: LeftExponent = RightExponent: RightExponent = SwapExponent
@@ -95,7 +108,7 @@ Public Function TryBinary(ByVal LeftBits As LongLong, ByVal RightBits As LongLon
         If LeftMagnitude = RightMagnitude And LeftNegative <> RightNegative Then Negative = False
         Exponent = LeftExponent
         If RightExponent < Exponent Then Exponent = RightExponent
-        If Not BufferPrimitives.TryResizeBytes(Digits, 2200, False) Then Exit Function
+        If Not BufferPrimitives.TryResizeBytes(Digits, BinaryDigitCapacity, False) Then Exit Function
         Call AddMagnitude(Digits, LeftExponent - Exponent, LeftSignificand)
         If LeftNegative = RightNegative Then
             Call AddMagnitude(Digits, RightExponent - Exponent, RightSignificand)
@@ -103,9 +116,9 @@ Public Function TryBinary(ByVal LeftBits As LongLong, ByVal RightBits As LongLon
             Call SubtractMagnitude(Digits, RightExponent - Exponent, RightSignificand)
         End If
         If Not PackDigits(Digits, Negative, Exponent, BitWidth, Candidate) Then Exit Function
-    ElseIf Operation = 3 Then
+    ElseIf Operation = Multiplication Then
         Exponent = LeftExponent + RightExponent
-        If Not BufferPrimitives.TryResizeBytes(Digits, 2200, False) Then Exit Function
+        If Not BufferPrimitives.TryResizeBytes(Digits, BinaryDigitCapacity, False) Then Exit Function
         Do While RightSignificand <> 0
             If RightSignificand Mod 2 <> 0 Then Call AddMagnitude(Digits, Position, LeftSignificand)
             RightSignificand = RightSignificand \ 2
@@ -113,7 +126,7 @@ Public Function TryBinary(ByVal LeftBits As LongLong, ByVal RightBits As LongLon
         Loop
         If Not PackDigits(Digits, Negative, Exponent, BitWidth, Candidate) Then Exit Function
     Else
-        If RightSignificand = 0 Then TryBinary = FilePrimitives.SetError(11): Exit Function
+        If RightSignificand = 0 Then TryBinary = FilePrimitives.SetError(ErrorNumbers.DivisionByZero): Exit Function
         If LeftSignificand = 0 Then
             If Not BinaryFloatValues.TryPackArithmetic(Negative, 0, 0, False, BitWidth, Candidate) Then Exit Function
         Else
@@ -128,13 +141,13 @@ Public Function TryBinary(ByVal LeftBits As LongLong, ByVal RightBits As LongLon
                 RightSignificand = RightSignificand * 2
                 Exponent = Exponent + 1
             Loop
-            Do While Index < 60
+            Do While Index < RetainedBits
                 Quotient = Quotient * 2
                 If Remainder >= RightSignificand Then Quotient = Quotient + 1: Remainder = Remainder - RightSignificand
                 Remainder = Remainder * 2
                 Index = Index + 1
             Loop
-            If Not BinaryFloatValues.TryPackArithmetic(Negative, Quotient, Exponent - 59, Remainder <> 0, BitWidth, Candidate) Then Exit Function
+            If Not BinaryFloatValues.TryPackArithmetic(Negative, Quotient, Exponent - RetainedBits + 1, Remainder <> 0, BitWidth, Candidate) Then Exit Function
         End If
     End If
     Result = Candidate
@@ -158,10 +171,10 @@ Public Function TryCompare(ByVal LeftBits As LongLong, ByVal RightBits As LongLo
     On Error GoTo Failed
     If Not BinaryFloatValues.TryDecode(LeftBits, BitWidth, LeftNegative, Significand, Exponent, LeftKind) Then Exit Function
     If Not BinaryFloatValues.TryDecode(RightBits, BitWidth, RightNegative, Significand, Exponent, RightKind) Then Exit Function
-    If LeftKind <> 0 Or RightKind <> 0 Then TryCompare = FilePrimitives.SetError(6): Exit Function
-    LeftMagnitude = LeftBits And 9223372036854775807&&
-    RightMagnitude = RightBits And 9223372036854775807&&
-    If BitWidth = 32 Then LeftMagnitude = LeftBits And 2147483647&&: RightMagnitude = RightBits And 2147483647&&
+    If LeftKind <> FloatFormats.FiniteKind Or RightKind <> FloatFormats.FiniteKind Then TryCompare = FilePrimitives.SetError(ErrorNumbers.Overflow): Exit Function
+    LeftMagnitude = LeftBits And FloatFormats.DoubleMagnitudeMask
+    RightMagnitude = RightBits And FloatFormats.DoubleMagnitudeMask
+    If BitWidth = FloatFormats.SingleBitWidth Then LeftMagnitude = LeftBits And FloatFormats.SingleMagnitudeMask: RightMagnitude = RightBits And FloatFormats.SingleMagnitudeMask
     If LeftMagnitude <> 0 Or RightMagnitude <> 0 Then
         If LeftNegative <> RightNegative Then
             Candidate = 1

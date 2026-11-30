@@ -32,7 +32,7 @@ foreach($width in @(32,64)){
   if($negative){$value=-$value}
   $valid=$field -ne $maximum -and $value -ge -(P2 63) -and $value -lt (P2 63)
   if(-not $valid){$value=42}
-  $cases.Add("If Not Check($bits^, $width, $valid, $value^) Then Exit Function")
+  $cases.Add("If Not Check($bits&&, $width, $valid, $value&&) Then Exit Function")
  }}
 }
 $head=@'
@@ -74,7 +74,7 @@ foreach($level in @('0','2')){foreach($negative in @($false,$true)){
  if($negative){$candidate=$source.Replace('Value <> ExpectedValue','Value <> ExpectedValue + 1')}
  [IO.File]::WriteAllText((Join-Path $evidence 'Probe.bas'),$candidate,$utf)
  $project=Join-Path $evidence 'Probe.UBE'
- $manifest="UBE-Project 1`r`nName = `"ConversionOracle`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nOptimization = `"$level`"`r`nSource = `"BinaryFloatValues.bas`"`r`nSource = `"Probe.bas`"`r`n"
+ $manifest="UBE-Project 1`r`nName = `"ConversionOracle`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nDebugInformation = `"None`"`r`nOptimization = `"$level`"`r`nSource = `"BinaryFloatValues.bas`"`r`nSource = `"Probe.bas`"`r`n"
  [IO.File]::WriteAllText($project,$manifest,$utf)
  $exe=Join-Path $evidence "Probe-$level-$negative.exe"
  & $CompilerExe --build $project $exe

@@ -8,4 +8,26 @@
 
     <p class="lede">Refers to the current class, form, or control instance.</p>
     <h2>Syntax</h2>
-<pre><code>Me.member</code></pre><dl><dt><code>member</code></dt><dd>A field, property or method on the current instance.</dd></dl></section><section id="details"><h2>Details</h2><p>Me is read-only and exists only while an instance member of a class, form or control is executing. It cannot be assigned or passed as writable direct ByRef storage. It is unavailable in standard modules, interfaces, declarations and initializers. Ordinary class Sub/Function methods are supported by the development implementation; forms and controls remain unavailable. An unqualified instance field or method uses the same receiver as Me. Passing (Me) to ByRef supplies a temporary, so changing that temporary does not replace the current instance.</p></section><section id="example"><h2>Example</h2><p>The <a href="../c/class.html#example">Counter class example</a> uses Me.Total to read and update the current instance. Two Counter objects keep separate totals.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../o/object.html">Object</a><a href="../n/new.html">New</a><a href="../s/set.html">Set</a><a href="../n/nothing.html">Nothing</a><a href="../t/typeof.html">TypeOf</a><a href="../i/interface.html">Interface</a><a href="../i/implements.html">Implements</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../l/lset.html" data-doc-path="language/words/l/lset.html">← Previous: LSet</a><a href="../m/messagequeue.html" data-doc-path="language/words/m/messagequeue.html">Next: MessageQueue →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+<pre><code>Me.member</code></pre><dl><dt><code>member</code></dt><dd>A field, property or method on the current instance.</dd></dl></section><section id="details"><h2>Details</h2><p>Me is read-only and exists only while an instance member of a class, form or control is executing. It cannot be assigned or passed as writable direct ByRef storage. It is unavailable in standard modules, interfaces, declarations and initializers. Ordinary class Sub/Function methods are supported by the development implementation; forms and controls remain unavailable. An unqualified instance field or method uses the same receiver as Me. Passing (Me) to ByRef supplies a temporary, so changing that temporary does not replace the current instance.</p></section><section id="example"><h2>Example</h2><p>Put these members in a class named <code>Stopwatch</code>. Inside a method, Me is the object the method was called on.</p><pre><code data-example="class" data-class="Stopwatch">Private Elapsed As Long
+
+Public Sub AddSeconds(ByVal Seconds As Long)
+    Me.Elapsed = Me.Elapsed + Seconds
+End Sub
+
+Public Sub AddMinutes(ByVal Minutes As Long)
+    Me.AddSeconds Minutes * 60          ' Calls another method of the same object.
+End Sub
+
+Public Function Total() As Long
+    Total = Me.Elapsed
+End Function</code></pre><p>Two stopwatches run the same code, and Me keeps their times apart.</p><pre><code data-example="main" data-result="65">Public Function Main() As Long
+    Dim Runner As Stopwatch
+    Dim Walker As Stopwatch
+    Set Runner = New Stopwatch
+    Set Walker = New Stopwatch
+
+    Runner.AddMinutes 1                 ' Inside this call, Me is Runner.
+    Walker.AddMinutes 2                 ' Inside this call, Me is Walker.
+    Walker.AddSeconds 5
+    Main = Walker.Total() - Runner.Total()
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 65: the walker's 125 seconds less the runner's 60. Me cannot be assigned to.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../o/object.html">Object</a><a href="../n/new.html">New</a><a href="../s/set.html">Set</a><a href="../n/nothing.html">Nothing</a><a href="../t/typeof.html">TypeOf</a><a href="../i/interface.html">Interface</a><a href="../i/implements.html">Implements</a><a href="../p/private.html">Private</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../p/public.html">Public</a><a href="../s/sub.html">Sub</a><a href="../b/byval.html">ByVal</a><a href="../e/end.html">End</a><a href="../f/function.html">Function</a><a href="../d/dim.html">Dim</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../l/lset.html" data-doc-path="language/words/l/lset.html">← Previous: LSet</a><a href="../m/messagequeue.html" data-doc-path="language/words/m/messagequeue.html">Next: MessageQueue →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

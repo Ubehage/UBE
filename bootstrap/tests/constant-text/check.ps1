@@ -134,12 +134,12 @@ $original=($lines -join "`r`n")+"`r`n"
 [IO.File]::WriteAllText($source,$original,$utf8)
 $repo=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
 $compilerModules=@('ConstantText','ConstantValues','SourceScanner','SyntaxTokens')
-$coreModules=@('Utf8','BufferPrimitives','FilePrimitives','ByteText','InvariantNumbers','BinaryFloat','BinaryFloatValues','BinaryFloatMath','BinaryFloatPower','BinaryFloatText','ThreadPrimitives')
+$coreModules=@('Utf8','BufferPrimitives','FilePrimitives','ByteText','CharacterCodes','ErrorNumbers','FileFailures','FloatFormats','InvariantNumbers','BinaryFloat','BinaryFloatValues','BinaryFloatMath','BinaryFloatPower','BinaryFloatText','ThreadPrimitives')
 foreach($name in $compilerModules){Copy-Item -LiteralPath (Join-Path $repo ('compiler/src/'+$name+'.bas')) -Destination $artifacts}
 foreach($name in $coreModules){Copy-Item -LiteralPath (Join-Path $repo ('std-lib/src/portable/'+$name+'.bas')) -Destination $artifacts}
 foreach($level in @('0','2')) {
  $manifest=Join-Path $artifacts ('Project'+$level+'.UBE')
- $text="UBE-Project 1`r`nName = `"ConstantTextTest`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nOptimization = `"$level`"`r`n"
+ $text="UBE-Project 1`r`nName = `"ConstantTextTest`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nDebugInformation = `"None`"`r`nOptimization = `"$level`"`r`n"
  foreach($name in ($compilerModules+$coreModules+@('Probe'))){$text+="Source = `"$name.bas`"`r`n"}
  [IO.File]::WriteAllText($manifest,$text,$utf8)
  $exe=Join-Path $artifacts ('Probe'+$level+'.exe')

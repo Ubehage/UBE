@@ -1,6 +1,29 @@
 UBE SOURCE 1 MODULE
 Attribute UBE_Name = "AggregateLayout"
 ' Computes bounded logical cell layouts from freshly checked project syntax without assigning native frame addresses.
+
+' Reasons this module reports. The codes are DeclarationBinder's; the numbers are part of the
+' compiler's output and tests assert them, so do not renumber them.
+
+' Reasons reported with DeclarationBinder.InvalidUse: a declaration is not valid.
+Private Const EmptyRecord As Long = 44
+
+' Reasons reported with DeclarationBinder.LimitExceeded: a size or nesting limit was exceeded.
+Private Const RecordNestingTooDeep As Long = 41
+Private Const RecordTooLarge As Long = 42
+Private Const StorageTooLarge As Long = 43
+Private Const ArrayTooLarge As Long = 45
+
+' Reasons reported with DeclarationBinder.OutOfStorage: layout storage could not be allocated; Err keeps its number.
+Private Const LayoutStorage As Long = 1
+
+' Reasons reported with DeclarationBinder.Unsupported: the source uses a feature the compiler does not support yet.
+Private Const RecursiveRecord As Long = 40
+Private Const ArrayInClass As Long = 48
+
+' Reasons reported with DeclarationBinder.InvalidFacts: the facts handed over by an earlier stage are inconsistent.
+Private Const InvalidArrayShape As Long = 46
+Private Const InvalidFieldFacts As Long = 47
 Public Type StorageFact
     ElementCells As Long
     StorageCells As Long
@@ -72,8 +95,8 @@ Private Function LayoutRecord(ByRef N() As SourceParser.SyntaxNode, ByRef M() As
     Dim Managed As Long
     On Error GoTo Failed
     If State(Symbol - 1) = 2 Then LayoutRecord = True: Exit Function
-    If State(Symbol - 1) = 1 Then LayoutRecord = Reject(N, M, A, D, Symbol, 8, 40): Exit Function
-    If Depth >= 64 Then LayoutRecord = Reject(N, M, A, D, Symbol, 6, 41): Exit Function
+    If State(Symbol - 1) = 1 Then LayoutRecord = Reject(N, M, A, D, Symbol, DeclarationBinder.Unsupported, RecursiveRecord): Exit Function
+    If Depth >= 64 Then LayoutRecord = Reject(N, M, A, D, Symbol, DeclarationBinder.LimitExceeded, RecordNestingTooDeep): Exit Function
     State(Symbol - 1) = 1
     Field = A(Symbol - 1).FirstField
     Do While Field <> 0
@@ -83,7 +106,7 @@ Private Function LayoutRecord(ByRef N() As SourceParser.SyntaxNode, ByRef M() As
             If Not LayoutRecord(N, M, A, F, State, D, A(Field - 1).TypeSymbol, Depth + 1) Then Exit Function
             Cells = F(A(Field - 1).TypeSymbol - 1).StorageCells
         End If
-        If Cells > 128 - Count Then LayoutRecord = Reject(N, M, A, D, Field, 6, 42): Exit Function
+        If Cells > 128 - Count Then LayoutRecord = Reject(N, M, A, D, Field, DeclarationBinder.LimitExceeded, RecordTooLarge): Exit Function
         F(Field - 1).FieldOffset = Count
         F(Field - 1).ElementCells = Cells
         F(Field - 1).StorageCells = Cells
@@ -94,7 +117,7 @@ Private Function LayoutRecord(ByRef N() As SourceParser.SyntaxNode, ByRef M() As
         Count = Count + Cells
         Field = A(Field - 1).NextField
     Loop
-    If Count = 0 Then LayoutRecord = Reject(N, M, A, D, Symbol, 3, 44): Exit Function
+    If Count = 0 Then LayoutRecord = Reject(N, M, A, D, Symbol, DeclarationBinder.InvalidUse, EmptyRecord): Exit Function
     F(Symbol - 1).ElementCells = Count
     F(Symbol - 1).StorageCells = Count
     F(Symbol - 1).ManagedReferences = Managed
@@ -143,19 +166,19 @@ Private Function ValidArrayShapes(ByRef N() As SourceParser.SyntaxNode, ByRef M(
         If Not Checkpoint(D, Remaining) Then Exit Function
         If A(Index).ArrayRank <> 0 Then
             Shape = N(A(Index).DeclarationNode - 1).FirstChild
-            If Shape = 0 Then ValidArrayShapes = Reject(N, M, A, D, Index + 1, 9, 46): Exit Function
-            If N(Shape - 1).Kind <> SourceParser.ArrayShapeNode Then ValidArrayShapes = Reject(N, M, A, D, Index + 1, 9, 46): Exit Function
-            If N(Shape - 1).Value <> 1 And N(Shape - 1).Value <> 2 Then ValidArrayShapes = Reject(N, M, A, D, Index + 1, 9, 46): Exit Function
+            If Shape = 0 Then ValidArrayShapes = Reject(N, M, A, D, Index + 1, DeclarationBinder.InvalidFacts, InvalidArrayShape): Exit Function
+            If N(Shape - 1).Kind <> SourceParser.ArrayShapeNode Then ValidArrayShapes = Reject(N, M, A, D, Index + 1, DeclarationBinder.InvalidFacts, InvalidArrayShape): Exit Function
+            If N(Shape - 1).Value <> 1 And N(Shape - 1).Value <> 2 Then ValidArrayShapes = Reject(N, M, A, D, Index + 1, DeclarationBinder.InvalidFacts, InvalidArrayShape): Exit Function
             LowerNode = N(Shape - 1).FirstChild
             If N(Shape - 1).Value = 2 Then
-                If LowerNode <> 0 Or N(Shape - 1).LastChild <> 0 Then ValidArrayShapes = Reject(N, M, A, D, Index + 1, 9, 46): Exit Function
+                If LowerNode <> 0 Or N(Shape - 1).LastChild <> 0 Then ValidArrayShapes = Reject(N, M, A, D, Index + 1, DeclarationBinder.InvalidFacts, InvalidArrayShape): Exit Function
             Else
-                If LowerNode = 0 Then ValidArrayShapes = Reject(N, M, A, D, Index + 1, 9, 46): Exit Function
+                If LowerNode = 0 Then ValidArrayShapes = Reject(N, M, A, D, Index + 1, DeclarationBinder.InvalidFacts, InvalidArrayShape): Exit Function
                 UpperNode = N(LowerNode - 1).NextSibling
-                If UpperNode = 0 Then ValidArrayShapes = Reject(N, M, A, D, Index + 1, 9, 46): Exit Function
-                If N(UpperNode - 1).NextSibling <> 0 Or N(Shape - 1).LastChild <> UpperNode Then ValidArrayShapes = Reject(N, M, A, D, Index + 1, 9, 46): Exit Function
+                If UpperNode = 0 Then ValidArrayShapes = Reject(N, M, A, D, Index + 1, DeclarationBinder.InvalidFacts, InvalidArrayShape): Exit Function
+                If N(UpperNode - 1).NextSibling <> 0 Or N(Shape - 1).LastChild <> UpperNode Then ValidArrayShapes = Reject(N, M, A, D, Index + 1, DeclarationBinder.InvalidFacts, InvalidArrayShape): Exit Function
             End If
-            If A(Index).Kind = SourceParser.ParameterNode And N(Shape - 1).Value <> 2 Then ValidArrayShapes = Reject(N, M, A, D, Index + 1, 9, 46): Exit Function
+            If A(Index).Kind = SourceParser.ParameterNode And N(Shape - 1).Value <> 2 Then ValidArrayShapes = Reject(N, M, A, D, Index + 1, DeclarationBinder.InvalidFacts, InvalidArrayShape): Exit Function
         End If
         Index = Index + 1
     Loop
@@ -191,7 +214,7 @@ Private Function LayoutValues(ByRef N() As SourceParser.SyntaxNode, ByRef M() As
                 If Kind = SourceParser.ParameterNode Then
                     F(Index).StorageCells = 0
                 ElseIf E(Node - 1).HasBounds Then
-                    If Not ArrayCells(E(Node - 1), Cells, F(Index).StorageCells) Then LayoutValues = Reject(N, M, A, D, Index + 1, 6, 45): Exit Function
+                    If Not ArrayCells(E(Node - 1), Cells, F(Index).StorageCells) Then LayoutValues = Reject(N, M, A, D, Index + 1, DeclarationBinder.LimitExceeded, ArrayTooLarge): Exit Function
                 Else
                     F(Index).StorageCells = 4
                 End If
@@ -201,7 +224,7 @@ Private Function LayoutValues(ByRef N() As SourceParser.SyntaxNode, ByRef M() As
             Scope = A(Index).ScopeSymbol
             If A(Scope - 1).Kind = SourceParser.ModuleNode Then
                 Cells = F(Index).StorageCells
-                If Cells < 1 Or Cells > 65536 - ModuleCells Then LayoutValues = Reject(N, M, A, D, Index + 1, 6, 43): Exit Function
+                If Cells < 1 Or Cells > 65536 - ModuleCells Then LayoutValues = Reject(N, M, A, D, Index + 1, DeclarationBinder.LimitExceeded, StorageTooLarge): Exit Function
                 ModuleCells = ModuleCells + Cells
             End If
         End If
@@ -231,10 +254,10 @@ Private Function LayoutInstances(ByRef N() As SourceParser.SyntaxNode, ByRef M()
             Seen = 0
             Do While Field <> 0
                 If Not Checkpoint(D, Remaining) Then Exit Function
-                If Field < 1 Or Field > Count Or Seen >= Count Then LayoutInstances = Reject(N, M, A, D, Index + 1, 9, 47): Exit Function
-                If A(Field - 1).Kind <> SourceParser.VariableNode Or A(Field - 1).ScopeSymbol <> Index + 1 Then LayoutInstances = Reject(N, M, A, D, Index + 1, 9, 47): Exit Function
-                If A(Field - 1).ArrayRank <> 0 Then LayoutInstances = Reject(N, M, A, D, Field, 8, 48): Exit Function
-                If F(Field - 1).StorageCells < 1 Or F(Field - 1).StorageCells > 65536 - Cells Then LayoutInstances = Reject(N, M, A, D, Field, 6, 43): Exit Function
+                If Field < 1 Or Field > Count Or Seen >= Count Then LayoutInstances = Reject(N, M, A, D, Index + 1, DeclarationBinder.InvalidFacts, InvalidFieldFacts): Exit Function
+                If A(Field - 1).Kind <> SourceParser.VariableNode Or A(Field - 1).ScopeSymbol <> Index + 1 Then LayoutInstances = Reject(N, M, A, D, Index + 1, DeclarationBinder.InvalidFacts, InvalidFieldFacts): Exit Function
+                If A(Field - 1).ArrayRank <> 0 Then LayoutInstances = Reject(N, M, A, D, Field, DeclarationBinder.Unsupported, ArrayInClass): Exit Function
+                If F(Field - 1).StorageCells < 1 Or F(Field - 1).StorageCells > 65536 - Cells Then LayoutInstances = Reject(N, M, A, D, Field, DeclarationBinder.LimitExceeded, StorageTooLarge): Exit Function
                 F(Field - 1).FieldOffset = Cells
                 Cells = Cells + F(Field - 1).StorageCells
                 References = References + F(Field - 1).ManagedReferences
@@ -308,8 +331,8 @@ Public Function TryLayout(ByRef Bytes() As Byte, ByRef Tokens() As SourceScanner
     Exit Function
 StorageFailure:
     LayoutCount = 0
-    Diagnostic.Code = 7
-    Diagnostic.Reason = 1
+    Diagnostic.Code = DeclarationBinder.OutOfStorage
+    Diagnostic.Reason = LayoutStorage
     Diagnostic.ModuleIndex = -1
     Diagnostic.Node = 0
     Diagnostic.TokenIndex = -1
@@ -397,13 +420,13 @@ Public Function TryLayoutPrepared(ByRef Bytes() As Byte, ByRef Tokens() As Sourc
     TryLayoutPrepared = True
     Exit Function
 InvalidFacts:
-    Diagnostic.Code = 9
-    Diagnostic.Reason = 47
+    Diagnostic.Code = DeclarationBinder.InvalidFacts
+    Diagnostic.Reason = InvalidFieldFacts
     Exit Function
 StorageFailure:
     LayoutCount = 0
-    Diagnostic.Code = 7
-    Diagnostic.Reason = 1
+    Diagnostic.Code = DeclarationBinder.OutOfStorage
+    Diagnostic.Reason = LayoutStorage
     Diagnostic.ModuleIndex = -1
     Diagnostic.Node = 0
     Diagnostic.TokenIndex = -1

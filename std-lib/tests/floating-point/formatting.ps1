@@ -71,7 +71,7 @@ Private Function FailureCases() As Boolean
     Dim Used As Long = 1
     Dim Status As Boolean
     Bytes(0) = 42: Bytes(1) = 43: Bytes(2) = 44
-    If BinaryFloatText.TryAppend(Bytes, Used, 9218868437227405311^, 64) Then Exit Function
+    If BinaryFloatText.TryAppend(Bytes, Used, 9218868437227405311&&, 64) Then Exit Function
     If Used <> 1 Or Bytes(0) <> 42 Or Bytes(1) <> 43 Or Bytes(2) <> 44 Or Err.Number <> 9 Then Exit Function
     If BinaryFloatText.TryAppend(Bytes, Used, -1, 32) Then Exit Function
     If Used <> 1 Or Bytes(0) <> 42 Or Bytes(1) <> 43 Or Bytes(2) <> 44 Or Err.Number <> 5 Then Exit Function
@@ -101,16 +101,16 @@ function Add([string]$Bits,[int]$W){
  $lines.Add('Dim Bytes(0 To 47) As Byte');$lines.Add('Dim Used As Long = 1');$lines.Add('Dim Status As Boolean');$lines.Add('Dim Parsed As LongLong')
  $lines.Add('Bytes(0) = 42');$lines.Add('Status = FilePrimitives.SetError(57)')
  if($text -in @('NaN','Infinity','-Infinity')){
-  $lines.Add("If BinaryFloatText.TryAppend(Bytes, Used, $Bits^, $W) Then Exit Function")
+  $lines.Add("If BinaryFloatText.TryAppend(Bytes, Used, $Bits&&, $W) Then Exit Function")
   $lines.Add('If Used <> 1 Or Bytes(0) <> 42 Or Bytes(1) <> 0 Or Err.Number <> 6 Then Exit Function')
   $lines.Add("Check$script:cases = True");$lines.Add('End Function');return
  }
- $lines.Add("If Not BinaryFloatText.TryAppend(Bytes, Used, $Bits^, $W) Then Exit Function")
+ $lines.Add("If Not BinaryFloatText.TryAppend(Bytes, Used, $Bits&&, $W) Then Exit Function")
  $lines.Add("If Used <> $($text.Length+1) Or Bytes(0) <> 42 Or Err.Number <> 57 Then Exit Function")
  for($i=0;$i -lt $text.Length;$i++){$lines.Add("If Bytes($($i+1)) <> $([int][char]$text[$i]) Then Exit Function")}
  if($text -ne 'NaN'){
   $lines.Add("If Not BinaryFloat.TryParse(Bytes, 1, Used - 1, $W, Parsed) Then Exit Function")
-  $lines.Add("If Parsed <> $Bits^ Or Err.Number <> 57 Then Exit Function")
+  $lines.Add("If Parsed <> $Bits&& Or Err.Number <> 57 Then Exit Function")
  }
  $lines.Add("Check$script:cases = True");$lines.Add('End Function')
 }
@@ -133,10 +133,10 @@ $lines.Add('If Not StorageCases() Then Main = 251: Exit Function')
 for($i=1;$i -le $script:cases;$i++){$lines.Add("If Not Check$i() Then Main = $i`: Exit Function")};$lines.Add('End Function')
 $source=Join-Path $artifacts 'Probe.bas';[IO.File]::WriteAllText($source,($lines -join "`r`n")+"`r`n",$utf8)
 $script:fixtures | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $artifacts 'oracle.json') -Encoding UTF8
-$repo=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'));$modules=@('BinaryFloatText','BinaryFloatValues','BinaryFloat','InvariantNumbers','ByteText','Utf8','BufferPrimitives','FilePrimitives')
+$repo=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'));$modules=@('BinaryFloatText','BinaryFloatValues','BinaryFloat','CharacterCodes','ErrorNumbers','FileFailures','FloatFormats','InvariantNumbers','ByteText','Utf8','BufferPrimitives','FilePrimitives')
 foreach($name in $modules){Copy-Item -LiteralPath (Join-Path $repo "std-lib/src/portable/$name.bas") -Destination $artifacts}
 foreach($level in @('0','2')){
- $manifest=Join-Path $artifacts ('Project'+$level+'.UBE');$text="UBE-Project 1`r`nName = `"FloatingFormatTest`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nOptimization = `"$level`"`r`n"
+ $manifest=Join-Path $artifacts ('Project'+$level+'.UBE');$text="UBE-Project 1`r`nName = `"FloatingFormatTest`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nDebugInformation = `"None`"`r`nOptimization = `"$level`"`r`n"
  foreach($name in ($modules+@('Probe'))){$text+="Source = `"$name.bas`"`r`n"};[IO.File]::WriteAllText($manifest,$text,$utf8)
  $exe=Join-Path $artifacts ('Probe'+$level+'.exe');$build=Run $CompilerExe @('--build',$manifest,$exe,'--clang',$Clang);$run=Run $exe @()
  Write-Output "PASS O$level $script:cases exact shortest-coefficient texts and roundtrips, atomic failures; build $build sec; execution $run sec"

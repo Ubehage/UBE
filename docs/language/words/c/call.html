@@ -12,13 +12,13 @@
     <p>With Call, put arguments in parentheses. A call used as a statement does not use a function's returned value.</p>
 
 
-  </section><section id="example"><h2>Example</h2><pre><code>Private Sub AddOne(ByRef Value As Long)
-    Value = Value + 1
+  </section><section id="example"><h2>Example</h2><p>A Sub can be run with Call or with its name alone. The two forms differ only in how the arguments are written.</p><pre><code data-example="main" data-result="6">Private Sub AddLaps(ByRef Laps As Long, ByVal Extra As Long)
+    Laps = Laps + Extra
 End Sub
 
 Public Function Main() As Long
-    Dim Count As Long
-    Count = 4
-    Call AddOne(Count)
-    Main = Count
-End Function</code></pre><p>Main returns 5 because AddOne changes Count through its ByRef parameter.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/private.html">Private</a><a href="../s/sub.html">Sub</a><a href="../b/byref.html">ByRef</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../e/end.html">End</a><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../d/dim.html">Dim</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../b/byval.html" data-doc-path="language/words/b/byval.html">← Previous: ByVal</a><a href="../c/callnew.html" data-doc-path="language/words/c/callnew.html">Next: CallNew →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+    Dim Laps As Long
+    Call AddLaps(Laps, 4)       ' With Call, put the arguments in parentheses.
+    AddLaps Laps, 2             ' Without Call, leave the parentheses out.
+    Main = Laps
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 6: both statements call <code>AddLaps</code>, adding 4 and then 2.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/private.html">Private</a><a href="../s/sub.html">Sub</a><a href="../b/byref.html">ByRef</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../e/end.html">End</a><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../d/dim.html">Dim</a><a href="../b/byval.html">ByVal</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../b/byval.html" data-doc-path="language/words/b/byval.html">← Previous: ByVal</a><a href="../c/callnew.html" data-doc-path="language/words/c/callnew.html">Next: CallNew →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

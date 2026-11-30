@@ -1,5 +1,9 @@
 # Ordered authoritative production sources for installed managed support.
 # Target-support metadata, never a user source search path.
+std-lib/src/portable/CharacterCodes.bas
+std-lib/src/portable/ErrorNumbers.bas
+std-lib/src/portable/FileFailures.bas
+std-lib/src/portable/FloatFormats.bas
 std-lib/src/portable/ManagedPrimitives.bas
 std-lib/src/portable/ManagedMemory.bas
 std-lib/src/portable/Text.bas

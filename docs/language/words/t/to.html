@@ -14,8 +14,13 @@ Case first To last</code></pre><dl><dt><code>counter</code></dt><dd>The assignab
     <p>To is also used in array bounds and Select Case ranges.</p>
 
 
-  </section><section id="example"><h2>Example</h2><pre><code>Public Function Main() As Long
-    Dim Values(1 To 3) As Long
-    Values(1) = 9
-    Main = Values(1)
-End Function</code></pre><p>The array bounds are 1 through 3 inclusive. Main returns 9.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../e/end.html">End</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../t/threadyield.html" data-doc-path="language/words/t/threadyield.html">← Previous: ThreadYield</a><a href="../t/true.html" data-doc-path="language/words/t/true.html">Next: True →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+  </section><section id="example"><h2>Example</h2><p>To separates a first and a last value. It sets the bounds of an array and the range of a counted loop.</p><pre><code data-example="main" data-result="130">Public Function Main() As Long
+    Dim Rainfall(4 To 9) As Long        ' Elements 4, 5, 6, 7, 8 and 9.
+    Dim Month As Long
+
+    For Month = 4 To 9                  ' April to September, both included.
+        Rainfall(Month) = Month * 10
+    Next Month
+
+    Main = Rainfall(4) + Rainfall(9)
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 130: 40 for April plus 90 for September. Both ends are included, so the array has six elements. Using <code>Rainfall(3)</code> fails with error 9 (Subscript out of range).</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../e/end.html">End</a><a href="../f/for.html">For</a><a href="../n/next.html">Next</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../t/threadyield.html" data-doc-path="language/words/t/threadyield.html">← Previous: ThreadYield</a><a href="../t/true.html" data-doc-path="language/words/t/true.html">Next: True →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

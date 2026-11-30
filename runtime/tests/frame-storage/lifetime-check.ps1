@@ -21,7 +21,7 @@ function Run([string]$File,[string[]]$Arguments,[int]$Expected=0){
 $source=Join-Path $artifacts 'Lifetime.bas'
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Lifetime.bas') -Destination $source
 $project=Join-Path $artifacts 'Probe.UBE'
-[IO.File]::WriteAllText($project,"UBE-Project 1`r`nName = `"FrameLifetime`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nSource = `"Lifetime.bas`"`r`n",$encoding)
+[IO.File]::WriteAllText($project,"UBE-Project 1`r`nName = `"FrameLifetime`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nDebugInformation = `"None`"`r`nSource = `"Lifetime.bas`"`r`n",$encoding)
 $ir=Join-Path $artifacts 'source.ll'
 Run $CompilerExe @('--emit-llvm',$project,$ir)
 $original=[IO.File]::ReadAllText($ir,$encoding)

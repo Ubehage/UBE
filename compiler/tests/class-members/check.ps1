@@ -24,7 +24,7 @@ function Project([string]$Name,[string]$Main,[string]$Level,[string]$Class=''){
  }
  [IO.File]::WriteAllText((Join-Path $folder 'Main.bas'),$Main,$utf)
  $manifest=Join-Path $folder 'Probe.UBE'
- [IO.File]::WriteAllLines($manifest,@('UBE-Project 1','Name = "Probe"','Kind = "Exe"','Startup = "Main"',"Optimization = `"$Level`"",'Source = "Gate.cls"','Source = "RecordTypes.bas"','Source = "Helpers.bas"','Source = "Main.bas"'),$utf)
+ [IO.File]::WriteAllLines($manifest,@('UBE-Project 1','Name = "Probe"','Kind = "Exe"','Startup = "Main"','DebugInformation = "None"',"Optimization = `"$Level`"",'Source = "Gate.cls"','Source = "RecordTypes.bas"','Source = "Helpers.bas"','Source = "Main.bas"'),$utf)
  return $manifest
 }
 function Record([string]$Name){$results.Add([pscustomobject]@{Name=$Name;Pass=$true});Write-Output "PASS $Name"}

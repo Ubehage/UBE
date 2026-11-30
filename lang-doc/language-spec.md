@@ -335,7 +335,7 @@ is nominal: neither the representation nor a different native declaration
 implicitly converts to it. Neutral initialization and independent value copying
 are synthesized from the representation. Same-declaration `=` and `<>` compare
 representation values; ordering, arithmetic and formatting require explicitly
-named ordinary procedures. Implicit Print formatting and Boolean condition
+named ordinary procedures. Implicit text formatting and Boolean condition
 conversion are rejected. It adds no operator-overloading rules, lifetime callbacks or raw
 address facility.
 
@@ -1230,7 +1230,7 @@ control flow, not FAIL, and it does not implicitly close user-owned resources.
 Existing `Exit For`, `Exit Do` and `Exit While` continue to leave the nearest
 enclosing loop of their named kind; procedure-exit forms are unchanged.
 
-Classic `Open`, `Close`, `Print #`, `Input #`, `Line Input #`, `Get`, `Put`,
+Classic `Open`, `Close`, `Input #`, `Line Input #`, `Get`, `Put`,
 `Seek`, `Lock`, `Unlock`, `Write #`, `Width #`, and named file-operation
 statements retain their VB statement shapes. Their file numbers, access modes,
 record positions, formatting, encoding, locking, and failure results are

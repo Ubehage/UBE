@@ -17,12 +17,23 @@ On expression GoSub label [, label ...]</code></pre><dl><dt><code>label</code></
     <p>Every invocation, including a recursive call, starts in the default mode. A called procedure does not inherit or change its caller's handler. Its mode, active-handler state and saved Resume state end when it returns; the caller handles a returned FAIL using its own current mode. Err is a separate thread-local record and remains set across returns until explicitly cleared or replaced by a new error.</p>
 
 
-  <p>The computed GoTo/GoSub form rounds expression to Long and selects the one-based label position. An index outside the list continues after the statement. GoSub additionally records a return point.</p><aside class="callout"><p>The computed GoTo/GoSub forms and variable hooks are not yet implemented.</p></aside></section><section id="example"><h2>Example</h2><pre><code>Public Function Main() As Long
-    Dim InputText As String
-    InputText = "not a number"
-    On Error GoTo Failed
-    Main = InputText
-    Exit Function
-    Failed:
-    Main = Err.Number
-End Function</code></pre><p>Main returns 13 when the runtime conversion enters the Failed handler.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../../../learn/errors.html">Err.Number</a><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../s/string.html">String</a><a href="../e/error.html">Error</a><a href="../g/goto.html">GoTo</a><a href="../e/exit.html">Exit</a><a href="../e/end.html">End</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../o/off.html" data-doc-path="language/words/o/off.html">← Previous: Off</a><a href="../o/open.html" data-doc-path="language/words/o/open.html">Next: Open →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+  <p>The computed GoTo/GoSub form rounds expression to Long and selects the one-based label position. An index outside the list continues after the statement. GoSub additionally records a return point.</p><aside class="callout"><p>The computed GoTo/GoSub forms and variable hooks are not yet implemented.</p></aside></section><section id="example"><h2>Example</h2><p>On Error chooses what happens when a statement fails: jump to a handler, or carry on with the next statement.</p><pre><code data-example="main" data-result="13">' Converts typed text to a quantity. Text that is not a number counts as 1.
+Private Function ToQuantity(ByVal Typed As String) As Long
+    On Error GoTo NotANumber            ' From here on, an error jumps to the label.
+    ToQuantity = Typed                  ' Error 13 for text such as "two".
+    Exit Function                       ' Keep normal flow out of the handler.
+NotANumber:
+    ToQuantity = 1
+End Function
+
+Public Function Main() As Long
+    Dim Guests As Long
+    Dim Portions As Long
+
+    On Error Resume Next                ' Continue after an error; check Err yourself.
+    Portions = 12 \ Guests              ' Guests is 0: error 11, Portions unchanged.
+    If Err.Number = 11 Then Err.Clear
+    On Error GoTo 0                     ' Back to the default handling.
+
+    Main = ToQuantity("12") + ToQuantity("two") + Portions
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 13: 12 from the first text, 1 from the handler for the second, and 0 portions. <code>Err.Number</code> holds the number of the most recent error until <code>Err.Clear</code>.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../../../learn/errors.html">Err.Number</a><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../s/string.html">String</a><a href="../e/error.html">Error</a><a href="../g/goto.html">GoTo</a><a href="../e/exit.html">Exit</a><a href="../e/end.html">End</a><a href="../p/private.html">Private</a><a href="../b/byval.html">ByVal</a><a href="../r/resume.html">Resume</a><a href="../n/next.html">Next</a><a href="../i/if.html">If</a><a href="../t/then.html">Then</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../o/off.html" data-doc-path="language/words/o/off.html">← Previous: Off</a><a href="../o/open.html" data-doc-path="language/words/o/open.html">Next: Open →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

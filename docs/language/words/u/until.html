@@ -14,10 +14,14 @@ Loop</code></pre><dl><dt><code>condition</code></dt><dd>The Boolean expression t
     <p>Until may appear after Do or after Loop, but not in both places for the same loop.</p>
 
 
-  </section><section id="example"><h2>Example</h2><pre><code>Public Function Main() As Long
-    Dim Count As Long
-    Do Until Count = 3
-        Count = Count + 1
+  </section><section id="example"><h2>Example</h2><p>Until repeats a loop while its condition is False and stops when it becomes True. This loop adds up the digits of a number.</p><pre><code data-example="main" data-result="19">Public Function Main() As Long
+    Dim Number As Long
+    Dim DigitSum As Long
+    Number = 4096
+
+    Do Until Number = 0
+        DigitSum = DigitSum + Number Mod 10     ' Take the last digit.
+        Number = Number \ 10                    ' Then remove it.
     Loop
-    Main = Count
-End Function</code></pre><p>Main returns 3 after three iterations.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../d/do.html">Do</a><a href="../l/loop.html">Loop</a><a href="../e/end.html">End</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../u/unlock.html" data-doc-path="language/words/u/unlock.html">← Previous: Unlock</a><a href="../u/usercontrol.html" data-doc-path="language/words/u/usercontrol.html">Next: UserControl →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+    Main = DigitSum
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 19, which is 6 + 9 + 0 + 4. <code>Do Until Number = 0</code> means the same as <code>Do While Number &lt;&gt; 0</code>.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../d/do.html">Do</a><a href="../l/loop.html">Loop</a><a href="../e/end.html">End</a><a href="../m/mod.html">Mod</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../u/unlock.html" data-doc-path="language/words/u/unlock.html">← Previous: Unlock</a><a href="../u/usercontrol.html" data-doc-path="language/words/u/usercontrol.html">Next: UserControl →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

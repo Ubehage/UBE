@@ -14,6 +14,7 @@ $CompilerExe=[IO.Path]::GetFullPath($CompilerExe)
 if(-not [IO.File]::Exists($CompilerExe)){throw "Source compiler is missing: $CompilerExe"}
 & (Join-Path $PSScriptRoot 'runtime-text.ps1')
 & (Join-Path $PSScriptRoot 'llvm-templates.ps1')
+& (Join-Path $PSScriptRoot 'compiler-text.ps1')
 & (Join-Path $PSScriptRoot 'native-imports.ps1')
 & (Join-Path $root 'runtime/managed-source-identities.ps1')
 $project=Join-Path $root 'compiler/Compiler.UBE'

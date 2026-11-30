@@ -88,7 +88,7 @@ Public Function TryRun(ByRef Application() As Byte, ByRef Command() As Byte, ByR
     Dim State As Long
     Dim Status As Boolean
     On Error GoTo Failed
-    If FileToken <> 0 Or ProcessToken <> 0 Then Failure = 1: TryRun = FilePrimitives.SetError(5): Exit Function
+    If FileToken <> 0 Or ProcessToken <> 0 Then Failure = 1: TryRun = FilePrimitives.SetError(ErrorNumbers.InvalidProcedureCall): Exit Function
     Failure = 0
     If ThreadPrimitives.StopRequested() Then Failure = Cancelled: Exit Function
     If Not SystemPrimitives.TryMonotonicMilliseconds(Started, Failure) Then Exit Function
@@ -97,16 +97,16 @@ Public Function TryRun(ByRef Application() As Byte, ByRef Command() As Byte, ByR
     Do
         If ThreadPrimitives.StopRequested() Then Failure = Cancelled: GoTo Cleanup
         If Not FilePrimitives.TryLength(FileToken, Length, Failure) Then GoTo Cleanup
-        If Length > 65536 Then Failure = 101: Status = FilePrimitives.SetError(57): GoTo Cleanup
+        If Length > 65536 Then Failure = 101: Status = FilePrimitives.SetError(ErrorNumbers.DeviceIOError): GoTo Cleanup
         If Not SystemPrimitives.TryMonotonicMilliseconds(Current, Failure) Then GoTo Cleanup
-        If Current < Started Then Failure = 100: Status = FilePrimitives.SetError(57): GoTo Cleanup
-        If Current - Started >= 60000 Then Failure = 100: Status = FilePrimitives.SetError(57): GoTo Cleanup
+        If Current < Started Then Failure = 100: Status = FilePrimitives.SetError(ErrorNumbers.DeviceIOError): GoTo Cleanup
+        If Current - Started >= 60000 Then Failure = 100: Status = FilePrimitives.SetError(ErrorNumbers.DeviceIOError): GoTo Cleanup
         If Not ProcessPrimitives.TryWait(ProcessToken, 50, State, ExitCode, Failure) Then GoTo Cleanup
         If State = 1 Then Exit Do
     Loop
     If Not FilePrimitives.TryLength(FileToken, Length, Failure) Then GoTo Cleanup
-    If Length > 65536 Then Failure = 101: Status = FilePrimitives.SetError(57): GoTo Cleanup
-    If ExitCode <> 0 Then Failure = 102: Status = FilePrimitives.SetError(57): GoTo Cleanup
+    If Length > 65536 Then Failure = 101: Status = FilePrimitives.SetError(ErrorNumbers.DeviceIOError): GoTo Cleanup
+    If ExitCode <> 0 Then Failure = 102: Status = FilePrimitives.SetError(ErrorNumbers.DeviceIOError): GoTo Cleanup
     If Not ProcessPrimitives.TryClose(ProcessToken, Failure) Then GoTo Cleanup
     If Not CloseFile(FileToken, Failure) Then Exit Function
     TryRun = True
@@ -162,7 +162,7 @@ Private Function TryCheckArchive(ByRef Stage() As Byte, ByRef Token As Long, ByR
     GoTo Cleanup
 InvalidArchive:
     Failure = 103
-    Status = FilePrimitives.SetError(5)
+    Status = FilePrimitives.SetError(ErrorNumbers.InvalidProcedureCall)
 Cleanup:
     If Not CloseFile(Token, Failure) Then Exit Function
     TryCheckArchive = Status
@@ -206,7 +206,7 @@ Public Function TryBuildWithDiagnostic(ByRef Clang() As Byte, ByRef Stage() As B
     Info.Tool = 0
     Info.Length = 0
     Info.Truncated = False
-    If FileToken <> 0 Or ProcessToken <> 0 Then Failure = 1: TryBuildWithDiagnostic = FilePrimitives.SetError(5): Exit Function
+    If FileToken <> 0 Or ProcessToken <> 0 Then Failure = 1: TryBuildWithDiagnostic = FilePrimitives.SetError(ErrorNumbers.InvalidProcedureCall): Exit Function
     Failure = 0
     If Not TryWriteDefinition(Stage, ImportDefinition, FileToken, Failure) Then Exit Function
     If Not TryImportTool(Clang, ImportTool, Failure) Then Exit Function

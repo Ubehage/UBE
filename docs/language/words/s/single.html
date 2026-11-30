@@ -12,8 +12,15 @@
     <p><code>Single</code> is a 32-bit approximate binary value with about seven significant decimal digits. Its default is zero. A literal ending in <code>!</code>, such as <code>1!</code> or <code>1.5!</code>, has this type. An unsuffixed real literal has type <code>Double</code>.</p>
     <p>Values must be finite. Rounding is to nearest, ties to even; signed zero and subnormal values are preserved. NaN, infinity and overflow fail. Converting a finite value outside the destination range also fails, even when rounding could bring it back into range. Known invalid constant expressions are compile-time errors; runtime failure preserves an unfinished assignment's destination.</p>
 
-    </section><section id="example"><h2>Example</h2><pre><code>Public Function Main() As Long
-    Dim Value As Single
-    Value = 1.5! * 2!
-    If Value = 3! Then Main = 1
-End Function</code></pre><p>Value becomes 3 and Main returns 1.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../i/if.html">If</a><a href="../t/then.html">Then</a><a href="../e/end.html">End</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../s/shared.html" data-doc-path="language/words/s/shared.html">← Previous: Shared</a><a href="../s/source.html" data-doc-path="language/words/s/source.html">Next: SOURCE →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+    </section><section id="example"><h2>Example</h2><p>Single stores a number with a fraction in half the space of a Double, with about seven significant digits.</p><pre><code data-example="main" data-result="1250">Public Function Main() As Long
+    Dim Laps(1 To 3) As Single
+    Dim Average As Single
+    Laps(1) = 12.5!                     ' The ! suffix makes a Single literal.
+    Laps(2) = 11.75!
+    Laps(3) = 13.25!
+
+    Average = (Laps(1) + Laps(2) + Laps(3)) / 3
+
+    ' Scale by 100 to keep two decimals in the Long that Main returns.
+    Main = Average * 100
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 1250, an average lap of 12.50 seconds. Use Double when seven digits are not enough.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../i/if.html">If</a><a href="../t/then.html">Then</a><a href="../e/end.html">End</a><a href="../t/to.html">To</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../s/shared.html" data-doc-path="language/words/s/shared.html">← Previous: Shared</a><a href="../s/source.html" data-doc-path="language/words/s/source.html">Next: SOURCE →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

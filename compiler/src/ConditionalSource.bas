@@ -1,6 +1,24 @@
 UBE SOURCE 1 MODULE
 Attribute UBE_Name = "ConditionalSource"
 ' Selects source ranges using file-local directive state and immutable supplied symbols.
+
+' Diagnostic codes and reasons of conditional compilation. Each code is followed by the reasons it is
+' reported with. The numbers are part of the compiler's output and tests assert them; do not renumber them.
+
+' Code: a directive is not written correctly.
+Private Const MalformedDirective As Long = 2
+Private Const InvalidDirectiveSyntax As Long = 1
+Private Const ConditionNotBoolean As Long = 2
+Private Const ConstantRedefined As Long = 3
+Private Const UnterminatedIf As Long = 4
+
+' Code: a size limit was exceeded.
+Private Const DirectiveLimit As Long = 4
+Private Const TooManyConstants As Long = 1
+
+' Code: directive storage could not be allocated.
+Private Const DirectiveStorageFailure As Long = 5
+Private Const DirectiveStorage As Long = 1
 Private Type BranchState
     ParentActive As Boolean
     BranchTaken As Boolean
@@ -58,8 +76,8 @@ Public Function TryScanWithContext(ByRef Source() As Byte, ByVal IsInIDE As Bool
     TryScanWithContext = SourceScanner.TryScanSelected(Source, Selected, SelectedCount, Tokens, Count, Diagnostic)
     Exit Function
 Failed:
-    Diagnostic.Code = 5
-    Diagnostic.Reason = 1
+    Diagnostic.Code = DirectiveStorageFailure
+    Diagnostic.Reason = DirectiveStorage
 End Function
 Private Intrinsic Function ResizeSpans(ByRef Values() As SourceScanner.SourceSpan, ByVal Count As Long, ByVal Preserve As Boolean) As Boolean
 Attribute ResizeSpans.UBE_Primitive = "Array.TryResize"
@@ -194,7 +212,7 @@ Private Function ScanDirective(ByRef Source() As Byte, ByVal Start As Long, ByRe
         After = After - 1
     Loop
     If After > 1 Then
-        If Tokens(1).ByteStart <= Tokens(0).ByteStart + Tokens(0).ByteLength Then ScanDirective = Reject(Diagnostic, 2, 1, Span.Start): Exit Function
+        If Tokens(1).ByteStart <= Tokens(0).ByteStart + Tokens(0).ByteLength Then ScanDirective = Reject(Diagnostic, MalformedDirective, InvalidDirectiveSyntax, Span.Start): Exit Function
     End If
     ScanDirective = True
 End Function
@@ -203,14 +221,14 @@ Private Function Condition(ByRef Source() As Byte, ByRef Tokens() As SourceScann
     Dim Value As ConditionalExpressions.ValueFact
     Dim Number As LongLong
     Dim Reason As Long
-    If After < 3 Then Condition = Reject(Diagnostic, 2, 1, Span.Start): Exit Function
-    If SyntaxTokens.TokenCode(Source, Tokens, After - 1, Count) <> SyntaxTokens.KwThen Then Condition = Reject(Diagnostic, 2, 1, Span.Start): Exit Function
-    If Tokens(After - 1).ByteStart <= Tokens(After - 2).ByteStart + Tokens(After - 2).ByteLength Then Condition = Reject(Diagnostic, 2, 1, Span.Start): Exit Function
+    If After < 3 Then Condition = Reject(Diagnostic, MalformedDirective, InvalidDirectiveSyntax, Span.Start): Exit Function
+    If SyntaxTokens.TokenCode(Source, Tokens, After - 1, Count) <> SyntaxTokens.KwThen Then Condition = Reject(Diagnostic, MalformedDirective, InvalidDirectiveSyntax, Span.Start): Exit Function
+    If Tokens(After - 1).ByteStart <= Tokens(After - 2).ByteStart + Tokens(After - 2).ByteLength Then Condition = Reject(Diagnostic, MalformedDirective, InvalidDirectiveSyntax, Span.Start): Exit Function
     If Not ConditionalExpressions.TryEvaluate(Source, Tokens, Count, 1, After - 1, Names, Symbols, State.SymbolCount, Text, State.TextUsed, Value, Diagnostic) Then Exit Function
     If Value.TypeCode = SyntaxTokens.KwString Then
-        If Not ConstantValues.TryTextValue(Text, Value.TextStart, Value.TextLength, SyntaxTokens.KwBoolean, Number) Then Condition = Reject(Diagnostic, 2, 2, Span.Start): Exit Function
+        If Not ConstantValues.TryTextValue(Text, Value.TextStart, Value.TextLength, SyntaxTokens.KwBoolean, Number) Then Condition = Reject(Diagnostic, MalformedDirective, ConditionNotBoolean, Span.Start): Exit Function
     Else
-        If Not ConstantValues.TryConvert(Value.Number, Value.TypeCode, SyntaxTokens.KwBoolean, Number, Reason) Then Condition = Reject(Diagnostic, 2, 2, Span.Start): Exit Function
+        If Not ConstantValues.TryConvert(Value.Number, Value.TypeCode, SyntaxTokens.KwBoolean, Number, Reason) Then Condition = Reject(Diagnostic, MalformedDirective, ConditionNotBoolean, Span.Start): Exit Function
     End If
     Truth = Number <> 0
     Condition = True
@@ -224,13 +242,13 @@ Private Function AddConstant(ByRef Source() As Byte, ByRef Tokens() As SourceSca
     Dim Index As Long
     Dim Cursor As Long
     Dim Same As Boolean
-    If After < 4 Then AddConstant = Reject(Diagnostic, 2, 1, Span.Start): Exit Function
-    If Not SyntaxTokens.IsIdentifierToken(Source, Tokens, 1, Count, False) Then AddConstant = Reject(Diagnostic, 2, 1, Span.Start): Exit Function
-    If SyntaxTokens.TokenCode(Source, Tokens, 2, Count) <> SyntaxTokens.SymEqual Then AddConstant = Reject(Diagnostic, 2, 1, Span.Start): Exit Function
+    If After < 4 Then AddConstant = Reject(Diagnostic, MalformedDirective, InvalidDirectiveSyntax, Span.Start): Exit Function
+    If Not SyntaxTokens.IsIdentifierToken(Source, Tokens, 1, Count, False) Then AddConstant = Reject(Diagnostic, MalformedDirective, InvalidDirectiveSyntax, Span.Start): Exit Function
+    If SyntaxTokens.TokenCode(Source, Tokens, 2, Count) <> SyntaxTokens.SymEqual Then AddConstant = Reject(Diagnostic, MalformedDirective, InvalidDirectiveSyntax, Span.Start): Exit Function
     Do While SyntaxTokens.SpellingByte(Source, Tokens, 1, Count, Length) >= 0
         If Not Checkpoint(Diagnostic, Span.Start, Remaining) Then Exit Function
         Length = Length + 1
-        If Length > 128 Then AddConstant = Reject(Diagnostic, 4, 1, Span.Start): Exit Function
+        If Length > 128 Then AddConstant = Reject(Diagnostic, DirectiveLimit, TooManyConstants, Span.Start): Exit Function
     Loop
     Do While Index < State.SymbolCount
         If Not Checkpoint(Diagnostic, Span.Start, Remaining) Then Exit Function
@@ -241,14 +259,14 @@ Private Function AddConstant(ByRef Source() As Byte, ByRef Tokens() As SourceSca
             Same = Names(Symbols(Index).NameStart + Cursor) = SyntaxTokens.SpellingByte(Source, Tokens, 1, Count, Cursor)
             Cursor = Cursor + 1
         Loop
-        If Same Then AddConstant = Reject(Diagnostic, 2, 3, Span.Start): Exit Function
+        If Same Then AddConstant = Reject(Diagnostic, MalformedDirective, ConstantRedefined, Span.Start): Exit Function
         Index = Index + 1
     Loop
     If Not ConditionalExpressions.TryEvaluate(Source, Tokens, Count, 3, After, Names, Symbols, State.SymbolCount, Text, State.TextUsed, Value, Diagnostic) Then Exit Function
     Size = BufferPrimitives.ByteStorageLength(Names)
-    If Length > 2147483647 - Size Or State.SymbolCount = 2147483647 Then AddConstant = Reject(Diagnostic, 4, 1, Span.Start): Exit Function
-    If Not BufferPrimitives.TryResizeBytes(Names, Size + Length, True) Then AddConstant = Reject(Diagnostic, 5, 1, Span.Start): Exit Function
-    If Not ResizeSymbols(Symbols, State.SymbolCount + 1, True) Then AddConstant = Reject(Diagnostic, 5, 1, Span.Start): Exit Function
+    If Length > 2147483647 - Size Or State.SymbolCount = 2147483647 Then AddConstant = Reject(Diagnostic, DirectiveLimit, TooManyConstants, Span.Start): Exit Function
+    If Not BufferPrimitives.TryResizeBytes(Names, Size + Length, True) Then AddConstant = Reject(Diagnostic, DirectiveStorageFailure, DirectiveStorage, Span.Start): Exit Function
+    If Not ResizeSymbols(Symbols, State.SymbolCount + 1, True) Then AddConstant = Reject(Diagnostic, DirectiveStorageFailure, DirectiveStorage, Span.Start): Exit Function
     Cursor = 0
     Do While Cursor < Length
         If Not Checkpoint(Diagnostic, Span.Start, Remaining) Then Exit Function
@@ -321,10 +339,10 @@ Private Function ApplyDirective(ByRef Source() As Byte, ByVal Start As Long, ByV
     ApplyDirective = True
     Exit Function
 Invalid:
-    ApplyDirective = Reject(Diagnostic, 2, 1, Span.Start)
+    ApplyDirective = Reject(Diagnostic, MalformedDirective, InvalidDirectiveSyntax, Span.Start)
     Exit Function
 Failed:
-    ApplyDirective = Reject(Diagnostic, 5, 1, Span.Start)
+    ApplyDirective = Reject(Diagnostic, DirectiveStorageFailure, DirectiveStorage, Span.Start)
 End Function
 
 ' Selected ranges publish only after all directive nesting has closed successfully.
@@ -367,7 +385,7 @@ Public Function TrySelect(ByRef Source() As Byte, ByRef SuppliedNames() As Byte,
         End If
     Loop
     If State.Depth <> 0 Then
-        TrySelect = Reject(Diagnostic, 2, 4, Branches(State.Depth - 1).Opening)
+        TrySelect = Reject(Diagnostic, MalformedDirective, UnterminatedIf, Branches(State.Depth - 1).Opening)
         Exit Function
     End If
     If Not MoveSpans(Selected, Candidate) Then GoTo Failed
@@ -376,8 +394,8 @@ Public Function TrySelect(ByRef Source() As Byte, ByRef SuppliedNames() As Byte,
     TrySelect = True
     Exit Function
 Invalid:
-    TrySelect = Reject(Diagnostic, 2, 1, Span.Start)
+    TrySelect = Reject(Diagnostic, MalformedDirective, InvalidDirectiveSyntax, Span.Start)
     Exit Function
 Failed:
-    TrySelect = Reject(Diagnostic, 5, 1, Position)
+    TrySelect = Reject(Diagnostic, DirectiveStorageFailure, DirectiveStorage, Position)
 End Function

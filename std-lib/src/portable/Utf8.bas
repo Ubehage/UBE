@@ -2,6 +2,31 @@ UBE SOURCE 1 MODULE
 Attribute UBE_Name = "Utf8"
 ' Validates scalar UTF-8 sequences in zero-based counted byte storage without String allocation.
 
+' Byte values that structure a UTF-8 sequence.
+Private Const SingleByteLimit As Long = 128
+Private Const ContinuationMarker As Long = 128
+Private Const ContinuationLast As Long = 191
+Private Const ContinuationValues As Long = 64
+Private Const LeadTwoMarker As Long = 192
+Private Const LeadTwoFirst As Long = 194
+Private Const LeadThreeMarker As Long = 224
+Private Const SurrogateLead As Long = 237
+Private Const LeadFourMarker As Long = 240
+Private Const LeadLast As Long = 244
+
+' Limits on the second byte. They exclude overlong forms, surrogates and values past the last scalar.
+Private Const SecondFirstAfterLeadThree As Long = 160
+Private Const SecondLastBeforeSurrogates As Long = 159
+Private Const SecondFirstAfterLeadFour As Long = 144
+Private Const SecondLastAtLeadLast As Long = 143
+
+' Unicode scalar ranges. Surrogates are not scalars.
+Private Const ThreeByteFirst As Long = 2048
+Private Const FourByteFirst As Long = 65536
+Private Const SurrogateFirst As Long = 55296
+Private Const SurrogateLast As Long = 57343
+Private Const ScalarLast As Long = 1114111
+
 ' Returns byte width and UTF-16 width for one scalar; the two output variables must be distinct.
 Public Function TrySequenceWidth(ByRef Bytes() As Byte, ByVal Offset As Long, ByVal Length As Long, ByRef ByteWidth As Long, ByRef Utf16Width As Long) As Boolean
     Dim First As Long
@@ -19,21 +44,21 @@ Public Function TrySequenceWidth(ByRef Bytes() As Byte, ByVal Offset As Long, By
     Endpoint = Bytes(0)
     Endpoint = Bytes(Actual - 1)
     First = Bytes(Offset)
-    If First < 128 Then ByteWidth = 1: Utf16Width = 1: TrySequenceWidth = True: Exit Function
-    If First < 194 Or First > 244 Then TrySequenceWidth = False: Exit Function
+    If First < SingleByteLimit Then ByteWidth = 1: Utf16Width = 1: TrySequenceWidth = True: Exit Function
+    If First < LeadTwoFirst Or First > LeadLast Then TrySequenceWidth = False: Exit Function
     ByteWidth = 2
-    If First >= 224 Then ByteWidth = 3
-    If First >= 240 Then ByteWidth = 4
+    If First >= LeadThreeMarker Then ByteWidth = 3
+    If First >= LeadFourMarker Then ByteWidth = 4
     If ByteWidth > Length - Offset Then ByteWidth = 0: TrySequenceWidth = False: Exit Function
     Second = Bytes(Offset + 1)
-    If First = 224 And Second < 160 Then GoTo InvalidSequence
-    If First = 237 And Second > 159 Then GoTo InvalidSequence
-    If First = 240 And Second < 144 Then GoTo InvalidSequence
-    If First = 244 And Second > 143 Then GoTo InvalidSequence
+    If First = LeadThreeMarker And Second < SecondFirstAfterLeadThree Then GoTo InvalidSequence
+    If First = SurrogateLead And Second > SecondLastBeforeSurrogates Then GoTo InvalidSequence
+    If First = LeadFourMarker And Second < SecondFirstAfterLeadFour Then GoTo InvalidSequence
+    If First = LeadLast And Second > SecondLastAtLeadLast Then GoTo InvalidSequence
     Index = 1
     Do While Index < ByteWidth
         NextByte = Bytes(Offset + Index)
-        If NextByte < 128 Or NextByte > 191 Then GoTo InvalidSequence
+        If NextByte < ContinuationMarker Or NextByte > ContinuationLast Then GoTo InvalidSequence
         Index = Index + 1
     Loop
     Utf16Width = 1
@@ -55,12 +80,12 @@ Public Function TryDecodeScalar(ByRef Bytes() As Byte, ByVal Offset As Long, ByV
     On Error GoTo Failed
     If Not TrySequenceWidth(Bytes, Offset, Length, SequenceBytes, Utf16Width) Then Exit Function
     Value = Bytes(Offset)
-    If SequenceBytes = 2 Then Value = Value - 192
-    If SequenceBytes = 3 Then Value = Value - 224
-    If SequenceBytes = 4 Then Value = Value - 240
+    If SequenceBytes = 2 Then Value = Value - LeadTwoMarker
+    If SequenceBytes = 3 Then Value = Value - LeadThreeMarker
+    If SequenceBytes = 4 Then Value = Value - LeadFourMarker
     Index = 1
     Do While Index < SequenceBytes
-        Value = (Value * 64) + (Bytes(Offset + Index) - 128)
+        Value = (Value * ContinuationValues) + (Bytes(Offset + Index) - ContinuationMarker)
         Index = Index + 1
     Loop
     Scalar = Value
@@ -80,12 +105,12 @@ Public Function TryEncodeScalar(ByVal Scalar As Long, ByRef Destination() As Byt
     Dim Length As Long
     Dim Endpoint As Long
     On Error GoTo Failed
-    If Scalar < 0 Or Scalar > 1114111 Then GoTo InvalidScalar
-    If Scalar >= 55296 And Scalar <= 57343 Then GoTo InvalidScalar
+    If Scalar < 0 Or Scalar > ScalarLast Then GoTo InvalidScalar
+    If Scalar >= SurrogateFirst And Scalar <= SurrogateLast Then GoTo InvalidScalar
     SequenceBytes = 1
-    If Scalar >= 128 Then SequenceBytes = 2
-    If Scalar >= 2048 Then SequenceBytes = 3
-    If Scalar >= 65536 Then SequenceBytes = 4
+    If Scalar >= SingleByteLimit Then SequenceBytes = 2
+    If Scalar >= ThreeByteFirst Then SequenceBytes = 3
+    If Scalar >= FourByteFirst Then SequenceBytes = 4
     Length = BufferPrimitives.ByteStorageLength(Destination)
     If Offset < 0 Or Offset > Length Then GoTo InvalidSpan
     If SequenceBytes > Length - Offset Then GoTo InvalidSpan
@@ -94,13 +119,13 @@ Public Function TryEncodeScalar(ByVal Scalar As Long, ByRef Destination() As Byt
     Value = Scalar
     Index = SequenceBytes - 1
     Do While Index > 0
-        Scratch(Index) = 128 + (Value Mod 64)
-        Value = Value \ 64
+        Scratch(Index) = ContinuationMarker + (Value Mod ContinuationValues)
+        Value = Value \ ContinuationValues
         Index = Index - 1
     Loop
-    If SequenceBytes = 2 Then Value = Value + 192
-    If SequenceBytes = 3 Then Value = Value + 224
-    If SequenceBytes = 4 Then Value = Value + 240
+    If SequenceBytes = 2 Then Value = Value + LeadTwoMarker
+    If SequenceBytes = 3 Then Value = Value + LeadThreeMarker
+    If SequenceBytes = 4 Then Value = Value + LeadFourMarker
     Scratch(0) = Value
     If Not BufferPrimitives.CopyByteRange(Scratch, 0, Destination, Offset, SequenceBytes) Then Exit Function
     ByteWidth = SequenceBytes

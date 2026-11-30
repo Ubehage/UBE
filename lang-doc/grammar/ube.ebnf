@@ -302,7 +302,7 @@ exit-statement      = "Exit", spacing1,
 end-statement       = "End" ;
 stop-statement      = "Stop" ;
 
-io-statement        = open-statement | close-statement | print-statement |
+io-statement        = open-statement | close-statement |
                       input-statement | line-input-statement | get-statement |
                       put-statement | seek-statement | file-operation |
                       file-lock-statement | write-statement | width-statement ;
@@ -318,13 +318,6 @@ open-sharing        = "Shared" | "Lock", spacing1,
 close-statement     = "Close", [ spacing1, file-number-list ] ;
 file-number-list    = [ "#" ], expression,
                       { spacing, ",", spacing, [ "#" ], expression } ;
-print-statement     = "Print", [ spacing1,
-                      ( "#", spacing, expression, spacing, ",",
-                        [ spacing, print-list ] | print-list ) ] ;
-print-list          = [ print-item ],
-                      { spacing, ( ";" | "," ), spacing, [ print-item ] } ;
-print-item          = expression | "Spc", "(", expression, ")" |
-                      "Tab", [ "(", expression, ")" ] ;
 input-statement     = "Input", spacing1, [ "#" ], expression, spacing, ",", spacing,
                       lvalue, { spacing, ",", spacing, lvalue } ;
 line-input-statement = "Line", spacing1, "Input", spacing1, [ "#" ], expression,

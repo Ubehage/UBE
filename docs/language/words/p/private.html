@@ -13,9 +13,20 @@ Private Const | Type | Enum | Event | Sub | Function | Property | Declare declar
     <p>Private members cannot be referenced from unrelated modules.</p>
 
 
-  </section><section id="example"><h2>Example</h2><pre><code>Private Counter As Long
+  </section><section id="example"><h2>Example</h2><p>A queue-number counter is hidden in its module. Other modules can take a number, but cannot reset or skip the count.</p><pre><code data-example="main" data-result="3">Private LastNumber As Long              ' Only code in this module can use it.
+
+' Private procedures are helpers for this module alone.
+Private Sub Advance()
+    LastNumber = LastNumber + 1
+End Sub
+
+Public Function TakeNumber() As Long
+    Advance
+    TakeNumber = LastNumber
+End Function
 
 Public Function Main() As Long
-    Counter = 1
-    Main = Counter
-End Function</code></pre><p>Main returns 1. Counter cannot be accessed through this module from another module.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="public.html">Public</a><a href="../f/function.html">Function</a><a href="../e/end.html">End</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../p/print.html" data-doc-path="language/words/p/print.html">← Previous: Print</a><a href="../p/property.html" data-doc-path="language/words/p/property.html">Next: Property →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+    TakeNumber
+    TakeNumber
+    Main = TakeNumber()
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 3, the third number taken. A reference to <code>LastNumber</code> or <code>Advance</code> from another module is rejected when the project is compiled.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="public.html">Public</a><a href="../f/function.html">Function</a><a href="../e/end.html">End</a><a href="../s/sub.html">Sub</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../p/preserve.html" data-doc-path="language/words/p/preserve.html">&larr; Previous: Preserve</a><a href="../p/property.html" data-doc-path="language/words/p/property.html">Next: Property →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

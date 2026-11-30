@@ -95,7 +95,7 @@ function AddCase([string]$Text,[string]$Minimum,[string]$Maximum,[string]$Expect
  $lines.Add('Dim Bytes() As Byte')
  $lines.Add("If Not BufferPrimitives.TryResizeBytes(Bytes, $($bytes.Length), False) Then Exit Function")
  for($i=0;$i -lt $bytes.Length;$i++){$lines.Add("Call PutByte(Bytes, $i, $($bytes[$i]))")}
- if($Boolean){$call="BooleanCase(Bytes, $Expected, $Failure)"}else{$call="IntegerCase(Bytes, $Minimum^, $Maximum^, $Expected^, $Failure)"}
+ if($Boolean){$call="BooleanCase(Bytes, $Expected, $Failure)"}else{$call="IntegerCase(Bytes, $Minimum&&, $Maximum&&, $Expected&&, $Failure)"}
  $lines.Add("Check$script:cases = $call")
  $lines.Add('End Function')
  $calls.Add("If Not Check$script:cases() Then Main = $script:cases`: Exit Function")
@@ -130,11 +130,11 @@ $lines.Add('End Function')
 $source=Join-Path $artifacts 'Probe.bas'
 [IO.File]::WriteAllText($source,($lines -join "`r`n")+"`r`n",$utf8)
 $repo=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
-foreach($name in @('InvariantNumbers','Utf8','BufferPrimitives','FilePrimitives')){Copy-Item -LiteralPath (Join-Path $repo "std-lib/src/portable/$name.bas") -Destination $artifacts}
+foreach($name in @('CharacterCodes','ErrorNumbers','FileFailures','FloatFormats','InvariantNumbers','Utf8','BufferPrimitives','FilePrimitives')){Copy-Item -LiteralPath (Join-Path $repo "std-lib/src/portable/$name.bas") -Destination $artifacts}
 foreach($level in @('0','2')) {
  $manifest=Join-Path $artifacts ('Project'+$level+'.UBE')
- $text="UBE-Project 1`r`nName = `"InvariantNumbersTest`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nOptimization = `"$level`"`r`n"
- foreach($name in @('InvariantNumbers','Utf8','BufferPrimitives','FilePrimitives','Probe')){$text+="Source = `"$name.bas`"`r`n"}
+ $text="UBE-Project 1`r`nName = `"InvariantNumbersTest`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nDebugInformation = `"None`"`r`nOptimization = `"$level`"`r`n"
+ foreach($name in @('CharacterCodes','ErrorNumbers','FileFailures','FloatFormats','InvariantNumbers','Utf8','BufferPrimitives','FilePrimitives','Probe')){$text+="Source = `"$name.bas`"`r`n"}
  [IO.File]::WriteAllText($manifest,$text,$utf8)
  $exe=Join-Path $artifacts ('Probe'+$level+'.exe')
  Run $CompilerExe @('--build',$manifest,$exe,'--clang',$Clang)

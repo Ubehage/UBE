@@ -12,12 +12,18 @@ If condition Then
     alternativeStatements]
 [Else
     alternativeStatements]
-End If</code></pre><dl><dt><code>condition</code></dt><dd>A Boolean expression tested to select the If branch.</dd><dt><code>statement</code></dt><dd>One statement on the same source line.</dd><dt><code>alternativeStatement</code></dt><dd>The same-line statement executed when the condition is False.</dd><dt><code>statements</code></dt><dd>The statements executed in this body.</dd><dt><code>otherCondition</code></dt><dd>The next Boolean expression, tested only when earlier conditions are False.</dd><dt><code>alternativeStatements</code></dt><dd>The statements executed by this alternative branch.</dd></dl></section><section id="details"><h2>Details</h2><p>The condition must produce a Boolean value. A True condition runs its statements; otherwise the next ElseIf condition is tested, followed by Else if none match. Only one branch runs. A newline after Then starts block form, which ends with End If. Single-line form keeps its statements on the same line and may use colons between statements. By default, a runtime error in an If/ElseIf condition records Err and treats the condition as False, proceeding to the next ElseIf or to Else if no condition is True. Remaining operands in the failed condition are not evaluated. An enabled error handler still receives control.</p></section><section id="example"><h2>Example</h2><pre><code>Public Function Main() As Long
-    Dim Age As Long
-    Age = 12
-    If Age &lt; 16 Then
-        Main = 10
+End If</code></pre><dl><dt><code>condition</code></dt><dd>A Boolean expression tested to select the If branch.</dd><dt><code>statement</code></dt><dd>One statement on the same source line.</dd><dt><code>alternativeStatement</code></dt><dd>The same-line statement executed when the condition is False.</dd><dt><code>statements</code></dt><dd>The statements executed in this body.</dd><dt><code>otherCondition</code></dt><dd>The next Boolean expression, tested only when earlier conditions are False.</dd><dt><code>alternativeStatements</code></dt><dd>The statements executed by this alternative branch.</dd></dl></section><section id="details"><h2>Details</h2><p>The condition must produce a Boolean value. A True condition runs its statements; otherwise the next ElseIf condition is tested, followed by Else if none match. Only one branch runs. A newline after Then starts block form, which ends with End If. Single-line form keeps its statements on the same line and may use colons between statements. By default, a runtime error in an If/ElseIf condition records Err and treats the condition as False, proceeding to the next ElseIf or to Else if no condition is True. Remaining operands in the failed condition are not evaluated. An enabled error handler still receives control.</p></section><section id="example"><h2>Example</h2><p>A thermostat switches the heater on when the room is too cold.</p><pre><code data-example="main" data-result="2">Public Function Main() As Long
+    Dim Temperature As Long
+    Dim HeaterOn As Boolean
+    Temperature = 17
+
+    ' Single-line form: one statement after Then, and no End If.
+    If Temperature &lt; 19 Then HeaterOn = True
+
+    ' Block form: any number of statements, closed by End If.
+    If HeaterOn Then
+        Main = 19 - Temperature         ' Degrees still to gain.
     Else
-        Main = 20
+        Main = 0
     End If
-End Function</code></pre><p>Main returns 10. Change Age to 30 to select the Else branch and return 20.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../t/then.html">Then</a><a href="../e/else.html">Else</a><a href="../e/end.html">End</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../g/goto.html" data-doc-path="language/words/g/goto.html">← Previous: GoTo</a><a href="imp.html" data-doc-path="language/words/i/imp.html">Next: Imp →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 2. Set <code>Temperature</code> to 21 and the heater stays off, so the result is 0.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../t/then.html">Then</a><a href="../e/else.html">Else</a><a href="../e/end.html">End</a><a href="../b/boolean.html">Boolean</a><a href="../t/true.html">True</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../g/goto.html" data-doc-path="language/words/g/goto.html">← Previous: GoTo</a><a href="imp.html" data-doc-path="language/words/i/imp.html">Next: Imp →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

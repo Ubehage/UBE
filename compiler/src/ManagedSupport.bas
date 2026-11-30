@@ -17,6 +17,13 @@ Public Type RolePlan
     PublishTextSymbol As Long
 End Type
 
+' Reasons this module reports, always with DeclarationBinder.Unsupported: the installed support
+' sources do not provide what the program needs. The numbers are part of the compiler's output.
+Private Const InvalidSupportFacts As Long = 80
+Private Const MissingSupportProcedure As Long = 81
+Private Const InvalidSupportProcedure As Long = 82
+Private Const SupportInitializer As Long = 83
+
 ' Uses retained syntax, not source text searches or user procedure names.
 Public Function NeedsSource(ByRef Bytes() As Byte, ByRef Tokens() As SourceScanner.SourceToken, ByRef Nodes() As SourceParser.SyntaxNode, ByRef Counts As ProjectSyntax.ProjectCounts) As Boolean
     Dim Index As Long
@@ -44,249 +51,36 @@ Private Intrinsic Function SymbolLength(ByRef Values() As DeclarationBinder.Boun
 Attribute SymbolLength.UBE_Primitive = "Array.Length"
 End Function
 
-Private Function NameByte(ByVal Identity As Long, ByVal Position As Long) As Long
-    NameByte = -1
-    If Identity = 17 Then
-        If Position = 0 Then NameByte = 116: Exit Function
-        If Position = 1 Then NameByte = 101: Exit Function
-        If Position = 2 Then NameByte = 120: Exit Function
-        If Position = 3 Then NameByte = 116: Exit Function
-        If Position = 4 Then NameByte = 112: Exit Function
-        If Position = 5 Then NameByte = 117: Exit Function
-        If Position = 6 Then NameByte = 98: Exit Function
-        If Position = 7 Then NameByte = 108: Exit Function
-        If Position = 8 Then NameByte = 105: Exit Function
-        If Position = 9 Then NameByte = 99: Exit Function
-        If Position = 10 Then NameByte = 97: Exit Function
-        If Position = 11 Then NameByte = 116: Exit Function
-        If Position = 12 Then NameByte = 105: Exit Function
-        If Position = 13 Then NameByte = 111: Exit Function
-        If Position = 14 Then NameByte = 110: Exit Function
-        Exit Function
-    End If
-    If Identity = 18 Then
-        If Position = 0 Then NameByte = 112: Exit Function
-        If Position = 1 Then NameByte = 117: Exit Function
-        If Position = 2 Then NameByte = 98: Exit Function
-        If Position = 3 Then NameByte = 108: Exit Function
-        If Position = 4 Then NameByte = 105: Exit Function
-        If Position = 5 Then NameByte = 115: Exit Function
-        If Position = 6 Then NameByte = 104: Exit Function
-        Exit Function
-    End If
-
-    If Identity = 12 Then
-        If Position = 0 Then NameByte = 101: Exit Function
-        If Position = 1 Then NameByte = 110: Exit Function
-        If Position = 2 Then NameByte = 116: Exit Function
-        If Position = 3 Then NameByte = 101: Exit Function
-        If Position = 4 Then NameByte = 114: Exit Function
-        Exit Function
-    End If
-    If Identity = 16 Then
-        If Position = 0 Then NameByte = 109: Exit Function
-        If Position = 1 Then NameByte = 111: Exit Function
-        If Position = 2 Then NameByte = 110: Exit Function
-        If Position = 3 Then NameByte = 105: Exit Function
-        If Position = 4 Then NameByte = 116: Exit Function
-        If Position = 5 Then NameByte = 111: Exit Function
-        If Position = 6 Then NameByte = 114: Exit Function
-        If Position = 7 Then NameByte = 115: Exit Function
-        If Position = 8 Then NameByte = 117: Exit Function
-        If Position = 9 Then NameByte = 112: Exit Function
-        If Position = 10 Then NameByte = 112: Exit Function
-        If Position = 11 Then NameByte = 111: Exit Function
-        If Position = 12 Then NameByte = 114: Exit Function
-        If Position = 13 Then NameByte = 116: Exit Function
-        Exit Function
-    End If
-    If Identity = 11 Then
-        If Position = 0 Then NameByte = 101: Exit Function
-        If Position = 1 Then NameByte = 118: Exit Function
-        If Position = 2 Then NameByte = 97: Exit Function
-        If Position = 3 Then NameByte = 108: Exit Function
-        If Position = 4 Then NameByte = 117: Exit Function
-        If Position = 5 Then NameByte = 97: Exit Function
-        If Position = 6 Then NameByte = 116: Exit Function
-        If Position = 7 Then NameByte = 101: Exit Function
-        Exit Function
-    End If
-    If Identity = 15 Then
-        If Position = 0 Then NameByte = 98: Exit Function
-        If Position = 1 Then NameByte = 105: Exit Function
-        If Position = 2 Then NameByte = 110: Exit Function
-        If Position = 3 Then NameByte = 97: Exit Function
-        If Position = 4 Then NameByte = 114: Exit Function
-        If Position = 5 Then NameByte = 121: Exit Function
-        If Position = 6 Then NameByte = 102: Exit Function
-        If Position = 7 Then NameByte = 108: Exit Function
-        If Position = 8 Then NameByte = 111: Exit Function
-        If Position = 9 Then NameByte = 97: Exit Function
-        If Position = 10 Then NameByte = 116: Exit Function
-        If Position = 11 Then NameByte = 112: Exit Function
-        If Position = 12 Then NameByte = 111: Exit Function
-        If Position = 13 Then NameByte = 119: Exit Function
-        If Position = 14 Then NameByte = 101: Exit Function
-        If Position = 15 Then NameByte = 114: Exit Function
-        Exit Function
-    End If
-    If Identity = 1 Then
-        If Position = 0 Then NameByte = 99: Exit Function
-        If Position = 1 Then NameByte = 111: Exit Function
-        If Position = 2 Then NameByte = 110: Exit Function
-        If Position = 3 Then NameByte = 99: Exit Function
-        If Position = 4 Then NameByte = 97: Exit Function
-        If Position = 5 Then NameByte = 116: Exit Function
-        Exit Function
-    End If
-    If Identity = 2 Then
-        If Position = 0 Then NameByte = 99: Exit Function
-        If Position = 1 Then NameByte = 111: Exit Function
-        If Position = 2 Then NameByte = 109: Exit Function
-        If Position = 3 Then NameByte = 112: Exit Function
-        If Position = 4 Then NameByte = 97: Exit Function
-        If Position = 5 Then NameByte = 114: Exit Function
-        If Position = 6 Then NameByte = 101: Exit Function
-        If Position = 7 Then NameByte = 98: Exit Function
-        If Position = 8 Then NameByte = 105: Exit Function
-        If Position = 9 Then NameByte = 110: Exit Function
-        If Position = 10 Then NameByte = 97: Exit Function
-        If Position = 11 Then NameByte = 114: Exit Function
-        If Position = 12 Then NameByte = 121: Exit Function
-        Exit Function
-    End If
-    If Identity = 3 Then
-        If Position = 0 Then NameByte = 102: Exit Function
-        If Position = 1 Then NameByte = 114: Exit Function
-        If Position = 2 Then NameByte = 111: Exit Function
-        If Position = 3 Then NameByte = 109: Exit Function
-        If Position = 4 Then NameByte = 105: Exit Function
-        If Position = 5 Then NameByte = 110: Exit Function
-        If Position = 6 Then NameByte = 116: Exit Function
-        If Position = 7 Then NameByte = 101: Exit Function
-        If Position = 8 Then NameByte = 103: Exit Function
-        If Position = 9 Then NameByte = 101: Exit Function
-        If Position = 10 Then NameByte = 114: Exit Function
-        Exit Function
-    End If
-    If Identity = 4 Then
-        If Position = 0 Then NameByte = 102: Exit Function
-        If Position = 1 Then NameByte = 114: Exit Function
-        If Position = 2 Then NameByte = 111: Exit Function
-        If Position = 3 Then NameByte = 109: Exit Function
-        If Position = 4 Then NameByte = 98: Exit Function
-        If Position = 5 Then NameByte = 111: Exit Function
-        If Position = 6 Then NameByte = 111: Exit Function
-        If Position = 7 Then NameByte = 108: Exit Function
-        If Position = 8 Then NameByte = 101: Exit Function
-        If Position = 9 Then NameByte = 97: Exit Function
-        If Position = 10 Then NameByte = 110: Exit Function
-        Exit Function
-    End If
-    If Identity = 5 Then
-        If Position = 0 Then NameByte = 116: Exit Function
-        If Position = 1 Then NameByte = 111: Exit Function
-        If Position = 2 Then NameByte = 105: Exit Function
-        If Position = 3 Then NameByte = 110: Exit Function
-        If Position = 4 Then NameByte = 116: Exit Function
-        If Position = 5 Then NameByte = 101: Exit Function
-        If Position = 6 Then NameByte = 103: Exit Function
-        If Position = 7 Then NameByte = 101: Exit Function
-        If Position = 8 Then NameByte = 114: Exit Function
-        Exit Function
-    End If
-    If Identity = 6 Then
-        If Position = 0 Then NameByte = 116: Exit Function
-        If Position = 1 Then NameByte = 111: Exit Function
-        If Position = 2 Then NameByte = 98: Exit Function
-        If Position = 3 Then NameByte = 111: Exit Function
-        If Position = 4 Then NameByte = 111: Exit Function
-        If Position = 5 Then NameByte = 108: Exit Function
-        If Position = 6 Then NameByte = 101: Exit Function
-        If Position = 7 Then NameByte = 97: Exit Function
-        If Position = 8 Then NameByte = 110: Exit Function
-        Exit Function
-    End If
-    If Identity = 7 Then
-        If Position = 0 Then NameByte = 102: Exit Function
-        If Position = 1 Then NameByte = 114: Exit Function
-        If Position = 2 Then NameByte = 111: Exit Function
-        If Position = 3 Then NameByte = 109: Exit Function
-        If Position = 4 Then NameByte = 117: Exit Function
-        If Position = 5 Then NameByte = 116: Exit Function
-        If Position = 6 Then NameByte = 102: Exit Function
-        If Position = 7 Then NameByte = 56: Exit Function
-        Exit Function
-    End If
-    If Identity = 8 Then
-        If Position = 0 Then NameByte = 99: Exit Function
-        If Position = 1 Then NameByte = 111: Exit Function
-        If Position = 2 Then NameByte = 108: Exit Function
-        If Position = 3 Then NameByte = 108: Exit Function
-        If Position = 4 Then NameByte = 101: Exit Function
-        If Position = 5 Then NameByte = 99: Exit Function
-        If Position = 6 Then NameByte = 116: Exit Function
-        Exit Function
-    End If
-    If Identity = 13 Then
-        If Position = 0 Then NameByte = 116: Exit Function
-        If Position = 1 Then NameByte = 101: Exit Function
-        If Position = 2 Then NameByte = 120: Exit Function
-        If Position = 3 Then NameByte = 116: Exit Function
-        Exit Function
-    End If
-    If Identity = 14 Then
-        If Position = 0 Then NameByte = 109: Exit Function
-        If Position = 1 Then NameByte = 97: Exit Function
-        If Position = 2 Then NameByte = 110: Exit Function
-        If Position = 3 Then NameByte = 97: Exit Function
-        If Position = 4 Then NameByte = 103: Exit Function
-        If Position = 5 Then NameByte = 101: Exit Function
-        If Position = 6 Then NameByte = 100: Exit Function
-        If Position = 7 Then NameByte = 109: Exit Function
-        If Position = 8 Then NameByte = 101: Exit Function
-        If Position = 9 Then NameByte = 109: Exit Function
-        If Position = 10 Then NameByte = 111: Exit Function
-        If Position = 11 Then NameByte = 114: Exit Function
-        If Position = 12 Then NameByte = 121: Exit Function
-        Exit Function
-    End If
-    If Identity = 9 Then
-        If Position = 0 Then NameByte = 102: Exit Function
-        If Position = 1 Then NameByte = 114: Exit Function
-        If Position = 2 Then NameByte = 111: Exit Function
-        If Position = 3 Then NameByte = 109: Exit Function
-        If Position = 4 Then NameByte = 102: Exit Function
-        If Position = 5 Then NameByte = 108: Exit Function
-        If Position = 6 Then NameByte = 111: Exit Function
-        If Position = 7 Then NameByte = 97: Exit Function
-        If Position = 8 Then NameByte = 116: Exit Function
-        If Position = 9 Then NameByte = 105: Exit Function
-        If Position = 10 Then NameByte = 110: Exit Function
-        If Position = 11 Then NameByte = 103: Exit Function
-        Exit Function
-    End If
-    If Identity = 10 Then
-        If Position = 0 Then NameByte = 116: Exit Function
-        If Position = 1 Then NameByte = 111: Exit Function
-        If Position = 2 Then NameByte = 102: Exit Function
-        If Position = 3 Then NameByte = 108: Exit Function
-        If Position = 4 Then NameByte = 111: Exit Function
-        If Position = 5 Then NameByte = 97: Exit Function
-        If Position = 6 Then NameByte = 116: Exit Function
-        If Position = 7 Then NameByte = 105: Exit Function
-        If Position = 8 Then NameByte = 110: Exit Function
-        If Position = 9 Then NameByte = 103: Exit Function
-        Exit Function
-    End If
+' Selects the catalog spelling of one support module or procedure name; identities are the numbers used by the binding code below.
+Private Function NameText(ByVal Identity As Long) As Long
+    If Identity = 1 Then NameText = CompilerText.SupportNameConcat: Exit Function
+    If Identity = 2 Then NameText = CompilerText.SupportNameCompareBinary: Exit Function
+    If Identity = 3 Then NameText = CompilerText.SupportNameFromInteger: Exit Function
+    If Identity = 4 Then NameText = CompilerText.SupportNameFromBoolean: Exit Function
+    If Identity = 5 Then NameText = CompilerText.SupportNameToInteger: Exit Function
+    If Identity = 6 Then NameText = CompilerText.SupportNameToBoolean: Exit Function
+    If Identity = 7 Then NameText = CompilerText.SupportNameFromUtf8: Exit Function
+    If Identity = 8 Then NameText = CompilerText.SupportNameCollect: Exit Function
+    If Identity = 9 Then NameText = CompilerText.SupportNameFromFloating: Exit Function
+    If Identity = 10 Then NameText = CompilerText.SupportNameToFloating: Exit Function
+    If Identity = 11 Then NameText = CompilerText.SupportNameEvaluate: Exit Function
+    If Identity = 12 Then NameText = CompilerText.SupportNameEnter: Exit Function
+    If Identity = 13 Then NameText = CompilerText.SupportNameText: Exit Function
+    If Identity = 14 Then NameText = CompilerText.SupportNameManagedMemory: Exit Function
+    If Identity = 15 Then NameText = CompilerText.SupportNameBinaryFloatPower: Exit Function
+    If Identity = 16 Then NameText = CompilerText.SupportNameMonitorSupport: Exit Function
+    If Identity = 17 Then NameText = CompilerText.SupportNameTextPublication: Exit Function
+    If Identity = 18 Then NameText = CompilerText.SupportNamePublish: Exit Function
 End Function
 
 Private Function Matches(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByVal Count As Long, ByVal Token As Long, ByVal Identity As Long) As Boolean
     Dim Position As Long
     Dim Expected As Long
+    Dim Text As Long
     If Token < 0 Or Token >= Count Then Exit Function
+    Text = NameText(Identity)
     Do
-        Expected = NameByte(Identity, Position)
+        Expected = CompilerText.Character(Text, Position)
         If SyntaxTokens.SpellingByte(B, T, Token, Count, Position) <> Expected Then Exit Function
         If Expected < 0 Then Matches = True: Exit Function
         Position = Position + 1
@@ -296,7 +90,7 @@ End Function
 Private Function Reject(ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long, ByVal Reason As Long) As Boolean
     Dim Index As Long
     If D.Code <> 0 Then Exit Function
-    D.Code = 8
+    D.Code = DeclarationBinder.Unsupported
     D.Reason = Reason
     D.ModuleIndex = -1
     D.Node = Node
@@ -392,13 +186,13 @@ Public Function TryResolve(ByRef Bytes() As Byte, ByRef Tokens() As SourceScanne
     Dim NeedsMonitor As Boolean
     Dim FirstNode As Long
     On Error GoTo Failed
-    If Not ProjectSyntax.IsValidProject(Bytes, Tokens, Nodes, Modules, Counts) Then TryResolve = Reject(Nodes, Modules, Counts, Diagnostic, 0, 80): Exit Function
-    If SymbolCount < 0 Or SymbolCount > SymbolLength(Symbols) Then TryResolve = Reject(Nodes, Modules, Counts, Diagnostic, 0, 80): Exit Function
+    If Not ProjectSyntax.IsValidProject(Bytes, Tokens, Nodes, Modules, Counts) Then TryResolve = Reject(Nodes, Modules, Counts, Diagnostic, 0, InvalidSupportFacts): Exit Function
+    If SymbolCount < 0 Or SymbolCount > SymbolLength(Symbols) Then TryResolve = Reject(Nodes, Modules, Counts, Diagnostic, 0, InvalidSupportFacts): Exit Function
     Do While Index < SymbolCount
         Node = Symbols(Index).DeclarationNode
         ModuleIndex = Symbols(Index).ModuleIndex
-        If Node < 1 Or Node > Counts.NodeCount Or ModuleIndex < 0 Or ModuleIndex >= Counts.ModuleCount Then TryResolve = Reject(Nodes, Modules, Counts, Diagnostic, 0, 80): Exit Function
-        If Symbols(Index).LookupDomain <> Modules(ModuleIndex).LookupDomain Then TryResolve = Reject(Nodes, Modules, Counts, Diagnostic, Node, 80): Exit Function
+        If Node < 1 Or Node > Counts.NodeCount Or ModuleIndex < 0 Or ModuleIndex >= Counts.ModuleCount Then TryResolve = Reject(Nodes, Modules, Counts, Diagnostic, 0, InvalidSupportFacts): Exit Function
+        If Symbols(Index).LookupDomain <> Modules(ModuleIndex).LookupDomain Then TryResolve = Reject(Nodes, Modules, Counts, Diagnostic, Node, InvalidSupportFacts): Exit Function
         If ManagedLayouts.IsManagedScalar(Symbols(Index).TypeCode) Or Symbols(Index).LookupDomain = 1 Then
             Needed = True
             If FirstNode = 0 Then FirstNode = Node
@@ -408,7 +202,7 @@ Public Function TryResolve(ByRef Bytes() As Byte, ByRef Tokens() As SourceScanne
             If ModuleSymbol > 0 And ModuleSymbol <= SymbolCount Then
                 If Symbols(ModuleSymbol - 1).Kind = SourceParser.ModuleNode And Symbols(ModuleSymbol - 1).LookupDomain = 1 And Symbols(ModuleSymbol - 1).ModuleIndex = ModuleIndex Then
                     If Symbols(Index).Kind = SourceParser.VariableNode Then
-                        If ExpressionBinder.InitializerNode(Nodes, Node) > 0 Then TryResolve = Reject(Nodes, Modules, Counts, Diagnostic, Node, 83): Exit Function
+                        If ExpressionBinder.InitializerNode(Nodes, Node) > 0 Then TryResolve = Reject(Nodes, Modules, Counts, Diagnostic, Node, SupportInitializer): Exit Function
                     End If
                     If Symbols(Index).Kind = SourceParser.FunctionNode Or Symbols(Index).Kind = SourceParser.SubNode Then
                         Role = 1
@@ -421,8 +215,8 @@ Public Function TryResolve(ByRef Bytes() As Byte, ByRef Tokens() As SourceScanne
                             If Role = 12 Then ModuleName = 16
                             If Matches(Bytes, Tokens, Counts.TokenCount, Symbols(ModuleSymbol - 1).NameToken, ModuleName) Then
                                 If Matches(Bytes, Tokens, Counts.TokenCount, Symbols(Index).NameToken, ProcedureName) Then
-                                    If Found(Role - 1) <> 0 Then TryResolve = Reject(Nodes, Modules, Counts, Diagnostic, Node, 82): Exit Function
-                                    If Not ValidSignature(Nodes, Symbols, SymbolCount, Index + 1, Role) Then TryResolve = Reject(Nodes, Modules, Counts, Diagnostic, Node, 82): Exit Function
+                                    If Found(Role - 1) <> 0 Then TryResolve = Reject(Nodes, Modules, Counts, Diagnostic, Node, InvalidSupportProcedure): Exit Function
+                                    If Not ValidSignature(Nodes, Symbols, SymbolCount, Index + 1, Role) Then TryResolve = Reject(Nodes, Modules, Counts, Diagnostic, Node, InvalidSupportProcedure): Exit Function
                                     Found(Role - 1) = Index + 1
                                 End If
                             End If
@@ -446,7 +240,7 @@ Public Function TryResolve(ByRef Bytes() As Byte, ByRef Tokens() As SourceScanne
     If Needed Then
         Role = 0
         Do While Role < 11
-            If Found(Role) = 0 Then TryResolve = Reject(Nodes, Modules, Counts, Diagnostic, FirstNode, 81): Exit Function
+            If Found(Role) = 0 Then TryResolve = Reject(Nodes, Modules, Counts, Diagnostic, FirstNode, MissingSupportProcedure): Exit Function
             Role = Role + 1
         Loop
         Candidate.ConcatSymbol = Found(0)
@@ -460,14 +254,14 @@ Public Function TryResolve(ByRef Bytes() As Byte, ByRef Tokens() As SourceScanne
         Candidate.ToFloatingSymbol = Found(9)
         Candidate.PowerSymbol = Found(10)
         Candidate.CollectSymbol = Found(7)
-        If NeedsMonitor And Found(11) = 0 Then TryResolve = Reject(Nodes, Modules, Counts, Diagnostic, FirstNode, 81): Exit Function
+        If NeedsMonitor And Found(11) = 0 Then TryResolve = Reject(Nodes, Modules, Counts, Diagnostic, FirstNode, MissingSupportProcedure): Exit Function
         Candidate.MonitorEnterSymbol = Found(11)
-        If Found(12) = 0 Then TryResolve = Reject(Nodes, Modules, Counts, Diagnostic, FirstNode, 81): Exit Function
+        If Found(12) = 0 Then TryResolve = Reject(Nodes, Modules, Counts, Diagnostic, FirstNode, MissingSupportProcedure): Exit Function
         Candidate.PublishTextSymbol = Found(12)
     End If
     Plan = Candidate
     TryResolve = True
     Exit Function
 Failed:
-    TryResolve = Reject(Nodes, Modules, Counts, Diagnostic, 0, 80)
+    TryResolve = Reject(Nodes, Modules, Counts, Diagnostic, 0, InvalidSupportFacts)
 End Function

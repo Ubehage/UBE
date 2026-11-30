@@ -10,6 +10,12 @@ in sections 4.1/6.2 and the synchronized grammar. It preserves existing record
 rules. Native/rejection evidence is under
 `../std-lib/tests/native-type/`; this is not inherited from earlier work.
 
+**Start with [UBE-language.md](UBE-language.md).** It is the language
+definition since 2026-11-30: Visual Basic 6 plus a short list of additions. The
+documents listed below were written earlier, were audited on that date
+([report](../project-docs/Specification-Audit.md)) and are being replaced;
+where they disagree with `UBE-language.md`, it wins.
+
 This directory contains UBE's normative and internal language documents:
 
 - [language-spec.md](language-spec.md) is the frozen UBE 1.0 lexical and

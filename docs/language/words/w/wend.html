@@ -14,13 +14,14 @@ Wend</code></pre><dl><dt><code>condition</code></dt><dd>The Boolean expression t
     <p>Wend closes the nearest active While block.</p>
 
 
-  </section><section id="example"><h2>Example</h2><pre><code>Public Function Main() As Long
-    Dim Count As Long
-    Dim Total As Long
-    Count = 3
-    While Count &gt; 0
-        Total = Total + Count
-        Count = Count - 1
-    Wend
-    Main = Total
-End Function</code></pre><p>Main returns 6.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../d/dim.html">Dim</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../e/end.html">End</a><a href="../d/do.html">Do</a><a href="../l/loop.html">Loop</a><a href="while.html">While</a><a href="../u/until.html">Until</a><a href="../e/exit.html">Exit</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../v/version.html" data-doc-path="language/words/v/version.html">← Previous: Version</a><a href="../w/while.html" data-doc-path="language/words/w/while.html">Next: While →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+  </section><section id="example"><h2>Example</h2><p>Wend marks the end of a While loop and sends control back to the test. This loop counts how often 1000 can be halved.</p><pre><code data-example="main" data-result="9">Public Function Main() As Long
+    Dim Size As Long
+    Dim Halvings As Long
+    Size = 1000
+
+    While Size &gt; 1
+        Size = Size \ 2
+        Halvings = Halvings + 1
+    Wend                                ' Go back and test Size &gt; 1 again.
+    Main = Halvings
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 9: the size goes 500, 250, 125, 62, 31, 15, 7, 3, 1.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../d/dim.html">Dim</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../e/end.html">End</a><a href="../d/do.html">Do</a><a href="../l/loop.html">Loop</a><a href="while.html">While</a><a href="../u/until.html">Until</a><a href="../e/exit.html">Exit</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../v/version.html" data-doc-path="language/words/v/version.html">← Previous: Version</a><a href="../w/while.html" data-doc-path="language/words/w/while.html">Next: While →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

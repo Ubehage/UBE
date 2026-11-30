@@ -20,7 +20,7 @@ foreach($level in @('0','2')){
  $null=New-Item -ItemType Directory -Path $folder
  $manifest=Join-Path $folder 'Probe.UBE'
  $exe=Join-Path $folder 'Probe.exe'
- $text="UBE-Project 1`r`nName = `"Probe`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nOptimization = `"$level`"`r`n"
+ $text="UBE-Project 1`r`nName = `"Probe`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nDebugInformation = `"None`"`r`nOptimization = `"$level`"`r`n"
  foreach($name in @('BufferPrimitives','FilePrimitives','FileBytes','ByteText')){
   Copy-Item -LiteralPath (Join-Path $repo "std-lib/src/portable/$name.bas") -Destination $folder
   $text+="Source = `"$name.bas`"`r`n"

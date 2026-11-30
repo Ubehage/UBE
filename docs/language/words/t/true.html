@@ -12,8 +12,16 @@
     <p>True is a Boolean literal, not a string.</p>
 
 
-  </section><section id="example"><h2>Example</h2><pre><code>Public Function Main() As Long
-    Dim Ready As Boolean
-    Ready = True
-    If Ready Then Main = 1
-End Function</code></pre><p>Ready is True, so Main returns 1.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../b/boolean.html">Boolean</a><a href="../i/if.html">If</a><a href="then.html">Then</a><a href="../e/end.html">End</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../t/to.html" data-doc-path="language/words/t/to.html">← Previous: To</a><a href="../t/type.html" data-doc-path="language/words/t/type.html">Next: Type →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+  </section><section id="example"><h2>Example</h2><p>A flag records whether a search found what it was looking for.</p><pre><code data-example="main" data-result="-1">Public Function Main() As Long
+    Dim Codes(1 To 3) As Long
+    Dim Index As Long
+    Dim Found As Boolean
+    Codes(1) = 4471: Codes(2) = 9020: Codes(3) = 1358
+
+    For Index = 1 To 3
+        If Codes(Index) = 9020 Then Found = True
+    Next Index
+
+    ' Stored in a number, True becomes -1 and False becomes 0.
+    Main = Found
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns -1, the numeric value of True. Going the other way, any number except 0 becomes True when stored in a Boolean.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../b/boolean.html">Boolean</a><a href="../i/if.html">If</a><a href="then.html">Then</a><a href="../e/end.html">End</a><a href="to.html">To</a><a href="../f/for.html">For</a><a href="../n/next.html">Next</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../t/to.html" data-doc-path="language/words/t/to.html">← Previous: To</a><a href="../t/type.html" data-doc-path="language/words/t/type.html">Next: Type →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

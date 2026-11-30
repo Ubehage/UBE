@@ -8,13 +8,17 @@
 
     <p class="lede">Passes a value to a procedure without allowing assignment to the parameter to replace the caller's variable.</p>
     <h2>Syntax</h2>
-<pre><code>Sub name(ByVal parameter As type)</code></pre><dl><dt><code>name</code></dt><dd>The procedure name.</dd><dt><code>parameter</code></dt><dd>The parameter name used inside the procedure.</dd><dt><code>type</code></dt><dd>The explicit datatype of the declared value or result.</dd></dl></section><section id="details"><h2>Details</h2><p>The parameter receives its own value. Assigning to it does not replace the caller’s variable. Copying an object reference preserves shared object identity, so changing that object’s members can still be visible to the caller.</p></section><section id="example"><h2>Example</h2><pre><code>Private Sub ChangeCopy(ByVal Value As Long)
-    Value = 9
-End Sub
+<pre><code>Sub name(ByVal parameter As type)</code></pre><dl><dt><code>name</code></dt><dd>The procedure name.</dd><dt><code>parameter</code></dt><dd>The parameter name used inside the procedure.</dd><dt><code>type</code></dt><dd>The explicit datatype of the declared value or result.</dd></dl></section><section id="details"><h2>Details</h2><p>The parameter receives its own value. Assigning to it does not replace the caller’s variable. Copying an object reference preserves shared object identity, so changing that object’s members can still be visible to the caller.</p></section><section id="example"><h2>Example</h2><p>A ByVal parameter is a private copy, so a procedure can use it as working storage without disturbing the caller.</p><pre><code data-example="main" data-result="5">' Counts the decimal digits of a whole number.
+Private Function DigitCount(ByVal Number As Long) As Long
+    Do
+        Number = Number \ 10            ' Changes only this procedure's copy.
+        DigitCount = DigitCount + 1
+    Loop While Number &gt; 0
+End Function
 
 Public Function Main() As Long
-    Dim Count As Long
-    Count = 4
-    ChangeCopy Count
-    Main = Count
-End Function</code></pre><p>Main returns 4. Changing the ByVal parameter did not change Count.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/private.html">Private</a><a href="../s/sub.html">Sub</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../e/end.html">End</a><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../d/dim.html">Dim</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../b/bytecode.html" data-doc-path="language/words/b/bytecode.html">← Previous: Bytecode</a><a href="../c/call.html" data-doc-path="language/words/c/call.html">Next: Call →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+    Dim Population As Long
+    Population = 58120
+    Main = DigitCount(Population)
+    If Population &lt;&gt; 58120 Then Main = 0
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 5. <code>DigitCount</code> divides its copy down to 0, yet <code>Population</code> is still 58120 afterwards.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/private.html">Private</a><a href="../s/sub.html">Sub</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../e/end.html">End</a><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../d/dim.html">Dim</a><a href="../d/do.html">Do</a><a href="../l/loop.html">Loop</a><a href="../w/while.html">While</a><a href="../i/if.html">If</a><a href="../t/then.html">Then</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../b/bytecode.html" data-doc-path="language/words/b/bytecode.html">← Previous: Bytecode</a><a href="../c/call.html" data-doc-path="language/words/c/call.html">Next: Call →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

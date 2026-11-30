@@ -125,7 +125,7 @@ function Read-Procedures([string]$Manifest) {
 
 $coreDirectory = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../../std-lib/src/portable'))
 $scannerSource = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../../compiler/src/SourceScanner.bas'))
-$manifest = Copy-Fixtures 'scanner library' @((Join-Path $coreDirectory 'BufferPrimitives.bas'),(Join-Path $coreDirectory 'FilePrimitives.bas'),(Join-Path $coreDirectory 'FileBytes.bas'),(Join-Path $coreDirectory 'Utf8.bas'),(Join-Path $coreDirectory 'ThreadPrimitives.bas'),$scannerSource,(Join-Path $PSScriptRoot 'ScannerProbe.bas'),(Join-Path $PSScriptRoot 'ControlFlowProbe.bas')) '0' 'Library'
+$manifest = Copy-Fixtures 'scanner library' @((Join-Path $coreDirectory 'CharacterCodes.bas'),(Join-Path $coreDirectory 'ErrorNumbers.bas'),(Join-Path $coreDirectory 'FileFailures.bas'),(Join-Path $coreDirectory 'FloatFormats.bas'),(Join-Path $coreDirectory 'BufferPrimitives.bas'),(Join-Path $coreDirectory 'FilePrimitives.bas'),(Join-Path $coreDirectory 'FileBytes.bas'),(Join-Path $coreDirectory 'Utf8.bas'),(Join-Path $coreDirectory 'ThreadPrimitives.bas'),$scannerSource,(Join-Path $PSScriptRoot 'ScannerProbe.bas'),(Join-Path $PSScriptRoot 'ControlFlowProbe.bas')) '0' 'Library'
 $procedures = Read-Procedures $manifest
 $ir = Join-Path $artifacts 'source-scanner.ll'
 $null = Invoke-Compiler @('--emit-llvm',$manifest,$ir) 'EMIT OK'

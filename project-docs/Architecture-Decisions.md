@@ -23,6 +23,7 @@ resource cleanup, precise tracing, native-process and dependency-minimal rules.
 | Static initialization | Retry after failure; per-receiver instance storage; cancelled wait fails without cancelling the initializer | Owner decisions approved and synchronized; implementation/qualification pending |
 | Library compatibility/ownership | Source libraries compile into the consuming native program with one memory manager; package visibility remains | Owner source-integration direction approved; canonical compiled-bundle metadata still unfinished |
 | Currency/Decimal integer division | Round and checked-convert both operands to LongLong; return LongLong | Owner approved; normative synchronization and implementation tracked separately |
+| Runtime ownership | The native runtime becomes part of UBECore: per-platform code under the platform library folders, the rest portable | Owner approved 2026-11-30; not started |
 
 All five subjects now have owner direction, but supporting details marked pending
 below are not silently approved. Runtime design constraint
@@ -533,6 +534,62 @@ owner after distinguishing UI caption escaping. Migrate repository source,
 fixtures, seed, language definition, grammar and public manual together.
 Qualify decimal suffix ranges, based lexical forms, obsolete identifier suffix
 refusal, mandatory `As`, and compact signed powers against native VB6.
+
+## Runtime ownership
+
+### Owner decision — approved 2026-11-30
+
+The native runtime that every compiled program links is part of UBECore. It is
+not a separate component and it is not owned by the bootstrap or the compiler.
+
+### Existing boundary and evidence
+
+Measured on 2026-11-30 in `compiler/llvm/windows-runtime.ll`:
+
+- The runtime is 6,534 lines of hand-written LLVM text: 237 routines and 48
+  imported Windows functions.
+- Its source is not UBE. The text is authored inside VB6 modules
+  (`runtime/bootstrap/*.bas` and the `Native*Runtime.bas` and `SourceEmitter.bas`
+  modules in `bootstrap/src/`), and `bootstrap/tools/runtime-text.ps1` copies it
+  into the `.ll` file.
+- It already has two layers. 48 routines named `ube.target.*` are thin wrappers
+  around operating-system calls (memory, files, paths, directories, processes,
+  threads). Of the other 189 routines, 180 reach the operating system only through
+  those wrappers. Nine call it directly and must be routed through the target
+  layer first: `ube.ide.session.check`, `ube.lease.acquire.pinned`,
+  `ube.managed.begin`, `ube.managed.enter`, `ube.monitor.yield`,
+  `ube.thread.drain`, `ube.thread.entry`, `ube.thread.registry.lock` and
+  `ube.thread.wait.core` (mostly `Sleep` and `GetTickCount64`).
+- None of it can be written as ordinary UBE today. `Declare`, `AddressOf`,
+  `IntPtr`/`UIntPtr` and `Asm` are specified but not implemented in the compiler.
+
+### Approved direction
+
+1. **Move ownership.** The runtime text becomes UBECore source: the
+   `ube.target.*` layer in the platform folder (`std-lib/src/win-lib/` for
+   Windows), the rest in the portable part. It is no longer authored inside VB6
+   modules. The bootstrap and the compiler read it from UBECore.
+2. **Rewrite in UBE over time.** Each runtime piece moves from LLVM text to
+   ordinary UBE when the language can express it. A small part is expected to
+   stay below UBE permanently, such as program start-up and the first memory
+   allocation.
+
+### Order of work
+
+- Step 1 starts only after the test baseline is settled, so the move is checked
+  against passing gates: the emitted runtime text must stay byte-identical, and
+  the self-build comparison and conformance suite must pass.
+- For step 2, the operating-system wrappers for files, paths, directories and
+  processes need only `Declare` and buffer passing, so they are the first
+  candidates once `Declare` exists. Threads additionally need `AddressOf`.
+  Managed memory, arrays, text and variants need raw pointer access and come last.
+
+### Open details
+
+- The file format and folder layout of the runtime text inside `std-lib/`.
+- Whether `runtime/tests/` moves to `std-lib/tests/` in the same change.
+- How the bootstrap reads the runtime text once it no longer compiles it in as
+  VB6 modules.
 
 ## Register reconciliation and verification status
 

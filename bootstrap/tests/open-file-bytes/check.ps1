@@ -52,7 +52,7 @@ function Build([string]$Path,[string]$Exe,[string]$Level){
 $nl=[Environment]::NewLine
 Write-Output "Artifacts retained: $artifacts"
 $root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
-$files=@('std-lib/src/portable/BufferPrimitives.bas','std-lib/src/portable/FilePrimitives.bas','std-lib/src/portable/FileBytes.bas','bootstrap/tests/open-file-bytes/OpenFileProbe.bas')
+$files=@('std-lib/src/portable/CharacterCodes.bas','std-lib/src/portable/ErrorNumbers.bas','std-lib/src/portable/FileFailures.bas','std-lib/src/portable/FloatFormats.bas','std-lib/src/portable/BufferPrimitives.bas','std-lib/src/portable/FilePrimitives.bas','std-lib/src/portable/FileBytes.bas','bootstrap/tests/open-file-bytes/OpenFileProbe.bas')
 $lines=@('UBE-Project 1','Name = "OpenFileTests"','Kind = "Library"')
 foreach($file in $files){
  $leaf=[IO.Path]::GetFileName($file)

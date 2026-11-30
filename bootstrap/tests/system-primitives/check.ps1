@@ -130,7 +130,7 @@ function Copy-Fixtures([string]$Name, [string[]]$Files, [string]$Level = '2', [s
 
 
 $core = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../../std-lib/src/portable'))
-$files = @((Join-Path $core 'BufferPrimitives.bas'),(Join-Path $core 'FilePrimitives.bas'),(Join-Path $core 'SystemPrimitives.bas'),(Join-Path $core 'StandardStreams.bas'),(Join-Path $PSScriptRoot 'Probe.bas'))
+$files = @((Join-Path $core 'CharacterCodes.bas'),(Join-Path $core 'ErrorNumbers.bas'),(Join-Path $core 'FileFailures.bas'),(Join-Path $core 'FloatFormats.bas'),(Join-Path $core 'BufferPrimitives.bas'),(Join-Path $core 'FilePrimitives.bas'),(Join-Path $core 'SystemPrimitives.bas'),(Join-Path $core 'StandardStreams.bas'),(Join-Path $PSScriptRoot 'Probe.bas'))
 foreach ($level in @('0','2')) {
     $manifest = Copy-Fixtures ('system-'+$level) $files $level 'Exe'
     $exe = Join-Path $artifacts ('system-'+$level+'.exe')

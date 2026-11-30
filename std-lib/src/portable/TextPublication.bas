@@ -1,6 +1,10 @@
 UBE SOURCE 1 MODULE
 Attribute UBE_Name = "TextPublication"
 ' Installed support validates a private candidate before the raw publication barrier.
+
+' One Unicode scalar value takes at most this many bytes in UTF-8.
+Private Const LongestSequenceBytes As Long = 4
+
 Private Intrinsic Function Commit(ByRef Destination As String, ByVal Candidate As LongLong) As Boolean
 Attribute Commit.UBE_Primitive = "Text.Commit"
 End Function
@@ -22,8 +26,8 @@ Public Function Publish(ByRef Destination As String, ByVal Candidate As LongLong
     On Error GoTo Failed
     If Not TextPrimitives.TryCandidateInfo(Candidate, ByteCount, ScalarCount) Then Exit Function
     Do While Position < ByteCount
-        Available = 4
-        If ByteCount - Position < 4 Then Available = ByteCount - Position
+        Available = LongestSequenceBytes
+        If ByteCount - Position < LongestSequenceBytes Then Available = ByteCount - Position
         Index = 0
         Do While Index < Available
             If Not TextPrimitives.TryReadCandidateByte(Candidate, Position + Index, Bytes(Index)) Then Exit Function
@@ -37,6 +41,6 @@ Public Function Publish(ByRef Destination As String, ByVal Candidate As LongLong
     Publish = Commit(Destination, Candidate)
     Exit Function
 InvalidText:
-    Call RecordError(13)
+    Call RecordError(ErrorNumbers.TypeMismatch)
 Failed:
 End Function

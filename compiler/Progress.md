@@ -21,6 +21,255 @@ records that now live in these files:
 | Concurrent compilation | `CONCURRENCY.md` |
 | Runnable compiler, self-hosting, native lowering and all earlier bootstrap gates | `../bootstrap/RECORDS.md` |
 
+## Active task: code clean-up — started 2026-11-30
+
+The owner approved refactoring (not rewriting) the compiler and UBECore: named
+constants in place of bare numbers, then readability, with behavior unchanged.
+The architecture-review work in the sections below stays paused.
+
+**Baseline, 2026-11-30.** From a fresh VB6 build of the current sources:
+
+- `bootstrap/tools/build-from-vb6.ps1 -Verify` passes; the compiler's own LLVM
+  has SHA256 `75FE785C37CFCB04A9D9167E59EC84E722CC011B0EFF197EED0A16557FB5A8FE`.
+- `bootstrap/tests/self-hosting/check.ps1` passes 1004 assertions.
+- `bootstrap/tools/run-gates.ps1`: 94 gates passed and 45 failed on the first
+  run. 17 failures were stale test projects and are repaired (the removed `^`
+  number suffix, and the default debug-information warning). Still failing:
+  - Three bootstrap gates had one stale case each and are repaired
+    (`source-semantics`, `native-compilation`, `host-ide`). Nineteen others were
+    retired with the owner's approval; the list and reasons are in
+    `../bootstrap/RECORDS.md`.
+  - `compiler/tests/debug-capability/check.ps1`: the API regression already
+    listed as the first resume task below.
+  - `bootstrap/tests/concurrent-compilation/check.ps1` and
+    `runtime/tests/managed-text/support-install-check.ps1`: both stop because
+    `library\UBECore.UBE` is not found beside the compiler under test. This
+    belongs to the unfinished automatic standard-library discovery work below.
+  - `compiler/tests/ide-context/loading-check.ps1`: a control returned 4,
+    expected 0, in the first run. It passed in the full run below without a
+    change aimed at it. Not diagnosed; treat it as possibly intermittent.
+  - `bootstrap/tests/host-ide/check.ps1`: passed after its repair, then timed
+    out in `VB6.EXE /runexit` three times later the same day. The bootstrap
+    sources did not change in between; the workstation was locked during the
+    failing runs. The cause is not confirmed. Rerun it on an unlocked desktop.
+
+**Full gate run after the shared constant modules, 2026-11-30.** Compiler built
+from the changed sources by the seed and then by itself. Rebuild comparison
+passes (LLVM SHA256
+`1F68DDFF69E1B2FC57D836264214BC303D4DAA6438B4A1AA22E05ACEDEDCEAA8`), 1004
+conformance assertions pass, and `run-gates.ps1` gives 112 passed, 7 failed,
+26 skipped. Three of the seven were fixed module lists that lacked the shared
+modules (`byte-text`, `llvm-format`, `self-hosting/package-check`); they are
+repaired and pass when rerun. The other four are `debug-capability`,
+`concurrent-compilation`, `support-install-check` and `host-ide`, described
+above.
+
+**Fixed module lists.** Gates that compile through the seed name every module
+file they need. When a UBECore module starts using another module, add that
+module to every list that names the first one. Search the test scripts for the
+module name; `CharacterCodes` and `ErrorNumbers` go first in each list.
+
+**How each clean-up step is verified.** Byte-identical LLVM is not usable as a
+check: the compiler numbers every declaration and embeds source positions, so
+adding one constant changes thousands of lines. Each step is verified by:
+
+1. `runtime/managed-source-identities.ps1 -Write` when a file listed in
+   `runtime/managed-support-sources.txt` changed.
+2. `bootstrap/tools/build-compiler.ps1` with the seed, to prove the VB6 path
+   still builds the sources.
+3. `bootstrap/tests/self-hosting/rebuild-check.ps1`, started from a compiler
+   that was itself built from the changed sources. Started from an older
+   compiler it fails, because support sources are compiled into every program
+   and need one build to settle.
+4. `bootstrap/tests/self-hosting/check.ps1` and the gates that cover the module.
+
+**Done.** `std-lib/src/portable/Utf8.bas`: 19 named constants replace 32 bare
+numbers. Steps 1–4 pass; `std-lib/tests/unicode-scalars/check.ps1` round-trips
+all 1,112,064 scalars at O0 and O2.
+
+**Done.** Two shared public constant modules in `std-lib/src/portable/`, by the
+owner's decision: `CharacterCodes.bas` (ASCII character codes) and
+`ErrorNumbers.bas` (the VB6 run-time error numbers UBECore reports). They are
+the first two sources in `std-lib/UBECore.UBE`, `compiler/Compiler.UBE` and
+`runtime/managed-support-sources.txt`. Other modules write
+`CharacterCodes.Comma` and `ErrorNumbers.Overflow` in full.
+
+**Done.** `InvariantNumbers.bas` and `ByteText.bas` use the shared modules and
+a few private constants. Verified by the full gate run above.
+
+**Done.** Two more shared public constant modules, registered directly after
+`ErrorNumbers.bas` in the same three lists:
+
+- `FileFailures.bas`: the values file operations report through `Failure`, as
+  `../std-lib/FILE-BYTES-CONTRACT.md` defines them.
+- `FloatFormats.bas`: the fixed numbers of the IEEE Single and Double formats,
+  the `Kind` values of `BinaryFloatValues.TryDecode`, and the scratch size
+  `BinaryFloat.TryDecimalDigits` needs.
+
+`ErrorNumbers.bas` gained `DeviceIOError` (57) and `FileAlreadyExists` (58).
+
+**Done.** The rest of UBECore: `WindowsPaths`, `WindowsArguments`,
+`WindowsImages`, `FileBytes`, `StandardStreams`, `BinaryFloat`,
+`BinaryFloatValues`, `BinaryFloatMath`, `BinaryFloatText`, `BinaryFloatPower`,
+`Text`, `TextPublication` and `ByteBuffers`. `BinaryFloatMath` now has public
+names for its `Operation` argument and `StandardStreams` for its `Stream`
+argument. Bare numbers in UBECore outside constant declarations went from about
+700 to about 150; most of those left are the number 2 in binary arithmetic.
+
+Verified on 2026-11-30 with a compiler built from the final sources by the seed
+and then by itself:
+
+- `bootstrap/tests/self-hosting/rebuild-check.ps1 -InitialCompilerExe <UBE.exe>`
+  passes; successive compiler LLVM is byte-identical, SHA256
+  `8438F71471BAAB45A0A7A781C84B79AFB77DE911CABC64A782F0849BB2EEDF3B`.
+- `bootstrap/tests/self-hosting/check.ps1 -CompilerExe <UBE.exe> -BootstrapExe <seed>`
+  passes 1012 assertions. The count rose from 1004 because its `UnicodeScalars`
+  case now lists two shared modules.
+- `bootstrap/tools/run-gates.ps1`: 114 passed, 5 failed, 26 skipped. Four
+  failures are the known ones above (`debug-capability`,
+  `concurrent-compilation`, `support-install-check`, `host-ide`). The fifth was
+  the conformance gate itself, whose `UnicodeScalars` case lacked the shared
+  modules; it is repaired and passes as shown in the line above.
+
+Left as numbers on purpose, because their reason is not recorded and a name
+would be a guess: four bounds in `BinaryFloatPower.Exact` and `TryFinite`
+(11, 13, 34 and 12), and the bounds of fixed-size local arrays.
+
+**Found, not changed.** Two `Failure` values disagree with
+`FILE-BYTES-CONTRACT.md`. `WindowsPaths` reports 3 for an allocation failure
+(the contract says 8, and 3 means "open failed"); its test README documents 3.
+`WindowsImages` reports 16 for "not a valid image" (the contract says 16 means
+"flush failed"). Both now have a private named constant with a comment. Changing
+the values is a behavior change and needs the owner's decision.
+
+**Declaration numbers in `support-roles-check.ps1`.** That gate compares
+hand-counted declaration numbers for `Text.bas`, `ManagedMemory.bas` and
+`BinaryFloatPower.bas`. Adding or removing a module-level declaration in one of
+them shifts the expected numbers. A wrong number for the power function exits
+with 18 plus the case number, which reads like the probe's "unexpected error"
+code but is the eleventh role mismatch.
+
+**Done.** The compiler's 20 bare runtime error numbers (`SetError(5)`,
+`Err.Raise 5` and the like, in `CompilerAssets`, `NativeBackend`,
+`NativeToolArguments`, `OutputPublication` and `SourceScanner`) use
+`ErrorNumbers`. Verified on 2026-11-30: the seed and the self-built compiler
+build the sources; `rebuild-check.ps1` passes (LLVM SHA256
+`63B583DB773F3671CB269F8C1FB7385B082DBD748A4988FE3C49A8BE81CBD031`);
+conformance passes 1012 assertions; `run-gates.ps1` gives 114 passed, 5
+failed, 26 skipped. The fifth failure, `source-scanning/allocation-check.ps1`,
+lacked `ErrorNumbers` in its module list and passes after the repair.
+
+**Done.** The compiler's fixed text is readable. The owner chose the order on
+2026-11-30 (readable text first, then the diagnostic numbers) and left the
+design to Claude. Decision: a readable catalog and a generated module, not
+`String` literals in the compiler source. Reasons:
+
+- `Bytes = "text"` is not available: `lang-doc/conversion-table.md` lets arrays
+  assign only from the same element type and rank.
+- A `String` literal in a compiled UBE program is a managed allocation on every
+  evaluation (`NativeText.Literal` calls `Text.FromUtf8`). Using `String` in the
+  compiler would link the collector into it and need managed `String` in the
+  seed. Making literals static is now a Roadmap item.
+
+What exists: `text/catalog.json` (131 texts in seven groups),
+`../bootstrap/tools/compiler-text.ps1` (writes or verifies the module), and the
+generated `src/CompilerText.bas`. `text/README.md` describes the format and the
+four functions. `build-compiler.ps1` verifies the module against the catalog
+before every build. The byte tables are gone from `CompilerMessages` (1,149
+lines to 136), `PrimitiveRoles` (1,831 to 665), `ManagedSupport`,
+`NativeToolArguments`, `OutputPublication`, `CompilerAssets` and
+`CompilerCommand`.
+
+Two facts worth keeping:
+
+- The seed accepts at most 262,144 tokens per project
+  (`MaximumProjectTokens` in `../bootstrap/src/SourceParser.bas`) and the
+  compiler is close to it. A generated line per character went over the limit,
+  so the module packs seven characters into each LongLong constant.
+- `CompilerText` depends only on `BufferPrimitives`. Keep it that way: every
+  fixed module list that names one of the seven modules above now also names
+  `CompilerText.bas`, and a wider dependency would have to be added to each.
+
+Verified on 2026-11-30 with a compiler built from the final sources by the seed
+and then by itself: `rebuild-check.ps1` passes (LLVM SHA256
+`2DCFA3C74036E6C687E2DDCD1FDF27D2AB2009DDD6C69A05EB40247ED12B461F`);
+conformance passes 1012 assertions; `run-gates.ps1` gives 115 passed, 4 failed,
+26 skipped, and the four are the known failures above.
+
+Not converted: the keyword recognizer `SyntaxTokens.WordCode` and
+`SyntaxTokens.IsLifecycleName` compare character codes directly, and
+`ManagedSupport.NeedsSource` spells three primitive namespaces inline. They
+belong to the readability pass.
+
+**Next: name the diagnostic numbers.** About 500 bare numbers are diagnostic
+identities: `Reject(..., Code, Reason)` calls and `Failure`, `Stage` and `Mode`
+values. `CompilerMessages.TryWriteError` prints them to the user as
+`(operation/code/reason)` with no message text. `ExpressionBinder` has the most
+(142 sites), then `DeclarationBinder`, `ProjectLoader`, `NativePlanning`,
+`SourceScanner` and `SourceParser`. Only the scanner's codes are documented
+(`../bootstrap/SOURCE-SCANNING.md`); the rest have to be read from each site.
+Tests assert the numbers, so the values must not change.
+
+How it is done, so the remaining modules follow the same pattern:
+
+- Each module declares its codes and reasons as constants directly under its
+  header, grouped by code, and passes the names to `Reject`. One number may have
+  two names when a module uses it for unrelated conditions.
+- The codes of `DeclarationBinder.BindingDiagnostic` are public constants of
+  `DeclarationBinder` (`DuplicateName` 1, `UnknownName` 2, `InvalidUse` 3,
+  `AmbiguousName` 4, `InvalidEntry` 5, `LimitExceeded` 6, `OutOfStorage` 7,
+  `Unsupported` 8, `InvalidFacts` 9, `InvalidArguments` 10, `InvalidConstant`
+  11, `UnknownLabel` 12). Every module that reports a `BindingDiagnostic` uses
+  them and declares only its own reasons. A cancelled request reports
+  `SourceScanner.Cancelled` (104).
+- The scanner and the parser keep private codes; their meanings differ.
+
+Named so far (2026-11-30), about 400 sites: `SourceScanner`, `SourceParser`,
+`DeclarationBinder`, `ExpressionBinder`, `PrimitiveRoles`, `NativePlanning`,
+`AggregateLayout`, `ManagedSupport`, `ConditionalExpressions`,
+`ConditionalSource`. These are all the modules that report through `Reject`.
+The seed and the self-built compiler build these sources. The rebuild check,
+the conformance check and the full gate run on this state were started and
+their result is not recorded here yet.
+
+Still to name: the modules that report through `Failure`,
+`FailureCode`/`FailureReason`, `Stage`, `Mode` or `Operation` values instead of
+`Reject` (`ProjectLoader`, `ProjectManifest`, `ProjectSyntax`,
+`OutputPublication`, `NativeLowering`, `NativeStorage`, `NativeFrames`,
+`NativeEmission`, `NativeBackend`, `NativeEscapes`, `NativeCompilation`,
+`CompilationRequest`, `LLVMWriter` and smaller ones). A survey of their number
+spaces is the first step; many `Failure` values are probably `FileFailures`.
+
+**Paused on 2026-11-30** when the owner asked for a complete verification of the
+specifications against his vision; that audit comes first. The audit is written
+up in `../project-docs/Specification-Audit.md` and waits for the owner's
+decisions. Do not build new language features, and do not treat a rule in
+`../lang-doc/` as settled because it says "approved" or "frozen", until those
+decisions are in. Five things the compiler already implements are among them:
+the error model without propagation to the caller, the garbage collector and
+delayed `Class_Terminate`, the mandatory `UBE SOURCE` file header, the ban on
+`$` names with `As` required everywhere, and `String` as immutable text. The survey of the
+remaining number spaces is finished and read-only. Its main results:
+
+- Emission `FailureCode` uses the `DeclarationBinder` codes; reasons 56, 60, 61,
+  62 and 64 need public constants in `NativeEmission` (62 is written in five
+  modules).
+- `LLVMWriter.WriterState.Failure` has its own values 1 to 4 (98 sites of `= 1`
+  in 15 modules); it is not the `FileFailures` space despite the name.
+- `ProjectLoader` reports Stage 1 to 9 as the printed "operation"; its Code
+  field mixes file failures, manifest codes, scanner and parser codes and its
+  own 3, 4, 11 and 12. `ProjectManifest` has codes 1 to 12.
+- File failures in `CompilationRequest`, `CompilerAssets`, `OutputPublication`,
+  `NativeBackend`, `NativeToolArguments` and `NativeCompilation` should use
+  `FileFailures`; values 17, 18, 19, 100 to 103, 120 and 121 are not in it.
+- Inconsistencies found, not changed: allocation failure is 3 in some modules
+  and 8 in others; `NativeCompilation` copies a file failure into the writer
+  failure field; "invalid internal facts" is reported three different ways.
+
+While normalizing, fifteen modules in `compiler/src` were found with mixed line
+endings in the working copy and were rewritten as CRLF. Git stores them with LF
+either way, so this produces no diff.
+
 ## Resume here — owner-requested pause, 2026-11-28
 
 The compiler/seed identities in this older suffix handoff are superseded by the

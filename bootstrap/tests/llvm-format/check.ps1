@@ -69,7 +69,7 @@ $parity=Invoke-BoundedProcess 'powershell.exe' @('-NoProfile','-File',$generator
 Require ($parity.ExitCode -eq 0) "Catalog parity failed $($parity.Evidence)"
 $catalog=[IO.File]::ReadAllBytes((Join-Path $root 'compiler/llvm/templates.bin'))
 $entries=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Join-Path $root 'compiler/llvm/templates.json'),$utf8))
-$names=@('BufferPrimitives','FilePrimitives','FileBytes','ByteText','LLVMWriter','LLVMTemplates','LLVMFormat','FormatProbe')
+$names=@('CharacterCodes','ErrorNumbers','FileFailures','FloatFormats','BufferPrimitives','FilePrimitives','FileBytes','ByteText','LLVMWriter','LLVMTemplates','LLVMFormat','FormatProbe')
 $manifestLines=@('UBE-Project 1','Name = "FormatChecks"','Kind = "Library"')
 foreach($name in $names){
  $source=Join-Path $root "std-lib/src/portable/$name.bas"

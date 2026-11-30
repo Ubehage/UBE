@@ -15,7 +15,7 @@ function Run([string]$File,[string[]]$Arguments,[string]$Name){
  try{$null=$p.Handle;if(-not $p.WaitForExit(180000)){$p.Kill();throw "Deadline $Name"};$p.Refresh();if($null -eq $p.ExitCode){throw "Missing exit code $Name"};return [pscustomobject]@{Code=$p.ExitCode;Log=([IO.File]::ReadAllText($out)+[IO.File]::ReadAllText($err))}}finally{$p.Dispose()}
 }
 $dependencies=@()
-foreach($module in @('BufferPrimitives','FilePrimitives','FileBytes','PathPrimitives','ThreadPrimitives','ByteText','Utf8','InvariantNumbers','BinaryFloat','BinaryFloatValues','BinaryFloatMath','BinaryFloatPower','BinaryFloatText')){$dependencies+=Join-Path $root ('std-lib/src/portable/'+$module+'.bas')}
+foreach($module in @('BufferPrimitives','FilePrimitives','FileBytes','PathPrimitives','ThreadPrimitives','ByteText','Utf8','CharacterCodes','ErrorNumbers','FileFailures','FloatFormats','InvariantNumbers','BinaryFloat','BinaryFloatValues','BinaryFloatMath','BinaryFloatPower','BinaryFloatText')){$dependencies+=Join-Path $root ('std-lib/src/portable/'+$module+'.bas')}
 $dependencies+=Join-Path $root 'std-lib/src/win-lib/WindowsPaths.bas'
 foreach($module in @('SourceScanner','SyntaxTokens','SourceParser','ProjectSyntax','ProjectManifest','ProjectLoader','ManagedSourceAssets','ConstantValues','ConstantText','ConditionalExpressions','ConditionalSource')){$dependencies+=Join-Path $root ('compiler/src/'+$module+'.bas')}
 foreach($path in $dependencies){Copy-Item -LiteralPath $path -Destination $evidence}
@@ -55,7 +55,7 @@ foreach($level in @('0','2')){foreach($control in @(0,1,2)){
  if($control -eq 1){$candidate=$candidate.Replace('Private Const Control As Long = 0','Private Const Control As Long = 1');$expected=1}
  if($control -eq 2){$candidate=$candidate.Replace('Passed = ParsedDefault()','Passed = UnexpectedFailure()');$expected=99}
  [IO.File]::WriteAllText((Join-Path $evidence ($name+'.bas')),$candidate,$utf)
- $lines=@('UBE-Project 1','Name = "ContextLoadingTests"','Kind = "Exe"','Startup = "Main"',('Optimization = "'+$level+'"'))
+ $lines=@('UBE-Project 1','Name = "ContextLoadingTests"','Kind = "Exe"','Startup = "Main"','DebugInformation = "None"',('Optimization = "'+$level+'"'))
  $lines+=@($dependencies|ForEach-Object{'Source = "'+[IO.Path]::GetFileName($_)+'"'});$lines+='Source = "RequestGate.cls"';$lines+='Source = "'+$name+'.bas"'
  $project=Join-Path $evidence ($name+'.UBE');[IO.File]::WriteAllText($project,($lines -join "`r`n")+"`r`n",$utf)
  $exe=Join-Path $evidence ($name+'.exe');$r=Run $CompilerExe @('--build',$project,$exe,'--clang',$Clang) ($name+'-build')

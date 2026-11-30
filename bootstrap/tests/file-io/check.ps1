@@ -193,7 +193,7 @@ function Path-Setup($Procedures, [string]$InputPath, [string]$OutputPath) {
 }
 
 $coreDirectory = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../../std-lib/src/portable'))
-$manifest = Copy-Fixtures 'file library' @((Join-Path $coreDirectory 'BufferPrimitives.bas'),(Join-Path $coreDirectory 'FilePrimitives.bas'),(Join-Path $coreDirectory 'FileBytes.bas'),(Join-Path $PSScriptRoot 'fixtures/FileProbe.bas')) '0' 'Library'
+$manifest = Copy-Fixtures 'file library' @((Join-Path $coreDirectory 'CharacterCodes.bas'),(Join-Path $coreDirectory 'ErrorNumbers.bas'),(Join-Path $coreDirectory 'FileFailures.bas'),(Join-Path $coreDirectory 'FloatFormats.bas'),(Join-Path $coreDirectory 'BufferPrimitives.bas'),(Join-Path $coreDirectory 'FilePrimitives.bas'),(Join-Path $coreDirectory 'FileBytes.bas'),(Join-Path $PSScriptRoot 'fixtures/FileProbe.bas')) '0' 'Library'
 $procedures = Read-Procedures $manifest
 $ir = Join-Path $artifacts 'file-io.ll'
 $null = Invoke-Compiler @('--emit-llvm',$manifest,$ir) 'EMIT OK'
@@ -407,7 +407,7 @@ for ($kind = 0; $kind -lt 2; $kind++) {
 $body += @(' Main = FileProbe.CheckRoundTrip(1)','End Function')
 $mainSource = Join-Path $artifacts 'MainProgram.bas'
 Write-Text $mainSource (Module-Text 'MainProgram' ($body -join "`r`n"))
-$nativeManifest = Copy-Fixtures 'native file project' @((Join-Path $coreDirectory 'BufferPrimitives.bas'),(Join-Path $coreDirectory 'FilePrimitives.bas'),(Join-Path $coreDirectory 'FileBytes.bas'),(Join-Path $PSScriptRoot 'fixtures/FileProbe.bas'),$mainSource) '2' 'Exe'
+$nativeManifest = Copy-Fixtures 'native file project' @((Join-Path $coreDirectory 'CharacterCodes.bas'),(Join-Path $coreDirectory 'ErrorNumbers.bas'),(Join-Path $coreDirectory 'FileFailures.bas'),(Join-Path $coreDirectory 'FloatFormats.bas'),(Join-Path $coreDirectory 'BufferPrimitives.bas'),(Join-Path $coreDirectory 'FilePrimitives.bas'),(Join-Path $coreDirectory 'FileBytes.bas'),(Join-Path $PSScriptRoot 'fixtures/FileProbe.bas'),$mainSource) '2' 'Exe'
 $nativeExe = Join-Path $artifacts 'native-file-project.exe'
 $null = Invoke-Compiler @('--build',$nativeManifest,$nativeExe,'--clang',$Clang) 'BUILD OK'
 Assert-X64 $nativeExe

@@ -12,8 +12,16 @@
     <p>Assign a logical expression or Boolean value. Do not rely on an exposed numeric representation.</p>
 
 
-  </section><section id="example"><h2>Example</h2><pre><code>Public Function Main() As Long
-    Dim Ready As Boolean
-    Ready = True
-    If Ready Then Main = 1
-End Function</code></pre><p>Ready is True, so Main returns 1.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../t/true.html">True</a><a href="../i/if.html">If</a><a href="../t/then.html">Then</a><a href="../e/end.html">End</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../b/binary.html" data-doc-path="language/words/b/binary.html">← Previous: Binary</a><a href="../b/byref.html" data-doc-path="language/words/b/byref.html">Next: ByRef →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+  </section><section id="example"><h2>Example</h2><p>A library decides whether a borrowed book has to be paid for.</p><pre><code data-example="main" data-result="5">Public Function Main() As Long
+    Dim DaysOut As Long
+    Dim IsOverdue As Boolean            ' A new Boolean is False.
+    Dim IsRenewed As Boolean
+    DaysOut = 19
+
+    ' A comparison produces a Boolean that can be stored and tested later.
+    IsOverdue = DaysOut &gt; 14
+
+    If IsOverdue And Not IsRenewed Then
+        Main = DaysOut - 14             ' The number of days to charge for.
+    End If
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 5. <code>IsOverdue</code> is True and <code>IsRenewed</code> is still False, so the fine covers five days. Set <code>IsRenewed</code> to True and the result is 0.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../t/true.html">True</a><a href="../i/if.html">If</a><a href="../t/then.html">Then</a><a href="../e/end.html">End</a><a href="../a/and.html">And</a><a href="../n/not.html">Not</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../b/binary.html" data-doc-path="language/words/b/binary.html">← Previous: Binary</a><a href="../b/byref.html" data-doc-path="language/words/b/byref.html">Next: ByRef →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

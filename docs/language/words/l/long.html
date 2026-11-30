@@ -5,8 +5,8 @@
 <main id="content" class="article"><p class="breadcrumbs">UBE language help / Long</p><section id="overview"><h1>Long</h1><div class="metadata"><span class="badge status">Partially implemented</span><span>Type</span></div>
 <p class="lede">Stores a signed 32-bit integer.</p>
 <h2>Syntax</h2><pre><code>Dim name As Long</code></pre><dl><dt><code>name</code></dt><dd>The identifier being declared.</dd></dl></section><section id="details"><h2>Details</h2><p>A <code>Long</code> value ranges from -2,147,483,648 through 2,147,483,647. Overflow is diagnosed.</p>
-</section><section id="example"><h2>Example</h2><pre><code>Public Function Main() As Long
-    Dim Count As Long
-    Count = 3
-    Main = Count
-End Function</code></pre><p>Main returns 3.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../d/dim.html">Dim</a><a href="../e/end.html">End</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="lock.html" data-doc-path="language/words/l/lock.html">← Previous: Lock</a><a href="longlong.html" data-doc-path="language/words/l/longlong.html">Next: LongLong →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+</section><section id="example"><h2>Example</h2><p>Long is the everyday whole-number type. It holds values up to 2,147,483,647, which is enough for the seconds in a year.</p><pre><code data-example="main" data-result="31536000">Public Function Main() As Long
+    Dim SecondsPerDay As Long
+    SecondsPerDay = 24 * 60 * 60        ' 86400
+    Main = SecondsPerDay * 365
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 31536000. The seconds in 100 years would not fit; use LongLong for values that large.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../d/dim.html">Dim</a><a href="../e/end.html">End</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="lock.html" data-doc-path="language/words/l/lock.html">← Previous: Lock</a><a href="longlong.html" data-doc-path="language/words/l/longlong.html">Next: LongLong →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

@@ -44,16 +44,24 @@ Before any new features are added, Claude is putting the existing work in order:
 
 1. Tidying the project's documentation and instructions. *Done.*
 2. Rebuilding the compiler from scratch and checking that every existing test
-   still passes. *In progress.*
+   still passes. *Done.*
 3. Cleaning up the compiler and standard-library code so it is easier to read
-   and maintain, without changing what it does. *Next.*
+   and maintain, without changing what it does. *In progress.*
+4. Checking the language specification against the project's vision. *Done.*
+   The check found that the earlier specification had drifted away from Visual
+   Basic in many places. It has been replaced by a short definition: UBE is
+   Visual Basic 6 plus a small number of deliberate additions.
+5. Bringing the grammar and the compiler in line with that definition. *Next.*
 
 **After that**
 
-Work returns to the language itself: filling in the missing features and
-growing the standard library, then the debugger and the IDE.
+Work returns to the language itself: filling in the Visual Basic features that
+are still missing, designing the two additions that go furthest beyond VB6
+(self-referencing types and extensible native types), and growing the standard
+library. Then come the debugger and the IDE.
 
-See the [build instructions](compiler/README.md) and the
+See the [language definition](lang-doc/UBE-language.md), the
+[build instructions](compiler/README.md) and the
 [development plan](project-docs/Development-Plan.md) for details.
 
 

@@ -52,7 +52,7 @@ function Build([string]$Path,[string]$Exe,[string]$Level){
 $nl=[Environment]::NewLine
 Write-Output "Artifacts retained: $artifacts"
 $root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
-$files=@('std-lib/src/portable/BufferPrimitives.bas','std-lib/src/portable/FilePrimitives.bas','std-lib/src/win-lib/WindowsImages.bas','bootstrap/tests/windows-images/ImageProbe.bas')
+$files=@('std-lib/src/portable/CharacterCodes.bas','std-lib/src/portable/ErrorNumbers.bas','std-lib/src/portable/FileFailures.bas','std-lib/src/portable/FloatFormats.bas','std-lib/src/portable/BufferPrimitives.bas','std-lib/src/portable/FilePrimitives.bas','std-lib/src/win-lib/WindowsImages.bas','bootstrap/tests/windows-images/ImageProbe.bas')
 $lines=@('UBE-Project 1','Name = "ImageTests"','Kind = "Library"')
 foreach($file in $files){
  $leaf=[IO.Path]::GetFileName($file)

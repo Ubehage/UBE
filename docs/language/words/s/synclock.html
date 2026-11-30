@@ -4,16 +4,34 @@
 <body><a class="skip-link" href="#content">Skip to content</a><nav class="page-nav" aria-label="Help navigation"><a href="#overview" aria-current="location">Overview</a><a href="#details">Details</a><a href="#example">Example</a><a href="../../../about/contents.html" class="global">Contents</a><a href="../../../language/words/index.html">Index</a><a href="../../../index.html#language/words/s/synclock.html" target="_top">Search</a></nav>
 <main id="content" class="article"><p class="breadcrumbs">UBE language help / SyncLock</p><section id="overview"><h1>SyncLock</h1><div class="metadata"><span class="badge status">Partially implemented</span><span>Keyword</span></div><p class="lede">Allows only one thread at a time to execute a block guarded by the same object.</p><h2>Syntax</h2><pre><code>SyncLock objectExpression
     statements
-End SyncLock</code></pre><dl><dt><code>objectExpression</code></dt><dd>An expression yielding the object reference to use.</dd><dt><code>statements</code></dt><dd>The statements executed in this body.</dd></dl></section><section id="details"><h2>Details</h2><p>The development compiler supports structured locks on its admitted class references. The target is evaluated once and retained until release. A failed target or acquisition skips the whole block by default; an enabled handler receives control. A lock that was not acquired is not released.</p><p>The receiver must be an object reference. The same object identifies the same monitor; use it consistently to protect shared state. Entry is recursive for the owning thread. Every ordinary exit releases the acquired monitor. Nothing or an invalid/unloaded receiver fails. SyncLock protects a block, unlike legacy file-record Lock.</p></section><section id="example"><h2>Example</h2><p>This example requires an empty class named Gate in the project. Main returns 6. Exit Loop leaves the Do loop; the enclosing lock remains held until End SyncLock.</p><pre><code>Public Function Main() As Long
-    Dim Guard As Gate
-    Dim Total As Long
-    Set Guard = New Gate
-    If Guard Is Nothing Then Main = 99: Exit Function
-    SyncLock Guard
-        Do
-            Total = Total + 6
-            Exit Loop
-        Loop
-    End SyncLock
-    Main = Total
-End Function</code></pre></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../d/dim.html">Dim</a><a href="../a/as.html">As</a><a href="../f/function.html">Function</a><a href="../l/long.html">Long</a><a href="../i/is.html">Is</a><a href="../e/exit.html">Exit</a><a href="../c/callnew.html">CallNew</a><a href="../a/atomicboolean.html">AtomicBoolean</a><a href="../a/atomiclong.html">AtomicLong</a><a href="../a/atomiclonglong.html">AtomicLongLong</a><a href="../a/atomicobject.html">AtomicObject</a><a href="../s/semaphore.html">Semaphore</a><a href="../t/threadevent.html">ThreadEvent</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../s/sub.html" data-doc-path="language/words/s/sub.html">← Previous: Sub</a><a href="../t/tab.html" data-doc-path="language/words/t/tab.html">Next: Tab →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+End SyncLock</code></pre><dl><dt><code>objectExpression</code></dt><dd>An expression yielding the object reference to use.</dd><dt><code>statements</code></dt><dd>The statements executed in this body.</dd></dl></section><section id="details"><h2>Details</h2><p>The development compiler supports structured locks on its admitted class references. The target is evaluated once and retained until release. A failed target or acquisition skips the whole block by default; an enabled handler receives control. A lock that was not acquired is not released.</p><p>The receiver must be an object reference. The same object identifies the same monitor; use it consistently to protect shared state. Entry is recursive for the owning thread. Every ordinary exit releases the acquired monitor. Nothing or an invalid/unloaded receiver fails. SyncLock protects a block, unlike legacy file-record Lock.</p></section><section id="example"><h2>Example</h2><p>Put these members in a class named <code>Ledger</code>.</p><pre><code data-example="class" data-class="Ledger">Private Total As Long
+
+Public Sub Add(ByVal Amount As Long)
+    Total = Total + Amount
+End Sub
+
+Public Function Sum() As Long
+    Sum = Total
+End Function</code></pre><p>Two threads record payments in the same ledger. SyncLock lets only one of them update it at a time.</p><pre><code data-example="main" data-result="2000">Private Sub RecordPayments(ByVal Book As Ledger, ByVal Count As Long)
+    Dim Number As Long
+    For Number = 1 To Count
+        SyncLock Book                   ' Wait here while another thread holds Book.
+            Book.Add 1
+        End SyncLock                    ' Released here, also on Exit or an error.
+    Next Number
+End Sub
+
+Public Function Main() As Long
+    Dim Book As Ledger
+    Dim First As LongLong
+    Dim Second As LongLong
+    Set Book = New Ledger
+
+    First = CallNew RecordPayments(Book, 1000)
+    Second = CallNew RecordPayments(Book, 1000)
+
+    If ThreadPrimitives.Wait(First, -1) = 1 And _
+       ThreadPrimitives.Wait(Second, -1) = 1 Then
+        Main = Book.Sum()
+    End If
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 2000. Without the lock, both threads could read the same total and one payment would overwrite the other, giving a smaller and unpredictable result. Keep the locked block short: other threads wait for as long as it runs.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../d/dim.html">Dim</a><a href="../a/as.html">As</a><a href="../f/function.html">Function</a><a href="../l/long.html">Long</a><a href="../i/is.html">Is</a><a href="../e/exit.html">Exit</a><a href="../c/callnew.html">CallNew</a><a href="../a/atomicboolean.html">AtomicBoolean</a><a href="../a/atomiclong.html">AtomicLong</a><a href="../a/atomiclonglong.html">AtomicLongLong</a><a href="../a/atomicobject.html">AtomicObject</a><a href="../s/semaphore.html">Semaphore</a><a href="../t/threadevent.html">ThreadEvent</a><a href="../p/private.html">Private</a><a href="../p/public.html">Public</a><a href="sub.html">Sub</a><a href="../b/byval.html">ByVal</a><a href="../e/end.html">End</a><a href="../f/for.html">For</a><a href="../t/to.html">To</a><a href="../n/next.html">Next</a><a href="../l/longlong.html">LongLong</a><a href="set.html">Set</a><a href="../n/new.html">New</a><a href="../i/if.html">If</a><a href="../../../library/thread-status.html">ThreadPrimitives</a><a href="../a/and.html">And</a><a href="../t/then.html">Then</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../s/sub.html" data-doc-path="language/words/s/sub.html">← Previous: Sub</a><a href="../t/text.html" data-doc-path="language/words/t/text.html">Next: Text →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

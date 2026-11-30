@@ -135,7 +135,7 @@ try {
    if($kind -eq 'running'){$source=$source.Replace("' RUN BODY","Do`r`nCall YieldThread()`r`nLoop")}
    [IO.File]::WriteAllText((Join-Path $evidence ($name+'.bas')),$source,$utf)
    $manifest=Join-Path $evidence ($name+'.UBE')
-   $manifestLines=@('UBE-Project 1','Name = "Probe"','Kind = "Exe"','Startup = "Main"',"Optimization = `"$level`"","Source = `"$name.bas`"")
+   $manifestLines=@('UBE-Project 1','Name = "Probe"','Kind = "Exe"','Startup = "Main"','DebugInformation = "None"',"Optimization = `"$level`"","Source = `"$name.bas`"")
    [IO.File]::WriteAllLines($manifest,$manifestLines,$utf)
    $binary=Join-Path $evidence ($name+'.exe');$binaries[$kind]=$binary
    $run=Run $CompilerExe @($mode,$manifest,$binary,'--clang',$Clang) ($name+'-build')

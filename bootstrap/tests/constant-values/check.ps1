@@ -156,7 +156,7 @@ function Read-Procedures([string]$Manifest) {
 # Compiles the checked-in constant engine and its actual lexical dependencies.
 $core = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../../std-lib/src/portable'))
 $compiler = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../../compiler/src'))
-$manifest = Copy-Fixtures 'constant library' @((Join-Path $core 'BufferPrimitives.bas'),(Join-Path $core 'Utf8.bas'),(Join-Path $core 'ThreadPrimitives.bas'),(Join-Path $core 'FilePrimitives.bas'),(Join-Path $core 'ByteText.bas'),(Join-Path $core 'InvariantNumbers.bas'),(Join-Path $core 'BinaryFloat.bas'),(Join-Path $core 'BinaryFloatValues.bas'),(Join-Path $core 'BinaryFloatMath.bas'),(Join-Path $core 'BinaryFloatPower.bas'),(Join-Path $compiler 'SourceScanner.bas'),(Join-Path $compiler 'SyntaxTokens.bas'),(Join-Path $compiler 'ConstantValues.bas')) '0' 'Library'
+$manifest = Copy-Fixtures 'constant library' @((Join-Path $core 'BufferPrimitives.bas'),(Join-Path $core 'Utf8.bas'),(Join-Path $core 'ThreadPrimitives.bas'),(Join-Path $core 'FilePrimitives.bas'),(Join-Path $core 'ByteText.bas'),(Join-Path $core 'CharacterCodes.bas'),(Join-Path $core 'ErrorNumbers.bas'),(Join-Path $core 'FileFailures.bas'),(Join-Path $core 'FloatFormats.bas'),(Join-Path $core 'InvariantNumbers.bas'),(Join-Path $core 'BinaryFloat.bas'),(Join-Path $core 'BinaryFloatValues.bas'),(Join-Path $core 'BinaryFloatMath.bas'),(Join-Path $core 'BinaryFloatPower.bas'),(Join-Path $compiler 'SourceScanner.bas'),(Join-Path $compiler 'SyntaxTokens.bas'),(Join-Path $compiler 'ConstantValues.bas')) '0' 'Library'
 $procedures = Read-Procedures $manifest
 $ir = Join-Path $artifacts 'constants.ll'
 $null = Invoke-Compiler @('--emit-llvm',$manifest,$ir) 'EMIT OK'

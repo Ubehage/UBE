@@ -12,4 +12,22 @@
     <p>Nothing is for object references. It is different from Null and Empty.</p>
 
 
-  </section><section id="example"><h2>Example</h2><p>The development compiler supports class identity, reference assignment, Nothing and Is/IsNot comparisons. Class fields, ordinary methods and Me are implemented. Member access uses the receiver's static class type; Object and Variant do not enable late-bound calls. Lifecycle hooks, Property Set, TypeOf and interfaces remain unavailable. See the <a href="../n/new.html#example">reference example under New</a>.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../o/object.html">Object</a><a href="new.html">New</a><a href="../s/set.html">Set</a><a href="../m/me.html">Me</a><a href="../t/typeof.html">TypeOf</a><a href="../i/interface.html">Interface</a><a href="../i/implements.html">Implements</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../n/not.html" data-doc-path="language/words/n/not.html">← Previous: Not</a><a href="../n/null.html" data-doc-path="language/words/n/null.html">Next: Null →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+  </section><section id="example"><h2>Example</h2><p>This example uses the <code>Basket</code> class shown under <a href="../n/new.html#example">New</a>. A function returns Nothing to say that it has no object to give.</p><pre><code data-example="main" data-result="14" data-requires="Basket">' Returns a new basket when one is wanted; otherwise returns Nothing.
+Private Function TakeBasket(ByVal Wanted As Boolean) As Basket
+    If Wanted Then Set TakeBasket = New Basket
+End Function
+
+Public Function Main() As Long
+    Dim Found As Basket
+
+    Set Found = TakeBasket(False)
+    If Found Is Nothing Then Main = 1   ' Test before using the reference.
+
+    Set Found = TakeBasket(True)
+    If Found IsNot Nothing Then
+        Found.Add 4
+        Main = Main * 10 + Found.Count()
+    End If
+
+    Set Found = Nothing                 ' Give up this reference to the object.
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 14: 1 for the missing basket, then 4 items counted in the real one. Compare a reference with Nothing using Is or IsNot.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../o/object.html">Object</a><a href="new.html">New</a><a href="../s/set.html">Set</a><a href="../m/me.html">Me</a><a href="../t/typeof.html">TypeOf</a><a href="../i/interface.html">Interface</a><a href="../i/implements.html">Implements</a><a href="../p/private.html">Private</a><a href="../f/function.html">Function</a><a href="../b/byval.html">ByVal</a><a href="../a/as.html">As</a><a href="../b/boolean.html">Boolean</a><a href="../i/if.html">If</a><a href="../t/then.html">Then</a><a href="../e/end.html">End</a><a href="../p/public.html">Public</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../f/false.html">False</a><a href="../i/is.html">Is</a><a href="../t/true.html">True</a><a href="../i/isnot.html">IsNot</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../n/not.html" data-doc-path="language/words/n/not.html">← Previous: Not</a><a href="../n/null.html" data-doc-path="language/words/n/null.html">Next: Null →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

@@ -12,4 +12,15 @@
     <p>An Object variable stores a reference, not an inline copy of the object.</p>
 
 
-  </section><section id="example"><h2>Example</h2><p>The development compiler supports class identity, reference assignment, Nothing and Is/IsNot comparisons. Class fields, ordinary methods and Me are implemented. Member access uses the receiver's static class type; Object and Variant do not enable late-bound calls. Lifecycle hooks, Property Set, TypeOf and interfaces remain unavailable. See the <a href="../n/new.html#example">reference example under New</a>.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../n/new.html">New</a><a href="../s/set.html">Set</a><a href="../n/nothing.html">Nothing</a><a href="../m/me.html">Me</a><a href="../t/typeof.html">TypeOf</a><a href="../i/interface.html">Interface</a><a href="../i/implements.html">Implements</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../n/null.html" data-doc-path="language/words/n/null.html">← Previous: Null</a><a href="../o/off.html" data-doc-path="language/words/o/off.html">Next: Off →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+  </section><section id="example"><h2>Example</h2><p>This example uses the <code>Basket</code> class shown under <a href="../n/new.html#example">New</a>. A variable declared As Object can refer to an instance of any class.</p><pre><code data-example="main" data-result="7" data-requires="Basket">Public Function Main() As Long
+    Dim Apples As Basket
+    Dim Anything As Object
+    Set Apples = New Basket
+
+    Set Anything = Apples               ' No new object: a second reference.
+    If Anything Is Apples Then Main = 1
+
+    ' Members are reached through the variable of the class type.
+    Apples.Add 6
+    Main = Main + Apples.Count()
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 7. An Object variable can be stored, passed and compared, but it does not make late-bound member calls: <code>Anything.Add 6</code> is rejected.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../n/new.html">New</a><a href="../s/set.html">Set</a><a href="../n/nothing.html">Nothing</a><a href="../m/me.html">Me</a><a href="../t/typeof.html">TypeOf</a><a href="../i/interface.html">Interface</a><a href="../i/implements.html">Implements</a><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../i/if.html">If</a><a href="../i/is.html">Is</a><a href="../t/then.html">Then</a><a href="../e/end.html">End</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../n/null.html" data-doc-path="language/words/n/null.html">← Previous: Null</a><a href="../o/off.html" data-doc-path="language/words/o/off.html">Next: Off →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

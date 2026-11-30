@@ -6,12 +6,21 @@
     statements
 Else
     alternativeStatements
-End If</code></pre><dl><dt><code>condition</code></dt><dd>The Boolean expression tested by the preceding If.</dd><dt><code>statements</code></dt><dd>The statements executed in this body.</dd><dt><code>alternativeStatements</code></dt><dd>The statements executed by this alternative branch.</dd></dl></section><section id="details"><h2>Details</h2><p>An <code>If</code> block can contain only one <code>Else</code> branch. It must be last.</p></section><section id="example"><h2>Example</h2><pre><code>Public Function Main() As Long
-    Dim Age As Long
-    Age = 12
-    If Age &lt; 16 Then
-        Main = 10
+End If</code></pre><dl><dt><code>condition</code></dt><dd>The Boolean expression tested by the preceding If.</dd><dt><code>statements</code></dt><dd>The statements executed in this body.</dd><dt><code>alternativeStatements</code></dt><dd>The statements executed by this alternative branch.</dd></dl></section><section id="details"><h2>Details</h2><p>An <code>If</code> block can contain only one <code>Else</code> branch. It must be last.</p></section><section id="example"><h2>Example</h2><p>An order below 50 pays for shipping; members get a little off.</p><pre><code data-example="main" data-result="46">Public Function Main() As Long
+    Dim OrderTotal As Long
+    Dim Shipping As Long
+    Dim IsMember As Boolean
+    OrderTotal = 42
+    IsMember = True
+
+    If OrderTotal &gt;= 50 Then
+        Shipping = 0
     Else
-        Main = 20
+        Shipping = 6                    ' Runs because the condition is False.
     End If
-End Function</code></pre><p>Main returns 10. Change Age to 30 to select the Else branch and return 20.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../i/if.html">If</a><a href="../t/then.html">Then</a><a href="end.html">End</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="each.html" data-doc-path="language/words/e/each.html">← Previous: Each</a><a href="elseif.html" data-doc-path="language/words/e/elseif.html">Next: ElseIf →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+
+    ' Written on one line, Else needs no End If.
+    If IsMember Then Shipping = Shipping - 2 Else Shipping = Shipping + 1
+
+    Main = OrderTotal + Shipping
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 46: shipping is 6, reduced to 4 for a member. With <code>OrderTotal</code> set to 60 the first Else branch is skipped and the result is 58.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../i/if.html">If</a><a href="../t/then.html">Then</a><a href="end.html">End</a><a href="../b/boolean.html">Boolean</a><a href="../t/true.html">True</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="each.html" data-doc-path="language/words/e/each.html">← Previous: Each</a><a href="elseif.html" data-doc-path="language/words/e/elseif.html">Next: ElseIf →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

@@ -10,8 +10,14 @@
     <h2>Syntax</h2>
 <pre><code>Not expression</code></pre><dl><dt><code>expression</code></dt><dd>A Boolean to negate, or an integral value whose bits are complemented.</dd></dl></section><section id="details"><h2>Details</h2><p>Not binds less tightly than comparisons. For example, Not A = B means Not (A = B). On Boolean values it reverses truth; on integer values it complements the bits.</p>
 
-  </section><section id="example"><h2>Example</h2><pre><code>Public Function Main() As Long
-    Dim Finished As Boolean
-    Finished = False
-    If Not Finished Then Main = 1
-End Function</code></pre><p>Main returns 1 because Finished is False.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../b/boolean.html">Boolean</a><a href="../f/false.html">False</a><a href="../i/if.html">If</a><a href="../t/then.html">Then</a><a href="../e/end.html">End</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../n/next.html" data-doc-path="language/words/n/next.html">← Previous: Next</a><a href="../n/nothing.html" data-doc-path="language/words/n/nothing.html">Next: Nothing →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-27</footer></main></body></html>
+  </section><section id="example"><h2>Example</h2><p>Not turns True into False and False into True. Here it picks out the working days in two weeks.</p><pre><code data-example="main" data-result="10">Public Function Main() As Long
+    Dim Day As Long
+    Dim IsWeekend As Boolean
+    Dim WorkingDays As Long
+
+    For Day = 1 To 14                   ' Day 1 is a Monday.
+        IsWeekend = (Day Mod 7 = 6) Or (Day Mod 7 = 0)
+        If Not IsWeekend Then WorkingDays = WorkingDays + 1
+    Next Day
+    Main = WorkingDays
+End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 10. Applied to a whole number, Not reverses every bit, so <code>Not 0</code> is -1.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../b/boolean.html">Boolean</a><a href="../f/false.html">False</a><a href="../i/if.html">If</a><a href="../t/then.html">Then</a><a href="../e/end.html">End</a><a href="../f/for.html">For</a><a href="../t/to.html">To</a><a href="../m/mod.html">Mod</a><a href="../o/or.html">Or</a><a href="next.html">Next</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../n/next.html" data-doc-path="language/words/n/next.html">← Previous: Next</a><a href="../n/nothing.html" data-doc-path="language/words/n/nothing.html">Next: Nothing →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

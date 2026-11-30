@@ -62,7 +62,7 @@ function Build-Harness([string]$IR, [string]$Exe, [string]$Level) {
 $nl="`r`n"
 $root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
 Write-Output "Artifacts retained: $artifacts"
-$files=@('std-lib/src/portable/BufferPrimitives.bas','std-lib/src/portable/FilePrimitives.bas','std-lib/src/portable/FileBytes.bas','std-lib/src/portable/Utf8.bas','std-lib/src/win-lib/WindowsArguments.bas','bootstrap/tests/windows-arguments/ArgumentProbe.bas')
+$files=@('std-lib/src/portable/CharacterCodes.bas','std-lib/src/portable/ErrorNumbers.bas','std-lib/src/portable/FileFailures.bas','std-lib/src/portable/FloatFormats.bas','std-lib/src/portable/BufferPrimitives.bas','std-lib/src/portable/FilePrimitives.bas','std-lib/src/portable/FileBytes.bas','std-lib/src/portable/Utf8.bas','std-lib/src/win-lib/WindowsArguments.bas','bootstrap/tests/windows-arguments/ArgumentProbe.bas')
 $lines=@('UBE-Project 1','Name = "Arguments"','Kind = "Library"')
 foreach($file in $files){
     $leaf=[IO.Path]::GetFileName($file)
