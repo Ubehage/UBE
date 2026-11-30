@@ -30,23 +30,31 @@ The long-term goal is a complete native development system:
 ## Project status
 *UBE is in early development and is not ready for production use.*
 
-The native 64-bit Windows compiler builds itself from [Compiler.UBE](compiler/Compiler.UBE)
-and compiles in parallel. [Build instructions](compiler/README.md).
-Class instance fields, Sub/Function methods and `Me` now work with managed
-storage, checked failure handling and receiver lifetime protection.
+**Where UBE is today**
 
-All 28 focused class checks, 518 compiler conformance assertions, repeated
-self-builds and concurrent-compilation gates pass. Broader language and library
-support, lifecycle hooks, events, source-level debugging and the IDE remain
-unfinished.
+The compiler runs on 64-bit Windows, is written in UBE itself, and can build
+itself. It handles the core of the language: procedures, numbers, text, arrays,
+custom types and simple classes. Much of the language, most of the standard
+library, the debugger and the IDE are not built yet.
 
-- **Work currently being done:**
-  - Extensive refactoring of internal compiler-logic.
-  - New commits may not happen before christmas.
+**What is happening now**
 
+In November 2026 the AI side of the project moved to Claude, made by Anthropic.
+Before any new features are added, Claude is putting the existing work in order:
 
-See [implemented scope and test evidence](compiler/CLASS-MEMBERS.md) and the
-[development plan](project-docs/Development-Plan.md).
+1. Tidying the project's documentation and instructions. *Done.*
+2. Rebuilding the compiler from scratch and checking that every existing test
+   still passes. *In progress.*
+3. Cleaning up the compiler and standard-library code so it is easier to read
+   and maintain, without changing what it does. *Next.*
+
+**After that**
+
+Work returns to the language itself: filling in the missing features and
+growing the standard library, then the debugger and the IDE.
+
+See the [build instructions](compiler/README.md) and the
+[development plan](project-docs/Development-Plan.md) for details.
 
 
 ## Frequently Asked Questions
@@ -61,7 +69,7 @@ See [implemented scope and test evidence](compiler/CLASS-MEMBERS.md) and the
   The goal is not to make a simpler language. It is to make advanced capabilities accessible through a simple language.<br>
   In other words, UBE aims to preserve VB's friendliness without preserving its historical limitations.<br>
 - What makes UBE different from Visual Basic 6?<br>
-  Several things, both internally and in the language itself.:
+  Several things, both internally and in the language itself:
   - **A minimal compiler core.**<br>
     UBE's compiler is designed to understand only the essential building blocks of the language. Much of the higher-level functionality is implemented in a separate standard library.<br>
   - **Extensible native types.**<br>
@@ -110,22 +118,23 @@ ownership and design authority remain with Ube.
 
 ## Development builds
 
-See the [build documentation](bootstrap/README.md) for prerequisites and
-instructions for compiling admitted programs and running the bootstrap tests.
-The [self-hosting guide](bootstrap/SELF-HOSTING.md) describes the compiler build
-and acceptance gates. The compiler is not yet available as a packaged release.
+The compiler is not yet available as a packaged release. To build it yourself
+you need VB6 and LLVM/Clang: VB6 builds a small starter compiler, which builds
+the real compiler, which can then rebuild itself. See the
+[bootstrap documentation](bootstrap/README.md) for the first step and the
+[compiler build instructions](compiler/README.md) for the rest.
 
 ## Repository guide
 
-- [docs/](docs/README.md) — public UBE language manual
-- [lang-doc/](lang-doc/README.md) — normative language specification and grammar
+- [docs/](docs/index.html) — the UBE language manual, readable offline
+- [lang-doc/](lang-doc/README.md) — the language specification and grammar
 - [project-docs/](project-docs/README.md) — architecture and development roadmap
-- [compiler/](compiler/README.md) — compiler plan, source profile and acceptance gates
-- [std-lib/](std-lib/README.md) — fresh UBECore standard-library project
-- [bootstrap/](bootstrap/README.md) — VB6 bootstrap compiler and native tests
-- [runtime/](runtime/README.md) — native worker runtime, regression tests and profiling helpers
-- [Release-Requirements.md](Release-Requirements.md) — owner-defined release requirements
-- [Workplan.md](Workplan.md) — current repository-wide work checkpoint
+- [compiler/](compiler/README.md) — the UBE compiler, written in UBE
+- [std-lib/](std-lib/README.md) — UBECore, the standard library
+- [bootstrap/](bootstrap/README.md) — the VB6 starter compiler that builds the first UBE compiler
+- [runtime/](runtime/README.md) — support code that every compiled UBE program includes
+- [samples/](samples/README.md) — plans for the sample programs
+- [Workplan.md](Workplan.md) — the current work checkpoint
 
 ## License and credits
 
