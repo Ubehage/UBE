@@ -146,10 +146,11 @@ are ordered so that each can be finished, verified and pushed by itself. Items
 further down in this file that rest on the earlier specification are superseded
 where they disagree with this section.
 
-- [ ] **VB6 source headers.** Accept a source file that starts the way VB6
+- [x] **VB6 source headers.** Accept a source file that starts the way VB6
   writes it (`Attribute VB_Name = "…"`, and `VERSION 1.0 CLASS` for a class)
   with no `UBE SOURCE` line. Then convert this repository's own sources and
-  remove the `UBE SOURCE` header from the compiler and the bootstrap.
+  remove the `UBE SOURCE` header from the compiler and the bootstrap. Done
+  2026-11-30; the test is `tests/source-headers/check.ps1`.
 - [ ] **VB6 names and declarations.** Type-declaration characters on names
   (`Dim s$`, `Mid$`), and `Const MAX = 10` without `As`. `Option Explicit` stays
   always on.

@@ -303,9 +303,9 @@ Private Function TryLoadSource(ByRef Root() As Byte, ByRef Relative() As Byte, B
         Diagnostic.Reason = 43
         Diagnostic.SourceStage = 2
         Diagnostic.Line = 1
-        Diagnostic.Column = 14
-        Diagnostic.ByteOffset = 13
-        Diagnostic.Utf16Offset = 14
+        Diagnostic.Column = 1
+        Diagnostic.ByteOffset = 0
+        Diagnostic.Utf16Offset = 0
         GoTo Rejected
     End If
     TryLoadSource = True

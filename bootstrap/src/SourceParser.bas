@@ -1249,25 +1249,12 @@ Private Function ParseRecord(ByRef P As ParsedProject, ByRef S As ParserState, B
     ParseRecord = True
 End Function
 
-' Consumes the head of a source file (an optional earlier "UBE SOURCE 1 MODULE" line, then
-' "Attribute VB_Name") and checks the name against the loader.
+' Consumes the head of a source file ("Attribute VB_Name") and checks the name against the loader.
 Private Function ParseEnvelope(ByRef P As ParsedProject, ByRef S As ParserState, ByRef Diagnostic As String) As Boolean
     Dim Text As String
     Call SkipLines(P, S)
-    If AtToken(P, S, "ube") Then
-        S.Position = S.Position + 1
-        If Not Expect(P, S, "source", Diagnostic) Then Exit Function
-        If Not Expect(P, S, "1", Diagnostic) Then Exit Function
-        If Not Expect(P, S, "module", Diagnostic) Then Exit Function
-        If Not EndLine(P, S, Diagnostic) Then Exit Function
-        Call SkipLines(P, S)
-    End If
     If Not Expect(P, S, "attribute", Diagnostic) Then Exit Function
-    If AtToken(P, S, "ube_name") Then
-        S.Position = S.Position + 1
-    Else
-        If Not Expect(P, S, "vb_name", Diagnostic) Then Exit Function
-    End If
+    If Not Expect(P, S, "vb_name", Diagnostic) Then Exit Function
     If Not Expect(P, S, "=", Diagnostic) Then Exit Function
     If TokenKind(P, S) <> "string" Then
         ParseEnvelope = SyntaxError(P, S, Diagnostic, "expected native module identity string")

@@ -62,9 +62,9 @@ function Write-Text([string]$Path, [string]$Text, [bool]$Bom = $false) {
     [IO.File]::WriteAllText($Path, $Text, $encoding)
 }
 
-# Provides a native module envelope; executable source semantics are not tested.
+# Provides the head of a module as VB6 writes it; executable source semantics are not tested.
 function Module-Text([string]$Name) {
-    return "UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"$Name`"`r`n' Loader fixture.`r`n"
+    return "Attribute VB_Name = `"$Name`"`r`n' Loader fixture.`r`n"
 }
 
 # Creates isolated manifest and source files for a single independent case.
@@ -202,27 +202,27 @@ $manifest = New-Fixture 'vb6 source header' $normal @{ 'Main.bas'='Attribute VB_
 Assert-Accepted 'a module that starts as VB6 writes it' $manifest @('PROJECT Example','MODULE Main','CHECK OK')
 $manifest = New-Fixture 'unnamed source' $normal @{ 'Main.bas'="Option Explicit`r`n" }
 Assert-Rejected 'a module without a name' $manifest 'E_SOURCE_IDENTITY' 'Main.bas:1'
-$manifest = New-Fixture 'missing source identity' $normal @{ 'Main.bas'="UBE SOURCE 1 MODULE`r`n' No identity.`r`n" }
+$manifest = New-Fixture 'missing source identity' $normal @{ 'Main.bas'="' No identity.`r`n" }
 Assert-Rejected 'missing source identity' $manifest 'E_SOURCE_IDENTITY'
-$manifest = New-Fixture 'unknown reserved attribute' $normal @{ 'Main.bas'=("UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"Main`"`r`nAttribute UBE_Unknown = `"x`"`r`n") }
-Assert-Rejected 'unknown reserved envelope attribute' $manifest 'E_SOURCE_IDENTITY' 'Main.bas:3'
-$manifest = New-Fixture 'malformed reserved attribute' $normal @{ 'Main.bas'=("UBE SOURCE 1 MODULE`r`nAttribute UBE_Name = `"Main`"`r`nAttribute UBE_Unknown = `"x`r`n") }
-Assert-Rejected 'malformed reserved envelope attribute' $manifest 'E_SOURCE_IDENTITY' 'Main.bas:3'
+$manifest = New-Fixture 'unknown reserved attribute' $normal @{ 'Main.bas'=("Attribute VB_Name = `"Main`"`r`nAttribute UBE_Unknown = `"x`"`r`n") }
+Assert-Rejected 'unknown reserved envelope attribute' $manifest 'E_SOURCE_IDENTITY' 'Main.bas:2'
+$manifest = New-Fixture 'malformed reserved attribute' $normal @{ 'Main.bas'=("Attribute VB_Name = `"Main`"`r`nAttribute UBE_Unknown = `"x`r`n") }
+Assert-Rejected 'malformed reserved envelope attribute' $manifest 'E_SOURCE_IDENTITY' 'Main.bas:2'
 $manifest = New-Fixture 'uninterpreted source body' $normal @{ 'Main.bas'=($main + "Public Sub Main()`r`nAttribute UBE_Unknown = `"x`"`r`nEnd Sub`r`n") }
 Assert-Accepted 'attribute-like text after source body begins is not envelope metadata' $manifest @('PROJECT Example','MODULE Main','CHECK OK')
-$manifest = New-Fixture 'source kind mismatch' $normal @{ 'Main.bas'="UBE SOURCE 1 CLASS`r`nAttribute UBE_Name = `"Main`"`r`n" }
-Assert-Rejected 'source kind extension mismatch' $manifest 'E_SOURCE_HEADER' 'Main.bas:1'
-$manifest = New-Fixture 'unsupported extension' ($normal[0..3] + 'Source = "Main.cls"') @{ 'Main.cls'="UBE SOURCE 1 CLASS`r`nAttribute UBE_Name = `"Main`"`r`n" }
+$manifest = New-Fixture 'source kind mismatch' $normal @{ 'Main.bas'="VERSION 1.0 CLASS`r`nAttribute VB_Name = `"Main`"`r`n" }
+Assert-Rejected 'a class file given as a module' $manifest 'E_SOURCE_IDENTITY' 'Main.bas:1'
+$manifest = New-Fixture 'unsupported extension' ($normal[0..3] + 'Source = "Main.cls"') @{ 'Main.cls'="VERSION 1.0 CLASS`r`nAttribute VB_Name = `"Main`"`r`n" }
 Assert-Rejected 'unsupported source extension' $manifest 'E_UNSUPPORTED'
 $manifest = New-Fixture 'manifest version' (@('UBE-Project 2') + $normal[1..4]) $sources
 Assert-Rejected 'unsupported manifest version' $manifest 'E_MANIFEST_HEADER'
-$manifest = New-Fixture 'source version' $normal @{ 'Main.bas'="UBE SOURCE 2 MODULE`r`nAttribute UBE_Name = `"Main`"`r`n" }
-Assert-Rejected 'unsupported source version' $manifest 'E_SOURCE_HEADER'
+$manifest = New-Fixture 'earlier source header' $normal @{ 'Main.bas'="UBE SOURCE 1 MODULE`r`nAttribute VB_Name = `"Main`"`r`n" }
+Assert-Rejected 'the earlier UBE SOURCE line is not accepted' $manifest 'E_SOURCE_IDENTITY' 'Main.bas:1'
 $manifest = New-Fixture 'empty manifest' @() $sources
 Write-Text $manifest ''
 Assert-Rejected 'empty manifest' $manifest 'E_MANIFEST_HEADER'
 $manifest = New-Fixture 'empty source' $normal @{ 'Main.bas'='' }
-Assert-Rejected 'empty source' $manifest 'E_SOURCE_HEADER'
+Assert-Rejected 'empty source' $manifest 'E_SOURCE_IDENTITY'
 
 foreach ($key in @('Name','Kind','Startup','Source')) {
     $manifest = New-Fixture ('missing ' + $key) @($normal | Where-Object { $_ -notmatch ('^' + $key + ' =') }) $sources

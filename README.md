@@ -51,7 +51,9 @@ Before any new features are added, Claude is putting the existing work in order:
    The check found that the earlier specification had drifted away from Visual
    Basic in many places. It has been replaced by a short definition: UBE is
    Visual Basic 6 plus a small number of deliberate additions.
-5. Bringing the grammar and the compiler in line with that definition. *Next.*
+5. Bringing the grammar and the compiler in line with that definition.
+   *In progress.* The first step is finished: source files now start exactly
+   as Visual Basic 6 writes them.
 
 **After that**
 

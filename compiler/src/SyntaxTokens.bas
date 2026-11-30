@@ -171,10 +171,6 @@ Public Const KwDefsng As Long = 235
 Public Const KwDefstr As Long = 236
 Public Const KwDefvar As Long = 237
 Public Const KwIn As Long = 238
-Public Const KwUbe As Long = 1000
-Public Const KwSource As Long = 1001
-Public Const KwModule As Long = 1002
-Public Const KwUbeName As Long = 1003
 Public Const KwUbePrimitive As Long = 1004
 Public Const KwPreserve As Long = 1005
 
@@ -279,7 +275,6 @@ Private Function WordCode(ByRef Source() As Byte, ByVal Start As Long, ByVal Len
         If C0 = 103 And C1 = 101 And C2 = 116 Then WordCode = KwGet: Exit Function
         If C0 = 112 And C1 = 117 And C2 = 116 Then WordCode = KwPut: Exit Function
         If C0 = 114 And C1 = 101 And C2 = 109 Then WordCode = KwRem: Exit Function
-        If C0 = 117 And C1 = 98 And C2 = 101 Then WordCode = KwUbe: Exit Function
     End If
     If Length = 4 Then
         If C0 = 116 And C1 = 104 And C2 = 101 And C3 = 110 Then WordCode = KwThen: Exit Function
@@ -365,8 +360,6 @@ Private Function WordCode(ByRef Source() As Byte, ByVal Start As Long, ByVal Len
         If C0 = 100 And C1 = 101 And C2 = 102 And C3 = 115 And C4 = 110 And C5 = 103 Then WordCode = KwDefsng: Exit Function
         If C0 = 100 And C1 = 101 And C2 = 102 And C3 = 115 And C4 = 116 And C5 = 114 Then WordCode = KwDefstr: Exit Function
         If C0 = 100 And C1 = 101 And C2 = 102 And C3 = 118 And C4 = 97 And C5 = 114 Then WordCode = KwDefvar: Exit Function
-        If C0 = 115 And C1 = 111 And C2 = 117 And C3 = 114 And C4 = 99 And C5 = 101 Then WordCode = KwSource: Exit Function
-        If C0 = 109 And C1 = 111 And C2 = 100 And C3 = 117 And C4 = 108 And C5 = 101 Then WordCode = KwModule: Exit Function
     End If
     If Length = 7 Then
         If C0 = 112 And C1 = 114 And C2 = 105 And C3 = 118 And C4 = 97 And C5 = 116 And C6 = 101 Then WordCode = KwPrivate: Exit Function
@@ -394,7 +387,6 @@ Private Function WordCode(ByRef Source() As Byte, ByVal Start As Long, ByVal Len
         If C0 = 112 And C1 = 114 And C2 = 111 And C3 = 112 And C4 = 101 And C5 = 114 And C6 = 116 And C7 = 121 Then WordCode = KwProperty: Exit Function
         If C0 = 115 And C1 = 121 And C2 = 110 And C3 = 99 And C4 = 108 And C5 = 111 And C6 = 99 And C7 = 107 Then WordCode = KwSynclock: Exit Function
         If C0 = 102 And C1 = 105 And C2 = 108 And C3 = 101 And C4 = 99 And C5 = 111 And C6 = 112 And C7 = 121 Then WordCode = KwFilecopy: Exit Function
-        If C0 = 117 And C1 = 98 And C2 = 101 And C3 = 95 And C4 = 110 And C5 = 97 And C6 = 109 And C7 = 101 Then WordCode = KwUbeName: Exit Function
         If C0 = 112 And C1 = 114 And C2 = 101 And C3 = 115 And C4 = 101 And C5 = 114 And C6 = 118 And C7 = 101 Then WordCode = KwPreserve: Exit Function
     End If
     If Length = 9 Then

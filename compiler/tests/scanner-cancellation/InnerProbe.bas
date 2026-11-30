@@ -79,7 +79,7 @@ Private Function FixtureText(ByVal Kind As Long) As String
     If Not TextPrimitives.TryCreate(1, 1, Candidate) Then Err.Raise 5
     If Not TextPrimitives.TryWriteByte(Candidate, 0, 10) Then Err.Raise 5
     If Not TextPrimitives.TryPublish(NL, Candidate) Then Err.Raise 5
-    Header = "UBE SOURCE 1 MODULE" & NL & "Attribute UBE_Name = ""Probe""" & NL
+    Header = "Attribute VB_Name = ""Probe""" & NL
     Body = "Public Function Main() As Long" & NL & "Dim Value As Long" & NL
     If Kind = 1 Then
         FixtureText = CaseText1(NL, Header, Body)

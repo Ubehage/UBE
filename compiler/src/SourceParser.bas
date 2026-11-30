@@ -1518,34 +1518,6 @@ Failed:
     Err.Raise Err.Number
 End Function
 
-' Reads the "UBE SOURCE 1 MODULE" line that this repository's own sources still carry.
-' It is not part of the language and goes away when those sources are converted.
-Private Function ParseNativeHeaderLine(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Root As Long) As Boolean
-    Dim HeaderLine As Long
-    On Error GoTo Failed
-    HeaderLine = T(S.Position).Line
-    If Expect(B, T, S, D, SyntaxTokens.KwUbe) = False Then Exit Function
-    If RequireSpace(T, S, D) = False Then Exit Function
-    If Expect(B, T, S, D, SyntaxTokens.KwSource) = False Then Exit Function
-    If RequireSpace(T, S, D) = False Then Exit Function
-    If KindAt(T, S, 0) <> SourceScanner.NumberToken Then ParseNativeHeaderLine = Reject(T, S, D, MalformedSyntax, InvalidSourceHeader): Exit Function
-    If T(S.Position).ByteLength <> 1 Then ParseNativeHeaderLine = Reject(T, S, D, MalformedSyntax, InvalidSourceHeader): Exit Function
-    If B(T(S.Position).ByteStart) <> CharacterCodes.Digit0 + 1 Then ParseNativeHeaderLine = Reject(T, S, D, MalformedSyntax, InvalidSourceHeader): Exit Function
-    S.Position = S.Position + 1
-    If RequireSpace(T, S, D) = False Then Exit Function
-    If WordIs(B, T, S, CompilerText.SourceHeaderClass) Then
-        N(Root - 1).Kind = ClassNode
-        S.Position = S.Position + 1
-    Else
-        If Expect(B, T, S, D, SyntaxTokens.KwModule) = False Then Exit Function
-    End If
-    If T(S.Position - 1).Line <> HeaderLine Then ParseNativeHeaderLine = Reject(T, S, D, MalformedSyntax, InvalidSourceHeader): Exit Function
-    ParseNativeHeaderLine = EndLine(T, S, D)
-    Exit Function
-Failed:
-    Err.Raise Err.Number
-End Function
-
 ' Reads the start of a class file as VB6 writes it: "VERSION 1.0 CLASS", then a BEGIN ... END block.
 ' The block holds designer settings that the compiler does not use.
 Private Function ParseClassPreamble(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Root As Long) As Boolean
@@ -1580,9 +1552,7 @@ Private Function ParseEnvelope(ByRef B() As Byte, ByRef T() As SourceScanner.Sou
     Dim Named As Boolean
     On Error GoTo Failed
     If Not SkipLines(T, S, D) Then Exit Function
-    If CodeAt(B, T, S, 0) = SyntaxTokens.KwUbe Then
-        If Not ParseNativeHeaderLine(B, T, N, S, D, Root) Then Exit Function
-    ElseIf WordIs(B, T, S, CompilerText.SourceHeaderVersion) Then
+    If WordIs(B, T, S, CompilerText.SourceHeaderVersion) Then
         If Not ParseClassPreamble(B, T, N, S, D, Root) Then Exit Function
     End If
     If Not SkipLines(T, S, D) Then Exit Function
@@ -1590,7 +1560,7 @@ Private Function ParseEnvelope(ByRef B() As Byte, ByRef T() As SourceScanner.Sou
         HeaderLine = T(S.Position).Line
         S.Position = S.Position + 1
         If RequireSpace(T, S, D) = False Then Exit Function
-        If CodeAt(B, T, S, 0) = SyntaxTokens.KwUbeName Or WordIs(B, T, S, CompilerText.SourceHeaderVbName) Then
+        If WordIs(B, T, S, CompilerText.SourceHeaderVbName) Then
             If Named Then ParseEnvelope = Reject(T, S, D, MalformedSyntax, InvalidModuleName): Exit Function
             S.Position = S.Position + 1
             If Expect(B, T, S, D, SyntaxTokens.SymEqual) = False Then Exit Function

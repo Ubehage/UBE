@@ -339,7 +339,7 @@ the current self-hosting evidence linked above.
 
 | Area | Admitted scope to implement first |
 |---|---|
-| Container | UTF-8 `.UBE` project manifest with multiple ordered `.bas` modules, each with `UBE SOURCE 1 MODULE` and Attribute UBE_Name; project loading is required from the first implementation |
+| Container | UTF-8 `.UBE` project manifest with multiple ordered `.bas` modules, each starting with `Attribute VB_Name = "..."` as VB6 writes it; project loading is required from the first implementation |
 | Entry | One package-wide module-level `Function Main() As Long` or `Sub Main()` for an Exe project |
 | Types/storage | Boolean, Byte, Integer, Long and LongLong; explicitly typed locals, parameters and function results; neutral initialization; scalar module variables |
 | Procedures | Module Subs and Functions; ByVal and exact writable-storage ByRef; parameterless and positional calls; Exit Sub/Function |

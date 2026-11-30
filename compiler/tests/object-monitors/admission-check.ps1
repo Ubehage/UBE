@@ -2,7 +2,7 @@ param(
  [Parameter(Mandatory=$true)][string]$CompilerExe,
  [switch]$AdmissionBaseline,
  [switch]$ReferencedPackages,
- [string]$HeaderMismatchLocation='1:14',
+ [string]$HeaderMismatchLocation='1:1',
  [string]$DuplicateLocation='1:1'
 )
 $ErrorActionPreference='Stop'

@@ -27,67 +27,25 @@ Started 2026-11-30. The language is defined by `../lang-doc/UBE-language.md`
 (Visual Basic 6 plus the owner's additions). The ordered work list is the
 section "Align the compiler with the language definition" in `Roadmap.md`.
 
-**Current item: VB6 source headers.**
+**Current item: VB6 names and declarations.**
 
-Done (2026-11-30): the compiler accepts files as VB6 writes them. A standard
-module starts with `Attribute VB_Name = "..."`; a class starts with
-`VERSION 1.0 CLASS`, a `BEGIN ... END` block and then its attributes. Other
-`VB_` attributes are accepted and ignored. The old `UBE SOURCE 1 MODULE|CLASS`
-line and `Attribute UBE_Name` are still accepted, only because this
-repository's own sources still carry them (`SourceParser.ParseEnvelope`,
-`ParseClassPreamble`, `ParseNativeHeaderLine`).
+Scope, from `Roadmap.md`: type-declaration characters on names (`Dim s$`,
+`Mid$`), and `Const MAX = 10` without `As`. `Option Explicit` stays always on.
+Not started.
 
-Evidence for that step, on the self-built compiler:
-- `bootstrap/tests/self-hosting/rebuild-check.ps1`: fixed-point comparisons pass.
-- `bootstrap/tests/self-hosting/check.ps1`: 1012 assertions pass.
-- `bootstrap/tools/run-gates.ps1` (all gates): 108 passed. Seven failed because
-  test module lists lacked `CompilerText.bas` or had a broken path list; after
-  the lists were repaired, a filtered rerun of those folders passed (21 of 21).
-  `bootstrap/tests/shared-storage/check.ps1` timed out once at 1500 s with an
-  empty log and passed in 3 s on the rerun; cause not found.
-  The three long-known failures remain (`compiler/tests/debug-capability/check.ps1`,
-  `bootstrap/tests/concurrent-compilation/check.ps1`,
-  `runtime/tests/managed-text/support-install-check.ps1`).
-- A hand-made project with a VB6-headed module and class built and ran; this is
-  not yet a checked-in test. Add one when the sources are converted.
+The previous item, VB6 source headers, is finished; its record is
+`tests/source-headers/README.md`.
 
-Done (2026-11-30): the seed accepts a module that starts with
-`Attribute VB_Name` (`bootstrap/src/ProjectLoader.bas` `ValidateSource`,
-`bootstrap/src/SourceParser.bas` `ParseEnvelope`), and every source in the
-repository uses the VB6 header: 227 source files, the generated modules
-(`CompilerText.bas`, `LLVMTemplates.bas`, `ManagedSourceAssets.bas`) and the
-test scripts that write sources as text. Class files written by scripts start
-with `VERSION 1.0 CLASS` and no `BEGIN` block; checked-in class files have the
-block. `docs/` was not converted; that belongs to the documentation task.
-
-Evidence, with seed and compiler built by `bootstrap/tools/build-from-vb6.ps1`
-and the compiler then rebuilt from the converted sources by seed and by itself:
-- `bootstrap/tests/self-hosting/rebuild-check.ps1`: fixed-point comparisons pass.
-- `bootstrap/tests/self-hosting/check.ps1`: 1012 assertions pass (after one
-  expected line number was corrected).
-- `bootstrap/tools/run-gates.ps1` (all gates): 115 passed, 4 failed: the three
-  long-known failures and `bootstrap/tests/host-ide/check.ps1`, which was VB6
-  waiting on a start-up box the watcher did not know (see `../VB6.md`); with
-  the watcher updated that gate passes.
-- Thirteen gates first failed only because expected line numbers were one too
-  high after the header line was removed; the expectations were corrected.
-
-Remaining:
-1. Remove the `UBE SOURCE` line and `UBE_Name` from compiler and seed
-   (`ParseNativeHeaderLine`, the `KwUbe`/`KwSource`/`KwUbeName` tokens if nothing
-   else uses them, reason `InvalidSourceHeader` where it only served that line),
-   and the seed tests in `bootstrap/tests/project-loading/check.ps1` that still
-   exercise the old line.
-2. `compiler/src/ProjectLoader.bas` reports "file kind does not match its
-   extension" (reason 43) at a fixed line 1, column 14, which pointed at the
-   kind word of the old line. Point it at the start of the file.
-3. Add a checked-in test: a project with a VB6-written module and class
-   (including a `BEGIN ... END` block and other `VB_` attributes) builds and
-   runs, and a file without a name is rejected.
-4. `compiler/tests/ide-context/loading-probe.bas` skips tokens with
-   `Line > 2`; correct but no longer tied to a two-line header.
-5. `bootstrap/tests/concurrent-compilation/check.ps1` is one of the known
-   failures, so position expectations inside it could not be confirmed.
+Carried over, not part of an item:
+- `compiler/tests/ide-context/loading-probe.bas` skips tokens with `Line > 2`;
+  correct, but no longer tied to a two-line header.
+- `bootstrap/tests/concurrent-compilation/check.ps1` is one of the three known
+  failing gates, so the position expectations inside it are unconfirmed.
+- `bootstrap/tests/shared-storage/check.ps1` timed out once at 1500 s with an
+  empty log and has passed in seconds on every run since; cause not found.
+- `bootstrap/README.md`, `bootstrap/DESIGN.md` and `bootstrap/MODULE-PARSING.md`
+  still speak of "native source envelopes"; `GRAMMAR-WORDS.md` still lists
+  `UBE_Name` because it is generated from the old `ube.ebnf`.
 
 Standing arrangement with the owner: at each completed step, update the project
 status in the root `README.md`, commit and push.
