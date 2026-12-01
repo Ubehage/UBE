@@ -210,6 +210,13 @@ Private Function TryPrepareArguments(ByRef N() As SourceParser.SyntaxNode, ByRef
                 Value = NativeEmission.Literal(S, B, Token, Catalog, 0)
             End If
             If Value = 0 Then Exit Function
+        ElseIf E(Argument - 1).ArgumentMode = 4 Then
+            ' "ByVal value" for a ByRef parameter of a library procedure: the value stands where the address would.
+            Given = -1
+            Address = EmitConvertedExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, N(Argument - 1).FirstChild, SyntaxTokens.KwLongLong, Terminated)
+            If Address = 0 Or Terminated Then Exit Function
+            Value = NativeEmission.NewValue(S)
+            If NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.PointerValue, Value, Address, 0, 0) = False Then Exit Function
         ElseIf E(Argument - 1).ArgumentMode = 2 Then
             Given = -1
             Value = NativeStorage.EmitAddress(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Argument, Terminated)
@@ -251,6 +258,55 @@ Private Function TryPrepareArguments(ByRef N() As SourceParser.SyntaxNode, ByRef
         ExpressionBinder.NextCallPlace N, A, Place, Parameter, Argument
     Loop
     TryPrepareArguments = True
+    Exit Function
+Failed:
+    S.Text.Failed = True
+    S.Text.Failure = 1
+    S.Text.ErrorNumber = Err.Number
+    S.ErrorNode = S.CurrentNode
+End Function
+
+' Brings each variable that was passed by its address to a library procedure back to the width of its
+' type. The library writes only the bytes of that type (four for a Long); a number is kept here in 64
+' bits with its sign carried upward.
+Private Function RestoreLibraryArguments(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByVal Node As Long, ByVal Symbol As Long, ByRef Values() As Long) As Boolean
+    Dim Argument As Long
+    Dim Parameter As Long
+    Dim Place As Long
+    Dim Index As Long
+    Dim Bits As Long
+    Dim Loaded As Long
+    Dim Narrow As Long
+    Dim Wide As Long
+    Dim Template As Long
+    On Error GoTo Failed
+    Argument = ExpressionBinder.FirstArgument(N, Node)
+    Parameter = A(Symbol - 1).FirstParameter
+    Do
+        Place = ExpressionBinder.CallPlace(N, A, Parameter, Argument)
+        If Place = 0 Then Exit Do
+        Bits = 0
+        If Place = ExpressionBinder.GivenPlace Then
+            If E(Argument - 1).ArgumentMode = 2 Then
+                Bits = ConstantValues.IntegerWidth(E(Argument - 1).TypeCode)
+                If E(Argument - 1).TypeCode = SyntaxTokens.KwBoolean Then Bits = 16
+            End If
+        End If
+        If Bits <> 0 And Bits <> 64 Then
+            Template = LLVMTemplates.SignExtendValue
+            If Bits = 8 Then Template = LLVMTemplates.ZeroExtendValue
+            Loaded = NativeEmission.NewValue(S)
+            If NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.LoadValue, Loaded, Values(Index), 0, 0) = False Then Exit Function
+            Narrow = NativeEmission.NewValue(S)
+            If NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.TruncateValue, Narrow, Loaded, Bits, 0) = False Then Exit Function
+            Wide = NativeEmission.NewValue(S)
+            If NativeEmission.TryLine(S, B, Token, Catalog, Template, Wide, Narrow, Bits, 0) = False Then Exit Function
+            If NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.StoreValue, Wide, Values(Index), 0, 0) = False Then Exit Function
+        End If
+        Index = Index + 1
+        ExpressionBinder.NextCallPlace N, A, Place, Parameter, Argument
+    Loop
+    RestoreLibraryArguments = True
     Exit Function
 Failed:
     S.Text.Failed = True
@@ -337,7 +393,7 @@ Private Function EmitCall(ByRef N() As SourceParser.SyntaxNode, ByRef A() As Dec
         If Place = 0 Then Exit Do
         Template = LLVMTemplates.CallValueArgument
         If Place = ExpressionBinder.GivenPlace Then
-            If E(Argument - 1).ArgumentMode = 2 Or E(Argument - 1).ArgumentMode = 3 Or ManagedLayouts.IsAggregateArgument(E, Argument) Then Template = LLVMTemplates.CallReferenceArgument
+            If E(Argument - 1).ArgumentMode >= 2 Or ManagedLayouts.IsAggregateArgument(E, Argument) Then Template = LLVMTemplates.CallReferenceArgument
         ElseIf Place = ExpressionBinder.OmittedPlace Then
             If NativeFrames.IsOptionalReference(N, A, Parameter) Then Template = LLVMTemplates.CallReferenceArgument
         End If
@@ -352,6 +408,9 @@ Private Function EmitCall(ByRef N() As SourceParser.SyntaxNode, ByRef A() As Dec
         ExpressionBinder.NextCallPlace N, A, Place, Parameter, Argument
     Loop
     If NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.CallEnd, 0, 0, 0, 0) = False Then Exit Function
+    If DeclarationBinder.IsLibraryProcedure(N, A, Symbol) Then
+        If Not RestoreLibraryArguments(N, A, E, S, B, Token, Catalog, Node, Symbol, Values) Then Exit Function
+    End If
     If ManagedLayouts.IsManagedScalar(E(Node - 1).TypeCode) Then
         Result = NativeText.TakeResult(S, B, Token, Catalog, Node)
         If Result = 0 Then Exit Function

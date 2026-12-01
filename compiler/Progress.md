@@ -42,8 +42,83 @@ statements. Take one statement at a time, each with its own gate and commit.
 | `Optional` | Done 2026-12-01 for every type except `Variant`; record `tests/optional/README.md`. `ParamArray`, `Optional` on a `Variant` and `IsMissing` are moved to the roadmap item "VB6 values" |
 | `ReDim` and `Erase` | Done 2026-12-01 for an array of one dimension; record `tests/redim/README.md` |
 | `Property` procedures | Done 2026-12-01; record `tests/property/README.md` |
-| `Declare` with `ByVal` at the call site | Next. Nothing written yet; probe VB6 first |
+| `Declare` with `ByVal` at the call site | In progress, in three steps; plan below. Step 1 (numbers, `As Any`, `ByVal` at the call site, loading) is done and verified; record `tests/declare/README.md`. Step 2 (`String`) is next |
 | `GoSub`/`Return`, `On … GoTo`, the numbered-file statements | Not started, in this order |
+
+### `Declare`: plan and what is known
+
+Decided 2026-12-01 (design left to the agent by the owner's standing
+instruction). Three steps, each with its own gate, verification and commit:
+
+1. Numbers, `As Any`, `ByVal` at the call site, loading the library.
+2. `String` arguments.
+3. `Type` arguments.
+
+Why three: the compiler holds values in another shape than a library expects.
+A `String` is an opaque handle to UTF-8 text without a terminating zero, a
+field of a `Type` and an element of an array take eight bytes whatever their
+type, and the runtime cannot load a library yet (`LoadLibraryW` and
+`GetProcAddress` are not declared and not on the reviewed import list in
+`../bootstrap/tools/native-imports.ps1`).
+
+Step 1 is built as `tests/declare/README.md` describes ("How it is built").
+What a later step needs to know:
+- A library procedure is an ordinary `SubNode` or `FunctionNode` whose value
+  is `SourceParser.LibraryProcedure`; `DeclarationBinder.IsLibraryProcedure`
+  tells. Callers are unchanged: the generated `@ube.proc.N` has the ordinary
+  parameters, so marshalling of a `String` or `Type` belongs either in that
+  generated procedure (`NativeIntrinsics.EmitLibraryProcedure`) or at the
+  call site (`NativeExpressions.RestoreLibraryArguments` runs after the call
+  and knows the argument's own type; the generated procedure does not).
+- A change to the runtime text: edit the VB6 module, run
+  `../bootstrap/tools/runtime-text.ps1 -Write`, correct `RuntimeLength` and
+  `RuntimeByteSum` in `src/NativeLowering.bas` to the numbers the script
+  names, add a new part to the list in `runtime-text.ps1`, and a new import
+  to `native-imports.ps1` (then `-Write`) and to the list in
+  `../bootstrap/src/NativeBackend.bas`. Build with `build-from-vb6.ps1`,
+  because the seed carries the runtime.
+- A new node kind must be admitted by `ProjectSyntax.IsValidProject` (the
+  highest kind); otherwise every build fails with E_LOAD 1/1/0 at
+  `UBECore.UBE:1:1`.
+- A template must not name a value like its block (`%entry` under `entry:`).
+- `Width` is a reserved word; the seed refuses it as a variable name.
+- Refused in step 1 with 0/8/93: `String`, `Type`, array, object and
+  `Variant` parameters, `ByVal … As Any`, a `String` result. `Optional` is
+  8/3/54. `LongPtr` was not added: it needs a type of its own through the
+  whole compiler and is listed under "VB6 values" with `Err.LastDllError`,
+  `AddressOf`, `VarPtr` and `StrPtr`.
+- Step 2 (`String`): VB6 converts the text to ANSI, passes the buffer, and
+  copies it back into the variable after the call. A `String` here is an
+  opaque handle to UTF-8 text without a terminating zero
+  (`TEXT-SUPPORT.md`), so the runtime needs a function that makes a
+  zero-ended ANSI buffer from a handle and one that makes a new text from
+  the buffer; the only existing conversions are `@ube.target.file.utf8` and
+  `@ube.target.system.utf8`.
+
+What VB6 does (probe programs built with `VB6.EXE /make`, 2026-12-01):
+
+| Question | VB6 |
+|---|---|
+| When is the library loaded | At the first call. A missing library is error 53, a missing procedure error 453; both can be handled, and the assigned variable keeps its value |
+| `ByVal` at the call site for an ordinary `Sub` | Refused ("Type mismatch") |
+| `ByVal` at the call site for a typed `ByRef` parameter of a `Declare` | Accepted; the value is passed as the address |
+| `ByVal` inside `Call F(ByVal x, y)` | Accepted |
+| A `String` passed `ByVal` | Converted to ANSI, and copied back after the call (`CharUpperA D` changes `D`; a buffer of 8 stays 8 long) |
+| `ByVal S` where the parameter is `As Any` | The text is passed (length 5 for "seven") |
+| `As Any` in an ordinary procedure, or as a result | Refused ("Expected: type name") |
+| `ByVal S As Any` as a parameter | Accepted |
+| A `Declare` without `Public` or `Private` | Public in a module; refused in a class, as `Public` is |
+| A `Declare` after a procedure, or inside one | Refused |
+| A `Declare` without `Lib`; `Declare Sub … As Long` | Refused |
+| A `Declare Function` without a type | Accepted; the result is a `Variant` |
+| The name of a `Declare` used twice, or also by a `Sub` | Refused ("Ambiguous name detected") |
+| Too few arguments; a `Sub` used as a value | Refused, as for any procedure |
+| An argument of another number type for a `ByVal` parameter | Converted |
+| A variable of another type for a typed `ByRef` parameter | Refused ("ByRef argument type mismatch") |
+| A literal for a `ByRef` parameter | Accepted; a copy is passed |
+| `Optional`, object and array parameters; `Alias "#3"` | Accepted |
+| `Err.LastDllError` | The last error of the latest library call; the next call resets it |
+| Library name | With or without `.dll`, any case |
 
 Left open by `Property`: a `Property Get` without a type (8/2/8, with
 `Function`); a property that returns an array or a `Type` value (0/8/11);
@@ -96,8 +171,8 @@ Things the previous items taught, needed for this one:
   (`DeclarationBinder.HeldValueRegion`). The type of such a variable is found
   when expressions are bound and re-applied by `ExpressionBinder.ApplyValueTypes`.
 - The compiler's own source and UBECore must not use a statement the seed lacks
-  (`Select Case`, `With`, `Enum`, `Optional`, `ReDim`, `Erase` and `Property`
-  now among them).
+  (`Select Case`, `With`, `Enum`, `Optional`, `ReDim`, `Erase`, `Property`
+  and `Declare` now among them).
 - `sed -i` turns a CRLF source file into LF. Change sources with an editor
   that keeps line endings, and count bare LF afterwards.
 - Code that walks a call must use `ExpressionBinder.CallPlace` and

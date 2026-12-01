@@ -11,6 +11,44 @@ Public Function NativeProcessIR() As String
     NativeProcessIR = NativeProcessIR & NativeProcessWait()
     NativeProcessIR = NativeProcessIR & NativeProcessRelease()
     NativeProcessIR = NativeProcessIR & NativeIDESession()
+    NativeProcessIR = NativeProcessIR & NativeLibraryEntry()
+End Function
+
+' Finds a procedure of a library for a Declare. The library is loaded at the first call, as in VB6;
+' the entry point is then kept in the caller's slot. A missing library is error 53 and a missing
+' procedure error 453. Two threads may both load; they find the same address.
+Private Function NativeLibraryEntry() As String
+    Dim Text As String
+    Text = Text & "; A procedure of a library is found at its first call and kept by its caller." & vbCrLf
+    Text = Text & "declare dllimport ptr @LoadLibraryW(ptr)" & vbCrLf
+    Text = Text & "declare dllimport ptr @GetProcAddress(ptr, ptr)" & vbCrLf
+    Text = Text & "define ptr @ube.target.library.entry(ptr %ctx, ptr %slot, ptr %library, ptr %name) {" & vbCrLf
+    Text = Text & "entry:" & vbCrLf
+    Text = Text & "  %known = load atomic ptr, ptr %slot monotonic, align 8" & vbCrLf
+    Text = Text & "  %have = icmp ne ptr %known, null" & vbCrLf
+    Text = Text & "  br i1 %have, label %done, label %load" & vbCrLf
+    Text = Text & "load:" & vbCrLf
+    Text = Text & "  %module = call ptr @LoadLibraryW(ptr %library)" & vbCrLf
+    Text = Text & "  %loaded = icmp ne ptr %module, null" & vbCrLf
+    Text = Text & "  br i1 %loaded, label %find, label %no.library" & vbCrLf
+    Text = Text & "find:" & vbCrLf
+    Text = Text & "  %found = call ptr @GetProcAddress(ptr %module, ptr %name)" & vbCrLf
+    Text = Text & "  %exists = icmp ne ptr %found, null" & vbCrLf
+    Text = Text & "  br i1 %exists, label %keep, label %no.entry" & vbCrLf
+    Text = Text & "keep:" & vbCrLf
+    Text = Text & "  store atomic ptr %found, ptr %slot monotonic, align 8" & vbCrLf
+    Text = Text & "  br label %done" & vbCrLf
+    Text = Text & "no.library:" & vbCrLf
+    Text = Text & "  store atomic i64 53, ptr %ctx monotonic, align 8" & vbCrLf
+    Text = Text & "  br label %done" & vbCrLf
+    Text = Text & "no.entry:" & vbCrLf
+    Text = Text & "  store atomic i64 453, ptr %ctx monotonic, align 8" & vbCrLf
+    Text = Text & "  br label %done" & vbCrLf
+    Text = Text & "done:" & vbCrLf
+    Text = Text & "  %result = phi ptr [ %known, %entry ], [ %found, %keep ], [ null, %no.library ], [ null, %no.entry ]" & vbCrLf
+    Text = Text & "  ret ptr %result" & vbCrLf
+    Text = Text & "}" & vbCrLf
+    NativeLibraryEntry = Text
 End Function
 
 ' Validates the per-launch job capability without creating UBE runtime or source state.

@@ -3509,6 +3509,35 @@ failed:
   %reported = call i32 @WriteFile(ptr %stderr, ptr @ube.ide.session.diagnostic, i32 112, ptr %written, ptr null)
   ret i1 false
 }
+; A procedure of a library is found at its first call and kept by its caller.
+declare dllimport ptr @LoadLibraryW(ptr)
+declare dllimport ptr @GetProcAddress(ptr, ptr)
+define ptr @ube.target.library.entry(ptr %ctx, ptr %slot, ptr %library, ptr %name) {
+entry:
+  %known = load atomic ptr, ptr %slot monotonic, align 8
+  %have = icmp ne ptr %known, null
+  br i1 %have, label %done, label %load
+load:
+  %module = call ptr @LoadLibraryW(ptr %library)
+  %loaded = icmp ne ptr %module, null
+  br i1 %loaded, label %find, label %no.library
+find:
+  %found = call ptr @GetProcAddress(ptr %module, ptr %name)
+  %exists = icmp ne ptr %found, null
+  br i1 %exists, label %keep, label %no.entry
+keep:
+  store atomic ptr %found, ptr %slot monotonic, align 8
+  br label %done
+no.library:
+  store atomic i64 53, ptr %ctx monotonic, align 8
+  br label %done
+no.entry:
+  store atomic i64 453, ptr %ctx monotonic, align 8
+  br label %done
+done:
+  %result = phi ptr [ %known, %entry ], [ %found, %keep ], [ null, %no.library ], [ null, %no.entry ]
+  ret ptr %result
+}
 %ube.managed.layout = type { i64, i64, ptr, i64, ptr, i64, ptr }
 %ube.managed.array = type { i64, ptr }
 %ube.managed.record = type { ptr, i64, i64, ptr, ptr, i64, i64, ptr, i64, ptr, ptr, i64, ptr }

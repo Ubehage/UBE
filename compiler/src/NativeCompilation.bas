@@ -236,6 +236,7 @@ Public Function TryEmit(ByRef Bytes() As Byte, ByRef Tokens() As SourceScanner.S
     If Not TryPartition(Expressions, Counts.NodeCount, SymbolCount, WorkerCount, Ranges) Then GoTo Rejected
     If Not NativeLowering.TryBegin(Symbols, SymbolCount, Layouts, Plans, Roles, Summary, Counts.NodeCount, Catalog, RuntimeText, Token, State, Buffer, Seen, Nexts) Then GoTo Rejected
     If Not NativeText.TryEmitLiterals(Expressions, Plans, Counts.NodeCount, TextArena, TextUsed, State, Buffer, Token, Catalog) Then GoTo Rejected
+    If Not NativeIntrinsics.TryEmitLibraries(Nodes, Symbols, SymbolCount, Expressions, Plans, TextArena, TextUsed, State.Text, Buffer, Token, Catalog) Then GoTo Rejected
     If Not LLVMWriter.TryFinish(State.Text, Buffer, Token) Then GoTo Rejected
     If Not ResizeWeights(Seen, 0, False) Then GoTo Rejected
     If Not ResizeWeights(Nexts, 0, False) Then GoTo Rejected

@@ -445,6 +445,20 @@ a `Type` value (0/8/11), `Static`, and default properties. The seed does not
 accept `Property`. Record:
 [`compiler/tests/property/README.md`](../compiler/tests/property/README.md).
 
+The UBE-written compiler accepts `Declare Sub` and `Declare Function` with
+`Lib` and `Alias`, `Public` or `Private` in a standard module and `Private` in
+a class. Parameters and results are `Byte`, `Boolean`, `Integer`, `Long`,
+`LongLong`, `Single` or `Double`; a `ByRef` parameter may be `As Any`. An
+argument may be written `ByVal value` where the parameter of the library
+procedure is `ByRef`. The library is loaded at the first call; a missing
+library is error 53 and a missing procedure error 453. The program is 64-bit:
+an address is held in a `LongLong`. Not yet accepted: `String`, `Type`,
+array, object and `Variant` parameters and a `String` result (0/8/93),
+`Optional` (8/3/54), a procedure given by its number (0/8/94),
+`Err.LastDllError`, `AddressOf` and `LongPtr`. The seed does not accept
+`Declare`. Record:
+[`compiler/tests/declare/README.md`](../compiler/tests/declare/README.md).
+
 The emitter rejects lifecycle hooks, explicit
 Raise in the executable root Main. (Cross-module initializer cycles can no
 longer arise: variable declarations have no values since 2026-12-01.)

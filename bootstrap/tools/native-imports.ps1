@@ -16,7 +16,7 @@ $allowed = @(
  'WaitForSingleObject','GetExitCodeProcess','QueryInformationJobObject','TerminateJobObject',
  'TerminateProcess','Sleep','GetLastError','GetFileAttributesW','CreateDirectoryW','RemoveDirectoryW',
  'DeleteFileW','MoveFileExW','CreateThread','GetEnvironmentVariableW','OpenJobObjectW','IsProcessInJob',
- 'CreateEventExW','SetLastError','LCMapStringEx'
+ 'CreateEventExW','SetLastError','LCMapStringEx','LoadLibraryW','GetProcAddress'
 )
 $names = New-Object Collections.Generic.List[string]
 foreach ($line in ($runtime -split '\r?\n')) {

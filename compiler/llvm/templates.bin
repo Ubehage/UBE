@@ -825,4 +825,34 @@ entry:
   %rebase.last{0} = add i64 %rebase.first{0}, %rebase.span{0}
   store atomic i64 %rebase.first{0}, ptr %v{1} monotonic, align 8
   store atomic i64 %rebase.last{0}, ptr %rebase.upper.address{0} monotonic, align 8
-  call void @ube.array.unlock(ptr %rebase.program{0}, ptr %v{1})  %v{0} = call i1 @ube.array.tryresize(ptr %ctx, ptr %v{1}, i64 %v{2}, i64 {3}, i64 {0}, ptr null), i64 {0}, ptr @ube.managed.layout.{1})
+  call void @ube.array.unlock(ptr %rebase.program{0}, ptr %v{1})  %v{0} = call i1 @ube.array.tryresize(ptr %ctx, ptr %v{1}, i64 %v{2}, i64 {3}, i64 {0}, ptr null), i64 {0}, ptr @ube.managed.layout.{1})  %v{0} = inttoptr i64 %v{1} to ptr@ube.library.entry.{0} = private global ptr null, align 8@ube.library.name.{0} = private constant [{1} x i16] [i16 {0}, i16 0]@ube.library.procedure.{0} = private constant [{1} x i8] [i8 {0}, i8 0]entry:
+  %target = call ptr @ube.target.library.entry(ptr %ctx, ptr @ube.library.entry.{0}, ptr @ube.library.name.{0}, ptr @ube.library.procedure.{0})
+  %found = icmp ne ptr %target, null
+  br i1 %found, label %call, label %missing
+missing:
+  ret { i1, i64 } { i1 false, i64 0 }
+call:  %real.{0} = bitcast i64 %arg.{0} to double  %bits.{0} = trunc i64 %arg.{0} to i32
+  %real.{0} = bitcast i32 %bits.{0} to float  %result = call i64 %target(  %result = call double %target(  %result = call float %target(  call void %target(, i64 %arg.{0}ptr %arg.{0}double %real.{0}float %real.{0}  ret { i1, i64 } { i1 true, i64 0 }
+}  %narrow = trunc i64 %result to i{0}
+  %wide = sext i{0} %narrow to i64
+  %packed = insertvalue { i1, i64 } { i1 true, i64 0 }, i64 %wide, 1
+  ret { i1, i64 } %packed
+}  %narrow = trunc i64 %result to i8
+  %wide = zext i8 %narrow to i64
+  %packed = insertvalue { i1, i64 } { i1 true, i64 0 }, i64 %wide, 1
+  ret { i1, i64 } %packed
+}  %narrow = trunc i64 %result to i32
+  %set = icmp ne i32 %narrow, 0
+  %wide = select i1 %set, i64 -1, i64 0
+  %packed = insertvalue { i1, i64 } { i1 true, i64 0 }, i64 %wide, 1
+  ret { i1, i64 } %packed
+}  %packed = insertvalue { i1, i64 } { i1 true, i64 0 }, i64 %result, 1
+  ret { i1, i64 } %packed
+}  %wide = bitcast double %result to i64
+  %packed = insertvalue { i1, i64 } { i1 true, i64 0 }, i64 %wide, 1
+  ret { i1, i64 } %packed
+}  %narrow = bitcast float %result to i32
+  %wide = zext i32 %narrow to i64
+  %packed = insertvalue { i1, i64 } { i1 true, i64 0 }, i64 %wide, 1
+  ret { i1, i64 } %packed
+}

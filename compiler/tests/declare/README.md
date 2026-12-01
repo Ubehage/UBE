@@ -1,0 +1,175 @@
+# Declare: procedures of a library
+
+`Declare` works as in Visual Basic 6 (`lang-doc/UBE-language.md`, section 2)
+for numbers, `As Any` and `ByVal` at the call site. Added to the compiler on
+2026-12-01 as the first of three steps; `String` and `Type` arguments are the
+second and third and are refused until then. The seed does not have `Declare`,
+so the compiler's own source must not use it.
+
+## What is accepted
+
+```vb
+Private Declare Function GetTickCount Lib "kernel32" () As Long
+Public Declare Function Product Lib "kernel32" Alias "MulDiv" (ByVal A As Long, ByVal B As Long, ByVal C As Long) As Long
+Declare Sub CopyMemory Lib "kernel32" Alias "RtlMoveMemory" (D As Any, S As Any, ByVal N As LongLong)
+Private Declare Function sqrt Lib "msvcrt" (ByVal X As Double) As Double
+```
+
+```vb
+X = Product(6, 7, 1)
+CopyMemory L, Q, 4                 ' the addresses of L and Q
+CopyMemory ByVal P, Q, 8           ' the value of P is the address
+Call CopyMemory(ByVal P + 8, (77), 4)
+```
+
+- `Public`, `Private`, or neither (public) in a standard module; `Private` in
+  a class.
+- Parameters and results of the types `Byte`, `Boolean`, `Integer`, `Long`,
+  `LongLong`, `Single` and `Double`; parameters `ByVal` or `ByRef`.
+- `As Any` for a `ByRef` parameter. A variable is passed by its address, any
+  other value as a copy.
+- `ByVal` before an argument, where the parameter of the library procedure is
+  `ByRef` (`As Any` or a type): the value is passed where the address would be.
+- `Alias` for the name the procedure has in the library.
+- A `Function` of a library called as a statement.
+
+An address is a 64-bit number; hold it in a `LongLong`.
+
+## Behaviour, checked against VB6
+
+Observed in VB6 itself (probe programs built with `VB6.EXE /make` on
+2026-12-01); the compiler does the same:
+
+| Question | VB6 and UBE |
+|---|---|
+| When is the library loaded | At the first call of a procedure of it |
+| The library is not found | Error 53 at the call |
+| The procedure is not in the library | Error 453 at the call |
+| `X = F()` where the call fails | `X` keeps its value |
+| A library procedure that is never called | Is never looked for |
+| `ByVal` before an argument of an ordinary procedure | Refused |
+| `ByVal` before an argument for a typed `ByRef` parameter of a `Declare` | Accepted; the value is passed as the address |
+| `ByVal` inside `Call F(ByVal x, y)` | Accepted |
+| `As Any` in an ordinary procedure, as a result or for a variable | Refused |
+| A `Declare` without `Public` or `Private` | Public in a module; refused in a class, as `Public` is |
+| A `Declare` inside a procedure | Refused |
+| A `Declare` without `Lib`; `Declare Sub … As Long` | Refused |
+| The name of a `Declare` used twice, or also by a `Sub` | Refused |
+| Too few arguments; a `Sub` used as a value | Refused, as for any procedure |
+| An argument of another number type for a `ByVal` parameter | Converted |
+| A variable of another type for a typed `ByRef` parameter | Refused |
+| A value that is not a variable for a `ByRef` parameter | A copy is passed |
+| Library name | With or without `.dll`, in any case |
+
+## Where the compiler differs from VB6
+
+- The program is a 64-bit program. It loads 64-bit libraries, an address is
+  64 bits wide (VB6: 32), and a library procedure that exists only in 32-bit
+  Windows is not found (error 453).
+- A `String` parameter, argument or result is refused (0/8/93). VB6 converts
+  the text to ANSI for the call and copies it back afterwards. Step 2.
+- A `Type` parameter is refused (0/8/93). A field of a `Type` takes eight
+  bytes here whatever its type, so the value must be repacked for the
+  library. Step 3.
+- An element of an array passed by its address is the address of one
+  eight-byte cell; the elements of an array of `Long` are not packed four
+  bytes apart as a library expects. Use an array of `LongLong` as a buffer
+  until arrays are packed.
+- Array, object and `Variant` parameters and `ByVal … As Any` are refused
+  (0/8/93); VB6 accepts them.
+- `Optional` in a `Declare` is refused (8/3/54); VB6 accepts it.
+- A `Declare Function` without a type is refused (8/2/8), as a `Function` is;
+  in VB6 it returns a `Variant`.
+- A procedure given by its number (`Alias "#3"`) and a name with other than
+  plain characters are refused (0/8/94).
+- A `Declare` may follow a procedure in the module; VB6 refuses that. The
+  compiler does not check the order of declarations and procedures anywhere.
+- A `Boolean` result is `True` when the 32-bit result is not zero. VB6 looks
+  at 16 bits and keeps the number as it is.
+- `Err.LastDllError`, `AddressOf`, `VarPtr` and `StrPtr` do not exist yet. The
+  first two are rows of their own in the language definition.
+- `LongPtr` is not a type yet (`lang-doc/UBE-language.md` lists it); use
+  `LongLong`.
+- A library procedure cannot be started as a thread with `CallNew` (0/3/17).
+
+## How it is built
+
+- `SourceParser.ParseDeclare` keeps a `Declare` as a `SubNode` or
+  `FunctionNode` whose value is `LibraryProcedure` and whose body is empty.
+  Its first two children are `LibraryNode`s: the library text, then the name
+  of the procedure in the library (the `Alias` text or the declared name).
+  `As Any` is read only for a parameter of a `Declare`.
+- `SourceParser.ParsePassedValue` keeps `ByVal value` as a `UnaryNode` whose
+  operator is `ByVal`.
+- The procedure is declared and called as any other, so callers, visibility
+  and name lookup are unchanged. `ExpressionBinder.CheckLibraryProcedure`
+  checks the types and keeps the two names; `BindLibraryArgument` binds an
+  argument written with `ByVal` (argument mode 4: the value is passed where
+  the address would be) or one for `As Any`.
+- `NativeIntrinsics.TryEmitLibraries` writes, for each library procedure that
+  is reached, a place for its entry point, its two names, and a procedure
+  `@ube.proc.N` with the ordinary parameters. That procedure asks the runtime
+  for the entry point and passes each value in the Windows x64 convention.
+- The runtime function `@ube.target.library.entry`
+  (`bootstrap/src/NativeProcessRuntime.bas`, `NativeLibraryEntry`) loads the
+  library with `LoadLibraryW` at the first call, finds the procedure with
+  `GetProcAddress`, keeps the address in the caller's place and sets error 53
+  or 453. Two threads may both load; they find the same address.
+- After the call, `NativeExpressions.RestoreLibraryArguments` brings each
+  variable that was passed by its address back to the width of its type: the
+  library writes four bytes of a `Long`, which is kept in 64 bits with its
+  sign carried upward.
+
+## Reported as (operation/code/reason)
+
+| Source | Reported as |
+|---|---|
+| `Declare` without `Lib "text"`, or `Alias` without a text | 8/2/52 |
+| `Declare` without `Sub` or `Function` | 8/2/53 |
+| `Optional` in a `Declare` | 8/3/54 |
+| `As Any` anywhere but a parameter of a `Declare`; `Declare` inside a procedure | 8/3/4 |
+| A `Declare` in a class that is not `Private` | 8/3/42 |
+| `ByVal` before an argument where it is not allowed | 0/3/32 |
+| A parameter, result or argument of a type that cannot be handed to a library yet | 0/8/93 |
+| A library or procedure name that is empty, has other than plain characters, or is a number (`"#3"`) | 0/8/94 |
+| A `Declare` named `Main` as the start of the program | 0/3/6 |
+| A library procedure started with `CallNew` | 0/3/17 |
+| A `Private` library procedure of another module | 0/2/12 |
+
+At run time: error 53 when the library is not found, error 453 when the
+procedure is not in it.
+
+## Test
+
+```powershell
+powershell -NoProfile -File compiler/tests/declare/check.ps1 -CompilerExe <UBE.exe>
+```
+
+It builds four programs of a class and two modules, unoptimized and
+optimized, and requires each to return 42 (each returns the number of its
+first failing check otherwise). They call procedures of Windows (`kernel32`)
+and of its C library (`msvcrt`). It then checks that 35 programs stop the
+build with the expected reason and location and write no output file.
+
+## Record
+
+Step 1 (numbers, `As Any` and `ByVal` at the call site), verified on
+2026-12-01 with a compiler built from the VB6 seed:
+
+| Command | What it checked | Result |
+|---|---|---|
+| `bootstrap/tools/build-from-vb6.ps1 -Destination <folder> -Verify` | The seed builds the compiler, and the compiler rebuilds itself to the same executable twice | Passed; the two self-builds differ only in the COFF time stamp |
+| `compiler/tests/declare/check.ps1 -CompilerExe <UBE.exe>` | This feature | Passed, 156 assertions |
+| `bootstrap/tests/self-hosting/check.ps1 -CompilerExe <UBE.exe> -BootstrapExe <seed>` | The compiler against the seed | Passed, 1012 assertions |
+| `bootstrap/tools/run-gates.ps1 -CompilerExe <UBE.exe> -BootstrapExe <seed> -Output <folder>` | Every gate | 125 passed, 26 skipped, 4 failed |
+
+Three of the failures are the ones that failed before this work
+(`bootstrap/tests/concurrent-compilation/check.ps1`,
+`compiler/tests/debug-capability/check.ps1`,
+`runtime/tests/managed-text/support-install-check.ps1`).
+
+The fourth, `compiler/tests/ide-context/loading-check.ps1`, fails now and
+then and does not come from `Declare`: run again on the same compiler it
+passed twice and failed once, and with the sources and compiler of the commit
+before this work it failed one run of five in the same way. It is listed in
+`compiler/Roadmap.md`.

@@ -521,6 +521,7 @@ Private Function RunClang(ByVal Clang As String, ByVal Stage As String, ByVal Op
             Definition = Definition & "CreateThread" & vbCrLf
             Definition = Definition & "GetEnvironmentVariableW" & vbCrLf & "OpenJobObjectW" & vbCrLf & "IsProcessInJob" & vbCrLf
             Definition = Definition & "CreateEventExW" & vbCrLf & "SetLastError" & vbCrLf & "LCMapStringEx" & vbCrLf
+            Definition = Definition & "LoadLibraryW" & vbCrLf & "GetProcAddress" & vbCrLf
         End If
         If Not WriteIR(Stage & "\kernel32-memory.def", Definition, Diagnostic) Then Exit Function
         Library = Stage & "\kernel32-memory.lib"

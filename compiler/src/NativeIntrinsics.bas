@@ -1,5 +1,6 @@
 Attribute VB_Name = "NativeIntrinsics"
-' Emits identity-bound primitive wrappers from freshly validated declarations and role facts.
+' Emits identity-bound primitive wrappers from freshly validated declarations and role facts,
+' and the procedures that stand for procedures of a library (Declare).
 
 ' Selects reviewed private ABI bodies; ordinary source spellings never confer authority.
 Public Function TryEmit(ByRef Symbols() As DeclarationBinder.BoundSymbol, ByVal SymbolCount As Long, ByRef Layouts() As AggregateLayout.StorageFact, ByRef Plans() As NativePlanning.NativeSymbolPlan, ByRef Roles() As Long, ByRef Support As ManagedSupport.RolePlan, ByRef State As LLVMWriter.WriterState, ByRef Buffer() As Byte, ByVal Token As Long, ByRef Catalog() As Byte) As Boolean
@@ -106,6 +107,147 @@ Public Function TryEmit(ByRef Symbols() As DeclarationBinder.BoundSymbol, ByVal 
         Index = Index + 1
     Loop
     TryEmit = True
+    Exit Function
+Failed:
+    State.Failed = True
+    State.Failure = 1
+    State.ErrorNumber = Err.Number
+End Function
+
+' Writes one of the two names of a library procedure as a constant that ends with zero: the library
+' in 16-bit units, the procedure in bytes. The binder admitted plain characters only.
+Private Function EmitLibraryName(ByRef Nodes() As SourceParser.SyntaxNode, ByRef Expressions() As ExpressionBinder.BoundExpression, ByRef Arena() As Byte, ByVal Used As Long, ByRef State As LLVMWriter.WriterState, ByRef Buffer() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByVal Symbol As Long, ByVal Node As Long) As Boolean
+    Dim Start As Long
+    Dim Count As Long
+    Dim Position As Long
+    Dim First As Long
+    Dim Unit As Long
+    Dim Last As Long
+    On Error GoTo Failed
+    Start = Expressions(Node - 1).ConstantTextStart
+    Count = Expressions(Node - 1).ConstantTextLength
+    If Start < 0 Or Count < 1 Or Start > Used Then GoTo Failed
+    If Count > Used - Start Then GoTo Failed
+    First = LLVMTemplates.LibraryNameStart
+    Unit = LLVMTemplates.LibraryNameUnit
+    Last = LLVMTemplates.LibraryNameEnd
+    If Nodes(Node - 1).Value <> 0 Then
+        First = LLVMTemplates.LibraryProcedureStart
+        Unit = LLVMTemplates.LibraryProcedureByte
+        Last = LLVMTemplates.LibraryProcedureEnd
+    End If
+    If Not LLVMFormat.TryFormat(State, Buffer, Token, Catalog, First, Symbol, Count + 1, 0, 0) Then Exit Function
+    Do While Position < Count
+        If Not LLVMFormat.TryFormat(State, Buffer, Token, Catalog, Unit, Arena(Start + Position), 0, 0, 0) Then Exit Function
+        Position = Position + 1
+    Loop
+    EmitLibraryName = LLVMFormat.TryLine(State, Buffer, Token, Catalog, Last, 0, 0, 0, 0)
+    Exit Function
+Failed:
+    State.Failed = True
+    State.Failure = 1
+    State.ErrorNumber = Err.Number
+End Function
+
+' Writes the procedure that stands for a library procedure. It has the parameters every caller
+' passes, finds the entry point (the runtime loads the library at the first call and reports error
+' 53 or 453), and hands each value over as the operating system expects it: a whole number or an
+' address in 64 bits, a Single or a Double as a floating value.
+Private Function EmitLibraryProcedure(ByRef Symbols() As DeclarationBinder.BoundSymbol, ByRef State As LLVMWriter.WriterState, ByRef Buffer() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByVal Symbol As Long) As Boolean
+    Dim Parameter As Long
+    Dim Template As Long
+    Dim TypeCode As Long
+    Dim Bits As Long
+    Dim Written As Boolean
+    On Error GoTo Failed
+    If Not LLVMFormat.TryFormat(State, Buffer, Token, Catalog, LLVMTemplates.ProcedureStart, Symbol, 0, 0, 0) Then Exit Function
+    If DeclarationBinder.IsInstanceMember(Symbols, Symbol) Then
+        If Not LLVMFormat.TryFormat(State, Buffer, Token, Catalog, LLVMTemplates.InstanceParameter, 0, 0, 0, 0) Then Exit Function
+    End If
+    Parameter = Symbols(Symbol - 1).FirstParameter
+    Do While Parameter <> 0
+        Template = LLVMTemplates.ReferenceParameter
+        If Symbols(Parameter - 1).PassingMode = SyntaxTokens.KwByVal Then Template = LLVMTemplates.ValueParameter
+        If Not LLVMFormat.TryFormat(State, Buffer, Token, Catalog, Template, Parameter, 0, 0, 0) Then Exit Function
+        Parameter = Symbols(Parameter - 1).NextParameter
+    Loop
+    If Not LLVMFormat.TryLine(State, Buffer, Token, Catalog, LLVMTemplates.ProcedureBody, 0, 0, 0, 0) Then Exit Function
+    If Not LLVMFormat.TryLine(State, Buffer, Token, Catalog, LLVMTemplates.LibraryFind, Symbol, 0, 0, 0) Then Exit Function
+    Parameter = Symbols(Symbol - 1).FirstParameter
+    Do While Parameter <> 0
+        If Symbols(Parameter - 1).PassingMode = SyntaxTokens.KwByVal Then
+            Template = 0
+            If Symbols(Parameter - 1).TypeCode = SyntaxTokens.KwDouble Then Template = LLVMTemplates.LibraryDoubleArgument
+            If Symbols(Parameter - 1).TypeCode = SyntaxTokens.KwSingle Then Template = LLVMTemplates.LibrarySingleArgument
+            If Template <> 0 Then
+                If Not LLVMFormat.TryLine(State, Buffer, Token, Catalog, Template, Parameter, 0, 0, 0) Then Exit Function
+            End If
+        End If
+        Parameter = Symbols(Parameter - 1).NextParameter
+    Loop
+    TypeCode = Symbols(Symbol - 1).TypeCode
+    Template = LLVMTemplates.LibraryCallInteger
+    If Symbols(Symbol - 1).Kind = SourceParser.SubNode Then Template = LLVMTemplates.LibraryCallNothing
+    If TypeCode = SyntaxTokens.KwDouble Then Template = LLVMTemplates.LibraryCallDouble
+    If TypeCode = SyntaxTokens.KwSingle Then Template = LLVMTemplates.LibraryCallSingle
+    If Not LLVMFormat.TryFormat(State, Buffer, Token, Catalog, Template, 0, 0, 0, 0) Then Exit Function
+    Parameter = Symbols(Symbol - 1).FirstParameter
+    Do While Parameter <> 0
+        If Written Then
+            If Not LLVMFormat.TryFormat(State, Buffer, Token, Catalog, LLVMTemplates.LibrarySeparator, 0, 0, 0, 0) Then Exit Function
+        End If
+        Written = True
+        Template = LLVMTemplates.LibraryReferenceValue
+        If Symbols(Parameter - 1).PassingMode = SyntaxTokens.KwByVal Then
+            Template = LLVMTemplates.LibraryIntegerValue
+            If Symbols(Parameter - 1).TypeCode = SyntaxTokens.KwDouble Then Template = LLVMTemplates.LibraryDoubleValue
+            If Symbols(Parameter - 1).TypeCode = SyntaxTokens.KwSingle Then Template = LLVMTemplates.LibrarySingleValue
+        End If
+        If Not LLVMFormat.TryFormat(State, Buffer, Token, Catalog, Template, Parameter, 0, 0, 0) Then Exit Function
+        Parameter = Symbols(Parameter - 1).NextParameter
+    Loop
+    If Not LLVMFormat.TryLine(State, Buffer, Token, Catalog, LLVMTemplates.CallEnd, 0, 0, 0, 0) Then Exit Function
+    ' The result is brought to the width of its type: what lies above it is not defined.
+    Bits = ConstantValues.IntegerWidth(TypeCode)
+    Template = LLVMTemplates.LibraryReturnSigned
+    If Symbols(Symbol - 1).Kind = SourceParser.SubNode Then Template = LLVMTemplates.LibraryReturnNothing
+    If TypeCode = SyntaxTokens.KwByte Then Template = LLVMTemplates.LibraryReturnByte
+    If TypeCode = SyntaxTokens.KwBoolean Then Template = LLVMTemplates.LibraryReturnBoolean
+    If TypeCode = SyntaxTokens.KwLongLong Then Template = LLVMTemplates.LibraryReturnLongLong
+    If TypeCode = SyntaxTokens.KwDouble Then Template = LLVMTemplates.LibraryReturnDouble
+    If TypeCode = SyntaxTokens.KwSingle Then Template = LLVMTemplates.LibraryReturnSingle
+    EmitLibraryProcedure = LLVMFormat.TryLine(State, Buffer, Token, Catalog, Template, Bits, 0, 0, 0)
+    Exit Function
+Failed:
+    State.Failed = True
+    State.Failure = 1
+    State.ErrorNumber = Err.Number
+End Function
+
+' Emits each procedure of a library (Declare) that is reached: the place where its entry point is
+' kept after the first call, its two names, and the procedure that callers call.
+Public Function TryEmitLibraries(ByRef Nodes() As SourceParser.SyntaxNode, ByRef Symbols() As DeclarationBinder.BoundSymbol, ByVal SymbolCount As Long, ByRef Expressions() As ExpressionBinder.BoundExpression, ByRef Plans() As NativePlanning.NativeSymbolPlan, ByRef Arena() As Byte, ByVal Used As Long, ByRef State As LLVMWriter.WriterState, ByRef Buffer() As Byte, ByVal Token As Long, ByRef Catalog() As Byte) As Boolean
+    Dim Index As Long
+    Dim Child As Long
+    On Error GoTo Failed
+    If State.Failed Then Exit Function
+    Do While Index < SymbolCount
+        If Plans(Index).IsReachable Then
+            If DeclarationBinder.IsLibraryProcedure(Nodes, Symbols, Index + 1) Then
+                If Not LLVMFormat.TryLine(State, Buffer, Token, Catalog, LLVMTemplates.LibraryEntrySlot, Index + 1, 0, 0, 0) Then Exit Function
+                Child = Nodes(Symbols(Index).DeclarationNode - 1).FirstChild
+                Do While Child <> 0
+                    If Nodes(Child - 1).Kind = SourceParser.LibraryNode Then
+                        If Not EmitLibraryName(Nodes, Expressions, Arena, Used, State, Buffer, Token, Catalog, Index + 1, Child) Then Exit Function
+                    End If
+                    Child = Nodes(Child - 1).NextSibling
+                Loop
+                If Not EmitLibraryProcedure(Symbols, State, Buffer, Token, Catalog, Index + 1) Then Exit Function
+            End If
+        End If
+        Index = Index + 1
+    Loop
+    TryEmitLibraries = True
     Exit Function
 Failed:
     State.Failed = True

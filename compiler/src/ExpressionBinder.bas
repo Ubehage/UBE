@@ -72,6 +72,7 @@ Private Const ElementTypeChanged As Long = 28
 Private Const PropertyWithoutValue As Long = 29
 Private Const PropertyMismatch As Long = 30
 Private Const InvalidPropertyUse As Long = 31
+Private Const PassedValueNotAllowed As Long = 32
 
 ' Reasons reported with DeclarationBinder.AmbiguousName: a name matches more than one declaration.
 Private Const AmbiguousReference As Long = 10
@@ -101,6 +102,8 @@ Private Const WithOperandNotObject As Long = 89
 Private Const OptionalVariant As Long = 90
 Private Const OptionalInThreadStart As Long = 91
 ' Reason 92 is reported by NativeEscapes: an Optional ByRef parameter is handed to a thread.
+Private Const LibraryValueType As Long = 93
+Private Const LibraryName As Long = 94
 
 ' Reasons reported with DeclarationBinder.InvalidArguments: a call or index has the wrong number or kind of arguments.
 Private Const IndexCountMismatch As Long = 10
@@ -916,6 +919,124 @@ Failed:
     Err.Raise Err.Number
 End Sub
 
+' Tells whether a value of this type can be handed to a procedure of a library, or come back from one.
+Private Function IsLibraryValue(ByVal TypeCode As Long) As Boolean
+    IsLibraryValue = TypeCode = SyntaxTokens.KwBoolean Or TypeCode = SyntaxTokens.KwByte Or TypeCode = SyntaxTokens.KwInteger Or TypeCode = SyntaxTokens.KwLong Or TypeCode = SyntaxTokens.KwLongLong Or TypeCode = SyntaxTokens.KwSingle Or TypeCode = SyntaxTokens.KwDouble
+End Function
+
+' Tells whether an argument follows the rules of a library procedure instead of the ordinary ones:
+' it is written "ByVal value", or its parameter is declared As Any.
+Private Function IsLibraryArgument(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByVal Argument As Long, ByVal Parameter As Long) As Boolean
+    On Error GoTo Failed
+    If N(Argument - 1).Kind = SourceParser.UnaryNode And N(Argument - 1).Value = SyntaxTokens.KwByVal Then IsLibraryArgument = True: Exit Function
+    If Parameter <> 0 Then IsLibraryArgument = A(Parameter - 1).TypeCode = SyntaxTokens.KwAny
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Binds an argument written "ByVal value", or one whose parameter is declared As Any.
+' "ByVal value" is allowed only where the parameter of a library procedure is ByRef, as in VB6: the
+' value is then handed over where the address would be (ArgumentMode 4). An argument for As Any is
+' passed by its address when it is a variable, and as a value of its own otherwise.
+Private Function BindLibraryArgument(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef P() As Byte, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef K() As Long, ByRef X() As Byte, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Argument As Long, ByVal Parameter As Long) As Boolean
+    Dim Value As Long
+    Dim Symbol As Long
+    Dim Allowed As Boolean
+    Dim Variable As Boolean
+    On Error GoTo Failed
+    If N(Argument - 1).Kind = SourceParser.UnaryNode Then
+        If Parameter <> 0 Then
+            If A(Parameter - 1).PassingMode = SyntaxTokens.KwByRef Then Allowed = DeclarationBinder.IsLibraryProcedure(N, A, A(Parameter - 1).ScopeSymbol)
+        End If
+        If Not Allowed Then BindLibraryArgument = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, PassedValueNotAllowed, Argument): Exit Function
+        Value = N(Argument - 1).FirstChild
+        If BindExpression(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Value, 0, SyntaxTokens.KwLongLong) = False Then Exit Function
+        If F(Value - 1).ArrayRank <> 0 Or Not IsLibraryValue(F(Value - 1).TypeCode) Then BindLibraryArgument = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, LibraryValueType, Value): Exit Function
+        If ConvertValue(N, M, A, F, X, S, D, Value, SyntaxTokens.KwLongLong) = False Then Exit Function
+        F(Argument - 1).TypeCode = SyntaxTokens.KwLongLong
+        F(Argument - 1).ConvertedType = SyntaxTokens.KwLongLong
+        F(Argument - 1).ArgumentMode = 4
+        BindLibraryArgument = True
+        Exit Function
+    End If
+    If BindExpression(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Argument, 0, 0) = False Then Exit Function
+    If F(Argument - 1).ArrayRank <> 0 Or Not IsLibraryValue(F(Argument - 1).TypeCode) Then BindLibraryArgument = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, LibraryValueType, Argument): Exit Function
+    If F(Argument - 1).Writable And Not PassedAsTemporary(N, Argument) Then
+        Variable = F(Argument - 1).AccessKind <> 0
+        Symbol = F(Argument - 1).SymbolIndex
+        If Not Variable And Symbol <> 0 Then Variable = A(Symbol - 1).Kind = SourceParser.VariableNode Or A(Symbol - 1).Kind = SourceParser.ParameterNode Or A(Symbol - 1).Kind = DeclarationBinder.ResultSymbol
+    End If
+    If Variable Then
+        F(Argument - 1).ArgumentMode = 2
+        F(Argument - 1).ConvertedType = F(Argument - 1).TypeCode
+    Else
+        F(Argument - 1).ArgumentMode = 3
+        If ConvertValue(N, M, A, F, X, S, D, Argument, F(Argument - 1).TypeCode) = False Then Exit Function
+    End If
+    BindLibraryArgument = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Checks a procedure of a library and keeps the two names the call needs: the library and the
+' procedure in it. Until text and Type values can be handed to a library, a parameter is a number
+' or As Any, and the result is a number.
+Private Function CheckLibraryProcedure(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef X() As Byte, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Symbol As Long) As Boolean
+    Dim Node As Long
+    Dim Child As Long
+    Dim Parameter As Long
+    Dim Start As Long
+    Dim Length As Long
+    Dim Index As Long
+    Dim Stored As Boolean
+    On Error GoTo Failed
+    If Not DeclarationBinder.IsLibraryProcedure(N, A, Symbol) Then CheckLibraryProcedure = True: Exit Function
+    Node = A(Symbol - 1).DeclarationNode
+    Child = N(Node - 1).FirstChild
+    Do While Child <> 0
+        If N(Child - 1).Kind = SourceParser.LibraryNode Then
+            If N(Child - 1).Value = SourceParser.LibraryOwnName Then
+                Start = T(N(Child - 1).NameToken).ByteStart
+                Length = T(N(Child - 1).NameToken).ByteLength
+                ' A name written in brackets is the text between them.
+                If Length > 2 And B(Start) = 91 Then Start = Start + 1: Length = Length - 2
+                Stored = ConstantText.TryAppendBytes(B, Start, Length, X, S.TextUsed, F(Child - 1).ConstantTextStart, F(Child - 1).ConstantTextLength)
+            Else
+                Stored = ConstantText.TryAppendLiteral(B, N(Child - 1).ByteStart, N(Child - 1).ByteLength, X, S.TextUsed, F(Child - 1).ConstantTextStart, F(Child - 1).ConstantTextLength)
+            End If
+            If Not Stored Then CheckLibraryProcedure = Reject(N, M, A, F, D, DeclarationBinder.OutOfStorage, WorkingStorage, Child): Exit Function
+            ' The names are handed to the operating system as they stand: plain characters only, and
+            ' no procedure given by its number ("#3").
+            Start = F(Child - 1).ConstantTextStart
+            Length = F(Child - 1).ConstantTextLength
+            If Length < 1 Or Length > 259 Then CheckLibraryProcedure = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, LibraryName, Child): Exit Function
+            If N(Child - 1).Value <> 0 And X(Start) = 35 Then CheckLibraryProcedure = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, LibraryName, Child): Exit Function
+            Index = 0
+            Do While Index < Length
+                If X(Start + Index) < 32 Or X(Start + Index) > 126 Then CheckLibraryProcedure = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, LibraryName, Child): Exit Function
+                Index = Index + 1
+            Loop
+        End If
+        Child = N(Child - 1).NextSibling
+    Loop
+    If A(Symbol - 1).Kind = SourceParser.FunctionNode Then
+        If A(Symbol - 1).ArrayRank <> 0 Or Not IsLibraryValue(A(Symbol - 1).TypeCode) Then CheckLibraryProcedure = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, LibraryValueType, Node): Exit Function
+    End If
+    Parameter = A(Symbol - 1).FirstParameter
+    Do While Parameter <> 0
+        Stored = IsLibraryValue(A(Parameter - 1).TypeCode)
+        If A(Parameter - 1).TypeCode = SyntaxTokens.KwAny Then Stored = A(Parameter - 1).PassingMode = SyntaxTokens.KwByRef
+        If A(Parameter - 1).ArrayRank <> 0 Or Not Stored Then CheckLibraryProcedure = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, LibraryValueType, A(Parameter - 1).DeclarationNode): Exit Function
+        Parameter = A(Parameter - 1).NextParameter
+    Loop
+    CheckLibraryProcedure = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' Binds the arguments of a call against the parameters of its procedure. An argument may be left
 ' out only where the parameter is Optional. A call without a procedure of its own (Parameter is zero)
 ' takes exactly Expected arguments.
@@ -946,8 +1067,12 @@ Private Function BindArguments(ByRef B() As Byte, ByRef T() As SourceScanner.Sou
             If (HasParameters And Parameter = 0) Or (Not HasParameters And Count > Expected) Then BindArguments = Reject(N, M, A, F, D, DeclarationBinder.InvalidArguments, ArgumentCountMismatch, Node): Exit Function
             Destination = SyntaxTokens.KwLong
             If Parameter <> 0 Then Destination = A(Parameter - 1).TypeCode
-            If BindExpression(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Argument, 0, Destination) = False Then Exit Function
-            If Not BindArgumentValue(N, M, A, F, X, S, D, Argument, Parameter, Destination, Role) Then Exit Function
+            If IsLibraryArgument(N, A, Argument, Parameter) Then
+                If Not BindLibraryArgument(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Argument, Parameter) Then Exit Function
+            Else
+                If BindExpression(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Argument, 0, Destination) = False Then Exit Function
+                If Not BindArgumentValue(N, M, A, F, X, S, D, Argument, Parameter, Destination, Role) Then Exit Function
+            End If
         End If
         NextCallPlace N, A, Place, Parameter, Argument
     Loop
@@ -1004,6 +1129,7 @@ Private Function BindCall(ByRef B() As Byte, ByRef T() As SourceScanner.SourceTo
         If Symbol = 0 Then BindCall = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, NotCallable, Node): Exit Function
         Kind = A(Symbol - 1).Kind
         If Kind <> SourceParser.SubNode And Kind <> SourceParser.FunctionNode Then BindCall = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, NotCallable, Node): Exit Function
+        If ThreadStart And DeclarationBinder.IsLibraryProcedure(N, A, Symbol) Then BindCall = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, InvalidThreadStartTarget, Node): Exit Function
         Expected = A(Symbol - 1).ParameterCount
         Parameter = A(Symbol - 1).FirstParameter
         SymbolValue A, F, S, Node, Symbol
@@ -2054,6 +2180,9 @@ Public Function TryBindExpressions(ByRef Bytes() As Byte, ByRef Tokens() As Sour
         End If
         If Symbols(Index).Kind = SourceParser.ParameterNode Then
             If Not CheckOptionalParameter(Nodes, Modules, Symbols, Candidate, Diagnostic, Index + 1) Then Exit Function
+        End If
+        If Symbols(Index).Kind = SourceParser.SubNode Or Symbols(Index).Kind = SourceParser.FunctionNode Then
+            If Not CheckLibraryProcedure(Bytes, Tokens, Nodes, Modules, Symbols, Candidate, CandidateText, State, Diagnostic, Index + 1) Then Exit Function
         End If
         If Symbols(Index).Kind = SourceParser.SubNode Then
             If Not CheckPropertyProcedure(Bytes, Tokens, Nodes, Modules, Counts, Symbols, Candidate, Buckets, Links, State, Diagnostic, Index + 1) Then Exit Function

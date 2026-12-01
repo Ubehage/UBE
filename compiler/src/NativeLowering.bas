@@ -1,7 +1,7 @@
 Attribute VB_Name = "NativeLowering"
 ' Owns freshly validated facts and streams complete native IR only into a caller-owned private stage.
-Private Const RuntimeLength As Long = 268898
-Private Const RuntimeByteSum As Long = 21863854
+Private Const RuntimeLength As Long = 269974
+Private Const RuntimeByteSum As Long = 21952849
 Private Intrinsic Function ResizeNumbers(ByRef Values() As Long, ByVal Count As Long, ByVal Preserve As Boolean) As Boolean
 Attribute ResizeNumbers.UBE_Primitive = "Array.TryResize"
 End Function
@@ -235,7 +235,8 @@ Public Function TryEmitRange(ByRef Nodes() As SourceParser.SyntaxNode, ByRef Sym
             If NativeThreads.TryEmitThunks(Nodes, Symbols, Expressions, Plans, Escapes, State, Buffer, Token, Catalog, Symbol) = False Then GoTo Rejected
         ElseIf Symbols(Symbol - 1).Kind = SourceParser.SubNode Or Symbols(Symbol - 1).Kind = SourceParser.FunctionNode Then
             Node = Symbols(Symbol - 1).DeclarationNode
-            If Roles(Node - 1) = 0 Then
+            ' An Intrinsic procedure and a procedure of a library have no body here: NativeIntrinsics writes them.
+            If Roles(Node - 1) = 0 And Nodes(Node - 1).Value <> SourceParser.LibraryProcedure Then
                 If NativeFrames.TryProcedureStart(Nodes, Symbols, Expressions, Layouts, Plans, Escapes, State, Buffer, Token, Catalog, Symbol, NodeCount, Body) = False Then GoTo Rejected
                 If NativeControl.TryEmitSequence(Nodes, Symbols, Expressions, Layouts, Plans, Pins, Escapes, State, Buffer, Token, Catalog, Seen, Nexts, Body, 0) = False Then GoTo Rejected
                 If NativeFrames.TryFailureDispatch(Nodes, Symbols, Expressions, Plans, Escapes, State, Buffer, Token, Catalog, Seen, Nexts) = False Then GoTo Rejected
@@ -315,6 +316,7 @@ Public Function TryEmit(ByRef Bytes() As Byte, ByRef Tokens() As SourceScanner.S
     If TryPrepare(Bytes, Tokens, Nodes, Modules, Counts, PackageName, IsExecutable, Symbols, SymbolCount, EntrySymbol, Expressions, TextArena, TextUsed, Layouts, Plans, Pins, Escapes, Roles, Summary, Diagnostic) = False Then GoTo Rejected
     If TryBegin(Symbols, SymbolCount, Layouts, Plans, Roles, Summary, Counts.NodeCount, Catalog, RuntimeText, Token, State, Buffer, Seen, Nexts) = False Then GoTo Rejected
     If Not NativeText.TryEmitLiterals(Expressions, Plans, Counts.NodeCount, TextArena, TextUsed, State, Buffer, Token, Catalog) Then GoTo Rejected
+    If Not NativeIntrinsics.TryEmitLibraries(Nodes, Symbols, SymbolCount, Expressions, Plans, TextArena, TextUsed, State.Text, Buffer, Token, Catalog) Then GoTo Rejected
     If TryEmitRange(Nodes, Symbols, SymbolCount, Expressions, Layouts, Plans, Pins, Escapes, Roles, Counts.NodeCount, Catalog, 1, SymbolCount, Token, State, Buffer, Seen, Nexts) = False Then GoTo Rejected
     If TryEndWithContext(IsExecutable, EntrySymbol, Modules(0).IsInIDE, Catalog, Token, State, Buffer) = False Then GoTo Rejected
     TryEmit = True

@@ -348,9 +348,36 @@ Public Const RebaseArray As Long = 345
 Public Const ResizeArrayStart As Long = 346
 Public Const ResizeArrayEnd As Long = 347
 Public Const ResizeManagedArrayEnd As Long = 348
-Public Const TemplateCount As Long = 348
-Public Const CatalogLength As Long = 53151
-Public Const CatalogByteSum As Long = 4256157
+Public Const PointerValue As Long = 349
+Public Const LibraryEntrySlot As Long = 350
+Public Const LibraryNameStart As Long = 351
+Public Const LibraryNameUnit As Long = 352
+Public Const LibraryNameEnd As Long = 353
+Public Const LibraryProcedureStart As Long = 354
+Public Const LibraryProcedureByte As Long = 355
+Public Const LibraryProcedureEnd As Long = 356
+Public Const LibraryFind As Long = 357
+Public Const LibraryDoubleArgument As Long = 358
+Public Const LibrarySingleArgument As Long = 359
+Public Const LibraryCallInteger As Long = 360
+Public Const LibraryCallDouble As Long = 361
+Public Const LibraryCallSingle As Long = 362
+Public Const LibraryCallNothing As Long = 363
+Public Const LibrarySeparator As Long = 364
+Public Const LibraryIntegerValue As Long = 365
+Public Const LibraryReferenceValue As Long = 366
+Public Const LibraryDoubleValue As Long = 367
+Public Const LibrarySingleValue As Long = 368
+Public Const LibraryReturnNothing As Long = 369
+Public Const LibraryReturnSigned As Long = 370
+Public Const LibraryReturnByte As Long = 371
+Public Const LibraryReturnBoolean As Long = 372
+Public Const LibraryReturnLongLong As Long = 373
+Public Const LibraryReturnDouble As Long = 374
+Public Const LibraryReturnSingle As Long = 375
+Public Const TemplateCount As Long = 375
+Public Const CatalogLength As Long = 54976
+Public Const CatalogByteSum As Long = 4399543
 
 ' Returns one exact span without changing caller outputs for an unknown identity.
 Public Function TrySpan(ByVal Id As Long, ByRef Start As Long, ByRef Count As Long) As Boolean
@@ -702,4 +729,31 @@ Public Function TrySpan(ByVal Id As Long, ByRef Start As Long, ByRef Count As Lo
     If Id = 346 Then Start = 53014: Count = 78: TrySpan = True: Exit Function
     If Id = 347 Then Start = 53092: Count = 20: TrySpan = True: Exit Function
     If Id = 348 Then Start = 53112: Count = 39: TrySpan = True: Exit Function
+    If Id = 349 Then Start = 53151: Count = 35: TrySpan = True: Exit Function
+    If Id = 350 Then Start = 53186: Count = 57: TrySpan = True: Exit Function
+    If Id = 351 Then Start = 53243: Count = 54: TrySpan = True: Exit Function
+    If Id = 352 Then Start = 53297: Count = 9: TrySpan = True: Exit Function
+    If Id = 353 Then Start = 53306: Count = 6: TrySpan = True: Exit Function
+    If Id = 354 Then Start = 53312: Count = 58: TrySpan = True: Exit Function
+    If Id = 355 Then Start = 53370: Count = 8: TrySpan = True: Exit Function
+    If Id = 356 Then Start = 53378: Count = 5: TrySpan = True: Exit Function
+    If Id = 357 Then Start = 53383: Count = 290: TrySpan = True: Exit Function
+    If Id = 358 Then Start = 53673: Count = 44: TrySpan = True: Exit Function
+    If Id = 359 Then Start = 53717: Count = 85: TrySpan = True: Exit Function
+    If Id = 360 Then Start = 53802: Count = 29: TrySpan = True: Exit Function
+    If Id = 361 Then Start = 53831: Count = 32: TrySpan = True: Exit Function
+    If Id = 362 Then Start = 53863: Count = 31: TrySpan = True: Exit Function
+    If Id = 363 Then Start = 53894: Count = 20: TrySpan = True: Exit Function
+    If Id = 364 Then Start = 53914: Count = 2: TrySpan = True: Exit Function
+    If Id = 365 Then Start = 53916: Count = 12: TrySpan = True: Exit Function
+    If Id = 366 Then Start = 53928: Count = 12: TrySpan = True: Exit Function
+    If Id = 367 Then Start = 53940: Count = 16: TrySpan = True: Exit Function
+    If Id = 368 Then Start = 53956: Count = 15: TrySpan = True: Exit Function
+    If Id = 369 Then Start = 53971: Count = 39: TrySpan = True: Exit Function
+    If Id = 370 Then Start = 54010: Count = 173: TrySpan = True: Exit Function
+    If Id = 371 Then Start = 54183: Count = 169: TrySpan = True: Exit Function
+    If Id = 372 Then Start = 54352: Count = 210: TrySpan = True: Exit Function
+    If Id = 373 Then Start = 54562: Count = 100: TrySpan = True: Exit Function
+    If Id = 374 Then Start = 54662: Count = 139: TrySpan = True: Exit Function
+    If Id = 375 Then Start = 54801: Count = 175: TrySpan = True: Exit Function
 End Function

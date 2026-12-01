@@ -179,7 +179,10 @@ where they disagree with this section.
   for an array of one dimension (2026-12-01,
   [tests/redim/README.md](tests/redim/README.md)), `Property` procedures
   and a `Function` read without parentheses (2026-12-01,
-  [tests/property/README.md](tests/property/README.md)). `ParamArray`,
+  [tests/property/README.md](tests/property/README.md)), `Declare` for
+  numbers, `As Any` and `ByVal` at the call site (2026-12-01,
+  [tests/declare/README.md](tests/declare/README.md); `String` and `Type`
+  arguments are the two steps that remain). `ParamArray`,
   `Optional` on a `Variant` and `IsMissing` need `Variant` in full and are
   moved to "VB6 values".
 - [ ] **VB6 values**: `Date` as a day count, `Currency`, `Variant` in full,
@@ -204,7 +207,12 @@ where they disagree with this section.
   `On Error GoTo 0` do not clear `Err` as they do in VB6. Found with
   `Property` on 2026-12-01: a `Property Get` or `Function` without a type is
   refused (8/2/8; VB6 returns a `Variant`), and `Static` before a procedure is
-  not accepted.
+  not accepted. Found with `Declare` on 2026-12-01: `LongPtr` is not a type
+  yet; `Err.LastDllError`, `AddressOf`, `VarPtr` and `StrPtr` do not exist;
+  the elements of an array and the fields of a `Type` take eight bytes each,
+  so an array of `Long` cannot be handed to a library as a packed buffer; and
+  the compiler does not refuse a declaration that follows a procedure, as VB6
+  does.
 - [ ] **VB6 strings.** A `String` that can be changed in place (`Mid(...) =`)
   and that VB6 code can measure and index as VB6 does. Needs a design note
   first, because the runtime stores text as UTF-8 today.
@@ -237,6 +245,13 @@ Carried over from the clean-up, to finish alongside:
   `Reject`. The survey is in `RECORDS.md`, in the paused clean-up notes.
 - [ ] The three gates that fail from unfinished earlier work
   (`debug-capability`, `concurrent-compilation`, `support-install-check`).
+- [ ] `compiler/tests/ide-context/loading-check.ps1` fails now and then: the
+  optimized program returns 4, which is its check of two threads parsing at
+  the same time (`ParallelRequests` in `loading-probe.bas`). Found on
+  2026-12-01 during the `Declare` verification; it also happens with the
+  sources and compiler of commit 3bac781 (1 run of the first 5), so it is
+  older than `Declare`. Either the test's waiting or the thread safety of
+  parsing is at fault; the cause is not known yet.
 
 Paused earlier work. Notes are in `RECORDS.md`, section "Unfinished work moved
 from compiler/Progress.md on 2026-11-30":

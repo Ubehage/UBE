@@ -98,7 +98,8 @@ The source parity command passed after generation. This verifies textual parity,
 not native execution or qualification of a new emitter; the native lowering
 acceptance gates must establish that separately.
 
-The current runtime is 95,098 bytes with byte sum 7,669,073; the 133-template
-catalog is 22,016 bytes with byte sum 1,727,128. Run runtime-text.ps1,
+On 2026-12-01 the runtime is 269,974 bytes with byte sum 21,952,849; the
+375-template catalog is 54,976 bytes with byte sum 4,399,543. Run runtime-text.ps1,
 llvm-templates.ps1 and native-imports.ps1 without -Write to verify source parity.
-The import definition contains exactly 41 reviewed Kernel32 imports.
+The import definition contains exactly 50 reviewed Kernel32 imports;
+`LoadLibraryW` and `GetProcAddress` were added for `Declare`.

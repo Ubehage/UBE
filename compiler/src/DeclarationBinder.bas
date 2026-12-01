@@ -317,7 +317,18 @@ Public Function PropertyAccessor(ByRef N() As SourceParser.SyntaxNode, ByRef A()
     On Error GoTo Failed
     If Symbol < 1 Then Exit Function
     If A(Symbol - 1).Kind <> SourceParser.SubNode And A(Symbol - 1).Kind <> SourceParser.FunctionNode Then Exit Function
-    PropertyAccessor = N(A(Symbol - 1).DeclarationNode - 1).Value
+    If N(A(Symbol - 1).DeclarationNode - 1).Value <> SourceParser.LibraryProcedure Then PropertyAccessor = N(A(Symbol - 1).DeclarationNode - 1).Value
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Tells whether a symbol is a procedure of a library, written with Declare.
+Public Function IsLibraryProcedure(ByRef N() As SourceParser.SyntaxNode, ByRef A() As BoundSymbol, ByVal Symbol As Long) As Boolean
+    On Error GoTo Failed
+    If Symbol < 1 Then Exit Function
+    If A(Symbol - 1).Kind <> SourceParser.SubNode And A(Symbol - 1).Kind <> SourceParser.FunctionNode Then Exit Function
+    IsLibraryProcedure = N(A(Symbol - 1).DeclarationNode - 1).Value = SourceParser.LibraryProcedure
     Exit Function
 Failed:
     Err.Raise Err.Number
@@ -721,6 +732,9 @@ Private Function ResolveSignatures(ByRef B() As Byte, ByRef T() As SourceScanner
                     If N(Node - 1).TypeLastToken <> First Then ResolveSignatures = Reject(T, N, D, InvalidUse, InvalidDeclaredType, A(Index).ModuleIndex, Node): Exit Function
                 End If
                 A(Index).TypeCode = Code
+            ElseIf Code = SyntaxTokens.KwAny Then
+                ' The parser accepts Any only for a parameter of a library procedure.
+                A(Index).TypeCode = Code
             ElseIf (Kind = SourceParser.ConstantNode Or A(Index).Region = HeldValueRegion) And First < 0 Then
                 ' A constant written without a type has no type until its value is bound.
                 ' Neither has the variable that holds the tested value of a Select Case or the object of a With.
@@ -778,7 +792,7 @@ Private Function SelectEntry(ByRef B() As Byte, ByRef T() As SourceScanner.Sourc
         If (Kind = SourceParser.SubNode Or Kind = SourceParser.FunctionNode) And A(Index).LookupDomain = 0 And Not IsInstanceMember(A, Index + 1) Then
             If IsMain(B, T, C.TokenCount, A(Index).NameToken) Then
                 Node = A(Index).DeclarationNode
-                If N(Node - 1).IsIntrinsic Then SelectEntry = Reject(T, N, D, InvalidUse, IntrinsicEntry, A(Index).ModuleIndex, Node): Exit Function
+                If N(Node - 1).IsIntrinsic Or N(Node - 1).Value = SourceParser.LibraryProcedure Then SelectEntry = Reject(T, N, D, InvalidUse, IntrinsicEntry, A(Index).ModuleIndex, Node): Exit Function
                 If A(Index).ParameterCount <> 0 Then SelectEntry = Reject(T, N, D, InvalidEntry, EntrySignature, A(Index).ModuleIndex, Node): Exit Function
                 If Kind = SourceParser.FunctionNode Then
                     If A(Index).TypeCode <> SyntaxTokens.KwLong Or A(Index).ArrayRank <> 0 Then SelectEntry = Reject(T, N, D, InvalidEntry, EntrySignature, A(Index).ModuleIndex, Node): Exit Function

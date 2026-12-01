@@ -47,6 +47,7 @@ Public Const OmittedNode As Long = 39
 Public Const ResizeNode As Long = 40
 ' Erase of one array. Its child is the name of the array.
 Public Const EraseNode As Long = 41
+Public Const LibraryNode As Long = 42
 
 ' Value of a ResizeNode written with Preserve.
 Public Const KeepsElements As Long = 1
@@ -85,6 +86,12 @@ Public Const StoresDefault As Long = 2
 Public Const PropertyGet As Long = 1
 Public Const PropertyLet As Long = 2
 Public Const PropertySet As Long = 3
+' Value of the node of a procedure of a library, written with Declare.
+Public Const LibraryProcedure As Long = 4
+' Value of a LibraryNode: the text after Lib (zero), the text after Alias, or the name token of the
+' procedure where no Alias is written.
+Public Const LibraryAlias As Long = 1
+Public Const LibraryOwnName As Long = 2
 
 ' Diagnostic codes and reasons. Each code is followed by the reasons it is reported with.
 ' The numbers are part of the compiler's output and tests assert them; do not renumber them.
@@ -114,6 +121,8 @@ Private Const UnterminatedEnum As Long = 47
 Private Const EmptyEnum As Long = 48
 Private Const RequiredAfterOptional As Long = 49
 Private Const ExpectedPropertyKind As Long = 51
+Private Const ExpectedLibrary As Long = 52
+Private Const ExpectedLibraryProcedure As Long = 53
 
 ' Code: the source uses a form the compiler does not support.
 Private Const UnsupportedSyntax As Long = 3
@@ -124,6 +133,7 @@ Private Const DottedTypeName As Long = 40
 Private Const InvalidClassMember As Long = 42
 Private Const CurrencyType As Long = 45
 Private Const ParameterArray As Long = 50
+Private Const OptionalInLibrary As Long = 54
 
 ' Code: a size or nesting limit was exceeded.
 Private Const SyntaxLimit As Long = 4
@@ -502,6 +512,9 @@ Private Function ReadTypeName(ByRef B() As Byte, ByRef T() As SourceScanner.Sour
     Code = CodeAt(B, T, S, 0)
     If Code = SyntaxTokens.KwBoolean Or Code = SyntaxTokens.KwByte Or Code = SyntaxTokens.KwInteger Or Code = SyntaxTokens.KwLong Or Code = SyntaxTokens.KwLongLong Or Code = SyntaxTokens.KwSingle Or Code = SyntaxTokens.KwDouble Or Code = SyntaxTokens.KwString Or Code = SyntaxTokens.KwVariant Or Code = SyntaxTokens.KwObject Then
         S.Position = S.Position + 1
+    ElseIf Code = SyntaxTokens.KwAny And S.ProcedureKind = SyntaxTokens.KwDeclare And N(Node - 1).Kind = ParameterNode Then
+        ' Any is a type only for a parameter of a library procedure, as in VB6.
+        S.Position = S.Position + 1
     Else
         NameIndex = ReadName(B, T, S, D, False)
         If NameIndex < 0 Then Exit Function
@@ -599,12 +612,35 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' Parses an argument written "ByVal value": the value itself is passed where the parameter of a library
+' procedure is ByRef. It is kept as a UnaryNode whose operator is ByVal.
+Private Function ParsePassedValue(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic) As Long
+    Dim Node As Long
+    Dim Value As Long
+    On Error GoTo Failed
+    Node = NewNode(T, N, S, D, UnaryNode, S.Position)
+    If Node = 0 Then Exit Function
+    N(Node - 1).Value = SyntaxTokens.KwByVal
+    S.Position = S.Position + 1
+    If RequireSpace(T, S, D) = False Then Exit Function
+    Value = ParseExpression(B, T, N, S, D, 1)
+    If Value = 0 Then Exit Function
+    AddChild N, Node, Value
+    FinishNode T, N, S, Node
+    ParsePassedValue = Node
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' Parses one argument of a call. Where a comma stands instead of a value the argument is left out,
 ' and an OmittedNode keeps its place.
 Private Function ParseArgument(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic) As Long
     On Error GoTo Failed
     If CodeAt(B, T, S, 0) = SyntaxTokens.SymComma Then
         ParseArgument = NewNode(T, N, S, D, OmittedNode, S.Position)
+    ElseIf CodeAt(B, T, S, 0) = SyntaxTokens.KwByVal Then
+        ParseArgument = ParsePassedValue(B, T, N, S, D)
     Else
         ParseArgument = ParseExpression(B, T, N, S, D, 1)
     End If
@@ -1994,6 +2030,7 @@ Private Function ParseParameters(ByRef B() As Byte, ByRef T() As SourceScanner.S
                     If RequireSpace(T, S, D) = False Then Exit Function
                 End If
             End If
+            If IsOptional And S.ProcedureKind = SyntaxTokens.KwDeclare Then Reject T, S, D, UnsupportedSyntax, OptionalInLibrary: Exit Function
             If ValueSeen Then Reject T, S, D, MalformedSyntax, RequiredAfterOptional: Exit Function
             If AnyOptional And Not IsOptional Then
                 ' The last parameter of a Property Let or Property Set takes the assigned value; it follows any Optional ones.
@@ -2138,6 +2175,84 @@ Private Function ParseProcedure(ByRef B() As Byte, ByRef T() As SourceScanner.So
     AddChild N, Parent, Node
     S.ProcedureKind = 0
     ParseProcedure = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Parses "Declare Sub|Function Name Lib "library" [Alias "name"] [(parameters)] [As type]", a procedure
+' of a library. It is kept as a Sub or Function whose value is LibraryProcedure and whose body is empty.
+' Its first two children are LibraryNodes: the text of the library, then the name of the procedure in
+' it, which is the Alias text (LibraryAlias) or the declared name (LibraryOwnName).
+Private Function ParseDeclare(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Parent As Long, ByVal Visibility As Long) As Boolean
+    Dim Start As Long
+    Dim NameIndex As Long
+    Dim Kind As Long
+    Dim Node As Long
+    Dim Library As Long
+    Dim Body As Long
+    Dim Code As Long
+    Dim HasTypeCharacter As Boolean
+    On Error GoTo Failed
+    Start = S.Position
+    S.Position = S.Position + 1
+    If RequireSpace(T, S, D) = False Then Exit Function
+    Code = CodeAt(B, T, S, 0)
+    If Code <> SyntaxTokens.KwSub And Code <> SyntaxTokens.KwFunction Then ParseDeclare = Reject(T, S, D, MalformedSyntax, ExpectedLibraryProcedure): Exit Function
+    Kind = SubNode
+    If Code = SyntaxTokens.KwFunction Then Kind = FunctionNode
+    S.ProcedureKind = SyntaxTokens.KwDeclare
+    S.Position = S.Position + 1
+    If RequireSpace(T, S, D) = False Then Exit Function
+    NameIndex = ReadName(B, T, S, D, False)
+    If NameIndex < 0 Then Exit Function
+    Node = NewNode(T, N, S, D, Kind, Start)
+    If Node = 0 Then Exit Function
+    N(Node - 1).NameToken = NameIndex
+    N(Node - 1).Modifier = Visibility
+    N(Node - 1).Value = LibraryProcedure
+    If Kind = FunctionNode Then
+        If Not ReadTypeCharacter(B, T, N, S, D, Node, HasTypeCharacter) Then Exit Function
+    End If
+    If CodeAt(B, T, S, 0) <> SyntaxTokens.KwLib Then ParseDeclare = Reject(T, S, D, MalformedSyntax, ExpectedLibrary): Exit Function
+    S.Position = S.Position + 1
+    If KindAt(T, S, 0) <> SourceScanner.StringToken Then ParseDeclare = Reject(T, S, D, MalformedSyntax, ExpectedLibrary): Exit Function
+    Library = NewNode(T, N, S, D, LibraryNode, S.Position)
+    If Library = 0 Then Exit Function
+    S.Position = S.Position + 1
+    FinishNode T, N, S, Library
+    AddChild N, Node, Library
+    If CodeAt(B, T, S, 0) = SyntaxTokens.KwAlias Then
+        S.Position = S.Position + 1
+        If KindAt(T, S, 0) <> SourceScanner.StringToken Then ParseDeclare = Reject(T, S, D, MalformedSyntax, ExpectedLibrary): Exit Function
+        Library = NewNode(T, N, S, D, LibraryNode, S.Position)
+        If Library = 0 Then Exit Function
+        N(Library - 1).Value = LibraryAlias
+        S.Position = S.Position + 1
+    Else
+        ' A node ends at the last token read, so this one begins at the name it stands for.
+        Library = NewNode(T, N, S, D, LibraryNode, NameIndex)
+        If Library = 0 Then Exit Function
+        N(Library - 1).Value = LibraryOwnName
+        N(Library - 1).NameToken = NameIndex
+    End If
+    FinishNode T, N, S, Library
+    AddChild N, Node, Library
+    If CodeAt(B, T, S, 0) = SyntaxTokens.SymOpen Then
+        If ParseParameters(B, T, N, S, D, Node) = False Then Exit Function
+    End If
+    If Kind = FunctionNode Then
+        If Not ReadDeclaredType(B, T, N, S, D, Node, HasTypeCharacter) Then Exit Function
+    End If
+    Body = NewNode(T, N, S, D, BodyNode, S.Position)
+    If Body = 0 Then Exit Function
+    FinishNode T, N, S, Body
+    AddChild N, Node, Body
+    FinishNode T, N, S, Node
+    If EndLine(T, S, D) = False Then Exit Function
+    AddChild N, Parent, Node
+    S.ProcedureKind = 0
+    ParseDeclare = True
     Exit Function
 Failed:
     Err.Raise Err.Number
@@ -2392,7 +2507,10 @@ Private Function ParseModule(ByRef B() As Byte, ByRef T() As SourceScanner.Sourc
             Code = CodeAt(B, T, S, 0)
             If N(Root - 1).Kind = ClassNode Then
                 If Visibility = SyntaxTokens.KwGlobal Then ParseModule = Reject(T, S, D, UnsupportedSyntax, InvalidClassMember): Exit Function
-                If Code <> SyntaxTokens.KwSub And Code <> SyntaxTokens.KwFunction And Code <> SyntaxTokens.KwProperty And Code <> SyntaxTokens.KwDim Then
+                ' A Declare of a class must be Private, as in VB6.
+                If Code = SyntaxTokens.KwDeclare Then
+                    If Visibility <> SyntaxTokens.KwPrivate Then ParseModule = Reject(T, S, D, UnsupportedSyntax, InvalidClassMember): Exit Function
+                ElseIf Code <> SyntaxTokens.KwSub And Code <> SyntaxTokens.KwFunction And Code <> SyntaxTokens.KwProperty And Code <> SyntaxTokens.KwDim Then
                     If Visibility = 0 Or Not SyntaxTokens.IsIdentifierToken(B, T, S.Position, S.TokenCount, False) Then ParseModule = Reject(T, S, D, UnsupportedSyntax, InvalidClassMember): Exit Function
                 End If
             End If
@@ -2404,6 +2522,8 @@ Private Function ParseModule(ByRef B() As Byte, ByRef T() As SourceScanner.Sourc
                 If ParseProcedure(B, T, N, S, D, Root, Visibility, True) = False Then Exit Function
             ElseIf Code = SyntaxTokens.KwSub Or Code = SyntaxTokens.KwFunction Or Code = SyntaxTokens.KwProperty Then
                 If ParseProcedure(B, T, N, S, D, Root, Visibility, False) = False Then Exit Function
+            ElseIf Code = SyntaxTokens.KwDeclare Then
+                If ParseDeclare(B, T, N, S, D, Root, Visibility) = False Then Exit Function
             ElseIf Code = SyntaxTokens.KwType Then
                 If ParseRecord(B, T, N, S, D, Root, Visibility) = False Then Exit Function
             ElseIf Code = SyntaxTokens.KwEnum Then
