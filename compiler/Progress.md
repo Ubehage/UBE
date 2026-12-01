@@ -38,24 +38,34 @@ statements. Take one statement at a time, each with its own gate and commit.
 |---|---|
 | `Select Case` | Done 2026-12-01; record `tests/select-case/README.md` |
 | `With` | Done 2026-12-01 for an object of a known class; record `tests/with/README.md` |
-| `Enum` | Next. Design below |
-| `Optional` and `ParamArray`, `ReDim` and `Erase`, `Property` procedures, `Declare` with `ByVal` at the call site, `GoSub`/`Return`, `On … GoTo`, the numbered-file statements | Not started, in this order |
+| `Enum` | Done 2026-12-01 in a standard module; record `tests/enum/README.md` |
+| `Optional` and `ParamArray` | Next. Design below |
+| `ReDim` and `Erase`, `Property` procedures, `Declare` with `ByVal` at the call site, `GoSub`/`Return`, `On … GoTo`, the numbered-file statements | Not started, in this order |
 
-Design chosen for `Enum` (not yet written; probe VB6 where in doubt):
-- Parser: a new node kind `EnumNode` after the last existing kind (raise the
-  bound `ProjectSyntax` validates), followed by one module-level `ConstantNode`
-  per member whose `.Value` is the node offset back to its `EnumNode`. Bare
-  member names and lookup from other modules then work as for any constant.
-- `DeclarationBinder.CollectTop`: the enum is a module symbol in the value
-  region, `Public` unless declared `Private`, as a `Type` is.
-- `ResolveSignatures`: a member has type `Long`; a declared type that names an
-  enum is `Long` (`ResolveTypeNode` must accept an `EnumNode`).
-- `ExpressionBinder.EvaluateConstant`: a member without a value is the member
-  before it plus 1, or 0 for the first; refuse overflow.
-- `ResolveMemberValue`: `Colour.Red` finds the member in the enum's module and
-  checks that it belongs to that enum.
-- Check `AggregateLayout` and the handling of `New` for places that assume a
-  type name is a `Type` or a class.
+Design chosen for `Optional` (not yet written; probe VB6 where in doubt):
+- The procedure fills in its own defaults. A procedure with optional
+  parameters receives one hidden value that says which arguments were given;
+  its entry code stores the default into each parameter that was not. A caller
+  passes zero or null for an argument it leaves out. A default must not be
+  emitted at the call site: the storage of a node (`%temp.{Node}`,
+  `%text{Node}`, text literals) exists only in the procedure the node belongs
+  to, so a `String` or `ByRef` default of the callee has none in the caller.
+  The hidden value is also what `IsMissing` needs.
+- Places that assume an exact argument count or that a parameter's first child
+  is its array shape: `SourceParser.ParseParameters` (refuses `Optional` and
+  `ParamArray` through `ReadName`, 3/4) and `ParsePrimary` (an empty argument,
+  2/11); `ExpressionBinder.BindCall` (`Count = Expected`, 10/11) and
+  `BindArgumentValue`; `NativeExpressions.TryPrepareArguments` and `EmitCall`;
+  `NativeFrames.TryProcedureStart` and `EmitFrame`; `NativeThreads` (`EmitStart`,
+  `TryEmitThunk`, `EmitCaptureLayout`, `DropCaptures`), whose thunk must pass
+  the hidden value too; `NativeEscapes.BuildEdges`; `NativePlanning`;
+  `PrimitiveRoles.MatchesSignature`, `ManagedSupport.ValidSignature` and
+  `DeclarationBinder.SelectEntry`; `DeclarationFacts` and `AggregateLayout`.
+
+Left open by `Enum`: an `Enum` in a class module (refused as a constant in a
+class module is, 8/3/42); two `Enum`s of one module with a member of the same
+name (0/1/1; members are constants of the module); a constant whose value uses
+a member from another module (an older limit of constants).
 
 Left open by `Select Case`: a `Variant` tested value is not tested (waits for
 "VB6 values"); an object tested value needs default properties (same item).
@@ -81,7 +91,9 @@ Things the previous items taught, needed for this one:
   (`DeclarationBinder.HeldValueRegion`). The type of such a variable is found
   when expressions are bound and re-applied by `ExpressionBinder.ApplyValueTypes`.
 - The compiler's own source and UBECore must not use a statement the seed lacks
-  (`Select Case` and `With` now among them).
+  (`Select Case`, `With` and `Enum` now among them).
+- `Open`, `Name` and `Shared` are reserved words; a test program that uses one
+  as a name is refused with 8/3/4.
 - A changed parameter list of a `Public` procedure is caught first by the seed
   build; `build-compiler.ps1` shows the message.
 - A support source in `std-lib/src` that changes must be followed by

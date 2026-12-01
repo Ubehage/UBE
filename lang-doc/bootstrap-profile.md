@@ -387,6 +387,17 @@ on an `Object` or on a `Variant` is rejected (0/8/88); on any other value
 (0/3/89). The seed does not accept `With`. Record:
 [`compiler/tests/with/README.md`](../compiler/tests/with/README.md).
 
+The UBE-written compiler accepts `Enum`, `Public Enum` and `Private Enum` at
+the top of a standard module. A member is a `Long` constant of the module; one
+without a value is 0 when it is the first and otherwise the member before it
+plus 1, and the member after 2147483647 is -2147483648, as observed in VB6. A
+member is named bare, as `Colour.Red`, as `Module.Red` or as
+`Module.Colour.Red`. A declared type that names an `Enum` is a `Long`. Not yet
+accepted: an `Enum` in a class module (8/3/42), two `Enum`s of one module with
+a member of the same name (0/1/1), and a constant whose value uses a member
+from another module. The seed does not accept `Enum`. Record:
+[`compiler/tests/enum/README.md`](../compiler/tests/enum/README.md).
+
 The emitter rejects lifecycle hooks, explicit
 Raise in the executable root Main. (Cross-module initializer cycles can no
 longer arise: variable declarations have no values since 2026-12-01.)

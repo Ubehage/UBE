@@ -507,11 +507,25 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' Tells whether a symbol is a member of the given Enum.
+Private Function IsEnumMember(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByVal Member As Long, ByVal EnumSymbol As Long) As Boolean
+    Dim Node As Long
+    On Error GoTo Failed
+    If A(Member - 1).Kind <> SourceParser.ConstantNode Then Exit Function
+    Node = A(Member - 1).DeclarationNode
+    If N(Node - 1).Value = 0 Then Exit Function
+    IsEnumMember = Node - N(Node - 1).Value = A(EnumSymbol - 1).DeclarationNode
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' Selects a checked member after its receiver has been bound.
 Private Function ResolveMemberValue(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long, ByVal Receiver As Long) As Boolean
     Dim Symbol As Long
     Dim Selected As Long
     Dim Role As Long
+    Dim Scope As Long
     Dim Field As Boolean
     On Error GoTo Failed
     Symbol = F(Receiver - 1).SymbolIndex
@@ -535,8 +549,14 @@ Private Function ResolveMemberValue(ByRef B() As Byte, ByRef T() As SourceScanne
             Field = True
             Selected = DeclarationBinder.FindSymbol(B, T, C.TokenCount, A, H, L, S.Lookup, F(Receiver - 1).TypeSymbol, DeclarationBinder.ValueRegion, N(Node - 1).NameToken, M(A(F(Receiver - 1).TypeSymbol - 1).ModuleIndex).LookupDomain)
         ElseIf Symbol <> 0 Then
-            If A(Symbol - 1).Kind <> SourceParser.ModuleNode Then ResolveMemberValue = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, InvalidMemberReceiver, Node): Exit Function
-            Selected = DeclarationBinder.FindSymbol(B, T, C.TokenCount, A, H, L, S.Lookup, Symbol, DeclarationBinder.ValueRegion, N(Node - 1).NameToken, M(A(Symbol - 1).ModuleIndex).LookupDomain)
+            If A(Symbol - 1).Kind <> SourceParser.ModuleNode And A(Symbol - 1).Kind <> SourceParser.EnumNode Then ResolveMemberValue = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, InvalidMemberReceiver, Node): Exit Function
+            ' The members of an Enum are constants of the Enum's module.
+            Scope = Symbol
+            If A(Symbol - 1).Kind = SourceParser.EnumNode Then Scope = A(Symbol - 1).ScopeSymbol
+            Selected = DeclarationBinder.FindSymbol(B, T, C.TokenCount, A, H, L, S.Lookup, Scope, DeclarationBinder.ValueRegion, N(Node - 1).NameToken, M(A(Symbol - 1).ModuleIndex).LookupDomain)
+            If Selected <> 0 And Scope <> Symbol Then
+                If Not IsEnumMember(N, A, Selected, Symbol) Then Selected = 0
+            End If
         Else
             ResolveMemberValue = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, InvalidMemberReceiver, Node): Exit Function
         End If
@@ -837,6 +857,36 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' Gives an Enum member written without a value its value: zero for the first member of its Enum,
+' otherwise one more than the member before it. As in VB6, the member after 2147483647 is -2147483648.
+' The member before it is the symbol before it, because the members of an Enum are declared in a row.
+Private Function FollowEnumMember(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef P() As Byte, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef K() As Long, ByRef X() As Byte, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Symbol As Long) As Boolean
+    Dim Node As Long
+    Dim Previous As Long
+    Dim Value As LongLong
+    On Error GoTo Failed
+    Node = A(Symbol - 1).DeclarationNode
+    If N(Node - 1).Value = 0 Or Symbol < 2 Then FollowEnumMember = Reject(N, M, A, F, D, DeclarationBinder.InvalidConstant, InitializerNotConstant, Node): Exit Function
+    Previous = A(Symbol - 2).DeclarationNode
+    If Previous <> Node - N(Node - 1).Value Then
+        If A(Symbol - 2).Kind <> SourceParser.ConstantNode Or N(Previous - 1).Value = 0 Or Previous - N(Previous - 1).Value <> Node - N(Node - 1).Value Then FollowEnumMember = Reject(N, M, A, F, D, DeclarationBinder.InvalidConstant, InitializerNotConstant, Node): Exit Function
+        If Not EvaluateConstant(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Symbol - 1) Then Exit Function
+        Value = F(Previous - 1).ConstantValue
+        If Value = 2147483647 Then
+            Value = -2147483647
+            Value = Value - 1
+        Else
+            Value = Value + 1
+        End If
+    End If
+    F(Node - 1).ConstantKnown = True
+    F(Node - 1).ConstantValue = Value
+    FollowEnumMember = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' Evaluates a required constant once using its declared destination type.
 Private Function EvaluateConstant(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef P() As Byte, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef K() As Long, ByRef X() As Byte, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Symbol As Long) As Boolean
     Dim Node As Long
@@ -851,7 +901,13 @@ Private Function EvaluateConstant(ByRef B() As Byte, ByRef T() As SourceScanner.
     If K(Symbol - 1) = 1 Then EvaluateConstant = Reject(N, M, A, F, D, DeclarationBinder.InvalidConstant, CircularConstant, Node): Exit Function
     K(Symbol - 1) = 1
     Initializer = N(Node - 1).FirstChild
-    If Initializer = 0 Then EvaluateConstant = Reject(N, M, A, F, D, DeclarationBinder.InvalidConstant, InitializerNotConstant, Node): Exit Function
+    If Initializer = 0 Then
+        If Not FollowEnumMember(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Symbol) Then Exit Function
+        K(Symbol - 1) = 2
+        S.Depth = S.Depth - 1
+        EvaluateConstant = True
+        Exit Function
+    End If
     If BindExpression(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Initializer, Symbol, A(Symbol - 1).TypeCode) = False Then Exit Function
     If F(Initializer - 1).ConstantKnown = False Then EvaluateConstant = Reject(N, M, A, F, D, DeclarationBinder.InvalidConstant, InitializerNotConstant, Node): Exit Function
     If A(Symbol - 1).TypeCode = 0 Then

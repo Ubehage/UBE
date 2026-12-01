@@ -172,7 +172,8 @@ where they disagree with this section.
   `On … GoTo`, the numbered-file statements. Done so far: `Select Case`
   (2026-12-01, [tests/select-case/README.md](tests/select-case/README.md)),
   `With` on an object of a known class (2026-12-01,
-  [tests/with/README.md](tests/with/README.md)).
+  [tests/with/README.md](tests/with/README.md)), `Enum` in a standard module
+  (2026-12-01, [tests/enum/README.md](tests/enum/README.md)).
 - [ ] **VB6 values**: `Date` as a day count, `Currency`, `Variant` in full,
   fixed-length `String`, default properties, late binding on `Object`, VB6's
   implicit conversions and arithmetic result types. Also: the type of a
@@ -180,7 +181,8 @@ where they disagree with this section.
   `Long` in the compiler today), declarations without a type (`Dim x` is a
   `Variant`), the `@` type character, type characters on the members of a
   `Type` declaration, and whether VB6 accepts `Name` and similar statement
-  words as ordinary names.
+  words as ordinary names. Found on 2026-12-01: a hexadecimal literal
+  (`&HFF`) is refused (0/8/20) and `UBound` is not known (0/2/10).
 - [ ] **VB6 strings.** A `String` that can be changed in place (`Mid(...) =`)
   and that VB6 code can measure and index as VB6 does. Needs a design note
   first, because the runtime stores text as UTF-8 today.

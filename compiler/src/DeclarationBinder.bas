@@ -368,7 +368,7 @@ Private Function AddDeclaration(ByRef B() As Byte, ByRef T() As SourceScanner.So
                 Item.Visibility = SyntaxTokens.KwPublic
             ElseIf Item.Visibility = 0 Then
                 Item.Visibility = SyntaxTokens.KwPrivate
-                If Kind = SourceParser.TypeNode Or Kind = SourceParser.FunctionNode Or Kind = SourceParser.SubNode Then Item.Visibility = SyntaxTokens.KwPublic
+                If Kind = SourceParser.TypeNode Or Kind = SourceParser.EnumNode Or Kind = SourceParser.FunctionNode Or Kind = SourceParser.SubNode Then Item.Visibility = SyntaxTokens.KwPublic
             End If
         Else
             Item.Visibility = 0
@@ -425,7 +425,7 @@ Private Function CollectTop(ByRef B() As Byte, ByRef T() As SourceScanner.Source
             If Not ContinueBinding(S) Then CollectTop = Reject(T, N, D, LimitExceeded, BindingWorkLimit, -1, 0): Exit Function
             If Charge(S) = False Then CollectTop = Reject(T, N, D, LimitExceeded, BindingWorkLimit, Index, Node): Exit Function
             Kind = N(Node - 1).Kind
-            If Kind = SourceParser.SubNode Or Kind = SourceParser.FunctionNode Or Kind = SourceParser.TypeNode Or Kind = SourceParser.VariableNode Or Kind = SourceParser.ConstantNode Then
+            If Kind = SourceParser.SubNode Or Kind = SourceParser.FunctionNode Or Kind = SourceParser.TypeNode Or Kind = SourceParser.EnumNode Or Kind = SourceParser.VariableNode Or Kind = SourceParser.ConstantNode Then
                 Symbol = AddDeclaration(B, T, N, C.TokenCount, A, Buckets, Links, S, D, Index, Node, ModuleSymbols(Index), ValueRegion, Kind, 0)
                 If Symbol = 0 Then Exit Function
                 NodeSymbols(Node - 1) = Symbol
@@ -628,7 +628,7 @@ Public Function ResolveTypeNode(ByRef B() As Byte, ByRef T() As SourceScanner.So
         End If
     End If
     If Selected = 0 Then Reject T, N, D, UnknownName, TypeNotFound, ModuleIndex, Node: Exit Function
-    If A(Selected - 1).Kind <> SourceParser.TypeNode And A(Selected - 1).Kind <> SourceParser.ClassNode Then Reject T, N, D, InvalidUse, InvalidDeclaredType, ModuleIndex, Node: Exit Function
+    If A(Selected - 1).Kind <> SourceParser.TypeNode And A(Selected - 1).Kind <> SourceParser.ClassNode And A(Selected - 1).Kind <> SourceParser.EnumNode Then Reject T, N, D, InvalidUse, InvalidDeclaredType, ModuleIndex, Node: Exit Function
     If A(Selected - 1).Visibility = SyntaxTokens.KwPrivate And A(Selected - 1).ModuleIndex <> ModuleIndex Then Reject T, N, D, UnknownName, TypeNotVisible, ModuleIndex, Node: Exit Function
     If A(Selected - 1).LookupDomain <> A(ModuleSymbols(ModuleIndex) - 1).LookupDomain And A(Selected - 1).Visibility <> SyntaxTokens.KwPublic Then Reject T, N, D, UnknownName, TypeNotVisible, ModuleIndex, Node: Exit Function
     ResolveTypeNode = Selected
@@ -670,13 +670,21 @@ Private Function ResolveSignatures(ByRef B() As Byte, ByRef T() As SourceScanner
                 ' A constant written without a type has no type until its value is bound.
                 ' Neither has the variable that holds the tested value of a Select Case or the object of a With.
                 A(Index).TypeCode = 0
+                ' A member of an Enum is a Long, whatever its value is written as.
+                If Kind = SourceParser.ConstantNode And N(Node - 1).Value <> 0 Then A(Index).TypeCode = SyntaxTokens.KwLong
             Else
                 If First < 0 Then ResolveSignatures = Reject(T, N, D, InvalidUse, InvalidDeclaredType, A(Index).ModuleIndex, Node): Exit Function
                 Selected = ResolveTypeNode(B, T, N, C, PackageName, A, Buckets, Links, ModuleSymbols, S, D, Node, A(Index).ModuleIndex, A(Index).LookupDomain)
                 If Selected = 0 Then Exit Function
                 If Kind = SourceParser.ConstantNode And A(Selected - 1).Kind = SourceParser.ClassNode Then ResolveSignatures = Reject(T, N, D, InvalidUse, InvalidDeclaredType, A(Index).ModuleIndex, Node): Exit Function
-                A(Index).TypeSymbol = Selected
-                If A(Selected - 1).Kind = SourceParser.ClassNode Then A(Index).TypeCode = SyntaxTokens.KwObject
+                If A(Selected - 1).Kind = SourceParser.EnumNode Then
+                    ' Something declared as an Enum is a Long and may hold any Long. VB6 refuses a constant declared so.
+                    If Kind = SourceParser.ConstantNode Then ResolveSignatures = Reject(T, N, D, InvalidUse, InvalidDeclaredType, A(Index).ModuleIndex, Node): Exit Function
+                    A(Index).TypeCode = SyntaxTokens.KwLong
+                Else
+                    A(Index).TypeSymbol = Selected
+                    If A(Selected - 1).Kind = SourceParser.ClassNode Then A(Index).TypeCode = SyntaxTokens.KwObject
+                End If
             End If
         End If
         Index = Index + 1

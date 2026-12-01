@@ -57,8 +57,8 @@ Before any new features are added, Claude is putting the existing work in order:
    (`Dim s$`, `Const MAX = 10`), and the forms that Visual Basic 6 does not
    have (`Dim x As Long = 1`, `IsNot`, `Exit Loop`, `Exit While`) are gone
    from the compiler and from its own source. The VB6 statements the
-   compiler does not have yet are being added one at a time: `Select Case`
-   and `With` work, `Enum` is next.
+   compiler does not have yet are being added one at a time: `Select Case`,
+   `With` and `Enum` work, `Optional` is next.
 
 **After that**
 

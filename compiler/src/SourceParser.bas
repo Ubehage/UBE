@@ -37,6 +37,9 @@ Public Const ClassNode As Long = 34
 Public Const NewObjectNode As Long = 35
 Public Const NothingNode As Long = 36
 Public Const SyncLockNode As Long = 37
+' An Enum. Its members are not its children: each is a ConstantNode of the module that follows it,
+' whose Value is the number of nodes back to this node.
+Public Const EnumNode As Long = 38
 
 ' Value of the VariableNode that holds the tested value of a Select Case. Such a variable has no name
 ' of its own and takes its type from that value. A NameNode whose Value is not zero refers to the
@@ -75,6 +78,8 @@ Private Const VisibilityWithDim As Long = 36
 Private Const InvalidTokenStream As Long = 39
 Private Const TypeCharacterWithAs As Long = 44
 Private Const DeclarationInitializer As Long = 46
+Private Const UnterminatedEnum As Long = 47
+Private Const EmptyEnum As Long = 48
 
 ' Code: the source uses a form the compiler does not support.
 Private Const UnsupportedSyntax As Long = 3
@@ -1936,6 +1941,68 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' Parses an Enum. Each member becomes a constant of the module, so that it is found by its bare name
+' as VB6 finds it; the member keeps the distance back to its Enum so that Enum.Member can be checked.
+' A member is Public unless the Enum is Private. A member without a value is left without a child:
+' its value follows from the member before it when constants are evaluated.
+Private Function ParseEnum(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Parent As Long, ByVal Visibility As Long) As Boolean
+    Dim Start As Long
+    Dim Node As Long
+    Dim Member As Long
+    Dim Value As Long
+    Dim MemberCount As Long
+    Dim NameIndex As Long
+    Dim MemberVisibility As Long
+    On Error GoTo Failed
+    If Visibility = SyntaxTokens.KwFriend Or Visibility = SyntaxTokens.KwGlobal Then ParseEnum = Reject(T, S, D, MalformedSyntax, UnexpectedToken): Exit Function
+    MemberVisibility = SyntaxTokens.KwPublic
+    If Visibility = SyntaxTokens.KwPrivate Then MemberVisibility = SyntaxTokens.KwPrivate
+    Start = S.Position
+    S.Position = S.Position + 1
+    If RequireSpace(T, S, D) = False Then Exit Function
+    NameIndex = ReadName(B, T, S, D, False)
+    If NameIndex < 0 Then Exit Function
+    Node = NewNode(T, N, S, D, EnumNode, Start)
+    If Node = 0 Then Exit Function
+    N(Node - 1).NameToken = NameIndex
+    N(Node - 1).Modifier = Visibility
+    FinishNode T, N, S, Node
+    If EndLine(T, S, D) = False Then Exit Function
+    AddChild N, Parent, Node
+    Do
+        If Not Checkpoint(T, S, D) Then Exit Function
+        If Not SkipLines(T, S, D) Then Exit Function
+        If CodeAt(B, T, S, 0) = SyntaxTokens.KwEnd Then Exit Do
+        If KindAt(T, S, 0) = SourceScanner.EndToken Then ParseEnum = Reject(T, S, D, MalformedSyntax, UnterminatedEnum): Exit Function
+        Start = S.Position
+        NameIndex = ReadName(B, T, S, D, False)
+        If NameIndex < 0 Then Exit Function
+        Member = NewNode(T, N, S, D, ConstantNode, Start)
+        If Member = 0 Then Exit Function
+        N(Member - 1).NameToken = NameIndex
+        N(Member - 1).Modifier = MemberVisibility
+        N(Member - 1).Value = Member - Node
+        If CodeAt(B, T, S, 0) = SyntaxTokens.SymEqual Then
+            S.Position = S.Position + 1
+            Value = ParseExpression(B, T, N, S, D, 1)
+            If Value = 0 Then Exit Function
+            AddChild N, Member, Value
+        End If
+        FinishNode T, N, S, Member
+        AddChild N, Parent, Member
+        MemberCount = MemberCount + 1
+        If EndLine(T, S, D) = False Then Exit Function
+    Loop
+    If MemberCount = 0 Then ParseEnum = Reject(T, S, D, MalformedSyntax, EmptyEnum): Exit Function
+    S.Position = S.Position + 1
+    If Expect(B, T, S, D, SyntaxTokens.KwEnum) = False Then Exit Function
+    If EndLine(T, S, D) = False Then Exit Function
+    ParseEnum = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' Tells whether the current token is a word spelled as the given catalog text, ignoring case.
 Private Function WordIs(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef S As ParserState, ByVal Text As Long) As Boolean
     Dim Position As Long
@@ -2082,6 +2149,8 @@ Private Function ParseModule(ByRef B() As Byte, ByRef T() As SourceScanner.Sourc
                 If ParseProcedure(B, T, N, S, D, Root, Visibility, False) = False Then Exit Function
             ElseIf Code = SyntaxTokens.KwType Then
                 If ParseRecord(B, T, N, S, D, Root, Visibility) = False Then Exit Function
+            ElseIf Code = SyntaxTokens.KwEnum Then
+                If ParseEnum(B, T, N, S, D, Root, Visibility) = False Then Exit Function
             Else
                 Constant = Code = SyntaxTokens.KwConst
                 If Visibility <> 0 And Code = SyntaxTokens.KwDim Then ParseModule = Reject(T, S, D, MalformedSyntax, VisibilityWithDim): Exit Function
