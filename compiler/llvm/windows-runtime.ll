@@ -2155,6 +2155,96 @@ io.fail:
 failed:
   ret i1 false
 }
+@ube.file.numbers = internal global [512 x i64] zeroinitializer, align 8
+declare dllimport i32 @SetFilePointerEx(ptr, i64, ptr, i32)
+define i1 @ube.target.file.move(ptr %handle, i64 %offset, ptr %position, i32 %origin) {
+entry:
+  %status = call i32 @SetFilePointerEx(ptr %handle, i64 %offset, ptr %position, i32 %origin)
+  %ok = icmp ne i32 %status, 0
+  ret i1 %ok
+}
+define internal i1 @ube.file.number(ptr %ctx, i64 %number, i64 %expected, i64 %replacement, ptr %found) {
+entry:
+  %null = icmp eq ptr %found, null
+  %low = icmp slt i64 %number, 1
+  %high = icmp sgt i64 %number, 511
+  %outside = or i1 %low, %high
+  %bad = or i1 %null, %outside
+  br i1 %bad, label %refused, label %exchange
+refused:
+  ret i1 false
+exchange:
+  %cell = getelementptr [512 x i64], ptr @ube.file.numbers, i64 0, i64 %number
+  %pair = cmpxchg ptr %cell, i64 %expected, i64 %replacement seq_cst seq_cst
+  %old = extractvalue { i64, i1 } %pair, 0
+  %same = extractvalue { i64, i1 } %pair, 1
+  store atomic i64 %old, ptr %found monotonic, align 8
+  ret i1 %same
+}
+define internal i1 @ube.file.move(ptr %ctx, i64 %token, i64 %offset, i64 %origin, ptr %position, ptr %failure) {
+entry:
+  %place = alloca i64, align 8
+  %alias = icmp eq ptr %position, %failure
+  %null.position = icmp eq ptr %position, null
+  %null.failure = icmp eq ptr %failure, null
+  %null = or i1 %null.position, %null.failure
+  %bad.output = or i1 %alias, %null
+  br i1 %bad.output, label %alias.fail, label %request
+alias.fail:
+  %alias.status = call i1 @ube.file.aliasfail(ptr %ctx)
+  ret i1 false
+request:
+  store atomic i64 0, ptr %failure monotonic, align 8
+  %origin.low = icmp slt i64 %origin, 0
+  %origin.high = icmp sgt i64 %origin, 2
+  %bad.origin = or i1 %origin.low, %origin.high
+  br i1 %bad.origin, label %request.fail, label %acquire
+request.fail:
+  %request.status = call i1 @ube.file.fail(ptr %ctx, ptr %failure, i64 1, i64 5)
+  ret i1 false
+acquire:
+  %slot = call ptr @ube.resource.acquire(ptr %ctx, i64 %token, ptr %failure)
+  %missing = icmp eq ptr %slot, null
+  br i1 %missing, label %failed, label %kind
+kind:
+  %kind.ptr = getelementptr %ube.resource, ptr %slot, i32 0, i32 3
+  %kind.value = load atomic i64, ptr %kind.ptr monotonic, align 8
+  %kind.low = icmp sge i64 %kind.value, 1
+  %kind.high = icmp sle i64 %kind.value, 2
+  %right.kind = and i1 %kind.low, %kind.high
+  br i1 %right.kind, label %move, label %kind.fail
+kind.fail:
+  call void @ube.resource.unlock(ptr %slot)
+  %kind.status = call i1 @ube.file.fail(ptr %ctx, ptr %failure, i64 9, i64 5)
+  ret i1 false
+move:
+  %handle.ptr = getelementptr %ube.resource, ptr %slot, i32 0, i32 1
+  %handle = load ptr, ptr %handle.ptr
+  store atomic i64 0, ptr %place monotonic, align 8
+  %origin32 = trunc i64 %origin to i32
+  call void @ube.managed.safe(ptr %ctx)
+  %accepted = call i1 @ube.target.file.move(ptr %handle, i64 %offset, ptr %place, i32 %origin32)
+  call void @ube.managed.enter(ptr %ctx)
+  br i1 %accepted, label %range, label %io.fail
+range:
+  %value = load atomic i64, ptr %place monotonic, align 8
+  %invalid = icmp ugt i64 %value, 2147483647
+  br i1 %invalid, label %range.fail, label %done
+done:
+  store atomic i64 %value, ptr %position monotonic, align 8
+  call void @ube.resource.unlock(ptr %slot)
+  ret i1 true
+range.fail:
+  call void @ube.resource.unlock(ptr %slot)
+  %range.status = call i1 @ube.file.fail(ptr %ctx, ptr %failure, i64 4, i64 6)
+  ret i1 false
+io.fail:
+  call void @ube.resource.unlock(ptr %slot)
+  %io.status = call i1 @ube.file.fail(ptr %ctx, ptr %failure, i64 5, i64 57)
+  ret i1 false
+failed:
+  ret i1 false
+}
 declare dllimport i32 @GetModuleFileNameW(ptr, ptr, i32)
 declare dllimport i64 @GetTickCount64()
 define i32 @ube.target.system.executable(ptr %output, i32 %capacity) {

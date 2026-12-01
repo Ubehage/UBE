@@ -106,6 +106,8 @@
       {"name":"FileOpenDirectory","text":"file.tryopendirectory"},
       {"name":"FileIdentity","text":"file.tryidentity"},
       {"name":"FileLength","text":"file.trylength"},
+      {"name":"FileExchangeNumber","text":"file.tryexchangenumber"},
+      {"name":"FileMove","text":"file.trymove"},
       {"name":"SystemExecutablePath","text":"system.tryexecutablepath"},
       {"name":"SystemMonotonicMilliseconds","text":"system.trymonotonicmilliseconds"},
       {"name":"DirectoryCreate","text":"directory.trycreate"},

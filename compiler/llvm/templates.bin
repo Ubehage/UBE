@@ -891,4 +891,17 @@ call:  %real.{0} = bitcast i64 %arg.{0} to double  %bits.{0} = trunc i64 %arg.{0
   %v{0} = icmp eq i64 %construct.held.{0}, 0
   br i1 %v{0}, label %construct.free.{0}, label %construct.kept.{0}
 construct.free.{0}:  br label %construct.kept.{0}
-construct.kept.{0}:  switch i64 %v{0}, label %b{1} [    i64 {0}, label %b{1}
+construct.kept.{0}:  switch i64 %v{0}, label %b{1} [    i64 {0}, label %b{1}define { i1, i64 } @ube.proc.{0}(ptr %ctx, i64 %arg.0, i64 %arg.1, i64 %arg.2, ptr %arg.3) {
+entry:
+  %accepted = call i1 @ube.file.number(ptr %ctx, i64 %arg.0, i64 %arg.1, i64 %arg.2, ptr %arg.3)
+  %value = select i1 %accepted, i64 -1, i64 0
+  %result = insertvalue { i1, i64 } { i1 true, i64 0 }, i64 %value, 1
+  ret { i1, i64 } %result
+}
+define { i1, i64 } @ube.proc.{0}(ptr %ctx, i64 %arg.0, i64 %arg.1, i64 %arg.2, ptr %arg.3, ptr %arg.4) {
+entry:
+  %accepted = call i1 @ube.file.move(ptr %ctx, i64 %arg.0, i64 %arg.1, i64 %arg.2, ptr %arg.3, ptr %arg.4)
+  %value = select i1 %accepted, i64 -1, i64 0
+  %result = insertvalue { i1, i64 } { i1 true, i64 0 }, i64 %value, 1
+  ret { i1, i64 } %result
+}

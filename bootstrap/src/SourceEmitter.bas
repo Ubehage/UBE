@@ -2425,6 +2425,10 @@ Private Sub EmitFileIntrinsic(ByRef Bound As BoundProject, ByRef State As Emissi
         Call AddLine(State, "  %accepted = call i1 @ube.file.identity(ptr %ctx, i64 " & Arguments(0) & ", ptr " & Arguments(1) & ", ptr " & Arguments(2) & ")")
     Case "file.trylength"
         Call AddLine(State, "  %accepted = call i1 @ube.file.length(ptr %ctx, i64 " & Arguments(0) & ", ptr " & Arguments(1) & ", ptr " & Arguments(2) & ")")
+    Case "file.tryexchangenumber"
+        Call AddLine(State, "  %accepted = call i1 @ube.file.number(ptr %ctx, i64 " & Arguments(0) & ", i64 " & Arguments(1) & ", i64 " & Arguments(2) & ", ptr " & Arguments(3) & ")")
+    Case "file.trymove"
+        Call AddLine(State, "  %accepted = call i1 @ube.file.move(ptr %ctx, i64 " & Arguments(0) & ", i64 " & Arguments(1) & ", i64 " & Arguments(2) & ", ptr " & Arguments(3) & ", ptr " & Arguments(4) & ")")
     Case "system.tryexecutablepath"
         Call AddLine(State, "  %accepted = call i1 @ube.system.executable(ptr %ctx, ptr " & Arguments(0) & ", ptr " & Arguments(1) & ", ptr " & Arguments(2) & ")")
     Case "system.trymonotonicmilliseconds"

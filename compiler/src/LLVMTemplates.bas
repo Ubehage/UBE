@@ -402,9 +402,11 @@ Public Const ConstructHeld As Long = 399
 Public Const ConstructKept As Long = 400
 Public Const ComputedBranch As Long = 401
 Public Const ComputedBranchCase As Long = 402
-Public Const TemplateCount As Long = 402
-Public Const CatalogLength As Long = 58385
-Public Const CatalogByteSum As Long = 4682814
+Public Const IntrinsicFileExchangeNumber As Long = 403
+Public Const IntrinsicFileMove As Long = 404
+Public Const TemplateCount As Long = 404
+Public Const CatalogLength As Long = 59103
+Public Const CatalogByteSum As Long = 4735196
 
 ' Returns one exact span without changing caller outputs for an unknown identity.
 Public Function TrySpan(ByVal Id As Long, ByRef Start As Long, ByRef Count As Long) As Boolean
@@ -810,4 +812,6 @@ Public Function TrySpan(ByVal Id As Long, ByRef Start As Long, ByRef Count As Lo
     If Id = 400 Then Start = 58277: Count = 51: TrySpan = True: Exit Function
     If Id = 401 Then Start = 58328: Count = 33: TrySpan = True: Exit Function
     If Id = 402 Then Start = 58361: Count = 24: TrySpan = True: Exit Function
+    If Id = 403 Then Start = 58385: Count = 348: TrySpan = True: Exit Function
+    If Id = 404 Then Start = 58733: Count = 370: TrySpan = True: Exit Function
 End Function

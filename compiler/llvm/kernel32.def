@@ -39,6 +39,7 @@ QueryInformationJobObject
 ReadFile
 RemoveDirectoryW
 ResumeThread
+SetFilePointerEx
 SetInformationJobObject
 SetLastError
 Sleep

@@ -95,6 +95,16 @@ Surveyed on 2026-12-01, nothing built yet. What the survey found:
   the current position and setting the position back to the end of the line.
   That costs two system calls for a line; a buffer in the native table can
   replace it later without changing the statements.
+- The runtime holds at most 64 open resources at a time, so at most 64 file
+  numbers can be open although there are 511. VB6 allows more; record it
+  with step 2.
+- The compiler calls a library procedure for a statement through a role in
+  `ManagedSupport.TryResolve`; its roles are functions with fixed
+  signatures, and the names come from `compiler/text/catalog.json`
+  (regenerate `CompilerText.bas` with `bootstrap/tools/compiler-text.ps1
+  -Write`). After changing a module listed in
+  `runtime/managed-support-sources.txt`, run
+  `runtime/managed-source-identities.ps1 -Write`.
 - The support modules a program sees are the ones listed in
   `runtime/managed-support-sources.txt` (checked by
   `runtime/managed-source-identities.ps1`); the new module must be added
@@ -103,10 +113,13 @@ Surveyed on 2026-12-01, nothing built yet. What the survey found:
 Steps, each with its own gate, record and commit:
 
 1. Primitives in the native runtime, with a gate that calls them from a
-   program: bind a file number to a token if the number is free, find the
-   token of a number, free a number, find the lowest free number, set and
-   read the position of a token, open for writing with a choice of what
-   happens to an existing file.
+   program. Built on 2026-12-01: `FilePrimitives.TryExchangeNumber` (binds,
+   finds and frees a file number by one atomic exchange) and
+   `FilePrimitives.TryMove` (sets and reads the position of an open file);
+   record `../runtime/tests/file-numbers/README.md`. Still to add, with
+   step 3: opening an existing file for writing. Reading needs no more:
+   `TryOpen` opens for reading, and `PathPrimitives.TryKind` tells a missing
+   file (53) from a missing folder (76) and a folder (75).
 2. The UBECore module and the statements `Open … For Input As #n`, `Close`
    and `Line Input #`, with the functions `EOF`, `LOF` and `FreeFile`.
 3. `Open … For Output` and `For Append`, and `Print #`.

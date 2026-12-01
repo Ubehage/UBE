@@ -73,6 +73,8 @@ Public Function TryEmit(ByRef Symbols() As DeclarationBinder.BoundSymbol, ByVal 
             If Role = PrimitiveRoles.FileOpenDirectory Then Template = LLVMTemplates.IntrinsicFileOpenDirectory
             If Role = PrimitiveRoles.FileIdentity Then Template = LLVMTemplates.IntrinsicFileIdentity
             If Role = PrimitiveRoles.FileLength Then Template = LLVMTemplates.IntrinsicFileLength
+            If Role = PrimitiveRoles.FileExchangeNumber Then Template = LLVMTemplates.IntrinsicFileExchangeNumber
+            If Role = PrimitiveRoles.FileMove Then Template = LLVMTemplates.IntrinsicFileMove
             If Role = PrimitiveRoles.SystemExecutablePath Then Template = LLVMTemplates.IntrinsicSystemExecutablePath
             If Role = PrimitiveRoles.SystemMonotonicMilliseconds Then Template = LLVMTemplates.IntrinsicSystemMonotonicMilliseconds
             If Role = PrimitiveRoles.DirectoryCreate Then Template = LLVMTemplates.IntrinsicDirectoryCreate

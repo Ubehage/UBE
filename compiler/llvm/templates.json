@@ -400,5 +400,7 @@
 {"name":"ConstructHeld","text":"  %construct.held.{0} = load i64, ptr %construct.hold.{1}\n  %v{0} = icmp eq i64 %construct.held.{0}, 0\n  br i1 %v{0}, label %construct.free.{0}, label %construct.kept.{0}\nconstruct.free.{0}:"},
 {"name":"ConstructKept","text":"  br label %construct.kept.{0}\nconstruct.kept.{0}:"},
 {"name":"ComputedBranch","text":"  switch i64 %v{0}, label %b{1} ["},
-{"name":"ComputedBranchCase","text":"    i64 {0}, label %b{1}"}
+{"name":"ComputedBranchCase","text":"    i64 {0}, label %b{1}"},
+{"name":"IntrinsicFileExchangeNumber","text":"define { i1, i64 } @ube.proc.{0}(ptr %ctx, i64 %arg.0, i64 %arg.1, i64 %arg.2, ptr %arg.3) {\r\nentry:\r\n  %accepted = call i1 @ube.file.number(ptr %ctx, i64 %arg.0, i64 %arg.1, i64 %arg.2, ptr %arg.3)\r\n  %value = select i1 %accepted, i64 -1, i64 0\r\n  %result = insertvalue { i1, i64 } { i1 true, i64 0 }, i64 %value, 1\r\n  ret { i1, i64 } %result\r\n}\r\n"},
+{"name":"IntrinsicFileMove","text":"define { i1, i64 } @ube.proc.{0}(ptr %ctx, i64 %arg.0, i64 %arg.1, i64 %arg.2, ptr %arg.3, ptr %arg.4) {\r\nentry:\r\n  %accepted = call i1 @ube.file.move(ptr %ctx, i64 %arg.0, i64 %arg.1, i64 %arg.2, ptr %arg.3, ptr %arg.4)\r\n  %value = select i1 %accepted, i64 -1, i64 0\r\n  %result = insertvalue { i1, i64 } { i1 true, i64 0 }, i64 %value, 1\r\n  ret { i1, i64 } %result\r\n}\r\n"}
 ]

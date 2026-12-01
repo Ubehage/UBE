@@ -56,7 +56,7 @@ $threads = [IO.File]::ReadAllText((Join-Path $root 'runtime/bootstrap/NativeThre
 $managed = [IO.File]::ReadAllText((Join-Path $root 'runtime/bootstrap/NativeManagedRuntime.bas'), $encoding)
 $objects = [IO.File]::ReadAllText((Join-Path $root 'runtime/bootstrap/NativeObjectRuntime.bas'), $encoding)
 $packages = @(
-    @{Source=$files; Entry='NativeFileIR'; Parts='FileTargetsAndRegistryIR,FileAcquisitionIR,FileTransferAndReleaseIR,SystemOperationsIR,PathOperationsIR,FileMetadataIR,SystemIntrospectionIR,NamespaceOperationsIR,NamedLeaseIR'},
+    @{Source=$files; Entry='NativeFileIR'; Parts='FileTargetsAndRegistryIR,FileAcquisitionIR,FileTransferAndReleaseIR,SystemOperationsIR,PathOperationsIR,FileMetadataIR,FileNumbersAndPositionIR,SystemIntrospectionIR,NamespaceOperationsIR,NamedLeaseIR'},
     @{Source=$process; Entry='NativeProcessIR'; Parts='NativeProcessTargets,NativeProcessOwners,NativeProcessStart,NativeProcessWait,NativeProcessRelease,NativeIDESession,NativeLibraryEntry'},
     @{Source=$managed; Entry='NativeManagedIR'; Parts='ManagedMetadataIR,ManagedSnapshotIR,ManagedPublicationIR,ManagedThreadsIR,ManagedInstallationIR,ManagedTextIR,CandidateAccessIR,ManagedLibraryTextIR,ManagedOwnersIR,ManagedLayoutsIR,ManagedRootsIR,ManagedCollectionIR,ManagedReclamationIR,ManagedCallbackIR,ManagedWorkspaceIR,ManagedShutdownIR'},
     @{Source=$threads; Entry='NativeThreadIR'; Parts='NativeThreadTargets,NativeThreadIdentity,NativeThreadExecution,NativeThreadWaitOwners,NativeThreadWaiting,NativeThreadControl,NativeThreadShutdown'},

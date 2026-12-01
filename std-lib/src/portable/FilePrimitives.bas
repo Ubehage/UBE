@@ -51,6 +51,19 @@ Public Intrinsic Function TryLength(ByVal Token As Long, ByRef Length As Long, B
 Attribute TryLength.UBE_Primitive = "File.TryLength"
 End Function
 
+' Exchanges the token bound to a file number from 1 to 511: when the number holds Expected it is given
+' Replacement and the result is True. Found receives what the number held either way. Zero is no token.
+' The exchange is atomic, so of two threads that bind one free number only one succeeds.
+Public Intrinsic Function TryExchangeNumber(ByVal Number As Long, ByVal Expected As Long, ByVal Replacement As Long, ByRef Found As Long) As Boolean
+Attribute TryExchangeNumber.UBE_Primitive = "File.TryExchangeNumber"
+End Function
+
+' Moves the position of an open file by Offset bytes from its start (Origin 0), from where it is (1) or
+' from its end (2), and reports the new position from the start. A position past 2147483647 is refused.
+Public Intrinsic Function TryMove(ByVal Token As Long, ByVal Offset As Long, ByVal Origin As Long, ByRef Position As Long, ByRef Failure As Long) As Boolean
+Attribute TryMove.UBE_Primitive = "File.TryMove"
+End Function
+
 ' Deletes one named file, reporting confirmed absence distinctly from other refusal.
 Public Intrinsic Function TryDelete(ByRef PathUtf8() As Byte, ByRef Failure As Long) As Boolean
 Attribute TryDelete.UBE_Primitive = "File.TryDelete"

@@ -11,6 +11,7 @@ Public Function NativeFileIR() As String
     NativeFileIR = NativeFileIR & SystemOperationsIR()
     NativeFileIR = NativeFileIR & PathOperationsIR()
     NativeFileIR = NativeFileIR & FileMetadataIR()
+    NativeFileIR = NativeFileIR & FileNumbersAndPositionIR()
     NativeFileIR = NativeFileIR & SystemIntrospectionIR()
     NativeFileIR = NativeFileIR & NamespaceOperationsIR()
     NativeFileIR = NativeFileIR & NamedLeaseIR()
@@ -2061,4 +2062,101 @@ Private Function NamespaceOperationsIR() As String
     Text = Text & "  ret i1 %accepted" & vbCrLf
     Text = Text & "}" & vbCrLf
     NamespaceOperationsIR = Text
+End Function
+
+' Keeps the table that binds a file number to a file token, and moves the position of an open file.
+' A number holds a token or zero; it changes only by an atomic exchange, so two threads cannot both take it.
+Private Function FileNumbersAndPositionIR() As String
+    Dim Text As String
+    Text = Text & "@ube.file.numbers = internal global [512 x i64] zeroinitializer, align 8" & vbCrLf
+    Text = Text & "declare dllimport i32 @SetFilePointerEx(ptr, i64, ptr, i32)" & vbCrLf
+    Text = Text & "define i1 @ube.target.file.move(ptr %handle, i64 %offset, ptr %position, i32 %origin) {" & vbCrLf
+    Text = Text & "entry:" & vbCrLf
+    Text = Text & "  %status = call i32 @SetFilePointerEx(ptr %handle, i64 %offset, ptr %position, i32 %origin)" & vbCrLf
+    Text = Text & "  %ok = icmp ne i32 %status, 0" & vbCrLf
+    Text = Text & "  ret i1 %ok" & vbCrLf
+    Text = Text & "}" & vbCrLf
+    Text = Text & "define internal i1 @ube.file.number(ptr %ctx, i64 %number, i64 %expected, i64 %replacement, ptr %found) {" & vbCrLf
+    Text = Text & "entry:" & vbCrLf
+    Text = Text & "  %null = icmp eq ptr %found, null" & vbCrLf
+    Text = Text & "  %low = icmp slt i64 %number, 1" & vbCrLf
+    Text = Text & "  %high = icmp sgt i64 %number, 511" & vbCrLf
+    Text = Text & "  %outside = or i1 %low, %high" & vbCrLf
+    Text = Text & "  %bad = or i1 %null, %outside" & vbCrLf
+    Text = Text & "  br i1 %bad, label %refused, label %exchange" & vbCrLf
+    Text = Text & "refused:" & vbCrLf
+    Text = Text & "  ret i1 false" & vbCrLf
+    Text = Text & "exchange:" & vbCrLf
+    Text = Text & "  %cell = getelementptr [512 x i64], ptr @ube.file.numbers, i64 0, i64 %number" & vbCrLf
+    Text = Text & "  %pair = cmpxchg ptr %cell, i64 %expected, i64 %replacement seq_cst seq_cst" & vbCrLf
+    Text = Text & "  %old = extractvalue { i64, i1 } %pair, 0" & vbCrLf
+    Text = Text & "  %same = extractvalue { i64, i1 } %pair, 1" & vbCrLf
+    Text = Text & "  store atomic i64 %old, ptr %found monotonic, align 8" & vbCrLf
+    Text = Text & "  ret i1 %same" & vbCrLf
+    Text = Text & "}" & vbCrLf
+    Text = Text & "define internal i1 @ube.file.move(ptr %ctx, i64 %token, i64 %offset, i64 %origin, ptr %position, ptr %failure) {" & vbCrLf
+    Text = Text & "entry:" & vbCrLf
+    Text = Text & "  %place = alloca i64, align 8" & vbCrLf
+    Text = Text & "  %alias = icmp eq ptr %position, %failure" & vbCrLf
+    Text = Text & "  %null.position = icmp eq ptr %position, null" & vbCrLf
+    Text = Text & "  %null.failure = icmp eq ptr %failure, null" & vbCrLf
+    Text = Text & "  %null = or i1 %null.position, %null.failure" & vbCrLf
+    Text = Text & "  %bad.output = or i1 %alias, %null" & vbCrLf
+    Text = Text & "  br i1 %bad.output, label %alias.fail, label %request" & vbCrLf
+    Text = Text & "alias.fail:" & vbCrLf
+    Text = Text & "  %alias.status = call i1 @ube.file.aliasfail(ptr %ctx)" & vbCrLf
+    Text = Text & "  ret i1 false" & vbCrLf
+    Text = Text & "request:" & vbCrLf
+    Text = Text & "  store atomic i64 0, ptr %failure monotonic, align 8" & vbCrLf
+    Text = Text & "  %origin.low = icmp slt i64 %origin, 0" & vbCrLf
+    Text = Text & "  %origin.high = icmp sgt i64 %origin, 2" & vbCrLf
+    Text = Text & "  %bad.origin = or i1 %origin.low, %origin.high" & vbCrLf
+    Text = Text & "  br i1 %bad.origin, label %request.fail, label %acquire" & vbCrLf
+    Text = Text & "request.fail:" & vbCrLf
+    Text = Text & "  %request.status = call i1 @ube.file.fail(ptr %ctx, ptr %failure, i64 1, i64 5)" & vbCrLf
+    Text = Text & "  ret i1 false" & vbCrLf
+    Text = Text & "acquire:" & vbCrLf
+    Text = Text & "  %slot = call ptr @ube.resource.acquire(ptr %ctx, i64 %token, ptr %failure)" & vbCrLf
+    Text = Text & "  %missing = icmp eq ptr %slot, null" & vbCrLf
+    Text = Text & "  br i1 %missing, label %failed, label %kind" & vbCrLf
+    Text = Text & "kind:" & vbCrLf
+    Text = Text & "  %kind.ptr = getelementptr %ube.resource, ptr %slot, i32 0, i32 3" & vbCrLf
+    Text = Text & "  %kind.value = load atomic i64, ptr %kind.ptr monotonic, align 8" & vbCrLf
+    Text = Text & "  %kind.low = icmp sge i64 %kind.value, 1" & vbCrLf
+    Text = Text & "  %kind.high = icmp sle i64 %kind.value, 2" & vbCrLf
+    Text = Text & "  %right.kind = and i1 %kind.low, %kind.high" & vbCrLf
+    Text = Text & "  br i1 %right.kind, label %move, label %kind.fail" & vbCrLf
+    Text = Text & "kind.fail:" & vbCrLf
+    Text = Text & "  call void @ube.resource.unlock(ptr %slot)" & vbCrLf
+    Text = Text & "  %kind.status = call i1 @ube.file.fail(ptr %ctx, ptr %failure, i64 9, i64 5)" & vbCrLf
+    Text = Text & "  ret i1 false" & vbCrLf
+    Text = Text & "move:" & vbCrLf
+    Text = Text & "  %handle.ptr = getelementptr %ube.resource, ptr %slot, i32 0, i32 1" & vbCrLf
+    Text = Text & "  %handle = load ptr, ptr %handle.ptr" & vbCrLf
+    Text = Text & "  store atomic i64 0, ptr %place monotonic, align 8" & vbCrLf
+    Text = Text & "  %origin32 = trunc i64 %origin to i32" & vbCrLf
+    Text = Text & "  call void @ube.managed.safe(ptr %ctx)" & vbCrLf
+    Text = Text & "  %accepted = call i1 @ube.target.file.move(ptr %handle, i64 %offset, ptr %place, i32 %origin32)" & vbCrLf
+    Text = Text & "  call void @ube.managed.enter(ptr %ctx)" & vbCrLf
+    Text = Text & "  br i1 %accepted, label %range, label %io.fail" & vbCrLf
+    Text = Text & "range:" & vbCrLf
+    Text = Text & "  %value = load atomic i64, ptr %place monotonic, align 8" & vbCrLf
+    Text = Text & "  %invalid = icmp ugt i64 %value, 2147483647" & vbCrLf
+    Text = Text & "  br i1 %invalid, label %range.fail, label %done" & vbCrLf
+    Text = Text & "done:" & vbCrLf
+    Text = Text & "  store atomic i64 %value, ptr %position monotonic, align 8" & vbCrLf
+    Text = Text & "  call void @ube.resource.unlock(ptr %slot)" & vbCrLf
+    Text = Text & "  ret i1 true" & vbCrLf
+    Text = Text & "range.fail:" & vbCrLf
+    Text = Text & "  call void @ube.resource.unlock(ptr %slot)" & vbCrLf
+    Text = Text & "  %range.status = call i1 @ube.file.fail(ptr %ctx, ptr %failure, i64 4, i64 6)" & vbCrLf
+    Text = Text & "  ret i1 false" & vbCrLf
+    Text = Text & "io.fail:" & vbCrLf
+    Text = Text & "  call void @ube.resource.unlock(ptr %slot)" & vbCrLf
+    Text = Text & "  %io.status = call i1 @ube.file.fail(ptr %ctx, ptr %failure, i64 5, i64 57)" & vbCrLf
+    Text = Text & "  ret i1 false" & vbCrLf
+    Text = Text & "failed:" & vbCrLf
+    Text = Text & "  ret i1 false" & vbCrLf
+    Text = Text & "}" & vbCrLf
+    FileNumbersAndPositionIR = Text
 End Function

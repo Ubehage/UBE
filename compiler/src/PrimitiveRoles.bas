@@ -69,6 +69,9 @@ Public Const LeaseClose As Long = 63
 Public Const TextCandidateInfo As Long = 64
 Public Const TextReadCandidateByte As Long = 65
 Public Const TextCommit As Long = 66
+' Exchanges the token bound to a file number; moves the position of an open file.
+Public Const FileExchangeNumber As Long = 67
+Public Const FileMove As Long = 68
 
 ' Reasons this module reports. The codes are DeclarationBinder's; the numbers are part of the
 ' compiler's output and tests assert them, so do not renumber them.
@@ -164,6 +167,8 @@ Private Function RoleText(ByVal Role As Long) As Long
     If Role = LeaseClose Then RoleText = CompilerText.PrimitiveRoleLeaseClose: Exit Function
     If Role = TextCandidateInfo Then RoleText = CompilerText.PrimitiveRoleTextCandidateInfo: Exit Function
     If Role = TextReadCandidateByte Then RoleText = CompilerText.PrimitiveRoleTextReadCandidateByte: Exit Function
+    If Role = FileExchangeNumber Then RoleText = CompilerText.PrimitiveRoleFileExchangeNumber: Exit Function
+    If Role = FileMove Then RoleText = CompilerText.PrimitiveRoleFileMove: Exit Function
     If Role = TextCommit Then RoleText = CompilerText.PrimitiveRoleTextCommit: Exit Function
 End Function
 
@@ -270,7 +275,7 @@ Private Function ReadRole(ByRef B() As Byte, ByRef T() As SourceScanner.SourceTo
     Dim Text As Long
     On Error GoTo Failed
     Role = 1
-    Do While Role <= TextCommit
+    Do While Role <= FileMove
         Position = 0
         Text = RoleText(Role)
         Do
@@ -327,6 +332,8 @@ Private Function ParameterCount(ByVal Role As Long) As Long
     If Role = FileOpenDirectory Then ParameterCount = 3: Exit Function
     If Role = FileIdentity Then ParameterCount = 3: Exit Function
     If Role = FileLength Then ParameterCount = 3: Exit Function
+    If Role = FileExchangeNumber Then ParameterCount = 4: Exit Function
+    If Role = FileMove Then ParameterCount = 5: Exit Function
     If Role = SystemExecutablePath Then ParameterCount = 3: Exit Function
     If Role = SystemMonotonicMilliseconds Then ParameterCount = 2: Exit Function
     If Role = ProcessStart Then ParameterCount = 6: Exit Function
@@ -413,6 +420,16 @@ Private Function ParameterShape(ByVal Role As Long, ByVal Position As Long) As L
         If Position = 1 Then ParameterShape = 3
         If Position = 2 Then ParameterShape = 4
         If Position = 3 Then ParameterShape = 4
+        Exit Function
+    End If
+    If Role = FileExchangeNumber Then
+        ParameterShape = 3
+        If Position = 4 Then ParameterShape = 4
+        Exit Function
+    End If
+    If Role = FileMove Then
+        ParameterShape = 3
+        If Position >= 4 Then ParameterShape = 4
         Exit Function
     End If
     If Role = SystemExecutablePath Then

@@ -102,51 +102,53 @@ Public Const PrimitiveRoleProcessClose As Long = 89
 Public Const PrimitiveRoleFileOpenDirectory As Long = 90
 Public Const PrimitiveRoleFileIdentity As Long = 91
 Public Const PrimitiveRoleFileLength As Long = 92
-Public Const PrimitiveRoleSystemExecutablePath As Long = 93
-Public Const PrimitiveRoleSystemMonotonicMilliseconds As Long = 94
-Public Const PrimitiveRoleDirectoryCreate As Long = 95
-Public Const PrimitiveRoleDirectoryRemove As Long = 96
-Public Const PrimitiveRoleFileDelete As Long = 97
-Public Const PrimitiveRoleFileReplace As Long = 98
-Public Const PrimitiveRolePathKind As Long = 99
-Public Const PrimitiveRoleThreadCurrentId As Long = 100
-Public Const PrimitiveRoleThreadIsAlive As Long = 101
-Public Const PrimitiveRoleThreadWait As Long = 102
-Public Const PrimitiveRoleThreadRequestStop As Long = 103
-Public Const PrimitiveRoleThreadStopRequested As Long = 104
-Public Const PrimitiveRoleThreadYield As Long = 105
-Public Const PrimitiveRoleArrayMove As Long = 106
-Public Const PrimitiveRoleManagedBeginCollection As Long = 107
-Public Const PrimitiveRoleManagedEndCollection As Long = 108
-Public Const PrimitiveRoleManagedSnapshotCounts As Long = 109
-Public Const PrimitiveRoleManagedAllocationAt As Long = 110
-Public Const PrimitiveRoleManagedRootAt As Long = 111
-Public Const PrimitiveRoleManagedMark As Long = 112
-Public Const PrimitiveRoleManagedMarked As Long = 113
-Public Const PrimitiveRoleManagedEdgeCount As Long = 114
-Public Const PrimitiveRoleManagedEdgeAt As Long = 115
-Public Const PrimitiveRoleManagedSealCollection As Long = 116
-Public Const PrimitiveRoleManagedReclaim As Long = 117
-Public Const PrimitiveRoleTextByteLength As Long = 118
-Public Const PrimitiveRoleTextScalarLength As Long = 119
-Public Const PrimitiveRoleTextReadByte As Long = 120
-Public Const PrimitiveRoleTextCreate As Long = 121
-Public Const PrimitiveRoleTextWriteByte As Long = 122
-Public Const PrimitiveRoleTextPublish As Long = 123
-Public Const PrimitiveRoleTextAbandon As Long = 124
-Public Const PrimitiveRoleMemoryCollect As Long = 125
-Public Const PrimitiveRoleManagedWorkspace As Long = 126
-Public Const PrimitiveRoleVariantTag As Long = 127
-Public Const PrimitiveRoleObjectMonitorTryEnter As Long = 128
-Public Const PrimitiveRoleObjectMonitorLeave As Long = 129
-Public Const PrimitiveRoleObjectMonitorYield As Long = 130
-Public Const PrimitiveRoleLeaseAcquire As Long = 131
-Public Const PrimitiveRoleLeaseClose As Long = 132
-Public Const PrimitiveRoleTextCandidateInfo As Long = 133
-Public Const PrimitiveRoleTextReadCandidateByte As Long = 134
-Public Const PrimitiveRoleTextCommit As Long = 135
+Public Const PrimitiveRoleFileExchangeNumber As Long = 93
+Public Const PrimitiveRoleFileMove As Long = 94
+Public Const PrimitiveRoleSystemExecutablePath As Long = 95
+Public Const PrimitiveRoleSystemMonotonicMilliseconds As Long = 96
+Public Const PrimitiveRoleDirectoryCreate As Long = 97
+Public Const PrimitiveRoleDirectoryRemove As Long = 98
+Public Const PrimitiveRoleFileDelete As Long = 99
+Public Const PrimitiveRoleFileReplace As Long = 100
+Public Const PrimitiveRolePathKind As Long = 101
+Public Const PrimitiveRoleThreadCurrentId As Long = 102
+Public Const PrimitiveRoleThreadIsAlive As Long = 103
+Public Const PrimitiveRoleThreadWait As Long = 104
+Public Const PrimitiveRoleThreadRequestStop As Long = 105
+Public Const PrimitiveRoleThreadStopRequested As Long = 106
+Public Const PrimitiveRoleThreadYield As Long = 107
+Public Const PrimitiveRoleArrayMove As Long = 108
+Public Const PrimitiveRoleManagedBeginCollection As Long = 109
+Public Const PrimitiveRoleManagedEndCollection As Long = 110
+Public Const PrimitiveRoleManagedSnapshotCounts As Long = 111
+Public Const PrimitiveRoleManagedAllocationAt As Long = 112
+Public Const PrimitiveRoleManagedRootAt As Long = 113
+Public Const PrimitiveRoleManagedMark As Long = 114
+Public Const PrimitiveRoleManagedMarked As Long = 115
+Public Const PrimitiveRoleManagedEdgeCount As Long = 116
+Public Const PrimitiveRoleManagedEdgeAt As Long = 117
+Public Const PrimitiveRoleManagedSealCollection As Long = 118
+Public Const PrimitiveRoleManagedReclaim As Long = 119
+Public Const PrimitiveRoleTextByteLength As Long = 120
+Public Const PrimitiveRoleTextScalarLength As Long = 121
+Public Const PrimitiveRoleTextReadByte As Long = 122
+Public Const PrimitiveRoleTextCreate As Long = 123
+Public Const PrimitiveRoleTextWriteByte As Long = 124
+Public Const PrimitiveRoleTextPublish As Long = 125
+Public Const PrimitiveRoleTextAbandon As Long = 126
+Public Const PrimitiveRoleMemoryCollect As Long = 127
+Public Const PrimitiveRoleManagedWorkspace As Long = 128
+Public Const PrimitiveRoleVariantTag As Long = 129
+Public Const PrimitiveRoleObjectMonitorTryEnter As Long = 130
+Public Const PrimitiveRoleObjectMonitorLeave As Long = 131
+Public Const PrimitiveRoleObjectMonitorYield As Long = 132
+Public Const PrimitiveRoleLeaseAcquire As Long = 133
+Public Const PrimitiveRoleLeaseClose As Long = 134
+Public Const PrimitiveRoleTextCandidateInfo As Long = 135
+Public Const PrimitiveRoleTextReadCandidateByte As Long = 136
+Public Const PrimitiveRoleTextCommit As Long = 137
 
-Public Const TextCount As Long = 135
+Public Const TextCount As Long = 137
 Private Const BytesPerWord As Long = 7
 
 ' MessageUsageError: UBE: E_USAGE: expected --emit-llvm <project.UBE> <output.ll> or --build <project.UBE> <output.exe> [--clang <path>]
@@ -816,6 +818,20 @@ Private Function PrimitiveRoleFileLengthWord(ByVal Index As Long) As LongLong
     If Index = 1 Then PrimitiveRoleFileLengthWord = 29401385160502393&&: Exit Function
 End Function
 
+' PrimitiveRoleFileExchangeNumber: file.tryexchangenumber
+Private Function PrimitiveRoleFileExchangeNumberWord(ByVal Index As Long) As LongLong
+    If Index = 0 Then PrimitiveRoleFileExchangeNumberWord = 32215889963936102&&: Exit Function
+    If Index = 1 Then PrimitiveRoleFileExchangeNumberWord = 31069348411499897&&: Exit Function
+    If Index = 2 Then PrimitiveRoleFileExchangeNumberWord = 28537194908902759&&: Exit Function
+    If Index = 3 Then PrimitiveRoleFileExchangeNumberWord = 114&&: Exit Function
+End Function
+
+' PrimitiveRoleFileMove: file.trymove
+Private Function PrimitiveRoleFileMoveWord(ByVal Index As Long) As LongLong
+    If Index = 0 Then PrimitiveRoleFileMoveWord = 32215889963936102&&: Exit Function
+    If Index = 1 Then PrimitiveRoleFileMoveWord = 435778710905&&: Exit Function
+End Function
+
 ' PrimitiveRoleSystemExecutablePath: system.tryexecutablepath
 Private Function PrimitiveRoleSystemExecutablePathWord(ByVal Index As Long) As LongLong
     If Index = 0 Then PrimitiveRoleSystemExecutablePathWord = 13068131441539443&&: Exit Function
@@ -1109,9 +1125,9 @@ End Function
 ' Returns the byte length of one text, or zero for an unknown identity.
 Public Function Length(ByVal Id As Long) As Long
     If Id < 1 Or Id > TextCount Then Exit Function
-    If Id <= SupportNameTextPublication Then
-        If Id <= ToolArgumentExecutableOptions Then
-            If Id <= MessageImportToolLabel Then
+    If Id <= SupportNamePublish Then
+        If Id <= ToolArgumentMachineSwitch Then
+            If Id <= MessageClangLabel Then
                 If Id <= MessageInternalError Then
                     If Id <= MessageCompileError Then
                         If Id <= MessageAssetError Then
@@ -1129,213 +1145,221 @@ Public Function Length(ByVal Id As Long) As Long
                         If Id = MessageInternalError Then Length = 40: Exit Function
                     End If
                 Else
-                    If Id <= MessageDetails Then
-                        If Id = MessageCleanupWarning Then Length = 60: Exit Function
-                        If Id = MessageDebugInformationWarning Then Length = 55: Exit Function
-                        If Id = MessageCancelledError Then Length = 37: Exit Function
-                        If Id = MessageDetails Then Length = 24: Exit Function
+                    If Id <= MessageOutputConflict Then
+                        If Id <= MessageCancelledError Then
+                            If Id = MessageCleanupWarning Then Length = 60: Exit Function
+                            If Id = MessageDebugInformationWarning Then Length = 55: Exit Function
+                            If Id = MessageCancelledError Then Length = 37: Exit Function
+                        Else
+                            If Id = MessageDetails Then Length = 24: Exit Function
+                            If Id = MessageOutputConflict Then Length = 101: Exit Function
+                        End If
                     Else
-                        If Id = MessageOutputConflict Then Length = 101: Exit Function
                         If Id = MessageEmitSucceeded Then Length = 9: Exit Function
                         If Id = MessageBuildSucceeded Then Length = 10: Exit Function
                         If Id = MessageImportToolLabel Then Length = 14: Exit Function
+                        If Id = MessageClangLabel Then Length = 7: Exit Function
                     End If
                 End If
             Else
-                If Id <= ToolPathDefaultClang Then
-                    If Id <= AssetPathRuntime Then
-                        If Id <= MessageUnavailable Then
-                            If Id = MessageClangLabel Then Length = 7: Exit Function
+                If Id <= ToolArgumentTarget Then
+                    If Id <= AssetPathImportDefinition Then
+                        If Id <= AssetPathTemplates Then
                             If Id = MessageTruncated Then Length = 24: Exit Function
                             If Id = MessageUnavailable Then Length = 24: Exit Function
-                        Else
                             If Id = AssetPathTemplates Then Length = 18: Exit Function
+                        Else
                             If Id = AssetPathRuntime Then Length = 23: Exit Function
+                            If Id = AssetPathImportDefinition Then Length = 17: Exit Function
                         End If
                     Else
-                        If Id = AssetPathImportDefinition Then Length = 17: Exit Function
                         If Id = AssetPathManagedSupport Then Length = 19: Exit Function
                         If Id = AssetPathLibrary Then Length = 19: Exit Function
                         If Id = ToolPathDefaultClang Then Length = 35: Exit Function
+                        If Id = ToolArgumentTarget Then Length = 31: Exit Function
                     End If
                 Else
-                    If Id <= ToolArgumentLanguageSwitch Then
-                        If Id = ToolArgumentTarget Then Length = 31: Exit Function
+                    If Id <= ToolArgumentIRLanguage Then
                         If Id = ToolArgumentLinker Then Length = 12: Exit Function
                         If Id = ToolArgumentNoStandardLibrary Then Length = 9: Exit Function
                         If Id = ToolArgumentLanguageSwitch Then Length = 2: Exit Function
-                    Else
                         If Id = ToolArgumentIRLanguage Then Length = 2: Exit Function
+                    Else
                         If Id = ToolArgumentNativeLanguage Then Length = 4: Exit Function
                         If Id = ToolArgumentOutputSwitch Then Length = 2: Exit Function
                         If Id = ToolArgumentExecutableOptions Then Length = 49: Exit Function
+                        If Id = ToolArgumentMachineSwitch Then Length = 2: Exit Function
                     End If
                 End If
             End If
         Else
-            If Id <= SourceHeaderVbName Then
-                If Id <= StageLeafImportLog Then
-                    If Id <= StageLeafInputIR Then
-                        If Id <= ToolArgumentDefinitionSwitch Then
-                            If Id = ToolArgumentMachineSwitch Then Length = 2: Exit Function
+            If Id <= SupportNameConcat Then
+                If Id <= StageLeafCompilerLog Then
+                    If Id <= StageLeafExecutable Then
+                        If Id <= ToolArgumentLibrarySwitch Then
                             If Id = ToolArgumentMachine Then Length = 11: Exit Function
                             If Id = ToolArgumentDefinitionSwitch Then Length = 2: Exit Function
-                        Else
                             If Id = ToolArgumentLibrarySwitch Then Length = 2: Exit Function
+                        Else
                             If Id = StageLeafInputIR Then Length = 8: Exit Function
+                            If Id = StageLeafExecutable Then Length = 10: Exit Function
                         End If
                     Else
-                        If Id = StageLeafExecutable Then Length = 10: Exit Function
                         If Id = StageLeafImportDefinition Then Length = 19: Exit Function
                         If Id = StageLeafImportLibrary Then Length = 19: Exit Function
                         If Id = StageLeafImportLog Then Length = 10: Exit Function
+                        If Id = StageLeafCompilerLog Then Length = 9: Exit Function
                     End If
                 Else
-                    If Id <= StageLeafStagePrefix Then
-                        If Id = StageLeafCompilerLog Then Length = 9: Exit Function
+                    If Id <= SourceHeaderVersion Then
                         If Id = StageLeafEmissionPrefix Then Length = 9: Exit Function
                         If Id = StageLeafEmissionSuffix Then Length = 3: Exit Function
                         If Id = StageLeafStagePrefix Then Length = 5: Exit Function
-                    Else
                         If Id = SourceHeaderVersion Then Length = 7: Exit Function
+                    Else
                         If Id = SourceHeaderClass Then Length = 5: Exit Function
                         If Id = SourceHeaderBegin Then Length = 5: Exit Function
                         If Id = SourceHeaderVbName Then Length = 7: Exit Function
+                        If Id = SupportNameConcat Then Length = 6: Exit Function
                     End If
                 End If
             Else
-                If Id <= SupportNameFromFloating Then
-                    If Id <= SupportNameToInteger Then
-                        If Id <= SupportNameFromInteger Then
-                            If Id = SupportNameConcat Then Length = 6: Exit Function
+                If Id <= SupportNameToFloating Then
+                    If Id <= SupportNameToBoolean Then
+                        If Id <= SupportNameFromBoolean Then
                             If Id = SupportNameCompareBinary Then Length = 13: Exit Function
                             If Id = SupportNameFromInteger Then Length = 11: Exit Function
-                        Else
                             If Id = SupportNameFromBoolean Then Length = 11: Exit Function
+                        Else
                             If Id = SupportNameToInteger Then Length = 9: Exit Function
+                            If Id = SupportNameToBoolean Then Length = 9: Exit Function
                         End If
                     Else
-                        If Id = SupportNameToBoolean Then Length = 9: Exit Function
                         If Id = SupportNameFromUtf8 Then Length = 8: Exit Function
                         If Id = SupportNameCollect Then Length = 7: Exit Function
                         If Id = SupportNameFromFloating Then Length = 12: Exit Function
+                        If Id = SupportNameToFloating Then Length = 10: Exit Function
                     End If
                 Else
-                    If Id <= SupportNameText Then
-                        If Id = SupportNameToFloating Then Length = 10: Exit Function
+                    If Id <= SupportNameManagedMemory Then
                         If Id = SupportNameEvaluate Then Length = 8: Exit Function
                         If Id = SupportNameEnter Then Length = 5: Exit Function
                         If Id = SupportNameText Then Length = 4: Exit Function
-                    Else
                         If Id = SupportNameManagedMemory Then Length = 13: Exit Function
+                    Else
                         If Id = SupportNameBinaryFloatPower Then Length = 16: Exit Function
                         If Id = SupportNameMonitorSupport Then Length = 14: Exit Function
                         If Id = SupportNameTextPublication Then Length = 15: Exit Function
+                        If Id = SupportNamePublish Then Length = 7: Exit Function
                     End If
                 End If
             End If
         End If
     Else
-        If Id <= PrimitiveRoleThreadWait Then
-            If Id <= PrimitiveRolePathCompareOrdinal Then
-                If Id <= PrimitiveRoleFileTryWrite Then
-                    If Id <= PrimitiveRoleArrayTryCopy Then
-                        If Id <= PrimitiveRoleMemoryCopyBytes Then
-                            If Id = SupportNamePublish Then Length = 7: Exit Function
+        If Id <= PrimitiveRoleThreadIsAlive Then
+            If Id <= PrimitiveRoleProcessStart Then
+                If Id <= PrimitiveRoleFileTryClose Then
+                    If Id <= PrimitiveRoleFileTryOpen Then
+                        If Id <= PrimitiveRoleArrayTryResize Then
                             If Id = PrimitiveRoleArrayLength Then Length = 12: Exit Function
                             If Id = PrimitiveRoleMemoryCopyBytes Then Length = 16: Exit Function
-                        Else
                             If Id = PrimitiveRoleArrayTryResize Then Length = 15: Exit Function
+                        Else
                             If Id = PrimitiveRoleArrayTryCopy Then Length = 13: Exit Function
+                            If Id = PrimitiveRoleFileTryOpen Then Length = 12: Exit Function
                         End If
                     Else
-                        If Id = PrimitiveRoleFileTryOpen Then Length = 12: Exit Function
                         If Id = PrimitiveRoleFileTryCreateNew Then Length = 17: Exit Function
                         If Id = PrimitiveRoleFileTryRead Then Length = 12: Exit Function
                         If Id = PrimitiveRoleFileTryWrite Then Length = 13: Exit Function
+                        If Id = PrimitiveRoleFileTryClose Then Length = 13: Exit Function
                     End If
                 Else
-                    If Id <= PrimitiveRoleSystemReadCommandLine Then
-                        If Id = PrimitiveRoleFileTryClose Then Length = 13: Exit Function
+                    If Id <= PrimitiveRoleSystemWriteStandard Then
                         If Id = PrimitiveRoleFileTryFlush Then Length = 13: Exit Function
                         If Id = PrimitiveRoleErrorSet Then Length = 9: Exit Function
                         If Id = PrimitiveRoleSystemReadCommandLine Then Length = 25: Exit Function
-                    Else
                         If Id = PrimitiveRoleSystemWriteStandard Then Length = 23: Exit Function
+                    Else
                         If Id = PrimitiveRoleFileFinalPath Then Length = 17: Exit Function
                         If Id = PrimitiveRolePathFullPath Then Length = 16: Exit Function
                         If Id = PrimitiveRolePathCompareOrdinal Then Length = 22: Exit Function
+                        If Id = PrimitiveRoleProcessStart Then Length = 16: Exit Function
                     End If
                 End If
             Else
-                If Id <= PrimitiveRoleSystemMonotonicMilliseconds Then
-                    If Id <= PrimitiveRoleFileOpenDirectory Then
-                        If Id <= PrimitiveRoleProcessTerminate Then
-                            If Id = PrimitiveRoleProcessStart Then Length = 16: Exit Function
+                If Id <= PrimitiveRoleSystemExecutablePath Then
+                    If Id <= PrimitiveRoleFileIdentity Then
+                        If Id <= PrimitiveRoleProcessClose Then
                             If Id = PrimitiveRoleProcessWait Then Length = 15: Exit Function
                             If Id = PrimitiveRoleProcessTerminate Then Length = 20: Exit Function
-                        Else
                             If Id = PrimitiveRoleProcessClose Then Length = 16: Exit Function
+                        Else
                             If Id = PrimitiveRoleFileOpenDirectory Then Length = 21: Exit Function
+                            If Id = PrimitiveRoleFileIdentity Then Length = 16: Exit Function
                         End If
                     Else
-                        If Id = PrimitiveRoleFileIdentity Then Length = 16: Exit Function
                         If Id = PrimitiveRoleFileLength Then Length = 14: Exit Function
+                        If Id = PrimitiveRoleFileExchangeNumber Then Length = 22: Exit Function
+                        If Id = PrimitiveRoleFileMove Then Length = 12: Exit Function
                         If Id = PrimitiveRoleSystemExecutablePath Then Length = 24: Exit Function
-                        If Id = PrimitiveRoleSystemMonotonicMilliseconds Then Length = 31: Exit Function
                     End If
                 Else
-                    If Id <= PrimitiveRoleFileReplace Then
+                    If Id <= PrimitiveRoleFileDelete Then
+                        If Id = PrimitiveRoleSystemMonotonicMilliseconds Then Length = 31: Exit Function
                         If Id = PrimitiveRoleDirectoryCreate Then Length = 19: Exit Function
                         If Id = PrimitiveRoleDirectoryRemove Then Length = 19: Exit Function
                         If Id = PrimitiveRoleFileDelete Then Length = 14: Exit Function
-                        If Id = PrimitiveRoleFileReplace Then Length = 15: Exit Function
                     Else
+                        If Id = PrimitiveRoleFileReplace Then Length = 15: Exit Function
                         If Id = PrimitiveRolePathKind Then Length = 12: Exit Function
                         If Id = PrimitiveRoleThreadCurrentId Then Length = 16: Exit Function
                         If Id = PrimitiveRoleThreadIsAlive Then Length = 14: Exit Function
-                        If Id = PrimitiveRoleThreadWait Then Length = 11: Exit Function
                     End If
                 End If
             End If
         Else
-            If Id <= PrimitiveRoleTextScalarLength Then
-                If Id <= PrimitiveRoleManagedRootAt Then
-                    If Id <= PrimitiveRoleManagedBeginCollection Then
-                        If Id <= PrimitiveRoleThreadYield Then
+            If Id <= PrimitiveRoleTextByteLength Then
+                If Id <= PrimitiveRoleManagedAllocationAt Then
+                    If Id <= PrimitiveRoleArrayMove Then
+                        If Id <= PrimitiveRoleThreadStopRequested Then
+                            If Id = PrimitiveRoleThreadWait Then Length = 11: Exit Function
                             If Id = PrimitiveRoleThreadRequestStop Then Length = 18: Exit Function
                             If Id = PrimitiveRoleThreadStopRequested Then Length = 20: Exit Function
-                            If Id = PrimitiveRoleThreadYield Then Length = 12: Exit Function
                         Else
+                            If Id = PrimitiveRoleThreadYield Then Length = 12: Exit Function
                             If Id = PrimitiveRoleArrayMove Then Length = 10: Exit Function
-                            If Id = PrimitiveRoleManagedBeginCollection Then Length = 23: Exit Function
                         End If
                     Else
+                        If Id = PrimitiveRoleManagedBeginCollection Then Length = 23: Exit Function
                         If Id = PrimitiveRoleManagedEndCollection Then Length = 21: Exit Function
                         If Id = PrimitiveRoleManagedSnapshotCounts Then Length = 22: Exit Function
                         If Id = PrimitiveRoleManagedAllocationAt Then Length = 20: Exit Function
-                        If Id = PrimitiveRoleManagedRootAt Then Length = 14: Exit Function
                     End If
                 Else
-                    If Id <= PrimitiveRoleManagedEdgeAt Then
+                    If Id <= PrimitiveRoleManagedEdgeCount Then
+                        If Id = PrimitiveRoleManagedRootAt Then Length = 14: Exit Function
                         If Id = PrimitiveRoleManagedMark Then Length = 12: Exit Function
                         If Id = PrimitiveRoleManagedMarked Then Length = 14: Exit Function
                         If Id = PrimitiveRoleManagedEdgeCount Then Length = 17: Exit Function
-                        If Id = PrimitiveRoleManagedEdgeAt Then Length = 14: Exit Function
                     Else
+                        If Id = PrimitiveRoleManagedEdgeAt Then Length = 14: Exit Function
                         If Id = PrimitiveRoleManagedSealCollection Then Length = 22: Exit Function
                         If Id = PrimitiveRoleManagedReclaim Then Length = 15: Exit Function
                         If Id = PrimitiveRoleTextByteLength Then Length = 15: Exit Function
-                        If Id = PrimitiveRoleTextScalarLength Then Length = 17: Exit Function
                     End If
                 End If
             Else
                 If Id <= PrimitiveRoleVariantTag Then
                     If Id <= PrimitiveRoleTextPublish Then
-                        If Id = PrimitiveRoleTextReadByte Then Length = 13: Exit Function
-                        If Id = PrimitiveRoleTextCreate Then Length = 11: Exit Function
-                        If Id = PrimitiveRoleTextWriteByte Then Length = 14: Exit Function
-                        If Id = PrimitiveRoleTextPublish Then Length = 12: Exit Function
+                        If Id <= PrimitiveRoleTextCreate Then
+                            If Id = PrimitiveRoleTextScalarLength Then Length = 17: Exit Function
+                            If Id = PrimitiveRoleTextReadByte Then Length = 13: Exit Function
+                            If Id = PrimitiveRoleTextCreate Then Length = 11: Exit Function
+                        Else
+                            If Id = PrimitiveRoleTextWriteByte Then Length = 14: Exit Function
+                            If Id = PrimitiveRoleTextPublish Then Length = 12: Exit Function
+                        End If
                     Else
                         If Id = PrimitiveRoleTextAbandon Then Length = 12: Exit Function
                         If Id = PrimitiveRoleMemoryCollect Then Length = 14: Exit Function
@@ -1362,9 +1386,9 @@ End Function
 
 ' Returns one seven-character word of a text; Id must be a known identity.
 Private Function PackedWord(ByVal Id As Long, ByVal Index As Long) As LongLong
-    If Id <= SupportNameTextPublication Then
-        If Id <= ToolArgumentExecutableOptions Then
-            If Id <= MessageImportToolLabel Then
+    If Id <= SupportNamePublish Then
+        If Id <= ToolArgumentMachineSwitch Then
+            If Id <= MessageClangLabel Then
                 If Id <= MessageInternalError Then
                     If Id <= MessageCompileError Then
                         If Id <= MessageAssetError Then
@@ -1382,213 +1406,221 @@ Private Function PackedWord(ByVal Id As Long, ByVal Index As Long) As LongLong
                         If Id = MessageInternalError Then PackedWord = MessageInternalErrorWord(Index): Exit Function
                     End If
                 Else
-                    If Id <= MessageDetails Then
-                        If Id = MessageCleanupWarning Then PackedWord = MessageCleanupWarningWord(Index): Exit Function
-                        If Id = MessageDebugInformationWarning Then PackedWord = MessageDebugInformationWarningWord(Index): Exit Function
-                        If Id = MessageCancelledError Then PackedWord = MessageCancelledErrorWord(Index): Exit Function
-                        If Id = MessageDetails Then PackedWord = MessageDetailsWord(Index): Exit Function
+                    If Id <= MessageOutputConflict Then
+                        If Id <= MessageCancelledError Then
+                            If Id = MessageCleanupWarning Then PackedWord = MessageCleanupWarningWord(Index): Exit Function
+                            If Id = MessageDebugInformationWarning Then PackedWord = MessageDebugInformationWarningWord(Index): Exit Function
+                            If Id = MessageCancelledError Then PackedWord = MessageCancelledErrorWord(Index): Exit Function
+                        Else
+                            If Id = MessageDetails Then PackedWord = MessageDetailsWord(Index): Exit Function
+                            If Id = MessageOutputConflict Then PackedWord = MessageOutputConflictWord(Index): Exit Function
+                        End If
                     Else
-                        If Id = MessageOutputConflict Then PackedWord = MessageOutputConflictWord(Index): Exit Function
                         If Id = MessageEmitSucceeded Then PackedWord = MessageEmitSucceededWord(Index): Exit Function
                         If Id = MessageBuildSucceeded Then PackedWord = MessageBuildSucceededWord(Index): Exit Function
                         If Id = MessageImportToolLabel Then PackedWord = MessageImportToolLabelWord(Index): Exit Function
+                        If Id = MessageClangLabel Then PackedWord = MessageClangLabelWord(Index): Exit Function
                     End If
                 End If
             Else
-                If Id <= ToolPathDefaultClang Then
-                    If Id <= AssetPathRuntime Then
-                        If Id <= MessageUnavailable Then
-                            If Id = MessageClangLabel Then PackedWord = MessageClangLabelWord(Index): Exit Function
+                If Id <= ToolArgumentTarget Then
+                    If Id <= AssetPathImportDefinition Then
+                        If Id <= AssetPathTemplates Then
                             If Id = MessageTruncated Then PackedWord = MessageTruncatedWord(Index): Exit Function
                             If Id = MessageUnavailable Then PackedWord = MessageUnavailableWord(Index): Exit Function
-                        Else
                             If Id = AssetPathTemplates Then PackedWord = AssetPathTemplatesWord(Index): Exit Function
+                        Else
                             If Id = AssetPathRuntime Then PackedWord = AssetPathRuntimeWord(Index): Exit Function
+                            If Id = AssetPathImportDefinition Then PackedWord = AssetPathImportDefinitionWord(Index): Exit Function
                         End If
                     Else
-                        If Id = AssetPathImportDefinition Then PackedWord = AssetPathImportDefinitionWord(Index): Exit Function
                         If Id = AssetPathManagedSupport Then PackedWord = AssetPathManagedSupportWord(Index): Exit Function
                         If Id = AssetPathLibrary Then PackedWord = AssetPathLibraryWord(Index): Exit Function
                         If Id = ToolPathDefaultClang Then PackedWord = ToolPathDefaultClangWord(Index): Exit Function
+                        If Id = ToolArgumentTarget Then PackedWord = ToolArgumentTargetWord(Index): Exit Function
                     End If
                 Else
-                    If Id <= ToolArgumentLanguageSwitch Then
-                        If Id = ToolArgumentTarget Then PackedWord = ToolArgumentTargetWord(Index): Exit Function
+                    If Id <= ToolArgumentIRLanguage Then
                         If Id = ToolArgumentLinker Then PackedWord = ToolArgumentLinkerWord(Index): Exit Function
                         If Id = ToolArgumentNoStandardLibrary Then PackedWord = ToolArgumentNoStandardLibraryWord(Index): Exit Function
                         If Id = ToolArgumentLanguageSwitch Then PackedWord = ToolArgumentLanguageSwitchWord(Index): Exit Function
-                    Else
                         If Id = ToolArgumentIRLanguage Then PackedWord = ToolArgumentIRLanguageWord(Index): Exit Function
+                    Else
                         If Id = ToolArgumentNativeLanguage Then PackedWord = ToolArgumentNativeLanguageWord(Index): Exit Function
                         If Id = ToolArgumentOutputSwitch Then PackedWord = ToolArgumentOutputSwitchWord(Index): Exit Function
                         If Id = ToolArgumentExecutableOptions Then PackedWord = ToolArgumentExecutableOptionsWord(Index): Exit Function
+                        If Id = ToolArgumentMachineSwitch Then PackedWord = ToolArgumentMachineSwitchWord(Index): Exit Function
                     End If
                 End If
             End If
         Else
-            If Id <= SourceHeaderVbName Then
-                If Id <= StageLeafImportLog Then
-                    If Id <= StageLeafInputIR Then
-                        If Id <= ToolArgumentDefinitionSwitch Then
-                            If Id = ToolArgumentMachineSwitch Then PackedWord = ToolArgumentMachineSwitchWord(Index): Exit Function
+            If Id <= SupportNameConcat Then
+                If Id <= StageLeafCompilerLog Then
+                    If Id <= StageLeafExecutable Then
+                        If Id <= ToolArgumentLibrarySwitch Then
                             If Id = ToolArgumentMachine Then PackedWord = ToolArgumentMachineWord(Index): Exit Function
                             If Id = ToolArgumentDefinitionSwitch Then PackedWord = ToolArgumentDefinitionSwitchWord(Index): Exit Function
-                        Else
                             If Id = ToolArgumentLibrarySwitch Then PackedWord = ToolArgumentLibrarySwitchWord(Index): Exit Function
+                        Else
                             If Id = StageLeafInputIR Then PackedWord = StageLeafInputIRWord(Index): Exit Function
+                            If Id = StageLeafExecutable Then PackedWord = StageLeafExecutableWord(Index): Exit Function
                         End If
                     Else
-                        If Id = StageLeafExecutable Then PackedWord = StageLeafExecutableWord(Index): Exit Function
                         If Id = StageLeafImportDefinition Then PackedWord = StageLeafImportDefinitionWord(Index): Exit Function
                         If Id = StageLeafImportLibrary Then PackedWord = StageLeafImportLibraryWord(Index): Exit Function
                         If Id = StageLeafImportLog Then PackedWord = StageLeafImportLogWord(Index): Exit Function
+                        If Id = StageLeafCompilerLog Then PackedWord = StageLeafCompilerLogWord(Index): Exit Function
                     End If
                 Else
-                    If Id <= StageLeafStagePrefix Then
-                        If Id = StageLeafCompilerLog Then PackedWord = StageLeafCompilerLogWord(Index): Exit Function
+                    If Id <= SourceHeaderVersion Then
                         If Id = StageLeafEmissionPrefix Then PackedWord = StageLeafEmissionPrefixWord(Index): Exit Function
                         If Id = StageLeafEmissionSuffix Then PackedWord = StageLeafEmissionSuffixWord(Index): Exit Function
                         If Id = StageLeafStagePrefix Then PackedWord = StageLeafStagePrefixWord(Index): Exit Function
-                    Else
                         If Id = SourceHeaderVersion Then PackedWord = SourceHeaderVersionWord(Index): Exit Function
+                    Else
                         If Id = SourceHeaderClass Then PackedWord = SourceHeaderClassWord(Index): Exit Function
                         If Id = SourceHeaderBegin Then PackedWord = SourceHeaderBeginWord(Index): Exit Function
                         If Id = SourceHeaderVbName Then PackedWord = SourceHeaderVbNameWord(Index): Exit Function
+                        If Id = SupportNameConcat Then PackedWord = SupportNameConcatWord(Index): Exit Function
                     End If
                 End If
             Else
-                If Id <= SupportNameFromFloating Then
-                    If Id <= SupportNameToInteger Then
-                        If Id <= SupportNameFromInteger Then
-                            If Id = SupportNameConcat Then PackedWord = SupportNameConcatWord(Index): Exit Function
+                If Id <= SupportNameToFloating Then
+                    If Id <= SupportNameToBoolean Then
+                        If Id <= SupportNameFromBoolean Then
                             If Id = SupportNameCompareBinary Then PackedWord = SupportNameCompareBinaryWord(Index): Exit Function
                             If Id = SupportNameFromInteger Then PackedWord = SupportNameFromIntegerWord(Index): Exit Function
-                        Else
                             If Id = SupportNameFromBoolean Then PackedWord = SupportNameFromBooleanWord(Index): Exit Function
+                        Else
                             If Id = SupportNameToInteger Then PackedWord = SupportNameToIntegerWord(Index): Exit Function
+                            If Id = SupportNameToBoolean Then PackedWord = SupportNameToBooleanWord(Index): Exit Function
                         End If
                     Else
-                        If Id = SupportNameToBoolean Then PackedWord = SupportNameToBooleanWord(Index): Exit Function
                         If Id = SupportNameFromUtf8 Then PackedWord = SupportNameFromUtf8Word(Index): Exit Function
                         If Id = SupportNameCollect Then PackedWord = SupportNameCollectWord(Index): Exit Function
                         If Id = SupportNameFromFloating Then PackedWord = SupportNameFromFloatingWord(Index): Exit Function
+                        If Id = SupportNameToFloating Then PackedWord = SupportNameToFloatingWord(Index): Exit Function
                     End If
                 Else
-                    If Id <= SupportNameText Then
-                        If Id = SupportNameToFloating Then PackedWord = SupportNameToFloatingWord(Index): Exit Function
+                    If Id <= SupportNameManagedMemory Then
                         If Id = SupportNameEvaluate Then PackedWord = SupportNameEvaluateWord(Index): Exit Function
                         If Id = SupportNameEnter Then PackedWord = SupportNameEnterWord(Index): Exit Function
                         If Id = SupportNameText Then PackedWord = SupportNameTextWord(Index): Exit Function
-                    Else
                         If Id = SupportNameManagedMemory Then PackedWord = SupportNameManagedMemoryWord(Index): Exit Function
+                    Else
                         If Id = SupportNameBinaryFloatPower Then PackedWord = SupportNameBinaryFloatPowerWord(Index): Exit Function
                         If Id = SupportNameMonitorSupport Then PackedWord = SupportNameMonitorSupportWord(Index): Exit Function
                         If Id = SupportNameTextPublication Then PackedWord = SupportNameTextPublicationWord(Index): Exit Function
+                        If Id = SupportNamePublish Then PackedWord = SupportNamePublishWord(Index): Exit Function
                     End If
                 End If
             End If
         End If
     Else
-        If Id <= PrimitiveRoleThreadWait Then
-            If Id <= PrimitiveRolePathCompareOrdinal Then
-                If Id <= PrimitiveRoleFileTryWrite Then
-                    If Id <= PrimitiveRoleArrayTryCopy Then
-                        If Id <= PrimitiveRoleMemoryCopyBytes Then
-                            If Id = SupportNamePublish Then PackedWord = SupportNamePublishWord(Index): Exit Function
+        If Id <= PrimitiveRoleThreadIsAlive Then
+            If Id <= PrimitiveRoleProcessStart Then
+                If Id <= PrimitiveRoleFileTryClose Then
+                    If Id <= PrimitiveRoleFileTryOpen Then
+                        If Id <= PrimitiveRoleArrayTryResize Then
                             If Id = PrimitiveRoleArrayLength Then PackedWord = PrimitiveRoleArrayLengthWord(Index): Exit Function
                             If Id = PrimitiveRoleMemoryCopyBytes Then PackedWord = PrimitiveRoleMemoryCopyBytesWord(Index): Exit Function
-                        Else
                             If Id = PrimitiveRoleArrayTryResize Then PackedWord = PrimitiveRoleArrayTryResizeWord(Index): Exit Function
+                        Else
                             If Id = PrimitiveRoleArrayTryCopy Then PackedWord = PrimitiveRoleArrayTryCopyWord(Index): Exit Function
+                            If Id = PrimitiveRoleFileTryOpen Then PackedWord = PrimitiveRoleFileTryOpenWord(Index): Exit Function
                         End If
                     Else
-                        If Id = PrimitiveRoleFileTryOpen Then PackedWord = PrimitiveRoleFileTryOpenWord(Index): Exit Function
                         If Id = PrimitiveRoleFileTryCreateNew Then PackedWord = PrimitiveRoleFileTryCreateNewWord(Index): Exit Function
                         If Id = PrimitiveRoleFileTryRead Then PackedWord = PrimitiveRoleFileTryReadWord(Index): Exit Function
                         If Id = PrimitiveRoleFileTryWrite Then PackedWord = PrimitiveRoleFileTryWriteWord(Index): Exit Function
+                        If Id = PrimitiveRoleFileTryClose Then PackedWord = PrimitiveRoleFileTryCloseWord(Index): Exit Function
                     End If
                 Else
-                    If Id <= PrimitiveRoleSystemReadCommandLine Then
-                        If Id = PrimitiveRoleFileTryClose Then PackedWord = PrimitiveRoleFileTryCloseWord(Index): Exit Function
+                    If Id <= PrimitiveRoleSystemWriteStandard Then
                         If Id = PrimitiveRoleFileTryFlush Then PackedWord = PrimitiveRoleFileTryFlushWord(Index): Exit Function
                         If Id = PrimitiveRoleErrorSet Then PackedWord = PrimitiveRoleErrorSetWord(Index): Exit Function
                         If Id = PrimitiveRoleSystemReadCommandLine Then PackedWord = PrimitiveRoleSystemReadCommandLineWord(Index): Exit Function
-                    Else
                         If Id = PrimitiveRoleSystemWriteStandard Then PackedWord = PrimitiveRoleSystemWriteStandardWord(Index): Exit Function
+                    Else
                         If Id = PrimitiveRoleFileFinalPath Then PackedWord = PrimitiveRoleFileFinalPathWord(Index): Exit Function
                         If Id = PrimitiveRolePathFullPath Then PackedWord = PrimitiveRolePathFullPathWord(Index): Exit Function
                         If Id = PrimitiveRolePathCompareOrdinal Then PackedWord = PrimitiveRolePathCompareOrdinalWord(Index): Exit Function
+                        If Id = PrimitiveRoleProcessStart Then PackedWord = PrimitiveRoleProcessStartWord(Index): Exit Function
                     End If
                 End If
             Else
-                If Id <= PrimitiveRoleSystemMonotonicMilliseconds Then
-                    If Id <= PrimitiveRoleFileOpenDirectory Then
-                        If Id <= PrimitiveRoleProcessTerminate Then
-                            If Id = PrimitiveRoleProcessStart Then PackedWord = PrimitiveRoleProcessStartWord(Index): Exit Function
+                If Id <= PrimitiveRoleSystemExecutablePath Then
+                    If Id <= PrimitiveRoleFileIdentity Then
+                        If Id <= PrimitiveRoleProcessClose Then
                             If Id = PrimitiveRoleProcessWait Then PackedWord = PrimitiveRoleProcessWaitWord(Index): Exit Function
                             If Id = PrimitiveRoleProcessTerminate Then PackedWord = PrimitiveRoleProcessTerminateWord(Index): Exit Function
-                        Else
                             If Id = PrimitiveRoleProcessClose Then PackedWord = PrimitiveRoleProcessCloseWord(Index): Exit Function
+                        Else
                             If Id = PrimitiveRoleFileOpenDirectory Then PackedWord = PrimitiveRoleFileOpenDirectoryWord(Index): Exit Function
+                            If Id = PrimitiveRoleFileIdentity Then PackedWord = PrimitiveRoleFileIdentityWord(Index): Exit Function
                         End If
                     Else
-                        If Id = PrimitiveRoleFileIdentity Then PackedWord = PrimitiveRoleFileIdentityWord(Index): Exit Function
                         If Id = PrimitiveRoleFileLength Then PackedWord = PrimitiveRoleFileLengthWord(Index): Exit Function
+                        If Id = PrimitiveRoleFileExchangeNumber Then PackedWord = PrimitiveRoleFileExchangeNumberWord(Index): Exit Function
+                        If Id = PrimitiveRoleFileMove Then PackedWord = PrimitiveRoleFileMoveWord(Index): Exit Function
                         If Id = PrimitiveRoleSystemExecutablePath Then PackedWord = PrimitiveRoleSystemExecutablePathWord(Index): Exit Function
-                        If Id = PrimitiveRoleSystemMonotonicMilliseconds Then PackedWord = PrimitiveRoleSystemMonotonicMillisecondsWord(Index): Exit Function
                     End If
                 Else
-                    If Id <= PrimitiveRoleFileReplace Then
+                    If Id <= PrimitiveRoleFileDelete Then
+                        If Id = PrimitiveRoleSystemMonotonicMilliseconds Then PackedWord = PrimitiveRoleSystemMonotonicMillisecondsWord(Index): Exit Function
                         If Id = PrimitiveRoleDirectoryCreate Then PackedWord = PrimitiveRoleDirectoryCreateWord(Index): Exit Function
                         If Id = PrimitiveRoleDirectoryRemove Then PackedWord = PrimitiveRoleDirectoryRemoveWord(Index): Exit Function
                         If Id = PrimitiveRoleFileDelete Then PackedWord = PrimitiveRoleFileDeleteWord(Index): Exit Function
-                        If Id = PrimitiveRoleFileReplace Then PackedWord = PrimitiveRoleFileReplaceWord(Index): Exit Function
                     Else
+                        If Id = PrimitiveRoleFileReplace Then PackedWord = PrimitiveRoleFileReplaceWord(Index): Exit Function
                         If Id = PrimitiveRolePathKind Then PackedWord = PrimitiveRolePathKindWord(Index): Exit Function
                         If Id = PrimitiveRoleThreadCurrentId Then PackedWord = PrimitiveRoleThreadCurrentIdWord(Index): Exit Function
                         If Id = PrimitiveRoleThreadIsAlive Then PackedWord = PrimitiveRoleThreadIsAliveWord(Index): Exit Function
-                        If Id = PrimitiveRoleThreadWait Then PackedWord = PrimitiveRoleThreadWaitWord(Index): Exit Function
                     End If
                 End If
             End If
         Else
-            If Id <= PrimitiveRoleTextScalarLength Then
-                If Id <= PrimitiveRoleManagedRootAt Then
-                    If Id <= PrimitiveRoleManagedBeginCollection Then
-                        If Id <= PrimitiveRoleThreadYield Then
+            If Id <= PrimitiveRoleTextByteLength Then
+                If Id <= PrimitiveRoleManagedAllocationAt Then
+                    If Id <= PrimitiveRoleArrayMove Then
+                        If Id <= PrimitiveRoleThreadStopRequested Then
+                            If Id = PrimitiveRoleThreadWait Then PackedWord = PrimitiveRoleThreadWaitWord(Index): Exit Function
                             If Id = PrimitiveRoleThreadRequestStop Then PackedWord = PrimitiveRoleThreadRequestStopWord(Index): Exit Function
                             If Id = PrimitiveRoleThreadStopRequested Then PackedWord = PrimitiveRoleThreadStopRequestedWord(Index): Exit Function
-                            If Id = PrimitiveRoleThreadYield Then PackedWord = PrimitiveRoleThreadYieldWord(Index): Exit Function
                         Else
+                            If Id = PrimitiveRoleThreadYield Then PackedWord = PrimitiveRoleThreadYieldWord(Index): Exit Function
                             If Id = PrimitiveRoleArrayMove Then PackedWord = PrimitiveRoleArrayMoveWord(Index): Exit Function
-                            If Id = PrimitiveRoleManagedBeginCollection Then PackedWord = PrimitiveRoleManagedBeginCollectionWord(Index): Exit Function
                         End If
                     Else
+                        If Id = PrimitiveRoleManagedBeginCollection Then PackedWord = PrimitiveRoleManagedBeginCollectionWord(Index): Exit Function
                         If Id = PrimitiveRoleManagedEndCollection Then PackedWord = PrimitiveRoleManagedEndCollectionWord(Index): Exit Function
                         If Id = PrimitiveRoleManagedSnapshotCounts Then PackedWord = PrimitiveRoleManagedSnapshotCountsWord(Index): Exit Function
                         If Id = PrimitiveRoleManagedAllocationAt Then PackedWord = PrimitiveRoleManagedAllocationAtWord(Index): Exit Function
-                        If Id = PrimitiveRoleManagedRootAt Then PackedWord = PrimitiveRoleManagedRootAtWord(Index): Exit Function
                     End If
                 Else
-                    If Id <= PrimitiveRoleManagedEdgeAt Then
+                    If Id <= PrimitiveRoleManagedEdgeCount Then
+                        If Id = PrimitiveRoleManagedRootAt Then PackedWord = PrimitiveRoleManagedRootAtWord(Index): Exit Function
                         If Id = PrimitiveRoleManagedMark Then PackedWord = PrimitiveRoleManagedMarkWord(Index): Exit Function
                         If Id = PrimitiveRoleManagedMarked Then PackedWord = PrimitiveRoleManagedMarkedWord(Index): Exit Function
                         If Id = PrimitiveRoleManagedEdgeCount Then PackedWord = PrimitiveRoleManagedEdgeCountWord(Index): Exit Function
-                        If Id = PrimitiveRoleManagedEdgeAt Then PackedWord = PrimitiveRoleManagedEdgeAtWord(Index): Exit Function
                     Else
+                        If Id = PrimitiveRoleManagedEdgeAt Then PackedWord = PrimitiveRoleManagedEdgeAtWord(Index): Exit Function
                         If Id = PrimitiveRoleManagedSealCollection Then PackedWord = PrimitiveRoleManagedSealCollectionWord(Index): Exit Function
                         If Id = PrimitiveRoleManagedReclaim Then PackedWord = PrimitiveRoleManagedReclaimWord(Index): Exit Function
                         If Id = PrimitiveRoleTextByteLength Then PackedWord = PrimitiveRoleTextByteLengthWord(Index): Exit Function
-                        If Id = PrimitiveRoleTextScalarLength Then PackedWord = PrimitiveRoleTextScalarLengthWord(Index): Exit Function
                     End If
                 End If
             Else
                 If Id <= PrimitiveRoleVariantTag Then
                     If Id <= PrimitiveRoleTextPublish Then
-                        If Id = PrimitiveRoleTextReadByte Then PackedWord = PrimitiveRoleTextReadByteWord(Index): Exit Function
-                        If Id = PrimitiveRoleTextCreate Then PackedWord = PrimitiveRoleTextCreateWord(Index): Exit Function
-                        If Id = PrimitiveRoleTextWriteByte Then PackedWord = PrimitiveRoleTextWriteByteWord(Index): Exit Function
-                        If Id = PrimitiveRoleTextPublish Then PackedWord = PrimitiveRoleTextPublishWord(Index): Exit Function
+                        If Id <= PrimitiveRoleTextCreate Then
+                            If Id = PrimitiveRoleTextScalarLength Then PackedWord = PrimitiveRoleTextScalarLengthWord(Index): Exit Function
+                            If Id = PrimitiveRoleTextReadByte Then PackedWord = PrimitiveRoleTextReadByteWord(Index): Exit Function
+                            If Id = PrimitiveRoleTextCreate Then PackedWord = PrimitiveRoleTextCreateWord(Index): Exit Function
+                        Else
+                            If Id = PrimitiveRoleTextWriteByte Then PackedWord = PrimitiveRoleTextWriteByteWord(Index): Exit Function
+                            If Id = PrimitiveRoleTextPublish Then PackedWord = PrimitiveRoleTextPublishWord(Index): Exit Function
+                        End If
                     Else
                         If Id = PrimitiveRoleTextAbandon Then PackedWord = PrimitiveRoleTextAbandonWord(Index): Exit Function
                         If Id = PrimitiveRoleMemoryCollect Then PackedWord = PrimitiveRoleMemoryCollectWord(Index): Exit Function

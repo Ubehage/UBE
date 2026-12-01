@@ -509,7 +509,7 @@ Private Function RunClang(ByVal Clang As String, ByVal Stage As String, ByVal Op
         Definition = "LIBRARY KERNEL32.dll" & vbCrLf & "EXPORTS" & vbCrLf & "VirtualAlloc" & vbCrLf & "VirtualFree" & vbCrLf
         If FileImports Then
             Definition = Definition & "CreateFileW" & vbCrLf & "ReadFile" & vbCrLf & "WriteFile" & vbCrLf & "CloseHandle" & vbCrLf
-            Definition = Definition & "GetFileSizeEx" & vbCrLf & "GetFileType" & vbCrLf & "FlushFileBuffers" & vbCrLf & "MultiByteToWideChar" & vbCrLf
+            Definition = Definition & "GetFileSizeEx" & vbCrLf & "SetFilePointerEx" & vbCrLf & "GetFileType" & vbCrLf & "FlushFileBuffers" & vbCrLf & "MultiByteToWideChar" & vbCrLf
             Definition = Definition & "GetCommandLineW" & vbCrLf & "GetStdHandle" & vbCrLf & "WideCharToMultiByte" & vbCrLf
             Definition = Definition & "GetFullPathNameW" & vbCrLf & "GetFinalPathNameByHandleW" & vbCrLf & "CompareStringOrdinal" & vbCrLf
             Definition = Definition & "GetFileInformationByHandle" & vbCrLf & "GetModuleFileNameW" & vbCrLf & "GetTickCount64" & vbCrLf
