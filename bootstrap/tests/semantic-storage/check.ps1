@@ -376,8 +376,8 @@ Private Scalar As Integer
 Public Sub Inspect(ByRef Items() As Outer, ByRef Item As Inner, ByVal Number As Long)
     Dim Local As Outer
     Dim Scalars(0 To 2) As Long
-    Dim Value As Long = Items(Number).Header
-    Dim FlagValue As Boolean = Items(Number).Flag
+    Dim Value As Long: Value = Items(Number).Header
+    Dim FlagValue As Boolean: FlagValue = Items(Number).Flag
     Value = Scalars(Number)
 End Sub
 '@

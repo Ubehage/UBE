@@ -62,7 +62,8 @@ Failed:
 End Sub
 
 Private Function Compare(ByRef A() As Byte, ByRef B() As Byte, ByVal Count As Long) As Long
-    Dim I As Long = Count - 1
+    Dim I As Long
+    I = Count - 1
     Do While I >= 0
         If A(I) < B(I) Then Compare = -1: Exit Function
         If A(I) > B(I) Then Compare = 1: Exit Function
@@ -124,7 +125,8 @@ Failed:
 End Sub
 
 Private Sub DivideSmall(ByRef A() As Byte, ByVal Divisor As Long, ByVal Count As Long, ByVal Upward As Boolean, ByRef Result() As Byte)
-    Dim I As Long = Count - 1
+    Dim I As Long
+    I = Count - 1
     Dim Remainder As LongLong
     On Error GoTo Failed
     Call Clear(Result, Count)
@@ -218,7 +220,8 @@ End Sub
 
 ' Numerator/Denominator is <=1/3; remainder arithmetic fits signed LongLong.
 Private Sub Ratio(ByVal Numerator As LongLong, ByVal Denominator As LongLong, ByVal FractionBytes As Long, ByVal Count As Long, ByVal Upward As Boolean, ByRef Result() As Byte)
-    Dim I As Long = FractionBytes - 1
+    Dim I As Long
+    I = FractionBytes - 1
     Dim J As Long
     Dim Digit As Long
     On Error GoTo Failed
@@ -248,8 +251,10 @@ Private Sub LogRatio(ByVal Numerator As LongLong, ByVal Denominator As LongLong,
     Dim NextTerm() As Byte
     Dim Part() As Byte
     Dim I As Long
-    Dim Precision As Long = FractionBytes * BitsPerByte
-    Dim Terms As Long = (Precision + 2) \ 3
+    Dim Precision As Long
+    Precision = FractionBytes * BitsPerByte
+    Dim Terms As Long
+    Terms = (Precision + 2) \ 3
     On Error GoTo Failed
     Call Clear(Result, Count)
     If Numerator = 0 Then Exit Sub
@@ -274,9 +279,12 @@ Private Sub ExpSeries(ByRef Argument() As Byte, ByVal FractionBytes As Long, ByV
     Dim Term() As Byte
     Dim Product() As Byte
     Dim NextTerm() As Byte
-    Dim I As Long = 1
-    Dim Precision As Long = FractionBytes * BitsPerByte
-    Dim Terms As Long = Precision \ 2
+    Dim I As Long
+    I = 1
+    Dim Precision As Long
+    Precision = FractionBytes * BitsPerByte
+    Dim Terms As Long
+    Terms = Precision \ 2
     On Error GoTo Failed
     Call Clear(Result, Count): Result(FractionBytes) = 1
     Call Copy(Result, Term, Count)
@@ -296,7 +304,8 @@ End Sub
 ' Directed quotient 2^(2P)/Argument for Argument in [2^P, 3*2^P].
 Private Sub Reciprocal(ByRef Argument() As Byte, ByVal FractionBytes As Long, ByVal Count As Long, ByVal Upward As Boolean, ByRef Result() As Byte)
     Dim Remainder() As Byte
-    Dim I As Long = FractionBytes * 2 * BitsPerByte
+    Dim I As Long
+    I = FractionBytes * 2 * BitsPerByte
     Dim Position As Long
     Dim Mask As Long
     Dim J As Long
@@ -329,8 +338,10 @@ Failed:
 End Sub
 
 Private Function Pack(ByRef A() As Byte, ByVal FractionBytes As Long, ByVal Count As Long, ByVal Exponent As Long, ByRef Bits As LongLong) As Boolean
-    Dim I As Long = Count - 1
-    Dim Mask As Long = ByteTopBit
+    Dim I As Long
+    I = Count - 1
+    Dim Mask As Long
+    Mask = ByteTopBit
     Dim Top As Long
     Dim Position As Long
     Dim Retained As Long
@@ -363,13 +374,15 @@ End Function
 
 ' Exact rational dyadic results cover midpoint cases, so interval retries terminate.
 Private Function Exact(ByVal Mantissa As LongLong, ByVal Exponent As Long, ByVal PowerMantissa As LongLong, ByVal PowerExponent As Long, ByVal PowerNegative As Boolean, ByRef Matched As Boolean, ByRef Bits As LongLong) As Boolean
-    Dim Divisor As Long = 1
+    Dim Divisor As Long
+    Divisor = 1
     Dim Q As Long
     Dim Low As LongLong
     Dim High As LongLong
     Dim Middle As LongLong
     Dim Root As LongLong
-    Dim Product As LongLong = 1
+    Dim Product As LongLong
+    Product = 1
     Dim I As LongLong
     Dim ResultExponent As Long
     Dim AbsoluteExponent As Long
@@ -437,7 +450,8 @@ Failed:
 End Function
 
 Private Function Refine(ByVal Mantissa As LongLong, ByVal Exponent As Long, ByVal PowerMantissa As LongLong, ByVal PowerExponent As Long, ByVal PowerNegative As Boolean, ByVal FractionBytes As Long, ByRef Matched As Boolean, ByRef Bits As LongLong) As Boolean
-    Dim Count As Long = FractionBytes + WholeBytes
+    Dim Count As Long
+    Count = FractionBytes + WholeBytes
     Dim LnLow() As Byte
     Dim LnHigh() As Byte
     Dim TwoLow() As Byte
@@ -527,7 +541,8 @@ Public Function TryFinite(ByVal BaseBits As LongLong, ByVal PowerBits As LongLon
     Dim PowerKind As Long
     Dim Matched As Boolean
     Dim Candidate As LongLong
-    Dim FractionBytes As Long = InitialFractionBytes
+    Dim FractionBytes As Long
+    FractionBytes = InitialFractionBytes
     On Error GoTo Failed
     If Not BinaryFloatValues.TryDecode(BaseBits, FloatFormats.DoubleBitWidth, Negative, Mantissa, Exponent, Kind) Then Exit Function
     If Not BinaryFloatValues.TryDecode(PowerBits, FloatFormats.DoubleBitWidth, PowerNegative, PowerMantissa, PowerExponent, PowerKind) Then Exit Function
@@ -562,7 +577,8 @@ Public Function TryPower(ByVal BaseBits As LongLong, ByVal PowerBits As LongLong
     Dim PowerMantissa As LongLong
     Dim PowerExponent As Long
     Dim PowerKind As Long
-    Dim Integral As Boolean = True
+    Dim Integral As Boolean
+    Integral = True
     Dim Odd As Boolean
     Dim Candidate As LongLong
     On Error GoTo Failed

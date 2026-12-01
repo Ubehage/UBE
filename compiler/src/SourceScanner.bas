@@ -149,7 +149,8 @@ Private Function ScanNumber(ByRef Source() As Byte, ByVal Length As Long, ByRef 
     Dim Start As SourcePosition
     Dim DigitsStart As Long
     Dim Value As Long
-    Dim Radix As Long = 10
+    Dim Radix As Long
+    Radix = 10
     Dim RealNumber As Boolean
     On Error GoTo InvalidStorage
     Start = Position
@@ -357,7 +358,8 @@ Public Function TryReadLogicalLine(ByRef Source() As Byte, ByRef Position As Sou
     Dim Closing As Long
     Dim WordStart As Long
     Dim Depth As Long
-    Dim StatementStart As Boolean = True
+    Dim StatementStart As Boolean
+    StatementStart = True
     Dim MemberWord As Boolean
     On Error GoTo Failed
     Length = BufferPrimitives.ByteStorageLength(Source)
@@ -529,7 +531,8 @@ Private Function ScanSource(ByRef Source() As Byte, ByVal RangeStart As Long, By
     Dim Index As Long
     Dim Previous As Long
     Dim Status As Boolean
-    Dim StatementStart As Boolean = True
+    Dim StatementStart As Boolean
+    StatementStart = True
     Dim NumericLabel As Boolean
     Dim MemberWord As Boolean
     Dim SelectionIndex As Long
@@ -797,7 +800,8 @@ End Sub
 
 ' Consumes a validated LF or CRLF as one physical line break.
 Private Sub AdvanceNewline(ByRef Source() As Byte, ByVal Length As Long, ByRef Position As SourcePosition)
-    Dim ByteWidth As Long = 1
+    Dim ByteWidth As Long
+    ByteWidth = 1
     On Error GoTo InvalidStorage
     If ByteAt(Source, Position.ByteOffset, Length) = 13 Then ByteWidth = 2
     Position.ByteOffset = Position.ByteOffset + ByteWidth

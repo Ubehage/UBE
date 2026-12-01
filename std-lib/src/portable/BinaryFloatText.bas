@@ -123,7 +123,8 @@ Public Function TryAppend(ByRef Destination() As Byte, ByRef Used As Long, ByVal
     Dim Scale As Long
     Dim Count As Long
     Dim Precision As Long
-    Dim Limit As Long = DoubleRoundTripDigits
+    Dim Limit As Long
+    Limit = DoubleRoundTripDigits
     Dim Index As Long
     Dim Coefficient As LongLong
     Dim Rounded As LongLong
@@ -138,9 +139,12 @@ Public Function TryAppend(ByRef Destination() As Byte, ByRef Used As Long, ByVal
     Dim UpperCount As Long
     Dim LowerScale As Long
     Dim UpperScale As Long
-    Dim Unit As LongLong = FloatFormats.DoubleLeadingBit
-    Dim MinimumExponent As Long = FloatFormats.DoubleMinimumExponent
-    Dim MaximumExponent As Long = FloatFormats.DoubleMaximumExponent
+    Dim Unit As LongLong
+    Unit = FloatFormats.DoubleLeadingBit
+    Dim MinimumExponent As Long
+    MinimumExponent = FloatFormats.DoubleMinimumExponent
+    Dim MaximumExponent As Long
+    MaximumExponent = FloatFormats.DoubleMaximumExponent
     Dim LowerMantissa As LongLong
     Dim LowerExponent As Long
     Dim LowerClosed As Boolean

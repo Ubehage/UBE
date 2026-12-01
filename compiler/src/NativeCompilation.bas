@@ -108,15 +108,15 @@ End Sub
 ' Observes completed source/capture access; runtime-owned native handles remain retained for program drain.
 ' Fresh worker failure is recorded separately even when its error number is zero.
 Private Function TryObserveCompletion(ByRef Result As RangeResult) As Boolean
-    Dim Observed As Long
-    Dim Status As Long
+    Dim Observed As Boolean
+    Dim Status As Boolean
     On Error GoTo Failed
     If Result.ThreadId = 0 Then TryObserveCompletion = True: Exit Function
     If Result.SourceFinished And Not Result.WaitFailed Then TryObserveCompletion = True: Exit Function
     Do
         If ThreadPrimitives.StopRequested() Then Status = ThreadPrimitives.RequestStop(Result.ThreadId)
         Observed = ThreadPrimitives.Wait(Result.ThreadId, 50)
-        If Observed = 1 Then Result.SourceFinished = True: TryObserveCompletion = True: Exit Function
+        If Observed Then Result.SourceFinished = True: TryObserveCompletion = True: Exit Function
         Call ThreadPrimitives.Yield()
     Loop
 Failed:
@@ -130,7 +130,8 @@ Public Function TryCleanup(ByRef Ranges() As RangeResult, ByRef Failure As Long)
     Dim Index As Long
     Dim Count As Long
     Dim Status As Boolean
-    Dim Complete As Boolean = True
+    Dim Complete As Boolean
+    Complete = True
     On Error GoTo Failed
     Count = RangeCount(Ranges)
     Do While Index < Count
@@ -218,7 +219,6 @@ Public Function TryEmit(ByRef Bytes() As Byte, ByRef Tokens() As SourceScanner.S
     Dim Pins() As Long
     Dim Escapes() As NativeEscapes.EscapeFact
     Dim Roles() As Long
-    Dim Dependencies() As Byte
     Dim Buffer() As Byte
     Dim Seen() As Long
     Dim Nexts() As Long
@@ -232,7 +232,7 @@ Public Function TryEmit(ByRef Bytes() As Byte, ByRef Tokens() As SourceScanner.S
     On Error GoTo Failed
     If WorkerCount < 1 Or WorkerCount > MaximumWorkers Then GoTo Rejected
     If Not NativeLowering.TryInitialize(Catalog, RuntimeText, State, Buffer) Then GoTo Rejected
-    If Not NativeLowering.TryPrepare(Bytes, Tokens, Nodes, Modules, Counts, PackageName, IsExecutable, Symbols, SymbolCount, EntrySymbol, Expressions, TextArena, TextUsed, Layouts, Plans, Pins, Escapes, Roles, Dependencies, Summary, Diagnostic) Then GoTo Rejected
+    If Not NativeLowering.TryPrepare(Bytes, Tokens, Nodes, Modules, Counts, PackageName, IsExecutable, Symbols, SymbolCount, EntrySymbol, Expressions, TextArena, TextUsed, Layouts, Plans, Pins, Escapes, Roles, Summary, Diagnostic) Then GoTo Rejected
     If Not TryPartition(Expressions, Counts.NodeCount, SymbolCount, WorkerCount, Ranges) Then GoTo Rejected
     If Not NativeLowering.TryBegin(Symbols, SymbolCount, Layouts, Plans, Roles, Summary, Counts.NodeCount, Catalog, RuntimeText, Token, State, Buffer, Seen, Nexts) Then GoTo Rejected
     If Not NativeText.TryEmitLiterals(Expressions, Plans, Counts.NodeCount, TextArena, TextUsed, State, Buffer, Token, Catalog) Then GoTo Rejected

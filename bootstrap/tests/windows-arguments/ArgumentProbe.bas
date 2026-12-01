@@ -4,7 +4,7 @@ Attribute VB_Name = "ArgumentProbe"
 ' Compares quoted bytes before writing the observed result for the native Windows parser oracle.
 Public Function CheckCase(ByRef Source() As Byte, ByVal Start As Long, ByVal Count As Long, ByRef Expected() As Byte, ByRef Path() As Byte, ByVal AliasInput As Boolean) As Long
     Dim Buffer(0 To 95) As Byte
-    Dim Used As Long = 1
+    Dim Used As Long: Used = 1
     Dim Index As Long
     Dim Length As Long
     Dim Status As Boolean
@@ -42,7 +42,7 @@ End Function
 ' Checks an independently parsed argument and its atomic found/value publication.
 Public Function CheckRead(ByRef CommandLine() As Byte, ByVal Requested As Long, ByRef Expected() As Byte, ByVal ExpectedFound As Boolean, ByVal AliasInput As Boolean) As Long
     Dim Buffer() As Byte
-    Dim Found As Boolean = True
+    Dim Found As Boolean: Found = True
     Dim Status As Boolean
     Dim Index As Long
     Dim Length As Long
@@ -76,7 +76,7 @@ End Function
 ' Uses inline initial storage so injected allocation failures begin inside the parser.
 Public Function CheckReadFailure(ByRef CommandLine() As Byte, ByVal Requested As Long, ByVal ExpectedError As Long) As Long
     Dim Buffer(0 To 1) As Byte
-    Dim Found As Boolean = True
+    Dim Found As Boolean: Found = True
     Dim Status As Boolean
     Buffer(0) = 65
     Buffer(1) = 66
@@ -92,10 +92,10 @@ Public Function CheckFailure(ByVal Mode As Long) As Long
     Dim Source(0 To 1) As Byte
     Dim Buffer(0 To 5) As Byte
     Dim Start As Long
-    Dim Count As Long = 2
-    Dim Used As Long = 1
+    Dim Count As Long: Count = 2
+    Dim Used As Long: Used = 1
     Dim OriginalUsed As Long
-    Dim ExpectedError As Long = 9
+    Dim ExpectedError As Long: ExpectedError = 9
     Dim Index As Long
     Dim Status As Boolean
     Source(0) = 65

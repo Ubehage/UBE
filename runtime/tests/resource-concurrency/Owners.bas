@@ -90,7 +90,7 @@ Public Function Exercise(ByVal Schedule As Long) As Long
     Ready = True
     Worker = 0
     Do While Worker <= 7
-        If ThreadPrimitives.Wait(Ids(Worker), 5000) <> 1 Then Exercise = 20: Exit Function
+        If Not ThreadPrimitives.Wait(Ids(Worker), 5000) Then Exercise = 20: Exit Function
         If Results(Worker) <> 0 Then Exercise = Results(Worker): Exit Function
         Worker = Worker + 1
     Loop
@@ -115,7 +115,7 @@ End Function
 
 Private Sub Contend(ByVal Token As Long)
     Dim Bytes(0 To 0) As Byte
-    Dim Count As Long = 99
+    Dim Count As Long: Count = 99
     Dim Failure As Long
     Err.Clear
     If FilePrimitives.TryWrite(Token, Bytes, 0, 1, Count, Failure) Then BusyResult = 1: Exit Sub
@@ -125,7 +125,7 @@ End Sub
 Public Function Busy(ByVal Token As Long) As Long
     Dim Id As LongLong
     Id = CallNew Contend(Token)
-    If ThreadPrimitives.Wait(Id, 5000) <> 1 Then Busy = 3: Exit Function
+    If Not ThreadPrimitives.Wait(Id, 5000) Then Busy = 3: Exit Function
     Busy = BusyResult
 End Function
 

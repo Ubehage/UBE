@@ -733,8 +733,7 @@ End Function
 Private Function ThreadPrimitiveResult(ByVal Role As String) As String
     Select Case Role
     Case "thread.currentid": ThreadPrimitiveResult = "LongLong"
-    Case "thread.wait", "thread.requeststop": ThreadPrimitiveResult = "Long"
-    Case "thread.isalive", "thread.stoprequested", "thread.yield": ThreadPrimitiveResult = "Boolean"
+    Case "thread.wait", "thread.requeststop", "thread.isalive", "thread.stoprequested", "thread.yield": ThreadPrimitiveResult = "Boolean"
     End Select
 End Function
 
@@ -1817,15 +1816,15 @@ Private Function CheckNodes(ByRef Project As ProjectContext, ByRef Parsed As Par
                 If Not ConvertValue(Project, Parsed, Bound, Child, "Boolean", Diagnostic) Then Exit Function
             End If
         Case "exit"
-            If Parsed.Nodes(Node).Text = "do" Or Parsed.Nodes(Node).Text = "loop" Or Parsed.Nodes(Node).Text = "while" Or Parsed.Nodes(Node).Text = "for" Then
+            If Parsed.Nodes(Node).Text = "do" Or Parsed.Nodes(Node).Text = "for" Then
                 Parent = Parsed.Nodes(Node).Parent
                 Do While Parent <> 0
                     If Parsed.Nodes(Parent).Kind = "sub" Or Parsed.Nodes(Parent).Kind = "function" Then Exit Do
-                    If (Parsed.Nodes(Parent).Kind = "do" Or Parsed.Nodes(Parent).Kind = "while" Or Parsed.Nodes(Parent).Kind = "for") And (Parsed.Nodes(Node).Text = Parsed.Nodes(Parent).Kind Or Parsed.Nodes(Node).Text = "loop") Then Exit Do
+                    If (Parsed.Nodes(Parent).Kind = "do" Or Parsed.Nodes(Parent).Kind = "for") And Parsed.Nodes(Node).Text = Parsed.Nodes(Parent).Kind Then Exit Do
                     Parent = Parsed.Nodes(Parent).Parent
                 Loop
                 If Parent <> 0 Then
-                    If Parsed.Nodes(Parent).Kind <> "do" And Parsed.Nodes(Parent).Kind <> "while" And Parsed.Nodes(Parent).Kind <> "for" Then Parent = 0
+                    If Parsed.Nodes(Parent).Kind <> "do" And Parsed.Nodes(Parent).Kind <> "for" Then Parent = 0
                 End If
                 If Parent = 0 Then
                     CheckNodes = BindingError(Project, Parsed, Node, Diagnostic, "E_TYPE", "Loop exit requires an enclosing loop")

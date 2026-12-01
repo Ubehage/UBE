@@ -1,16 +1,16 @@
 Attribute VB_Name = "Helpers"
-' Supplies observable scalar calls, initialization and reusable failure checks.
-Public FailedValue As Long = Problem.RaiseNow()
-Public InitialValue As Long = 7
+' Supplies observable scalar calls, module storage and reusable failure checks.
+Public FailedValue As Long
+Public InitialValue As Long
 Public Trace As Long
 Public LaterCalls As Long
 Public RecordCalls As Long
-' Forces on-access initialization before this module's normal schedule position.
+' Changes module storage that the caller set earlier.
 Public Function MarkInitial() As Long
     InitialValue = InitialValue + 2
     MarkInitial = InitialValue
 End Function
-' Reads initialized storage without resetting it on another module access.
+' Reads module storage without resetting it on another module access.
 Public Function ReadInitial() As Long
     ReadInitial = InitialValue
 End Function
@@ -100,7 +100,7 @@ End Function
 ' A grouped ByRef temporary remains isolated while its call statement repeats.
 Public Function CheckTempLoop() As Long
     Dim Passes As Long
-    Dim Value As Long = 7
+    Dim Value As Long: Value = 7
 Again:
     Touch (Value)
     Passes = Passes + 1

@@ -91,13 +91,15 @@ End Function
 
 ' Validates every character before conversion; exponent saturation cannot hide a bad suffix.
 Private Function Describe(ByRef Bytes() As Byte, ByVal First As Long, ByVal Last As Long, ByRef Description As NumberText) As Boolean
-    Dim Position As Long = First
+    Dim Position As Long
+    Position = First
     Dim Code As Long
     Dim Value As Long
     Dim Digits As Long
     Dim PointSeen As Boolean
     Dim ExponentNegative As Boolean
-    Dim ExponentLimit As LongLong = Last - First
+    Dim ExponentLimit As LongLong
+    ExponentLimit = Last - First
     ExponentLimit = ExponentLimit + ExponentMargin
     Description.Radix = DecimalRadix
     Code = Bytes(Position)
@@ -175,7 +177,8 @@ End Function
 
 ' Accumulates a magnitude negatively so the full signed LongLong range is representable.
 Private Function AppendDigit(ByRef Accumulator As LongLong, ByVal Value As Long, ByVal Radix As Long) As Boolean
-    Dim Threshold As LongLong = LongLongMinimum
+    Dim Threshold As LongLong
+    Threshold = LongLongMinimum
     Threshold = (Threshold + Value) \ Radix
     If Accumulator < Threshold Then AppendDigit = RecordError(ErrorNumbers.Overflow): Exit Function
     Accumulator = (Accumulator * Radix) - Value
@@ -184,8 +187,10 @@ End Function
 
 ' Converts an already validated decimal to its exact nearest integer, ties to even.
 Private Function RoundedDecimal(ByRef Bytes() As Byte, ByRef Description As NumberText, ByRef Result As LongLong) As Boolean
-    Dim IntegerPlaces As LongLong = Description.IntegerDigits
-    Dim Position As Long = Description.First
+    Dim IntegerPlaces As LongLong
+    IntegerPlaces = Description.IntegerDigits
+    Dim Position As Long
+    Position = Description.First
     Dim Ordinal As Long
     Dim Value As Long
     Dim RoundDigit As Long

@@ -38,7 +38,7 @@ Private Sub PutByte(ByRef Bytes() As Byte, ByVal Index As Long, ByVal Value As B
 End Sub
 ' Asserts status, exact value, unchanged output on failure, and preserved stale Err on success.
 Private Function IntegerCase(ByRef Bytes() As Byte, ByVal Minimum As LongLong, ByVal Maximum As LongLong, ByVal Expected As LongLong, ByVal Failure As Long) As Boolean
-    Dim Value As LongLong = 123
+    Dim Value As LongLong: Value = 123
     Dim Status As Boolean
     Status = FilePrimitives.SetError(57)
     Status = InvariantNumbers.TryParseInteger(Bytes, 0, BufferPrimitives.ByteStorageLength(Bytes), Minimum, Maximum, Value)
@@ -50,7 +50,7 @@ Private Function IntegerCase(ByRef Bytes() As Byte, ByVal Minimum As LongLong, B
 End Function
 ' Boolean input checks exact mathematical significance, independent of integer representability.
 Private Function BooleanCase(ByRef Bytes() As Byte, ByVal Expected As Boolean, ByVal Failure As Long) As Boolean
-    Dim Value As Boolean = Not Expected
+    Dim Value As Boolean: Value = Not Expected
     Dim Status As Boolean
     Status = FilePrimitives.SetError(57)
     Status = InvariantNumbers.TryParseBoolean(Bytes, 0, BufferPrimitives.ByteStorageLength(Bytes), Value)
@@ -63,8 +63,8 @@ End Function
 ' Invalid arguments and malformed UTF-8 preserve destinations; counted subspans ignore outside bytes.
 Private Function SpanCases() As Boolean
     Dim Bytes(0 To 4) As Byte
-    Dim Value As LongLong = 123
-    Dim Truth As Boolean = True
+    Dim Value As LongLong: Value = 123
+    Dim Truth As Boolean: Truth = True
     Dim Status As Boolean
     Call PutByte(Bytes, 0, 255)
     Call PutByte(Bytes, 1, 52)

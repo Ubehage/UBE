@@ -14,11 +14,11 @@ function Run([string]$File,[string[]]$Arguments,[string]$Name){
  try{$null=$p.Handle;if(-not $p.WaitForExit(180000)){$p.Kill();throw "Deadline $Name"};$p.Refresh();return [pscustomobject]@{Code=$p.ExitCode;Log=([IO.File]::ReadAllText($out)+[IO.File]::ReadAllText($err))}}finally{$p.Dispose()}
 }
 $cases=@(
- @('reads',"Const Flag As Boolean = IS_IN_IDE`nSub Run()`nDim Value As Boolean = [Is_In_IdE]`nEnd Sub",0,0,1,0),
- @('dependency',"Const Flag As Boolean = IS_IN_IDE`nConst Other As Boolean = Flag`nSub Run()`nDim Value As Boolean = IS_IN_IDE`nEnd Sub",0,0,2,0),
+ @('reads',"Const Flag As Boolean = IS_IN_IDE`nSub Run()`nDim Value As Boolean: Value = [Is_In_IdE]`nEnd Sub",0,0,1,0),
+ @('dependency',"Const Flag As Boolean = IS_IN_IDE`nConst Other As Boolean = Flag`nSub Run()`nDim Value As Boolean: Value = IS_IN_IDE`nEnd Sub",0,0,2,0),
  @('grouped',"Sub Take(ByRef Value As Boolean)`nEnd Sub`nSub Run()`nTake (IS_IN_IDE)`nEnd Sub",0,0,0,1),
  @('byval',"Sub Take(ByVal Value As Boolean)`nEnd Sub`nSub Run()`nTake IS_IN_IDE`nEnd Sub",0,0,0,0),
- @('namespaces',"Type Record`nIS_IN_IDE As Boolean`nEnd Type`nSub Run()`nDim Item As Record`nItem.IS_IN_IDE = True`nGoTo IS_IN_IDE`nIS_IN_IDE:`nDim Value As Boolean = IS_IN_IDE`nEnd Sub",0,0,0,0),
+ @('namespaces',"Type Record`nIS_IN_IDE As Boolean`nEnd Type`nSub Run()`nDim Item As Record`nItem.IS_IN_IDE = True`nGoTo IS_IN_IDE`nIS_IN_IDE:`nDim Value As Boolean: Value = IS_IN_IDE`nEnd Sub",0,0,0,0),
  @('write',"Sub Run()`nIS_IN_IDE = True`nEnd Sub",3,21,0,0),
  @('directref',"Sub Take(ByRef Value As Boolean)`nEnd Sub`nSub Run()`nTake IS_IN_IDE`nEnd Sub",10,12,0,0),
  @('local',"Sub Run()`nDim [is_in_ide] As Boolean`nEnd Sub",1,2,0,0),
@@ -26,7 +26,7 @@ $cases=@(
  @('parameter',"Sub Run(ByVal IS_IN_IDE As Boolean)`nEnd Sub",1,2,0,0),
  @('procedure',"Sub IS_IN_IDE()`nEnd Sub",1,2,0,0),
  @('module',"Sub Run()`nEnd Sub",1,2,0,0),
- @('package',"Public Const Flag As Boolean = IS_IN_IDE`nSub Run()`nDim Qualified As Boolean = [is_in_ide].Sample.Flag`nDim Bare As Boolean = IS_IN_IDE`nEnd Sub",0,0,1,0)
+ @('package',"Public Const Flag As Boolean = IS_IN_IDE`nSub Run()`nDim Qualified As Boolean: Qualified = [is_in_ide].Sample.Flag`nDim Bare As Boolean: Bare = IS_IN_IDE`nEnd Sub",0,0,1,0)
 )
 $dependencies=@()
 foreach($name in @('BufferPrimitives','FilePrimitives','ByteText','Utf8','CharacterCodes','ErrorNumbers','FileFailures','FloatFormats','InvariantNumbers','BinaryFloat','BinaryFloatValues','BinaryFloatMath','BinaryFloatPower','BinaryFloatText','ThreadPrimitives')){$dependencies+=Join-Path $root ('std-lib/src/portable/'+$name+'.bas')}

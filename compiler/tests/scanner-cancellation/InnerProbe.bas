@@ -197,7 +197,7 @@ Public Function Main() As Long
     Call FilePrimitives.SetError(77)
     For Kind = 1 To 17
         Worker = CallNew CheckCase(Kind, Outcome)
-        If ThreadPrimitives.Wait(Worker, 20000) <> 1 Then Main = 90: Exit Function
+        If Not ThreadPrimitives.Wait(Worker, 20000) Then Main = 90: Exit Function
         If Outcome <> 0 Then Main = Kind * 100 + Outcome: Exit Function
         If Err.Number <> 77 Then Main = 91: Exit Function
         Bytes "X", Source

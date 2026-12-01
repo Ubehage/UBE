@@ -27,7 +27,11 @@
   %adjust{0} = select i1 %decrement{0}, i64 -1, i64 %positiveadjust{0}
   %v{0} = add i64 %truncated{0}, %adjust{0}define { i1, i64 } @ube.proc.{0}(ptr %ctx) {
 entry:
-  %result = call { i1, i64 } @ube.managed.collect(ptr %ctx, i64 -1)
+  %answer = call { i1, i64 } @ube.managed.collect(ptr %ctx, i64 -1)
+  %raw = extractvalue { i1, i64 } %answer, 1
+  %yes = icmp ne i64 %raw, 0
+  %value = select i1 %yes, i64 -1, i64 0
+  %result = insertvalue { i1, i64 } %answer, i64 %value, 1
   ret { i1, i64 } %result
 }
 define { i1, i64 } @ube.proc.{0}(ptr %ctx, ptr %arg.0, i64 %arg.1, i64 %arg.2) {
@@ -428,12 +432,20 @@ entry:
 }
 define { i1, i64 } @ube.proc.{0}(ptr %ctx, i64 %arg.0, i64 %arg.1) {
 entry:
-  %result = call { i1, i64 } @ube.thread.wait(ptr %ctx, i64 %arg.0, i64 %arg.1)
+  %answer = call { i1, i64 } @ube.thread.wait(ptr %ctx, i64 %arg.0, i64 %arg.1)
+  %raw = extractvalue { i1, i64 } %answer, 1
+  %yes = icmp ne i64 %raw, 0
+  %value = select i1 %yes, i64 -1, i64 0
+  %result = insertvalue { i1, i64 } %answer, i64 %value, 1
   ret { i1, i64 } %result
 }
 define { i1, i64 } @ube.proc.{0}(ptr %ctx, i64 %arg.0) {
 entry:
-  %result = call { i1, i64 } @ube.thread.request.stop(ptr %ctx, i64 %arg.0)
+  %answer = call { i1, i64 } @ube.thread.request.stop(ptr %ctx, i64 %arg.0)
+  %raw = extractvalue { i1, i64 } %answer, 1
+  %yes = icmp ne i64 %raw, 0
+  %value = select i1 %yes, i64 -1, i64 0
+  %result = insertvalue { i1, i64 } %answer, i64 %value, 1
   ret { i1, i64 } %result
 }
 define { i1, i64 } @ube.proc.{0}(ptr %ctx) {
@@ -712,7 +724,11 @@ entry:
   call void @ube.block.drop(ptr %ctx, ptr %v{0})@ube.object.class.{0} = private constant i64 {0}  %v{0} = call i1 @ube.object.create(ptr %ctx, ptr @ube.object.class.{1}, ptr @ube.object.layout.{1}, i64 {3}, ptr null, ptr %text{2})  %object.candidate{0} = call ptr @ube.managed.candidate(ptr %ctx, i64 %v{1})
   call void @ube.managed.unlink(ptr %ctx, ptr %object.candidate{0})define { i1, i64 } @ube.proc.{0}(ptr %ctx, i64 %arg.0) {
 entry:
-  %result = call { i1, i64 } @ube.monitor.tryenter(ptr %ctx, i64 %arg.0)
+  %answer = call { i1, i64 } @ube.monitor.tryenter(ptr %ctx, i64 %arg.0)
+  %raw = extractvalue { i1, i64 } %answer, 1
+  %yes = icmp ne i64 %raw, 0
+  %value = select i1 %yes, i64 -1, i64 0
+  %result = insertvalue { i1, i64 } %answer, i64 %value, 1
   ret { i1, i64 } %result
 }
 define { i1, i64 } @ube.proc.{0}(ptr %ctx, i64 %arg.0) {

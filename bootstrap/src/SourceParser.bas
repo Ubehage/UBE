@@ -47,7 +47,6 @@ Private Type ParserState
     FilePath As String
     ProcedureKind As String
     DoDepth As Long
-    WhileDepth As Long
     ForDepth As Long
     NextPending As Boolean
 End Type
@@ -610,13 +609,18 @@ Private Function ParseVariables(ByRef P As ParsedProject, ByRef S As ParserState
         P.Nodes(Node).TypeName = TypeName
         P.Nodes(Node).Modifiers = Visibility
         If Shape <> 0 Then Call AddChild(P, Node, Shape)
-        If AtToken(P, S, "=") Then
+        ' Only a constant has a value in its declaration, as in VB6.
+        If Constant Then
+            If Not AtToken(P, S, "=") Then
+                Call SyntaxError(P, S, Diagnostic, "Const requires a value")
+                Exit Function
+            End If
             S.Position = S.Position + 1
             Value = ParseExpression(P, S, 1, Diagnostic)
             If Value = 0 Then Exit Function
             Call AddChild(P, Node, Value)
-        ElseIf Constant Then
-            Call SyntaxError(P, S, Diagnostic, "Const requires an initializer")
+        ElseIf AtToken(P, S, "=") Then
+            Call SyntaxError(P, S, Diagnostic, "a variable declaration cannot have a value")
             Exit Function
         End If
         Call FinishNode(P, S, Node)
@@ -716,14 +720,12 @@ Private Function ParseStatement(ByRef P As ParsedProject, ByRef S As ParserState
         Node = NewNode(P, S, "goto", Text, Start, Diagnostic)
     ElseIf AtToken(P, S, "exit") Then
         S.Position = S.Position + 1
-        If AtToken(P, S, "do") Or AtToken(P, S, "loop") Or AtToken(P, S, "while") Or AtToken(P, S, "for") Then
-            If (AtToken(P, S, "do") And S.DoDepth = 0) Or (AtToken(P, S, "while") And S.WhileDepth = 0) Or (AtToken(P, S, "for") And S.ForDepth = 0) Or (AtToken(P, S, "loop") And S.DoDepth + S.WhileDepth + S.ForDepth = 0) Then
+        If AtToken(P, S, "do") Or AtToken(P, S, "for") Then
+            If (AtToken(P, S, "do") And S.DoDepth = 0) Or (AtToken(P, S, "for") And S.ForDepth = 0) Then
                 Call SyntaxError(P, S, Diagnostic, "Loop exit requires an enclosing loop")
                 Exit Function
             End If
             Text = "do"
-            If AtToken(P, S, "loop") Then Text = "loop"
-            If AtToken(P, S, "while") Then Text = "while"
             If AtToken(P, S, "for") Then Text = "for"
         ElseIf Not AtToken(P, S, S.ProcedureKind) Then
             Call SyntaxError(P, S, Diagnostic, "Exit must match the containing procedure")
@@ -817,6 +819,7 @@ Private Function ParseBody(ByRef P As ParsedProject, ByRef S As ParserState, ByV
     Dim Start As Long
     Dim Name As String
     Dim Constant As Boolean
+    Dim SameLine As Boolean
     If Not EnterSyntax(P, S, Diagnostic) Then Exit Function
     Do
         Call SkipLines(P, S)
@@ -831,11 +834,19 @@ Private Function ParseBody(ByRef P As ParsedProject, ByRef S As ParserState, ByV
             Call AddChild(P, Parent, Node)
             If TokenKind(P, S) = "newline" Then GoTo NextLine
         End If
-        If AtToken(P, S, "dim") Or AtToken(P, S, "const") Then
+        ' A declaration may be followed by more on the same line, as in VB6: "Dim n As Long: n = 1".
+        SameLine = True
+        Do While SameLine And (AtToken(P, S, "dim") Or AtToken(P, S, "const"))
             Constant = AtToken(P, S, "const")
             S.Position = S.Position + 1
             If Not ParseVariables(P, S, Parent, "local", Constant, Diagnostic) Then Exit Function
-        Else
+            SameLine = False
+            If AtToken(P, S, ":") Then
+                S.Position = S.Position + 1
+                If TokenKind(P, S) <> "newline" Then SameLine = True
+            End If
+        Loop
+        If SameLine Then
             If Not ParseStatementLine(P, S, Parent, Diagnostic) Then Exit Function
         End If
 NextLine:
@@ -956,17 +967,10 @@ Private Function ParseLoop(ByRef P As ParsedProject, ByRef S As ParserState, ByR
     If Not EndLine(P, S, Diagnostic) Then Exit Function
     Body = NewNode(P, S, "body", "", S.Position, Diagnostic)
     If Body = 0 Then Exit Function
-    If IsWhile Then
-        S.WhileDepth = S.WhileDepth + 1
-    Else
-        S.DoDepth = S.DoDepth + 1
-    End If
+    ' Exit Do leaves a Do loop only; While ... Wend has no exit statement, as in VB6.
+    If Not IsWhile Then S.DoDepth = S.DoDepth + 1
     If Not ParseBody(P, S, Body, Diagnostic) Then Exit Function
-    If IsWhile Then
-        S.WhileDepth = S.WhileDepth - 1
-    Else
-        S.DoDepth = S.DoDepth - 1
-    End If
+    If Not IsWhile Then S.DoDepth = S.DoDepth - 1
     Call FinishNode(P, S, Body)
     If IsWhile Then
         If Not Expect(P, S, "wend", Diagnostic) Then Exit Function

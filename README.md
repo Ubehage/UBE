@@ -53,8 +53,11 @@ Before any new features are added, Claude is putting the existing work in order:
    Visual Basic 6 plus a small number of deliberate additions.
 5. Bringing the grammar and the compiler in line with that definition.
    *In progress.* Finished so far: source files start exactly as Visual
-   Basic 6 writes them, and names may carry VB6's type characters
-   (`Dim s$`, `Const MAX = 10`).
+   Basic 6 writes them, names may carry VB6's type characters
+   (`Dim s$`, `Const MAX = 10`), and the forms that Visual Basic 6 does not
+   have (`Dim x As Long = 1`, `IsNot`, `Exit Loop`, `Exit While`) are gone
+   from the compiler and from its own source. Next: the VB6 statements the
+   compiler does not have yet, starting with `Select Case` and `With`.
 
 **After that**
 

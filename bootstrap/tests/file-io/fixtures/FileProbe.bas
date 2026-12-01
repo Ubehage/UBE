@@ -296,7 +296,7 @@ End Function
 
 ' Failed intake and close retry complete before Err.Raise skips caller assignment.
 Public Function CheckCleanupBeforeRaise(ByVal Seed As Long) As Long
-    Dim Result As Long = 77
+    Dim Result As Long: Result = 77
     Result = ReadThenRaise(Seed)
     If Result <> 77 Then CheckCleanupBeforeRaise = 1: Exit Function
     If Owner <> 0 Then CheckCleanupBeforeRaise = 2: Exit Function

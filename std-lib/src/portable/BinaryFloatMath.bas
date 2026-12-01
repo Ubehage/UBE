@@ -40,7 +40,8 @@ End Sub
 
 ' At most 60 retained bits leave guard/round bits for either target precision.
 Private Function PackDigits(ByRef Digits() As Byte, ByVal Negative As Boolean, ByVal Exponent As Long, ByVal BitWidth As Long, ByRef Result As LongLong) As Boolean
-    Dim Index As Long = BinaryDigitCapacity - 1
+    Dim Index As Long
+    Index = BinaryDigitCapacity - 1
     Dim Low As Long
     Dim Significand As LongLong
     Dim Sticky As Boolean

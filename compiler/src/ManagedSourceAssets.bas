@@ -15,15 +15,15 @@ Private Function ExpectedLength(ByVal Index As Long) As Long
     If Index = 7 Then ExpectedLength = 2442
     If Index = 8 Then ExpectedLength = 5984
     If Index = 9 Then ExpectedLength = 1499
-    If Index = 10 Then ExpectedLength = 4231
-    If Index = 11 Then ExpectedLength = 14462
-    If Index = 12 Then ExpectedLength = 7606
+    If Index = 10 Then ExpectedLength = 4241
+    If Index = 11 Then ExpectedLength = 14538
+    If Index = 12 Then ExpectedLength = 7678
     If Index = 13 Then ExpectedLength = 10135
-    If Index = 14 Then ExpectedLength = 10412
-    If Index = 15 Then ExpectedLength = 22987
+    If Index = 14 Then ExpectedLength = 10471
+    If Index = 15 Then ExpectedLength = 23145
     If Index = 16 Then ExpectedLength = 3646
-    If Index = 17 Then ExpectedLength = 615
-    If Index = 18 Then ExpectedLength = 529
+    If Index = 17 Then ExpectedLength = 618
+    If Index = 18 Then ExpectedLength = 524
     If Index = 19 Then ExpectedLength = 1792
 End Function
 
@@ -39,15 +39,15 @@ Private Function ExpectedLow(ByVal Index As Long) As Long
     If Index = 7 Then ExpectedLow = 25025
     If Index = 8 Then ExpectedLow = 38079
     If Index = 9 Then ExpectedLow = 5082
-    If Index = 10 Then ExpectedLow = 13652
-    If Index = 11 Then ExpectedLow = 23865
-    If Index = 12 Then ExpectedLow = 23583
+    If Index = 10 Then ExpectedLow = 14311
+    If Index = 11 Then ExpectedLow = 29880
+    If Index = 12 Then ExpectedLow = 28313
     If Index = 13 Then ExpectedLow = 47673
-    If Index = 14 Then ExpectedLow = 31335
-    If Index = 15 Then ExpectedLow = 27742
+    If Index = 14 Then ExpectedLow = 35978
+    If Index = 15 Then ExpectedLow = 37867
     If Index = 16 Then ExpectedLow = 64325
-    If Index = 17 Then ExpectedLow = 56111
-    If Index = 18 Then ExpectedLow = 43921
+    If Index = 17 Then ExpectedLow = 56415
+    If Index = 18 Then ExpectedLow = 43687
     If Index = 19 Then ExpectedLow = 19483
 End Function
 
@@ -63,15 +63,15 @@ Private Function ExpectedHigh(ByVal Index As Long) As Long
     If Index = 7 Then ExpectedHigh = 28619
     If Index = 8 Then ExpectedHigh = 15356
     If Index = 9 Then ExpectedHigh = 26197
-    If Index = 10 Then ExpectedHigh = 56324
-    If Index = 11 Then ExpectedHigh = 53591
-    If Index = 12 Then ExpectedHigh = 4884
+    If Index = 10 Then ExpectedHigh = 46982
+    If Index = 11 Then ExpectedHigh = 47673
+    If Index = 12 Then ExpectedHigh = 2914
     If Index = 13 Then ExpectedHigh = 45783
-    If Index = 14 Then ExpectedHigh = 5352
-    If Index = 15 Then ExpectedHigh = 5456
+    If Index = 14 Then ExpectedHigh = 35907
+    If Index = 15 Then ExpectedHigh = 4422
     If Index = 16 Then ExpectedHigh = 22567
-    If Index = 17 Then ExpectedHigh = 58025
-    If Index = 18 Then ExpectedHigh = 22414
+    If Index = 17 Then ExpectedHigh = 41680
+    If Index = 18 Then ExpectedHigh = 20403
     If Index = 19 Then ExpectedHigh = 32872
 End Function
 
@@ -84,7 +84,8 @@ Public Function ValidateSpan(ByRef Bytes() As Byte, ByVal Start As Long, ByVal C
     Dim Index As Long
     Dim Size As Long
     Dim Length As Long
-    Dim Low As Long = 1
+    Dim Low As Long
+    Low = 1
     Dim High As Long
     Dim Included As Boolean
     Dim Finish As Long

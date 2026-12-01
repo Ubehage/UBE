@@ -20,7 +20,7 @@ End Function
 Private Intrinsic Function Length(ByRef Values() As Single) As Long
 Attribute Length.UBE_Primitive = "Array.Length"
 End Function
-Private Intrinsic Function CollectGarbage() As Long
+Private Intrinsic Function CollectGarbage() As Boolean
 Attribute CollectGarbage.UBE_Primitive = "Memory.Collect"
 End Function
 Private Function ChangeTemporary(ByRef Value As Single) As Double

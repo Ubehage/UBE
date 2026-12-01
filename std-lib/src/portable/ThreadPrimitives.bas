@@ -11,13 +11,13 @@ Public Intrinsic Function IsAlive(ByVal Id As LongLong) As Boolean
 Attribute IsAlive.UBE_Primitive = "Thread.IsAlive"
 End Function
 
-' Returns one for completion or zero for timeout/caller stop; worker FAIL is delivered freshly.
-Public Intrinsic Function Wait(ByVal Id As LongLong, ByVal Timeout As LongLong) As Long
+' Returns True for completion or False for timeout/caller stop; worker FAIL is delivered freshly.
+Public Intrinsic Function Wait(ByVal Id As LongLong, ByVal Timeout As LongLong) As Boolean
 Attribute Wait.UBE_Primitive = "Thread.Wait"
 End Function
 
-' Requests cooperative stopping and returns one only while the target is running.
-Public Intrinsic Function RequestStop(ByVal Id As LongLong) As Long
+' Requests cooperative stopping and returns True only while the target is running.
+Public Intrinsic Function RequestStop(ByVal Id As LongLong) As Boolean
 Attribute RequestStop.UBE_Primitive = "Thread.RequestStop"
 End Function
 

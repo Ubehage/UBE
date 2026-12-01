@@ -129,7 +129,7 @@ Public Function CheckAliases(ByVal Seed As Long) As Long
     Dim Shifted(-2 To 1) As Byte
     Dim Lowest(-9223372036854775808&& To -9223372036854775808&&) As Byte
     Dim Highest(9223372036854775807&& To 9223372036854775807&&) As Byte
-    Dim Index As LongLong = Seed
+    Dim Index As LongLong: Index = Seed
     Dim Value As Long
     Value = 1
     Take (Value) = 1
@@ -185,8 +185,8 @@ End Sub
 ' Verifies default statement skipping, preserving values and handler transfer for Err 9.
 Public Function CheckBounds(ByVal Seed As Long) As Long
     Dim Values(-1 To 1) As Long
-    Dim Index As LongLong = Seed + 1
-    Dim Saved As Long = 77
+    Dim Index As LongLong: Index = Seed + 1
+    Dim Saved As Long: Saved = 77
     Dim HandlerEntries As Long
     Values(0) = 12
     Err.Clear

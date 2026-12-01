@@ -131,7 +131,8 @@ End Function
 Private Function ArrayCells(ByRef E As ExpressionBinder.BoundExpression, ByVal Stride As Long, ByRef Cells As Long) As Boolean
     Dim Count As LongLong
     Dim Difference As LongLong
-    Dim Total As LongLong = 4
+    Dim Total As LongLong
+    Total = 4
     Dim TypeCode As Long
     Dim Reason As Long
     Dim Index As Long

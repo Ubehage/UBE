@@ -4,7 +4,7 @@ Attribute VB_Name = "MonitorSupport"
 Public Function Enter(ByVal Identity As LongLong) As Boolean
     On Error GoTo Failed
     Do
-        If ObjectPrimitives.TryEnter(Identity) <> 0 Then
+        If ObjectPrimitives.TryEnter(Identity) Then
             Enter = True
             Exit Function
         End If

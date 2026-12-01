@@ -10,8 +10,9 @@ The table below assigns responsibility for the full language; it is not an
 implementation-admission checklist. The current admitted subset is recorded in
 [the bootstrap source profile](../lang-doc/bootstrap-profile.md).
 
-The qualified Exit Loop dependency admits Do, While and counted For in both
-compiler paths. The UBE-written compiler additionally admits rank-one array
+Both compiler paths admit Do, While and counted For, with `Exit Do` and
+`Exit For` (`Exit Loop` and `Exit While` were removed on 2026-12-01, see
+[the non-VB6 forms record](tests/non-vb6-forms/README.md)). The UBE-written compiler additionally admits rank-one array
 For Each with a Variant control variable, real boxed scalar/record/reference
 values, genuine empty named classes and SyncLock. Retained enumeration storage
 and acquired monitors are cleaned up on actual control transfers; procedure

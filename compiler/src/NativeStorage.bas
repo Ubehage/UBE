@@ -122,7 +122,8 @@ Public Function StoreTypedCells(ByRef A() As DeclarationBinder.BoundSymbol, ByRe
     Dim Index As Long
     Dim Count As Long
     Dim ReferenceIndex As Long
-    Dim ReferenceOffset As Long = -1
+    Dim ReferenceOffset As Long
+    ReferenceOffset = -1
     Dim Pointer As Long
     Dim Template As Long
     On Error GoTo Failed
@@ -165,7 +166,8 @@ End Function
 
 ' Publishes scalar identities through the managed barrier; numeric cells retain raw stores.
 Public Function StoreScalar(ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByVal Address As Long, ByVal Value As Long, ByVal TypeCode As Long) As Boolean
-    Dim Template As Long = LLVMTemplates.StoreValue
+    Dim Template As Long
+    Template = LLVMTemplates.StoreValue
     On Error GoTo Failed
     If ManagedLayouts.IsManagedScalar(TypeCode) Then Template = LLVMTemplates.ManagedStoreValue
     StoreScalar = NativeEmission.TryLine(S, B, Token, Catalog, Template, Value, Address, 0, 0)
@@ -375,7 +377,8 @@ End Function
 
 ' Clears all invocation borrow slots before collecting eligible retired blocks.
 Public Function ReleaseAllPins(ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByVal Count As Long) As Boolean
-    Dim Slot As Long = 1
+    Dim Slot As Long
+    Slot = 1
     Dim Collected As Long
     On Error GoTo Failed
     If S.Text.Failed Then Exit Function
@@ -517,7 +520,8 @@ Public Function NeutralStorage(ByRef A() As DeclarationBinder.BoundSymbol, ByRef
     Dim Template As Long
     Dim ZeroValue As Long
     Dim ReferenceIndex As Long
-    Dim ReferenceOffset As Long = -1
+    Dim ReferenceOffset As Long
+    ReferenceOffset = -1
     Dim ElementBase As Long
     Dim Offset As Long
     On Error GoTo Failed

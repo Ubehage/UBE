@@ -16,8 +16,8 @@ End Function
 Public Function Main() As Long
     Dim LeftValue As Double
     Dim RightValue As Double
-    Dim Kept As Double = 42.0
-    Dim Narrow As Single = 42.0!
+    Dim Kept As Double: Kept = 42.0
+    Dim Narrow As Single: Narrow = 42.0!
     Dim Calls As Long
     On Error Resume Next
     LeftValue = Echo(1.0)

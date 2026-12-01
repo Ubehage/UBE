@@ -161,10 +161,11 @@ where they disagree with this section.
 - [x] **VB6 names and declarations.** Type-declaration characters on names
   (`Dim s$`, `Mid$`), and `Const MAX = 10` without `As`. `Option Explicit` stays
   always on. Done 2026-11-30; the record is `tests/type-characters/README.md`.
-- [ ] **Remove the forms that are not VB6** from the compiler and from its own
+- [x] **Remove the forms that are not VB6** from the compiler and from its own
   source: declaration initializers (`Dim x As T = value`, 68 uses in the
   compiler and UBECore), `IsNot`, `Exit Loop`, `Exit While`, and yes/no library
-  results typed `Long` instead of `Boolean`.
+  results typed `Long` instead of `Boolean`. Done 2026-12-01; record:
+  [tests/non-vb6-forms/README.md](tests/non-vb6-forms/README.md).
 - [ ] **The VB6 statements still missing**: `Select Case`, `With`, `Property`
   procedures, `Enum`, `Optional` and `ParamArray`, `ReDim` and `Erase` as
   statements, `Declare` with `ByVal` at the call site, `GoSub`/`Return`,

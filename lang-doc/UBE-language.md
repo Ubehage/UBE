@@ -303,10 +303,11 @@ extensible native types, the compiler gives it without being asked.
 not Basic, not in any meaningful way. People who want to play with that, can do
 it manually with advanced coding."
 
-Some of these are implemented in the compiler or used by its source today
-(`IsNot`, `Exit Loop`, `Dim x As T = value`, the `UBE SOURCE` header). They are
-removed from the compiler as it is brought in line with this document, not
-before.
+The compiler once accepted `IsNot`, `Exit Loop`, `Exit While`,
+`Dim x As T = value` and the `UBE SOURCE` header. They were removed from it on
+2026-11-30 and 2026-12-01; the record is
+`../compiler/tests/non-vb6-forms/README.md`. Anything else in the list that the
+compiler still accepts is removed as it is brought in line with this document.
 
 ## 7. Memory
 

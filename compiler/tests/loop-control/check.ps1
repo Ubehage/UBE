@@ -52,9 +52,13 @@ if($AdmissionBaseline) {
   @('synclock',"Dim Value As Long`r`nSyncLock Value`r`nEnd SyncLock")
  )) {Reject $probe[0] ("Public Function Main() As Long`r`n"+$probe[1]+"`r`nEnd Function")}
 }
-Reject 'outside-loop' "Public Function Main() As Long`r`nExit Loop`r`nEnd Function" '3:6'
-Reject 'caller-loop' "Private Sub Helper()`r`nExit Loop`r`nEnd Sub`r`nPublic Function Main() As Long`r`nDo`r`nHelper`r`nExit Do`r`nLoop`r`nEnd Function" '3:6'
-Reject 'after-loop' "Public Function Main() As Long`r`nDo`r`nExit Do`r`nLoop`r`nExit Loop`r`nEnd Function" '6:6'
+Reject 'outside-loop' "Public Function Main() As Long`r`nExit Do`r`nEnd Function" '3:6'
+Reject 'caller-loop' "Private Sub Helper()`r`nExit Do`r`nEnd Sub`r`nPublic Function Main() As Long`r`nDo`r`nHelper`r`nExit Do`r`nLoop`r`nEnd Function" '3:6'
+Reject 'after-loop' "Public Function Main() As Long`r`nDo`r`nExit Do`r`nLoop`r`nExit Do`r`nEnd Function" '6:6'
+# Exit Loop and Exit While are not VB6 and are not part of UBE, so they are rejected
+# even inside a loop of the matching kind. The location is that of the word after Exit.
+Reject 'exit-loop-removed' "Public Function Main() As Long`r`nDo`r`nExit Loop`r`nLoop`r`nEnd Function" '4:6'
+Reject 'exit-while-removed' "Public Function Main() As Long`r`nWhile True`r`nExit While`r`nWend`r`nEnd Function" '4:6'
 $fixtures=@('do','while')
 if($Counted){$fixtures+=@('for')}
 if($Floating){$fixtures+=@('for-floating')}
@@ -75,7 +79,7 @@ if($Counted) {
 if($AdmissionBaseline){$fixtures=@('do')}
 else {
  Reject 'wrong-do-exit' "Public Function Main() As Long`r`nWhile True`r`nExit Do`r`nWend`r`nEnd Function" '4:6'
- Reject 'wrong-while-exit' "Public Function Main() As Long`r`nDo`r`nExit While`r`nLoop`r`nEnd Function" '4:6'
+ Reject 'for-exit-in-while' "Public Function Main() As Long`r`nWhile True`r`nExit For`r`nWend`r`nEnd Function" '4:6'
  Reject 'mismatched-wend' "Public Function Main() As Long`r`nDo`r`nWend`r`nEnd Function" '4:1'
  Reject 'mismatched-loop' "Public Function Main() As Long`r`nWhile True`r`nLoop`r`nEnd Function" '4:1'
 }
@@ -115,4 +119,4 @@ foreach($opt in @('0','2')) {
  }
 }
 }
-Write-Output 'PASS requested loop fixtures; full Exit Loop qualification remains separate.'
+Write-Output 'PASS requested loop fixtures and loop-exit rejections.'

@@ -1,8 +1,14 @@
 Attribute VB_Name = "Fault"
-Public Before As Long = 3
-Public Missing As Long = Fail()
-Public Following As Long = 7
-' Raises a source error during initialization; execution must continue with a default result.
+Public Before As Long
+Public Missing As Long
+Public Following As Long
+' Assigns around a failing call; the failed assignment is skipped and the next one still runs.
+Public Sub Prepare()
+    Before = 3
+    Missing = Fail()
+    Following = 7
+End Sub
+' Raises a source error; the caller's statement fails and its target keeps its value.
 Private Function Fail() As Long
     Err.Raise 5
     Fail = 99

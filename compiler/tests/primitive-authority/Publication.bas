@@ -3,7 +3,7 @@ Private WorkerResult As Long
 
 Private Function RejectBytes(ByVal A As Byte, ByVal B As Byte, ByVal C As Byte, ByVal D As Byte, ByVal Count As LongLong, ByVal Scalars As LongLong) As Boolean
     Dim Candidate As LongLong
-    Dim Value As String = "prior"
+    Dim Value As String: Value = "prior"
     Dim Bytes As LongLong
     Dim Actual As LongLong
     On Error GoTo Failed
@@ -29,7 +29,7 @@ Failed:
 End Function
 
 Private Sub ForeignCandidate(ByVal Candidate As LongLong)
-    Dim Value As String = "worker"
+    Dim Value As String: Value = "worker"
     Dim ByteCount As LongLong
     Dim Scalars As LongLong
     Dim Item As Byte
@@ -45,7 +45,7 @@ End Sub
 
 Public Function Main() As Long
     Dim Candidate As LongLong
-    Dim Value As String = "prior"
+    Dim Value As String: Value = "prior"
     Dim Bytes As LongLong
     Dim Scalars As LongLong
     Dim Item As Byte
@@ -63,7 +63,7 @@ Public Function Main() As Long
     If TextPrimitives.TryPublish(Value, Candidate) Then Main = 12: Exit Function
     If Not TextPrimitives.TryWriteByte(Candidate, 0, 65) Then Main = 13: Exit Function
     Worker = CallNew ForeignCandidate(Candidate)
-    If ThreadPrimitives.Wait(Worker, -1) <> 1 Or WorkerResult <> 1 Then Main = 14: Exit Function
+    If Not ThreadPrimitives.Wait(Worker, -1) Or WorkerResult <> 1 Then Main = 14: Exit Function
     If Not TextPrimitives.TryPublish(Value, Candidate) Then Main = 15: Exit Function
     If Value <> "A" Then Main = 16: Exit Function
     If TextPrimitives.TryPublish(Value, Candidate) Then Main = 17: Exit Function

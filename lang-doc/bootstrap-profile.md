@@ -133,21 +133,22 @@ the VB6 bootstrap. Fixed-length String, Currency/Decimal,
 text-folding/Like and broad-input compatibility functions remain outside this
 increment.
 
-`Exit Loop` is specified for UBE 1.0 as an exit from the outermost enclosing
-loop in the current procedure invocation. Both compiler paths now admit it
-within Do, While and counted For loops, including mixed nesting and nearest-kind
-Exit Do/While/For. UBE admits floating counters; the bootstrap admits integer
-counters. Focused O0/O2 execution, invocation isolation and invalid-placement
-gates pass; exact scope and evidence are in
-[LOOP-CONTROL.md](../compiler/LOOP-CONTROL.md).
+Both compiler paths admit Do, While and counted For loops, including mixed
+nesting, with `Exit Do` and `Exit For` leaving the nearest loop of that kind.
+UBE admits floating counters; the bootstrap admits integer counters.
+`Exit Loop` and `Exit While` are not VB6 and were removed from both paths on
+2026-12-01, together with values in variable declarations
+(`Dim x As T = value`) and `IsNot`; both paths reject them with a located
+message. The record is
+[the non-VB6 forms record](../compiler/tests/non-vb6-forms/README.md). The
+earlier loop evidence is in [LOOP-CONTROL.md](../compiler/LOOP-CONTROL.md).
 
 The UBE-written compiler also admits rank-one array `For Each` with a writable
 Variant control variable, including admitted scalar, String, Variant, finite
 record and object-reference elements. The collection expression is evaluated
 once. Enumeration retains the original array storage through replacement or
 resize and observes writes to that storage; it does not snapshot the elements.
-Exit For leaves the nearest For; Exit Loop leaves the outermost enclosing loop
-across all four loop kinds. Construct-owned leases and managed roots are
+Exit For leaves the nearest For. Construct-owned leases and managed roots are
 retired at actual exit destinations without clearing procedure locals or the
 control variable. Hardened O0/O2 source tests and exact emitted owner/root
 oracles are `compiler/tests/loop-control/foreach-check.ps1` and
@@ -171,13 +172,13 @@ receivers are evaluated once before arguments and retained through synchronous
 calls, including field ByRef arguments. Class members do not enter unqualified
 standard-module lookup; Public, Private and package-local Friend visibility
 apply. Real-collector tests cover managed fields, cycles and receiver retention.
-Arrays as fields, field declaration initializers, lifecycle hooks, properties,
+Arrays as fields, lifecycle hooks, properties,
 events, interfaces, instance CallNew targets and field aliases escaping directly
 or transitively to asynchronous work remain explicit unsupported forms.
 Object-collection enumeration also remains unsupported. These managed dependencies
 do not expand the deliberately scalar/finite-record VB6 bootstrap profile.
-Final integrated regression qualification of the complete Exit Loop increment
-passes on corrected compiler 68e264aa; the exact completion audit is in
+The completion audit of the loop work, made on compiler 68e264aa while
+`Exit Loop` still existed, is in
 [LOOP-CONTROL.md](../compiler/LOOP-CONTROL.md).
 Class-member source, collector and allocation-failure checks pass 28 cases on the self-hosted
 compiler 97b47838 (SHA256 5510298EAFD95492DD619683B3B562A07408F5764894EDCE0D86D10646B3DA98). The exact boundary and
@@ -369,7 +370,8 @@ through both compiler paths at O0/O2. See
 [`SOURCE-SCANNING.md`](../bootstrap/SOURCE-SCANNING.md) for the dependency scope.
 
 The emitter rejects lifecycle hooks, explicit
-Raise in the executable root Main, and potential cross-module initializer cycles.
+Raise in the executable root Main. (Cross-module initializer cycles can no
+longer arise: variable declarations have no values since 2026-12-01.)
 These bounded-profile rejections preserve the open full-language contracts;
 they are not new semantics for those cases. Debug locations survive as source
 spans and IR comments, but full native debugger information remains unimplemented.

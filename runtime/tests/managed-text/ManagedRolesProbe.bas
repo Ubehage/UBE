@@ -14,7 +14,7 @@ Public Function Check(ByRef FirstSource() As Byte, ByRef SecondSource() As Byte,
     Dim InputError As ProjectSyntax.ProjectDiagnostic
     Dim PackageName(0 To 0) As Byte
     Dim Roles(0 To 2) As Long
-    Dim RoleCount As Long = 3
+    Dim RoleCount As Long: RoleCount = 3
     Dim Diagnostic As DeclarationBinder.BindingDiagnostic
     Dim Status As Boolean
     Dim Index As Long

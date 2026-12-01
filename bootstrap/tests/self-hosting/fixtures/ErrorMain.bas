@@ -1,6 +1,7 @@
 Attribute VB_Name = "Entry"
-' Checks initializer FAIL propagation, sticky Err, recovery and successful execution afterward.
+' Checks FAIL continuation after a failed assignment, sticky Err, recovery and successful execution afterward.
 Public Function Main() As Long
+    Fault.Prepare
     On Error GoTo Failed
     If Fault.Before <> 3 Or Fault.Missing <> 0 Or Fault.Following <> 7 Then Main = 1: Exit Function
     If Err.Number <> 5 Then Main = 2: Exit Function

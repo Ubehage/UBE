@@ -41,7 +41,7 @@ Private Intrinsic Function SetError(ByVal Number As Long) As Boolean
 Attribute SetError.UBE_Primitive = "Error.Set"
 End Function
 Private Function Check(ByVal Bits As LongLong, ByVal BitWidth As Long, ByVal ExpectedSuccess As Boolean, ByVal ExpectedValue As LongLong) As Boolean
-    Dim Value As LongLong = 42
+    Dim Value As LongLong: Value = 42
     Dim Success As Boolean
     Call SetError(57)
     Success = BinaryFloatValues.TryToInteger(Bits, BitWidth, Value)

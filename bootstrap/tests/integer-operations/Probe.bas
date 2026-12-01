@@ -67,9 +67,9 @@ End Function
 
 ' Confirms signed quotient/remainder signs, left associativity and mixed precedence.
 Private Function CheckPrecedence(ByVal Seed As Long) As Long
-    Dim A As Long = 20 + Seed
-    Dim B As Long = 9
-    Dim C As Long = 4
+    Dim A As Long: A = 20 + Seed
+    Dim B As Long: B = 9
+    Dim C As Long: C = 4
     If A * B \ C <> 45 Then CheckPrecedence = 1: Exit Function
     B = 7
     If A \ B Mod C <> 2 Then CheckPrecedence = 2: Exit Function
@@ -93,12 +93,12 @@ End Function
 
 ' Byte arithmetic promotes to Integer before the destination conversion.
 Private Function CheckByte(ByVal Seed As Long) As Long
-    Dim A As Byte = 255 + Seed
-    Dim B As Byte = 2
-    Dim Z As Byte = Seed
+    Dim A As Byte: A = 255 + Seed
+    Dim B As Byte: B = 2
+    Dim Z As Byte: Z = Seed
     Dim I As Integer
-    Dim L As Long = 77
-    Dim Target As Byte = 19
+    Dim L As Long: L = 77
+    Dim Target As Byte: Target = 19
     I = A * B
     If I <> 510 Then CheckByte = 1: Exit Function
     I = A \ B
@@ -126,11 +126,11 @@ End Function
 
 ' Checks Integer-width intermediate overflow before wider assignment and grouped division.
 Private Function CheckInteger(ByVal Seed As Long) As Long
-    Dim A As Integer = 32767 + Seed
-    Dim B As Integer = 2
-    Dim Z As Integer = Seed
-    Dim N As Integer = -1
-    Dim R As Long = 77
+    Dim A As Integer: A = 32767 + Seed
+    Dim B As Integer: B = 2
+    Dim Z As Integer: Z = Seed
+    Dim N As Integer: N = -1
+    Dim R As Long: R = 77
     Err.Clear
     R = A * B
     If R <> 77 Or Err.Number <> 6 Then CheckInteger = 1: Exit Function
@@ -168,12 +168,12 @@ End Function
 
 ' Checks Long-width arithmetic and narrowing from a successful wider multiplication.
 Private Function CheckLong(ByVal Seed As Long) As Long
-    Dim A As Long = 2147483647 + Seed
-    Dim B As Long = 2
-    Dim Z As Long = Seed
-    Dim N As Long = -1
-    Dim R As LongLong = 77
-    Dim Target As Integer = 19
+    Dim A As Long: A = 2147483647 + Seed
+    Dim B As Long: B = 2
+    Dim Z As Long: Z = Seed
+    Dim N As Long: N = -1
+    Dim R As LongLong: R = 77
+    Dim Target As Integer: Target = 19
     Err.Clear
     R = A * B
     If R <> 77 Or Err.Number <> 6 Then CheckLong = 1: Exit Function
@@ -207,12 +207,12 @@ End Function
 
 ' Checks LongLong limits, minimum remainder special case and final Long conversion.
 Private Function CheckLongLong(ByVal Seed As Long) As Long
-    Dim A As LongLong = 9223372036854775807&& + Seed
-    Dim B As LongLong = 2
-    Dim Z As LongLong = Seed
-    Dim N As LongLong = -1
-    Dim R As LongLong = 77
-    Dim Target As Long = 19
+    Dim A As LongLong: A = 9223372036854775807&& + Seed
+    Dim B As LongLong: B = 2
+    Dim Z As LongLong: Z = Seed
+    Dim N As LongLong: N = -1
+    Dim R As LongLong: R = 77
+    Dim Target As Long: Target = 19
     Err.Clear
     R = A * B
     If R <> 77 Or Err.Number <> 6 Then CheckLongLong = 1: Exit Function
@@ -246,9 +246,9 @@ End Function
 
 ' Checks eager exact-once evaluation and failure before later operands or assignment commit.
 Private Function CheckEvaluation(ByVal Seed As Long) As Long
-    Dim R As Long = 77
-    Dim Z As Long = Seed
-    Dim A As Long = 7
+    Dim R As Long: R = 77
+    Dim Z As Long: Z = Seed
+    Dim A As Long: A = 7
     Calls = 0
     Trace = 0
     R = Operand(7, 1) * Operand(3, 10)
@@ -296,9 +296,9 @@ End Function
 
 ' Distinguishes fresh FAIL routing from a successful result with an unchanged stale Err.
 Private Function CheckHandler(ByVal Zero As Long) As Long
-    Dim A As LongLong = -9223372036854775808&&
-    Dim N As LongLong = -1
-    Dim R As LongLong = 77
+    Dim A As LongLong: A = -9223372036854775808&&
+    Dim N As LongLong: N = -1
+    Dim R As LongLong: R = 77
     On Error GoTo Caught
     R = A \ Zero
     CheckHandler = 1

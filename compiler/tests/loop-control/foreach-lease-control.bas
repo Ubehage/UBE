@@ -25,7 +25,7 @@ Private Function Scopes() As Boolean
             Exit For
         Next Inner
         If Observe() <> 1 Then Exit Function
-        Exit Loop
+        Exit For
     Next Outer
     If Observe() <> 0 Then Exit Function
     Value = Outer
@@ -93,7 +93,7 @@ Private Function RootRange() As Boolean
     Dim Text As String
     Values(-3) = "retained control value"
     For Each Item In Values
-        Exit Loop
+        Exit For
     Next Item
     If Observe() <> 0 Then Exit Function
     Text = Item

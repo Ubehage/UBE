@@ -12,13 +12,15 @@ Private Function FloatingLine(ByRef S As NativeEmission.EmissionState, ByRef B()
 End Function
 
 Private Function UnpackFloating(ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByVal Value As Long, ByVal TypeCode As Long) As Long
-    Dim Template As Long = LLVMTemplates.UnpackDouble
+    Dim Template As Long
+    Template = LLVMTemplates.UnpackDouble
     If TypeCode = SyntaxTokens.KwSingle Then Template = LLVMTemplates.UnpackSingle
     UnpackFloating = FloatingLine(S, B, Token, Catalog, Template, Value, 0)
 End Function
 
 Private Function PackFloating(ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByVal Value As Long, ByVal TypeCode As Long) As Long
-    Dim Template As Long = LLVMTemplates.PackDouble
+    Dim Template As Long
+    Template = LLVMTemplates.PackDouble
     If TypeCode = SyntaxTokens.KwSingle Then Template = LLVMTemplates.PackSingle
     PackFloating = FloatingLine(S, B, Token, Catalog, Template, Value, 0)
 End Function
@@ -65,7 +67,8 @@ Failed:
 End Function
 
 Public Function FloatingNegate(ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByVal Value As Long, ByVal TypeCode As Long) As Long
-    Dim Template As Long = LLVMTemplates.DoubleNegate
+    Dim Template As Long
+    Template = LLVMTemplates.DoubleNegate
     Dim Operand As Long
     Dim Result As Long
     On Error GoTo Failed

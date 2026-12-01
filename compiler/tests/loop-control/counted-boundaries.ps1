@@ -62,7 +62,7 @@ $cases=@(
  @('unexpected-next',"Next"),
  @('deep-for',("Dim Index As Long`r`n"+('For Index = 1 To 2'+"`r`n")*70+('Next'+"`r`n")*70))
 )
-$recovery=Project 'recovery' "Public Function Main() As Long`r`nDim Index As Long`r`nFor Index = 1 To 2`r`nExit Loop`r`nNext`r`nMain = Index`r`nEnd Function"
+$recovery=Project 'recovery' "Public Function Main() As Long`r`nDim Index As Long`r`nFor Index = 1 To 2`r`nExit For`r`nNext`r`nMain = Index`r`nEnd Function"
 $reference=Join-Path $evidence 'reference.ll'
 $r=Run $CompilerExe @('--emit-llvm',$recovery,$reference) 'reference'
 if($r.Code -ne 0){throw "Recovery reference failed $($r.Log)"}

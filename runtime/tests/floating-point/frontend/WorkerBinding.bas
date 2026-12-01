@@ -1,12 +1,12 @@
 Attribute VB_Name = "WorkerBinding"
 
-Private Intrinsic Function Wait(ByVal Id As LongLong, ByVal Timeout As LongLong) As Long
+Private Intrinsic Function Wait(ByVal Id As LongLong, ByVal Timeout As LongLong) As Boolean
 Attribute Wait.UBE_Primitive = "Thread.Wait"
 End Function
 Private Intrinsic Function StopRequested() As Boolean
 Attribute StopRequested.UBE_Primitive = "Thread.StopRequested"
 End Function
-Private Intrinsic Function RequestStop(ByVal Id As LongLong) As Long
+Private Intrinsic Function RequestStop(ByVal Id As LongLong) As Boolean
 Attribute RequestStop.UBE_Primitive = "Thread.RequestStop"
 End Function
 Private Intrinsic Function YieldCore() As Boolean
@@ -51,11 +51,11 @@ Public Function Main() As Long
     Captured = 1.25#
     Call SetError(57)
     Id = CallNew Worker(Captured, Values(0), Output, Narrow, WorkerError)
-    If Wait(Id, 0) <> 0 Then Main = 2: Exit Function
+    If Wait(Id, 0) Then Main = 2: Exit Function
     Captured = 100#
     If Not ResizeValues(Values, 2, True) Then Main = 3: Exit Function
-    If RequestStop(Id) <> 1 Then Main = 4: Exit Function
-    If Wait(Id, 5000) <> 1 Then Main = 5: Exit Function
+    If Not RequestStop(Id) Then Main = 4: Exit Function
+    If Not Wait(Id, 5000) Then Main = 5: Exit Function
     If Output <> 1.75# Or Narrow <> 1.25! Then Main = 6: Exit Function
     If Values(0) <> 0.5# Or Values(1) <> 0# Then Main = 7: Exit Function
     If WorkerError <> 33 Or Err.Number <> 57 Then Main = 8: Exit Function

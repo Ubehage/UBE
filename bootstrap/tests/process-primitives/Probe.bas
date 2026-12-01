@@ -64,8 +64,8 @@ End Function
 
 ' Rejects overlapping wait outputs without publishing either value or consuming the child owner.
 Public Function CheckAliases() As Long
-    Dim Value As Long = 93
-    Dim Failure As Long = 94
+    Dim Value As Long: Value = 93
+    Dim Failure As Long: Failure = 94
     If ProcessPrimitives.TryWait(ChildToken, 0, Value, Value, Failure) Then CheckAliases = 1: Exit Function
     If Value <> 93 Or Failure <> 94 Then CheckAliases = 2: Exit Function
     If ProcessPrimitives.TryWait(ChildToken, 0, Value, Failure, Failure) Then CheckAliases = 3: Exit Function
@@ -85,7 +85,7 @@ End Function
 Public Function CheckKinds() As Long
     Dim Saved As Long
     Dim Failure As Long
-    Dim Count As Long = 91
+    Dim Count As Long: Count = 91
     Dim Buffer(0 To 1) As Byte
     Saved = LogToken
     If ProcessPrimitives.TryClose(LogToken, Failure) Or Failure <> 9 Or LogToken <> Saved Then CheckKinds = 1: Exit Function

@@ -49,7 +49,7 @@ Private Sub CheckCase(ByVal Kind As Long, ByRef Outcome As Long)
     Dim Diagnostic As SourceParser.ParseDiagnostic
     Dim Scan As SourceScanner.ScanDiagnostic
     Dim Count As Long
-    Dim SelectedCount As Long = 77
+    Dim SelectedCount As Long: SelectedCount = 77
     Dim SymbolCount As Long
     Dim Used As Long
     Dim Index As Long
@@ -102,7 +102,7 @@ Public Function Main() As Long
     Call FilePrimitives.SetError(77)
     For Kind = 1 To 6
         Worker = CallNew CheckCase(Kind, Outcome)
-        If ThreadPrimitives.Wait(Worker, 20000) <> 1 Then Main = 90: Exit Function
+        If Not ThreadPrimitives.Wait(Worker, 20000) Then Main = 90: Exit Function
         If Outcome <> 0 Then Main = Kind * 100 + Outcome: Exit Function
         If Err.Number <> 77 Then Main = 91: Exit Function
     Next Kind

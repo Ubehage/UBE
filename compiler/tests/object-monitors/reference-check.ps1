@@ -28,7 +28,7 @@ foreach($level in @('0','2')){
   $name=$fixture+'-O'+$level+'-'+$control
   $text=$original
   if($control -eq 'expectation'){
-   $before='If A IsNot B Then Main = 1: Exit Function'
+   $before='If Not (A Is B) Then Main = 1: Exit Function'
    $after='If A Is B Then Main = 1: Exit Function'
    if($Locks){$before='If BodyCount <> 1 Or Evaluations <> 1 Then Exit Function';$after='If BodyCount <> 2 Or Evaluations <> 1 Then Exit Function'}
    if([regex]::Matches($text,[regex]::Escape($before)).Count -ne 1){throw 'Missing identity assertion control'}

@@ -6,7 +6,7 @@ Private Sub RunTool(ByRef Application() As Byte, ByRef Command() As Byte, ByRef 
     Dim Failure As Long
     Dim ExitCode As Long
     Dim Status As Boolean
-    Dim Requested As Long
+    Dim Requested As Boolean
     On Error GoTo Failed
     If StopBefore Then Requested = ThreadPrimitives.RequestStop(ThreadPrimitives.CurrentId())
     Status = NativeBackend.TryRun(Application, Command, Stage, LogPath, FileToken, ProcessToken, Failure, ExitCode)
@@ -37,7 +37,7 @@ Public Function Main() As Long
     Dim Worker As LongLong
     Dim Started As LongLong
     Dim Current As LongLong
-    Dim Status As Long
+    Dim Status As Boolean
     Dim StopBefore As Boolean
     On Error GoTo Failed
     Main = 1
@@ -68,10 +68,10 @@ Public Function Main() As Long
             Call ThreadPrimitives.Yield()
         Loop
         Status = ThreadPrimitives.RequestStop(Worker)
-        If Status <> 1 Then Main = 5: Exit Function
+        If Not Status Then Main = 5: Exit Function
     End If
     Status = ThreadPrimitives.Wait(Worker, 10000)
-    If Status <> 1 Then Main = 6: Exit Function
+    If Not Status Then Main = 6: Exit Function
     If Outcome <> 104 Then Main = 7: Exit Function
     If ThreadPrimitives.StopRequested() Then Main = 8: Exit Function
     Call RunTool(Recovery, Command, Stage, RecoveryLog, False, Recovered)

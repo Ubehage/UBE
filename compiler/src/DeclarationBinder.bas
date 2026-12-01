@@ -297,7 +297,7 @@ Failed:
     Err.Raise Err.Number
 End Function
 
-' Derives declaration facts from retained syntax without evaluating initializers or array bounds.
+' Derives declaration facts from retained syntax without evaluating constant values or array bounds.
 Private Function DeclarationFacts(ByRef N() As SourceParser.SyntaxNode, ByRef Item As BoundSymbol) As Boolean
     Dim Child As Long
     Dim Kind As Long
@@ -375,7 +375,7 @@ Private Function AddDeclaration(ByRef B() As Byte, ByRef T() As SourceScanner.So
         If SyntaxTokens.IsLifecycleName(B, T, TokenCount, Item.NameToken, True) Then Reject T, N, D, Unsupported, LifecycleProcedure, ModuleIndex, Node: Exit Function
     End If
     If ParentKind = SourceParser.ClassNode And Kind = SourceParser.VariableNode Then
-        If Item.ArrayRank <> 0 Or N(Node - 1).FirstChild <> 0 Then Reject T, N, D, Unsupported, ClassFieldForm, ModuleIndex, Node: Exit Function
+        If Item.ArrayRank <> 0 Then Reject T, N, D, Unsupported, ClassFieldForm, ModuleIndex, Node: Exit Function
     End If
     AddDeclaration = DeclareSymbol(B, T, N, TokenCount, A, Buckets, Links, S, D, Item)
     Exit Function

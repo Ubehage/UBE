@@ -18,11 +18,13 @@ End Function
 ' Type declaration layout is authoritative; caller expression counts may not erase roots.
 Public Function ValidPublication(ByRef Symbols() As DeclarationBinder.BoundSymbol, ByRef Layouts() As AggregateLayout.StorageFact, ByVal TypeCode As Long, ByVal TypeSymbol As Long, ByVal Cells As Long, ByVal References As Long) As Boolean
     Dim Expected As Long
-    Dim ExpectedCells As Long = 1
+    Dim ExpectedCells As Long
+    ExpectedCells = 1
     Dim Node As Long
     Dim Index As Long
     Dim Offset As Long
-    Dim Previous As Long = -1
+    Dim Previous As Long
+    Previous = -1
     On Error GoTo Failed
     If Cells < 1 Or Cells > 128 Or References < 0 Or References > Cells Then Exit Function
     If IsManagedScalar(TypeCode) Then

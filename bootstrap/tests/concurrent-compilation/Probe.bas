@@ -121,7 +121,7 @@ Private Sub RunRequest(ByVal Index As Long, ByVal WorkerCount As Long)
     Dim DiagnosticPath() As Byte
     Dim Failure As Long
     Dim Status As Boolean
-    Dim Mode As Long = 1
+    Dim Mode As Long: Mode = 1
     On Error GoTo Failed
     If Index = 0 Then
         If RequestModeA <> 0 Then Mode = RequestModeA
@@ -155,7 +155,7 @@ End Sub
 Public Function Run(ByVal Mode As Long) As Long
     Dim First As LongLong
     Dim Second As LongLong
-    Dim Status As Long
+    Dim Status As Boolean
     On Error GoTo Failed
     If Not ResizeResults(Results, 3, False) Then Run = 1: Exit Function
     If Mode = 1 Then

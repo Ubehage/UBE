@@ -3,7 +3,7 @@ Attribute VB_Name = "ByteTextProbe"
 
 Public Function CheckBoolean(ByVal Value As Boolean, ByRef Expected() As Byte) As Long
     Dim Buffer(0 To 6) As Byte
-    Dim Used As Long = 1
+    Dim Used As Long: Used = 1
     Dim Index As Long
     Dim Count As Long
     Dim Status As Boolean
@@ -41,7 +41,7 @@ End Function
 ' Compares the runtime value against independently supplied expected ASCII bytes.
 Public Function CheckInteger(ByVal Value As LongLong, ByRef Expected() As Byte) As Long
     Dim Buffer(0 To 23) As Byte
-    Dim Used As Long = 1
+    Dim Used As Long: Used = 1
     Dim Index As Long
     Dim Length As Long
     Dim Status As Boolean
@@ -65,7 +65,7 @@ Public Function CheckBounds(ByVal Seed As Long) As Long
     Dim Buffer(0 To 1) As Byte
     Dim Shifted(-1 To 0) As Byte
     Dim EmptyBuffer() As Byte
-    Dim Used As Long = 1
+    Dim Used As Long: Used = 1
     Dim Status As Boolean
     Buffer(0) = 65
     Buffer(1) = 66
@@ -93,9 +93,9 @@ Public Function CheckRange(ByRef Path() As Byte, ByVal Mode As Long) As Long
     Dim Failure As Long
     Dim CloseFailure As Long
     Dim Status As Boolean
-    Dim Expected As Boolean = True
-    Dim Start As Long = 1
-    Dim Count As Long = 3
+    Dim Expected As Boolean: Expected = True
+    Dim Start As Long: Start = 1
+    Dim Count As Long: Count = 3
     Dim Index As Long
     If BufferPrimitives.TryResizeBytes(Buffer, 65540, False) = False Then CheckRange = 1: Exit Function
     Do While Index < 65540

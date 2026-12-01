@@ -9,7 +9,7 @@ Public Function TryRead(ByVal Token As Long, ByRef Bytes() As Byte, ByVal Offset
     Dim Index As Long
     Reads = Reads + 1
     If Reads = 1 Then
-        If ThreadPrimitives.RequestStop(ThreadPrimitives.CurrentId()) <> 1 Then Err.Raise 5
+        If Not ThreadPrimitives.RequestStop(ThreadPrimitives.CurrentId()) Then Err.Raise 5
         If Mode = 3 Then Failure = 23: Call SetError(57): Exit Function
     End If
     Failure = 0

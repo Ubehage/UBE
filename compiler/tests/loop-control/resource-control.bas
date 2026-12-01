@@ -26,12 +26,13 @@ Public Function Main() As Long
         If Not WriteFile(Token, Bytes, 0, 1, Progress, Failure) Then Main = 3: GoTo Cleanup
         While True
             Do
-                Exit Loop
+                GoTo AfterResourceLoops
             Loop
         Wend
         Main = 4
         GoTo Cleanup
     Next Index
+AfterResourceLoops:
     If Token <> Saved Or Index <> 1 Then Main = 5: GoTo Cleanup
     If Not WriteFile(Token, Bytes, 1, 1, Progress, Failure) Then Main = 6: GoTo Cleanup
     If Progress <> 1 Then Main = 1

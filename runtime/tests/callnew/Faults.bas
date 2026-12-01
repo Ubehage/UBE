@@ -25,7 +25,7 @@ End Sub
 
 ' Propagates a fresh startup failure after enabling any successfully admitted worker to finish.
 Public Function Exercise() As Long
-    Dim Scalar As Long = 1
+    Dim Scalar As Long: Scalar = 1
     Dim Record As Pair
     Dim Values() As Long
     Dim Id As LongLong
@@ -38,7 +38,7 @@ Public Function Exercise() As Long
     Values(0) = 3
     Id = CallNew Worker(Scalar, Record, Values, Record, Values, (Scalar))
     Ready = True
-    If ThreadPrimitives.Wait(Id, 5000) <> 1 Then Exercise = 1: Exit Function
+    If Not ThreadPrimitives.Wait(Id, 5000) Then Exercise = 1: Exit Function
     If Observed <> 12 Then Exercise = 2: Exit Function
     If Scalar <> 99 Or Record.Value <> 98 Or Values(0) <> 97 Then Exercise = 3
     Exit Function

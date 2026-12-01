@@ -15,10 +15,7 @@ Public Type EmissionState
     CurrentNext As Long
     ResultSymbol As Long
     LoopExit As Long
-    WhileExit As Long
     ForExit As Long
-    OutermostLoopExit As Long
-    LoopDepth As Long
     FirstConstruct As Long
     LastConstruct As Long
     FailureCount As Long
@@ -77,10 +74,7 @@ Public Sub BeginFunction(ByRef State As EmissionState, ByVal Symbol As Long, ByV
     State.CurrentNode = 0
     State.CurrentNext = 0
     State.LoopExit = 0
-    State.WhileExit = 0
     State.ForExit = 0
-    State.OutermostLoopExit = 0
-    State.LoopDepth = 0
     State.FirstConstruct = 0
     State.LastConstruct = 0
     State.ValueNumber = 0

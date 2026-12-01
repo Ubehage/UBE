@@ -47,6 +47,10 @@ binding failures:
 rtk proxy powershell -NoProfile -File compiler/tests/loop-control/construct-diagnostics.ps1 -CompilerExe "$env:TEMP\ube loop dependencies compiler d6c55de7-ddcd-40f9-9101-019142785421\UBE.exe"
 ```
 
+(Recorded before 2026-12-01, when `Exit Loop` was removed; see
+`../non-vb6-forms/README.md`. The two `Exit Loop` cases below now use the VB6
+exits.)
+
 All seven cases passed: a scalar For Each counter, mismatched Next variable, a Next
 list crossing a SyncLock boundary, an incorrect lock terminator, Exit Loop inside
 a lock without an enclosing loop, a scalar lock target, and Exit Loop after a

@@ -4,10 +4,10 @@ Private Function Mark(ByRef Trace As Long, ByVal Position As Long, ByVal Value A
 End Function
 
 Private Function HeaderFailure(ByVal Position As Long) As Long
-    Dim Counter As Byte = 9
-    Dim StartValue As Long = 1
-    Dim BoundValue As Long = 3
-    Dim StepValue As Long = 1
+    Dim Counter As Byte: Counter = 9
+    Dim StartValue As Long: StartValue = 1
+    Dim BoundValue As Long: BoundValue = 3
+    Dim StepValue As Long: StepValue = 1
     Dim Trace As Long
     If Position = 1 Then StartValue = 300
     If Position = 2 Then BoundValue = 300
@@ -24,7 +24,7 @@ Private Function HeaderFailure(ByVal Position As Long) As Long
 End Function
 
 Private Function HeaderHandler(ByVal BadValue As Long) As Long
-    Dim Counter As Byte = 9
+    Dim Counter As Byte: Counter = 9
     Dim Trace As Long
     On Error GoTo Caught
     For Counter = Mark(Trace, 1, BadValue) To Mark(Trace, 2, 3)
@@ -42,7 +42,7 @@ Private Sub RaiseError()
 End Sub
 
 Private Function ActiveHandler(ByVal BadValue As Long) As Long
-    Dim Counter As Byte = 9
+    Dim Counter As Byte: Counter = 9
     Dim Visits As Long
     On Error GoTo Caught
     RaiseError
@@ -81,7 +81,7 @@ Private Function BodyFailure(ByVal Limit As Long) As Long
     Dim Outer As Long
     Dim Inner As Byte
     Dim Count As Long
-    Dim Value As Long = 9
+    Dim Value As Long: Value = 9
     For Counter = 1 To 3
         Value = Limit + 1
         Count = Count + 1
@@ -105,10 +105,11 @@ Private Function SkippedIncrement() As Long
     For Counter = 255 To 255
         While True
             Do
-                Exit Loop
+                GoTo AfterCounterLoops
             Loop
         Wend
     Next
+AfterCounterLoops:
     If Counter <> 255 Or Err.Number <> 17 Then SkippedIncrement = 60
     Exit Function
 Unexpected:

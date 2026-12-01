@@ -14,8 +14,10 @@ End Function
 
 ' Decodes a nonnegative finite IEEE encoding as Mantissa * 2 ^ Exponent.
 Private Sub Decode(ByVal Bits As LongLong, ByVal BitWidth As Long, ByRef Mantissa As LongLong, ByRef Exponent As Long)
-    Dim Unit As LongLong = FloatFormats.DoubleLeadingBit
-    Dim Bias As Long = FloatFormats.DoubleExponentBias + FloatFormats.DoubleFractionBits
+    Dim Unit As LongLong
+    Unit = FloatFormats.DoubleLeadingBit
+    Dim Bias As Long
+    Bias = FloatFormats.DoubleExponentBias + FloatFormats.DoubleFractionBits
     Dim Field As Long
     If BitWidth = FloatFormats.SingleBitWidth Then Unit = FloatFormats.SingleLeadingBit: Bias = FloatFormats.SingleExponentBias + FloatFormats.SingleFractionBits
     Field = Bits \ Unit
@@ -33,8 +35,10 @@ End Sub
 Public Function TryDecimalDigits(ByVal Mantissa As LongLong, ByVal Exponent As Long, ByRef Digits() As Byte, ByRef Used As Long, ByRef Scale As Long) As Boolean
     Dim CandidateUsed As Long
     Dim CandidateScale As Long
-    Dim Factor As Long = 2
-    Dim Count As Long = Exponent
+    Dim Factor As Long
+    Factor = 2
+    Dim Count As Long
+    Count = Exponent
     Dim Index As Long
     Dim Carry As Long
     Dim Product As Long
@@ -69,7 +73,8 @@ Private Function CompareDyadic(ByRef Bytes() As Byte, ByVal First As Long, ByVal
     Dim Used As Long
     Dim Scale As Long
     Dim Index As Long
-    Dim Position As Long = First
+    Dim Position As Long
+    Position = First
     Dim Skipped As Long
     Dim InputDigit As Long
     Dim Expected As Long
@@ -102,12 +107,14 @@ End Function
 ' Called only after complete syntax validation by InvariantNumbers.
 Public Function TryParseDecimal(ByRef Bytes() As Byte, ByVal First As Long, ByVal Last As Long, ByVal LeadingZeros As Long, ByVal IntegerDigits As Long, ByVal DecimalExponent As LongLong, ByVal Negative As Boolean, ByVal Nonzero As Boolean, ByVal BitWidth As Long, ByRef Bits As LongLong) As Boolean
     Dim Low As LongLong
-    Dim High As LongLong = FloatFormats.DoubleLargestFinite
+    Dim High As LongLong
+    High = FloatFormats.DoubleLargestFinite
     Dim Middle As LongLong
     Dim Mantissa As LongLong
     Dim Exponent As Long
     Dim Order As Long
-    Dim Places As LongLong = IntegerDigits
+    Dim Places As LongLong
+    Places = IntegerDigits
     Dim Result As LongLong
     Dim Digits() As Byte
     On Error GoTo Failed

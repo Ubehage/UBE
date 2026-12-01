@@ -12,10 +12,10 @@ Public Const NarrowAfterWide As Integer = 40000 + -10000
 Private Calls As Long
 ' Byte operands promote before addition, and suffixed uses retain declared types.
 Public Function CheckArithmetic(ByVal Seed As Long) As Long
-    Dim B As Byte = 254 + Seed
-    Dim I As Integer = B + B
-    Dim L As Long = I
-    Dim Q As LongLong = ContextWide
+    Dim B As Byte: B = 254 + Seed
+    Dim I As Integer: I = B + B
+    Dim L As Long: L = I
+    Dim Q As LongLong: Q = ContextWide
     If I <> 510 Then CheckArithmetic = 1: Exit Function
     If L <> 510 Then CheckArithmetic = 2: Exit Function
     If Q <> 2147483648&& Then CheckArithmetic = 3: Exit Function
@@ -35,11 +35,11 @@ Public Function EchoWide(ByVal Value As LongLong) As LongLong
 End Function
 ' Checks failure at each selected arithmetic width and final conversion boundary.
 Public Function CheckFailures(ByVal Seed As Long) As Long
-    Dim B As Byte = 7
-    Dim I As Integer = 32766 + Seed
-    Dim L As Long = 77
-    Dim Q As LongLong = 77
-    Dim Flag As Boolean = Seed
+    Dim B As Byte: B = 7
+    Dim I As Integer: I = 32766 + Seed
+    Dim L As Long: L = 77
+    Dim Q As LongLong: Q = 77
+    Dim Flag As Boolean: Flag = Seed
     Err.Clear
     L = I + 1%
     If L <> 77 Then CheckFailures = 1: Exit Function
@@ -107,10 +107,10 @@ Public Sub TouchWide(ByRef Value As LongLong)
 End Sub
 ' Tests exact aliases and grouping conversion, including failed argument preparation.
 Public Function CheckByRef(ByVal Seed As Long) As Long
-    Dim B As Byte = Seed
-    Dim I As Integer = Seed
-    Dim L As Long = Seed
-    Dim Q As LongLong = Seed
+    Dim B As Byte: B = Seed
+    Dim I As Integer: I = Seed
+    Dim L As Long: L = Seed
+    Dim Q As LongLong: Q = Seed
     Calls = 0
     TouchByte B
     TouchInteger I

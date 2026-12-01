@@ -8,13 +8,13 @@ Private Sub CheckStopped(ByRef Manifest() As Byte, ByRef Output() As Byte, ByRef
     Dim Clang() As Byte
     Dim Ranges() As NativeCompilation.RangeResult
     Dim Failure As Long
-    Dim Requested As Long
+    Dim Requested As Boolean
     Dim Status As Boolean
     On Error GoTo Failed
     Result = 1
     Report.UnavailableDebugInformation = 99
     Requested = ThreadPrimitives.RequestStop(ThreadPrimitives.CurrentId())
-    If Requested <> 1 Then Exit Sub
+    If Not Requested Then Exit Sub
     If CompilationRequest.TryCompile(Manifest, Output, Clang, 1, 1, Resources, Stage, Ranges, Report, Path) Then Exit Sub
     Result = 2
     If Report.Kind <> 12 Or Report.Code <> 104 Or Report.Reason <> 0 Then GoTo Cleanup
@@ -58,7 +58,7 @@ Public Function Main() As Long
     If Not Found Then Exit Function
     Worker = CallNew CheckStopped(Manifest, Output, Result)
     If Worker = 0 Then Exit Function
-    If ThreadPrimitives.Wait(Worker, 10000) <> 1 Then Exit Function
+    If Not ThreadPrimitives.Wait(Worker, 10000) Then Exit Function
     If Result <> 0 Then Main = 10 + Result: Exit Function
     If ThreadPrimitives.StopRequested() Then Main = 20: Exit Function
     Main = 21

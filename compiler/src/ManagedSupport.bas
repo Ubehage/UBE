@@ -21,7 +21,6 @@ End Type
 Private Const InvalidSupportFacts As Long = 80
 Private Const MissingSupportProcedure As Long = 81
 Private Const InvalidSupportProcedure As Long = 82
-Private Const SupportInitializer As Long = 83
 
 ' Uses retained syntax, not source text searches or user procedure names.
 Public Function NeedsSource(ByRef Bytes() As Byte, ByRef Tokens() As SourceScanner.SourceToken, ByRef Nodes() As SourceParser.SyntaxNode, ByRef Counts As ProjectSyntax.ProjectCounts) As Boolean
@@ -200,9 +199,6 @@ Public Function TryResolve(ByRef Bytes() As Byte, ByRef Tokens() As SourceScanne
             ModuleSymbol = Symbols(Index).ScopeSymbol
             If ModuleSymbol > 0 And ModuleSymbol <= SymbolCount Then
                 If Symbols(ModuleSymbol - 1).Kind = SourceParser.ModuleNode And Symbols(ModuleSymbol - 1).LookupDomain = 1 And Symbols(ModuleSymbol - 1).ModuleIndex = ModuleIndex Then
-                    If Symbols(Index).Kind = SourceParser.VariableNode Then
-                        If ExpressionBinder.InitializerNode(Nodes, Node) > 0 Then TryResolve = Reject(Nodes, Modules, Counts, Diagnostic, Node, SupportInitializer): Exit Function
-                    End If
                     If Symbols(Index).Kind = SourceParser.FunctionNode Or Symbols(Index).Kind = SourceParser.SubNode Then
                         Role = 1
                         Do While Role <= 13

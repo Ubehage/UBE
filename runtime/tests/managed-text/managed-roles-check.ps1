@@ -98,7 +98,7 @@ foreach($mutation in @(
 )){
  $cases+=@{Name=$mutation.Name;First=$managed.Replace($mutation.Old,$mutation.New);Second=$text;Expected=@();Code=3;Reason=5}
 }
-$cases+=@{Name='collection result must be Long';First=$memory.Replace('() As Long','() As Boolean');Second='';Expected=@();Code=3;Reason=5}
+$cases+=@{Name='collection result must be Boolean';First=$memory.Replace('() As Boolean','() As Long');Second='';Expected=@();Code=3;Reason=5}
 $cases+=@{Name='mark output cannot be numeric';First=$wrong;Second=$text;Expected=@();Code=3;Reason=5}
 $wrong=$managed.Replace('ByRef PriorError As Long','ByRef PriorError() As Long')
 $cases+=@{Name='error output cannot be array';First=$wrong;Second=$text;Expected=@();Code=3;Reason=5}

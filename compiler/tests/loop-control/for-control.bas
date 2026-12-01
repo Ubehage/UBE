@@ -19,11 +19,12 @@ Private Function NestedCall(ByVal Depth As Long) As Long
     For Index = 1 To 2
         If Depth > 0 Then Value = NestedCall(Depth - 1)
         Do
-            Exit Loop
+            GoTo AfterCountedLoop
         Loop
         NestedCall = 100
         Exit Function
     Next Index
+AfterCountedLoop:
     NestedCall = Value + Index
     Exit Function
 UnexpectedFailure:
@@ -34,8 +35,8 @@ Public Function Main() As Long
     Dim Index As Long
     Dim Inner As Long
     Dim Count As Long
-    Dim Limit As Long = 3
-    Dim Stride As Long = 1
+    Dim Limit As Long: Limit = 3
+    Dim Stride As Long: Stride = 1
     Dim Trace As Long
     Dim Small As Byte
     Dim First As CounterPair
@@ -58,7 +59,7 @@ Public Function Main() As Long
     Next Index
     If Index <> 4 Then Main = 4: Exit Function
     For Index = 1 To 2 Step 0
-        Exit Loop
+        Exit For
     Next Index
     If Index <> 1 Then Main = 5: Exit Function
     Count = 0
@@ -67,17 +68,18 @@ Public Function Main() As Long
             While True
                 Do
                     Count = Count + 1
-                    Exit Loop
+                    GoTo AfterMixedLoops
                 Loop
             Wend
         Next Inner
         Count = 100
         Exit For
     Next Index
+AfterMixedLoops:
     If Count <> 1 Or Index <> 1 Or Inner <> 1 Then Main = 6: Exit Function
     Do
         For Index = 1 To 3
-            Exit Loop
+            Exit Do
         Next
         Main = 7
         Exit Function
@@ -129,7 +131,7 @@ Public Function Main() As Long
     GoTo InsideBody
     For Index = 1 To 2
 InsideBody:
-        Exit Loop
+        Exit For
     Next
     If Index <> 77 Then Main = 18: Exit Function
     Exit Function

@@ -13,7 +13,7 @@ Private Intrinsic Function Tag(ByVal Value As Variant) As Long
 Attribute Tag.UBE_Primitive = "Variant.Tag"
 End Function
 
-Private Intrinsic Function Collect() As Long
+Private Intrinsic Function Collect() As Boolean
 Attribute Collect.UBE_Primitive = "Memory.Collect"
 End Function
 
@@ -30,9 +30,9 @@ Private Function Scalars() As Boolean
     Dim Value As Variant
     Dim Copy As Variant
     Dim Number As Long
-    Dim Small As Byte = 251
-    Dim Wide As LongLong = 9007199254740993
-    Dim Fraction As Double = 1.5
+    Dim Small As Byte: Small = 251
+    Dim Wide As LongLong: Wide = 9007199254740993
+    Dim Fraction As Double: Fraction = 1.5
     Dim DecodedFraction As Double
     Dim Text As String
     Dim Result As Long
@@ -165,11 +165,12 @@ Private Function Mixed() As Boolean
                         Seen = Seen + 1
                         Exit For
                     Next Inner
-                    Exit Loop
+                    GoTo AfterMixedLoops
                 Loop
             Wend
         Next Index
     Next Item
+AfterMixedLoops:
     If Seen <> 1 Then Exit Function
     Number = Item
     If Number <> 3 Or Index <> 1 Then Exit Function
@@ -197,11 +198,12 @@ Private Function RecursiveExit(ByVal Depth As Long) As Long
         Seen = Seen + 1
         If Depth > 0 Then Child = RecursiveExit(Depth - 1)
         Do
-            Exit Loop
+            GoTo AfterEachLoop
         Loop
         RecursiveExit = 100
         Exit Function
     Next Item
+AfterEachLoop:
     Number = Item
     If Seen <> 1 Or Number <> Depth + 10 Then RecursiveExit = 101: Exit Function
     If Depth > 0 And Child <> Depth Then RecursiveExit = 102: Exit Function
@@ -264,7 +266,7 @@ Private Function VariantElements() As Boolean
     Dim ActualTag As Long
     Dim Values(0 To 2) As Variant
     Dim Item As Variant
-    Dim Small As Byte = 4
+    Dim Small As Byte: Small = 4
     Dim Number As Long
     Dim Text As String
     Dim Seen As Long

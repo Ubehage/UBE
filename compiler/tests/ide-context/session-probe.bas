@@ -7,7 +7,7 @@ Private Const SelectedBranch As Long = 1
 Private Const SelectedBranch As Long = 0
 #End If
 
-Private Initialized As Long = InitializeSource()
+Private Initialized As Long
 
 Private Intrinsic Function CreateFile(ByRef Path() As Byte, ByRef Token As Long, ByRef Failure As Long) As Boolean
 Attribute CreateFile.UBE_Primitive = "File.TryCreateNew"
@@ -46,6 +46,7 @@ End Sub
 
 Public Function Main() As Long
     On Error GoTo Failed
+    Initialized = InitializeSource()
     If Initialized <> 42 Then Main = 7: Exit Function
     If IS_IN_IDE <> EXPECTED_CONTEXT Then Main = 8: Exit Function
     If SelectedBranch <> EXPECTED_BRANCH Then Main = 9: Exit Function

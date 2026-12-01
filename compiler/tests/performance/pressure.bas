@@ -6,7 +6,7 @@ Public Const IterationsPerBatch As Long = 128
 Private Intrinsic Function Observe() As LongLong
 Attribute Observe.UBE_Primitive = "Thread.CurrentId"
 End Function
-Private Intrinsic Function Collect() As Long
+Private Intrinsic Function Collect() As Boolean
 Attribute Collect.UBE_Primitive = "Memory.Collect"
 End Function
 Private Intrinsic Function SetError(ByVal Number As Long) As Boolean
@@ -69,8 +69,8 @@ Public Function Run(ByVal Count As Long, ByVal Seed As Long) As LongLong
   Item.Value = 0
   FirstWorker = CallNew AllocateWorker(Item, Count, Seed)
   SecondWorker = CallNew AllocateWorker(Item, Count, Seed)
-  If ThreadPrimitives.Wait(FirstWorker, 20000) <> 1 Then Err.Raise 5
-  If ThreadPrimitives.Wait(SecondWorker, 20000) <> 1 Then Err.Raise 5
+  If Not ThreadPrimitives.Wait(FirstWorker, 20000) Then Err.Raise 5
+  If Not ThreadPrimitives.Wait(SecondWorker, 20000) Then Err.Raise 5
   If Item.ReadValue() <> Count * (Count + 1) + 2 * Seed * Count + 2 Then Err.Raise 5
  End If
  If Err.Number <> 55 Then Err.Raise 5

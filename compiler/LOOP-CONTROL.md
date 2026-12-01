@@ -1,5 +1,12 @@
 # Loop control implementation and acceptance
 
+> **2026-12-01:** `Exit Loop` and `Exit While` are not Visual Basic 6 and were
+> removed from the compiler and the seed
+> ([record](tests/non-vb6-forms/README.md)). Everything below is the record of
+> the earlier work as it was written. Its loops, `For Each`, leases and lock
+> clean-up remain; its tests now leave loops with `Exit Do`, `Exit For` and
+> `GoTo`.
+
 This is the existing Workplan Exit Loop increment, implementing
 `lang-doc/language-spec.md` section 9.1. Completion requires the full approved
 contract, not merely nested Do execution.

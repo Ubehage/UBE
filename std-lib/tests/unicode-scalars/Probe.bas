@@ -7,9 +7,9 @@ End Sub
 
 Private Function Vector(ByVal Scalar As Long, ByVal SequenceBytes As Long, ByVal A As Byte, ByVal B As Byte, ByVal C As Byte, ByVal D As Byte) As Boolean
     Dim Bytes(0 To 5) As Byte
-    Dim Written As Long = 91
-    Dim Decoded As Long = -1
-    Dim Read As Long = 92
+    Dim Written As Long: Written = 91
+    Dim Decoded As Long: Decoded = -1
+    Dim Read As Long: Read = 92
     Bytes(0) = 42
     Bytes(1) = 42
     Bytes(2) = 42
@@ -42,9 +42,9 @@ End Function
 
 Private Function InvalidSequence(ByVal A As Byte, ByVal B As Byte, ByVal C As Byte, ByVal D As Byte, ByVal Length As Long) As Boolean
     Dim Bytes(0 To 3) As Byte
-    Dim Scalar As Long = 123
-    Dim SequenceBytes As Long = 456
-    Dim Accepted As Boolean = True
+    Dim Scalar As Long: Scalar = 123
+    Dim SequenceBytes As Long: SequenceBytes = 456
+    Dim Accepted As Boolean: Accepted = True
     Bytes(0) = A
     Bytes(1) = B
     Bytes(2) = C
@@ -60,8 +60,8 @@ End Function
 
 Private Function RejectedEncode(ByVal Scalar As Long, ByVal Offset As Long) As Boolean
     Dim Bytes(0 To 3) As Byte
-    Dim SequenceBytes As Long = 456
-    Dim Accepted As Boolean = True
+    Dim SequenceBytes As Long: SequenceBytes = 456
+    Dim Accepted As Boolean: Accepted = True
     Bytes(0) = 42
     Bytes(1) = 43
     Bytes(2) = 44
@@ -81,8 +81,8 @@ Private Function Bounds() As Boolean
     Dim Positive(1 To 4) As Byte
     Dim Negative(-1 To 2) As Byte
     Dim EmptyBytes() As Byte
-    Dim Scalar As Long = 123
-    Dim SequenceBytes As Long = 456
+    Dim Scalar As Long: Scalar = 123
+    Dim SequenceBytes As Long: SequenceBytes = 456
     SeedError
     If Utf8.TryDecodeScalar(Bytes, -1, 4, Scalar, SequenceBytes) Then Exit Function
     If Utf8.TryDecodeScalar(Bytes, 4, 4, Scalar, SequenceBytes) Then Exit Function
@@ -115,7 +115,7 @@ Private Function Exhaustive() As Long
     Dim SequenceBytes As Long
     Dim Decoded As Long
     Dim Read As Long
-    Dim Status As Long = 91
+    Dim Status As Long: Status = 91
     On Error GoTo Failed
     Path(0) = 117
     Path(1) = 116

@@ -67,7 +67,7 @@ $lines.Add(@'
 Attribute VB_Name = "Probe"
 Private Function FailureCases() As Boolean
     Dim Bytes(0 To 2) As Byte
-    Dim Used As Long = 1
+    Dim Used As Long: Used = 1
     Dim Status As Boolean
     Bytes(0) = 42: Bytes(1) = 43: Bytes(2) = 44
     If BinaryFloatText.TryAppend(Bytes, Used, 9218868437227405311&&, 64) Then Exit Function
@@ -86,7 +86,7 @@ Private Function FailureCases() As Boolean
 End Function
 Private Function StorageCases() As Boolean
     Dim Bytes(1 To 3) As Byte
-    Dim Used As Long = 1
+    Dim Used As Long: Used = 1
     Bytes(1) = 42: Bytes(2) = 43: Bytes(3) = 44
     If BinaryFloatText.TryAppend(Bytes, Used, 0, 64) Then Exit Function
     If Used <> 1 Or Bytes(1) <> 42 Or Bytes(2) <> 43 Or Bytes(3) <> 44 Or Err.Number <> 9 Then Exit Function
@@ -97,7 +97,7 @@ $script:cases=0;$script:fixtures=New-Object 'Collections.Generic.List[object]'
 function Add([string]$Bits,[int]$W){
  $text=Expected $Bits $W;$script:cases++;$script:fixtures.Add(@{Bits=$Bits;Width=$W;Text=$text})
  $lines.Add("Private Function Check$script:cases() As Boolean")
- $lines.Add('Dim Bytes(0 To 47) As Byte');$lines.Add('Dim Used As Long = 1');$lines.Add('Dim Status As Boolean');$lines.Add('Dim Parsed As LongLong')
+ $lines.Add('Dim Bytes(0 To 47) As Byte');$lines.Add('Dim Used As Long: Used = 1');$lines.Add('Dim Status As Boolean');$lines.Add('Dim Parsed As LongLong')
  $lines.Add('Bytes(0) = 42');$lines.Add('Status = FilePrimitives.SetError(57)')
  if($text -in @('NaN','Infinity','-Infinity')){
   $lines.Add("If BinaryFloatText.TryAppend(Bytes, Used, $Bits&&, $W) Then Exit Function")

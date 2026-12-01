@@ -25,7 +25,7 @@ Private Function Fields() As Boolean
     If First.SingleValue <> 1.5 Or First.DoubleValue <> -2.25 Then Exit Function
     If Second.ByteValue <> 0 Or Second.IntegerValue <> 0 Or Second.WideValue <> 0 Then Exit Function
     If Second.BooleanValue Or Second.SingleValue <> 0 Or Second.DoubleValue <> 0 Then Exit Function
-    If First.Link IsNot Nothing Or First.Data.Peer IsNot Nothing Then Exit Function
+    If Not (First.Link Is Nothing) Or Not (First.Data.Peer Is Nothing) Then Exit Function
     If First.Data.Number <> 0 Or First.Data.Text <> "" Then Exit Function
     First.InitializeValue 10
     Second.InitializeValue 20
@@ -48,14 +48,14 @@ Private Function Fields() As Boolean
     Copy = First.Data
     First.Data.Number = 28
     If Copy.Number <> 27 Or Copy.Text <> "record field" Then Exit Function
-    If Copy.Peer IsNot Second Then Exit Function
+    If Not (Copy.Peer Is Second) Then Exit Function
     Helpers.RewriteRecord First.Data
     If First.Data.Number <> 29 Or First.Data.Text <> "changed record" Then Exit Function
     Set Second = Nothing
     Set Extracted = First.Box
     Call Helpers.CollectGarbage()
     If First.Text <> "managed field" Or First.Link.Value <> 20 Then Exit Function
-    If Extracted IsNot First.Link Or First.Data.Peer IsNot Extracted Then Exit Function
+    If Not (Extracted Is First.Link) Or Not (First.Data.Peer Is Extracted) Then Exit Function
     Fields = True
     Exit Function
 Failed:
@@ -74,7 +74,7 @@ Private Function Receivers() As Boolean
     First.Value = 3
     Second.Value = 7
     Set Self = First.Self()
-    If Self IsNot First Then Exit Function
+    If Not (Self Is First) Then Exit Function
     Passed = False
     Passed = First.GroupedSelf()
     If Not Passed Then Exit Function
@@ -82,7 +82,7 @@ Private Function Receivers() As Boolean
     If Result <> 20 Then Exit Function
     Set Self = Nothing
     Result = First.ClearCallerAndRead(First)
-    If Result <> 3 Or First IsNot Nothing Then Exit Function
+    If Result <> 3 Or Not (First Is Nothing) Then Exit Function
     Set Helpers.Held = New Gate
     Helpers.Held.Value = 8
     Helpers.Evaluations = 0
@@ -94,7 +94,7 @@ Private Function Receivers() As Boolean
     Helpers.Evaluations = 0
     Result = Helpers.RewriteHeld(Helpers.Receiver().Value)
     If Result <> 77 Or Helpers.Evaluations <> 1 Then Exit Function
-    If Helpers.Held IsNot Nothing Then Exit Function
+    If Not (Helpers.Held Is Nothing) Then Exit Function
     Receivers = True
     Exit Function
 Failed:
@@ -116,7 +116,7 @@ Private Function ManagedEdges() As Boolean
     Set First = Nothing
     Set Second = Nothing
     Call Helpers.CollectGarbage()
-    If Root.Link.Link IsNot Root Then Exit Function
+    If Not (Root.Link.Link Is Root) Then Exit Function
     If Root.Text <> "first cycle" Or Root.Link.Text <> "second cycle" Then Exit Function
     Set Root = Nothing
     Call Helpers.CollectGarbage()
@@ -139,7 +139,7 @@ Private Function DefaultFailure() As Boolean
     Original.Value = Original.FailValue()
     If Original.Value <> 52 Or Err.Number <> 17 Then Exit Function
     Set Value = Original.FailReference()
-    If Value IsNot Original Or Err.Number <> 17 Then Exit Function
+    If Not (Value Is Original) Or Err.Number <> 17 Then Exit Function
     Set Value = Nothing
     Number = Value.Value
     If Number <> 31 Or Err.Number <> 91 Then Exit Function

@@ -14,8 +14,8 @@ End Function
 
 ' Checked overflow transfers to the handler and preserves the assignment destination.
 Private Function OverflowRecovery() As Long
-    Dim Limit As Long = 2147483647
-    Dim Value As Long = 77
+    Dim Limit As Long: Limit = 2147483647
+    Dim Value As Long: Value = 77
     On Error GoTo Recovered
     Value = Limit + 1
     OverflowRecovery = 1
@@ -30,8 +30,8 @@ End Function
 ' Bounds failure transfers to the handler without publishing a failed read value.
 Private Function BoundsRecovery() As Long
     Dim Values(0 To 1) As Byte
-    Dim Index As Long = 3
-    Dim Value As Long = 88
+    Dim Index As Long: Index = 3
+    Dim Value As Long: Value = 88
     On Error GoTo Recovered
     Value = Values(Index)
     BoundsRecovery = 1

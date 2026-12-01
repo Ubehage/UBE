@@ -37,12 +37,12 @@ if($ModSpacingReproduction) {
  exit 0
 }
 if($BaselineRejection) {
- $control=Fixture 'addition-control' "' Confirms the same envelope and operand declarations are admitted.`nPublic Function Main() As Long`nDim Left As Long = 7`nDim Right As Long = 3`nMain = Left + Right`nEnd Function`n"
+ $control=Fixture 'addition-control' "' Confirms the same envelope and operand declarations are admitted.`nPublic Function Main() As Long`nDim Left As Long: Left = 7`nDim Right As Long: Right = 3`nMain = Left + Right`nEnd Function`n"
  $accepted=Run $CompilerExe @('--emit-llvm',$control.Manifest,$control.IR)
  Require ($accepted.Code -eq 0 -and (Test-Path -LiteralPath $control.IR)) "Addition control failed: $($accepted.Evidence)"
  foreach($operator in @('*','\','Mod')) {
   $name='multiply';if($operator -eq '\'){$name='division'};if($operator -eq 'Mod'){$name='modulus'}
-  $project=Fixture $name ("' Isolates one currently unsupported runtime integer operator.`nPublic Function Main() As Long`nDim Left As Long = 7`nDim Right As Long = 3`nMain = Left $operator Right`nEnd Function`n")
+  $project=Fixture $name ("' Isolates one currently unsupported runtime integer operator.`nPublic Function Main() As Long`nDim Left As Long: Left = 7`nDim Right As Long: Right = 3`nMain = Left $operator Right`nEnd Function`n")
   $result=Run $CompilerExe @('--emit-llvm',$project.Manifest,$project.IR)
   Require ($result.Code -ne 0 -and $result.Error.StartsWith('UBE: E_')) "Expected controlled rejection: $($result.Evidence)"
   Require (-not (Test-Path -LiteralPath $project.IR)) 'Rejected operator unexpectedly published IR'

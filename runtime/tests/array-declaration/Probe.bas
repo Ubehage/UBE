@@ -26,7 +26,7 @@ Public Function Interleave() As Long
     If Armed Then
         Armed = False
         Ready = True
-        If ThreadPrimitives.Wait(WorkerId, 5000) <> 1 Then HookFailure = 1
+        If Not ThreadPrimitives.Wait(WorkerId, 5000) Then HookFailure = 1
     End If
     Interleave = 93017
 End Function

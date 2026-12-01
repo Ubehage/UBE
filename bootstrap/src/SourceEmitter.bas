@@ -26,10 +26,7 @@ Private Type EmissionState
     ResultSymbol As Long
     CountedDepth As Boolean
     LoopExit As String
-    WhileExit As String
     ForExit As String
-    OutermostLoopExit As String
-    LoopDepth As Long
     FieldIndex() As Long
     FieldCount As Long
     FailureSites() As Long
@@ -1226,15 +1223,11 @@ Private Sub EmitLoop(ByRef Parsed As ParsedProject, ByRef Bound As BoundProject,
     End If
     Header = BlockName(State, "loop.condition")
     BodyEntry = SequenceEntry(Parsed, Body, Header)
-    If Parsed.Nodes(Node).Kind = "while" Then
-        PreviousExit = State.WhileExit
-        State.WhileExit = Continuation
-    Else
+    ' While ... Wend has no exit statement, so Exit Do inside it still leaves the enclosing Do.
+    If Parsed.Nodes(Node).Kind <> "while" Then
         PreviousExit = State.LoopExit
         State.LoopExit = Continuation
     End If
-    If State.LoopDepth = 0 Then State.OutermostLoopExit = Continuation
-    State.LoopDepth = State.LoopDepth + 1
     If Left$(Mode, 4) = "pre-" Then
         Call AddLine(State, "  br label %" & Header)
     Else
@@ -1258,12 +1251,7 @@ Private Sub EmitLoop(ByRef Parsed As ParsedProject, ByRef Bound As BoundProject,
     Else
         Call AddLine(State, "  br label %" & BodyEntry)
     End If
-    If Parsed.Nodes(Node).Kind = "while" Then
-        State.WhileExit = PreviousExit
-    Else
-        State.LoopExit = PreviousExit
-    End If
-    State.LoopDepth = State.LoopDepth - 1
+    If Parsed.Nodes(Node).Kind <> "while" Then State.LoopExit = PreviousExit
 End Sub
 
 ' Counted bounds/steps are invocation-local cells; body branches never depend on header SSA values.
@@ -1289,8 +1277,6 @@ Private Sub EmitFor(ByRef Parsed As ParsedProject, ByRef Bound As BoundProject, 
     StepSlot = "%for.step." & CStr(Node)
     PreviousExit = State.ForExit
     State.ForExit = Continuation
-    If State.LoopDepth = 0 Then State.OutermostLoopExit = Continuation
-    State.LoopDepth = State.LoopDepth + 1
     InitialValue = EmitExpression(Parsed, Bound, State, Initial)
     InitialValue = ConvertNative(State, InitialValue, Bound.Nodes(Initial).TypeName, TypeName)
     LimitValue = EmitExpression(Parsed, Bound, State, Limit)
@@ -1337,7 +1323,6 @@ Private Sub EmitFor(ByRef Parsed As ParsedProject, ByRef Bound As BoundProject, 
     Call AddLine(State, "  " & Test & " = icmp sge i64 " & Value & ", " & LimitValue)
     Call AddLine(State, "  br i1 " & Test & ", label %" & BodyEntry & ", label %" & Continuation)
     State.ForExit = PreviousExit
-    State.LoopDepth = State.LoopDepth - 1
 End Sub
 
 ' Emits a source statement and its explicit continuation; incomplete assignments never store.
@@ -1415,13 +1400,7 @@ Private Sub EmitStatement(ByRef Parsed As ParsedProject, ByRef Bound As BoundPro
         Call AddLine(State, "  br label %" & StatementLabel(Bound.Symbols(Bound.Nodes(Node).SymbolIndex).DeclarationNode))
         Terminated = True
     Case "exit"
-        If Parsed.Nodes(Node).Text = "loop" Then
-            Call ReleaseAllPins(Parsed, Bound, State)
-            Call AddLine(State, "  br label %" & State.OutermostLoopExit)
-        ElseIf Parsed.Nodes(Node).Text = "while" Then
-            Call ReleaseAllPins(Parsed, Bound, State)
-            Call AddLine(State, "  br label %" & State.WhileExit)
-        ElseIf Parsed.Nodes(Node).Text = "for" Then
+        If Parsed.Nodes(Node).Text = "for" Then
             Call ReleaseAllPins(Parsed, Bound, State)
             Call AddLine(State, "  br label %" & State.ForExit)
         ElseIf Parsed.Nodes(Node).Text = "do" Then
@@ -2375,7 +2354,16 @@ Private Sub EmitThreadIntrinsic(ByRef Bound As BoundProject, ByRef State As Emis
         Signature = "ptr %ctx"
         If Index > 0 Then Signature = Signature & ", i64 " & Arguments(0)
         If Index > 1 Then Signature = Signature & ", i64 " & Arguments(1)
-        Call AddLine(State, "  %result = call { i1, i64 } @ube.thread." & Target & "(" & Signature & ")")
+        If Role = "thread.wait" Or Role = "thread.requeststop" Then
+            ' The runtime answers 1 or 0; the library result is a Boolean.
+            Call AddLine(State, "  %answer = call { i1, i64 } @ube.thread." & Target & "(" & Signature & ")")
+            Call AddLine(State, "  %raw = extractvalue { i1, i64 } %answer, 1")
+            Call AddLine(State, "  %yes = icmp ne i64 %raw, 0")
+            Call AddLine(State, "  %value = select i1 %yes, i64 -1, i64 0")
+            Call AddLine(State, "  %result = insertvalue { i1, i64 } %answer, i64 %value, 1")
+        Else
+            Call AddLine(State, "  %result = call { i1, i64 } @ube.thread." & Target & "(" & Signature & ")")
+        End If
     Else
         If Role = "thread.stoprequested" Then
             Call AddLine(State, "  %requested = call i1 @ube.thread.stop.requested(ptr %ctx)")

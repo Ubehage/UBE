@@ -24,9 +24,9 @@ Private Function Inspect(ByRef Bytes() As Byte, ByRef Tokens() As SourceScanner.
     Dim Token As Long
     Dim Found As Long
     Dim Expected As Long
-    Dim ExpectedLine As Long = 6
-    Dim ExpectedByte As Long = FALSE_BYTE
-    Dim ExpectedUnit As Long = FALSE_UNIT
+    Dim ExpectedLine As Long: ExpectedLine = 6
+    Dim ExpectedByte As Long: ExpectedByte = FALSE_BYTE
+    Dim ExpectedUnit As Long: ExpectedUnit = FALSE_UNIT
     Dim Difference As Long
     On Error GoTo Failed
     If Hosted Then
@@ -120,7 +120,7 @@ Private Function ParsedDefault() As Boolean
     Dim Modules() As ProjectSyntax.ParsedModule
     Dim Counts As ProjectSyntax.ProjectCounts
     Dim Diagnostic As ProjectSyntax.ProjectDiagnostic
-    Dim Actual As Long = -1
+    Dim Actual As Long: Actual = -1
     On Error GoTo Failed
     If Not ReadSource(FirstPath, Source) Then Exit Function
     If Not ProjectSyntax.TryAppendModule(Source, Bytes, Tokens, Nodes, Modules, Counts, Diagnostic) Then Exit Function
@@ -135,7 +135,7 @@ Private Sub RunRequest(ByVal Hosted As Boolean, ByRef Result As Long)
     Dim GateOpen As Boolean
     Dim Attempts As Long
     Dim Round As Long
-    Dim Actual As Long = -1
+    Dim Actual As Long: Actual = -1
     On Error GoTo Failed
     Result = -1
     SyncLock Gate
@@ -164,11 +164,11 @@ End Sub
 Private Function ParallelRequests() As Boolean
     Dim First As LongLong
     Dim Second As LongLong
-    Dim FalseResult As Long = -1
-    Dim TrueResult As Long = -1
+    Dim FalseResult As Long: FalseResult = -1
+    Dim TrueResult As Long: TrueResult = -1
     Dim Observed As Long
     Dim Attempts As Long
-    Dim Waited As Long
+    Dim Waited As Boolean
     On Error GoTo Failed
     Set Gate = New RequestGate
     First = CallNew RunRequest(False, FalseResult)
@@ -185,9 +185,9 @@ Private Function ParallelRequests() As Boolean
         Released = True
     End SyncLock
     Waited = ThreadPrimitives.Wait(First, 30000)
-    If Waited <> 1 Then Exit Function
+    If Not Waited Then Exit Function
     Waited = ThreadPrimitives.Wait(Second, 30000)
-    If Waited <> 1 Then Exit Function
+    If Not Waited Then Exit Function
     If Observed <> 2 Or FalseResult <> 100 Or TrueResult <> 101 Then Exit Function
     ParallelRequests = True
     Exit Function

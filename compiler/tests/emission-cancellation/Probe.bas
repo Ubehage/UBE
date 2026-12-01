@@ -4,7 +4,7 @@ Attribute VB_Name = "EmissionCancellationProbe"
 Private Sub CheckWorker(ByVal PriorFailure As Boolean, ByRef Outcome As Long)
     Dim State As NativeEmission.EmissionState
     Dim Index As Long
-    Dim Requested As Long
+    Dim Requested As Boolean
     On Error GoTo Failed
     Outcome = 1
     State.CurrentNode = 17
@@ -17,7 +17,7 @@ Private Sub CheckWorker(ByVal PriorFailure As Boolean, ByRef Outcome As Long)
         State.ErrorNode = 11
     End If
     Requested = ThreadPrimitives.RequestStop(ThreadPrimitives.CurrentId())
-    If Requested <> 1 Then Exit Sub
+    If Not Requested Then Exit Sub
     Do While Index < 256
         If Not NativeEmission.Charge(State) Then
             If PriorFailure Then
@@ -46,11 +46,11 @@ Public Function Main() As Long
     Main = 1
     Worker = CallNew CheckWorker(False, Outcome)
     If Worker = 0 Then Exit Function
-    If ThreadPrimitives.Wait(Worker, 10000) <> 1 Then Exit Function
+    If Not ThreadPrimitives.Wait(Worker, 10000) Then Exit Function
     If Outcome <> 0 Then Main = 2: Exit Function
     Worker = CallNew CheckWorker(True, Outcome)
     If Worker = 0 Then Exit Function
-    If ThreadPrimitives.Wait(Worker, 10000) <> 1 Then Exit Function
+    If Not ThreadPrimitives.Wait(Worker, 10000) Then Exit Function
     If Outcome <> 0 Then Main = 3: Exit Function
     If ThreadPrimitives.StopRequested() Then Main = 4: Exit Function
     If Not NativeEmission.Charge(State) Or State.Work <> 1 Then Main = 5: Exit Function

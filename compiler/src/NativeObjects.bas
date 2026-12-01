@@ -99,18 +99,15 @@ Failed:
     S.Text.ErrorNumber = Err.Number
 End Function
 
-' Only already-bound Is/IsNot operations reach this identity comparison.
-Public Function CompareIdentity(ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByVal LeftValue As Long, ByVal RightValue As Long, ByVal Operator As Long) As Long
-    Dim Template As Long
+' Only already-bound Is operations reach this identity comparison.
+Public Function CompareIdentity(ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByVal LeftValue As Long, ByVal RightValue As Long) As Long
     Dim Test As Long
     Dim Value As Long
     On Error GoTo Failed
-    If Operator = SyntaxTokens.KwIs Then Template = LLVMTemplates.CompareEqual
-    If Operator = SyntaxTokens.KwIsnot Then Template = LLVMTemplates.DifferentValues
-    If Template = 0 Or LeftValue < 1 Or RightValue < 1 Then GoTo Invalid
+    If LeftValue < 1 Or RightValue < 1 Then GoTo Invalid
     Test = NativeEmission.NewValue(S)
     Value = NativeEmission.NewValue(S)
-    If Not NativeEmission.TryLine(S, B, Token, Catalog, Template, Test, LeftValue, RightValue, 0) Then Exit Function
+    If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.CompareEqual, Test, LeftValue, RightValue, 0) Then Exit Function
     If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.BooleanSelect, Value, Test, 0, 0) Then Exit Function
     CompareIdentity = Value
     Exit Function

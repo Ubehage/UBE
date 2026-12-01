@@ -113,7 +113,7 @@ End Function
 
 ' Two injected allocation failures must abandon argument preparation, then permit recovery.
 Public Function CheckByValCopyFailure(ByVal Seed As Long) As Long
-    Dim Result As Long = 9
+    Dim Result As Long: Result = 9
     Result = Consume(Source, 0)
     If Result <> 9 Or Err.Number <> 7 Or Entered <> 0 Then CheckByValCopyFailure = 1: Exit Function
     Result = Consume(Source, 0)
@@ -122,7 +122,7 @@ End Function
 
 ' Quota refusal on the second snapshot must release the first before a recovery call.
 Public Function CheckByValSecondCopyFailure(ByVal Seed As Long) As Long
-    Dim Result As Long = 9
+    Dim Result As Long: Result = 9
     Result = ConsumeTwo(Source, Source)
     If Result <> 9 Or Err.Number <> 7 Or Entered <> 0 Then CheckByValSecondCopyFailure = 1: Exit Function
     Result = Consume(Source, 0)
@@ -136,7 +136,7 @@ End Function
 
 ' A handler must observe cleanup before making another allocation under the same quota.
 Public Function CheckByValLaterFailure(ByVal Seed As Long) As Long
-    Dim Result As Long = 9
+    Dim Result As Long: Result = 9
     On Error GoTo Handled
     Result = Consume(Source, RaiseLater())
     CheckByValLaterFailure = 1
@@ -149,7 +149,7 @@ End Function
 
 ' A callee refused at the depth boundary must not retain the caller's snapshot.
 Public Function CheckByValDepthFailure(ByVal Seed As Long) As Long
-    Dim Result As Long = 9
+    Dim Result As Long: Result = 9
     Result = Consume(Source, 0)
     If Result <> 9 Or Err.Number <> 28 Or Entered <> 0 Or Source(0) <> 10 + Seed Then CheckByValDepthFailure = 1
 End Function

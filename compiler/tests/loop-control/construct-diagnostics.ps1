@@ -26,19 +26,19 @@ $counter=@('Dim Values(0 To 1) As Long','Dim Item As Long','For Each Item In Val
 $next=@('Dim Values(0 To 1) As Long','Dim Item As Variant','Dim Other As Variant','For Each Item In Values','Next Other') -join $newline
 $crossing=@('Dim Values(0 To 1) As Long','Dim Outer As Variant','Dim Inner As Variant','Dim Guard As Object','For Each Outer In Values','SyncLock Guard','For Each Inner In Values','Next Inner,Outer','End SyncLock','Next Outer') -join $newline
 $delimiter=@('Dim Guard As Object','SyncLock Guard','End If') -join $newline
-$exit=@('Dim Guard As Object','SyncLock Guard','Exit Loop','End SyncLock') -join $newline
+$exit=@('Dim Guard As Object','SyncLock Guard','Exit Do','End SyncLock') -join $newline
 $target=@('Dim Guard As Long','SyncLock Guard','End SyncLock') -join $newline
-$afterEach=@('Dim Values(0 To 1) As Long','Dim Item As Variant','Dim Guard As Object','SyncLock Guard','For Each Item In Values','Next Item','Exit Loop','End SyncLock') -join $newline
+$afterEach=@('Dim Values(0 To 1) As Long','Dim Item As Variant','Dim Guard As Object','SyncLock Guard','For Each Item In Values','Next Item','Exit For','End SyncLock') -join $newline
 $cases=@(
  @{Name='scalar-counter';Body=$counter;Valid=$counter.Replace('Item As Long','Item As Variant');Location='5:10';Category='E_COMPILE'},
  @{Name='next-mismatch';Body=$next;Valid=$next.Replace('Next Other','Next Item');Location='7:6';Category='E_COMPILE'},
  @{Name='next-crosses-lock';Body=$crossing;Valid=$crossing.Replace('Next Inner,Outer','Next Inner');Location='10:11';Category='E_LOAD'},
  @{Name='wrong-lock-delimiter';Body=$delimiter;Valid=$delimiter.Replace('End If','End SyncLock');Location='5:5';Category='E_LOAD'},
- @{Name='exit-without-loop';Body=$exit;Valid=$exit.Replace('Exit Loop','Main = 0');Location='5:6';Category='E_LOAD'},
+ @{Name='exit-without-loop';Body=$exit;Valid=$exit.Replace('Exit Do','Main = 0');Location='5:6';Category='E_LOAD'},
  @{Name='scalar-lock-target';Body=$target;Valid=$target.Replace('Guard As Long','Guard As Object');Location='4:10';Category='E_COMPILE'},
- @{Name='exit-after-each';Body=$afterEach;Valid=$afterEach.Replace('Exit Loop','Main = 0');Location='9:6';Category='E_LOAD'}
+ @{Name='exit-after-each';Body=$afterEach;Valid=$afterEach.Replace('Exit For','Main = 0');Location='9:6';Category='E_LOAD'}
 )
-$recovery=Project 'recovery' (@('Dim Values(0 To 1) As Long','Dim Item As Variant','Dim Guard As Object','For Each Item In Values','SyncLock Guard','Exit Loop','End SyncLock','Next Item') -join $newline)
+$recovery=Project 'recovery' (@('Dim Values(0 To 1) As Long','Dim Item As Variant','Dim Guard As Object','For Each Item In Values','SyncLock Guard','Exit For','End SyncLock','Next Item') -join $newline)
 $reference=Join-Path $evidence 'reference.ll'
 $result=Run @('--emit-llvm',$recovery,$reference) 'reference'
 if($result.Code -ne 0 -or $result.Log -notmatch 'EMIT OK'){throw "Recovery fixture failed: $($result.Log)"}

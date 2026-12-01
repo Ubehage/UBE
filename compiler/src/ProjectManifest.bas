@@ -490,7 +490,8 @@ Public Function TryParse(ByRef Text() As Byte, ByRef Sources() As ValueSpan, ByR
     Dim Units As Long
     Dim HeaderSeen As Boolean
     Dim Closed As Boolean
-    Dim LineNumber As Long = 1
+    Dim LineNumber As Long
+    LineNumber = 1
     On Error GoTo Failed
     Diagnostic.Code = 9
     Diagnostic.Line = 1

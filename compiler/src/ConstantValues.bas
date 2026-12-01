@@ -225,7 +225,8 @@ Private Function DecimalValue(ByRef Source() As Byte, ByVal Start As Long, ByVal
     Dim Twice As LongLong
     Dim Eight As LongLong
     Dim Digit As LongLong
-    Dim LastDigit As LongLong = 7
+    Dim LastDigit As LongLong
+    LastDigit = 7
     Dim Cursor As Long
     On Error GoTo Failed
     Reason = 1

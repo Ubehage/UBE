@@ -8,8 +8,8 @@ End Sub
 
 ' Checks every output, seeding widths so a missing failure reset cannot pass.
 Private Function CheckArray(ByRef Bytes() As Byte, ByVal Offset As Long, ByVal Length As Long, ByVal ExpectedBytes As Long, ByVal ExpectedUtf16 As Long, ByVal ExpectedStatus As Boolean, ByVal ExpectedError As Long) As Boolean
-    Dim ByteWidth As Long = 99
-    Dim Utf16Width As Long = 99
+    Dim ByteWidth As Long: ByteWidth = 99
+    Dim Utf16Width As Long: Utf16Width = 99
     Dim Accepted As Boolean
     SeedError
     Accepted = Utf8.TrySequenceWidth(Bytes, Offset, Length, ByteWidth, Utf16Width)

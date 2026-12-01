@@ -10,7 +10,7 @@ End Type
 Public Function CheckBracketed(ByVal Seed As Long) As Long
     Dim Custom As [Long]
     Dim Piped As [A|B]
-    Dim Primitive As Long = Seed
+    Dim Primitive As Long: Primitive = Seed
     Dim Value As Long
     Custom.Value = Seed
     Piped.Value = Seed

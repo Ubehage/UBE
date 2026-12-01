@@ -306,8 +306,10 @@ End Function
 
 ' Releases a lease without replacing an earlier request failure; a failed close keeps the owner for retry.
 Public Function TryRelease(ByRef Token As Long, ByRef Failure As Long) As Boolean
-    Dim PrimaryFailure As Long = Failure
-    Dim PrimaryError As Long = Err.Number
+    Dim PrimaryFailure As Long
+    PrimaryFailure = Failure
+    Dim PrimaryError As Long
+    PrimaryError = Err.Number
     Dim CloseFailure As Long
     Dim Status As Boolean
     Dim Closed As Boolean
@@ -416,7 +418,8 @@ End Function
 ' Removes only reviewed leaves and the empty owned directory; failures keep ownership available for retry.
 Public Function TryDiscard(ByRef Stage() As Byte, ByRef StageOwned As Boolean, ByRef Failure As Long) As Boolean
     Dim Path() As Byte
-    Dim Kind As Long = 1
+    Dim Kind As Long
+    Kind = 1
     Dim PrimaryFailure As Long
     Dim PrimaryError As Long
     Dim CleanupFailure As Long

@@ -165,8 +165,8 @@ function Assert-Accepted([string]$Name, [string]$Manifest, [string[]]$Expected) 
 $mainBody = @'
 Private Value As Long
 Public Function Main() As Long
-    Dim Value As Long = 1
-    Dim Flag As Boolean = True
+    Dim Value As Long: Value = 1
+    Dim Flag As Boolean: Flag = True
     Const LocalAnswer As Long = 40 + 2
     Value = Helpers.Add(Value, LocalAnswer)
     Value = Helpers.Answer
@@ -263,14 +263,14 @@ $constantsBody = @'
 Public Const Base As Long = 40
 Public Const Answer As Long = Base + 2
 Public Function Constants() As Long
-    Dim SelfValue As Long = SelfValue + 1
-    Dim Wide As Long = 2147483648 + -1
-    Dim Minimum As Long = -2147483648&
-    Dim WideMinimum As Long = -9223372036854775808 + 9223372036854775807
-    Dim Bits As Long = 6 And 3
-    Dim WideBits As Long = (4294967297 And 4294967296) + -4294967296
-    Dim TrueNumber As Long = True
-    Dim Nonzero As Boolean = 2
+    Dim SelfValue As Long: SelfValue = SelfValue + 1
+    Dim Wide As Long: Wide = 2147483648 + -1
+    Dim Minimum As Long: Minimum = -2147483648&
+    Dim WideMinimum As Long: WideMinimum = -9223372036854775808 + 9223372036854775807
+    Dim Bits As Long: Bits = 6 And 3
+    Dim WideBits As Long: WideBits = (4294967297 And 4294967296) + -4294967296
+    Dim TrueNumber As Long: TrueNumber = True
+    Dim Nonzero As Boolean: Nonzero = 2
     Constants = Answer
 End Function
 '@
@@ -282,10 +282,19 @@ foreach ($expected in @('2147483647','-2147483648','2','-1')) { Require (@($cons
 $trueNumber = Find-Symbol $constantBound 'TrueNumber'
 $nonzero = Find-Symbol $constantBound 'Nonzero'
 $wideBits = Find-Symbol $constantBound 'WideBits'
-Require ($constantBound.Nodes[$wideBits.Declaration].Type -ieq 'Long' -and $constantBound.Nodes[$wideBits.Declaration].Constant -eq '0') 'Wide bitwise And truncated its signed64 intermediate'
-Require ($constantBound.Nodes[$trueNumber.Declaration].Type -ieq 'Long' -and $constantBound.Nodes[$trueNumber.Declaration].Constant -eq '-1') 'True-to-Long initializer did not retain converted -1'
-Require ($constantBound.Nodes[$nonzero.Declaration].Type -ieq 'Boolean' -and $constantBound.Nodes[$nonzero.Declaration].Constant -eq '-1') 'Nonzero Long-to-Boolean initializer did not retain converted True'
-Require ($trueNumber.Constant -eq '' -and $nonzero.Constant -eq '') 'Initialized variables incorrectly became constant symbols'
+# The converted value of a constant right-hand side is recorded on the assignment to the variable.
+function Assigned-Constant($Bound, $Symbol) {
+    $matches = @($Bound.Nodes.Values | Where-Object { $_.Symbol -eq $Symbol.Id -and $_.Constant -ne '' })
+    Require ($matches.Count -eq 1) "Expected one constant assignment to $($Symbol.Name), got $($matches.Count)"
+    return $matches[0]
+}
+$wideAssigned = Assigned-Constant $constantBound $wideBits
+Require ($wideAssigned.Type -ieq 'Long' -and $wideAssigned.Constant -eq '0') 'Wide bitwise And truncated its signed64 intermediate'
+$trueAssigned = Assigned-Constant $constantBound $trueNumber
+Require ($trueAssigned.Type -ieq 'Long' -and $trueAssigned.Constant -eq '-1') 'True-to-Long assignment did not retain converted -1'
+$nonzeroAssigned = Assigned-Constant $constantBound $nonzero
+Require ($nonzeroAssigned.Type -ieq 'Boolean' -and $nonzeroAssigned.Constant -eq '-1') 'Nonzero Long-to-Boolean assignment did not retain converted True'
+Require ($trueNumber.Constant -eq '' -and $nonzero.Constant -eq '') 'Assigned variables incorrectly became constant symbols'
 $script:passed++
 Write-Output 'PASS: exact constant result evidence'
 
@@ -301,7 +310,7 @@ Write-Output 'PASS: user Err member has ordinary declaration identity'
 $negativeCases = @(
     @{ Name='undeclared value'; Body="Sub Run()`nMissing = 1`nEnd Sub"; Code='E_NAME'; Line=3 },
     @{ Name='Public Dim invalid introducer'; Body='Public Dim Value As Long'; Code='E_PARSE'; Line=2 },
-    @{ Name='bare function not implicit call'; Body="Function GetValue() As Long`nEnd Function`nSub Run()`nDim Value As Long = GetValue`nEnd Sub"; Code='E_TYPE'; Line=5 },
+    @{ Name='bare function not implicit call'; Body="Function GetValue() As Long`nEnd Function`nSub Run()`nDim Value As Long: Value = GetValue`nEnd Sub"; Code='E_TYPE'; Line=5 },
     @{ Name='duplicate casefold locals'; Body="Sub Run()`nDim Value As Long`nDim vAlUe As Long`nEnd Sub"; Code='E_DUPLICATE'; Line=4 },
     @{ Name='duplicate bracket identity'; Body="Sub Run()`nDim X As Long`nDim [x] As Long`nEnd Sub"; Code='E_DUPLICATE'; Line=4 },
     @{ Name='Global procedure invalid'; Body="Global Sub Run()`nEnd Sub"; Code='E_TYPE'; Line=2 },
@@ -319,13 +328,13 @@ $negativeCases = @(
     @{ Name='constant calls function'; Body="Function Value() As Long`nEnd Function`nConst Bad As Long = Value()"; Code='E_CONSTANT'; Line=4 },
     @{ Name='constant self cycle'; Body='Const Bad As Long = Bad'; Code='E_CONSTANT'; Line=2 },
     @{ Name='constant dependency cycle'; Body="Const First As Long = Second`nConst Second As Long = First"; Code='E_CONSTANT'; Line=2 },
-    @{ Name='Long addition overflow'; Body="Sub Run()`nDim Value As Long = 2147483647 + 1`nEnd Sub"; Code='E_CONSTANT'; Line=3 },
-    @{ Name='Long assignment overflow'; Body="Sub Run()`nDim Value As Long = 2147483648`nEnd Sub"; Code='E_CONSTANT'; Line=3 },
-    @{ Name='Long suffix literal overflow'; Body="Sub Run()`nDim Value As Long = 2147483648&`nEnd Sub"; Code='E_CONSTANT'; Line=3 },
-    @{ Name='signed64 literal overflow'; Body="Sub Run()`nDim Value As Long = 9223372036854775808`nEnd Sub"; Code='E_CONSTANT'; Line=3 },
-    @{ Name='signed64 arithmetic overflow'; Body="Sub Run()`nDim Value As Long = 9223372036854775807 + 1`nEnd Sub"; Code='E_CONSTANT'; Line=3 },
-    @{ Name='signed64 unary overflow'; Body="Sub Run()`nDim Value As Long = -(-9223372036854775808)`nEnd Sub"; Code='E_CONSTANT'; Line=3 },
-    @{ Name='grouped suffix magnitude invalid'; Body="Sub Run()`nDim Value As Long = -(2147483648&)`nEnd Sub"; Code='E_CONSTANT'; Line=3 },
+    @{ Name='Long addition overflow'; Body="Sub Run()`nDim Value As Long: Value = 2147483647 + 1`nEnd Sub"; Code='E_CONSTANT'; Line=3 },
+    @{ Name='Long assignment overflow'; Body="Sub Run()`nDim Value As Long: Value = 2147483648`nEnd Sub"; Code='E_CONSTANT'; Line=3 },
+    @{ Name='Long suffix literal overflow'; Body="Sub Run()`nDim Value As Long: Value = 2147483648&`nEnd Sub"; Code='E_CONSTANT'; Line=3 },
+    @{ Name='signed64 literal overflow'; Body="Sub Run()`nDim Value As Long: Value = 9223372036854775808`nEnd Sub"; Code='E_CONSTANT'; Line=3 },
+    @{ Name='signed64 arithmetic overflow'; Body="Sub Run()`nDim Value As Long: Value = 9223372036854775807 + 1`nEnd Sub"; Code='E_CONSTANT'; Line=3 },
+    @{ Name='signed64 unary overflow'; Body="Sub Run()`nDim Value As Long: Value = -(-9223372036854775808)`nEnd Sub"; Code='E_CONSTANT'; Line=3 },
+    @{ Name='grouped suffix magnitude invalid'; Body="Sub Run()`nDim Value As Long: Value = -(2147483648&)`nEnd Sub"; Code='E_CONSTANT'; Line=3 },
     @{ Name='missing goto label'; Body="Sub Run()`nGoTo Missing`nEnd Sub"; Code='E_LABEL'; Line=3 },
     @{ Name='missing handler label'; Body="Sub Run()`nOn Error GoTo Missing`nEnd Sub"; Code='E_LABEL'; Line=3 },
     @{ Name='cross procedure goto'; Body="Sub Other()`nTarget:`nEnd Sub`nSub Run()`nGoTo Target`nEnd Sub"; Code='E_LABEL'; Line=6 },
@@ -334,9 +343,9 @@ $negativeCases = @(
     @{ Name='readonly Err Number assignment'; Body="Sub Run()`nErr.Number = 5`nEnd Sub"; Code='E_TYPE'; Line=3 },
     @{ Name='readonly Err Number ByRef'; Body="Sub Take(ByRef Value As Long)`nEnd Sub`nSub Run()`nTake Err.Number`nEnd Sub"; Code='E_ARGUMENT'; Line=5 },
     @{ Name='Err Raise wrong arity'; Body="Sub Run()`nErr.Raise`nEnd Sub"; Code='E_ARGUMENT'; Line=3 },
-    @{ Name='Err Clear used as value'; Body="Sub Run()`nDim Value As Long = Err.Clear()`nEnd Sub"; Code='E_TYPE'; Line=3 },
-    @{ Name='hex semantics deferred'; Body="Sub Run()`nDim Value As Long = &H10&`nEnd Sub"; Code='E_UNSUPPORTED'; Line=3 },
-    @{ Name='mixed Boolean numeric operator deferred'; Body="Sub Run()`nDim Value As Long = True + 1`nEnd Sub"; Code='E_UNSUPPORTED'; Line=3 }
+    @{ Name='Err Clear used as value'; Body="Sub Run()`nDim Value As Long: Value = Err.Clear()`nEnd Sub"; Code='E_TYPE'; Line=3 },
+    @{ Name='hex semantics deferred'; Body="Sub Run()`nDim Value As Long: Value = &H10&`nEnd Sub"; Code='E_UNSUPPORTED'; Line=3 },
+    @{ Name='mixed Boolean numeric operator deferred'; Body="Sub Run()`nDim Value As Long: Value = True + 1`nEnd Sub"; Code='E_UNSUPPORTED'; Line=3 }
 )
 foreach ($case in $negativeCases) {
     $manifest = New-Fixture $case.Name @($case.Body)
@@ -358,7 +367,7 @@ $manifest = New-Fixture 'private foreign procedure' @("Sub Run()`nOther.Hidden`n
 Assert-Rejected 'private procedure inaccessible from another module' $manifest 'E_NAME' 'Program.bas:3:'
 foreach ($declaration in @('Dim Value As Long','Const Value As Long = 1')) {
     $caseName = 'default private ' + $declaration.Split(' ')[0]
-    $manifest = New-Fixture $caseName @("Sub Run()`nDim Result As Long = Other.Value`nEnd Sub",$declaration) @('Program','Other')
+    $manifest = New-Fixture $caseName @("Sub Run()`nDim Result As Long: Result = Other.Value`nEnd Sub",$declaration) @('Program','Other')
     Assert-Rejected $caseName $manifest 'E_NAME' 'Program.bas:3:'
 }
 $manifest = New-Fixture 'Global field visible' @("Sub Run()`nOther.Value = 1`nEnd Sub",'Global Value As Long') @('Program','Other')
@@ -385,7 +394,7 @@ $friend = Find-Symbol $packageBound 'Touch' 1
 Require (@($packageBound.Nodes.Values | Where-Object { $_.Symbol -eq $friend.Id }).Count -gt 0 -and $friend.Visibility -ieq 'Friend') 'Package-qualified Friend declaration binding mismatch'
 $script:passed++
 Write-Output 'PASS: package qualifier and Friend visibility evidence'
-$manifest = New-Fixture 'package qualified function arguments' @("Sub Run()`nDim Value As Long = SemanticFixture.Helpers.Add(1, 2)`nEnd Sub",$helpersBody) @('Program','Helpers')
+$manifest = New-Fixture 'package qualified function arguments' @("Sub Run()`nDim Value As Long: Value = SemanticFixture.Helpers.Add(1, 2)`nEnd Sub",$helpersBody) @('Program','Helpers')
 Assert-Accepted 'package-qualified function with positional arguments' $manifest @('PROJECT SemanticFixture','MODULE Program','MODULE Helpers','ANALYZE OK')
 $packageFunctionBound = Read-Bound $manifest
 $packageAdd = Find-Symbol $packageFunctionBound 'Add' 1
@@ -394,7 +403,7 @@ $script:passed++
 Write-Output 'PASS: package-qualified function identity'
 $manifest = New-Fixture 'cross module constant dependency deferred' @('Const Value As Long = Helpers.Answer',$helpersBody) @('Program','Helpers')
 Assert-Rejected 'cross-module required constant dependency explicitly deferred' $manifest 'E_UNSUPPORTED' 'Program.bas:2:'
-$manifest = New-Fixture 'package module qualifier collision' @("Sub Run()`nDim Value As Long = SemanticFixture.Helper.Value()`nEnd Sub", "Function Value() As Long`nValue = 1`nEnd Function", "Function Value() As Long`nValue = 2`nEnd Function") @('Program','SemanticFixture','Helper')
+$manifest = New-Fixture 'package module qualifier collision' @("Sub Run()`nDim Value As Long: Value = SemanticFixture.Helper.Value()`nEnd Sub", "Function Value() As Long`nValue = 1`nEnd Function", "Function Value() As Long`nValue = 2`nEnd Function") @('Program','SemanticFixture','Helper')
 Assert-Rejected 'colliding package and module qualifier explicitly deferred' $manifest 'E_UNSUPPORTED' 'Program.bas:3:'
 $manifest = New-Fixture 'user Err missing member' @("Sub Run()`nErr.Clear`nEnd Sub",$userErrBody) @('Program','Err')
 Assert-Rejected 'user Err module prevents builtin member fallback' $manifest 'E_NAME' 'Program.bas:3:'

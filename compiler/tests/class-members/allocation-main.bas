@@ -22,11 +22,11 @@ Public Function Main() As Long
     Value.Value = 37
     Call Helpers.RecordError(73)
     Set Value = New Gate
-    If Value IsNot Original Or Value.Value <> 37 Or Err.Number <> 7 Then Main = 1: Exit Function
+    If Not (Value Is Original) Or Value.Value <> 37 Or Err.Number <> 7 Then Main = 1: Exit Function
     On Error GoTo Unexpected
     Passed = False
     Passed = Handled(Value)
-    If Not Passed Or Value IsNot Original Or Value.Value <> 37 Then Main = 2: Exit Function
+    If Not Passed Or Not (Value Is Original) Or Value.Value <> 37 Then Main = 2: Exit Function
     Set Value = New Gate
     If Value Is Original Or Value.Value <> 0 Then Main = 3: Exit Function
     Call Helpers.CollectGarbage()

@@ -15,7 +15,7 @@ Private Function Check(ByRef Source() As Byte, ByVal IDEValue As LongLong, ByVal
     Dim Symbols(0 To 2) As ConditionalExpressions.SymbolFact
     Dim Names(0 To 13) As Byte
     Dim Arena() As Byte
-    Dim Used As Long = 5
+    Dim Used As Long: Used = 5
     Dim Result As ConditionalExpressions.ValueFact
     Dim Status As Boolean
     Dim Index As Long
@@ -110,9 +110,9 @@ Private Function TextConversions() As Boolean
     Dim B(0 To 0) As Byte
     Dim Arena() As Byte
     Dim Used As Long
-    Dim Start As Long = 77
-    Dim Length As Long = 88
-    Dim Value As LongLong = 99
+    Dim Start As Long: Start = 77
+    Dim Length As Long: Length = 88
+    Dim Value As LongLong: Value = 99
     Dim Status As Boolean
     B(0) = 48
     Status = RecordError(42)

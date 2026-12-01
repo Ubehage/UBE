@@ -149,29 +149,29 @@ Public Function Run() As Long
     Gate = False
     Id = StartRecordAlias()
     Gate = True
-    If ThreadPrimitives.Wait(Id, 5000) <> 1 Or Observed <> 83 Then Run = 1: Exit Function
+    If Not ThreadPrimitives.Wait(Id, 5000) Or Observed <> 83 Then Run = 1: Exit Function
     Gate = False
     Id = StartArrayAlias()
     Gate = True
-    If ThreadPrimitives.Wait(Id, 5000) <> 1 Or Observed <> 94 Then Run = 2: Exit Function
+    If Not ThreadPrimitives.Wait(Id, 5000) Or Observed <> 94 Then Run = 2: Exit Function
     Gate = False
     Id = StartReplacedElement()
     Gate = True
-    If ThreadPrimitives.Wait(Id, 5000) <> 1 Or Observed <> 101 Then Run = 3: Exit Function
+    If Not ThreadPrimitives.Wait(Id, 5000) Or Observed <> 101 Then Run = 3: Exit Function
     Gate = False
     Id = StartOrderedRecord()
     Gate = True
-    If ThreadPrimitives.Wait(Id, 5000) <> 1 Or Observed <> 118 Then Run = 4: Exit Function
+    If Not ThreadPrimitives.Wait(Id, 5000) Or Observed <> 118 Then Run = 4: Exit Function
     Gate = False
     Id = StartOrderedArray()
     Gate = True
-    If ThreadPrimitives.Wait(Id, 5000) <> 1 Or Observed <> 129 Then Run = 5: Exit Function
+    If Not ThreadPrimitives.Wait(Id, 5000) Or Observed <> 129 Then Run = 5: Exit Function
     Err.Clear
     Id = CallNew StaleError()
-    If ThreadPrimitives.Wait(Id, 5000) <> 1 Or Err.Number <> 0 Then Run = 6: Exit Function
+    If Not ThreadPrimitives.Wait(Id, 5000) Or Err.Number <> 0 Then Run = 6: Exit Function
     Finished = False
     Id = CallNew NestedParent()
-    If ThreadPrimitives.Wait(Id, 5000) <> 1 Then Run = 7: Exit Function
+    If Not ThreadPrimitives.Wait(Id, 5000) Then Run = 7: Exit Function
     Do While Not Finished
         ThreadPrimitives.Yield
     Loop
@@ -179,12 +179,12 @@ Public Function Run() As Long
     Gate = False
     Id = StartParameter(141)
     Gate = True
-    If ThreadPrimitives.Wait(Id, 5000) <> 1 Or Observed <> 141 Then Run = 9: Exit Function
+    If Not ThreadPrimitives.Wait(Id, 5000) Or Observed <> 141 Then Run = 9: Exit Function
     Gate = False
     Id = StartFixedArray()
     Gate = True
-    If ThreadPrimitives.Wait(Id, 5000) <> 1 Or Observed <> 151 Then Run = 10: Exit Function
+    If Not ThreadPrimitives.Wait(Id, 5000) Or Observed <> 151 Then Run = 10: Exit Function
     SharedItems(2).First = 161
     Id = CallNew CellAlias(SharedItems(2).First)
-    If ThreadPrimitives.Wait(Id, 5000) <> 1 Or Observed <> 161 Or SharedItems(2).First <> 162 Then Run = 11
+    If Not ThreadPrimitives.Wait(Id, 5000) Or Observed <> 161 Or SharedItems(2).First <> 162 Then Run = 11
 End Function

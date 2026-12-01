@@ -273,7 +273,7 @@ Assert-PreservedFailure 'IR publication frontend diagnostic' @('--emit-llvm',$in
 # A failed condition skips both branches rather than becoming False.
 $conditionCases = @(
     @{ Name='successful called If condition'; Expected=23; Body="Function Main() As Long`nIf Check() = 1 Then`nMain = 23`nElse`nMain = 41`nEnd If`nEnd Function`nFunction Check() As Long`nCheck = 1`nEnd Function" },
-    @{ Name='failed If condition takes the False branch'; Expected=2; Body="Function Main() As Long`nDim Result As Long = 37`nIf Check(5) = 1 Then`nResult = 1`nElse`nResult = 2`nEnd If`nIf Err.Number <> 5 Then Result = 99`nMain = Result`nEnd Function`nFunction Check(ByVal Code As Long) As Long`nErr.Raise Code`nEnd Function" }
+    @{ Name='failed If condition takes the False branch'; Expected=2; Body="Function Main() As Long`nDim Result As Long: Result = 37`nIf Check(5) = 1 Then`nResult = 1`nElse`nResult = 2`nEnd If`nIf Err.Number <> 5 Then Result = 99`nMain = Result`nEnd Function`nFunction Check(ByVal Code As Long) As Long`nErr.Raise Code`nEnd Function" }
 )
 foreach ($case in $conditionCases) {
     $manifest = New-Fixture $case.Name @($case.Body) @('Example') 'Exe'
@@ -293,8 +293,7 @@ foreach ($case in $conditionCases) {
 }
 $unsupported = @(
     @{ Name='root explicit Raise boundary'; Bodies=@("Function Main() As Long`nErr.Raise 5`nEnd Function"); Modules=@('Example') },
-    @{ Name='module lifecycle hook boundary'; Bodies=@("Private Sub Module_Initialize()`nEnd Sub`nFunction Main() As Long`nEnd Function"); Modules=@('Example') },
-    @{ Name='potential initialization cycle boundary'; Bodies=@("Public Value As Long = Other.ReadValue()`nFunction Main() As Long`nMain = Value`nEnd Function`nFunction ReadValue() As Long`nReadValue = Value`nEnd Function", "Public Value As Long = Program.ReadValue()`nFunction ReadValue() As Long`nReadValue = Value`nEnd Function"); Modules=@('Program','Other') }
+    @{ Name='module lifecycle hook boundary'; Bodies=@("Private Sub Module_Initialize()`nEnd Sub`nFunction Main() As Long`nEnd Function"); Modules=@('Example') }
 )
 foreach ($case in $unsupported) {
     $manifest = New-Fixture $case.Name $case.Bodies $case.Modules 'Exe'

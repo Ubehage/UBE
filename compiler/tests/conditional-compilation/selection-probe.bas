@@ -14,7 +14,7 @@ Private Function Matches(ByRef Source() As Byte, ByRef Expected() As Byte, ByVal
     Dim Reference() As SourceScanner.SourceToken
     Dim Diagnostic As SourceParser.ParseDiagnostic
     Dim ScanError As SourceScanner.ScanDiagnostic
-    Dim SelectedCount As Long = 91
+    Dim SelectedCount As Long: SelectedCount = 91
     Dim Count As Long
     Dim ReferenceCount As Long
     Dim Left As Long

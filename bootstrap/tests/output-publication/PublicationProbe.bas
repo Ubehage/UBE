@@ -106,7 +106,7 @@ Public Function RunCase(ByRef Requested() As Byte, ByRef Manifest() As Byte, ByR
     Dim Token As Long
     Dim Length As Long
     Dim Failure As Long
-    Dim Kind As Long = 1
+    Dim Kind As Long: Kind = 1
     Dim Status As Boolean
     Dim Result As Long
     On Error GoTo Failed

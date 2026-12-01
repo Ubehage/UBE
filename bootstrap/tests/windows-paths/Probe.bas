@@ -13,9 +13,9 @@ End Function
 ' Compares exact bytes, Boolean status and sticky errors, including input/output aliases.
 Public Function Check(ByVal Operation As Long, ByRef First() As Byte, ByRef Second() As Byte, ByRef Expected() As Byte, ByVal ExpectedValue As Boolean, ByVal ExpectedFailure As Long, ByVal AliasInput As Long) As Long
     Dim Result(0 To 1) As Byte
-    Dim Value As Boolean = True
+    Dim Value As Boolean: Value = True
     Dim Status As Boolean
-    Dim Failure As Long = 99
+    Dim Failure As Long: Failure = 99
     Dim Index As Long
     Dim Length As Long
     Result(0) = 79
@@ -54,9 +54,9 @@ End Function
 ' Starts with inline storage so every measured allocation belongs to the selected helper.
 Public Function CheckAllocation(ByVal Operation As Long, ByRef First() As Byte, ByRef Second() As Byte) As Long
     Dim Result(0 To 1) As Byte
-    Dim Value As Boolean = True
+    Dim Value As Boolean: Value = True
     Dim Status As Boolean
-    Dim Failure As Long = 99
+    Dim Failure As Long: Failure = 99
     Result(0) = 79
     Result(1) = 75
     Status = FilePrimitives.SetError(71)

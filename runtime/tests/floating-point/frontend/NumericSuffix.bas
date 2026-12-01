@@ -1,10 +1,10 @@
 Attribute VB_Name = "NumericSuffix"
 Public Function Main() As Long
-    Dim Wide As LongLong = -9223372036854775808&&
-    Dim Small As Integer = 2%
-    Dim Narrow As Single = 2!
-    Dim Precise As Double = 2#
-    Dim Number As Long = 2&
+    Dim Wide As LongLong: Wide = -9223372036854775808&&
+    Dim Small As Integer: Small = 2%
+    Dim Narrow As Single: Narrow = 2!
+    Dim Precise As Double: Precise = 2#
+    Dim Number As Long: Number = 2&
     If Wide <> -9223372036854775808&& Then Main = 1: Exit Function
     Wide = 9223372036854775807&&
     If Wide <> 9223372036854775807&& Then Main = 2: Exit Function

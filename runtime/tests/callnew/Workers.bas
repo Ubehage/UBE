@@ -29,7 +29,7 @@ Private Function Bridge(ByRef Value As Long) As LongLong
 End Function
 
 Private Function StartScalar() As LongLong
-    Dim Value As Long = 40
+    Dim Value As Long: Value = 40
     StartScalar = Bridge(Value)
 End Function
 
@@ -69,7 +69,7 @@ Private Sub TemporaryWorker(ByVal Index As Long, ByRef Value As Long)
 End Sub
 
 Private Function CheckTemporaryReuse() As Long
-    Dim Index As Long = 1
+    Dim Index As Long: Index = 1
     Dim Ids(1 To 2) As LongLong
     Ready = False
     Do While Index <= 2
@@ -77,13 +77,13 @@ Private Function CheckTemporaryReuse() As Long
         Index = Index + 1
     Loop
     Ready = True
-    If ThreadPrimitives.Wait(Ids(1), -1) <> 1 Then CheckTemporaryReuse = 1: Exit Function
-    If ThreadPrimitives.Wait(Ids(2), -1) <> 1 Then CheckTemporaryReuse = 2: Exit Function
+    If Not ThreadPrimitives.Wait(Ids(1), -1) Then CheckTemporaryReuse = 1: Exit Function
+    If Not ThreadPrimitives.Wait(Ids(2), -1) Then CheckTemporaryReuse = 2: Exit Function
     If Results(1) <> 1 Or Results(2) <> 2 Then CheckTemporaryReuse = 3
 End Function
 
 Private Function ObserveZeroFailure(ByVal Id As LongLong) As Long
-    Dim Status As Long
+    Dim Status As Boolean
     On Error GoTo Failed
     Status = ThreadPrimitives.Wait(Id, -1)
     ObserveZeroFailure = 1
@@ -97,23 +97,23 @@ Public Function Run() As Long
     Ready = False
     Id = StartScalar()
     Ready = True
-    If ThreadPrimitives.Wait(Id, -1) <> 1 Or Observed <> 41 Then Run = 1: Exit Function
+    If Not ThreadPrimitives.Wait(Id, -1) Or Observed <> 41 Then Run = 1: Exit Function
     Ready = False
     Id = StartIndexed()
     Ready = True
-    If ThreadPrimitives.Wait(Id, -1) <> 1 Or Observed <> 51 Then Run = 2: Exit Function
+    If Not ThreadPrimitives.Wait(Id, -1) Or Observed <> 51 Then Run = 2: Exit Function
     Ready = False
     Id = StartRecord()
     Ready = True
-    If ThreadPrimitives.Wait(Id, -1) <> 1 Or Observed <> 61 Then Run = 3: Exit Function
+    If Not ThreadPrimitives.Wait(Id, -1) Or Observed <> 61 Then Run = 3: Exit Function
     Ready = False
     Id = StartArray()
     Ready = True
-    If ThreadPrimitives.Wait(Id, -1) <> 1 Or Observed <> 71 Then Run = 4: Exit Function
+    If Not ThreadPrimitives.Wait(Id, -1) Or Observed <> 71 Then Run = 4: Exit Function
     If CheckTemporaryReuse() <> 0 Then Run = 5: Exit Function
     Id = CallNew Err.Raise(0)
     If ObserveZeroFailure(Id) <> 0 Then Run = 6: Exit Function
     If ObserveZeroFailure(Id) <> 0 Then Run = 7: Exit Function
     Id = CallNew Err.Clear()
-    If ThreadPrimitives.Wait(Id, -1) <> 1 Then Run = 8
+    If Not ThreadPrimitives.Wait(Id, -1) Then Run = 8
 End Function

@@ -28,21 +28,23 @@ Public Function Main() As Long
     While TestCondition(Calls)
         Do
             Count = Count + 1
-            Exit Loop
+            GoTo AfterFirstWhile
         Loop
         Count = 100
-        Exit While
+        GoTo AfterFirstWhile
     Wend
+AfterFirstWhile:
     If Count <> 1 Or Calls <> 1 Then Main = 1: Exit Function
     Do
         While TestCondition(Calls)
-            Exit Loop
+            GoTo AfterDoLoop
         Wend
         Main = 2
         Exit Function
     Loop
+AfterDoLoop:
     If Calls <> 2 Then Main = 3: Exit Function
-    ' Named exits pass through intervening loops of the other kind.
+    ' Exit Do passes through an intervening While.
     Do
         While True
             Exit Do
@@ -50,13 +52,15 @@ Public Function Main() As Long
         Main = 4
         Exit Function
     Loop
+    ' While has no exit statement; GoTo leaves it through an intervening Do.
     While True
         Do
-            Exit While
+            GoTo AfterSecondWhile
         Loop
         Main = 5
         Exit Function
     Wend
+AfterSecondWhile:
     While False
         Main = 6
         Exit Function
@@ -66,16 +70,17 @@ Public Function Main() As Long
         Count = Count + 1
     Wend
     If Count <> 3 Then Main = 7: Exit Function
-    ' Exit While leaves the nearest While, even through an intervening Do.
+    ' GoTo to a label inside the outer While leaves only the inner While and its Do, on every pass.
     Count = 0
     While Count < 2
         While True
             Do
-                Exit While
+                GoTo AfterInnerWhile
             Loop
             Main = 11
             Exit Function
         Wend
+AfterInnerWhile:
         Count = Count + 1
     Wend
     If Count <> 2 Then Main = 12: Exit Function

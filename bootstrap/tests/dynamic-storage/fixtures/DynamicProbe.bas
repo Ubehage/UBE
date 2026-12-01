@@ -204,7 +204,7 @@ End Sub
 Public Function CheckCleanup(ByVal Seed As Long) As Long
     Dim Values() As Byte
     Dim Status As Boolean
-    Dim Result As Long = 77
+    Dim Result As Long: Result = 77
     Dim Value As Long
     Dim Passes As Long
     EnteredCalls = 0

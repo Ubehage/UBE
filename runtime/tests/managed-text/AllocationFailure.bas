@@ -1,8 +1,8 @@
 Attribute VB_Name = "AllocationFailure"
 
 Public Function Main() As Long
-    Dim Value As String = "retained"
-    Dim Other As String = "other root"
+    Dim Value As String: Value = "retained"
+    Dim Other As String: Other = "other root"
     On Error Resume Next
     ' The test-only native allocation wrapper rejects text allocation for this marker.
     Call FilePrimitives.SetError(1234567)

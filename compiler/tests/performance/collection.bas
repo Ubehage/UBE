@@ -2,7 +2,7 @@ Attribute VB_Name = "Workload"
 Option Explicit
 Public Const IterationsPerBatch As Long = 20000
 
-Private Intrinsic Function CollectGarbage() As Long
+Private Intrinsic Function CollectGarbage() As Boolean
 Attribute CollectGarbage.UBE_Primitive = "Memory.Collect"
 End Function
 
@@ -20,7 +20,7 @@ Public Function Run(ByVal Count As Long, ByVal Seed As Long) As LongLong
         Second.Value = Seed
         Set First.Link = Second
         Set Second.Link = First
-        If First.Link.Link IsNot First Then Err.Raise 5
+        If Not (First.Link.Link Is First) Then Err.Raise 5
         Total = Total + First.ReadValue() + Second.ReadValue()
         Set First = Nothing
         Set Second = Nothing

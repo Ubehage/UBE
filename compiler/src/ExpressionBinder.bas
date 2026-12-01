@@ -216,7 +216,7 @@ Failed:
     Err.Raise Err.Number
 End Sub
 
-' Projects declaration identity and type without treating mutable initializer facts as constants.
+' Projects declaration identity and type without treating a variable's facts as constants.
 Private Sub SymbolValue(ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef S As ExpressionState, ByVal Node As Long, ByVal Symbol As Long)
     Dim Kind As Long
     Dim Declaration As Long
@@ -953,7 +953,7 @@ Private Function BindBinary(ByRef B() As Byte, ByRef T() As SourceScanner.Source
     If Operator = SyntaxTokens.SymPlus Or Operator = SyntaxTokens.SymMinus Or Operator = SyntaxTokens.SymStar Or Operator = SyntaxTokens.SymBackslash Or Operator = SyntaxTokens.KwMod Or Operator = SyntaxTokens.KwAnd Or Operator = SyntaxTokens.KwOr Then Context = Destination
     If BindExpression(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, LeftNode, Required, Context) = False Then Exit Function
     If BindExpression(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, RightNode, Required, Context) = False Then Exit Function
-    If Operator = SyntaxTokens.KwIs Or Operator = SyntaxTokens.KwIsNot Then
+    If Operator = SyntaxTokens.KwIs Then
         If F(LeftNode - 1).ArrayRank <> 0 Or F(RightNode - 1).ArrayRank <> 0 Or F(LeftNode - 1).TypeCode <> SyntaxTokens.KwObject Or F(RightNode - 1).TypeCode <> SyntaxTokens.KwObject Then BindBinary = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, IsOperandNotObject, Node): Exit Function
         F(Node - 1).TypeCode = SyntaxTokens.KwBoolean
         BindBinary = True: Exit Function
@@ -1131,20 +1131,6 @@ Failed:
     Err.Raise Err.Number
 End Function
 
-' Finds the initializer following a declaration's optional rank-one shape.
-Public Function InitializerNode(ByRef N() As SourceParser.SyntaxNode, ByVal Node As Long) As Long
-    Dim Child As Long
-    On Error GoTo Failed
-    Child = N(Node - 1).FirstChild
-    If Child <> 0 Then
-        If N(Child - 1).Kind = SourceParser.ArrayShapeNode Then Child = N(Child - 1).NextSibling
-    End If
-    InitializerNode = Child
-    Exit Function
-Failed:
-    Err.Raise Err.Number
-End Function
-
 ' Binds Set after its target and source expressions have been resolved.
 Private Function BindReferenceAssignment(ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long, ByVal Target As Long, ByVal ValueNode As Long) As Boolean
     On Error GoTo Failed
@@ -1234,20 +1220,14 @@ Private Function BindAssignment(ByRef B() As Byte, ByRef T() As SourceScanner.So
     Dim Target As Long
     Dim ValueNode As Long
     On Error GoTo Failed
-    If N(Node - 1).Kind = SourceParser.VariableNode Then
-        Target = Node
-        ValueNode = InitializerNode(N, Node)
-        If ValueNode = 0 Then BindAssignment = True: Exit Function
+    Target = N(Node - 1).FirstChild
+    ValueNode = N(Target - 1).NextSibling
+    If N(Target - 1).Kind = SourceParser.CallNode Then
+        If BindCall(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Target, True) = False Then Exit Function
     Else
-        Target = N(Node - 1).FirstChild
-        ValueNode = N(Target - 1).NextSibling
-        If N(Target - 1).Kind = SourceParser.CallNode Then
-            If BindCall(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Target, True) = False Then Exit Function
-        Else
-            If ResolveReference(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Target, True) = False Then Exit Function
-        End If
-        If F(Target - 1).Writable = False Then BindAssignment = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, TargetNotWritable, Target): Exit Function
+        If ResolveReference(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Target, True) = False Then Exit Function
     End If
+    If F(Target - 1).Writable = False Then BindAssignment = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, TargetNotWritable, Target): Exit Function
     If BindExpression(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, ValueNode, 0, F(Target - 1).TypeCode) = False Then Exit Function
     BindAssignment = BindAssignedValue(N, M, A, F, X, S, D, Node, Target, ValueNode)
     Exit Function
@@ -1313,7 +1293,8 @@ End Function
 
 ' Determines shape effects before ordinary expression binding, avoiding statement-order-dependent proofs.
 Private Function ShapeEffects(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef P() As Byte, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef K() As Long, ByRef X() As Byte, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic) As Boolean
-    Dim Node As Long = 1
+    Dim Node As Long
+    Node = 1
     Dim Target As Long
     Dim Changed As Boolean
     On Error GoTo Failed
@@ -1321,9 +1302,6 @@ Private Function ShapeEffects(ByRef B() As Byte, ByRef T() As SourceScanner.Sour
     Do While Node <= C.NodeCount
         If Not DeclarationBinder.ContinueBinding(S.Lookup) Then ShapeEffects = Reject(N, M, A, F, D, SourceScanner.Cancelled, 0, Node): Exit Function
         If N(Node - 1).IsIntrinsic Then Changed = True: Exit Do
-        If N(Node - 1).Kind = SourceParser.VariableNode And F(Node - 1).ArrayRank <> 0 Then
-            If InitializerNode(N, Node) <> 0 Then Changed = True: Exit Do
-        End If
         Node = Node + 1
     Loop
     Node = 1
@@ -1418,7 +1396,8 @@ End Function
 
 ' Checks only executable semantic roots; nested expressions are handled with their actual destination context.
 Private Function CheckRoots(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef P() As Byte, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef K() As Long, ByRef X() As Byte, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic) As Boolean
-    Dim Node As Long = 1
+    Dim Node As Long
+    Node = 1
     Dim Kind As Long
     Dim Child As Long
     Dim Parent As Long
@@ -1427,7 +1406,7 @@ Private Function CheckRoots(ByRef B() As Byte, ByRef T() As SourceScanner.Source
     Do While Node <= C.NodeCount
         If Not DeclarationBinder.ContinueBinding(S.Lookup) Then CheckRoots = Reject(N, M, A, F, D, SourceScanner.Cancelled, 0, Node): Exit Function
         Kind = N(Node - 1).Kind
-        If Kind = SourceParser.VariableNode Or Kind = SourceParser.AssignmentNode Then
+        If Kind = SourceParser.AssignmentNode Then
             If BindAssignment(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Node) = False Then Exit Function
         ElseIf Kind = SourceParser.ForNode Then
             If Not BindFor(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Node) Then Exit Function
@@ -1444,15 +1423,14 @@ Private Function CheckRoots(ByRef B() As Byte, ByRef T() As SourceScanner.Source
         ElseIf Kind = SourceParser.GoToNode Or Kind = SourceParser.OnErrorNode Then
             If BindBranch(B, T, N, M, C, A, F, H, L, S, D, Node) = False Then Exit Function
         ElseIf Kind = SourceParser.ExitNode Then
-            If N(Node - 1).Value = SyntaxTokens.KwDo Or N(Node - 1).Value = SyntaxTokens.KwWhile Or N(Node - 1).Value = SyntaxTokens.KwFor Or N(Node - 1).Value = SyntaxTokens.KwLoop Then
+            If N(Node - 1).Value = SyntaxTokens.KwDo Or N(Node - 1).Value = SyntaxTokens.KwFor Then
                 Parent = N(Node - 1).Parent
                 Found = False
                 Do While Parent <> 0
                     If Not DeclarationBinder.ContinueBinding(S.Lookup) Then CheckRoots = Reject(N, M, A, F, D, SourceScanner.Cancelled, 0, Node): Exit Function
                     If N(Parent - 1).Kind = SourceParser.SubNode Or N(Parent - 1).Kind = SourceParser.FunctionNode Then Exit Do
-                    If N(Parent - 1).Kind = SourceParser.DoNode And (N(Node - 1).Value = SyntaxTokens.KwDo Or N(Node - 1).Value = SyntaxTokens.KwLoop) Then Found = True: Exit Do
-                    If N(Parent - 1).Kind = SourceParser.WhileNode And (N(Node - 1).Value = SyntaxTokens.KwWhile Or N(Node - 1).Value = SyntaxTokens.KwLoop) Then Found = True: Exit Do
-                    If N(Parent - 1).Kind = SourceParser.ForNode And (N(Node - 1).Value = SyntaxTokens.KwFor Or N(Node - 1).Value = SyntaxTokens.KwLoop) Then Found = True: Exit Do
+                    If N(Parent - 1).Kind = SourceParser.DoNode And N(Node - 1).Value = SyntaxTokens.KwDo Then Found = True: Exit Do
+                    If N(Parent - 1).Kind = SourceParser.ForNode And N(Node - 1).Value = SyntaxTokens.KwFor Then Found = True: Exit Do
                     Parent = N(Parent - 1).Parent
                 Loop
                 If Found = False Then CheckRoots = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, ExitOutsideConstruct, Node): Exit Function

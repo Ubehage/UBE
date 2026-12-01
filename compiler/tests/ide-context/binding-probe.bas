@@ -11,7 +11,7 @@ Private Function Check(ByRef Source() As Byte, ByVal Hosted As Boolean, ByVal Ex
     Dim ParseError As ProjectSyntax.ProjectDiagnostic
     Dim Package() As Byte
     Dim Facts() As ExpressionBinder.BoundExpression
-    Dim FactCount As Long = 77
+    Dim FactCount As Long: FactCount = 77
     Dim Text() As Byte
     Dim Used As Long
     Dim Diagnostic As DeclarationBinder.BindingDiagnostic

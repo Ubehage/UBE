@@ -3,7 +3,7 @@ Private Const Control As Long = 0
 Private Intrinsic Function Tag(ByVal Value As Variant) As Long
 Attribute Tag.UBE_Primitive = "Variant.Tag"
 End Function
-Private Intrinsic Function Collect() As Long
+Private Intrinsic Function Collect() As Boolean
 Attribute Collect.UBE_Primitive = "Memory.Collect"
 End Function
 Public Function Main() As Long
@@ -28,11 +28,11 @@ Public Function Main() As Long
         If ActualTag <> 9 Then Exit Function
         Set Copy = Item
         If Seen = 0 Then
-            If Copy IsNot First Then Exit Function
+            If Not (Copy Is First) Then Exit Function
             Values = Replacement
             Result = Collect()
         Else
-            If Copy IsNot Nothing Then Exit Function
+            If Not (Copy Is Nothing) Then Exit Function
         End If
         Seen = Seen + 1
     Next Item
@@ -41,33 +41,33 @@ Public Function Main() As Long
     Set Saved = First
     Set Copy = Saved
     Set Generic = Saved
-    If Copy IsNot First Or Generic IsNot First Then Exit Function
+    If Not (Copy Is First) Or Not (Generic Is First) Then Exit Function
     Set Copy = Nothing
     Set Item = Generic
     Set Copy = Item
-    If Copy IsNot First Then Exit Function
+    If Not (Copy Is First) Then Exit Function
     Set Wrong = Saved
-    If Wrong IsNot Nothing Or Err.Number <> 13 Then Exit Function
+    If Not (Wrong Is Nothing) Or Err.Number <> 13 Then Exit Function
     Main = 30
     Item = 42
     Set Copy = Item
-    If Copy IsNot First Or Err.Number <> 13 Then Exit Function
+    If Not (Copy Is First) Or Err.Number <> 13 Then Exit Function
     Set Saved = Item
     ActualTag = -1
     ActualTag = Tag(Saved)
     If ActualTag <> 9 Or Err.Number <> 13 Then Exit Function
     Set Copy = Saved
-    If Copy IsNot First Then Exit Function
+    If Not (Copy Is First) Then Exit Function
     Main = 40
     Set Item = Nothing
     ActualTag = -1
     ActualTag = Tag(Item)
     If ActualTag <> 9 Then Exit Function
     Set Copy = Item
-    If Copy IsNot Nothing Then Exit Function
+    If Not (Copy Is Nothing) Then Exit Function
     Set Copy = First
     Set Copy = EmptyValue
-    If Copy IsNot Nothing Then Exit Function
+    If Not (Copy Is Nothing) Then Exit Function
     Set Saved = EmptyValue
     ActualTag = -1
     ActualTag = Tag(Saved)

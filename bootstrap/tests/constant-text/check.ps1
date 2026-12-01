@@ -33,10 +33,10 @@ End Sub
 Private Function InvalidSpans() As Boolean
     Dim Source(0 To 2) As Byte
     Dim Arena() As Byte
-    Dim Used As Long = 1
-    Dim Start As Long = 123
-    Dim Length As Long = 456
-    Dim Order As Long = 789
+    Dim Used As Long: Used = 1
+    Dim Start As Long: Start = 123
+    Dim Length As Long: Length = 456
+    Dim Order As Long: Order = 789
     If Not BufferPrimitives.TryResizeBytes(Arena, 1, False) Then Exit Function
     Call PutByte(Arena, 0, 71)
     Call PutByte(Source, 0, 34)
@@ -96,9 +96,9 @@ function Add-Literal([byte[]]$Bytes,[byte[]]$Expected,[bool]$Valid=$true) {
  $lines.Add("Private Function Check$script:cases() As Boolean")
  $lines.Add('Dim Source() As Byte')
  $lines.Add('Dim Arena() As Byte')
- $lines.Add('Dim Used As Long = 1')
- $lines.Add('Dim Start As Long = 123')
- $lines.Add('Dim Length As Long = 456')
+ $lines.Add('Dim Used As Long: Used = 1')
+ $lines.Add('Dim Start As Long: Start = 123')
+ $lines.Add('Dim Length As Long: Length = 456')
  $lines.Add('Dim Status As Boolean')
  $lines.Add("If Not BufferPrimitives.TryResizeBytes(Source, $($Bytes.Length), False) Then Exit Function")
  $lines.Add('If Not BufferPrimitives.TryResizeBytes(Arena, 1, False) Then Exit Function')

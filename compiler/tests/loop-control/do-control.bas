@@ -6,11 +6,12 @@ Private Function RecursiveExit(ByVal Depth As Long) As Long
             If Count <> Depth Then RecursiveExit = 100: Exit Function
         End If
         Do
-            Exit Loop
+            GoTo AfterOuterLoop
         Loop
         RecursiveExit = 101
         Exit Function
     Loop
+AfterOuterLoop:
     RecursiveExit = Count + 1
 End Function
 
@@ -23,11 +24,12 @@ Private Sub TerminalLoop(ByRef Count As Long)
     Do
         Count = Count + 1
         Do
-            Exit Loop
+            GoTo AfterOuterLoop
         Loop
         Count = 100
         Exit Do
     Loop
+AfterOuterLoop:
 End Sub
 
 Private Sub RecordFailure()
@@ -44,13 +46,14 @@ Public Function Main() As Long
         Do While Condition(Tests)
             Count = Count + 1
             Do
-                If True Then Exit Loop
+                If True Then GoTo AfterConditionLoops
                 Count = 100
                 Exit Do
             Loop While Condition(Tests)
             Count = 101
             Exit Do
         Loop
+AfterConditionLoops:
         AfterBlock = 1
     End If
     If Count <> 1 Or Tests <> 1 Or AfterBlock <> 1 Then Main = 1: Exit Function
@@ -64,14 +67,14 @@ Public Function Main() As Long
             Exit Do
         Loop
         Count = Count + 1
-        If Count = 2 Then Exit Loop
+        If Count = 2 Then Exit Do
     Loop
     If Count <> 2 Then Main = 4: Exit Function
     Do Until False
-        Exit Loop
+        Exit Do
     Loop
     Do
-        Exit Loop
+        Exit Do
     Loop Until Condition(Tests)
     If Tests <> 1 Then Main = 5: Exit Function
     On Error GoTo 0
@@ -79,28 +82,30 @@ Public Function Main() As Long
     On Error GoTo UnexpectedFailure
     Do
         Do
-            Exit Loop
+            GoTo AfterErrorLoops
         Loop
         Main = 6
         Exit Function
     Loop
+AfterErrorLoops:
     If Err.Number <> 17 Then Main = 7: Exit Function
-    ' A following sibling loop must acquire its own outermost continuation.
+    ' A following sibling loop must continue after its own Loop, not at the earlier label.
     Do
-        Exit Loop
+        Exit Do
     Loop
     Count = 8
     If Count <> 8 Then Main = 8: Exit Function
-    ' The pretest Until condition runs once; exiting both loops must not retest it.
+    ' The pretest Until condition runs once; leaving both loops must not retest it.
     Count = 0
     Do Until Not Condition(UntilTests)
         Count = Count + 1
         Do
-            Exit Loop
+            GoTo AfterUntilLoops
         Loop
         Count = 100
         Exit Do
     Loop
+AfterUntilLoops:
     If Count <> 1 Or UntilTests <> 1 Then Main = 10: Exit Function
     Exit Function
 UnexpectedFailure:

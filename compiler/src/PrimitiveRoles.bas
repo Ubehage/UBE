@@ -541,13 +541,10 @@ Private Function MatchesSignature(ByRef N() As SourceParser.SyntaxNode, ByRef A(
     If A(Symbol - 1).Kind <> SourceParser.FunctionNode Then Exit Function
     If A(Symbol - 1).TypeSymbol <> 0 Or A(Symbol - 1).ArrayRank <> 0 Then Exit Function
     ExpectedType = SyntaxTokens.KwBoolean
-    If Role = MemoryCollect Then ExpectedType = SyntaxTokens.KwLong
     If Role = TextByteLength Or Role = TextScalarLength Then ExpectedType = SyntaxTokens.KwLonglong
     If Role = ThreadCurrentId Then ExpectedType = SyntaxTokens.KwLonglong
-    If Role = ThreadWait Or Role = ThreadRequestStop Then ExpectedType = SyntaxTokens.KwLong
     If Role = ArrayLength Then ExpectedType = SyntaxTokens.KwLong
     If Role = VariantTag Then ExpectedType = SyntaxTokens.KwLong
-    If Role = ObjectMonitorTryEnter Then ExpectedType = SyntaxTokens.KwLong
     If A(Symbol - 1).TypeCode <> ExpectedType Then Exit Function
     If A(Symbol - 1).ParameterCount <> ParameterCount(Role) Then Exit Function
     Parameter = A(Symbol - 1).FirstParameter

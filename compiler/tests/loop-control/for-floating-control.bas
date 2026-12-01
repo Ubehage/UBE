@@ -15,18 +15,19 @@ Public Function Main() As Long
     Next Wide
     If Count <> 3 Or Wide <> 0 Then Main = 2: Exit Function
     For Narrow = 1! To 3!
-        Exit Loop
+        Exit For
     Next Narrow
     If Narrow <> 1! Then Main = 3: Exit Function
     For Wide = 1 To 3 Step -0#
-        Exit Loop
+        Exit For
     Next
     If Wide <> 1 Then Main = 4: Exit Function
     For Small = 1 To 2
         For Large = 2147483648 To 2147483649
-            Exit Loop
+            GoTo AfterIntegerLoops
         Next Large
     Next Small
+AfterIntegerLoops:
     If Small <> 1 Or Large <> 2147483648 Then Main = 5: Exit Function
     On Error GoTo 0
     Err.Clear

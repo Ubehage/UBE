@@ -7,7 +7,7 @@ nearer roadmap or progress file.
 
 ## Where to resume
 
-Updated 2026-11-30.
+Updated 2026-12-01.
 
 - The language is defined by `lang-doc/UBE-language.md`: Visual Basic 6 plus
   the owner's additions.

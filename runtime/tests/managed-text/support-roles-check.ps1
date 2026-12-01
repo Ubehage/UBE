@@ -121,8 +121,7 @@ $cases=@(
  @{Name='wrong byte rank';Public=$text;Text=$text.Replace('ByRef Bytes() As Byte','ByRef Bytes As Byte');Collector=$collector;Domain=1;Reason=82},
  @{Name='private callable role';Public=$text;Text=$text.Replace('Public Function FromBoolean','Private Function FromBoolean');Collector=$collector;Domain=1;Reason=82},
  @{Name='empty role body';Public=$text;Text=$text.Replace('Concat = Left','');Collector=$collector;Domain=1;Reason=82},
- @{Name='wrong collector signature';Public=$text;Text=$text;Collector=$collector.Replace('ReportFailure As Boolean','ReportFailure As Long');Domain=1;Reason=82},
- @{Name='private support initializer refused';Public=$text;Text=$text.Replace('Public Function Concat',"Private State As Long = 1`r`nPublic Function Concat");Collector=$collector;Domain=1;Reason=83}
+ @{Name='wrong collector signature';Public=$text;Text=$text;Collector=$collector.Replace('ReportFailure As Boolean','ReportFailure As Long');Domain=1;Reason=82}
 )
 $cases+=@{Name='authoritative Text collector and power declarations';Public=$numeric;Text=[IO.File]::ReadAllText((Join-Path $root 'std-lib/src/portable/Text.bas'),$utf8);Collector=[IO.File]::ReadAllText((Join-Path $root 'std-lib/src/portable/ManagedMemory.bas'),$utf8);Power=[IO.File]::ReadAllText((Join-Path $root 'std-lib/src/portable/BinaryFloatPower.bas'),$utf8);Domain=1;Reason=0;Expected=@(11,12,13,16,17,18,9,20,14,15,32)}
 $cases+=@(
@@ -168,8 +167,8 @@ for($i=0;$i -lt $cases.Count;$i++){
 }
 $nl=[Environment]::NewLine
 $needs=@(
- @{Body='Public Intrinsic Function CollectGarbage() As Long'+$nl+'Attribute CollectGarbage.UBE_Primitive = "Memory.Collect"'+$nl+'End Function';Expected=-1},
- @{Body='Public Intrinsic Function CollectGarbage() As Long'+$nl+'Attribute CollectGarbage.UBE_Primitive = "Memory.CollectMore"'+$nl+'End Function';Expected=0},
+ @{Body='Public Intrinsic Function CollectGarbage() As Boolean'+$nl+'Attribute CollectGarbage.UBE_Primitive = "Memory.Collect"'+$nl+'End Function';Expected=-1},
+ @{Body='Public Intrinsic Function CollectGarbage() As Boolean'+$nl+'Attribute CollectGarbage.UBE_Primitive = "Memory.CollectMore"'+$nl+'End Function';Expected=0},
  @{Body='Public Value As Long';Expected=0},
  @{Body='Public Value As String';Expected=-1},
  @{Body='Public OtherValue As String';Expected=-1},

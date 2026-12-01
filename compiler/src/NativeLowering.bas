@@ -100,7 +100,7 @@ End Function
 
 ' Derives every authoritative fact from raw retained sources in the existing diagnostic order.
 ' Results are request-owned scratch until True; only then may immutable snapshots reach range workers.
-Public Function TryPrepare(ByRef Bytes() As Byte, ByRef Tokens() As SourceScanner.SourceToken, ByRef Nodes() As SourceParser.SyntaxNode, ByRef Modules() As ProjectSyntax.ParsedModule, ByRef Counts As ProjectSyntax.ProjectCounts, ByRef PackageName() As Byte, ByVal IsExecutable As Boolean, ByRef Symbols() As DeclarationBinder.BoundSymbol, ByRef SymbolCount As Long, ByRef EntrySymbol As Long, ByRef Expressions() As ExpressionBinder.BoundExpression, ByRef TextArena() As Byte, ByRef TextUsed As Long, ByRef Layouts() As AggregateLayout.StorageFact, ByRef Plans() As NativePlanning.NativeSymbolPlan, ByRef Pins() As Long, ByRef Escapes() As NativeEscapes.EscapeFact, ByRef Roles() As Long, ByRef Dependencies() As Byte, ByRef Summary As NativePlanning.NativePlanSummary, ByRef Diagnostic As DeclarationBinder.BindingDiagnostic) As Boolean
+Public Function TryPrepare(ByRef Bytes() As Byte, ByRef Tokens() As SourceScanner.SourceToken, ByRef Nodes() As SourceParser.SyntaxNode, ByRef Modules() As ProjectSyntax.ParsedModule, ByRef Counts As ProjectSyntax.ProjectCounts, ByRef PackageName() As Byte, ByVal IsExecutable As Boolean, ByRef Symbols() As DeclarationBinder.BoundSymbol, ByRef SymbolCount As Long, ByRef EntrySymbol As Long, ByRef Expressions() As ExpressionBinder.BoundExpression, ByRef TextArena() As Byte, ByRef TextUsed As Long, ByRef Layouts() As AggregateLayout.StorageFact, ByRef Plans() As NativePlanning.NativeSymbolPlan, ByRef Pins() As Long, ByRef Escapes() As NativeEscapes.EscapeFact, ByRef Roles() As Long, ByRef Summary As NativePlanning.NativePlanSummary, ByRef Diagnostic As DeclarationBinder.BindingDiagnostic) As Boolean
     Dim FactCount As Long
     Dim EmptySummary As NativePlanning.NativePlanSummary
     Dim CandidateRoles As ManagedSupport.RolePlan
@@ -131,7 +131,7 @@ Public Function TryPrepare(ByRef Bytes() As Byte, ByRef Tokens() As SourceScanne
         GoTo Rejected
     End If
     If Not ManagedSupport.TryResolve(Bytes, Tokens, Nodes, Modules, Counts, Symbols, SymbolCount, CandidateRoles, Diagnostic) Then GoTo Rejected
-    If NativePlanning.TryPlanNative(Bytes, Tokens, Nodes, Modules, Counts, Symbols, SymbolCount, Expressions, Layouts, Roles, CandidateRoles, EntrySymbol, IsExecutable, Plans, Pins, Escapes, Dependencies, Summary, Diagnostic) = False Then GoTo Rejected
+    If NativePlanning.TryPlanNative(Bytes, Tokens, Nodes, Modules, Counts, Symbols, SymbolCount, Expressions, Layouts, Roles, CandidateRoles, EntrySymbol, IsExecutable, Plans, Pins, Escapes, Summary, Diagnostic) = False Then GoTo Rejected
     Summary.ManagedRoles = CandidateRoles
     If CandidateRoles.CollectSymbol <> 0 Then
         If Not Plans(CandidateRoles.CollectSymbol - 1).IsReachable Then Summary.ManagedRoles.CollectSymbol = 0
@@ -295,7 +295,6 @@ Public Function TryEmit(ByRef Bytes() As Byte, ByRef Tokens() As SourceScanner.S
     Dim Pins() As Long
     Dim Escapes() As NativeEscapes.EscapeFact
     Dim Roles() As Long
-    Dim Dependencies() As Byte
     Dim Seen() As Long
     Dim Nexts() As Long
     Dim Buffer() As Byte
@@ -313,7 +312,7 @@ Public Function TryEmit(ByRef Bytes() As Byte, ByRef Tokens() As SourceScanner.S
     Diagnostic.Line = 1
     Diagnostic.Column = 1
     If TryInitialize(Catalog, RuntimeText, State, Buffer) = False Then GoTo Rejected
-    If TryPrepare(Bytes, Tokens, Nodes, Modules, Counts, PackageName, IsExecutable, Symbols, SymbolCount, EntrySymbol, Expressions, TextArena, TextUsed, Layouts, Plans, Pins, Escapes, Roles, Dependencies, Summary, Diagnostic) = False Then GoTo Rejected
+    If TryPrepare(Bytes, Tokens, Nodes, Modules, Counts, PackageName, IsExecutable, Symbols, SymbolCount, EntrySymbol, Expressions, TextArena, TextUsed, Layouts, Plans, Pins, Escapes, Roles, Summary, Diagnostic) = False Then GoTo Rejected
     If TryBegin(Symbols, SymbolCount, Layouts, Plans, Roles, Summary, Counts.NodeCount, Catalog, RuntimeText, Token, State, Buffer, Seen, Nexts) = False Then GoTo Rejected
     If Not NativeText.TryEmitLiterals(Expressions, Plans, Counts.NodeCount, TextArena, TextUsed, State, Buffer, Token, Catalog) Then GoTo Rejected
     If TryEmitRange(Nodes, Symbols, SymbolCount, Expressions, Layouts, Plans, Pins, Escapes, Roles, Counts.NodeCount, Catalog, 1, SymbolCount, Token, State, Buffer, Seen, Nexts) = False Then GoTo Rejected

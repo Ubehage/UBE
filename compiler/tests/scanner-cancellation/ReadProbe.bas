@@ -2,7 +2,7 @@ Attribute VB_Name = "ReadCancellationProbe"
 Private Sub CheckRead(ByVal Mode As Long, ByRef Outcome As Long)
     Dim Result() As Byte
     Dim Failure As Long
-    Dim Token As Long = 123
+    Dim Token As Long: Token = 123
     Dim Cancelled As Boolean
     Dim Index As Long
     On Error GoTo Failed
@@ -50,7 +50,7 @@ Public Function Main() As Long
     Call FilePrimitives.SetError(77)
     For Mode = 1 To 3
         Worker = CallNew CheckRead(Mode, Outcome)
-        If ThreadPrimitives.Wait(Worker, 20000) <> 1 Then Main = 90: Exit Function
+        If Not ThreadPrimitives.Wait(Worker, 20000) Then Main = 90: Exit Function
         If Outcome <> 0 Then Main = Mode * 100 + Outcome: Exit Function
         If Err.Number <> 77 Then Main = 91: Exit Function
     Next Mode

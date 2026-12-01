@@ -1,7 +1,7 @@
 Attribute VB_Name = "ReferenceProbe"
 Option Explicit
 
-Private Intrinsic Function CollectGarbage() As Long
+Private Intrinsic Function CollectGarbage() As Boolean
 Attribute CollectGarbage.UBE_Primitive = "Memory.Collect"
 End Function
 
@@ -51,7 +51,7 @@ Private Function HandlerFailure(ByVal Original As Gate) As Boolean
     Set Original = FailedValue()
     Exit Function
 Caught:
-    If Original IsNot Nothing Then
+    If Not (Original Is Nothing) Then
         If Err.Number = 17 Then HandlerFailure = True
     End If
 End Function
@@ -62,18 +62,18 @@ Public Function Main() As Long
     Dim C As Gate
     Dim Passed As Boolean
     On Error GoTo Unexpected
-    If A IsNot Nothing Then Main = 2: Exit Function
+    If Not (A Is Nothing) Then Main = 2: Exit Function
     Set A = New Gate
     Set B = A
     Set C = New Gate
-    If A IsNot B Then Main = 1: Exit Function
+    If Not (A Is B) Then Main = 1: Exit Function
     If A Is C Then Main = 3: Exit Function
     Set B = Echo(A)
-    If A IsNot B Then Main = 4: Exit Function
+    If Not (A Is B) Then Main = 4: Exit Function
     Set B = Recurse(A, 4)
-    If A IsNot B Then Main = 5: Exit Function
+    If Not (A Is B) Then Main = 5: Exit Function
     Clear B
-    If B IsNot Nothing Then Main = 6: Exit Function
+    If Not (B Is Nothing) Then Main = 6: Exit Function
     If A Is Nothing Then Main = 7: Exit Function
     Call CollectGarbage()
     If A Is Nothing Or C Is Nothing Then Main = 8: Exit Function

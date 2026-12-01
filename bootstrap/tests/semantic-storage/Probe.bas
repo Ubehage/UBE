@@ -219,7 +219,7 @@ End Function
 ' Resolves the tested source identity before asking production metadata traversal for its exact offset.
 Public Function ReferenceOffset(ByVal Identity As Long, ByVal ReferenceIndex As Long) As Long
     Dim Index As Long
-    Dim Offset As Long = -1
+    Dim Offset As Long: Offset = -1
     ReferenceOffset = -1
     Do While Index < SymbolCount
         If Symbols(Index).DeclarationNode = Identity And Symbols(Index).Kind <> DeclarationBinder.ResultSymbol Then

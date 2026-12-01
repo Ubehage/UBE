@@ -40,7 +40,7 @@ Private Function FailedText() As String
 End Function
 
 Private Function Evaluation() As Boolean
-    Dim Value As String = "preserved"
+    Dim Value As String: Value = "preserved"
     On Error GoTo Unexpected
     EvaluationTrace = 0
     Value = StepText(1, "A") & StepText(2, "B") & StepText(3, "C")
@@ -67,7 +67,7 @@ Failed:
 End Function
 
 Private Function Captures() As Boolean
-    Dim Payload As String = "captured"
+    Dim Payload As String: Payload = "captured"
     Dim Output As String
     Dim Id As LongLong
     Dim IdText As String
@@ -75,13 +75,13 @@ Private Function Captures() As Boolean
     Id = CallNew Worker(Payload, Output)
     Payload = "parent changed"
     Call Memory.CollectGarbage()
-    If ThreadPrimitives.Wait(Id, 5000) <> 1 Then Exit Function
+    If Not ThreadPrimitives.Wait(Id, 5000) Then Exit Function
     If Output <> "captured child" Or Payload <> "parent changed" Then Exit Function
     ' Both the captured argument and returned thread ID cross String boundaries.
     IdText = CallNew Worker(42, Output)
     Id = IdText
     Call Memory.CollectGarbage()
-    If ThreadPrimitives.Wait(Id, 5000) <> 1 Then Exit Function
+    If Not ThreadPrimitives.Wait(Id, 5000) Then Exit Function
     Captures = Output = "42 child"
     Exit Function
 Failed:
@@ -232,7 +232,7 @@ End Function
 
 Private Function ConversionFailure() As Boolean
     Dim Value As String
-    Dim Number As Long = 73
+    Dim Number As Long: Number = 73
     On Error GoTo Unexpected
     Value = Echo("2147483648")
     On Error GoTo Expected
@@ -258,8 +258,8 @@ Private Function CollectionPressure() As Boolean
         Index = Index + 1
     Loop
     Value = ""
-    If Memory.CollectGarbage() <> 1 Or Err.Number <> 42 Then Exit Function
-    If Memory.CollectGarbage() <> 0 Or Err.Number <> 42 Then Exit Function
+    If Not Memory.CollectGarbage() Or Err.Number <> 42 Then Exit Function
+    If Memory.CollectGarbage() Or Err.Number <> 42 Then Exit Function
     If Retained <> "retained through pressure" Then Exit Function
     CollectionPressure = True
     Exit Function
@@ -291,7 +291,7 @@ Private Function RetainedGrowth() As Boolean
     If Values(0) <> "replacement" Or Values(Stored - 1) <> "retained" Then Exit Function
     If Not ResizeTexts(Values, 0, False) Then Exit Function
     Call FilePrimitives.SetError(42)
-    If Memory.CollectGarbage() <> 1 Or Err.Number <> 42 Then Exit Function
+    If Not Memory.CollectGarbage() Or Err.Number <> 42 Then Exit Function
     Value = Echo("recovered")
     RetainedGrowth = Value = "recovered" And Err.Number = 42
     Exit Function
@@ -301,7 +301,7 @@ End Function
 
 Private Function RejectMalformed() As Boolean
     Dim Bytes(0 To 1) As Byte
-    Dim Value As String = "preserved"
+    Dim Value As String: Value = "preserved"
     On Error GoTo Expected
     ' An overlong U+0000 must not publish a usable result.
     Bytes(0) = 192

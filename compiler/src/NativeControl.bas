@@ -57,16 +57,11 @@ Private Function TryEmitLoop(ByRef N() As SourceParser.SyntaxNode, ByRef A() As 
     End If
     Header = NativeEmission.NewBlock(S)
     BodyEntry = SequenceEntry(N, Body, Header)
-    If N(Node - 1).Kind = SourceParser.WhileNode Then
-        PreviousExit = S.WhileExit
-        S.WhileExit = Continuation
-    Else
+    ' While ... Wend has no exit statement, so Exit Do inside it still leaves the enclosing Do.
+    If N(Node - 1).Kind <> SourceParser.WhileNode Then
         PreviousExit = S.LoopExit
         S.LoopExit = Continuation
     End If
-    ' A zero continuation is a valid procedure return, not an absent loop.
-    If S.LoopDepth = 0 Then S.OutermostLoopExit = Continuation
-    S.LoopDepth = S.LoopDepth + 1
     Value = BodyEntry
     If Mode = 1 Or Mode = 2 Then Value = Header
     If NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.Branch, Value, 0, 0, 0) = False Then Exit Function
@@ -93,12 +88,7 @@ Private Function TryEmitLoop(ByRef N() As SourceParser.SyntaxNode, ByRef A() As 
     Else
         If NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.Branch, BodyEntry, 0, 0, 0) = False Then Exit Function
     End If
-    If N(Node - 1).Kind = SourceParser.WhileNode Then
-        S.WhileExit = PreviousExit
-    Else
-        S.LoopExit = PreviousExit
-    End If
-    S.LoopDepth = S.LoopDepth - 1
+    If N(Node - 1).Kind <> SourceParser.WhileNode Then S.LoopExit = PreviousExit
     TryEmitLoop = True
     Exit Function
 Failed:
@@ -110,8 +100,10 @@ End Function
 
 ' Compares already converted loop operands without changing their numeric family.
 Private Function CompareLoop(ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByVal LeftValue As Long, ByVal RightValue As Long, ByVal TypeCode As Long, ByVal LessEqual As Boolean) As Long
-    Dim Operator As Long = SyntaxTokens.SymGreaterEqual
-    Dim Template As Long = LLVMTemplates.CompareGreaterEqual
+    Dim Operator As Long
+    Operator = SyntaxTokens.SymGreaterEqual
+    Dim Template As Long
+    Template = LLVMTemplates.CompareGreaterEqual
     Dim Result As Long
     If LessEqual Then Operator = SyntaxTokens.SymLessEqual: Template = LLVMTemplates.CompareLessEqual
     If ConstantValues.IsFloating(TypeCode) Then
@@ -166,8 +158,6 @@ Private Function TryEmitEach(ByRef N() As SourceParser.SyntaxNode, ByRef A() As 
     BodyEntry = SequenceEntry(N, Body, Increment)
     PreviousExit = S.ForExit
     S.ForExit = Continuation
-    If S.LoopDepth = 0 Then S.OutermostLoopExit = Continuation
-    S.LoopDepth = S.LoopDepth + 1
     Address = NativeStorage.EmitAddress(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Collection, Terminated)
     If Address = 0 Or Terminated Then Exit Function
     If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.EnumerationCapture, Node, Address, 0, 0) Then Exit Function
@@ -230,7 +220,6 @@ Private Function TryEmitEach(ByRef N() As SourceParser.SyntaxNode, ByRef A() As 
     If Not NativeStorage.StoreScalar(S, B, Token, Catalog, Address, Value, SyntaxTokens.KwVariant) Then Exit Function
     If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.Branch, BodyEntry, 0, 0, 0) Then Exit Function
     S.ForExit = PreviousExit
-    S.LoopDepth = S.LoopDepth - 1
     TryEmitEach = True
     Exit Function
 Failed:
@@ -281,8 +270,6 @@ Private Function TryEmitFor(ByRef N() As SourceParser.SyntaxNode, ByRef A() As D
     BodyEntry = SequenceEntry(N, Body, Increment)
     PreviousExit = S.ForExit
     S.ForExit = Continuation
-    If S.LoopDepth = 0 Then S.OutermostLoopExit = Continuation
-    S.LoopDepth = S.LoopDepth + 1
     Slots = NativeStorage.TempAddress(Escapes, S, B, Token, Catalog, Node)
     StepAddress = NativeEmission.NewValue(S)
     If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.CellAddress, StepAddress, Slots, 1, 0) Then Exit Function
@@ -349,7 +336,6 @@ Private Function TryEmitFor(ByRef N() As SourceParser.SyntaxNode, ByRef A() As D
     Test = CompareLoop(S, B, Token, Catalog, Value, LimitValue, TypeCode, False)
     If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.ConditionalBranch, Test, BodyEntry, Continuation, 0) Then Exit Function
     S.ForExit = PreviousExit
-    S.LoopDepth = S.LoopDepth - 1
     TryEmitFor = True
     Exit Function
 Failed:
@@ -359,7 +345,8 @@ Failed:
     S.ErrorNode = S.CurrentNode
 End Function
 
-' An assignment publishes only after all source evaluation, conversion and aggregate snapshots succeed.
+' A declaration statement gives its variable neutral storage. An assignment publishes only after all
+' source evaluation, conversion and aggregate snapshots succeed.
 Private Function TryEmitAssignment(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef L() As AggregateLayout.StorageFact, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef Pins() As Long, ByRef Escapes() As NativeEscapes.EscapeFact, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByRef Terminated As Boolean) As Boolean
     Dim Kind As Long
     Dim Target As Long
@@ -373,10 +360,8 @@ Private Function TryEmitAssignment(ByRef N() As SourceParser.SyntaxNode, ByRef A
     Dim DeferredAddress As Boolean
     On Error GoTo Failed
     Kind = N(Node - 1).Kind
-    Target = Node
     If Kind = SourceParser.VariableNode Then
         Symbol = E(Node - 1).SymbolIndex
-        ValueNode = ExpressionBinder.InitializerNode(N, Node)
         Address = NativeStorage.StorageAddress(A, P, S, B, Token, Catalog, Symbol)
         If S.Text.Failed Then Exit Function
         If NativeOwnership.HasLocalBox(A, P, Symbol) And A(Symbol - 1).ArrayRank <> 0 And E(Node - 1).HasBounds Then
@@ -384,21 +369,22 @@ Private Function TryEmitAssignment(ByRef N() As SourceParser.SyntaxNode, ByRef A
         Else
             If NativeStorage.NeutralStorage(A, E, L, S, B, Token, Catalog, Symbol, Address, False, True) = False Then Exit Function
         End If
-    Else
-        Target = N(Node - 1).FirstChild
-        ValueNode = N(Target - 1).NextSibling
-        Symbol = E(Target - 1).SymbolIndex
-        ' Direct scalar frame addresses are stable and have no evaluation effects.
-        ' Materialize them at the store instead of carrying an SSA pointer across RHS calls.
-        If Symbol > 0 And E(Target - 1).AccessKind = 0 And E(Target - 1).ArrayRank = 0 And E(Target - 1).TypeSymbol = 0 Then
-            If P(Symbol - 1).ContextOffset < 0 Then DeferredAddress = True
-        End If
-        If DeferredAddress = False Then
-            Address = NativeStorage.EmitAddress(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Target, Terminated)
-            If S.Text.Failed Then Exit Function
-        End If
+        TryEmitAssignment = True
+        Exit Function
     End If
-    If ValueNode <> 0 And Terminated = False Then
+    Target = N(Node - 1).FirstChild
+    ValueNode = N(Target - 1).NextSibling
+    Symbol = E(Target - 1).SymbolIndex
+    ' Direct scalar frame addresses are stable and have no evaluation effects.
+    ' Materialize them at the store instead of carrying an SSA pointer across RHS calls.
+    If Symbol > 0 And E(Target - 1).AccessKind = 0 And E(Target - 1).ArrayRank = 0 And E(Target - 1).TypeSymbol = 0 Then
+        If P(Symbol - 1).ContextOffset < 0 Then DeferredAddress = True
+    End If
+    If DeferredAddress = False Then
+        Address = NativeStorage.EmitAddress(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Target, Terminated)
+        If S.Text.Failed Then Exit Function
+    End If
+    If Terminated = False Then
         If E(Target - 1).ArrayRank <> 0 Or ManagedLayouts.IsRecordValue(E(Target - 1).TypeCode, E(Target - 1).TypeSymbol) Then
             If E(ValueNode - 1).TypeCode = SyntaxTokens.KwVariant And E(ValueNode - 1).ArrayRank = 0 Then
                 Value = NativeExpressions.EmitExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, ValueNode, Terminated)
@@ -475,12 +461,8 @@ Public Function TryEmitStatement(ByRef N() As SourceParser.SyntaxNode, ByRef A()
             Target = A(E(Node - 1).SymbolIndex - 1).DeclarationNode
         ElseIf N(Node - 1).Value = SyntaxTokens.KwDo Then
             Target = S.LoopExit
-        ElseIf N(Node - 1).Value = SyntaxTokens.KwWhile Then
-            Target = S.WhileExit
         ElseIf N(Node - 1).Value = SyntaxTokens.KwFor Then
             Target = S.ForExit
-        ElseIf N(Node - 1).Value = SyntaxTokens.KwLoop Then
-            Target = S.OutermostLoopExit
         End If
         If NativeStorage.ReleaseAllPins(S, B, Token, Catalog, P(S.CurrentSymbol - 1).PinCount) = False Then Exit Function
         If NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.Branch, Target, 0, 0, 0) = False Then Exit Function

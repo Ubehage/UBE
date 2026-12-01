@@ -35,7 +35,7 @@ Public Function Main() As Long
     Call Helpers.CollectGarbage()
     If Observe() <> 3 Then Main = 1: Exit Function
     If First.Data.Peer.Value <> 42 Or First.Data.Text <> "embedded managed text" Then Main = 2: Exit Function
-    If First.Data.Peer.Link IsNot First Then Main = 3: Exit Function
+    If Not (First.Data.Peer.Link Is First) Then Main = 3: Exit Function
     Set First = Nothing
     Call Helpers.CollectGarbage()
     If Observe() <> 0 Then Main = 4: Exit Function

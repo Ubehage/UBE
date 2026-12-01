@@ -61,6 +61,7 @@ Private Const IntrinsicNotProcedure As Long = 35
 Private Const VisibilityWithDim As Long = 36
 Private Const InvalidTokenStream As Long = 39
 Private Const TypeCharacterWithAs As Long = 44
+Private Const DeclarationInitializer As Long = 46
 
 ' Code: the source uses a form the compiler does not support.
 Private Const UnsupportedSyntax As Long = 3
@@ -120,7 +121,6 @@ Private Type ParserState
     Depth As Long
     ProcedureKind As Long
     DoDepth As Long
-    WhileDepth As Long
     ForDepth As Long
     NextPending As Boolean
     CancelRemaining As Long
@@ -606,7 +606,7 @@ Private Function OperatorRank(ByVal Code As Long) As Long
     If Code = SyntaxTokens.KwOr Then OperatorRank = 1
     If Code = SyntaxTokens.KwAnd Then OperatorRank = 2
     If Code = SyntaxTokens.SymEqual Or Code = SyntaxTokens.SymNotEqual Or Code = SyntaxTokens.SymLess Or Code = SyntaxTokens.SymGreater Or Code = SyntaxTokens.SymLessEqual Or Code = SyntaxTokens.SymGreaterEqual Then OperatorRank = 4
-    If Code = SyntaxTokens.KwIs Or Code = SyntaxTokens.KwIsNot Then OperatorRank = 4
+    If Code = SyntaxTokens.KwIs Then OperatorRank = 4
     If Code = SyntaxTokens.SymAmpersand Then OperatorRank = 5
     If Code = SyntaxTokens.SymPlus Or Code = SyntaxTokens.SymMinus Then OperatorRank = 6
     If Code = SyntaxTokens.SymStar Or Code = SyntaxTokens.SymSlash Then OperatorRank = 9
@@ -819,13 +819,15 @@ Private Function ParseVariables(ByRef B() As Byte, ByRef T() As SourceScanner.So
         If HasTypeCharacter Or Not Constant Or CodeAt(B, T, S, 0) = SyntaxTokens.KwAs Then
             If Not ReadDeclaredType(B, T, N, S, D, Node, HasTypeCharacter) Then Exit Function
         End If
-        If CodeAt(B, T, S, 0) = SyntaxTokens.SymEqual Then
+        ' Only a constant has a value in its declaration; VB6 has no "Dim x As T = value".
+        If Constant Then
+            If CodeAt(B, T, S, 0) <> SyntaxTokens.SymEqual Then Reject T, S, D, 2, 16: Exit Function
             S.Position = S.Position + 1
             Value = ParseExpression(B, T, N, S, D, 1)
             If Value = 0 Then Exit Function
             AddChild N, Node, Value
-        ElseIf Constant Then
-            Reject T, S, D, 2, 16: Exit Function
+        ElseIf CodeAt(B, T, S, 0) = SyntaxTokens.SymEqual Then
+            Reject T, S, D, MalformedSyntax, DeclarationInitializer: Exit Function
         End If
         FinishNode T, N, S, Node
         AddChild N, Parent, Node
@@ -987,12 +989,8 @@ Private Function ParseStatement(ByRef B() As Byte, ByRef T() As SourceScanner.So
         Code = CodeAt(B, T, S, 0)
         If Code = SyntaxTokens.KwDo Then
             If S.DoDepth = 0 Then Reject T, S, D, 2, 18: Exit Function
-        ElseIf Code = SyntaxTokens.KwWhile Then
-            If S.WhileDepth = 0 Then Reject T, S, D, 2, 18: Exit Function
         ElseIf Code = SyntaxTokens.KwFor Then
             If S.ForDepth = 0 Then Reject T, S, D, 2, 18: Exit Function
-        ElseIf Code = SyntaxTokens.KwLoop Then
-            If S.DoDepth + S.WhileDepth + S.ForDepth = 0 Then Reject T, S, D, 2, 18: Exit Function
         ElseIf Code <> S.ProcedureKind Then
             Reject T, S, D, 2, 19: Exit Function
         End If
@@ -1085,6 +1083,7 @@ Private Function ParseBody(ByRef B() As Byte, ByRef T() As SourceScanner.SourceT
     Dim Code As Long
     Dim IsLabel As Boolean
     Dim Constant As Boolean
+    Dim SameLine As Boolean
     On Error GoTo Failed
     If EnterSyntax(T, S, D) = False Then Exit Function
     Do
@@ -1107,11 +1106,20 @@ Private Function ParseBody(ByRef B() As Byte, ByRef T() As SourceScanner.SourceT
             If KindAt(T, S, 0) = SourceScanner.NewlineToken Then GoTo NextLine
         End If
         Code = CodeAt(B, T, S, 0)
-        If Code = SyntaxTokens.KwDim Or Code = SyntaxTokens.KwConst Then
+        ' A declaration may be followed by more on the same line, as in VB6: "Dim n As Long: n = 1".
+        SameLine = True
+        Do While SameLine And (Code = SyntaxTokens.KwDim Or Code = SyntaxTokens.KwConst)
             Constant = Code = SyntaxTokens.KwConst
             S.Position = S.Position + 1
             If ParseVariables(B, T, N, S, D, Parent, 0, Constant) = False Then Exit Function
-        Else
+            SameLine = False
+            If CodeAt(B, T, S, 0) = SyntaxTokens.SymColon Then
+                S.Position = S.Position + 1
+                If KindAt(T, S, 0) <> SourceScanner.NewlineToken Then SameLine = True
+            End If
+            Code = CodeAt(B, T, S, 0)
+        Loop
+        If SameLine Then
             If ParseStatementLine(B, T, N, S, D, Parent, False) = False Then Exit Function
         End If
 NextLine:
@@ -1275,17 +1283,10 @@ Private Function ParseLoop(ByRef B() As Byte, ByRef T() As SourceScanner.SourceT
     If EndLine(T, S, D) = False Then Exit Function
     Body = NewNode(T, N, S, D, BodyNode, S.Position)
     If Body = 0 Then Exit Function
-    If IsWhile Then
-        S.WhileDepth = S.WhileDepth + 1
-    Else
-        S.DoDepth = S.DoDepth + 1
-    End If
+    ' Exit Do leaves a Do loop only; While ... Wend has no exit statement, as in VB6.
+    If Not IsWhile Then S.DoDepth = S.DoDepth + 1
     If ParseBody(B, T, N, S, D, Body) = False Then Exit Function
-    If IsWhile Then
-        S.WhileDepth = S.WhileDepth - 1
-    Else
-        S.DoDepth = S.DoDepth - 1
-    End If
+    If Not IsWhile Then S.DoDepth = S.DoDepth - 1
     FinishNode T, N, S, Body
     If IsWhile Then
         If Expect(B, T, S, D, SyntaxTokens.KwWend) = False Then Exit Function

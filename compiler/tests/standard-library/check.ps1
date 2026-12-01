@@ -32,7 +32,7 @@ function Project([string]$Name,[string]$Expression,[string]$Optimization){
 }
 $body=@'
 Attribute VB_Name = "Values"
-Private Initial As Long = 40
+Private Const Initial As Long = 40
 Public Function Answer() As Long
 Answer = Helper() + 2
 End Function
@@ -89,7 +89,7 @@ foreach($optimization in @('0','2')){
  Require (([regex]::Matches($ir,'(?m)^define .*@ube\.module\.ensure\.\d+\(')).Count -eq 1) 'Unused catalog induced module initializers'
  $project=Project ('default-text-o'+$optimization) 'Text.Length(Value)' $optimization
  $source=Join-Path (Split-Path $project) 'Main.bas'
- Write-Text $source ([IO.File]::ReadAllText($source).Replace('Main = Text.Length(Value)',"Dim Value As String = `"hello`"`nMain = Text.Length(Value)"))
+ Write-Text $source ([IO.File]::ReadAllText($source).Replace('Main = Text.Length(Value)',"Dim Value As String`nValue = `"hello`"`nMain = Text.Length(Value)"))
  $output=Join-Path (Split-Path $project) 'program.exe'
  $r=Run $CompilerExe @('--build',$project,$output,'--clang',$Clang)
  Require ($r.Exit -eq 0 -and $r.Error -ceq '') ('Default catalog text dependency: '+$r.Error)

@@ -4,12 +4,12 @@ Private Sub CheckStopped(ByRef Source() As Byte, ByRef Outcome As Long)
     Dim Tokens() As SourceScanner.SourceToken
     Dim Diagnostic As SourceScanner.ScanDiagnostic
     Dim Position As SourceScanner.SourcePosition
-    Dim Count As Long = 77
-    Dim Requested As Long
+    Dim Count As Long: Count = 77
+    Dim Requested As Boolean
     On Error GoTo Failed
     Outcome = 1
     Requested = ThreadPrimitives.RequestStop(ThreadPrimitives.CurrentId())
-    If Requested <> 1 Then Exit Sub
+    If Not Requested Then Exit Sub
     If SourceScanner.TryBeginSource(Source, Position, Diagnostic) Then Exit Sub
     If Diagnostic.Code <> 104 Or Diagnostic.Reason <> 0 Then Exit Sub
     If Diagnostic.ByteOffset <> 0 Or Diagnostic.Line <> 1 Or Diagnostic.Column <> 1 Then Exit Sub
@@ -35,7 +35,7 @@ Public Function Main() As Long
     Source(0) = 88
     Worker = CallNew CheckStopped(Source, Outcome)
     If Worker = 0 Then Exit Function
-    If ThreadPrimitives.Wait(Worker, 10000) <> 1 Then Exit Function
+    If Not ThreadPrimitives.Wait(Worker, 10000) Then Exit Function
     If Outcome <> 0 Then Main = 10 + Outcome: Exit Function
     If Not SourceScanner.TryScan(Source, Tokens, Count, Diagnostic) Then Main = 20: Exit Function
     If Count <> 3 Or Tokens(0).Kind <> SourceScanner.WordToken Then Main = 21: Exit Function

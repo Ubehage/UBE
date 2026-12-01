@@ -188,7 +188,7 @@ $matrix += @("' Observes every conversion pair using mutable runtime source valu
 foreach ($type in $types) {
     $value = 'Seed'
     if ($type -eq 'Boolean') { $value = 'False' }
-    $matrix += @("    Dim Source$type As $type = $value", "    Dim Target$type As $type")
+    $matrix += @("    Dim Source$type As ${type}: Source$type = $value", "    Dim Target$type As $type")
 }
 $assertion = 0
 foreach ($source in $types) {
@@ -283,7 +283,7 @@ foreach ($source in $types) {
         $boundarySource += @(
             "' Preserves initialized destination storage when checked conversion fails.",
             "Public Function Boundary${source}To${destination}(ByVal RuntimeValue As $source, ByVal Expected As LongLong, ByVal ExpectedError As Long) As Long",
-            "    Dim Actual As $destination = $sentinel", '    Dim Observed As LongLong',
+            "    Dim Actual As ${destination}: Actual = $sentinel", '    Dim Observed As LongLong',
             '    Err.Clear','    Actual = RuntimeValue',
             "    If Err.Number <> ExpectedError Then Boundary${source}To${destination} = 1: Exit Function",
             '    Observed = Actual',
@@ -403,7 +403,7 @@ $invalidConstants = @(
 foreach ($case in $invalidConstants) { Assert-Rejected $case.Name $case.Body 'E_CONSTANT' }
 Assert-Rejected 'conflicting declaration suffix' 'Dim Value% As Long' 'E_PARSE'
 Assert-Rejected 'mismatched variable use suffix' "Sub Run()`nDim Value As Integer`nValue& = 1`nEnd Sub" 'E_PARSE'
-Assert-Rejected 'mismatched function use suffix' "Function Value^()`nValue^ = 1`nEnd Function`nSub Run()`nDim X As LongLong = Value%()`nEnd Sub" 'E_PARSE'
+Assert-Rejected 'mismatched function use suffix' "Function Value^()`nValue^ = 1`nEnd Function`nSub Run()`nDim X As LongLong: X = Value%()`nEnd Sub" 'E_PARSE'
 Assert-Rejected 'suffix does not create new identity' "Dim Value%`nDim [value] As Integer" 'E_PARSE'
 foreach ($source in $types) {
     foreach ($destination in $types) {

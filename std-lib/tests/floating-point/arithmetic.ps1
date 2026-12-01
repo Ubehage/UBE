@@ -18,7 +18,7 @@ $lines=New-Object 'Collections.Generic.List[string]'
 $lines.Add(@'
 Attribute VB_Name = "Probe"
 Private Function ArithmeticCase(ByVal LeftBits As LongLong, ByVal RightBits As LongLong, ByVal BitWidth As Long, ByVal Operation As Long, ByVal Expected As LongLong, ByVal Failure As Long) As Boolean
-    Dim Value As LongLong = 123
+    Dim Value As LongLong: Value = 123
     Dim Status As Boolean
     Status = FilePrimitives.SetError(57)
     Status = BinaryFloatMath.TryBinary(LeftBits, RightBits, BitWidth, Operation, Value)
@@ -27,7 +27,7 @@ Private Function ArithmeticCase(ByVal LeftBits As LongLong, ByVal RightBits As L
     ArithmeticCase = Value = Expected And Err.Number = 57
 End Function
 Private Function CompareCase(ByVal LeftBits As LongLong, ByVal RightBits As LongLong, ByVal BitWidth As Long, ByVal Expected As Long, ByVal ExpectedUnordered As Boolean, ByVal Failure As Long) As Boolean
-    Dim Order As Long = 123
+    Dim Order As Long: Order = 123
     Dim Unordered As Boolean
     Dim Status As Boolean
     Status = FilePrimitives.SetError(57)
@@ -37,9 +37,9 @@ Private Function CompareCase(ByVal LeftBits As LongLong, ByVal RightBits As Long
     CompareCase = Order = Expected And Unordered = ExpectedUnordered And Err.Number = 57
 End Function
 Private Function InvalidCases() As Boolean
-    Dim Value As LongLong = 123
-    Dim Order As Long = 42
-    Dim Unordered As Boolean = True
+    Dim Value As LongLong: Value = 123
+    Dim Order As Long: Order = 42
+    Dim Unordered As Boolean: Unordered = True
     If BinaryFloatMath.TryBinary(0, 0, 64, 5, Value) Then Exit Function
     If Value <> 123 Or Err.Number <> 5 Then Exit Function
     If BinaryFloatMath.TryBinary(0, 0, 16, 1, Value) Then Exit Function

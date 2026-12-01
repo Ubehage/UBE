@@ -77,7 +77,6 @@ Public Const KwEqv As Long = 141
 Public Const KwImp As Long = 142
 Public Const KwMod As Long = 143
 Public Const KwIs As Long = 144
-Public Const KwIsnot As Long = 145
 Public Const KwLike As Long = 146
 Public Const KwTypeof As Long = 147
 Public Const KwNew As Long = 148
@@ -315,7 +314,6 @@ Private Function WordCode(ByRef Source() As Byte, ByVal Start As Long, ByVal Len
         If C0 = 103 And C1 = 111 And C2 = 115 And C3 = 117 And C4 = 98 Then WordCode = KwGosub: Exit Function
         If C0 = 101 And C1 = 114 And C2 = 114 And C3 = 111 And C4 = 114 Then WordCode = KwError: Exit Function
         If C0 = 102 And C1 = 97 And C2 = 108 And C3 = 115 And C4 = 101 Then WordCode = KwFalse: Exit Function
-        If C0 = 105 And C1 = 115 And C2 = 110 And C3 = 111 And C4 = 116 Then WordCode = KwIsnot: Exit Function
         If C0 = 101 And C1 = 109 And C2 = 112 And C3 = 116 And C4 = 121 Then WordCode = KwEmpty: Exit Function
         If C0 = 119 And C1 = 104 And C2 = 105 And C3 = 108 And C4 = 101 Then WordCode = KwWhile: Exit Function
         If C0 = 117 And C1 = 110 And C2 = 116 And C3 = 105 And C4 = 108 Then WordCode = KwUntil: Exit Function
@@ -630,7 +628,8 @@ Public Function IsModuleNameToken(ByRef Source() As Byte, ByRef Tokens() As Sour
     Dim Position As Long
     Dim Finish As Long
     Dim Value As Long
-    Dim Initial As Boolean = True
+    Dim Initial As Boolean
+    Initial = True
     Dim Valid As Boolean
     On Error GoTo Failed
     If Index < 0 Or Index >= Count Then IsModuleNameToken = False: Exit Function
@@ -697,7 +696,8 @@ Public Function IsIntegerToken(ByRef Source() As Byte, ByRef Tokens() As SourceS
     Dim Position As Long
     Dim Finish As Long
     Dim Value As Long
-    Dim Radix As Long = 10
+    Dim Radix As Long
+    Radix = 10
     Dim Valid As Boolean
     On Error GoTo Failed
     If Index < 0 Or Index >= Count Then IsIntegerToken = False: Exit Function
@@ -748,8 +748,10 @@ Public Function IsLifecycleName(ByRef B() As Byte, ByRef T() As SourceScanner.So
     Dim Character As Long
     Dim Expected As Long
     Dim Offset As Long
-    Dim Initialize As Boolean = True
-    Dim Terminate As Boolean = True
+    Dim Initialize As Boolean
+    Initialize = True
+    Dim Terminate As Boolean
+    Terminate = True
     On Error GoTo Failed
     Do While Position < 18
         Offset = Position

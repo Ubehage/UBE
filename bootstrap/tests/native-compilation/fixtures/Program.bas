@@ -1,13 +1,16 @@
 Attribute VB_Name = "Program"
-' Exercises native scalar statements and cross-module initialization/failure behavior.
-Public EarlyValue As Long = Helpers.MarkInitial()
+' Exercises native scalar statements and cross-module storage/failure behavior.
+Public EarlyValue As Long
 ' Tests native cross-module state, argument ordering, aliases and checked failures.
 Public Function Main() As Long
     Dim Value As Long
-    Dim Flag As Boolean = True
-    Dim Limit As Long = 2147483647
-    Dim LocalFailure As Long = Helpers.Fail()
-    Dim AfterLocal As Long = 2
+    Dim Flag As Boolean: Flag = True
+    Dim Limit As Long: Limit = 2147483647
+    Dim LocalFailure As Long: LocalFailure = Helpers.Fail()
+    Dim AfterLocal As Long: AfterLocal = 2
+    Helpers.InitialValue = 7
+    Helpers.FailedValue = Problem.RaiseNow()
+    EarlyValue = Helpers.MarkInitial()
     If EarlyValue <> 9 Then Main = 1: Exit Function
     If Helpers.InitialValue <> 9 Then Main = 2: Exit Function
     Helpers.InitialValue = 11

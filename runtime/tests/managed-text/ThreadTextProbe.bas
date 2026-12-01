@@ -40,12 +40,12 @@ Private Function RetainedPayload(ByVal Preserve As Boolean) As Boolean
     If Not ResizeTexts(Values, 1, False) Then Exit Function
     Values(0) = "retained payload"
     Id = CallNew RetainedWorker(Values(0), Before, After)
-    If ThreadPrimitives.Wait(Id, 0) <> 0 Then Exit Function
+    If ThreadPrimitives.Wait(Id, 0) Then Exit Function
     If Not ResizeTexts(Values, 2, Preserve) Then Exit Function
     If Not Preserve Then Values(0) = "new descriptor"
     Call Memory.CollectGarbage()
-    If ThreadPrimitives.RequestStop(Id) <> 1 Then Exit Function
-    If ThreadPrimitives.Wait(Id, 5000) <> 1 Then Exit Function
+    If Not ThreadPrimitives.RequestStop(Id) Then Exit Function
+    If Not ThreadPrimitives.Wait(Id, 5000) Then Exit Function
     If Before <> "retained payload" Then Exit Function
     If After <> "retained payload / worker" Then Exit Function
     Call Memory.CollectGarbage()
@@ -92,15 +92,15 @@ Private Function ConcurrentWorkers() As Boolean
     One = CallNew AllocatingWorker(1, First)
     Two = CallNew AllocatingWorker(2, Second)
     Three = CallNew AllocatingWorker(3, Third)
-    If ThreadPrimitives.Wait(One, 0) <> 0 Then Exit Function
-    If ThreadPrimitives.Wait(Two, 0) <> 0 Then Exit Function
-    If ThreadPrimitives.Wait(Three, 0) <> 0 Then Exit Function
-    If ThreadPrimitives.RequestStop(One) <> 1 Then Exit Function
-    If ThreadPrimitives.RequestStop(Two) <> 1 Then Exit Function
-    If ThreadPrimitives.RequestStop(Three) <> 1 Then Exit Function
-    If ThreadPrimitives.Wait(One, 10000) <> 1 Then Exit Function
-    If ThreadPrimitives.Wait(Two, 10000) <> 1 Then Exit Function
-    If ThreadPrimitives.Wait(Three, 10000) <> 1 Then Exit Function
+    If ThreadPrimitives.Wait(One, 0) Then Exit Function
+    If ThreadPrimitives.Wait(Two, 0) Then Exit Function
+    If ThreadPrimitives.Wait(Three, 0) Then Exit Function
+    If Not ThreadPrimitives.RequestStop(One) Then Exit Function
+    If Not ThreadPrimitives.RequestStop(Two) Then Exit Function
+    If Not ThreadPrimitives.RequestStop(Three) Then Exit Function
+    If Not ThreadPrimitives.Wait(One, 10000) Then Exit Function
+    If Not ThreadPrimitives.Wait(Two, 10000) Then Exit Function
+    If Not ThreadPrimitives.Wait(Three, 10000) Then Exit Function
     Call Memory.CollectGarbage()
     ConcurrentWorkers = First = "worker 1:39" And Second = "worker 2:39" And Third = "worker 3:39"
     Exit Function
@@ -118,7 +118,7 @@ Failed:
 End Sub
 
 Private Function ConvertedCapture() As Boolean
-    Dim Value As String = "900000007"
+    Dim Value As String: Value = "900000007"
     Dim Output As LongLong
     Dim Before As String
     Dim After As String
@@ -130,12 +130,12 @@ Private Function ConvertedCapture() As Boolean
     Call Memory.CollectGarbage()
     CollectionError = Err.Number
     Call ThreadPrimitives.RequestStop(Id)
-    If ThreadPrimitives.Wait(Id, 5000) <> 1 Then Exit Function
+    If Not ThreadPrimitives.Wait(Id, 5000) Then Exit Function
     If Output <> 900000007&& Or CollectionError <> 42 Then Exit Function
     Id = CallNew RetainedWorker((42), Before, After)
     Call Memory.CollectGarbage()
     Call ThreadPrimitives.RequestStop(Id)
-    If ThreadPrimitives.Wait(Id, 5000) <> 1 Then Exit Function
+    If Not ThreadPrimitives.Wait(Id, 5000) Then Exit Function
     ConvertedCapture = Before = "42" And After = "42 / worker" And Err.Number = 42
     Exit Function
 Failed:

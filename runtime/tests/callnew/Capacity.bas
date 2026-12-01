@@ -33,7 +33,7 @@ Cleanup:
     Released = True
     Index = 0
     Do While Index < Count
-        If ThreadPrimitives.Wait(Ids(Index), 5000) <> 1 Then Run = 3
+        If Not ThreadPrimitives.Wait(Ids(Index), 5000) Then Run = 3
         If Completed(Index) <> Index + 1 Then Run = 4
         Index = Index + 1
     Loop

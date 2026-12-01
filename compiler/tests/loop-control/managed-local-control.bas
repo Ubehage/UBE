@@ -1,4 +1,4 @@
-Private Intrinsic Function CollectGarbage() As Long
+Private Intrinsic Function CollectGarbage() As Boolean
 Attribute CollectGarbage.UBE_Primitive = "Memory.Collect"
 End Function
 
@@ -23,12 +23,13 @@ Private Function Retained(ByVal Depth As Long) As Long
                 If ChildResult <> 0 Then Retained = ChildResult: Exit Function
             End If
             Do
-                Exit Loop
+                GoTo AfterRetainedLoops
             Loop
         Wend
         Retained = 92
         Exit Function
     Next Index
+AfterRetainedLoops:
     Call CollectGarbage()
     If Kept <> "loop-local" Then Retained = 1: Exit Function
     If Values(0) <> "original" Or Values(1) <> "tail" Then Retained = 2: Exit Function

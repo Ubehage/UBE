@@ -23,7 +23,7 @@ $lines=New-Object 'Collections.Generic.List[string]'
 $lines.Add(@'
 Attribute VB_Name = "Probe"
 Private Function Check(ByVal BaseBits As LongLong, ByVal PowerBits As LongLong, ByVal Expected As LongLong, ByVal Failure As Long) As Boolean
-    Dim Value As LongLong = 42
+    Dim Value As LongLong: Value = 42
     Dim Status As Boolean
     On Error GoTo Failed
     Status = FilePrimitives.SetError(57)
@@ -38,7 +38,7 @@ Failed:
     Check = False
 End Function
 Private Function EvaluateCases() As Boolean
-    Dim Value As LongLong = 23
+    Dim Value As LongLong: Value = 23
     Dim Status As Boolean
     On Error GoTo Failed
     Status = FilePrimitives.SetError(57)
@@ -116,8 +116,8 @@ End Function
 $resourceProbe=@'
 Attribute VB_Name = "Probe"
 Public Function Main() As Long
-    Dim Value As LongLong = 42
-    Dim Status As Boolean = True
+    Dim Value As LongLong: Value = 42
+    Dim Status As Boolean: Status = True
     On Error GoTo FirstFailure
     Status = BinaryFloatPower.TryPower(4611686018427387904&&, 4602678819172646912&&, Value)
     Main = 1

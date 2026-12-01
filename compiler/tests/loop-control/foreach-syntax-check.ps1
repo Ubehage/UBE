@@ -29,9 +29,9 @@ function Check([string]$Name,[string]$Body,[string]$Expected) {
 }
 # A fixed numeric control variable must be rejected: array enumeration requires Variant.
 # Bootstrap may reject the whole enumeration dependency before enforcing that type rule.
-Check 'each-next' "For Each Item In Values`r`nExit Loop`r`nNext Item" 'E_TYPE'
+Check 'each-next' "For Each Item In Values`r`nExit For`r`nNext Item" 'E_TYPE'
 Check 'each-next-list' "For Each Item In Values`r`nFor Index = 0 To 1`r`nExit For`r`nNext Index, Item" 'E_TYPE'
-Check 'each-mixed' "Do`r`nWhile True`r`nFor Index = 0 To 1`r`nFor Each Item In Values`r`nExit Loop`r`nNext Item, Index`r`nWend`r`nLoop" 'E_TYPE'
+Check 'each-mixed' "Do`r`nWhile True`r`nFor Index = 0 To 1`r`nFor Each Item In Values`r`nExit Do`r`nNext Item, Index`r`nWend`r`nLoop" 'E_TYPE'
 Check 'each-missing-in' "For Each Item Values`r`nNext Item" 'E_SYNTAX'
 Check 'each-missing-source' "For Each Item In`r`nNext Item" 'E_SYNTAX'
 Check 'each-missing-next' "For Each Item In Values`r`nExit For" 'E_SYNTAX'

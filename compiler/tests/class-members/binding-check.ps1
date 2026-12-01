@@ -16,8 +16,8 @@ function Run([string]$File,[string[]]$Arguments,[string]$Name){
 $cases=@(
  @('implicit',"Public Value As Long`nSub Run()`nValue = 4`nEnd Sub",'',0,0,0,1,0,0),
  @('explicit-me',"Public Value As Long`nSub Run()`nMe.Value = 4`nEnd Sub",'',0,0,1,1,1,0),
- @('method',"Function Read() As Long`nRead = 6`nEnd Function", "Sub Run()`nDim Item As Gate`nDim Value As Long = Item.Read()`nEnd Sub",0,0,0,0,2,0),
- @('implicit-method',"Function Read() As Long`nRead = 6`nEnd Function`nSub Run()`nDim Value As Long = Read()`nEnd Sub",'',0,0,0,0,0,0),
+ @('method',"Function Read() As Long`nRead = 6`nEnd Function", "Sub Run()`nDim Item As Gate`nDim Value As Long: Value = Item.Read()`nEnd Sub",0,0,0,0,2,0),
+ @('implicit-method',"Function Read() As Long`nRead = 6`nEnd Function`nSub Run()`nDim Value As Long: Value = Read()`nEnd Sub",'',0,0,0,0,0,0),
  @('me-result',"Function Self() As Gate`nSet Self = Me`nEnd Function",'',0,0,1,0,0,0),
  @('grouped-me',"Sub Take(ByRef Item As Gate)`nEnd Sub`nSub Run()`nTake (Me)`nEnd Sub",'',0,0,2,0,0,1),
  @('me-direct-ref',"Sub Take(ByRef Item As Gate)`nEnd Sub`nSub Run()`nTake Me`nEnd Sub",'',10,12,0,0,0,0),
@@ -28,12 +28,11 @@ $cases=@(
  @('static-class',"Public Value As Long", "Sub Run()`nGate.Value = 4`nEnd Sub",3,11,0,0,0,0),
  @('me-module','',"Sub Run()`nDim Item As Gate`nSet Item = Me`nEnd Sub",3,18,0,0,0,0),
  @('array',"Public Values() As Long",'',8,11,0,0,0,0),
- @('initializer',"Public Value As Long = 1",'',8,11,0,0,0,0),
  @('initialize',"Private Sub Class_Initialize()`nEnd Sub",'',8,50,0,0,0,0),
  @('terminate',"Private Sub [CLASS_TERMINATE]()`nEnd Sub",'',8,50,0,0,0,0),
  @('intrinsic',"Public Intrinsic Sub Run()`nEnd Sub",'',3,42,0,0,0,0),
  @('thread',"Sub Run()`nEnd Sub", "Sub Start()`nDim Item As Gate`nCallNew Item.Run()`nEnd Sub",3,17,0,0,0,0),
- @('me-initializer',"Public Value As Long`nSub Run()`nDim X As Long = Me.Value`nEnd Sub",'',3,18,0,0,0,0)
+ @('me-constant',"Public Value As Long`nSub Run()`nConst X As Long = Me.Value`nEnd Sub",'',3,18,0,0,0,0)
 )
 $dependencies=@()
 foreach($name in @('BufferPrimitives','FilePrimitives','ByteText','Utf8','CharacterCodes','ErrorNumbers','FileFailures','FloatFormats','InvariantNumbers','BinaryFloat','BinaryFloatValues','BinaryFloatMath','BinaryFloatPower','BinaryFloatText','ThreadPrimitives')){$dependencies+=Join-Path $root ('std-lib/src/portable/'+$name+'.bas')}

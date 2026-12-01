@@ -245,7 +245,8 @@ End Function
 ' Literal bytes are nonmanaged read-only inputs, never unrooted managed identities.
 ' Their descriptors use the existing Byte array ABI consumed by Text.FromUtf8.
 Public Function TryEmitLiterals(ByRef E() As ExpressionBinder.BoundExpression, ByRef Plans() As NativePlanning.NativeSymbolPlan, ByVal NodeCount As Long, ByRef Arena() As Byte, ByVal Used As Long, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte) As Boolean
-    Dim Node As Long = 1
+    Dim Node As Long
+    Node = 1
     Dim Scope As Long
     Dim Start As Long
     Dim Count As Long

@@ -37,7 +37,8 @@ Public Function ValidateSpan(ByRef Bytes() As Byte, ByVal Start As Long, ByVal C
     Dim Index As Long
     Dim Size As Long
     Dim Length As Long
-    Dim Low As Long = 1
+    Dim Low As Long
+    Low = 1
     Dim High As Long
     Dim Included As Boolean
     Dim Finish As Long

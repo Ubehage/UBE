@@ -15,7 +15,7 @@ records that now live in these files:
 | Checked integer operations and Unicode scalar codecs | `RECORDS.md` |
 | Class instance members | `CLASS-MEMBERS.md` |
 | `IS_IN_IDE` and hosted execution | `IDE-CONTEXT.md` |
-| Exit Loop and loop dependencies | `LOOP-CONTROL.md` |
+| Loops, `For Each` and loop dependencies (written when `Exit Loop` existed) | `LOOP-CONTROL.md` |
 | Single and Double support | `FLOATING-POINT.md` |
 | Managed String and text-library support | `TEXT-SUPPORT.md` |
 | Concurrent compilation | `CONCURRENCY.md` |
@@ -27,15 +27,23 @@ Started 2026-11-30. The language is defined by `../lang-doc/UBE-language.md`
 (Visual Basic 6 plus the owner's additions). The ordered work list is the
 section "Align the compiler with the language definition" in `Roadmap.md`.
 
-**Current item: remove the forms that are not VB6.**
+**Current item: the VB6 statements still missing.**
 
-Scope, from `Roadmap.md`: declaration initializers (`Dim x As T = value`, 68
-uses in the compiler and UBECore), `IsNot`, `Exit Loop`, `Exit While`, and
-yes/no library results typed `Long` instead of `Boolean`. Not started. The previous agent
-stopped after "VB6 names and declarations" at the owner's request on
-2026-11-30; this item is the next one to begin.
+Scope, from `Roadmap.md`: `Select Case`, `With`, `Property` procedures, `Enum`,
+`Optional` and `ParamArray`, `ReDim` and `Erase` as statements, `Declare` with
+`ByVal` at the call site, `GoSub`/`Return`, `On … GoTo`, the numbered-file
+statements. Not started. "Remove the forms that are not VB6" was finished on
+2026-12-01; this item is the next one to begin. It is large: take one
+statement at a time, each with its own gate and commit.
 
 Things the previous items taught, needed for this one:
+- A support source in `std-lib/src` that changes must be followed by
+  `runtime/managed-source-identities.ps1 -Write`, and a change to
+  `compiler/llvm/templates.json` by `bootstrap/tools/llvm-templates.ps1 -Write`;
+  otherwise the build stops with "identities differ" or a parity failure.
+- Test fixtures are written in UBE too. A change to what the language accepts
+  touches several hundred lines in `*/tests/`; a first full gate run to find
+  them, before the final one, saves time.
 - The compiler's own source must stay within what the seed accepts. Removing a
   form from the compiler means first rewriting the compiler's and UBECore's
   own uses of it, then removing it from the compiler and the seed.
@@ -56,9 +64,19 @@ Things the previous items taught, needed for this one:
 
 Finished items and their records: VB6 source headers
 (`tests/source-headers/README.md`), VB6 names and declarations
-(`tests/type-characters/README.md`).
+(`tests/type-characters/README.md`), forms that are not VB6
+(`tests/non-vb6-forms/README.md`).
 
 Carried over, not part of an item:
+- A program that declares `Memory.CollectGarbage` and uses no `String`, array
+  or object fails to build with 0/9/62 at 1:1. Older than the last item.
+- `compiler/tests/ide-context/loading-check.ps1` failed once
+  (`loading-o2-control0` returned 4) and has passed on every run since; cause
+  not found.
+- `std-lib/tests/floating-point/power.ps1` line 90 replaces library text that
+  no longer exists, so that replacement does nothing.
+- `ManagedMemory.Collect` still answers `Long`. It is support code the runtime
+  calls, and several tests carry a copy of its declaration.
 - `compiler/tests/ide-context/loading-probe.bas` skips tokens with `Line > 2`;
   correct, but no longer tied to a two-line header.
 - `bootstrap/tests/concurrent-compilation/check.ps1` is one of the three known

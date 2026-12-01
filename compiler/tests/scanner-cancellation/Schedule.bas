@@ -9,7 +9,7 @@ Public Sub Visit(ByVal Kind As Long)
     If Kind <> Target Or ThreadPrimitives.CurrentId() <> Owner Then Exit Sub
     Visits = Visits + 1
     If Visits = 17 Then
-        If ThreadPrimitives.RequestStop(Owner) <> 1 Then Err.Raise 5
+        If Not ThreadPrimitives.RequestStop(Owner) Then Err.Raise 5
         ObservedAt = Visits
     End If
 End Sub

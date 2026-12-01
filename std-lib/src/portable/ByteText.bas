@@ -12,7 +12,8 @@ Private Const FalseLength As Long = 5
 ' Appends invariant Boolean text with the same counted-buffer publication contract.
 Public Function TryAppendBoolean(ByRef Destination() As Byte, ByRef Used As Long, ByVal Value As Boolean) As Boolean
     Dim Scratch(0 To 4) As Byte
-    Dim Count As Long = FalseLength
+    Dim Count As Long
+    Count = FalseLength
     Dim Capacity As Long
     Dim Endpoint As Byte
     On Error GoTo Failed

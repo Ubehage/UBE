@@ -4,7 +4,7 @@ Public Held As Gate
 Public Evaluations As Long
 Public Effects As Long
 
-Public Intrinsic Function CollectGarbage() As Long
+Public Intrinsic Function CollectGarbage() As Boolean
 Attribute CollectGarbage.UBE_Primitive = "Memory.Collect"
 End Function
 Public Intrinsic Function RecordError(ByVal Number As Long) As Boolean

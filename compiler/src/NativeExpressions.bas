@@ -72,7 +72,8 @@ Private Function EmitRecordComparison(ByRef N() As SourceParser.SyntaxNode, ByRe
     Dim Result As Long
     Dim Snapshot As Long
     Dim ReferenceIndex As Long
-    Dim ReferenceOffset As Long = -1
+    Dim ReferenceOffset As Long
+    ReferenceOffset = -1
     Dim Comparison As Long
     Dim ZeroValue As Long
     Dim CellType As Long
@@ -429,8 +430,8 @@ Private Function EmitBinaryExpression(ByRef N() As SourceParser.SyntaxNode, ByRe
     RightValue = EmitConvertedExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, RightNode, E(RightNode - 1).ConvertedType, Terminated)
     If RightValue = 0 Or Terminated Then Exit Function
     Operator = N(Node - 1).Value
-    If Operator = SyntaxTokens.KwIs Or Operator = SyntaxTokens.KwIsnot Then
-        Result = NativeObjects.CompareIdentity(S, B, Token, Catalog, LeftValue, RightValue, Operator)
+    If Operator = SyntaxTokens.KwIs Then
+        Result = NativeObjects.CompareIdentity(S, B, Token, Catalog, LeftValue, RightValue)
     ElseIf Operator = SyntaxTokens.SymAmpersand Then
         Result = NativeText.CallSupport(A, S, B, Token, Catalog, Seen, Nexts, S.ManagedRoles.ConcatSymbol, Node, 2, LeftValue, RightValue, 0, False, True)
     ElseIf E(Child - 1).ConvertedType = SyntaxTokens.KwString Then

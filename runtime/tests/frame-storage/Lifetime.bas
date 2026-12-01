@@ -1,7 +1,7 @@
 Attribute VB_Name = "FrameLifetime"
 
 Private Calls As Long
-Private Intrinsic Function CollectGarbage() As Long
+Private Intrinsic Function CollectGarbage() As Boolean
 Attribute CollectGarbage.UBE_Primitive = "Memory.Collect"
 End Function
 
@@ -28,8 +28,8 @@ Failed:
 End Function
 
 Public Function Main() As Long
-    Dim Kept As Long = 42
-    Dim Rooted As String = "frame-root"
+    Dim Kept As Long: Kept = 42
+    Dim Rooted As String: Rooted = "frame-root"
     On Error Resume Next
     Kept = Target()
     If Kept <> 42 Or Calls <> 0 Or Err.Number <> 7 Then Main = 1: Exit Function

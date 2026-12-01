@@ -19,16 +19,16 @@ Public Function Run(ByVal Count As Long, ByVal Seed As Long) As LongLong
     Dim Target As Counter
     Dim First As LongLong
     Dim Second As LongLong
-    Dim Completed As Long
+    Dim Completed As Boolean
     On Error GoTo Failed
     If Count = 0 Then Exit Function
     Set Target = New Counter
     First = CallNew Increment(Target, Count, Seed)
     Second = CallNew Increment(Target, Count, Seed)
     Completed = ThreadPrimitives.Wait(First, 20000)
-    If Completed <> 1 Then Err.Raise 5
+    If Not Completed Then Err.Raise 5
     Completed = ThreadPrimitives.Wait(Second, 20000)
-    If Completed <> 1 Then Err.Raise 5
+    If Not Completed Then Err.Raise 5
     Run = Target.ReadValue()
     Exit Function
 Failed:

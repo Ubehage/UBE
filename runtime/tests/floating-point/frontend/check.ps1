@@ -102,7 +102,7 @@ foreach($suffix in @('$','%','&','&&','^','!','#','@')){
  $invalidSuffixes.Add(@{Name=('suffix-declaration-'+$invalidSuffixes.Count);Body=('Dim Value'+$suffix+' As Long')})
  if($suffix -ne '&'){$invalidSuffixes.Add(@{Name=('suffix-use-'+$invalidSuffixes.Count);Body=('Dim Value As Long'+[Environment]::NewLine+'Value'+$suffix+' = 1')})}
 }
-$invalidSuffixes.Add(@{Name='old-longlong-suffix';Body='Dim Value As LongLong = 2^'})
+$invalidSuffixes.Add(@{Name='old-longlong-suffix';Body='Dim Value As LongLong: Value = 2^'})
 $invalidSuffixes.Add(@{Name='missing-as';Body='Dim Value'})
 foreach($case in $invalidSuffixes){
  $folder=Join-Path $evidence $case.Name

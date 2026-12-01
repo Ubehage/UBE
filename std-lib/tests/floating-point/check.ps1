@@ -63,7 +63,7 @@ Private Sub PutDigits(ByRef Bytes() As Byte, ByVal Start As Long, ByVal Count As
     Loop
 End Sub
 Private Function CheckValue(ByRef Bytes() As Byte, ByVal BitWidth As Long, ByVal Expected As LongLong, ByVal Failure As Long) As Boolean
-    Dim Value As LongLong = 123
+    Dim Value As LongLong: Value = 123
     Dim Status As Boolean
     Status = FilePrimitives.SetError(57)
     Status = BinaryFloat.TryParse(Bytes, 0, BufferPrimitives.ByteStorageLength(Bytes), BitWidth, Value)
@@ -75,7 +75,7 @@ Private Function CheckValue(ByRef Bytes() As Byte, ByVal BitWidth As Long, ByVal
 End Function
 Private Function SpanCases() As Boolean
     Dim Bytes(0 To 3) As Byte
-    Dim Value As LongLong = 123
+    Dim Value As LongLong: Value = 123
     Dim Status As Boolean
     Bytes(0) = 255
     Bytes(1) = 49

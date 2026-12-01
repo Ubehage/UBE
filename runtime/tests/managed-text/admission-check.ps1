@@ -32,7 +32,7 @@ function Fixture([string]$Name,[string]$Body) {
  [IO.File]::WriteAllText($manifest,"UBE-Project 1`r`nName = `"TextAdmission`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nDebugInformation = `"None`"`r`nSource = `"Probe.bas`"`r`n",$utf8)
  return $manifest
 }
-$control=Fixture 'numeric-control' "' Valid numeric storage and result control.`nPublic Function Main() As Long`nDim Value As Long = 21`nMain = Value * 2`nEnd Function`n"
+$control=Fixture 'numeric-control' "' Valid numeric storage and result control.`nPublic Function Main() As Long`nDim Value As Long: Value = 21`nMain = Value * 2`nEnd Function`n"
 $ir=Join-Path $artifacts 'preserved.ll';$exe=Join-Path $artifacts 'preserved.exe'
 $result=Run $CompilerExe @('--emit-llvm',$control,$ir)
 Require ($result.Code -eq 0 -and $result.Error.Length -eq 0 -and (Test-Path -LiteralPath $ir)) "Numeric emission control failed: $($result.Evidence)"
@@ -45,7 +45,7 @@ Require ($result.Code -eq 42 -and $result.Error.Length -eq 0) "Numeric native ob
 Write-Output 'PASS numeric control publishes IR and executable and returns expected42'
 $cases=@(
  @('string-local',"Public Function Main() As Long`nDim Value As String`nMain = 0`nEnd Function`n",'8/3/4','4:14'),
- @('string-literal',"Public Function Main() As Long`nDim Value As Long = `"text`"`nMain = Value`nEnd Function`n",'8/3/11','4:21'),
+ @('string-literal',"Public Function Main() As Long`nDim Value As Long: Value = `"text`"`nMain = Value`nEnd Function`n",'8/3/11','4:21'),
  @('string-function-result',"Private Function Value() As String`nEnd Function`nPublic Function Main() As Long`nMain = 0`nEnd Function`n",'8/3/4','3:29')
 )
 foreach($case in $cases) {
