@@ -177,7 +177,9 @@ where they disagree with this section.
   for every type except `Variant` (2026-12-01,
   [tests/optional/README.md](tests/optional/README.md)), `ReDim` and `Erase`
   for an array of one dimension (2026-12-01,
-  [tests/redim/README.md](tests/redim/README.md)). `ParamArray`,
+  [tests/redim/README.md](tests/redim/README.md)), `Property` procedures
+  and a `Function` read without parentheses (2026-12-01,
+  [tests/property/README.md](tests/property/README.md)). `ParamArray`,
   `Optional` on a `Variant` and `IsMissing` need `Variant` in full and are
   moved to "VB6 values".
 - [ ] **VB6 values**: `Date` as a day count, `Currency`, `Variant` in full,
@@ -199,7 +201,10 @@ where they disagree with this section.
   no type is written); an array declared with a size that is passed to a
   procedure can be resized there and is left without elements by `Erase`
   (VB6: error 10, and `Erase` keeps the size); `On Error Resume Next` and
-  `On Error GoTo 0` do not clear `Err` as they do in VB6.
+  `On Error GoTo 0` do not clear `Err` as they do in VB6. Found with
+  `Property` on 2026-12-01: a `Property Get` or `Function` without a type is
+  refused (8/2/8; VB6 returns a `Variant`), and `Static` before a procedure is
+  not accepted.
 - [ ] **VB6 strings.** A `String` that can be changed in place (`Mid(...) =`)
   and that VB6 code can measure and index as VB6 does. Needs a design note
   first, because the runtime stores text as UTF-8 today.
@@ -244,9 +249,10 @@ from compiler/Progress.md on 2026-11-30":
   overlapping builds to one output, the debug-capability regression. The list
   is in `../Workplan.md` under "Architecture review follow-up".
 
-A constraint to keep in mind: the bootstrap accepts at most 262,144 tokens per
-project and the compiler is close to that. Either the limit is raised in the
-bootstrap or the compiler source has to stay within it as features are added.
+A constraint to keep in mind: the bootstrap accepts at most 524,288 tokens per
+project (`MaximumProjectTokens` in `../bootstrap/src/SourceParser.bas`). The
+limit was 262,144 until 2026-12-01, when `Property` procedures took the
+compiler past it and it was raised.
 
 ## Complete language and product support
 

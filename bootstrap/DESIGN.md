@@ -64,7 +64,7 @@ return failure with a fresh diagnostic; they never infer success from the
 contents of VB6's `Err` object. Compilation state belongs to the caller, with
 no global mutable source, token or tree state.
 
-The parser's bounds are 65,536 tokens per module, 262,144 tokens per
+The parser's bounds are 65,536 tokens per module, 524,288 tokens per
 project, 65,536 tree nodes per project and 64 levels of recursive expression or
 block parsing. The lexer caps a token's raw spelling at 4,096 UTF-16 code units
 and an identifier at 128 decoded ASCII characters. The project token allowance

@@ -356,10 +356,12 @@ lines to 136), `PrimitiveRoles` (1,831 to 665), `ManagedSupport`,
 
 Two facts worth keeping:
 
-- The seed accepts at most 262,144 tokens per project
+- The seed accepted at most 262,144 tokens per project
   (`MaximumProjectTokens` in `../bootstrap/src/SourceParser.bas`) and the
-  compiler is close to it. A generated line per character went over the limit,
-  so the module packs seven characters into each LongLong constant.
+  compiler was close to it. A generated line per character went over the limit,
+  so the module packs seven characters into each LongLong constant. The limit
+  was raised to 524,288 on 2026-12-01, when `Property` procedures took the
+  compiler past it.
 - `CompilerText` depends only on `BufferPrimitives`. Keep it that way: every
   fixed module list that names one of the seven modules above now also names
   `CompilerText.bas`, and a wider dependency would have to be added to each.

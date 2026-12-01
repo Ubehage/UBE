@@ -126,11 +126,11 @@ Private Function BuildEdges(ByRef N() As SourceParser.SyntaxNode, ByRef A() As D
     Do While Node <= NodeCount
         If Charge(Work, D) = False Then Exit Function
         Kind = N(Node - 1).Kind
-        If (Kind = SourceParser.CallNode Or Kind = SourceParser.ThreadStartNode) And E(Node - 1).AccessKind <> 2 Then
+        If ((Kind = SourceParser.CallNode Or Kind = SourceParser.ThreadStartNode) And E(Node - 1).AccessKind <> 2) Or ExpressionBinder.StoresProperty(N, A, E, Node) Then
             Symbol = E(Node - 1).SymbolIndex
             If Symbol <> 0 Then
                 Parameter = A(Symbol - 1).FirstParameter
-                Argument = N(N(Node - 1).FirstChild - 1).NextSibling
+                Argument = ExpressionBinder.FirstArgument(N, Node)
                 Do
                     Place = ExpressionBinder.CallPlace(N, A, Parameter, Argument)
                     If Place = 0 Then Exit Do

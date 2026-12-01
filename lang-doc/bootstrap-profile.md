@@ -172,7 +172,7 @@ receivers are evaluated once before arguments and retained through synchronous
 calls, including field ByRef arguments. Class members do not enter unqualified
 standard-module lookup; Public, Private and package-local Friend visibility
 apply. Real-collector tests cover managed fields, cycles and receiver retention.
-Arrays as fields, lifecycle hooks, properties,
+Arrays as fields, lifecycle hooks,
 events, interfaces, instance CallNew targets and field aliases escaping directly
 or transitively to asynchronous work remain explicit unsupported forms.
 Object-collection enumeration also remains unsupported. These managed dependencies
@@ -428,6 +428,22 @@ VB6 raises error 10 and `Erase` keeps the size), more than one dimension
 (8/3/14), and an array as a member of a class or of a `Type` (0/8/11). The
 seed does not accept `ReDim` or `Erase`. Record:
 [`compiler/tests/redim/README.md`](../compiler/tests/redim/README.md).
+
+The UBE-written compiler accepts `Property Get`, `Property Let` and
+`Property Set` in a class and in a standard module, `Public`, `Private` or
+`Friend`, with parameters before the value (also `Optional` ones), and
+`Exit Property`. `T.P = V` calls the `Let` and `Set T.P = V` the `Set`; the
+arguments written at the property are evaluated before the assigned value,
+which is passed as a value of its own also to a `ByRef` parameter. A
+`Function` or `Property Get` that needs no argument is read without
+parentheses. As observed in VB6, the `Let` of a property must have the
+parameters of its `Get` (types, passing modes, names) and a value of the type
+the `Get` returns, the value of a `Set` is an object or a `Variant`, and a
+property shares its name with nothing else in its module. Not yet accepted:
+a `Property Get` without a type (8/2/8), a property that returns an array or
+a `Type` value (0/8/11), `Static`, and default properties. The seed does not
+accept `Property`. Record:
+[`compiler/tests/property/README.md`](../compiler/tests/property/README.md).
 
 The emitter rejects lifecycle hooks, explicit
 Raise in the executable root Main. (Cross-module initializer cycles can no

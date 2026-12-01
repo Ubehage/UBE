@@ -79,6 +79,13 @@ Public Const SkipsNextStatement As Long = 1
 ' must be a constant.
 Public Const StoresDefault As Long = 2
 
+' Value of the node of a Property procedure: which of the three it is. A Property Get is a
+' FunctionNode. A Property Let or Property Set is a SubNode whose last parameter takes the assigned
+' value. The value of an ordinary Sub or Function is zero.
+Public Const PropertyGet As Long = 1
+Public Const PropertyLet As Long = 2
+Public Const PropertySet As Long = 3
+
 ' Diagnostic codes and reasons. Each code is followed by the reasons it is reported with.
 ' The numbers are part of the compiler's output and tests assert them; do not renumber them.
 ' Reasons are numbered across the whole module; the gaps are reasons that are no longer reported.
@@ -106,6 +113,7 @@ Private Const DeclarationInitializer As Long = 46
 Private Const UnterminatedEnum As Long = 47
 Private Const EmptyEnum As Long = 48
 Private Const RequiredAfterOptional As Long = 49
+Private Const ExpectedPropertyKind As Long = 51
 
 ' Code: the source uses a form the compiler does not support.
 Private Const UnsupportedSyntax As Long = 3
@@ -1959,6 +1967,7 @@ Private Function ParseParameters(ByRef B() As Byte, ByRef T() As SourceScanner.S
     Dim HasTypeCharacter As Boolean
     Dim IsOptional As Boolean
     Dim AnyOptional As Boolean
+    Dim ValueSeen As Boolean
     On Error GoTo Failed
     S.Position = S.Position + 1
     If CodeAt(B, T, S, 0) <> SyntaxTokens.SymClose Then
@@ -1985,7 +1994,12 @@ Private Function ParseParameters(ByRef B() As Byte, ByRef T() As SourceScanner.S
                     If RequireSpace(T, S, D) = False Then Exit Function
                 End If
             End If
-            If AnyOptional And Not IsOptional Then Reject T, S, D, MalformedSyntax, RequiredAfterOptional: Exit Function
+            If ValueSeen Then Reject T, S, D, MalformedSyntax, RequiredAfterOptional: Exit Function
+            If AnyOptional And Not IsOptional Then
+                ' The last parameter of a Property Let or Property Set takes the assigned value; it follows any Optional ones.
+                If N(Parent - 1).Value <> PropertyLet And N(Parent - 1).Value <> PropertySet Then Reject T, S, D, MalformedSyntax, RequiredAfterOptional: Exit Function
+                ValueSeen = True
+            End If
             If IsOptional Then AnyOptional = True
             NameIndex = ReadName(B, T, S, D, False)
             If NameIndex < 0 Then Exit Function
@@ -2047,6 +2061,8 @@ Failed:
 End Function
 
 ' Retains a procedure signature, metadata and body with no spelling-based runtime special cases.
+' A Property procedure is kept as a Function (Get) or a Sub (Let, Set) whose value tells which it is;
+' Exit and End are written with Property for all three.
 Private Function ParseProcedure(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Parent As Long, ByVal Visibility As Long, ByVal IsIntrinsic As Boolean) As Boolean
     Dim Start As Long
     Dim NameIndex As Long
@@ -2054,12 +2070,29 @@ Private Function ParseProcedure(ByRef B() As Byte, ByRef T() As SourceScanner.So
     Dim Node As Long
     Dim Body As Long
     Dim HasTypeCharacter As Boolean
+    Dim Accessor As Long
+    Dim Code As Long
     On Error GoTo Failed
     Start = S.Position
     If IsIntrinsic Then Start = Start - 1
     S.ProcedureKind = CodeAt(B, T, S, 0)
     Kind = SubNode
     If S.ProcedureKind = SyntaxTokens.KwFunction Then Kind = FunctionNode
+    If S.ProcedureKind = SyntaxTokens.KwProperty Then
+        S.Position = S.Position + 1
+        If RequireSpace(T, S, D) = False Then Exit Function
+        Code = CodeAt(B, T, S, 0)
+        If Code = SyntaxTokens.KwGet Then
+            Accessor = PropertyGet
+            Kind = FunctionNode
+        ElseIf Code = SyntaxTokens.KwLet Then
+            Accessor = PropertyLet
+        ElseIf Code = SyntaxTokens.KwSet Then
+            Accessor = PropertySet
+        Else
+            ParseProcedure = Reject(T, S, D, MalformedSyntax, ExpectedPropertyKind): Exit Function
+        End If
+    End If
     S.Position = S.Position + 1
     If RequireSpace(T, S, D) = False Then Exit Function
     NameIndex = ReadName(B, T, S, D, False)
@@ -2068,6 +2101,7 @@ Private Function ParseProcedure(ByRef B() As Byte, ByRef T() As SourceScanner.So
     If Node = 0 Then Exit Function
     N(Node - 1).NameToken = NameIndex
     N(Node - 1).Modifier = Visibility
+    N(Node - 1).Value = Accessor
     N(Node - 1).IsIntrinsic = IsIntrinsic
     If Kind = FunctionNode Then
         If Not ReadTypeCharacter(B, T, N, S, D, Node, HasTypeCharacter) Then Exit Function
@@ -2358,7 +2392,7 @@ Private Function ParseModule(ByRef B() As Byte, ByRef T() As SourceScanner.Sourc
             Code = CodeAt(B, T, S, 0)
             If N(Root - 1).Kind = ClassNode Then
                 If Visibility = SyntaxTokens.KwGlobal Then ParseModule = Reject(T, S, D, UnsupportedSyntax, InvalidClassMember): Exit Function
-                If Code <> SyntaxTokens.KwSub And Code <> SyntaxTokens.KwFunction And Code <> SyntaxTokens.KwDim Then
+                If Code <> SyntaxTokens.KwSub And Code <> SyntaxTokens.KwFunction And Code <> SyntaxTokens.KwProperty And Code <> SyntaxTokens.KwDim Then
                     If Visibility = 0 Or Not SyntaxTokens.IsIdentifierToken(B, T, S.Position, S.TokenCount, False) Then ParseModule = Reject(T, S, D, UnsupportedSyntax, InvalidClassMember): Exit Function
                 End If
             End If
@@ -2368,7 +2402,7 @@ Private Function ParseModule(ByRef B() As Byte, ByRef T() As SourceScanner.Sourc
                 Code = CodeAt(B, T, S, 0)
                 If Code <> SyntaxTokens.KwSub And Code <> SyntaxTokens.KwFunction Then ParseModule = Reject(T, S, D, MalformedSyntax, IntrinsicNotProcedure): Exit Function
                 If ParseProcedure(B, T, N, S, D, Root, Visibility, True) = False Then Exit Function
-            ElseIf Code = SyntaxTokens.KwSub Or Code = SyntaxTokens.KwFunction Then
+            ElseIf Code = SyntaxTokens.KwSub Or Code = SyntaxTokens.KwFunction Or Code = SyntaxTokens.KwProperty Then
                 If ParseProcedure(B, T, N, S, D, Root, Visibility, False) = False Then Exit Function
             ElseIf Code = SyntaxTokens.KwType Then
                 If ParseRecord(B, T, N, S, D, Root, Visibility) = False Then Exit Function

@@ -41,33 +41,15 @@ statements. Take one statement at a time, each with its own gate and commit.
 | `Enum` | Done 2026-12-01 in a standard module; record `tests/enum/README.md` |
 | `Optional` | Done 2026-12-01 for every type except `Variant`; record `tests/optional/README.md`. `ParamArray`, `Optional` on a `Variant` and `IsMissing` are moved to the roadmap item "VB6 values" |
 | `ReDim` and `Erase` | Done 2026-12-01 for an array of one dimension; record `tests/redim/README.md` |
-| `Property` procedures | Next. Notes below |
-| `Declare` with `ByVal` at the call site, `GoSub`/`Return`, `On … GoTo`, the numbered-file statements | Not started, in this order |
+| `Property` procedures | Done 2026-12-01; record `tests/property/README.md` |
+| `Declare` with `ByVal` at the call site | Next. Nothing written yet; probe VB6 first |
+| `GoSub`/`Return`, `On … GoTo`, the numbered-file statements | Not started, in this order |
 
-Notes for `Property` procedures (nothing written yet; probe VB6 first):
-- The words exist as tokens and are reserved (`KwProperty`, `KwGet`, `KwLet`,
-  `KwSet`). `SourceParser.ParseModule` selects only `Sub` and `Function`; in a
-  class a `Property` is refused with 8/3/42 there. The `'property'` case of
-  `tests/class-members/check.ps1` (and `binding-check.ps1`) expects that and
-  must change, as must the list of unsupported forms in `CLASS-MEMBERS.md`.
-- `ParseProcedure` records the kind in `S.ProcedureKind`; `End` and `Exit`
-  are matched against it, and `ExpressionBinder.CheckRoots` checks `Exit`
-  again. The `.Value` of a procedure node is unused.
-- `DeclarationBinder.DeclareSymbol` keys a symbol by scope, region, lookup
-  domain and name and refuses a second one (0/1/1), so `Get`, `Let` and `Set`
-  of one name need regions of their own, and a check against any other
-  declaration of that name. `SubNode` and `FunctionNode` are tested by kind in
-  many places (`CollectTop`, `CollectMembers`, `ContainerScope`,
-  `CollectLocals`, `ResolveSignatures`, `IsInstanceMember`).
-- A `Function` read without parentheses is refused today
-  (`NameNotAValue`, 0/3/18); a property read is exactly that. An assignment
-  whose target is a call ends in `TargetNotWritable`; `TryEmitAssignment` has
-  no path for it.
-- Sketch: keep the node kinds (`Get` is a `FunctionNode`, `Let` and `Set` are
-  `SubNode`s) with a marker in `.Value`; a name or member that resolves to a
-  `Property Get` is a call without arguments; an assignment to a property is
-  bound and emitted as a call of the `Let` or `Set` with the assigned value as
-  the last argument.
+Left open by `Property`: a `Property Get` without a type (8/2/8, with
+`Function`); a property that returns an array or a `Type` value (0/8/11);
+`Static`; default properties; reading a property that has only a `Let` is
+reported as a member not found (0/2/11) where VB6 says "Invalid use of
+property".
 
 Left open by `ReDim` and `Erase`: `ReDim` of a name that is not declared
 (0/2/10); an array declared with a size that is passed to a procedure (VB6:
@@ -114,7 +96,8 @@ Things the previous items taught, needed for this one:
   (`DeclarationBinder.HeldValueRegion`). The type of such a variable is found
   when expressions are bound and re-applied by `ExpressionBinder.ApplyValueTypes`.
 - The compiler's own source and UBECore must not use a statement the seed lacks
-  (`Select Case`, `With`, `Enum`, `Optional`, `ReDim` and `Erase` now among them).
+  (`Select Case`, `With`, `Enum`, `Optional`, `ReDim`, `Erase` and `Property`
+  now among them).
 - `sed -i` turns a CRLF source file into LF. Change sources with an editor
   that keeps line endings, and count bare LF afterwards.
 - Code that walks a call must use `ExpressionBinder.CallPlace` and
@@ -144,6 +127,14 @@ Things the previous items taught, needed for this one:
   that reads `Err.Number` after an earlier error needs `Err.Clear`.
 - A class cannot have an array as a member (0/8/11); a test class that needs
   an array takes it as a parameter.
+- A name or member that resolves to a `Function` is a call without arguments,
+  and an assignment to a property is a call carried by the assignment node.
+  Code that walks a call starts with `ExpressionBinder.FirstArgument` and
+  must not assume the node is a `CallNode`.
+- The seed stops at `MaximumProjectTokens` tokens per project ("source token
+  count exceeded"); it was raised to 524,288 for `Property`.
+- A long perl script in a shell heredoc can be garbled by the command hook;
+  write it with the editor's file tool instead.
 - The seed does not accept a function's own name read as a value in a
   condition (`If F = 0 Then` inside `F`); use a local variable.
 - Diagnostic reason numbers appear in test expectations. Add new ones at the

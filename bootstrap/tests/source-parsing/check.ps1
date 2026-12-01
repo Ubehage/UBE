@@ -494,13 +494,15 @@ $script:passed++
 Write-Output 'PASS: 180025 project nodes accepted across six modules'
 
 $blankBody = ("`n" * 50000) + "Sub EmptyBody()`nEnd Sub"
-$manifest = New-Fixture 'near aggregate token bound' @($blankBody,$blankBody,$blankBody,$blankBody,$blankBody) @('TokensA','TokensB','TokensC','TokensD','TokensE')
+# The project may hold 524288 tokens: ten modules of about 50000 fit, the eleventh does not.
+$tokenNames = @('TokensA','TokensB','TokensC','TokensD','TokensE','TokensF','TokensG','TokensH','TokensI','TokensJ')
+$manifest = New-Fixture 'near aggregate token bound' @(@($blankBody) * 10) $tokenNames
 $tokenAst = Read-Ast $manifest
-Require (@($tokenAst.Nodes.Values | Where-Object { $_.Kind -eq 'sub' }).Count -eq 5) 'Near aggregate token bound lost procedures'
+Require (@($tokenAst.Nodes.Values | Where-Object { $_.Kind -eq 'sub' }).Count -eq 10) 'Near aggregate token bound lost procedures'
 $script:passed++
-Write-Output 'PASS: aggregate approximately 250000 tokens accepted'
-$manifest = New-Fixture 'aggregate token bound' @($blankBody,$blankBody,$blankBody,$blankBody,$blankBody,$blankBody) @('TokensA','TokensB','TokensC','TokensD','TokensE','TokensF')
-Assert-Rejected 'aggregate tokens bounded across modules' $manifest 'E_LIMIT' 'TokensF.bas:'
+Write-Output 'PASS: aggregate approximately 500000 tokens accepted'
+$manifest = New-Fixture 'aggregate token bound' @(@($blankBody) * 11) ($tokenNames + 'TokensK')
+Assert-Rejected 'aggregate tokens bounded across modules' $manifest 'E_LIMIT' 'TokensK.bas:'
 
 $manifest = New-Fixture 'valid after rejection' @("Sub Main()`nEnd Sub")
 $recovered = Read-Ast $manifest

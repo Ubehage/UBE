@@ -4,7 +4,7 @@ Option Explicit
 ' Retained syntax belongs to the caller; no parse state is shared between projects.
 Public Const MaximumSyntaxNodes As Long = 65536
 Public Const MaximumSyntaxDepth As Long = 64
-Public Const MaximumProjectTokens As Long = 262144
+Public Const MaximumProjectTokens As Long = 524288
 
 Public Type SyntaxNode
     Kind As String

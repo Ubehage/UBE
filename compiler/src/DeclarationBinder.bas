@@ -7,6 +7,11 @@ Public Const ResultRegion As Long = 4
 ' Holds the unnamed variables that keep the tested value of a Select Case or the object of a With.
 ' Nothing is looked up here by name, and a procedure may hold any number of them.
 Public Const HeldValueRegion As Long = 5
+' Hold the Property Let and the Property Set procedures of a module or class, so that the Get, the Let
+' and the Set of one property can share its name. A Property Get is declared in ValueRegion as a
+' Function is. A name is looked up here only where a value is assigned to it.
+Public Const PropertyLetRegion As Long = 6
+Public Const PropertySetRegion As Long = 7
 Public Const ResultSymbol As Long = 30
 
 ' Diagnostic codes of BindingDiagnostic, shared by every module that reports one, and the reasons this
@@ -301,6 +306,23 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' Tells whether a region holds the named members of a module or class.
+Private Function IsMemberRegion(ByVal Region As Long) As Boolean
+    IsMemberRegion = Region = ValueRegion Or Region = PropertyLetRegion Or Region = PropertySetRegion
+End Function
+
+' Tells which Property procedure a symbol is (SourceParser.PropertyGet, PropertyLet or PropertySet),
+' or zero for anything else.
+Public Function PropertyAccessor(ByRef N() As SourceParser.SyntaxNode, ByRef A() As BoundSymbol, ByVal Symbol As Long) As Long
+    On Error GoTo Failed
+    If Symbol < 1 Then Exit Function
+    If A(Symbol - 1).Kind <> SourceParser.SubNode And A(Symbol - 1).Kind <> SourceParser.FunctionNode Then Exit Function
+    PropertyAccessor = N(A(Symbol - 1).DeclarationNode - 1).Value
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' Derives declaration facts from retained syntax without evaluating constant values or array bounds.
 Private Function DeclarationFacts(ByRef N() As SourceParser.SyntaxNode, ByRef Item As BoundSymbol) As Boolean
     Dim Child As Long
@@ -309,7 +331,7 @@ Private Function DeclarationFacts(ByRef N() As SourceParser.SyntaxNode, ByRef It
     Kind = Item.Kind
     Item.NameToken = N(Item.DeclarationNode - 1).NameToken
     Item.Visibility = N(Item.DeclarationNode - 1).Modifier
-    If Item.Region <> ValueRegion Or Kind = SourceParser.FieldNode Or Kind = SourceParser.ParameterNode Then Item.Visibility = 0
+    If Not IsMemberRegion(Item.Region) Or Kind = SourceParser.FieldNode Or Kind = SourceParser.ParameterNode Then Item.Visibility = 0
     If Kind = SourceParser.ParameterNode Then Item.PassingMode = N(Item.DeclarationNode - 1).Modifier
     Child = N(Item.DeclarationNode - 1).FirstChild
     If Child <> 0 Then
@@ -354,12 +376,12 @@ Private Function AddDeclaration(ByRef B() As Byte, ByRef T() As SourceScanner.So
     If Scope <> 0 Then Item.LookupDomain = A(Scope - 1).LookupDomain
     If DeclarationFacts(N, Item) = False Then Exit Function
     If Item.NameToken < 0 Or Item.NameToken >= TokenCount Then Reject T, N, D, InvalidFacts, InvalidProject, ModuleIndex, Node: Exit Function
-    If Region = ModuleRegion Or (Region = ValueRegion And Kind <> SourceParser.FieldNode) Then
+    If Region = ModuleRegion Or (IsMemberRegion(Region) And Kind <> SourceParser.FieldNode) Then
         If SyntaxTokens.IsIDEContextName(B, T, Item.NameToken, TokenCount) Then Reject T, N, D, DuplicateName, ReservedContextName, ModuleIndex, Node: Exit Function
     End If
     If Kind = SourceParser.ModuleNode Or Kind = SourceParser.ClassNode Then
         Item.Visibility = SyntaxTokens.KwPublic
-    ElseIf Region = ValueRegion Then
+    ElseIf IsMemberRegion(Region) Then
         ParentKind = A(Scope - 1).Kind
         If ParentKind = SourceParser.ModuleNode Or ParentKind = SourceParser.ClassNode Then
             If Item.Visibility = SyntaxTokens.KwGlobal Then
@@ -406,6 +428,7 @@ Private Function CollectTop(ByRef B() As Byte, ByRef T() As SourceScanner.Source
     Dim Symbol As Long
     Dim Kind As Long
     Dim PreviousField As Long
+    Dim Region As Long
     On Error GoTo Failed
     Do While Index < C.ModuleCount
         If Not ContinueBinding(S) Then CollectTop = Reject(T, N, D, LimitExceeded, BindingWorkLimit, -1, 0): Exit Function
@@ -426,7 +449,12 @@ Private Function CollectTop(ByRef B() As Byte, ByRef T() As SourceScanner.Source
             If Charge(S) = False Then CollectTop = Reject(T, N, D, LimitExceeded, BindingWorkLimit, Index, Node): Exit Function
             Kind = N(Node - 1).Kind
             If Kind = SourceParser.SubNode Or Kind = SourceParser.FunctionNode Or Kind = SourceParser.TypeNode Or Kind = SourceParser.EnumNode Or Kind = SourceParser.VariableNode Or Kind = SourceParser.ConstantNode Then
-                Symbol = AddDeclaration(B, T, N, C.TokenCount, A, Buckets, Links, S, D, Index, Node, ModuleSymbols(Index), ValueRegion, Kind, 0)
+                Region = ValueRegion
+                If Kind = SourceParser.SubNode Then
+                    If N(Node - 1).Value = SourceParser.PropertyLet Then Region = PropertyLetRegion
+                    If N(Node - 1).Value = SourceParser.PropertySet Then Region = PropertySetRegion
+                End If
+                Symbol = AddDeclaration(B, T, N, C.TokenCount, A, Buckets, Links, S, D, Index, Node, ModuleSymbols(Index), Region, Kind, 0)
                 If Symbol = 0 Then Exit Function
                 NodeSymbols(Node - 1) = Symbol
                 If Kind = SourceParser.VariableNode And A(ModuleSymbols(Index) - 1).Kind = SourceParser.ClassNode Then
@@ -439,6 +467,29 @@ Private Function CollectTop(ByRef B() As Byte, ByRef T() As SourceScanner.Source
         Index = Index + 1
     Loop
     CollectTop = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' A Property Let or Property Set may share its name with the other two procedures of its property
+' and with nothing else in its module, as in VB6 ("Ambiguous name detected").
+Private Function CheckPropertyNames(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef C As ProjectSyntax.ProjectCounts, ByRef A() As BoundSymbol, ByRef Buckets() As Long, ByRef Links() As Long, ByRef S As BindingState, ByRef D As BindingDiagnostic) As Boolean
+    Dim Index As Long
+    Dim Other As Long
+    On Error GoTo Failed
+    Do While Index < S.Count
+        If Not ContinueBinding(S) Then CheckPropertyNames = Reject(T, N, D, LimitExceeded, BindingWorkLimit, -1, 0): Exit Function
+        If A(Index).Region = PropertyLetRegion Or A(Index).Region = PropertySetRegion Then
+            Other = FindSymbol(B, T, C.TokenCount, A, Buckets, Links, S, A(Index).ScopeSymbol, ValueRegion, A(Index).NameToken, A(Index).LookupDomain)
+            If S.Work >= 4000000 Then CheckPropertyNames = Reject(T, N, D, LimitExceeded, BindingWorkLimit, A(Index).ModuleIndex, A(Index).DeclarationNode): Exit Function
+            If Other <> 0 Then
+                If PropertyAccessor(N, A, Other) <> SourceParser.PropertyGet Then CheckPropertyNames = Reject(T, N, D, DuplicateName, AlreadyDeclared, A(Index).ModuleIndex, A(Index).DeclarationNode): Exit Function
+            End If
+        End If
+        Index = Index + 1
+    Loop
+    CheckPropertyNames = True
     Exit Function
 Failed:
     Err.Raise Err.Number
@@ -928,6 +979,7 @@ Public Function TryBindDeclarations(ByRef Bytes() As Byte, ByRef Tokens() As Sou
     If ResizeIndex(ModuleSymbols, Counts.ModuleCount, False) = False Then GoTo StorageFailure
     If ValidateTrees(Tokens, Nodes, Modules, Counts, NodeSymbols, State, Diagnostic) = False Then GoTo Rejected
     If CollectTop(Bytes, Tokens, Nodes, Modules, Counts, Candidate, Buckets, Links, NodeSymbols, ModuleSymbols, State, Diagnostic) = False Then GoTo Rejected
+    If CheckPropertyNames(Bytes, Tokens, Nodes, Counts, Candidate, Buckets, Links, State, Diagnostic) = False Then GoTo Rejected
     If CollectMembers(Bytes, Tokens, Nodes, Counts, Candidate, Buckets, Links, NodeSymbols, State, Diagnostic) = False Then GoTo Rejected
     If CollectLocals(Bytes, Tokens, Nodes, Modules, Counts, Candidate, Buckets, Links, NodeSymbols, State, Diagnostic) = False Then GoTo Rejected
     If ResolveSignatures(Bytes, Tokens, Nodes, Counts, PackageName, Candidate, Buckets, Links, ModuleSymbols, State, Diagnostic) = False Then GoTo Rejected

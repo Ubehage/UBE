@@ -100,7 +100,7 @@ try{
    @{Name='write-me';Main=$module;Class=($head+"Public Sub Change()`r`nSet Me = Nothing`r`nEnd Sub`r`n");File='Gate.cls';Line=5;Code='E_COMPILE'},
    @{Name='byref-me';Main=$module;Class=($head+"Public Sub Change()`r`nHelpers.ClearReference Me`r`nEnd Sub`r`n");File='Gate.cls';Line=5;Code='E_COMPILE'}
   )
-  foreach($unsupported in @(@('array-field','Public Values() As Long','E_COMPILE'),@('field-initializer','Public Value As Long = 1','E_LOAD'),@('initialize-hook',"Private Sub Class_Initialize()`r`nEnd Sub",'E_COMPILE'),@('terminate-hook',"Private Sub Class_Terminate()`r`nEnd Sub",'E_COMPILE'),@('property',"Public Property Get Value() As Long`r`nEnd Property",'E_LOAD'))){
+  foreach($unsupported in @(@('array-field','Public Values() As Long','E_COMPILE'),@('field-initializer','Public Value As Long = 1','E_LOAD'),@('initialize-hook',"Private Sub Class_Initialize()`r`nEnd Sub",'E_COMPILE'),@('terminate-hook',"Private Sub Class_Terminate()`r`nEnd Sub",'E_COMPILE'))){
    $cases+=@{Name=$unsupported[0];Main=$module;Class=($head+$unsupported[1]+"`r`n");File='Gate.cls';Line=4;Code=$unsupported[2]}
   }
   $fieldClass=$head+"Public Value As Long`r`n"

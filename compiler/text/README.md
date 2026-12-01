@@ -66,5 +66,6 @@ None of these keeps shared state, so they are safe from any compiler thread.
 
 The generated module packs seven characters into each LongLong constant, with
 the first character in the lowest byte. One source line per seven characters
-keeps the module within the bootstrap's limit of 262,144 tokens per project; a
-line per character does not fit.
+kept the module within the bootstrap's limit of 262,144 tokens per project
+when it was written; a line per character did not fit. The limit is 524,288
+since 2026-12-01.

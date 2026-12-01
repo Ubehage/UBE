@@ -19,8 +19,9 @@ Fields currently admit scalar, String, Variant, class/Object reference and
 finite-record values. Each new object receives neutral per-instance storage.
 Reference assignment preserves identity. Scalar field accesses and nested
 record fields reuse existing checked loads, stores, conversions and managed
-write barriers. Arrays, declaration initializers, lifecycle hooks, properties,
-events and interfaces remain unsupported and receive diagnostics. Class
+write barriers. Arrays, declaration initializers, lifecycle hooks,
+events and interfaces remain unsupported and receive diagnostics. `Property`
+procedures were added on 2026-12-01 (`tests/property/README.md`). Class
 methods as CallNew targets, and field aliases that escape directly or
 transitively to asynchronous work, remain unsupported. Ordinary synchronous
 field ByRef arguments retain their owning receiver throughout the call.
@@ -166,7 +167,7 @@ The root README status is concise and the language profile/public manual agree
 with the admitted implementation. Browser rendering remains unverified.
 
 No further implementation is pending for this increment. Continue within the
-existing complete-language roadmap; lifecycle hooks, properties, events,
+existing complete-language roadmap; lifecycle hooks, events,
 interfaces, array fields and asynchronously escaping field aliases remain
 unsupported. Select and inspect the next dependency before changing code.
 

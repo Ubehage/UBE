@@ -42,7 +42,7 @@ Negative inputs cover lexical truncation/invalid characters, malformed syntax,
 required keyword spacing, reserved declaration names, Option Explicit Off,
 unsupported constructs, a failure in the second module, and token-length,
 token-count, aggregate-token and nesting limits, plus checked project-node growth. Sixty nested
-groups and approximately 250,000 aggregate tokens must still pass. Each
+groups and approximately 500,000 aggregate tokens must still pass. Each
 rejection must return exit 1 with the
 expected category/location and no PARSE OK. A failed AST dump must publish no
 partial NODE records. One fail-fast diagnostic is sufficient; a later valid

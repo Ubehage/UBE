@@ -623,7 +623,11 @@ Public Function TryEmitStatement(ByRef N() As SourceParser.SyntaxNode, ByRef A()
     If NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.ControlSite, Node, 0, 0, 0) = False Then Exit Function
     If Not NativeFrames.TryRetireTemporaries(P, S, B, Token, Catalog) Then Exit Function
     If Not NativeEmission.Safepoint(S, B, Token, Catalog) Then Exit Function
-    If Kind = SourceParser.VariableNode Or Kind = SourceParser.AssignmentNode Then
+    If ExpressionBinder.StoresProperty(N, A, E, Node) Then
+        ' An assignment to a property is a call of its Property Let or Property Set.
+        Value = NativeExpressions.EmitExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Node, Terminated)
+        If S.Text.Failed Then Exit Function
+    ElseIf Kind = SourceParser.VariableNode Or Kind = SourceParser.AssignmentNode Then
         If TryEmitAssignment(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Node, Terminated) = False Then Exit Function
     ElseIf Kind = SourceParser.CallNode Or Kind = SourceParser.ThreadStartNode Then
         Value = NativeExpressions.EmitExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Node, Terminated)
