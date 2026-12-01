@@ -475,6 +475,14 @@ that a `GoSub` leaves is kept until that `GoSub` has returned or the
 procedure ends. The seed does not accept `GoSub` and `Return`. Record:
 [`compiler/tests/gosub/README.md`](../compiler/tests/gosub/README.md).
 
+The UBE-written compiler accepts `On value GoTo` and `On value GoSub` with a
+list of labels of the same procedure. The value is converted to an `Integer`
+(error 6 if it does not fit). 1 selects the first label, 2 the second and so
+on; 0 and a value above the number of labels, up to 255, go on to the next
+statement; a value below 0 or above 255 is error 5. `On … GoSub` counts as a
+`GoSub`. The seed accepts only `On Error`. Record:
+[`compiler/tests/on-goto/README.md`](../compiler/tests/on-goto/README.md).
+
 The emitter rejects lifecycle hooks, explicit
 Raise in the executable root Main. (Cross-module initializer cycles can no
 longer arise: variable declarations have no values since 2026-12-01.)

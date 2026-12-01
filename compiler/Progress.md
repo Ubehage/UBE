@@ -44,18 +44,22 @@ statements. Take one statement at a time, each with its own gate and commit.
 | `Property` procedures | Done 2026-12-01; record `tests/property/README.md` |
 | `Declare` with `ByVal` at the call site | Done 2026-12-01 for numbers, text (`ByVal … As String`), a `Type` of numbers, `As Any` and `ByVal` at the call site; record `tests/declare/README.md` |
 | `GoSub`/`Return` | Done 2026-12-01; record `tests/gosub/README.md` |
-| `On … GoTo` and `On … GoSub`, the numbered-file statements | Not started, in this order. `On … GoTo` is next |
+| `On … GoTo` and `On … GoSub` | Done 2026-12-01; record `tests/on-goto/README.md` |
+| The numbered-file statements | Not started; next |
 
 Left open by `GoSub`: one call of a procedure holds at most 126 `GoSub`s that
 have not returned (the next is error 28); VB6 held 100,000 in the probe. The
 places are cells of the frame. Listed under "VB6 values" in `Roadmap.md`.
 
-For `On … GoTo` and `On … GoSub`: `SourceParser.ParseOnError` expects `Error`
-after `On`, so the new statement must branch off before it. `GoSubNode` and
-`NativeControl.TryEmitSubroutine` are what `On … GoSub` should reuse; the
-block after a `GoSub` is named after the node of the `GoSub`
-(`subroutine.back.N`), and `Return` lists every `GoSubNode` of the procedure,
-so a new kind of node that calls a subroutine must be added to that list.
+Left open by `On … GoTo`: VB6 gives error 94 for a value that is `Null`; the
+compiler has no `Null` yet, so this is not checked. It belongs to "VB6
+values" in `Roadmap.md` with the rest of `Variant`.
+
+For the numbered-file statements: `Open` is a reserved word in the seed
+already, so the compiler's own source does not use it as a name. Start by
+probing VB6 for the exact behaviour of each statement, as was done for
+`GoSub` and `On … GoTo`, and decide from the probe which statements make up
+the first step.
 
 Left open by `Declare` (the record lists every difference from VB6): a
 `ByRef … As String` parameter and a `String` result (VB6 passes a `BSTR`); a
@@ -119,7 +123,12 @@ Things the previous items taught, needed for this one:
   when expressions are bound and re-applied by `ExpressionBinder.ApplyValueTypes`.
 - The compiler's own source and UBECore must not use a statement the seed lacks
   (`Select Case`, `With`, `Enum`, `Optional`, `ReDim`, `Erase`, `Property`,
-  `Declare`, `GoSub` and `Return` now among them).
+  `Declare`, `GoSub`, `Return` and `On … GoTo` now among them).
+- A statement that is several jumps can hold each jump as a child that is an
+  ordinary `GoToNode` or `GoSubNode`, as `ComputedBranchNode` does. Whatever
+  looks for those kinds of node then needs no change.
+- Probe VB6 before settling how a value is converted: `On … GoTo` converts to
+  `Integer`, not `Long`, which only values above 32767 show.
 - `And` and `Or` evaluate both sides. `If Kind = X And Plans(Scope - 1).F = 0`
   fails for a node outside a procedure (`Scope` is zero); a failure in
   planning is reported as 0/7/1 at the output file, with no source location.

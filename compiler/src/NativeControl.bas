@@ -668,6 +668,65 @@ Failed:
     S.ErrorNode = S.CurrentNode
 End Function
 
+' Emits On expression GoTo or GoSub. The expression is evaluated once, as an Integer, so a value
+' an Integer cannot hold is error 6. Below 0 or above 255 is error 5. Both are as in VB6. The value selects a label by its place in the list, from one; any
+' other value goes on to the next statement. A GoSub in the list gets the block and the return
+' place that the plain statement has, so Return finds it as it finds any other GoSub.
+Private Function TryEmitComputedBranch(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef L() As AggregateLayout.StorageFact, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef Pins() As Long, ByRef Escapes() As NativeEscapes.EscapeFact, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByVal Continuation As Long, ByRef Terminated As Boolean) As Boolean
+    Dim Value As Long
+    Dim Limit As Long
+    Dim Below As Long
+    Dim Above As Long
+    Dim Invalid As Long
+    Dim Child As Long
+    Dim Place As Long
+    Dim Target As Long
+    On Error GoTo Failed
+    Child = N(Node - 1).FirstChild
+    Value = NativeExpressions.EmitConvertedExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Child, SyntaxTokens.KwInteger, Terminated)
+    If S.Text.Failed Then Exit Function
+    If Terminated Then TryEmitComputedBranch = True: Exit Function
+    Limit = NativeEmission.Literal(S, B, Token, Catalog, 0)
+    Below = NativeEmission.NewValue(S)
+    If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.BelowBound, Below, Value, Limit, 0) Then Exit Function
+    Limit = NativeEmission.Literal(S, B, Token, Catalog, 255)
+    Above = NativeEmission.NewValue(S)
+    If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.AboveBound, Above, Value, Limit, 0) Then Exit Function
+    Invalid = NativeEmission.NewValue(S)
+    If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.EitherCondition, Invalid, Below, Above, 0) Then Exit Function
+    If Not NativeEmission.GuardError(S, B, Token, Catalog, Seen, Nexts, Invalid, 5) Then Exit Function
+    If Not NativeStorage.ReleaseAllPins(S, B, Token, Catalog, P(S.CurrentSymbol - 1).PinCount) Then Exit Function
+    If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.ComputedBranch, Value, Continuation, 0, 0) Then Exit Function
+    Child = N(Child - 1).NextSibling
+    Do While Child <> 0
+        If Not NativeEmission.Charge(S) Then Exit Function
+        Place = Place + 1
+        ' A GoTo goes straight to its label; a GoSub goes to its own block below.
+        Target = Child
+        If N(Child - 1).Kind = SourceParser.GoToNode Then Target = A(E(Child - 1).SymbolIndex - 1).DeclarationNode
+        If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.ComputedBranchCase, Place, Target, 0, 0) Then Exit Function
+        Child = N(Child - 1).NextSibling
+    Loop
+    If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.SwitchEnd, 0, 0, 0, 0) Then Exit Function
+    Child = N(N(Node - 1).FirstChild - 1).NextSibling
+    Do While Child <> 0
+        If Not NativeEmission.Charge(S) Then Exit Function
+        If N(Child - 1).Kind = SourceParser.GoSubNode Then
+            If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.Label, Child, 0, 0, 0) Then Exit Function
+            If Not TryEmitSubroutine(N, A, E, P, S, B, Token, Catalog, Seen, Nexts, Child, Continuation) Then Exit Function
+        End If
+        Child = N(Child - 1).NextSibling
+    Loop
+    Terminated = True
+    TryEmitComputedBranch = True
+    Exit Function
+Failed:
+    S.Text.Failed = True
+    S.Text.Failure = 1
+    S.Text.ErrorNumber = Err.Number
+    S.ErrorNode = S.CurrentNode
+End Function
+
 ' Emits one statement and its control-flow continuation. FailureNext is where control resumes when
 ' the statement fails and the procedure goes on to the next statement.
 Public Function TryEmitStatement(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef L() As AggregateLayout.StorageFact, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef Pins() As Long, ByRef Escapes() As NativeEscapes.EscapeFact, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByVal Continuation As Long, ByVal FailureNext As Long) As Boolean
@@ -719,6 +778,8 @@ Public Function TryEmitStatement(ByRef N() As SourceParser.SyntaxNode, ByRef A()
     ElseIf Kind = SourceParser.GoSubNode Or Kind = SourceParser.ReturnNode Then
         If Not TryEmitSubroutine(N, A, E, P, S, B, Token, Catalog, Seen, Nexts, Node, Continuation) Then Exit Function
         Terminated = True
+    ElseIf Kind = SourceParser.ComputedBranchNode Then
+        If Not TryEmitComputedBranch(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Node, Continuation, Terminated) Then Exit Function
     ElseIf Kind = SourceParser.OnErrorNode Then
         If NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.ControlHandler, E(Node - 1).SymbolIndex, 0, 0, 0) = False Then Exit Function
     ElseIf Kind = SourceParser.IfNode Then

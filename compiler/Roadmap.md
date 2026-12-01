@@ -183,7 +183,9 @@ where they disagree with this section.
   numbers, text (`ByVal … As String`), a `Type` of numbers, `As Any` and
   `ByVal` at the call site (2026-12-01,
   [tests/declare/README.md](tests/declare/README.md)), `GoSub` and `Return`
-  (2026-12-01, [tests/gosub/README.md](tests/gosub/README.md)). `ParamArray`,
+  (2026-12-01, [tests/gosub/README.md](tests/gosub/README.md)), `On … GoTo`
+  and `On … GoSub` (2026-12-01,
+  [tests/on-goto/README.md](tests/on-goto/README.md)). `ParamArray`,
   `Optional` on a `Variant` and `IsMissing` need `Variant` in full and are
   moved to "VB6 values".
 - [ ] **VB6 values**: `Date` as a day count, `Currency`, `Variant` in full,

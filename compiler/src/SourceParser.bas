@@ -52,6 +52,9 @@ Public Const LibraryNode As Long = 42
 Public Const GoSubNode As Long = 43
 ' Return to the statement after the last GoSub that has not returned.
 Public Const ReturnNode As Long = 44
+' On expression GoTo or GoSub with a list of labels. Its first child is the expression; each other
+' child is a GoToNode or a GoSubNode for one label, in the order written.
+Public Const ComputedBranchNode As Long = 45
 
 ' Value of a ResizeNode written with Preserve.
 Public Const KeepsElements As Long = 1
@@ -1096,6 +1099,51 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' Parses On expression GoTo labels and On expression GoSub labels. Each label becomes a GoToNode or
+' a GoSubNode of its own, so that it is found and emitted as the plain statement is.
+Private Function ParseComputedBranch(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic) As Long
+    Dim Start As Long
+    Dim Node As Long
+    Dim Child As Long
+    Dim Kind As Long
+    Dim NameIndex As Long
+    On Error GoTo Failed
+    Start = S.Position
+    S.Position = S.Position + 1
+    If Not RequireSpace(T, S, D) Then Exit Function
+    Node = NewNode(T, N, S, D, ComputedBranchNode, Start)
+    If Node = 0 Then Exit Function
+    Child = ParseExpression(B, T, N, S, D, 1)
+    If Child = 0 Then Exit Function
+    AddChild N, Node, Child
+    Kind = GoToNode
+    If CodeAt(B, T, S, 0) = SyntaxTokens.KwGoSub Then
+        Kind = GoSubNode
+        S.Position = S.Position + 1
+    Else
+        If Not Expect(B, T, S, D, SyntaxTokens.KwGoTo) Then Exit Function
+    End If
+    If Not RequireSpace(T, S, D) Then Exit Function
+    Do
+        If Not Checkpoint(T, S, D) Then Exit Function
+        Start = S.Position
+        NameIndex = ReadLabel(B, T, S, D)
+        If NameIndex < 0 Then Exit Function
+        Child = NewNode(T, N, S, D, Kind, Start)
+        If Child = 0 Then Exit Function
+        N(Child - 1).NameToken = NameIndex
+        FinishNode T, N, S, Child
+        AddChild N, Node, Child
+        If CodeAt(B, T, S, 0) <> SyntaxTokens.SymComma Then Exit Do
+        S.Position = S.Position + 1
+    Loop
+    FinishNode T, N, S, Node
+    ParseComputedBranch = Node
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' Parses one executable statement, preserving explicit calls and assignment evaluation order.
 Private Function ParseStatement(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic) As Long
     Dim Start As Long
@@ -1113,7 +1161,14 @@ Private Function ParseStatement(ByRef B() As Byte, ByRef T() As SourceScanner.So
     If Code = SyntaxTokens.KwFor Then ParseStatement = ParseFor(B, T, N, S, D): Exit Function
     If Code = SyntaxTokens.KwSyncLock Then ParseStatement = ParseSyncLock(B, T, N, S, D): Exit Function
     If Code = SyntaxTokens.KwIf Then ParseStatement = ParseIf(B, T, N, S, D): Exit Function
-    If Code = SyntaxTokens.KwOn Then ParseStatement = ParseOnError(B, T, N, S, D): Exit Function
+    If Code = SyntaxTokens.KwOn Then
+        If CodeAt(B, T, S, 1) = SyntaxTokens.KwError Then
+            ParseStatement = ParseOnError(B, T, N, S, D)
+        Else
+            ParseStatement = ParseComputedBranch(B, T, N, S, D)
+        End If
+        Exit Function
+    End If
     If Code = SyntaxTokens.KwCallNew Then
         Node = ParseThreadStart(B, T, N, S, D)
         If Node = 0 Then Exit Function

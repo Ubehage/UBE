@@ -2156,6 +2156,11 @@ Private Function CheckRoots(ByRef B() As Byte, ByRef T() As SourceScanner.Source
             Loop
         ElseIf Kind = SourceParser.GoToNode Or Kind = SourceParser.GoSubNode Or Kind = SourceParser.OnErrorNode Then
             If BindBranch(B, T, N, M, C, A, F, H, L, S, D, Node) = False Then Exit Function
+        ElseIf Kind = SourceParser.ComputedBranchNode Then
+            ' The labels are nodes of their own and are bound as GoTo and GoSub are.
+            Child = N(Node - 1).FirstChild
+            If Not BindExpression(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Child, 0, SyntaxTokens.KwInteger) Then Exit Function
+            If Not ConvertValue(N, M, A, F, X, S, D, Child, SyntaxTokens.KwInteger) Then Exit Function
         ElseIf Kind = SourceParser.ExitNode Then
             If N(Node - 1).Value = SyntaxTokens.KwDo Or N(Node - 1).Value = SyntaxTokens.KwFor Then
                 Parent = N(Node - 1).Parent

@@ -398,5 +398,7 @@
 {"name":"ConstructHold","text":"  %construct.hold.{0} = getelementptr i64, ptr %frame.storage, i64 {3}\n  store i64 0, ptr %construct.hold.{0}"},
 {"name":"ConstructHoldChange","text":"  %hold.{3}.{0}.{1} = load i64, ptr %construct.hold.{0}\n  %held.{3}.{0}.{1} = add i64 %hold.{3}.{0}.{1}, {2}\n  store i64 %held.{3}.{0}.{1}, ptr %construct.hold.{0}"},
 {"name":"ConstructHeld","text":"  %construct.held.{0} = load i64, ptr %construct.hold.{1}\n  %v{0} = icmp eq i64 %construct.held.{0}, 0\n  br i1 %v{0}, label %construct.free.{0}, label %construct.kept.{0}\nconstruct.free.{0}:"},
-{"name":"ConstructKept","text":"  br label %construct.kept.{0}\nconstruct.kept.{0}:"}
+{"name":"ConstructKept","text":"  br label %construct.kept.{0}\nconstruct.kept.{0}:"},
+{"name":"ComputedBranch","text":"  switch i64 %v{0}, label %b{1} ["},
+{"name":"ComputedBranchCase","text":"    i64 {0}, label %b{1}"}
 ]
