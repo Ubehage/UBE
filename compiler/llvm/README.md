@@ -99,7 +99,7 @@ not native execution or qualification of a new emitter; the native lowering
 acceptance gates must establish that separately.
 
 On 2026-12-01 the runtime is 276,256 bytes with byte sum 22,451,631; the
-389-template catalog is 56,801 bytes with byte sum 4,547,590. Run runtime-text.ps1,
+400-template catalog is 58,328 bytes with byte sum 4,678,472. Run runtime-text.ps1,
 llvm-templates.ps1 and native-imports.ps1 without -Write to verify source parity.
 The import definition contains exactly 50 reviewed Kernel32 imports;
 `LoadLibraryW` and `GetProcAddress` were added for `Declare`.

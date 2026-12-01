@@ -48,6 +48,10 @@ Public Const ResizeNode As Long = 40
 ' Erase of one array. Its child is the name of the array.
 Public Const EraseNode As Long = 41
 Public Const LibraryNode As Long = 42
+' GoSub to a label; the label is the node's name, as for GoTo.
+Public Const GoSubNode As Long = 43
+' Return to the statement after the last GoSub that has not returned.
+Public Const ReturnNode As Long = 44
 
 ' Value of a ResizeNode written with Preserve.
 Public Const KeepsElements As Long = 1
@@ -1117,14 +1121,20 @@ Private Function ParseStatement(ByRef B() As Byte, ByRef T() As SourceScanner.So
         ParseStatement = Node
         Exit Function
     End If
-    If Code = SyntaxTokens.KwGoTo Then
+    If Code = SyntaxTokens.KwGoTo Or Code = SyntaxTokens.KwGoSub Then
         S.Position = S.Position + 1
         If RequireSpace(T, S, D) = False Then Exit Function
         NameIndex = ReadLabel(B, T, S, D)
         If NameIndex < 0 Then Exit Function
-        Node = NewNode(T, N, S, D, GoToNode, Start)
+        Value = GoToNode
+        If Code = SyntaxTokens.KwGoSub Then Value = GoSubNode
+        Node = NewNode(T, N, S, D, Value, Start)
         If Node = 0 Then Exit Function
         N(Node - 1).NameToken = NameIndex
+    ElseIf Code = SyntaxTokens.KwReturn Then
+        S.Position = S.Position + 1
+        Node = NewNode(T, N, S, D, ReturnNode, Start)
+        If Node = 0 Then Exit Function
     ElseIf Code = SyntaxTokens.KwExit Then
         S.Position = S.Position + 1
         Code = CodeAt(B, T, S, 0)

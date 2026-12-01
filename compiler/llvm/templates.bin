@@ -873,4 +873,22 @@ call:  %real.{0} = bitcast i64 %arg.{0} to double  %bits.{0} = trunc i64 %arg.{0
   store i64 %whole.{0}.{1}, ptr %home.{0}.{1}, align 8  %home.{0}.{1} = getelementptr i64, ptr %arg.{0}, i64 {1}
   %place.{0}.{1} = getelementptr i8, ptr %record.{0}, i64 {2}
   %back.{0}.{1} = load i64, ptr %place.{0}.{1}, align 1
-  store i64 %back.{0}.{1}, ptr %home.{0}.{1}, align 8
+  store i64 %back.{0}.{1}, ptr %home.{0}.{1}, align 8  %subroutine.depth = getelementptr i64, ptr %frame.storage, i64 {3}
+  %subroutine.sites = getelementptr i64, ptr %subroutine.depth, i64 1
+  store i64 0, ptr %subroutine.depth  %subroutine.at.{1} = load i64, ptr %subroutine.depth
+  %v{0} = icmp uge i64 %subroutine.at.{1}, {2}  %subroutine.place.{0} = getelementptr i32, ptr %subroutine.sites, i64 %subroutine.at.{0}
+  store i32 {0}, ptr %subroutine.place.{0}
+  %subroutine.next.{0} = add i64 %subroutine.at.{0}, 1
+  store i64 %subroutine.next.{0}, ptr %subroutine.depthsubroutine.back.{0}:  %subroutine.at.{1} = load i64, ptr %subroutine.depth
+  %v{0} = icmp eq i64 %subroutine.at.{1}, 0  %subroutine.next.{0} = sub i64 %subroutine.at.{0}, 1
+  store i64 %subroutine.next.{0}, ptr %subroutine.depth
+  %subroutine.place.{0} = getelementptr i32, ptr %subroutine.sites, i64 %subroutine.next.{0}
+  %subroutine.site.{0} = load i32, ptr %subroutine.place.{0}
+  switch i32 %subroutine.site.{0}, label %return.fail [    i32 {0}, label %subroutine.back.{0}  %construct.hold.{0} = getelementptr i64, ptr %frame.storage, i64 {3}
+  store i64 0, ptr %construct.hold.{0}  %hold.{3}.{0}.{1} = load i64, ptr %construct.hold.{0}
+  %held.{3}.{0}.{1} = add i64 %hold.{3}.{0}.{1}, {2}
+  store i64 %held.{3}.{0}.{1}, ptr %construct.hold.{0}  %construct.held.{0} = load i64, ptr %construct.hold.{1}
+  %v{0} = icmp eq i64 %construct.held.{0}, 0
+  br i1 %v{0}, label %construct.free.{0}, label %construct.kept.{0}
+construct.free.{0}:  br label %construct.kept.{0}
+construct.kept.{0}:

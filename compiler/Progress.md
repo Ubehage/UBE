@@ -43,7 +43,19 @@ statements. Take one statement at a time, each with its own gate and commit.
 | `ReDim` and `Erase` | Done 2026-12-01 for an array of one dimension; record `tests/redim/README.md` |
 | `Property` procedures | Done 2026-12-01; record `tests/property/README.md` |
 | `Declare` with `ByVal` at the call site | Done 2026-12-01 for numbers, text (`ByVal … As String`), a `Type` of numbers, `As Any` and `ByVal` at the call site; record `tests/declare/README.md` |
-| `GoSub`/`Return`, `On … GoTo`, the numbered-file statements | Not started, in this order. `GoSub`/`Return` is next |
+| `GoSub`/`Return` | Done 2026-12-01; record `tests/gosub/README.md` |
+| `On … GoTo` and `On … GoSub`, the numbered-file statements | Not started, in this order. `On … GoTo` is next |
+
+Left open by `GoSub`: one call of a procedure holds at most 126 `GoSub`s that
+have not returned (the next is error 28); VB6 held 100,000 in the probe. The
+places are cells of the frame. Listed under "VB6 values" in `Roadmap.md`.
+
+For `On … GoTo` and `On … GoSub`: `SourceParser.ParseOnError` expects `Error`
+after `On`, so the new statement must branch off before it. `GoSubNode` and
+`NativeControl.TryEmitSubroutine` are what `On … GoSub` should reuse; the
+block after a `GoSub` is named after the node of the `GoSub`
+(`subroutine.back.N`), and `Return` lists every `GoSubNode` of the procedure,
+so a new kind of node that calls a subroutine must be added to that list.
 
 Left open by `Declare` (the record lists every difference from VB6): a
 `ByRef … As String` parameter and a `String` result (VB6 passes a `BSTR`); a
@@ -106,8 +118,15 @@ Things the previous items taught, needed for this one:
   (`DeclarationBinder.HeldValueRegion`). The type of such a variable is found
   when expressions are bound and re-applied by `ExpressionBinder.ApplyValueTypes`.
 - The compiler's own source and UBECore must not use a statement the seed lacks
-  (`Select Case`, `With`, `Enum`, `Optional`, `ReDim`, `Erase`, `Property`
-  and `Declare` now among them).
+  (`Select Case`, `With`, `Enum`, `Optional`, `ReDim`, `Erase`, `Property`,
+  `Declare`, `GoSub` and `Return` now among them).
+- `And` and `Or` evaluate both sides. `If Kind = X And Plans(Scope - 1).F = 0`
+  fails for a node outside a procedure (`Scope` is zero); a failure in
+  planning is reported as 0/7/1 at the output file, with no source location.
+- A statement that control can jump to lets go of every `For Each` and
+  `SyncLock` it does not lie inside (`NativeFrames.TryLeaveConstructs`). A
+  new kind of jump that comes back, as `GoSub` does, must keep them
+  (`NativeFrames.HoldsSubroutineCall`).
 - `sed -i` turns a CRLF source file into LF. Change sources with an editor
   that keeps line endings, and count bare LF afterwards.
 - Code that walks a call must use `ExpressionBinder.CallPlace` and

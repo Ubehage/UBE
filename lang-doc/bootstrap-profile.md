@@ -467,6 +467,14 @@ and `Type`s of more than 2,048 bytes together in one `Declare` (0/8/93),
 `Declare`. Record:
 [`compiler/tests/declare/README.md`](../compiler/tests/declare/README.md).
 
+The UBE-written compiler accepts `GoSub` to a named or numbered label of the
+same procedure and `Return`, in every kind of procedure. `Return` without a
+`GoSub` is error 3. One call of a procedure holds at most 126 `GoSub`s that
+have not returned; the next is error 28. A `For Each` loop or a `SyncLock`
+that a `GoSub` leaves is kept until that `GoSub` has returned or the
+procedure ends. The seed does not accept `GoSub` and `Return`. Record:
+[`compiler/tests/gosub/README.md`](../compiler/tests/gosub/README.md).
+
 The emitter rejects lifecycle hooks, explicit
 Raise in the executable root Main. (Cross-module initializer cycles can no
 longer arise: variable declarations have no values since 2026-12-01.)

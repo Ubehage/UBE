@@ -182,7 +182,8 @@ where they disagree with this section.
   [tests/property/README.md](tests/property/README.md)), `Declare` for
   numbers, text (`ByVal … As String`), a `Type` of numbers, `As Any` and
   `ByVal` at the call site (2026-12-01,
-  [tests/declare/README.md](tests/declare/README.md)). `ParamArray`,
+  [tests/declare/README.md](tests/declare/README.md)), `GoSub` and `Return`
+  (2026-12-01, [tests/gosub/README.md](tests/gosub/README.md)). `ParamArray`,
   `Optional` on a `Variant` and `IsMissing` need `Variant` in full and are
   moved to "VB6 values".
 - [ ] **VB6 values**: `Date` as a day count, `Currency`, `Variant` in full,
@@ -217,7 +218,9 @@ where they disagree with this section.
   work, a `Type` variable for an `As Any` parameter is refused (0/8/93), and
   `Len` and `LenB` of a `Type` do not exist; and
   the compiler does not refuse a declaration that follows a procedure, as VB6
-  does.
+  does. Found with `GoSub` on 2026-12-01: one call of a procedure holds at
+  most 126 `GoSub`s that have not returned (error 28 after that; VB6 held
+  100,000), because they are kept in the frame.
 - [ ] **VB6 strings.** A `String` that can be changed in place (`Mid(...) =`)
   and that VB6 code can measure and index as VB6 does. Needs a design note
   first, because the runtime stores text as UTF-8 today.

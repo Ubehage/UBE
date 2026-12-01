@@ -20,6 +20,10 @@ Private Const RaiseInEntryProcedure As Long = 51
 
 ' Reasons reported with DeclarationBinder.InvalidFacts: the facts handed over by an earlier stage are inconsistent.
 Private Const InvalidPlanningInput As Long = 50
+
+' Frame cells of a procedure with GoSub or Return: one counts the GoSubs that have not returned, the
+' others hold two of them each.
+Public Const ReturnSiteFrameCells As Long = 64
 Public Type NativeSymbolPlan
     IsReachable As Boolean
     ContextOffset As Long
@@ -29,6 +33,8 @@ Public Type NativeSymbolPlan
     PinCount As Long
     FirstConstruct As Long
     LastConstruct As Long
+    ' Frame cells that hold the GoSubs that have not returned; zero in a procedure without GoSub and Return.
+    ReturnSiteCells As Long
     ResultSymbol As Long
     FirstScopeSymbol As Long
     NextScopeSymbol As Long
@@ -378,6 +384,7 @@ Private Function PlanConstructStorage(ByRef N() As SourceParser.SyntaxNode, ByRe
                 Plans(Scope - 1).FirstConstruct = Node
             End If
             Plans(Scope - 1).LastConstruct = Node
+            If NativeFrames.HoldsSubroutineCall(N, Node) Then Cells = Cells + 1
         End If
         If Not AddCells(N, M, C, Plans, D, Scope, Cells, Node) Then Exit Function
     End If
@@ -387,7 +394,15 @@ Private Function PlanConstructStorage(ByRef N() As SourceParser.SyntaxNode, ByRe
             Plans(Scope - 1).FirstConstruct = Node
         End If
         Plans(Scope - 1).LastConstruct = Node
-        If Not AddCells(N, M, C, Plans, D, Scope, 6, Node) Then Exit Function
+        Cells = 6
+        If NativeFrames.HoldsSubroutineCall(N, Node) Then Cells = 7
+        If Not AddCells(N, M, C, Plans, D, Scope, Cells, Node) Then Exit Function
+    End If
+    If Kind = SourceParser.GoSubNode Or Kind = SourceParser.ReturnNode Then
+        If Plans(Scope - 1).ReturnSiteCells = 0 Then
+            If Not AddCells(N, M, C, Plans, D, Scope, ReturnSiteFrameCells, Node) Then Exit Function
+            Plans(Scope - 1).ReturnSiteCells = ReturnSiteFrameCells
+        End If
     End If
     PlanConstructStorage = True
     Exit Function

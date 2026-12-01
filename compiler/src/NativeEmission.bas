@@ -18,6 +18,8 @@ Public Type EmissionState
     ForExit As Long
     FirstConstruct As Long
     LastConstruct As Long
+    ' The procedure has GoSub or Return, so a construct may be left by a GoSub that returns into it.
+    CountsSubroutineCalls As Boolean
     FailureCount As Long
     CountedDepth As Boolean
     ErrorNode As Long
@@ -77,6 +79,7 @@ Public Sub BeginFunction(ByRef State As EmissionState, ByVal Symbol As Long, ByV
     State.ForExit = 0
     State.FirstConstruct = 0
     State.LastConstruct = 0
+    State.CountsSubroutineCalls = False
     State.ValueNumber = 0
     State.BlockNumber = NodeCount
     State.FailureCount = 0
@@ -110,7 +113,8 @@ Public Function TryLine(ByRef State As EmissionState, ByRef Buffer() As Byte, By
     If Template = LLVMTemplates.ManagedLocalOwnerRoot Or Template = LLVMTemplates.ManagedTemporaryOwnerRoot Or Template = LLVMTemplates.ManagedPinRoot Then Cells = 4
     If Template = LLVMTemplates.EnumerationRoot Then Cells = 4
     If Template = LLVMTemplates.MonitorSlots Then Cells = 6
-    If Template = LLVMTemplates.ConstructState Then Cells = 1
+    If Template = LLVMTemplates.ConstructState Or Template = LLVMTemplates.ConstructHold Then Cells = 1
+    If Template = LLVMTemplates.SubroutineState Then Cells = NativePlanning.ReturnSiteFrameCells
     If Template = LLVMTemplates.AllocateVariantConversion Then Cells = 1
     If Template = LLVMTemplates.ManagedIncomingOwnerRoot Then Cells = 5
     If Template = LLVMTemplates.InstanceRoot Then Cells = 5

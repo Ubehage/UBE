@@ -600,6 +600,74 @@ Failed:
     S.ErrorNode = S.CurrentNode
 End Function
 
+' Adds Change to the count of each For Each and SyncLock around a GoSub: one more when the GoSub
+' jumps, one less when it has returned. NativeFrames.TryLeaveConstructs keeps a construct whose
+' count is not zero. Stage tells the two uses apart in the names of the values.
+Private Function TryCountSubroutineCall(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByVal Node As Long, ByVal Change As Long, ByVal Stage As Long) As Boolean
+    Dim Construct As Long
+    On Error GoTo Failed
+    Construct = N(Node - 1).Parent
+    Do While Construct <> 0 And Construct <> A(S.CurrentSymbol - 1).DeclarationNode
+        If Not NativeEmission.Charge(S) Then Exit Function
+        If N(Construct - 1).Kind = SourceParser.SyncLockNode Or (N(Construct - 1).Kind = SourceParser.ForNode And N(Construct - 1).Value = 2) Then
+            If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.ConstructHoldChange, Construct, Node, Change, Stage) Then Exit Function
+        End If
+        Construct = N(Construct - 1).Parent
+    Loop
+    TryCountSubroutineCall = True
+    Exit Function
+Failed:
+    S.Text.Failed = True
+    S.Text.Failure = 1
+    S.Text.ErrorNumber = Err.Number
+    S.ErrorNode = S.CurrentNode
+End Function
+
+' Emits GoSub or Return. The frame holds the GoSubs of this call that have not returned, each as
+' the number of its node. GoSub adds itself and jumps to its label; more of them than the frame
+' holds is error 28. Return takes the last one and jumps to the statement after it; with none it is
+' error 3, as in VB6. The statement after a GoSub is reached through a block of its own, so that
+' Return can select it by the number of the GoSub.
+Private Function TryEmitSubroutine(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByVal Continuation As Long) As Boolean
+    Dim Test As Long
+    Dim Root As Long
+    Dim Other As Long
+    On Error GoTo Failed
+    Test = NativeEmission.NewValue(S)
+    If N(Node - 1).Kind = SourceParser.GoSubNode Then
+        If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.SubroutineFull, Test, Node, (NativePlanning.ReturnSiteFrameCells - 1) * 2, 0) Then Exit Function
+        If Not NativeEmission.GuardError(S, B, Token, Catalog, Seen, Nexts, Test, 28) Then Exit Function
+        If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.SubroutineEnter, Node, 0, 0, 0) Then Exit Function
+        If Not TryCountSubroutineCall(N, A, S, B, Token, Catalog, Node, 1, 0) Then Exit Function
+        If Not NativeStorage.ReleaseAllPins(S, B, Token, Catalog, P(S.CurrentSymbol - 1).PinCount) Then Exit Function
+        If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.Branch, A(E(Node - 1).SymbolIndex - 1).DeclarationNode, 0, 0, 0) Then Exit Function
+        If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.SubroutineSite, Node, 0, 0, 0) Then Exit Function
+        If Not TryCountSubroutineCall(N, A, S, B, Token, Catalog, Node, -1, 1) Then Exit Function
+        TryEmitSubroutine = NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.Branch, Continuation, 0, 0, 0)
+        Exit Function
+    End If
+    If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.SubroutineNone, Test, Node, 0, 0) Then Exit Function
+    If Not NativeEmission.GuardError(S, B, Token, Catalog, Seen, Nexts, Test, 3) Then Exit Function
+    If Not NativeStorage.ReleaseAllPins(S, B, Token, Catalog, P(S.CurrentSymbol - 1).PinCount) Then Exit Function
+    If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.SubroutineLeave, Node, 0, 0, 0) Then Exit Function
+    Root = A(S.CurrentSymbol - 1).DeclarationNode
+    Other = Root
+    Do While Other <> 0
+        If Not NativeEmission.Charge(S) Then Exit Function
+        If N(Other - 1).Kind = SourceParser.GoSubNode Then
+            If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.SubroutineCase, Other, 0, 0, 0) Then Exit Function
+        End If
+        Other = NativeFrames.NextInScope(N, Root, Other)
+    Loop
+    TryEmitSubroutine = NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.SwitchEnd, 0, 0, 0, 0)
+    Exit Function
+Failed:
+    S.Text.Failed = True
+    S.Text.Failure = 1
+    S.Text.ErrorNumber = Err.Number
+    S.ErrorNode = S.CurrentNode
+End Function
+
 ' Emits one statement and its control-flow continuation. FailureNext is where control resumes when
 ' the statement fails and the procedure goes on to the next statement.
 Public Function TryEmitStatement(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef L() As AggregateLayout.StorageFact, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef Pins() As Long, ByRef Escapes() As NativeEscapes.EscapeFact, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByVal Continuation As Long, ByVal FailureNext As Long) As Boolean
@@ -647,6 +715,9 @@ Public Function TryEmitStatement(ByRef N() As SourceParser.SyntaxNode, ByRef A()
         End If
         If NativeStorage.ReleaseAllPins(S, B, Token, Catalog, P(S.CurrentSymbol - 1).PinCount) = False Then Exit Function
         If NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.Branch, Target, 0, 0, 0) = False Then Exit Function
+        Terminated = True
+    ElseIf Kind = SourceParser.GoSubNode Or Kind = SourceParser.ReturnNode Then
+        If Not TryEmitSubroutine(N, A, E, P, S, B, Token, Catalog, Seen, Nexts, Node, Continuation) Then Exit Function
         Terminated = True
     ElseIf Kind = SourceParser.OnErrorNode Then
         If NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.ControlHandler, E(Node - 1).SymbolIndex, 0, 0, 0) = False Then Exit Function

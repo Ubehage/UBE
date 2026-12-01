@@ -60,7 +60,8 @@ Before any new features are added, Claude is putting the existing work in order:
    compiler does not have yet are being added one at a time: `Select Case`,
    `With`, `Enum`, `Optional` parameters, `ReDim`, `Erase` and `Property`
    procedures work, and so does `Declare`, so a program can call Windows
-   functions with numbers, text and custom types. `GoSub` is next.
+   functions with numbers, text and custom types. `GoSub` and `Return` work
+   too. `On … GoTo` is next.
 
 **After that**
 

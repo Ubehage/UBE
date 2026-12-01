@@ -2154,7 +2154,7 @@ Private Function CheckRoots(ByRef B() As Byte, ByRef T() As SourceScanner.Source
                 Child = N(Child - 1).NextSibling
                 If N(Child - 1).Kind = SourceParser.ThenNode Then Exit Do
             Loop
-        ElseIf Kind = SourceParser.GoToNode Or Kind = SourceParser.OnErrorNode Then
+        ElseIf Kind = SourceParser.GoToNode Or Kind = SourceParser.GoSubNode Or Kind = SourceParser.OnErrorNode Then
             If BindBranch(B, T, N, M, C, A, F, H, L, S, D, Node) = False Then Exit Function
         ElseIf Kind = SourceParser.ExitNode Then
             If N(Node - 1).Value = SyntaxTokens.KwDo Or N(Node - 1).Value = SyntaxTokens.KwFor Then

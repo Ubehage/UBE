@@ -389,9 +389,20 @@ Public Const LibraryFieldOutWide As Long = 386
 Public Const LibraryFieldBackSigned As Long = 387
 Public Const LibraryFieldBackUnsigned As Long = 388
 Public Const LibraryFieldBackWide As Long = 389
-Public Const TemplateCount As Long = 389
-Public Const CatalogLength As Long = 56801
-Public Const CatalogByteSum As Long = 4547590
+Public Const SubroutineState As Long = 390
+Public Const SubroutineFull As Long = 391
+Public Const SubroutineEnter As Long = 392
+Public Const SubroutineSite As Long = 393
+Public Const SubroutineNone As Long = 394
+Public Const SubroutineLeave As Long = 395
+Public Const SubroutineCase As Long = 396
+Public Const ConstructHold As Long = 397
+Public Const ConstructHoldChange As Long = 398
+Public Const ConstructHeld As Long = 399
+Public Const ConstructKept As Long = 400
+Public Const TemplateCount As Long = 400
+Public Const CatalogLength As Long = 58328
+Public Const CatalogByteSum As Long = 4678472
 
 ' Returns one exact span without changing caller outputs for an unknown identity.
 Public Function TrySpan(ByVal Id As Long, ByRef Start As Long, ByRef Count As Long) As Boolean
@@ -784,4 +795,15 @@ Public Function TrySpan(ByVal Id As Long, ByRef Start As Long, ByRef Count As Lo
     If Id = 387 Then Start = 55996: Count = 286: TrySpan = True: Exit Function
     If Id = 388 Then Start = 56282: Count = 286: TrySpan = True: Exit Function
     If Id = 389 Then Start = 56568: Count = 233: TrySpan = True: Exit Function
+    If Id = 390 Then Start = 56801: Count = 177: TrySpan = True: Exit Function
+    If Id = 391 Then Start = 56978: Count = 102: TrySpan = True: Exit Function
+    If Id = 392 Then Start = 57080: Count = 247: TrySpan = True: Exit Function
+    If Id = 393 Then Start = 57327: Count = 20: TrySpan = True: Exit Function
+    If Id = 394 Then Start = 57347: Count = 99: TrySpan = True: Exit Function
+    If Id = 395 Then Start = 57446: Count = 324: TrySpan = True: Exit Function
+    If Id = 396 Then Start = 57770: Count = 39: TrySpan = True: Exit Function
+    If Id = 397 Then Start = 57809: Count = 110: TrySpan = True: Exit Function
+    If Id = 398 Then Start = 57919: Count = 165: TrySpan = True: Exit Function
+    If Id = 399 Then Start = 58084: Count = 193: TrySpan = True: Exit Function
+    If Id = 400 Then Start = 58277: Count = 51: TrySpan = True: Exit Function
 End Function

@@ -22,6 +22,22 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' Tells whether a GoSub is written inside a For Each or SyncLock. Such a construct counts the
+' GoSubs from inside it that have not returned, and is not released while there are any: the
+' subroutine usually lies outside the construct and returns into it.
+Public Function HoldsSubroutineCall(ByRef N() As SourceParser.SyntaxNode, ByVal Construct As Long) As Boolean
+    Dim Node As Long
+    On Error GoTo Failed
+    Node = NextInScope(N, Construct, Construct)
+    Do While Node <> 0
+        If N(Node - 1).Kind = SourceParser.GoSubNode Then HoldsSubroutineCall = True: Exit Function
+        Node = NextInScope(N, Construct, Node)
+    Loop
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' Registers real local or borrowed storage after its neutral payload exists.
 Private Function RegisterSymbols(ByRef A() As DeclarationBinder.BoundSymbol, ByRef L() As AggregateLayout.StorageFact, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte) As Boolean
     Dim Symbol As Long
@@ -248,6 +264,11 @@ Private Function EmitNodeStorage(ByRef N() As SourceParser.SyntaxNode, ByRef E()
         End If
     End If
     If E(Node - 1).ScopeSymbol = S.CurrentSymbol Then
+        If N(Node - 1).Kind = SourceParser.SyncLockNode Or (N(Node - 1).Kind = SourceParser.ForNode And N(Node - 1).Value = 2) Then
+            If HoldsSubroutineCall(N, Node) Then
+                If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.ConstructHold, Node, 0, 0, 0) Then Exit Function
+            End If
+        End If
         If N(Node - 1).Kind = SourceParser.SyncLockNode Then
             If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.MonitorSlots, Node, 0, 0, 0) Then Exit Function
         End If
@@ -349,6 +370,9 @@ Private Function EmitFrame(ByRef N() As SourceParser.SyntaxNode, ByRef A() As De
     If P(S.CurrentSymbol - 1).FirstConstruct <> 0 Then
         If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.ConstructState, 0, 0, 0, 0) Then Exit Function
     End If
+    If P(S.CurrentSymbol - 1).ReturnSiteCells <> 0 Then
+        If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.SubroutineState, 0, 0, 0, 0) Then Exit Function
+    End If
     If S.ManagedRoles.CollectSymbol <> 0 Then
         If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.ManagedEntryFrame, 0, 0, 0, 0) Then Exit Function
     End If
@@ -428,6 +452,7 @@ Public Function TryProcedureStart(ByRef N() As SourceParser.SyntaxNode, ByRef A(
     NativeEmission.BeginFunction S, Symbol, A(Symbol - 1).ModuleIndex, NodeCount, P(Symbol - 1).ResultSymbol, True
     S.FirstConstruct = P(Symbol - 1).FirstConstruct
     S.LastConstruct = P(Symbol - 1).LastConstruct
+    S.CountsSubroutineCalls = P(Symbol - 1).ReturnSiteCells <> 0
     S.CurrentNode = A(Symbol - 1).DeclarationNode
     If Fragment(S, B, Token, Catalog, LLVMTemplates.ProcedureStart, Symbol) = False Then Exit Function
     If DeclarationBinder.IsInstanceMember(A, Symbol) Then
@@ -540,6 +565,7 @@ Public Function TryLeaveConstructs(ByRef N() As SourceParser.SyntaxNode, ByRef E
     Dim Ancestor As Long
     Dim Keep As Boolean
     Dim Value As Long
+    Dim Held As Long
     On Error GoTo Failed
     If S.FirstConstruct = 0 Then TryLeaveConstructs = True: Exit Function
     Node = S.LastConstruct
@@ -555,11 +581,23 @@ Public Function TryLeaveConstructs(ByRef N() As SourceParser.SyntaxNode, ByRef E
                 Ancestor = N(Ancestor - 1).Parent
             Loop
             If Not Keep Then
+                ' A construct that a GoSub left is kept until that GoSub has returned. Its own first
+                ' statement and the end of the procedure release it whatever is pending.
+                Held = 0
+                If S.CountsSubroutineCalls And Destination <> 0 And Destination <> Node Then
+                    If HoldsSubroutineCall(N, Node) Then
+                        Held = NativeEmission.NewValue(S)
+                        If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.ConstructHeld, Held, Node, 0, 0) Then Exit Function
+                    End If
+                End If
                 Value = NativeEmission.NewValue(S)
                 If N(Node - 1).Kind = SourceParser.SyncLockNode Then
                     If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.MonitorRelease, Value, Node, 0, 0) Then Exit Function
                 Else
                     If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.EnumerationRelease, Value, Node, 0, 0) Then Exit Function
+                End If
+                If Held <> 0 Then
+                    If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.ConstructKept, Held, 0, 0, 0) Then Exit Function
                 End If
             ElseIf N(Node - 1).Kind = SourceParser.SyncLockNode Then
                 Value = NativeEmission.NewValue(S)

@@ -387,5 +387,16 @@
 {"name":"LibraryFieldOutWide","text":"  %from.{0}.{1} = getelementptr i64, ptr %arg.{0}, i64 {1}\n  %cell.{0}.{1} = load i64, ptr %from.{0}.{1}, align 8\n  %to.{0}.{1} = getelementptr i8, ptr %record.{0}, i64 {2}\n  store i64 %cell.{0}.{1}, ptr %to.{0}.{1}, align 1"},
 {"name":"LibraryFieldBackSigned","text":"  %home.{0}.{1} = getelementptr i64, ptr %arg.{0}, i64 {1}\n  %place.{0}.{1} = getelementptr i8, ptr %record.{0}, i64 {3}\n  %back.{0}.{1} = load i{2}, ptr %place.{0}.{1}, align 1\n  %whole.{0}.{1} = sext i{2} %back.{0}.{1} to i64\n  store i64 %whole.{0}.{1}, ptr %home.{0}.{1}, align 8"},
 {"name":"LibraryFieldBackUnsigned","text":"  %home.{0}.{1} = getelementptr i64, ptr %arg.{0}, i64 {1}\n  %place.{0}.{1} = getelementptr i8, ptr %record.{0}, i64 {3}\n  %back.{0}.{1} = load i{2}, ptr %place.{0}.{1}, align 1\n  %whole.{0}.{1} = zext i{2} %back.{0}.{1} to i64\n  store i64 %whole.{0}.{1}, ptr %home.{0}.{1}, align 8"},
-{"name":"LibraryFieldBackWide","text":"  %home.{0}.{1} = getelementptr i64, ptr %arg.{0}, i64 {1}\n  %place.{0}.{1} = getelementptr i8, ptr %record.{0}, i64 {2}\n  %back.{0}.{1} = load i64, ptr %place.{0}.{1}, align 1\n  store i64 %back.{0}.{1}, ptr %home.{0}.{1}, align 8"}
+{"name":"LibraryFieldBackWide","text":"  %home.{0}.{1} = getelementptr i64, ptr %arg.{0}, i64 {1}\n  %place.{0}.{1} = getelementptr i8, ptr %record.{0}, i64 {2}\n  %back.{0}.{1} = load i64, ptr %place.{0}.{1}, align 1\n  store i64 %back.{0}.{1}, ptr %home.{0}.{1}, align 8"},
+{"name":"SubroutineState","text":"  %subroutine.depth = getelementptr i64, ptr %frame.storage, i64 {3}\n  %subroutine.sites = getelementptr i64, ptr %subroutine.depth, i64 1\n  store i64 0, ptr %subroutine.depth"},
+{"name":"SubroutineFull","text":"  %subroutine.at.{1} = load i64, ptr %subroutine.depth\n  %v{0} = icmp uge i64 %subroutine.at.{1}, {2}"},
+{"name":"SubroutineEnter","text":"  %subroutine.place.{0} = getelementptr i32, ptr %subroutine.sites, i64 %subroutine.at.{0}\n  store i32 {0}, ptr %subroutine.place.{0}\n  %subroutine.next.{0} = add i64 %subroutine.at.{0}, 1\n  store i64 %subroutine.next.{0}, ptr %subroutine.depth"},
+{"name":"SubroutineSite","text":"subroutine.back.{0}:"},
+{"name":"SubroutineNone","text":"  %subroutine.at.{1} = load i64, ptr %subroutine.depth\n  %v{0} = icmp eq i64 %subroutine.at.{1}, 0"},
+{"name":"SubroutineLeave","text":"  %subroutine.next.{0} = sub i64 %subroutine.at.{0}, 1\n  store i64 %subroutine.next.{0}, ptr %subroutine.depth\n  %subroutine.place.{0} = getelementptr i32, ptr %subroutine.sites, i64 %subroutine.next.{0}\n  %subroutine.site.{0} = load i32, ptr %subroutine.place.{0}\n  switch i32 %subroutine.site.{0}, label %return.fail ["},
+{"name":"SubroutineCase","text":"    i32 {0}, label %subroutine.back.{0}"},
+{"name":"ConstructHold","text":"  %construct.hold.{0} = getelementptr i64, ptr %frame.storage, i64 {3}\n  store i64 0, ptr %construct.hold.{0}"},
+{"name":"ConstructHoldChange","text":"  %hold.{3}.{0}.{1} = load i64, ptr %construct.hold.{0}\n  %held.{3}.{0}.{1} = add i64 %hold.{3}.{0}.{1}, {2}\n  store i64 %held.{3}.{0}.{1}, ptr %construct.hold.{0}"},
+{"name":"ConstructHeld","text":"  %construct.held.{0} = load i64, ptr %construct.hold.{1}\n  %v{0} = icmp eq i64 %construct.held.{0}, 0\n  br i1 %v{0}, label %construct.free.{0}, label %construct.kept.{0}\nconstruct.free.{0}:"},
+{"name":"ConstructKept","text":"  br label %construct.kept.{0}\nconstruct.kept.{0}:"}
 ]
