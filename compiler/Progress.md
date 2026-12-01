@@ -32,11 +32,38 @@ section "Align the compiler with the language definition" in `Roadmap.md`.
 Scope, from `Roadmap.md`: `Select Case`, `With`, `Property` procedures, `Enum`,
 `Optional` and `ParamArray`, `ReDim` and `Erase` as statements, `Declare` with
 `ByVal` at the call site, `GoSub`/`Return`, `On … GoTo`, the numbered-file
-statements. Not started. "Remove the forms that are not VB6" was finished on
-2026-12-01; this item is the next one to begin. It is large: take one
-statement at a time, each with its own gate and commit.
+statements. Take one statement at a time, each with its own gate and commit.
+
+| Statement | State |
+|---|---|
+| `Select Case` | Done 2026-12-01; record `tests/select-case/README.md` |
+| `With` | Next. Design below |
+| `Enum`, `Optional` and `ParamArray`, `ReDim` and `Erase`, `Property` procedures, `Declare` with `ByVal` at the call site, `GoSub`/`Return`, `On … GoTo`, the numbered-file statements | Not started, in this order |
+
+Design chosen for `With` (not yet written): the technique of `Select Case`. The
+parser adds a hidden local variable that holds the object, an assignment that
+evaluates the `With` expression once, and reads a leading `.Member` as a member
+of that variable. `With` on a `Type` value must work on the variable itself and
+not on a copy, which this technique cannot do; refuse that form with a located
+message until it has an alias mechanism, and say so in the record.
+
+Left open by `Select Case`: a `Variant` tested value is not tested (waits for
+"VB6 values"); an object tested value needs default properties (same item).
 
 Things the previous items taught, needed for this one:
+- Ask VB6 itself when a behaviour is in doubt: build a small probe with
+  `VB6.EXE /make` (`../VB6.md`; `bootstrap/tools/dismiss-vb6-message.ps1`
+  closes its message boxes; the project name must differ from the module name)
+  and let it write its observations to a file. Two guesses about `Select Case`
+  were wrong until this was done.
+- A new statement can often be built from existing ones in the parser, with a
+  hidden variable in a symbol region of its own
+  (`DeclarationBinder.SelectValueRegion`). The type of such a variable is found
+  when expressions are bound and re-applied by `ExpressionBinder.ApplyValueTypes`.
+- The compiler's own source and UBECore must not use a statement the seed lacks
+  (`Select Case` now among them).
+- A changed parameter list of a `Public` procedure is caught first by the seed
+  build; `build-compiler.ps1` shows the message.
 - A support source in `std-lib/src` that changes must be followed by
   `runtime/managed-source-identities.ps1 -Write`, and a change to
   `compiler/llvm/templates.json` by `bootstrap/tools/llvm-templates.ps1 -Write`;

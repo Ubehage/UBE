@@ -16,6 +16,7 @@ Public Function TryEmitSequence(ByRef N() As SourceParser.SyntaxNode, ByRef A() 
     Dim Node As Long
     Dim NextNode As Long
     Dim Target As Long
+    Dim FailureNext As Long
     On Error GoTo Failed
     If Parent = 0 Then TryEmitSequence = True: Exit Function
     Node = N(Parent - 1).FirstChild
@@ -24,7 +25,13 @@ Public Function TryEmitSequence(ByRef N() As SourceParser.SyntaxNode, ByRef A() 
         NextNode = N(Node - 1).NextSibling
         Target = Continuation
         If NextNode <> 0 Then Target = NextNode
-        If TryEmitStatement(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Node, Target) = False Then Exit Function
+        FailureNext = Target
+        ' When the tested value of a Select Case fails, its Case clauses, the next statement, are skipped too.
+        If NextNode <> 0 And N(Node - 1).Kind = SourceParser.AssignmentNode And N(Node - 1).Modifier = SourceParser.SkipsNextStatement Then
+            FailureNext = Continuation
+            If N(NextNode - 1).NextSibling <> 0 Then FailureNext = N(NextNode - 1).NextSibling
+        End If
+        If TryEmitStatement(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Node, Target, FailureNext) = False Then Exit Function
         Node = NextNode
     Loop
     TryEmitSequence = True
@@ -426,23 +433,75 @@ Failed:
     S.ErrorNode = S.CurrentNode
 End Function
 
-' Emits one statement and its control-flow continuation.
-Public Function TryEmitStatement(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef L() As AggregateLayout.StorageFact, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef Pins() As Long, ByRef Escapes() As NativeEscapes.EscapeFact, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByVal Continuation As Long) As Boolean
-    Dim Kind As Long
+' Emits an If. Its conditions are tested in order and the first that holds selects the Then branch;
+' an ordinary If has one condition, an If made from a Case list has one for each item.
+' A condition that fails counts as one that does not hold and selects the Else branch; handlers still dispatch first.
+Private Function TryEmitIf(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef L() As AggregateLayout.StorageFact, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef Pins() As Long, ByRef Escapes() As NativeEscapes.EscapeFact, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByVal Continuation As Long) As Boolean
     Dim Child As Long
     Dim ThenNode As Long
     Dim ElseNode As Long
+    Dim ThenEntry As Long
+    Dim ElseEntry As Long
+    Dim NextTest As Long
+    Dim Value As Long
+    Dim Test As Long
+    Dim Terminated As Boolean
+    On Error GoTo Failed
+    Child = N(Node - 1).FirstChild
+    ThenNode = N(Child - 1).NextSibling
+    Do While N(ThenNode - 1).Kind <> SourceParser.ThenNode
+        If Not NativeEmission.Charge(S) Then Exit Function
+        ThenNode = N(ThenNode - 1).NextSibling
+    Loop
+    ElseNode = N(ThenNode - 1).NextSibling
+    ElseEntry = SequenceEntry(N, ElseNode, Continuation)
+    ThenEntry = SequenceEntry(N, ThenNode, Continuation)
+    S.CurrentNext = ElseEntry
+    Do While Child <> ThenNode
+        If Not NativeEmission.Charge(S) Then Exit Function
+        NextTest = ElseEntry
+        If N(Child - 1).NextSibling <> ThenNode Then NextTest = NativeEmission.NewBlock(S)
+        Terminated = False
+        Value = NativeExpressions.EmitConvertedExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Child, SyntaxTokens.KwBoolean, Terminated)
+        If S.Text.Failed Then Exit Function
+        If Terminated = False Then
+            Test = NativeEmission.NewValue(S)
+            If NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.ValueNonzero, Test, Value, 0, 0) = False Then Exit Function
+            If NativeStorage.ReleaseAllPins(S, B, Token, Catalog, P(S.CurrentSymbol - 1).PinCount) = False Then Exit Function
+            If NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.ConditionalBranch, Test, ThenEntry, NextTest, 0) = False Then Exit Function
+        End If
+        If NextTest <> ElseEntry Then
+            If NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.Label, NextTest, 0, 0, 0) = False Then Exit Function
+        End If
+        Child = N(Child - 1).NextSibling
+    Loop
+    If TryEmitSequence(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, ThenNode, Continuation) = False Then Exit Function
+    If TryEmitSequence(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, ElseNode, Continuation) = False Then Exit Function
+    TryEmitIf = True
+    Exit Function
+Failed:
+    S.Text.Failed = True
+    S.Text.Failure = 1
+    S.Text.ErrorNumber = Err.Number
+    S.ErrorNode = S.CurrentNode
+End Function
+
+' Emits one statement and its control-flow continuation. FailureNext is where control resumes when
+' the statement fails and the procedure goes on to the next statement.
+Public Function TryEmitStatement(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef L() As AggregateLayout.StorageFact, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef Pins() As Long, ByRef Escapes() As NativeEscapes.EscapeFact, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByVal Continuation As Long, ByVal FailureNext As Long) As Boolean
+    Dim Kind As Long
+    Dim Child As Long
+    Dim ThenNode As Long
     Dim Value As Long
     Dim Test As Long
     Dim Terminated As Boolean
     Dim Target As Long
     Dim ThenEntry As Long
-    Dim ElseEntry As Long
     On Error GoTo Failed
     If NativeEmission.Charge(S) = False Then Exit Function
     S.CurrentNode = Node
     S.ErrorNode = Node
-    S.CurrentNext = Continuation
+    S.CurrentNext = FailureNext
     Kind = N(Node - 1).Kind
     If NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.SourceLocation, S.CurrentModule, Node, N(Node - 1).Line, N(Node - 1).Column) = False Then Exit Function
     If NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.Label, Node, 0, 0, 0) = False Then Exit Function
@@ -470,23 +529,7 @@ Public Function TryEmitStatement(ByRef N() As SourceParser.SyntaxNode, ByRef A()
     ElseIf Kind = SourceParser.OnErrorNode Then
         If NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.ControlHandler, E(Node - 1).SymbolIndex, 0, 0, 0) = False Then Exit Function
     ElseIf Kind = SourceParser.IfNode Then
-        Child = N(Node - 1).FirstChild
-        ThenNode = N(Child - 1).NextSibling
-        ElseNode = N(ThenNode - 1).NextSibling
-        ' A fresh condition failure follows the same branch as False; handlers still dispatch first.
-        ElseEntry = SequenceEntry(N, ElseNode, Continuation)
-        S.CurrentNext = ElseEntry
-        Value = NativeExpressions.EmitConvertedExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Child, SyntaxTokens.KwBoolean, Terminated)
-        If S.Text.Failed Then Exit Function
-        If Terminated = False Then
-            Test = NativeEmission.NewValue(S)
-            If NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.ValueNonzero, Test, Value, 0, 0) = False Then Exit Function
-            If NativeStorage.ReleaseAllPins(S, B, Token, Catalog, P(S.CurrentSymbol - 1).PinCount) = False Then Exit Function
-            ThenEntry = SequenceEntry(N, ThenNode, Continuation)
-            If NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.ConditionalBranch, Test, ThenEntry, ElseEntry, 0) = False Then Exit Function
-        End If
-        If TryEmitSequence(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, ThenNode, Continuation) = False Then Exit Function
-        If TryEmitSequence(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, ElseNode, Continuation) = False Then Exit Function
+        If Not TryEmitIf(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Node, Continuation) Then Exit Function
         Terminated = True
     ElseIf Kind = SourceParser.SyncLockNode Then
         Child = N(Node - 1).FirstChild

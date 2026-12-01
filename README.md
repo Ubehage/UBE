@@ -56,8 +56,9 @@ Before any new features are added, Claude is putting the existing work in order:
    Basic 6 writes them, names may carry VB6's type characters
    (`Dim s$`, `Const MAX = 10`), and the forms that Visual Basic 6 does not
    have (`Dim x As Long = 1`, `IsNot`, `Exit Loop`, `Exit While`) are gone
-   from the compiler and from its own source. Next: the VB6 statements the
-   compiler does not have yet, starting with `Select Case` and `With`.
+   from the compiler and from its own source. The VB6 statements the
+   compiler does not have yet are being added one at a time: `Select Case`
+   works, `With` is next.
 
 **After that**
 

@@ -38,6 +38,15 @@ Public Const NewObjectNode As Long = 35
 Public Const NothingNode As Long = 36
 Public Const SyncLockNode As Long = 37
 
+' Value of the VariableNode that holds the tested value of a Select Case. Such a variable has no name
+' of its own and takes its type from that value. A NameNode whose Value is not zero refers to the
+' VariableNode that many nodes before it.
+Public Const SelectValue As Long = 1
+
+' Modifier of an AssignmentNode whose failure also skips the statement after it: when the tested value
+' of a Select Case cannot be evaluated, none of its Case clauses runs.
+Public Const SkipsNextStatement As Long = 1
+
 ' Diagnostic codes and reasons. Each code is followed by the reasons it is reported with.
 ' The numbers are part of the compiler's output and tests assert them; do not renumber them.
 ' Reasons are numbered across the whole module; the gaps are reasons that are no longer reported.
@@ -1059,7 +1068,12 @@ Private Function ParseStatementLine(ByRef B() As Byte, ByRef T() As SourceScanne
     Do
         If Not Checkpoint(T, S, D) Then Exit Function
         If Inline And (CodeAt(B, T, S, 0) = SyntaxTokens.KwDo Or CodeAt(B, T, S, 0) = SyntaxTokens.KwWhile Or CodeAt(B, T, S, 0) = SyntaxTokens.KwFor Or CodeAt(B, T, S, 0) = SyntaxTokens.KwSyncLock) Then ParseStatementLine = Reject(T, S, D, MalformedSyntax, BlockInSingleLineIf): Exit Function
-        Node = ParseStatement(B, T, N, S, D)
+        If CodeAt(B, T, S, 0) = SyntaxTokens.KwSelect Then
+            If Inline Then ParseStatementLine = Reject(T, S, D, MalformedSyntax, BlockInSingleLineIf): Exit Function
+            Node = ParseSelect(B, T, N, S, D, Parent)
+        Else
+            Node = ParseStatement(B, T, N, S, D)
+        End If
         If Node = 0 Then Exit Function
         AddChild N, Parent, Node
         If S.NextPending Then ParseStatementLine = True: Exit Function
@@ -1090,7 +1104,7 @@ Private Function ParseBody(ByRef B() As Byte, ByRef T() As SourceScanner.SourceT
         If Not Checkpoint(T, S, D) Then Exit Function
         If Not SkipLines(T, S, D) Then Exit Function
         Code = CodeAt(B, T, S, 0)
-        If KindAt(T, S, 0) = SourceScanner.EndToken Or Code = SyntaxTokens.KwEnd Or Code = SyntaxTokens.KwElse Or Code = SyntaxTokens.KwElseIf Or Code = SyntaxTokens.KwLoop Or Code = SyntaxTokens.KwWend Or Code = SyntaxTokens.KwNext Then Exit Do
+        If KindAt(T, S, 0) = SourceScanner.EndToken Or Code = SyntaxTokens.KwEnd Or Code = SyntaxTokens.KwElse Or Code = SyntaxTokens.KwElseIf Or Code = SyntaxTokens.KwLoop Or Code = SyntaxTokens.KwWend Or Code = SyntaxTokens.KwNext Or Code = SyntaxTokens.KwCase Then Exit Do
         IsLabel = KindAt(T, S, 0) = SourceScanner.NumberToken
         If SyntaxTokens.IsIdentifierToken(B, T, S.Position, S.TokenCount, False) And CodeAt(B, T, S, 1) = SyntaxTokens.SymColon Then IsLabel = True
         If IsLabel Then
@@ -1316,6 +1330,9 @@ Failed:
 End Function
 
 ' Retains both If forms and nests each ElseIf inside the preceding Else branch.
+' An If node holds its condition, then its Then branch, then its Else branch if it has one.
+' Select Case makes If nodes with several conditions before the Then branch: they are tested in
+' order and the first that holds selects the Then branch.
 Private Function ParseIf(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic) As Long
     Dim Start As Long
     Dim Node As Long
@@ -1384,6 +1401,232 @@ Private Function ParseIf(ByRef B() As Byte, ByRef T() As SourceScanner.SourceTok
     FinishNode T, N, S, Node
     S.Depth = S.Depth - 1
     ParseIf = Node
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Makes a reference to the hidden variable that holds the tested value of a Select Case.
+Private Function SelectValueReference(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Holder As Long, ByVal Start As Long) As Long
+    Dim Node As Long
+    On Error GoTo Failed
+    Node = NewNode(T, N, S, D, NameNode, Start)
+    If Node = 0 Then Exit Function
+    N(Node - 1).NameToken = N(Holder - 1).NameToken
+    N(Node - 1).Value = Node - Holder
+    FinishNode T, N, S, Node
+    SelectValueReference = Node
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Joins two parsed operands under one operator, as the expression parser does.
+Private Function JoinOperands(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Operator As Long, ByVal LeftNode As Long, ByVal RightNode As Long) As Long
+    Dim Node As Long
+    On Error GoTo Failed
+    Node = NewNode(T, N, S, D, BinaryNode, N(LeftNode - 1).FirstToken)
+    If Node = 0 Then Exit Function
+    N(Node - 1).Value = Operator
+    AddChild N, Node, LeftNode
+    AddChild N, Node, RightNode
+    FinishNode T, N, S, Node
+    JoinOperands = Node
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Compares the tested value of a Select Case with one parsed operand.
+Private Function CompareSelectValue(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Holder As Long, ByVal Operator As Long, ByVal Operand As Long, ByVal Start As Long) As Long
+    Dim Reference As Long
+    On Error GoTo Failed
+    Reference = SelectValueReference(B, T, N, S, D, Holder, Start)
+    If Reference = 0 Then Exit Function
+    CompareSelectValue = JoinOperands(B, T, N, S, D, Operator, Reference, Operand)
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Parses one item of a Case list as a condition on the tested value: "value", "low To high",
+' or a comparison operator and a value. VB6 writes "Is" before the operator and also reads it without.
+Private Function ParseCaseItem(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Holder As Long) As Long
+    Dim Start As Long
+    Dim Code As Long
+    Dim Operand As Long
+    Dim Lower As Long
+    Dim Upper As Long
+    On Error GoTo Failed
+    Start = S.Position
+    Code = CodeAt(B, T, S, 0)
+    If Code = SyntaxTokens.KwIs Then
+        S.Position = S.Position + 1
+        Code = CodeAt(B, T, S, 0)
+        If OperatorRank(Code) <> 4 Or Code = SyntaxTokens.KwIs Then Reject T, S, D, MalformedSyntax, UnexpectedToken: Exit Function
+    End If
+    If OperatorRank(Code) = 4 And Code <> SyntaxTokens.KwIs Then
+        S.Position = S.Position + 1
+        Operand = ParseExpression(B, T, N, S, D, 5)
+        If Operand = 0 Then Exit Function
+        ParseCaseItem = CompareSelectValue(B, T, N, S, D, Holder, Code, Operand, Start)
+        Exit Function
+    End If
+    Operand = ParseExpression(B, T, N, S, D, 1)
+    If Operand = 0 Then Exit Function
+    If CodeAt(B, T, S, 0) <> SyntaxTokens.KwTo Then
+        ParseCaseItem = CompareSelectValue(B, T, N, S, D, Holder, SyntaxTokens.SymEqual, Operand, Start)
+        Exit Function
+    End If
+    If Not RequireSpace(T, S, D) Then Exit Function
+    S.Position = S.Position + 1
+    If Not RequireSpace(T, S, D) Then Exit Function
+    Lower = CompareSelectValue(B, T, N, S, D, Holder, SyntaxTokens.SymGreaterEqual, Operand, Start)
+    If Lower = 0 Then Exit Function
+    Operand = ParseExpression(B, T, N, S, D, 1)
+    If Operand = 0 Then Exit Function
+    Upper = CompareSelectValue(B, T, N, S, D, Holder, SyntaxTokens.SymLessEqual, Operand, Start)
+    If Upper = 0 Then Exit Function
+    ParseCaseItem = JoinOperands(B, T, N, S, D, SyntaxTokens.KwAnd, Lower, Upper)
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Parses the comma-separated list after Case. Each item becomes one condition of the If node, tested
+' in order until one matches; as in VB6, the items after the first match are not evaluated.
+Private Function ParseCaseList(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Holder As Long, ByVal Test As Long) As Boolean
+    Dim Item As Long
+    On Error GoTo Failed
+    Do
+        If Not Checkpoint(T, S, D) Then Exit Function
+        Item = ParseCaseItem(B, T, N, S, D, Holder)
+        If Item = 0 Then Exit Function
+        AddChild N, Test, Item
+        If CodeAt(B, T, S, 0) <> SyntaxTokens.SymComma Then Exit Do
+        S.Position = S.Position + 1
+    Loop
+    ParseCaseList = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Parses the statements of one Case into a branch. They may begin on the Case line after a colon.
+Private Function ParseCaseBody(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Branch As Long) As Boolean
+    On Error GoTo Failed
+    If CodeAt(B, T, S, 0) = SyntaxTokens.SymColon Then
+        S.Position = S.Position + 1
+    ElseIf KindAt(T, S, 0) <> SourceScanner.NewlineToken Then
+        ParseCaseBody = Reject(T, S, D, MalformedSyntax, ExpectedLineEnd): Exit Function
+    End If
+    If Not ParseBody(B, T, N, S, D, Branch) Then Exit Function
+    FinishNode T, N, S, Branch
+    If S.NextPending Then ParseCaseBody = Reject(T, S, D, 2, 18): Exit Function
+    ParseCaseBody = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Parses Select Case as the statements that define it. The tested value is evaluated once into a
+' hidden variable, and the Case clauses become one If chain that compares that variable, so the
+' first Case that matches runs and Case Else is the final Else. An If node of the chain has one
+' condition for each item of its Case list. The hidden variable and its assignment are added to
+' Parent; the result is the If chain, or the assignment when no Case follows.
+Private Function ParseSelect(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Parent As Long) As Long
+    Dim Start As Long
+    Dim ClauseStart As Long
+    Dim Holder As Long
+    Dim Assignment As Long
+    Dim Node As Long
+    Dim FirstIf As Long
+    Dim LastIf As Long
+    Dim Branch As Long
+    Dim Rest As Long
+    Dim IsElse As Boolean
+    On Error GoTo Failed
+    Start = S.Position
+    If Not EnterSyntax(T, S, D) Then Exit Function
+    S.Position = S.Position + 1
+    If Not RequireSpace(T, S, D) Then Exit Function
+    If Not Expect(B, T, S, D, SyntaxTokens.KwCase) Then Exit Function
+    If Not RequireSpace(T, S, D) Then Exit Function
+    Holder = NewNode(T, N, S, D, VariableNode, Start)
+    If Holder = 0 Then Exit Function
+    N(Holder - 1).NameToken = Start
+    N(Holder - 1).Value = SelectValue
+    FinishNode T, N, S, Holder
+    AddChild N, Parent, Holder
+    Assignment = NewNode(T, N, S, D, AssignmentNode, Start)
+    If Assignment = 0 Then Exit Function
+    Node = SelectValueReference(B, T, N, S, D, Holder, Start)
+    If Node = 0 Then Exit Function
+    AddChild N, Assignment, Node
+    Node = ParseExpression(B, T, N, S, D, 1)
+    If Node = 0 Then Exit Function
+    AddChild N, Assignment, Node
+    FinishNode T, N, S, Assignment
+    If Not EndLine(T, S, D) Then Exit Function
+    If Not SkipLines(T, S, D) Then Exit Function
+    Do While CodeAt(B, T, S, 0) = SyntaxTokens.KwCase And Not IsElse
+        If Not Checkpoint(T, S, D) Then Exit Function
+        ClauseStart = S.Position
+        S.Position = S.Position + 1
+        If Not RequireSpace(T, S, D) Then Exit Function
+        IsElse = CodeAt(B, T, S, 0) = SyntaxTokens.KwElse
+        Rest = 0
+        If LastIf <> 0 Then
+            Rest = NewNode(T, N, S, D, ElseNode, ClauseStart)
+            If Rest = 0 Then Exit Function
+            AddChild N, LastIf, Rest
+        End If
+        If IsElse And Rest <> 0 Then
+            S.Position = S.Position + 1
+            If Not ParseCaseBody(B, T, N, S, D, Rest) Then Exit Function
+        Else
+            Node = NewNode(T, N, S, D, IfNode, ClauseStart)
+            If Node = 0 Then Exit Function
+            N(Node - 1).Value = 1
+            If IsElse Then
+                ' Case Else with no Case before it always runs.
+                Branch = NewNode(T, N, S, D, BooleanNode, S.Position)
+                If Branch = 0 Then Exit Function
+                N(Branch - 1).Value = SyntaxTokens.KwTrue
+                S.Position = S.Position + 1
+                FinishNode T, N, S, Branch
+                AddChild N, Node, Branch
+            Else
+                If Not ParseCaseList(B, T, N, S, D, Holder, Node) Then Exit Function
+            End If
+            Branch = NewNode(T, N, S, D, ThenNode, S.Position)
+            If Branch = 0 Then Exit Function
+            AddChild N, Node, Branch
+            If Not ParseCaseBody(B, T, N, S, D, Branch) Then Exit Function
+            If Rest <> 0 Then AddChild N, Rest, Node
+            If FirstIf = 0 Then FirstIf = Node
+            LastIf = Node
+        End If
+    Loop
+    If Not Expect(B, T, S, D, SyntaxTokens.KwEnd) Then Exit Function
+    If Not RequireSpace(T, S, D) Then Exit Function
+    If Not Expect(B, T, S, D, SyntaxTokens.KwSelect) Then Exit Function
+    ' Every If and Else of the chain ends where the Select Case ends.
+    Node = LastIf
+    Do While Node <> 0
+        If Not Checkpoint(T, S, D) Then Exit Function
+        FinishNode T, N, S, Node
+        If Node = FirstIf Then Exit Do
+        Node = N(Node - 1).Parent
+    Loop
+    S.Depth = S.Depth - 1
+    If FirstIf = 0 Then
+        ParseSelect = Assignment
+    Else
+        N(Assignment - 1).Modifier = SkipsNextStatement
+        AddChild N, Parent, Assignment
+        ParseSelect = FirstIf
+    End If
     Exit Function
 Failed:
     Err.Raise Err.Number

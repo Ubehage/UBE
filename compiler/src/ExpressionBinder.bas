@@ -83,6 +83,7 @@ Private Const OperatorNotApplicable As Long = 14
 Private Const LoopVariableArrayElement As Long = 85
 Private Const ForEachElementType As Long = 85
 Private Const ObjectAsValue As Long = 86
+Private Const SelectValueType As Long = 87
 
 ' Reasons reported with DeclarationBinder.InvalidArguments: a call or index has the wrong number or kind of arguments.
 Private Const IndexCountMismatch As Long = 10
@@ -583,7 +584,10 @@ Private Function ResolveReference(ByRef B() As Byte, ByRef T() As SourceScanner.
     Dim Symbol As Long
     On Error GoTo Failed
     If EnterBinding(N, M, A, F, S, D, Node) = False Then Exit Function
-    If N(Node - 1).Kind = SourceParser.NameNode Then
+    If N(Node - 1).Kind = SourceParser.NameNode And N(Node - 1).Value <> 0 Then
+        ' The tested value of a Select Case: the parser recorded which variable holds it.
+        SymbolValue A, F, S, Node, F(Node - N(Node - 1).Value - 1).SymbolIndex
+    ElseIf N(Node - 1).Kind = SourceParser.NameNode Then
         If LookupName(B, T, N, M, C, P, A, F, H, L, U, S, D, Node, Assignment) = False Then Exit Function
     ElseIf N(Node - 1).Kind = SourceParser.MemberNode Then
         Receiver = N(Node - 1).FirstChild
@@ -1215,6 +1219,29 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' Binds the assignment of the tested value of a Select Case to the variable that holds it.
+' The variable takes the type of the value, so the value is bound first and stored unconverted.
+Private Function BindSelectValue(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef P() As Byte, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef K() As Long, ByRef X() As Byte, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long, ByVal Target As Long, ByVal ValueNode As Long) As Boolean
+    Dim Declaration As Long
+    Dim Symbol As Long
+    Dim TypeCode As Long
+    On Error GoTo Failed
+    If Not BindExpression(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, ValueNode, 0, 0) Then Exit Function
+    TypeCode = F(ValueNode - 1).TypeCode
+    If TypeCode = 0 Or TypeCode = SyntaxTokens.KwObject Or F(ValueNode - 1).ArrayRank <> 0 Or F(ValueNode - 1).TypeSymbol <> 0 Then
+        BindSelectValue = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, SelectValueType, ValueNode): Exit Function
+    End If
+    Declaration = Target - N(Target - 1).Value
+    Symbol = F(Declaration - 1).SymbolIndex
+    A(Symbol - 1).TypeCode = TypeCode
+    F(Declaration - 1).TypeCode = TypeCode
+    If Not ResolveReference(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Target, True) Then Exit Function
+    BindSelectValue = BindAssignedValue(N, M, A, F, X, S, D, Node, Target, ValueNode)
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' Checks destination identity and retains converted constant facts without making mutable storage constant.
 Private Function BindAssignment(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef P() As Byte, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef K() As Long, ByRef X() As Byte, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long) As Boolean
     Dim Target As Long
@@ -1222,6 +1249,10 @@ Private Function BindAssignment(ByRef B() As Byte, ByRef T() As SourceScanner.So
     On Error GoTo Failed
     Target = N(Node - 1).FirstChild
     ValueNode = N(Target - 1).NextSibling
+    If N(Target - 1).Kind = SourceParser.NameNode And N(Target - 1).Value <> 0 Then
+        BindAssignment = BindSelectValue(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Node, Target, ValueNode)
+        Exit Function
+    End If
     If N(Target - 1).Kind = SourceParser.CallNode Then
         If BindCall(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Target, True) = False Then Exit Function
     Else
@@ -1417,9 +1448,16 @@ Private Function CheckRoots(ByRef B() As Byte, ByRef T() As SourceScanner.Source
         ElseIf (Kind = SourceParser.CallNode Or Kind = SourceParser.ThreadStartNode) And N(Node - 1).Value <> 0 Then
             If BindCall(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Node, False) = False Then Exit Function
         ElseIf Kind = SourceParser.IfNode Or Kind = SourceParser.WhileNode Or (Kind = SourceParser.DoNode And N(Node - 1).Value <> 0) Then
+            ' An If made from a Case list has one condition for each item before its Then branch.
             Child = N(Node - 1).FirstChild
-            If BindExpression(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Child, 0, 0) = False Then Exit Function
-            If ConvertValue(N, M, A, F, X, S, D, Child, SyntaxTokens.KwBoolean) = False Then Exit Function
+            Do
+                If Not DeclarationBinder.ContinueBinding(S.Lookup) Then CheckRoots = Reject(N, M, A, F, D, SourceScanner.Cancelled, 0, Node): Exit Function
+                If BindExpression(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Child, 0, 0) = False Then Exit Function
+                If ConvertValue(N, M, A, F, X, S, D, Child, SyntaxTokens.KwBoolean) = False Then Exit Function
+                If Kind <> SourceParser.IfNode Then Exit Do
+                Child = N(Child - 1).NextSibling
+                If N(Child - 1).Kind = SourceParser.ThenNode Then Exit Do
+            Loop
         ElseIf Kind = SourceParser.GoToNode Or Kind = SourceParser.OnErrorNode Then
             If BindBranch(B, T, N, M, C, A, F, H, L, S, D, Node) = False Then Exit Function
         ElseIf Kind = SourceParser.ExitNode Then
@@ -1447,13 +1485,14 @@ Failed:
     Err.Raise Err.Number
 End Function
 
-' Gives each constant written without a type the type its value was bound with.
+' Gives each constant written without a type the type its value was bound with, and each variable
+' that holds the tested value of a Select Case the type of that value.
 ' Declaration binding alone cannot know it, so callers that bind declarations and expressions separately call this afterwards.
-Public Sub ApplyConstantValueTypes(ByRef Symbols() As DeclarationBinder.BoundSymbol, ByVal SymbolCount As Long, ByRef Bindings() As BoundExpression)
+Public Sub ApplyValueTypes(ByRef Symbols() As DeclarationBinder.BoundSymbol, ByVal SymbolCount As Long, ByRef Bindings() As BoundExpression)
     Dim Index As Long
     On Error GoTo Failed
     Do While Index < SymbolCount
-        If Symbols(Index).Kind = SourceParser.ConstantNode And Symbols(Index).TypeCode = 0 Then Symbols(Index).TypeCode = Bindings(Symbols(Index).DeclarationNode - 1).TypeCode
+        If (Symbols(Index).Kind = SourceParser.ConstantNode Or Symbols(Index).Region = DeclarationBinder.SelectValueRegion) And Symbols(Index).TypeCode = 0 Then Symbols(Index).TypeCode = Bindings(Symbols(Index).DeclarationNode - 1).TypeCode
         Index = Index + 1
     Loop
     Exit Sub

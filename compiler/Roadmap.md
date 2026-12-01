@@ -169,7 +169,8 @@ where they disagree with this section.
 - [ ] **The VB6 statements still missing**: `Select Case`, `With`, `Property`
   procedures, `Enum`, `Optional` and `ParamArray`, `ReDim` and `Erase` as
   statements, `Declare` with `ByVal` at the call site, `GoSub`/`Return`,
-  `On … GoTo`, the numbered-file statements.
+  `On … GoTo`, the numbered-file statements. Done so far: `Select Case`
+  (2026-12-01, [tests/select-case/README.md](tests/select-case/README.md)).
 - [ ] **VB6 values**: `Date` as a day count, `Currency`, `Variant` in full,
   fixed-length `String`, default properties, late binding on `Object`, VB6's
   implicit conversions and arithmetic result types. Also: the type of a

@@ -120,7 +120,7 @@ Public Function TryPrepare(ByRef Bytes() As Byte, ByRef Tokens() As SourceScanne
     Diagnostic.Column = 1
     If DeclarationBinder.TryBindDeclarations(Bytes, Tokens, Nodes, Modules, Counts, PackageName, IsExecutable, Symbols, SymbolCount, EntrySymbol, Diagnostic) = False Then GoTo Rejected
     If ExpressionBinder.TryBindExpressions(Bytes, Tokens, Nodes, Modules, Counts, PackageName, IsExecutable, Expressions, FactCount, TextArena, TextUsed, Diagnostic) = False Then GoTo Rejected
-    ExpressionBinder.ApplyConstantValueTypes Symbols, SymbolCount, Expressions
+    ExpressionBinder.ApplyValueTypes Symbols, SymbolCount, Expressions
     If PrimitiveRoles.TryBindPrimitives(Bytes, Tokens, Nodes, Modules, Counts, PackageName, IsExecutable, Roles, FactCount, Diagnostic) = False Then GoTo Rejected
     If AggregateLayout.TryLayoutPrepared(Bytes, Tokens, Nodes, Modules, Counts, Symbols, SymbolCount, Expressions, Counts.NodeCount, Layouts, FactCount, Diagnostic) = False Then GoTo Rejected
     If Not ManagedSourceAssets.ValidateProject(Bytes, Modules, Counts, BadSupportModule) Then
@@ -226,7 +226,7 @@ Public Function TryEmitRange(ByRef Nodes() As SourceParser.SyntaxNode, ByRef Sym
                     If Nodes(NextNode - 1).Kind = SourceParser.VariableNode Then Exit Do
                     NextNode = Nodes(NextNode - 1).NextSibling
                 Loop
-                If NativeControl.TryEmitStatement(Nodes, Symbols, Expressions, Layouts, Plans, Pins, Escapes, State, Buffer, Token, Catalog, Seen, Nexts, Node, NextNode) = False Then GoTo Rejected
+                If NativeControl.TryEmitStatement(Nodes, Symbols, Expressions, Layouts, Plans, Pins, Escapes, State, Buffer, Token, Catalog, Seen, Nexts, Node, NextNode, NextNode) = False Then GoTo Rejected
                 Node = NextNode
             Loop
             If NativeFrames.TryFailureDispatch(Nodes, Symbols, Expressions, Plans, Escapes, State, Buffer, Token, Catalog, Seen, Nexts) = False Then GoTo Rejected

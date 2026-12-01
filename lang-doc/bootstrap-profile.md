@@ -369,6 +369,15 @@ default continuation without recursive entry. The focused if-errors gate passes
 through both compiler paths at O0/O2. See
 [`SOURCE-SCANNING.md`](../bootstrap/SOURCE-SCANNING.md) for the dependency scope.
 
+The UBE-written compiler accepts `Select Case` on a numeric, `Boolean` or
+`String` value, with value, list, `To` range, `Is` comparison and `Case Else`
+clauses. The tested value is evaluated once, clauses are tried in order and
+evaluation stops at the first match, as observed in VB6. A `Case` value that
+fails counts as not matching, by the same rule as a failed If condition. An
+object, array or `Type` value is rejected (0/8/87). The seed does not accept
+`Select Case`. Record:
+[`compiler/tests/select-case/README.md`](../compiler/tests/select-case/README.md).
+
 The emitter rejects lifecycle hooks, explicit
 Raise in the executable root Main. (Cross-module initializer cycles can no
 longer arise: variable declarations have no values since 2026-12-01.)

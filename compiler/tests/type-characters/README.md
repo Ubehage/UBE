@@ -77,7 +77,7 @@ message and write no output file.
   checks a character on a used name.
 - `ExpressionBinder.EvaluateConstant` gives an untyped constant its type,
   `ExpressionBinder.BindConstantUse` gives that type to a name that refers to
-  the constant, and `ExpressionBinder.ApplyConstantValueTypes` carries it to
+  the constant, and `ExpressionBinder.ApplyValueTypes` carries it to
   the stages that bind declarations separately (`NativeLowering`,
   `AggregateLayout`).
 - `TypeCharacterAgrees` and `BindConstantUse` are separate procedures on
