@@ -55,11 +55,83 @@ Left open by `On … GoTo`: VB6 gives error 94 for a value that is `Null`; the
 compiler has no `Null` yet, so this is not checked. It belongs to "VB6
 values" in `Roadmap.md` with the rest of `Variant`.
 
-For the numbered-file statements: `Open` is a reserved word in the seed
-already, so the compiler's own source does not use it as a name. Start by
-probing VB6 for the exact behaviour of each statement, as was done for
-`GoSub` and `On … GoTo`, and decide from the probe which statements make up
-the first step.
+### The numbered-file statements: plan
+
+Surveyed on 2026-12-01, nothing built yet. What the survey found:
+
+- `LANGUAGE-SURFACE.md` gives the compiler the statement grammar and UBECore
+  the file operations. So the file numbers, the reading and the writing are
+  one new UBECore module (ordinary UBE source the seed accepts), and each
+  statement becomes a call of one of its procedures.
+- A program can already call a public procedure of UBECore by its plain name
+  (tried: `TryDelete(Bytes, Failure)` and `FilePrimitives.TryDelete(…)` both
+  build and run). So `EOF`, `LOF`, `FreeFile`, `Loc` and `Seek` as functions
+  need no compiler work: they are public functions of the new module.
+- The compiler finds library procedures it calls itself through
+  `ManagedSupport.TryResolve` (module and procedure names from
+  `CompilerText`, a checked signature, a field of `RolePlan`). `SyncLock`
+  uses it for `MonitorSupport.Enter`. The file statements should use it too.
+- The file primitives (`std-lib/src/portable/FilePrimitives.bas`, native code
+  in `bootstrap/src/NativeFileRuntime.bas`) can open a file for reading
+  (`TryOpen`), create a new file that must not exist (`TryCreateNew`), read,
+  write, flush, close, tell the length and delete. Missing for VB6's files:
+  opening an existing file for writing (`Output` replaces it, `Append` and
+  `Binary` keep it) and moving the position (`Seek`, `Get`, `Put`,
+  `Append`). The native code already has one opening routine with a mode
+  (`@ube.file.open.mode`), so the new primitives are small. A primitive is
+  added in five places: the native text, `bootstrap/src/SourceEmitter.bas`,
+  and in the compiler `PrimitiveRoles.bas`, `NativeIntrinsics.bas`,
+  `CompilerText` and a template.
+- Text is UTF-8 in the runtime; VB6 writes the system code page. Until "VB6
+  strings" is designed, files are read and written as UTF-8 and the
+  difference is recorded.
+
+- Neither the compiler nor UBECore has a module-level variable, and UBE
+  source has no lock without an object. The file numbers are shared by every
+  thread of a program, so the table of numbers cannot be ordinary UBE source
+  today. Decision (2026-12-01): the table lives in the native runtime, next
+  to the table of file tokens it already keeps with atomic operations. UBE
+  source keeps no state between calls: a line is read by reading a block at
+  the current position and setting the position back to the end of the line.
+  That costs two system calls for a line; a buffer in the native table can
+  replace it later without changing the statements.
+- The support modules a program sees are the ones listed in
+  `runtime/managed-support-sources.txt` (checked by
+  `runtime/managed-source-identities.ps1`); the new module must be added
+  there and must stay within what the seed accepts.
+
+Steps, each with its own gate, record and commit:
+
+1. Primitives in the native runtime, with a gate that calls them from a
+   program: bind a file number to a token if the number is free, find the
+   token of a number, free a number, find the lowest free number, set and
+   read the position of a token, open for writing with a choice of what
+   happens to an existing file.
+2. The UBECore module and the statements `Open … For Input As #n`, `Close`
+   and `Line Input #`, with the functions `EOF`, `LOF` and `FreeFile`.
+3. `Open … For Output` and `For Append`, and `Print #`.
+4. `Write #` and `Input #`.
+5. `Open … For Binary` and `For Random`, `Get`, `Put`, `Seek`, `Loc`.
+
+VB6, probed on 2026-12-01 for step 2 (probe program kept outside the
+repository; put these in the record of step 2):
+
+- A line ends at CR or at CR LF. A lone LF is part of the line. A last line
+  without an end is a line. An empty file has no line.
+- Ctrl-Z (byte 26) ends the file: `EOF` is true there and nothing after it is
+  read.
+- `LOF` is the length in bytes.
+- Errors: file not found 53; folder not found 76; an empty path or a folder
+  as the path 75; a number that is already open 55; `Line Input`, `EOF` or
+  `LOF` on a number that is not open 52; a number of 0 or below 52;
+  `Line Input` at the end of the file 62.
+- No error: `Close` of a number that is not open (also 0 and 512), `Close`
+  twice, the same file open on two numbers for `Input`, `Open … As 1` and
+  `Close 1` without `#`. `Close` alone closes every number.
+- The number is rounded as an `Integer` is (`#1.5` is 2). Number 511 opens;
+  512 opened too in the probe, so the upper limit was not found.
+- `FreeFile` is the lowest number from 1 that is not open; `FreeFile(1)` is
+  the lowest from 256.
 
 Left open by `Declare` (the record lists every difference from VB6): a
 `ByRef … As String` parameter and a `String` result (VB6 passes a `BSTR`); a
