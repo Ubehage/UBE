@@ -66,6 +66,9 @@ Private Const LoopVariableInUse As Long = 23
 Private Const NextVariableMismatch As Long = 23
 Private Const TypeCharacterMismatch As Long = 24
 Private Const InvalidOptionalType As Long = 25
+Private Const ExpectedArray As Long = 26
+Private Const ArrayAlreadyDimensioned As Long = 27
+Private Const ElementTypeChanged As Long = 28
 
 ' Reasons reported with DeclarationBinder.AmbiguousName: a name matches more than one declaration.
 Private Const AmbiguousReference As Long = 10
@@ -1447,6 +1450,77 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' Finds the type written after As on a statement, as the type of a declaration is found.
+Private Function WrittenType(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef P() As Byte, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long, ByRef TypeCode As Long, ByRef TypeSymbol As Long) As Boolean
+    Dim Code As Long
+    Dim Symbol As Long
+    On Error GoTo Failed
+    TypeCode = 0
+    TypeSymbol = 0
+    Code = SyntaxTokens.DeclaredTypeCode(B, T, N(Node - 1).TypeFirstToken, C.TokenCount)
+    If ConstantValues.IsNumeric(Code) Or Code = SyntaxTokens.KwBoolean Or Code = SyntaxTokens.KwString Or Code = SyntaxTokens.KwVariant Or Code = SyntaxTokens.KwObject Then
+        TypeCode = Code
+        WrittenType = True
+        Exit Function
+    End If
+    Symbol = DeclarationBinder.ResolveTypeNode(B, T, N, C, P, A, H, L, U, S.Lookup, D, Node, ModuleOf(A, F, Node), A(F(Node - 1).ScopeSymbol - 1).LookupDomain)
+    If Symbol = 0 Then
+        If D.ModuleIndex >= 0 Then D.ByteOffset = D.ByteOffset - M(D.ModuleIndex).ByteBase
+        Exit Function
+    End If
+    If A(Symbol - 1).Kind = SourceParser.EnumNode Then
+        TypeCode = SyntaxTokens.KwLong
+    Else
+        TypeSymbol = Symbol
+        If A(Symbol - 1).Kind = SourceParser.ClassNode Then TypeCode = SyntaxTokens.KwObject
+    End If
+    WrittenType = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Binds ReDim or Erase of one array. As in VB6 the name must be an array, ReDim needs one whose size
+' was not given where it was declared, a type written after ReDim must be the type of the elements,
+' and each bound is a Long.
+Private Function BindArrayStatement(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef P() As Byte, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef K() As Long, ByRef X() As Byte, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long) As Boolean
+    Dim Target As Long
+    Dim Bound As Long
+    Dim Symbol As Long
+    Dim Sized As Boolean
+    Dim TypeCode As Long
+    Dim TypeSymbol As Long
+    On Error GoTo Failed
+    Target = N(Node - 1).FirstChild
+    If Not ResolveReference(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Target, True) Then Exit Function
+    Symbol = F(Target - 1).SymbolIndex
+    If Symbol = 0 Or F(Target - 1).ArrayRank <> 1 Or Not F(Target - 1).Writable Then BindArrayStatement = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, ExpectedArray, Target): Exit Function
+    Sized = F(A(Symbol - 1).DeclarationNode - 1).HasBounds
+    If N(Node - 1).Kind = SourceParser.EraseNode Then
+        ' An array declared with a size is emptied by its declaration, which only a variable named directly has.
+        ' An array cannot be a member yet, so nothing else reaches this.
+        If Sized And F(Target - 1).AccessKind <> 0 Then BindArrayStatement = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, ArrayField, Target): Exit Function
+        BindArrayStatement = True
+        Exit Function
+    End If
+    If Sized Then BindArrayStatement = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, ArrayAlreadyDimensioned, Target): Exit Function
+    If N(Node - 1).TypeFirstToken >= 0 Then
+        If Not WrittenType(B, T, N, M, C, P, A, F, H, L, U, S, D, Node, TypeCode, TypeSymbol) Then Exit Function
+        If TypeCode <> F(Target - 1).TypeCode Or TypeSymbol <> F(Target - 1).TypeSymbol Then BindArrayStatement = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, ElementTypeChanged, Node): Exit Function
+    End If
+    Bound = N(N(Target - 1).NextSibling - 1).FirstChild
+    Do While Bound <> 0
+        If Not DeclarationBinder.ContinueBinding(S.Lookup) Then BindArrayStatement = Reject(N, M, A, F, D, SourceScanner.Cancelled, 0, Node): Exit Function
+        If Not BindExpression(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Bound, 0, SyntaxTokens.KwLong) Then Exit Function
+        If Not ConvertValue(N, M, A, F, X, S, D, Bound, SyntaxTokens.KwLong) Then Exit Function
+        Bound = N(Bound - 1).NextSibling
+    Loop
+    BindArrayStatement = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' Resolves branches in the containing procedure's separate label namespace.
 Private Function BindBranch(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long) As Boolean
     Dim Symbol As Long
@@ -1513,7 +1587,7 @@ Private Function ShapeEffects(ByRef B() As Byte, ByRef T() As SourceScanner.Sour
     S.ShapeMayChange = True
     Do While Node <= C.NodeCount
         If Not DeclarationBinder.ContinueBinding(S.Lookup) Then ShapeEffects = Reject(N, M, A, F, D, SourceScanner.Cancelled, 0, Node): Exit Function
-        If N(Node - 1).IsIntrinsic Then Changed = True: Exit Do
+        If N(Node - 1).IsIntrinsic Or N(Node - 1).Kind = SourceParser.ResizeNode Or N(Node - 1).Kind = SourceParser.EraseNode Then Changed = True: Exit Do
         Node = Node + 1
     Loop
     Node = 1
@@ -1620,6 +1694,8 @@ Private Function CheckRoots(ByRef B() As Byte, ByRef T() As SourceScanner.Source
         Kind = N(Node - 1).Kind
         If Kind = SourceParser.AssignmentNode Then
             If BindAssignment(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Node) = False Then Exit Function
+        ElseIf Kind = SourceParser.ResizeNode Or Kind = SourceParser.EraseNode Then
+            If Not BindArrayStatement(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Node) Then Exit Function
         ElseIf Kind = SourceParser.ForNode Then
             If Not BindFor(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Node) Then Exit Function
         ElseIf Kind = SourceParser.SyncLockNode Then

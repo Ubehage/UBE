@@ -412,6 +412,23 @@ parameter (0/8/91), and an `Optional ByRef` parameter handed on to a thread
 (0/8/92). The seed does not accept `Optional`. Record:
 [`compiler/tests/optional/README.md`](../compiler/tests/optional/README.md).
 
+The UBE-written compiler accepts `ReDim` and `Erase` as statements for an
+array of one dimension: `ReDim` of an array declared without a size (a local
+variable, a variable of a module, an array parameter), with or without
+`Preserve`, with an optional type after `As` that must be the type of the
+elements, and `Erase` of any array; several arrays may be named in one
+statement. The behaviour is the one observed in VB6: fewer than one element or
+a `Preserve` with another lower bound is error 9, more elements than there is
+storage for is error 7, a `ReDim` without `Preserve` that fails leaves the
+array without elements, and `Erase` of an array declared with a size keeps
+the size. Not yet accepted or different from VB6: `ReDim` of a name that is
+not declared (0/2/10; VB6 declares a local array), an array declared with a
+size that is passed to a procedure (resized or left without elements there;
+VB6 raises error 10 and `Erase` keeps the size), more than one dimension
+(8/3/14), and an array as a member of a class or of a `Type` (0/8/11). The
+seed does not accept `ReDim` or `Erase`. Record:
+[`compiler/tests/redim/README.md`](../compiler/tests/redim/README.md).
+
 The emitter rejects lifecycle hooks, explicit
 Raise in the executable root Main. (Cross-module initializer cycles can no
 longer arise: variable declarations have no values since 2026-12-01.)

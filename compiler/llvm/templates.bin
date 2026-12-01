@@ -808,4 +808,21 @@ entry:
   ret { i1, i64 } %result
 }
 , ptr %given.{0}  %omitted.{0} = icmp eq ptr %given.{0}, null
-  %arg.{0} = select i1 %omitted.{0}, ptr %v{1}, ptr %given.{0}
+  %arg.{0} = select i1 %omitted.{0}, ptr %v{1}, ptr %given.{0}  %resize.span{0} = sub i64 %v{2}, %v{1}
+  %v{0} = add i64 %resize.span{0}, 1  %kept.upper.address{0} = getelementptr i64, ptr %v{1}, i64 1
+  %kept.lower{0} = load atomic i64, ptr %v{1} monotonic, align 8
+  %kept.upper{0} = load atomic i64, ptr %kept.upper.address{0} monotonic, align 8
+  %kept.exists{0} = icmp sle i64 %kept.lower{0}, %kept.upper{0}
+  %kept.moved{0} = icmp ne i64 %kept.lower{0}, %v{2}
+  %v{0} = and i1 %kept.exists{0}, %kept.moved{0}  %rebase.program{0} = call ptr @ube.thread.program(ptr %ctx)
+  call void @ube.array.lock(ptr %rebase.program{0}, ptr %v{1})
+  %rebase.upper.address{0} = getelementptr i64, ptr %v{1}, i64 1
+  %rebase.lower{0} = load atomic i64, ptr %v{1} monotonic, align 8
+  %rebase.upper{0} = load atomic i64, ptr %rebase.upper.address{0} monotonic, align 8
+  %rebase.span{0} = sub i64 %rebase.upper{0}, %rebase.lower{0}
+  %rebase.empty{0} = icmp slt i64 %rebase.span{0}, 0
+  %rebase.first{0} = select i1 %rebase.empty{0}, i64 0, i64 %v{2}
+  %rebase.last{0} = add i64 %rebase.first{0}, %rebase.span{0}
+  store atomic i64 %rebase.first{0}, ptr %v{1} monotonic, align 8
+  store atomic i64 %rebase.last{0}, ptr %rebase.upper.address{0} monotonic, align 8
+  call void @ube.array.unlock(ptr %rebase.program{0}, ptr %v{1})  %v{0} = call i1 @ube.array.tryresize(ptr %ctx, ptr %v{1}, i64 %v{2}, i64 {3}, i64 {0}, ptr null), i64 {0}, ptr @ube.managed.layout.{1})

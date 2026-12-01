@@ -486,6 +486,120 @@ Failed:
     S.ErrorNode = S.CurrentNode
 End Function
 
+' Emits ReDim of one array. The bounds are evaluated first. Without Preserve the old elements are
+' released before the bounds are checked, as VB6 does; with Preserve a refused statement leaves the
+' array as it was. The runtime sizes an array from zero, so the lower bound is set afterwards, and
+' an array that keeps its elements is moved to zero first.
+Private Function TryEmitResize(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef L() As AggregateLayout.StorageFact, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef Pins() As Long, ByRef Escapes() As NativeEscapes.EscapeFact, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByRef Terminated As Boolean) As Boolean
+    Dim Target As Long
+    Dim Bound As Long
+    Dim Base As Long
+    Dim Lower As Long
+    Dim Upper As Long
+    Dim Count As Long
+    Dim Invalid As Long
+    Dim Moved As Long
+    Dim Status As Long
+    Dim Keeps As Long
+    On Error GoTo Failed
+    Target = N(Node - 1).FirstChild
+    Bound = N(N(Target - 1).NextSibling - 1).FirstChild
+    Keeps = N(Node - 1).Value
+    If Not ManagedLayouts.ValidPublication(A, L, E(Target - 1).TypeCode, E(Target - 1).TypeSymbol, L(Target - 1).ElementCells, L(Target - 1).ManagedReferences) Then
+        S.Text.Failed = True
+        S.FailureCode = 9
+        S.FailureReason = 62
+        S.ErrorNode = S.CurrentNode
+        Exit Function
+    End If
+    Base = NativeStorage.EmitAddress(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Target, Terminated)
+    If S.Text.Failed Then Exit Function
+    If Not Terminated Then
+        Lower = NativeExpressions.EmitConvertedExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Bound, SyntaxTokens.KwLong, Terminated)
+        If S.Text.Failed Then Exit Function
+    End If
+    If Not Terminated Then
+        Upper = NativeExpressions.EmitConvertedExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, N(Bound - 1).NextSibling, SyntaxTokens.KwLong, Terminated)
+        If S.Text.Failed Then Exit Function
+    End If
+    If Terminated Then TryEmitResize = True: Exit Function
+    Count = NativeEmission.NewValue(S)
+    If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.ResizeCount, Count, Lower, Upper, 0) Then Exit Function
+    ' VB6 has no array without elements: fewer than one is error 9.
+    Status = NativeEmission.Literal(S, B, Token, Catalog, 1)
+    Invalid = NativeEmission.NewValue(S)
+    If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.BelowBound, Invalid, Count, Status, 0) Then Exit Function
+    If Keeps <> 0 Then
+        ' Elements are kept only under an unchanged lower bound.
+        Moved = NativeEmission.NewValue(S)
+        If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.KeptLowerMoved, Moved, Base, Lower, 0) Then Exit Function
+        Status = NativeEmission.NewValue(S)
+        If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.EitherCondition, Status, Invalid, Moved, 0) Then Exit Function
+        Invalid = Status
+    Else
+        If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.ClearArray, Base, 0, 0, 0) Then Exit Function
+    End If
+    If Not NativeEmission.GuardError(S, B, Token, Catalog, Seen, Nexts, Invalid, 9) Then Exit Function
+    ' More elements than a Long can count is error 7, as storage that cannot be had is.
+    Status = NativeEmission.Literal(S, B, Token, Catalog, 2147483647)
+    Invalid = NativeEmission.NewValue(S)
+    If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.AboveBound, Invalid, Count, Status, 0) Then Exit Function
+    If Not NativeEmission.GuardError(S, B, Token, Catalog, Seen, Nexts, Invalid, 7) Then Exit Function
+    If Keeps <> 0 Then
+        Status = NativeEmission.Literal(S, B, Token, Catalog, 0)
+        If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.RebaseArray, NativeEmission.NewValue(S), Base, Status, 0) Then Exit Function
+    End If
+    Status = NativeEmission.NewValue(S)
+    If Not LLVMFormat.TryFormat(S.Text, B, Token, Catalog, LLVMTemplates.ResizeArrayStart, Status, Base, Count, Keeps) Then Exit Function
+    If L(Target - 1).ManagedReferences = 0 Then
+        If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.ResizeArrayEnd, L(Target - 1).ElementCells, 0, 0, 0) Then Exit Function
+    Else
+        If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.ResizeManagedArrayEnd, L(Target - 1).ElementCells, E(Target - 1).TypeSymbol, 0, 0) Then Exit Function
+    End If
+    ' An array that kept its elements gets its lower bound back whether or not it was resized.
+    If Keeps <> 0 Then
+        If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.RebaseArray, NativeEmission.NewValue(S), Base, Lower, 0) Then Exit Function
+    End If
+    If Not NativeEmission.GuardStatus(S, B, Token, Catalog, Seen, Nexts, Status) Then Exit Function
+    If Keeps = 0 Then
+        If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.RebaseArray, NativeEmission.NewValue(S), Base, Lower, 0) Then Exit Function
+    End If
+    TryEmitResize = True
+    Exit Function
+Failed:
+    S.Text.Failed = True
+    S.Text.Failure = 1
+    S.Text.ErrorNumber = Err.Number
+    S.ErrorNode = S.CurrentNode
+End Function
+
+' Emits Erase of one array. An array declared with a size gets new, empty elements, which is what
+' its declaration does; any other array is left without elements.
+Private Function TryEmitErase(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef L() As AggregateLayout.StorageFact, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef Pins() As Long, ByRef Escapes() As NativeEscapes.EscapeFact, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByRef Terminated As Boolean) As Boolean
+    Dim Target As Long
+    Dim Declaration As Long
+    Dim Base As Long
+    On Error GoTo Failed
+    Target = N(Node - 1).FirstChild
+    Declaration = A(E(Target - 1).SymbolIndex - 1).DeclarationNode
+    If E(Declaration - 1).HasBounds Then
+        TryEmitErase = TryEmitAssignment(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Declaration, Terminated)
+        Exit Function
+    End If
+    Base = NativeStorage.EmitAddress(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Target, Terminated)
+    If S.Text.Failed Then Exit Function
+    If Not Terminated Then
+        If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.ClearArray, Base, 0, 0, 0) Then Exit Function
+    End If
+    TryEmitErase = True
+    Exit Function
+Failed:
+    S.Text.Failed = True
+    S.Text.Failure = 1
+    S.Text.ErrorNumber = Err.Number
+    S.ErrorNode = S.CurrentNode
+End Function
+
 ' Emits one statement and its control-flow continuation. FailureNext is where control resumes when
 ' the statement fails and the procedure goes on to the next statement.
 Public Function TryEmitStatement(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef L() As AggregateLayout.StorageFact, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef Pins() As Long, ByRef Escapes() As NativeEscapes.EscapeFact, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByVal Continuation As Long, ByVal FailureNext As Long) As Boolean
@@ -514,6 +628,10 @@ Public Function TryEmitStatement(ByRef N() As SourceParser.SyntaxNode, ByRef A()
     ElseIf Kind = SourceParser.CallNode Or Kind = SourceParser.ThreadStartNode Then
         Value = NativeExpressions.EmitExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Node, Terminated)
         If S.Text.Failed Then Exit Function
+    ElseIf Kind = SourceParser.ResizeNode Then
+        If Not TryEmitResize(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Node, Terminated) Then Exit Function
+    ElseIf Kind = SourceParser.EraseNode Then
+        If Not TryEmitErase(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Node, Terminated) Then Exit Function
     ElseIf Kind = SourceParser.GoToNode Or Kind = SourceParser.ExitNode Then
         Target = 0
         If Kind = SourceParser.GoToNode Then

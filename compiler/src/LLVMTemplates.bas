@@ -342,9 +342,15 @@ Public Const IntrinsicTextCandidateInfo As Long = 339
 Public Const IntrinsicTextReadCandidateByte As Long = 340
 Public Const OptionalReferenceParameter As Long = 341
 Public Const OmittedReference As Long = 342
-Public Const TemplateCount As Long = 342
-Public Const CatalogLength As Long = 51744
-Public Const CatalogByteSum As Long = 4137412
+Public Const ResizeCount As Long = 343
+Public Const KeptLowerMoved As Long = 344
+Public Const RebaseArray As Long = 345
+Public Const ResizeArrayStart As Long = 346
+Public Const ResizeArrayEnd As Long = 347
+Public Const ResizeManagedArrayEnd As Long = 348
+Public Const TemplateCount As Long = 348
+Public Const CatalogLength As Long = 53151
+Public Const CatalogByteSum As Long = 4256157
 
 ' Returns one exact span without changing caller outputs for an unknown identity.
 Public Function TrySpan(ByVal Id As Long, ByRef Start As Long, ByRef Count As Long) As Boolean
@@ -690,4 +696,10 @@ Public Function TrySpan(ByVal Id As Long, ByRef Start As Long, ByRef Count As Lo
     If Id = 340 Then Start = 51287: Count = 332: TrySpan = True: Exit Function
     If Id = 341 Then Start = 51619: Count = 16: TrySpan = True: Exit Function
     If Id = 342 Then Start = 51635: Count = 109: TrySpan = True: Exit Function
+    If Id = 343 Then Start = 51744: Count = 78: TrySpan = True: Exit Function
+    If Id = 344 Then Start = 51822: Count = 380: TrySpan = True: Exit Function
+    If Id = 345 Then Start = 52202: Count = 812: TrySpan = True: Exit Function
+    If Id = 346 Then Start = 53014: Count = 78: TrySpan = True: Exit Function
+    If Id = 347 Then Start = 53092: Count = 20: TrySpan = True: Exit Function
+    If Id = 348 Then Start = 53112: Count = 39: TrySpan = True: Exit Function
 End Function

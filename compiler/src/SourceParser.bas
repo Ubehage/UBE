@@ -42,6 +42,14 @@ Public Const SyncLockNode As Long = 37
 Public Const EnumNode As Long = 38
 ' An argument left out of a call between two commas, as in "Show 1, , 3".
 Public Const OmittedNode As Long = 39
+' ReDim of one array. Its children are the name of the array and an ArrayShapeNode with the new
+' bounds; a type written after As is kept as the node's type.
+Public Const ResizeNode As Long = 40
+' Erase of one array. Its child is the name of the array.
+Public Const EraseNode As Long = 41
+
+' Value of a ResizeNode written with Preserve.
+Public Const KeepsElements As Long = 1
 
 ' Value of a ParameterNode declared Optional.
 Public Const OptionalParameter As Long = 1
@@ -1141,6 +1149,52 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' Parses ReDim or Erase as one statement for each array it names, in the order written. All but the
+' last are added to Parent; the result is the last.
+Private Function ParseArrayStatement(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Parent As Long) As Long
+    Dim Kind As Long
+    Dim Keeps As Long
+    Dim Node As Long
+    Dim Target As Long
+    Dim Shape As Long
+    On Error GoTo Failed
+    Kind = EraseNode
+    If CodeAt(B, T, S, 0) = SyntaxTokens.KwRedim Then Kind = ResizeNode
+    S.Position = S.Position + 1
+    If RequireSpace(T, S, D) = False Then Exit Function
+    ' Preserve is an ordinary name elsewhere; an array may be called so.
+    If Kind = ResizeNode And CodeAt(B, T, S, 0) = SyntaxTokens.KwPreserve And CodeAt(B, T, S, 1) <> SyntaxTokens.SymOpen Then
+        Keeps = KeepsElements
+        S.Position = S.Position + 1
+    End If
+    Do
+        If Not Checkpoint(T, S, D) Then Exit Function
+        If Node <> 0 Then AddChild N, Parent, Node
+        Node = NewNode(T, N, S, D, Kind, S.Position)
+        If Node = 0 Then Exit Function
+        N(Node - 1).Value = Keeps
+        Target = ParseName(B, T, N, S, D)
+        If Target = 0 Then Exit Function
+        AddChild N, Node, Target
+        If Kind = ResizeNode Then
+            If CodeAt(B, T, S, 0) <> SyntaxTokens.SymOpen Or CodeAt(B, T, S, 1) = SyntaxTokens.SymClose Then Reject T, S, D, MalformedSyntax, UnexpectedToken: Exit Function
+            Shape = ParseArrayShape(B, T, N, S, D)
+            If Shape = 0 Then Exit Function
+            AddChild N, Node, Shape
+            If CodeAt(B, T, S, 0) = SyntaxTokens.KwAs Then
+                If Not ReadType(B, T, N, S, D, Node) Then Exit Function
+            End If
+        End If
+        FinishNode T, N, S, Node
+        If CodeAt(B, T, S, 0) <> SyntaxTokens.SymComma Then Exit Do
+        S.Position = S.Position + 1
+    Loop
+    ParseArrayStatement = Node
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' Parses a colon-separated logical line while leaving the nearest inline Else untouched.
 Private Function ParseStatementLine(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Parent As Long, ByVal Inline As Boolean) As Boolean
     Dim Node As Long
@@ -1154,6 +1208,8 @@ Private Function ParseStatementLine(ByRef B() As Byte, ByRef T() As SourceScanne
         ElseIf CodeAt(B, T, S, 0) = SyntaxTokens.KwWith Then
             If Inline Then ParseStatementLine = Reject(T, S, D, MalformedSyntax, BlockInSingleLineIf): Exit Function
             Node = ParseWith(B, T, N, S, D, Parent)
+        ElseIf CodeAt(B, T, S, 0) = SyntaxTokens.KwRedim Or CodeAt(B, T, S, 0) = SyntaxTokens.KwErase Then
+            Node = ParseArrayStatement(B, T, N, S, D, Parent)
         Else
             Node = ParseStatement(B, T, N, S, D)
         End If

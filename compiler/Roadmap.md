@@ -175,7 +175,9 @@ where they disagree with this section.
   [tests/with/README.md](tests/with/README.md)), `Enum` in a standard module
   (2026-12-01, [tests/enum/README.md](tests/enum/README.md)), `Optional`
   for every type except `Variant` (2026-12-01,
-  [tests/optional/README.md](tests/optional/README.md)). `ParamArray`,
+  [tests/optional/README.md](tests/optional/README.md)), `ReDim` and `Erase`
+  for an array of one dimension (2026-12-01,
+  [tests/redim/README.md](tests/redim/README.md)). `ParamArray`,
   `Optional` on a `Variant` and `IsMissing` need `Variant` in full and are
   moved to "VB6 values".
 - [ ] **VB6 values**: `Date` as a day count, `Currency`, `Variant` in full,
@@ -192,6 +194,12 @@ where they disagree with this section.
   an expression passed to a `ByRef` parameter is refused unless it is written
   in parentheses (0/10/12; VB6 passes a temporary), and a default value that
   calls a library function on constants (`Len("abc")`) is refused (0/11/27).
+  Found with `ReDim` and `Erase` on 2026-12-01: `ReDim` of a name that is not
+  declared is refused (0/2/10; VB6 declares a local array, of `Variant` when
+  no type is written); an array declared with a size that is passed to a
+  procedure can be resized there and is left without elements by `Erase`
+  (VB6: error 10, and `Erase` keeps the size); `On Error Resume Next` and
+  `On Error GoTo 0` do not clear `Err` as they do in VB6.
 - [ ] **VB6 strings.** A `String` that can be changed in place (`Mid(...) =`)
   and that VB6 code can measure and index as VB6 does. Needs a design note
   first, because the runtime stores text as UTF-8 today.
