@@ -180,9 +180,9 @@ where they disagree with this section.
   [tests/redim/README.md](tests/redim/README.md)), `Property` procedures
   and a `Function` read without parentheses (2026-12-01,
   [tests/property/README.md](tests/property/README.md)), `Declare` for
-  numbers, text (`ByVal … As String`), `As Any` and `ByVal` at the call site
-  (2026-12-01, [tests/declare/README.md](tests/declare/README.md); `Type`
-  arguments are the step that remains). `ParamArray`,
+  numbers, text (`ByVal … As String`), a `Type` of numbers, `As Any` and
+  `ByVal` at the call site (2026-12-01,
+  [tests/declare/README.md](tests/declare/README.md)). `ParamArray`,
   `Optional` on a `Variant` and `IsMissing` need `Variant` in full and are
   moved to "VB6 values".
 - [ ] **VB6 values**: `Date` as a day count, `Currency`, `Variant` in full,
@@ -212,7 +212,10 @@ where they disagree with this section.
   the elements of an array and the fields of a `Type` take eight bytes each,
   so an array of `Long` cannot be handed to a library as a packed buffer; a
   `ByRef … As String` parameter and a `String` result of a library procedure
-  are refused (0/8/93; VB6 passes a `BSTR`); and
+  are refused (0/8/93; VB6 passes a `BSTR`); a `Type` is handed to a library
+  as a copy made for the call, so a library that keeps its address does not
+  work, a `Type` variable for an `As Any` parameter is refused (0/8/93), and
+  `Len` and `LenB` of a `Type` do not exist; and
   the compiler does not refuse a declaration that follows a procedure, as VB6
   does.
 - [ ] **VB6 strings.** A `String` that can be changed in place (`Mid(...) =`)

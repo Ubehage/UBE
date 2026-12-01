@@ -105,6 +105,10 @@ Private Const OptionalInThreadStart As Long = 91
 Private Const LibraryValueType As Long = 93
 Private Const LibraryName As Long = 94
 
+' The most bytes that the Types of one library procedure take together as the library lays them
+' out. The procedure generated for it keeps them in its frame, which must stay below a page.
+Private Const MaximumLibraryRecordBytes As Long = 2048
+
 ' Reasons reported with DeclarationBinder.InvalidArguments: a call or index has the wrong number or kind of arguments.
 Private Const IndexCountMismatch As Long = 10
 Private Const ArgumentCountMismatch As Long = 11
@@ -1022,8 +1026,9 @@ Failed:
 End Function
 
 ' Checks a procedure of a library and keeps the two names the call needs: the library and the
-' procedure in it. Until Type values can be handed to a library, a parameter is a number, As Any or
-' ByVal As String, and the result is a number.
+' procedure in it. A parameter is a number, As Any, ByVal As String, or ByRef a Type whose values are
+' all numbers; the result is a number. The Types of one procedure together take at most
+' MaximumLibraryRecordBytes as the library lays them out.
 Private Function CheckLibraryProcedure(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef X() As Byte, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Symbol As Long) As Boolean
     Dim Node As Long
     Dim Child As Long
@@ -1032,6 +1037,7 @@ Private Function CheckLibraryProcedure(ByRef B() As Byte, ByRef T() As SourceSca
     Dim Length As Long
     Dim Index As Long
     Dim Stored As Boolean
+    Dim RecordBytes As Long
     On Error GoTo Failed
     If Not DeclarationBinder.IsLibraryProcedure(N, A, Symbol) Then CheckLibraryProcedure = True: Exit Function
     Node = A(Symbol - 1).DeclarationNode
@@ -1070,6 +1076,12 @@ Private Function CheckLibraryProcedure(ByRef B() As Byte, ByRef T() As SourceSca
         Stored = IsLibraryValue(A(Parameter - 1).TypeCode)
         If A(Parameter - 1).TypeCode = SyntaxTokens.KwAny Then Stored = A(Parameter - 1).PassingMode = SyntaxTokens.KwByRef
         If A(Parameter - 1).TypeCode = SyntaxTokens.KwString Then Stored = A(Parameter - 1).PassingMode = SyntaxTokens.KwByVal
+        If ManagedLayouts.IsRecordValue(A(Parameter - 1).TypeCode, A(Parameter - 1).TypeSymbol) And A(Parameter - 1).PassingMode = SyntaxTokens.KwByRef Then
+            ' The generated procedure keeps the records as the library lays them out in its own frame.
+            Length = ManagedLayouts.LibraryRecordBytes(A, A(Parameter - 1).TypeSymbol, Index)
+            RecordBytes = RecordBytes + Length
+            Stored = Length <> 0 And RecordBytes <= MaximumLibraryRecordBytes
+        End If
         If A(Parameter - 1).ArrayRank <> 0 Or Not Stored Then CheckLibraryProcedure = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, LibraryValueType, A(Parameter - 1).DeclarationNode): Exit Function
         Parameter = A(Parameter - 1).NextParameter
     Loop

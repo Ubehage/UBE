@@ -1,10 +1,10 @@
 # Declare: procedures of a library
 
 `Declare` works as in Visual Basic 6 (`lang-doc/UBE-language.md`, section 2)
-for numbers, text, `As Any` and `ByVal` at the call site. Added to the
-compiler on 2026-12-01 in three steps: numbers, then `String` arguments; `Type`
-arguments are the third and are refused until then. The seed does not have
-`Declare`, so the compiler's own source must not use it.
+for numbers, text, a `Type`, `As Any` and `ByVal` at the call site. Added to
+the compiler on 2026-12-01 in three steps: numbers, then `String` arguments,
+then `Type` arguments. The seed does not have `Declare`, so the compiler's own
+source must not use it.
 
 ## What is accepted
 
@@ -15,6 +15,8 @@ Declare Sub CopyMemory Lib "kernel32" Alias "RtlMoveMemory" (D As Any, S As Any,
 Private Declare Function sqrt Lib "msvcrt" (ByVal X As Double) As Double
 Private Declare Function lstrlenA Lib "kernel32" (ByVal Text As String) As Long
 Private Declare Function CharUpperA Lib "user32" (ByVal Text As String) As LongLong
+Private Declare Function SetRect Lib "user32" (Target As Rect, ByVal L As Long, ByVal T As Long, ByVal R As Long, ByVal B As Long) As Long
+Private Declare Sub GetSystemTime Lib "kernel32" (Now As SystemTime)
 ```
 
 ```vb
@@ -25,6 +27,8 @@ Call CopyMemory(ByVal P + 8, (77), 4)
 N = lstrlenA("seven")              ' 5
 Address = CharUpperA(S)            ' S is now in capitals
 CopyMemory L, ByVal S, 4           ' the bytes of the text of S
+SetRect R, 1, 2, 30, 40            ' R.Left is 1, R.Bottom is 40
+GetSystemTime Now                  ' Now.Year, Now.Month, ...
 ```
 
 - `Public`, `Private`, or neither (public) in a standard module; `Private` in
@@ -43,10 +47,35 @@ CopyMemory L, ByVal S, 4           ' the bytes of the text of S
   text.
 - `ByVal text` for a parameter that is `As Any`: the text is passed in the
   same way.
+- A `ByRef` parameter that is a `Type` whose values are all numbers
+  (`Byte`, `Boolean`, `Integer`, `Long`, `LongLong`, `Single`, `Double`, or
+  another such `Type`). The library gets the address of the values laid out
+  as it expects them (see below), and what it wrote is in the variable after
+  the call. The argument may be a variable, an element of an array, a field
+  or a `ByRef` parameter.
 - `Alias` for the name the procedure has in the library.
 - A `Function` of a library called as a statement.
 
 An address is a 64-bit number; hold it in a `LongLong`.
+
+## How a `Type` is laid out for a library
+
+As 64-bit Windows and 64-bit Visual Basic for Applications lay out a
+structure: each value takes the bytes of its type (`Byte` 1, `Integer` and
+`Boolean` 2, `Long` and `Single` 4, `LongLong` and `Double` 8) and starts at a
+multiple of that number; a `Type` inside a `Type` starts at a multiple of its
+widest value; the whole is rounded up to a multiple of its widest value. The
+bytes between two values are zero when the library is called.
+
+```vb
+Private Type SystemInfo        ' 48 bytes
+    Architecture As Integer    ' byte 0
+    Reserved As Integer        ' byte 2
+    PageSize As Long           ' byte 4
+    Minimum As LongLong        ' byte 8
+    ...
+End Type
+```
 
 ## Behaviour, checked against VB6
 
@@ -94,9 +123,25 @@ Observed in VB6 itself (probe programs built with `VB6.EXE /make` on
 - A letter that the code page of the system does not have reaches the library
   as `?`, as in VB6. Text is UTF-8 here and UTF-16 in VB6; both are converted.
 - A text of more than 134,217,727 bytes cannot be passed (error 7).
-- A `Type` parameter is refused (0/8/93). A field of a `Type` takes eight
-  bytes here whatever its type, so the value must be repacked for the
-  library. Step 3.
+- A `Type` is laid out for the library as 64-bit programs expect it. VB6 is a
+  32-bit program and never puts a value at more than a multiple of four
+  bytes, so a `Double` after a `Long` lies four bytes later here than in VB6,
+  which is where a 64-bit library looks for it.
+- The library works on a copy of the `Type` that is made for the call and
+  copied back after it; in VB6 it works on the variable itself. A library
+  that keeps the address and uses it after the call returns (as an
+  `OVERLAPPED` structure is used) does not work yet.
+- A `Type` that holds text, an object, a `Variant` or an array cannot be
+  handed over (0/8/93). VB6 accepts text and arrays of a fixed size there;
+  the language does not have those two inside a `Type` yet.
+- The `Type`s of one `Declare` together may take at most 2,048 bytes as the
+  library lays them out (0/8/93 otherwise). One `Type` takes at most 1,024,
+  because a `Type` holds at most 128 values.
+- A `Type` variable for an `As Any` parameter is refused (0/8/93): declare
+  the parameter with the `Type`. `Len` and `LenB` do not exist yet either,
+  so the size of a structure must be written as a number.
+- A `ByVal` parameter that is a `Type` is refused (0/8/93); VB6 refuses it
+  too, for every procedure.
 - An element of an array passed by its address is the address of one
   eight-byte cell; the elements of an array of `Long` are not packed four
   bytes apart as a library expects. Use an array of `LongLong` as a buffer
@@ -159,6 +204,15 @@ Observed in VB6 itself (probe programs built with `VB6.EXE /make` on
   `runtime/bootstrap/NativeManagedRuntime.bas`. They convert UTF-8 to UTF-16
   to the code page and back with `MultiByteToWideChar` and
   `WideCharToMultiByte`, which were imported already.
+- A `Type`: the caller passes the address of its cells, as to any procedure.
+  The generated procedure (`NativeIntrinsics.EmitLibraryRecords`) makes room
+  in its own frame for the record as the library lays it out, copies each
+  value there before the call and back to its cell after it, at the width of
+  its type. `ManagedLayouts.TryLibraryPlace` and `LibraryRecordBytes` give
+  the place of each value; `ExpressionBinder.CheckLibraryProcedure` admits
+  the parameter. The room is in the frame, so nothing is allocated and
+  nothing can fail; the limit of 2,048 bytes keeps that frame below the size
+  that needs a stack probe.
 - `NativeExpressions.WriteCall` writes the call instruction and is a
   procedure of its own on purpose: with it inline, `EmitCall` grew past the
   frame size that needs a stack probe, and the compiler's own source no
@@ -190,13 +244,17 @@ text.
 powershell -NoProfile -File compiler/tests/declare/check.ps1 -CompilerExe <UBE.exe>
 ```
 
-It builds five programs of a class and two modules, unoptimized and
+It builds six programs of a class and two modules, unoptimized and
 optimized, and requires each to return 42 (each returns the number of its
 first failing check otherwise). They call procedures of Windows (`kernel32`,
 `user32`) and of its C library (`msvcrt`). The program for text also makes
 20,000 calls in a loop. Letters outside ASCII are checked only where the code
-page of the system is 1252 or UTF-8. It then checks that 37 programs stop the
-build with the expected reason and location and write no output file.
+page of the system is 1252 or UTF-8. The program for `Type` arguments calls
+`SetRect`, `UnionRect`, `GetSystemTime`, `GetSystemInfo` and others, checks
+the place of each value by copying one `Type` over another of a different
+shape, and passes two `Type`s of 128 values. It then checks that 45 programs
+stop the build with the expected reason and location and write no output
+file.
 
 ## Record
 
@@ -239,3 +297,19 @@ A first run of every gate had two more failures,
 did not link unoptimized, because `NativeExpressions.EmitCall` had grown past
 the frame size that needs a stack probe. `WriteCall` was split from it and
 everything above was run again.
+
+Step 3 (`Type` arguments), verified on 2026-12-01 with a compiler built
+from the VB6 seed:
+
+| Command | What it checked | Result |
+|---|---|---|
+| `bootstrap/tools/build-from-vb6.ps1 -Destination <folder> -Verify` | The seed builds the compiler, and the compiler rebuilds itself to the same executable twice | Passed; the two self-builds differ only in the COFF time stamp |
+| `compiler/tests/declare/check.ps1 -CompilerExe <UBE.exe>` | This feature | Passed, 204 assertions |
+| `compiler/tests/emission-cancellation/check.ps1 -CompilerExe <UBE.exe>` | The compiler's own source still links unoptimized | Passed |
+| `bootstrap/tests/self-hosting/check.ps1 -CompilerExe <UBE.exe> -BootstrapExe <seed>` | The compiler against the seed | Passed, 1012 assertions |
+| `bootstrap/tools/run-gates.ps1 -CompilerExe <UBE.exe> -BootstrapExe <seed> -Output <folder>` | Every gate | 126 passed, 26 skipped, 3 failed |
+
+The three failures are the ones that failed before this work:
+`bootstrap/tests/concurrent-compilation/check.ps1`,
+`compiler/tests/debug-capability/check.ps1` and
+`runtime/tests/managed-text/support-install-check.ps1`.

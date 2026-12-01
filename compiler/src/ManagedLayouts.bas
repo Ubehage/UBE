@@ -1,5 +1,9 @@
 Attribute VB_Name = "ManagedLayouts"
 ' Text, boxed Variant values and object references carry one traced managed identity.
+
+' The most fields that are looked at to decide whether a record can be handed to a library.
+Private Const LibraryRecordWork As Long = 16384
+
 Public Function IsManagedScalar(ByVal TypeCode As Long) As Boolean
     IsManagedScalar = TypeCode = SyntaxTokens.KwString Or TypeCode = SyntaxTokens.KwVariant Or TypeCode = SyntaxTokens.KwObject
 End Function
@@ -175,4 +179,105 @@ Public Function TryReferenceOffset(ByRef Symbols() As DeclarationBinder.BoundSym
     Exit Function
 Failed:
     TryReferenceOffset = False
+End Function
+
+' The bytes a value of this type takes in a record that is handed to a library. Its place there is
+' rounded up to a multiple of the same number. Zero for a type that cannot be handed over.
+Public Function LibraryBytes(ByVal TypeCode As Long) As Long
+    If TypeCode = SyntaxTokens.KwByte Then LibraryBytes = 1
+    If TypeCode = SyntaxTokens.KwInteger Or TypeCode = SyntaxTokens.KwBoolean Then LibraryBytes = 2
+    If TypeCode = SyntaxTokens.KwLong Or TypeCode = SyntaxTokens.KwSingle Then LibraryBytes = 4
+    If TypeCode = SyntaxTokens.KwLongLong Or TypeCode = SyntaxTokens.KwDouble Then LibraryBytes = 8
+End Function
+
+' The multiple that the place of a record is rounded up to when it is handed to a library: that of
+' its widest value. Zero when the record holds something that cannot be handed over (text, an
+' object, a Variant, an array), so this also tells whether the record can be handed over at all.
+' Budget bounds the work, because a record that holds itself has not been refused yet when the
+' binder asks; the caller starts it at LibraryRecordWork.
+Private Function LibraryAlignment(ByRef Symbols() As DeclarationBinder.BoundSymbol, ByVal TypeSymbol As Long, ByVal Depth As Long, ByRef Budget As Long) As Long
+    Dim Field As Long
+    Dim Size As Long
+    Dim Widest As Long
+    On Error GoTo Failed
+    If TypeSymbol < 1 Or Depth >= 64 Then Exit Function
+    If Symbols(TypeSymbol - 1).Kind <> SourceParser.TypeNode Then Exit Function
+    Field = Symbols(TypeSymbol - 1).FirstField
+    Do While Field <> 0
+        If Budget < 1 Then Exit Function
+        Budget = Budget - 1
+        If Symbols(Field - 1).ArrayRank <> 0 Then Exit Function
+        If IsRecordValue(Symbols(Field - 1).TypeCode, Symbols(Field - 1).TypeSymbol) Then
+            Size = LibraryAlignment(Symbols, Symbols(Field - 1).TypeSymbol, Depth + 1, Budget)
+        Else
+            Size = LibraryBytes(Symbols(Field - 1).TypeCode)
+        End If
+        If Size = 0 Then Exit Function
+        If Size > Widest Then Widest = Size
+        Field = Symbols(Field - 1).NextField
+    Loop
+    LibraryAlignment = Widest
+    Exit Function
+Failed:
+    LibraryAlignment = 0
+End Function
+
+' Walks a record as a library sees it, value by value in the order of its cells. Cell and Offset are
+' carried along: Cell counts the values passed, Offset is the byte after the last one, and on return
+' Offset is rounded up to the multiple of the record itself. When the value numbered Wanted is met,
+' its type and the byte it starts at are kept. A record that cannot be handed over gives False.
+Public Function TryLibraryPlace(ByRef Symbols() As DeclarationBinder.BoundSymbol, ByVal TypeSymbol As Long, ByVal Wanted As Long, ByRef Cell As Long, ByRef Offset As Long, ByRef FoundType As Long, ByRef FoundOffset As Long, ByVal Depth As Long) As Boolean
+    Dim Field As Long
+    Dim Size As Long
+    Dim Widest As Long
+    Dim Budget As Long
+    On Error GoTo Failed
+    If TypeSymbol < 1 Or Depth >= 64 Then Exit Function
+    Field = Symbols(TypeSymbol - 1).FirstField
+    Do While Field <> 0
+        If IsRecordValue(Symbols(Field - 1).TypeCode, Symbols(Field - 1).TypeSymbol) Then
+            Budget = LibraryRecordWork
+            Size = LibraryAlignment(Symbols, Symbols(Field - 1).TypeSymbol, Depth + 1, Budget)
+            If Size = 0 Then Exit Function
+            Offset = ((Offset + Size - 1) \ Size) * Size
+            If Not TryLibraryPlace(Symbols, Symbols(Field - 1).TypeSymbol, Wanted, Cell, Offset, FoundType, FoundOffset, Depth + 1) Then Exit Function
+        Else
+            Size = LibraryBytes(Symbols(Field - 1).TypeCode)
+            If Size = 0 Or Symbols(Field - 1).ArrayRank <> 0 Then Exit Function
+            Offset = ((Offset + Size - 1) \ Size) * Size
+            If Cell = Wanted Then
+                FoundType = Symbols(Field - 1).TypeCode
+                FoundOffset = Offset
+            End If
+            Cell = Cell + 1
+            Offset = Offset + Size
+        End If
+        If Size > Widest Then Widest = Size
+        Field = Symbols(Field - 1).NextField
+    Loop
+    If Widest = 0 Then Exit Function
+    Offset = ((Offset + Widest - 1) \ Widest) * Widest
+    TryLibraryPlace = True
+    Exit Function
+Failed:
+    TryLibraryPlace = False
+End Function
+
+' The bytes a record takes when it is handed to a library, laid out as a 64-bit Visual Basic lays
+' out a Type: each value at a multiple of its own size, the whole rounded up to its widest value.
+' Cells receives the number of values. Zero when the record cannot be handed over.
+Public Function LibraryRecordBytes(ByRef Symbols() As DeclarationBinder.BoundSymbol, ByVal TypeSymbol As Long, ByRef Cells As Long) As Long
+    Dim Budget As Long
+    Dim Offset As Long
+    Dim FoundType As Long
+    Dim FoundOffset As Long
+    On Error GoTo Failed
+    Cells = 0
+    Budget = LibraryRecordWork
+    If LibraryAlignment(Symbols, TypeSymbol, 0, Budget) = 0 Then Exit Function
+    If Not TryLibraryPlace(Symbols, TypeSymbol, -1, Cells, Offset, FoundType, FoundOffset, 0) Then Exit Function
+    LibraryRecordBytes = Offset
+    Exit Function
+Failed:
+    LibraryRecordBytes = 0
 End Function

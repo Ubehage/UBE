@@ -355,7 +355,7 @@
 {"name":"LibraryProcedureStart","text":"@ube.library.procedure.{0} = private constant [{1} x i8] ["},
 {"name":"LibraryProcedureByte","text":"i8 {0}, "},
 {"name":"LibraryProcedureEnd","text":"i8 0]"},
-{"name":"LibraryFind","text":"entry:\n  %target = call ptr @ube.target.library.entry(ptr %ctx, ptr @ube.library.entry.{0}, ptr @ube.library.name.{0}, ptr @ube.library.procedure.{0})\n  %found = icmp ne ptr %target, null\n  br i1 %found, label %call, label %missing\nmissing:\n  ret { i1, i64 } { i1 false, i64 0 }\ncall:"},
+{"name":"LibraryFind","text":"  %target = call ptr @ube.target.library.entry(ptr %ctx, ptr @ube.library.entry.{0}, ptr @ube.library.name.{0}, ptr @ube.library.procedure.{0})\n  %found = icmp ne ptr %target, null\n  br i1 %found, label %call, label %missing\nmissing:\n  ret { i1, i64 } { i1 false, i64 0 }\ncall:"},
 {"name":"LibraryDoubleArgument","text":"  %real.{0} = bitcast i64 %arg.{0} to double"},
 {"name":"LibrarySingleArgument","text":"  %bits.{0} = trunc i64 %arg.{0} to i32\n  %real.{0} = bitcast i32 %bits.{0} to float"},
 {"name":"LibraryCallInteger","text":"  %result = call i64 %target("},
@@ -378,5 +378,14 @@
 {"name":"LibraryTextNext","text":"  %v{0} = call ptr @ube.target.library.text(ptr %ctx, ptr %v{1}, ptr %v{2})"},
 {"name":"LibraryTextMade","text":"  %v{0} = icmp ne ptr %v{1}, null"},
 {"name":"LibraryTextKeep","text":"  %v{0} = call i1 @ube.target.library.text.back(ptr %ctx, ptr %v{1}, ptr %v{2}, i1 true)"},
-{"name":"LibraryTextDrop","text":"  %v{0} = call i1 @ube.target.library.text.back(ptr %ctx, ptr %v{1}, ptr %v{2}, i1 false)"}
+{"name":"LibraryTextDrop","text":"  %v{0} = call i1 @ube.target.library.text.back(ptr %ctx, ptr %v{1}, ptr %v{2}, i1 false)"},
+{"name":"LibraryEntry","text":"entry:"},
+{"name":"LibraryRecord","text":"  %record.{0} = alloca [{1} x i8], align 8"},
+{"name":"LibraryRecordValue","text":"ptr %record.{0}"},
+{"name":"LibraryPadding","text":"  %pad.{0}.{1} = getelementptr i8, ptr %record.{0}, i64 {1}\n  store i8 0, ptr %pad.{0}.{1}, align 1"},
+{"name":"LibraryFieldOut","text":"  %from.{0}.{1} = getelementptr i64, ptr %arg.{0}, i64 {1}\n  %cell.{0}.{1} = load i64, ptr %from.{0}.{1}, align 8\n  %part.{0}.{1} = trunc i64 %cell.{0}.{1} to i{2}\n  %to.{0}.{1} = getelementptr i8, ptr %record.{0}, i64 {3}\n  store i{2} %part.{0}.{1}, ptr %to.{0}.{1}, align 1"},
+{"name":"LibraryFieldOutWide","text":"  %from.{0}.{1} = getelementptr i64, ptr %arg.{0}, i64 {1}\n  %cell.{0}.{1} = load i64, ptr %from.{0}.{1}, align 8\n  %to.{0}.{1} = getelementptr i8, ptr %record.{0}, i64 {2}\n  store i64 %cell.{0}.{1}, ptr %to.{0}.{1}, align 1"},
+{"name":"LibraryFieldBackSigned","text":"  %home.{0}.{1} = getelementptr i64, ptr %arg.{0}, i64 {1}\n  %place.{0}.{1} = getelementptr i8, ptr %record.{0}, i64 {3}\n  %back.{0}.{1} = load i{2}, ptr %place.{0}.{1}, align 1\n  %whole.{0}.{1} = sext i{2} %back.{0}.{1} to i64\n  store i64 %whole.{0}.{1}, ptr %home.{0}.{1}, align 8"},
+{"name":"LibraryFieldBackUnsigned","text":"  %home.{0}.{1} = getelementptr i64, ptr %arg.{0}, i64 {1}\n  %place.{0}.{1} = getelementptr i8, ptr %record.{0}, i64 {3}\n  %back.{0}.{1} = load i{2}, ptr %place.{0}.{1}, align 1\n  %whole.{0}.{1} = zext i{2} %back.{0}.{1} to i64\n  store i64 %whole.{0}.{1}, ptr %home.{0}.{1}, align 8"},
+{"name":"LibraryFieldBackWide","text":"  %home.{0}.{1} = getelementptr i64, ptr %arg.{0}, i64 {1}\n  %place.{0}.{1} = getelementptr i8, ptr %record.{0}, i64 {2}\n  %back.{0}.{1} = load i64, ptr %place.{0}.{1}, align 1\n  store i64 %back.{0}.{1}, ptr %home.{0}.{1}, align 8"}
 ]

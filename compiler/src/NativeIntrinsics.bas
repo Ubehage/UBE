@@ -160,10 +160,111 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' Tells whether a parameter of a library procedure is a record (a Type), which is handed over in
+' the layout of a library and not as the cells it is kept in.
+Private Function IsLibraryRecord(ByRef Symbols() As DeclarationBinder.BoundSymbol, ByVal Parameter As Long) As Boolean
+    On Error GoTo Failed
+    If Symbols(Parameter - 1).PassingMode = SyntaxTokens.KwByRef Then IsLibraryRecord = ManagedLayouts.IsRecordValue(Symbols(Parameter - 1).TypeCode, Symbols(Parameter - 1).TypeSymbol)
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Clears the bytes of a record from First up to Limit: the room between two values, which no value
+' is copied to.
+Private Function EmitLibraryPadding(ByRef State As LLVMWriter.WriterState, ByRef Buffer() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByVal Parameter As Long, ByVal First As Long, ByVal Limit As Long) As Boolean
+    On Error GoTo Failed
+    Do While First < Limit
+        If Not LLVMFormat.TryLine(State, Buffer, Token, Catalog, LLVMTemplates.LibraryPadding, Parameter, First, 0, 0) Then Exit Function
+        First = First + 1
+    Loop
+    EmitLibraryPadding = True
+    Exit Function
+Failed:
+    State.Failed = True
+    State.Failure = 1
+    State.ErrorNumber = Err.Number
+End Function
+
+' Writes one stage of handing records to a library procedure, for each parameter that is a record.
+' Stage 0 makes room in the frame for the record as the library lays it out. Stage 1, before the
+' call, copies each value there from its cell and clears the room between the values. Stage 2,
+' after the call, copies each value back to its cell at the width of its type, so the caller sees
+' what the library wrote.
+Private Function EmitLibraryRecords(ByRef Symbols() As DeclarationBinder.BoundSymbol, ByRef State As LLVMWriter.WriterState, ByRef Buffer() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByVal Symbol As Long, ByVal Stage As Long) As Boolean
+    Dim Parameter As Long
+    Dim TypeSymbol As Long
+    Dim Cells As Long
+    Dim Bytes As Long
+    Dim Cell As Long
+    Dim Walked As Long
+    Dim Offset As Long
+    Dim TypeCode As Long
+    Dim Place As Long
+    Dim Filled As Long
+    Dim Size As Long
+    Dim Template As Long
+    Dim Written As Boolean
+    On Error GoTo Failed
+    Parameter = Symbols(Symbol - 1).FirstParameter
+    Do While Parameter <> 0
+        If IsLibraryRecord(Symbols, Parameter) Then
+            TypeSymbol = Symbols(Parameter - 1).TypeSymbol
+            Bytes = ManagedLayouts.LibraryRecordBytes(Symbols, TypeSymbol, Cells)
+            If Bytes = 0 Then GoTo Invalid
+            If Stage = 0 Then
+                If Not LLVMFormat.TryLine(State, Buffer, Token, Catalog, LLVMTemplates.LibraryRecord, Parameter, Bytes, 0, 0) Then Exit Function
+            Else
+                Filled = 0
+                Cell = 0
+                Do While Cell < Cells
+                    Walked = 0
+                    Offset = 0
+                    If Not ManagedLayouts.TryLibraryPlace(Symbols, TypeSymbol, Cell, Walked, Offset, TypeCode, Place, 0) Then GoTo Invalid
+                    Size = ManagedLayouts.LibraryBytes(TypeCode)
+                    If Stage = 1 Then
+                        If Not EmitLibraryPadding(State, Buffer, Token, Catalog, Parameter, Filled, Place) Then Exit Function
+                        If Size = 8 Then
+                            Written = LLVMFormat.TryLine(State, Buffer, Token, Catalog, LLVMTemplates.LibraryFieldOutWide, Parameter, Cell, Place, 0)
+                        Else
+                            Written = LLVMFormat.TryLine(State, Buffer, Token, Catalog, LLVMTemplates.LibraryFieldOut, Parameter, Cell, Size * 8, Place)
+                        End If
+                    ElseIf Size = 8 Then
+                        Written = LLVMFormat.TryLine(State, Buffer, Token, Catalog, LLVMTemplates.LibraryFieldBackWide, Parameter, Cell, Place, 0)
+                    Else
+                        ' A Byte has no sign, and the bits of a Single are kept with nothing above them.
+                        Template = LLVMTemplates.LibraryFieldBackSigned
+                        If TypeCode = SyntaxTokens.KwByte Or TypeCode = SyntaxTokens.KwSingle Then Template = LLVMTemplates.LibraryFieldBackUnsigned
+                        Written = LLVMFormat.TryLine(State, Buffer, Token, Catalog, Template, Parameter, Cell, Size * 8, Place)
+                    End If
+                    If Not Written Then Exit Function
+                    Filled = Place + Size
+                    Cell = Cell + 1
+                Loop
+                If Stage = 1 Then
+                    If Not EmitLibraryPadding(State, Buffer, Token, Catalog, Parameter, Filled, Bytes) Then Exit Function
+                End If
+            End If
+        End If
+        Parameter = Symbols(Parameter - 1).NextParameter
+    Loop
+    EmitLibraryRecords = True
+    Exit Function
+Invalid:
+    ' The binder admits only records that can be handed over.
+    State.Failed = True
+    State.Failure = 1
+    Exit Function
+Failed:
+    State.Failed = True
+    State.Failure = 1
+    State.ErrorNumber = Err.Number
+End Function
+
 ' Writes the procedure that stands for a library procedure. It has the parameters every caller
 ' passes, finds the entry point (the runtime loads the library at the first call and reports error
 ' 53 or 453), and hands each value over as the operating system expects it: a whole number or an
-' address in 64 bits, a Single or a Double as a floating value.
+' address in 64 bits, a Single or a Double as a floating value, a record in the layout of a library.
 Private Function EmitLibraryProcedure(ByRef Symbols() As DeclarationBinder.BoundSymbol, ByRef State As LLVMWriter.WriterState, ByRef Buffer() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByVal Symbol As Long) As Boolean
     Dim Parameter As Long
     Dim Template As Long
@@ -183,7 +284,10 @@ Private Function EmitLibraryProcedure(ByRef Symbols() As DeclarationBinder.Bound
         Parameter = Symbols(Parameter - 1).NextParameter
     Loop
     If Not LLVMFormat.TryLine(State, Buffer, Token, Catalog, LLVMTemplates.ProcedureBody, 0, 0, 0, 0) Then Exit Function
+    If Not LLVMFormat.TryLine(State, Buffer, Token, Catalog, LLVMTemplates.LibraryEntry, 0, 0, 0, 0) Then Exit Function
+    If Not EmitLibraryRecords(Symbols, State, Buffer, Token, Catalog, Symbol, 0) Then Exit Function
     If Not LLVMFormat.TryLine(State, Buffer, Token, Catalog, LLVMTemplates.LibraryFind, Symbol, 0, 0, 0) Then Exit Function
+    If Not EmitLibraryRecords(Symbols, State, Buffer, Token, Catalog, Symbol, 1) Then Exit Function
     Parameter = Symbols(Symbol - 1).FirstParameter
     Do While Parameter <> 0
         If IsLibraryNumber(Symbols, Parameter) Then
@@ -209,6 +313,7 @@ Private Function EmitLibraryProcedure(ByRef Symbols() As DeclarationBinder.Bound
         End If
         Written = True
         Template = LLVMTemplates.LibraryReferenceValue
+        If IsLibraryRecord(Symbols, Parameter) Then Template = LLVMTemplates.LibraryRecordValue
         If IsLibraryNumber(Symbols, Parameter) Then
             Template = LLVMTemplates.LibraryIntegerValue
             If Symbols(Parameter - 1).TypeCode = SyntaxTokens.KwDouble Then Template = LLVMTemplates.LibraryDoubleValue
@@ -218,6 +323,7 @@ Private Function EmitLibraryProcedure(ByRef Symbols() As DeclarationBinder.Bound
         Parameter = Symbols(Parameter - 1).NextParameter
     Loop
     If Not LLVMFormat.TryLine(State, Buffer, Token, Catalog, LLVMTemplates.CallEnd, 0, 0, 0, 0) Then Exit Function
+    If Not EmitLibraryRecords(Symbols, State, Buffer, Token, Catalog, Symbol, 2) Then Exit Function
     ' The result is brought to the width of its type: what lies above it is not defined.
     Bits = ConstantValues.IntegerWidth(TypeCode)
     Template = LLVMTemplates.LibraryReturnSigned

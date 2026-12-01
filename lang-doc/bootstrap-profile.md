@@ -453,11 +453,15 @@ argument may be written `ByVal value` where the parameter of the library
 procedure is `ByRef`. A parameter may be `ByVal … As String`: the library
 gets the text as bytes in the code page of the system that end with zero, and
 a variable gets back what the library wrote, keeping its length; `ByVal text`
-for an `As Any` parameter passes text the same way. The library is loaded at
+for an `As Any` parameter passes text the same way. A `ByRef` parameter may
+be a `Type` whose values are all numbers: the library gets them laid out as a
+64-bit program expects (each value at a multiple of its own size), as a copy
+that is made for the call and copied back after it. The library is loaded at
 the first call; a missing library is error 53 and a missing procedure error
 453. The program is 64-bit: an address is held in a `LongLong`. Not yet
-accepted: `ByRef … As String`, `Type`, array, object and `Variant`
-parameters and a `String` result (0/8/93),
+accepted: `ByRef … As String`, array, object and `Variant` parameters, a
+`String` result, a `Type` that holds text, a `Type` variable for `As Any`,
+and `Type`s of more than 2,048 bytes together in one `Declare` (0/8/93),
 `Optional` (8/3/54), a procedure given by its number (0/8/94),
 `Err.LastDllError`, `AddressOf` and `LongPtr`. The seed does not accept
 `Declare`. Record:

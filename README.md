@@ -59,9 +59,8 @@ Before any new features are added, Claude is putting the existing work in order:
    from the compiler and from its own source. The VB6 statements the
    compiler does not have yet are being added one at a time: `Select Case`,
    `With`, `Enum`, `Optional` parameters, `ReDim`, `Erase` and `Property`
-   procedures work. `Declare` works for numbers, memory addresses and
-   text, so a program can call Windows functions; passing custom types to
-   them is next.
+   procedures work, and so does `Declare`, so a program can call Windows
+   functions with numbers, text and custom types. `GoSub` is next.
 
 **After that**
 

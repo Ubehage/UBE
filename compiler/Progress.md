@@ -42,86 +42,18 @@ statements. Take one statement at a time, each with its own gate and commit.
 | `Optional` | Done 2026-12-01 for every type except `Variant`; record `tests/optional/README.md`. `ParamArray`, `Optional` on a `Variant` and `IsMissing` are moved to the roadmap item "VB6 values" |
 | `ReDim` and `Erase` | Done 2026-12-01 for an array of one dimension; record `tests/redim/README.md` |
 | `Property` procedures | Done 2026-12-01; record `tests/property/README.md` |
-| `Declare` with `ByVal` at the call site | In progress, in three steps; plan below. Step 1 (numbers, `As Any`, `ByVal` at the call site, loading) and step 2 (`ByVal … As String`, `ByVal text` for `As Any`) are done; record `tests/declare/README.md`. Step 3 (`Type`) is next |
-| `GoSub`/`Return`, `On … GoTo`, the numbered-file statements | Not started, in this order |
+| `Declare` with `ByVal` at the call site | Done 2026-12-01 for numbers, text (`ByVal … As String`), a `Type` of numbers, `As Any` and `ByVal` at the call site; record `tests/declare/README.md` |
+| `GoSub`/`Return`, `On … GoTo`, the numbered-file statements | Not started, in this order. `GoSub`/`Return` is next |
 
-### `Declare`: plan and what is known
-
-Decided 2026-12-01 (design left to the agent by the owner's standing
-instruction). Three steps, each with its own gate, verification and commit:
-
-1. Numbers, `As Any`, `ByVal` at the call site, loading the library.
-2. `String` arguments.
-3. `Type` arguments.
-
-Why three: the compiler holds values in another shape than a library expects.
-A `String` is an opaque handle to UTF-8 text without a terminating zero, a
-field of a `Type` and an element of an array take eight bytes whatever their
-type, and the runtime cannot load a library yet (`LoadLibraryW` and
-`GetProcAddress` are not declared and not on the reviewed import list in
-`../bootstrap/tools/native-imports.ps1`).
-
-Step 1 is built as `tests/declare/README.md` describes ("How it is built").
-What a later step needs to know:
-- A library procedure is an ordinary `SubNode` or `FunctionNode` whose value
-  is `SourceParser.LibraryProcedure`; `DeclarationBinder.IsLibraryProcedure`
-  tells. Callers are unchanged: the generated `@ube.proc.N` has the ordinary
-  parameters, so marshalling of a `String` or `Type` belongs either in that
-  generated procedure (`NativeIntrinsics.EmitLibraryProcedure`) or at the
-  call site (`NativeExpressions.RestoreLibraryArguments` runs after the call
-  and knows the argument's own type; the generated procedure does not).
-- A change to the runtime text: edit the VB6 module, run
-  `../bootstrap/tools/runtime-text.ps1 -Write`, correct `RuntimeLength` and
-  `RuntimeByteSum` in `src/NativeLowering.bas` to the numbers the script
-  names, add a new part to the list in `runtime-text.ps1`, and a new import
-  to `native-imports.ps1` (then `-Write`) and to the list in
-  `../bootstrap/src/NativeBackend.bas`. Build with `build-from-vb6.ps1`,
-  because the seed carries the runtime.
-- A new node kind must be admitted by `ProjectSyntax.IsValidProject` (the
-  highest kind); otherwise every build fails with E_LOAD 1/1/0 at
-  `UBECore.UBE:1:1`.
-- A template must not name a value like its block (`%entry` under `entry:`).
-- `Width` is a reserved word; the seed refuses it as a variable name.
-- Refused in step 1 with 0/8/93: `String`, `Type`, array, object and
-  `Variant` parameters, `ByVal … As Any`, a `String` result. `Optional` is
-  8/3/54. `LongPtr` was not added: it needs a type of its own through the
-  whole compiler and is listed under "VB6 values" with `Err.LastDllError`,
-  `AddressOf`, `VarPtr` and `StrPtr`.
-- Step 2 (`String`) is built as the record describes. For step 3: runtime
-  text that uses the layout of a managed record (`%ube.managed.record`)
-  must be in `../runtime/bootstrap/NativeManagedRuntime.bas`, after the
-  layout; in `NativeProcessRuntime.bas` it does not compile. Marshalling is
-  done at the call site (`NativeExpressions.PassLibraryText` before the call,
-  `RestoreLibraryArguments` after it), where the argument's own type is
-  known; a `Type` argument can follow the same pattern: make the packed bytes
-  just before the call, read them back after it.
-- A field or variable cannot be called `Name` or `Empty`; a test program
-  cannot use `Len`, `Mid`, `Chr` or `Asc` yet (roadmap item "VB6 values").
-
-What VB6 does (probe programs built with `VB6.EXE /make`, 2026-12-01):
-
-| Question | VB6 |
-|---|---|
-| When is the library loaded | At the first call. A missing library is error 53, a missing procedure error 453; both can be handled, and the assigned variable keeps its value |
-| `ByVal` at the call site for an ordinary `Sub` | Refused ("Type mismatch") |
-| `ByVal` at the call site for a typed `ByRef` parameter of a `Declare` | Accepted; the value is passed as the address |
-| `ByVal` inside `Call F(ByVal x, y)` | Accepted |
-| A `String` passed `ByVal` | Converted to ANSI, and copied back after the call (`CharUpperA D` changes `D`; a buffer of 8 stays 8 long) |
-| `ByVal S` where the parameter is `As Any` | The text is passed (length 5 for "seven") |
-| `As Any` in an ordinary procedure, or as a result | Refused ("Expected: type name") |
-| `ByVal S As Any` as a parameter | Accepted |
-| A `Declare` without `Public` or `Private` | Public in a module; refused in a class, as `Public` is |
-| A `Declare` after a procedure, or inside one | Refused |
-| A `Declare` without `Lib`; `Declare Sub … As Long` | Refused |
-| A `Declare Function` without a type | Accepted; the result is a `Variant` |
-| The name of a `Declare` used twice, or also by a `Sub` | Refused ("Ambiguous name detected") |
-| Too few arguments; a `Sub` used as a value | Refused, as for any procedure |
-| An argument of another number type for a `ByVal` parameter | Converted |
-| A variable of another type for a typed `ByRef` parameter | Refused ("ByRef argument type mismatch") |
-| A literal for a `ByRef` parameter | Accepted; a copy is passed |
-| `Optional`, object and array parameters; `Alias "#3"` | Accepted |
-| `Err.LastDllError` | The last error of the latest library call; the next call resets it |
-| Library name | With or without `.dll`, any case |
+Left open by `Declare` (the record lists every difference from VB6): a
+`ByRef … As String` parameter and a `String` result (VB6 passes a `BSTR`); a
+`Type` variable for an `As Any` parameter; a `Type` that holds text or an
+array; a library that keeps the address of a `Type` after the call returns
+(it gets a copy made for the call); arrays as packed buffers (an element
+takes eight bytes); `Optional`, object, array and `Variant` parameters;
+`Err.LastDllError`, `AddressOf`, `VarPtr`, `StrPtr`, `LongPtr`, `Len` and
+`LenB`. All are refused with a located reason or do not exist; none fails
+silently. They are listed under "VB6 values" in `Roadmap.md`.
 
 Left open by `Property`: a `Property Get` without a type (8/2/8, with
 `Function`); a property that returns an array or a `Type` value (0/8/11);
@@ -212,6 +144,22 @@ Things the previous items taught, needed for this one:
   and an assignment to a property is a call carried by the assignment node.
   Code that walks a call starts with `ExpressionBinder.FirstArgument` and
   must not assume the node is a `CallNode`.
+- A change to the runtime text: edit the VB6 module, run
+  `../bootstrap/tools/runtime-text.ps1 -Write`, correct `RuntimeLength` and
+  `RuntimeByteSum` in `src/NativeLowering.bas` (the script only says that
+  they differ), add a new part to the list in `runtime-text.ps1`, and a new
+  import to `native-imports.ps1` (then `-Write`) and to the list in
+  `../bootstrap/src/NativeBackend.bas`. Build with `build-from-vb6.ps1`,
+  because the seed carries the runtime. Runtime text that uses the layout of
+  a managed record (`%ube.managed.record`) must be in
+  `../runtime/bootstrap/NativeManagedRuntime.bas`, after the layout.
+- A new node kind must be admitted by `ProjectSyntax.IsValidProject` (the
+  highest kind); otherwise every build fails with E_LOAD 1/1/0 at
+  `UBECore.UBE:1:1`.
+- A template must not name a value like its block (`%entry` under `entry:`).
+- `Width`, `Name` and `Empty` are reserved words; the seed or the compiler
+  refuses them as names of variables and fields. A test program cannot use
+  `Len`, `Mid`, `Chr` or `Asc` yet (roadmap item "VB6 values").
 - The seed stops at `MaximumProjectTokens` tokens per project ("source token
   count exceeded"); it was raised to 524,288 for `Property`.
 - A long perl script in a shell heredoc can be garbled by the command hook;
