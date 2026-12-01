@@ -170,7 +170,9 @@ where they disagree with this section.
   procedures, `Enum`, `Optional` and `ParamArray`, `ReDim` and `Erase` as
   statements, `Declare` with `ByVal` at the call site, `GoSub`/`Return`,
   `On … GoTo`, the numbered-file statements. Done so far: `Select Case`
-  (2026-12-01, [tests/select-case/README.md](tests/select-case/README.md)).
+  (2026-12-01, [tests/select-case/README.md](tests/select-case/README.md)),
+  `With` on an object of a known class (2026-12-01,
+  [tests/with/README.md](tests/with/README.md)).
 - [ ] **VB6 values**: `Date` as a day count, `Currency`, `Variant` in full,
   fixed-length `String`, default properties, late binding on `Object`, VB6's
   implicit conversions and arithmetic result types. Also: the type of a

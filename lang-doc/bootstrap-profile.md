@@ -378,6 +378,15 @@ object, array or `Type` value is rejected (0/8/87). The seed does not accept
 `Select Case`. Record:
 [`compiler/tests/select-case/README.md`](../compiler/tests/select-case/README.md).
 
+The UBE-written compiler accepts `With` on an object of a known class. The
+object is evaluated once; a name that begins with a dot is a member of it, also
+after the variable is pointed at another object inside the block. When the
+object could not be evaluated or is `Nothing`, the block still runs and each
+such member fails with error 91, as observed in VB6. `With` on a `Type` value,
+on an `Object` or on a `Variant` is rejected (0/8/88); on any other value
+(0/3/89). The seed does not accept `With`. Record:
+[`compiler/tests/with/README.md`](../compiler/tests/with/README.md).
+
 The emitter rejects lifecycle hooks, explicit
 Raise in the executable root Main. (Cross-module initializer cycles can no
 longer arise: variable declarations have no values since 2026-12-01.)

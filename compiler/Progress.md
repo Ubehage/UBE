@@ -37,31 +37,51 @@ statements. Take one statement at a time, each with its own gate and commit.
 | Statement | State |
 |---|---|
 | `Select Case` | Done 2026-12-01; record `tests/select-case/README.md` |
-| `With` | Next. Design below |
-| `Enum`, `Optional` and `ParamArray`, `ReDim` and `Erase`, `Property` procedures, `Declare` with `ByVal` at the call site, `GoSub`/`Return`, `On … GoTo`, the numbered-file statements | Not started, in this order |
+| `With` | Done 2026-12-01 for an object of a known class; record `tests/with/README.md` |
+| `Enum` | Next. Design below |
+| `Optional` and `ParamArray`, `ReDim` and `Erase`, `Property` procedures, `Declare` with `ByVal` at the call site, `GoSub`/`Return`, `On … GoTo`, the numbered-file statements | Not started, in this order |
 
-Design chosen for `With` (not yet written): the technique of `Select Case`. The
-parser adds a hidden local variable that holds the object, an assignment that
-evaluates the `With` expression once, and reads a leading `.Member` as a member
-of that variable. `With` on a `Type` value must work on the variable itself and
-not on a copy, which this technique cannot do; refuse that form with a located
-message until it has an alias mechanism, and say so in the record.
+Design chosen for `Enum` (not yet written; probe VB6 where in doubt):
+- Parser: a new node kind `EnumNode` after the last existing kind (raise the
+  bound `ProjectSyntax` validates), followed by one module-level `ConstantNode`
+  per member whose `.Value` is the node offset back to its `EnumNode`. Bare
+  member names and lookup from other modules then work as for any constant.
+- `DeclarationBinder.CollectTop`: the enum is a module symbol in the value
+  region, `Public` unless declared `Private`, as a `Type` is.
+- `ResolveSignatures`: a member has type `Long`; a declared type that names an
+  enum is `Long` (`ResolveTypeNode` must accept an `EnumNode`).
+- `ExpressionBinder.EvaluateConstant`: a member without a value is the member
+  before it plus 1, or 0 for the first; refuse overflow.
+- `ResolveMemberValue`: `Colour.Red` finds the member in the enum's module and
+  checks that it belongs to that enum.
+- Check `AggregateLayout` and the handling of `New` for places that assume a
+  type name is a `Type` or a class.
 
 Left open by `Select Case`: a `Variant` tested value is not tested (waits for
 "VB6 values"); an object tested value needs default properties (same item).
+
+Left open by `With`: a `Type` value (VB6 works on the variable itself; the
+hidden variable would hold a copy, so it needs an alias mechanism), and an
+`Object` or `Variant` (late binding, item "VB6 values"). Both are refused with
+0/8/88. Release at `End With` is built but cannot be tested until classes have
+`Class_Terminate`.
 
 Things the previous items taught, needed for this one:
 - Ask VB6 itself when a behaviour is in doubt: build a small probe with
   `VB6.EXE /make` (`../VB6.md`; `bootstrap/tools/dismiss-vb6-message.ps1`
   closes its message boxes; the project name must differ from the module name)
   and let it write its observations to a file. Two guesses about `Select Case`
-  were wrong until this was done.
+  were wrong until this was done. A class file given to VB6 must have CRLF
+  line endings, or VB6 reports "User-defined type not defined".
+- Do not put a perl or sed one-liner with backslashes or braces on the shell
+  command line: the command hook strips them and the files are garbled. Write
+  the script to a file outside the repository and run that.
 - A new statement can often be built from existing ones in the parser, with a
   hidden variable in a symbol region of its own
-  (`DeclarationBinder.SelectValueRegion`). The type of such a variable is found
+  (`DeclarationBinder.HeldValueRegion`). The type of such a variable is found
   when expressions are bound and re-applied by `ExpressionBinder.ApplyValueTypes`.
 - The compiler's own source and UBECore must not use a statement the seed lacks
-  (`Select Case` now among them).
+  (`Select Case` and `With` now among them).
 - A changed parameter list of a `Public` procedure is caught first by the seed
   build; `build-compiler.ps1` shows the message.
 - A support source in `std-lib/src` that changes must be followed by

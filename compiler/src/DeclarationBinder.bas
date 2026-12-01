@@ -4,9 +4,9 @@ Public Const ModuleRegion As Long = 1
 Public Const ValueRegion As Long = 2
 Public Const LabelRegion As Long = 3
 Public Const ResultRegion As Long = 4
-' Holds the unnamed variables that keep the tested value of a Select Case. Nothing is looked up
-' here by name, and a procedure may hold any number of them.
-Public Const SelectValueRegion As Long = 5
+' Holds the unnamed variables that keep the tested value of a Select Case or the object of a With.
+' Nothing is looked up here by name, and a procedure may hold any number of them.
+Public Const HeldValueRegion As Long = 5
 Public Const ResultSymbol As Long = 30
 
 ' Diagnostic codes of BindingDiagnostic, shared by every module that reports one, and the reasons this
@@ -274,7 +274,7 @@ Private Function DeclareSymbol(ByRef B() As Byte, ByRef T() As SourceScanner.Sou
     On Error GoTo Failed
     Existing = FindSymbol(B, T, TokenCount, A, Buckets, Links, S, Item.ScopeSymbol, Item.Region, Item.NameToken, Item.LookupDomain)
     If S.Work >= 4000000 Then Reject T, N, D, LimitExceeded, BindingWorkLimit, Item.ModuleIndex, Item.DeclarationNode: Exit Function
-    If Item.Region = SelectValueRegion Then Existing = 0
+    If Item.Region = HeldValueRegion Then Existing = 0
     If Existing <> 0 Then Reject T, N, D, DuplicateName, AlreadyDeclared, Item.ModuleIndex, Item.DeclarationNode: Exit Function
     If S.Count = 2147483647 Then Reject T, N, D, LimitExceeded, TooManySymbols, Item.ModuleIndex, Item.DeclarationNode: Exit Function
     If S.Count = S.Capacity Then
@@ -519,7 +519,7 @@ Private Function CollectLocals(ByRef B() As Byte, ByRef T() As SourceScanner.Sou
                 If A(Scope - 1).Kind <> SourceParser.FunctionNode And A(Scope - 1).Kind <> SourceParser.SubNode Then CollectLocals = Reject(T, N, D, InvalidFacts, LocalOutsideProcedure, ModuleIndex, Node): Exit Function
                 Region = ValueRegion
                 If Kind = SourceParser.LabelNode Then Region = LabelRegion
-                If Kind = SourceParser.VariableNode And N(Node - 1).Value = SourceParser.SelectValue Then Region = SelectValueRegion
+                If Kind = SourceParser.VariableNode And (N(Node - 1).Value = SourceParser.SelectValue Or N(Node - 1).Value = SourceParser.WithObject) Then Region = HeldValueRegion
                 Symbol = AddDeclaration(B, T, N, C.TokenCount, A, Buckets, Links, S, D, ModuleIndex, Node, Scope, Region, Kind, 0)
                 If Symbol = 0 Then Exit Function
                 NodeSymbols(Node - 1) = Symbol
@@ -666,9 +666,9 @@ Private Function ResolveSignatures(ByRef B() As Byte, ByRef T() As SourceScanner
                     If N(Node - 1).TypeLastToken <> First Then ResolveSignatures = Reject(T, N, D, InvalidUse, InvalidDeclaredType, A(Index).ModuleIndex, Node): Exit Function
                 End If
                 A(Index).TypeCode = Code
-            ElseIf (Kind = SourceParser.ConstantNode Or A(Index).Region = SelectValueRegion) And First < 0 Then
+            ElseIf (Kind = SourceParser.ConstantNode Or A(Index).Region = HeldValueRegion) And First < 0 Then
                 ' A constant written without a type has no type until its value is bound.
-                ' Neither has the variable that holds the tested value of a Select Case.
+                ' Neither has the variable that holds the tested value of a Select Case or the object of a With.
                 A(Index).TypeCode = 0
             Else
                 If First < 0 Then ResolveSignatures = Reject(T, N, D, InvalidUse, InvalidDeclaredType, A(Index).ModuleIndex, Node): Exit Function

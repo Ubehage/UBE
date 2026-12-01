@@ -62,7 +62,7 @@ emitter needed no new construct:
 
 1. A hidden local variable. It has no name of its own, takes the type of the
    tested value, and lives in its own symbol region
-   (`DeclarationBinder.SelectValueRegion`) so that it can never be found by
+   (`DeclarationBinder.HeldValueRegion`) so that it can never be found by
    name or clash with another.
 2. An assignment of the tested value to that variable. The value is evaluated
    here and nowhere else.

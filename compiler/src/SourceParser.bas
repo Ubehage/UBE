@@ -43,6 +43,10 @@ Public Const SyncLockNode As Long = 37
 ' VariableNode that many nodes before it.
 Public Const SelectValue As Long = 1
 
+' Value of the VariableNode that holds the object of a With. It is a variable of the same hidden kind;
+' a member written with a leading dot is read through it.
+Public Const WithObject As Long = 2
+
 ' Modifier of an AssignmentNode whose failure also skips the statement after it: when the tested value
 ' of a Select Case cannot be evaluated, none of its Case clauses runs.
 Public Const SkipsNextStatement As Long = 1
@@ -132,6 +136,8 @@ Private Type ParserState
     DoDepth As Long
     ForDepth As Long
     NextPending As Boolean
+    ' The VariableNode that holds the object of the innermost With being parsed, or zero.
+    WithHolder As Long
     CancelRemaining As Long
 End Type
 
@@ -485,27 +491,52 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' Tells whether the token Ahead is a dot that continues the name before it. Inside a With, a dot with
+' space before it begins a member of the With object instead, as in "Show .Name".
+Private Function MemberDotAt(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef S As ParserState, ByVal Ahead As Long) As Boolean
+    Dim Index As Long
+    On Error GoTo Failed
+    If CodeAt(B, T, S, Ahead) <> SyntaxTokens.SymDot Then Exit Function
+    Index = S.Position + Ahead
+    If S.WithHolder <> 0 And Index > 0 Then
+        If T(Index - 1).ByteStart + T(Index - 1).ByteLength <> T(Index).ByteStart Then Exit Function
+    End If
+    MemberDotAt = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' Builds ordinary qualified names without assigning runtime meaning to any spelling.
+' Inside a With, a name may begin with a dot; it then begins at the object the With holds.
 Private Function ParseName(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic) As Long
     Dim Start As Long
     Dim NameIndex As Long
     Dim Node As Long
     Dim Member As Long
+    Dim Leading As Boolean
     On Error GoTo Failed
     Start = S.Position
-    If CodeAt(B, T, S, 0) = SyntaxTokens.KwMe Then
-        NameIndex = S.Position
-        S.Position = S.Position + 1
+    Leading = S.WithHolder <> 0 And CodeAt(B, T, S, 0) = SyntaxTokens.SymDot
+    If Leading Then
+        Node = HeldValueReference(B, T, N, S, D, S.WithHolder, Start)
+        If Node = 0 Then Exit Function
     Else
-        NameIndex = ReadName(B, T, S, D, False)
+        If CodeAt(B, T, S, 0) = SyntaxTokens.KwMe Then
+            NameIndex = S.Position
+            S.Position = S.Position + 1
+        Else
+            NameIndex = ReadName(B, T, S, D, False)
+        End If
+        If NameIndex < 0 Then Exit Function
+        Node = NewNode(T, N, S, D, NameNode, Start)
+        If Node = 0 Then Exit Function
+        N(Node - 1).NameToken = NameIndex
+        If Not ReadNameTypeCharacter(B, T, N, S, D, Node) Then Exit Function
+        FinishNode T, N, S, Node
     End If
-    If NameIndex < 0 Then Exit Function
-    Node = NewNode(T, N, S, D, NameNode, Start)
-    If Node = 0 Then Exit Function
-    N(Node - 1).NameToken = NameIndex
-    If Not ReadNameTypeCharacter(B, T, N, S, D, Node) Then Exit Function
-    FinishNode T, N, S, Node
-    Do While CodeAt(B, T, S, 0) = SyntaxTokens.SymDot
+    Do While Leading Or MemberDotAt(B, T, S, 0)
+        Leading = False
         If Not Checkpoint(T, S, D) Then Exit Function
         S.Position = S.Position + 1
         NameIndex = ReadName(B, T, S, D, True)
@@ -589,7 +620,7 @@ Private Function ParsePostfix(ByRef B() As Byte, ByRef T() As SourceScanner.Sour
             If Node = 0 Then Exit Function
             AddChild N, Node, Child
             If CallArguments(B, T, N, S, D, Node) = False Then Exit Function
-        ElseIf Code = SyntaxTokens.SymDot Then
+        ElseIf MemberDotAt(B, T, S, 0) Then
             S.Position = S.Position + 1
             NameIndex = ReadName(B, T, S, D, True)
             If NameIndex < 0 Then Exit Function
@@ -688,7 +719,7 @@ Private Function ParsePrimary(ByRef B() As Byte, ByRef T() As SourceScanner.Sour
         If Node = 0 Then Exit Function
         N(Node - 1).Value = Code
         N(Node - 1).NameToken = Start
-    ElseIf Code = SyntaxTokens.KwMe Or SyntaxTokens.IsIdentifierToken(B, T, S.Position, S.TokenCount, False) Then
+    ElseIf Code = SyntaxTokens.KwMe Or (Code = SyntaxTokens.SymDot And S.WithHolder <> 0) Or SyntaxTokens.IsIdentifierToken(B, T, S.Position, S.TokenCount, False) Then
         Node = ParsePostfix(B, T, N, S, D)
         If Node = 0 Then Exit Function
     Else
@@ -869,13 +900,20 @@ Private Function AssignmentAhead(ByRef B() As Byte, ByRef T() As SourceScanner.S
     Dim Code As Long
     Dim Kind As Long
     On Error GoTo Failed
-    If CodeAt(B, T, S, 0) <> SyntaxTokens.KwMe And SyntaxTokens.IsIdentifierToken(B, T, S.Position, S.TokenCount, False) = False Then Exit Function
     Ahead = 1
+    If S.WithHolder <> 0 And CodeAt(B, T, S, 0) = SyntaxTokens.SymDot Then
+        ' A member of the With object: the first name follows the leading dot.
+        Kind = KindAt(T, S, 1)
+        If Kind <> SourceScanner.WordToken And Kind <> SourceScanner.IdentifierToken Then Exit Function
+        Ahead = 2
+    ElseIf CodeAt(B, T, S, 0) <> SyntaxTokens.KwMe And SyntaxTokens.IsIdentifierToken(B, T, S.Position, S.TokenCount, False) = False Then
+        Exit Function
+    End If
     Do
         If Not Checkpoint(T, S, D) Then Exit Function
         If TypeCharacterAt(B, T, S, Ahead) <> 0 Then Ahead = Ahead + 1
         Code = CodeAt(B, T, S, Ahead)
-        If Code = SyntaxTokens.SymDot Then
+        If MemberDotAt(B, T, S, Ahead) Then
             Kind = KindAt(T, S, Ahead + 1)
             If Kind <> SourceScanner.WordToken And Kind <> SourceScanner.IdentifierToken Then Exit Function
             Ahead = Ahead + 2
@@ -1071,6 +1109,9 @@ Private Function ParseStatementLine(ByRef B() As Byte, ByRef T() As SourceScanne
         If CodeAt(B, T, S, 0) = SyntaxTokens.KwSelect Then
             If Inline Then ParseStatementLine = Reject(T, S, D, MalformedSyntax, BlockInSingleLineIf): Exit Function
             Node = ParseSelect(B, T, N, S, D, Parent)
+        ElseIf CodeAt(B, T, S, 0) = SyntaxTokens.KwWith Then
+            If Inline Then ParseStatementLine = Reject(T, S, D, MalformedSyntax, BlockInSingleLineIf): Exit Function
+            Node = ParseWith(B, T, N, S, D, Parent)
         Else
             Node = ParseStatement(B, T, N, S, D)
         End If
@@ -1406,8 +1447,9 @@ Failed:
     Err.Raise Err.Number
 End Function
 
-' Makes a reference to the hidden variable that holds the tested value of a Select Case.
-Private Function SelectValueReference(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Holder As Long, ByVal Start As Long) As Long
+' Makes a reference to a hidden variable: the one that holds the tested value of a Select Case or
+' the object of a With.
+Private Function HeldValueReference(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Holder As Long, ByVal Start As Long) As Long
     Dim Node As Long
     On Error GoTo Failed
     Node = NewNode(T, N, S, D, NameNode, Start)
@@ -1415,7 +1457,7 @@ Private Function SelectValueReference(ByRef B() As Byte, ByRef T() As SourceScan
     N(Node - 1).NameToken = N(Holder - 1).NameToken
     N(Node - 1).Value = Node - Holder
     FinishNode T, N, S, Node
-    SelectValueReference = Node
+    HeldValueReference = Node
     Exit Function
 Failed:
     Err.Raise Err.Number
@@ -1441,7 +1483,7 @@ End Function
 Private Function CompareSelectValue(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Holder As Long, ByVal Operator As Long, ByVal Operand As Long, ByVal Start As Long) As Long
     Dim Reference As Long
     On Error GoTo Failed
-    Reference = SelectValueReference(B, T, N, S, D, Holder, Start)
+    Reference = HeldValueReference(B, T, N, S, D, Holder, Start)
     If Reference = 0 Then Exit Function
     CompareSelectValue = JoinOperands(B, T, N, S, D, Operator, Reference, Operand)
     Exit Function
@@ -1560,7 +1602,7 @@ Private Function ParseSelect(ByRef B() As Byte, ByRef T() As SourceScanner.Sourc
     AddChild N, Parent, Holder
     Assignment = NewNode(T, N, S, D, AssignmentNode, Start)
     If Assignment = 0 Then Exit Function
-    Node = SelectValueReference(B, T, N, S, D, Holder, Start)
+    Node = HeldValueReference(B, T, N, S, D, Holder, Start)
     If Node = 0 Then Exit Function
     AddChild N, Assignment, Node
     Node = ParseExpression(B, T, N, S, D, 1)
@@ -1627,6 +1669,75 @@ Private Function ParseSelect(ByRef B() As Byte, ByRef T() As SourceScanner.Sourc
         AddChild N, Parent, Assignment
         ParseSelect = FirstIf
     End If
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Makes the statement that assigns Nothing or an object to the hidden variable of a With.
+' Value is the parsed object, or zero for Nothing.
+Private Function HoldWithObject(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Holder As Long, ByVal Value As Long, ByVal Start As Long) As Long
+    Dim Node As Long
+    Dim Target As Long
+    On Error GoTo Failed
+    Node = NewNode(T, N, S, D, AssignmentNode, Start)
+    If Node = 0 Then Exit Function
+    N(Node - 1).Value = SyntaxTokens.KwSet
+    Target = HeldValueReference(B, T, N, S, D, Holder, Start)
+    If Target = 0 Then Exit Function
+    AddChild N, Node, Target
+    If Value = 0 Then
+        Value = NewNode(T, N, S, D, NothingNode, Start)
+        If Value = 0 Then Exit Function
+        FinishNode T, N, S, Value
+    End If
+    AddChild N, Node, Value
+    FinishNode T, N, S, Node
+    HoldWithObject = Node
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Parses With as the statements that define it. The object is evaluated once into a hidden variable,
+' the statements of the block follow in the same body, and a member written with a leading dot is read
+' through that variable. End With sets the variable to Nothing, which releases the object there, as in
+' VB6. The hidden variable, its assignment and the statements are added to Parent; the result is the
+' releasing assignment.
+Private Function ParseWith(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Parent As Long) As Long
+    Dim Start As Long
+    Dim Holder As Long
+    Dim Node As Long
+    Dim Outer As Long
+    On Error GoTo Failed
+    Start = S.Position
+    If Not EnterSyntax(T, S, D) Then Exit Function
+    S.Position = S.Position + 1
+    If Not RequireSpace(T, S, D) Then Exit Function
+    Holder = NewNode(T, N, S, D, VariableNode, Start)
+    If Holder = 0 Then Exit Function
+    N(Holder - 1).NameToken = Start
+    N(Holder - 1).Value = WithObject
+    FinishNode T, N, S, Holder
+    AddChild N, Parent, Holder
+    ' The object is parsed before this With takes effect: a leading dot in it belongs to the With around.
+    Node = ParseExpression(B, T, N, S, D, 1)
+    If Node = 0 Then Exit Function
+    Node = HoldWithObject(B, T, N, S, D, Holder, Node, Start)
+    If Node = 0 Then Exit Function
+    AddChild N, Parent, Node
+    If KindAt(T, S, 0) <> SourceScanner.NewlineToken Then Reject T, S, D, MalformedSyntax, ExpectedLineEnd: Exit Function
+    Outer = S.WithHolder
+    S.WithHolder = Holder
+    If Not ParseBody(B, T, N, S, D, Parent) Then Exit Function
+    S.WithHolder = Outer
+    If S.NextPending Then Reject T, S, D, 2, 18: Exit Function
+    Start = S.Position
+    If Not Expect(B, T, S, D, SyntaxTokens.KwEnd) Then Exit Function
+    If Not RequireSpace(T, S, D) Then Exit Function
+    If Not Expect(B, T, S, D, SyntaxTokens.KwWith) Then Exit Function
+    S.Depth = S.Depth - 1
+    ParseWith = HoldWithObject(B, T, N, S, D, Holder, 0, Start)
     Exit Function
 Failed:
     Err.Raise Err.Number
