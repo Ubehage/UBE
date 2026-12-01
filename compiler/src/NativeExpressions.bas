@@ -185,23 +185,47 @@ Private Function TryPrepareArguments(ByRef N() As SourceParser.SyntaxNode, ByRef
     Dim Address As Long
     Dim Role As Long
     Dim OwnersReady As Boolean
+    Dim Parameter As Long
+    Dim Place As Long
+    Dim Given As LongLong
     On Error GoTo Failed
     Role = E(Node - 1).TrustedRole
     Callee = N(Node - 1).FirstChild
     Argument = N(Callee - 1).NextSibling
+    If E(Node - 1).SymbolIndex > 0 And Role <> 2 And Role <> 3 Then Parameter = A(E(Node - 1).SymbolIndex - 1).FirstParameter
     If ResizeValues(Values, 64, False) = False Then GoTo Failed
-    Do While Argument <> 0
+    Do
+        Place = ExpressionBinder.CallPlace(N, A, Parameter, Argument)
+        If Place = 0 Then Exit Do
         If Count >= 64 Then InvalidRequest S: Exit Function
-        If E(Argument - 1).ArgumentMode = 2 Then
+        If Place = ExpressionBinder.FlagPlace Then
+            ' Tells the procedure whether the argument before this place was given.
+            Value = NativeEmission.Literal(S, B, Token, Catalog, Given)
+            If Value = 0 Then Exit Function
+        ElseIf Place = ExpressionBinder.OmittedPlace Then
+            ' An argument that was left out is passed as zero, or as no address when it is passed ByRef.
+            Given = 0
+            If NativeFrames.IsOptionalReference(N, A, Parameter) Then
+                Value = NativeEmission.NewValue(S)
+                If NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.NullOwner, Value, 0, 0, 0) = False Then Exit Function
+            Else
+                Value = NativeEmission.Literal(S, B, Token, Catalog, 0)
+            End If
+            If Value = 0 Then Exit Function
+        ElseIf E(Argument - 1).ArgumentMode = 2 Then
+            Given = -1
             Value = NativeStorage.EmitAddress(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Argument, Terminated)
             If Value = 0 Or Terminated Then Exit Function
         ElseIf E(Argument - 1).ArgumentMode = 1 And E(Argument - 1).ConvertedType <> SyntaxTokens.KwVariant And (E(Argument - 1).ArrayRank <> 0 Or ManagedLayouts.IsRecordValue(E(Argument - 1).TypeCode, E(Argument - 1).TypeSymbol)) Then
+            Given = -1
             Value = PrepareAggregateArgument(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Argument, Terminated)
             If Value = 0 Or Terminated Then Exit Function
         ElseIf E(Argument - 1).ArgumentMode = 1 And E(Argument - 1).ConstantKnown And Role = 0 And N(Node - 1).Kind <> SourceParser.ThreadStartNode And Not ManagedLayouts.IsManagedScalar(E(Argument - 1).TypeCode) And Not ManagedLayouts.IsManagedScalar(E(Argument - 1).ConvertedType) Then
             ' A checked pure constant can be materialized after module initialization without spanning its call.
+            Given = -1
             Value = 0
         Else
+            Given = -1
             Value = EmitConvertedExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Argument, E(Argument - 1).ConvertedType, Terminated)
             If Value = 0 Or Terminated Then Exit Function
             If E(Argument - 1).ArgumentMode = 3 Then
@@ -215,16 +239,18 @@ Private Function TryPrepareArguments(ByRef N() As SourceParser.SyntaxNode, ByRef
             End If
         End If
         Values(Count) = Value
-        If Escapes(Argument - 1).NeedsOwner Then
-            If OwnersReady = False Then
-                If ResizeValues(Owners, 64, False) = False Then GoTo Failed
-                OwnersReady = True
+        If Place = ExpressionBinder.GivenPlace Then
+            If Escapes(Argument - 1).NeedsOwner Then
+                If OwnersReady = False Then
+                    If ResizeValues(Owners, 64, False) = False Then GoTo Failed
+                    OwnersReady = True
+                End If
+                Owners(Count) = NativeOwnership.ArgumentOwner(A, P, Escapes, Pins, S, B, Token, Catalog, Argument)
+                If Owners(Count) = 0 Then Exit Function
             End If
-            Owners(Count) = NativeOwnership.ArgumentOwner(A, P, Escapes, Pins, S, B, Token, Catalog, Argument)
-            If Owners(Count) = 0 Then Exit Function
         End If
         Count = Count + 1
-        Argument = N(Argument - 1).NextSibling
+        ExpressionBinder.NextCallPlace N, A, Place, Parameter, Argument
     Loop
     TryPrepareArguments = True
     Exit Function
@@ -252,6 +278,7 @@ Private Function EmitCall(ByRef N() As SourceParser.SyntaxNode, ByRef A() As Dec
     Dim Role As Long
     Dim ReceiverValue As Long
     Dim ReceiverAddress As Long
+    Dim Place As Long
     On Error GoTo Failed
     Symbol = E(Node - 1).SymbolIndex
     Role = E(Node - 1).TrustedRole
@@ -281,14 +308,17 @@ Private Function EmitCall(ByRef N() As SourceParser.SyntaxNode, ByRef A() As Dec
     If Not NativeEmission.Safepoint(S, B, Token, Catalog) Then Exit Function
     If NativeStorage.EnsureModule(S, B, Token, Catalog, A(Symbol - 1).ModuleIndex) = False Then Exit Function
     Argument = N(Callee - 1).NextSibling
-    Do While Argument <> 0
-        If Values(Index) = 0 Then
+    Parameter = A(Symbol - 1).FirstParameter
+    Do
+        Place = ExpressionBinder.CallPlace(N, A, Parameter, Argument)
+        If Place = 0 Then Exit Do
+        If Place = ExpressionBinder.GivenPlace And Values(Index) = 0 Then
             Value = EmitConvertedExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Argument, E(Argument - 1).ConvertedType, Terminated)
             If Value = 0 Or Terminated Then Exit Function
             Values(Index) = Value
         End If
         Index = Index + 1
-        Argument = N(Argument - 1).NextSibling
+        ExpressionBinder.NextCallPlace N, A, Place, Parameter, Argument
     Loop
     Index = 0
     Parameter = A(Symbol - 1).FirstParameter
@@ -298,17 +328,24 @@ Private Function EmitCall(ByRef N() As SourceParser.SyntaxNode, ByRef A() As Dec
         If Not Fragment(S, B, Token, Catalog, LLVMTemplates.CallValueArgument, ReceiverValue, 0) Then Exit Function
     End If
     Argument = N(Callee - 1).NextSibling
-    Do While Argument <> 0
+    Do
+        Place = ExpressionBinder.CallPlace(N, A, Parameter, Argument)
+        If Place = 0 Then Exit Do
         Template = LLVMTemplates.CallValueArgument
-        If E(Argument - 1).ArgumentMode = 2 Or E(Argument - 1).ArgumentMode = 3 Or ManagedLayouts.IsAggregateArgument(E, Argument) Then Template = LLVMTemplates.CallReferenceArgument
-        If Fragment(S, B, Token, Catalog, Template, Values(Index), 0) = False Then Exit Function
-        If NativeOwnership.HasIncomingOwner(A, P, Parameter) Then
-            If Owners(Index) = 0 Then InvalidRequest S: Exit Function
-            If Fragment(S, B, Token, Catalog, LLVMTemplates.CallReferenceArgument, Owners(Index), 0) = False Then Exit Function
+        If Place = ExpressionBinder.GivenPlace Then
+            If E(Argument - 1).ArgumentMode = 2 Or E(Argument - 1).ArgumentMode = 3 Or ManagedLayouts.IsAggregateArgument(E, Argument) Then Template = LLVMTemplates.CallReferenceArgument
+        ElseIf Place = ExpressionBinder.OmittedPlace Then
+            If NativeFrames.IsOptionalReference(N, A, Parameter) Then Template = LLVMTemplates.CallReferenceArgument
         End If
-        Parameter = A(Parameter - 1).NextParameter
+        If Fragment(S, B, Token, Catalog, Template, Values(Index), 0) = False Then Exit Function
+        If Parameter <> 0 Then
+            If NativeOwnership.HasIncomingOwner(A, P, Parameter) Then
+                If Owners(Index) = 0 Then InvalidRequest S: Exit Function
+                If Fragment(S, B, Token, Catalog, LLVMTemplates.CallReferenceArgument, Owners(Index), 0) = False Then Exit Function
+            End If
+        End If
         Index = Index + 1
-        Argument = N(Argument - 1).NextSibling
+        ExpressionBinder.NextCallPlace N, A, Place, Parameter, Argument
     Loop
     If NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.CallEnd, 0, 0, 0, 0) = False Then Exit Function
     If ManagedLayouts.IsManagedScalar(E(Node - 1).TypeCode) Then

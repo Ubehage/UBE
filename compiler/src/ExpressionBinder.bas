@@ -25,6 +25,11 @@ Public Type BoundExpression
     InstanceReceiver As Long
 End Type
 
+' What CallPlace finds at one place of a call.
+Public Const GivenPlace As Long = 1
+Public Const OmittedPlace As Long = 2
+Public Const FlagPlace As Long = 3
+
 ' Reasons this module reports with each diagnostic code of DeclarationBinder.BindingDiagnostic. A cancelled
 ' request reports SourceScanner.Cancelled instead of one of these.
 ' The numbers are part of the compiler's output and tests assert them; do not renumber them.
@@ -60,6 +65,7 @@ Private Const ExitOutsideConstruct As Long = 23
 Private Const LoopVariableInUse As Long = 23
 Private Const NextVariableMismatch As Long = 23
 Private Const TypeCharacterMismatch As Long = 24
+Private Const InvalidOptionalType As Long = 25
 
 ' Reasons reported with DeclarationBinder.AmbiguousName: a name matches more than one declaration.
 Private Const AmbiguousReference As Long = 10
@@ -86,6 +92,9 @@ Private Const ObjectAsValue As Long = 86
 Private Const SelectValueType As Long = 87
 Private Const WithObjectType As Long = 88
 Private Const WithOperandNotObject As Long = 89
+Private Const OptionalVariant As Long = 90
+Private Const OptionalInThreadStart As Long = 91
+' Reason 92 is reported by NativeEscapes: an Optional ByRef parameter is handed to a thread.
 
 ' Reasons reported with DeclarationBinder.InvalidArguments: a call or index has the wrong number or kind of arguments.
 Private Const IndexCountMismatch As Long = 10
@@ -115,6 +124,9 @@ Private Type ExpressionState
     Depth As Long
     ShapeMayChange As Boolean
     TextUsed As Long
+    ' Set while the default value of an Optional parameter is bound: VB6 reads the names in it as
+    ' the module sees them, so the procedure's own parameters and locals are not looked at.
+    ModuleNamesOnly As Boolean
 End Type
 
 ' Allocates one candidate fact for every retained node.
@@ -406,7 +418,7 @@ Private Function LookupName(ByRef B() As Byte, ByRef T() As SourceScanner.Source
     If Parent <> 0 Then
         If N(Parent - 1).FirstChild = Node Then Callable = N(Parent - 1).Kind = SourceParser.CallNode Or N(Parent - 1).Kind = SourceParser.ThreadStartNode
     End If
-    If A(Scope - 1).Kind = SourceParser.FunctionNode Or A(Scope - 1).Kind = SourceParser.SubNode Then
+    If (A(Scope - 1).Kind = SourceParser.FunctionNode Or A(Scope - 1).Kind = SourceParser.SubNode) And Not S.ModuleNamesOnly Then
         Selected = DeclarationBinder.FindSymbol(B, T, C.TokenCount, A, H, L, S.Lookup, Scope, DeclarationBinder.ValueRegion, Token, M(ModuleIndex).LookupDomain)
         If Selected <> 0 Then GoTo Found
         If Assignment Or Not Callable Then
@@ -745,17 +757,87 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' Tells what stands at the next place of a call, given the next parameter of the procedure and the
+' next argument written (zero when there is none): GivenPlace for an argument, OmittedPlace for an
+' argument that was left out, FlagPlace for the hidden parameter that tells whether the argument
+' before it was given, and zero at the end. An argument belongs to GivenPlace and OmittedPlace, and
+' a parameter to every place when the procedure is known.
+Public Function CallPlace(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByVal Parameter As Long, ByVal Argument As Long) As Long
+    On Error GoTo Failed
+    If Parameter <> 0 Then
+        If N(A(Parameter - 1).DeclarationNode - 1).Value = SourceParser.GivenFlag Then CallPlace = FlagPlace: Exit Function
+    End If
+    If Argument = 0 Then
+        If Parameter <> 0 Then CallPlace = OmittedPlace
+        Exit Function
+    End If
+    CallPlace = GivenPlace
+    If N(Argument - 1).Kind = SourceParser.OmittedNode Then CallPlace = OmittedPlace
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Moves to the place after the one CallPlace reported.
+Public Sub NextCallPlace(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByVal Place As Long, ByRef Parameter As Long, ByRef Argument As Long)
+    On Error GoTo Failed
+    If Place <> FlagPlace And Argument <> 0 Then Argument = N(Argument - 1).NextSibling
+    If Parameter <> 0 Then Parameter = A(Parameter - 1).NextParameter
+    Exit Sub
+Failed:
+    Err.Raise Err.Number
+End Sub
+
+' Binds the arguments of a call against the parameters of its procedure. An argument may be left
+' out only where the parameter is Optional. A call without a procedure of its own (Parameter is zero)
+' takes exactly Expected arguments.
+Private Function BindArguments(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef P() As Byte, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef K() As Long, ByRef X() As Byte, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long, ByVal Parameter As Long, ByVal Expected As Long, ByVal Role As Long) As Boolean
+    Dim Argument As Long
+    Dim Count As Long
+    Dim Place As Long
+    Dim Destination As Long
+    Dim Blamed As Long
+    Dim HasParameters As Boolean
+    On Error GoTo Failed
+    HasParameters = Parameter <> 0
+    Argument = N(N(Node - 1).FirstChild - 1).NextSibling
+    Do
+        If Not DeclarationBinder.ContinueBinding(S.Lookup) Then BindArguments = Reject(N, M, A, F, D, SourceScanner.Cancelled, 0, Node): Exit Function
+        Place = CallPlace(N, A, Parameter, Argument)
+        If Place = 0 Then Exit Do
+        If Place <> FlagPlace And Parameter <> 0 Then
+            If N(Node - 1).Kind = SourceParser.ThreadStartNode And N(A(Parameter - 1).DeclarationNode - 1).Value = SourceParser.OptionalParameter Then BindArguments = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, OptionalInThreadStart, Node): Exit Function
+        End If
+        If Place = OmittedPlace Then
+            Blamed = Node
+            If Argument <> 0 Then Blamed = Argument
+            If Parameter = 0 Then BindArguments = Reject(N, M, A, F, D, DeclarationBinder.InvalidArguments, ArgumentCountMismatch, Blamed): Exit Function
+            If N(A(Parameter - 1).DeclarationNode - 1).Value <> SourceParser.OptionalParameter Then BindArguments = Reject(N, M, A, F, D, DeclarationBinder.InvalidArguments, ArgumentCountMismatch, Blamed): Exit Function
+        ElseIf Place = GivenPlace Then
+            Count = Count + 1
+            If (HasParameters And Parameter = 0) Or (Not HasParameters And Count > Expected) Then BindArguments = Reject(N, M, A, F, D, DeclarationBinder.InvalidArguments, ArgumentCountMismatch, Node): Exit Function
+            Destination = SyntaxTokens.KwLong
+            If Parameter <> 0 Then Destination = A(Parameter - 1).TypeCode
+            If BindExpression(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Argument, 0, Destination) = False Then Exit Function
+            If Not BindArgumentValue(N, M, A, F, X, S, D, Argument, Parameter, Destination, Role) Then Exit Function
+        End If
+        NextCallPlace N, A, Place, Parameter, Argument
+    Loop
+    If Not HasParameters And Count <> Expected Then BindArguments = Reject(N, M, A, F, D, DeclarationBinder.InvalidArguments, ArgumentCountMismatch, Node): Exit Function
+    BindArguments = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' Checks one selected procedure signature and retains exact argument value/alias/temporary treatment.
 Private Function BindCall(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef P() As Byte, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef K() As Long, ByRef X() As Byte, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long, ByVal ValueContext As Boolean) As Boolean
     Dim Callee As Long
     Dim Symbol As Long
-    Dim Argument As Long
     Dim Parameter As Long
-    Dim Count As Long
     Dim Expected As Long
     Dim Kind As Long
     Dim Role As Long
-    Dim Destination As Long
     Dim ThreadStart As Boolean
     On Error GoTo Failed
     ThreadStart = N(Node - 1).Kind = SourceParser.ThreadStartNode
@@ -794,24 +876,7 @@ Private Function BindCall(ByRef B() As Byte, ByRef T() As SourceScanner.SourceTo
     ElseIf ValueContext And Kind = SourceParser.SubNode Then
         BindCall = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, SubUsedAsValue, Node): Exit Function
     End If
-    Argument = N(Callee - 1).NextSibling
-    Do While Argument <> 0
-        If Not DeclarationBinder.ContinueBinding(S.Lookup) Then BindCall = Reject(N, M, A, F, D, SourceScanner.Cancelled, 0, Node): Exit Function
-        Count = Count + 1
-        Argument = N(Argument - 1).NextSibling
-    Loop
-    If Count <> Expected Then BindCall = Reject(N, M, A, F, D, DeclarationBinder.InvalidArguments, ArgumentCountMismatch, Node): Exit Function
-    Argument = N(Callee - 1).NextSibling
-    Do While Argument <> 0
-        If Not DeclarationBinder.ContinueBinding(S.Lookup) Then BindCall = Reject(N, M, A, F, D, SourceScanner.Cancelled, 0, Node): Exit Function
-        Destination = SyntaxTokens.KwLong
-        If Parameter <> 0 Then Destination = A(Parameter - 1).TypeCode
-        If BindExpression(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Argument, 0, Destination) = False Then Exit Function
-        If Not BindArgumentValue(N, M, A, F, X, S, D, Argument, Parameter, Destination, Role) Then Exit Function
-        If Parameter <> 0 Then Parameter = A(Parameter - 1).NextParameter
-        Argument = N(Argument - 1).NextSibling
-    Loop
-    BindCall = True
+    BindCall = BindArguments(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Node, Parameter, Expected, Role)
     Exit Function
 Failed:
     Err.Raise Err.Number
@@ -1311,6 +1376,46 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' Binds the statement that stores the default value of an Optional parameter. The value must be a
+' constant, as for a Const: it may use earlier constants of its module and no name of the procedure.
+' Nothing is the one default that is not a constant; it is stored with Set.
+Private Function BindDefaultValue(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef P() As Byte, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef K() As Long, ByRef X() As Byte, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long, ByVal Target As Long, ByVal ValueNode As Long) As Boolean
+    Dim Parameter As Long
+    Dim Bound As Boolean
+    On Error GoTo Failed
+    Parameter = F(Target - N(Target - 1).Value - 1).SymbolIndex
+    If Not ResolveReference(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Target, True) Then Exit Function
+    If N(ValueNode - 1).Kind = SourceParser.NothingNode Then
+        If Not BindExpression(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, ValueNode, 0, F(Target - 1).TypeCode) Then Exit Function
+    Else
+        S.ModuleNamesOnly = True
+        Bound = BindExpression(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, ValueNode, Parameter, F(Target - 1).TypeCode)
+        S.ModuleNamesOnly = False
+        If Not Bound Then Exit Function
+        If Not F(ValueNode - 1).ConstantKnown Then BindDefaultValue = Reject(N, M, A, F, D, DeclarationBinder.InvalidConstant, InitializerNotConstant, ValueNode): Exit Function
+    End If
+    BindDefaultValue = BindAssignedValue(N, M, A, F, X, S, D, Node, Target, ValueNode)
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Refuses an Optional parameter of a kind VB6 does not allow (an array or a Type value) and one that
+' is a Variant, which needs the missing-argument value that Variant does not have yet.
+Private Function CheckOptionalParameter(ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Symbol As Long) As Boolean
+    Dim Node As Long
+    On Error GoTo Failed
+    Node = A(Symbol - 1).DeclarationNode
+    If N(Node - 1).Value = SourceParser.OptionalParameter Then
+        If A(Symbol - 1).ArrayRank <> 0 Or ManagedLayouts.IsRecordValue(A(Symbol - 1).TypeCode, A(Symbol - 1).TypeSymbol) Then CheckOptionalParameter = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, InvalidOptionalType, Node): Exit Function
+        If A(Symbol - 1).TypeCode = SyntaxTokens.KwVariant Then CheckOptionalParameter = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, OptionalVariant, Node): Exit Function
+    End If
+    CheckOptionalParameter = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' Checks destination identity and retains converted constant facts without making mutable storage constant.
 Private Function BindAssignment(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef P() As Byte, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef K() As Long, ByRef X() As Byte, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long) As Boolean
     Dim Target As Long
@@ -1322,6 +1427,10 @@ Private Function BindAssignment(ByRef B() As Byte, ByRef T() As SourceScanner.So
         ' A hidden variable has no type until its first assignment gives it one.
         If F(Target - N(Target - 1).Value - 1).TypeCode = 0 Then
             BindAssignment = BindHeldValue(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Node, Target, ValueNode)
+            Exit Function
+        End If
+        If N(Node - 1).Modifier = SourceParser.StoresDefault Then
+            BindAssignment = BindDefaultValue(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Node, Target, ValueNode)
             Exit Function
         End If
     End If
@@ -1607,6 +1716,9 @@ Public Function TryBindExpressions(ByRef Bytes() As Byte, ByRef Tokens() As Sour
             If ManagedLayouts.IsRecordValue(Symbols(Index).TypeCode, Symbols(Index).TypeSymbol) Or Symbols(Index).ArrayRank <> 0 Then
                 If Symbols(Index).Kind = SourceParser.FunctionNode Then TryBindExpressions = Reject(Nodes, Modules, Symbols, Candidate, Diagnostic, DeclarationBinder.Unsupported, AggregateFunctionResult, Node): Exit Function
             End If
+        End If
+        If Symbols(Index).Kind = SourceParser.ParameterNode Then
+            If Not CheckOptionalParameter(Nodes, Modules, Symbols, Candidate, Diagnostic, Index + 1) Then Exit Function
         End If
         If Symbols(Index).Kind = SourceParser.FieldNode And Symbols(Index).ArrayRank <> 0 Then TryBindExpressions = Reject(Nodes, Modules, Symbols, Candidate, Diagnostic, DeclarationBinder.Unsupported, ArrayField, Node): Exit Function
         If Symbols(Index).Kind = SourceParser.ConstantNode Then

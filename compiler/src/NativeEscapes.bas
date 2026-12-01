@@ -120,6 +120,7 @@ Private Function BuildEdges(ByRef N() As SourceParser.SyntaxNode, ByRef A() As D
     Dim Kind As Long
     Dim Mode As Long
     Dim Linked As Boolean
+    Dim Place As Long
     On Error GoTo Failed
     Node = 1
     Do While Node <= NodeCount
@@ -130,19 +131,23 @@ Private Function BuildEdges(ByRef N() As SourceParser.SyntaxNode, ByRef A() As D
             If Symbol <> 0 Then
                 Parameter = A(Symbol - 1).FirstParameter
                 Argument = N(N(Node - 1).FirstChild - 1).NextSibling
-                Do While Parameter <> 0 And Argument <> 0
+                Do
+                    Place = ExpressionBinder.CallPlace(N, A, Parameter, Argument)
+                    If Place = 0 Then Exit Do
                     If Charge(Work, D) = False Then Exit Function
-                    Mode = E(Argument - 1).ArgumentMode
-                    Linked = Mode = 2 Or Mode = 3
-                    If Mode = 1 And (ManagedLayouts.IsRecordValue(A(Parameter - 1).TypeCode, A(Parameter - 1).TypeSymbol) Or A(Parameter - 1).ArrayRank <> 0) Then Linked = True
+                    Linked = False
+                    If Place = ExpressionBinder.GivenPlace And Parameter <> 0 Then
+                        Mode = E(Argument - 1).ArgumentMode
+                        Linked = Mode = 2 Or Mode = 3
+                        If Mode = 1 And (ManagedLayouts.IsRecordValue(A(Parameter - 1).TypeCode, A(Parameter - 1).TypeSymbol) Or A(Parameter - 1).ArrayRank <> 0) Then Linked = True
+                    End If
                     If Linked Then
                         If FindOwner(N, A, E, F, Argument, Work, D) = False Then Exit Function
                         Nexts(Argument - 1) = Heads(Parameter - 1)
                         Heads(Parameter - 1) = Argument
                         If Kind = SourceParser.ThreadStartNode Then RequireOwner N, A, E, F, Marked, Queue, Tail, Argument
                     End If
-                    Parameter = A(Parameter - 1).NextParameter
-                    Argument = N(Argument - 1).NextSibling
+                    ExpressionBinder.NextCallPlace N, A, Place, Parameter, Argument
                 Loop
             End If
         End If
@@ -212,6 +217,17 @@ Public Function TryAnalyzeEscapes(ByRef N() As SourceParser.SyntaxNode, ByRef A(
             Diagnostic.Reason = 55
             Diagnostic.Node = Argument
             Exit Function
+        End If
+        ' An Optional ByRef parameter refers to a variable of its own procedure when its argument is
+        ' left out. That variable does not outlive the call, so the parameter may not be handed to a
+        ' thread (unsupported, reason 92).
+        If Candidate(Argument - 1).StorageEscapes And N(Argument - 1).Kind = SourceParser.ParameterNode Then
+            If N(Argument - 1).Value = SourceParser.OptionalParameter And N(Argument - 1).Modifier = SyntaxTokens.KwByRef Then
+                Diagnostic.Code = 8
+                Diagnostic.Reason = 92
+                Diagnostic.Node = Argument
+                Exit Function
+            End If
         End If
         Argument = Argument + 1
     Loop

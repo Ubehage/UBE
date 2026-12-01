@@ -40,6 +40,19 @@ Public Const SyncLockNode As Long = 37
 ' An Enum. Its members are not its children: each is a ConstantNode of the module that follows it,
 ' whose Value is the number of nodes back to this node.
 Public Const EnumNode As Long = 38
+' An argument left out of a call between two commas, as in "Show 1, , 3".
+Public Const OmittedNode As Long = 39
+
+' Value of a ParameterNode declared Optional.
+Public Const OptionalParameter As Long = 1
+
+' Value of the hidden ParameterNode that follows an Optional parameter with a default value. It is
+' passed ByVal as a Boolean and tells the procedure whether the argument before it was given.
+Public Const GivenFlag As Long = 2
+
+' Value of the hidden VariableNode that an Optional ByRef parameter refers to when its argument is
+' left out. Its NameToken is the parameter's.
+Public Const OmittedStorage As Long = 3
 
 ' Value of the VariableNode that holds the tested value of a Select Case. Such a variable has no name
 ' of its own and takes its type from that value. A NameNode whose Value is not zero refers to the
@@ -53,6 +66,10 @@ Public Const WithObject As Long = 2
 ' Modifier of an AssignmentNode whose failure also skips the statement after it: when the tested value
 ' of a Select Case cannot be evaluated, none of its Case clauses runs.
 Public Const SkipsNextStatement As Long = 1
+
+' Modifier of the AssignmentNode that stores the default value of an Optional parameter. Its value
+' must be a constant.
+Public Const StoresDefault As Long = 2
 
 ' Diagnostic codes and reasons. Each code is followed by the reasons it is reported with.
 ' The numbers are part of the compiler's output and tests assert them; do not renumber them.
@@ -80,6 +97,7 @@ Private Const TypeCharacterWithAs As Long = 44
 Private Const DeclarationInitializer As Long = 46
 Private Const UnterminatedEnum As Long = 47
 Private Const EmptyEnum As Long = 48
+Private Const RequiredAfterOptional As Long = 49
 
 ' Code: the source uses a form the compiler does not support.
 Private Const UnsupportedSyntax As Long = 3
@@ -89,6 +107,7 @@ Private Const ExpectedDeclaration As Long = 37
 Private Const DottedTypeName As Long = 40
 Private Const InvalidClassMember As Long = 42
 Private Const CurrencyType As Long = 45
+Private Const ParameterArray As Long = 50
 
 ' Code: a size or nesting limit was exceeded.
 Private Const SyntaxLimit As Long = 4
@@ -143,6 +162,10 @@ Private Type ParserState
     NextPending As Boolean
     ' The VariableNode that holds the object of the innermost With being parsed, or zero.
     WithHolder As Long
+    ' The nodes made while the parameters of a procedure were parsed that belong at the start of its
+    ' body, chained by NextSibling until the body exists.
+    PendingFirst As Long
+    PendingLast As Long
     CancelRemaining As Long
 End Type
 
@@ -560,6 +583,20 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' Parses one argument of a call. Where a comma stands instead of a value the argument is left out,
+' and an OmittedNode keeps its place.
+Private Function ParseArgument(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic) As Long
+    On Error GoTo Failed
+    If CodeAt(B, T, S, 0) = SyntaxTokens.SymComma Then
+        ParseArgument = NewNode(T, N, S, D, OmittedNode, S.Position)
+    Else
+        ParseArgument = ParseExpression(B, T, N, S, D, 1)
+    End If
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' Parses positional parenthesized arguments into an existing call node.
 Private Function CallArguments(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Node As Long) As Boolean
     Dim Argument As Long
@@ -568,7 +605,7 @@ Private Function CallArguments(ByRef B() As Byte, ByRef T() As SourceScanner.Sou
     If CodeAt(B, T, S, 0) <> SyntaxTokens.SymClose Then
         Do
             If Not Checkpoint(T, S, D) Then Exit Function
-            Argument = ParseExpression(B, T, N, S, D, 1)
+            Argument = ParseArgument(B, T, N, S, D)
             If Argument = 0 Then Exit Function
             AddChild N, Node, Argument
             If CodeAt(B, T, S, 0) <> SyntaxTokens.SymComma Then Exit Do
@@ -1088,7 +1125,7 @@ Private Function ParseStatement(ByRef B() As Byte, ByRef T() As SourceScanner.So
                 If RequireSpace(T, S, D) = False Then Exit Function
                 Do
                     If Not Checkpoint(T, S, D) Then Exit Function
-                    Value = ParseExpression(B, T, N, S, D, 1)
+                    Value = ParseArgument(B, T, N, S, D)
                     If Value = 0 Then Exit Function
                     AddChild N, Node, Value
                     If CodeAt(B, T, S, 0) <> SyntaxTokens.SymComma Then Exit Do
@@ -1748,7 +1785,114 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' Adds a node to those that wait for the body of the procedure whose parameters are being parsed.
+Private Sub AddPending(ByRef N() As SyntaxNode, ByRef S As ParserState, ByVal Node As Long)
+    On Error GoTo Failed
+    If S.PendingLast = 0 Then
+        S.PendingFirst = Node
+    Else
+        N(S.PendingLast - 1).NextSibling = Node
+    End If
+    S.PendingLast = Node
+    Exit Sub
+Failed:
+    Err.Raise Err.Number
+End Sub
+
+' Moves the nodes that waited for the body of a procedure to the start of that body.
+Private Function TakePending(ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Body As Long) As Boolean
+    Dim Node As Long
+    Dim Following As Long
+    On Error GoTo Failed
+    Node = S.PendingFirst
+    S.PendingFirst = 0
+    S.PendingLast = 0
+    Do While Node <> 0
+        If Not Checkpoint(T, S, D) Then Exit Function
+        Following = N(Node - 1).NextSibling
+        N(Node - 1).NextSibling = 0
+        AddChild N, Body, Node
+        Node = Following
+    Loop
+    TakePending = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Completes an Optional parameter whose name and type have been read.
+' One passed ByRef gets a hidden variable of its type, which the procedure refers to when the
+' argument is left out. A default value becomes a hidden parameter that tells whether the argument
+' was given, and the statement "If Not given Then parameter = default" at the start of the body, so
+' the default is stored by the procedure that declares it.
+Private Function CompleteOptional(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Procedure As Long, ByVal Parameter As Long) As Boolean
+    Dim Start As Long
+    Dim Holder As Long
+    Dim Given As Long
+    Dim Test As Long
+    Dim Condition As Long
+    Dim Branch As Long
+    Dim Assignment As Long
+    Dim Node As Long
+    On Error GoTo Failed
+    Start = N(Parameter - 1).FirstToken
+    N(Parameter - 1).Value = OptionalParameter
+    If N(Parameter - 1).Modifier = SyntaxTokens.KwByRef Then
+        Holder = NewNode(T, N, S, D, VariableNode, Start)
+        If Holder = 0 Then Exit Function
+        N(Holder - 1).NameToken = N(Parameter - 1).NameToken
+        N(Holder - 1).TypeFirstToken = N(Parameter - 1).TypeFirstToken
+        N(Holder - 1).TypeLastToken = N(Parameter - 1).TypeLastToken
+        N(Holder - 1).Value = OmittedStorage
+        FinishNode T, N, S, Holder
+        AddPending N, S, Holder
+    End If
+    If CodeAt(B, T, S, 0) <> SyntaxTokens.SymEqual Then CompleteOptional = True: Exit Function
+    S.Position = S.Position + 1
+    Given = NewNode(T, N, S, D, ParameterNode, Start)
+    If Given = 0 Then Exit Function
+    N(Given - 1).NameToken = N(Parameter - 1).NameToken
+    N(Given - 1).Modifier = SyntaxTokens.KwByVal
+    N(Given - 1).Value = GivenFlag
+    FinishNode T, N, S, Given
+    AddChild N, Procedure, Given
+    Test = NewNode(T, N, S, D, IfNode, Start)
+    If Test = 0 Then Exit Function
+    N(Test - 1).Value = 1
+    Condition = NewNode(T, N, S, D, UnaryNode, Start)
+    If Condition = 0 Then Exit Function
+    N(Condition - 1).Value = SyntaxTokens.KwNot
+    Node = HeldValueReference(B, T, N, S, D, Given, Start)
+    If Node = 0 Then Exit Function
+    AddChild N, Condition, Node
+    AddChild N, Test, Condition
+    Branch = NewNode(T, N, S, D, ThenNode, Start)
+    If Branch = 0 Then Exit Function
+    AddChild N, Test, Branch
+    Assignment = NewNode(T, N, S, D, AssignmentNode, Start)
+    If Assignment = 0 Then Exit Function
+    N(Assignment - 1).Modifier = StoresDefault
+    Node = HeldValueReference(B, T, N, S, D, Parameter, Start)
+    If Node = 0 Then Exit Function
+    AddChild N, Assignment, Node
+    Node = ParseExpression(B, T, N, S, D, 1)
+    If Node = 0 Then Exit Function
+    If N(Node - 1).Kind = NothingNode Then N(Assignment - 1).Value = SyntaxTokens.KwSet
+    AddChild N, Assignment, Node
+    FinishNode T, N, S, Condition
+    FinishNode T, N, S, Assignment
+    AddChild N, Branch, Assignment
+    FinishNode T, N, S, Branch
+    FinishNode T, N, S, Test
+    AddPending N, S, Test
+    CompleteOptional = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' Retains positional parameters with explicit scalar or qualified record types.
+' Optional may stand before or after ByVal or ByRef, as in VB6, and no required parameter may follow one.
 Private Function ParseParameters(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Parent As Long) As Boolean
     Dim Start As Long
     Dim Node As Long
@@ -1757,6 +1901,8 @@ Private Function ParseParameters(ByRef B() As Byte, ByRef T() As SourceScanner.S
     Dim Shape As Long
     Dim Code As Long
     Dim HasTypeCharacter As Boolean
+    Dim IsOptional As Boolean
+    Dim AnyOptional As Boolean
     On Error GoTo Failed
     S.Position = S.Position + 1
     If CodeAt(B, T, S, 0) <> SyntaxTokens.SymClose Then
@@ -1764,12 +1910,27 @@ Private Function ParseParameters(ByRef B() As Byte, ByRef T() As SourceScanner.S
             If Not Checkpoint(T, S, D) Then Exit Function
             Start = S.Position
             Mode = SyntaxTokens.KwByRef
+            IsOptional = False
             Code = CodeAt(B, T, S, 0)
+            If Code = SyntaxTokens.KwParamarray And Not N(Parent - 1).IsIntrinsic Then Reject T, S, D, UnsupportedSyntax, ParameterArray: Exit Function
+            If Code = SyntaxTokens.KwOptional And Not N(Parent - 1).IsIntrinsic Then
+                IsOptional = True
+                S.Position = S.Position + 1
+                If RequireSpace(T, S, D) = False Then Exit Function
+                Code = CodeAt(B, T, S, 0)
+            End If
             If Code = SyntaxTokens.KwByVal Or Code = SyntaxTokens.KwByRef Then
                 Mode = Code
                 S.Position = S.Position + 1
                 If RequireSpace(T, S, D) = False Then Exit Function
+                If CodeAt(B, T, S, 0) = SyntaxTokens.KwOptional And Not IsOptional And Not N(Parent - 1).IsIntrinsic Then
+                    IsOptional = True
+                    S.Position = S.Position + 1
+                    If RequireSpace(T, S, D) = False Then Exit Function
+                End If
             End If
+            If AnyOptional And Not IsOptional Then Reject T, S, D, MalformedSyntax, RequiredAfterOptional: Exit Function
+            If IsOptional Then AnyOptional = True
             NameIndex = ReadName(B, T, S, D, False)
             If NameIndex < 0 Then Exit Function
             Node = NewNode(T, N, S, D, ParameterNode, Start)
@@ -1786,6 +1947,9 @@ Private Function ParseParameters(ByRef B() As Byte, ByRef T() As SourceScanner.S
             If Not ReadDeclaredType(B, T, N, S, D, Node, HasTypeCharacter) Then Exit Function
             FinishNode T, N, S, Node
             AddChild N, Parent, Node
+            If IsOptional Then
+                If Not CompleteOptional(B, T, N, S, D, Parent, Node) Then Exit Function
+            End If
             If CodeAt(B, T, S, 0) <> SyntaxTokens.SymComma Then Exit Do
             S.Position = S.Position + 1
         Loop
@@ -1852,6 +2016,8 @@ Private Function ParseProcedure(ByRef B() As Byte, ByRef T() As SourceScanner.So
     If Kind = FunctionNode Then
         If Not ReadTypeCharacter(B, T, N, S, D, Node, HasTypeCharacter) Then Exit Function
     End If
+    S.PendingFirst = 0
+    S.PendingLast = 0
     If CodeAt(B, T, S, 0) = SyntaxTokens.SymOpen Then
         If ParseParameters(B, T, N, S, D, Node) = False Then Exit Function
     End If
@@ -1868,6 +2034,7 @@ Private Function ParseProcedure(ByRef B() As Byte, ByRef T() As SourceScanner.So
     Body = NewNode(T, N, S, D, BodyNode, S.Position)
     If Body = 0 Then Exit Function
     AddChild N, Node, Body
+    If Not TakePending(T, N, S, D, Body) Then Exit Function
     If IsIntrinsic Then
         If CodeAt(B, T, S, 0) <> SyntaxTokens.KwEnd Then ParseProcedure = Reject(T, S, D, MalformedSyntax, IntrinsicHasBody): Exit Function
     Else

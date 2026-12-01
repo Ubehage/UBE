@@ -807,3 +807,5 @@ entry:
   %result = insertvalue { i1, i64 } { i1 true, i64 0 }, i64 %value, 1
   ret { i1, i64 } %result
 }
+, ptr %given.{0}  %omitted.{0} = icmp eq ptr %given.{0}, null
+  %arg.{0} = select i1 %omitted.{0}, ptr %v{1}, ptr %given.{0}

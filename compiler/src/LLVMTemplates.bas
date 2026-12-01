@@ -340,9 +340,11 @@ Public Const IntrinsicLeaseClose As Long = 337
 Public Const IntrinsicTextCommit As Long = 338
 Public Const IntrinsicTextCandidateInfo As Long = 339
 Public Const IntrinsicTextReadCandidateByte As Long = 340
-Public Const TemplateCount As Long = 340
-Public Const CatalogLength As Long = 51619
-Public Const CatalogByteSum As Long = 4127040
+Public Const OptionalReferenceParameter As Long = 341
+Public Const OmittedReference As Long = 342
+Public Const TemplateCount As Long = 342
+Public Const CatalogLength As Long = 51744
+Public Const CatalogByteSum As Long = 4137412
 
 ' Returns one exact span without changing caller outputs for an unknown identity.
 Public Function TrySpan(ByVal Id As Long, ByRef Start As Long, ByRef Count As Long) As Boolean
@@ -686,4 +688,6 @@ Public Function TrySpan(ByVal Id As Long, ByRef Start As Long, ByRef Count As Lo
     If Id = 338 Then Start = 50654: Count = 301: TrySpan = True: Exit Function
     If Id = 339 Then Start = 50955: Count = 332: TrySpan = True: Exit Function
     If Id = 340 Then Start = 51287: Count = 332: TrySpan = True: Exit Function
+    If Id = 341 Then Start = 51619: Count = 16: TrySpan = True: Exit Function
+    If Id = 342 Then Start = 51635: Count = 109: TrySpan = True: Exit Function
 End Function

@@ -282,6 +282,53 @@ Failed:
     S.ErrorNode = S.CurrentNode
 End Function
 
+' Tells whether a parameter is Optional and passed ByRef. Its argument may be left out, which the
+' caller passes as no address.
+Public Function IsOptionalReference(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByVal Parameter As Long) As Boolean
+    On Error GoTo Failed
+    If A(Parameter - 1).PassingMode <> SyntaxTokens.KwByRef Then Exit Function
+    IsOptionalReference = N(A(Parameter - 1).DeclarationNode - 1).Value = SourceParser.OptionalParameter
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Points each Optional ByRef parameter whose argument was left out at the hidden variable the parser
+' made for it, so that the procedure reads and writes a value of its own. Runs after the frame's
+' slots exist and before any other code uses the parameter's address.
+Private Function EmitOmittedReferences(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte) As Boolean
+    Dim Parameter As Long
+    Dim Holder As Long
+    Dim Address As Long
+    On Error GoTo Failed
+    Parameter = A(S.CurrentSymbol - 1).FirstParameter
+    Do While Parameter <> 0
+        If NativeEmission.Charge(S) = False Then Exit Function
+        If IsOptionalReference(N, A, Parameter) Then
+            Holder = P(S.CurrentSymbol - 1).FirstScopeSymbol
+            Do While Holder <> 0
+                If NativeEmission.Charge(S) = False Then Exit Function
+                If A(Holder - 1).Kind = SourceParser.VariableNode And A(Holder - 1).NameToken = A(Parameter - 1).NameToken Then
+                    If N(A(Holder - 1).DeclarationNode - 1).Value = SourceParser.OmittedStorage Then Exit Do
+                End If
+                Holder = P(Holder - 1).NextScopeSymbol
+            Loop
+            If Holder = 0 Then GoTo Failed
+            Address = NativeStorage.StorageAddress(A, P, S, B, Token, Catalog, Holder)
+            If Address = 0 Then Exit Function
+            If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.OmittedReference, Parameter, Address, 0, 0) Then Exit Function
+        End If
+        Parameter = A(Parameter - 1).NextParameter
+    Loop
+    EmitOmittedReferences = True
+    Exit Function
+Failed:
+    S.Text.Failed = True
+    S.Text.Failure = 1
+    S.Text.ErrorNumber = Err.Number
+    S.ErrorNode = S.CurrentNode
+End Function
+
 ' Allocates each local owner, value parameter, grouped temporary and borrow slot once at native entry.
 Private Function EmitFrame(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef L() As AggregateLayout.StorageFact, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef Escapes() As NativeEscapes.EscapeFact, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte) As Boolean
     Dim Symbol As Long
@@ -338,6 +385,7 @@ Private Function EmitFrame(ByRef N() As SourceParser.SyntaxNode, ByRef A() As De
         End If
         Symbol = P(Symbol - 1).NextScopeSymbol
     Loop
+    If Not EmitOmittedReferences(N, A, P, S, B, Token, Catalog) Then Exit Function
     If Not RegisterSymbols(A, L, P, S, B, Token, Catalog) Then Exit Function
     If Not EmitTextSlots(N, A, E, P, S, B, Token, Catalog) Then Exit Function
     Root = A(S.CurrentSymbol - 1).DeclarationNode
@@ -390,6 +438,7 @@ Public Function TryProcedureStart(ByRef N() As SourceParser.SyntaxNode, ByRef A(
         If NativeEmission.Charge(S) = False Then Exit Function
         Template = LLVMTemplates.ValueParameter
         If A(Parameter - 1).PassingMode = SyntaxTokens.KwByRef Or A(Parameter - 1).ArrayRank <> 0 Or ManagedLayouts.IsRecordValue(A(Parameter - 1).TypeCode, A(Parameter - 1).TypeSymbol) Then Template = LLVMTemplates.ReferenceParameter
+        If IsOptionalReference(N, A, Parameter) Then Template = LLVMTemplates.OptionalReferenceParameter
         If Fragment(S, B, Token, Catalog, Template, Parameter) = False Then Exit Function
         If NativeOwnership.HasIncomingOwner(A, P, Parameter) Then
             If Fragment(S, B, Token, Catalog, LLVMTemplates.OwnerParameter, Parameter) = False Then Exit Function

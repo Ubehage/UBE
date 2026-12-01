@@ -454,6 +454,7 @@ Private Function CollectMembers(ByRef B() As Byte, ByRef T() As SourceScanner.So
     Dim Symbol As Long
     Dim Previous As Long
     Dim ModuleIndex As Long
+    Dim Region As Long
     On Error GoTo Failed
     TopCount = S.Count
     Do While Index < TopCount
@@ -472,7 +473,10 @@ Private Function CollectMembers(ByRef B() As Byte, ByRef T() As SourceScanner.So
                 If Not ContinueBinding(S) Then CollectMembers = Reject(T, N, D, LimitExceeded, BindingWorkLimit, -1, 0): Exit Function
                 If Charge(S) = False Then CollectMembers = Reject(T, N, D, LimitExceeded, BindingWorkLimit, ModuleIndex, Child): Exit Function
                 If N(Child - 1).Kind = SourceParser.ParameterNode Or N(Child - 1).Kind = SourceParser.FieldNode Then
-                    Symbol = AddDeclaration(B, T, N, C.TokenCount, A, Buckets, Links, S, D, ModuleIndex, Child, Index + 1, ValueRegion, N(Child - 1).Kind, 0)
+                    Region = ValueRegion
+                    ' The hidden parameter that tells whether an Optional argument was given has no name of its own.
+                    If N(Child - 1).Kind = SourceParser.ParameterNode And N(Child - 1).Value = SourceParser.GivenFlag Then Region = HeldValueRegion
+                    Symbol = AddDeclaration(B, T, N, C.TokenCount, A, Buckets, Links, S, D, ModuleIndex, Child, Index + 1, Region, N(Child - 1).Kind, 0)
                     If Symbol = 0 Then Exit Function
                     NodeSymbols(Child - 1) = Symbol
                     If Kind = SourceParser.TypeNode Then
@@ -519,7 +523,7 @@ Private Function CollectLocals(ByRef B() As Byte, ByRef T() As SourceScanner.Sou
                 If A(Scope - 1).Kind <> SourceParser.FunctionNode And A(Scope - 1).Kind <> SourceParser.SubNode Then CollectLocals = Reject(T, N, D, InvalidFacts, LocalOutsideProcedure, ModuleIndex, Node): Exit Function
                 Region = ValueRegion
                 If Kind = SourceParser.LabelNode Then Region = LabelRegion
-                If Kind = SourceParser.VariableNode And (N(Node - 1).Value = SourceParser.SelectValue Or N(Node - 1).Value = SourceParser.WithObject) Then Region = HeldValueRegion
+                If Kind = SourceParser.VariableNode And (N(Node - 1).Value = SourceParser.SelectValue Or N(Node - 1).Value = SourceParser.WithObject Or N(Node - 1).Value = SourceParser.OmittedStorage) Then Region = HeldValueRegion
                 Symbol = AddDeclaration(B, T, N, C.TokenCount, A, Buckets, Links, S, D, ModuleIndex, Node, Scope, Region, Kind, 0)
                 If Symbol = 0 Then Exit Function
                 NodeSymbols(Node - 1) = Symbol
@@ -670,6 +674,8 @@ Private Function ResolveSignatures(ByRef B() As Byte, ByRef T() As SourceScanner
                 ' A constant written without a type has no type until its value is bound.
                 ' Neither has the variable that holds the tested value of a Select Case or the object of a With.
                 A(Index).TypeCode = 0
+                ' The hidden parameter that tells whether an Optional argument was given is a Boolean.
+                If Kind = SourceParser.ParameterNode Then A(Index).TypeCode = SyntaxTokens.KwBoolean
                 ' A member of an Enum is a Long, whatever its value is written as.
                 If Kind = SourceParser.ConstantNode And N(Node - 1).Value <> 0 Then A(Index).TypeCode = SyntaxTokens.KwLong
             Else

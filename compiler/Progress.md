@@ -39,28 +39,34 @@ statements. Take one statement at a time, each with its own gate and commit.
 | `Select Case` | Done 2026-12-01; record `tests/select-case/README.md` |
 | `With` | Done 2026-12-01 for an object of a known class; record `tests/with/README.md` |
 | `Enum` | Done 2026-12-01 in a standard module; record `tests/enum/README.md` |
-| `Optional` and `ParamArray` | Next. Design below |
-| `ReDim` and `Erase`, `Property` procedures, `Declare` with `ByVal` at the call site, `GoSub`/`Return`, `On … GoTo`, the numbered-file statements | Not started, in this order |
+| `Optional` | Done 2026-12-01 for every type except `Variant`; record `tests/optional/README.md`. `ParamArray`, `Optional` on a `Variant` and `IsMissing` are moved to the roadmap item "VB6 values" |
+| `ReDim` and `Erase` | Next. Notes below |
+| `Property` procedures, `Declare` with `ByVal` at the call site, `GoSub`/`Return`, `On … GoTo`, the numbered-file statements | Not started, in this order |
 
-Design chosen for `Optional` (not yet written; probe VB6 where in doubt):
-- The procedure fills in its own defaults. A procedure with optional
-  parameters receives one hidden value that says which arguments were given;
-  its entry code stores the default into each parameter that was not. A caller
-  passes zero or null for an argument it leaves out. A default must not be
-  emitted at the call site: the storage of a node (`%temp.{Node}`,
-  `%text{Node}`, text literals) exists only in the procedure the node belongs
-  to, so a `String` or `ByRef` default of the callee has none in the caller.
-  The hidden value is also what `IsMissing` needs.
-- Places that assume an exact argument count or that a parameter's first child
-  is its array shape: `SourceParser.ParseParameters` (refuses `Optional` and
-  `ParamArray` through `ReadName`, 3/4) and `ParsePrimary` (an empty argument,
-  2/11); `ExpressionBinder.BindCall` (`Count = Expected`, 10/11) and
-  `BindArgumentValue`; `NativeExpressions.TryPrepareArguments` and `EmitCall`;
-  `NativeFrames.TryProcedureStart` and `EmitFrame`; `NativeThreads` (`EmitStart`,
-  `TryEmitThunk`, `EmitCaptureLayout`, `DropCaptures`), whose thunk must pass
-  the hidden value too; `NativeEscapes.BuildEdges`; `NativePlanning`;
-  `PrimitiveRoles.MatchesSignature`, `ManagedSupport.ValidSignature` and
-  `DeclarationBinder.SelectEntry`; `DeclarationFacts` and `AggregateLayout`.
+Notes for `ReDim` and `Erase` (nothing written yet; probe VB6 first):
+- The words exist as tokens (`KwRedim`, `KwErase`, `KwPreserve`).
+- The runtime has what they need: `@ube.array.tryresize(ptr %ctx, ptr
+  descriptor, i64 count, i64 preserve, i64 stride, ptr layout or null)` (the
+  count is zero-based; error 5 for a negative count, 7 for no storage) and
+  `@ube.array.clear` (template `ClearArray`). A descriptor is four cells:
+  lower bound, upper bound, payload, owner; empty is 0 to -1
+  (`../bootstrap/DYNAMIC-STORAGE.md`). A fixed array is reset by
+  `NativeOwnership.TryResetFixedArray`.
+- A statement that changes an array's shape must raise the same effect the
+  existing resize call does (`ShapeMayChange`), or bounds known to the
+  optimizer go stale.
+- `UBound` and `LBound` are not known to the compiler, so a test has to
+  observe the bounds another way (an index out of range, a loop that fills).
+- In VB6 `ReDim` can also declare the variable; find out by probe what that
+  means for a name that already exists in the module.
+
+Left open by `Optional`: `Variant`, `IsMissing` and `ParamArray` (above); a
+default that calls a library function on constants (0/11/27; VB6 accepts
+`Len("abc")`); a default that uses a constant of another module (0/8/12);
+`CallNew` on a procedure with an `Optional` parameter (0/8/91) and an
+`Optional ByRef` parameter handed on to a thread (0/8/92). A literal passed to
+a `ByRef` parameter is refused without parentheses (0/10/12), an older limit
+now listed under "VB6 values".
 
 Left open by `Enum`: an `Enum` in a class module (refused as a constant in a
 class module is, 8/3/42); two `Enum`s of one module with a member of the same
@@ -91,7 +97,12 @@ Things the previous items taught, needed for this one:
   (`DeclarationBinder.HeldValueRegion`). The type of such a variable is found
   when expressions are bound and re-applied by `ExpressionBinder.ApplyValueTypes`.
 - The compiler's own source and UBECore must not use a statement the seed lacks
-  (`Select Case`, `With` and `Enum` now among them).
+  (`Select Case`, `With`, `Enum` and `Optional` now among them).
+- `sed -i` turns a CRLF source file into LF. Change sources with an editor
+  that keeps line endings, and count bare LF afterwards.
+- Code that walks a call must use `ExpressionBinder.CallPlace` and
+  `NextCallPlace`: a parameter list can hold hidden parameters, and an
+  argument list can hold left-out arguments.
 - `Open`, `Name` and `Shared` are reserved words; a test program that uses one
   as a name is refused with 8/3/4.
 - A changed parameter list of a `Public` procedure is caught first by the seed

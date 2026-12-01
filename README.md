@@ -58,7 +58,8 @@ Before any new features are added, Claude is putting the existing work in order:
    have (`Dim x As Long = 1`, `IsNot`, `Exit Loop`, `Exit While`) are gone
    from the compiler and from its own source. The VB6 statements the
    compiler does not have yet are being added one at a time: `Select Case`,
-   `With` and `Enum` work, `Optional` is next.
+   `With`, `Enum` and `Optional` parameters work, `ReDim` and `Erase` are
+   next.
 
 **After that**
 

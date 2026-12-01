@@ -173,7 +173,11 @@ where they disagree with this section.
   (2026-12-01, [tests/select-case/README.md](tests/select-case/README.md)),
   `With` on an object of a known class (2026-12-01,
   [tests/with/README.md](tests/with/README.md)), `Enum` in a standard module
-  (2026-12-01, [tests/enum/README.md](tests/enum/README.md)).
+  (2026-12-01, [tests/enum/README.md](tests/enum/README.md)), `Optional`
+  for every type except `Variant` (2026-12-01,
+  [tests/optional/README.md](tests/optional/README.md)). `ParamArray`,
+  `Optional` on a `Variant` and `IsMissing` need `Variant` in full and are
+  moved to "VB6 values".
 - [ ] **VB6 values**: `Date` as a day count, `Currency`, `Variant` in full,
   fixed-length `String`, default properties, late binding on `Object`, VB6's
   implicit conversions and arithmetic result types. Also: the type of a
@@ -182,7 +186,12 @@ where they disagree with this section.
   `Variant`), the `@` type character, type characters on the members of a
   `Type` declaration, and whether VB6 accepts `Name` and similar statement
   words as ordinary names. Found on 2026-12-01: a hexadecimal literal
-  (`&HFF`) is refused (0/8/20) and `UBound` is not known (0/2/10).
+  (`&HFF`) is refused (0/8/20) and `UBound` is not known (0/2/10). Moved here
+  from the statements item on 2026-12-01: `ParamArray` (8/3/50), `Optional`
+  on a `Variant` (0/8/90) and `IsMissing`. Found on the same day: a literal or
+  an expression passed to a `ByRef` parameter is refused unless it is written
+  in parentheses (0/10/12; VB6 passes a temporary), and a default value that
+  calls a library function on constants (`Len("abc")`) is refused (0/11/27).
 - [ ] **VB6 strings.** A `String` that can be changed in place (`Mid(...) =`)
   and that VB6 code can measure and index as VB6 does. Needs a design note
   first, because the runtime stores text as UTF-8 today.

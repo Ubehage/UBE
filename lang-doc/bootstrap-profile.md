@@ -398,6 +398,20 @@ a member of the same name (0/1/1), and a constant whose value uses a member
 from another module. The seed does not accept `Enum`. Record:
 [`compiler/tests/enum/README.md`](../compiler/tests/enum/README.md).
 
+The UBE-written compiler accepts `Optional` parameters of a `Sub` or
+`Function`, in a standard module and in a class, `ByVal` or `ByRef`, of every
+type except `Variant`, an array and a `Type` value. A default is a constant
+expression of the module, or `Nothing` for an object; without one the
+parameter is zero, an empty `String` or `Nothing`. An argument may be left out
+at the end of a call or between two commas. A `ByRef` parameter that was left
+out has a value of its own, new at each call, as observed in VB6. Not yet
+accepted: `Optional` on a `Variant` (0/8/90) and so `IsMissing`, `ParamArray`
+(8/3/50), a default that calls a library function (0/11/27) or uses a constant
+of another module (0/8/12), `CallNew` on a procedure with an `Optional`
+parameter (0/8/91), and an `Optional ByRef` parameter handed on to a thread
+(0/8/92). The seed does not accept `Optional`. Record:
+[`compiler/tests/optional/README.md`](../compiler/tests/optional/README.md).
+
 The emitter rejects lifecycle hooks, explicit
 Raise in the executable root Main. (Cross-module initializer cycles can no
 longer arise: variable declarations have no values since 2026-12-01.)
