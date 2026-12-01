@@ -180,9 +180,9 @@ where they disagree with this section.
   [tests/redim/README.md](tests/redim/README.md)), `Property` procedures
   and a `Function` read without parentheses (2026-12-01,
   [tests/property/README.md](tests/property/README.md)), `Declare` for
-  numbers, `As Any` and `ByVal` at the call site (2026-12-01,
-  [tests/declare/README.md](tests/declare/README.md); `String` and `Type`
-  arguments are the two steps that remain). `ParamArray`,
+  numbers, text (`ByVal … As String`), `As Any` and `ByVal` at the call site
+  (2026-12-01, [tests/declare/README.md](tests/declare/README.md); `Type`
+  arguments are the step that remains). `ParamArray`,
   `Optional` on a `Variant` and `IsMissing` need `Variant` in full and are
   moved to "VB6 values".
 - [ ] **VB6 values**: `Date` as a day count, `Currency`, `Variant` in full,
@@ -210,7 +210,9 @@ where they disagree with this section.
   not accepted. Found with `Declare` on 2026-12-01: `LongPtr` is not a type
   yet; `Err.LastDllError`, `AddressOf`, `VarPtr` and `StrPtr` do not exist;
   the elements of an array and the fields of a `Type` take eight bytes each,
-  so an array of `Long` cannot be handed to a library as a packed buffer; and
+  so an array of `Long` cannot be handed to a library as a packed buffer; a
+  `ByRef … As String` parameter and a `String` result of a library procedure
+  are refused (0/8/93; VB6 passes a `BSTR`); and
   the compiler does not refuse a declaration that follows a procedure, as VB6
   does.
 - [ ] **VB6 strings.** A `String` that can be changed in place (`Mid(...) =`)
@@ -245,11 +247,20 @@ Carried over from the clean-up, to finish alongside:
   `Reject`. The survey is in `RECORDS.md`, in the paused clean-up notes.
 - [ ] The three gates that fail from unfinished earlier work
   (`debug-capability`, `concurrent-compilation`, `support-install-check`).
+- [ ] A procedure whose frame is larger than a page (4 KB) does not link in
+  an unoptimized build: `undefined symbol: __chkstk`, reported as
+  E_BACKEND 0/102/1. The runtime has no stack probe. Any user's program with
+  a long procedure meets this; so far the compiler's own source and the test
+  programs are kept below the limit by splitting procedures. Met again on
+  2026-12-01 by a test program for `Declare` and by the compiler's own
+  `NativeExpressions.EmitCall`. Only the gates that build the compiler's
+  source unoptimized (`emission-cancellation`, `request-cancellation`) notice
+  the second kind; the ordinary build is optimized and does not.
 - [ ] `compiler/tests/ide-context/loading-check.ps1` fails now and then: the
   optimized program returns 4, which is its check of two threads parsing at
   the same time (`ParallelRequests` in `loading-probe.bas`). Found on
   2026-12-01 during the `Declare` verification; it also happens with the
-  sources and compiler of commit 3bac781 (1 run of the first 5), so it is
+  sources and compiler of commit 3bac781 (3 runs of 10), so it is
   older than `Declare`. Either the test's waiting or the thread safety of
   parsing is at fault; the cause is not known yet.
 

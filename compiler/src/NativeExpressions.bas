@@ -187,6 +187,7 @@ Private Function TryPrepareArguments(ByRef N() As SourceParser.SyntaxNode, ByRef
     Dim Parameter As Long
     Dim Place As Long
     Dim Given As LongLong
+    Dim Source As Long
     On Error GoTo Failed
     Role = E(Node - 1).TrustedRole
     Argument = ExpressionBinder.FirstArgument(N, Node)
@@ -196,6 +197,11 @@ Private Function TryPrepareArguments(ByRef N() As SourceParser.SyntaxNode, ByRef
         Place = ExpressionBinder.CallPlace(N, A, Parameter, Argument)
         If Place = 0 Then Exit Do
         If Count >= 64 Then InvalidRequest S: Exit Function
+        ' An argument written "ByVal value" for a library procedure is the value after the word.
+        Source = Argument
+        If Place = ExpressionBinder.GivenPlace Then
+            If N(Argument - 1).Kind = SourceParser.UnaryNode And N(Argument - 1).Value = SyntaxTokens.KwByVal Then Source = N(Argument - 1).FirstChild
+        End If
         If Place = ExpressionBinder.FlagPlace Then
             ' Tells the procedure whether the argument before this place was given.
             Value = NativeEmission.Literal(S, B, Token, Catalog, Given)
@@ -213,13 +219,13 @@ Private Function TryPrepareArguments(ByRef N() As SourceParser.SyntaxNode, ByRef
         ElseIf E(Argument - 1).ArgumentMode = 4 Then
             ' "ByVal value" for a ByRef parameter of a library procedure: the value stands where the address would.
             Given = -1
-            Address = EmitConvertedExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, N(Argument - 1).FirstChild, SyntaxTokens.KwLongLong, Terminated)
+            Address = EmitConvertedExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Source, SyntaxTokens.KwLongLong, Terminated)
             If Address = 0 Or Terminated Then Exit Function
             Value = NativeEmission.NewValue(S)
             If NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.PointerValue, Value, Address, 0, 0) = False Then Exit Function
         ElseIf E(Argument - 1).ArgumentMode = 2 Then
             Given = -1
-            Value = NativeStorage.EmitAddress(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Argument, Terminated)
+            Value = NativeStorage.EmitAddress(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Source, Terminated)
             If Value = 0 Or Terminated Then Exit Function
         ElseIf E(Argument - 1).ArgumentMode = 1 And E(Argument - 1).ConvertedType <> SyntaxTokens.KwVariant And (E(Argument - 1).ArrayRank <> 0 Or ManagedLayouts.IsRecordValue(E(Argument - 1).TypeCode, E(Argument - 1).TypeSymbol)) Then
             Given = -1
@@ -231,7 +237,7 @@ Private Function TryPrepareArguments(ByRef N() As SourceParser.SyntaxNode, ByRef
             Value = 0
         Else
             Given = -1
-            Value = EmitConvertedExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Argument, E(Argument - 1).ConvertedType, Terminated)
+            Value = EmitConvertedExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Source, E(Argument - 1).ConvertedType, Terminated)
             If Value = 0 Or Terminated Then Exit Function
             If E(Argument - 1).ArgumentMode = 3 Then
                 If Escapes(Argument - 1).NeedsOwner Then
@@ -266,10 +272,72 @@ Failed:
     S.ErrorNode = S.CurrentNode
 End Function
 
+' Tells whether an argument of a library procedure is text: the binder gave it the address of a String.
+Private Function IsLibraryText(ByRef E() As ExpressionBinder.BoundExpression, ByVal Argument As Long) As Boolean
+    On Error GoTo Failed
+    If E(Argument - 1).ArgumentMode = 2 Or E(Argument - 1).ArgumentMode = 3 Then IsLibraryText = E(Argument - 1).ConvertedType = SyntaxTokens.KwString
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Makes, just before a library procedure is called, the bytes it reads for each argument that is
+' text, and passes their address in place of the String's. Slots keeps the address of each String
+' for RestoreLibraryArguments. Nothing else can fail between here and the call, and the runtime
+' releases the bytes already made when it cannot make the next, so none are left behind.
+Private Function PassLibraryText(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByVal Symbol As Long, ByRef Values() As Long, ByRef Slots() As Long, ByRef TextCount As Long) As Boolean
+    Dim Argument As Long
+    Dim Parameter As Long
+    Dim Place As Long
+    Dim Index As Long
+    Dim Bytes As Long
+    Dim Made As Long
+    Dim Previous As Long
+    On Error GoTo Failed
+    Argument = ExpressionBinder.FirstArgument(N, Node)
+    Parameter = A(Symbol - 1).FirstParameter
+    Do
+        Place = ExpressionBinder.CallPlace(N, A, Parameter, Argument)
+        If Place = 0 Then Exit Do
+        If Place = ExpressionBinder.GivenPlace Then
+            If IsLibraryText(E, Argument) Then
+                If TextCount = 0 Then
+                    If ResizeValues(Slots, 64, False) = False Then GoTo Failed
+                End If
+                TextCount = TextCount + 1
+                Slots(Index) = Values(Index)
+                Bytes = NativeEmission.NewValue(S)
+                If Previous = 0 Then
+                    If NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.LibraryTextFirst, Bytes, Slots(Index), 0, 0) = False Then Exit Function
+                Else
+                    If NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.LibraryTextNext, Bytes, Slots(Index), Previous, 0) = False Then Exit Function
+                End If
+                Made = NativeEmission.NewValue(S)
+                If NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.LibraryTextMade, Made, Bytes, 0, 0) = False Then Exit Function
+                If NativeEmission.GuardStatus(S, B, Token, Catalog, Seen, Nexts, Made) = False Then Exit Function
+                Values(Index) = Bytes
+                Previous = Bytes
+            End If
+        End If
+        Index = Index + 1
+        ExpressionBinder.NextCallPlace N, A, Place, Parameter, Argument
+    Loop
+    PassLibraryText = True
+    Exit Function
+Failed:
+    S.Text.Failed = True
+    S.Text.Failure = 1
+    S.Text.ErrorNumber = Err.Number
+    S.ErrorNode = S.CurrentNode
+End Function
+
 ' Brings each variable that was passed by its address to a library procedure back to the width of its
 ' type. The library writes only the bytes of that type (four for a Long); a number is kept here in 64
 ' bits with its sign carried upward.
-Private Function RestoreLibraryArguments(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByVal Node As Long, ByVal Symbol As Long, ByRef Values() As Long) As Boolean
+' Text is read back from its bytes into the variable it came from, as in VB6, and the bytes are
+' released. Status is zero when no text was passed, and otherwise the value that tells whether
+' every text was read back.
+Private Function RestoreLibraryArguments(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByVal Node As Long, ByVal Symbol As Long, ByRef Values() As Long, ByRef Slots() As Long, ByVal TextCount As Long, ByRef Status As Long) As Boolean
     Dim Argument As Long
     Dim Parameter As Long
     Dim Place As Long
@@ -279,6 +347,8 @@ Private Function RestoreLibraryArguments(ByRef N() As SourceParser.SyntaxNode, B
     Dim Narrow As Long
     Dim Wide As Long
     Dim Template As Long
+    Dim Result As Long
+    Dim Written As Boolean
     On Error GoTo Failed
     Argument = ExpressionBinder.FirstArgument(N, Node)
     Parameter = A(Symbol - 1).FirstParameter
@@ -286,7 +356,20 @@ Private Function RestoreLibraryArguments(ByRef N() As SourceParser.SyntaxNode, B
         Place = ExpressionBinder.CallPlace(N, A, Parameter, Argument)
         If Place = 0 Then Exit Do
         Bits = 0
-        If Place = ExpressionBinder.GivenPlace Then
+        Written = False
+        If Place = ExpressionBinder.GivenPlace And TextCount <> 0 Then Written = IsLibraryText(E, Argument)
+        If Written Then
+            Template = LLVMTemplates.LibraryTextDrop
+            If E(Argument - 1).ArgumentMode = 2 Then Template = LLVMTemplates.LibraryTextKeep
+            Result = NativeEmission.NewValue(S)
+            If NativeEmission.TryLine(S, B, Token, Catalog, Template, Result, Slots(Index), Values(Index), 0) = False Then Exit Function
+            If Status <> 0 Then
+                Wide = NativeEmission.NewValue(S)
+                If NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.BooleanAnd, Wide, Status, Result, 0) = False Then Exit Function
+                Result = Wide
+            End If
+            Status = Result
+        ElseIf Place = ExpressionBinder.GivenPlace Then
             If E(Argument - 1).ArgumentMode = 2 Then
                 Bits = ConstantValues.IntegerWidth(E(Argument - 1).TypeCode)
                 If E(Argument - 1).TypeCode = SyntaxTokens.KwBoolean Then Bits = 16
@@ -315,6 +398,53 @@ Failed:
     S.ErrorNode = S.CurrentNode
 End Function
 
+' Writes the call instruction itself: the procedure, the object it belongs to when it has one, and
+' every prepared argument with its owner. Returns the value that holds the status and the result,
+' or zero when the text could not be written.
+Private Function WriteCall(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByVal Node As Long, ByVal Symbol As Long, ByVal ReceiverValue As Long, ByRef Values() As Long, ByRef Owners() As Long) As Long
+    Dim Parameter As Long
+    Dim Argument As Long
+    Dim Place As Long
+    Dim Index As Long
+    Dim Pair As Long
+    Dim Template As Long
+    On Error GoTo Failed
+    Parameter = A(Symbol - 1).FirstParameter
+    Pair = NativeEmission.NewValue(S)
+    If Fragment(S, B, Token, Catalog, LLVMTemplates.CallStart, Pair, Symbol) = False Then Exit Function
+    If ReceiverValue <> 0 Then
+        If Not Fragment(S, B, Token, Catalog, LLVMTemplates.CallValueArgument, ReceiverValue, 0) Then Exit Function
+    End If
+    Argument = ExpressionBinder.FirstArgument(N, Node)
+    Do
+        Place = ExpressionBinder.CallPlace(N, A, Parameter, Argument)
+        If Place = 0 Then Exit Do
+        Template = LLVMTemplates.CallValueArgument
+        If Place = ExpressionBinder.GivenPlace Then
+            If E(Argument - 1).ArgumentMode >= 2 Or ManagedLayouts.IsAggregateArgument(E, Argument) Then Template = LLVMTemplates.CallReferenceArgument
+        ElseIf Place = ExpressionBinder.OmittedPlace Then
+            If NativeFrames.IsOptionalReference(N, A, Parameter) Then Template = LLVMTemplates.CallReferenceArgument
+        End If
+        If Fragment(S, B, Token, Catalog, Template, Values(Index), 0) = False Then Exit Function
+        If Parameter <> 0 Then
+            If NativeOwnership.HasIncomingOwner(A, P, Parameter) Then
+                If Owners(Index) = 0 Then InvalidRequest S: Exit Function
+                If Fragment(S, B, Token, Catalog, LLVMTemplates.CallReferenceArgument, Owners(Index), 0) = False Then Exit Function
+            End If
+        End If
+        Index = Index + 1
+        ExpressionBinder.NextCallPlace N, A, Place, Parameter, Argument
+    Loop
+    If NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.CallEnd, 0, 0, 0, 0) = False Then Exit Function
+    WriteCall = Pair
+    Exit Function
+Failed:
+    S.Text.Failed = True
+    S.Text.Failure = 1
+    S.Text.ErrorNumber = Err.Number
+    S.ErrorNode = S.CurrentNode
+End Function
+
 ' Publishes prepared arguments and guards fresh status after releasing caller-owned values.
 ' Node is a call, a name or member read by calling a Function or Property Get, or an assignment to a property.
 Private Function EmitCall(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef L() As AggregateLayout.StorageFact, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef Pins() As Long, ByRef Escapes() As NativeEscapes.EscapeFact, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByRef Terminated As Boolean) As Long
@@ -329,11 +459,13 @@ Private Function EmitCall(ByRef N() As SourceParser.SyntaxNode, ByRef A() As Dec
     Dim Value As Long
     Dim Pair As Long
     Dim Result As Long
-    Dim Template As Long
     Dim Role As Long
     Dim ReceiverValue As Long
     Dim ReceiverAddress As Long
     Dim Place As Long
+    Dim Slots() As Long
+    Dim TextCount As Long
+    Dim TextStatus As Long
     On Error GoTo Failed
     Symbol = E(Node - 1).SymbolIndex
     Role = E(Node - 1).TrustedRole
@@ -380,36 +512,13 @@ Private Function EmitCall(ByRef N() As SourceParser.SyntaxNode, ByRef A() As Dec
         Index = Index + 1
         ExpressionBinder.NextCallPlace N, A, Place, Parameter, Argument
     Loop
-    Index = 0
-    Parameter = A(Symbol - 1).FirstParameter
-    Pair = NativeEmission.NewValue(S)
-    If Fragment(S, B, Token, Catalog, LLVMTemplates.CallStart, Pair, Symbol) = False Then Exit Function
-    If ReceiverValue <> 0 Then
-        If Not Fragment(S, B, Token, Catalog, LLVMTemplates.CallValueArgument, ReceiverValue, 0) Then Exit Function
-    End If
-    Argument = ExpressionBinder.FirstArgument(N, Node)
-    Do
-        Place = ExpressionBinder.CallPlace(N, A, Parameter, Argument)
-        If Place = 0 Then Exit Do
-        Template = LLVMTemplates.CallValueArgument
-        If Place = ExpressionBinder.GivenPlace Then
-            If E(Argument - 1).ArgumentMode >= 2 Or ManagedLayouts.IsAggregateArgument(E, Argument) Then Template = LLVMTemplates.CallReferenceArgument
-        ElseIf Place = ExpressionBinder.OmittedPlace Then
-            If NativeFrames.IsOptionalReference(N, A, Parameter) Then Template = LLVMTemplates.CallReferenceArgument
-        End If
-        If Fragment(S, B, Token, Catalog, Template, Values(Index), 0) = False Then Exit Function
-        If Parameter <> 0 Then
-            If NativeOwnership.HasIncomingOwner(A, P, Parameter) Then
-                If Owners(Index) = 0 Then InvalidRequest S: Exit Function
-                If Fragment(S, B, Token, Catalog, LLVMTemplates.CallReferenceArgument, Owners(Index), 0) = False Then Exit Function
-            End If
-        End If
-        Index = Index + 1
-        ExpressionBinder.NextCallPlace N, A, Place, Parameter, Argument
-    Loop
-    If NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.CallEnd, 0, 0, 0, 0) = False Then Exit Function
     If DeclarationBinder.IsLibraryProcedure(N, A, Symbol) Then
-        If Not RestoreLibraryArguments(N, A, E, S, B, Token, Catalog, Node, Symbol, Values) Then Exit Function
+        If Not PassLibraryText(N, A, E, S, B, Token, Catalog, Seen, Nexts, Node, Symbol, Values, Slots, TextCount) Then Exit Function
+    End If
+    Pair = WriteCall(N, A, E, P, S, B, Token, Catalog, Node, Symbol, ReceiverValue, Values, Owners)
+    If Pair = 0 Then Exit Function
+    If DeclarationBinder.IsLibraryProcedure(N, A, Symbol) Then
+        If Not RestoreLibraryArguments(N, A, E, S, B, Token, Catalog, Node, Symbol, Values, Slots, TextCount, TextStatus) Then Exit Function
     End If
     If ManagedLayouts.IsManagedScalar(E(Node - 1).TypeCode) Then
         Result = NativeText.TakeResult(S, B, Token, Catalog, Node)
@@ -418,6 +527,10 @@ Private Function EmitCall(ByRef N() As SourceParser.SyntaxNode, ByRef A() As Dec
     If NativeStorage.ReleaseNodePins(N, E, Pins, S, B, Token, Catalog, Node) = False Then Exit Function
     If NativeFrames.TryReleaseArgumentArrays(N, E, P, Escapes, S, B, Token, Catalog, Node) = False Then Exit Function
     If NativeEmission.GuardCall(S, B, Token, Catalog, Seen, Nexts, Pair) = False Then Exit Function
+    If TextStatus <> 0 Then
+        ' Text that came back from a library procedure could not be stored: the runtime set the error.
+        If NativeEmission.GuardStatus(S, B, Token, Catalog, Seen, Nexts, TextStatus) = False Then Exit Function
+    End If
     If Not NativeEmission.Safepoint(S, B, Token, Catalog) Then Exit Function
     If Not ManagedLayouts.IsManagedScalar(E(Node - 1).TypeCode) Then
         Result = NativeEmission.NewValue(S)

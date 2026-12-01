@@ -375,9 +375,14 @@ Public Const LibraryReturnBoolean As Long = 372
 Public Const LibraryReturnLongLong As Long = 373
 Public Const LibraryReturnDouble As Long = 374
 Public Const LibraryReturnSingle As Long = 375
-Public Const TemplateCount As Long = 375
-Public Const CatalogLength As Long = 54976
-Public Const CatalogByteSum As Long = 4399543
+Public Const LibraryTextFirst As Long = 376
+Public Const LibraryTextNext As Long = 377
+Public Const LibraryTextMade As Long = 378
+Public Const LibraryTextKeep As Long = 379
+Public Const LibraryTextDrop As Long = 380
+Public Const TemplateCount As Long = 380
+Public Const CatalogLength As Long = 55335
+Public Const CatalogByteSum As Long = 4430091
 
 ' Returns one exact span without changing caller outputs for an unknown identity.
 Public Function TrySpan(ByVal Id As Long, ByRef Start As Long, ByRef Count As Long) As Boolean
@@ -756,4 +761,9 @@ Public Function TrySpan(ByVal Id As Long, ByRef Start As Long, ByRef Count As Lo
     If Id = 373 Then Start = 54562: Count = 100: TrySpan = True: Exit Function
     If Id = 374 Then Start = 54662: Count = 139: TrySpan = True: Exit Function
     If Id = 375 Then Start = 54801: Count = 175: TrySpan = True: Exit Function
+    If Id = 376 Then Start = 54976: Count = 74: TrySpan = True: Exit Function
+    If Id = 377 Then Start = 55050: Count = 75: TrySpan = True: Exit Function
+    If Id = 378 Then Start = 55125: Count = 33: TrySpan = True: Exit Function
+    If Id = 379 Then Start = 55158: Count = 88: TrySpan = True: Exit Function
+    If Id = 380 Then Start = 55246: Count = 89: TrySpan = True: Exit Function
 End Function

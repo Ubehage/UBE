@@ -42,7 +42,7 @@ statements. Take one statement at a time, each with its own gate and commit.
 | `Optional` | Done 2026-12-01 for every type except `Variant`; record `tests/optional/README.md`. `ParamArray`, `Optional` on a `Variant` and `IsMissing` are moved to the roadmap item "VB6 values" |
 | `ReDim` and `Erase` | Done 2026-12-01 for an array of one dimension; record `tests/redim/README.md` |
 | `Property` procedures | Done 2026-12-01; record `tests/property/README.md` |
-| `Declare` with `ByVal` at the call site | In progress, in three steps; plan below. Step 1 (numbers, `As Any`, `ByVal` at the call site, loading) is done and verified; record `tests/declare/README.md`. Step 2 (`String`) is next |
+| `Declare` with `ByVal` at the call site | In progress, in three steps; plan below. Step 1 (numbers, `As Any`, `ByVal` at the call site, loading) and step 2 (`ByVal … As String`, `ByVal text` for `As Any`) are done; record `tests/declare/README.md`. Step 3 (`Type`) is next |
 | `GoSub`/`Return`, `On … GoTo`, the numbered-file statements | Not started, in this order |
 
 ### `Declare`: plan and what is known
@@ -87,13 +87,16 @@ What a later step needs to know:
   8/3/54. `LongPtr` was not added: it needs a type of its own through the
   whole compiler and is listed under "VB6 values" with `Err.LastDllError`,
   `AddressOf`, `VarPtr` and `StrPtr`.
-- Step 2 (`String`): VB6 converts the text to ANSI, passes the buffer, and
-  copies it back into the variable after the call. A `String` here is an
-  opaque handle to UTF-8 text without a terminating zero
-  (`TEXT-SUPPORT.md`), so the runtime needs a function that makes a
-  zero-ended ANSI buffer from a handle and one that makes a new text from
-  the buffer; the only existing conversions are `@ube.target.file.utf8` and
-  `@ube.target.system.utf8`.
+- Step 2 (`String`) is built as the record describes. For step 3: runtime
+  text that uses the layout of a managed record (`%ube.managed.record`)
+  must be in `../runtime/bootstrap/NativeManagedRuntime.bas`, after the
+  layout; in `NativeProcessRuntime.bas` it does not compile. Marshalling is
+  done at the call site (`NativeExpressions.PassLibraryText` before the call,
+  `RestoreLibraryArguments` after it), where the argument's own type is
+  known; a `Type` argument can follow the same pattern: make the packed bytes
+  just before the call, read them back after it.
+- A field or variable cannot be called `Name` or `Empty`; a test program
+  cannot use `Len`, `Mid`, `Chr` or `Asc` yet (roadmap item "VB6 values").
 
 What VB6 does (probe programs built with `VB6.EXE /make`, 2026-12-01):
 
@@ -194,8 +197,11 @@ Things the previous items taught, needed for this one:
   own uses of it, then removing it from the compiler and the seed.
 - No procedure may grow so large that its frame needs a stack probe:
   unoptimized builds then fail to link with `undefined symbol: __chkstk`.
-  `ExpressionBinder.BindExpression` is close to that limit; put new work in a
-  procedure of its own.
+  `ExpressionBinder.BindExpression` and `NativeExpressions.EmitCall` are
+  close to that limit; put new work in a procedure of its own. The ordinary
+  build is optimized and does not notice. Check with
+  `compiler/tests/emission-cancellation/check.ps1`, which builds the
+  compiler's source unoptimized, before the long run over every gate.
 - A test program is held to the same limit: a large `Main` fails to link
   unoptimized with `__chkstk`. Split it into functions.
 - `On Error Resume Next` and `On Error GoTo 0` do not clear `Err` yet; a test

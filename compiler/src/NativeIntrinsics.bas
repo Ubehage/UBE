@@ -149,6 +149,17 @@ Failed:
     State.ErrorNumber = Err.Number
 End Function
 
+' Tells whether a parameter of a library procedure receives a number. Every other parameter receives
+' an address: a ByRef parameter that of the variable, a ByVal String that of the bytes the caller
+' made from the text.
+Private Function IsLibraryNumber(ByRef Symbols() As DeclarationBinder.BoundSymbol, ByVal Parameter As Long) As Boolean
+    On Error GoTo Failed
+    If Symbols(Parameter - 1).PassingMode = SyntaxTokens.KwByVal Then IsLibraryNumber = Symbols(Parameter - 1).TypeCode <> SyntaxTokens.KwString
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' Writes the procedure that stands for a library procedure. It has the parameters every caller
 ' passes, finds the entry point (the runtime loads the library at the first call and reports error
 ' 53 or 453), and hands each value over as the operating system expects it: a whole number or an
@@ -167,7 +178,7 @@ Private Function EmitLibraryProcedure(ByRef Symbols() As DeclarationBinder.Bound
     Parameter = Symbols(Symbol - 1).FirstParameter
     Do While Parameter <> 0
         Template = LLVMTemplates.ReferenceParameter
-        If Symbols(Parameter - 1).PassingMode = SyntaxTokens.KwByVal Then Template = LLVMTemplates.ValueParameter
+        If IsLibraryNumber(Symbols, Parameter) Then Template = LLVMTemplates.ValueParameter
         If Not LLVMFormat.TryFormat(State, Buffer, Token, Catalog, Template, Parameter, 0, 0, 0) Then Exit Function
         Parameter = Symbols(Parameter - 1).NextParameter
     Loop
@@ -175,7 +186,7 @@ Private Function EmitLibraryProcedure(ByRef Symbols() As DeclarationBinder.Bound
     If Not LLVMFormat.TryLine(State, Buffer, Token, Catalog, LLVMTemplates.LibraryFind, Symbol, 0, 0, 0) Then Exit Function
     Parameter = Symbols(Symbol - 1).FirstParameter
     Do While Parameter <> 0
-        If Symbols(Parameter - 1).PassingMode = SyntaxTokens.KwByVal Then
+        If IsLibraryNumber(Symbols, Parameter) Then
             Template = 0
             If Symbols(Parameter - 1).TypeCode = SyntaxTokens.KwDouble Then Template = LLVMTemplates.LibraryDoubleArgument
             If Symbols(Parameter - 1).TypeCode = SyntaxTokens.KwSingle Then Template = LLVMTemplates.LibrarySingleArgument
@@ -198,7 +209,7 @@ Private Function EmitLibraryProcedure(ByRef Symbols() As DeclarationBinder.Bound
         End If
         Written = True
         Template = LLVMTemplates.LibraryReferenceValue
-        If Symbols(Parameter - 1).PassingMode = SyntaxTokens.KwByVal Then
+        If IsLibraryNumber(Symbols, Parameter) Then
             Template = LLVMTemplates.LibraryIntegerValue
             If Symbols(Parameter - 1).TypeCode = SyntaxTokens.KwDouble Then Template = LLVMTemplates.LibraryDoubleValue
             If Symbols(Parameter - 1).TypeCode = SyntaxTokens.KwSingle Then Template = LLVMTemplates.LibrarySingleValue

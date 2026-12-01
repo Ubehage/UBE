@@ -373,5 +373,10 @@
 {"name":"LibraryReturnBoolean","text":"  %narrow = trunc i64 %result to i32\n  %set = icmp ne i32 %narrow, 0\n  %wide = select i1 %set, i64 -1, i64 0\n  %packed = insertvalue { i1, i64 } { i1 true, i64 0 }, i64 %wide, 1\n  ret { i1, i64 } %packed\n}"},
 {"name":"LibraryReturnLongLong","text":"  %packed = insertvalue { i1, i64 } { i1 true, i64 0 }, i64 %result, 1\n  ret { i1, i64 } %packed\n}"},
 {"name":"LibraryReturnDouble","text":"  %wide = bitcast double %result to i64\n  %packed = insertvalue { i1, i64 } { i1 true, i64 0 }, i64 %wide, 1\n  ret { i1, i64 } %packed\n}"},
-{"name":"LibraryReturnSingle","text":"  %narrow = bitcast float %result to i32\n  %wide = zext i32 %narrow to i64\n  %packed = insertvalue { i1, i64 } { i1 true, i64 0 }, i64 %wide, 1\n  ret { i1, i64 } %packed\n}"}
+{"name":"LibraryReturnSingle","text":"  %narrow = bitcast float %result to i32\n  %wide = zext i32 %narrow to i64\n  %packed = insertvalue { i1, i64 } { i1 true, i64 0 }, i64 %wide, 1\n  ret { i1, i64 } %packed\n}"},
+{"name":"LibraryTextFirst","text":"  %v{0} = call ptr @ube.target.library.text(ptr %ctx, ptr %v{1}, ptr null)"},
+{"name":"LibraryTextNext","text":"  %v{0} = call ptr @ube.target.library.text(ptr %ctx, ptr %v{1}, ptr %v{2})"},
+{"name":"LibraryTextMade","text":"  %v{0} = icmp ne ptr %v{1}, null"},
+{"name":"LibraryTextKeep","text":"  %v{0} = call i1 @ube.target.library.text.back(ptr %ctx, ptr %v{1}, ptr %v{2}, i1 true)"},
+{"name":"LibraryTextDrop","text":"  %v{0} = call i1 @ube.target.library.text.back(ptr %ctx, ptr %v{1}, ptr %v{2}, i1 false)"}
 ]

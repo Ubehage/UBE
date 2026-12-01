@@ -929,19 +929,38 @@ End Function
 Private Function IsLibraryArgument(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByVal Argument As Long, ByVal Parameter As Long) As Boolean
     On Error GoTo Failed
     If N(Argument - 1).Kind = SourceParser.UnaryNode And N(Argument - 1).Value = SyntaxTokens.KwByVal Then IsLibraryArgument = True: Exit Function
-    If Parameter <> 0 Then IsLibraryArgument = A(Parameter - 1).TypeCode = SyntaxTokens.KwAny
+    If Parameter = 0 Then Exit Function
+    IsLibraryArgument = A(Parameter - 1).TypeCode = SyntaxTokens.KwAny
+    If A(Parameter - 1).TypeCode = SyntaxTokens.KwString And A(Parameter - 1).PassingMode = SyntaxTokens.KwByVal Then IsLibraryArgument = DeclarationBinder.IsLibraryProcedure(N, A, A(Parameter - 1).ScopeSymbol)
     Exit Function
 Failed:
     Err.Raise Err.Number
 End Function
 
-' Binds an argument written "ByVal value", or one whose parameter is declared As Any.
-' "ByVal value" is allowed only where the parameter of a library procedure is ByRef, as in VB6: the
-' value is then handed over where the address would be (ArgumentMode 4). An argument for As Any is
+' Tells whether an argument is a variable whose own storage can be handed over, and not a value that
+' is passed as a copy.
+Private Function IsStoredVariable(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByVal Node As Long) As Boolean
+    Dim Symbol As Long
+    On Error GoTo Failed
+    If Not F(Node - 1).Writable Or PassedAsTemporary(N, Node) Then Exit Function
+    If F(Node - 1).AccessKind <> 0 Then IsStoredVariable = True: Exit Function
+    Symbol = F(Node - 1).SymbolIndex
+    If Symbol <> 0 Then IsStoredVariable = A(Symbol - 1).Kind = SourceParser.VariableNode Or A(Symbol - 1).Kind = SourceParser.ParameterNode Or A(Symbol - 1).Kind = DeclarationBinder.ResultSymbol
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Binds an argument written "ByVal value", or one whose parameter is declared As Any or ByVal As
+' String in a library procedure.
+' "ByVal value" is allowed only where the parameter of a library procedure is ByRef, as in VB6: a
+' number is then handed over where the address would be (ArgumentMode 4). An argument for As Any is
 ' passed by its address when it is a variable, and as a value of its own otherwise.
+' Text is handed over as bytes that the call makes from it (NativeExpressions.PassLibraryText). The
+' argument is bound as the address of its String: that of the variable (ArgumentMode 2), which gets
+' the text back after the call as in VB6, or that of a copy (ArgumentMode 3).
 Private Function BindLibraryArgument(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef P() As Byte, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef K() As Long, ByRef X() As Byte, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Argument As Long, ByVal Parameter As Long) As Boolean
     Dim Value As Long
-    Dim Symbol As Long
     Dim Allowed As Boolean
     Dim Variable As Boolean
     On Error GoTo Failed
@@ -952,6 +971,20 @@ Private Function BindLibraryArgument(ByRef B() As Byte, ByRef T() As SourceScann
         If Not Allowed Then BindLibraryArgument = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, PassedValueNotAllowed, Argument): Exit Function
         Value = N(Argument - 1).FirstChild
         If BindExpression(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Value, 0, SyntaxTokens.KwLongLong) = False Then Exit Function
+        If F(Value - 1).ArrayRank = 0 And F(Value - 1).TypeCode = SyntaxTokens.KwString And A(Parameter - 1).TypeCode = SyntaxTokens.KwAny Then
+            ' "ByVal text" for As Any. The text of an element or a field could not be given back to
+            ' it afterwards, so only a variable of its own or a value is taken.
+            F(Argument - 1).TypeCode = SyntaxTokens.KwString
+            F(Argument - 1).ConvertedType = SyntaxTokens.KwString
+            F(Argument - 1).ArgumentMode = 3
+            If IsStoredVariable(N, A, F, Value) Then
+                If F(Value - 1).AccessKind <> 0 Then BindLibraryArgument = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, LibraryValueType, Value): Exit Function
+                F(Argument - 1).ArgumentMode = 2
+                F(Argument - 1).SymbolIndex = F(Value - 1).SymbolIndex
+            End If
+            BindLibraryArgument = True
+            Exit Function
+        End If
         If F(Value - 1).ArrayRank <> 0 Or Not IsLibraryValue(F(Value - 1).TypeCode) Then BindLibraryArgument = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, LibraryValueType, Value): Exit Function
         If ConvertValue(N, M, A, F, X, S, D, Value, SyntaxTokens.KwLongLong) = False Then Exit Function
         F(Argument - 1).TypeCode = SyntaxTokens.KwLongLong
@@ -960,13 +993,21 @@ Private Function BindLibraryArgument(ByRef B() As Byte, ByRef T() As SourceScann
         BindLibraryArgument = True
         Exit Function
     End If
+    If A(Parameter - 1).TypeCode = SyntaxTokens.KwString Then
+        If BindExpression(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Argument, 0, SyntaxTokens.KwString) = False Then Exit Function
+        If F(Argument - 1).ArrayRank = 0 And F(Argument - 1).TypeCode = SyntaxTokens.KwString And IsStoredVariable(N, A, F, Argument) Then
+            F(Argument - 1).ArgumentMode = 2
+            F(Argument - 1).ConvertedType = SyntaxTokens.KwString
+        Else
+            F(Argument - 1).ArgumentMode = 3
+            If ConvertValue(N, M, A, F, X, S, D, Argument, SyntaxTokens.KwString) = False Then Exit Function
+        End If
+        BindLibraryArgument = True
+        Exit Function
+    End If
     If BindExpression(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Argument, 0, 0) = False Then Exit Function
     If F(Argument - 1).ArrayRank <> 0 Or Not IsLibraryValue(F(Argument - 1).TypeCode) Then BindLibraryArgument = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, LibraryValueType, Argument): Exit Function
-    If F(Argument - 1).Writable And Not PassedAsTemporary(N, Argument) Then
-        Variable = F(Argument - 1).AccessKind <> 0
-        Symbol = F(Argument - 1).SymbolIndex
-        If Not Variable And Symbol <> 0 Then Variable = A(Symbol - 1).Kind = SourceParser.VariableNode Or A(Symbol - 1).Kind = SourceParser.ParameterNode Or A(Symbol - 1).Kind = DeclarationBinder.ResultSymbol
-    End If
+    Variable = IsStoredVariable(N, A, F, Argument)
     If Variable Then
         F(Argument - 1).ArgumentMode = 2
         F(Argument - 1).ConvertedType = F(Argument - 1).TypeCode
@@ -981,8 +1022,8 @@ Failed:
 End Function
 
 ' Checks a procedure of a library and keeps the two names the call needs: the library and the
-' procedure in it. Until text and Type values can be handed to a library, a parameter is a number
-' or As Any, and the result is a number.
+' procedure in it. Until Type values can be handed to a library, a parameter is a number, As Any or
+' ByVal As String, and the result is a number.
 Private Function CheckLibraryProcedure(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef X() As Byte, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Symbol As Long) As Boolean
     Dim Node As Long
     Dim Child As Long
@@ -1028,6 +1069,7 @@ Private Function CheckLibraryProcedure(ByRef B() As Byte, ByRef T() As SourceSca
     Do While Parameter <> 0
         Stored = IsLibraryValue(A(Parameter - 1).TypeCode)
         If A(Parameter - 1).TypeCode = SyntaxTokens.KwAny Then Stored = A(Parameter - 1).PassingMode = SyntaxTokens.KwByRef
+        If A(Parameter - 1).TypeCode = SyntaxTokens.KwString Then Stored = A(Parameter - 1).PassingMode = SyntaxTokens.KwByVal
         If A(Parameter - 1).ArrayRank <> 0 Or Not Stored Then CheckLibraryProcedure = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, LibraryValueType, A(Parameter - 1).DeclarationNode): Exit Function
         Parameter = A(Parameter - 1).NextParameter
     Loop

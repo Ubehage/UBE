@@ -4742,6 +4742,163 @@ range:
 failed:
   ret i1 false
 }
+; Text goes to a library as bytes of the system code page that end with zero, and comes back the same way.
+; In front of the bytes lie their count and the buffer made before it for the same call.
+define internal void @ube.library.text.release(ptr %text) {
+entry:
+  br label %next
+next:
+  %current = phi ptr [ %text, %entry ], [ %previous, %drop ]
+  %more = icmp ne ptr %current, null
+  br i1 %more, label %drop, label %done
+drop:
+  %block = getelementptr i8, ptr %current, i64 -16
+  %link = getelementptr i8, ptr %current, i64 -8
+  %previous = load ptr, ptr %link, align 8
+  %released = call i1 @ube.target.release(ptr %block)
+  br label %next
+done:
+  ret void
+}
+define ptr @ube.target.library.text(ptr %ctx, ptr %slot, ptr %before) {
+entry:
+  %identity = load atomic i64, ptr %slot acquire, align 8
+  %empty = icmp eq i64 %identity, 0
+  br i1 %empty, label %size, label %find
+find:
+  %record = call ptr @ube.text.find(ptr %ctx, i64 %identity)
+  %exists = icmp ne ptr %record, null
+  br i1 %exists, label %measure, label %failed
+measure:
+  %bytes.ptr = getelementptr %ube.managed.record, ptr %record, i32 0, i32 5
+  %bytes = load i64, ptr %bytes.ptr, align 8
+  %payload.ptr = getelementptr %ube.managed.record, ptr %record, i32 0, i32 9
+  %payload = load ptr, ptr %payload.ptr, align 8
+  %fits = icmp ult i64 %bytes, 134217728
+  br i1 %fits, label %size, label %memory
+size:
+  %count = phi i64 [ 0, %entry ], [ %bytes, %measure ]
+  %source = phi ptr [ null, %entry ], [ %payload, %measure ]
+  %quadruple = shl i64 %count, 2
+  %wide.offset = add i64 %quadruple, 18
+  %wide.bytes = shl i64 %count, 1
+  %total = add i64 %wide.offset, %wide.bytes
+  %block = call ptr @ube.target.allocate(i64 %total)
+  %allocated = icmp ne ptr %block, null
+  br i1 %allocated, label %ready, label %memory
+ready:
+  %text = getelementptr i8, ptr %block, i64 16
+  %link = getelementptr i8, ptr %block, i64 8
+  store ptr %before, ptr %link, align 8
+  %none = icmp eq i64 %count, 0
+  br i1 %none, label %finish, label %widen
+widen:
+  %wide = getelementptr i8, ptr %block, i64 %wide.offset
+  %count32 = trunc i64 %count to i32
+  %units = call i32 @MultiByteToWideChar(i32 65001, i32 0, ptr %source, i32 %count32, ptr %wide, i32 %count32)
+  %widened = icmp sgt i32 %units, 0
+  br i1 %widened, label %narrow, label %invalid
+narrow:
+  %capacity = trunc i64 %quadruple to i32
+  %written = call i32 @WideCharToMultiByte(i32 0, i32 0, ptr %wide, i32 %units, ptr %text, i32 %capacity, ptr null, ptr null)
+  %narrowed = icmp sgt i32 %written, 0
+  br i1 %narrowed, label %finish, label %invalid
+finish:
+  %length32 = phi i32 [ 0, %ready ], [ %written, %narrow ]
+  %length = zext i32 %length32 to i64
+  store i64 %length, ptr %block, align 8
+  ret ptr %text
+invalid:
+  %dropped = call i1 @ube.target.release(ptr %block)
+  store atomic i64 5, ptr %ctx monotonic, align 8
+  br label %failed
+memory:
+  store atomic i64 7, ptr %ctx monotonic, align 8
+  br label %failed
+failed:
+  call void @ube.library.text.release(ptr %before)
+  ret ptr null
+}
+define i1 @ube.target.library.text.back(ptr %ctx, ptr %slot, ptr %text, i1 %keep) {
+entry:
+  %created = alloca i64, align 8
+  %block = getelementptr i8, ptr %text, i64 -16
+  %length = load i64, ptr %block, align 8
+  %some = icmp ne i64 %length, 0
+  %wanted = and i1 %keep, %some
+  br i1 %wanted, label %scratch, label %done
+scratch:
+  %wide.bytes = shl i64 %length, 1
+  %utf8.bytes = mul i64 %length, 3
+  %total = add i64 %wide.bytes, %utf8.bytes
+  %work = call ptr @ube.target.allocate(i64 %total)
+  %allocated = icmp ne ptr %work, null
+  br i1 %allocated, label %widen, label %memory
+widen:
+  %length32 = trunc i64 %length to i32
+  %units = call i32 @MultiByteToWideChar(i32 0, i32 0, ptr %text, i32 %length32, ptr %work, i32 %length32)
+  %widened = icmp sgt i32 %units, 0
+  br i1 %widened, label %encode, label %invalid
+encode:
+  %bytes.start = getelementptr i8, ptr %work, i64 %wide.bytes
+  %capacity = trunc i64 %utf8.bytes to i32
+  %encoded = call i32 @WideCharToMultiByte(i32 65001, i32 0, ptr %work, i32 %units, ptr %bytes.start, i32 %capacity, ptr null, ptr null)
+  %valid = icmp sgt i32 %encoded, 0
+  br i1 %valid, label %count, label %invalid
+count:
+  %bytes = zext i32 %encoded to i64
+  br label %scan
+scan:
+  %index = phi i64 [ 0, %count ], [ %index.next, %scan ]
+  %scalars = phi i64 [ 0, %count ], [ %scalars.next, %scan ]
+  %byte.ptr = getelementptr i8, ptr %bytes.start, i64 %index
+  %byte = load i8, ptr %byte.ptr, align 1
+  %high = and i8 %byte, -64
+  %lead = icmp ne i8 %high, -128
+  %one = zext i1 %lead to i64
+  %scalars.next = add i64 %scalars, %one
+  %index.next = add i64 %index, 1
+  %scanned = icmp eq i64 %index.next, %bytes
+  br i1 %scanned, label %create, label %scan
+create:
+  %made = call i1 @ube.text.create(ptr %ctx, i64 %bytes, i64 %scalars.next, ptr %created)
+  br i1 %made, label %locate, label %abandon
+locate:
+  %identity = load i64, ptr %created, align 8
+  %record = call ptr @ube.text.candidate(ptr %ctx, i64 %identity)
+  %exists = icmp ne ptr %record, null
+  br i1 %exists, label %fill, label %abandon
+fill:
+  %payload.ptr = getelementptr %ube.managed.record, ptr %record, i32 0, i32 9
+  %payload = load ptr, ptr %payload.ptr, align 8
+  br label %copy
+copy:
+  %at = phi i64 [ 0, %fill ], [ %at.next, %copy ]
+  %from = getelementptr i8, ptr %bytes.start, i64 %at
+  %to = getelementptr i8, ptr %payload, i64 %at
+  %moved = load i8, ptr %from, align 1
+  store i8 %moved, ptr %to, align 1
+  %at.next = add i64 %at, 1
+  %copied = icmp eq i64 %at.next, %bytes
+  br i1 %copied, label %publish, label %copy
+publish:
+  %published = call i1 @ube.text.publish(ptr %ctx, ptr %slot, i64 %identity)
+  %work.released = call i1 @ube.target.release(ptr %work)
+  br label %done
+invalid:
+  store atomic i64 5, ptr %ctx monotonic, align 8
+  br label %abandon
+abandon:
+  %work.dropped = call i1 @ube.target.release(ptr %work)
+  br label %done
+memory:
+  store atomic i64 7, ptr %ctx monotonic, align 8
+  br label %done
+done:
+  %result = phi i1 [ true, %entry ], [ %published, %publish ], [ false, %abandon ], [ false, %memory ]
+  %released = call i1 @ube.target.release(ptr %block)
+  ret i1 %result
+}
 ; Only fresh private owners receive their immutable precise layout.
 define void @ube.managed.owner.layout(ptr %ctx, ptr %block, ptr %layout, i64 %count) {
 entry:

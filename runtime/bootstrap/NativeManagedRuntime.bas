@@ -9,6 +9,7 @@ Public Function NativeManagedIR() As String
     NativeManagedIR = NativeManagedIR & ManagedInstallationIR()
     NativeManagedIR = NativeManagedIR & ManagedTextIR()
     NativeManagedIR = NativeManagedIR & CandidateAccessIR()
+    NativeManagedIR = NativeManagedIR & ManagedLibraryTextIR()
     NativeManagedIR = NativeManagedIR & ManagedOwnersIR()
     NativeManagedIR = NativeManagedIR & ManagedLayoutsIR()
     NativeManagedIR = NativeManagedIR & ManagedRootsIR()
@@ -2225,4 +2226,170 @@ Private Function CandidateAccessIR() As String
     Text = Text & "  ret i1 false" & vbCrLf
     Text = Text & "}" & vbCrLf
     CandidateAccessIR = Text
+End Function
+
+' Makes the bytes a library reads as text from a String, and a String from them after the call.
+' As in VB6 the bytes are in the code page of the system and end with zero, and the String keeps
+' its length when it is read back. The buffers of one call are linked, so that a failure while
+' the next one is made releases those made before it.
+Private Function ManagedLibraryTextIR() As String
+    Dim Text As String
+    Text = Text & "; Text goes to a library as bytes of the system code page that end with zero, and comes back the same way." & vbCrLf
+    Text = Text & "; In front of the bytes lie their count and the buffer made before it for the same call." & vbCrLf
+    Text = Text & "define internal void @ube.library.text.release(ptr %text) {" & vbCrLf
+    Text = Text & "entry:" & vbCrLf
+    Text = Text & "  br label %next" & vbCrLf
+    Text = Text & "next:" & vbCrLf
+    Text = Text & "  %current = phi ptr [ %text, %entry ], [ %previous, %drop ]" & vbCrLf
+    Text = Text & "  %more = icmp ne ptr %current, null" & vbCrLf
+    Text = Text & "  br i1 %more, label %drop, label %done" & vbCrLf
+    Text = Text & "drop:" & vbCrLf
+    Text = Text & "  %block = getelementptr i8, ptr %current, i64 -16" & vbCrLf
+    Text = Text & "  %link = getelementptr i8, ptr %current, i64 -8" & vbCrLf
+    Text = Text & "  %previous = load ptr, ptr %link, align 8" & vbCrLf
+    Text = Text & "  %released = call i1 @ube.target.release(ptr %block)" & vbCrLf
+    Text = Text & "  br label %next" & vbCrLf
+    Text = Text & "done:" & vbCrLf
+    Text = Text & "  ret void" & vbCrLf
+    Text = Text & "}" & vbCrLf
+    Text = Text & "define ptr @ube.target.library.text(ptr %ctx, ptr %slot, ptr %before) {" & vbCrLf
+    Text = Text & "entry:" & vbCrLf
+    Text = Text & "  %identity = load atomic i64, ptr %slot acquire, align 8" & vbCrLf
+    Text = Text & "  %empty = icmp eq i64 %identity, 0" & vbCrLf
+    Text = Text & "  br i1 %empty, label %size, label %find" & vbCrLf
+    Text = Text & "find:" & vbCrLf
+    Text = Text & "  %record = call ptr @ube.text.find(ptr %ctx, i64 %identity)" & vbCrLf
+    Text = Text & "  %exists = icmp ne ptr %record, null" & vbCrLf
+    Text = Text & "  br i1 %exists, label %measure, label %failed" & vbCrLf
+    Text = Text & "measure:" & vbCrLf
+    Text = Text & "  %bytes.ptr = getelementptr %ube.managed.record, ptr %record, i32 0, i32 5" & vbCrLf
+    Text = Text & "  %bytes = load i64, ptr %bytes.ptr, align 8" & vbCrLf
+    Text = Text & "  %payload.ptr = getelementptr %ube.managed.record, ptr %record, i32 0, i32 9" & vbCrLf
+    Text = Text & "  %payload = load ptr, ptr %payload.ptr, align 8" & vbCrLf
+    Text = Text & "  %fits = icmp ult i64 %bytes, 134217728" & vbCrLf
+    Text = Text & "  br i1 %fits, label %size, label %memory" & vbCrLf
+    Text = Text & "size:" & vbCrLf
+    Text = Text & "  %count = phi i64 [ 0, %entry ], [ %bytes, %measure ]" & vbCrLf
+    Text = Text & "  %source = phi ptr [ null, %entry ], [ %payload, %measure ]" & vbCrLf
+    Text = Text & "  %quadruple = shl i64 %count, 2" & vbCrLf
+    Text = Text & "  %wide.offset = add i64 %quadruple, 18" & vbCrLf
+    Text = Text & "  %wide.bytes = shl i64 %count, 1" & vbCrLf
+    Text = Text & "  %total = add i64 %wide.offset, %wide.bytes" & vbCrLf
+    Text = Text & "  %block = call ptr @ube.target.allocate(i64 %total)" & vbCrLf
+    Text = Text & "  %allocated = icmp ne ptr %block, null" & vbCrLf
+    Text = Text & "  br i1 %allocated, label %ready, label %memory" & vbCrLf
+    Text = Text & "ready:" & vbCrLf
+    Text = Text & "  %text = getelementptr i8, ptr %block, i64 16" & vbCrLf
+    Text = Text & "  %link = getelementptr i8, ptr %block, i64 8" & vbCrLf
+    Text = Text & "  store ptr %before, ptr %link, align 8" & vbCrLf
+    Text = Text & "  %none = icmp eq i64 %count, 0" & vbCrLf
+    Text = Text & "  br i1 %none, label %finish, label %widen" & vbCrLf
+    Text = Text & "widen:" & vbCrLf
+    Text = Text & "  %wide = getelementptr i8, ptr %block, i64 %wide.offset" & vbCrLf
+    Text = Text & "  %count32 = trunc i64 %count to i32" & vbCrLf
+    Text = Text & "  %units = call i32 @MultiByteToWideChar(i32 65001, i32 0, ptr %source, i32 %count32, ptr %wide, i32 %count32)" & vbCrLf
+    Text = Text & "  %widened = icmp sgt i32 %units, 0" & vbCrLf
+    Text = Text & "  br i1 %widened, label %narrow, label %invalid" & vbCrLf
+    Text = Text & "narrow:" & vbCrLf
+    Text = Text & "  %capacity = trunc i64 %quadruple to i32" & vbCrLf
+    Text = Text & "  %written = call i32 @WideCharToMultiByte(i32 0, i32 0, ptr %wide, i32 %units, ptr %text, i32 %capacity, ptr null, ptr null)" & vbCrLf
+    Text = Text & "  %narrowed = icmp sgt i32 %written, 0" & vbCrLf
+    Text = Text & "  br i1 %narrowed, label %finish, label %invalid" & vbCrLf
+    Text = Text & "finish:" & vbCrLf
+    Text = Text & "  %length32 = phi i32 [ 0, %ready ], [ %written, %narrow ]" & vbCrLf
+    Text = Text & "  %length = zext i32 %length32 to i64" & vbCrLf
+    Text = Text & "  store i64 %length, ptr %block, align 8" & vbCrLf
+    Text = Text & "  ret ptr %text" & vbCrLf
+    Text = Text & "invalid:" & vbCrLf
+    Text = Text & "  %dropped = call i1 @ube.target.release(ptr %block)" & vbCrLf
+    Text = Text & "  store atomic i64 5, ptr %ctx monotonic, align 8" & vbCrLf
+    Text = Text & "  br label %failed" & vbCrLf
+    Text = Text & "memory:" & vbCrLf
+    Text = Text & "  store atomic i64 7, ptr %ctx monotonic, align 8" & vbCrLf
+    Text = Text & "  br label %failed" & vbCrLf
+    Text = Text & "failed:" & vbCrLf
+    Text = Text & "  call void @ube.library.text.release(ptr %before)" & vbCrLf
+    Text = Text & "  ret ptr null" & vbCrLf
+    Text = Text & "}" & vbCrLf
+    Text = Text & "define i1 @ube.target.library.text.back(ptr %ctx, ptr %slot, ptr %text, i1 %keep) {" & vbCrLf
+    Text = Text & "entry:" & vbCrLf
+    Text = Text & "  %created = alloca i64, align 8" & vbCrLf
+    Text = Text & "  %block = getelementptr i8, ptr %text, i64 -16" & vbCrLf
+    Text = Text & "  %length = load i64, ptr %block, align 8" & vbCrLf
+    Text = Text & "  %some = icmp ne i64 %length, 0" & vbCrLf
+    Text = Text & "  %wanted = and i1 %keep, %some" & vbCrLf
+    Text = Text & "  br i1 %wanted, label %scratch, label %done" & vbCrLf
+    Text = Text & "scratch:" & vbCrLf
+    Text = Text & "  %wide.bytes = shl i64 %length, 1" & vbCrLf
+    Text = Text & "  %utf8.bytes = mul i64 %length, 3" & vbCrLf
+    Text = Text & "  %total = add i64 %wide.bytes, %utf8.bytes" & vbCrLf
+    Text = Text & "  %work = call ptr @ube.target.allocate(i64 %total)" & vbCrLf
+    Text = Text & "  %allocated = icmp ne ptr %work, null" & vbCrLf
+    Text = Text & "  br i1 %allocated, label %widen, label %memory" & vbCrLf
+    Text = Text & "widen:" & vbCrLf
+    Text = Text & "  %length32 = trunc i64 %length to i32" & vbCrLf
+    Text = Text & "  %units = call i32 @MultiByteToWideChar(i32 0, i32 0, ptr %text, i32 %length32, ptr %work, i32 %length32)" & vbCrLf
+    Text = Text & "  %widened = icmp sgt i32 %units, 0" & vbCrLf
+    Text = Text & "  br i1 %widened, label %encode, label %invalid" & vbCrLf
+    Text = Text & "encode:" & vbCrLf
+    Text = Text & "  %bytes.start = getelementptr i8, ptr %work, i64 %wide.bytes" & vbCrLf
+    Text = Text & "  %capacity = trunc i64 %utf8.bytes to i32" & vbCrLf
+    Text = Text & "  %encoded = call i32 @WideCharToMultiByte(i32 65001, i32 0, ptr %work, i32 %units, ptr %bytes.start, i32 %capacity, ptr null, ptr null)" & vbCrLf
+    Text = Text & "  %valid = icmp sgt i32 %encoded, 0" & vbCrLf
+    Text = Text & "  br i1 %valid, label %count, label %invalid" & vbCrLf
+    Text = Text & "count:" & vbCrLf
+    Text = Text & "  %bytes = zext i32 %encoded to i64" & vbCrLf
+    Text = Text & "  br label %scan" & vbCrLf
+    Text = Text & "scan:" & vbCrLf
+    Text = Text & "  %index = phi i64 [ 0, %count ], [ %index.next, %scan ]" & vbCrLf
+    Text = Text & "  %scalars = phi i64 [ 0, %count ], [ %scalars.next, %scan ]" & vbCrLf
+    Text = Text & "  %byte.ptr = getelementptr i8, ptr %bytes.start, i64 %index" & vbCrLf
+    Text = Text & "  %byte = load i8, ptr %byte.ptr, align 1" & vbCrLf
+    Text = Text & "  %high = and i8 %byte, -64" & vbCrLf
+    Text = Text & "  %lead = icmp ne i8 %high, -128" & vbCrLf
+    Text = Text & "  %one = zext i1 %lead to i64" & vbCrLf
+    Text = Text & "  %scalars.next = add i64 %scalars, %one" & vbCrLf
+    Text = Text & "  %index.next = add i64 %index, 1" & vbCrLf
+    Text = Text & "  %scanned = icmp eq i64 %index.next, %bytes" & vbCrLf
+    Text = Text & "  br i1 %scanned, label %create, label %scan" & vbCrLf
+    Text = Text & "create:" & vbCrLf
+    Text = Text & "  %made = call i1 @ube.text.create(ptr %ctx, i64 %bytes, i64 %scalars.next, ptr %created)" & vbCrLf
+    Text = Text & "  br i1 %made, label %locate, label %abandon" & vbCrLf
+    Text = Text & "locate:" & vbCrLf
+    Text = Text & "  %identity = load i64, ptr %created, align 8" & vbCrLf
+    Text = Text & "  %record = call ptr @ube.text.candidate(ptr %ctx, i64 %identity)" & vbCrLf
+    Text = Text & "  %exists = icmp ne ptr %record, null" & vbCrLf
+    Text = Text & "  br i1 %exists, label %fill, label %abandon" & vbCrLf
+    Text = Text & "fill:" & vbCrLf
+    Text = Text & "  %payload.ptr = getelementptr %ube.managed.record, ptr %record, i32 0, i32 9" & vbCrLf
+    Text = Text & "  %payload = load ptr, ptr %payload.ptr, align 8" & vbCrLf
+    Text = Text & "  br label %copy" & vbCrLf
+    Text = Text & "copy:" & vbCrLf
+    Text = Text & "  %at = phi i64 [ 0, %fill ], [ %at.next, %copy ]" & vbCrLf
+    Text = Text & "  %from = getelementptr i8, ptr %bytes.start, i64 %at" & vbCrLf
+    Text = Text & "  %to = getelementptr i8, ptr %payload, i64 %at" & vbCrLf
+    Text = Text & "  %moved = load i8, ptr %from, align 1" & vbCrLf
+    Text = Text & "  store i8 %moved, ptr %to, align 1" & vbCrLf
+    Text = Text & "  %at.next = add i64 %at, 1" & vbCrLf
+    Text = Text & "  %copied = icmp eq i64 %at.next, %bytes" & vbCrLf
+    Text = Text & "  br i1 %copied, label %publish, label %copy" & vbCrLf
+    Text = Text & "publish:" & vbCrLf
+    Text = Text & "  %published = call i1 @ube.text.publish(ptr %ctx, ptr %slot, i64 %identity)" & vbCrLf
+    Text = Text & "  %work.released = call i1 @ube.target.release(ptr %work)" & vbCrLf
+    Text = Text & "  br label %done" & vbCrLf
+    Text = Text & "invalid:" & vbCrLf
+    Text = Text & "  store atomic i64 5, ptr %ctx monotonic, align 8" & vbCrLf
+    Text = Text & "  br label %abandon" & vbCrLf
+    Text = Text & "abandon:" & vbCrLf
+    Text = Text & "  %work.dropped = call i1 @ube.target.release(ptr %work)" & vbCrLf
+    Text = Text & "  br label %done" & vbCrLf
+    Text = Text & "memory:" & vbCrLf
+    Text = Text & "  store atomic i64 7, ptr %ctx monotonic, align 8" & vbCrLf
+    Text = Text & "  br label %done" & vbCrLf
+    Text = Text & "done:" & vbCrLf
+    Text = Text & "  %result = phi i1 [ true, %entry ], [ %published, %publish ], [ false, %abandon ], [ false, %memory ]" & vbCrLf
+    Text = Text & "  %released = call i1 @ube.target.release(ptr %block)" & vbCrLf
+    Text = Text & "  ret i1 %result" & vbCrLf
+    Text = Text & "}" & vbCrLf
+    ManagedLibraryTextIR = Text
 End Function

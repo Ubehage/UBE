@@ -450,10 +450,14 @@ The UBE-written compiler accepts `Declare Sub` and `Declare Function` with
 a class. Parameters and results are `Byte`, `Boolean`, `Integer`, `Long`,
 `LongLong`, `Single` or `Double`; a `ByRef` parameter may be `As Any`. An
 argument may be written `ByVal value` where the parameter of the library
-procedure is `ByRef`. The library is loaded at the first call; a missing
-library is error 53 and a missing procedure error 453. The program is 64-bit:
-an address is held in a `LongLong`. Not yet accepted: `String`, `Type`,
-array, object and `Variant` parameters and a `String` result (0/8/93),
+procedure is `ByRef`. A parameter may be `ByVal … As String`: the library
+gets the text as bytes in the code page of the system that end with zero, and
+a variable gets back what the library wrote, keeping its length; `ByVal text`
+for an `As Any` parameter passes text the same way. The library is loaded at
+the first call; a missing library is error 53 and a missing procedure error
+453. The program is 64-bit: an address is held in a `LongLong`. Not yet
+accepted: `ByRef … As String`, `Type`, array, object and `Variant`
+parameters and a `String` result (0/8/93),
 `Optional` (8/3/54), a procedure given by its number (0/8/94),
 `Err.LastDllError`, `AddressOf` and `LongPtr`. The seed does not accept
 `Declare`. Record:
