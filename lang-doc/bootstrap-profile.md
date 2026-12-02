@@ -492,8 +492,9 @@ bytes of a file are read as UTF-8. `Open path For Output As #n` and
 values separated by semicolons, commas that go to the next zone of 14
 columns, `Spc(n)` and `Tab(n)`. A number is written with a space after it
 and, when it is not negative, a space before it; a number that is not whole
-is written as the language converts it to text today, with a full stop and a
-leading zero, where VB6 uses the system's decimal sign and no leading zero.
+is written as the language converts it to text today: with a full stop where
+VB6 uses the system's decimal sign, and with up to 17 digits where VB6
+writes 15.
 Using a number against what it was opened for is error 54, and a file that
 is open elsewhere in a way that does not allow the `Open` is error 55.
 `Write #n, list` writes values with commas between them, text between

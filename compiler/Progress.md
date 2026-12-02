@@ -39,15 +39,73 @@ smaller findings that the earlier items moved there (it is long; read it in
 How to start:
 
 1. Survey what the compiler does today for each part, with small programs,
-   and ask VB6 for the same programs. Record the differences here.
+   and ask VB6 for the same programs. Record the differences here. Done for
+   numbers and text on 2026-12-02; see "Numbers and text: what VB6 does"
+   below.
 2. Split the item into steps that can each be finished, verified and pushed
-   alone, as the statements item was. A likely first step is the conversion
-   of a number to text (`0.25` today, `.25` in VB6), which `Print #`, `Str`
-   and `CStr` share and which the numbered-file record lists as a difference.
+   alone, as the statements item was. The first step is the conversion of a
+   number to text, which assignment to a `String`, `&`, `Print #`, `Str` and
+   `CStr` share. The second is the conversion of text to a number.
 3. The functions VB6 programs use on values (`Len`, `Mid`, `Chr`, `Asc`,
    `UBound`, `Hex`) do not exist yet or are not reachable from a
    program, and test programs have had to work around that. Decide early
    which belong to this item and which to "VB6 strings".
+
+### Numbers and text: what VB6 does
+
+Probed on 2026-12-02 with VB6 6.00.9782 on a machine whose decimal sign is a
+comma. `../lang-doc/UBE-language.md` (section 6, "Conversions") says the
+regional settings apply where VB6 uses them.
+
+A number to text, when it is assigned to a `String`, joined with `&`, given
+to `CStr` or printed with `Print #`:
+
+- A `Double` is written with at most 15 digits and a `Single` with at most 7,
+  rounded; zeros at the end are left out. `0.1 + 0.2` is `0,3`, `1 / 3` is
+  `0,333333333333333`, and `2 ^ 53` is `9,00719925474099E+15`.
+- The decimal sign is the system's. A number below 1 has a zero before the
+  sign: `0,5` and `-0,5`.
+- Plain digits are used when the whole part has at most 15 digits (7 for a
+  `Single`), and for a number below 1 when the zeros after the sign and the
+  digits together are at most 15 (7): `100000000000000`, `0,00001`,
+  `0,000015`.
+- Otherwise the form is one digit, the sign, the other digits, `E`, a plus or
+  minus and at least two digits: `1E+15`, `1,23456789012346E+15`,
+  `1,23456789012345E-05`, `1E-300`, and for a `Single` `1,677722E+07`.
+- `Str` writes the same digits with a full stop whatever the system says,
+  without the zero before it, and with a space before a number that is not
+  negative: ` .5`, `-.5`, ` 1.5E+20`. `Write #` writes that form without the
+  space.
+- A whole number is its digits; `True` and `False` are those words.
+
+The compiler today writes the shortest text that reads back as the same
+number, always with a full stop: `0.30000000000000004`,
+`0.3333333333333333`, `1E14`, `1E-4`, `9007199254740992`.
+
+Text to a number, when it is assigned to a number variable:
+
+| Text | VB6 `Double` | VB6 `Long` | Today |
+|---|---|---|---|
+| `1,5` | 1.5 | 2 | Error 13 |
+| `1.5` | 15: the full stop is the grouping sign and is passed over | 15 | 1.5 |
+| `1.000,5` | 1000.5 | 1000 | Error 13 |
+| `1,2,3` | Error 13 | Error 13 | Error 13 |
+| `1e3`, `1E+3`, `1d3` | 1000 | 1000 | 1000 (`1d3` not tried) |
+| ` 12 `, `12` and a tab | 12 | 12 | 12 |
+| `&H10`, `&O17` | 16, 15 | 16, 15 | Error 13 as a `Double`, 16 as a `Long` |
+| `+5`, `5-`, `(5)` | 5, -5, -5 | the same | 5; the others not tried |
+| `,5` | 0.5 | 0 | not tried |
+| `.5` | Error 13 | Error 13 | 0.5 |
+| `5.`, `5,` | 5 | 5 | 5 |
+| Empty, spaces, `abc`, `12abc`, `1 000`, `$5`, `5%`, `1e`, `0x10` | Error 13 | Error 13 | Error 13 |
+| `99999999999` | 99999999999 | Error 6 | the same |
+| `1e400` | Error 6 | Error 6 | not tried |
+| `2,5`, `3,5`, `-2,5` | as written | 2, 4, -2 | the same with a full stop |
+
+Text to a `Boolean`: `True`, `true` and `#TRUE#` are `True`, `False` is
+`False`, and a text that is a number is `True` unless the number is zero.
+Anything else is error 13. `Val` reads the number a text starts with, with a
+full stop, and never fails.
 
 Things the previous items taught, needed for this one:
 - A statement that the library can carry out is parsed into an ordinary call

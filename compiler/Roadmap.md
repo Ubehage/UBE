@@ -211,7 +211,7 @@ where they disagree with this section.
   100,000), because they are kept in the frame.
   Found with the numbered-file statements on 2026-12-02: a number that is not
   whole is converted to text as `0.25` and `100000000000000000000` (VB6:
-  `.25` with the system's decimal sign, and `1E+20`); `Get` and `Put` do not
+  `0,25` where the system's decimal sign is a comma, and `1E+20`); `Get` and `Put` do not
   take an array or a `Type` value; a `Variant` variable in `Input #` and
   `Get` is read as the kind of value it holds; `FreeFile(1)` is refused
   because a library procedure cannot have an `Optional` parameter; and

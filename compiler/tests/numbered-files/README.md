@@ -230,7 +230,7 @@ A refused `Open … For Output` does not empty the file.
 
 - **A number that is not whole** is written as the language converts it to
   text today: `2.5` and `0.25`. VB6 writes it with the system's decimal sign
-  and without a leading zero (`2,5` and `,25` on the probe machine). Large
+  (`2,5` and `0,25` on the probe machine) and with at most 15 digits. Large
   and small numbers also differ (`1E+20`). This stays until "VB6 values".
 - **Text is written as UTF-8.** VB6 writes the system code page. A character
   outside ASCII is one column, as in VB6, but several bytes.
