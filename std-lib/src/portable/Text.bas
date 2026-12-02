@@ -160,6 +160,67 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' Gives a sign of the user's regional settings as a Unicode scalar value: the decimal sign when
+' Which is 0 and the sign that groups digits when it is 1. False, with Sign left as it was, when
+' the system does not tell.
+Private Intrinsic Function TryLocaleSign(ByVal Which As Long, ByRef Sign As Long) As Boolean
+Attribute TryLocaleSign.UBE_Primitive = "System.TryLocaleSign"
+End Function
+
+' Builds a floating-point number as Visual Basic writes it, with the given decimal sign, which is a
+' Unicode scalar value. A number below 1 gets a zero before the sign when LeadingZero is set.
+Private Function WithDecimalSign(ByVal Bits As LongLong, ByVal BitWidth As Long, ByVal Sign As Long, ByVal LeadingZero As Boolean) As String
+    Dim Bytes(0 To 47) As Byte
+    Dim Mark(0 To 3) As Byte
+    Dim Used As Long
+    Dim Index As Long
+    Dim MarkBytes As Long
+    Dim At As Long
+    On Error GoTo Failed
+    If Not BinaryFloatText.TryAppendShown(Bytes, Used, Bits, BitWidth, LeadingZero) Then Err.Raise Err.Number
+    At = -1
+    If Sign <> CharacterCodes.Period Then
+        Do While Index < Used
+            If Bytes(Index) = CharacterCodes.Period Then At = Index
+            Index = Index + 1
+        Loop
+    End If
+    If At < 0 Then
+        WithDecimalSign = FromUtf8(Bytes, 0, Used)
+        Exit Function
+    End If
+    If Not Utf8.TryEncodeScalar(Sign, Mark, 0, MarkBytes) Then Err.Raise ErrorNumbers.InvalidProcedureCall
+    WithDecimalSign = Concat(Concat(FromUtf8(Bytes, 0, At), FromUtf8(Mark, 0, MarkBytes)), FromUtf8(Bytes, At + 1, Used - At - 1))
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' A floating-point number as text, as Visual Basic gives it when the number is assigned to a
+' String, joined to a text or printed: at most 15 digits (7 for a Single), the decimal sign of
+' the system, and a zero before the sign of a number below 1. The compiler calls this for such a
+' conversion.
+Public Function ShownFloating(ByVal Bits As LongLong, ByVal BitWidth As Long) As String
+    Dim Sign As Long
+    On Error GoTo Failed
+    Sign = CharacterCodes.Period
+    Call TryLocaleSign(0, Sign)
+    ShownFloating = WithDecimalSign(Bits, BitWidth, Sign, True)
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' The same digits with a full stop whatever the system says and no zero before it: the form of
+' Str and of Write #, without the space Str puts before a number that is not negative.
+Public Function PlainFloating(ByVal Bits As LongLong, ByVal BitWidth As Long) As String
+    On Error GoTo Failed
+    PlainFloating = WithDecimalSign(Bits, BitWidth, CharacterCodes.Period, False)
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' Returns typed IEEE bits for the compiler's existing numeric cell transport.
 Public Function ToFloating(ByVal Value As String, ByVal BitWidth As Long) As LongLong
     Dim Bytes() As Byte

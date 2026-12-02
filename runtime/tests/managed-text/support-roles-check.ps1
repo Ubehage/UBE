@@ -78,7 +78,7 @@ End Function
 Public Function FromUtf8(ByRef Bytes() As Byte, ByVal Offset As Long, ByVal Count As Long) As String
 Exit Function
 End Function
-Public Function FromFloating(ByVal Bits As LongLong, ByVal BitWidth As Long) As String
+Public Function ShownFloating(ByVal Bits As LongLong, ByVal BitWidth As Long) As String
 Exit Function
 End Function
 Public Function ToFloating(ByVal Value As String, ByVal BitWidth As Long) As LongLong
@@ -123,7 +123,7 @@ $cases=@(
  @{Name='empty role body';Public=$text;Text=$text.Replace('Concat = Left','');Collector=$collector;Domain=1;Reason=82},
  @{Name='wrong collector signature';Public=$text;Text=$text;Collector=$collector.Replace('ReportFailure As Boolean','ReportFailure As Long');Domain=1;Reason=82}
 )
-$cases+=@{Name='authoritative Text collector and power declarations';Public=$numeric;Text=[IO.File]::ReadAllText((Join-Path $root 'std-lib/src/portable/Text.bas'),$utf8);Collector=[IO.File]::ReadAllText((Join-Path $root 'std-lib/src/portable/ManagedMemory.bas'),$utf8);Power=[IO.File]::ReadAllText((Join-Path $root 'std-lib/src/portable/BinaryFloatPower.bas'),$utf8);Domain=1;Reason=0;Expected=@(11,12,13,16,17,18,9,20,14,15,32)}
+$cases+=@{Name='authoritative Text collector and power declarations';Public=$numeric;Text=[IO.File]::ReadAllText((Join-Path $root 'std-lib/src/portable/Text.bas'),$utf8);Collector=[IO.File]::ReadAllText((Join-Path $root 'std-lib/src/portable/ManagedMemory.bas'),$utf8);Power=[IO.File]::ReadAllText((Join-Path $root 'std-lib/src/portable/BinaryFloatPower.bas'),$utf8);Domain=1;Reason=0;Expected=@(11,12,13,20,21,22,9,24,17,19,36)}
 $cases+=@(
  @{Name='public power namespace cannot replace private role';Public=$power;Text=$text;Collector=$collector;Power='';Domain=1;Reason=81},
  @{Name='public power collision is isolated';Public=$power;Text=$text;Collector=$collector;Power=$power;Domain=1;Reason=0;Expected=@(6,7,8,9,10,11,12,15,13,14,16)},
@@ -132,12 +132,12 @@ $cases+=@(
  @{Name='power byref input rejected';Public=$text;Text=$text;Collector=$collector;Power=$power.Replace('ByVal BaseBits','ByRef BaseBits');Domain=1;Reason=82},
  @{Name='power result width rejected';Public=$text;Text=$text;Collector=$collector;Power=$power.Replace('PowerBits As LongLong) As LongLong','PowerBits As LongLong) As Long');Domain=1;Reason=82},
  @{Name='private power role rejected';Public=$text;Text=$text;Collector=$collector;Power=$power.Replace('Public Function Evaluate','Private Function Evaluate');Domain=1;Reason=82},
- @{Name='missing floating formatter';Public=$text;Text=$text.Replace('FromFloating','OtherFormat');Collector=$collector;Domain=1;Reason=81},
+ @{Name='missing floating formatter';Public=$text;Text=$text.Replace('ShownFloating','OtherFormat');Collector=$collector;Domain=1;Reason=81},
  @{Name='missing floating parser';Public=$text;Text=$text.Replace('ToFloating','OtherParse');Collector=$collector;Domain=1;Reason=81},
- @{Name='formatter bitwidth must be Long';Public=$text;Text=$text.Replace('FromFloating(ByVal Bits As LongLong, ByVal BitWidth As Long)','FromFloating(ByVal Bits As LongLong, ByVal BitWidth As LongLong)');Collector=$collector;Domain=1;Reason=82},
+ @{Name='formatter bitwidth must be Long';Public=$text;Text=$text.Replace('ShownFloating(ByVal Bits As LongLong, ByVal BitWidth As Long)','ShownFloating(ByVal Bits As LongLong, ByVal BitWidth As LongLong)');Collector=$collector;Domain=1;Reason=82},
  @{Name='parser text must be String';Public=$text;Text=$text.Replace('ToFloating(ByVal Value As String','ToFloating(ByVal Value As LongLong');Collector=$collector;Domain=1;Reason=82},
  @{Name='parser result must be bit cell';Public=$text;Text=$text.Replace('ToFloating(ByVal Value As String, ByVal BitWidth As Long) As LongLong','ToFloating(ByVal Value As String, ByVal BitWidth As Long) As Long');Collector=$collector;Domain=1;Reason=82},
- @{Name='duplicate formatter source rejected by binder';Public=$text;Text=$text+"`r`nPublic Function FromFloating(ByVal Bits As LongLong, ByVal BitWidth As Long) As String`r`nExit Function`r`nEnd Function`r`n";Collector=$collector;Domain=1;Reason=-1},
+ @{Name='duplicate formatter source rejected by binder';Public=$text;Text=$text+"`r`nPublic Function ShownFloating(ByVal Bits As LongLong, ByVal BitWidth As Long) As String`r`nExit Function`r`nEnd Function`r`n";Collector=$collector;Domain=1;Reason=-1},
  @{Name='duplicate power source rejected by binder';Public=$text;Text=$text;Collector=$collector;Power=$power+"`r`nPublic Function Evaluate(ByVal BaseBits As LongLong, ByVal PowerBits As LongLong) As LongLong`r`nEvaluate = 0`r`nEnd Function`r`n";Domain=1;Reason=-1}
 )
 foreach($case in $cases){

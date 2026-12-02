@@ -228,10 +228,10 @@ A refused `Open … For Output` does not empty the file.
 
 ## Different from VB6
 
-- **A number that is not whole** is written as the language converts it to
-  text today: `2.5` and `0.25`. VB6 writes it with the system's decimal sign
-  (`2,5` and `0,25` on the probe machine) and with at most 15 digits. Large
-  and small numbers also differ (`1E+20`). This stays until "VB6 values".
+- **A number that is not whole** was written with a full stop and up to 17
+  digits when this step was built. Since the same day it is written as VB6
+  writes it, with the system's decimal sign and at most 15 digits; the record
+  is `compiler/tests/number-text/README.md`.
 - **Text is written as UTF-8.** VB6 writes the system code page. A character
   outside ASCII is one column, as in VB6, but several bytes.
 - **A file that another program has open** in a way that does not allow the
@@ -417,9 +417,10 @@ were.
 
 ## Different from VB6
 
-- **Large and small numbers in `Write #`** are written as the language
-  converts them to text today (`100000000000000000000` where VB6 writes
-  `1E+20`). This stays until "VB6 values".
+- **Large and small numbers in `Write #`** were written out in full when this
+  step was built (`100000000000000000000`). Since the same day they are
+  written as VB6 writes them (`1E+20`); the record is
+  `compiler/tests/number-text/README.md`.
 - **A `Variant` variable in `Input #`** is read as the kind of value it holds
   when the statement runs: as text when it holds nothing or text, as a number
   when it holds a number. VB6 looks at the field instead and gives the
@@ -611,9 +612,9 @@ The bytes of a value:
   holds.
 - **`Get` on a file open for `Input`** is error 54 here; this was not in a
   probe.
-- **`Single` and `Double`** go through their shortest text on the way to and
-  from the file. Every finite number comes back as it was; an infinity or a
-  value that is not a number is not checked.
+- **An infinity and a value that is not a number** in `Get` and `Put` are not
+  checked. A `Single` and a `Double` go to and from the file as their bits
+  (`FloatPrimitives.TryToBits` and `TryFromBits`).
 - **The place and the file number are worked out again** where the statement
   is turned into its parts, as for the other statements, and for `Get` the
   variable is worked out twice.

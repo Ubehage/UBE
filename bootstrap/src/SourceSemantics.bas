@@ -722,6 +722,7 @@ Private Function HostPrimitiveSignature(ByVal Role As String) As String
     Case "file.tryopenforwriting": HostPrimitiveSignature = "AVRR"
     Case "system.tryexecutablepath": HostPrimitiveSignature = "ARR"
     Case "system.trymonotonicmilliseconds": HostPrimitiveSignature = "QR"
+    Case "system.trylocalesign": HostPrimitiveSignature = "VR"
     Case "directory.trycreate": HostPrimitiveSignature = "AR"
     Case "directory.tryremove": HostPrimitiveSignature = "AR"
     Case "file.trydelete": HostPrimitiveSignature = "AR"

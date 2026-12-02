@@ -41,7 +41,7 @@ publication makes the String immutable. Raw `Text.Commit` is support-only and
 cannot be acquired through an ordinary copied or renamed declaration.
 
 The same module implements `Concat`, `CompareBinary`, `FromInteger`,
-`FromBoolean`, `ToInteger`, `ToBoolean`, `FromFloating` and `ToFloating` for the compiler's admitted
+`FromBoolean`, `ToInteger`, `ToBoolean`, `ShownFloating` and `ToFloating` for the compiler's admitted
 conversions. Numeric text follows invariant language rules, including exact
 decimal/exponent parsing and ties-to-even integer rounding. Algorithms remain
 ordinary UBE code; native roles provide storage and synchronization.

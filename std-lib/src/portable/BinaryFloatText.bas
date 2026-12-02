@@ -7,6 +7,10 @@ Private Const DoubleRoundTripDigits As Long = 17
 
 Private Const DecimalRadix As Long = 10
 
+' The most digits Visual Basic writes for a Single and for a Double.
+Private Const SingleShownDigits As Long = 7
+Private Const DoubleShownDigits As Long = 15
+
 ' A dropped digit above this rounds up; exactly this is a tie.
 Private Const RoundingTie As Long = 5
 
@@ -226,4 +230,132 @@ Public Function TryAppend(ByRef Destination() As Byte, ByRef Used As Long, ByVal
     Exit Function
 Failed:
     TryAppend = False
+End Function
+
+' Appends a finite number as Visual Basic writes it: at most 15 digits for a Double and 7 for a
+' Single, rounded with a half going away from zero, and without zeros at the end. The decimal sign
+' is always a full stop here; the caller replaces it. A number below 1 gets a zero before the sign
+' when LeadingZero is set.
+'
+' Plain digits are used when the whole part has no more digits than the most that are written, and
+' for a number below 1 when the zeros after the sign and the digits together are no more than
+' that. Otherwise the form is one digit, the sign, the other digits, E, a plus or minus and at
+' least two digits of exponent: 1.5E+20 and 1.2345E-04.
+Public Function TryAppendShown(ByRef Destination() As Byte, ByRef Used As Long, ByVal Bits As LongLong, ByVal BitWidth As Long, ByVal LeadingZero As Boolean) As Boolean
+    Dim Digits() As Byte
+    Dim Top(0 To 15) As Byte
+    Dim Scratch(0 To 47) As Byte
+    Dim Negative As Boolean
+    Dim Mantissa As LongLong
+    Dim Exponent As Long
+    Dim Kind As Long
+    Dim DigitCount As Long
+    Dim Scale As Long
+    Dim Most As Long
+    Dim Whole As Long
+    Dim Shown As Long
+    Dim Index As Long
+    Dim Source As Long
+    Dim Count As Long
+    Dim Capacity As Long
+    Dim Power As Long
+    Dim Carry As Boolean
+    On Error GoTo Failed
+    Capacity = BufferPrimitives.ByteStorageLength(Destination)
+    If Used < 0 Then TryAppendShown = FilePrimitives.SetError(ErrorNumbers.InvalidProcedureCall): Exit Function
+    If Used > Capacity Then TryAppendShown = FilePrimitives.SetError(ErrorNumbers.SubscriptOutOfRange): Exit Function
+    If Not BinaryFloatValues.TryDecode(Bits, BitWidth, Negative, Mantissa, Exponent, Kind) Then Exit Function
+    If Kind <> FloatFormats.FiniteKind Then TryAppendShown = FilePrimitives.SetError(ErrorNumbers.Overflow): Exit Function
+    If Mantissa = 0 Then
+        Scratch(0) = CharacterCodes.Digit0
+        Count = 1
+    Else
+        Most = DoubleShownDigits
+        If BitWidth = FloatFormats.SingleBitWidth Then Most = SingleShownDigits
+        If Not BufferPrimitives.TryResizeBytes(Digits, FloatFormats.DecimalExpansionBytes, False) Then Exit Function
+        If Not BinaryFloat.TryDecimalDigits(Mantissa, Exponent, Digits, DigitCount, Scale) Then Exit Function
+        ' The digits are held lowest first; Top takes the highest ones, highest first.
+        Do While Index < Most
+            Source = DigitCount - 1 - Index
+            If Source >= 0 Then Top(Index) = Digits(Source)
+            Index = Index + 1
+        Loop
+        Whole = DigitCount + Scale
+        Source = DigitCount - 1 - Most
+        If Source >= 0 Then Carry = Digits(Source) >= RoundingTie
+        Index = Most - 1
+        Do While Carry And Index >= 0
+            If Top(Index) = 9 Then
+                Top(Index) = 0
+                Index = Index - 1
+            Else
+                Top(Index) = Top(Index) + 1
+                Carry = False
+            End If
+        Loop
+        If Carry Then
+            ' Every digit was a nine: the number is a one with zeros, one place higher.
+            Top(0) = 1
+            Whole = Whole + 1
+        End If
+        Shown = Most
+        Carry = Shown > 1
+        Do While Carry
+            Carry = False
+            If Top(Shown - 1) = 0 Then
+                Shown = Shown - 1
+                Carry = Shown > 1
+            End If
+        Loop
+        If Negative Then Scratch(0) = CharacterCodes.MinusSign: Count = 1
+        If Whole > 0 And Whole <= Most Then
+            Index = 0
+            Do While Index < Whole Or Index < Shown
+                If Index = Whole Then Scratch(Count) = CharacterCodes.Period: Count = Count + 1
+                Scratch(Count) = CharacterCodes.Digit0 + Top(Index)
+                Count = Count + 1
+                Index = Index + 1
+            Loop
+        ElseIf Whole <= 0 And Shown - Whole <= Most Then
+            If LeadingZero Then Scratch(Count) = CharacterCodes.Digit0: Count = Count + 1
+            Scratch(Count) = CharacterCodes.Period
+            Count = Count + 1
+            Index = Whole
+            Do While Index < 0
+                Scratch(Count) = CharacterCodes.Digit0
+                Count = Count + 1
+                Index = Index + 1
+            Loop
+            Do While Index < Shown
+                Scratch(Count) = CharacterCodes.Digit0 + Top(Index)
+                Count = Count + 1
+                Index = Index + 1
+            Loop
+        Else
+            Index = 0
+            Do While Index < Shown
+                If Index = 1 Then Scratch(Count) = CharacterCodes.Period: Count = Count + 1
+                Scratch(Count) = CharacterCodes.Digit0 + Top(Index)
+                Count = Count + 1
+                Index = Index + 1
+            Loop
+            Scratch(Count) = CharacterCodes.UpperE
+            Count = Count + 1
+            Power = Whole - 1
+            Scratch(Count) = CharacterCodes.PlusSign
+            If Power < 0 Then Scratch(Count) = CharacterCodes.MinusSign: Power = -Power
+            Count = Count + 1
+            If Power >= 100 Then Scratch(Count) = CharacterCodes.Digit0 + Power \ 100: Count = Count + 1
+            Scratch(Count) = CharacterCodes.Digit0 + (Power \ 10) Mod 10
+            Scratch(Count + 1) = CharacterCodes.Digit0 + Power Mod 10
+            Count = Count + 2
+        End If
+    End If
+    If Count > Capacity - Used Then TryAppendShown = FilePrimitives.SetError(ErrorNumbers.SubscriptOutOfRange): Exit Function
+    If Not BufferPrimitives.CopyByteRange(Scratch, 0, Destination, Used, Count) Then Exit Function
+    Used = Used + Count
+    TryAppendShown = True
+    Exit Function
+Failed:
+    TryAppendShown = False
 End Function

@@ -1814,6 +1814,40 @@ Private Function SystemIntrospectionIR() As String
     Dim Text As String
     Text = Text & "declare dllimport i32 @GetModuleFileNameW(ptr, ptr, i32)" & vbCrLf
     Text = Text & "declare dllimport i64 @GetTickCount64()" & vbCrLf
+    Text = Text & "declare dllimport i32 @GetLocaleInfoW(i32, i32, ptr, i32)" & vbCrLf
+    Text = Text & "define i64 @ube.target.locale.sign(i32 %type) {" & vbCrLf
+    Text = Text & "entry:" & vbCrLf
+    Text = Text & "  %buffer = alloca [8 x i16], align 2" & vbCrLf
+    Text = Text & "  %count = call i32 @GetLocaleInfoW(i32 1024, i32 %type, ptr %buffer, i32 8)" & vbCrLf
+    Text = Text & "  %given = icmp sge i32 %count, 2" & vbCrLf
+    Text = Text & "  br i1 %given, label %read, label %none" & vbCrLf
+    Text = Text & "read:" & vbCrLf
+    Text = Text & "  %unit = load i16, ptr %buffer, align 2" & vbCrLf
+    Text = Text & "  %value = zext i16 %unit to i64" & vbCrLf
+    Text = Text & "  ret i64 %value" & vbCrLf
+    Text = Text & "none:" & vbCrLf
+    Text = Text & "  ret i64 0" & vbCrLf
+    Text = Text & "}" & vbCrLf
+    Text = Text & "define internal i1 @ube.system.locale.sign(ptr %ctx, i64 %which, ptr %sign) {" & vbCrLf
+    Text = Text & "entry:" & vbCrLf
+    Text = Text & "  %null = icmp eq ptr %sign, null" & vbCrLf
+    Text = Text & "  br i1 %null, label %refused, label %ask" & vbCrLf
+    Text = Text & "ask:" & vbCrLf
+    Text = Text & "  %grouping = icmp eq i64 %which, 1" & vbCrLf
+    Text = Text & "  %type = select i1 %grouping, i32 15, i32 14" & vbCrLf
+    Text = Text & "  %value = call i64 @ube.target.locale.sign(i32 %type)" & vbCrLf
+    Text = Text & "  %known = icmp ne i64 %value, 0" & vbCrLf
+    Text = Text & "  %below = icmp ult i64 %value, 55296" & vbCrLf
+    Text = Text & "  %above = icmp ugt i64 %value, 57343" & vbCrLf
+    Text = Text & "  %scalar = or i1 %below, %above" & vbCrLf
+    Text = Text & "  %usable = and i1 %known, %scalar" & vbCrLf
+    Text = Text & "  br i1 %usable, label %give, label %refused" & vbCrLf
+    Text = Text & "give:" & vbCrLf
+    Text = Text & "  store atomic i64 %value, ptr %sign monotonic, align 8" & vbCrLf
+    Text = Text & "  ret i1 true" & vbCrLf
+    Text = Text & "refused:" & vbCrLf
+    Text = Text & "  ret i1 false" & vbCrLf
+    Text = Text & "}" & vbCrLf
     Text = Text & "define i32 @ube.target.system.executable(ptr %output, i32 %capacity) {" & vbCrLf
     Text = Text & "entry:" & vbCrLf
     Text = Text & "  %length = call i32 @GetModuleFileNameW(ptr null, ptr %output, i32 %capacity)" & vbCrLf

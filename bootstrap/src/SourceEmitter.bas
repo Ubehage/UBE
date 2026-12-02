@@ -2469,6 +2469,8 @@ Private Sub EmitFileIntrinsic(ByRef Bound As BoundProject, ByRef State As Emissi
         Call AddLine(State, "  %accepted = call i1 @ube.file.move(ptr %ctx, i64 " & Arguments(0) & ", i64 " & Arguments(1) & ", i64 " & Arguments(2) & ", ptr " & Arguments(3) & ", ptr " & Arguments(4) & ")")
     Case "system.tryexecutablepath"
         Call AddLine(State, "  %accepted = call i1 @ube.system.executable(ptr %ctx, ptr " & Arguments(0) & ", ptr " & Arguments(1) & ", ptr " & Arguments(2) & ")")
+    Case "system.trylocalesign"
+        Call AddLine(State, "  %accepted = call i1 @ube.system.locale.sign(ptr %ctx, i64 " & Arguments(0) & ", ptr " & Arguments(1) & ")")
     Case "system.trymonotonicmilliseconds"
         Call AddLine(State, "  %accepted = call i1 @ube.system.clock(ptr %ctx, ptr " & Arguments(0) & ", ptr " & Arguments(1) & ")")
     Case "directory.trycreate"

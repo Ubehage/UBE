@@ -74,6 +74,9 @@ Public Const FileExchangeNumber As Long = 67
 Public Const FileMove As Long = 68
 Public Const FileExchangeNumberState As Long = 69
 Public Const FileOpenForWriting As Long = 70
+Public Const SystemLocaleSign As Long = 71
+Public Const FloatToBits As Long = 72
+Public Const FloatFromBits As Long = 73
 
 ' Reasons this module reports. The codes are DeclarationBinder's; the numbers are part of the
 ' compiler's output and tests assert them, so do not renumber them.
@@ -173,6 +176,9 @@ Private Function RoleText(ByVal Role As Long) As Long
     If Role = FileMove Then RoleText = CompilerText.PrimitiveRoleFileMove: Exit Function
     If Role = FileExchangeNumberState Then RoleText = CompilerText.PrimitiveRoleFileExchangeNumberState: Exit Function
     If Role = FileOpenForWriting Then RoleText = CompilerText.PrimitiveRoleFileOpenForWriting: Exit Function
+    If Role = SystemLocaleSign Then RoleText = CompilerText.PrimitiveRoleSystemLocaleSign: Exit Function
+    If Role = FloatToBits Then RoleText = CompilerText.PrimitiveRoleFloatToBits: Exit Function
+    If Role = FloatFromBits Then RoleText = CompilerText.PrimitiveRoleFloatFromBits: Exit Function
     If Role = TextCommit Then RoleText = CompilerText.PrimitiveRoleTextCommit: Exit Function
 End Function
 
@@ -279,7 +285,7 @@ Private Function ReadRole(ByRef B() As Byte, ByRef T() As SourceScanner.SourceTo
     Dim Text As Long
     On Error GoTo Failed
     Role = 1
-    Do While Role <= FileOpenForWriting
+    Do While Role <= FloatFromBits
         Position = 0
         Text = RoleText(Role)
         Do
@@ -337,6 +343,8 @@ Private Function ParameterCount(ByVal Role As Long) As Long
     If Role = FileIdentity Then ParameterCount = 3: Exit Function
     If Role = FileLength Then ParameterCount = 3: Exit Function
     If Role = FileExchangeNumber Or Role = FileExchangeNumberState Or Role = FileOpenForWriting Then ParameterCount = 4: Exit Function
+    If Role = SystemLocaleSign Then ParameterCount = 2: Exit Function
+    If Role = FloatToBits Or Role = FloatFromBits Then ParameterCount = 3: Exit Function
     If Role = FileMove Then ParameterCount = 5: Exit Function
     If Role = SystemExecutablePath Then ParameterCount = 3: Exit Function
     If Role = SystemMonotonicMilliseconds Then ParameterCount = 2: Exit Function
@@ -424,6 +432,23 @@ Private Function ParameterShape(ByVal Role As Long, ByVal Position As Long) As L
         If Position = 1 Then ParameterShape = 3
         If Position = 2 Then ParameterShape = 4
         If Position = 3 Then ParameterShape = 4
+        Exit Function
+    End If
+    If Role = SystemLocaleSign Then
+        ParameterShape = 3
+        If Position = 2 Then ParameterShape = 4
+        Exit Function
+    End If
+    If Role = FloatToBits Then
+        ParameterShape = 3
+        If Position = 1 Then ParameterShape = 14
+        If Position = 3 Then ParameterShape = 6
+        Exit Function
+    End If
+    If Role = FloatFromBits Then
+        ParameterShape = 3
+        If Position = 1 Then ParameterShape = 7
+        If Position = 3 Then ParameterShape = 15
         Exit Function
     End If
     If Role = FileOpenForWriting Then
@@ -553,6 +578,8 @@ Private Function MatchesParameter(ByRef N() As SourceParser.SyntaxNode, ByRef A(
     If Shape = 10 Then ExpectedType = SyntaxTokens.KwByte: ExpectedMode = SyntaxTokens.KwByref
     If Shape = 11 Then ExpectedType = SyntaxTokens.KwByte
     If Shape = 13 Then ExpectedType = SyntaxTokens.KwVariant
+    If Shape = 14 Then ExpectedType = SyntaxTokens.KwDouble
+    If Shape = 15 Then ExpectedType = SyntaxTokens.KwDouble: ExpectedMode = SyntaxTokens.KwByref
     MatchesParameter = A(Symbol - 1).TypeCode = ExpectedType And A(Symbol - 1).PassingMode = ExpectedMode
     Exit Function
 Failed:

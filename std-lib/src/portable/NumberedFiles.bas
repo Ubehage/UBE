@@ -521,7 +521,8 @@ Failed:
 End Sub
 
 ' One value of a Write # list. Text is written between quotation marks, with a quotation mark inside
-' it written twice. A number is written with a full stop and without a zero before it. True and
+' it written twice. A number is written with a full stop and without a zero before it, in the
+' digits Visual Basic gives it (Text.PlainFloating). True and
 ' False are written as #TRUE# and #FALSE#, Null as #NULL#, and a Variant that holds nothing as
 ' nothing.
 Public Sub WriteValue(ByVal Number As Integer, ByVal Value As Variant)
@@ -533,6 +534,8 @@ Public Sub WriteValue(ByVal Number As Integer, ByVal Value As Variant)
     Dim Index As Long
     Dim Used As Long
     Dim Flag As Boolean
+    Dim Amount As Double
+    Dim Whole As LongLong
     On Error GoTo Failed
     Kind = VariantPrimitives.GetTag(Value)
     If Kind = 1 Then
@@ -541,6 +544,15 @@ Public Sub WriteValue(ByVal Number As Integer, ByVal Value As Variant)
         Flag = Value
         Shown = "#FALSE#"
         If Flag Then Shown = "#TRUE#"
+    ElseIf Kind = 4 Then
+        ' A number that is not whole is written with a full stop whatever the system's sign is.
+        Amount = Value
+        Call FloatPrimitives.TryToBits(Amount, FloatFormats.SingleBitWidth, Whole)
+        Shown = Text.PlainFloating(Whole, FloatFormats.SingleBitWidth)
+    ElseIf Kind = 5 Then
+        Amount = Value
+        Call FloatPrimitives.TryToBits(Amount, FloatFormats.DoubleBitWidth, Whole)
+        Shown = Text.PlainFloating(Whole, FloatFormats.DoubleBitWidth)
     ElseIf Kind <> 0 Then
         Shown = Value
     End If
@@ -563,18 +575,6 @@ Public Sub WriteValue(ByVal Number As Integer, ByVal Value As Variant)
         Quoted(Used) = QuotationMark
         WriteBytes Number, Quoted, Used + 1
         Exit Sub
-    End If
-    If Kind >= 2 And Count >= 2 Then
-        ' The zero before the full stop is left out: .25 and -.5.
-        If Bytes(0) = 48 And Bytes(1) = 46 Then
-            If Not BufferPrimitives.CopyByteRange(Bytes, 1, Bytes, 0, Count - 1) Then Err.Raise ErrorNumbers.OutOfMemory
-            Count = Count - 1
-        ElseIf Count >= 3 Then
-            If Bytes(0) = 45 And Bytes(1) = 48 And Bytes(2) = 46 Then
-                If Not BufferPrimitives.CopyByteRange(Bytes, 2, Bytes, 1, Count - 2) Then Err.Raise ErrorNumbers.OutOfMemory
-                Count = Count - 1
-            End If
-        End If
     End If
     WriteBytes Number, Bytes, Count
     Exit Sub
@@ -1032,6 +1032,7 @@ Private Sub PutValue(ByVal Number As Long, ByVal Place As Long, ByVal Given As B
     Dim Size As Long
     Dim First As Long
     Dim Whole As LongLong
+    Dim Amount As Double
     Dim Flag As Boolean
     On Error GoTo Failed
     Kind = VariantPrimitives.GetTag(Value)
@@ -1058,11 +1059,11 @@ Private Sub PutValue(ByVal Number As Long, ByVal Place As Long, ByVal Given As B
             Flag = Value
             If Flag Then Whole = -1
         ElseIf Kind = 4 Then
-            Shown = Value
-            Whole = Text.ToFloating(Shown, FloatFormats.SingleBitWidth)
+            Amount = Value
+            Call FloatPrimitives.TryToBits(Amount, FloatFormats.SingleBitWidth, Whole)
         ElseIf Kind = 5 Then
-            Shown = Value
-            Whole = Text.ToFloating(Shown, FloatFormats.DoubleBitWidth)
+            Amount = Value
+            Call FloatPrimitives.TryToBits(Amount, FloatFormats.DoubleBitWidth, Whole)
         Else
             Whole = Value
         End If
@@ -1167,13 +1168,10 @@ Private Function GetValue(ByVal Number As Long, ByVal Place As Long, ByVal Given
         Flag = Whole <> 0
         GetValue = Flag
     ElseIf Kind = 4 Then
-        If Whole < 0 Then Whole = Whole + 4294967296&&
-        Shown = Text.FromFloating(Whole, FloatFormats.SingleBitWidth)
-        Amount = Shown
+        Call FloatPrimitives.TryFromBits(Whole, FloatFormats.SingleBitWidth, Amount)
         GetValue = Amount
     ElseIf Kind = 5 Then
-        Shown = Text.FromFloating(Whole, FloatFormats.DoubleBitWidth)
-        Amount = Shown
+        Call FloatPrimitives.TryFromBits(Whole, FloatFormats.DoubleBitWidth, Amount)
         GetValue = Amount
     Else
         GetValue = Whole

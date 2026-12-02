@@ -63,9 +63,10 @@ Before any new features are added, Claude is putting the existing work in order:
    functions with numbers, text and custom types. `GoSub`, `Return`, `On … GoTo`
    and `On … GoSub` work too. A program can read and write files by number: text
    files (`Open`, `Line Input #`, `Input #`, `Print #`, `Write #`, `Close`)
-   and binary files (`Get`, `Put`, `Seek`). That finishes the statements; the
-   values VB6 has and the compiler lacks (`Date`, `Currency`, `Variant` in
-   full) are next.
+   and binary files (`Get`, `Put`, `Seek`). That finishes the statements. The
+   values VB6 has are being brought in line next: a number already becomes
+   text as VB6 writes it, with your system's decimal sign; reading text as a
+   number, `Date`, `Currency` and `Variant` in full follow.
 
 **After that**
 

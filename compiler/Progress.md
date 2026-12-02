@@ -43,9 +43,14 @@ How to start:
    numbers and text on 2026-12-02; see "Numbers and text: what VB6 does"
    below.
 2. Split the item into steps that can each be finished, verified and pushed
-   alone, as the statements item was. The first step is the conversion of a
-   number to text, which assignment to a `String`, `&`, `Print #`, `Str` and
-   `CStr` share. The second is the conversion of text to a number.
+   alone, as the statements item was. The first step, the conversion of a
+   number to text, is done (2026-12-02; record
+   `tests/number-text/README.md`). **The second is the conversion of text to
+   a number**, which the compiler does through `Text.ToFloating`,
+   `Text.ToInteger` and `Text.ToBoolean`: the table below says what VB6 does.
+   It needs the grouping sign as well as the decimal sign;
+   `System.TryLocaleSign` gives both. Until it is done, a number written to
+   text on a machine with a comma is not read back by an assignment.
 3. The functions VB6 programs use on values (`Len`, `Mid`, `Chr`, `Asc`,
    `UBound`, `Hex`) do not exist yet or are not reachable from a
    program, and test programs have had to work around that. Decide early
@@ -78,9 +83,20 @@ to `CStr` or printed with `Print #`:
   space.
 - A whole number is its digits; `True` and `False` are those words.
 
-The compiler today writes the shortest text that reads back as the same
-number, always with a full stop: `0.30000000000000004`,
-`0.3333333333333333`, `1E14`, `1E-4`, `9007199254740992`.
+Until 2026-12-02 the compiler wrote the shortest text that reads back as the
+same number, always with a full stop: `0.30000000000000004`, `1E14`, `1E-4`.
+It now writes what is described above.
+
+What that step taught:
+- A gate that compares the text of a number must take the decimal sign from
+  the machine (`[Globalization.CultureInfo]::CurrentCulture`), and a fixture
+  that only uses such a text must accept both signs.
+- `runtime/tests/managed-text/support-roles-check.ps1` holds the symbol
+  numbers of the procedures of the real `Text.bas`; a procedure added to that
+  module moves them.
+- Library code that needs the bits of a `Single` or `Double` uses
+  `FloatPrimitives.TryToBits` and `TryFromBits`, never the text.
+- `Width` is a reserved word too.
 
 Text to a number, when it is assigned to a number variable:
 

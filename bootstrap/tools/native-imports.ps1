@@ -7,7 +7,7 @@ $encoding = New-Object Text.UTF8Encoding($false, $true)
 $runtime = [IO.File]::ReadAllText((Join-Path $root 'compiler/llvm/windows-runtime.ll'), $encoding)
 # These OS entry points belong to Kernel32; a new DLL boundary needs an explicit reviewed mapping.
 $allowed = @(
- 'VirtualAlloc','VirtualFree','CreateFileW','GetFileType','GetFileSizeEx','SetFilePointerEx','ReadFile','WriteFile','CloseHandle',
+ 'VirtualAlloc','VirtualFree','CreateFileW','GetFileType','GetFileSizeEx','SetFilePointerEx','GetLocaleInfoW','ReadFile','WriteFile','CloseHandle',
  'FlushFileBuffers','MultiByteToWideChar','GetCommandLineW','GetStdHandle','WideCharToMultiByte',
  'GetFullPathNameW','GetFinalPathNameByHandleW','CompareStringOrdinal','GetFileInformationByHandle',
  'GetModuleFileNameW','GetTickCount64','GetCurrentProcess','DuplicateHandle','CreateProcessW',

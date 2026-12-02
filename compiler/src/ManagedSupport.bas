@@ -59,7 +59,7 @@ Private Function NameText(ByVal Identity As Long) As Long
     If Identity = 6 Then NameText = CompilerText.SupportNameToBoolean: Exit Function
     If Identity = 7 Then NameText = CompilerText.SupportNameFromUtf8: Exit Function
     If Identity = 8 Then NameText = CompilerText.SupportNameCollect: Exit Function
-    If Identity = 9 Then NameText = CompilerText.SupportNameFromFloating: Exit Function
+    If Identity = 9 Then NameText = CompilerText.SupportNameShownFloating: Exit Function
     If Identity = 10 Then NameText = CompilerText.SupportNameToFloating: Exit Function
     If Identity = 11 Then NameText = CompilerText.SupportNameEvaluate: Exit Function
     If Identity = 12 Then NameText = CompilerText.SupportNameEnter: Exit Function

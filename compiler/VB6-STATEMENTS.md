@@ -221,9 +221,9 @@ Left open by the numbered-file statements (each part of
   in `Input #` and `Get`, which is read as the kind of value it holds.
 - Text is read and written as UTF-8 and must be valid UTF-8, where VB6 uses
   the system code page and lets a `String` hold any bytes.
-- A number that is not whole is printed as the language converts it to text
-  today (`0.25`, where VB6 prints `0,25` when the system's decimal sign is a
-  comma, and at most 15 digits).
+- A number that is not whole was printed with a full stop and up to 17
+  digits. Closed on 2026-12-02 by the first step of "VB6 values"
+  (`tests/number-text/README.md`).
 - `FreeFile(1)`, `Width #`, `Input$`, `Lock` and `Shared` clauses, `Access`
   on a file that is not `Binary`, `Seek` as a statement without `#`, and
   `Print` without `#`.

@@ -106,8 +106,15 @@ failures preserve unfinished destinations and successful operations preserve
 earlier Err. Division by zero records Err 11; numeric overflow/nonfinite input
 records Err 6; zero to a negative power or a negative base to a fractional power
 records Err 5; malformed numeric text, including special-value spellings,
-records Err 13. Invariant text uses the shortest round-trip representation and
-preserves negative zero as `-0`, following language-spec.md section 14.
+records Err 13. Text that is read as a number uses a full stop. A `Single` or
+a `Double` that becomes text (assigned to a `String`, joined with `&`,
+printed) is written as VB6 writes it since 2026-12-02: at most 7 and 15
+digits, the decimal sign of the user's regional settings, a zero before the
+sign of a number below 1, and the form `1E+15` and `1.5E-05` where VB6 uses
+it; a negative zero is `0`. Record:
+[`compiler/tests/number-text/README.md`](../compiler/tests/number-text/README.md).
+The library function `Text.FromFloating` still gives the shortest text that
+reads back as the same number, with a full stop.
 
 O0/O2 qualification covers exact numerical boundaries, failure/recovery,
 constants, arrays/records, argument evaluation, grouped ByRef conversions and
@@ -492,9 +499,7 @@ bytes of a file are read as UTF-8. `Open path For Output As #n` and
 values separated by semicolons, commas that go to the next zone of 14
 columns, `Spc(n)` and `Tab(n)`. A number is written with a space after it
 and, when it is not negative, a space before it; a number that is not whole
-is written as the language converts it to text today: with a full stop where
-VB6 uses the system's decimal sign, and with up to 17 digits where VB6
-writes 15.
+is written as an assignment to a `String` writes it (below).
 Using a number against what it was opened for is error 54, and a file that
 is open elsewhere in a way that does not allow the `Open` is error 55.
 `Write #n, list` writes values with commas between them, text between

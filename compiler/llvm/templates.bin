@@ -920,3 +920,32 @@ entry:
   %result = insertvalue { i1, i64 } { i1 true, i64 0 }, i64 %value, 1
   ret { i1, i64 } %result
 }
+define { i1, i64 } @ube.proc.{0}(ptr %ctx, i64 %arg.0, ptr %arg.1) {
+entry:
+  %accepted = call i1 @ube.system.locale.sign(ptr %ctx, i64 %arg.0, ptr %arg.1)
+  %value = select i1 %accepted, i64 -1, i64 0
+  %result = insertvalue { i1, i64 } { i1 true, i64 0 }, i64 %value, 1
+  ret { i1, i64 } %result
+}
+define { i1, i64 } @ube.proc.{0}(ptr %ctx, i64 %arg.0, i64 %arg.1, ptr %arg.2) {
+entry:
+  %single = icmp eq i64 %arg.1, 32
+  %wide = bitcast i64 %arg.0 to double
+  %narrow = fptrunc double %wide to float
+  %pattern = bitcast float %narrow to i32
+  %short = zext i32 %pattern to i64
+  %bits = select i1 %single, i64 %short, i64 %arg.0
+  store atomic i64 %bits, ptr %arg.2 monotonic, align 8
+  ret { i1, i64 } { i1 true, i64 -1 }
+}
+define { i1, i64 } @ube.proc.{0}(ptr %ctx, i64 %arg.0, i64 %arg.1, ptr %arg.2) {
+entry:
+  %single = icmp eq i64 %arg.1, 32
+  %pattern = trunc i64 %arg.0 to i32
+  %narrow = bitcast i32 %pattern to float
+  %wide = fpext float %narrow to double
+  %long = bitcast double %wide to i64
+  %bits = select i1 %single, i64 %long, i64 %arg.0
+  store atomic i64 %bits, ptr %arg.2 monotonic, align 8
+  ret { i1, i64 } { i1 true, i64 -1 }
+}

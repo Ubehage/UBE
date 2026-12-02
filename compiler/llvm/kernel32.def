@@ -24,6 +24,7 @@ GetFileType
 GetFinalPathNameByHandleW
 GetFullPathNameW
 GetLastError
+GetLocaleInfoW
 GetModuleFileNameW
 GetProcAddress
 GetStdHandle

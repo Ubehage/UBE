@@ -2416,6 +2416,40 @@ failed:
 }
 declare dllimport i32 @GetModuleFileNameW(ptr, ptr, i32)
 declare dllimport i64 @GetTickCount64()
+declare dllimport i32 @GetLocaleInfoW(i32, i32, ptr, i32)
+define i64 @ube.target.locale.sign(i32 %type) {
+entry:
+  %buffer = alloca [8 x i16], align 2
+  %count = call i32 @GetLocaleInfoW(i32 1024, i32 %type, ptr %buffer, i32 8)
+  %given = icmp sge i32 %count, 2
+  br i1 %given, label %read, label %none
+read:
+  %unit = load i16, ptr %buffer, align 2
+  %value = zext i16 %unit to i64
+  ret i64 %value
+none:
+  ret i64 0
+}
+define internal i1 @ube.system.locale.sign(ptr %ctx, i64 %which, ptr %sign) {
+entry:
+  %null = icmp eq ptr %sign, null
+  br i1 %null, label %refused, label %ask
+ask:
+  %grouping = icmp eq i64 %which, 1
+  %type = select i1 %grouping, i32 15, i32 14
+  %value = call i64 @ube.target.locale.sign(i32 %type)
+  %known = icmp ne i64 %value, 0
+  %below = icmp ult i64 %value, 55296
+  %above = icmp ugt i64 %value, 57343
+  %scalar = or i1 %below, %above
+  %usable = and i1 %known, %scalar
+  br i1 %usable, label %give, label %refused
+give:
+  store atomic i64 %value, ptr %sign monotonic, align 8
+  ret i1 true
+refused:
+  ret i1 false
+}
 define i32 @ube.target.system.executable(ptr %output, i32 %capacity) {
 entry:
   %length = call i32 @GetModuleFileNameW(ptr null, ptr %output, i32 %capacity)
