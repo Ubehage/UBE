@@ -435,6 +435,14 @@ Private Function FindStatementProcedure(ByRef B() As Byte, ByRef T() As SourceSc
     If Identity = SourceParser.LibraryCloseNumber Then Wanted = CompilerText.SupportNameCloseNumber
     If Identity = SourceParser.LibraryCloseAll Then Wanted = CompilerText.SupportNameCloseAll
     If Identity = SourceParser.LibraryReadLine Then Wanted = CompilerText.SupportNameReadLine
+    If Identity = SourceParser.LibraryOpenOutput Then Wanted = CompilerText.SupportNameOpenOutput
+    If Identity = SourceParser.LibraryOpenAppend Then Wanted = CompilerText.SupportNameOpenAppend
+    If Identity = SourceParser.LibraryPrintValue Then Wanted = CompilerText.SupportNamePrintValue
+    If Identity = SourceParser.LibraryPrintZone Then Wanted = CompilerText.SupportNamePrintZone
+    If Identity = SourceParser.LibraryPrintSpaces Then Wanted = CompilerText.SupportNamePrintSpaces
+    If Identity = SourceParser.LibraryPrintColumn Then Wanted = CompilerText.SupportNamePrintColumn
+    If Identity = SourceParser.LibraryPrintLineEnd Then Wanted = CompilerText.SupportNamePrintLineEnd
+    If Identity = SourceParser.LibraryPrintNothing Then Wanted = CompilerText.SupportNamePrintNothing
     Do While Index < C.ModuleCount
         If Not DeclarationBinder.ContinueBinding(Lookup) Then Exit Function
         Node = 0

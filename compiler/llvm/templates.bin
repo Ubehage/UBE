@@ -906,3 +906,17 @@ entry:
   %result = insertvalue { i1, i64 } { i1 true, i64 0 }, i64 %value, 1
   ret { i1, i64 } %result
 }
+define { i1, i64 } @ube.proc.{0}(ptr %ctx, i64 %arg.0, i64 %arg.1, i64 %arg.2, ptr %arg.3) {
+entry:
+  %accepted = call i1 @ube.file.state(ptr %ctx, i64 %arg.0, i64 %arg.1, i64 %arg.2, ptr %arg.3)
+  %value = select i1 %accepted, i64 -1, i64 0
+  %result = insertvalue { i1, i64 } { i1 true, i64 0 }, i64 %value, 1
+  ret { i1, i64 } %result
+}
+define { i1, i64 } @ube.proc.{0}(ptr %ctx, ptr %arg.0, i64 %arg.1, ptr %arg.2, ptr %arg.3) {
+entry:
+  %accepted = call i1 @ube.file.rewrite(ptr %ctx, ptr %arg.0, i64 %arg.1, ptr %arg.2, ptr %arg.3)
+  %value = select i1 %accepted, i64 -1, i64 0
+  %result = insertvalue { i1, i64 } { i1 true, i64 0 }, i64 %value, 1
+  ret { i1, i64 } %result
+}

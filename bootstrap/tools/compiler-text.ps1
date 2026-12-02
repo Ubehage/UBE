@@ -24,7 +24,7 @@ $constants = New-Object 'System.Collections.Generic.List[string]'
 $tables = New-Object 'System.Collections.Generic.List[string]'
 $names = New-Object 'System.Collections.Generic.List[string]'
 $lengthStatements = New-Object 'System.Collections.Generic.List[string]'
-$wordStatements = New-Object 'System.Collections.Generic.List[string]'
+$wordFunctions = New-Object 'System.Collections.Generic.List[string]'
 $id = 0
 $byteCount = 0
 foreach ($group in $groups) {
@@ -75,7 +75,7 @@ foreach ($group in $groups) {
         $tables.Add('End Function')
         $names.Add($name)
         $lengthStatements.Add("Length = $($text.Length)")
-        $wordStatements.Add("PackedWord = $function(Index)")
+        $wordFunctions.Add($function)
         $byteCount += $text.Length
     }
 }
@@ -96,8 +96,22 @@ function Add-Selection([System.Collections.Generic.List[string]]$Lines, [string[
 }
 $lengths = New-Object 'System.Collections.Generic.List[string]'
 $words = New-Object 'System.Collections.Generic.List[string]'
+$wordParts = New-Object 'System.Collections.Generic.List[string]'
 Add-Selection $lengths $names.ToArray() $lengthStatements.ToArray() 0 ($id - 1) '    '
-Add-Selection $words $names.ToArray() $wordStatements.ToArray() 0 ($id - 1) '    '
+# The word lookup calls one procedure for each text. It is written as several procedures of at most
+# 64 texts, because one procedure with every call has a frame too large to build unoptimized.
+$partSize = 64
+for ($first = 0; $first -lt $id; $first += $partSize) {
+    $last = [Math]::Min($first + $partSize, $id) - 1
+    $part = 'PackedWordPart' + ([int]($first / $partSize) + 1)
+    $statements = @($wordFunctions | ForEach-Object { "$part = $_(Index)" })
+    $wordParts.Add('')
+    $wordParts.Add("' Returns one word of a text among the identities $($names[$first]) to $($names[$last]).")
+    $wordParts.Add("Private Function $part(ByVal Id As Long, ByVal Index As Long) As LongLong")
+    Add-Selection $wordParts $names.ToArray() $statements $first $last '    '
+    $wordParts.Add('End Function')
+    $words.Add("    If Id <= $($names[$last]) Then PackedWord = $part(Id, Index): Exit Function")
+}
 
 $lines = @(
     'Attribute VB_Name = "CompilerText"',
@@ -115,8 +129,9 @@ $lines += @(
     '    If Id < 1 Or Id > TextCount Then Exit Function'
 )
 $lines += $lengths.ToArray()
+$lines += @('End Function')
+$lines += $wordParts.ToArray()
 $lines += @(
-    'End Function',
     '',
     "' Returns one seven-character word of a text; Id must be a known identity.",
     'Private Function PackedWord(ByVal Id As Long, ByVal Index As Long) As LongLong'

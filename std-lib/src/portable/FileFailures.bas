@@ -49,3 +49,6 @@ Public Const WriteFailed As Long = 15
 
 ' Written bytes could not be flushed to the file.
 Public Const FlushFailed As Long = 16
+
+' The file is open somewhere else in a way that does not allow this use.
+Public Const FileInUse As Long = 20

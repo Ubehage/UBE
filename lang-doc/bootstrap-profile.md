@@ -487,8 +487,17 @@ The UBE-written compiler accepts `Open path For Input As #n`, `Close` with
 or without numbers, and `Line Input #n, variable`; `EOF`, `LOF` and
 `FreeFile` are functions of UBECore. File numbers go from 1 to 512. A line
 ends at a carriage return, with the line feed after it when there is one. The
-bytes of a file are read as UTF-8. Other modes of `Open` are refused. The
-seed accepts none of these statements. Record:
+bytes of a file are read as UTF-8. `Open path For Output As #n` and
+`For Append` open a file for writing, and `Print #n, list` writes to it:
+values separated by semicolons, commas that go to the next zone of 14
+columns, `Spc(n)` and `Tab(n)`. A number is written with a space after it
+and, when it is not negative, a space before it; a number that is not whole
+is written as the language converts it to text today, with a full stop and a
+leading zero, where VB6 uses the system's decimal sign and no leading zero.
+Using a number against what it was opened for is error 54, and a file that
+is open elsewhere in a way that does not allow the `Open` is error 55. The
+modes `Binary` and `Random` are refused. The seed accepts none of these
+statements. Record:
 [`compiler/tests/numbered-files/README.md`](../compiler/tests/numbered-files/README.md).
 
 The emitter rejects lifecycle hooks, explicit

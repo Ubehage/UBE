@@ -3,8 +3,11 @@
 Two primitives of the native runtime that VB6's numbered files (`Open … As
 #1`, `Line Input #1`, `Close #1`) are built on. Added on 2026-12-01 as the
 first step of "the numbered-file statements" in `compiler/Roadmap.md`. The
-statements themselves are not built yet; the plan is in
-`compiler/Progress.md`.
+statements built on them are recorded in
+`compiler/tests/numbered-files/README.md`.
+
+Two more were added on 2026-12-02 for writing, and are described at the end:
+`TryExchangeNumberState` and `TryOpenForWriting`.
 
 Both are declared in `std-lib/src/portable/FilePrimitives.bas`.
 
@@ -99,3 +102,37 @@ Three of the failures are the ones that failed before this work
 `runtime/tests/managed-text/support-install-check.ps1`). The fourth,
 `compiler/tests/ide-context/loading-check.ps1`, fails now and then; it passed
 when run again alone against the same compiler.
+
+## Added for writing
+
+Two more primitives, added on 2026-12-02 for `Open … For Output`, `For
+Append` and `Print #`. This gate does not call them; they are checked through
+the statements by `compiler/tests/numbered-files/writing-check.ps1`.
+
+```vb
+Public Intrinsic Function TryExchangeNumberState(ByVal Number As Long, ByVal Expected As Long, ByVal Replacement As Long, ByRef Found As Long) As Boolean
+Public Intrinsic Function TryOpenForWriting(ByRef PathUtf8() As Byte, ByVal Keep As Long, ByRef Token As Long, ByRef Failure As Long) As Boolean
+```
+
+- **`TryExchangeNumberState`** exchanges a second cell of a file number,
+  exactly as `TryExchangeNumber` exchanges the token. The runtime gives the
+  cell no meaning. `NumberedFiles` keeps in it how many characters stand on
+  the line being written, which `Print #` needs for commas and `Tab`. In the
+  native text both tables go through one routine, `@ube.file.cell`.
+- **`TryOpenForWriting`** opens a file for writing and creates it when it is
+  not there. With `Keep` zero an existing file is emptied; otherwise it is
+  left as it is. The position is at the start either way. The file is opened
+  so that nothing else can open it while it is open.
+- **A file in use.** Every way of opening a file (`TryOpen`, `TryCreateNew`,
+  `TryOpenForWriting`) now reports failure `FileInUse` (20), error number 70,
+  when the operating system refuses because the file is open elsewhere in a
+  way that does not allow it. Before, that was `OpenFailed` (3), error 57.
+  On Windows it is `ERROR_SHARING_VIOLATION`, read in
+  `@ube.target.file.outcome` directly after `CreateFileW`.
+
+Built in `bootstrap/src/NativeFileRuntime.bas` (`@ube.file.state`,
+`@ube.file.rewrite`, `@ube.target.file.rewrite`, and modes 4 and 5 of
+`@ube.file.open.mode`), with the same wiring as the two above: roles 69 and
+70 in `compiler/src/PrimitiveRoles.bas`, two templates, two catalog texts,
+and two cases each in the seed's `SourceEmitter.bas` and
+`SourceSemantics.bas`.

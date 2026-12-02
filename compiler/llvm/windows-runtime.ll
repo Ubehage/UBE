@@ -736,6 +736,26 @@ entry:
   %creation = select i1 %write, i32 1, i32 3
   %sharing = select i1 %write, i32 0, i32 7
   %handle = call ptr @CreateFileW(ptr %path, i32 %access, i32 %sharing, ptr null, i32 %creation, i32 128, ptr null)
+  %answer = call ptr @ube.target.file.outcome(ptr %handle)
+  ret ptr %answer
+}
+define ptr @ube.target.file.rewrite(ptr %path, i1 %keep) {
+entry:
+  %creation = select i1 %keep, i32 4, i32 2
+  %handle = call ptr @CreateFileW(ptr %path, i32 1073741952, i32 0, ptr null, i32 %creation, i32 128, ptr null)
+  %answer = call ptr @ube.target.file.outcome(ptr %handle)
+  ret ptr %answer
+}
+define internal ptr @ube.target.file.outcome(ptr %handle) {
+entry:
+  %failed = icmp eq ptr %handle, inttoptr (i64 -1 to ptr)
+  br i1 %failed, label %why, label %done
+why:
+  %error = call i32 @GetLastError()
+  %shared = icmp eq i32 %error, 32
+  %answer = select i1 %shared, ptr inttoptr (i64 -2 to ptr), ptr %handle
+  ret ptr %answer
+done:
   ret ptr %handle
 }
 define i32 @ube.target.file.type(ptr %handle) {
@@ -1014,7 +1034,11 @@ pin:
 }
 define internal i1 @ube.file.open.mode(ptr %ctx, ptr %path, i64 %maximum, ptr %token.out, ptr %length.out, ptr %failure, i64 %mode) {
 entry:
-  %write = icmp eq i64 %mode, 2
+  %create = icmp eq i64 %mode, 2
+  %replace = icmp eq i64 %mode, 4
+  %keep = icmp eq i64 %mode, 5
+  %rewrite = or i1 %replace, %keep
+  %write = or i1 %create, %rewrite
   %directory = icmp eq i64 %mode, 3
   %size.out = alloca i64, align 8
   %alias.a = icmp eq ptr %token.out, %length.out
@@ -1132,12 +1156,26 @@ open.directory:
   call void @ube.managed.enter(ptr %ctx)
   br label %opened
 open.file:
+  br i1 %rewrite, label %open.rewrite, label %open.plain
+open.rewrite:
   call void @ube.managed.safe(ptr %ctx)
-  %file.handle = call ptr @ube.target.file.open(ptr %wide, i1 %write)
+  %rewrite.handle = call ptr @ube.target.file.rewrite(ptr %wide, i1 %keep)
+  call void @ube.managed.enter(ptr %ctx)
+  br label %opened
+open.plain:
+  call void @ube.managed.safe(ptr %ctx)
+  %file.handle = call ptr @ube.target.file.open(ptr %wide, i1 %create)
   call void @ube.managed.enter(ptr %ctx)
   br label %opened
 opened:
-  %handle = phi ptr [ %directory.handle, %open.directory ], [ %file.handle, %open.file ]
+  %handle = phi ptr [ %directory.handle, %open.directory ], [ %file.handle, %open.plain ], [ %rewrite.handle, %open.rewrite ]
+  %in.use = icmp eq ptr %handle, inttoptr (i64 -2 to ptr)
+  br i1 %in.use, label %in.use.fail, label %opened.check
+in.use.fail:
+  call void @ube.resource.forget(ptr %ctx, ptr %slot)
+  %in.use.status = call i1 @ube.file.fail(ptr %ctx, ptr %failure, i64 20, i64 70)
+  ret i1 false
+opened.check:
   %invalid.handle = icmp eq ptr %handle, inttoptr (i64 -1 to ptr)
   %null.handle = icmp eq ptr %handle, null
   %bad.handle = or i1 %invalid.handle, %null.handle
@@ -1150,7 +1188,8 @@ admit:
   %handle.ptr = getelementptr %ube.resource, ptr %slot, i32 0, i32 1
   store ptr %handle, ptr %handle.ptr
   %mode.ptr = getelementptr %ube.resource, ptr %slot, i32 0, i32 3
-  store atomic i64 %mode, ptr %mode.ptr monotonic, align 8
+  %kind.stored = select i1 %rewrite, i64 2, i64 %mode
+  store atomic i64 %kind.stored, ptr %mode.ptr monotonic, align 8
   call void @ube.managed.safe(ptr %ctx)
   %kind = call i32 @ube.target.file.type(ptr %handle)
   call void @ube.managed.enter(ptr %ctx)
@@ -2242,7 +2281,39 @@ entry:
   %ok = icmp ne i32 %status, 0
   ret i1 %ok
 }
+@ube.file.states = internal global [513 x i64] zeroinitializer, align 8
 define internal i1 @ube.file.number(ptr %ctx, i64 %number, i64 %expected, i64 %replacement, ptr %found) {
+entry:
+  %same = call i1 @ube.file.cell(ptr @ube.file.numbers, i64 %number, i64 %expected, i64 %replacement, ptr %found)
+  ret i1 %same
+}
+define internal i1 @ube.file.state(ptr %ctx, i64 %number, i64 %expected, i64 %replacement, ptr %found) {
+entry:
+  %same = call i1 @ube.file.cell(ptr @ube.file.states, i64 %number, i64 %expected, i64 %replacement, ptr %found)
+  ret i1 %same
+}
+define internal i1 @ube.file.rewrite(ptr %ctx, ptr %path, i64 %keep, ptr %token.out, ptr %failure) {
+entry:
+  %descriptor.path = alloca { i64, i64, ptr, ptr }, align 8
+  %length = alloca i64, align 8
+  %alias.0 = call i1 @ube.array.descriptor.overlaps(ptr %path, ptr %token.out)
+  %alias.1 = call i1 @ube.array.descriptor.overlaps(ptr %path, ptr %failure)
+  %aliases = or i1 %alias.0, %alias.1
+  br i1 %aliases, label %alias.fail, label %pin
+alias.fail:
+  %rejected = call i1 @ube.file.aliasfail(ptr %ctx)
+  ret i1 false
+pin:
+  %snapshot.path = call { i64, i64, ptr, ptr } @ube.array.snapshot(ptr %ctx, ptr %path)
+  store { i64, i64, ptr, ptr } %snapshot.path, ptr %descriptor.path
+  %pin.path = extractvalue { i64, i64, ptr, ptr } %snapshot.path, 3
+  %kept = icmp ne i64 %keep, 0
+  %mode = select i1 %kept, i64 5, i64 4
+  %accepted = call i1 @ube.file.open.mode(ptr %ctx, ptr %descriptor.path, i64 0, ptr %token.out, ptr %length, ptr %failure, i64 %mode)
+  call void @ube.block.drop(ptr %ctx, ptr %pin.path)
+  ret i1 %accepted
+}
+define internal i1 @ube.file.cell(ptr %table, i64 %number, i64 %expected, i64 %replacement, ptr %found) {
 entry:
   %null = icmp eq ptr %found, null
   %low = icmp slt i64 %number, 1
@@ -2253,7 +2324,7 @@ entry:
 refused:
   ret i1 false
 exchange:
-  %cell = getelementptr [513 x i64], ptr @ube.file.numbers, i64 0, i64 %number
+  %cell = getelementptr [513 x i64], ptr %table, i64 0, i64 %number
   %pair = cmpxchg ptr %cell, i64 %expected, i64 %replacement seq_cst seq_cst
   %old = extractvalue { i64, i1 } %pair, 0
   %same = extractvalue { i64, i1 } %pair, 1

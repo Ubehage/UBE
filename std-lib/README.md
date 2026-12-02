@@ -144,7 +144,8 @@ The contracts are [FILE-BYTES-CONTRACT.md](FILE-BYTES-CONTRACT.md) and
 [FILE-OUTPUT-CONTRACT.md](FILE-OUTPUT-CONTRACT.md). Byte packing is explicit
 and measured; no zero-copy claim is made for this bootstrap representation.
 
-`NumberedFiles` is what the statements `Open`, `Close` and `Line Input #` call,
+`NumberedFiles` is what the statements `Open`, `Close`, `Line Input #` and
+`Print #` call,
 with the functions `EOF`, `LOF` and `FreeFile`; the record is
 [compiler/tests/numbered-files/README.md](../compiler/tests/numbered-files/README.md).
 

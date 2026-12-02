@@ -31,6 +31,9 @@ Public Const BadFileNameOrNumber As Long = 52
 ' The file does not exist.
 Public Const FileNotFound As Long = 53
 
+' A file is used in a way that what it was opened for does not allow.
+Public Const BadFileMode As Long = 54
+
 ' The file number is already open.
 Public Const FileAlreadyOpen As Long = 55
 

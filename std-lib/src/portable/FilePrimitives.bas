@@ -64,6 +64,20 @@ Public Intrinsic Function TryMove(ByVal Token As Long, ByVal Offset As Long, ByV
 Attribute TryMove.UBE_Primitive = "File.TryMove"
 End Function
 
+' Exchanges the state cell of a file number from 1 to 512, as TryExchangeNumber exchanges its token.
+' The cell is one value that the library keeps for the number while it is open; zero when never set.
+Public Intrinsic Function TryExchangeNumberState(ByVal Number As Long, ByVal Expected As Long, ByVal Replacement As Long, ByRef Found As Long) As Boolean
+Attribute TryExchangeNumberState.UBE_Primitive = "File.TryExchangeNumberState"
+End Function
+
+' Opens a file for writing and creates it when it does not exist. An existing file is emptied when
+' Keep is zero and left as it is otherwise; the position is at the start either way. A file that is
+' open anywhere else is refused with FileFailures.FileInUse, as TryOpen and TryCreateNew refuse a
+' file that is open in a way that does not allow them.
+Public Intrinsic Function TryOpenForWriting(ByRef PathUtf8() As Byte, ByVal Keep As Long, ByRef Token As Long, ByRef Failure As Long) As Boolean
+Attribute TryOpenForWriting.UBE_Primitive = "File.TryOpenForWriting"
+End Function
+
 ' Deletes one named file, reporting confirmed absence distinctly from other refusal.
 Public Intrinsic Function TryDelete(ByRef PathUtf8() As Byte, ByRef Failure As Long) As Boolean
 Attribute TryDelete.UBE_Primitive = "File.TryDelete"

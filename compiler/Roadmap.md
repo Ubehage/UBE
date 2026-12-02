@@ -169,9 +169,10 @@ where they disagree with this section.
 - [ ] **The VB6 statements still missing**: `Select Case`, `With`, `Property`
   procedures, `Enum`, `Optional` and `ParamArray`, `ReDim` and `Erase` as
   statements, `Declare` with `ByVal` at the call site, `GoSub`/`Return`,
-  `On … GoTo`, the numbered-file statements (reading done 2026-12-02,
-  [tests/numbered-files/README.md](tests/numbered-files/README.md); writing
-  and binary files remain). Done so far: `Select Case`
+  `On … GoTo`, the numbered-file statements (reading, and writing with
+  `Print #`, done 2026-12-02,
+  [tests/numbered-files/README.md](tests/numbered-files/README.md);
+  `Write #`, `Input #` and binary files remain). Done so far: `Select Case`
   (2026-12-01, [tests/select-case/README.md](tests/select-case/README.md)),
   `With` on an object of a known class (2026-12-01,
   [tests/with/README.md](tests/with/README.md)), `Enum` in a standard module

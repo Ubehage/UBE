@@ -224,6 +224,26 @@ Private Function FileTargetsAndRegistryIR() As String
     Text = Text & "  %creation = select i1 %write, i32 1, i32 3" & vbCrLf
     Text = Text & "  %sharing = select i1 %write, i32 0, i32 7" & vbCrLf
     Text = Text & "  %handle = call ptr @CreateFileW(ptr %path, i32 %access, i32 %sharing, ptr null, i32 %creation, i32 128, ptr null)" & vbCrLf
+    Text = Text & "  %answer = call ptr @ube.target.file.outcome(ptr %handle)" & vbCrLf
+    Text = Text & "  ret ptr %answer" & vbCrLf
+    Text = Text & "}" & vbCrLf
+    Text = Text & "define ptr @ube.target.file.rewrite(ptr %path, i1 %keep) {" & vbCrLf
+    Text = Text & "entry:" & vbCrLf
+    Text = Text & "  %creation = select i1 %keep, i32 4, i32 2" & vbCrLf
+    Text = Text & "  %handle = call ptr @CreateFileW(ptr %path, i32 1073741952, i32 0, ptr null, i32 %creation, i32 128, ptr null)" & vbCrLf
+    Text = Text & "  %answer = call ptr @ube.target.file.outcome(ptr %handle)" & vbCrLf
+    Text = Text & "  ret ptr %answer" & vbCrLf
+    Text = Text & "}" & vbCrLf
+    Text = Text & "define internal ptr @ube.target.file.outcome(ptr %handle) {" & vbCrLf
+    Text = Text & "entry:" & vbCrLf
+    Text = Text & "  %failed = icmp eq ptr %handle, inttoptr (i64 -1 to ptr)" & vbCrLf
+    Text = Text & "  br i1 %failed, label %why, label %done" & vbCrLf
+    Text = Text & "why:" & vbCrLf
+    Text = Text & "  %error = call i32 @GetLastError()" & vbCrLf
+    Text = Text & "  %shared = icmp eq i32 %error, 32" & vbCrLf
+    Text = Text & "  %answer = select i1 %shared, ptr inttoptr (i64 -2 to ptr), ptr %handle" & vbCrLf
+    Text = Text & "  ret ptr %answer" & vbCrLf
+    Text = Text & "done:" & vbCrLf
     Text = Text & "  ret ptr %handle" & vbCrLf
     Text = Text & "}" & vbCrLf
     Text = Text & "define i32 @ube.target.file.type(ptr %handle) {" & vbCrLf
@@ -508,7 +528,11 @@ Private Function FileAcquisitionIR() As String
     Text = Text & "}" & vbCrLf
     Text = Text & "define internal i1 @ube.file.open.mode(ptr %ctx, ptr %path, i64 %maximum, ptr %token.out, ptr %length.out, ptr %failure, i64 %mode) {" & vbCrLf
     Text = Text & "entry:" & vbCrLf
-    Text = Text & "  %write = icmp eq i64 %mode, 2" & vbCrLf
+    Text = Text & "  %create = icmp eq i64 %mode, 2" & vbCrLf
+    Text = Text & "  %replace = icmp eq i64 %mode, 4" & vbCrLf
+    Text = Text & "  %keep = icmp eq i64 %mode, 5" & vbCrLf
+    Text = Text & "  %rewrite = or i1 %replace, %keep" & vbCrLf
+    Text = Text & "  %write = or i1 %create, %rewrite" & vbCrLf
     Text = Text & "  %directory = icmp eq i64 %mode, 3" & vbCrLf
     Text = Text & "  %size.out = alloca i64, align 8" & vbCrLf
     Text = Text & "  %alias.a = icmp eq ptr %token.out, %length.out" & vbCrLf
@@ -626,12 +650,26 @@ Private Function FileAcquisitionIR() As String
     Text = Text & "  call void @ube.managed.enter(ptr %ctx)" & vbCrLf
     Text = Text & "  br label %opened" & vbCrLf
     Text = Text & "open.file:" & vbCrLf
+    Text = Text & "  br i1 %rewrite, label %open.rewrite, label %open.plain" & vbCrLf
+    Text = Text & "open.rewrite:" & vbCrLf
     Text = Text & "  call void @ube.managed.safe(ptr %ctx)" & vbCrLf
-    Text = Text & "  %file.handle = call ptr @ube.target.file.open(ptr %wide, i1 %write)" & vbCrLf
+    Text = Text & "  %rewrite.handle = call ptr @ube.target.file.rewrite(ptr %wide, i1 %keep)" & vbCrLf
+    Text = Text & "  call void @ube.managed.enter(ptr %ctx)" & vbCrLf
+    Text = Text & "  br label %opened" & vbCrLf
+    Text = Text & "open.plain:" & vbCrLf
+    Text = Text & "  call void @ube.managed.safe(ptr %ctx)" & vbCrLf
+    Text = Text & "  %file.handle = call ptr @ube.target.file.open(ptr %wide, i1 %create)" & vbCrLf
     Text = Text & "  call void @ube.managed.enter(ptr %ctx)" & vbCrLf
     Text = Text & "  br label %opened" & vbCrLf
     Text = Text & "opened:" & vbCrLf
-    Text = Text & "  %handle = phi ptr [ %directory.handle, %open.directory ], [ %file.handle, %open.file ]" & vbCrLf
+    Text = Text & "  %handle = phi ptr [ %directory.handle, %open.directory ], [ %file.handle, %open.plain ], [ %rewrite.handle, %open.rewrite ]" & vbCrLf
+    Text = Text & "  %in.use = icmp eq ptr %handle, inttoptr (i64 -2 to ptr)" & vbCrLf
+    Text = Text & "  br i1 %in.use, label %in.use.fail, label %opened.check" & vbCrLf
+    Text = Text & "in.use.fail:" & vbCrLf
+    Text = Text & "  call void @ube.resource.forget(ptr %ctx, ptr %slot)" & vbCrLf
+    Text = Text & "  %in.use.status = call i1 @ube.file.fail(ptr %ctx, ptr %failure, i64 20, i64 70)" & vbCrLf
+    Text = Text & "  ret i1 false" & vbCrLf
+    Text = Text & "opened.check:" & vbCrLf
     Text = Text & "  %invalid.handle = icmp eq ptr %handle, inttoptr (i64 -1 to ptr)" & vbCrLf
     Text = Text & "  %null.handle = icmp eq ptr %handle, null" & vbCrLf
     Text = Text & "  %bad.handle = or i1 %invalid.handle, %null.handle" & vbCrLf
@@ -644,7 +682,8 @@ Private Function FileAcquisitionIR() As String
     Text = Text & "  %handle.ptr = getelementptr %ube.resource, ptr %slot, i32 0, i32 1" & vbCrLf
     Text = Text & "  store ptr %handle, ptr %handle.ptr" & vbCrLf
     Text = Text & "  %mode.ptr = getelementptr %ube.resource, ptr %slot, i32 0, i32 3" & vbCrLf
-    Text = Text & "  store atomic i64 %mode, ptr %mode.ptr monotonic, align 8" & vbCrLf
+    Text = Text & "  %kind.stored = select i1 %rewrite, i64 2, i64 %mode" & vbCrLf
+    Text = Text & "  store atomic i64 %kind.stored, ptr %mode.ptr monotonic, align 8" & vbCrLf
     Text = Text & "  call void @ube.managed.safe(ptr %ctx)" & vbCrLf
     Text = Text & "  %kind = call i32 @ube.target.file.type(ptr %handle)" & vbCrLf
     Text = Text & "  call void @ube.managed.enter(ptr %ctx)" & vbCrLf
@@ -2109,7 +2148,8 @@ Private Function NamespaceOperationsIR() As String
     NamespaceOperationsIR = Text
 End Function
 
-' Keeps the table that binds a file number to a file token, and moves the position of an open file.
+' Keeps the table that binds a file number to a file token and the table of one state cell for each
+' number, opens a file for writing whether it exists or not, and moves the position of an open file.
 ' A number holds a token or zero; it changes only by an atomic exchange, so two threads cannot both take it.
 Private Function FileNumbersAndPositionIR() As String
     Dim Text As String
@@ -2121,7 +2161,39 @@ Private Function FileNumbersAndPositionIR() As String
     Text = Text & "  %ok = icmp ne i32 %status, 0" & vbCrLf
     Text = Text & "  ret i1 %ok" & vbCrLf
     Text = Text & "}" & vbCrLf
+    Text = Text & "@ube.file.states = internal global [513 x i64] zeroinitializer, align 8" & vbCrLf
     Text = Text & "define internal i1 @ube.file.number(ptr %ctx, i64 %number, i64 %expected, i64 %replacement, ptr %found) {" & vbCrLf
+    Text = Text & "entry:" & vbCrLf
+    Text = Text & "  %same = call i1 @ube.file.cell(ptr @ube.file.numbers, i64 %number, i64 %expected, i64 %replacement, ptr %found)" & vbCrLf
+    Text = Text & "  ret i1 %same" & vbCrLf
+    Text = Text & "}" & vbCrLf
+    Text = Text & "define internal i1 @ube.file.state(ptr %ctx, i64 %number, i64 %expected, i64 %replacement, ptr %found) {" & vbCrLf
+    Text = Text & "entry:" & vbCrLf
+    Text = Text & "  %same = call i1 @ube.file.cell(ptr @ube.file.states, i64 %number, i64 %expected, i64 %replacement, ptr %found)" & vbCrLf
+    Text = Text & "  ret i1 %same" & vbCrLf
+    Text = Text & "}" & vbCrLf
+    Text = Text & "define internal i1 @ube.file.rewrite(ptr %ctx, ptr %path, i64 %keep, ptr %token.out, ptr %failure) {" & vbCrLf
+    Text = Text & "entry:" & vbCrLf
+    Text = Text & "  %descriptor.path = alloca { i64, i64, ptr, ptr }, align 8" & vbCrLf
+    Text = Text & "  %length = alloca i64, align 8" & vbCrLf
+    Text = Text & "  %alias.0 = call i1 @ube.array.descriptor.overlaps(ptr %path, ptr %token.out)" & vbCrLf
+    Text = Text & "  %alias.1 = call i1 @ube.array.descriptor.overlaps(ptr %path, ptr %failure)" & vbCrLf
+    Text = Text & "  %aliases = or i1 %alias.0, %alias.1" & vbCrLf
+    Text = Text & "  br i1 %aliases, label %alias.fail, label %pin" & vbCrLf
+    Text = Text & "alias.fail:" & vbCrLf
+    Text = Text & "  %rejected = call i1 @ube.file.aliasfail(ptr %ctx)" & vbCrLf
+    Text = Text & "  ret i1 false" & vbCrLf
+    Text = Text & "pin:" & vbCrLf
+    Text = Text & "  %snapshot.path = call { i64, i64, ptr, ptr } @ube.array.snapshot(ptr %ctx, ptr %path)" & vbCrLf
+    Text = Text & "  store { i64, i64, ptr, ptr } %snapshot.path, ptr %descriptor.path" & vbCrLf
+    Text = Text & "  %pin.path = extractvalue { i64, i64, ptr, ptr } %snapshot.path, 3" & vbCrLf
+    Text = Text & "  %kept = icmp ne i64 %keep, 0" & vbCrLf
+    Text = Text & "  %mode = select i1 %kept, i64 5, i64 4" & vbCrLf
+    Text = Text & "  %accepted = call i1 @ube.file.open.mode(ptr %ctx, ptr %descriptor.path, i64 0, ptr %token.out, ptr %length, ptr %failure, i64 %mode)" & vbCrLf
+    Text = Text & "  call void @ube.block.drop(ptr %ctx, ptr %pin.path)" & vbCrLf
+    Text = Text & "  ret i1 %accepted" & vbCrLf
+    Text = Text & "}" & vbCrLf
+    Text = Text & "define internal i1 @ube.file.cell(ptr %table, i64 %number, i64 %expected, i64 %replacement, ptr %found) {" & vbCrLf
     Text = Text & "entry:" & vbCrLf
     Text = Text & "  %null = icmp eq ptr %found, null" & vbCrLf
     Text = Text & "  %low = icmp slt i64 %number, 1" & vbCrLf
@@ -2132,7 +2204,7 @@ Private Function FileNumbersAndPositionIR() As String
     Text = Text & "refused:" & vbCrLf
     Text = Text & "  ret i1 false" & vbCrLf
     Text = Text & "exchange:" & vbCrLf
-    Text = Text & "  %cell = getelementptr [513 x i64], ptr @ube.file.numbers, i64 0, i64 %number" & vbCrLf
+    Text = Text & "  %cell = getelementptr [513 x i64], ptr %table, i64 0, i64 %number" & vbCrLf
     Text = Text & "  %pair = cmpxchg ptr %cell, i64 %expected, i64 %replacement seq_cst seq_cst" & vbCrLf
     Text = Text & "  %old = extractvalue { i64, i1 } %pair, 0" & vbCrLf
     Text = Text & "  %same = extractvalue { i64, i1 } %pair, 1" & vbCrLf

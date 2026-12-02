@@ -72,6 +72,7 @@ invalid alias must not overwrite a live token while trying to report failure.
 | 13 | Owner busy | 5 |
 | 15 | Write failure | 57 |
 | 16 | Flush failure | 57 |
+| 20 | The file is in use elsewhere | 70 |
 
 Error.Set records a positive error number and returns False without language
 control transfer. A nonpositive number records Err 5. This lets ordinary UBE

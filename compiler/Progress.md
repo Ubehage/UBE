@@ -45,7 +45,7 @@ statements. Take one statement at a time, each with its own gate and commit.
 | `Declare` with `ByVal` at the call site | Done 2026-12-01 for numbers, text (`ByVal … As String`), a `Type` of numbers, `As Any` and `ByVal` at the call site; record `tests/declare/README.md` |
 | `GoSub`/`Return` | Done 2026-12-01; record `tests/gosub/README.md` |
 | `On … GoTo` and `On … GoSub` | Done 2026-12-01; record `tests/on-goto/README.md` |
-| The numbered-file statements | Reading done 2026-12-02 (`Open … For Input`, `Close`, `Line Input #`, `EOF`, `LOF`, `FreeFile`); record `tests/numbered-files/README.md`. Writing is next (step 3 below) |
+| The numbered-file statements | Reading done 2026-12-02 (`Open … For Input`, `Close`, `Line Input #`, `EOF`, `LOF`, `FreeFile`) and writing done 2026-12-02 (`Open … For Output`, `For Append`, `Print #`); record `tests/numbered-files/README.md`. `Write #` and `Input #` are next (step 4 below) |
 
 Left open by `GoSub`: one call of a procedure holds at most 126 `GoSub`s that
 have not returned (the next is error 28); VB6 held 100,000 in the probe. The
@@ -134,10 +134,30 @@ Steps, each with its own gate, record and commit:
    `ErrorNumbers.bas` and `FilePrimitives.bas` are. A library procedure that
    calls one that can fail needs `On Error GoTo` and `Err.Raise Err.Number`
    to pass the error on: a procedure without a handler skips the failed
-   statement. Every mode opens for reading only so far, so the library keeps
-   no mode for a number; step 3 needs one (a second table in the runtime, or
-   bits of the cell).
-3. `Open … For Output` and `For Append`, and `Print #`.
+   statement.
+3. `Open … For Output` and `For Append`, and `Print #`. Built on 2026-12-02;
+   record in the second part of `tests/numbered-files/README.md`, gate
+   `tests/numbered-files/writing-check.ps1`. What the next steps can use:
+   - A statement with a list is one call for each part
+     (`SourceParser.ParsePrint`); the file number's tokens are parsed again
+     for each call. `Write #` and `Input #` can be built the same way.
+   - A value of any kind is passed to the library as `ByVal … As Variant`;
+     `VariantPrimitives.GetTag` gives its kind (the `VarType` numbers).
+   - Words that are not reserved (`Output`, `Append`, `Spc`, `Tab`) are
+     compared by spelling with `WordIs` and a text of the group `FileWord`
+     in `compiler/text/catalog.json`. `Binary` and `Random` go there too.
+   - The library keeps no mode for a number: the runtime refuses a read of a
+     file opened for writing, and the reverse, with
+     `FileFailures.InvalidToken`, which becomes error 54. `Binary` and
+     `Random` need a file open for both, which the runtime does not have yet
+     (a new mode of `@ube.file.open.mode` and of the kind checks in
+     `bootstrap/src/NativeFileRuntime.bas`).
+   - Each number has one state cell
+     (`FilePrimitives.TryExchangeNumberState`). It holds the column of the
+     line being written. A `Random` file's record length can share it, since
+     such a file has no column.
+   - `FilePrimitives.TryOpenForWriting` opens with no sharing; a file in use
+     is `FileFailures.FileInUse` from every open primitive.
 4. `Write #` and `Input #`.
 5. `Open … For Binary` and `For Random`, `Get`, `Put`, `Seek`, `Loc`.
 
@@ -262,7 +282,11 @@ Things the previous items taught, needed for this one:
   `NativeExpressions.EmitCall` are close to that limit; put new work in a procedure of its own. The ordinary
   build is optimized and does not notice. Check with
   `compiler/tests/emission-cancellation/check.ps1`, which builds the
-  compiler's source unoptimized, before the long run over every gate.
+  compiler's source unoptimized, before the long run over every gate. Run
+  `compiler/tests/scanner-cancellation/inner-check.ps1` too: it builds a few
+  modules with other procedure numbers and caught the generated lookup of
+  `CompilerText.bas`, which `bootstrap/tools/compiler-text.ps1` now writes
+  as parts of 64 texts.
 - A test program is held to the same limit: a large `Main` fails to link
   unoptimized with `__chkstk`. Split it into functions.
 - `On Error Resume Next` and `On Error GoTo 0` do not clear `Err` yet; a test
