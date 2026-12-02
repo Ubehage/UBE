@@ -62,6 +62,12 @@
       {"name":"Begin","text":"begin"},
       {"name":"VbName","text":"vb_name"}
   ]},
+  {"group":"FileWord","texts":[
+      {"name":"Output","text":"output"},
+      {"name":"Append","text":"append"},
+      {"name":"Spc","text":"spc"},
+      {"name":"Tab","text":"tab"}
+  ]},
   {"group":"SupportName","texts":[
       {"name":"Concat","text":"concat"},
       {"name":"CompareBinary","text":"comparebinary"},
@@ -85,7 +91,18 @@
       {"name":"OpenInput","text":"openinput"},
       {"name":"CloseNumber","text":"closenumber"},
       {"name":"CloseAll","text":"closeall"},
-      {"name":"ReadLine","text":"readline"}
+      {"name":"ReadLine","text":"readline"},
+      {"name":"OpenOutput","text":"openoutput"},
+      {"name":"OpenAppend","text":"openappend"},
+      {"name":"PrintValue","text":"printvalue"},
+      {"name":"PrintZone","text":"printzone"},
+      {"name":"PrintSpaces","text":"printspaces"},
+      {"name":"PrintColumn","text":"printcolumn"},
+      {"name":"PrintLineEnd","text":"printlineend"},
+      {"name":"PrintNothing","text":"printnothing"},
+      {"name":"WriteValue","text":"writevalue"},
+      {"name":"WriteComma","text":"writecomma"},
+      {"name":"InputValue","text":"inputvalue"}
   ]},
   {"group":"PrimitiveRole","texts":[
       {"name":"ArrayLength","text":"array.length"},
@@ -113,6 +130,8 @@
       {"name":"FileLength","text":"file.trylength"},
       {"name":"FileExchangeNumber","text":"file.tryexchangenumber"},
       {"name":"FileMove","text":"file.trymove"},
+      {"name":"FileExchangeNumberState","text":"file.tryexchangenumberstate"},
+      {"name":"FileOpenForWriting","text":"file.tryopenforwriting"},
       {"name":"SystemExecutablePath","text":"system.tryexecutablepath"},
       {"name":"SystemMonotonicMilliseconds","text":"system.trymonotonicmilliseconds"},
       {"name":"DirectoryCreate","text":"directory.trycreate"},

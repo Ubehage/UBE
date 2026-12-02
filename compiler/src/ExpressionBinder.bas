@@ -423,7 +423,7 @@ Failed:
     Err.Raise Err.Number
 End Function
 
-' Finds the public procedure of the library module NumberedFiles that a file statement calls, by
+' Finds the public Sub or Function of the library module NumberedFiles that a file statement calls, by
 ' the identity the parser kept in the statement's CallNode. Zero when the library has none.
 Private Function FindStatementProcedure(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef C As ProjectSyntax.ProjectCounts, ByRef A() As DeclarationBinder.BoundSymbol, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef Lookup As DeclarationBinder.BindingState, ByVal Identity As Long) As Long
     Dim Wanted As Long
@@ -443,6 +443,9 @@ Private Function FindStatementProcedure(ByRef B() As Byte, ByRef T() As SourceSc
     If Identity = SourceParser.LibraryPrintColumn Then Wanted = CompilerText.SupportNamePrintColumn
     If Identity = SourceParser.LibraryPrintLineEnd Then Wanted = CompilerText.SupportNamePrintLineEnd
     If Identity = SourceParser.LibraryPrintNothing Then Wanted = CompilerText.SupportNamePrintNothing
+    If Identity = SourceParser.LibraryWriteValue Then Wanted = CompilerText.SupportNameWriteValue
+    If Identity = SourceParser.LibraryWriteComma Then Wanted = CompilerText.SupportNameWriteComma
+    If Identity = SourceParser.LibraryInputValue Then Wanted = CompilerText.SupportNameInputValue
     Do While Index < C.ModuleCount
         If Not DeclarationBinder.ContinueBinding(Lookup) Then Exit Function
         Node = 0
@@ -451,7 +454,7 @@ Private Function FindStatementProcedure(ByRef B() As Byte, ByRef T() As SourceSc
         End If
         Do While Node <> 0
             If Not DeclarationBinder.ContinueBinding(Lookup) Then Exit Function
-            If N(Node - 1).Kind = SourceParser.SubNode Then
+            If N(Node - 1).Kind = SourceParser.SubNode Or N(Node - 1).Kind = SourceParser.FunctionNode Then
                 If TokenSpells(B, T, C.TokenCount, N(Node - 1).NameToken, Wanted) Then
                     Found = DeclarationBinder.FindSymbol(B, T, C.TokenCount, A, H, L, Lookup, U(Index), DeclarationBinder.ValueRegion, N(Node - 1).NameToken, 2)
                     If Found <> 0 Then

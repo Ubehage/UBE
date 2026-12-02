@@ -157,6 +157,9 @@ Public Const LibraryPrintSpaces As Long = 9
 Public Const LibraryPrintColumn As Long = 10
 Public Const LibraryPrintLineEnd As Long = 11
 Public Const LibraryPrintNothing As Long = 12
+Public Const LibraryWriteValue As Long = 13
+Public Const LibraryWriteComma As Long = 14
+Public Const LibraryInputValue As Long = 15
 
 ' Code: a size or nesting limit was exceeded.
 Private Const SyntaxLimit As Long = 4
@@ -1377,23 +1380,16 @@ Failed:
     Err.Raise Err.Number
 End Function
 
-' Parses Print #number, list after the word Print. Each part of the list is one call of a library
-' procedure, and each call is given the file number, which is parsed again for it from the same
-' tokens. The line end is a call too, left out when the list ends with a semicolon or a comma. All
-' calls but the last are added to Parent, and the result is the last.
-Private Function ParsePrint(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Parent As Long, ByVal Start As Long) As Long
-    Dim NumberAt As Long
-    Dim PartAt As Long
+' Moves past the # and the file number of a statement with a list, and past the comma after it. The
+' number ends at the first comma outside parentheses. NumberAt receives where the number starts, so
+' that it can be parsed for each call the statement becomes. The comma is required, also when
+' nothing follows it; a missing number is left to be reported where the number is parsed.
+Private Function SkipFileNumber(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByRef NumberAt As Long) As Boolean
     Dim Depth As Long
     Dim Code As Long
-    Dim Part As Long
-    Dim Node As Long
-    Dim Value As Long
-    Dim EndsLine As Boolean
     On Error GoTo Failed
     If Not Expect(B, T, S, D, SyntaxTokens.SymHash) Then Exit Function
     NumberAt = S.Position
-    ' The number ends at the first comma outside parentheses.
     Do While Not StatementEnd(B, T, S)
         If Not Checkpoint(T, S, D) Then Exit Function
         Code = CodeAt(B, T, S, 0)
@@ -1402,22 +1398,101 @@ Private Function ParsePrint(ByRef B() As Byte, ByRef T() As SourceScanner.Source
         If Code = SyntaxTokens.SymClose Then Depth = Depth - 1
         S.Position = S.Position + 1
     Loop
-    ' The comma is required, also when nothing follows it. A missing number is reported where the
-    ' number is parsed.
     If S.Position <> NumberAt Then
         If Not Expect(B, T, S, D, SyntaxTokens.SymComma) Then Exit Function
     End If
+    SkipFileNumber = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Parses Input #number, variable, variable after the word Input. Each variable becomes the
+' assignment variable = InputValue(number, variable): the library function sees what kind of
+' variable it is given, reads one field the way that kind is read, and the assignment converts the
+' result. The number and the variable are parsed again from the same tokens for the call. All
+' assignments but the last are added to Parent, and the result is the last.
+Private Function ParseInput(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Parent As Long, ByVal Start As Long) As Long
+    Dim NumberAt As Long
+    Dim VariableAt As Long
+    Dim After As Long
+    Dim Node As Long
+    Dim Target As Long
+    Dim Asked As Long
+    On Error GoTo Failed
+    If Not SkipFileNumber(B, T, S, D, NumberAt) Then Exit Function
+    Do
+        If Not Checkpoint(T, S, D) Then Exit Function
+        If Node <> 0 Then AddChild N, Parent, Node
+        VariableAt = S.Position
+        Node = NewNode(T, N, S, D, AssignmentNode, VariableAt)
+        If Node = 0 Then Exit Function
+        Target = ParsePostfix(B, T, N, S, D)
+        If Target = 0 Then Exit Function
+        AddChild N, Node, Target
+        After = S.Position
+        Asked = NewLibraryCall(T, N, S, D, LibraryInputValue, VariableAt, Start)
+        If Asked = 0 Then Exit Function
+        ' The call is an expression, not a statement.
+        N(Asked - 1).Value = 0
+        S.Position = NumberAt
+        If Not ParseFileNumber(B, T, N, S, D, Asked) Then Exit Function
+        S.Position = VariableAt
+        Target = ParsePostfix(B, T, N, S, D)
+        If Target = 0 Then Exit Function
+        AddChild N, Asked, Target
+        S.Position = After
+        FinishNode T, N, S, Asked
+        AddChild N, Node, Asked
+        FinishNode T, N, S, Node
+        If CodeAt(B, T, S, 0) <> SyntaxTokens.SymComma Then Exit Do
+        S.Position = S.Position + 1
+    Loop
+    ParseInput = Node
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Parses Print #number, list or, when Listed, Write #number, list, after the word. Each part of the
+' list is one call of a library procedure, and each call is given the file number, which is parsed
+' again for it from the same tokens. The line end is a call too, left out when the list ends with a
+' semicolon or a comma. In Write # every value but the last is followed by a call that writes a
+' comma, whatever separates the values, and a comma with no value before it is an empty value. All
+' calls but the last are added to Parent, and the result is the last.
+Private Function ParsePrint(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Parent As Long, ByVal Start As Long, ByVal Listed As Boolean) As Long
+    Dim NumberAt As Long
+    Dim PartAt As Long
+    Dim Part As Long
+    Dim Node As Long
+    Dim Value As Long
+    Dim EndsLine As Boolean
+    Dim CommaDue As Boolean
+    Dim Written As Boolean
+    On Error GoTo Failed
+    If Not SkipFileNumber(B, T, S, D, NumberAt) Then Exit Function
     PartAt = S.Position
     EndsLine = True
     Do
         If Not Checkpoint(T, S, D) Then Exit Function
         S.Position = PartAt
-        Do While CodeAt(B, T, S, 0) = SyntaxTokens.SymSemicolon
+        Written = True
+        If CommaDue Then
+            ' The comma after a value of Write #; nothing in the source stands for it here.
+            Part = LibraryWriteComma
+            CommaDue = False
+            Written = False
             EndsLine = False
-            S.Position = S.Position + 1
-        Loop
-        PartAt = S.Position
-        Part = PrintPart(B, T, S)
+        Else
+            Do While CodeAt(B, T, S, 0) = SyntaxTokens.SymSemicolon
+                EndsLine = False
+                S.Position = S.Position + 1
+            Loop
+            PartAt = S.Position
+            Part = PrintPart(B, T, S)
+            If Listed And Part = LibraryPrintValue Then Part = LibraryWriteValue
+            If Listed And Part = LibraryPrintZone Then Part = LibraryWriteComma
+        End If
         If Part = 0 Then
             If EndsLine Then Part = LibraryPrintLineEnd
             If Not EndsLine And Node = 0 Then Part = LibraryPrintNothing
@@ -1429,14 +1504,18 @@ Private Function ParsePrint(ByRef B() As Byte, ByRef T() As SourceScanner.Source
         If Node = 0 Then Exit Function
         If Not ParseFileNumber(B, T, N, S, D, Node) Then Exit Function
         S.Position = PartAt
-        If Part = LibraryPrintZone Then
-            S.Position = S.Position + 1
+        If Part = LibraryPrintZone Or Part = LibraryWriteComma Then
+            If Written Then S.Position = S.Position + 1
             EndsLine = False
-        ElseIf Part = LibraryPrintValue Then
+        ElseIf Part = LibraryPrintValue Or Part = LibraryWriteValue Then
             Value = ParseExpression(B, T, N, S, D, 1)
             If Value = 0 Then Exit Function
             AddChild N, Node, Value
             EndsLine = True
+            If Part = LibraryWriteValue And Not StatementEnd(B, T, S) Then
+                CommaDue = True
+                If CodeAt(B, T, S, 0) = SyntaxTokens.SymSemicolon Or CodeAt(B, T, S, 0) = SyntaxTokens.SymComma Then S.Position = S.Position + 1
+            End If
         ElseIf Part = LibraryPrintSpaces Or Part = LibraryPrintColumn Then
             S.Position = S.Position + 2
             Value = ParseExpression(B, T, N, S, D, 1)
@@ -1460,16 +1539,16 @@ Private Function IsFileStatement(ByRef B() As Byte, ByRef T() As SourceScanner.S
     Dim Code As Long
     On Error GoTo Failed
     Code = CodeAt(B, T, S, 0)
-    IsFileStatement = Code = SyntaxTokens.KwOpen Or Code = SyntaxTokens.KwClose Or Code = SyntaxTokens.KwPrint
+    IsFileStatement = Code = SyntaxTokens.KwOpen Or Code = SyntaxTokens.KwClose Or Code = SyntaxTokens.KwPrint Or Code = SyntaxTokens.KwWrite Or Code = SyntaxTokens.KwInput
     If Code = SyntaxTokens.KwLine Then IsFileStatement = CodeAt(B, T, S, 1) = SyntaxTokens.KwInput
     Exit Function
 Failed:
     Err.Raise Err.Number
 End Function
 
-' Parses Open ... For Input, Output or Append As, Close, Line Input # and Print # as calls of the
-' library module NumberedFiles. Close with several numbers and Print # are several calls; all but
-' the last are added to Parent, and the result is the last.
+' Parses Open ... For Input, Output or Append As, Close, Line Input #, Print #, Write # and Input #
+' as calls of the library module NumberedFiles. Close with several numbers and the statements with
+' a list are several statements; all but the last are added to Parent, and the result is the last.
 Private Function ParseFileStatement(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Parent As Long) As Long
     Dim Start As Long
     Dim Code As Long
@@ -1512,8 +1591,11 @@ Private Function ParseFileStatement(ByRef B() As Byte, ByRef T() As SourceScanne
                 S.Position = S.Position + 1
             Loop
         End If
-    ElseIf Code = SyntaxTokens.KwPrint Then
-        Node = ParsePrint(B, T, N, S, D, Parent, Start)
+    ElseIf Code = SyntaxTokens.KwPrint Or Code = SyntaxTokens.KwWrite Then
+        Node = ParsePrint(B, T, N, S, D, Parent, Start, Code = SyntaxTokens.KwWrite)
+        If Node = 0 Then Exit Function
+    ElseIf Code = SyntaxTokens.KwInput Then
+        Node = ParseInput(B, T, N, S, D, Parent, Start)
         If Node = 0 Then Exit Function
     Else
         S.Position = S.Position + 1

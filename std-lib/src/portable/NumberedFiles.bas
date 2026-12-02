@@ -1,6 +1,6 @@
 Attribute VB_Name = "NumberedFiles"
-' The files a program opens by number, as the Open, Close, Line Input # and Print # statements of
-' Visual Basic do. The compiler turns each of those statements into a call of a procedure of this module.
+' The files a program opens by number, as the Open, Close, Line Input #, Print #, Write # and
+' Input # statements of Visual Basic do. The compiler turns each of those statements into a call of a procedure of this module.
 ' The runtime keeps which number names which file (FilePrimitives.TryExchangeNumber) and one state
 ' cell for each number (FilePrimitives.TryExchangeNumberState), where this module keeps how many
 ' characters stand on the line being written. So this module keeps nothing between calls itself and
@@ -25,6 +25,10 @@ Private Const BlockBytes As Long = 512
 Private Const EndOfText As Long = 26
 Private Const CarriageReturn As Long = 13
 Private Const LineFeed As Long = 10
+
+' The marks around a text and between the values that Write # writes and Input # reads.
+Private Const QuotationMark As Long = 34
+Private Const Comma As Long = 44
 
 ' The width of a print zone: a comma in Print # goes to the next column that is a multiple of it.
 Private Const ZoneWidth As Long = 14
@@ -454,3 +458,363 @@ Public Sub PrintNothing(ByVal Number As Integer)
 Failed:
     Err.Raise Err.Number
 End Sub
+
+' One value of a Write # list. Text is written between quotation marks, with a quotation mark inside
+' it written twice. A number is written with a full stop and without a zero before it. True and
+' False are written as #TRUE# and #FALSE#, Null as #NULL#, and a Variant that holds nothing as
+' nothing.
+Public Sub WriteValue(ByVal Number As Integer, ByVal Value As Variant)
+    Dim Bytes() As Byte
+    Dim Quoted() As Byte
+    Dim Shown As String
+    Dim Kind As Long
+    Dim Count As Long
+    Dim Index As Long
+    Dim Used As Long
+    Dim Flag As Boolean
+    On Error GoTo Failed
+    Kind = VariantPrimitives.GetTag(Value)
+    If Kind = 1 Then
+        Shown = "#NULL#"
+    ElseIf Kind = 11 Then
+        Flag = Value
+        Shown = "#FALSE#"
+        If Flag Then Shown = "#TRUE#"
+    ElseIf Kind <> 0 Then
+        Shown = Value
+    End If
+    Text.ToUtf8 Shown, Bytes
+    Count = BufferPrimitives.ByteStorageLength(Bytes)
+    If Kind = 8 Then
+        If Count > (LongMaximum - 2) \ 2 Then Err.Raise ErrorNumbers.OutOfMemory
+        If Not BufferPrimitives.TryResizeBytes(Quoted, Count + Count + 2, False) Then Err.Raise ErrorNumbers.OutOfMemory
+        Quoted(0) = QuotationMark
+        Used = 1
+        Do While Index < Count
+            Quoted(Used) = Bytes(Index)
+            Used = Used + 1
+            If Bytes(Index) = QuotationMark Then
+                Quoted(Used) = QuotationMark
+                Used = Used + 1
+            End If
+            Index = Index + 1
+        Loop
+        Quoted(Used) = QuotationMark
+        WriteBytes Number, Quoted, Used + 1
+        Exit Sub
+    End If
+    If Kind >= 2 And Count >= 2 Then
+        ' The zero before the full stop is left out: .25 and -.5.
+        If Bytes(0) = 48 And Bytes(1) = 46 Then
+            If Not BufferPrimitives.CopyByteRange(Bytes, 1, Bytes, 0, Count - 1) Then Err.Raise ErrorNumbers.OutOfMemory
+            Count = Count - 1
+        ElseIf Count >= 3 Then
+            If Bytes(0) = 45 And Bytes(1) = 48 And Bytes(2) = 46 Then
+                If Not BufferPrimitives.CopyByteRange(Bytes, 2, Bytes, 1, Count - 2) Then Err.Raise ErrorNumbers.OutOfMemory
+                Count = Count - 1
+            End If
+        End If
+    End If
+    WriteBytes Number, Bytes, Count
+    Exit Sub
+Failed:
+    Err.Raise Err.Number
+End Sub
+
+' The comma between two values of a Write # list.
+Public Sub WriteComma(ByVal Number As Integer)
+    Dim Bytes(0 To 0) As Byte
+    On Error GoTo Failed
+    Bytes(0) = Comma
+    WriteBytes Number, Bytes, 1
+    Exit Sub
+Failed:
+    Err.Raise Err.Number
+End Sub
+
+' The byte at Index of what stands in the file from where reading began. More is read when Index is
+' past what Buffer holds. -1 at the end of the file and at a Ctrl-Z byte.
+Private Function ByteAt(ByVal Token As Long, ByRef Buffer() As Byte, ByRef Used As Long, ByVal Index As Long) As Long
+    Dim More As Boolean
+    On Error GoTo Failed
+    ByteAt = -1
+    Do While Index >= Used
+        More = Fill(Token, Buffer, Used)
+        If Not More Then Exit Function
+    Loop
+    If Buffer(Index) <> EndOfText Then ByteAt = Buffer(Index)
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Reads one field for Input # from the number and moves the file past it and the comma or line end
+' after it. Field receives the bytes of the field and Size how many.
+'
+' A field of text (Numeric False) starts after spaces. When it starts with a quotation mark it ends
+' at the next one, whatever stands between them; spaces after it are passed. Otherwise it ends at a
+' comma or a carriage return, and spaces at its end are not part of it.
+'
+' A field of a number (Numeric True) starts after spaces and tabs and ends at a comma, a space, a
+' tab or a line end; spaces and tabs after it are passed.
+'
+' Then one comma is passed, or one line end. Error 62 when nothing is left to read; the file is then
+' left where it was.
+Private Sub ReadField(ByVal Number As Long, ByVal Numeric As Boolean, ByRef Field() As Byte, ByRef Size As Long)
+    Dim Buffer() As Byte
+    Dim Token As Long
+    Dim Start As Long
+    Dim Used As Long
+    Dim At As Long
+    Dim First As Long
+    Dim Last As Long
+    Dim Value As Long
+    Dim Position As Long
+    Dim Failure As Long
+    Dim Trimming As Boolean
+    On Error GoTo Failed
+    Token = TokenOf(Number)
+    If Not FilePrimitives.TryMove(Token, 0, 1, Start, Failure) Then Err.Raise ErrorNumbers.DeviceIOError
+    Value = ByteAt(Token, Buffer, Used, 0)
+    If Value = -1 Then
+        If Not FilePrimitives.TryMove(Token, Start, 0, Position, Failure) Then Err.Raise ErrorNumbers.DeviceIOError
+        Err.Raise ErrorNumbers.InputPastEndOfFile
+    End If
+    Do While Value = 32 Or (Numeric And Value = 9)
+        At = At + 1
+        Value = ByteAt(Token, Buffer, Used, At)
+    Loop
+    First = At
+    If Numeric Then
+        Do While Value <> -1 And Value <> Comma And Value <> 32 And Value <> 9 And Value <> CarriageReturn And Value <> LineFeed
+            At = At + 1
+            Value = ByteAt(Token, Buffer, Used, At)
+        Loop
+        Last = At
+        Do While Value = 32 Or Value = 9
+            At = At + 1
+            Value = ByteAt(Token, Buffer, Used, At)
+        Loop
+    ElseIf Value = QuotationMark Then
+        At = At + 1
+        First = At
+        Value = ByteAt(Token, Buffer, Used, At)
+        Do While Value <> -1 And Value <> QuotationMark
+            At = At + 1
+            Value = ByteAt(Token, Buffer, Used, At)
+        Loop
+        Last = At
+        If Value = QuotationMark Then
+            At = At + 1
+            Value = ByteAt(Token, Buffer, Used, At)
+        End If
+        Do While Value = 32
+            At = At + 1
+            Value = ByteAt(Token, Buffer, Used, At)
+        Loop
+    Else
+        Do While Value <> -1 And Value <> Comma And Value <> CarriageReturn
+            At = At + 1
+            Value = ByteAt(Token, Buffer, Used, At)
+        Loop
+        Last = At
+        Trimming = Last > First
+        Do While Trimming
+            Trimming = False
+            If Buffer(Last - 1) = 32 Then
+                Last = Last - 1
+                Trimming = Last > First
+            End If
+        Loop
+    End If
+    If Value = Comma Then
+        At = At + 1
+    ElseIf Value = CarriageReturn Then
+        At = At + 1
+        If ByteAt(Token, Buffer, Used, At) = LineFeed Then At = At + 1
+    ElseIf Numeric And Value = LineFeed Then
+        At = At + 1
+    End If
+    Size = Last - First
+    If Size > 0 Then
+        If Not BufferPrimitives.TryResizeBytes(Field, Size, False) Then Err.Raise ErrorNumbers.OutOfMemory
+        If Not BufferPrimitives.CopyByteRange(Buffer, First, Field, 0, Size) Then Err.Raise ErrorNumbers.OutOfMemory
+    End If
+    If At > LongMaximum - Start Then Err.Raise ErrorNumbers.Overflow
+    If Not FilePrimitives.TryMove(Token, Start + At, 0, Position, Failure) Then Err.Raise ErrorNumbers.DeviceIOError
+    Exit Sub
+Failed:
+    Err.Raise Err.Number
+End Sub
+
+' The value of a digit byte in a base of up to 16, or -1 when the byte is no digit of that base.
+Private Function DigitOf(ByVal Value As Long, ByVal Base As Long) As Long
+    DigitOf = -1
+    If Value >= 48 And Value <= 57 Then DigitOf = Value - 48
+    If Value >= 65 And Value <= 70 Then DigitOf = Value - 55
+    If Value >= 97 And Value <= 102 Then DigitOf = Value - 87
+    If DigitOf >= Base Then DigitOf = -1
+End Function
+
+' The byte at Index of a field, or -1 past its end.
+Private Function FieldByte(ByRef Field() As Byte, ByVal Size As Long, ByVal Index As Long) As Long
+    FieldByte = -1
+    If Index < Size Then FieldByte = Field(Index)
+End Function
+
+' The number a field of Input # starts with, as Val reads it: a sign, digits with a full stop among
+' them, and an exponent after E or D; or &H and hexadecimal digits, or &O and octal digits. What
+' follows the number is not looked at, and a field that starts with no number is zero. Found
+' receives whether a number was there.
+Private Function FieldNumber(ByRef Field() As Byte, ByVal Size As Long, ByRef Found As Boolean) As Double
+    Dim Result As Double
+    Dim Power As Double
+    Dim At As Long
+    Dim Digit As Long
+    Dim Base As Long
+    Dim Scale As Long
+    Dim Exponent As Long
+    Dim Mark As Long
+    Dim Negative As Boolean
+    Dim Lowers As Boolean
+    Dim Fraction As Boolean
+    Dim Reading As Boolean
+    On Error GoTo Failed
+    Found = False
+    If FieldByte(Field, Size, 0) = 45 Then Negative = True: At = 1
+    If FieldByte(Field, Size, 0) = 43 Then At = 1
+    If FieldByte(Field, Size, At) = 38 Then
+        Digit = FieldByte(Field, Size, At + 1)
+        If Digit = 72 Or Digit = 104 Then Base = 16
+        If Digit = 79 Or Digit = 111 Then Base = 8
+        If Base = 0 Then Exit Function
+        At = At + 2
+        Digit = DigitOf(FieldByte(Field, Size, At), Base)
+        Do While Digit >= 0
+            Found = True
+            Result = Result * Base + Digit
+            At = At + 1
+            Digit = DigitOf(FieldByte(Field, Size, At), Base)
+        Loop
+    Else
+        Reading = True
+        Do While Reading
+            Digit = FieldByte(Field, Size, At)
+            If Digit = 46 And Not Fraction Then
+                Fraction = True
+            ElseIf DigitOf(Digit, 10) >= 0 Then
+                Found = True
+                Result = Result * 10 + DigitOf(Digit, 10)
+                If Fraction Then Scale = Scale + 1
+            Else
+                Reading = False
+            End If
+            If Reading Then At = At + 1
+        Loop
+        If Not Found Then Exit Function
+        Digit = FieldByte(Field, Size, At)
+        If Digit = 69 Or Digit = 101 Or Digit = 68 Or Digit = 100 Then
+            Mark = At + 1
+            If FieldByte(Field, Size, Mark) = 45 Then Lowers = True: Mark = Mark + 1
+            If FieldByte(Field, Size, Mark) = 43 And Not Lowers Then Mark = Mark + 1
+            Digit = DigitOf(FieldByte(Field, Size, Mark), 10)
+            Do While Digit >= 0
+                If Exponent < 100000 Then Exponent = Exponent * 10 + Digit
+                Mark = Mark + 1
+                Digit = DigitOf(FieldByte(Field, Size, Mark), 10)
+            Loop
+            If Lowers Then Exponent = -Exponent
+        End If
+        Exponent = Exponent - Scale
+        ' Past these the result is zero or too large whatever the digits are.
+        If Exponent < -700 Then Result = 0: Exponent = 0
+        If Exponent > 700 And Result <> 0 Then Err.Raise ErrorNumbers.Overflow
+        Power = 1
+        Mark = Exponent
+        If Mark < 0 Then Mark = -Mark
+        Do While Mark > 0
+            If Mark >= 22 Then
+                ' Applied in steps, so that the power itself stays in range.
+                If Exponent > 0 Then Result = Result * 1E+22
+                If Exponent < 0 Then Result = Result / 1E+22
+                Mark = Mark - 22
+            Else
+                Power = Power * 10
+                Mark = Mark - 1
+            End If
+        Loop
+        If Exponent > 0 Then Result = Result * Power
+        If Exponent < 0 Then Result = Result / Power
+    End If
+    If Negative Then Result = -Result
+    FieldNumber = Result
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Tells whether a field holds exactly the given word of capital letters between # signs, in
+' capitals or not: 1 for #TRUE#, 0 for #FALSE#.
+Private Function IsTruthWord(ByRef Field() As Byte, ByVal Size As Long, ByVal Truth As Long) As Boolean
+    Dim Word As String
+    Dim Bytes() As Byte
+    Dim Count As Long
+    Dim Index As Long
+    Dim Value As Long
+    On Error GoTo Failed
+    Word = "#FALSE#"
+    If Truth = 1 Then Word = "#TRUE#"
+    Text.ToUtf8 Word, Bytes
+    Count = BufferPrimitives.ByteStorageLength(Bytes)
+    If Count <> Size Then Exit Function
+    Do While Index < Count
+        Value = Field(Index)
+        If Value >= 97 And Value <= 122 Then Value = Value - 32
+        If Value <> Bytes(Index) Then Exit Function
+        Index = Index + 1
+    Loop
+    IsTruthWord = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Input #Number, variable: reads one field and returns the value for the variable. Sample is the
+' variable as it is, which tells what kind of field to read. For a String the field is its text,
+' read as UTF-8. For a number the result is the number the field starts with, and the assignment
+' rounds it and refuses one that does not fit (error 6). For a Boolean, #TRUE# is True, #FALSE# is
+' False, a field that starts with a number is error 6 and anything else is False. Error 62 when
+' nothing is left to read, and 54 when the file is open for writing.
+Public Function InputValue(ByVal Number As Integer, ByVal Sample As Variant) As Variant
+    Dim Field() As Byte
+    Dim Shown As String
+    Dim Amount As Double
+    Dim Kind As Long
+    Dim Size As Long
+    Dim Found As Boolean
+    Dim Flag As Boolean
+    On Error GoTo Failed
+    Kind = VariantPrimitives.GetTag(Sample)
+    If Kind = 8 Or Kind = 0 Or Kind = 1 Then
+        ReadField Number, False, Field, Size
+        If Size > 0 Then Shown = Text.FromUtf8(Field, 0, Size)
+        InputValue = Shown
+        Exit Function
+    End If
+    ReadField Number, True, Field, Size
+    If Kind = 11 Then
+        If IsTruthWord(Field, Size, 1) Then
+            Flag = True
+        ElseIf Not IsTruthWord(Field, Size, 0) Then
+            Amount = FieldNumber(Field, Size, Found)
+            If Found Then Err.Raise ErrorNumbers.Overflow
+        End If
+        InputValue = Flag
+        Exit Function
+    End If
+    Amount = FieldNumber(Field, Size, Found)
+    InputValue = Amount
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function

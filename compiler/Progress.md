@@ -45,7 +45,7 @@ statements. Take one statement at a time, each with its own gate and commit.
 | `Declare` with `ByVal` at the call site | Done 2026-12-01 for numbers, text (`ByVal … As String`), a `Type` of numbers, `As Any` and `ByVal` at the call site; record `tests/declare/README.md` |
 | `GoSub`/`Return` | Done 2026-12-01; record `tests/gosub/README.md` |
 | `On … GoTo` and `On … GoSub` | Done 2026-12-01; record `tests/on-goto/README.md` |
-| The numbered-file statements | Reading done 2026-12-02 (`Open … For Input`, `Close`, `Line Input #`, `EOF`, `LOF`, `FreeFile`) and writing done 2026-12-02 (`Open … For Output`, `For Append`, `Print #`); record `tests/numbered-files/README.md`. `Write #` and `Input #` are next (step 4 below) |
+| The numbered-file statements | Reading done 2026-12-02 (`Open … For Input`, `Close`, `Line Input #`, `EOF`, `LOF`, `FreeFile`) and writing done 2026-12-02 (`Open … For Output`, `For Append`, `Print #`); record `tests/numbered-files/README.md`. `Write #` and `Input #` done 2026-12-02 too. Binary files are next (step 5 below) |
 
 Left open by `GoSub`: one call of a procedure holds at most 126 `GoSub`s that
 have not returned (the next is error 28); VB6 held 100,000 in the probe. The
@@ -158,7 +158,12 @@ Steps, each with its own gate, record and commit:
      such a file has no column.
    - `FilePrimitives.TryOpenForWriting` opens with no sharing; a file in use
      is `FileFailures.FileInUse` from every open primitive.
-4. `Write #` and `Input #`.
+4. `Write #` and `Input #`. Built on 2026-12-02; record in the third part of
+   `tests/numbered-files/README.md`, gate
+   `tests/numbered-files/fields-check.ps1`. `Input #n, X` is parsed as the
+   assignment `X = InputValue(n, X)`: the library sees the kind of the
+   variable through a `Variant` and the assignment converts the result. `Get`
+   can be built the same way for a variable of a simple type.
 5. `Open … For Binary` and `For Random`, `Get`, `Put`, `Seek`, `Loc`.
 
 VB6, probed on 2026-12-01 and 2026-12-02 for step 2 (now in the record of

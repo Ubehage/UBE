@@ -3,9 +3,9 @@
 `Open … For Input As #n`, `Close`, `Line Input #`, and the functions `EOF`,
 `LOF` and `FreeFile`. Added on 2026-12-02 as the second step of "the
 numbered-file statements" in `compiler/Roadmap.md`. Writing with `Output`,
-`Append` and `Print #` is the second part of this document. `Write #`,
-`Input #`, and `Binary` and `Random` files are the steps after it; the plan
-is in `compiler/Progress.md`.
+`Append` and `Print #` is the second part of this document, and `Write #`
+and `Input #` the third. `Binary` and `Random` files are the step after
+them; the plan is in `compiler/Progress.md`.
 
 ```vb
 Dim Text As String
@@ -335,3 +335,176 @@ lookup `CompilerText.PackedWord` had an unoptimized frame that needs a stack
 probe (`undefined symbol: __chkstk`). `bootstrap/tools/compiler-text.ps1` now
 writes the lookup as parts of 64 texts, and the run above is the one after
 that change.
+
+# Write # and Input #
+
+Added on 2026-12-02 as the fourth step of "the numbered-file statements".
+
+```vb
+Open "people.txt" For Output As #1
+Write #1, "Hansen, Kari", 34, True
+Close #1
+
+Open "people.txt" For Input As #1
+Input #1, Name, Age, Member
+Close #1
+```
+
+## What Write # does
+
+Checked against Visual Basic 6.00.9782 with one more probe program; every
+row is what VB6 did, except where "Different from VB6" below says otherwise.
+
+| Value | What is written |
+|---|---|
+| Text | The text between quotation marks; a quotation mark inside it is written twice |
+| A number | The number with a full stop and no zero before it: `2.5`, `.25`, `-.5`. No spaces |
+| `True`, `False` | `#TRUE#`, `#FALSE#` |
+| A `Variant` that holds nothing | Nothing |
+
+- A comma is written between two values, whether the source has `;`, `,` or
+  only a space between them.
+- A line end follows the last value. `Write #n,` writes only the line end.
+- A list that ends with `;` or `,` gets the comma and no line end, so the
+  next `Write #` goes on in the same line.
+- A `,` with no value before it is an empty value: `Write #1, , "x"` writes
+  `,"x"`. A second `;` writes nothing.
+- `Spc(n)` and `Tab(n)` write spaces as in `Print #`, with no comma after
+  them.
+
+## What Input # does
+
+`Input #n, a, b, c` reads one field for each variable. How a field is read
+depends on the variable:
+
+| Variable | The field |
+|---|---|
+| `String` | Starts after spaces. When it starts with a quotation mark, it is what stands up to the next quotation mark, line ends included. Otherwise it ends at a comma or a carriage return, and spaces at its end are left out. A tab and a line feed alone are part of the text |
+| A number | Starts after spaces and tabs, and ends at a comma, a space, a tab or a line end |
+| `Boolean` | Divided as a number |
+
+After a field, spaces are passed (after a number, tabs too), and then one
+comma or one line end. So two values with only spaces between them are two
+numbers but one text.
+
+| Field | In a number variable | In a `Boolean` | In a `String` |
+|---|---|---|---|
+| `12`, ` 34 ` | 12, 34 | Error 6 | `12`, `34` |
+| `1.5`, `1e2`, `&H10` | 1.5, 100, 16 | Error 6 | The text |
+| `12abc` | 12: what the field starts with | Error 6 | `12abc` |
+| `abc`, `True`, `"34"` | 0 | `False` | `abc`, `True`, `34` |
+| `#TRUE#`, `#FALSE#` | 0 | `True`, `False` | `#TRUE#`, `#FALSE#` |
+| Empty (two commas, or an empty line) | 0 | `False` | An empty text |
+
+- A number is rounded to the variable as an assignment rounds it (3.5 is 4
+  and 4.5 is 4). One that does not fit is error 6: the variable keeps its
+  value and the field is passed.
+- A quotation mark inside a quoted text ends it: `"a""b"` is two fields, `a`
+  and `b`. So a text that `Write #` wrote with a quotation mark in it is not
+  read back as it was. VB6 does the same.
+- A file that ends with a line end or a comma has no field after it. Ctrl-Z
+  ends the file, as for `Line Input #`.
+
+| While the program runs | Error |
+|---|---|
+| `Input #` when nothing is left to read | 62 |
+| `Input #` on a number open for `Output` or `Append` | 54 |
+| `Write #` on a number open for `Input` | 54 |
+| Either on a number that is not open | 52 |
+
+A refused `Input #` with error 62 leaves the file and the variable as they
+were.
+
+## Different from VB6
+
+- **Large and small numbers in `Write #`** are written as the language
+  converts them to text today (`100000000000000000000` where VB6 writes
+  `1E+20`). This stays until "VB6 values".
+- **A `Variant` variable in `Input #`** is read as the kind of value it holds
+  when the statement runs: as text when it holds nothing or text, as a number
+  when it holds a number. VB6 looks at the field instead and gives the
+  variable a number, a text, a date, `Null` or nothing.
+- **Dates, `Currency`, `Null` and `#ERROR n#`** are not written or read as
+  such: the compiler does not have them as values yet. `#NULL#` and a date
+  between `#` signs are read into a `String` as they stand.
+- **A number with more than 15 digits** can differ from VB6 in its last
+  digit: the digits are added up in a `Double` and scaled once.
+- **`&H` numbers are not negative.** `&HFFFF` is 65535; VB6's `Val` gives -1.
+- **The variable is worked out twice**: `Input #1, A(Next())` calls `Next`
+  twice. The file number is worked out once for each variable.
+- **Text is UTF-8**, as for the other statements.
+
+## How it is built
+
+- **`Write #` is `Print #` with other procedures.** `SourceParser.ParsePrint`
+  parses both. For `Write #` a value is a call of `WriteValue`, and after a
+  value that is not the last comes a call of `WriteComma`.
+- **`Input #n, X` is the assignment `X = InputValue(n, X)`**
+  (`SourceParser.ParseInput`). `InputValue` takes the variable as
+  `ByVal … As Variant`, so the kind of value tells it how to read the field,
+  and it returns a `Variant`: text, a `Double` or a `Boolean`. The assignment
+  then converts, rounds and checks the range as every assignment does. That
+  is why a number that does not fit leaves the variable alone but has passed
+  the field.
+- **Reading a field** (`NumberedFiles.ReadField`) reads blocks from where the
+  file stands and then sets the file's position after the field and its
+  delimiter, as `Line Input #` does.
+- **The number of a field** (`FieldNumber`) is worked out in the library: a
+  sign, digits and a full stop, an exponent after `E` or `D`, or `&H` and
+  `&O` digits.
+- **The binder** finds `InputValue` as it finds the others; the lookup now
+  also accepts a `Function`.
+
+## Reported as (operation/code/reason)
+
+| Source | Reported as |
+|---|---|
+| `Write #1` or `Input #1` without a comma | 8/2/1 |
+| `Write` or `Input` without `#` | 8/2/1 |
+| `Input #1, "x"`: not a variable | 8/3/4 |
+| `Input #1, A` where `A` is an array | 0/10/12 |
+| A comma with no variable after it | 8/2/4 |
+| `Input #` outside a procedure | 8/3/37 |
+
+## Not checked
+
+- `Write #1, a, , b` (an empty value in the middle) against VB6. It writes
+  two commas here.
+- `Spc` or `Tab` as the last part of a `Write #` list against VB6.
+- A leading tab before a text field, and a line feed alone after a number,
+  against VB6. Here the tab is part of the text and the line feed ends the
+  number.
+- A file of spaces only.
+- Two threads reading fields from one number at the same time.
+
+## Test
+
+```powershell
+powershell -NoProfile -File compiler/tests/numbered-files/fields-check.ps1 -CompilerExe <UBE.exe>
+```
+
+It builds four programs, unoptimized and optimized. One writes 21 lists with
+`Write #`, and the gate compares the bytes with the bytes VB6 wrote. Three
+read files the gate wrote, with the fields VB6 read from the same bytes, and
+read back what `Write #` wrote. Then eight programs must stop the build with
+the expected reason and location and write no output file.
+
+## Record
+
+Verified on 2026-12-02 with a compiler built from the VB6 seed:
+
+| Command | What it checked | Result |
+|---|---|---|
+| `bootstrap/tools/build-from-vb6.ps1 -Destination <folder> -Verify` | The seed builds the compiler, and the compiler rebuilds itself to the same executable twice | Passed |
+| `compiler/tests/numbered-files/fields-check.ps1 -CompilerExe <UBE.exe>` | This change | Passed, 52 assertions |
+| `compiler/tests/numbered-files/writing-check.ps1` and `check.ps1` | `Print #` and reading still work | Passed, 68 and 56 assertions |
+| `compiler/tests/emission-cancellation/check.ps1 -CompilerExe <UBE.exe>` | The compiler's own source still builds unoptimized | Passed |
+| `bootstrap/tests/self-hosting/check.ps1 -CompilerExe <UBE.exe> -BootstrapExe <seed>` | The compiler against the seed | Passed, 1012 assertions |
+| `bootstrap/tools/run-gates.ps1 -CompilerExe <UBE.exe> -BootstrapExe <seed> -Output <folder>` | Every gate | 132 passed, 26 skipped, 4 failed |
+
+Three of the four failures are the ones that failed before this work
+(`bootstrap/tests/concurrent-compilation/check.ps1`,
+`compiler/tests/debug-capability/check.ps1`,
+`runtime/tests/managed-text/support-install-check.ps1`). The fourth,
+`compiler/tests/ide-context/loading-check.ps1`, fails now and then; run alone
+twice against the same compiler it passed both times.

@@ -495,8 +495,13 @@ and, when it is not negative, a space before it; a number that is not whole
 is written as the language converts it to text today, with a full stop and a
 leading zero, where VB6 uses the system's decimal sign and no leading zero.
 Using a number against what it was opened for is error 54, and a file that
-is open elsewhere in a way that does not allow the `Open` is error 55. The
-modes `Binary` and `Random` are refused. The seed accepts none of these
+is open elsewhere in a way that does not allow the `Open` is error 55.
+`Write #n, list` writes values with commas between them, text between
+quotation marks and `True` and `False` as `#TRUE#` and `#FALSE#`.
+`Input #n, variables` reads one field for each variable, divided as VB6
+divides it for a `String`, a number or a `Boolean`; a `Variant` variable is
+read as the kind of value it holds. The modes `Binary` and `Random` are
+refused. The seed accepts none of these
 statements. Record:
 [`compiler/tests/numbered-files/README.md`](../compiler/tests/numbered-files/README.md).
 
