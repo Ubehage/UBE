@@ -1,7 +1,7 @@
 Attribute VB_Name = "NativeLowering"
 ' Owns freshly validated facts and streams complete native IR only into a caller-owned private stage.
-Private Const RuntimeLength As Long = 279921
-Private Const RuntimeByteSum As Long = 22746441
+Private Const RuntimeLength As Long = 282312
+Private Const RuntimeByteSum As Long = 22937479
 Private Intrinsic Function ResizeNumbers(ByRef Values() As Long, ByVal Count As Long, ByVal Preserve As Boolean) As Boolean
 Attribute ResizeNumbers.UBE_Primitive = "Array.TryResize"
 End Function

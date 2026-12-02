@@ -43,8 +43,9 @@ this representation. A global Byte-layout change is not implied by this task.
 
 ## Required acceptance
 
-The current implementation uses 64 file-owner slots per execution context,
-with process-wide atomic monotonic token identities. Each owner reserves one
+The current implementation starts with 64 file-owner slots per execution
+context and adds blocks of 64 as they fill, for as long as there is memory
+(`../runtime/tests/open-resources/README.md`), with process-wide atomic monotonic token identities. Each owner reserves one
 65,536-byte scratch payload through the existing allocation/retry machinery;
 its block is charged 69,632 bytes including the header and page rounding.
 Opening uses that payload for the bounded UTF-8/wide path conversion; transfers

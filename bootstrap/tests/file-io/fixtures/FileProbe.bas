@@ -30,9 +30,9 @@ ReleaseOwner:
     If Status = False Then CheckPrimaryAllocationError = 6
 End Function
 
-' Exhausts the bounded registry, releases every owner, and proves slot reuse keeps fresh identities.
+' Opens one owner more than the registry starts with, releases every owner, and proves slot reuse keeps fresh identities.
 Public Function CheckRegistryCapacity(ByVal Seed As Long) As Long
-    Dim Tokens(0 To 63) As Long
+    Dim Tokens(0 To 64) As Long
     Dim Data(0 To 0) As Byte
     Dim Status As Boolean
     Dim Token As Long
@@ -49,11 +49,8 @@ OpenNext:
     Previous = Token
     Token = 0
     Index = Index + 1
-    If Index < 64 Then GoTo OpenNext
-    Status = FilePrimitives.TryOpen(InputPath, 4096, Token, Length, Failure)
-    If Status <> False Then Outcome = 2: GoTo Cleanup
-    If Failure <> 8 Then Outcome = 3: GoTo Cleanup
-    If Err.Number <> 7 Then Outcome = 4: GoTo Cleanup
+    If Index < 65 Then GoTo OpenNext
+    If Tokens(64) <= Tokens(63) Then Outcome = 2
 Cleanup:
     Status = FilePrimitives.TryClose(Token, Failure)
     Index = 0
@@ -61,7 +58,7 @@ CloseNext:
     Status = FilePrimitives.TryClose(Tokens(Index), Failure)
     If Status = False Then Outcome = 5
     Index = Index + 1
-    If Index < 64 Then GoTo CloseNext
+    If Index < 65 Then GoTo CloseNext
     If Outcome <> 0 Then CheckRegistryCapacity = Outcome: Exit Function
     Status = FilePrimitives.TryOpen(InputPath, 4096, Token, Length, Failure)
     If Status = False Then CheckRegistryCapacity = 6: Exit Function

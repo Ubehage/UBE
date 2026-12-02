@@ -72,13 +72,6 @@ allows it. On Windows the primitive calls `SetFilePointerEx`.
   there.
 - A position above 2,147,483,647, which needs a file of that size.
 
-## Limits to know
-
-The runtime holds at most 64 open resources (files, folders, processes) for a
-program at a time (`bootstrap/tests/resource-metadata/README.md`). There are
-511 file numbers, so a program cannot have more than 64 of them open. VB6
-allows more.
-
 ## Test
 
 ```powershell

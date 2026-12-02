@@ -243,7 +243,7 @@ foreach ($case in $cases) {
     $pathCells = $utf8.GetByteCount($inputPath)
     if ($case.Name -eq 'CheckRoundTrip') { $packed = 256; $unpacked = 256; $pathCells = 3 * $utf8.GetByteCount($outputPath); if ($case.Write -eq 2) { $packed = 4810 } }
     if ($case.Name -eq 'CheckSizes') { $packed = $case.Seed; $unpacked = $case.Seed; $pathCells = 2 * $utf8.GetByteCount($outputPath) }
-    if ($case.Name -eq 'CheckRegistryCapacity') { $pathCells = 65 * $utf8.GetByteCount($inputPath) }
+    if ($case.Name -eq 'CheckRegistryCapacity') { $pathCells = 66 * $utf8.GetByteCount($inputPath) }
     if ($case.Name -eq 'CheckReads') { $unpacked = 4 }
     if ($case.Name -eq 'CheckReadFailure' -and $case.Size -ne 0) { $unpacked = 4 }
     if ($case.Allocate -eq 2 -and $failAfter -eq 0) { $pathCells = 0 }
@@ -266,7 +266,7 @@ foreach ($case in $cases) {
         $observations = @($observations | ForEach-Object {
             if ($_ -eq '  %exit = select i1 %observed.all, i32 0, i32 1') {
                 '  %open.calls = load i64, ptr @test.open.calls'
-                '  %open.good = icmp eq i64 %open.calls, 65'
+                '  %open.good = icmp eq i64 %open.calls, 66'
                 '  %registry.good = and i1 %observed.all, %open.good'
                 '  %exit = select i1 %registry.good, i32 0, i32 1'
             } else { $_ }

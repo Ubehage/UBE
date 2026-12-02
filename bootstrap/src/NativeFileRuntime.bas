@@ -296,12 +296,54 @@ Private Function FileTargetsAndRegistryIR() As String
     Text = Text & "failed:" & vbCrLf
     Text = Text & "  ret i64 0" & vbCrLf
     Text = Text & "}" & vbCrLf
+    Text = Text & "define internal void @ube.resource.release(ptr %ctx) {" & vbCrLf
+    Text = Text & "entry:" & vbCrLf
+    Text = Text & "  %first = call ptr @ube.resource.more(ptr %ctx)" & vbCrLf
+    Text = Text & "  %head = load atomic ptr, ptr %first acquire, align 8" & vbCrLf
+    Text = Text & "  store atomic ptr null, ptr %first release, align 8" & vbCrLf
+    Text = Text & "  br label %scan" & vbCrLf
+    Text = Text & "scan:" & vbCrLf
+    Text = Text & "  %chunk = phi ptr [ %head, %entry ], [ %next, %drop ]" & vbCrLf
+    Text = Text & "  %none = icmp eq ptr %chunk, null" & vbCrLf
+    Text = Text & "  br i1 %none, label %done, label %drop" & vbCrLf
+    Text = Text & "drop:" & vbCrLf
+    Text = Text & "  %next = load atomic ptr, ptr %chunk acquire, align 8" & vbCrLf
+    Text = Text & "  %released = call i1 @ube.target.release(ptr %chunk)" & vbCrLf
+    Text = Text & "  br label %scan" & vbCrLf
+    Text = Text & "done:" & vbCrLf
+    Text = Text & "  ret void" & vbCrLf
+    Text = Text & "}" & vbCrLf
+    Text = Text & "define internal i1 @ube.resource.grow(ptr %ctx) {" & vbCrLf
+    Text = Text & "entry:" & vbCrLf
+    Text = Text & "  %chunk = call ptr @ube.target.allocate(i64 2568)" & vbCrLf
+    Text = Text & "  %none = icmp eq ptr %chunk, null" & vbCrLf
+    Text = Text & "  br i1 %none, label %failed, label %first" & vbCrLf
+    Text = Text & "first:" & vbCrLf
+    Text = Text & "  %head = call ptr @ube.resource.more(ptr %ctx)" & vbCrLf
+    Text = Text & "  br label %walk" & vbCrLf
+    Text = Text & "walk:" & vbCrLf
+    Text = Text & "  %link = phi ptr [ %head, %first ], [ %seen, %walk ]" & vbCrLf
+    Text = Text & "  %pair = cmpxchg ptr %link, ptr null, ptr %chunk acq_rel acquire" & vbCrLf
+    Text = Text & "  %seen = extractvalue { ptr, i1 } %pair, 0" & vbCrLf
+    Text = Text & "  %won = extractvalue { ptr, i1 } %pair, 1" & vbCrLf
+    Text = Text & "  br i1 %won, label %done, label %walk" & vbCrLf
+    Text = Text & "done:" & vbCrLf
+    Text = Text & "  ret i1 true" & vbCrLf
+    Text = Text & "failed:" & vbCrLf
+    Text = Text & "  ret i1 false" & vbCrLf
+    Text = Text & "}" & vbCrLf
     Text = Text & "define internal ptr @ube.resource.reserve(ptr %ctx) {" & vbCrLf
     Text = Text & "entry:" & vbCrLf
     Text = Text & "  br label %scan" & vbCrLf
     Text = Text & "scan:" & vbCrLf
-    Text = Text & "  %index = phi i64 [ 0, %entry ], [ %next, %advance ]" & vbCrLf
+    Text = Text & "  %index = phi i64 [ 0, %entry ], [ %next, %advance ], [ %index, %grow ]" & vbCrLf
     Text = Text & "  %slot = call ptr @ube.resource.slot(ptr %ctx, i64 %index)" & vbCrLf
+    Text = Text & "  %absent = icmp eq ptr %slot, null" & vbCrLf
+    Text = Text & "  br i1 %absent, label %grow, label %look" & vbCrLf
+    Text = Text & "grow:" & vbCrLf
+    Text = Text & "  %grown = call i1 @ube.resource.grow(ptr %ctx)" & vbCrLf
+    Text = Text & "  br i1 %grown, label %scan, label %failed" & vbCrLf
+    Text = Text & "look:" & vbCrLf
     Text = Text & "  %token = load atomic i64, ptr %slot acquire, align 8" & vbCrLf
     Text = Text & "  %empty = icmp eq i64 %token, 0" & vbCrLf
     Text = Text & "  br i1 %empty, label %claim, label %advance" & vbCrLf
@@ -319,8 +361,7 @@ Private Function FileTargetsAndRegistryIR() As String
     Text = Text & "  br label %advance" & vbCrLf
     Text = Text & "advance:" & vbCrLf
     Text = Text & "  %next = add i64 %index, 1" & vbCrLf
-    Text = Text & "  %more = icmp ult i64 %next, 64" & vbCrLf
-    Text = Text & "  br i1 %more, label %scan, label %failed" & vbCrLf
+    Text = Text & "  br label %scan" & vbCrLf
     Text = Text & "done:" & vbCrLf
     Text = Text & "  ret ptr %slot" & vbCrLf
     Text = Text & "failed:" & vbCrLf
@@ -338,6 +379,9 @@ Private Function FileTargetsAndRegistryIR() As String
     Text = Text & "scan:" & vbCrLf
     Text = Text & "  %index = phi i64 [ 0, %entry ], [ %next, %advance ]" & vbCrLf
     Text = Text & "  %slot = call ptr @ube.resource.slot(ptr %ctx, i64 %index)" & vbCrLf
+    Text = Text & "  %absent = icmp eq ptr %slot, null" & vbCrLf
+    Text = Text & "  br i1 %absent, label %done, label %look" & vbCrLf
+    Text = Text & "look:" & vbCrLf
     Text = Text & "  %token = load atomic i64, ptr %slot acquire, align 8" & vbCrLf
     Text = Text & "  %busy.ptr = getelementptr %ube.resource, ptr %slot, i32 0, i32 4" & vbCrLf
     Text = Text & "  %busy = load atomic i64, ptr %busy.ptr acquire, align 8" & vbCrLf
@@ -346,8 +390,7 @@ Private Function FileTargetsAndRegistryIR() As String
     Text = Text & "  br i1 %live, label %failed, label %advance" & vbCrLf
     Text = Text & "advance:" & vbCrLf
     Text = Text & "  %next = add i64 %index, 1" & vbCrLf
-    Text = Text & "  %more = icmp ult i64 %next, 64" & vbCrLf
-    Text = Text & "  br i1 %more, label %scan, label %done" & vbCrLf
+    Text = Text & "  br label %scan" & vbCrLf
     Text = Text & "done:" & vbCrLf
     Text = Text & "  ret i1 true" & vbCrLf
     Text = Text & "failed:" & vbCrLf
@@ -366,6 +409,9 @@ Private Function FileAcquisitionIR() As String
     Text = Text & "scan:" & vbCrLf
     Text = Text & "  %index = phi i64 [ 0, %entry ], [ %next, %advance ]" & vbCrLf
     Text = Text & "  %slot = call ptr @ube.resource.slot(ptr %ctx, i64 %index)" & vbCrLf
+    Text = Text & "  %absent = icmp eq ptr %slot, null" & vbCrLf
+    Text = Text & "  br i1 %absent, label %stale, label %look" & vbCrLf
+    Text = Text & "look:" & vbCrLf
     Text = Text & "  %token = load atomic i64, ptr %slot acquire, align 8" & vbCrLf
     Text = Text & "  %matches = icmp eq i64 %token, %wanted" & vbCrLf
     Text = Text & "  br i1 %matches, label %claim, label %advance" & vbCrLf
@@ -383,8 +429,7 @@ Private Function FileAcquisitionIR() As String
     Text = Text & "  br label %stale" & vbCrLf
     Text = Text & "advance:" & vbCrLf
     Text = Text & "  %next = add i64 %index, 1" & vbCrLf
-    Text = Text & "  %more = icmp ult i64 %next, 64" & vbCrLf
-    Text = Text & "  br i1 %more, label %scan, label %stale" & vbCrLf
+    Text = Text & "  br label %scan" & vbCrLf
     Text = Text & "done:" & vbCrLf
     Text = Text & "  ret ptr %slot" & vbCrLf
     Text = Text & "busy:" & vbCrLf

@@ -37,8 +37,9 @@ ownership, and a successful retry clears it.
 Each scenario requires zero observed allocations and handles after explicit
 close and disposal. Disposal with live files must fail without closing them.
 Two contexts receive different tokens and reject each other's identities.
-The 64-owner registry is exhausted without an extra OS open, then released and
-reused with fresh tokens. Internal harness calls check scalar outputs overlapping
+A 65th owner, one more than the registry starts with, is opened; all are then
+released and a slot is reused with a fresh token. The block the registry grew
+by is among the allocations that must be gone after disposal. Internal harness calls check scalar outputs overlapping
 array descriptors/payloads: invalid aliases cannot alter storage or lose owners.
 
 Test-only wrappers rename named target definitions in a copy of emitted LLVM,

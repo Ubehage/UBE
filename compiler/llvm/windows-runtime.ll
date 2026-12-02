@@ -48,11 +48,45 @@ entry:
   ret ptr %address
 }
 
+%ube.resource.chunk = type { ptr, [64 x %ube.resource] }
+define internal ptr @ube.resource.more(ptr %ctx) {
+entry:
+  %program = call ptr @ube.thread.program(ptr %ctx)
+  %address = getelementptr %ube.program, ptr %program, i32 0, i32 16
+  ret ptr %address
+}
+
 define internal ptr @ube.resource.slot(ptr %ctx, i64 %index) {
 entry:
+  %inside = icmp ult i64 %index, 64
+  br i1 %inside, label %fixed, label %extended
+fixed:
   %program = call ptr @ube.thread.program(ptr %ctx)
   %address = getelementptr %ube.program, ptr %program, i32 0, i32 5, i64 %index
   ret ptr %address
+extended:
+  %past = sub i64 %index, 64
+  %wanted = lshr i64 %past, 6
+  %within = and i64 %past, 63
+  %first = call ptr @ube.resource.more(ptr %ctx)
+  br label %walk
+walk:
+  %link = phi ptr [ %first, %extended ], [ %chunk, %step ]
+  %left = phi i64 [ %wanted, %extended ], [ %fewer, %step ]
+  %chunk = load atomic ptr, ptr %link acquire, align 8
+  %missing = icmp eq ptr %chunk, null
+  br i1 %missing, label %absent, label %found
+found:
+  %last = icmp eq i64 %left, 0
+  br i1 %last, label %here, label %step
+step:
+  %fewer = sub i64 %left, 1
+  br label %walk
+here:
+  %extra = getelementptr %ube.resource.chunk, ptr %chunk, i32 0, i32 1, i64 %within
+  ret ptr %extra
+absent:
+  ret ptr null
 }
 
 define internal ptr @ube.module.owner(ptr %ctx, i64 %index) {
@@ -774,12 +808,54 @@ done:
 failed:
   ret i64 0
 }
+define internal void @ube.resource.release(ptr %ctx) {
+entry:
+  %first = call ptr @ube.resource.more(ptr %ctx)
+  %head = load atomic ptr, ptr %first acquire, align 8
+  store atomic ptr null, ptr %first release, align 8
+  br label %scan
+scan:
+  %chunk = phi ptr [ %head, %entry ], [ %next, %drop ]
+  %none = icmp eq ptr %chunk, null
+  br i1 %none, label %done, label %drop
+drop:
+  %next = load atomic ptr, ptr %chunk acquire, align 8
+  %released = call i1 @ube.target.release(ptr %chunk)
+  br label %scan
+done:
+  ret void
+}
+define internal i1 @ube.resource.grow(ptr %ctx) {
+entry:
+  %chunk = call ptr @ube.target.allocate(i64 2568)
+  %none = icmp eq ptr %chunk, null
+  br i1 %none, label %failed, label %first
+first:
+  %head = call ptr @ube.resource.more(ptr %ctx)
+  br label %walk
+walk:
+  %link = phi ptr [ %head, %first ], [ %seen, %walk ]
+  %pair = cmpxchg ptr %link, ptr null, ptr %chunk acq_rel acquire
+  %seen = extractvalue { ptr, i1 } %pair, 0
+  %won = extractvalue { ptr, i1 } %pair, 1
+  br i1 %won, label %done, label %walk
+done:
+  ret i1 true
+failed:
+  ret i1 false
+}
 define internal ptr @ube.resource.reserve(ptr %ctx) {
 entry:
   br label %scan
 scan:
-  %index = phi i64 [ 0, %entry ], [ %next, %advance ]
+  %index = phi i64 [ 0, %entry ], [ %next, %advance ], [ %index, %grow ]
   %slot = call ptr @ube.resource.slot(ptr %ctx, i64 %index)
+  %absent = icmp eq ptr %slot, null
+  br i1 %absent, label %grow, label %look
+grow:
+  %grown = call i1 @ube.resource.grow(ptr %ctx)
+  br i1 %grown, label %scan, label %failed
+look:
   %token = load atomic i64, ptr %slot acquire, align 8
   %empty = icmp eq i64 %token, 0
   br i1 %empty, label %claim, label %advance
@@ -797,8 +873,7 @@ unlock:
   br label %advance
 advance:
   %next = add i64 %index, 1
-  %more = icmp ult i64 %next, 64
-  br i1 %more, label %scan, label %failed
+  br label %scan
 done:
   ret ptr %slot
 failed:
@@ -816,6 +891,9 @@ entry:
 scan:
   %index = phi i64 [ 0, %entry ], [ %next, %advance ]
   %slot = call ptr @ube.resource.slot(ptr %ctx, i64 %index)
+  %absent = icmp eq ptr %slot, null
+  br i1 %absent, label %done, label %look
+look:
   %token = load atomic i64, ptr %slot acquire, align 8
   %busy.ptr = getelementptr %ube.resource, ptr %slot, i32 0, i32 4
   %busy = load atomic i64, ptr %busy.ptr acquire, align 8
@@ -824,8 +902,7 @@ scan:
   br i1 %live, label %failed, label %advance
 advance:
   %next = add i64 %index, 1
-  %more = icmp ult i64 %next, 64
-  br i1 %more, label %scan, label %done
+  br label %scan
 done:
   ret i1 true
 failed:
@@ -838,6 +915,9 @@ entry:
 scan:
   %index = phi i64 [ 0, %entry ], [ %next, %advance ]
   %slot = call ptr @ube.resource.slot(ptr %ctx, i64 %index)
+  %absent = icmp eq ptr %slot, null
+  br i1 %absent, label %stale, label %look
+look:
   %token = load atomic i64, ptr %slot acquire, align 8
   %matches = icmp eq i64 %token, %wanted
   br i1 %matches, label %claim, label %advance
@@ -855,8 +935,7 @@ unlock:
   br label %stale
 advance:
   %next = add i64 %index, 1
-  %more = icmp ult i64 %next, 64
-  br i1 %more, label %scan, label %stale
+  br label %scan
 done:
   ret ptr %slot
 busy:

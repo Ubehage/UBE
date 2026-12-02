@@ -95,9 +95,9 @@ Surveyed on 2026-12-01, nothing built yet. What the survey found:
   the current position and setting the position back to the end of the line.
   That costs two system calls for a line; a buffer in the native table can
   replace it later without changing the statements.
-- The runtime holds at most 64 open resources at a time, so at most 64 file
-  numbers can be open although there are 511. VB6 allows more; record it
-  with step 2.
+- The runtime held at most 64 open resources at a time. Fixed on 2026-12-02:
+  the table grows by blocks of 64 (`runtime/tests/open-resources/README.md`),
+  so all 511 file numbers can be open.
 - The compiler calls a library procedure for a statement through a role in
   `ManagedSupport.TryResolve`; its roles are functions with fixed
   signatures, and the names come from `compiler/text/catalog.json`

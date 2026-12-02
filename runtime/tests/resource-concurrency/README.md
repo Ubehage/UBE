@@ -15,7 +15,7 @@ reads and compares every byte, closes and deletes. An open barrier for each
 iteration exercises simultaneous live owners. Conditional yields vary admission
 order. Exact source assertions check success, failure outputs, lengths, transfer
 counts, cleared close tokens, and all 256 positive tokens for pairwise uniqueness.
-The registry has 64 slots, so 256 successive identities exercise slot reuse.
+The registry starts with 64 slots, so 256 successive identities exercise slot reuse.
 
 A separate deterministic same-token case claims an existing slot in the test
 bridge before starting a source worker. Its write must return False, Failure 13,

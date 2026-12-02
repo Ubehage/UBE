@@ -42,10 +42,10 @@ entry:
   ret { i1, i64 } %result
 }
   br label %b{0}  br i1 %v{0}, label %b{1}, label %b{2}b{0}:  %v{0} = add i64 0, {1}  %v{0} = load atomic i64, ptr %v{1} monotonic, align 8  store atomic i64 %v{0}, ptr %v{1} monotonic, align 8%ube.thread = type { i64, i64, ptr, ptr, ptr, ptr, ptr, i64, i64 }
-%ube.program = type { [{0} x i64], [{1} x i64], ptr, i64, i64, [64 x %ube.resource], i64, i64, i64, [{0} x ptr], ptr, i64, i64, [65 x [8 x i64]], ptr, ptr }
+%ube.program = type { [{0} x i64], [{1} x i64], ptr, i64, i64, [64 x %ube.resource], i64, i64, i64, [{0} x ptr], ptr, i64, i64, [65 x [8 x i64]], ptr, ptr, ptr }
 %ube.context = type { i64, i64, ptr, ptr, ptr, ptr, ptr, i64, i64, %ube.program }define { i1, i64 } @ube.proc.{0}(ptr %ctx, i64 %arg.{0}, ptr %arg.{0}) {}%ube.resource = type { i64, ptr, ptr, i64, i64 }%ube.resource = type { i64, ptr, ptr, i64, i64 }
 %ube.thread = type { i64, i64, ptr, ptr, ptr, ptr, ptr, i64, i64 }
-%ube.program = type { [{0} x i64], [{1} x i64], ptr, i64, i64, [64 x %ube.resource], i64, i64, i64, [{0} x ptr], ptr, i64, i64, [65 x [8 x i64]], ptr, ptr }
+%ube.program = type { [{0} x i64], [{1} x i64], ptr, i64, i64, [64 x %ube.resource], i64, i64, i64, [{0} x ptr], ptr, i64, i64, [65 x [8 x i64]], ptr, ptr, ptr }
 %ube.context = type { i64, i64, ptr, ptr, ptr, ptr, ptr, i64, i64, %ube.program }
 
 declare { i16, i1 } @llvm.smul.with.overflow.i16(i16, i16)
@@ -97,6 +97,7 @@ threads:
   %threads.disposed = call i1 @ube.thread.program.dispose(ptr %ctx)
   br i1 %threads.disposed, label %release, label %busy
 release:
+  call void @ube.resource.release(ptr %ctx)
   %array.{0} = call ptr @ube.storage.address(ptr %ctx, i64 {1})
   call void @ube.array.clear(ptr %ctx, ptr %array.{0})
   %managed.closed = call i1 @ube.managed.shutdown(ptr %ctx)
