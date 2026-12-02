@@ -73,7 +73,8 @@ End Function
 ' Opens a file for writing and creates it when it does not exist. An existing file is emptied when
 ' Keep is zero and left as it is otherwise; the position is at the start either way. A file that is
 ' open anywhere else is refused with FileFailures.FileInUse, as TryOpen and TryCreateNew refuse a
-' file that is open in a way that does not allow them.
+' file that is open in a way that does not allow them. When Keep is 2 the file can be read as well
+' as written, and others may open it for reading and writing at the same time.
 Public Intrinsic Function TryOpenForWriting(ByRef PathUtf8() As Byte, ByVal Keep As Long, ByRef Token As Long, ByRef Failure As Long) As Boolean
 Attribute TryOpenForWriting.UBE_Primitive = "File.TryOpenForWriting"
 End Function

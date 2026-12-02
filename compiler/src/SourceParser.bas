@@ -160,6 +160,17 @@ Public Const LibraryPrintNothing As Long = 12
 Public Const LibraryWriteValue As Long = 13
 Public Const LibraryWriteComma As Long = 14
 Public Const LibraryInputValue As Long = 15
+Public Const LibraryOpenBinary As Long = 16
+Public Const LibraryOpenBinaryRead As Long = 17
+Public Const LibraryOpenBinaryWrite As Long = 18
+Public Const LibraryOpenRandom As Long = 19
+Public Const LibraryOpenRandomDefault As Long = 20
+Public Const LibraryGetNext As Long = 21
+Public Const LibraryGetAt As Long = 22
+Public Const LibraryPutNext As Long = 23
+Public Const LibraryPutAt As Long = 24
+Public Const LibrarySeekTo As Long = 25
+Public Const LibrarySeekPosition As Long = 26
 
 ' Code: a size or nesting limit was exceeded.
 Private Const SyntaxLimit As Long = 4
@@ -799,6 +810,9 @@ Private Function ParsePrimary(ByRef B() As Byte, ByRef T() As SourceScanner.Sour
     ElseIf Code = SyntaxTokens.KwNothing Then
         S.Position = S.Position + 1
         Node = NewNode(T, N, S, D, NothingNode, Start)
+        If Node = 0 Then Exit Function
+    ElseIf Code = SyntaxTokens.KwSeek And CodeAt(B, T, S, 1) = SyntaxTokens.SymOpen Then
+        Node = ParseSeekFunction(B, T, N, S, D)
         If Node = 0 Then Exit Function
     ElseIf Code = SyntaxTokens.SymPlus Or Code = SyntaxTokens.SymMinus Or Code = SyntaxTokens.KwNot Then
         S.Position = S.Position + 1
@@ -1534,20 +1548,152 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' Parses the Access clause of Open ... For Binary or For Random, when there is one, and returns the
+' library procedure that opens the file: Selected as it is for Access Read Write or no clause, and
+' for a Binary file the procedure for Access Read or Access Write. Zero when the clause is refused,
+' which Access Read and Access Write of a Random file are.
+Private Function ParseFileAccess(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Selected As Long) As Long
+    Dim Reads As Boolean
+    Dim Writes As Boolean
+    Dim Chosen As Long
+    On Error GoTo Failed
+    ParseFileAccess = Selected
+    If Not WordIs(B, T, S, CompilerText.FileWordAccess) Then Exit Function
+    S.Position = S.Position + 1
+    If WordIs(B, T, S, CompilerText.FileWordRead) Then
+        Reads = True
+        S.Position = S.Position + 1
+    End If
+    If CodeAt(B, T, S, 0) = SyntaxTokens.KwWrite Then
+        Writes = True
+        S.Position = S.Position + 1
+    End If
+    If Reads And Writes Then Exit Function
+    If Reads And Selected = LibraryOpenBinary Then Chosen = LibraryOpenBinaryRead
+    If Writes And Selected = LibraryOpenBinary Then Chosen = LibraryOpenBinaryWrite
+    If Chosen = 0 Then Reject T, S, D, UnsupportedSyntax, FileMode
+    ParseFileAccess = Chosen
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Parses Get #number, position, variable and, when Putting, Put #number, position, value, after
+' the word. The position may be left out. Put is a call of the library procedure PutAt or PutNext.
+' Get is the assignment variable = GetAt(number, position, variable) or GetNext(number, variable),
+' as Input # is an assignment: the library sees what kind of variable it is given and how much to
+' read. The number, and for Get the variable, are parsed again from the same tokens for the call.
+Private Function ParseGetPut(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Start As Long, ByVal Putting As Boolean) As Long
+    Dim NumberAt As Long
+    Dim PlaceAt As Long
+    Dim ValueAt As Long
+    Dim After As Long
+    Dim Depth As Long
+    Dim Code As Long
+    Dim Node As Long
+    Dim Asked As Long
+    Dim Value As Long
+    Dim Placed As Boolean
+    On Error GoTo Failed
+    If Not SkipFileNumber(B, T, S, D, NumberAt) Then Exit Function
+    PlaceAt = S.Position
+    ' The position ends at the next comma outside parentheses.
+    Do While Not StatementEnd(B, T, S)
+        If Not Checkpoint(T, S, D) Then Exit Function
+        Code = CodeAt(B, T, S, 0)
+        If Code = SyntaxTokens.SymComma And Depth = 0 Then Exit Do
+        If Code = SyntaxTokens.SymOpen Then Depth = Depth + 1
+        If Code = SyntaxTokens.SymClose Then Depth = Depth - 1
+        S.Position = S.Position + 1
+    Loop
+    Placed = S.Position <> PlaceAt
+    If Not Expect(B, T, S, D, SyntaxTokens.SymComma) Then Exit Function
+    ValueAt = S.Position
+    If Putting Then
+        Code = LibraryPutNext
+        If Placed Then Code = LibraryPutAt
+        Asked = NewLibraryCall(T, N, S, D, Code, Start, Start)
+        If Asked = 0 Then Exit Function
+        Node = Asked
+    Else
+        Node = NewNode(T, N, S, D, AssignmentNode, ValueAt)
+        If Node = 0 Then Exit Function
+        Value = ParsePostfix(B, T, N, S, D)
+        If Value = 0 Then Exit Function
+        AddChild N, Node, Value
+        After = S.Position
+        Code = LibraryGetNext
+        If Placed Then Code = LibraryGetAt
+        Asked = NewLibraryCall(T, N, S, D, Code, ValueAt, Start)
+        If Asked = 0 Then Exit Function
+        ' The call is an expression, not a statement.
+        N(Asked - 1).Value = 0
+    End If
+    S.Position = NumberAt
+    If Not ParseFileNumber(B, T, N, S, D, Asked) Then Exit Function
+    If Placed Then
+        S.Position = PlaceAt
+        Value = ParseExpression(B, T, N, S, D, 1)
+        If Value = 0 Then Exit Function
+        AddChild N, Asked, Value
+    End If
+    S.Position = ValueAt
+    If Putting Then
+        Value = ParseExpression(B, T, N, S, D, 1)
+    Else
+        Value = ParsePostfix(B, T, N, S, D)
+    End If
+    If Value = 0 Then Exit Function
+    AddChild N, Asked, Value
+    If Not Putting Then
+        S.Position = After
+        FinishNode T, N, S, Asked
+        AddChild N, Node, Asked
+    End If
+    ParseGetPut = Node
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Parses Seek(number) in an expression, at the word Seek, as a call of the library function that
+' tells where the file stands. Seek is a reserved word, so the function cannot be found by its name.
+Private Function ParseSeekFunction(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic) As Long
+    Dim Start As Long
+    Dim Node As Long
+    Dim Value As Long
+    On Error GoTo Failed
+    Start = S.Position
+    S.Position = S.Position + 2
+    Node = NewLibraryCall(T, N, S, D, LibrarySeekPosition, Start, Start)
+    If Node = 0 Then Exit Function
+    N(Node - 1).Value = 0
+    Value = ParseExpression(B, T, N, S, D, 1)
+    If Value = 0 Then Exit Function
+    AddChild N, Node, Value
+    If Not Expect(B, T, S, D, SyntaxTokens.SymClose) Then Exit Function
+    FinishNode T, N, S, Node
+    ParseSeekFunction = Node
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' Tells whether the statement at the current token is one that ParseFileStatement parses.
 Private Function IsFileStatement(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef S As ParserState) As Boolean
     Dim Code As Long
     On Error GoTo Failed
     Code = CodeAt(B, T, S, 0)
     IsFileStatement = Code = SyntaxTokens.KwOpen Or Code = SyntaxTokens.KwClose Or Code = SyntaxTokens.KwPrint Or Code = SyntaxTokens.KwWrite Or Code = SyntaxTokens.KwInput
+    If Code = SyntaxTokens.KwGet Or Code = SyntaxTokens.KwPut Or Code = SyntaxTokens.KwSeek Then IsFileStatement = CodeAt(B, T, S, 1) = SyntaxTokens.SymHash
     If Code = SyntaxTokens.KwLine Then IsFileStatement = CodeAt(B, T, S, 1) = SyntaxTokens.KwInput
     Exit Function
 Failed:
     Err.Raise Err.Number
 End Function
 
-' Parses Open ... For Input, Output or Append As, Close, Line Input #, Print #, Write # and Input #
-' as calls of the library module NumberedFiles. Close with several numbers and the statements with
+' Parses Open, Close, Line Input #, Print #, Write #, Input #, Get, Put and Seek as calls of the
+' library module NumberedFiles. Close with several numbers and the statements with
 ' a list are several statements; all but the last are added to Parent, and the result is the last.
 Private Function ParseFileStatement(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Parent As Long) As Long
     Dim Start As Long
@@ -1567,13 +1713,28 @@ Private Function ParseFileStatement(ByRef B() As Byte, ByRef T() As SourceScanne
         If CodeAt(B, T, S, 0) = SyntaxTokens.KwInput Then Code = LibraryOpenInput
         If WordIs(B, T, S, CompilerText.FileWordOutput) Then Code = LibraryOpenOutput
         If WordIs(B, T, S, CompilerText.FileWordAppend) Then Code = LibraryOpenAppend
+        If WordIs(B, T, S, CompilerText.FileWordBinary) Then Code = LibraryOpenBinary
+        If WordIs(B, T, S, CompilerText.FileWordRandom) Then Code = LibraryOpenRandomDefault
         If Code = 0 Then Reject T, S, D, UnsupportedSyntax, FileMode: Exit Function
         S.Position = S.Position + 1
+        If Code = LibraryOpenBinary Or Code = LibraryOpenRandomDefault Then
+            Code = ParseFileAccess(B, T, S, D, Code)
+            If Code = 0 Then Exit Function
+        End If
         If Not Expect(B, T, S, D, SyntaxTokens.KwAs) Then Exit Function
         Node = NewLibraryCall(T, N, S, D, Code, Start, Start)
         If Node = 0 Then Exit Function
         AddChild N, Node, Value
         If Not ParseFileNumber(B, T, N, S, D, Node) Then Exit Function
+        If Code = LibraryOpenRandomDefault And WordIs(B, T, S, CompilerText.FileWordLen) Then
+            ' Len = length: the length of a record.
+            S.Position = S.Position + 1
+            If Not Expect(B, T, S, D, SyntaxTokens.SymEqual) Then Exit Function
+            Value = ParseExpression(B, T, N, S, D, 1)
+            If Value = 0 Then Exit Function
+            AddChild N, Node, Value
+            N(Node - 1).Modifier = LibraryOpenRandom
+        End If
     ElseIf Code = SyntaxTokens.KwClose Then
         If StatementEnd(B, T, S) Then
             Node = NewLibraryCall(T, N, S, D, LibraryCloseAll, Start, Start)
@@ -1597,6 +1758,20 @@ Private Function ParseFileStatement(ByRef B() As Byte, ByRef T() As SourceScanne
     ElseIf Code = SyntaxTokens.KwInput Then
         Node = ParseInput(B, T, N, S, D, Parent, Start)
         If Node = 0 Then Exit Function
+    ElseIf Code = SyntaxTokens.KwGet Or Code = SyntaxTokens.KwPut Then
+        Node = ParseGetPut(B, T, N, S, D, Start, Code = SyntaxTokens.KwPut)
+        If Node = 0 Then Exit Function
+    ElseIf Code = SyntaxTokens.KwSeek Then
+        If Not SkipFileNumber(B, T, S, D, Value) Then Exit Function
+        Node = NewLibraryCall(T, N, S, D, LibrarySeekTo, Start, Start)
+        If Node = 0 Then Exit Function
+        Code = S.Position
+        S.Position = Value
+        If Not ParseFileNumber(B, T, N, S, D, Node) Then Exit Function
+        S.Position = Code
+        Value = ParseExpression(B, T, N, S, D, 1)
+        If Value = 0 Then Exit Function
+        AddChild N, Node, Value
     Else
         S.Position = S.Position + 1
         If Not Expect(B, T, S, D, SyntaxTokens.SymHash) Then Exit Function

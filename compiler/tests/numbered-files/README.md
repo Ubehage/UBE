@@ -3,9 +3,9 @@
 `Open … For Input As #n`, `Close`, `Line Input #`, and the functions `EOF`,
 `LOF` and `FreeFile`. Added on 2026-12-02 as the second step of "the
 numbered-file statements" in `compiler/Roadmap.md`. Writing with `Output`,
-`Append` and `Print #` is the second part of this document, and `Write #`
-and `Input #` the third. `Binary` and `Random` files are the step after
-them; the plan is in `compiler/Progress.md`.
+`Append` and `Print #` is the second part of this document, `Write #` and
+`Input #` the third, and `Binary` and `Random` files the fourth. How the
+five steps were planned is in `compiler/VB6-STATEMENTS.md`.
 
 ```vb
 Dim Text As String
@@ -74,9 +74,9 @@ statement that fails is skipped unless the procedure has `On Error GoTo`.
 - **`FreeFile` gives up at 255** with error 67 (what VB6 does with 255
   numbers open was not probed). The numbers from 256 to 512 that
   `FreeFile(1)` would give can still be opened by writing them.
-- **The modes `Binary` and `Random`** are refused with 8/3/55, and `Access`,
-  `Lock`, `Shared` and `Len =` as an unexpected word (8/2/1) or a missing
-  line end.
+- **`Access`, `Lock`, `Shared` and `Len =`** on a file open for `Input` are
+  refused as an unexpected word (8/2/1) or a missing line end, and a mode
+  that does not exist with 8/3/55.
 - **One file number used by two threads at once**: no number is lost and
   nothing crashes, but two threads that read lines from one number at the
   same time can get the same line or parts of lines. VB6 has no threads.
@@ -113,7 +113,7 @@ statement that fails is skipped unless the procedure has `On Error GoTo`.
 
 | Source | Reported as |
 |---|---|
-| A mode other than `Input`, `Output` and `Append` (`For Binary`) | 8/3/55 |
+| A mode that does not exist (`For Reading`) | 8/3/55 |
 | No `For` (`Open "x" As #1`) | 8/2/1 |
 | No `As` and number | 8/2/1 |
 | No path | 8/3/11 |
@@ -287,7 +287,7 @@ A refused `Open … For Output` does not empty the file.
 | `Spc` or `Tab` without its closing parenthesis | 8/2/1 |
 | An array in the list | 0/10/12 |
 | `Print #` outside a procedure | 8/3/37 |
-| A mode other than `Input`, `Output` and `Append` (`For Binary`) | 8/3/55 |
+| A mode that does not exist (`For Reading`) | 8/3/55 |
 
 ## Not checked
 
@@ -508,3 +508,188 @@ Three of the four failures are the ones that failed before this work
 `runtime/tests/managed-text/support-install-check.ps1`). The fourth,
 `compiler/tests/ide-context/loading-check.ps1`, fails now and then; run alone
 twice against the same compiler it passed both times.
+
+# Binary and Random files
+
+`Open … For Binary`, `Open … For Random`, `Get`, `Put`, `Seek` and `Loc`.
+Added on 2026-12-02 as the fifth and last step of "the numbered-file
+statements".
+
+```vb
+Dim Count As Long
+Open "data.bin" For Binary As #1
+Put #1, , Count
+Get #1, 1, Count
+Close #1
+```
+
+## What it does
+
+Checked against Visual Basic 6.00.9782 with one more probe program; every
+row is what VB6 did, except where "Different from VB6" below says otherwise.
+
+| Source | Result |
+|---|---|
+| `Open path For Binary As #n` | Opens the file for reading and writing at any byte. It is made when it is not there and never emptied |
+| `… For Binary Access Read As #n` | The same, but `Put` is error 75 |
+| `… For Binary Access Write As #n` | The same, but `Get` is error 75 |
+| `Open path For Random As #n Len = length` | Opens a file of records of `length` bytes; 128 when `Len =` is left out |
+| `Put #n, place, value` | Writes the bytes of the value at `place` |
+| `Put #n, , value` | Writes them where the file stands |
+| `Get #n, place, variable`, `Get #n, , variable` | Reads as many bytes as the variable takes |
+| `Seek #n, place` | Moves the file to `place` |
+| `Seek(n)` | Where the next read or write is |
+| `Loc(n)` | Where the last read or write was |
+
+A place is counted from 1. In a `Binary` file it is a byte, in a `Random`
+file a record.
+
+The bytes of a value:
+
+| Kind | Bytes |
+|---|---|
+| `Byte` | 1 |
+| `Integer` | 2, the lowest byte first |
+| `Long` | 4, the lowest byte first |
+| `Single`, `Double` | 4 and 8, as the processor holds them |
+| `Boolean` | 2: 255 and 255 for `True`, 0 and 0 for `False`. Any byte that is not zero reads as `True` |
+| `String` in a `Binary` file | The text and nothing else. `Get` reads as many bytes as the text in the variable has |
+| `String` in a `Random` file | Two bytes that hold the length, then the text |
+
+- **Past the end.** `Put` at a place past the end makes the file longer; the
+  bytes between are zero. `Get` of bytes the file does not have gives zero
+  for them, and the file then stands past them all. `EOF` is `True` when the
+  file stands past its end, so it turns `True` after a `Get` that could not
+  read everything it asked for, not at the last byte.
+- **Records.** After a `Get` or `Put` in a `Random` file, the file stands at
+  the next record whatever the value took. A value longer than a record is
+  error 59; a text may be two bytes shorter than a record. The file is not
+  filled up to the end of the last record.
+- **`Loc`** of a `Binary` file is the last byte read or written, of a
+  `Random` file the last record. For a file open for `Output` it is the
+  position in blocks of 128 bytes, and for `Input` that plus one.
+- **`Seek(n)`** of a file open for `Input` or `Output` is the next byte,
+  counted from 1, and `Seek #n` moves such a file too.
+- `Line Input #` and `Input #` read a `Binary` file; `Print #` and `Write #`
+  are error 54.
+- One file can be open on two numbers for `Binary`.
+
+| While the program runs | Error |
+|---|---|
+| A place below 1 in `Get`, `Put` or `Seek` | 63 |
+| A value that does not fit in a record | 59 |
+| `Put` with `Access Read`, `Get` with `Access Write` | 75 |
+| `Get` or `Put` on a file open for `Input`, `Output` or `Append` | 54 |
+| `Print #` or `Write #` on a `Binary` or `Random` file | 54 |
+| `Get`, `Put`, `Seek`, `Seek(n)` or `Loc(n)` on a number that is not open | 52 |
+| `Len = 0` | 5 |
+| `Len =` above 32767 | 6 |
+| `Open … For Output` of a file that is open for `Binary` | 55 |
+
+## Different from VB6
+
+- **Arrays and `Type` values** cannot be read or written with `Get` and
+  `Put` yet: an array is refused (0/10/12). Reading a whole file into a
+  `Byte` array, which VB6 programs often do, waits for this. So do
+  fixed-length strings, `Currency`, `Date` and a `Variant` that holds
+  nothing (error 13).
+- **Text is UTF-8.** `Put` writes a text as UTF-8 and `Get` reads as many
+  bytes as the text in the variable has in UTF-8. Bytes that are not UTF-8
+  are error 13, so a `String` cannot hold arbitrary bytes of a file as it
+  can in VB6. This waits for the roadmap item "VB6 strings".
+- **A `Variant` variable** in `Get` is read as the kind of value it holds.
+- **`Open … For Input` of a file that is open for `Binary`** succeeds; VB6
+  gives error 55.
+- **`Access Read` and `Access Write` of a `Random` file**, `Lock` clauses and
+  `Shared` are refused (8/3/55 or an unexpected word), and so is `Len =` on
+  a file that is not `Random`. `Access` on `Input`, `Output` and `Append` is
+  refused too.
+- **`Seek` needs its `#`** as a statement; VB6 also accepts `Seek 1, 5`.
+- **`Len = -1`** is error 5; VB6 accepts it.
+- **`Seek(n)` and `Loc(n)` of a file open for `Append`** count from the start
+  of the file. VB6 gives 1 and 0 just after the file is opened, whatever it
+  holds.
+- **`Get` on a file open for `Input`** is error 54 here; this was not in a
+  probe.
+- **`Single` and `Double`** go through their shortest text on the way to and
+  from the file. Every finite number comes back as it was; an infinity or a
+  value that is not a number is not checked.
+- **The place and the file number are worked out again** where the statement
+  is turned into its parts, as for the other statements, and for `Get` the
+  variable is worked out twice.
+
+## How it is built
+
+- **A file open both ways** is new in the runtime: `TryOpenForWriting` with
+  `Keep` 2 opens for reading and writing, shared with others who do the
+  same. The runtime keeps it as resource kind 6, which reads, writes,
+  flushes, moves, measures and closes as a file
+  (`bootstrap/src/NativeFileRuntime.bas`).
+- **What a number is open for** is kept in the number's state cell, above
+  the column: the cell is the purpose times 16,777,216 plus the column, or
+  for a `Random` file plus the length of a record. `Print #` and `Write #`
+  now ask for `Output` or `Append` there, and `Get` and `Put` for `Binary`
+  or `Random`.
+- **`Put` is a call and `Get` an assignment**, like `Print #` and `Input #`:
+  `Put #n, p, v` is `PutAt n, p, v` (`PutNext n, v` without a place), and
+  `Get #n, p, X` is `X = GetAt(n, p, X)` (`GetNext`). The library takes the
+  value as a `Variant` and reads its kind (`SourceParser.ParseGetPut`).
+- **`Seek(n)`** is parsed where an expression starts
+  (`SourceParser.ParseSeekFunction`) into a call of `SeekPosition`, because
+  `Seek` is a reserved word and cannot be the name of a library function.
+  `Loc` is an ordinary function of the library.
+- **`EOF`** of a `Binary` or `Random` file compares the position with the
+  length; nothing is remembered.
+- **Long writes** are sent to the runtime in parts of 32,768 bytes
+  (`NumberedFiles.SendBytes`), which `Print #` of a long text needed too.
+
+## Reported as (operation/code/reason)
+
+| Source | Reported as |
+|---|---|
+| `Access Read` or `Access Write` on a `Random` file, `Access` without a word | 8/3/55 |
+| `Len =` on a file that is not `Random` | 8/2/3 |
+| `Get #1` or `Seek #1` without a comma | 8/2/1 |
+| `Get #1, 2` or `Put #1, 2`: no variable or value | 8/2/1 |
+| `Get #1, , 5`: not a variable | 8/3/4 |
+| `Get` outside a procedure | 8/3/37 |
+
+## Not checked
+
+- `Line Input #` and `Input #` on a `Binary` file, beyond that they are
+  allowed.
+- A file larger than 2,147,483,647 bytes.
+- Two threads using `Get` and `Put` on one number at the same time: no byte
+  is lost, but each statement is a move and a read or write, so two threads
+  can read or write at each other's place.
+- Another program writing the file while it is open here.
+
+## Test
+
+```powershell
+powershell -NoProfile -File compiler/tests/numbered-files/binary-check.ps1 -CompilerExe <UBE.exe>
+```
+
+It builds two programs, unoptimized and optimized. One writes every kind of
+value to a `Binary` file and reads it back at given places, over the end and
+past it; the other does the same with records. The gate compares the two
+files they leave with the bytes VB6 wrote. Then nine programs must stop the
+build with the expected reason and location and write no output file.
+
+## Record
+
+Verified on 2026-12-02 with a compiler built from the VB6 seed:
+
+| Command | What it checked | Result |
+|---|---|---|
+| `bootstrap/tools/build-from-vb6.ps1 -Destination <folder> -Verify` | The seed builds the compiler, and the compiler rebuilds itself to the same executable twice | Passed |
+| `compiler/tests/numbered-files/binary-check.ps1 -CompilerExe <UBE.exe>` | This change | Passed, 50 assertions |
+| `fields-check.ps1`, `writing-check.ps1` and `check.ps1` in the same folder | The text-file statements still work | Passed, 52, 68 and 56 assertions |
+| `compiler/tests/emission-cancellation/check.ps1 -CompilerExe <UBE.exe>` | The compiler's own source still builds unoptimized | Passed |
+| `bootstrap/tests/self-hosting/check.ps1 -CompilerExe <UBE.exe> -BootstrapExe <seed>` | The compiler against the seed | Passed, 1012 assertions |
+| `bootstrap/tools/run-gates.ps1 -CompilerExe <UBE.exe> -BootstrapExe <seed> -Output <folder>` | Every gate, among them `bootstrap/tests/file-io/check.ps1` for the changed kind checks | 134 passed, 26 skipped, 3 failed |
+
+The three failures are the ones that failed before this work
+(`bootstrap/tests/concurrent-compilation/check.ps1`,
+`compiler/tests/debug-capability/check.ps1`,
+`runtime/tests/managed-text/support-install-check.ps1`).

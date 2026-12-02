@@ -166,31 +166,14 @@ where they disagree with this section.
   compiler and UBECore), `IsNot`, `Exit Loop`, `Exit While`, and yes/no library
   results typed `Long` instead of `Boolean`. Done 2026-12-01; record:
   [tests/non-vb6-forms/README.md](tests/non-vb6-forms/README.md).
-- [ ] **The VB6 statements still missing**: `Select Case`, `With`, `Property`
-  procedures, `Enum`, `Optional` and `ParamArray`, `ReDim` and `Erase` as
-  statements, `Declare` with `ByVal` at the call site, `GoSub`/`Return`,
-  `On … GoTo`, the numbered-file statements (text files done 2026-12-02:
-  `Open`, `Close`, `Line Input #`, `Input #`, `Print #`, `Write #`,
-  [tests/numbered-files/README.md](tests/numbered-files/README.md);
-  binary files remain). Done so far: `Select Case`
-  (2026-12-01, [tests/select-case/README.md](tests/select-case/README.md)),
-  `With` on an object of a known class (2026-12-01,
-  [tests/with/README.md](tests/with/README.md)), `Enum` in a standard module
-  (2026-12-01, [tests/enum/README.md](tests/enum/README.md)), `Optional`
-  for every type except `Variant` (2026-12-01,
-  [tests/optional/README.md](tests/optional/README.md)), `ReDim` and `Erase`
-  for an array of one dimension (2026-12-01,
-  [tests/redim/README.md](tests/redim/README.md)), `Property` procedures
-  and a `Function` read without parentheses (2026-12-01,
-  [tests/property/README.md](tests/property/README.md)), `Declare` for
-  numbers, text (`ByVal … As String`), a `Type` of numbers, `As Any` and
-  `ByVal` at the call site (2026-12-01,
-  [tests/declare/README.md](tests/declare/README.md)), `GoSub` and `Return`
-  (2026-12-01, [tests/gosub/README.md](tests/gosub/README.md)), `On … GoTo`
-  and `On … GoSub` (2026-12-01,
-  [tests/on-goto/README.md](tests/on-goto/README.md)). `ParamArray`,
-  `Optional` on a `Variant` and `IsMissing` need `Variant` in full and are
-  moved to "VB6 values".
+- [x] **The VB6 statements still missing**: `Select Case`, `With`, `Property`
+  procedures, `Enum`, `Optional`, `ReDim` and `Erase` as statements,
+  `Declare` with `ByVal` at the call site, `GoSub`/`Return`, `On … GoTo`, and
+  the numbered-file statements (`Open`, `Close`, `Line Input #`, `Input #`,
+  `Print #`, `Write #`, `Get`, `Put`, `Seek`). Done 2026-12-02; record:
+  [VB6-STATEMENTS.md](VB6-STATEMENTS.md), which names the record of each
+  statement and what each left open. `ParamArray`, `Optional` on a `Variant`
+  and `IsMissing` need `Variant` in full and are moved to "VB6 values".
 - [ ] **VB6 values**: `Date` as a day count, `Currency`, `Variant` in full,
   fixed-length `String`, default properties, late binding on `Object`, VB6's
   implicit conversions and arithmetic result types. Also: the type of a
@@ -226,9 +209,19 @@ where they disagree with this section.
   does. Found with `GoSub` on 2026-12-01: one call of a procedure holds at
   most 126 `GoSub`s that have not returned (error 28 after that; VB6 held
   100,000), because they are kept in the frame.
+  Found with the numbered-file statements on 2026-12-02: a number that is not
+  whole is converted to text as `0.25` and `100000000000000000000` (VB6:
+  `.25` with the system's decimal sign, and `1E+20`); `Get` and `Put` do not
+  take an array or a `Type` value; a `Variant` variable in `Input #` and
+  `Get` is read as the kind of value it holds; `FreeFile(1)` is refused
+  because a library procedure cannot have an `Optional` parameter; and
+  `Width #`, `Input$`, `Lock` and `Shared` do not exist.
 - [ ] **VB6 strings.** A `String` that can be changed in place (`Mid(...) =`)
   and that VB6 code can measure and index as VB6 does. Needs a design note
   first, because the runtime stores text as UTF-8 today.
+  Found with the numbered-file statements on 2026-12-02: files are read and
+  written as UTF-8 and text read from a file must be valid UTF-8, so a
+  `String` cannot hold the bytes of a binary file as it can in VB6.
 - [ ] **VB6 object lifetime.** `Class_Terminate` runs as soon as the last
   reference is gone; objects that only refer to each other are still cleaned
   up. Needs a design note first, because the runtime has a tracing collector

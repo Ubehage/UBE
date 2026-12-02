@@ -739,10 +739,12 @@ entry:
   %answer = call ptr @ube.target.file.outcome(ptr %handle)
   ret ptr %answer
 }
-define ptr @ube.target.file.rewrite(ptr %path, i1 %keep) {
+define ptr @ube.target.file.rewrite(ptr %path, i1 %keep, i1 %readable) {
 entry:
   %creation = select i1 %keep, i32 4, i32 2
-  %handle = call ptr @CreateFileW(ptr %path, i32 1073741952, i32 0, ptr null, i32 %creation, i32 128, ptr null)
+  %access = select i1 %readable, i32 -1073741824, i32 1073741952
+  %sharing = select i1 %readable, i32 3, i32 0
+  %handle = call ptr @CreateFileW(ptr %path, i32 %access, i32 %sharing, ptr null, i32 %creation, i32 128, ptr null)
   %answer = call ptr @ube.target.file.outcome(ptr %handle)
   ret ptr %answer
 }
@@ -1036,7 +1038,9 @@ define internal i1 @ube.file.open.mode(ptr %ctx, ptr %path, i64 %maximum, ptr %t
 entry:
   %create = icmp eq i64 %mode, 2
   %replace = icmp eq i64 %mode, 4
-  %keep = icmp eq i64 %mode, 5
+  %keep.only = icmp eq i64 %mode, 5
+  %update = icmp eq i64 %mode, 6
+  %keep = or i1 %keep.only, %update
   %rewrite = or i1 %replace, %keep
   %write = or i1 %create, %rewrite
   %directory = icmp eq i64 %mode, 3
@@ -1159,7 +1163,7 @@ open.file:
   br i1 %rewrite, label %open.rewrite, label %open.plain
 open.rewrite:
   call void @ube.managed.safe(ptr %ctx)
-  %rewrite.handle = call ptr @ube.target.file.rewrite(ptr %wide, i1 %keep)
+  %rewrite.handle = call ptr @ube.target.file.rewrite(ptr %wide, i1 %keep, i1 %update)
   call void @ube.managed.enter(ptr %ctx)
   br label %opened
 open.plain:
@@ -1188,7 +1192,8 @@ admit:
   %handle.ptr = getelementptr %ube.resource, ptr %slot, i32 0, i32 1
   store ptr %handle, ptr %handle.ptr
   %mode.ptr = getelementptr %ube.resource, ptr %slot, i32 0, i32 3
-  %kind.stored = select i1 %rewrite, i64 2, i64 %mode
+  %kind.written = select i1 %rewrite, i64 2, i64 %mode
+  %kind.stored = select i1 %update, i64 6, i64 %kind.written
   store atomic i64 %kind.stored, ptr %mode.ptr monotonic, align 8
   call void @ube.managed.safe(ptr %ctx)
   %kind = call i32 @ube.target.file.type(ptr %handle)
@@ -1297,7 +1302,9 @@ mode:
   %mode.ptr = getelementptr %ube.resource, ptr %slot, i32 0, i32 3
   %actual.mode = load atomic i64, ptr %mode.ptr monotonic, align 8
   %wanted.mode = select i1 %write, i64 2, i64 1
-  %right.mode = icmp eq i64 %actual.mode, %wanted.mode
+  %same.mode = icmp eq i64 %actual.mode, %wanted.mode
+  %both.mode = icmp eq i64 %actual.mode, 6
+  %right.mode = or i1 %same.mode, %both.mode
   br i1 %right.mode, label %check.empty, label %mode.fail
 mode.fail:
   call void @ube.resource.unlock(ptr %slot)
@@ -1434,7 +1441,11 @@ kind:
   %kind.value = load atomic i64, ptr %kind.ptr monotonic, align 8
   %kind.low = icmp sge i64 %kind.value, %minimum.kind
   %kind.high = icmp sle i64 %kind.value, %maximum.kind
-  %file.kind = and i1 %kind.low, %kind.high
+  %in.range = and i1 %kind.low, %kind.high
+  %both.kind = icmp eq i64 %kind.value, 6
+  %for.files = icmp eq i64 %minimum.kind, 1
+  %both.file = and i1 %both.kind, %for.files
+  %file.kind = or i1 %in.range, %both.file
   br i1 %file.kind, label %close, label %kind.fail
 kind.fail:
   call void @ube.resource.unlock(ptr %slot)
@@ -1475,7 +1486,9 @@ lookup:
 mode:
   %mode.ptr = getelementptr %ube.resource, ptr %slot, i32 0, i32 3
   %actual.mode = load atomic i64, ptr %mode.ptr monotonic, align 8
-  %writable = icmp eq i64 %actual.mode, 2
+  %write.mode = icmp eq i64 %actual.mode, 2
+  %both.mode = icmp eq i64 %actual.mode, 6
+  %writable = or i1 %write.mode, %both.mode
   br i1 %writable, label %flush, label %mode.fail
 mode.fail:
   call void @ube.resource.unlock(ptr %slot)
@@ -2240,7 +2253,9 @@ kind:
   %kind.value = load atomic i64, ptr %kind.ptr monotonic, align 8
   %kind.low = icmp sge i64 %kind.value, 1
   %kind.high = icmp sle i64 %kind.value, 2
-  %right.kind = and i1 %kind.low, %kind.high
+  %in.range = and i1 %kind.low, %kind.high
+  %both.kind = icmp eq i64 %kind.value, 6
+  %right.kind = or i1 %in.range, %both.kind
   br i1 %right.kind, label %query, label %kind.fail
 kind.fail:
   call void @ube.resource.unlock(ptr %slot)
@@ -2308,7 +2323,9 @@ pin:
   store { i64, i64, ptr, ptr } %snapshot.path, ptr %descriptor.path
   %pin.path = extractvalue { i64, i64, ptr, ptr } %snapshot.path, 3
   %kept = icmp ne i64 %keep, 0
-  %mode = select i1 %kept, i64 5, i64 4
+  %both = icmp eq i64 %keep, 2
+  %mode.kept = select i1 %kept, i64 5, i64 4
+  %mode = select i1 %both, i64 6, i64 %mode.kept
   %accepted = call i1 @ube.file.open.mode(ptr %ctx, ptr %descriptor.path, i64 0, ptr %token.out, ptr %length, ptr %failure, i64 %mode)
   call void @ube.block.drop(ptr %ctx, ptr %pin.path)
   ret i1 %accepted
@@ -2361,7 +2378,9 @@ kind:
   %kind.value = load atomic i64, ptr %kind.ptr monotonic, align 8
   %kind.low = icmp sge i64 %kind.value, 1
   %kind.high = icmp sle i64 %kind.value, 2
-  %right.kind = and i1 %kind.low, %kind.high
+  %in.range = and i1 %kind.low, %kind.high
+  %both.kind = icmp eq i64 %kind.value, 6
+  %right.kind = or i1 %in.range, %both.kind
   br i1 %right.kind, label %move, label %kind.fail
 kind.fail:
   call void @ube.resource.unlock(ptr %slot)

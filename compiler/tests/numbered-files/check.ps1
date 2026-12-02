@@ -309,7 +309,7 @@ foreach($name in $accepted.Keys){
 
 # Each rejected program must stop the build with the expected reason and location and leave no output.
 $rejected=@(
- @{Name='binary-mode';Reason='8/3/55';Location='Program.bas:3:18';Lines=@('Public Function Main() As Long','    Open "x" For Binary As #1','End Function')},
+ @{Name='unknown-mode';Reason='8/3/55';Location='Program.bas:3:18';Lines=@('Public Function Main() As Long','    Open "x" For Reading As #1','End Function')},
  @{Name='no-mode';Reason='8/2/1';Location='Program.bas:3:14';Lines=@('Public Function Main() As Long','    Open "x" As #1','End Function')},
  @{Name='no-number';Reason='8/2/1';Location='Program.bas:3:23';Lines=@('Public Function Main() As Long','    Open "x" For Input','End Function')},
  @{Name='no-path';Reason='8/3/11';Location='Program.bas:3:10';Lines=@('Public Function Main() As Long','    Open For Input As #1','End Function')},

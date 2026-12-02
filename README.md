@@ -61,9 +61,11 @@ Before any new features are added, Claude is putting the existing work in order:
    `With`, `Enum`, `Optional` parameters, `ReDim`, `Erase` and `Property`
    procedures work, and so does `Declare`, so a program can call Windows
    functions with numbers, text and custom types. `GoSub`, `Return`, `On … GoTo`
-   and `On … GoSub` work too. A program can read and write a text file by number
-   (`Open`, `Line Input #`, `Input #`, `Print #`, `Write #`, `EOF`, `Close`);
-   binary files are next.
+   and `On … GoSub` work too. A program can read and write files by number: text
+   files (`Open`, `Line Input #`, `Input #`, `Print #`, `Write #`, `Close`)
+   and binary files (`Get`, `Put`, `Seek`). That finishes the statements; the
+   values VB6 has and the compiler lacks (`Date`, `Currency`, `Variant` in
+   full) are next.
 
 **After that**
 

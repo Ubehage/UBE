@@ -122,7 +122,10 @@ Public Intrinsic Function TryOpenForWriting(ByRef PathUtf8() As Byte, ByVal Keep
 - **`TryOpenForWriting`** opens a file for writing and creates it when it is
   not there. With `Keep` zero an existing file is emptied; otherwise it is
   left as it is. The position is at the start either way. The file is opened
-  so that nothing else can open it while it is open.
+  so that nothing else can open it while it is open. With `Keep` 2 (added
+  for `Binary` and `Random` files) the file can be read as well as written,
+  and others may open it for reading and writing at the same time; the
+  runtime keeps such a file as resource kind 6.
 - **A file in use.** Every way of opening a file (`TryOpen`, `TryCreateNew`,
   `TryOpenForWriting`) now reports failure `FileInUse` (20), error number 70,
   when the operating system refuses because the file is open elsewhere in a

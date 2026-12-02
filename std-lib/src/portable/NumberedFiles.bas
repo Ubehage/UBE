@@ -1,9 +1,9 @@
 Attribute VB_Name = "NumberedFiles"
-' The files a program opens by number, as the Open, Close, Line Input #, Print #, Write # and
-' Input # statements of Visual Basic do. The compiler turns each of those statements into a call of a procedure of this module.
+' The files a program opens by number, as the Open, Close, Line Input #, Print #, Write #, Input #,
+' Get, Put and Seek statements of Visual Basic do. The compiler turns each of those statements into a call of a procedure of this module.
 ' The runtime keeps which number names which file (FilePrimitives.TryExchangeNumber) and one state
-' cell for each number (FilePrimitives.TryExchangeNumberState), where this module keeps how many
-' characters stand on the line being written. So this module keeps nothing between calls itself and
+' cell for each number (FilePrimitives.TryExchangeNumberState), where this module keeps what the
+' number is open for and how many characters stand on the line being written. So this module keeps nothing between calls itself and
 ' every thread of a program sees the same numbers.
 '
 ' A procedure without a handler skips a statement that fails, so each procedure here that calls one
@@ -37,6 +37,23 @@ Private Const ZoneWidth As Long = 14
 Private Const ForInput As Long = 0
 Private Const ForOutput As Long = 1
 Private Const ForAppend As Long = 2
+Private Const ForBinary As Long = 3
+Private Const ForBinaryRead As Long = 4
+Private Const ForBinaryWrite As Long = 5
+Private Const ForRandom As Long = 6
+
+' The state cell of a number holds what it is open for, times this, and below that the column of
+' the line being written or, for a Random file, the length of a record.
+Private Const StateUnit As Long = 16777216
+
+' The length of a record of a Random file that is opened without one.
+Private Const DefaultRecordLength As Long = 128
+
+' The most bytes one read or write asks the runtime for.
+Private Const ChunkBytes As Long = 32768
+
+' Loc counts a file open for Input, Output or Append in blocks of this many bytes.
+Private Const SequentialBlock As Long = 128
 
 ' Returns the file token bound to an open number. A number that is not open is error 52.
 Private Function TokenOf(ByVal Number As Long) As Long
@@ -72,10 +89,11 @@ Private Function OpenError(ByRef Path() As Byte) As Long
     If Kind <> 2 Then OpenError = ErrorNumbers.PathNotFound
 End Function
 
-' Opens Path on Number for reading (ForInput), for writing from empty (ForOutput) or for writing after
-' what the file holds (ForAppend). The number must be free (error 55) and from 1 to 512 (error 52);
+' Opens Path on Number for reading (ForInput), for writing from empty (ForOutput), for writing after
+' what the file holds (ForAppend), or for reading and writing at any place (the others). Payload is
+' the length of a record of a Random file and zero otherwise. The number must be free (error 55) and from 1 to 512 (error 52);
 ' it is looked at before the path. A file that is open in a way that does not allow this is error 55.
-Private Sub OpenOn(ByVal Path As String, ByVal Number As Long, ByVal Purpose As Long)
+Private Sub OpenOn(ByVal Path As String, ByVal Number As Long, ByVal Purpose As Long, ByVal Payload As Long)
     Dim Bytes() As Byte
     Dim Token As Long
     Dim Length As Long
@@ -89,10 +107,18 @@ Private Sub OpenOn(ByVal Path As String, ByVal Number As Long, ByVal Purpose As 
     If Not FilePrimitives.TryExchangeNumber(Number, 0, 0, Found) Then Err.Raise ErrorNumbers.FileAlreadyOpen
     Text.ToUtf8 Path, Bytes
     If BufferPrimitives.ByteStorageLength(Bytes) = 0 Then Err.Raise ErrorNumbers.PathFileAccessError
-    If Purpose = ForInput Then
+    If Purpose = ForBinaryRead Then
+        ' A file that is not there is made first, as Visual Basic makes it.
+        If OpenError(Bytes) = ErrorNumbers.FileNotFound Then
+            If FilePrimitives.TryOpenForWriting(Bytes, 1, Token, Failure) Then Call FilePrimitives.TryClose(Token, Failure)
+            Token = 0
+        End If
+    End If
+    If Purpose = ForInput Or Purpose = ForBinaryRead Then
         Opened = FilePrimitives.TryOpen(Bytes, LongMaximum, Token, Length, Failure)
     Else
-        If Purpose = ForAppend Then Keep = 1
+        If Purpose = ForAppend Or Purpose = ForBinaryWrite Then Keep = 1
+        If Purpose = ForBinary Or Purpose = ForRandom Then Keep = 2
         Opened = FilePrimitives.TryOpenForWriting(Bytes, Keep, Token, Failure)
     End If
     If Not Opened Then
@@ -117,7 +143,7 @@ Private Sub OpenOn(ByVal Path As String, ByVal Number As Long, ByVal Purpose As 
         Call FilePrimitives.TryClose(Token, Failure)
         Err.Raise ErrorNumbers.FileAlreadyOpen
     End If
-    SetColumn Number, 0
+    SetState Number, Purpose * StateUnit + Payload
     Exit Sub
 Failed:
     Err.Raise Err.Number
@@ -126,7 +152,7 @@ End Sub
 ' Open Path For Input As #Number.
 Public Sub OpenInput(ByVal Path As String, ByVal Number As Integer)
     On Error GoTo Failed
-    OpenOn Path, Number, ForInput
+    OpenOn Path, Number, ForInput, 0
     Exit Sub
 Failed:
     Err.Raise Err.Number
@@ -135,7 +161,7 @@ End Sub
 ' Open Path For Output As #Number. The file is made when it is not there and emptied when it is.
 Public Sub OpenOutput(ByVal Path As String, ByVal Number As Integer)
     On Error GoTo Failed
-    OpenOn Path, Number, ForOutput
+    OpenOn Path, Number, ForOutput, 0
     Exit Sub
 Failed:
     Err.Raise Err.Number
@@ -145,7 +171,7 @@ End Sub
 ' end.
 Public Sub OpenAppend(ByVal Path As String, ByVal Number As Integer)
     On Error GoTo Failed
-    OpenOn Path, Number, ForAppend
+    OpenOn Path, Number, ForAppend, 0
     Exit Sub
 Failed:
     Err.Raise Err.Number
@@ -178,7 +204,9 @@ Public Sub CloseAll()
 End Sub
 
 ' True when nothing more can be read from the number: its position is at the end of the file or at
-' a Ctrl-Z byte, or the file is open for writing.
+' a Ctrl-Z byte, or the file is open for writing. For a Binary or a Random file it is True when the
+' position is past the end of the file, which is where a Get that could not read all it asked for
+' leaves it.
 Public Function EOF(ByVal Number As Integer) As Boolean
     Dim One(0 To 0) As Byte
     Dim Token As Long
@@ -189,6 +217,11 @@ Public Function EOF(ByVal Number As Integer) As Boolean
     On Error GoTo Failed
     Token = TokenOf(Number)
     If Not FilePrimitives.TryMove(Token, 0, 1, Position, Failure) Then Err.Raise ErrorNumbers.DeviceIOError
+    If StateOf(Number) \ StateUnit >= ForBinary Then
+        If Not FilePrimitives.TryLength(Token, Count, Failure) Then Err.Raise ErrorNumbers.DeviceIOError
+        EOF = Position > Count
+        Exit Function
+    End If
     If Not FilePrimitives.TryRead(Token, One, 0, 1, Count, Failure) Then
         ' A file open for writing has nothing to read.
         If Failure = FileFailures.InvalidToken Then EOF = True: Exit Function
@@ -299,38 +332,51 @@ Failed:
     Err.Raise Err.Number
 End Sub
 
-' How many characters stand on the line the number is writing.
-Private Function ColumnOf(ByVal Number As Long) As Long
+' The state cell of a number: what it is open for times StateUnit, and the column or the length of
+' a record below that.
+Private Function StateOf(ByVal Number As Long) As Long
     Dim Found As Long
     Call FilePrimitives.TryExchangeNumberState(Number, 0, 0, Found)
-    ColumnOf = Found
+    StateOf = Found
 End Function
 
-' Records how many characters stand on the line the number is writing.
-Private Sub SetColumn(ByVal Number As Long, ByVal Column As Long)
+' Gives the state cell of a number a new value.
+Private Sub SetState(ByVal Number As Long, ByVal State As Long)
     Dim Found As Long
-    Call FilePrimitives.TryExchangeNumberState(Number, ColumnOf(Number), Column, Found)
+    Call FilePrimitives.TryExchangeNumberState(Number, StateOf(Number), State, Found)
 End Sub
 
-' Writes the first Count bytes of Bytes to the number and counts the characters into its column; a
-' carriage return starts the count again. A number that is not open is error 52, and
-' one that is open for reading is error 54, also when Count is zero.
-Private Sub WriteBytes(ByVal Number As Long, ByRef Bytes() As Byte, ByVal Count As Long)
+' How many characters stand on the line the number is writing.
+Private Function ColumnOf(ByVal Number As Long) As Long
+    ColumnOf = StateOf(Number) Mod StateUnit
+End Function
+
+' Records how many characters stand on the line the number is writing. A line longer than the
+' cell can count stays at the highest count.
+Private Sub SetColumn(ByVal Number As Long, ByVal Column As Long)
+    Dim State As Long
+    Dim Found As Long
+    If Column >= StateUnit Then Column = StateUnit - 1
+    State = StateOf(Number)
+    Call FilePrimitives.TryExchangeNumberState(Number, State, (State \ StateUnit) * StateUnit + Column, Found)
+End Sub
+
+' Writes the first Count bytes of Bytes to the file, in parts the runtime accepts. Also with a Count
+' of zero the file is asked, so that one that cannot be written is refused: error 54.
+Private Sub SendBytes(ByVal Token As Long, ByRef Bytes() As Byte, ByVal Count As Long)
     Dim None(0 To 0) As Byte
-    Dim Token As Long
     Dim Done As Long
+    Dim Asked As Long
     Dim Written As Long
     Dim Failure As Long
-    Dim Column As Long
-    Dim Index As Long
     Dim Accepted As Boolean
-    On Error GoTo Failed
-    Token = TokenOf(Number)
     Do
         If Count = 0 Then
             Accepted = FilePrimitives.TryWrite(Token, None, 0, 0, Written, Failure)
         Else
-            Accepted = FilePrimitives.TryWrite(Token, Bytes, Done, Count - Done, Written, Failure)
+            Asked = Count - Done
+            If Asked > ChunkBytes Then Asked = ChunkBytes
+            Accepted = FilePrimitives.TryWrite(Token, Bytes, Done, Asked, Written, Failure)
         End If
         If Not Accepted Then
             If Failure = FileFailures.InvalidToken Then Err.Raise ErrorNumbers.BadFileMode
@@ -339,6 +385,21 @@ Private Sub WriteBytes(ByVal Number As Long, ByRef Bytes() As Byte, ByVal Count 
         If Written = 0 And Count > 0 Then Err.Raise ErrorNumbers.DeviceIOError
         Done = Done + Written
     Loop While Done < Count
+End Sub
+
+' Writes the first Count bytes of Bytes to the number and counts the characters into its column; a
+' carriage return starts the count again. A number that is not open is error 52, and
+' one that is not open for Output or Append is error 54, also when Count is zero.
+Private Sub WriteBytes(ByVal Number As Long, ByRef Bytes() As Byte, ByVal Count As Long)
+    Dim Token As Long
+    Dim Purpose As Long
+    Dim Column As Long
+    Dim Index As Long
+    On Error GoTo Failed
+    Token = TokenOf(Number)
+    Purpose = StateOf(Number) \ StateUnit
+    If Purpose <> ForOutput And Purpose <> ForAppend Then Err.Raise ErrorNumbers.BadFileMode
+    SendBytes Token, Bytes, Count
     Column = ColumnOf(Number)
     Do While Index < Count
         If Bytes(Index) = CarriageReturn Then
@@ -814,6 +875,399 @@ Public Function InputValue(ByVal Number As Integer, ByVal Sample As Variant) As 
     End If
     Amount = FieldNumber(Field, Size, Found)
     InputValue = Amount
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Open Path For Binary As #Number: the file can be read and written at any place. It is made when it
+' is not there.
+Public Sub OpenBinary(ByVal Path As String, ByVal Number As Integer)
+    On Error GoTo Failed
+    OpenOn Path, Number, ForBinary, 0
+    Exit Sub
+Failed:
+    Err.Raise Err.Number
+End Sub
+
+' Open Path For Binary Access Read As #Number. The file is made when it is not there.
+Public Sub OpenBinaryRead(ByVal Path As String, ByVal Number As Integer)
+    On Error GoTo Failed
+    OpenOn Path, Number, ForBinaryRead, 0
+    Exit Sub
+Failed:
+    Err.Raise Err.Number
+End Sub
+
+' Open Path For Binary Access Write As #Number. The file is made when it is not there.
+Public Sub OpenBinaryWrite(ByVal Path As String, ByVal Number As Integer)
+    On Error GoTo Failed
+    OpenOn Path, Number, ForBinaryWrite, 0
+    Exit Sub
+Failed:
+    Err.Raise Err.Number
+End Sub
+
+' Open Path For Random As #Number Len = RecordLength: a file of records of that many bytes. A length
+' below 1 is error 5.
+Public Sub OpenRandom(ByVal Path As String, ByVal Number As Integer, ByVal RecordLength As Integer)
+    On Error GoTo Failed
+    If RecordLength < 1 Then Err.Raise ErrorNumbers.InvalidProcedureCall
+    OpenOn Path, Number, ForRandom, RecordLength
+    Exit Sub
+Failed:
+    Err.Raise Err.Number
+End Sub
+
+' Open Path For Random As #Number without a length: records of 128 bytes.
+Public Sub OpenRandomDefault(ByVal Path As String, ByVal Number As Integer)
+    On Error GoTo Failed
+    OpenOn Path, Number, ForRandom, DefaultRecordLength
+    Exit Sub
+Failed:
+    Err.Raise Err.Number
+End Sub
+
+' Finds where a Get or a Put of the number begins and moves the file there. Returns the file token.
+' Place is the position the statement gives, counted from 1, and is used when Given; without it the
+' file stays where it is. In a Random file a position is a record. Start receives the place in bytes
+' from the start of the file, and RecordLength the length of a record, zero in a Binary file.
+' A position below 1 is error 63. A file open for Input, Output or Append is error 54, and a Binary
+' file whose Access does not allow the statement is error 75.
+Private Function PlaceFor(ByVal Number As Long, ByVal Place As Long, ByVal Given As Boolean, ByVal Writing As Boolean, ByRef Start As Long, ByRef RecordLength As Long) As Long
+    Dim Token As Long
+    Dim State As Long
+    Dim Purpose As Long
+    Dim Target As Long
+    Dim Failure As Long
+    Dim Moved As Boolean
+    On Error GoTo Failed
+    Token = TokenOf(Number)
+    State = StateOf(Number)
+    Purpose = State \ StateUnit
+    If Purpose < ForBinary Then Err.Raise ErrorNumbers.BadFileMode
+    If Writing And Purpose = ForBinaryRead Then Err.Raise ErrorNumbers.PathFileAccessError
+    If Not Writing And Purpose = ForBinaryWrite Then Err.Raise ErrorNumbers.PathFileAccessError
+    RecordLength = 0
+    If Purpose = ForRandom Then RecordLength = State Mod StateUnit
+    If Given Then
+        If Place < 1 Then Err.Raise ErrorNumbers.BadRecordNumber
+        Target = Place - 1
+        If RecordLength > 0 Then
+            If Target > LongMaximum \ RecordLength Then Err.Raise ErrorNumbers.BadRecordNumber
+            Target = Target * RecordLength
+        End If
+        Moved = FilePrimitives.TryMove(Token, Target, 0, Start, Failure)
+    Else
+        Moved = FilePrimitives.TryMove(Token, 0, 1, Start, Failure)
+    End If
+    If Not Moved Then Err.Raise ErrorNumbers.DeviceIOError
+    PlaceFor = Token
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Moves the file to where the statement after a Get or Put begins: past Size bytes in a Binary
+' file, and to the next record in a Random file, whatever the record held.
+Private Sub PlaceAfter(ByVal Token As Long, ByVal Start As Long, ByVal Size As Long, ByVal RecordLength As Long)
+    Dim Position As Long
+    Dim Failure As Long
+    If RecordLength > 0 Then Size = RecordLength
+    If Size > LongMaximum - Start Then Err.Raise ErrorNumbers.Overflow
+    If Not FilePrimitives.TryMove(Token, Start + Size, 0, Position, Failure) Then Err.Raise ErrorNumbers.DeviceIOError
+End Sub
+
+' Puts the lowest Count bytes of Bits into Bytes from First on, the lowest byte first.
+Private Sub Spread(ByVal Bits As LongLong, ByRef Bytes() As Byte, ByVal First As Long, ByVal Count As Long)
+    Dim Index As Long
+    Dim Low As LongLong
+    Do While Index < Count
+        Low = Bits And 255
+        Bytes(First + Index) = Low
+        ' Taking the low byte away first makes the division exact for a negative number too.
+        Bits = (Bits - Low) \ 256
+        Index = Index + 1
+    Loop
+End Sub
+
+' The number that Count bytes of Bytes from First on hold, the lowest byte first and the highest
+' bit as the sign.
+Private Function Gathered(ByRef Bytes() As Byte, ByVal First As Long, ByVal Count As Long) As LongLong
+    Dim Result As LongLong
+    Dim Index As Long
+    Index = Count - 1
+    Result = Bytes(First + Index)
+    If Result >= 128 Then Result = Result - 256
+    Do While Index > 0
+        Index = Index - 1
+        Result = Result * 256 + Bytes(First + Index)
+    Loop
+    Gathered = Result
+End Function
+
+' How many bytes a value of a kind takes in a file, or zero for text, whose length varies. A kind
+' that Get and Put do not have is error 13.
+Private Function SizeOfKind(ByVal Kind As Long) As Long
+    If Kind = 17 Then SizeOfKind = 1
+    If Kind = 2 Or Kind = 11 Then SizeOfKind = 2
+    If Kind = 3 Or Kind = 4 Then SizeOfKind = 4
+    If Kind = 5 Or Kind = 20 Then SizeOfKind = 8
+    If SizeOfKind = 0 And Kind <> 8 Then Err.Raise ErrorNumbers.TypeMismatch
+End Function
+
+' Put #Number, Place, Value. In a Binary file the bytes of the value are written where the file
+' stands or at byte Place: a number with its lowest byte first, True as two bytes of 255, and text
+' as its bytes in UTF-8 with nothing before or after. In a Random file they are written at the
+' start of a record, text after two bytes that hold its length, and what does not fit in a record
+' is error 59.
+Private Sub PutValue(ByVal Number As Long, ByVal Place As Long, ByVal Given As Boolean, ByVal Value As Variant)
+    Dim Bytes() As Byte
+    Dim Words() As Byte
+    Dim Shown As String
+    Dim Token As Long
+    Dim Start As Long
+    Dim RecordLength As Long
+    Dim Kind As Long
+    Dim Size As Long
+    Dim First As Long
+    Dim Whole As LongLong
+    Dim Flag As Boolean
+    On Error GoTo Failed
+    Kind = VariantPrimitives.GetTag(Value)
+    Size = SizeOfKind(Kind)
+    Token = PlaceFor(Number, Place, Given, True, Start, RecordLength)
+    If Kind = 8 Then
+        Shown = Value
+        Text.ToUtf8 Shown, Words
+        Size = BufferPrimitives.ByteStorageLength(Words)
+        ' In a record the text follows two bytes that hold its length.
+        If RecordLength > 0 Then First = 2
+        If Size > LongMaximum - First Then Err.Raise ErrorNumbers.OutOfMemory
+        If Size + First > 0 Then
+            If Not BufferPrimitives.TryResizeBytes(Bytes, Size + First, False) Then Err.Raise ErrorNumbers.OutOfMemory
+        End If
+        If First = 2 Then Spread Size, Bytes, 0, 2
+        If Size > 0 Then
+            If Not BufferPrimitives.CopyByteRange(Words, 0, Bytes, First, Size) Then Err.Raise ErrorNumbers.OutOfMemory
+        End If
+        Size = Size + First
+    Else
+        If Not BufferPrimitives.TryResizeBytes(Bytes, Size, False) Then Err.Raise ErrorNumbers.OutOfMemory
+        If Kind = 11 Then
+            Flag = Value
+            If Flag Then Whole = -1
+        ElseIf Kind = 4 Then
+            Shown = Value
+            Whole = Text.ToFloating(Shown, FloatFormats.SingleBitWidth)
+        ElseIf Kind = 5 Then
+            Shown = Value
+            Whole = Text.ToFloating(Shown, FloatFormats.DoubleBitWidth)
+        Else
+            Whole = Value
+        End If
+        Spread Whole, Bytes, 0, Size
+    End If
+    If RecordLength > 0 And Size > RecordLength Then Err.Raise ErrorNumbers.BadRecordLength
+    SendBytes Token, Bytes, Size
+    PlaceAfter Token, Start, Size, RecordLength
+    Exit Sub
+Failed:
+    Err.Raise Err.Number
+End Sub
+
+' Put #Number, , Value: where the file stands.
+Public Sub PutNext(ByVal Number As Integer, ByVal Value As Variant)
+    On Error GoTo Failed
+    PutValue Number, 0, False, Value
+    Exit Sub
+Failed:
+    Err.Raise Err.Number
+End Sub
+
+' Put #Number, Place, Value: at byte Place of a Binary file or record Place of a Random file,
+' counted from 1.
+Public Sub PutAt(ByVal Number As Integer, ByVal Place As Long, ByVal Value As Variant)
+    On Error GoTo Failed
+    PutValue Number, Place, True, Value
+    Exit Sub
+Failed:
+    Err.Raise Err.Number
+End Sub
+
+' Reads Size bytes from the file into Bytes. What the file does not have stays zero.
+Private Sub Receive(ByVal Token As Long, ByRef Bytes() As Byte, ByVal Size As Long)
+    Dim Done As Long
+    Dim Asked As Long
+    Dim Count As Long
+    Dim Failure As Long
+    If Size = 0 Then Exit Sub
+    If Not BufferPrimitives.TryResizeBytes(Bytes, Size, False) Then Err.Raise ErrorNumbers.OutOfMemory
+    Do While Done < Size
+        Asked = Size - Done
+        If Asked > ChunkBytes Then Asked = ChunkBytes
+        If Not FilePrimitives.TryRead(Token, Bytes, Done, Asked, Count, Failure) Then Err.Raise ErrorNumbers.DeviceIOError
+        If Count = 0 Then Exit Sub
+        Done = Done + Count
+    Loop
+End Sub
+
+' Get #Number, Place, variable: returns the value for the variable. Sample is the variable as it is,
+' which tells how many bytes to read: as many as a number of its kind takes, and for text as many
+' as the text in the variable has in UTF-8. In a Random file text is read as Put wrote it: two bytes
+' that hold its length, then the text. Bytes past the end of the file are zero, and the file is
+' moved past them all the same.
+Private Function GetValue(ByVal Number As Long, ByVal Place As Long, ByVal Given As Boolean, ByVal Sample As Variant) As Variant
+    Dim Bytes() As Byte
+    Dim Lead() As Byte
+    Dim Shown As String
+    Dim Token As Long
+    Dim Start As Long
+    Dim RecordLength As Long
+    Dim Kind As Long
+    Dim Size As Long
+    Dim Taken As Long
+    Dim Whole As LongLong
+    Dim Amount As Double
+    Dim Flag As Boolean
+    Dim Small As Long
+    On Error GoTo Failed
+    Kind = VariantPrimitives.GetTag(Sample)
+    Size = SizeOfKind(Kind)
+    Token = PlaceFor(Number, Place, Given, False, Start, RecordLength)
+    If Kind = 8 Then
+        If RecordLength > 0 Then
+            Receive Token, Lead, 2
+            Size = Gathered(Lead, 0, 2)
+            If Size < 0 Then Size = Size + 65536
+            If Size > RecordLength - 2 Then Err.Raise ErrorNumbers.BadRecordLength
+            Taken = 2
+        Else
+            Shown = Sample
+            Text.ToUtf8 Shown, Lead
+            Size = BufferPrimitives.ByteStorageLength(Lead)
+        End If
+        Shown = ""
+        Receive Token, Bytes, Size
+        PlaceAfter Token, Start, Size + Taken, RecordLength
+        If Size > 0 Then Shown = Text.FromUtf8(Bytes, 0, Size)
+        GetValue = Shown
+        Exit Function
+    End If
+    If RecordLength > 0 And Size > RecordLength Then Err.Raise ErrorNumbers.BadRecordLength
+    Receive Token, Bytes, Size
+    PlaceAfter Token, Start, Size, RecordLength
+    If Kind = 17 Then
+        Small = Bytes(0)
+        GetValue = Small
+        Exit Function
+    End If
+    Whole = Gathered(Bytes, 0, Size)
+    If Kind = 11 Then
+        Flag = Whole <> 0
+        GetValue = Flag
+    ElseIf Kind = 4 Then
+        If Whole < 0 Then Whole = Whole + 4294967296&&
+        Shown = Text.FromFloating(Whole, FloatFormats.SingleBitWidth)
+        Amount = Shown
+        GetValue = Amount
+    ElseIf Kind = 5 Then
+        Shown = Text.FromFloating(Whole, FloatFormats.DoubleBitWidth)
+        Amount = Shown
+        GetValue = Amount
+    Else
+        GetValue = Whole
+    End If
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Get #Number, , variable: where the file stands.
+Public Function GetNext(ByVal Number As Integer, ByVal Sample As Variant) As Variant
+    On Error GoTo Failed
+    GetNext = GetValue(Number, 0, False, Sample)
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Get #Number, Place, variable: at byte Place of a Binary file or record Place of a Random file,
+' counted from 1.
+Public Function GetAt(ByVal Number As Integer, ByVal Place As Long, ByVal Sample As Variant) As Variant
+    On Error GoTo Failed
+    GetAt = GetValue(Number, Place, True, Sample)
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Seek #Number, Place: moves the file to byte Place, or in a Random file to record Place, counted
+' from 1. A place below 1 is error 63.
+Public Sub SeekTo(ByVal Number As Integer, ByVal Place As Long)
+    Dim Token As Long
+    Dim State As Long
+    Dim Target As Long
+    Dim RecordLength As Long
+    Dim Position As Long
+    Dim Failure As Long
+    On Error GoTo Failed
+    Token = TokenOf(Number)
+    If Place < 1 Then Err.Raise ErrorNumbers.BadRecordNumber
+    State = StateOf(Number)
+    Target = Place - 1
+    If State \ StateUnit = ForRandom Then
+        RecordLength = State Mod StateUnit
+        If Target > LongMaximum \ RecordLength Then Err.Raise ErrorNumbers.BadRecordNumber
+        Target = Target * RecordLength
+    End If
+    If Not FilePrimitives.TryMove(Token, Target, 0, Position, Failure) Then Err.Raise ErrorNumbers.DeviceIOError
+    Exit Sub
+Failed:
+    Err.Raise Err.Number
+End Sub
+
+' Seek(Number): the byte the next read or write is at, or in a Random file the record, counted
+' from 1.
+Public Function SeekPosition(ByVal Number As Integer) As Long
+    Dim Token As Long
+    Dim State As Long
+    Dim Position As Long
+    Dim Failure As Long
+    On Error GoTo Failed
+    Token = TokenOf(Number)
+    State = StateOf(Number)
+    If Not FilePrimitives.TryMove(Token, 0, 1, Position, Failure) Then Err.Raise ErrorNumbers.DeviceIOError
+    If State \ StateUnit = ForRandom Then Position = Position \ (State Mod StateUnit)
+    If Position = LongMaximum Then Err.Raise ErrorNumbers.Overflow
+    SeekPosition = Position + 1
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Loc(Number): in a Binary file the byte last read or written, in a Random file the record last
+' read or written, and in a file open for Input, Output or Append the position in blocks of 128
+' bytes, counted from 1 for Input.
+Public Function Loc(ByVal Number As Integer) As Long
+    Dim Token As Long
+    Dim Purpose As Long
+    Dim State As Long
+    Dim Position As Long
+    Dim Failure As Long
+    On Error GoTo Failed
+    Token = TokenOf(Number)
+    State = StateOf(Number)
+    Purpose = State \ StateUnit
+    If Not FilePrimitives.TryMove(Token, 0, 1, Position, Failure) Then Err.Raise ErrorNumbers.DeviceIOError
+    If Purpose = ForRandom Then
+        Position = Position \ (State Mod StateUnit)
+    ElseIf Purpose = ForInput Then
+        Position = Position \ SequentialBlock + 1
+    ElseIf Purpose < ForBinary Then
+        Position = Position \ SequentialBlock
+    End If
+    Loc = Position
     Exit Function
 Failed:
     Err.Raise Err.Number

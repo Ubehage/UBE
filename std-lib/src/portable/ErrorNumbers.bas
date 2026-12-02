@@ -40,6 +40,12 @@ Public Const FileAlreadyOpen As Long = 55
 ' A read was asked for at the end of the file.
 Public Const InputPastEndOfFile As Long = 62
 
+' A value does not fit in a record of a Random file.
+Public Const BadRecordLength As Long = 59
+
+' A position or a record number below 1.
+Public Const BadRecordNumber As Long = 63
+
 ' No file number is free.
 Public Const TooManyFiles As Long = 67
 

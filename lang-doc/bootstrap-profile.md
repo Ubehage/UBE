@@ -500,8 +500,13 @@ is open elsewhere in a way that does not allow the `Open` is error 55.
 quotation marks and `True` and `False` as `#TRUE#` and `#FALSE#`.
 `Input #n, variables` reads one field for each variable, divided as VB6
 divides it for a `String`, a number or a `Boolean`; a `Variant` variable is
-read as the kind of value it holds. The modes `Binary` and `Random` are
-refused. The seed accepts none of these
+read as the kind of value it holds. `Open path For Binary As #n` (with
+`Access Read` or `Access Write` when wanted) and
+`Open path For Random As #n Len = length` open a file for `Get #n, place,
+variable` and `Put #n, place, value`, with the place left out for where the
+file stands; `Seek #n, place` moves a file, and `Seek(n)` and `Loc(n)` tell
+where it stands. `Get` and `Put` take a `Byte`, `Integer`, `Long`, `Single`,
+`Double`, `Boolean` or `String`, not an array or a `Type` value. The seed accepts none of these
 statements. Record:
 [`compiler/tests/numbered-files/README.md`](../compiler/tests/numbered-files/README.md).
 

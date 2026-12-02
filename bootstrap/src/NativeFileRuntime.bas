@@ -227,10 +227,12 @@ Private Function FileTargetsAndRegistryIR() As String
     Text = Text & "  %answer = call ptr @ube.target.file.outcome(ptr %handle)" & vbCrLf
     Text = Text & "  ret ptr %answer" & vbCrLf
     Text = Text & "}" & vbCrLf
-    Text = Text & "define ptr @ube.target.file.rewrite(ptr %path, i1 %keep) {" & vbCrLf
+    Text = Text & "define ptr @ube.target.file.rewrite(ptr %path, i1 %keep, i1 %readable) {" & vbCrLf
     Text = Text & "entry:" & vbCrLf
     Text = Text & "  %creation = select i1 %keep, i32 4, i32 2" & vbCrLf
-    Text = Text & "  %handle = call ptr @CreateFileW(ptr %path, i32 1073741952, i32 0, ptr null, i32 %creation, i32 128, ptr null)" & vbCrLf
+    Text = Text & "  %access = select i1 %readable, i32 -1073741824, i32 1073741952" & vbCrLf
+    Text = Text & "  %sharing = select i1 %readable, i32 3, i32 0" & vbCrLf
+    Text = Text & "  %handle = call ptr @CreateFileW(ptr %path, i32 %access, i32 %sharing, ptr null, i32 %creation, i32 128, ptr null)" & vbCrLf
     Text = Text & "  %answer = call ptr @ube.target.file.outcome(ptr %handle)" & vbCrLf
     Text = Text & "  ret ptr %answer" & vbCrLf
     Text = Text & "}" & vbCrLf
@@ -530,7 +532,9 @@ Private Function FileAcquisitionIR() As String
     Text = Text & "entry:" & vbCrLf
     Text = Text & "  %create = icmp eq i64 %mode, 2" & vbCrLf
     Text = Text & "  %replace = icmp eq i64 %mode, 4" & vbCrLf
-    Text = Text & "  %keep = icmp eq i64 %mode, 5" & vbCrLf
+    Text = Text & "  %keep.only = icmp eq i64 %mode, 5" & vbCrLf
+    Text = Text & "  %update = icmp eq i64 %mode, 6" & vbCrLf
+    Text = Text & "  %keep = or i1 %keep.only, %update" & vbCrLf
     Text = Text & "  %rewrite = or i1 %replace, %keep" & vbCrLf
     Text = Text & "  %write = or i1 %create, %rewrite" & vbCrLf
     Text = Text & "  %directory = icmp eq i64 %mode, 3" & vbCrLf
@@ -653,7 +657,7 @@ Private Function FileAcquisitionIR() As String
     Text = Text & "  br i1 %rewrite, label %open.rewrite, label %open.plain" & vbCrLf
     Text = Text & "open.rewrite:" & vbCrLf
     Text = Text & "  call void @ube.managed.safe(ptr %ctx)" & vbCrLf
-    Text = Text & "  %rewrite.handle = call ptr @ube.target.file.rewrite(ptr %wide, i1 %keep)" & vbCrLf
+    Text = Text & "  %rewrite.handle = call ptr @ube.target.file.rewrite(ptr %wide, i1 %keep, i1 %update)" & vbCrLf
     Text = Text & "  call void @ube.managed.enter(ptr %ctx)" & vbCrLf
     Text = Text & "  br label %opened" & vbCrLf
     Text = Text & "open.plain:" & vbCrLf
@@ -682,7 +686,8 @@ Private Function FileAcquisitionIR() As String
     Text = Text & "  %handle.ptr = getelementptr %ube.resource, ptr %slot, i32 0, i32 1" & vbCrLf
     Text = Text & "  store ptr %handle, ptr %handle.ptr" & vbCrLf
     Text = Text & "  %mode.ptr = getelementptr %ube.resource, ptr %slot, i32 0, i32 3" & vbCrLf
-    Text = Text & "  %kind.stored = select i1 %rewrite, i64 2, i64 %mode" & vbCrLf
+    Text = Text & "  %kind.written = select i1 %rewrite, i64 2, i64 %mode" & vbCrLf
+    Text = Text & "  %kind.stored = select i1 %update, i64 6, i64 %kind.written" & vbCrLf
     Text = Text & "  store atomic i64 %kind.stored, ptr %mode.ptr monotonic, align 8" & vbCrLf
     Text = Text & "  call void @ube.managed.safe(ptr %ctx)" & vbCrLf
     Text = Text & "  %kind = call i32 @ube.target.file.type(ptr %handle)" & vbCrLf
@@ -797,7 +802,9 @@ Private Function FileTransferAndReleaseIR() As String
     Text = Text & "  %mode.ptr = getelementptr %ube.resource, ptr %slot, i32 0, i32 3" & vbCrLf
     Text = Text & "  %actual.mode = load atomic i64, ptr %mode.ptr monotonic, align 8" & vbCrLf
     Text = Text & "  %wanted.mode = select i1 %write, i64 2, i64 1" & vbCrLf
-    Text = Text & "  %right.mode = icmp eq i64 %actual.mode, %wanted.mode" & vbCrLf
+    Text = Text & "  %same.mode = icmp eq i64 %actual.mode, %wanted.mode" & vbCrLf
+    Text = Text & "  %both.mode = icmp eq i64 %actual.mode, 6" & vbCrLf
+    Text = Text & "  %right.mode = or i1 %same.mode, %both.mode" & vbCrLf
     Text = Text & "  br i1 %right.mode, label %check.empty, label %mode.fail" & vbCrLf
     Text = Text & "mode.fail:" & vbCrLf
     Text = Text & "  call void @ube.resource.unlock(ptr %slot)" & vbCrLf
@@ -934,7 +941,11 @@ Private Function FileTransferAndReleaseIR() As String
     Text = Text & "  %kind.value = load atomic i64, ptr %kind.ptr monotonic, align 8" & vbCrLf
     Text = Text & "  %kind.low = icmp sge i64 %kind.value, %minimum.kind" & vbCrLf
     Text = Text & "  %kind.high = icmp sle i64 %kind.value, %maximum.kind" & vbCrLf
-    Text = Text & "  %file.kind = and i1 %kind.low, %kind.high" & vbCrLf
+    Text = Text & "  %in.range = and i1 %kind.low, %kind.high" & vbCrLf
+    Text = Text & "  %both.kind = icmp eq i64 %kind.value, 6" & vbCrLf
+    Text = Text & "  %for.files = icmp eq i64 %minimum.kind, 1" & vbCrLf
+    Text = Text & "  %both.file = and i1 %both.kind, %for.files" & vbCrLf
+    Text = Text & "  %file.kind = or i1 %in.range, %both.file" & vbCrLf
     Text = Text & "  br i1 %file.kind, label %close, label %kind.fail" & vbCrLf
     Text = Text & "kind.fail:" & vbCrLf
     Text = Text & "  call void @ube.resource.unlock(ptr %slot)" & vbCrLf
@@ -975,7 +986,9 @@ Private Function FileTransferAndReleaseIR() As String
     Text = Text & "mode:" & vbCrLf
     Text = Text & "  %mode.ptr = getelementptr %ube.resource, ptr %slot, i32 0, i32 3" & vbCrLf
     Text = Text & "  %actual.mode = load atomic i64, ptr %mode.ptr monotonic, align 8" & vbCrLf
-    Text = Text & "  %writable = icmp eq i64 %actual.mode, 2" & vbCrLf
+    Text = Text & "  %write.mode = icmp eq i64 %actual.mode, 2" & vbCrLf
+    Text = Text & "  %both.mode = icmp eq i64 %actual.mode, 6" & vbCrLf
+    Text = Text & "  %writable = or i1 %write.mode, %both.mode" & vbCrLf
     Text = Text & "  br i1 %writable, label %flush, label %mode.fail" & vbCrLf
     Text = Text & "mode.fail:" & vbCrLf
     Text = Text & "  call void @ube.resource.unlock(ptr %slot)" & vbCrLf
@@ -1758,7 +1771,9 @@ Private Function FileMetadataIR() As String
     Text = Text & "  %kind.value = load atomic i64, ptr %kind.ptr monotonic, align 8" & vbCrLf
     Text = Text & "  %kind.low = icmp sge i64 %kind.value, 1" & vbCrLf
     Text = Text & "  %kind.high = icmp sle i64 %kind.value, 2" & vbCrLf
-    Text = Text & "  %right.kind = and i1 %kind.low, %kind.high" & vbCrLf
+    Text = Text & "  %in.range = and i1 %kind.low, %kind.high" & vbCrLf
+    Text = Text & "  %both.kind = icmp eq i64 %kind.value, 6" & vbCrLf
+    Text = Text & "  %right.kind = or i1 %in.range, %both.kind" & vbCrLf
     Text = Text & "  br i1 %right.kind, label %query, label %kind.fail" & vbCrLf
     Text = Text & "kind.fail:" & vbCrLf
     Text = Text & "  call void @ube.resource.unlock(ptr %slot)" & vbCrLf
@@ -2188,7 +2203,9 @@ Private Function FileNumbersAndPositionIR() As String
     Text = Text & "  store { i64, i64, ptr, ptr } %snapshot.path, ptr %descriptor.path" & vbCrLf
     Text = Text & "  %pin.path = extractvalue { i64, i64, ptr, ptr } %snapshot.path, 3" & vbCrLf
     Text = Text & "  %kept = icmp ne i64 %keep, 0" & vbCrLf
-    Text = Text & "  %mode = select i1 %kept, i64 5, i64 4" & vbCrLf
+    Text = Text & "  %both = icmp eq i64 %keep, 2" & vbCrLf
+    Text = Text & "  %mode.kept = select i1 %kept, i64 5, i64 4" & vbCrLf
+    Text = Text & "  %mode = select i1 %both, i64 6, i64 %mode.kept" & vbCrLf
     Text = Text & "  %accepted = call i1 @ube.file.open.mode(ptr %ctx, ptr %descriptor.path, i64 0, ptr %token.out, ptr %length, ptr %failure, i64 %mode)" & vbCrLf
     Text = Text & "  call void @ube.block.drop(ptr %ctx, ptr %pin.path)" & vbCrLf
     Text = Text & "  ret i1 %accepted" & vbCrLf
@@ -2241,7 +2258,9 @@ Private Function FileNumbersAndPositionIR() As String
     Text = Text & "  %kind.value = load atomic i64, ptr %kind.ptr monotonic, align 8" & vbCrLf
     Text = Text & "  %kind.low = icmp sge i64 %kind.value, 1" & vbCrLf
     Text = Text & "  %kind.high = icmp sle i64 %kind.value, 2" & vbCrLf
-    Text = Text & "  %right.kind = and i1 %kind.low, %kind.high" & vbCrLf
+    Text = Text & "  %in.range = and i1 %kind.low, %kind.high" & vbCrLf
+    Text = Text & "  %both.kind = icmp eq i64 %kind.value, 6" & vbCrLf
+    Text = Text & "  %right.kind = or i1 %in.range, %both.kind" & vbCrLf
     Text = Text & "  br i1 %right.kind, label %move, label %kind.fail" & vbCrLf
     Text = Text & "kind.fail:" & vbCrLf
     Text = Text & "  call void @ube.resource.unlock(ptr %slot)" & vbCrLf

@@ -66,7 +66,12 @@
       {"name":"Output","text":"output"},
       {"name":"Append","text":"append"},
       {"name":"Spc","text":"spc"},
-      {"name":"Tab","text":"tab"}
+      {"name":"Tab","text":"tab"},
+      {"name":"Binary","text":"binary"},
+      {"name":"Random","text":"random"},
+      {"name":"Access","text":"access"},
+      {"name":"Read","text":"read"},
+      {"name":"Len","text":"len"}
   ]},
   {"group":"SupportName","texts":[
       {"name":"Concat","text":"concat"},
@@ -102,7 +107,18 @@
       {"name":"PrintNothing","text":"printnothing"},
       {"name":"WriteValue","text":"writevalue"},
       {"name":"WriteComma","text":"writecomma"},
-      {"name":"InputValue","text":"inputvalue"}
+      {"name":"InputValue","text":"inputvalue"},
+      {"name":"OpenBinary","text":"openbinary"},
+      {"name":"OpenBinaryRead","text":"openbinaryread"},
+      {"name":"OpenBinaryWrite","text":"openbinarywrite"},
+      {"name":"OpenRandom","text":"openrandom"},
+      {"name":"OpenRandomDefault","text":"openrandomdefault"},
+      {"name":"GetNext","text":"getnext"},
+      {"name":"GetAt","text":"getat"},
+      {"name":"PutNext","text":"putnext"},
+      {"name":"PutAt","text":"putat"},
+      {"name":"SeekTo","text":"seekto"},
+      {"name":"SeekPosition","text":"seekposition"}
   ]},
   {"group":"PrimitiveRole","texts":[
       {"name":"ArrayLength","text":"array.length"},
