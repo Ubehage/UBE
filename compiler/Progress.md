@@ -45,7 +45,7 @@ statements. Take one statement at a time, each with its own gate and commit.
 | `Declare` with `ByVal` at the call site | Done 2026-12-01 for numbers, text (`ByVal … As String`), a `Type` of numbers, `As Any` and `ByVal` at the call site; record `tests/declare/README.md` |
 | `GoSub`/`Return` | Done 2026-12-01; record `tests/gosub/README.md` |
 | `On … GoTo` and `On … GoSub` | Done 2026-12-01; record `tests/on-goto/README.md` |
-| The numbered-file statements | Not started; next |
+| The numbered-file statements | Reading done 2026-12-02 (`Open … For Input`, `Close`, `Line Input #`, `EOF`, `LOF`, `FreeFile`); record `tests/numbered-files/README.md`. Writing is next (step 3 below) |
 
 Left open by `GoSub`: one call of a procedure holds at most 126 `GoSub`s that
 have not returned (the next is error 28); VB6 held 100,000 in the probe. The
@@ -121,13 +121,28 @@ Steps, each with its own gate, record and commit:
    `TryOpen` opens for reading, and `PathPrimitives.TryKind` tells a missing
    file (53) from a missing folder (76) and a folder (75).
 2. The UBECore module and the statements `Open … For Input As #n`, `Close`
-   and `Line Input #`, with the functions `EOF`, `LOF` and `FreeFile`.
+   and `Line Input #`, with the functions `EOF`, `LOF` and `FreeFile`. Built
+   on 2026-12-02; record `tests/numbered-files/README.md`. How it is built,
+   for the steps after it: a statement is parsed into an ordinary call of a
+   procedure of `std-lib/src/portable/NumberedFiles.bas`
+   (`SourceParser.ParseFileStatement`, `NewLibraryCall`; the binder's
+   `FindStatementProcedure` finds the procedure by a name from
+   `compiler/text/catalog.json`). A new statement needs a procedure in the
+   library, a name in the catalog, an identity next to
+   `SourceParser.LibraryOpenInput`, and a branch in the parser. The library
+   is not compiled by the seed (it is not in `Compiler.UBE`), but
+   `ErrorNumbers.bas` and `FilePrimitives.bas` are. A library procedure that
+   calls one that can fail needs `On Error GoTo` and `Err.Raise Err.Number`
+   to pass the error on: a procedure without a handler skips the failed
+   statement. Every mode opens for reading only so far, so the library keeps
+   no mode for a number; step 3 needs one (a second table in the runtime, or
+   bits of the cell).
 3. `Open … For Output` and `For Append`, and `Print #`.
 4. `Write #` and `Input #`.
 5. `Open … For Binary` and `For Random`, `Get`, `Put`, `Seek`, `Loc`.
 
-VB6, probed on 2026-12-01 for step 2 (probe program kept outside the
-repository; put these in the record of step 2):
+VB6, probed on 2026-12-01 and 2026-12-02 for step 2 (now in the record of
+step 2; kept here while the next steps need them):
 
 - A line ends at CR or at CR LF. A lone LF is part of the line. A last line
   without an end is a line. An empty file has no line.
@@ -141,8 +156,9 @@ repository; put these in the record of step 2):
 - No error: `Close` of a number that is not open (also 0 and 512), `Close`
   twice, the same file open on two numbers for `Input`, `Open … As 1` and
   `Close 1` without `#`. `Close` alone closes every number.
-- The number is rounded as an `Integer` is (`#1.5` is 2). Number 511 opens;
-  512 opened too in the probe, so the upper limit was not found.
+- The number is rounded as an `Integer` is (`#1.5` is 2). The highest number
+  is 512: 513 is error 52, 40000 is error 6. `Close` of a number below 0 or
+  above 512 is error 52. The number is looked at before the path.
 - `FreeFile` is the lowest number from 1 that is not open; `FreeFile(1)` is
   the lowest from 256.
 
@@ -242,8 +258,8 @@ Things the previous items taught, needed for this one:
   own uses of it, then removing it from the compiler and the seed.
 - No procedure may grow so large that its frame needs a stack probe:
   unoptimized builds then fail to link with `undefined symbol: __chkstk`.
-  `ExpressionBinder.BindExpression` and `NativeExpressions.EmitCall` are
-  close to that limit; put new work in a procedure of its own. The ordinary
+  `ExpressionBinder.BindExpression`, `ExpressionBinder.LookupName` and
+  `NativeExpressions.EmitCall` are close to that limit; put new work in a procedure of its own. The ordinary
   build is optimized and does not notice. Check with
   `compiler/tests/emission-cancellation/check.ps1`, which builds the
   compiler's source unoptimized, before the long run over every gate.

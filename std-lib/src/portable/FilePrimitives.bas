@@ -51,7 +51,7 @@ Public Intrinsic Function TryLength(ByVal Token As Long, ByRef Length As Long, B
 Attribute TryLength.UBE_Primitive = "File.TryLength"
 End Function
 
-' Exchanges the token bound to a file number from 1 to 511: when the number holds Expected it is given
+' Exchanges the token bound to a file number from 1 to 512: when the number holds Expected it is given
 ' Replacement and the result is True. Found receives what the number held either way. Zero is no token.
 ' The exchange is atomic, so of two threads that bind one free number only one succeeds.
 Public Intrinsic Function TryExchangeNumber(ByVal Number As Long, ByVal Expected As Long, ByVal Replacement As Long, ByRef Found As Long) As Boolean

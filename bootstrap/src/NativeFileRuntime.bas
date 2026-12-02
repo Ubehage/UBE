@@ -2113,7 +2113,7 @@ End Function
 ' A number holds a token or zero; it changes only by an atomic exchange, so two threads cannot both take it.
 Private Function FileNumbersAndPositionIR() As String
     Dim Text As String
-    Text = Text & "@ube.file.numbers = internal global [512 x i64] zeroinitializer, align 8" & vbCrLf
+    Text = Text & "@ube.file.numbers = internal global [513 x i64] zeroinitializer, align 8" & vbCrLf
     Text = Text & "declare dllimport i32 @SetFilePointerEx(ptr, i64, ptr, i32)" & vbCrLf
     Text = Text & "define i1 @ube.target.file.move(ptr %handle, i64 %offset, ptr %position, i32 %origin) {" & vbCrLf
     Text = Text & "entry:" & vbCrLf
@@ -2125,14 +2125,14 @@ Private Function FileNumbersAndPositionIR() As String
     Text = Text & "entry:" & vbCrLf
     Text = Text & "  %null = icmp eq ptr %found, null" & vbCrLf
     Text = Text & "  %low = icmp slt i64 %number, 1" & vbCrLf
-    Text = Text & "  %high = icmp sgt i64 %number, 511" & vbCrLf
+    Text = Text & "  %high = icmp sgt i64 %number, 512" & vbCrLf
     Text = Text & "  %outside = or i1 %low, %high" & vbCrLf
     Text = Text & "  %bad = or i1 %null, %outside" & vbCrLf
     Text = Text & "  br i1 %bad, label %refused, label %exchange" & vbCrLf
     Text = Text & "refused:" & vbCrLf
     Text = Text & "  ret i1 false" & vbCrLf
     Text = Text & "exchange:" & vbCrLf
-    Text = Text & "  %cell = getelementptr [512 x i64], ptr @ube.file.numbers, i64 0, i64 %number" & vbCrLf
+    Text = Text & "  %cell = getelementptr [513 x i64], ptr @ube.file.numbers, i64 0, i64 %number" & vbCrLf
     Text = Text & "  %pair = cmpxchg ptr %cell, i64 %expected, i64 %replacement seq_cst seq_cst" & vbCrLf
     Text = Text & "  %old = extractvalue { i64, i1 } %pair, 0" & vbCrLf
     Text = Text & "  %same = extractvalue { i64, i1 } %pair, 1" & vbCrLf

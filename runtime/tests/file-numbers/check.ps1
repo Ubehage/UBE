@@ -32,25 +32,25 @@ function New-Project([string]$Name,[string[]]$Lines,[string]$Optimization){
 
 # The program returns 42, or the number of its first failing check (100 more in the second part).
 $lines=@(
- "' Binds, finds and frees a file number; numbers outside 1 to 511 are refused and leave Found alone.",
+ "' Binds, finds and frees a file number; numbers outside 1 to 512 are refused and leave Found alone.",
  'Private Function Numbers() As Long',
  '    Dim Found As Long',
  '    Found = 7',
  '    Numbers = 1: If FilePrimitives.TryExchangeNumber(0, 0, 5, Found) Then Exit Function',
  '    Numbers = 2: If Found <> 7 Then Exit Function',
- '    Numbers = 3: If FilePrimitives.TryExchangeNumber(512, 0, 5, Found) Then Exit Function',
+ '    Numbers = 3: If FilePrimitives.TryExchangeNumber(513, 0, 5, Found) Then Exit Function',
  '    Numbers = 4: If FilePrimitives.TryExchangeNumber(-1, 0, 5, Found) Then Exit Function',
  '    Numbers = 5: If Not FilePrimitives.TryExchangeNumber(5, 0, 77, Found) Then Exit Function',
  '    Numbers = 6: If Found <> 0 Then Exit Function',
  '    Numbers = 7: If FilePrimitives.TryExchangeNumber(5, 0, 88, Found) Then Exit Function',
  '    Numbers = 8: If Found <> 77 Then Exit Function',
  '    Numbers = 9: If Not FilePrimitives.TryExchangeNumber(5, 77, 77, Found) Then Exit Function',
- '    Numbers = 10: If Not FilePrimitives.TryExchangeNumber(511, 0, 9, Found) Then Exit Function',
+ '    Numbers = 10: If Not FilePrimitives.TryExchangeNumber(512, 0, 9, Found) Then Exit Function',
  '    Numbers = 11: If Not FilePrimitives.TryExchangeNumber(1, 0, 3, Found) Then Exit Function',
  '    Numbers = 12: If Not FilePrimitives.TryExchangeNumber(5, 77, 0, Found) Then Exit Function',
  '    Numbers = 13: If Found <> 77 Then Exit Function',
  '    Numbers = 14: If Not FilePrimitives.TryExchangeNumber(5, 0, 0, Found) Then Exit Function',
- '    Numbers = 15: If Not FilePrimitives.TryExchangeNumber(511, 9, 0, Found) Then Exit Function',
+ '    Numbers = 15: If Not FilePrimitives.TryExchangeNumber(512, 9, 0, Found) Then Exit Function',
  '    Numbers = 16: If Not FilePrimitives.TryExchangeNumber(1, 3, 0, Found) Then Exit Function',
  '    Numbers = 0',
  'End Function',
@@ -119,4 +119,4 @@ foreach($level in @('0','2')){
  $result=Run $output @() 60000 $folder
  Require ($result.Exit -eq 42) ('O'+$level+' returned '+$result.Exit+', expected 42.')
 }
-Write-Output "PASS $script:assertions assertions: a file number is bound, found and freed by an atomic exchange and refused outside 1 to 511; the position of an open file is set from the start, from where it is and from the end, and refused for a bad origin, before the start and a token that is not open; evidence: $evidence"
+Write-Output "PASS $script:assertions assertions: a file number is bound, found and freed by an atomic exchange and refused outside 1 to 512; the position of an open file is set from the start, from where it is and from the end, and refused for a bad origin, before the start and a token that is not open; evidence: $evidence"

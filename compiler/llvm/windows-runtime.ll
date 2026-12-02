@@ -2234,7 +2234,7 @@ io.fail:
 failed:
   ret i1 false
 }
-@ube.file.numbers = internal global [512 x i64] zeroinitializer, align 8
+@ube.file.numbers = internal global [513 x i64] zeroinitializer, align 8
 declare dllimport i32 @SetFilePointerEx(ptr, i64, ptr, i32)
 define i1 @ube.target.file.move(ptr %handle, i64 %offset, ptr %position, i32 %origin) {
 entry:
@@ -2246,14 +2246,14 @@ define internal i1 @ube.file.number(ptr %ctx, i64 %number, i64 %expected, i64 %r
 entry:
   %null = icmp eq ptr %found, null
   %low = icmp slt i64 %number, 1
-  %high = icmp sgt i64 %number, 511
+  %high = icmp sgt i64 %number, 512
   %outside = or i1 %low, %high
   %bad = or i1 %null, %outside
   br i1 %bad, label %refused, label %exchange
 refused:
   ret i1 false
 exchange:
-  %cell = getelementptr [512 x i64], ptr @ube.file.numbers, i64 0, i64 %number
+  %cell = getelementptr [513 x i64], ptr @ube.file.numbers, i64 0, i64 %number
   %pair = cmpxchg ptr %cell, i64 %expected, i64 %replacement seq_cst seq_cst
   %old = extractvalue { i64, i1 } %pair, 0
   %same = extractvalue { i64, i1 } %pair, 1

@@ -406,6 +406,86 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' True when the folded spelling of a token is one text of the compiler's catalog.
+Public Function TokenSpells(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByVal Count As Long, ByVal Token As Long, ByVal Text As Long) As Boolean
+    Dim Position As Long
+    Dim Expected As Long
+    On Error GoTo Failed
+    If Token < 0 Or Token >= Count Then Exit Function
+    Do
+        Expected = CompilerText.Character(Text, Position)
+        If SyntaxTokens.SpellingByte(B, T, Token, Count, Position) <> Expected Then Exit Function
+        If Expected < 0 Then TokenSpells = True: Exit Function
+        Position = Position + 1
+    Loop
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Finds the public procedure of the library module NumberedFiles that a file statement calls, by
+' the identity the parser kept in the statement's CallNode. Zero when the library has none.
+Private Function FindStatementProcedure(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef C As ProjectSyntax.ProjectCounts, ByRef A() As DeclarationBinder.BoundSymbol, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef Lookup As DeclarationBinder.BindingState, ByVal Identity As Long) As Long
+    Dim Wanted As Long
+    Dim Index As Long
+    Dim Node As Long
+    Dim Found As Long
+    On Error GoTo Failed
+    Wanted = CompilerText.SupportNameOpenInput
+    If Identity = SourceParser.LibraryCloseNumber Then Wanted = CompilerText.SupportNameCloseNumber
+    If Identity = SourceParser.LibraryCloseAll Then Wanted = CompilerText.SupportNameCloseAll
+    If Identity = SourceParser.LibraryReadLine Then Wanted = CompilerText.SupportNameReadLine
+    Do While Index < C.ModuleCount
+        If Not DeclarationBinder.ContinueBinding(Lookup) Then Exit Function
+        Node = 0
+        If A(U(Index) - 1).LookupDomain = 2 And A(U(Index) - 1).Kind = SourceParser.ModuleNode Then
+            If TokenSpells(B, T, C.TokenCount, A(U(Index) - 1).NameToken, CompilerText.SupportNameNumberedFiles) Then Node = N(A(U(Index) - 1).DeclarationNode - 1).FirstChild
+        End If
+        Do While Node <> 0
+            If Not DeclarationBinder.ContinueBinding(Lookup) Then Exit Function
+            If N(Node - 1).Kind = SourceParser.SubNode Then
+                If TokenSpells(B, T, C.TokenCount, N(Node - 1).NameToken, Wanted) Then
+                    Found = DeclarationBinder.FindSymbol(B, T, C.TokenCount, A, H, L, Lookup, U(Index), DeclarationBinder.ValueRegion, N(Node - 1).NameToken, 2)
+                    If Found <> 0 Then
+                        If A(Found - 1).Visibility = SyntaxTokens.KwPublic Then FindStatementProcedure = Found
+                    End If
+                    Exit Function
+                End If
+            End If
+            Node = N(Node - 1).NextSibling
+        Loop
+        Index = Index + 1
+    Loop
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Binds the name that tells whether the program runs in the IDE: the package itself when it
+' qualifies a member and is the package's name, otherwise a Boolean constant.
+Private Sub BindIDEContextName(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef C As ProjectSyntax.ProjectCounts, ByRef P() As Byte, ByRef F() As BoundExpression, ByVal Node As Long, ByVal IsInIDE As Boolean)
+    Dim Parent As Long
+    On Error GoTo Failed
+    Parent = N(Node - 1).Parent
+    If Parent <> 0 Then
+        If N(Parent - 1).Kind = SourceParser.MemberNode And N(Parent - 1).FirstChild = Node Then
+            If DeclarationBinder.PackageMatches(B, T, C.TokenCount, N(Node - 1).NameToken, P) Then
+                F(Node - 1).AccessKind = 3
+                Exit Sub
+            End If
+        End If
+    End If
+    F(Node - 1).TypeCode = SyntaxTokens.KwBoolean
+    F(Node - 1).ConstantKnown = True
+    F(Node - 1).IsIDEContextConstant = True
+    F(Node - 1).ConstantValue = 0
+    If IsInIDE Then F(Node - 1).ConstantValue = -1
+    F(Node - 1).Writable = False
+    Exit Sub
+Failed:
+    Err.Raise Err.Number
+End Sub
+
 ' Selects one lexical namespace level; ambiguity and wrong kinds never trigger fallback.
 Private Function LookupName(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef P() As Byte, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long, ByVal Assignment As Boolean) As Boolean
     Dim Scope As Long
@@ -426,26 +506,18 @@ Private Function LookupName(ByRef B() As Byte, ByRef T() As SourceScanner.Source
         Exit Function
     End If
     If SyntaxTokens.IsIDEContextName(B, T, Token, C.TokenCount) Then
-        If Parent <> 0 Then
-            If N(Parent - 1).Kind = SourceParser.MemberNode And N(Parent - 1).FirstChild = Node Then
-                If DeclarationBinder.PackageMatches(B, T, C.TokenCount, Token, P) Then
-                    F(Node - 1).AccessKind = 3
-                    LookupName = True
-                    Exit Function
-                End If
-            End If
-        End If
-        F(Node - 1).TypeCode = SyntaxTokens.KwBoolean
-        F(Node - 1).ConstantKnown = True
-        F(Node - 1).IsIDEContextConstant = True
-        F(Node - 1).ConstantValue = 0
-        If M(ModuleIndex).IsInIDE Then F(Node - 1).ConstantValue = -1
-        F(Node - 1).Writable = False
+        BindIDEContextName B, T, N, C, P, F, Node, M(ModuleIndex).IsInIDE
         LookupName = True
         Exit Function
     End If
     If Parent <> 0 Then
         If N(Parent - 1).FirstChild = Node Then Callable = N(Parent - 1).Kind = SourceParser.CallNode Or N(Parent - 1).Kind = SourceParser.ThreadStartNode
+    End If
+    If Callable Then
+        If N(Parent - 1).Kind = SourceParser.CallNode And N(Parent - 1).Modifier <> 0 Then
+            Selected = FindStatementProcedure(B, T, N, C, A, H, L, U, S.Lookup, N(Parent - 1).Modifier)
+            GoTo Found
+        End If
     End If
     If (A(Scope - 1).Kind = SourceParser.FunctionNode Or A(Scope - 1).Kind = SourceParser.SubNode) And Not S.ModuleNamesOnly Then
         Selected = DeclarationBinder.FindSymbol(B, T, C.TokenCount, A, H, L, S.Lookup, Scope, DeclarationBinder.ValueRegion, Token, M(ModuleIndex).LookupDomain)

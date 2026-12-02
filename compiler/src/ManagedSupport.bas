@@ -72,17 +72,7 @@ Private Function NameText(ByVal Identity As Long) As Long
 End Function
 
 Private Function Matches(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByVal Count As Long, ByVal Token As Long, ByVal Identity As Long) As Boolean
-    Dim Position As Long
-    Dim Expected As Long
-    Dim Text As Long
-    If Token < 0 Or Token >= Count Then Exit Function
-    Text = NameText(Identity)
-    Do
-        Expected = CompilerText.Character(Text, Position)
-        If SyntaxTokens.SpellingByte(B, T, Token, Count, Position) <> Expected Then Exit Function
-        If Expected < 0 Then Matches = True: Exit Function
-        Position = Position + 1
-    Loop
+    Matches = ExpressionBinder.TokenSpells(B, T, Count, Token, NameText(Identity))
 End Function
 
 Private Function Reject(ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long, ByVal Reason As Long) As Boolean

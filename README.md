@@ -61,7 +61,8 @@ Before any new features are added, Claude is putting the existing work in order:
    `With`, `Enum`, `Optional` parameters, `ReDim`, `Erase` and `Property`
    procedures work, and so does `Declare`, so a program can call Windows
    functions with numbers, text and custom types. `GoSub`, `Return`, `On … GoTo`
-   and `On … GoSub` work too. Reading and writing files by number is next.
+   and `On … GoSub` work too. A program can read a text file by number
+   (`Open`, `Line Input #`, `EOF`, `Close`); writing files by number is next.
 
 **After that**
 

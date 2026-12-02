@@ -407,7 +407,7 @@ Public Function TryReadLogicalLine(ByRef Source() As Byte, ByRef Position As Sou
             If Value = 91 Then Closing = 93
             ' A leading # starts a directive rather than a date literal.
             If Value = 35 Then
-                If StatementStart Or NameStart(ByteAt(Source, Cursor.ByteOffset - 1, Length)) Or Digit(ByteAt(Source, Cursor.ByteOffset - 1, Length)) Or ByteAt(Source, Cursor.ByteOffset - 1, Length) = 93 Then Closing = 0
+                If StatementStart Or FollowsWordOrComma(Source, Cursor.ByteOffset, Length) Then Closing = 0
             End If
             StatementStart = False
             MemberWord = False
@@ -648,8 +648,11 @@ Private Function ScanSource(ByRef Source() As Byte, ByVal RangeStart As Long, By
                     If Value > 127 Then ScanSource = Reject(Diagnostic, UnsupportedForm, UnsupportedCharacter, Start): Exit Function
                     If Value = 35 Then
                         If CandidateCount = 0 Then ScanSource = Reject(Diagnostic, UnsupportedForm, UnsupportedCharacter, Start): Exit Function
-                        If Candidate(CandidateCount - 1).Kind <> WordToken And Candidate(CandidateCount - 1).Kind <> IdentifierToken Then ScanSource = Reject(Diagnostic, UnsupportedForm, UnsupportedCharacter, Start): Exit Function
-                        If Candidate(CandidateCount - 1).ByteStart + Candidate(CandidateCount - 1).ByteLength <> Start.ByteOffset Then ScanSource = Reject(Diagnostic, UnsupportedForm, UnsupportedCharacter, Start): Exit Function
+                        ' After a word it is a type character or the sign before a file number, and after a comma
+                        ' the sign before a file number. Anywhere else it would start a date literal.
+                        If Candidate(CandidateCount - 1).Kind <> WordToken And Candidate(CandidateCount - 1).Kind <> IdentifierToken Then
+                            If ByteAt(Source, Candidate(CandidateCount - 1).ByteStart, Length) <> 44 Then ScanSource = Reject(Diagnostic, UnsupportedForm, UnsupportedCharacter, Start): Exit Function
+                        End If
                     End If
                     If Not SymbolCharacter(Value) Then ScanSource = Reject(Diagnostic, MalformedToken, InvalidCharacter, Start): Exit Function
                     Advance Source, Length, Position
@@ -712,6 +715,20 @@ End Function
 ' Publishes a complete token sequence as an independent array value.
 Private Intrinsic Function CopyTokens(ByRef Destination() As SourceToken, ByRef Source() As SourceToken) As Boolean
 Attribute CopyTokens.UBE_Primitive = "Array.TryCopy"
+End Function
+
+' True when the byte before Offset, spaces and tabs skipped, ends a word or a number or is a closing
+' bracket or a comma. A # there is a type character or the sign before a file number.
+Private Function FollowsWordOrComma(ByRef Source() As Byte, ByVal Offset As Long, ByVal Length As Long) As Boolean
+    Dim Value As Long
+    Offset = Offset - 1
+    Do While Offset >= 0
+        Value = ByteAt(Source, Offset, Length)
+        If Not Horizontal(Value) Then Exit Do
+        Offset = Offset - 1
+    Loop
+    If Offset < 0 Then Exit Function
+    FollowsWordOrComma = NameStart(Value) Or Digit(Value) Or Value = 93 Or Value = 44
 End Function
 
 ' Reads one ASCII byte or the distinct end-of-input sentinel without indexing out of range.

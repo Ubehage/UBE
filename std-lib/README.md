@@ -144,6 +144,10 @@ The contracts are [FILE-BYTES-CONTRACT.md](FILE-BYTES-CONTRACT.md) and
 [FILE-OUTPUT-CONTRACT.md](FILE-OUTPUT-CONTRACT.md). Byte packing is explicit
 and measured; no zero-copy claim is made for this bootstrap representation.
 
+`NumberedFiles` is what the statements `Open`, `Close` and `Line Input #` call,
+with the functions `EOF`, `LOF` and `FreeFile`; the record is
+[compiler/tests/numbered-files/README.md](../compiler/tests/numbered-files/README.md).
+
 `FilePrimitives` declares counted open, exclusive create, read, write, flush and
 close roles plus record-only `Error.Set`. Callers explicitly own and close tokens;
 a failed close leaves ownership available for retry. `FileBytes.TryReadAllBytes`

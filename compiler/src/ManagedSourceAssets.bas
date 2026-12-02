@@ -6,7 +6,7 @@ Public Const SourceCount As Long = 20
 Private Function ExpectedLength(ByVal Index As Long) As Long
     ExpectedLength = -1
     If Index = 0 Then ExpectedLength = 3851
-    If Index = 1 Then ExpectedLength = 792
+    If Index = 1 Then ExpectedLength = 1382
     If Index = 2 Then ExpectedLength = 1436
     If Index = 3 Then ExpectedLength = 2707
     If Index = 4 Then ExpectedLength = 3241
@@ -30,7 +30,7 @@ End Function
 Private Function ExpectedLow(ByVal Index As Long) As Long
     ExpectedLow = -1
     If Index = 0 Then ExpectedLow = 54062
-    If Index = 1 Then ExpectedLow = 3227
+    If Index = 1 Then ExpectedLow = 52870
     If Index = 2 Then ExpectedLow = 56982
     If Index = 3 Then ExpectedLow = 34088
     If Index = 4 Then ExpectedLow = 31834
@@ -45,7 +45,7 @@ Private Function ExpectedLow(ByVal Index As Long) As Long
     If Index = 13 Then ExpectedLow = 47673
     If Index = 14 Then ExpectedLow = 35978
     If Index = 15 Then ExpectedLow = 37867
-    If Index = 16 Then ExpectedLow = 17478
+    If Index = 16 Then ExpectedLow = 17479
     If Index = 17 Then ExpectedLow = 56415
     If Index = 18 Then ExpectedLow = 43687
     If Index = 19 Then ExpectedLow = 19483
@@ -54,7 +54,7 @@ End Function
 Private Function ExpectedHigh(ByVal Index As Long) As Long
     ExpectedHigh = -1
     If Index = 0 Then ExpectedHigh = 48854
-    If Index = 1 Then ExpectedHigh = 34020
+    If Index = 1 Then ExpectedHigh = 15146
     If Index = 2 Then ExpectedHigh = 15871
     If Index = 3 Then ExpectedHigh = 26348
     If Index = 4 Then ExpectedHigh = 9295
@@ -69,7 +69,7 @@ Private Function ExpectedHigh(ByVal Index As Long) As Long
     If Index = 13 Then ExpectedHigh = 45783
     If Index = 14 Then ExpectedHigh = 35907
     If Index = 15 Then ExpectedHigh = 4422
-    If Index = 16 Then ExpectedHigh = 17944
+    If Index = 16 Then ExpectedHigh = 19595
     If Index = 17 Then ExpectedHigh = 41680
     If Index = 18 Then ExpectedHigh = 20403
     If Index = 19 Then ExpectedHigh = 32872

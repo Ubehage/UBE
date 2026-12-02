@@ -24,3 +24,24 @@ Public Const DeviceIOError As Long = 57
 
 ' The file to create already exists.
 Public Const FileAlreadyExists As Long = 58
+
+' A file number is not open, or is not a file number.
+Public Const BadFileNameOrNumber As Long = 52
+
+' The file does not exist.
+Public Const FileNotFound As Long = 53
+
+' The file number is already open.
+Public Const FileAlreadyOpen As Long = 55
+
+' A read was asked for at the end of the file.
+Public Const InputPastEndOfFile As Long = 62
+
+' No file number is free.
+Public Const TooManyFiles As Long = 67
+
+' The path names a folder, or the file cannot be opened.
+Public Const PathFileAccessError As Long = 75
+
+' The folder of the path does not exist.
+Public Const PathNotFound As Long = 76

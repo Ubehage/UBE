@@ -80,7 +80,12 @@
       {"name":"BinaryFloatPower","text":"binaryfloatpower"},
       {"name":"MonitorSupport","text":"monitorsupport"},
       {"name":"TextPublication","text":"textpublication"},
-      {"name":"Publish","text":"publish"}
+      {"name":"Publish","text":"publish"},
+      {"name":"NumberedFiles","text":"numberedfiles"},
+      {"name":"OpenInput","text":"openinput"},
+      {"name":"CloseNumber","text":"closenumber"},
+      {"name":"CloseAll","text":"closeall"},
+      {"name":"ReadLine","text":"readline"}
   ]},
   {"group":"PrimitiveRole","texts":[
       {"name":"ArrayLength","text":"array.length"},

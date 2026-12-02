@@ -14,7 +14,7 @@ Both are declared in `std-lib/src/portable/FilePrimitives.bas`.
 Public Intrinsic Function TryExchangeNumber(ByVal Number As Long, ByVal Expected As Long, ByVal Replacement As Long, ByRef Found As Long) As Boolean
 ```
 
-The runtime keeps one cell for each file number from 1 to 511. A cell holds a
+The runtime keeps one cell for each file number from 1 to 512. A cell holds a
 file token, or zero when the number is free. The primitive gives the cell
 `Replacement` if it holds `Expected`, in one atomic step, and reports in
 `Found` what the cell held.
@@ -25,7 +25,7 @@ file token, or zero when the number is free. The primitive gives the cell
 | Find the token of a number | `(Number, 0, 0, Found)` | The number is free; otherwise `Found` is its token |
 | Free a number | `(Number, Token, 0, Found)` | The number held that token and is now free |
 
-A number outside 1 to 511 gives False and leaves `Found` alone. The primitive
+A number outside 1 to 512 gives False and leaves `Found` alone. The primitive
 sets no error number.
 
 Why it is in the native runtime: the file numbers are shared by every thread

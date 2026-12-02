@@ -141,6 +141,14 @@ Private Const InvalidClassMember As Long = 42
 Private Const CurrencyType As Long = 45
 Private Const ParameterArray As Long = 50
 Private Const OptionalInLibrary As Long = 54
+Private Const FileMode As Long = 55
+
+' The procedures of the library module NumberedFiles that a file statement calls. The number is
+' kept in the Modifier of the statement's CallNode, where an ordinary call has zero.
+Public Const LibraryOpenInput As Long = 1
+Public Const LibraryCloseNumber As Long = 2
+Public Const LibraryCloseAll As Long = 3
+Public Const LibraryReadLine As Long = 4
 
 ' Code: a size or nesting limit was exceeded.
 Private Const SyntaxLimit As Long = 4
@@ -1304,6 +1312,103 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' Starts the call of a library procedure that a statement stands for. The word at Word, a word of
+' the statement, stands where the name of the procedure would; the binder finds the procedure by
+' Identity. The caller adds the arguments and finishes the node.
+Private Function NewLibraryCall(ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Identity As Long, ByVal Start As Long, ByVal Word As Long) As Long
+    Dim Node As Long
+    Dim Target As Long
+    On Error GoTo Failed
+    Node = NewNode(T, N, S, D, CallNode, Start)
+    If Node = 0 Then Exit Function
+    N(Node - 1).Value = 1
+    N(Node - 1).Modifier = Identity
+    Target = NewNode(T, N, S, D, NameNode, Word)
+    If Target = 0 Then Exit Function
+    N(Target - 1).NameToken = Word
+    N(Target - 1).LastToken = Word
+    N(Target - 1).ByteLength = T(Word).ByteLength
+    N(Target - 1).Utf16Length = T(Word).Utf16Length
+    AddChild N, Node, Target
+    NewLibraryCall = Node
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Parses a file number, with or without the # before it, as the next argument of a library call.
+Private Function ParseFileNumber(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Node As Long) As Boolean
+    Dim Value As Long
+    On Error GoTo Failed
+    If CodeAt(B, T, S, 0) = SyntaxTokens.SymHash Then S.Position = S.Position + 1
+    Value = ParseExpression(B, T, N, S, D, 1)
+    If Value = 0 Then Exit Function
+    AddChild N, Node, Value
+    ParseFileNumber = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Parses Open ... For Input As, Close and Line Input # as calls of the library module NumberedFiles.
+' Close with several numbers is one call for each; all but the last are added to Parent, and the
+' result is the last.
+Private Function ParseFileStatement(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Parent As Long) As Long
+    Dim Start As Long
+    Dim Code As Long
+    Dim Node As Long
+    Dim Value As Long
+    On Error GoTo Failed
+    Start = S.Position
+    Code = CodeAt(B, T, S, 0)
+    S.Position = S.Position + 1
+    If Code = SyntaxTokens.KwOpen Then
+        If RequireSpace(T, S, D) = False Then Exit Function
+        Value = ParseExpression(B, T, N, S, D, 1)
+        If Value = 0 Then Exit Function
+        If Not Expect(B, T, S, D, SyntaxTokens.KwFor) Then Exit Function
+        If CodeAt(B, T, S, 0) <> SyntaxTokens.KwInput Then Reject T, S, D, UnsupportedSyntax, FileMode: Exit Function
+        S.Position = S.Position + 1
+        If Not Expect(B, T, S, D, SyntaxTokens.KwAs) Then Exit Function
+        Node = NewLibraryCall(T, N, S, D, LibraryOpenInput, Start, Start)
+        If Node = 0 Then Exit Function
+        AddChild N, Node, Value
+        If Not ParseFileNumber(B, T, N, S, D, Node) Then Exit Function
+    ElseIf Code = SyntaxTokens.KwClose Then
+        If StatementEnd(B, T, S) Then
+            Node = NewLibraryCall(T, N, S, D, LibraryCloseAll, Start, Start)
+            If Node = 0 Then Exit Function
+        Else
+            If RequireSpace(T, S, D) = False Then Exit Function
+            Do
+                If Not Checkpoint(T, S, D) Then Exit Function
+                If Node <> 0 Then AddChild N, Parent, Node
+                Node = NewLibraryCall(T, N, S, D, LibraryCloseNumber, S.Position, Start)
+                If Node = 0 Then Exit Function
+                If Not ParseFileNumber(B, T, N, S, D, Node) Then Exit Function
+                FinishNode T, N, S, Node
+                If CodeAt(B, T, S, 0) <> SyntaxTokens.SymComma Then Exit Do
+                S.Position = S.Position + 1
+            Loop
+        End If
+    Else
+        S.Position = S.Position + 1
+        If Not Expect(B, T, S, D, SyntaxTokens.SymHash) Then Exit Function
+        Node = NewLibraryCall(T, N, S, D, LibraryReadLine, Start, Start)
+        If Node = 0 Then Exit Function
+        If Not ParseFileNumber(B, T, N, S, D, Node) Then Exit Function
+        If Not Expect(B, T, S, D, SyntaxTokens.SymComma) Then Exit Function
+        Value = ParseExpression(B, T, N, S, D, 1)
+        If Value = 0 Then Exit Function
+        AddChild N, Node, Value
+    End If
+    FinishNode T, N, S, Node
+    ParseFileStatement = Node
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' Parses a colon-separated logical line while leaving the nearest inline Else untouched.
 Private Function ParseStatementLine(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Parent As Long, ByVal Inline As Boolean) As Boolean
     Dim Node As Long
@@ -1319,6 +1424,8 @@ Private Function ParseStatementLine(ByRef B() As Byte, ByRef T() As SourceScanne
             Node = ParseWith(B, T, N, S, D, Parent)
         ElseIf CodeAt(B, T, S, 0) = SyntaxTokens.KwRedim Or CodeAt(B, T, S, 0) = SyntaxTokens.KwErase Then
             Node = ParseArrayStatement(B, T, N, S, D, Parent)
+        ElseIf CodeAt(B, T, S, 0) = SyntaxTokens.KwOpen Or CodeAt(B, T, S, 0) = SyntaxTokens.KwClose Or (CodeAt(B, T, S, 0) = SyntaxTokens.KwLine And CodeAt(B, T, S, 1) = SyntaxTokens.KwInput) Then
+            Node = ParseFileStatement(B, T, N, S, D, Parent)
         Else
             Node = ParseStatement(B, T, N, S, D)
         End If

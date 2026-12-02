@@ -483,6 +483,14 @@ statement; a value below 0 or above 255 is error 5. `On … GoSub` counts as a
 `GoSub`. The seed accepts only `On Error`. Record:
 [`compiler/tests/on-goto/README.md`](../compiler/tests/on-goto/README.md).
 
+The UBE-written compiler accepts `Open path For Input As #n`, `Close` with
+or without numbers, and `Line Input #n, variable`; `EOF`, `LOF` and
+`FreeFile` are functions of UBECore. File numbers go from 1 to 512. A line
+ends at a carriage return, with the line feed after it when there is one. The
+bytes of a file are read as UTF-8. Other modes of `Open` are refused. The
+seed accepts none of these statements. Record:
+[`compiler/tests/numbered-files/README.md`](../compiler/tests/numbered-files/README.md).
+
 The emitter rejects lifecycle hooks, explicit
 Raise in the executable root Main. (Cross-module initializer cycles can no
 longer arise: variable declarations have no values since 2026-12-01.)
