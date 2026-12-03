@@ -149,6 +149,11 @@ and measured; no zero-copy claim is made for this bootstrap representation.
 with the functions `EOF`, `LOF` and `FreeFile`; the record is
 [compiler/tests/numbered-files/README.md](../compiler/tests/numbered-files/README.md).
 
+`Conversion` holds the conversion functions of Visual Basic: `CBool`, `CByte`,
+`CInt`, `CLng`, `CLngLng`, `CSng`, `CDbl`, `CStr`, `CVar`, `Hex`, `Oct`, `Str`,
+`Val`, `Int` and `Fix`. A program calls them by their plain names; the record is
+[compiler/tests/conversion-functions/README.md](../compiler/tests/conversion-functions/README.md).
+
 `FilePrimitives` declares counted open, exclusive create, read, write, flush and
 close roles plus record-only `Error.Set`. Callers explicitly own and close tokens;
 a failed close leaves ownership available for retry. `FileBytes.TryReadAllBytes`

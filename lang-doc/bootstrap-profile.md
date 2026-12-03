@@ -114,6 +114,11 @@ Record:
 [`compiler/tests/text-number/README.md`](../compiler/tests/text-number/README.md).
 A text for a number in a `Const`, in `#If` and as the default of an `Optional`
 parameter is still checked by the compiler in the fixed form with a full stop.
+The conversion functions `CBool`, `CByte`, `CInt`, `CLng`, `CLngLng`, `CSng`,
+`CDbl`, `CStr`, `CVar`, `Hex`, `Oct`, `Str`, `Val`, `Int` and `Fix` exist
+since 2026-12-03 and give what VB6 gives. Record:
+[`compiler/tests/conversion-functions/README.md`](../compiler/tests/conversion-functions/README.md).
+A `Boolean` given to a `Byte` is 255 for `True` since the same day.
 A `Single` or
 a `Double` that becomes text (assigned to a `String`, joined with `&`,
 printed) is written as VB6 writes it since 2026-12-02: at most 7 and 15

@@ -286,7 +286,7 @@ foreach($op in @(15,22,18,19,20,21)){
     $v='0';if($op -in @(22,18,20)){$v='-1'}
     Binary $op '-9223372036854775808' $LongLong '9223372036854775807' $LongLong $v $Bool
 }
-Convert-Constant '-1' $Bool $Byte '0' 2
+Convert-Constant '-1' $Bool $Byte '255'
 Convert-Constant '0' $Bool $Byte '0'
 Convert-Constant '-1' $Bool $LongLong '-1'
 Convert-Constant '-9223372036854775808' $LongLong $Bool '-1'

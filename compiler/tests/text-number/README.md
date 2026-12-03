@@ -51,7 +51,11 @@ is a full stop. The examples below are written as on that machine.
 - **A `Boolean`** is `True` or `False` for those words in any case, and for
   `#TRUE#` and `#FALSE#` in capitals; white space around a word is not
   accepted. Any other text is read as a `Double` and is `True` unless the
-  number is zero. An empty text is error 5, as in VB6.
+  number is zero. An empty text is error 13. (As first built on 2026-12-03 it
+  was error 5. VB6 gives that only for a `String` variable that was never
+  given a value; an empty text that was assigned, or written as `""`, is
+  error 13 in VB6 too. Corrected with the conversion functions, the same
+  day.)
 - **Anything else** is error 13: letters, a type character (`5%`), a second
   decimal sign, digits that are not the ASCII digits, `Infinity`.
 

@@ -29,7 +29,7 @@ function Run([string]$File,[string[]]$Arguments,[string]$Folder,[int]$Deadline=6
 # are True and False; a number is written as Str writes it. In the text, \e is the empty text and
 # \u with four hexadecimal digits is that character.
 $rows=@(
- '\e|E13|E13|E5|E13|E13|E13'
+ '\e|E13|E13|E13|E13|E13|E13'
  '\u0020|E13|E13|E13|E13|E13|E13'
  '1,5|1.5|2|T|1.5|2|2'
  '1.5|15|15|T|15|15|15'
@@ -368,4 +368,4 @@ foreach($level in @('0','2')){
   Require ($got[$index] -ceq $expected[$index]) ('O'+$level+': '+$sources[$index]+' gave ['+$got[$index]+'], expected ['+$expected[$index]+'].')
  }
 }
-Write-Output "PASS $script:assertions assertions: $($rows.Count) texts become a Double, a Long, a Boolean, a Single, an Integer and a Byte as Visual Basic 6 makes them, with the decimal sign ($decimal) and the grouping sign ($group) of the system: signs before, after and as parentheses, exponents, &H and &O, rounding to the even whole number, and the errors 13, 6 and 5; $($wide.Count) more as a LongLong; a text in the program is read when the program runs; evidence: $evidence"
+Write-Output "PASS $script:assertions assertions: $($rows.Count) texts become a Double, a Long, a Boolean, a Single, an Integer and a Byte as Visual Basic 6 makes them, with the decimal sign ($decimal) and the grouping sign ($group) of the system: signs before, after and as parentheses, exponents, &H and &O, rounding to the even whole number, and the errors 13 and 6; $($wide.Count) more as a LongLong; a text in the program is read when the program runs; evidence: $evidence"

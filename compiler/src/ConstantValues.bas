@@ -209,6 +209,8 @@ Public Function TryConvert(ByVal InputValue As LongLong, ByVal SourceType As Lon
         If InputValue <> 0 Then Candidate = -1
     Else
         Reason = 2
+        ' True is 255 in a Byte, as in Visual Basic 6.
+        If SourceType = SyntaxTokens.KwBoolean And DestinationType = SyntaxTokens.KwByte And Candidate <> 0 Then Candidate = 255
         If Not Fits(Candidate, DestinationType) Then Exit Function
     End If
     Value = Candidate

@@ -547,14 +547,13 @@ End Function
 
 ' Reads a Boolean from text as Visual Basic does. The words True and False in any case, and
 ' #TRUE# and #FALSE# in capitals, are those values; white space around a word is not accepted.
-' Any other text is read as a Double, and is True unless that number is zero. An empty text is an
-' invalid procedure call, as it is in Visual Basic.
+' Any other text is read as a Double, and is True unless that number is zero. An empty text is no
+' number, so it is a type mismatch like any other text that is none.
 Public Function TryParseWrittenBoolean(ByRef Bytes() As Byte, ByVal Offset As Long, ByVal Count As Long, ByVal DecimalSign As Long, ByVal GroupSign As Long, ByRef Value As Boolean) As Boolean
     Dim First As Long
     Dim Last As Long
     Dim Bits As LongLong
     On Error GoTo Failed
-    If Count = 0 Then TryParseWrittenBoolean = RecordError(ErrorNumbers.InvalidProcedureCall): Exit Function
     If Not TrimSpan(Bytes, Offset, Count, First, Last) Then Exit Function
     First = Offset
     Last = Offset + Count

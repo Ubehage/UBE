@@ -219,7 +219,19 @@ where they disagree with this section.
   `Currency`); a text for a number in a `Const`, in `#If` and as the default
   of an `Optional` parameter is still read by the compiler with a full stop
   (what VB6 does there is not probed); `Val`, `CDbl`, `CLng` and the other
-  conversion functions do not exist. Found with the numbered-file statements on
+  conversion functions do not exist.
+  Done on 2026-12-03 as the third step: the conversion functions `CBool`,
+  `CByte`, `CInt`, `CLng`, `CLngLng`, `CSng`, `CDbl`, `CStr`, `CVar`, `Hex`,
+  `Oct`, `Str`, `Val`, `Int` and `Fix`, as VB6 gives them, and a `Boolean`
+  given to a `Byte` is 255
+  ([tests/conversion-functions/README.md](tests/conversion-functions/README.md)).
+  Found with it: reading a text with a very large or small exponent as a
+  `Single` or `Double` takes about a second (`BinaryFloat.TryParseDecimal`
+  works with whole decimal expansions; the compiler reads numbers in a program
+  with the same code), which needs a faster reader; each conversion function
+  takes its value in a `Variant`, where the compiler could convert in place
+  when it knows the kind of the argument; `CCur`, `CDate`, `CDec`, `CVErr` and
+  `Null` in these functions wait for their values. Found with the numbered-file statements on
   2026-12-02: `Get` and `Put` do not
   take an array or a `Type` value; a `Variant` variable in `Input #` and
   `Get` is read as the kind of value it holds; `FreeFile(1)` is refused

@@ -67,7 +67,9 @@ Before any new features are added, Claude is putting the existing work in order:
    values VB6 has are being brought in line next: a number becomes text as
    VB6 writes it, and text becomes a number as VB6 reads it, both with your
    system's decimal sign (`"1.000,5"` is 1000.5 where the decimal sign is a
-   comma). `Date`, `Currency` and `Variant` in full follow.
+   comma). The conversion functions are there: `CLng`, `CDbl`, `CStr` and
+   their relatives, `Hex`, `Oct`, `Str`, `Val`, `Int` and `Fix`. `Date`,
+   `Currency` and `Variant` in full follow.
 
 **After that**
 

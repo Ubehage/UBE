@@ -211,15 +211,12 @@ Failed:
     State.ErrorNode = State.CurrentNode
 End Function
 
-' Tests whole-domain conversion safety; Boolean True is -1 and cannot become Byte.
+' Tests whole-domain conversion safety. A Boolean fits every whole-number type: True is -1, and
+' 255 in a Byte, as in Visual Basic 6.
 Private Function ConversionMayFail(ByVal SourceType As Long, ByVal DestinationType As Long) As Boolean
     On Error GoTo Failed
     If SourceType = DestinationType Or DestinationType = SyntaxTokens.KwBoolean Then Exit Function
-    If SourceType = SyntaxTokens.KwBoolean Then
-        ConversionMayFail = DestinationType = SyntaxTokens.KwByte
-    Else
-        ConversionMayFail = ConstantValues.IntegerWidth(SourceType) > ConstantValues.IntegerWidth(DestinationType)
-    End If
+    If SourceType <> SyntaxTokens.KwBoolean Then ConversionMayFail = ConstantValues.IntegerWidth(SourceType) > ConstantValues.IntegerWidth(DestinationType)
     Exit Function
 Failed:
     Err.Raise Err.Number
@@ -258,6 +255,12 @@ Public Function ConvertValue(ByRef State As NativeEmission.EmissionState, ByRef 
         If Not NativeEmission.TryLine(State, Buffer, Token, Catalog, Template, Result, Narrow, BitWidth, 0) Then Exit Function
         If Not NativeEmission.TryLine(State, Buffer, Token, Catalog, LLVMTemplates.DifferentValues, Test, Value, Result, 0) Then Exit Function
         If Not NativeEmission.GuardError(State, Buffer, Token, Catalog, Seen, Continuations, Test, 6) Then Exit Function
+    ElseIf SourceType = SyntaxTokens.KwBoolean And DestinationType = SyntaxTokens.KwByte Then
+        ' True is every bit set, so the eight bits of a Byte are 255.
+        Narrow = NativeEmission.NewValue(State)
+        Result = NativeEmission.NewValue(State)
+        If Not NativeEmission.TryLine(State, Buffer, Token, Catalog, LLVMTemplates.TruncateValue, Narrow, Value, BitWidth, 0) Then Exit Function
+        If Not NativeEmission.TryLine(State, Buffer, Token, Catalog, LLVMTemplates.ZeroExtendValue, Result, Narrow, BitWidth, 0) Then Exit Function
     Else
         Result = Value
     End If

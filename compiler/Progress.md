@@ -28,7 +28,7 @@ Started 2026-11-30. The language is defined by `../lang-doc/UBE-language.md`
 (Visual Basic 6 plus the owner's additions). The ordered work list is the
 section "Align the compiler with the language definition" in `Roadmap.md`.
 
-**Current item: VB6 values.** Two steps are done; the third is not started.
+**Current item: VB6 values.** Three steps are done; the fourth is not started.
 
 Scope, from `Roadmap.md`: `Date` as a day count, `Currency`, `Variant` in
 full, fixed-length `String`, default properties, late binding on `Object`,
@@ -41,23 +41,26 @@ alone:
 
 1. A number to text. Done 2026-12-02; record `tests/number-text/README.md`.
 2. Text to a number. Done 2026-12-03; record `tests/text-number/README.md`.
-3. **Next: the conversion functions**, which rest on the two steps above:
-   `CStr`, `Str`, `Val`, `CDbl`, `CSng`, `CLng`, `CInt`, `CByte`, `CBool`,
-   `Hex` and `Oct`. Decided on 2026-12-03 (the owner leaves such decisions to
-   the agent): these belong to this item; the functions that measure and cut
-   text (`Len`, `Mid`, `Left`, `Right`, `Chr`, `Asc`, `InStr`) belong to "VB6
-   strings", because what they count depends on how a `String` is stored;
-   `UBound` and `LBound` are a step of their own in this item. Start by
-   probing VB6 for each function, as for the two steps before (`Str` writes a
-   full stop and a space before a number that is not negative; `Val` reads
-   the number a text starts with, with a full stop, and never fails). Find
-   out first how a program reaches a library function by a plain name
-   (`Hex`, `UBound` are "not known" today, 0/2/10).
-4. After that, in an order still to be settled: the type of a whole-number
-   literal and VB6's arithmetic result types, `Currency`, `Date`, `Variant`
-   in full, fixed-length `String`, default properties and late binding.
+3. The conversion functions. Done 2026-12-03; record
+   `tests/conversion-functions/README.md`. They are ordinary UBE code in the
+   new UBECore module `Conversion`; a program reaches a public function of
+   UBECore by its plain name, and a name with a type character (`Hex$`) is
+   the same function.
+4. **Next: the type of a whole-number literal and a hexadecimal literal.**
+   A whole number written without a type character is a `Long` in the
+   compiler and an `Integer` in VB6 when it fits (`Hex(-1)` shows it:
+   `FFFFFFFF` here, `FFFF` in VB6), and `&HFF` is refused (0/8/20). Probe VB6
+   first for the kinds of literals and of the results of arithmetic on them
+   (`Integer` + `Integer` that overflows is error 6 in VB6). Expect many
+   test fixtures to change; make a first full gate run early.
+5. After that, in an order still to be settled: `UBound` and `LBound`,
+   `Currency`, `Date`, `Variant` in full (with `Null`), fixed-length
+   `String`, default properties and late binding. The functions that measure
+   and cut text (`Len`, `Mid`, `Left`, `Right`, `Chr`, `Asc`, `InStr`) belong
+   to "VB6 strings", because what they count depends on how a `String` is
+   stored (decided 2026-12-03).
 
-What the two steps taught:
+What the three steps taught:
 - A gate that compares the text of a number must take the decimal sign from
   the machine (`[Globalization.CultureInfo]::CurrentCulture`). A fixture
   that needs a text with a fraction makes it from a number (`Value = 2.5`),
@@ -81,6 +84,17 @@ What the two steps taught:
   a character outside ASCII as an escape the probe decodes, because the
   conversion to 1252 silently replaces a wide space by a space and wide
   digits by digits.
+- VB6 tells an empty text from a `String` variable that was never given a
+  value: the second is error 5 where the first is error 13. A probe that
+  wants an empty text must assign `""`.
+- A test program that reads many texts with a large exponent needs minutes;
+  give its run a long deadline (the conversion-functions gate does).
+- `Line` is a reserved word too.
+- To get expected results from VB6 for a table: generate the VB6 probe from
+  the same table the gate uses, let it write one line a row with the results
+  escaped, and paste the lines into the gate. The scripts of the two last
+  steps were not kept; the gates hold the tables.
+
 Things the previous items taught, needed for this one:
 - A statement that the library can carry out is parsed into an ordinary call
   of a library procedure, or into an assignment from a library function
