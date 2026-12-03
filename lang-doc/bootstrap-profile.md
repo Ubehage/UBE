@@ -106,7 +106,15 @@ failures preserve unfinished destinations and successful operations preserve
 earlier Err. Division by zero records Err 11; numeric overflow/nonfinite input
 records Err 6; zero to a negative power or a negative base to a fractional power
 records Err 5; malformed numeric text, including special-value spellings,
-records Err 13. Text that is read as a number uses a full stop. A `Single` or
+records Err 13. A text that becomes a number (given to a number variable or a
+`Boolean`) is read as VB6 reads it since 2026-12-03, when the statement runs:
+with the decimal sign and the grouping sign of the user's regional settings,
+a minus sign before or after or parentheses, an exponent, and `&H` and `&O`.
+Record:
+[`compiler/tests/text-number/README.md`](../compiler/tests/text-number/README.md).
+A text for a number in a `Const`, in `#If` and as the default of an `Optional`
+parameter is still checked by the compiler in the fixed form with a full stop.
+A `Single` or
 a `Double` that becomes text (assigned to a `String`, joined with `&`,
 printed) is written as VB6 writes it since 2026-12-02: at most 7 and 15
 digits, the decimal sign of the user's regional settings, a zero before the

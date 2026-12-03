@@ -64,9 +64,10 @@ Before any new features are added, Claude is putting the existing work in order:
    and `On … GoSub` work too. A program can read and write files by number: text
    files (`Open`, `Line Input #`, `Input #`, `Print #`, `Write #`, `Close`)
    and binary files (`Get`, `Put`, `Seek`). That finishes the statements. The
-   values VB6 has are being brought in line next: a number already becomes
-   text as VB6 writes it, with your system's decimal sign; reading text as a
-   number, `Date`, `Currency` and `Variant` in full follow.
+   values VB6 has are being brought in line next: a number becomes text as
+   VB6 writes it, and text becomes a number as VB6 reads it, both with your
+   system's decimal sign (`"1.000,5"` is 1000.5 where the decimal sign is a
+   comma). `Date`, `Currency` and `Variant` in full follow.
 
 **After that**
 

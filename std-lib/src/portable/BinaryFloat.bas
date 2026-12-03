@@ -123,9 +123,9 @@ Public Function TryParseDecimal(ByRef Bytes() As Byte, ByVal First As Long, ByVa
     Places = Places - LeadingZeros + DecimalExponent
     If Nonzero Then
         If Not BufferPrimitives.TryResizeBytes(Digits, FloatFormats.DecimalExpansionBytes, False) Then Exit Function
-        ' Conversions check the mathematical range before nearest/even rounding.
-        Call Decode(High, BitWidth, Mantissa, Exponent)
-        If CompareDyadic(Bytes, First, Last, LeadingZeros, Places, Mantissa, Exponent, Digits) > 0 Then TryParseDecimal = FilePrimitives.SetError(ErrorNumbers.Overflow): Exit Function
+        ' The number is rounded to the nearest value first, as Visual Basic does. A number above the
+        ' largest finite value is that value when it lies below the middle to the next step, and an
+        ' overflow from the middle on, which the check for infinity below finds.
         Do While Low < High
             Middle = Low + (High - Low) \ 2 + 1
             Call Decode(Middle, BitWidth, Mantissa, Exponent)

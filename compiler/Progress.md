@@ -28,7 +28,7 @@ Started 2026-11-30. The language is defined by `../lang-doc/UBE-language.md`
 (Visual Basic 6 plus the owner's additions). The ordered work list is the
 section "Align the compiler with the language definition" in `Roadmap.md`.
 
-**Current item: VB6 values.** Nothing is built yet.
+**Current item: VB6 values.** Two steps are done; the third is not started.
 
 Scope, from `Roadmap.md`: `Date` as a day count, `Currency`, `Variant` in
 full, fixed-length `String`, default properties, late binding on `Object`,
@@ -36,93 +36,51 @@ VB6's implicit conversions and arithmetic result types, and the list of
 smaller findings that the earlier items moved there (it is long; read it in
 `Roadmap.md` before starting).
 
-How to start:
+The item is split into steps that are each finished, verified and pushed
+alone:
 
-1. Survey what the compiler does today for each part, with small programs,
-   and ask VB6 for the same programs. Record the differences here. Done for
-   numbers and text on 2026-12-02; see "Numbers and text: what VB6 does"
-   below.
-2. Split the item into steps that can each be finished, verified and pushed
-   alone, as the statements item was. The first step, the conversion of a
-   number to text, is done (2026-12-02; record
-   `tests/number-text/README.md`). **The second is the conversion of text to
-   a number**, which the compiler does through `Text.ToFloating`,
-   `Text.ToInteger` and `Text.ToBoolean`: the table below says what VB6 does.
-   It needs the grouping sign as well as the decimal sign;
-   `System.TryLocaleSign` gives both. Until it is done, a number written to
-   text on a machine with a comma is not read back by an assignment.
-3. The functions VB6 programs use on values (`Len`, `Mid`, `Chr`, `Asc`,
-   `UBound`, `Hex`) do not exist yet or are not reachable from a
-   program, and test programs have had to work around that. Decide early
-   which belong to this item and which to "VB6 strings".
+1. A number to text. Done 2026-12-02; record `tests/number-text/README.md`.
+2. Text to a number. Done 2026-12-03; record `tests/text-number/README.md`.
+3. **Next: the conversion functions**, which rest on the two steps above:
+   `CStr`, `Str`, `Val`, `CDbl`, `CSng`, `CLng`, `CInt`, `CByte`, `CBool`,
+   `Hex` and `Oct`. Decided on 2026-12-03 (the owner leaves such decisions to
+   the agent): these belong to this item; the functions that measure and cut
+   text (`Len`, `Mid`, `Left`, `Right`, `Chr`, `Asc`, `InStr`) belong to "VB6
+   strings", because what they count depends on how a `String` is stored;
+   `UBound` and `LBound` are a step of their own in this item. Start by
+   probing VB6 for each function, as for the two steps before (`Str` writes a
+   full stop and a space before a number that is not negative; `Val` reads
+   the number a text starts with, with a full stop, and never fails). Find
+   out first how a program reaches a library function by a plain name
+   (`Hex`, `UBound` are "not known" today, 0/2/10).
+4. After that, in an order still to be settled: the type of a whole-number
+   literal and VB6's arithmetic result types, `Currency`, `Date`, `Variant`
+   in full, fixed-length `String`, default properties and late binding.
 
-### Numbers and text: what VB6 does
-
-Probed on 2026-12-02 with VB6 6.00.9782 on a machine whose decimal sign is a
-comma. `../lang-doc/UBE-language.md` (section 6, "Conversions") says the
-regional settings apply where VB6 uses them.
-
-A number to text, when it is assigned to a `String`, joined with `&`, given
-to `CStr` or printed with `Print #`:
-
-- A `Double` is written with at most 15 digits and a `Single` with at most 7,
-  rounded; zeros at the end are left out. `0.1 + 0.2` is `0,3`, `1 / 3` is
-  `0,333333333333333`, and `2 ^ 53` is `9,00719925474099E+15`.
-- The decimal sign is the system's. A number below 1 has a zero before the
-  sign: `0,5` and `-0,5`.
-- Plain digits are used when the whole part has at most 15 digits (7 for a
-  `Single`), and for a number below 1 when the zeros after the sign and the
-  digits together are at most 15 (7): `100000000000000`, `0,00001`,
-  `0,000015`.
-- Otherwise the form is one digit, the sign, the other digits, `E`, a plus or
-  minus and at least two digits: `1E+15`, `1,23456789012346E+15`,
-  `1,23456789012345E-05`, `1E-300`, and for a `Single` `1,677722E+07`.
-- `Str` writes the same digits with a full stop whatever the system says,
-  without the zero before it, and with a space before a number that is not
-  negative: ` .5`, `-.5`, ` 1.5E+20`. `Write #` writes that form without the
-  space.
-- A whole number is its digits; `True` and `False` are those words.
-
-Until 2026-12-02 the compiler wrote the shortest text that reads back as the
-same number, always with a full stop: `0.30000000000000004`, `1E14`, `1E-4`.
-It now writes what is described above.
-
-What that step taught:
+What the two steps taught:
 - A gate that compares the text of a number must take the decimal sign from
-  the machine (`[Globalization.CultureInfo]::CurrentCulture`), and a fixture
-  that only uses such a text must accept both signs.
+  the machine (`[Globalization.CultureInfo]::CurrentCulture`). A fixture
+  that needs a text with a fraction makes it from a number (`Value = 2.5`),
+  because `"2.5"` is 25 where the full stop groups digits.
 - `runtime/tests/managed-text/support-roles-check.ps1` holds the symbol
   numbers of the procedures of the real `Text.bas`; a procedure added to that
-  module moves them.
+  module moves them, and those of the modules after it.
 - Library code that needs the bits of a `Single` or `Double` uses
   `FloatPrimitives.TryToBits` and `TryFromBits`, never the text.
 - `Width` is a reserved word too.
-
-Text to a number, when it is assigned to a number variable:
-
-| Text | VB6 `Double` | VB6 `Long` | Today |
-|---|---|---|---|
-| `1,5` | 1.5 | 2 | Error 13 |
-| `1.5` | 15: the full stop is the grouping sign and is passed over | 15 | 1.5 |
-| `1.000,5` | 1000.5 | 1000 | Error 13 |
-| `1,2,3` | Error 13 | Error 13 | Error 13 |
-| `1e3`, `1E+3`, `1d3` | 1000 | 1000 | 1000 (`1d3` not tried) |
-| ` 12 `, `12` and a tab | 12 | 12 | 12 |
-| `&H10`, `&O17` | 16, 15 | 16, 15 | Error 13 as a `Double`, 16 as a `Long` |
-| `+5`, `5-`, `(5)` | 5, -5, -5 | the same | 5; the others not tried |
-| `,5` | 0.5 | 0 | not tried |
-| `.5` | Error 13 | Error 13 | 0.5 |
-| `5.`, `5,` | 5 | 5 | 5 |
-| Empty, spaces, `abc`, `12abc`, `1 000`, `$5`, `5%`, `1e`, `0x10` | Error 13 | Error 13 | Error 13 |
-| `99999999999` | 99999999999 | Error 6 | the same |
-| `1e400` | Error 6 | Error 6 | not tried |
-| `2,5`, `3,5`, `-2,5` | as written | 2, 4, -2 | the same with a full stop |
-
-Text to a `Boolean`: `True`, `true` and `#TRUE#` are `True`, `False` is
-`False`, and a text that is a number is `True` unless the number is zero.
-Anything else is error 13. `Val` reads the number a text starts with, with a
-full stop, and never fails.
-
+- A text written in a program that is given to a number is read when the
+  statement runs. The compiler reads a text itself only for a `Const`, for
+  `#If` and to check the default of an `Optional` parameter
+  (`ConstantValues.TryTextValue`, fixed form with a full stop).
+- Many gates list the modules of UBECore they build. A new module must be
+  added to each; new procedures in an existing module need no such change.
+- A gate started without one of its mandatory parameters waits for input for
+  ever. Start PowerShell with `-NonInteractive`, and read the `param` block
+  first: `runtime/tests/floating-point/frontend/check.ps1` takes `-SeedExe`.
+- The probe that asks VB6 holds its texts in a file in code page 1252; write
+  a character outside ASCII as an escape the probe decodes, because the
+  conversion to 1252 silently replaces a wide space by a space and wide
+  digits by digits.
 Things the previous items taught, needed for this one:
 - A statement that the library can carry out is parsed into an ordinary call
   of a library procedure, or into an assignment from a library function

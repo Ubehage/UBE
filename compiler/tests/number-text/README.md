@@ -53,9 +53,9 @@ Whole numbers, `True` and `False` are unchanged.
 
 ## Different from VB6
 
-- **Text to a number** still reads a full stop and not the system's sign, so
-  on a machine with a comma a number written to text is not read back by an
-  assignment (`"0,5"` is error 13). That is the next step of "VB6 values".
+- **Text to a number** read a full stop and not the system's sign when this
+  step was made. Since 2026-12-03 it reads the system's sign, as VB6 does
+  ([../text-number/README.md](../text-number/README.md)).
 - **`Str`, `CStr`, `Format` and `Val`** do not exist yet. `Str` would give the
   form of `Write #` with a space before a number that is not negative.
 - **`Currency`, `Date` and `Decimal`** are not values yet.

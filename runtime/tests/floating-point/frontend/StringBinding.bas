@@ -1,6 +1,7 @@
 Attribute VB_Name = "StringBinding"
-' A number becomes text with the decimal sign of the system, so both signs are accepted here;
-' compiler/tests/number-text checks the text itself.
+' A number becomes text, and a text a number, with the decimal sign of the system. So the texts
+' with a fraction are made here from numbers, and both signs are accepted in a text that is
+' compared; compiler/tests/number-text and compiler/tests/text-number check the texts themselves.
 
 Private Function EchoText(ByVal Value As String) As String
     EchoText = Value
@@ -15,14 +16,16 @@ Public Function Main() As Long
     Dim Small As Single
     Dim TextValue As String
     On Error Resume Next
-    Number = EchoText(" 1.5 ")
+    TextValue = EchoNumber(1.5)
+    Number = EchoText(" " & TextValue & " ")
     If Number <> 1.5 Then Main = 1: Exit Function
     TextValue = Number
     If TextValue <> "1.5" And TextValue <> "1,5" Then Main = 2: Exit Function
     Number = EchoNumber(-0.0)
     TextValue = Number
     If TextValue <> "0" Then Main = 3: Exit Function
-    Small = EchoText("0.1")
+    TextValue = EchoNumber(0.1)
+    Small = EchoText(TextValue)
     TextValue = Small
     If TextValue <> "0.1" And TextValue <> "0,1" Then Main = 4: Exit Function
     Number = EchoNumber(1.5)
@@ -38,4 +41,9 @@ Public Function Main() As Long
     Number = EchoText("1.2x")
     If Number <> 1.5 Then Main = 11: Exit Function
     If Err.Number <> 13 Then Main = 12: Exit Function
+    ' A text written in the program is read when the statement runs, so this one is built.
+    Err.Clear
+    Number = "NaN"
+    If Number <> 1.5 Then Main = 13: Exit Function
+    If Err.Number <> 13 Then Main = 14: Exit Function
 End Function

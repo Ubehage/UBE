@@ -190,9 +190,12 @@ Private Function Conversion() As Boolean
     If Value <> "-9223372036854775808" Then Exit Function
     If Text.ToInteger(Value, -9223372036854775808&&, 9223372036854775807&&) <> -9223372036854775808&& Then Exit Function
     If Text.FromBoolean(True) <> "True" Or Text.FromBoolean(False) <> "False" Then Exit Function
-    If Text.ToInteger("2.5", -100, 100) <> 2 Then Exit Function
-    If Text.ToInteger("3.5", -100, 100) <> 4 Then Exit Function
-    If Not Text.ToBoolean("1e-99999") Or Text.ToBoolean("-0.0") Then Exit Function
+    ' A text with a fraction is made from a number, so it has the decimal sign of the system.
+    Value = 2.5
+    If Text.ToInteger(Value, -100, 100) <> 2 Then Exit Function
+    Value = 3.5
+    If Text.ToInteger(Value, -100, 100) <> 4 Then Exit Function
+    If Not Text.ToBoolean("1e-320") Or Text.ToBoolean("1e-99999") Or Text.ToBoolean("-0") Then Exit Function
     Conversion = True
     Exit Function
 Failed:
@@ -213,10 +216,11 @@ Private Function LanguageConversions() As Boolean
     Flag = True
     Value = Flag
     If Value <> "True" Then Exit Function
-    Value = Echo("3.5")
+    Value = 3.5
+    Value = Echo(Value)
     Number = Value
     If Number <> 4 Then Exit Function
-    Value = Echo("1e-99999")
+    Value = Echo("1e-320")
     Flag = Value
     If Not Flag Then Exit Function
     Number = 42

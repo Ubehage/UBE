@@ -1,5 +1,7 @@
 Attribute VB_Name = "InvariantNumbers"
-' Parses complete invariant numeric text without floating point or host locale state.
+' Parses complete numeric text without floating point or host locale state: the invariant form the
+' language itself uses, and the form Visual Basic reads when a text is given to a number variable,
+' for which the caller supplies the signs of the regional settings.
 
 ' Number bases accepted in invariant numeric text.
 Private Const DecimalRadix As Long = 10
@@ -12,6 +14,18 @@ Private Const ExponentMargin As Long = 1200
 
 ' The smallest LongLong. Magnitudes are accumulated as negative numbers so this value is reachable.
 Private Const LongLongMinimum As LongLong = -9223372036854775808&&
+
+' The largest values of Integer, Long and LongLong.
+Private Const IntegerLargest As LongLong = 32767
+Private Const LongLargest As LongLong = 2147483647
+Private Const LongLongLargest As LongLong = 9223372036854775807&&
+
+' How many patterns 16 bits and 32 bits have.
+Private Const IntegerPatterns As LongLong = 65536
+Private Const HalfPatterns As LongLong = 4294967296&&
+
+' A byte below this is one whole character in UTF-8.
+Private Const FirstLeadByte As Long = 128
 
 ' A LongLong holds at most this many decimal digits.
 Private Const LongLongDecimalDigits As Long = 19
@@ -273,20 +287,287 @@ Public Function TryParseBoolean(ByRef Bytes() As Byte, ByVal Offset As Long, ByV
     Dim Description As NumberText
     On Error GoTo Failed
     If Not TrimSpan(Bytes, Offset, Count, First, Last) Then Exit Function
-    If Last - First = 4 Then
-        If LowerAscii(Bytes(First)) = CharacterCodes.LowerT And LowerAscii(Bytes(First + 1)) = CharacterCodes.LowerR And LowerAscii(Bytes(First + 2)) = CharacterCodes.LowerU And LowerAscii(Bytes(First + 3)) = CharacterCodes.LowerE Then
-            Value = True: TryParseBoolean = True: Exit Function
-        End If
-    End If
-    If Last - First = 5 Then
-        If LowerAscii(Bytes(First)) = CharacterCodes.LowerF And LowerAscii(Bytes(First + 1)) = CharacterCodes.LowerA And LowerAscii(Bytes(First + 2)) = CharacterCodes.LowerL And LowerAscii(Bytes(First + 3)) = CharacterCodes.LowerS And LowerAscii(Bytes(First + 4)) = CharacterCodes.LowerE Then
-            Value = False: TryParseBoolean = True: Exit Function
-        End If
-    End If
+    If SpellsTrue(Bytes, First, Last, False) Then Value = True: TryParseBoolean = True: Exit Function
+    If SpellsFalse(Bytes, First, Last, False) Then Value = False: TryParseBoolean = True: Exit Function
     If Not Describe(Bytes, First, Last, Description) Then Exit Function
     Value = Description.Nonzero
     TryParseBoolean = True
     Exit Function
 Failed:
     TryParseBoolean = False
+End Function
+
+' The lower-case form of a letter of a Boolean word. When only capitals are accepted, a lower-case
+' letter gives zero, which matches nothing.
+Private Function WordLetter(ByVal Code As Long, ByVal CapitalsOnly As Boolean) As Long
+    If CapitalsOnly And Code >= CharacterCodes.LowerA And Code <= CharacterCodes.LowerZ Then Exit Function
+    WordLetter = LowerAscii(Code)
+End Function
+
+' Tells whether the bytes from First up to Last are the word True.
+Private Function SpellsTrue(ByRef Bytes() As Byte, ByVal First As Long, ByVal Last As Long, ByVal CapitalsOnly As Boolean) As Boolean
+    If Last - First <> 4 Then Exit Function
+    SpellsTrue = WordLetter(Bytes(First), CapitalsOnly) = CharacterCodes.LowerT And WordLetter(Bytes(First + 1), CapitalsOnly) = CharacterCodes.LowerR And WordLetter(Bytes(First + 2), CapitalsOnly) = CharacterCodes.LowerU And WordLetter(Bytes(First + 3), CapitalsOnly) = CharacterCodes.LowerE
+End Function
+
+' Tells whether the bytes from First up to Last are the word False.
+Private Function SpellsFalse(ByRef Bytes() As Byte, ByVal First As Long, ByVal Last As Long, ByVal CapitalsOnly As Boolean) As Boolean
+    If Last - First <> 5 Then Exit Function
+    SpellsFalse = WordLetter(Bytes(First), CapitalsOnly) = CharacterCodes.LowerF And WordLetter(Bytes(First + 1), CapitalsOnly) = CharacterCodes.LowerA And WordLetter(Bytes(First + 2), CapitalsOnly) = CharacterCodes.LowerL And WordLetter(Bytes(First + 3), CapitalsOnly) = CharacterCodes.LowerS And WordLetter(Bytes(First + 4), CapitalsOnly) = CharacterCodes.LowerE
+End Function
+
+' Gives the Unicode scalar value that starts at Position and its width in bytes. The span has been
+' validated by TrimSpan.
+Private Function ScalarAt(ByRef Bytes() As Byte, ByVal Position As Long, ByVal Last As Long, ByRef ByteWidth As Long) As Long
+    Dim Scalar As Long
+    ByteWidth = 1
+    Scalar = Bytes(Position)
+    If Scalar >= FirstLeadByte Then Call Utf8.TryDecodeScalar(Bytes, Position, Last, Scalar, ByteWidth)
+    ScalarAt = Scalar
+End Function
+
+' Moves Position past white space.
+Private Sub SkipWhiteSpace(ByRef Bytes() As Byte, ByRef Position As Long, ByVal Last As Long)
+    Dim ByteWidth As Long
+    Do While Position < Last
+        If Not WhiteSpace(ScalarAt(Bytes, Position, Last, ByteWidth)) Then Exit Sub
+        Position = Position + ByteWidth
+    Loop
+End Sub
+
+' Adds one character to the plain form of a number.
+Private Sub AddCode(ByRef Plain() As Byte, ByRef Used As Long, ByVal Code As Long)
+    Plain(Used) = Code
+    Used = Used + 1
+End Sub
+
+' Copies the exponent of a written number, if one starts at Position, to the plain form: E or D
+' in either case, a plus or minus sign if there is one, and at least one digit.
+Private Function PlainExponent(ByRef Bytes() As Byte, ByRef Position As Long, ByVal Last As Long, ByRef Plain() As Byte, ByRef Used As Long) As Boolean
+    Dim Code As Long
+    Dim Digits As Long
+    PlainExponent = True
+    If Position = Last Then Exit Function
+    Code = LowerAscii(Bytes(Position))
+    If Code <> CharacterCodes.LowerE And Code <> CharacterCodes.LowerD Then Exit Function
+    Call AddCode(Plain, Used, CharacterCodes.LowerE)
+    Position = Position + 1
+    If Position < Last Then
+        Code = Bytes(Position)
+        If Code = CharacterCodes.PlusSign Or Code = CharacterCodes.MinusSign Then
+            Call AddCode(Plain, Used, Code)
+            Position = Position + 1
+        End If
+    End If
+    Do While Position < Last
+        Code = Bytes(Position)
+        If Code < CharacterCodes.Digit0 Or Code > CharacterCodes.Digit9 Then Exit Do
+        Call AddCode(Plain, Used, Code)
+        Digits = Digits + 1
+        Position = Position + 1
+    Loop
+    If Digits = 0 Then PlainExponent = RecordError(ErrorNumbers.TypeMismatch)
+End Function
+
+' Copies the digits of a written number to the plain form. The decimal sign becomes a full stop and
+' may stand once. The sign that groups digits is passed over wherever it stands after the first
+' digit, as Visual Basic does: with a full stop as that sign, "1.5" is fifteen.
+Private Function PlainDigits(ByRef Bytes() As Byte, ByRef Position As Long, ByVal Last As Long, ByVal DecimalSign As Long, ByVal GroupSign As Long, ByRef Plain() As Byte, ByRef Used As Long) As Boolean
+    Dim Code As Long
+    Dim ByteWidth As Long
+    Dim Digits As Long
+    Dim PointSeen As Boolean
+    Do While Position < Last
+        Code = ScalarAt(Bytes, Position, Last, ByteWidth)
+        If Code >= CharacterCodes.Digit0 And Code <= CharacterCodes.Digit9 Then
+            Call AddCode(Plain, Used, Code)
+            Digits = Digits + 1
+        ElseIf Code = DecimalSign Then
+            If PointSeen Then PlainDigits = RecordError(ErrorNumbers.TypeMismatch): Exit Function
+            PointSeen = True
+            Call AddCode(Plain, Used, CharacterCodes.Period)
+        ElseIf Code = GroupSign Then
+            If Digits = 0 Then PlainDigits = RecordError(ErrorNumbers.TypeMismatch): Exit Function
+        Else
+            Exit Do
+        End If
+        Position = Position + ByteWidth
+    Loop
+    If Digits = 0 Then PlainDigits = RecordError(ErrorNumbers.TypeMismatch): Exit Function
+    PlainDigits = True
+End Function
+
+' Rewrites a decimal number, written as Visual Basic reads one, into the invariant form that
+' Describe takes: a sign, digits with a full stop among them, and an exponent after e. The written
+' number may be negative in one of three ways: a minus sign before it, a minus sign after it, or
+' parentheses around it. White space may stand between such a mark and the number. The bytes from
+' First up to Last have no white space at either end.
+Private Function PlainDecimal(ByRef Bytes() As Byte, ByVal First As Long, ByVal Last As Long, ByVal DecimalSign As Long, ByVal GroupSign As Long, ByRef Plain() As Byte, ByRef Used As Long) As Boolean
+    Dim Position As Long
+    Dim Code As Long
+    Dim Enclosed As Boolean
+    Dim Signed As Boolean
+    Dim Negative As Boolean
+    If Not BufferPrimitives.TryResizeBytes(Plain, Last - First + 1, False) Then Exit Function
+    Used = 1
+    Position = First
+    Code = Bytes(Position)
+    If Code = CharacterCodes.OpenParenthesis Then Enclosed = True: Negative = True
+    If Code = CharacterCodes.PlusSign Or Code = CharacterCodes.MinusSign Then Signed = True: Negative = Code = CharacterCodes.MinusSign
+    If Enclosed Or Signed Then
+        Position = Position + 1
+        Call SkipWhiteSpace(Bytes, Position, Last)
+    End If
+    If Not PlainDigits(Bytes, Position, Last, DecimalSign, GroupSign, Plain, Used) Then Exit Function
+    If Not PlainExponent(Bytes, Position, Last, Plain, Used) Then Exit Function
+    Call SkipWhiteSpace(Bytes, Position, Last)
+    If Position < Last Then
+        Code = Bytes(Position)
+        If Enclosed Then
+            If Code = CharacterCodes.CloseParenthesis Then Enclosed = False: Position = Position + 1
+        ElseIf Not Signed Then
+            If Code = CharacterCodes.PlusSign Or Code = CharacterCodes.MinusSign Then Negative = Code = CharacterCodes.MinusSign: Position = Position + 1
+        End If
+    End If
+    If Enclosed Or Position <> Last Then PlainDecimal = RecordError(ErrorNumbers.TypeMismatch): Exit Function
+    Plain(0) = CharacterCodes.PlusSign
+    If Negative Then Plain(0) = CharacterCodes.MinusSign
+    PlainDecimal = True
+End Function
+
+' Reads a whole number written with &H and hexadecimal digits, or with &O or & alone and octal
+' digits, as Visual Basic reads one in a text. It takes no sign. The digits are a pattern of at
+' most 64 bits, given as its upper and lower 32 bits.
+Private Function RadixHalves(ByRef Bytes() As Byte, ByVal First As Long, ByVal Last As Long, ByRef High As LongLong, ByRef Low As LongLong) As Boolean
+    Dim Position As Long
+    Dim Radix As Long
+    Dim Code As Long
+    Dim Value As Long
+    Position = First + 1
+    Radix = OctalRadix
+    If Position < Last Then
+        Code = LowerAscii(Bytes(Position))
+        If Code = CharacterCodes.LowerH Then Radix = HexadecimalRadix
+        If Code = CharacterCodes.LowerH Or Code = CharacterCodes.LowerO Then Position = Position + 1
+    End If
+    If Position = Last Then RadixHalves = RecordError(ErrorNumbers.TypeMismatch): Exit Function
+    High = 0
+    Low = 0
+    Do While Position < Last
+        Value = Digit(Bytes(Position))
+        If Value < 0 Or Value >= Radix Then RadixHalves = RecordError(ErrorNumbers.TypeMismatch): Exit Function
+        Low = (Low * Radix) + Value
+        High = (High * Radix) + (Low \ HalfPatterns)
+        Low = Low Mod HalfPatterns
+        If High >= HalfPatterns Then RadixHalves = RecordError(ErrorNumbers.Overflow): Exit Function
+        Position = Position + 1
+    Loop
+    RadixHalves = True
+End Function
+
+' The number that such a pattern of bits stands for in a variable whose largest value is Maximum.
+' As in Visual Basic the pattern is signed: one of at most 16 bits is an Integer when the variable
+' is an Integer (&HFFFF is -1 there and 65535 elsewhere), one of at most 32 bits is a Long
+' (&HFFFFFFFF is -1), and a longer one is a LongLong, which only a LongLong variable or a
+' floating-point variable can take.
+Private Function RadixValue(ByVal High As LongLong, ByVal Low As LongLong, ByVal Maximum As LongLong, ByRef Value As LongLong) As Boolean
+    If High = 0 Then
+        Value = Low
+        If Maximum = IntegerLargest And Low < IntegerPatterns Then
+            If Low > IntegerLargest Then Value = Low - IntegerPatterns
+        ElseIf Low > LongLargest Then
+            Value = Low - HalfPatterns
+        End If
+        RadixValue = True
+        Exit Function
+    End If
+    If Maximum <= LongLargest Then RadixValue = RecordError(ErrorNumbers.Overflow): Exit Function
+    If High > LongLargest Then High = High - HalfPatterns
+    Value = (High * HalfPatterns) + Low
+    RadixValue = True
+End Function
+
+' Reads a floating-point number from text as Visual Basic does when a String is given to a Single
+' or a Double, and gives its IEEE bits. DecimalSign and GroupSign are the Unicode scalar values of
+' the sign before the decimals and of the sign that groups digits; the caller takes them from the
+' regional settings. White space around the number is passed over.
+Public Function TryParseWrittenFloating(ByRef Bytes() As Byte, ByVal Offset As Long, ByVal Count As Long, ByVal DecimalSign As Long, ByVal GroupSign As Long, ByVal BitWidth As Long, ByRef Value As LongLong) As Boolean
+    Dim First As Long
+    Dim Last As Long
+    Dim Used As Long
+    Dim High As LongLong
+    Dim Low As LongLong
+    Dim Whole As LongLong
+    Dim Plain() As Byte
+    Dim Shown(0 To 19) As Byte
+    On Error GoTo Failed
+    If Not TrimSpan(Bytes, Offset, Count, First, Last) Then Exit Function
+    If Bytes(First) = CharacterCodes.Ampersand Then
+        If Not RadixHalves(Bytes, First, Last, High, Low) Then Exit Function
+        If Not RadixValue(High, Low, LongLongLargest, Whole) Then Exit Function
+        If Not ByteText.TryAppendInteger(Shown, Used, Whole) Then Exit Function
+        TryParseWrittenFloating = TryParseFloating(Shown, 0, Used, BitWidth, Value)
+        Exit Function
+    End If
+    If Not PlainDecimal(Bytes, First, Last, DecimalSign, GroupSign, Plain, Used) Then Exit Function
+    TryParseWrittenFloating = TryParseFloating(Plain, 0, Used, BitWidth, Value)
+    Exit Function
+Failed:
+    TryParseWrittenFloating = False
+End Function
+
+' Reads a whole number in the same way, for a variable that holds the numbers from Minimum to
+' Maximum. A number with decimals is rounded to the nearest whole number, and one that lies in the
+' middle goes to the even one.
+Public Function TryParseWrittenInteger(ByRef Bytes() As Byte, ByVal Offset As Long, ByVal Count As Long, ByVal DecimalSign As Long, ByVal GroupSign As Long, ByVal Minimum As LongLong, ByVal Maximum As LongLong, ByRef Value As LongLong) As Boolean
+    Dim First As Long
+    Dim Last As Long
+    Dim Used As Long
+    Dim High As LongLong
+    Dim Low As LongLong
+    Dim Whole As LongLong
+    Dim Plain() As Byte
+    On Error GoTo Failed
+    If Minimum > Maximum Then TryParseWrittenInteger = RecordError(ErrorNumbers.InvalidProcedureCall): Exit Function
+    If Not TrimSpan(Bytes, Offset, Count, First, Last) Then Exit Function
+    If Bytes(First) = CharacterCodes.Ampersand Then
+        If Not RadixHalves(Bytes, First, Last, High, Low) Then Exit Function
+        If Not RadixValue(High, Low, Maximum, Whole) Then Exit Function
+        If Whole < Minimum Or Whole > Maximum Then TryParseWrittenInteger = RecordError(ErrorNumbers.Overflow): Exit Function
+        Value = Whole
+        TryParseWrittenInteger = True
+        Exit Function
+    End If
+    If Not PlainDecimal(Bytes, First, Last, DecimalSign, GroupSign, Plain, Used) Then Exit Function
+    TryParseWrittenInteger = TryParseInteger(Plain, 0, Used, Minimum, Maximum, Value)
+    Exit Function
+Failed:
+    TryParseWrittenInteger = False
+End Function
+
+' Reads a Boolean from text as Visual Basic does. The words True and False in any case, and
+' #TRUE# and #FALSE# in capitals, are those values; white space around a word is not accepted.
+' Any other text is read as a Double, and is True unless that number is zero. An empty text is an
+' invalid procedure call, as it is in Visual Basic.
+Public Function TryParseWrittenBoolean(ByRef Bytes() As Byte, ByVal Offset As Long, ByVal Count As Long, ByVal DecimalSign As Long, ByVal GroupSign As Long, ByRef Value As Boolean) As Boolean
+    Dim First As Long
+    Dim Last As Long
+    Dim Bits As LongLong
+    On Error GoTo Failed
+    If Count = 0 Then TryParseWrittenBoolean = RecordError(ErrorNumbers.InvalidProcedureCall): Exit Function
+    If Not TrimSpan(Bytes, Offset, Count, First, Last) Then Exit Function
+    First = Offset
+    Last = Offset + Count
+    If Bytes(First) = CharacterCodes.NumberSign And Bytes(Last - 1) = CharacterCodes.NumberSign And Count > 2 Then
+        If SpellsTrue(Bytes, First + 1, Last - 1, True) Then Value = True: TryParseWrittenBoolean = True: Exit Function
+        If SpellsFalse(Bytes, First + 1, Last - 1, True) Then Value = False: TryParseWrittenBoolean = True: Exit Function
+    End If
+    If SpellsTrue(Bytes, First, Last, False) Then Value = True: TryParseWrittenBoolean = True: Exit Function
+    If SpellsFalse(Bytes, First, Last, False) Then Value = False: TryParseWrittenBoolean = True: Exit Function
+    If Not TryParseWrittenFloating(Bytes, Offset, Count, DecimalSign, GroupSign, FloatFormats.DoubleBitWidth, Bits) Then Exit Function
+    Value = Bits <> 0 And Bits <> LongLongMinimum
+    TryParseWrittenBoolean = True
+    Exit Function
+Failed:
+    TryParseWrittenBoolean = False
 End Function

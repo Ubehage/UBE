@@ -82,7 +82,7 @@ foreach($name in $Fixtures){
   }
  }
 }
-foreach($name in @('SuffixConflict','FloatingLogical','RoundedZero','ConstantZeroDivision','ConstantFloatOverflow','ConstantNonfiniteText','KnownZeroDivisor','ConstantPowerDomain')){
+foreach($name in @('SuffixConflict','FloatingLogical','RoundedZero','ConstantZeroDivision','ConstantFloatOverflow','KnownZeroDivisor','ConstantPowerDomain')){
  $folder=Join-Path $evidence $name
  $null=New-Item -ItemType Directory -Path $folder
  Copy-Item -LiteralPath (Join-Path $PSScriptRoot ($name+'.bas')) -Destination $folder

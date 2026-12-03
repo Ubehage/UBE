@@ -221,13 +221,29 @@ Failed:
     Err.Raise Err.Number
 End Function
 
-' Returns typed IEEE bits for the compiler's existing numeric cell transport.
+' Gives the signs a written number has in the user's regional settings, as Unicode scalar values:
+' the sign before the decimals and the sign that groups digits. They are a full stop and a comma
+' when the system does not tell.
+Private Sub WrittenNumberSigns(ByRef DecimalSign As Long, ByRef GroupSign As Long)
+    DecimalSign = CharacterCodes.Period
+    GroupSign = CharacterCodes.Comma
+    Call TryLocaleSign(0, DecimalSign)
+    Call TryLocaleSign(1, GroupSign)
+End Sub
+
+' A text as a Single or a Double, as Visual Basic reads it when the text is given to such a
+' variable: with the decimal sign of the system, and the rest as
+' InvariantNumbers.TryParseWrittenFloating describes. The result is the IEEE bits of the number.
+' The compiler calls this for such a conversion.
 Public Function ToFloating(ByVal Value As String, ByVal BitWidth As Long) As LongLong
     Dim Bytes() As Byte
     Dim Bits As LongLong
+    Dim DecimalSign As Long
+    Dim GroupSign As Long
     On Error GoTo Failed
     Call ToUtf8(Value, Bytes)
-    If Not BinaryFloat.TryParse(Bytes, 0, BufferPrimitives.ByteStorageLength(Bytes), BitWidth, Bits) Then Err.Raise Err.Number
+    Call WrittenNumberSigns(DecimalSign, GroupSign)
+    If Not InvariantNumbers.TryParseWrittenFloating(Bytes, 0, BufferPrimitives.ByteStorageLength(Bytes), DecimalSign, GroupSign, BitWidth, Bits) Then Err.Raise Err.Number
     ToFloating = Bits
     Exit Function
 Failed:
@@ -246,26 +262,35 @@ Failed:
     Err.Raise Err.Number
 End Function
 
-' Exact decimal rounding and range checking use the shared counted-byte parser.
+' A text as a whole number from Minimum to Maximum, as Visual Basic reads it when the text is
+' given to a whole-number variable. The compiler calls this for such a conversion.
 Public Function ToInteger(ByVal Value As String, ByVal Minimum As LongLong, ByVal Maximum As LongLong) As LongLong
     Dim Bytes() As Byte
     Dim Result As LongLong
+    Dim DecimalSign As Long
+    Dim GroupSign As Long
     On Error GoTo Failed
     Call ToUtf8(Value, Bytes)
-    If Not InvariantNumbers.TryParseInteger(Bytes, 0, BufferPrimitives.ByteStorageLength(Bytes), Minimum, Maximum, Result) Then Err.Raise Err.Number
+    Call WrittenNumberSigns(DecimalSign, GroupSign)
+    If Not InvariantNumbers.TryParseWrittenInteger(Bytes, 0, BufferPrimitives.ByteStorageLength(Bytes), DecimalSign, GroupSign, Minimum, Maximum, Result) Then Err.Raise Err.Number
     ToInteger = Result
     Exit Function
 Failed:
     Err.Raise Err.Number
 End Function
 
-' Numeric Boolean conversion tests mathematical zero, independently of rounding.
+' A text as a Boolean, as Visual Basic reads it when the text is given to a Boolean variable: the
+' words True and False, or a number, which is True unless it is zero. The compiler calls this for
+' such a conversion.
 Public Function ToBoolean(ByVal Value As String) As Boolean
     Dim Bytes() As Byte
     Dim Result As Boolean
+    Dim DecimalSign As Long
+    Dim GroupSign As Long
     On Error GoTo Failed
     Call ToUtf8(Value, Bytes)
-    If Not InvariantNumbers.TryParseBoolean(Bytes, 0, BufferPrimitives.ByteStorageLength(Bytes), Result) Then Err.Raise Err.Number
+    Call WrittenNumberSigns(DecimalSign, GroupSign)
+    If Not InvariantNumbers.TryParseWrittenBoolean(Bytes, 0, BufferPrimitives.ByteStorageLength(Bytes), DecimalSign, GroupSign, Result) Then Err.Raise Err.Number
     ToBoolean = Result
     Exit Function
 Failed:

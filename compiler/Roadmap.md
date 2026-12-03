@@ -211,8 +211,15 @@ where they disagree with this section.
   100,000), because they are kept in the frame.
   Done on 2026-12-02 as the first step: a `Single` and a `Double` become
   text as VB6 writes them, with the system's decimal sign
-  ([tests/number-text/README.md](tests/number-text/README.md)); text to a
-  number is the next step. Found with the numbered-file statements on
+  ([tests/number-text/README.md](tests/number-text/README.md)).
+  Done on 2026-12-03 as the second step: a text becomes a number as VB6
+  reads it, with the system's decimal and grouping signs
+  ([tests/text-number/README.md](tests/text-number/README.md)). Found with
+  it: VB6 passes over the currency sign in such a text (belongs with
+  `Currency`); a text for a number in a `Const`, in `#If` and as the default
+  of an `Optional` parameter is still read by the compiler with a full stop
+  (what VB6 does there is not probed); `Val`, `CDbl`, `CLng` and the other
+  conversion functions do not exist. Found with the numbered-file statements on
   2026-12-02: `Get` and `Put` do not
   take an array or a `Type` value; a `Variant` variable in `Input #` and
   `Get` is read as the kind of value it holds; `FreeFile(1)` is refused

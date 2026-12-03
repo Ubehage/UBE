@@ -14,9 +14,10 @@ Numeric suffixes and hexadecimal/octal forms are not accepted. A source-literal
 caller must remove its already validated type suffix.
 
 Output is published only on success. Success preserves an earlier Err record.
-Invalid span/width arguments record Err 5, malformed input Err 13, and finite
-values outside the finite mathematical range Err 6, even when rounding could
-produce the largest finite value. Underflow rounds to a subnormal or signed zero.
+Invalid span/width arguments record Err 5, malformed input Err 13, and values
+that round beyond the largest finite value Err 6. A value above the largest
+finite value that rounds to it gives it, as in IEEE 754 and in VB6 (changed
+2026-12-03). Underflow rounds to a subnormal or signed zero.
 These Boolean operations record errors; language wrappers must propagate FAIL.
 
 The scanner validates all input bytes, including enormous exponents and suffixes.

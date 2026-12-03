@@ -629,12 +629,10 @@ Private Function ConvertValue(ByRef N() As SourceParser.SyntaxNode, ByRef M() As
     If F(Node - 1).TypeCode <> SyntaxTokens.KwString And F(Node - 1).TypeCode <> SyntaxTokens.KwBoolean And Not ConstantValues.IsNumeric(F(Node - 1).TypeCode) Then ConvertValue = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, ValueNotConvertible, Node): Exit Function
     If Destination <> SyntaxTokens.KwString And Destination <> SyntaxTokens.KwBoolean And Not ConstantValues.IsNumeric(Destination) Then ConvertValue = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, ValueNotConvertible, Node): Exit Function
     F(Node - 1).ConvertedType = Destination
-    If F(Node - 1).ConstantKnown And Destination <> SyntaxTokens.KwString Then
-        If F(Node - 1).TypeCode = SyntaxTokens.KwString Then
-            If Not ConstantValues.TryTextValue(X, F(Node - 1).ConstantTextStart, F(Node - 1).ConstantTextLength, Destination, Value) Then ConvertValue = Reject(N, M, A, F, D, DeclarationBinder.InvalidConstant, ConstantNotConvertible, Node): Exit Function
-        Else
-            If ConstantValues.TryConvert(F(Node - 1).ConstantValue, F(Node - 1).TypeCode, Destination, Value, Reason) = False Then ConvertValue = Reject(N, M, A, F, D, DeclarationBinder.InvalidConstant, ConstantNotConvertible, Node): Exit Function
-        End If
+    ' A text that becomes a number is read while the program runs, because the regional settings
+    ' of the machine it runs on say how a number is written.
+    If F(Node - 1).ConstantKnown And Destination <> SyntaxTokens.KwString And F(Node - 1).TypeCode <> SyntaxTokens.KwString Then
+        If ConstantValues.TryConvert(F(Node - 1).ConstantValue, F(Node - 1).TypeCode, Destination, Value, Reason) = False Then ConvertValue = Reject(N, M, A, F, D, DeclarationBinder.InvalidConstant, ConstantNotConvertible, Node): Exit Function
     End If
     ConvertValue = True
     Exit Function
@@ -1710,11 +1708,11 @@ Private Function BindScalarAssignment(ByRef N() As SourceParser.SyntaxNode, ByRe
     If ConvertValue(N, M, A, F, X, S, D, ValueNode, F(Target - 1).TypeCode) = False Then Exit Function
     F(Node - 1).TypeCode = F(Target - 1).TypeCode
     F(Node - 1).SymbolIndex = F(Target - 1).SymbolIndex
+    ' The value of a text given to a number is not known here; see ConvertValue.
+    If F(ValueNode - 1).TypeCode = SyntaxTokens.KwString And F(Target - 1).TypeCode <> SyntaxTokens.KwString Then BindScalarAssignment = True: Exit Function
     If F(ValueNode - 1).ConstantKnown And F(Target - 1).TypeCode <> SyntaxTokens.KwVariant Then
         If F(Target - 1).TypeCode = SyntaxTokens.KwString Then
             If Not AsText(F, X, S, ValueNode, F(Node - 1).ConstantTextStart, F(Node - 1).ConstantTextLength) Then BindScalarAssignment = Reject(N, M, A, F, D, DeclarationBinder.OutOfStorage, WorkingStorage, Node): Exit Function
-        ElseIf F(ValueNode - 1).TypeCode = SyntaxTokens.KwString Then
-            If Not ConstantValues.TryTextValue(X, F(ValueNode - 1).ConstantTextStart, F(ValueNode - 1).ConstantTextLength, F(Target - 1).TypeCode, Value) Then BindScalarAssignment = Reject(N, M, A, F, D, DeclarationBinder.InvalidConstant, ConstantNotConvertible, Node): Exit Function
         Else
             If ConstantValues.TryConvert(F(ValueNode - 1).ConstantValue, F(ValueNode - 1).TypeCode, F(Target - 1).TypeCode, Value, Reason) = False Then BindScalarAssignment = Reject(N, M, A, F, D, DeclarationBinder.InvalidConstant, ConstantNotConvertible, Node): Exit Function
         End If
@@ -1801,6 +1799,7 @@ End Function
 Private Function BindDefaultValue(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef P() As Byte, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef K() As Long, ByRef X() As Byte, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long, ByVal Target As Long, ByVal ValueNode As Long) As Boolean
     Dim Parameter As Long
     Dim Bound As Boolean
+    Dim Value As LongLong
     On Error GoTo Failed
     Parameter = F(Target - N(Target - 1).Value - 1).SymbolIndex
     If Not ResolveReference(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Target, True) Then Exit Function
@@ -1812,6 +1811,11 @@ Private Function BindDefaultValue(ByRef B() As Byte, ByRef T() As SourceScanner.
         S.ModuleNamesOnly = False
         If Not Bound Then Exit Function
         If Not F(ValueNode - 1).ConstantKnown Then BindDefaultValue = Reject(N, M, A, F, D, DeclarationBinder.InvalidConstant, InitializerNotConstant, ValueNode): Exit Function
+        ' A text as the default of a number must be a number, as for a Const. Its value is still
+        ' read when the default is stored, like any text given to a number.
+        If F(ValueNode - 1).TypeCode = SyntaxTokens.KwString And F(Target - 1).TypeCode <> SyntaxTokens.KwString Then
+            If Not ConstantValues.TryTextValue(X, F(ValueNode - 1).ConstantTextStart, F(ValueNode - 1).ConstantTextLength, F(Target - 1).TypeCode, Value) Then BindDefaultValue = Reject(N, M, A, F, D, DeclarationBinder.InvalidConstant, ConstantNotConvertible, Node): Exit Function
+        End If
     End If
     BindDefaultValue = BindAssignedValue(N, M, A, F, X, S, D, Node, Target, ValueNode)
     Exit Function

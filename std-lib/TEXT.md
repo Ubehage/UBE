@@ -42,7 +42,9 @@ cannot be acquired through an ordinary copied or renamed declaration.
 
 The same module implements `Concat`, `CompareBinary`, `FromInteger`,
 `FromBoolean`, `ToInteger`, `ToBoolean`, `ShownFloating` and `ToFloating` for the compiler's admitted
-conversions. Numeric text follows invariant language rules, including exact
+conversions. `ToInteger`, `ToBoolean` and `ToFloating` read a text as VB6 does,
+with the decimal and grouping signs of the regional settings
+(`../compiler/tests/text-number/README.md`), including exact
 decimal/exponent parsing and ties-to-even integer rounding. Algorithms remain
 ordinary UBE code; native roles provide storage and synchronization.
 

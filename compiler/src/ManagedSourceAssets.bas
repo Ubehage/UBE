@@ -11,13 +11,13 @@ Private Function ExpectedLength(ByVal Index As Long) As Long
     If Index = 3 Then ExpectedLength = 2707
     If Index = 4 Then ExpectedLength = 3241
     If Index = 5 Then ExpectedLength = 3831
-    If Index = 6 Then ExpectedLength = 10971
+    If Index = 6 Then ExpectedLength = 12326
     If Index = 7 Then ExpectedLength = 2442
     If Index = 8 Then ExpectedLength = 5984
     If Index = 9 Then ExpectedLength = 1499
     If Index = 10 Then ExpectedLength = 4241
-    If Index = 11 Then ExpectedLength = 14538
-    If Index = 12 Then ExpectedLength = 7678
+    If Index = 11 Then ExpectedLength = 29248
+    If Index = 12 Then ExpectedLength = 7639
     If Index = 13 Then ExpectedLength = 10135
     If Index = 14 Then ExpectedLength = 16295
     If Index = 15 Then ExpectedLength = 23145
@@ -35,13 +35,13 @@ Private Function ExpectedLow(ByVal Index As Long) As Long
     If Index = 3 Then ExpectedLow = 34088
     If Index = 4 Then ExpectedLow = 31834
     If Index = 5 Then ExpectedLow = 41286
-    If Index = 6 Then ExpectedLow = 65026
+    If Index = 6 Then ExpectedLow = 51672
     If Index = 7 Then ExpectedLow = 25025
     If Index = 8 Then ExpectedLow = 38079
     If Index = 9 Then ExpectedLow = 5082
     If Index = 10 Then ExpectedLow = 14311
-    If Index = 11 Then ExpectedLow = 29880
-    If Index = 12 Then ExpectedLow = 28313
+    If Index = 11 Then ExpectedLow = 7838
+    If Index = 12 Then ExpectedLow = 24633
     If Index = 13 Then ExpectedLow = 47673
     If Index = 14 Then ExpectedLow = 14250
     If Index = 15 Then ExpectedLow = 37867
@@ -59,13 +59,13 @@ Private Function ExpectedHigh(ByVal Index As Long) As Long
     If Index = 3 Then ExpectedHigh = 26348
     If Index = 4 Then ExpectedHigh = 9295
     If Index = 5 Then ExpectedHigh = 40087
-    If Index = 6 Then ExpectedHigh = 20434
+    If Index = 6 Then ExpectedHigh = 18458
     If Index = 7 Then ExpectedHigh = 28619
     If Index = 8 Then ExpectedHigh = 15356
     If Index = 9 Then ExpectedHigh = 26197
     If Index = 10 Then ExpectedHigh = 46982
-    If Index = 11 Then ExpectedHigh = 47673
-    If Index = 12 Then ExpectedHigh = 2914
+    If Index = 11 Then ExpectedHigh = 20134
+    If Index = 12 Then ExpectedHigh = 26241
     If Index = 13 Then ExpectedHigh = 45783
     If Index = 14 Then ExpectedHigh = 60233
     If Index = 15 Then ExpectedHigh = 4422

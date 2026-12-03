@@ -123,7 +123,7 @@ $cases=@(
  @{Name='empty role body';Public=$text;Text=$text.Replace('Concat = Left','');Collector=$collector;Domain=1;Reason=82},
  @{Name='wrong collector signature';Public=$text;Text=$text;Collector=$collector.Replace('ReportFailure As Boolean','ReportFailure As Long');Domain=1;Reason=82}
 )
-$cases+=@{Name='authoritative Text collector and power declarations';Public=$numeric;Text=[IO.File]::ReadAllText((Join-Path $root 'std-lib/src/portable/Text.bas'),$utf8);Collector=[IO.File]::ReadAllText((Join-Path $root 'std-lib/src/portable/ManagedMemory.bas'),$utf8);Power=[IO.File]::ReadAllText((Join-Path $root 'std-lib/src/portable/BinaryFloatPower.bas'),$utf8);Domain=1;Reason=0;Expected=@(11,12,13,20,21,22,9,24,17,19,36)}
+$cases+=@{Name='authoritative Text collector and power declarations';Public=$numeric;Text=[IO.File]::ReadAllText((Join-Path $root 'std-lib/src/portable/Text.bas'),$utf8);Collector=[IO.File]::ReadAllText((Join-Path $root 'std-lib/src/portable/ManagedMemory.bas'),$utf8);Power=[IO.File]::ReadAllText((Join-Path $root 'std-lib/src/portable/BinaryFloatPower.bas'),$utf8);Domain=1;Reason=0;Expected=@(11,12,13,21,22,23,9,25,17,20,37)}
 $cases+=@(
  @{Name='public power namespace cannot replace private role';Public=$power;Text=$text;Collector=$collector;Power='';Domain=1;Reason=81},
  @{Name='public power collision is isolated';Public=$power;Text=$text;Collector=$collector;Power=$power;Domain=1;Reason=0;Expected=@(6,7,8,9,10,11,12,15,13,14,16)},

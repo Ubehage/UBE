@@ -26,9 +26,8 @@ function Oracle([string]$Text,[int]$BitWidth) {
  if($BitWidth -eq 32){$precision=24;$minimum=-126;$maximum=127;$bias=127}
  $bits=[Numerics.BigInteger]::Zero
  if($n -ne 0){
-  $maximumSignificand=[Numerics.BigInteger]::Pow(2,$precision)-1
-  $maximumFinite=$maximumSignificand*[Numerics.BigInteger]::Pow(2,$maximum-$precision+1)
-  if($n -gt $maximumFinite*$d){return @{Bits='123';Failure=6}}
+  # A number above the largest one is an overflow only where rounding leaves the range, as in IEEE
+  # 754 and in Visual Basic 6: the check is after the rounding below.
   $binaryExponent=0;$a=$n;$b=$d
   if($a -ge $b){while($a -ge 2*$b){$b*=2;$binaryExponent++}}else{while($a -lt $b){$a*=2;$binaryExponent--}}
   $quantum=[Math]::Max($binaryExponent,$minimum)-($precision-1)
