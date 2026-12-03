@@ -191,6 +191,25 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' The kind of a whole number worked out from numbers written in the program: the kind Visual Basic 6
+' works in when the result fits it, and otherwise the next wider kind that holds it. Visual Basic 6
+' raises error 6 there (30000 + 30000 in two Integers); a result known when the program is built
+' is not held to the kind of the numbers it was written with.
+Private Function WidenedType(ByVal Value As LongLong, ByVal TypeCode As Long) As Long
+    Dim Selected As Long
+    Selected = TypeCode
+    If Selected = SyntaxTokens.KwByte Then
+        If Value < 0 Or Value > 255 Then Selected = SyntaxTokens.KwInteger
+    End If
+    If Selected = SyntaxTokens.KwInteger Then
+        If Value < -32768 Or Value > 32767 Then Selected = SyntaxTokens.KwLong
+    End If
+    If Selected = SyntaxTokens.KwLong Then
+        If Value < -2147483648&& Or Value > 2147483647 Then Selected = SyntaxTokens.KwLongLong
+    End If
+    WidenedType = Selected
+End Function
+
 ' Checks a scalar conversion, preserving the output and Err for an ordinary rejected constant.
 Public Function TryConvert(ByVal InputValue As LongLong, ByVal SourceType As Long, ByVal DestinationType As Long, ByRef Value As LongLong, ByRef Reason As Long) As Boolean
     Dim Candidate As LongLong
@@ -466,8 +485,9 @@ Public Function TryUnary(ByVal Operator As Long, ByVal InputValue As LongLong, B
         Candidate = InputValue
         If Operator = SyntaxTokens.SymMinus Then
             Reason = 2
-            If InputValue = Minimum(Selected) Then Exit Function
+            If InputValue = Minimum(SyntaxTokens.KwLongLong) Then Exit Function
             Candidate = -InputValue
+            Selected = WidenedType(Candidate, Selected)
         End If
     Else
         Exit Function
@@ -595,6 +615,11 @@ Public Function TryBinary(ByVal Operator As Long, ByVal LeftValue As LongLong, B
     If Selected = 0 Then Exit Function
     If Operator = SyntaxTokens.SymBackslash Or Operator = SyntaxTokens.KwMod Then
         If IsFloating(LeftType) Or IsFloating(RightType) Then
+            ' A value too large for a Long is made a LongLong.
+            If Selected = SyntaxTokens.KwLong Then
+                If Not TryConvert(LeftValue, LeftType, Selected, Candidate, Reason) Then Selected = SyntaxTokens.KwLongLong
+                If Not TryConvert(RightValue, RightType, SyntaxTokens.KwLong, Candidate, Reason) Then Selected = SyntaxTokens.KwLongLong
+            End If
             If Not TryConvert(LeftValue, LeftType, Selected, Candidate, Reason) Then Exit Function
             LeftValue = Candidate
             If Not TryConvert(RightValue, RightType, Selected, Candidate, Reason) Then Exit Function
@@ -602,11 +627,14 @@ Public Function TryBinary(ByVal Operator As Long, ByVal LeftValue As LongLong, B
         End If
     End If
     If IsFloating(Selected) Then
-        TryBinary = FloatingBinary(Operator, LeftValue, LeftType, RightValue, RightType, Selected, Value, TypeCode, Reason)
+        If FloatingBinary(Operator, LeftValue, LeftType, RightValue, RightType, Selected, Value, TypeCode, Reason) Then TryBinary = True: Exit Function
+        ' A result too large for a Single is worked out as a Double.
+        If Reason = 2 And Selected = SyntaxTokens.KwSingle Then TryBinary = FloatingBinary(Operator, LeftValue, LeftType, RightValue, RightType, SyntaxTokens.KwDouble, Value, TypeCode, Reason)
         Exit Function
     End If
-    Low = Minimum(Selected)
-    High = Maximum(Selected)
+    ' The result is worked out in the widest kind and then given the narrowest kind that holds it.
+    Low = Minimum(SyntaxTokens.KwLongLong)
+    High = Maximum(SyntaxTokens.KwLongLong)
     Reason = 2
     If Operator = SyntaxTokens.SymPlus Then
         If RightValue > 0 Then
@@ -677,7 +705,11 @@ Public Function TryBinary(ByVal Operator As Long, ByVal LeftValue As LongLong, B
         End If
         If Truth Then Candidate = -1
     End If
-    If Comparison Then Selected = SyntaxTokens.KwBoolean
+    If Comparison Then
+        Selected = SyntaxTokens.KwBoolean
+    ElseIf Operator = SyntaxTokens.SymPlus Or Operator = SyntaxTokens.SymMinus Or Operator = SyntaxTokens.SymStar Or Operator = SyntaxTokens.SymBackslash Then
+        Selected = WidenedType(Candidate, Selected)
+    End If
     Value = Candidate
     TypeCode = Selected
     Reason = 0

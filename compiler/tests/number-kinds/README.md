@@ -12,7 +12,7 @@ Dim L As Long
 L = &HFF            ' 255
 L = &HFFFF          ' -1: sixteen bits are an Integer
 L = &HFFFF&         ' 65535: the type character makes it a Long
-L = 30000 + 30000&  ' 60000; without the & the program is not built
+L = 30000 + 30000   ' 60000: a result known when the program is built is not held to an Integer
 ```
 
 ## What it does
@@ -52,10 +52,21 @@ expressions to a `Variant` and reported its kind and value.
 
 ## Different from VB6
 
-- **Two numbers written in the program whose result cannot be** are refused
-  when the program is built (0/11/25): `30000 + 30000`, `200 * 200`,
-  `2147483647 + 1`, `1 / 0`, `-&H8000`. Visual Basic 6 builds them and raises
-  error 6 or 11 when the statement runs. It was so before this step.
+- **A result of numbers written in the program, or of constants, that does
+  not fit their kind** has the next wider kind that holds it: `30000 + 30000`
+  is the `Long` 60000, `200 * 200` the `Long` 40000, `2147483647 + 1` the
+  `LongLong` 2147483648, `-&H8000` the `Long` 32768, and a `Single` result
+  too large for a `Single` is a `Double`. It holds for `+`, `-`, `*`, `\`
+  and the minus sign; `\` makes a `LongLong` of a value with a fraction that
+  is too large for a `Long`. Visual Basic 6 raises error 6 when the statement
+  runs, and so does UBE when a variable is one of the two (`i + i`). The
+  owner decided this on 2026-12-03 (section 3.10 of
+  `../../../lang-doc/UBE-language.md`); until then such a result was refused
+  when the program was built.
+- **A result that cannot be at all** is refused when the program is built
+  (0/11/25): `1 / 0`, `i \ 0`, a whole number outside a `LongLong`, a
+  `Double` too large. Visual Basic 6 builds it and raises error 6 or 11 when
+  the statement runs.
 - **A `LongLong`**, which VB6 does not have, is wider than a `Long`: with a
   whole number the result is a `LongLong`, with a `Single` or a `Double` a
   `Double`. `\` and `Mod` with a `LongLong` and a value with a fraction work
@@ -134,10 +145,10 @@ variables are `b = 200`, `c = 100` (`Byte`), `i = 30000` (`Integer`),
 | `b + t` | `Double` 212 | | `Not t` | `Long` -13 |
 | `f + t` | `Double` 11 | | | |
 
-The probe also gave, for the numbers the compiler refuses to build:
+The probe also gave, for the results the compiler gives a wider kind:
 `30000 + 30000`, `200 * 200`, `32767 + 1`, `2147483647 + 1`, `100 * 1000`,
-`3000000000# \ 2` and `-&H8000` error 6; `i \ 0`, `i / 0`, `i Mod 0` and
-`d / 0` error 11; `0 / 0` error 6.
+`3000000000# \ 2` and `-&H8000` error 6; and for those it refuses to build:
+`i \ 0`, `i / 0`, `i Mod 0` and `d / 0` error 11; `0 / 0` error 6.
 
 ## How it is built
 
@@ -149,6 +160,10 @@ The probe also gave, for the numbers the compiler refuses to build:
   `ConstantValues.BinaryDomain` the kind in which an operator works. The
   binder (`ExpressionBinder.BindBinary`) and the evaluation of constants use
   the same two functions.
+- `ConstantValues.TryBinary` and `TryUnary` work a whole-number result out
+  as a `LongLong` and give it the kind of `BinaryDomain` or, when it does not
+  fit, the next wider one (`WidenedType`). The binder gives the expression
+  the kind they return.
 - Two `Byte`s are added, subtracted and multiplied as `Integer`s and the
   result is made a `Byte` again, which is where error 6 comes from
   (`NativeValues.EmitArithmetic`).
@@ -162,7 +177,8 @@ powershell -NoProfile -File compiler/tests/number-kinds/check.ps1 -CompilerExe <
 It builds one program, unoptimized and optimized, that assigns 110
 expressions to a `Variant` and compares the kind and the value, or the number
 of the error, with what VB6 gave; then 27 expressions with a `LongLong` or a
-long pattern, and 18 programs that must not be built.
+long pattern, 18 whose result has a wider kind than its numbers, and 14
+programs that must not be built.
 
 ## Record
 
@@ -193,3 +209,18 @@ with this step: `bootstrap/tests/constant-values`,
 `compiler/tests/conditional-compilation` (`expression-check.ps1`) and
 `compiler/tests/conversion-functions` (new rows for `Hex` and `Oct` of a
 number written in the program).
+
+After the owner's decision of the same day that a result of numbers written
+in the program has the next wider kind when it does not fit:
+
+| Command | Result |
+|---|---|
+| `bootstrap/tools/build-from-vb6.ps1 -Destination <folder> -Verify` | Passed: the two self-builds differ only in the time stamp of the file. |
+| `compiler/tests/number-kinds/check.ps1 -CompilerExe <UBE.exe>` | Passed, 358 assertions. |
+| `bootstrap/tools/run-gates.ps1 -CompilerExe <UBE.exe> -BootstrapExe <seed>` | 138 passed, 26 skipped, 3 failed: the three that failed before. |
+
+Gates changed with it, because they expected the refusal:
+`bootstrap/tests/constant-values` (168 vectors),
+`bootstrap/tests/integer-operations` (the constants that must not be built
+are now given to a kind too narrow for them) and
+`compiler/tests/conditional-compilation` (`expression-check.ps1`, 69 cases).

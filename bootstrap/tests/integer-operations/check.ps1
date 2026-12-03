@@ -80,14 +80,14 @@ foreach($level in @('0','2')) {
  Write-Output "PASS O$level changed-input negative and exact IR recovery"
 }
 $negatives=@(
- @('integer-product','Const Bad As Long = 300% * 300%'),
- @('long-product','Const Bad As LongLong = 2147483647& * 2&'),
+ @('integer-product','Const Bad As Integer = 300% * 300%'),
+ @('long-product','Const Bad As Long = 2147483647& * 2&'),
  @('longlong-product','Const Bad As LongLong = 9223372036854775807&& * 2&&'),
  @('maximum-square','Const Bad As LongLong = 9223372036854775807&& * 9223372036854775807&&'),
  @('minimum-square','Const Bad As LongLong = -9223372036854775808&& * -9223372036854775808&&'),
  @('mixed-extreme-product','Const Bad As LongLong = -9223372036854775808&& * 9223372036854775807&&'),
- @('integer-division','Const Bad As Long = -32768% \ -1%'),
- @('long-division','Const Bad As LongLong = -2147483648& \ -1&'),
+ @('integer-division','Const Bad As Integer = -32768% \ -1%'),
+ @('long-division','Const Bad As Long = -2147483648& \ -1&'),
  @('longlong-division','Const Bad As LongLong = -9223372036854775808&& \ -1&&'),
  @('zero-division','Const Bad As Long = 7 \ 0'),
  @('zero-modulus','Const Bad As Long = 7 Mod 0'),

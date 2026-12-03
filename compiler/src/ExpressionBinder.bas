@@ -1528,7 +1528,12 @@ Private Function BindNumericBinary(ByRef N() As SourceParser.SyntaxNode, ByRef M
     If Selected = 0 Then BindNumericBinary = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, OperatorNotApplicable, Node): Exit Function
     If Operator = SyntaxTokens.SymSlash Or Operator = SyntaxTokens.SymBackslash Or Operator = SyntaxTokens.KwMod Then
         If F(RightNode - 1).ConstantKnown Then
-            If Not ConstantValues.TryConvert(F(RightNode - 1).ConstantValue, F(RightNode - 1).TypeCode, Selected, Value, Reason) Then BindNumericBinary = Reject(N, M, A, F, D, DeclarationBinder.InvalidConstant, ConstantBinaryInvalid, Node): Exit Function
+            ResultType = Selected
+            ' With a number on the left too, a divisor too large for a Long is made a LongLong.
+            If Selected = SyntaxTokens.KwLong And F(LeftNode - 1).ConstantKnown Then
+                If Not ConstantValues.TryConvert(F(RightNode - 1).ConstantValue, F(RightNode - 1).TypeCode, Selected, Value, Reason) Then ResultType = SyntaxTokens.KwLongLong
+            End If
+            If Not ConstantValues.TryConvert(F(RightNode - 1).ConstantValue, F(RightNode - 1).TypeCode, ResultType, Value, Reason) Then BindNumericBinary = Reject(N, M, A, F, D, DeclarationBinder.InvalidConstant, ConstantBinaryInvalid, Node): Exit Function
             ' A zero with a minus sign is a zero too: the sign is the highest bit of the number.
             If Selected = SyntaxTokens.KwDouble Then Value = Value And 9223372036854775807&&
             If Selected = SyntaxTokens.KwSingle Then Value = Value And 2147483647&&
@@ -1547,6 +1552,8 @@ Private Function BindNumericBinary(ByRef N() As SourceParser.SyntaxNode, ByRef M
         End If
         F(Node - 1).ConstantKnown = True
         F(Node - 1).ConstantValue = Value
+        ' A result that did not fit the kind of its numbers has a wider one.
+        F(Node - 1).TypeCode = ResultType
     End If
     BindNumericBinary = True
     Exit Function
@@ -1626,6 +1633,7 @@ Private Function BindUnary(ByRef B() As Byte, ByRef T() As SourceScanner.SourceT
                     BindUnary = Reject(N, M, A, F, D, Code, ConstantUnaryInvalid, Node): Exit Function
                 End If
                 F(Node - 1).ConstantValue = Value
+                F(Node - 1).TypeCode = TypeCode
             End If
         End If
         F(Node - 1).Writable = False

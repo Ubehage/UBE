@@ -172,17 +172,36 @@ $wide=@(
  '-x - 2 => E6'
 )
 
+# Numbers written in the program whose result does not fit their kind: the result has the next
+# wider kind that holds it. Visual Basic 6 builds these and raises error 6 when the statement runs.
+$widened=@(
+ '30000 + 30000 => Long|60000',
+ '200 * 200 => Long|40000',
+ '32767 + 1 => Long|32768',
+ '-30000 - 30000 => Long|-60000',
+ '100 * 1000 => Long|100000',
+ '2147483647 + 1 => LongLong|2147483648',
+ '&HFFFF& * 65536 => LongLong|4294901760',
+ '100000 * 100000 => LongLong|10000000000',
+ '-&H8000 => Long|32768',
+ '-&H80000000 => LongLong|2147483648',
+ '&H8000 \ -1 => Long|32768',
+ '3000000000# \ 2 => LongLong|1500000000',
+ '7 \ 3000000000# => LongLong|0',
+ '30000 + 30000 + i => Long|90000',
+ 'ki + ki => Long|60000',
+ 'kl => Long|60000',
+ '100 + 100 => Integer|200',
+ '3E+38! * 10! => Double|3.00000000549776E+39'
+)
+
 # What the compiler refuses to build because the two numbers are written in the program and their
 # result cannot be: Visual Basic 6 builds these and raises the error when the statement runs.
 $refused=@(
- @('30000 + 30000','11/25'),
- @('200 * 200','11/25'),
- @('32767 + 1','11/25'),
- @('2147483647 + 1','11/25'),
- @('100 * 1000','11/25'),
- @('3000000000# \ 2','11/25'),
- @('-&H8000','11/20'),
- @('&HFFFF& * 65536','11/25'),
+ @('9223372036854775807&& + 1','11/25'),
+ @('-9223372036854775807&& - 2','11/25'),
+ @('4611686018427387904&& * 2','11/25'),
+ @('1E+308 * 10','11/25'),
  @('i \ 0','11/25'),
  @('i / 0','11/25'),
  @('i Mod 0','11/25'),
@@ -200,6 +219,8 @@ function Program([string[]]$Expressions){
  $lines=New-Object 'System.Collections.Generic.List[string]'
  $lines.Add('Attribute VB_Name = "Program"')
  foreach($variable in $variables){$lines.Add('Private '+$variable)}
+ $lines.Add('Private Const ki As Integer = 30000')
+ $lines.Add('Private Const kl As Long = 30000 + 30000')
  foreach($line in @'
 ' The kind of a result and its value.
 Private Function Shown(ByVal Result As Variant) As String
@@ -264,7 +285,7 @@ function Build([string]$Name,[string]$Level,[string[]]$Expressions){
  [pscustomobject]@{Folder=$folder;Exit=$result.Exit;Text=($result.Error+$result.Out)}
 }
 
-$all=@($rows)+@($wide)
+$all=@($rows)+@($wide)+@($widened)
 $expressions=@($all|ForEach-Object{$_.Substring(0,$_.IndexOf(' => '))})
 foreach($level in @('0','2')){
  $built=Build ('kinds-o'+$level) $level $expressions
@@ -287,4 +308,4 @@ foreach($case in $refused){
  Require ($built.Text -match ('\(operation/code/reason 0/'+[regex]::Escape($case[1])+'\)')) ('['+$case[0]+'] was refused with ['+$built.Text.Trim()+'], expected 0/'+$case[1]+'.')
  Require ($built.Text -match 'Program\.bas:\d+:\d+') ('['+$case[0]+'] was refused without a place: '+$built.Text.Trim())
 }
-Write-Output "PASS $script:assertions assertions: $($rows.Count) expressions have the kind and the value Visual Basic 6 gives them, unoptimized and optimized: numbers written with and without a type character, with &H and &O, and every operator on a Byte, an Integer, a Long, a Single and a Double; $($wide.Count) more with a LongLong; $($refused.Count) that cannot have a result are refused; evidence: $evidence"
+Write-Output "PASS $script:assertions assertions: $($rows.Count) expressions have the kind and the value Visual Basic 6 gives them, unoptimized and optimized: numbers written with and without a type character, with &H and &O, and every operator on a Byte, an Integer, a Long, a Single and a Double; $($wide.Count) more with a LongLong; $($widened.Count) whose result has a wider kind than its numbers; $($refused.Count) that cannot have a result are refused; evidence: $evidence"

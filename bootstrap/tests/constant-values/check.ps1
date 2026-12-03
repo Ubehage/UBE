@@ -215,7 +215,7 @@ Literal '&H10000000000000000' $false '0' 0 2
 Literal '&O177777' $false '-1' $Integer
 Literal '&o200000' $false '65536' $Long
 Literal '&H7FFF' $true '-32767' $Integer
-Literal '&H8000' $true '0' 0 2
+Literal '&H8000' $true '32768' $Long
 Literal '&O8' $false '0' 0 1
 foreach($text in @('^','1E99999')){Literal $text $false '0' 0 1}
 Literal '1.5' $false '4609434218613702656' $Double
@@ -254,7 +254,8 @@ Binary 22 '9221120237041090560' $Double '0' $Double '0' 0 3
 Binary 18 '9221120237041090560' $Double '0' $Double '0' 0 3
 Binary 27 '1' $Long '0' $Long '0' 0 4
 Binary 27 '0' $Long '0' $Long '0' 0 4
-Binary 16 '2139095039' $Single '2139095039' $Single '0' 0 2
+Binary 16 '2139095039' $Single '2139095039' $Single '5188146770193940480' $Double
+Binary 26 '9218868437227405311' $Double '4611686018427387904' $Double '0' 0 2
 Unary 17 '2139095040' $Single '0' 0 3
 Binary 28 '3243769856' $Single '1077936128' $Single '-4' $Long
 Binary 143 '1095237632' $Single '1084227584' $Single '2' $Long
@@ -275,8 +276,8 @@ foreach($lower in @(1,-1)){
 }
 Unary 17 '-9223372036854775808' $LongLong '0' 0 2
 Unary 17 '9223372036854775807' $LongLong '-9223372036854775807' $LongLong
-Unary 17 '-2147483648' $Long '0' 0 2
-Unary 17 '-32768' $Integer '0' 0 2
+Unary 17 '-2147483648' $Long '2147483648' $LongLong
+Unary 17 '-32768' $Integer '32768' $Long
 Unary 17 '255' $Byte '-255' $Integer
 Unary 16 '255' $Byte '255' $Integer
 Unary 139 '255' $Byte '0' $Byte
@@ -285,21 +286,25 @@ Unary 139 '-9223372036854775808' $LongLong '9223372036854775807' $LongLong
 Unary 139 '-1' $Bool '0' $Bool
 Unary 139 '0' $Bool '-1' $Bool
 Unary 17 '-1' $Bool '0' 0 1
-foreach($range in @(@($Integer,'32767','-32768'),@($Long,'2147483647','-2147483648'),@($LongLong,'9223372036854775807','-9223372036854775808'))){
-    $t=[int]$range[0];$hi=$range[1];$lo=$range[2]
-    Binary 16 $hi $t '1' $t '0' 0 2
-    Binary 16 $lo $t '-1' $t '0' 0 2
-    Binary 17 $lo $t '1' $t '0' 0 2
-    Binary 17 $hi $t '-1' $t '0' 0 2
+# A result outside the kind of its two numbers has the next wider kind; outside a LongLong it is refused.
+foreach($range in @(@($Integer,'32767','-32768',$Long,'32768','-32769'),@($Long,'2147483647','-2147483648',$LongLong,'2147483648','-2147483649'),@($LongLong,'9223372036854775807','-9223372036854775808',0,'0','0'))){
+    $t=[int]$range[0];$hi=$range[1];$lo=$range[2];$wider=[int]$range[3];$reason=0;if($wider -eq 0){$reason=2}
+    Binary 16 $hi $t '1' $t $range[4] $wider $reason
+    Binary 16 $lo $t '-1' $t $range[5] $wider $reason
+    Binary 17 $lo $t '1' $t $range[5] $wider $reason
+    Binary 17 $hi $t '-1' $t $range[4] $wider $reason
+    Binary 28 $lo $t '-1' $t $range[4] $wider $reason
     Binary 17 $lo $t $lo $t '0' $t
     Binary 16 $lo $t $hi $t '-1' $t
     Binary 135 $lo $t $hi $t '0' $t
     Binary 137 $lo $t $hi $t '-1' $t
 }
-Binary 16 '255' $Byte '255' $Byte '0' 0 2
+Binary 16 '255' $Byte '255' $Byte '510' $Integer
 Binary 16 '200' $Byte '55' $Byte '255' $Byte
-Binary 17 '100' $Byte '200' $Byte '0' 0 2
-Binary 26 '16' $Byte '16' $Byte '0' 0 2
+Binary 17 '100' $Byte '200' $Byte '-100' $Integer
+Binary 26 '16' $Byte '16' $Byte '256' $Integer
+Binary 26 '2147483647' $Long '2147483647' $Long '4611686014132420609' $LongLong
+Binary 28 (Bits 3000000000) $Double '2' $Integer '1500000000' $LongLong
 Binary 16 '1069547520' $Single '1' $Long '4612811918334230528' $Double
 Binary 16 '1069547520' $Single '1' $Integer '1075838976' $Single
 Binary 27 '1069547520' $Single '2' $Integer '1061158912' $Single

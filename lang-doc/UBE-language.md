@@ -241,6 +241,33 @@ The compiler already works this way (`DeclarationBinder.SelectEntry`). The
 `StartupForm` project key described in `project-files.md` comes from the
 earlier documents and must be checked against this rule when the IDE is built.
 
+### 3.10 A constant expression is not held to the kind of its numbers
+
+In VB6 the arithmetic on numbers written in a program is done in the kind of
+those numbers, so `Const Number As Long = 30000 + 30000` is error 6: two
+`Integer`s are added as an `Integer`, although the result is going to a
+`Long`.
+
+In UBE a result that is worked out when the program is built, from numbers
+written in the program and from constants, takes the kind VB6 gives it when it
+fits that kind, and otherwise the next wider kind that holds it: `Byte`,
+`Integer`, `Long`, `LongLong`, and `Single`, `Double`.
+
+```vb
+Const Number As Long = 30000 + 30000   ' 60000
+Const Day As Long = 24 * 60 * 60       ' 86400
+Const Big As LongLong = 65536 * 65536  ' 4294967296
+```
+
+This holds for `+`, `-`, `*`, `\` and the minus sign. What the result
+is given to still sets its limit: `Const Small As Integer = 30000 + 30000`
+is refused, and so is a whole number outside a `LongLong`. Arithmetic on
+variables is as in VB6: `i + i` with two `Integer`s of 30000 is error 6
+when the statement runs.
+
+The owner's words, 2026-12-03: "Let constant expressions be whatever the user
+want them to be; within their limits obviously."
+
 ## 4. Differences that follow from being 64-bit and native
 
 - The compiler understands only the essential building blocks. Everything else,

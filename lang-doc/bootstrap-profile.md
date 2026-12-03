@@ -63,9 +63,13 @@ it means the same under both.
   rounded to even; a value too large is error 6.
 - `Not` of a `Byte` is a `Byte`; a minus sign before a `Byte` gives an
   `Integer`.
-- Two numbers written in the program whose result cannot be (`30000 + 30000`,
-  `1 / 0`) are refused when the program is built; VB6 raises the error when
-  the statement runs.
+- A result of numbers written in the program, or of constants, that does not
+  fit their kind has the next wider kind that holds it (section 3.10 of
+  `UBE-language.md`): `30000 + 30000` is the `Long` 60000 and
+  `2147483647 + 1` the `LongLong` 2147483648. VB6 raises error 6.
+- A result that cannot be at all (`1 / 0`, a whole number outside a
+  `LongLong`) is refused when the program is built; VB6 raises the error
+  when the statement runs.
 
 Not admitted yet: a `Boolean` or a text in arithmetic, `Xor`, `Eqv` and `Imp`
 outside `#If`, and `And` and `Or` on a `Single` or a `Double`.

@@ -240,10 +240,12 @@ where they disagree with this section.
   `Flag And 5`; 0/8/14) and a text in arithmetic (`"5" + 5`; 0/8/14) are
   refused; `Xor`, `Eqv` and `Imp` exist only in `#If` (8/2/3 elsewhere);
   `And` and `Or` on a value with a fraction are refused (VB6 makes it a
-  `Long`); `&17`, an octal number without `O`, is not read (8/3/11); two
-  numbers written in the program whose result cannot be (`30000 + 30000`,
-  `1 / 0`) are refused when the program is built (0/11/25), where VB6 raises
-  error 6 or 11 when the statement runs; and `Long` arithmetic takes three
+  `Long`); `&17`, an octal number without `O`, is not read (8/3/11); a
+  division by a zero written in the program (`1 / 0`) is refused when the
+  program is built (0/11/25), where VB6 raises error 11 when the statement
+  runs (a result too large for the kind of its numbers, `30000 + 30000`,
+  was refused too; since 2026-12-03 it has the next wider kind, section 3.10
+  of `../lang-doc/UBE-language.md`); and `Long` arithmetic takes three
   more values than `LongLong` arithmetic in an unoptimized build (the operands
   are cut to 32 bits and the result widened again), which brought five
   procedures of the compiler over the frame limit named below. Found with the numbered-file statements on

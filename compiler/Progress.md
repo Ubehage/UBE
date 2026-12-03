@@ -55,10 +55,12 @@ alone:
    `Or` on a value with a fraction, and `&17`. The VB6 results for all of
    them are already in the probe of the fourth step: the rows it left out of
    `tests/number-kinds/check.ps1` are listed in that folder's README, and the
-   probe has to be run again to get them (it was not kept). Whether two
-   numbers written in the program whose result cannot be should stop the
-   build or raise the error when the statement runs, as VB6 does, is to be
-   settled in this step too.
+   probe has to be run again to get them (it was not kept). The owner
+   settled on 2026-12-03 what a result of numbers written in the program is
+   that does not fit their kind: it has the next wider kind (section 3.10 of
+   `../lang-doc/UBE-language.md`; done, recorded in
+   `tests/number-kinds/README.md`). A `Boolean` or a text in such a result
+   follows the same rule when it is added in this step.
 6. After that, in an order still to be settled: `UBound` and `LBound`,
    `Currency`, `Date`, `Variant` in full (with `Null`), fixed-length
    `String`, default properties and late binding. The functions that measure
