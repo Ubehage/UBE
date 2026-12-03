@@ -85,7 +85,7 @@ Private Sub Add(ByRef A() As Byte, ByRef B() As Byte, ByVal Count As Long)
     Dim I As Long
     Dim Carry As Long
     Do While I < Count
-        Carry = A(I) + B(I) + Carry
+        Carry = Carry + A(I) + B(I)
         A(I) = Carry Mod ByteValues
         Carry = Carry \ ByteValues
         I = I + 1
@@ -98,7 +98,8 @@ Private Sub Subtract(ByRef A() As Byte, ByRef B() As Byte, ByVal Count As Long)
     Dim Borrow As Long
     Dim Value As Long
     Do While I < Count
-        Value = A(I) - B(I) - Borrow
+        Value = A(I)
+        Value = Value - B(I) - Borrow
         Borrow = 0
         If Value < 0 Then Value = Value + ByteValues: Borrow = 1
         A(I) = Value

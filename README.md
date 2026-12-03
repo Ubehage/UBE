@@ -68,8 +68,10 @@ Before any new features are added, Claude is putting the existing work in order:
    VB6 writes it, and text becomes a number as VB6 reads it, both with your
    system's decimal sign (`"1.000,5"` is 1000.5 where the decimal sign is a
    comma). The conversion functions are there: `CLng`, `CDbl`, `CStr` and
-   their relatives, `Hex`, `Oct`, `Str`, `Val`, `Int` and `Fix`. `Date`,
-   `Currency` and `Variant` in full follow.
+   their relatives, `Hex`, `Oct`, `Str`, `Val`, `Int` and `Fix`. A number
+   written in a program now has the type VB6 gives it (`30000` is an
+   `Integer`, `&HFFFF` is -1), and so has the result of arithmetic on two
+   numbers. `Date`, `Currency` and `Variant` in full follow.
 
 **After that**
 

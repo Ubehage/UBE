@@ -178,6 +178,8 @@ Public Function CheckedDivision(ByRef State As NativeEmission.EmissionState, ByR
     Dim Template As Long
     On Error GoTo Failed
     If State.Text.Failed Then Exit Function
+    ' Two Bytes are divided as Integers: the quotient and the remainder are Bytes again.
+    If TypeCode = SyntaxTokens.KwByte Then TypeCode = SyntaxTokens.KwInteger
     If LeftValue < 1 Or RightValue < 1 Or ConstantValues.IntegerWidth(TypeCode) < 16 Then InvalidRequest State: Exit Function
     Zero = NativeEmission.Literal(State, Buffer, Token, Catalog, 0)
     Test = NativeEmission.NewValue(State)
@@ -301,6 +303,14 @@ Private Function EmitArithmetic(ByRef State As NativeEmission.EmissionState, ByR
     BitWidth = ConstantValues.IntegerWidth(TypeCode)
     If ConstantValues.IsFloating(TypeCode) Then
         EmitArithmetic = FloatingBinary(State, Buffer, Token, Catalog, Seen, Continuations, LeftValue, RightValue, TypeCode, Operator)
+        Exit Function
+    End If
+    If TypeCode = SyntaxTokens.KwByte Then
+        ' Two Bytes are worked on as Integers, where only a product can be too large, and the
+        ' result must be a Byte again: error 6 when it is below 0 or above 255.
+        Result = EmitArithmetic(State, Buffer, Token, Catalog, Seen, Continuations, LeftValue, RightValue, SyntaxTokens.KwInteger, Operator)
+        If Result = 0 Then Exit Function
+        EmitArithmetic = ConvertValue(State, Buffer, Token, Catalog, Seen, Continuations, Result, SyntaxTokens.KwInteger, SyntaxTokens.KwByte)
         Exit Function
     End If
     If LeftValue < 1 Or RightValue < 1 Or BitWidth < 16 Then InvalidRequest State: Exit Function

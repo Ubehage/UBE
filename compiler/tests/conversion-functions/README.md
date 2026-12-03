@@ -94,10 +94,10 @@ the 14 functions, on a machine whose decimal sign is a comma.
   digits of the exponent.
 - **`0e99999`**, a zero with a large exponent, is 0 for every function here.
   VB6 gives 0 as a `Double` and error 6 as a whole number.
-- **A whole number written without a type character** (`Hex(-1)`) is a `Long`
-  in the compiler today and an `Integer` in VB6, so `Hex(-1)` is `FFFFFFFF`
-  here and `FFFF` in VB6. That is the literal, not the function; it is listed
-  under "VB6 values" in `../../Roadmap.md`.
+- **A whole number written without a type character** was a `Long` in the
+  compiler when these functions were made, so `Hex(-1)` was `FFFFFFFF`. Since
+  2026-12-03 it is an `Integer` when it fits, as in VB6, and `Hex(-1)` is
+  `FFFF` ([../number-kinds/README.md](../number-kinds/README.md)).
 
 ## Found, not solved
 

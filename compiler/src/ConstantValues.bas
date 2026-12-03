@@ -134,7 +134,10 @@ Failed:
     Err.Raise Err.Number
 End Function
 
-' Selects a common operation domain; mixed Boolean/integer domains have no admitted type.
+' The kind in which two values meet, as in Visual Basic 6: the wider of two whole numbers (two
+' Bytes stay a Byte), a Double as soon as one is a Double, and for a Single a Single with a Byte,
+' an Integer or a Single and a Double with a Long or a LongLong. Two Booleans meet as a Boolean; a
+' Boolean and a number have no common kind.
 Public Function BinaryType(ByVal LeftType As Long, ByVal RightType As Long) As Long
     Dim A As Long
     Dim B As Long
@@ -144,14 +147,15 @@ Public Function BinaryType(ByVal LeftType As Long, ByVal RightType As Long) As L
         If LeftType = SyntaxTokens.KwDouble Or RightType = SyntaxTokens.KwDouble Then BinaryType = SyntaxTokens.KwDouble: Exit Function
         If IsFloating(LeftType) Or IsFloating(RightType) Then
             BinaryType = SyntaxTokens.KwSingle
-            If LeftType = SyntaxTokens.KwLongLong Or RightType = SyntaxTokens.KwLongLong Then BinaryType = SyntaxTokens.KwDouble
+            If IntegerWidth(LeftType) >= 32 Or IntegerWidth(RightType) >= 32 Then BinaryType = SyntaxTokens.KwDouble
             Exit Function
         End If
     End If
     A = IntegerWidth(LeftType)
     B = IntegerWidth(RightType)
     If A = 0 Or B = 0 Then Exit Function
-    BinaryType = SyntaxTokens.KwInteger
+    BinaryType = SyntaxTokens.KwByte
+    If A = 16 Or B = 16 Then BinaryType = SyntaxTokens.KwInteger
     If A = 32 Or B = 32 Then BinaryType = SyntaxTokens.KwLong
     If A = 64 Or B = 64 Then BinaryType = SyntaxTokens.KwLongLong
     Exit Function
@@ -163,7 +167,7 @@ End Function
 Public Function Minimum(ByVal TypeCode As Long) As LongLong
     If TypeCode = SyntaxTokens.KwBoolean Then Minimum = -1
     If TypeCode = SyntaxTokens.KwInteger Then Minimum = -32768
-    If TypeCode = SyntaxTokens.KwLong Then Minimum = -2147483648
+    If TypeCode = SyntaxTokens.KwLong Then Minimum = -2147483648&&
     If TypeCode = SyntaxTokens.KwLongLong Then Minimum = -9223372036854775808&&
 End Function
 
@@ -265,8 +269,73 @@ Failed:
     Err.Raise Err.Number
 End Function
 
-' Parses one retained literal using authoritative suffixes and a widening destination context.
-Public Function TryLiteral(ByRef Source() As Byte, ByRef Token As SourceScanner.SourceToken, ByVal ExpectedType As Long, ByVal Negated As Boolean, ByRef Value As LongLong, ByRef TypeCode As Long, ByRef Reason As Long) As Boolean
+' Reads a whole number written with &H and hexadecimal digits or with &O and octal digits. As in
+' Visual Basic 6 the digits are a pattern of bits with a sign: one of at most 16 bits is an Integer
+' (&HFFFF is -1) and one of at most 32 bits a Long (&HFFFFFFFF is -1). A longer one, which Visual
+' Basic 6 does not have, is a LongLong. A type character after the digits names the kind, and the
+' pattern must fit it: &HFFFF& is the Long 65535.
+Private Function BasedLiteral(ByRef Source() As Byte, ByVal Start As Long, ByVal Finish As Long, ByVal Negated As Boolean, ByRef Value As LongLong, ByRef TypeCode As Long, ByRef Reason As Long) As Boolean
+    Dim PriorError As Long
+    Dim Status As Boolean
+    Dim Selected As Long
+    Dim High As LongLong
+    Dim Low As LongLong
+    Dim Candidate As LongLong
+    On Error GoTo Failed
+    PriorError = Err.Number
+    Reason = 1
+    If Source(Finish - 1) = 37 Then Selected = SyntaxTokens.KwInteger
+    If Source(Finish - 1) = 38 Then Selected = SyntaxTokens.KwLong
+    If Selected <> 0 Then
+        Finish = Finish - 1
+        If Selected = SyntaxTokens.KwLong And Source(Finish - 1) = 38 Then
+            Selected = SyntaxTokens.KwLongLong
+            Finish = Finish - 1
+        End If
+    End If
+    Status = InvariantNumbers.TryParsePattern(Source, Start, Finish - Start, High, Low)
+    If Not Status Then
+        If Err.Number = 6 Then Reason = 2
+    End If
+    RestoreError PriorError
+    If Not Status Then Exit Function
+    Reason = 2
+    If Selected = 0 Then
+        Selected = SyntaxTokens.KwLongLong
+        If High = 0 Then
+            Selected = SyntaxTokens.KwLong
+            If Low < 65536&& Then Selected = SyntaxTokens.KwInteger
+        End If
+    End If
+    If Selected <> SyntaxTokens.KwLongLong And High <> 0 Then Exit Function
+    Candidate = Low
+    If Selected = SyntaxTokens.KwInteger Then
+        If Low >= 65536&& Then Exit Function
+        If Low >= 32768&& Then Candidate = Low - 65536&&
+    ElseIf Selected = SyntaxTokens.KwLong Then
+        If Low >= 2147483648&& Then Candidate = Low - 4294967296&&
+    Else
+        If High >= 2147483648&& Then High = High - 4294967296&&
+        Candidate = (High * 4294967296&&) + Low
+    End If
+    If Negated Then
+        If Not TryUnary(SyntaxTokens.SymMinus, Candidate, Selected, Candidate, Selected, Reason) Then Exit Function
+    End If
+    Value = Candidate
+    TypeCode = Selected
+    Reason = 0
+    BasedLiteral = True
+    Exit Function
+Failed:
+    RestoreError PriorError
+End Function
+
+' Reads one number as it is written in a program and tells its kind, as Visual Basic 6 does. A type
+' character names the kind. Without one, a number with a fraction or an exponent is a Double, and a
+' whole number is an Integer when it is at most 32767, a Long when it is at most 2147483647 and a
+' Double above that. The minus sign before a number is not part of it, so -32768 is a Long.
+' Negated asks for the number with that sign, which is the only way to write the lowest LongLong.
+Public Function TryLiteral(ByRef Source() As Byte, ByRef Token As SourceScanner.SourceToken, ByVal Negated As Boolean, ByRef Value As LongLong, ByRef TypeCode As Long, ByRef Reason As Long) As Boolean
     Dim Size As Long
     Dim Finish As Long
     Dim Suffix As Long
@@ -285,6 +354,10 @@ Public Function TryLiteral(ByRef Source() As Byte, ByRef Token As SourceScanner.
     Reason = 1
     If Token.Kind <> SourceScanner.NumberToken Then Exit Function
     Finish = Token.ByteStart + Token.ByteLength
+    If Source(Token.ByteStart) = 38 Then
+        TryLiteral = BasedLiteral(Source, Token.ByteStart, Finish, Negated, Value, TypeCode, Reason)
+        Exit Function
+    End If
     Suffix = Source(Finish - 1)
     If Suffix = 33 Then Selected = SyntaxTokens.KwSingle
     If Suffix = 35 Then Selected = SyntaxTokens.KwDouble
@@ -296,8 +369,24 @@ Public Function TryLiteral(ByRef Source() As Byte, ByRef Token As SourceScanner.
     If IsFloating(Selected) Or RealNumber Then
         If Selected <> 0 Then Finish = Finish - 1
         If Selected = 0 Then Selected = SyntaxTokens.KwDouble
-    ElseIf Suffix >= 48 And Suffix <= 57 And IsFloating(ExpectedType) Then
-        Selected = ExpectedType
+    ElseIf Suffix >= 48 And Suffix <= 57 Then
+        If DecimalValue(Source, Token.ByteStart, Finish, Negated, Candidate, Reason) Then
+            Selected = SyntaxTokens.KwLong
+            If Candidate >= -32767&& And Candidate <= 32767&& Then Selected = SyntaxTokens.KwInteger
+            If Candidate < -2147483647&& Or Candidate > 2147483647&& Then Selected = SyntaxTokens.KwDouble
+        ElseIf Reason = 2 Then
+            Selected = SyntaxTokens.KwDouble
+        Else
+            Exit Function
+        End If
+        If Selected <> SyntaxTokens.KwDouble Then
+            Value = Candidate
+            TypeCode = Selected
+            Reason = 0
+            TryLiteral = True
+            Exit Function
+        End If
+        Reason = 1
     End If
     If IsFloating(Selected) Then
         If Not TryFloatingText(Source, Token.ByteStart, Finish - Token.ByteStart, Selected, Candidate) Then Exit Function
@@ -312,29 +401,15 @@ Public Function TryLiteral(ByRef Source() As Byte, ByRef Token As SourceScanner.
     End If
     If Suffix = 37 Then Selected = SyntaxTokens.KwInteger
     If Suffix = 38 Then Selected = SyntaxTokens.KwLong
-    If Selected <> 0 Then
-        Finish = Finish - 1
-        If Suffix = 38 And Finish > Token.ByteStart Then
-            If Source(Finish - 1) = 38 Then
-                Selected = SyntaxTokens.KwLongLong
-                Finish = Finish - 1
-            End If
+    If Selected = 0 Then Exit Function
+    Finish = Finish - 1
+    If Suffix = 38 And Finish > Token.ByteStart Then
+        If Source(Finish - 1) = 38 Then
+            Selected = SyntaxTokens.KwLongLong
+            Finish = Finish - 1
         End If
     End If
     If Not DecimalValue(Source, Token.ByteStart, Finish, Negated, Candidate, Reason) Then Exit Function
-    If Selected = 0 Then
-        Selected = ExpectedType
-        If IntegerWidth(Selected) = 0 Then Selected = SyntaxTokens.KwLong
-        If Selected = SyntaxTokens.KwByte Then
-            If Not Fits(Candidate, Selected) Then Selected = SyntaxTokens.KwInteger
-        End If
-        If Selected = SyntaxTokens.KwInteger Then
-            If Not Fits(Candidate, Selected) Then Selected = SyntaxTokens.KwLong
-        End If
-        If Selected = SyntaxTokens.KwLong Then
-            If Not Fits(Candidate, Selected) Then Selected = SyntaxTokens.KwLongLong
-        End If
-    End If
     Reason = 2
     If Not Fits(Candidate, Selected) Then Exit Function
     Value = Candidate
@@ -381,6 +456,11 @@ Public Function TryUnary(ByVal Operator As Long, ByVal InputValue As LongLong, B
     End If
     If Operator = SyntaxTokens.KwNot Then
         Candidate = Not InputValue
+        ' Not keeps a Byte a Byte, as in Visual Basic 6: its eight bits are turned over.
+        If InputType = SyntaxTokens.KwByte Then
+            Selected = InputType
+            Candidate = 255 - InputValue
+        End If
     ElseIf Operator = SyntaxTokens.SymPlus Or Operator = SyntaxTokens.SymMinus Then
         If Selected = SyntaxTokens.KwBoolean Then Exit Function
         Candidate = InputValue
@@ -401,8 +481,11 @@ Failed:
     Err.Raise Err.Number
 End Function
 
-' Selects an admitted operation domain without evaluating either operand value.
-Private Function BinaryDomain(ByVal Operator As Long, ByVal LeftType As Long, ByVal RightType As Long) As Long
+' The kind in which an operator works on two kinds of value, or zero when it cannot. As in Visual
+' Basic 6: ^ works in Double; / in Double, or in Single when the two meet as a Single; \ and Mod
+' on a value with a fraction make both whole numbers first, of the kind Long, or LongLong when one
+' of them is a LongLong.
+Public Function BinaryDomain(ByVal Operator As Long, ByVal LeftType As Long, ByVal RightType As Long) As Long
     Dim Selected As Long
     Dim Logical As Boolean
     Dim Comparison As Boolean
@@ -415,10 +498,15 @@ Private Function BinaryDomain(ByVal Operator As Long, ByVal LeftType As Long, By
     ElseIf Logical Then
         If IsFloating(Selected) Then Exit Function
     ElseIf Not Comparison Then
-        If Operator = SyntaxTokens.SymSlash Or Operator = SyntaxTokens.SymCaret Then
+        If Operator = SyntaxTokens.SymCaret Then
             Selected = SyntaxTokens.KwDouble
+        ElseIf Operator = SyntaxTokens.SymSlash Then
+            If Selected <> SyntaxTokens.KwSingle Then Selected = SyntaxTokens.KwDouble
         ElseIf Operator = SyntaxTokens.SymBackslash Or Operator = SyntaxTokens.KwMod Then
-            If IsFloating(Selected) Then Selected = SyntaxTokens.KwLongLong
+            If IsFloating(Selected) Then
+                Selected = SyntaxTokens.KwLong
+                If LeftType = SyntaxTokens.KwLongLong Or RightType = SyntaxTokens.KwLongLong Then Selected = SyntaxTokens.KwLongLong
+            End If
         ElseIf Operator <> SyntaxTokens.SymPlus And Operator <> SyntaxTokens.SymMinus And Operator <> SyntaxTokens.SymStar Then
             Exit Function
         End If

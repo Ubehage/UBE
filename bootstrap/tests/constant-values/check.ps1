@@ -172,37 +172,58 @@ $cases = New-Object Collections.Generic.List[object]
 # Explicit public codes are an independent contract oracle, not values read from the implementation.
 $Bool=153;$Byte=154;$Integer=155;$Long=156;$LongLong=157
 $Single=158;$Double=159
-function Literal([string]$Text,[int]$Context,[bool]$Negated,[string]$Value,[int]$Type,[int]$Reason=0){$cases.Add(@{Kind='Literal';Text=$Text;Context=$Context;Negated=$Negated;Value=$Value;Type=$Type;Reason=$Reason})}
+function Literal([string]$Text,[bool]$Negated,[string]$Value,[int]$Type,[int]$Reason=0){$cases.Add(@{Kind='Literal';Text=$Text;Negated=$Negated;Value=$Value;Type=$Type;Reason=$Reason})}
+# The bits of a Double, for a whole number that is too large for a Long and so is a Double.
+function Bits([double]$Number){[BitConverter]::DoubleToInt64Bits($Number).ToString()}
 function Unary([int]$Op,[string]$InputValue,[int]$InputType,[string]$Value,[int]$Type,[int]$Reason=0){$cases.Add(@{Kind='Unary';Op=$Op;Input=$InputValue;InputType=$InputType;Value=$Value;Type=$Type;Reason=$Reason})}
 function Binary([int]$Op,[string]$A,[int]$AT,[string]$B,[int]$BT,[string]$Value,[int]$Type,[int]$Reason=0){$cases.Add(@{Kind='Binary';Op=$Op;A=$A;AT=$AT;B=$B;BT=$BT;Value=$Value;Type=$Type;Reason=$Reason})}
 function Convert-Constant([string]$InputValue,[int]$From,[int]$To,[string]$Value,[int]$Reason=0){$cases.Add(@{Kind='Convert';Input=$InputValue;From=$From;To=$To;Value=$Value;Type=456;Reason=$Reason})}
-Literal '0' 0 $false '0' $Long
-Literal '255' $Byte $false '255' $Byte
-Literal '256' $Byte $false '256' $Integer
-Literal '1' $Byte $true '-1' $Integer
-Literal '32767' $Integer $false '32767' $Integer
-Literal '32768' $Integer $false '32768' $Long
-Literal '32768%' $LongLong $true '-32768' $Integer
-Literal '32768%' $LongLong $false '0' 0 2
-Literal '2147483647' 0 $false '2147483647' $Long
-Literal '2147483648' 0 $false '2147483648' $LongLong
-Literal '2147483648&' $LongLong $true '-2147483648' $Long
-Literal '2147483648&' $LongLong $false '0' 0 2
-Literal '9223372036854775807&&' 0 $false '9223372036854775807' $LongLong
-Literal '9223372036854775808' 0 $true '-9223372036854775808' $LongLong
-Literal '9223372036854775808' 0 $false '0' 0 2
-Literal '9223372036854775809' 0 $true '0' 0 2
-Literal '9999999999999999999999999' 0 $false '0' 0 2
-Literal '000000000000000000000001' $LongLong $false '1' $LongLong
-foreach($text in @('&HFF','&O77','^','1E99999')){Literal $text 0 $false '0' 0 1}
-Literal '1.5' 0 $false '4609434218613702656' $Double
-Literal '1E2' 0 $false '4636737291354636288' $Double
-Literal '1!' 0 $false '1065353216' $Single
-Literal '0!' 0 $true '2147483648' $Single
-Literal '0.0' 0 $true '-9223372036854775808' $Double
-Literal '1' $Single $false '1065353216' $Single
-Literal '1' $Double $false '4607182418800017408' $Double
-Literal '1&' $Double $false '1' $Long
+Literal '0' $false '0' $Integer
+Literal '255' $false '255' $Integer
+Literal '1' $true '-1' $Integer
+Literal '32767' $false '32767' $Integer
+Literal '32767' $true '-32767' $Integer
+Literal '32768' $false '32768' $Long
+Literal '32768' $true '-32768' $Long
+Literal '32768%' $true '-32768' $Integer
+Literal '32768%' $false '0' 0 2
+Literal '2147483647' $false '2147483647' $Long
+Literal '2147483648' $false (Bits 2147483648) $Double
+Literal '2147483648' $true (Bits -2147483648) $Double
+Literal '2147483648&' $true '-2147483648' $Long
+Literal '2147483648&' $false '0' 0 2
+Literal '9223372036854775807&&' $false '9223372036854775807' $LongLong
+Literal '9223372036854775808&&' $true '-9223372036854775808' $LongLong
+Literal '9223372036854775808&&' $false '0' 0 2
+Literal '9223372036854775809&&' $true '0' 0 2
+Literal '9223372036854775808' $false (Bits 9223372036854775808) $Double
+Literal '9999999999999999999999999' $false (Bits 1e25) $Double
+Literal '000000000000000000000001' $false '1' $Integer
+Literal '&HFF' $false '255' $Integer
+Literal '&hffff' $false '-1' $Integer
+Literal '&H0000FFFF' $false '-1' $Integer
+Literal '&H10000' $false '65536' $Long
+Literal '&HFFFFFFFF' $false '-1' $Long
+Literal '&HFFFF&' $false '65535' $Long
+Literal '&HFF%' $false '255' $Integer
+Literal '&H10000%' $false '0' 0 2
+Literal '&H100000000&' $false '0' 0 2
+Literal '&H100000000' $false '4294967296' $LongLong
+Literal '&HFFFFFFFFFFFFFFFF' $false '-1' $LongLong
+Literal '&HFF&&' $false '255' $LongLong
+Literal '&H10000000000000000' $false '0' 0 2
+Literal '&O177777' $false '-1' $Integer
+Literal '&o200000' $false '65536' $Long
+Literal '&H7FFF' $true '-32767' $Integer
+Literal '&H8000' $true '0' 0 2
+Literal '&O8' $false '0' 0 1
+foreach($text in @('^','1E99999')){Literal $text $false '0' 0 1}
+Literal '1.5' $false '4609434218613702656' $Double
+Literal '1E2' $false '4636737291354636288' $Double
+Literal '1!' $false '1065353216' $Single
+Literal '0!' $true '2147483648' $Single
+Literal '0.0' $true '-9223372036854775808' $Double
+Literal '1&' $false '1' $Long
 Unary 17 '2147483648' $Single '0' $Single
 Unary 17 '-9223372036854775808' $Double '0' $Double
 Unary 139 '1065353216' $Single '0' 0 1
@@ -220,7 +241,7 @@ Convert-Constant '4607182418800017408' $Double $Single '1065353216'
 Binary 16 '1069547520' $Single '1073741824' $Single '1080033280' $Single
 Binary 17 '1069547520' $Single '1073741824' $Single '3204448256' $Single
 Binary 26 '1069547520' $Single '1073741824' $Single '1077936128' $Single
-Binary 27 '1069547520' $Single '1073741824' $Single '4604930618986332160' $Double
+Binary 27 '1069547520' $Single '1073741824' $Single '1061158912' $Single
 Binary 27 '1' $Long '2' $Long '4602678819172646912' $Double
 Binary 25 '2' $Long '3' $Long '4620693217682128896' $Double
 Binary 25 '4621256167635550208' $Double '4602678819172646912' $Double '4613937818241073152' $Double
@@ -235,19 +256,19 @@ Binary 27 '1' $Long '0' $Long '0' 0 4
 Binary 27 '0' $Long '0' $Long '0' 0 4
 Binary 16 '2139095039' $Single '2139095039' $Single '0' 0 2
 Unary 17 '2139095040' $Single '0' 0 3
-Binary 28 '3243769856' $Single '1077936128' $Single '-4' $LongLong
-Binary 143 '1095237632' $Single '1084227584' $Single '2' $LongLong
+Binary 28 '3243769856' $Single '1077936128' $Single '-4' $Long
+Binary 143 '1095237632' $Single '1084227584' $Single '2' $Long
 Binary 28 '1065353216' $Single '1056964608' $Single '0' 0 4
-Literal '9' 0 $false '0' 0 3
+Literal '9' $false '0' 0 3
 $cases[$cases.Count-1].Start=-1
-Literal '9' 0 $false '0' 0 3
+Literal '9' $false '0' 0 3
 $cases[$cases.Count-1].Length=2
-Literal '9' 0 $false '0' 0 3
+Literal '9' $false '0' 0 3
 $cases[$cases.Count-1].Length=0
-Literal '9' 0 $false '0' 0 1
+Literal '9' $false '0' 0 1
 $cases[$cases.Count-1].TokenKind=8
 foreach($lower in @(1,-1)){
-    Literal '90' 0 $false '0' 0 3
+    Literal '90' $false '0' 0 3
     $cases[$cases.Count-1].Lower=$lower
     $cases[$cases.Count-1].ExpectedFresh=$false
     $cases[$cases.Count-1].ErrorNumber=9
@@ -258,7 +279,8 @@ Unary 17 '-2147483648' $Long '0' 0 2
 Unary 17 '-32768' $Integer '0' 0 2
 Unary 17 '255' $Byte '-255' $Integer
 Unary 16 '255' $Byte '255' $Integer
-Unary 139 '255' $Byte '-256' $Integer
+Unary 139 '255' $Byte '0' $Byte
+Unary 139 '200' $Byte '55' $Byte
 Unary 139 '-9223372036854775808' $LongLong '9223372036854775807' $LongLong
 Unary 139 '-1' $Bool '0' $Bool
 Unary 139 '0' $Bool '-1' $Bool
@@ -274,7 +296,14 @@ foreach($range in @(@($Integer,'32767','-32768'),@($Long,'2147483647','-21474836
     Binary 135 $lo $t $hi $t '0' $t
     Binary 137 $lo $t $hi $t '-1' $t
 }
-Binary 16 '255' $Byte '255' $Byte '510' $Integer
+Binary 16 '255' $Byte '255' $Byte '0' 0 2
+Binary 16 '200' $Byte '55' $Byte '255' $Byte
+Binary 17 '100' $Byte '200' $Byte '0' 0 2
+Binary 26 '16' $Byte '16' $Byte '0' 0 2
+Binary 16 '1069547520' $Single '1' $Long '4612811918334230528' $Double
+Binary 16 '1069547520' $Single '1' $Integer '1075838976' $Single
+Binary 27 '1069547520' $Single '2' $Integer '1061158912' $Single
+Binary 28 '2' $LongLong '4609434218613702656' $Double '1' $LongLong
 Binary 16 '2147483647' $Long '1' $LongLong '2147483648' $LongLong
 Binary 135 '-1' $Bool '0' $Bool '0' $Bool
 Binary 137 '-1' $Bool '0' $Bool '-1' $Bool
@@ -319,7 +348,7 @@ foreach($case in $cases){
         $globals+=('@'+$prefix+'.token = global [7 x i64] [i64 '+$tokenKind+',i64 '+$start+',i64 '+$length+',i64 1,i64 1,i64 1,i64 '+$bytes.Count+']')+"`r`n"
         if($index -eq 1){$body+=@('  %control = load volatile i64, ptr @test.control','  store i64 %control, ptr @c1.bytes')}
         $neg=0;if($case.Negated){$neg=-1}
-        $args+=@("ptr @$prefix.source","ptr @$prefix.token",('i64 '+$case.Context),"i64 $neg")
+        $args+=@("ptr @$prefix.source","ptr @$prefix.token","i64 $neg")
     } elseif($case.Kind -eq 'Unary'){$args+=@(('i64 '+$case.Op),('i64 '+$case.Input),('i64 '+$case.InputType))
     } elseif($case.Kind -eq 'Binary'){$args+=@(('i64 '+$case.Op),('i64 '+$case.A),('i64 '+$case.AT),('i64 '+$case.B),('i64 '+$case.BT))
     } else {$args+=@(('i64 '+$case.Input),('i64 '+$case.From),('i64 '+$case.To))}

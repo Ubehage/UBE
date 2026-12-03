@@ -445,24 +445,70 @@ Failed:
     S.ErrorNode = S.CurrentNode
 End Function
 
+' Works out the object whose member is called and checks that it is one. Returns 0 on failure.
+Private Function CallReceiver(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef L() As AggregateLayout.StorageFact, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef Pins() As Long, ByRef Escapes() As NativeEscapes.EscapeFact, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByVal Symbol As Long, ByRef Terminated As Boolean) As Long
+    Dim Callee As Long
+    Dim ReceiverValue As Long
+    On Error GoTo Failed
+    ' The object of an assignment to a property is kept by the name written there.
+    Callee = Node
+    If N(Node - 1).Kind = SourceParser.AssignmentNode Then
+        Callee = N(Node - 1).FirstChild
+        If N(Callee - 1).Kind = SourceParser.CallNode Then Callee = N(Callee - 1).FirstChild
+    End If
+    ReceiverValue = NativeObjects.CaptureReceiver(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Callee, Terminated)
+    If ReceiverValue = 0 Or Terminated Then Exit Function
+    If NativeObjects.PayloadAddress(S, B, Token, Catalog, Seen, Nexts, ReceiverValue, A(Symbol - 1).ScopeSymbol) = 0 Then Exit Function
+    CallReceiver = ReceiverValue
+    Exit Function
+Failed:
+    S.Text.Failed = True
+    S.Text.Failure = 1
+    S.Text.ErrorNumber = Err.Number
+    S.ErrorNode = S.CurrentNode
+End Function
+
+' Works out each argument written at the call that was not prepared earlier, as the kind of its parameter.
+Private Function EmitGivenArguments(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef L() As AggregateLayout.StorageFact, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef Pins() As Long, ByRef Escapes() As NativeEscapes.EscapeFact, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByVal Symbol As Long, ByRef Terminated As Boolean, ByRef Values() As Long) As Boolean
+    Dim Parameter As Long
+    Dim Argument As Long
+    Dim Index As Long
+    Dim Value As Long
+    Dim Place As Long
+    On Error GoTo Failed
+    Argument = ExpressionBinder.FirstArgument(N, Node)
+    Parameter = A(Symbol - 1).FirstParameter
+    Do
+        Place = ExpressionBinder.CallPlace(N, A, Parameter, Argument)
+        If Place = 0 Then Exit Do
+        If Place = ExpressionBinder.GivenPlace And Values(Index) = 0 Then
+            Value = EmitConvertedExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Argument, E(Argument - 1).ConvertedType, Terminated)
+            If Value = 0 Or Terminated Then Exit Function
+            Values(Index) = Value
+        End If
+        Index = Index + 1
+        ExpressionBinder.NextCallPlace N, A, Place, Parameter, Argument
+    Loop
+    EmitGivenArguments = True
+    Exit Function
+Failed:
+    S.Text.Failed = True
+    S.Text.Failure = 1
+    S.Text.ErrorNumber = Err.Number
+    S.ErrorNode = S.CurrentNode
+End Function
+
 ' Publishes prepared arguments and guards fresh status after releasing caller-owned values.
 ' Node is a call, a name or member read by calling a Function or Property Get, or an assignment to a property.
 Private Function EmitCall(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef L() As AggregateLayout.StorageFact, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef Pins() As Long, ByRef Escapes() As NativeEscapes.EscapeFact, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByRef Terminated As Boolean) As Long
     Dim Values() As Long
     Dim Owners() As Long
-    Dim Parameter As Long
     Dim Symbol As Long
-    Dim Callee As Long
-    Dim Argument As Long
     Dim Count As Long
-    Dim Index As Long
-    Dim Value As Long
     Dim Pair As Long
     Dim Result As Long
     Dim Role As Long
     Dim ReceiverValue As Long
-    Dim ReceiverAddress As Long
-    Dim Place As Long
     Dim Slots() As Long
     Dim TextCount As Long
     Dim TextStatus As Long
@@ -470,16 +516,8 @@ Private Function EmitCall(ByRef N() As SourceParser.SyntaxNode, ByRef A() As Dec
     Symbol = E(Node - 1).SymbolIndex
     Role = E(Node - 1).TrustedRole
     If DeclarationBinder.IsInstanceMember(A, Symbol) Then
-        ' The object of an assignment to a property is kept by the name written there.
-        Callee = Node
-        If N(Node - 1).Kind = SourceParser.AssignmentNode Then
-            Callee = N(Node - 1).FirstChild
-            If N(Callee - 1).Kind = SourceParser.CallNode Then Callee = N(Callee - 1).FirstChild
-        End If
-        ReceiverValue = NativeObjects.CaptureReceiver(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Callee, Terminated)
+        ReceiverValue = CallReceiver(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Node, Symbol, Terminated)
         If ReceiverValue = 0 Or Terminated Then Exit Function
-        ReceiverAddress = NativeObjects.PayloadAddress(S, B, Token, Catalog, Seen, Nexts, ReceiverValue, A(Symbol - 1).ScopeSymbol)
-        If ReceiverAddress = 0 Then Exit Function
     End If
     If TryPrepareArguments(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Node, Terminated, Values, Owners, Count) = False Then Exit Function
     If N(Node - 1).Kind = SourceParser.ThreadStartNode Then
@@ -499,19 +537,7 @@ Private Function EmitCall(ByRef N() As SourceParser.SyntaxNode, ByRef A() As Dec
     If Symbol < 1 Then InvalidRequest S: Exit Function
     If Not NativeEmission.Safepoint(S, B, Token, Catalog) Then Exit Function
     If NativeStorage.EnsureModule(S, B, Token, Catalog, A(Symbol - 1).ModuleIndex) = False Then Exit Function
-    Argument = ExpressionBinder.FirstArgument(N, Node)
-    Parameter = A(Symbol - 1).FirstParameter
-    Do
-        Place = ExpressionBinder.CallPlace(N, A, Parameter, Argument)
-        If Place = 0 Then Exit Do
-        If Place = ExpressionBinder.GivenPlace And Values(Index) = 0 Then
-            Value = EmitConvertedExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Argument, E(Argument - 1).ConvertedType, Terminated)
-            If Value = 0 Or Terminated Then Exit Function
-            Values(Index) = Value
-        End If
-        Index = Index + 1
-        ExpressionBinder.NextCallPlace N, A, Place, Parameter, Argument
-    Loop
+    If Not EmitGivenArguments(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Node, Symbol, Terminated, Values) Then Exit Function
     If DeclarationBinder.IsLibraryProcedure(N, A, Symbol) Then
         If Not PassLibraryText(N, A, E, S, B, Token, Catalog, Seen, Nexts, Node, Symbol, Values, Slots, TextCount) Then Exit Function
     End If

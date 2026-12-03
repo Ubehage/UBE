@@ -177,12 +177,12 @@ where they disagree with this section.
 - [ ] **VB6 values**: `Date` as a day count, `Currency`, `Variant` in full,
   fixed-length `String`, default properties, late binding on `Object`, VB6's
   implicit conversions and arithmetic result types. Also: the type of a
-  whole-number literal without a character (`Integer` in VB6 when it fits,
-  `Long` in the compiler today), declarations without a type (`Dim x` is a
+  whole-number literal without a character (done, fourth step below),
+  declarations without a type (`Dim x` is a
   `Variant`), the `@` type character, type characters on the members of a
   `Type` declaration, and whether VB6 accepts `Name` and similar statement
   words as ordinary names. Found on 2026-12-01: a hexadecimal literal
-  (`&HFF`) is refused (0/8/20) and `UBound` is not known (0/2/10). Moved here
+  (`&HFF`) was refused (0/8/20; done, fourth step below) and `UBound` is not known (0/2/10). Moved here
   from the statements item on 2026-12-01: `ParamArray` (8/3/50), `Optional`
   on a `Variant` (0/8/90) and `IsMissing`. Found on the same day: a literal or
   an expression passed to a `ByRef` parameter is refused unless it is written
@@ -231,7 +231,22 @@ where they disagree with this section.
   with the same code), which needs a faster reader; each conversion function
   takes its value in a `Variant`, where the compiler could convert in place
   when it knows the kind of the argument; `CCur`, `CDate`, `CDec`, `CVErr` and
-  `Null` in these functions wait for their values. Found with the numbered-file statements on
+  `Null` in these functions wait for their values.
+  Done on 2026-12-03 as the fourth step: a number written in a program and
+  the result of an operator on two numbers have the kind VB6 gives them, and
+  `&H` and `&O` numbers are read
+  ([tests/number-kinds/README.md](tests/number-kinds/README.md)). Found with
+  it, and still open: a `Boolean` in arithmetic (`True + 1`, `-Flag`,
+  `Flag And 5`; 0/8/14) and a text in arithmetic (`"5" + 5`; 0/8/14) are
+  refused; `Xor`, `Eqv` and `Imp` exist only in `#If` (8/2/3 elsewhere);
+  `And` and `Or` on a value with a fraction are refused (VB6 makes it a
+  `Long`); `&17`, an octal number without `O`, is not read (8/3/11); two
+  numbers written in the program whose result cannot be (`30000 + 30000`,
+  `1 / 0`) are refused when the program is built (0/11/25), where VB6 raises
+  error 6 or 11 when the statement runs; and `Long` arithmetic takes three
+  more values than `LongLong` arithmetic in an unoptimized build (the operands
+  are cut to 32 bits and the result widened again), which brought five
+  procedures of the compiler over the frame limit named below. Found with the numbered-file statements on
   2026-12-02: `Get` and `Put` do not
   take an array or a `Type` value; a `Variant` variable in `Input #` and
   `Get` is read as the kind of value it holds; `FreeFile(1)` is refused

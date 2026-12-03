@@ -234,7 +234,7 @@ Private Function EmitLibraryRecords(ByRef Symbols() As DeclarationBinder.BoundSy
                         If Size = 8 Then
                             Written = LLVMFormat.TryLine(State, Buffer, Token, Catalog, LLVMTemplates.LibraryFieldOutWide, Parameter, Cell, Place, 0)
                         Else
-                            Written = LLVMFormat.TryLine(State, Buffer, Token, Catalog, LLVMTemplates.LibraryFieldOut, Parameter, Cell, Size * 8, Place)
+                            Written = LLVMFormat.TryLine(State, Buffer, Token, Catalog, LLVMTemplates.LibraryFieldOut, Parameter, Cell, Size * 8&&, Place)
                         End If
                     ElseIf Size = 8 Then
                         Written = LLVMFormat.TryLine(State, Buffer, Token, Catalog, LLVMTemplates.LibraryFieldBackWide, Parameter, Cell, Place, 0)
@@ -242,7 +242,7 @@ Private Function EmitLibraryRecords(ByRef Symbols() As DeclarationBinder.BoundSy
                         ' A Byte has no sign, and the bits of a Single are kept with nothing above them.
                         Template = LLVMTemplates.LibraryFieldBackSigned
                         If TypeCode = SyntaxTokens.KwByte Or TypeCode = SyntaxTokens.KwSingle Then Template = LLVMTemplates.LibraryFieldBackUnsigned
-                        Written = LLVMFormat.TryLine(State, Buffer, Token, Catalog, Template, Parameter, Cell, Size * 8, Place)
+                        Written = LLVMFormat.TryLine(State, Buffer, Token, Catalog, Template, Parameter, Cell, Size * 8&&, Place)
                     End If
                     If Not Written Then Exit Function
                     Filled = Place + Size

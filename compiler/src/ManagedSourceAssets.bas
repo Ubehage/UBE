@@ -16,11 +16,11 @@ Private Function ExpectedLength(ByVal Index As Long) As Long
     If Index = 8 Then ExpectedLength = 5984
     If Index = 9 Then ExpectedLength = 1499
     If Index = 10 Then ExpectedLength = 4241
-    If Index = 11 Then ExpectedLength = 29156
+    If Index = 11 Then ExpectedLength = 30034
     If Index = 12 Then ExpectedLength = 7639
     If Index = 13 Then ExpectedLength = 10135
     If Index = 14 Then ExpectedLength = 16295
-    If Index = 15 Then ExpectedLength = 23145
+    If Index = 15 Then ExpectedLength = 23167
     If Index = 16 Then ExpectedLength = 5754
     If Index = 17 Then ExpectedLength = 618
     If Index = 18 Then ExpectedLength = 524
@@ -40,11 +40,11 @@ Private Function ExpectedLow(ByVal Index As Long) As Long
     If Index = 8 Then ExpectedLow = 38079
     If Index = 9 Then ExpectedLow = 5082
     If Index = 10 Then ExpectedLow = 14311
-    If Index = 11 Then ExpectedLow = 65167
+    If Index = 11 Then ExpectedLow = 10018
     If Index = 12 Then ExpectedLow = 24633
     If Index = 13 Then ExpectedLow = 47673
     If Index = 14 Then ExpectedLow = 14250
-    If Index = 15 Then ExpectedLow = 37867
+    If Index = 15 Then ExpectedLow = 39276
     If Index = 16 Then ExpectedLow = 54830
     If Index = 17 Then ExpectedLow = 56415
     If Index = 18 Then ExpectedLow = 43687
@@ -64,11 +64,11 @@ Private Function ExpectedHigh(ByVal Index As Long) As Long
     If Index = 8 Then ExpectedHigh = 15356
     If Index = 9 Then ExpectedHigh = 26197
     If Index = 10 Then ExpectedHigh = 46982
-    If Index = 11 Then ExpectedHigh = 50439
+    If Index = 11 Then ExpectedHigh = 41498
     If Index = 12 Then ExpectedHigh = 26241
     If Index = 13 Then ExpectedHigh = 45783
     If Index = 14 Then ExpectedHigh = 60233
-    If Index = 15 Then ExpectedHigh = 4422
+    If Index = 15 Then ExpectedHigh = 45507
     If Index = 16 Then ExpectedHigh = 29269
     If Index = 17 Then ExpectedHigh = 41680
     If Index = 18 Then ExpectedHigh = 20403

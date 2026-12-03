@@ -28,7 +28,7 @@ Started 2026-11-30. The language is defined by `../lang-doc/UBE-language.md`
 (Visual Basic 6 plus the owner's additions). The ordered work list is the
 section "Align the compiler with the language definition" in `Roadmap.md`.
 
-**Current item: VB6 values.** Three steps are done; the fourth is not started.
+**Current item: VB6 values.** Four steps are done; the fifth is not started.
 
 Scope, from `Roadmap.md`: `Date` as a day count, `Currency`, `Variant` in
 full, fixed-length `String`, default properties, late binding on `Object`,
@@ -46,21 +46,45 @@ alone:
    new UBECore module `Conversion`; a program reaches a public function of
    UBECore by its plain name, and a name with a type character (`Hex$`) is
    the same function.
-4. **Next: the type of a whole-number literal and a hexadecimal literal.**
-   A whole number written without a type character is a `Long` in the
-   compiler and an `Integer` in VB6 when it fits (`Hex(-1)` shows it:
-   `FFFFFFFF` here, `FFFF` in VB6), and `&HFF` is refused (0/8/20). Probe VB6
-   first for the kinds of literals and of the results of arithmetic on them
-   (`Integer` + `Integer` that overflows is error 6 in VB6). Expect many
-   test fixtures to change; make a first full gate run early.
-5. After that, in an order still to be settled: `UBound` and `LBound`,
+4. The kind of a number written in a program and of the result of an
+   operator, and `&H` and `&O` numbers. Done 2026-12-03; record
+   `tests/number-kinds/README.md`.
+5. **Next: what the fourth step left of VB6's arithmetic.** A `Boolean` in
+   arithmetic (`True + 1` is an `Integer` in VB6), a text in arithmetic
+   (`"5" + 5` is a `Double`), `Xor`, `Eqv` and `Imp` outside `#If`, `And` and
+   `Or` on a value with a fraction, and `&17`. The VB6 results for all of
+   them are already in the probe of the fourth step: the rows it left out of
+   `tests/number-kinds/check.ps1` are listed in that folder's README, and the
+   probe has to be run again to get them (it was not kept). Whether two
+   numbers written in the program whose result cannot be should stop the
+   build or raise the error when the statement runs, as VB6 does, is to be
+   settled in this step too.
+6. After that, in an order still to be settled: `UBound` and `LBound`,
    `Currency`, `Date`, `Variant` in full (with `Null`), fixed-length
    `String`, default properties and late binding. The functions that measure
    and cut text (`Len`, `Mid`, `Left`, `Right`, `Chr`, `Asc`, `InStr`) belong
    to "VB6 strings", because what they count depends on how a `String` is
    stored (decided 2026-12-03).
 
-What the three steps taught:
+What the fourth step taught:
+- The seed keeps the old rule (a number without a type character takes the
+  kind of its destination, `Long` otherwise). The compiler's own source and
+  UBECore are built by both, so where the kind matters write the type
+  character (`8&&`, `-2147483648&&`) or start the expression from the wider
+  value (`Carry + A(I) + B(I)` with a `Long` first).
+- To find what a change of a rule does to the compiler's own source, let a
+  compiler with a temporary report list every place where the old and the
+  new rule differ, and read the list by category before changing the rule.
+- An unoptimized procedure got about 6% more values, and five procedures
+  went over the frame limit (`undefined symbol: __chkstk`). The linker names
+  them only as `ube.proc.<number>`. To find the name: write the IR of the
+  same project with `--emit-llvm`, read the parameter list and the constants
+  of that `define`, and count the procedures of the module in file order
+  (the numbers follow it). Read the whole list of the linker, not its tail.
+- A gate's failure in the overview of `run-gates.ps1` is cut short; run the
+  gate alone to see the message.
+
+What the first three steps taught:
 - A gate that compares the text of a number must take the decimal sign from
   the machine (`[Globalization.CultureInfo]::CurrentCulture`). A fixture
   that needs a text with a fraction makes it from a number (`Value = 2.5`),
@@ -155,8 +179,10 @@ Things the previous items taught, needed for this one:
   own uses of it, then removing it from the compiler and the seed.
 - No procedure may grow so large that its frame needs a stack probe:
   unoptimized builds then fail to link with `undefined symbol: __chkstk`.
-  `ExpressionBinder.BindExpression`, `ExpressionBinder.LookupName` and
-  `NativeExpressions.EmitCall` are close to that limit; put new work in a procedure of its own. The ordinary
+  `ExpressionBinder.BindExpression`, `ExpressionBinder.LookupName`,
+  `ExpressionBinder.BindBinary`, `ExpressionBinder.ResolveMemberValue`,
+  `NativeControl.TryEmitAssignment` and `NativeExpressions.EmitCall` have
+  been close to that limit and were split on 2026-12-03; put new work in a procedure of its own. The ordinary
   build is optimized and does not notice. Check with
   `compiler/tests/emission-cancellation/check.ps1`, which builds the
   compiler's source unoptimized, before the long run over every gate. Run

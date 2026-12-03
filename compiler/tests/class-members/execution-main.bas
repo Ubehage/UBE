@@ -16,12 +16,12 @@ Private Function Fields() As Boolean
     If First.BooleanValue Or First.SingleValue <> 0 Or First.DoubleValue <> 0 Then Exit Function
     First.ByteValue = 255
     First.IntegerValue = -32768
-    First.WideValue = 9223372036854775807
+    First.WideValue = 9223372036854775807&&
     First.BooleanValue = True
     First.SingleValue = 1.5
     First.DoubleValue = -2.25
     If First.ByteValue <> 255 Or First.IntegerValue <> -32768 Then Exit Function
-    If First.WideValue <> 9223372036854775807 Or Not First.BooleanValue Then Exit Function
+    If First.WideValue <> 9223372036854775807&& Or Not First.BooleanValue Then Exit Function
     If First.SingleValue <> 1.5 Or First.DoubleValue <> -2.25 Then Exit Function
     If Second.ByteValue <> 0 Or Second.IntegerValue <> 0 Or Second.WideValue <> 0 Then Exit Function
     If Second.BooleanValue Or Second.SingleValue <> 0 Or Second.DoubleValue <> 0 Then Exit Function

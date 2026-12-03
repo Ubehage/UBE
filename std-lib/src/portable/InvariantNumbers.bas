@@ -465,6 +465,20 @@ Private Function RadixHalves(ByRef Bytes() As Byte, ByVal First As Long, ByVal L
     RadixHalves = True
 End Function
 
+' Reads the pattern of bits of a whole number written with &H and hexadecimal digits, or with &O
+' or & alone and octal digits, and gives its upper and lower 32 bits. The text holds nothing else:
+' no sign, no white space and no type character. A text that is not such a number is error 13 and
+' a pattern of more than 64 bits error 6.
+Public Function TryParsePattern(ByRef Bytes() As Byte, ByVal Offset As Long, ByVal Count As Long, ByRef High As LongLong, ByRef Low As LongLong) As Boolean
+    On Error GoTo Failed
+    If Count < 2 Then TryParsePattern = RecordError(ErrorNumbers.TypeMismatch): Exit Function
+    If Bytes(Offset) <> CharacterCodes.Ampersand Then TryParsePattern = RecordError(ErrorNumbers.TypeMismatch): Exit Function
+    TryParsePattern = RadixHalves(Bytes, Offset, Offset + Count, High, Low)
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' The number that such a pattern of bits stands for in a variable whose largest value is Maximum.
 ' As in Visual Basic the pattern is signed: one of at most 16 bits is an Integer when the variable
 ' is an Integer (&HFFFF is -1 there and 65535 elsewhere), one of at most 32 bits is a Long

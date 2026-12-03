@@ -352,6 +352,42 @@ Failed:
     S.ErrorNode = S.CurrentNode
 End Function
 
+' Assigns an array or a record: every cell of the source is read before the first one is stored.
+' A Variant on the right holds the record. Returns False when nothing more may be emitted.
+Private Function AssignAggregate(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef L() As AggregateLayout.StorageFact, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef Pins() As Long, ByRef Escapes() As NativeEscapes.EscapeFact, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Target As Long, ByVal ValueNode As Long, ByVal Address As Long, ByRef Terminated As Boolean) As Boolean
+    Dim SourceAddress As Long
+    Dim Value As Long
+    Dim Test As Long
+    Dim Values() As Long
+    On Error GoTo Failed
+    If E(ValueNode - 1).TypeCode = SyntaxTokens.KwVariant And E(ValueNode - 1).ArrayRank = 0 Then
+        Value = NativeExpressions.EmitExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, ValueNode, Terminated)
+        If Value = 0 Or Terminated Then Exit Function
+        SourceAddress = NativeStorage.VariantRecordAddress(A, L, S, B, Token, Catalog, Seen, Nexts, Value, E(Target - 1).TypeSymbol)
+    Else
+        SourceAddress = NativeStorage.EmitAddress(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, ValueNode, Terminated)
+    End If
+    If S.Text.Failed Then Exit Function
+    If Terminated = False Then
+        If E(Target - 1).ArrayRank = 1 Then
+            Test = NativeEmission.NewValue(S)
+            If Not NativeStorage.CopyArray(A, L, S, B, Token, Catalog, Test, Address, SourceAddress, L(Target - 1).ElementCells, L(Target - 1).ManagedReferences, E(Target - 1).TypeCode, E(Target - 1).TypeSymbol) Then Exit Function
+            If NativeEmission.GuardStatus(S, B, Token, Catalog, Seen, Nexts, Test) = False Then Exit Function
+        Else
+            If NativeStorage.SnapshotCells(S, B, Token, Catalog, SourceAddress, L(Target - 1).StorageCells, Values) = False Then Exit Function
+            If Not NativeStorage.StoreTypedCells(A, L, E(Target - 1).TypeCode, E(Target - 1).TypeSymbol, L(Target - 1).ManagedReferences, S, B, Token, Catalog, Address, Values) Then Exit Function
+        End If
+        If NativeStorage.ReleaseNodePins(N, E, Pins, S, B, Token, Catalog, ValueNode) = False Then Exit Function
+    End If
+    AssignAggregate = True
+    Exit Function
+Failed:
+    S.Text.Failed = True
+    S.Text.Failure = 1
+    S.Text.ErrorNumber = Err.Number
+    S.ErrorNode = S.CurrentNode
+End Function
+
 ' A declaration statement gives its variable neutral storage. An assignment publishes only after all
 ' source evaluation, conversion and aggregate snapshots succeed.
 Private Function TryEmitAssignment(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef L() As AggregateLayout.StorageFact, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef Pins() As Long, ByRef Escapes() As NativeEscapes.EscapeFact, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByRef Terminated As Boolean) As Boolean
@@ -360,10 +396,7 @@ Private Function TryEmitAssignment(ByRef N() As SourceParser.SyntaxNode, ByRef A
     Dim Symbol As Long
     Dim ValueNode As Long
     Dim Address As Long
-    Dim SourceAddress As Long
     Dim Value As Long
-    Dim Test As Long
-    Dim Values() As Long
     Dim DeferredAddress As Boolean
     On Error GoTo Failed
     Kind = N(Node - 1).Kind
@@ -393,25 +426,7 @@ Private Function TryEmitAssignment(ByRef N() As SourceParser.SyntaxNode, ByRef A
     End If
     If Terminated = False Then
         If E(Target - 1).ArrayRank <> 0 Or ManagedLayouts.IsRecordValue(E(Target - 1).TypeCode, E(Target - 1).TypeSymbol) Then
-            If E(ValueNode - 1).TypeCode = SyntaxTokens.KwVariant And E(ValueNode - 1).ArrayRank = 0 Then
-                Value = NativeExpressions.EmitExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, ValueNode, Terminated)
-                If Value = 0 Or Terminated Then Exit Function
-                SourceAddress = NativeStorage.VariantRecordAddress(A, L, S, B, Token, Catalog, Seen, Nexts, Value, E(Target - 1).TypeSymbol)
-            Else
-                SourceAddress = NativeStorage.EmitAddress(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, ValueNode, Terminated)
-            End If
-            If S.Text.Failed Then Exit Function
-            If Terminated = False Then
-                If E(Target - 1).ArrayRank = 1 Then
-                    Test = NativeEmission.NewValue(S)
-                    If Not NativeStorage.CopyArray(A, L, S, B, Token, Catalog, Test, Address, SourceAddress, L(Target - 1).ElementCells, L(Target - 1).ManagedReferences, E(Target - 1).TypeCode, E(Target - 1).TypeSymbol) Then Exit Function
-                    If NativeEmission.GuardStatus(S, B, Token, Catalog, Seen, Nexts, Test) = False Then Exit Function
-                Else
-                    If NativeStorage.SnapshotCells(S, B, Token, Catalog, SourceAddress, L(Target - 1).StorageCells, Values) = False Then Exit Function
-                    If Not NativeStorage.StoreTypedCells(A, L, E(Target - 1).TypeCode, E(Target - 1).TypeSymbol, L(Target - 1).ManagedReferences, S, B, Token, Catalog, Address, Values) Then Exit Function
-                End If
-                If NativeStorage.ReleaseNodePins(N, E, Pins, S, B, Token, Catalog, ValueNode) = False Then Exit Function
-            End If
+            If Not AssignAggregate(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Target, ValueNode, Address, Terminated) Then Exit Function
         Else
             Value = NativeExpressions.EmitConvertedExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, ValueNode, E(Target - 1).TypeCode, Terminated)
             If S.Text.Failed Then Exit Function

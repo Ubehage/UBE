@@ -99,7 +99,9 @@ Private Function CheckByte(ByVal Seed As Long) As Long
     Dim I As Integer
     Dim L As Long: L = 77
     Dim Target As Byte: Target = 19
-    I = A * B
+    ' Two Bytes are multiplied as a Byte, as in VB6; a Byte with an Integer gives an Integer.
+    I = A
+    I = I * B
     If I <> 510 Then CheckByte = 1: Exit Function
     I = A \ B
     If I <> 127 Then CheckByte = 2: Exit Function

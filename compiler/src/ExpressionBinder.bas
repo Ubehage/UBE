@@ -508,14 +508,37 @@ Failed:
     Err.Raise Err.Number
 End Sub
 
+' Finds the one Public or Friend member with this name among the standard modules of the project.
+' Returns 0 when there is none, -1 when two modules have one, and -2 when the binding is cancelled.
+Private Function FindInModules(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef C As ProjectSyntax.ProjectCounts, ByRef A() As DeclarationBinder.BoundSymbol, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef Lookup As DeclarationBinder.BindingState, ByVal Token As Long, ByVal LookupDomain As Long, ByVal Assignment As Boolean) As Long
+    Dim Selected As Long
+    Dim Candidate As Long
+    Dim Index As Long
+    On Error GoTo Failed
+    Do While Index < C.ModuleCount
+        If Not DeclarationBinder.ContinueBinding(Lookup) Then FindInModules = -2: Exit Function
+        Candidate = 0
+        If A(U(Index) - 1).Kind = SourceParser.ModuleNode Then Candidate = FindMember(B, T, C.TokenCount, A, H, L, Lookup, U(Index), Token, LookupDomain, Assignment)
+        If Candidate <> 0 Then
+            If A(Candidate - 1).Visibility = SyntaxTokens.KwPublic Or A(Candidate - 1).Visibility = SyntaxTokens.KwFriend Then
+                If Selected <> 0 Then FindInModules = -1: Exit Function
+                Selected = Candidate
+            End If
+        End If
+        Index = Index + 1
+    Loop
+    FindInModules = Selected
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' Selects one lexical namespace level; ambiguity and wrong kinds never trigger fallback.
 Private Function LookupName(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef P() As Byte, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long, ByVal Assignment As Boolean) As Boolean
     Dim Scope As Long
     Dim ModuleIndex As Long
     Dim Token As Long
     Dim Selected As Long
-    Dim Candidate As Long
-    Dim Index As Long
     Dim Parent As Long
     Dim Callable As Boolean
     On Error GoTo Failed
@@ -551,18 +574,9 @@ Private Function LookupName(ByRef B() As Byte, ByRef T() As SourceScanner.Source
     End If
     Selected = FindMember(B, T, C.TokenCount, A, H, L, S.Lookup, U(ModuleIndex), Token, M(ModuleIndex).LookupDomain, Assignment)
     If Selected <> 0 Then GoTo Found
-    Do While Index < C.ModuleCount
-        If Not DeclarationBinder.ContinueBinding(S.Lookup) Then LookupName = Reject(N, M, A, F, D, SourceScanner.Cancelled, 0, Node): Exit Function
-        Candidate = 0
-        If A(U(Index) - 1).Kind = SourceParser.ModuleNode Then Candidate = FindMember(B, T, C.TokenCount, A, H, L, S.Lookup, U(Index), Token, M(ModuleIndex).LookupDomain, Assignment)
-        If Candidate <> 0 Then
-            If A(Candidate - 1).Visibility = SyntaxTokens.KwPublic Or A(Candidate - 1).Visibility = SyntaxTokens.KwFriend Then
-                If Selected <> 0 Then LookupName = Reject(N, M, A, F, D, DeclarationBinder.AmbiguousName, AmbiguousReference, Node): Exit Function
-                Selected = Candidate
-            End If
-        End If
-        Index = Index + 1
-    Loop
+    Selected = FindInModules(B, T, C, A, H, L, U, S.Lookup, Token, M(ModuleIndex).LookupDomain, Assignment)
+    If Selected = -1 Then LookupName = Reject(N, M, A, F, D, DeclarationBinder.AmbiguousName, AmbiguousReference, Node): Exit Function
+    If Selected = -2 Then LookupName = Reject(N, M, A, F, D, SourceScanner.Cancelled, 0, Node): Exit Function
     If Selected <> 0 Then GoTo Found
     Selected = DeclarationBinder.FindSymbol(B, T, C.TokenCount, A, H, L, S.Lookup, 0, DeclarationBinder.ModuleRegion, Token, M(ModuleIndex).LookupDomain)
     If Selected <> 0 Then GoTo Found
@@ -653,15 +667,48 @@ Failed:
     Err.Raise Err.Number
 End Function
 
-' Selects a checked member after its receiver has been bound.
-Private Function ResolveMemberValue(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long, ByVal Receiver As Long, ByVal Assignment As Boolean) As Boolean
+' Finds the member named after the point in what stands before it: a package, a module, an Enum, a
+' record or an object. Selected is 0 when there is no such member; Field tells that the member
+' belongs to a record or an object. Returns False when what stands before the point has no members.
+Private Function SelectMember(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long, ByVal Receiver As Long, ByVal Assignment As Boolean, ByRef Selected As Long, ByRef Field As Boolean) As Boolean
     Dim Symbol As Long
-    Dim Selected As Long
-    Dim Role As Long
     Dim Scope As Long
-    Dim Field As Boolean
     On Error GoTo Failed
     Symbol = F(Receiver - 1).SymbolIndex
+    If F(Receiver - 1).AccessKind = 5 Then
+        Selected = DeclarationBinder.FindSymbol(B, T, C.TokenCount, A, H, L, S.Lookup, 0, DeclarationBinder.ModuleRegion, N(Node - 1).NameToken, 2)
+    ElseIf F(Receiver - 1).AccessKind = 3 Then
+        Selected = DeclarationBinder.FindSymbol(B, T, C.TokenCount, A, H, L, S.Lookup, 0, DeclarationBinder.ModuleRegion, N(Node - 1).NameToken, M(ModuleOf(A, F, Node)).LookupDomain)
+    ElseIf F(Receiver - 1).TypeSymbol <> 0 Then
+        If Symbol <> 0 Then
+            If A(Symbol - 1).Kind = SourceParser.TypeNode Or A(Symbol - 1).Kind = SourceParser.ClassNode Then SelectMember = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, InvalidMemberReceiver, Node): Exit Function
+        End If
+        Field = True
+        Selected = FindMember(B, T, C.TokenCount, A, H, L, S.Lookup, F(Receiver - 1).TypeSymbol, N(Node - 1).NameToken, M(A(F(Receiver - 1).TypeSymbol - 1).ModuleIndex).LookupDomain, Assignment)
+    ElseIf Symbol <> 0 Then
+        If A(Symbol - 1).Kind <> SourceParser.ModuleNode And A(Symbol - 1).Kind <> SourceParser.EnumNode Then SelectMember = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, InvalidMemberReceiver, Node): Exit Function
+        ' The members of an Enum are constants of the Enum's module.
+        Scope = Symbol
+        If A(Symbol - 1).Kind = SourceParser.EnumNode Then Scope = A(Symbol - 1).ScopeSymbol
+        Selected = FindMember(B, T, C.TokenCount, A, H, L, S.Lookup, Scope, N(Node - 1).NameToken, M(A(Symbol - 1).ModuleIndex).LookupDomain, Assignment)
+        If Selected <> 0 And Scope <> Symbol Then
+            If Not IsEnumMember(N, A, Selected, Symbol) Then Selected = 0
+        End If
+    Else
+        SelectMember = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, InvalidMemberReceiver, Node): Exit Function
+    End If
+    SelectMember = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Selects a checked member after its receiver has been bound.
+Private Function ResolveMemberValue(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long, ByVal Receiver As Long, ByVal Assignment As Boolean) As Boolean
+    Dim Selected As Long
+    Dim Role As Long
+    Dim Field As Boolean
+    On Error GoTo Failed
     If F(Receiver - 1).ArrayRank <> 0 Then ResolveMemberValue = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, InvalidMemberReceiver, Node): Exit Function
     If F(Receiver - 1).TrustedRole = 1 Then
         Role = SupportName(B, T, N(Node - 1).NameToken, C.TokenCount)
@@ -671,28 +718,7 @@ Private Function ResolveMemberValue(ByRef B() As Byte, ByRef T() As SourceScanne
         F(Node - 1).Writable = False
         If Role = 4 Then F(Node - 1).TypeCode = SyntaxTokens.KwLong
     Else
-        If F(Receiver - 1).AccessKind = 5 Then
-            Selected = DeclarationBinder.FindSymbol(B, T, C.TokenCount, A, H, L, S.Lookup, 0, DeclarationBinder.ModuleRegion, N(Node - 1).NameToken, 2)
-        ElseIf F(Receiver - 1).AccessKind = 3 Then
-            Selected = DeclarationBinder.FindSymbol(B, T, C.TokenCount, A, H, L, S.Lookup, 0, DeclarationBinder.ModuleRegion, N(Node - 1).NameToken, M(ModuleOf(A, F, Node)).LookupDomain)
-        ElseIf F(Receiver - 1).TypeSymbol <> 0 Then
-            If Symbol <> 0 Then
-                If A(Symbol - 1).Kind = SourceParser.TypeNode Or A(Symbol - 1).Kind = SourceParser.ClassNode Then ResolveMemberValue = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, InvalidMemberReceiver, Node): Exit Function
-            End If
-            Field = True
-            Selected = FindMember(B, T, C.TokenCount, A, H, L, S.Lookup, F(Receiver - 1).TypeSymbol, N(Node - 1).NameToken, M(A(F(Receiver - 1).TypeSymbol - 1).ModuleIndex).LookupDomain, Assignment)
-        ElseIf Symbol <> 0 Then
-            If A(Symbol - 1).Kind <> SourceParser.ModuleNode And A(Symbol - 1).Kind <> SourceParser.EnumNode Then ResolveMemberValue = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, InvalidMemberReceiver, Node): Exit Function
-            ' The members of an Enum are constants of the Enum's module.
-            Scope = Symbol
-            If A(Symbol - 1).Kind = SourceParser.EnumNode Then Scope = A(Symbol - 1).ScopeSymbol
-            Selected = FindMember(B, T, C.TokenCount, A, H, L, S.Lookup, Scope, N(Node - 1).NameToken, M(A(Symbol - 1).ModuleIndex).LookupDomain, Assignment)
-            If Selected <> 0 And Scope <> Symbol Then
-                If Not IsEnumMember(N, A, Selected, Symbol) Then Selected = 0
-            End If
-        Else
-            ResolveMemberValue = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, InvalidMemberReceiver, Node): Exit Function
-        End If
+        If Not SelectMember(B, T, N, M, C, A, F, H, L, S, D, Node, Receiver, Assignment, Selected, Field) Then Exit Function
         If S.Lookup.CancelledObserved Then ResolveMemberValue = Reject(N, M, A, F, D, SourceScanner.Cancelled, 0, Node): Exit Function
         If S.Lookup.Work >= 4000000 Then ResolveMemberValue = Reject(N, M, A, F, D, DeclarationBinder.LimitExceeded, LookupWorkLimit, Node): Exit Function
         If Selected = 0 Then ResolveMemberValue = Reject(N, M, A, F, D, DeclarationBinder.UnknownName, MemberNotFound, Node): Exit Function
@@ -1307,7 +1333,7 @@ Private Function BindNumber(ByRef B() As Byte, ByRef T() As SourceScanner.Source
         TypeCode = Destination
         If Not ConstantValues.IsNumeric(TypeCode) Then TypeCode = SyntaxTokens.KwLong
     Else
-        If ConstantValues.TryLiteral(B, T(N(Node - 1).NameToken), Destination, Negated, Value, TypeCode, Reason) = False Then
+        If ConstantValues.TryLiteral(B, T(N(Node - 1).NameToken), Negated, Value, TypeCode, Reason) = False Then
             Code = DeclarationBinder.InvalidConstant
             If Reason = 1 Then Code = DeclarationBinder.Unsupported
             BindNumber = Reject(N, M, A, F, D, Code, InvalidLiteral, Node): Exit Function
@@ -1475,18 +1501,65 @@ Failed:
     Err.Raise Err.Number
 End Function
 
-' Selects scalar operator domains and folds only independently proven typed operands.
-Private Function BindBinary(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef P() As Byte, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef K() As Long, ByRef X() As Byte, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long, ByVal Required As Long, ByVal Destination As Long) As Boolean
-    Dim LeftNode As Long
-    Dim RightNode As Long
-    Dim Operator As Long
-    Dim Context As Long
+' Selects the kind in which an operator works on two numbers or two Booleans, and works the result
+' out when both are written in the program.
+Private Function BindNumericBinary(ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long, ByVal LeftNode As Long, ByVal RightNode As Long, ByVal Operator As Long) As Boolean
     Dim Selected As Long
     Dim ResultType As Long
     Dim Value As LongLong
     Dim Reason As Long
     Dim Code As Long
     Dim Comparison As Boolean
+    On Error GoTo Failed
+    Selected = ConstantValues.BinaryType(F(LeftNode - 1).TypeCode, F(RightNode - 1).TypeCode)
+    If Selected = 0 Then BindNumericBinary = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, OperatorNotApplicable, Node): Exit Function
+    If Operator = SyntaxTokens.SymSlash Or Operator = SyntaxTokens.SymCaret Then
+        If Selected = SyntaxTokens.KwBoolean Then BindNumericBinary = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, OperatorNotApplicable, Node): Exit Function
+    End If
+    If ConstantValues.IsFloating(Selected) Then
+        If Operator = SyntaxTokens.KwAnd Or Operator = SyntaxTokens.KwOr Then BindNumericBinary = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, OperatorNotApplicable, Node): Exit Function
+    End If
+    Comparison = Operator = SyntaxTokens.SymEqual Or Operator = SyntaxTokens.SymNotEqual Or Operator = SyntaxTokens.SymLess Or Operator = SyntaxTokens.SymGreater Or Operator = SyntaxTokens.SymLessEqual Or Operator = SyntaxTokens.SymGreaterEqual
+    If Comparison = False And Operator <> SyntaxTokens.SymPlus And Operator <> SyntaxTokens.SymMinus And Operator <> SyntaxTokens.SymStar And Operator <> SyntaxTokens.SymSlash And Operator <> SyntaxTokens.SymCaret And Operator <> SyntaxTokens.SymBackslash And Operator <> SyntaxTokens.KwMod And Operator <> SyntaxTokens.KwAnd And Operator <> SyntaxTokens.KwOr Then BindNumericBinary = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, OperatorNotApplicable, Node): Exit Function
+    If Selected = SyntaxTokens.KwBoolean Then
+        If Operator <> SyntaxTokens.KwAnd And Operator <> SyntaxTokens.KwOr And Operator <> SyntaxTokens.SymEqual And Operator <> SyntaxTokens.SymNotEqual Then BindNumericBinary = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, OperatorNotApplicable, Node): Exit Function
+    End If
+    Selected = ConstantValues.BinaryDomain(Operator, F(LeftNode - 1).TypeCode, F(RightNode - 1).TypeCode)
+    If Selected = 0 Then BindNumericBinary = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, OperatorNotApplicable, Node): Exit Function
+    If Operator = SyntaxTokens.SymSlash Or Operator = SyntaxTokens.SymBackslash Or Operator = SyntaxTokens.KwMod Then
+        If F(RightNode - 1).ConstantKnown Then
+            If Not ConstantValues.TryConvert(F(RightNode - 1).ConstantValue, F(RightNode - 1).TypeCode, Selected, Value, Reason) Then BindNumericBinary = Reject(N, M, A, F, D, DeclarationBinder.InvalidConstant, ConstantBinaryInvalid, Node): Exit Function
+            ' A zero with a minus sign is a zero too: the sign is the highest bit of the number.
+            If Selected = SyntaxTokens.KwDouble Then Value = Value And 9223372036854775807&&
+            If Selected = SyntaxTokens.KwSingle Then Value = Value And 2147483647&&
+            If Value = 0 Then BindNumericBinary = Reject(N, M, A, F, D, DeclarationBinder.InvalidConstant, ConstantBinaryInvalid, Node): Exit Function
+        End If
+    End If
+    F(Node - 1).TypeCode = Selected
+    If Comparison Then F(Node - 1).TypeCode = SyntaxTokens.KwBoolean
+    F(LeftNode - 1).ConvertedType = Selected
+    F(RightNode - 1).ConvertedType = Selected
+    If F(LeftNode - 1).ConstantKnown And F(RightNode - 1).ConstantKnown Then
+        If ConstantValues.TryBinary(Operator, F(LeftNode - 1).ConstantValue, F(LeftNode - 1).TypeCode, F(RightNode - 1).ConstantValue, F(RightNode - 1).TypeCode, Value, ResultType, Reason) = False Then
+            Code = DeclarationBinder.InvalidConstant
+            If Reason = 1 Then Code = DeclarationBinder.Unsupported
+            BindNumericBinary = Reject(N, M, A, F, D, Code, ConstantBinaryInvalid, Node): Exit Function
+        End If
+        F(Node - 1).ConstantKnown = True
+        F(Node - 1).ConstantValue = Value
+    End If
+    BindNumericBinary = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Selects scalar operator domains and folds only independently proven typed operands.
+Private Function BindBinary(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef P() As Byte, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef K() As Long, ByRef X() As Byte, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long, ByVal Required As Long, ByVal Destination As Long) As Boolean
+    Dim LeftNode As Long
+    Dim RightNode As Long
+    Dim Operator As Long
+    Dim Context As Long
     On Error GoTo Failed
     LeftNode = N(Node - 1).FirstChild
     RightNode = N(LeftNode - 1).NextSibling
@@ -1511,41 +1584,7 @@ Private Function BindBinary(ByRef B() As Byte, ByRef T() As SourceScanner.Source
     If Operator = SyntaxTokens.SymAmpersand Or F(LeftNode - 1).TypeCode = SyntaxTokens.KwString Or F(RightNode - 1).TypeCode = SyntaxTokens.KwString Then
         BindBinary = BindTextBinary(N, M, A, F, X, S, D, Node, LeftNode, RightNode): Exit Function
     End If
-    Selected = ConstantValues.BinaryType(F(LeftNode - 1).TypeCode, F(RightNode - 1).TypeCode)
-    If Selected = 0 Then BindBinary = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, OperatorNotApplicable, Node): Exit Function
-    If Operator = SyntaxTokens.SymSlash Or Operator = SyntaxTokens.SymCaret Then
-        If Selected = SyntaxTokens.KwBoolean Then BindBinary = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, OperatorNotApplicable, Node): Exit Function
-        Selected = SyntaxTokens.KwDouble
-    End If
-    If ConstantValues.IsFloating(Selected) Then
-        If Operator = SyntaxTokens.KwAnd Or Operator = SyntaxTokens.KwOr Then BindBinary = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, OperatorNotApplicable, Node): Exit Function
-        If Operator = SyntaxTokens.SymBackslash Or Operator = SyntaxTokens.KwMod Then Selected = SyntaxTokens.KwLongLong
-    End If
-    Comparison = Operator = SyntaxTokens.SymEqual Or Operator = SyntaxTokens.SymNotEqual Or Operator = SyntaxTokens.SymLess Or Operator = SyntaxTokens.SymGreater Or Operator = SyntaxTokens.SymLessEqual Or Operator = SyntaxTokens.SymGreaterEqual
-    If Comparison = False And Operator <> SyntaxTokens.SymPlus And Operator <> SyntaxTokens.SymMinus And Operator <> SyntaxTokens.SymStar And Operator <> SyntaxTokens.SymSlash And Operator <> SyntaxTokens.SymCaret And Operator <> SyntaxTokens.SymBackslash And Operator <> SyntaxTokens.KwMod And Operator <> SyntaxTokens.KwAnd And Operator <> SyntaxTokens.KwOr Then BindBinary = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, OperatorNotApplicable, Node): Exit Function
-    If Selected = SyntaxTokens.KwBoolean Then
-        If Operator <> SyntaxTokens.KwAnd And Operator <> SyntaxTokens.KwOr And Operator <> SyntaxTokens.SymEqual And Operator <> SyntaxTokens.SymNotEqual Then BindBinary = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, OperatorNotApplicable, Node): Exit Function
-    End If
-    If Operator = SyntaxTokens.SymSlash Or Operator = SyntaxTokens.SymBackslash Or Operator = SyntaxTokens.KwMod Then
-        If F(RightNode - 1).ConstantKnown Then
-            If Not ConstantValues.TryConvert(F(RightNode - 1).ConstantValue, F(RightNode - 1).TypeCode, Selected, Value, Reason) Then BindBinary = Reject(N, M, A, F, D, DeclarationBinder.InvalidConstant, ConstantBinaryInvalid, Node): Exit Function
-            If Operator = SyntaxTokens.SymSlash Then Value = Value And 9223372036854775807&&
-            If Value = 0 Then BindBinary = Reject(N, M, A, F, D, DeclarationBinder.InvalidConstant, ConstantBinaryInvalid, Node): Exit Function
-        End If
-    End If
-    F(Node - 1).TypeCode = Selected
-    If Comparison Then F(Node - 1).TypeCode = SyntaxTokens.KwBoolean
-    F(LeftNode - 1).ConvertedType = Selected
-    F(RightNode - 1).ConvertedType = Selected
-    If F(LeftNode - 1).ConstantKnown And F(RightNode - 1).ConstantKnown Then
-        If ConstantValues.TryBinary(Operator, F(LeftNode - 1).ConstantValue, F(LeftNode - 1).TypeCode, F(RightNode - 1).ConstantValue, F(RightNode - 1).TypeCode, Value, ResultType, Reason) = False Then
-            Code = DeclarationBinder.InvalidConstant
-            If Reason = 1 Then Code = DeclarationBinder.Unsupported
-            BindBinary = Reject(N, M, A, F, D, Code, ConstantBinaryInvalid, Node): Exit Function
-        End If
-        F(Node - 1).ConstantKnown = True
-        F(Node - 1).ConstantValue = Value
-    End If
+    If Not BindNumericBinary(N, M, A, F, D, Node, LeftNode, RightNode, Operator) Then Exit Function
     BindBinary = True
     Exit Function
 Failed:
@@ -1577,6 +1616,8 @@ Private Function BindUnary(ByRef B() As Byte, ByRef T() As SourceScanner.SourceT
             If F(Child - 1).TypeCode = SyntaxTokens.KwBoolean And N(Node - 1).Value <> SyntaxTokens.KwNot Then BindUnary = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, OperatorNotApplicable, Node): Exit Function
             CopyValue F, Node, Child
             F(Node - 1).TypeCode = ConstantValues.PromotedType(F(Child - 1).TypeCode)
+            ' Not keeps a Byte a Byte, as in Visual Basic 6.
+            If N(Node - 1).Value = SyntaxTokens.KwNot Then F(Node - 1).TypeCode = F(Child - 1).TypeCode
             F(Child - 1).ConvertedType = F(Node - 1).TypeCode
             If F(Child - 1).ConstantKnown Then
                 If ConstantValues.TryUnary(N(Node - 1).Value, F(Child - 1).ConstantValue, F(Child - 1).TypeCode, Value, TypeCode, Reason) = False Then
@@ -1597,14 +1638,58 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' Binds New and the name of a class: the value is an object of that class.
+Private Function BindNewObject(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef P() As Byte, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long) As Boolean
+    Dim Symbol As Long
+    Dim ModuleIndex As Long
+    On Error GoTo Failed
+    ModuleIndex = ModuleOf(A, F, Node)
+    Symbol = DeclarationBinder.ResolveTypeNode(B, T, N, C, P, A, H, L, U, S.Lookup, D, Node, ModuleIndex, A(F(Node - 1).ScopeSymbol - 1).LookupDomain)
+    If Symbol = 0 Then
+        If D.ModuleIndex >= 0 Then D.ByteOffset = D.ByteOffset - M(D.ModuleIndex).ByteBase
+        Exit Function
+    End If
+    If A(Symbol - 1).Kind <> SourceParser.ClassNode Then BindNewObject = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, NewOfNonClass, Node): Exit Function
+    F(Node - 1).TypeCode = SyntaxTokens.KwObject
+    F(Node - 1).TypeSymbol = Symbol
+    BindNewObject = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Binds a name or a member that stands where a value is wanted: a variable, a constant, or a
+' Function or Property Get called without arguments.
+Private Function BindNamedValue(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef P() As Byte, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef K() As Long, ByRef X() As Byte, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long, ByVal Required As Long) As Boolean
+    Dim Symbol As Long
+    Dim Kind As Long
+    On Error GoTo Failed
+    If ResolveReference(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Node, False) = False Then Exit Function
+    Symbol = F(Node - 1).SymbolIndex
+    If Required <> 0 Then
+        If ConstantDependency(N, M, A, F, D, Node, Symbol, Required) = False Then Exit Function
+    End If
+    If F(Node - 1).TrustedRole <> 4 And Not F(Node - 1).IsIDEContextConstant And Not F(Node - 1).IsCurrentInstance Then
+        If Symbol = 0 Then BindNamedValue = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, NameNotAValue, Node): Exit Function
+        Kind = A(Symbol - 1).Kind
+        If Kind = SourceParser.ConstantNode Then
+            If Not BindConstantUse(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Node, Symbol) Then Exit Function
+        ElseIf Kind = SourceParser.FunctionNode Then
+            ' A Function or Property Get written without parentheses is called without arguments.
+            If Not BindArguments(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Node, A(Symbol - 1).FirstParameter, A(Symbol - 1).ParameterCount, 0) Then Exit Function
+        ElseIf Kind <> SourceParser.VariableNode And Kind <> SourceParser.ParameterNode And Kind <> SourceParser.FieldNode And Kind <> DeclarationBinder.ResultSymbol Then
+            BindNamedValue = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, NameNotAValue, Node): Exit Function
+        End If
+    End If
+    BindNamedValue = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 Private Function BindExpression(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef P() As Byte, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef K() As Long, ByRef X() As Byte, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long, ByVal Required As Long, ByVal Destination As Long) As Boolean
     Dim Kind As Long
-    Dim Symbol As Long
     Dim Child As Long
-    Dim Value As LongLong
-    Dim TypeCode As Long
-    Dim Reason As Long
-    Dim Code As Long
     On Error GoTo Failed
     If EnterBinding(N, M, A, F, S, D, Node) = False Then Exit Function
     Kind = N(Node - 1).Kind
@@ -1626,33 +1711,9 @@ Private Function BindExpression(ByRef B() As Byte, ByRef T() As SourceScanner.So
         F(Node - 1).ConstantValue = 0
     ElseIf Kind = SourceParser.NewObjectNode Then
         If Required <> 0 Then BindExpression = Reject(N, M, A, F, D, DeclarationBinder.InvalidConstant, RuntimeValueInConstant, Node): Exit Function
-        Code = ModuleOf(A, F, Node)
-        Symbol = DeclarationBinder.ResolveTypeNode(B, T, N, C, P, A, H, L, U, S.Lookup, D, Node, Code, A(F(Node - 1).ScopeSymbol - 1).LookupDomain)
-        If Symbol = 0 Then
-            If D.ModuleIndex >= 0 Then D.ByteOffset = D.ByteOffset - M(D.ModuleIndex).ByteBase
-            Exit Function
-        End If
-        If A(Symbol - 1).Kind <> SourceParser.ClassNode Then BindExpression = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, NewOfNonClass, Node): Exit Function
-        F(Node - 1).TypeCode = SyntaxTokens.KwObject
-        F(Node - 1).TypeSymbol = Symbol
+        If Not BindNewObject(B, T, N, M, C, P, A, F, H, L, U, S, D, Node) Then Exit Function
     ElseIf Kind = SourceParser.NameNode Or Kind = SourceParser.MemberNode Then
-        If ResolveReference(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Node, False) = False Then Exit Function
-        Symbol = F(Node - 1).SymbolIndex
-        If Required <> 0 Then
-            If ConstantDependency(N, M, A, F, D, Node, Symbol, Required) = False Then Exit Function
-        End If
-        If F(Node - 1).TrustedRole <> 4 And Not F(Node - 1).IsIDEContextConstant And Not F(Node - 1).IsCurrentInstance Then
-            If Symbol = 0 Then BindExpression = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, NameNotAValue, Node): Exit Function
-            Kind = A(Symbol - 1).Kind
-            If Kind = SourceParser.ConstantNode Then
-                If Not BindConstantUse(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Node, Symbol) Then Exit Function
-            ElseIf Kind = SourceParser.FunctionNode Then
-                ' A Function or Property Get written without parentheses is called without arguments.
-                If Not BindArguments(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Node, A(Symbol - 1).FirstParameter, A(Symbol - 1).ParameterCount, 0) Then Exit Function
-            ElseIf Kind <> SourceParser.VariableNode And Kind <> SourceParser.ParameterNode And Kind <> SourceParser.FieldNode And Kind <> DeclarationBinder.ResultSymbol Then
-                BindExpression = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, NameNotAValue, Node): Exit Function
-            End If
-        End If
+        If Not BindNamedValue(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Node, Required) Then Exit Function
     ElseIf Kind = SourceParser.GroupNode Then
         Child = N(Node - 1).FirstChild
         If BindExpression(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Child, Required, Destination) = False Then Exit Function

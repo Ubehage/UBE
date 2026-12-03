@@ -31,7 +31,7 @@ Public Function Create(ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As 
     If Symbol < 1 Then GoTo Invalid
     If A(Symbol - 1).Kind <> SourceParser.ClassNode Or E(Node - 1).TypeCode <> SyntaxTokens.KwObject Then GoTo Invalid
     Status = NativeEmission.NewValue(S)
-    If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.ObjectCreate, Status, Symbol, Node, L(A(Symbol - 1).DeclarationNode - 1).InstanceCells * 8) Then Exit Function
+    If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.ObjectCreate, Status, Symbol, Node, L(A(Symbol - 1).DeclarationNode - 1).InstanceCells * 8&&) Then Exit Function
     If Not NativeEmission.GuardStatus(S, B, Token, Catalog, Seen, Nexts, Status) Then Exit Function
     Value = NativeEmission.NewValue(S)
     If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.LoadManagedExpression, Value, Node, 0, 0) Then Exit Function

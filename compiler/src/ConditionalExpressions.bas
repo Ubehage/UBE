@@ -238,7 +238,7 @@ Private Function ReadPrimary(ByRef B() As Byte, ByRef T() As SourceScanner.Sourc
         ElseIf Code = SyntaxTokens.SymMinus And S.Position < S.Finish Then
             If T(S.Position).Kind = SourceScanner.NumberToken Then
                 If T(S.Position).ByteStart = T(Token).ByteStart + T(Token).ByteLength Then
-                    If Not ConstantValues.TryLiteral(B, T(S.Position), 0, True, Result.Number, Result.TypeCode, Reason) Then ReadPrimary = Reject(T, S, D, S.Position, ConstantFailure, Reason): Exit Function
+                    If Not ConstantValues.TryLiteral(B, T(S.Position), True, Result.Number, Result.TypeCode, Reason) Then ReadPrimary = Reject(T, S, D, S.Position, ConstantFailure, Reason): Exit Function
                     S.Position = S.Position + 1
                     ReadPrimary = True
                     Exit Function
@@ -255,7 +255,7 @@ Private Function ReadPrimary(ByRef B() As Byte, ByRef T() As SourceScanner.Sourc
         If CodeAt(B, T, S) <> SyntaxTokens.SymClose Then ReadPrimary = Reject(T, S, D, S.Position, MalformedExpression, MissingCloseParenthesis): Exit Function
         S.Position = S.Position + 1
     ElseIf T(Token).Kind = SourceScanner.NumberToken Then
-        If Not ConstantValues.TryLiteral(B, T(Token), 0, False, Result.Number, Result.TypeCode, Reason) Then ReadPrimary = Reject(T, S, D, Token, ConstantFailure, Reason): Exit Function
+        If Not ConstantValues.TryLiteral(B, T(Token), False, Result.Number, Result.TypeCode, Reason) Then ReadPrimary = Reject(T, S, D, Token, ConstantFailure, Reason): Exit Function
     ElseIf T(Token).Kind = SourceScanner.StringToken Then
         Result.TypeCode = SyntaxTokens.KwString
         If Not ConstantText.TryAppendLiteral(B, T(Token).ByteStart, T(Token).ByteLength, Arena, S.TextUsed, Result.TextStart, Result.TextLength) Then ReadPrimary = Reject(T, S, D, Token, TextStorageFailure, TextStorage): Exit Function

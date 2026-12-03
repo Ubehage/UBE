@@ -33,6 +33,45 @@ have been migrated; the earlier qualification does not establish this new
 contract. Focused lexical, rejection, numeric and self-build qualification,
 including remaining checks, is recorded in `../compiler/Progress.md`.
 
+## The kind of a number and of a result
+
+Since 2026-12-03 the UBE-written compiler gives a number written in a program,
+and the result of an operator on two numbers, the kind Visual Basic 6 gives
+them. This replaces the earlier rule, under which a number without a type
+character took the kind of its destination and two `Byte` values were added as
+`Integer` values ("Byte promotion" in the earlier gates named below). The VB6
+bootstrap keeps the earlier rule; the compiler's own source is written so that
+it means the same under both.
+
+- A whole number without a type character is an `Integer` up to 32767, a
+  `Long` up to 2147483647 and a `Double` above that. A minus sign is not part
+  of the number: `-32768` is a `Long`.
+- `&H` and `&O` forms are admitted. A pattern of at most 16 bits is a signed
+  `Integer` (`&HFFFF` is -1), a longer one of at most 32 bits a signed `Long`;
+  `&` after the digits makes a `Long` (`&HFFFF&` is 65535) and `%` an
+  `Integer`. Beyond VB6: a pattern of 33 to 64 bits is a `LongLong`, and `&&`
+  after the digits makes a `LongLong`. A longer pattern is refused. `&` and
+  digits without `O` (`&17`) is not admitted.
+- `+`, `-` and `*` work in the wider kind of the two values, in the order
+  `Byte`, `Integer`, `Long`, `LongLong`, `Single`, `Double`; a `Single` with a
+  `Long` or a `LongLong` gives a `Double`. A result that does not fit the
+  kind is error 6, also for two `Byte` values.
+- `/` gives a `Double`, or a `Single` when one value is a `Single` and the
+  other a `Single`, an `Integer` or a `Byte`. `^` gives a `Double`.
+- `\` and `Mod` work in the wider kind of two whole numbers. A `Single` or a
+  `Double` is first made a `Long` (a `LongLong` when the other value is one),
+  rounded to even; a value too large is error 6.
+- `Not` of a `Byte` is a `Byte`; a minus sign before a `Byte` gives an
+  `Integer`.
+- Two numbers written in the program whose result cannot be (`30000 + 30000`,
+  `1 / 0`) are refused when the program is built; VB6 raises the error when
+  the statement runs.
+
+Not admitted yet: a `Boolean` or a text in arithmetic, `Xor`, `Eqv` and `Imp`
+outside `#If`, and `And` and `Or` on a `Single` or a `Double`.
+`../compiler/tests/number-kinds/check.ps1` compares 110 expressions with what
+VB6 gave; `../compiler/tests/number-kinds/README.md` is the record.
+
 ## Current conditional compilation and execution context
 
 The UBE-written compiler selects `#Const`, nested `#If`/`#ElseIf`/`#Else` and
@@ -45,7 +84,9 @@ byte, UTF-16, line and column coordinates.
 
 Directive expressions admit Boolean, decimal integer, finite Single/Double and
 String constants with the implemented directive operators and checked constant
-conversions. Hexadecimal/octal signed-width semantics remain deferred here.
+conversions. A number is read as in ordinary source, so `&H` and `&O` forms
+are admitted with the kinds described under "The kind of a number and of a
+result" below.
 Date, Currency, Decimal and general Variant expression support are not claimed.
 This does not implement target conditional compilation in the VB6 bootstrap.
 
