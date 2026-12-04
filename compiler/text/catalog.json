@@ -118,7 +118,10 @@
       {"name":"PutNext","text":"putnext"},
       {"name":"PutAt","text":"putat"},
       {"name":"SeekTo","text":"seekto"},
-      {"name":"SeekPosition","text":"seekposition"}
+      {"name":"SeekPosition","text":"seekposition"},
+      {"name":"VariantOperators","text":"variantoperators"},
+      {"name":"Binary","text":"binary"},
+      {"name":"Unary","text":"unary"}
   ]},
   {"group":"PrimitiveRole","texts":[
       {"name":"ArrayLength","text":"array.length"},

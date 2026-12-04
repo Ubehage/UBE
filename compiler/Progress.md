@@ -61,16 +61,47 @@ alone:
    - `LBound` and `UBound`. Done 2026-12-04; record
      `tests/array-bounds/README.md`. They are reserved words the compiler
      carries out itself (`SourceParser.ArrayBoundNode`).
-   - **Next:** `Variant` in full (arithmetic and comparison on a `Variant`,
-     `Empty` and `Null`, `Dim x` without a type, a `Function` without a
-     type, `IsMissing` and `ParamArray`). It comes before `Currency` and
-     `Date` because both are kinds a `Variant` must carry, and because the
+   - `Variant` in full, in parts. It comes before `Currency` and `Date`
+     because both are kinds a `Variant` must carry, and because the
      findings moved here from earlier items mostly wait for it.
+     - The operators on a `Variant`. Done 2026-12-04; record
+       `tests/variant-operators/README.md`. The UBECore module
+       `VariantOperators` works each result out; the compiler only hands
+       the values over (`ExpressionBinder.BindVariantOperator`).
+     - **Next:** `Empty` and `Null` as values, and `Null` in the operators
+       (`VariantOperators` does not know it) and in the conversion
+       functions.
+     - Then `Dim x` without a type and a `Function` without a type;
+       `Optional` on a `Variant`, `IsMissing` and `ParamArray`.
    - Then `Currency`, `Date`, fixed-length `String`, default properties and
      late binding. The functions that measure
    and cut text (`Len`, `Mid`, `Left`, `Right`, `Chr`, `Asc`, `InStr`) belong
    to "VB6 strings", because what they count depends on how a `String` is
    stored (decided 2026-12-03).
+
+What the operators on a `Variant` taught:
+- A test program that is plain VB6 can be one `.bas` file that both VB6 and
+  the compiler build (`Sub Main`, `Open "results.txt"` in the working
+  folder). VB6's answers are kept beside it (`vb6-results.txt`) with the
+  script that writes them (`vb6-probe.ps1`), and the gate compares line by
+  line. Give the gate a switch that lists the differing lines (`-Show`).
+- An operator the library carries out needs no new kind of node: the binder
+  keeps the library `Function` in `SymbolIndex` of the operator's node and
+  the emitter calls it with `NativeText.CallSupport` (three values at most).
+  `NativePlanning` makes whatever `SymbolIndex` names reachable.
+  `FindLibraryProcedure` finds a public procedure of a UBECore module by
+  two names of `compiler/text/catalog.json`.
+- The compiler that is being built reads the library copy that lies beside
+  the compiler that builds it (`<folder>\library`). After a change to
+  UBECore, `build-compiler.ps1` with the last good compiler gives a package
+  with the new library in about a minute; a library the new compiler
+  refuses needs `build-from-vb6.ps1` again.
+- The seed accepts `Width` as a name and the compiler does not, so a
+  reserved word in UBECore shows only in the second build.
+- `sed -i` did turn a source file into LF again. The Edit tool keeps CRLF.
+- VB6 reports `/` by zero on a `Variant` as error 6 and compares a `Boolean`
+  with a `Byte` as a `Byte` (`True` is 255). Both were found only because
+  the table holds every pair of kinds.
 
 What `LBound` and `UBound` taught:
 - A new kind of node that gives a value must be admitted in four places:

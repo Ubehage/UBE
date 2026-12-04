@@ -104,6 +104,7 @@ Private Const OptionalInThreadStart As Long = 91
 ' Reason 92 is reported by NativeEscapes: an Optional ByRef parameter is handed to a thread.
 Private Const LibraryValueType As Long = 93
 Private Const LibraryName As Long = 94
+Private Const OperatorLibraryMissing As Long = 95
 
 ' The most bytes that the Types of one library procedure take together as the library lays them
 ' out. The procedure generated for it keeps them in its frame, which must stay below a page.
@@ -427,9 +428,6 @@ End Function
 ' the identity the parser kept in the statement's CallNode. Zero when the library has none.
 Private Function FindStatementProcedure(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef C As ProjectSyntax.ProjectCounts, ByRef A() As DeclarationBinder.BoundSymbol, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef Lookup As DeclarationBinder.BindingState, ByVal Identity As Long) As Long
     Dim Wanted As Long
-    Dim Index As Long
-    Dim Node As Long
-    Dim Found As Long
     On Error GoTo Failed
     Wanted = CompilerText.SupportNameOpenInput
     If Identity = SourceParser.LibraryCloseNumber Then Wanted = CompilerText.SupportNameCloseNumber
@@ -457,11 +455,24 @@ Private Function FindStatementProcedure(ByRef B() As Byte, ByRef T() As SourceSc
     If Identity = SourceParser.LibraryPutAt Then Wanted = CompilerText.SupportNamePutAt
     If Identity = SourceParser.LibrarySeekTo Then Wanted = CompilerText.SupportNameSeekTo
     If Identity = SourceParser.LibrarySeekPosition Then Wanted = CompilerText.SupportNameSeekPosition
+    FindStatementProcedure = FindLibraryProcedure(B, T, N, C, A, H, L, U, Lookup, CompilerText.SupportNameNumberedFiles, Wanted)
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Finds a public Sub or Function of a module of the library by the spelling of the two names in
+' CompilerText. Zero when the library that is built with the program has none.
+Private Function FindLibraryProcedure(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef C As ProjectSyntax.ProjectCounts, ByRef A() As DeclarationBinder.BoundSymbol, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef Lookup As DeclarationBinder.BindingState, ByVal ModuleName As Long, ByVal Wanted As Long) As Long
+    Dim Index As Long
+    Dim Node As Long
+    Dim Found As Long
+    On Error GoTo Failed
     Do While Index < C.ModuleCount
         If Not DeclarationBinder.ContinueBinding(Lookup) Then Exit Function
         Node = 0
         If A(U(Index) - 1).LookupDomain = 2 And A(U(Index) - 1).Kind = SourceParser.ModuleNode Then
-            If TokenSpells(B, T, C.TokenCount, A(U(Index) - 1).NameToken, CompilerText.SupportNameNumberedFiles) Then Node = N(A(U(Index) - 1).DeclarationNode - 1).FirstChild
+            If TokenSpells(B, T, C.TokenCount, A(U(Index) - 1).NameToken, ModuleName) Then Node = N(A(U(Index) - 1).DeclarationNode - 1).FirstChild
         End If
         Do While Node <> 0
             If Not DeclarationBinder.ContinueBinding(Lookup) Then Exit Function
@@ -469,7 +480,7 @@ Private Function FindStatementProcedure(ByRef B() As Byte, ByRef T() As SourceSc
                 If TokenSpells(B, T, C.TokenCount, N(Node - 1).NameToken, Wanted) Then
                     Found = DeclarationBinder.FindSymbol(B, T, C.TokenCount, A, H, L, Lookup, U(Index), DeclarationBinder.ValueRegion, N(Node - 1).NameToken, 2)
                     If Found <> 0 Then
-                        If A(Found - 1).Visibility = SyntaxTokens.KwPublic Then FindStatementProcedure = Found
+                        If A(Found - 1).Visibility = SyntaxTokens.KwPublic Then FindLibraryProcedure = Found
                     End If
                     Exit Function
                 End If
@@ -1576,6 +1587,68 @@ Private Function JoinsOrComparesTexts(ByRef F() As BoundExpression, ByVal LeftNo
     JoinsOrComparesTexts = Operator = SyntaxTokens.SymPlus Or Operator = SyntaxTokens.SymEqual Or Operator = SyntaxTokens.SymNotEqual Or Operator = SyntaxTokens.SymLess Or Operator = SyntaxTokens.SymGreater Or Operator = SyntaxTokens.SymLessEqual Or Operator = SyntaxTokens.SymGreaterEqual
 End Function
 
+' The number by which the library module VariantOperators knows an operator: one between two values,
+' or one before a value when BeforeOne is set. Zero for an operator a Variant does not have.
+Public Function VariantOperatorCode(ByVal Operator As Long, ByVal BeforeOne As Boolean) As Long
+    If BeforeOne Then
+        If Operator = SyntaxTokens.SymMinus Then VariantOperatorCode = 1
+        If Operator = SyntaxTokens.KwNot Then VariantOperatorCode = 2
+        Exit Function
+    End If
+    If Operator = SyntaxTokens.SymPlus Then VariantOperatorCode = 1
+    If Operator = SyntaxTokens.SymMinus Then VariantOperatorCode = 2
+    If Operator = SyntaxTokens.SymStar Then VariantOperatorCode = 3
+    If Operator = SyntaxTokens.SymSlash Then VariantOperatorCode = 4
+    If Operator = SyntaxTokens.SymBackslash Then VariantOperatorCode = 5
+    If Operator = SyntaxTokens.KwMod Then VariantOperatorCode = 6
+    If Operator = SyntaxTokens.SymCaret Then VariantOperatorCode = 7
+    If Operator = SyntaxTokens.SymAmpersand Then VariantOperatorCode = 8
+    If Operator = SyntaxTokens.SymEqual Then VariantOperatorCode = 9
+    If Operator = SyntaxTokens.SymNotEqual Then VariantOperatorCode = 10
+    If Operator = SyntaxTokens.SymLess Then VariantOperatorCode = 11
+    If Operator = SyntaxTokens.SymGreater Then VariantOperatorCode = 12
+    If Operator = SyntaxTokens.SymLessEqual Then VariantOperatorCode = 13
+    If Operator = SyntaxTokens.SymGreaterEqual Then VariantOperatorCode = 14
+    If Operator = SyntaxTokens.KwAnd Then VariantOperatorCode = 15
+    If Operator = SyntaxTokens.KwOr Then VariantOperatorCode = 16
+    If Operator = SyntaxTokens.KwXor Then VariantOperatorCode = 17
+    If Operator = SyntaxTokens.KwEqv Then VariantOperatorCode = 18
+    If Operator = SyntaxTokens.KwImp Then VariantOperatorCode = 19
+End Function
+
+' Binds an operator that has a Variant on one side at least. What a Variant holds is known only
+' when the statement runs, so the library works the result out: every value is handed to it as a
+' Variant, the node keeps the Function of the library that is called, and the result is a Variant.
+' RightNode is zero for an operator before one value.
+Private Function BindVariantOperator(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef X() As Byte, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long, ByVal LeftNode As Long, ByVal RightNode As Long) As Boolean
+    Dim Wanted As Long
+    Dim Symbol As Long
+    Dim Expected As Long
+    On Error GoTo Failed
+    If VariantOperatorCode(N(Node - 1).Value, RightNode = 0) = 0 Then BindVariantOperator = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, OperatorNotApplicable, Node): Exit Function
+    If Not ConvertValue(N, M, A, F, X, S, D, LeftNode, SyntaxTokens.KwVariant) Then Exit Function
+    Wanted = CompilerText.SupportNameUnary
+    Expected = 2
+    If RightNode <> 0 Then
+        If Not ConvertValue(N, M, A, F, X, S, D, RightNode, SyntaxTokens.KwVariant) Then Exit Function
+        Wanted = CompilerText.SupportNameBinary
+        Expected = 3
+    End If
+    Symbol = FindLibraryProcedure(B, T, N, C, A, H, L, U, S.Lookup, CompilerText.SupportNameVariantOperators, Wanted)
+    If Symbol <> 0 Then
+        If A(Symbol - 1).Kind <> SourceParser.FunctionNode Or A(Symbol - 1).TypeCode <> SyntaxTokens.KwVariant Or A(Symbol - 1).ArrayRank <> 0 Or A(Symbol - 1).ParameterCount <> Expected Then Symbol = 0
+    End If
+    If Symbol = 0 Then BindVariantOperator = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, OperatorLibraryMissing, Node): Exit Function
+    F(Node - 1).SymbolIndex = Symbol
+    F(Node - 1).TypeCode = SyntaxTokens.KwVariant
+    F(Node - 1).Writable = False
+    F(Node - 1).ConstantKnown = False
+    BindVariantOperator = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' Selects scalar operator domains and folds only independently proven typed operands.
 Private Function BindBinary(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef P() As Byte, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef K() As Long, ByRef X() As Byte, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long, ByVal Required As Long, ByVal Destination As Long) As Boolean
     Dim LeftNode As Long
@@ -1602,6 +1675,9 @@ Private Function BindBinary(ByRef B() As Byte, ByRef T() As SourceScanner.Source
         ' Signature admission excludes array fields; all remaining fields are comparable scalars or nominal records, including recursive edges.
         F(Node - 1).TypeCode = SyntaxTokens.KwBoolean
         BindBinary = True: Exit Function
+    End If
+    If F(LeftNode - 1).TypeCode = SyntaxTokens.KwVariant Or F(RightNode - 1).TypeCode = SyntaxTokens.KwVariant Then
+        BindBinary = BindVariantOperator(B, T, N, M, C, A, F, H, L, U, X, S, D, Node, LeftNode, RightNode): Exit Function
     End If
     If Operator = SyntaxTokens.SymAmpersand Or JoinsOrComparesTexts(F, LeftNode, RightNode, Operator) Then
         BindBinary = BindTextBinary(N, M, A, F, X, S, D, Node, LeftNode, RightNode): Exit Function
@@ -1650,7 +1726,14 @@ Private Function BindUnary(ByRef B() As Byte, ByRef T() As SourceScanner.SourceT
         Else
             If BindExpression(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Child, Required, Destination) = False Then Exit Function
             If Aggregate(F, Child) Then BindUnary = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, UnaryOperandAggregate, Node): Exit Function
-            If F(Child - 1).TypeCode <> SyntaxTokens.KwString And F(Child - 1).TypeCode <> SyntaxTokens.KwBoolean And Not ConstantValues.IsNumeric(F(Child - 1).TypeCode) Then BindUnary = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, OperatorNotApplicable, Node): Exit Function
+            If F(Child - 1).TypeCode = SyntaxTokens.KwVariant Then
+                ' The plus sign leaves a Variant as it is; the library works out the minus sign and Not.
+                If N(Node - 1).Value <> SyntaxTokens.SymPlus Then
+                    BindUnary = BindVariantOperator(B, T, N, M, C, A, F, H, L, U, X, S, D, Node, Child, 0): Exit Function
+                End If
+            ElseIf F(Child - 1).TypeCode <> SyntaxTokens.KwString And F(Child - 1).TypeCode <> SyntaxTokens.KwBoolean And Not ConstantValues.IsNumeric(F(Child - 1).TypeCode) Then
+                BindUnary = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, OperatorNotApplicable, Node): Exit Function
+            End If
             CopyValue F, Node, Child
             F(Node - 1).TypeCode = UnaryType(N(Node - 1).Value, F(Child - 1).TypeCode)
             F(Child - 1).ConvertedType = F(Node - 1).TypeCode

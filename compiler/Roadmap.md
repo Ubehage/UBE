@@ -257,12 +257,22 @@ where they disagree with this section.
   another operator (`1 + Not 2`) is refused (8/2/12; VB6 accepts it); a text
   beside a number in a `Const` (`Const Ten = "5" + 5`) is refused (0/11/24;
   what VB6 does there is not probed); the minus sign, `Not` and arithmetic on
-  a `Variant` are refused (0/8/14) and wait for `Variant` in full.
+  a `Variant` were refused (0/8/14; done on 2026-12-04, below).
   Done on 2026-12-04 as the first part of the sixth step: `LBound` and
   `UBound`, with the number of the dimension
   ([tests/array-bounds/README.md](tests/array-bounds/README.md)). Still
   open beside them: more than one dimension (8/3/14), an array as a member
   of a class or a `Type` (0/8/11), and `Option Base`.
+  Done on 2026-12-04 as the second part of the sixth step: every operator
+  works on a `Variant`, with the kinds and errors VB6 gives
+  ([tests/variant-operators/README.md](tests/variant-operators/README.md)).
+  The UBECore module `VariantOperators` works the result out. Still open of
+  `Variant` in full: `Empty` and `Null` as values and `Null` in the
+  operators; an object in a `Variant` beside an operator (error 13; VB6
+  reads its default property); `Dim x` and a `Function` without a type;
+  `Optional` on a `Variant`, `IsMissing` and `ParamArray`; and the compiler
+  calls the library for every operator on a `Variant`, also where it knows
+  the kind of the other side.
   Found with the numbered-file statements on
   2026-12-02: `Get` and `Put` do not
   take an array or a `Type` value; a `Variant` variable in `Input #` and

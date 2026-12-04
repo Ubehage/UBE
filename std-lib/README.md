@@ -154,6 +154,11 @@ with the functions `EOF`, `LOF` and `FreeFile`; the record is
 `Val`, `Int` and `Fix`. A program calls them by their plain names; the record is
 [compiler/tests/conversion-functions/README.md](../compiler/tests/conversion-functions/README.md).
 
+`VariantOperators` works out the operators of the language on a `Variant`:
+the compiler calls `Binary` or `Unary` wherever one side of an operator is a
+`Variant`. The record is
+[compiler/tests/variant-operators/README.md](../compiler/tests/variant-operators/README.md).
+
 `FilePrimitives` declares counted open, exclusive create, read, write, flush and
 close roles plus record-only `Error.Set`. Callers explicitly own and close tokens;
 a failed close leaves ownership available for retry. `FileBytes.TryReadAllBytes`

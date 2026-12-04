@@ -646,6 +646,38 @@ Failed:
     S.ErrorNode = S.CurrentNode
 End Function
 
+' Emits an operator that has a Variant on one side at least: each value is worked out as a Variant,
+' in source order, and the Function of the library the binder kept in the node gives the result.
+Private Function EmitVariantOperator(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef L() As AggregateLayout.StorageFact, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef Pins() As Long, ByRef Escapes() As NativeEscapes.EscapeFact, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByRef Terminated As Boolean) As Long
+    Dim LeftNode As Long
+    Dim RightNode As Long
+    Dim LeftValue As Long
+    Dim RightValue As Long
+    Dim Code As Long
+    On Error GoTo Failed
+    LeftNode = N(Node - 1).FirstChild
+    If N(Node - 1).Kind = SourceParser.BinaryNode Then RightNode = N(LeftNode - 1).NextSibling
+    LeftValue = EmitConvertedExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, LeftNode, SyntaxTokens.KwVariant, Terminated)
+    If LeftValue = 0 Or Terminated Then Exit Function
+    If RightNode <> 0 Then
+        RightValue = EmitConvertedExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, RightNode, SyntaxTokens.KwVariant, Terminated)
+        If RightValue = 0 Or Terminated Then Exit Function
+    End If
+    Code = NativeEmission.Literal(S, B, Token, Catalog, ExpressionBinder.VariantOperatorCode(N(Node - 1).Value, RightNode = 0))
+    If Code = 0 Then Exit Function
+    If RightNode = 0 Then
+        EmitVariantOperator = NativeText.CallSupport(A, S, B, Token, Catalog, Seen, Nexts, E(Node - 1).SymbolIndex, Node, 2, Code, LeftValue, 0, False, True)
+    Else
+        EmitVariantOperator = NativeText.CallSupport(A, S, B, Token, Catalog, Seen, Nexts, E(Node - 1).SymbolIndex, Node, 3, Code, LeftValue, RightValue, False, True)
+    End If
+    Exit Function
+Failed:
+    S.Text.Failed = True
+    S.Text.Failure = 1
+    S.Text.ErrorNumber = Err.Number
+    S.ErrorNode = S.CurrentNode
+End Function
+
 ' Lowers every admitted scalar expression or call using already checked identities and types.
 ' Evaluates binary operands in source order and emits their already-bound operator.
 Private Function EmitBinaryExpression(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef L() As AggregateLayout.StorageFact, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef Pins() As Long, ByRef Escapes() As NativeEscapes.EscapeFact, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByRef Terminated As Boolean) As Long
@@ -827,6 +859,9 @@ Public Function EmitExpression(ByRef N() As SourceParser.SyntaxNode, ByRef A() A
         End If
     ElseIf Kind = SourceParser.GroupNode Then
         Result = EmitExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, N(Node - 1).FirstChild, Terminated)
+    ElseIf (Kind = SourceParser.UnaryNode Or Kind = SourceParser.BinaryNode) And E(Node - 1).SymbolIndex > 0 Then
+        Result = EmitVariantOperator(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Node, Terminated)
+        If Result = 0 Or Terminated Then Exit Function
     ElseIf Kind = SourceParser.UnaryNode Then
         Child = N(Node - 1).FirstChild
         LeftValue = EmitConvertedExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Child, E(Child - 1).ConvertedType, Terminated)
