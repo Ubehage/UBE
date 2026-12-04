@@ -179,8 +179,9 @@ UBE is open-source software. See [LICENSE](LICENSE) for license terms and
 
 ## Support development
 
-UBE is free and open-source. Donations are appreciated, and will help progress
-faster. You can support the project through
+UBE is free and open-source. Donations are appreciated and help the project
+progress faster. You can support it through
+[GitHub Sponsors](https://github.com/sponsors/Ubehage) or
 [PayPal](https://www.paypal.me/Ubehage).
 
 ## Community
