@@ -170,6 +170,8 @@ Public Const KwDefsng As Long = 235
 Public Const KwDefstr As Long = 236
 Public Const KwDefvar As Long = 237
 Public Const KwIn As Long = 238
+Public Const KwLbound As Long = 239
+Public Const KwUbound As Long = 240
 Public Const KwUbePrimitive As Long = 1004
 Public Const KwPreserve As Long = 1005
 
@@ -358,6 +360,8 @@ Private Function WordCode(ByRef Source() As Byte, ByVal Start As Long, ByVal Len
         If C0 = 100 And C1 = 101 And C2 = 102 And C3 = 115 And C4 = 110 And C5 = 103 Then WordCode = KwDefsng: Exit Function
         If C0 = 100 And C1 = 101 And C2 = 102 And C3 = 115 And C4 = 116 And C5 = 114 Then WordCode = KwDefstr: Exit Function
         If C0 = 100 And C1 = 101 And C2 = 102 And C3 = 118 And C4 = 97 And C5 = 114 Then WordCode = KwDefvar: Exit Function
+        If C0 = 108 And C1 = 98 And C2 = 111 And C3 = 117 And C4 = 110 And C5 = 100 Then WordCode = KwLbound: Exit Function
+        If C0 = 117 And C1 = 98 And C2 = 111 And C3 = 117 And C4 = 110 And C5 = 100 Then WordCode = KwUbound: Exit Function
     End If
     If Length = 7 Then
         If C0 = 112 And C1 = 114 And C2 = 105 And C3 = 118 And C4 = 97 And C5 = 116 And C6 = 101 Then WordCode = KwPrivate: Exit Function

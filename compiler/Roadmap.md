@@ -182,7 +182,7 @@ where they disagree with this section.
   `Variant`), the `@` type character, type characters on the members of a
   `Type` declaration, and whether VB6 accepts `Name` and similar statement
   words as ordinary names. Found on 2026-12-01: a hexadecimal literal
-  (`&HFF`) was refused (0/8/20; done, fourth step below) and `UBound` is not known (0/2/10). Moved here
+  (`&HFF`) was refused (0/8/20; done, fourth step below) and `UBound` is not known (0/2/10; done on 2026-12-04, below). Moved here
   from the statements item on 2026-12-01: `ParamArray` (8/3/50), `Optional`
   on a `Variant` (0/8/90) and `IsMissing`. Found on the same day: a literal or
   an expression passed to a `ByRef` parameter is refused unless it is written
@@ -258,6 +258,11 @@ where they disagree with this section.
   beside a number in a `Const` (`Const Ten = "5" + 5`) is refused (0/11/24;
   what VB6 does there is not probed); the minus sign, `Not` and arithmetic on
   a `Variant` are refused (0/8/14) and wait for `Variant` in full.
+  Done on 2026-12-04 as the first part of the sixth step: `LBound` and
+  `UBound`, with the number of the dimension
+  ([tests/array-bounds/README.md](tests/array-bounds/README.md)). Still
+  open beside them: more than one dimension (8/3/14), an array as a member
+  of a class or a `Type` (0/8/11), and `Option Base`.
   Found with the numbered-file statements on
   2026-12-02: `Get` and `Put` do not
   take an array or a `Type` value; a `Variant` variable in `Input #` and

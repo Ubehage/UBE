@@ -949,4 +949,6 @@ entry:
   store atomic i64 %bits, ptr %arg.2 monotonic, align 8
   ret { i1, i64 } { i1 true, i64 -1 }
 }
-  %v{0} = xor i64 %v{1}, %v{2}
+  %v{0} = xor i64 %v{1}, %v{2}  %v{0} = call { i64, i64, ptr, ptr } @ube.array.snapshot(ptr %ctx, ptr %v{1})
+  %bounds.owner{0} = extractvalue { i64, i64, ptr, ptr } %v{0}, 3
+  call void @ube.block.drop(ptr %ctx, ptr %bounds.owner{0})

@@ -21,8 +21,8 @@ function Run([string]$File,[string[]]$Arguments,[int]$Deadline=60000){
  try{$null=$p.Handle;if(-not $p.WaitForExit($Deadline)){$p.Kill();$null=$p.WaitForExit(5000);throw "Deadline: $prefix"};$p.Refresh();return [pscustomobject]@{Exit=$p.ExitCode;Out=[IO.File]::ReadAllText($prefix+'.stdout',$utf8);Error=[IO.File]::ReadAllText($prefix+'.stderr',$utf8)}}finally{$p.Dispose()}
 }
 
-# The second module of every program. The compiler does not have LBound and UBound yet, so Spans
-# finds the bounds of an array by reading it: an index outside the array is error 9.
+# The second module of every program. Spans finds the bounds of an array without LBound and UBound,
+# by reading it: an index outside the array is error 9. tests/array-bounds checks the two words.
 $other=@(
  'Attribute VB_Name = "Other"',
  'Option Explicit',

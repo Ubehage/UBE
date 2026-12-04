@@ -1697,6 +1697,28 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' Binds LBound or UBound. As in VB6 its first value must be an array, the number of the dimension is
+' an ordinary value, and the result is a Long.
+Private Function BindArrayBound(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef P() As Byte, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef K() As Long, ByRef X() As Byte, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long) As Boolean
+    Dim Source As Long
+    Dim Dimension As Long
+    On Error GoTo Failed
+    Source = N(Node - 1).FirstChild
+    If N(Source - 1).Kind <> SourceParser.NameNode And N(Source - 1).Kind <> SourceParser.MemberNode Then BindArrayBound = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, ExpectedArray, Source): Exit Function
+    If Not BindExpression(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Source, 0, 0) Then Exit Function
+    If F(Source - 1).ArrayRank <> 1 Then BindArrayBound = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, ExpectedArray, Source): Exit Function
+    Dimension = N(Source - 1).NextSibling
+    If Dimension <> 0 Then
+        If Not BindExpression(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Dimension, 0, SyntaxTokens.KwLong) Then Exit Function
+        If Not ConvertValue(N, M, A, F, X, S, D, Dimension, SyntaxTokens.KwLong) Then Exit Function
+    End If
+    F(Node - 1).TypeCode = SyntaxTokens.KwLong
+    BindArrayBound = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' Binds a name or a member that stands where a value is wanted: a variable, a constant, or a
 ' Function or Property Get called without arguments.
 Private Function BindNamedValue(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef P() As Byte, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef K() As Long, ByRef X() As Byte, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long, ByVal Required As Long) As Boolean
@@ -1765,6 +1787,9 @@ Private Function BindExpression(ByRef B() As Byte, ByRef T() As SourceScanner.So
     ElseIf Kind = SourceParser.CallNode Or Kind = SourceParser.ThreadStartNode Then
         If Required <> 0 Then BindExpression = Reject(N, M, A, F, D, DeclarationBinder.InvalidConstant, RuntimeValueInConstant, Node): Exit Function
         If BindCall(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Node, True) = False Then Exit Function
+    ElseIf Kind = SourceParser.ArrayBoundNode Then
+        If Required <> 0 Then BindExpression = Reject(N, M, A, F, D, DeclarationBinder.InvalidConstant, RuntimeValueInConstant, Node): Exit Function
+        If Not BindArrayBound(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Node) Then Exit Function
     Else
         BindExpression = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, NotAnExpression, Node): Exit Function
     End If

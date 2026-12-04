@@ -78,8 +78,9 @@ Before any new features are added, Claude is putting the existing work in order:
    of 30000, `Total = Count * 1000` is 30000000 where VB6 stops with an
    overflow. The rest of VB6's arithmetic is there too: `Xor`, `Eqv` and
    `Imp`, a `Boolean` or a text used as a number (`"5" + 5` is 10), and
-   `And`, `Or` and `Not` on a number with a fraction.
-   `Date`, `Currency` and `Variant` in full follow.
+   `And`, `Or` and `Not` on a number with a fraction. `LBound` and `UBound`
+   give the bounds of an array. `Date`, `Currency` and `Variant` in full
+   follow.
 
 **After that**
 

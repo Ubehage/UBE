@@ -729,6 +729,48 @@ Failed:
     S.ErrorNode = S.CurrentNode
 End Function
 
+' Emits LBound or UBound: the bound the array holds. As in VB6 an array without elements and a
+' dimension the array does not have are error 9; an array has one dimension.
+Private Function EmitArrayBound(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef L() As AggregateLayout.StorageFact, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef Pins() As Long, ByRef Escapes() As NativeEscapes.EscapeFact, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByRef Terminated As Boolean) As Long
+    Dim Source As Long
+    Dim Dimension As Long
+    Dim Base As Long
+    Dim Wanted As Long
+    Dim Invalid As Long
+    Dim Bounds As Long
+    Dim Lower As Long
+    Dim Upper As Long
+    On Error GoTo Failed
+    Source = N(Node - 1).FirstChild
+    Dimension = N(Source - 1).NextSibling
+    Base = NativeStorage.EmitAddress(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Source, Terminated)
+    If Base = 0 Or Terminated Then Exit Function
+    If Dimension <> 0 Then
+        Wanted = EmitConvertedExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Dimension, SyntaxTokens.KwLong, Terminated)
+        If Wanted = 0 Or Terminated Then Exit Function
+        Invalid = NativeEmission.NewValue(S)
+        If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.DifferentValues, Invalid, Wanted, NativeEmission.Literal(S, B, Token, Catalog, 1), 0) Then Exit Function
+        If Not NativeEmission.GuardError(S, B, Token, Catalog, Seen, Nexts, Invalid, 9) Then Exit Function
+    End If
+    Bounds = NativeEmission.NewValue(S)
+    If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.ArrayBounds, Bounds, Base, 0, 0) Then Exit Function
+    Lower = NativeEmission.NewValue(S)
+    If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.SnapshotValue, Lower, Bounds, 0, 0) Then Exit Function
+    Upper = NativeEmission.NewValue(S)
+    If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.SnapshotValue, Upper, Bounds, 1, 0) Then Exit Function
+    Invalid = NativeEmission.NewValue(S)
+    If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.BelowBound, Invalid, Upper, Lower, 0) Then Exit Function
+    If Not NativeEmission.GuardError(S, B, Token, Catalog, Seen, Nexts, Invalid, 9) Then Exit Function
+    EmitArrayBound = Lower
+    If N(Node - 1).Value = SyntaxTokens.KwUbound Then EmitArrayBound = Upper
+    Exit Function
+Failed:
+    S.Text.Failed = True
+    S.Text.Failure = 1
+    S.Text.ErrorNumber = Err.Number
+    S.ErrorNode = S.CurrentNode
+End Function
+
 Public Function EmitExpression(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef L() As AggregateLayout.StorageFact, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef Pins() As Long, ByRef Escapes() As NativeEscapes.EscapeFact, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByRef Terminated As Boolean) As Long
     Dim Kind As Long
     Dim Child As Long
@@ -808,6 +850,9 @@ Public Function EmitExpression(ByRef N() As SourceParser.SyntaxNode, ByRef A() A
         Result = EmitCall(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Node, Terminated)
     ElseIf Kind = SourceParser.BinaryNode Then
         Result = EmitBinaryExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Node, Terminated)
+        If Result = 0 Or Terminated Then Exit Function
+    ElseIf Kind = SourceParser.ArrayBoundNode Then
+        Result = EmitArrayBound(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Node, Terminated)
         If Result = 0 Or Terminated Then Exit Function
     Else
         InvalidRequest S: Exit Function

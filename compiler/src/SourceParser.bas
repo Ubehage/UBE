@@ -55,6 +55,9 @@ Public Const ReturnNode As Long = 44
 ' On expression GoTo or GoSub with a list of labels. Its first child is the expression; each other
 ' child is a GoToNode or a GoSubNode for one label, in the order written.
 Public Const ComputedBranchNode As Long = 45
+' LBound or UBound of an array; the node's Value is the word. Its first child is the array and its
+' second, when written, the number of the dimension.
+Public Const ArrayBoundNode As Long = 46
 
 ' Value of a ResizeNode written with Preserve.
 Public Const KeepsElements As Long = 1
@@ -797,6 +800,36 @@ Private Function OperatorRank(ByVal Code As Long) As Long
     If Code = SyntaxTokens.SymCaret Then OperatorRank = 14
 End Function
 
+' Parses LBound or UBound with its array and, when written, the number of the dimension.
+Private Function ParseArrayBound(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic) As Long
+    Dim Start As Long
+    Dim Node As Long
+    Dim Child As Long
+    Dim Code As Long
+    On Error GoTo Failed
+    Start = S.Position
+    Code = CodeAt(B, T, S, 0)
+    S.Position = S.Position + 1
+    If Not Expect(B, T, S, D, SyntaxTokens.SymOpen) Then Exit Function
+    Node = NewNode(T, N, S, D, ArrayBoundNode, Start)
+    If Node = 0 Then Exit Function
+    N(Node - 1).Value = Code
+    Child = ParseExpression(B, T, N, S, D, 1)
+    If Child = 0 Then Exit Function
+    AddChild N, Node, Child
+    If CodeAt(B, T, S, 0) = SyntaxTokens.SymComma Then
+        S.Position = S.Position + 1
+        Child = ParseExpression(B, T, N, S, D, 1)
+        If Child = 0 Then Exit Function
+        AddChild N, Node, Child
+    End If
+    If Not Expect(B, T, S, D, SyntaxTokens.SymClose) Then Exit Function
+    ParseArrayBound = Node
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' Parses literal, grouped and unary primaries with retained source spelling.
 Private Function ParsePrimary(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal OperandMinimum As Long) As Long
     Dim Start As Long
@@ -824,6 +857,9 @@ Private Function ParsePrimary(ByRef B() As Byte, ByRef T() As SourceScanner.Sour
         If Node = 0 Then Exit Function
     ElseIf Code = SyntaxTokens.KwSeek And CodeAt(B, T, S, 1) = SyntaxTokens.SymOpen Then
         Node = ParseSeekFunction(B, T, N, S, D)
+        If Node = 0 Then Exit Function
+    ElseIf Code = SyntaxTokens.KwLbound Or Code = SyntaxTokens.KwUbound Then
+        Node = ParseArrayBound(B, T, N, S, D)
         If Node = 0 Then Exit Function
     ElseIf Code = SyntaxTokens.SymPlus Or Code = SyntaxTokens.SymMinus Or Code = SyntaxTokens.KwNot Then
         S.Position = S.Position + 1

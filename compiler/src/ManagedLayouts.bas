@@ -101,7 +101,7 @@ Public Function NeedsTextSlot(ByRef Nodes() As SourceParser.SyntaxNode, ByRef Ex
         Parent = Nodes(Parent - 1).Parent
     Loop
     Kind = Nodes(Node - 1).Kind
-    NeedsTextSlot = Kind = SourceParser.NameNode Or Kind = SourceParser.MemberNode Or Kind = SourceParser.CallNode Or Kind = SourceParser.ThreadStartNode Or Kind = SourceParser.GroupNode Or Kind = SourceParser.StringNode Or Kind = SourceParser.BinaryNode Or Kind = SourceParser.NumberNode Or Kind = SourceParser.BooleanNode Or Kind = SourceParser.UnaryNode Or Kind = SourceParser.NewObjectNode Or Kind = SourceParser.NothingNode
+    NeedsTextSlot = Kind = SourceParser.NameNode Or Kind = SourceParser.MemberNode Or Kind = SourceParser.CallNode Or Kind = SourceParser.ThreadStartNode Or Kind = SourceParser.GroupNode Or Kind = SourceParser.StringNode Or Kind = SourceParser.BinaryNode Or Kind = SourceParser.NumberNode Or Kind = SourceParser.BooleanNode Or Kind = SourceParser.UnaryNode Or Kind = SourceParser.NewObjectNode Or Kind = SourceParser.NothingNode Or Kind = SourceParser.ArrayBoundNode
     Exit Function
 Failed:
     NeedsTextSlot = False

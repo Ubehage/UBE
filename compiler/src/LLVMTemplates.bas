@@ -410,9 +410,10 @@ Public Const IntrinsicSystemLocaleSign As Long = 407
 Public Const IntrinsicFloatToBits As Long = 408
 Public Const IntrinsicFloatFromBits As Long = 409
 Public Const IntegerExclusiveOr As Long = 410
-Public Const TemplateCount As Long = 410
-Public Const CatalogLength As Long = 61070
-Public Const CatalogByteSum As Long = 4883401
+Public Const ArrayBounds As Long = 411
+Public Const TemplateCount As Long = 411
+Public Const CatalogLength As Long = 61276
+Public Const CatalogByteSum As Long = 4900467
 
 ' Returns one exact span without changing caller outputs for an unknown identity.
 Public Function TrySpan(ByVal Id As Long, ByRef Start As Long, ByRef Count As Long) As Boolean
@@ -826,4 +827,5 @@ Public Function TrySpan(ByVal Id As Long, ByRef Start As Long, ByRef Count As Lo
     If Id = 408 Then Start = 60161: Count = 441: TrySpan = True: Exit Function
     If Id = 409 Then Start = 60602: Count = 438: TrySpan = True: Exit Function
     If Id = 410 Then Start = 61040: Count = 30: TrySpan = True: Exit Function
+    If Id = 411 Then Start = 61070: Count = 206: TrySpan = True: Exit Function
 End Function

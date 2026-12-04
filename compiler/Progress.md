@@ -28,7 +28,7 @@ Started 2026-11-30. The language is defined by `../lang-doc/UBE-language.md`
 (Visual Basic 6 plus the owner's additions). The ordered work list is the
 section "Align the compiler with the language definition" in `Roadmap.md`.
 
-**Current item: VB6 values.** Five steps are done; the sixth is not started.
+**Current item: VB6 values.** Five steps are done; the sixth is in progress.
 
 Scope, from `Roadmap.md`: `Date` as a day count, `Currency`, `Variant` in
 full, fixed-length `String`, default properties, late binding on `Object`,
@@ -57,12 +57,30 @@ alone:
    arithmetic, `Xor`, `Eqv` and `Imp` outside `#If`, `And`, `Or` and `Not`
    on a value with a fraction, and `&17`. Done 2026-12-04; same record.
    `True + 1` is a `Long` by section 3.11, not VB6's `Integer`.
-6. **Next**, in an order still to be settled: `UBound` and `LBound`,
-   `Currency`, `Date`, `Variant` in full (with `Null`), fixed-length
-   `String`, default properties and late binding. The functions that measure
+6. The rest, one part at a time, each finished, verified and pushed alone:
+   - `LBound` and `UBound`. Done 2026-12-04; record
+     `tests/array-bounds/README.md`. They are reserved words the compiler
+     carries out itself (`SourceParser.ArrayBoundNode`).
+   - **Next:** `Variant` in full (arithmetic and comparison on a `Variant`,
+     `Empty` and `Null`, `Dim x` without a type, a `Function` without a
+     type, `IsMissing` and `ParamArray`). It comes before `Currency` and
+     `Date` because both are kinds a `Variant` must carry, and because the
+     findings moved here from earlier items mostly wait for it.
+   - Then `Currency`, `Date`, fixed-length `String`, default properties and
+     late binding. The functions that measure
    and cut text (`Len`, `Mid`, `Left`, `Right`, `Chr`, `Asc`, `InStr`) belong
    to "VB6 strings", because what they count depends on how a `String` is
    stored (decided 2026-12-03).
+
+What `LBound` and `UBound` taught:
+- A new kind of node that gives a value must be admitted in four places:
+  `ProjectSyntax.IsValidProject` (the highest kind),
+  `ExpressionBinder.BindExpression`, `NativeExpressions.EmitExpression` and
+  `ManagedLayouts.NeedsTextSlot`. Without the last, giving the value to a
+  `Variant` fails in Clang with "use of undefined value '%text…'".
+- A gate's program that is plain VB6 can be handed to VB6 as it stands, with
+  a `Sub Main` that writes what its checking functions return. That proves
+  every expectation in it at once.
 
 What the fifth step taught:
 - The kind of a result is decided in one place, `ConstantValues.BinaryDomain`
