@@ -81,8 +81,12 @@ Before any new features are added, Claude is putting the existing work in order:
    `And`, `Or` and `Not` on a number with a fraction. `LBound` and `UBound`
    give the bounds of an array. Every operator works on a `Variant`, with
    the results Visual Basic 6 gives: one test program was built by both,
-   and its 3,250 answers agree apart from the 32-bit rule above. The rest of `Variant` (`Empty`,
-   `Null`, `Dim x` without a type), `Date` and `Currency` follow.
+   and its 3,766 answers agree apart from the 32-bit rule above. `Empty`
+   and `Null` can be written as values and behave as in VB6: `Null` spreads
+   through a calculation, counts as not true in an `If`, and cannot be
+   given to a variable of a declared type. The rest of `Variant` (`Dim x`
+   without a type, `Optional` and `IsMissing`), `Date` and `Currency`
+   follow.
 
 **After that**
 

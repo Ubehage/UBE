@@ -266,9 +266,16 @@ where they disagree with this section.
   Done on 2026-12-04 as the second part of the sixth step: every operator
   works on a `Variant`, with the kinds and errors VB6 gives
   ([tests/variant-operators/README.md](tests/variant-operators/README.md)).
-  The UBECore module `VariantOperators` works the result out. Still open of
-  `Variant` in full: `Empty` and `Null` as values and `Null` in the
-  operators; an object in a `Variant` beside an operator (error 13; VB6
+  The UBECore module `VariantOperators` works the result out.
+  Done on 2026-12-04 as the third part: `Empty` and `Null` as values, Null
+  in every operator, error 94 for Null given to a declared type, and Null
+  as a condition that is not true
+  ([tests/variant-values/README.md](tests/variant-values/README.md)). Found
+  with it: `Hex`, `Oct` and `Str` answer Null with error 94 where VB6 gives
+  Null (they give a `String` here); `Null` and `Empty` in a `Const` are
+  refused (0/11/27; VB6 not probed); `TypeName`, `IsNumeric` and
+  `IsObject` do not exist. Still open of
+  `Variant` in full: an object in a `Variant` beside an operator (error 13; VB6
   reads its default property); `Dim x` and a `Function` without a type;
   `Optional` on a `Variant`, `IsMissing` and `ParamArray`; and the compiler
   calls the library for every operator on a `Variant`, also where it knows

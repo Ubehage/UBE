@@ -31,10 +31,12 @@ Loop
 
 ## Behaviour, checked against VB6
 
-`Operators.bas` applies every operator to every pair of thirteen values
+`Operators.bas` applies every operator to every pair of fourteen values
 held in a `Variant` (nothing, `True`, a `Byte`, two `Integer`s, a `Long`, a
-`Single`, a `Double`, three texts and two zeros) and writes the kind and the
-value of each result, or the number of the error: 3250 answers. The same
+`Single`, a `Double`, three texts, two zeros and Null) and writes the kind
+and the value of each result, or the number of the error: 3766 answers
+(Null joined the table on 2026-12-04, with `Empty` and `Null` as values:
+[../variant-values/README.md](../variant-values/README.md)). The same
 file was built by VB6 on 2026-12-04 (`vb6-probe.ps1`; the answers are in
 `vb6-results.txt`), and the gate requires the compiler's program to write
 the same answers, but for the one difference below. VB6 gave the same
@@ -56,6 +58,11 @@ answers as native code and as p-code.
 | `Not` | Keeps a `Boolean`, a `Byte`, an `Integer` and a `Long`; an `Integer` for a `Variant` that holds nothing; a `Long` for a value with a fraction and a text. |
 | The minus sign | Keeps a `Single` and a `Double`; a text is read as a `Double`. |
 | The plus sign | Leaves the value as it is. |
+| Null beside `+`, `-`, `*`, `/`, `\`, `Mod`, `^`, a comparison, `Xor`, `Eqv`, and after the minus sign or `Not` | Null, also when dividing by zero. A text that is not a number beside it is still error 13, except with `+`. |
+| `&` with Null | Null is the empty text; two Nulls give Null. |
+| `And` with Null | A zero on the other side gives that zero; everything else Null. |
+| `Or` with Null | A value that is not zero on the other side gives that value; a zero gives Null. |
+| `Imp` with Null | `A Imp Null` is `Not A` unless that is zero; `Null Imp B` is `B` unless that is zero; otherwise Null. |
 
 ## Different from VB6
 
@@ -72,8 +79,6 @@ answers as native code and as p-code.
 
 ## Left open
 
-- `Null` and `Empty` cannot be written yet, so a `Variant` that holds
-  `Null` does not occur; the operators do not know it.
 - An object in a `Variant` is error 13: VB6 would read its default
   property. A value of a `Type` in a `Variant` is error 13 too.
 - An operator on a `Variant` and an object variable is refused (0/8/86), on
@@ -105,7 +110,7 @@ answers as native code and as p-code.
 powershell -NoProfile -File compiler/tests/variant-operators/check.ps1 -CompilerExe <UBE.exe>
 ```
 
-It builds `Operators.bas`, unoptimized and optimized, and compares its 3250
+It builds `Operators.bas`, unoptimized and optimized, and compares its 3766
 answers with VB6's; builds a second program that checks a `Variant` beside
 values of declared types in ordinary statements and a `LongLong` in a
 `Variant`; and requires four programs to be refused, each with the place of
@@ -116,7 +121,9 @@ the message.
 
 ## Record
 
-2026-12-04, Visual Basic 6.00.9782 and Clang 23.1.3.
+2026-12-04, Visual Basic 6.00.9782 and Clang 23.1.3. The rows are of the
+table without Null (3250 answers); the record with Null in it is in
+[../variant-values/README.md](../variant-values/README.md).
 
 | Command | Result |
 |---|---|

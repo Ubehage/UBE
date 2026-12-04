@@ -1,6 +1,10 @@
 Attribute VB_Name = "NativeText"
 ' Emits immutable byte inputs and calls ordinary UBE text support by bound identity.
 
+' The tag of a Variant that holds Null, and the error of giving Null to a value of a declared type.
+Private Const NullTag As Long = 1
+Private Const InvalidUseOfNull As Long = 94
+
 ' Stable language value tags are independent of parser keyword numbering.
 Public Function VariantTag(ByVal TypeCode As Long) As Long
     If TypeCode = SyntaxTokens.KwBoolean Then VariantTag = 11
@@ -27,6 +31,67 @@ End Function
 ' Boxes exact scalar values; fixed-type extraction reuses the existing checked conversion algorithms.
 Public Function ConvertVariant(ByRef A() As DeclarationBinder.BoundSymbol, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByVal Value As Long, ByVal SourceType As Long, ByVal DestinationType As Long) As Long
     Dim Pair As Long
+    Dim TagCode As Long
+    Dim Converted As Long
+    Dim Template As Long
+    On Error GoTo Failed
+    If SourceType = DestinationType Then ConvertVariant = Value: Exit Function
+    If DestinationType <> SyntaxTokens.KwVariant Then
+        ConvertVariant = FromVariant(A, S, B, Token, Catalog, Seen, Nexts, Node, Value, DestinationType, False)
+        Exit Function
+    End If
+    TagCode = VariantTag(SourceType)
+    If TagCode = 0 Then Call InvalidFacts(S, Node): Exit Function
+    Template = LLVMTemplates.VariantBoxValue
+    If ManagedLayouts.IsManagedScalar(SourceType) Then Template = LLVMTemplates.VariantBoxReference
+    Pair = NativeEmission.NewValue(S)
+    If Not NativeEmission.TryLine(S, B, Token, Catalog, Template, Pair, TagCode, Value, Node) Then Exit Function
+    If Not NativeEmission.GuardStatus(S, B, Token, Catalog, Seen, Nexts, Pair) Then Exit Function
+    Converted = NativeEmission.NewValue(S)
+    If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.LoadManagedExpression, Converted, Node, 0, 0) Then Exit Function
+    ConvertVariant = Converted
+    Exit Function
+Failed:
+    S.Text.Failed = True
+    S.Text.Failure = 1
+    S.Text.ErrorNumber = Err.Number
+    S.ErrorNode = Node
+End Function
+
+' Empty or Null written as a value. A Variant that holds nothing is the identity zero; one that
+' holds Null is made in the managed slot of the node.
+Public Function ValuelessValue(ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByVal IsNull As Boolean) As Long
+    Dim Pair As Long
+    Dim Made As Long
+    On Error GoTo Failed
+    If Not IsNull Then
+        ValuelessValue = NativeEmission.Literal(S, B, Token, Catalog, 0)
+        Exit Function
+    End If
+    Pair = NativeEmission.NewValue(S)
+    If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.VariantBoxValue, Pair, NullTag, NativeEmission.Literal(S, B, Token, Catalog, 0), Node) Then Exit Function
+    If Not NativeEmission.GuardStatus(S, B, Token, Catalog, Seen, Nexts, Pair) Then Exit Function
+    Made = NativeEmission.NewValue(S)
+    If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.LoadManagedExpression, Made, Node, 0, 0) Then Exit Function
+    ValuelessValue = Made
+    Exit Function
+Failed:
+    S.Text.Failed = True
+    S.Text.Failure = 1
+    S.Text.ErrorNumber = Err.Number
+    S.ErrorNode = Node
+End Function
+
+' What a Variant holds, as a Boolean for a statement that asks whether something is so. Null is
+' not so there; everywhere else it cannot be given to a value of a declared type.
+Public Function VariantCondition(ByRef A() As DeclarationBinder.BoundSymbol, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByVal Value As Long) As Long
+    VariantCondition = FromVariant(A, S, B, Token, Catalog, Seen, Nexts, Node, Value, SyntaxTokens.KwBoolean, True)
+End Function
+
+' Takes what a Variant holds out as a value of a declared type, with the checked conversion from
+' the kind it holds. Null is error 94, or False where NullIsFalse is set.
+Private Function FromVariant(ByRef A() As DeclarationBinder.BoundSymbol, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByVal Value As Long, ByVal DestinationType As Long, ByVal NullIsFalse As Boolean) As Long
+    Dim Pair As Long
     Dim Tag As Long
     Dim Scalar As Long
     Dim TypeCode As Long
@@ -37,34 +102,34 @@ Public Function ConvertVariant(ByRef A() As DeclarationBinder.BoundSymbol, ByRef
     Dim NextCase As Long
     Dim Finish As Long
     Dim Converted As Long
-    Dim Template As Long
     Dim Index As Long
     On Error GoTo Failed
-    If SourceType = DestinationType Then ConvertVariant = Value: Exit Function
-    If DestinationType = SyntaxTokens.KwVariant Then
-        TagCode = VariantTag(SourceType)
-        If TagCode = 0 Then Call InvalidFacts(S, Node): Exit Function
-        Template = LLVMTemplates.VariantBoxValue
-        If ManagedLayouts.IsManagedScalar(SourceType) Then Template = LLVMTemplates.VariantBoxReference
-        Pair = NativeEmission.NewValue(S)
-        If Not NativeEmission.TryLine(S, B, Token, Catalog, Template, Pair, TagCode, Value, Node) Then Exit Function
-        If Not NativeEmission.GuardStatus(S, B, Token, Catalog, Seen, Nexts, Pair) Then Exit Function
-        Converted = NativeEmission.NewValue(S)
-        If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.LoadManagedExpression, Converted, Node, 0, 0) Then Exit Function
-        ConvertVariant = Converted
-        Exit Function
-    End If
     Pair = NativeEmission.NewValue(S)
     If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.VariantTag, Pair, Value, 0, 0) Then Exit Function
     If Not NativeEmission.GuardCall(S, B, Token, Catalog, Seen, Nexts, Pair) Then Exit Function
     Tag = NativeEmission.NewValue(S)
     If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.CallValue, Tag, Pair, 0, 0) Then Exit Function
+    Finish = NativeEmission.NewBlock(S)
+    Literal = NativeEmission.Literal(S, B, Token, Catalog, NullTag)
+    Test = NativeEmission.NewValue(S)
+    If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.CompareEqual, Test, Tag, Literal, 0) Then Exit Function
+    If NullIsFalse Then
+        Accepted = NativeEmission.NewBlock(S)
+        NextCase = NativeEmission.NewBlock(S)
+        If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.ConditionalBranch, Test, Accepted, NextCase, 0) Then Exit Function
+        If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.Label, Accepted, 0, 0, 0) Then Exit Function
+        Literal = NativeEmission.Literal(S, B, Token, Catalog, 0)
+        If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.StoreVariantConversion, Node, Literal, 0, 0) Then Exit Function
+        If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.Branch, Finish, 0, 0, 0) Then Exit Function
+        If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.Label, NextCase, 0, 0, 0) Then Exit Function
+    Else
+        If Not NativeEmission.GuardError(S, B, Token, Catalog, Seen, Nexts, Test, InvalidUseOfNull) Then Exit Function
+    End If
     Pair = NativeEmission.NewValue(S)
     If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.VariantScalar, Pair, Value, 0, 0) Then Exit Function
     If Not NativeEmission.GuardCall(S, B, Token, Catalog, Seen, Nexts, Pair) Then Exit Function
     Scalar = NativeEmission.NewValue(S)
     If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.CallValue, Scalar, Pair, 0, 0) Then Exit Function
-    Finish = NativeEmission.NewBlock(S)
     Do While Index <= 8
         TypeCode = VariantScalarType(Index)
         TagCode = VariantTag(TypeCode)
@@ -97,7 +162,7 @@ Public Function ConvertVariant(ByRef A() As DeclarationBinder.BoundSymbol, ByRef
     If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.Label, Finish, 0, 0, 0) Then Exit Function
     Converted = NativeEmission.NewValue(S)
     If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.LoadVariantConversion, Converted, Node, 0, 0) Then Exit Function
-    ConvertVariant = Converted
+    FromVariant = Converted
     Exit Function
 Failed:
     S.Text.Failed = True

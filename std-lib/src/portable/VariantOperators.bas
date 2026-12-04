@@ -7,6 +7,11 @@ Attribute VB_Name = "VariantOperators"
 ' Basic works as a Byte or an Integer. A Long result that does not fit a Long is a Double, as in
 ' Visual Basic; a LongLong result that does not fit is error 6.
 '
+' Null beside another value gives Null, with the exceptions Visual Basic 6 makes: & takes Null as
+' the empty text unless both sides are Null, and And, Or and Imp give the result that is certain
+' whatever Null stands for (0 And Null is 0). A result that is Null is the Null that was handed in,
+' so nothing here has to make one.
+'
 ' A procedure without a handler skips a statement that fails, so each procedure here that can fail
 ' has a handler that passes the error on.
 
@@ -35,6 +40,7 @@ Private Const OperatorNot As Long = 2
 
 ' What a Variant holds, as VariantPrimitives.GetTag tells it.
 Private Const KindEmpty As Long = 0
+Private Const KindNull As Long = 1
 Private Const KindInteger As Long = 2
 Private Const KindLong As Long = 3
 Private Const KindSingle As Long = 4
@@ -69,20 +75,26 @@ Private Function WidthOf(ByVal Kind As Long) As Long
     If Kind = KindDouble Or Kind = KindString Then WidthOf = WidthDouble
 End Function
 
-' A value as text, as an assignment to a String writes it. A Variant that holds nothing is the
-' empty text.
+' A value as text, as an assignment to a String writes it. A Variant that holds nothing or Null is
+' the empty text.
 Private Function AsText(ByVal Value As Variant) As String
+    Dim Kind As Long
     On Error GoTo Failed
-    If VariantPrimitives.GetTag(Value) <> KindEmpty Then AsText = Value
+    Kind = VariantPrimitives.GetTag(Value)
+    If Kind <> KindEmpty And Kind <> KindNull Then AsText = Value
     Exit Function
 Failed:
     Err.Raise Err.Number
 End Function
 
-' The two values as one text.
+' The two values as one text. Two Nulls give Null.
 Private Function Joined(ByVal Left As Variant, ByVal Right As Variant) As Variant
     Dim Whole As String
     On Error GoTo Failed
+    If VariantPrimitives.GetTag(Left) = KindNull And VariantPrimitives.GetTag(Right) = KindNull Then
+        Joined = Left
+        Exit Function
+    End If
     Whole = AsText(Left) & AsText(Right)
     Joined = Whole
     Exit Function
@@ -99,7 +111,7 @@ End Function
 
 ' A comparison. Two texts are compared as texts, and a Variant that holds nothing beside a text is
 ' the empty text. A number is always below a text: the text is not read as a number. Everything
-' else is compared as numbers.
+' else is compared as numbers. With Null on one side the answer is Null.
 Private Function Compared(ByVal Operator As Long, ByVal Left As Variant, ByVal Right As Variant) As Variant
     Dim LeftKind As Long
     Dim RightKind As Long
@@ -112,6 +124,14 @@ Private Function Compared(ByVal Operator As Long, ByVal Left As Variant, ByVal R
     On Error GoTo Failed
     LeftKind = VariantPrimitives.GetTag(Left)
     RightKind = VariantPrimitives.GetTag(Right)
+    If LeftKind = KindNull Then
+        Compared = Left
+        Exit Function
+    End If
+    If RightKind = KindNull Then
+        Compared = Right
+        Exit Function
+    End If
     If LeftKind = KindString Or RightKind = KindString Then
         If PlusJoins(LeftKind, RightKind) Then
             Order = Text.CompareBinary(AsText(Left), AsText(Right))
@@ -201,6 +221,10 @@ Private Function Logical(ByVal Operator As Long, ByVal Left As Variant, ByVal Ri
     On Error GoTo Failed
     LeftKind = VariantPrimitives.GetTag(Left)
     RightKind = VariantPrimitives.GetTag(Right)
+    If LeftKind = KindNull Or RightKind = KindNull Then
+        Logical = LogicalBesideNull(Operator, Left, Right)
+        Exit Function
+    End If
     LeftWidth = WidthOf(LeftKind)
     RightWidth = WidthOf(RightKind)
     If LeftWidth = NotANumber Or RightWidth = NotANumber Then Err.Raise TypeMismatch
@@ -228,6 +252,37 @@ Private Function Logical(ByVal Operator As Long, ByVal Left As Variant, ByVal Ri
     Else
         AsLong = Bits
         Logical = AsLong
+    End If
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' And, Or, Xor, Eqv and Imp with Null on one side or on both. The result is Null unless it is the
+' same whatever Null stands for: a zero And Null is that zero, a value that is not zero Or Null is
+' that value, and Imp is Or with the first value inverted. The value that is known takes the kind
+' it would have beside a value of its own kind, and is checked as there.
+Private Function LogicalBesideNull(ByVal Operator As Long, ByVal Left As Variant, ByVal Right As Variant) As Variant
+    Dim Known As Variant
+    Dim Whole As LongLong
+    On Error GoTo Failed
+    If VariantPrimitives.GetTag(Left) = KindNull Then
+        LogicalBesideNull = Left
+        If VariantPrimitives.GetTag(Right) = KindNull Then Exit Function
+        Known = Logical(OperatorOr, Right, Right)
+    Else
+        LogicalBesideNull = Right
+        If Operator = OperatorImp Then
+            Known = Inverted(Left)
+        Else
+            Known = Logical(OperatorOr, Left, Left)
+        End If
+    End If
+    Whole = Known
+    If Operator = OperatorAnd Then
+        If Whole = 0 Then LogicalBesideNull = Known
+    ElseIf Operator = OperatorOr Or Operator = OperatorImp Then
+        If Whole <> 0 Then LogicalBesideNull = Known
     End If
     Exit Function
 Failed:
@@ -383,16 +438,43 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' Checks the value that stands beside Null in arithmetic: the result is Null, but a value that is
+' not a number is still error 13. Only the plus sign takes any text there, as Visual Basic 6 does.
+Private Sub CheckBesideNull(ByVal Operator As Long, ByVal Value As Variant, ByVal Kind As Long)
+    Dim Amount As Double
+    On Error GoTo Failed
+    If WidthOf(Kind) = NotANumber Then Err.Raise TypeMismatch
+    If Kind = KindString And Operator <> OperatorAdd Then Amount = Value
+    Exit Sub
+Failed:
+    Err.Raise Err.Number
+End Sub
+
 ' +, -, *, /, \, Mod and ^. The kind of the result follows the wider of the two values; a Single
-' beside a Long or a LongLong works as a Double, and so does / on two whole numbers.
+' beside a Long or a LongLong works as a Double, and so does / on two whole numbers. With Null on
+' one side the result is Null.
 Private Function Arithmetic(ByVal Operator As Long, ByVal Left As Variant, ByVal Right As Variant) As Variant
     Dim LeftWidth As Long
     Dim RightWidth As Long
     Dim Widest As Long
     Dim Small As Single
+    Dim LeftKind As Long
+    Dim RightKind As Long
     On Error GoTo Failed
-    LeftWidth = WidthOf(VariantPrimitives.GetTag(Left))
-    RightWidth = WidthOf(VariantPrimitives.GetTag(Right))
+    LeftKind = VariantPrimitives.GetTag(Left)
+    RightKind = VariantPrimitives.GetTag(Right)
+    If LeftKind = KindNull Then
+        If RightKind <> KindNull Then CheckBesideNull Operator, Right, RightKind
+        Arithmetic = Left
+        Exit Function
+    End If
+    If RightKind = KindNull Then
+        CheckBesideNull Operator, Left, LeftKind
+        Arithmetic = Right
+        Exit Function
+    End If
+    LeftWidth = WidthOf(LeftKind)
+    RightWidth = WidthOf(RightKind)
     If LeftWidth = NotANumber Or RightWidth = NotANumber Then Err.Raise TypeMismatch
     If Operator = OperatorPower Then
         Arithmetic = Raised(Left, Right)
@@ -515,10 +597,12 @@ Failed:
     Err.Raise Err.Number
 End Function
 
-' What an operator before one value gives: the minus sign or Not.
+' What an operator before one value gives: the minus sign or Not. Null stays Null.
 Public Function Unary(ByVal Operator As Long, ByVal Value As Variant) As Variant
     On Error GoTo Failed
-    If Operator = OperatorMinus Then
+    If VariantPrimitives.GetTag(Value) = KindNull Then
+        Unary = Value
+    ElseIf Operator = OperatorMinus Then
         Unary = Opposite(Value)
     Else
         Unary = Inverted(Value)

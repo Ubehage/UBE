@@ -58,6 +58,8 @@ Public Const ComputedBranchNode As Long = 45
 ' LBound or UBound of an array; the node's Value is the word. Its first child is the array and its
 ' second, when written, the number of the dimension.
 Public Const ArrayBoundNode As Long = 46
+' Empty or Null written as a value; the node's Value is the word.
+Public Const ValuelessNode As Long = 47
 
 ' Value of a ResizeNode written with Preserve.
 Public Const KeepsElements As Long = 1
@@ -855,6 +857,11 @@ Private Function ParsePrimary(ByRef B() As Byte, ByRef T() As SourceScanner.Sour
         S.Position = S.Position + 1
         Node = NewNode(T, N, S, D, NothingNode, Start)
         If Node = 0 Then Exit Function
+    ElseIf Code = SyntaxTokens.KwNull Or Code = SyntaxTokens.KwEmpty Then
+        S.Position = S.Position + 1
+        Node = NewNode(T, N, S, D, ValuelessNode, Start)
+        If Node = 0 Then Exit Function
+        N(Node - 1).Value = Code
     ElseIf Code = SyntaxTokens.KwSeek And CodeAt(B, T, S, 1) = SyntaxTokens.SymOpen Then
         Node = ParseSeekFunction(B, T, N, S, D)
         If Node = 0 Then Exit Function

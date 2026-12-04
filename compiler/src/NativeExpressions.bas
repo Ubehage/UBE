@@ -646,6 +646,26 @@ Failed:
     S.ErrorNode = S.CurrentNode
 End Function
 
+' Emits the value a statement asks about (If, ElseIf, While, Until) as a Boolean. A Variant that
+' holds Null is not so, as in Visual Basic 6, where giving it to a Boolean variable is error 94.
+Public Function EmitCondition(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef L() As AggregateLayout.StorageFact, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef Pins() As Long, ByRef Escapes() As NativeEscapes.EscapeFact, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByRef Terminated As Boolean) As Long
+    Dim Value As Long
+    On Error GoTo Failed
+    If E(Node - 1).TypeCode <> SyntaxTokens.KwVariant Or E(Node - 1).ConvertedType <> SyntaxTokens.KwBoolean Then
+        EmitCondition = EmitConvertedExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Node, SyntaxTokens.KwBoolean, Terminated)
+        Exit Function
+    End If
+    Value = EmitExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Node, Terminated)
+    If Value = 0 Or Terminated Then Exit Function
+    EmitCondition = NativeText.VariantCondition(A, S, B, Token, Catalog, Seen, Nexts, Node, Value)
+    Exit Function
+Failed:
+    S.Text.Failed = True
+    S.Text.Failure = 1
+    S.Text.ErrorNumber = Err.Number
+    S.ErrorNode = S.CurrentNode
+End Function
+
 ' Emits an operator that has a Variant on one side at least: each value is worked out as a Variant,
 ' in source order, and the Function of the library the binder kept in the node gives the result.
 Private Function EmitVariantOperator(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef L() As AggregateLayout.StorageFact, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef Pins() As Long, ByRef Escapes() As NativeEscapes.EscapeFact, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByRef Terminated As Boolean) As Long
@@ -803,15 +823,44 @@ Failed:
     S.ErrorNode = S.CurrentNode
 End Function
 
+' Emits the minus sign, the plus sign or Not before a value of a declared type.
+Private Function EmitUnaryExpression(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef L() As AggregateLayout.StorageFact, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef Pins() As Long, ByRef Escapes() As NativeEscapes.EscapeFact, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByRef Terminated As Boolean) As Long
+    Dim Child As Long
+    Dim Value As Long
+    Dim Zero As Long
+    Dim Operator As Long
+    On Error GoTo Failed
+    Child = N(Node - 1).FirstChild
+    Value = EmitConvertedExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Child, E(Child - 1).ConvertedType, Terminated)
+    If Value = 0 Or Terminated Then Exit Function
+    Operator = N(Node - 1).Value
+    If Operator = SyntaxTokens.SymMinus Then
+        If ConstantValues.IsFloating(E(Node - 1).TypeCode) Then
+            EmitUnaryExpression = NativeValues.FloatingNegate(S, B, Token, Catalog, Value, E(Node - 1).TypeCode)
+        Else
+            Zero = NativeEmission.Literal(S, B, Token, Catalog, 0)
+            EmitUnaryExpression = NativeValues.CheckedArithmetic(S, B, Token, Catalog, Seen, Nexts, Zero, Value, E(Node - 1).TypeCode, True)
+        End If
+    ElseIf Operator = SyntaxTokens.KwNot Then
+        EmitUnaryExpression = NativeValues.Complement(S, B, Token, Catalog, Seen, Nexts, Value, E(Node - 1).TypeCode)
+    ElseIf Operator = SyntaxTokens.SymPlus Then
+        EmitUnaryExpression = Value
+    Else
+        InvalidRequest S
+    End If
+    Exit Function
+Failed:
+    S.Text.Failed = True
+    S.Text.Failure = 1
+    S.Text.ErrorNumber = Err.Number
+    S.ErrorNode = S.CurrentNode
+End Function
+
 Public Function EmitExpression(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef L() As AggregateLayout.StorageFact, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef Pins() As Long, ByRef Escapes() As NativeEscapes.EscapeFact, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByRef Terminated As Boolean) As Long
     Dim Kind As Long
-    Dim Child As Long
-    Dim LeftValue As Long
-    Dim RightValue As Long
     Dim Address As Long
     Dim Result As Long
     Dim Template As Long
-    Dim Operator As Long
     On Error GoTo Failed
     If Terminated Then Exit Function
     If NativeEmission.Charge(S) = False Then Exit Function
@@ -843,6 +892,8 @@ Public Function EmitExpression(ByRef N() As SourceParser.SyntaxNode, ByRef A() A
         Result = NativeObjects.Create(A, E, L, S, B, Token, Catalog, Seen, Nexts, Node)
     ElseIf Kind = SourceParser.NothingNode Then
         Result = NativeEmission.Literal(S, B, Token, Catalog, 0)
+    ElseIf Kind = SourceParser.ValuelessNode Then
+        Result = NativeText.ValuelessValue(S, B, Token, Catalog, Seen, Nexts, Node, N(Node - 1).Value = SyntaxTokens.KwNull)
     ElseIf Kind = SourceParser.NameNode Or Kind = SourceParser.MemberNode Then
         If E(Node - 1).TrustedRole = 4 Then
             Result = NativeEmission.NewValue(S)
@@ -863,24 +914,8 @@ Public Function EmitExpression(ByRef N() As SourceParser.SyntaxNode, ByRef A() A
         Result = EmitVariantOperator(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Node, Terminated)
         If Result = 0 Or Terminated Then Exit Function
     ElseIf Kind = SourceParser.UnaryNode Then
-        Child = N(Node - 1).FirstChild
-        LeftValue = EmitConvertedExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Child, E(Child - 1).ConvertedType, Terminated)
-        If LeftValue = 0 Or Terminated Then Exit Function
-        Operator = N(Node - 1).Value
-        If Operator = SyntaxTokens.SymMinus Then
-            If ConstantValues.IsFloating(E(Node - 1).TypeCode) Then
-                Result = NativeValues.FloatingNegate(S, B, Token, Catalog, LeftValue, E(Node - 1).TypeCode)
-            Else
-                RightValue = NativeEmission.Literal(S, B, Token, Catalog, 0)
-                Result = NativeValues.CheckedArithmetic(S, B, Token, Catalog, Seen, Nexts, RightValue, LeftValue, E(Node - 1).TypeCode, True)
-            End If
-        ElseIf Operator = SyntaxTokens.KwNot Then
-            Result = NativeValues.Complement(S, B, Token, Catalog, Seen, Nexts, LeftValue, E(Node - 1).TypeCode)
-        ElseIf Operator = SyntaxTokens.SymPlus Then
-            Result = LeftValue
-        Else
-            InvalidRequest S: Exit Function
-        End If
+        Result = EmitUnaryExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Node, Terminated)
+        If Result = 0 Or Terminated Then Exit Function
     ElseIf Kind = SourceParser.CallNode Or Kind = SourceParser.ThreadStartNode Or ExpressionBinder.StoresProperty(N, A, E, Node) Then
         Result = EmitCall(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Node, Terminated)
     ElseIf Kind = SourceParser.BinaryNode Then

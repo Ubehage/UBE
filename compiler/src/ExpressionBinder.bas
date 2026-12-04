@@ -1831,6 +1831,18 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' Binds Empty or Null written as a value. They are what a Variant holds, so they are made when the
+' statement runs and a constant cannot be one of them.
+Private Function BindValueless(ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long, ByVal Required As Long) As Boolean
+    On Error GoTo Failed
+    If Required <> 0 Then BindValueless = Reject(N, M, A, F, D, DeclarationBinder.InvalidConstant, RuntimeValueInConstant, Node): Exit Function
+    F(Node - 1).TypeCode = SyntaxTokens.KwVariant
+    BindValueless = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 Private Function BindExpression(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef P() As Byte, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef H() As Long, ByRef L() As Long, ByRef U() As Long, ByRef K() As Long, ByRef X() As Byte, ByRef S As ExpressionState, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long, ByVal Required As Long, ByVal Destination As Long) As Boolean
     Dim Kind As Long
     Dim Child As Long
@@ -1853,6 +1865,8 @@ Private Function BindExpression(ByRef B() As Byte, ByRef T() As SourceScanner.So
         F(Node - 1).TypeCode = SyntaxTokens.KwObject
         F(Node - 1).ConstantKnown = True
         F(Node - 1).ConstantValue = 0
+    ElseIf Kind = SourceParser.ValuelessNode Then
+        If Not BindValueless(N, M, A, F, D, Node, Required) Then Exit Function
     ElseIf Kind = SourceParser.NewObjectNode Then
         If Required <> 0 Then BindExpression = Reject(N, M, A, F, D, DeclarationBinder.InvalidConstant, RuntimeValueInConstant, Node): Exit Function
         If Not BindNewObject(B, T, N, M, C, P, A, F, H, L, U, S, D, Node) Then Exit Function

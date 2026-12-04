@@ -68,16 +68,34 @@ alone:
        `tests/variant-operators/README.md`. The UBECore module
        `VariantOperators` works each result out; the compiler only hands
        the values over (`ExpressionBinder.BindVariantOperator`).
-     - **Next:** `Empty` and `Null` as values, and `Null` in the operators
-       (`VariantOperators` does not know it) and in the conversion
-       functions.
-     - Then `Dim x` without a type and a `Function` without a type;
-       `Optional` on a `Variant`, `IsMissing` and `ParamArray`.
+     - `Empty` and `Null` as values, with Null in the operators, in
+       conversions and as a condition. Done 2026-12-04; record
+       `tests/variant-values/README.md`.
+     - **Next:** `Dim x` without a type and a `Function` without a type;
+       then `Optional` on a `Variant`, `IsMissing` and `ParamArray`.
    - Then `Currency`, `Date`, fixed-length `String`, default properties and
      late binding. The functions that measure
    and cut text (`Len`, `Mid`, `Left`, `Right`, `Chr`, `Asc`, `InStr`) belong
    to "VB6 strings", because what they count depends on how a `String` is
    stored (decided 2026-12-03).
+
+What `Empty` and `Null` taught:
+- UBECore is built by the seed too, and the seed does not know `Null` as a
+  value. Library code never has to make one: a result that is Null is the
+  Null that was handed in (`VariantOperators`). Library code must not use an
+  operator on a `Variant` either (the seed refuses it); take the value out
+  into a variable of a declared type first.
+- A condition is emitted by `NativeExpressions.EmitCondition`, which treats
+  Null as not true. Every other way out of a `Variant` goes through
+  `NativeText.FromVariant` and is error 94 for Null.
+- `NativeExpressions.EmitExpression` went over the frame limit with one more
+  call; its branch for the minus sign and `Not` moved to
+  `EmitUnaryExpression`. A new kind of node there gets one call of a
+  procedure of its own and nothing else. The scratch script that found the
+  procedure: write the IR of the gate's `o0` project with `--emit-llvm` and
+  read the parameter list of `define … @ube.proc.<number>(`.
+- A procedure of a test program with seven `Print #` statements that each
+  join five texts is over the frame limit too; print once at the end.
 
 What the operators on a `Variant` taught:
 - A test program that is plain VB6 can be one `.bas` file that both VB6 and

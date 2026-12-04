@@ -82,7 +82,7 @@ Private Function TryEmitLoop(ByRef N() As SourceParser.SyntaxNode, ByRef A() As 
     If Not NativeFrames.TryRetireTemporaries(P, S, B, Token, Catalog) Then Exit Function
     If Not NativeEmission.Safepoint(S, B, Token, Catalog) Then Exit Function
     If Condition <> 0 Then
-        Value = NativeExpressions.EmitConvertedExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Condition, SyntaxTokens.KwBoolean, Terminated)
+        Value = NativeExpressions.EmitCondition(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Condition, Terminated)
         If S.Text.Failed Then Exit Function
         If Terminated = False Then
             Test = NativeEmission.NewValue(S)
@@ -477,7 +477,7 @@ Private Function TryEmitIf(ByRef N() As SourceParser.SyntaxNode, ByRef A() As De
         NextTest = ElseEntry
         If N(Child - 1).NextSibling <> ThenNode Then NextTest = NativeEmission.NewBlock(S)
         Terminated = False
-        Value = NativeExpressions.EmitConvertedExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Child, SyntaxTokens.KwBoolean, Terminated)
+        Value = NativeExpressions.EmitCondition(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Child, Terminated)
         If S.Text.Failed Then Exit Function
         If Terminated = False Then
             Test = NativeEmission.NewValue(S)

@@ -436,8 +436,8 @@ Failed:
 End Sub
 
 ' One value of a Print # list. A number is written with a space after it and, when it is not
-' negative, a space before it. Text, True and False are written as they are. The text is written as
-' UTF-8.
+' negative, a space before it. Text, True and False are written as they are, Null as that word, and
+' a Variant that holds nothing as nothing. The text is written as UTF-8.
 Public Sub PrintValue(ByVal Number As Integer, ByVal Value As Variant)
     Dim Bytes() As Byte
     Dim Shown As String
@@ -446,10 +446,14 @@ Public Sub PrintValue(ByVal Number As Integer, ByVal Value As Variant)
     Dim Numeric As Boolean
     On Error GoTo Failed
     Kind = VariantPrimitives.GetTag(Value)
-    If Kind <> 0 Then Shown = Value
+    If Kind = 1 Then
+        Shown = "Null"
+    ElseIf Kind <> 0 Then
+        Shown = Value
+    End If
     Text.ToUtf8 Shown, Bytes
     Count = BufferPrimitives.ByteStorageLength(Bytes)
-    Numeric = (Kind >= 2 And Kind <= 6) Or Kind = 14 Or Kind = 17 Or Kind = 20
+    Numeric =(Kind >= 2 And Kind <= 6) Or Kind = 14 Or Kind = 17 Or Kind = 20
     If Numeric And Count > 0 Then
         If Bytes(0) <> 45 Then WriteSpaces Number, 1
     End If

@@ -42,7 +42,7 @@ for($index=0;$index -lt $expected.Count;$index++){
  $part=$expected[$index].Split('|')
  if($widened -contains $part[0] -and ($part[3] -eq '2' -or $part[3] -eq '17')){$part[3]='3';$expected[$index]=$part -join '|'}
 }
-Require ($expected.Count -eq 3250) ('vb6-results.txt has '+$expected.Count+' rows, expected 3250.')
+Require ($expected.Count -eq 3766) ('vb6-results.txt has '+$expected.Count+' rows, expected 3766.')
 
 foreach($level in @('0','2')){
  $manifest=New-Project ('operators-o'+$level) 'Operators.bas' @() $level

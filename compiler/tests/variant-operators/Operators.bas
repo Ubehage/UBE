@@ -4,7 +4,7 @@ Attribute VB_Name = "Operators"
 ' built by Visual Basic 6 (vb6-probe.ps1) and by the compiler (check.ps1).
 Option Explicit
 
-Private Const LastValue As Long = 12
+Private Const LastValue As Long = 13
 
 ' The value with the number K. Number 0 is a Variant that holds nothing.
 Private Function Held(ByVal K As Long) As Variant
@@ -21,6 +21,7 @@ Private Function Held(ByVal K As Long) As Variant
     Case 10: Held = ""
     Case 11: Held = CInt(0)
     Case 12: Held = CDbl(0)
+    Case 13: Held = Null
     End Select
 End Function
 
