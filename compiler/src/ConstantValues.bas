@@ -449,6 +449,20 @@ Public Function TryUnary(ByVal Operator As Long, ByVal InputValue As LongLong, B
     If Not Fits(InputValue, InputType) Then Exit Function
     Selected = PromotedType(InputType)
     Reason = 1
+    If IsFloating(InputType) And Operator = SyntaxTokens.KwNot Then
+        ' Not makes a whole number of a value with a fraction first: a Long, as in Visual Basic 6, or
+        ' a LongLong when the value is too large for a Long.
+        Selected = SyntaxTokens.KwLong
+        If Not TryConvert(InputValue, InputType, Selected, Candidate, Reason) Then
+            Selected = SyntaxTokens.KwLongLong
+            If Not TryConvert(InputValue, InputType, Selected, Candidate, Reason) Then Exit Function
+        End If
+        Value = Not Candidate
+        TypeCode = Selected
+        Reason = 0
+        TryUnary = True
+        Exit Function
+    End If
     If IsFloating(InputType) Then
         If Operator <> SyntaxTokens.SymPlus And Operator <> SyntaxTokens.SymMinus Then Exit Function
         Candidate = InputValue
@@ -481,9 +495,12 @@ Public Function TryUnary(ByVal Operator As Long, ByVal InputValue As LongLong, B
             Candidate = 255 - InputValue
         End If
     ElseIf Operator = SyntaxTokens.SymPlus Or Operator = SyntaxTokens.SymMinus Then
-        If Selected = SyntaxTokens.KwBoolean Then Exit Function
         Candidate = InputValue
+        ' The plus sign leaves the value as it is.
+        If Operator = SyntaxTokens.SymPlus Then Selected = InputType
         If Operator = SyntaxTokens.SymMinus Then
+            ' The opposite of a Boolean is a number, as in Visual Basic 6: -True is 1.
+            If Selected = SyntaxTokens.KwBoolean Then Selected = SyntaxTokens.KwInteger
             Reason = 2
             If InputValue = Minimum(SyntaxTokens.KwLongLong) Then Exit Function
             Candidate = -InputValue
@@ -501,22 +518,35 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' Tells whether an operator works on the bits of two whole numbers.
+Public Function IsLogical(ByVal Operator As Long) As Boolean
+    IsLogical = Operator = SyntaxTokens.KwAnd Or Operator = SyntaxTokens.KwOr Or Operator = SyntaxTokens.KwXor Or Operator = SyntaxTokens.KwEqv Or Operator = SyntaxTokens.KwImp
+End Function
+
 ' The kind in which an operator works on two kinds of value, or zero when it cannot. As in Visual
 ' Basic 6: ^ works in Double; / in Double, or in Single when the two meet as a Single; \ and Mod
 ' on a value with a fraction make both whole numbers first, of the kind Long, or LongLong when one
-' of them is a LongLong. +, -, *, \ and Mod on whole numbers work in Long at least.
+' of them is a LongLong, and so do And, Or, Xor, Eqv and Imp. Two Booleans stay Booleans under
+' those five and in a comparison; anywhere else a Boolean is the Integer -1 or 0.
+' +, -, *, \ and Mod on whole numbers work in Long at least.
 Public Function BinaryDomain(ByVal Operator As Long, ByVal LeftType As Long, ByVal RightType As Long) As Long
     Dim Selected As Long
     Dim Logical As Boolean
     Dim Comparison As Boolean
+    Logical = IsLogical(Operator)
+    Comparison = Operator = SyntaxTokens.SymEqual Or Operator = SyntaxTokens.SymNotEqual Or Operator = SyntaxTokens.SymLess Or Operator = SyntaxTokens.SymGreater Or Operator = SyntaxTokens.SymLessEqual Or Operator = SyntaxTokens.SymGreaterEqual
+    If LeftType = SyntaxTokens.KwBoolean And RightType = SyntaxTokens.KwBoolean Then
+        If Logical Or Comparison Then BinaryDomain = SyntaxTokens.KwBoolean: Exit Function
+    End If
+    If LeftType = SyntaxTokens.KwBoolean Then LeftType = SyntaxTokens.KwInteger
+    If RightType = SyntaxTokens.KwBoolean Then RightType = SyntaxTokens.KwInteger
     Selected = BinaryType(LeftType, RightType)
     If Selected = 0 Then Exit Function
-    Logical = Operator = SyntaxTokens.KwAnd Or Operator = SyntaxTokens.KwOr Or Operator = SyntaxTokens.KwXor Or Operator = SyntaxTokens.KwEqv Or Operator = SyntaxTokens.KwImp
-    Comparison = Operator = SyntaxTokens.SymEqual Or Operator = SyntaxTokens.SymNotEqual Or Operator = SyntaxTokens.SymLess Or Operator = SyntaxTokens.SymGreater Or Operator = SyntaxTokens.SymLessEqual Or Operator = SyntaxTokens.SymGreaterEqual
-    If Selected = SyntaxTokens.KwBoolean Then
-        If Not Logical And Operator <> SyntaxTokens.SymEqual And Operator <> SyntaxTokens.SymNotEqual Then Exit Function
-    ElseIf Logical Then
-        If IsFloating(Selected) Then Exit Function
+    If Logical Then
+        If IsFloating(Selected) Then
+            Selected = SyntaxTokens.KwLong
+            If LeftType = SyntaxTokens.KwLongLong Or RightType = SyntaxTokens.KwLongLong Then Selected = SyntaxTokens.KwLongLong
+        End If
     ElseIf Not Comparison Then
         If Operator = SyntaxTokens.SymCaret Then
             Selected = SyntaxTokens.KwDouble
@@ -616,7 +646,7 @@ Public Function TryBinary(ByVal Operator As Long, ByVal LeftValue As LongLong, B
     Reason = 1
     Selected = BinaryDomain(Operator, LeftType, RightType)
     If Selected = 0 Then Exit Function
-    If Operator = SyntaxTokens.SymBackslash Or Operator = SyntaxTokens.KwMod Then
+    If Operator = SyntaxTokens.SymBackslash Or Operator = SyntaxTokens.KwMod Or IsLogical(Operator) Then
         If IsFloating(LeftType) Or IsFloating(RightType) Then
             ' A value too large for a Long is made a LongLong.
             If Selected = SyntaxTokens.KwLong Then
@@ -712,6 +742,9 @@ Public Function TryBinary(ByVal Operator As Long, ByVal LeftValue As LongLong, B
         Selected = SyntaxTokens.KwBoolean
     ElseIf Operator = SyntaxTokens.SymPlus Or Operator = SyntaxTokens.SymMinus Or Operator = SyntaxTokens.SymStar Or Operator = SyntaxTokens.SymBackslash Then
         Selected = WidenedType(Candidate, Selected)
+    ElseIf Selected = SyntaxTokens.KwByte Then
+        ' A Byte has no sign: Eqv and Imp turn its bits over, and the eight lowest are the result.
+        Candidate = Candidate And 255
     End If
     Value = Candidate
     TypeCode = Selected

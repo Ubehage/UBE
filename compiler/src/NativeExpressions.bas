@@ -671,7 +671,7 @@ Private Function EmitBinaryExpression(ByRef N() As SourceParser.SyntaxNode, ByRe
     Operator = N(Node - 1).Value
     If Operator = SyntaxTokens.KwIs Then
         Result = NativeObjects.CompareIdentity(S, B, Token, Catalog, LeftValue, RightValue)
-    ElseIf Operator = SyntaxTokens.SymAmpersand Then
+    ElseIf Operator = SyntaxTokens.SymAmpersand Or (Operator = SyntaxTokens.SymPlus And E(Node - 1).TypeCode = SyntaxTokens.KwString) Then
         Result = NativeText.CallSupport(A, S, B, Token, Catalog, Seen, Nexts, S.ManagedRoles.ConcatSymbol, Node, 2, LeftValue, RightValue, 0, False, True)
     ElseIf E(Child - 1).ConvertedType = SyntaxTokens.KwString Then
         LeftValue = NativeText.CallSupport(A, S, B, Token, Catalog, Seen, Nexts, S.ManagedRoles.CompareBinarySymbol, Node, 2, LeftValue, RightValue, 0, False, False)
@@ -697,11 +697,8 @@ Private Function EmitBinaryExpression(ByRef N() As SourceParser.SyntaxNode, ByRe
         Result = NativeText.CallSupport(A, S, B, Token, Catalog, Seen, Nexts, S.ManagedRoles.PowerSymbol, Node, 2, LeftValue, RightValue, 0, False, False)
     ElseIf Operator = SyntaxTokens.SymBackslash Or Operator = SyntaxTokens.KwMod Then
         Result = NativeValues.CheckedDivision(S, B, Token, Catalog, Seen, Nexts, LeftValue, RightValue, E(Node - 1).TypeCode, Operator = SyntaxTokens.KwMod)
-    ElseIf Operator = SyntaxTokens.KwAnd Or Operator = SyntaxTokens.KwOr Then
-        Template = LLVMTemplates.IntegerAnd
-        If Operator = SyntaxTokens.KwOr Then Template = LLVMTemplates.IntegerOr
-        Result = NativeEmission.NewValue(S)
-        If NativeEmission.TryLine(S, B, Token, Catalog, Template, Result, LeftValue, RightValue, 0) = False Then Exit Function
+    ElseIf ConstantValues.IsLogical(Operator) Then
+        Result = NativeValues.Logical(S, B, Token, Catalog, Seen, Nexts, LeftValue, RightValue, E(Node - 1).TypeCode, Operator)
     Else
         If ConstantValues.IsFloating(E(Child - 1).ConvertedType) Then
             Test = NativeValues.FloatingCompare(S, B, Token, Catalog, LeftValue, RightValue, E(Child - 1).ConvertedType, Operator)

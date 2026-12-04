@@ -9,6 +9,11 @@ took the kind of the place it was going to (`L = 30000 + 30000` was worked
 out as a `Long`), two `Byte`s were added as `Integer`s, and `&HFF` was
 refused.
 
+The fifth step, on 2026-12-04, added what the fourth left of VB6's
+arithmetic: a `Boolean` and a text beside a number, `Xor`, `Eqv` and `Imp`,
+`And`, `Or` and `Not` on a value with a fraction, and `&17`. Until then each
+of them was refused.
+
 ```vb
 Dim L As Long
 L = &HFF            ' 255
@@ -48,12 +53,33 @@ expressions to a `Variant` and reported its kind and value.
   least. A value with a fraction is made a `Long` first, rounded to the even
   number in the middle: `7.5 \ 2` is 4. A value too large for a `Long` is
   error 6.
-- **`And`, `Or` and `Not`** on whole numbers work in the wider kind; two
-  `Byte`s stay a `Byte` and two `Integer`s an `Integer`, and `Not` of a
-  `Byte` is a `Byte` (`Not 200` is 55).
+- **`And`, `Or`, `Xor`, `Eqv`, `Imp` and `Not`** on whole numbers work in the
+  wider kind; two `Byte`s stay a `Byte` and two `Integer`s an `Integer`, and
+  `Not` of a `Byte` is a `Byte` (`Not 200` is 55, `200 Imp 100` in two
+  `Byte`s is 119). A value with a fraction is made a `Long` first, rounded
+  as for `\`: `2.5 And 3` is 2 and `Not 1.5` is -3. `Imp` binds loosest,
+  then `Eqv`, `Xor`, `Or`, `And` and `Not`.
 - **The minus sign before a value** keeps the kind, but makes a `Long` of a
   `Byte` and of an `Integer`. The lowest `Long` has no opposite: error 6.
+  The plus sign leaves the value as it is, a text and a `Boolean` too.
 - **A comparison** is a `Boolean`.
+- **A `Boolean` beside a number** is the `Integer` -1 or 0: `True + 2.5` is
+  the `Double` 1.5, `True And 30000` the `Integer` 30000, `True = -1` is
+  True. Two `Boolean`s stay a `Boolean` under `And`, `Or`, `Xor`, `Eqv` and
+  `Imp` and are compared as -1 and 0 (`True < False`); in arithmetic they are
+  numbers too (`True / False` is error 11).
+- **A text beside a number** is read as a `Double` when the statement runs,
+  with the decimal sign of the machine: `"5" + 5` is the `Double` 10,
+  `"12" * i` a `Double`, `-"12"` the `Double` -12, and `"12" = 12` is True.
+  `\`, `Mod`, `And`, `Or`, `Xor`, `Eqv`, `Imp` and `Not` make a `Long` of it
+  as of any value with a fraction (`i \ "12"`, `Not "12"` is -13). A text
+  that is no number is error 13. Two texts are joined by `+` as by `&`
+  (`"5" + "5"` is `"55"`) and compared as texts; every other operator reads
+  both as numbers (`"5" * "5"` is 25, `"12" - "5"` is 7). A text compared
+  with a `Boolean` is read as a `Boolean`: `"12" = True` is True.
+- **`&` and octal digits without `O`** (`&17`) is an octal number, as `&O17`
+  is. The `&` must not touch a name, a number, a text or a closing bracket
+  before it: there it is a type character or joins two texts.
 
 ## Different from VB6
 
@@ -91,13 +117,25 @@ expressions to a `Variant` and reported its kind and value.
   (`&H100000000` is 4294967296, sixteen `F` are -1), and `&&` after the
   digits makes a `LongLong` of any pattern. VB6 refuses a pattern that long.
   More than 64 bits are refused here too (0/11/20).
-- **`&` and digits without `O`** (`&17`) is an octal number in VB6. Here it
-  is not read as a number (8/3/11).
-- **A `Boolean` in arithmetic** (`True + 1`, `-Flag`, `Flag And 5`), **a text
-  in arithmetic** (`"5" + 5`, `"5" * 2`) and **`Xor`, `Eqv` and `Imp`** are
-  not there yet. They are listed under "VB6 values" in `../../Roadmap.md`.
-- **`And` and `Or` on a value with a fraction** (`1.5 And 3`) are refused;
-  VB6 makes it a `Long` first.
+- **A `Boolean` in `+`, `-`, `*`, `\`, `Mod` and after the minus sign** is
+  worked on as a `Long`, by the same rule: `True + 1` is the `Long` 0 and
+  `-True` the `Long` 1, where VB6 gives an `Integer`.
+- **`Mod` of -1 by a power of two**: with `f = True`, or an `Integer`
+  variable of -1, VB6 gives 1 for `f Mod 2` and 255 for `f Mod 256`,
+  although it gives -1 for `True Mod 2`, `-1 Mod 2`, `f Mod 3` and
+  `f Mod 2&`. That is a fault in its arithmetic on an `Integer` variable;
+  UBE gives -1.
+- **`And`, `Or`, `Xor`, `Eqv`, `Imp` and `Not` on a number with a fraction
+  written in the program that is too large for a `Long`** make a `LongLong`
+  of it, as `\` does: `3000000000# And 1` is the `LongLong` 0. VB6 raises
+  error 6, and so does UBE for a variable.
+- **A text written in the program beside a number** is read when the
+  statement runs, like every text given to a number. `"5" + 5` is therefore
+  not a result known when the program is built: `Const Ten = "5" + 5` is
+  refused (0/11/24). What VB6 does there is not probed.
+- **`&` and an octal digit directly after a name, a number, a text or a
+  closing bracket** is not an octal number. VB6's editor puts the spaces in
+  as the line is typed, so its sources do not hold that form.
 
 ## The compiler's own source
 
@@ -133,35 +171,17 @@ were being looked for: `ExpressionBinder.FindInModules` (from `LookupName`),
 `NativeExpressions.CallReceiver` and `EmitGivenArguments` (from `EmitCall`).
 None of the splits changes what the compiler does.
 
-## Left for the next step
+## What VB6 gave where the gate expects something else
 
-What VB6 gave for the expressions of the probe that are not in the gate,
-because the compiler does not have them yet or does them differently. The
-variables are `b = 200`, `c = 100` (`Byte`), `i = 30000` (`Integer`),
-`l = 100000` (`Long`), `s = 2.5` (`Single`), `f = True`, `g = False` and
-`t = "12"`.
+The fifth step asked VB6 again, with a probe of 152 expressions on a
+`Boolean`, a text, `Xor`, `Eqv`, `Imp`, a value with a fraction and `&17`.
+The gate holds its answers as they are, except these: every `+`, `-`, `*`,
+`\`, `Mod` and minus sign on a `Boolean` alone or with a `Byte` or an
+`Integer` gave an `Integer` with the same value as the gate's `Long`;
+`f Mod 2` gave 1 and `f Mod 256` gave 255 (see "Different from VB6"); and
+`3000000000# And 1` gave error 6.
 
-| Expression | VB6 | | Expression | VB6 |
-|---|---|---|---|---|
-| `&17` | `Integer` 15 | | `"5" + 5` | `Double` 10 |
-| `f + f` | `Integer` -2 | | `"5" & 5` | `String` 55 |
-| `f + 1` | `Integer` 0 | | `"5" + "5"` | `String` 55 |
-| `f - g` | `Integer` -1 | | `"5" * "5"` | `Double` 25 |
-| `-f` | `Integer` 1 | | `"5" * 2` | `Double` 10 |
-| `f * 2` | `Integer` -2 | | `"5" + 2.5` | `Double` 7.5 |
-| `f / g` | error 11 | | `"a" + 5` | error 13 |
-| `f \ f` | `Integer` 1 | | `t + i` | `Double` 30012 |
-| `f And i` | `Integer` 30000 | | `t * i` | `Double` 360000 |
-| `f Or b` | `Integer` -1 | | `t + s` | `Double` 14.5 |
-| `f < g` | `Boolean` True | | `t & i` | `String` 1230000 |
-| `b Xor c` | `Byte` 172 | | `i + t` | `Double` 30012 |
-| `i Xor l` | `Long` 127888 | | `i \ t` | `Long` 2500 |
-| `f Eqv g` | `Boolean` False | | `i / t` | `Double` 2500 |
-| `b Imp c` | `Byte` 119 | | `-t` | `Double` -12 |
-| `b + t` | `Double` 212 | | `Not t` | `Long` -13 |
-| `f + t` | `Double` 11 | | | |
-
-The probe also gave, for the results the compiler gives a wider kind:
+The probe of the fourth step gave, for the results the compiler gives a wider kind:
 `30000 + 30000`, `200 * 200`, `32767 + 1`, `2147483647 + 1`, `100 * 1000`,
 `3000000000# \ 2` and `-&H8000` error 6; and for those it refuses to build:
 `i \ 0`, `i / 0`, `i Mod 0` and `d / 0` error 11; `0 / 0` error 6.
@@ -185,6 +205,27 @@ The probe also gave, for the results the compiler gives a wider kind:
   for the minus sign. `NativeValues.EmitArithmetic` and `CheckedDivision`
   therefore never work on a `Byte`; the branches that made a `Byte` of the
   result again were removed.
+- `BinaryDomain` takes a `Boolean` as an `Integer`, unless both values are
+  `Boolean`s under a comparison or one of `And`, `Or`, `Xor`, `Eqv` and
+  `Imp` (`ConstantValues.IsLogical`), and gives `Long` for those five on a
+  value with a fraction. `ExpressionBinder.BindNumericBinary` hands it a
+  text as a `Double` (as a `Boolean` when a text is compared with a
+  `Boolean`) and does not work such a result out when the program is built.
+  Nothing new was needed to carry the values over: each side of an operator
+  is converted to the kind the operator works in, and the conversions of a
+  `Boolean` and of a text to a number were there.
+- `ExpressionBinder.JoinsOrComparesTexts` tells the two cases in which two
+  texts stay texts; `ExpressionBinder.UnaryType` is the kind of the result
+  of a sign or `Not` before a value.
+- `NativeValues.Logical` writes the five operators on bits. `Xor` has the
+  new template `IntegerExclusiveOr`; `Eqv` and `Imp` use it and
+  `NativeValues.Complement`, which turns the bits over in the width of the
+  kind.
+- `SourceParser.OperatorRank` holds the order of all operators; `Imp`, `Eqv`
+  and `Xor` were put below `Or`, and the ranks the parser names
+  (`AndRank`, `NotRank`, `ComparisonRank`, `SignRank`) are constants now.
+- `SourceScanner.StartsOctal` tells whether an `&` starts a number like
+  `&17`.
 
 ## Test
 
@@ -194,10 +235,11 @@ powershell -NoProfile -File compiler/tests/number-kinds/check.ps1 -CompilerExe <
 
 It builds one program, unoptimized and optimized, that assigns 88
 expressions to a `Variant` and compares the kind and the value, or the number
-of the error, with what VB6 gave; then 27 expressions with a `LongLong` or a
-long pattern, 25 on a `Byte` or an `Integer` that are worked out as a
-`Long`, 18 whose result has a wider kind than its numbers, and 14 programs
-that must not be built.
+of the error, with what VB6 gave; 128 more from the fifth step, on a
+`Boolean`, a text, `Xor`, `Eqv`, `Imp`, a value with a fraction and `&17`;
+then 27 expressions with a `LongLong` or a long pattern, 44 on a `Byte`, an
+`Integer` or a `Boolean` that are worked out as a `Long`, 20 whose result
+has a wider kind than its numbers, and 14 programs that must not be built.
 
 ## Record
 
@@ -261,3 +303,27 @@ the compiler, when it is stored; the two checks of an `Integer` product
 divided again were removed, because the compiler no longer fails there) and
 `compiler/tests/conditional-compilation` (`expression-check.ps1`, eight
 cases of arithmetic on two `Integer`s are a `Long`).
+
+The fifth step, on 2026-12-04:
+
+| Command | Result |
+|---|---|
+| `bootstrap/tools/build-from-vb6.ps1 -Destination <folder> -Verify` | Passed: the two self-builds differ only in the time stamp of the file. |
+| `compiler/tests/number-kinds/check.ps1 -CompilerExe <UBE.exe>` | Passed, 662 assertions. |
+| `compiler/tests/emission-cancellation/check.ps1` and `compiler/tests/scanner-cancellation/inner-check.ps1` | Passed: no procedure is over the frame limit. |
+| `bootstrap/tools/run-gates.ps1 -CompilerExe <UBE.exe> -BootstrapExe <seed>` | 134 passed, 26 skipped, 7 failed. |
+
+Three of the seven are the gates that failed before this step. One is
+`compiler/tests/ide-context/loading-check.ps1`, which fails now and then and
+passed when run again. The other three expected a refusal that this step
+removed, and were changed: `bootstrap/tests/constant-values` (`Not` on a
+`Single` is a `Long`, the plus sign keeps a `Byte`, `-True` is 1, two
+`Boolean`s can be compared with `<`, a `Boolean` beside a `Long` under `And`
+is a `Long`; two vectors added),
+`compiler/tests/conditional-compilation` (`expression-check.ps1`:
+`2.5 And 3` is 2 and `True + False` is -1, both a `Long`) and
+`runtime/tests/floating-point/frontend` (the program `FloatingLogical.bas`,
+which had to be refused for `Not` on a `Single`, was removed; this gate holds
+that case now). A run of those gates, the gate of this folder and the
+loading check, with `-Filter`, passed 10 of 10. The compiler was not changed
+after the run over every gate.

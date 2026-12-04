@@ -226,7 +226,7 @@ Literal '0.0' $true '-9223372036854775808' $Double
 Literal '1&' $false '1' $Long
 Unary 17 '2147483648' $Single '0' $Single
 Unary 17 '-9223372036854775808' $Double '0' $Double
-Unary 139 '1065353216' $Single '0' 0 1
+Unary 139 '1065353216' $Single '-2' $Long
 Convert-Constant '1075838976' $Single $Long '2'
 Convert-Constant '1080033280' $Single $Long '4'
 Convert-Constant '1056964608' $Single $Bool '-1'
@@ -279,13 +279,13 @@ Unary 17 '9223372036854775807' $LongLong '-9223372036854775807' $LongLong
 Unary 17 '-2147483648' $Long '2147483648' $LongLong
 Unary 17 '-32768' $Integer '32768' $Long
 Unary 17 '255' $Byte '-255' $Integer
-Unary 16 '255' $Byte '255' $Integer
+Unary 16 '255' $Byte '255' $Byte
 Unary 139 '255' $Byte '0' $Byte
 Unary 139 '200' $Byte '55' $Byte
 Unary 139 '-9223372036854775808' $LongLong '9223372036854775807' $LongLong
 Unary 139 '-1' $Bool '0' $Bool
 Unary 139 '0' $Bool '-1' $Bool
-Unary 17 '-1' $Bool '0' 0 1
+Unary 17 '-1' $Bool '1' $Integer
 # A result outside the kind of its two numbers has the next wider kind; outside a LongLong it is refused.
 foreach($range in @(@($Integer,'32767','-32768',$Long,'32768','-32769'),@($Long,'2147483647','-2147483648',$LongLong,'2147483648','-2147483649'),@($LongLong,'9223372036854775807','-9223372036854775808',0,'0','0'))){
     $t=[int]$range[0];$hi=$range[1];$lo=$range[2];$wider=[int]$range[3];$reason=0;if($wider -eq 0){$reason=2}
@@ -318,8 +318,10 @@ Binary 135 '-1' $Bool '0' $Bool '0' $Bool
 Binary 137 '-1' $Bool '0' $Bool '-1' $Bool
 Binary 15 '-1' $Bool '-1' $Bool '-1' $Bool
 Binary 22 '-1' $Bool '0' $Bool '-1' $Bool
-Binary 18 '-1' $Bool '0' $Bool '0' 0 1
-Binary 135 '-1' $Bool '1' $Long '0' 0 1
+Binary 18 '-1' $Bool '0' $Bool '-1' $Bool
+Binary 135 '-1' $Bool '1' $Long '1' $Long
+Binary 16 '-1' $Bool '3' $Integer '2' $Long
+Binary 135 '4612811918334230528' $Double '3' $Integer '2' $Long
 foreach($op in @(15,22,18,19,20,21)){
     $v='0';if($op -in @(22,18,20)){$v='-1'}
     Binary $op '-9223372036854775808' $LongLong '9223372036854775807' $LongLong $v $Bool

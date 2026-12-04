@@ -28,7 +28,7 @@ Started 2026-11-30. The language is defined by `../lang-doc/UBE-language.md`
 (Visual Basic 6 plus the owner's additions). The ordered work list is the
 section "Align the compiler with the language definition" in `Roadmap.md`.
 
-**Current item: VB6 values.** Four steps are done; the fifth is not started.
+**Current item: VB6 values.** Five steps are done; the sixth is not started.
 
 Scope, from `Roadmap.md`: `Date` as a day count, `Currency`, `Variant` in
 full, fixed-length `String`, default properties, late binding on `Object`,
@@ -53,25 +53,36 @@ alone:
    `Byte` or an `Integer` work as a `Long` (section 3.11 of
    `../lang-doc/UBE-language.md`; same record). `And`, `Or`, `Not` and the
    kinds of written numbers stay as in VB6.
-5. **Next: what the fourth step left of VB6's arithmetic.** A `Boolean` in
-   arithmetic (`True + 1` is an `Integer` in VB6), a text in arithmetic
-   (`"5" + 5` is a `Double`), `Xor`, `Eqv` and `Imp` outside `#If`, `And` and
-   `Or` on a value with a fraction, and `&17`. The VB6 results for all of
-   them are already in the probe of the fourth step: the rows it left out of
-   `tests/number-kinds/check.ps1` are listed in that folder's README, and the
-   probe has to be run again to get them (it was not kept). The owner
-   settled on 2026-12-03 what a result of numbers written in the program is
-   that does not fit their kind: it has the next wider kind (section 3.10 of
-   `../lang-doc/UBE-language.md`; done, recorded in
-   `tests/number-kinds/README.md`). A `Boolean` or a text in such a result
-   follows the same rule when it is added in this step, and so does the rule
-   of section 3.11: `True + 1` is then a `Long`, not VB6's `Integer`.
-6. After that, in an order still to be settled: `UBound` and `LBound`,
+5. What the fourth step left of VB6's arithmetic: a `Boolean` and a text in
+   arithmetic, `Xor`, `Eqv` and `Imp` outside `#If`, `And`, `Or` and `Not`
+   on a value with a fraction, and `&17`. Done 2026-12-04; same record.
+   `True + 1` is a `Long` by section 3.11, not VB6's `Integer`.
+6. **Next**, in an order still to be settled: `UBound` and `LBound`,
    `Currency`, `Date`, `Variant` in full (with `Null`), fixed-length
    `String`, default properties and late binding. The functions that measure
    and cut text (`Len`, `Mid`, `Left`, `Right`, `Chr`, `Asc`, `InStr`) belong
    to "VB6 strings", because what they count depends on how a `String` is
    stored (decided 2026-12-03).
+
+What the fifth step taught:
+- The kind of a result is decided in one place, `ConstantValues.BinaryDomain`
+  (and `ExpressionBinder.UnaryType` for a sign or `Not`). The binder writes
+  the kind each side must be converted to on the node of that side, and the
+  emitter converts by that alone, so a new pair of kinds needs no change in
+  `NativeExpressions`.
+- `ConstantValues` also serves `#If`, and `bootstrap/tests/constant-values`
+  and `compiler/tests/conditional-compilation/expression-check.ps1` hold
+  vectors for what it refuses. A refusal that is removed fails there first;
+  run those two with the item's gate before the long run.
+- A program that had to be refused can sit as a fixture of another folder
+  (`runtime/tests/floating-point/frontend`). Search the tests for the
+  refused form before the long run.
+- VB6 is not consistent about `Mod` on a `Boolean` variable: `f Mod 2` is 1
+  and `f Mod 256` is 255 where `f Mod 3`, `True Mod 2` and `CInt(f) Mod 2`
+  follow the rule. The gate holds the rule; the record names the difference.
+- `&` followed at once by a digit is an octal number only where a value can
+  start; after a name, a number, a text or a closing bracket it joins two
+  texts (`SourceScanner.StartsOctal`).
 
 What the fourth step taught:
 - The seed keeps the old rule (a number without a type character takes the
@@ -264,7 +275,9 @@ Carried over, not part of an item:
   cause not found.
 - The public manual in `../docs/` still describes numbers as before the fourth
   step: `language/topics/types.html` says a number without a type character
-  is a `Long`. Not brought in line with sections 3.10 and 3.11 yet.
+  is a `Long`. Not brought in line with sections 3.10 and 3.11 yet, nor
+  with the fifth step (`Xor`, `Eqv`, `Imp`, a `Boolean` or a text in
+  arithmetic).
 - `bootstrap/README.md`, `bootstrap/DESIGN.md` and `bootstrap/MODULE-PARSING.md`
   still speak of "native source envelopes"; `GRAMMAR-WORDS.md` still lists
   `UBE_Name` because it is generated from the old `ube.ebnf`.

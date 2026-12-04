@@ -143,6 +143,25 @@ InvalidStorage:
     Err.Raise Err.Number
 End Function
 
+' Tells whether the & at Offset starts an octal number written without O (&17), as Visual Basic 6
+' reads it: an octal digit follows, and the & does not touch a value before it, where it is a type
+' character or joins two texts.
+Private Function StartsOctal(ByRef Source() As Byte, ByVal Offset As Long, ByVal Length As Long, ByVal First As Long) As Boolean
+    Dim Value As Long
+    On Error GoTo InvalidStorage
+    If ByteAt(Source, Offset, Length) <> 38 Then Exit Function
+    Value = ByteAt(Source, Offset + 1, Length)
+    If Value < 48 Or Value > 55 Then Exit Function
+    If Offset > First Then
+        Value = ByteAt(Source, Offset - 1, Length)
+        If NameStart(Value) Or Digit(Value) Or Value = 34 Or Value = 41 Or Value = 93 Or Value = 38 Then Exit Function
+    End If
+    StartsOctal = True
+    Exit Function
+InvalidStorage:
+    Err.Raise Err.Number
+End Function
+
 ' Scans complete decimal, based and real spellings, retaining authoritative adjacent suffixes.
 Private Function ScanNumber(ByRef Source() As Byte, ByVal Length As Long, ByRef Position As SourcePosition, ByRef Diagnostic As ScanDiagnostic) As Boolean
     Dim Work As Long
@@ -155,10 +174,12 @@ Private Function ScanNumber(ByRef Source() As Byte, ByVal Length As Long, ByRef 
     On Error GoTo InvalidStorage
     Start = Position
     If ByteAt(Source, Position.ByteOffset, Length) = 38 Then
+        ' &H and hexadecimal digits; &O and octal digits; or, as in Visual Basic 6, & and octal digits.
         Radix = 8
-        If FoldAscii(ByteAt(Source, Position.ByteOffset + 1, Length)) = 104 Then Radix = 16
+        Value = FoldAscii(ByteAt(Source, Position.ByteOffset + 1, Length))
+        If Value = 104 Then Radix = 16
         Advance Source, Length, Position
-        Advance Source, Length, Position
+        If Value = 104 Or Value = 111 Then Advance Source, Length, Position
     End If
     DigitsStart = Position.ByteOffset
     Do While RadixDigit(ByteAt(Source, Position.ByteOffset, Length), Radix)
@@ -640,7 +661,7 @@ Private Function ScanSource(ByRef Source() As Byte, ByVal RangeStart As Long, By
                 End If
             Else
                 Following = FoldAscii(ByteAt(Source, Position.ByteOffset + 1, Length))
-                If Digit(Value) Or (Value = 46 And Digit(Following)) Or (Value = 38 And (Following = 104 Or Following = 111)) Then
+                If Digit(Value) Or (Value = 46 And Digit(Following)) Or (Value = 38 And (Following = 104 Or Following = 111)) Or StartsOctal(Source, Position.ByteOffset, Length, Initial.ByteOffset) Then
                     Kind = NumberToken
                     Status = ScanNumber(Source, Length, Position, Diagnostic)
                     If Status = False Then ScanSource = False: Exit Function

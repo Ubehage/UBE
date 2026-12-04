@@ -236,11 +236,7 @@ where they disagree with this section.
   the result of an operator on two numbers have the kind VB6 gives them, and
   `&H` and `&O` numbers are read
   ([tests/number-kinds/README.md](tests/number-kinds/README.md)). Found with
-  it, and still open: a `Boolean` in arithmetic (`True + 1`, `-Flag`,
-  `Flag And 5`; 0/8/14) and a text in arithmetic (`"5" + 5`; 0/8/14) are
-  refused; `Xor`, `Eqv` and `Imp` exist only in `#If` (8/2/3 elsewhere);
-  `And` and `Or` on a value with a fraction are refused (VB6 makes it a
-  `Long`); `&17`, an octal number without `O`, is not read (8/3/11); a
+  it, and still open: a
   division by a zero written in the program (`1 / 0`) is refused when the
   program is built (0/11/25), where VB6 raises error 11 when the statement
   runs (a result too large for the kind of its numbers, `30000 + 30000`,
@@ -252,7 +248,17 @@ where they disagree with this section.
   2026-12-04 after the owner's decision of 2026-12-03: `+`, `-`, `*`, `\`,
   `Mod` and the minus sign on a `Byte` or an `Integer` work as a `Long`, so
   `i * 1000` is not error 6 (section 3.11 of `../lang-doc/UBE-language.md`;
-  same record). Found with the numbered-file statements on
+  same record).
+  Done on 2026-12-04 as the fifth step: a `Boolean` and a text in
+  arithmetic (`True + 1`, `-Flag`, `"5" + 5`), `Xor`, `Eqv` and `Imp`
+  everywhere, `And`, `Or` and `Not` on a value with a fraction, the plus
+  sign, and `&17`, an octal number without `O` (same record; it lists where
+  the result is not VB6's). Found with it, and still open: `Not` after
+  another operator (`1 + Not 2`) is refused (8/2/12; VB6 accepts it); a text
+  beside a number in a `Const` (`Const Ten = "5" + 5`) is refused (0/11/24;
+  what VB6 does there is not probed); the minus sign, `Not` and arithmetic on
+  a `Variant` are refused (0/8/14) and wait for `Variant` in full.
+  Found with the numbered-file statements on
   2026-12-02: `Get` and `Put` do not
   take an array or a `Type` value; a `Variant` variable in `Input #` and
   `Get` is read as the kind of value it holds; `FreeFile(1)` is refused

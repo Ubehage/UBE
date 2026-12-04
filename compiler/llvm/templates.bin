@@ -949,3 +949,4 @@ entry:
   store atomic i64 %bits, ptr %arg.2 monotonic, align 8
   ret { i1, i64 } { i1 true, i64 -1 }
 }
+  %v{0} = xor i64 %v{1}, %v{2}

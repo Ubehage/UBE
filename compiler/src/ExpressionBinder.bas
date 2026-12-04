@@ -1472,6 +1472,8 @@ Private Function BindTextBinary(ByRef N() As SourceParser.SyntaxNode, ByRef M() 
     Dim Reason As Long
     On Error GoTo Failed
     Operator = N(Node - 1).Value
+    ' The plus sign between two texts joins them, as & does.
+    If Operator = SyntaxTokens.SymPlus Then Operator = SyntaxTokens.SymAmpersand
     If Operator = SyntaxTokens.SymAmpersand Then
         If Not ConvertValue(N, M, A, F, X, S, D, LeftNode, SyntaxTokens.KwString) Then Exit Function
         If Not ConvertValue(N, M, A, F, X, S, D, RightNode, SyntaxTokens.KwString) Then Exit Function
@@ -1510,24 +1512,29 @@ Private Function BindNumericBinary(ByRef N() As SourceParser.SyntaxNode, ByRef M
     Dim Reason As Long
     Dim Code As Long
     Dim Comparison As Boolean
+    Dim LeftType As Long
+    Dim RightType As Long
+    Dim Textual As Boolean
     On Error GoTo Failed
-    Selected = ConstantValues.BinaryType(F(LeftNode - 1).TypeCode, F(RightNode - 1).TypeCode)
-    If Selected = 0 Then BindNumericBinary = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, OperatorNotApplicable, Node): Exit Function
-    If Operator = SyntaxTokens.SymSlash Or Operator = SyntaxTokens.SymCaret Then
-        If Selected = SyntaxTokens.KwBoolean Then BindNumericBinary = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, OperatorNotApplicable, Node): Exit Function
-    End If
-    If ConstantValues.IsFloating(Selected) Then
-        If Operator = SyntaxTokens.KwAnd Or Operator = SyntaxTokens.KwOr Then BindNumericBinary = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, OperatorNotApplicable, Node): Exit Function
-    End If
     Comparison = Operator = SyntaxTokens.SymEqual Or Operator = SyntaxTokens.SymNotEqual Or Operator = SyntaxTokens.SymLess Or Operator = SyntaxTokens.SymGreater Or Operator = SyntaxTokens.SymLessEqual Or Operator = SyntaxTokens.SymGreaterEqual
-    If Comparison = False And Operator <> SyntaxTokens.SymPlus And Operator <> SyntaxTokens.SymMinus And Operator <> SyntaxTokens.SymStar And Operator <> SyntaxTokens.SymSlash And Operator <> SyntaxTokens.SymCaret And Operator <> SyntaxTokens.SymBackslash And Operator <> SyntaxTokens.KwMod And Operator <> SyntaxTokens.KwAnd And Operator <> SyntaxTokens.KwOr Then BindNumericBinary = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, OperatorNotApplicable, Node): Exit Function
-    If Selected = SyntaxTokens.KwBoolean Then
-        If Operator <> SyntaxTokens.KwAnd And Operator <> SyntaxTokens.KwOr And Operator <> SyntaxTokens.SymEqual And Operator <> SyntaxTokens.SymNotEqual Then BindNumericBinary = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, OperatorNotApplicable, Node): Exit Function
+    LeftType = F(LeftNode - 1).TypeCode
+    RightType = F(RightNode - 1).TypeCode
+    Textual = LeftType = SyntaxTokens.KwString Or RightType = SyntaxTokens.KwString
+    If Textual Then
+        ' As in Visual Basic 6, a text beside a number is read as a number when the statement runs: as
+        ' a Double, and as a Boolean when it is compared with a Boolean.
+        If Comparison And (LeftType = SyntaxTokens.KwBoolean Or RightType = SyntaxTokens.KwBoolean) Then
+            LeftType = SyntaxTokens.KwBoolean
+            RightType = SyntaxTokens.KwBoolean
+        Else
+            If LeftType = SyntaxTokens.KwString Then LeftType = SyntaxTokens.KwDouble
+            If RightType = SyntaxTokens.KwString Then RightType = SyntaxTokens.KwDouble
+        End If
     End If
-    Selected = ConstantValues.BinaryDomain(Operator, F(LeftNode - 1).TypeCode, F(RightNode - 1).TypeCode)
+    Selected = ConstantValues.BinaryDomain(Operator, LeftType, RightType)
     If Selected = 0 Then BindNumericBinary = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, OperatorNotApplicable, Node): Exit Function
     If Operator = SyntaxTokens.SymSlash Or Operator = SyntaxTokens.SymBackslash Or Operator = SyntaxTokens.KwMod Then
-        If F(RightNode - 1).ConstantKnown Then
+        If F(RightNode - 1).ConstantKnown And F(RightNode - 1).TypeCode <> SyntaxTokens.KwString Then
             ResultType = Selected
             ' With a number on the left too, a divisor too large for a Long is made a LongLong.
             If Selected = SyntaxTokens.KwLong And F(LeftNode - 1).ConstantKnown Then
@@ -1544,7 +1551,7 @@ Private Function BindNumericBinary(ByRef N() As SourceParser.SyntaxNode, ByRef M
     If Comparison Then F(Node - 1).TypeCode = SyntaxTokens.KwBoolean
     F(LeftNode - 1).ConvertedType = Selected
     F(RightNode - 1).ConvertedType = Selected
-    If F(LeftNode - 1).ConstantKnown And F(RightNode - 1).ConstantKnown Then
+    If F(LeftNode - 1).ConstantKnown And F(RightNode - 1).ConstantKnown And Not Textual Then
         If ConstantValues.TryBinary(Operator, F(LeftNode - 1).ConstantValue, F(LeftNode - 1).TypeCode, F(RightNode - 1).ConstantValue, F(RightNode - 1).TypeCode, Value, ResultType, Reason) = False Then
             Code = DeclarationBinder.InvalidConstant
             If Reason = 1 Then Code = DeclarationBinder.Unsupported
@@ -1559,6 +1566,14 @@ Private Function BindNumericBinary(ByRef N() As SourceParser.SyntaxNode, ByRef M
     Exit Function
 Failed:
     Err.Raise Err.Number
+End Function
+
+' Tells whether an operator works on two texts as texts: the plus sign joins them and a comparison
+' compares them. Every other operator, and every operator on a text and a number, reads the text
+' as a number.
+Private Function JoinsOrComparesTexts(ByRef F() As BoundExpression, ByVal LeftNode As Long, ByVal RightNode As Long, ByVal Operator As Long) As Boolean
+    If F(LeftNode - 1).TypeCode <> SyntaxTokens.KwString Or F(RightNode - 1).TypeCode <> SyntaxTokens.KwString Then Exit Function
+    JoinsOrComparesTexts = Operator = SyntaxTokens.SymPlus Or Operator = SyntaxTokens.SymEqual Or Operator = SyntaxTokens.SymNotEqual Or Operator = SyntaxTokens.SymLess Or Operator = SyntaxTokens.SymGreater Or Operator = SyntaxTokens.SymLessEqual Or Operator = SyntaxTokens.SymGreaterEqual
 End Function
 
 ' Selects scalar operator domains and folds only independently proven typed operands.
@@ -1588,7 +1603,7 @@ Private Function BindBinary(ByRef B() As Byte, ByRef T() As SourceScanner.Source
         F(Node - 1).TypeCode = SyntaxTokens.KwBoolean
         BindBinary = True: Exit Function
     End If
-    If Operator = SyntaxTokens.SymAmpersand Or F(LeftNode - 1).TypeCode = SyntaxTokens.KwString Or F(RightNode - 1).TypeCode = SyntaxTokens.KwString Then
+    If Operator = SyntaxTokens.SymAmpersand Or JoinsOrComparesTexts(F, LeftNode, RightNode, Operator) Then
         BindBinary = BindTextBinary(N, M, A, F, X, S, D, Node, LeftNode, RightNode): Exit Function
     End If
     If Not BindNumericBinary(N, M, A, F, D, Node, LeftNode, RightNode, Operator) Then Exit Function
@@ -1596,6 +1611,23 @@ Private Function BindBinary(ByRef B() As Byte, ByRef T() As SourceScanner.Source
     Exit Function
 Failed:
     Err.Raise Err.Number
+End Function
+
+' The kind of the result of an operator before one value, as in Visual Basic 6. The plus sign leaves
+' the value as it is, a text and a Boolean too. Not keeps a whole number and a Boolean and makes a
+' Long of a value with a fraction and of a text. The minus sign keeps a value with a fraction and
+' makes a Double of a text; the opposite of a whole number and of a Boolean is worked out as a Long
+' at least, as arithmetic is.
+Private Function UnaryType(ByVal Operator As Long, ByVal TypeCode As Long) As Long
+    Dim Selected As Long
+    Selected = TypeCode
+    If Operator = SyntaxTokens.KwNot Then
+        If TypeCode = SyntaxTokens.KwString Or ConstantValues.IsFloating(TypeCode) Then Selected = SyntaxTokens.KwLong
+    ElseIf Operator = SyntaxTokens.SymMinus Then
+        If TypeCode = SyntaxTokens.KwString Then Selected = SyntaxTokens.KwDouble
+        If TypeCode = SyntaxTokens.KwBoolean Or TypeCode = SyntaxTokens.KwByte Or TypeCode = SyntaxTokens.KwInteger Then Selected = SyntaxTokens.KwLong
+    End If
+    UnaryType = Selected
 End Function
 
 ' Binds one typed expression and keeps pre-conversion constants separate from boundary conversions.
@@ -1618,17 +1650,14 @@ Private Function BindUnary(ByRef B() As Byte, ByRef T() As SourceScanner.SourceT
         Else
             If BindExpression(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Child, Required, Destination) = False Then Exit Function
             If Aggregate(F, Child) Then BindUnary = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, UnaryOperandAggregate, Node): Exit Function
-            If F(Child - 1).TypeCode = SyntaxTokens.KwString Or F(Child - 1).TypeCode = SyntaxTokens.KwObject Then BindUnary = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, OperatorNotApplicable, Node): Exit Function
-            If ConstantValues.IsFloating(F(Child - 1).TypeCode) And N(Node - 1).Value = SyntaxTokens.KwNot Then BindUnary = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, OperatorNotApplicable, Node): Exit Function
-            If F(Child - 1).TypeCode = SyntaxTokens.KwBoolean And N(Node - 1).Value <> SyntaxTokens.KwNot Then BindUnary = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, OperatorNotApplicable, Node): Exit Function
+            If F(Child - 1).TypeCode <> SyntaxTokens.KwString And F(Child - 1).TypeCode <> SyntaxTokens.KwBoolean And Not ConstantValues.IsNumeric(F(Child - 1).TypeCode) Then BindUnary = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, OperatorNotApplicable, Node): Exit Function
             CopyValue F, Node, Child
-            F(Node - 1).TypeCode = ConstantValues.PromotedType(F(Child - 1).TypeCode)
-            ' Not keeps a Byte a Byte, as in Visual Basic 6.
-            If N(Node - 1).Value = SyntaxTokens.KwNot Then F(Node - 1).TypeCode = F(Child - 1).TypeCode
-            ' The opposite of a whole number is worked out as a Long at least, as arithmetic is.
-            If N(Node - 1).Value = SyntaxTokens.SymMinus And F(Node - 1).TypeCode = SyntaxTokens.KwInteger Then F(Node - 1).TypeCode = SyntaxTokens.KwLong
+            F(Node - 1).TypeCode = UnaryType(N(Node - 1).Value, F(Child - 1).TypeCode)
             F(Child - 1).ConvertedType = F(Node - 1).TypeCode
-            If F(Child - 1).ConstantKnown Then
+            If F(Child - 1).TypeCode = SyntaxTokens.KwString Then
+                ' A text is read as a number when the statement runs; the plus sign leaves it a text.
+                If N(Node - 1).Value <> SyntaxTokens.SymPlus Then F(Node - 1).ConstantKnown = False
+            ElseIf F(Child - 1).ConstantKnown Then
                 If ConstantValues.TryUnary(N(Node - 1).Value, F(Child - 1).ConstantValue, F(Child - 1).TypeCode, Value, TypeCode, Reason) = False Then
                     Code = DeclarationBinder.InvalidConstant
                     If Reason = 1 Then Code = DeclarationBinder.Unsupported

@@ -377,3 +377,33 @@ Failed:
     State.Text.ErrorNumber = Err.Number
     State.ErrorNode = State.CurrentNode
 End Function
+
+' Works And, Or, Xor, Eqv or Imp out on the bits of two values of one kind: whole numbers or
+' Booleans. Eqv is the opposite of Xor, and Imp is Or with the opposite of the left value; the
+' opposite is taken in the width of the kind, so that a Byte stays a Byte.
+Public Function Logical(ByRef State As NativeEmission.EmissionState, ByRef Buffer() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Continuations() As Long, ByVal LeftValue As Long, ByVal RightValue As Long, ByVal TypeCode As Long, ByVal Operator As Long) As Long
+    Dim Template As Long
+    Dim Result As Long
+    On Error GoTo Failed
+    If State.Text.Failed Then Exit Function
+    If LeftValue < 1 Or RightValue < 1 Then InvalidRequest State: Exit Function
+    If TypeCode <> SyntaxTokens.KwBoolean And ConstantValues.IntegerWidth(TypeCode) = 0 Then InvalidRequest State: Exit Function
+    If Operator = SyntaxTokens.KwAnd Then Template = LLVMTemplates.IntegerAnd
+    If Operator = SyntaxTokens.KwOr Or Operator = SyntaxTokens.KwImp Then Template = LLVMTemplates.IntegerOr
+    If Operator = SyntaxTokens.KwXor Or Operator = SyntaxTokens.KwEqv Then Template = LLVMTemplates.IntegerExclusiveOr
+    If Template = 0 Then InvalidRequest State: Exit Function
+    If Operator = SyntaxTokens.KwImp Then
+        LeftValue = Complement(State, Buffer, Token, Catalog, Seen, Continuations, LeftValue, TypeCode)
+        If LeftValue = 0 Then Exit Function
+    End If
+    Result = NativeEmission.NewValue(State)
+    If Not NativeEmission.TryLine(State, Buffer, Token, Catalog, Template, Result, LeftValue, RightValue, 0) Then Exit Function
+    If Operator = SyntaxTokens.KwEqv Then Result = Complement(State, Buffer, Token, Catalog, Seen, Continuations, Result, TypeCode)
+    Logical = Result
+    Exit Function
+Failed:
+    State.Text.Failed = True
+    State.Text.Failure = 1
+    State.Text.ErrorNumber = Err.Number
+    State.ErrorNode = State.CurrentNode
+End Function

@@ -181,6 +181,12 @@ Private Const InvalidTokenCount As Long = 38
 Private Const NodeStorageFailure As Long = 5
 Private Const NodeStorage As Long = 6
 
+' How tightly some operators bind; OperatorRank gives the whole order.
+Private Const AndRank As Long = 5
+Private Const NotRank As Long = 6
+Private Const ComparisonRank As Long = 7
+Private Const SignRank As Long = 13
+
 Public Type SyntaxNode
     Kind As Long
     Value As Long
@@ -772,18 +778,23 @@ Failed:
     Err.Raise Err.Number
 End Function
 
-' Reports normative precedence for the admitted eager operators.
+' How tightly an operator between two values binds, as in Visual Basic 6, or zero for a token that
+' is no such operator. From the loosest: Imp, Eqv, Xor, Or, And, Not (NotRank), the comparisons,
+' &, + and -, Mod, \, * and /, a sign before a value (SignRank), and ^.
 Private Function OperatorRank(ByVal Code As Long) As Long
-    If Code = SyntaxTokens.KwOr Then OperatorRank = 1
-    If Code = SyntaxTokens.KwAnd Then OperatorRank = 2
-    If Code = SyntaxTokens.SymEqual Or Code = SyntaxTokens.SymNotEqual Or Code = SyntaxTokens.SymLess Or Code = SyntaxTokens.SymGreater Or Code = SyntaxTokens.SymLessEqual Or Code = SyntaxTokens.SymGreaterEqual Then OperatorRank = 4
-    If Code = SyntaxTokens.KwIs Then OperatorRank = 4
-    If Code = SyntaxTokens.SymAmpersand Then OperatorRank = 5
-    If Code = SyntaxTokens.SymPlus Or Code = SyntaxTokens.SymMinus Then OperatorRank = 6
-    If Code = SyntaxTokens.SymStar Or Code = SyntaxTokens.SymSlash Then OperatorRank = 9
-    If Code = SyntaxTokens.SymBackslash Then OperatorRank = 8
-    If Code = SyntaxTokens.KwMod Then OperatorRank = 7
-    If Code = SyntaxTokens.SymCaret Then OperatorRank = 11
+    If Code = SyntaxTokens.KwImp Then OperatorRank = 1
+    If Code = SyntaxTokens.KwEqv Then OperatorRank = 2
+    If Code = SyntaxTokens.KwXor Then OperatorRank = 3
+    If Code = SyntaxTokens.KwOr Then OperatorRank = 4
+    If Code = SyntaxTokens.KwAnd Then OperatorRank = AndRank
+    If Code = SyntaxTokens.SymEqual Or Code = SyntaxTokens.SymNotEqual Or Code = SyntaxTokens.SymLess Or Code = SyntaxTokens.SymGreater Or Code = SyntaxTokens.SymLessEqual Or Code = SyntaxTokens.SymGreaterEqual Then OperatorRank = ComparisonRank
+    If Code = SyntaxTokens.KwIs Then OperatorRank = ComparisonRank
+    If Code = SyntaxTokens.SymAmpersand Then OperatorRank = 8
+    If Code = SyntaxTokens.SymPlus Or Code = SyntaxTokens.SymMinus Then OperatorRank = 9
+    If Code = SyntaxTokens.SymStar Or Code = SyntaxTokens.SymSlash Then OperatorRank = 12
+    If Code = SyntaxTokens.SymBackslash Then OperatorRank = 11
+    If Code = SyntaxTokens.KwMod Then OperatorRank = 10
+    If Code = SyntaxTokens.SymCaret Then OperatorRank = 14
 End Function
 
 ' Parses literal, grouped and unary primaries with retained source spelling.
@@ -819,11 +830,11 @@ Private Function ParsePrimary(ByRef B() As Byte, ByRef T() As SourceScanner.Sour
         Node = NewNode(T, N, S, D, UnaryNode, Start)
         If Node = 0 Then Exit Function
         N(Node - 1).Value = Code
-        Minimum = 10
+        Minimum = SignRank
         ' A signed exponent must not absorb the next left-associative power.
         If OperandMinimum > Minimum Then Minimum = OperandMinimum
         If Code = SyntaxTokens.KwNot Then
-            Minimum = 3
+            Minimum = NotRank
             If RequireSpace(T, S, D) = False Then Exit Function
         End If
         Child = ParseExpression(B, T, N, S, D, Minimum)
@@ -881,7 +892,7 @@ Private Function ParseExpression(ByRef B() As Byte, ByRef T() As SourceScanner.S
     Dim ComparisonSeen As Boolean
     On Error GoTo Failed
     If EnterSyntax(T, S, D) = False Then Exit Function
-    If Minimum > 3 And CodeAt(B, T, S, 0) = SyntaxTokens.KwNot Then Reject T, S, D, 2, 12: Exit Function
+    If Minimum > NotRank And CodeAt(B, T, S, 0) = SyntaxTokens.KwNot Then Reject T, S, D, 2, 12: Exit Function
     LeftNode = ParsePrimary(B, T, N, S, D, Minimum)
     If LeftNode = 0 Then Exit Function
     Do
@@ -889,15 +900,15 @@ Private Function ParseExpression(ByRef B() As Byte, ByRef T() As SourceScanner.S
         Code = CodeAt(B, T, S, 0)
         Rank = OperatorRank(Code)
         If Rank = 0 Or Rank < Minimum Then Exit Do
-        If Rank = 4 Then
+        If Rank = ComparisonRank Then
             If ComparisonSeen Then Reject T, S, D, 2, 13: Exit Function
             ComparisonSeen = True
         End If
-        If Rank <= 2 Or Code = SyntaxTokens.KwMod Then
+        If Rank <= AndRank Or Code = SyntaxTokens.KwMod Then
             If RequireSpace(T, S, D) = False Then Exit Function
         End If
         S.Position = S.Position + 1
-        If Rank <= 2 Or Code = SyntaxTokens.KwMod Then
+        If Rank <= AndRank Or Code = SyntaxTokens.KwMod Then
             If RequireSpace(T, S, D) = False Then Exit Function
         End If
         RightNode = ParseExpression(B, T, N, S, D, Rank + 1)
@@ -2200,11 +2211,11 @@ Private Function ParseCaseItem(ByRef B() As Byte, ByRef T() As SourceScanner.Sou
     If Code = SyntaxTokens.KwIs Then
         S.Position = S.Position + 1
         Code = CodeAt(B, T, S, 0)
-        If OperatorRank(Code) <> 4 Or Code = SyntaxTokens.KwIs Then Reject T, S, D, MalformedSyntax, UnexpectedToken: Exit Function
+        If OperatorRank(Code) <> ComparisonRank Or Code = SyntaxTokens.KwIs Then Reject T, S, D, MalformedSyntax, UnexpectedToken: Exit Function
     End If
-    If OperatorRank(Code) = 4 And Code <> SyntaxTokens.KwIs Then
+    If OperatorRank(Code) = ComparisonRank And Code <> SyntaxTokens.KwIs Then
         S.Position = S.Position + 1
-        Operand = ParseExpression(B, T, N, S, D, 5)
+        Operand = ParseExpression(B, T, N, S, D, ComparisonRank + 1)
         If Operand = 0 Then Exit Function
         ParseCaseItem = CompareSelectValue(B, T, N, S, D, Holder, Code, Operand, Start)
         Exit Function
