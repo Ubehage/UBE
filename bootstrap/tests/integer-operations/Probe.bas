@@ -91,7 +91,8 @@ Private Function CheckPrecedence(ByVal Seed As Long) As Long
     If 2 + 3 * 8 \ 3 Mod 2 <> 2 Then CheckPrecedence = 13: Exit Function
 End Function
 
-' Byte arithmetic promotes to Integer before the destination conversion.
+' Byte arithmetic is not held to a Byte. The seed works on Bytes as Integers and the compiler as
+' Longs, so a result too large is given to an Integer here: error 6 from both.
 Private Function CheckByte(ByVal Seed As Long) As Long
     Dim A As Byte: A = 255 + Seed
     Dim B As Byte: B = 2
@@ -99,9 +100,7 @@ Private Function CheckByte(ByVal Seed As Long) As Long
     Dim I As Integer
     Dim L As Long: L = 77
     Dim Target As Byte: Target = 19
-    ' Two Bytes are multiplied as a Byte, as in VB6; a Byte with an Integer gives an Integer.
-    I = A
-    I = I * B
+    I = A * B
     If I <> 510 Then CheckByte = 1: Exit Function
     I = A \ B
     If I <> 127 Then CheckByte = 2: Exit Function
@@ -109,8 +108,9 @@ Private Function CheckByte(ByVal Seed As Long) As Long
     If I <> 1 Then CheckByte = 3: Exit Function
     B = 255
     Err.Clear
-    L = A * B
-    If L <> 77 Or Err.Number <> 6 Then CheckByte = 4: Exit Function
+    I = 77
+    I = A * B
+    If I <> 77 Or Err.Number <> 6 Then CheckByte = 4: Exit Function
     L = 255
     L = A * L
     If L <> 65025 Or Err.Number <> 6 Then CheckByte = 5: Exit Function
@@ -126,24 +126,19 @@ Private Function CheckByte(ByVal Seed As Long) As Long
     If L <> 77 Or Err.Number <> 11 Then CheckByte = 8: Exit Function
 End Function
 
-' Checks Integer-width intermediate overflow before wider assignment and grouped division.
+' Checks a result too large for an Integer that is given to an Integer. The seed raises error 6 in
+' the arithmetic and the compiler, which works on Integers as Longs, when the result is stored.
 Private Function CheckInteger(ByVal Seed As Long) As Long
     Dim A As Integer: A = 32767 + Seed
     Dim B As Integer: B = 2
     Dim Z As Integer: Z = Seed
     Dim N As Integer: N = -1
-    Dim R As Long: R = 77
+    Dim R As Integer: R = 77
     Err.Clear
     R = A * B
     If R <> 77 Or Err.Number <> 6 Then CheckInteger = 1: Exit Function
-    R = A * B \ B
-    If R <> 77 Or Err.Number <> 6 Then CheckInteger = 2: Exit Function
     R = A * (B \ B)
     If R <> 32767 Or Err.Number <> 6 Then CheckInteger = 11: Exit Function
-    R = 77
-    Err.Clear
-    R = (A * B) \ B
-    If R <> 77 Or Err.Number <> 6 Then CheckInteger = 3: Exit Function
     A = -32768%
     R = A Mod N
     If R <> 0 Or Err.Number <> 6 Then CheckInteger = 4: Exit Function

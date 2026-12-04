@@ -2,10 +2,12 @@
 
 Which kind of value a number written in a program is, and which kind the
 result of an operator on two numbers is. Changed on 2026-12-03 as the fourth
-step of the roadmap item "VB6 values": both are now as in Visual Basic 6.
-Until this step a number written without a type character took the kind of
-the place it was going to (`L = 30000 + 30000` was worked out as a `Long`),
-two `Byte`s were added as `Integer`s, and `&HFF` was refused.
+step of the roadmap item "VB6 values": both are now as in Visual Basic 6,
+except that arithmetic on whole numbers works as a `Long` at least (changed
+on 2026-12-04). Until this step a number written without a type character
+took the kind of the place it was going to (`L = 30000 + 30000` was worked
+out as a `Long`), two `Byte`s were added as `Integer`s, and `&HFF` was
+refused.
 
 ```vb
 Dim L As Long
@@ -13,6 +15,7 @@ L = &HFF            ' 255
 L = &HFFFF          ' -1: sixteen bits are an Integer
 L = &HFFFF&         ' 65535: the type character makes it a Long
 L = 30000 + 30000   ' 60000: a result known when the program is built is not held to an Integer
+L = i * 1000        ' 30000000 with an Integer of 30000: arithmetic works as a Long at least
 ```
 
 ## What it does
@@ -34,24 +37,36 @@ expressions to a `Variant` and reported its kind and value.
   (`&HFFFFFFFF` is -1). `&` after the digits makes a `Long` of any pattern of
   at most 32 bits (`&HFFFF&` is 65535), and `%` asks for an `Integer`.
   Leading zeros do not count: `&H0000FFFF` is the `Integer` -1.
-- **`+`, `-` and `*`** work in the wider kind of the two values: `Byte`,
-  `Integer`, `Long`, `Single`, `Double`. Two `Byte`s stay a `Byte`, two
-  `Integer`s an `Integer`. A `Single` with a `Long` is a `Double`. A result
-  that does not fit the kind is error 6: 200 + 100 in two `Byte`s, 100 - 200
-  in two `Byte`s, 30000 + 30000 in two `Integer`s.
+- **`+`, `-` and `*`** work in the wider kind of the two values: `Long`,
+  `Single`, `Double`. A `Byte` and an `Integer` are worked on as a `Long`
+  (see "Different from VB6"); with a `Single` or a `Double` they give that
+  kind. A `Single` with a `Long` is a `Double`. A result that does not fit
+  the kind is error 6: 2000000000 + 2000000000 in two `Long`s.
 - **`/`** gives a `Double`, but a `Single` when one value is a `Single` and
   the other a `Single`, an `Integer` or a `Byte`. **`^`** gives a `Double`.
-- **`\` and `Mod`** work in the wider kind of two whole numbers. A value with
-  a fraction is made a `Long` first, rounded to the even number in the
-  middle: `7.5 \ 2` is 4. A value too large for a `Long` is error 6.
-- **`And`, `Or` and `Not`** on whole numbers work in the wider kind; `Not` of
-  a `Byte` is a `Byte` (`Not 200` is 55).
-- **The minus sign before a value** keeps the kind, but makes an `Integer` of
-  a `Byte`. The lowest number of a kind has no opposite: error 6.
+- **`\` and `Mod`** work in the wider kind of two whole numbers, a `Long` at
+  least. A value with a fraction is made a `Long` first, rounded to the even
+  number in the middle: `7.5 \ 2` is 4. A value too large for a `Long` is
+  error 6.
+- **`And`, `Or` and `Not`** on whole numbers work in the wider kind; two
+  `Byte`s stay a `Byte` and two `Integer`s an `Integer`, and `Not` of a
+  `Byte` is a `Byte` (`Not 200` is 55).
+- **The minus sign before a value** keeps the kind, but makes a `Long` of a
+  `Byte` and of an `Integer`. The lowest `Long` has no opposite: error 6.
 - **A comparison** is a `Boolean`.
 
 ## Different from VB6
 
+- **`+`, `-`, `*`, `\`, `Mod` and the minus sign on a `Byte` or an
+  `Integer`** work as a `Long`: with `i = 30000`, `i * 1000` is the `Long`
+  30000000, `i + i` the `Long` 60000 and `i Mod 7` the `Long` 5; with two
+  `Byte`s of 200, `b + b` is the `Long` 400; `-m` with the `Integer` -32768
+  is the `Long` 32768. Only storing the result in a narrower variable can
+  fail (error 6). Visual Basic 6 works on two `Byte`s as a `Byte` and on two
+  `Integer`s as an `Integer`, makes an `Integer` of `-b`, and raises error 6
+  in the arithmetic. The owner decided this on 2026-12-03 (section 3.11 of
+  `../../../lang-doc/UBE-language.md`); the gate holds 25 such expressions,
+  22 of which were in its list of rows as VB6 gives them until then.
 - **A result of numbers written in the program, or of constants, that does
   not fit their kind** has the next wider kind that holds it: `30000 + 30000`
   is the `Long` 60000, `200 * 200` the `Long` 40000, `2147483647 + 1` the
@@ -59,8 +74,9 @@ expressions to a `Variant` and reported its kind and value.
   too large for a `Single` is a `Double`. It holds for `+`, `-`, `*`, `\`
   and the minus sign; `\` makes a `LongLong` of a value with a fraction that
   is too large for a `Long`. Visual Basic 6 raises error 6 when the statement
-  runs, and so does UBE when a variable is one of the two (`i + i`). The
-  owner decided this on 2026-12-03 (section 3.10 of
+  runs, and so does UBE when a variable is one of the two and the result
+  does not fit a `Long` (`l + l`). The owner decided this on 2026-12-03
+  (section 3.10 of
   `../../../lang-doc/UBE-language.md`); until then such a result was refused
   when the program was built.
 - **A result that cannot be at all** is refused when the program is built
@@ -164,9 +180,11 @@ The probe also gave, for the results the compiler gives a wider kind:
   as a `LongLong` and give it the kind of `BinaryDomain` or, when it does not
   fit, the next wider one (`WidenedType`). The binder gives the expression
   the kind they return.
-- Two `Byte`s are added, subtracted and multiplied as `Integer`s and the
-  result is made a `Byte` again, which is where error 6 comes from
-  (`NativeValues.EmitArithmetic`).
+- `BinaryDomain` makes a `Long` of a `Byte` and of an `Integer` for `+`,
+  `-`, `*`, `\` and `Mod`, and `ExpressionBinder.BindUnary` does the same
+  for the minus sign. `NativeValues.EmitArithmetic` and `CheckedDivision`
+  therefore never work on a `Byte`; the branches that made a `Byte` of the
+  result again were removed.
 
 ## Test
 
@@ -174,11 +192,12 @@ The probe also gave, for the results the compiler gives a wider kind:
 powershell -NoProfile -File compiler/tests/number-kinds/check.ps1 -CompilerExe <UBE.exe>
 ```
 
-It builds one program, unoptimized and optimized, that assigns 110
+It builds one program, unoptimized and optimized, that assigns 88
 expressions to a `Variant` and compares the kind and the value, or the number
 of the error, with what VB6 gave; then 27 expressions with a `LongLong` or a
-long pattern, 18 whose result has a wider kind than its numbers, and 14
-programs that must not be built.
+long pattern, 25 on a `Byte` or an `Integer` that are worked out as a
+`Long`, 18 whose result has a wider kind than its numbers, and 14 programs
+that must not be built.
 
 ## Record
 
@@ -224,3 +243,21 @@ Gates changed with it, because they expected the refusal:
 `bootstrap/tests/integer-operations` (the constants that must not be built
 are now given to a kind too narrow for them) and
 `compiler/tests/conditional-compilation` (`expression-check.ps1`, 69 cases).
+
+After the owner's decision of 2026-12-03 that arithmetic on whole numbers
+works in 32 bits at least, on 2026-12-04:
+
+| Command | Result |
+|---|---|
+| `bootstrap/tools/build-from-vb6.ps1 -Destination <folder> -Verify` | Passed: the two self-builds differ only in the time stamp of the file. |
+| `compiler/tests/number-kinds/check.ps1 -CompilerExe <UBE.exe>` | Passed, 364 assertions. |
+| `bootstrap/tools/run-gates.ps1 -CompilerExe <UBE.exe> -BootstrapExe <seed>` | 138 passed, 26 skipped, 3 failed: the three that failed before. |
+
+Gates changed with it: `bootstrap/tests/constant-values` (two `Byte`s and
+two `Integer`s give a `Long`; rows for `\` and `Mod` added),
+`bootstrap/tests/integer-operations` (`Probe.bas` gives a result too large
+to an `Integer`, which is error 6 from the seed, in the arithmetic, and from
+the compiler, when it is stored; the two checks of an `Integer` product
+divided again were removed, because the compiler no longer fails there) and
+`compiler/tests/conditional-compilation` (`expression-check.ps1`, eight
+cases of arithmetic on two `Integer`s are a `Long`).

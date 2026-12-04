@@ -49,6 +49,10 @@ alone:
 4. The kind of a number written in a program and of the result of an
    operator, and `&H` and `&O` numbers. Done 2026-12-03; record
    `tests/number-kinds/README.md`.
+   Changed on 2026-12-04: `+`, `-`, `*`, `\`, `Mod` and the minus sign on a
+   `Byte` or an `Integer` work as a `Long` (section 3.11 of
+   `../lang-doc/UBE-language.md`; same record). `And`, `Or`, `Not` and the
+   kinds of written numbers stay as in VB6.
 5. **Next: what the fourth step left of VB6's arithmetic.** A `Boolean` in
    arithmetic (`True + 1` is an `Integer` in VB6), a text in arithmetic
    (`"5" + 5` is a `Double`), `Xor`, `Eqv` and `Imp` outside `#If`, `And` and
@@ -60,7 +64,8 @@ alone:
    that does not fit their kind: it has the next wider kind (section 3.10 of
    `../lang-doc/UBE-language.md`; done, recorded in
    `tests/number-kinds/README.md`). A `Boolean` or a text in such a result
-   follows the same rule when it is added in this step.
+   follows the same rule when it is added in this step, and so does the rule
+   of section 3.11: `True + 1` is then a `Long`, not VB6's `Integer`.
 6. After that, in an order still to be settled: `UBound` and `LBound`,
    `Currency`, `Date`, `Variant` in full (with `Null`), fixed-length
    `String`, default properties and late binding. The functions that measure
@@ -257,6 +262,9 @@ Carried over, not part of an item:
   `declaration-binding/check.ps1` have each timed out at 1500 s in a full run
   (two after printing their PASS line) and pass in seconds when run again;
   cause not found.
+- The public manual in `../docs/` still describes numbers as before the fourth
+  step: `language/topics/types.html` says a number without a type character
+  is a `Long`. Not brought in line with sections 3.10 and 3.11 yet.
 - `bootstrap/README.md`, `bootstrap/DESIGN.md` and `bootstrap/MODULE-PARSING.md`
   still speak of "native source envelopes"; `GRAMMAR-WORDS.md` still lists
   `UBE_Name` because it is generated from the old `ube.ebnf`.

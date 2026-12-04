@@ -64,8 +64,6 @@ $rows=@(
  '-32768 - 1 => Long|-32769',
  '30000 + 30000& => Long|60000',
  '10 / 4 => Double|2.5',
- '10 \ 4 => Integer|2',
- '10 Mod 4 => Integer|2',
  '2 ^ 3 => Double|8',
  '7.5 \ 2 => Long|4',
  '7.5 Mod 2 => Long|0',
@@ -77,29 +75,13 @@ $rows=@(
  'Not 1& => Long|-2',
  '-1 => Integer|-1',
  '- 1& => Long|-1',
- 'b + b => E6',
- 'c + c => Byte|200',
- 'c - b => E6',
- 'b - c => Byte|100',
- 'b * c => E6',
- 'c * c => E6',
- 'b \ c => Byte|2',
- 'b Mod c => Byte|0',
  'b / c => Double|2',
- '-b => Integer|-200',
- '-c => Integer|-100',
  'Not b => Byte|55',
  'b And c => Byte|64',
  'b Or c => Byte|236',
- 'b + i => Integer|30200',
- 'b + 1 => Integer|201',
  'b + l => Long|100200',
  'b And i => Integer|0',
  'b = c => Boolean|0',
- 'i + i => E6',
- 'j + j => Integer|14',
- 'i * 2 => E6',
- 'j * 2 => Integer|14',
  'i + l => Long|130000',
  'i + s => Single|30002.5',
  'i + d => Double|30007.5',
@@ -125,13 +107,9 @@ $rows=@(
  'd Mod 2 => Long|0',
  's Mod 2 => Long|0',
  'big \ 2 => E6',
- 'j \ j => Integer|1',
- 'j Mod j => Integer|0',
  'l \ j => Long|14285',
  'j \ l => Long|0',
- 'b \ j => Integer|28',
  'l Mod j => Long|5',
- '-m => E6',
  '-n => E6',
  'Not i => Integer|-30001',
  'Not l => Long|-100001',
@@ -172,6 +150,36 @@ $wide=@(
  '-x - 2 => E6'
 )
 
+# Whole numbers are added, subtracted, multiplied and divided as a Long at least. Visual Basic 6 works
+# on two Bytes as a Byte and on two Integers as an Integer; the comment gives what it does.
+$long=@(
+ 'i * 1000 => Long|30000000',
+ 'm - 1 => Long|-32769',
+ 'i Mod 7 => Long|5',
+ '10 \ 4 => Long|2',
+ '10 Mod 4 => Long|2',
+ 'b + b => Long|400',
+ 'c + c => Long|200',
+ 'c - b => Long|-100',
+ 'b - c => Long|100',
+ 'b * c => Long|20000',
+ 'c * c => Long|10000',
+ 'b \ c => Long|2',
+ 'b Mod c => Long|0',
+ '-b => Long|-200',
+ '-c => Long|-100',
+ 'b + i => Long|30200',
+ 'b + 1 => Long|201',
+ 'i + i => Long|60000',
+ 'j + j => Long|14',
+ 'i * 2 => Long|60000',
+ 'j * 2 => Long|14',
+ 'j \ j => Long|1',
+ 'j Mod j => Long|0',
+ 'b \ j => Long|28',
+ '-m => Long|32768'
+)
+
 # Numbers written in the program whose result does not fit their kind: the result has the next
 # wider kind that holds it. Visual Basic 6 builds these and raises error 6 when the statement runs.
 $widened=@(
@@ -191,7 +199,7 @@ $widened=@(
  '30000 + 30000 + i => Long|90000',
  'ki + ki => Long|60000',
  'kl => Long|60000',
- '100 + 100 => Integer|200',
+ '100 + 100 => Long|200',
  '3E+38! * 10! => Double|3.00000000549776E+39'
 )
 
@@ -285,7 +293,7 @@ function Build([string]$Name,[string]$Level,[string[]]$Expressions){
  [pscustomobject]@{Folder=$folder;Exit=$result.Exit;Text=($result.Error+$result.Out)}
 }
 
-$all=@($rows)+@($wide)+@($widened)
+$all=@($rows)+@($wide)+@($long)+@($widened)
 $expressions=@($all|ForEach-Object{$_.Substring(0,$_.IndexOf(' => '))})
 foreach($level in @('0','2')){
  $built=Build ('kinds-o'+$level) $level $expressions
@@ -308,4 +316,4 @@ foreach($case in $refused){
  Require ($built.Text -match ('\(operation/code/reason 0/'+[regex]::Escape($case[1])+'\)')) ('['+$case[0]+'] was refused with ['+$built.Text.Trim()+'], expected 0/'+$case[1]+'.')
  Require ($built.Text -match 'Program\.bas:\d+:\d+') ('['+$case[0]+'] was refused without a place: '+$built.Text.Trim())
 }
-Write-Output "PASS $script:assertions assertions: $($rows.Count) expressions have the kind and the value Visual Basic 6 gives them, unoptimized and optimized: numbers written with and without a type character, with &H and &O, and every operator on a Byte, an Integer, a Long, a Single and a Double; $($wide.Count) more with a LongLong; $($widened.Count) whose result has a wider kind than its numbers; $($refused.Count) that cannot have a result are refused; evidence: $evidence"
+Write-Output "PASS $script:assertions assertions: $($rows.Count) expressions have the kind and the value Visual Basic 6 gives them, unoptimized and optimized: numbers written with and without a type character, with &H and &O, and every operator on a Byte, an Integer, a Long, a Single and a Double; $($wide.Count) more with a LongLong; $($long.Count) on a Byte or an Integer are worked out as a Long; $($widened.Count) whose result has a wider kind than its numbers; $($refused.Count) that cannot have a result are refused; evidence: $evidence"

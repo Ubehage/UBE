@@ -504,7 +504,7 @@ End Function
 ' The kind in which an operator works on two kinds of value, or zero when it cannot. As in Visual
 ' Basic 6: ^ works in Double; / in Double, or in Single when the two meet as a Single; \ and Mod
 ' on a value with a fraction make both whole numbers first, of the kind Long, or LongLong when one
-' of them is a LongLong.
+' of them is a LongLong. +, -, *, \ and Mod on whole numbers work in Long at least.
 Public Function BinaryDomain(ByVal Operator As Long, ByVal LeftType As Long, ByVal RightType As Long) As Long
     Dim Selected As Long
     Dim Logical As Boolean
@@ -530,6 +530,9 @@ Public Function BinaryDomain(ByVal Operator As Long, ByVal LeftType As Long, ByV
         ElseIf Operator <> SyntaxTokens.SymPlus And Operator <> SyntaxTokens.SymMinus And Operator <> SyntaxTokens.SymStar Then
             Exit Function
         End If
+        ' Not as in Visual Basic 6, which works on two Bytes as a Byte and on two Integers as an
+        ' Integer and raises error 6 above 255 and 32767: whole numbers are worked on as a Long.
+        If Selected = SyntaxTokens.KwByte Or Selected = SyntaxTokens.KwInteger Then Selected = SyntaxTokens.KwLong
     End If
     BinaryDomain = Selected
 End Function

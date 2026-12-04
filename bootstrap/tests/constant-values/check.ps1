@@ -294,15 +294,19 @@ foreach($range in @(@($Integer,'32767','-32768',$Long,'32768','-32769'),@($Long,
     Binary 17 $lo $t '1' $t $range[5] $wider $reason
     Binary 17 $hi $t '-1' $t $range[4] $wider $reason
     Binary 28 $lo $t '-1' $t $range[4] $wider $reason
-    Binary 17 $lo $t $lo $t '0' $t
-    Binary 16 $lo $t $hi $t '-1' $t
+    $least=$t;if($t -eq $Integer){$least=$Long}
+    Binary 17 $lo $t $lo $t '0' $least
+    Binary 16 $lo $t $hi $t '-1' $least
     Binary 135 $lo $t $hi $t '0' $t
     Binary 137 $lo $t $hi $t '-1' $t
 }
-Binary 16 '255' $Byte '255' $Byte '510' $Integer
-Binary 16 '200' $Byte '55' $Byte '255' $Byte
-Binary 17 '100' $Byte '200' $Byte '-100' $Integer
-Binary 26 '16' $Byte '16' $Byte '256' $Integer
+# Two Bytes and two Integers are worked on as Longs.
+Binary 16 '255' $Byte '255' $Byte '510' $Long
+Binary 16 '200' $Byte '55' $Byte '255' $Long
+Binary 17 '100' $Byte '200' $Byte '-100' $Long
+Binary 26 '16' $Byte '16' $Byte '256' $Long
+Binary 28 '200' $Byte '7' $Byte '28' $Long
+Binary 143 '30000' $Integer '7' $Integer '5' $Long
 Binary 26 '2147483647' $Long '2147483647' $Long '4611686014132420609' $LongLong
 Binary 28 (Bits 3000000000) $Double '2' $Integer '1500000000' $LongLong
 Binary 16 '1069547520' $Single '1' $Long '4612811918334230528' $Double

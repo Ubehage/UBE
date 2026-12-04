@@ -1625,6 +1625,8 @@ Private Function BindUnary(ByRef B() As Byte, ByRef T() As SourceScanner.SourceT
             F(Node - 1).TypeCode = ConstantValues.PromotedType(F(Child - 1).TypeCode)
             ' Not keeps a Byte a Byte, as in Visual Basic 6.
             If N(Node - 1).Value = SyntaxTokens.KwNot Then F(Node - 1).TypeCode = F(Child - 1).TypeCode
+            ' The opposite of a whole number is worked out as a Long at least, as arithmetic is.
+            If N(Node - 1).Value = SyntaxTokens.SymMinus And F(Node - 1).TypeCode = SyntaxTokens.KwInteger Then F(Node - 1).TypeCode = SyntaxTokens.KwLong
             F(Child - 1).ConvertedType = F(Node - 1).TypeCode
             If F(Child - 1).ConstantKnown Then
                 If ConstantValues.TryUnary(N(Node - 1).Value, F(Child - 1).ConstantValue, F(Child - 1).TypeCode, Value, TypeCode, Reason) = False Then
@@ -1633,7 +1635,7 @@ Private Function BindUnary(ByRef B() As Byte, ByRef T() As SourceScanner.SourceT
                     BindUnary = Reject(N, M, A, F, D, Code, ConstantUnaryInvalid, Node): Exit Function
                 End If
                 F(Node - 1).ConstantValue = Value
-                F(Node - 1).TypeCode = TypeCode
+                If TypeCode <> SyntaxTokens.KwInteger Or N(Node - 1).Value <> SyntaxTokens.SymMinus Then F(Node - 1).TypeCode = TypeCode
             End If
         End If
         F(Node - 1).Writable = False

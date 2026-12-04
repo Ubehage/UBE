@@ -262,11 +262,41 @@ Const Big As LongLong = 65536 * 65536  ' 4294967296
 This holds for `+`, `-`, `*`, `\` and the minus sign. What the result
 is given to still sets its limit: `Const Small As Integer = 30000 + 30000`
 is refused, and so is a whole number outside a `LongLong`. Arithmetic on
-variables is as in VB6: `i + i` with two `Integer`s of 30000 is error 6
-when the statement runs.
+variables is not widened this way: section 3.11 gives its kind, and a result
+that does not fit that kind is error 6 when the statement runs.
 
 The owner's words, 2026-12-03: "Let constant expressions be whatever the user
 want them to be; within their limits obviously."
+
+### 3.11 Whole-number arithmetic works in 32 bits at least
+
+In VB6 two `Integer`s are added as an `Integer` and two `Byte`s as a `Byte`,
+so `i * 1000` with an `Integer` of 30000 is error 6 even when the result is
+going to a `Long`.
+
+In UBE `+`, `-`, `*`, `\`, `Mod` and the minus sign before a value work as a
+`Long` when VB6 would work as a `Byte` or an `Integer`. Only storing the
+result in a narrower variable can fail.
+
+```vb
+Dim i As Integer, l As Long, b As Byte
+i = 30000
+l = i * 1000     ' 30000000; error 6 in VB6
+l = i + i        ' 60000; error 6 in VB6
+i = i + i        ' error 6: 60000 does not fit an Integer
+b = 200
+l = b + b        ' 400; error 6 in VB6
+```
+
+Everything else is as in VB6: two `Long`s are added as a `Long` and a result
+that does not fit is error 6; `And`, `Or` and `Not` keep the kind of their
+values (`Not` of a `Byte` is a `Byte`); a number written in a program keeps
+its kind (`5` is an `Integer`, `&HFFFF` is -1).
+
+The owner's words, 2026-12-03: "VB6 had a tendency to assume that everything
+that wasn't type-defined was an Integer. That also extended to arithmetic
+operations and even Mod. It put so many artificial limitations on what should
+have been 32bit. We must avoid such behavior."
 
 ## 4. Differences that follow from being 64-bit and native
 

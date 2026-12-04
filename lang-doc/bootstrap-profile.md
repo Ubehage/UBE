@@ -53,16 +53,20 @@ it means the same under both.
   after the digits makes a `LongLong`. A longer pattern is refused. `&` and
   digits without `O` (`&17`) is not admitted.
 - `+`, `-` and `*` work in the wider kind of the two values, in the order
-  `Byte`, `Integer`, `Long`, `LongLong`, `Single`, `Double`; a `Single` with a
-  `Long` or a `LongLong` gives a `Double`. A result that does not fit the
-  kind is error 6, also for two `Byte` values.
+  `Long`, `LongLong`, `Single`, `Double`; a `Single` with a `Long` or a
+  `LongLong` gives a `Double`. A `Byte` and an `Integer` are worked on as a
+  `Long` (section 3.11 of `UBE-language.md`; VB6 works on two `Byte`s as a
+  `Byte` and on two `Integer`s as an `Integer`), so `i * 1000` with an
+  `Integer` of 30000 is the `Long` 30000000. With a `Single` they are as in
+  VB6: a `Single`. A result that does not fit the kind is error 6.
 - `/` gives a `Double`, or a `Single` when one value is a `Single` and the
   other a `Single`, an `Integer` or a `Byte`. `^` gives a `Double`.
-- `\` and `Mod` work in the wider kind of two whole numbers. A `Single` or a
-  `Double` is first made a `Long` (a `LongLong` when the other value is one),
-  rounded to even; a value too large is error 6.
-- `Not` of a `Byte` is a `Byte`; a minus sign before a `Byte` gives an
-  `Integer`.
+- `\` and `Mod` work in the wider kind of two whole numbers, a `Long` at
+  least. A `Single` or a `Double` is first made a `Long` (a `LongLong` when
+  the other value is one), rounded to even; a value too large is error 6.
+- `And`, `Or` and `Not` keep the kind of their values as in VB6: `Not` of a
+  `Byte` is a `Byte`. A minus sign before a `Byte` or an `Integer` gives a
+  `Long`.
 - A result of numbers written in the program, or of constants, that does not
   fit their kind has the next wider kind that holds it (section 3.10 of
   `UBE-language.md`): `30000 + 30000` is the `Long` 60000 and
@@ -73,8 +77,8 @@ it means the same under both.
 
 Not admitted yet: a `Boolean` or a text in arithmetic, `Xor`, `Eqv` and `Imp`
 outside `#If`, and `And` and `Or` on a `Single` or a `Double`.
-`../compiler/tests/number-kinds/check.ps1` compares 110 expressions with what
-VB6 gave; `../compiler/tests/number-kinds/README.md` is the record.
+`../compiler/tests/number-kinds/check.ps1` compares 88 expressions with what
+VB6 gave and checks 25 that are worked out as a `Long`; `../compiler/tests/number-kinds/README.md` is the record.
 
 ## Current conditional compilation and execution context
 

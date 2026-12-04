@@ -248,7 +248,11 @@ where they disagree with this section.
   of `../lang-doc/UBE-language.md`); and `Long` arithmetic takes three
   more values than `LongLong` arithmetic in an unoptimized build (the operands
   are cut to 32 bits and the result widened again), which brought five
-  procedures of the compiler over the frame limit named below. Found with the numbered-file statements on
+  procedures of the compiler over the frame limit named below. Changed on
+  2026-12-04 after the owner's decision of 2026-12-03: `+`, `-`, `*`, `\`,
+  `Mod` and the minus sign on a `Byte` or an `Integer` work as a `Long`, so
+  `i * 1000` is not error 6 (section 3.11 of `../lang-doc/UBE-language.md`;
+  same record). Found with the numbered-file statements on
   2026-12-02: `Get` and `Put` do not
   take an array or a `Type` value; a `Variant` variable in `Input #` and
   `Get` is read as the kind of value it holds; `FreeFile(1)` is refused

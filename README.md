@@ -71,9 +71,12 @@ Before any new features are added, Claude is putting the existing work in order:
    their relatives, `Hex`, `Oct`, `Str`, `Val`, `Int` and `Fix`. A number
    written in a program now has the type VB6 gives it (`30000` is an
    `Integer`, `&HFFFF` is -1), and so has the result of arithmetic on two
-   numbers. One thing is deliberately not as in VB6: a constant expression is
-   not held to the size of the numbers in it, so
-   `Const Number As Long = 30000 + 30000` is 60000 and not an overflow.
+   numbers. Two things are deliberately not as in VB6. A constant expression
+   is not held to the size of the numbers in it, so
+   `Const Number As Long = 30000 + 30000` is 60000 and not an overflow. And
+   arithmetic on whole numbers works in 32 bits at least: with an `Integer`
+   of 30000, `Total = Count * 1000` is 30000000 where VB6 stops with an
+   overflow.
    `Date`, `Currency` and `Variant` in full follow.
 
 **After that**
