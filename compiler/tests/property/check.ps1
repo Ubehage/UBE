@@ -344,8 +344,7 @@ $rejected=@(
  @{Name='end-sub-for-a-property';Reason='8/2/1';Location='Thing.cls:8:';Class=@('Public Property Let P(ByVal V As Long)','End Sub');Lines=$main},
  @{Name='property-without-get-let-or-set';Reason='8/2/51';Location='Thing.cls:7:';Class=@('Public Property P() As Long','End Property');Lines=$main},
  @{Name='property-in-a-module-of-another-type';Reason='0/3/30';Location='Program.bas:4:';Class=@();Lines=@('Public Property Get P() As Long','End Property','Public Property Let P(ByVal V As Boolean)','End Property')+$main},
- @{Name='required-after-optional-in-a-function';Reason='8/2/49';Location='Program.bas:2:';Class=@();Lines=@('Private Function F(Optional ByVal A As Long, ByVal B As Long) As Long','End Function')+$main},
- @{Name='property-get-without-a-type';Reason='8/2/8';Location='Thing.cls:7:';Class=@('Public Property Get P()','End Property');Lines=$main}
+ @{Name='required-after-optional-in-a-function';Reason='8/2/49';Location='Program.bas:2:';Class=@();Lines=@('Private Function F(Optional ByVal A As Long, ByVal B As Long) As Long','End Function')+$main}
 )
 foreach($case in $rejected){
  $manifest=New-Project $case.Name $case.Lines '0' ($head+$case.Class)

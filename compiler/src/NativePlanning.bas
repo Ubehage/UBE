@@ -362,6 +362,21 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' Tells whether the code of a node takes what a Variant holds out as a value of a declared type,
+' which needs one cell of the frame: a Variant that is converted, or a variable that is given back
+' what the Variant handed over in its place holds (ExpressionBinder.GivesBack).
+Public Function ConvertsFromVariant(ByRef N() As SourceParser.SyntaxNode, ByRef E() As ExpressionBinder.BoundExpression, ByVal Node As Long) As Boolean
+    On Error GoTo Failed
+    If E(Node - 1).TypeCode = SyntaxTokens.KwVariant Then
+        ConvertsFromVariant = E(Node - 1).ConvertedType <> 0 And E(Node - 1).ConvertedType <> SyntaxTokens.KwVariant
+    Else
+        ConvertsFromVariant = ExpressionBinder.GivesBack(N, E, Node)
+    End If
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' Charges loop, monitor and Variant conversion storage in source-node order.
 Private Function PlanConstructStorage(ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef C As ProjectSyntax.ProjectCounts, ByRef E() As ExpressionBinder.BoundExpression, ByRef L() As AggregateLayout.StorageFact, ByRef Plans() As NativeSymbolPlan, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Node As Long, ByVal Scope As Long) As Boolean
     Dim Kind As Long
@@ -369,7 +384,7 @@ Private Function PlanConstructStorage(ByRef N() As SourceParser.SyntaxNode, ByRe
     Dim Cells As Long
     On Error GoTo Failed
     Kind = N(Node - 1).Kind
-    If E(Node - 1).TypeCode = SyntaxTokens.KwVariant And E(Node - 1).ConvertedType <> 0 And E(Node - 1).ConvertedType <> SyntaxTokens.KwVariant Then
+    If ConvertsFromVariant(N, E, Node) Then
         If Not AddCells(N, M, C, Plans, D, Scope, 1, Node) Then Exit Function
     End If
     If Kind = SourceParser.ForNode Then

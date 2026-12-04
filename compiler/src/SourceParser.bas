@@ -523,12 +523,35 @@ Failed:
 End Function
 
 ' Reads the type of a declaration whose name may carry a type-declaration character.
-' VB6 does not allow both the character and an As clause.
+' VB6 does not allow both the character and an As clause. With neither, the node keeps no type: a
+' constant then takes the type of its value, and anything else is a Variant (HasNoWrittenType).
 Private Function ReadDeclaredType(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByRef D As ParseDiagnostic, ByVal Node As Long, ByVal HasTypeCharacter As Boolean) As Boolean
     On Error GoTo Failed
-    If Not HasTypeCharacter Then ReadDeclaredType = ReadType(B, T, N, S, D, Node): Exit Function
-    If CodeAt(B, T, S, 0) = SyntaxTokens.KwAs Then ReadDeclaredType = Reject(T, S, D, MalformedSyntax, TypeCharacterWithAs): Exit Function
+    If CodeAt(B, T, S, 0) = SyntaxTokens.KwAs Then
+        If HasTypeCharacter Then ReadDeclaredType = Reject(T, S, D, MalformedSyntax, TypeCharacterWithAs): Exit Function
+        ReadDeclaredType = ReadType(B, T, N, S, D, Node)
+        Exit Function
+    End If
     ReadDeclaredType = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Tells whether a node is a variable, a parameter or a Function that was written without a type and is
+' therefore a Variant, as in VB6. The hidden variable an Optional ByRef parameter refers to has the
+' type of that parameter. The other hidden variables and parameters the parser adds have no written
+' type either; they get theirs from what they hold.
+Public Function HasNoWrittenType(ByRef N As SyntaxNode) As Boolean
+    On Error GoTo Failed
+    If N.TypeFirstToken >= 0 Then Exit Function
+    If N.Kind = VariableNode Then
+        HasNoWrittenType = N.Value = 0 Or N.Value = OmittedStorage
+    ElseIf N.Kind = ParameterNode Then
+        HasNoWrittenType = N.Value <> GivenFlag
+    ElseIf N.Kind = FunctionNode Then
+        HasNoWrittenType = True
+    End If
     Exit Function
 Failed:
     Err.Raise Err.Number
@@ -1043,10 +1066,7 @@ Private Function ParseVariables(ByRef B() As Byte, ByRef T() As SourceScanner.So
             If Shape = 0 Then Exit Function
             AddChild N, Node, Shape
         End If
-        ' As in VB6, a constant written without a type takes the type of its value.
-        If HasTypeCharacter Or Not Constant Or CodeAt(B, T, S, 0) = SyntaxTokens.KwAs Then
-            If Not ReadDeclaredType(B, T, N, S, D, Node, HasTypeCharacter) Then Exit Function
-        End If
+        If Not ReadDeclaredType(B, T, N, S, D, Node, HasTypeCharacter) Then Exit Function
         ' Only a constant has a value in its declaration; VB6 has no "Dim x As T = value".
         If Constant Then
             If CodeAt(B, T, S, 0) <> SyntaxTokens.SymEqual Then Reject T, S, D, 2, 16: Exit Function

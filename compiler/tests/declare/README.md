@@ -149,8 +149,10 @@ Observed in VB6 itself (probe programs built with `VB6.EXE /make` on
 - Array, object and `Variant` parameters and `ByVal … As Any` are refused
   (0/8/93); VB6 accepts them.
 - `Optional` in a `Declare` is refused (8/3/54); VB6 accepts it.
-- A `Declare Function` without a type is refused (8/2/8), as a `Function` is;
-  in VB6 it returns a `Variant`.
+- A `Declare Function` without a type returns a `Variant`, as in VB6, and
+  that is refused as any `Variant` result of a library procedure is (0/8/93;
+  it was 8/2/8 before 2026-12-04, when a `Function` without a type was
+  refused).
 - A procedure given by its number (`Alias "#3"`) and a name with other than
   plain characters are refused (0/8/94).
 - A `Declare` may follow a procedure in the module; VB6 refuses that. The

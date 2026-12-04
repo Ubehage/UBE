@@ -70,7 +70,8 @@ Observed in VB6 itself (probe programs built with `VB6.EXE /make` on
 
 Found while testing, not part of `Optional`: a literal or an expression passed
 to a `ByRef` parameter is refused unless it is written in parentheses
-(0/10/12). VB6 accepts it. Recorded in `compiler/Roadmap.md`.
+(0/10/12). VB6 accepts it. Recorded in `compiler/Roadmap.md`; accepted since
+2026-12-04 (`../untyped-declarations/README.md`).
 
 ## How it is built
 

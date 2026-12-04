@@ -20,7 +20,7 @@ $cases=@(
  @('byval',"Sub Take(ByVal Value As Boolean)`nEnd Sub`nSub Run()`nTake IS_IN_IDE`nEnd Sub",0,0,0,0),
  @('namespaces',"Type Record`nIS_IN_IDE As Boolean`nEnd Type`nSub Run()`nDim Item As Record`nItem.IS_IN_IDE = True`nGoTo IS_IN_IDE`nIS_IN_IDE:`nDim Value As Boolean: Value = IS_IN_IDE`nEnd Sub",0,0,0,0),
  @('write',"Sub Run()`nIS_IN_IDE = True`nEnd Sub",3,21,0,0),
- @('directref',"Sub Take(ByRef Value As Boolean)`nEnd Sub`nSub Run()`nTake IS_IN_IDE`nEnd Sub",10,12,0,0),
+ @('directref',"Sub Take(ByRef Value As Boolean)`nEnd Sub`nSub Run()`nTake IS_IN_IDE`nEnd Sub",0,0,0,1),
  @('local',"Sub Run()`nDim [is_in_ide] As Boolean`nEnd Sub",1,2,0,0),
  @('constant',"Const IS_IN_IDE As Boolean = False",1,2,0,0),
  @('parameter',"Sub Run(ByVal IS_IN_IDE As Boolean)`nEnd Sub",1,2,0,0),

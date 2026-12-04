@@ -51,6 +51,13 @@ Do not describe work as verified merely because it compiled, launched, completed
 Claim verification only when the relevant predefined test, assertion, comparison, or acceptance gate has passed. Report the exact command or procedure used, what it checked, and its result. Visual inspection verifies only the specific properties covered by an explicit checklist. If the required verification was not performed, say that the result is unverified.
 
 
+### Watch how long the compiler takes to build itself
+An earlier attempt at this compiler worked but took hours to run, and nobody noticed for several sessions. That must not happen again.
+- After every change to the compiler or to UBECore, read how long the compiler took to build its own source (`bootstrap/tools/build-compiler.ps1` prints "Compiler process elapsed milliseconds") and compare it with the time before the change.
+- Report that time with the verification results of the change.
+- A build that takes more than three minutes demands an explanation, and so does a clear rise below that. The time may be whatever the work honestly needs; what must be ruled out is wasted work, such as a loop that runs more often than it has to or work that is done again for something already done. Find the cause and fix it, or explain it to the owner, before building anything on top of it.
+
+
 ### Diagnose narrowly before changing broadly
 Reproduce a problem with the smallest focused sample that isolates what actually fails before changing production architecture or shared behavior. Prefer the narrowest fix justified by that evidence.
 

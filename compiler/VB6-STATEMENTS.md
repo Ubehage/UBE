@@ -178,7 +178,7 @@ takes eight bytes); `Optional`, object, array and `Variant` parameters;
 silently. They are listed under "VB6 values" in `Roadmap.md`.
 
 Left open by `Property`: a `Property Get` without a type (8/2/8, with
-`Function`); a property that returns an array or a `Type` value (0/8/11);
+`Function`; done on 2026-12-04, `tests/untyped-declarations/README.md`); a property that returns an array or a `Type` value (0/8/11);
 `Static`; default properties; reading a property that has only a `Let` is
 reported as a member not found (0/2/11) where VB6 says "Invalid use of
 property".

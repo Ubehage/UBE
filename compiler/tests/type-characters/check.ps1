@@ -109,7 +109,6 @@ $rejected=@(
  @{Name='character-and-as';Reason='8/2/44';Location='Program.bas:3:12';Lines=@('Public Function Main() As Long','    Dim s$ As String','    Main = 42','End Function')},
  @{Name='function-character-and-as';Reason='8/2/44';Location='Program.bas:2:';Lines=@('Private Function F&() As Long','End Function','Public Function Main() As Long','    Main = 42','End Function')},
  @{Name='currency-character';Reason='8/3/45';Location='Program.bas:3:10';Lines=@('Public Function Main() As Long','    Dim c@','    Main = 42','End Function')},
- @{Name='variable-without-type';Reason='8/2/8';Location='Program.bas:3:';Lines=@('Public Function Main() As Long','    Dim x','    Main = 42','End Function')},
  @{Name='constant-value-not-constant';Reason='0/11/27';Location='Program.bas:3:';Lines=@('Public Function Main() As Long','    Const Bad = Nothing','    Main = 42','End Function')},
  @{Name='character-on-sub-call';Reason='0/3/24';Location='Program.bas:6:9';Lines=@('Private Sub Work()','End Sub','Public Function Main() As Long','    Dim n As Long','    n = Work&()','    Main = 42','End Function')}
 )

@@ -71,13 +71,45 @@ alone:
      - `Empty` and `Null` as values, with Null in the operators, in
        conversions and as a condition. Done 2026-12-04; record
        `tests/variant-values/README.md`.
-     - **Next:** `Dim x` without a type and a `Function` without a type;
-       then `Optional` on a `Variant`, `IsMissing` and `ParamArray`.
+     - Declarations without a type (`Dim x`, a parameter, a `Function`),
+       with the two rules for arguments of a `ByRef` parameter that they
+       need. Done 2026-12-04; record `tests/untyped-declarations/README.md`.
+     - **Next:** `Optional` on a `Variant`, `IsMissing` and `ParamArray`.
+       After them, found with the declarations without a type and listed in
+       `Roadmap.md`: `For` with a counter that is a `Variant`, and an
+       element or a member of a declared type for a `ByRef` parameter that
+       is a `Variant`.
    - Then `Currency`, `Date`, fixed-length `String`, default properties and
      late binding. The functions that measure
    and cut text (`Len`, `Mid`, `Left`, `Right`, `Chr`, `Asc`, `InStr`) belong
    to "VB6 strings", because what they count depends on how a `String` is
    stored (decided 2026-12-03).
+
+What the declarations without a type taught:
+- A declaration without a type keeps no type tokens (`TypeFirstToken` is
+  -1), as the hidden variables and parameters of the parser do. Ask
+  `SourceParser.HasNoWrittenType` which of the two a node is.
+- An argument for a `ByRef` parameter is bound in one of four ways
+  (`ExpressionBinder.BindArgumentValue`, `ArgumentMode`): 1 a value, 2 the
+  variable itself, 3 a copy in a cell of the frame, 4 a number where the
+  address would be (library procedures). A copy that is given back to its
+  variable after the call is mode 3 too; `ExpressionBinder.GivesBack` tells
+  it from the facts on the argument, so that the planner, the frame and the
+  emitter agree without a fifth mode.
+- Code that takes a value out of a `Variant` needs a cell of the frame for
+  the node it is emitted for (`NativePlanning.ConvertsFromVariant`);
+  without it Clang reports "use of undefined value '%variant.convert…'".
+  The planner and `NativeFrames` must use the same condition.
+- A statement that stands for a library call (`Line Input #1, Target`) is a
+  `CallNode` whose `Modifier` is not zero. A rule that makes ordinary calls
+  more lenient must leave those as they are; `numbered-files` holds the
+  refusals.
+- Loosening a refusal: search the tests for its reason first
+  (`grep -rn "8/2/8" */tests`). Three gates held programs that had to be
+  refused.
+- VB6 leaves the variable of a `For Each` holding nothing when the loop has
+  run to its end, and raises error 92 for an array that was never sized.
+  Only a row that reads the variable after the loop showed it.
 
 What `Empty` and `Null` taught:
 - UBECore is built by the seed too, and the seed does not know `Null` as a

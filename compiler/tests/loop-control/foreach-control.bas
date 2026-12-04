@@ -93,8 +93,9 @@ Private Function Numbers(ByVal Depth As Long) As Boolean
     For Each Item In EmptyValues
         Exit Function
     Next Item
+    ' A loop that has run to its end leaves its variable holding nothing, as in VB6.
     Number = Item
-    If Number <> 42 Then Exit Function
+    If Number <> 0 Then Exit Function
     For Each Item In Values
         ActualTag = -1
         ActualTag = Tag(Item)
@@ -116,7 +117,7 @@ Private Function Numbers(ByVal Depth As Long) As Boolean
     Next Item
     If Seen <> 2 Then Exit Function
     Number = Item
-    If Number <> 20 Then Exit Function
+    If Number <> 0 Then Exit Function
     If Values(0) <> 90 Or Values(1) <> 91 Then Exit Function
     Numbers = True
 End Function

@@ -84,9 +84,11 @@ Before any new features are added, Claude is putting the existing work in order:
    and its 3,766 answers agree apart from the 32-bit rule above. `Empty`
    and `Null` can be written as values and behave as in VB6: `Null` spreads
    through a calculation, counts as not true in an `If`, and cannot be
-   given to a variable of a declared type. The rest of `Variant` (`Dim x`
-   without a type, `Optional` and `IsMissing`), `Date` and `Currency`
-   follow.
+   given to a variable of a declared type. A declaration without a type
+   (`Dim x`, a parameter, a `Function`) is a `Variant`, and a number or an
+   expression can be handed to a `ByRef` parameter, as in VB6. The rest of
+   `Variant` (`Optional` and `IsMissing`, `ParamArray`, `For` with a
+   `Variant` counter), `Date` and `Currency` follow.
 
 **After that**
 

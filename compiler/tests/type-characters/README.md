@@ -40,8 +40,9 @@ earlier constants (`Const Twice = MAX * 2`).
 
 - `@` (`Currency`) is rejected as not supported; `Currency` belongs to the
   roadmap item "VB6 values".
-- A variable, parameter or function without a type (`Dim x`) is still rejected.
-  In VB6 it is a `Variant`; that also belongs to "VB6 values".
+- A variable, parameter or function without a type (`Dim x`) was rejected.
+  Since 2026-12-04 it is a `Variant`, as in VB6
+  ([../untyped-declarations/README.md](../untyped-declarations/README.md)).
 - A whole-number literal without a character is typed `Long` by this compiler,
   where VB6 uses `Integer` when the value fits. So `Const MAX = 40` is a `Long`
   here and an `Integer` in VB6. This is a question about literals, not

@@ -31,6 +31,7 @@ Public Function NeedsSource(ByRef Bytes() As Byte, ByRef Tokens() As SourceScann
         If Nodes(Index).Kind = SourceParser.StringNode Then NeedsSource = True: Exit Function
         If Nodes(Index).Kind = SourceParser.BinaryNode And Nodes(Index).Value = SyntaxTokens.SymAmpersand Then NeedsSource = True: Exit Function
         If Nodes(Index).Kind = SourceParser.BinaryNode And Nodes(Index).Value = SyntaxTokens.SymCaret Then NeedsSource = True: Exit Function
+        If SourceParser.HasNoWrittenType(Nodes(Index)) Then NeedsSource = True: Exit Function
         Token = Nodes(Index).TypeFirstToken
         If Token >= 0 Then
             If ManagedLayouts.IsManagedScalar(SyntaxTokens.DeclaredTypeCode(Bytes, Tokens, Token, Counts.TokenCount)) Then NeedsSource = True: Exit Function

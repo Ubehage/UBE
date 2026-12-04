@@ -398,6 +398,47 @@ Failed:
     S.ErrorNode = S.CurrentNode
 End Function
 
+' Gives each variable of a declared type that was handed to a ByRef parameter that is a Variant what
+' that Variant holds now the call has returned, converted to the type of the variable
+' (ExpressionBinder.GivesBack). A value that the type cannot take is the error of that conversion,
+' raised here. Values holds the address of each Variant that was handed over.
+Private Function GiveBackArguments(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByVal Symbol As Long, ByRef Values() As Long) As Boolean
+    Dim Argument As Long
+    Dim Parameter As Long
+    Dim Place As Long
+    Dim Index As Long
+    Dim Held As Long
+    Dim Converted As Long
+    Dim Address As Long
+    On Error GoTo Failed
+    Argument = ExpressionBinder.FirstArgument(N, Node)
+    Parameter = A(Symbol - 1).FirstParameter
+    Do
+        Place = ExpressionBinder.CallPlace(N, A, Parameter, Argument)
+        If Place = 0 Then Exit Do
+        If Place = ExpressionBinder.GivenPlace Then
+            If ExpressionBinder.GivesBack(N, E, Argument) Then
+                Held = NativeEmission.NewValue(S)
+                If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.TextRootLoad, Held, Values(Index), Argument, 0) Then Exit Function
+                Converted = NativeText.ConvertVariant(A, S, B, Token, Catalog, Seen, Nexts, Argument, Held, SyntaxTokens.KwVariant, E(Argument - 1).TypeCode)
+                If Converted = 0 Then Exit Function
+                Address = NativeStorage.StorageAddress(A, P, S, B, Token, Catalog, E(Argument - 1).SymbolIndex)
+                If Address = 0 Then Exit Function
+                If Not NativeStorage.StoreScalar(S, B, Token, Catalog, Address, Converted, E(Argument - 1).TypeCode) Then Exit Function
+            End If
+        End If
+        Index = Index + 1
+        ExpressionBinder.NextCallPlace N, A, Place, Parameter, Argument
+    Loop
+    GiveBackArguments = True
+    Exit Function
+Failed:
+    S.Text.Failed = True
+    S.Text.Failure = 1
+    S.Text.ErrorNumber = Err.Number
+    S.ErrorNode = S.CurrentNode
+End Function
+
 ' Writes the call instruction itself: the procedure, the object it belongs to when it has one, and
 ' every prepared argument with its owner. Returns the value that holds the status and the result,
 ' or zero when the text could not be written.
@@ -557,6 +598,7 @@ Private Function EmitCall(ByRef N() As SourceParser.SyntaxNode, ByRef A() As Dec
         ' Text that came back from a library procedure could not be stored: the runtime set the error.
         If NativeEmission.GuardStatus(S, B, Token, Catalog, Seen, Nexts, TextStatus) = False Then Exit Function
     End If
+    If Not GiveBackArguments(N, A, E, P, S, B, Token, Catalog, Seen, Nexts, Node, Symbol, Values) Then Exit Function
     If Not NativeEmission.Safepoint(S, B, Token, Catalog) Then Exit Function
     If Not ManagedLayouts.IsManagedScalar(E(Node - 1).TypeCode) Then
         Result = NativeEmission.NewValue(S)

@@ -726,6 +726,8 @@ Private Function ResolveSignatures(ByRef B() As Byte, ByRef T() As SourceScanner
             Code = 0
             First = N(Node - 1).TypeFirstToken
             If First >= 0 Then Code = SyntaxTokens.DeclaredTypeCode(B, T, First, C.TokenCount)
+            ' As in VB6, a variable, a parameter or a Function written without a type is a Variant.
+            If SourceParser.HasNoWrittenType(N(Node - 1)) Then Code = SyntaxTokens.KwVariant
             If Code = SyntaxTokens.KwBoolean Or Code = SyntaxTokens.KwByte Or Code = SyntaxTokens.KwInteger Or Code = SyntaxTokens.KwLong Or Code = SyntaxTokens.KwLongLong Or Code = SyntaxTokens.KwSingle Or Code = SyntaxTokens.KwDouble Or Code = SyntaxTokens.KwString Or Code = SyntaxTokens.KwVariant Or Code = SyntaxTokens.KwObject Then
                 If Kind = SourceParser.ConstantNode And (Code = SyntaxTokens.KwVariant Or Code = SyntaxTokens.KwObject) Then ResolveSignatures = Reject(T, N, D, InvalidUse, InvalidDeclaredType, A(Index).ModuleIndex, Node): Exit Function
                 If First >= 0 Then

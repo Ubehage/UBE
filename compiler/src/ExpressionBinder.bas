@@ -869,6 +869,56 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' Tells whether an argument is a value that is not a variable: a number, a text, a constant or the
+' result of an expression. As in VB6 it reaches a ByRef parameter as a copy. Where a statement stands
+' for the call of a library procedure (Line Input #1, Target) the place wants a variable, and such a
+' value is refused there as before.
+Private Function IsPlainValue(ByRef N() As SourceParser.SyntaxNode, ByRef F() As BoundExpression, ByVal Argument As Long) As Boolean
+    Dim Parent As Long
+    On Error GoTo Failed
+    If F(Argument - 1).Writable Then Exit Function
+    Parent = N(Argument - 1).Parent
+    If Parent <> 0 Then
+        If N(Parent - 1).Kind = SourceParser.CallNode And N(Parent - 1).Modifier <> 0 Then Exit Function
+    End If
+    IsPlainValue = True
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Tells whether an argument is a variable of a declared type, written by its name, that is handed to
+' a ByRef parameter that is a Variant. VB6 lets the procedure change such a variable. Here the
+' procedure gets a Variant with a copy of the value, and the variable is given what that Variant
+' holds when the call has returned (GivesBack).
+Private Function CopiedToVariant(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByVal Argument As Long, ByVal Parameter As Long) As Boolean
+    Dim Code As Long
+    On Error GoTo Failed
+    If A(Parameter - 1).TypeCode <> SyntaxTokens.KwVariant Or A(Parameter - 1).ArrayRank <> 0 Then Exit Function
+    Code = F(Argument - 1).TypeCode
+    If Not ConstantValues.IsNumeric(Code) And Code <> SyntaxTokens.KwBoolean And Code <> SyntaxTokens.KwString Then Exit Function
+    If F(Argument - 1).ArrayRank <> 0 Or F(Argument - 1).AccessKind <> 0 Then Exit Function
+    CopiedToVariant = IsStoredVariable(N, A, F, Argument)
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
+' Tells whether the variable written as an argument is given, after the call, what the Variant that
+' was handed over in its place then holds. Only CopiedToVariant lets a variable that can be written,
+' and is not passed as a value of its own, reach a Variant as a copy; this tells it from the facts
+' that leaves on the argument.
+Public Function GivesBack(ByRef N() As SourceParser.SyntaxNode, ByRef F() As BoundExpression, ByVal Argument As Long) As Boolean
+    On Error GoTo Failed
+    If F(Argument - 1).ArgumentMode <> 3 Or F(Argument - 1).ConvertedType <> SyntaxTokens.KwVariant Then Exit Function
+    If F(Argument - 1).TypeCode = SyntaxTokens.KwVariant Or F(Argument - 1).TypeSymbol <> 0 Then Exit Function
+    If F(Argument - 1).ArrayRank <> 0 Or F(Argument - 1).AccessKind <> 0 Or Not F(Argument - 1).Writable Then Exit Function
+    GivesBack = Not PassedAsTemporary(N, Argument)
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' Validates object identity compatibility and exact ByRef reference storage.
 Private Function BindReferenceArgument(ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Argument As Long, ByVal Parameter As Long, ByVal Destination As Long) As Boolean
     On Error GoTo Failed
@@ -899,7 +949,7 @@ Private Function BindArgumentValue(ByRef N() As SourceParser.SyntaxNode, ByRef M
         F(Argument - 1).ArgumentMode = 1
         If ConvertValue(N, M, A, F, X, S, D, Argument, Destination) = False Then Exit Function
     ElseIf A(Parameter - 1).TypeCode = SyntaxTokens.KwVariant And A(Parameter - 1).ArrayRank = 0 And ManagedLayouts.IsRecordValue(F(Argument - 1).TypeCode, F(Argument - 1).TypeSymbol) And F(Argument - 1).ArrayRank = 0 Then
-        If A(Parameter - 1).PassingMode <> SyntaxTokens.KwByVal And Not PassedAsTemporary(N, Argument) Then BindArgumentValue = Reject(N, M, A, F, D, DeclarationBinder.InvalidArguments, IncompatibleArgument, Argument): Exit Function
+        If A(Parameter - 1).PassingMode <> SyntaxTokens.KwByVal And Not PassedAsTemporary(N, Argument) And F(Argument - 1).Writable Then BindArgumentValue = Reject(N, M, A, F, D, DeclarationBinder.InvalidArguments, IncompatibleArgument, Argument): Exit Function
         F(Argument - 1).ArgumentMode = 1
         If A(Parameter - 1).PassingMode <> SyntaxTokens.KwByVal Then F(Argument - 1).ArgumentMode = 3
         If Not ConvertValue(N, M, A, F, X, S, D, Argument, SyntaxTokens.KwVariant) Then Exit Function
@@ -915,7 +965,7 @@ Private Function BindArgumentValue(ByRef N() As SourceParser.SyntaxNode, ByRef M
             F(Argument - 1).ArgumentMode = 2
         End If
         F(Argument - 1).ConvertedType = Destination
-    ElseIf A(Parameter - 1).PassingMode = SyntaxTokens.KwByVal Or PassedAsTemporary(N, Argument) Then
+    ElseIf A(Parameter - 1).PassingMode = SyntaxTokens.KwByVal Or PassedAsTemporary(N, Argument) Or IsPlainValue(N, F, Argument) Or CopiedToVariant(N, A, F, Argument, Parameter) Then
         F(Argument - 1).ArgumentMode = 1
         If A(Parameter - 1).PassingMode <> SyntaxTokens.KwByVal Then F(Argument - 1).ArgumentMode = 3
         If ConvertValue(N, M, A, F, X, S, D, Argument, Destination) = False Then Exit Function

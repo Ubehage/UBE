@@ -609,7 +609,7 @@ $rejected=@(
  @{Name='too-few-arguments';Reason='0/10/11';Location='Program.bas:4:';Lines=@('Private Declare Function MulDiv Lib "kernel32" (ByVal A As Long, ByVal B As Long, ByVal C As Long) As Long','Public Function Main() As Long','    Main = MulDiv(1, 2)','End Function')},
  @{Name='variable-of-another-type';Reason='0/10/12';Location='Program.bas:5:';Lines=@('Private Declare Function QueryPerformanceCounter Lib "kernel32" (C As LongLong) As Long','Public Function Main() As Long','    Dim L As Long','    Main = QueryPerformanceCounter(L)','End Function')},
  @{Name='declare-as-the-entry';Reason='0/3/6';Location='Program.bas:2:';Lines=@('Public Declare Function Main Lib "kernel32" Alias "GetTickCount" () As Long')},
- @{Name='declare-without-a-type';Reason='8/2/8';Location='Program.bas:2:';Lines=@('Private Declare Function GetTickCount Lib "kernel32" ()')+$main},
+ @{Name='declare-without-a-type';Reason='0/8/93';Location='Program.bas:2:';Lines=@('Private Declare Function GetTickCount Lib "kernel32" ()')+$main},
  @{Name='optional-parameter';Reason='8/3/54';Location='Program.bas:2:';Lines=@('Private Declare Function MulDiv Lib "kernel32" (ByVal A As Long, ByVal B As Long, Optional ByVal C As Long = 1) As Long')+$main},
  @{Name='byref-string-parameter';Reason='0/8/93';Location='Program.bas:2:';Lines=@('Private Declare Function lstrlenA Lib "kernel32" (S As String) As Long')+$main},
  @{Name='string-result';Reason='0/8/93';Location='Program.bas:2:';Lines=@('Private Declare Function GetCommandLineA Lib "kernel32" () As String')+$main},

@@ -62,7 +62,7 @@ try {
   $warning="UBE: W_DEBUG_UNAVAILABLE: debug information unavailable (operation/code/reason 0/2/0) $manifest`r`n"
   if($run.Code -ne 0 -or $run.Error -cne $warning -or -not (Test-Path -LiteralPath $output)){throw "Valid context admission failed: $name $($run.Out) $($run.Error)"}
   $results.Add([pscustomobject]@{Name=$name;Pass=$true})
-  foreach($case in @(@('write','IS_IN_IDE = True','E_COMPILE'),@('reference','Change IS_IN_IDE','E_COMPILE'),@('shadow','Dim IS_IN_IDE As Boolean','E_COMPILE'),@('directive','#Const IS_IN_IDE = True','E_LOAD'))) {
+  foreach($case in @(@('write','IS_IN_IDE = True','E_COMPILE'),@('shadow','Dim IS_IN_IDE As Boolean','E_COMPILE'),@('directive','#Const IS_IN_IDE = True','E_LOAD'))) {
    $source=$bothContexts.Replace('Change (IS_IN_IDE)',$case[1])
    $name='context-reject-'+$case[0]+$mode;$manifest=WriteProject $name $source $other '0';$output=Join-Path $evidence ($name+'.ll')
    [IO.File]::WriteAllText($output,'PRESERVE',$utf)

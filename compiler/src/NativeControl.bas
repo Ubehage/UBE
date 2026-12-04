@@ -130,6 +130,28 @@ Private Function EnumerationValue(ByRef S As NativeEmission.EmissionState, ByRef
     EnumerationValue = Value
 End Function
 
+' Emits the block a For Each goes to when no element is left: as in VB6 its variable then holds
+' nothing. A loop that is left with Exit For keeps the element and does not come here.
+Private Function EmitEachFinished(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef L() As AggregateLayout.StorageFact, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef Pins() As Long, ByRef Escapes() As NativeEscapes.EscapeFact, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Target As Long, ByVal Finished As Long, ByVal Continuation As Long) As Boolean
+    Dim Address As Long
+    Dim Unset As Long
+    Dim Terminated As Boolean
+    On Error GoTo Failed
+    If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.Label, Finished, 0, 0, 0) Then Exit Function
+    Address = NativeStorage.EmitAddress(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Target, Terminated)
+    If Address = 0 Or Terminated Then Exit Function
+    Unset = NativeEmission.Literal(S, B, Token, Catalog, 0)
+    If Unset = 0 Then Exit Function
+    If Not NativeStorage.StoreScalar(S, B, Token, Catalog, Address, Unset, SyntaxTokens.KwVariant) Then Exit Function
+    EmitEachFinished = NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.Branch, Continuation, 0, 0, 0)
+    Exit Function
+Failed:
+    S.Text.Failed = True
+    S.Text.Failure = 1
+    S.Text.ErrorNumber = Err.Number
+    S.ErrorNode = S.CurrentNode
+End Function
+
 ' Retains the evaluated array storage, not a copy of its elements, until the construct is left.
 Private Function TryEmitEach(ByRef N() As SourceParser.SyntaxNode, ByRef A() As DeclarationBinder.BoundSymbol, ByRef E() As ExpressionBinder.BoundExpression, ByRef L() As AggregateLayout.StorageFact, ByRef P() As NativePlanning.NativeSymbolPlan, ByRef Pins() As Long, ByRef Escapes() As NativeEscapes.EscapeFact, ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByVal Continuation As Long) As Boolean
     Dim Target As Long
@@ -139,6 +161,7 @@ Private Function TryEmitEach(ByRef N() As SourceParser.SyntaxNode, ByRef A() As 
     Dim Increment As Long
     Dim Advance As Long
     Dim Assign As Long
+    Dim Finished As Long
     Dim BodyEntry As Long
     Dim PreviousExit As Long
     Dim Address As Long
@@ -162,6 +185,7 @@ Private Function TryEmitEach(ByRef N() As SourceParser.SyntaxNode, ByRef A() As 
     Increment = NativeEmission.NewBlock(S)
     Advance = NativeEmission.NewBlock(S)
     Assign = NativeEmission.NewBlock(S)
+    Finished = NativeEmission.NewBlock(S)
     BodyEntry = SequenceEntry(N, Body, Increment)
     PreviousExit = S.ForExit
     S.ForExit = Continuation
@@ -180,7 +204,7 @@ Private Function TryEmitEach(ByRef N() As SourceParser.SyntaxNode, ByRef A() As 
     Limit = EnumerationValue(S, B, Token, Catalog, Node, 1)
     Test = NativeEmission.NewValue(S)
     If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.CompareGreaterEqual, Test, Index, Limit, 0) Then Exit Function
-    If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.ConditionalBranch, Test, Continuation, Advance, 0) Then Exit Function
+    If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.ConditionalBranch, Test, Finished, Advance, 0) Then Exit Function
     If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.Label, Advance, 0, 0, 0) Then Exit Function
     One = NativeEmission.Literal(S, B, Token, Catalog, -1)
     Value = NativeEmission.NewValue(S)
@@ -197,7 +221,7 @@ Private Function TryEmitEach(ByRef N() As SourceParser.SyntaxNode, ByRef A() As 
     Limit = EnumerationValue(S, B, Token, Catalog, Node, 1)
     Test = NativeEmission.NewValue(S)
     If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.CompareLessEqual, Test, Index, Limit, 0) Then Exit Function
-    If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.ConditionalBranch, Test, Assign, Continuation, 0) Then Exit Function
+    If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.ConditionalBranch, Test, Assign, Finished, 0) Then Exit Function
     If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.Label, Assign, 0, 0, 0) Then Exit Function
     Lower = EnumerationValue(S, B, Token, Catalog, Node, 0)
     Relative = NativeEmission.NewValue(S)
@@ -226,6 +250,7 @@ Private Function TryEmitEach(ByRef N() As SourceParser.SyntaxNode, ByRef A() As 
     If Address = 0 Or Terminated Then Exit Function
     If Not NativeStorage.StoreScalar(S, B, Token, Catalog, Address, Value, SyntaxTokens.KwVariant) Then Exit Function
     If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.Branch, BodyEntry, 0, 0, 0) Then Exit Function
+    If Not EmitEachFinished(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Target, Finished, Continuation) Then Exit Function
     S.ForExit = PreviousExit
     TryEmitEach = True
     Exit Function

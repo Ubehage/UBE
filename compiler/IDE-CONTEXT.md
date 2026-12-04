@@ -141,7 +141,9 @@ admission boundary; it must not be presented as implementation acceptance.
   start, preserving the current concurrency model.
 - Preserve ordinary grouped ByRef semantics: direct writable-reference use of
   IS_IN_IDE rejects, but a parenthesized expression may supply a temporary under
-  the existing language rule. Do not create a synthetic zero-node BoundSymbol:
+  the existing language rule. (Changed on 2026-12-04: a value that is not a
+  variable reaches a ByRef parameter as a copy, as in VB6, so `Take IS_IN_IDE`
+  is accepted like `Take (IS_IN_IDE)`; `tests/untyped-declarations/README.md`.) Do not create a synthetic zero-node BoundSymbol:
   declaration indexing requires real syntax-backed identities. Explicit
   predefined expression facts must pass both ConstantDependency and the ordinary
   name-value guard. Registration checks must distinguish lexical declarations

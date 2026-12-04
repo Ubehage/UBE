@@ -186,7 +186,8 @@ where they disagree with this section.
   from the statements item on 2026-12-01: `ParamArray` (8/3/50), `Optional`
   on a `Variant` (0/8/90) and `IsMissing`. Found on the same day: a literal or
   an expression passed to a `ByRef` parameter is refused unless it is written
-  in parentheses (0/10/12; VB6 passes a temporary), and a default value that
+  in parentheses (0/10/12; VB6 passes a temporary; done on 2026-12-04,
+  below), and a default value that
   calls a library function on constants (`Len("abc")`) is refused (0/11/27).
   Found with `ReDim` and `Erase` on 2026-12-01: `ReDim` of a name that is not
   declared is refused (0/2/10; VB6 declares a local array, of `Variant` when
@@ -274,9 +275,27 @@ where they disagree with this section.
   with it: `Hex`, `Oct` and `Str` answer Null with error 94 where VB6 gives
   Null (they give a `String` here); `Null` and `Empty` in a `Const` are
   refused (0/11/27; VB6 not probed); `TypeName`, `IsNumeric` and
-  `IsObject` do not exist. Still open of
+  `IsObject` do not exist.
+  Done on 2026-12-04 as the fourth part: a variable, an array, a parameter,
+  a `Function` and a `Property Get` without a type are a `Variant`; a value
+  that is not a variable reaches a `ByRef` parameter as a copy (it was
+  refused, 0/10/12); and a variable of a declared type can be handed to a
+  `ByRef` parameter that is a `Variant` and gets what the procedure gave it
+  ([tests/untyped-declarations/README.md](tests/untyped-declarations/README.md)).
+  Found with it, and still open: `For` with a counter that is a `Variant` is
+  refused (0/3/21); an element of an array, a member or an object variable
+  of a declared type for a `ByRef` parameter that is a `Variant` is refused
+  unless written in parentheses (0/10/12); a variable of a declared type
+  gets its value from such a parameter when the call has returned, not
+  inside the procedure, and not when the call fails; `For Each` over an
+  array that was never given a size runs no times (VB6: error 92); a name
+  that is not declared is refused also without `Option Explicit` (0/2/10;
+  VB6 makes it a `Variant`); `DefInt` and its kin are refused (8/3/37);
+  `Static` does not exist. Found and corrected: the variable of a `For Each`
+  kept the last element after a loop that ran to its end (VB6: it holds
+  nothing). Still open of
   `Variant` in full: an object in a `Variant` beside an operator (error 13; VB6
-  reads its default property); `Dim x` and a `Function` without a type;
+  reads its default property);
   `Optional` on a `Variant`, `IsMissing` and `ParamArray`; and the compiler
   calls the library for every operator on a `Variant`, also where it knows
   the kind of the other side.

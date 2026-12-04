@@ -272,7 +272,7 @@ Private Function EmitNodeStorage(ByRef N() As SourceParser.SyntaxNode, ByRef E()
         If N(Node - 1).Kind = SourceParser.SyncLockNode Then
             If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.MonitorSlots, Node, 0, 0, 0) Then Exit Function
         End If
-        If E(Node - 1).TypeCode = SyntaxTokens.KwVariant And E(Node - 1).ConvertedType <> 0 And E(Node - 1).ConvertedType <> SyntaxTokens.KwVariant Then
+        If NativePlanning.ConvertsFromVariant(N, E, Node) Then
             If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.AllocateVariantConversion, Node, 0, 0, 0) Then Exit Function
         End If
         If N(Node - 1).Kind = SourceParser.ForNode Then

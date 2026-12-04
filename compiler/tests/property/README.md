@@ -76,9 +76,9 @@ Observed in VB6 itself (probe programs built with `VB6.EXE /make` on
 
 - Reading a property that has only a `Let` is reported as a member that is not
   found (0/2/11); VB6 says "Invalid use of property".
-- `Property Get P()` without a type is refused (8/2/8); in VB6 it returns a
-  `Variant`. A `Function` without a type is refused in the same way; both wait
-  for the roadmap item "VB6 values".
+- `Property Get P()` without a type was refused (8/2/8). Since 2026-12-04
+  it returns a `Variant`, as in VB6, and so does a `Function`
+  ([../untyped-declarations/README.md](../untyped-declarations/README.md)).
 - A property named `Name` is refused (8/3/4), because `Name` is a reserved
   word in the compiler. An older limit, listed under "VB6 values".
 - A property cannot return an array or a value of a `Type` (0/8/11), as a
