@@ -1,11 +1,12 @@
 # UBE project documentation
 
-This directory contains internal project-level documentation:
+This folder holds the internal documents about the project as a whole.
 
-- [Project-Vision.md](Project-Vision.md) preserves the original internal project brief and early design commitments.
-- [Development-Plan.md](Development-Plan.md) records the authorized restart sequence and acceptance boundaries.
-- [Error-Handling.md](Error-Handling.md) tracks error-contract reconciliation and remaining decisions.
-- [Roadmap.md](Roadmap.md) links long-term scope to the current execution plan.
-- [Specification-Audit.md](Specification-Audit.md) is the 2026-11-30 verification of the specifications against the owner's vision, with the decisions it asks of the owner. Its evidence is in [`spec-audit/`](spec-audit/).
+- [Roadmap.md](Roadmap.md): the long-term phases of the project and their exit criteria.
+- [Development-Plan.md](Development-Plan.md): the rules for how the compiler is built, including the requirement that it is multithreaded.
+- [Architecture-Decisions.md](Architecture-Decisions.md): the architecture decisions in force, each with its reason and where it is implemented.
+- [Error-Handling.md](Error-Handling.md): what every part of the project must do about errors, and the cases a test must cover.
+- [Project-Vision.md](Project-Vision.md): the vision in a few lines, with links to where each commitment is defined.
+- [Specification-Audit.md](Specification-Audit.md): the audit of 2026-11-30 of the earlier specifications against the owner's vision. Its evidence is in [`spec-audit/`](spec-audit/).
 
-Normative language documents live in [`../lang-doc/`](../lang-doc/README.md), and the public language manual lives in [`../docs/`](../docs/README.md).
+The language is defined in [`../lang-doc/`](../lang-doc/README.md). The public manual is in [`../docs/`](../docs/README.md). The current goals of the repository are in [`../Workplan.md`](../Workplan.md).

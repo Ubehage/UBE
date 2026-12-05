@@ -1,225 +1,265 @@
-# Linking ordinary UBE managed support
+# Managed support: library code the compiler calls by itself
 
-Status: source-domain loading, role resolution and automatic installed-source
-integration have passed their focused acceptance gates. String and Single/Double
-qualification is recorded in compiler/Progress.md and compiler/FLOATING-POINT.md.
-This document uses the existing
-compiler target-support boundary as the integration point. It does not add a
-source package, manifest key, language attribute, or implicit library reference.
+Some operations of the language are ordinary UBE code in the standard
+library: joining two strings, converting text to a number, the collector,
+waiting for an object lock. The compiler must be able to call that code in
+every program, also when the program does not mention the library. The
+modules that hold this code are called *managed support*.
 
-The current installed closure contains 16 ordered source files and resolves
-13 ordinary procedure roles, including floating text conversion, power,
-monitor acquisition and checked text publication.
-`runtime/managed-support-sources.txt` is the file inventory; generated identities
-and role checks qualify that exact closure. Numeric algorithms remain in UBE.
+This document describes how the compiler loads managed support, keeps it
+apart from the program's own names, and calls it. The rules of managed memory
+are in [`../lang-doc/managed-memory.md`](../lang-doc/managed-memory.md); the
+runtime side is in [managed-memory.md](managed-memory.md).
 
-## Contract and current evidence
+Managed support uses no source package, no key in a project file, no language
+attribute and no implicit library reference.
 
-`lang-doc/managed-memory.md` requires the collector and target primitives to be
-linked into programs needing managed memory. The collector algorithm remains
-ordinary UBE. `compiler/TEXT-SUPPORT.md` requires validated support identities
-for text operations and precise lifetime handling.
+## The files
 
-`lang-doc/project-files.md` separately requires explicit source references and
-direct-reference-only public lookup. Therefore automatic managed support must
-not inject its module names or Public procedures into a user's source namespace.
-The user must be able to name a module `ManagedMemory`, `Text`, or `Utf8` without
-changing compiler-selected operations or causing duplicate module diagnostics.
+| File | Purpose |
+|---|---|
+| `managed-support-sources.txt` | The ordered list of the support modules. Today 20 files, all in `../std-lib/src/portable/`. |
+| `package-managed-support.ps1` | Copies those files, byte for byte, into a compiler package, records their hashes and writes the installed project file. It refuses a destination that exists. |
+| `managed-source-identities.ps1` | Generates `../compiler/src/ManagedSourceAssets.bas` from the same list, or verifies it. |
 
-Currently `CompilerAssets` reads three fixed compiler-relative support assets;
-`CompilationRequest` protects them against output replacement. `ProjectLoader`
-loads the explicit source manifest into request-owned arenas. Declaration and
-expression binding use one package name and one module namespace; merely
-appending support sources would violate lookup isolation. `NativeLowering`
-already prepares one complete symbol/layout/plan set before parallel emission.
-That complete-plan boundary is retained.
+- The one source of each module is the file in the standard library.
+  Packaging copies it. No second copy of an algorithm is kept.
+- No test source and no model source is in the list.
+- The installed project file is `support/Managed.UBE` beside the compiler.
+  The compiler build (`../bootstrap/tools/build-compiler.ps1`) installs it.
+- The compiler finds managed support only at that fixed place. It never looks
+  in the current directory, in the environment, on the network or in the
+  search paths of a user's project. Changing the working directory cannot put
+  other files in its place.
 
-## Source ownership and lookup
+## When support is loaded
 
-Install a fixed, reviewed closure of the existing ordinary UBE support sources
-beside the compiler. Keep their authoritative production files in the standard
-library; packaging copies them, rather than maintaining algorithm duplicates.
-The closure's file order and required procedure signatures are compiler support
-metadata. Loading never consults the current directory, environment, network,
-or a user manifest's search paths. No source spelling grants support identity.
+The compiler decides from the parsed program, before it prepares any output.
+It loads managed support when the program has one of these:
 
-Retain trusted lookup-domain metadata with each parsed module. Explicit project
-sources use the project domain; installed support uses the private support
-domain. Source parsing cannot set this metadata. Both domains retain normal
-module/procedure visibility within themselves. Support cannot resolve project
-members, and project code cannot resolve support members, even through a
-qualified name. Private members remain private to their module in either domain.
-This is a compiler-owned target-support visibility distinction, not an
-approximation of the unimplemented source-reference graph.
+- a class, `New` or `SyncLock`;
+- a string literal, the operator `&` or the operator `^`;
+- a declaration with no written type, or with a managed type such as
+  `String`;
+- an intrinsic declaration whose role begins with `Text.` or `Managed.`, or
+  is `Memory.Collect`.
 
-Use the same final source, token, node, symbol and layout arenas, with stable
-combined IDs. Module lookup keys include the domain as well as the name;
-cross-module unqualified searches stay in the caller's domain. Every qualified
-lookup and type lookup follows the same rule. Do not rely on inaccessible-looking
-names or on checking visibility only after choosing an ambiguous symbol.
+A program that uses only numbers gets no managed support and has no
+unresolved collector symbol. Such a program compiles even when the support
+files are not installed. When the installed project file is present, the
+compiler still protects all its source files from being overwritten as output
+(see "Loading and failures").
 
-After binding, resolve the required support roles from the installed closure's
-module/procedure identities, validate exact parameter types, passing modes,
-result type and body presence, then store bound symbol IDs in request-owned
-planning facts. Compiler-generated calls use those IDs. They never search user
-symbols by procedure spelling. Support roles are not new source Intrinsic
-declarations: their bodies are lowered by the ordinary compiler. Native
-primitive declarations within those bodies keep normal primitive-role checks.
+## A private name space
 
-Primitive-role publication also checks the installed source identities. The
-collector lifecycle roles BeginCollection, EndCollection, SealCollection,
-Reclaim and Workspace, raw Object.MonitorTryEnter/MonitorLeave, and Text.Commit
-require this validated support domain. Read-only collector inspection and
-checked candidate storage operations do not receive a blanket prohibition.
-Public Memory.Collect, SyncLock and checked Text.Publish remain available.
-Ordinary copies of implementation modules do not acquire these privileges.
+A user must be able to name a module `ManagedMemory`, `Text` or `Utf8`
+without changing what the compiler calls and without a "duplicate module"
+error. Simply adding the support modules to the program would break that.
 
-Text.Publish resolves the installed TextPublication.Publish procedure. Its UBE
-body reads an owning thread's private candidate through checked metadata/byte
-operations, validates UTF-8 and its scalar count, and invokes Text.Commit only
-after success. Unicode validation remains ordinary UBE. TextPrimitives and
-public Text source packaging use the same checked publication path; they do not
-carry the support-only raw commit declaration.
+Every parsed module therefore carries a *lookup domain*
+(`ProjectSyntax.ParsedModule.LookupDomain`):
 
-Installed source bytes also match compiled reviewed identities before parsing.
-`managed-source-identities.ps1` generates `ManagedSourceAssets.bas` from the same
-fixed source ledger and the build verifies it. Canonical CRLF/LF length and two
-order-sensitive Adler sums avoid checkout newline drift. This detects accidental
-corruption, consistent with the native runtime asset checks; it does not
-authenticate a hostile compiler installation. Checks consume the same owned
-bytes that parsing uses, without reopening the file between validation and use.
-NativeLowering also checks private source spans before granting emission roles
-to caller-supplied parsed arenas.
+| Domain | Modules |
+|---:|---|
+| 0 | The project's own source files |
+| 1 | Managed support |
+| 2 | The standard library, loaded as an ordinary library (`ProjectLoader.TryAppendStandardLibrary`). It gets none of the rights of managed support. |
 
-## Concrete source changes
+- The compiler's loader sets the domain. Source text cannot set it. The
+  ordinary way to add a module (`ProjectSyntax.TryAppendModule`) always uses
+  domain 0. An invalid domain is rejected.
+- Two modules may have the same name only when they are in different
+  domains. Inside one domain a duplicate name is an error as before.
+- Inside one domain the normal rules for modules, procedures and `Private`
+  hold.
+- Support code cannot reach a member of the project, and project code cannot
+  reach a member of support. This holds for unqualified names, names
+  qualified with a module or a package, type names, constants and array
+  bounds.
+- The lookup key of a module contains the domain. The compiler does not find
+  an ambiguous symbol first and check visibility afterwards.
+- `Main` is looked for only in domain 0.
+- Project and support share the same tables of sources, tokens, nodes,
+  symbols and layouts, with one numbering.
 
-1. `CompilerAssets`: enumerate and load the fixed source closure using the same
-   executable-relative path and owned-file cleanup discipline as existing assets.
-   Validate the installed support interface before output publication. Extend
-   support path enumeration so every source input is protected against aliases
-   and replacement. Build scripts copy these exact checked-in source files.
-2. `ProjectSyntax.ParsedModule`: retain validated lookup-domain provenance.
-   Existing parsed project modules initialize it to the project domain.
-   The trusted asset-loading path assigns the private domain only after a
-   successful ordinary parse. Arena merge preserves module source locations.
-3. `DeclarationBinder`: include domain in module declaration/index lookup;
-   restrict `ResolveType`'s cross-module search; restrict startup selection to
-   the project domain. Preserve same-domain duplicate checks and private access.
-   `TryBuildIndex` must rebuild the same domain-aware keys as initial binding.
-4. `ExpressionBinder`: restrict unqualified module scans and module/package
-   qualification to the caller's domain. This applies to constants and bounds
-   as well as executable expressions. Do not introduce a second binder.
-5. `NativeLowering`/`NativePlanning`: validate required support roles, plan one
-   combined program, and carry role symbol IDs to generated calls and startup.
-   No second LLVM text concatenation with overlapping `ube.proc.N` identities.
-6. `CompilationRequest`: retain support source diagnostic paths separately from
-   manifest paths or extend the aligned module/path records together. Existing
-   indexing of `Paths(BindingError.ModuleIndex)` must never access beyond the
-   project-source records when a support diagnostic is reported. Input/output
-   collision checks include both sources and fixed binary assets.
-7. Bootstrap compilation follows the same visibility, role validation, combined
-   identity and support-path rules. It cannot supply unrelated native text
-   algorithms in place of the ordinary UBE implementation.
+This is a rule of the compiler for its own support. It is not the handling of
+references between projects, which is described in
+`../lang-doc/project-files.md`.
 
-Preserve request ownership throughout. Loading or binding failure must publish
-no partially merged program and must leave prior IR/executable artifacts intact.
-The combined plan uses the same checked storage and index representations for
-project and installed support sources. Account for both domains when diagnosing
-allocation failures or remaining traversal/representation limits; installed
-support does not receive an independent heap allowance.
+## The procedures the compiler calls
 
-## Runtime installation and initialization
+After binding, the compiler finds 13 procedures in domain 1 by module and
+procedure name (`ManagedSupport.RolePlan`):
 
-Install the validated collector entry in the program context before any user
-module initializer or managed allocation can run. Collector entry and its
-dependency closure must require no allocating module initializer before they
-can service allocation pressure. Reject an installed support closure that
-violates this bootstrap condition, rather than running uninitialized state.
+| Module | Procedure | Used for |
+|---|---|---|
+| `Text` | `Concat` | Joining strings |
+| `Text` | `CompareBinary` | Comparing strings |
+| `Text` | `FromInteger` | Whole number to text |
+| `Text` | `FromBoolean` | `Boolean` to text |
+| `Text` | `ToInteger` | Text to whole number |
+| `Text` | `ToBoolean` | Text to `Boolean` |
+| `Text` | `FromUtf8` | A `String` from UTF-8 bytes |
+| `Text` | `ShownFloating` | `Single` or `Double` to text |
+| `Text` | `ToFloating` | Text to `Single` or `Double` |
+| `ManagedMemory` | `Collect` | The collector |
+| `BinaryFloatPower` | `Evaluate` | The operator `^` |
+| `MonitorSupport` | `Enter` | Taking an object lock |
+| `TextPublication` | `Publish` | The checked `Text.Publish` |
 
-Support code shares the program's heap, thread state, precise roots and error
-contracts. It is not a separately initialized native library or another program
-context. Ordinary calls into support retain managed argument and return handoffs.
-Collection callbacks use the runtime's documented nonrecursive collection mode.
-Private support module state, if admitted later, is part of the same exact
-global-root/layout plan and ordinary shutdown accounting.
+- For each procedure the compiler checks the exact parameter types, how each
+  parameter is passed, the result type, and that the procedure has a body.
+- It stores the symbol numbers it found in the plan of the compilation
+  request. Generated calls use those numbers. They never look for a user's
+  procedure by name.
+- The numbers travel with the plan to every worker that emits code. There is
+  no shared global table of them.
+- These procedures are ordinary UBE code and are compiled like any other.
+  They are not intrinsic. Intrinsic declarations inside them are checked in
+  the normal way.
+- Number algorithms stay UBE code. The compiler has no intrinsic that only
+  passes a call on to an algorithm. An intrinsic is for an operation the
+  compiler itself supplies (`../lang-doc/UBE-language.md` section 3.3).
 
-## Public Text APIs
+The plan changes only after every needed procedure was found. A failure
+leaves the earlier plan as it was.
 
-Automatic language support does not make `Text.Length`, `Text.FromUtf8`, or
-`Text.ToUtf8` names visible to source programs. Their ordinary library module is
-included through the currently supported explicit Source mechanism or, when
-implemented, normative explicit Reference processing. Do not claim Reference
-support merely because the compiler can load its own support assets.
+## Roles only support may use
 
-The public library and compiler-selected operations reuse authoritative UBE
-source algorithms. Public Text bodies call irreducible managed storage and
-publication primitives directly; they do not call into the private lookup
-domain. For example, Length reads the stored scalar count, while FromUtf8
-validates a byte span through Utf8 and constructs a private candidate through
-the documented managed primitives. Private concatenation/comparison routines
-use those primitives and ordinary helper procedures in their own closure.
+These intrinsic roles are bound only for a declaration in domain 1:
 
-Helpers such as Utf8 or InvariantNumbers may consequently have a bound instance
-in each domain when explicitly included by the user and also required by target
-support. This does not duplicate their authoritative source implementation or
-create a second heap: both instances operate on the same program context.
-Removing duplicate generated helper bodies is an optimization only when ordinary
-visibility, initialization and state semantics make sharing provably safe.
+`Managed.BeginCollection`, `Managed.EndCollection`,
+`Managed.SealCollection`, `Managed.Reclaim`, `Managed.Workspace`,
+`Object.MonitorTryEnter`, `Object.MonitorLeave`, `Text.Commit`.
 
-Do not introduce an algorithm-dispatch Intrinsic as a bridge. Language-spec.md
-section 6 reserves Intrinsic for irreducible facilities, explicitly excluding
-string algorithms, conversions and collection logic. Exact single-instance
-library identity across domains would instead require a genuine package/link
-implementation; it cannot be approximated by recognizing a Text procedure name.
+- A copy of a support module in a project is ordinary code and does not get
+  these roles.
+- The roles that only read the collector's state, and the checked candidate
+  operations, are not restricted.
+- `Memory.CollectGarbage`, `SyncLock` and the checked `Text.Publish` stay
+  available to every program.
 
-## Required acceptance evidence
+`Text.Publish` is bound to `TextPublication.Publish`. That UBE procedure
+reads the candidate of the calling thread through the checked operations,
+checks the UTF-8 and the scalar count, and calls `Text.Commit` only when both
+are right. Checking Unicode stays UBE code. `TextPrimitives` and the public
+`Text` module go the same checked way; they do not declare `Text.Commit`.
 
-- A program declaring String works with no manual collector registration or
-  implicit source reference. A numeric-only program has no unresolved collector
-  symbol when its managed support is omitted.
-- User modules and procedures named identically to support declarations compile
-  and behave normally. Attempts to reach the private domain by unqualified,
-  module-qualified or package-qualified names fail. Support attempting to bind
-  a project-only member also fails. Same-domain duplicate diagnostics remain.
-- Missing, malformed and wrong-signature support produces controlled located
-  diagnostics; previous IR and executable hashes remain unchanged. Repeat with
-  source corruption after a successful request, then repair and recover.
-- Working-directory changes cannot substitute support. Output aliases to each
-  installed source asset are rejected, including canonical-path aliases.
-- Combined module/symbol limits fail without partial publication or out-of-range
-  diagnostic-path access. A support-source error identifies its actual file.
-- O0/O2 module initialization requiring String allocation has a working collector
-  before entry; allocation pressure and callback recursion use the runtime gates.
-- Sequential and concurrent requests produce deterministic complete plans and
-  outputs. Successive self-builds exercise installed support packaging and
-  bootstrap/production parity, not repository-working-directory fallback.
+## Checking the source files
 
-These are acceptance requirements, not claims that the implementation passes.
+- Before a support file is parsed, its bytes are compared with the identity
+  compiled into the compiler (`ManagedSourceAssets`): the length and two
+  order-sensitive Adler sums. Line ends are counted in one fixed form, so a
+  checkout with LF and one with CRLF give the same identity.
+- The check uses the same bytes in memory that are parsed afterwards. The
+  file is not opened a second time between check and use.
+- The compiler build verifies that `ManagedSourceAssets.bas` matches the
+  list.
+- The check finds accidental damage. It does not protect against a compiler
+  installation that someone changed on purpose.
+- `NativeLowering` checks the source spans of the support modules once more
+  before it gives them their roles
+  (`ManagedSourceAssets.ValidateProject`).
 
-## Infrastructure evidence, 2026-11-20
+## Loading and failures
 
-`ProjectSyntax.TryAppendModuleInDomain` retains trusted domain provenance,
-rejects invalid domains and permits equal module names only across domains.
-The ordinary append API remains project-domain-only. `ProjectLoader.TryAppendSupport`
-loads an ordinary Library manifest into the same arenas and aligned path table,
-preserving the project's committed prefixes/counts on failure. The general
-syntax helper `TryAppendLibrarySources` does not grant reviewed installed-source
-identity; strict `TryAppendSupport` requires the compiled source count and every
-ordered source identity. CompilerAssets
-recognizes fixed installed path `support/Managed.UBE`. The compiler request now
-selects support from retained String type/literal, concatenation, suffix or
-explicit Managed primitive syntax, before preparing output. Role validation
-runs before native planning; precise managed emission is a separate requirement.
+`ProjectLoader.TryAppendSupport` loads the installed project file, which must
+be of kind `Library`, into the tables of the project.
 
-The fixed reviewed closure is `managed-support-sources.txt`, packaged by
-`package-managed-support.ps1`. It copies authoritative bytes, records hashes,
-and generates an ordinary installed manifest; no model/test sources are included.
-Compiler build packaging now installs this closure automatically. Numeric-only
-requests can run without these optional managed sources. When the manifest is
-present, output protection reads it as metadata and protects all its existing
-source files without adding their declarations to numeric-only programs.
+- It requires the number of sources compiled into the compiler and the
+  identity of every source, in order.
+- The general helper `ProjectLoader.TryAppendLibrarySources` loads a library
+  without these checks. It gives no support identity.
+- A failure while loading or binding publishes no partly joined program. The
+  project's own tables keep what they held, and LLVM text and executables
+  from earlier compilations stay untouched.
+- Every installed source file and fixed binary file counts as an input. An
+  output path that names one of them, also through another spelling of the
+  path or a hard link, is rejected.
+- A diagnostic about a support file names that file. The table of paths has
+  an entry for each support module, so reporting such a diagnostic never
+  reads outside the table.
+- Project and support together use the same checked storage and the same
+  limits. Support gets no heap allowance of its own.
+- The bootstrap follows the same rules for visibility, checking, numbering
+  and paths. It must not put native text algorithms in the place of the UBE
+  code.
 
-Commands and passing evidence under the system temporary directory:
+Diagnostics use code 8 with these reasons:
+
+| Reason | Meaning |
+|---:|---|
+| 80 | The facts handed to the resolver are inconsistent |
+| 81 | A needed support procedure is missing |
+| 82 | A support procedure has the wrong signature, has no body, or occurs twice |
+| 84 | A support source does not match its compiled identity |
+| 85 | A role reserved for support is declared outside support |
+
+## At run time
+
+- The collector entry is installed in the program before any module
+  initializer of the user and before any managed allocation can run.
+- The collector and the code it needs must work without a module initializer
+  that allocates. Not built yet: a check in the compiler that rejects support
+  which breaks this rule. Today nothing checks it.
+- Support code shares the program's heap, thread state, roots and error
+  rules. It is not a separately initialized native library and not a second
+  program.
+- A call into support keeps managed arguments and results rooted like any
+  other call.
+- The collector callback runs in the mode that cannot start another
+  collection ([managed-memory.md](managed-memory.md)).
+- If support modules get private module variables later, those are part of
+  the same global roots, layouts and shutdown accounting.
+
+## The public `Text` module
+
+Loading managed support does not make `Text.Length`, `Text.FromUtf8` or
+`Text.ToUtf8` visible to a program. A program gets them as an ordinary
+library module: through the source list of its project or through the
+standard library.
+
+- The public library and the compiler-chosen operations use the same UBE
+  source.
+- The public `Text` procedures call the storage and publication intrinsics
+  directly. They do not call into domain 1.
+- A helper module such as `Utf8` or `InvariantNumbers` can therefore be bound
+  twice in one program: once in domain 0, because the program includes it,
+  and once in domain 1. There is still one source and one heap; both work on
+  the same program.
+- Removing the second generated copy is an optimization. It is allowed only
+  where visibility, initialization and module state make sharing provably
+  safe.
+- One single instance of a library module across domains would need real
+  linking of packages. Recognizing a `Text` procedure by its name is not a
+  substitute.
+
+## Where it is built
+
+| Part | Module |
+|---|---|
+| Fixed paths of the installed files, their protection as inputs | `CompilerAssets`, `CompilationRequest` |
+| The lookup domain of a module | `ProjectSyntax` |
+| Loading the support project file | `ProjectLoader` |
+| Domain-aware lookup of modules, types and `Main` | `DeclarationBinder` |
+| Domain-aware lookup in expressions, constants and bounds | `ExpressionBinder` |
+| Finding and checking the 13 procedures | `ManagedSupport` |
+| Roles reserved for support | `PrimitiveRoles` |
+| Source identities | `ManagedSourceAssets` |
+| One plan for project and support together | `NativeLowering`, `NativePlanning` |
+
+All are in `../compiler/src/`.
+
+## Records
+
+The current results of the managed-support gates are in
+[`tests/managed-text/README.md`](tests/managed-text/README.md) and in
+`../bootstrap/tests/project-loading-ube/README.md`.
+
+The runs below were recorded on 2026-11-20, when the list held nine source
+files and the plan eight procedures. The evidence is under the system
+temporary directory. The script `append-check.ps1` of the first entry is no
+longer in the repository.
 
 - `bootstrap/tests/declaration-binding/append-check.ps1 -BootstrapExe <cf7c9be7 seed>`:
   56 O0/O2 append groups, now also checking same-name coexistence across domains,
@@ -231,11 +271,14 @@ Commands and passing evidence under the system temporary directory:
   malformed tail, same-domain duplicate, non-Library refusal, exact retained
   prefixes, aligned paths, recovery, and balanced owners. Changed-byte negative
   control also passes. Evidence `ube project source 59ecddfd-fa09-42bb-8c63-1c1f14a763ad`.
+- Loader gate `54eadedd-e949-4248-a7ff-f5c97937c6a5`: the original 15 cases
+  and 155 fault/retry sites pass again; nine append cases now include the
+  complete reviewed closure, wrong source count and altered source rejection,
+  with exact prior-prefix preservation and successful recovery at O0/O2.
 - `runtime/tests/managed-text/support-package-check.ps1`: nine exact ordered
   source copies/hashes, refusal of existing destination, missing source and
   escaping entry, plus a changed-byte negative control. Evidence
   `ube support package a63149db-5e98-49c4-95b7-cd04773ec8f5`.
-
 - `runtime/tests/managed-text/support-roles-check.ps1 -BootstrapExe <bafe0549 seed>`:
   14 cases at O0/O2 validate exact bound role IDs despite colliding public names,
   folded spelling, numeric-only empty plans, missing/private/wrong-signature
@@ -243,16 +286,6 @@ Commands and passing evidence under the system temporary directory:
   and the authoritative Text/ManagedMemory declarations. A changed expected
   role ID fails the independent oracle. Evidence
   `ube managed support roles cdf6b20c-eec0-4ade-9157-e008eb38fff6`.
-
-`ManagedSupport.RolePlan` contains eight numeric bound identities, carried in
-NativePlanSummary and each worker's EmissionState. There is no shared global
-role cache or native algorithm-dispatch intrinsic. Resolver diagnostics use
-code 8 with reasons 80 (invalid facts), 81 (missing role), 82 (signature/body),
-and 83 (unsupported support module initializer). NativeLowering uses reason 84
-for invalid private source provenance.
-
-Expanded evidence:
-
 - Role gate `844ca9d0-e981-4880-be5e-e3a773425394`: 14 role cases, eight
   syntax-selection cases, and 14 actual UBE source-identity cases at O0/O2.
   Identity cases include all nine sources, changed byte, same-sum permutation,
@@ -261,10 +294,10 @@ Expanded evidence:
   twelve private-project provenance cases at O0/O2: valid complete source spans,
   invalid domain/count/offset/length, missing/reordered closure and numeric-only
   absence. This directly exercises the helper called by NativeLowering.
-- Loader gate `54eadedd-e949-4248-a7ff-f5c97937c6a5`: the original 15 cases
-  and 155 fault/retry sites pass again; nine append cases now include the
-  complete reviewed closure, wrong source count and altered source rejection,
-  with exact prior-prefix preservation and successful recovery at O0/O2.
+- Support role gate `e6d4c1d7-9531-444b-adc7-12c16a0ecbdb` reruns the fourteen
+  role cases, fourteen source identities and twelve provenance cases at O0/O2,
+  adding exact `Memory.Collect` support selection and longer-name refusal
+  (ten syntax-selection cases total), plus its changed-role negative control.
 - `runtime/tests/managed-text/support-install-check.ps1 -CompilerExe
   <ube managed collection compiler stable/UBE.exe>` passed ten
   installed-path protections and a hard-link alias, optional numeric assets,
@@ -276,12 +309,8 @@ Expanded evidence:
   failed role maps and an independent changed-ID negative control. Evidence
   `ube managed primitive roles 4f613ad8-e1b2-4782-abd9-a3b236f68874`.
   These tests bind declarations; they do not execute the managed primitives.
-- Support role gate `e6d4c1d7-9531-444b-adc7-12c16a0ecbdb` reruns the fourteen
-  role cases, fourteen source identities and twelve provenance cases at O0/O2,
-  adding exact `Memory.Collect` support selection and longer-name refusal
-  (ten syntax-selection cases total), plus its changed-role negative control.
 
-These gates establish append/loading/packaging and role-resolution properties.
-Binding isolation is tested by the expression-binding owner; working String,
-runtime dispatch and final
-self-hosting remain separate and are not established by these results.
+These gates show that appending, loading, packaging and finding the
+procedures work. They do not show that names stay apart during binding (the
+expression-binding gates do), that `String` works, or that the compiler
+builds itself.

@@ -1,11 +1,11 @@
 # The conversion functions
 
-`CBool`, `CByte`, `CInt`, `CLng`, `CSng`, `CDbl`, `CStr`, `CVar`, `Hex`, `Oct`,
-`Str`, `Val`, `Int` and `Fix`, and `CLngLng` for the `LongLong` that VB6 does
-not have. Added on 2026-12-03 as the third step of the roadmap item "VB6
-values". They are ordinary UBE code in the module `Conversion` of UBECore
-(`std-lib/src/portable/Conversion.bas`); the compiler knows nothing about
-them.
+This gate checks `CBool`, `CByte`, `CInt`, `CLng`, `CSng`, `CDbl`, `CStr`,
+`CVar`, `Hex`, `Oct`, `Str`, `Val`, `Int` and `Fix`, and `CLngLng` for the
+`LongLong` that VB6 does not have. They are ordinary UBE code in the module
+`Conversion` of UBECore (`std-lib/src/portable/Conversion.bas`); the
+compiler knows nothing about them. They are part of the roadmap item "VB6
+values" in `../../Roadmap.md`.
 
 ```vb
 Dim L As Long
@@ -15,6 +15,26 @@ Print #1, Str(0.5)      ' " .5": a full stop whatever the regional settings say
 Print #1, Val("12abc")  ' 12
 Print #1, Int(-2.5)     ' -3
 ```
+
+## Test
+
+```powershell
+powershell -NoProfile -File compiler/tests/conversion-functions/check.ps1 -CompilerExe <UBE.exe>
+```
+
+`-Clang <clang.exe>` names another Clang than
+`C:\Program Files\LLVM\bin\clang.exe`.
+
+The gate builds one program, unoptimized and optimized, that gives 240
+values (an `Integer`, a `Long`, a `Byte`, a `Boolean`, a `Variant` that holds
+nothing, a `Single`, a `Double` and 173 texts) to each of the 14 functions
+and compares the kind and the value of every result, or the number of the
+error, with what VB6 gave. Then 29 checks of what VB6 does not have or was
+not asked: a `LongLong`, the names with a type character, and a `Boolean`
+given to a `Byte`. The recorded run is older than five of these 29 checks:
+it had 24. The program takes some minutes, because of the slow texts
+named under "Found, not solved". On a machine with other regional settings
+than the probe's, the results that depend on them are passed over.
 
 ## What they do
 
@@ -33,7 +53,10 @@ the 14 functions, on a machine whose decimal sign is a comma.
   is written as its pattern of bits: 16 bits for an `Integer`, a `Byte` and a
   `Boolean` (`Hex(-1)` with an `Integer` is `FFFF`), 32 bits for anything
   else, which is made a `Long` first as `CLng` makes it (`Hex(-1&)` is
-  `FFFFFFFF`, `Hex(255.5)` is `100`, `Hex(4294967296#)` is error 6).
+  `FFFFFFFF`, `Hex(255.5)` is `100`, `Hex(4294967296#)` is error 6). A whole
+  number written without a type character is an `Integer` when it fits
+  ([../number-kinds/README.md](../number-kinds/README.md)), so `Hex(-1)` is
+  `FFFF`.
 - **`Str`** writes a number with a full stop whatever the regional settings
   say, without a zero before the full stop, and with a space before a number
   that is not negative: ` .5`, `-.5`, ` 1.5E+20`, ` 255`. A text is read as a
@@ -65,21 +88,15 @@ the 14 functions, on a machine whose decimal sign is a comma.
   `Integer`.
 - **A name with a type character** is the same function: `Hex$`, `Oct$`,
   `Str$`.
-
-## Changed in the language with this step
-
-- **A `Boolean` given to a `Byte`** is 255 for `True`, as in VB6. It was
-  error 6, and a `Const … As Byte = True` was refused. The seed still refuses
-  it; the compiler's own source does not use it.
-- **An empty text given to a `Boolean`** is error 13, where the step before
-  had made it error 5 ([../text-number/README.md](../text-number/README.md)
-  says why).
+- **A `Boolean` given to a `Byte`** is 255 for `True`, as in VB6, also in
+  `Const … As Byte = True`. The seed refuses it; the compiler's own source
+  does not use it.
 
 ## Different from VB6
 
-- **`Null`.** VB6 gives error 94 for `Null` in the functions that start with
-  `C` and in `Val`, and `Null` from `Hex`, `Oct`, `Str`, `Int` and `Fix`.
-  `Null` is not a value in the compiler yet; it comes with `Variant` in full.
+- **`Null`** in these functions is described in
+  [../variant-values/README.md](../variant-values/README.md). `Hex`, `Oct`
+  and `Str` give error 94 for `Null`, where VB6 gives `Null`.
 - **`CCur`, `CDate`, `CDec`, `CVDate`, `CVErr` and `Error`** wait for
   `Currency`, `Date` and the rest of `Variant`. **`CLngPtr`** waits for
   `LongPtr`.
@@ -94,10 +111,6 @@ the 14 functions, on a machine whose decimal sign is a comma.
   digits of the exponent.
 - **`0e99999`**, a zero with a large exponent, is 0 for every function here.
   VB6 gives 0 as a `Double` and error 6 as a whole number.
-- **A whole number written without a type character** was a `Long` in the
-  compiler when these functions were made, so `Hex(-1)` was `FFFFFFFF`. Since
-  2026-12-03 it is an `Integer` when it fits, as in VB6, and `Hex(-1)` is
-  `FFFF` ([../number-kinds/README.md](../number-kinds/README.md)).
 
 ## Found, not solved
 
@@ -110,7 +123,7 @@ the 14 functions, on a machine whose decimal sign is a comma.
   `4,9e-324` in an optimized program, where `12` or `1e22` take no time that
   can be measured. The time is spent in `BinaryFloat.TryParseDecimal`, which
   works with whole decimal expansions; it is the same code that reads a
-  number written in a program. It was so before this step. Listed in
+  number written in a program. These functions did not cause it. Listed in
   `../../Roadmap.md`.
 
 ## How it is built
@@ -125,25 +138,9 @@ the 14 functions, on a machine whose decimal sign is a comma.
   reads, so the rounding is the one used everywhere else.
 - `Str` uses `Text.PlainFloating`, which `Write #` uses too.
 
-## Test
-
-```powershell
-powershell -NoProfile -File compiler/tests/conversion-functions/check.ps1 -CompilerExe <UBE.exe>
-```
-
-It builds one program, unoptimized and optimized, that gives 240 values (an
-`Integer`, a `Long`, a `Byte`, a `Boolean`, a `Variant` that holds nothing, a
-`Single`, a `Double` and 173 texts) to each of the 14 functions and compares
-the kind and the value of every result, or the number of the error, with what
-VB6 gave. Then 24 checks of what VB6 does not have or was not asked: a
-`LongLong`, the names with a type character, and a `Boolean` given to a
-`Byte`. The program takes some minutes, because of the slow texts named
-above. On a machine with other regional settings than the probe's, the
-results that depend on them are passed over.
-
 ## Record
 
-Verified on 2026-12-03 with a compiler built from the VB6 seed, on a machine
+Run on 2026-12-03 with a compiler built from the VB6 seed, on a machine
 whose decimal sign is a comma and whose grouping sign is a full stop:
 
 | Command | What it checked | Result |
@@ -161,9 +158,15 @@ Three of the four failures are the ones that failed before this work
 
 The fourth, `bootstrap/tests/constant-values/check.ps1`, builds the
 compiler's `ConstantValues.bas` with the seed and expected the constant
-`True` given to a `Byte` to be out of range. It now expects 255. It was run
+`True` given to a `Byte` to be out of range. It expects 255. It was run
 again alone, with no source changed after the full run; the full run was not
 repeated.
 
-`compiler/tests/text-number/check.ps1` was changed with this step too: an
-empty text given to a `Boolean` is error 13 there now.
+`compiler/tests/text-number/check.ps1` was changed with this work too: it
+expects error 13 for an empty text given to a `Boolean`.
+
+The rows for `Hex` and `Oct` of a number written in the program were added
+later, with the work recorded in
+[../number-kinds/README.md](../number-kinds/README.md). The gate has not
+been recorded again in this file since; the count of 7188 assertions is from
+before those rows.

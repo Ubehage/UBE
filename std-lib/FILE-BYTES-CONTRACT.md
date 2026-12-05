@@ -1,106 +1,195 @@
-# Counted byte-file contract
+# Reading files as bytes
 
-This contract covers the current bootstrap file-I/O increment. Its scoped native
-acceptance is recorded in compiler/Progress.md. It replaces the removed historical
-adapter description without restoring its code or verification claims.
+This document covers opening, reading and closing a file through the
+intrinsic procedures of `FilePrimitives`, the `Failure` values of all file
+operations, and the whole-file helpers of `FileBytes`. Creating, writing and
+flushing are in [FILE-OUTPUT-CONTRACT.md](FILE-OUTPUT-CONTRACT.md).
 
-Paths are counted strict UTF-8 Byte arrays, with no embedded zero, normalization
-or case folding. The Windows target uses wide file APIs and admits regular
-disk files. Paths have a separate admission limit of 4,096 bytes. This is an
-implementation admission bound, not a replacement for the full language's
-String or path contracts. File contents are uninterpreted bytes.
+A program normally uses the VB6 file statements instead (`Open`, `Get`,
+`Print #` and so on). They are built on these procedures by the module
+`NumberedFiles`.
 
-## Primitive ownership and status
+## Declarations
 
-The exact File.TryOpen, File.TryRead, File.TryClose and Error.Set signatures
-are in language-spec.md section 6.2. Role identity comes from UBE_Primitive,
-not procedure spelling. All file primitives return fresh usable Boolean
-status. False does not make the statement fail and does not enter an On Error handler.
-Success sets Failure to zero and preserves incoming Err.
+```vb
+Public Intrinsic Function TryOpen(ByRef PathUtf8() As Byte, ByVal MaximumBytes As Long, ByRef Token As Long, ByRef Length As Long, ByRef Failure As Long) As Boolean
+Attribute TryOpen.UBE_Primitive = "File.TryOpen"
 
-TryOpen requires Token zero and a nonnegative MaximumBytes. It checks the
-64-bit file size against that limit before publishing a positive token and
-Long Length. Failure sets Length zero and ordinarily preserves Token. Reserve
-resource metadata before acquiring the OS handle. If cleanup after a rejected
-open cannot close the handle, return False with Failure 7 and publish its live
-token so the caller can retry close. Never lose a handle on a rejected open.
+Public Intrinsic Function TryRead(ByVal Token As Long, ByRef Destination() As Byte, ByVal Start As Long, ByVal Count As Long, ByRef ReadCount As Long, ByRef Failure As Long) As Boolean
+Attribute TryRead.UBE_Primitive = "File.TryRead"
 
-Tokens are opaque, positive, monotonic identities, never native addresses and
-never reused or wrapped. A token is valid only in its owning execution context.
-Copying the integer does not duplicate ownership. The bounded registry admits
-at most 64 simultaneous owners per context. Exhaustion must fail before opening
-another file. Concurrent use of one owner rejects as Busy; independent owners
-must not hold a shared registry lock across OS I/O. Native concurrency remains
-a separate acceptance obligation from the sequential bootstrap tests.
+Public Intrinsic Function TryClose(ByRef Token As Long, ByRef Failure As Long) As Boolean
+Attribute TryClose.UBE_Primitive = "File.TryClose"
 
-TryRead borrows the token and destination for the call. Start is a zero-based
-offset from the first payload byte, independent of array lower bounds. Count
-must be 0..65,536 and fit the complete destination span; current arrays admit
-at most 1,048,576 elements. Validate before I/O. Success publishes exactly ReadCount
-bytes, 0..Count; a positive short read is progress and zero is EOF. Remaining
-destination bytes stay unchanged. Failure preserves the entire destination and
-returns ReadCount zero. Zero count validates the token and span without an OS
-read. Caller code must not concurrently mutate the destination.
+Public Intrinsic Function SetError(ByVal Number As Long) As Boolean
+Attribute SetError.UBE_Primitive = "Error.Set"
+```
 
-TryClose zero is a successful no-op. A stale or foreign token fails safely.
-Successful close zeroes Token and releases its adapter storage. A failed OS
-close preserves the token and all ownership for retry. External resources are
-explicitly owned: runtime context disposal must report live files, not silently
-close them. Ordinary UBE code must finish its cleanup before Err.Raise.
+The role in the `Attribute` line selects the operation. The procedure name
+does not.
 
-Scalar output addresses must be distinct. They must not overlap the array
-storage used by an operation. Check aliases before changing any output; an
-invalid alias must not overwrite a live token while trying to report failure.
+## Common rules
 
-## Failure codes
+- Every file procedure returns `Boolean`. `False` does not make the calling
+  statement fail and does not jump to an `On Error` handler.
+- Success sets `Failure` to zero and leaves `Err` unchanged.
+- A failure sets `Failure` and records the `Err` number of the table below.
+- A path is a `Byte` array of strict UTF-8 with no zero byte. It is not
+  normalized and its case is not changed. A path may be at most 4,096 bytes.
+- File contents are bytes. Nothing interprets them.
+- On Windows the wide-character file functions are used, and only regular
+  disk files are accepted.
+- The output variables of one call must be different variables, and must not
+  lie inside an array that the call uses. This is checked before any output
+  is changed, so a wrong call cannot overwrite a live token.
 
-| Failure | Meaning | Err |
-|---:|---|---:|
-| 0 | Success | Preserve incoming value |
-| 1 | Invalid request or output alias | 5 |
-| 2 | Invalid path | 5 |
-| 3 | Open or size-query failure | 57 |
-| 4 | Size exceeds admitted limit | 6 |
-| 5 | Read failure | 57 |
-| 6 | Premature EOF, reported by ordinary whole-input policy | 57 |
-| 7 | Close failure | 57 |
-| 8 | Allocation or owner-capacity failure | 7 |
-| 9 | Invalid, stale or foreign token | 5 |
-| 10 | Cancellation policy, reserved | 5 |
-| 11 | Input grew, reported by ordinary whole-input policy | 57 |
-| 12 | Missing argument, reserved for Process.TryArgument | 5 |
-| 13 | Owner busy | 5 |
-| 15 | Write failure | 57 |
-| 16 | Flush failure | 57 |
-| 20 | The file is in use elsewhere | 70 |
+## Tokens
 
-Error.Set records a positive error number and returns False without language
-control transfer. A nonpositive number records Err 5. This lets ordinary UBE
-restore a primary error after explicit cleanup instead of deriving fresh status
-from an old Err value. Process.TryArgument is not part of this increment.
+A *token* is the number that stands for one open file. Whoever holds the
+token owns the file and must close it.
 
-## Representation and ordinary policy
+- A token is positive. Tokens are given out in rising order and are never
+  used twice. A token is not a memory address or an operating-system handle.
+- A token is valid only in the execution context (the running program) that
+  owns it.
+- Copying the number does not make a second owner.
+- The table of open files grows when it is full. The only limits are memory
+  and the operating system. When the table cannot grow, the open fails with
+  `Failure` 8 before a file is opened. See
+  `../runtime/tests/open-resources/README.md`.
+- Two calls that use the same token at the same time: one of them fails with
+  `Failure` 13. Calls on different tokens do not wait for each other during
+  file input and output.
 
-The owner approved bounded byte packing on 2026-11-10. Current Byte elements
-occupy private i64 cells; OS calls require packed bytes. The adapter uses bounded
-temporary storage and copies confirmed read bytes into caller cells only after
-success. Allocation requests use the existing recovery/retry boundary. Tests
-must measure actual allocations, copied bytes, OS calls and released owners.
-This does not claim the historical adapter's zero-copy writer cost.
+## `TryOpen`
 
-Ordinary UBECore code performs progress loops, rejects premature EOF, probes an
-extra byte for growth and closes before publishing an independent result. A
-failure keeps the caller's previous result. Preserve the primary failure through
-cleanup, while exposing any still-live token for retry. This is not an atomic
-filesystem snapshot: same-length edits during reading remain possible.
+- `Token` must be zero and `MaximumBytes` must not be negative.
+- The runtime reserves the entry in the table of open files, and allocates
+  the packing block, before it asks the operating system for the file handle.
+  A lease is reserved in the same order.
+- The 64-bit size of the file is compared with `MaximumBytes` before a token
+  is given.
+- Success: `Token` is positive and `Length` is the size.
+- Failure: `Length` is zero and `Token` is normally unchanged.
+- One exception: the file was opened, then rejected, and closing it failed.
+  The call then returns `False` with `Failure` 7 and stores the live token,
+  so that the caller can try to close again. A rejected open never loses a
+  handle.
 
-FileBytes.TryReadAllBytes clamps MaximumBytes to 1,048,576 bytes. Read and write
-progress loops request at most 65,536 bytes at a time. Per-owner packing storage
-is 65,536 bytes, charged as 69,632 bytes with header/page rounding; it is reused
-across chunks. This transfer bound is independent of the path and whole-input
-bounds. The 16-check source-storage gate qualifies these capacities at O0/O2,
-including short progress and independent native-byte comparisons.
+## `TryRead`
 
-See [FILE-OUTPUT-CONTRACT.md](FILE-OUTPUT-CONTRACT.md) for exclusive creation,
-write and flush, and [bootstrap/FILE-IO.md](../bootstrap/FILE-IO.md) for scope
-and acceptance. No C runtime adapter or new third-party package is introduced.
+- `Start` counts from the first element of `Destination`, whatever its lower
+  bound is.
+- `Count` must be from 0 to 65,536, and `Start` plus `Count` must fit in
+  `Destination`. This is checked before the read.
+- Success: `ReadCount` bytes were stored, from 0 to `Count`. Fewer than
+  `Count` but more than zero is normal progress. Zero means end of file. The
+  other bytes of `Destination` are unchanged.
+- Failure: `Destination` is unchanged and `ReadCount` is zero.
+- `Count` zero checks the token and the span and does not read.
+- No other code may change `Destination` during the call.
+
+## `TryClose`
+
+- `Token` zero succeeds and does nothing.
+- A token that is old or belongs to something else fails safely.
+- Success sets `Token` to zero and frees the storage of the open file.
+- If the operating system fails to close, the token stays valid and the
+  caller still owns the file. The caller can try again.
+- Open files are never closed silently. Disposing of the program's context
+  fails (returns `False`) while a file is still open. See
+  `../runtime/tests/open-resources/README.md`.
+- Code that is going to call `Err.Raise` must close its files first.
+
+## `SetError`
+
+`SetError(Number)` records `Number` in `Err` and returns `False`. It does not
+make the statement fail. A number that is not positive records `Err` 5.
+
+Library code uses it to put the first error back after cleanup: it saves
+`Err.Number`, closes the file, and calls `SetError` with the saved number.
+
+## `Failure` values
+
+The names are constants of the module `FileFailures`.
+
+| `Failure` | Name | Meaning | `Err` |
+|---:|---|---|---:|
+| 0 | `Success` | Success | unchanged |
+| 1 | `InvalidRequest` | Invalid argument, or an output that overlaps another argument | 5 |
+| 2 | `InvalidPath` | Invalid path | 5 |
+| 3 | `OpenFailed` | The file could not be opened, or its size could not be read | 57 |
+| 4 | `TooLarge` | The file is larger than `MaximumBytes` | 6 |
+| 5 | `ReadFailed` | A read failed | 57 |
+| 6 | `PrematureEnd` | The file ended too early. Reported by `FileBytes`. | 57 |
+| 7 | `CloseFailed` | The file could not be closed. The caller still owns it. | 57 |
+| 8 | `AllocationFailed` | No memory, or the table of open files could not grow | 7 |
+| 9 | `InvalidToken` | The token is invalid, old, or belongs to something else | 5 |
+| 10 | `Cancelled` | Reserved for cancellation | 5 |
+| 11 | `InputGrew` | The file grew while it was read. Reported by `FileBytes`. | 57 |
+| 12 | `MissingArgument` | Reserved for a missing program argument (`Process.TryArgument`, not built) | 5 |
+| 13 | `OwnerBusy` | The token is in use by another call | 5 |
+| 15 | `WriteFailed` | A write failed | 57 |
+| 16 | `FlushFailed` | A flush failed | 57 |
+| 20 | `FileInUse` | The file is open somewhere else in a way that does not allow this use | 70 |
+
+## Byte packing
+
+A `Byte` element of an array takes one 64-bit cell in memory. The operating
+system needs packed bytes. The runtime therefore copies through a temporary
+buffer of 65,536 bytes per open file, charged as 69,632 bytes with header and
+page rounding. The buffer is reused for every chunk. Bytes that were read are
+copied into the caller's array only after the read succeeded.
+
+## `FileBytes`: whole files
+
+`FileBytes` is ordinary UBE code on top of the procedures above.
+
+```vb
+Public Function TryReadAllBytes(ByRef PathUtf8() As Byte, ByVal MaximumBytes As Long, ByRef Result() As Byte, ByRef Token As Long, ByRef Failure As Long) As Boolean
+Public Function TryReadOpenBytes(ByVal Token As Long, ByVal Length As Long, ByRef Result() As Byte, ByRef Failure As Long) As Boolean
+Public Function TryReadOpenBytesCancellable(ByVal Token As Long, ByVal Length As Long, ByRef Result() As Byte, ByRef Failure As Long, ByRef WasCancelled As Boolean) As Boolean
+Public Function TryClosePreservingError(ByRef Token As Long, ByRef Failure As Long) As Boolean
+```
+
+Limits:
+
+| Limit | Value |
+|---|---:|
+| Largest file read | 1,048,576 bytes |
+| Largest single read or write request | 65,536 bytes |
+| Longest path | 4,096 bytes |
+
+`TryReadAllBytes`:
+
+1. Lowers `MaximumBytes` to 1,048,576 when it is larger, and opens the file.
+   `Token` must be zero on entry.
+2. Reads in requests of at most 65,536 bytes and accepts partial progress. A
+   read that makes no progress is `Failure` 6 with `Err` 57.
+3. Tries to read one more byte. If there is one, the file grew: `Failure` 11
+   with `Err` 57.
+4. Closes the file.
+5. Only then stores the bytes in `Result`, as an independent array.
+
+A failure leaves `Result` as it was. The first error stays in `Err` through
+the close. If the close failed, `Token` still holds the open file and the
+caller must close it.
+
+This is not a snapshot of the file: another program can change bytes during
+the read without changing the length, and that is not detected.
+
+`TryReadOpenBytes` reads `Length` bytes from a file that is already open and
+stores them in `Result` only when all were read. The caller keeps the token.
+`TryReadOpenBytesCancellable` does the same and stops between requests when
+the thread has been asked to stop; it then returns `False` with
+`WasCancelled` set. A read that is waiting inside the operating system is not
+interrupted.
+
+`TryClosePreservingError` closes once. If `Failure` already held a failure,
+that failure and the `Err` number from before the close are kept.
+
+## Records
+
+Scope and test records: [bootstrap/FILE-IO.md](../bootstrap/FILE-IO.md),
+`../bootstrap/tests/file-io/README.md` and
+`../bootstrap/tests/source-storage/README.md`.

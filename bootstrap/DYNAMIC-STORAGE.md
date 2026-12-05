@@ -1,93 +1,133 @@
-# Growing scalar and finite-record arrays
+# Arrays that change size in the bootstrap
 
-This increment extends the existing rank-one array pipeline. It admits dynamic
-declarations (`Dim Values() As Byte`, for example), Array.TryResize,
-Array.TryCopy and independent ordinary whole-array assignment. Elements may be
-the admitted scalars or finite records containing only those scalars. Existing
-field/index, Byte copy and ByRef paths use the same representation.
+This document describes dynamic arrays in the bootstrap: declaring them,
+resizing and copying them, how long an element address stays valid, and how
+their memory is managed. The basic rules for records and arrays are in
+[AGGREGATES.md](AGGREGATES.md). The call form and the error flow are in
+[LOWERING.md](LOWERING.md). The gate is
+[`tests/dynamic-storage`](tests/dynamic-storage/README.md).
+
+## What is accepted
+
+- A dynamic declaration, such as `Dim Values() As Byte`.
+- The intrinsic roles `Array.TryResize` and `Array.TryCopy`.
+- Assignment of one whole array to another.
+
+The elements are scalars, or records that hold only scalars.
+
+Not accepted: the `ReDim` and `Erase` statements, array fields in a record,
+arrays of managed values, records that contain themselves, functions that
+return a record or an array, and arrays with more than one dimension.
 
 ## Values and shape
 
-Dynamic owners begin empty; Length returns zero and indexing fails with Err 9.
-TryResize takes a zero-based element count, preserves the complete coordinate
-intersection when requested, and neutralizes new elements. Preserve False
-neutralizes every element. Count zero produces an empty value. A fixed-bound
-declaration can also receive a replacement; its written bounds are not part of
-the array's type. TryCopy and assignment copy the source bounds and independent
-element values. Nominal record identity and element type/rank must match.
+- A dynamic array starts empty. Its length is 0 and every index is error 9.
+- A whole-array assignment and `Array.TryCopy` give the destination the bounds
+  of the source and independent copies of its elements.
+- The element type and the rank must match. For records the record type must
+  be the same.
+- An array declared with fixed bounds can be replaced too. The bounds written
+  in a declaration are not part of the type of the array.
 
-Symbol metadata retains declaration bounds; node bounds are usable for static
-index diagnostics only while proven stable. A conservative project effect fact
-invalidates current-bound facts when resize/copy roles or whole-array replacement
-are present. Runtime indexing always checks the descriptor; no stale initial
-bounds are used to omit a check. A failed If or Do condition skips the entire
-construct under default continuation, as defined in SOURCE-SCANNING.md.
+Shape at build time and at run time:
 
-TryResize and TryCopy have the exact existing attributed intrinsic signatures.
-They return usable Boolean status; False does not make the statement fail. Invalid negative resize
-count returns False with Err 5. Requests beyond admitted storage or a failed
-allocation retry return False with Err 7. Success preserves incoming Err.
-Ordinary array assignment makes the statement fail when the replacement fails and
-does not commit. Replacement is fully prepared before publishing any destination
-descriptor changes, including self-copy while an old element alias is live.
+- A symbol keeps the bounds of its declaration.
+- The binder keeps one fact for the whole project: whether array bounds can
+  change. It is set when a resize, copy or move role is declared and when a
+  whole array is assigned. When it is set, an index is not checked against
+  known bounds at build time.
+- At run time every index is checked against the descriptor. No check is left
+  out because of bounds known earlier.
 
-## Owner-approved alias lifetime
+## Resizing and copying
 
-On 2026-11-10 the owner selected retention of the original element storage.
-A prepared element/field alias remains attached to that storage if later
-arguments or the callee replace its array. Its writes do not modify the new
-array. Whole-array ByRef parameters refer to the stable variable descriptor and
-observe replacements. Prepared indexed assignment destinations similarly retain
-their selected storage until commit or abandonment after RHS evaluation.
+| Role | Required signature |
+|---|---|
+| Array.TryResize | Function(ByRef Values() As T, ByVal Count As Long, ByVal Preserve As Boolean) As Boolean |
+| Array.TryCopy | Function(ByRef Destination() As T, ByRef Source() As T) As Boolean |
 
-Borrow retention starts when the address is prepared, not at callee entry. It
-ends on successful call completion or abandonment, including later-argument
-failure. Assignment borrows end after commit/abandonment. Local array owners are
-released on normal returns, Err.Raise, other failure exits and redeclaration.
-Module owners belong to the execution context and are released by context
-disposal. This bookkeeping handles compiler-owned memory; it does not perform
-user-owned resource cleanup or admit escaping references.
+The roles are declared as intrinsics; see
+[COUNTED-BUFFERS.md](COUNTED-BUFFERS.md). `Array.Move`, which gives the
+elements of one array to another without copying, is described in
+`../std-lib/ARRAY-MOVE.md`.
 
-## Private representation and target support
+`Array.TryResize` gives the array `Count` elements with the bounds 0 to
+`Count` - 1.
 
-Every array descriptor has four cells: lower bound, upper bound, payload
-pointer and owning-block pointer. Initial fixed payloads remain inline after
-the descriptor; dynamic payloads belong to separately allocated blocks. Empty
-descriptors have bounds 0 through -1 and null payload/owner pointers. Borrowed
-array parameters point at the caller's descriptor rather than copying it.
+- With `Preserve` true, every element whose index exists both before and
+  after keeps its value. All other elements are neutral.
+- With `Preserve` false, every element is neutral.
+- A count of 0 makes the array empty.
 
-Owned blocks retain a context-list link, exact owner/borrow count and charged
-size. Only blocks with no owner or borrow are reclaimable. These scalar/finite-
-record payloads contain no managed references or cycles; leaf reclamation is
-not evidence for the full tracing collector, roots, barriers or finalizers.
-Allocation failure requests eligible-leaf reclamation and retries once. Failed
-replacement retains the old descriptor and payload; successful retry preserves
-the previous Err record.
+| Outcome | Result | `Err` |
+|---|---|---|
+| Done | `True` | unchanged |
+| `Count` is negative | `False` | 5 |
+| The request is larger than can be stored, or memory cannot be allocated after one retry | `False` | 7 |
 
-The Windows target uses VirtualAlloc/VirtualFree through a narrow target wrapper.
-The installed LLVM llvm-dlltool builds a small KERNEL32 import archive offline;
-no Windows SDK import library, CRT, download or new third-party package is
-required. The backend bounds both import-tool and Clang execution and publishes
-only after successful linking and x64 validation. Target details follow
+`False` is an ordinary `Boolean` result: the statement does not fail and no
+handler is entered. An ordinary whole-array assignment is different. When its
+replacement cannot be made, the statement fails and nothing is stored.
+
+A replacement is prepared completely before the descriptor of the destination
+changes. This also holds when an array is copied to itself while the address
+of one of its elements is still in use. A failed replacement leaves the old
+descriptor and the old payload in place.
+
+## How long an element address stays valid
+
+- When the address of an element or a field has been prepared for a call, it
+  stays attached to the storage it was taken from. If a later argument or the
+  called procedure replaces the array, writes through that address go to the
+  old storage. They do not change the new array.
+- A whole array passed `ByRef` refers to the descriptor of the variable. It
+  sees a replacement.
+- The target of an indexed assignment keeps its storage while the right-hand
+  side is evaluated, until the value is stored or the statement is abandoned.
+
+The borrow of the old storage starts when the address is prepared, not when
+the called procedure starts. It ends when the call has finished or has been
+abandoned, also when a later argument fails. The borrow of an assignment ends
+when the value is stored or the statement is abandoned.
+
+Local arrays are released on a normal return, on `Err.Raise`, on every other
+failed exit and when their declaration runs again. Module arrays belong to
+the execution context and are released when it is disposed. This releases
+memory the compiler owns. It does not clean up resources the program owns.
+
+## Representation
+
+The descriptor of four cells is described in [AGGREGATES.md](AGGREGATES.md).
+
+Each separately allocated block has a header with a link in the list of its
+context, a count of its owners and borrows, and its charged size.
+
+- Only a block with no owner and no borrow can be freed.
+- When an allocation fails, the blocks that can be freed are freed and the
+  allocation is tried once more.
+- A successful second try leaves `Err` unchanged.
+- The payloads hold no managed references and form no cycles.
+
+## Memory and limits
+
+- The number of elements of a dynamic array must fit a `Long`.
+- An element that is a record has at most 128 cells.
+- Memory is counted in pages of 4,096 bytes. Blocks kept alive only by a
+  borrow are counted too.
+- There is no fixed limit on the bytes or the number of blocks of a program.
+- The payload, the block header and the rounding to pages must fit the
+  checked size calculation before anything is allocated.
+- When the operating system refuses an allocation, the operation reports
+  error 7 as above. The program does not crash.
+- The limits of the context, of record layouts and of emission scans still
+  apply; see [AGGREGATES.md](AGGREGATES.md) and [LOWERING.md](LOWERING.md).
+
+On Windows, memory comes from `VirtualAlloc` and goes back with
+`VirtualFree`, through two small target functions. How their imports are
+linked is in [LOWERING.md](LOWERING.md), "Building the executable". Target
+details follow
 [VirtualAlloc](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-virtualalloc)
 and [VirtualFree](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-virtualfree).
 
-Dynamic array counts must fit their Long representation; finite-record elements
-currently use at most 128 cells. Live allocation storage is accounted in
-4,096-byte pages, including blocks retained solely by borrows, without a fixed
-program byte or block quota. OS allocation failure remains controlled. Existing
-context, layout and traversal limits still apply. The UBE compiler uses checked
-heap storage for frames larger than its small-stack-frame threshold. Payload,
-block header and page rounding must fit checked allocation accounting before
-allocation. The 16-check source-storage gate covers growth beyond the former
-element ceiling and injected OS allocation failure/retry at O0/O2. Exact evidence
-belongs in Progress.md and tests/source-storage/README.md.
-
-## Explicit later work
-
-ReDim/Erase source syntax, array fields, arrays of managed values, recursive
-records, aggregate ByVal/results, multidimensional arrays, full collection,
-foreign array layouts and target concurrency are not admitted by this step.
-The owner directs minor unspecified behavior to follow VB6 unless that conflicts
-with already defined UBE behavior or architecture. Explicit UBE copy, failure and
-alias rules above take precedence.
+The [source-storage gate](tests/source-storage/README.md) covers growth to
+large arrays and an injected allocation failure with its retry, at O0 and O2.

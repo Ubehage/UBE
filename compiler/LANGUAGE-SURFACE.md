@@ -1,83 +1,64 @@
-# Compiler language surface and UBECore boundary
+# What the compiler does and what UBECore does
 
-This document organizes the existing language contract for the owner-requested
-runtime inventory. It does not add keywords or change semantics. The
-[core grammar](../lang-doc/grammar/ube.ebnf),
-[directive grammar](../lang-doc/grammar/conditional-compilation.ebnf) and
-[specification](../lang-doc/language-spec.md) remain authoritative.
+This document draws the line between the compiler and the UBECore library
+(`../std-lib/`). The rule behind it is in `CLAUDE.md` of this folder and in
+[`../lang-doc/UBE-language.md`](../lang-doc/UBE-language.md), section 4: the
+compiler understands only the essential building blocks of the language.
+Everything else, including the functions VB6 programmers know as built in,
+is library code written in UBE.
 
-The table below assigns responsibility for the full language; it is not an
-implementation-admission checklist. The current admitted subset is recorded in
-[the bootstrap source profile](../lang-doc/bootstrap-profile.md).
+The table says who is responsible for each part of the whole language. It
+does not say what is built. What is built is recorded in the feature
+documents of this folder and in `Roadmap.md`.
 
-Both compiler paths admit Do, While and counted For, with `Exit Do` and
-`Exit For` (`Exit Loop` and `Exit While` were removed on 2026-12-01, see
-[the non-VB6 forms record](tests/non-vb6-forms/README.md)). The UBE-written compiler additionally admits rank-one array
-For Each with a Variant control variable, real boxed scalar/record/reference
-values, genuine empty named classes and SyncLock. Retained enumeration storage
-and acquired monitors are cleaned up on actual control transfers; procedure
-locals retain their declaring-scope lifetime. Hardened O0/O2 enumeration and
-owner/root checks and final integrated regression qualification pass, as recorded
-in [the loop completion audit](LOOP-CONTROL.md). This does not admit
-object-collection enumeration, full Variant arithmetic/library coverage,
-lifecycle hooks, or extend the VB6 seed to managed values. The subsequent
-[class-member increment](CLASS-MEMBERS.md) adds ordinary instance fields,
-Sub/Function methods and Me under its explicit admission boundary.
+## The boundary
 
-## Compiler responsibilities
-
-The owner-approved [IDE execution-context constant](IDE-CONTEXT.md),
-`IS_IN_IDE`, is a read-only compiler-supplied Boolean with per-compilation state.
-The UBE compiler supports standalone False and guarded hosted True in ordinary
-and conditional expressions; the host fixture qualifies the launch contract.
-
-| Surface | Compiler understands | Library supplies |
+| Part of the language | The compiler understands | The library supplies |
 |---|---|---|
-| Source | UTF-8, Unicode identifier rules, comments, continuations, literals, native/legacy headers and metadata | Unicode data and reusable text algorithms |
-| Directives | #Const, #If, #ElseIf, #Else, #End If selection and constant evaluation | No runtime execution |
-| Declarations | Dim, Const, Static, visibility, As, arrays, Type, Enum, Interface, Implements, WithEvents, options | Datatype operations expressible as ordinary procedures |
-| Procedures | Sub/Function, properties, parameters, Optional, ParamArray, ByVal/ByRef, calls, returns, access checking | Public callable algorithms |
-| Flow | If, Select, For, For Each, Do, While, With, Exit, labels, GoTo, GoSub, Return, End | Program-support cleanup where needed |
-| Expressions | Precedence, typing, evaluate-once order, arithmetic, comparisons, eager and short-circuit operators, identity | Checked operation/conversion implementations where expressible in UBE |
-| Objects | New, Set, Nothing, Me, TypeOf, initialization, alias/lifetime and interface rules | Allocation, collector and lifecycle support behind explicit primitives |
-| Errors | On Error, Resume, failing-operation branches and source locations | Thread-local Err state, descriptions and public helpers |
-| Threads/events | CallNew capture, SyncLock cleanup, event declarations, RaiseEvent, WithEvents binding | Thread creation, synchronization, dispatch, cancellation and liveness support |
-| Legacy I/O | Statement grammar, argument evaluation, assignment destinations, Mid assignment | File operations, encoding, formatting, resource ownership and adapters |
-| Forms | Load/Unload syntax and typed lifetime obligations | Native framework, windows, controls, UI dispatch |
-| Foreign/low-level | Declare, AddressOf restrictions, Public Export, Intrinsic binding, Inline/ForceInline, Asm/Bytecode validation | Target adapters and small irreducible operations |
+| Source | UTF-8, the rules for names, comments, line continuation, literals, the VB6 headers of source files and their metadata | Unicode data and text algorithms that can be reused |
+| Directives | `#Const`, `#If`, `#ElseIf`, `#Else`, `#End If`: the choice of branches and the evaluation of constants | Nothing at run time |
+| Declarations | `Dim`, `Const`, `Static`, visibility, `As`, arrays, `Type`, `Enum`, `Implements`, `WithEvents`, options | Operations on data types that can be written as ordinary procedures |
+| Procedures | `Sub` and `Function`, properties, parameters, `Optional`, `ParamArray`, `ByVal` and `ByRef`, calls, returns, the check of access | Algorithms that a program can call |
+| Flow | `If`, `Select`, `For`, `For Each`, `Do`, `While`, `With`, `Exit`, labels, `GoTo`, `GoSub`, `Return`, `End` | Clean-up support for a program where it is needed |
+| Expressions | Precedence, types, the order of evaluation with each part evaluated once, arithmetic, comparisons, the logical operators, identity (`Is`) | Checked operations and conversions where they can be written in UBE |
+| Objects | `New`, `Set`, `Nothing`, `Me`, `TypeOf`, initialization, the rules for aliases, lifetime and interfaces | Allocation, the collector and lifecycle support, behind explicit primitives |
+| Errors | `On Error`, `Resume`, the paths of an operation that fails, and source positions | The `Err` state of each thread, descriptions and public helpers |
+| Threads and events | The capture of `CallNew`, the clean-up of `SyncLock`, event declarations, `RaiseEvent`, the binding of `WithEvents` | Creating threads, locks, dispatch, cancellation and asking whether a thread is alive |
+| File statements | The grammar of the statements, the evaluation of arguments, the destinations of assignments, `Mid` as an assignment | File operations, encoding, formatting, ownership of resources and adapters |
+| Forms | The syntax of `Load` and `Unload` and what the types require for lifetime | The native framework, windows, controls and the dispatch of the user interface |
+| Foreign and low-level code | `Declare`, the restrictions on `AddressOf`, the binding of `Intrinsic` procedures, the check of `Asm` blocks | Adapters for the target and small operations that cannot be written in UBE |
 
-Source-level functions such as Mid$, Len, Abs and DateAdd resolve through
-ordinary declarations. A library function may need type metadata or a primitive
-without its public name becoming a special compiler opcode. Constant evaluation
-must preserve the same semantics as runtime execution.
+`IS_IN_IDE` is a read-only `Boolean` constant that the compiler supplies for
+each compilation ([IDE-CONTEXT.md](IDE-CONTEXT.md)).
 
-## Words versus functions
+## Functions are not words of the language
 
-The owner-proposed [Adaptive function modifier](../lang-doc/adaptive-functions.md)
-would let one String-returning library implementation expose calls with any of
-the seven existing type suffixes, explicitly selecting the call result type.
-Unsuffixed calls adapt to the caller's expected type, defaulting to a Variant
-containing String. It is a proposed contextual declaration modifier;
-it has not yet been added to the normative grammar or generated word inventory.
+- A function of the source, such as `Mid$`, `Len`, `Abs` or `DateAdd`, is
+  found through an ordinary declaration in the library.
+- A library function may need type information or a primitive. Its public
+  name does not become a special operation of the compiler for that reason.
+- A value worked out when the program is built must be the same as the value
+  worked out when the program runs.
+- A function may be called with or without its type character: `Left` and
+  `Left$` are one function (`../lang-doc/UBE-language.md`, section 3.8).
+- A name is not reserved because it appears in UBECore. The grammar does not
+  list library names.
+- `CLngLng` is a UBECore function and needs no grammar
+  (`tests/conversion-functions/README.md`). The same holds for a conversion
+  to `LongPtr`; the width of a pointer comes from the target of the
+  compilation, not from the machine that runs the seed.
 
-The [generated literal-word inventory](GRAMMAR-WORDS.md) lists every alphabetic
-literal currently present in the two normative grammars. It is a grammar audit,
-not a reserved-keyword table: contextual header words, designer metadata, and
-recognized-but-rejected forms are included. The specification decides legality
-in each context. Arbitrary identifiers and library names are not enumerated by
-the grammar and must not become reserved words merely by appearing in UBECore.
+Some spellings have more than one role: `Date`, `Time`, `String`, `Error`,
+`Input`, `Mid`, `Seek` and others. The compiler decides which role a
+spelling has where it stands. Library declarations supply the calls.
 
-The owner-approved VBA7-derived CLngLng and CLngPtr functions likewise resolve
-as UBECore calls, returning LongLong and IntPtr respectively. Their inclusion
-requires no new grammar productions; target-pointer width is determined by
-the compilation target, independently of the VB6 bootstrap host.
+## Related lists
 
-Date, Time, String, Error, Input, Mid, Seek and similar spellings have multiple
-roles. The compiler resolves their syntactic role; library declarations supply
-the corresponding calls. Recognition is distinct from acceptance: for example
-Option Explicit Off and DefType families receive migration diagnostics.
-
-The [runtime ledger](../std-lib/VB6-RUNTIME-INVENTORY.md) assigns every inventoried
-name to its proposed owner. [Open semantic decisions](../std-lib/INVENTORY.md)
-must close before conflicting VB6 behavior is implemented. Exact signatures
-and behavior remain separate from name coverage.
+- [`../std-lib/VB6-RUNTIME-INVENTORY.md`](../std-lib/VB6-RUNTIME-INVENTORY.md)
+  gives every inventoried VB6 runtime name an owner.
+- [`../std-lib/INVENTORY.md`](../std-lib/INVENTORY.md) lists the questions
+  about behaviour that are open. A name being covered says nothing about its
+  exact signature and behaviour.
+- [GRAMMAR-WORDS.md](GRAMMAR-WORDS.md) is a generated list of the words in
+  the earlier grammar files. It is not a list of reserved words, and it
+  still holds words that are no longer part of UBE.

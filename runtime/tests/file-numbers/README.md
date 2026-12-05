@@ -1,15 +1,22 @@
 # File numbers and file position
 
-Two primitives of the native runtime that VB6's numbered files (`Open … As
-#1`, `Line Input #1`, `Close #1`) are built on. Added on 2026-12-01 as the
-first step of "the numbered-file statements" in `compiler/Roadmap.md`. The
-statements built on them are recorded in
+Four primitives of the native runtime that VB6's numbered files (`Open … As
+#1`, `Line Input #1`, `Close #1`) are built on. A primitive is a procedure
+that the runtime supplies and the library declares without a body. They were
+added on 2026-12-01 and 2026-12-02 for "the numbered-file statements" in
+`compiler/Roadmap.md`. The statements built on them are recorded in
 `compiler/tests/numbered-files/README.md`.
 
-Two more were added on 2026-12-02 for writing, and are described at the end:
-`TryExchangeNumberState` and `TryOpenForWriting`.
+All four are declared in `std-lib/src/portable/FilePrimitives.bas`.
 
-Both are declared in `std-lib/src/portable/FilePrimitives.bas`.
+| Primitive | What it does | Checked by |
+|---|---|---|
+| `TryExchangeNumber` | Binds a file token to a file number, finds it and frees it | This gate |
+| `TryMove` | Moves or reads the position of an open file | This gate |
+| `TryExchangeNumberState` | Exchanges a second cell of a file number | `compiler/tests/numbered-files/writing-check.ps1`, through the statements |
+| `TryOpenForWriting` | Opens a file for writing | `compiler/tests/numbered-files/writing-check.ps1`, through the statements |
+
+A file token is the number the runtime gives a program for an open file.
 
 ## `TryExchangeNumber`
 
@@ -57,7 +64,48 @@ reads the position without moving it.
 A position past the end of the file is allowed, as the operating system
 allows it. On Windows the primitive calls `SetFilePointerEx`.
 
+## `TryExchangeNumberState`
+
+```vb
+Public Intrinsic Function TryExchangeNumberState(ByVal Number As Long, ByVal Expected As Long, ByVal Replacement As Long, ByRef Found As Long) As Boolean
+```
+
+Exchanges a second cell of a file number, exactly as `TryExchangeNumber`
+exchanges the token. The runtime gives the cell no meaning. `NumberedFiles`
+keeps in it how many characters stand on the line being written, which
+`Print #` needs for commas and `Tab`. In the native text both tables go
+through one routine, `@ube.file.cell`.
+
+## `TryOpenForWriting`
+
+```vb
+Public Intrinsic Function TryOpenForWriting(ByRef PathUtf8() As Byte, ByVal Keep As Long, ByRef Token As Long, ByRef Failure As Long) As Boolean
+```
+
+Opens a file for writing and creates it when it is not there. The position
+is at the start in every case.
+
+| `Keep` | An existing file | Who else may open the file while it is open |
+|---|---|---|
+| 0 | Is emptied | Nobody |
+| 1 | Is left as it is | Nobody |
+| 2 | Is left as it is. The file can be read as well as written | Others may open it for reading and writing |
+
+`Keep` 2 is for `Binary` and `Random` files. The runtime keeps such a file as
+resource kind 6.
+
+## A file in use
+
+Every way of opening a file (`TryOpen`, `TryCreateNew`, `TryOpenForWriting`)
+reports failure `FileInUse` (20), error number 70, when the operating system
+refuses because the file is open elsewhere in a way that does not allow the
+open. It is not reported as `OpenFailed` (3), error 57.
+On Windows the case is `ERROR_SHARING_VIOLATION`, read in
+`@ube.target.file.outcome` directly after `CreateFileW`.
+
 ## Where it is built
+
+`TryExchangeNumber` and `TryMove`:
 
 | Place | What |
 |---|---|
@@ -65,6 +113,14 @@ allows it. On Windows the primitive calls `SetFilePointerEx`.
 | `bootstrap/src/SourceSemantics.bas`, `SourceEmitter.bas` | The seed's signatures and calls |
 | `compiler/src/PrimitiveRoles.bas`, `NativeIntrinsics.bas`, `compiler/text/catalog.json`, `compiler/llvm/templates.json` | The compiler's signatures, names and calls |
 | `bootstrap/tools/native-imports.ps1`, `bootstrap/src/NativeBackend.bas`, `compiler/llvm/kernel32.def` | `SetFilePointerEx` as an import |
+
+`TryExchangeNumberState` and `TryOpenForWriting` are built in
+`bootstrap/src/NativeFileRuntime.bas` (`@ube.file.state`,
+`@ube.file.rewrite`, `@ube.target.file.rewrite`, and modes 4 and 5 of
+`@ube.file.open.mode`), with the same wiring as the two above: roles 69 and
+70 in `compiler/src/PrimitiveRoles.bas`, two templates, two catalog texts,
+and two cases each in the seed's `SourceEmitter.bas` and
+`SourceSemantics.bas`.
 
 ## Not checked
 
@@ -74,6 +130,8 @@ allows it. On Windows the primitive calls `SetFilePointerEx`.
   their declarations when it builds the compiler, and nothing calls them
   there.
 - A position above 2,147,483,647, which needs a file of that size.
+- `TryExchangeNumberState` and `TryOpenForWriting` called directly. This
+  gate does not call them.
 
 ## Test
 
@@ -81,8 +139,12 @@ allows it. On Windows the primitive calls `SetFilePointerEx`.
 powershell -NoProfile -File runtime/tests/file-numbers/check.ps1 -CompilerExe <UBE.exe>
 ```
 
-It builds one program, unoptimized and optimized, that calls both primitives
-through 45 checks and returns 42, or the number of its first failing check.
+`-Clang <path>` is optional; the default is
+`C:\Program Files\LLVM\bin\clang.exe`.
+
+It builds one program, unoptimized and optimized, that calls
+`TryExchangeNumber` and `TryMove` through 45 checks and returns 42, or the
+number of its first failing check.
 
 ## Record
 
@@ -91,7 +153,7 @@ Verified on 2026-12-02 with a compiler built from the VB6 seed:
 | Command | What it checked | Result |
 |---|---|---|
 | `bootstrap/tools/build-from-vb6.ps1 -Destination <folder> -Verify` | The seed builds the compiler, and the compiler rebuilds itself to the same executable twice | Passed |
-| `runtime/tests/file-numbers/check.ps1 -CompilerExe <UBE.exe>` | These two primitives | Passed, 4 assertions |
+| `runtime/tests/file-numbers/check.ps1 -CompilerExe <UBE.exe>` | `TryExchangeNumber` and `TryMove` | Passed, 4 assertions |
 | `compiler/tests/emission-cancellation/check.ps1 -CompilerExe <UBE.exe>` | The compiler's own source still builds unoptimized | Passed |
 | `bootstrap/tests/self-hosting/check.ps1 -CompilerExe <UBE.exe> -BootstrapExe <seed>` | The compiler against the seed | Passed, 1012 assertions |
 | `bootstrap/tools/run-gates.ps1 -CompilerExe <UBE.exe> -BootstrapExe <seed> -Output <folder>` | Every gate | 128 passed, 26 skipped, 4 failed |
@@ -102,40 +164,3 @@ Three of the failures are the ones that failed before this work
 `runtime/tests/managed-text/support-install-check.ps1`). The fourth,
 `compiler/tests/ide-context/loading-check.ps1`, fails now and then; it passed
 when run again alone against the same compiler.
-
-## Added for writing
-
-Two more primitives, added on 2026-12-02 for `Open … For Output`, `For
-Append` and `Print #`. This gate does not call them; they are checked through
-the statements by `compiler/tests/numbered-files/writing-check.ps1`.
-
-```vb
-Public Intrinsic Function TryExchangeNumberState(ByVal Number As Long, ByVal Expected As Long, ByVal Replacement As Long, ByRef Found As Long) As Boolean
-Public Intrinsic Function TryOpenForWriting(ByRef PathUtf8() As Byte, ByVal Keep As Long, ByRef Token As Long, ByRef Failure As Long) As Boolean
-```
-
-- **`TryExchangeNumberState`** exchanges a second cell of a file number,
-  exactly as `TryExchangeNumber` exchanges the token. The runtime gives the
-  cell no meaning. `NumberedFiles` keeps in it how many characters stand on
-  the line being written, which `Print #` needs for commas and `Tab`. In the
-  native text both tables go through one routine, `@ube.file.cell`.
-- **`TryOpenForWriting`** opens a file for writing and creates it when it is
-  not there. With `Keep` zero an existing file is emptied; otherwise it is
-  left as it is. The position is at the start either way. The file is opened
-  so that nothing else can open it while it is open. With `Keep` 2 (added
-  for `Binary` and `Random` files) the file can be read as well as written,
-  and others may open it for reading and writing at the same time; the
-  runtime keeps such a file as resource kind 6.
-- **A file in use.** Every way of opening a file (`TryOpen`, `TryCreateNew`,
-  `TryOpenForWriting`) now reports failure `FileInUse` (20), error number 70,
-  when the operating system refuses because the file is open elsewhere in a
-  way that does not allow it. Before, that was `OpenFailed` (3), error 57.
-  On Windows it is `ERROR_SHARING_VIOLATION`, read in
-  `@ube.target.file.outcome` directly after `CreateFileW`.
-
-Built in `bootstrap/src/NativeFileRuntime.bas` (`@ube.file.state`,
-`@ube.file.rewrite`, `@ube.target.file.rewrite`, and modes 4 and 5 of
-`@ube.file.open.mode`), with the same wiring as the two above: roles 69 and
-70 in `compiler/src/PrimitiveRoles.bas`, two templates, two catalog texts,
-and two cases each in the seed's `SourceEmitter.bas` and
-`SourceSemantics.bas`.

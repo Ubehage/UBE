@@ -55,7 +55,8 @@ Also as in VB6:
   in the value leaves the list untouched.
 
 VB6 gave error 94 for a `Variant` holding `Null`. The gate does not check
-that, because the compiler has no `Null` yet.
+that: it was written before the compiler had `Null` (see
+[`../variant-values/README.md`](../variant-values/README.md)).
 
 ## How it is built
 

@@ -1,133 +1,231 @@
-# Managed text qualification
+# Managed text gates
 
-## Current source and collector checkpoint
+These gates check `String` values whose memory the runtime manages, the
+collector that frees them, and the library modules ("managed support") that
+the compiler installs for them. The feature record is
+`compiler/TEXT-SUPPORT.md`.
 
-The full `text-check.ps1 -CompilerExe <UBE.exe>` client now retains 5,000
-Strings, checks their independent values after collection, and passes at O0/O2
-with its negative control (`dbd8a0ae-04e2-4a2d-9bbe-71bb050f85df`). It does not
-expect exhaustion at the removed fixed heap quota. `-AllocationFailure` instead
-injects exactly two failed text-allocation attempts and checks fresh failure,
-unchanged destination and roots, successful retry and sticky Err at O0/O2
-(`a14d0c11-631f-43c9-bc12-dd95f7c106de`). Injection exists only in temporary test IR.
+Most gates build and run their programs unoptimized (O0) and optimized (O2):
 
-`-Threads` passes retained String-array payload and simultaneous collector checks
-with its changed-value control on the self-built compiler
-(`18f3dfd7-1803-46fe-956c-84d70f6d662a`). Native `fault-check.ps1 -ProgramIR
-<emitted Collector.ll>` also passes O0/O2 and negative controls: default faults
-`0c4d335f-cd11-4ea6-b18a-70d8355c4ad9`, `-Growth`
-`9f09facd-f677-4d3b-b86a-68b68463cf70`, `-Graph` (5,000 records)
-`9026943c-5282-43cc-940c-53b98455b614`, and `-Rendezvous`
-`40768c67-4228-4017-9a65-b33f986d7820`. Full compiler provenance and the separate
-Single/Double gates are recorded in
-[FLOATING-POINT.md](../../../compiler/FLOATING-POINT.md).
+| Script | Optimization levels |
+|---|---|
+| `text-check.ps1`, `fault-check.ps1`, `publication-check.ps1`, `collector-check.ps1`, `support-roles-check.ps1` | O0 and O2 |
+| `metadata-check.ps1` | O0 and O2; its regression test for a null metadata list runs at O0 only |
+| `managed-roles-check.ps1` | O0 and O2; its changed-ID negative control runs at O2 only |
+| `support-install-check.ps1` | Builds each program once and sets no level |
+| `support-package-check.ps1` | Builds no program |
 
-## Dynamic metadata checkpoint
+A **negative control** is a run in which an expected value or the tested code
+is changed on purpose. The changed program must then fail. The gate passes
+only when it does.
 
-On 2026-11-25, `rtk proxy powershell -NoProfile -File
-runtime/tests/managed-text/metadata-check.ps1` passed against the current
-230,936-byte runtime: O0/O2 snapshot, marking and frame assertions; changed
-oracle controls; and the null metadata-list regression. The regression asserts
-controlled rejection with the production guard and an access violation when
-that guard is deliberately removed in temporary test IR. Evidence:
+## The scripts
+
+| Script | Parameters | Checks |
+|---|---|---|
+| `text-check.ps1` | `-CompilerExe <UBE.exe>` (required), `-Simple`, `-Conditions`, `-Threads`, `-AllocationFailure`, `-Clang` | `String` values from source code |
+| `fault-check.ps1` | `-ProgramIR <emitted Collector.ll>` (required), `-Growth`, `-Graph`, `-Rendezvous` | Failures, growth, graphs and stopping of threads in the native runtime |
+| `metadata-check.ps1` | none | Native metadata |
+| `publication-check.ps1` | none | Publication of typed arrays |
+| `collector-check.ps1` | `-CompilerExe <UBE.exe>` (required), `-Clang` | The collector algorithm; see [COLLECTOR.md](COLLECTOR.md) |
+| `support-package-check.ps1` | none | The managed support package |
+| `support-roles-check.ps1` | `-BootstrapExe <seed.exe>` (required), `-Clang` | Role declarations of managed support |
+| `managed-roles-check.ps1` | `-BootstrapExe <seed.exe>` (required), `-Clang` | Declarations of the managed primitives |
+| `support-install-check.ps1` | `-CompilerExe <UBE.exe>` (required), `-Clang`, `-SkipIntegrityCheck` | Installed managed support beside the compiler |
+| `probe-vb6-numbers.ps1` | `-VB6` | Not a gate. It observes how the installed VB6 converts numbers (`NumericProbe.bas`). |
+
+Run a script from the repository root, for example:
+
+```powershell
+rtk proxy powershell -NoProfile -File runtime/tests/managed-text/metadata-check.ps1
+```
+
+`-Clang` defaults to `C:\Program Files\LLVM\bin\clang.exe`.
+
+## `text-check.ps1`
+
+Without a switch it runs the full client. The client checks text values,
+conversions, that a failure leaves earlier values unchanged, roots in
+aggregates and in workers, and allocation pressure, with a negative control
+that changes a scalar count. It keeps 5,000 `String`s alive and checks the
+value of each after a collection. The heap has no fixed quota, so the client
+does not expect the heap to run out.
+
+| Switch | Checks |
+|---|---|
+| `-Simple` | A smaller client: literals, `ByVal`, results and comparisons, with a changed-value negative control. It is for finding the cause of an integration failure. |
+| `-Conditions` | A `String` as a `Boolean` condition and as an array index, including invalid text. |
+| `-AllocationFailure` | Exactly two failed attempts to allocate text are injected. The gate checks that a new failure is reported, that the destination and the roots are unchanged, that a retry succeeds, and that `Err` keeps its value. The injection exists only in temporary test IR. |
+| `-Threads` | See below. |
+
+`-Threads` checks:
+
+- A worker holds a `ByRef` element of a `String` array behind a gate. The
+  parent replaces the array descriptor, once discarding and once preserving
+  the values. A full collection runs before the worker is released. What the
+  worker reads and writes, and the independent new descriptor, are checked
+  exactly.
+- Three live workers allocate and collect repeatedly. Their final strings are
+  independent and are checked exactly.
+- Grouped `ByRef` conversions in both directions: a numeric box must not be
+  treated as a `String` root, and a converted `String` box must survive a
+  collection.
+- All waits and loops are bounded.
+- Negative control: a changed retained value.
+
+Record:
+
+| Run | Compiler | Evidence |
+|---|---|---|
+| Full client, 5,000 `String`s, with negative control | See [FLOATING-POINT.md](../../../compiler/FLOATING-POINT.md) | `dbd8a0ae-04e2-4a2d-9bbe-71bb050f85df` |
+| `-AllocationFailure` | See FLOATING-POINT.md | `a14d0c11-631f-43c9-bc12-dd95f7c106de` |
+| `-Threads`: retained String-array payload and simultaneous collector checks, with changed-value control | The self-built compiler; see FLOATING-POINT.md | `18f3dfd7-1803-46fe-956c-84d70f6d662a` |
+| `-Threads`, earlier run, including the grouped `ByRef` conversions | Second self-build from `ube compiler rebuild 2a484f43-e11e-4490-8436-686fe60cb92a` | `ube managed text 7144e855-6f8c-4e4e-833e-dfb92f84ce2b` |
+| Full client, earlier run | The same second self-build | `299a500f-fb4c-41fe-a5fa-3af04a7db266` under `%TEMP%/ube managed text ` |
+| `-Simple` | The same second self-build | `a6271c60-763d-4b23-be3e-6ea3562f19ec` under `%TEMP%/ube managed text ` |
+| `-Conditions`, with negative controls | Not recorded | `b972f7b8-435f-47ef-b9ae-bca740ce12b7` |
+
+In the earlier run of the full client, the client also filled a fixed quota of
+retained allocations, asserted that failed destinations were unchanged, and
+recovered after it dropped retained values. That quota was removed from the
+runtime. The growth and `-AllocationFailure` cases check allocation failure
+now.
+
+The full provenance of the compilers and the separate `Single` and `Double`
+gates are recorded in [FLOATING-POINT.md](../../../compiler/FLOATING-POINT.md).
+
+## `fault-check.ps1`
+
+It takes the LLVM text of a program that the compiler emitted and tests the
+native runtime in it. [The runtime README](../../README.md) describes the
+modes. All four passed at O0/O2 with their negative controls:
+
+| Mode | Evidence |
+|---|---|
+| Default faults | `0c4d335f-cd11-4ea6-b18a-70d8355c4ad9` |
+| `-Growth` | `9f09facd-f677-4d3b-b86a-68b68463cf70` |
+| `-Graph` (5,000 records) | `9026943c-5282-43cc-940c-53b98455b614` |
+| `-Rendezvous` | `40768c67-4228-4017-9a65-b33f986d7820` |
+
+## `metadata-check.ps1`
+
+It checks the mechanics of native metadata: snapshot, marking and frame
+assertions. Its negative control changes the runtime under test: one
+`store i64 -1` becomes `store i64 0`. The program must then exit with 1. It also
+holds the regression test for a null metadata list: the production guard must
+reject it in a controlled way, and when the guard is removed on purpose in
+temporary test IR the program must stop with an access violation.
+
+It does not check the collector from source code, workers or heap frames.
+Those have their own gates.
+
+Record: on 2026-11-25, `rtk proxy powershell -NoProfile -File
+runtime/tests/managed-text/metadata-check.ps1` passed against the
+230,936-byte runtime. Evidence:
 `%TEMP%/ube managed metadata 8e890b6c-cedf-4ed1-aa51-df49e9b5deb1`.
-This gate checks native metadata mechanics; renewed source collector, worker
-and heap-frame integration qualification remains separate.
 
-## Earlier String source acceptance
+## `publication-check.ps1`
 
-The actual native acceptance runner is `text-check.ps1 -CompilerExe <UBE.exe>`.
-It checks text values, conversions, failure preservation, aggregate and worker
-roots, and allocation pressure at O0/O2, plus a changed scalar-count control.
-`-Simple` selects a smaller literal/ByVal/result/comparison client and its
-changed-value control for isolating integration failures. Final O0/O2 runs use
-the second self-build from `ube compiler rebuild 2a484f43-e11e-4490-8436-686fe60cb92a`:
-full-client evidence `299a500f-fb4c-41fe-a5fa-3af04a7db266`, simple-client
-evidence `a6271c60-763d-4b23-be3e-6ea3562f19ec`, each under `%TEMP%/ube managed text `.
-At that checkpoint the full client also filled the retained-allocation quota, asserted unchanged
-failed destinations and recovered after dropping retained values. The current
-growth and deterministic failure cases above supersede that quota assumption. `-Conditions`
-checks String Boolean conditions and array indexes, including invalid text;
-it passed with negative controls in `b972f7b8-435f-47ef-b9ae-bca740ce12b7`.
-Separate native fault/graph/rendezvous gates are documented in
-[the runtime README](../../README.md); final self-host and concurrency evidence
-is in [compiler progress](../../../compiler/Progress.md).
+It instruments the boundary where a typed array is published, and runs the
+production array resize, copy and preserving resize. It asserts the exact
+layout identity, the element counts, that the elements are preserved, and
+that numeric arrays are left out. Negative control: with the production
+barrier calls removed, the independent count of calls must fail.
 
-`text-check.ps1 -CompilerExe <UBE.exe> -Threads` checks a gated worker's ByRef
-String array element after the parent replaces its descriptor, both discarding
-and preserving values. Full collection occurs before release; worker read/write
-results and the independent replacement descriptor are checked exactly. Three
-live workers also allocate and collect repeatedly, with exact independent final
-strings. All waits and loops are bounded. O0/O2 passed, including a changed
-retained-value negative control, using that final second self-build compiler.
-The final client also checks grouped ByRef conversions in both directions:
-numeric boxes must not be treated as String roots, and converted String boxes
-must survive collection. Evidence:
-`ube managed text 7144e855-6f8c-4e4e-833e-dfb92f84ce2b`.
+It checks only that publication goes the right way. That a managed `String`
+survives, and that the compiler rejects wrong facts, is checked by other
+gates.
 
-## Historical admission baseline
+Record: O0/O2 passed. Evidence: `ube managed publication
+c1b57870-0ebe-44c6-ac5e-cbbc5c2a10f4`.
 
-`admission-check.ps1` recorded what the compiler rejected before managed String
-support. It was removed on 2026-12-05, because it expected String to be refused
-and the compiler now accepts it. What it checked and its results are kept here.
+## `support-package-check.ps1`
 
-The numeric control had to emit, build and run with exit 42. The three isolated
-String cases had to fail with their exact source diagnostics, preserve
-the existing real IR/executable bytes, and allow subsequent numeric recovery
-with exactly the original IR hash. Unsupported String locals, literal
-expressions and Function results were checked independently.
+It checks the private managed support package: the exact bytes of the
+sources, the fixed order of the manifest, and the SHA-256 ledger. It asserts
+that packaging is refused for a destination that already exists, for a
+missing authoritative source and for a path that leaves the package. For the
+last case the script writes `../untrusted.bas` into the source list
+`managed-support-sources.txt`, not into the SHA-256 ledger.
+Negative control: a changed byte must be detected.
 
-Passed using the second self-build from `ube compiler rebuild
-30c8f236-462a-4e4f-a55d-7cf29fe9b408`. Original evidence is
-`ube managed text admission e8f82468-c9c5-468a-91b9-1fb69cc716c8`; rerun after
-argument-quoting cleanup also passed in
-`ube managed text admission 04ebd0dd-4fcd-4d13-9e32-1c9835f57981`.
-Artifacts are under the system temporary directory. String support is tested by
-the other gates described in this document.
+It checks packaging only. It does not show that the packaged `String` or
+collector code can run.
 
-`support-package-check.ps1` checks the private managed support package's exact
-source bytes, deterministic manifest order and SHA-256 ledger. It also asserts
-refusal of an existing destination, missing authoritative source and escaping
-ledger path, and detects a changed-byte negative control. All nine sources
-passed on 2026-11-20; evidence `ube support package
-a63149db-5e98-49c4-95b7-cd04773ec8f5`. This is packaging evidence only; it does
-not assert that the packaged String or collector code is executable.
+Record:
 
-`support-roles-check.ps1 -BootstrapExe <seed.exe>` executes the actual UBE
-parser/binder against private support role declarations. The O0/O2 gate checks
-exact identities, visibility isolation, signatures, transactional role output,
-syntax-based support selection and canonical source identities. Expanded
-evidence: `ube managed support roles 844ca9d0-e981-4880-be5e-e3a773425394`.
-The expanded run `ube managed support roles
-2ce6c4ad-7fe6-4bdb-8cae-757fe5c3dc6a` additionally passes twelve private source
-span/count/domain tests against the provenance helper used by NativeLowering.
+- All nine sources passed on 2026-11-20; evidence `ube support package
+  a63149db-5e98-49c4-95b7-cd04773ec8f5`.
+- Passed again after the last update of comments in the reviewed sources and
+  a self-build: `ube support package 0c89e5c4-1041-4fbc-99e7-fb6ed2665661`.
 
-`managed-roles-check.ps1 -BootstrapExe <seed.exe>` passed 75 O0/O2 cases for
-the 20 managed/text/collection primitive identities, independent declaration renaming,
-signature/name negatives and unchanged rejected role maps, plus a changed-ID
-oracle negative. Evidence: `ube managed primitive roles
-4f613ad8-e1b2-4782-abd9-a3b236f68874`. It verifies declaration binding only;
-native primitive behavior requires separate execution gates.
+## `support-roles-check.ps1`
 
-`support-install-check.ps1 -CompilerExe <UBE.exe>` checks compiler-relative
-discovery, source/manifest output protection (including a hard-link alias),
-numeric operation without optional managed assets, controlled missing/corrupt
-managed assets, prior IR/executable preservation and exact recovery. The full
-default gate passed against `ube managed collection compiler stable/UBE.exe`;
-evidence `ube support install a93185e9-ea73-460c-ae7f-2b2c61edb499`.
+It runs the parser and binder of the UBE-written compiler on private
+declarations of support roles. It checks exact identities, that visibility is
+isolated, signatures, that role output is all-or-nothing, that support is
+selected by syntax, and the canonical source identities.
 
-The support role gate also passed all prior cases with ten syntax selectors,
-including exact `Memory.Collect` activation and longer-name refusal: evidence
-`ube managed support roles e6d4c1d7-9531-444b-adc7-12c16a0ecbdb`.
+Record:
 
-After the final reviewed-source comment update and self-build, packaging passed
-again (`ube support package 0c89e5c4-1041-4fbc-99e7-fb6ed2665661`) and the full
-installed-asset gate passed against the second self-build (`ube support install
-b1559fc8-17eb-4621-b790-320762b5b74d`).
+- `ube managed support roles 844ca9d0-e981-4880-be5e-e3a773425394`.
+- `ube managed support roles 2ce6c4ad-7fe6-4bdb-8cae-757fe5c3dc6a`: also
+  passes twelve private source span/count/domain tests against the provenance
+  helper used by NativeLowering.
+- `ube managed support roles e6d4c1d7-9531-444b-adc7-12c16a0ecbdb`: all prior
+  cases with ten syntax selectors, including exact `Memory.Collect`
+  activation and refusal of a longer name.
 
-`publication-check.ps1` instruments the typed publication boundary while
-executing production array resize, copy and preserving resize. It asserts
-exact layout identity, element counts, preserved payloads and exclusion of
-numeric arrays. O0/O2 pass and removing the production barrier calls fails
-the independent call-count oracle. Evidence: `ube managed publication
-c1b57870-0ebe-44c6-ac5e-cbbc5c2a10f4`. This gate checks publication routing;
-managed String survival and compiler-side fact rejection have separate gates.
+## `managed-roles-check.ps1`
+
+It checks that the declarations of the managed primitives are bound
+correctly. It does not check what the native primitives do; separate gates
+run them.
+
+Record: passed 75 O0/O2 cases for the 20 managed/text/collection primitive
+identities, independent declaration renaming, signature/name negatives and
+unchanged rejected role maps, plus a changed-ID oracle negative. Evidence:
+`ube managed primitive roles 4f613ad8-e1b2-4782-abd9-a3b236f68874`.
+
+## `support-install-check.ps1`
+
+It checks:
+
+- that the compiler finds managed support relative to its own location;
+- that source and manifest outputs are protected, also against a hard link
+  to the same file;
+- that a numeric program builds without the optional managed assets;
+- a controlled error for missing or corrupt managed assets;
+- that an earlier IR file and executable are preserved, and that a later
+  build recovers exactly.
+
+Record:
+
+- The full default gate passed against `ube managed collection compiler
+  stable/UBE.exe`; evidence `ube support install
+  a93185e9-ea73-460c-ae7f-2b2c61edb499`.
+- The full gate passed against the second self-build made after the last
+  update of comments in the reviewed sources: `ube support install
+  b1559fc8-17eb-4621-b790-320762b5b74d`.
+
+## `admission-check.ps1` (removed)
+
+This script recorded what the compiler rejected before it supported managed
+`String`. It was removed on 2026-12-05, because it expected `String` to be
+refused and the compiler accepts it. `String` support is tested by the other
+gates in this document.
+
+What it checked:
+
+- A numeric control had to emit, build and run with exit 42.
+- Three separate `String` cases (a local, a literal expression and a
+  `Function` result) each had to fail with its exact source diagnostic, leave
+  the bytes of the existing IR and executable unchanged, and allow a later
+  numeric build with exactly the original IR hash.
+
+Record: passed using the second self-build from `ube compiler rebuild
+30c8f236-462a-4e4f-a55d-7cf29fe9b408`. Evidence: `ube managed text admission
+e8f82468-c9c5-468a-91b9-1fb69cc716c8`. A rerun after a cleanup of argument
+quoting also passed: `ube managed text admission
+04ebd0dd-4fcd-4d13-9e32-1c9835f57981`. The artifacts are under the system
+temporary directory.

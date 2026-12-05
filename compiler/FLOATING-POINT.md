@@ -1,101 +1,137 @@
-# Single and Double support
+# `Single` and `Double`
 
-Status: implemented and qualified in the UBE-written Windows x64 compiler, 2026-11-27.
+This is the record of the work that gave the compiler the types `Single` and
+`Double`. It was finished on 2026-11-27 for Windows x64. The seed (the
+VB6-built bootstrap compiler) does not accept floating-point source.
 
-This is the completed numeric increment under [Roadmap.md](Roadmap.md)'s existing
-complete-language item. It does not claim full language completion or floating
-source support in the VB6 bootstrap.
+Later work changed two things that this record first described. They are
+recorded where they were done:
 
-## Language contract
+- How a `Single` or `Double` becomes text, and how text becomes a number:
+  `tests/number-text/README.md` and `tests/text-number/README.md`.
+- The kind of a written number and of the result of an operator:
+  `tests/number-kinds/README.md`.
 
-The normative sources remain [language-spec.md](../lang-doc/language-spec.md),
-[ube.ebnf](../lang-doc/grammar/ube.ebnf) and
-[conversion-table.md](../lang-doc/conversion-table.md). Owner decisions applied
-during this increment are:
+The grouping of operators is VB6's; the record of that correction is in
+[RECORDS.md](RECORDS.md), "VB6 grouping of arithmetic".
 
-- Single/Double values are finite. Reject Infinity/NaN inputs, spellings and
-  results; retain finite IEEE nearest/even rounding, signed zero and subnormals.
-- Classic real suffixes are `!` (Single), `#` (Double) and `@` (Currency).
-  Integer-looking `1!` and `1#` are valid. Undefined F/R/D suffixes are rejected.
-  Recognizing the Currency suffix does not implement Currency arithmetic.
-- Floating operands of integer division and Mod round to LongLong, ties to
-  even, before checked division. Both operands and the result use LongLong.
-  Owner correction, 2026-11-28: arithmetic grouping follows VB6. Multiplication
-  and ordinary division bind tighter than integer division, which binds tighter
-  than Mod; powers associate left to right. This supersedes the grouping retained
-  by this increment. Both source parser paths and conditional expressions are
-  corrected; focused arithmetic/numerical gates, self-build comparison, common
-  conformance and concurrency regressions pass. Commands and exact scope are
-  recorded in Progress.md; earlier gates retain only their historical meaning.
-- Power returns Double. Zero to a negative power and a negative base to a
-  fractional power fail with Err 5. Overflow/nonfinite values fail with Err 6;
-  ordinary division by zero uses Err 11; malformed/special numeric text uses
-  Err 13. Known invalid constants are rejected during compilation.
-- Canonical text uses the fewest significant digits that round-trip to the
-  same finite value; nearest candidate wins, ties to even. Choose the shorter
-  fixed or normalized scientific spelling, fixed on a tie. Keep a leading
-  fractional zero, uppercase E without redundant sign/zeroes, and negative zero
-  as `-0`. Checked conversion and arithmetic overflow retain their distinct
-  specified range rules.
+*O0* and *O2* are the unoptimized and the optimized build.
 
-`Exit Loop` was specified separately: leave the outermost enclosing lexical
-loop of the current invocation, never a caller's loop. It remains unimplemented.
+## What the compiler does
 
-## Implemented scope and architecture
+`Single` and `Double` work as literals, constants, variables, in arithmetic
+and comparisons, in conversions to and from `Boolean`, whole numbers and
+`String`, as parameters and results, as grouped `ByRef` temporaries, in
+arrays, in nested records and in values captured by a worker thread.
 
-Literals, constants, scalar storage, arithmetic/comparisons, admitted
-Boolean/integer/String conversions, parameters/results, grouped ByRef
-temporaries, arrays, nested records and worker captures are qualified.
-New failures, evaluation order, unfinished destinations and sticky Err are
-preserved. Numeric cells never become managed roots.
+The rules for new failures, for the order of evaluation, for a destination
+that an unfinished statement leaves alone and for an `Err` that stays hold
+as for other types.
 
-Single uses binary32 bits in an i64 cell; Double uses binary64 bits.
-Native operations use typed LLVM arithmetic without fast-math or flush-to-zero.
-Exact parsing, formatting, constant arithmetic, conversion and power algorithms
-are ordinary UBE. The power evaluator accepts a result only when directed
-interval endpoints round to the same bits, with separate exact dyadic handling.
-It has no host math-library dependency.
+### Values
 
-The existing private source bundle contains 13 files and 11 validated support
-roles. Generated runtime/template/source identities pass parity checks.
-The final compiler and the power client import only KERNEL32.dll
-(`llvm-readobj.exe --coff-imports <exe>`); no additional runtime installation
-or math DLL was introduced.
+- A `Single` or `Double` is always a finite number. Infinity and NaN are
+  refused as input, as a spelling and as a result.
+- Rounding is IEEE round-to-nearest, ties to even. Negative zero and
+  subnormal numbers are kept.
+- A `Single` is kept as the 32 bits of IEEE binary32 in a 64-bit cell. A
+  `Double` is the 64 bits of binary64.
+- Native operations use typed LLVM arithmetic, without fast-math and without
+  flush-to-zero.
+- A cell that holds a number is never a root for the collector.
 
-## Resource changes and limits
+### Literals
 
-Removed fixed runtime byte/block quotas and the fixed 4096-record collector
-workspace. Accounting uses checked size arithmetic; metadata grows under the
-existing synchronization/ownership protocol. Allocation failure remains
-recoverable, with precise roots and destination preservation.
+- The type characters are `!` (`Single`), `#` (`Double`) and `@`
+  (`Currency`). `1!` and `1#` are valid. The characters F, R and D after a
+  number are refused.
+- The compiler recognizes `@`, but `Currency` arithmetic is not built.
 
-Source/project/token/node/symbol/output storage now grows beyond its former
-quotas. Focused gates admit 129 modules, about 1.2 MiB source, 16,400 variables,
-45,000 statements, and output of 33,619,968 bytes / 525,312 lines.
-These measurements establish those boundaries, not unlimited project size.
+### Operators
 
-Procedure storage uses a bounded stack fast path for at most 128 cells and
-checked heap storage for larger frames; 128 is no longer an admission cap.
-Tests execute 128-, 129- and 4105-cell frames and exercise allocation failure,
-retry, recursive depth refusal, retained text, root restoration and balanced
-frame ownership. Managed worker wrappers have their own fixed root frame.
-Binary-expression emission was split after a focused O0 stack diagnostic:
-the former 4408-byte compiler frame became 2344/2504-byte frames, eliminating
-that reproduced missing-stack-helper link failure.
+- A `Single` or `Double` operand of `\` or `Mod` is rounded to a whole
+  number, ties to even, before the checked division. Today the value is made
+  a `Long` first; only with a `LongLong` operand do `\` and `Mod` work in
+  `LongLong` (`tests/number-kinds/README.md`). When this work was finished,
+  both operands and the result were always `LongLong`.
+- Not built: the owner decided on 2026-12-05 that whole-number arithmetic is
+  to be done in 64 bits (`../lang-doc/UBE-language.md`, section 3.11).
+- `^` gives a `Double`.
 
-Remaining limits include Long-sized indexes/file lengths, existing parser,
-layout and work guards, the 256-call depth guard and the 60-second native-tool
-timeout (extended during class-member integration after a measured 37-second build). Large backend spill frames remain a separate limitation.
-This increment does not claim that every artificial limit is gone.
+| Failure | `Err` |
+|---|---|
+| Zero to a negative power; a negative base to a power with a fraction | 5 |
+| A result that is too large or not finite | 6 |
+| `/` by zero | 11 |
+| A text that is not a number, or that names Infinity or NaN | 13 |
 
-## Qualification and reproducible commands
+A constant that is known to be invalid is refused when the program is built.
+
+### Text
+
+`Text.FromFloating` in UBECore gives the shortest text that reads back as
+the same number:
+
+- It uses the fewest significant digits that give the same value back. The
+  nearest candidate wins; a tie goes to even.
+- It takes the shorter of the plain form and the scientific form, and the
+  plain form on a tie.
+- It keeps a zero before a fraction, writes `E` in upper case without a plus
+  sign and without leading zeroes, and writes negative zero as `-0`. Its
+  decimal sign is always a full stop.
+
+Since 2026-12-02 a number that becomes text in a program is written as VB6
+writes it, by `Text.ShownFloating` (`tests/number-text/README.md`).
+`Text.FromFloating` stays for code that needs the exact form.
+
+### Where the algorithms are
+
+- Exact reading, formatting, constant arithmetic, conversion and power are
+  ordinary UBE code in UBECore.
+- The power routine accepts a result only when the two ends of a directed
+  interval round to the same bits. Exact dyadic results (m/2^k) are handled apart.
+  It uses no mathematics library of the host.
+- The compiler and a test program that uses `^` import only `KERNEL32.dll`
+  (`llvm-readobj.exe --coff-imports <exe>`). No runtime to install and no
+  mathematics DLL were added.
+- At that time the private support bundle had 13 source files and 11 checked
+  support roles.
+
+## Changes to limits made with this work
+
+- The fixed byte and block quotas of the runtime and the fixed collector
+  workspace of 4096 records were removed. Sizes are worked out with checked
+  arithmetic, and metadata grows under the existing rules for locks and
+  ownership. An allocation failure can still be recovered from, with exact
+  roots and an unchanged destination.
+- Storage for source, projects, tokens, nodes, symbols and output grows past
+  its earlier quotas. Gates accepted 129 modules, about 1.2 MiB of source,
+  16,400 variables, 45,000 statements, and output of 33,619,968 bytes /
+  525,312 lines. This shows those sizes work; it does not show that any size
+  works.
+- The storage of a procedure uses the stack for at most 128 cells and
+  checked heap storage for a larger frame. 128 is no longer a limit on what
+  is accepted. Tests run frames of 128, 129 and 4105 cells and check
+  allocation failure, retry, refusal by call depth, kept text, restored
+  roots and balanced ownership of frames. The wrapper of a managed worker
+  has a fixed root frame of its own.
+- The emission of a binary expression was split: a compiler frame of 4408
+  bytes became frames of 2344 and 2504 bytes. This removed a link failure
+  for the missing stack helper in an O0 build.
+
+Limits that remain: indexes and file lengths are `Long`; the guards of the
+parser, the layout pass and the work budget; the call-depth guard of 256;
+and the time limit of 60 seconds for a native tool (it was 30 seconds and
+was raised during the class-member work, [CLASS-MEMBERS.md](CLASS-MEMBERS.md)).
+Large spill frames in the backend are a separate limit.
+
+## Verification
 
 Run commands from the repository root with
 `rtk proxy powershell -NoProfile -File <script> <arguments>`.
 Every listed O0/O2 numerical gate includes a changed-expectation negative control.
-Temporary evidence directories are local build artifacts, not repository inputs.
 
-Qualified paths below are relative to `$env:TEMP`:
+Paths below are relative to `$env:TEMP`:
 
 - Seed: `ube dynamic storage d99d4536-7646-4a54-8cce-0051e5d4b511/build/UBE-Bootstrap.exe`.
 - Original seed for the constant gate: `ube native intrinsics f844bb77-293e-4c69-af9f-cdb03f67bbb6/build/UBE-Bootstrap.exe`.
@@ -115,15 +151,16 @@ Qualified paths below are relative to `$env:TEMP`:
 | `bootstrap/tests/self-hosting/check.ps1 -CompilerExe <final> -BootstrapExe <seed> -CompilerOnly` | 518 final-compiler CLI assertions, deterministic output and backend failure/timeout recovery; PASS | `ube compiler conformance ddcb028b-b437-4155-bc7b-759bed9c0a55` |
 | `bootstrap/tests/concurrent-compilation/check.ps1 -BootstrapExe <seed>` | Current-source single/two-worker determinism, simultaneous requests, cancellation, new failure, cleanup, overflow and publication/backend recovery; PASS | `ube concurrent compilation 81ba7175-7992-461a-b6fc-6f17b208fd86` |
 
-The separate common seed/compiler run passed 1004 assertions in
+The seed's part of the common conformance passed in a separate run of seed
+and compiler: 1004 assertions in
 `ube compiler conformance 68a6dc56-d041-4648-a0f7-364193102e2f`.
-The final compiler-only run reuses that seed evidence explicitly.
-The helper compiler precedes the later compiler frame/worker-wrapper and
-expression-emission fixes; it qualifies the unchanged numerical library
-algorithms. The final source and concurrency gates qualify their integration.
-Oracle coverage is not exhaustive enumeration of all floating operand pairs.
 
-### Final self-host fixed point
+The helper compiler is older than the last corrections to frames, worker
+wrappers and expression emission. It verifies the library algorithms, which
+did not change. The gates with the final compiler verify the whole. The
+oracles do not try every pair of floating-point operands.
+
+### Rebuild comparison
 
 Command: `bootstrap/tests/self-hosting/rebuild-check.ps1
 -InitialCompilerExe <afb4bdc8 generation-2/UBE.exe>
@@ -131,18 +168,14 @@ Command: `bootstrap/tests/self-hosting/rebuild-check.ps1
 
 The first self-build was built from current sources in
 `ube compiler rebuild b1909b95-2f5c-4da8-84fb-e39ea2c215b3` (30,935 ms).
-The final comparison explicitly reused that successful package and built
-the second self-build in `ube compiler rebuild bd4240e3-5cdd-434a-81d9-a09803a0aedf`
-(29,216 ms). Both source ledgers and all native assets matched current files.
+The comparison reused that package and built the second self-build in
+`ube compiler rebuild bd4240e3-5cdd-434a-81d9-a09803a0aedf` (29,216 ms).
+Both source ledgers and all native assets matched the current files.
 LLVM matched byte for byte, SHA256
 `BED973DBF3A0E12AE5BAE2A608AD78EA6D7C11BEC3484D7AAB2FD348BF06B8AA`.
-Native executables differed only in the PE COFF timestamp.
-These are acceptance-run timings on the development machine, not isolated
-performance benchmarks. An earlier concurrent-load run hit the existing
-30-second backend timeout; retained LLVM compiled successfully directly and
-the idle retry passed without a compiler change.
+The executables differed only in the PE COFF time stamp.
 
-### Managed ownership and regression evidence
+### Frames and managed memory
 
 `runtime/tests/frame-storage/boundary-check.ps1 -CompilerExe <795b2d3a compiler>`
 passes first/last-cell execution at O0/O2 (UUID `bdd6750e-7e11-47b6-afa4-4e01a37c4928`).
@@ -162,84 +195,18 @@ These are O0/O2 gates with negative controls.
 ordinary faults, `-Growth`, `-Graph` (5000 records) and `-Rendezvous`;
 their evidence is recorded in the managed-text test README.
 
-## Documentation verification
+### The manual
 
-On 2026-11-27 the restored manual received only scoped numerical/Exit Loop
-content updates; its navigation, CSS and JavaScript were preserved. The exact
-Single, Double and Mod HTML examples were decoded and built with the final
-compiler at O0/O2: six positive executions returned zero and six changed-result
-controls returned one. Evidence: `%TEMP%/ube numeric manual examples
-4cf3c351-b49d-4905-868d-6094f3b21860`.
+The `Single`, `Double` and `Mod` examples of the manual were taken from the
+HTML and built with the final compiler at O0/O2: six positive executions
+returned zero and six changed-result controls returned one. Evidence:
+`%TEMP%/ube numeric manual examples 4cf3c351-b49d-4905-868d-6094f3b21860`.
 
-The unchanged HTML validator passed 274 public pages in a temporary copy
-excluding the old `.work` test copies, evidence `%TEMP%/ube numeric documentation
-0170d7eb-8a8c-40b8-9cef-823034108c2b`. Browser interaction/rendering remains
-unverified because the browser-control host and its URL-policy enforcement
-were unavailable. This static check does not qualify the manual's browser or
-accessibility release matrix.
+The HTML validator passed 274 public pages in a temporary copy, evidence
+`%TEMP%/ube numeric documentation 0170d7eb-8a8c-40b8-9cef-823034108c2b`.
+How the pages look and behave in a browser was not verified; no browser tool
+was available.
 
-## Remaining language scope
+## Not covered by this work
 
-Currency, Decimal, Date/Variant families, broad-input VB compatibility
-functions, objects/events/finalizers, broader foreign ABI, debugger and IDE
-remain outside this increment. The earlier rejection baseline was
-`runtime/tests/floating-point/rejection-baseline.ps1`; the old compiler rejected
-Single/Double declarations while preserving sentinel output. The script was
-removed on 2026-12-05, because the compiler now accepts Single and Double.
-
-## Records moved from compiler/Progress.md on 2026-11-30
-
-These sections were moved here unchanged when `Progress.md` was reduced to the
-active task.
-
-### Completed: Single and Double support — 2026-11-27
-
-The UBE-written Windows x64 compiler now supports Single/Double literals,
-storage, constant/runtime arithmetic and comparisons, admitted scalar/text
-conversions, parameters/results, arrays, nested records and worker captures.
-Ordinary numerical and text algorithms remain in UBE; native executables
-require no additional UBE runtime or math DLL.
-
-The owner-approved rules are finite values only, classic !/#/@ real suffixes,
-shortest round-trip text with negative zero preserved, and LongLong rounding
-for floating operands of integer division/Mod. Currency remains unimplemented.
-See [FLOATING-POINT.md](FLOATING-POINT.md) for the precise scope, errors,
-architecture, acceptance commands, artifact identities and limitations.
-
-Qualification passed:
-
-- Actual native emitter: 1366 scalar vectors at O0/O2 with negative controls.
-- Independent library oracles: parser 97, formatter 86, power 180,
-  floating-to-integer 320, arithmetic 608 and comparisons 152; O0/O2,
-  failure/destination preservation and changed-expectation controls.
-- Final compiler: all nine floating source fixtures and eight rejection cases,
-  including aggregate storage, worker captures and output preservation.
-- Self-host fixed point: byte-identical LLVM and native images differing only
-  in the PE timestamp. The successful builds took 30,935 and 29,216 ms.
-- Final common CLI: 518 compiler-only assertions, reusing the separately
-  passing seed corpus; current-source concurrent-compilation gate passed.
-- Frame allocation/depth recovery, exact root restoration, managed text,
-  retained worker payloads, 5000-record collection, metadata growth,
-  allocation faults and collector rendezvous passed their scoped gates.
-
-Fixed heap/project/output and collector-workspace quotas were replaced with
-checked growth where documented. Small procedure frames use bounded stack
-storage; larger frames use checked heap storage. Existing index, parsing,
-work, depth and backend-timeout limits remain; this is not unlimited admission.
-The final compiler is in
-`%TEMP%/ube compiler rebuild bd4240e3-5cdd-434a-81d9-a09803a0aedf/generation-2/UBE.exe`.
-Its source ledger and three native assets were checked against the repository.
-Exact comparison provenance and retained evidence are in FLOATING-POINT.md.
-
-### Language work following the numeric checkpoint
-
-The already approved `Exit Loop` definition exits the outermost enclosing loop
-of the current procedure invocation. Its implementation is now active in the
-handoff above; complete mixed-loop and cleanup acceptance remains pending.
-This completed numeric increment does not claim For/For Each/While admission,
-objects/events, Variant/Decimal/Currency, foreign ABI completion, debugging
-or the IDE.
-
-The sections below preserve earlier milestone evidence. Their historical
-quotas and timing observations do not supersede the current numeric checkpoint.
-
+`Currency`, `Decimal`, `Date`, and floating-point source in the seed.

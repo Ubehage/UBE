@@ -1,87 +1,129 @@
 # Bootstrap source pipeline
 
-The VB6 bootstrap consumes a `.UBE` project through `LoadProject`. The resulting
-caller-owned `ProjectContext` retains source buffers in manifest order. The
-lexer and parser operate on those buffers; they do not reopen sources or infer
-additional modules from the working directory.
+This document describes how the VB6 bootstrap (the *seed*) takes a project from
+its files to a syntax tree. [README.md](README.md) lists the commands and the
+input limits. [SEMANTICS.md](SEMANTICS.md) describes name and type checking.
+[LOWERING.md](LOWERING.md) describes code generation and the native build.
 
-`--check` validates only the project and native source envelopes. `--parse`
-requests a syntax tree for the admitted scalar profile. `--dump-ast` additionally
-serializes that tree for inspection and structural assertions. `--analyze` and
-`--dump-bound` additionally resolve declarations and check admitted scalar types
-under [the semantic contract](SEMANTICS.md). The native commands extend that
-same pipeline through [scalar lowering](LOWERING.md): `--emit-llvm` publishes
-LLVM text, and `--build` invokes the bounded backend and publishes an executable.
-Success output is written only after every module completes the requested pass.
+## Stages
 
-## Source and syntax ownership
+`Main` in `src/BootstrapMain.bas` runs the stages in this order. A command runs
+only the stages it needs.
 
-Each parsed module retains its token buffer and root node. The project owns an
-indexed node array with parent, first/last child and next-sibling links. Zero
-means no node; real nodes use one-based indices. Module indices are zero-based
-and preserve manifest order. The project root has module index -1.
+| Stage | Procedure | Module | Result | First needed by |
+|---|---|---|---|---|
+| Load | `LoadProject` | `src/ProjectLoader.bas`, with file access in `src/HostFiles.bas` | `ProjectContext`: the project settings and the text of every source file, in project order | `--check` |
+| Scan and parse | `ParseProject` | `src/SourceLexer.bas`, `src/SourceParser.bas` | `ParsedProject`: tokens and the syntax tree | `--parse` |
+| Bind | `BindProject` | `src/SourceSemantics.bas` | `BoundProject`: resolved symbols and checked types | `--analyze` |
+| Emit | `EmitProject` | `src/SourceEmitter.bas` and the runtime text modules | LLVM IR text | `--emit-llvm` |
+| Build | `BuildNativeProject` | `src/NativeBackend.bas` | The executable | `--build` |
 
-Tokens preserve their original spelling and physical source coordinates.
-Offsets, columns and lengths count UTF-16 code units in the decoded VB6 string;
-offsets, lines and columns start at one. Source files remain UTF-8 on disk.
-Comments and continuation syntax do not become expression nodes, but surviving
-tokens retain their original physical positions. Node spans refer to those
-tokens and the original source buffer, including intervening whitespace.
+The scanner and parser work on the text that the loader kept. They do not open
+the source files again. They do not look for more modules in the current
+folder.
 
-The tree represents syntax rather than resolved meaning. In particular,
-`Err.Raise`, `Err.Clear` and `Err.Number` are ordinary member/call syntax here.
-The binding pass connects resolved trusted declarations to the official
-error-support contract in a separate caller-owned BoundProject. A parsed call
-alone is not proof that its target exists or has a compatible
-signature. Likewise, parsing a project does not prove a valid `Main` exists.
+Output for a successful command is written only after every module has passed
+every stage the command needs.
 
-The aggregate extension retains `type` declarations with `field` children and
-an `array-shape` child before any variable initializer. Fixed shapes retain
-lower/upper expressions; omitted lower bounds synthesize zero with a zero-length
-source span anchored to the opening parenthesis. Rank-only parameter shapes
-have no bound expressions. Postfix parentheses remain call syntax until binding
-selects procedure invocation or array indexing; member nodes retain their
-receiver. Nominal identity and storage layout are semantic metadata, described
-in [AGGREGATES.md](AGGREGATES.md).
+## Who owns the data
 
-Intrinsic declarations keep their ordinary function/sub node and an explicit
-IsIntrinsic marker. Primitive metadata is a child node with the decoded role
-as Text and attribute target as TypeName, retaining its physical span. The
-binder validates this metadata before any native role is assigned. Intrinsic
-bodies must be empty. The existing dump framing remains unchanged; metadata
-children and bound BindingId fields expose the selected role for inspection.
+All compilation data belongs to the caller: the project, the tokens, the tree
+and the bound project are local variables of `Main`. There is no global source,
+token or tree state. Loading and compiling are sequential; the seed does not
+compile with several threads.
 
-## Failure boundaries
+## Tokens
 
-The current command reports the first lexical or syntax error and fails the
-whole parse. It never publishes a partial tree as a successful result. This is
-bounded command-line failure handling, not IDE multi-error recovery. Later
-editor synchronization must have its own tests before being claimed.
+- A token keeps its original spelling and its position in the source file.
+- Offsets, columns and lengths count UTF-16 code units of the decoded VB6
+  string. Offsets, lines and columns start at one.
+- Source files stay UTF-8 on disk.
+- Comments and line continuations do not become tokens that reach the tree.
+  The tokens that remain keep their original positions.
 
-Input, token, node and nesting limits are checked before unbounded growth or
-recursive descent. Diagnostic count is one per failed invocation. Host errors
-return failure with a fresh diagnostic; they never infer success from the
-contents of VB6's `Err` object. Compilation state belongs to the caller, with
-no global mutable source, token or tree state.
+## The syntax tree
 
-The parser's bounds are 65,536 tokens per module, 524,288 tokens per
-project, 65,536 tree nodes per project and 64 levels of recursive expression or
-block parsing. The lexer caps a token's raw spelling at 4,096 UTF-16 code units
-and an identifier at 128 decoded ASCII characters. The project token allowance
-is passed to each module lexer before allocation. These admission limits do
-not change the full language's grammar. The source-parsing gate exercises
-successful inputs near limits and controlled rejection beyond the limits.
+- The project owns one array of nodes. Each node has links to its parent, its
+  first child, its last child and its next sibling.
+- Real nodes have indices from one. Zero means "no node".
+- Module indices start at zero and follow the project order. The project root
+  node has module index -1.
+- Each parsed module keeps its token buffer and its root node.
+- The span of a node refers to its tokens and to the original source text,
+  including the whitespace between the tokens.
+
+The tree holds syntax, not meaning:
+
+- `Err.Raise`, `Err.Clear` and `Err.Number` are ordinary member and call syntax
+  in the tree. The binding stage connects them to the error support, in the
+  separate `BoundProject`.
+- A parsed call does not prove that its target exists or that the arguments
+  fit.
+- A parsed project does not prove that a valid `Main` exists.
+
+### Arrays and records
+
+- A `Type` declaration becomes a `type` node with `field` children.
+- A variable with an array shape has an `array-shape` child before any
+  initializer.
+- A fixed shape keeps its lower and upper bound expressions. When the lower
+  bound is left out, the parser adds a zero. That zero has a source span of
+  length zero at the opening parenthesis.
+- An array parameter gives only its rank. Its shape has no bound expressions.
+- Parentheses after a name stay call syntax in the tree. The binding stage
+  decides whether they are a procedure call or an array index.
+- A member node keeps its receiver, the expression before the dot.
+
+Type identity and storage layout are decided in the binding stage.
+[AGGREGATES.md](AGGREGATES.md) describes them.
+
+### Intrinsic declarations
+
+An `Intrinsic` declaration is a procedure without a body that is bound to an
+operation the compiler supplies.
+
+- It keeps its ordinary function or sub node. The node is marked `IsIntrinsic`.
+- Its `UBE_Primitive` attribute becomes a child node of kind `primitive`. The
+  node's text is the decoded role. Its type-name field is the attribute target.
+  It keeps its source span.
+- The body must be empty.
+- The binding stage checks this information before any native role is given.
+- The dump format below is unchanged. The `primitive` child nodes, and the
+  `BindingId` fields of the bound dump, show the selected role.
+
+## Failures
+
+- A command reports the first lexical or syntax error and fails. It prints one
+  diagnostic for each failed run. It never prints a partial tree as a success.
+- The limits on input size, tokens, nodes and nesting are checked before
+  memory grows or the parser recurses further. The values are in
+  [README.md](README.md). The token limit of the project is passed to the
+  scanner of each module before it allocates.
+- When VB6 itself raises an error, the stage returns failure with a new
+  diagnostic. It never takes the content of VB6's `Err` object as a sign of
+  success.
+- The [source-parsing gate](tests/source-parsing/README.md) tests input close
+  to the limits and the refusal of input beyond them.
 
 ## Syntax dump
 
-`--dump-ast` writes project/module summary lines, followed by records:
+`--dump-ast` prints the `PROJECT` and `MODULE` lines and then one line for each
+node:
 
 ```text
 NODE id|kind|text|module|line|column|firstChild|nextSibling|parent|type|modifiers|offset|length
 ```
 
-Backslash, pipe, CR and LF in textual fields use `\\`, `\p`, `\r` and `\n`
-respectively. Node identifiers and
-links are local to one parse result. Tests must inspect tree relationships and
-source spans, not treat incidental node numbers as language semantics. The dump
-is a development inspection format, not a serialized library or stable ABI.
+In the text fields these characters are replaced:
+
+| Character | Written as |
+|---|---|
+| Backslash | `\\` |
+| `\|` (pipe) | `\p` |
+| Carriage return | `\r` |
+| Line feed | `\n` |
+
+Node numbers and links are valid only inside one dump. A test must check the
+relations between nodes and the source spans, not the node numbers. The dump is
+a tool for inspection and tests. It is not a stored library format and may
+change.

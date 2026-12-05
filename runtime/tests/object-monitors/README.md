@@ -1,52 +1,102 @@
-# Object monitor native gate
+# Object monitors in the runtime
 
-Run from the repository root:
+An object monitor is the lock that belongs to one object. `SyncLock`
+(`lang-doc/UBE-language.md`, section 3.2) uses it. This gate tests the monitor
+in the runtime directly, without source code.
+
+## How to run
+
+From the repository root:
 
 ```powershell
 rtk proxy powershell -NoProfile -File runtime/tests/object-monitors/check.ps1
 ```
 
-The gate compiles the production runtime and genuine managed kind-3 object
-allocation at O0 and O2. Three executions per optimization level require exit
-42 and empty stderr. Processes have a 30-second deadline; worker retry and
-thread completion checks are bounded. Retained stdout/stderr and LLVM inputs
-are printed under a unique temporary evidence directory.
+| Parameter | Meaning |
+|---|---|
+| `-ProgramIR <program.ll>` | LLVM text of a program that contains the real UBE collector, as the compiler emitted it. See "With `-ProgramIR`" below. |
 
-Assertions cover controlled `Nothing` acquisition, rejected oversized creation
-without output mutation, reentrant acquisition, retention after inner release,
-object identity roots for the owner and waiting worker in a stopped snapshot,
-collector rendezvous during contention, release/acquire memory visibility, and
-preservation of each thread's incoming Err including the busy-wait path.
-Structured retirement additionally checks that an unacquired target does not
-decrement an existing monitor, a failed release retains both cleanup slots and
-its error, and a successful release clears the slots without changing Err.
-Dynamic nominal queries additionally require the exact class identifier,
-successful Nothing/zero handling, controlled rejection of a genuine managed
-value of the wrong kind, a zero failure payload, and preserved Err on success.
+The gate compiles the production runtime, with a real allocation of a managed
+object (kind 3), unoptimized (O0) and optimized (O2). It runs the program
+three times for each optimization level. Each run must exit with 42 and write
+nothing to stderr. A process may take 30 seconds at most. Retries by workers
+and the checks that threads have finished are bounded too. The gate keeps
+stdout, stderr and the LLVM inputs in a new temporary evidence folder and
+prints its path.
 
-A negative control replaces the production decrement with an unconditional
-zero depth in a temporary runtime copy. The same probe must return assertion
-failure 1, demonstrating that it rejects premature reentrant release.
+## What it checks
 
-Sleep(1) is scheduling backoff, not a correctness assumption or a timing oracle.
-Successful worker progress is communicated through atomic flags and the native
-thread wait result.
+Acquiring and releasing:
 
-Without `-ProgramIR`, the automatic collector callback deliberately performs no
-collection. That mode proves the real begin/snapshot/root-enumeration/end gates,
-rendezvous and precise root publication.
+- Acquiring the monitor of `Nothing` gives a controlled error.
+- Creating an object that is too large is refused, and the output is not
+  changed.
+- The same thread can acquire a monitor again while it holds it.
+- The monitor stays held after the inner release.
+- Memory written before a release is visible after the next acquire.
+- Each thread keeps the `Err` it had on entry, also on the path that waits for
+  a busy monitor.
 
-Pass `-ProgramIR <program.ll>` containing the actual emitted UBE collector to
-exercise complete collection. The harness replaces only its native runtime with
-the current canonical asset and enters through project initialization, which
-installs the ordinary UBE collector. It adds a precisely described managed text
-field to the object and asserts both object and text survive collection while
-the monitor is held and a worker waits. After the worker completes and the final
-object root is removed, a complete collection must remove both identities and
-run the allocation-free native payload-cleanup callback exactly once. This
-callback represents compiler-owned payload cleanup, not Class_Terminate.
+Collection while a monitor is held:
 
-Source-level class/SyncLock tests remain necessary for
-compiler target evaluation, acquired flags, all outgoing cleanup edges, retained
-enclosing locks, and compiler-generated root metadata. These tests do not
-establish class lifecycle-hook, form/control, or unload support.
+- In a snapshot of stopped threads, the object is a root for the owner and for
+  the waiting worker.
+- The collector can bring the threads to a stop while they compete for the
+  monitor.
+
+Release at the end of a block:
+
+- A target that was not acquired does not lower the depth of an existing
+  monitor.
+- A failed release keeps both cleanup slots and its error.
+- A successful release clears the slots and does not change `Err`.
+
+Asking for the class of an object while the program runs:
+
+- The exact class identifier is required.
+- `Nothing` and zero are handled with success.
+- A real managed value of the wrong kind is refused in a controlled way, and
+  the failed call leaves zero in its result.
+- `Err` is kept on success.
+
+Negative control: in a temporary copy of the runtime, the decrement of the
+depth is replaced by setting the depth to zero. The same test program must
+then return assertion failure 1. This shows that the test detects a release
+that comes too early when a monitor was acquired twice.
+
+`Sleep(1)` is used only to give other threads time to run. The test does not
+depend on it for correctness or as a measure of time. A worker reports its
+progress through atomic flags and the result of the native thread wait.
+
+## Without `-ProgramIR`
+
+The automatic collector callback does no collection, on purpose. This mode
+checks the real begin, snapshot, root-enumeration and end steps, the stopping
+of threads, and the precise publication of roots.
+
+## With `-ProgramIR`
+
+This mode runs a complete collection. The test replaces only the native
+runtime of the given program with the current one in the repository. It enters
+through project initialization, which installs the ordinary UBE collector.
+
+The test adds a managed text field, with a precise description, to the object.
+It asserts:
+
+- The object and the text both survive a collection while the monitor is held
+  and a worker waits.
+- After the worker has finished and the last root of the object is removed, a
+  complete collection removes both.
+- The native callback that cleans up the payload runs exactly once. The
+  callback allocates nothing. It stands for the cleanup that the compiler
+  generates for an object. It is not `Class_Terminate`.
+
+## What this gate does not cover
+
+Tests of classes and `SyncLock` in source code are still needed for: how the
+compiler evaluates the target, the flags that record an acquired monitor, every
+way out of the block, locks of surrounding blocks that stay held, and the root
+metadata that the compiler generates.
+
+This gate does not show support for `Class_Initialize` and `Class_Terminate`,
+for forms and controls, or for `Unload`.

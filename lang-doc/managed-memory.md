@@ -1,134 +1,127 @@
-# UBE 1.0 managed-memory contract
+# Managed memory
 
-> **Replaced on 2026-11-30.** The language is defined by [UBE-language.md](UBE-language.md).
-> This file was written earlier and was found unreliable in the
-> [specification audit](../project-docs/Specification-Audit.md). Memory in UBE behaves as in Visual Basic 6, with cycles cleaned up as well (`UBE-language.md` section 7). This file describes one runtime design, not the language.
-> It is kept until what is still useful in it has been moved elsewhere.
+The language rule is in [`UBE-language.md`](UBE-language.md), section 7:
+strings, arrays and objects are freed automatically, an object's
+`Class_Terminate` runs as soon as nothing refers to the object, and objects
+that only refer to each other are cleaned up too.
 
-**Status:** normative UBE 1.0 contract
+This document holds the rules the runtime follows to do that. How the runtime
+is built is described in `../runtime/managed-memory.md`. The tests are
+`runtime/tests/managed-text`, `runtime/tests/object-monitors` and
+`compiler/tests/class-members`.
 
-UBE has automatic, cycle-safe, precise tracing garbage collection. The
-collector and its target-specific primitives are linked into each native
-program that needs managed memory; there is no external runtime or VM.
+Words used here:
 
-## Managed values and roots
+- *Managed value*: a value whose memory the runtime frees for the program.
+- *Collector*: the part of the runtime that finds managed values that nothing
+  can reach any more, and frees them.
+- *Root*: a place where the collector starts looking. A managed value is kept
+  while it can be reached from a root.
 
-Managed values include variable strings, arrays containing managed data,
-objects/classes/forms/controls, boxed Variant payloads, and hidden storage for
-recursive custom-type edges. The compiler emits exact layout metadata; the
-collector never guesses pointers by scanning arbitrary integer bytes.
+## Not built yet
 
-Roots are:
+- **Freeing an object as soon as nothing refers to it.** Today an object that
+  nothing refers to is freed the next time the collector runs.
+- **`Class_Terminate`.** The compiler refuses a class that has it.
 
-- initialized globals, module variables, and standard-module Static locals;
-- live managed locals, parameters, results, and compiler temporaries on every
-  UBE thread;
-- active forms, controls, callback registrations, monitors, waits, and message
-  queues that retain managed values;
-- exported foreign-ownership leases; and
-- explicitly pinned values held across a documented foreign call.
+Both are one item in `../compiler/Roadmap.md` ("VB6 object lifetime"). The
+rest of this document is built, unless a line says otherwise.
 
-Ordinary native integers, opaque OS handles, unmanaged buffers, and resources
-owned by user code are not collector roots unless represented by one of those
-managed containers.
+## Managed values
 
-Owner-confirmed on 2026-11-28: Static locals in instance members belong to each
-receiver object. Their managed values are precise edges from that receiver, not
-permanent program roots. Merely having such a Static does not keep an otherwise
-unreachable receiver alive. Active initialization attempts and waits retain their
-owning receiver, unpublished candidate values and still-needed completion records
-precisely. Failed/cancelled participation releases its own retention; a later retry
-cannot retire an outcome still owed to an older waiter. Successfully initialized
-instance storage follows its receiver's ordinary lifetime and collection rules.
+Managed values are strings, arrays that hold managed values, objects, and
+managed values held in a `Variant`.
 
-A live `WithEvents` connection is a precise managed edge from the event source
-to the receiving module or object. It keeps an object receiver valid while the
-source is reachable, but it is not independently a root. Consequently a source
-and receiver that retain only one another remain collectible as a cycle. A
-standard-module receiver is already retained by its module root.
+- The compiler writes down exactly where each managed value has references to
+  other managed values. The collector uses only that. It never treats a number
+  as a reference because the number looks like one.
+- A program never sees the memory address of a managed value. Inside the
+  runtime a managed value has a number. Zero means "no value". A number is
+  never used again while the program runs.
+- Numbers, handles of the operating system and memory the program got from the
+  operating system are not managed and are not roots.
+- The collector and its support are part of the program. There is no separate
+  runtime to install. A program that needs no managed memory does not carry
+  the collector.
 
-A populated form default-instance slot is a precise managed root. A loaded
-form or control is additionally retained by its active framework/event-source
-registration until accepted unload. Merely declaring a form/control type, or
-allocating an identity that has never been loaded, does not create an active
-event-source root. Accepted unload clears the matching default slot and aliases
-under the identity-wide lifecycle before reclamation can occur.
+## Roots
 
-## Safe points and thread coordination
+- Global variables and module variables.
+- `Static` variables of procedures in standard modules. Not built yet: the
+  compiler does not have `Static`.
+- On every thread: the local variables, parameters, function results and
+  temporary values that are in use and hold managed values.
+- The arguments kept for a thread started with `CallNew`.
+- An object whose `SyncLock` a thread holds or waits for.
 
-The compiler emits safe points at allocation, UBE call boundaries, loop
-backedges, blocking waits, `ThreadYield`, callback transitions, and explicit
-`CollectGarbage()` calls. Root locations are published before a thread blocks
-or enters foreign code.
+A reference from one managed value to another is not a root. So values that
+only refer to each other are freed when no root reaches them.
 
-The initial implementation may use coordinated stop-the-world tracing. A
-thread reaching a collection request rendezvous completes its current
-noninterruptible primitive, publishes roots, and pauses. A thread blocked in a
-known UBE wait is already safe. A foreign call uses a transition record so
-collection can trace its pinned arguments without interpreting the foreign
-stack. Later concurrent/incremental collectors may replace this algorithm only
-if every observable contract remains unchanged.
+## What the program must close itself
 
-## Barriers and movement
+Files, sockets, handles of the operating system, database connections and
+other things the program opened are not managed. The program must close them
+itself, also when an error happens and when a thread is asked to stop. When
+the program ends, the operating system closes what is left. A program should
+not rely on that.
 
-Every write of a managed reference into a heap/global/static container passes
-through the versioned write-barrier intrinsic. Bulk array/custom-value copies
-perform the equivalent range barrier. Compiler verification rejects IR paths
-that can publish a managed reference without the required barrier.
+## When the collector runs
 
-Object identity and recursive-edge identity never expose raw addresses. The
-collector may move managed allocations. Foreign code receives handles or
-explicitly scoped pins, never an address whose stability is assumed after the
-pin ends. Pinning is bounded and cannot be used as permanent general storage.
+- The collector runs by itself when memory is needed, and when the program
+  ends.
+- `CollectGarbage()` asks for a complete run and waits for it. It returns a
+  `Boolean`: `True` when memory was freed, `False` when nothing was freed.
+- While the collector looks for values, every other thread is stopped at a
+  *safe point*. A safe point is a place where the thread has told the runtime
+  where all its roots are.
+- The compiler puts safe points where memory is asked for, at calls, and where
+  a loop goes round. A thread that waits in the runtime or in the operating
+  system has told its roots before it waits, and counts as stopped.
+- A thread that is inside a procedure of an external library (`Declare`) must
+  count as stopped too, and the managed values passed to that procedure must
+  be kept. Not checked: no test runs the collector during such a call.
+- A thread never stops at a safe point while it holds a lock of the runtime.
+- The collector finds values with a work list, not with calls inside calls. A
+  long chain or a ring of values cannot use up the stack.
+- A different way of collecting may replace this one only if a program cannot
+  see the difference.
 
-## Collection and finalization
+## Storing a reference
 
-Automatic collection is mandatory and scheduled by allocation/memory pressure,
-cycle work, and orderly shutdown. `CollectGarbage()` requests a full synchronous
-pass over the snapshot and returns a `Boolean`: `True` when storage was reclaimed, otherwise `False`.
+- Every time a reference to a managed value is stored in a global variable, a
+  field, an array element or another place outside the current procedure, the
+  store goes through one runtime operation made for it (the *write barrier*).
+- Copying a whole array or `Type` value that holds references uses the
+  matching operation for a range of values.
+- A new value stays private until it is complete. A value that is only half
+  built is never visible to the program or to another thread.
+- The compiler checks the facts it uses for these operations and refuses to
+  build code where they do not agree.
 
-Unreachable classes with `Class_Terminate` enter a once-only finalization
-queue. Their storage stays valid through the callback, but resurrection is a
-controlled error and cannot restore reachability. After finalization, the
-collector rechecks only references needed for safety and reclaims the object.
-Unrelated finalizer order is unspecified. Deep/cyclic traversal uses bounded or
-iterative work storage and must not overflow the native call stack.
+## When memory runs out
 
-When a receiving object leaves scope or becomes eligible for finalization, its
-`WithEvents` connections stop admitting new callbacks and are disconnected
-before `Class_Terminate` begins. A callback already admitted remains an active
-call and drains under the ordinary unload/finalization rules. Disconnecting the
-event edge does not clear unrelated aliases to the event source.
+- When memory cannot be had, the runtime runs the collector and tries once
+  more.
+- If that fails too, the operation fails with error 7 ("Out of memory"). The
+  statement follows the ordinary rules (`UBE-language.md`, section 3.4): no
+  value is given, and the variable being assigned keeps its old value.
+- A value that was only partly built is thrown away, and what it held is
+  released.
+- A collector run that was started only to find memory does not change `Err`
+  when the second try works.
+- If the collector cannot get the work memory it needs, it frees nothing in
+  that run. It clears its marks and leaves all values as they were, so a later
+  run can try again. `CollectGarbage()` then records the error.
+- If the operating system refuses to take back a piece of memory, the runtime
+  keeps the piece for a later try and records error 57.
+- Recording an error needs no new memory.
 
-## Low-memory behavior
+If the runtime cannot get even the memory it needs to stay correct or to
+report an error, the program cannot continue safely. See
+[`error-handling.md`](error-handling.md), "When the program cannot continue
+safely".
 
-Allocation failure first requests collection and retries once after eligible
-termination. If the requested allocation still cannot be satisfied, the
-language operation fails and records an out-of-memory error when
-execution can safely continue. No value is returned to the containing
-statement; an unfinished assignment does not commit. Partially constructed
-values are discarded and their initialized managed fields released. Explicitly
-documented record-only bootstrap Try primitives retain their Boolean status
-contracts; that status is not a language failure-result value.
-
-If tracing workspace cannot be allocated, an incomplete mark pass must not
-finalize or sweep objects. It clears partial marks, releases collection state
-and retains the heap for a later attempt. Explicit collection records an
-out-of-memory error; opportunistic collection during allocation recovery does
-not replace an existing error if the allocation retry succeeds. First-error
-publication uses fixed thread-local storage and requires no heap allocation.
-
-If the program cannot allocate the minimum bookkeeping required to preserve
-memory safety or report a recoverable result, linked support enters the
-controlled noninteractive fatal-failure path. It emits a bounded diagnostic
-through the configured diagnostic sink when possible, performs only cleanup
-that requires no unsafe allocation, and terminates without memory corruption,
-panic UI, or continued execution in an invalid state.
-
-## Required verification
-
-Conformance includes roots in every storage class, cycles, deep graphs,
-cross-thread publication, barriers during bulk copy, waits/foreign transitions,
-exactly-once termination, forbidden resurrection, pin expiry, allocation retry,
-partial construction, `WithEvents` receiver cycles and disconnection, and
-synthetic bookkeeping exhaustion.
+The runtime's own procedures whose names begin with `Try` return a `Boolean`
+that says whether they worked. That `Boolean` is an ordinary value. It does
+not make the calling statement fail. They are listed in
+`../runtime/managed-memory.md`.

@@ -1,98 +1,138 @@
-# Runnable compiler and reproducible self-hosting
+# Self-hosting: the UBE compiler builds itself
 
-Status: completed on 2026-11-13 under the existing "Build compiler in UBE" item
-in project-docs/Development-Plan.md. compiler/Progress.md records exact commands,
-source/artifact comparisons and common conformance results. Two successive
-UBE self-builds passed; LLVM is byte-identical and native images differ only
-in the documented four-byte PE COFF timestamp. Concurrent compilation and
-full source-level debugging retain their separate acceptance gates.
+*Self-hosting* means that the UBE-written compiler can compile its own source.
+The chain is:
 
-## Measured dependencies
+1. VB6 builds the seed, `UBE-Bootstrap.exe`.
+2. The seed builds the UBE compiler from the sources in `../compiler/` and
+   `../std-lib/`.
+3. That compiler builds the same sources again (the *first self-build*).
+4. The result builds them once more (the *second self-build*).
 
-The qualified UBE frontend and NativeLowering already accept ordered retained
-module pools and produce complete LLVM. The native-lowering acceptance driver
-supplies paths through test-only generated LLVM calls; it is not a production
-command driver. A runnable compiler must supply those inputs itself and own
-staging, backend execution and publication.
+The two self-builds must be the same: the LLVM IR is identical byte for byte,
+and the executables differ only in the four-byte time stamp of the PE COFF
+header.
 
-The original driver/compiler package had 44 modules. It required 74,893 syntax
-nodes, with a largest module of 7,748 nodes. Its bootstrap-generated IR measures
-9,810,828 bytes and 269,156 lines. These measured requirements prompted focused
-increases to 131,072 cumulative project nodes and 500,000 output lines. The
-65,536 per-module node limit remained unchanged. Managed support later grew the
-compiler beyond the former 16 MiB emitted-file bound. The current UBE writer
-uses checked LongLong byte/line counts instead of a fixed output quota, and
-project storage grows beyond those original token/node counts. Other
-representation, layout, recursion and work guards remain. Current self-build
-inputs, results and resource evidence are in
-[Single/Double support](../compiler/FLOATING-POINT.md).
+This was first reached on 2026-11-13. The records are in
+[RECORDS.md](RECORDS.md) and in the
+[self-hosting gate](tests/self-hosting/README.md). Newer self-build results are
+in [`../compiler/FLOATING-POINT.md`](../compiler/FLOATING-POINT.md).
+Compilation with several threads and source-level debugging are checked by
+other gates, not by this one.
 
-Source paths must stay inside their manifest tree. Project-reference support
-is not admitted by the bootstrap. Therefore bootstrap/tools/self-host-sources.ps1
-packages byte-identical copies into one contained project and preserves source
-order. It never rewrites procedure bodies. Additional driver/library sources
-are explicit inputs. The generated Compiler.UBE and sources.sha256 identify
-the exact compilation inputs; a source package alone is not a compiler build.
+## The compiler source package
 
-## Implementation boundaries
+The seed does not accept project references, and a source path may not leave
+the folder tree of its project file. The compiler's sources lie in several
+folders. So `tools/self-host-sources.ps1` copies them into one folder first:
 
-- ProjectManifest parses bounded UTF-8 manifest bytes in ordinary UBE, retains
-  ordered source spans and rejects unknown/unsupported settings. Filesystem
-  normalization, physical containment and duplicate-file checks belong to
-  project loading, not lexical parsing.
-- Project loading reads each source, retains original source identity and
-  calls ProjectSyntax.TryAppendModule in manifest order. Errors retain the
-  manifest/source location; a partial project cannot reach emission.
-- Command processing and backend policy are ordinary UBE. Counted UTF-8
-  arguments and diagnostics avoid introducing managed String merely to make
-  the compiler runnable. Windows command-line quoting/parsing belongs to the
-  Windows library; process arguments are never passed through a shell.
-- Small target primitives supply command-line bytes, standard streams, path
-  queries, exclusive staging, process control and filesystem publication.
-  Their exact signatures, status/ownership rules and independent gates must
-  be qualified in both emitters before the driver relies on them. Names alone
-  do not grant primitive authority.
-- NativeLowering owns emission validation and private scratch. Its caller
-  owns the output token, closing/discarding the stage and final publication.
-  Runtime/template assets remain reviewed fixed target support; compiler
-  procedure bodies must be generated from current source.
+- `../compiler/Compiler.UBE` gives the source files and their order.
+- Every file is copied byte for byte. No procedure body is changed.
+- More source files can be added with `-AdditionalSources`.
+- The script writes a new `Compiler.UBE` and a list of hashes,
+  `sources.sha256`. Together they identify exactly what is compiled.
+- A source package is not a compiler build. `tools/build-compiler.ps1` makes
+  the package and then builds it.
 
-The existing VB6 NativeBackend supplies the preservation cases to reproduce:
-resolve output through an existing physical parent, reject every input alias
-(including hard links), reserve a private adjacent stage, invoke a bounded
-hidden backend directly, validate the resulting native artifact, and publish
-only after success. Missing tools, nonzero exit, timeout, malformed/no output,
-write/flush/close failure and publication failure preserve earlier public output.
-Resource owners survive failed release for explicit retry. Cleanup must retain
-the primary diagnostic and may not delete a path it did not acquire.
-Once atomic publication succeeds, a subsequent temporary-stage cleanup failure
-is a warning about cleanup; the completed output remains a successful result.
+`tests/self-hosting/package-check.ps1` checks the packaging.
 
-Per-request state stays caller-owned. No process-global current project or
-diagnostic is introduced. These sequential self-hosting checks do not establish
-the separate concurrency gate or full source-level debugging.
+## Limits
 
-## Acceptance
+The UBE compiler counts the bytes and lines of the LLVM IR it writes with
+checked `LongLong` arithmetic. It has no fixed limit on output size. Its
+storage for a project grows as needed. Its limits on representation, layout,
+recursion and work remain. The limits of the seed are in
+[README.md](README.md) and [LOWERING.md](LOWERING.md).
 
-1. Qualify each measured library/target dependency with native O0/O2 positive,
-   invalid-input and failure/recovery assertions. Check atomic outputs, exact
-   status, sticky Err and balanced owners at each relevant boundary.
-2. Build the real UBE command driver and compiler sources with the existing
-   VB6 bootstrap. Exercise multi-module manifests, source diagnostics, missing
-   inputs/assets, invalid arguments and guarded backend publication.
-3. Use that executable to compile the same exact source package into a new
-   compiler executable, then repeat through its output. No test-injected
-   frontend entry calls or host-generated procedure bodies may substitute for
-   the runnable UBE driver.
-4. Compare successive UBE-generated LLVM byte-for-byte. Compare native
-   artifacts under documented packaging normalization only; report differences
-   rather than quietly excluding them. VB6 and UBE emitters may use different
-   valid IR numbering, so their shared obligation is observable conformance.
-5. Run identical positive, negative and recovery corpora through the VB6 and
-   UBE compiler executables. Include checked scalar/error flow, records/arrays,
-   aliases, file operations, initialization, bounds, malformed source, failed
-   backend/output preservation and successful recovery. Changed inputs must
-   invalidate independently expected observations.
-6. Record commands, exact source/artifact identities, assertion results and
-   limits in compiler/Progress.md. Only then complete the self-hosting roadmap
-   item; concurrency and broader language work retain their separate gates.
+## Which part does what
+
+In the UBE compiler:
+
+- **`ProjectManifest`** parses the bytes of a project file in ordinary UBE
+  code. It keeps the source entries in order and refuses unknown and
+  unsupported settings. It does not touch the file system. Path normalization,
+  the check that a file really lies inside the project folder, and the search
+  for duplicate files belong to project loading.
+  See [tests/project-manifest](tests/project-manifest/README.md).
+- **Project loading** reads each source file, keeps its original identity and
+  calls `ProjectSyntax.TryAppendModule` in project order. An error keeps the
+  location in the project file or in the source. A project that was loaded
+  only in part cannot reach code generation.
+  See [tests/project-loading-ube](tests/project-loading-ube/README.md).
+- **Command handling and the choice of backend** are ordinary UBE code.
+  Arguments and diagnostics are counted UTF-8 byte arrays, so the compiler
+  does not need managed `String` only to be able to run. Quoting and parsing
+  of the Windows command line belong to the Windows library. Arguments for a
+  child process are never passed through a shell.
+  See [tests/command-options](tests/command-options/README.md).
+- **Small target primitives** supply the command line bytes, the standard
+  streams, path queries, exclusive staging, process control and publication in
+  the file system. Each has its own gate under `tests/`. A procedure is not
+  treated as a primitive because of its name alone.
+- **`NativeLowering`** owns the validation of what it emits and its private
+  scratch storage. Its caller owns the output file token, closes or discards
+  the stage, and publishes the final file. The runtime and template files
+  under `../compiler/llvm/` are fixed, reviewed target support. The bodies of
+  the compiler's procedures are always generated from the current source.
+
+State for one compilation request belongs to the caller. There is no
+process-wide "current project" or "current diagnostic".
+
+## Keeping an earlier output safe
+
+The UBE compiler repeats what `src/NativeBackend.bas` in the seed does:
+
+1. Resolve the output path through its existing parent folder.
+2. Refuse an output that is the same file as any input, also through a hard
+   link.
+3. Reserve a private stage folder beside the output.
+4. Run the backend tool directly, hidden, with a time limit.
+5. Check the native file the tool produced.
+6. Publish only after all of that succeeded.
+
+In each of these cases the output file that existed before stays unchanged: a
+missing tool, a tool that exits with a code other than zero, a time-out, a
+missing or malformed result, a failed write, flush or close, and a failed
+publication.
+
+Further rules:
+
+- When a resource cannot be released, its owner keeps it, so that the release
+  can be tried again.
+- Cleanup keeps the first diagnostic. It never deletes a path that it did not
+  create.
+- When the output has been published and only the cleanup of the temporary
+  stage fails, the build has still succeeded. The cleanup failure is a
+  warning.
+
+[tests/output-publication](tests/output-publication/README.md) describes the
+publication code and its gate.
+
+## What the acceptance checks
+
+1. Each library and target dependency has a gate that runs native programs at
+   O0 and O2. It covers valid input, invalid input, and failure followed by
+   recovery. It checks that outputs are published whole or not at all, the
+   exact status, that `Err` keeps its value across a successful call, and that
+   every owned resource is released.
+2. The seed builds the real UBE command driver and compiler sources. The
+   result is tested with projects of several modules, source diagnostics,
+   missing inputs and assets, invalid arguments and guarded publication of the
+   backend's output.
+3. That executable compiles the same source package into a new compiler, and
+   the new compiler does it again. The runnable UBE driver does this work
+   itself: no entry point added by a test and no procedure body generated by
+   the host may take its place.
+4. The LLVM IR of the two self-builds is compared byte for byte. The native
+   files are compared after only the documented time-stamp bytes are set to
+   zero. Every other difference is reported, not hidden. The seed and the UBE
+   compiler may number their IR values differently, so the two are compared by
+   the behaviour of the programs they build.
+5. The same sets of valid, invalid and recovery cases run through the seed and
+   through the UBE compiler. They include checked scalar and error flow,
+   records and arrays, aliases, file operations, initialization, bounds,
+   malformed source, failed backends with an earlier output kept, and recovery
+   afterwards. A changed input must change the observed result.
+6. The commands, the exact identities of sources and built files, the results
+   and the limits are recorded: see [RECORDS.md](RECORDS.md) and
+   [tests/self-hosting](tests/self-hosting/README.md).

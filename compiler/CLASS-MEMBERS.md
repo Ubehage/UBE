@@ -1,119 +1,141 @@
-# Class instance members
+# Class fields, methods and `Me`
 
-This increment implements the existing class-member requirements within the
-complete-language roadmap. It builds on genuine managed class identities and
-the existing precise collector; it does not introduce inheritance, a second
-object model or a shared class-member surface.
+This is the record of ordinary fields, `Sub` and `Function` methods and `Me`
+in a class module. The work was finished on 2026-11-27. `Property`
+procedures were added on 2026-12-01 and have their own record,
+`tests/property/README.md`.
 
-## Qualified implementation boundary
+What the gates of this feature check, case by case, is in
+[tests/class-members/README.md](tests/class-members/README.md). Classes in
+UBE are VB6 class modules
+([`../lang-doc/UBE-language.md`](../lang-doc/UBE-language.md), sections 2
+and 6).
 
-Ordinary class Sub/Function members receive a statically bound instance.
-Unqualified fields/methods and explicit Me use that same identity. Me is
-read-only, including direct writable ByRef; grouping follows the existing
-temporary argument rule. Me is unavailable outside instance execution and in
-declaration initializers. Private access is class-local and Friend remains
-package-local; class members never enter the global standard-module lookup
-pool. A class name cannot invoke an instance member without a receiver.
+**Not built yet:**
 
-Fields currently admit scalar, String, Variant, class/Object reference and
-finite-record values. Each new object receives neutral per-instance storage.
-Reference assignment preserves identity. Scalar field accesses and nested
-record fields reuse existing checked loads, stores, conversions and managed
-write barriers. Arrays, declaration initializers, lifecycle hooks,
-events and interfaces remain unsupported and receive diagnostics. `Property`
-procedures were added on 2026-12-01 (`tests/property/README.md`). Class
-methods as CallNew targets, and field aliases that escape directly or
-transitively to asynchronous work, remain unsupported. Ordinary synchronous
-field ByRef arguments retain their owning receiver throughout the call.
+- `Class_Initialize` and `Class_Terminate`. The compiler refuses them.
+  `../lang-doc/UBE-language.md` section 6 says UBE has both.
+- Events, and interfaces with `Implements`.
+- An array as a field (0/8/11).
+- A method of an instance as the target of `CallNew`.
+- A field passed `ByRef`, directly or through other procedures, to work that
+  runs on another thread (reason 8/55).
 
-## Storage and calls
+*O0* and *O2* are the unoptimized and the optimized build. The *seed* is the
+VB6-built bootstrap compiler.
 
-AggregateLayout retains InstanceCells and InstanceReferences independently of
-the one-cell class-reference layout. Field offsets follow declaration order;
-finite records reuse their existing layout and exact managed-reference offsets.
-NativeManagedLayout emits a separate immutable object payload layout. The
-existing object.create and nominally checked object.address runtime operations
-allocate/access that payload. No runtime ABI change is required.
+## What the compiler does
 
-A method has a hidden identity argument rooted in its own invocation frame.
-An explicit receiver is evaluated once and retained before subsequent argument
-evaluation, including collection and replacement of its original source
-variable. The checked receiver address rejects Nothing before remaining work.
-Existing failure delivery, default statement skipping and caller handlers
-remain unchanged. Class fields are excluded from module storage, ordinary
-local frames and module startup initialization.
+### Members and `Me`
 
-The compiler's native-tool deadline is now 60 seconds. A solo current-compiler
-LLVM build completed normally in 37002 ms, exceeding the former 30-second
-deadline. The bound, child cleanup, log bound, prior-output protection and
-failure diagnostics remain enforced. The VB6 bootstrap retains its own bound.
+- A `Sub` or `Function` of a class gets the instance it was called on. The
+  instance is fixed when the program is built.
+- A field or method written without an object, and `Me`, mean that instance.
+- `Me` cannot be assigned. Passed directly to a `ByRef` parameter that could
+  change it, it is refused. `(Me)` in parentheses follows the rule for a
+  temporary.
+- `Me` is refused outside the code of an instance and in a declaration.
+- `Private` members are visible in their class only. `Friend` members are
+  visible in their package only.
+- Members of a class are never found by the lookup of global names of
+  standard modules.
+- A member of an instance cannot be reached through the name of the class
+  without an object.
 
-### Warm compiler provenance
+### Fields
 
-The first deadline diagnosis used the frozen `ube class compiler solo-20261127`
-package. Qualified compiler `5c66c361/generation-2/UBE.exe` emitted its LLVM in
-8062 ms; direct LLVM import generation took 45 ms and direct O2 compilation/link
-took 37002 ms. The latter completed with exit 0 under a retained 120-second
-host deadline. Evidence is `%TEMP%/ube class backend timing
-a514b181-2194-4d30-ac1e-7ad5553fefb7`. This establishes that this build exceeded
-the old deadline; it does not establish ordinary self-build qualification.
+- A field may be a number, a `String`, a `Variant`, a reference to a class
+  or to `Object`, or a record of fixed size.
+- Each new object gets its own storage with neutral values.
+- Assigning a reference keeps the identity of the object.
+- Reading and writing a field, and fields of a nested record, use the
+  existing checked loads, stores, conversions and write barriers.
+- A field passed `ByRef` in an ordinary call keeps its owner alive for the
+  whole call.
+- A field declared with a value (`Public Value As Long = 1`) is refused;
+  that form is not VB6 (`tests/non-vb6-forms/README.md`).
 
-After the production deadline changed to 60 seconds, a fresh source package was
-created with `bootstrap/tools/self-host-sources.ps1 -Kind Exe -Optimization 2`:
-`%TEMP%/ube class warm compiler 6c98695a-c1f7-4eae-9bb5-af3e7e7e0382`.
-It retains `sources.sha256`, matching LLVM assets, the packaged managed support,
-and `initial-compiler.json` recording the qualified 5c66 compiler hash.
-Runtime, template, import and managed-source parity checks passed before
-packaging: 256588 runtime bytes, 335 templates/49431 bytes, 45 imports and
-15 ordered managed-support sources.
+### Storage
 
-The qualified compiler's actual `--emit-llvm` operation took 7931 ms;
-`llvm-dlltool -m i386:x86-64` took 46 ms. A direct invocation of clang with
-`--target=x86_64-pc-windows-msvc -fuse-ld=lld -nostdlib -O2`, the emitted LLVM,
-the generated Kernel32 import archive and
-`-Wl,/entry:main,/subsystem:console,/stack:8388608` completed in 32216 ms.
-No stack-check suppression was used. The executable passes AMD64 PE32+
-header assertions. Its SHA256 is
-`B64CA9398D5060A32652494520703B8BB693A3797D1003F6E3177848F771B000`.
-The operation JSON files retain exact arguments, exit codes and timings;
-stdout/stderr are retained separately. Clang emitted only its target-triple
-override warning. No synthetic `BUILD OK` log was produced.
+- `AggregateLayout` keeps `InstanceCells` and `InstanceReferences` for the
+  storage of an object. This is separate from the layout of a class
+  reference, which is one cell.
+- The offsets of fields follow the order of declaration. A record of fixed
+  size keeps its own layout and the exact offsets of its managed references.
+- `NativeManagedLayout` emits a separate layout of the object's storage that
+  is not changed afterwards.
+- The existing runtime operations `object.create` and `object.address`
+  (which checks the class) allocate and reach that storage. The interface of
+  the runtime did not change.
+- Fields are not part of module storage, of the frames of ordinary locals,
+  or of the start-up code of a module.
 
-This `UBE.exe` is a warm compiler produced by an explicit temporary host step.
-Normal repeated self-builds and final acceptance must qualify its descendants;
-the manual link itself is not that qualification.
+### Calls
 
-## Acceptance
+- A method has a hidden argument for the instance. It is a root in the frame
+  of the call.
+- An object written before the dot is evaluated once and kept before the
+  arguments are evaluated. It stays the receiver also when an argument
+  replaces the variable that named it and a collection runs.
+- The check of the receiver's address refuses `Nothing` before anything else
+  of the call is done.
+- How a failure is delivered, how a failed statement is skipped and how a
+  handler of the caller is entered did not change
+  (`../lang-doc/UBE-language.md`, section 3.4).
 
-Commands use `rtk proxy powershell -NoProfile -File`:
+## Decisions
 
-- `compiler/tests/class-members/baseline-check.ps1 -CompilerExe <5c66 compiler>`
-  recorded the old admission boundary, not a requirement that new code rejects.
-  It was removed on 2026-12-05, because the compiler now accepts class fields
-  and methods.
-- `compiler/tests/class-members/binding-check.ps1 -CompilerExe <5c66 compiler>`
-  compiles the actual frontend and checks receiver/visibility/rejection facts
-  with positive and changed-expectation/escaping-failure controls at O0/O2.
-- `compiler/tests/class-members/check.ps1 -CompilerExe <candidate>`
-  checks source execution, exact real-collector reachability/retirement and
-  located diagnostics/output preservation.
-- `bootstrap/tests/concurrent-compilation/check.ps1 -BootstrapExe <qualified seed> -ClassOnly`
-  compares independent LLVM baselines against simultaneous and swapped class
-  requests with different instance layouts.
-- Repeat self-build, common CLI conformance and the full concurrency gate
-  qualify the integrated compiler. Native-backend regression covers the
-  bounded deadline and retained-owner cleanup.
+- **One object model.** The work builds on the managed class identities and
+  the collector that existed. It adds no inheritance, no second object
+  model and no members shared by all instances.
+- **No feature falls back to module behaviour.** A member form that is not
+  built is refused with a located message. It is never treated as a module
+  variable.
+- **The time limit for a native tool is 60 seconds** (it was 30). Reason: a
+  build of the compiler's own LLVM, alone on the machine, took 37002 ms. The
+  limit itself, the clean-up of the child process, the bound of the log, the
+  protection of the earlier output and the messages remain. The seed keeps
+  its own limit. Evidence of the measurement:
+  `%TEMP%/ube class backend timing a514b181-2194-4d30-ac1e-7ad5553fefb7`
+  (LLVM emitted in 8062 ms, import library in 45 ms, O2 compile and link in
+  37002 ms, exit 0 under a host limit of 120 seconds).
+- **No stack probe.** A helper was taken out of `LookupName`, whose O0 frame
+  of 4144 bytes needed `__chkstk`. No check was switched off.
 
-The tests use actual source and collector state. Compiler success or LLVM
-shape alone does not establish execution or lifetime correctness. Current
-evidence and remaining language work are recorded in Progress.md.
+### The compiler used to start the final builds
 
-## Final compiler qualification — 2026-11-27
+The compiler that existed could not build the new sources within its limit
+of 30 seconds. So one compiler was made by hand, once, and the ordinary
+gates were then run on what it built.
+
+- Package: `%TEMP%/ube class warm compiler 6c98695a-c1f7-4eae-9bb5-af3e7e7e0382`,
+  made with `bootstrap/tools/self-host-sources.ps1 -Kind Exe -Optimization 2`.
+  It keeps `sources.sha256`, the matching LLVM assets, the packaged managed
+  support, and `initial-compiler.json` with the hash of the 5c66 compiler
+  that emitted it.
+- Parity checks passed before packaging: 256588 runtime bytes, 335
+  templates/49431 bytes (sum3964524), 45 imports and 15 ordered
+  managed-support sources.
+- `--emit-llvm` took 7931 ms; `llvm-dlltool -m i386:x86-64` took 46 ms.
+  Clang was called directly with
+  `--target=x86_64-pc-windows-msvc -fuse-ld=lld -nostdlib -O2`, the emitted
+  LLVM, the generated Kernel32 import archive and
+  `-Wl,/entry:main,/subsystem:console,/stack:8388608`, and finished in
+  32216 ms. No stack check was switched off.
+- The executable passes the checks of an AMD64 PE32+ header. Its SHA256 is
+  `B64CA9398D5060A32652494520703B8BB693A3797D1003F6E3177848F771B000`.
+- The package keeps the exact arguments, exit codes, times and output of
+  each step.
+
+This compiler is not itself verified. The gates below verify the compilers
+that were built from it in the ordinary way.
+
+## Verification
 
 Final compiler: `%TEMP%/ube compiler rebuild 97b47838-ae5e-43b6-94dd-45ef39c127d2/generation-2/UBE.exe`,
 SHA256 `5510298EAFD95492DD619683B3B562A07408F5764894EDCE0D86D10646B3DA98`.
 All commands below start with `rtk proxy powershell -NoProfile -File`.
-The qualified seed is the e0874b0b package recorded in Progress.md.
+The seed is the e0874b0b package named in [IDE-CONTEXT.md](IDE-CONTEXT.md).
 
 | Gate | Command and result | Evidence directory under %TEMP% |
 |---|---|---|
@@ -132,113 +154,34 @@ The qualified seed is the e0874b0b package recorded in Progress.md.
 
 Successive LLVM SHA256:
 `143356806E42645A588DB10005A3A44D7D8945275A2F23D50C9D6A2DB57530A4`.
-The earlier seed-only conformance result is reused explicitly; no new seed
-language feature is claimed. The frontend gate passes 20 cases with six O0/O2
-positive/control runs in `ube instance binding 34ea17fd-9e12-4df8-b0f7-cafdb025221e`.
-Package validation passes 350 assertions in
-`ube self-host sources 1c6f056f-ddc7-4ea4-87c5-406df2c79f94`.
 
-The displayed Counter example passes all four extracted O0/O2 expected/changed
-runs on the final compiler (`ube class example 8720ba37-58a0-4690-9f18-034fe8807b7c`).
-Documentation validation passes 278 pages/4806 references/191 word pages and
-13 navigation logic groups. Browser rendering, clicked local-file navigation
-and clipboard checks remain unverified because browser access is unavailable.
+Further results:
 
+- `compiler/tests/class-members/binding-check.ps1 -CompilerExe <5c66 compiler>`
+  builds the compiler's real front end and checks the facts the binder
+  records about receivers, visibility and refusals. It passes 20 cases with
+  six O0/O2 positive/control runs in
+  `ube instance binding 34ea17fd-9e12-4df8-b0f7-cafdb025221e`.
+- Package validation passes 350 assertions in
+  `ube self-host sources 1c6f056f-ddc7-4ea4-87c5-406df2c79f94`.
+- The class gate includes a failed right-hand side that must leave the field
+  as it was, and a real allocation failure through the retries of a
+  construction. Without a handler and with one, the old object is kept,
+  `Err` is 7, no half-made object is left behind, and a later construction
+  succeeds. The negative controls exit with 4, as they must.
+- The Counter example of the manual passes all four extracted O0/O2
+  expected/changed runs on the final compiler
+  (`ube class example 8720ba37-58a0-4690-9f18-034fe8807b7c`).
+  Documentation validation passes 278 pages/4806 references/191 word pages and
+  13 navigation logic groups. Not verified: how the pages look in a browser,
+  navigation by clicking in local files, and the clipboard.
 
-The combined class gate includes failed-RHS destination preservation and real
-allocator failure through construction retries. Default and handled failure
-preserve the old object, report Err 7, leave no candidate object behind, and
-permit later successful construction. Actual registry observations and inverted
-retention controls pass at O0/O2; negative controls exit 4 as required.
+Changes since these runs:
 
-## Records moved from compiler/Progress.md on 2026-11-30
-
-These sections were moved here unchanged when `Progress.md` was reduced to the
-active task.
-
-### Completed: class instance members — 2026-11-27
-
-Ordinary instance fields, Sub/Function methods and Me are qualified on compiler
-97b47838 second self-build (SHA256 5510298EAFD95492DD619683B3B562A07408F5764894EDCE0D86D10646B3DA98).
-The final combined class suite passes all 28 checks in
-`%TEMP%/ube class members 2896db41-3e1b-4936-a723-d067879c06b5`.
-Repeated ordinary self-builds, 518 common conformance assertions, full concurrent
-compilation, layout/backend regression and object/monitor regression gates pass.
-Exact commands, hashes, scope and evidence are in [CLASS-MEMBERS.md](CLASS-MEMBERS.md).
-The root README status is concise and the language profile/public manual agree
-with the admitted implementation. Browser rendering remains unverified.
-
-No further implementation is pending for this increment. Continue within the
-existing complete-language roadmap; lifecycle hooks, events,
-interfaces, array fields and asynchronously escaping field aliases remain
-unsupported. Select and inspect the next dependency before changing code.
-
-#### Historical implementation checkpoints
-
-The checkpoints below retain the diagnosis and qualification sequence; pending
-statements in them describe that earlier point, not the final status above.
-
-The owner requested the next existing roadmap step, followed by a short README
-status update and push to GitHub main. IS_IN_IDE and the root agent instructions
-are published (212a4c1 and cb6ee98). This increment continues complete language
-support with ordinary class fields, Sub/Function methods and Me. Existing
-visibility, identity, failure and precise GC contracts apply. Hooks, events,
-interfaces and properties retain their unsupported boundary.
-
-Baseline: compiler/tests/class-members/baseline-check.ps1 (removed on
-2026-12-05) against qualified
-5c66 second self-build passes four controls: empty-class emission succeeds; field,
-method and method-returning-Me reject at Gate.cls:4:1 with E_LOAD 8/3/42 and
-unchanged output bytes. Evidence: ube class member baseline
-f64d17a1-e84c-4046-8a6d-c28a9be3535c. Me is blocked at the method header here.
-
-Reuse runtime object.create/object.address and precise metadata. Instance payload
-layout stays distinct from one-cell reference layout. Methods carry a hidden
-rooted receiver retained through argument side effects and collection, including
-field ByRef. Fields must never use shared module storage or startup initializers.
-Root owns aggregate/payload metadata; counted_tests parser/binder; foreach native
-lowering; lifetime_review focused admission and source acceptance. Array fields
-and declaration initializers require proper per-instance ownership/initialization
-before admission. No unsupported feature may silently use module behavior.
-
-Required acceptance: O0/O2 instance independence, aliasing, managed fields/cycles,
-recursion, Me/visibility diagnostics, Nothing failure/output preservation, caller
-handlers/default continuation, receiver/ByRef lifetime, deterministic concurrent
-compilation, and renewed self-build/conformance/regression gates. Update profiles,
-manual and concise README only with passing evidence; then commit/push main.
-
-Class-member implementation checkpoint: separate InstanceCells/InstanceReferences
-and per-field offsets now describe payloads; the existing one-cell class reference
-layout remains unchanged. Native lowering passes a hidden rooted receiver, captures
-explicit receivers before arguments, uses existing checked object.address/create,
-and excludes fields from module/frame initialization. Unsupported asynchronous
-field aliases are rejected through existing escape analysis. Template parity passes
-335 fragments/49431 bytes/sum3964524; no runtime ABI or runtime-source change.
-
-The frontend gate passes all six O0/O2 runs over 20 cases, including changed-value
-and escaping-failure controls (ube instance binding
-34ea17fd-9e12-4df8-b0f7-cafdb025221e). A focused LookupName helper extraction
-removed an evidenced 4144-byte O0 stack-probe dependency without suppressed
-checks. Whole-compiler builds reach the existing 30-second backend timeout,
-including a solo run; direct bounded clang timing is under investigation. No
-new compiler or native class-member acceptance is qualified yet.
-
-Native class-member acceptance now passes all 24 runs/checks on the diagnostic
-compiler (ube class members 764714ae-bcff-41a0-a758-dfc4045dbebb): six O0/O2
-execution/control runs, four actual collector observations/controls and 14
-located rejection/output-preservation cases. These establish component behavior,
-not final self-host qualification. Fixture-only fixes replaced reserved Alias
-and removed unrelated helper dependencies from rejection samples.
-
-The isolated native build completed in 37002 ms, proving the 30-second tool
-deadline inadequate for current compiler sources. NativeBackend now permits
-60 seconds with unchanged bounded cleanup/output protection. A fresh source
-warm compiler was emitted by 5c66 and directly linked at O2 in 32216 ms, with
-source ledger/assets/support and exact commands retained at
-ube class warm compiler 6c98695a-c1f7-4eae-9bb5-af3e7e7e0382. Its SHA256 is
-B64CA9398D5060A32652494520703B8BB693A3797D1003F6E3177848F771B000.
-This explicit bootstrap step is not an ordinary build qualification. The next
-gate is repeated ordinary self-building with this warm compiler after focused
-class concurrency releases CPU. Package gate passes 350 assertions
-(ube self-host sources 1c6f056f-ddc7-4ea4-87c5-406df2c79f94).
-
+- The class gate has 27 checks today. The fourteenth diagnostic case
+  required a `Property` in a class to be refused and was taken out when
+  `Property` procedures were added.
+- `bootstrap/tests/native-backend-ube` was removed later
+  (`../bootstrap/RECORDS.md`).
+- The seed's own part of the conformance gate was not run again for this
+  work; no change to the seed's language was made.

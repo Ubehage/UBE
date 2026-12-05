@@ -1,4 +1,7 @@
-# Bootstrap project-loading acceptance gate
+# Project loading gate
+
+This gate checks the `--check` command of the bootstrap: loading a `.UBE`
+project file and the headers of its source files.
 
 Run from the repository root:
 
@@ -6,25 +9,30 @@ Run from the repository root:
 rtk proxy powershell -NoProfile -File bootstrap/tests/project-loading/check.ps1
 ```
 
-The runner builds `bootstrap/UBE-Bootstrap.vbp` using the installed VB6 compiler
-with `/make`, `/out` and `/outdir`. VB6 may need execution outside the restricted
-sandbox because of its registry access. It does not change registry settings.
-An already built executable may instead be selected with `-BootstrapExe`:
+The script builds `bootstrap/UBE-Bootstrap.vbp` with the installed VB6
+compiler, using `/make`, `/out` and `/outdir`. VB6 reads its registry entries,
+so it may have to run outside a restricted sandbox. The script changes no
+registry setting. To test an executable that is already built, name it with
+`-BootstrapExe`:
 
 ```powershell
 rtk proxy powershell -NoProfile -File bootstrap/tests/project-loading/check.ps1 -BootstrapExe 'C:\path\UBE-Bootstrap.exe'
 ```
 
-All builds, fixture files, stdout, stderr and compiler logs stay in a unique
-temporary directory whose name includes spaces. The directory is printed and
-retained after success or failure. Child processes are hidden, their handles
-are retained before waiting, and each receives a 30-second deadline. Fixtures
-use explicit UTF-8 encoding; malformed-byte cases are written as bytes.
+The gate does not need LLVM.
 
-## Assertions
+All builds, test files, output and logs go to a new temporary folder whose
+name contains spaces. The script prints the folder and keeps it, after success
+and after failure. Child processes run hidden. The script keeps the process
+handle before it waits, and each process gets 30 seconds. Test files are
+written as UTF-8; the cases with malformed bytes are written as bytes.
 
-Successful `--check <project.UBE>` runs must exit zero with empty stderr and
-exactly these stdout lines, in order:
+## What the gate checks
+
+### Successful loads
+
+A successful `--check <project.UBE>` must exit with 0, write nothing to the
+error stream, and print exactly these lines in this order:
 
 ```text
 PROJECT <project name>
@@ -33,40 +41,78 @@ MODULE <next module>
 CHECK OK
 ```
 
-The positive cases cover three modules in manifest order, nested relative
-paths, invocation from an unrelated working directory, spaces in paths, UTF-8
-BOMs and Unicode source comments, filenames containing U+9000 and the U+1F680
-surrogate pair, case-insensitive setting keys, omitted
-optimization/debug settings, and Library projects without Startup. The checked-in
-`bootstrap/examples/multi-module/Demo.UBE` sample must load Program then Arithmetic.
-Repeated loads must have identical output; a valid invocation must also succeed
-after a separate rejected invocation. This does not test reuse inside one process.
+The cases cover:
 
-Negative cases require exit 1, the expected diagnostic category, and no CHECK OK.
-Quoted syntax and invalid source-header cases also assert the filename and
-one-based line number in the diagnostic.
-They cover missing/escaping/absolute/duplicate source paths; duplicate module
-identities and scalar keys; unknown keys; malformed quoted values and UTF-8;
-missing source headers/identities; source kind/extension and version errors;
-unknown and malformed reserved attributes in the source envelope;
-empty manifest/source; required fields; invalid project kinds and Library
-Startup; NUL source text; an NTFS junction escaping the project tree; and explicitly
-unsupported references/resources/startup forms. Temporary junctions are retained
-with the evidence, and point only to another generated fixture directory.
-CLI misuse requires exit 2 and `E_USAGE`.
+- three modules in the order of the project file;
+- relative paths in subfolders;
+- a call from an unrelated current folder;
+- spaces in paths;
+- a UTF-8 byte-order mark, and Unicode text in source comments;
+- file names that contain U+9000 and the surrogate pair of U+1F680;
+- setting keys in any letter case;
+- `Optimization` and `DebugInformation` left out;
+- a `Library` project without `Startup`;
+- the sample `bootstrap/examples/multi-module/Demo.UBE`, which must load
+  `Program` and then `Arithmetic`;
+- the same load twice, with the same output;
+- a valid run after a separate run that was refused.
 
-Bounds cases reject manifests above 64 KiB, individual sources above 1 MiB,
-aggregate sources above 8 MiB, more than 128 sources, and module identifiers
-longer than 128 characters. Exact 1 MiB sources and exactly 128 modules must pass.
-These are bootstrap input limits, not language limits. Omitted settings are
-accepted, but their internal default values are not exposed by this CLI and are
-not asserted by this gate.
+Each run is a new process. The gate does not test a second load inside one
+process.
 
-The loader currently admits only native `.bas` MODULE envelopes. Passing the
-gate proves the listed project-loading outcomes only. It does not prove UBE
-statement parsing, semantic analysis, procedure entry resolution, error
-lowering, native code generation, full Unicode identifier support, or a
-self-hosting compiler. A successful check is never a successful build claim.
-An acceptance fixture contains attribute-like text after the body starts to
-assert that the loader leaves body syntax uninterpreted; this fixture is not
-claimed to be a semantically valid UBE program.
+### Refused loads
+
+A refused load must exit with 1, name the expected diagnostic category, and
+not print `CHECK OK`. For malformed quoted values and invalid source headers
+the diagnostic must also give the file name and the line number, counted from
+one. The cases cover:
+
+- source paths that are missing, leave the project folder, are absolute, or
+  are given twice;
+- two modules with the same name, and a single-value key given twice;
+- unknown keys;
+- malformed quoted values and malformed UTF-8;
+- a source file without a header or without a module name;
+- a wrong source kind, file extension or version;
+- unknown and malformed reserved attributes in the source header;
+- an empty project file and an empty source file;
+- missing required fields;
+- an invalid project kind, and `Startup` in a `Library` project;
+- a NUL character in source text;
+- an NTFS junction that leads out of the project folder;
+- the unsupported keys for references, resources and a start-up form.
+
+The temporary junctions are kept with the evidence. They point only to another
+test folder that the script made.
+
+A wrong command line must exit with 2 and report `E_USAGE`.
+
+### Limits
+
+Refused: a project file above 64 KiB, one source above 1 MiB, all sources
+together above 8 MiB, more than 128 sources, and a module name longer than 128
+characters. A source of exactly 1 MiB and a project of exactly 128 modules
+must pass.
+
+Settings that are left out are accepted. `--check` does not print their
+default values, so the gate does not check them.
+
+## What the gate does not check
+
+The gate checks only the outcomes listed above. It does not check the parsing
+of statements, name and type checking, the choice of the entry procedure,
+error handling, code generation or Unicode identifiers. A successful
+`--check` does not mean that the project can be built.
+
+One test source has attribute-like text after its body starts. It shows that
+the loader does not interpret the body. That source is not meant to be a valid
+UBE program.
+
+## Recorded result
+
+Passed on 2026-11-10 with VB6 6.00.9782:
+
+- `project-loading/check.ps1`: rebuilt unmodified production sources and passed
+  all 54 CLI cases; `ube project loading dbd30a59-26f6-43b5-a9d9-e3b4c6143261`.
+
+The evidence folder is under `C:\Users\Ubehage\AppData\Local\Temp`.

@@ -2,9 +2,8 @@
 
 `Declare` works as in Visual Basic 6 (`lang-doc/UBE-language.md`, section 2)
 for numbers, text, a `Type`, `As Any` and `ByVal` at the call site. Added to
-the compiler on 2026-12-01 in three steps: numbers, then `String` arguments,
-then `Type` arguments. The seed does not have `Declare`, so the compiler's own
-source must not use it.
+the compiler on 2026-12-01. The seed does not have `Declare`, so the
+compiler's own source must not use it.
 
 ## What is accepted
 
@@ -150,9 +149,7 @@ Observed in VB6 itself (probe programs built with `VB6.EXE /make` on
   (0/8/93); VB6 accepts them.
 - `Optional` in a `Declare` is refused (8/3/54); VB6 accepts it.
 - A `Declare Function` without a type returns a `Variant`, as in VB6, and
-  that is refused as any `Variant` result of a library procedure is (0/8/93;
-  it was 8/2/8 before 2026-12-04, when a `Function` without a type was
-  refused).
+  that is refused as any `Variant` result of a library procedure is (0/8/93).
 - A procedure given by its number (`Alias "#3"`) and a name with other than
   plain characters are refused (0/8/94).
 - A `Declare` may follow a procedure in the module; VB6 refuses that. The
@@ -246,6 +243,9 @@ text.
 powershell -NoProfile -File compiler/tests/declare/check.ps1 -CompilerExe <UBE.exe>
 ```
 
+`-Clang <path>` names another `clang.exe` than
+`C:\Program Files\LLVM\bin\clang.exe`.
+
 It builds six programs of a class and two modules, unoptimized and
 optimized, and requires each to return 42 (each returns the number of its
 first failing check otherwise). They call procedures of Windows (`kernel32`,
@@ -260,48 +260,10 @@ file.
 
 ## Record
 
-Step 1 (numbers, `As Any` and `ByVal` at the call site), verified on
-2026-12-01 with a compiler built from the VB6 seed:
-
-| Command | What it checked | Result |
-|---|---|---|
-| `bootstrap/tools/build-from-vb6.ps1 -Destination <folder> -Verify` | The seed builds the compiler, and the compiler rebuilds itself to the same executable twice | Passed; the two self-builds differ only in the COFF time stamp |
-| `compiler/tests/declare/check.ps1 -CompilerExe <UBE.exe>` | This feature | Passed, 156 assertions |
-| `bootstrap/tests/self-hosting/check.ps1 -CompilerExe <UBE.exe> -BootstrapExe <seed>` | The compiler against the seed | Passed, 1012 assertions |
-| `bootstrap/tools/run-gates.ps1 -CompilerExe <UBE.exe> -BootstrapExe <seed> -Output <folder>` | Every gate | 125 passed, 26 skipped, 4 failed |
-
-Three of the failures are the ones that failed before this work
-(`bootstrap/tests/concurrent-compilation/check.ps1`,
-`compiler/tests/debug-capability/check.ps1`,
-`runtime/tests/managed-text/support-install-check.ps1`).
-
-The fourth, `compiler/tests/ide-context/loading-check.ps1`, fails now and
-then and does not come from `Declare`: run again on the same compiler it
-passed twice and failed once, and with the sources and compiler of the commit
-before this work it failed one run of five in the same way. It is listed in
-`compiler/Roadmap.md`.
-
-Step 2 (`String` arguments), verified on 2026-12-01 with a compiler built
-from the VB6 seed:
-
-| Command | What it checked | Result |
-|---|---|---|
-| `bootstrap/tools/build-from-vb6.ps1 -Destination <folder> -Verify` | The seed builds the compiler, and the compiler rebuilds itself to the same executable twice | Passed; the two self-builds differ only in the COFF time stamp |
-| `compiler/tests/declare/check.ps1 -CompilerExe <UBE.exe>` | This feature | Passed, 168 assertions |
-| `bootstrap/tests/self-hosting/check.ps1 -CompilerExe <UBE.exe> -BootstrapExe <seed>` | The compiler against the seed | Passed, 1012 assertions |
-| `bootstrap/tools/run-gates.ps1 -CompilerExe <UBE.exe> -BootstrapExe <seed> -Output <folder>` | Every gate | 126 passed, 26 skipped, 3 failed |
-
-The three failures are the ones that failed before this work.
-
-A first run of every gate had two more failures,
-`compiler/tests/emission-cancellation/check.ps1` and
-`compiler/tests/request-cancellation/check.ps1`: the compiler's own source
-did not link unoptimized, because `NativeExpressions.EmitCall` had grown past
-the frame size that needs a stack probe. `WriteCall` was split from it and
-everything above was run again.
-
-Step 3 (`Type` arguments), verified on 2026-12-01 with a compiler built
-from the VB6 seed:
+Verified on 2026-12-01 with a compiler built from the VB6 seed. The feature
+was built in three parts (numbers, then `String` arguments, then `Type`
+arguments), and the same commands were run after each. This is the last run,
+with all three parts in:
 
 | Command | What it checked | Result |
 |---|---|---|

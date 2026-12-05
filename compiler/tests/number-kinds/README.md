@@ -1,18 +1,9 @@
 # The kind of a number and of a result
 
-Which kind of value a number written in a program is, and which kind the
-result of an operator on two numbers is. Changed on 2026-12-03 as the fourth
-step of the roadmap item "VB6 values": both are now as in Visual Basic 6,
-except that arithmetic on whole numbers works as a `Long` at least (changed
-on 2026-12-04). Until this step a number written without a type character
-took the kind of the place it was going to (`L = 30000 + 30000` was worked
-out as a `Long`), two `Byte`s were added as `Integer`s, and `&HFF` was
-refused.
-
-The fifth step, on 2026-12-04, added what the fourth left of VB6's
-arithmetic: a `Boolean` and a text beside a number, `Xor`, `Eqv` and `Imp`,
-`And`, `Or` and `Not` on a value with a fraction, and `&17`. Until then each
-of them was refused.
+This gate checks two things: which kind of value a number written in a
+program is, and which kind the result of an operator on two values is. Both
+are as in Visual Basic 6, except where "Different from VB6" says otherwise.
+It is part of the roadmap item "VB6 values" in `../../Roadmap.md`.
 
 ```vb
 Dim L As Long
@@ -23,10 +14,35 @@ L = 30000 + 30000   ' 60000: a result known when the program is built is not hel
 L = i * 1000        ' 30000000 with an Integer of 30000: arithmetic works as a Long at least
 ```
 
-## What it does
+## Test
 
-Checked against Visual Basic 6.00.9782 with a probe that assigned 158
-expressions to a `Variant` and reported its kind and value.
+```powershell
+powershell -NoProfile -File compiler/tests/number-kinds/check.ps1 -CompilerExe <UBE.exe>
+```
+
+`-Clang <clang.exe>` names another Clang than
+`C:\Program Files\LLVM\bin\clang.exe`.
+
+The gate builds one program, unoptimized and optimized. The program assigns
+each expression to a `Variant` and compares the kind and the value, or the
+number of the error, with the expected answer:
+
+| Expressions | What they are |
+|---|---|
+| 88 | Numbers written in the program and operators on numbers, with the answers VB6 gave. |
+| 128 | A `Boolean`, a text, `Xor`, `Eqv`, `Imp`, a value with a fraction, and `&17`, with the answers VB6 gave. |
+| 27 | A `LongLong` or a long pattern of bits, which VB6 does not have. |
+| 44 | A `Byte`, an `Integer` or a `Boolean` that is worked out as a `Long`. |
+| 20 | A result that has a wider kind than its numbers. |
+
+Then it requires that 14 programs are not built.
+
+## As in VB6
+
+Checked against Visual Basic 6.00.9782 with two probes that assigned
+expressions to a `Variant` and reported its kind and value: one of 158
+expressions, and one of 152 on a `Boolean`, a text, `Xor`, `Eqv`, `Imp`, a
+value with a fraction and `&17`.
 
 - **A whole number without a type character** is an `Integer` up to 32767, a
   `Long` up to 2147483647 and a `Double` above that. The minus sign before a
@@ -42,6 +58,9 @@ expressions to a `Variant` and reported its kind and value.
   (`&HFFFFFFFF` is -1). `&` after the digits makes a `Long` of any pattern of
   at most 32 bits (`&HFFFF&` is 65535), and `%` asks for an `Integer`.
   Leading zeros do not count: `&H0000FFFF` is the `Integer` -1.
+- **`&` and octal digits without `O`** (`&17`) is an octal number, as `&O17`
+  is. The `&` must not touch a name, a number, a text or a closing bracket
+  before it: there it is a type character or joins two texts.
 - **`+`, `-` and `*`** work in the wider kind of the two values: `Long`,
   `Single`, `Double`. A `Byte` and an `Integer` are worked on as a `Long`
   (see "Different from VB6"); with a `Single` or a `Double` they give that
@@ -77,34 +96,33 @@ expressions to a `Variant` and reported its kind and value.
   (`"5" + "5"` is `"55"`) and compared as texts; every other operator reads
   both as numbers (`"5" * "5"` is 25, `"12" - "5"` is 7). A text compared
   with a `Boolean` is read as a `Boolean`: `"12" = True` is True.
-- **`&` and octal digits without `O`** (`&17`) is an octal number, as `&O17`
-  is. The `&` must not touch a name, a number, a text or a closing bracket
-  before it: there it is a type character or joins two texts.
 
 ## Different from VB6
 
+The first two differences are language rules. They are defined in
+`lang-doc/UBE-language.md`; this list gives only what the gate checks of
+them. The numbers written as 0/11/25 are how the compiler reports a refused
+program: operation, code and reason.
+
 - **`+`, `-`, `*`, `\`, `Mod` and the minus sign on a `Byte` or an
-  `Integer`** work as a `Long`: with `i = 30000`, `i * 1000` is the `Long`
+  `Integer`** work as a `Long` (section 3.11 of
+  `lang-doc/UBE-language.md`). With `i = 30000`, `i * 1000` is the `Long`
   30000000, `i + i` the `Long` 60000 and `i Mod 7` the `Long` 5; with two
   `Byte`s of 200, `b + b` is the `Long` 400; `-m` with the `Integer` -32768
   is the `Long` 32768. Only storing the result in a narrower variable can
   fail (error 6). Visual Basic 6 works on two `Byte`s as a `Byte` and on two
   `Integer`s as an `Integer`, makes an `Integer` of `-b`, and raises error 6
-  in the arithmetic. The owner decided this on 2026-12-03 (section 3.11 of
-  `../../../lang-doc/UBE-language.md`); the gate holds 25 such expressions,
-  22 of which were in its list of rows as VB6 gives them until then.
+  in the arithmetic.
 - **A result of numbers written in the program, or of constants, that does
-  not fit their kind** has the next wider kind that holds it: `30000 + 30000`
-  is the `Long` 60000, `200 * 200` the `Long` 40000, `2147483647 + 1` the
-  `LongLong` 2147483648, `-&H8000` the `Long` 32768, and a `Single` result
-  too large for a `Single` is a `Double`. It holds for `+`, `-`, `*`, `\`
-  and the minus sign; `\` makes a `LongLong` of a value with a fraction that
-  is too large for a `Long`. Visual Basic 6 raises error 6 when the statement
-  runs, and so does UBE when a variable is one of the two and the result
-  does not fit a `Long` (`l + l`). The owner decided this on 2026-12-03
-  (section 3.10 of
-  `../../../lang-doc/UBE-language.md`); until then such a result was refused
-  when the program was built.
+  not fit their kind** has the next wider kind that holds it (section 3.10
+  of `lang-doc/UBE-language.md`): `30000 + 30000` is the `Long` 60000,
+  `200 * 200` the `Long` 40000, `2147483647 + 1` the `LongLong` 2147483648,
+  `-&H8000` the `Long` 32768, and a `Single` result too large for a `Single`
+  is a `Double`. It holds for `+`, `-`, `*`, `\` and the minus sign; `\`
+  makes a `LongLong` of a value with a fraction that is too large for a
+  `Long`. Visual Basic 6 raises error 6 when the statement runs, and so does
+  UBE when a variable is one of the two and the result does not fit a `Long`
+  (`l + l`).
 - **A result that cannot be at all** is refused when the program is built
   (0/11/25): `1 / 0`, `i \ 0`, a whole number outside a `LongLong`, a
   `Double` too large. Visual Basic 6 builds it and raises error 6 or 11 when
@@ -137,59 +155,67 @@ expressions to a `Variant` and reported its kind and value.
   closing bracket** is not an octal number. VB6's editor puts the spaces in
   as the line is typed, so its sources do not hold that form.
 
+### What VB6 answered where the gate expects something else
+
+The gate holds the answers of the two probes as they are, except these:
+
+- `30000 + 30000`, `200 * 200`, `32767 + 1`, `2147483647 + 1`,
+  `100 * 1000`, `3000000000# \ 2` and `-&H8000` gave error 6. The compiler
+  gives them a wider kind.
+- `+`, `-`, `*`, `\`, `Mod` and the minus sign on two `Byte`s, on two
+  `Integer`s, or on one of them with a small number gave a `Byte`, an
+  `Integer` or error 6. The gate expects a `Long`. It holds 25 such
+  expressions, from `i * 1000` to `-m`.
+- `i \ 0`, `i / 0`, `i Mod 0` and `d / 0` gave error 11, and `0 / 0` gave
+  error 6. The compiler refuses to build them.
+- Every `+`, `-`, `*`, `\`, `Mod` and minus sign on a `Boolean` alone or
+  with a `Byte` or an `Integer` gave an `Integer` with the same value as the
+  gate's `Long`.
+- `f Mod 2` gave 1 and `f Mod 256` gave 255.
+- `3000000000# And 1` gave error 6.
+
 ## The compiler's own source
 
-The compiler and UBECore are built first by the seed, which keeps the old
-rule, and then by the compiler itself. Before the rule was changed, a
-compiler with a temporary report listed every operator in the two whose kind
-is another under the new rule: 2,704 places. All but four are additions,
+The compiler and UBECore are built first by the seed and then by the
+compiler itself. The seed has an older rule: a number without a type
+character takes the kind of the place it is going to, and two `Byte`s are
+added as `Integer`s. Source that both must build has to mean the same under
+both rules. These places were written for that:
+
+- `BinaryFloatPower.Add` and `Subtract` add and subtract two `Byte`s of a
+  long number (`A(I) + B(I) + Carry`). They start from the `Long`.
+- `NativeIntrinsics` and `NativeObjects` multiply a `Long` number of cells
+  by 8 where a `LongLong` is wanted. The 8 is written `8&&`.
+- `ConstantValues.Minimum` writes the lowest `Long` as `-2147483648&&`.
+  Written `-2147483648` it is a `Double`.
+
+A compiler with a temporary report listed every operator in the two whose
+kind differs between the rules: 2,704 places. All others are additions,
 subtractions and comparisons with a small number (`Node - 1`, `Index + 1`,
-`Source(Cursor) = 46`) that now work in a narrower kind with the same
-result. The four were rewritten so that they mean the same under both rules:
+`Source(Cursor) = 46`) that work in a narrower kind with the same result.
 
-- `BinaryFloatPower.Add` and `Subtract` added and subtracted two `Byte`s of
-  a long number (`A(I) + B(I) + Carry`); as two `Byte`s that is error 6 above
-  255 and below 0. They now start from the `Long`.
-- `NativeIntrinsics` and `NativeObjects` multiplied a `Long` number of cells
-  by 8 where a `LongLong` was wanted; the 8 is now written `8&&`.
+`Node - 1` with a `Long` is worked out as a `Long`. In an unoptimized build
+that is three more values each time than `LongLong` arithmetic (both
+operands are cut to 32 bits and the result is widened again), about 6% for a
+procedure. A procedure whose frame is over 4 KB does not link unoptimized
+(`undefined symbol: __chkstk`; the limit is an open item in
+`../../Roadmap.md`). To stay under the limit, a part of each of these
+procedures is a procedure of its own. None of the splits changes what the
+compiler does.
 
-`ConstantValues.Minimum` wrote the lowest `Long` as `-2147483648`, which is
-a `Double` under the new rule; it is now written `-2147483648&&`.
-
-`Node - 1` with a `Long` is now worked out as a `Long`, where it was a
-`LongLong` when the result was an index. In an unoptimized build that is
-three more values each time (both operands are cut to 32 bits and the result
-is widened again), about 6% for a procedure, and three procedures went over
-the frame limit of 4 KB (`undefined symbol: __chkstk`; the limit is an open
-item in `../../Roadmap.md`). A part of each was moved into a procedure of its
-own: `ExpressionBinder.BindNumericBinary` (from `BindBinary`),
-`ExpressionBinder.SelectMember` (from `ResolveMemberValue`) and
-`NativeControl.AssignAggregate` (from `TryEmitAssignment`). Three more that
-the notes called close to the limit were split the same way while the three
-were being looked for: `ExpressionBinder.FindInModules` (from `LookupName`),
-`BindNewObject` and `BindNamedValue` (from `BindExpression`), and
-`NativeExpressions.CallReceiver` and `EmitGivenArguments` (from `EmitCall`).
-None of the splits changes what the compiler does.
-
-## What VB6 gave where the gate expects something else
-
-The fifth step asked VB6 again, with a probe of 152 expressions on a
-`Boolean`, a text, `Xor`, `Eqv`, `Imp`, a value with a fraction and `&17`.
-The gate holds its answers as they are, except these: every `+`, `-`, `*`,
-`\`, `Mod` and minus sign on a `Boolean` alone or with a `Byte` or an
-`Integer` gave an `Integer` with the same value as the gate's `Long`;
-`f Mod 2` gave 1 and `f Mod 256` gave 255 (see "Different from VB6"); and
-`3000000000# And 1` gave error 6.
-
-The probe of the fourth step gave, for the results the compiler gives a wider kind:
-`30000 + 30000`, `200 * 200`, `32767 + 1`, `2147483647 + 1`, `100 * 1000`,
-`3000000000# \ 2` and `-&H8000` error 6; and for those it refuses to build:
-`i \ 0`, `i / 0`, `i Mod 0` and `d / 0` error 11; `0 / 0` error 6.
+| Procedure | Split off |
+|---|---|
+| `ExpressionBinder.BindBinary` | `BindNumericBinary` |
+| `ExpressionBinder.ResolveMemberValue` | `SelectMember` |
+| `NativeControl.TryEmitAssignment` | `AssignAggregate` |
+| `ExpressionBinder.LookupName` | `FindInModules` |
+| `ExpressionBinder.BindExpression` | `BindNewObject` and `BindNamedValue` |
+| `NativeExpressions.EmitCall` | `CallReceiver` and `EmitGivenArguments` |
 
 ## How it is built
 
-- `ConstantValues.TryLiteral` reads a number and tells its kind. It no longer
-  takes the kind of the destination as an argument. `BasedLiteral` reads the
+- `ConstantValues.TryLiteral` reads a number and tells its kind. It does not
+  take the kind of the destination as an argument. `BasedLiteral` reads the
   `&H` and `&O` forms with `InvariantNumbers.TryParsePattern`, the reader that
   a text given to a number uses too.
 - `ConstantValues.BinaryType` is the kind in which two values meet, and
@@ -203,108 +229,34 @@ The probe of the fourth step gave, for the results the compiler gives a wider ki
 - `BinaryDomain` makes a `Long` of a `Byte` and of an `Integer` for `+`,
   `-`, `*`, `\` and `Mod`, and `ExpressionBinder.BindUnary` does the same
   for the minus sign. `NativeValues.EmitArithmetic` and `CheckedDivision`
-  therefore never work on a `Byte`; the branches that made a `Byte` of the
-  result again were removed.
+  therefore never work on a `Byte`.
 - `BinaryDomain` takes a `Boolean` as an `Integer`, unless both values are
   `Boolean`s under a comparison or one of `And`, `Or`, `Xor`, `Eqv` and
   `Imp` (`ConstantValues.IsLogical`), and gives `Long` for those five on a
   value with a fraction. `ExpressionBinder.BindNumericBinary` hands it a
   text as a `Double` (as a `Boolean` when a text is compared with a
   `Boolean`) and does not work such a result out when the program is built.
-  Nothing new was needed to carry the values over: each side of an operator
-  is converted to the kind the operator works in, and the conversions of a
-  `Boolean` and of a text to a number were there.
+  Each side of an operator is converted to the kind the operator works in,
+  with the same conversions of a `Boolean` and of a text to a number that an
+  assignment uses.
 - `ExpressionBinder.JoinsOrComparesTexts` tells the two cases in which two
   texts stay texts; `ExpressionBinder.UnaryType` is the kind of the result
   of a sign or `Not` before a value.
 - `NativeValues.Logical` writes the five operators on bits. `Xor` has the
-  new template `IntegerExclusiveOr`; `Eqv` and `Imp` use it and
+  template `IntegerExclusiveOr`; `Eqv` and `Imp` use it and
   `NativeValues.Complement`, which turns the bits over in the width of the
   kind.
-- `SourceParser.OperatorRank` holds the order of all operators; `Imp`, `Eqv`
-  and `Xor` were put below `Or`, and the ranks the parser names
-  (`AndRank`, `NotRank`, `ComparisonRank`, `SignRank`) are constants now.
+- `SourceParser.OperatorRank` holds the order of all operators, with `Imp`,
+  `Eqv` and `Xor` below `Or`. The ranks the parser names (`AndRank`,
+  `NotRank`, `ComparisonRank`, `SignRank`) are constants.
 - `SourceScanner.StartsOctal` tells whether an `&` starts a number like
   `&17`.
 
-## Test
-
-```powershell
-powershell -NoProfile -File compiler/tests/number-kinds/check.ps1 -CompilerExe <UBE.exe>
-```
-
-It builds one program, unoptimized and optimized, that assigns 88
-expressions to a `Variant` and compares the kind and the value, or the number
-of the error, with what VB6 gave; 128 more from the fifth step, on a
-`Boolean`, a text, `Xor`, `Eqv`, `Imp`, a value with a fraction and `&17`;
-then 27 expressions with a `LongLong` or a long pattern, 44 on a `Byte`, an
-`Integer` or a `Boolean` that are worked out as a `Long`, 20 whose result
-has a wider kind than its numbers, and 14 programs that must not be built.
-
 ## Record
 
-2026-12-03, Visual Basic 6.00.9782 and Clang 23.1.3.
-
-| Command | Result |
-|---|---|
-| `bootstrap/tools/build-from-vb6.ps1 -Destination <folder> -Verify` | Passed: the two self-builds differ only in the time stamp of the file. |
-| `compiler/tests/number-kinds/check.ps1 -CompilerExe <UBE.exe>` | Passed, 334 assertions. |
-| `bootstrap/tools/run-gates.ps1 -CompilerExe <UBE.exe> -BootstrapExe <seed>` | 137 passed, 26 skipped, 4 failed. |
-
-Three of the four are the gates that failed before this step
-(`bootstrap/tests/concurrent-compilation/check.ps1`,
-`compiler/tests/debug-capability/check.ps1` and
-`runtime/tests/managed-text/support-install-check.ps1`). The fourth was
-`bootstrap/tests/self-hosting/check.ps1`: its program
-`bootstrap/tests/integer-operations/Probe.bas` used `CInt`, which the seed
-does not have. The program was changed to give the `Byte` to an `Integer`
-first, and the gate then passed alone (1,012 assertions), as did
-`bootstrap/tests/integer-operations/check.ps1`. The compiler was not changed
-after the run.
-
-Gates whose expected results were written for the old rule and were changed
-with this step: `bootstrap/tests/constant-values`,
-`bootstrap/tests/integer-operations`,
-`runtime/tests/floating-point/frontend` (`RoundedDivision.bas`),
-`compiler/tests/class-members` (`execution-main.bas`),
-`compiler/tests/conditional-compilation` (`expression-check.ps1`) and
-`compiler/tests/conversion-functions` (new rows for `Hex` and `Oct` of a
-number written in the program).
-
-After the owner's decision of the same day that a result of numbers written
-in the program has the next wider kind when it does not fit:
-
-| Command | Result |
-|---|---|
-| `bootstrap/tools/build-from-vb6.ps1 -Destination <folder> -Verify` | Passed: the two self-builds differ only in the time stamp of the file. |
-| `compiler/tests/number-kinds/check.ps1 -CompilerExe <UBE.exe>` | Passed, 358 assertions. |
-| `bootstrap/tools/run-gates.ps1 -CompilerExe <UBE.exe> -BootstrapExe <seed>` | 138 passed, 26 skipped, 3 failed: the three that failed before. |
-
-Gates changed with it, because they expected the refusal:
-`bootstrap/tests/constant-values` (168 vectors),
-`bootstrap/tests/integer-operations` (the constants that must not be built
-are now given to a kind too narrow for them) and
-`compiler/tests/conditional-compilation` (`expression-check.ps1`, 69 cases).
-
-After the owner's decision of 2026-12-03 that arithmetic on whole numbers
-works in 32 bits at least, on 2026-12-04:
-
-| Command | Result |
-|---|---|
-| `bootstrap/tools/build-from-vb6.ps1 -Destination <folder> -Verify` | Passed: the two self-builds differ only in the time stamp of the file. |
-| `compiler/tests/number-kinds/check.ps1 -CompilerExe <UBE.exe>` | Passed, 364 assertions. |
-| `bootstrap/tools/run-gates.ps1 -CompilerExe <UBE.exe> -BootstrapExe <seed>` | 138 passed, 26 skipped, 3 failed: the three that failed before. |
-
-Gates changed with it: `bootstrap/tests/constant-values` (two `Byte`s and
-two `Integer`s give a `Long`; rows for `\` and `Mod` added),
-`bootstrap/tests/integer-operations` (`Probe.bas` gives a result too large
-to an `Integer`, which is error 6 from the seed, in the arithmetic, and from
-the compiler, when it is stored; the two checks of an `Integer` product
-divided again were removed, because the compiler no longer fails there) and
-`compiler/tests/conditional-compilation` (`expression-check.ps1`, eight
-cases of arithmetic on two `Integer`s are a `Long`).
-
-The fifth step, on 2026-12-04:
+Run on 2026-12-04 with Visual Basic 6.00.9782 and Clang 23.1.3. This run
+replaces three earlier runs of 2026-12-03 and 2026-12-04, made with the same
+tools.
 
 | Command | Result |
 |---|---|
@@ -313,17 +265,30 @@ The fifth step, on 2026-12-04:
 | `compiler/tests/emission-cancellation/check.ps1` and `compiler/tests/scanner-cancellation/inner-check.ps1` | Passed: no procedure is over the frame limit. |
 | `bootstrap/tools/run-gates.ps1 -CompilerExe <UBE.exe> -BootstrapExe <seed>` | 134 passed, 26 skipped, 7 failed. |
 
-Three of the seven are the gates that failed before this step. One is
-`compiler/tests/ide-context/loading-check.ps1`, which fails now and then and
-passed when run again. The other three expected a refusal that this step
-removed, and were changed: `bootstrap/tests/constant-values` (`Not` on a
-`Single` is a `Long`, the plus sign keeps a `Byte`, `-True` is 1, two
-`Boolean`s can be compared with `<`, a `Boolean` beside a `Long` under `And`
-is a `Long`; two vectors added),
-`compiler/tests/conditional-compilation` (`expression-check.ps1`:
-`2.5 And 3` is 2 and `True + False` is -1, both a `Long`) and
-`runtime/tests/floating-point/frontend` (the program `FloatingLogical.bas`,
-which had to be refused for `Not` on a `Single`, was removed; this gate holds
-that case now). A run of those gates, the gate of this folder and the
-loading check, with `-Filter`, passed 10 of 10. The compiler was not changed
-after the run over every gate.
+The seven failures:
+
+- Three failed before this work:
+  `bootstrap/tests/concurrent-compilation/check.ps1`,
+  `compiler/tests/debug-capability/check.ps1` and
+  `runtime/tests/managed-text/support-install-check.ps1`.
+- One is `compiler/tests/ide-context/loading-check.ps1`, which fails now and
+  then and passed when run again.
+- Three expected a refusal that this work removed, and were changed:
+  `bootstrap/tests/constant-values`,
+  `compiler/tests/conditional-compilation` and
+  `runtime/tests/floating-point/frontend` (see the table below).
+
+A run of those three gates, the gate of this folder and the loading check,
+with `-Filter`, passed 10 of 10. The compiler was not changed after the run
+over every gate.
+
+Gates in other folders whose expected results were changed with this work:
+
+| Gate | What was changed |
+|---|---|
+| `bootstrap/tests/constant-values` | Two `Byte`s and two `Integer`s give a `Long`. Rows for `\` and `Mod`. A result that does not fit its kind is no longer expected to be refused. `Not` on a `Single` is a `Long`, the plus sign keeps a `Byte`, `-True` is 1, two `Boolean`s can be compared with `<`, and a `Boolean` beside a `Long` under `And` is a `Long`. |
+| `bootstrap/tests/integer-operations` | `Probe.bas` gives a `Byte` to an `Integer` first, because the seed does not have `CInt`. The constants that must not be built are given to a kind too narrow for them. The program gives a result too large to an `Integer`; that is error 6 from the seed, in the arithmetic, and from the compiler, when it is stored. The two checks of an `Integer` product divided again were removed, because the compiler does not fail there. |
+| `compiler/tests/conditional-compilation` (`expression-check.ps1`) | Eight cases of arithmetic on two `Integer`s are a `Long`. A result that does not fit its kind is no longer expected to be refused. `2.5 And 3` is 2 and `True + False` is -1, both a `Long`. |
+| `runtime/tests/floating-point/frontend` | `RoundedDivision.bas` was changed. The program `FloatingLogical.bas`, which had to be refused for `Not` on a `Single`, was removed; the gate of this folder holds that case. |
+| `compiler/tests/class-members` | `execution-main.bas` was changed. |
+| `compiler/tests/conversion-functions` | Rows for `Hex` and `Oct` of a number written in the program. |

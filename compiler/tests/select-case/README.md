@@ -78,7 +78,7 @@ Three small general changes carry this:
 - A statement has a failure target that may differ from its normal next
   statement (`NativeControl.TryEmitStatement`, parameter `FailureNext`). The
   assignment of the tested value uses it to skip the `Case` clauses.
-- `ExpressionBinder.ApplyConstantValueTypes` is now `ApplyValueTypes`: it also
+- `ExpressionBinder.ApplyValueTypes` gives constants their types. It also
   gives the hidden variable its type where declarations and expressions are
   bound separately.
 

@@ -1,17 +1,27 @@
-# String values and portable text
+# String values and the `Text` module
 
-UBE String values contain immutable Unicode text. Assignments and ByVal calls
-have value semantics; callers do not allocate or free their backing storage.
-Empty text is the neutral value. The compiler links precise tracing support
-into programs that use managed values, without a separate runtime installation.
+This document describes how the library stores and handles `String` values
+today. What a `String` means in the language is defined by
+[`../lang-doc/UBE-language.md`](../lang-doc/UBE-language.md): as in VB6.
 
-The current text surface includes variable-length String literals and values,
-`&` concatenation, binary comparisons, and conversions involving the admitted
-Boolean, integer, Single and Double types. Strings can occur in admitted records, arrays,
-parameters, results and worker captures. Comparison uses text content rather
-than backing-storage identity.
+## Storage
 
-The ordinary UBE module `Text` provides these typed byte-boundary operations:
+- A `String` is stored as UTF-8 bytes together with two counts: the number of
+  bytes and the number of Unicode scalar values (character codes).
+- Stored text is never changed in place. An operation that gives a different
+  text makes new storage.
+- Assignment and `ByVal` passing give the receiver its own value. A program
+  does not allocate or free the storage of a `String`.
+- The empty text has no storage.
+- Comparison looks at the text, not at where it is stored.
+- The compiler links the collector into every program that uses managed
+  values. Nothing has to be installed separately. See
+  [`../runtime/managed-memory.md`](../runtime/managed-memory.md).
+
+Strings can be literals, variables, fields of a `Type`, array elements,
+parameters, results, and values captured for a new thread.
+
+## Public procedures of `Text`
 
 ```vb
 Public Function Length(ByRef Value As String) As LongLong
@@ -19,59 +29,123 @@ Public Function FromUtf8(ByRef Bytes() As Byte, ByVal Offset As Long, ByVal Coun
 Public Sub ToUtf8(ByRef Value As String, ByRef Result() As Byte)
 ```
 
-`Length` counts Unicode scalar values, including embedded zero. `FromUtf8`
-imports a logical byte span using strict UTF-8 validation. It snapshots the
-input before validation, retains embedded zero and BOM characters, and rejects
-malformed encodings. `ToUtf8` produces an independent zero-based Byte array;
-it replaces the destination only after successful preparation.
+| Procedure | Does |
+|---|---|
+| `Length` | Returns the number of Unicode scalar values. A zero character counts as one. |
+| `FromUtf8` | Makes a `String` from `Count` bytes starting at `Offset`. It copies the bytes first and then checks them as strict UTF-8. Zero characters and a byte-order mark are kept. Malformed UTF-8 is rejected. |
+| `ToUtf8` | Stores the UTF-8 bytes in `Result` as an independent array with lower bound zero. `Result` is replaced only after everything succeeded. |
 
-Successful operations preserve Err. Invalid spans report Err 9, negative
-counts Err 5, malformed UTF-8 Err 13, and exhausted allocation Err 7. Ordinary
-failure propagation preserves an unfinished assignment's previous destination.
+| Failure | `Err` |
+|---|---:|
+| Negative count | 5 |
+| No memory | 7 |
+| Span outside the array | 9 |
+| Malformed UTF-8 | 13 |
 
-Custom algorithms may also use `TextPrimitives.TryCreate`, `TryWriteByte`,
-`TryCandidateInfo`, `TryReadCandidateByte`, `TryPublish` and `TryAbandon`.
-Candidate handles are checked identities, not backing addresses. Reads and writes
-require an unpublished candidate owned by the calling thread. `TryPublish`
-checks strict UTF-8 and the declared scalar count through installed UBE support
-before committing the destination. Invalid encoding/count reports Err 13 and
-preserves both the destination and the candidate, permitting repair and retry.
-Consumed, abandoned and foreign-thread candidates are rejected. Successful
-publication makes the String immutable. Raw `Text.Commit` is support-only and
-cannot be acquired through an ordinary copied or renamed declaration.
+Success leaves `Err` unchanged. A failed call returns nothing, so the variable
+that was being assigned keeps its old value
+(`../lang-doc/UBE-language.md` section 3.4).
 
-The same module implements `Concat`, `CompareBinary`, `FromInteger`,
-`FromBoolean`, `ToInteger`, `ToBoolean`, `ShownFloating` and `ToFloating` for the compiler's admitted
-conversions. `ToInteger`, `ToBoolean` and `ToFloating` read a text as VB6 does,
-with the decimal and grouping signs of the regional settings
-(`../compiler/tests/text-number/README.md`), including exact
-decimal/exponent parsing and ties-to-even integer rounding. Algorithms remain
-ordinary UBE code; native roles provide storage and synchronization.
+## Procedures the compiler calls
 
-Single and Double text conversions accept finite values only. Formatting uses
-the shortest significant decimal representation that parses back to the same
-value and preserves negative zero as `-0`. Parsing rejects malformed text and
-Infinity/NaN spellings with Err 13, and out-of-range finite values with Err 6.
-The `BinaryFloat`, `BinaryFloatValues`, `BinaryFloatText`, `BinaryFloatMath` and
-`BinaryFloatPower` modules implement shared numeric algorithms in ordinary UBE;
-they do not introduce new VB6 compatibility function names. Exact spelling,
-rounding and acceptance evidence are in
-[Single/Double support](../compiler/FLOATING-POINT.md).
+The compiler calls these procedures of `Text` for the operators and
+conversions of the language:
 
-`Memory.CollectGarbage()` requests a synchronous collection. It returns `True` when
-managed storage is reclaimed and `False` when there is no such work. Allocation
-pressure also invokes collection automatically before one retry. Live values
-remain reachable through exact roots, including retained worker captures and
-old array payloads still owned by an element alias.
+| Procedure | Used for |
+|---|---|
+| `Concat(Left, Right) As String` | Joining two strings |
+| `CompareBinary(Left, Right) As Long` | Comparing two strings by their character codes |
+| `FromInteger(Value As LongLong) As String` | A whole number as text |
+| `FromBoolean(Value As Boolean) As String` | A `Boolean` as text |
+| `ShownFloating(Bits, BitWidth) As String` | A `Single` or `Double` as text, as VB6 shows it: at most 15 digits (7 for a `Single`), the decimal sign of the system, and a zero before the decimal sign of a number below 1 |
+| `ToInteger(Value, Minimum, Maximum) As LongLong` | Text as a whole number, as VB6 reads it |
+| `ToBoolean(Value) As Boolean` | Text as a `Boolean`, as VB6 reads it: the words `True` and `False`, or a number, which is `True` unless it is zero |
+| `ToFloating(Value, BitWidth) As LongLong` | Text as a `Single` or `Double`, as VB6 reads it |
 
-This increment does not implement Variant, fixed-length String, Currency,
-Decimal, text-folding/Like, objects or the broad-input compatibility
-functions such as Len and CStr. Their established definitions remain in force;
-these typed functions do not narrow or replace them.
+`ToInteger`, `ToBoolean` and `ToFloating` use the decimal and grouping signs
+of the regional settings. A whole number is rounded to the nearest; a value
+exactly halfway goes to the even number. Record:
+[`../compiler/tests/text-number/README.md`](../compiler/tests/text-number/README.md).
 
-See [native acceptance tests](../runtime/tests/managed-text/README.md),
-[runtime contracts](../runtime/managed-memory.md) and
-[compiler progress](../compiler/Progress.md) for commands, evidence and remaining
-language work. The normative rules are in
-[the language specification](../lang-doc/language-spec.md) and
-[managed memory](../lang-doc/managed-memory.md).
+Two more procedures write a floating-point number:
+
+| Procedure | Gives |
+|---|---|
+| `FromFloating(Bits, BitWidth) As String` | The shortest decimal text that reads back as the same value. Negative zero is written `-0`. |
+| `PlainFloating(Bits, BitWidth) As String` | The digits of `ShownFloating`, with a full stop whatever the system says and no zero before it. This is the form of `Str` and of `Write #`. |
+
+A floating-point value is passed as a `LongLong` that holds its IEEE bits;
+`BitWidth` is 32 or 64.
+
+`Single` and `Double` hold finite values only. Reading text fails with `Err`
+13 for malformed text and for spellings of infinity or NaN, and with `Err` 6
+for a finite value that is out of range. The algorithms are in the modules
+`BinaryFloat`, `BinaryFloatValues`, `BinaryFloatText`, `BinaryFloatMath` and
+`BinaryFloatPower`. Exact spellings, rounding and test records:
+[`../compiler/FLOATING-POINT.md`](../compiler/FLOATING-POINT.md).
+
+## Building a `String` byte by byte: `TextPrimitives`
+
+Library code can build a `String` from bytes it produces itself. A text under
+construction is a *candidate*. A candidate handle is a checked identity, not a
+memory address.
+
+| Procedure | Role | Does |
+|---|---|---|
+| `ByteLength(Value) As LongLong` | `Text.ByteLength` | Number of bytes of a `String` |
+| `ScalarLength(Value) As LongLong` | `Text.ScalarLength` | Number of Unicode scalar values of a `String` |
+| `TryReadByte(Value, Index, Result)` | `Text.ReadByte` | Reads one byte of a `String` |
+| `TryCreate(ByteCount, ScalarCount, Candidate)` | `Text.Create` | Makes a candidate with room for `ByteCount` bytes |
+| `TryWriteByte(Candidate, Index, Value)` | `Text.WriteByte` | Writes one byte of a candidate |
+| `TryCandidateInfo(Candidate, ByteCount, ScalarCount)` | `Text.CandidateInfo` | Reads the two counts of a candidate |
+| `TryReadCandidateByte(Candidate, Index, Value)` | `Text.ReadCandidateByte` | Reads one byte of a candidate |
+| `TryPublish(Destination, Candidate)` | `Text.Publish` | Turns the candidate into the `String` `Destination` |
+| `TryAbandon(Candidate)` | `Text.Abandon` | Gives up a candidate |
+
+All `Try` procedures return `Boolean`.
+
+- Reading and writing need a candidate that is not yet published and belongs
+  to the calling thread. A candidate that was published or abandoned, or that
+  belongs to another thread, is rejected.
+- `TryPublish` checks, in library code (`TextPublication.Publish`), that the
+  bytes are strict UTF-8 and that the scalar count is right. Only then is
+  `Destination` changed.
+- A wrong encoding or a wrong count records `Err` 13 and leaves both
+  `Destination` and the candidate unchanged. The caller can repair the bytes
+  and try again.
+- After a successful `TryPublish` the text can no longer be written through
+  the candidate.
+- The role `Text.Commit` stores a candidate without these checks. Only
+  installed managed support may use it. An ordinary copy or a renamed
+  declaration does not get it. See
+  [`../runtime/support-linkage.md`](../runtime/support-linkage.md).
+
+The exact rules of each role are in
+[`../runtime/managed-memory.md`](../runtime/managed-memory.md).
+
+## `Memory.CollectGarbage`
+
+```vb
+Public Intrinsic Function CollectGarbage() As Boolean
+```
+
+Runs a full collection now and waits for it. It returns `True` when managed
+storage was freed and `False` when there was nothing to free.
+
+The runtime also collects by itself when memory is short, and then tries the
+allocation once more. A value stays alive as long as it can be reached. This
+includes values captured for a thread that is still running, and old array
+storage that an element passed `ByRef` still uses.
+
+## Not built
+
+Fixed-length `String`, `Currency`, `Decimal`, `Like` and comparison that
+ignores case, and the VB6 string functions such as `Len`, `Mid`, `Left` and
+`InStr`. They are defined by VB6 (`../lang-doc/UBE-language.md` section 6);
+the procedures above do not replace them.
+
+## Records
+
+- Tests: [`../runtime/tests/managed-text/README.md`](../runtime/tests/managed-text/README.md)
+- Runtime side: [`../runtime/managed-memory.md`](../runtime/managed-memory.md)
+- Collection contract: [`../lang-doc/managed-memory.md`](../lang-doc/managed-memory.md)

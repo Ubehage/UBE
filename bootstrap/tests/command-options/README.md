@@ -1,55 +1,107 @@
 # Compiler command options
 
+This gate checks `CommandOptions` (`compiler/src/CommandOptions.bas`), the
+module of the UBE compiler that reads the compiler's command line.
+
 ```powershell
 rtk proxy powershell -NoProfile -File bootstrap/tests/command-options/check.ps1 -BootstrapExe <bootstrap-executable>
 ```
 
-The gate compiles the actual `CommandOptions` module and its counted-byte Windows
-argument parser dependencies. It performs no filesystem interpretation of parsed
-paths and launches no command described by a test input. O0 and O2 execute the
-same source assertions; each generated executable has an asserted AMD64 PE header
-and a bounded execution deadline. Evidence remains in the printed directory.
+The gate compiles the real `CommandOptions` module and the Windows argument
+parser it depends on. It does not treat any parsed path as a file, and it does
+not run any command that a test input describes. The same source assertions
+run at O0 and at O2. Each generated executable must have an AMD64 PE header
+and has a time limit. Evidence stays in the folder that the script prints.
+
+## `CommandOptions.TryParse`
 
 `CommandOptions.TryParse(CommandLine, Options, Diagnostic) As Boolean` accepts
-only these exact, case-sensitive command forms:
+only these command forms. The spelling is exact and case-sensitive.
 
 ```text
-<executable> --emit-llvm <project.UBE> <output.ll>
-<executable> --build <project.UBE> <output.exe> [--clang <path>]
-<executable> --emit-llvm-ide <project.UBE> <output.ll>
-<executable> --build-ide <project.UBE> <output.exe> [--clang <path>]
+<executable> --emit-llvm <project.UBE> <output.ll> [--stdlib <path>]
+<executable> --build <project.UBE> <output.exe> [--clang <path>] [--stdlib <path>]
+<executable> --emit-llvm-ide <project.UBE> <output.ll> [--stdlib <path>]
+<executable> --build-ide <project.UBE> <output.exe> [--clang <path>] [--stdlib <path>]
 ```
 
-Quoting and raw UTF-8 validation use `WindowsArguments.TryReadArgument`. The
-caller retains the raw command line. Arguments 2 and 3 identify the project and
-output; accepted text is nonempty but is not normalized, opened or checked for
-an extension here. `CommandRequest.Mode` is 1 for emission or 2 for building.
-`ClangArgument` is zero when absent and 5 when supplied. `IsInIDE` is True only for the two explicit IDE forms; ordinary forms set it
-False independently of previous request storage. No other compiler modes
-are admitted by this parser.
+`--clang` and `--stdlib` may come in either order. Each may be given once.
+`--clang` is accepted only with the two build forms. The parser accepts no
+other command.
 
-`CommandDiagnostic.Code` is zero on success, 1 for a usage error, or 2 when an
-argument cannot be read. `Argument` identifies the zero-based argument being
-checked; raw-text validation failure is reported at index zero. Successful
-parsing clears both diagnostic fields. Rejected commands preserve every old
-Options field. Usage errors preserve sticky Err; helper failures preserve the
-helper's error, including Err 5 for invalid raw text and Err 7 for allocation
-failure. Request state and scratch storage are caller- or invocation-owned.
+Input:
 
-The 36 independently specified cases cover both modes, optional Clang, spaces,
-tabs, Unicode, escaped quotes/trailing slashes, concatenated quoted flag spelling,
-literal path spellings beginning with dashes, missing and empty arguments,
-unknown/case-mismatched flags, unwanted optional flags on emission, trailing
-arguments and invalid raw UTF-8/NUL/empty input. Assertions require exact status,
-diagnostic code/index, request fields and Err.
+- `WindowsArguments.TryReadArgument` handles quoting and checks that the raw
+  text is valid UTF-8.
+- The caller keeps the raw command line.
+- Arguments 2 and 3 are the project and the output. They must not be empty.
+  They are not normalized, not opened, and not checked for a file extension
+  here.
 
-The fully populated build command measures 19 allocation calls: three for each
-present argument and one for the absent seventh. Every observed site and its
-retry are failed separately. Each failure must retain the old request, report
-the precise argument index and Err 7; parsing the same command afterward must
-recover. Context disposal must leave zero observed live allocations at each
-optimization level. Changing the first mode's spelling while retaining its
-expected request must produce exact assertion exit 100.
+Result, in `CommandRequest`:
 
-This gate qualifies command parsing and failure behavior, not project loading,
-backend invocation, output publication or a runnable self-hosting compiler.
+| Field | Value |
+|---|---|
+| `Mode` | 1 for emission, 2 for a build. |
+| `ClangArgument` | Zero when `--clang` is absent. Otherwise the index of the argument that holds the path (5 or 7). |
+| `LibraryArgument` | Zero when `--stdlib` is absent. Otherwise the index of the argument that holds the path (5 or 7). |
+| `IsInIDE` | `True` only for the two `-ide` forms. The ordinary forms set it `False`, whatever the request held before. |
+
+Diagnostic, in `CommandDiagnostic`:
+
+| Field | Value |
+|---|---|
+| `Code` | 0 on success, 1 for a usage error, 2 when an argument cannot be read. |
+| `Argument` | The index of the argument that was being checked, counted from zero. When the raw text is invalid, the index is zero. |
+
+Rules:
+
+- A successful parse sets both diagnostic fields to zero.
+- A refused command leaves every field of `Options` as it was.
+- A usage error leaves `Err` as it was.
+- When a helper fails, `Err` holds the helper's error: 5 for invalid raw text,
+  7 for a failed allocation.
+- The request and the scratch storage belong to the caller or to the one call.
+
+## What the gate checks
+
+The script holds 49 command lines, each with the expected result written by
+hand. The count was taken from the script text on 2026-12-05. They cover:
+
+- both modes and the two `-ide` forms;
+- `--clang` and `--stdlib`, alone, together and in both orders;
+- spaces, tabs and Unicode text;
+- escaped quotes and backslashes at the end of an argument;
+- a flag written with quotes inside it;
+- paths that begin with dashes;
+- missing and empty arguments;
+- unknown flags and flags in the wrong letter case;
+- `--clang` with an emission form;
+- a flag given twice;
+- extra arguments at the end;
+- raw input that is invalid UTF-8, contains NUL, or is empty.
+
+Each assertion requires the exact status, diagnostic code and index, request
+fields and `Err`.
+
+Allocation failures:
+
+- The fully filled build command makes 19 allocation calls: three for each
+  argument that is present and one for the absent seventh argument.
+- The script fails each of these calls in turn, together with its retry.
+- Each failure must keep the old request and report the exact argument index
+  and `Err` 7. Parsing the same command afterwards must succeed.
+- After the context is disposed, no allocation may be live, at each
+  optimization level.
+
+Negative control: the spelling of the first mode is changed while its expected
+request stays. The program must then end with exit code 100.
+
+## What the gate does not check
+
+Project loading, running the backend, publishing the output, and a compiler
+that builds itself. Other gates check these.
+
+## Recorded results
+
+No run is recorded in this file.

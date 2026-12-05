@@ -1,62 +1,98 @@
-# Native escape ownership qualification
+# native-escapes gate: which storage must outlive its procedure
 
-The production analyzer publishes one node-indexed `EscapeFact` array. On a
-declaration node, `StorageEscapes` identifies promoted storage or an incoming
-owner parameter. On an argument node, `NeedsOwner`, `OwnerKind` and
-`OwnerIdentity` identify program storage, a storage symbol, a call temporary,
-or an indexed payload snapshot. An escaping indexed local also promotes its
-underlying array so fixed inline payloads never escape. The analyzer does not
-emit native pointers or perform worker execution.
+A procedure started on a new thread with `CallNew` can still use storage of
+the procedure that started it after that procedure has returned. Escape
+analysis finds such storage, so that the emitter can keep it alive on the
+heap. There are two analyzers: `bootstrap/src/NativeEscapes.bas` in the
+bootstrap and `compiler/src/NativeEscapes.bas` in the UBE-written compiler.
+No gate compares the two. The compiler's analyzer also has owner kind 5 (an
+instance) and the diagnostic reasons 55 and 92, which the bootstrap analyzer
+does not have.
 
-Run the actual UBE source-derived assertions through
-`rtk proxy powershell -NoProfile -File bootstrap/tests/expression-binding/check.ps1 -BootstrapExe <host>`.
-The 2026-11-13 run passed 70 cases and 26,561 assertions at O0/O2, including its
-mutation control. Evidence: `ube expression binding
-792736cc-6fcf-44ac-9ec9-901f089729d9`.
+## What the analysis gives
 
-`check-host.ps1` ran the matching host analyzer against that gate's retained
-fixture (`-FixtureProject <artifacts>/escapes.UBE`). It checked the expected
-promoted declarations, each owner category, preservation after bounded
-rejection and successful retry. Passed evidence:
-`ube host escapes 3d16e5e9-8f4f-4f37-a34b-89eccc796f82`. The script and its
-`HostProbe.bas` were removed on 2026-12-05, because the script that produced
-its input fixture (`expression-binding/check.ps1`) no longer exists.
+The result is one array of `EscapeFact` records, one for each syntax node.
 
-The shared fault runner accepts `-Analysis Escape`:
-`rtk proxy powershell -NoProfile -File bootstrap/tests/expression-binding/allocation-check.ps1 -Analysis Escape -BootstrapExe <host>`.
-Six allocation sites were measured; all were failed and retried at O0/O2 while
-checking every retained output field and zero live allocations after disposal.
-Together with bounded call-depth probes, 30 checks passed. Evidence:
-`ube escape allocation d27a313a-b4b2-411b-ae3d-495f2094e6b2`.
-The default expression-analysis mode also passed its 48 checks after the shared
-runner change (`ube expression allocation f13a2c5c-25a2-454c-8f15-4fabcbe2b58a`).
+| Node | Field | Meaning |
+|---|---|---|
+| Declaration | `StorageEscapes` | The storage is moved to the heap, or it is a parameter that arrives with an owner. |
+| Argument | `NeedsOwner`, `OwnerKind`, `OwnerIdentity` | The argument needs an owner, and which one. |
 
-Real source worker execution belongs to `runtime/tests/callnew/check.ps1`;
-compiler scheduling, parallel requests and performance require additional gates.
+`OwnerKind` is 1 for program storage, 2 for a storage symbol, 3 for a
+temporary of the call and 4 for a snapshot of the payload of an indexed
+element.
 
-The bootstrap analyzer accepts the checked parser's retained node arrays rather
-than imposing the former independent 131,072-node cap. Logical syntax/binding
-counts must agree and fit the actual one-based arrays. The existing symbol and
-graph-work limits remain in place; malformed input resets the published count
-and preserves the previous fact array.
+- When an element of a local array escapes, the whole array is moved to the
+  heap. A payload stored in place inside a frame never escapes.
+- The analysis emits no pointers and starts no threads.
+- The bootstrap analyzer works on the node arrays the parser kept. It has no
+  node limit of its own. The node and binding counts must agree and must fit
+  the actual one-based arrays.
+- The symbol limit and the work limit of the graph search apply.
+- Malformed input sets the count of facts to zero and leaves the earlier fact
+  array unchanged.
 
-Run the focused host capacity gate with:
+## Capacity gate
 
 ```powershell
 rtk proxy powershell -NoProfile -File bootstrap/tests/native-escapes/capacity-check.ps1
 ```
 
-It analyzes synthetic retained graphs of 131,072, 131,073 and 180,025 nodes,
-including an asynchronous alias at the last node that must promote its local
-storage owner. It checks malformed count/array rejection, every retained fact
-field and successful retry. Restoring the old node cap and changing the expected
-owner both cause the required rejection. The gate also builds a fresh seed from
-copied production modules and the three runtime modules referenced by its VBP.
+The script does the analysis in three separate VB6 probe programs,
+`capacity0.exe`, `capacity1.exe` and `capacity2.exe`. Each is built with VB6
+from copies of six bootstrap modules (`HostFiles`, `ProjectLoader`,
+`SourceLexer`, `SourceParser`, `SourceSemantics`, `NativeEscapes`) plus
+`CapacityProbe.bas` from this folder.
 
-The 2026-11-27 gate passed all three runs in `ube escape capacity
-e0874b0b-5f73-44cd-8072-0af838a0162f`. Its fresh seed emitted the previously
-rejected full compiler concurrency package successfully (`retained-emit.stdout`
-and `retained-compiler.ll` in that directory). The matching host gate
-(`check-host.ps1`, since removed) also passed against the latest expression-binding fixture, with evidence
-`ube host escapes 0d0f0ffb-8482-43d6-ab5c-b0fbed26ed96`. These checks qualify
-escape analysis; the complete concurrency execution gate is separate.
+- `capacity0` analyzes synthetic node graphs of 131,072, 131,073 and 180,025
+  nodes. The last node is an alias used by a new thread, and it must move its
+  local storage owner to the heap. The probe also checks rejection of a
+  malformed count and of malformed arrays, every field of the kept facts, and
+  a successful second try. It must exit with 0.
+- `capacity1` is the same probe with the old node limit put back into the
+  copy of `NativeEscapes.bas`. It must fail with exit code 1.
+- `capacity2` is the same probe with the expected owner changed. It must fail
+  with exit code 1.
+
+Last, the script builds a new seed with VB6, from a copy of the bootstrap
+project and sources and the three runtime modules its project file names. The
+script only requires that this build succeeds, and prints the SHA256 of the
+seed. The seed is not used for the analysis above.
+
+Recorded result: the 2026-11-27 gate passed all three runs in `ube escape capacity
+e0874b0b-5f73-44cd-8072-0af838a0162f`. The new seed it built emitted the
+full compiler concurrency package, which the old node limit had rejected
+(`retained-emit.stdout` and `retained-compiler.ll` in that directory).
+
+## Allocation failures
+
+The fault runner of the expression-binding gate accepts `-Analysis Escape`:
+
+`rtk proxy powershell -NoProfile -File bootstrap/tests/expression-binding/allocation-check.ps1 -Analysis Escape -BootstrapExe <host>`.
+
+It uses `AllocationProbe.bas` from this folder. Six allocation sites were
+measured. Each was made to fail and was tried again at O0 and O2, with a
+check of every field of the kept output and of zero live allocations after
+disposal. Together with the call-depth probes, 30 checks passed. Evidence:
+`ube escape allocation d27a313a-b4b2-411b-ae3d-495f2094e6b2`.
+The default expression-analysis mode of the same runner passed its 48 checks
+(`ube expression allocation f13a2c5c-25a2-454c-8f15-4fabcbe2b58a`).
+
+## Records of removed scripts
+
+Two scripts that verified the analysis have been removed. Their last recorded
+runs are kept here.
+
+- `expression-binding/check.ps1` ran assertions derived from UBE source:
+  `rtk proxy powershell -NoProfile -File bootstrap/tests/expression-binding/check.ps1 -BootstrapExe <host>`.
+  The 2026-11-13 run passed 70 cases and 26,561 assertions at O0/O2, including its
+  mutation control. Evidence: `ube expression binding
+  792736cc-6fcf-44ac-9ec9-901f089729d9`.
+- `check-host.ps1` in this folder, with `HostProbe.bas`, ran the bootstrap
+  analyzer against the fixture that gate kept
+  (`-FixtureProject <artifacts>/escapes.UBE`). It checked the expected heap
+  declarations, each owner kind, an unchanged result after a bounded
+  rejection and a successful second try. Its last run passed with evidence
+  `ube host escapes 0d0f0ffb-8482-43d6-ab5c-b0fbed26ed96`.
+
+Starting real threads from source is tested by `runtime/tests/callnew/check.ps1`.

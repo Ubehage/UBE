@@ -1,199 +1,293 @@
-# Bootstrap semantic contract
+# Semantic checking in the bootstrap
 
-This is the implemented boundary for the approved name-resolution and scalar
-type-checking step. The normative language specification and conversion table
-remain authoritative. Native lowering consumes these bindings under
-[the lowering contract](LOWERING.md), with its own execution gate.
+This document describes `bootstrap/src/SourceSemantics.bas`, the part of the
+VB6 bootstrap that resolves names and checks types. Its entry point is
+`BindProject`. The list of source forms the bootstrap accepts is in
+[`../lang-doc/bootstrap-profile.md`](../lang-doc/bootstrap-profile.md). The
+language itself is defined in
+[`../lang-doc/UBE-language.md`](../lang-doc/UBE-language.md).
 
-The UBE-written frontend now implements declaration and expression/constant
-facts under [its separate contract](EXPRESSION-BINDING.md), with distinct
-[primitive and finite layout checks](SEMANTIC-STORAGE.md). Lowering from those
-new facts is still pending; this document's complete host binding format must
-not be confused with that output.
+The UBE-written compiler has its own modules for the same work. They are
+described in [DECLARATION-BINDING.md](DECLARATION-BINDING.md),
+[EXPRESSION-BINDING.md](EXPRESSION-BINDING.md) and
+[SEMANTIC-STORAGE.md](SEMANTIC-STORAGE.md). The record formats in this document
+belong to the bootstrap only.
 
-The bounded [aggregate extension](AGGREGATES.md) adds nominal finite Type
-records and rank-one scalar/record arrays. The [dynamic-storage extension](DYNAMIC-STORAGE.md)
-adds dynamic owners, resizing and general independent
-array copies. Bindings retain type identity, field offsets, element strides and
-rank. Symbols retain fixed declaration bounds; node bounds are current proofs
-only. ArrayBoundsMayChange conservatively invalidates them for mutating primitive
-declarations and whole-array replacement. ByRef arrays retain unknown caller
-bounds. Stable known-invalid indexing is rejected statically. Record equality
-and independent record/array copies are admitted; array copies may have different
-or unknown bounds. Other aggregate paths listed there receive explicit diagnostics.
+## Input, output and ownership
 
-## Binding and ownership
+`BindProject` reads the parsed project (the syntax tree of all modules, in
+manifest order) and fills a `BoundProject` that the caller owns:
 
-The semantic pass consumes the retained ordered project syntax tree and produces
-caller-owned symbols and per-node bindings. A binding records the declaration
-identity and resulting type, rather than relying on a name string during later
-lowering. Source nodes and their diagnostic spans remain available. A failed
-pass does not publish a successful partial result.
+- **Symbols.** One record for each declaration. A symbol has a one-based number.
+- **Bindings.** One record for each syntax node. A binding holds the number of
+  the declaration the node refers to and the type of its value. Later steps use
+  these numbers and never look a name up again.
 
-Lookup uses the language's local/parameter region, Function-result assignment
-context, current module, then accessible package members. Ambiguity at the
-selected level is an error; a wrong signature does not cause a second lookup.
-Module and package qualification select actual declarations and enforce access.
-Labels occupy a separate procedure-local region. GoTo and On Error targets must
-resolve there; this step introduces no additional prohibition on jumping into
-an If branch. Duplicate declarations follow the normative case-insensitive
-regions, not a single project-wide name table.
+Syntax nodes and their source positions stay available. When the check fails,
+the output is cleared: no symbols, no bindings, no entry. A failed check never
+leaves a partial result. [LOWERING.md](LOWERING.md) describes how native code
+is produced from the bindings.
 
-If a three-part qualifier's root simultaneously names the current package and
-a module, namespace precedence is not yet defined by the full contract. This
-case receives E_UNSUPPORTED. Ordinary two-part module qualification remains
-available; failed member selection never retries a different namespace.
+## Name lookup
 
-Executable projects require exactly one module-level Main, with no parameters,
-declared as Sub or Function returning Long. Library projects have no startup
-entry selection; a normally declared procedure named Main does not acquire an
-entry role merely from its name.
+A plain name is looked up in this order. The first place that has the name
+decides.
 
-## Official error-support declarations
+1. The parameters and local declarations of the procedure.
+2. The result of the Function, only when the name is the target of an
+   assignment.
+3. The declarations of the current module.
+4. The `Public` and `Friend` declarations of all modules. Two matches give
+   `E_AMBIGUOUS`.
+5. The module names.
+6. The project name.
+7. The `Err` support receiver (see below).
 
-The bootstrap supplies a compiler-owned, trusted declaration set for the
-already-approved scalar error surface. This is an explicit support interface,
-not a claim that the removed UBECore implementation has been restored or that
-project references are already implemented.
+Other rules:
 
-| Receiver/member | Admitted signature | Stable binding role |
+- When the chosen declaration is of the wrong kind or has the wrong signature,
+  the check fails. It does not look further.
+- `Module.Name` and `Project.Module.Name` select real declarations. A `Private`
+  member of another module gives `E_NAME`. A failed member selection is never
+  retried in another place.
+- `A.B.C` where `A` is both the project name and a module name gives
+  `E_UNSUPPORTED`. Two-part `Module.Name` still works in that project.
+- Labels are kept apart from other names, one set for each procedure. `GoTo`
+  and `On Error GoTo` must name a label of the same procedure, otherwise
+  `E_LABEL`. Jumping into an `If` branch is not rejected.
+- Duplicates are checked without regard to letter case, separately for module
+  names, for the declarations of one module, for the declarations of one
+  procedure, for the fields of one `Type` and for the labels of one procedure.
+  A duplicate gives `E_DUPLICATE`.
+
+## Program entry
+
+The rule for `Main` is in `../lang-doc/UBE-language.md`, section 3.9. In an
+executable project the bootstrap requires exactly one module-level `Main` with
+no parameters, a `Sub` or a `Function` returning `Long`; anything else gives
+`E_ENTRY`. A library project has no entry: a procedure named `Main` in it is an
+ordinary procedure.
+
+## `Err` support declarations
+
+The bootstrap adds these declarations itself. They are marked as trusted and
+each has a role name.
+
+| Name | Accepted form | Role |
 |---|---|---|
-| Err | Error-support receiver | `error.object` |
-| Err.Raise | Sub, one ByVal Number As Long | `error.raise` |
-| Err.Clear | Sub, no arguments | `error.clear` |
-| Err.Number | Long value read | `error.number` |
+| `Err` | the receiver | `error.object` |
+| `Err.Raise` | Sub with one `ByVal Number As Long` | `error.raise` |
+| `Err.Clear` | Sub without arguments | `error.clear` |
+| `Err.Number` | `Long` value, read only | `error.number` |
 
-These declarations enter symbol resolution with explicit trusted origin and
-role identities. An ordinary user declaration cannot acquire a role through
-its spelling, its file/module name or a matching signature. User locals,
-module/package members and a user module named Err take precedence over the
-fallback support receiver. Once a user receiver is selected, a missing member
-does not fall back to the support declaration. A user module's Raise procedure
-remains an ordinary call.
+- A declaration written in the source never gets one of these roles, whatever
+  its name, module name or signature.
+- A local, a module member, a package member or a module named `Err` in the
+  source is found before the support receiver. When such a user declaration is
+  chosen and has no member of the given name, the check fails; it does not fall
+  back to the support declaration. A `Raise` procedure in a user module is an
+  ordinary call.
+- Other members of `Err`, more arguments to `Raise` and writing to `Number` are
+  not accepted.
+- `Err.Raise` with a constant number is accepted in any procedure. It is not
+  reported as an error at build time.
 
-The pass validates the admitted signatures and retains their role bindings.
-Native lowering implements immediate procedure exit with failure for `error.raise`,
-record clearing for `error.clear`, and the current thread's error-number read
-for `error.number`. The existing record-only Error.Set primitive is not Raise.
-The semantic pass itself does not execute these operations.
+The semantic check only records the roles. What the generated code does for
+each role is in [LOWERING.md](LOWERING.md). The `Error.Set` intrinsic role only
+records an error number; it is not `Raise`.
 
-Only Number reads are admitted here; this does not settle full-language member
-write capabilities. Optional Raise parameters, other Err members and legal
-error-number value ranges remain pending. A literal Err.Raise call is legal
-syntax and binding in a reusable procedure, not an automatic constant-error
-diagnostic.
+## Scalar types, conversions and calls
 
-## Scalar values and calls
+Variables, parameters, fields and results may be `Boolean`, `Byte`, `Integer`,
+`Long` or `LongLong`, or a `Type` declared in the project. `String`, `Object`,
+`Variant`, `Date`, `Single`, `Double`, `Currency`, `Decimal`, `Any`, `IntPtr`
+and `UIntPtr` give `E_UNSUPPORTED`.
 
-Storage and declared signatures admit Boolean, Byte, Integer, Long and LongLong.
-Implicit assignment and ByVal/result conversions follow the normative matrix:
-False is 0, True is -1, and a numeric zero/nonzero becomes False/True. Conversion
-to Byte checks 0 through 255, so True cannot convert to Byte. Signed integer
-destinations enforce their 16-, 32- or 64-bit ranges. Direct ByRef
-requires exact-type writable storage. An extra grouping pair on an individual
-argument instead requests a converted temporary, with callee writes discarded.
-The call's argument-list delimiters alone do not request that temporary.
+Every declaration needs `As`. A type character (`%`, `&`, `^`, `!`, `#`, `@`,
+`$`) after a declared name or after a name in an expression is rejected.
 
-Integer addition/subtraction, unary signs/Not, comparisons and Boolean logical
-And/Or retain
-their typed operations. Byte arithmetic and unary signs promote to Integer;
-binary integral operations select the common Integer, Long or LongLong type.
-Integral And/Or are bitwise in that common integer type. Not complements the
-promoted integral width, or negates a Boolean. Its precedence is below
-comparisons and above And; And binds more tightly than Or.
-Mixed Boolean/integer operator domains remain explicitly unsupported rather
-than inferred from VB6 behavior; ordinary assignment conversions remain valid.
-Boolean comparisons currently admit equality and inequality; Boolean ordering
-and unary numeric operations remain deferred.
+Conversions on assignment, on a `ByVal` argument and on a result:
 
-Decimal integer literals follow destination-context/default Long-or-LongLong
-typing and authoritative explicit %, & and ^ suffixes. A numeric destination
-context flows through grouping, addition/subtraction, unary signs/Not and
-integral And/Or; it does
-not turn a comparison's numeric operands into Boolean values. A literal which
-outgrows its context widens before the expression's final conversion.
-`2147483648 + -1` can yield a valid Long destination, while
-`2147483647 + 1` overflows when Long arithmetic is selected. A LongLong
-destination instead supplies LongLong context to those unsuffixed literals.
-Constant folding must
-check every selected operation and final conversion, retain source locations,
-and never use floating-point approximation for integer values.
+- `False` is 0 and `True` is -1. A number becomes `False` when it is 0 and
+  `True` otherwise.
+- A value converted to `Byte` must be 0 to 255, so `True` cannot be converted
+  to `Byte`. `Integer`, `Long` and `LongLong` check their 16-, 32- and 64-bit
+  ranges.
 
-The same three suffixes are accepted on declarations and references. They are
-not part of name identity and must agree with the selected declaration's type.
-They do not request conversion of an ordinary function's return value; Adaptive
-functions remain outside this profile. Byte and Boolean declarations require As.
+Arguments:
 
-Required constants may depend only on earlier visible constants, with no
-variable reads, calls or dependency cycles. Literal-only arithmetic in normal
-initializers/assignments receives the same checked folding. Runtime-dependent
-expressions retain their types and conversions for lowering.
+| Argument | Treatment |
+|---|---|
+| to a `ByVal` parameter | converted value |
+| to a `ByRef` parameter, written plainly | must be writable storage of exactly the declared type; the procedure works on the caller's storage |
+| to a `ByRef` parameter, written in its own extra pair of parentheses | a converted temporary; what the procedure writes is discarded |
 
-The current boundary admits earlier constants in the same module or procedure
-and visible containing-module constants. The full specification does not yet
-define a cross-module declaration order for required constant dependencies.
-Cross-module Const-to-Const dependencies therefore receive E_UNSUPPORTED;
-manifest order is not invented as a constant-evaluation rule. Ordinary
-expressions may read accessible constants from another module once those
-constants have been checked, including modules later in the manifest.
+The parentheses of the argument list itself do not ask for a temporary.
 
-Hexadecimal/octal bit-pattern interpretation and noninteger operator domains
-remain deferred by the normative specification. Their recognized syntax is
-explicitly rejected by this semantic boundary. No host VB6 conversion silently
-decides those language rules.
+Operators:
 
-## Verification boundary
+- `+`, `-`, `*`, `\`, `Mod`, unary `+` and `-`, `Not`, the six comparisons,
+  `And` and `Or`.
+- A `Byte` operand of arithmetic or of a unary sign is widened to `Integer`.
+  A binary operation on whole numbers works in the widest type of its two
+  operands: `Integer`, `Long` or `LongLong`.
+- `And` and `Or` on whole numbers work on the bits in that common type. `Not`
+  on a whole number inverts its bits; on a `Boolean` it gives the other value.
+- An operator with one `Boolean` operand and one whole-number operand gives
+  `E_UNSUPPORTED`. Assignment between the two is still converted as above.
+- Two `Boolean` operands accept only `And`, `Or`, `=` and `<>`. A unary sign on
+  a `Boolean` gives `E_UNSUPPORTED`.
 
-The semantic gate must assert resolved declaration identities, result and
-conversion types, ByRef argument treatment, constants and trusted roles as
-well as success/failure. Negative cases require source locations and controlled
-diagnostics. Existing parser and loader gates must continue passing on the same
-binary. Bounds and exact commands/results are recorded in the compiler handoff
-before any completion claim.
+Number literals:
 
-The implementation bounds retained symbols at 16,384 and semantic expression
-recursion at 128 levels. The latter is independent of syntactic nesting: a long
-left-associative expression can have a deep tree without nested parentheses.
-Hash-table candidate inspection has a separate four-million-step work budget.
-These resource limits do not change the full language's semantics.
+- Only decimal whole numbers are accepted. `&H` and `&O` literals are scanned
+  but give `E_UNSUPPORTED` here. The value is never taken from a VB6
+  conversion.
+- The suffix `%` makes the literal an `Integer`, `&` a `Long` and `&&` a
+  `LongLong`.
+- A literal without a suffix takes the type of the place its value goes to, or
+  `Long` when there is none. When the value does not fit, the next wider type
+  is taken, up to `LongLong`.
+- The type of the destination is passed down through parentheses, `+`, `-`,
+  `*`, `\`, `Mod`, unary signs, `Not`, `And` and `Or`. It is not passed into
+  the operands of a comparison.
+- `2147483648 + -1` can be stored in a `Long`. `2147483647 + 1` overflows when
+  the addition is done as `Long`. With a `LongLong` destination both literals
+  are `LongLong`.
+- A minus sign directly before a literal is part of the literal, so
+  -9223372036854775808 can be written.
 
-On 2026-11-10 the semantic gate passed all 76 cases with VB6 6.00.9782. The
-same executable passed 37 parser cases and 54 loading cases. Symbol/depth limits
-are exercised by the gate; the lookup-work guard is defensive and its exact
-threshold is not separately qualified. Commands and artifact paths are in
-`../compiler/Progress.md`.
+Constant values are worked out exactly, with VB6 `Decimal` values and never
+with floating point. Every operation and the final conversion are checked. An
+overflow, a division by zero or a value outside the range gives `E_CONSTANT`
+at the position of the expression.
 
-## Explicit primitive declarations
+## Constants
 
-Intrinsic declarations retain a Boolean syntax marker and a `primitive` child
-containing the attribute target and decoded role. Binding requires exactly one
-matching attribute and the complete declared signature for Array.Length,
-Memory.CopyBytes, Array.TryResize or Array.TryCopy. The latter two belong to the
-dynamic-storage extension. TryResize requires a rank-one ByRef
-array, ByVal Long count and ByVal Boolean preserve flag, returning Boolean.
-TryCopy requires two rank-one ByRef arrays of the same resolved element type,
-including nominal record identity, returning Boolean. Only then is the canonical role published in the symbol's
-existing BindingId field. Ordinary names, including user functions named like
-the library declarations, carry no primitive authority. Unknown roles and
-unsupported declarations fail explicitly. See COUNTED-BUFFERS.md and
-[DYNAMIC-STORAGE.md](DYNAMIC-STORAGE.md). Source origin and existing dump formats
-remain unchanged; the project effect fact is not a new inspection field.
+- The value of a `Const` may use only constants declared earlier in the same
+  module or procedure. It may not read a variable, call a procedure or depend
+  on itself.
+- A `Const` that uses a constant of another module gives `E_UNSUPPORTED`. The
+  order of the modules in the manifest is not used as a rule.
+- An ordinary expression may read any accessible constant, also one from a
+  module later in the manifest.
+- Arithmetic on literals in an initializer or an assignment is worked out and
+  checked in the same way. Expressions that depend on run-time values keep
+  their types and conversions for lowering.
 
-## Bound inspection records
+## Records and arrays
 
-`--analyze` publishes the ordered project/module summary and ANALYZE OK only
-after the complete project passes. `--dump-bound` additionally prints ENTRY
-(the selected symbol, or zero for a library), SYMBOL declaration records and
-BOUND node records. The test runner asserts these development records;
-they are not a library serialization format or ABI.
+[AGGREGATES.md](AGGREGATES.md) describes `Type` records and one-dimensional
+arrays. [DYNAMIC-STORAGE.md](DYNAMIC-STORAGE.md) describes dynamic arrays,
+resizing and array copies. For them the bindings keep the type identity, field
+offsets, element sizes and rank.
 
-Aggregate metadata extends SYMBOL records from 14 to 24 fields and BOUND
-records from eight to 16 fields, preserving the original prefixes. The exact
-appended field order is in AGGREGATES.md.
+- A symbol keeps the fixed bounds of its declaration. A binding has bounds only
+  while they are known to hold.
+- The project flag `ArrayBoundsMayChange` is set by a valid intrinsic
+  declaration with role `Array.TryResize`, `Array.TryCopy` or `Array.Move`, by
+  an array declared with an initial value and by an assignment to a whole
+  array. When it is set, no array binding has bounds.
+- A `ByRef` array parameter has the unknown bounds of the caller's array.
+- A constant index outside known bounds is rejected with `E_CONSTANT`.
+- Two records of the same `Type` may be compared with `=` and `<>`. Records
+  and arrays may be copied; the arrays may have different or unknown bounds.
 
-Expression constants describe the value before a surrounding conversion.
-Declaration/assignment constants describe the converted destination value.
-Each argument retains its formal destination type and value/alias/temp mode.
-A directly signed integer literal is represented by its unary node's exact
-constant; the magnitude token does not advertise a standalone positive value
-that would exceed its selected signed type. All source syntax remains retained.
+## Intrinsic declarations
+
+An `Intrinsic` procedure is declared without a body and bound to an operation
+the bootstrap supplies (`../lang-doc/UBE-language.md`, section 3.3). The parser
+keeps a flag on the declaration and a `primitive` child node with the name the
+attribute is written for and the role text.
+
+The check requires all of these, otherwise the build fails:
+
+- exactly one `UBE_Primitive` attribute, written for the declaration itself;
+- no statements in the body;
+- a role the bootstrap knows (letter case does not matter), otherwise
+  `E_UNSUPPORTED`;
+- a Function with exactly the result type and parameters of that role;
+- in an executable project, a name other than `Main`.
+
+A procedure that is not `Intrinsic` must not have the attribute. Only after
+these checks is the role stored in the `BindingId` field of the symbol. A
+procedure gets no role from its name, also when it is named like a library
+procedure.
+
+Roles the bootstrap knows:
+
+| Group | Roles |
+|---|---|
+| Arrays and memory | `Array.Length`, `Array.TryResize`, `Array.TryCopy`, `Array.Move`, `Memory.CopyBytes` |
+| Files | `File.TryOpen`, `File.TryCreateNew`, `File.TryRead`, `File.TryWrite`, `File.TryClose`, `File.TryFlush`, `File.TryFinalPath`, `File.TryOpenDirectory`, `File.TryIdentity`, `File.TryLength`, `File.TryExchangeNumber`, `File.TryExchangeNumberState`, `File.TryMove`, `File.TryOpenForWriting`, `File.TryDelete`, `File.TryReplace` |
+| Directories and paths | `Directory.TryCreate`, `Directory.TryRemove`, `Path.TryFullPath`, `Path.TryCompareOrdinal`, `Path.TryKind` |
+| Leases | `Lease.TryAcquire`, `Lease.TryClose` |
+| Processes | `Process.TryStart`, `Process.TryWait`, `Process.TryTerminate`, `Process.TryClose` |
+| System | `System.TryReadCommandLine`, `System.TryWriteStandard`, `System.TryExecutablePath`, `System.TryMonotonicMilliseconds`, `System.TryLocaleSign` |
+| Threads | `Thread.CurrentId`, `Thread.Wait`, `Thread.RequestStop`, `Thread.IsAlive`, `Thread.StopRequested`, `Thread.Yield` |
+| Errors | `Error.Set` |
+
+Signatures the check requires for the array roles:
+
+| Role | Result | Parameters |
+|---|---|---|
+| `Array.Length` | `Long` | one `ByRef` array |
+| `Memory.CopyBytes` | `Boolean` | `ByRef Byte()`, `ByVal Long`, `ByRef Byte()`, `ByVal Long`, `ByVal Long` |
+| `Array.TryResize` | `Boolean` | a `ByRef` array, a `ByVal Long` count, a `ByVal Boolean` preserve flag |
+| `Array.TryCopy`, `Array.Move` | `Boolean` | two `ByRef` arrays with the same element type; for records, the same `Type` |
+
+An array parameter of an intrinsic must be one-dimensional and written without
+bounds. `Thread.CurrentId` returns `LongLong`; the other thread roles return
+`Boolean`. All other roles return `Boolean`. Their parameter lists are in
+`HostPrimitiveSignature` in the source. See also
+[COUNTED-BUFFERS.md](COUNTED-BUFFERS.md) and
+[DYNAMIC-STORAGE.md](DYNAMIC-STORAGE.md).
+
+## Limits
+
+| Limit | Value | Diagnostic |
+|---|---:|---|
+| Symbols in one project | 16,384 | `E_LIMIT` |
+| Depth of expression checking | 128 | `E_LIMIT` |
+| Steps spent searching the symbol table | 4,000,000 | `E_LIMIT` |
+| Elements of a fixed array | 1,048,576 | `E_LIMIT` |
+| Cells in one record | 128 | `E_LIMIT` |
+| Depth of records inside records | 64 | `E_LIMIT` |
+
+The depth of expression checking is counted apart from the nesting depth of
+the parser. A long chain such as `a + b + c + ...` makes a deep tree without
+any parentheses. The limit on search steps guards against a symbol table with
+many names in one slot. The symbol and depth limits are tested by the gate;
+the limit on search steps is not tested at its exact value.
+
+## Inspection output
+
+`--analyze` prints the project and module summary and then `ANALYZE OK`, only
+when the whole project passed. `--dump-bound` also prints:
+
+- `ENTRY`: the number of the entry symbol, or 0 for a library;
+- one `SYMBOL` record for each declaration, with 24 fields;
+- one `BOUND` record for each syntax node, with 16 fields.
+
+The first 14 `SYMBOL` fields and the first 8 `BOUND` fields describe scalar
+facts. The fields after them describe records and arrays; their order is in
+[AGGREGATES.md](AGGREGATES.md). The records are for the tests of the bootstrap.
+They are not a file format for libraries and not a binary interface.
+
+What the constant fields hold:
+
+- The constant of an expression is its value before the conversion around it.
+- The constant of a declaration or an assignment is the converted value that
+  is stored.
+- Each argument records the type of its parameter and one of the modes
+  `value`, `alias` or `temp`.
+- For a literal with a minus sign directly before it, the constant is on the
+  node of the minus sign. The node of the digits has no constant, because the
+  digits alone may not fit the chosen type.
+- A variable with an initial value is never a constant when it is read later.
+
+## Verification
+
+The gate is `tests/source-semantics/check.ps1`. What it checks, how to run it
+and the recorded result are in
+[`tests/source-semantics/README.md`](tests/source-semantics/README.md).

@@ -1,57 +1,78 @@
-# Array ownership transfer
+# Moving an array without copying it: `Array.Move`
 
-Status: implemented supporting primitive for managed-text binding publication;
-native/concurrent and bootstrap/actual-UBE source checks pass at O0/O2, including
-source-depth boundaries and binder preparation recovery (evidence in
-`../runtime/tests/array-move/README.md`). This does not change ordinary
-array assignment, which continues to make an independent value copy.
+`Array.Move` gives the elements of one array variable to another without
+copying them. The source variable is left empty. Ordinary array assignment is
+not changed by this: it still makes an independent copy.
 
-`Array.Move` is an identity-bound intrinsic role with a Boolean result and two
-ByRef rank-one arrays of the same exact element type. Typed library declarations
-may select different admitted element types; nominal record identity must match.
-The destination is the first parameter, the source the second.
+Two terms:
 
-For distinct descriptors, a successful operation transfers the source bounds,
-payload and ownership into the destination and leaves the source empty. The
-source must be empty or have independently owned heap-backed storage. A nonempty
-source whose payload is inline storage is rejected before mutation: False is
-returned and Err records 5. This is a Boolean-status primitive, not a language
-failure. The destination may previously contain inline or owned storage.
-Self-move is a successful no-op, including for inline storage. Successful moves
-preserve the existing Err value.
+- An **array descriptor** is the small record (four cells) that holds the
+  bounds of an array and the address of its elements.
+- **Inline storage** is the storage of an array declared with a size. Its
+  elements are stored in place, so they cannot be given away. Other arrays
+  have **owned** storage on the heap.
 
-The primitive allocates nothing. It acquires the existing heap/descriptor locks
-in the runtime's documented order, acquires an identical stripe only once, and
-transfers the four-cell descriptors as one protected operation. Replacing an
-owned destination drops its old ownership reference; retained element aliases
-keep that old payload alive through their existing pins. Native freeing and
-collection are deferred to the existing reclamation path. The primitive does
-not perform a fallible allocation, a native free, collection, or source-procedure
-call-depth admission after descriptor commit begins.
+## Declaration
 
-The identity-bound native wrapper bypasses ordinary source-procedure entry
-depth accounting, as other direct primitive wrappers do. Argument preparation
-still obeys ordinary source rules. Invalid signatures do not bind this role.
+`Array.Move` is the role of an intrinsic procedure. In UBECore it is declared
+for `Byte` arrays:
 
-## Multiple-output publication
+```vb
+Public Intrinsic Function TryMoveBytes(ByRef Destination() As Byte, ByRef Source() As Byte) As Boolean
+Attribute TryMoveBytes.UBE_Primitive = "Array.Move"
+```
 
-Expression binding builds its fact array and immutable constant-text byte arena
-in private owned candidates. It completes all allocations, validation and
-diagnostic work before publication. It then moves both candidate arrays to the
-caller's outputs and publishes the completed counts. Each source candidate is
-known owned or empty and cannot be concurrently changed, so neither commit can
-fail. There is no fallible ordinary source helper call between the commits.
-Before commit, any failure leaves both prior output arrays untouched. This
-protocol does not claim an atomic transaction observable by unsynchronized
-readers; callers may consume completed facts only after successful return.
+- The destination is the first parameter, the source the second.
+- Both are `ByRef` arrays of one dimension with exactly the same element type.
+- Other declarations may bind the role for other element types. For a `Type`,
+  both arrays must be of the same named type.
+- A declaration with a wrong signature does not get the role.
 
-## Required qualification
+## Behavior
 
-Test owned-to-owned and owned-to-fixed-destination transfer, empty sources,
-nonzero/negative bounds, same-descriptor moves, retained old-destination aliases,
-and nonempty inline-source rejection without mutation. Verify exact nominal
-element matching, sticky Err, no allocation during transfer, no post-commit
-native-free failure, and operation at the source call-depth boundary. Inject
-every fallible preparation step in the two-output binding operation and check
-both previous arrays remain intact; follow with successful recovery. Run at
-O0/O2 through the bootstrap and actual UBE compiler, with balanced disposal.
+| Case | Result | Effect |
+|---|---|---|
+| Source and destination are different variables; the source is empty or has owned storage | `True` | The destination gets the bounds, the elements and the ownership of the source. The source becomes empty. |
+| Source and destination are the same variable | `True` | Nothing changes. This also holds for inline storage. |
+| The source is not empty and has inline storage | `False`, `Err` 5 | Nothing changes. |
+
+- The destination may hold inline or owned storage before the move.
+- Success leaves `Err` unchanged.
+- `False` does not make the calling statement fail.
+
+## Guarantees
+
+- The operation allocates nothing.
+- It takes the heap and descriptor locks in the order the runtime uses
+  everywhere, takes a lock only once when both arrays share it, and moves the
+  descriptors as one protected step.
+- When the destination had owned storage, its old ownership is dropped. A
+  reference to one of its old elements (an element passed `ByRef`) keeps that
+  old storage alive.
+- Freeing memory and collection are left to the runtime's normal reclaiming.
+  Once the move of the descriptors has begun, the operation does nothing that
+  can fail: no allocation, no freeing, no collection, and no check of the
+  call depth of source procedures.
+- The intrinsic wrapper does not count as a source procedure call for the
+  call-depth limit, like other direct intrinsic wrappers. Working out the
+  arguments follows the ordinary rules.
+
+## Use: publishing two results together
+
+The compiler's expression binding uses `Array.Move` to hand over two arrays
+at once: its facts and the bytes of its constant texts.
+
+1. It builds both arrays in private variables. All allocation, checking and
+   diagnostic work is finished first.
+2. It then moves both arrays to the caller's outputs and stores the counts.
+
+Each private array is owned or empty and no other thread can change it, so
+neither move can fail. No call that can fail lies between the two moves. A
+failure before step 2 leaves both output arrays as they were.
+
+This is not an atomic step for a thread that reads without a lock. A caller
+may use the outputs only after the call returned successfully.
+
+## Records
+
+Tests and results: `../runtime/tests/array-move/README.md`.

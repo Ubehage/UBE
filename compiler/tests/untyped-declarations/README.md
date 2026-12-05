@@ -2,9 +2,7 @@
 
 A variable, an array, a parameter, a `Function` and a `Property Get` can be
 written without a type and are then a `Variant`, as in Visual Basic 6
-(`lang-doc/UBE-language.md`, section 2). Added on 2026-12-04 as the fourth
-part of the sixth step of the roadmap item "VB6 values". Before it such a
-declaration was refused (8/2/8).
+(`lang-doc/UBE-language.md`, section 2).
 
 ## What is accepted
 
@@ -32,13 +30,12 @@ End Sub
 - A constant without a type still takes the type of its value
   ([../type-characters/README.md](../type-characters/README.md)).
 
-Two rules about arguments came with it, because a parameter without a type
-is `ByRef`:
+A parameter without a type is `ByRef`. Two rules about arguments belong to
+this feature for that reason:
 
 - A value that is not a variable (a number, a text, a constant, the result
   of an expression or of a `Function`) reaches any `ByRef` parameter as a
-  copy, converted to the type of the parameter. It was refused unless it was
-  written in parentheses (0/10/12).
+  copy, converted to the type of the parameter. It needs no parentheses.
 - A variable of a declared type, written by its name, can be handed to a
   `ByRef` parameter that is a `Variant`. What the procedure gives the
   parameter is given to the variable.
@@ -68,10 +65,6 @@ difference below.
 | The variable of a `For Each` when the loop has run to its end | Holds nothing. |
 | The same, when the loop was left with `Exit For` or `GoTo` | Holds the element. |
 
-The last two were found with this test: the variable kept the last element
-after a loop that ran to its end. `NativeControl.EmitEachFinished` corrects
-it.
-
 ## Different from VB6
 
 - `For Each` over an array without elements runs no times and leaves its
@@ -98,8 +91,8 @@ it.
 - `DefInt`, `DefLng` and the other statements that give a letter a type are
   refused (8/3/37).
 - A field of a `Type` needs a type (8/2/8), as in VB6.
-- `Static`, `Optional` on a `Variant`, `IsMissing` and `ParamArray` do not
-  exist yet.
+- `Static` and `ParamArray` do not exist yet. `Optional` on a `Variant` and
+  `IsMissing` are in [../optional/README.md](../optional/README.md).
 
 ## How it is built
 
@@ -117,6 +110,8 @@ it.
   call, what the `Variant` holds (`ExpressionBinder.GivesBack` tells which
   arguments). The conversion needs one cell of the frame
   (`NativePlanning.ConvertsFromVariant`).
+- `NativeControl.EmitEachFinished` makes the variable of a `For Each` hold
+  nothing when the loop has run to its end.
 
 ## Test
 
@@ -125,8 +120,10 @@ powershell -NoProfile -File compiler/tests/untyped-declarations/check.ps1 -Compi
 ```
 
 It builds `Untyped.bas` with `Holder.cls`, unoptimized and optimized, and
-compares the 89 answers with VB6's, and requires five programs to be
-refused, each with the place of the message.
+compares the 89 answers with VB6's, and requires six programs to be
+refused, each with the place of the message. `-Show <number>` prints that
+many of the answers that differ. `-Clang <path>` names another `clang.exe`
+than `C:\Program Files\LLVM\bin\clang.exe`.
 
 `vb6-probe.ps1` writes `vb6-results.txt` again. It is needed only when
 `Untyped.bas` or `Holder.cls` changes, and needs Visual Basic 6
@@ -134,7 +131,8 @@ refused, each with the place of the message.
 
 ## Record
 
-2026-12-04, Visual Basic 6.00.9782 and Clang 23.1.3.
+Part of the roadmap item "VB6 values". 2026-12-04, Visual Basic 6.00.9782
+and Clang 23.1.3.
 
 | Command | Result |
 |---|---|

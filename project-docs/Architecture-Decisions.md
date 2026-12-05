@@ -1,611 +1,467 @@
-# Architecture decisions and pending proposals
+# Architecture decisions
 
-Date: 2026-11-28. Status: **mixed; approval is recorded per subject below**.
+This file lists the architecture decisions that are in force. Each entry gives
+the decision, the reason, and where it is implemented.
 
-This register is the reviewable decision work requested by the owner while fixing
-the architecture audit. It belongs to the existing complete-language/product
-work in [Development-Plan.md](Development-Plan.md). It does not create a new
-compiler generation, subsystem or release requirement. No production change is
-authorized merely by a recommendation appearing here.
+The language itself is defined in
+[`../lang-doc/UBE-language.md`](../lang-doc/UBE-language.md). That document
+wins wherever this file disagrees with it.
 
-The owner has already selected VB6 arithmetic precedence and associativity.
-That decision is recorded in the normative language specification and both
-grammars; current parser implementation and qualification are separate work.
-The choices below preserve the existing checked-range, silent-error, explicit
-resource cleanup, precise tracing, native-process and dependency-minimal rules.
+"Register entry" below means an entry in
+[`spec-audit/decision-register.md`](spec-audit/decision-register.md). The
+register shows what evidence exists for each decision. Where the owner's own
+words are on record, they are quoted here.
 
-## Decision summary
-
-| Subject | Current direction | Decision status |
-|---|---|---|
-| Runtime primitive authority | Preserve low-level versatility and custom algorithms while enforcing language invariants at checked boundaries | Owner constraint approved; concrete role restrictions must be justified individually |
-| Concurrent output ownership | Refuse an overlapping request for the same physical output; hold ownership until cleanup | Owner approved; implementation and qualification pending |
-| Static initialization | Retry after failure; per-receiver instance storage; cancelled wait fails without cancelling the initializer | Owner decisions approved and synchronized; implementation/qualification pending |
-| Library compatibility/ownership | Source libraries compile into the consuming native program with one memory manager; package visibility remains | Owner source-integration direction approved; canonical compiled-bundle metadata still unfinished |
-| Currency/Decimal integer division | Round and checked-convert both operands to LongLong; return LongLong | Owner approved; normative synchronization and implementation tracked separately |
-| Runtime ownership | The native runtime becomes part of UBECore: per-platform code under the platform library folders, the rest portable | Owner approved 2026-11-30; not started |
-
-All five subjects now have owner direction, but supporting details marked pending
-below are not silently approved. Runtime design constraint
-approval is not verbatim approval of every proposed restriction. Each section
-distinguishes the approved choice, implementation recommendation, alternatives and
-acceptance cases. Approval of one subject is not approval of the others. Technical
-evidence for the original findings remains in the local Agent-ideas.md review
-dated 2026-11-28.
+| Decision | Built? |
+|---|---|
+| [Automatic standard-library discovery](#automatic-standard-library-discovery) | Partly |
+| [Runtime primitive authority](#runtime-primitive-authority) | Partly |
+| [Concurrent output ownership](#concurrent-output-ownership) | Partly |
+| [Source libraries are compiled into the program](#source-libraries-are-compiled-into-the-program) | For the standard library only |
+| [`Static` variables](#static-variables) | Not built |
+| [Integer division with `Currency` and `Decimal`](#integer-division-with-currency-and-decimal) | Not built |
+| [The `LongLong` literal suffix](#the-longlong-literal-suffix) | Built |
+| [Runtime ownership](#runtime-ownership) | Not started |
 
 ## Automatic standard-library discovery
 
-Owner requirement, 2026-11-28: the compiler needs the library location, not a
-per-project list of standard-library source files. It discovers needed functions
-and their dependencies automatically for ordinary projects.
+**Decision.** A project lists only its own source files. The compiler knows
+where the standard library is. It finds the library declarations that a program
+needs, and what those declarations depend on, by itself.
 
-The owner's later clarification permits Compiler.UBE's explicit standard-library
-Source entries for bootstrap compatibility. That compiler-project exception
-does not require ordinary users to maintain such lists. Standard-library names remain ordinary declarations;
-existing package visibility and ambiguity rules continue to apply. Discovery
-does not grant the separate validated runtime-support domain's authority.
-Target-specific modules must follow the compilation target, not the host.
+- `compiler/Compiler.UBE` is the one exception. It keeps explicit `Source`
+  entries for the standard library, so that the bootstrap can build it.
+- Standard-library names are ordinary declarations. The normal rules for
+  package visibility and for ambiguous names apply to them.
+- Discovery does not give a project the authority of the runtime-support
+  domain (see [Runtime primitive authority](#runtime-primitive-authority)).
+- Modules that are specific to one target follow the target of the compilation,
+  not the machine the compiler runs on.
+- The installed source manifest and the source files are the authority. After
+  editing a library source file, nothing else has to be updated. No stored
+  index is required. If a cache is added later, it must be optional, and the
+  compiler must rebuild it when it is missing, out of date or damaged.
+- Library code that a program does not use must not become part of the program
+  only because it exists in the library location.
 
-Acceptance must cover an ordinary project with no standard-library Source or
-Reference entry; qualified and unqualified library names under normal lookup;
-transitive calls and type dependencies; deterministic ambiguity and missing-library
-diagnostics; configured location isolation between concurrent requests; and direct
-compiler-project builds plus successive self-builds with the permitted explicit
-source inventory. The installed source manifest and source files are authoritative:
-editing library source requires no separate index update. The parsed declaration
-index supplies lookup; no persistent index is required. Any future cache must
-be optional and rebuildable when missing, stale or corrupt.
-Unused library code must not become a blanket native dependency merely because
-it exists at the configured location. Public documentation must distinguish this
-required design from the currently qualified implementation until these gates pass.
+**Reason.** A user should not have to keep a list of standard-library files in
+every project. Register entry B15 (2026-11-28).
+
+**Where.** `--stdlib <manifest>` selects a library catalog for one compilation
+request. The default is `library/UBECore.UBE` beside the running compiler; see
+[`../std-lib/README.md`](../std-lib/README.md). `compiler/src/ProjectLoader.bas`
+loads the library declarations. The gate is
+`compiler/tests/standard-library/check.ps1`.
+
+**Checked by the gate.** An ordinary project with no library `Source` entry;
+qualified and unqualified library names; a project declaration winning over a
+library one; private library members refused; an edited library source taking
+effect; the diagnostics for an ambiguous name, a wrong library name and a
+missing catalog; unused library code not emitted; library files protected from
+being overwritten as output. The recorded run is in `../compiler/RECORDS.md`,
+section "Finding the standard library automatically".
+
+**Not finished.** `../compiler/Roadmap.md` lists this item as in progress. Open,
+as `../compiler/RECORDS.md` names it:
+
+- requests through the compilation interface at the same time with different
+  catalogs;
+- nominal types and classes from the library;
+- `Friend` visibility;
+- a project that itself lists a source of the catalog. The two declarations
+  are in separate domains today; which identity they share is not decided.
 
 ## Runtime primitive authority
 
-### Owner direction — approved design constraint
+**Decision.** The owner, 2026-11-28: UBE should be "as low-level and versatile
+as possible, but avoid obvious security issues."
 
-On 2026-11-28 the owner requested UBE be "as low-level and versatile as possible,
-but avoid obvious security issues." The agreed interpretation preserves low-level
-byte-buffer operations, native interoperability and custom algorithms, while
-protecting language invariants: ordinary source must not publish invalid Strings
-or bypass live-object safety. No new unsafe source mode is introduced.
+How this is applied:
 
-This approves the outcome and design constraint, not a blanket prohibition of
-the currently exposed low-level roles. A concrete restriction must be justified
-by the invariant that cannot be enforced at its public boundary. Where checked
-construction/publication or other validated operations can retain a useful
-low-level API, prefer that to forcing callers through one high-level algorithm.
-Native interoperability retains its separately defined boundaries and obligations.
+- Low-level byte-buffer operations, calls to native code and custom algorithms
+  stay available to ordinary source.
+- Ordinary source must not be able to create an invalid `String` or to get
+  around the safety of live objects.
+- There is no "unsafe" source mode.
+- An `Intrinsic` role is restricted only when its safety rule cannot be checked
+  at its public boundary. A checked operation that keeps a useful low-level API
+  is preferred to forcing callers through one high-level algorithm.
 
-### Existing boundary and evidence
+The rules for intrinsic roles:
 
-The language permits Intrinsic declarations, but does not define a general
-unsafe-source mode. `compiler/src/PrimitiveRoles.bas` validates role metadata and
-signature. The actual UBE review probe showed project source constructing a
-String containing byte 255 through public TextPrimitives and publishing it at
-O0/O2. Typed Text algorithms correctly validate their own input; the issue is
-the authority of their lower-level construction surface.
+1. A role that ordinary project source may use must keep the managed-memory and
+   value rules for every argument it accepts. An invalid argument gives the
+   documented controlled result. The checked array and buffer operations stay
+   available.
+2. A role that trusts its caller is "support-only", unless a checked boundary
+   can enforce its rule. Such roles trust the caller to keep the collector
+   phase and root rules, or to publish only valid values. The roles to review
+   are at least: the `Managed.*` snapshot, mark, seal, reclaim and workspace
+   operations; the operations that build and publish `Text` candidates; and
+   the `Object` monitor operations that need a separately held precise root.
+   For each role, record the safety checks it enforces, or the exact reason why
+   ordinary access cannot be safe. A name prefix decides nothing.
+3. A support-only declaration needs the validated support provenance as well as
+   its complete signature. Provenance means that the source file is one of the
+   reviewed support files, checked by its exact identity. Renaming, copying,
+   requalifying or importing the declaration from an ordinary project does not
+   give this authority. Making a wrapper `Private` is not enough, because the
+   role could be declared again elsewhere.
+4. Text creation and collection stay callable through the ordinary checked UBE
+   APIs. A custom text algorithm may work on any bytes and then use a checked
+   boundary to make a valid `String`. The Unicode algorithms stay in UBE; they
+   are not moved into native code. If a UBECore wrapper that is packaged as
+   source needs a support-only role, a narrow validated operation is offered
+   through the support integration. The public `Text` API must not break.
+5. A maintainer of the compiler can rebuild the reviewed support files and
+   their identities. That is an explicit installation of compiler support. A
+   project's source or path never gives it.
 
-[../runtime/support-linkage.md](../runtime/support-linkage.md) already defines a
-private, compiler-selected support lookup domain with exact source identity
-checks. It is not available merely because a user supplies a particular module
-name, attribute, signature, or copy of a source file. That existing distinction
-can enforce authority without a new source keyword or package mechanism.
+This decision does not make `Declare` calls or assembly safe.
 
-### Concrete enforcement recommendation — subject to the approved constraint
+**Reason.** A review probe showed project source building a `String` that
+contained byte 255 through the public `TextPrimitives` module, and publishing
+it, at optimization levels 0 and 2.
 
-Classify intrinsic roles by the preconditions their implementation enforces:
+**Where.** `compiler/src/PrimitiveRoles.bas` checks role metadata, signatures
+and support provenance. [`../runtime/support-linkage.md`](../runtime/support-linkage.md)
+defines the private support lookup domain.
+`std-lib/src/portable/TextPublication.bas` is the checked publication boundary.
+The gate is `compiler/tests/primitive-authority/check.ps1`.
 
-- A role available to ordinary project source must preserve managed-memory and
-  value invariants for every admitted argument. Invalid arguments return their
-  documented controlled status/failure. Existing checked array/buffer operations
-  remain available; do not prohibit all Intrinsic declarations.
-- Roles relying on a trusted caller to maintain collector phase/root invariants
-  or to publish validated values require either an enforced checked boundary or
-  support-only authority. At minimum, audit Managed.*
-  snapshot/mark/seal/reclaim/workspace operations, Text candidate construction/
-  publication operations, and Object monitor operations requiring an independently
-  held precise root. For each actual role the final table must record the enforced
-  safety checks or the specific reason ordinary access cannot be safe. Do not infer
-  authority from a name prefix or prohibit safe construction merely because it is
-  low-level.
-- A support-only declaration requires the existing validated support provenance
-  in addition to its complete signature. Compiler-generated calls use their
-  already-validated role identities. Renaming, copying, requalifying or importing
-  a declaration from an ordinary project cannot acquire this authority.
-- Public operations such as text creation and collection remain callable through
-  ordinary checked UBE APIs. Custom text algorithms can still manipulate arbitrary
-  bytes and use a checked boundary to establish a valid String. If current
-  source-packaged UBECore wrappers need a
-  support-only role, expose a narrow validated operation through the existing
-  support integration before rejecting that packaging path. Do not break the
-  public Text API or move its Unicode algorithms into native code.
-- A supported compiler/toolchain maintainer can rebuild the reviewed support
-  closure and its identities. This is explicit installation of compiler support,
-  not silent privilege conferred by a consumer project's source or path.
+**Checked by the gate.** The public library builds and works; invalid bytes are
+not published and the destination keeps its value; a restricted role declared
+again with its exact signature, under another name, or in a copied support
+module is refused before any output is published; a changed installed support
+file is refused; user-written byte and text construction still works. What the
+gate checks is listed in `../compiler/tests/primitive-authority/README.md`. The
+recorded run (52 assertions) is in `../compiler/RECORDS.md`, section "Checked
+publication and collection under allocation pressure".
 
-This recommendation does not make hostile native Declare calls or arbitrary
-assembly safe. Their separate foreign/assembly contracts are unchanged. It also
-does not introduce an unrestricted unsafe mode for ordinary source.
+**Not finished.** The gate was made stronger after its recorded run, and that
+form has not been run (`../compiler/RECORDS.md`). The final integration gates
+are open. `../compiler/Roadmap.md` lists the runtime value and collector rules
+as paused work.
 
-**Alternative not selected:** retain a public low-level implementation surface with an explicit
-unsafe admission mechanism and documented obligations. That needs a separate
-language/diagnostic contract and would make a broader safety exception than the
-reviewed program currently declares. Making only the wrapper Private is not an
-alternative: role metadata can otherwise be redeclared.
-
-**Acceptance:** project-source copies and exact redeclarations cannot bypass the
-checks or authority of each restricted role; a support-only declaration receives
-a located diagnostic before output publication. Legitimate installed support
-builds and runs; safe roles still work in self-hosting; public Text APIs
-retain valid Unicode and failure/destination behavior; an altered support source
-identity is rejected; existing managed-text, object-monitor, self-host and
-concurrent-compilation gates pass. Include user-written byte/text construction
-algorithms exercising retained low-level operations and controlled rejection of
-invalid publication. Admission tests can establish the boundary
-without deliberately corrupting process memory.
-
-No further abstract safe-versus-unsafe question is pending. Concrete enforcement
-must be reviewed against this approved low-level-versatility constraint before
-implementation is claimed complete.
+These tests check that a restricted role is refused. They do not need to
+corrupt the memory of a process on purpose.
 
 ## Concurrent output ownership
 
-**Owner decision, 2026-11-28:** reject overlapping builds of the same output.
-The owner selected the first offered option. The behavior below is approved;
-production implementation and its acceptance gates remain pending.
+**Decision.** Two builds must not write the same output file at the same time.
+The second build is refused.
 
-### Existing boundary and evidence
+- A request takes exclusive ownership of its output destination before it does
+  any work that can later publish to it.
+- Another request for the same destination gets a distinct, controlled
+  "output conflict" result. The existing output file is kept.
+- Ownership is held until a successful commit, or until the cleanup of a failed
+  request is complete. A cancellation does not release ownership while workers
+  or the backend can still touch the candidate file. Every completed cleanup
+  path releases it.
+- The destination is identified by its physical identity: the real parent
+  directory plus the file name, compared by the rules of the target file
+  system, with the existing alias checks. For an output that already exists,
+  the file identity is checked too, so that another name for the same file
+  cannot get around the rule.
+- The reservation uses native resources that the process owns. It does not use
+  a timestamp file, a background service, a registry setting or a network
+  service. A process that ends abruptly must not leave a reservation behind.
+- The rule covers UBE build processes that cooperate. It cannot stop another
+  program from writing the file. The checks made immediately before
+  publication stay in place.
+- A refused request is not queued and not retried. An IDE that wants to build
+  the newest edit cancels the earlier build, waits for it to finish, and then
+  sends the new request.
 
-[../compiler/CONCURRENCY.md](../compiler/CONCURRENCY.md) requires a coordinator
-order or conflict refusal. OutputPublication currently guarantees atomic complete
-replacement and input alias protection. Its competing-publication test allows
-either completed artifact as the winner, without deciding which request should
-own that result. IDE document-version requirements do not themselves resolve
-ownership for standalone compiler callers.
+**Reason.** "Last finisher wins" lets an old build replace a newer one.
+Register entry B13 (2026-11-28).
 
-### Approved behavior
+**Where.** [`../compiler/CONCURRENCY.md`](../compiler/CONCURRENCY.md), section
+"Same-output ownership". Named leases:
+[`../std-lib/LEASE-CONTRACT.md`](../std-lib/LEASE-CONTRACT.md). Message for
+code 19: `compiler/src/CompilerMessages.bas`. Gates:
+`bootstrap/tests/output-publication/`.
 
-Acquire exclusive ownership of the resolved physical output destination before
-request work that can later publish to it. A concurrent request for that same
-destination returns a distinct controlled output-conflict result, preserving the
-existing artifact. Hold ownership through successful commit or failed-request
-cleanup; a cancellation does not release it while workers or the backend can
-still touch the candidate. Release on every completed cleanup path.
+**Not finished.** The gate with several requests at the same time has not been
+run on the finished whole. Cases to check:
 
-The key is the existing physical destination identity: normalized actual parent
-directory plus leaf, with the target filesystem's equality rules and existing
-alias checks. Existing outputs also require file-identity checks so alternate
-names cannot bypass the rule. Implement the reservation using the native target
-substrate and process-owned resources, not a timestamp file, persistent global
-daemon, registry setting or network service. Qualify same-process requests and
-separate compiler processes. Abrupt process exit must not strand a reservation.
+- hold a first request before its commit and send a second one for the same
+  path: conflict, and the earlier output is unchanged;
+- the same with normalized-path aliases, directory links and aliases of an
+  existing file;
+- reversed delays, to show that scheduling does not change who owns the output;
+- independent outputs, cancellation, backend failure, failed cleanup and retry,
+  process exit, and a new successful request after release.
 
-The rule applies to cooperating UBE build processes. It cannot prevent arbitrary
-external programs that ignore the protocol from writing the destination; retain
-the existing immediate-before-publication alias/validity rechecks. Do not silently
-claim universal filesystem transactions.
+That the published file is always complete is a separate check.
 
-An IDE that wants the newest edit must cancel/drain an earlier build, then submit
-the new request after ownership release. A failed overlapping request is not
-quietly queued or retried with potentially stale inputs.
+## Source libraries are compiled into the program
 
-**Alternatives:** serialize explicitly queued requests with a defined admission
-order, or make the newest submitted generation invalidate older publication.
-Either needs a documented source-snapshot/generation contract and cross-process
-scope. Last finisher wins is simpler but permits stale builds to replace current
-ones, so is not recommended.
+**Decision.** The owner, 2026-11-28: "Code from the standard-library (and other
+linked source libraries), will be considered a native part of the program. Not
+a seperate library."
 
-**Acceptance:** hold a first request before commit and submit a second for the
-same path; assert conflict and unchanged prior output. Repeat with normalized-path
-aliases, directory links and existing-file aliases supported by the target.
-Reverse delays to show scheduling cannot change ownership. Test independent
-outputs, cancellation, backend failure, failed cleanup/retry, process exit and a
-new successful request after release. Native artifact atomicity remains a
-separate assertion.
+- A source library that a project references is compiled into the native
+  program. It does not become a DLL.
+- The program has one memory manager for all of its source. Allocation, precise
+  roots and collection use the support of the program. A source package does
+  not build a collector of its own.
+- Package identity and visibility stay as compile-time boundaries. The module
+  state, initialization and cleanup of a package keep their own identities
+  inside the program.
+- Internal UBE calls keep the managed context that the program owns. A source
+  package never gets that context through a process-wide "current program"
+  variable. Separate root invocations may keep separate contexts.
+- Object identity, `ByRef` and by-value rules work across packages as inside
+  one package. Cycles of objects that cross a package boundary are collected.
+- A source package inside a program has no unload operation of its own.
+- If compiled code is cached later, the cache must not change these rules. A
+  consumer must check that cached code fits its support, and rebuild the code
+  when it does not.
+- Explicit native library outputs and calls to foreign libraries are separate
+  capabilities. [`../lang-doc/foreign-abi.md`](../lang-doc/foreign-abi.md)
+  describes that boundary.
 
-The reject-overlap choice supersedes the former unspecified-winner acceptance
-case. It does not mark the existing atomic-publication implementation as having
-already satisfied exclusive ownership.
+`../lang-doc/UBE-language.md` section 4 states the same for the standard
+library: there is no runtime DLL, and library code is compiled into the
+program.
 
-## Static initialization
+**Reason.** If each source library had its own heap, object identity, `ByRef`
+aliasing and the collection of cycles across packages would each need a bridge.
 
-**Owner decision, 2026-11-28:** failed initialization must be retried on a later
-use. The owner rejected the initial recommendation to preserve failure until
-restart. Allocation failure or a failing function/I/O operation used by an
-initializer are examples of recoverable causes. The owner subsequently selected
-per-object retained Static storage for instance members, and prompt controlled
-failure of a cancelled initialization waiter while the other thread's initializer
-continues. The former permanent-failure, noninterruptible-wait and program-global
-instance-storage recommendations are not the chosen behavior.
+**Where.** The standard library is compiled into every program today. Linking
+another source library through a project `Reference` has not been verified.
 
-### Existing boundary and evidence
+**Still to be checked.** Two source libraries exchange scalars, Unicode text,
+custom values, `ByRef` aliases and shared objects. Cycles across the package
+boundary are collected. The program needs no DLL for a source `Reference`.
+Package lookup and visibility are still enforced. Two separate root contexts
+stay isolated.
 
-The earlier language promised program-lifetime Static storage, initialized once
-on first reach and shared by recursion and threads. It also permitted failed declaration
-initializers to leave neutral storage and forbids hidden As New recreation.
-The 2026-11-28 decisions now close the ownership, retry and cancelled-wait behavior.
-Thread cancellation is a sticky cooperative request; ordinary
-waits return `False` on cancellation without changing Err. An implicit Static
-initializer has no corresponding status value to return.
+**Not defined yet: the foreign boundary.** Before anyone may claim a stable
+foreign ABI, these must be defined and tested:
 
-### Retry state machine supporting the approved policy
-
-The contract uses one current attempt generation for each owning
-Static storage instance. Completion records distinguish existing waiters from a
-later independent use; a later successful retry cannot erase the failure owed to
-waiters on an earlier attempt.
-
-| State | Initialization-triggering use |
-|---|---|
-| Unstarted | One entrant owns a fresh attempt; candidate storage is neutral and precisely rooted |
-| Initializing(generation) | Other entrants join that attempt and await its outcome; no internal runtime lock is held while UBE initializer code executes |
-| Ready | All entrants use the fully published value; ordinary source assignments remain permitted |
-| Failed attempt, storage retryable | Existing participants each have their statement fail with that attempt's error; a later independent use can own a new generation |
-
-Successful initialization publishes the complete value and Ready with a
-happens-before edge to its waiters. Failure abandons unpublished candidate storage,
-performs compiler-owned cleanup and records that attempt's fresh failure separately
-from Err.Number. All participants in that attempt receive the same failure data on
-their own threads, including when the number is zero. They do not spin internally
-and retry on behalf of the failed use. The next independent initialization-triggering
-use starts another attempt. Completed external side effects are not rolled back;
-retry can repeat them, as the owner-selected policy requires.
-
-Only successful initialization makes Ready permanent. Explicitly assigning Nothing
-to a Ready object variable does not rerun its initializer. Neutral storage remaining
-after failure is not a usable initializer result and cannot be mistaken for a
-partially published success. Initialization first occurs when the declaration is
-reached; a later access requiring the still-uninitialized value is a new independent
-use. Default continuation skips the failed statement rather than retrying inside
-it. A subsequent statement may therefore initiate a new attempt. These rules are
-now normative in language-spec.md.
-
-Reentry by the thread owning an unfinished attempt must produce controlled failure,
-not expose partial state or wait for itself. An initializer that handles a nested
-failure and completes normally may still succeed. Waiting remains cancellable
-without revoking another thread's attempt. No additional promise to detect
-arbitrary cross-thread user dependency/lock cycles is introduced. Stable numeric
-error allocation remains a prerequisite before the feature is admitted.
-
-### Instance ownership evidence and approved wait behavior
-
-A native VB6 class oracle returned the exact sequence 1,2,1,1: two calls on object
-A reused its Static local; the first call on B started at one; destroying and
-recreating A also started at one. Evidence is
-`%TEMP%/ube vb6 static ownership 806c4edc-13c1-440b-87f9-f38c56d222ab`, containing
-source, project, CRLF build log and exact encoded exit 1211. Compilation/run
-deadlines were 30/10 seconds. The initial sandbox registry failure was followed
-by an automatically reviewed outside-sandbox run; native CRLF project/class files
-were required before the fixture compiled.
-
-The owner-approved VB6-aligned ownership is per object instance for Static
-locals in instance members, shared by all calls/threads using that instance, and
-per program/module instance for standard-module Static locals. This contradicts
-the earlier proposal to share one instance-method Static across every object;
-that proposal is withdrawn. The normative program-lifetime wording has been
-reconciled explicitly following the owner's answer, including managed-memory roots.
-
-Implicit initialization waiting has no status result like ThreadWait's `False`-on-stop
-result. The owner chose that the waiting statement fails with a thread-local
-initialization-wait-cancelled error when a blocked waiter receives a stop request. The initializer and other
-waiters continue. The cancelled wait releases its participation/retention and
-follows ordinary failed-statement/handler continuation without forced thread
-termination. The stop flag stays set. Cancellation and completion claim one ordered
-wait transition; only the winning outcome is delivered. An already-set stop flag
-rejects admission to a blocking initialization wait; it does not invalidate an
-already Ready value. This specific exception is now reflected in threading.md;
-ordinary waits still return a successful `False` on cancellation.
-
-**Acceptance:** two first entrants share one attempt; after injected failure both
-observe its fresh failure and a later independent use retries exactly once. Hold
-an old waiter while a retry succeeds to prove generation-specific delivery. Check
-reentry, managed roots, complete publication, successful later values, repeated
-transient failures, Err.Number zero, stale Err on success and no reconstruction
-after explicit Nothing. Qualify per-instance ownership, prompt wait cancellation,
-initializer survival and cancellation/completion races. No such UBE runtime
-qualification has been performed by this decision-register work.
-
-## Library identities, metadata and ownership
-
-**Owner decision, 2026-11-28:** libraries in one UBE program share the memory
-manager. The owner further clarified: "Code from the standard-library (and other
-linked source libraries), will be considered a native part of the program. Not a
-seperate library." Source References therefore compile into the consuming native
-program, rather than becoming runtime DLL boundaries. Package identity/visibility
-are retained. Explicit foreign/native library outputs remain distinct. This does
-not claim that canonical compiled-bundle encoding or the foreign ABI is complete.
-
-### Existing boundary and evidence
-
-[../lang-doc/project-files.md](../lang-doc/project-files.md) already fixes .UBL
-outer framing, the three entries and exact LibraryReference version/hash fields.
-[../lang-doc/foreign-abi.md](../lang-doc/foreign-abi.md) already requires exact-width
-scalars, status plus output values, opaque managed handles, generation checks,
-external leases and orderly unload. The missing work is a concrete compatible
-encoding and a precise distinction between source incorporation and explicit
-foreign/native library boundaries.
-
-### Recommended behavior
-
-Keep the existing .UBL container and exact-version-plus-interface-hash reference.
-Do not add version ranges, implicit search paths or a package resolver. A bundle
-consumer selects an explicit target and checks language version, intrinsic ABI,
-external ABI and interface identity before exposing declarations or calling code.
-Different implementation builds may have the same public interface hash; artifact
-integrity remains a separate SHA-256. A public interface is not an artifact hash.
-
-Use one canonical public interface record with explicit versioned framing and
-typed fields. Include package and nominal type identity, direct dependency
-interface identities, visibility, signatures, parameter order/passing modes,
-optional defaults, constants, array rank, properties/events, selected conditional
-surface, ABI-relevant layout and ownership operations. Encode defaults by their
-typed semantic value, not source spelling. Recursive types refer to stable qualified
-identities rather than traversal-dependent numeric IDs. Exclude source paths,
-comments, formatting, diagnostic display spelling and ordinary procedure bodies.
-Export symbol byte spelling remains included where the native ABI is case-sensitive.
-
-Canonicalization uses the same versioned identifier-folding tables as source
-binding; it must not independently choose locale case conversion or silently add
-Unicode normalization. Sort unordered declaration records by canonical identity;
-retain semantically significant order inside signatures, fields and initialization
-dependencies. Canonical interface bytes, not a host object representation, are
-hashed. A manifest must identify the folding/table version, target/layout and
-encoding version. Golden byte vectors and a complete field schema must accompany
-normative promotion; approving this direction alone does not imply that schema
-is already complete or interoperable.
-
-A source-linked UBE dependency graph is compiled into one native program and
-shares its explicit program-owned managed context. Ordinary internal UBE calls
-retain that context; source packages never obtain it through a mutable
-process-global current-program slot.
-Independent root invocations may retain separate contexts, as they already do.
-Package module state, initialization and cleanup retain their own identities
-within the program. Allocation, precise roots and collection use that program's
-support, rather than each source package constructing an unrelated collector.
-There is no additional cross-DLL runtime-service ABI merely for a source Reference.
-
-This preserves ordinary UBE reference identity, ByRef/value rules and precise
-collection of cycles crossing package boundaries. It does not expose raw managed
-addresses to source code or foreign clients. If future compiled caches are linked,
-their support compatibility must be checked; consumers must rebuild incompatible
-cached code rather than hope that incidental layouts match. That cache encoding
-is still unfinished and is not inferred from the source-integration decision.
-
-The already specified foreign ABI applies when crossing into non-UBE code or an
-independent runtime/program context: scalars and values use their declared copy
-rules, and object references use explicit independent generation-checked leases.
-Raw collector identities, root slots and stack addresses never cross that
-boundary. A foreign root library invocation creates/joins its explicitly identified
-program context; its incorporated source dependencies are part of that program.
-No public foreign
-call relies on the hidden UBE calling convention.
-
-Explicit native library outputs retain their format and module lifecycle. Source
-packages inside a program do not gain a separate DLL unload operation merely
-because of their origin. Orderly native-library unload closes
-admission, drains calls, invalidates affected identities/leases under the existing
-contract, removes their roots and cannot leave callable code pointers in surviving
-objects. The concrete unloading gate must cover shared-context callbacks and
-finalizers before unload is claimed. The current staged self-build Source
-packaging is not evidence of source-reference linking or library unloading.
-
-**Alternative not selected:** isolate each source UBE library behind the foreign handle/copy ABI with
-its own heap. This simplifies support-version isolation, but ordinary cross-package
-reference identity, ByRef aliasing and cycle-safe tracing then need a bridge or
-distributed collection design. Requiring user code to break all such UBE object
-cycles manually would weaken the existing managed-language contract and is not a
-routine implementation alternative. It needs an explicit owner semantic change.
-
-**Acceptance:** two independent serializers produce identical canonical bytes;
-nonsemantic spelling changes preserve the interface hash while parameter/default/
-layout changes alter it. Wrong target, source/artifact pairing, table version,
-dependency identity and corrupt metadata reject before publication/loading.
-Two incorporated source libraries exchange scalars, Unicode text, custom values,
-ByRef aliases and shared objects; cycles crossing package boundaries remain
-collectible and source incorporation introduces no foreign wrapper. The produced
-program has no required DLL solely corresponding to a source Reference. Package
-lookup/visibility remains enforced. Two separate root contexts remain isolated.
-Incompatible future cache support rejects. Foreign clients exercise independent leases, stale/foreign
-handles, reentrant calls, failed calls, cancellation and orderly unload with
-per-thread Err preserved. Add genuine cross-language clients using generated
-declarations.
-
-Source incorporation with a shared memory manager is approved and synchronized
-into project-files.md, language-definition.md and Development-Plan.md. Completing
-and qualifying the compiled metadata schema and explicit native-library ABI/unload
-behavior remain obligations; isolated runtime libraries are not the selected
-behavior for source References.
-
-### Exact remaining compatibility completion boundary
-
-Source integration is settled; binary interoperability is not qualified by that
-decision. The following are required before a producer/consumer may claim a
-stable compiled-bundle or foreign ABI implementation:
-
-| Existing contract | Missing concrete deliverable | Acceptance evidence |
+| Subject | What is missing | Evidence needed |
 |---|---|---|
-| `.UBL` frozen outer framing and three named entries | Exact `Manifest` keys, line/value grammar, required fields, duplicate/unknown-field policy and version compatibility rules; currently only an “at least” field list exists | Independently authored valid/invalid byte fixtures, including duplicate fields, truncated values and unsupported versions |
-| Canonical public declaration record | Complete byte schema, record tags, bounded lengths/counts, identifier-folding version, semantic default/value encodings, nominal/dependency identities, ordering and hash domain | Two independent encoders match golden bytes/hashes; semantic interface changes alter identity and nonsemantic spelling changes preserve it |
-| Target-specific `Artifact` | Explicit admitted artifact kind and consumption/linking rules, support compatibility and source/cache pairing; source integration does not itself select a DLL or cached-object format | Wrong-kind/target/support artifacts reject before symbols become visible; compatible artifacts reproduce the declared interface |
-| Foreign status plus result slots | Stable status integers, exact exported names/calling convention, diagnostic-copy signatures, output initialization/commit rules and failure mapping | A separately compiled C client verifies success, a new failure including one with Err.Number zero, stale handles and unchanged outputs on failure |
-| UTF-8 views and owned output values | Exact pointer/length and buffer-query signatures, capacity units, overlap rules, ownership/acquire/release operations and concurrent mutation obligations | Empty/embedded-NUL/Unicode text, undersized buffers, overflow lengths and independent leases exercise precise documented results |
-| Decimal/Date and typed/custom values | Versioned field encodings/layouts and accessor signatures, schema hashes and permitted direct-record offsets/alignment | Cross-language byte vectors, recursive managed values, copy independence and wrong-schema rejection |
-| Thread transition, callbacks and orderly unload | Concrete context admission, registration, callback retention/release and unload/drain state transitions, including reentry and calls racing shutdown | Bounded concurrent client tests prove rejection after closure, draining admitted calls and no callable removed code after successful shutdown |
+| Status and result slots | Stable status numbers; exact exported names and calling convention; signatures for copying a diagnostic; rules for initializing and committing outputs; how a failure is mapped | A separately compiled C client checks success, a new failure (also one with `Err.Number` zero), stale handles, and outputs unchanged on failure |
+| UTF-8 views and owned output values | Exact pointer, length and buffer-query signatures; capacity units; overlap rules; acquire and release operations; what the caller must do under concurrent change | Empty text, text with embedded NUL, Unicode text, buffers that are too small, lengths that overflow, independent leases |
+| `Decimal`, `Date` and typed or custom values | Versioned field encodings and layouts; accessor signatures; schema hashes; permitted direct record offsets and alignment | Byte vectors checked from another language, recursive managed values, independent copies, rejection of a wrong schema |
+| Thread transition, callbacks and orderly unload | Context admission and registration; how a callback is kept and released; the unload and drain states, including re-entry and calls that race with shutdown | Bounded tests with several clients: rejection after closure, admitted calls drained, no removed code callable after a successful shutdown |
 
-These are completion requirements, not newly accepted wire layouts or stable
-numeric assignments. Existing bounds, checked failure, ownership and package
-semantics constrain their eventual definitions. No additional package resolver,
-per-source-package heap or automatic runtime DLL boundary is authorized here.
-The benchmark corpus and compiler self-build gates do not satisfy these
-cross-language compatibility cases.
+The benchmark programs and the compiler's self-build gates do not cover these
+cases.
 
-## Currency and Decimal integer division
+## `Static` variables
 
-**Owner decision, 2026-11-28:** use the proposed LongLong conversion/result domain.
-The exact arithmetic behavior below is approved. Normative synchronization and
-implementation qualification are tracked by the language/compiler work.
+These are language rules. `../lang-doc/UBE-language.md` does not state them,
+and this section is their full record. Register entries B10, B11 and B12
+(2026-11-28); the owner's words are not on record. The rules were written for
+declarations with a value (`Static x As T = value`), which are not part of UBE
+(`UBE-language.md` section 6). They move to
+[`../lang-doc/language-details.md`](../lang-doc/language-details.md), which
+has a short note in its "Unsorted" part, when the owner has confirmed or
+dropped them. The compiler has no `Static` today.
 
-### Existing boundary and evidence
+**Who owns the storage.** A `Static` local in a member of a class belongs to
+one object. All calls, also recursive ones, and all threads that use that
+object share it. Different objects have different `Static` locals. Destroying
+an object and creating it again does not bring the old values back. A `Static`
+local in a procedure of a standard module belongs to the program for as long
+as it runs. `Static` on a whole procedure makes every ordinary local of that
+procedure a `Static` local; it does not change parameters, results or
+temporaries, and it does not make a member of a class shared between objects.
+This is what VB6 does. A VB6
+class test returned the sequence 1,2,1,1: two calls on object A used the same
+`Static` local, the first call on object B started at one, and after A was
+destroyed and created again it also started at one. Evidence:
+`%TEMP%/ube vb6 static ownership 806c4edc-13c1-440b-87f9-f38c56d222ab`, exit
+code 1211.
 
-The numeric contract specifies ties-to-even rounding before integer division and
-Mod. Single/Double operands explicitly select LongLong conversion and results.
-Currency/Decimal operands do not yet select an integer domain, even though Decimal
-can represent integers outside LongLong. Their current implementation remains
-unsupported. The owner's VB6 precedence choice does not itself change UBE's
-approved 64-bit types, rounding or fresh-failure rules.
+**A failed initialization is tried again.** A failure to allocate memory, or a
+failing function or I/O operation in the initializer, can succeed later.
 
-### Recommended behavior
+| State | What a use that needs the value does |
+|---|---|
+| Not started | One thread starts a new attempt. The candidate storage is neutral and precisely rooted. |
+| Initializing | Other threads join this attempt and wait for its result. The runtime holds no internal lock while UBE initializer code runs. |
+| Ready | Every thread uses the fully published value. Ordinary assignments are allowed. |
+| Attempt failed | The statement of every thread in that attempt fails with the error of that attempt. A later, separate use may start a new attempt. |
 
-For integer division or Mod, if either operand is Currency or Decimal, convert
-both operands to LongLong after ties-to-even rounding; the result is LongLong.
-Retain the same rule for existing Single/Double cases. Operands are evaluated once
-left to right, and conversion/range failure occurs before division. A divisor
-that rounds to zero reports division-by-zero failure. LongLong minimum divided
-by -1 overflows; its Mod -1 succeeds with zero. Constants obey the same rules at
-compile time; runtime failure does not overwrite an unfinished destination.
+- Success publishes the complete value, and the waiting threads see it.
+- Failure drops the unpublished candidate and does the compiler-owned cleanup.
+  The failure of the attempt is recorded separately from `Err.Number`. Every
+  thread in the attempt gets the same failure on its own thread, also when the
+  error number is zero. A later successful attempt does not remove the failure
+  that is owed to the waiters of an earlier attempt.
+- A failed use is not retried inside its own statement. The failed statement is
+  abandoned as usual. A later statement may start a new attempt.
+- Side effects that an attempt already completed are not undone. A retry can
+  repeat them.
+- Only a successful initialization makes the state Ready, and Ready is
+  permanent. Assigning `Nothing` to a Ready object variable does not run the
+  initializer again.
+- The neutral storage left after a failure is not a usable result.
+- Initialization happens when the declaration is reached. A read, a write or a
+  `ByRef` use that reaches the storage before it is initialized starts the
+  initialization first. A later access that needs a value that is still not
+  initialized is a new, separate use.
+- The storage that records an attempt, its result and its waiters is reserved
+  before the initializer starts and before a waiter is admitted. If that
+  storage cannot be had, the access fails in a controlled way; the initializer
+  is not started and no half-admitted wait exists.
+- The result of a failed attempt stays available until every thread in that
+  attempt has received it or has cancelled its wait. A new attempt may start
+  before that.
+- If the thread that owns an unfinished attempt reaches the same initialization
+  again, the result is a controlled "initialization reentry" error. It does
+  not wait for itself and does not see partial state.
+- The owning object and the managed values of the candidate stay precisely
+  rooted during initialization and waiting.
+- An initializer that handles an inner failure and completes normally has
+  succeeded.
+- Cycles of dependencies or locks between threads in user code are not
+  detected.
 
-Currency/Decimal ordinary addition, subtraction, multiplication and real division
-retain their existing type-family rules. No Currency scaling or Decimal storage
-representation changes. Mixed pointer operands still require their existing
-explicit conversions; this proposal does not grant a new pointer conversion.
+**A waiting thread that is asked to stop.** A thread that waits for another
+thread's initializer, and receives a stop request, has its statement fail with
+an "initialization wait cancelled" error on its own thread. The initializer and
+the other waiters continue. The cancelled thread stops taking part in the
+attempt and continues as after any failed statement; it is not ended by force.
+Its stop flag stays set. Cancellation and completion compete for one
+transition, and only the winner's result is delivered. A stop flag that is
+already set refuses entry to a blocking wait; it does not make a Ready value
+invalid. Ordinary waits are different: they return `False` on a stop request
+(`../lang-doc/UBE-language.md` section 3.2).
 
-**Alternative:** retain a Decimal integer result/domain when Decimal participates,
-using its 96-bit coefficient range, and separately choose Currency's integral
-domain. This avoids narrowing valid large Decimal values but introduces another
-integer-division domain and requires its own mixed-operand/result matrix.
+**Before this is built:** the error numbers must be chosen.
 
-**Acceptance:** inspect result types as well as values; test half-even ties,
-LongLong extrema before/after rounding, Decimal 10^20, negative dividends/divisors,
-rounded-zero divisors, mixed integer/fractional families, minimum Mod -1 and
-minimum division -1. Check compile-time/runtime agreement, error order, stale Err
-on success and destination preservation on failure.
+**Cases to check:** two first users share one attempt; after an injected
+failure both see that failure, and a later separate use retries exactly once;
+an old waiter held while a retry succeeds still gets the old failure; re-entry;
+managed roots; complete publication; later values after success; repeated
+failures; error number zero; an old `Err` after a success; no rebuilding after
+an explicit `Nothing`; ownership per object; prompt cancellation of a wait
+while the initializer survives; races between cancellation and completion.
 
-The LongLong choice is approved; preserving a wider Decimal integer domain for
-these operators is not the selected behavior.
+## Integer division with `Currency` and `Decimal`
 
-## Additional lexical question discovered during grammar repair
+This is a language rule. `../lang-doc/UBE-language.md` does not state it, and
+this section is its full record. Register entry B14 (2026-11-28); the owner's
+words are not on record. The compiler does not implement `Currency` or
+`Decimal` today.
 
-The suffix grammar correction exposed an existing unresolved overlap: `^`, `!`
-and `&` serve as type suffixes and operators. Examples requiring one lexical
-answer include `x^2`, `2^3`, `x!Field`, `x&y`, `x& + y`, and standalone `2^`.
-The current parser's greedy suffix consumption is implementation evidence, not an
-owner-approved disambiguation rule. The new VB6 arithmetic-order decision does
-not automatically decide the additional UBE LongLong suffix, which VB6 lacks.
+**Decision.** For `\` and `Mod`, when either operand is a `Single`, a
+`Double`, a `Currency` or a `Decimal`:
 
-Before changing this behavior, compare actual VB6 token grouping for its shared
-suffix/operator forms and enumerate the additional UBE-only collisions. Preserve
-the approved suffix meanings. Then propose the smallest adjacency/lookahead rule
-with exact accepted/rejected spellings; do not silently require spaces where VB6
-accepts an operator. This is recorded as an investigation dependency, not an
-additional settled recommendation or a request for the owner to debug the parser.
+- Each operand is rounded to the nearest whole number, with ties to the even
+  number. Then it is checked against the range of a signed 64-bit integer and
+  converted to `LongLong`. No narrower integer type and no floating type may
+  be used on the way, because that could change the conversion or its range.
+- The result is a `LongLong`. This rule comes before the ordinary choice of a
+  common numeric result type. It does not allow a combination of operand types
+  that is otherwise forbidden.
+- Operands are evaluated once, left to right, and the first failure ends the
+  statement. An operand that is not a finite number, or that is out of range,
+  fails before the division.
+- A divisor that rounds to zero is a division-by-zero error.
+- After the conversion, division cuts off toward zero, and a remainder that is
+  not zero has the sign of the dividend.
+- The smallest `LongLong` divided by -1 is an overflow. The smallest `LongLong`
+  `Mod` -1 is zero, and `Err` is left as it was.
+- A conversion or an operation on constants that is known to be invalid is an
+  error when the program is built. A failure that depends on run-time values
+  follows `UBE-language.md` section 3.4.
+- Addition, subtraction, multiplication and `/` with `Currency` and `Decimal`
+  are not changed. The scaling of `Currency` and the storage of `Decimal` are
+  not changed. No new conversion from or to pointers is added.
 
-Focused caret evidence, 2026-11-28: native VB6 passes `2^3 = 8`,
-`2^-2 = 0.25`, and `3^+2 = 9`. The qualified D00694FF UBE compiler rejects
-the first compact expression and builds the latter two with unequal results.
-The spaced `2 ^ 3 = 8` control passes. The UBE fixtures use the required UBE
-source header; earlier trials without that header were invalid and are not
-semantic evidence. Evidence directories under TEMP: `ube operator suffix review
-10e65c1f-8213-44b8-bf1e-3b7965172374` and `ube compact power differential
-09823e3d-1a61-42c1-9801-fa81484aa37f` (case1 through case7).
+**Reason.** One integer domain for these operators. The alternative was a
+separate, wider integer domain for `Decimal`, which would need its own table of
+mixed operands and results.
 
-Initial proposal, superseded by the owner's request for a distinct suffix:
-in an expression, interpret `^`
-as exponentiation when the following tokens can begin its right operand,
-regardless of intervening spaces. Thus `2^3`, `2^-2`, and `3^+2` retain VB6
-meaning. Preserve the LongLong suffix in declarations and in terminal literals
-such as `2^` or `(2^)`; write `(2^) + 3` when addition must follow an explicitly
-suffixed literal. This changes the meaning of `2^ + 3` to exponentiation and
-therefore needs an explicit choice against the existing adjacent-suffix rule.
-Acceptance must cover ordinary and conditional expressions, identifier and
-literal operands, declaration suffixes, terminal and parenthesized suffixes,
-and malformed right operands at O0/O2. It does not settle `&` or `!` collisions.
+**Cases to check:** result types as well as values; ties; the largest and
+smallest `LongLong` before and after rounding; `Decimal` 10^20; negative
+dividends and divisors; divisors that round to zero; mixed whole and fractional
+kinds; the smallest value `Mod` -1 and divided by -1; the same answers at build
+time and at run time; the order of errors; an old `Err` after a success; the
+destination unchanged after a failure.
 
-Final owner decision, 2026-11-28: use `&&` as the LongLong numeric-literal suffix,
-chosen for keyboard accessibility. Examples: `42&&`, `9223372036854775807&&`;
-based spellings such as `&H7FFFFFFFFFFFFFFF&&` retain their existing lexical
-admission without claiming newly implemented based-literal evaluation.
-The owner also disallowed identifier type suffixes in declarations and uses:
-write `Dim Count As LongLong`, not `Dim Count^` or `Dim Count&&`.
-Declarations use explicit `As datatype`; existing other numeric-literal suffixes
-remain unchanged. Remove `^` as a literal suffix and retain it solely as the
-exponentiation operator; do not retain a legacy suffix alias. Ordinary string
-contents are unchanged: `"&&"` contains two ampersands, as confirmed with the
-owner after distinguishing UI caption escaping. Migrate repository source,
-fixtures, seed, language definition, grammar and public manual together.
-Qualify decimal suffix ranges, based lexical forms, obsolete identifier suffix
-refusal, mandatory `As`, and compact signed powers against native VB6.
+## The `LongLong` literal suffix
+
+The rule is in `../lang-doc/UBE-language.md` section 3.3: a `LongLong` literal
+ends in `&&`, for example `42&&` and `9223372036854775807&&`.
+
+Details of the decision (register entry B8, 2026-11-28):
+
+- `&&` was chosen because it is easy to type on every keyboard.
+- `^` is only the exponentiation operator. It is not a literal suffix, and no
+  old suffix spelling is kept.
+- Inside a string nothing changes: `"&&"` is two ampersands.
+- A based spelling such as `&H7FFFFFFFFFFFFFFF&&` is accepted by the scanner as
+  before.
+
+**Reason.** `^` could not be both a suffix and an operator. VB6 reads `2^3` as
+8, `2^-2` as 0.25 and `3^+2` as 9; with `^` as a suffix UBE could not. Evidence
+folders under `%TEMP%`:
+`ube operator suffix review 10e65c1f-8213-44b8-bf1e-3b7965172374` and
+`ube compact power differential 09823e3d-1a61-42c1-9801-fa81484aa37f`.
+
+**Where.** The compiler's own source uses the suffix (for example
+`compiler/src/ConstantValues.bas`). The record of the change is in
+`../compiler/RECORDS.md`. The gate for the kinds of numbers is
+`compiler/tests/number-kinds/`.
 
 ## Runtime ownership
 
-### Owner decision — approved 2026-11-30
+**Decision.** The native runtime that every compiled program links is part of
+UBECore. It is not a separate component. The bootstrap and the compiler do not
+own it. Register entry B16 (2026-11-30).
 
-The native runtime that every compiled program links is part of UBECore. It is
-not a separate component and it is not owned by the bootstrap or the compiler.
-
-### Existing boundary and evidence
-
-Measured on 2026-11-30 in `compiler/llvm/windows-runtime.ll`:
-
-- The runtime is 6,534 lines of hand-written LLVM text: 237 routines and 48
-  imported Windows functions.
-- Its source is not UBE. The text is authored inside VB6 modules
-  (`runtime/bootstrap/*.bas` and the `Native*Runtime.bas` and `SourceEmitter.bas`
-  modules in `bootstrap/src/`), and `bootstrap/tools/runtime-text.ps1` copies it
-  into the `.ll` file.
-- It already has two layers. 48 routines named `ube.target.*` are thin wrappers
-  around operating-system calls (memory, files, paths, directories, processes,
-  threads). Of the other 189 routines, 180 reach the operating system only through
-  those wrappers. Nine call it directly and must be routed through the target
-  layer first: `ube.ide.session.check`, `ube.lease.acquire.pinned`,
-  `ube.managed.begin`, `ube.managed.enter`, `ube.monitor.yield`,
-  `ube.thread.drain`, `ube.thread.entry`, `ube.thread.registry.lock` and
-  `ube.thread.wait.core` (mostly `Sleep` and `GetTickCount64`).
-- None of it can be written as ordinary UBE today. `Declare`, `AddressOf`,
-  `IntPtr`/`UIntPtr` and `Asm` are specified but not implemented in the compiler.
-
-### Approved direction
-
-1. **Move ownership.** The runtime text becomes UBECore source: the
-   `ube.target.*` layer in the platform folder (`std-lib/src/win-lib/` for
-   Windows), the rest in the portable part. It is no longer authored inside VB6
-   modules. The bootstrap and the compiler read it from UBECore.
+1. **Move ownership.** The runtime text becomes UBECore source. The
+   `ube.target.*` layer goes in the platform folder (`std-lib/src/win-lib/` for
+   Windows). The rest goes in the portable part. The text is no longer written
+   inside VB6 modules. The bootstrap and the compiler read it from UBECore.
 2. **Rewrite in UBE over time.** Each runtime piece moves from LLVM text to
    ordinary UBE when the language can express it. A small part is expected to
-   stay below UBE permanently, such as program start-up and the first memory
+   stay below UBE for good, such as program start-up and the first memory
    allocation.
 
-### Order of work
+**Where.** Not started. The item is in `../compiler/Roadmap.md`, section
+"Complete language and product support".
 
-- Step 1 starts only after the test baseline is settled, so the move is checked
-  against passing gates: the emitted runtime text must stay byte-identical, and
-  the self-build comparison and conformance suite must pass.
-- For step 2, the operating-system wrappers for files, paths, directories and
-  processes need only `Declare` and buffer passing, so they are the first
-  candidates once `Declare` exists. Threads additionally need `AddressOf`.
-  Managed memory, arrays, text and variants need raw pointer access and come last.
+**The runtime as measured on 2026-11-30** (`compiler/llvm/windows-runtime.ll`):
 
-### Open details
+- 6,534 lines of hand-written LLVM text: 237 routines and 48 imported Windows
+  functions.
+- Its source is not UBE. The text is written inside VB6 modules
+  (`runtime/bootstrap/*.bas`, and the `Native*Runtime.bas` and
+  `SourceEmitter.bas` modules in `bootstrap/src/`).
+  `bootstrap/tools/runtime-text.ps1` copies it into the `.ll` file.
+- It already has two layers. 48 routines named `ube.target.*` are thin wrappers
+  around operating-system calls (memory, files, paths, directories, processes,
+  threads). Of the other 189 routines, 180 reach the operating system only
+  through those wrappers.
+- Nine routines call the operating system directly, mostly `Sleep` and
+  `GetTickCount64`. They must go through the target layer first:
+  `ube.ide.session.check`, `ube.lease.acquire.pinned`, `ube.managed.begin`,
+  `ube.managed.enter`, `ube.monitor.yield`, `ube.thread.drain`,
+  `ube.thread.entry`, `ube.thread.registry.lock` and `ube.thread.wait.core`.
+
+**Order of work.**
+
+- Step 1 starts only when the test gates pass, so that the move can be checked
+  against them. The emitted runtime text must stay byte-identical. The
+  self-build comparison and the conformance suite must pass.
+- For step 2, the wrappers for files, paths, directories and processes need
+  only `Declare` and buffer passing. They come first. Threads also need
+  `AddressOf`. Managed memory, arrays, text and variants need raw pointer
+  access and come last. `../compiler/Roadmap.md` says which of these language
+  features exist.
+
+**Open details.**
 
 - The file format and folder layout of the runtime text inside `std-lib/`.
 - Whether `runtime/tests/` moves to `std-lib/tests/` in the same change.
-- How the bootstrap reads the runtime text once it no longer compiles it in as
+- How the bootstrap reads the runtime text when it no longer compiles it in as
   VB6 modules.
-
-## Register reconciliation and verification status
-
-The old `lang-doc/deferred-questions.md` references point to a missing file. This
-register can replace that missing architectural decision destination once linked
-from language-spec.md, language-definition.md and closure-audit.md. Those link
-edits are coordinated separately with the language-definition owner; do not create
-two competing registers. Error-flow details already owned by
-[Error-Handling.md](Error-Handling.md) remain there. Adaptive decisions remain in
-[../lang-doc/adaptive-functions.md](../lang-doc/adaptive-functions.md).
-
-This document was checked against the surviving normative contracts and current
-implementation boundaries. Recording the owner decisions does not prove
-their implementation. No behavior described here has been implemented or executed
-by this decision-register work.
-Acceptance cases above are required future checks, not passing test claims. A
-complete metadata byte schema, new error-code assignments and the lexical
-disambiguation rule are explicitly unfinished. Resolving them is part of the
-existing goal, not permission to mark the architecture review's fixes complete.

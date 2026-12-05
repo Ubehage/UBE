@@ -1,113 +1,68 @@
-# Dependencies for the UBE-written compiler
+# What the UBE-written compiler needs from the bootstrap
 
-This is an incremental assessment under the development plan's **Extend
-bootstrap dependencies** item. The current compiler implementation is VB6;
-there is not yet a complete UBE-written compiler from which to derive a final
-self-hosting subset. Existing pipeline operations provide concrete evidence
-for the next extension, not proof that the complete dependency set is known.
+The bootstrap (the *seed*) is extended only as far as building the UBE-written
+compiler requires. This document lists what the compiler's source needs, why,
+and which document describes each need. It is not a list of everything the
+seed accepts; that list is
+[`../lang-doc/bootstrap-profile.md`](../lang-doc/bootstrap-profile.md).
 
-## Integer storage
+Each need was taken from what the compiler has to do, as the VB6 code of the
+seed already does it.
 
-| Existing operation | Required target capability |
+## The needs
+
+| Need | Why the compiler needs it | Described in | Gate |
+|---|---|---|---|
+| `Boolean`, `Byte`, `Integer`, `Long` and `LongLong` storage, parameters, results, constants and checked conversions | See the table below. | [`bootstrap-profile.md`](../lang-doc/bootstrap-profile.md) | [tests/integer-types](tests/integer-types/README.md) |
+| Fixed arrays of one dimension and `Type` records | Source bytes are kept in `Byte` arrays. Tokens and syntax nodes are records that hold a kind, an offset, a length and the indices of parent, child and sibling. They are stored in arrays. | [AGGREGATES.md](AGGREGATES.md) | Removed; see [RECORDS.md](RECORDS.md) |
+| The length of an array and a copy of a byte range that is safe when the ranges overlap | Counted reads and writes of files, and byte spans kept by the scanner. | [COUNTED-BUFFERS.md](COUNTED-BUFFERS.md) | Removed; see [RECORDS.md](RECORDS.md) |
+| Arrays that grow, and copies that replace the bounds of the target | Buffers for source text, tokens and nodes whose size is not known in advance. | [DYNAMIC-STORAGE.md](DYNAMIC-STORAGE.md) | [tests/dynamic-storage](tests/dynamic-storage/README.md) |
+| File input and output with explicit file tokens | Reading source files and writing output. | [FILE-IO.md](FILE-IO.md) | [tests/file-io](tests/file-io/README.md), [tests/source-storage](tests/source-storage/README.md) |
+| `Do` loops, subtraction, `Or` and `Not`, and strict UTF-8 checking with byte spans | The scanner. | [SOURCE-SCANNING.md](SOURCE-SCANNING.md) | [tests/source-scanning](tests/source-scanning/README.md) |
+| Records in flat arrays that hold one syntax tree for each module | The module parser. | [MODULE-PARSING.md](MODULE-PARSING.md) | Removed; see [RECORDS.md](RECORDS.md) |
+| Flat pools for a whole project, and a pass over the declarations and signatures of several modules | Declaration binding. | [DECLARATION-BINDING.md](DECLARATION-BINDING.md) | [tests/declaration-binding](tests/declaration-binding/README.md) |
+| A pass over expressions and references, and checked constants | Expression binding. | [EXPRESSION-BINDING.md](EXPRESSION-BINDING.md) | [tests/expression-binding](tests/expression-binding/README.md) |
+| Checking of intrinsic roles, and the layout of finite records and arrays | Semantic storage. | [SEMANTIC-STORAGE.md](SEMANTIC-STORAGE.md) | [tests/semantic-storage](tests/semantic-storage/README.md) |
+| Native code generation from the checked facts | Lowering. | [UBE-LOWERING.md](UBE-LOWERING.md) | See [RECORDS.md](RECORDS.md) |
+| A compiler that runs by itself and builds itself | Self-hosting. | [SELF-HOSTING.md](SELF-HOSTING.md) | [tests/self-hosting](tests/self-hosting/README.md) |
+
+## Why the integer types
+
+| What the seed's own code does | What the UBE compiler therefore needs |
 |---|---|
-| HostFiles reads and writes UTF-8 through Byte buffers; NativeBackend inspects executable header bytes | Byte values and checked conversions, followed later by byte arrays and counted I/O |
-| Arithmetic on byte values | Integer intermediates: the language explicitly promotes Byte to signed Integer before integral operations |
-| Syntax and bound trees retain indices, counts and source positions as Long | Preserve existing Long behavior and reject out-of-range narrowing |
-| SourceSemantics checks signed-64-bit literals and intermediate values using host Decimal arithmetic | LongLong storage, arguments and results in target UBE code; target semantics must not inherit the VB6 host's 32-bit Long limit |
-| Native declarations and binary formats use fixed-width fields | Explicit range-preserving conversions among supported integer types; complete records and foreign layouts remain later dependencies |
+| `HostFiles` reads and writes UTF-8 through `Byte` buffers. `NativeBackend` inspects the header bytes of an executable. | `Byte` values and checked conversions, and then byte arrays and counted input and output. |
+| Syntax trees and bound trees keep indices, counts and source positions as `Long`. | `Long` behaviour as it is, and refusal of a narrowing conversion that is out of range. |
+| `SourceSemantics` checks literals and intermediate values against the signed 64-bit range. | `LongLong` storage, arguments and results in UBE code. The 32-bit `Long` of the VB6 host must not limit the target. |
+| Native declarations and binary formats use fields of fixed width. | Conversions among the integer types that keep the value or fail. |
 
-The completed integer extension is Boolean plus Byte, Integer, Long and LongLong scalar
-storage, parameters, results, constants and checked conversions. It uses the
-existing expression operators, module pipeline and error protocol. Integer
-identifier/literal suffixes `%`, `&` and `^` retain their declared meaning;
-use-site suffixes assert the declaration's type rather than requesting an
-Adaptive conversion.
+## Facts stated here
 
-Byte values range from 0 through 255; Integer is signed 16-bit, Long signed
-32-bit, and LongLong signed 64-bit. Byte arithmetic promotes to Integer.
-Unsigned Byte conversion of Boolean True (-1) fails rather than wrapping.
-Unsuffixed literals use an available numeric destination context, widening
-when needed; explicit suffixes remain authoritative before final conversion.
-These are existing language rules, not new bootstrap-specific semantics.
-
-The bootstrap's private scalar ABI can retain i64 cells while enforcing each
-source type's range. This does not qualify public memory layouts, arrays,
-records or foreign calls. Executable Main and trusted Err signatures retain
-their existing admission rules.
-
-## Source buffers and retained records
-
-The bounded storage increment is described in AGGREGATES.md. HostFiles' byte
-buffers motivate Byte arrays; SourceToken and SyntaxNode motivate records
-containing numeric kind/offset/length and parent/child/sibling indices, stored
-in arrays. This proves their storage and traversal before managed text and
-dynamic growth are introduced. Existing comparisons and GoTo suffice to test
-the data structures without inventing unresolved loop-header failure rules.
-
-The initial bounded implementation selected finite scalar records and fixed-bound
-rank-one arrays, checked field/index access, ByRef borrowing and independent
-copies with known matching array bounds. Source bytes and spans replace no
-language String contract; the fixture stores bytes as data. General dynamic
-buffers, bounds-replacing array copies and record-owned arrays remain required
-later for a practical compiler. DYNAMIC-STORAGE.md extends this initial
-boundary to dynamic buffers and bounds-replacing copies; record-owned arrays
-remain deferred.
-
-## Remaining evidence to gather
-
-The completed counted-buffer prerequisite provides access through the existing
-Array.Length and Memory.CopyBytes roles, described in COUNTED-BUFFERS.md.
-HostFiles' counted reads/writes and retained lexer byte spans need lengths and
-overlap-safe range copies. Their status contracts are already explicit, and an
-ordinary UBECore append function can compose them without allocation.
-
-Dynamic resizing needs stable descriptors, replacement-before-publication,
-cleanup on every return and failure exit, and allocation recovery. The owner resolved the
-element-alias lifetime on 2026-11-10: retain the original storage through the
-dynamic call; writes through that alias do not affect a replacement array.
-Prepared indexed assignment destinations retain their selected storage until
-commit or abandonment. Whole-array aliases keep referring to the descriptor.
-Implement owner/borrow tracking before admitting replacement; freeing an old
-payload while a prepared alias is live is unsafe. Minor remaining behavior
-defaults to VB6 only where it does not conflict with explicit UBE contracts.
-
-Dynamic storage supplies growth for scalar/finite-record buffers. Counted I/O
-is qualified in FILE-IO.md, with ordinary UBECore progress loops and explicit
-owner tokens. SOURCE-SCANNING.md records Do traversal, subtraction, eager Or/Not
-and strict UTF-8 validation with retained byte spans. The source-storage gate
-now qualifies 1 MiB whole inputs and arrays, 65,536-byte transfer chunks and
-unchanged allocation quotas.
-
-MODULE-PARSING.md records the next implemented dependency: ordinary UBE code
-classifies token spans and retains module ASTs in flat finite-record arrays.
-Source, tokens and nodes stay caller-owned; each module can be retained
-independently. Actual SourceScanner, SourceParser, SyntaxTokens and library
-sources pass syntax/tree acceptance. No managed String, Select Case, function-
-result reads or recursive record layout was required for this parser. Parsing
-recursive Type references does not make their layouts executable. UBE-written
-binding/lowering, broader managed ownership and complete grammar remain
-evidence-driven dependencies; this is not self-hosting.
-
-DECLARATION-BINDING.md now records the next completed dependency: flat retained
-project pools and a UBE declaration/signature pass over multiple modules.
-Existing finite records and arrays suffice; no new host primitive or managed
-String representation was required. Symbols retain nominal Type graph edges,
-not recursive runtime layouts. EXPRESSION-BINDING.md records the completed
-expression/reference and checked constant pass, also using the existing host
-and UBECore unchanged. SEMANTIC-STORAGE.md records reviewed intrinsic-role
-validation and finite aggregate layout as distinct UBE passes, also using the
-existing host and UBECore. Native lowering from the checked UBE facts is the
-next source dependency; existing VB6 emission is not proof of that handoff.
-
-The final compiler's multithreading requirement applies to all of that work.
-State remains owned by compilation requests and work items, with immutable
-sharing or explicit synchronization. The sequential VB6 host remains an
-implementation prerequisite, not evidence of final-compiler concurrency.
-
-Acceptance belongs in `tests/integer-types/check.ps1`,
-`tests/aggregate-storage/check.ps1`, `tests/counted-buffers/check.ps1` and
-`tests/dynamic-storage/check.ps1`, `tests/source-storage/check.ps1` and
-`tests/module-parsing/check.ps1`;
-exact executed results and next work belong in
-`../compiler/Progress.md`. The `aggregate-storage` folder was removed in two
-steps, on 2026-11-30 and 2026-12-05, as [RECORDS.md](RECORDS.md) records.
+- **Scalar cells.** Inside code built by the seed, a scalar may be kept in a
+  64-bit cell (`i64`) while the range of its source type is enforced. This is
+  a private calling convention. It does not define the memory layout of
+  arrays, of records or of calls to foreign code.
+- **`Boolean` to `Byte`.** In code built by the seed, converting `True` (-1)
+  to `Byte` fails. It does not wrap to 255.
+- **Literals without a suffix.** In the seed, a literal without a suffix takes
+  the numeric type of the place it goes to, and is widened when needed. A
+  literal with a suffix keeps the type of the suffix until the final
+  conversion.
+- **`Main` and `Err`.** The rules for the entry procedure `Main` and for the
+  compiler's own `Err` declarations did not change with the integer types.
+  They are in [SEMANTICS.md](SEMANTICS.md).
+- **What the parser did not need.** The module parser needed no managed
+  `String`, no `Select Case`, no reads of a function result and no recursive
+  record layout. It can parse a `Type` that refers to itself; that does not
+  make such a layout usable in a program.
+- **Record-owned arrays** are not supported by the seed.
+- **No new host primitives for binding.** Declaration binding, expression
+  binding and semantic storage use the records, arrays and UBECore modules
+  that existed before them. They needed no new primitive and no managed
+  `String`. Symbols keep the links between named types. They do not keep
+  recursive run-time layouts.
+- **Threads.** The final compiler must compile with several threads. Its
+  state therefore belongs to a compilation request or a work item, and shared
+  data is either never changed or is locked. The seed is sequential. That the
+  seed works says nothing about the compiler's behaviour with several threads;
+  [tests/concurrent-compilation](tests/concurrent-compilation/README.md)
+  checks that.

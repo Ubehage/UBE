@@ -1,6 +1,19 @@
-# Frontend cancellation checks
+# Stopping the scanner, the parser and file reads
 
-Run with a qualified compiler executable:
+These gates check that the front end of the compiler stops in a controlled way
+when its thread is asked to stop. The front end is the code that reads source
+files, splits them into tokens (the scanner) and builds the syntax tree (the
+parser).
+
+Two terms are used below:
+
+- A **checkpoint** is a place in a loop where the code looks at the stop signal
+  of its thread.
+- A **negative control** is a run in which the tested behaviour is broken on
+  purpose. The gate must then fail. This shows that the gate can detect the
+  fault.
+
+## How to run
 
 ```powershell
 ./compiler/tests/scanner-cancellation/check.ps1 -CompilerExe <UBE.exe>
@@ -11,18 +24,107 @@ Run with a qualified compiler executable:
 ./compiler/tests/scanner-cancellation/read-check.ps1 -CompilerExe <UBE.exe>
 ```
 
-All gates build and run at O0 and O2, with bounded child-process deadlines and evidence under TEMP. Exit status, empty output streams, and independently specified state assertions determine success.
+Every script also takes `-Clang <path>`; the default is
+`C:\Program Files\LLVM\bin\clang.exe`.
 
-`check.ps1` covers entry cancellation, source location, zero published token count, healthy lexical processing, and malformed UTF-8 rejection.
+Every gate builds and runs its programs unoptimized (O0) and optimized (O2).
+Each child process has a time limit. The evidence is written to a new folder
+under TEMP. A gate passes when the exit status is the expected one, the output
+streams are empty and the state assertions hold. The expected states are
+written in the test, separately from the code under test.
 
-`inner-check.ps1` copies the actual scanner/parser into the isolated fixture and inserts a test-only visit notification immediately before existing checkpoint calls. Each of 17 cases requests the real per-thread stop signal on the seventeenth visit to a selected loop. No production test hook or artificial cancellation result is added. Cases cover quoted text, numeric text, comments, continued-line whitespace, assembly delimiters/bodies, logical lines, range traversal, selection validation, token scanning, parser token validation, skipped lines, assignment lookahead, expressions, bodies, modules, and node creation. Cancellation must be observed within 256 further visits, report code 104/reason 0, preserve prior output and Err, and leave a healthy thread unaffected. An earlier diagnostic remains unchanged.
+## What each script checks
 
-`read-check.ps1` links the actual FileBytes algorithm against a deterministic file adapter. The adapter requests stop after one successful 64 KiB transfer. The cancellable API must leave its destination unchanged and retain ownership; the legacy API must complete despite the sticky stop flag. A simultaneous read failure must retain its I/O failure rather than being relabeled as cancellation. Failed close must retain its owner and primary error, and a later close must release it. This checks transfer-boundary cooperation and cleanup, not interruption of a blocked operating-system read.
+### `check.ps1`
 
-`conditional-check.ps1` applies the same real-stop schedule to directive-word whitespace, constant declaration spelling, selected-line traversal, name lookup, input validation, and expression evaluation. It checks code 104/reason 0, unchanged selection/value outputs, and preserved per-thread Err. The negative controls disable the copied checkpoint's stop observation: scanner/parser fails with exact exit 102; conditional traversal eventually encounters a scanner checkpoint, but fails its earlier bounded-work oracle with exact exit 103.
+- A stop request that is already present when scanning starts.
+- The source location that is reported.
+- No token count is published after the stop.
+- Scanning works normally on a thread that was not asked to stop.
+- Malformed UTF-8 is rejected.
 
-The pre-suffix-migration compiler D00694FF12F90ECD2B75928B93827A131F13EF3FD44F14C386F8F18E3797F43D passed these gates against the corresponding source snapshot. TEMP evidence: `ube inner cancellation f1802dfb-a252-4d9d-914d-9569045093e9`, negative control `10936efe-7f9c-49d9-a5bf-47d7495cb946`; conditional `98495142-d641-4164-8a6c-347620897e1d`, negative control `a51bf16b-445f-4fe2-a23c-98169ef8df32`; reads `ube read cancellation 0b5d1dc0-7225-448d-891f-ef25c781911c`. Later grammar/library integration changes require a fresh combined qualification.
+### `inner-check.ps1`
 
-The cancellation bound counts explicit algorithmic checkpoints. Allocator operations, primitive array copies, and blocked OS operations are not a wall-clock deadline guarantee. Conditional selection/expression compatibility is additionally checked by the existing conditional-compilation gates. Integration through binding, layout, planning, and final request publication requires the corresponding compiler acceptance gates; these scanner/read fixtures alone do not establish that coverage.
+The script copies the real scanner and parser into a separate test project. In
+the copy it adds a notification just before each existing checkpoint call
+inside 17 named functions: 10 in `SourceScanner.bas` and 7 in
+`SourceParser.bas`. Checkpoint calls in other functions get no notification.
+The notification exists only in the test. The production code gets no test hook
+and no artificial stop result.
 
-Fresh combined qualification passed all six commands above with compiler SHA256 `610D4C6DF1430CEB7504867CEE274CC4986373086F343A1F8081AD686E148E15` (`ube library suffix combined compiler revised 20261128/UBE.exe` under TEMP). Evidence directories: scanner `a72e7252-4b84-4e81-bc1f-ceb8109c04c5`; inner `f9b31172-0fda-4d80-854d-9c6d59286c29`; inner negative `1e701f99-1ff1-4428-9ac7-4058af2a328c`; conditional `df6e85ad-9295-4283-9daf-8568ba09a4be`; conditional negative `c30aae87-fd2e-4da9-9463-b4556152438e`; read `ef3db84f-c7e6-41c2-a66d-02c2cbd5a95b`. Each directory uses the corresponding `ube scanner cancellation`, `ube inner cancellation`, `ube conditional cancellation`, or `ube read cancellation` TEMP prefix.
+There are 17 cases. Each case sends the real stop signal of the thread on the
+seventeenth visit to one chosen loop. The cases cover: quoted text, numeric
+text, comments, whitespace on continued lines, assembly delimiters and bodies,
+logical lines, range traversal, selection validation, token scanning, parser
+token validation, skipped lines, assignment lookahead, expressions, bodies,
+modules and node creation.
+
+Each case requires:
+
+- The stop is seen within 256 further visits.
+- The report is code 104, reason 0.
+- Output that was produced before the stop is kept, and so is `Err`.
+- A thread that was not asked to stop is not affected.
+- A diagnostic that was reported earlier stays unchanged.
+
+With `-NegativeControl` the copied checkpoint does not look at the stop signal.
+The gate must then fail with exit 102 exactly.
+
+### `conditional-check.ps1`
+
+The script uses the same schedule of real stop requests on the code for
+conditional compilation: whitespace around directive words, the spelling of
+constant declarations, traversal of selected lines, name lookup, input
+validation and expression evaluation.
+
+It requires code 104, reason 0, unchanged selection and value outputs, and that
+the `Err` of each thread is kept.
+
+With `-NegativeControl` the copied checkpoint does not look at the stop signal.
+The traversal then reaches a scanner checkpoint in the end, but before that it
+fails the test's limit on the amount of work. The gate must fail with exit 103
+exactly.
+
+### `read-check.ps1`
+
+The script links the real `FileBytes` algorithm with a test file adapter that
+always behaves the same way. The adapter asks for a stop after one successful
+transfer of 64 KiB. The gate requires:
+
+- The cancellable procedure leaves its destination unchanged and keeps
+  ownership of the file.
+- The older procedure, which cannot be cancelled, completes although the stop
+  flag stays set.
+- A read failure that happens at the same time is reported as an I/O failure.
+  It is not relabelled as a cancellation.
+- A close that fails keeps its owner and its first error. A later close
+  releases the file.
+
+This checks that the code cooperates between transfers and cleans up. It does
+not check that a read blocked inside the operating system is interrupted.
+
+## What these gates do not cover
+
+- The bound of 256 visits counts checkpoints in the algorithm. It is not a
+  limit in time. Allocator operations, primitive array copies and blocked
+  operating-system operations can take longer.
+- That conditional selection and expressions give the right results is checked
+  by the conditional-compilation gates (`../conditional-compilation/`).
+- Cancellation through binding, layout, planning and the final publication of
+  a request is not covered here. It needs the compiler acceptance gates for
+  those parts. These scanner and read fixtures alone do not show it.
+
+## Record
+
+All six commands above passed with the compiler of SHA256
+`610D4C6DF1430CEB7504867CEE274CC4986373086F343A1F8081AD686E148E15`
+(`ube library suffix combined compiler revised 20261128/UBE.exe` under TEMP).
+
+| Command | Evidence folder under TEMP |
+|---|---|
+| `check.ps1` | `ube scanner cancellation a72e7252-4b84-4e81-bc1f-ceb8109c04c5` |
+| `inner-check.ps1` | `ube inner cancellation f9b31172-0fda-4d80-854d-9c6d59286c29` |
+| `inner-check.ps1 -NegativeControl` | `ube inner cancellation 1e701f99-1ff1-4428-9ac7-4058af2a328c` |
+| `conditional-check.ps1` | `ube conditional cancellation df6e85ad-9295-4283-9daf-8568ba09a4be` |
+| `conditional-check.ps1 -NegativeControl` | `ube conditional cancellation c30aae87-fd2e-4da9-9463-b4556152438e` |
+| `read-check.ps1` | `ube read cancellation ef3db84f-c7e6-41c2-a66d-02c2cbd5a95b` |

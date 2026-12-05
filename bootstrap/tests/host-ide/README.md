@@ -1,28 +1,49 @@
-# VB6 IDE-safe termination regression
+# Ending the bootstrap inside the VB6 IDE
 
-Run `rtk proxy powershell -NoProfile -File bootstrap/tests/host-ide/check.ps1`.
-VB6 needs access to its installation's registry entries. The test launches only
-isolated temporary projects; it does not use an already-open developer project.
+When the bootstrap runs as a built executable it ends by calling the Windows
+function `ExitProcess` with its exit code. Inside the VB6 IDE that call would
+close the IDE itself. So the bootstrap ends the process only when it is not
+running in the IDE. This gate checks both cases.
 
-Actual BootstrapMain code is copied with its entry renamed for a test caller.
-Command input/output are substituted to select success, usage, project failure,
-output failure and unexpected-error paths deterministically. Each compiled EXE
-must terminate with the exact expected exit code (0, 2 or 1), without returning
-to the caller. Each IDE execution must return to the caller with IS_IN_IDE=True.
-`/runexit` then closes that isolated IDE normally. An unconditional native-exit
-negative control must prevent the caller's return marker, reproducing the bug.
-All process waits have a 30-second deadline and retain evidence in temporary
-directories. This does not test IDE command-line argument handling or console UI.
+```powershell
+rtk proxy powershell -NoProfile -File bootstrap/tests/host-ide/check.ps1
+```
 
-Passed on 2026-11-10 with VB6 6.00.9782:
+VB6 needs access to the registry entries of its installation. The gate starts
+only temporary projects that it makes itself. It does not use a project that
+is already open.
+
+## What the gate does
+
+- It copies the real `BootstrapMain` code and renames its entry procedure, so
+  that a test caller can call it.
+- It replaces only the reading of the command line and the writing of output.
+  With these it selects each path: success, wrong usage, project failure,
+  output failure and unexpected error.
+- Each compiled EXE must end with the exact expected exit code (0, 2 or 1) and
+  must not return to the caller.
+- Each run inside the IDE must return to the caller with `IS_IN_IDE=True`.
+  `/runexit` then closes that IDE normally.
+- A negative control ends the process without the IDE check. It must stop the
+  caller from writing its return marker. This is the behaviour before the fix.
+- Every wait for a process is limited to 30 seconds. Evidence stays in a
+  temporary folder.
+
+The gate does not test how the IDE passes command-line arguments, and it does
+not test console output.
+
+## Recorded results
+
+Passed on 2026-11-10 with VB6 6.00.9782. The scripts were run with
+`rtk proxy powershell -NoProfile -File <script>`. The evidence folders are
+under `C:\Users\Ubehage\AppData\Local\Temp`.
 
 - `host-ide/check.ps1`: 10 cases plus the old-behavior negative control;
   `ube host ide f7f56992-a0a8-4e17-99d4-5832c67aad99`.
 - `host-error-recovery/check.ps1`: four recovery cases including the missing-Resume
   negative control; `ube host error recovery 69eff74a-0d48-4283-9511-a2097e0e7868`.
-- `project-loading/check.ps1`: rebuilt unmodified production sources and passed
-  all 54 CLI cases; `ube project loading dbd30a59-26f6-43b5-a9d9-e3b4c6143261`.
+  This script was removed later, on 2026-11-30; see
+  [RECORDS.md](../../RECORDS.md).
 
-All scripts are under `bootstrap/tests/` and were invoked with
-`rtk proxy powershell -NoProfile -File <script>`. Evidence directories are under
-`C:\Users\Ubehage\AppData\Local\Temp`.
+The run of `project-loading/check.ps1` against the same sources is recorded in
+the [project-loading gate](../project-loading/README.md).

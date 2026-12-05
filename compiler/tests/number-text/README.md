@@ -1,8 +1,8 @@
 # A number as text
 
-How a `Single` and a `Double` become text. Changed on 2026-12-02 as the first
-step of the roadmap item "VB6 values": the text is now the one Visual Basic 6
-makes, where it was the shortest text that reads back as the same number.
+This gate checks how a `Single` and a `Double` become text. The text is the
+one Visual Basic 6 makes. It is part of the roadmap item "VB6 values" in
+`../../Roadmap.md`.
 
 ```vb
 Dim S As String
@@ -10,6 +10,20 @@ S = 0.1 + 0.2      ' "0.3", or "0,3" where the decimal sign is a comma
 S = 1 / 3          ' "0.333333333333333"
 S = 2 ^ 53         ' "9.00719925474099E+15"
 ```
+
+## Test
+
+```powershell
+powershell -NoProfile -File compiler/tests/number-text/check.ps1 -CompilerExe <UBE.exe>
+```
+
+`-Clang <clang.exe>` names another Clang than
+`C:\Program Files\LLVM\bin\clang.exe`.
+
+The gate builds one program, unoptimized and optimized, that writes 49
+`Double` values and 18 `Single` values as text, then a number joined to a
+text, two in a `Variant`, a `Print #` and a `Write #`. Each line must be the
+text VB6 gave, with VB6's comma replaced by the decimal sign of the machine.
 
 ## What it does
 
@@ -49,19 +63,20 @@ held in a `Variant` that is assigned to a `String`, or printed with
 `Write #` writes the same digits with a full stop whatever the system's sign
 is and without the zero before it (`.5`, `-.25`), as VB6 does.
 
-Whole numbers, `True` and `False` are unchanged.
+The text of a whole number, of `True` and of `False` is not part of this
+gate.
 
 ## Different from VB6
 
-- **Text to a number** read a full stop and not the system's sign when this
-  step was made. Since 2026-12-03 it reads the system's sign, as VB6 does
-  ([../text-number/README.md](../text-number/README.md)).
-- **`Str`, `CStr`, `Format` and `Val`** do not exist yet. `Str` would give the
-  form of `Write #` with a space before a number that is not negative.
+- **`Format`** does not exist. `Str`, `CStr` and `Val` are described in
+  [../conversion-functions/README.md](../conversion-functions/README.md).
 - **`Currency`, `Date` and `Decimal`** are not values yet.
 - **An infinity and a value that is not a number** are error 6 when they
   become text. An arithmetic result of that kind is an error before it gets
   that far, so this was not compared with VB6.
+
+How a text becomes a number is described in
+[../text-number/README.md](../text-number/README.md).
 
 ## How it is built
 
@@ -70,18 +85,17 @@ Whole numbers, `True` and `False` are unchanged.
   (`BinaryFloat.TryDecimalDigits`), keeps the highest 15 or 7 digits, rounds,
   and chooses the form. It always writes a full stop.
 - **The sign** is put in by `Text.ShownFloating`, which asks the runtime for
-  the decimal sign with the new primitive `System.TryLocaleSign` (on Windows
+  the decimal sign with the primitive `System.TryLocaleSign` (on Windows
   `GetLocaleInfoW`, the user's default locale). `Text.PlainFloating` gives the
   form with a full stop and no zero for `Write #`.
-- **The compiler** calls a library function when a `Single` or a `Double`
-  becomes text. That function was `Text.FromFloating`; it is now
-  `Text.ShownFloating` (`compiler/text/catalog.json`, the group
-  `SupportName`). `Text.FromFloating` still gives the shortest text that
-  reads back, with a full stop, for code that needs that.
-- **The bits of a number.** `Get`, `Put` and `Write #` used the text of a
-  number to reach its bits. They now use two new primitives,
-  `FloatPrimitives.TryToBits` and `TryFromBits`, so a number goes to and from
-  a file exactly and without a conversion.
+- **The compiler** calls the library function `Text.ShownFloating` when a
+  `Single` or a `Double` becomes text (`compiler/text/catalog.json`, the
+  group `SupportName`). `Text.FromFloating` gives the shortest text that
+  reads back as the same number, with a full stop, for code that needs that.
+- **The bits of a number.** `Get`, `Put` and `Write #` reach the bits of a
+  number with the two primitives `FloatPrimitives.TryToBits` and
+  `TryFromBits`, so a number goes to and from a file exactly and without a
+  conversion to text.
 
 ## Not checked
 
@@ -92,20 +106,9 @@ Whole numbers, `True` and `False` are unchanged.
 - A machine whose decimal sign is a full stop: the gate takes the sign from
   the machine it runs on, and has run only where it is a comma.
 
-## Test
-
-```powershell
-powershell -NoProfile -File compiler/tests/number-text/check.ps1 -CompilerExe <UBE.exe>
-```
-
-It builds one program, unoptimized and optimized, that writes 49 `Double`
-values and 18 `Single` values as text, then a number joined to a text, two in
-a `Variant`, a `Print #` and a `Write #`. Each line must be the text VB6 gave,
-with VB6's comma replaced by the decimal sign of the machine.
-
 ## Record
 
-Verified on 2026-12-02 with a compiler built from the VB6 seed, on a machine
+Run on 2026-12-02 with a compiler built from the VB6 seed, on a machine
 whose decimal sign is a comma:
 
 | Command | What it checked | Result |
@@ -120,9 +123,9 @@ The three failures are the ones that failed before this work
 `compiler/tests/debug-capability/check.ps1`,
 `runtime/tests/managed-text/support-install-check.ps1`).
 
-Two gates were changed with this step, because they held the old text of a
+Two gates were changed with this work, because they held the old text of a
 number or the old name of the library function:
-`runtime/tests/floating-point/frontend/StringBinding.bas` now accepts either
+`runtime/tests/floating-point/frontend/StringBinding.bas` accepts either
 decimal sign and `0` for a negative zero, and
 `runtime/tests/managed-text/support-roles-check.ps1` names `ShownFloating`
-and the new symbol numbers of `Text.bas`.
+and the symbol numbers of `Text.bas`.

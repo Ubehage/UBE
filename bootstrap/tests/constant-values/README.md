@@ -1,4 +1,4 @@
-# Exact typed constant acceptance
+# constant-values gate: exact typed constants
 
 Run from the repository root with an already built bootstrap:
 
@@ -6,37 +6,69 @@ Run from the repository root with an already built bootstrap:
 rtk proxy powershell -NoProfile -File bootstrap/tests/constant-values/check.ps1 -BootstrapExe <UBE-Bootstrap.exe>
 ```
 
-The gate compiles the checked-in `compiler/src/ConstantValues.bas` and its
-lexical dependencies. It calls the emitted procedures with runtime-fed values
-and retained source tokens. Ninety-seven independently authored vectors check
-decimal signed minima/maxima, contextual widening and authoritative `%`, `&`,
-`^` suffixes, unsupported radix/floating spellings, typed overflow before any
-destination conversion, unary signs/Not, And/Or, comparisons, and conversions
-between Boolean, Byte, Integer, Long and LongLong. Each vector checks fresh
-success, Boolean status, exact value/type/reason, and preservation of Err 77.
-Rejected inputs must preserve both output value and type. Malformed token
-spans/kinds are rejected without changing Err. Source arrays must be zero-based:
-positive and negative nonzero lower bounds produce a controlled failure with Err 9,
-preserve outputs, and never reinterpret a different byte as the token start.
+The gate compiles `compiler/src/ConstantValues.bas` and the lexical modules it
+needs. It calls the compiled procedures with values supplied at run time and
+with kept source tokens.
 
-The successful cohort returns zero at O0 and O2. A volatile input changes the
-first literal from `0` to `1`; both builds must then return exactly 1, proving
-the expected-value assertions detect a runtime mismatch. Child processes have
-deadlines, and native images must have the Windows x64 PE machine value.
+## The constant API
 
-Only the test assertion driver's `main` uses `optnone`; opaque test API
-wrappers use `noinline`. This prevents the ninety-seven assertions themselves
-from producing an oversized optimized stack frame requiring the unavailable
-CRT stack probe. The production compiler procedures remain unchanged and are
-optimized at the selected level. This gate does not prove expression-tree
-binding, runtime language arithmetic, or the complete compiler pipeline.
-Separate O0/O2 assembly checks compile the unchanged production-only IR and
-assert that it contains no `__chkstk` dependency.
+The API uses the type and operator codes of `SyntaxTokens` and exact
+`LongLong` values.
 
-The constant API uses `SyntaxTokens` type/operator codes and exact LongLong
-payloads. `TryLiteral`, `TryUnary`, `TryBinary` and `TryConvert` publish outputs
-only on True. Reason 1 means unsupported spelling/domain/operator, 2 means
-range/overflow, and 3 means invalid scalar representation or input span/type.
-Ordinary rejection preserves Err; an unexpected helper failure propagates to the
-calling semantic pass. Literal negation is supplied separately so a directly
-negated signed minimum needs no invalid positive intermediate.
+- `TryLiteral`, `TryUnary`, `TryBinary` and `TryConvert` store their outputs
+  only when they return `True`.
+- Reason 1 means an unsupported spelling, domain or operator. Reason 2 means
+  out of range or overflow. Reason 3 means an invalid scalar representation or
+  an invalid input span or type. Reason 4 means division by zero.
+- An ordinary rejection leaves `Err` unchanged. An unexpected failure in a
+  helper is passed on to the calling semantic pass.
+- The minus sign of a literal is supplied separately. So the smallest signed
+  value, written with its minus sign, needs no positive value that would not
+  fit.
+
+## What the gate checks
+
+The test vectors are written separately from the code under test. The script
+today holds 172 vectors, and it prints that count in its `PASS` lines. The
+count recorded in this file before was 97; that was the script at an earlier
+time. The vectors check:
+
+- decimal signed minimum and maximum values;
+- widening by context and the suffixes `%`, `&` and `&&`, which decide the
+  type. A `^` given as a literal is refused with reason 1;
+- the accepted spellings `&H` (hexadecimal), `&O` (octal), `1.5`, `1E2` and
+  `1!`, and the refused spellings `&O8` and `1E99999` (reason 1);
+- overflow in the typed operation before any conversion to the destination;
+- division by zero (reason 4);
+- unary signs and `Not`, `And` and `Or`, comparisons;
+- conversions between `Boolean`, `Byte`, `Integer`, `Long`, `LongLong`,
+  `Single` and `Double`.
+
+Each vector checks that the call succeeded, the `Boolean` result, the exact
+value, type and reason, and that `Err` 77, set beforehand, is unchanged.
+
+- A rejected input must leave both the output value and the output type
+  unchanged.
+- A malformed token span or kind is rejected without changing `Err`.
+- Source arrays must be zero-based. A positive or negative lower bound that is
+  not zero gives a controlled failure with `Err` 9, leaves the outputs
+  unchanged and never reads another byte as the start of the token.
+
+Controls:
+
+- The successful set returns zero at O0 and O2.
+- A volatile input changes the first literal from `0` to `1`. Both builds must
+  then return exactly 1. This shows that the comparisons with the expected
+  values detect a mismatch at run time.
+- Child processes have deadlines. Native images must have the Windows x64 PE
+  machine value.
+
+Only the `main` of the test driver is marked `optnone`, and the test wrappers
+are marked `noinline`. Without this the comparisons of all vectors would make an
+optimized stack frame so large that it needs the C runtime stack probe, which
+is not linked. The compiler procedures under test are unchanged and are
+optimized at the selected level. Separate O0 and O2 assembly checks compile
+the unchanged IR of those procedures alone and require that it contains no
+`__chkstk` dependency.
+
+No run of this gate is recorded in this file.

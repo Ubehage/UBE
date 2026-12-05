@@ -1,194 +1,142 @@
-# UBE failure and continuation contract
+# Run-time errors: details
 
-> **Replaced on 2026-11-30.** The language is defined by [UBE-language.md](UBE-language.md).
-> This file was written earlier and was found unreliable in the
-> [specification audit](../project-docs/Specification-Audit.md). The error model is now stated in `UBE-language.md` section 3.4 in the owner's words. This file agrees with it in outline; its details are not authoritative.
-> It is kept until what is still useful in it has been moved elsewhere.
+The rules for run-time errors are in
+[`UBE-language.md`](UBE-language.md), section 3.4, "Silent errors". That
+section says what a failed statement does, what `Err.Raise` does, how a failed
+condition is treated, and what `WasError` is. Section 8 of the same document
+says that leaving a procedure does not clear `Err`.
 
-**Status:** owner-approved core behavior, 2026-11-10, with the If correction of
-2026-11-28. If/ElseIf default continuation is qualified at O0/O2 through both
-compiler paths; explicit Resume syntax remains outside the implemented subset.
+This document holds only the details that section 3.4 does not state. Where
+both are silent, UBE does what Visual Basic 6 does.
 
-This contract supersedes earlier descriptions of recoverable language failure
-as a usable neutral result inside an expression. Unresolved boundary details
-remain tracked in `../project-docs/Error-Handling.md`; they must not be inferred
-from VB6 host behavior.
+## Whether a call failed does not depend on `Err`
 
-## Failure is separate from the value
+A call that works does not clear `Err`. A call does not count as failed
+because an older error is still in `Err`. Whether a call failed is decided by
+the call itself, never by what `Err` holds.
 
-A procedure call either completes successfully with its declared result, or it
-fails. A failed call gives no value at all: there is no fail code, fail constant
-or other special result, and the caller does not receive zero, False, an empty
-string or Nothing in its place. Subs can fail too. Compiler-generated control
-flow must check whether the call failed before it uses a result.
+## Not built yet
 
-Err records the error information for the current thread. A successful call
-does not clear it and does not become a failed call because an older error
-remains. A new error replaces the complete record. Err.Clear and valid Resume
-statements clear it; procedure return and changing handler mode do not.
+The compiler does not yet have `WasError` or `Resume`, and an `On Error`
+statement does not yet clear `Err`. Everything else in this document is built
+and tested, unless a section says otherwise.
 
-## Explicit raise terminates the raising procedure
+## Error handlers belong to one call of a procedure
 
-Err.Raise records the error, immediately exits the procedure containing that
-call, and returns nothing to its caller; the caller's statement that made the
-call fails. Code following Err.Raise in that procedure does not execute. It does not enter that procedure's own handler instead of
-returning; handling the failed call belongs to the caller.
+A *handler* is the code at the label named by `On Error GoTo label`.
 
-For example, using a parameter name that is not a reserved word:
+- Each call of a procedure has its own `On Error` setting. This includes each
+  call of a procedure that calls itself.
+- Every call starts with no handler. A failed statement then continues with
+  the next statement.
+- A called procedure does not use the handler of its caller, and it cannot
+  change the caller's `On Error` setting.
+- When the call ends, its `On Error` setting ends with it.
+- `On Error Resume Next` and `On Error GoTo 0` both switch the handler off.
+- The `On Error` setting belongs to the call. `Err` belongs to the thread and
+  stays after the call ends.
+
+A handler also receives a failed condition and a failed opening line of a
+block (section 3.4, "A failed condition"). The jump to the label happens
+instead of counting the condition as False or skipping the block.
+
+## `Err.Raise` does not enter the handler of its own procedure
+
+`Err.Raise` leaves the procedure at once, also when that procedure has a
+handler switched on. The handler of the raising procedure does not run. The
+failure belongs to the caller: the caller's statement fails, and the caller's
+handler runs if it has one.
+
+A value given to the function name before `Err.Raise` is not returned.
 
 ```vb
-Function Foo(ByVal Value As Long) As Long
-    Err.Raise 5
-    Foo = Value    ' Never runs.
+Function Half(ByVal Value As Long) As Long
+    Half = Value \ 2
+    If Value < 0 Then Err.Raise 5   ' The caller gets no value.
 End Function
 ```
 
-An earlier assignment to the Function result does not turn this failure into a
-successful return. Err.Raise remains a legal operation in a reusable procedure;
-its presence alone does not make every declaration of an error path invalid.
+## A failure while a handler is running
 
-## The caller handles the failed statement
+When a statement fails while a handler is already running:
 
-The default is the continuation behavior of On Error Resume Next. When a call
-fails, the caller abandons the rest of the statement containing the failed call
-and continues with the next statement. Remaining operands and calls in that
-statement are not evaluated; an assignment whose value has not been obtained
-does not commit. The caller itself does not fail merely because one of
-its statements failed. To report failure to its own caller, it raises an error.
+- The handler is not entered again.
+- The failed statement is abandoned, and the handler continues with its next
+  statement. A failed condition counts as False, and a block whose opening
+  line fails is skipped, as section 3.4 says.
+- The failure is not passed on to the caller, and no message is shown.
+- The new error replaces the old one in `Err`.
 
-An enabled On Error GoTo handler in the caller receives control instead of
-default continuation. Explicit On Error Resume Next selects the default
-statement-skipping behavior. On Error GoTo 0 disables the label handler and
-restores default continuation. These operations do not clear Err.
+`Err.Raise` inside a handler still leaves the procedure at once.
 
-For a call whose failure depends on runtime input:
+Not built yet: when `Resume` exists, a failure inside the handler must not
+change the place where `Resume` continues.
 
-```vb
-Count = 25
-Count = ReadCount(InputText) + 10
-Report Count
-```
+## Clean up before `Err.Raise`
 
-If ReadCount fails and no label handler is enabled, Count remains 25, the
-addition is not performed, and the Report call executes. No neutral zero is substituted
-to make Count become 10. The new error remains available through Err.
+`Err.Raise` leaves the procedure at once. Statements after it do not run.
 
-Recoverable language-operation failures, including checked conversion and
-arithmetic failures, likewise abandon the containing statement according to
-its error mode. Neutral initialization of storage is still permitted; it is
-not a successful failure-result value. A failed declaration initializer leaves
-the already established variable at its neutral initial value.
+- Before calling `Err.Raise`, the procedure must itself release what it opened
+  and still holds: files, sockets, operating-system handles, registrations and
+  the like. Neither `Err.Raise` nor the caller does this for it.
+- What the compiler manages is still released when the procedure is left:
+  local variables, temporary values, and every `SyncLock` block the procedure
+  is inside. See [`managed-memory.md`](managed-memory.md) and
+  [`threading.md`](threading.md).
+- Freeing a variable that refers to an object does not close a file or handle
+  that the program opened.
+- UBE has no `Finally` block and no automatic clean-up procedure.
+- An error during clean-up follows the ordinary rules, and it replaces the
+  earlier error in `Err`. A procedure that wants to raise the earlier error
+  must save its number before it cleans up.
 
-Side effects completed before failure remain completed. Statement skipping is
-not a transaction and does not imply rollback of earlier calls or ByRef writes.
-Each operation retains any specific preservation guarantee in its own contract,
-such as preserving an existing array when replacement allocation fails.
+## Errors found when the program is built
 
-## Failure in an If or Do condition
+An operation that the compiler can prove to be wrong is refused when the
+program is built. It is not left to fail when the program runs. An example is
+a constant that does not fit its type (`UBE-language.md`, section 3.10).
 
-These rules follow `UBE-language.md` section 3.4. A runtime error while
-evaluating an `If`/`ElseIf` condition records the error in Err, and that
-condition counts as False under default continuation. Remaining operands in
-that condition are not evaluated.
-Execution proceeds to the next ElseIf, or to Else if no condition is True;
-without another branch it continues after End If. This applies to block and
-single-line If. The failed call inside the condition still gives no value; it
-is the condition as a whole that counts as False. Completed effects remain
-completed.
+How far the compiler must look to find such operations is not defined.
 
-A loop whose `While` or `Until` condition fails ends. This applies to the
-pre-test and post-test forms of `Do`/`Loop`. Default execution continues after
-Loop.
+## Out of stack space
 
-An enabled label handler still receives control. `Resume Next` selects the
-continuation after the complete construct; `Resume` retries the failed
-condition. Retrying a failed post-test condition does not repeat the body first.
-When a handler is already running, a failed If/ElseIf condition uses the False
-branching rule and a failed loop condition skips the loop, without reentering
-the handler or replacing its saved resume location.
+Each thread may have at most 256 procedure calls active at the same time. A
+call that would be number 257 is not made. The call fails with error 28 ("Out
+of stack space"), and the called procedure does not run. The caller's
+statement then follows the ordinary rules.
 
-A failed ordinary statement within a loop body still skips only that statement.
-The following header rule extends this behavior to the loop dependencies and
-structured locking. Select Case remains a separate decision.
+This limit is what the compiler builds today. It does not promise that every
+way of using up the processor's stack is caught.
 
-## Other loop and lock headers
+## When the program cannot continue safely
 
-On 2026-11-27 the owner delegated the remaining implementation choices for the
-Exit Loop dependencies, requiring preservation of established definitions.
-The selected rule follows the existing Do behavior and `UBE-language.md`
-section 3.4: a failure while evaluating a While condition ends that loop, and
-a failure while evaluating a For initial value/bound/step, a For Each
-enumeration source, or a SyncLock target/acquisition skips that construct as a
-whole under default continuation. Remaining header operands and the body
-are not evaluated. Completed effects remain completed; no value is
-substituted for the failed one. An enabled handler receives control under the existing handler
-rules. A lock that was not acquired must not be released.
+A run-time error never shows a message and never stops the program
+(section 3.4, rule 1). A missing handler does not change this.
 
-This is the semantic contract for implementation and tests, not evidence that
-these constructs have been implemented or qualified. Select Case and detailed
-Resume targets beyond the already approved If/Do cases remain open.
+A different case is a failure after which the program cannot safely continue
+and cannot safely report an error. An example is that the memory needed to
+report an error cannot be obtained. The rule for this case:
 
-## Failure while a handler is running
+- The program must not continue with damaged data.
+- The program ends in a controlled way. It writes a short diagnostic if it
+  can, shows no window, and does only the clean-up that is safe.
 
-Owner decision: a call that fails while an error handler is already
-executing must not recursively enter that handler. Abandon the failed statement
-and continue with the next statement inside the handler, without automatic
-propagation out of the procedure or an error dialog. Silence does not suppress
-Err: the new error replaces the earlier record under the ordinary rules.
+Not built yet: no code for this case was found in the runtime source, and no
+test checks it.
 
-This concerns a failure received from an operation or called procedure. An
-explicit Err.Raise executed by the handler itself retains the separately
-approved immediate-exit behavior. The saved resume location must not be
-overwritten merely by a failed call skipped during handler execution.
+## Threads
 
-## Cleanup before raising belongs to the procedure
+`Err` and the `On Error` setting of one thread are not seen by any other
+thread. What happens when the procedure that a thread started with fails is in
+[`threading.md`](threading.md), "When a worker fails".
 
-Before Err.Raise, the procedure must explicitly release user-owned resources
-that it needs to release: files, sockets, native handles, manually acquired
-locks, registrations and similar resources. Neither Err.Raise nor the caller
-automatically runs that procedure's application cleanup. Cleanup statements
-placed after Err.Raise are unreachable and cannot fulfill this responsibility.
+## How the compiler does it
 
-This does not remove compiler-owned lifetime obligations. Exiting a procedure
-must still retire its stack frame, managed roots and temporaries safely, and
-honor existing structured SyncLock exit rules. Releasing a managed reference
-does not imply closing a user-owned file or native resource. No new automatic
-resource tracking, Finally mechanism or user cleanup callback is introduced.
+The compiler does not use native exceptions or stack unwinding. Every
+operation that can fail gives back a hidden mark that says whether it worked.
+The generated code tests the mark and branches. The mark is not a value a
+program can see (section 3.4).
 
-An error during explicit cleanup is subject to the same error rules. Whether
-and how the procedure preserves an earlier error while attempting cleanup is
-its responsibility; it must not depend on a stale Err value as a fresh status.
-
-## Compile-time and fatal failures
-
-Provably invalid operations receive compile-time diagnostics rather than being
-deferred to runtime. Runtime examples must use genuinely runtime-dependent
-input. Exact interprocedural diagnostic analysis limits remain to be specified;
-this rule does not require solving arbitrary program behavior at compile time.
-
-Recoverable failures never automatically display a dialog or terminate a
-process merely because a handler is absent. When safe continuation or safe
-error reporting is impossible, the existing controlled fatal-failure contract
-applies; continuing with corrupt state is forbidden.
-
-## Scope of this decision
-
-This settles Err.Raise, how a call fails, default statement continuation,
-caller label handling, assignment preservation and cleanup responsibility.
-Full Err member signatures, explicit Error statement equivalence,
-explicit Resume targets other than If and Do,
-Try-style record-only APIs and remaining cross-thread/foreign lifecycle boundaries still
-require the detailed decisions listed in the project review. They must not
-silently weaken the approved behavior above.
-
-Worker-entry completion was approved separately on 2026-11-13: when the entry
-procedure itself fails, the worker ends through ordinary cleanup. A ThreadWait
-that observes that completion fails in the waiter's own thread and
-records the captured error number there. Normal return with stale Err remains
-successful. Repeated waits and multiple waiters receive the same outcome, each
-with a fresh failure when applicable; timeout/cancellation remains a successful
-`False`. See `threading.md`. Event/UI, foreign callback and module-lifecycle
-failure delivery remain separate open boundaries.
-
-No grammar change is required: Err.Raise uses the existing member-call syntax.
-A failed call adds no keyword, constant or other source token to the language.
+The tests are `compiler/tests/if-errors`, `compiler/tests/loop-control` and
+`compiler/tests/object-monitors`. The source cases in
+`bootstrap/tests/failure-flow` are run by `bootstrap/tests/native-compilation`.

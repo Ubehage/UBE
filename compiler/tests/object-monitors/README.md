@@ -1,154 +1,210 @@
-# Class admission and object monitor source gates
+# Class admission, object references and SyncLock
 
-The admission gate isolates genuine native `.cls` input and typed class-reference
-declarations before construction or locking is involved.
+These gates cover class modules as far as an empty class goes: that the
+compiler accepts a `.cls` file, that object references work, and that
+`SyncLock` takes and releases the lock of an object (its monitor). They do
+not cover user lifecycle procedures (`Class_Initialize`, `Class_Terminate`),
+forms, controls or `Unload`. Fields, methods and `Me` are in
+[`../class-members`](../class-members/README.md).
+
+O0 and O2 below mean a build without and with optimization. Every script
+prints the temporary folder that holds its evidence.
+
+| Script | Checks |
+|---|---|
+| `admission-check.ps1` | The compiler accepts or refuses class sources. It compiles only. |
+| `reference-check.ps1` | Object references, in a program that runs. |
+| `lock-check.ps1` | `SyncLock`, in a program that runs. It calls `reference-check.ps1 -Locks`. |
+| `cleanup-check.ps1` | The exact order and number of lock releases, with an observer added to the LLVM text of the lock program. |
+| `retirement-check.ps1` | What the generated code does when the release of a lock fails. |
+
+## Admission
 
 ```powershell
 rtk proxy powershell -NoProfile -File compiler/tests/object-monitors/admission-check.ps1 -CompilerExe <UBE.exe>
 ```
 
-It requires successful LLVM emission for an empty class, Option Explicit, the
-current package-qualified class name, and use of `Class` as an ordinary variable
-name. Repeated package qualification and a module shadowing the package name
-must be rejected. It requires controlled, exactly located rejection and unchanged output
-sentinels for extension/header mismatches, duplicate class/module identities,
-and unsupported lifecycle hooks. Fields and ordinary methods now have positive
-admission controls; their execution/lifetime gates are in ../class-members.
-Emission is admission
-evidence only; this gate does not claim execution or monitor cleanup coverage.
+The default gate has 13 checks. Each one only emits LLVM; nothing is run, so
+the gate says nothing about construction, locking or clean-up.
 
-`-ReferencedPackages` additionally enables the imported-package class case when
-that admission dependency is implemented. It is not part of the default gate.
+Must be accepted:
 
-`-AdmissionBaseline` instead requires the frozen counted compiler to reject a
-genuine `.cls` at `Probe.UBE:5:1` with E_LOAD while preserving the output sentinel.
-That baseline passed before class implementation, and the reusable baseline gate
-passed with the frozen compiler in temporary evidence directory
-`ube class admission 39d24e00-0a90-4668-8960-9705a3ed8410`.
+- an empty class, and one with `Option Explicit`;
+- the class named with its package (`Probe.Gate`);
+- `Class` used as the name of an ordinary variable;
+- a class with a field, and a class with an ordinary method.
 
-All 13 default admission checks passed with the frozen compiler package
-`ube loop dependencies compiler 934baae7-b163-4a48-a77c-febfa45bdcb2`:
+Must be refused, at the exact place, with the earlier output file unchanged:
 
-```powershell
-rtk proxy powershell -NoProfile -File compiler/tests/object-monitors/admission-check.ps1 -CompilerExe "$env:TEMP\ube loop dependencies compiler 934baae7-b163-4a48-a77c-febfa45bdcb2\UBE.exe"
-```
+- the package written twice (`Probe.Probe.Gate`), and a module that has the
+  name of the package: at the declared name, because the parser's node for a
+  variable starts at the name. The place is `3:5` in the script today; it was
+  `4:5` when the runs below were recorded;
+- a class header in a `.bas` file, and a module header in a `.cls` file;
+- a class and a module with the same name: `E_LOAD`, operation/code/reason
+  `8/3/1`, at the start of the source (`1:1`);
+- `Class_Initialize` and `Class_Terminate`, which are not built yet:
+  `E_COMPILE`, `0/8/50`.
 
-Evidence is under `%TEMP%/ube class admission 54249d09-6d54-4fb7-a372-d85d41ec5778`.
-Invalid qualified type names are located at the declaration name (`4:5`),
-matching the parser's variable-node span. Duplicate module identities require
-`E_LOAD`, operation/code/reason `8/3/1`, at the source start (`1:1`). The optional
-referenced-package case is excluded from this passing result. These checks do
-not establish native construction, locking or cleanup behavior.
+Two switches:
 
-The construct diagnostics gate checks the related For Each/SyncLock grammar and
-binding failures:
+- `-ReferencedPackages` adds a case with a class from a referenced package.
+  It is for use when that is implemented. It is not part of the default gate
+  and of no result recorded here.
+- `-AdmissionBaseline` runs one check only: the compiler must refuse a `.cls`
+  file at `Probe.UBE:5:1` with `E_LOAD` and leave the output unchanged. It
+  describes a compiler from before classes were built, and only such a
+  compiler passes it.
 
-```powershell
-rtk proxy powershell -NoProfile -File compiler/tests/loop-control/construct-diagnostics.ps1 -CompilerExe "$env:TEMP\ube loop dependencies compiler d6c55de7-ddcd-40f9-9101-019142785421\UBE.exe"
-```
-
-(Recorded before 2026-12-01, when `Exit Loop` was removed; see
-`../non-vb6-forms/README.md`. The two `Exit Loop` cases below now use the VB6
-exits.)
-
-All seven cases passed: a scalar For Each counter, mismatched Next variable, a Next
-list crossing a SyncLock boundary, an incorrect lock terminator, Exit Loop inside
-a lock without an enclosing loop, a scalar lock target, and Exit Loop after a
-completed For Each while its enclosing SyncLock is still active. Each case requires
-exactly located rejection in both emit and build modes, unchanged output
-sentinels, successful emission after correcting the invalid construct, identical
-recovery LLVM hashes, and no leaked publication stages. Evidence is under
-`%TEMP%/ube construct diagnostics ac95cc72-a9c7-4053-ae67-db1e17972db0`.
-This gate performs no native execution and does not establish runtime locking
-or enumeration semantics.
-
-Run the source execution fixtures with an integrated compiler:
+## References and locks
 
 ```powershell
 rtk proxy powershell -NoProfile -File compiler/tests/object-monitors/reference-check.ps1 -CompilerExe <UBE.exe>
 rtk proxy powershell -NoProfile -File compiler/tests/object-monitors/lock-check.ps1 -CompilerExe <UBE.exe>
 ```
 
-Both require O0/O2 execution results and changed-expectation negative controls.
-Reference cases cover genuine construction, aliases, Nothing, ByVal/ByRef,
-recursive returns and failed assignments. Lock cases cover mixed loops, exited
-and enclosing monitors, reentrancy, evaluated-once targets, target reassignment,
-collection with waiting workers, procedure/GoTo/named-loop exits, default failed
-headers, inside/outside handlers and Err preservation. Native processes and
-worker completion are bounded; process exit codes must be present and stderr
-empty.
+Each gate makes six native runs: at O0 and O2, the unchanged program (exit
+0), the program with one expected value changed (exit 1), and the program
+with a helper failure that escapes (exit 90). Processes and the wait for
+worker threads have time limits. An exit code must be present and standard
+error must be empty.
 
-Worker entry flags and zero-time waits alone do not prove that a worker reached
-monitor contention before a check. Their phase observations supplement the
-native busy-state gate. The successful positive lock runs emit LLVM inputs for
-the deterministic cleanup observer:
+`references.bas` covers: real construction, two references to one object,
+`Nothing`, `ByVal` and `ByRef`, results returned through recursion, and
+failed assignments.
+
+`locks.bas` covers:
+
+- locks mixed with loops;
+- a lock that was left and a lock around it that is still held;
+- a thread taking a lock it already holds;
+- the lock object worked out once only, and the variable that named it
+  assigned again inside the block;
+- a collection while worker threads wait;
+- leaving a lock through the end of the procedure, `GoTo` and an exit from a
+  named loop;
+- a `SyncLock` line that fails with no handler;
+- handlers inside and outside the lock, and `Err` kept;
+- `Err.Raise` directly in the procedure that holds the lock: it does not go
+  to that procedure's own handler, and the lock is released before a caller
+  handles the error.
+
+How the programs keep a failed test from passing unseen:
+
+- The entry procedure sends an unexpected failure to exit 90.
+- A helper result is set to False first and tested in an assertion of its
+  own.
+- A wait stores a marker value first, also inside a running handler.
+
+This matters because a failed `If` condition simply counts as False and the
+program goes on.
+
+A flag set when a worker starts, and a wait with a time of zero, do not prove
+that the worker reached the lock before a check. They only add to what the
+clean-up observer below establishes.
+
+## Clean-up observer
+
+The lock runs that pass write the LLVM text that this gate needs:
 
 ```powershell
 rtk proxy powershell -NoProfile -File compiler/tests/object-monitors/cleanup-check.ps1 -ProgramIR <locks-positive.ll>
 ```
 
-That observer wraps the actual allocation, acquisition and retirement functions
-without replacing their results. It tracks the first six constructed identities
-and the main thread, observes actual worker busy outcomes through bounded safe
-handshakes, and checks retirement depth/count and source continuation markers.
-This distinguishes retained outer locks, handler-local ownership, failed-header
-cleanup and caller locks across recursive invocations. It checks the recursive
-release depths `5,4,4,3,3,2,1`, preserving the caller until its own block ends.
-Changed final release-count expectations form its negative control. The source
-fixtures and this observer must be updated together when construction order or
-the deliberately marked control-flow assertions change.
+`cleanup-oracle.ll` wraps the real functions that allocate an object, take a
+lock and release it. It does not change their results. It follows the first
+six objects constructed and the main thread. It learns through handshakes
+with time limits whether a worker really found a lock busy. It checks how
+deep and how often locks are released, and markers that show where the
+source went on.
 
-The hardened source reference and lock gates each passed six native runs at
-O0/O2: positive exit 0, changed-expectation exit 1, and an escaping helper-failure
-control exit 90. They used the frozen compiler in
-`ube loop dependencies compiler d6c55de7-ddcd-40f9-9101-019142785421`.
-Temporary evidence directories are
-`ube object references 923d86a6-9917-4e9f-8004-4b6750e5eb63` and
-`ube object references 5741bf8b-836e-45a0-9551-7336a564f9d0` respectively.
-All 13 default admission checks also passed with that compiler; evidence is
-`ube class admission b254967b-6c40-4ff5-a8b7-875969033a1b`.
+This tells apart: an outer lock that is kept, a lock owned inside a handler,
+clean-up after a failed `SyncLock` line, and a caller's lock across recursive
+calls. For the recursive case the release depths must be `5,4,4,3,3,2,1`, so
+the caller keeps its lock until its own block ends. The control changes the
+expected final number of releases.
 
-The cleanup observer passed at O0/O2 with positive exit 0 and negative exit 99;
-its evidence is `ube source monitor oracle a13f3d93-2eca-4919-9131-d1c1be11be85`.
-The O0/O2 source-emitted lock LLVM files were byte-identical (SHA-256
-`0CA6711AE7430943342EB4988D9D2265C57957F75D60E7490D58E2EB03EA9362`), and
-the observer compiled that input under both native optimization levels.
+`locks.bas` and the observer depend on each other. Change them together when
+the order of construction changes, or one of the control-flow assertions that
+are marked in the source.
 
-These results supersede the initial runs made before hardening. Source entry
-points route an unexpected failure to failure exit 90, helper results use explicit
-False staging and separate assertions, and waits use sentinel staging even
-inside active handlers. The escaping helper-failure control produced exit 90 at
-both optimization levels. This prevents default failed-If continuation from
-hiding a failed test. The lock fixture also covers direct Err.Raise in the
-owning locked procedure, which bypasses its own handler and releases its monitor
-before a caller handles the failure.
-
-Generated cleanup failure routing has a separate synthetic gate:
+## Failed release
 
 ```powershell
 rtk proxy powershell -NoProfile -File compiler/tests/object-monitors/retirement-check.ps1 -CompilerExe <UBE.exe>
 ```
 
-The injected helper performs the real release first, then restores only the
-cleanup metadata slots and fails with Err 5. This avoids an artificial
-lock leak while exercising the compiler failure path. Both ordinary End SyncLock
-and Exit Function from a held lock must bypass the callee handler, pass the failure
-to its caller without changing the destination value, preserve Err 5, perform
-exactly one terminal root cleanup, and never retry an acquired release. The
-caller must subsequently acquire the same real monitor successfully.
+`retirement-failure.ll` puts a helper in place of the release. The helper
+does the real release first. Then it restores only the slots that record the
+clean-up and fails with `Err` 5. So no lock is really left held, and the
+compiler's failure path still runs.
 
-All eight runs passed with the same frozen compiler: two source paths, O0/O2,
-positive exit 0 and changed-terminal-count exit 99. Source evidence is
-`ube retirement failure cc03b98f-3d4d-4e4d-8131-aff4e58e6f4a`; native evidence
-is `ube source monitor oracle f064c90e-34b2-422f-a5b4-57d1122b7241` for statement
-cleanup and `ube source monitor oracle 8a7dd19d-f6c6-405c-8417-ff0ff3f8275d` for
-return cleanup. No production correction was needed for these assertions.
+Two source paths are tested: an ordinary `End SyncLock`, and `Exit Function`
+from inside a held lock. In both:
 
-These gates cover the admitted empty-class/object-monitor dependency. They do
-not establish class methods, user lifecycle hooks, forms/controls or unload.
+- the failure does not go to the handler of the procedure that held the lock;
+- it goes to the caller, and the value the caller was assigning is unchanged;
+- `Err` is 5;
+- the final clean-up of roots runs exactly once;
+- a release that was taken is never tried again;
+- the caller can afterwards take the same real lock.
 
-The new NativeObjects module is included in the self-host source package.
+The gate makes eight runs: two source paths, O0 and O2, the unchanged
+expectation (exit 0) and a changed final count (exit 99).
+
+## Record
+
+The compiler was the one in
+`ube loop dependencies compiler d6c55de7-ddcd-40f9-9101-019142785421`
+unless a row names another. The evidence folders are under `%TEMP%`.
+
+| Gate | Result | Evidence |
+|---|---|---|
+| `admission-check.ps1 -AdmissionBaseline`, with a compiler from before classes were built | Passed | `ube class admission 39d24e00-0a90-4668-8960-9705a3ed8410` |
+| `admission-check.ps1`, with the compiler package `ube loop dependencies compiler 934baae7-b163-4a48-a77c-febfa45bdcb2` | All 13 default checks passed | `%TEMP%/ube class admission 54249d09-6d54-4fb7-a372-d85d41ec5778` |
+| `admission-check.ps1` | All 13 default checks passed | `ube class admission b254967b-6c40-4ff5-a8b7-875969033a1b` |
+| `reference-check.ps1` | Six native runs passed at O0/O2: exit 0, changed expectation exit 1, escaping helper failure exit 90 | `ube object references 923d86a6-9917-4e9f-8004-4b6750e5eb63` |
+| `lock-check.ps1` | The same six runs passed | `ube object references 5741bf8b-836e-45a0-9551-7336a564f9d0` |
+| `cleanup-check.ps1` | Passed at O0/O2 with positive exit 0 and negative exit 99 | `ube source monitor oracle a13f3d93-2eca-4919-9131-d1c1be11be85` |
+| `retirement-check.ps1` | All eight runs passed | Source: `ube retirement failure cc03b98f-3d4d-4e4d-8131-aff4e58e6f4a`. Native: `ube source monitor oracle f064c90e-34b2-422f-a5b4-57d1122b7241` for `End SyncLock` and `ube source monitor oracle 8a7dd19d-f6c6-405c-8417-ff0ff3f8275d` for `Exit Function` |
+
+The second admission run used this command:
+
+```powershell
+rtk proxy powershell -NoProfile -File compiler/tests/object-monitors/admission-check.ps1 -CompilerExe "$env:TEMP\ube loop dependencies compiler 934baae7-b163-4a48-a77c-febfa45bdcb2\UBE.exe"
+```
+
+For the clean-up observer, the lock LLVM files emitted at O0 and at O2 were
+identical byte for byte (SHA-256
+`0CA6711AE7430943342EB4988D9D2265C57957F75D60E7490D58E2EB03EA9362`), and the
+observer was compiled with that input at both optimization levels.
+
+### Related runs recorded here
+
+The gate for wrong `For Each` and `SyncLock` source belongs to
+`../loop-control`:
+
+```powershell
+rtk proxy powershell -NoProfile -File compiler/tests/loop-control/construct-diagnostics.ps1 -CompilerExe "$env:TEMP\ube loop dependencies compiler d6c55de7-ddcd-40f9-9101-019142785421\UBE.exe"
+```
+
+All seven cases passed: a scalar `For Each` counter, a `Next` with the wrong
+variable, a `Next` list that crosses a `SyncLock` boundary, a wrong end of a
+lock, `Exit Loop` inside a lock with no loop around it, a scalar lock target,
+and `Exit Loop` after a finished `For Each` while the `SyncLock` around it is
+still held. (A scalar is a plain value such as a number, not an object.) Each case requires: a refusal at the exact place, both when
+emitting and when building; unchanged output files; a successful emission
+after the fault is corrected, with identical LLVM hashes; and no publication
+stage left behind. Evidence:
+`%TEMP%/ube construct diagnostics ac95cc72-a9c7-4053-ae67-db1e17972db0`.
+Nothing is run by this gate.
+
+This run was made before 2026-12-01, when `Exit Loop` was removed from the
+compiler (see `../non-vb6-forms/README.md`). The two `Exit Loop` cases now
+use `Exit Do` and `Exit For`.
+
+The module `NativeObjects` is part of the source package for the self-build.
 `rtk proxy powershell -NoProfile -File bootstrap/tests/self-hosting/package-check.ps1`
-passed all 340 packaging assertions after the source edits were stable; evidence
-is `ube self-host sources 66079ee6-81bb-4a65-a1f2-741324b1e083`. This is source
-packaging verification, not an executable self-hosting claim.
+passed all 340 packaging assertions; evidence
+`ube self-host sources 66079ee6-81bb-4a65-a1f2-741324b1e083`. This checks the
+package of sources only, not a compiler built from it.

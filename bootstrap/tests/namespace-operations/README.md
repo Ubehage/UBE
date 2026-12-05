@@ -1,7 +1,46 @@
-# Namespace operations gate
+# namespace-operations gate: creating, removing and replacing files and folders
 
-Run check.ps1 -BootstrapExe <current bootstrap>. The source gate executes 44 assertions at O0/O2 for Path.TryKind, exclusive Directory.TryCreate, empty-only Directory.TryRemove, File.TryDelete and File.TryReplace. Replacement uses MoveFileExW flags 9 (replace existing and write through), without cross-volume copy. Inputs use the shared strict UTF-8 path decoder and 4096-byte bound. No primitive recursively removes directories or decides compiler publication policy.
+Run `check.ps1 -BootstrapExe <current bootstrap>`. The gate executes 44
+assertions at O0 and O2 for these primitives:
 
-Create collisions (native 80/183) report Failure 17 / Err 58. Mutation missing paths (native 2/3) report Failure 18 / Err 53; other native refusals report Failure 5 / Err 57. Path.TryKind succeeds with Kind 0 only for native errors 2/3, Kind 1 for a file and Kind 2 for a directory. Unexpected errors preserve Kind and fail. Request and allocation failures retain established codes 1/3 and Err 5/7.
+| Primitive | Does |
+|---|---|
+| `Path.TryKind` | Tells whether a path is nothing, a file or a folder. |
+| `Directory.TryCreate` | Creates a folder. Fails when it exists. |
+| `Directory.TryRemove` | Removes a folder. Only an empty folder is removed. |
+| `File.TryDelete` | Deletes a file. |
+| `File.TryReplace` | Moves a file over another. |
 
-The source gate checks exact replaced bytes, missing-source preservation, wrong-kind refusals and cleanup. Evidence: 04e4aad6-d24d-4b83-98c8-8f07168b7fef. The resource-metadata fault gate additionally covers injected collisions, access refusal, missing paths, cross-volume replacement, aliases, allocation failure, recovery and leak checks.
+- `File.TryReplace` uses `MoveFileExW` with flags 9 (replace existing and
+  write through). It does not copy between volumes.
+- Paths go through the shared strict UTF-8 path decoder and have at most 4096
+  bytes.
+- No primitive removes folders recursively. No primitive decides how the
+  compiler publishes its output.
+
+## Results and error numbers
+
+| Case | Native error | `Failure` | `Err` |
+|---|---|---|---|
+| Create only: the name exists | 80 or 183 | 17 | 58 |
+| Any operation: the path is missing | 2 or 3 | 18 | 53 |
+| Any other refusal by the operating system. This includes 80 and 183 when the operation is not a create. | other | 5 | 57 |
+| Invalid request | | 1 | 5 |
+| Allocation failure | | 3 | 7 |
+
+`Path.TryKind` succeeds with `Kind` 0 only for the native errors 2 and 3. It
+gives `Kind` 1 for a file and `Kind` 2 for a folder. On any other error it
+returns `False` and leaves `Kind` unchanged.
+
+## What the gate checks
+
+The gate checks the exact bytes of a replaced file, that a missing source
+leaves the destination unchanged, refusals for the wrong kind of path, and
+clean-up. The [resource-metadata gate](../resource-metadata/README.md) records
+injected failures of these primitives: collisions, access refusal, missing
+paths, replacement across volumes, aliases, allocation failure, recovery and
+leak checks.
+
+## Recorded result
+
+Evidence: 04e4aad6-d24d-4b83-98c8-8f07168b7fef.

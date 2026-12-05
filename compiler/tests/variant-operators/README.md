@@ -1,9 +1,7 @@
 # Operators on a Variant
 
 Every operator of the language works on a `Variant`, as in Visual Basic 6
-(`lang-doc/UBE-language.md`, section 2). Added on 2026-12-04 as the second
-part of the sixth step of the roadmap item "VB6 values". Before it an
-operator with a `Variant` on one side was refused (0/8/14).
+(`lang-doc/UBE-language.md`, section 2).
 
 ## What is accepted
 
@@ -34,13 +32,12 @@ Loop
 `Operators.bas` applies every operator to every pair of fourteen values
 held in a `Variant` (nothing, `True`, a `Byte`, two `Integer`s, a `Long`, a
 `Single`, a `Double`, three texts, two zeros and Null) and writes the kind
-and the value of each result, or the number of the error: 3766 answers
-(Null joined the table on 2026-12-04, with `Empty` and `Null` as values:
-[../variant-values/README.md](../variant-values/README.md)). The same
-file was built by VB6 on 2026-12-04 (`vb6-probe.ps1`; the answers are in
-`vb6-results.txt`), and the gate requires the compiler's program to write
-the same answers, but for the one difference below. VB6 gave the same
-answers as native code and as p-code.
+and the value of each result, or the number of the error: 3766 answers.
+The same file was built by VB6 on 2026-12-04 (`vb6-probe.ps1`; the answers
+are in `vb6-results.txt`), and the gate requires the compiler's program to
+write the same answers, but for the one difference below. VB6 gave the same
+answers as native code and as p-code. `Empty` and `Null` as values are in
+[../variant-values/README.md](../variant-values/README.md).
 
 | Question | VB6 and UBE |
 |---|---|
@@ -114,15 +111,18 @@ It builds `Operators.bas`, unoptimized and optimized, and compares its 3766
 answers with VB6's; builds a second program that checks a `Variant` beside
 values of declared types in ordinary statements and a `LongLong` in a
 `Variant`; and requires four programs to be refused, each with the place of
-the message.
+the message. `-Show <number>` prints that many of the answers that differ.
+`-Clang <path>` names another `clang.exe` than
+`C:\Program Files\LLVM\bin\clang.exe`.
 
 `vb6-probe.ps1` writes `vb6-results.txt` again. It is needed only when
 `Operators.bas` changes, and needs Visual Basic 6 (`../../../VB6.md`).
 
 ## Record
 
-2026-12-04, Visual Basic 6.00.9782 and Clang 23.1.3. The rows are of the
-table without Null (3250 answers); the record with Null in it is in
+Part of the roadmap item "VB6 values". 2026-12-04, Visual Basic 6.00.9782
+and Clang 23.1.3. The rows are of the table before Null was added to it
+(3250 answers); the record with Null in it is in
 [../variant-values/README.md](../variant-values/README.md).
 
 | Command | Result |

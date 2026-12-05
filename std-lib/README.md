@@ -1,183 +1,231 @@
 # UBECore standard library
 
-UBECore provides ordinary language-support algorithms as UBE source, with a
-narrow compiler intrinsic and platform boundary. [UBECore.UBE](UBECore.UBE)
-contains its current portable buffer, file-I/O, UTF-8, text and collection modules.
+UBECore is the standard library of UBE. It is written in UBE. The compiler
+knows only the basic building blocks of the language; the rest is ordinary
+library code in this folder (`../lang-doc/UBE-language.md` section 4).
 
-The Windows target adds the modules in
-[UBECore.Windows.UBE](UBECore.Windows.UBE). The generic
-[library packager](tools/package-library.ps1) combines both authoritative manifests
-into an installed `library/UBECore.UBE` catalog and preserves source bytes and
-relative paths. It selects the compilation target, not modules needed by a
-particular compiler build. The installed sources remain ordinary editable UBE;
-`sources.sha256` is an informational packaging ledger, not an authority check or
-a required cache. Editing a source file does not require refreshing that ledger.
-The [packaging gate](tests/library-package/check.ps1) checks exact copies,
-catalog membership, duplicate identities, path containment and refusal to
-overwrite existing installations.
+Some library procedures are *intrinsic*: they are declared with no body, and
+an `Attribute Name.UBE_Primitive = "Role"` line binds them to an operation
+that the compiler and the runtime supply. The role name selects the operation.
+The spelling of the procedure name does not.
 
-Compiler packages include this ordinary library alongside their compiler support.
-`--stdlib <manifest>` selects another source catalog for a compilation request;
-the default is `library/UBECore.UBE` beside the running compiler. Public lookup
-and reachability belong to the compiler's ordinary declaration rules. The
-compiler project's explicit source entries are retained as the owner-approved
-bootstrap compatibility exception; they do not define a separate installed
-standard library.
+## Project files and packaging
 
-[Named leases](LEASE-CONTRACT.md) provide recoverable OS reservations with
-explicit ownership. Output publication uses them to refuse overlapping writes
-to one physical destination while preserving cleanup retry ownership.
+| File | Lists |
+|---|---|
+| [UBECore.UBE](UBECore.UBE) | The portable modules in `src/portable/` |
+| [UBECore.Windows.UBE](UBECore.Windows.UBE) | The Windows modules in `src/win-lib/` |
 
-The [typed text library](TEXT.md) provides String length, strict UTF-8 import
-and export, concatenation, binary comparison and admitted integer/Boolean/Single/Double
-conversions. String values use precise automatic collection, including across
-worker captures and retained array-element aliases. `Memory.CollectGarbage`
-requests a synchronous pass. Algorithms are ordinary UBE; native roles supply
-allocation, exact roots, publication and thread coordination. See the
-[native acceptance evidence](../runtime/tests/managed-text/README.md).
+[tools/package-library.ps1](tools/package-library.ps1) joins both project
+files into one installed catalog, `library/UBECore.UBE`, and copies the source
+files with their bytes and relative paths unchanged. It selects the modules of
+the compilation target, not the modules one compiler build happens to need.
 
-Single/Double parsing, shortest round-trip formatting, constant arithmetic and
-power use shared ordinary UBE numeric modules. Finite values, signed zero,
-subnormals, checked conversions and failure preservation are covered by the
-[exact numerical gates](tests/floating-point/README.md). These modules add no
-separate runtime installation; Currency, Decimal and Variant remain outside
-this implemented increment.
+The installed sources stay ordinary UBE source that can be edited.
+`sources.sha256` is a list written at packaging time for information. Nothing
+checks against it, and editing a source file does not require refreshing it.
 
-`Utf8.TryDecodeScalar` and `Utf8.TryEncodeScalar` convert one Unicode scalar
-to or from counted UTF-8 bytes without allocating a String. They accept U+0000,
-supplementary values and noncharacters, reject malformed encodings and surrogate
-values, and preserve output arguments/destination bytes on failure. These
-ordinary UBE routines use the compiler's checked integer multiplication,
-division and remainder support. The [scalar codec gate](tests/unicode-scalars/README.md)
-checks every valid Unicode scalar against independent expected UTF-8 bytes at
-O0/O2 through both compilers. Exact bounds, Boolean status and Err behavior are
-in [UNICODE-SCALARS.md](UNICODE-SCALARS.md). These byte codecs are also used by
-the String layer. The broader compatibility-function inventory remains separate.
+[tests/library-package/check.ps1](tests/library-package/check.ps1) checks
+exact copies, catalog membership, duplicate identities, path containment, and
+that an existing installation is not overwritten.
 
-`ByteText.TryAppendInteger` appends exact signed decimal ASCII, including the
-LongLong minimum, into a zero-based destination with a caller-owned Used count.
-It uses a private 20-byte scratch span and publishes Used only after the final
-copy. False preserves the destination and Used; negative Used records Err 5,
-insufficient capacity or invalid bounds records Err 9, and success preserves Err.
-It does not allocate managed String storage or grow the destination.
+A compiler package holds this library beside the compiler's own support
+files. The compiler reads `library/UBECore.UBE` beside the running compiler.
+The command-line option `--stdlib <path>` names another catalog for one
+compilation. It may be given once, with every form of the compiler command.
+The compiler makes the path absolute, loads that catalog as the standard
+library in place of the default one, and protects it from being overwritten
+as output. Records:
+[bootstrap/tests/command-options/README.md](../bootstrap/tests/command-options/README.md)
+and `../compiler/tests/standard-library/check.ps1`.
 
-`FileBytes.TryWriteByteRange` writes a validated logical Start/Count span in
-requests of at most 65,536 bytes, accepts confirmed partial progress and rejects
-zero progress. It neither flushes nor closes. Invalid spans report Failure 1
-and Err 5 before writing; zero progress reports Failure 15 and Err 57. A failed
-write may leave confirmed bytes in the file. The caller retains the owner.
-`TryWriteAllBytes` delegates to this helper and flushes after success. The
-focused [text-output gate](../bootstrap/tests/byte-text/check.ps1) checks exact
-decimal text, publication, progress, file contents and resource ownership.
+The compiler's own project lists its library source files explicitly. That
+list does not define a second installed library.
 
-`Utf8.TrySequenceWidth` validates one Unicode scalar encoding in zero-based
-counted bytes and returns its byte and UTF-16 widths without allocating a
-String. Invalid encodings or spans return False with zero widths; successful
-validation preserves Err. Use distinct width-output variables and immutable
-source bytes. The helper rejects nonzero array bounds, overlong encodings,
-surrogates and values above U+10FFFF; source-specific control-character and
-lexical rules belong to the scanner. Its focused gate passed 37 source cases at both
-optimization levels, plus a changed-input control. See the
-[source-scanning dependency](../bootstrap/SOURCE-SCANNING.md) for its use by the
-UBE-written scanner and the distinction between byte and text positions.
+The modules in `../runtime/managed-support-sources.txt` are also installed as
+*managed support*: library code that the compiler calls by itself, for example
+to join two strings. See `../runtime/support-linkage.md`.
 
-`BufferPrimitives.ByteStorageLength` binds `Array.Length` and returns the logical
-element count. `BufferPrimitives.CopyByteRange` binds `Memory.CopyBytes`; offsets
-are relative to the payload start regardless of language lower bounds. It
-validates complete spans before writing and handles overlapping ranges.
+## Modules
 
-CopyByteRange returns an ordinary usable Boolean. Invalid count returns False
-with Err 5; invalid offsets/spans return False with Err 9. Failure preserves the
-destination; success preserves the previous Err record. False does not transfer
-to an On Error handler by itself.
+Portable modules (`src/portable/`):
 
-`ByteBuffers.AppendBytes` is ordinary UBE code. It validates the destination's
-used count and capacity, copies the requested source span, and publishes Used
-only after success. It returns the new count. Negative Used/Count values raise
-Err 5, and insufficient capacity raises Err 9; primitive failure is explicitly
-raised by the wrapper. Those raises leave the function at once and the caller's statement fails, so caller
-assignment/handler rules apply. No allocation or external resource cleanup is
-required by this capacity-limited helper; it does not grow the destination.
+| Module | Contains |
+|---|---|
+| `CharacterCodes` | Names for the ASCII character codes |
+| `ErrorNumbers` | Names for the run-time error numbers recorded in `Err` |
+| `FileFailures` | Names for the values of the `Failure` argument of file operations |
+| `FloatFormats` | The fixed numbers of the `Single` and `Double` formats |
+| `BufferPrimitives` | Intrinsic operations on `Byte` arrays: length, resize, copy, move |
+| `ByteBuffers` | `AppendBytes` |
+| `ByteText` | Writes whole numbers and Booleans as ASCII bytes |
+| `FilePrimitives` | Intrinsic file operations, and `SetError` |
+| `FileBytes` | Reads and writes whole files through `FilePrimitives` |
+| `SystemPrimitives` | Intrinsic operations: command line, standard output and error, path of the executable, clock |
+| `StandardStreams` | `TryWriteBytes`: writes bytes to standard output or standard error |
+| `Utf8` | Checks, decodes and encodes one UTF-8 sequence |
+| `InvariantNumbers` | Reads numbers and Booleans from text |
+| `BinaryFloat`, `BinaryFloatValues`, `BinaryFloatMath`, `BinaryFloatText`, `BinaryFloatPower` | `Single` and `Double` algorithms done with whole numbers only: text conversion, arithmetic on constants, power |
+| `FloatPrimitives` | Intrinsic operations: the bits of a floating-point number |
+| `VariantPrimitives` | Intrinsic operation: the tag of a `Variant` |
+| `VariantValues` | `IsEmpty`, `IsNull`, `IsMissing`, `VarType` |
+| `VariantOperators` | The operators of the language on a `Variant` |
+| `Memory` | `CollectGarbage` |
+| `TextPrimitives` | Intrinsic operations on the storage of a `String` |
+| `Text` | `String` operations: length, UTF-8 import and export, joining, comparing, conversions |
+| `TextPublication` | Managed support: checks a new text before it becomes a `String` |
+| `ManagedPrimitives` | Intrinsic operations for the collector |
+| `ManagedMemory` | Managed support: the collector |
+| `ObjectPrimitives` | Intrinsic operations for object locks |
+| `MonitorSupport` | Managed support: waits for an object lock (`SyncLock`) |
+| `PathPrimitives` | Intrinsic path operations |
+| `DirectoryPrimitives` | Intrinsic operations: create and remove one directory |
+| `ProcessPrimitives` | Intrinsic operations on child processes |
+| `ThreadPrimitives` | Intrinsic operations on threads, and `Yield` |
+| `LeasePrimitives` | Intrinsic operations: named leases |
+| `NumberedFiles` | The files a program opens by number |
+| `Conversion` | The conversion functions of Visual Basic |
 
-`BufferPrimitives.TryResizeBytes` binds `Array.TryResize` and
-`BufferPrimitives.TryCopyBytes` binds `Array.TryCopy`. These return usable Boolean
-status and publish replacement storage only on success. Resize uses zero-based
-bounds and optionally preserves the intersection of old and new logical indices.
-Copy preserves the source bounds and produces an independent value. Negative
-resize count records Err 5; allocation or storage-limit failure records Err 7.
-Success leaves the Err record unchanged. These declarations do not add a growing
-append algorithm; the ordinary AppendBytes contract stays capacity-limited.
+`ManagedPrimitives`, `ManagedMemory`, `ObjectPrimitives`, `MonitorSupport`
+and `TextPublication` are not listed in `UBECore.UBE`. They are installed only
+as managed support.
 
-The bounded compiler admits fixed and dynamic rank-one scalar/finite-record
-arrays. Default dynamic values are empty. Managed text, reference-bearing records
-and general collection remain separate dependencies. The [runtime inventory](INVENTORY.md) and
-[per-name ledger](VB6-RUNTIME-INVENTORY.md) describe the wider planned surface;
-these modules do not implement that full inventory.
+Windows modules (`src/win-lib/`):
 
-The [counted-buffer gate](../bootstrap/tests/counted-buffers/README.md) compiles
-these actual modules with native O0/O2 fixtures. Its 25 groups passed on
-2026-11-10, including record-only primitive failure versus ordinary AppendBytes
-failure, overlap, validation and publication behavior.
+| Module | Contains |
+|---|---|
+| `WindowsArguments` | Writes and reads arguments of a Windows command line |
+| `WindowsPaths` | Windows path rules: absolute path, parent, same path, containment |
+| `WindowsImages` | Checks that a file is an AMD64 Windows executable |
 
-The [dynamic-storage gate](../bootstrap/tests/dynamic-storage/README.md) passed
-41 groups on 2026-11-10, covering growth, independent replacement, allocation
-failures, the then-current page quota, cleanup and live element aliases at O0/O2.
-The fixed heap quota is now removed; checked accounting and deterministic
-allocation-failure gates supersede those earlier exhaustion assumptions.
+## Documents
 
-`FilePrimitives` declares explicit open, exclusive create, read, write, flush
-and close operations plus record-only Error.Set. Paths are strict UTF-8 bytes;
-contents are uninterpreted bytes. A failed close keeps the live token so the
-caller can retry. Exclusive creation never truncates an existing file.
+| Document | Subject |
+|---|---|
+| [TEXT.md](TEXT.md) | `String` values, the `Text` module, `Memory.CollectGarbage` |
+| [UNICODE-SCALARS.md](UNICODE-SCALARS.md) | `Utf8.TryDecodeScalar` and `Utf8.TryEncodeScalar` |
+| [FILE-BYTES-CONTRACT.md](FILE-BYTES-CONTRACT.md) | Opening, reading and closing files; the `Failure` values; `FileBytes` |
+| [FILE-OUTPUT-CONTRACT.md](FILE-OUTPUT-CONTRACT.md) | Creating, writing and flushing files |
+| [LEASE-CONTRACT.md](LEASE-CONTRACT.md) | Named leases |
+| [ARRAY-MOVE.md](ARRAY-MOVE.md) | Moving an array without copying it |
+| [INVENTORY.md](INVENTORY.md) | The VB6 library functions and where each belongs in UBE |
+| [VB6-RUNTIME-INVENTORY.md](VB6-RUNTIME-INVENTORY.md) | The same, one row per VB6 name (generated) |
 
-`FileBytes.TryReadAllBytes` is ordinary UBE code. It reads up to the smaller of
-MaximumBytes and 1,048,576, accepts partial progress, detects premature EOF/growth,
-and closes before publishing an independent Result. Failure preserves Result
-and returns any still-live Token to the caller for cleanup. Token must start
-at zero; scalar outputs must not alias. `FileBytes.TryWriteAllBytes` advances
-by confirmed progress, rejects zero progress and flushes. The caller still
-owns the file and must close it, including after failure.
+## Functions a program calls by their VB6 names
 
-The [file gate](../bootstrap/tests/file-io/README.md) checks actual UBE source
-at O0/O2 with independent byte readback and injected allocation/I/O failures.
-The contracts are [FILE-BYTES-CONTRACT.md](FILE-BYTES-CONTRACT.md) and
-[FILE-OUTPUT-CONTRACT.md](FILE-OUTPUT-CONTRACT.md). Byte packing is explicit
-and measured; no zero-copy claim is made for this bootstrap representation.
+| Module | Functions | Record |
+|---|---|---|
+| `Conversion` | `CBool`, `CByte`, `CInt`, `CLng`, `CLngLng`, `CSng`, `CDbl`, `CStr`, `CVar`, `Hex`, `Oct`, `Str`, `Val`, `Int`, `Fix` | [compiler/tests/conversion-functions/README.md](../compiler/tests/conversion-functions/README.md) |
+| `NumberedFiles` | `EOF`, `LOF`, `Loc`, `FreeFile`, and the procedures that the statements `Open`, `Close`, `Line Input #`, `Input #`, `Print #`, `Write #`, `Get`, `Put` and `Seek` call | [compiler/tests/numbered-files/README.md](../compiler/tests/numbered-files/README.md) |
+| `VariantValues` | `IsEmpty`, `IsNull`, `IsMissing`, `VarType` | |
 
-`NumberedFiles` is what the statements `Open`, `Close`, `Line Input #`,
-`Input #`, `Print #`, `Write #`, `Get`, `Put` and `Seek` call,
-with the functions `EOF`, `LOF` and `FreeFile`; the record is
-[compiler/tests/numbered-files/README.md](../compiler/tests/numbered-files/README.md).
-
-`Conversion` holds the conversion functions of Visual Basic: `CBool`, `CByte`,
-`CInt`, `CLng`, `CLngLng`, `CSng`, `CDbl`, `CStr`, `CVar`, `Hex`, `Oct`, `Str`,
-`Val`, `Int` and `Fix`. A program calls them by their plain names; the record is
-[compiler/tests/conversion-functions/README.md](../compiler/tests/conversion-functions/README.md).
-
-`VariantOperators` works out the operators of the language on a `Variant`:
-the compiler calls `Binary` or `Unary` wherever one side of an operator is a
-`Variant`. The record is
+`VariantOperators` works out the operators of the language on a `Variant`.
+The compiler calls `Binary` or `Unary` wherever one side of an operator is a
+`Variant`. Record:
 [compiler/tests/variant-operators/README.md](../compiler/tests/variant-operators/README.md).
 
-`FilePrimitives` declares counted open, exclusive create, read, write, flush and
-close roles plus record-only `Error.Set`. Callers explicitly own and close tokens;
-a failed close leaves ownership available for retry. `FileBytes.TryReadAllBytes`
-is ordinary UBE policy: it clamps the requested maximum to the current 1 MiB
-array capacity, accepts partial progress, rejects premature EOF or growth,
-closes before publishing an independent result, and preserves primary errors
-through cleanup. Its Token output retains any failed-close owner.
+Most VB6 library functions are not built yet. [INVENTORY.md](INVENTORY.md)
+lists them.
 
-`FileBytes.TryWriteAllBytes` advances through confirmed partial writes, rejects
-zero progress and flushes on completion. It leaves the caller's explicit token
-open. Both helpers return usable Boolean status; they do not raise automatically.
-The [file-I/O gate](../bootstrap/tests/file-io/README.md) compiles and executes these
-actual modules, including independent native-file readback and controlled target
-failures.
+## Byte buffers
 
-Whole-input and array capacity are separate from the 65,536-byte transfer
-ceiling and 4,096-byte path ceiling. Ordinary FileBytes loops split larger
-buffers into bounded chunks. The [source-storage gate](../bootstrap/tests/source-storage/README.md)
-passed 16 checks at O0/O2, including 1 MiB round trips, short transfers,
-oversized request rejection and injected allocation failure/retry. These buffers
-support the [UBE module parser](../bootstrap/MODULE-PARSING.md). Managed String
-support is described above; recursive record layout remains a separate dependency.
+In the procedures below, a start or an offset counts from the first element of
+the array, whatever the lower bound of the array is. A procedure that returns
+`Boolean` returns `False` when it cannot do its work. `False` alone does not
+make the calling statement fail and does not jump to an `On Error` handler.
+Unless stated otherwise, success leaves `Err` unchanged.
+
+### `BufferPrimitives`
+
+| Procedure | Role | Does |
+|---|---|---|
+| `ByteStorageLength(Values())` | `Array.Length` | Returns the number of elements. |
+| `CopyByteRange(Source(), SourceStart, Destination(), DestinationStart, Count)` | `Memory.CopyBytes` | Copies `Count` bytes. It checks both complete spans before it writes. The two ranges may overlap. |
+| `TryResizeBytes(Values(), Count, Preserve)` | `Array.TryResize` | Gives the array `Count` elements with lower bound zero. With `Preserve`, elements whose index exists both before and after keep their values. |
+| `TryCopyBytes(Destination(), Source())` | `Array.TryCopy` | Makes `Destination` an independent copy of `Source`, with the bounds of `Source`. |
+| `TryMoveBytes(Destination(), Source())` | `Array.Move` | See [ARRAY-MOVE.md](ARRAY-MOVE.md). |
+
+| Failure | `Err` |
+|---|---:|
+| `CopyByteRange`: invalid count | 5 |
+| `CopyByteRange`: invalid offset or span | 9 |
+| `TryResizeBytes`: negative count | 5 |
+| `TryResizeBytes`, `TryCopyBytes`: no memory, or a storage limit | 7 |
+
+A failed call leaves the destination unchanged. `TryResizeBytes` and
+`TryCopyBytes` replace the storage only when they succeed.
+
+### `ByteBuffers.AppendBytes`
+
+```vb
+Public Function AppendBytes(ByRef Destination() As Byte, ByRef Used As Long, ByRef Source() As Byte, ByVal SourceStart As Long, ByVal Count As Long) As Long
+```
+
+`Used` is the number of bytes of `Destination` already in use. `AppendBytes`
+copies `Count` bytes of `Source` after them, then adds `Count` to `Used` and
+returns the new `Used`. It changes `Used` only after the copy succeeded. It
+does not allocate and does not enlarge `Destination`.
+
+This function raises errors with `Err.Raise`, so a failure makes the caller's
+statement fail:
+
+| Failure | `Err` |
+|---|---:|
+| Negative `Used` or `Count` | 5 |
+| Not enough room in `Destination` | 9 |
+| `CopyByteRange` failed | the error it recorded |
+
+### `ByteText.TryAppendInteger`
+
+```vb
+Public Function TryAppendInteger(ByRef Destination() As Byte, ByRef Used As Long, ByVal Value As LongLong) As Boolean
+```
+
+Appends `Value` as decimal ASCII text with a minus sign when negative. It
+handles the smallest `LongLong`. `Destination` must have lower bound zero.
+The function builds the digits in a private 20-byte buffer and changes `Used`
+only after the final copy. It does not allocate `String` storage and does not
+enlarge `Destination`.
+
+| Failure | `Err` | Effect |
+|---|---:|---|
+| Negative `Used` | 5 | `Destination` and `Used` unchanged |
+| Not enough room, or invalid bounds | 9 | `Destination` and `Used` unchanged |
+
+`ByteText.TryAppendBoolean` appends the Boolean word in the same way.
+
+### `Utf8.TrySequenceWidth`
+
+```vb
+Public Function TrySequenceWidth(ByRef Bytes() As Byte, ByVal Offset As Long, ByVal Length As Long, ByRef ByteWidth As Long, ByRef Utf16Width As Long) As Boolean
+```
+
+Checks the UTF-8 encoding of one Unicode scalar value (one character code) at
+`Offset` and returns its width in bytes and in UTF-16 units. It allocates
+nothing.
+
+- It rejects arrays whose lower bound is not zero, overlong encodings,
+  surrogates and values above U+10FFFF.
+- An invalid encoding or span returns `False` with both widths zero.
+- The two width variables must be different variables, and the source bytes
+  must not change during the call.
+- Rules about control characters and source text belong to the scanner, not
+  to this function.
+
+Records: `../bootstrap/SOURCE-SCANNING.md`.
+`Utf8.TryDecodeScalar` and `Utf8.TryEncodeScalar` are in
+[UNICODE-SCALARS.md](UNICODE-SCALARS.md).
+
+## Test records
+
+| Subject | Record |
+|---|---|
+| Floating-point algorithms | [tests/floating-point/README.md](tests/floating-point/README.md) |
+| Reading numbers from text | [tests/invariant-numbers/README.md](tests/invariant-numbers/README.md) |
+| UTF-8 scalar codec | [tests/unicode-scalars/README.md](tests/unicode-scalars/README.md) |
+| `ByteText` and `FileBytes.TryWriteByteRange` | [bootstrap/tests/byte-text/README.md](../bootstrap/tests/byte-text/README.md) |
+| Counted buffers (`BufferPrimitives`, `ByteBuffers`) | [bootstrap/COUNTED-BUFFERS.md](../bootstrap/COUNTED-BUFFERS.md) |
+| Resizing and copying arrays | [bootstrap/tests/dynamic-storage/README.md](../bootstrap/tests/dynamic-storage/README.md) |
+| File reading and writing | [bootstrap/tests/file-io/README.md](../bootstrap/tests/file-io/README.md) |
+| Files of 1 MiB, transfer in chunks | [bootstrap/tests/source-storage/README.md](../bootstrap/tests/source-storage/README.md) |
+| `String` and collection | [runtime/tests/managed-text/README.md](../runtime/tests/managed-text/README.md) |

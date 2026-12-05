@@ -1,222 +1,235 @@
-# UBE 1.0 threading and memory model
+# Threads
 
-> **Replaced on 2026-11-30.** The language is defined by [UBE-language.md](UBE-language.md).
-> This file was written earlier and was found unreliable in the
-> [specification audit](../project-docs/Specification-Audit.md). Multithreading is stated in `UBE-language.md` section 3.2. This file is mostly runtime design; treat it as implementation notes for the runtime that exists.
-> It is kept until what is still useful in it has been moved elsewhere.
+The language rules for threads are in [`UBE-language.md`](UBE-language.md),
+section 3.2: `CallNew` starts a procedure on a new thread, `SyncLock` lets one
+thread at a time run a block, everything else is a library procedure, and a
+missing lock must never crash the program.
 
-**Status:** normative UBE 1.0 contract
+This document holds the details. The runtime in `../runtime/` and the library
+module `../std-lib/src/portable/ThreadPrimitives.bas` follow it. Everything
+here is built and tested unless a section says "Not built yet". The tests are
+`runtime/tests/threads`, `runtime/tests/callnew`,
+`runtime/tests/object-monitors` and `compiler/tests/object-monitors`.
 
-This contract supplements the source forms and lifecycle rules in
-`language-definition.md`. Thread support is linked into programs that use it;
-there is no external scheduler or VM.
+Words used here: the *worker* is the new thread. The *entry procedure* is the
+procedure the worker was started with.
 
-Language-facing failures use `error-handling.md`: the call fails and gives no
-value, the error is recorded in the thread-local Err, and the statement is
-skipped by default or an enabled caller handler takes over. A wait answers with a
-`Boolean`. A time-out or a stop request is not an error: the wait returns a usable `False`. The owner-approved exception for implicit
-Static-initialization waiting is specified below. The stored Err record never
-determines whether a call failed.
+## Starting a thread: `CallNew`
 
-## Ordinary shared access
-
-CallNew follows explicit Call target and argument syntax for Subs and Functions.
-It yields a thread identifier and discards a target Function's own result.
-Ordinary ByVal copies and ByRef aliases are prepared in source order before the
-worker becomes observable. Referenced storage and argument temporaries remain
-valid for the worker's use; the thread boundary does not change parameter modes.
-
-All normally visible program state remains accessible from every UBE thread.
-Scalar and managed-reference reads/writes are non-tearing and observe a
-complete value written by some thread. The implementation cannot invent an
-out-of-thin-air value, access freed storage, introduce LLVM undefined behavior,
-or corrupt collector metadata because user synchronization is absent.
-
-Unsynchronized competing accesses are nevertheless a logical data race. Their
-relative order and final result are unspecified. Custom values and arrays may
-expose a mixture of complete field/element writes unless protected; no mixture
-may contain an invalid managed reference. Programs requiring an invariant use
-`SyncLock`, atomics, or message passing.
-
-## Happens-before ordering
-
-The following establish visibility in addition to each thread's source order:
-
-- evaluation of `CallNew` arguments happens before the worker begins;
-- a worker's actions happen before `ThreadWait` observes its completion,
-  whether the wait returns `True` or fails because that worker failed;
-- successful Static initialization happens before another thread observes that
-  storage as initialized; an attempt's recorded failure is likewise published
-  before its participants receive that outcome;
-- outermost `SyncLock` release happens before the next successful acquisition
-  of the same object monitor;
-- all approved atomic operations participate in one sequentially consistent
-  order;
-- `ThreadEvent.Set` happens before a waiter released by that signal;
-- `Semaphore.Release` happens before the acquisition consuming that permit;
-- enqueue happens before the matching FIFO dequeue exposes a message; and
-- synchronous event dispatch completes before `RaiseEvent` returns.
-
-Compiler/backend transformations must preserve these relationships and the
-observable ordering of errors, callbacks, hooks, volatile foreign transitions,
-and synchronization.
-
-## Coordination library
-
-Because UBE 1.0 constructors are parameterless, configured synchronization
-objects use factories:
-
-```ube
-Function CreateThreadEvent(Optional ByVal ManualReset As Boolean = False, _
-                           Optional ByVal InitiallySignaled As Boolean = False) _
-                           As ThreadEvent
-Function CreateSemaphore(ByVal InitialCount As LongLong, _
-                         ByVal MaximumCount As LongLong) As Semaphore
+```vb
+Dim Worker As LongLong
+Worker = CallNew ProcessItems(InputPath, 10)   ' keep the thread number
+CallNew Background.Logger(LogPath)             ' or ignore it
+CallNew IdleWorker
 ```
 
-`ThreadEvent.Wait(timeout)` follows the common wait convention: it returns the
-`Boolean` `True` when the event was signaled and `False` on time-out or
-cancellation. Auto-reset
-events release at most one waiter per signal and consume the signaled state;
-manual-reset events release all current/future waiters until `Reset`. `Set` and
-`Reset` are idempotent and return the `Boolean` `True` on success; an invalid or unloaded
-object makes the call fail and records `Err`.
+- `CallNew` takes a `Sub` or a `Function`. The name and the arguments are
+  written as after `Call`, with the same rules for names, visibility and
+  parameters. The parentheses may be left out when there are no arguments.
+- `CallNew` can be a statement or part of an expression. Its value is the
+  thread number. The value a `Function` returns is thrown away.
+- The arguments are worked out once, from left to right, on the thread that
+  runs `CallNew`, before the worker starts.
+- `ByVal` and `ByRef` mean what they mean in an ordinary call. A `ByVal`
+  number, string, array or `Type` value is copied. A `ByVal` object is not
+  copied: both threads then refer to the same object. A `ByRef` argument
+  refers to the caller's variable, so both threads use the same variable.
+- The variable behind a `ByRef` argument, and every temporary value made for
+  an argument, stays valid for as long as the worker uses it. This holds also
+  when the procedure that ran `CallNew` has already returned.
+- If the thread cannot be started, the statement fails and `Err` is recorded
+  (`UBE-language.md`, section 3.4). No thread and no thread number is left
+  behind.
 
-`Semaphore.Wait(timeout)` consumes one permit and returns `True`; on time-out or
-cancellation it returns `False`. `Release(Optional Count = 1)`
-adds permits and returns `True`; nonpositive release, overflow beyond maximum, or an
-invalid object makes the call fail and records `Err`. Waiter selection is fair FIFO subject to
-cancellation and host scheduling.
+Limits of the compiler today. Each of these is refused when the program is
+built:
 
-`MessageQueue.Enqueue(ByVal Value As Variant)` copies a value into the FIFO;
-object payloads retain their shared reference. `Dequeue(ByRef Value As Variant,
-timeout)` returns `True` and writes `Value` only on success. Timeout/cancellation
-returns `False` and leaves the destination unchanged. Queue unload wakes waiters; their
-calls fail and record `Err`, also leaving the destination unchanged.
+- `CallNew` on a `Declare` procedure.
+- `CallNew` on a method of an object. Starting a method of an object as a
+  thread is not built yet.
+- A field of an object passed `ByRef` to `CallNew`. This is refused also when
+  a procedure passes its own `ByRef` parameter on to `CallNew` and is called
+  with such a field.
+- `CallNew` on a procedure that has an `Optional` parameter.
+- An `Optional ByRef` parameter handed on to a thread.
 
-## Cancellation and errors
+### Thread numbers
 
-`ThreadRequestStop` is a sticky cooperative flag. It wakes all approved UBE
-waits for that thread. Setting the flag does not itself set or clear `Err`; the
-worker detects it with `ThreadStopRequested()` and returns normally. For the
-ordinary waits, cancellation returns `False` without changing Err.
-A genuine wait failure makes the call fail and sets that thread's `Err`; timeout
-does neither. Implicit Static-initialization waiting uses the explicit exception below.
+- A thread number is a `LongLong` greater than zero. Zero is never a thread
+  number.
+- Numbers start at 1 and go up. A number is never used again while the program
+  runs, so an old number can never mean a newer thread.
+- If the numbers run out, no more threads can be started. `CallNew` then fails
+  every time.
+- A thread number is not the thread number or handle of the operating system.
+  A program must not assume they are equal.
 
-`On Error` state and active handlers are per thread and per procedure under the
-core specification. Ordinary same-thread failed calls are handled on their
-caller's thread. When the entry procedure itself fails, that worker ends through
-its ordinary completion and compiler-owned cleanup paths. It does not remotely
-execute a creator's handler, change another thread's Err, or terminate the
-process. Explicit user resources still require explicit cleanup before raising.
+### Limits
 
-The worker's completion keeps whether the worker succeeded or failed separately
-from the captured error number. Normal return with stale Err is successful
-completion. A failed completion remains failed even if its captured number is zero.
-`ThreadWait` returns `True` after successful completion. If it observes failed
-completion, that call instead records the captured error number in the waiting
-thread's Err and fails, with no return value. The waiting
-thread then follows its own ordinary statement/handler rules. Each waiter,
-including a repeated wait on the same completed ID, receives the same completion
-outcome; every such wait fails as a new error. A successful wait preserves caller Err.
+- At most 64 workers can be alive at the same time. `CallNew` for one more
+  fails with error 7.
+- The runtime sets aside what it needs to remember a thread before it starts
+  the thread. If that cannot be had, `CallNew` fails. The meaning of a number
+  that was already given out never changes.
+- On Windows each worker gets 8 MiB of stack address space.
+- The limit on active procedure calls is in
+  [`error-handling.md`](error-handling.md), "Out of stack space". It holds for
+  each thread on its own.
 
-For ThreadWait and the other waits, timeout and cooperative
-cancellation are successful `False` results and preserve Err; they do not represent
-observed completion. Their cancellation never jumps into a handler. Returning
-after cancellation releases locals and monitors on the
-ordinary compiler-generated cleanup edges. Detailed failure delivery for UI
-dispatch, events and raw callbacks remains a separate boundary decision.
+## What threads share
 
-### Implicit Static-initialization waiting
+- A thread can use everything its code can name: globals, module variables,
+  `Static` variables (not built yet), public fields and shared objects. A local variable of
+  another running procedure cannot be named, so it cannot be used.
+- Reading or writing one number or one object reference is never half done.
+  The thread sees a whole value that some thread wrote.
+- When two threads use the same variable without a lock, the order of their
+  reads and writes is not defined. `Counter = Counter + 1` can lose a count.
+- An array or a `Type` value that two threads write at the same time can end
+  up holding some elements or fields from each thread. Every single element or
+  field is still a whole value, and every reference in it is valid.
+- A missing lock may give a wrong answer. It must never damage memory, use
+  freed memory, or crash the program.
 
-Owner decisions, 2026-11-28: each receiver owns the Static locals of its instance
-members; all threads using that same receiver share them. Standard-module Static
-locals belong to that module's program instance. Failed initialization is retryable
-on a later independent use. Participants in one attempt observe that attempt's
-outcome, even if a later attempt has already succeeded. Outcome records remain
-owned until their participants have consumed or cancelled them; no unfinished
-value is published and no waiter silently retries its failed use. The detailed
-state and source continuation rules are in language-spec.md's Static contract.
+Each thread has its own `Err` and its own `On Error` settings.
 
-A stop request for a thread blocked on another thread's unfinished Static
-initializer promptly ends that thread's wait: the access fails with a new
-"initialization wait cancelled" error in its thread-local Err. This is a deliberate exception to the
-`False` cancellation result of ordinary waits: an implicit access has
-no successful cancelled value it can supply. Its ordinary failed-statement or
-enabled-handler continuation applies. Other waiters and the initializing thread
-continue; neither thread is forcibly terminated. The cancelled wait releases its
-participation/retention, but does not revoke ownership of the running attempt.
+## `SyncLock`
 
-Cancellation and completion race through one ordered wait transition; only the
-winner is delivered. An already-set stop flag prevents admission to a blocking
-initialization wait and fails with the same cancellation error. A completed
-Ready access is not a blocking wait and is not converted into failure merely
-because the stop flag is set. Reentry by an attempt's owning thread fails with
-a controlled "initialization reentry" error rather than deadlocking on itself.
+```vb
+SyncLock Service
+    Service.Counter = Service.Counter + 1
+End SyncLock
+```
 
-Stable numeric Err assignments for these distinct failure categories must be
-closed before the feature is admitted. The contracts above do not establish
-runtime support or acceptance evidence.
+- The value after `SyncLock` must be an object reference. A number, a string
+  or a `Type` value is refused by the compiler.
+- The value is worked out once, when the block is entered. Giving the variable
+  another object inside the block does not change which object is locked.
+- One thread at a time is inside the blocks that lock the same object. Other
+  threads wait.
+- The thread that holds the lock may enter another block on the same object.
+  The lock is free again when that thread has left the outermost block.
+- The lock is released on every way out of the block: the end of the block,
+  `Exit`, `GoTo`, leaving the procedure, a failed statement that jumps to a
+  handler, and `Err.Raise`.
+- `SyncLock Nothing` fails with error 91. A block whose opening line fails is
+  skipped as a whole (`UBE-language.md`, section 3.4). A lock that was not
+  taken is not released.
+- If releasing the lock fails, the procedure is left and the caller's
+  statement fails. The procedure's own handler does not run, and the release
+  is not tried again.
+- An object is not freed while a thread holds its lock or waits for it.
+- Two threads that each wait for a lock the other holds wait forever. The
+  runtime does not detect this.
+- `SyncLock` has nothing to do with the file statement `Lock`.
 
-## Callbacks, locks, and unload
+## Library procedures
 
-Assignment to a `WithEvents` field changes its subscriptions as one ordered
-operation. Event dispatch observes the subscription set present when that
-dispatch begins. Removing a connection before its handler's turn skips that
-handler; adding one during dispatch affects the next dispatch. Concurrent
-assignment, dispatch, and unload must remain memory-safe and must not call
-through a stale object identity.
+They are in the module `ThreadPrimitives`. A program calls them as
+`ThreadPrimitives.Wait(...)` and so on.
 
-Linked support never holds an internal collector, handle-table, dispatcher, or
-queue lock while invoking arbitrary user code. Explicit user `SyncLock`
-ownership remains visible and is not silently dropped around callbacks.
-Recursive synchronous events are allowed as specified.
+| Procedure | What it does |
+|---|---|
+| `Function CurrentId() As LongLong` | Returns the thread number of the calling thread. |
+| `Function IsAlive(ByVal Id As LongLong) As Boolean` | `True` while the thread runs. `False` when it has ended. |
+| `Function Wait(ByVal Id As LongLong, ByVal Timeout As LongLong) As Boolean` | Waits for the thread to end. See "Waiting". |
+| `Function RequestStop(ByVal Id As LongLong) As Boolean` | Asks the thread to stop. `True` when the thread is running, also when it was asked before. `False` when it has already ended. |
+| `Function StopRequested() As Boolean` | `True` when the calling thread has been asked to stop. |
+| `Sub Yield()` | Lets another thread run. A program must not depend on which thread runs next. |
 
-A raw native callback admitted through an `AddressOf` entry thunk registers an
-otherwise unknown native thread for the duration of the call, establishes its
-thread-local `Err`, publishes a GC transition record, and rejects admission
-after orderly shutdown has closed callbacks. It cannot unwind an error through
-foreign frames. User code remains responsible for unregistering the external
-callback before its UBE code or foreign recipient is unloaded.
+Errors:
 
-Accepted form/control unload prevents new calls and callbacks, releases native
-UI resources, and lets active procedures on all threads drain. Final
-termination waits for active calls and monitor users without blocking the
-initiating thread on another UBE thread. Transparent UI dispatch detects a
-direct dispatch-wait cycle and reports controlled failure; general user lock
-cycles are not required to be detected.
+| Case | Error |
+|---|---|
+| A thread number that was never given out, in `IsAlive`, `Wait` or `RequestStop` | 5 |
+| `Wait` on the calling thread itself | 5 |
+| A `Timeout` below -1 | 5 |
+| The operating system fails during `Wait` | 57 |
+| `CurrentId` cannot get the memory it needs | 7 |
 
-## Limits and cleanup
+In each of these cases the call fails. It does not return `False`.
 
-Thread creation is bounded by available address space, host facilities, and a
-documented configurable program limit. On failure the creating call fails,
-records `Err` and leaves no partial thread. Each thread has guarded stack growth or an equivalent
-checked maximum. A call that can safely be refused for stack exhaustion
-records Err 28 and fails without entering the callee. If safe reporting
-is impossible, the controlled fatal path applies; execution must not cross a
-guard page uncontrolled. Neither case introduces automatic application-resource
-cleanup or native exception unwinding.
+### Waiting
 
-Identifiers increase monotonically as nonnegative `LongLong` values and are
-not reused during the process. If the positive ID space is exhausted, further
-creation fails permanently and records `Err`. Completed threads release native
-handles, stacks, roots, wait registrations, and transient errors while keeping
-only bounded completion metadata needed by the public API, including the
-completion outcome and captured error number for later waits. Metadata required
-by an issued ID must not be discarded or reused for a different thread. Its
-capacity must be reserved before creation; exhaustion produces controlled
-creation failure rather than changing the meaning of an existing ID.
+- `Timeout` is in milliseconds. `-1` waits without a time limit. `0` checks
+  and returns at once.
+- `Wait` returns `True` when the worker ended without failing.
+- `Wait` returns `False` when the time ran out, or when the waiting thread
+  itself was asked to stop. This is not an error and `Err` is not changed. The
+  waiting thread tells the two apart with `StopRequested`.
+- If the worker failed, `Wait` fails. See "When a worker fails".
+- Several threads may wait for the same worker. A worker that has already
+  ended gives its answer at once, and gives the same answer every time.
+- The runtime keeps the answer of every ended thread until the program ends.
+  The thread's stack and local values are released when it ends. Its handle
+  of the operating system is closed later: after a `Wait` has seen the end
+  and no other waiting thread still uses the handle, or when the program
+  ends.
 
-## Orderly shutdown
+### Stopping
 
-Normal process shutdown begins only after the agreed live-thread and active-
-event-source counts reach zero. Shutdown then rejects `CallNew`, new callbacks,
-and new exported calls; drains already admitted linked-support work; runs module
-termination in reverse order; releases roots; performs final collection; and
-returns the process code. Module termination cannot start new threads or event
-sources. Attempts fail and record `Err`. The shutdown coordinator must still
-attempt remaining safe cleanup; detailed termination-hook failure reporting is
-tracked in the error-handling review and is not inferred from a stale Err.
+- A thread is never stopped by force. There is no statement that ends another
+  thread.
+- `RequestStop` only sets a mark on the thread. The mark stays set. Setting it
+  does not change `Err` in any thread.
+- The worker reads the mark with `StopRequested` and returns in the ordinary
+  way. Its local variables and locks are released as on every return.
+- A worker ends when its entry procedure returns, also through `Exit Sub` or
+  `Exit Function`.
 
-Forced host termination, power loss, or library removal that bypasses the
-generated orderly shutdown entry cannot guarantee user cleanup.
+## When a worker fails
+
+A worker *fails* when its entry procedure itself fails, that is, when it
+leaves through `Err.Raise`. A statement that fails inside the entry procedure
+does not make the worker fail (`UBE-language.md`, section 3.4, rule 5).
+
+- The worker ends in the ordinary way. What the compiler manages is released.
+  What the program opened must be closed before `Err.Raise`, as in every
+  procedure (see [`error-handling.md`](error-handling.md)).
+- Nothing happens in any other thread. No handler of another thread runs,
+  no other `Err` is changed, and the program does not end.
+- The runtime remembers two things about the ended worker: whether it failed,
+  and the error number it failed with. They are kept apart:
+  - A worker that returns normally has not failed, even if its `Err` still
+    holds an old error.
+  - A worker that failed has failed, even if the error number is zero.
+- A `Wait` on a failed worker fails in the waiting thread. The worker's error
+  number is put in the waiting thread's `Err`. The waiting thread's statement
+  then follows the ordinary rules.
+- Every `Wait` on that worker fails this way, each time as a new error. This
+  includes a second `Wait` by the same thread and waits by other threads.
+- A `Wait` that returns `True` or `False` does not change `Err`.
+
+## What a thread is sure to see
+
+Besides the order of statements inside one thread:
+
+- Everything `CallNew` did to work out the arguments is done before the worker
+  starts.
+- Everything a worker did is visible to a thread whose `Wait` on it has
+  returned or failed.
+- Everything done inside a `SyncLock` block is visible to the next thread that
+  enters a block on the same object.
+
+The compiler must keep these orders when it optimizes.
+
+## When the program ends
+
+- A program does not end while a worker is alive. When `Main` returns, the
+  program waits for every worker, also for workers whose number was ignored.
+- The result of `Main` is fixed before that waiting starts.
+- Then no new thread can be started. The runtime releases the global
+  variables, frees all memory it manages, and returns the result to the
+  operating system.
+- If the operating system ends the program by force, or the power fails, no
+  clean-up is promised.
+
+A loaded form also keeps a program alive, as in Visual Basic 6. Forms are not
+built yet.
+
+## Rules for the runtime
+
+- The runtime holds none of its own locks while it runs program code or waits
+  in the operating system.
+- A handle of the operating system is closed only when no thread still waits
+  on it.

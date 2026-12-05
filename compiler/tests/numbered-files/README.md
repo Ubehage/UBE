@@ -4,8 +4,10 @@
 `LOF` and `FreeFile`. Added on 2026-12-02 as the second step of "the
 numbered-file statements" in `compiler/Roadmap.md`. Writing with `Output`,
 `Append` and `Print #` is the second part of this document, `Write #` and
-`Input #` the third, and `Binary` and `Random` files the fourth. How the
-five steps were planned is in `compiler/VB6-STATEMENTS.md`.
+`Input #` the third, and `Binary` and `Random` files the fourth. Each part
+has its own gate. The commands and results that verified all four are in
+"Record" at the end. How the five steps were planned is in
+`compiler/VB6-STATEMENTS.md`.
 
 ```vb
 Dim Text As String
@@ -69,8 +71,8 @@ statement that fails is skipped unless the procedure has `On Error GoTo`.
 - **The bytes of a file are read as UTF-8.** VB6 reads them in the system
   code page. A line whose bytes are not UTF-8 is error 13, and the line can
   be asked for again. This stays until the roadmap item "VB6 strings".
-- **`FreeFile(1)`**, which gives a number from 256, is refused (0/10/11): a
-  library procedure cannot have an `Optional` parameter yet.
+- **`FreeFile(1)`**, which gives a number from 256 in VB6, is refused
+  (0/10/11): `FreeFile` in the library has no parameter.
 - **`FreeFile` gives up at 255** with error 67 (what VB6 does with 255
   numbers open was not probed). The numbers from 256 to 512 that
   `FreeFile(1)` would give can still be opened by writing them.
@@ -100,14 +102,18 @@ statement that fails is skipped unless the procedure has `On Error GoTo`.
   errors are what every call does.
 - **The binder finds the procedure.** `ExpressionBinder.LookupName` sees the
   `Modifier` and asks `FindStatementProcedure`, which looks in the library
-  module named `NumberedFiles` for the public `Sub` with the wanted name. The
-  names are in `compiler/text/catalog.json`.
+  module named `NumberedFiles` for the public `Sub` or `Function` with the
+  wanted name. The names are in `compiler/text/catalog.json`.
+- **The IDE-context branch of `ExpressionBinder.LookupName` is a procedure
+  of its own**, `BindIDEContextName`. With the lookup above added,
+  `LookupName` built unoptimized had a frame so large that it needed a stack
+  probe (`undefined symbol: __chkstk`), and four gates failed.
 - **`EOF`, `LOF` and `FreeFile` need no compiler work.** A program can call a
   public procedure of UBECore by its name.
-- **The `#` sign.** `SourceScanner` took a `#` only as a type character
-  directly after a name. It now also takes one after a word with a space
-  between and after a comma, which is where a file number stands. Anywhere
-  else it is refused as before (a date literal).
+- **The `#` sign.** `SourceScanner` takes a `#` as a type character directly
+  after a name. It also takes one after a word with a space between and
+  after a comma, which is where a file number stands. Anywhere else it is
+  refused (a date literal).
 
 ## Reported as (operation/code/reason)
 
@@ -142,29 +148,6 @@ optimized, that must return 42 (each returns the number of its first failing
 check otherwise). It then checks that eleven programs stop the build with the
 expected reason and location and write no output file.
 
-## Record
-
-Verified on 2026-12-02 with a compiler built from the VB6 seed:
-
-| Command | What it checked | Result |
-|---|---|---|
-| `bootstrap/tools/build-from-vb6.ps1 -Destination <folder> -Verify` | The seed builds the compiler, and the compiler rebuilds itself to the same executable twice | Passed |
-| `compiler/tests/numbered-files/check.ps1 -CompilerExe <UBE.exe>` | This change | Passed, 56 assertions |
-| `runtime/tests/file-numbers/check.ps1 -CompilerExe <UBE.exe>` | File numbers from 1 to 512 | Passed, 4 assertions |
-| `compiler/tests/emission-cancellation/check.ps1 -CompilerExe <UBE.exe>` | The compiler's own source still builds unoptimized | Passed |
-| `bootstrap/tests/self-hosting/check.ps1 -CompilerExe <UBE.exe> -BootstrapExe <seed>` | The compiler against the seed | Passed, 1012 assertions |
-| `bootstrap/tools/run-gates.ps1 -CompilerExe <UBE.exe> -BootstrapExe <seed> -Output <folder>` | Every gate | 131 passed, 26 skipped, 3 failed |
-
-The three failures are the ones that failed before this work
-(`bootstrap/tests/concurrent-compilation/check.ps1`,
-`compiler/tests/debug-capability/check.ps1`,
-`runtime/tests/managed-text/support-install-check.ps1`).
-
-A first run failed four gates: the addition to `ExpressionBinder.LookupName`
-made its unoptimized frame need a stack probe (`undefined symbol: __chkstk`).
-Its IDE-context branch became `BindIDEContextName`, and the run above is the
-one after that change.
-
 # Writing files by number
 
 `Open … For Output As #n`, `Open … For Append As #n` and `Print #`. Added on
@@ -195,8 +178,9 @@ The parts of a list:
 | Part | What is written |
 |---|---|
 | Text | The text as it is |
-| A number | The number with a space after it and, when it is not negative, a space before it: `-5 ` and ` 7 ` |
+| A number | The number with a space after it and, when it is not negative, a space before it: `-5 ` and ` 7 `. A number that is not whole has the system's decimal sign and at most 15 digits, as in VB6; the record is `compiler/tests/number-text/README.md` |
 | `True`, `False` | The word, with no spaces |
+| `Null` | The word `Null`. The gate here does not print it; the record is `compiler/tests/variant-values/README.md` |
 | A `Variant` that holds nothing | Nothing |
 | `;` between two parts, or nothing between them | Nothing: the next part follows directly |
 | `,` | Spaces up to the next zone. Zones are 14 columns wide, so at least one space and at most 14 |
@@ -228,10 +212,6 @@ A refused `Open … For Output` does not empty the file.
 
 ## Different from VB6
 
-- **A number that is not whole** was written with a full stop and up to 17
-  digits when this step was built. Since the same day it is written as VB6
-  writes it, with the system's decimal sign and at most 15 digits; the record
-  is `compiler/tests/number-text/README.md`.
 - **Text is written as UTF-8.** VB6 writes the system code page. A character
   outside ASCII is one column, as in VB6, but several bytes.
 - **A file that another program has open** in a way that does not allow the
@@ -241,8 +221,8 @@ A refused `Open … For Output` does not empty the file.
   for the statement. A number that is a function call calls the function
   several times. A variable or a constant, which is what programs write,
   behaves as in VB6.
-- **`Null`, a date and a `Currency` value** in a list are not checked: the
-  compiler does not have them as values yet.
+- **A date and a `Currency` value** in a list are not checked: the compiler
+  does not have them as values yet.
 - **`Width #`** does not exist, so a line is never broken by its width. VB6
   does not break lines of a file either unless `Width #` was used.
 - **`Print` without `#`** (to a form or the `Debug` window) is refused.
@@ -275,6 +255,12 @@ A refused `Open … For Output` does not empty the file.
 - **The column** is the state cell of the number
   (`FilePrimitives.TryExchangeNumberState`). The two primitives are
   described in `runtime/tests/file-numbers/README.md`.
+- **The generated lookup `CompilerText.PackedWord` is written as parts of 64
+  texts** by `bootstrap/tools/compiler-text.ps1`. With the texts of this
+  step added, the lookup built unoptimized as one procedure had a frame that
+  needed a stack probe (`undefined symbol: __chkstk`), and
+  `compiler/tests/scanner-cancellation/inner-check.ps1` and
+  `conditional-check.ps1` failed.
 
 ## Reported as (operation/code/reason)
 
@@ -311,31 +297,6 @@ second opens files for `Output` and `Append`, checks the errors above, and
 the gate compares the six files it leaves. Then eight programs must stop the
 build with the expected reason and location and write no output file.
 
-## Record
-
-Verified on 2026-12-02 with a compiler built from the VB6 seed:
-
-| Command | What it checked | Result |
-|---|---|---|
-| `bootstrap/tools/build-from-vb6.ps1 -Destination <folder> -Verify` | The seed builds the compiler, and the compiler rebuilds itself to the same executable twice | Passed |
-| `compiler/tests/numbered-files/writing-check.ps1 -CompilerExe <UBE.exe>` | This change | Passed, 68 assertions |
-| `compiler/tests/numbered-files/check.ps1 -CompilerExe <UBE.exe>` | Reading still works | Passed, 56 assertions |
-| `compiler/tests/emission-cancellation/check.ps1 -CompilerExe <UBE.exe>` | The compiler's own source still builds unoptimized | Passed |
-| `bootstrap/tests/self-hosting/check.ps1 -CompilerExe <UBE.exe> -BootstrapExe <seed>` | The compiler against the seed | Passed, 1012 assertions |
-| `bootstrap/tools/run-gates.ps1 -CompilerExe <UBE.exe> -BootstrapExe <seed> -Output <folder>` | Every gate, among them `bootstrap/tests/file-io/check.ps1` for the changed open routine | 132 passed, 26 skipped, 3 failed |
-
-The three failures are the ones that failed before this work
-(`bootstrap/tests/concurrent-compilation/check.ps1`,
-`compiler/tests/debug-capability/check.ps1`,
-`runtime/tests/managed-text/support-install-check.ps1`).
-
-A first run failed `compiler/tests/scanner-cancellation/inner-check.ps1` and
-`conditional-check.ps1`: with the texts added for this step, the generated
-lookup `CompilerText.PackedWord` had an unoptimized frame that needs a stack
-probe (`undefined symbol: __chkstk`). `bootstrap/tools/compiler-text.ps1` now
-writes the lookup as parts of 64 texts, and the run above is the one after
-that change.
-
 # Write # and Input #
 
 Added on 2026-12-02 as the fourth step of "the numbered-file statements".
@@ -358,8 +319,9 @@ row is what VB6 did, except where "Different from VB6" below says otherwise.
 | Value | What is written |
 |---|---|
 | Text | The text between quotation marks; a quotation mark inside it is written twice |
-| A number | The number with a full stop and no zero before it: `2.5`, `.25`, `-.5`. No spaces |
+| A number | The number with a full stop and no zero before it: `2.5`, `.25`, `-.5`. No spaces. A large or small number is written as VB6 writes it (`1E+20`); the record is `compiler/tests/number-text/README.md` |
 | `True`, `False` | `#TRUE#`, `#FALSE#` |
+| `Null` | `#NULL#`. The gate here does not write it; the record is `compiler/tests/variant-values/README.md` |
 | A `Variant` that holds nothing | Nothing |
 
 - A comma is written between two values, whether the source has `;`, `,` or
@@ -417,17 +379,14 @@ were.
 
 ## Different from VB6
 
-- **Large and small numbers in `Write #`** were written out in full when this
-  step was built (`100000000000000000000`). Since the same day they are
-  written as VB6 writes them (`1E+20`); the record is
-  `compiler/tests/number-text/README.md`.
 - **A `Variant` variable in `Input #`** is read as the kind of value it holds
   when the statement runs: as text when it holds nothing or text, as a number
   when it holds a number. VB6 looks at the field instead and gives the
   variable a number, a text, a date, `Null` or nothing.
-- **Dates, `Currency`, `Null` and `#ERROR n#`** are not written or read as
-  such: the compiler does not have them as values yet. `#NULL#` and a date
-  between `#` signs are read into a `String` as they stand.
+- **Dates, `Currency` and `#ERROR n#`** are not written or read as such: the
+  compiler does not have them as values yet. `Input #` does not read `Null`
+  as such either. `#NULL#` and a date between `#` signs are read into a
+  `String` as they stand.
 - **A number with more than 15 digits** can differ from VB6 in its last
   digit: the digits are added up in a `Double` and scaled once.
 - **`&H` numbers are not negative.** `&HFFFF` is 65535; VB6's `Val` gives -1.
@@ -453,8 +412,8 @@ were.
 - **The number of a field** (`FieldNumber`) is worked out in the library: a
   sign, digits and a full stop, an exponent after `E` or `D`, or `&H` and
   `&O` digits.
-- **The binder** finds `InputValue` as it finds the others; the lookup now
-  also accepts a `Function`.
+- **The binder** finds `InputValue` as it finds the others; the lookup
+  accepts a `Function` as well as a `Sub`.
 
 ## Reported as (operation/code/reason)
 
@@ -489,26 +448,6 @@ It builds four programs, unoptimized and optimized. One writes 21 lists with
 read files the gate wrote, with the fields VB6 read from the same bytes, and
 read back what `Write #` wrote. Then eight programs must stop the build with
 the expected reason and location and write no output file.
-
-## Record
-
-Verified on 2026-12-02 with a compiler built from the VB6 seed:
-
-| Command | What it checked | Result |
-|---|---|---|
-| `bootstrap/tools/build-from-vb6.ps1 -Destination <folder> -Verify` | The seed builds the compiler, and the compiler rebuilds itself to the same executable twice | Passed |
-| `compiler/tests/numbered-files/fields-check.ps1 -CompilerExe <UBE.exe>` | This change | Passed, 52 assertions |
-| `compiler/tests/numbered-files/writing-check.ps1` and `check.ps1` | `Print #` and reading still work | Passed, 68 and 56 assertions |
-| `compiler/tests/emission-cancellation/check.ps1 -CompilerExe <UBE.exe>` | The compiler's own source still builds unoptimized | Passed |
-| `bootstrap/tests/self-hosting/check.ps1 -CompilerExe <UBE.exe> -BootstrapExe <seed>` | The compiler against the seed | Passed, 1012 assertions |
-| `bootstrap/tools/run-gates.ps1 -CompilerExe <UBE.exe> -BootstrapExe <seed> -Output <folder>` | Every gate | 132 passed, 26 skipped, 4 failed |
-
-Three of the four failures are the ones that failed before this work
-(`bootstrap/tests/concurrent-compilation/check.ps1`,
-`compiler/tests/debug-capability/check.ps1`,
-`runtime/tests/managed-text/support-install-check.ps1`). The fourth,
-`compiler/tests/ide-context/loading-check.ps1`, fails now and then; run alone
-twice against the same compiler it passed both times.
 
 # Binary and Random files
 
@@ -621,16 +560,16 @@ The bytes of a value:
 
 ## How it is built
 
-- **A file open both ways** is new in the runtime: `TryOpenForWriting` with
-  `Keep` 2 opens for reading and writing, shared with others who do the
-  same. The runtime keeps it as resource kind 6, which reads, writes,
+- **A file open both ways.** `TryOpenForWriting` with `Keep` 2 opens for
+  reading and writing, shared with others who do the same. The runtime
+  keeps it as resource kind 6, which reads, writes,
   flushes, moves, measures and closes as a file
   (`bootstrap/src/NativeFileRuntime.bas`).
 - **What a number is open for** is kept in the number's state cell, above
   the column: the cell is the purpose times 16,777,216 plus the column, or
   for a `Random` file plus the length of a record. `Print #` and `Write #`
-  now ask for `Output` or `Append` there, and `Get` and `Put` for `Binary`
-  or `Random`.
+  ask for `Output` or `Append` there, and `Get` and `Put` for `Binary` or
+  `Random`.
 - **`Put` is a call and `Get` an assignment**, like `Print #` and `Input #`:
   `Put #n, p, v` is `PutAt n, p, v` (`PutNext n, v` without a place), and
   `Get #n, p, X` is `X = GetAt(n, p, X)` (`GetNext`). The library takes the
@@ -677,14 +616,21 @@ past it; the other does the same with records. The gate compares the two
 files they leave with the bytes VB6 wrote. Then nine programs must stop the
 build with the expected reason and location and write no output file.
 
-## Record
+# Record
 
-Verified on 2026-12-02 with a compiler built from the VB6 seed:
+Every gate in this folder takes `-CompilerExe <UBE.exe>` and, optionally,
+`-Clang <path>` (default `C:\Program Files\LLVM\bin\clang.exe`). Each prints
+one `PASS` line with its number of assertions and the temporary folder that
+holds what it built.
+
+The four parts were built and verified one after the other on 2026-12-02.
+This is the run after the last part, with a compiler built from the VB6
+seed. It ran all four gates of this folder:
 
 | Command | What it checked | Result |
 |---|---|---|
 | `bootstrap/tools/build-from-vb6.ps1 -Destination <folder> -Verify` | The seed builds the compiler, and the compiler rebuilds itself to the same executable twice | Passed |
-| `compiler/tests/numbered-files/binary-check.ps1 -CompilerExe <UBE.exe>` | This change | Passed, 50 assertions |
+| `compiler/tests/numbered-files/binary-check.ps1 -CompilerExe <UBE.exe>` | `Binary` and `Random` files | Passed, 50 assertions |
 | `fields-check.ps1`, `writing-check.ps1` and `check.ps1` in the same folder | The text-file statements still work | Passed, 52, 68 and 56 assertions |
 | `compiler/tests/emission-cancellation/check.ps1 -CompilerExe <UBE.exe>` | The compiler's own source still builds unoptimized | Passed |
 | `bootstrap/tests/self-hosting/check.ps1 -CompilerExe <UBE.exe> -BootstrapExe <seed>` | The compiler against the seed | Passed, 1012 assertions |

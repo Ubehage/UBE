@@ -1,13 +1,6 @@
-# Dynamic storage acceptance gate
+# dynamic-storage gate: arrays that change size
 
-The gate compiles actual UBE array operations and portable UBECore declarations,
-then executes generated native code with volatile input at O0 and O2. It tests
-value copies, publication on successful allocation, record-only Try outcomes,
-ordinary failure, and the approved original-storage pin lifetime for live aliases.
-
-Allocation fault injection replaces only named allocator wrapper definitions
-in a test copy of emitted LLVM. No production failure flags are added. Exact
-wrapper and import linkage contracts are recorded with the implemented gate.
+The contract is [DYNAMIC-STORAGE.md](../../DYNAMIC-STORAGE.md).
 
 Run from the repository root:
 
@@ -15,57 +8,80 @@ Run from the repository root:
 rtk proxy powershell -NoProfile -ExecutionPolicy Bypass -File bootstrap/tests/dynamic-storage/check.ps1
 ```
 
-An existing compiler can be supplied with `-BootstrapExe`. The runner retains
-all generated manifests, LLVM, native executables and process output under a
-unique temporary directory. On 2026-11-10 all 41 groups passed against the
-VB6-built compiler in `ube dynamic storage cd871c2d-4cb0-40d5-aa6e-22bed7b6fd84/build`.
-Final evidence is retained in temporary directory
-`ube dynamic storage db0f711b-c22d-409d-b303-06d8ccb9e958`.
+`-BootstrapExe` supplies an existing bootstrap; without it the script builds
+one with VB6. The script keeps all generated project files, LLVM IR, native
+executables and process output in a new temporary folder.
 
-The checked-in UBE sources exercise:
+## What the gate checks
 
-- Empty arrays, resize preservation by logical-index intersection, neutral new
-  elements, different-bound and unknown-shape copies, and independent records.
-- Actual UTF-8 bytes and token records grown and traversed through source code.
-- Earlier element arguments followed by replacement, replacement inside the
-  callee, assignment receiver capture before index/RHS evaluation, and self-copy
-  while an element alias remains live. Writes through the old alias leave the
-  replacement unchanged.
-- Local array cleanup after return and Err.Raise, failed later argument
-  preparation, and context disposal of module owners.
-- Ordinary ByVal record and array snapshots captured before later arguments,
-  callee-private mutation and resize, and retained record-element aliases after
-  replacement. Allocation failures in the first or second snapshot, a later
-  argument raising an error, and callee depth refusal release caller-owned
-  snapshots before recovery; exact allocator-attempt counts and zero live
-  blocks after disposal are required at O0 and O2.
-- False/Err7 without handler transfer for failed Try operations; ordinary copy
-  failure enters the enabled handler and preserves the old destination.
+The gate compiles UBE array code and UBECore declarations. It runs the
+generated native code at O0 and O2, from the same IR, with an input that is
+read at run time (a volatile load). A changed-input control must be rejected:
+it alters the bounds the test captured.
 
-Every native scenario executes the same emitted source IR at O0 and O2 with a
-volatile runtime input. A changed-input negative control must reject its altered
-captured bounds. Test wrappers count live allocations and require zero after
-disposal. They force one allocation failure (successful retry), two failures
-(Err7), a synthetic live-block quota, and failed target releases followed by a
-successful later disposal. A test-only target limit admits fifteen payloads,
-rejects the sixteenth through both allocation attempts, then permits retry after
-an owner is released. This tests system-resource pressure without imposing a
-production quota. Every resulting block must be released.
+The UBE sources in `fixtures/` exercise:
 
-Fault injection renames only definitions of `ube.target.allocate(i64)->ptr` and
-`ube.target.release(ptr)->i1` in a test copy of LLVM; replacements delegate to
-those original implementations on successful paths. Compiler algorithms and
-source procedure bodies remain unchanged. `ube.context.dispose(ptr)->i1` is
-observed directly. The shared NativeMemory helper supplies the Windows import
-archive for VirtualAlloc/VirtualFree without adding a CRT dependency.
+- Empty arrays, resize that preserves the elements whose index exists before
+  and after, neutral new elements, copies between different bounds and into
+  arrays of unknown shape, and independent records.
+- Real UTF-8 bytes and token records, grown and read by source code.
+- An element passed as an argument and the array replaced afterwards; the
+  array replaced inside the called procedure; the target of an assignment
+  taken before the index and the right-hand side are evaluated; and an array
+  copied to itself while an element address is in use. Writes through the old
+  address leave the replacement unchanged.
+- Release of local arrays after a return and after `Err.Raise`, a later
+  argument that fails, and release of module arrays when the context is
+  disposed.
+- Records and arrays passed `ByVal`: the copy is taken before later arguments
+  are evaluated, the called procedure changes and resizes only its own copy,
+  and the address of a record element stays valid after a replacement. When
+  the first or the second copy cannot be allocated, when a later argument
+  raises an error and when the call depth is refused, the caller's copies are
+  released before execution goes on. The exact number of allocation attempts
+  and zero live blocks after disposal are required at O0 and O2.
+- A failed `Array.TryResize` or `Array.TryCopy` returns `False` with `Err` 7
+  and does not enter a handler. A failed ordinary array assignment enters the
+  enabled handler and leaves the old destination unchanged.
 
-Binding negatives check exact signatures and nominal record identity. Qualified
-and unqualified names for the same record must bind successfully. Invalid
-bindings and missing/broken import tools must preserve an existing artifact.
+Binding checks: exact signatures and record identity are required. A
+qualified and an unqualified name of the same record must both bind. An
+invalid binding, and a missing or broken import tool, must leave an existing
+output file unchanged.
+
+## Injected allocation failures
+
+The test replaces two functions in a copy of the emitted IR:
+`ube.target.allocate(i64)->ptr` and `ube.target.release(ptr)->i1`. Only the
+definitions are renamed. The replacements call the original functions on the
+paths that succeed. The compiler and the bodies of the source procedures are
+unchanged, and no failure switch exists in production code.
+`ube.context.dispose(ptr)->i1` is observed directly. The shared helper
+`../NativeMemory.ps1` supplies the Windows import archive for `VirtualAlloc`
+and `VirtualFree`, without a C runtime.
+
+The wrappers count live allocations and require zero after disposal. They
+force:
+
+- one allocation failure, where the retry succeeds;
+- two failures, which give `Err` 7;
+- a limit on live blocks that exists only in the test;
+- failed releases, followed by a later disposal that succeeds;
+- a test-only limit that accepts fifteen payloads, refuses the sixteenth on
+  both allocation attempts, and accepts it after one owner has been released.
+
+Every block must be released at the end.
+
+## Recorded result
 
 The ordinary ByVal extension passed all 55 groups on 2026-11-13, with evidence
 in `ube dynamic storage 781e3c89-d268-4f66-b3d3-84f5f4902261`.
-The native-lowering gate supplies `-LoweredIR` for the exact same ordered
-five-module corpus to run its 54 execution/binding groups against production
-UBE-emitted bodies. That mode omits the bootstrap emission-determinism check;
-the native-lowering gate separately compares its O0/O2 emitter output.
+
+## The `-LoweredIR` parameter
+
+`-LoweredIR <file>` makes the script test IR from another emitter instead of
+emitting it with the bootstrap. The removed `native-lowering` gate used it to
+run 54 execution and binding groups on the same five modules, in the same
+order, against bodies written by the UBE emitter. In that mode the check that
+the bootstrap emits the same IR twice is left out. The records of that gate
+are in [RECORDS.md](../../RECORDS.md).

@@ -1,162 +1,213 @@
-# Native lowering
+# Native lowering in the bootstrap
 
-This describes the bootstrap's internal lowering contract. The language
-specification and error contract remain authoritative. Native acceptance is
-recorded in `../compiler/Progress.md`; this document alone is not test evidence.
+Lowering turns the checked project into LLVM IR text and then into a Windows
+x64 executable. Two VB6 modules do it:
 
-## Values and procedure calls
+- `src/SourceEmitter.bas` writes the IR.
+- `src/NativeBackend.bas` runs the LLVM tools and publishes the output file.
 
-The emitter consumes the bound project, including declaration identities,
-trusted support roles, selected types, checked constants and argument modes.
-It does not assign behavior from procedure names. Syntax nodes retain their
-original source spans; generated IR records source locations in comments.
-Full debugger information is not yet qualified, including when a manifest
-requests Line or Full information.
+The language rules are in `../lang-doc/UBE-language.md`; the rules for errors
+are its section 3.4. The source forms the bootstrap accepts are listed in
+`../lang-doc/bootstrap-profile.md`. The gate for this part is
+[`tests/native-compilation`](tests/native-compilation/README.md).
 
-The private procedure ABI uses `{ i1, i64 }`: the first field is fresh success,
-and the second is usable only when success is true. Boolean and fixed integer
-storage use i64 cells, enforcing each source type's range at typed operations
-and conversions. Byte is zero-extended; Integer and Long are sign-extended;
-Boolean cells use 0 and -1. Integer/Long/LongLong arithmetic uses checked
-16/32/64-bit operations respectively, with Byte arithmetic promoted to Integer.
-Narrowing checks compare the original value with the narrowed, re-extended
-value before publishing it. The representation is not a foreign ABI or a
-promise about future public type layouts.
+Related contracts: [AGGREGATES.md](AGGREGATES.md) (records and arrays),
+[DYNAMIC-STORAGE.md](DYNAMIC-STORAGE.md) (arrays that grow),
+[COUNTED-BUFFERS.md](COUNTED-BUFFERS.md) (`Array.Length`, `Memory.CopyBytes`)
+and [FILE-IO.md](FILE-IO.md) (files).
 
-Calls receive an explicit execution-context pointer, followed by value cells
-or pointers for ByRef arguments. Arguments evaluate once in source order.
-Direct ByRef arguments preserve their storage identity; grouped ByRef arguments
-use converted temporary cells. A failure prevents remaining argument evaluation
-and prevents entry into the callee. Earlier side effects remain observable.
+## Commands
 
-The context owns the current error number, guarded call depth, module
-initialization state, module storage and allocated leaf-block list/accounting.
-Library tests supply their own
-contexts; the single-thread executable entry owns one root context. This is
-not qualification of native threads or full thread-local Err metadata.
-Internal context-size, initialization and disposal helpers support the test harness;
-ordinary Public procedures are not foreign exports.
+| Command | Does |
+|---|---|
+| `--emit-llvm <project.UBE> <output.ll>` | Writes the IR. The same input always gives the same IR. |
+| `--build <project.UBE> <output.exe> [--clang <path>]` | Writes the IR, then runs Clang and LLD to make the executable. |
 
-The [aggregate extension](AGGREGATES.md) stores finite scalar records and array
-descriptors in owned frames/context. The dynamic-storage changes described here
-have a separate dynamic-storage acceptance gate; earlier native gates alone
-do not qualify them. Exact results are in compiler/Progress.md.
-Four descriptor cells hold bounds, payload and owning-block pointers. Initial
-fixed payloads are inline; dynamic owners begin empty and own separate payloads.
-Field offsets and checked indexes
-select storage; rank-only ByRef arrays borrow the caller's descriptor and bounds.
-Index failure records Err 9 before forming an element address. Record copies
-snapshot their source; array copies prepare independent payloads and adopt source
-bounds before publishing. Prepared element/field aliases pin the original payload
-across later argument evaluation and calls, and indexed assignment destinations
-remain pinned through RHS evaluation and commit/abandonment. Replacements do not
-redirect old aliases. Local owners and temporary borrows are released on both
-success and failure paths; module owners are released by context disposal.
-Bulk cell accesses are volatile to prevent optimizer-created CRT copy/zero
-dependencies; this private implementation choice does not define concurrency
-or volatile semantics in the source language.
+`--clang` names the Clang executable. Without it the bootstrap uses
+`C:\Program Files\LLVM\bin\clang.exe`. Neither command downloads anything.
+`--build` needs a project of kind `Exe`. A `Library` project can only be
+emitted as IR. The commands `--check`, `--parse`, `--dump-ast`, `--analyze` and
+`--dump-bound` do not lower anything.
+
+## Values
+
+- Every scalar value is held in one 64-bit cell (`i64`).
+- `Byte` is zero-extended. `Integer`, `Long` and `LongLong` are sign-extended.
+  `Boolean` is 0 or -1.
+- The range of each type is enforced when a value is converted or calculated,
+  not by the size of the cell.
+- `Integer`, `Long` and `LongLong` arithmetic is checked in 16, 32 and 64 bits.
+  Two `Byte` values are calculated as `Integer`. (This is the bootstrap's
+  rule. The language rule, which the UBE-written compiler follows, is section
+  3.11 of `../lang-doc/UBE-language.md`.)
+- A narrowing conversion narrows the value, extends it again and compares it
+  with the original. Only an equal value is stored.
+
+This layout is private to the bootstrap. It is not a layout for calling
+foreign code.
+
+Error numbers the emitted code sets:
+
+| Number | When |
+|---|---|
+| 6 | An arithmetic result or a narrowing conversion does not fit its type. This includes the smallest value of a type divided by -1. |
+| 11 | Division or `Mod` by zero. |
+| 28 | The call depth limit is reached (see Limits). |
+
+The smallest value of a type `Mod` -1 succeeds. Error numbers for arrays and
+files are in the related contracts.
+
+## Calls
+
+Every procedure has the private form `{ i1, i64 }`. The first field says
+whether this call succeeded. The second field is the result, and it is usable
+only when the first field is true.
+
+- The first argument is a pointer to the execution context. After it comes one
+  value cell for each `ByVal` scalar argument and one pointer for each `ByRef`
+  argument.
+- A `ByVal` record or array is passed as a pointer to a copy that the caller
+  makes.
+- A `ByRef`, record or array parameter whose storage escapes gets one more
+  pointer directly after it: the pointer to the owner of that storage.
+  Storage escapes when it must outlive its procedure; see
+  [tests/native-escapes/README.md](tests/native-escapes/README.md).
+- Arguments are evaluated once, in the order they are written.
+- A variable passed `ByRef` passes its own storage. An expression in
+  parentheses passed `ByRef` passes a converted temporary cell.
+- When an argument fails, the remaining arguments are not evaluated and the
+  procedure is not called. What was done before the failure stays done.
+- The emitter selects procedures and intrinsics by the identities the binder
+  gave them, never by their names.
+
+Each statement writes one IR comment with its module, line, column and node
+number. The emitter writes no LLVM debug metadata, also when the project file
+asks for `Line` or `Full` debug information.
+
+## Execution context
+
+The context is a block of memory the caller owns. It holds the current error
+number, the call depth, the initialization state of each module, the module
+variables and the list and totals of allocated blocks.
+
+- An executable has one root context, owned by its entry code.
+- A library test supplies its own contexts.
+- `ube.context.size`, `ube.context.init` and `ube.context.dispose` exist for
+  the test harnesses. `Public` procedures are not exported for foreign callers.
+
+Reads and writes of several cells at once are emitted as volatile. This stops
+the optimizer from replacing them with calls to C runtime copy and fill
+functions, which are not linked. It says nothing about threads or about
+`volatile` in the source language.
 
 ## Error flow
 
-The identity-bound Array.Length and Memory.CopyBytes functions use the same
-private procedure ABI. CopyBytes validates both complete spans before movement
-and returns `{ true, False }` when its documented status is False, recording
-Err 5 or 9 without a language failure edge. Forward/backward cell movement
-handles overlap in the current logical-Byte representation without allocation
-or CRT imports. A normal UBECore wrapper can explicitly raise after checking
-that status. Argument conversion and evaluation still use the ordinary failure paths.
-The exact scope is in [COUNTED-BUFFERS.md](COUNTED-BUFFERS.md).
+Every operation that can fail branches on its own result. The error number in
+the context is information about the last error. It is never used as the test
+of success.
 
-The identity-bound Array.TryResize and Array.TryCopy also return usable Boolean
-status. Negative resize counts record Err 5; oversized requests or failed
-allocation retry record Err 7. Successful replacement preserves incoming Err.
-Ordinary whole-array assignment turns a failed replacement into a failed statement
-without publishing a new descriptor. Eligible unowned/unborrowed leaf blocks
-can be collected before one allocation retry. This scalar/finite-record path is
-not the full managed-object collector. See [DYNAMIC-STORAGE.md](DYNAMIC-STORAGE.md)
-for ownership, allocation quotas and exact admitted signatures.
+| Event | What the emitted code does |
+|---|---|
+| A statement fails | The statement is abandoned. An assignment stores only after the value has been evaluated and converted. |
+| `Err.Raise` | Stores the number and leaves the procedure at once with a failed result. The caller's statement fails. The handler of the raising procedure is not entered. |
+| `Err.Clear` | Sets the number to 0. The handler state does not change. |
+| A procedure returns normally | The error number is not changed. |
+| `On Error ...` | Sets the handler state. The error number is not changed. |
 
-Every potentially failing operation branches on its own fresh result. Err is
-sticky information, not a success predicate. Trusted Raise records its number
-and immediately leaves the containing procedure (the caller's statement fails), bypassing that
-procedure's handler. Clear resets the visible number without changing handler
-state. Ordinary successful returns preserve the existing error number.
-This scalar implementation uses Err 6 (Overflow) for checked integer arithmetic
-and narrowing failures, and Err 28 for guarded call-depth refusal. These scoped
-mappings do not define the complete future runtime error catalogue.
+After a failed statement:
 
-A caller failure edge abandons the entire containing statement. Assignment
-stores occur only after successful evaluation and destination conversion.
-The edge selects an enabled label handler unless that handler is already
-active; otherwise execution continues at the next statement. An active handler
-does not re-enter itself or automatically propagate a received failure.
-Changing the error mode does not clear Err.
+1. If an `On Error GoTo` label is enabled and its handler is not already
+   running, execution jumps to the label.
+2. Otherwise execution continues with the next statement.
 
-Handler target, active flag, failure site and saved resume site are allocated
-in each procedure's native entry frame and initialized for every invocation.
-Recursive calls therefore have independent handler state. A callee cannot
-inherit or overwrite a caller's selected mode, and returning discards the
-callee's frame without requiring On Error GoTo 0. The shared context's visible
-Err number is deliberately separate from these invocation-local control cells.
+A handler that is running is not entered again. A failure inside it is not
+passed to the caller; execution continues with the next statement. The
+bootstrap has no `Resume` statement.
 
-Procedure-owned storage begins neutral. A failed declaration initializer leaves
-its established storage neutral. Module variables initialize in declaration
-order, with the normal manifest schedule and initialization before access to
-another module. Potential cross-module initialization cycles are rejected as
-unsupported in this bounded profile; they are not redefined as language errors
-or permitted to expose unfinished storage.
+The handler state is four cells in the entry frame of each procedure: the
+handler target, the active flag, the failure site and the saved resume site.
+They are set up on every call. So recursive calls have separate handler
+state, a called procedure cannot see or change its caller's handler, and
+returning discards the state without `On Error GoTo 0`. The error number is
+kept in the context, apart from these cells.
 
-## Admission and host boundaries
+Failed conditions and loop headers:
 
-If/ElseIf and Do/Loop conditions can fail. Default continuation skips the
-entire affected conditional or loop; enabled handlers still receive control,
-and active handlers quietly skip the construct. Pre-test and post-test While
-and Until share this rule. A loop restores its condition failure site on every
-iteration; failures in ordinary body statements skip only those statements.
-Exit Do selects the nearest enclosing loop's continuation. Resume statements
-and other compound control forms remain outside the admitted profile.
-Lifecycle hooks and explicit Raise in the
-executable root Main remain unsupported pending their failure-boundary
-contracts. Ordinary handled failures within Main do not become process failure
-because Err remains nonzero. Main's successful Long result becomes the process
-result; a successful Sub Main produces zero.
+| Construct | When its condition or header fails |
+|---|---|
+| `If` / `ElseIf` | The condition counts as False: the `Else` part runs, or the statement after `End If`. |
+| `Do` / `Loop` and `While` / `Wend`, test before or after, `While` or `Until` | The loop ends. |
+| `For` | The loop is skipped or ends. |
 
-Native call admission has a depth guard in the callee prologue, before its
-source body runs, reporting Err 28 at 256 active source calls. This qualifies a
-controlled recursion limit, not recovery from arbitrary OS stack exhaustion.
-The driver reserves an 8 MiB native stack. The UBE compiler uses bounded stack
-storage for frames of at most 128 cells and checked heap storage for larger
-frames; 128 is no longer an admission limit. The 65,536 module-storage-cell
-and 64-parameter limits remain. LLVM byte/line counters use checked LongLong
-arithmetic rather than fixed output quotas. Aggregate frame/dispatcher scans and initializer dependency
-visits each have a ten-million-step budget. These bounds report diagnostics;
-an unavailable backend stack-probe helper produces a controlled build failure.
+An enabled handler receives these failures first, as for any statement. A loop
+sets its own failure site again on every pass. A failure in a statement of the
+body skips only that statement. `Exit Do` leaves the nearest enclosing `Do`
+loop and `Exit For` the nearest `For` loop.
 
-Admitted module initializers consume ordinary failures at declaration-statement
-boundaries and return success. Thus module-ensure and project-initialization
-helpers cannot transfer a fresh failure in this profile. This invariant does
-not settle lifecycle-hook failures, which remain rejected. The launcher's
-defensive unavailable branch returns host status 1, never a usable UBE result.
+## Storage and start-up
 
-The build driver invokes the installed LLVM toolchain as a bounded hidden child
-process and checks its fresh exit status and x64 PE output. It publishes through
-replacement only after success, preserving any prior output on failed builds.
-No VB6 runtime is linked into the generated executable. Library projects can
-emit IR for internal tests; producing a public native library remains separate
-work governed by the foreign ABI contract.
+- The storage of a procedure starts neutral (zero). A declaration whose
+  initializer fails stays neutral.
+- Module variables are initialized in the order they are declared. Modules are
+  initialized in project-file order, and a module is initialized before
+  another module calls it or reads its variables.
+- An initializer that could lead to a cycle between modules is rejected with
+  `E_UNSUPPORTED`. Unfinished storage is never visible.
+- A failure in a module initializer is handled at the end of that declaration,
+  like any failed statement. Module and project initialization therefore
+  always report success.
+- Procedures named `Module_Initialize` or `Module_Terminate` are rejected with
+  `E_UNSUPPORTED`. So is `Err.Raise` written directly in the root `Main`.
+- The `Long` result of `Function Main` becomes the process exit code.
+  `Sub Main` gives 0. A non-zero error number at the end does not make the
+  process fail. The entry code returns 1 when `Main` itself fails or when
+  clean-up fails. That 1 is a host status, not a UBE result.
 
-`--emit-llvm <project.UBE> <output.ll>` emits deterministic IR.
-`--build <project.UBE> <output.exe> [--clang <path>]` invokes Clang/LLD.
-The optional path overrides the installed Clang location. Neither command
-downloads tools. The existing check, parse and analyze commands remain useful
-independently of native emission.
+## Limits
 
-Dynamic storage uses narrow Windows VirtualAlloc/VirtualFree wrappers. The
-installed LLVM llvm-dlltool produces a small KERNEL32 import archive offline,
-without a Windows SDK import library or CRT. Import generation uses the same
-bounded child-process and publication safeguards as linking.
+Each of these gives a diagnostic at build time, with two exceptions. The call
+depth is a run-time error. The native stack is not a check: it is the stack
+size that the build gives to the linker (`/stack:8388608`).
 
-The backend permits at most 64 KiB of tool diagnostics, 64 MiB of native output
-and 30 seconds of compilation, with a bounded termination wait. A Windows Job
-Object contains the backend process tree. Staging uses a fresh directory beside
-the destination; input-file aliases are rejected, including existing hard links.
+| Limit | Value |
+|---|---|
+| Active source calls | 256. The check is at the start of the called procedure, before its body. It gives error 28. |
+| Cells in one procedure frame | 128, including the four handler cells |
+| Parameters of one procedure | 64 |
+| Module storage cells in one context | 65,536 |
+| IR text | 33,554,432 characters and 1,048,576 lines |
+| Work steps in emission scans | 10,000,000 |
+| Work steps in the search for initializer dependencies | 10,000,000 |
+| Native stack of the executable | 8 MiB |
+
+The call depth is a controlled recursion limit. It does not recover from the
+operating system running out of stack. If the generated code needs the
+backend's stack-probe helper, which is not linked, the build fails with a
+diagnostic.
+
+## Building the executable
+
+`NativeBackend.bas` writes the IR into a new staging folder next to the
+destination and works only there.
+
+1. If the IR uses `VirtualAlloc`, the installed `llvm-dlltool` makes a small
+   import archive for `KERNEL32`. No Windows SDK import library and no C
+   runtime is used. The archive must be 8 to 65,536 bytes.
+2. Clang compiles and links with `--target=x86_64-pc-windows-msvc
+   -fuse-ld=lld -nostdlib`, the optimization level of the project file, entry
+   `main`, the console subsystem and an 8 MiB stack.
+3. The result must be an AMD64 PE32+ executable, not a DLL, of at most 64 MiB.
+4. Only then is the destination replaced. A failed build leaves an earlier
+   output file unchanged.
+
+Safeguards:
+
+| Item | Rule |
+|---|---|
+| Tool run time | 30 seconds for each tool, then the tool is stopped. The wait for it to stop is limited too. |
+| Tool diagnostics | At most 64 KiB (65,536 bytes) |
+| Process tree | Each tool runs hidden inside a Windows Job Object, so its child processes end with it. |
+| Exit status | A non-zero exit status fails the build. |
+| Output path | An output that is the project file or one of its sources is rejected. A hard link to one of them is rejected too. |
+
+The generated executable does not link the VB6 runtime.

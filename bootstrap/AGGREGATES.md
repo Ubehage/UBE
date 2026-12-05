@@ -1,113 +1,135 @@
-# Bounded source-buffer and record storage
+# Records and arrays in the bootstrap
 
-This increment implements the next dependency identified in DEPENDENCIES.md.
-It extends the existing project pipeline; it is not a separate compiler or a
-claim that the complete self-hosting storage model is implemented. Exact test
-evidence belongs in `../compiler/Progress.md`. The dynamic-storage extension
-described below has its separate dynamic-storage gate; earlier fixed-storage
-evidence alone does not qualify it. Its detailed contract is in
-[DYNAMIC-STORAGE.md](DYNAMIC-STORAGE.md).
+This document describes how the bootstrap handles `Type` records and arrays:
+what it accepts, how it stores them and where it stops. Arrays that change
+size are described in [DYNAMIC-STORAGE.md](DYNAMIC-STORAGE.md). The call form
+and the error flow are in [LOWERING.md](LOWERING.md).
 
-## Admitted source values
+## Records
 
-Field-only Type declarations define nominal finite records. Fields may be the
-existing scalar types or finite nested records. Recursive records, managed
-fields, array fields, opaque native representations and lifecycle hooks remain
-unsupported. Fields start neutral. Assignment copies the complete record value
-independently, and equality/inequality compare its scalar fields semantically.
-Unrelated record declarations do not become compatible because their fields
-have the same layout. Ordering is not defined for records.
+A `Type` with fields only defines a record.
 
-One-dimensional arrays have scalar or admitted record elements. Fixed declarations
-have compile-time-known initial bounds; dynamic declarations such as
-`Dim Values() As Byte` begin empty. Negative lower bounds are supported; an omitted lower bound
-uses zero in this profile, which does not admit Option Base changes. Bounds and
-index expressions use LongLong semantics. Runtime indexing checks the complete
-range before computing an element address, reporting Err 9 on failure.
-Known-invalid declaration bounds receive compile-time diagnostics. Index
-diagnostics use known current bounds only: a conservative project effect fact
-invalidates node-bound proofs when mutating primitive declarations or whole-array
-replacement occur. Declaration symbols retain their initial bounds.
+- A field is a scalar type or another record. Records may be nested to a
+  finite depth.
+- Not accepted: a record that contains itself, a field of a managed type, an
+  array field, a `Type` with a chosen native representation, and lifecycle
+  hooks.
+- Fields start neutral (zero).
+- Assigning a record copies the whole value. The copy is independent.
+- `=` and `<>` compare two records of the same type field by field. Records
+  cannot be ordered with `<` or `>`.
+- Two record types are different types even when their fields are the same.
 
-Ordinary element/field reads and writes, direct ByRef element/field arguments,
-and whole-record/whole-array ByRef parameters preserve caller storage identity.
-Array parameters declare rank only (`Values() As Byte`, for example) and use
-the actual caller's bounds. Receiver/index expressions evaluate once in source
-order. A failed destination index prevents RHS evaluation; a failed argument
-prevents later arguments and callee entry.
+## Arrays
 
-Bare indexed assignment uses adjacent parentheses (`Values(Index) = Value`).
-Use explicit `Let Values (Index) = Value` when separating the parentheses.
-This bounded parsing rule preserves existing no-parentheses procedure calls
-such as `Take (Value) = 1`, whose argument is a Boolean comparison.
+- An array has one dimension. Its elements are scalars or accepted records.
+- A fixed declaration has bounds known at build time. A dynamic declaration,
+  such as `Dim Values() As Byte`, starts empty.
+- A lower bound may be negative. A lower bound that is left out is 0.
+  `Option Base` is not accepted.
+- Bounds and index expressions are calculated as `LongLong`.
+- At run time an index is checked against the whole range before the address
+  of the element is formed. An index outside the range is error 9.
+- Declaration bounds that are known to be wrong give a diagnostic at build
+  time. An index is checked at build time only while the bounds are known not
+  to have changed; see "Shape" in [DYNAMIC-STORAGE.md](DYNAMIC-STORAGE.md).
 
-Whole-array assignment adopts source bounds and copies independent element
-values, including different bounds and unknown caller shapes. Array.TryCopy
-provides the same replacement as a Boolean-status operation; Array.TryResize
-changes the zero-based element count and optionally preserves the coordinate
-intersection. Element type and rank must match, including nominal record identity.
-ByVal aggregates, aggregate results and
-grouped aggregate ByRef temporaries remain unsupported until their value and
-lifetime paths are implemented. Existing scalar ByVal/results/temporaries work
-for individual array elements and record fields.
+## Access and parameters
 
-## Storage and failure boundaries
+- Reading and writing an element or a field uses the storage of the variable
+  itself. So does an element or field passed `ByRef`, and a whole record or a
+  whole array passed `ByRef`.
+- An array parameter declares only its rank, for example `Values() As Byte`.
+  It uses the bounds of the array the caller passes.
+- A whole record or array passed `ByVal` is copied before the later arguments
+  are evaluated. The called procedure works on its own copy.
+- The receiver and the index are evaluated once, in the order written.
+- When the index of an assignment target fails, the right-hand side is not
+  evaluated. When an argument fails, the later arguments are not evaluated and
+  the procedure is not called.
+- Scalar `ByVal` arguments, scalar results and scalar temporaries work for a
+  single element or field.
+- Not accepted: a function that returns a record or an array, and a record or
+  array expression in parentheses passed `ByRef`.
 
-Array descriptors belong to their procedure frame or execution context; dynamic
-payloads use separately owned blocks. Prepared element/field aliases retain
-their original storage through call completion or abandonment, including later
-argument failures. Replacement storage is independent of subsequent old-alias
-writes. Indexed assignment destinations retain storage through RHS evaluation
-and commit/abandonment. No escaping aggregate references or managed roots are
-admitted. ReDim/Erase syntax and managed String remain separate dependencies.
+Assignment to an element without `Let` needs the parenthesis directly after
+the name: `Values(Index) = Value`. With a space before the parenthesis, write
+`Let Values (Index) = Value`. This keeps a call without parentheses, such as
+`Take (Value) = 1`, a call whose argument is a `Boolean` comparison.
 
-The private native representation flattens scalar record fields into i64 cells.
-An array has four descriptor cells: current lower/upper bounds, payload pointer
-and owning-block pointer. Initial fixed payload cells follow the descriptor;
-dynamic owners occupy only the descriptor, and ByRef parameters borrow it.
-Empty dynamic descriptors have bounds 0 through -1 and null pointers.
-Field offsets, element strides and nominal identities are
-bound metadata, not reconstructed from field spelling during emission. This
-representation is not a foreign ABI or a public memory-layout guarantee.
+Assigning a whole array, `Array.TryCopy` and `Array.TryResize` are described
+in [DYNAMIC-STORAGE.md](DYNAMIC-STORAGE.md). In all of them the element type
+and the rank must match, and for records the record type must be the same.
 
-Record copies snapshot source cells. Array replacements prepare independent
-payloads before publishing descriptors, preserving self-aliasing and evaluation
-order. TryResize/TryCopy return usable Boolean status and record Err on failure;
-ordinary assignment turns a failed replacement into a failed statement without commit.
-Allocation failure collects eligible unowned/unborrowed leaf blocks and retries
-once. Success preserves sticky Err. Fixed storage
-begins neutral before an initializer runs. Declared records and array elements
-containing only scalar values require no tracing collector in this profile.
+## Storage
 
-Remaining layout admission limits include 128 flattened cells per record,
-64 recursive layout visits and 65,536 total module storage cells per execution
-context. Dynamic array counts and extents use checked representation and OS
-allocation failure instead of the former element/heap/block quotas. The UBE
-compiler now admits frames beyond 128 cells using checked heap storage, while
-small frames retain bounded stack storage. These changes and their focused
-failure/recovery gates are recorded in
-[Single/Double support](../compiler/FLOATING-POINT.md). This does not remove
-every language-profile or native-stack restriction.
-The broader language retains its existing array and managed-memory semantics.
+- The scalar fields of a record are laid out one after another in 64-bit
+  cells.
+- An array has a descriptor of four cells: lower bound, upper bound, payload
+  pointer and owning-block pointer.
+- The payload of a fixed array follows its descriptor directly.
+- A dynamic array has only the descriptor; its payload is a separate block.
+  An empty dynamic array has the bounds 0 and -1 and two null pointers.
+- A `ByRef` array parameter borrows the descriptor of the caller.
+- A descriptor belongs to the frame of its procedure or, for a module
+  variable, to the execution context.
+- Field offsets, element sizes and record identities come from the binder. The
+  emitter does not work them out again from field names.
 
-The original storage fixture retains bytes and spans as data. The subsequent
-[scanner](SOURCE-SCANNING.md) and [module parser](MODULE-PARSING.md) now use these
-arrays for actual retained source and syntax. Their separate gates establish
-decoding and parsing; the original storage gate alone does not. Do traversal
-and failed-condition continuation are defined by the source-scanning extension.
+This layout is private to the bootstrap. It is not a layout for foreign code.
 
-## Inspection and acceptance
+Copies and lifetime:
 
-SYMBOL inspection records retain their original 14 fields and append
-TypeSymbol, ArrayRank, HasBounds, LowerBound, UpperBound, ElementCells,
-StorageCells, FieldOffset, FirstField and NextField. BOUND records retain their
-original eight fields and append TypeSymbol, ArrayRank, HasBounds, LowerBound,
-UpperBound, ElementCells, StorageCells and AccessKind. These are development
-records, not a stable serialization or public ABI.
+- Copying a record first reads all cells of the source and then writes them.
+- Replacing an array prepares the new payload completely before the
+  descriptor changes. This keeps a self-copy and the order of evaluation
+  correct.
+- Once the address of an element or field has been prepared for a call, it
+  keeps pointing at the original payload until the call has finished or has
+  been abandoned. This holds when a later argument fails too. A later write
+  through that address does not change a payload that replaced the original.
+- The target of an indexed assignment keeps its storage in the same way while
+  the right-hand side is evaluated, until the value is stored or the statement
+  is abandoned.
+- Local arrays and temporary borrows are released when the procedure
+  succeeds and when it fails. Module arrays are released when the context is
+  disposed.
+- Fixed storage is neutral before its initializer runs.
+- Records and arrays hold scalars only, so nothing here needs a tracing
+  collector.
+- The `ReDim` and `Erase` statements are not accepted.
 
-`tests/aggregate-storage/check.ps1` checked source bytes and token/tree records,
-nominal identity, field/index bindings, copy independence, aliases, actual
-parameter bounds and failure preservation at O0/O2. The script was removed on
-2026-11-30 and its fixtures on 2026-12-05, as [RECORDS.md](RECORDS.md) records.
-Earlier scalar, integer, parser and project-loading gates must continue passing
-on the same executable.
+## Limits
+
+| Limit | Value |
+|---|---|
+| Cells in one record | 128 |
+| Nesting depth of record layouts | 64 |
+| Elements in one fixed array | 1,048,576 |
+| Module storage cells in one context | 65,536 |
+
+A dynamic array has no fixed element limit; see
+[DYNAMIC-STORAGE.md](DYNAMIC-STORAGE.md). The frame limit is in
+[LOWERING.md](LOWERING.md).
+
+## Inspection output
+
+`--dump-bound` prints `SYMBOL` and `BOUND` lines. These are development
+records, not a stable format.
+
+- A `SYMBOL` line has 14 fields, followed by `TypeSymbol`, `ArrayRank`,
+  `HasBounds`, `LowerBound`, `UpperBound`, `ElementCells`, `StorageCells`,
+  `FieldOffset`, `FirstField` and `NextField`.
+- A `BOUND` line has eight fields, followed by `TypeSymbol`, `ArrayRank`,
+  `HasBounds`, `LowerBound`, `UpperBound`, `ElementCells`, `StorageCells` and
+  `AccessKind`.
+
+## Verification
+
+The gate `tests/aggregate-storage` checked source bytes and token and tree
+records, record identity, field and index bindings, independent copies,
+aliases, the bounds of passed arrays and what stays unchanged after a failure,
+at O0 and O2. Its script and fixtures have been removed; the recorded runs are
+in [RECORDS.md](RECORDS.md). Records and arrays are still exercised by the
+[dynamic-storage](tests/dynamic-storage/README.md) and
+[source-storage](tests/source-storage/README.md) gates.

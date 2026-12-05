@@ -1,10 +1,9 @@
 # A text as a number
 
-How a `String` becomes a number when it is given to a number variable or a
-`Boolean`. Changed on 2026-12-03 as the second step of the roadmap item "VB6
-values": the text is now read the way Visual Basic 6 reads it, with the signs
-of the regional settings, where it was read in one fixed form with a full
-stop.
+This gate checks how a `String` becomes a number when it is given to a
+number variable or a `Boolean`. The text is read the way Visual Basic 6
+reads it, with the signs of the regional settings. It is part of the roadmap
+item "VB6 values" in `../../Roadmap.md`.
 
 ```vb
 Dim D As Double
@@ -14,6 +13,21 @@ L = "2,5"          ' 2: a half goes to the even whole number
 L = "&HFF"         ' 255
 L = "(5)"          ' -5
 ```
+
+## Test
+
+```powershell
+powershell -NoProfile -File compiler/tests/text-number/check.ps1 -CompilerExe <UBE.exe>
+```
+
+`-Clang <clang.exe>` names another Clang than
+`C:\Program Files\LLVM\bin\clang.exe`.
+
+The gate builds one program, unoptimized and optimized, that gives 175 texts
+to a `Double`, a `Long`, a `Boolean`, a `Single`, an `Integer` and a `Byte`,
+and nine more to a `LongLong`, a `Long` and a `Double`. Each result must be
+the number or the error VB6 gave. Then it checks a text written in the
+program, a text in a `Variant`, and a text given to a `Long` parameter.
 
 ## What it does
 
@@ -51,18 +65,15 @@ is a full stop. The examples below are written as on that machine.
 - **A `Boolean`** is `True` or `False` for those words in any case, and for
   `#TRUE#` and `#FALSE#` in capitals; white space around a word is not
   accepted. Any other text is read as a `Double` and is `True` unless the
-  number is zero. An empty text is error 13. (As first built on 2026-12-03 it
-  was error 5. VB6 gives that only for a `String` variable that was never
-  given a value; an empty text that was assigned, or written as `""`, is
-  error 13 in VB6 too. Corrected with the conversion functions, the same
-  day.)
+  number is zero. An empty text is error 13. (VB6 gives error 5 only for a
+  `String` variable that was never given a value. An empty text that was
+  assigned, or written as `""`, is error 13 in VB6 too.)
 - **Anything else** is error 13: letters, a type character (`5%`), a second
   decimal sign, digits that are not the ASCII digits, `Infinity`.
 
 A text written in the program (`L = "25"`) is read when the program runs,
-with the settings of the machine it runs on, as in VB6. Until this step the
-compiler read such a text itself while it built the program, and refused to
-build `L = "abc"`; that is now error 13 when the statement runs.
+with the settings of the machine it runs on, as in VB6. `L = "abc"` is built
+and is error 13 when the statement runs.
 
 ## Different from VB6
 
@@ -81,13 +92,14 @@ build `L = "abc"`; that is now error 13 when the statement runs.
 - **A character with the code zero** ends the text in VB6 (`12`, a zero
   character and `abc` is 12). Here it is an ordinary character: error 13.
 - **`Const`** with a text for a number (`Const N As Long = "12"`) and a text
-  in `#If` are still read by the compiler in the fixed form with a full stop.
-  A text as the default of an `Optional` number parameter
-  (`Optional N As Long = "12"`) must be a number in that fixed form, or the
-  program is not built; its value is then read when the program runs, with
-  the signs of the machine. Not compared with VB6.
-- **`Val`, `CDbl`, `CLng` and the other conversion functions** do not exist
-  yet.
+  in `#If` are read by the compiler in one fixed form with a full stop,
+  whatever the regional settings are. A text as the default of an `Optional`
+  number parameter (`Optional N As Long = "12"`) must be a number in that
+  fixed form, or the program is not built; its value is then read when the
+  program runs, with the signs of the machine. Not compared with VB6.
+
+`Val`, `CDbl`, `CLng` and the other conversion functions are described in
+[../conversion-functions/README.md](../conversion-functions/README.md).
 
 ## How it is built
 
@@ -96,20 +108,20 @@ build `L = "abc"`; that is now error 13 when the statement runs.
   `TryParseWrittenBoolean`. They take the decimal sign and the grouping sign
   as arguments and hold no settings themselves. A decimal number is first
   rewritten into the fixed form (`PlainDecimal`) and then read by the
-  procedures that were there before, so rounding and range checks are shared
-  with the compiler's own reading of numbers.
+  procedures that read the fixed form, so rounding and range checks are
+  shared with the compiler's own reading of numbers.
 - **The signs** are asked for by `Text.ToFloating`, `Text.ToInteger` and
   `Text.ToBoolean` at each conversion, with the primitive
   `System.TryLocaleSign`. These are the functions the compiler calls when a
   text becomes a number.
-- **The compiler** no longer works out the number of a text that is written
+- **The compiler** does not work out the number of a text that is written
   in the program (`ExpressionBinder.ConvertValue` and
-  `BindScalarAssignment`). `BindDefaultValue` still checks the default of an
+  `BindScalarAssignment`). `BindDefaultValue` checks the default of an
   `Optional` parameter.
 - **A number above the largest `Single` or `Double`** that rounds to the
-  largest one is now that number everywhere, also where the compiler reads a
-  number written in a program: `BinaryFloat.TryParseDecimal` reported error 6
-  for any text above the largest number, before rounding.
+  largest one is that number everywhere, also where the compiler reads a
+  number written in a program. `BinaryFloat.TryParseDecimal` rounds first
+  and reports error 6 only for a number that is too large after rounding.
 
 ## Not checked
 
@@ -119,21 +131,9 @@ build `L = "abc"`; that is now error 13 when the statement runs.
 - A sign that is more than one character. The first UTF-16 unit of the
   system's sign is used.
 
-## Test
-
-```powershell
-powershell -NoProfile -File compiler/tests/text-number/check.ps1 -CompilerExe <UBE.exe>
-```
-
-It builds one program, unoptimized and optimized, that gives 175 texts to a
-`Double`, a `Long`, a `Boolean`, a `Single`, an `Integer` and a `Byte`, and
-nine more to a `LongLong`, a `Long` and a `Double`. Each result must be the
-number or the error VB6 gave. Then it checks a text written in the program, a
-text in a `Variant`, and a text given to a `Long` parameter.
-
 ## Record
 
-Verified on 2026-12-03 with a compiler built from the VB6 seed, on a machine
+Run on 2026-12-03 with a compiler built from the VB6 seed, on a machine
 whose decimal sign is a comma and whose grouping sign is a full stop:
 
 | Command | What it checked | Result |
@@ -147,24 +147,30 @@ The three failures are the ones that failed before this work
 `compiler/tests/debug-capability/check.ps1`,
 `runtime/tests/managed-text/support-install-check.ps1`).
 
-Five gates failed in a first full run and were changed with this step:
+In this run an empty text given to a `Boolean` was error 5. The gate was
+changed to expect error 13 the same day and passed again; that run is
+recorded in
+[../conversion-functions/README.md](../conversion-functions/README.md).
+
+Gates in other folders that were changed with this work:
 
 - `runtime/tests/floating-point/frontend/check.ps1`: `StringBinding.bas` gave
-  the text `1.5` to a `Double`, which is 15 on this machine; it now makes its
+  the text `1.5` to a `Double`, which is 15 on this machine; it makes its
   texts from numbers. The fixture `ConstantNonfiniteText.bas` (`Value = "NaN"`
-  must not build) is gone: that statement is built and is error 13 when it
-  runs, which `StringBinding.bas` now checks.
+  must not build) was removed: that statement is built and is error 13 when
+  it runs, which `StringBinding.bas` checks.
 - `runtime/tests/managed-text/text-check.ps1`: `TextProbe.bas` wrote `2.5`
   and `3.5` with a full stop, and expected the text `1e-99999` to be `True`
   as a `Boolean`. VB6 reads it as a `Double`, which is zero, so it is `False`
-  (`1e-400` in the probe); the probe now expects that and uses `1e-320` for a
+  (`1e-400` in the probe); the probe expects that and uses `1e-320` for a
   small number that is `True`.
 - `runtime/tests/managed-text/support-roles-check.ps1`: the symbol numbers of
-  the procedures in `Text.bas` moved by one after the new
+  the procedures in `Text.bas` moved by one after the added
   `WrittenNumberSigns`.
 - `std-lib/tests/floating-point/check.ps1`: its oracle called every text
-  above the largest number an overflow; it now rounds first, as the library
+  above the largest number an overflow; it rounds first, as the library
   does.
-- `compiler/tests/optional/check.ps1` was not changed. It showed that
-  `Optional B As Long = "abc"` was built after the compiler stopped reading
-  texts itself; the check in `BindDefaultValue` was added for it.
+
+`compiler/tests/optional/check.ps1` was not changed. It showed that
+`Optional B As Long = "abc"` was built once the compiler did not read texts
+itself; the check in `BindDefaultValue` was added for it.

@@ -1,82 +1,95 @@
-# Counted file input/output dependency
+# File input and output in the bootstrap
 
-Status: implemented; scoped native acceptance is recorded in compiler/Progress.md.
-This work belongs to the existing Extend bootstrap dependencies item in
-project-docs/Development-Plan.md. It extends the same multi-module pipeline.
+This document describes how the bootstrap implements the file primitives of
+the standard library on Windows. The contract of the primitives themselves
+(signatures, results, failure codes, ownership) is in
+`../std-lib/FILE-BYTES-CONTRACT.md` and `../std-lib/FILE-OUTPUT-CONTRACT.md`.
+The gate is [`tests/file-io`](tests/file-io/README.md).
 
-## Evidence and scope
+The code is in `src/NativeFileRuntime.bas`. It writes the LLVM IR of the file
+support code into every generated program. `src/SourceEmitter.bas` connects
+each declared file intrinsic to that code.
 
-HostFiles.ReadUtf8File opens source files, checks their size, reads counted
-bytes, then decodes UTF-8. NativeBackend writes counted output and publishes
-only after successful validation. The next UBECore prerequisite is counted
-byte I/O, without claiming String, source decoding, or executable publication.
-Ordinary progress loops and publication policy belong in UBE source; OS calls
-and resource admission belong behind the target boundary.
+The bootstrap reads its own input in a different way: `HostFiles.ReadUtf8File`
+opens a source file, checks its size, reads the bytes and decodes them as
+UTF-8, and `NativeBackend` writes and publishes the output
+([LOWERING.md](LOWERING.md)). Generated programs do not use that code.
 
-The normative language-spec.md section 6.2 retains File.TryOpen, TryRead,
-TryClose, TryWrite and TryFlush signatures and Error.Set. It references
-std-lib/FILE-BYTES-CONTRACT.md and FILE-OUTPUT-CONTRACT.md, both removed during
-the restart. Their last pre-restart contents were inspected with:
+## Division of work
 
-```text
-rtk proxy git show 1376e39f:std-lib/FILE-BYTES-CONTRACT.md
-rtk proxy git show 1376e39f:std-lib/FILE-OUTPUT-CONTRACT.md
-```
+- The bootstrap supplies the calls to the operating system and the admission
+  of resources.
+- Loops that continue after a partial read or write, and the decision when to
+  publish a file, are ordinary UBE source in the standard library.
 
-That history supplies contract evidence only, not restored implementation or
-verification. In particular its C adapter, managed roots, compiler generations
-and earlier conformance claims are not the current restart architecture.
+## Opening and creating
 
-## Owner-approved boundaries
+- `File.TryCreateNew` creates a new file for writing from a counted UTF-8
+  path. It fails when the file exists. The opener for reading never gives a
+  token that can be written to.
+- A path has at most 4,096 UTF-8 bytes.
 
-The historical read opener does not create writable tokens. The output
-contract deliberately delegates their acquisition to a separately reviewed
-producer. Owner-approved addition, 2026-11-10: File.TryCreateNew for
-exclusive creation from counted UTF-8 paths, failing when a file exists. This
-would supply a basic output owner without changing NativeBackend publication.
+## Tokens and the registry
 
-Current Byte arrays use private i64 cells. They cannot be passed as packed
-bytes to Windows ReadFile/WriteFile. Owner-approved adaptation, 2026-11-10:
-a bounded temporary packed-byte buffer, with actual copy/allocation
-costs measured. Historical zero-copy writer claims cannot carry forward with
-this representation. A global Byte-layout change is not implied by this task.
+A token is the number a program holds for an open file.
 
-## Required acceptance
+- Each execution context has a registry of file owners. It starts with 64
+  slots and grows by blocks of 64 as they fill, for as long as there is
+  memory (`../runtime/tests/open-resources/README.md`).
+- Token numbers come from one counter for the whole process. The counter only
+  goes up, and it is changed atomically.
+- A token never shows a native address. A token whose file was closed can
+  never reach a file opened later.
+- A token is valid only in the context that owns it.
+- Disposing a context that still has open files fails and does not close
+  them.
 
-The current implementation starts with 64 file-owner slots per execution
-context and adds blocks of 64 as they fill, for as long as there is memory
-(`../runtime/tests/open-resources/README.md`), with process-wide atomic monotonic token identities. Each owner reserves one
-65,536-byte scratch payload through the existing allocation/retry machinery;
-its block is charged 69,632 bytes including the header and page rounding.
-Opening uses that payload for the bounded UTF-8/wide path conversion; transfers
-reuse it for at most 65,536 packed bytes. Paths remain limited to 4,096 UTF-8
-bytes. Transfers allocate no additional payload.
-The file-I/O gate observes the actual allocations, native calls and executed
-packing/unpacking stores rather than deriving costs solely from file lengths.
+## Byte transfer
 
-Whole-input policy admits at most 1,048,576 bytes. Ordinary FileBytes read/write
-loops split progress into requests of at most 65,536 bytes, including retries
-after short transfers. The separate 16-check source-storage gate passed O0/O2
-round trips through 1 MiB, exact chunk boundaries, short progress, oversized
-request rejection, quota rejection and balanced owners. See
-[its README](tests/source-storage/README.md); the original file gate remains
-the evidence for the unchanged primitive ownership and fault contracts.
+A `Byte` array holds each value in one 64-bit cell
+([AGGREGATES.md](AGGREGATES.md)), so it cannot be handed to `ReadFile` or
+`WriteFile` directly. Each owner therefore has one scratch buffer of packed
+bytes.
 
-Validate exact role signatures and passing modes. Preserve fresh usable
-Boolean status, sticky Err on success, primary failure through cleanup and
-explicit live ownership after failed close. Tokens must never expose native
-addresses or allow stale owners to access new resources. Reject overlapping
-scalar outputs before mutation. Retain bounded counts and full range checks.
+| Item | Value |
+|---|---|
+| Scratch buffer of one owner | 65,536 bytes, allocated once, when the file is opened |
+| Charge for its block | 69,632 bytes, with the block header and the rounding to pages |
+| One read or write request | At most 65,536 bytes |
+| A whole file read at once | At most 1,048,576 bytes |
 
-Actual UBE fixtures must exercise empty and nonempty files, arbitrary bytes,
-nonzero array bounds, partial reads/writes, EOF, zero write progress, invalid
-paths and tokens, wrong access mode, allocation/I/O/flush/close failure,
-unchanged destination on failed read, and explicit cleanup before raising.
-Observe native calls, copy costs and resource balance. Existing output must
-survive failed creation/publication. Repeat at O0/O2 with fault-injection
-controls and relevant existing regressions on the final VB6 executable.
+- The scratch buffer is allocated through the ordinary allocation and retry
+  path ([DYNAMIC-STORAGE.md](DYNAMIC-STORAGE.md)).
+- Opening uses it to convert the path from UTF-8 to UTF-16.
+- Reads and writes reuse it. A transfer allocates nothing more.
+- The `FileBytes` loops of the library split their work into requests of at
+  most 65,536 bytes. This includes the request that follows a short transfer.
 
-Windows API references for the target boundary:
+## Rules the implementation keeps
+
+- The role signatures and passing modes are checked exactly.
+- Each primitive returns a `Boolean` that is usable. `False` does not make
+  the statement fail.
+- Success leaves `Err` unchanged.
+- When clean-up fails after a first failure, the first failure is the one
+  reported.
+- After a failed close the token still owns the file, so the close can be
+  tried again.
+- Scalar outputs that overlap each other or an array argument are rejected
+  before anything is changed.
+- Counts are bounded and every range is checked completely.
+- A failed read leaves the destination array unchanged.
+
+## Verification
+
+The [file-io gate](tests/file-io/README.md) counts the real allocations,
+native calls and packing and unpacking stores; it does not derive the cost
+from file lengths. The 16-check
+[source-storage gate](tests/source-storage/README.md) covers, at O0 and O2,
+round trips up to 1 MiB, exact chunk boundaries, short progress, rejection of
+an oversized request, quota rejection and balanced owners.
+
+Windows API references:
 [CreateFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew),
 [ReadFile](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-readfile),
 [WriteFile](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-writefile).

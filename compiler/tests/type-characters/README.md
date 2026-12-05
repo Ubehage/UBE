@@ -1,6 +1,6 @@
 # Type-declaration characters and constants without a type
 
-UBE reads these declarations as Visual Basic 6 does
+This gate checks that UBE reads these declarations as Visual Basic 6 does
 (`lang-doc/UBE-language.md`, section 6, "Declarations").
 
 ## Type-declaration characters
@@ -28,8 +28,8 @@ A character written directly after a name gives its type:
 - `!` directly followed by another name (`a!b`) is not read as a type character.
 
 Because the check is the same for every name, a function may be called with or
-without its character (`Left` and `Left$`), which is what section 3.8 of the
-language definition asks for.
+without its character (`Left` and `Left$`), which is what section 3.8 of
+`lang-doc/UBE-language.md` asks for.
 
 ## Constants without a type
 
@@ -40,13 +40,12 @@ earlier constants (`Const Twice = MAX * 2`).
 
 - `@` (`Currency`) is rejected as not supported; `Currency` belongs to the
   roadmap item "VB6 values".
-- A variable, parameter or function without a type (`Dim x`) was rejected.
-  Since 2026-12-04 it is a `Variant`, as in VB6
-  ([../untyped-declarations/README.md](../untyped-declarations/README.md)).
-- A whole-number literal without a character is typed `Long` by this compiler,
-  where VB6 uses `Integer` when the value fits. So `Const MAX = 40` is a `Long`
-  here and an `Integer` in VB6. This is a question about literals, not
-  constants, and is listed under "VB6 values" in `../../Roadmap.md`.
+- A variable, parameter or function without a type (`Dim x`) is a `Variant`.
+  That is described in
+  [../untyped-declarations/README.md](../untyped-declarations/README.md).
+- The kind of a number written without a character, and so the type of
+  `Const MAX = 40`, is described in
+  [../number-kinds/README.md](../number-kinds/README.md).
 - Type characters on the members of a `Type` declaration are not read.
 
 ## Reported as (operation/code/reason)
@@ -57,6 +56,10 @@ earlier constants (`Const Twice = MAX * 2`).
 | Character and `As` together | 8/2/44 |
 | `@` | 8/3/45 |
 | Value of an untyped constant is not text, a number or a Boolean | 0/11/30 |
+| Value of an untyped constant is not a constant (`Const Bad = Nothing`) | 0/11/27 |
+
+The gate checks the first three rows and the last one. It does not check
+0/11/30.
 
 ## Test
 
@@ -64,8 +67,11 @@ earlier constants (`Const Twice = MAX * 2`).
 powershell -NoProfile -File compiler/tests/type-characters/check.ps1 -CompilerExe <UBE.exe>
 ```
 
+`-Clang <clang.exe>` names another Clang than
+`C:\Program Files\LLVM\bin\clang.exe`.
+
 It builds and runs five programs that use the forms above and requires each to
-return 42, and checks that seven wrong programs stop the build with a located
+return 42, and checks that six wrong programs stop the build with a located
 message and write no output file.
 
 ## Code
@@ -108,3 +114,8 @@ it:
 `runtime/tests/floating-point/frontend/check.ps1` expected `Value& = 1` on a
 `Long` to be rejected. That use is valid in VB6, so the case was removed there
 and is covered here.
+
+When this record was made the gate had a seventh wrong program, `Dim x`
+without a type. It was removed from the gate when a declaration without a type
+became a `Variant`, so the gate makes fewer than 38 assertions today. No later
+run is recorded in this file.

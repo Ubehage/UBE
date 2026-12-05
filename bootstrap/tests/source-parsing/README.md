@@ -1,69 +1,101 @@
-# Source parsing acceptance gate
+# Source parsing gate
 
-The 2026-11-13 CallNew grammar qualification passed 44 cases, including a
-distinct expression/statement node, qualified targets, optional zero-argument
-parentheses, and invalid argument syntax. Evidence:
-`ube source parsing 1c6f2745-7d9c-480d-8824-e1681a438dfe`.
-This qualifies syntax only; native worker execution remains guarded.
+This gate tests the lexer and the parser of the VB6 bootstrap
+(`bootstrap/src/SourceLexer.bas` and `bootstrap/src/SourceParser.bas`). It
+checks the shape of the syntax tree only. It does not test name binding, type
+checking, the running of programs or native compilation.
 
-The runner builds the VB6 bootstrap or accepts `-BootstrapExe` for an existing
-build. Hidden child processes have a 30-second deadline and retained handles.
-Fixtures, build logs, stdout and stderr remain in the printed temporary directory.
+## Running it
 
 ```powershell
 rtk proxy powershell -NoProfile -File bootstrap/tests/source-parsing/check.ps1
 ```
 
-This gate qualifies lexical and syntactic structure only. It does not claim
-name binding, type checking, execution, failure semantics, native compilation,
-or self-hosting.
+Without arguments the script builds the bootstrap with VB6. `-BootstrapExe`
+selects an existing build instead. Each child process runs hidden with a
+30-second time limit. The test projects, the build log and the output of every
+process stay in the temporary folder `ube source parsing <guid>`, whose path
+the script prints.
 
-`--parse` must print the project and ordered module summaries followed by
-`PARSE OK`. `--dump-ast` additionally exposes deterministic NODE records with
-kind, text, tree links, module, type/modifiers and UTF-16 source spans. The gate
-asserts left-associative addition, addition/comparison/And precedence, ordered
-call arguments and parameter modes, then/else branch ownership, exact literal
-spans that slice back to source text, complete acyclic tree reachability, and
-identical output on repeat runs. NODE fields decode `\\`, `\p`, `\r`, `\n`;
-bracketed identifiers exercise pipes, backslashes and doubled closing brackets.
+## The two commands
 
-Positive inputs cover multiple modules, explicitly typed scalar declarations,
-Boolean literals, Functions/Subs, calls, single-line and block If, labels/GoTo,
-Exit, the three admitted On Error forms, Err calls/member access, and explicit
-line continuation, bracketed reserved names, numeric labels, Rem comment
-positions, keyword members, ElseIf and nearest-Else structure, all six
-comparisons, signed hex/octal literals with Long suffixes, and Option Explicit
-On. The checked-in `failure-flow/SourceOracle.bas` is loaded
-unchanged and all eight public checks must appear in the AST; none are executed.
-The checked-in multi-module Demo also preserves Program/Arithmetic order and
-the `Arithmetic.Answer()` member/call tree; this does not assert name binding.
+- `--parse` must print the project line and the module lines in order, then
+  `PARSE OK`.
+- `--dump-ast` also prints one `NODE` record for each syntax node. The fields
+  are separated by `|`, in this order: node number, kind, text, module index,
+  line, column, first child, next sibling, parent, type, modifiers, offset and
+  length. Offsets and lengths count UTF-16 units. In a field, `\\` stands for
+  a backslash, `\p` for `|`, `\r` and `\n` for the two line-end characters.
 
-Negative inputs cover lexical truncation/invalid characters, malformed syntax,
-required keyword spacing, reserved declaration names, Option Explicit Off,
-unsupported constructs, a failure in the second module, and token-length,
-token-count, aggregate-token and nesting limits, plus checked project-node growth. Sixty nested
-groups and approximately 500,000 aggregate tokens must still pass. Each
-rejection must return exit 1 with the
-expected category/location and no PARSE OK. A failed AST dump must publish no
-partial NODE records. One fail-fast diagnostic is sufficient; a later valid
-process must succeed. This does not qualify editor-style multi-error recovery.
+## What it checks
 
-The 2026-11-13 node-capacity regression passed39 cases with the host at
-`C:\Users\Ubehage\AppData\Local\Temp\ube source parsing 03d40ecc-0bae-45e3-b426-228d589ea920\build\UBE-Bootstrap.exe`.
-That historical gate retained90,013 nodes, accepted exactly131,072 including the host's
-project root, refused131,073, and recovered. The current gate retains those two
-acceptance counts and additionally accepts131,073 and180,025 nodes. Aggregate
-node storage now uses checked Long growth and controlled allocation failure;
-per-module node, token and depth bounds remain. Run with `check.ps1 -BootstrapExe <host>`.
-Evidence: `C:\Users\Ubehage\AppData\Local\Temp\ube source parsing cc880f3a-2c12-482a-9a23-6b6e2ecf8f0a`.
+Tree shape:
 
-The checked aggregate-growth gate passed 46 cases on 2026-11-27 with:
-`rtk proxy powershell -NoProfile -File bootstrap/tests/source-parsing/check.ps1 -BootstrapExe "C:/Users/Ubehage/AppData/Local/Temp/ube source parsing 4c2a480f-c671-40b6-9e29-fe22c134c4f7/build/UBE-Bootstrap.exe"`.
+- `+` groups from the left; `+`, comparisons and `And` have the right
+  precedence.
+- Call arguments and parameter modes are kept in order.
+- The `Then` and `Else` branches belong to the right `If`.
+- The span of a literal cuts exactly its text out of the source.
+- Every node is reached from the root exactly once.
+- Two runs print the same output.
+- Bracketed names with `|`, backslashes and doubled `]` are written and read
+  back correctly.
+- `CallNew` used as an expression and as a statement gives two different
+  node kinds; qualified targets and empty parentheses are accepted.
+- `While ... Wend` is kept as a loop with its condition before its body.
+
+Accepted input: several modules, typed scalar declarations, `Boolean`
+literals, Functions and Subs, calls, `If` on one line and as a block, labels
+and `GoTo`, `Exit`, the three accepted `On Error` forms, calls and member
+access on `Err`, line continuation, bracketed reserved names, numeric labels,
+`Rem` comments, keywords used as member names, `ElseIf`, an `Else` that
+belongs to the nearest `If`, all six comparisons, signed hexadecimal and octal
+literals with the `Long` suffix, and `Option Explicit On`.
+
+`../failure-flow/SourceOracle.bas` is loaded unchanged. Every procedure named
+in `../failure-flow/source-oracles.json` must be in the tree, and the tree must
+hold 11 functions. None of them is run. The checked-in project
+`bootstrap/examples/multi-module/Demo.UBE` must keep the module order
+`Program`, `Arithmetic` and the member-and-call tree of `Arithmetic.Answer()`.
+
+Rejected input: cut-off tokens and invalid characters, wrong syntax, missing
+spaces after keywords, reserved words used as declaration names,
+`Option Explicit Off`, unsupported constructs (among them `As String`, `Asm`
+and wrong `CallNew` forms), `Exit Loop` outside a loop, and an error in the
+second module. Each must end with exit code 1, the expected diagnostic code and position, and
+no `PARSE OK`. A failed `--dump-ast` must print no `NODE` record. The first
+error ends the run; the gate does not test recovery after several errors. A
+valid project run afterwards must pass.
+
+`Exit Loop` is part of UBE (`lang-doc/UBE-language.md` section 3.12). The
+bootstrap accepted it inside a loop until 2026-12-01, when it was removed from
+the compiler and the bootstrap. It is to be put back. Today the bootstrap
+parser accepts only `Exit Do`, `Exit For` and the exit of the procedure, so it
+rejects `Exit Loop` everywhere.
+
+Limits:
+
+| Case | Expected |
+|---|---|
+| 60 nested pairs of parentheses | accepted |
+| 70 nested pairs of parentheses | `E_LIMIT` |
+| one module with too many tokens | `E_LIMIT` |
+| a string token of 4,097 characters | `E_LIMIT` |
+| about 500,000 tokens in ten modules | accepted |
+| an eleventh module of the same size | `E_LIMIT` (the project limit is 524,288 tokens) |
+| 90,013 nodes in three modules | accepted |
+| exactly 131,072 nodes, counting the project root | accepted |
+| 131,073 nodes | accepted |
+| 180,025 nodes in six modules | accepted |
+
+The node storage of the whole project grows as needed. The limits for one
+module stay: 65,536 nodes, 65,536 tokens and a nesting depth of 64.
+
+## Recorded result
+
+The gate passed 46 cases on 2026-11-27 with:
+
+`rtk proxy powershell -NoProfile -File bootstrap/tests/source-parsing/check.ps1 -BootstrapExe "C:/Users/Ubehage/AppData/Local/Temp/ube source parsing 4c2a480f-c671-40b6-9e29-fe22c134c4f7/build/UBE-Bootstrap.exe"`
+
 The seed SHA256 is `05913A847293A4E46045FD7547367B5A5BBEA969EA4E44CE9F7073B4650FC696`.
 Evidence: `%TEMP%\ube source parsing f368869e-58e9-48a2-b45d-66b14ab8ab84`.
-The fresh build first exposed an obsolete rejection of supported While syntax;
-the gate now checks its exact pretest condition/body AST and separately rejects
-Exit Loop outside a loop. An initial expected-shape spelling omitted the empty
-body's colon and was corrected against the retained AST dump. The final gate
-checks all four node counts, retained token/depth guards and recovery. These are
-parser assertions, not native execution or compiler concurrency qualification.

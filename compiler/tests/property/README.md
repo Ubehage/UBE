@@ -39,6 +39,9 @@ T.Child.Count = 4            ' a property that returns an object is used as the 
 - `Exit Property` and `End Property`.
 - A `Function` is read without parentheses in the same way (`X = T.Plain`),
   when it needs no argument.
+- `Property Get P()` without a type returns a `Variant`, as in VB6, and so
+  does a `Function`. The record is
+  [../untyped-declarations/README.md](../untyped-declarations/README.md).
 
 ## Behaviour, checked against VB6
 
@@ -76,15 +79,14 @@ Observed in VB6 itself (probe programs built with `VB6.EXE /make` on
 
 - Reading a property that has only a `Let` is reported as a member that is not
   found (0/2/11); VB6 says "Invalid use of property".
-- `Property Get P()` without a type was refused (8/2/8). Since 2026-12-04
-  it returns a `Variant`, as in VB6, and so does a `Function`
-  ([../untyped-declarations/README.md](../untyped-declarations/README.md)).
 - A property named `Name` is refused (8/3/4), because `Name` is a reserved
-  word in the compiler. An older limit, listed under "VB6 values".
+  word in the compiler. This is an older limit. It is listed in
+  `compiler/Roadmap.md` under "VB6 values".
 - A property cannot return an array or a value of a `Type` (0/8/11), as a
   `Function` cannot yet.
 - `Static` before `Property` is not accepted, as it is not before `Sub`.
-- Default properties (`T(1)` for `T.Item(1)`) belong to "VB6 values".
+- Default properties (`T(1)` for `T.Item(1)`) do not work yet. They belong to
+  the same roadmap item.
 
 ## How it is built
 
@@ -150,8 +152,9 @@ The three failures are the ones that failed before this work
 `compiler/tests/debug-capability/check.ps1`,
 `runtime/tests/managed-text/support-install-check.ps1`).
 
-A first run of every gate found two faults, both corrected before the run
-recorded above: a call that left out two arguments in a row
-(`Sum(1, , , (4))`) gave the last argument to the wrong parameter, and the
-seed's source-parsing gate still tested the earlier limit of 262,144 tokens
-for a project (now 524,288).
+Two faults were found and corrected before the run recorded above:
+
+- A call that left out two arguments in a row (`Sum(1, , , (4))`) gave the
+  last argument to the wrong parameter.
+- The seed's source-parsing gate tested a limit of 262,144 tokens for a
+  project. The limit is 524,288.

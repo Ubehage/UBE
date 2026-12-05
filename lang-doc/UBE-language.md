@@ -13,9 +13,9 @@ disagree with it.**
 
 ## 1. What UBE is
 
-UBE is Visual Basic 6, compiled to native 64-bit code, with six additions:
+UBE is Visual Basic 6, compiled to native 64-bit code, with seven additions:
 self-referencing types, multithreading, what it needs to compile itself, silent
-errors, extensible native types, and inline assembly.
+errors, extensible native types, inline assembly, and `Exit Loop`.
 
 The owner also pointed to the list he wrote in the root `README.md` under
 "How is UBE different from VB6?" as his own, on 2026-11-30: "I think the most
@@ -100,7 +100,8 @@ unless the owner prefers others.
 Only what the compiler and the standard library really use:
 
 - **`LongLong`**, a 64-bit integer, with the literal suffix `&&`.
-- **`LongPtr`**, an integer the size of a pointer, as in 64-bit VBA.
+- **`LongPtr`**, an integer the size of a pointer, as in 64-bit VBA. Not built
+  yet.
 - **`Intrinsic` procedures**: a procedure declared in the standard library with
   no body, bound to an operation the compiler supplies. They exist so that the
   library can be written in UBE. Ordinary programs do not need them.
@@ -246,9 +247,7 @@ not need to know about. This is what keeps the compiler core minimal.
 it and are not adopted as they stand:
 
 - `Type Name As Byte … End Type` gives a type a chosen representation, but
-  offers no control over creating, reading, writing or destroying a value. The
-  compiler implements part of it.
-- "Variable hooks" (`On Get`, `On Set`) attach procedures to reads and writes of
+  offers no control over creating, reading, writing or destroying a value.- "Variable hooks" (`On Get`, `On Set`) attach procedures to reads and writes of
   one variable rather than of a type. Nothing implements them.
 
 The design is made with the owner before anything more is built on either.
@@ -335,15 +334,36 @@ that does not fit that kind is error 6 when the statement runs.
 The owner's words, 2026-12-03: "Let constant expressions be whatever the user
 want them to be; within their limits obviously."
 
-### 3.11 Whole-number arithmetic works in 32 bits at least
+### 3.11 Whole-number arithmetic works in 64 bits
 
 In VB6 two `Integer`s are added as an `Integer` and two `Byte`s as a `Byte`,
 so `i * 1000` with an `Integer` of 30000 is error 6 even when the result is
 going to a `Long`.
 
-In UBE `+`, `-`, `*`, `\`, `Mod` and the minus sign before a value work as a
-`Long` when VB6 would work as a `Byte` or an `Integer`. Only storing the
-result in a narrower variable can fail.
+In UBE `+`, `-`, `*`, `\`, `Mod` and the minus sign before a value are worked
+out in 64 bits, whatever the kinds of the whole numbers involved (`Byte`,
+`Integer`, `Long`, `LongLong`). The operation fails with error 6 only when its
+result does not fit 64 bits. Storing the result in a variable that is too
+narrow for it fails, with error 6, at the assignment.
+
+The owner's words, 2026-12-05: "Any operation that can be done in 64bit, must
+not fail regardless of the receiving datatype. Assigning the value will the
+fail in that case."
+
+Not built yet in full: today the compiler works in 32 bits (`Long`) for
+`Byte`, `Integer` and `Long` values, so `l * l` with two large `Long`s is
+error 6 even when the result goes to a `LongLong`.
+
+This rule says what the answer is, not how the compiler must work it out. The
+compiler may use narrower arithmetic wherever the answer cannot differ, so
+code that stays within `Long` need not become slower.
+
+Where no variable gives the result a kind (in a `Variant`, for example), it
+has the kind VB6 gives it when the value fits that kind, and otherwise the
+next wider kind that holds it. This is the same rule as for constants in
+section 3.10. (These two paragraphs are Claude's design for the owner's aim,
+2026-12-05: "My main concern is that we get around that stupid artificial
+limitation that VB6 has.")
 
 ```vb
 Dim i As Integer, l As Long, b As Byte
@@ -355,8 +375,7 @@ b = 200
 l = b + b        ' 400; error 6 in VB6
 ```
 
-Everything else is as in VB6: two `Long`s are added as a `Long` and a result
-that does not fit is error 6; `And`, `Or` and `Not` keep the kind of their
+Everything else is as in VB6: `And`, `Or` and `Not` keep the kind of their
 values (`Not` of a `Byte` is a `Byte`); a number written in a program keeps
 its kind (`5` is an `Integer`, `&HFFFF` is -1).
 
@@ -365,6 +384,35 @@ that wasn't type-defined was an Integer. That also extended to arithmetic
 operations and even Mod. It put so many artificial limitations on what should
 have been 32bit. We must avoid such behavior."
 
+### 3.12 `Exit Loop`
+
+`Exit Loop` leaves every loop it is inside in its procedure, at once: `For`,
+`For Each`, `Do` and `While` loops alike. Execution continues in the same
+procedure, with the statement after the outermost of those loops. It does not
+reach into the procedure that made the call: a loop there keeps running.
+
+```vb
+For Row = 1 To 10
+    Do While Column < 10
+        If Found(Row, Column) Then Exit Loop
+        Column = Column + 1
+    Loop
+Next
+' Exit Loop continues here.
+```
+
+VB6 has `Exit For` and `Exit Do`, which leave one loop. Both stay as they are.
+
+The owner's words, 2026-12-05: "`Exit Loop` must be preserved. It is my
+addition. It exits all loops at once; For, Do, While, etc... `Exit Loop` is a
+quick out-of-all-loops statement." And: "I mean it exits all loops in its
+procedure."
+
+Not in the compiler today. It was built, and then removed on 2026-12-01 because
+the first version of this document wrongly listed it as not part of UBE. It is
+to be put back; the record of the earlier work is
+`../compiler/LOOP-CONTROL.md`.
+
 ## 4. Differences that follow from being 64-bit and native
 
 - The compiler understands only the essential building blocks. Everything else,
@@ -372,9 +420,15 @@ have been 32bit. We must avoid such behavior."
   code written in UBE.
 - Code is generated through LLVM.
 
-- Pointers, handles and array bounds are 64-bit.
+- Pointers and handles are 64-bit.
+- Every bound is a `LongLong`: the lower and upper bound of every array, what
+  `LBound` and `UBound` return, and every index, in the language and in the
+  runtime. The owner, 2026-12-05: "bounds should be 64bit LongLong. All bounds
+  in the entire language and runtime." (Not built yet: today bounds are `Long`,
+  and an array has one dimension.)
 - There is no VB runtime DLL. Library code is compiled into the program.
-- Source files may be saved as UTF-8 as well as in a Windows code page.
+- Source files may be saved as UTF-8 as well as in a Windows code page. (Not
+  built yet for code pages: today the compiler reads UTF-8 only.)
 - Binary compatibility with ActiveX and COM components is not promised.
 - Project files are `.UBE` (project), `.UBG` (group) and `.UBR` (binary
   resources). Source files keep their VB6 extensions and their VB6 headers
@@ -410,7 +464,7 @@ otherwise.
 
 Not part of UBE, because they are not VB6 and are not among the owner's
 additions: `Interface … End Interface`, `AndAlso`, `OrElse`, `IsNot`,
-`Exit Loop`, `Exit While`, `Dim x As T = value`, variable hooks (`On Get`,
+`Exit While`, `Dim x As T = value`, variable hooks (`On Get`,
 `On Set`), `Module_Initialize`, a start-up form that loads before `Main`,
 `Export`, `Inline`, `ForceInline`, the `Default` keyword, `Bytecode`,
 `IntPtr`, `UIntPtr`, `Enum … As`, the `UBE SOURCE` file header,
@@ -430,7 +484,8 @@ it manually with advanced coding."
 The compiler once accepted `IsNot`, `Exit Loop`, `Exit While`,
 `Dim x As T = value` and the `UBE SOURCE` header. They were removed from it on
 2026-11-30 and 2026-12-01; the record is
-`../compiler/tests/non-vb6-forms/README.md`. Anything else in the list that the
+`../compiler/tests/non-vb6-forms/README.md`. `Exit Loop` should not have been
+removed: it is the owner's addition (section 3.12) and is to be put back. Anything else in the list that the
 compiler still accepts is removed as it is brought in line with this document.
 
 ## 7. Memory
@@ -448,6 +503,15 @@ Kept short. Each needs one answer from the owner.
 1. **The design of self-referencing types** (section 3.1).
 2. **The design of extensible native types** (section 3.5).
 3. **The design of inline assembly** (section 3.7).
+
+4. **A short way to write "the address of".** The owner, 2026-12-05: "I propose
+   we introduce brackets `[]` as is standard in many other languages. Besides
+   the few standard address-functions in VB6, brackets can be used on any
+   identifier, routine or known external call." Not decided yet, because
+   brackets already have a meaning: in VB6, and in the compiler today, `[Name]`
+   is the name itself, written so that it may be a reserved word
+   (`../lang-doc/language-details.md`). VB6's own `VarPtr`, `StrPtr`, `ObjPtr`
+   and `AddressOf` stay in any case.
 
 Details of the error rules that follow VB6 unless the owner says otherwise:
 the members of `Err`, where `Resume` continues, and the `Error` statement.
@@ -468,5 +532,5 @@ clear `Err`.
 3. The older documents are removed or reduced to implementation notes, one at a
    time, once nothing depends on them.
 4. The compiler is brought in line, and the plain VB6 features it still lacks
-   (`Select Case`, `With`, `Property`, `Enum`, `Optional`, `ReDim`, `Declare`)
-   are built.
+   are built. What is built and what is missing is listed in
+   `../compiler/Roadmap.md`.

@@ -1,9 +1,7 @@
 # Empty and Null as values
 
 `Empty` and `Null` can be written wherever a value stands, as in Visual
-Basic 6 (`lang-doc/UBE-language.md`, section 2). Added on 2026-12-04 as the
-third part of the sixth step of the roadmap item "VB6 values". Before it the
-two words were reserved and could not be written as values.
+Basic 6 (`lang-doc/UBE-language.md`, section 2).
 
 ## What is accepted
 
@@ -21,8 +19,8 @@ Total = Price + 1                    ' 1
 - `Null` is a `Variant` that holds Null. It can be given to a `Variant`,
   handed to a `Variant` parameter and returned from a `Function` of that
   type.
-- `IsNull`, `IsEmpty` and `VarType` were there before (the UBECore module
-  `VariantValues`).
+- `IsNull`, `IsEmpty` and `VarType` ask what a `Variant` holds (the UBECore
+  module `VariantValues`).
 
 ## Behaviour, checked against VB6
 
@@ -88,13 +86,17 @@ powershell -NoProfile -File compiler/tests/variant-values/check.ps1 -CompilerExe
 It builds `Values.bas`, unoptimized and optimized, and compares its 186
 answers with VB6's, and requires two programs with `Null` or `Empty` in a
 constant to be refused, each with the place of the message.
+`-Show <number>` prints that many of the answers that differ.
+`-Clang <path>` names another `clang.exe` than
+`C:\Program Files\LLVM\bin\clang.exe`.
 
 `vb6-probe.ps1` writes `vb6-results.txt` again. It is needed only when
 `Values.bas` changes, and needs Visual Basic 6 (`../../../VB6.md`).
 
 ## Record
 
-2026-12-04, Visual Basic 6.00.9782 and Clang 23.1.3.
+Part of the roadmap item "VB6 values". 2026-12-04, Visual Basic 6.00.9782
+and Clang 23.1.3.
 
 | Command | Result |
 |---|---|

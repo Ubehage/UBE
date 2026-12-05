@@ -1,46 +1,68 @@
 # UBE compiler
 
-The native Windows x64 compiler is written in UBE. Its project is
-[Compiler.UBE](Compiler.UBE), beside this README. It owns the ordered compiler
-and standard-library source list. Compiler sources use `src/`; current explicit
-library inputs use `../std-lib/`.
+This folder holds the UBE compiler. It is written in UBE and produces native
+programs for Windows x64 through LLVM.
+
+## What is here
+
+| Path | Holds |
+|---|---|
+| [Compiler.UBE](Compiler.UBE) | The project file of the compiler: its sources in order, its own from `src/` and the library's from `../std-lib/` |
+| `src/` | The compiler's source |
+| [llvm/](llvm/README.md) | The fixed LLVM text the compiler uses, and the list of Windows imports |
+| [text/](text/README.md) | The catalog of the compiler's fixed texts (messages, tool arguments, names) |
+| `tests/` | The compiler's gates. Each folder has its own `README.md` |
+| [Roadmap.md](Roadmap.md) | Milestones, remaining work and known gaps |
+| [Progress.md](Progress.md) | The task in hand |
+| [ACCEPTANCE.md](ACCEPTANCE.md) | What each acceptance gate must check |
+| [LANGUAGE-SURFACE.md](LANGUAGE-SURFACE.md) | What belongs to the compiler and what to the UBECore library |
+| [RECORDS.md](RECORDS.md) and the other `.md` files | Records of finished features |
+
+The language is defined in
+[`../lang-doc/UBE-language.md`](../lang-doc/UBE-language.md).
 
 ## Build
 
-From the repository root, with an existing qualified UBE compiler and LLVM:
+You need a UBE compiler that works, and LLVM. A fresh checkout has no
+compiler: build the first one with VB6 as described in
+[the bootstrap README](../bootstrap/README.md). No compiler executable is
+kept in the repository.
+
+From the repository root:
 
 ```powershell
 rtk proxy powershell -NoProfile -File bootstrap/tools/build-compiler.ps1 -CompilerExe C:\path\to\UBE.exe -Destination C:\path\to\new-build
 ```
 
-The destination must not already exist. The script reads `compiler/Compiler.UBE`,
-stages its source files into a self-contained build directory, and compiles the
-resulting manifest. It packages the output `UBE.exe` with its LLVM assets and
-managed support. The input compiler needs its own `llvm` and `support` folders.
-LLVM defaults to `C:\Program Files\LLVM\bin\clang.exe`; use `-Clang` to override.
+- The destination folder must not exist yet.
+- The script reads `compiler/Compiler.UBE`, copies the sources it names into
+  a build folder that holds everything it needs, and compiles the project
+  there.
+- It puts the new `UBE.exe` together with its LLVM assets and its managed
+  support.
+- The compiler given with `-CompilerExe` needs its own `llvm` and `support`
+  folders beside it.
+- LLVM is taken from `C:\Program Files\LLVM\bin\clang.exe`. Use `-Clang` for
+  another path.
+- The script prints "Compiler process elapsed milliseconds". Compare that
+  time with the time before your change (rule in the root `CLAUDE.md`).
+- The build folder keeps `build-input.json` with the build log, the real
+  command and the hash of the project, and a copy of the sources with their
+  hashes. The script checks that the project and the sources did not change
+  while it compiled.
 
-**Current limitation:** direct `UBE.exe --build compiler/Compiler.UBE ...` does
-not yet work because source paths cannot escape the manifest directory. The
-build script resolves the explicit sibling-library paths while staging. Automatic
-standard-library discovery is not implemented; this project move does not claim it.
+`UBE.exe --build compiler/Compiler.UBE ...` does not work directly: a
+`Source` path in a project file may not point outside the folder of the
+project file, and this project names library sources in `../std-lib/`. The
+build script resolves those paths when it copies the sources.
 
-Build logs, actual invocation and project hash are retained in `build-input.json`,
-with a source snapshot and hash ledger. Project/source inputs are checked for
-changes during compilation. A fresh checkout needs an initial compiler; see the
-[VB6 bootstrap](../bootstrap/README.md). No prebuilt compiler is bundled here.
-
-## Verify self-building
+## Check that the compiler builds itself
 
 ```powershell
 rtk proxy powershell -NoProfile -File bootstrap/tests/self-hosting/rebuild-check.ps1 -InitialCompilerExe C:\path\to\UBE.exe
 ```
 
-This builds twice from the checked-in source list, the second time with the first
-output, then compares sources/assets, emitted LLVM and native images (allowing
-only the PE timestamp). Both builds use staged manifests.
-
-See [Roadmap.md](Roadmap.md) for the development sequence and
-[Progress.md](Progress.md) for the current handoff and bootstrap evidence.
-
-The active definition work is the [compiler language surface](LANGUAGE-SURFACE.md)
-and [VB6 runtime inventory](../std-lib/INVENTORY.md).
+This builds the compiler twice from the sources in the repository, the
+second time with the result of the first. It then compares the sources and
+assets, the emitted LLVM and the executables. Only the time stamp in the
+executable may differ.

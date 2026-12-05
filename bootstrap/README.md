@@ -1,300 +1,198 @@
 # UBE bootstrap
 
-The owner selected VB6 as the preferred bootstrap implementation on 2026-11-10,
-subject to a successful build and native-output feasibility test. This folder
-contains the VB6 project loader, lexer, parser, semantic checker and
-LLVM emitter. The pipeline builds admitted multi-module programs into
-native Windows x64 executables.
+The bootstrap is a Visual Basic 6 (VB6) program. It compiles the UBE-written
+compiler in [`../compiler/`](../compiler/README.md) for the first time. After
+that, the UBE compiler builds itself.
 
-The bootstrap is a temporary development prerequisite. The final compiler is
-written in UBE; generated UBE programs do not depend on the VB6 runtime.
+The bootstrap is a temporary development tool. It is not part of the final
+product. Programs it builds do not depend on the VB6 runtime.
 
-The UBE-written components now retain syntax across ordered source modules and
-resolve declaration identities, types and signatures. The
-[declaration-binding contract](DECLARATION-BINDING.md) and
-[expression-binding contract](EXPRESSION-BINDING.md) describe checked declarations,
-references, calls and constants. The [semantic storage contract](SEMANTIC-STORAGE.md)
-adds separately validated primitive roles and finite layouts. Native lowering
-from these UBE facts and complete self-hosting remain ahead.
+The executable that VB6 builds from this folder is called the *seed*:
+`UBE-Bootstrap.exe`.
 
-The bridge is textual LLVM IR emitted by a 32-bit VB6 program and
-compiled by a separate LLVM toolchain for the selected 64-bit target. This
-separates host bitness from target bitness without an in-process LLVM binding.
-The fixed IR bridge passed on 2026-11-10 with VB6 6.00.9782 and Clang 23.1.3;
-see the compiler progress record for the exact assertions and command. This
-probe does not compile UBE source.
+## How it works
 
-Microsoft documents VB6's 32-bit nature and IDE support limitations in its
-[support statement](https://learn.microsoft.com/previous-versions/visualstudio/visual-basic-6/visual-basic-6-support-policy).
-LLVM documents backend toolchain composition in the
-[Clang toolchain guide](https://clang.llvm.org/docs/Toolchain.html).
+VB6 produces 32-bit programs only. The seed therefore does not produce machine
+code itself. It writes LLVM IR as text. LLVM IR is the input language of the
+LLVM compiler tools. A separate LLVM tool, Clang, turns that text into a 64-bit
+Windows executable. In this way a 32-bit program can build 64-bit programs.
 
-See [compiler progress](../compiler/Progress.md) for the required proof.
+Background:
+[Microsoft's VB6 support statement](https://learn.microsoft.com/previous-versions/visualstudio/visual-basic-6/visual-basic-6-support-policy)
+and the [Clang toolchain guide](https://clang.llvm.org/docs/Toolchain.html).
+
+The record of the first test of this idea (2026-11-10, VB6 6.00.9782 and Clang
+23.1.3) is in [RECORDS.md](RECORDS.md).
+
+## What you need
+
+- VB6, installed as [`../VB6.md`](../VB6.md) describes.
+- LLVM/Clang. The scripts look for `C:\Program Files\LLVM\bin\clang.exe`.
+
+Keep `UBE-Bootstrap.vbp` and the `.bas` files in CRLF format. `.gitattributes`
+does this on checkout. VB6 fails to build LF-only files: it reported an
+undefined function although the function was present.
+
+## Building and testing
+
+[CLAUDE.md](CLAUDE.md) holds the build and test commands. The main one builds
+the seed with VB6, then the compiler with the seed, then the compiler with
+itself:
+
+```powershell
+powershell -NoProfile -File bootstrap/tools/build-from-vb6.ps1 -Destination <new folder> -Verify
+```
+
+## Commands
+
+```text
+UBE-Bootstrap.exe --check      path/to/Project.UBE
+UBE-Bootstrap.exe --parse      path/to/Project.UBE
+UBE-Bootstrap.exe --dump-ast   path/to/Project.UBE
+UBE-Bootstrap.exe --analyze    path/to/Project.UBE
+UBE-Bootstrap.exe --dump-bound path/to/Project.UBE
+UBE-Bootstrap.exe --emit-llvm  path/to/Project.UBE output.ll
+UBE-Bootstrap.exe --build      path/to/Project.UBE output.exe
+UBE-Bootstrap.exe --build      path/to/Project.UBE output.exe --clang "C:\Program Files\LLVM\bin\clang.exe"
+```
+
+Every command loads the project. Every command except `--check` also parses
+it. `--analyze`, `--dump-bound`, `--emit-llvm` and `--build` also analyze it.
+Only the two dump commands print dump lines:
+
+- `--dump-ast` prints one `NODE` line for each syntax node.
+- `--dump-bound` prints one `ENTRY` line, one `SYMBOL` line for each symbol
+  and one `BOUND` line for each node.
+
+`--analyze`, `--emit-llvm` and `--build` print no dump lines.
+
+| Command | Its own step | Last output line on success |
+|---|---|---|
+| `--check` | Loads the project file and checks the header of every source file. It does not read procedure bodies and does not check that `Main` exists. | `CHECK OK` |
+| `--parse` | Parses every module into a syntax tree. It does not resolve names or types. | `PARSE OK` |
+| `--dump-ast` | Parses, then prints the syntax tree. [DESIGN.md](DESIGN.md) gives the format. | `PARSE OK` |
+| `--analyze` | Resolves declarations across modules and checks names, types, calls and `Main`. [SEMANTICS.md](SEMANTICS.md) gives the rules. | `ANALYZE OK` |
+| `--dump-bound` | Analyzes, then prints the resolved symbols and bindings. | `ANALYZE OK` |
+| `--emit-llvm` | Writes the LLVM IR text of the project to the output file. | `EMIT OK` |
+| `--build` | Writes the LLVM IR, runs Clang and writes the executable. | `BUILD OK` |
+
+On success a command prints `PROJECT <name>`, one `MODULE <name>` line for each
+module in project order, the dump lines if any, and then its last line.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Success. |
+| 1 | The command failed. One diagnostic is written to the error stream. A source diagnostic gives the file path, line and column. |
+| 2 | The command line was wrong. The diagnostic starts with `UBE: E_USAGE`. |
+
+A command stops at the first error. It never prints or writes a partial result
+as a success. No command runs the compiled program.
 
 ## Project input
 
-Build `UBE-Bootstrap.vbp` with the installed VB6 compiler. Its command is:
+The seed reads a `.UBE` project file. Paths in it are relative to the project
+file, not to the current folder. The loader keeps every source file in the
+order the project file gives.
 
-```text
-UBE-Bootstrap.exe --check path/to/Project.UBE
-```
+The seed accepts:
 
-Keep the VB6 `.vbp` and `.bas` files in CRLF format; `.gitattributes` enforces
-this on checkout. LF-only versions produced an undefined-function build error
-in VB6 despite the referenced function being present.
+- the keys `Name`, `Kind`, `Startup`, `Source`, `Optimization` and
+  `DebugInformation`;
+- `Kind` `Exe` or `Library`;
+- `.bas` module files with their VB6 header;
+- strict UTF-8 text, with an optional byte-order mark at the start;
+- project and module names that are ASCII identifiers of at most 128
+  characters.
 
-The loader reads the manifest and retains every source buffer in its specified
-order for the parser. Paths resolve relative to the project file, not the
-process's working directory. The
-[two-module sample](examples/multi-module/Demo.UBE) shows the project structure;
-its cross-module call compiles and the generated executable returns 42.
-`--check` checks project metadata and source headers, not procedure bodies or
-whether `Main` exists. It produces no target executable.
+The keys `Resource`, `Reference`, `LibraryReference` and `StartupForm` are
+refused with an `E_UNSUPPORTED` diagnostic. Because references are refused, a
+project built by the seed lists the library source files it needs as `Source`
+entries. The standard library project is `../std-lib/UBECore.UBE`.
 
-The current admission boundary is Exe/Library projects with `.bas` modules,
-native source headers, and Name, Kind, Startup, Source, Optimization and
-DebugInformation keys. Other project features receive unsupported diagnostics.
-Text is strict UTF-8, with an optional initial BOM. Project and module names
-currently accept ASCII identifiers of at most 128 characters; full Unicode
-identifiers await the language's pinned Unicode tables.
+The [two-module sample](examples/multi-module/Demo.UBE) shows the structure.
+Its program calls a function in the second module and returns 42.
 
-Input limits are 64 KiB per manifest, 1 MiB per module, 8 MiB of source bytes per
-project, 128 modules and 32767 characters per host path.
-These are bootstrap admission limits, not new language
-limits. Project data is owned by one load context rather than global mutable
-compiler state. Loading is sequential; concurrent compilation is not qualified.
+[`../lang-doc/bootstrap-profile.md`](../lang-doc/bootstrap-profile.md) lists
+the language forms the seed accepts. The language itself is defined in
+[`../lang-doc/UBE-language.md`](../lang-doc/UBE-language.md). The seed accepts
+only as much as building the UBE compiler requires.
 
-Run the [project-loading assertion gate](tests/project-loading/README.md) with:
+## Limits
 
-```powershell
-rtk proxy powershell -NoProfile -File bootstrap/tests/project-loading/check.ps1
-```
+These are limits of the seed. They are not limits of the UBE language.
 
-VB6 is an explicit temporary installed prerequisite. A restricted sandbox can
-block its registry access; the earlier feasibility build succeeded outside the
-sandbox without registry changes. The loader tests do not require LLVM.
+| Limit | Value |
+|---|---|
+| Project file size | 64 KiB |
+| One module | 1 MiB |
+| All source of one project | 8 MiB |
+| Modules in one project | 128 |
+| Path length | 32,767 characters |
+| Identifier length | 128 ASCII characters |
+| Token length | 4,096 UTF-16 code units |
+| Tokens in one module | 65,536 |
+| Tokens in one project | 524,288 |
+| Syntax nodes in one module | 65,536 |
+| Nesting depth while parsing | 64 levels |
 
-On 2026-11-10, that command passed outside the sandbox with VB6 6.00.9782:
-the build succeeded and all 54 project-loading/CLI cases passed.
+There is no separate limit on the syntax nodes of a whole project. The limits
+of semantic checking are in [SEMANTICS.md](SEMANTICS.md). The limits of
+emission and of the native build are in [LOWERING.md](LOWERING.md).
 
-## Source parsing
+## Native builds
 
-```text
-UBE-Bootstrap.exe --parse path/to/Project.UBE
-UBE-Bootstrap.exe --dump-ast path/to/Project.UBE
-```
+- `--build` uses the installed Clang and its linker LLD. The recorded builds
+  used Clang 23.1.3. `--clang` names another Clang.
+- The project key `Optimization` selects `0`, `1`, `2`, `3` or `Size`.
+- A build downloads nothing.
+- When a build fails at any step, an output file that existed before stays as
+  it was.
+- A program that allocates memory or opens files needs a small Windows import
+  library. The seed makes it with `llvm-dlltool.exe`, which must be in the same
+  folder as Clang.
+- A `Library` project can be emitted as LLVM IR. The seed does not build a
+  native library from it.
+- The seed does not emit debugger information for the `Line` and `Full`
+  settings. Source positions appear as comments in the LLVM IR.
 
-`--parse` validates the admitted scalar syntax in every module. `--dump-ast`
-also prints its retained syntax tree, including child links and physical source
-spans. Both fail the whole request on the first error; no partial tree is
-published as success. The diagnostic includes the source path, line and column.
+[LOWERING.md](LOWERING.md) describes the generated code, its limits and what is
+not supported.
 
-The implemented syntax covers typed Boolean/Byte/Integer/Long/LongLong declarations, Subs/Functions,
-ByVal/ByRef parameters, scalar expressions, qualified calls, assignments,
-single-line and block If/ElseIf/Else, labels/GoTo, Exit Sub/Function and the
-three admitted On Error forms. Err members are ordinary syntax at this point.
-Comments, continuations, ASCII bracketed identifiers and integer literal
-spellings retain source positions. Unsupported syntax receives a diagnostic.
+## Documents in this folder
 
-Parsing does not resolve names or types, check that Main exists, implement failure
-behavior or generate executable code. The [bootstrap profile](../lang-doc/bootstrap-profile.md)
-distinguishes this syntax support from later semantic requirements.
+| Document | Subject |
+|---|---|
+| [DESIGN.md](DESIGN.md) | The pipeline of the seed: loading, scanning, parsing, and the syntax-tree dump. |
+| [SEMANTICS.md](SEMANTICS.md) | Name and type checking in the seed. |
+| [LOWERING.md](LOWERING.md) | LLVM IR emission and the native build in the seed. |
+| [AGGREGATES.md](AGGREGATES.md) | Fixed arrays and `Type` records. |
+| [COUNTED-BUFFERS.md](COUNTED-BUFFERS.md) | `Intrinsic` declarations for `Array.Length` and `Memory.CopyBytes`, and the first UBECore modules. |
+| [DYNAMIC-STORAGE.md](DYNAMIC-STORAGE.md) | Arrays that grow. |
+| [FILE-IO.md](FILE-IO.md) | File input and output. |
+| [DEPENDENCIES.md](DEPENDENCIES.md) | What the UBE-written compiler needs from the seed, and where each need is described. |
+| [SOURCE-SCANNING.md](SOURCE-SCANNING.md), [MODULE-PARSING.md](MODULE-PARSING.md), [DECLARATION-BINDING.md](DECLARATION-BINDING.md), [EXPRESSION-BINDING.md](EXPRESSION-BINDING.md), [SEMANTIC-STORAGE.md](SEMANTIC-STORAGE.md), [UBE-LOWERING.md](UBE-LOWERING.md) | The parts of the UBE-written compiler, in pipeline order, as they were first built with the seed. |
+| [SELF-HOSTING.md](SELF-HOSTING.md) | How the UBE compiler builds itself, and how that is checked. |
+| [RECORDS.md](RECORDS.md) | Results of earlier test runs, and the list of removed test gates. |
 
-Limits: 65,536 tokens per module, 524,288 tokens per project, 65,536 syntax nodes per module,
-64 recursive parsing levels, 4,096 UTF-16 code units per token and 128 decoded
-ASCII characters per identifier. Aggregate syntax storage grows with checked Long
-arithmetic and controlled allocation failure; it has no separate project-node quota.
-One diagnostic ends a failed invocation.
-See [pipeline design](DESIGN.md) for ownership, spans and the dump format.
+## Test gates
 
-Run the [source-parsing assertion gate](tests/source-parsing/README.md):
+A *gate* is a folder under `tests/` with a `check.ps1` script. Its `README.md`
+says what the gate checks and records the run that passed. The gates of the
+seed's own pipeline are:
 
-```powershell
-rtk proxy powershell -NoProfile -File bootstrap/tests/source-parsing/check.ps1
-```
+| Gate | Checks |
+|---|---|
+| [project-loading](tests/project-loading/README.md) | `--check`: project files, source headers and the input limits. |
+| [source-parsing](tests/source-parsing/README.md) | `--parse` and `--dump-ast`. |
+| [source-semantics](tests/source-semantics/README.md) | `--analyze` and `--dump-bound`. |
+| [native-compilation](tests/native-compilation/README.md) | `--emit-llvm` and `--build`, and that the built programs behave correctly. |
+| [integer-types](tests/integer-types/README.md) | `Byte`, `Integer`, `Long` and `LongLong` storage and conversions. |
+| [dynamic-storage](tests/dynamic-storage/README.md) | Arrays that grow. |
+| [file-io](tests/file-io/README.md) | File input and output. |
+| [host-ide](tests/host-ide/README.md) | That the seed ends correctly both as an executable and inside the VB6 IDE. |
 
-On 2026-11-10 this gate passed all 37 cases with VB6 6.00.9782. The same binary
-also passed all 54 project-loading cases. See the compiler progress record for
-exact artifact paths and the assertions covered.
+The other folders under `tests/` check modules of the UBE-written compiler and
+of the standard library, built with the seed.
 
-## Semantic checking
-
-```text
-UBE-Bootstrap.exe --analyze path/to/Project.UBE
-UBE-Bootstrap.exe --dump-bound path/to/Project.UBE
-```
-
-These commands resolve declarations across modules, enforce visibility and
-unique names, validate Main, check scalar expressions/calls/assignments and
-ByRef storage, bind labels and error-handler targets, and check exact integer
-constant arithmetic. The dump exposes declaration identities, argument modes,
-types, conversions and constants for inspection.
-
-Official Err support has trusted declaration identities. A user module named
-Err has ordinary members and cannot acquire built-in Raise behavior by spelling.
-The [semantic contract](SEMANTICS.md) defines this binding and explicit limits:
-16,384 symbols, 128 semantic recursion levels and a bounded lookup-work budget.
-It also records the deferred operator/constant/qualifier cases. Failures produce
-one source-located diagnostic and no successful partial semantic result.
-
-```powershell
-rtk proxy powershell -NoProfile -File bootstrap/tests/source-semantics/check.ps1
-```
-
-On 2026-11-10, the semantic gate passed 76 cases with VB6 6.00.9782; the same
-binary passed all 37 parser and 54 loader cases. No UBE procedures are executed
-by these static checks. Native execution has its own gate below.
-
-A hand-written LLVM prototype first checked the agreed failure protocol and
-statement continuation. It was removed on 2026-12-05, because the native
-compilation gate below runs the same cases from real UBE source; its results
-are kept in [tests/failure-flow](tests/failure-flow/README.md). The planned source admission set
-is in [bootstrap profile](../lang-doc/bootstrap-profile.md), and source-compiler
-acceptance is in [compiler acceptance](../compiler/ACCEPTANCE.md).
-
-## Native compilation
-
-```text
-UBE-Bootstrap.exe --emit-llvm path/to/Project.UBE output.ll
-UBE-Bootstrap.exe --build path/to/Project.UBE output.exe
-UBE-Bootstrap.exe --build path/to/Project.UBE output.exe --clang "C:\Program Files\LLVM\bin\clang.exe"
-```
-
-These commands use the same loaded modules, syntax trees and resolved symbols.
-The emitter implements the admitted scalar calls, storage, checked arithmetic,
-conversions and error flow. Native builds use the installed Clang and LLD;
-the tested version is Clang 23.1.3. The default Clang path is shown above.
-Manifest Optimization selects O0/O1/O2/O3/Size. Builds download nothing and
-preserve an earlier valid output when a frontend, backend or publication step
-fails. Library projects can emit IR; public native library builds are deferred.
-
-Run the actual source-to-native gate with:
-
-```powershell
-rtk proxy powershell -NoProfile -File bootstrap/tests/native-compilation/check.ps1
-```
-
-It compiles the actual error oracle and multi-module fixtures, asserts behavior
-at O0 and O2, checks x64 output and deterministic IR, and exercises failed-build
-preservation. Exact evidence is in [compiler progress](../compiler/Progress.md).
-The [lowering contract](LOWERING.md) documents the internal ABI, limits and
-deferred boundaries. Source positions remain in the pipeline and IR comments;
-Line/Full debugger information is not yet emitted. This is a bounded bootstrap
-compiler, not full VB6 compatibility or a self-hosting compiler.
-
-## Integer dependencies
-
-Byte, Integer and LongLong storage now join Boolean and Long throughout the
-same pipeline. Integer suffixes `%`, `&` and `^` work on declarations, uses and
-literals; a use suffix must match its declaration. Arithmetic and narrowing
-conversions check the selected type's range, preserving the error behavior
-described above. The private scalar ABI does not define foreign memory layouts.
-
-```powershell
-rtk proxy powershell -NoProfile -File bootstrap/tests/integer-types/check.ps1
-```
-
-This gate tests exact constants, typed conversions, ByRef rules and actual
-native execution at O0/O2. The [dependency assessment](DEPENDENCIES.md) explains
-why these types come next and what is still needed before self-hosting.
-
-## Source buffers and finite records
-
-Fixed rank-one arrays and finite scalar-field Type records now represent source
-bytes and retained token/tree data in UBE. Checked indexing, field access,
-ByRef borrowing and independent copies follow the explicit
-[aggregate admission boundary](AGGREGATES.md). Records may contain other finite
-records. Arrays may contain scalars or those records.
-
-The `aggregate-storage` gate checked actual source execution at O0/O2,
-including bounds failures and copy/alias behavior. Its script was removed on
-2026-11-30 and its fixtures on 2026-12-05; [RECORDS.md](RECORDS.md) says why
-and what covers it now. Growing arrays extend this boundary as
-described below; managed text and aggregate ByVal/results remain later
-dependencies. The results of the removed gate are in [RECORDS.md](RECORDS.md).
-
-## Counted buffers and UBECore
-
-The bootstrap validates explicitly attributed Intrinsic declarations for
-Array.Length and Memory.CopyBytes. The first portable UBECore source modules
-compose those primitives in ordinary AppendBytes code. CopyBytes returns usable
-Boolean status; AppendBytes explicitly raises a language error when it fails.
-The [counted-buffer contract](COUNTED-BUFFERS.md) records the exact boundary.
-
-```powershell
-rtk proxy powershell -NoProfile -File bootstrap/tests/counted-buffers/check.ps1
-```
-
-This gate passed 25 groups, including actual UBECore execution at O0/O2, overlap,
-failure preservation and exact binding. The UBECore project is
-`../std-lib/UBECore.UBE`. Consumers currently include its source modules in their
-manifest; automatic library discovery and native library packaging remain
-unimplemented. File I/O remains a separate dependency.
-
-## Growing arrays
-
-Dynamic rank-one arrays can hold the admitted scalars and finite records.
-Array.TryResize and Array.TryCopy prepare replacement storage before publishing
-it. Whole-array assignment copies values and bounds independently. Element
-references prepared before replacement keep their original storage alive until
-the call or assignment finishes.
-
-```powershell
-rtk proxy powershell -NoProfile -File bootstrap/tests/dynamic-storage/check.ps1
-```
-
-The [dynamic-storage contract](DYNAMIC-STORAGE.md) defines ownership, limits,
-allocation retry and failure behavior. Native builds that allocate use the
-installed LLVM `llvm-dlltool.exe` beside Clang to create their Windows import
-library offline. ReDim/Erase syntax and managed elements remain unsupported.
-
-## Counted file input/output
-
-The current file-I/O increment has a separate native acceptance gate. Its attributed
-primitives open counted UTF-8 paths, create new files exclusively, read/write
-byte spans, flush and close explicit file tokens. Ordinary UBECore helpers own
-the progress loops and publish whole-input results only after successful close.
-They admit at most 1,048,576 bytes per whole-input result and transfer at most
-65,536 bytes per OS request. Paths retain their separate 4,096-byte bound.
-
-```powershell
-rtk proxy powershell -NoProfile -File bootstrap/tests/file-io/check.ps1
-```
-
-[FILE-IO.md](FILE-IO.md) records the boundary and tests. Tokens retain ownership
-when close fails. Current Byte cells require bounded packing for OS calls;
-this implementation adds no C runtime, CRT dependency or SDK import library.
-General String/file syntax and Process.TryArgument remain outside this increment.
-
-## UBE-written source scanning
-
-The bootstrap now compiles Do/Loop and Exit Do, checked subtraction, eager Or
-and Not. These support the first UBE-written compiler component: a bounded
-scanner that reads retained UTF-8 bytes and produces tokens with exact source
-positions. A failed If or loop condition skips the complete construct under
-default continuation, rather than supplying a Boolean.
-
-```powershell
-rtk proxy powershell -NoProfile -File bootstrap/tests/source-scanning/check.ps1
-```
-
-The [scanning contract](SOURCE-SCANNING.md) and
-[gate README](tests/source-scanning/README.md) describe the 1 MiB input and
-65,536-token boundaries and separate syntax, UTF-8 and allocation/depth tests.
-The current scanner gate passed 86 groups.
-
-## UBE-written module parsing
-
-`compiler/src/SourceParser.bas` parses retained scanner tokens into independent
-caller-owned indexed trees. `SyntaxTokens.bas` classifies ASCII keywords and
-decoded identifiers without managed String storage. The parser covers the
-current admitted module grammar, including native envelopes, typed declarations,
-records, procedures, intrinsic metadata, expressions, calls, If and Do forms.
-It retains type references without resolving recursive record layouts.
-
-The [parser contract](MODULE-PARSING.md) defines the API, node fields, diagnostic
-categories and limits. The [module gate](tests/module-parsing/README.md) passed
-19 cases at O0/O2, parsing actual compiler/library modules including the parser's
-own source as data. It checks tree/spans and rejects a changed-input control.
-This is syntax acceptance; UBE-written binding, lowering and self-hosting remain
-separate work. The VB6 command-line compiler remains the build implementation.
+The gates `aggregate-storage`, `counted-buffers` and `module-parsing` were
+removed. [RECORDS.md](RECORDS.md) says why and keeps their results.

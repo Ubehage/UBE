@@ -1,69 +1,59 @@
 # UBE IDE design
 
-**Status:** accepted project direction
+**Not built yet.** This document is a design. No IDE application exists in the
+repository. Every sentence below describes how the IDE is planned to work.
+The order of the work is in [`Workplan.md`](Workplan.md).
 
-This document records the established product design and architectural rules
-for the UBE IDE. Decisions marked **Locked** are the approved baseline. They
-may change only through an explicit owner decision recorded in this document
-and reflected in `Workplan.md` when implementation is affected.
+## What the IDE is
 
-## Requirement provenance
+The UBE IDE is a fast, native development environment. It joins the direct
+workflow of Visual Basic 6 with modern safety, accessibility, debugging and
+support for large projects.
 
-Before this document, the repository established high-level IDE requirements
-but did not establish a detailed layout, docking design, color system, icon
-family, or implementation architecture. Those inherited requirements remain
-binding:
+The workflow is short: create or open a project, edit code or design a form,
+then build, run or debug it without extra configuration. The IDE does not
+imitate Visual Studio or VS Code.
 
-- `../CLAUDE.md` requires a native IDE with VB6-like ease of use and forbids
-  Tauri, Electron, and webview shells.
-- `../project-docs/Roadmap.md` requires project creation, editing, building,
-  running, debugging, a code editor, form/control designers, Project Explorer,
-  Properties, Toolbox, Immediate and debugger experiences, and integration
-  with the compiler, build system, language service, and debugger.
-- The project roadmap also requires dependency-aware incremental compilation,
-  compiler APIs for syntax, semantic, and refactoring queries, stable designer
-  serialization, atomic `.frm`/`.ctl` plus `.UBR` writes, startup-form support,
-  VB6 migration, accessibility, localization, keyboard navigation, recovery,
-  settings migration, large-project testing, native packaging, and signing.
-- `../lang-doc/project-files.md` defines the source, project, group, resource,
-  startup, ordering, path, preservation, and compatibility rules that IDE
-  tooling must obey.
-- `../Owner-ideas.md` requires thirteen sample programs to be distributed with
-  the compiler and IDE. Their design is owned by that requirement; the IDE
-  must make the completed samples easy to discover and open.
+The IDE is meant to be:
 
-The center-workspace layout, Project Explorer's default right-side placement,
-universal tool-window customization, named-layout behavior, and modern-classic
-visual direction were established by the owner in the October 2026 IDE design
-discussion and are locked here for the first time.
-
-## Product vision
-
-The UBE IDE is a fast, native development environment that combines the
-immediacy and clarity of the classic Visual Basic 6 workflow with modern
-safety, accessibility, debugging, and project-scale behavior.
-
-The IDE is not intended to imitate Visual Studio or VS Code. Its defining
-workflow is short and direct: create or open a project, edit code or visually
-design a form, and build, run, or debug it without unnecessary configuration.
-
-The desired character is:
-
-- fast, calm, obvious, and trustworthy;
+- fast, calm, obvious and trustworthy;
 - compact without being cramped;
 - friendly to beginners without hiding the real project structure;
-- efficient for keyboard and multi-monitor users;
-- native, offline-capable, dependency-minimal, and eventually written
-  primarily in UBE;
-- resilient enough that an IDE, compiler, designer, extension point, debugged
-  program, malformed file, or corrupt setting cannot cost the user their work.
+- efficient for keyboard users and for users with several monitors;
+- native, usable offline, with as few dependencies as possible (see
+  `../Dependencies.md`), and in the end written mostly in UBE;
+- safe: a failure of the IDE, the compiler, a designer, an extension point or
+  the program being debugged, a malformed file or a corrupt setting must not
+  cost the user their work.
 
-## Locked workspace design
+The IDE is a native application. It does not use Tauri, Electron or a webview
+shell.
 
-**Locked:** The main working window occupies the center of the IDE. Tool
-windows dock around its edges.
+The IDE must offer:
 
-The default layout is:
+- project creation, editing, building, running and debugging;
+- a code editor and designers for forms and controls;
+- Project Explorer, Properties, Toolbox, Immediate and debugger windows;
+- integration with the compiler, the build system, the language service and
+  the debugger;
+- incremental compilation that follows dependencies;
+- compiler interfaces for syntax, semantic and refactoring queries;
+- stable designer serialization, and safe paired writes of `.frm`/`.ctl` files
+  and their `.UBR` resource files;
+- VB6 project import. For an older project that starts in a form, the IDE adds
+  the `Main` that shows the form (`../lang-doc/UBE-language.md` section 3.9);
+- accessibility, localization, keyboard navigation, recovery and settings
+  migration;
+- tests with large projects, native packaging and signing;
+- easy discovery and opening of the sample programs in `../samples/`.
+
+The file formats and project rules that IDE tooling must obey are in
+`../lang-doc/project-files.md`.
+
+## Default workspace
+
+The main working window is in the center of the IDE. Tool windows dock around
+its edges.
 
 ```text
 +-----------------------------------------------------------------+
@@ -81,105 +71,108 @@ The default layout is:
 +-----------------------------------------------------------------+
 ```
 
-**Locked:** The Project Explorer is on the upper-right by default. Properties
-and Events occupy the lower-right area. The Toolbox is on the left. Problems,
-Output, Immediate, Debug, and Search share the bottom area.
+| Area | Default content |
+|---|---|
+| Center | Documents |
+| Left | Toolbox |
+| Upper right | Project Explorer |
+| Lower right | Properties and Events |
+| Bottom | Problems, Output, Immediate, Debug and Search, sharing one area |
 
-The layout is a useful starting point, not a restriction on the user.
+This layout is a starting point. The user may change it.
 
 ## Documents and tool windows
 
-The IDE distinguishes two window roles:
+The IDE has two kinds of windows:
 
-- **Documents** occupy the central workspace. They include source files, form
-  designers, control designers, project settings, and resource editors.
-- **Tool windows** support the active work around the edges. They include the
-  Project Explorer, Toolbox, Properties, Events, Problems, Output, Immediate,
-  Search, and debugger views.
+- **Documents** are in the central workspace: source files, form designers,
+  control designers, project settings and resource editors.
+- **Tool windows** support the work around the edges: Project Explorer,
+  Toolbox, Properties, Events, Problems, Output, Immediate, Search and the
+  debugger views.
 
-**Locked:** Every tool window can be moved, resized, hidden, shown, docked,
-tabbed, auto-hidden, or floated. Tool windows are never permanently tied to a
-particular edge.
+Every tool window can be moved, resized, hidden, shown, docked, tabbed,
+auto-hidden or floated. No tool window is tied to one edge.
 
 The docking system must support:
 
 - docking on any outer edge of the main window;
-- horizontal and vertical splits with user-adjustable proportions;
-- multiple tool windows grouped as tabs;
-- reordering within tab groups;
-- pinning and auto-hide edge tabs;
-- native floating windows, including placement on another monitor;
-- a clear placement preview before a dragged window is committed;
-- keyboard-accessible docking, movement, resizing, and window activation;
-- reopening every closed tool through the View menu or command system;
-- restoring the accepted default through a Reset Layout command.
+- horizontal and vertical splits whose proportions the user can change;
+- several tool windows grouped as tabs;
+- reordering inside a tab group;
+- pinning, and auto-hide tabs at the edges;
+- native floating windows, also on another monitor;
+- a clear preview of the new place before a dragged window is dropped;
+- docking, moving, resizing and activating windows from the keyboard;
+- reopening every closed tool through the View menu or the command system;
+- a Reset Layout command that restores the default layout.
 
-Moving a tool window must not change document contents, silently activate a
-different document, or unexpectedly take keyboard focus from the editor.
+Moving a tool window must not change document contents, must not silently
+activate a different document, and must not take keyboard focus from the
+editor unexpectedly.
 
-Document tabs may be split into multiple central document groups. Whether
-documents can later be torn into independent native windows is an open design
-decision; documents must not be treated as ordinary edge-docked tool windows.
+Document tabs may be split into several central document groups. Documents are
+not treated as ordinary edge-docked tool windows. Open question: whether a
+document can later be torn off into its own native window.
 
 ## Workspace layouts
 
-The IDE will provide named starting layouts:
+The IDE provides named starting layouts:
 
-- **Code:** Project Explorer and Properties on the right with a compact bottom
-  area.
-- **Design:** Toolbox on the left, Project Explorer and Properties on the
-  right, and the designer in the center.
-- **Debug:** debugger tools and the Immediate window expanded along the
-  bottom.
-- **Custom:** user-saved arrangements.
+| Layout | Arrangement |
+|---|---|
+| Code | Project Explorer and Properties on the right, a compact bottom area |
+| Design | Toolbox on the left, Project Explorer and Properties on the right, the designer in the center |
+| Debug | Debugger tools and the Immediate window expanded along the bottom |
+| Custom | Arrangements saved by the user |
 
-**Locked:** Named layouts are starting points, not rigid operating modes. The
-IDE must not rearrange a customized workspace merely because a build or debug
-session starts. Automatic layout switching, if offered, is an explicit user
-preference and is disabled by default.
+Named layouts are starting points, not modes. The IDE must not rearrange a
+customized workspace because a build or a debug session starts. Automatic
+layout switching, if offered, is a user preference and is off by default.
 
-Layout persistence records window state, dock site, tab group and order,
-split proportions, active tool, floating bounds, monitor identity, and DPI.
-Settings are validated before use. Missing monitors, changed DPI, corrupt
-settings, unsupported versions, and off-screen bounds are repaired safely or
-fall back to the default layout. Layout restoration must never prevent the IDE
-from starting.
+A saved layout records window state, dock site, tab group and order, split
+proportions, active tool, floating bounds, monitor identity and DPI. Settings
+are validated before use. Missing monitors, changed DPI, corrupt settings,
+unsupported versions and off-screen bounds are repaired safely, or the default
+layout is used. Restoring a layout must never prevent the IDE from starting.
 
 ## Interaction principles
 
-1. Common actions remain visible and require few steps.
-2. Menus, toolbars, shortcuts, and context menus invoke the same command
+1. Common actions stay visible and need few steps.
+2. Menus, toolbars, shortcuts and context menus call the same command
    implementation and report the same result.
-3. Advanced capabilities use progressive disclosure rather than complicating
-   the default workspace.
-4. Background activity never steals focus or silently rearranges windows.
-5. Build, Run, and Debug clearly identify the project and source version being
-   used.
-6. Destructive actions identify the affected files before they execute.
-7. Every mouse-driven workflow has an accessible keyboard path.
-8. Color, icon shape, animation, or spatial position alone never carries
-   essential meaning.
+3. Advanced features are shown only when asked for. They do not complicate the
+   default workspace.
+4. Background activity never takes focus and never silently rearranges windows.
+5. Build, Run and Debug show clearly which project and which source version
+   they use.
+6. A destructive action names the affected files before it runs.
+7. Every mouse workflow also has an accessible keyboard path.
+8. Essential meaning is never carried by color, icon shape, animation or
+   position alone.
 
-## User-work safety rules
+## Safety of the user's work
 
-The repository-wide never-crash rule applies particularly strongly to the IDE.
-Unsaved work outranks UI state, caches, logs, indexes, and build products.
+The never-crash rule of the root `CLAUDE.md` applies with special force to the
+IDE. Unsaved work is more important than UI state, caches, logs, indexes and
+build products.
 
-- A compiler, language-service, debugger, designer, imported file, or debugged
-  program failure must not terminate the editor process.
-- Recovery copies are written regularly and retained after abnormal exit.
-- Saves use a temporary file and atomic replacement wherever the platform
-  permits. Failure leaves the previous on-disk file intact.
-- Paired `.frm`/`.ctl` and `.UBR` updates use a transaction or recovery journal
-  so they cannot be left as a silently mismatched pair.
-- The IDE explicitly accounts for modified documents before close, reload,
-  project removal, or other operations that could discard changes.
-- External file changes are detected. Unsaved local changes are never silently
-  overwritten.
-- Undo history is document-owned and cannot disappear because a view closes,
-  floats, docks, or is recreated.
-- Every crash or data-loss fix includes a small synthetic regression test that
-  failed before the fix.
+- A failure of the compiler, the language service, the debugger, a designer,
+  an imported file or the debugged program must not end the editor process.
+- Recovery copies are written regularly and are kept after an abnormal exit.
+- A save writes a temporary file and replaces the old file atomically wherever
+  the platform allows it. A failed save leaves the previous file on disk intact.
+- Paired updates of `.frm`/`.ctl` and `.UBR` files use a transaction or a
+  recovery journal, so that they can never be left as a silently mismatched
+  pair.
+- Before close, reload, project removal or any other operation that could
+  discard changes, the IDE accounts for every modified document.
+- Changes made to files outside the IDE are detected. Unsaved local changes
+  are never silently overwritten.
+- Undo history belongs to the document. It does not disappear when a view
+  closes, floats, docks or is created again.
+- Every fix for a crash or for lost data comes with a small synthetic
+  regression test that failed before the fix.
 
 ## Source and project fidelity
 
@@ -187,19 +180,17 @@ The formats in `../lang-doc/project-files.md` are authoritative.
 
 - Opening and saving an unchanged document must not rewrite it.
 - Unknown manifest keys and unknown designer metadata are preserved.
-- Comments, ordering, original spelling, and formatting outside edited regions
-  are retained wherever the format permits.
-- The visual designer changes only metadata it understands and owns.
-- If safe round-tripping cannot be guaranteed, the IDE explains the limitation
-  and offers text editing instead of guessing.
-- Generated content is deterministic and visible or clearly disclosed; it is
-  never secretly inserted into user source.
-- Project Explorer ordering reflects the significant order in `.UBE` and
-  `.UBG` manifests and never silently sorts the build order.
+- Comments, ordering, original spelling and formatting outside the edited
+  regions are kept wherever the format allows.
+- The visual designer changes only the metadata it understands and owns.
+- If the IDE cannot guarantee a safe round trip, it explains the limit and
+  offers text editing. It does not guess.
+- Generated content is deterministic and is visible or clearly disclosed. It
+  is never secretly inserted into user source.
+- The order in Project Explorer follows the significant order in the `.UBE`
+  and `.UBG` manifests. The IDE never silently sorts the build order.
 
 ## Component boundaries
-
-The intended high-level structure is:
 
 ```text
 Native IDE process
@@ -219,219 +210,230 @@ Isolated services and child processes
 `- program being run or debugged
 ```
 
-The IDE should eventually be written primarily in UBE and exercise UBE's own
-GUI facilities. Windows is the first implementation host. Platform-specific
-behavior must remain behind narrow interfaces so future native front ends or
-backends do not require rewriting workspace and editor logic.
+The IDE should in the end be written mostly in UBE and use UBE's own GUI
+facilities. Windows is the first host. Platform-specific behavior stays behind
+narrow interfaces, so that a later native front end or back end does not
+require rewriting the workspace and editor logic.
 
-The compiler, debugger adapter, and user program run outside the IDE process.
-Their output is bounded and treated as untrusted input.
+The compiler, the debugger adapter and the user's program run outside the IDE
+process. Their output is limited in size and is treated as untrusted input.
 
 ## Language and compiler authority
 
-There is one authoritative UBE language implementation.
+There is one authoritative implementation of the UBE language.
 
-- Compiler services own syntax and semantic truth.
-- The editor may use lightweight local scanning for immediate presentation,
-  but it cannot issue authoritative semantic results from a separate language
+- Compiler services own the truth about syntax and meaning.
+- The editor may scan text locally for immediate presentation. It cannot
+  issue authoritative semantic results from a separate language
   implementation.
-- Diagnostics, completion, navigation, references, rename, formatting, and
-  refactoring use documented compiler or language-service APIs.
+- Diagnostics, completion, navigation, references, rename, formatting and
+  refactoring use documented compiler or language-service interfaces.
 - Requests and results carry document versions. Stale results are discarded.
-- The editor remains usable while language services are unavailable or
+- The editor stays usable while language services are unavailable or
   restarting.
-- Language services and builds use dependency-aware incremental work where it
-  is safe, while retaining a deterministic full-build path for verification.
-- Syntax-tree, semantic-query, and refactoring interfaces are documented
-  compiler APIs rather than access to compiler internals.
+- Language services and builds do incremental work that follows dependencies
+  where that is safe. A deterministic full build stays available for
+  verification.
+- The interfaces for syntax trees, semantic queries and refactoring are
+  documented compiler interfaces, not access to compiler internals.
 
-## Definition navigation and library-source customization
+## View Definition and customizing library source
 
-**Locked:** The code editor provides **View Definition** when the user invokes
-the context menu on a resolved name. The same command is available from the
-keyboard and other appropriate navigation surfaces. It navigates to the exact
-definition of a procedure, constant, variable, type, member, property, event,
-form, control, or other compiler-resolved symbol. For example, invoking it on
-`InitCommonControls` opens the declaration that the compiler bound to that
-use, not merely the first textual match.
+### View Definition
 
-Navigation uses semantic identity and source ranges supplied by compiler
-services. It respects case-insensitive lookup, qualification, project
-references, conditional compilation, generated mappings, and the source-
-library version selected by the build. When a name is unresolved or ambiguous,
-the command explains why rather than guessing.
+The code editor offers **View Definition** in the context menu of a resolved
+name. The same command is available from the keyboard and from other suitable
+navigation places. It goes to the exact definition of a procedure, constant,
+variable, type, member, property, event, form, control or other symbol the
+compiler resolved. Example: on `InitCommonControls` it opens the declaration
+that the compiler bound to that use, not the first text match.
 
-**Locked:** Definitions in the UBE standard source library are navigable in
-the same editor used for project source. The displayed source must correspond
-to the exact selected `UBECore` source/interface identity; the IDE must not
-quietly show a different installed or repository version. Library tabs are
-visibly identified by package, version, and read-only origin.
+Navigation uses the semantic identity and the source ranges that compiler
+services supply. It respects case-insensitive lookup, qualification, project
+references, conditional compilation, generated mappings and the version of the
+source library that the build selected. When a name is unresolved or
+ambiguous, the command explains why. It does not guess.
 
-**Locked:** Attempting to edit an eligible standard-library definition creates
-a project-local customization and leaves the canonical standard library
-unchanged. This is copy-on-write behavior:
+### Library source
 
-1. The original library view is immutable.
-2. On the first edit intent, the IDE determines the smallest complete semantic
+Definitions in the UBE standard source library open in the same editor as
+project source. The source shown must be the exact `UBECore` source and
+interface identity that was selected. The IDE must not quietly show a
+different installed or repository version. A library tab shows its package,
+its version and its read-only origin.
+
+### Project-local customization
+
+An attempt to edit a standard-library definition that can be customized
+creates a copy in the project and leaves the standard library unchanged
+(copy-on-write):
+
+1. The original library view cannot be changed.
+2. At the first attempt to edit, the IDE finds the smallest complete semantic
    unit that can safely be customized.
-3. The IDE previews the local file, declarations, dependencies, and manifest
-   changes when the operation is not a trivial single-declaration copy.
+3. Unless the operation is a simple copy of one declaration, the IDE first
+   shows the local file, the declarations, the dependencies and the manifest
+   changes.
 4. It writes the local source and updates the project manifest as one
    recoverable transaction.
-5. The editor moves to the local copy, preserves the selection and edit
-   intent, applies the change, and clearly labels the document
+5. The editor moves to the local copy, keeps the selection and the intended
+   edit, applies the change, and labels the document
    **Project-local customization**.
-6. The original library definition remains available through a command such
-   as **View Original Library Definition**.
+6. The original definition stays reachable through a command such as
+   **View Original Library Definition**.
 
-An ordinary public procedure, constant, or type may be copied as one complete
+An ordinary public procedure, constant or type may be copied as one complete
 declaration when it is semantically independent. Required private helpers,
-module state, initialization, related type identity, conditional definitions,
-or other inseparable context must be included in a visible dependency closure
-or cause the complete owning module to be copied. The IDE never produces a
-known-incomplete override merely to satisfy the requested edit.
+module state, initialization, related type identity, conditional definitions
+and other context that cannot be separated must be included in a visible
+dependency closure, or the whole owning module is copied. The IDE never
+produces an override it knows to be incomplete.
 
-The customization uses ordinary UBE name-resolution rules: accessible
-declarations in the current project take precedence over declarations from a
-direct referenced package. Fully qualified access to the original package
-remains possible. The IDE does not secretly patch `UBECore`, alter a compiled
-library bundle, or introduce a second runtime library identity. The local
-declaration changes calls resolved from the consuming project; it does not
-rewrite calls compiled inside `UBECore`. Changing library-internal behavior
-requires the explicit module- or project-fork workflow.
+The customization uses the ordinary name-resolution rules of UBE: an
+accessible declaration in the current project takes precedence over a
+declaration from a directly referenced package. Fully qualified access to the
+original package stays possible. The IDE does not secretly patch `UBECore`,
+does not alter a compiled library bundle and does not introduce a second
+runtime library identity. The local declaration changes the calls resolved
+from the project that uses it. It does not rewrite calls compiled inside
+`UBECore`. Changing behavior inside the library needs the explicit fork
+workflow below.
 
-If a symbol cannot be customized safely—such as a compiler intrinsic, a
-target adapter unavailable as source, an incompatible library version, or an
-unavailable dependency closure—the source remains viewable and the editor
-provides a controlled explanation. A broader explicit **Fork Library Module**
-or **Fork Library Project** workflow may be offered for cases where a local
-declaration is insufficient.
+A symbol may be impossible to customize safely: a compiler intrinsic, a target
+adapter that is not available as source, an incompatible library version, or a
+dependency closure that is not available. Then the source stays viewable and
+the editor explains why. A wider, explicit **Fork Library Module** or
+**Fork Library Project** workflow may be offered where a local declaration is
+not enough.
 
-Project-local customizations record their original package, module, semantic
-version, interface hash, symbol identity, and source hash. The IDE can then
-show whether a customization is current, whether its upstream definition has
-changed, and a three-way comparison during library upgrades. It never replaces
-customized code automatically.
+A project-local customization records its original package, module, semantic
+version, interface hash, symbol identity and source hash. With these the IDE
+can show whether a customization is current and whether the original
+definition has changed, and can show a three-way comparison during a library
+upgrade. The IDE never replaces customized code automatically.
 
-## Register tool window
+## Registers tool window
 
-**Locked:** The debugger includes a dockable **Registers** tool window. It
-obeys the same move, tab, auto-hide, floating, multi-monitor, persistence, and
-Reset Layout rules as every other tool window.
+The debugger includes a dockable **Registers** tool window. It follows the
+same rules as every other tool window for moving, tabs, auto-hide, floating,
+several monitors, persistence and Reset Layout.
 
-The default presentation is a compact grid containing at least the register
-name and value. It follows the selected debug process, thread, and stack frame,
-groups registers according to the active target architecture, and may expose
-hexadecimal, unsigned, signed, binary, floating-point, vector, flag, or decoded
-views where meaningful. Changed values are highlighted without relying on
-color alone. Users can filter registers and copy a name or value.
+By default it is a compact grid with at least the name and the value of each
+register. It follows the selected debug process, thread and stack frame. It
+groups registers by the architecture of the active target. Where meaningful it
+may show hexadecimal, unsigned, signed, binary, floating-point, vector, flag
+or decoded views. Changed values are highlighted, not by color alone. The user
+can filter registers and copy a name or a value.
 
-When execution is paused, displayed values are an exact debugger snapshot and
-include the snapshot state and time. During stepping, the window refreshes and
-compares against the preceding snapshot.
+While execution is paused, the values are an exact debugger snapshot, shown
+with the state and the time of the snapshot. During stepping the window
+refreshes and compares with the snapshot before.
 
-While the program is running, continuous display is capability-dependent.
-Where the target can provide values without secretly suspending or materially
-disturbing the program, the window may offer a configurable live refresh. It
-must be labelled **Live (sampled)** with sample age and cannot imply that all
-registers were observed simultaneously. If sampling would require hidden
-pause/resume cycles or otherwise perturb execution, it is disabled by default
-and any opt-in behavior explains the effect. Stale, unavailable, optimized-
-away, architecture-specific, and unreadable values have distinct explicit
-states rather than fabricated zeroes.
+While the program runs, a continuous display depends on what the target can
+do:
 
-The first version is observational. Editing register values is a separate,
-future debugger decision because it mutates the running program and requires
-additional architecture, safety, and confirmation rules.
+- Where the target can give values without secretly suspending or materially
+  disturbing the program, the window may offer a live refresh at a rate the
+  user sets. It must be labelled **Live (sampled)** with the age of the
+  sample. It must not suggest that all registers were read at the same moment.
+- Where sampling would need hidden pause and resume cycles or would otherwise
+  disturb execution, it is off by default, and turning it on explains the
+  effect.
+- Stale, unavailable, optimized-away, architecture-specific and unreadable
+  values each have their own explicit state. They are never shown as invented
+  zeroes.
+
+The first version only shows values. Editing register values is a separate
+later decision, because it changes the running program and needs further
+rules for architecture, safety and confirmation.
 
 ## Responsiveness and limits
 
 - The UI thread does not compile, index projects, hash large files, wait for
-  child processes, or perform unbounded file operations.
-- Long operations expose progress and cancellation.
-- Cancellation is ordinary behavior and leaves coherent state.
-- File watching coalesces repeated events and handles event loss by safe
-  reconciliation.
-- Project inputs, layouts, protocol messages, designer metadata, and tool
-  output have documented size and work limits.
-- Performance gates cover startup, typing latency, layout changes, large files,
-  large projects, low-memory behavior, and long debug sessions.
+  child processes or do file operations without a limit.
+- Long operations show progress and can be cancelled.
+- Cancellation is ordinary behavior and leaves a coherent state.
+- File watching merges repeated events. When events are lost, it reconciles
+  safely.
+- Project inputs, layouts, protocol messages, designer metadata and tool
+  output have documented limits on size and work.
+- Performance gates cover startup, typing delay, layout changes, large files,
+  large projects, low memory and long debug sessions.
 
 ## Text and localization resources
 
-**Locked:** Normal user-facing IDE text is stored outside program source in
-versioned, repository-owned localization resources. This includes menus,
-commands, tool-window titles, buttons, prompts, settings descriptions,
-tooltips, status text, accessibility names and descriptions, IDE-owned
-diagnostics, recovery messages, and other interface prose.
+Normal user-facing IDE text is stored outside program source, in versioned
+localization resources owned by the repository. This covers menus, commands,
+tool-window titles, buttons, prompts, settings descriptions, tooltips, status
+text, accessibility names and descriptions, IDE-owned diagnostics, recovery
+messages and other interface text.
 
 Locale resources are plain UTF-8 text in a documented, deterministic format.
-They are checked into the repository, packaged with the IDE, usable offline,
-and require no package manager, network service, registry lookup, or external
-localization runtime. English is the canonical complete source locale. Other
-locales declare their identity, compatible resource-format version, and
-fallback chain explicitly.
+They are checked into the repository, packaged with the IDE and usable
+offline. They need no package manager, network service, registry lookup or
+external localization runtime. English is the complete source locale. Every
+other locale states its identity, the resource-format version it is compatible
+with, and its fallback chain.
 
-Source code refers to stable semantic keys rather than English sentences. Keys
-describe purpose and context, not screen coordinates or the current wording.
-Renaming a command or moving a tool window therefore does not unnecessarily
+Source code refers to stable keys, not to English sentences. A key describes
+purpose and context, not screen coordinates and not the current wording.
+Renaming a command or moving a tool window therefore does not needlessly
 invalidate translations.
 
 Localized messages use named, typed placeholders. Program code must not build
-sentences by concatenating translated fragments or assume English word order.
-Plural, selection, accelerator, newline, quoting, and escaping behavior are
-defined by the resource format rather than improvised by individual controls.
+a sentence by joining translated fragments and must not assume English word
+order. The resource format defines plural, selection, accelerator, newline,
+quoting and escaping behavior; individual controls do not improvise it.
 Untrusted placeholder contents cannot be interpreted as formatting syntax.
 
-Locale loading is bounded and validated. Unknown keys may be retained by
-translation tools, while duplicate keys, invalid encoding, malformed
-placeholders, incompatible versions, invalid fallback cycles, and excessive
-resource sizes produce controlled diagnostics. A missing translation falls
-back deterministically and is visibly reportable in localization diagnostics;
-it never becomes an unexplained empty label.
+Locale loading is limited in size and validated. Translation tools may keep
+unknown keys. Duplicate keys, invalid encoding, malformed placeholders,
+incompatible versions, fallback cycles and oversized resources produce
+controlled diagnostics. A missing translation falls back in a deterministic
+way and can be reported in localization diagnostics. It never becomes an
+unexplained empty label.
 
-The IDE retains only a very small built-in emergency vocabulary needed to
-report that localization resources are missing, corrupt, or incompatible and
-to offer recovery or exit. This is an exception to the external-resource rule
-so damage to a locale file cannot prevent an actionable startup. It is not a
-second general-purpose English catalog.
+The IDE keeps only a very small built-in emergency vocabulary: enough to
+report that localization resources are missing, corrupt or incompatible, and
+to offer recovery or exit. This is an exception to the external-resource
+rule, so that a damaged locale file cannot prevent a usable start. It is not a
+second general English catalog.
 
-Every layout must tolerate translated text expansion, different word order,
-font fallback, and supported bidirectional presentation. Essential meaning is
-never encoded solely in an icon, color, mnemonic, or untranslated technical
-abbreviation. Compiler and debugger protocol identifiers remain stable and
-untranslated; their user-facing explanations are localized at the
-presentation boundary.
+Every layout must tolerate longer translated text, different word order, font
+fallback and supported bidirectional presentation. Essential meaning is never
+carried only by an icon, a color, a mnemonic or an untranslated technical
+abbreviation. Compiler and debugger protocol identifiers stay stable and
+untranslated. Their explanations for the user are localized where they are
+presented.
 
-The exact file extension and grammar are deliberately selected during the UX
-contract and foundation phases, before production interface strings are
-introduced. The format must remain straightforward for human translators and
-simple enough for UBE to parse safely without a third-party dependency.
+The file extension and the grammar of the resource format are not chosen yet.
+They are chosen before production interface text is introduced. The format
+must stay easy for human translators and simple enough for UBE to parse safely
+without a third-party dependency.
 
-## Visual identity direction
+## Visual identity
 
-The detailed palette, typography, icon family, spacing scale, and control
-metrics are intentionally not locked yet. They are scheduled in `Workplan.md`
-after grayscale interaction prototypes validate the information hierarchy and
-docking behavior, but before production UI components multiply.
+The palette, typography, icon family, spacing scale and control metrics are
+not decided yet. `Workplan.md` schedules them after grayscale interaction
+prototypes have validated the information hierarchy and the docking behavior,
+but before the number of production UI components grows.
 
-The established visual direction is **modern classic**:
+The visual direction is **modern classic**:
 
-- compact, information-dense, and readable;
-- restrained use of decoration and animation;
-- strong visual hierarchy and unambiguous active/focus states;
-- first-class light, dark, and high-contrast presentations;
-- original, repository-owned assets with no runtime downloads;
-- icons designed for small native toolbar and tree sizes, not merely scaled
-  down from large illustrations.
+- compact, dense with information, and readable;
+- little decoration and little animation;
+- strong visual hierarchy, and unambiguous active and focus states;
+- light, dark and high-contrast presentations of equal rank;
+- original assets owned by the repository, with no downloads at run time;
+- icons designed for small native toolbar and tree sizes, not scaled down from
+  large illustrations.
 
-Visual choices must meet accessibility contrast and scaling requirements. The
-application icon and product identity must use the product name **UBE** and may
-not make the IDE look like an unrelated product or a VB6-branded derivative.
+Visual choices must meet accessibility requirements for contrast and scaling.
+The application icon and the product identity use the product name **UBE**.
+They must not make the IDE look like an unrelated product or like a VB6-branded
+derivative.
 
-## Initial built-in tools
-
-The initial complete IDE includes:
+## Built-in tools of the first complete IDE
 
 - Project and project-group explorer;
 - code editor;
@@ -441,25 +443,28 @@ The initial complete IDE includes:
 - Problems and build Output;
 - Find in Files and symbol search;
 - Immediate window;
-- breakpoints, Call Stack, Locals, Watches, Registers, and debug controls;
-- named `.UBR` resource browser/editor;
+- breakpoints, Call Stack, Locals, Watches, Registers and debug controls;
+- browser and editor for named `.UBR` resources;
 - project settings editor;
-- sample-project browser or project-creation entry points for the completed
-  repository sample set;
+- a sample-project browser, or entry points in project creation, for the
+  completed sample programs of the repository;
 - VB6 project import with an explicit migration report;
 - crash-recovery manager.
 
 Object browsing, dependency visualization, profiling, binary-size analysis,
-benchmarking, test exploration, accessibility inspection, and packaging may be
-added later after their boundaries and value are demonstrated. The initial IDE
-does not become a general-purpose collection of unrelated tools.
+benchmarking, test exploration, accessibility inspection and packaging may be
+added later, after their boundaries and their value are shown. The first IDE
+does not become a general collection of unrelated tools.
 
 ## Documentation structure
 
-`IDE/DESIGN.md` owns IDE-wide accepted behavior. `IDE/Workplan.md` owns the
-resumable IDE roadmap. The application will live in `IDE/UBE-IDE/`.
+| File or folder | Holds |
+|---|---|
+| `IDE/DESIGN.md` | The IDE-wide design (this document) |
+| `IDE/Workplan.md` | The ordered work list of the IDE |
+| `IDE/UBE-IDE/` | The application. This folder does not exist yet. |
 
-An accepted independently deliverable subsystem may receive its own folder,
-`DESIGN.md`, `Workplan.md`, tests, and local `CLAUDE.md`. An unaccepted idea
-does not receive an empty folder merely for existing. Reader-facing material
+A subsystem that is accepted and can be delivered on its own may get its own
+folder with `DESIGN.md`, `Workplan.md`, tests and a local `CLAUDE.md`. An idea
+that is not accepted does not get an empty folder. Reader-facing material
 belongs in `README.md`; internal architecture belongs in `DESIGN.md`.

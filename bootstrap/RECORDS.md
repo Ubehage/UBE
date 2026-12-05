@@ -1,175 +1,820 @@
-# Bootstrap verification records
+# Bootstrap records
 
-This file keeps the verification records of finished work that has no feature
-document of its own. Each section was written when the work was done; later
-sections of the project may supersede the compiler identities and counts in it.
+This file is the lasting record of finished bootstrap work that has no feature
+document or test folder of its own, as `../Hierarchy.md` describes. Each entry
+says what was done, which decisions were taken, and the newest recorded run
+that checked it.
 
-## Records moved from compiler/Progress.md on 2026-11-30
+## How to read the entries
 
-These sections were moved here unchanged when `Progress.md` was reduced to the
-active task.
+- **Dates.** The work was done between 2026-11-10 and 2026-11-13. An entry
+  gives a date only where one was recorded.
+- **Numbers are from the day of the run.** Counts, limits and module lists
+  have changed since. The limits of today are the constants in `src/` and in
+  `../compiler/src/`. The record of a gate as it is today is the `README.md`
+  in its test folder.
+- **Tools.** Every run used VB6 6.00.9782 and Clang 23.1.3 with the LLD
+  linker.
+- **O0/O2** means that the generated programs were compiled and run at both
+  LLVM optimization levels.
+- **Evidence.** An evidence name such as `ube file io 34d6...` is a folder
+  under `C:\Users\Ubehage\AppData\Local\Temp`. These folders are local to the
+  machine that ran the test.
+- **Command form.** Unless an entry gives another command, a run used
 
-### Completed: runnable compiler and reproducible self-hosting
+  `rtk proxy powershell -NoProfile -File bootstrap/tests/<script> -BootstrapExe <seed>`
 
-The approved "Build compiler in UBE" item passed its sequential self-hosting
-gate on 2026-11-13. The VB6 bootstrap built the actual 44-module compiler;
-that executable rebuilt the compiler, whose output rebuilt it again. Successive
-UBE compilers emit identical LLVM and native artifacts agree after normalizing
-only the documented PE timestamp. The same positive, negative and recovery
-corpus passed through the bootstrap and both successive UBE outputs.
-Scope and acceptance are in ../bootstrap/SELF-HOSTING.md. Concurrent compilation
-is the next roadmap item; these results do not qualify concurrency or full
-source-level debugging.
+  where `<seed>` is the `UBE-Bootstrap.exe` named in the entry. Without
+  `-BootstrapExe` a script first builds the seed with VB6.
+- **Script since removed** marks a command whose script is no longer in the
+  repository. The command is kept as the record of the run. The removals are
+  listed at the end of this file.
+- **Sandbox.** VB6 builds and the native backend gate ran outside the
+  restricted sandbox. Inside it, VB6 cannot reach the registry and the copied
+  LLVM import tool cannot run. The builds made no registry change.
+- **Negative control.** Many gates change one input on purpose and require the
+  test to fail at an exact assertion or with an exact result. The entries call
+  this a changed-input control.
 
-The initial source packaging prerequisite passes:
+## 1. VB6 can drive LLVM (2026-11-10)
+
+Done: a minimal VB6 program wrote a fixed LLVM module. Clang compiled and
+linked it for Windows x64. This showed that the bootstrap can be written in
+VB6. It did not parse UBE source.
+
+Decisions:
+
+- The bootstrap is written in VB6. The final compiler is written in UBE and
+  produces native 64-bit programs through LLVM.
+- The 32-bit VB6 program writes LLVM IR as text and starts the backend as a
+  separate process. It does not load a 64-bit LLVM library.
+- Integers of the target program must not take over the overflow behaviour of
+  the VB6 host.
+
+Run (script since removed):
+
+`rtk proxy powershell -NoProfile -ExecutionPolicy Bypass -File bootstrap/tests/vb6-llvm/check.ps1`
+
+Result: assertions passed for IR emission, invalid-path exit 3, x64 PE machine
+0x8664 and generated-program exit 42.
+
+## 2. Hand-written error-flow prototype (2026-11-10)
+
+Done: a hand-written LLVM file (`probe.ll`) tried out how a failed call, `Err`
+and error handlers work in native code. It was not compiler output.
+
+Run (script since removed):
+
+`rtk proxy powershell -NoProfile -File bootstrap/tests/failure-flow/check.ps1`
+
+Result: O0 and O2 each produced a PE x64 image and exited with exactly 0 after
+eight behaviour assertions: successful zero with stale `Err`, raise exit,
+default assignment preservation with a skipped operand, caller handler,
+active-handler failure, explicit cleanup ordering, preserved `ByRef` effect
+and repeated equal error numbers. O2 negative controls were rejected with
+exact masks 158 and 4.
+
+`tests/failure-flow/SourceOracle.bas` and `source-oracles.json` hold the same
+eight checks as UBE source. They remain, because
+`tests/native-compilation/check.ps1`, `tests/source-parsing/check.ps1` and
+`tests/source-semantics/check.ps1` use them.
+
+## 3. Project loading (2026-11-10)
+
+Done: the bootstrap loads a `.UBE` project and keeps its source modules in
+manifest order in a `ProjectContext` that the caller owns. It handled several
+modules from the start; no single-file compiler came first. `--check`
+validates the manifest and the source file headers only and writes no output
+file. The input limits are in `README.md`.
+
+Decision: VB6 source and project files are kept with CRLF line endings, set in
+`.gitattributes`. VB6 did not compile them otherwise.
+
+Checked by `tests/project-loading/check.ps1`: exact ordered output for
+multiple modules and the checked-in sample; repeated loading; Unicode/BOM
+input and Unicode paths; required fields; duplicate keys, paths and
+identities; malformed text and headers; path and junction escapes; input
+bounds; unsupported features; exact CLI exit codes. Selected syntax and header
+errors assert file name and line.
+
+Newest run: `rtk proxy powershell -NoProfile -File bootstrap/tests/project-loading/check.ps1`
+built the seed and passed 54 cases. Evidence:
+`ube project loading 4512f340-a4e4-4aaf-98c4-de2e5192b324`.
+
+## 4. Lexer and parser (2026-11-10)
+
+Done: the lexer and parser of the bootstrap keep a syntax tree for each
+module. `--parse` validates the syntax; `--dump-ast` also writes inspection
+records. One diagnostic ends a failed request. Limits, source ownership and
+the UTF-16 span conventions are in `DESIGN.md`.
+
+Checked by `tests/source-parsing/check.ps1`: tree ownership and reachability,
+operator precedence and associativity, positional arguments, parameter modes,
+`If` branch structure, exact source spans, comments and continuations, bracket
+escaping, multi-module order and qualified-call syntax. `SourceOracle.bas`
+parses with all eight public checks represented. Negative cases assert
+diagnostic categories and locations, no partial success on an error in the
+second module, and the bounds on token length, token count, aggregate tokens,
+nodes and expression nesting. A valid request succeeds after invalid ones.
+
+Newest run: 37 cases. Seed:
+`C:\Users\Ubehage\AppData\Local\Temp\ube project loading 4512f340-a4e4-4aaf-98c4-de2e5192b324\build\UBE-Bootstrap.exe`.
+Evidence: `ube source parsing 0272c5bc-4187-4662-8099-5e6abfb55ad2`.
+
+## 5. Semantic checker (2026-11-10)
+
+Done: the semantic pass resolves symbols, checks scalar types and constants,
+validates `Main` and binds the trusted error-support declarations.
+`SEMANTICS.md` is its contract.
+
+Deferred at that time and listed in `SEMANTICS.md`: hex and octal
+interpretation, mixed Boolean/integer operator domains, cross-module
+required-constant dependencies, and package/module three-part qualifiers that
+collide.
+
+Checked by `tests/source-semantics/check.ps1`: declaration and entry
+identities, module/package visibility and ambiguity, shadowing, duplicate and
+undeclared names, exact signatures, conversions, `ByRef` aliases versus
+temporaries, constant boundaries, labels and handlers, exact label targets,
+64-bit `And` intermediates and trusted `Err` roles. `SourceOracle.bas` binds
+to the trusted error operations; an ordinary user module named `Err` does not.
+Negative diagnostics assert locations, a failed analysis publishes no partial
+result, and the symbol and depth limits are refused cleanly. No source
+procedure is run by this gate. The lookup-work guard has no test at its
+threshold.
+
+Newest run: 76 cases, same seed as entry 4. Evidence:
+`ube source semantics f1a0f639-e030-437e-aea5-3967096a7494`.
+
+## 6. Scalar source to native code (2026-11-10)
+
+Done: the emitter lowers the bound trees to LLVM and the backend builds
+Windows x64 executables. Conversions, argument modes, exact constants and
+trusted declaration roles feed lowering directly. Behaviour is not inferred
+from fixture names or from the spelling of ordinary user procedures.
+`LOWERING.md` records the internal result/context ABI and the numerical
+limits.
+
+At that time the bootstrap rejected a root `Raise`, lifecycle hooks, possible
+initializer cycles, and an `If` whose condition could fail. The `If` rejection
+was replaced later, during the work of entry 13. Since then
+`tests/native-compilation/check.ps1` builds an `If` whose condition can fail
+and runs it, with exact results for a successful and a failed condition at
+O0/O2. The other rejection and output-preservation assertions of the gate did
+not change.
+
+Tools of the first run: Clang 23.1.3, LLVM revision
+`0d261d1ca552c95a8f007e061c787ac7132fbcbc`, with the installed LLD linker.
+
+Checked by `tests/native-compilation/check.ps1`:
+
+- `SourceOracle.bas` is compiled and all eight public checks are called
+  separately with volatile input 1. Each must report fresh success and result
+  zero at O0 and O2. With harness input zero the same generated code must
+  return exactly mask 255.
+- Multi-module executables assert forward and once-only initialization,
+  neutral failed initializers, expression and argument order, direct `ByRef`
+  aliases, discarded grouped temporaries, declaration re-execution,
+  Boolean/Long conversions, run-time arithmetic and narrowing failures, sticky
+  `Err`, consumed callee failures, explicit handler modes, `Err.Clear` while a
+  handler is active, and guarded recursion (`Err` 28). An ordinary user module
+  named `Err` stays ordinary. Demo returns 42; `Sub Main` returns 0.
+- The output is an AMD64 PE file and the LLVM is repeatable.
+- The previous output keeps its hash after a source failure, a missing Clang,
+  a nonzero backend exit, a backend that reports success without output, a
+  timed-out backend, an input/output collision and an unsupported or
+  over-limit emission. A preserved executable still returns 42. The driver
+  contains and ends the timed-out backend.
+- Frame and parameter limits are exercised. The exact IR-size, scan-budget and
+  log-size thresholds are not tested.
+
+The first test harness used dynamic `alloca` and so needed `__chkstk` at link
+time. The harness now uses its own static context storage. No production
+workaround and no external runtime was added.
+
+The gate had 23 groups on 2026-11-10. Newest run: 26 groups. Evidence:
+`ube native compilation 4ffb63f9-4dbd-4425-9054-7b9abf2ec607`. The seed of
+this run was not recorded by path; it was the seed with per-scope indexes
+(entry 18).
+
+## 7. Integer storage and conversion (2026-11-10)
+
+Done: `Byte`, `Integer` and `LongLong` storage, parameters and results, with
+checked conversions and authoritative integer suffixes. `DEPENDENCIES.md`
+records what the compiler source needed. No new tool dependency, target ABI or
+operator family was added.
+
+Checked by `tests/integer-types/check.ps1`: exact bounds, constant typing from
+the destination, the authoritative `%`, `&` and `^` literal suffixes,
+agreement of suffixes between declaration and use, `Byte`-to-`Integer`
+promotion, and typed `ByRef` alias and temporary bindings. Generated native
+code runs at O0 and O2 with volatile harness input. The 25-cell scalar matrix
+covers assignment, `ByVal` and result conversions. 113 more run-time boundary
+cases cover source minima, maxima and zero, and destination bounds plus and
+minus one where the source type can hold them. A failure must keep the
+destination sentinel and record `Err` 6; a success must report fresh success.
+The four-check input-zero negative control returns exact mask 15. Known
+invalid constants and all 20 incompatible direct `ByRef` pairs are rejected,
+and a failed emission keeps the earlier LLVM output.
+
+Newest run: 46 groups, seed as in entry 6. Evidence:
+`ube integer types 205c50f9-ac87-49a0-8bdb-30c8e92d1fd9`.
+
+## 8. Fixed arrays and records (2026-11-10)
+
+Done: `Type` records with scalar fields and fixed rank-one arrays, including
+arrays of records, checked field and index access, `ByRef` borrowing, and
+independent copies of records and of arrays with the same known bounds. The
+storage is fixed and owned, not taken from the heap at run time.
+`AGGREGATES.md` is the contract.
+
+Checked by `tests/aggregate-storage/check.ps1` (script since removed):
+
+- UBE source keeps ASCII/UTF-8 bytes, token spans and linked tree records,
+  walks them, copies independent values and uses nested fields, record
+  equality, aliases and parameter bounds. Four checks run at O0/O2 with
+  volatile input; changing the tree-start input returns the exact
+  negative-control mask 1.
+- Invalid reads, destination indexes and `ByRef` arguments record `Err` 9,
+  keep the destination and skip the remaining operands and arguments. Enabled
+  and active handlers are exercised. Singleton arrays at both `LongLong`
+  extremes stay usable through `ByRef` with run-time indexes.
+- Inspection asserts nominal identities, field ownership and offsets,
+  declaration scopes, array shapes and resolved accesses. Bracketed
+  intrinsic-name types stay nominal, and escaped type names keep the
+  AST/SYMBOL/BOUND record framing.
+- Negative cases reject unsupported aggregate paths and check the limits on
+  array elements, flattened records, recursive layout visits, total module
+  storage and copy-snapshot frames. A failed emission keeps the earlier
+  output.
+
+The first run was `rtk proxy powershell -NoProfile -File bootstrap/tests/aggregate-storage/check.ps1`
+and passed 38 groups. The count became 35 with entry 10, because three
+rejection cases were then accepted: dynamic declarations, copies between
+different bounds and copies with unknown bounds.
+
+Newest run: 35 groups, seed as in entry 6. Evidence:
+`ube aggregate storage a179a448-b6a4-44cf-8a20-a7d144e54c11`.
+
+## 9. Counted buffers and the first UBECore source (2026-11-10)
+
+Done: exact binding of the `Intrinsic` declarations `Array.Length` and
+`Memory.CopyBytes`, and `AppendBytes` as ordinary UBECore source. The
+operations use fixed arrays and allocate nothing. A primitive that answers
+`False` is kept apart from a statement that failed. `COUNTED-BUFFERS.md` is
+the contract.
+
+Checked by `tests/counted-buffers/check.ps1` (script since removed):
+
+- The gate binds the real UBECore project and compiles its portable sources
+  with independent fixtures. Five native checks run at O0/O2: copying, usable
+  primitive status, append success and failure, append validation, and a
+  conversion that fails before the call. A changed volatile input produces
+  exactly mask 5, which detects the copy and append observations.
+- Assertions cover varied and negative bounds, finite-record lengths, a
+  `LongLong`-minimum singleton, overlap in both directions, self-copy,
+  zero-count endpoints, extreme `Long` spans, unchanged destinations, sticky
+  `Err`, continued eager evaluation after `False`, and the jump to a handler
+  when a statement really fails. A narrowing argument failure records `Err` 6
+  and keeps the receiving `Boolean`, separately from a primitive `False`.
+- Binding assertions tell renamed and case-folded primitive roles from
+  ordinary source procedures of the same name. Seventeen malformed or
+  unsupported binding cases pass, as do the different treatment of `Main` in
+  an executable and in a library, and the keeping of the earlier output after
+  a failed emission.
+
+Newest run: 25 groups, seed as in entry 6. Evidence:
+`ube counted buffers b5027ffc-775c-40fe-8a9c-2b7316426f49`.
+
+## 10. Dynamic arrays and kept element aliases (2026-11-10)
+
+Done: dynamic rank-one arrays of scalars and finite records,
+`Array.TryResize`, `Array.TryCopy`, and independent array assignment with
+changed bounds. `DYNAMIC-STORAGE.md` is the contract.
+
+Decision: when an array is resized or replaced during a call, an element that
+was passed `ByRef` keeps the original element storage alive until the call
+ends.
+
+Two fixes came with it. Borrow slots are reused per statement; before that
+they added up per expression and the frame grew. The backend deadline probe
+checks the elapsed time and the exact time-out diagnostic; before that an
+earlier import-tool failure could pass that assertion wrongly.
+
+Checked by `tests/dynamic-storage/check.ps1`: real UTF-8 bytes and token
+records, keeping of the index intersection, neutralization, independent
+copies, prepared aliases across later arguments, callee and right-hand-side
+changes, abandonment, local cleanup, allocation retry, release of owners and
+borrows, failure paths with prepared addresses, the real charged-byte quota,
+and zero live allocations after disposal. Fault injection on the target checks
+retry and recovery from a failed release without test flags in production
+code. The 64 MiB quota includes allocation headers and page rounding. The
+quota of 4,096 live blocks exists but this gate does not reach it.
+
+Newest run: 41 groups, seed as in entry 6. Evidence:
+`ube dynamic storage 669a3029-2461-4c0c-9ab8-c18c2c5ac6f6`.
+
+## 11. Host error-handler correction (2026-11-10)
+
+Done: the `Unexpected` handler of `BootstrapMain` resumes at a separate
+reporting label before it enables `On Error Resume Next`. This leaves the
+active VB6 handler, so a second error during diagnostic output is suppressed
+and the process exits 1.
+
+Run (script since removed):
+
+`rtk proxy powershell -NoProfile -File bootstrap/tests/host-error-recovery/check.ps1`
+
+Result: passed four synthetic cases that use the real recovery tail of `Main`.
+The old tail lets a reporting error escape to the test caller (exit 77). The
+corrected tail exits 1 both with and without that second error. Evidence:
+`C:\Users\Ubehage\AppData\Local\Temp\ube host error recovery c0a7e73e-52f8-41f5-8e65-1d0c2da66e5c`.
+
+## 12. Counted file input and output
+
+Done: reading and writing files as counted bytes. `FILE-IO.md` is the
+contract. The `File.*` signatures were compared with the two removed contracts
+at revision 1376e39f.
+
+Decisions:
+
+- A writable file is created exclusively, through `File.TryCreateNew`.
+- Bytes are packed and unpacked within a fixed bound, because a `Byte` is
+  held in an i64 cell.
+- The read, open, close, write and flush signatures use the existing
+  `Intrinsic` attribute mechanism. The parser and the binding dump did not
+  change.
+- Run-time alias checks compare the real addresses of scalar outputs before
+  writing them.
+- Ordinary UBECore source, `TryReadAllBytes` and `TryWriteAllBytes`, holds the
+  policy for progress, cleanup and publication.
+
+Limits at that time: an array held at most 4,096 elements, so a transfer was
+bounded by that, although the role allows 65,536 bytes. Each file owns a
+12,296-byte scratch payload charged at 16,384 bytes, and transfers allocate no
+new scratch. The registry holds 64 file owners.
+
+Checked by `tests/file-io/check.ps1`: UBE source at O0/O2, independent bytes
+on disk, empty and full 4,096-byte files, partial progress, end of file and
+growth, rejection of a zero write, keeping of data after a read failure,
+exclusive creation, sticky `Err`, exact signature binding, invalid output
+aliases, and explicit cleanup before `Raise`. Fault injection observes real
+calls and allocations, including a retry after one failure and primary `Err` 7
+surviving cleanup `Err` 57 with a kept token. All native scenarios require
+balanced file owners and allocator blocks after disposal. The 64-owner limit,
+slot reuse, stale and foreign tokens and the refusal to dispose live files are
+exercised. The same generated program passes the production
+`--build`/link/entry path; creating again keeps the earlier bytes. A changed
+run-time input must make the oracle fail. Packing stores are counted: the
+short-write case packs 4,810 bytes for a 256-byte result, so no zero-copy cost
+is claimed. Exhaustion of the process-wide token counter and concurrent I/O
+are not tested.
+
+Newest run: 56 groups. Evidence: `ube file io 34d64f2b-84cb-4b2b-b2d2-997c894b8ba9`.
+`tests/open-file-bytes/README.md` records this run and names its seed:
+`C:\Users\Ubehage\AppData\Local\Temp\ube system primitives 74f4f9c9-eb02-4e20-a63e-871e3d04c435\build\UBE-Bootstrap.exe`.
+
+## 13. Source scanning
+
+Done: `Do` loops, subtraction, `Or` and `Not` in the bootstrap, and a scanner
+written in UBE that scans kept UTF-8 bytes, with a portable UTF-8 helper.
+`SOURCE-SCANNING.md` is the contract. The scanner keeps its state in storage
+owned by the caller and has no changeable global state.
+
+Decisions:
+
+- At that time a failed `If` or `Do` condition skipped the whole construct.
+  The rule of today is in `../lang-doc/UBE-language.md`, section 3.4.
+- The scanner helpers pass a failure on explicitly to the public status and
+  diagnostic boundary. Before that, a failed helper call near the call-depth
+  limit could be swallowed and the cursor did not advance. The boundary writes
+  its emergency diagnostic without another helper call, so reporting needs no
+  extra call-depth slot.
+
+What the scripts in `tests/source-scanning/` check:
+
+| Script | Checks |
+|---|---|
+| `check.ps1` | Real file reads, all seven token fields, byte and UTF-16 positions, BOM, continuations, exact diagnostics for malformed input, and the byte and token bounds. It scans the checked-in Arithmetic example and rejects a token kind changed on disk. The control-flow source returns exactly zero at O0/O2 and exactly 22 for the changed run-time input. |
+| `syntax-check.ps1` | Focused parser and binder cases, with exact constant values and located negative diagnostics. |
+| `utf8-check.ps1` | Strict scalar encodings, widths, overlong, surrogate, out-of-range and truncated sequences, invalid offsets and array bounds, zeroed widths on failure and kept `Err` on success. A negative volatile-input control is rejected at exact case 1. |
+| `allocation-check.ps1` | Four injected allocation stages each fail the allocation and the retry: first token growth, expanded growth, final shrink and publication copy. Count stays zero, all seven earlier sentinel token fields survive, `Err` is 7, and the successful retry keeps that `Err`. Two owners are kept before disposal and no allocation is live after it. Depths 249 through 256, with quoted and ordinary source, finish within five seconds. Positive and negative source lower bounds are rejected before publication. A failure diagnostic from an entered scanner call carries one-based UTF-16, line and column coordinates. |
+
+Newest runs:
+
+| Script | Passed | Evidence |
+|---|---|---|
+| `check.ps1` | 86 groups | `ube source scanning d5824b74-6c33-4f56-aff4-b1e9847a5380` |
+| `allocation-check.ps1` | 42 | `ube scanner allocation 2ec3087c-0826-42ed-a245-808f45b0fab5` |
+| `syntax-check.ps1` | 13 | `ube scanning syntax 2e85da1b-be12-4779-bebf-f67c6f059421` |
+| `utf8-check.ps1` | 37 assertions at O0/O2 and negative control | `ube utf8 widths 9f3c232b-18e0-4935-9729-f1701bb8ef5f` |
+
+Seeds: `check.ps1` used
+`C:\Users\Ubehage\AppData\Local\Temp\ube project loading dbd30a59-26f6-43b5-a9d9-e3b4c6143261\build\UBE-Bootstrap.exe`;
+the other three used the seed of entry 4.
+
+## 14. Module parsing and source storage
+
+Done: the scanner, token helpers and parser written in UBE build syntax trees,
+owned by the caller, for the modules the bootstrap accepts, including their
+own source. Binding, layout and code generation still ran in the VB6 bootstrap
+at that time. A `Type` that refers to itself was covered as syntax only.
+`MODULE-PARSING.md` is the contract.
+
+Decision: a candidate tree is published only on success. A failure keeps the
+earlier node storage and resets the public count and root.
+
+Limits at that time: source and array capacity 1,048,576 bytes or elements;
+65,536 tokens and nodes; syntax depth 48; file transfers of at most 65,536
+bytes; 64 MiB live heap; 4,096 live allocations; 256 run-time frames;
+4,096-byte path bound.
+
+Checked: tree links and reachability, source spans, independent trees,
+precedence, declarations, calls, control flow, malformed tokens and bounded
+nesting. The changed-source control fails at the exact expected assertion.
+Allocation tests inject a failure at all three growth allocations and at
+publication, then check kept storage, released temporaries and a successful
+retry. Depth tests end within their deadlines with complete or kept output.
+Separate O0/O2 assembly checks of production code alone exclude a hidden
+stack-probe dependency. The source-storage gate covers real large files,
+transfer boundaries and quota rejection.
+
+Recorded runs (the three `module-parsing` scripts were since removed):
+
+| Script | Passed | Evidence |
+|---|---|---|
+| `module-parsing/check.ps1` | 27 cases, 6,394 assertions at each O0/O2 | `ube module parsing fe191433-bff1-475e-9d9b-9b036037622a` |
+| `module-parsing/token-check.ps1` | 4 native runs, 929 tokens, 34 comparisons | `ube syntax tokens 43b0917a-e2fe-4a95-83f8-e0fb1c8690ff` |
+| `module-parsing/allocation-check.ps1` | 26 | `ube parser allocation 254cc188-7518-4d37-8687-ceeed368d2a9` |
+| `source-storage/check.ps1` | 16 | `ube source storage 2d484b1d-fb3e-41ca-9eb0-e6c0cb074333` |
+
+Seeds: `module-parsing/check.ps1` used the `dbd30a59` seed of entry 13. The
+other three used
+`C:\Users\Ubehage\AppData\Local\Temp\ube project loading 4512f340-a4e4-4aaf-98c4-de2e5192b324\build\UBE-Bootstrap.exe`.
+
+The `source-storage` run in this table is not the newest recorded one.
+`tests/open-file-bytes/README.md` records a later run of the unchanged
+`source-storage/check.ps1` on 2026-11-13, in which all 16 checks passed.
+Evidence: `ube source storage 7bac15d7-7be9-472e-be33-c14fd86a1b36`.
+
+## 15. Declaration binding
+
+Done: `ProjectSyntax` keeps the ordered modules in flat source, token and node
+pools owned by the caller. `DeclarationBinder` collects scoped declaration
+identities and resolves declared scalar and nominal types, signatures and the
+executable entry. `Type`s that refer forward, to themselves or to each other
+resolve as edges of a nominal graph. These are declaration facts; they say
+nothing about run-time layout. No new VB6 host feature or UBECore primitive
+was needed, and no changeable global compiler state was added.
+`DECLARATION-BINDING.md` is the contract.
+
+This pass accepts an unresolved call inside a body. Bodies are checked by the
+next pass (entry 16).
+
+Limits at that time: the earlier parser corpus measured 1,203 symbols and
+18,008 nodes. The binder keeps the 16,384-symbol boundary. The project pools
+allow 128 modules, 1 MiB of bytes in total, 262,144 tokens and 65,536 nodes
+under the 64 MiB heap quota. These bounds are independent; they do not promise
+that all maxima can be allocated at once.
+
+Checked:
+
+- `check.ps1`: real compiler and library declarations, identity and scopes,
+  visibility, parameter and field order, entry selection, nominal recursive
+  graphs, original diagnostic coordinates in a second module, repeatability
+  and isolation. It accepts exactly 16,384 symbols and rejects 16,386 with the
+  symbol-limit diagnostic. Invalid spans, windows and package names and
+  parent/sibling cycles are refused without replacing older results. Changing
+  `Friend` to `Public` fails exact assertion 814. Assembly of production code
+  alone, at both optimization levels, does not depend on the stack-page helper
+  of the test driver.
+- `allocation-check.ps1`: all eight allocation sites fail, with retries. All
+  16 old symbol fields are kept, the public count and entry are reset, and the
+  next attempt succeeds. Native depth refusal is tested through depth 256.
+- `append-check.ps1` (script since removed): all nine scanner, parser and
+  arena allocation sites fail; depth refusal and ten metadata corruptions are
+  tested; a failure is injected after new byte and token tails were written.
+  Every committed prefix and count stays unchanged.
+- All disposal checks require zero live allocations. The guard of four million
+  lookup steps has no test at its exact threshold.
+- `handler-scope-check.ps1`: the state of `On Error` belongs to one call of a
+  procedure, also in recursion. A called procedure does not take over or
+  change the handler of its caller, and a return needs no `On Error GoTo 0`.
+  `Err` is separate from that state. The gate shows reset isolation between
+  caller and callee, active recursive handlers, default state on recursive
+  entry, return without reset, and shared sticky `Err`. Changing the volatile
+  recursion depth fails exact assertion 23. No runtime change was needed.
+
+Newest runs:
+
+| Script | Passed | Evidence |
+|---|---|---|
+| `declaration-binding/check.ps1` | 31 cases, 19,239 assertions at each O0/O2 | `ube declaration binding a4b72661-24fc-46ee-9870-bdd150385251` |
+| `declaration-binding/allocation-check.ps1` | 34 allocation/depth checks | `ube binder allocation fc834448-1d00-4331-b0e9-84647d98ab22` |
+| `declaration-binding/append-check.ps1` | 56 allocation/depth/corruption checks | `ube project append c3b617ff-dc8b-45c7-9541-528cc7ffc2f5` |
+| `declaration-binding/handler-scope-check.ps1` | O0/O2 success and exact negative control | `ube handler scopes fc10a9cf-046d-4eca-81e4-fdc45c6ff82f` |
+
+Seeds: `check.ps1` used the `dbd30a59` seed of entry 13. The other three used
+`C:\Users\Ubehage\AppData\Local\Temp\ube project loading 4512f340-a4e4-4aaf-98c4-de2e5192b324\build\UBE-Bootstrap.exe`.
+
+A run of `check.ps1` once passed its unchanged 30-second Clang deadline while
+other tests loaded the machine. The unchanged gate passed when run again. No
+assertion was relaxed.
+
+## 16. Expression and constant binding
+
+Done: `ExpressionBinder` checks references, calls, assignments, result and
+argument conversions, `ByRef` storage, labels and conditions over the kept
+multi-module syntax. `ConstantValues` evaluates exact checked integer and
+Boolean constants, including the signed 64-bit extremes and overflow of an
+intermediate width. The binder reuses the name index of `DeclarationBinder`
+and the decoding of `SyntaxTokens`. Its result has 15 fields per node and is
+published atomically. Inputs, scratch state and outputs are owned by the
+caller. No VB6 host feature or UBECore primitive was added.
+`EXPRESSION-BINDING.md` defines the API, the limits and the diagnostic codes.
+
+Decisions and limits at that time:
+
+- Semantic depth is bounded at 64 and name-lookup work at 4,000,000.
+- A constant that needs a constant of another module is not supported. An
+  ordinary read of a checked constant in a later module works.
+- Recursive nominal equality is a Boolean type fact, not a statement about
+  run-time layout.
+- An `Intrinsic` declaration gets no trusted authority in this pass. Its
+  presence, or the replacement of a whole array, makes the binder give up its
+  proofs about reference bounds.
+
+Checked: the expression gate includes real compiler and library bodies,
+invalid programs, independent projects, malformed pools, and exact
+changed-input rejection at assertion 759. O0/O2 assembly of production code
+alone excludes a hidden dependency on the stack helper of the large test
+driver. Fault injection covers all 15 observed allocation sites, keeps all
+older result fields, retries successfully and returns live allocations to zero
+after disposal. Depth probes cover selected boundaries from 0 through 256. The
+constant gate passes its changed-input control. These gates check the facts of
+the front end and the handling of failures; they do not run user programs.
+
+Newest runs:
+
+| Script | Passed | Evidence |
+|---|---|---|
+| `expression-binding/check.ps1` (since removed) | 60 cases, 22,697 assertions at each O0/O2 | `ube expression binding 540bc176-999b-4a1d-9371-b9b3b6295a32` |
+| `expression-binding/allocation-check.ps1` | 48 fault/depth checks, two baseline measurements | `ube expression allocation daa221f0-e029-4454-af07-082d01fe9b90` |
+| `constant-values/check.ps1` | 97 vectors at each O0/O2 | `ube constant values 191526cb-bf92-4d30-a25f-20b96e0a8559` |
+
+Seeds: `expression-binding/check.ps1` used the `dbd30a59` seed of entry 13.
+The other two used
+`C:\Users\Ubehage\AppData\Local\Temp\ube project loading 4512f340-a4e4-4aaf-98c4-de2e5192b324\build\UBE-Bootstrap.exe`.
+
+## 17. Intrinsic roles and aggregate layout
+
+Done: `PrimitiveRoles` validates the signatures of the admitted `Intrinsic`
+procedures (eleven at that time), their metadata targets, their empty bodies
+and the nominal identity of array copies. It publishes role IDs only at
+procedure declaration nodes. An ordinary name gives no primitive authority.
+`AggregateLayout` computes finite record widths and field offsets and the
+sizes of fixed, dynamic and borrowed arrays from declaration and expression
+facts that it validates again. It rejects cycles, too much storage and
+malformed shape metadata. Both passes use private scratch state and atomic
+outputs owned by the caller. No new host operation or UBECore primitive was
+needed. `SEMANTIC-STORAGE.md` defines the APIs, the result mapping and the
+diagnostics.
+
+Checked:
+
+- `semantic-storage/check.ps1`: all real compiler and library sources, precise
+  diagnostics in a second module, two-module storage totals, the exact limits
+  of 128 cells, 64 visits and 65,536 cells, malformed primitive placement, and
+  array shape subtrees that are complete but invalid. Its changed-role control
+  fails exact assertion 432. Assembly of production code alone passes the
+  hidden-stack-helper checks at both optimization levels.
+- `semantic-storage/allocation-check.ps1` (script since removed): fault
+  injection covers all 10 observed allocation sites of the primitive pass and
+  all 27 of the layout pass at both optimization levels. Each injected
+  allocation and its retry fail, older output fields survive, the public count
+  becomes zero, the next successful attempt keeps sticky `Err`, and disposal
+  leaves zero live blocks. Depth probes at 0, 192, 224, 240, 248, 252, 254,
+  255 and 256 require success at the low boundaries and controlled refusal at
+  the high ones.
+
+Newest runs:
+
+| Script | Passed | Evidence |
+|---|---|---|
+| `semantic-storage/check.ps1` | 77 cases and 24,535 assertions per optimization level | not recorded |
+| `semantic-storage/check.ps1`, an earlier run | 54 cases / 17,487 assertions per O0/O2 | `ube semantic storage cf81f8ae-e4c1-4fea-9ec3-e5a0104f06ac` |
+| `semantic-storage/allocation-check.ps1 -Pass Primitive` | 38 allocation/depth checks plus two baseline measurements | `ube semantic allocation ba1b2e59-ee73-4bf9-914b-51bc4b325ddb` |
+| `semantic-storage/allocation-check.ps1 -Pass Layout` | 72 allocation/depth checks plus two baseline measurements | `ube semantic allocation 64234d5b-3b19-49d7-a836-1df9c3836f00` |
+
+Between these two runs of `check.ps1` a run with 16 roles passed 60 cases /
+19,315 assertions per level. `tests/path-primitives/README.md` records its
+evidence: `ube semantic storage 0648921c-27e1-4117-9d4d-a9390e62d072`. The allocation runs used the `dbd30a59` seed of
+entry 13. The source snapshots of the gate matched the working sources; the
+comparison ignored only line endings and trailing blank lines.
+
+## 18. Native lowering written in UBE (2026-11-13)
+
+Done: `NativeLowering` validates the ordered project again by itself and emits
+everything the bootstrap accepted at that time: checked scalar values, calls
+and `ByRef` modes, error flow local to one call, records, arrays and pins,
+primitive wrappers, module initialization, contexts and the executable entry.
+`UBE-LOWERING.md` is the contract.
+
+Decisions:
+
+- Output streams to a private stage owned by the caller, under the existing
+  byte, line and work limits. The caller closes or discards the stage and uses
+  guarded backend publication. The emitter never publishes a destination.
+- The VB6 host scanned all symbols and nodes again for each procedure.
+  Per-scope indexes removed those scans; the budget of ten million steps did
+  not grow. A regression with 400 procedures passes O0/O2 with deterministic
+  output and exact negative controls, and the IR of three complex corpora did
+  not change.
+- The UBE emitter first carried constant operands and direct frame addresses
+  across calls. This gave a 10,680-byte O0 frame in the unchanged integration
+  bridge. Pure constants are now scheduled after the module-ensure call, and
+  stable scalar frame addresses after the right-hand side is evaluated.
+  Dynamic arguments, indexed and global lvalues and pins keep their original
+  evaluation order. No test shim or reduced fixture was used.
+- Path setters of generated process fixtures were split into bounded helpers,
+  because their large literal setters exceeded the O0 stack-frame policy. All
+  supplied bytes and process assertions are unchanged.
+
+Checked by `tests/native-lowering/` (folder since removed):
+
+- `check.ps1` reads the original source files at native run time. At O0 and O2
+  it passes 18 existing source checks, an independently checked 256-byte file
+  round trip, exact changed-input exit 101, executable exit 42, initializer
+  dependencies and failures, refusal and recovery at depth 256, identical IR
+  and exact source coordinates. Real compiler and library bodies are lowered
+  by UBE and compiled by LLVM at both levels, including system and path
+  wrappers emitted by UBE. The objects contained only the reviewed Windows
+  imports (ten when the gate was first recorded), with no hidden CRT or
+  stack-probe helper.
+- `allocation-check.ps1` passes 160 fault cases and two baselines: all 64
+  observed allocation sites plus failed retries, five malformed-input or asset
+  cases, two I/O failures and nine depth settings at each optimization level.
+  Successful LLVM compiles. Every recovered emission matches the hash of its
+  baseline. Diagnostics are fresh and all native owners are released.
+
+Newest runs (the seed of these two runs was not recorded):
+
+| Script | Passed | Evidence |
+|---|---|---|
+| `native-lowering/check.ps1` | all O0/O2 behaviour, real compiler and library lowering, LLVM object compilation and reviewed import checks | `ube native lowering e8fe024b-d7cd-4f7f-b166-db031b23cfa2` |
+| `native-lowering/allocation-check.ps1` | 160 fault cases and two 64-allocation baselines at O0/O2 | `ube lowering failures 4b45d766-298f-47da-a4d7-550ec1bb448a` |
+
+Focused gates for byte text, LLVM writing and formatting, planning, scalar
+values, contexts and intrinsics also passed. Of these, `byte-text` and
+`llvm-format` remain; the others were removed on 2026-11-30.
+
+The generated compiler assets were checked on 2026-11-13 with
+
+```powershell
+rtk proxy powershell -NoProfile -File bootstrap/tools/runtime-text.ps1
+rtk proxy powershell -NoProfile -File bootstrap/tools/llvm-templates.ps1
+```
+
+Formatter gate (`tests/llvm-format/check.ps1`): the newest recorded run passed
+all 119 formatter entries. `tests/path-primitives/README.md` records its
+evidence: `ube llvm format 31281b53-d73d-40e4-a53e-28c8343ecddb`. An earlier
+run passed all 116 formatter templates and generator controls:
+`ube llvm format b6588b2e-eda8-4694-bc62-9dbec5fcf412`.
+
+Since `native-lowering/check.ps1` was removed, three runtime gates have no
+producer for the lowered IR they take with `-LoweredIR`:
+`../runtime/tests/callnew/fault-check.ps1`,
+`../runtime/tests/resource-concurrency/check.ps1` and
+`../runtime/tests/array-declaration/check.ps1`. They need a new producer
+before they can run.
+
+## 19. Library and driver modules for the compiler
+
+Done: the modules that the compiler driver needs, written as ordinary UBE.
+Each has a gate with its own `README.md` under `tests/`.
+
+| Module | What it does | Gate | Newest result | Evidence |
+|---|---|---|---|---|
+| `WindowsArguments` | Counted argument quoting and raw argument parsing | `windows-arguments` | O0/O2: 15 exact quoting vectors and Windows OS round trips, ten append refusals, 4,524 raw-parser comparisons per level against `CommandLineToArgvW`, source/destination aliasing, malformed input, and all observed allocation sites with failed retries and recovery. Changed-input controls return exact 99/100. Disposal leaves zero observed live blocks. | `C:\Users\Ubehage\AppData\Local\Temp\ube windows arguments cf89c26b-8198-40be-9c0c-7a93c9bcc33f` |
+| `ProjectManifest` | Bounded manifest parser that keeps source spans and publishes metadata atomically. It does not establish physical path containment or file identity. | `project-manifest` | 52 manifest vectors, seven decoded-value vectors and all three parser allocation sites with failed retries/recovery at O0/O2, plus an exact changed-input control | `C:\Users\Ubehage\AppData\Local\Temp\ube manifest 4c5480d7-bbc6-4064-8e48-8d56a0d79983` |
+| `CommandOptions` | Accepts the emit and build command forms through `WindowsArguments` | `command-options` | 28 command/diagnostic vectors at O0/O2 and all 19 observed allocation sites with failed retries, preserved request fields, recovery and zero live blocks | `C:\Users\Ubehage\AppData\Local\Temp\ube command options 754ae4d5-0126-43b2-b9ca-4ad2faee0d1e` |
+| `SystemPrimitives`, `StandardStreams` | `SystemPrimitives` exposes two validated roles for the command line and the standard streams. `StandardStreams` owns ordinary bounded write progress. Both are registered in UBECore and work in both emitters. | `system-primitives` | exact source; 36 fault/progress/ownership assertions (in its README) | source: `ube system primitives c31b8269-3968-446c-bd6b-1bd9f7e704c5`; fault/progress: `ube system primitives 496bb53c-1e66-4bd2-8af5-78756be305b3` |
+| Path roles | `File.TryFinalPath` (same owner), `Path.TryFullPath`, `Path.TryCompareOrdinal` | `path-primitives` | 58 fault/boundary/owner cases (in its README) | in `tests/path-primitives/README.md`: source gate and bootstrap build `ube path primitives 0d868d63-27a3-45a4-9e74-2f8aa888b7cd`; all 58 fault/recovery cases `ube path primitives 37a15f4d-a9ed-4699-be28-a8b63abf383f` |
+| `WindowsPaths` | Ordinary path policy in the Windows library. It compares complete directory prefixes by the Unicode ordinal rules of the OS. | `windows-paths` | 78 vectors per O0/O2, every measured helper allocation/retry, recovery and changed-path control | `ube windows paths e38aa247-c44c-4342-a91a-1d74cede02e0` |
+| `WindowsImages` | Checks the bounded AMD64 executable framing of the backend. It is not a complete PE validation. | `windows-images` | 24 image/bounds/read/close/allocation cases per O0/O2 and changed-file control | `ube windows images bf420a5e-1d3a-479b-ad64-33448308a8c5` |
+| `ProjectLoader` (UBE) | Keeps ordered canonical source paths. It parses a module only after containment was checked against the same open file owner. | `project-loading-ube` | 15 cases and all 155 observed allocation sites with failed retries/recovery per O0/O2 | `ube project source 12de2101-ed85-47a6-81ba-efc315f640c7` |
+| `FileBytes.TryReadOpenBytes` | Shares the read/probe loop and leaves the owner open. `TryReadAllBytes` still closes before final publication. | `open-file-bytes` | nine cases plus both allocation sites/retries and recovery | `ube open file a47377a8-6df4-4d27-ab78-5f1dddea2af3` |
+
+Commands of the first three rows:
+
+```powershell
+rtk proxy powershell -NoProfile -File bootstrap/tests/windows-arguments/check.ps1 -BootstrapExe "C:\Users\Ubehage\AppData\Local\Temp\ube emission scopes 6d5a8c9e-4fb3-4bfd-9f36-88882244ddca\build\UBE-Bootstrap.exe"
+rtk proxy powershell -NoProfile -File bootstrap/tests/project-manifest/check.ps1 -BootstrapExe "C:\Users\Ubehage\AppData\Local\Temp\ube emission scopes 6d5a8c9e-4fb3-4bfd-9f36-88882244ddca\build\UBE-Bootstrap.exe"
+rtk proxy powershell -NoProfile -File bootstrap/tests/command-options/check.ps1 -BootstrapExe "C:\Users\Ubehage\AppData\Local\Temp\ube system primitives 74f4f9c9-eb02-4e20-a63e-871e3d04c435\build\UBE-Bootstrap.exe"
+```
+
+Seeds of the other rows:
+
+- The system seed, built for the `system-primitives` row, is
+  `C:\Users\Ubehage\AppData\Local\Temp\ube system primitives 74f4f9c9-eb02-4e20-a63e-871e3d04c435\build\UBE-Bootstrap.exe`.
+- The path seed, used for the path roles, `windows-paths` and
+  `windows-images`, is
+  `C:\Users\Ubehage\AppData\Local\Temp\ube path primitives 0d868d63-27a3-45a4-9e74-2f8aa888b7cd\build\UBE-Bootstrap.exe`.
+  It includes the shared read helper of `FileBytes`.
+- For the `project-loading-ube` and `open-file-bytes` rows this record gives
+  no seed. The command and the recorded runs of each gate are in its own
+  `README.md` under `tests/`.
+
+The `project-loading-ube` run in the table is not the newest. Its
+`tests/project-loading-ube/README.md` records the newest run:
+`ube project source 54eadedd-e949-4248-a7ff-f5c97937c6a5`.
+
+More facts:
+
+- The `windows-arguments` gate found a reserved local identifier and a missing
+  `Err` assignment on invalid UTF-8. Both were corrected.
+- The `project-loading-ube` gate checks real compiler modules, ordered source
+  bytes, a junction escape without reading the outside source, duplicates,
+  diagnostic locations, keeping of an incoming owner, and ownership after a
+  failed close. Changed source fails the exact unchanged assertion.
+- Contract of `ProjectLoader`: a failed new request invalidates `Counts` and
+  `Info.SourceCount`. The arrays stay scratch owned by the caller; they are
+  not an old project published atomically. A nonzero incoming owner is refused
+  before earlier request fields are invalidated.
+- Runtime parity with the path seed: 50,703 bytes, byte sum 4,055,834.
+
+### Processes, tool arguments and guarded publication
+
+Done: building the arguments for native tools, explicit ownership of
+processes, and guarded publication of output, each with a focused gate.
+
+Decisions:
+
+- A process owner reuses the bounded owner layout, with a tag for the kind of
+  resource. File operations must reject process owners.
+- A process starts suspended, with a private explicit list of inherited
+  handles, inside a job that contains it.
+- A process is complete when its root has exited and no descendant is active.
+  A successful call to end it is not enough.
+- The source driver owns cleanup. It protects compiler assets and tools as
+  well as project inputs.
+- When cleanup fails after a successful atomic publication, the build prints a
+  warning. The output is already committed, so the build is not reported as
+  failed.
+
+Recorded at the end of this work: the runtime has 95,098 bytes, 133 formatter
+templates and 41 reviewed Kernel32 imports. Semantic-storage acceptance passes
+77 cases and 24,535 assertions per optimization level. Metadata and namespace
+failure acceptance passes 88 cases. No commands or evidence folders were
+recorded for these.
+
+## 20. Capacity for the whole compiler source
+
+Done: the limits were raised so that the bootstrap can build the whole
+compiler.
+
+- The compiler source needed 74,893 syntax nodes (74,894 with the VB6 project
+  root). The largest module had 7,748 nodes.
+- The limit on nodes of a whole project was raised to 131,072. The limit for
+  one module stayed 65,536. A focused test of the exact limit and of the
+  refusal above it passed.
+- The next full build passed that boundary and stopped with a controlled
+  error at the output limit of the native IR. Evidence:
+  `C:\Users\Ubehage\AppData\Local\Temp\ube compiler first native build`.
+- The complete IR measured 9,810,828 bytes and 269,156 lines. Only the line
+  bound was raised, to 500,000. The byte bound of 16 MiB stayed.
+
+Run: the LLVM writer gate (`tests/llvm-writing/`, since removed) passed all 14
+O0/O2 scenarios and its changed-payload control, including exact and
+over-limit line and byte cases. Evidence:
+`ube llvm writing e261ff6b-d0f4-42c6-a1cd-dc387eeb1d17`.
+
+## 21. Self-build and rebuild comparison (2026-11-13)
+
+Done: the bootstrap built the real compiler, which had 44 modules then. That
+compiler built the compiler again, and the result built it once more.
+`SELF-HOSTING.md` gives the scope and the acceptance rules. The current
+record of the gate is `tests/self-hosting/README.md`.
+
+Decisions:
+
+- `tools/self-host-sources.ps1` copies the compiler modules into one contained
+  project, because the bootstrap accepts no `Source` paths to sibling folders
+  and no project references. The manifest is written last.
+- The comparison zeroes only the four-byte PE COFF `TimeDateStamp` field at
+  offsets 128..131. No executable code or other metadata is normalized.
+- The comparison run below reuses the two builds made before it. Its report
+  does not conclude from equal files who built them. Without the reuse
+  parameters the same script makes both builds itself.
+
+Source packaging:
 `rtk proxy powershell -NoProfile -File bootstrap/tests/self-hosting/package-check.ps1`
 passed 245 assertions for exact source copies, deterministic order/hashes,
 contained paths, explicit additional sources, refusal to replace an existing
 destination and refusal through a junction ancestor with the target sentinel
 unchanged. Evidence: `C:\Users\Ubehage\AppData\Local\Temp\ube self-host sources 39be4e99-e2bd-427c-80c0-b3b4261ed1b8`.
-bootstrap/tools/self-host-sources.ps1 stages the current 44 modules into a
-contained project because sibling Source paths and project references are not
-admitted by the bootstrap. The generated manifest is written last.
 
-WindowsArguments now supplies counted argument quoting and raw argument parsing
-as ordinary Windows-library UBE. The command
-`rtk proxy powershell -NoProfile -File bootstrap/tests/windows-arguments/check.ps1 -BootstrapExe "C:\Users\Ubehage\AppData\Local\Temp\ube emission scopes 6d5a8c9e-4fb3-4bfd-9f36-88882244ddca\build\UBE-Bootstrap.exe"`
-passes at O0/O2: 15 exact quoting vectors and Windows OS roundtrips, ten append
-refusals, 4,524 raw-parser comparisons per level against CommandLineToArgvW,
-source/destination aliasing, malformed input and all observed allocation sites
-with failed retries and recovery. Changed-input controls return exact 99/100;
-disposal leaves zero observed live blocks. Evidence:
-`C:\Users\Ubehage\AppData\Local\Temp\ube windows arguments cf89c26b-8198-40be-9c0c-7a93c9bcc33f`.
-The gate diagnosed a reserved local identifier and missing Err assignment on
-invalid UTF-8; both are corrected. API bounds and tested cases are in its README.
-
-ProjectManifest supplies the bounded ordinary UBE manifest parser with retained
-source spans and atomic metadata publication. The command
-`rtk proxy powershell -NoProfile -File bootstrap/tests/project-manifest/check.ps1 -BootstrapExe "C:\Users\Ubehage\AppData\Local\Temp\ube emission scopes 6d5a8c9e-4fb3-4bfd-9f36-88882244ddca\build\UBE-Bootstrap.exe"`
-passed 52 manifest vectors, seven decoded-value vectors and all three parser
-allocation sites with failed retries/recovery at O0/O2, plus an exact
-changed-input control. Evidence:
-`C:\Users\Ubehage\AppData\Local\Temp\ube manifest 4c5480d7-bbc6-4064-8e48-8d56a0d79983`.
-This parser does not establish physical path containment or file identity.
-
-CommandOptions now admits the emit/build command forms through WindowsArguments.
-`rtk proxy powershell -NoProfile -File bootstrap/tests/command-options/check.ps1 -BootstrapExe "C:\Users\Ubehage\AppData\Local\Temp\ube system primitives 74f4f9c9-eb02-4e20-a63e-871e3d04c435\build\UBE-Bootstrap.exe"`
-passed 28 command/diagnostic vectors at O0/O2 and all 19 observed allocation
-sites with failed retries, preserved request fields, recovery and zero live
-blocks. Evidence: `C:\Users\Ubehage\AppData\Local\Temp\ube command options 754ae4d5-0126-43b2-b9ca-4ad2faee0d1e`.
-
-The command-line/standard-stream dependency is qualified in both emitters.
-SystemPrimitives exposes two validated roles; StandardStreams owns ordinary
-bounded write progress. Both portable modules are registered in UBECore. The
-updated bootstrap is:
-`C:\Users\Ubehage\AppData\Local\Temp\ube system primitives 74f4f9c9-eb02-4e20-a63e-871e3d04c435\build\UBE-Bootstrap.exe`.
-The system gate README records exact source and 36 fault/progress/ownership
-assertions. Semantic authority passes 54 cases / 17,487 assertions per O0/O2;
-all 116 formatter templates and generator controls pass. Runtime parity is
-40,143 bytes with byte sum 3,203,460. Exact evidence directories under Temp:
-
-| Gate | Evidence |
-| --- | --- |
-| system source | `ube system primitives c31b8269-3968-446c-bd6b-1bd9f7e704c5` |
-| system fault/progress | `ube system primitives 496bb53c-1e66-4bd2-8af5-78756be305b3` |
-| semantic-storage | `ube semantic storage cf81f8ae-e4c1-4fea-9ec3-e5a0104f06ac` |
-| llvm-format | `ube llvm format b6588b2e-eda8-4694-bc62-9dbec5fcf412` |
-| native-lowering/check.ps1 | `ube native lowering 94490b06-3821-4403-bc17-d9fbeb6e8ff5` |
-| native-lowering/allocation-check.ps1 | `ube lowering failures 07d2c590-d1e1-476b-bd06-3b95a84ab8e1` |
-
-The last two commands used `rtk proxy powershell -NoProfile -File
-bootstrap/tests/<script> -BootstrapExe <updated-bootstrap>`. Whole-program
-lowering passes O0/O2 including UBE-generated system wrappers, exact changed
-source rejection and actual compiler/library bodies. The companion again passes
-all 160 fault cases and two baselines with 64 observed allocation sites. These
-snapshots precede the subsequent FileBytes read-helper extraction and pending
-path roles; their later source revisions need their own regression evidence.
-
-The three path roles (same-owner File.TryFinalPath, Path.TryFullPath and
-Path.TryCompareOrdinal) are qualified. The current bootstrap is
-`C:\Users\Ubehage\AppData\Local\Temp\ube path primitives 0d868d63-27a3-45a4-9e74-2f8aa888b7cd\build\UBE-Bootstrap.exe`.
-The path gate README records 58 fault/boundary/owner cases, the 16-role semantic
-gate passes 60 cases / 19,315 assertions per level, and all 119 formatter entries
-pass. Runtime parity is 50,703 bytes, byte sum 4,055,834. Whole-program
-`native-lowering/check.ps1` passed again with this binary, including UBE-emitted
-path wrappers and exact changed-file rejection at O0/O2; evidence:
-`ube native lowering 8c31c68e-3daa-459c-959f-02b591a02464`. This snapshot includes
-the shared FileBytes read-helper extraction.
-
-Further focused gates use `rtk proxy powershell -NoProfile -File
-bootstrap/tests/<gate>/check.ps1 -BootstrapExe <path-enabled-bootstrap>`:
-
-| Gate | Passed | Evidence directory under Temp |
-| --- | --- | --- |
-| windows-paths | 78 vectors per O0/O2, every measured helper allocation/retry, recovery and changed-path control | `ube windows paths e38aa247-c44c-4342-a91a-1d74cede02e0` |
-| windows-images | 24 image/bounds/read/close/allocation cases per O0/O2 and changed-file control | `ube windows images bf420a5e-1d3a-479b-ad64-33448308a8c5` |
-
-WindowsPaths keeps ordinary path policy in the Windows library and compares
-complete directory prefixes through OS Unicode ordinal rules. WindowsImages
-checks the existing backend's bounded AMD64 executable framing; this is neither
-complete PE validation nor evidence that an arbitrary program runs correctly.
-
-ProjectLoader now retains ordered canonical source paths and parses modules
-only after containment has been checked against the same open file owner. The
-`project-loading-ube/check.ps1` gate passed 15 cases and all 155 observed
-allocation sites with failed retries/recovery per O0/O2. It checks real compiler
-modules, ordered source bytes, junction escape without external source reads,
-duplicates, diagnostic locations, incoming-owner preservation and failed-close
-ownership. Changed source fails the exact unchanged assertion. Evidence:
-`ube project source 12de2101-ed85-47a6-81ba-efc315f640c7`. Failed new requests
-invalidate Counts and Info.SourceCount; arrays remain caller-owned scratch, not
-an atomically published old project. A nonzero incoming owner is refused before
-invalidating earlier request fields. Its README specifies this contract.
-
-FileBytes.TryReadOpenBytes shares the existing read/probe loop while leaving
-the owner open; TryReadAllBytes still closes before final publication. The open
-reader gate passed nine cases plus both allocation sites/retries and recovery;
-evidence `ube open file a47377a8-6df4-4d27-ab78-5f1dddea2af3`. The existing file-I/O
-gate passed 56 groups with the system-enabled host; evidence
-`ube file io 34d64f2b-84cb-4b2b-b2d2-997c894b8ba9`.
-
-Native-tool argument construction, explicit process ownership and guarded
-publication now have focused acceptance gates. The process extension
-reuses the existing bounded owner layout with tagged resource kinds; file
-operations must reject process owners. Process starts use a private explicit
-inherited-handle list, suspended startup and job containment. Completion means
-root exit plus no active descendants, not merely a successful termination call.
-The final runtime has 95,098 bytes, 133 formatter templates and 41 reviewed
-Kernel32 imports. Focused semantic-storage acceptance passes 77 cases and
-24,535 assertions per optimization level; metadata/namespace failure acceptance
-passes 88 cases. The source driver owns cleanup and protects compiler assets
-and tools as well as project inputs. A cleanup failure after successful atomic
-publication emits a warning; it does not relabel an already committed output
-as a failed build.
-
-The complete source requires 74,893 syntax nodes (74,894 including the VB6
-project root), with a largest module of 7,748 nodes. A focused cumulative
-project-capacity extension to 131,072 passed exact-limit and refusal acceptance;
-the per-module limit remains 65,536. The next full build passed that boundary
-and reported a controlled native-IR output limit failure. Its evidence is
-`C:\Users\Ubehage\AppData\Local\Temp\ube compiler first native build`.
-Complete IR measured 9,810,828 bytes and 269,156 lines. Only the line bound was
-raised to 500,000; the 16 MiB byte bound remains unchanged. The LLVM writer gate
-passed all 14 O0/O2 scenarios and its changed-payload control, including exact
-and over-limit line and byte cases. Evidence: `ube llvm writing e261ff6b-d0f4-42c6-a1cd-dc387eeb1d17`.
-
-The full bootstrap build and its first actual UBE self-build succeeded using
-`bootstrap/tools/build-compiler.ps1`. Outputs are respectively
-`C:\Users\Ubehage\AppData\Local\Temp\ube compiler bounded native build\UBE.exe`
-and `C:\Users\Ubehage\AppData\Local\Temp\ube compiler self build one\UBE.exe`.
-The second successive self-build also succeeded at
-`C:\Users\Ubehage\AppData\Local\Temp\ube compiler self build two\UBE.exe`.
-The rebuild comparison gate passed: both packages match current repository
-source and asset bytes; both compilers emit identical 11,349,661-byte LLVM,
-SHA256 `4B50601911EDD1CEEE88C5E6E89966F822C66F8C50209F569A3CEE511CE84ACF`.
-Native executables differ at offset 128 only, within the four-byte PE COFF
-TimeDateStamp field at offsets 128..131. Zeroing only that field produces
-byte-identical images, SHA256
-`A86BCD238FEBA41C7F6249CFAF9084C9C7C1E11F45976B6E5978E3762FABFBD1`.
-No executable code or other metadata was normalized. Evidence:
-`C:\Users\Ubehage\AppData\Local\Temp\ube compiler rebuild 88b30588-00d5-4f3c-b649-ffdd273efda0\report.txt`.
-
-Exact build and comparison commands (default O2):
+Build and comparison commands (default O2):
 
 ```powershell
 rtk proxy powershell -NoProfile -File bootstrap/tools/build-compiler.ps1 -CompilerExe "C:\Users\Ubehage\AppData\Local\Temp\ube llvm writing e261ff6b-d0f4-42c6-a1cd-dc387eeb1d17\build\UBE-Bootstrap.exe" -Destination "C:\Users\Ubehage\AppData\Local\Temp\ube compiler bounded native build"
@@ -178,21 +823,45 @@ rtk proxy powershell -NoProfile -File bootstrap/tools/build-compiler.ps1 -Compil
 rtk proxy powershell -NoProfile -File bootstrap/tests/self-hosting/rebuild-check.ps1 -InitialCompilerExe "C:\Users\Ubehage\AppData\Local\Temp\ube compiler bounded native build\UBE.exe" -FirstGenerationDirectory "C:\Users\Ubehage\AppData\Local\Temp\ube compiler self build one" -SecondGenerationDirectory "C:\Users\Ubehage\AppData\Local\Temp\ube compiler self build two"
 ```
 
-The comparison invocation explicitly reuses the two builds witnessed above;
-its report does not infer predecessor provenance from file equality. Without
-the reuse parameters, the same script performs both builds itself.
-Actual-compiler conformance passed. The common corpus exercises six families:
-returns, ordered modules, initializer/source error flow, dynamic arrays,
-file ownership/bytes, and records/aliases/checked failures. Both O0/O2 native
-results must return 42; changing the return fixture must change IR and return
-43. Further checks cover exact success markers, located malformed-source
-diagnostics, missing inputs/assets, input/hardlink preservation, missing,
-nonzero, absent-output and real 30-second timeout backends, no leaked private
-stages, and successful real-backend recovery. Records copy independently;
-element aliases retain original storage through resize; overflow and bounds
-failures preserve the assignment destination and recover through handlers.
+Result: all three builds succeeded. Both packages match the repository source
+and asset bytes. Both self-built compilers emit identical 11,349,661-byte
+LLVM, SHA256
+`4B50601911EDD1CEEE88C5E6E89966F822C66F8C50209F569A3CEE511CE84ACF`. The native
+executables differ at offset 128 only, inside the `TimeDateStamp` field. With
+that field zeroed the images are byte-identical, SHA256
+`A86BCD238FEBA41C7F6249CFAF9084C9C7C1E11F45976B6E5978E3762FABFBD1`. Evidence:
+`C:\Users\Ubehage\AppData\Local\Temp\ube compiler rebuild 88b30588-00d5-4f3c-b649-ffdd273efda0\report.txt`.
 
-Final evidence directories under `C:\Users\Ubehage\AppData\Local\Temp`:
+## 22. The same test programs through all three compilers (2026-11-13)
+
+Done: one set of test programs passed through the bootstrap, the first
+self-build and the second self-build.
+
+The set had six families: returns, ordered modules, initializer and source
+error flow, dynamic arrays, file ownership and bytes, and records with aliases
+and checked failures. A values family was added later (see below). Checked:
+
+- Both O0 and O2 native results must return 42. Changing the return fixture
+  must change the IR and return 43.
+- Exact success markers; located diagnostics for malformed source; missing
+  inputs and assets; keeping of inputs and hard links.
+- Backends that are missing, exit nonzero, write no output, or really time out
+  after 30 seconds; no private stage left behind; recovery with the real
+  backend.
+- Records copy independently. Element aliases keep the original storage
+  through a resize. Overflow and bounds failures keep the assignment
+  destination and recover through handlers.
+
+Commands:
+
+```powershell
+rtk proxy powershell -NoProfile -File bootstrap/tests/self-hosting/check.ps1 -CompilerExe "C:\Users\Ubehage\AppData\Local\Temp\ube compiler self build one\UBE.exe" -BootstrapExe "C:\Users\Ubehage\AppData\Local\Temp\ube llvm writing e261ff6b-d0f4-42c6-a1cd-dc387eeb1d17\build\UBE-Bootstrap.exe"
+rtk proxy powershell -NoProfile -File bootstrap/tests/self-hosting/check.ps1 -CompilerExe "C:\Users\Ubehage\AppData\Local\Temp\ube compiler self build two\UBE.exe" -BootstrapExe "C:\Users\Ubehage\AppData\Local\Temp\ube llvm writing e261ff6b-d0f4-42c6-a1cd-dc387eeb1d17\build\UBE-Bootstrap.exe" -CompilerOnly
+```
+
+The values family was added after the full runs. It was run separately, by
+repeating each command with `-ValuesOnly`, and is now part of the default full
+set.
 
 | Invocation | Assertions | Evidence |
 | --- | ---: | --- |
@@ -201,1102 +870,69 @@ Final evidence directories under `C:\Users\Ubehage\AppData\Local\Temp`:
 | Added values family, bootstrap and the first self-build | 75 | `ube compiler conformance f3076943-78a8-44af-8f9b-74597a8ed53e` |
 | Added values family, second self-build | 39 | `ube compiler conformance f6844a13-b541-424e-844c-7b81c1b06291` |
 
-These 1,060 assertions include harness checks. The values family was added
-after the full CLI runs and qualified separately without repeating their
-timeout waits; it is now part of the default full corpus. Exact commands:
-
-```powershell
-rtk proxy powershell -NoProfile -File bootstrap/tests/self-hosting/check.ps1 -CompilerExe "C:\Users\Ubehage\AppData\Local\Temp\ube compiler self build one\UBE.exe" -BootstrapExe "C:\Users\Ubehage\AppData\Local\Temp\ube llvm writing e261ff6b-d0f4-42c6-a1cd-dc387eeb1d17\build\UBE-Bootstrap.exe"
-rtk proxy powershell -NoProfile -File bootstrap/tests/self-hosting/check.ps1 -CompilerExe "C:\Users\Ubehage\AppData\Local\Temp\ube compiler self build two\UBE.exe" -BootstrapExe "C:\Users\Ubehage\AppData\Local\Temp\ube llvm writing e261ff6b-d0f4-42c6-a1cd-dc387eeb1d17\build\UBE-Bootstrap.exe" -CompilerOnly
-```
-
-Repeat each command with `-ValuesOnly` for the two recorded focused runs.
-The tested executable SHA256 values are
+These 1,060 assertions include harness checks. The tested executable SHA256
+values are
 `314A2F14BCE8ADB9EE67F6590C684D76AF2ADAD1EB0C1398D78C52DC7429F134`
 and `1F2FB318A24677DA4E504003EC7311C26481CEB4DFACBFF74F001087C6023F3D`.
 
-The final broad native-lowering gate passed all O0/O2 behavior, real compiler
-and library lowering, LLVM object compilation and reviewed import checks:
-`ube native lowering e8fe024b-d7cd-4f7f-b166-db031b23cfa2`. Generated process
-fixture path setters were split into bounded helpers after their large literal
-setters exceeded the existing O0 stack-frame policy; all supplied bytes and
-process assertions remain unchanged. The companion allocation gate passed
-160 fault cases and two 64-allocation baselines at O0/O2:
-`ube lowering failures 4b45d766-298f-47da-a4d7-550ec1bb448a`. Its type extraction
-now uses the shared resource-owner name introduced by the runtime integration.
+## 23. Checks of the public manual
 
-### Completed: UBE-written native lowering
+Pages of the manual in `../docs/` were changed together with entries 12 to 15.
 
-NativeLowering now privately revalidates the ordered project and emits the full
-admitted bootstrap profile: checked scalar values, calls and ByRef modes,
-invocation-local error flow, records/arrays/pins, primitive wrappers, module
-initialization, contexts and executable entry. Output streams to a caller-owned
-private stage under the existing byte/line/work limits. The caller closes or
-discards that stage and uses guarded backend publication; the emitter never
-publishes a destination. Contracts: ../bootstrap/UBE-LOWERING.md.
-
-The final whole-program gate reads original source files at native runtime.
-At both O0/O2 it passes 18 existing source checks, an independently checked
-256-byte file roundtrip, exact changed-input exit 101, executable exit 42,
-initializer dependencies and failures, depth-256 refusal/recovery, identical IR
-and exact source coordinates. Actual compiler/library bodies are lowered by UBE
-and compiled by LLVM at both levels; objects contain only the ten reviewed
-Windows imports, with no hidden CRT or stack-probe helper dependencies.
-
-The companion gate passes 160 fault cases and two baselines: all 64 observed
-allocation sites plus failed retries, five malformed-input/asset cases, two I/O
-failures and nine depth settings at each optimization level. Successful LLVM
-compiles; every recovered emission matches its baseline hash. Diagnostics are
-fresh and all native owners are released. Scope and exact assertions are in
-../bootstrap/tests/native-lowering/README.md.
-
-Final commands (2026-11-13):
-
-```powershell
-rtk proxy powershell -NoProfile -File bootstrap/tests/native-lowering/check.ps1 -BootstrapExe "C:\Users\Ubehage\AppData\Local\Temp\ube emission scopes 6d5a8c9e-4fb3-4bfd-9f36-88882244ddca\build\UBE-Bootstrap.exe"
-rtk proxy powershell -NoProfile -File bootstrap/tests/native-lowering/allocation-check.ps1 -BootstrapExe "C:\Users\Ubehage\AppData\Local\Temp\ube emission scopes 6d5a8c9e-4fb3-4bfd-9f36-88882244ddca\build\UBE-Bootstrap.exe"
-rtk proxy powershell -NoProfile -File bootstrap/tools/runtime-text.ps1
-rtk proxy powershell -NoProfile -File bootstrap/tools/llvm-templates.ps1
-```
-
-Evidence directories under C:\Users\Ubehage\AppData\Local\Temp:
-- Main gate: `ube native lowering 2f0ff2cf-a03a-4576-83af-0bdf3d39cc10`.
-- Fault gate: `ube lowering failures 2adbba20-0fae-4f23-b5c6-4c5cb1e7ae0b`.
-- Final 114-template exact-output/generator gate:
-  `ube llvm format 16636bb2-302f-4762-9553-d7cb74fb52a3`.
-
-Two measured implementation fixes were necessary. The VB6 host repeatedly
-scanned all symbols/nodes for each procedure; per-scope indexes remove those
-scans without increasing its ten-million-step budget. The 400-procedure
-regression passes O0/O2, deterministic output and exact negative controls,
-with unchanged IR for three complex corpora. The UBE emitter initially carried
-constant operands and direct frame addresses across calls, causing a 10,680-byte
-O0 frame in the unchanged integration bridge. Scheduling pure constants after
-module ensure and stable scalar frame addresses after RHS evaluation removes
-that regression. Dynamic arguments, indexed/global lvalues and pins retain
-their original evaluation order. No test shim or reduced fixture was used.
-
-Focused byte-text, LLVM writer/format, planning, scalar, context and intrinsic
-gates also passed; their test READMEs retain the exact scope and commands.
-The indexed host passed these existing regressions:
-
-| Gate | Result | Evidence directory |
-|---|---:|---|
-| integer-types | 46 groups | `ube integer types 205c50f9-ac87-49a0-8bdb-30c8e92d1fd9` |
-| aggregate-storage | 35 groups | `ube aggregate storage a179a448-b6a4-44cf-8a20-a7d144e54c11` |
-| dynamic-storage | 41 groups | `ube dynamic storage 669a3029-2461-4c0c-9ab8-c18c2c5ac6f6` |
-| native-compilation | 26 groups | `ube native compilation 4ffb63f9-4dbd-4425-9054-7b9abf2ec607` |
-| file-io | 56 groups | `ube file io d5b4e1ab-3b11-4579-9aee-05ef9bb1b62b` |
-| counted-buffers | 25 groups | `ube counted buffers b5027ffc-775c-40fe-8a9c-2b7316426f49` |
-
-The first native-compilation regression attempt could not execute its copied
-LLVM helper under the sandbox. The unchanged gate passed outside the sandbox,
-including the expected missing-Clang and failed-publication cases.
-
-### Previous handoff: a runnable self-hosting compiler (completed above)
-
-Connect the existing UBE frontend and native lowering through the project/command
-driver and guarded native backend required by the next roadmap item. Preserve
-ordered multi-module loading, source diagnostics, private staging and prior
-outputs on failure. Measure missing source/library dependencies before extending
-the same VB6 host. Then rebuild through the UBE-generated compiler, compare
-deterministic artifacts and run the same conformance corpus.
-
-Generating compiler objects is not yet a self-build. Concurrent execution and
-full source-level debugging also remain separate acceptance gates. The final
-compiler's state remains caller-owned; sequential tests do not prove concurrency.
-
-### Previous handoff: intrinsic authority and finite aggregate layout completed
-
-PrimitiveRoles now validates all eleven admitted intrinsic signatures, metadata
-targets, empty bodies and nominal array-copy identity, publishing role IDs only
-at procedure declaration nodes. Ordinary names confer no primitive authority.
-AggregateLayout separately computes finite record widths/field offsets and
-fixed, dynamic and borrowed array sizes from revalidated declaration/expression
-facts. It rejects cycles, excessive storage and malformed shape metadata.
-`../bootstrap/SEMANTIC-STORAGE.md` defines APIs, result mapping and diagnostics.
-
-Both passes use private scratch state and caller-owned atomic outputs. No new
-host operation or UBECore primitive was needed. The sequential host remains
-unchanged from the IDE-safe fix; final-compiler concurrent execution is still
-an independent acceptance requirement.
-
-Next implement native lowering from the checked UBE facts under
-`../bootstrap/LOWERING.md` and the existing integer, aggregate, dynamic-storage
-and error contracts. Resolve calls by declaration identity and validated role,
-then plan frame/control/borrow slots and temporaries before emission. Logical
-storage facts are not final frame offsets, a foreign ABI or proof of complete
-program executability. Qualify generated programs and failure/ownership paths;
-do not claim self-hosting from frontend acceptance. Measure additional source
-dependencies before extending the same bootstrap.
-
-Final semantic acceptance and allocation/depth qualification passed.
-Commands use `rtk proxy powershell -NoProfile -File
-bootstrap/tests/<script> -BootstrapExe <binary>` with the unchanged VB6 6.00.9782
-host and Clang 23.1.3. The binary is
-`C:\Users\Ubehage\AppData\Local\Temp\ube project loading dbd30a59-26f6-43b5-a9d9-e3b4c6143261\build\UBE-Bootstrap.exe`.
-Evidence directories are under `C:\Users\Ubehage\AppData\Local\Temp`.
-
-| Script | Passed | Evidence directory |
-|---|---:|---|
-| semantic-storage/check.ps1 | 50 cases, 16,263 assertions at each O0/O2 | `ube semantic storage 1a6965b9-bb6a-493b-a180-d8639b38bfc9` |
-| semantic-storage/allocation-check.ps1 -Pass Primitive | 38 allocation/depth checks plus two baseline measurements | `ube semantic allocation ba1b2e59-ee73-4bf9-914b-51bc4b325ddb` |
-| semantic-storage/allocation-check.ps1 -Pass Layout | 72 allocation/depth checks plus two baseline measurements | `ube semantic allocation 64234d5b-3b19-49d7-a836-1df9c3836f00` |
-| expression-binding/check.ps1 | 60 cases, 22,697 assertions at each O0/O2 | `ube expression binding 540bc176-999b-4a1d-9371-b9b3b6295a32` |
-| declaration-binding/check.ps1 | 31 cases, 19,239 assertions at each O0/O2 | `ube declaration binding a4b72661-24fc-46ee-9870-bdd150385251` |
-| module-parsing/check.ps1 | 27 cases, 6,394 assertions at each O0/O2 | `ube module parsing fe191433-bff1-475e-9d9b-9b036037622a` |
-| source-scanning/check.ps1 | 86 groups | `ube source scanning d5824b74-6c33-4f56-aff4-b1e9847a5380` |
-
-The main gate includes all actual compiler/library sources, precise second-module
-diagnostics, two-module storage totals, exact 128-cell/64-visit/65,536-cell limits,
-malformed primitive placement and complete-but-invalid array shape subtrees.
-Its changed-role negative control fails exact assertion 432. Production-only
-assembly passes the hidden-stack-helper checks at both optimization levels.
-Final main-gate source snapshots match the working sources. All regression
-negative controls pass. A declaration gate run exceeded its unchanged 30-second
-Clang compilation deadline during concurrent test load; rerunning the unchanged
-gate passed as recorded above. No acceptance assertion was relaxed.
-
-Fault injection covers all 10 observed primitive-pass allocation sites and all
-27 layout-pass sites at both optimization levels. Each injected allocation and
-its retry fail, older output fields survive, public count becomes zero, the
-subsequent successful attempt preserves sticky Err, and final disposal leaves
-zero live blocks. Depth probes at 0, 192, 224, 240, 248, 252, 254, 255 and 256
-require normal success at the low boundaries and controlled refusal at the
-high boundaries. Final source comparisons ignore only line-ending/trailing
-blank-line normalization; no tested production logic changed afterward.
-
-### Previous handoff: UBE expression and constant binding completed
-
-ExpressionBinder checks references, calls, assignments, result/argument
-conversions, ByRef storage, labels and conditions over retained multi-module
-syntax. ConstantValues evaluates exact checked integer/Boolean constants,
-including signed 64-bit extrema and intermediate-width overflow. The binder
-reuses DeclarationBinder's name index and SyntaxTokens decoding. Its 15-field
-per-node result publishes atomically; inputs, scratch state and outputs are
-caller-owned. No VB6 host feature or UBECore primitive was added.
-The API, admission limits and diagnostic codes are defined in
-`../bootstrap/EXPRESSION-BINDING.md`.
-
-Semantic depth is bounded at 64 and name-lookup work at 4,000,000. Required
-cross-module constant dependencies remain explicitly unsupported; ordinary
-reads of checked constants in later modules work. Recursive nominal equality
-is a Boolean type fact, not a runtime-layout claim. Intrinsic declarations
-receive no trusted primitive authority here. Their presence, or whole-array
-replacement, conservatively invalidates reference bounds proofs.
-
-Next implement reviewed intrinsic-role validation and finite aggregate layout
-in UBE as distinct checks before lowering. Measure concrete source dependencies
-before extending the existing bootstrap. Complete semantic analysis, native
-generation from these new facts, self-hosting and actual concurrent execution
-remain ahead.
-
-Verification used the unchanged VB6 6.00.9782 host and Clang 23.1.3. Run
-`rtk proxy powershell -NoProfile -File bootstrap/tests/<script> -BootstrapExe <binary>`
-with `C:\Users\Ubehage\AppData\Local\Temp\ube project loading 4512f340-a4e4-4aaf-98c4-de2e5192b324\build\UBE-Bootstrap.exe`.
-All evidence directories below are under `C:\Users\Ubehage\AppData\Local\Temp`.
-
-| Script | Passed | Evidence directory |
-|---|---:|---|
-| expression-binding/check.ps1 | 60 cases, 22,697 assertions at each O0/O2 | `ube expression binding 47b8d878-83be-4ba2-b731-6c066df3c009` |
-| expression-binding/allocation-check.ps1 | 48 fault/depth checks, two baseline measurements | `ube expression allocation daa221f0-e029-4454-af07-082d01fe9b90` |
-| constant-values/check.ps1 | 97 vectors at each O0/O2 | `ube constant values 191526cb-bf92-4d30-a25f-20b96e0a8559` |
-| declaration-binding/check.ps1 | 31 cases, 19,239 assertions at each O0/O2 | `ube declaration binding 8c481b11-1811-4a69-b8a4-40adb43b526d` |
-| module-parsing/check.ps1 | 27 cases, 6,394 assertions at each O0/O2 | `ube module parsing 1b20d411-4ea0-4fd3-8bb4-7ae824a88dba` |
-| source-scanning/check.ps1 | 86 groups | `ube source scanning 78d71e8a-fae9-4fb6-b5b0-2b528bb483d7` |
-
-The expression gate includes actual compiler/library bodies, invalid programs,
-independent projects, malformed pools and exact changed-input rejection at
-assertion 759. Production-only O0/O2 assembly checks exclude hidden reliance
-on the large test driver's stack helper. Fault injection covers all 15 observed
-allocation sites, preserves all older result fields, retries successfully and
-returns live allocations to zero after disposal. Depth probes cover 0 through
-256 at selected boundaries. The constant and regression gates also pass their
-changed-input negative controls. These tests qualify frontend facts and failure
-handling; they do not execute user programs from the new bound representation.
-
-### Previous handoff: UBE declaration binding completed
-
-ProjectSyntax now retains ordered modules in caller-owned flat source/token/node
-pools; DeclarationBinder collects scoped declaration identities and resolves
-declared scalar/nominal types, signatures and executable entry identity.
-Forward, self- and mutually referencing Types resolve as nominal graph edges.
-This establishes declaration facts, not recursive runtime layout or complete
-program validity. No new VB6 host feature or UBECore primitive was required.
-Contracts and APIs are in `../bootstrap/DECLARATION-BINDING.md`.
-
-The earlier parser corpus measured 1,203 host-bound symbols and 18,008 nodes.
-The new component keeps the existing 16,384-symbol boundary, qualified at its
-exact limit. Project pools allow 128 modules, 1 MiB total bytes, 262,144 tokens
-and 65,536 nodes under the existing 64 MiB heap quota. These independent bounds
-do not promise simultaneous maximum allocation. No mutable global compiler
-state was introduced; actual concurrent execution remains a separate gate.
-
-Next implement expression/reference binding and checked constant evaluation
-over the retained declarations. Measure any additional source dependencies
-before extending this same bootstrap. Primitive authority, aggregate layout and
-lowering remain distinct responsibilities. The current pass deliberately
-accepts an unresolved call in a body because body expression validation belongs
-to the next pass; do not represent declaration success as full ANALYZE OK.
-
-The final production sources pass the following native gates using the unchanged
-VB6 6.00.9782 executable and Clang 23.1.3:
-`C:\Users\Ubehage\AppData\Local\Temp\ube project loading 4512f340-a4e4-4aaf-98c4-de2e5192b324\build\UBE-Bootstrap.exe`.
-Run each with `rtk proxy powershell -NoProfile -File
-bootstrap/tests/<script> -BootstrapExe <binary>`.
-Evidence directories below are under `C:\Users\Ubehage\AppData\Local\Temp`.
-
-| Script | Passed | Evidence directory |
-|---|---:|---|
-| declaration-binding/check.ps1 | 31 cases, 19,239 assertions at each O0/O2 | `ube declaration binding e7baceb5-9831-46c6-b6c3-550199867ce4` |
-| declaration-binding/allocation-check.ps1 | 34 allocation/depth checks | `ube binder allocation fc834448-1d00-4331-b0e9-84647d98ab22` |
-| declaration-binding/append-check.ps1 | 56 allocation/depth/corruption checks | `ube project append c3b617ff-dc8b-45c7-9541-528cc7ffc2f5` |
-| declaration-binding/handler-scope-check.ps1 | O0/O2 success and exact negative control | `ube handler scopes fc10a9cf-046d-4eca-81e4-fdc45c6ff82f` |
-| module-parsing/token-check.ps1 | 4 native runs, 929 tokens, 34 comparisons | `ube syntax tokens 43b0917a-e2fe-4a95-83f8-e0fb1c8690ff` |
-| module-parsing/check.ps1 | 27 cases, 6,394 assertions at each O0/O2 | `ube module parsing 5c2eb740-b7e1-4f83-b1f0-d62a773ef05a` |
-| source-scanning/check.ps1 | 86 groups | `ube source scanning 254f8b82-dec8-4cec-a24b-9369064e3a67` |
-
-The main gate checks real compiler/library declarations, identity/scopes,
-visibility, parameter/field ordering, entry selection, nominal recursive graphs,
-original second-module diagnostic coordinates, repeatability and isolation.
-It accepts exactly 16,384 symbols and rejects 16,386 with the symbol-limit
-diagnostic. Invalid spans/windows/package names and parent/sibling cycles fail
-without replacing older results. Changing Friend to Public fails exact assertion
-814. Production-only assembly at both optimization levels has no dependency on
-the test driver's stack-page helper.
-
-The binding fault gate fails all eight allocation sites (including retries),
-preserves all 16 old symbol fields, resets public count/entry and then retries
-successfully. Native depth refusal is tested through depth 256. The append gate
-fails all nine scanner/parser/arena allocation sites, tests depth refusal and ten
-metadata corruptions, and injects failure after writing new byte/token tails:
-every committed prefix/count remains unchanged. All disposal checks require
-zero remaining live allocations. The four-million lookup-work guard remains
-defensive; its exact threshold is not separately qualified.
-
-The owner's handler-scope observation is now explicit in the normative/error/
-lowering contracts and manual: each invocation, including recursion, owns
-default-initialized handler state. A callee does not inherit or modify the
-caller's handler; returning needs no On Error GoTo 0. Err remains separate.
-The focused native gate proves caller/callee reset isolation, active recursive
-handlers, default recursive entry, return without reset and shared sticky Err;
-changing volatile recursion depth fails exact assertion 23. No runtime change
-was needed.
-
-Documentation static validation:
+Newest run of the static check:
 `rtk proxy powershell -NoProfile -File docs/assets/tools/validate-docs.ps1`
-passed 274 pages. Local Firefox file renders of the two changed handler pages
-passed the readable-prose/no-overlap/local-CSS/Copy-control checklist.
-Screenshots: `ube handler docs 2aff2cc6-adb0-4966-8ed6-5b697490a55c/errors.png`
-and `on.png`. Literal link clicks, clipboard and accessibility were not tested.
-
-After local completion, the owner requested committing and pushing this increment
-to GitHub main, including the owner's README edits.
-
-### Previous handoff: UBE module parsing and source storage completed
-
-The UBE-written scanner, token helpers and parser now construct caller-owned
-syntax trees for the admitted bootstrap module profile, including their own
-source. This is parsing, not self-hosted compilation. Binding, semantic layout
-and code generation still use the VB6 bootstrap. Recursive Type references are
-covered as syntax only; their runtime layout remains pending.
-
-Source and array capacity is now 1,048,576 bytes/elements, with 65,536 tokens and
-nodes, syntax depth 48, and bounded 65,536-byte file transfers. The 64 MiB live
-heap, 4,096 live allocations, 256 runtime frames and 4,096-byte path bound remain.
-Candidate trees publish only on success; failures preserve previous node storage
-and reset public count/root. See `../bootstrap/MODULE-PARSING.md`.
-
-Next measure project/module ownership and symbol-storage requirements for
-UBE-written name resolution and type checking. Preserve ordered multi-module
-input and caller-owned state; extend the existing bootstrap only for concrete
-requirements. Managed String storage, general Unicode identifiers, preprocessing,
-assembly payloads, recursive runtime layout and self-hosting remain pending.
-
-Final acceptance binary (VB6 6.00.9782; native tests use Clang 23.1.3):
-`C:\Users\Ubehage\AppData\Local\Temp\ube project loading 4512f340-a4e4-4aaf-98c4-de2e5192b324\build\UBE-Bootstrap.exe`.
-Commands use `rtk proxy powershell -NoProfile -File
-bootstrap/tests/<gate>/check.ps1 -BootstrapExe <binary>`, except project-loading
-builds the binary without that argument. Evidence directories below are under
-`C:\Users\Ubehage\AppData\Local\Temp`.
-
-| Gate | Passed | Evidence directory |
-|---|---:|---|
-| Project loading | 54 | `ube project loading 4512f340-a4e4-4aaf-98c4-de2e5192b324` |
-| Module parsing | 27 cases, 6,394 assertions at each O0/O2 | `ube module parsing f152048d-87a9-4e2b-b79d-baa2ee3b88eb` |
-| Source storage | 16 | `ube source storage 2d484b1d-fb3e-41ca-9eb0-e6c0cb074333` |
-| Source parsing | 37 | `ube source parsing 0272c5bc-4187-4662-8099-5e6abfb55ad2` |
-| Source semantics | 76 | `ube source semantics f1a0f639-e030-437e-aea5-3967096a7494` |
-| Native compilation | 26 | `ube native compilation 10609a69-eeaa-4eec-8a92-80f94f04105c` |
-| Integer types | 46 | `ube integer types b79ba4b0-0c7f-4c52-9ef5-d595f2eca8d7` |
-| Aggregate storage | 35 | `ube aggregate storage a37cee3b-10e2-45a0-96ae-309a3e890720` |
-| Counted buffers | 25 | `ube counted buffers e076dccb-c235-4b25-b369-24673cfc96d4` |
-| Dynamic storage | 41 | `ube dynamic storage 2657f309-ee5c-44d4-8293-9b2d4b0cff99` |
-| File I/O | 56 | `ube file io e38e48f3-b7a3-4e56-9e53-21401f5c5561` |
-| Source scanning | 86 | `ube source scanning 43e03795-4ad7-4c6f-8fa3-d7090b5fdf3b` |
-
-Companion scripts use the same command and binary, replacing `check.ps1`:
-
-| Script | Passed | Evidence directory |
-|---|---:|---|
-| module-parsing/token-check.ps1 | 4 native groups, 929 tokens | `ube syntax tokens b1c6fa71-17d1-4473-abd6-60764bbc9829` |
-| module-parsing/allocation-check.ps1 | 26 | `ube parser allocation 254cc188-7518-4d37-8687-ceeed368d2a9` |
-| source-scanning/allocation-check.ps1 | 42 | `ube scanner allocation 2ec3087c-0826-42ed-a245-808f45b0fab5` |
-| source-scanning/syntax-check.ps1 | 13 | `ube scanning syntax 2e85da1b-be12-4779-bebf-f67c6f059421` |
-| source-scanning/utf8-check.ps1 | 37 assertions at O0/O2 and negative control | `ube utf8 widths 9f3c232b-18e0-4935-9729-f1701bb8ef5f` |
-
-Parser assertions cover tree links/reachability, source spans, independent trees,
-precedence, declarations, calls, control flow, malformed tokens and bounded
-nesting. The changed-source negative control fails the exact expected assertion.
-Allocation tests inject failure at all three growth allocations and publication,
-then verify preserved storage, released temporaries and successful retry. Depth
-tests terminate under deadlines with complete or preserved output. Separate
-production-only O0/O2 assembly checks exclude a hidden stack-probe dependency.
-Source-storage tests cover real large files, transfer boundaries and quota
-rejection; previous storage, alias, error-handler and file gates still pass.
-
-Documentation: `rtk proxy powershell -NoProfile -File
-docs/assets/tools/validate-docs.ps1` passed 274 pages. Local headless Firefox
-rendering checked changed file-limit prose/table readability, intact layout and
-loaded CSS/Copy controls; the Intrinsic link destination resolves. Screenshot:
-`ube parser docs 91da26cf-5b8d-40e6-b9f2-0cdd4426a0be/files.png`.
-Literal clicks, clipboard operation and accessibility were not tested.
-
-### Previous handoff: source-scanning dependency completed
-
-The owner requested completing the next dependency and pushing the result to
-GitHub. Scope is `../bootstrap/SOURCE-SCANNING.md`: Do loops, subtraction,
-Or/Not, and actual UBE scanning of retained UTF-8 bytes. The owner approved
-skipping the complete If/Do construct when its condition fails; existing label
-and active-handler behavior applies. Resume syntax remains deferred.
-
-The actual UBE scanner and portable UTF-8 helper pass their native acceptance
-gates. `bootstrap/tests/source-scanning/check.ps1 -BootstrapExe <binary>` passed
-82 groups: real file reads, all seven token fields, byte/UTF-16 positions, BOM,
-continuations, exact malformed-input diagnostics and 4,096-byte/token bounds.
-It scans the checked-in Arithmetic example and rejects an actual on-disk token
-kind change. The control-flow source returns exactly zero at O0/O2 and exactly
-22 for the changed runtime input. Evidence:
-`C:\Users\Ubehage\AppData\Local\Temp\ube source scanning 438c8180-d538-422c-8f15-28e6c0bc3616`.
-
-Next measure syntax-tree construction and source-storage requirements for the
-UBE-written parser, including support for real compiler modules beyond the
-current 4,096-byte input bound. Managed String storage, general Unicode
-identifiers, preprocessing, assembly payloads and self-hosting remain pending.
-The scanner uses caller-owned state without mutable global source/token state;
-actual concurrent compilation still requires the separate acceptance gate.
-
-Current acceptance binary (VB6 6.00.9782):
-`C:\Users\Ubehage\AppData\Local\Temp\ube project loading f9237060-f7de-4aee-a644-89756badbc2b\build\UBE-Bootstrap.exe`.
-The source-scanning extension adds no further host changes after this build.
-Existing gates ran with `rtk proxy powershell -NoProfile -File
-bootstrap/tests/<gate>/check.ps1 -BootstrapExe <binary>`; project-loading built
-the binary without that argument. Evidence directories are under
-`C:\Users\Ubehage\AppData\Local\Temp`:
-
-| Gate | Passed | Evidence directory |
-|---|---:|---|
-| Project loading | 54 | `ube project loading f9237060-f7de-4aee-a644-89756badbc2b` |
-| Source parsing | 37 | `ube source parsing 70439a03-c801-4cb1-be10-13b69befc827` |
-| Source semantics | 76 | `ube source semantics 0fa0da46-d5fd-43ec-a44f-665c16e74228` |
-| Native compilation | 26 | `ube native compilation 8487ed45-dac3-4ea4-ab67-9e33702d5014` |
-| Integer types | 46 | `ube integer types 04ffd3c7-32d3-4b0a-ae1c-9ece3db27784` |
-| Aggregate storage | 35 | `ube aggregate storage 111e2ed9-af51-4bd0-9cf7-973baf2aeade` |
-| Counted buffers | 25 | `ube counted buffers 1194374a-2e79-4167-a2f8-c084996f07d6` |
-| Dynamic storage | 41 | `ube dynamic storage 2c026fb2-e28d-45d3-85e7-8a4448ce93c4` |
-| File I/O | 56 | `ube file io 510acca6-ffa1-4595-af3a-749d7b77939a` |
-
-`bootstrap/tests/source-scanning/syntax-check.ps1 -BootstrapExe <binary>` passed
-13 focused parser/binder cases, including exact constant values and located
-negative diagnostics. Evidence: `ube scanning syntax
-749b73db-1e82-4bb2-ba46-c9e68232e847`. The obsolete native rejection of potentially
-failing If was replaced by exact successful/failed-condition execution at O0/O2;
-other rejection and output-preservation assertions remain intact.
-
-`bootstrap/tests/source-scanning/utf8-check.ps1 -BootstrapExe <binary>` passed
-37 ordinary UBE source assertions at O0 and O2, plus a negative volatile-input
-control rejected at exact case 1. This checks strict scalar encodings, widths,
-overlong/surrogate/out-of-range/truncated sequences, invalid offsets and array
-bounds, zeroed failure widths and preserved Err on success. Evidence:
-`ube utf8 widths f7455e6a-0e4e-471c-9c8a-aca894504e76`.
-
-`bootstrap/tests/source-scanning/allocation-check.ps1 -BootstrapExe <binary>`
-passed 42 checks at O0/O2. Four injected allocation stages each fail both
-allocation/retry attempts: initial token growth, expanded growth, final shrink
-and publication copy. Count remains zero, all seven prior sentinel token
-fields survive, Err is 7, and the successful retry preserves that sticky Err.
-Allocation observations assert two retained owners before disposal and zero
-live allocations afterward. Depths 249 through 256, with quoted and ordinary
-source, complete within the five-second deadline; positive and negative source
-lower bounds reject before publication. Evidence:
-`ube scanner allocation 0c47b7d3-e816-4da9-b988-cd4b42f49150`.
-The final run also requires one-based UTF-16/line/column coordinates whenever
-an entered scanner call publishes a failure diagnostic.
-
-Review found that default continuation could swallow a failed helper call and
-prevent cursor advancement near the call-depth limit. Scanner helpers now
-explicitly propagate fresh language failures to the public status/diagnostic
-boundary. The boundary writes its emergency diagnostic without another helper
-call, so reporting does not require an extra call-depth slot. The depth gate
-above covers that correction.
-
-Public-manual reconciliation updated Errors, Do, Loop and Resume. The command
-`rtk proxy powershell -NoProfile -File docs/assets/tools/validate-docs.ps1` passed
-274 HTML files. Headless Firefox rendered the four changed pages through file
-URLs using isolated temporary profiles. Inspection confirmed readable changed
-prose, intact headings/code blocks, local styles and Copy-button initialization;
-the new links resolve to the rendered Errors/Do pages. Evidence:
-`ube scanner docs 2668e63c-0386-422d-9e43-b103252c8c3f`. Click/clipboard and full
-accessibility behavior were not retested; no interactive code changed. Resume
-remains explicitly specified but unsupported by the bootstrap.
-
-### Completed dependency: counted file input/output
-
-The completed bootstrap dependency is documented in `../bootstrap/FILE-IO.md`.
-The surviving normative File.* signatures were compared with the two removed
-contracts at revision 1376e39f. No historical implementation or passing test
-claim has been restored. The owner approved both decisions: exclusive writable
-file creation through File.TryCreateNew, and bounded byte packing for the
-current i64-cell Byte representation. The final file-I/O gate passed 56 groups.
-
-Read/open/close and write/flush signatures fit the current intrinsic attribute
-mechanism without parser or binding-dump changes. Runtime alias checks must
-compare actual scalar output addresses before writing them. Current arrays
-admit at most 4,096 elements, so actual transfer spans are bounded by that
-capacity even though the historical role ceiling is 65,536 bytes. Ordinary
-UBECore TryReadAllBytes and TryWriteAllBytes implement progress, cleanup and
-publication policy. Process.TryArgument, text decoding, general file syntax
-and actual concurrent I/O remain outside this increment.
-
-Next measure practical source-scanning requirements, including the operators,
-loop forms and text handling needed by the UBE-written lexer and parser. Extend
-the same pipeline under the existing bootstrap-dependencies item; file I/O alone
-does not establish a self-hosting compiler.
-
-Final native acceptance: VB6 6.00.9782 built
-`C:\Users\Ubehage\AppData\Local\Temp\ube project loading 65843f86-7ee9-407b-8748-8d5ad6d40320\build\UBE-Bootstrap.exe`.
-The following existing gates passed against that same executable, using
-`rtk proxy powershell -NoProfile -File bootstrap/tests/<gate>/check.ps1
--BootstrapExe <executable>` (project-loading built it without that argument).
-Evidence directories below are under `C:\Users\Ubehage\AppData\Local\Temp`:
-
-| Gate | Passed | Evidence directory |
-|---|---:|---|
-| Project loading | 54 | `ube project loading 65843f86-7ee9-407b-8748-8d5ad6d40320` |
-| File I/O | 56 | `ube file io 71990967-6774-46fe-a1a5-56978319903d` |
-| Aggregate storage | 35 | `ube aggregate storage d923f23c-ee39-428d-b26d-9940510759c7` |
-| Counted buffers | 25 | `ube counted buffers ddf7661b-8357-4e37-984e-fffd7f44fbe0` |
-| Dynamic storage | 41 | `ube dynamic storage 05a3a221-463a-4bc5-b047-976e081334ea` |
-| Integer types | 46 | `ube integer types 27d74113-7e10-4957-9a34-6d5ab496ccb5` |
-| Native compilation | 23 | `ube native compilation f02956a8-c5c9-4817-84e2-9836d98e404a` |
-| Source semantics | 76 | `ube source semantics 4715a1f1-e0b3-4158-8044-56cb1bbdf9b0` |
-| Source parsing | 37 | `ube source parsing e2569044-c2be-4a08-af68-09550b6e38c3` |
-
-The exact new-gate command was:
-
-```powershell
-rtk proxy powershell -NoProfile -File bootstrap/tests/file-io/check.ps1 -BootstrapExe 'C:\Users\Ubehage\AppData\Local\Temp\ube project loading 65843f86-7ee9-407b-8748-8d5ad6d40320\build\UBE-Bootstrap.exe'
-```
-
-It checks actual UBE source at O0/O2, independent bytes on disk, empty/full
-4,096-byte files, partial progress, EOF/growth, zero-write rejection, read
-failure preservation, exclusive creation, sticky Err, exact signature binding,
-invalid output aliases and explicit cleanup before Raise. Fault injection
-observes real calls and allocations, including one-failure retry and primary
-Err 7 surviving cleanup Err 57 with a retained token. All native scenarios
-require balanced file owners and allocator blocks after successful disposal.
-The 64-owner registry limit, slot reuse, stale/foreign tokens and refusal to
-dispose live files are exercised. The unchanged generated program also passes
-the production --build/link/entry path; repeating creation preserves prior bytes.
-Changed runtime input must invalidate the oracle.
-
-Executed packing/unpacking stores are counted: the short-write case packs
-4,810 bytes while ultimately writing a 256-byte result, so no zero-copy cost
-claim is made. Each file owns a 12,296-byte scratch payload charged at 16,384
-bytes, and transfers allocate no new scratch. The process-wide token counter's
-exhaustion and actual concurrent I/O are explicitly untested; sequential gates
-do not qualify thread safety or full language memory/foreign interfaces.
-
-Documentation validation: `rtk proxy powershell -NoProfile -File
-docs/assets/tools/validate-docs.ps1` passed 274 HTML files. The browser-control
-service was unavailable, so installed Firefox 159.0.1 rendered the two changed
-pages directly from file URLs using isolated temporary profiles and
-`--headless --no-remote --screenshot --window-size 1440,4500`. Exit zero and
-screenshot existence were asserted. Visual inspection checked the qualification
-text, failure table, counted-file section and local styles; reciprocal relative
-link targets were asserted and both destination files rendered successfully.
-Evidence: `C:\Users\Ubehage\AppData\Local\Temp\ube file docs 6590a904-2a7b-485b-bdfc-1330128432ef`.
-Clipboard interaction and literal link clicking were not exercised; no shared
-interactive code changed. This scoped check does not qualify the entire manual.
-
-### Host error-handler correction — 2026-11-10
-
-BootstrapMain's Unexpected handler now resumes at a separate reporting label
-before enabling On Error Resume Next. This leaves VB6's active handler so a
-second error during diagnostic output is suppressed and the process exits 1.
-`rtk proxy powershell -NoProfile -File bootstrap/tests/host-error-recovery/check.ps1`
-passed four synthetic cases using the actual Main recovery tail: the old tail
-lets a reporting error escape to the test caller (exit 77), while the corrected
-tail exits 1 both with and without that second error. Evidence:
-`C:\Users\Ubehage\AppData\Local\Temp\ube host error recovery c0a7e73e-52f8-41f5-8e65-1d0c2da66e5c`.
-`rtk proxy powershell -NoProfile -File bootstrap/tests/project-loading/check.ps1`
-rebuilt the full bootstrap with VB6 6.00.9782 and passed all 54 loader/CLI cases;
-evidence directory: `ube project loading 55c35d11-b8d7-4af1-a9f3-a589115ae7cd`.
-
-### Current handoff: growing arrays and retained element aliases
-
-The owner approved keeping original element storage alive through a call when
-an array is resized or replaced. The completed storage increment admits dynamic rank-one
-scalar/finite-record arrays, Array.TryResize/TryCopy and independent array
-assignment with changed bounds. The scope is `../bootstrap/DYNAMIC-STORAGE.md`.
-The dynamic gate passed 41 groups, including allocation retry, owner/borrow
-release, prepared-address failure paths and the real charged-byte quota at
-O0/O2. ReDim/Erase syntax and managed fields remain later dependencies.
-Minor unspecified details follow VB6 only where
-consistent with the already defined UBE behavior and architecture.
-
-Next measure counted file input/output and practical source-scanning needs
-under the existing bootstrap-dependencies roadmap item. Growing bytes and
-token records are demonstrated; managed text, broader aggregate ownership,
-loops, library packaging and the UBE-written compiler remain unfinished.
-
-#### Dynamic-storage verification — 2026-11-10
-
-VB6 6.00.9782 built the final executable using the dynamic-storage runner.
-Clang 23.1.3 compiled generated native programs at O0/O2. All commands below
-used the same final executable; the native backend gate requires execution
-outside the sandbox because its isolated copied LLVM import tool is otherwise
-denied access. No VB6 administrator-mode change was needed by this increment.
-
-```powershell
-rtk proxy powershell -NoProfile -File bootstrap/tests/dynamic-storage/check.ps1
-$verifiedBootstrap = 'C:\Users\Ubehage\AppData\Local\Temp\ube dynamic storage cd871c2d-4cb0-40d5-aa6e-22bed7b6fd84\build\UBE-Bootstrap.exe'
-rtk proxy powershell -NoProfile -File bootstrap/tests/dynamic-storage/check.ps1 -BootstrapExe $verifiedBootstrap
-rtk proxy powershell -NoProfile -File bootstrap/tests/aggregate-storage/check.ps1 -BootstrapExe $verifiedBootstrap
-rtk proxy powershell -NoProfile -File bootstrap/tests/counted-buffers/check.ps1 -BootstrapExe $verifiedBootstrap
-rtk proxy powershell -NoProfile -File bootstrap/tests/integer-types/check.ps1 -BootstrapExe $verifiedBootstrap
-rtk proxy powershell -NoProfile -File bootstrap/tests/native-compilation/check.ps1 -BootstrapExe $verifiedBootstrap
-rtk proxy powershell -NoProfile -File bootstrap/tests/source-semantics/check.ps1 -BootstrapExe $verifiedBootstrap
-rtk proxy powershell -NoProfile -File bootstrap/tests/source-parsing/check.ps1 -BootstrapExe $verifiedBootstrap
-rtk proxy powershell -NoProfile -File bootstrap/tests/project-loading/check.ps1 -BootstrapExe $verifiedBootstrap
-```
-
-Evidence directories below are under `C:\Users\Ubehage\AppData\Local\Temp`:
-
-| Gate | Passed | Evidence directory |
-|---|---:|---|
-| Dynamic storage | 41 | `ube dynamic storage db0f711b-c22d-409d-b303-06d8ccb9e958` |
-| Aggregate storage | 35 | `ube aggregate storage 686642c7-c424-4926-9682-2978ece9fc13` |
-| Counted buffers | 25 | `ube counted buffers 59a1e48a-6074-40ea-ab76-698c585fb38f` |
-| Integer types | 46 | `ube integer types b8851084-de8b-4969-a219-90eff3f73f03` |
-| Native compilation | 23 | `ube native compilation cd9df334-498c-43c6-8110-a9cf1938293f` |
-| Source semantics | 76 | `ube source semantics 0b1ffc68-cc0e-43a2-9b29-9723421966d0` |
-| Source parsing | 37 | `ube source parsing d337e006-5635-4a6d-8a48-af94213b3eaf` |
-| Project loading | 54 | `ube project loading 34b67cbc-600a-43cb-a675-7d396cc98a40` |
-
-The aggregate count changed from 38 to 35 because three rejection cases are
-now admitted: dynamic declarations, different-bound copies and unknown-bound
-copies. Positive coverage lives in the dynamic gate. Its fixtures cover actual
-UTF-8 bytes and token records, index-intersection preservation, neutralization,
-independent copies, prepared aliases across later arguments/callee/RHS changes,
-abandonment, local cleanup and zero live allocations after disposal. Target
-fault injection checks retry and failed-release recovery without production
-test flags. The 64 MiB quota includes allocation headers and page rounding;
-the 4,096-live-block quota is implemented but not exhausted by this suite.
-
-The first aggregate run exposed accumulated per-expression borrow slots;
-statement-lifetime slot reuse fixed the frame regression. The backend deadline
-probe now checks elapsed time and the precise timeout diagnostic, preventing
-an earlier import-tool failure from falsely passing that assertion.
-
-### Previous dependency: counted buffer operations and UBECore source
-
-The completed dependency increment adds exact Intrinsic declaration binding for
-Array.Length and Memory.CopyBytes, and ordinary UBECore AppendBytes source.
-The boundary is `../bootstrap/COUNTED-BUFFERS.md`; its acceptance gate is
-`../bootstrap/tests/counted-buffers/check.ps1`. The operations use existing
-fixed arrays without allocation and preserve the specified distinction between
-usable primitive False and a failed statement. The subsequent dynamic increment
-implements the ownership and alias decision recorded above.
-
-The resize/alias boundary is now owner-approved as described above. Counted
-file I/O and text remain further dependencies after growing buffers.
-
-### Previous dependency: bounded source buffers and finite records
-
-The latest dependency increment adds finite scalar-field Type records and fixed
-rank-one arrays, including arrays of records, checked field/index access,
-ByRef borrowing and independent record/same-known-bounds array copies.
-`../bootstrap/AGGREGATES.md` defines the admission boundary. The source fixture
-retains and traverses bytes and token/tree records, with failure and copy
-assertions at O0/O2. Dynamic resizing, managed text, array fields and aggregate
-value-call/result paths remain explicit later dependencies. This work extends
-the existing pipeline and does not implement new loop-header semantics.
-
-The completed incremental bootstrap dependency is Byte, Integer and LongLong
-storage, parameters and results, including checked conversions and authoritative
-integer suffixes. `../bootstrap/DEPENDENCIES.md` records the evidence from the
-existing pipeline and the remaining array/text/library prerequisites. The
-existing parser, semantic pass and emitter were extended, retaining all earlier
-error-flow and multi-module gates. The new gate is
-`../bootstrap/tests/integer-types/check.ps1`.
-
-Next measure growing source/token buffers and counted input/output, including
-the dynamic storage and text capabilities needed by actual compiler source,
-then admit those dependencies incrementally under the existing development plan. The complete
-UBE-written compiler and its self-hosting subset are not yet established.
-
-Owner clarification, 2026-11-10: the final UBE-written compiler must be
-multithreaded and all compiler code thread-safe. The bootstrap may remain
-sequential. Apply explicit ownership and synchronization from the first UBE
-compiler implementation; do not postpone this architecture until IDE work.
-The development plan and ACCEPTANCE.md now state the requirement and its
-pending concurrency gate. Current bootstrap evidence does not verify concurrency.
-
-The owner authorized the restart sequence in
-`../project-docs/Development-Plan.md`. The planned scalar source boundary is
-`../lang-doc/bootstrap-profile.md`; exact gates are in [ACCEPTANCE.md](../compiler/ACCEPTANCE.md).
-The error contract is reconciled in the normative documents and affected public
-articles. `rtk proxy powershell -NoProfile -File docs/assets/tools/validate-docs.ps1`
-passed for 274 HTML files; browser verification and source-example execution
-remain unverified. Remaining boundary choices are tracked
-in `../project-docs/Error-Handling.md` rather than inferred during coding.
-
-The repository-owned VB6 bootstrap now loads `.UBE` projects and retains
-multiple source modules in manifest order in a caller-owned ProjectContext.
-The owner explicitly requires this from the outset. No separate single-file
-compiler precedes it.
-
-The bounded lexer/parser retains syntax trees, and the semantic pass now
-resolves symbols, checks scalar types and constants, validates Main and binds
-the trusted error-support declarations described in `../bootstrap/SEMANTICS.md`.
-The emitter now lowers those bound trees into LLVM and the bounded backend
-builds Windows x64 executables. Actual SourceOracle.bas execution qualifies
-the approved scalar failure protocol. Conversions, argument modes, exact constants
-and trusted declaration roles feed lowering directly; behavior is not inferred
-from fixture names or ordinary user procedure spellings.
-
-Next follow the existing development-plan item **Extend bootstrap dependencies**:
-measure the UBE-written compiler's required source/storage/library dependencies,
-then extend and test the admitted profile incrementally. Byte/Integer/LongLong
-storage and bounded arrays/records are now implemented; text, dynamic storage,
-broader loops and explicit library I/O
-remain candidates in the profile, not an all-at-once implementation. Self-hosting and
-full-language support remain incomplete.
-
-Adaptive context inference, assembly lowering and compound-header failure
-continuations are outside this first implementation. The runtime inventory in
-`../std-lib/INVENTORY.md` remains a planning input, not a support claim.
-
-### Counted-buffer and UBECore gate
-
-On 2026-11-10, this command built the final compiler with VB6 6.00.9782 outside
-the sandbox and passed all **37 parser cases**:
-
-`rtk proxy powershell -NoProfile -File bootstrap/tests/source-parsing/check.ps1`
-
-Build and parser evidence:
-`C:\Users\Ubehage\AppData\Local\Temp\ube source parsing b6c7eb7c-7edc-4625-877a-d1fa56158962`.
-
-The following commands passed on that same unchanged executable:
-
-```powershell
-$verifiedBootstrap = 'C:\Users\Ubehage\AppData\Local\Temp\ube source parsing b6c7eb7c-7edc-4625-877a-d1fa56158962\build\UBE-Bootstrap.exe'
-rtk proxy powershell -NoProfile -File bootstrap/tests/counted-buffers/check.ps1 -BootstrapExe $verifiedBootstrap
-rtk proxy powershell -NoProfile -File bootstrap/tests/aggregate-storage/check.ps1 -BootstrapExe $verifiedBootstrap
-rtk proxy powershell -NoProfile -File bootstrap/tests/integer-types/check.ps1 -BootstrapExe $verifiedBootstrap
-rtk proxy powershell -NoProfile -File bootstrap/tests/native-compilation/check.ps1 -BootstrapExe $verifiedBootstrap
-rtk proxy powershell -NoProfile -File bootstrap/tests/source-semantics/check.ps1 -BootstrapExe $verifiedBootstrap
-rtk proxy powershell -NoProfile -File bootstrap/tests/project-loading/check.ps1 -BootstrapExe $verifiedBootstrap
-```
-
-Evidence directories under `C:\Users\Ubehage\AppData\Local\Temp`:
-
-- `ube counted buffers 4334e8d5-f25d-45a1-9f0a-ca00fa925fe5`: **25 groups**.
-- `ube aggregate storage 00cd26b0-fb9b-4eec-afa5-f9e045c5f64a`: **38 groups**.
-- `ube integer types 5d1ad42b-daad-4de4-94f5-2a0c84930230`: **46 groups**.
-- `ube native compilation 180d9e56-9869-4873-bc39-207b00b22ba3`: **23 groups**.
-- `ube source semantics c5c0b630-2fc6-4616-b0b9-a66a3c59b3a6`: **76 cases**.
-- `ube project loading 56f66e7e-bbde-4d28-9754-da536de6d998`: **54 cases**.
-
-The new gate binds the actual UBECore project and compiles its portable sources
-with independent fixtures. Five native checks run at O0/O2 for copying, usable
-primitive status, append success/failure, append validation and pre-call
-conversion failure. A changed volatile input produces exactly mask 5, detecting
-the copy and append observations. Assertions cover varied/negative bounds,
-finite-record lengths, a LongLong-minimum singleton, overlap in both directions,
-self-copy, zero-count endpoints, extreme Long spans, unchanged destinations,
-sticky Err, continued eager expression evaluation on False, and handler
-transfer on an actual failed statement. A narrowing argument failure records Err 6
-and preserves the receiving Boolean, separately from primitive False.
-
-Binding assertions distinguish renamed/casefolded primitive roles from ordinary
-same-name source procedures. Seventeen malformed/unsupported binding cases,
-executable versus library Main treatment and failed-emission preservation pass.
-Native tools remain Clang 23.1.3 and LLD. No allocation, collection, empty dynamic
-arrays, file I/O, native library packaging or concurrency is qualified by this
-gate. UBECore contains real portable source but is not a complete library.
-
-### Bounded source-buffer and record gate
-
-On 2026-11-10, this command built the final bootstrap with VB6 6.00.9782 outside
-the sandbox and passed **38 aggregate-storage assertion groups**:
-
-`rtk proxy powershell -NoProfile -File bootstrap/tests/aggregate-storage/check.ps1`
-
-Build, generated IR, native executables and process evidence:
-`C:\Users\Ubehage\AppData\Local\Temp\ube aggregate storage 464b9387-76b0-4159-b3ff-459aa6113b20`.
-
-Actual UBE source retains ASCII/UTF-8 bytes, token spans and linked tree records,
-traverses them, copies independent values and exercises nested fields, record
-equality, aliases and parameter bounds. Four checks run at O0/O2 with volatile
-input; changing the tree-start input returns the exact negative-control mask 1.
-Invalid reads, destination indexes and ByRef arguments record Err 9 and preserve
-destinations while skipping remaining operands/arguments. Enabled and active
-handlers are exercised. Singleton arrays at both LongLong extremes remain
-usable through ByRef with runtime indexes.
-
-Inspection asserts nominal identities, field ownership/offsets and declaration
-scopes, array shapes and resolved accesses. Bracketed intrinsic-name types remain
-nominal, and escaped type names preserve AST/SYMBOL/BOUND record framing. Negative
-cases reject unsupported aggregate paths and qualify array-element, flattened
-record, recursive-layout-visit, total module storage and copy-snapshot frame
-limits. Failed emission preserves the previous artifact.
-
-The following commands passed on the same unchanged executable:
-
-```powershell
-$verifiedBootstrap = 'C:\Users\Ubehage\AppData\Local\Temp\ube aggregate storage 464b9387-76b0-4159-b3ff-459aa6113b20\build\UBE-Bootstrap.exe'
-rtk proxy powershell -NoProfile -File bootstrap/tests/integer-types/check.ps1 -BootstrapExe $verifiedBootstrap
-rtk proxy powershell -NoProfile -File bootstrap/tests/native-compilation/check.ps1 -BootstrapExe $verifiedBootstrap
-rtk proxy powershell -NoProfile -File bootstrap/tests/source-semantics/check.ps1 -BootstrapExe $verifiedBootstrap
-rtk proxy powershell -NoProfile -File bootstrap/tests/source-parsing/check.ps1 -BootstrapExe $verifiedBootstrap
-rtk proxy powershell -NoProfile -File bootstrap/tests/project-loading/check.ps1 -BootstrapExe $verifiedBootstrap
-```
-
-Evidence directories under `C:\Users\Ubehage\AppData\Local\Temp`:
-
-- `ube integer types 6f4df1d6-f82f-49c2-aef2-8e30726ffcae`: **46 groups**.
-- `ube native compilation 74cd89fe-fbdc-47e7-9a5c-dad218cfdbb8`: **23 groups**.
-- `ube source semantics 6dc1d0bc-ef54-4a82-9dff-a1fd1e26dc9c`: **76 cases**.
-- `ube source parsing 5571ff58-197b-4ed8-8e6d-26e1ddbad1e9`: **37 cases**.
-- `ube project loading d7bb71ef-b6d2-43fc-8044-6440a0fe7b18`: **54 cases**.
-
-Native tools remain Clang 23.1.3 and LLD. The extension uses fixed owned storage,
-not runtime heap allocation: dynamic resizing, managed text, aggregate
-ByVal/results, public layouts, self-hosting and concurrency remain unqualified.
-The next dependency assessment should cover growing source/token buffers and
-counted input/output before choosing the next implementation boundary.
-
-### Integer storage and conversion gate
-
-On 2026-11-10, the updated bootstrap built with VB6 6.00.9782 and passed all
-76 existing semantic cases using:
-
-`rtk proxy powershell -NoProfile -File bootstrap/tests/source-semantics/check.ps1`
-
-Build and semantic evidence:
-`C:\Users\Ubehage\AppData\Local\Temp\ube source semantics 76b57bdc-1612-43b6-9cc7-c918a8fcff02`.
-
-The following commands all passed on that same unchanged executable:
-
-```powershell
-$verifiedBootstrap = 'C:\Users\Ubehage\AppData\Local\Temp\ube source semantics 76b57bdc-1612-43b6-9cc7-c918a8fcff02\build\UBE-Bootstrap.exe'
-rtk proxy powershell -NoProfile -File bootstrap/tests/integer-types/check.ps1 -BootstrapExe $verifiedBootstrap
-rtk proxy powershell -NoProfile -File bootstrap/tests/native-compilation/check.ps1 -BootstrapExe $verifiedBootstrap
-rtk proxy powershell -NoProfile -File bootstrap/tests/source-parsing/check.ps1 -BootstrapExe $verifiedBootstrap
-rtk proxy powershell -NoProfile -File bootstrap/tests/project-loading/check.ps1 -BootstrapExe $verifiedBootstrap
-```
-
-Final evidence under `C:\Users\Ubehage\AppData\Local\Temp`:
-
-- `ube integer types caa47339-8e01-4b4e-9ec8-30e0f0d02268`: **46 groups**.
-- `ube native compilation 0fbc7a2e-a36b-496c-aa46-0047aa5ff8d3`: **23 groups**.
-- `ube source parsing f9c4eef5-2c1e-46bb-80cf-2a232ad95d32`: **37 cases**.
-- `ube project loading 9b50c4f8-661c-4017-9f12-d4293ce134f2`: **54 cases**.
-
-The integer gate checks exact bounds, destination-context constant typing,
-authoritative %, & and ^ literal suffixes, declaration/use suffix agreement,
-Byte-to-Integer promotion, and typed ByRef alias/temporary bindings. Actual
-source-generated native code runs at O0 and O2 using volatile harness input.
-The 25-cell scalar matrix covers assignment, ByVal and result conversions;
-113 additional runtime boundary cases cover source minima/maxima/zero and
-destination bounds plus/minus one where representable by the source type.
-Failures must preserve the destination sentinel and record Err 6; success
-must report fresh success. The four-check input-zero negative control returns
-exact mask 15. Known invalid constants and all 20 incompatible direct ByRef
-pairs are rejected, and a failed emission preserves prior LLVM output.
-
-Native tools remain Clang 23.1.3 and LLD. No new tool dependency, target ABI,
-operator family or compiler generation was introduced. Public memory layouts,
-arrays/records, source text, foreign interfaces and concurrent compiler execution
-remain unqualified. The final compiler's concurrency requirement and pending
-gate are recorded separately from these sequential bootstrap results.
-
-### Scalar source-to-native gate
-
-On 2026-11-10, the following command built the final VB6 bootstrap outside the
-sandbox and passed all **23 native assertion groups**:
-
-`rtk proxy powershell -NoProfile -File bootstrap/tests/native-compilation/check.ps1`
-
-Tools: VB6 6.00.9782 and Clang 23.1.3 (LLVM revision
-`0d261d1ca552c95a8f007e061c787ac7132fbcbc`), with the installed LLD linker.
-Evidence and the tested executable are retained under:
-`C:\Users\Ubehage\AppData\Local\Temp\ube native compilation 7ad953f1-5dfb-4994-b557-cbcc35084c7d`.
-
-The gate compiles actual SourceOracle.bas and invokes all eight public checks
-independently with volatile input 1, requiring fresh success and result zero
-at O0 and O2. The same generated source code with harness input zero must
-return exactly mask 255. Multi-module executable fixtures assert forward and
-once-only initialization, neutral failed initializers, expression/argument
-order, direct ByRef aliases, discarded grouped temporaries, declaration
-reexecution, Boolean/Long conversions, runtime arithmetic and narrowing
-failures, sticky Err, consumed callee failures, explicit handler modes,
-Err.Clear while a handler is active, and guarded recursion (Err 28).
-An ordinary user module Err remains ordinary. Demo returns 42; Sub Main returns 0.
-
-The runner checks AMD64 PE output and repeatable LLVM, then proves prior-output
-hash preservation for source failure, missing Clang, nonzero backend exit,
-false-success backend with missing output, a timed-out backend, input/output
-collision and unsupported/over-limit emission. A preserved executable still
-returns 42 afterward. The timeout backend is contained and terminated by the
-driver. The initial harness used dynamic alloca and exposed a missing __chkstk
-link dependency; test-owned static context storage removed that dependency.
-No production workaround or external runtime was added.
-
-The same final executable passed all earlier gates:
-
-```powershell
-$verifiedBootstrap = 'C:\Users\Ubehage\AppData\Local\Temp\ube native compilation 7ad953f1-5dfb-4994-b557-cbcc35084c7d\build\UBE-Bootstrap.exe'
-rtk proxy powershell -NoProfile -File bootstrap/tests/source-semantics/check.ps1 -BootstrapExe $verifiedBootstrap
-rtk proxy powershell -NoProfile -File bootstrap/tests/source-parsing/check.ps1 -BootstrapExe $verifiedBootstrap
-rtk proxy powershell -NoProfile -File bootstrap/tests/project-loading/check.ps1 -BootstrapExe $verifiedBootstrap
-```
-
-Final regression evidence under `C:\Users\Ubehage\AppData\Local\Temp`:
-
-- `ube source semantics caeef0c8-282b-4399-ba0b-a2a1a321d70c`: 76 cases.
-- `ube source parsing 3b0ff74d-767a-41cf-bd18-f130087b9a43`: 37 cases.
-- `ube project loading 0962dc36-0c0d-42e1-b218-d600eb31a143`: 54 cases.
-
-`../bootstrap/LOWERING.md` records the internal result/context ABI, numerical
-limits and deferred cases. Frame/parameter limits are exercised; exact IR-size,
-scan-budget and log-size thresholds are defensive and not separately qualified.
-Root Raise, potentially failing If headers, lifecycle hooks and potential
-initializer cycles are explicitly rejected. Native libraries/foreign ABI,
-threads, full Err metadata, arbitrary OS stack exhaustion, managed resources,
-debug-info emission and self-hosting remain unqualified. Manifest debug settings
-do not yet produce Line/Full native debug information.
-
-### Semantic gate (historical isolated step)
-
-On 2026-11-10 this command built with VB6 6.00.9782 outside the sandbox and
-passed all 76 semantic cases:
-
-`rtk proxy powershell -NoProfile -File bootstrap/tests/source-semantics/check.ps1`
-
-Build and initial evidence directory:
-`C:\Users\Ubehage\AppData\Local\Temp\ube source semantics 2642cea7-48b2-4d25-9412-86e46fce5061`.
-
-The final runner added exact label-target and 64-bit And intermediate assertions.
-It passed all 76 cases against that unchanged executable. The parser and loader
-regressions also passed against the same executable, using these commands:
-
-```powershell
-$verifiedBootstrap = 'C:\Users\Ubehage\AppData\Local\Temp\ube source semantics 2642cea7-48b2-4d25-9412-86e46fce5061\build\UBE-Bootstrap.exe'
-rtk proxy powershell -NoProfile -File bootstrap/tests/source-semantics/check.ps1 -BootstrapExe $verifiedBootstrap
-rtk proxy powershell -NoProfile -File bootstrap/tests/source-parsing/check.ps1 -BootstrapExe $verifiedBootstrap
-rtk proxy powershell -NoProfile -File bootstrap/tests/project-loading/check.ps1 -BootstrapExe $verifiedBootstrap
-```
-
-Final artifacts under `C:\Users\Ubehage\AppData\Local\Temp`:
-
-- Semantic: `ube source semantics b8a3d49e-8c97-424b-8183-c6067f684306` (76 cases).
-- Parser: `ube source parsing 373323ab-d6e2-48fa-934f-ec567849554a` (37 cases).
-- Loader: `ube project loading 595feb50-3001-4be7-815b-fd3f1c6a79ef` (54 cases).
-
-Assertions cover declaration/entry identities, module/package visibility and
-ambiguity, shadowing, duplicate/undeclared names, exact signatures, conversions,
-ByRef aliases versus temporaries, constant boundaries, labels/handlers and
-trusted Err roles. The actual source oracle binds to trusted error operations;
-an ordinary user module Err does not. Negative diagnostics assert locations,
-failed analyses publish no partial bound result, and semantic symbol/depth
-limits fail cleanly. The lookup-work guard is not separately threshold-tested.
-
-No source procedure is executed by these commands. Deferred cases remain
-explicit in `../bootstrap/SEMANTICS.md`: hex/octal interpretation, mixed
-Boolean/integer operator domains, cross-module required-constant dependencies,
-and colliding package/module three-part qualifiers. Full Err signatures remain
-future work; runtime behavior is covered only to the extent of the newer native gate above.
-Actual concurrent compilation and editor
-multi-error recovery are not qualified.
-
-### Lexer/parser gate
-
-On 2026-11-10, this command built with VB6 6.00.9782 outside the sandbox and
-passed all 37 source-parsing cases:
-
-`rtk proxy powershell -NoProfile -File bootstrap/tests/source-parsing/check.ps1`
-
-Evidence directory:
-`C:\Users\Ubehage\AppData\Local\Temp\ube source parsing b3e2053c-36d1-42da-8be2-e7571af6f13e`.
-
-The same executable passed all 54 existing loading cases with:
-
-```powershell
-rtk proxy powershell -NoProfile -File bootstrap/tests/project-loading/check.ps1 -BootstrapExe 'C:\Users\Ubehage\AppData\Local\Temp\ube source parsing b3e2053c-36d1-42da-8be2-e7571af6f13e\build\UBE-Bootstrap.exe'
-```
-
-Loading evidence directory:
-`C:\Users\Ubehage\AppData\Local\Temp\ube project loading 695107e3-81eb-42f6-a388-cb08c0537975`.
-
-The syntax gate asserts tree ownership/reachability, operator precedence and
-associativity, positional arguments, parameter modes, If branch structure,
-exact source spans, comments/continuations, bracket escaping, multi-module
-order and qualified-call syntax. The actual failure-flow source oracle parses
-with all eight public checks represented. It is not executed.
-
-Negative cases assert diagnostic categories/locations, no partial success on a
-second-module error, and bounded token length/count, aggregate tokens, nodes
-and expression nesting. An independent valid invocation succeeds after invalid
-ones; this does not qualify reuse within one process or concurrent compilation.
-
-`--parse` validates admitted syntax; `--dump-ast` additionally emits inspection
-records. Limits, source ownership and UTF-16 span conventions are documented
-in `../bootstrap/DESIGN.md`. One diagnostic ends a failed request; editor
-multi-error recovery is unimplemented. This historical gate qualifies syntax;
-the semantic gate above now covers its admitted name/type/entry checks.
-Native execution is covered separately by the newer gate above.
-
-### Project-loading gate
-
-On 2026-11-10, this command passed outside the restricted sandbox with
-VB6 6.00.9782:
-
-`rtk proxy powershell -NoProfile -File bootstrap/tests/project-loading/check.ps1`
-
-The build succeeded and all 54 cases passed: exact ordered output for multiple
-modules and the checked-in sample; repeated loading; Unicode/BOM input and
-Unicode paths; required fields; duplicate keys, paths and identities; malformed
-text/headers; path and junction escapes; input bounds; unsupported features;
-and exact CLI exit codes. Selected syntax/header errors assert filename/line.
-Artifacts and logs were retained at
-`C:\Users\Ubehage\AppData\Local\Temp\ube project loading f88b5979-2db4-4aa6-b985-d626e3b334d1`.
-
-The sandbox blocks VB6 registry access; the outside-sandbox run made no registry
-changes. An initial compile error was resolved by preserving CRLF in VB6 source
-and project files, now specified by `.gitattributes`.
-
-`--check` validates manifest metadata and source envelopes only. Procedure syntax
-is handled by the separate parse commands; the analysis commands check Main
-and cross-module call binding. Native commands now extend the same pipeline.
-It emits no target artifact. Full Unicode identifiers, references/resources and
-non-MODULE source kinds are explicitly outside the current admission boundary.
-See `../bootstrap/README.md` for input bounds. The gate does not qualify reuse
-of a context within one process or actual concurrent compilation.
-
-### Native failure-flow gate
-
-On 2026-11-10 this command passed with Clang 23.1.3:
-
-`rtk proxy powershell -NoProfile -File bootstrap/tests/failure-flow/check.ps1`
-
-O0 and O2 each produced a PE x64 image and exited with exactly 0 after eight
-behavior assertions: successful zero with stale Err, raise exit, default
-assignment preservation/skipped operand, caller handler, active-handler
-failure, explicit cleanup ordering, preserved ByRef effect and repeated equal
-error numbers. O2 negative controls were rejected with exact masks 158 and 4.
-
-These are hand-authored native test calls, not UBE compiler output. Full Err
-metadata, TLS, actual OS resource release, source parsing/lowering and public
-ABI are not qualified. SourceOracle.bas and source-oracles.json define the
-matching source gate, now executed separately by the native compiler runner above.
-
-### Completed bootstrap feasibility experiment
-
-Owner direction on 2026-11-10: restart the implementation and use VB6 for the
-bootstrap if possible. The final compiler remains written in UBE, producing
-native 64-bit programs through LLVM.
-
-The compiler directory currently contains documentation only. The previous
-bootstrap and standard-library implementation files are removed in the working
-tree. Do not restore them wholesale or inherit their verification claims.
-
-Acceptance gate used:
-
-1. Locate an owner-provided VB6 installation and record its version.
-2. Compile and run a minimal repository-owned VB6 project without interactive
-   error dialogs; exercise a deliberate failure with an asserted result.
-3. Locate and pin the LLVM tools used for the experiment.
-4. Have the VB6 executable emit a minimal LLVM module, compile/link it for
-   Windows x64, assert the PE machine type and the expected process exit code.
-5. Record exact commands and results before declaring the bootstrap viable.
-
-VB6's 32-bit host does not require a 32-bit generated target. Emit textual LLVM
-IR and invoke the backend out of process; do not attempt to load a 64-bit LLVM
-library into VB6. Target integers must not inherit VB6 host overflow behavior.
-
-On 2026-11-10 the following command passed outside the restricted sandbox:
-
-`rtk proxy powershell -NoProfile -ExecutionPolicy Bypass -File bootstrap/tests/vb6-llvm/check.ps1`
-
-Tools: VB6 6.00.9782 and Clang 23.1.3. Assertions passed for IR emission,
-invalid-path exit 3, x64 PE machine 0x8664 and generated-program exit 42.
-The sandboxed invocation failed on registry access; the outside-sandbox build
-succeeded without a registry change. This proves the fixed IR bridge only.
-It does not parse UBE source or establish self-hosting. Tool versions are
-recorded, not yet packaged or enforced as release prerequisites.
+passed 274 pages.
+
+The changed pages were also rendered in a local Firefox. Each run had its own
+checklist, and a run checked only what its row says.
+
+| With entry | Pages | How rendered | Checked | Not tested | Evidence |
+|---|---|---|---|---|---|
+| 12 | the two changed pages | Installed Firefox 159.0.1, directly from file URLs, with isolated temporary profiles and `--headless --no-remote --screenshot --window-size 1440,4500` | Exit zero and screenshot existence were asserted. Visual inspection checked the qualification text, the failure table, the counted-file section and the local styles. Reciprocal relative link targets were asserted and both destination files rendered. | Clipboard interaction and literal link clicking | `C:\Users\Ubehage\AppData\Local\Temp\ube file docs 6590a904-2a7b-485b-bdfc-1330128432ef` |
+| 13 | Errors, Do, Loop and Resume | Headless Firefox, through file URLs, with isolated temporary profiles | Readable changed prose, intact headings and code blocks, local styles and Copy-button initialization. The new links resolve to the rendered Errors and Do pages. | Click and clipboard behaviour, full accessibility | `ube scanner docs 2668e63c-0386-422d-9e43-b103252c8c3f` |
+| 14 | the file-limit page | Local headless Firefox | Readable changed file-limit prose and table, intact layout, loaded CSS and Copy controls. The `Intrinsic` link destination resolves. | Literal clicks, clipboard operation, accessibility | `ube parser docs 91da26cf-5b8d-40e6-b9f2-0cdd4426a0be/files.png` |
+| 15 | the two changed handler pages | Local Firefox file renders | Readable prose, no overlap, local CSS and Copy controls | Literal link clicks, clipboard, accessibility | `ube handler docs 2aff2cc6-adb0-4966-8ed6-5b697490a55c/errors.png` and `on.png` |
 
 ## Gates retired on 2026-11-30
 
-The owner approved retiring bootstrap gates that no longer ran and whose
-purpose is covered elsewhere. Each of them compiled its own fixed list of
-compiler and library modules through a probe program; the lists and
-expectations had fallen behind the sources, so the probes no longer compiled.
-What they protected is covered by `tests/self-hosting/check.ps1` (the seed and
-the compiler side by side, 1004 assertions), by
-`tests/self-hosting/rebuild-check.ps1`, and by the gates under
-`../compiler/tests`, `../runtime/tests` and `../std-lib/tests`.
+Each of these gates compiled its own fixed list of compiler and library
+modules through a probe program. The lists and expectations had fallen behind
+the sources, so the probes no longer compiled. What they protected is covered
+by `tests/self-hosting/check.ps1` (the seed and the compiler side by side,
+1004 assertions), by `tests/self-hosting/rebuild-check.ps1`, and by the gates
+under `../compiler/tests`, `../runtime/tests` and `../std-lib/tests`.
 
 Removed folders: `counted-buffers`, `host-error-recovery`, `llvm-writing`,
 `module-parsing`, `native-backend-ube`, `native-context`, `native-intrinsics`,
 `native-lowering`, `native-planning`, `native-tool-arguments`, `native-values`.
 
-Removed scripts in folders that remain: `aggregate-storage/check.ps1` (its
-fixtures stay because `emission-scopes` uses them), `expression-binding/check.ps1`,
-`declaration-binding/append-check.ps1`, `resource-metadata/fault-check.ps1`,
-`semantic-storage/allocation-check.ps1`, with the probe files only they used.
+Removed scripts in folders that remain, with the probe files only they used:
+`expression-binding/check.ps1`, `declaration-binding/append-check.ps1`,
+`resource-metadata/fault-check.ps1`, `semantic-storage/allocation-check.ps1`.
+Also removed: `aggregate-storage/check.ps1`; the rest of that folder followed
+on 2026-12-05.
 
-Consequence: `native-lowering/check.ps1` produced the lowered IR that three
-runtime gates take as input (`../runtime/tests/callnew/fault-check.ps1`,
-`../runtime/tests/resource-concurrency/check.ps1` and
-`../runtime/tests/array-declaration/check.ps1` with `-LoweredIR`). Those three
-have no producer now and need a new one before they can run.
-
-Earlier sections of this file and other documents still describe the removed
-gates as they were when they passed. The files are in the Git history before
-this date.
+The removal of `native-lowering/check.ps1` left three runtime gates without
+input; see entry 18.
 
 ## Scripts removed on 2026-12-05
 
-More test scripts were removed on 2026-12-05. Each was a one-off experiment,
-tested the refusal of something the compiler now accepts, or could no longer
-run.
+Each of these was a one-off experiment, tested the refusal of something the
+compiler now accepts, or could no longer run.
 
-Removed folders: `vb6-llvm` (the early experiment showing that VB6 can write
-LLVM IR, with the VB6 alias-spelling probes), `emission-scopes` (a one-time
-comparison of an old and a new seed) and `aggregate-storage` (only fixtures
-that `emission-scopes` used). The sentence above saying the `aggregate-storage`
-fixtures stay because `emission-scopes` uses them no longer holds: both are
-gone.
+Removed folders:
 
-Removed scripts in folders that remain: `failure-flow/check.ps1` with
-`probe.ll` (the hand-written feasibility prototype; `SourceOracle.bas` and
-`source-oracles.json` stay because `native-compilation/check.ps1`,
-`source-parsing/check.ps1` and `source-semantics/check.ps1` use them), and
-`native-escapes/check-host.ps1` with `HostProbe.bas` (it needed an input from
-`expression-binding/check.ps1`, removed on 2026-11-30).
+| Folder | What it was |
+|---|---|
+| `vb6-llvm` | The experiment of entry 1, with the VB6 alias-spelling probes |
+| `emission-scopes` | A one-time comparison of an old and a new seed |
+| `aggregate-storage` | Only fixtures were left, and only `emission-scopes` used them |
+
+Removed scripts in folders that remain:
+
+- `failure-flow/check.ps1` with `probe.ll`: the prototype of entry 2.
+- `native-escapes/check-host.ps1` with `HostProbe.bas`: it needed an input
+  from `expression-binding/check.ps1`, removed on 2026-11-30.
 
 Removed outside this folder:
 
@@ -1304,19 +940,18 @@ Removed outside this folder:
   `read`, `descriptor-check`, `descriptor-stripes`, `lock-experiment`,
   `procedure-counts`), a one-off experiment. Its `README.md` stays as the
   record of the results.
-- `../runtime/tests/managed-text/admission-check.ps1`: expected String to be
+- `../runtime/tests/managed-text/admission-check.ps1`: expected `String` to be
   refused.
-- `../runtime/tests/floating-point/rejection-baseline.ps1`: expected Single and
-  Double to be refused.
+- `../runtime/tests/floating-point/rejection-baseline.ps1`: expected `Single`
+  and `Double` to be refused.
 - `../compiler/tests/class-members/baseline-check.ps1`: expected class fields
   and methods to be refused.
 - `../compiler/tests/ide-context/admission-check.ps1`: expected `IS_IN_IDE` to
   be refused.
 
 Renamed: `../compiler/tests/loop-control/vb6-order-check.ps1` is now
-`vb6-order-probe.ps1`. It observes VB6 itself, so it is a probe and not a gate;
-`tools/run-gates.ps1` only runs scripts with "check" in their name.
+`vb6-order-probe.ps1`. It observes VB6 itself, so it is a probe and not a
+gate. `tools/run-gates.ps1` does not run it, because its name does not contain
+"check".
 
-As before, earlier sections and other documents still describe these scripts as
-they were when they passed, and the files are in the Git history before this
-date.
+The removed files are in the Git history before these dates.

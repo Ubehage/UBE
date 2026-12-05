@@ -70,9 +70,9 @@ array called `Preserve`.
   leaves it without elements.
 - `ReDim A(-2147483648 To 2147483647)`: VB6 raises no error for these 2^32
   elements. Here it is error 7.
-- More than one dimension (8/3/14), an array as a member of a class or of a
-  `Type` (0/8/11), and `LBound` and `UBound` are not accepted yet. These are
-  older limits of arrays, not of these two statements.
+- More than one dimension (8/3/14) and an array as a member of a class or of a
+  `Type` (0/8/11) are not accepted yet. These are older limits of arrays, not
+  of these two statements.
 
 Found while testing, not part of these statements: `On Error Resume Next` and
 `On Error GoTo 0` do not clear `Err` as they do in VB6, so `Err.Number` can
@@ -125,8 +125,9 @@ It builds three programs of two modules and a class, unoptimized and
 optimized, and requires each to return 42 (each returns the number of its
 first failing check otherwise), and checks that fourteen programs stop the
 build with the expected reason and location and write no output file. The
-compiler has no `LBound` and `UBound` yet, so the programs find the bounds of
-an array by reading it: an index outside the array is error 9.
+programs do not use `LBound` and `UBound`, which were added later
+([../array-bounds/README.md](../array-bounds/README.md)). They find the bounds
+of an array by reading it: an index outside the array is error 9.
 
 ## Record
 

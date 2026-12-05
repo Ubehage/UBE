@@ -1,72 +1,85 @@
-# Counted byte-buffer operations
+# `Array.Length` and `Memory.CopyBytes` in the bootstrap
 
-This dependency increment implements the existing `Array.Length` and
-`Memory.CopyBytes` contracts from language-spec.md section 8 through validated
-Intrinsic declarations. It uses the fixed rank-one arrays already admitted by
-AGGREGATES.md and introduces no allocator or external target dependency.
+The bootstrap supplies two operations on arrays that the standard library
+cannot write in UBE itself. The library declares each of them as an
+`Intrinsic` procedure (`../lang-doc/UBE-language.md`, section 3.3). They work
+on the arrays described in [AGGREGATES.md](AGGREGATES.md) and allocate no
+memory.
 
-## Binding
+## Declaring an intrinsic
 
-An Intrinsic Function has a header, one matching
-`Attribute ProcedureName.UBE_Primitive = "Role"` line, and its matching End
-Function. It has no executable body. The parser retains the attribute's source
-span, target identifier and decoded role. The binder checks the target, role,
-result and every parameter before publishing the binding. Names are matched
-case-insensitively; the role is attached to the declaration identity rather
-than inferred from its spelling. Ordinary functions with the same name retain
-ordinary behavior. Metadata on an ordinary procedure, missing/duplicate
-metadata, mismatched targets and signatures are rejected. Unsupported roles
-receive explicit diagnostics.
+An `Intrinsic Function` has three parts and no body:
+
+1. the function header;
+2. one line `Attribute ProcedureName.UBE_Primitive = "Role"`;
+3. `End Function`.
+
+- The parser keeps the source position of the attribute, the procedure name it
+  gives and the role.
+- The binder checks the procedure name, the role, the result type and every
+  parameter before it accepts the declaration.
+- Names and roles are compared without regard to case.
+- The role belongs to the declaration, not to its name. An ordinary function
+  with the same name as an intrinsic behaves as an ordinary function.
+- An intrinsic may have any name and may be called with a module qualifier.
+- Rejected with a diagnostic: an attribute on an ordinary procedure, a missing
+  or repeated attribute, an attribute that names another procedure, a wrong
+  signature and an unknown role.
+- The entry procedure of an executable cannot be an intrinsic. In a library a
+  procedure named `Main` has no entry role and follows the ordinary rules.
 
 | Role | Required signature |
 |---|---|
 | Array.Length | Function(ByRef Values() As T) As Long |
 | Memory.CopyBytes | Function(ByRef Source() As Byte, ByVal SourceStart As Long, ByRef Destination() As Byte, ByVal DestinationStart As Long, ByVal Count As Long) As Boolean |
 
-Here T is one concrete admitted scalar or finite record type; there is no
-generic source syntax. Intrinsic declarations can be renamed or qualified
-normally. An executable entry cannot be intrinsic. Library declarations named
-Main carry no entry role and follow ordinary declaration rules.
+`T` is one concrete scalar or record type written in the declaration. There is
+no generic syntax.
 
-## Execution
+## What the operations do
 
-Length reads the actual descriptor and returns its element count, independently
-of lower bounds and element cell width. CopyBytes interprets starts and counts
-as logical byte offsets from each array's first stored element. The current
-private representation uses one i64 cell per Byte value; it does not confuse
-logical byte offsets with physical byte offsets into those cells.
+`Array.Length` reads the descriptor of the array and returns its number of
+elements. The lower bound and the size of an element do not matter.
 
-CopyBytes validates the complete source and destination spans before writing.
-Negative Count returns False with Err 5. Invalid starts or spans return False
-with Err 9. Zero count accepts an offset at the array's end. Overlapping copies
-move the original input correctly in either direction. The operation allocates
-nothing, preserves both descriptors, and leaves the destination unchanged on
-failure. Success returns True and preserves the incoming Err value.
+`Memory.CopyBytes` copies `Count` bytes.
 
-False is a usable Boolean result under the explicitly record-only primitive
-contract. It does not transfer to an On Error handler or abandon the containing
-statement. Argument evaluation/conversion failures retain their ordinary
-statement-failure behavior. Native primitive wrappers return fresh success with
-their Boolean result; sticky Err never determines that success flag.
+- `SourceStart` and `DestinationStart` count bytes from the first stored
+  element of each array, whatever its lower bound is. (A `Byte` is stored in
+  one 64-bit cell. The starts count `Byte` values, not memory bytes.)
+- Both complete ranges are checked before anything is written.
+- A count of zero is accepted, also with a start at the end of the array.
+- When the two ranges overlap, the copy runs forwards or backwards so that the
+  original source bytes arrive.
+- It allocates nothing, calls no C runtime function and does not change either
+  descriptor.
 
-UBECore contains the concrete Byte primitive declarations and an ordinary
-AppendBytes function. AppendBytes validates the used-length/capacity, invokes
-CopyBytes and publishes the new used length only after success. It raises a
-language error when the append cannot complete, demonstrating the explicit
-boundary between primitive status and a failed statement in the caller. This policy belongs
-in UBE source, not in the compiler's primitive implementation.
+| Outcome | Result | `Err` |
+|---|---|---|
+| Copied | `True` | unchanged |
+| `Count` is negative | `False` | 5 |
+| A start or a range is outside its array | `False` | 9 |
 
-## Scope and acceptance
+When the result is `False`, the destination is unchanged.
 
-The counted-buffers gate executes actual UBECore source with renamed primitive
-declarations, ordinary-name counterexamples, varied bounds, overlap, invalid
-spans, sticky Err, error handlers and append publication at O0/O2. Exact results
-and commands belong in compiler/Progress.md. Earlier bootstrap gates remain
-required regressions.
+`False` is an ordinary `Boolean` result. The call itself has succeeded: the
+statement is not abandoned and no `On Error` handler is entered. A failure
+while an argument is evaluated or converted is a failed statement as usual
+([LOWERING.md](LOWERING.md)).
 
-The dynamic-storage extension now constructs neutral empty arrays and admits
-Array.TryResize/TryCopy; see [DYNAMIC-STORAGE.md](DYNAMIC-STORAGE.md) and its
-separate allocation/lifetime gate. These counted-buffer operations themselves
-remain allocation-free. Runtime-typed invalid element storage, ReDim/Erase,
-managed roots, file I/O, broader intrinsic roles and public native layouts
-remain outside this boundary.
+## Use in the library
+
+`../std-lib/src/portable/BufferPrimitives.bas` declares the two intrinsics for
+`Byte` arrays. `AppendBytes` in `../std-lib/src/portable/ByteBuffers.bas` is
+an ordinary function built on them. It checks the used length against the
+capacity, calls the copy, and stores the new used length only after the copy
+succeeded. When the append cannot be done it raises an error, so the caller's
+statement fails. The decision to raise is made in UBE source, not in the
+bootstrap.
+
+## Verification
+
+The gate `tests/counted-buffers` ran UBECore source with renamed intrinsic
+declarations, ordinary functions with the same names, several bounds,
+overlapping copies, invalid ranges, an `Err` value set before the call, error
+handlers and the append, at O0 and O2. The gate folder has been removed; the
+recorded runs are in [RECORDS.md](RECORDS.md).

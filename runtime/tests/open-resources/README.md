@@ -1,14 +1,14 @@
 # Open resources without a fixed limit
 
 A program keeps a table of what it has open: files, folders and processes.
-Until 2026-12-02 the table had 64 entries and the 65th open failed with
-error 7. The table now grows, so the only limit is memory and what the
-operating system allows.
+The table grows when it is full, so the only limit is memory and what the
+operating system allows. The table has grown this way since 2026-12-02;
+before that it had 64 entries and the 65th open failed with error 7.
 
 ## How it works
 
-- The first 64 entries are part of the program's own data, as before. Opening
-  up to 64 resources allocates nothing extra.
+- The first 64 entries are part of the program's own data. Opening up to 64
+  resources allocates nothing extra.
 - When every entry is taken, the runtime allocates a block of 64 more and
   links it after the last block. The program holds the pointer to the first
   extra block (the last cell of `%ube.program`).
@@ -17,27 +17,27 @@ operating system allows.
 - A block stays until the program ends. Entries in it are reused after a
   close, like the first 64.
 - When the program is disposed, the extra blocks are released. A program that
-  still has something open is not disposed, as before.
-- If the block cannot be allocated, the open fails as it did at the old
-  limit: failure `AllocationFailed` (8), error 7.
+  still has something open is not disposed.
+- If the block cannot be allocated, the open fails with failure
+  `AllocationFailed` (8), error 7.
 
 ## Where it is built
 
 | Place | What |
 |---|---|
 | `bootstrap/src/SourceEmitter.bas`, `EmitMemoryRuntime` | `ube.resource.more` and `ube.resource.slot`, which finds an entry by index and gives null past the last block |
-| `bootstrap/src/NativeFileRuntime.bas`, `FileTargetsAndRegistryIR` and `FileAcquisitionIR` | `ube.resource.grow`, `ube.resource.release`, and the three loops over the table, which now end at the last block |
-| `bootstrap/src/SourceEmitter.bas` and `compiler/llvm/templates.json` (`ContextType`, `ContextPrefix`) | The added cell of `%ube.program` and the release at disposal |
-| `compiler/src/NativeContext.bas` | The size of the context, one cell larger |
+| `bootstrap/src/NativeFileRuntime.bas`, `FileTargetsAndRegistryIR` and `FileAcquisitionIR` | `ube.resource.grow`, `ube.resource.release`, and the three loops over the table, which end at the last block |
+| `bootstrap/src/SourceEmitter.bas` and `compiler/llvm/templates.json` (`ContextType`, `ContextPrefix`) | The cell of `%ube.program` that points to the first extra block, and the release at disposal |
+| `compiler/src/NativeContext.bas` | The size of the context, which includes that cell |
 
 `compiler/llvm/windows-runtime.ll` is generated from the first two.
 
 ## Not checked
 
 - Two threads growing the table at the same time. No test races it.
-- A failed allocation of an extra block. The path is the one the old limit
-  took, which `bootstrap/tests/file-io/check.ps1` checked while the limit
-  existed; no test forces it now.
+- A failed allocation of an extra block. No test forces it. The path is the
+  one the 65th open took while the table had a fixed size, and
+  `bootstrap/tests/file-io/check.ps1` checked it then.
 - Folders and processes past 64. They use the same table; the gate opens
   files only.
 
