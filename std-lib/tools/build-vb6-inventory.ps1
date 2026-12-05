@@ -42,7 +42,7 @@ foreach ($name in @('LBound','UBound','Spc','Tab')) {
 }
 # These String-returning spellings require direct VB6 compile evidence.
 foreach ($name in @('Dir$','InputBox$','TypeName$','MonthName$','WeekdayName$','Replace$','StrReverse$','Join$','FormatCurrency$','FormatDateTime$','FormatNumber$','FormatPercent$','GetSetting$','CStr$')) {
-    $rows[$name] = [pscustomobject]@{name=$name; group='String spellings'; evidence='VB6 compile probe'; shape='Function'; owner=$rows[$name.TrimEnd('$')].owner; note='String-returning source spelling, checked against VB6. One function with its plain name (lang-doc/UBE-language.md section 3.8).'}
+    $rows[$name] = [pscustomobject]@{name=$name; group='String spellings'; evidence='VB6 compile probe'; shape='Function'; owner=$rows[$name.TrimEnd('$')].owner; note='String-returning source spelling, checked against VB6. One function with its plain name (lang-doc/language-spec.md section 3.8).'}
 }
 # Names the compiler supplies itself (compiler/tests/array-bounds, compiler/tests/numbered-files) are built too.
 foreach ($name in @('LBound','UBound','Spc','Tab','Seek','Err')) { [void]$built.Add($name) }
@@ -64,7 +64,7 @@ foreach ($row in $rows.Values | Sort-Object name) { $lines += '| `' + $row.name 
 $lines += @('', "Coverage: $($rows.Count) distinct source/metadata names; $($expected.Count) independently listed function names accounted for.")
 function AdditionStatus($name, $waiting) { if ($built.Contains($name)) { 'Built' } else { $waiting } }
 $lines += @('', '## Additions beyond VB6', '',
-'These UBECore functions come from VBA7 for the types UBE adds (lang-doc/UBE-language.md section 3.3). They are not counted above; see [contracts](INVENTORY.md#additions-beyond-vb6).', '',
+'These UBECore functions come from VBA7 for the types UBE adds (lang-doc/language-spec.md section 3.3). They are not counted above; see [contracts](INVENTORY.md#additions-beyond-vb6).', '',
 '| Function | Origin | UBE owner | Result | Status |', '|---|---|---|---|---|',
 ('| `CLngLng(expression)` | VBA7 | UBECore | `LongLong` | ' + (AdditionStatus 'CLngLng' 'Not built yet') + ' |'),
 ('| `CLngPtr(expression)` | VBA7 | UBECore | `LongPtr` | ' + (AdditionStatus 'CLngPtr' 'Not built yet; waits for `LongPtr`') + ' |'))

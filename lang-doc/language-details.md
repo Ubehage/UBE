@@ -1,8 +1,8 @@
 # UBE language details
 
-The language is defined by [`UBE-language.md`](UBE-language.md): UBE is Visual
+The language is defined by [`language-spec.md`](language-spec.md): UBE is Visual
 Basic 6 plus the additions listed there. This document holds details of those
-additions that `UBE-language.md` does not state. It never describes VB6
+additions that `language-spec.md` does not state. It never describes VB6
 behaviour.
 
 Each section says where the detail is built or tested. Everything here is what
@@ -24,7 +24,7 @@ They are written here as, for example, 8/2/33.
 
 ## 1. Source text
 
-`UBE-language.md` section 4 says a source file may be saved as UTF-8 as well as
+`language-spec.md` section 4 says a source file may be saved as UTF-8 as well as
 in a Windows code page.
 
 | Rule | State |
@@ -44,18 +44,18 @@ A name in square brackets (`[Name]`) may hold any printable ASCII character.
 A closing bracket inside it is written twice (`]]`). It has 1 to 128
 characters; an empty `[]` is refused.
 
-The words UBE adds to VB6 are reserved, as VB6's own keywords are: `CallNew`,
-`SyncLock`, `Intrinsic`, `LongLong` and `Asm` cannot be used as a name. Written
-in brackets they can: `[CallNew]` is a name. (Built in
-`SyntaxTokens.IsIdentifierToken`. Tested by `bootstrap/tests/source-parsing`.)
-The compiler also still reserves words that are not part of UBE: `AndAlso`,
-`OrElse`, `Interface`, `Export`, `Bytecode`, `IntPtr`, `UIntPtr`, `Decimal`.
-That is a leftover to be removed, not a rule.
+The words UBE adds (`CallNew`, `SyncLock`, `Intrinsic`, `LongLong`, `Asm`) do
+not stop a program from using the same word as its own name: the program's
+declaration wins (`language-spec.md` section 3.14). Not built yet: today the
+compiler refuses these words as names, `[CallNew]` excepted
+(`SyntaxTokens.IsIdentifierToken`; `bootstrap/tests/source-parsing`). It also
+refuses words VB6 allows as names, listed in `compiler/Roadmap.md`.
 
-A line continues on the next line when it ends with a space and `_`. A comment
-(`'` or `Rem`) may stand after the `_`; VB6 refuses that. (Built in
-`SourceScanner.ContinuedLine`. Tested by `bootstrap/tests/source-scanning` and
-`compiler/tests/conditional-compilation/scanner-check.ps1`.)
+A line continues on the next line when it ends with a space and `_`, as in
+VB6. Today the compiler also accepts a comment after the `_`, which VB6
+refuses, and does not continue a comment that ends in ` _`, which VB6 does.
+Both are faults to fix (`SourceScanner.ContinuedLine`, `SkipComment`;
+`compiler/Roadmap.md`).
 
 One word, number or text has at most 4,096 UTF-16 units.
 
@@ -68,7 +68,7 @@ How a source file starts is recorded in
 
 ## 2. Numbers written in a program
 
-`UBE-language.md` section 3.3 adds `LongLong` with the type character `&&`.
+`language-spec.md` section 3.3 adds `LongLong` with the type character `&&`.
 
 | Written | Kind |
 |---|---|
@@ -98,13 +98,13 @@ yet. Date literals (`#10/13/2026#`) are not read.
 | `LongLong`, a 64-bit whole number | Built. Tested by `compiler/tests/number-kinds`. |
 | `LongPtr`, a whole number the size of a pointer | Not built yet. Listed in `compiler/Roadmap.md`. |
 
-`UBE-language.md` section 4 says array bounds are 64-bit. Not built yet: today
+`language-spec.md` section 4 says array bounds are 64-bit. Not built yet: today
 `LBound` and `UBound` give a `Long`, and an array has one dimension
 (`compiler/tests/array-bounds/README.md`).
 
 ## 4. `Intrinsic` procedures
 
-`UBE-language.md` section 3.3 defines an `Intrinsic` procedure: a procedure
+`language-spec.md` section 3.3 defines an `Intrinsic` procedure: a procedure
 with no body, bound to an operation the compiler supplies. The operation is
 called a *primitive*. The text that names it is called a *role*.
 
@@ -214,7 +214,7 @@ is recorded here:
 
 ## 5. Where a program starts
 
-`UBE-language.md` section 3.9 says a program starts in `Main`, written as
+`language-spec.md` section 3.9 says a program starts in `Main`, written as
 `Sub Main()` or as `Function Main() As Long`. The details:
 
 - `Main` is a procedure of a standard module of the project itself. A `Main`
@@ -270,9 +270,10 @@ under the UBE IDE.
 - It can be read in ordinary code and in `#If`.
 - The value belongs to one build. Which build is made is chosen on the command
   line of the compiler.
-- A program cannot assign to it and cannot declare a name `IS_IN_IDE`
-  (`DeclarationBinder`, `DuplicateName` / `ReservedContextName`). A
-  `#Const IS_IN_IDE` is refused.
+- A program cannot assign to it. A program's own declaration of a name
+  `IS_IN_IDE` hides it (`language-spec.md` section 3.14). Not built yet: today
+  such a declaration is refused (`DeclarationBinder`, `DuplicateName` /
+  `ReservedContextName`), and so is a `#Const IS_IN_IDE`.
 - It does not depend on the optimization level or on debug information.
 
 Built in `ConditionalSource.TryScanWithContext` and
@@ -282,7 +283,7 @@ such a program, is `compiler/IDE-CONTEXT.md`. Tested by
 
 ## 7. Inline assembly
 
-`UBE-language.md` section 3.7 defines the block `Asm … End Asm` and says its
+`language-spec.md` section 3.7 defines the block `Asm … End Asm` and says its
 content is not designed yet. Today the compiler only finds the block:
 
 - `Asm` and `End Asm` each stand alone on a line. A comment may follow.
@@ -314,7 +315,7 @@ said to be the owner's choice of 2026-11-10, without his words.
 
 ## 9. `Exit Loop`
 
-`UBE-language.md` section 3.12 defines `Exit Loop`. The details:
+`language-spec.md` section 3.12 defines `Exit Loop`. The details:
 
 - It leaves every loop it is inside in its procedure, and only those. A loop
   in a calling procedure, or in another call of the same procedure in a
@@ -337,14 +338,16 @@ refuses `Exit Loop` with 8/2/19 (`compiler/tests/non-vb6-forms/README.md`).
 
 ## 10. Order of evaluation
 
-The arguments of a call and the two sides of an operator are worked out once,
-from left to right. Tested against both the compiler and the seed by
-`bootstrap/tests/integer-operations`. (The audit, D2-26, could not confirm
-that VB6 does the same.)
+The order is defined in `language-spec.md` section 3.13: left to right, each
+part once, with three cases where UBE follows VB6. Left to right for operands
+and arguments is tested against both the compiler and the seed by
+`bootstrap/tests/integer-operations`. Not built yet: a method call still reads
+its object before its arguments.
 
 ## Where the compiler differs from VB6 today
 
-These are faults to fix, not rules. Each is refused today:
+These are faults to fix, not rules. The full list, measured against VB6 on
+2026-12-05, is in `compiler/Roadmap.md`. Some refused today:
 
 | VB6 accepts | Compiler today |
 |---|---|
@@ -370,7 +373,7 @@ These are faults to fix, not rules. Each is refused today:
 - A form that is unloaded while its own procedures still run. The earlier
   text: those procedures finish, no new one starts, and the variables that
   refer to the form become `Nothing` after the last one returns. The owner's
-  rule is only that they become `Nothing` (`UBE-language.md` section 5). Forms
+  rule is only that they become `Nothing` (`language-spec.md` section 5). Forms
   are not built.
 - The `.UBG` and `.UBR` file layouts of the earlier documents are kept in
   [`project-files.md`](project-files.md) under "Not built yet". Nothing reads

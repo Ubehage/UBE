@@ -2,7 +2,7 @@
 
 A variable, an array, a parameter, a `Function` and a `Property Get` can be
 written without a type and are then a `Variant`, as in Visual Basic 6
-(`lang-doc/UBE-language.md`, section 2).
+(`lang-doc/language-spec.md`, section 2).
 
 ## What is accepted
 

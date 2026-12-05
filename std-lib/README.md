@@ -2,7 +2,7 @@
 
 UBECore is the standard library of UBE. It is written in UBE. The compiler
 knows only the basic building blocks of the language; the rest is ordinary
-library code in this folder (`../lang-doc/UBE-language.md` section 4).
+library code in this folder (`../lang-doc/language-spec.md` section 4).
 
 Some library procedures are *intrinsic*: they are declared with no body, and
 an `Attribute Name.UBE_Primitive = "Role"` line binds them to an operation

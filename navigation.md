@@ -6,8 +6,9 @@
 | `Workplan.md` | Current repository-wide goals, progress, and resumable handoff |
 | `Owner-ideas.md` | List of ideas for agents to consider during project development (local file, not in the repository) |
 | `Agent-ideas.md` | List of ideas from the agents to the owner (local file, not in the repository) |
-| `lang-doc/language-spec.md` | Normative lexical and semantic rules |
-| `lang-doc/grammar/ube.ebnf` | Normative core grammar |
+| `lang-doc/language-spec.md` | The language definition: VB6 plus UBE's additions; wins over every other document |
+| `lang-doc/grammar/language.ebnf` | The grammar |
+| `compiler/vb6-measurements/` | What VB6 does, measured with the real VB6 compiler |
 | `compiler/` | The UBE compiler, written in UBE |
 | `bootstrap/` | The VB6 bootstrap that builds the compiler for the first time |
 | `runtime/` | Native runtime support linked into compiled programs, with its tests |

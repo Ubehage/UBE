@@ -55,7 +55,7 @@ as for other types.
   `LongLong` (`tests/number-kinds/README.md`). When this work was finished,
   both operands and the result were always `LongLong`.
 - Not built: the owner decided on 2026-12-05 that whole-number arithmetic is
-  to be done in 64 bits (`../lang-doc/UBE-language.md`, section 3.11).
+  to be done in 64 bits (`../lang-doc/language-spec.md`, section 3.11).
 - `^` gives a `Double`.
 
 | Failure | `Err` |

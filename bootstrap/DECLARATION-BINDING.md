@@ -11,7 +11,7 @@ Declaration binding does not check expressions. A project whose procedure
 bodies hold errors can still pass it. Expressions and constants are checked by
 the next step, [EXPRESSION-BINDING.md](EXPRESSION-BINDING.md); intrinsic roles
 and storage sizes by [SEMANTIC-STORAGE.md](SEMANTIC-STORAGE.md). The language
-rules are in [`../lang-doc/UBE-language.md`](../lang-doc/UBE-language.md).
+rules are in [`../lang-doc/language-spec.md`](../lang-doc/language-spec.md).
 
 ## What the binder does
 
@@ -24,7 +24,7 @@ rules are in [`../lang-doc/UBE-language.md`](../lang-doc/UBE-language.md).
   declared type. Visibility and ambiguity are checked before anything is
   published.
 - It keeps the order, the array rank and the passing mode of parameters.
-- In an executable project it selects `Main` (`UBE-language.md`, section 3.9).
+- In an executable project it selects `Main` (`language-spec.md`, section 3.9).
   In a library no procedure becomes the entry because of its name.
 - A `Type` that refers to itself or to another `Type` that refers back is
   resolved as a link between declarations. The binder does not give such a

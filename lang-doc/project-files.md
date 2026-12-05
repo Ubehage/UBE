@@ -1,6 +1,6 @@
 # Project files
 
-[`UBE-language.md`](UBE-language.md) section 4 names the files of a UBE
+[`language-spec.md`](language-spec.md) section 4 names the files of a UBE
 project: `.UBE` (project), `.UBG` (group) and `.UBR` (binary resources).
 Source files keep their VB6 extensions and their VB6 heads. This document
 holds the details. Everything here is what the compiler does today, unless a
@@ -75,7 +75,7 @@ DebugInformation = "Full"
 `Optimization` and `DebugInformation` never change what the program does.
 
 `Startup` names only the procedure `Main`, never a form
-(`UBE-language.md` section 3.9). The rules for `Main` are in
+(`language-spec.md` section 3.9). The rules for `Main` are in
 [`language-details.md`](language-details.md), section 5.
 
 The keys `Resource`, `Reference`, `LibraryReference` and `StartupForm` are
@@ -141,7 +141,7 @@ the standard library to every build:
   file named after `--stdlib` on the command line.
 - That project must be a `Library` with the name `UBECore`.
 - Its source is compiled into the program. There is no separate library file
-  and no run-time DLL (`UBE-language.md` section 4). The owner's words on this
+  and no run-time DLL (`language-spec.md` section 4). The owner's words on this
   are entry A8 of `../project-docs/spec-audit/decision-register.md`.
 - The names of library procedures are not reserved words.
 
@@ -153,7 +153,7 @@ Tested by `compiler/tests/standard-library/check.ps1`.
 
 | Subject | State |
 |---|---|
-| `StartupForm` | Refused. `UBE-language.md` section 3.9: a UBE project cannot name a form as its start. For an older project that starts in a form, the IDE adds the `Main` that shows the form. |
+| `StartupForm` | Refused. `language-spec.md` section 3.9: a UBE project cannot name a form as its start. For an older project that starts in a form, the IDE adds the `Main` that shows the form. |
 | `Reference`: a project that uses another library project | Refused. Standard-library code "and other linked source libraries" are part of the program (decision register, A8). The rest is not designed with the owner. |
 | `Resource` and `.UBR` files | Refused. Nothing reads a `.UBR` file. |
 | `.UBG` files | Nothing reads them. |

@@ -1,7 +1,7 @@
 # Run-time errors: details
 
 The rules for run-time errors are in
-[`UBE-language.md`](UBE-language.md), section 3.4, "Silent errors". That
+[`language-spec.md`](language-spec.md), section 3.4, "Silent errors". That
 section says what a failed statement does, what `Err.Raise` does, how a failed
 condition is treated, and what `WasError` is. Section 8 of the same document
 says that leaving a procedure does not clear `Err`.
@@ -92,21 +92,27 @@ change the place where `Resume` continues.
 
 ## Errors found when the program is built
 
-An operation that the compiler can prove to be wrong is refused when the
-program is built. It is not left to fail when the program runs. An example is
-a constant that does not fit its type (`UBE-language.md`, section 3.10).
+As in VB6, an operation on values known when the program is built is refused
+at build time only in a `Const` declaration, an `Optional` default or an `Enum`
+value: a value that does not fit its type, a division by zero, `0 ^ -1`. In any
+other statement the program is built, and the operation fails when it runs,
+with VB6's error number, under the rules of `language-spec.md` section 3.4.
+VB6's behaviour is measured in `../compiler/vb6-measurements/EXPRESSIONS.md`.
 
-How far the compiler must look to find such operations is not defined.
+Not built yet: the compiler today also refuses such statements at build time
+(0/11/10, 0/11/25; `compiler/Roadmap.md`).
 
 ## Out of stack space
 
-Each thread may have at most 256 procedure calls active at the same time. A
-call that would be number 257 is not made. The call fails with error 28 ("Out
-of stack space"), and the called procedure does not run. The caller's
-statement then follows the ordinary rules.
+As in VB6, only the size of the stack limits how deep calls may go. When a
+call would not fit on the stack, it is not made: it fails with error 28 ("Out
+of stack space"), the called procedure does not run, and the caller's statement
+follows the ordinary rules. The program goes on. The same holds for `GoSub`.
 
-This limit is what the compiler builds today. It does not promise that every
-way of using up the processor's stack is caught.
+Not built yet: the compiler today allows at most 256 active calls per thread
+and 126 `GoSub` levels, and gives error 28 beyond that, whatever the stack
+holds. The plan to detect the real end of the stack is in
+`../compiler/vb6-measurements/RUNTIME-ERRORS-FILES.md`.
 
 ## When the program cannot continue safely
 

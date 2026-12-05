@@ -8,7 +8,7 @@ expression a type and works out constants. It runs after declaration binding
 `tests/expression-binding/`.
 
 The language rules are in
-[`../lang-doc/UBE-language.md`](../lang-doc/UBE-language.md). This document
+[`../lang-doc/language-spec.md`](../lang-doc/language-spec.md). This document
 gives the interface and the meaning of the recorded facts. The binder gives no
 intrinsic roles, computes no storage sizes and produces no code; see
 [SEMANTIC-STORAGE.md](SEMANTIC-STORAGE.md) for roles and sizes.
@@ -169,7 +169,7 @@ character agrees with the declaration it is written on.
 - A `ByRef` parameter of type `Object` takes a variable of exactly its type
   (mode 2). It takes an argument in parentheses, or the value assigned to a
   property, as a copy (mode 3). Any other argument is refused.
-- `../lang-doc/UBE-language.md`, section 6, has the language rule.
+- `../lang-doc/language-spec.md`, section 6, has the language rule.
 - A Function that returns a record or an array is rejected as unsupported, and
   so are a record or array temporary for a `ByRef` parameter and an array as a
   field of a `Type`.
@@ -201,7 +201,7 @@ character agrees with the declaration it is written on.
   error in the compiler.
 
 How number literals get their kind and how constant arithmetic widens is
-defined in `../lang-doc/UBE-language.md`, sections 3.10 and 3.11.
+defined in `../lang-doc/language-spec.md`, sections 3.10 and 3.11.
 
 ## Array bounds
 

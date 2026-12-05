@@ -1,7 +1,7 @@
 # On … GoTo and On … GoSub
 
 `On … GoTo` and `On … GoSub` work as in Visual Basic 6
-(`lang-doc/UBE-language.md`, section 2). Added to the compiler on 2026-12-01.
+(`lang-doc/language-spec.md`, section 2). Added to the compiler on 2026-12-01.
 The seed does not have them, so the compiler's own source must not use them.
 
 ## What is accepted

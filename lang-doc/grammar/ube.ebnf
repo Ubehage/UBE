@@ -1,5 +1,5 @@
 (* Replaced on 2026-11-30 by language.ebnf, the grammar of Visual Basic 6 plus the
-   additions in ../UBE-language.md. This file is kept only until the tools that read it
+   additions in ../language-spec.md. This file is kept only until the tools that read it
    have been switched over. Do not extend it. *)
 
 (**
@@ -13,8 +13,9 @@
 
   Literal letters are matched without regard to case. HSPACE, NEWLINE, EOF,
   LETTER, LINE_CHAR, COMMENT_TEXT, STRING_TEXT, DATE_TEXT, REAL_TEXT and
-  BRACKET_IDENTIFIER_TEXT and ASM_PAYLOAD_LINE are scanner tokens defined in
-  ../language-spec.md.
+  BRACKET_IDENTIFIER_TEXT and ASM_PAYLOAD_LINE are scanner tokens of the
+  earlier specification (deleted 2026-12-05; see git history). This grammar
+  is not the definition of the language; see ../README.md.
   Horizontal whitespace separates tokens and is otherwise insignificant.
   NEWLINE is significant.
 *)

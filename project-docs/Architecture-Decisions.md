@@ -4,7 +4,7 @@ This file lists the architecture decisions that are in force. Each entry gives
 the decision, the reason, and where it is implemented.
 
 The language itself is defined in
-[`../lang-doc/UBE-language.md`](../lang-doc/UBE-language.md). That document
+[`../lang-doc/language-spec.md`](../lang-doc/language-spec.md). That document
 wins wherever this file disagrees with it.
 
 "Register entry" below means an entry in
@@ -223,7 +223,7 @@ a seperate library."
   capabilities. [`../lang-doc/foreign-abi.md`](../lang-doc/foreign-abi.md)
   describes that boundary.
 
-`../lang-doc/UBE-language.md` section 4 states the same for the standard
+`../lang-doc/language-spec.md` section 4 states the same for the standard
 library: there is no runtime DLL, and library code is compiled into the
 program.
 
@@ -254,11 +254,11 @@ cases.
 
 ## `Static` variables
 
-These are language rules. `../lang-doc/UBE-language.md` does not state them,
+These are language rules. `../lang-doc/language-spec.md` does not state them,
 and this section is their full record. Register entries B10, B11 and B12
 (2026-11-28); the owner's words are not on record. The rules were written for
 declarations with a value (`Static x As T = value`), which are not part of UBE
-(`UBE-language.md` section 6). They move to
+(`language-spec.md` section 6). They move to
 [`../lang-doc/language-details.md`](../lang-doc/language-details.md), which
 has a short note in its "Unsorted" part, when the owner has confirmed or
 dropped them. The compiler has no `Static` today.
@@ -332,7 +332,7 @@ Its stop flag stays set. Cancellation and completion compete for one
 transition, and only the winner's result is delivered. A stop flag that is
 already set refuses entry to a blocking wait; it does not make a Ready value
 invalid. Ordinary waits are different: they return `False` on a stop request
-(`../lang-doc/UBE-language.md` section 3.2).
+(`../lang-doc/language-spec.md` section 3.2).
 
 **Before this is built:** the error numbers must be chosen.
 
@@ -346,10 +346,13 @@ while the initializer survives; races between cancellation and completion.
 
 ## Integer division with `Currency` and `Decimal`
 
-This is a language rule. `../lang-doc/UBE-language.md` does not state it, and
-this section is its full record. Register entry B14 (2026-11-28); the owner's
-words are not on record. The compiler does not implement `Currency` or
-`Decimal` today.
+The language rule is now `../lang-doc/language-spec.md` section 3.11, decided
+by the owner on 2026-12-05 ("It should be native 64bit."). It replaces the
+earlier register entry B14 (2026-11-28, no owner words), which always gave a
+`LongLong`. What VB6 does is measured in
+`../compiler/vb6-measurements/EXPRESSIONS.md` (E11). The compiler does not
+implement `Currency` or `Decimal` today. The details below remain the
+implementation plan where they agree with section 3.11.
 
 **Decision.** For `\` and `Mod`, when either operand is a `Single`, a
 `Double`, a `Currency` or a `Decimal`:
@@ -358,8 +361,8 @@ words are not on record. The compiler does not implement `Currency` or
   number. Then it is checked against the range of a signed 64-bit integer and
   converted to `LongLong`. No narrower integer type and no floating type may
   be used on the way, because that could change the conversion or its range.
-- The result is a `LongLong`. This rule comes before the ordinary choice of a
-  common numeric result type. It does not allow a combination of operand types
+- The result has the kind VB6 gives it (`Long`) when it fits, otherwise
+  `LongLong` (section 3.11). It does not allow a combination of operand types
   that is otherwise forbidden.
 - Operands are evaluated once, left to right, and the first failure ends the
   statement. An operand that is not a finite number, or that is out of range,
@@ -369,9 +372,10 @@ words are not on record. The compiler does not implement `Currency` or
   not zero has the sign of the dividend.
 - The smallest `LongLong` divided by -1 is an overflow. The smallest `LongLong`
   `Mod` -1 is zero, and `Err` is left as it was.
-- A conversion or an operation on constants that is known to be invalid is an
-  error when the program is built. A failure that depends on run-time values
-  follows `UBE-language.md` section 3.4.
+- An operation on constants that is known to be invalid is an error when the
+  program is built only in a `Const`, an `Optional` default or an `Enum` value,
+  as in VB6; elsewhere it fails when it runs, by `language-spec.md` section
+  3.4.
 - Addition, subtraction, multiplication and `/` with `Currency` and `Decimal`
   are not changed. The scaling of `Currency` and the storage of `Decimal` are
   not changed. No new conversion from or to pointers is added.
@@ -389,7 +393,7 @@ destination unchanged after a failure.
 
 ## The `LongLong` literal suffix
 
-The rule is in `../lang-doc/UBE-language.md` section 3.3: a `LongLong` literal
+The rule is in `../lang-doc/language-spec.md` section 3.3: a `LongLong` literal
 ends in `&&`, for example `42&&` and `9223372036854775807&&`.
 
 Details of the decision (register entry B8, 2026-11-28):

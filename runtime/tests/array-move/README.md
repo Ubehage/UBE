@@ -3,7 +3,7 @@
 These gates check the runtime operation `Array.Move`. With it one array
 variable gives its elements to another without copying them, and the source
 variable is left empty. Source code reaches the operation through an
-`Intrinsic` procedure (`lang-doc/UBE-language.md`, section 3.3), which the
+`Intrinsic` procedure (`lang-doc/language-spec.md`, section 3.3), which the
 text below calls `Move`.
 
 Two terms are used below:

@@ -8,7 +8,7 @@ seed builds these modules. The limits of the VB6 bootstrap's own parser are
 listed at the end.
 
 The language the parser reads is defined in
-[`../lang-doc/UBE-language.md`](../lang-doc/UBE-language.md). The source file
+[`../lang-doc/language-spec.md`](../lang-doc/language-spec.md). The source file
 is the authority for the node kinds and diagnostic reasons; this document
 gives the interface and the layout of a node.
 

@@ -1,6 +1,6 @@
 # With
 
-`With` works as in Visual Basic 6 (`lang-doc/UBE-language.md`, section 2) for an
+`With` works as in Visual Basic 6 (`lang-doc/language-spec.md`, section 2) for an
 object of a known class. Added to the compiler on 2026-12-01. The seed does not
 have it, so the compiler's own source must not use it.
 

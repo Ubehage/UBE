@@ -8,7 +8,7 @@ and the clean-up need them; their own record is
 [tests/object-monitors/README.md](tests/object-monitors/README.md).
 
 The language rules are in
-[`../lang-doc/UBE-language.md`](../lang-doc/UBE-language.md): `Exit Loop` is
+[`../lang-doc/language-spec.md`](../lang-doc/language-spec.md): `Exit Loop` is
 section 3.12, other loops are as in VB6 (sections 2 and 6), `SyncLock` is
 section 3.2, and a failed loop condition or a failed opening line is section
 3.4.
@@ -26,7 +26,7 @@ the optimized build.
 `Exit Loop` is not in the compiler today. It was built and verified as
 recorded here, then removed on 2026-12-01 in commit `9792834` because the
 language definition wrongly listed it as not part of UBE. It is to be put
-back (`lang-doc/UBE-language.md` section 3.12).
+back (`lang-doc/language-spec.md` section 3.12).
 
 The implementation that was verified is in commit `966b7a9`. Since the
 removal the compiler reports `Exit Loop` as 8/2/19, and the tests named in
@@ -145,7 +145,7 @@ compiler share one parsing routine and one emission routine for `Do` and
 A difference from VB6: VB6 works out the end value and the step before the
 start value (`tests/loop-control/vb6-order-probe.ps1` shows it). The compiler
 works them out in the order written.
-`../lang-doc/UBE-language.md` does not list this difference.
+`../lang-doc/language-spec.md` does not list this difference.
 
 ### `For Each`
 

@@ -1,4 +1,4 @@
-(* The UBE grammar: Visual Basic 6 plus the additions listed in ../UBE-language.md.
+(* The UBE grammar: Visual Basic 6 plus the additions listed in ../language-spec.md.
 
    Written 2026-11-30 to replace ube.ebnf. Where the two disagree, this file wins.
 
@@ -93,7 +93,7 @@ type-declaration    = [ visibility ], "Type", IDENTIFIER, end-of-line,
                       "End", "Type" ;
 type-member         = IDENTIFIER, [ array-bounds ], "As", type-name ;
 (* UBE addition: a member's type may be the type being declared, or a type that
-   contains it. See ../UBE-language.md section 3.1. *)
+   contains it. See ../language-spec.md section 3.1. *)
 
 enum-declaration    = [ visibility ], "Enum", IDENTIFIER, end-of-line,
                       { [ enum-member ], end-of-line },
@@ -254,12 +254,12 @@ record-range        = expression, [ "To", expression ] | "To", expression ;
 output-list         = [ output-item ], { ( ";" | "," ), [ output-item ] } ;
 output-item         = expression | "Spc", "(", expression, ")" | "Tab", [ "(", expression, ")" ] ;
 
-(* UBE additions for multithreading; see ../UBE-language.md section 3.2. *)
+(* UBE additions for multithreading; see ../language-spec.md section 3.2. *)
 thread-statement    = "CallNew", value-expression
                     | "SyncLock", expression, end-of-line, block, "End", "SyncLock" ;
 
 
-(* UBE addition: inline assembly; see ../UBE-language.md section 3.7. The lines
+(* UBE addition: inline assembly; see ../language-spec.md section 3.7. The lines
    between the two markers are assembly text, not UBE source: they are taken as
    they stand, up to the first line that consists of "End Asm". *)
 assembly-block      = "Asm", NEWLINE, { ASSEMBLY_LINE, NEWLINE }, "End", "Asm" ;

@@ -119,7 +119,7 @@ procedure name (`ManagedSupport.RolePlan`):
   the normal way.
 - Number algorithms stay UBE code. The compiler has no intrinsic that only
   passes a call on to an algorithm. An intrinsic is for an operation the
-  compiler itself supplies (`../lang-doc/UBE-language.md` section 3.3).
+  compiler itself supplies (`../lang-doc/language-spec.md` section 3.3).
 
 The plan changes only after every needed procedure was found. A failure
 leaves the earlier plan as it was.

@@ -7,7 +7,7 @@ This is the record of how the compiler compiles on several threads, how
 The acceptance gate is
 [ACCEPTANCE.md](ACCEPTANCE.md#final-compiler-concurrency-gate). The language
 rules for threads are in
-[`../lang-doc/UBE-language.md`](../lang-doc/UBE-language.md), section 3.2, and
+[`../lang-doc/language-spec.md`](../lang-doc/language-spec.md), section 3.2, and
 the rules for errors in section 3.4.
 
 Words used here: a *request* is one compilation of one project. A *worker* is

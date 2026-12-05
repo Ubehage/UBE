@@ -12,41 +12,17 @@ that says where to resume. `Hierarchy.md` says what each planning file holds.
 
 ## Where to resume
 
-- **Documentation cleanup, paused on 2026-12-05 (unfinished, not committed).**
-  Every document was being rewritten to say what is true now, once, and then
-  checked by an independent agent for lost definitions. The state before it is
-  commit `5237b37`; git-ignored documents are copied in
-  `%TEMP%\ube ignored docs backup 2026-12-05`. State when paused:
-  - Cleaned, checked and corrected: `lang-doc/error-handling.md`,
-    `threading.md`, `managed-memory.md`, `foreign-abi.md`,
-    `bootstrap-profile.md`; `project-docs/` and this file; the test READMEs
-    under `compiler/tests`, `runtime/tests`, `std-lib/tests`; `docs/*.md`.
-    `lang-doc/closure-audit.md` and `adaptive-functions.md` are deleted
-    (checked: nothing lost).
-  - `lang-doc/language-details.md`, `conversion-table.md`, `project-files.md`:
-    cleaned and checked; the corrections from the check were being applied
-    when paused and may be half done. Three rules must be in
-    `language-details.md` before `lang-doc/language-spec.md` and
-    `language-definition.md` may be deleted: a comment may follow the
-    line-continuation `_`; the words UBE adds are reserved and `[Name]` is the
-    way round; `Intrinsic` only in a standard module.
-  - `compiler/*.md` (not the tests): cleanup was in progress when paused; some
-    files are rewritten, some not; not checked. `compiler/Roadmap.md` needs
-    open lines for: put `Exit Loop` back; every bound a `LongLong`;
-    whole-number arithmetic in 64 bits (`lang-doc/UBE-language.md` 3.11,
-    changed by the owner on 2026-12-05; documents that say "at least `Long`"
-    must follow);
-    `AndAlso`/`OrElse` still accepted in `#If`; `Class_Initialize` and
-    `Class_Terminate` refused.
-  - `bootstrap/*.md` and `runtime/`, `std-lib/`, `IDE/` documents: cleaned;
-    their independent checks were running when paused and gave no result.
-  - Still to do after the checks: delete the two old lang-doc files; rename
-    `UBE-language.md` to `language-spec.md` (the owner wants that name to be
-    the authority) and fix every link; rewrite `lang-doc/README.md`; fix the
-    stale pointers in `docs/CLAUDE.md`, `lang-doc/CLAUDE.md`, `navigation.md`;
-    move the six contracts that describe the compiler out of `bootstrap/`;
-    fix `std-lib/tools/build-vb6-inventory.ps1` and regenerate its file.
-- The language is defined by `lang-doc/UBE-language.md`: Visual Basic 6 plus
+- **Documentation cleanup (2026-12-05), nearly finished.** Every document was
+  rewritten and independently checked (commit `d726d26`). Left: delete
+  `lang-doc/language-spec.md` and `language-definition.md` (checked: nothing
+  established is lost); rename `language-spec.md` to `language-spec.md` (the
+  owner's wish) and fix every link; rewrite `lang-doc/README.md`; fix the
+  pointers in `docs/CLAUDE.md`, `lang-doc/CLAUDE.md` and `navigation.md`; move
+  the six contracts that describe the compiler out of `bootstrap/`.
+- **Next: the repair route**, approved by the owner on 2026-12-05. The order
+  and the VB6 behaviour to correct are in `compiler/Roadmap.md`, section
+  "Work in hand"; the measured VB6 behaviour is in `compiler/vb6-measurements/`.
+- The language is defined by `lang-doc/language-spec.md`: Visual Basic 6 plus
   the owner's additions.
 - The current goal is to bring the compiler in line with that definition. The
   ordered list is in `compiler/Roadmap.md`, section "Align the compiler with
@@ -65,11 +41,11 @@ that says where to resume. `Hierarchy.md` says what each planning file holds.
 ## Current goals
 
 - [~] Bring the compiler and the UBE libraries in line with
-  `lang-doc/UBE-language.md`, with source-level debugging and compilation that
+  `lang-doc/language-spec.md`, with source-level debugging and compilation that
   is safe on several threads. Items: `compiler/Roadmap.md`. The requirement
   that the compiler is multithreaded: `project-docs/Development-Plan.md`.
 - [ ] Put `Exit Loop` back into the compiler. It is the owner's addition
-  (`lang-doc/UBE-language.md` section 3.12) and was removed in commit
+  (`lang-doc/language-spec.md` section 3.12) and was removed in commit
   `9792834`. Earlier record: `compiler/LOOP-CONTROL.md`. Item:
   `compiler/Roadmap.md`.
 - [~] Let the compiler find the standard library by itself, so that a project

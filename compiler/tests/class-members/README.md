@@ -3,11 +3,10 @@
 These gates check ordinary fields, `Sub` and `Function` methods and `Me` in a
 class module. The record of the feature as a whole is
 [`../../CLASS-MEMBERS.md`](../../CLASS-MEMBERS.md). The language rules are in
-`lang-doc/` ([language-spec.md](../../../lang-doc/language-spec.md) sections
-6, 7, 9 and 12, and the
-[managed-memory contract](../../../lang-doc/managed-memory.md));
-`lang-doc/UBE-language.md` wins where they disagree. The fixtures add no
-language rule and no lifetime rule.
+`lang-doc/language-spec.md` (classes follow VB6, sections 2 and 6; memory,
+section 7 and the
+[managed-memory contract](../../../lang-doc/managed-memory.md)). The fixtures
+add no language rule and no lifetime rule.
 
 The gates in [`../object-monitors`](../object-monitors/README.md) cover the
 identity of an empty class, locks and roots. The gates here add what those do

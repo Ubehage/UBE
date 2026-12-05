@@ -54,7 +54,7 @@ ASCII, tokens and names over their length limits, and the number suffixes
 `Exit Do`, subtraction, `Or`, `Not`, and `If` and `Do` conditions that succeed
 and that fail. With its normal input it returns 0 at O0 and O2. With the
 changed input it returns exactly 23. The rule for a failed condition is in
-`../../../lang-doc/UBE-language.md`, section 3.4.
+`../../../lang-doc/language-spec.md`, section 3.4.
 
 ## `utf8-check.ps1`
 

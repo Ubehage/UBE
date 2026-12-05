@@ -1,5 +1,12 @@
 # Specification audit, 2026-11-30
 
+> **File names in this record.** It was written on 2026-11-30 and is kept as
+> written, here and in [`spec-audit/`](spec-audit/). The `language-spec.md` and
+> `language-definition.md` it audits were the earlier documents, deleted on
+> 2026-12-05 (see git history before commit `d726d26`). The
+> `UBE-language.md` it names was renamed `lang-doc/language-spec.md` on
+> 2026-12-05 and is the language definition today.
+
 The owner asked for a complete verification of the UBE specifications against
 his vision of an enhanced Visual Basic, on the assumption that text written by
 the earlier AI agent (Codex) is not true merely because it is written.

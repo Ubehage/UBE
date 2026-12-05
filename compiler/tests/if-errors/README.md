@@ -1,7 +1,7 @@
 # A failed If condition
 
 A condition that fails counts as False. The rule is in
-`lang-doc/UBE-language.md`, section 3.4, "A failed condition". This gate
+`lang-doc/language-spec.md`, section 3.4, "A failed condition". This gate
 checks it for `If` and `ElseIf`, through the compiler and through the seed.
 
 ## Run

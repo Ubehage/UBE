@@ -100,13 +100,13 @@ value with a fraction and `&17`.
 ## Different from VB6
 
 The first two differences are language rules. They are defined in
-`lang-doc/UBE-language.md`; this list gives only what the gate checks of
+`lang-doc/language-spec.md`; this list gives only what the gate checks of
 them. The numbers written as 0/11/25 are how the compiler reports a refused
 program: operation, code and reason.
 
 - **`+`, `-`, `*`, `\`, `Mod` and the minus sign on a `Byte` or an
   `Integer`** work as a `Long` (section 3.11 of
-  `lang-doc/UBE-language.md`). With `i = 30000`, `i * 1000` is the `Long`
+  `lang-doc/language-spec.md`). With `i = 30000`, `i * 1000` is the `Long`
   30000000, `i + i` the `Long` 60000 and `i Mod 7` the `Long` 5; with two
   `Byte`s of 200, `b + b` is the `Long` 400; `-m` with the `Integer` -32768
   is the `Long` 32768. Only storing the result in a narrower variable can
@@ -115,7 +115,7 @@ program: operation, code and reason.
   in the arithmetic.
 - **A result of numbers written in the program, or of constants, that does
   not fit their kind** has the next wider kind that holds it (section 3.10
-  of `lang-doc/UBE-language.md`): `30000 + 30000` is the `Long` 60000,
+  of `lang-doc/language-spec.md`): `30000 + 30000` is the `Long` 60000,
   `200 * 200` the `Long` 40000, `2147483647 + 1` the `LongLong` 2147483648,
   `-&H8000` the `Long` 32768, and a `Single` result too large for a `Single`
   is a `Double`. It holds for `+`, `-`, `*`, `\` and the minus sign; `\`

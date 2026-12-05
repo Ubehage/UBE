@@ -38,7 +38,7 @@ held in a `Variant` that is assigned to a `String`, or printed with
 - **Digits.** At most 15 for a `Double` and 7 for a `Single`. The last one is
   rounded, and a half goes away from zero. Zeros at the end are left out.
 - **The decimal sign** is the one of the user's regional settings, read each
-  time. `lang-doc/UBE-language.md` (section 6) says the regional settings
+  time. `lang-doc/language-spec.md` (section 6) says the regional settings
   apply where VB6 uses them.
 - **A number below 1** has a zero before the sign: `0.5`, `-0.5`.
 - **Plain digits** are used when the whole part has at most 15 digits (7 for

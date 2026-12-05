@@ -6,7 +6,7 @@ counts as finished. The *seed* is the VB6-built bootstrap compiler in
 `../bootstrap/`. *O0* and *O2* are the unoptimized and the optimized build.
 
 The language is defined by
-[`../lang-doc/UBE-language.md`](../lang-doc/UBE-language.md); how a failed
+[`../lang-doc/language-spec.md`](../lang-doc/language-spec.md); how a failed
 statement behaves is its section 3.4. The recorded runs of the gates are in
 the feature documents of this folder, in the test folders' `README.md`
 files and in `../bootstrap/RECORDS.md`.
@@ -126,7 +126,7 @@ Each case must observe values, error state and control flow:
 
 The seed keeps its older rules for the kind of a written number and for
 arithmetic on `Byte` and `Integer`. The rules of the language are sections
-3.10 and 3.11 of `../lang-doc/UBE-language.md`; the compiler's gate for them
+3.10 and 3.11 of `../lang-doc/language-spec.md`; the compiler's gate for them
 is `tests/number-kinds/`.
 
 This gate checks scalar values. It does not check memory layout for foreign

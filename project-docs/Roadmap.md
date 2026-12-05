@@ -18,7 +18,7 @@ but a phase is finished only when its exit criteria are met.
 
 | | Phase | What it delivers | Exit criteria | Record |
 |---|---|---|---|---|
-| `[x]` | 1. Agree on the error rules | The language documents and the manual pages agree: a failed call returns nothing, the failed statement is skipped by default, the caller's handler is used, and cleanup is explicit | An audit for contradictions in that scope; the documentation validator passes; undecided points are written down | `../lang-doc/UBE-language.md` section 3.4; `../docs/ROADMAP.md` |
+| `[x]` | 1. Agree on the error rules | The language documents and the manual pages agree: a failed call returns nothing, the failed statement is skipped by default, the caller's handler is used, and cleanup is explicit | An audit for contradictions in that scope; the documentation validator passes; undecided points are written down | `../lang-doc/language-spec.md` section 3.4; `../docs/ROADMAP.md` |
 | `[x]` | 2. Define what the bootstrap accepts | `../lang-doc/bootstrap-profile.md` and the compiler acceptance plan | Every accepted feature has a result that a test can observe; what is excluded gets a diagnostic, not a guess | `../compiler/ACCEPTANCE.md` |
 | `[x]` | 3. Prove the native error flow | The prototype in `../bootstrap/tests/failure-flow/` | Exact assertion results with optimization off and on: success while `Err` holds an old error; no assignment when the statement fails; a handler is not entered again; explicit cleanup; earlier effects kept | `../bootstrap/tests/failure-flow/README.md` |
 | `[x]` | 4. Source to native code for scalars, in VB6 | A `.UBE` project loader with several ordered modules from the start, a source reader, a parser, semantic checks and LLVM output | Manifest validation and ordered loading of several modules are asserted first. Then real UBE test programs are compiled and match the same expected results, including the negative and recovery cases. LLVM text written by hand is not enough | `../bootstrap/RECORDS.md` |
@@ -36,7 +36,7 @@ The compiler's own items are in `../compiler/Roadmap.md`.
 - Do not mark a phase finished because a first implementation exists. Its
   tests, diagnostics and documentation must meet the exit criteria.
 - When a decision changes the language, update
-  [`../lang-doc/UBE-language.md`](../lang-doc/UBE-language.md) first or in the
+  [`../lang-doc/language-spec.md`](../lang-doc/language-spec.md) first or in the
   same change. For project, project-group and resource files, update
   [`../lang-doc/project-files.md`](../lang-doc/project-files.md).
 - [`../Hierarchy.md`](../Hierarchy.md) says what each planning file holds.

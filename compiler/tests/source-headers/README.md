@@ -1,7 +1,7 @@
 # Source file heads
 
 UBE reads source files that start the way Visual Basic 6 writes them
-(`lang-doc/UBE-language.md`, section 4).
+(`lang-doc/language-spec.md`, section 4).
 
 | File | Starts with |
 |---|---|

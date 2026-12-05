@@ -1,6 +1,6 @@
 # Managed memory
 
-The language rule is in [`UBE-language.md`](UBE-language.md), section 7:
+The language rule is in [`language-spec.md`](language-spec.md), section 7:
 strings, arrays and objects are freed automatically, an object's
 `Class_Terminate` runs as soon as nothing refers to the object, and objects
 that only refer to each other are cleaned up too.
@@ -103,7 +103,7 @@ not rely on that.
 - When memory cannot be had, the runtime runs the collector and tries once
   more.
 - If that fails too, the operation fails with error 7 ("Out of memory"). The
-  statement follows the ordinary rules (`UBE-language.md`, section 3.4): no
+  statement follows the ordinary rules (`language-spec.md`, section 3.4): no
   value is given, and the variable being assigned keeps its old value.
 - A value that was only partly built is thrown away, and what it held is
   released.

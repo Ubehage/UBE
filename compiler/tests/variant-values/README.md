@@ -1,7 +1,7 @@
 # Empty and Null as values
 
 `Empty` and `Null` can be written wherever a value stands, as in Visual
-Basic 6 (`lang-doc/UBE-language.md`, section 2).
+Basic 6 (`lang-doc/language-spec.md`, section 2).
 
 ## What is accepted
 
@@ -53,7 +53,7 @@ operators with Null are in the table of
   error 94, as VB6's `Hex$`, `Oct$` and `Str$` answer. VB6's `Hex`, `Oct`
   and `Str` give a `Variant` and answer Null.
 - `Empty + 1` is a `Long`, where VB6 gives an `Integer` (section 3.11 of
-  `lang-doc/UBE-language.md`).
+  `lang-doc/language-spec.md`).
 
 ## Left open
 

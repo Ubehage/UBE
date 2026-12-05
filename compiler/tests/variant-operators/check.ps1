@@ -35,7 +35,7 @@ function New-Project([string]$Name,[string]$SourceFile,[string[]]$Lines,[string]
 
 # What Visual Basic 6 gave, changed where the language differs from it on purpose:
 # - +, -, *, \, Mod and the minus sign work as a Long where Visual Basic works as a Byte or an
-#   Integer (section 3.11 of lang-doc/UBE-language.md), so such a result is a Long.
+#   Integer (section 3.11 of lang-doc/language-spec.md), so such a result is a Long.
 $expected=[IO.File]::ReadAllLines((Join-Path $PSScriptRoot 'vb6-results.txt'),$utf8)
 $widened=@('0','1','2','4','5','100')
 for($index=0;$index -lt $expected.Count;$index++){

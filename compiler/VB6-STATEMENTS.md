@@ -90,7 +90,7 @@ by statement.
   `FileWord` in `compiler/text/catalog.json`.
 - A library procedure that calls one that can fail needs `On Error GoTo` and
   `Err.Raise Err.Number` to pass the error on. A procedure without a handler
-  skips the failed statement (`../lang-doc/UBE-language.md`, section 3.4).
+  skips the failed statement (`../lang-doc/language-spec.md`, section 3.4).
 - `NumberedFiles.bas` is not compiled by the seed (it is not in
   `Compiler.UBE`). `ErrorNumbers.bas` and `FilePrimitives.bas` are.
 

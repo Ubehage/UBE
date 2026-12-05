@@ -60,7 +60,7 @@ Sources and scope: [inventory guide](INVENTORY.md). Raw metadata records preserv
 | `DDB` | Financial | Function | UBECore | type library | Not built yet. |
 | `DeleteSetting` | Interaction | Statement / Sub | UBECore + platform | type library | Portable public contract; OS access behind target adapter. |
 | `Dir` | FileSystem | Function | UBECore + platform | type library | Portable public contract; OS access behind target adapter. |
-| `Dir$` | String spellings | Function | UBECore + platform | VB6 compile probe | String-returning source spelling, checked against VB6. One function with its plain name (lang-doc/UBE-language.md section 3.8). |
+| `Dir$` | String spellings | Function | UBECore + platform | VB6 compile probe | String-returning source spelling, checked against VB6. One function with its plain name (lang-doc/language-spec.md section 3.8). |
 | `DoEvents` | Interaction | Function | UI/platform library | type library | Framework service; not compiler algorithm. Package placement proposed. |
 | `Environ` | Interaction | Function | UBECore + platform | type library | Portable public contract; OS access behind target adapter. |
 | `Environ$` | Interaction | Function | UBECore + platform | type library | Portable public contract; OS access behind target adapter. |
@@ -79,13 +79,13 @@ Sources and scope: [inventory guide](INVENTORY.md). Raw metadata records preserv
 | `Format` | Strings | Function | UBECore | type library | Not built yet. |
 | `Format$` | Strings | Function | UBECore | type library | Not built yet. |
 | `FormatCurrency` | Strings | Function | UBECore | type library | Not built yet. |
-| `FormatCurrency$` | String spellings | Function | UBECore | VB6 compile probe | String-returning source spelling, checked against VB6. One function with its plain name (lang-doc/UBE-language.md section 3.8). |
+| `FormatCurrency$` | String spellings | Function | UBECore | VB6 compile probe | String-returning source spelling, checked against VB6. One function with its plain name (lang-doc/language-spec.md section 3.8). |
 | `FormatDateTime` | Strings | Function | UBECore | type library | Not built yet. |
-| `FormatDateTime$` | String spellings | Function | UBECore | VB6 compile probe | String-returning source spelling, checked against VB6. One function with its plain name (lang-doc/UBE-language.md section 3.8). |
+| `FormatDateTime$` | String spellings | Function | UBECore | VB6 compile probe | String-returning source spelling, checked against VB6. One function with its plain name (lang-doc/language-spec.md section 3.8). |
 | `FormatNumber` | Strings | Function | UBECore | type library | Not built yet. |
-| `FormatNumber$` | String spellings | Function | UBECore | VB6 compile probe | String-returning source spelling, checked against VB6. One function with its plain name (lang-doc/UBE-language.md section 3.8). |
+| `FormatNumber$` | String spellings | Function | UBECore | VB6 compile probe | String-returning source spelling, checked against VB6. One function with its plain name (lang-doc/language-spec.md section 3.8). |
 | `FormatPercent` | Strings | Function | UBECore | type library | Not built yet. |
-| `FormatPercent$` | String spellings | Function | UBECore | VB6 compile probe | String-returning source spelling, checked against VB6. One function with its plain name (lang-doc/UBE-language.md section 3.8). |
+| `FormatPercent$` | String spellings | Function | UBECore | VB6 compile probe | String-returning source spelling, checked against VB6. One function with its plain name (lang-doc/language-spec.md section 3.8). |
 | `Forms` | VBGlobal | Property / accessor | Framework object | type library | Global object/property, not a function. COM licensing requires separate decision. |
 | `FreeFile` | FileSystem | Function | UBECore + platform | type library | Built. |
 | `FV` | Financial | Function | UBECore | type library | Not built yet. |
@@ -93,7 +93,7 @@ Sources and scope: [inventory guide](INVENTORY.md). Raw metadata records preserv
 | `GetAttr` | FileSystem | Function | UBECore + platform | type library | Portable public contract; OS access behind target adapter. |
 | `GetObject` | Interaction | Function | Decision required | type library | Not decided yet how this fits UBE; needs the owner. |
 | `GetSetting` | Interaction | Function | UBECore + platform | type library | Portable public contract; OS access behind target adapter. |
-| `GetSetting$` | String spellings | Function | UBECore + platform | VB6 compile probe | String-returning source spelling, checked against VB6. One function with its plain name (lang-doc/UBE-language.md section 3.8). |
+| `GetSetting$` | String spellings | Function | UBECore + platform | VB6 compile probe | String-returning source spelling, checked against VB6. One function with its plain name (lang-doc/language-spec.md section 3.8). |
 | `Hex` | Conversion | Function | UBECore | type library | Built. |
 | `Hex$` | Conversion | Function | UBECore | type library | Built. |
 | `Hour` | DateTime | Function | UBECore | type library | Not built yet. |
@@ -104,7 +104,7 @@ Sources and scope: [inventory guide](INVENTORY.md). Raw metadata records preserv
 | `InputB` | _HiddenModule | Function | UBECore + platform | type library | Specify byte/Unicode/encoding behavior explicitly; do not expose host string layout. |
 | `InputB$` | _HiddenModule | Function | UBECore + platform | type library | Specify byte/Unicode/encoding behavior explicitly; do not expose host string layout. |
 | `InputBox` | Interaction | Function | UI/platform library | type library | Framework service; not compiler algorithm. Package placement proposed. |
-| `InputBox$` | String spellings | Function | UI/platform library | VB6 compile probe | String-returning source spelling, checked against VB6. One function with its plain name (lang-doc/UBE-language.md section 3.8). |
+| `InputBox$` | String spellings | Function | UI/platform library | VB6 compile probe | String-returning source spelling, checked against VB6. One function with its plain name (lang-doc/language-spec.md section 3.8). |
 | `InStr` | Strings | Function | UBECore | type library | Not built yet. |
 | `InStrB` | Strings | Function | UBECore | type library | Specify byte/Unicode/encoding behavior explicitly; do not expose host string layout. |
 | `InStrRev` | Strings | Function | UBECore | type library | Not built yet. |
@@ -120,7 +120,7 @@ Sources and scope: [inventory guide](INVENTORY.md). Raw metadata records preserv
 | `IsNumeric` | Information | Function | UBECore | type library | Not built yet. |
 | `IsObject` | Information | Function | UBECore + compiler metadata | type library | Compiler supplies type/storage/error metadata; library owns public operation. |
 | `Join` | Strings | Function | UBECore | type library | Not built yet. |
-| `Join$` | String spellings | Function | UBECore | VB6 compile probe | String-returning source spelling, checked against VB6. One function with its plain name (lang-doc/UBE-language.md section 3.8). |
+| `Join$` | String spellings | Function | UBECore | VB6 compile probe | String-returning source spelling, checked against VB6. One function with its plain name (lang-doc/language-spec.md section 3.8). |
 | `Kill` | FileSystem | Statement / Sub | UBECore + platform | type library | Portable public contract; OS access behind target adapter. |
 | `LBound` | Language call forms | Function / special call | UBECore + compiler metadata | Microsoft function index | Built. |
 | `LCase` | Strings | Function | UBECore | type library | Not built yet. |
@@ -155,7 +155,7 @@ Sources and scope: [inventory guide](INVENTORY.md). Raw metadata records preserv
 | `MkDir` | FileSystem | Statement / Sub | UBECore + platform | type library | Portable public contract; OS access behind target adapter. |
 | `Month` | DateTime | Function | UBECore | type library | Not built yet. |
 | `MonthName` | Strings | Function | UBECore | type library | Not built yet. |
-| `MonthName$` | String spellings | Function | UBECore | VB6 compile probe | String-returning source spelling, checked against VB6. One function with its plain name (lang-doc/UBE-language.md section 3.8). |
+| `MonthName$` | String spellings | Function | UBECore | VB6 compile probe | String-returning source spelling, checked against VB6. One function with its plain name (lang-doc/language-spec.md section 3.8). |
 | `MsgBox` | Interaction | Function | UI/platform library | type library | Framework service; not compiler algorithm. Package placement proposed. |
 | `Now` | DateTime | Property / accessor | UBECore + platform | type library | Portable public contract; OS access behind target adapter. |
 | `NPer` | Financial | Function | UBECore | type library | Not built yet. |
@@ -173,7 +173,7 @@ Sources and scope: [inventory guide](INVENTORY.md). Raw metadata records preserv
 | `Randomize` | Math | Statement / Sub | UBECore | type library | Not built yet. |
 | `Rate` | Financial | Function | UBECore | type library | Not built yet. |
 | `Replace` | Strings | Function | UBECore | type library | Not built yet. |
-| `Replace$` | String spellings | Function | UBECore | VB6 compile probe | String-returning source spelling, checked against VB6. One function with its plain name (lang-doc/UBE-language.md section 3.8). |
+| `Replace$` | String spellings | Function | UBECore | VB6 compile probe | String-returning source spelling, checked against VB6. One function with its plain name (lang-doc/language-spec.md section 3.8). |
 | `Reset` | FileSystem | Statement / Sub | UBECore + platform | type library | Portable public contract; OS access behind target adapter. |
 | `RGB` | Information | Function | UBECore | type library | Not built yet. |
 | `Right` | Strings | Function | UBECore | type library | Not built yet. |
@@ -209,7 +209,7 @@ Sources and scope: [inventory guide](INVENTORY.md). Raw metadata records preserv
 | `String$` | Strings | Function | UBECore | type library | Not built yet. |
 | `StrPtr` | _HiddenModule | Function | Decision required | type library | Not decided yet how this fits UBE; needs the owner. |
 | `StrReverse` | Strings | Function | UBECore | type library | Not built yet. |
-| `StrReverse$` | String spellings | Function | UBECore | VB6 compile probe | String-returning source spelling, checked against VB6. One function with its plain name (lang-doc/UBE-language.md section 3.8). |
+| `StrReverse$` | String spellings | Function | UBECore | VB6 compile probe | String-returning source spelling, checked against VB6. One function with its plain name (lang-doc/language-spec.md section 3.8). |
 | `Switch` | Interaction | Function | UBECore | type library | Not built yet. |
 | `SYD` | Financial | Function | UBECore | type library | Not built yet. |
 | `Tab` | Language call forms | Function / special call | UBECore + compiler metadata | Microsoft function index | Built. |
@@ -222,7 +222,7 @@ Sources and scope: [inventory guide](INVENTORY.md). Raw metadata records preserv
 | `Trim` | Strings | Function | UBECore | type library | Not built yet. |
 | `Trim$` | Strings | Function | UBECore | type library | Not built yet. |
 | `TypeName` | Information | Function | UBECore + compiler metadata | type library | Compiler supplies type/storage/error metadata; library owns public operation. |
-| `TypeName$` | String spellings | Function | UBECore + compiler metadata | VB6 compile probe | String-returning source spelling, checked against VB6. One function with its plain name (lang-doc/UBE-language.md section 3.8). |
+| `TypeName$` | String spellings | Function | UBECore + compiler metadata | VB6 compile probe | String-returning source spelling, checked against VB6. One function with its plain name (lang-doc/language-spec.md section 3.8). |
 | `UBound` | Language call forms | Function / special call | UBECore + compiler metadata | Microsoft function index | Built. |
 | `UCase` | Strings | Function | UBECore | type library | Not built yet. |
 | `UCase$` | Strings | Function | UBECore | type library | Not built yet. |
@@ -232,7 +232,7 @@ Sources and scope: [inventory guide](INVENTORY.md). Raw metadata records preserv
 | `VarType` | Information | Function | UBECore + compiler metadata | type library | Built. |
 | `Weekday` | DateTime | Function | UBECore | type library | Not built yet. |
 | `WeekdayName` | Strings | Function | UBECore | type library | Not built yet. |
-| `WeekdayName$` | String spellings | Function | UBECore | VB6 compile probe | String-returning source spelling, checked against VB6. One function with its plain name (lang-doc/UBE-language.md section 3.8). |
+| `WeekdayName$` | String spellings | Function | UBECore | VB6 compile probe | String-returning source spelling, checked against VB6. One function with its plain name (lang-doc/language-spec.md section 3.8). |
 | `Width` | _HiddenModule | Statement / Sub | UBECore | type library | Not built yet. |
 | `Year` | DateTime | Function | UBECore | type library | Not built yet. |
 
@@ -240,7 +240,7 @@ Coverage: 227 distinct source/metadata names; 138 independently listed function 
 
 ## Additions beyond VB6
 
-These UBECore functions come from VBA7 for the types UBE adds (lang-doc/UBE-language.md section 3.3). They are not counted above; see [contracts](INVENTORY.md#additions-beyond-vb6).
+These UBECore functions come from VBA7 for the types UBE adds (lang-doc/language-spec.md section 3.3). They are not counted above; see [contracts](INVENTORY.md#additions-beyond-vb6).
 
 | Function | Origin | UBE owner | Result | Status |
 |---|---|---|---|---|

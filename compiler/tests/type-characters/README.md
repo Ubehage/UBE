@@ -1,7 +1,7 @@
 # Type-declaration characters and constants without a type
 
 This gate checks that UBE reads these declarations as Visual Basic 6 does
-(`lang-doc/UBE-language.md`, section 6, "Declarations").
+(`lang-doc/language-spec.md`, section 6, "Declarations").
 
 ## Type-declaration characters
 
@@ -29,7 +29,7 @@ A character written directly after a name gives its type:
 
 Because the check is the same for every name, a function may be called with or
 without its character (`Left` and `Left$`), which is what section 3.8 of
-`lang-doc/UBE-language.md` asks for.
+`lang-doc/language-spec.md` asks for.
 
 ## Constants without a type
 

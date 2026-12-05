@@ -1,11 +1,11 @@
 # Forms that are not Visual Basic 6
 
-UBE accepts what Visual Basic 6 accepts (`lang-doc/UBE-language.md`, section 2).
+UBE accepts what Visual Basic 6 accepts (`lang-doc/language-spec.md`, section 2).
 Section 6 of that document lists forms the compiler used to accept that VB6 does
 not have. This record covers the ones removed on 2026-12-01.
 
 `Exit Loop` is one of the removed forms, but it is the owner's addition to the
-language and is to be put back (`lang-doc/UBE-language.md`, section 3.12). Until
+language and is to be put back (`lang-doc/language-spec.md`, section 3.12). Until
 then the gate's `exit-loop` case records that today's compiler refuses it. That
 case must change when `Exit Loop` returns.
 
@@ -32,7 +32,7 @@ accept it (`ParseBody` in both `SourceParser` modules).
 
 ## Yes/no library results are Boolean
 
-The rule is in `lang-doc/UBE-language.md`, section 3.2. These procedures follow
+The rule is in `lang-doc/language-spec.md`, section 3.2. These procedures follow
 it:
 
 | Procedure | Library module | `True` means |

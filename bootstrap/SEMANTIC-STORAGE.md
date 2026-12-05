@@ -54,7 +54,7 @@ AggregateLayout.TryLayout(ByRef Bytes() As Byte, _
 
 ## Intrinsic declarations
 
-The rule for `Intrinsic` procedures is in `../lang-doc/UBE-language.md`,
+The rule for `Intrinsic` procedures is in `../lang-doc/language-spec.md`,
 section 3.3. `TryBindPrimitives` requires:
 
 - exactly one `UBE_Primitive` attribute, written for the declaration itself;
@@ -127,7 +127,7 @@ run time.
   the same size are still different types.
 - A `Type` that contains itself, directly or through other types, has no
   finite layout and is rejected, also when it is never used. The design of
-  such types is open (`../lang-doc/UBE-language.md`, section 3.1).
+  such types is open (`../lang-doc/language-spec.md`, section 3.1).
 - A fixed array takes four descriptor cells plus the number of elements times
   the cells of one element. A dynamic array takes four cells. A `ByRef` array
   parameter takes no cells of its own: it borrows the caller's storage.

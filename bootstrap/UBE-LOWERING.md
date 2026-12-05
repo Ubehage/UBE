@@ -10,7 +10,7 @@ Procedure bodies written by the VB6 emitter are never copied into the output
 of this one. Where the VB6 emitter differs from the language definition, the
 language definition wins.
 
-The language rules are in `../lang-doc/UBE-language.md`. Source-level
+The language rules are in `../lang-doc/language-spec.md`. Source-level
 debugging is not built: the source comments in the IR are not LLVM debug
 metadata.
 

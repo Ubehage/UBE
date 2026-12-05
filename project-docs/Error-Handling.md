@@ -5,8 +5,8 @@ handling. It does not define the language.
 
 | Subject | Where it is defined |
 |---|---|
-| The rules for run-time errors (silent errors, `Err`, `WasError`, failed conditions) | [`../lang-doc/UBE-language.md`](../lang-doc/UBE-language.md) section 3.4 |
-| Open points of those rules (members of `Err`, where `Resume` continues, the `Error` statement) | `../lang-doc/UBE-language.md` section 8 |
+| The rules for run-time errors (silent errors, `Err`, `WasError`, failed conditions) | [`../lang-doc/language-spec.md`](../lang-doc/language-spec.md) section 3.4 |
+| Open points of those rules (members of `Err`, where `Resume` continues, the `Error` statement) | `../lang-doc/language-spec.md` section 8 |
 | Details beyond section 3.4 | [`../lang-doc/error-handling.md`](../lang-doc/error-handling.md) |
 | Errors and threads | [`../lang-doc/threading.md`](../lang-doc/threading.md) |
 | Errors at a call from or to foreign code | [`../lang-doc/foreign-abi.md`](../lang-doc/foreign-abi.md) |
@@ -65,7 +65,7 @@ owns, are released by the compiler's own rules.
 ## The `Err` record: requirements for the implementation
 
 The members of `Err` follow VB6 unless the owner says otherwise
-(`../lang-doc/UBE-language.md` section 8). These requirements were proposed for
+(`../lang-doc/language-spec.md` section 8). These requirements were proposed for
 the implementation and are not yet checked by a gate:
 
 - Error codes are stable numbers. A description never controls program logic.

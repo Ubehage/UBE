@@ -1,6 +1,6 @@
 # Threads
 
-The language rules for threads are in [`UBE-language.md`](UBE-language.md),
+The language rules for threads are in [`language-spec.md`](language-spec.md),
 section 3.2: `CallNew` starts a procedure on a new thread, `SyncLock` lets one
 thread at a time run a block, everything else is a library procedure, and a
 missing lock must never crash the program.
@@ -38,7 +38,7 @@ CallNew IdleWorker
   an argument, stays valid for as long as the worker uses it. This holds also
   when the procedure that ran `CallNew` has already returned.
 - If the thread cannot be started, the statement fails and `Err` is recorded
-  (`UBE-language.md`, section 3.4). No thread and no thread number is left
+  (`language-spec.md`, section 3.4). No thread and no thread number is left
   behind.
 
 Limits of the compiler today. Each of these is refused when the program is
@@ -113,7 +113,7 @@ End SyncLock
   `Exit`, `GoTo`, leaving the procedure, a failed statement that jumps to a
   handler, and `Err.Raise`.
 - `SyncLock Nothing` fails with error 91. A block whose opening line fails is
-  skipped as a whole (`UBE-language.md`, section 3.4). A lock that was not
+  skipped as a whole (`language-spec.md`, section 3.4). A lock that was not
   taken is not released.
 - If releasing the lock fails, the procedure is left and the caller's
   statement fails. The procedure's own handler does not run, and the release
@@ -181,7 +181,7 @@ In each of these cases the call fails. It does not return `False`.
 
 A worker *fails* when its entry procedure itself fails, that is, when it
 leaves through `Err.Raise`. A statement that fails inside the entry procedure
-does not make the worker fail (`UBE-language.md`, section 3.4, rule 5).
+does not make the worker fail (`language-spec.md`, section 3.4, rule 5).
 
 - The worker ends in the ordinary way. What the compiler manages is released.
   What the program opened must be closed before `Err.Raise`, as in every

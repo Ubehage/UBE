@@ -98,7 +98,7 @@ are still missing, designing the two additions that go furthest beyond VB6
 (self-referencing types and extensible native types), and growing the standard
 library. Then come the debugger and the IDE.
 
-See the [language definition](lang-doc/UBE-language.md), the
+See the [language definition](lang-doc/language-spec.md), the
 [build instructions](compiler/README.md) and the
 [development plan](project-docs/Development-Plan.md) for details.
 

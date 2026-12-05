@@ -67,7 +67,7 @@ no `PARSE OK`. A failed `--dump-ast` must print no `NODE` record. The first
 error ends the run; the gate does not test recovery after several errors. A
 valid project run afterwards must pass.
 
-`Exit Loop` is part of UBE (`lang-doc/UBE-language.md` section 3.12). The
+`Exit Loop` is part of UBE (`lang-doc/language-spec.md` section 3.12). The
 bootstrap accepted it inside a loop until 2026-12-01, when it was removed from
 the compiler and the bootstrap. It is to be put back. Today the bootstrap
 parser accepts only `Exit Do`, `Exit For` and the exit of the procedure, so it

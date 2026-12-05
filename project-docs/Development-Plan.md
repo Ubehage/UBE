@@ -35,7 +35,7 @@ only for a stated reason and after review, never wholesale.
   compiled.
 - State belongs to one compilation request. There is no global mutable compiler
   state.
-- Do not build what is not designed yet. `../lang-doc/UBE-language.md`
+- Do not build what is not designed yet. `../lang-doc/language-spec.md`
   section 8 lists the open points of the language, inline assembly among them.
   [Error-Handling.md](Error-Handling.md), section "Not decided", lists the
   open points for errors at event, callback and module boundaries.
@@ -76,4 +76,4 @@ gate for one and two workers on Windows x64 has passed; the commands, the
 results and the limits are in `../compiler/CONCURRENCY.md`.
 
 This requirement is about the compiler. The threading rules for programs
-written in UBE are in `../lang-doc/UBE-language.md` section 3.2.
+written in UBE are in `../lang-doc/language-spec.md` section 3.2.

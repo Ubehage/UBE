@@ -1,7 +1,7 @@
 # Property procedures
 
 `Property Get`, `Property Let` and `Property Set` work as in Visual Basic 6
-(`lang-doc/UBE-language.md`, section 2), in a class and in a standard module.
+(`lang-doc/language-spec.md`, section 2), in a class and in a standard module.
 Added to the compiler on 2026-12-01. The seed does not have them, so the
 compiler's own source must not use them.
 

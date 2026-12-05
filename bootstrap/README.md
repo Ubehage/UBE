@@ -114,7 +114,7 @@ Its program calls a function in the second module and returns 42.
 
 [`../lang-doc/bootstrap-profile.md`](../lang-doc/bootstrap-profile.md) lists
 the language forms the seed accepts. The language itself is defined in
-[`../lang-doc/UBE-language.md`](../lang-doc/UBE-language.md). The seed accepts
+[`../lang-doc/language-spec.md`](../lang-doc/language-spec.md). The seed accepts
 only as much as building the UBE compiler requires.
 
 ## Limits

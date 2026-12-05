@@ -1,7 +1,7 @@
 # Operators on a Variant
 
 Every operator of the language works on a `Variant`, as in Visual Basic 6
-(`lang-doc/UBE-language.md`, section 2).
+(`lang-doc/language-spec.md`, section 2).
 
 ## What is accepted
 
@@ -65,7 +65,7 @@ answers as native code and as p-code. `Empty` and `Null` as values are in
 
 - `+`, `-`, `*`, `\`, `Mod` and the minus sign work as a `Long` where VB6
   works as a `Byte` or an `Integer` (section 3.11 of
-  `lang-doc/UBE-language.md`). VB6 gives an `Integer` for `5 + 1` in a
+  `lang-doc/language-spec.md`). VB6 gives an `Integer` for `5 + 1` in a
   `Variant` and a `Long` only when the result does not fit; here the result
   is a `Long` at once. The value is the same. The gate changes those kinds
   in VB6's answers before it compares.

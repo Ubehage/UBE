@@ -1,6 +1,6 @@
 # Declare: procedures of a library
 
-`Declare` works as in Visual Basic 6 (`lang-doc/UBE-language.md`, section 2)
+`Declare` works as in Visual Basic 6 (`lang-doc/language-spec.md`, section 2)
 for numbers, text, a `Type`, `As Any` and `ByVal` at the call site. Added to
 the compiler on 2026-12-01. The seed does not have `Declare`, so the
 compiler's own source must not use it.
@@ -158,7 +158,7 @@ Observed in VB6 itself (probe programs built with `VB6.EXE /make` on
   at 16 bits and keeps the number as it is.
 - `Err.LastDllError`, `AddressOf`, `VarPtr` and `StrPtr` do not exist yet. The
   first two are rows of their own in the language definition.
-- `LongPtr` is not a type yet (`lang-doc/UBE-language.md` lists it); use
+- `LongPtr` is not a type yet (`lang-doc/language-spec.md` lists it); use
   `LongLong`.
 - A library procedure cannot be started as a thread with `CallNew` (0/3/17).
 

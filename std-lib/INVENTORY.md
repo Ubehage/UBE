@@ -8,7 +8,7 @@ windows and the platform. The list with one row per name is
 The inventory is a plan. A row in it does not mean the function is built.
 The rule for all of these functions is the rule of the language: they exist
 under their VB6 names and behave as in VB6
-(`../lang-doc/UBE-language.md` sections 2 and 6).
+(`../lang-doc/language-spec.md` sections 2 and 6).
 
 ## What is built
 
@@ -76,13 +76,13 @@ The test script, `bootstrap/tests/vb6-llvm/probe-aliases.ps1`, is no longer in
 the repository. It is in the Git history before 2026-12-05.
 
 In UBE a function may be called with or without its type character; both name
-the same function (`../lang-doc/UBE-language.md` section 3.8).
+the same function (`../lang-doc/language-spec.md` section 3.8).
 
 ## Who provides what
 
 The compiler understands only the basic building blocks of the language.
 Everything else is library code written in UBE
-(`../lang-doc/UBE-language.md` section 4).
+(`../lang-doc/language-spec.md` section 4).
 
 | Part | Provides |
 |---|---|
@@ -122,7 +122,7 @@ keywords.
 - A value with a fraction is rounded to the nearest whole number; a value
   exactly halfway goes to the even number.
 - A value outside the range is error 6. The call then returns nothing and the
-  statement fails (`../lang-doc/UBE-language.md` section 3.4).
+  statement fails (`../lang-doc/language-spec.md` section 3.4).
 - Success leaves `Err` unchanged.
 - The range of `CLngPtr` follows the pointer size of the compilation target,
   not of the machine that runs the compiler.
@@ -155,14 +155,14 @@ they are given a value that is not text:
 ## Open questions
 
 No decision exists for these. Until one exists, VB6 behavior is the rule
-(`../lang-doc/UBE-language.md` section 2).
+(`../lang-doc/language-spec.md` section 2).
 
 - The byte functions (`AscB`, `MidB`, `LenB`, `StrConv` and the like): VB6
   works on UTF-16 and ANSI bytes; UBECore stores text as UTF-8.
 - The pointer helpers `VarPtr`, `StrPtr` and `ObjPtr` with managed memory.
 - `CVErr` and `IsError`: a `Variant` that holds an error value.
 - `CallByName`, `CreateObject` and `GetObject`: compatibility with COM
-  components is not promised (`../lang-doc/UBE-language.md` section 4), and
+  components is not promised (`../lang-doc/language-spec.md` section 4), and
   nothing may depend on COM without saying so.
 - `Calendar`, and the functions that only exist on the Macintosh (`MacID`,
   `MacScript`).

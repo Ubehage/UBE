@@ -215,7 +215,7 @@ messages apart.
 ### What was built
 
 - A `LongLong` number written in a program has the suffix `&&`
-  (`../lang-doc/UBE-language.md`, section 3.3). Decimal and hexadecimal
+  (`../lang-doc/language-spec.md`, section 3.3). Decimal and hexadecimal
   numbers take it. The suffix `&` for `Long` stays.
 - `^` is only the power operator. It was the `LongLong` suffix before.
 - Inside a text, `"&&"` is two ampersands.

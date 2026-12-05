@@ -8,7 +8,7 @@ of its checks:
 - `source-oracles.json` lists the eight functions and the bit that stands for
   each of them.
 
-The error rules being tested are in `../../../lang-doc/UBE-language.md`,
+The error rules being tested are in `../../../lang-doc/language-spec.md`,
 section 3.4. How the bootstrap implements them is in
 [LOWERING.md](../../LOWERING.md).
 

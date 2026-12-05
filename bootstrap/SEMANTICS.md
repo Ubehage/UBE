@@ -5,7 +5,7 @@ VB6 bootstrap that resolves names and checks types. Its entry point is
 `BindProject`. The list of source forms the bootstrap accepts is in
 [`../lang-doc/bootstrap-profile.md`](../lang-doc/bootstrap-profile.md). The
 language itself is defined in
-[`../lang-doc/UBE-language.md`](../lang-doc/UBE-language.md).
+[`../lang-doc/language-spec.md`](../lang-doc/language-spec.md).
 
 The UBE-written compiler has its own modules for the same work. They are
 described in [DECLARATION-BINDING.md](DECLARATION-BINDING.md),
@@ -62,7 +62,7 @@ Other rules:
 
 ## Program entry
 
-The rule for `Main` is in `../lang-doc/UBE-language.md`, section 3.9. In an
+The rule for `Main` is in `../lang-doc/language-spec.md`, section 3.9. In an
 executable project the bootstrap requires exactly one module-level `Main` with
 no parameters, a `Sub` or a `Function` returning `Long`; anything else gives
 `E_ENTRY`. A library project has no entry: a procedure named `Main` in it is an
@@ -196,7 +196,7 @@ offsets, element sizes and rank.
 ## Intrinsic declarations
 
 An `Intrinsic` procedure is declared without a body and bound to an operation
-the bootstrap supplies (`../lang-doc/UBE-language.md`, section 3.3). The parser
+the bootstrap supplies (`../lang-doc/language-spec.md`, section 3.3). The parser
 keeps a flag on the declaration and a `primitive` child node with the name the
 attribute is written for and the role text.
 

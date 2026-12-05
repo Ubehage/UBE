@@ -2,7 +2,7 @@
 
 This document draws the line between the compiler and the UBECore library
 (`../std-lib/`). The rule behind it is in `CLAUDE.md` of this folder and in
-[`../lang-doc/UBE-language.md`](../lang-doc/UBE-language.md), section 4: the
+[`../lang-doc/language-spec.md`](../lang-doc/language-spec.md), section 4: the
 compiler understands only the essential building blocks of the language.
 Everything else, including the functions VB6 programmers know as built in,
 is library code written in UBE.
@@ -40,7 +40,7 @@ each compilation ([IDE-CONTEXT.md](IDE-CONTEXT.md)).
 - A value worked out when the program is built must be the same as the value
   worked out when the program runs.
 - A function may be called with or without its type character: `Left` and
-  `Left$` are one function (`../lang-doc/UBE-language.md`, section 3.8).
+  `Left$` are one function (`../lang-doc/language-spec.md`, section 3.8).
 - A name is not reserved because it appears in UBECore. The grammar does not
   list library names.
 - `CLngLng` is a UBECore function and needs no grammar

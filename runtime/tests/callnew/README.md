@@ -1,6 +1,6 @@
 # CallNew: workers and what they share with their creator
 
-This gate checks `CallNew` (`lang-doc/UBE-language.md`, section 3.2) from
+This gate checks `CallNew` (`lang-doc/language-spec.md`, section 3.2) from
 source code: what a worker thread shares with the procedure that started it,
 who owns each value, and what happens when memory or thread creation fails.
 

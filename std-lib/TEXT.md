@@ -2,7 +2,7 @@
 
 This document describes how the library stores and handles `String` values
 today. What a `String` means in the language is defined by
-[`../lang-doc/UBE-language.md`](../lang-doc/UBE-language.md): as in VB6.
+[`../lang-doc/language-spec.md`](../lang-doc/language-spec.md): as in VB6.
 
 ## Storage
 
@@ -44,7 +44,7 @@ Public Sub ToUtf8(ByRef Value As String, ByRef Result() As Byte)
 
 Success leaves `Err` unchanged. A failed call returns nothing, so the variable
 that was being assigned keeps its old value
-(`../lang-doc/UBE-language.md` section 3.4).
+(`../lang-doc/language-spec.md` section 3.4).
 
 ## Procedures the compiler calls
 
@@ -141,7 +141,7 @@ storage that an element passed `ByRef` still uses.
 
 Fixed-length `String`, `Currency`, `Decimal`, `Like` and comparison that
 ignores case, and the VB6 string functions such as `Len`, `Mid`, `Left` and
-`InStr`. They are defined by VB6 (`../lang-doc/UBE-language.md` section 6);
+`InStr`. They are defined by VB6 (`../lang-doc/language-spec.md` section 6);
 the procedures above do not replace them.
 
 ## Records

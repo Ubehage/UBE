@@ -6,7 +6,7 @@ x64 executable. Two VB6 modules do it:
 - `src/SourceEmitter.bas` writes the IR.
 - `src/NativeBackend.bas` runs the LLVM tools and publishes the output file.
 
-The language rules are in `../lang-doc/UBE-language.md`; the rules for errors
+The language rules are in `../lang-doc/language-spec.md`; the rules for errors
 are its section 3.4. The source forms the bootstrap accepts are listed in
 `../lang-doc/bootstrap-profile.md`. The gate for this part is
 [`tests/native-compilation`](tests/native-compilation/README.md).
@@ -39,7 +39,7 @@ emitted as IR. The commands `--check`, `--parse`, `--dump-ast`, `--analyze` and
 - `Integer`, `Long` and `LongLong` arithmetic is checked in 16, 32 and 64 bits.
   Two `Byte` values are calculated as `Integer`. (This is the bootstrap's
   rule. The language rule, which the UBE-written compiler follows, is section
-  3.11 of `../lang-doc/UBE-language.md`.)
+  3.11 of `../lang-doc/language-spec.md`.)
 - A narrowing conversion narrows the value, extends it again and compares it
   with the original. Only an equal value is stored.
 

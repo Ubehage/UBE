@@ -384,7 +384,7 @@ owned by the caller and has no changeable global state.
 Decisions:
 
 - At that time a failed `If` or `Do` condition skipped the whole construct.
-  The rule of today is in `../lang-doc/UBE-language.md`, section 3.4.
+  The rule of today is in `../lang-doc/language-spec.md`, section 3.4.
 - The scanner helpers pass a failure on explicitly to the public status and
   diagnostic boundary. Before that, a failed helper call near the call-depth
   limit could be swallowed and the cursor did not advance. The boundary writes

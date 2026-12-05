@@ -1,7 +1,7 @@
 # Calling external libraries
 
 A UBE program calls a procedure of an external library with `Declare`, as in
-Visual Basic 6. [`UBE-language.md`](UBE-language.md), section 6, lists what
+Visual Basic 6. [`language-spec.md`](language-spec.md), section 6, lists what
 belongs to it: `Declare` in any module, `ByVal` at the call site, `AddressOf`,
 `As Any` and `Err.LastDllError`.
 
@@ -17,7 +17,7 @@ still differs from Visual Basic 6 are recorded in
 ## Offering procedures to other programs
 
 Not part of UBE. `Export` is on the list of things that are not part of UBE
-(`UBE-language.md`, section 6). A UBE program cannot offer its procedures to
+(`language-spec.md`, section 6). A UBE program cannot offer its procedures to
 programs written in other languages.
 
 ## Callbacks from external code

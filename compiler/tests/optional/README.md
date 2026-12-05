@@ -1,7 +1,7 @@
 # Optional parameters
 
 `Optional` parameters and `IsMissing` work as in Visual Basic 6
-(`lang-doc/UBE-language.md`, section 2). The seed does not have them, so the
+(`lang-doc/language-spec.md`, section 2). The seed does not have them, so the
 compiler's own source must not use them.
 
 `ParamArray` is not accepted yet; see "Not yet accepted".

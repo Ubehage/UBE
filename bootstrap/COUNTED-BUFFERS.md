@@ -2,7 +2,7 @@
 
 The bootstrap supplies two operations on arrays that the standard library
 cannot write in UBE itself. The library declares each of them as an
-`Intrinsic` procedure (`../lang-doc/UBE-language.md`, section 3.3). They work
+`Intrinsic` procedure (`../lang-doc/language-spec.md`, section 3.3). They work
 on the arrays described in [AGGREGATES.md](AGGREGATES.md) and allocate no
 memory.
 

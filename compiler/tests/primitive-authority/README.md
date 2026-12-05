@@ -1,7 +1,7 @@
 # Restricted primitives of the library
 
 A primitive is an operation the compiler supplies for an `Intrinsic`
-procedure (`lang-doc/UBE-language.md`, section 3.3). Eight primitives are
+procedure (`lang-doc/language-spec.md`, section 3.3). Eight primitives are
 restricted (the scripts call them restricted roles): only the support modules
 installed beside the compiler may declare them. This gate checks that a program cannot get them in another way, and that
 a program can still build a `String` from bytes through the checked, public

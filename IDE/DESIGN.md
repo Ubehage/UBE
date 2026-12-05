@@ -41,7 +41,7 @@ The IDE must offer:
 - stable designer serialization, and safe paired writes of `.frm`/`.ctl` files
   and their `.UBR` resource files;
 - VB6 project import. For an older project that starts in a form, the IDE adds
-  the `Main` that shows the form (`../lang-doc/UBE-language.md` section 3.9);
+  the `Main` that shows the form (`../lang-doc/language-spec.md` section 3.9);
 - accessibility, localization, keyboard navigation, recovery and settings
   migration;
 - tests with large projects, native packaging and signing;

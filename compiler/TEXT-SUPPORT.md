@@ -8,7 +8,7 @@ Related records: the text library is described in `../std-lib/TEXT.md`, the
 runtime side of managed memory in `../runtime/managed-memory.md`, and the
 runtime's text gates in `../runtime/tests/managed-text/README.md`.
 
-**Open:** `../lang-doc/UBE-language.md` (sections 2 and 6) says a `String`
+**Open:** `../lang-doc/language-spec.md` (sections 2 and 6) says a `String`
 behaves as in VB6: it can be changed in place with `Mid(...) =`, and VB6 code
 measures and indexes it as VB6 does. The storage described here is UTF-8
 that cannot be changed in place, and `Text.Length` counts Unicode scalar

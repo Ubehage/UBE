@@ -7,7 +7,7 @@ work was finished on 2026-11-27.
 **Not built yet:** the IDE itself and the source-level debugger. The host
 used in the tests is a test fixture.
 
-`IS_IN_IDE` is not described in `../lang-doc/UBE-language.md`. It is entry
+`IS_IN_IDE` is not described in `../lang-doc/language-spec.md`. It is entry
 B27 of `../project-docs/spec-audit/decision-register.md`.
 
 Words used here: the *seed* is the VB6-built bootstrap compiler. *O0* and

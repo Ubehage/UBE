@@ -9,7 +9,7 @@ in.
 This document lists that part and what the bootstrap rejects. It describes
 the source in `bootstrap/src/`. It does not define the language and gives no
 exceptions to it: the language is defined by
-[`UBE-language.md`](UBE-language.md). The few places where the bootstrap
+[`language-spec.md`](language-spec.md). The few places where the bootstrap
 behaves differently from that definition are listed under
 [Differences from the language definition](#differences-from-the-language-definition).
 
@@ -222,7 +222,7 @@ Accepted:
   `Exit For` leave the nearest loop of that kind. `Exit Sub` and
   `Exit Function` must match the procedure they are in. `While … Wend` has
   no exit statement of its own.
-- `Exit Loop` (section 3.12 of [`UBE-language.md`](UBE-language.md)) is not
+- `Exit Loop` (section 3.12 of [`language-spec.md`](language-spec.md)) is not
   accepted by the bootstrap today. The parser rejects it with `E_PARSE`
   ("Exit must match the containing procedure"), inside a loop and outside
   one. The compiler's own source therefore does not use it.
@@ -250,13 +250,13 @@ other members of `Err`, and every other statement not listed above.
 What the compiled program does when a statement, a condition or a loop header
 fails is described in [`../bootstrap/LOWERING.md`](../bootstrap/LOWERING.md).
 For the forms accepted here it follows section 3.4 of
-[`UBE-language.md`](UBE-language.md), with one exception: an `On Error`
+[`language-spec.md`](language-spec.md), with one exception: an `On Error`
 statement does not clear `Err` (see the table below).
 
 ## Differences from the language definition
 
 The bootstrap gives a number and a result another kind than sections 3.10 and
-3.11 of [`UBE-language.md`](UBE-language.md) do. The compiler's own source is
+3.11 of [`language-spec.md`](language-spec.md) do. The compiler's own source is
 written so that it means the same under both rules.
 
 | Subject | The bootstrap |
@@ -266,7 +266,7 @@ written so that it means the same under both rules.
 | `+`, `-` and `Not` before a `Byte` | Give an `Integer`. |
 | A result of constants that does not fit its kind | Is rejected when the program is built. It is not given a wider kind. |
 | A `Boolean` given to a `Byte` | The range 0 to 255 is checked, so `True` (-1) does not fit: error 6 when the statement runs, or a rejection when the program is built if the value is a constant. VB6 gives 255. |
-| Declarations | Need `As`; type characters on names are not accepted (see section 6 of `UBE-language.md`). |
+| Declarations | Need `As`; type characters on names are not accepted (see section 6 of `language-spec.md`). |
 | An `On Error` statement | Sets the handler only. It does not clear `Err` (section 3.4 says it does). |
 | Whole records | Can be compared with `=` and `<>` when both have the same `Type`. Section 6 says that comparing whole `Type` values is not part of UBE. |
 | A record or an array passed `ByVal` | Is accepted and passed as a copy. The argument must have exactly the `Type`, element type and rank of the parameter. VB6 does not accept these `ByVal`. |

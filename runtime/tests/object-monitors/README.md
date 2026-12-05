@@ -1,7 +1,7 @@
 # Object monitors in the runtime
 
 An object monitor is the lock that belongs to one object. `SyncLock`
-(`lang-doc/UBE-language.md`, section 3.2) uses it. This gate tests the monitor
+(`lang-doc/language-spec.md`, section 3.2) uses it. This gate tests the monitor
 in the runtime directly, without source code.
 
 ## How to run

@@ -1,7 +1,7 @@
 # Conversions and arithmetic
 
 Conversions between types and the kind of an arithmetic result are Visual
-Basic 6's. The rule is in [`UBE-language.md`](UBE-language.md), sections 3.6
+Basic 6's. The rule is in [`language-spec.md`](language-spec.md), sections 3.6
 and 6. This document does not describe VB6. It lists where UBE differs, and
 where each difference is tested.
 
@@ -12,9 +12,9 @@ They are written here as, for example, 0/11/25.
 
 | Difference | Defined in | Tested by |
 |---|---|---|
-| A result worked out when the program is built takes the next wider kind when it does not fit the kind VB6 gives it: `30000 + 30000` is the `Long` 60000. | `UBE-language.md` section 3.10 | `compiler/tests/number-kinds` |
-| `+`, `-`, `*`, `\`, `Mod` and the minus sign work as a `Long` where VB6 works as a `Byte` or an `Integer`. | `UBE-language.md` section 3.11 | `compiler/tests/number-kinds` |
-| `LongLong` exists. | `UBE-language.md` section 3.3 | `compiler/tests/number-kinds` |
+| A result worked out when the program is built takes the next wider kind when it does not fit the kind VB6 gives it: `30000 + 30000` is the `Long` 60000. | `language-spec.md` section 3.10 | `compiler/tests/number-kinds` |
+| Whole-number arithmetic works in 64 bits; a result keeps VB6's kind when it fits, else the next wider kind; only the store into a narrower variable fails. `\`, `Mod` and the logical operators on non-whole or large values work in 64 bits too. Not built yet: today the compiler works in 32 bits and gives `Long` where VB6 gives `Integer` or `Byte`. | `language-spec.md` section 3.11; VB6's kinds in `../compiler/vb6-measurements/NUMBERS.md` | `compiler/tests/number-kinds` (encodes today's behaviour) |
+| `LongLong` exists. | `language-spec.md` section 3.3 | `compiler/tests/number-kinds` |
 
 ## What follows for `LongLong`
 
@@ -42,8 +42,13 @@ Recorded in `compiler/tests/number-kinds/README.md`,
 
 ## Other differences in what the compiler does today
 
-Each line is checked by the gate named in it. The README of that gate gives
-the examples and what VB6 answered.
+These are not language rules. Each is what the compiler does today, and each
+is to be brought in line with VB6 and sections 3.10 and 3.11 of
+`language-spec.md`, except two: the nearest `Double` (VB6's answer there is a
+defect) and `Mod` of -1 by a power of two (VB6's P-code gives -1 too; only its
+native code differs). VB6's measured answers are in
+`../compiler/vb6-measurements/` (`EXPRESSIONS.md`, `NUMBERS.md`). Each line is
+checked by the gate named in it, which encodes today's behaviour.
 
 | Difference | Gate |
 |---|---|
@@ -83,7 +88,7 @@ use of `Null`. The library holds 5, 7 and 9 as constants in
 compiler emits (`compiler/src/NativeText.bas`, `InvalidUseOfNull`).
 
 What happens to a statement when a conversion or a calculation fails is in
-`UBE-language.md` section 3.4.
+`language-spec.md` section 3.4.
 
 ## Where the conversions are built
 

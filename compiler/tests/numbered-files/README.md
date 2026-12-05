@@ -63,7 +63,7 @@ reads from its own place. A refused `Open` leaves the number free, and a
 refused `Line Input` leaves the variable and the place in the file as they
 were.
 
-As everywhere in UBE (`lang-doc/UBE-language.md`, "Silent errors"), a
+As everywhere in UBE (`lang-doc/language-spec.md`, "Silent errors"), a
 statement that fails is skipped unless the procedure has `On Error GoTo`.
 
 ## Different from VB6

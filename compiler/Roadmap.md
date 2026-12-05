@@ -5,7 +5,7 @@ finished item names its record. The task in hand, with its plan, is in
 [Progress.md](Progress.md).
 
 The language is defined by
-[`../lang-doc/UBE-language.md`](../lang-doc/UBE-language.md): Visual Basic 6
+[`../lang-doc/language-spec.md`](../lang-doc/language-spec.md): Visual Basic 6
 plus the owner's additions. The work in hand is the first section below,
 taken in order.
 
@@ -17,6 +17,125 @@ thread.
 Marks: `[x]` finished, `[~]` partly done, `[ ]` open. Numbers such as
 0/8/11 are the operation, code and reason of the message the compiler gives
 today. The *seed* is the VB6-built bootstrap compiler.
+
+## Work in hand: repair route and VB6 behaviour (decided 2026-12-05)
+
+On 2026-12-05 the compiler was compared with real VB6 area by area, and an
+assessment weighed repairing it against rewriting it. The owner approved the
+repair route: keep the scanner, parser and binders; replace the runtime and the
+way values are stored, one step at a time, with the self-build working after
+every step. The measured VB6 behaviour, with probes and results, is in
+[vb6-measurements/](vb6-measurements/); the owner's decisions on it are in
+`../lang-doc/language-spec.md` sections 3.4, 3.11, 3.13, 3.14 and 4.
+
+The runtime and value representation, in this order:
+
+- [ ] **Separate the compiler's runtime from the seed's**, so the seed can be
+  frozen. Today `llvm/windows-runtime.ll` is generated from the same VB6
+  modules the seed embeds (`../runtime/bootstrap/`). The compiler's own source
+  uses no `String`, `Variant`, floating point, objects or `Enum`, so after
+  this step none of the changes below touch the seed.
+- [ ] **Fast managed lookup and allocation.** Every use of a `String`,
+  `Variant` or object finds its block by walking a list of every live block
+  (`@ube.managed.find`); `Text.Concat` copies one byte at a time with three
+  walks per byte; every value is its own `VirtualAlloc` under a spin lock; the
+  collector is quadratic. Measured: `S = S & "x"` 8,000 times takes about 15 s
+  at O2. Fix with a lookup table, a small-block allocator, a real lock, a bulk
+  copy primitive and a linear collector.
+- [ ] **Plain local variables and real stack checks.** Every local is an
+  atomic 8-byte cell, which stops LLVM from optimising; a frame over 128 cells
+  is allocated on the heap on every call. There is no `__chkstk`, so a large
+  frame does not link at O0. Recursion is capped at 256 calls and `GoSub` at
+  126 (VB6: only the stack limits them). Raise error 28 only when the stack
+  really runs out (proposal in
+  [vb6-measurements/RUNTIME-ERRORS-FILES.md](vb6-measurements/RUNTIME-ERRORS-FILES.md)).
+- [ ] **Packed sizes and multi-dimensional arrays.** Every array element and
+  `Type` field takes 8 bytes; arrays have one dimension; a fixed array holds
+  at most 1,048,576 elements. Natural layout is needed for Windows API calls,
+  and every bound becomes a `LongLong` (item below).
+- [ ] **VB6 strings and VB6 object lifetime**: the two items further down,
+  each designed with the owner first.
+
+Invented behaviour to correct (each confirmed by a second agent against VB6;
+details and target behaviour in [vb6-measurements/](vb6-measurements/)):
+
+- [ ] `Dim` resets its variable each time execution passes it; in VB6 a local
+  starts once and `Dim` does nothing at run time. A use before the `Dim` line
+  must be refused. The gate `../runtime/tests/array-declaration` is built on
+  the wrong rule.
+- [ ] A value known at build time that does not fit its destination
+  (`i = 40000`), or an operation that cannot succeed (`0 ^ -1`, `5 \ 0`,
+  `0 / 0`), is refused at build time. VB6 refuses these only in `Const`,
+  `Optional` defaults and `Enum` values; elsewhere it raises the error at run
+  time.
+- [ ] Result kinds: `Integer` and `Byte` arithmetic gives `Long` (`Hex(i - 2)`
+  is `FFFFFFFF`, not `FFFF`); this is part of "Whole-number arithmetic in 64
+  bits" below.
+- [ ] `Select Case` does not convert each `Case` value to the type of the
+  tested value, as VB6 does.
+- [ ] `For Each` does not lock its array: `ReDim`, `Erase` or assignment of it
+  inside the loop must be error 10 and leave it unchanged.
+- [ ] A `Variant` compared with a value of a declared type uses the
+  `Variant`-with-`Variant` rule (`v = "5"` with `v = 5` is `False`; VB6
+  `True`).
+- [ ] A method or property call reads its object before its arguments, and
+  refuses `Nothing` before working them out; `Property Let` with arguments
+  (order: `../lang-doc/language-spec.md` section 3.13).
+- [ ] `Me` cannot be passed `ByRef`; a class variable cannot be passed to
+  `ByRef … As Object`. `ByVal` arrays, `ByVal` records, a `Type` put into a
+  `Variant`, `Friend` in a standard module and whole-`Type` comparison are
+  accepted, though VB6 refuses them.
+- [ ] `2 ^ -1 ^ 2` is 0.25 (VB6: 0.5); `Mod`, `And`, `Or`, `Not` and the
+  other operator words require spaces (`Not(x)` is refused); chained
+  comparisons and `Not` after a tighter operator are refused.
+- [ ] A number turned into text at build time uses the shortest exact form
+  with a full stop (`"a" & 1.5` gives `a1.5`); VB6 uses 15 or 7 digits and the
+  regional decimal sign. `Const` text is read without the regional settings.
+- [ ] `0 / 0` is error 11 (VB6: 6); a `Double` just above the largest
+  `Single` that rounds to it is error 6; `Val`/`CLng` exponent and NUL cases;
+  `Hex`, `Oct`, `Str` of `Null` give error 94 (VB6: `Null`).
+- [ ] Source text: a comment after the continuation `_` is accepted (VB6
+  refuses); a comment ending in ` _` does not continue (VB6 does); names are
+  limited to 128 characters (VB6: 255) and to ASCII letters; `#If` on an
+  undefined constant is refused (VB6: False); spaces required in `F()As Long`;
+  the `D` exponent is refused; `Option Explicit` after a declaration is
+  refused and `Option Explicit On` accepted.
+- [ ] Names: many words VB6 allows as names are refused (`Name`, `Line`,
+  `Error`, `Step`, `Object`, `Property` and others; as `Type` members almost
+  every word); a program's own declaration must win over `CallNew`,
+  `SyncLock`, `Intrinsic`, `LongLong`, `Asm` and `IS_IN_IDE` (section 3.14);
+  `Global` works only on variables; `Module_Initialize`/`Module_Terminate` are
+  refused as names; a module name as qualifier loses to a member of the same
+  name; a source file outside the project folder is refused (allowed by
+  section 4).
+- [ ] Files and errors: a program that ends with a file open exits with
+  status 1; `Put`/`Get` of a `Variant` write and read no type tag;
+  `Input #` field rules (a lone line feed, leading tabs, hexadecimal values,
+  `Variant` kinds); `EOF` on an output file sets `Err` to 5; the file number
+  in `Print #`, `Write #`, `Input #` is worked out once per item; `Seek` after
+  `Append`; opening a file already open for `Binary` is not error 55;
+  `Len = -1` on a `Random` file; `Err.Raise 0` and numbers above 65535 are
+  kept (VB6: error 5).
+
+Gaps found on 2026-12-05 that were not listed before (VB6 accepts, the
+compiler refuses):
+
+- [ ] Statements and forms: `End`, `Stop`, `Erl`, `Error n`, `Error$()`; `:`
+  after a block header (`For …:`, `Do:`, `Else:`); `If c Then 100`;
+  `If c Then Else x = 5`; `Dim` after `:`; `For a(1) = …`; `For Each` over a
+  `Variant` array; named arguments; `Dim o As New Cls`; a `Function` returning
+  an array or a `Type`; a `Variant` holding an array; `Is` between `Variant`s;
+  `TypeOf … Is`; `Like`; `Option Compare`; `Option Private Module`; `^` in
+  `#If`; `Static Function`.
+- [ ] In a class: `Const`, `Private Type`, `Public Enum`, member `Attribute`
+  lines; the same member name in two `Enum`s.
+- [ ] Library: `Abs`, `Sgn`, `IsArray`, `Array`, `IIf`, `Chr`, `Len`;
+  `Err.Description`, `Err.Source`, `Err.HelpFile`, `Err.HelpContext`,
+  assigning `Err.Number`, `Err.Raise` with source and description,
+  `vbObjectError`, `Err.Raise` in `Main`; `Kill`, `FileCopy`, `MkDir`,
+  `Name … As`, `Dir`, `FileLen`, `Reset`; `Seek n, p` without `#`; `Access`
+  clauses; `Line Input #` into a `Variant`. `VarType` returns `Long` (VB6
+  `Integer`).
 
 ## Align the compiler with the language definition
 
@@ -38,7 +157,7 @@ Each item is finished, verified and pushed by itself.
   [tests/non-vb6-forms/README.md](tests/non-vb6-forms/README.md). `Exit Loop`
   was removed with them by mistake; see the next item.
 - [ ] **Put `Exit Loop` back.** It is the owner's addition
-  (`../lang-doc/UBE-language.md`, section 3.12). The earlier implementation
+  (`../lang-doc/language-spec.md`, section 3.12). The earlier implementation
   is in commit `966b7a9`; it was removed in commit `9792834`. Record of what
   was built and verified: [LOOP-CONTROL.md](LOOP-CONTROL.md).
 - [x] **The VB6 statements that were missing**: `Select Case`, `With`,
@@ -52,22 +171,27 @@ Each item is finished, verified and pushed by itself.
 - [ ] **`AndAlso` and `OrElse` in `#If`.** The evaluator of conditional
   compilation still accepts them (`src/ConditionalExpressions.bas`;
   `tests/conditional-compilation/expression-check.ps1` has cases for them).
-  They are not part of UBE (`../lang-doc/UBE-language.md`, section 6).
+  They are not part of UBE (`../lang-doc/language-spec.md`, section 6).
   Remove them.
 - [ ] **`Class_Initialize` and `Class_Terminate`.** The compiler refuses
   them (`DeclarationBinder`, through `SyntaxTokens.IsLifecycleName`). UBE has
-  both (`../lang-doc/UBE-language.md`, section 6). When `Class_Terminate`
+  both (`../lang-doc/language-spec.md`, section 6). When `Class_Terminate`
   runs belongs to "VB6 object lifetime" below.
 - [ ] **Whole-number arithmetic in 64 bits.** `+`, `-`, `*`, `\`, `Mod` and
   the minus sign give the 64-bit answer whatever the kinds of the numbers;
-  only the store into a narrower variable fails (`../lang-doc/UBE-language.md`,
+  only the store into a narrower variable fails (`../lang-doc/language-spec.md`,
   section 3.11, changed by the owner on 2026-12-05). Today `Byte`, `Integer`
   and `Long` arithmetic is done in 32 bits
   ([tests/number-kinds/README.md](tests/number-kinds/README.md)). Narrower
-  arithmetic stays allowed where the answer cannot differ.
+  arithmetic stays allowed where the answer cannot differ. The result keeps
+  VB6's kind when it fits (today `Integer` and `Byte` results are wrongly
+  `Long`); a `Long` overflowing in a `Variant` becomes `LongLong`; `\`, `Mod`
+  and the logical operators on `Single`, `Double`, `Currency`, `Decimal` or a
+  large written number work in 64 bits. The full VB6 kind table is in
+  [vb6-measurements/NUMBERS.md](vb6-measurements/NUMBERS.md).
 - [ ] **Every bound a `LongLong`.** Array bounds, `LBound`, `UBound` and every
   index, in the compiler, the library and the runtime
-  (`../lang-doc/UBE-language.md`, section 4; owner, 2026-12-05). Today they
+  (`../lang-doc/language-spec.md`, section 4; owner, 2026-12-05). Today they
   are `Long` and an array has one dimension
   ([tests/array-bounds/README.md](tests/array-bounds/README.md)).
 - [ ] **VB6 strings.** A `String` that can be changed in place
@@ -85,9 +209,9 @@ Each item is finished, verified and pushed by itself.
   up. Needs a design note first, because the runtime has a tracing collector
   today.
 - [ ] **Design with the owner, then build**: self-referencing types,
-  extensible native types, inline assembly (`../lang-doc/UBE-language.md`,
+  extensible native types, inline assembly (`../lang-doc/language-spec.md`,
   sections 3.1, 3.5 and 3.7).
-- [ ] **Silent errors, the rest** (`../lang-doc/UBE-language.md`, section
+- [ ] **Silent errors, the rest** (`../lang-doc/language-spec.md`, section
   3.4): `WasError` is not built; `Resume` does not exist (8/3/4);
   `On Error Resume Next` and `On Error GoTo 0` do not clear `Err`, and every
   `On Error` statement must.
@@ -100,7 +224,7 @@ Each item is finished, verified and pushed by itself.
   - Remove or rewrite pages for what is not part of UBE (`Interface`,
     `AndAlso`, `OrElse`, `IsNot`, `Exit While`, `Inline`, `Adaptive`,
     `Bytecode`, variable hooks, the `UBE SOURCE` header and the rest of the
-    list in `UBE-language.md` section 6). The manual still shows the removed
+    list in `language-spec.md` section 6). The manual still shows the removed
     forms.
   - Bring the pages on numbers in line with sections 3.10 and 3.11 and with
     VB6's kinds: `language/topics/types.html` still says a number without a
@@ -221,11 +345,11 @@ Declarations and arrays:
 
 A name that is not declared is refused (0/2/10) also without
 `Option Explicit`. VB6 would make it a `Variant`; UBE requires the
-declaration (`../lang-doc/UBE-language.md`, section 3.6). This is not a gap.
+declaration (`../lang-doc/language-spec.md`, section 3.6). This is not a gap.
 
 `Declare` and calls of libraries:
 
-- [ ] `LongPtr` is not a type yet (`../lang-doc/UBE-language.md`, section
+- [ ] `LongPtr` is not a type yet (`../lang-doc/language-spec.md`, section
   3.3).
 - [ ] `Err.LastDllError`, `AddressOf`, `VarPtr` and `StrPtr` do not exist.
 - [ ] The elements of an array and the fields of a `Type` take eight bytes
@@ -252,7 +376,7 @@ Statements:
 - [ ] A counted `For` works out the start value, the end value and the step
   in the order they are written. VB6 works out the end value and the step
   before the start value. The decision is recorded in
-  [LOOP-CONTROL.md](LOOP-CONTROL.md); `../lang-doc/UBE-language.md` does not
+  [LOOP-CONTROL.md](LOOP-CONTROL.md); `../lang-doc/language-spec.md` does not
   list this difference. For the owner to decide.
 
 The records of the single statements list further differences from VB6;

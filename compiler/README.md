@@ -19,7 +19,7 @@ programs for Windows x64 through LLVM.
 | [RECORDS.md](RECORDS.md) and the other `.md` files | Records of finished features |
 
 The language is defined in
-[`../lang-doc/UBE-language.md`](../lang-doc/UBE-language.md).
+[`../lang-doc/language-spec.md`](../lang-doc/language-spec.md).
 
 ## Build
 

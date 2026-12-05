@@ -7,7 +7,7 @@ of each item.
 
 ## The task: align the compiler with the language definition
 
-Started 2026-11-30. The language is defined by `../lang-doc/UBE-language.md`
+Started 2026-11-30. The language is defined by `../lang-doc/language-spec.md`
 (Visual Basic 6 plus the owner's additions). The ordered list of the work is
 the section "Align the compiler with the language definition" in
 `Roadmap.md`.
@@ -224,7 +224,7 @@ ordinary build is optimized and does not notice.
   (`SourceParser.ArrayBoundNode`).
 - A library procedure that calls one that can fail needs `On Error GoTo` and
   `Err.Raise Err.Number` to pass the error on. A procedure without a handler
-  skips the failed statement and goes on (`../lang-doc/UBE-language.md`,
+  skips the failed statement and goes on (`../lang-doc/language-spec.md`,
   section 3.4). In a loop that means it never ends.
 - Many gates list the modules of UBECore they build. A new module must be
   added to each; new procedures in an existing module need no such change.
@@ -304,7 +304,7 @@ ordinary build is optimized and does not notice.
 ### Writing tests
 
 - A procedure without an error handler skips a statement that fails and
-  goes on (`../lang-doc/UBE-language.md`, section 3.4). A test that asks for
+  goes on (`../lang-doc/language-spec.md`, section 3.4). A test that asks for
   the number of an error must have its `On Error GoTo` in the procedure
   where the error happens. A handler in the caller sees nothing.
 - `On Error Resume Next` and `On Error GoTo 0` do not clear `Err` yet. A

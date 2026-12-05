@@ -8,13 +8,13 @@ procedures were added on 2026-12-01 and have their own record,
 What the gates of this feature check, case by case, is in
 [tests/class-members/README.md](tests/class-members/README.md). Classes in
 UBE are VB6 class modules
-([`../lang-doc/UBE-language.md`](../lang-doc/UBE-language.md), sections 2
+([`../lang-doc/language-spec.md`](../lang-doc/language-spec.md), sections 2
 and 6).
 
 **Not built yet:**
 
 - `Class_Initialize` and `Class_Terminate`. The compiler refuses them.
-  `../lang-doc/UBE-language.md` section 6 says UBE has both.
+  `../lang-doc/language-spec.md` section 6 says UBE has both.
 - Events, and interfaces with `Implements`.
 - An array as a field (0/8/11).
 - A method of an instance as the target of `CallNew`.
@@ -81,7 +81,7 @@ VB6-built bootstrap compiler.
   of the call is done.
 - How a failure is delivered, how a failed statement is skipped and how a
   handler of the caller is entered did not change
-  (`../lang-doc/UBE-language.md`, section 3.4).
+  (`../lang-doc/language-spec.md`, section 3.4).
 
 ## Decisions
 

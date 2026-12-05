@@ -1,7 +1,7 @@
 # LBound and UBound
 
 `LBound` and `UBound` give the lowest and the highest index of an array, as in
-Visual Basic 6 (`lang-doc/UBE-language.md`, section 2). Added to the compiler
+Visual Basic 6 (`lang-doc/language-spec.md`, section 2). Added to the compiler
 on 2026-12-04 as the first part of the sixth step of the roadmap item "VB6
 values". The seed does not have them, so the compiler's own source and
 UBECore must not use them.

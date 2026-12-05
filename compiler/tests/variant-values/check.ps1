@@ -36,7 +36,7 @@ function New-Project([string]$Name,[string]$SourceFile,[string[]]$Lines,[string]
 
 # What Visual Basic 6 gave, changed where the language differs from it:
 # - Empty + 1 is a Long, because arithmetic on a narrow kind works as a Long (section 3.11 of
-#   lang-doc/UBE-language.md).
+#   lang-doc/language-spec.md).
 # - Hex, Oct and Str give a String here, so Null handed to them is error 94, as Visual Basic's
 #   Hex$, Oct$ and Str$ answer; its Hex, Oct and Str give Null.
 $expected=[IO.File]::ReadAllLines((Join-Path $PSScriptRoot 'vb6-results.txt'),$utf8)
