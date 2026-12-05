@@ -278,7 +278,7 @@ in [FLOATING-POINT.md](../compiler/FLOATING-POINT.md).
 
 The checked integer-operation extension now admits `*`, integer `\` and `Mod`
 for the existing integer types, with Byte promotion, compile-time diagnostics,
-runtime overflow/zero-divisor FAIL and unchanged failed assignment destinations.
+runtime overflow/zero-divisor failure and unchanged failed assignment destinations.
 This historical gate used the previous grammar: Mod bound more tightly than
 `\`, which bound more tightly than `*`. The owner superseded that ordering on
 2026-11-28 with the VB6 contract; current parsers retain the old grouping pending
@@ -337,7 +337,7 @@ The counted-buffer extension validates exact Intrinsic declarations for the
 existing Array.Length and Memory.CopyBytes roles and executes portable UBECore
 AppendBytes source. `bootstrap/tests/counted-buffers/check.ps1` passed 25 groups
 covering identity binding, actual O0/O2 execution, overlap, span failures,
-record-only Boolean status and explicit wrapper FAIL. Its allocation-free
+record-only Boolean status and explicit wrapper failure. Its allocation-free
 boundary is in [COUNTED-BUFFERS.md](../bootstrap/COUNTED-BUFFERS.md).
 
 The current [dynamic-storage extension](../bootstrap/DYNAMIC-STORAGE.md) is

@@ -73,7 +73,7 @@ representation is not a foreign ABI or a public memory-layout guarantee.
 Record copies snapshot source cells. Array replacements prepare independent
 payloads before publishing descriptors, preserving self-aliasing and evaluation
 order. TryResize/TryCopy return usable Boolean status and record Err on failure;
-ordinary assignment translates failed replacement into fresh FAIL without commit.
+ordinary assignment turns a failed replacement into a failed statement without commit.
 Allocation failure collects eligible unowned/unborrowed leaf blocks and retries
 once. Success preserves sticky Err. Fixed storage
 begins neutral before an initializer runs. Declared records and array elements

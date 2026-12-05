@@ -99,7 +99,7 @@ fixtures and this observer must be updated together when construction order or
 the deliberately marked control-flow assertions change.
 
 The hardened source reference and lock gates each passed six native runs at
-O0/O2: positive exit 0, changed-expectation exit 1, and an escaping helper-FAIL
+O0/O2: positive exit 0, changed-expectation exit 1, and an escaping helper-failure
 control exit 90. They used the frozen compiler in
 `ube loop dependencies compiler d6c55de7-ddcd-40f9-9101-019142785421`.
 Temporary evidence directories are
@@ -115,9 +115,9 @@ The O0/O2 source-emitted lock LLVM files were byte-identical (SHA-256
 the observer compiled that input under both native optimization levels.
 
 These results supersede the initial runs made before hardening. Source entry
-points route unexpected FAIL to failure exit 90, helper results use explicit
+points route an unexpected failure to failure exit 90, helper results use explicit
 False staging and separate assertions, and waits use sentinel staging even
-inside active handlers. The escaping helper-FAIL control produced exit 90 at
+inside active handlers. The escaping helper-failure control produced exit 90 at
 both optimization levels. This prevents default failed-If continuation from
 hiding a failed test. The lock fixture also covers direct Err.Raise in the
 owning locked procedure, which bypasses its own handler and releases its monitor
@@ -130,9 +130,9 @@ rtk proxy powershell -NoProfile -File compiler/tests/object-monitors/retirement-
 ```
 
 The injected helper performs the real release first, then restores only the
-cleanup metadata slots and returns FAIL with Err 5. This avoids an artificial
+cleanup metadata slots and fails with Err 5. This avoids an artificial
 lock leak while exercising the compiler failure path. Both ordinary End SyncLock
-and Exit Function from a held lock must bypass the callee handler, return FAIL
+and Exit Function from a held lock must bypass the callee handler, pass the failure
 to its caller without changing the destination value, preserve Err 5, perform
 exactly one terminal root cleanup, and never retry an acquired release. The
 caller must subsequently acquire the same real monitor successfully.

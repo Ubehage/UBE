@@ -85,7 +85,7 @@ pin ends. Pinning is bounded and cannot be used as permanent general storage.
 
 Automatic collection is mandatory and scheduled by allocation/memory pressure,
 cycle work, and orderly shutdown. `CollectGarbage()` requests a full synchronous
-pass over the snapshot and returns the approved 0/1 status.
+pass over the snapshot and returns a `Boolean`: `True` when storage was reclaimed, otherwise `False`.
 
 Unreachable classes with `Class_Terminate` enter a once-only finalization
 queue. Their storage stays valid through the callback, but resurrection is a
@@ -104,8 +104,8 @@ event edge does not clear unrelated aliases to the event source.
 
 Allocation failure first requests collection and retries once after eligible
 termination. If the requested allocation still cannot be satisfied, the
-language operation reports FAIL and records an out-of-memory error when
-execution can safely continue. No usable value is returned to the containing
+language operation fails and records an out-of-memory error when
+execution can safely continue. No value is returned to the containing
 statement; an unfinished assignment does not commit. Partially constructed
 values are discarded and their initialized managed fields released. Explicitly
 documented record-only bootstrap Try primitives retain their Boolean status

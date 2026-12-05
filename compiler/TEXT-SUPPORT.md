@@ -89,7 +89,7 @@ byte offsets/counts and rejects malformed encodings; it does not strip BOMs or
 terminators. ToUtf8 publishes an independent zero-based byte array only after
 success. Length counts Unicode scalars, including embedded zero. Success
 preserves Err. Invalid spans use Err 9, negative count Err 5, malformed UTF-8
-Err 13 and exhausted allocation Err 7, with normal fresh FAIL behavior.
+Err 13 and exhausted allocation Err 7, with normal failure behavior.
 Empty input produces empty String/array. Exact callable signatures and error
 mapping are recorded here for implementation; no existing
 broad-input Len/CStr/Left declaration is narrowed or replaced.
@@ -126,7 +126,7 @@ language-definition.md and managed-memory.md. Strings have value semantics;
 immutable backing storage may be shared. Character operations use Unicode
 scalar values, not UTF-8 bytes or UTF-16 code units. Empty is the neutral value.
 Allocation failure preserves an unfinished assignment and follows ordinary
-FAIL/Err propagation. Shared reference loads/stores must be safe across threads.
+failure/Err propagation. Shared reference loads/stores must be safe across threads.
 
 ## Implemented increment
 
@@ -344,7 +344,7 @@ The ordinary `Text.bas` library algorithms are now written against the recorded
 import/export, concatenation, binary comparison and admitted integer/Boolean
 conversions. Import copies input bytes before validating them; export snapshots
 the input String and moves a completed owned byte array into its output.
-Construction cleanup and explicit handlers preserve fresh FAIL propagation.
+Construction cleanup and explicit handlers preserve failure propagation.
 `runtime/tests/managed-text/TextProbe.bas` is an actual String acceptance client
 prepared for native integration; it has not passed yet. These source additions
 are not a claim of working managed String support.
@@ -434,7 +434,7 @@ dependency was added.
 completed in 16645 ms against the captured source ledger and reviewed 170926-byte
 runtime asset. This is a build result, not a self-hosting qualification.
 `rtk proxy powershell -NoProfile -File bootstrap/tests/integer-operations/check.ps1 -CompilerExe <TEMP/ube text emitter compiler roots/UBE.exe>`
-then passed the complete integer gate at O0/O2, with evaluation/fresh-FAIL,
+then passed the complete integer gate at O0/O2, with evaluation/new-failure,
 changed-input, exact IR recovery and all sixteen rejected-source preservation
 cases. Evidence: `ube integer operations 0b81fd8b-b692-4303-9050-82dbe731ac38`.
 The preceding failed diagnostic run `f9fd13b0` reproduced the stack-probe link

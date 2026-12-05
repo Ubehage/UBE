@@ -16,7 +16,7 @@ payload and ownership into the destination and leaves the source empty. The
 source must be empty or have independently owned heap-backed storage. A nonempty
 source whose payload is inline storage is rejected before mutation: False is
 returned and Err records 5. This is a Boolean-status primitive, not a language
-FAIL result. The destination may previously contain inline or owned storage.
+failure. The destination may previously contain inline or owned storage.
 Self-move is a successful no-op, including for inline storage. Successful moves
 preserve the existing Err value.
 

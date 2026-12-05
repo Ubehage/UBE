@@ -143,7 +143,7 @@ shutdown:
   %drained = call i1 @ube.thread.drain(ptr @ube.entry.context)
   %disposed = call i1 @ube.context.dispose(ptr @ube.entry.context)
   %clean = and i1 %drained, %disposed
-  ; Defensive native-launch transport status, never a successful UBE FAIL value.
+  ; Defensive native-launch transport status, never a UBE result.
   %final.status = select i1 %clean, i32 %exit.status, i32 1
   ret i32 %final.status
 }

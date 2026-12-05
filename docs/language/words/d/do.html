@@ -16,7 +16,7 @@ Do
     statements
 Loop [While | Until condition]</code></pre><dl><dt><code>condition</code></dt><dd>A Boolean expression: While continues on True; Until continues on False.</dd><dt><code>statements</code></dt><dd>The statements executed in this body.</dd></dl></section><section id="details"><h2>Details</h2>
     <p>A condition after Do is checked before the body. A condition after Loop is checked after the body. Use at most one condition per loop. <code>Exit Do</code> leaves the nearest enclosing Do loop.</p>
-    <p>If evaluating the condition fails, default execution continues after the entire loop. FAIL is neither True nor False, including in an Until condition. An enabled error handler still receives control. A failed ordinary statement inside the body skips only that statement.</p>
+    <p>If evaluating the condition fails, the loop ends and execution continues after it. This is the same for While and Until. An enabled error handler still receives control. A failed ordinary statement inside the body skips only that statement.</p>
 
 
 

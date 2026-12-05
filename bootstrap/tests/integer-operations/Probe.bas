@@ -291,7 +291,7 @@ Private Function CheckEvaluation(ByVal Seed As Long) As Long
     If R <> 1 Or A <> 99 Then CheckEvaluation = 11: Exit Function
 End Function
 
-' Distinguishes fresh FAIL routing from a successful result with an unchanged stale Err.
+' Distinguishes a call that fails now from a successful result with an unchanged stale Err.
 Private Function CheckHandler(ByVal Zero As Long) As Long
     Dim A As LongLong: A = -9223372036854775808&&
     Dim N As LongLong: N = -1

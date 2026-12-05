@@ -60,7 +60,7 @@ Utf16Start and Utf16Length as Long fields.
 Success publishes an independent complete token array, its Count, and a zero
 diagnostic Code. Failure after entering TryScan sets Count to zero, preserves
 the existing token array and publishes the first diagnostic. A call refused
-before entering the procedure follows the ordinary language FAIL contract.
+before entering the procedure follows the ordinary language failure contract.
 Diagnostics contain Code, Reason, ByteOffset, Utf16Offset, Line and Column.
 The numeric categories are:
 
@@ -107,6 +107,6 @@ The [module parser](MODULE-PARSING.md) now
 consumes these tokens and retains actual compiler-module trees. Count and Diagnostic must use output
 storage independent of Tokens; ordinary ByRef aliases otherwise retain their
 explicit mutation semantics. Successful scans preserve Err; ordinary lexical
-rejection is a False status plus a diagnostic, not language FAIL. Allocation
+rejection is a False status plus a diagnostic, not a failed statement. Allocation
 failure additionally retains Err 7. Internal language failures are propagated
 to the public diagnostic boundary rather than silently leaving a cursor still.

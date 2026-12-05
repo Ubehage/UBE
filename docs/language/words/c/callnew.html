@@ -22,9 +22,9 @@ Public Function Main() As Long
     FirstWorker = CallNew SumRange(1, 500, FirstHalf)
     SecondWorker = CallNew SumRange(501, 1000, SecondHalf)
 
-    ' Wait returns 1 when the thread has finished normally. -1 means no time limit.
-    If ThreadPrimitives.Wait(FirstWorker, -1) = 1 And _
-       ThreadPrimitives.Wait(SecondWorker, -1) = 1 Then
+    ' Wait returns True when the thread has finished normally. -1 means no time limit.
+    If ThreadPrimitives.Wait(FirstWorker, -1) And _
+       ThreadPrimitives.Wait(SecondWorker, -1) Then
         Main = FirstHalf + SecondHalf
     End If
 End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 500500. Each worker writes to its own ByRef variable, so the two threads never touch the same storage. Read the totals only after waiting; before that a worker may still be running.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../p/private.html">Private</a><a href="../s/sub.html">Sub</a><a href="../b/byval.html">ByVal</a><a href="../a/as.html">As</a><a href="../l/long.html">Long</a><a href="../d/dim.html">Dim</a><a href="../e/end.html">End</a><a href="../p/public.html">Public</a><a href="../f/function.html">Function</a><a href="../l/longlong.html">LongLong</a><a href="../i/if.html">If</a><a href="../t/then.html">Then</a><a href="../b/byref.html">ByRef</a><a href="../f/for.html">For</a><a href="../t/to.html">To</a><a href="../n/next.html">Next</a><a href="../../../library/thread-status.html">ThreadPrimitives</a><a href="../a/and.html">And</a></div></section><nav class="article-nav"><a href="call.html" data-doc-path="language/words/c/call.html">← Previous: Call</a><a href="case.html" data-doc-path="language/words/c/case.html">Next: Case →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

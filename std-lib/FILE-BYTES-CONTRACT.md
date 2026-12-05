@@ -15,7 +15,7 @@ String or path contracts. File contents are uninterpreted bytes.
 The exact File.TryOpen, File.TryRead, File.TryClose and Error.Set signatures
 are in language-spec.md section 6.2. Role identity comes from UBE_Primitive,
 not procedure spelling. All file primitives return fresh usable Boolean
-status. False is not language FAIL and does not enter an On Error handler.
+status. False does not make the statement fail and does not enter an On Error handler.
 Success sets Failure to zero and preserves incoming Err.
 
 TryOpen requires Token zero and a nonnegative MaximumBytes. It checks the

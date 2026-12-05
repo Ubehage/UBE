@@ -30,8 +30,8 @@ Public Function Main() As Long
     First = CallNew RecordPayments(Book, 1000)
     Second = CallNew RecordPayments(Book, 1000)
 
-    If ThreadPrimitives.Wait(First, -1) = 1 And _
-       ThreadPrimitives.Wait(Second, -1) = 1 Then
+    If ThreadPrimitives.Wait(First, -1) And _
+       ThreadPrimitives.Wait(Second, -1) Then
         Main = Book.Sum()
     End If
 End Function</code></pre><h3>Result</h3><p><code>Main</code> returns 2000. Without the lock, both threads could read the same total and one payment would overwrite the other, giving a smaller and unpredictable result. Keep the locked block short: other threads wait for as long as it runs.</p></section><section class="see-also"><h2>See also</h2><div class="related"><a href="../d/dim.html">Dim</a><a href="../a/as.html">As</a><a href="../f/function.html">Function</a><a href="../l/long.html">Long</a><a href="../i/is.html">Is</a><a href="../e/exit.html">Exit</a><a href="../c/callnew.html">CallNew</a><a href="../a/atomicboolean.html">AtomicBoolean</a><a href="../a/atomiclong.html">AtomicLong</a><a href="../a/atomiclonglong.html">AtomicLongLong</a><a href="../a/atomicobject.html">AtomicObject</a><a href="../s/semaphore.html">Semaphore</a><a href="../t/threadevent.html">ThreadEvent</a><a href="../p/private.html">Private</a><a href="../p/public.html">Public</a><a href="sub.html">Sub</a><a href="../b/byval.html">ByVal</a><a href="../e/end.html">End</a><a href="../f/for.html">For</a><a href="../t/to.html">To</a><a href="../n/next.html">Next</a><a href="../l/longlong.html">LongLong</a><a href="set.html">Set</a><a href="../n/new.html">New</a><a href="../i/if.html">If</a><a href="../../../library/thread-status.html">ThreadPrimitives</a><a href="../a/and.html">And</a><a href="../t/then.html">Then</a></div></section><nav class="article-nav" aria-label="Adjacent A–Z entries"><a href="../s/sub.html" data-doc-path="language/words/s/sub.html">← Previous: Sub</a><a href="../t/text.html" data-doc-path="language/words/t/text.html">Next: Text →</a></nav><footer class="article-footer">UBE language help · Reviewed 2026-11-30</footer></main></body></html>

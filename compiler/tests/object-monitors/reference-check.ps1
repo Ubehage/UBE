@@ -38,7 +38,7 @@ foreach($level in @('0','2')){
    $main=$text.IndexOf('Public Function Main() As Long')
    if($main -lt 0){throw 'Missing source entrypoint'}
    $start=$text.IndexOf('    On Error GoTo Unexpected',$main)
-   if($start -lt 0){throw 'Missing unexpected-FAIL entry handler'}
+   if($start -lt 0){throw 'Missing unexpected-failure entry handler'}
    $finish=$start+'    On Error GoTo Unexpected'.Length
    $text=$text.Insert($finish,"`n    Call UnexpectedFailure()")
    $text+="`nPrivate Sub UnexpectedFailure()`n    Err.Raise 51`nEnd Sub`n"

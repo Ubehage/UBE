@@ -6,7 +6,7 @@
 <p class="lede">Ends a <code>Do</code> loop and can test a final <code>While</code> or <code>Until</code> condition.</p>
 <h2>Syntax</h2><pre><code>Do
     statements
-Loop [While condition | Until condition]</code></pre><dl><dt><code>statements</code></dt><dd>The statements executed in this body.</dd><dt><code>condition</code></dt><dd>A Boolean expression tested after the body: While repeats on True; Until repeats on False.</dd></dl></section><section id="details"><h2>Details</h2><p>A condition after <code>Loop</code> is tested after the body, so the body runs at least once. A failed condition exits the whole loop under default continuation; it is not a successful False, even for Until. Completed body effects remain completed. An enabled handler still receives control.</p>
+Loop [While condition | Until condition]</code></pre><dl><dt><code>statements</code></dt><dd>The statements executed in this body.</dd><dt><code>condition</code></dt><dd>A Boolean expression tested after the body: While repeats on True; Until repeats on False.</dd></dl></section><section id="details"><h2>Details</h2><p>A condition after <code>Loop</code> is tested after the body, so the body runs at least once. A failed condition ends the loop, for While and Until alike. Completed body effects remain completed. An enabled handler still receives control.</p>
 
 </section><section id="example"><h2>Example</h2><p>Loop ends a Do block and can carry the test. A test at the bottom means the body always runs at least once.</p><pre><code data-example="main" data-result="8">Public Function Main() As Long
     Dim Number As Long

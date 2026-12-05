@@ -11,7 +11,7 @@ Public Intrinsic Function IsAlive(ByVal Id As LongLong) As Boolean
 Attribute IsAlive.UBE_Primitive = "Thread.IsAlive"
 End Function
 
-' Returns True for completion or False for timeout/caller stop; worker FAIL is delivered freshly.
+' Returns True for completion or False for timeout/caller stop; the call fails when the worker ended in an error.
 Public Intrinsic Function Wait(ByVal Id As LongLong, ByVal Timeout As LongLong) As Boolean
 Attribute Wait.UBE_Primitive = "Thread.Wait"
 End Function

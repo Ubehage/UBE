@@ -21,9 +21,9 @@ Resolved evidence caveat: the enumeration-lease oracle exposed a test that
 raised directly in a procedure while expecting its own handler. UBE Err.Raise
 exits that procedure; only a caller handler can receive that failure. Several
 functional entry points used `If Not Test() Then ...`, whose entire assertion
-can be skipped if Test reports FAIL. Affected fixtures have been corrected to
-call a raising helper and to reject unexpected FAIL independently of the
-condition and rerun with deliberate escaping-FAIL controls. The hardened
+can be skipped if Test fails. Affected fixtures have been corrected to
+call a raising helper and to reject an unexpected failure independently of the
+condition and rerun with deliberate escaping-failure controls. The hardened
 evidence below supersedes those earlier functional passes. Exact ownership
 instrumentation also passes with the corrected source fixtures. No
 language-definition change was involved.
@@ -63,11 +63,11 @@ d6c55de7 in `ube foreach control dcfc726e-66d3-4486-a285-b5f1cd99a358`:
 This includes scalar/String/Variant/record and object arrays, nominal/generic
 reference boxing, mixed-loop variable preservation, recursive Exit Loop,
 O0/O2 exact-zero and changed-expectation-one results, and injected escaping
-helper FAIL returning 10. The syntax gate also passed six cases in
+helper failure returning 10. The syntax gate also passed six cases in
 `ube foreach syntax 1e3d09e7-18e5-4562-a4dc-12e8eaf8a465`.
 
 Hardened class references and locks each pass six O0/O2 runs, including
-escaping helper FAIL returning 90. Evidence: `ube object references
+escaping helper failure returning 90. Evidence: `ube object references
 923d86a6-9917-4e9f-8004-4b6750e5eb63` and `ube object references
 5741bf8b-836e-45a0-9551-7336a564f9d0`. The updated deterministic cleanup oracle
 passes four runs in `ube source monitor oracle
@@ -81,7 +81,7 @@ retry. Full paths, source hashes, commands and exclusions are in
 
 | Requirement | Final evidence on corrected compiler 68e264aa |
 |---|---|
-| Outermost lexical loop across For/For Each/Do/While | Hardened all-four-kind fixtures and scalar/String/Variant/record/object enumeration pass O0/O2 with changed-expectation and escaping-FAIL controls. |
+| Outermost lexical loop across For/For Each/Do/While | Hardened all-four-kind fixtures and scalar/String/Variant/record/object enumeration pass O0/O2 with changed-expectation and escaping-failure controls. |
 | Intervening non-loop blocks | do-control retains its enclosing If continuation; locks.MixedExit retains the outer SyncLock while retiring the inner lock. Exact busy-result and release-count observer passes. |
 | Current invocation only, including recursion | RecursiveExit(4), NestedCall(4), and recursive enumeration return 5. RecursiveLocks observer checks depths 5,4,4,3,3,2,1 and exactly seven releases, preserving caller ownership and Err 75. |
 | Invalid placement and named exits | Diagnostic gates preserve output sentinels and recover deterministically. Nested named Do/For/While assertions require the outer loop to continue; lease/lock gates prove named-exit cleanup. |
@@ -89,7 +89,7 @@ retry. Full paths, source hashes, commands and exclusions are in
 | Managed lifetime correctness | Retained(3) keeps procedure-local strings/arrays usable through collection and resizing. Enumeration lease oracle requires 1→2→1→0 active leases and cleared 0/-1 bounds, null payload/owner and index 0 before actual drop. |
 | Automatic lock cleanup | MixedExit observes inner worker phase 1 and retained outer worker phase 2. ReentrantExit checks depths 2 then 1. Failure/return tests prove one terminal cleanup, no acquired-release retry and later successful acquisition. |
 | Preserve explicit user resources | resource-control preserves the file token, writes after Exit Loop, then explicitly closes. The harness requires exact file bytes 41,42. |
-| Ordinary flow and failure recovery | Err 17 survives Exit Loop; unexpected FAIL controls fail independently. Header/conversion/allocation/retirement failure gates preserve unfinished destinations and recover without using failed values. |
+| Ordinary flow and failure recovery | Err 17 survives Exit Loop; unexpected-failure controls fail independently. Header/conversion/allocation/retirement failure gates preserve unfinished destinations and recover without using failed values. |
 | Regression qualification | Renewed fixed point, both self-builds' 518 common CLI assertions, unchanged fresh seed corpus, current-source concurrency and 340 package assertions pass. Exact provenance follows. |
 | Documentation | All 32 final-compiler manual-example checks, structural validation and 13 navigation-logic groups pass. Fresh browser rendering remains unverified due to tool-access restrictions; no visual pass is claimed. |
 
@@ -143,7 +143,7 @@ Final object/monitor repetitions also pass on corrected second self-build:
 The retirement statement and return oracles are respectively `ube source monitor
 oracle f2176b11-3b2e-4b0a-8fa6-efe490583524` and `ube source monitor oracle
 06b296f6-fc5b-4bea-b809-8fb649aca200`. All four scripts exit zero, including
-changed-expectation, escaping-FAIL, cleanup-counter and injected retirement
+changed-expectation, escaping-failure, cleanup-counter and injected retirement
 failure controls.
 
 The final compiler also passes all 32 extracted manual-example runs:
@@ -356,7 +356,7 @@ by Do must leave the inner While and execute the outer body twice.
 Both commands use the corrected second self-build executable:
 
 - `rtk proxy powershell -NoProfile -File compiler/tests/loop-control/check.ps1 -CompilerExe <UBE>`: seven rejections and eight O0/O2 positive/negative executions pass, evidence `ube loop control 6884158a-640b-41c8-87a4-cf5be1fce47a`.
-- `rtk proxy powershell -NoProfile -File compiler/tests/loop-control/helper-failure-check.ps1 -CompilerExe <UBE>`: all ten injected escaping-FAIL controls pass, evidence `ube loop helper failure b6efe30d-f2bf-4f28-b997-bddedf25b9f2`.
+- `rtk proxy powershell -NoProfile -File compiler/tests/loop-control/helper-failure-check.ps1 -CompilerExe <UBE>`: all ten injected escaping-failure controls pass, evidence `ube loop helper failure b6efe30d-f2bf-4f28-b997-bddedf25b9f2`.
 
 The full loop/ownership/monitor contract and required compiler regression gates
 have passed. Documentation limits admission: array For Each, empty named
@@ -567,7 +567,7 @@ corrected self-build with the unchanged fresh seed corpus explicitly reused;
 current-source concurrency; 340 package assertions; focused O0/O2 loop, diagnostic,
 allocation/failure, exact lease/root and monitor gates. Final monitor suites pass
 24 native runs; all 32 extracted manual-example runs pass. The final nearest-While
-test addition passes eight native controls and ten injected helper-FAIL controls.
+test addition passes eight native controls and ten injected helper-failure controls.
 
 Exact commands, artifact hashes, source provenance, scope and clause-by-clause
 evidence are in [LOOP-CONTROL.md](LOOP-CONTROL.md). The compiler remains free of

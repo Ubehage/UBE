@@ -19,7 +19,7 @@ decision records.
 
 - [`conversion-table.md`](conversion-table.md) defines implicit conversion and
   failure behavior;
-- [`error-handling.md`](error-handling.md) defines the owner-approved FAIL,
+- [`error-handling.md`](error-handling.md) defines the failed-call,
   statement-continuation and cleanup rules adopted on 2026-11-10; it supersedes
   earlier neutral-result continuation wording in semantic documents;
 - [`managed-memory.md`](managed-memory.md) defines managed values, collection,
@@ -289,7 +289,7 @@ array. `Option Base` affects only omitted lower bounds; explicit bounds always
 win. Array assignment requires identical element type and rank and creates an
 independent value copy with the source bounds. `ReDim Preserve` retains every
 element whose complete index tuple remains in the new bounds. Failed bound,
-index, or allocation operations report FAIL and `Err` under section 9 and
+index, or allocation operations fail and record `Err` under section 9 and
 must leave an existing array unchanged. Implementations shall diagnose
 overflow instead of depending on host or LLVM undefined behavior.
 
@@ -523,13 +523,13 @@ Assigning Nothing or another value after success does not rerun the initializer.
 Only one thread performs a given attempt. Other entrants join that attempt and
 wait without observing its unfinished value. Each attempt has a distinct identity
 and a retained completion outcome. Success publishes the complete value before
-releasing waiters; that publication establishes happens-before visibility. An
-escaping initializer FAIL abandons its unpublished candidate, leaves destination
-storage neutral, and supplies that attempt's fresh FAIL and error record to each
-participant on its own thread. A failure remains failure when Err.Number is zero.
+releasing waiters; that publication establishes happens-before visibility. A
+failed initializer abandons its unpublished candidate and leaves destination
+storage neutral. The access of each participant then fails on its own thread,
+with that attempt's error recorded in that thread's Err. A failure remains failure when Err.Number is zero.
 Completed external side effects are not rolled back and may be repeated by retry.
 Required attempt/outcome and waiter-retention storage is reserved before starting
-initializer code or admitting a waiter. Resource failure reports controlled FAIL
+initializer code or admitting a waiter. On resource failure the access fails in a controlled way
 without starting that initializer or publishing a partially admitted wait.
 
 All participants in a failed attempt observe that failure; they do not retry
@@ -541,23 +541,23 @@ partially initialized value is substituted for an initializer result. Default
 statement skipping and enabled handlers remain the ordinary failure continuation;
 a later statement accessing the still-uninitialized variable is a new use.
 
-An attempt owner's recursive access to that same unfinished Static reports a
-controlled initialization-reentry FAIL instead of waiting for itself or exposing
+An attempt owner's recursive access to that same unfinished Static fails with a
+controlled "initialization reentry" error instead of waiting for itself or exposing
 partial state. If user code handles that failure and the initializer ultimately
 returns normally, the attempt may still succeed. Runtime bookkeeping locks must
 not be held while invoking initializer code. The owning object and candidate
 managed values remain precisely retained throughout initialization and waiting.
 
 Owner-confirmed cancellation rule, 2026-11-28: a stop request wakes a thread
-waiting for another thread's Static initialization and promptly returns a fresh
-initialization-wait-cancelled FAIL to that access. It abandons only that wait,
+waiting for another thread's Static initialization and that access promptly fails with a new
+"initialization wait cancelled" error. It abandons only that wait,
 not the other thread's initializer or its other waiters. The waiting thread's
 ordinary failed-statement/handler rules apply; it is not forcibly terminated.
 Cancellation racing with completion has one ordered outcome: whichever transition
 claims the wait first wins. It cannot deliver both success and failure. The stop
 flag remains sticky. If already set before a blocking wait is admitted, the wait
 reports this cancellation failure without blocking. This exception to successful
-zero-valued cancellation results is also recorded in threading.md.
+`False` cancellation results is also recorded in threading.md.
 
 Initialization reentry and cancelled implicit waits have distinct diagnostic error
 categories. Their stable Err.Number assignments must be allocated in the complete
@@ -791,7 +791,7 @@ external symbols. Other retained metadata gains no primitive meaning.
 A native type may be neutral-initialized/copied/compared without declaring
 either conversion operation. Infallible pack/unpack preserve Err. Checked
 primitive conversions at their parameter/result boundaries keep the existing
-constant-diagnostic and runtime FAIL/Err rules. A library's explicit
+constant-diagnostic and runtime failure/Err rules. A library's explicit
 Try operation may return a fresh Boolean status without consulting stale Err;
 its documented ordinary result is distinct from language conversion failure.
 Fallible managed-storage hooks are a separate approved addition below; they do
@@ -828,7 +828,7 @@ and preserve the old destination on failure. Ordinary allocation failure
 requests collection and one retry, then returns False with Err 7. Success
 preserves incoming Err; status is not inferred from Err. These explicitly
 status-returning bootstrap primitives are record-only interfaces: False is a
-usable Boolean result, not a language FAIL. Their callers must inspect it and
+usable Boolean result, not a failed call. Their callers must inspect it and
 complete owned-resource cleanup before raising a language error when required.
 
 CopyBytes uses zero-based offsets from each array's first stored payload byte,
@@ -1043,8 +1043,8 @@ grouping, evaluation/error rules and original diagnostic/debug locations; it
 does not silently widen explicit suffixes or reassociate runtime expressions.
 Provable overflow, division by zero and impossible destination conversions are
 compile-time errors in these ordinary expressions too. Runtime-dependent
-failures report FAIL and thread-local Err under section 9; no failed result is
-substituted into the remaining expression.
+failures record the thread-local Err under section 9; no value is
+substituted into the remaining expression, which is abandoned.
 
 ### 8.1 Compatibility built-ins and value conversion
 
@@ -1085,7 +1085,7 @@ implicit string conversion or a request to format an array handle. This does
 not prohibit array parameters explicitly required by other APIs such as Join.
 A runtime-dependent Variant is passed normally. The receiving string function
 examines its contained type; an array payload is invalid and the function
-raises an error, exits and returns FAIL under the error-handling contract.
+raises an error, exits and returns nothing under the error-handling contract.
 
 Enum arguments are accepted and converted to the invariant numeric text of
 their selected underlying value, following the existing Enum conversion rule;
@@ -1100,7 +1100,7 @@ individual field whose type is accepted. For example, if MyDataType contains
 Text1 As String and Text2 As String, Left$(Data, 3) is invalid for Data As
 MyDataType, while Left$(Data.Text1, 3) is valid. A runtime-dependent Variant
 containing a forbidden custom datatype is rejected by the receiving function
-through Err.Raise and FAIL, just like an array payload.
+through Err.Raise, so the call fails, just like an array payload.
 
 An internal helper may centralize this input classification. The suggested
 mechanism is Variant tags and compiler/runtime type metadata; inspection of
@@ -1119,13 +1119,13 @@ locale, address layout, or undocumented host conversions.
 
 UBE failures while a program runs never display an automatic message box or
 other modal user interface. Recoverable language failure records the current
-thread's Err and reports a fresh internal FAIL outcome, not a usable neutral
-value. Default behavior is On Error Resume Next: abandon the failed statement
+thread's Err and gives no value at all, not even a neutral
+one. Default behavior is On Error Resume Next: abandon the failed statement
 and continue with the next statement. An enabled label handler receives control
 instead. No unfinished assignment commits and no remaining expression operand
 executes after failure. Completed side effects are not rolled back.
 
-Err.Raise immediately exits the raising procedure and returns FAIL to its
+Err.Raise immediately exits the raising procedure and returns nothing to its
 caller, which handles the failed call under its own error mode. Required
 cleanup of user-owned resources must occur before Err.Raise; code after it
 does not execute. Compiler-owned lifetimes still end safely. The full approved
@@ -1147,8 +1147,8 @@ an uncontrolled crash.
 
 When another procedure call cannot safely be entered because there is not
 enough stack space, and the runtime can safely report the failure, the call
-records Err 28 (out of stack space). The callee does not run; the call returns
-FAIL without a usable result. Argument evaluation and any active
+records Err 28 (out of stack space). The callee does not run; the call fails
+and gives no result. Argument evaluation and any active
 error handling follow the ordinary language rules. If the runtime cannot
 safely report and recover from the condition, the separately documented
 controlled-failure path applies.
@@ -1172,7 +1172,7 @@ Handler mode, target, active state and saved resume location belong to each
 individual procedure invocation. Every invocation, including a recursive call,
 starts in default failed-statement continuation. A callee neither inherits nor
 changes its caller's handler state. On return, its handler state ceases to
-exist; no `On Error GoTo 0` is needed before returning. A returned FAIL is handled
+exist; no `On Error GoTo 0` is needed before returning. A failed call is handled
 by the caller's own invocation state. These local handler lifetimes are separate
 from the thread's persistent `Err` record.
 
@@ -1231,7 +1231,7 @@ loops in callers and other recursive invocations are unaffected. Non-loop
 blocks that enclose the target loop remain active; continuation is not
 necessarily at the procedure's outermost statement level. Normal automatic
 lifetime and lock cleanup applies to scopes actually exited. This is ordinary
-control flow, not FAIL, and it does not implicitly close user-owned resources.
+control flow, not a failure, and it does not implicitly close user-owned resources.
 Existing `Exit For`, `Exit Do` and `Exit While` continue to leave the nearest
 enclosing loop of their named kind; procedure-exit forms are unchanged.
 
@@ -1365,7 +1365,7 @@ not cause automatic reconstruction. Classes use parameterless
 Variable storage ends deterministically with its scope. Managed values that
 are no longer reachable become eligible for automatic collection, which need
 not happen immediately. `CollectGarbage()` requests a synchronous collection
-and returns `Long` 1 if cleanup work was performed, otherwise 0. An unreachable
+and returns `True` if cleanup work was performed, otherwise `False`. An unreachable
 class receives `Class_Terminate` at most once before reclamation. Resurrection
 from termination is an error.
 
@@ -1395,8 +1395,8 @@ loads a fresh default identity for a new lifetime.
 `CallNew Qualified.Procedure(arguments)` uses the same target and argument
 syntax as explicit `Call` for a Sub or Function, including optional parentheses
 for a zero-argument target, and returns a positive `LongLong` program thread identifier on
-success. Creation failure reports FAIL and records `Err`; it does not supply a
-usable zero identifier to the surrounding expression. Identifiers are not native
+success. When creation fails, the statement fails and `Err` is recorded; no
+zero identifier is supplied to the surrounding expression. Identifiers are not native
 handles, are not reused during a process, and may be ignored. A Function's own
 return value is discarded. Arguments are evaluated once from left to right
 before the worker begins and follow ordinary `ByVal` and `ByRef` semantics.
@@ -1413,17 +1413,17 @@ ordering defined in [`threading.md`](threading.md).
 
 Stopping is cooperative. `ThreadRequestStop` records a sticky request and
 wakes approved waits; `ThreadStopRequested()` lets the worker observe it and
-return through normal cleanup. `ThreadWait` returns `1` for successful worker
-completion and `0` for timeout or cancellation, preserving the caller's Err.
-A fresh FAIL escaping the worker's entry procedure ends that worker through ordinary
+return through normal cleanup. `ThreadWait` returns `True` for successful worker
+completion and `False` for timeout or cancellation, preserving the caller's Err.
+When the worker's entry procedure itself fails, that worker ends through ordinary
 completion and compiler-owned cleanup; it does not remotely execute another
 thread's handler or terminate the process. Explicit user resources still need
 explicit cleanup before raising.
 
-The completion retains its fresh outcome separately from the captured error
-number. Normal return with stale Err is successful; fresh FAIL with error number
-zero is still failed. A wait observing failed completion records that captured
-number in its own thread's Err and reports fresh FAIL with no usable result.
+The completion keeps whether the worker succeeded or failed separately from the
+captured error number. Normal return with stale Err is successful; a failure
+with error number zero is still a failure. A wait observing failed completion
+records that captured number in its own thread's Err and fails, with no result.
 Each waiter, including repeated waits, follows its own statement/handler rules.
 Observing either completion outcome makes the worker's preceding actions
 visible. UBE does not forcibly terminate a thread.
@@ -1458,7 +1458,7 @@ The complete implicit relationship matrix is normative in
 [`conversion-table.md`](conversion-table.md). A permitted known conversion is
 performed during compilation where possible. A provably invalid or
 out-of-range constant is a compile-time error. A permitted runtime-dependent
-conversion failure reports FAIL and records the current thread's `Err`.
+conversion failure gives no value and records the current thread's `Err`.
 The failed statement is skipped or its enabled handler receives control;
 an unfinished assignment does not overwrite its destination. Successful
 operations do not clear an earlier error.
@@ -1483,13 +1483,13 @@ decimal digits, choose the nearest to the exact value, breaking an exact tie
 with an even last digit; then apply the fixed/scientific spelling rule.
 
 Integer, `Currency`, and `Decimal` arithmetic is checked. Known overflow or
-division by zero is a compile-time error; runtime-dependent failure reports
-FAIL plus `Err`, with no usable arithmetic result. Owner-confirmed on
+division by zero is a compile-time error; runtime-dependent failure records
+`Err` and gives no arithmetic result. Owner-confirmed on
 2026-11-20: `Single` and `Double` use IEEE-754 finite encodings and
 round-to-nearest/ties-to-even, including signed zero and subnormals, but do
 not admit infinities or NaN. Floating division by zero, overflow to a
 nonfinite result, and invalid numeric domains fail. Known invalid constants
-are compile-time errors; runtime-dependent cases report FAIL plus Err and
+are compile-time errors; runtime-dependent cases fail, record Err and
 preserve unfinished destinations. This replaces the earlier special-value
 rule for all floating operations and conversions, including powers.
 
@@ -1534,8 +1534,8 @@ truncates toward zero and a nonzero remainder has the dividend's sign.
 LongLong's minimum value divided by -1 overflows, while that value `Mod -1`
 succeeds with zero and preserves existing Err. Known-invalid constant
 conversions or arithmetic are compile-time errors, including in ordinary
-initializers and assignments; runtime-dependent failures report fresh FAIL and
-Err without a usable result or unfinished assignment commit. Successful
+initializers and assignments; runtime-dependent failures record a new error in
+Err, give no result and commit no unfinished assignment. Successful
 operations preserve prior Err. This defines the Currency/Decimal contract;
 their implementation admission remains separately tracked in
 [bootstrap-profile.md](bootstrap-profile.md).
@@ -1559,7 +1559,7 @@ defined for UBE. `Option Compare Database` is unsupported and diagnosed.
 
 A `Variant` begins as `Empty` and preserves the exact type assigned to it.
 `Null` propagates through Variant arithmetic and comparison. Conversion of
-`Null` to a fixed type reports FAIL plus `Err`; `IsNull()` is the
+`Null` to a fixed type fails and records `Err`; `IsNull()` is the
 reliable test. `Is` and `IsNot` apply only to object-compatible references.
 
 ## 15. Libraries, exports, and portability

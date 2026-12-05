@@ -2414,7 +2414,7 @@ Private Sub EmitThreadIntrinsic(ByRef Bound As BoundProject, ByRef State As Emis
     Call AddLine(State, "}")
 End Sub
 
-' Binds validated file roles to record-only runtime results without treating False as FAIL.
+' Binds validated file roles to record-only runtime results without treating False as a failed call.
 Private Sub EmitFileIntrinsic(ByRef Bound As BoundProject, ByRef State As EmissionState, ByVal Symbol As Long)
     Dim Parameter As Long, Index As Long
     Dim Arguments(0 To 5) As String, Signature As String, Role As String
@@ -2851,7 +2851,7 @@ Private Sub EmitEntry(ByRef Bound As BoundProject, ByRef State As EmissionState)
     Call AddLine(State, "  %drained = call i1 @ube.thread.drain(ptr @ube.entry.context)")
     Call AddLine(State, "  %disposed = call i1 @ube.context.dispose(ptr @ube.entry.context)")
     Call AddLine(State, "  %clean = and i1 %drained, %disposed")
-    Call AddLine(State, "  ; Defensive native-launch transport status, never a successful UBE FAIL value.")
+    Call AddLine(State, "  ; Defensive native-launch transport status, never a UBE result.")
     Call AddLine(State, "  %final.status = select i1 %clean, i32 %exit.status, i32 1")
     Call AddLine(State, "  ret i32 %final.status")
     Call AddLine(State, "}")

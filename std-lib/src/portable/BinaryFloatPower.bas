@@ -28,7 +28,7 @@ Private Const LargestExactProduct As LongLong = 18014398509481983&&
 ' overflow when positive and zero when negative.
 Private Const OutOfRangeExponent As Long = 5000
 
-' Ordinary bound runtime role: convert record-only failure into language FAIL.
+' Ordinary bound runtime role: turn a record-only failure into a failed call.
 Public Function Evaluate(ByVal BaseBits As LongLong, ByVal PowerBits As LongLong) As LongLong
     Dim Result As LongLong
     On Error GoTo Failed

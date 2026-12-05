@@ -64,13 +64,13 @@ and returns `{ true, False }` when its documented status is False, recording
 Err 5 or 9 without a language failure edge. Forward/backward cell movement
 handles overlap in the current logical-Byte representation without allocation
 or CRT imports. A normal UBECore wrapper can explicitly raise after checking
-that status. Argument conversion and evaluation still use ordinary FAIL paths.
+that status. Argument conversion and evaluation still use the ordinary failure paths.
 The exact scope is in [COUNTED-BUFFERS.md](COUNTED-BUFFERS.md).
 
 The identity-bound Array.TryResize and Array.TryCopy also return usable Boolean
 status. Negative resize counts record Err 5; oversized requests or failed
 allocation retry record Err 7. Successful replacement preserves incoming Err.
-Ordinary whole-array assignment turns a failed replacement into language FAIL
+Ordinary whole-array assignment turns a failed replacement into a failed statement
 without publishing a new descriptor. Eligible unowned/unborrowed leaf blocks
 can be collected before one allocation retry. This scalar/finite-record path is
 not the full managed-object collector. See [DYNAMIC-STORAGE.md](DYNAMIC-STORAGE.md)
@@ -78,7 +78,7 @@ for ownership, allocation quotas and exact admitted signatures.
 
 Every potentially failing operation branches on its own fresh result. Err is
 sticky information, not a success predicate. Trusted Raise records its number
-and immediately returns FAIL from the containing procedure, bypassing that
+and immediately leaves the containing procedure (the caller's statement fails), bypassing that
 procedure's handler. Clear resets the visible number without changing handler
 state. Ordinary successful returns preserve the existing error number.
 This scalar implementation uses Err 6 (Overflow) for checked integer arithmetic

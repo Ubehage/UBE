@@ -10,11 +10,11 @@ features well-defined, modern semantics.
 
 - UBE is always strictly and explicitly typed. `Option Explicit Off` cannot
   disable declaration checking.
-- Recoverable language failures report fresh FAIL and set Err without an
-  automatic dialog. The caller skips the failed statement by default or enters
-  its enabled handler. Err.Raise immediately exits the raising procedure;
+- Recoverable language failures happen silently: the failed call returns
+  nothing and Err records the error, without an automatic dialog. The caller
+  abandons the failed statement by default or enters its enabled handler. Err.Raise immediately exits the raising procedure;
   user-owned resource cleanup must happen before raising. See
-  `../lang-doc/error-handling.md` for the approved contract.
+  `../lang-doc/UBE-language.md` section 3.4 for the rule.
 - Familiar compatibility built-ins such as `Mid$` and `Len` deliberately
   accept documented values of multiple types, converting scalars as needed and
   receiving accepted objects as opaque handles. This library behavior does not

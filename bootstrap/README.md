@@ -96,7 +96,7 @@ three admitted On Error forms. Err members are ordinary syntax at this point.
 Comments, continuations, ASCII bracketed identifiers and integer literal
 spellings retain source positions. Unsupported syntax receives a diagnostic.
 
-Parsing does not resolve names or types, check that Main exists, implement FAIL
+Parsing does not resolve names or types, check that Main exists, implement failure
 behavior or generate executable code. The [bootstrap profile](../lang-doc/bootstrap-profile.md)
 distinguishes this syntax support from later semantic requirements.
 
@@ -145,7 +145,7 @@ On 2026-11-10, the semantic gate passed 76 cases with VB6 6.00.9782; the same
 binary passed all 37 parser and 54 loader cases. No UBE procedures are executed
 by these static checks. Native execution has its own gate below.
 
-A hand-written LLVM prototype first checked the agreed FAIL protocol and
+A hand-written LLVM prototype first checked the agreed failure protocol and
 statement continuation. It was removed on 2026-12-05, because the native
 compilation gate below runs the same cases from real UBE source; its results
 are kept in [tests/failure-flow](tests/failure-flow/README.md). The planned source admission set

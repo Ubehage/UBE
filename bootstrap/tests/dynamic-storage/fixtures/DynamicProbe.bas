@@ -190,7 +190,7 @@ Public Function RaiseWithAlias(ByRef OldValue As Byte, ByRef Values() As Byte) A
     Err.Raise 5
 End Function
 
-' Releases owned local dynamic storage on the explicit FAIL return path.
+' Releases owned local dynamic storage when Err.Raise leaves the procedure.
 Public Sub AllocateAndRaise(ByVal Count As Long)
     Dim LocalValues() As Byte
     Dim Status As Boolean

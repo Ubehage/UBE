@@ -27,8 +27,8 @@ its old `^` LongLong spelling also does not apply to literals, which now use `&&
 
 Adaptive describes the call result, not a dynamically changing implementation
 return type. No second algorithm, type-name dispatch or hard-coded Mid/Left
-compiler implementation is needed. Failure is still FAIL, never a String or
-Variant containing a failure marker.
+compiler implementation is needed. A failed call still gives no value: it never
+returns a String or Variant containing a failure marker.
 
 ## Proposed declaration form
 
@@ -150,4 +150,4 @@ compilation.
 
 Acceptance must cover one implementation, exactly-once evaluation, String
 results inside the body, all expected-type contexts, Variant fallback,
-conversion FAIL, invalid inputs, suffix identity and separate compilation.
+conversion failure, invalid inputs, suffix identity and separate compilation.

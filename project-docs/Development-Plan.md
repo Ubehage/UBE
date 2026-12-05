@@ -36,9 +36,9 @@ from history requires a focused reason and review, not wholesale restoration.
 
 | Work | Deliverable | Gate before advancing |
 |---|---|---|
-| Reconcile decisions | Normative error contracts and affected manual pages agree on fresh FAIL, default statement skipping, caller handlers and explicit cleanup | Scoped contradiction audit, documentation validator, recorded unresolved decisions |
+| Reconcile decisions | Normative error contracts and affected manual pages agree that a failed call returns nothing, on default statement skipping, caller handlers and explicit cleanup | Scoped contradiction audit, documentation validator, recorded unresolved decisions |
 | Define bootstrap source boundary | `../lang-doc/bootstrap-profile.md` and compiler acceptance plan | Every admitted feature has an observable oracle; exclusions are diagnosed rather than guessed |
-| Prove native failure flow | `../bootstrap/tests/failure-flow/` prototype | Exact assertion results at O0 and O2; success with stale Err; no assignment on FAIL; no handler re-entry; explicit cleanup; preserved earlier effects |
+| Prove native failure flow | `../bootstrap/tests/failure-flow/` prototype | Exact assertion results at O0 and O2; success with stale Err; no assignment when the statement fails; no handler re-entry; explicit cleanup; preserved earlier effects |
 | Implement source-to-native scalar path in VB6 | Repository-owned `.UBE` project loader with multiple ordered modules from the outset, source reader, parser, semantic checks and LLVM emission | Assert manifest validation and ordered multi-module loading first; then compile actual UBE fixtures and match the same oracles, including negative/recovery cases; hand-authored IR is not sufficient |
 | Extend bootstrap dependencies | Checked arithmetic, source buffers, arrays/records, library calls and explicit OS I/O | Value/ownership, input-bound, allocation-failure and error-propagation tests for each dependency |
 | Build compiler in UBE | UBE compiler sources and UBECore dependencies using the qualified profile | VB6 bootstrap builds it; it recompiles itself; deterministic artifacts and common conformance corpus agree |
@@ -105,8 +105,8 @@ compiler implementation; generated programs retain their separately specified
 threading semantics.
 
 The owner closed worker-entry completion on 2026-11-13: ThreadWait observing
-a worker's escaping FAIL reports fresh FAIL and the captured error number in
-the waiter's own thread. The contract in `../lang-doc/threading.md` now permits
+a worker that ended in an error fails, and the captured error number is
+recorded in Err on the waiter's own thread. The contract in `../lang-doc/threading.md` now permits
 that focused implementation and its acceptance tests. It does not authorize
 remote handler execution or settle event/UI and foreign callback delivery.
 
@@ -121,7 +121,7 @@ agreed scalar failure flow.
 - `../compiler/Roadmap.md`: compiler dependency order.
 - `../compiler/Progress.md`: exact next task, executed gates and limitations.
 - `../compiler/ACCEPTANCE.md`: source-compiler acceptance requirements.
-- `../lang-doc/error-handling.md`: approved language behavior.
+- `../lang-doc/UBE-language.md` section 3.4: the rule for run-time errors.
 - `Error-Handling.md`: unsettled boundaries and reconciliation audit.
 
 A checklist item is complete only after its stated assertion gate passes.

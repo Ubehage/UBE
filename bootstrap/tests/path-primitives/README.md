@@ -39,7 +39,7 @@ and output when the existing capacity suffices: decoding completes before
 publication.
 
 Successful calls return usable True, set Failure to zero and preserve sticky
-Err. Failure returns usable False rather than FAIL. Codes are 1 for invalid
+Err. Failure returns usable False; the statement does not fail. Codes are 1 for invalid
 input/encoding/capacity (Err 5), 3 for allocation (Err 7), and 5 for an OS or
 second conversion failure (Err 57). FinalPath additionally preserves the
 existing file-registry codes 9 for invalid/stale owner and 13 for a busy owner

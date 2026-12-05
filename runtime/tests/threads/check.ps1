@@ -35,7 +35,7 @@ foreach($level in @('0','2')){
  $built=Run (Join-Path $llvm 'clang.exe') @('--target=x86_64-pc-windows-msvc','-fuse-ld=lld','-nostdlib',('-O'+$level),$ir,$lib,'-o',$exe,'-Wl,/entry:main,/subsystem:console,/stack:8388608')
  if($built.Code -ne 0){throw "Compile failure: $($built.Evidence)`n$($built.Error)"}
  foreach($iteration in 1..10){$ran=Run $exe @();if($ran.Code -ne 42){throw "Probe exit $($ran.Code): $($ran.Evidence)"}}
- Write-Output "PASS O${level}: ten overlap, wait/FAIL, cancellation isolation and complete-owner-cleanup probes"
+ Write-Output "PASS O${level}: ten overlap, wait/failure, cancellation isolation and complete-owner-cleanup probes"
 }
 $faultProbe=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'startup-failure.ll'),$utf8)
 $createWrapper=@'
@@ -141,7 +141,7 @@ foreach($level in @('0','2')){foreach($negative in @($false,$true)){
  if($built.Code -ne 0){throw "Coordination compile failure: $($built.Evidence)`n$($built.Error)"}
  $ran=Run $exe @();$expected=42;if($negative){$expected=97}
  if($ran.Code -ne $expected){throw "Coordination O$level negative${negative} exit $($ran.Code): $($ran.Evidence)"}
- Write-Output "PASS coordination O${level} negative${negative}: simultaneous waiters, Err0 fresh FAIL, stop-wait wakeup, disposal refusal, nested ignored worker drain and empty heap"
+ Write-Output "PASS coordination O${level} negative${negative}: simultaneous waiters, Err0 new failure, stop-wait wakeup, disposal refusal, nested ignored worker drain and empty heap"
 }}
 $context=($templates|Where-Object{$_.name -eq 'ContextPrefix'}).text
 $context=$context.Replace('{0}','1').Replace('{1}','1').Replace('{2}','6904').Replace('{3}','863')

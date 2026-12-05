@@ -29,7 +29,7 @@ sections6,7,9,12 and the [managed-memory contract](../../../lang-doc/managed-mem
   temporaries survive collection and calls. Managed field writes require the
   existing barrier and precise layout; cycles must remain collectible after
   external roots disappear. Object identity is never a raw-address substitute.
-- Nothing member access and failed arguments/methods produce controlled FAIL;
+- Nothing member access and failed arguments/methods fail in a controlled way;
   no failed value commits an assignment. Successful calls preserve stale Err.
   Receiver evaluation, completed side effects and cleanup follow existing
   expression/error rules. Explicit user resources remain user-owned.
@@ -45,14 +45,14 @@ is introduced by these fixtures.
 
 `check.ps1 -CompilerExe <candidate>` prepares the end-to-end acceptance gate;
 `-Suite Execution`, `GC`, or `Diagnostics` isolates its three groups. Execution
-has positive, changed-value and escaping-helper-FAIL runs at O0/O2. Its entry
+has positive, changed-value and escaping-helper-failure runs at O0/O2. Its entry
 handler and staged Boolean results prevent a failed test call from silently
 skipping an assertion. It covers independent fields/aliases, finite record
 copy/ByRef update, managed values, implicit and explicit Me, recursion across
 instances, grouped Me, receiver reassignment during calls and field ByRef,
 receiver capture before a later argument replaces its named reference and
 collects, Nothing-method argument suppression,
-Nothing, receiver failure before RHS effects, fresh FAIL and sticky Err.
+Nothing, receiver failure before RHS effects, new failures and sticky Err.
 
 The GC group emits a separate source probe and adds an observation-only wrapper
 around genuine object allocation. Five captured identities are stored as raw

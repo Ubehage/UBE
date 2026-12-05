@@ -26,10 +26,12 @@ Earlier the same day:
 7. Silent errors:
    "Oh, that was also one of my suggestions: Errors happen in silence and only returns a failcode; some constant that cannot be mistaken for anything else."
    -> The silent error model is the owner's fourth addition. Open: whether a procedure stops and reports the fail code when one of its own statements fails, or skips the statement and continues.
+   Replaced on 2026-12-05: a failed call returns nothing; there is no fail code. See `lang-doc/UBE-language.md` section 3.4.
 
 8. What happens when a statement fails inside a procedure (example: CLng("abc") inside a function):
    "In the above example, nothing happens. It will execute as if "On Error Resume Next" was active. The function that fails (in this case CLng), is responsible for reporting the error. When Err.Raise is called, the procedure should exit immediately and return control to the calling procedure. The failing procedure returns a FAIL-constant (or nothing if it is a regular Sub), and error information is recorded in Err."
    -> Audit rows B1 and B2 are OWNER-CONFIRMED: no automatic propagation to the caller; Err.Raise leaves the procedure at once. The compiler's error model stays as built.
+   Replaced on 2026-12-05: a failed call returns nothing; there is no FAIL constant. The rest of item 8 stands. See `lang-doc/UBE-language.md` section 3.4.
 
 9. The README list is the owner's:
    "I think the most profound changes to Visual Basic that I introuced, it listed in the Readme under differences from VB6:" followed by the five README entries: a minimal compiler core; extensible native types; modern compilation (LLVM); strict declarations, friendly conversions; a different approach to runtime errors.
@@ -57,3 +59,4 @@ Earlier the same day:
 14. WasError:
    "I remember one more thing about error-handling: I want to also introduce `WasError`, a statement that returns True if there was an error that has not yet been handled. Meaning, if Err contains information about a recent error. It only reports True once. After that, it considers that error to be handled regardless of information in Err. Until a new error is raised. Even if its the same errorcode."
    -> Owner addition, in `lang-doc/UBE-language.md` section 3.4. Claude's additions to it, to be confirmed: `Err.Clear` also removes the mark; the mark is per thread.
+   Restated on 2026-12-05: `WasError` reads a hidden flag in Err and resets the flag. The flag is also reset when Err is cleared or when an error handler reacts to the error. See `lang-doc/UBE-language.md` section 3.4.

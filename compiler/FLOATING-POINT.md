@@ -46,7 +46,7 @@ loop of the current invocation, never a caller's loop. It remains unimplemented.
 Literals, constants, scalar storage, arithmetic/comparisons, admitted
 Boolean/integer/String conversions, parameters/results, grouped ByRef
 temporaries, arrays, nested records and worker captures are qualified.
-Fresh FAIL, evaluation order, unfinished destinations and sticky Err are
+New failures, evaluation order, unfinished destinations and sticky Err are
 preserved. Numeric cells never become managed roots.
 
 Single uses binary32 bits in an i64 cell; Double uses binary64 bits.
@@ -105,15 +105,15 @@ Qualified paths below are relative to `$env:TEMP`:
 | Script and arguments | Assertions / result | Evidence directory under TEMP |
 | --- | --- | --- |
 | `runtime/tests/floating-point/frontend/check.ps1 -SeedExe <seed> -CompilerExe <final>` | Nine source fixtures at O0/O2, worker negative controls and eight rejected inputs preserving output; PASS | `ube floating frontend e2db1859-c6d1-435a-8fb1-2fe65b37bc29` |
-| `bootstrap/tests/native-values/check.ps1 -BootstrapExe <seed>` | Actual LLVM emitter: 84 fragments, 1366 vectors, exact bits/FAIL/Err/destinations; O0/O2 PASS | `ube native values c2d56185-8fa1-4d21-80b7-e48c52249144` |
+| `bootstrap/tests/native-values/check.ps1 -BootstrapExe <seed>` | Actual LLVM emitter: 84 fragments, 1366 vectors, exact bits/failure/Err/destinations; O0/O2 PASS | `ube native values c2d56185-8fa1-4d21-80b7-e48c52249144` |
 | `std-lib/tests/floating-point/check.ps1 -CompilerExe <helper compiler>` | 97 exact decimal parsing and failure cases; O0/O2 PASS | UUID `278b074f-b2c2-4d78-a18c-32cf9573f65c` |
 | `std-lib/tests/floating-point/formatting.ps1 -CompilerExe <helper compiler>` | 86 exact shortest texts, independent interval oracle, round trips and atomic failures; O0/O2 PASS | UUID `da1bff56-0891-4cfb-9028-73b8d8362f03` |
-| `std-lib/tests/floating-point/power.ps1 -CompilerExe <helper compiler>` | 180 exact/domain cases at O0/O2, forced refinement, deterministic allocation FAIL and retry; PASS | UUID `fd5448d3-c359-42e5-82b9-1fbd882da606` |
+| `std-lib/tests/floating-point/power.ps1 -CompilerExe <helper compiler>` | 180 exact/domain cases at O0/O2, forced refinement, deterministic allocation failure and retry; PASS | UUID `fd5448d3-c359-42e5-82b9-1fbd882da606` |
 | `std-lib/tests/floating-point/integer-conversions.ps1 -CompilerExe <helper compiler>` | 320 independent exact-rational conversion cases; O0/O2 PASS | UUID `9d3a86ee-2c0f-4bd0-8fce-11afaea6d1da` |
 | `std-lib/tests/floating-point/arithmetic.ps1 -CompilerExe <helper compiler>` | 608 arithmetic cases and 152 comparisons against exact rationals; O0/O2 PASS | UUID `87f5c9ab-a738-4a37-9a1c-6dc6b4e0b6c6` |
 | `bootstrap/tests/constant-values/check.ps1 -BootstrapExe <original seed>` | 137 constant vectors, including powers and invalid domains; O0/O2 PASS | `ube constant values 3616c8ba-3f32-4232-9360-7e5f4df0d131` |
 | `bootstrap/tests/self-hosting/check.ps1 -CompilerExe <final> -BootstrapExe <seed> -CompilerOnly` | 518 final-compiler CLI assertions, deterministic output and backend failure/timeout recovery; PASS | `ube compiler conformance ddcb028b-b437-4155-bc7b-759bed9c0a55` |
-| `bootstrap/tests/concurrent-compilation/check.ps1 -BootstrapExe <seed>` | Current-source single/two-worker determinism, simultaneous requests, cancellation, fresh FAIL, cleanup, overflow and publication/backend recovery; PASS | `ube concurrent compilation 81ba7175-7992-461a-b6fc-6f17b208fd86` |
+| `bootstrap/tests/concurrent-compilation/check.ps1 -BootstrapExe <seed>` | Current-source single/two-worker determinism, simultaneous requests, cancellation, new failure, cleanup, overflow and publication/backend recovery; PASS | `ube concurrent compilation 81ba7175-7992-461a-b6fc-6f17b208fd86` |
 
 The separate common seed/compiler run passed 1004 assertions in
 `ube compiler conformance 68a6dc56-d041-4648-a0f7-364193102e2f`.

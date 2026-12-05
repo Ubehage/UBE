@@ -72,7 +72,7 @@ does not fall back to the support declaration. A user module's Raise procedure
 remains an ordinary call.
 
 The pass validates the admitted signatures and retains their role bindings.
-Native lowering implements immediate procedure exit/FAIL for `error.raise`,
+Native lowering implements immediate procedure exit with failure for `error.raise`,
 record clearing for `error.clear`, and the current thread's error-number read
 for `error.number`. The existing record-only Error.Set primitive is not Raise.
 The semantic pass itself does not execute these operations.

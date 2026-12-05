@@ -61,7 +61,7 @@ ProjectSyntax contract. The inputs and output variables must be independent.
 Success publishes one fact for each syntax node and preserves sticky Err.
 Failure resets BindingCount/TextUsed and preserves both previous arrays; callers
 must save their old counts separately if they intend to retain the old result.
-Entry refusal follows ordinary language FAIL before the body can reset outputs.
+A call refused before entry fails in the ordinary way before the body can reset outputs.
 
 BoundExpression has SymbolIndex, ScopeSymbol, TypeCode, TypeSymbol, ArrayRank,
 ConvertedType, ArgumentMode, Writable, ConstantKnown, ConstantValue, AccessKind,

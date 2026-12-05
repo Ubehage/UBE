@@ -63,7 +63,7 @@ disposal refusal while active, retained-handle retry, injected allocation/start/
 wait/close failures, and a changed-oracle negative control. Evidence is retained
 in the printed temporary directory.
 
-Generated-launcher probes cover normal Main return with stale Err, fresh FAIL
+Generated-launcher probes cover normal Main return with stale Err, a new failure
 with both nonzero and zero Err, and a native wait fault while a worker is held
 behind a barrier. Drain retries observation while source workers remain active;
 it preserves root Err and reports retained cleanup failure after they finish.

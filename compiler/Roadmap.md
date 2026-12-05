@@ -194,7 +194,9 @@ where they disagree with this section.
   no type is written); an array declared with a size that is passed to a
   procedure can be resized there and is left without elements by `Erase`
   (VB6: error 10, and `Erase` keeps the size); `On Error Resume Next` and
-  `On Error GoTo 0` do not clear `Err` as they do in VB6. Found with
+  `On Error GoTo 0` do not clear `Err` as they do in VB6 (the owner confirmed
+  on 2026-12-05 that every `On Error` statement clears `Err`, and `WasError`
+  is not built: `../lang-doc/UBE-language.md` section 3.4). Found with
   `Property` on 2026-12-01: a `Property Get` or `Function` without a type is
   refused (8/2/8; VB6 returns a `Variant`), and `Static` before a procedure is
   not accepted. Found with `Declare` on 2026-12-01: `LongPtr` is not a type

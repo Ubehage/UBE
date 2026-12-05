@@ -1,7 +1,7 @@
 Attribute VB_Name = "ExpressionProbe"
 Private Const Control As Long = 0
 
-' Changes the sticky record without returning FAIL to the caller.
+' Changes the sticky record without making the caller's statement fail.
 Private Intrinsic Function RecordError(ByVal Number As Long) As Boolean
 Attribute RecordError.UBE_Primitive = "Error.Set"
 End Function

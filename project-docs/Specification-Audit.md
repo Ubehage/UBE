@@ -144,6 +144,9 @@ procedure whose statement fails keeps running with stale values and returns as
 if it had succeeded, and the one-handler-at-the-top pattern stops working. This
 is the largest thing the compiler is built on that you may not have meant.
 
+Added on 2026-12-05: the FAIL wording is replaced. A failed call returns
+nothing; there is no fail code. See `../lang-doc/UBE-language.md` section 3.4.
+
 **Note on B4.** Your words are "managed memory". The specification took that to
 mean a garbage collector that decides when objects die. VB6 classes that close a
 file or restore the mouse pointer in `Class_Terminate` then stop working

@@ -56,7 +56,7 @@ Private Type NumberText
     Exponent As LongLong
 End Type
 
-' Records a recoverable conversion error without raising a language FAIL.
+' Records a recoverable conversion error without making the call fail.
 Private Intrinsic Function RecordError(ByVal Number As Long) As Boolean
 Attribute RecordError.UBE_Primitive = "Error.Set"
 End Function

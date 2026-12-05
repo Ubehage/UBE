@@ -47,7 +47,7 @@ functions, not new keywords or name-selected compiler intrinsics.
 
 These use UBE's existing conversion rules: applicable fractional conversion
 rounds to nearest with ties to even; known-invalid conversion is diagnosed at
-compile time; runtime-dependent failure reports fresh FAIL and records
+compile time; runtime-dependent failure makes the statement fail and records
 thread-local Err, with no usable result and no unfinished assignment commit,
 under [the failure contract](../lang-doc/error-handling.md). Success preserves
 existing Err. Target width, not the VB6 bootstrap host's
@@ -96,7 +96,7 @@ For a pointer or object handle of 12345, Mid$(value, 2, 3) returns "234".
 Arrays are rejected as text input to these functions at compile time when
 their type is statically known. This does not remove explicit array parameters
 from APIs such as Join. A runtime-dependent Variant is passed normally; the
-receiving function inspects its payload and uses Err.Raise/FAIL for forbidden
+receiving function inspects its payload and uses Err.Raise for forbidden
 array or custom-datatype inputs. Enum values are accepted as invariant numeric text of their
 selected underlying value, not their declared member name. Other custom
 datatypes are rejected as whole text inputs, including records consisting only

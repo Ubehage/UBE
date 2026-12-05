@@ -46,14 +46,14 @@ failure. Success returns True and preserves the incoming Err value.
 False is a usable Boolean result under the explicitly record-only primitive
 contract. It does not transfer to an On Error handler or abandon the containing
 statement. Argument evaluation/conversion failures retain their ordinary
-language FAIL behavior. Native primitive wrappers return fresh success with
+statement-failure behavior. Native primitive wrappers return fresh success with
 their Boolean result; sticky Err never determines that success flag.
 
 UBECore contains the concrete Byte primitive declarations and an ordinary
 AppendBytes function. AppendBytes validates the used-length/capacity, invokes
 CopyBytes and publishes the new used length only after success. It raises a
 language error when the append cannot complete, demonstrating the explicit
-boundary between primitive status and caller-visible FAIL. This policy belongs
+boundary between primitive status and a failed statement in the caller. This policy belongs
 in UBE source, not in the compiler's primitive implementation.
 
 ## Scope and acceptance

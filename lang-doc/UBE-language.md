@@ -32,11 +32,14 @@ under differences from VB6." That list is the authority for this document:
 - **Strict declarations, friendly conversions.** "Variables must be explicitly
   declared and types are checked, but the runtime still supports convenient
   automatic conversions where they make sense."
-- **A different approach to runtime errors.** "A failing call reports FAIL and
-  records error information. By default, the caller skips the failed statement;
-  an enabled handler can redirect execution. Err.Raise exits the raising
-  procedure immediately, so it must perform its own resource cleanup
-  beforehand."
+- **A different approach to runtime errors.** "Runtime errors happen silently.
+  A failed function or statement returns nothing and aborts the whole statement
+  it is part of. Err records the error information, and WasError tells whether
+  an error has happened. An enabled handler can redirect execution. Err.Raise
+  exits the raising procedure immediately, so it must perform its own resource
+  cleanup beforehand." (This entry was reworded on 2026-12-05 from the owner's
+  words quoted in section 3.4. The wording before it spoke of a "FAIL" result,
+  which the owner rejected.)
 
 The owner's words, 2026-11-30:
 
@@ -81,7 +84,12 @@ is kept as small as possible:
 - `CallNew Procedure(arguments)` starts a procedure on a new thread.
 - `SyncLock object … End SyncLock` lets one thread at a time run a block.
 - Waiting for a thread, asking it to stop, and other tools are library
-  procedures, not grammar. Yes/no answers from them are `Boolean`.
+  procedures, not grammar. Yes/no answers from them are `Boolean`: a wait
+  returns `True` when what it waited for happened and `False` when the time
+  ran out or the waiting thread was asked to stop. A time-out is not an error.
+  (Earlier documents gave these answers as the numbers 1 and 0. The owner left
+  the choice to Claude on 2026-12-05: "You decide the most meaningful and
+  reasonable answer to that." The library already returns `Boolean`.)
 - A missing lock can give a wrong answer but must never crash the program.
 
 `CallNew` and `SyncLock` are the words the compiler implements today. They stay
@@ -99,54 +107,92 @@ Only what the compiler and the standard library really use:
 
 ### 3.4 Silent errors
 
-Owner, 2026-11-30: "that was also one of my suggestions: Errors happen in
-silence and only returns a failcode; some constant that cannot be mistaken for
-anything else."
+The owner's words, 2026-12-05:
 
-And, asked what happens when `CLng("abc")` fails inside a function:
+> Runtime-errors will happen silently. They return nothing. A failed function
+> or statement aborts the entire expression/operation.
+> Err records the error information, and it also holds a flag that it set to
+> True when an error happens.
+> This flag is not visible to the user. It can only be read with the statement
+> `WasError`, which returns True if the flag is set. And it resets the flag on
+> read.
+> The flag is also reset when Err is cleared, or when an errorhandler has
+> reacted on it.
+> A new error overwrites Err and sets the flag to True.
 
-> In the above example, nothing happens. It will execute as if "On Error Resume
-> Next" was active. The function that fails (in this case CLng), is responsible
-> for reporting the error. When Err.Raise is called, the procedure should exit
-> immediately and return control to the calling procedure. The failing procedure
-> returns a FAIL-constant (or nothing if it is a regular Sub), and error
-> information is recorded in Err.
+And on conditions, the same day:
+
+> Yes, statements in an If-condition (or other conditional statements like Loop
+> etc.), will be treated as false.
+> The main thing is, if one part of the statement fails then any remaining
+> computing in that statement is aborted and it returns False.
+
+Earlier, on 2026-11-30, asked what happens when `CLng("abc")` fails inside a
+function: "In the above example, nothing happens. It will execute as if "On
+Error Resume Next" was active. The function that fails (in this case CLng), is
+responsible for reporting the error. When Err.Raise is called, the procedure
+should exit immediately and return control to the calling procedure."
+
+A failed call gives its caller **no value at all**. There is no fail code, fail
+constant or other special result, and nothing of that kind exists in the
+language. Documents written before 2026-12-05 call the outcome of a failed call
+"FAIL"; that word is withdrawn.
 
 The rules:
 
 1. A run-time error never shows a message and never stops the program.
-2. Every procedure runs as if `On Error Resume Next` were active. When a
-   statement fails, the rest of that statement is abandoned and execution
-   continues with the next statement of the same procedure.
-3. The procedure that detects a failure reports it by calling `Err.Raise`.
+2. When any part of a statement fails, everything that remains to be worked out
+   in that statement is abandoned. Nothing is stored and no later call in the
+   statement is made. Execution continues with the next statement of the same
+   procedure, as if `On Error Resume Next` were active.
+3. A failed condition counts as False (see "A failed condition" below).
+4. The procedure that detects a failure reports it by calling `Err.Raise`.
    `Err.Raise` records the error in `Err`, leaves that procedure immediately and
-   returns control to its caller.
-4. A `Function` that fails returns FAIL, a value that cannot be mistaken for a
-   real result. A `Sub` that fails returns nothing. The caller's statement that
-   made the call is the one that fails (rule 2 then applies to it).
+   returns control to its caller. The procedure returns nothing, and the
+   caller's statement that made the call is the one that fails (rule 2 then
+   applies to it).
 5. A procedure does not fail merely because one of its statements failed. To
    pass a failure on to its own caller, it calls `Err.Raise` itself.
+6. `Err` holds the most recent error. A new error overwrites it.
 
-In the example, `CLng` raises; the assignment `Number = CLng(Text)` is
-abandoned, so `Number` keeps its value; `ReadAge` carries on and returns
-normally. `Main` learns of the failure only by looking at `Err`.
+What was done before the failure stays done: a statement is not undone.
+
+```vb
+Dim x As Long
+x = ThisFunctionFails() + 23
+```
+
+The `+ 23` is not calculated and `x` is not changed.
 
 `On Error GoTo label` remains available: with it, a failed statement jumps to
 the label instead of continuing with the next statement.
 
-This is what the compiler implements today.
+#### A failed condition
+
+```vb
+If MyFunction(ThisParameterFails, 23) = True Then
+```
+
+Working out the first argument fails. `MyFunction` is never called and the
+condition is False: the `Then` part is skipped, and an `ElseIf` or `Else` is
+tried as for any False condition.
+
+The condition of a loop is treated the same way: a `While` condition that fails
+is False, so the loop ends. An `Until` condition that fails ends its loop too.
+Taken as False it would repeat the loop, without end when the condition fails
+every time.
+
+A block whose opening line fails and has no condition to call False (the
+start, end or step of a `For`, the collection of a `For Each`, the object of a
+`SyncLock`, the value tested by a `Select Case`) is skipped as a whole.
+
+The `Until` rule and the skipped block were proposed by Claude. The owner,
+2026-12-05: "I approve your decisions."
 
 #### `WasError`
 
-Owner, 2026-11-30:
-
-> I want to also introduce `WasError`, a statement that returns True if there
-> was an error that has not yet been handled. Meaning, if Err contains
-> information about a recent error. It only reports True once. After that, it
-> considers that error to be handled regardless of information in Err. Until a
-> new error is raised. Even if its the same errorcode.
-
-`WasError` is a `Boolean` value that a program can test:
+`Err` holds a flag that says an error has happened. A program cannot see the
+flag itself; it reads it with `WasError`:
 
 ```vb
 Number = CLng(Text)
@@ -157,16 +203,37 @@ End If
 
 The rules:
 
-1. Every error that is recorded in `Err` also marks itself as not yet handled.
-2. `WasError` is `True` if an error is marked as not yet handled, and reading it
-   removes the mark. The next read is `False`.
+1. Every error sets the flag, even when it has the same number as the error
+   before it.
+2. `WasError` is `True` if the flag is set, and reading it resets the flag. The
+   next read is `False`.
 3. Reading `WasError` does not change `Err`. The error's number and description
    stay available.
-4. A new error sets the mark again, even if it has the same error number.
-5. `Err.Clear` also removes the mark.
-6. Like `Err`, the mark belongs to one thread.
+4. Clearing `Err` resets the flag. `Err` is cleared by `Err.Clear`, by a
+   `Resume` statement and by an `On Error` statement. The owner, 2026-12-05:
+   "Err is cleared automatically on a Resume-statement." and "an On Error
+   statement clears Err too."
+5. The flag is reset when an error handler reacts to the error: when a failed
+   statement jumps to an `On Error GoTo` label. (The moment was proposed by
+   Claude and approved by the owner on 2026-12-05.)
+6. Like `Err`, the flag belongs to one thread. It is not tied to a procedure:
+   `WasError` in a caller is `True` after an error inside a procedure it
+   called, unless something has reset the flag since.
 
-Not implemented yet.
+The owner first described `WasError` on 2026-11-30: "a statement that returns
+True if there was an error that has not yet been handled. [...] It only reports
+True once. After that, it considers that error to be handled regardless of
+information in Err. Until a new error is raised. Even if its the same
+errorcode."
+
+#### What the compiler does today
+
+The compiler abandons a failed statement, leaves a procedure at `Err.Raise`,
+gives a failed call no usable value, treats a failed `If` or `ElseIf` condition
+as False, and skips a loop whose opening or closing condition fails.
+
+Not built yet: `WasError`; `Resume`; and clearing `Err` at an `On Error`
+statement. They are listed in `../compiler/Roadmap.md`.
 
 ### 3.5 Extensible native types
 
@@ -383,8 +450,12 @@ Kept short. Each needs one answer from the owner.
 3. **The design of inline assembly** (section 3.7).
 
 Details of the error rules that follow VB6 unless the owner says otherwise:
-when `Err` is cleared, the members of `Err`, `Resume`, and the `Error`
-statement.
+the members of `Err`, where `Resume` continues, and the `Error` statement.
+
+One detail cannot follow VB6. VB6 also clears `Err` when a procedure is left.
+In UBE a caller learns of an error inside a procedure it called by reading
+`Err` or `WasError` afterwards (section 3.4), so leaving a procedure does not
+clear `Err`.
 
 ## 9. What happens next
 

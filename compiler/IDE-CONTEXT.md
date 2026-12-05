@@ -168,7 +168,7 @@ The new SourceScanner range/selection APIs retain original source bytes and
 physical byte/UTF-16 positions, recognize opaque Asm blocks and share the
 ordinary comment/continuation rules. Verification:
 
-- `rtk proxy powershell -NoProfile -File compiler/tests/conditional-compilation/scanner-check.ps1 -CompilerExe <68e264aa generation-2/UBE.exe>`: 30 O0/O2 executions pass, including changed observations and escaping-helper FAIL controls. Evidence: `ube conditional scanner 07137975-4114-41e3-a303-f037d47e13ec`.
+- `rtk proxy powershell -NoProfile -File compiler/tests/conditional-compilation/scanner-check.ps1 -CompilerExe <68e264aa generation-2/UBE.exe>`: 30 O0/O2 executions pass, including changed observations and escaping-helper failure controls. Evidence: `ube conditional scanner 07137975-4114-41e3-a303-f037d47e13ec`.
 - `rtk proxy powershell -NoProfile -File bootstrap/tests/source-scanning/check.ps1 -BootstrapExe <d798 seed>`: all 90 existing groups pass. Evidence: `ube source scanning 57176708-c059-4450-8fe2-bb03f077a0aa`.
 
 The selection gate passes 25 authored cases at O0/O2 and four negative-control
@@ -199,7 +199,7 @@ existing language definition; direct writable-reference use rejects.
 
 `compiler/tests/ide-context/binding-check.ps1 -CompilerExe <dd683241 second self-build>`
 passes all six O0/O2 runs for 13 source cases evaluated False/True/False, including
-changed-value and escaping-FAIL controls (`ube context binding
+changed-value and escaping-failure controls (`ube context binding
 14358ed5-42f4-45d9-bb40-b20201d7173e`). Field/label namespaces are preserved;
 a matching package named IS_IN_IDE resolves in qualified receiver position,
 while the bare identifier remains the supplied Boolean.
@@ -359,11 +359,11 @@ Focused evaluator gate passes 56 cases at O0/O2 with changed expectations,
 exact diagnostic columns, invalid-input recovery and both zero/sticky Err
 preservation (`ube conditional expressions 3467539e-a25e-4b59-a5c7-5ade465aacce`).
 The hardened scanner gate passes 30 O0/O2 executions, with changed expected
-observations and escaping-helper FAIL controls (`ube conditional scanner
+observations and escaping-helper failure controls (`ube conditional scanner
 07137975-4114-41e3-a303-f037d47e13ec`). Production SourceScanner is unchanged
 from the passing 90-group scanner regression.
 
-The first selector gate passes all 25 source cases at O0/O2, plus escaping-FAIL
+The first selector gate passes all 25 source cases at O0/O2, plus escaping-failure
 controls (`ube conditional selection 965e2b34-5cd9-4a5e-9844-f989cdb7e1fd`).
 Its original nonzero-return control was too weak: selection-check.ps1 now
 changes the first expected source byte and requires assertion exit 2. The
@@ -436,7 +436,7 @@ binder assertion fails in `ube context binding
 because the fixture supplied an empty package name. The fixture now supplies
 a valid package name; production code is unchanged. The rerun passes all six
 O0/O2 executions: 12 cases each evaluated False/True/False, changed-value exit 1
-and escaping-FAIL exit 99 (`ube context binding
+and escaping-failure exit 99 (`ube context binding
 1bb29981-6b07-4b83-8980-5515010aa833`). The captured O0 assembly has no stack-probe
 references. Run `compiler/tests/ide-context/binding-check.ps1 -CompilerExe
 <dd683241 generation-2/UBE.exe>`. Broader binding regression still needs renewal.
@@ -451,7 +451,7 @@ bootstrap/tests/project-manifest/check.ps1 -BootstrapExe <4c2a480f seed>`.
 Evidence: `ube manifest 63a3b96b-903e-43a4-9b26-19533b55a7ac`. Its stale .cls
 rejection was replaced with .cls acceptance and .frm rejection, matching existing
 class support. The loader/concurrent-context fixture passes all six O0/O2 runs
-(positive 0, changed observation 1, escaping helper FAIL 99) in `ube context
+(positive 0, changed observation 1, escaping helper failure 99) in `ube context
 loading 812dad30-79e6-4695-936a-0c2072c250a4`. Each of two opposing-context workers
 completes eight fresh loads after a both-ready rendezvous and checks distinct
 100/101 source values with Err zero. The gate also checks default False,

@@ -75,7 +75,7 @@ Code 1 is source encoding/control validation; 2 malformed lexical input;
 6 a controlled runtime/storage failure. Reason values distinguish the cases in
 SourceScanner without allocating diagnostic String text. Failure publishes no
 partial token vector and returns Count zero; an older independent token vector
-remains unchanged. Private helpers propagate unexpected fresh FAIL to the
+remains unchanged. Private helpers propagate an unexpected new failure to the
 public handler, which writes diagnostics directly without another call frame.
 
 The UBE scanner now grows source/token storage with checked Long counts instead

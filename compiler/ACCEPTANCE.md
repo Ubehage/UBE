@@ -42,13 +42,13 @@ expected results. Each case must observe values, error state and control flow.
 | Scenario | Required observation |
 |---|---|
 | Success returns zero with stale Err | Caller assigns zero; old Err retained; no handler executes |
-| Explicit raise | Error recorded, current procedure returns FAIL immediately, statements after raise unexecuted |
+| Explicit raise | Error recorded, current procedure is left immediately and the caller's statement fails, statements after raise unexecuted |
 | Failed call in assignment RHS | Old destination unchanged, remaining operands/calls unexecuted, next statement runs |
 | Enabled caller handler | Handler entered exactly once; statement does not commit; ordinary following path is skipped |
 | Failure received inside handler | Failed handler statement skipped; subsequent handler statement runs; no recursive entry; new Err recorded |
 | Cleanup before raise | Explicit cleanup before raise observed; cleanup after raise never executed |
 | Earlier ByRef side effect | Completed write retained even though call/statement later fails |
-| Repeated identical error numbers | Each call returns a fresh FAIL; identical Err.Number does not suppress handling |
+| Repeated identical error numbers | Each call fails anew; identical Err.Number does not suppress handling |
 | Err.Clear | Visible record reset; later successful calls stay successful; saved handler resume state is not inferred from Err |
 | Default / explicit Resume Next / GoTo 0 | Same failed-statement continuation when no label handler is enabled |
 | Callee consumes a failure locally | It may continue and return success; its stale Err alone must not force its caller to fail |
@@ -114,7 +114,7 @@ changed input that the oracle must reject.
 
 Invalid reads, writes and ByRef arguments must record Err 9, preserve existing
 destinations, and skip remaining operands/arguments. Check enabled and active
-handlers against the established FAIL contract. Reject unsupported aggregate
+handlers against the established failure contract. Reject unsupported aggregate
 paths explicitly, qualify new storage/layout limits, and preserve prior output
 after a failed emission. Existing integer, native, semantic, parser and loader
 gates must pass on the same final executable.
@@ -131,7 +131,7 @@ through a multi-module project and run its primitives and append algorithm at
 O0/O2. Assert actual descriptor lengths, logical byte offsets independent of
 lower bounds, overlap in both directions, self-copy, zero-count end offsets,
 full-span validation before writing and unchanged destinations on failure.
-Distinguish record-only False from language FAIL, including sticky Err,
+Distinguish record-only False from a failed statement, including sticky Err,
 continued expression evaluation, enabled handlers and failing argument
 conversion. Prove that append publishes used length only after success.
 
@@ -151,7 +151,7 @@ Prepared element aliases must keep original storage through later arguments,
 callee replacement and assignment RHS evaluation, including abandonment.
 
 Inject allocation failure at the narrow target wrappers: assert one retry,
-record-only False versus assignment FAIL, unchanged destinations, sticky Err
+record-only False versus a failed assignment, unchanged destinations, sticky Err
 on success and owner/borrow cleanup. Check production storage quotas and
 failed target-release recovery. Successful context disposal must leave no live
 allocations. Reject invalid signatures and unsupported syntax with controlled
@@ -183,7 +183,7 @@ are `../std-lib/FILE-BYTES-CONTRACT.md` and FILE-OUTPUT-CONTRACT.md.
 | Rejected open plus close failure | Caller receives the live owner for cleanup |
 | Context isolation | A foreign or stale token cannot name another context's live owner |
 | Disposal with live file | Reports incomplete disposal without silently closing user-owned resources |
-| Explicit Raise after cleanup | Fresh FAIL reaches caller while cleanup has already completed |
+| Explicit Raise after cleanup | A new failure reaches the caller while cleanup has already completed |
 
 Use narrow target-wrapper fault injection, assert that every injected path was
 actually reached, and observe native calls, packed-byte copies and live-resource

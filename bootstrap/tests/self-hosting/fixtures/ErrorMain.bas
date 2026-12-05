@@ -1,5 +1,5 @@
 Attribute VB_Name = "Entry"
-' Checks FAIL continuation after a failed assignment, sticky Err, recovery and successful execution afterward.
+' Checks continuation after a failed assignment, sticky Err, recovery and successful execution afterward.
 Public Function Main() As Long
     Fault.Prepare
     On Error GoTo Failed

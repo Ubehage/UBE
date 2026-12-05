@@ -27,7 +27,7 @@ it replaces the destination only after successful preparation.
 
 Successful operations preserve Err. Invalid spans report Err 9, negative
 counts Err 5, malformed UTF-8 Err 13, and exhausted allocation Err 7. Ordinary
-FAIL propagation preserves an unfinished assignment's previous destination.
+failure propagation preserves an unfinished assignment's previous destination.
 
 Custom algorithms may also use `TextPrimitives.TryCreate`, `TryWriteByte`,
 `TryCandidateInfo`, `TryReadCandidateByte`, `TryPublish` and `TryAbandon`.
@@ -58,8 +58,8 @@ they do not introduce new VB6 compatibility function names. Exact spelling,
 rounding and acceptance evidence are in
 [Single/Double support](../compiler/FLOATING-POINT.md).
 
-`Memory.CollectGarbage()` requests a synchronous collection. It returns 1 when
-managed storage is reclaimed and 0 when there is no such work. Allocation
+`Memory.CollectGarbage()` requests a synchronous collection. It returns `True` when
+managed storage is reclaimed and `False` when there is no such work. Allocation
 pressure also invokes collection automatically before one retry. Live values
 remain reachable through exact roots, including retained worker captures and
 old array payloads still owned by an element alias.

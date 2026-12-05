@@ -62,7 +62,7 @@ overlap-safe range copies. Their status contracts are already explicit, and an
 ordinary UBECore append function can compose them without allocation.
 
 Dynamic resizing needs stable descriptors, replacement-before-publication,
-cleanup on every return/FAIL, and allocation recovery. The owner resolved the
+cleanup on every return and failure exit, and allocation recovery. The owner resolved the
 element-alias lifetime on 2026-11-10: retain the original storage through the
 dynamic call; writes through that alias do not affect a replacement array.
 Prepared indexed assignment destinations retain their selected storage until

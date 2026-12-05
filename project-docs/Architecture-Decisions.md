@@ -11,7 +11,7 @@ authorized merely by a recommendation appearing here.
 The owner has already selected VB6 arithmetic precedence and associativity.
 That decision is recorded in the normative language specification and both
 grammars; current parser implementation and qualification are separate work.
-The choices below preserve the existing checked-range, fresh FAIL, explicit
+The choices below preserve the existing checked-range, silent-error, explicit
 resource cleanup, precise tracing, native-process and dependency-minimal rules.
 
 ## Decision summary
@@ -224,8 +224,8 @@ The earlier language promised program-lifetime Static storage, initialized once
 on first reach and shared by recursion and threads. It also permitted failed declaration
 initializers to leave neutral storage and forbids hidden As New recreation.
 The 2026-11-28 decisions now close the ownership, retry and cancelled-wait behavior.
-Thread cancellation is a sticky cooperative request; ordinary status-returning
-waits return zero on cancellation without changing Err. An implicit Static
+Thread cancellation is a sticky cooperative request; ordinary
+waits return `False` on cancellation without changing Err. An implicit Static
 initializer has no corresponding status value to return.
 
 ### Retry state machine supporting the approved policy
@@ -240,7 +240,7 @@ waiters on an earlier attempt.
 | Unstarted | One entrant owns a fresh attempt; candidate storage is neutral and precisely rooted |
 | Initializing(generation) | Other entrants join that attempt and await its outcome; no internal runtime lock is held while UBE initializer code executes |
 | Ready | All entrants use the fully published value; ordinary source assignments remain permitted |
-| Failed attempt, storage retryable | Existing participants receive that attempt's fresh FAIL; a later independent use can own a new generation |
+| Failed attempt, storage retryable | Existing participants each have their statement fail with that attempt's error; a later independent use can own a new generation |
 
 Successful initialization publishes the complete value and Ready with a
 happens-before edge to its waiters. Failure abandons unpublished candidate storage,
@@ -285,16 +285,16 @@ the earlier proposal to share one instance-method Static across every object;
 that proposal is withdrawn. The normative program-lifetime wording has been
 reconciled explicitly following the owner's answer, including managed-memory roots.
 
-Implicit initialization waiting has no status result like ThreadWait's zero-on-stop
-result. The owner chose fresh FAIL and a thread-local initialization-wait-cancelled
-error when a blocked waiter receives a stop request. The initializer and other
+Implicit initialization waiting has no status result like ThreadWait's `False`-on-stop
+result. The owner chose that the waiting statement fails with a thread-local
+initialization-wait-cancelled error when a blocked waiter receives a stop request. The initializer and other
 waiters continue. The cancelled wait releases its participation/retention and
 follows ordinary failed-statement/handler continuation without forced thread
 termination. The stop flag stays set. Cancellation and completion claim one ordered
 wait transition; only the winning outcome is delivered. An already-set stop flag
 rejects admission to a blocking initialization wait; it does not invalidate an
 already Ready value. This specific exception is now reflected in threading.md;
-ordinary status-returning waits still return successful zero on cancellation.
+ordinary waits still return a successful `False` on cancellation.
 
 **Acceptance:** two first entrants share one attempt; after injected failure both
 observe its fresh failure and a later independent use retries exactly once. Hold
@@ -427,7 +427,7 @@ stable compiled-bundle or foreign ABI implementation:
 | `.UBL` frozen outer framing and three named entries | Exact `Manifest` keys, line/value grammar, required fields, duplicate/unknown-field policy and version compatibility rules; currently only an “at least” field list exists | Independently authored valid/invalid byte fixtures, including duplicate fields, truncated values and unsupported versions |
 | Canonical public declaration record | Complete byte schema, record tags, bounded lengths/counts, identifier-folding version, semantic default/value encodings, nominal/dependency identities, ordering and hash domain | Two independent encoders match golden bytes/hashes; semantic interface changes alter identity and nonsemantic spelling changes preserve it |
 | Target-specific `Artifact` | Explicit admitted artifact kind and consumption/linking rules, support compatibility and source/cache pairing; source integration does not itself select a DLL or cached-object format | Wrong-kind/target/support artifacts reject before symbols become visible; compatible artifacts reproduce the declared interface |
-| Foreign status plus result slots | Stable status integers, exact exported names/calling convention, diagnostic-copy signatures, output initialization/commit rules and failure mapping | A separately compiled C client verifies success, fresh FAIL including Err.Number zero, stale handles and unchanged outputs on failure |
+| Foreign status plus result slots | Stable status integers, exact exported names/calling convention, diagnostic-copy signatures, output initialization/commit rules and failure mapping | A separately compiled C client verifies success, a new failure including one with Err.Number zero, stale handles and unchanged outputs on failure |
 | UTF-8 views and owned output values | Exact pointer/length and buffer-query signatures, capacity units, overlap rules, ownership/acquire/release operations and concurrent mutation obligations | Empty/embedded-NUL/Unicode text, undersized buffers, overflow lengths and independent leases exercise precise documented results |
 | Decimal/Date and typed/custom values | Versioned field encodings/layouts and accessor signatures, schema hashes and permitted direct-record offsets/alignment | Cross-language byte vectors, recursive managed values, copy independence and wrong-schema rejection |
 | Thread transition, callbacks and orderly unload | Concrete context admission, registration, callback retention/release and unload/drain state transitions, including reentry and calls racing shutdown | Bounded concurrent client tests prove rejection after closure, draining admitted calls and no callable removed code after successful shutdown |

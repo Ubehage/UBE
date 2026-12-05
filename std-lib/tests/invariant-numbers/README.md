@@ -12,7 +12,7 @@ UTF-8 and the complete trimmed input, publish their output only on success,
 and preserve an existing Err record on success. Invalid span/range arguments
 record Err 5, malformed conversion text Err 13, and integer overflow Err 6.
 These are record-only Boolean library operations; the language conversion
-wrapper must turn an unsuccessful operation into the ordinary fresh FAIL.
+wrapper must turn an unsuccessful operation into an ordinary new failure.
 
 The implementation follows the frozen conversion rules in
 `lang-doc/language-definition.md` section 3.3:

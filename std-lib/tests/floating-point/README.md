@@ -18,7 +18,7 @@ Invalid span/width arguments record Err 5, malformed input Err 13, and values
 that round beyond the largest finite value Err 6. A value above the largest
 finite value that rounds to it gives it, as in IEEE 754 and in VB6 (changed
 2026-12-03). Underflow rounds to a subnormal or signed zero.
-These Boolean operations record errors; language wrappers must propagate FAIL.
+These Boolean operations record errors; language wrappers must pass the failure on.
 
 The scanner validates all input bytes, including enormous exponents and suffixes.
 The algorithm compares arbitrarily long decimal input with exact dyadic
@@ -106,7 +106,7 @@ exponents with denominators 2, 4, 8 and 16. A separate directed-squaring oracle
 provides 24 near-one cases with exponents +/-2^52, +/-2^53 and +/-2^63; each
 reference is certified again at doubled precision. Thirteen additional cases assert
 zero, negative-base domains, nonfinite rejection and very large exponents.
-The gate also checks the Evaluate wrapper's FAIL propagation and destination
+The gate also checks the Evaluate wrapper's failure propagation and destination
 preservation, stale Err, O0/O2 and changed-oracle negative controls.
 
 `TryPower(BaseBits, PowerBits, Bits)` returns correctly rounded finite binary64
@@ -114,7 +114,7 @@ bits or records failure without changing Bits. Both input encodings must be
 finite. Zero to zero is one; zero to a negative exponent and a negative base
 with fractional exponent fail with Err 5. Nonfinite inputs and overflow fail
 with Err 6. Underflow may produce a signed subnormal or zero. `Evaluate` is
-the ordinary library wrapper which raises FAIL when TryPower returns False.
+the ordinary library wrapper which raises the error when TryPower returns False.
 
 The production evaluator uses base-256 integer limbs and directed fixed-point
 bounds with P fractional bits, initially 64. It normalizes a positive base as
@@ -148,7 +148,7 @@ fractional bits, asserts that refinement occurred, and checks the same exact
 fixtures. This instrumentation exists only in the temporary test artifact;
 production has no counters or mutable global state. A separate temporary
 wrapper rejects the first real workspace-allocation call deterministically.
-At O0/O2 it asserts fresh FAIL, Err 7, unchanged destinations, and a successful
+At O0/O2 it asserts a new failure, Err 7, unchanged destinations, and a successful
 retry with the exact result and sticky Err. It does not depend on machine RAM
 or the removed fixed heap quota.
 The algebraic oracle

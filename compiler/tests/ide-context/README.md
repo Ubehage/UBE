@@ -20,7 +20,7 @@ fresh `%TEMP%\ube ide session ...` directory.
 
 The complete gate has 35 checks: three host controls, then 16 checks at each of
 O0 and O2. It builds separate standalone and IDE artifacts and checks ordinary
-and conditional `IS_IN_IDE`, source initialization, wrong-value and escaping-FAIL
+and conditional `IS_IN_IDE`, source initialization, wrong-value and escaping-failure
 controls, and exact exit125/diagnostic rejection for direct, missing, malformed,
 stale, unrelated-job and wrong-job-flags launches. Lowercase and uppercase hex
 session names are exercised. The initializer writes exactly one byte42; invalid

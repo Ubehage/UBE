@@ -61,7 +61,7 @@ foreach($level in @('0','2')) {
  Require ($built.Code -eq 0 -and (Test-Path -LiteralPath $project.Exe)) "Build failed: $($built.Evidence)"
  $ran=Run $project.Exe @()
  Require ($ran.Code -eq 0) "Integer observations failed with exit$($ran.Code): $($ran.Evidence)"
- Write-Output "PASS O$level widths/promotion/overflow/division/remainder/precedence/evaluation/fresh FAIL"
+ Write-Output "PASS O$level widths/promotion/overflow/division/remainder/precedence/evaluation/new failure"
  $originalSource=[IO.File]::ReadAllText($project.Source,$utf8)
  $changed=$originalSource.Replace('I <> 510','I <> 511')
  Require ($changed -cne $originalSource) 'Changed-input marker missing'

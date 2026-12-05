@@ -13,7 +13,7 @@ The source fixtures cover:
 - An indexed alias retaining an old payload after nonpreserving array replacement.
 - Ordinary transitive ByRef calls and independently owned grouped temporaries from the same call site in a loop.
 - Earlier ByVal record/array snapshots preceding mutation in later argument evaluation.
-- Repeated delivery of worker fresh FAIL with Err zero, normal return with stale Err, nested workers and ignored identifiers.
+- Repeated delivery of a worker's new failure with Err zero, normal return with stale Err, nested workers and ignored identifiers.
 - Exactly 64 held live workers, refusal of the next admission with Err7, then joining every admitted owner.
 - A changed expected scalar observation producing the prescribed failure exit.
 

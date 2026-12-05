@@ -24,10 +24,10 @@ bounds are used to omit a check. A failed If or Do condition skips the entire
 construct under default continuation, as defined in SOURCE-SCANNING.md.
 
 TryResize and TryCopy have the exact existing attributed intrinsic signatures.
-They return usable Boolean status, not language FAIL. Invalid negative resize
+They return usable Boolean status; False does not make the statement fail. Invalid negative resize
 count returns False with Err 5. Requests beyond admitted storage or a failed
 allocation retry return False with Err 7. Success preserves incoming Err.
-Ordinary array assignment converts a failed replacement into language FAIL and
+Ordinary array assignment makes the statement fail when the replacement fails and
 does not commit. Replacement is fully prepared before publishing any destination
 descriptor changes, including self-copy while an old element alias is live.
 
@@ -43,7 +43,7 @@ their selected storage until commit or abandonment after RHS evaluation.
 Borrow retention starts when the address is prepared, not at callee entry. It
 ends on successful call completion or abandonment, including later-argument
 failure. Assignment borrows end after commit/abandonment. Local array owners are
-released on normal returns, Err.Raise, other FAIL returns and redeclaration.
+released on normal returns, Err.Raise, other failure exits and redeclaration.
 Module owners belong to the execution context and are released by context
 disposal. This bookkeeping handles compiler-owned memory; it does not perform
 user-owned resource cleanup or admit escaping references.
@@ -89,5 +89,5 @@ ReDim/Erase source syntax, array fields, arrays of managed values, recursive
 records, aggregate ByVal/results, multidimensional arrays, full collection,
 foreign array layouts and target concurrency are not admitted by this step.
 The owner directs minor unspecified behavior to follow VB6 unless that conflicts
-with already defined UBE behavior or architecture. Explicit UBE copy, FAIL and
+with already defined UBE behavior or architecture. Explicit UBE copy, failure and
 alias rules above take precedence.

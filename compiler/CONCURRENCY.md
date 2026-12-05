@@ -86,7 +86,7 @@ resource failures instead of imposing a fixed byte or block quota.
 
 The complete coordinator gate passed in
 `ube concurrent compilation 95205396-5aaf-4636-b717-0b1298181b0b`. Its added O0/O2
-cases return synthetic fresh FAIL with Err 8 from the second catalog copy-helper
+cases return a synthetic new failure with Err 8 from the second catalog copy-helper
 call only after the first source worker enters. They assert completion/cleanup,
 preservation of prior output and a usable subsequent request. This qualifies
 copy-call failure handling, not the allocator's internal retry mechanism;
@@ -320,18 +320,18 @@ allocations after disposal. Driver evidence is
 ## Approved worker completion failure
 
 Owner clarification, 2026-11-13: an error ending the entry procedure allows the
-worker to end normally; a caller waiting for its result receives FAIL.
+worker to end normally; the statement of a caller waiting for its result fails.
 
-- A fresh FAIL escaping the worker's entry procedure ends that worker through its
+- A new failure escaping the worker's entry procedure ends that worker through its
   normal lifetime cleanup. Preserve the fresh outcome and error information
   in completion metadata. A stale Err on normal return remains success.
-- ThreadWait returns 1 for normal completion. Observing failed completion
-  instead publishes the captured error on the waiting thread and returns a
-  fresh FAIL, following that waiter's ordinary statement/handler rules. No
+- ThreadWait returns True for normal completion. Observing failed completion
+  instead publishes the captured error on the waiting thread and makes the
+  waiting statement fail, following that waiter's ordinary statement/handler rules. No
   usable return value is assigned. Each waiter, including a repeated wait,
   observes a fresh failure independently; the worker never executes another
   thread's handler. Preserve an explicit failure bit even when Err.Number is 0.
-- Timeout or cooperative interruption returns normal 0 without modifying Err.
+- Timeout or cooperative interruption returns normal False without modifying Err.
   A worker that observes cancellation and returns normally completes normally.
 - Reserve bounded completion metadata before exposing a new worker and retain
   its outcome for that ID's program lifetime. Refuse creation before starting
@@ -469,7 +469,7 @@ Production runtime parity is 152116 bytes; 170 templates occupy 23487 bytes
 | Requirement | Passing evidence |
 | --- | --- |
 | Overlapping independent project work and simultaneous requests; exact single/two-worker IR and diagnostics | `ube concurrent compilation 30afd7ad-b7cf-4153-a352-0b8b29e31988`; both independent source baselines, repeated varied schedules, request isolation |
-| Dependency/publication ordering, cancellation, worker failure and recovery | Same full gate; cancellation after real emission, simultaneous successful request, fresh FAIL with Err zero, copy-helper fault, retained-close retry, quotas, whole-artifact competing publication, native backend failure/timeout followed by recovery |
+| Dependency/publication ordering, cancellation, worker failure and recovery | Same full gate; cancellation after real emission, simultaneous successful request, new failure with Err zero, copy-helper fault, retained-close retry, quotas, whole-artifact competing publication, native backend failure/timeout followed by recovery |
 | Useful parallelism measured separately | `ube concurrent compilation 39e257c4-0c53-40d9-885a-7938c4adb51d`; idle uninstrumented trials 1/2/2/1 workers: 3939/3581/3517/3915 ms; means 3927/3549 ms, 9.63% reduction, nonoverlapping observed ranges, four identical outputs |
 | Current UBE lowering and runtime dependencies | `ube native lowering 9532c629-4090-47d5-b971-a58723286aa4`; actual O0/O2 language execution, capture faults, compiler objects/imports and 54 dynamic-storage groups; focused reset/resource and runtime gates recorded below and in runtime test READMEs |
 | Successive self-builds from current repository sources | `ube compiler rebuild 18c217dd-d417-4e79-b96a-198202d3613a`; both self-builds built by this run, source/asset bytes match repository, exact LLVM and timestamp-normalized native comparisons |
@@ -743,7 +743,7 @@ concurrency gate, including overlapping intra-project work and same-process
 independent requests, deterministic output, failure/cancellation isolation and
 performance evidence. [CONCURRENCY.md](CONCURRENCY.md) records the source/runtime
 assessment and the owner's worker-completion decision: escaping worker-entry
-FAIL ends that worker normally, while ThreadWait delivers fresh FAIL on the
+failure ends that worker normally, while ThreadWait delivers a new failure on the
 waiting thread. Timeout/cancellation remain normal status. The runtime and source
 thread implementations are undergoing qualification. The full compiler
 concurrency gate remains pending; self-hosting remains the passing baseline.

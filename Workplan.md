@@ -75,13 +75,13 @@ bootstrap may remain sequential. The concrete architecture requirement is in
 
 - [x] Extend existing class references with ordinary instance fields and
   Sub/Function methods, including Me, under the complete-language roadmap.
-  Preserve per-instance storage, exact managed roots, visibility and FAIL
+  Preserve per-instance storage, exact managed roots, visibility and failure
   behavior. All 28 focused checks, 518 conformance assertions, repeated self-builds
   and full concurrency pass. Scope and exact evidence: compiler/CLASS-MEMBERS.md.
 - [x] Implement and qualify `Single`/`Double` under the existing complete-language
   roadmap: storage, literals, arithmetic/comparison, admitted conversions
   (including text), parameters/results, arrays/records and worker captures.
-  O0/O2 boundaries, fresh FAIL, destination preservation, deterministic output,
+  O0/O2 boundaries, failed calls, destination preservation, deterministic output,
   self-host fixed point and concurrency gates pass. Approved finite-only values,
   classic suffixes and shortest round-trip text are reflected in the definitions.
   Exact scope, commands, evidence and remaining limits are in
@@ -194,9 +194,10 @@ The owner identified error handling as the failure point of the previous
 attempt and requested an exact project-wide definition before implementation.
 `project-docs/Error-Handling.md` records the existing baseline, concrete open
 decisions and required acceptance cases. The owner approved Err.Raise exiting
-the raising procedure with FAIL, caller-side handling, default failed-statement
-skipping and explicit resource cleanup before raising. These are normative in
-`lang-doc/error-handling.md`. Remaining boundary decisions are tracked in the
+the raising procedure at once, caller-side handling, default failed-statement
+skipping and explicit resource cleanup before raising. The rule is now normative in
+`lang-doc/UBE-language.md` section 3.4: a failed call returns nothing, and the
+caller's statement fails. Remaining boundary decisions are tracked in the
 review. Normative contracts and affected public articles have been reconciled
 for the scoped failure-result claims. The static documentation validator passed
 274 HTML files; browser verification and execution of manual examples remain
@@ -231,7 +232,7 @@ source acceptance requirements in `compiler/ACCEPTANCE.md`.
   declaration identities, conversion/ByRef treatment, exact constants and
   diagnostics. Exact commands and evidence are in `compiler/Progress.md`.
 - [x] Emit LLVM from the bound scalar project and qualify actual native
-  execution, including the approved FAIL protocol and SourceOracle cases.
+  execution, including the approved failed-call behavior and SourceOracle cases.
   `bootstrap/tests/native-compilation/check.ps1` passed 23 assertion groups,
   including actual source execution at O0/O2, x64 output, deterministic IR,
   checked failures and output preservation after backend failures/timeouts.
@@ -313,7 +314,7 @@ product baseline.
 - [x] Implement the counted-buffer prerequisite through validated
   Array.Length/Memory.CopyBytes intrinsics and ordinary UBECore AppendBytes.
   The counted-buffers gate passed 25 groups: actual source execution at O0/O2,
-  overlap, record-only status versus FAIL, exact declaration binding and
+  overlap, record-only status versus a failed call, exact declaration binding and
   failed-output preservation. All six earlier suites passed on the same build.
   Exact commands and artifacts are in compiler/Progress.md. Growing storage
   and live element-alias ownership are addressed by the next item.

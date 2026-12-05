@@ -11,7 +11,7 @@
 This table closes the conversion relationships approved in
 `language-definition.md`. “Checked” means a known-invalid constant is a
 compile-time error, while a runtime-dependent failure records the current
-thread's Err and returns FAIL. The containing statement is abandoned under the
+thread's Err and gives no value. The containing statement is abandoned under the
 default mode, or control transfers to its enabled handler. An unfinished
 assignment does not overwrite its destination. See
 [`error-handling.md`](error-handling.md), adopted on 2026-11-10.
@@ -86,8 +86,8 @@ remainder has the dividend's sign. LongLong minimum divided by -1 overflows;
 LongLong minimum `Mod -1` succeeds with zero. Success preserves existing Err.
 Known-invalid constant conversion or arithmetic is diagnosed during compilation,
 including in ordinary initializers and assignments. Runtime-dependent failure
-reports fresh FAIL and thread-local Err, with no usable result and no unfinished
-assignment commit. These requirements do not claim Currency/Decimal compiler
+fails as a new error recorded in the thread-local Err, with no result and no
+unfinished assignment commit. These requirements do not claim Currency/Decimal compiler
 support; current admission is in [bootstrap-profile.md](bootstrap-profile.md).
 
 ## Enums

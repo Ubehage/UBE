@@ -816,7 +816,7 @@ Array.Length and Memory.CopyBytes, and ordinary UBECore AppendBytes source.
 The boundary is `../bootstrap/COUNTED-BUFFERS.md`; its acceptance gate is
 `../bootstrap/tests/counted-buffers/check.ps1`. The operations use existing
 fixed arrays without allocation and preserve the specified distinction between
-usable primitive False and language FAIL. The subsequent dynamic increment
+usable primitive False and a failed statement. The subsequent dynamic increment
 implements the ownership and alias decision recorded above.
 
 The resize/alias boundary is now owner-approved as described above. Counted
@@ -872,7 +872,7 @@ resolves symbols, checks scalar types and constants, validates Main and binds
 the trusted error-support declarations described in `../bootstrap/SEMANTICS.md`.
 The emitter now lowers those bound trees into LLVM and the bounded backend
 builds Windows x64 executables. Actual SourceOracle.bas execution qualifies
-the approved scalar FAIL protocol. Conversions, argument modes, exact constants
+the approved scalar failure protocol. Conversions, argument modes, exact constants
 and trusted declaration roles feed lowering directly; behavior is not inferred
 from fixture names or ordinary user procedure spellings.
 
@@ -927,7 +927,7 @@ the copy and append observations. Assertions cover varied/negative bounds,
 finite-record lengths, a LongLong-minimum singleton, overlap in both directions,
 self-copy, zero-count endpoints, extreme Long spans, unchanged destinations,
 sticky Err, continued eager expression evaluation on False, and handler
-transfer on actual language FAIL. A narrowing argument failure records Err 6
+transfer on an actual failed statement. A narrowing argument failure records Err 6
 and preserves the receiving Boolean, separately from primitive False.
 
 Binding assertions distinguish renamed/casefolded primitive roles from ordinary

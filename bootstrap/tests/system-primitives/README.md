@@ -18,7 +18,7 @@ primitive.
 ByVal Start As Long, ByVal Count As Long, ByRef Written As Long,
 ByRef Failure As Long) As Boolean` writes a relative byte span to stdout (1)
 or stderr (2), in chunks of at most 65,536 bytes. It returns usable Boolean
-status rather than FAIL. Written is zeroed after output-alias validation;
+status; the statement does not fail. Written is zeroed after output-alias validation;
 valid OS-reported partial progress is published even if the write reports
 failure, matching the existing File.TryWrite contract. Impossible progress is
 rejected without publishing it. A zero-length write still validates the

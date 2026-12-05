@@ -39,7 +39,7 @@ A method has a hidden identity argument rooted in its own invocation frame.
 An explicit receiver is evaluated once and retained before subsequent argument
 evaluation, including collection and replacement of its original source
 variable. The checked receiver address rejects Nothing before remaining work.
-Existing fresh FAIL results, default statement skipping and caller handlers
+Existing failure delivery, default statement skipping and caller handlers
 remain unchanged. Class fields are excluded from module storage, ordinary
 local frames and module startup initialization.
 
@@ -93,7 +93,7 @@ Commands use `rtk proxy powershell -NoProfile -File`:
   and methods.
 - `compiler/tests/class-members/binding-check.ps1 -CompilerExe <5c66 compiler>`
   compiles the actual frontend and checks receiver/visibility/rejection facts
-  with positive and changed-expectation/escaping-FAIL controls at O0/O2.
+  with positive and changed-expectation/escaping-failure controls at O0/O2.
 - `compiler/tests/class-members/check.ps1 -CompilerExe <candidate>`
   checks source execution, exact real-collector reachability/retirement and
   located diagnostics/output preservation.
@@ -182,7 +182,7 @@ The owner requested the next existing roadmap step, followed by a short README
 status update and push to GitHub main. IS_IN_IDE and the root agent instructions
 are published (212a4c1 and cb6ee98). This increment continues complete language
 support with ordinary class fields, Sub/Function methods and Me. Existing
-visibility, identity, FAIL and precise GC contracts apply. Hooks, events,
+visibility, identity, failure and precise GC contracts apply. Hooks, events,
 interfaces and properties retain their unsupported boundary.
 
 Baseline: compiler/tests/class-members/baseline-check.ps1 (removed on
@@ -216,7 +216,7 @@ field aliases are rejected through existing escape analysis. Template parity pas
 335 fragments/49431 bytes/sum3964524; no runtime ABI or runtime-source change.
 
 The frontend gate passes all six O0/O2 runs over 20 cases, including changed-value
-and escaping-FAIL controls (ube instance binding
+and escaping-failure controls (ube instance binding
 34ea17fd-9e12-4df8-b0f7-cafdb025221e). A focused LookupName helper extraction
 removed an evidenced 4144-byte O0 stack-probe dependency without suppressed
 checks. Whole-compiler builds reach the existing 30-second backend timeout,

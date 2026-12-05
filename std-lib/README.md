@@ -95,7 +95,7 @@ to an On Error handler by itself.
 used count and capacity, copies the requested source span, and publishes Used
 only after success. It returns the new count. Negative Used/Count values raise
 Err 5, and insufficient capacity raises Err 9; primitive failure is explicitly
-raised by the wrapper. Those raises return language FAIL immediately, so caller
+raised by the wrapper. Those raises leave the function at once and the caller's statement fails, so caller
 assignment/handler rules apply. No allocation or external resource cleanup is
 required by this capacity-limited helper; it does not grow the destination.
 
@@ -117,7 +117,7 @@ these modules do not implement that full inventory.
 The [counted-buffer gate](../bootstrap/tests/counted-buffers/README.md) compiles
 these actual modules with native O0/O2 fixtures. Its 25 groups passed on
 2026-11-10, including record-only primitive failure versus ordinary AppendBytes
-FAIL, overlap, validation and publication behavior.
+failure, overlap, validation and publication behavior.
 
 The [dynamic-storage gate](../bootstrap/tests/dynamic-storage/README.md) passed
 41 groups on 2026-11-10, covering growth, independent replacement, allocation

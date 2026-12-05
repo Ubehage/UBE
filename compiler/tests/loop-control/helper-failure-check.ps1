@@ -12,7 +12,7 @@ function Run([string]$File,[string[]]$Arguments,[string]$Name){
  $p=Start-Process @options
  try{$null=$p.Handle;if(-not $p.WaitForExit(60000)){$p.Kill();throw "Deadline $Name"};$p.Refresh();if($null -eq $p.ExitCode){throw "Missing exit $Name"};return [pscustomobject]@{Code=$p.ExitCode;ErrorText=[IO.File]::ReadAllText($stderr);Log=([IO.File]::ReadAllText($stdout)+[IO.File]::ReadAllText($stderr))}}finally{$p.Dispose()}
 }
-# Direct Raise exits the helper with FAIL; its caller must report a nonzero result.
+# Direct Raise leaves the helper and fails the calling statement; its caller must report a nonzero result.
 # These controls specifically reject a skipped If assertion accidentally passing Main.
 $cases=@(
  @('do-control','Private Function RecursiveExit(ByVal Depth As Long) As Long',9),
@@ -35,6 +35,6 @@ foreach($case in $cases){
   if($r.Code -ne 0 -or $r.Log -notmatch 'BUILD OK'){throw "Build failed $name $($r.Log)"}
   $r=Run $exe @() ($name+'-run')
   if($r.Code -ne $case[2] -or $r.ErrorText.Length -ne 0){throw "Masked helper failure $name expected $($case[2]) got $($r.Code): $($r.Log)"}
-  Write-Output "PASS $name helper FAIL detected exit=$($case[2])"
+  Write-Output "PASS $name helper failure detected exit=$($case[2])"
  }
 }

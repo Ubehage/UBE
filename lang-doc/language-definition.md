@@ -15,7 +15,7 @@ This file retains the complete expanded rules, examples, and design context.
 conflicts.
 
 The owner-approved 2026-11-10 failure contract in `error-handling.md` governs
-recoverable language errors: fresh FAIL, no usable failed value, default
+recoverable language errors: a failed call gives no value, default
 statement skipping, caller-side handlers and explicit cleanup before Err.Raise.
 This reconciles the earlier neutral-result-continuation design; it does not
 claim that the new runtime behavior has been implemented.
@@ -31,8 +31,8 @@ UBE 1.0 shall:
 - retain approachable Basic-family source syntax;
 - use strict static types while performing safe, obvious conversions;
 - diagnose provably invalid programs at compile time;
-- turn recoverable runtime failures into fresh FAIL outcomes plus thread-local
-  `Err`, without automatic dialogs or uncontrolled crashes;
+- make recoverable runtime failures silent: the statement is abandoned and the
+  error is recorded in the thread-local `Err`, without automatic dialogs or uncontrolled crashes;
 - support native multithreaded programs through an explicit `CallNew` form;
 - support directly and indirectly recursive custom data types;
 - keep the compiler minimal and move public algorithms and built-ins into
@@ -183,7 +183,7 @@ checked core-library conversion:
 Dim Count As Long = UserInput
 ```
 
-If `UserInput` is not a valid `Long`, conversion reports FAIL and the current
+If `UserInput` is not a valid `Long`, conversion fails and the current
 thread's `Err` records the error. The initializer assignment does not commit;
 the newly declared Count retains its initial neutral storage value, zero. For
 assignment to an existing variable, its previous value is preserved instead.
@@ -224,8 +224,8 @@ valid prefix and ignores trailing text. Default conversion never depends on
 the host locale.
 
 A malformed constant string used where conversion is required is a
-compile-time error. Malformed runtime-dependent text reports FAIL and records
-the conversion failure in the current thread's `Err` state. No usable converted
+compile-time error. Malformed runtime-dependent text makes the conversion fail and records
+the conversion failure in the current thread's `Err` state. No converted
 value is substituted into the failed statement.
 
 A fixed-length declaration `String * n` always stores exactly `n` characters.
@@ -249,7 +249,7 @@ Integer-to-floating conversion is permitted even when a large integer cannot
 be represented exactly. Floating conversion follows IEEE round-to-nearest,
 ties-to-even; `Currency` and `Decimal` likewise use ties-to-even when reducing
 scale. A known out-of-range constant is a compile-time error. At runtime the
-same condition reports FAIL and records `Err`; an unfinished destination
+same condition fails and records `Err`; an unfinished destination
 assignment does not commit.
 
 Owner-confirmed on 2026-11-20: `Single` and `Double` admit only finite IEEE
@@ -304,8 +304,8 @@ declared member name. UBE 1.0 has no separate `Flags Enum` syntax.
 
 Array lower and upper bounds and indices use `LongLong`; lower bounds may be
 negative. `Option Base` affects only an omitted lower bound. Reading outside an
-array's bounds reports FAIL and records `Err`, without producing an element
-value. Writing outside the bounds changes nothing, reports FAIL and records
+array's bounds fails and records `Err`, without producing an element
+value. Writing outside the bounds changes nothing, fails and records
 `Err`. Neither case may access invalid memory or crash.
 
 Array assignment creates an independent value copy. `Erase` returns a dynamic
@@ -360,7 +360,7 @@ Set Instance = Boxed
 Ordinary `=` stores and extracts scalar/value payloads. Assignment from one
 whole `Variant` to another uses `=` and copies the complete type tag and
 payload; if the payload is an object, the copy retains another strong reference
-to the same identity. A runtime-incompatible extraction reports FAIL and
+to the same identity. A runtime-incompatible extraction fails and
 records `Err`; an unfinished destination assignment remains unchanged.
 
 Assignment from a `Variant` to a fixed scalar applies the ordinary conversion
@@ -368,22 +368,22 @@ table to the contained runtime value. An object payload does not thereby gain
 a general numeric or string conversion. A custom-datatype payload can be
 extracted only as the same declared custom type. An object payload can be
 extracted as `Object` or a runtime-compatible class type; incompatible class
-extraction reports FAIL and records `Err` rather than producing Nothing.
+extraction fails and records `Err` rather than producing Nothing.
 
 An uninitialized `Variant` contains `Empty`. `Empty` converts successfully to
 the requested destination's neutral scalar, string, or object value: `0`,
 `False`, `""`, or `Nothing`, as applicable. `Null` represents explicitly
 missing or unknown data. It remains `Null` in another `Variant`, but conversion
-to a fixed type reports FAIL and records `Err`, without a usable fixed value.
+to a fixed type fails and records `Err`, without giving a fixed value.
 The standard library provides `IsEmpty()` and `IsNull()` tests.
 
 `Null` propagates through unary operations, arithmetic, concatenation, and
 comparison when the result remains a `Variant`. `IsNull()` is the reliable test
-for that state. Converting a propagated result to a fixed type reports FAIL
-and records `Err`; a failed Boolean conversion must not be interpreted as a
-successful False condition. Known-invalid constant conversions are diagnosed
-at compile time. The exact default resume target for a runtime failure in a
-compound control statement remains a separate contract decision. `Null Is
+for that state. Converting a propagated result to a fixed type fails
+and records `Err`. When that failed conversion is the condition of an `If` or
+`ElseIf`, the condition counts as False; when it is a loop condition, the loop
+ends (`UBE-language.md` section 3.4). Known-invalid constant conversions are
+diagnosed at compile time. `Null Is
 Nothing` is invalid because `Is` requires object references. `Empty` does not
 propagate and instead converts to the operation's applicable neutral value.
 
@@ -410,8 +410,8 @@ handle layouts, or undocumented host behavior.
 
 Integer, `Currency`, and `Decimal` arithmetic never silently wraps. A provably
 overflowing constant expression is a compile-time error. Runtime overflow
-reports FAIL and records `Err`. Integer division or modulus by zero, and
-`Currency` or `Decimal` division by zero, likewise report FAIL plus `Err`.
+fails and records `Err`. Integer division or modulus by zero, and
+`Currency` or `Decimal` division by zero, likewise fail and record `Err`.
 No zero is substituted and no later operand in that statement is evaluated.
 
 Owner-confirmed on 2026-11-28: when either operand of `\` or `Mod` is Currency
@@ -427,16 +427,16 @@ After successful conversion, division truncates toward zero and a nonzero
 remainder has the dividend's sign. A divisor rounded to zero fails;
 LongLong minimum divided by -1 overflows, while LongLong minimum `Mod -1`
 succeeds with zero. Known-invalid constants are compile-time errors even in
-ordinary initializers/assignments. Runtime-dependent failure reports fresh FAIL
-and Err without a usable result or unfinished destination commit; success
+ordinary initializers/assignments. Runtime-dependent failure records a new error
+in Err, gives no result and commits no unfinished destination; success
 preserves earlier Err. The complete operator conversion rule is in
 [language-spec.md section 14](language-spec.md#14-conversion-arithmetic-and-comparison)
 and [conversion-table.md](conversion-table.md). Currency/Decimal implementation
 remains outside the currently admitted compiler profile.
 
 `Single` and `Double` arithmetic uses IEEE finite precision and ties-to-even
-rounding. Division by zero, nonfinite results and invalid domains report
-FAIL plus Err instead of producing infinity or NaN. Known invalid constants
+rounding. Division by zero, nonfinite results and invalid domains fail
+and record Err instead of producing infinity or NaN. Known invalid constants
 are compile-time errors. In particular, zero raised to a negative exponent
 and a negative base raised to a nonintegral exponent fail. Unfinished
 destinations remain unchanged; successful operations preserve earlier Err.
@@ -638,7 +638,7 @@ the standard library also offers a manual request.
 The portable standard library provides the following synchronous function:
 
 ```ube
-Function CollectGarbage() As Long
+Function CollectGarbage() As Boolean
 ```
 
 It requests a complete collection and coordinates with all UBE threads,
@@ -646,11 +646,11 @@ reclaims managed values that are unreachable under the collection snapshot,
 and completes their eligible `Class_Terminate` procedures before returning.
 It does not unload or destroy reachable objects, forms, or controls and does
 not release external resources still owned by reachable code. It returns
-exactly `1` if this pass reclaimed at least one managed allocation or ran at
-least one eligible termination procedure; otherwise it returns `0`. This is a
-status value, not an object count or byte count. Automatic collection may have
+`True` if this pass reclaimed at least one managed allocation or ran at
+least one eligible termination procedure; otherwise it returns `False`. This is a
+yes/no answer, not an object count or byte count. Automatic collection may have
 already reclaimed available garbage before the call, in which case the
-explicit pass returns `0`.
+explicit pass returns `False`.
 
 A class may declare `Class_Terminate` as its final cleanup notification. The
 runtime invokes it exactly once after the instance has become unreachable and
@@ -827,7 +827,7 @@ Concurrent entrants participate in one identified initialization attempt and
 observe its complete success or fresh failure. An old failed attempt retains its
 outcome for its waiters even when a later use has already retried successfully.
 No observer receives an unfinished initialized value. Same-owner initializer
-reentry reports controlled FAIL. A stopped waiter receives fresh FAIL promptly
+reentry fails in a controlled way. The access of a stopped waiter fails promptly
 without cancelling the other thread's initializer or terminating either thread.
 The detailed publication, retry, outcome-lifetime and cancellation-race rules are
 in language-spec.md's Static declaration contract and threading.md. Successful
@@ -1081,7 +1081,7 @@ immediately after it. Counted `For`, `For Each`, every `Do` form and `While`
 participate, including mixed nesting. No enclosing loop is a compile-time error.
 Caller loops and other recursive invocations are unaffected. Enclosing
 non-loop blocks remain active. Normal cleanup applies to exited scopes;
-the statement is not FAIL and does not close user-owned resources implicitly.
+the statement is not a failure and does not close user-owned resources implicitly.
 Named loop exits and procedure exits keep their existing meanings. The full
 contract is in `language-spec.md` section 9.1 and the `exit-statement` grammar.
 This definition does not claim compiler implementation.
@@ -1120,8 +1120,8 @@ host operating system's native thread ID or handle. Platform-library calls
 provide native identity explicitly when an OS API requires it; portable code
 must not assume the two values are equal.
 
-Failure to create a thread reports FAIL and records the failure in the calling
-thread's `Err`; it supplies no usable identifier to the failed statement.
+Failure to create a thread makes the statement fail and records the failure in
+the calling thread's `Err`; no identifier is supplied to the failed statement.
 
 ### 5.2 Argument capture
 
@@ -1219,9 +1219,9 @@ classes:
 
 Waiting operations use signed `LongLong` milliseconds. `-1` means wait
 indefinitely; zero performs a nonblocking check; other negative values are
-invalid. A wait returns `Long` value `1` when satisfied and `0` on timeout.
-Invalid arguments or an unloaded/destroyed synchronization object report FAIL
-and record `Err`. Timeout remains a normal non-error zero result, distinct
+invalid. A wait returns the `Boolean` `True` when satisfied and `False` on timeout.
+Invalid arguments or an unloaded/destroyed synchronization object make the call fail
+and record `Err`. Timeout remains a normal non-error `False` result, distinct
 from failure.
 
 Manual `Mutex`, condition variables, and statically typed channels are reserved
@@ -1240,8 +1240,8 @@ The portable core library supplies:
 Function CurrentThreadId() As LongLong
 Function ThreadIsAlive(ByVal Id As LongLong) As Boolean
 Function ThreadWait(ByVal Id As LongLong, _
-                    Optional ByVal TimeoutMilliseconds As LongLong = -1) As Long
-Function ThreadRequestStop(ByVal Id As LongLong) As Long
+                    Optional ByVal TimeoutMilliseconds As LongLong = -1) As Boolean
+Function ThreadRequestStop(ByVal Id As LongLong) As Boolean
 Function ThreadStopRequested() As Boolean
 Sub ThreadYield()
 ```
@@ -1254,35 +1254,35 @@ A worker ends when its target procedure returns or executes `Exit Sub` or
 `Exit Function`; the Function's result is discarded. UBE 1.0 adds
 no `StopThread`, `KillThread`, or `Exit Thread` statement. A stop request wakes
 the target when it is blocked in `ThreadEvent`, `Semaphore`, `MessageQueue`, or
-`ThreadWait`. An interrupted wait returns `0` without recording `Err`; the
+`ThreadWait`. An interrupted wait returns `False` without recording `Err`; the
 worker distinguishes cancellation from timeout by calling
 `ThreadStopRequested()`. Returning then runs ordinary scope cleanup on every
 control-flow edge.
 
-`ThreadWait` returns `1` when the target has completed successfully and `0` on
+`ThreadWait` returns `True` when the target has completed successfully and `False` on
 timeout or cancellation. These successful results preserve the waiting thread's
-Err. Waiting on the current thread reports FAIL and records Err. Multiple
+Err. Waiting on the current thread fails and records Err. Multiple
 threads may wait for the same target.
 
-A fresh FAIL escaping the worker's entry procedure ends that worker through ordinary
+When the worker's entry procedure itself fails, that worker ends through ordinary
 completion and compiler-owned cleanup. It neither runs another thread's handler
 remotely nor terminates the process. Explicit user resources still require
-explicit cleanup before raising. The completion stores its fresh outcome and
-captured error number separately: stale Err on normal return is not a failure,
-and a fresh FAIL remains failed even if its error number is zero.
+explicit cleanup before raising. The completion stores whether the worker failed and
+the captured error number separately: stale Err on normal return is not a failure,
+and a failure remains a failure even if its error number is zero.
 
 When `ThreadWait` observes failed completion, it copies the captured error number
-into the waiting thread's Err and reports a fresh FAIL instead of a usable
+into the waiting thread's Err and fails; it gives no
 return value. The waiter follows its own statement/handler rules. An already
 completed target supplies the same outcome immediately; repeated waits and
-different waiters each receive a fresh FAIL for failed completion. Completion
+different waiters each fail with a new error for failed completion. Completion
 observation makes the worker's preceding actions visible in either case.
 
-`ThreadRequestStop` returns `1` when the request is recorded, including when a
-request was already pending. A valid completed thread returns `0` without
+`ThreadRequestStop` returns `True` when the request is recorded, including when a
+request was already pending. A valid completed thread returns `False` without
 error. `ThreadIsAlive` similarly returns `False` without error for a completed
-thread. An identifier that was never issued reports FAIL and records `Err`;
-it does not produce a successful zero or False result.
+thread. An identifier that was never issued makes the call fail and records `Err`;
+it does not produce a successful `False` result.
 
 `ThreadYield` only offers another runnable thread an execution opportunity;
 program correctness cannot depend on whether a particular thread runs next.
@@ -1348,7 +1348,7 @@ Native form/control callbacks enter through the runtime's platform dispatcher
 and otherwise follow the same rules. Every handler uses the executing thread's
 independent `Err` state. A handled runtime error follows ordinary control flow.
 When stack exhaustion can safely be reported, the next call is refused with
-Err 28 and FAIL; no callee executes or result is fabricated. Otherwise the
+Err 28 and the call fails; no callee executes or result is fabricated. Otherwise the
 controlled fatal path applies. This does not require native exception unwinding
 or automatic application-resource cleanup. Exact outward failure delivery for
 event dispatch and native callbacks remains a boundary decision. Accepted

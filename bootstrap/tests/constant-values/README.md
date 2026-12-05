@@ -16,7 +16,7 @@ between Boolean, Byte, Integer, Long and LongLong. Each vector checks fresh
 success, Boolean status, exact value/type/reason, and preservation of Err 77.
 Rejected inputs must preserve both output value and type. Malformed token
 spans/kinds are rejected without changing Err. Source arrays must be zero-based:
-positive and negative nonzero lower bounds produce controlled FAIL with Err 9,
+positive and negative nonzero lower bounds produce a controlled failure with Err 9,
 preserve outputs, and never reinterpret a different byte as the token start.
 
 The successful cohort returns zero at O0 and O2. A volatile input changes the
@@ -37,6 +37,6 @@ The constant API uses `SyntaxTokens` type/operator codes and exact LongLong
 payloads. `TryLiteral`, `TryUnary`, `TryBinary` and `TryConvert` publish outputs
 only on True. Reason 1 means unsupported spelling/domain/operator, 2 means
 range/overflow, and 3 means invalid scalar representation or input span/type.
-Ordinary rejection preserves Err; unexpected helper FAIL propagates to the
+Ordinary rejection preserves Err; an unexpected helper failure propagates to the
 calling semantic pass. Literal negation is supplied separately so a directly
 negated signed minimum needs no invalid positive intermediate.

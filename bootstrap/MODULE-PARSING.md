@@ -22,7 +22,7 @@ its count, root ID 1 and diagnostic Code zero. Failure after entry sets count
 and root to zero and preserves the previous node array. Save the old count/root
 separately if it must remain usable after a rejected replacement. Inputs and
 output variables must not alias; ordinary ByRef mutation is not suppressed.
-A call refused before entry follows language FAIL. Internal helper FAIL is
+A call refused before entry fails in the ordinary way. An internal helper failure is
 propagated to the public diagnostic boundary; it cannot silently leave a cursor
 unchanged and continue parsing. Successful parsing preserves sticky Err.
 

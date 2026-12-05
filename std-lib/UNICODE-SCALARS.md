@@ -11,7 +11,7 @@ Public Function TryEncodeScalar(ByVal Scalar As Long, ByRef Destination() As Byt
 ```
 
 These are ordinary UBE functions with usable Boolean results, not implicit
-language FAIL. Source/destination storage is zero-based, as for the existing
+language failure. Source/destination storage is zero-based, as for the existing
 TrySequenceWidth helper. No String, Variant, locale, BOM stripping, terminator
 or Unicode normalization is implicit. U+0000 is a normal one-byte scalar.
 All scalar values through U+10FFFF except U+D800–U+DFFF are accepted, including

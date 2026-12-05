@@ -29,7 +29,7 @@ modules, counts, package-name bytes and executable/library choice. They rebuild
 their prerequisite facts internally rather than accepting caller-forged trusted
 roles or symbol identities. Result arrays are caller-owned, assembled privately
 and replaced only after full success. False publishes zero result count and a
-diagnostic while preserving the old array. Unexpected runtime FAIL uses a
+diagnostic while preserving the old array. An unexpected runtime failure uses a
 direct bounded diagnostic fallback without calling another failing helper.
 No mutable process-global state is introduced.
 

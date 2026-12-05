@@ -39,7 +39,7 @@ were bit masks with these meanings:
 | Bit | Assertion |
 |---|---|
 | 1 | Success returning zero is usable and preserves an older Err 5. |
-| 2 | Raise returns FAIL, sets Err 5, preserves unpublished result storage and never executes following code. |
+| 2 | Raise leaves the procedure so that the caller's statement fails, sets Err 5, preserves unpublished result storage and never executes following code. |
 | 4 | Default failure skips the remaining operand and assignment; the next statement sees the original destination 25. |
 | 8 | An enabled caller handler receives the failure instead of normal continuation. |
 | 16 | A failing call inside an active handler does not re-enter or propagate; its assignment is skipped and the handler continues. |

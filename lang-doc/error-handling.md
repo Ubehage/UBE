@@ -16,11 +16,11 @@ from VB6 host behavior.
 
 ## Failure is separate from the value
 
-A procedure call completes successfully with its declared result, or returns
-FAIL. FAIL is a fresh internal call outcome, not a source-language keyword,
-string, Variant tag, zero, False, empty string or Nothing. Subs can fail too.
-No successful result is available from a failed call. Compiler-generated
-control flow must check the fresh outcome before consuming a result.
+A procedure call either completes successfully with its declared result, or it
+fails. A failed call gives no value at all: there is no fail code, fail constant
+or other special result, and the caller does not receive zero, False, an empty
+string or Nothing in its place. Subs can fail too. Compiler-generated control
+flow must check whether the call failed before it uses a result.
 
 Err records the error information for the current thread. A successful call
 does not clear it and does not become a failed call because an older error
@@ -30,8 +30,8 @@ statements clear it; procedure return and changing handler mode do not.
 ## Explicit raise terminates the raising procedure
 
 Err.Raise records the error, immediately exits the procedure containing that
-call, and returns FAIL to its caller. Code following Err.Raise in that procedure
-does not execute. It does not enter that procedure's own handler instead of
+call, and returns nothing to its caller; the caller's statement that made the
+call fails. Code following Err.Raise in that procedure does not execute. It does not enter that procedure's own handler instead of
 returning; handling the failed call belongs to the caller.
 
 For example, using a parameter name that is not a reserved word:
@@ -49,11 +49,11 @@ its presence alone does not make every declaration of an error path invalid.
 
 ## The caller handles the failed statement
 
-The default is the continuation behavior of On Error Resume Next. On receiving
-FAIL, the caller abandons the rest of the statement containing the failed call
+The default is the continuation behavior of On Error Resume Next. When a call
+fails, the caller abandons the rest of the statement containing the failed call
 and continues with the next statement. Remaining operands and calls in that
 statement are not evaluated; an assignment whose value has not been obtained
-does not commit. The caller itself need not return FAIL merely because one of
+does not commit. The caller itself does not fail merely because one of
 its statements failed. To report failure to its own caller, it raises an error.
 
 An enabled On Error GoTo handler in the caller receives control instead of
@@ -86,17 +86,19 @@ such as preserving an existing array when replacement allocation fails.
 
 ## Failure in an If or Do condition
 
-Owner correction, 2026-11-28: a runtime error while evaluating an `If`/`ElseIf`
-condition records the error in Err and treats that condition as False under
-default continuation. Remaining operands in that condition are not evaluated.
+These rules follow `UBE-language.md` section 3.4. A runtime error while
+evaluating an `If`/`ElseIf` condition records the error in Err, and that
+condition counts as False under default continuation. Remaining operands in
+that condition are not evaluated.
 Execution proceeds to the next ElseIf, or to Else if no condition is True;
 without another branch it continues after End If. This applies to block and
-single-line If. FAIL is still not a usable expression result: False describes
-the conditional branching rule. Completed effects remain completed.
+single-line If. The failed call inside the condition still gives no value; it
+is the condition as a whole that counts as False. Completed effects remain
+completed.
 
-Failure in a `Do`/`Loop` condition still abandons the entire loop, including
-pre-test and post-test While/Until forms. Default execution continues after
-Loop. FAIL is neither True nor False for these loop conditions.
+A loop whose `While` or `Until` condition fails ends. This applies to the
+pre-test and post-test forms of `Do`/`Loop`. Default execution continues after
+Loop.
 
 An enabled label handler still receives control. `Resume Next` selects the
 continuation after the complete construct; `Resume` retries the failed
@@ -113,12 +115,13 @@ structured locking. Select Case remains a separate decision.
 
 On 2026-11-27 the owner delegated the remaining implementation choices for the
 Exit Loop dependencies, requiring preservation of established definitions.
-The selected rule follows the existing Do behavior: fresh FAIL while
-evaluating a While condition, a For initial value/bound/step, a For Each
-enumeration source, or a SyncLock target/acquisition abandons that complete
-construct under default continuation. Remaining header operands and the body
-are not evaluated. Completed effects remain completed; no failed value is
-substituted. An enabled handler receives control under the existing handler
+The selected rule follows the existing Do behavior and `UBE-language.md`
+section 3.4: a failure while evaluating a While condition ends that loop, and
+a failure while evaluating a For initial value/bound/step, a For Each
+enumeration source, or a SyncLock target/acquisition skips that construct as a
+whole under default continuation. Remaining header operands and the body
+are not evaluated. Completed effects remain completed; no value is
+substituted for the failed one. An enabled handler receives control under the existing handler
 rules. A lock that was not acquired must not be released.
 
 This is the semantic contract for implementation and tests, not evidence that
@@ -127,7 +130,7 @@ Resume targets beyond the already approved If/Do cases remain open.
 
 ## Failure while a handler is running
 
-Owner decision: a call that returns FAIL while an error handler is already
+Owner decision: a call that fails while an error handler is already
 executing must not recursively enter that handler. Abandon the failed statement
 and continue with the next statement inside the handler, without automatic
 propagation out of the procedure or an error dialog. Silence does not suppress
@@ -170,7 +173,7 @@ applies; continuing with corrupt state is forbidden.
 
 ## Scope of this decision
 
-This settles Err.Raise, fresh FAIL status, default statement continuation,
+This settles Err.Raise, how a call fails, default statement continuation,
 caller label handling, assignment preservation and cleanup responsibility.
 Full Err member signatures, explicit Error statement equivalence,
 explicit Resume targets other than If and Do,
@@ -178,14 +181,14 @@ Try-style record-only APIs and remaining cross-thread/foreign lifecycle boundari
 require the detailed decisions listed in the project review. They must not
 silently weaken the approved behavior above.
 
-Worker-entry completion was approved separately on 2026-11-13: a fresh FAIL
-escaping the entry procedure ends the worker through ordinary cleanup. ThreadWait
-observing that completion reports fresh FAIL in the waiter's own thread and
+Worker-entry completion was approved separately on 2026-11-13: when the entry
+procedure itself fails, the worker ends through ordinary cleanup. A ThreadWait
+that observes that completion fails in the waiter's own thread and
 records the captured error number there. Normal return with stale Err remains
 successful. Repeated waits and multiple waiters receive the same outcome, each
-with a fresh failure when applicable; timeout/cancellation remains successful
-zero. See `threading.md`. Event/UI, foreign callback and module-lifecycle
+with a fresh failure when applicable; timeout/cancellation remains a successful
+`False`. See `threading.md`. Event/UI, foreign callback and module-lifecycle
 failure delivery remain separate open boundaries.
 
 No grammar change is required: Err.Raise uses the existing member-call syntax.
-FAIL describes internal execution status, not an additional source token.
+A failed call adds no keyword, constant or other source token to the language.

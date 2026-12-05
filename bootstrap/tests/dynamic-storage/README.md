@@ -3,7 +3,7 @@
 The gate compiles actual UBE array operations and portable UBECore declarations,
 then executes generated native code with volatile input at O0 and O2. It tests
 value copies, publication on successful allocation, record-only Try outcomes,
-ordinary FAIL, and the approved original-storage pin lifetime for live aliases.
+ordinary failure, and the approved original-storage pin lifetime for live aliases.
 
 Allocation fault injection replaces only named allocator wrapper definitions
 in a test copy of emitted LLVM. No production failure flags are added. Exact

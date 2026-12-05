@@ -831,7 +831,7 @@ dbf3d62e-8bcd-4e90-9c70-12a6e8db379a/UBE.exe`, SHA256
 
 | Gate | Result and retained evidence under %TEMP% |
 |---|---|
-| `bootstrap/tests/integer-operations/check.ps1 -CompilerExe <first repaired UBE>` | O0/O2 value, overflow, evaluation/FAIL, negative control, recovery and rejection gates PASS; `ube integer operations fe148b7c-04b8-46a8-9e64-be6869e1136a` |
+| `bootstrap/tests/integer-operations/check.ps1 -CompilerExe <first repaired UBE>` | O0/O2 value, overflow, evaluation/failure, negative control, recovery and rejection gates PASS; `ube integer operations fe148b7c-04b8-46a8-9e64-be6869e1136a` |
 | Same command with `<fresh seed>` | Same O0/O2 gates PASS; `ube integer operations 3a0b56d3-e4ed-4062-980f-c7cd04ed9f61` |
 | `runtime/tests/floating-point/frontend/check.ps1 -SeedExe <first repaired UBE> -CompilerExe <first repaired UBE>` | Nine source fixture families O0/O2, worker control, eight rejected-source/output-preservation cases PASS; `ube floating frontend b07e5ce6-c0e9-4f17-a4ad-d4f26e37988c` |
 | `compiler/tests/conditional-compilation/expression-check.ps1 -CompilerExe <first repaired UBE>` | 64 cases O0/O2 plus changed-result controls PASS; `ube conditional expressions 8fe15684-adc7-4472-9244-1d2184ffd100` |
@@ -870,7 +870,7 @@ Leading numeric signs are operators, preserving `-2 ^ 2 = -4` and `2 ^ -2 = 0.25
 The review changed definitions only. Both ordinary-source compiler paths and
 conditional-expression evaluation still require a focused implementation pass.
 Prior arithmetic acceptance does not qualify the corrected grouping. Preserve
-the established numeric type, checked-range and FAIL contracts while correcting
+the established numeric type, checked-range and failure contracts while correcting
 grouping. Audit affected numerical-library expressions and tests, then run the
 relevant numerical, self-host and concurrency gates before claiming conformance.
 

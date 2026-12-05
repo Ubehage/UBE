@@ -142,7 +142,7 @@ use bounded native stack storage; larger frames use one checked allocation
 with planned offsets for locals, temporaries and roots. Frame entry uses native
 retirement collection and locked allocation rather than recursively invoking
 the ordinary collector while allocating that collector's own frame. Failure
-reports Err 7 before entering the body. Normal, FAIL and refused-depth exits
+reports Err 7 before entering the body. Normal, failure and refused-depth exits
 restore roots and release the frame owner. Managed worker thunks have their own
 fixed root frame. The existing 256-call depth guard remains; this does not
 promise recovery from arbitrary native stack exhaustion. The focused
@@ -202,7 +202,7 @@ retiring every frame's private candidates without allocation.
 
 Callee results remain in a return-handoff root until the caller has installed
 its result root. No poll may occur in an unrooted transfer window. Ignoring a
-worker Function result still consumes this handoff. Every ordinary, FAIL,
+worker Function result still consumes this handoff. Every ordinary, failure,
 handler and cancellation exit retires its frame and temporary roots.
 
 Threads register eagerly before executing UBE code. Worker construction roots
@@ -265,7 +265,7 @@ the destination and candidate unchanged. Zero publishes empty. Abandon removes
 an owned unpublished construction root and succeeds for zero; eventual tracing
 reclaims its storage. Ordinary frame unwinding also abandons remaining private
 candidates so a failed helper cannot leak construction roots. Successful text
-storage operations preserve Err. Boolean-status roles do not raise FAIL;
+storage operations preserve Err. Boolean-status roles do not make the statement fail;
 the ordinary library wrapper supplies required fresh language failure.
 
 Each managed program receives a validated ordinary UBE collector callback
