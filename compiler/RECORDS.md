@@ -172,8 +172,9 @@ Messages of a failed native tool:
 Imports: the seed's backend did not emit three Kernel32 imports that the
 IDE-session runtime needs. It does now. The shared test linker reads the
 reviewed definition file instead of a copy of its own, and
-`bootstrap/tools/native-imports.ps1` checks that the seed and the runtime
-import the same.
+`bootstrap/tools/native-imports.ps1` checked that the seed and the runtime
+import the same, until the two runtimes were separated on 2026-12-05; since
+then `std-lib/tools/build-runtime.ps1` writes and checks the compiler's list.
 
 ### Verification
 

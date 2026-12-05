@@ -9,7 +9,7 @@ scripts. It is part of the final product, so every golden rule in the root
 
 | Path | Contains |
 |---|---|
-| `bootstrap/` | The authoritative source of the native runtime, written as VB6 modules that hold LLVM text: `NativeThreadRuntime.bas`, `NativeManagedRuntime.bas` and `NativeObjectRuntime.bas`. The VB6 project in `../bootstrap/` includes them directly. |
+| `bootstrap/` | The seed's own copy of the thread, managed-memory and object runtime, as VB6 modules that hold LLVM text. The VB6 project in `../bootstrap/` includes them directly. Not the compiler's runtime: that is `../std-lib/src/win-lib/runtime/`. |
 | `managed-support-sources.txt` | The ordered list of UBECore modules that are installed as managed support. |
 | `managed-source-identities.ps1` | Generates or verifies the corruption checks for those modules. |
 | `package-managed-support.ps1` | Copies the managed-support modules into a compiler package. |
@@ -18,9 +18,14 @@ scripts. It is part of the final product, so every golden rule in the root
 
 ## Rules
 
-- Do not edit `../compiler/llvm/windows-runtime.ll` by hand. It is generated
-  from the modules in `bootstrap/` by `../bootstrap/tools/runtime-text.ps1`.
-  Change the source module, regenerate, and commit both together.
+- The runtime that compiled programs link is written in
+  `../std-lib/src/win-lib/runtime/*.ll` (part of UBECore). Do not edit
+  `../compiler/llvm/windows-runtime.ll` by hand: change a part, run
+  `../std-lib/tools/build-runtime.ps1 -Write`, and commit both together.
+- The modules in `bootstrap/` here are the seed's own runtime, built into the
+  VB6 bootstrap. They serve only to build the first compiler, are frozen, and
+  are not compared with the compiler's runtime. Change them only if the seed
+  itself must change.
 - Keep `.bas` files in CRLF format.
 - Runtime code must be thread-safe and must never crash. Allocation failure and
   operating-system failure must produce a controlled error.

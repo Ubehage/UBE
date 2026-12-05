@@ -118,8 +118,9 @@ interfaces for plans built somewhere else.
 ## Runtime text
 
 The fixed Windows support code is `../compiler/llvm/windows-runtime.ll`.
-`tools/runtime-text.ps1` checks that it is identical to what the VB6 emitter
-writes for the same support code, and rejects unknown placeholders. Everything
+It is assembled from `../std-lib/src/win-lib/runtime/` by
+`../std-lib/tools/build-runtime.ps1` and is no longer compared with the seed's
+own copy (separated on 2026-12-05). Everything
 else is generated from the project: the context definitions and helpers,
 module initialization, the primitive wrappers, the source procedures and the
 entry code.

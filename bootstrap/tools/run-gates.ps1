@@ -80,7 +80,7 @@ $seedSources = 'bootstrap/src/', 'runtime/bootstrap/', 'bootstrap/UBE-Bootstrap.
 $markers = @(
     @{ Pattern = 'self-host-sources|Compiler\.UBE'; Sources = $productSources },
     @{ Pattern = 'UBECore|package-library'; Sources = @('std-lib/') },
-    @{ Pattern = 'managed-support|runtime-text|windows-runtime'; Sources = @('runtime/', 'bootstrap/src/') },
+    @{ Pattern = 'managed-support|build-runtime|windows-runtime'; Sources = @('runtime/', 'std-lib/src/win-lib/runtime/', 'compiler/llvm/') },
     @{ Pattern = 'llvm-templates|templates\.(json|bin)'; Sources = @('compiler/llvm/') },
     @{ Pattern = 'BootstrapExe|SeedExe|VB6'; Sources = $seedSources }
 )

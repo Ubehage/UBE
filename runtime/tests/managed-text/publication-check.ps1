@@ -6,7 +6,7 @@ $artifacts=Join-Path ([IO.Path]::GetTempPath()) ('ube managed publication '+[gui
 $null=New-Item -ItemType Directory -Path $artifacts
 Write-Output "Evidence: $artifacts"
 $utf8=New-Object Text.UTF8Encoding($false,$true)
-& (Join-Path $root 'bootstrap/tools/runtime-text.ps1')
+& (Join-Path $root 'std-lib/tools/build-runtime.ps1')
 $templates=Get-Content (Join-Path $root 'compiler/llvm/templates.json') -Raw | ConvertFrom-Json
 $prefix=($templates|Where-Object{$_.name -eq 'ContextPrefix'}).text
 $prefix=$prefix.Replace('{0}','1').Replace('{1}','1').Replace('{2}','6904').Replace('{3}','863')

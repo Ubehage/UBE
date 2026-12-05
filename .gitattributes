@@ -16,5 +16,6 @@ bootstrap/src/*.bas text eol=crlf
 # Native LLVM assets have counted byte offsets and exact source-parity checks.
 compiler/llvm/templates.bin binary
 compiler/llvm/windows-runtime.ll -text whitespace=cr-at-eol
+std-lib/src/win-lib/runtime/*.ll -text whitespace=cr-at-eol
 compiler/src/LLVMTemplates.bas text eol=crlf
 compiler/src/CompilerText.bas text eol=crlf

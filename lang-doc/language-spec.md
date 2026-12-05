@@ -153,10 +153,30 @@ The rules:
    procedure, as if `On Error Resume Next` were active.
 3. A failed condition counts as False (see "A failed condition" below).
 4. The procedure that detects a failure reports it by calling `Err.Raise`.
-   `Err.Raise` records the error in `Err`, leaves that procedure immediately and
-   returns control to its caller. The procedure returns nothing, and the
-   caller's statement that made the call is the one that fails (rule 2 then
-   applies to it).
+   `Err.Raise` records the error in `Err` and goes to the nearest active error
+   handler:
+   - If the procedure that raises has an active `On Error GoTo` handler, that
+     handler receives the error, as in VB6.
+   - If the procedure has an `On Error Resume Next` written in it and in
+     effect, the error is recorded and execution continues with the next
+     statement, as in VB6. The silent default of rule 2 does not count: in a
+     procedure with no `On Error` statement, `Err.Raise` leaves it. The
+     owner, 2026-12-05: "`On Error Resume Next` is a way to actively ignore
+     errors raised in the scope of that routine."
+   - Otherwise the procedure is left immediately and returns control to its
+     caller. It returns nothing, and the caller's statement that made the call
+     is the one that fails (rule 2 then applies to it).
+
+   A handler that is running is not active: `Err.Raise` inside the handler
+   leaves the procedure, as in VB6. This is how a handler passes an error on
+   after cleaning up. The `Error` statement behaves like `Err.Raise`.
+
+   The owner, 2026-12-05: "Let the nearest error handler react to Err.Raise.
+   If the code that raises the error already has an active errorhandler, then
+   it will handle the error. If there is no errorhandler active in the scope,
+   then exit the sub or function immediately." (That a running handler is not
+   active, and that `Error` follows the same rule, is Claude's reading, as VB6
+   does it.)
 5. A procedure does not fail merely because one of its statements failed. To
    pass a failure on to its own caller, it calls `Err.Raise` itself.
 6. `Err` holds the most recent error. A new error overwrites it.
@@ -490,6 +510,20 @@ built to run under the UBE IDE, otherwise `False` (details in
 hide; Claude proposed this and the owner approved it on 2026-12-05.
 
 ## 4. Differences that follow from being 64-bit and native
+
+**No artificial limits.** A compiled program is limited only by the machine:
+its memory, its address space and its disks. Where VB6 sets a size limit that
+does not come from the hardware (a 2 GB string, a file position that must fit
+a `Long`, 60 array dimensions, a 1 MB stack), UBE does not have it. When a
+program does reach the end of the machine's memory, that is an error it can
+handle (error 7, or error 28 for the stack), never a crash. The owner,
+2026-12-05: "There should be no stack-limit or similar artificial limitations
+in the compiled programs. Only what the hardware limits it."
+
+Where a value VB6 gives as a `Long` can exceed a `Long` in UBE (a string
+length, a file size or position, a count), the value is a `Long` when it fits
+and a `LongLong` otherwise, by the rule of section 3.11. Not designed in detail
+yet: which functions this touches is part of the design of the library.
 
 - The compiler understands only the essential building blocks. Everything else,
   including the functions VB6 programmers know as built in, is standard-library

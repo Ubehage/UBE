@@ -35,9 +35,8 @@ function Run([string]$File,[string[]]$Arguments,[int]$Expected=0) {
  }finally{$process.Dispose()}
 }
 if(-not $CompilerExe){
- & (Join-Path $repo 'bootstrap/tools/runtime-text.ps1')
+ & (Join-Path $repo 'std-lib/tools/build-runtime.ps1')
  & (Join-Path $repo 'bootstrap/tools/llvm-templates.ps1')
- & (Join-Path $repo 'bootstrap/tools/native-imports.ps1')
  & (Join-Path $repo 'runtime/managed-source-identities.ps1')
  $package=& (Join-Path $repo 'bootstrap/tools/self-host-sources.ps1') -Destination (Join-Path $evidence 'compiler') -Kind Exe -Optimization 2
  $assets=Join-Path $package.Destination 'llvm'

@@ -12,10 +12,9 @@ $encoding=New-Object Text.UTF8Encoding($false,$true)
 $root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $CompilerExe=[IO.Path]::GetFullPath($CompilerExe)
 if(-not [IO.File]::Exists($CompilerExe)){throw "Source compiler is missing: $CompilerExe"}
-& (Join-Path $PSScriptRoot 'runtime-text.ps1')
+& (Join-Path $root 'std-lib/tools/build-runtime.ps1')
 & (Join-Path $PSScriptRoot 'llvm-templates.ps1')
 & (Join-Path $PSScriptRoot 'compiler-text.ps1')
-& (Join-Path $PSScriptRoot 'native-imports.ps1')
 & (Join-Path $root 'runtime/managed-source-identities.ps1')
 $project=Join-Path $root 'compiler/Compiler.UBE'
 $projectHash=(Get-FileHash -LiteralPath $project -Algorithm SHA256).Hash

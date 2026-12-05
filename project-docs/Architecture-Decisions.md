@@ -431,17 +431,21 @@ own it. Register entry B16 (2026-11-30).
    stay below UBE for good, such as program start-up and the first memory
    allocation.
 
-**Where.** Not started. The item is in `../compiler/Roadmap.md`, section
-"Complete language and product support".
+**Where.** Step 1 is done in part (2026-12-05): the runtime text is plain LLVM
+in `std-lib/src/win-lib/runtime/`, assembled by `std-lib/tools/build-runtime.ps1`,
+and no longer tied to the seed's copy. Not yet done: splitting the
+`ube.target.*` layer from the portable part, and the nine direct calls below.
+Step 2 is open. The items are in `../compiler/Roadmap.md`.
 
 **The runtime as measured on 2026-11-30** (`compiler/llvm/windows-runtime.ll`):
 
 - 6,534 lines of hand-written LLVM text: 237 routines and 48 imported Windows
   functions.
-- Its source is not UBE. The text is written inside VB6 modules
+- Its source was not UBE. The text was written inside VB6 modules
   (`runtime/bootstrap/*.bas`, and the `Native*Runtime.bas` and
-  `SourceEmitter.bas` modules in `bootstrap/src/`).
-  `bootstrap/tools/runtime-text.ps1` copies it into the `.ll` file.
+  `SourceEmitter.bas` modules in `bootstrap/src/`), and a script copied it
+  into the `.ll` file. Since 2026-12-05 it is plain LLVM text in UBECore (see
+  "Where").
 - It already has two layers. 48 routines named `ube.target.*` are thin wrappers
   around operating-system calls (memory, files, paths, directories, processes,
   threads). Of the other 189 routines, 180 reach the operating system only

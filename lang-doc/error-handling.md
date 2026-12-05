@@ -40,14 +40,23 @@ A handler also receives a failed condition and a failed opening line of a
 block (section 3.4, "A failed condition"). The jump to the label happens
 instead of counting the condition as False or skipping the block.
 
-## `Err.Raise` does not enter the handler of its own procedure
+## `Err.Raise` goes to the nearest active handler
 
-`Err.Raise` leaves the procedure at once, also when that procedure has a
-handler switched on. The handler of the raising procedure does not run. The
-failure belongs to the caller: the caller's statement fails, and the caller's
-handler runs if it has one.
+`language-spec.md` section 3.4 rule 4 (the owner, 2026-12-05):
 
-A value given to the function name before `Err.Raise` is not returned.
+- If the raising procedure has an `On Error GoTo` handler switched on and not
+  running, that handler receives the error, as in VB6.
+- If an `On Error Resume Next` written in the procedure is in effect, the
+  error is recorded and the next statement runs, as in VB6. The silent default
+  does not count.
+- Otherwise the procedure is left at once. The failure belongs to the caller:
+  the caller's statement fails, and the caller's handler runs if it has one.
+
+The `Error` statement behaves the same. Not built yet: the compiler today
+always leaves the procedure, also when it has a handler switched on.
+
+When the procedure is left, a value given to the function name before
+`Err.Raise` is not returned.
 
 ```vb
 Function Half(ByVal Value As Long) As Long
@@ -67,16 +76,19 @@ When a statement fails while a handler is already running:
 - The failure is not passed on to the caller, and no message is shown.
 - The new error replaces the old one in `Err`.
 
-`Err.Raise` inside a handler still leaves the procedure at once.
+`Err.Raise` inside a running handler leaves the procedure at once: a running
+handler is not active. This is how a handler passes an error on after
+cleaning up.
 
 Not built yet: when `Resume` exists, a failure inside the handler must not
 change the place where `Resume` continues.
 
 ## Clean up before `Err.Raise`
 
-`Err.Raise` leaves the procedure at once. Statements after it do not run.
+When `Err.Raise` leaves the procedure (no active handler), statements after it
+do not run.
 
-- Before calling `Err.Raise`, the procedure must itself release what it opened
+- Before such an `Err.Raise`, the procedure must itself release what it opened
   and still holds: files, sockets, operating-system handles, registrations and
   the like. Neither `Err.Raise` nor the caller does this for it.
 - What the compiler manages is still released when the procedure is left:

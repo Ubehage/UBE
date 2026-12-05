@@ -5,7 +5,53 @@ and what is needed to resume it. `../Hierarchy.md` says what each planning
 file holds. Finished work is listed in `Roadmap.md`, which names the record
 of each item.
 
-## The task: align the compiler with the language definition
+## The task in hand: separate the compiler's runtime from the seed's
+
+Started 2026-12-05. First step of the repair route the owner approved that day
+(`Roadmap.md`, "Work in hand"). The item "VB6 values" below is paused until
+the repair route's first steps are done.
+
+**Why.** Today `llvm/windows-runtime.ll`, the runtime every compiled program
+links, is generated from VB6 string literals: the same modules the seed embeds
+(`../runtime/bootstrap/*.bas`, and `EmitMemoryRuntime` in
+`../bootstrap/src/SourceEmitter.bas`, `NativeFileRuntime.bas`,
+`NativeProcessRuntime.bas`). `../bootstrap/tools/runtime-text.ps1` demands the
+two be identical, and `../bootstrap/tools/native-imports.ps1` demands the
+seed's Windows import list equal the runtime's. So every runtime change today
+must be made twice, once inside VB6 strings. The compiler's own source uses no
+`String`, `Variant`, objects or floating point, so the seed never needs the
+new runtime: its own copy only has to build the first compiler.
+
+**Plan.** The emitted runtime stays byte-identical through steps 1-4, so the
+move is checked by exact comparison (Architecture-Decisions, "Runtime
+ownership", which puts the runtime in UBECore):
+
+1. Write the runtime text as plain LLVM files in UBECore,
+   `../std-lib/src/win-lib/runtime/`, one file per part (memory, files,
+   process, managed, threads, objects), extracted once by the existing
+   extraction so the bytes are identical.
+2. A new tool assembles those files into `llvm/windows-runtime.ll`, checks the
+   length and checksum constants in `src/NativeLowering.bas`, and derives
+   `llvm/kernel32.def` from the declarations (the first half of
+   `native-imports.ps1`).
+3. Retire the coupling: `runtime-text.ps1` and the seed half of
+   `native-imports.ps1` stop comparing the compiler's runtime with the seed.
+   The seed keeps its own copy, frozen. Point `build-compiler.ps1` and the
+   three gates that call `runtime-text.ps1`
+   (`../runtime/tests/managed-text/metadata-check.ps1`,
+   `publication-check.ps1`, `../runtime/tests/floating-point/frontend/check.ps1`)
+   at the new tool, and teach `run-gates.ps1 -Since` the new source folder.
+4. Update `../runtime/CLAUDE.md`, `../runtime/README.md`, `../std-lib/` and
+   the records: the seed's runtime modules are the seed's alone; the
+   compiler's runtime is edited in UBECore.
+5. Verify: the assembled `.ll` is byte-identical to today's; the compiler
+   builds itself twice with identical output; the gates `-Since` the change
+   pass; self-build time is unchanged.
+
+After this, step 2 of the route (fast managed lookup and allocation) edits
+only the new runtime files.
+
+## Paused: align the compiler with the language definition
 
 Started 2026-11-30. The language is defined by `../lang-doc/language-spec.md`
 (Visual Basic 6 plus the owner's additions). The ordered list of the work is
@@ -290,16 +336,15 @@ ordinary build is optimized and does not notice.
   `bootstrap/tools/llvm-templates.ps1 -Write`. Otherwise the build stops
   with "identities differ" or a parity failure.
 - A change to the runtime text:
-  1. Edit the VB6 module. Runtime text that uses the layout of a managed
-     record (`%ube.managed.record`) must be in
-     `../runtime/bootstrap/NativeManagedRuntime.bas`, after the layout.
-  2. Run `../bootstrap/tools/runtime-text.ps1 -Write`. A new part must be
-     added to the list in `runtime-text.ps1`.
-  3. Correct `RuntimeLength` and `RuntimeByteSum` in
-     `src/NativeLowering.bas` (the script only says that they differ).
-  4. Add a new import to `native-imports.ps1` (then `-Write`) and to the
-     list in `../bootstrap/src/NativeBackend.bas`.
-  5. Build with `build-from-vb6.ps1`, because the seed carries the runtime.
+  1. Edit the part in `../std-lib/src/win-lib/runtime/`. Text that uses the
+     layout of a managed record (`%ube.managed.record`) must come after the
+     layout, in `04-managed.ll` or a later part.
+  2. Run `../std-lib/tools/build-runtime.ps1 -Write`. It writes
+     `llvm/windows-runtime.ll`, `llvm/kernel32.def` and the constants
+     `RuntimeLength` and `RuntimeByteSum` in `src/NativeLowering.bas`. A new
+     Windows function must be added to the tool's reviewed list first.
+  3. Rebuild the compiler with an existing compiler (`build-compiler.ps1`);
+     the seed does not carry this runtime and needs no change.
 
 ### Writing tests
 

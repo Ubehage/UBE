@@ -9,8 +9,8 @@ needs a copy of this folder beside it.
 | `templates.json` | The catalog of LLVM fragments, in order. Edit this file. | hand |
 | `templates.bin` | The same fragments as bytes. Generated. | `bootstrap/tools/llvm-templates.ps1` |
 | `../src/LLVMTemplates.bas` | The offsets and numbers of the fragments. Generated. | `bootstrap/tools/llvm-templates.ps1` |
-| `windows-runtime.ll` | The runtime support for Windows x64. Generated from VB6 modules. | `bootstrap/tools/runtime-text.ps1` |
-| `kernel32.def` | The list of the Windows functions a program may import. | hand, checked by `bootstrap/tools/native-imports.ps1` |
+| `windows-runtime.ll` | The runtime support for Windows x64. Generated from the parts in `std-lib/src/win-lib/runtime/`. | `std-lib/tools/build-runtime.ps1` |
+| `kernel32.def` | The list of the Windows functions a program may import. Generated from the runtime's import declarations. | `std-lib/tools/build-runtime.ps1` |
 
 Each tool checks when it is run without `-Write`, and writes when it is run
 with `-Write`. Run all three without `-Write` to check that the generated
@@ -68,36 +68,40 @@ fragments.
 `windows-runtime.ll` holds the support that every program for Windows x64
 gets: memory and arrays, files, system input and output, paths, processes,
 threads, managed memory and objects. It is UTF-8 without a byte-order mark,
-with CRLF line endings. On 2026-12-02 it is 287,445 bytes with byte sum
+with CRLF line endings. On 2026-12-05 it is 287,445 bytes with byte sum
 23,343,579; `src/NativeLowering.bas` holds the same two numbers
 (`RuntimeLength`, `RuntimeByteSum`) and refuses a file that differs.
 
 The compiler appends the whole file as it is. It never takes support or
 procedure bodies out of a program that was emitted earlier.
 
-The text is written in VB6 modules, because the seed (the VB6-built
-bootstrap compiler) carries the same text inside its executable and must
-not depend on an external file. `runtime-text.ps1` builds this file from
-those modules and so guards against the two drifting apart:
+The runtime is part of UBECore. Its source is plain LLVM text in
+`std-lib/src/win-lib/runtime/`, one file per part, joined in the order of
+the two-digit prefix of their names: `01-memory.ll`, `02-files.ll`,
+`03-process.ll`, `04-managed.ll`, `05-threads.ll`, `06-objects.ll`. To change
+the runtime, edit those files, then:
 
 ```powershell
-rtk proxy powershell -NoProfile -File bootstrap/tools/runtime-text.ps1
-rtk proxy powershell -NoProfile -File bootstrap/tools/runtime-text.ps1 -Write
+rtk proxy powershell -NoProfile -File std-lib/tools/build-runtime.ps1 -Write
+rtk proxy powershell -NoProfile -File std-lib/tools/build-runtime.ps1
 ```
 
-- The tool reads `EmitMemoryRuntime` in `bootstrap/src/SourceEmitter.bas`,
-  the parts named in its own list from `bootstrap/src/NativeFileRuntime.bas`
-  and `bootstrap/src/NativeProcessRuntime.bas`, and the modules in
-  `runtime/bootstrap/`.
-- It understands only statements that join quoted text, doubled quotes,
-  `vbCrLf` and the one reviewed constant `CStr(MaximumArrayElements)`
-  (1,048,576). That constant must match its single public declaration.
-- Any other statement, expression or change in how the text is put together
-  is an error.
-- No VB6 executable takes part, and no program emitted by the seed.
+- `-Write` joins the parts into this file, writes `kernel32.def` from the
+  import declarations, and sets `RuntimeLength` and `RuntimeByteSum` in
+  `src/NativeLowering.bas`. Without `-Write` the tool only checks that all
+  three are current.
+- The parts must have CRLF line endings and no byte-order mark
+  (`.gitattributes` keeps git from changing them).
+- A new Windows function must be added to the tool's reviewed list of
+  `KERNEL32.dll` functions; a function from another DLL needs a reviewed
+  mapping first.
 
-The steps for a change to the runtime text are in `../Progress.md` (search
-for `runtime-text.ps1`).
+The seed (the VB6-built bootstrap compiler) carries its own, separate copy
+of an older runtime inside its executable, written in VB6 modules
+(`runtime/bootstrap/`, and `EmitMemoryRuntime` with the file and process
+runtimes in `bootstrap/src/`). That copy serves only to build the first
+compiler; it is frozen and is not compared with this file. The two were
+separated on 2026-12-05; before that, they were kept identical.
 
 What the file contains and does not contain:
 
@@ -132,4 +136,5 @@ language or for foreign code.
 `kernel32.def` names exactly 52 functions of `KERNEL32.dll`. A program
 imports nothing else. `LoadLibraryW` and `GetProcAddress` are there for
 `Declare`, and `SetFilePointerEx` for the position of a numbered file.
-`native-imports.ps1` checks that the seed and this file agree.
+`std-lib/tools/build-runtime.ps1` writes it from the runtime's import
+declarations and checks it.

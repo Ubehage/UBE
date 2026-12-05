@@ -69,9 +69,10 @@ retry and quota, and are released on every exit.
 
 The imports `GetCommandLineW`, `GetStdHandle` and `WideCharToMultiByte` from
 kernel32 are in the import lists that `bootstrap/tests/NativeMemory.ps1` and
-the bootstrap (`NativeBackend.bas`) generate. The runtime text of the
-compiler is kept identical to the VB6 source by
-`bootstrap/tools/runtime-text.ps1`.
+the bootstrap (`NativeBackend.bas`) generate. The compiler's runtime has
+been separate from the seed's since 2026-12-05
+(`std-lib/src/win-lib/runtime/`, assembled by
+`std-lib/tools/build-runtime.ps1`).
 
 ## Running the gates
 

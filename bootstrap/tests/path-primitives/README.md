@@ -70,9 +70,10 @@ bytes, through the ordinary allocation and retry path. No large stack buffer
 is used. All state belongs to the calling context.
 
 The imports `GetFullPathNameW`, `GetFinalPathNameByHandleW` and
-`CompareStringOrdinal` are in the import list of the bootstrap. The runtime
-text of the compiler is kept identical to the VB6 source by
-`bootstrap/tools/runtime-text.ps1`.
+`CompareStringOrdinal` are in the import list of the bootstrap. The
+compiler's runtime has been separate from the seed's since 2026-12-05
+(`std-lib/src/win-lib/runtime/`, assembled by
+`std-lib/tools/build-runtime.ps1`).
 
 ## Running the gates
 

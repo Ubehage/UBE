@@ -30,11 +30,32 @@ every step. The measured VB6 behaviour, with probes and results, is in
 
 The runtime and value representation, in this order:
 
-- [ ] **Separate the compiler's runtime from the seed's**, so the seed can be
+- [x] **Separate the compiler's runtime from the seed's** (done 2026-12-05:
+  the runtime is plain LLVM in `../std-lib/src/win-lib/runtime/`, assembled
+  by `../std-lib/tools/build-runtime.ps1`; record: `llvm/README.md`, "The
+  Windows runtime"; verified by the build from VB6 with identical self-builds
+  and 139 passing gates, the two failures being the known ones below), so the seed can be
   frozen. Today `llvm/windows-runtime.ll` is generated from the same VB6
   modules the seed embeds (`../runtime/bootstrap/`). The compiler's own source
   uses no `String`, `Variant`, floating point, objects or `Enum`, so after
   this step none of the changes below touch the seed.
+- [ ] **Build the compiler with no scripts.** The owner, 2026-12-05: "Ideally,
+  in my vision, it should be so that anyone can load and compile the
+  VB6-bootstrap in VB6, and then compile their way up to the final UBE
+  compiler. Without having to run any scripts or assemble different modules
+  together." The target: (1) open `../bootstrap/UBE-Bootstrap.vbp` in VB6 and
+  make `UBE-Bootstrap.exe`; (2) `UBE-Bootstrap.exe Compiler.UBE` makes
+  `UBE.exe`; (3) that `UBE.exe Compiler.UBE` makes the final compiler. Only
+  LLVM/Clang is needed besides VB6. What stands in the way today:
+  `Compiler.UBE` lists sources in `../std-lib/`, which the seed and the
+  compiler refuse (allowed by `../lang-doc/language-spec.md` section 4), so
+  `../bootstrap/tools/self-host-sources.ps1` copies them into one folder; and a
+  built compiler needs `llvm/templates.bin`, `llvm/windows-runtime.ll`,
+  `llvm/kernel32.def` and the managed-support sources beside its executable,
+  so `build-compiler.ps1` copies them. Fix: accept such source paths, and
+  carry these files inside the compiler executable, as the seed already
+  carries its runtime. The consistency checks in the scripts stay, as
+  developer checks that building does not need.
 - [ ] **Fast managed lookup and allocation.** Every use of a `String`,
   `Variant` or object finds its block by walking a list of every live block
   (`@ube.managed.find`); `Text.Concat` copies one byte at a time with three

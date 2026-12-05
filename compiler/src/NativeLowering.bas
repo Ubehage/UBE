@@ -7,7 +7,7 @@ Attribute ResizeNumbers.UBE_Primitive = "Array.TryResize"
 End Function
 
 ' Runtime assets are compiler installation inputs, not user primitive declarations.
-' Length and checksum detect accidental corruption; source parity is checked by runtime-text.ps1.
+' Length and checksum detect accidental corruption; std-lib/tools/build-runtime.ps1 keeps them in step with the runtime parts.
 Private Function ValidRuntime(ByRef Text() As Byte) As Boolean
     Dim Index As Long
     Dim Sum As Long

@@ -15,21 +15,27 @@ folder describe how the runtime keeps them.
 
 ## Where the runtime comes from
 
-The source of the runtime is LLVM text held in VB6 modules:
+The runtime is part of UBECore. Its source is plain LLVM text in
+[`../std-lib/src/win-lib/runtime/`](../std-lib/src/win-lib/runtime/):
 
-| Module | Contains |
+| Part | Contains |
 |---|---|
-| [bootstrap/NativeThreadRuntime.bas](bootstrap/NativeThreadRuntime.bas) | Threads: start, wait, stop request, completion, disposal |
-| [bootstrap/NativeManagedRuntime.bas](bootstrap/NativeManagedRuntime.bas) | Managed memory: roots, registration of threads, the stopped snapshot, marks, edges, text candidates, allocation retry, shutdown |
-| [bootstrap/NativeObjectRuntime.bas](bootstrap/NativeObjectRuntime.bas) | Objects and object locks |
+| `01-memory.ll` | Memory blocks, arrays and their descriptors, the allocation counters |
+| `02-files.ll` | Files, standard streams, paths, directories, numbered files, named leases |
+| `03-process.ll` | Child processes, the IDE session, library entry |
+| `04-managed.ll` | Managed memory: roots, registration of threads, the stopped snapshot, marks, edges, text candidates, allocation retry, shutdown |
+| `05-threads.ll` | Threads: start, wait, stop request, completion, disposal |
+| `06-objects.ll` | Objects and object locks |
 
-The bootstrap project in `../bootstrap/` includes these modules directly. It
-also holds the memory, file, path and process parts of the runtime
-(`../bootstrap/src/`).
+`../std-lib/tools/build-runtime.ps1 -Write` joins them into
+`../compiler/llvm/windows-runtime.ll`, which the UBE-written compiler links
+into every program. Do not edit that file by hand.
 
-`../bootstrap/tools/runtime-text.ps1` extracts the text of all of them into
-`../compiler/llvm/windows-runtime.ll`. The UBE-written compiler uses that
-file. Do not edit it by hand.
+The seed (the VB6 bootstrap) carries its own, older copy of the runtime as VB6
+modules: [bootstrap/](bootstrap/) here, and the memory, file and process parts
+in `../bootstrap/src/`. That copy serves only to build the first compiler. It
+is frozen and is not compared with the compiler's runtime. The two were
+separated on 2026-12-05.
 
 ## Documents
 
