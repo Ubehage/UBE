@@ -935,7 +935,7 @@ Public Function EmitExpression(ByRef N() As SourceParser.SyntaxNode, ByRef A() A
     ElseIf Kind = SourceParser.NothingNode Then
         Result = NativeEmission.Literal(S, B, Token, Catalog, 0)
     ElseIf Kind = SourceParser.ValuelessNode Then
-        Result = NativeText.ValuelessValue(S, B, Token, Catalog, Seen, Nexts, Node, N(Node - 1).Value = SyntaxTokens.KwNull)
+        Result = NativeText.ValuelessValue(S, B, Token, Catalog, Seen, Nexts, Node, N(Node - 1).Value)
     ElseIf Kind = SourceParser.NameNode Or Kind = SourceParser.MemberNode Then
         If E(Node - 1).TrustedRole = 4 Then
             Result = NativeEmission.NewValue(S)

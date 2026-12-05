@@ -58,7 +58,8 @@ Public Const ComputedBranchNode As Long = 45
 ' LBound or UBound of an array; the node's Value is the word. Its first child is the array and its
 ' second, when written, the number of the dimension.
 Public Const ArrayBoundNode As Long = 46
-' Empty or Null written as a value; the node's Value is the word.
+' Empty or Null written as a value; the node's Value is the word. With the word Optional it is the
+' value a Variant parameter holds when its argument is left out; the parser makes that node itself.
 Public Const ValuelessNode As Long = 47
 
 ' Value of a ResizeNode written with Preserve.
@@ -2547,6 +2548,20 @@ Failed:
     Err.Raise Err.Number
 End Function
 
+' Tells whether an Optional parameter is a Variant that is not an array: one written As Variant or
+' without a type. As in VB6 it holds a value of its own when its argument is left out, which
+' IsMissing tells.
+Private Function TakesMissing(ByRef B() As Byte, ByRef T() As SourceScanner.SourceToken, ByRef N() As SyntaxNode, ByRef S As ParserState, ByVal Parameter As Long) As Boolean
+    On Error GoTo Failed
+    If N(Parameter - 1).FirstChild <> 0 Then Exit Function
+    If N(Parameter - 1).TypeFirstToken < 0 Then TakesMissing = True: Exit Function
+    If N(Parameter - 1).TypeFirstToken <> N(Parameter - 1).TypeLastToken Then Exit Function
+    TakesMissing = SyntaxTokens.DeclaredTypeCode(B, T, N(Parameter - 1).TypeFirstToken, S.TokenCount) = SyntaxTokens.KwVariant
+    Exit Function
+Failed:
+    Err.Raise Err.Number
+End Function
+
 ' Completes an Optional parameter whose name and type have been read.
 ' One passed ByRef gets a hidden variable of its type, which the procedure refers to when the
 ' argument is left out. A default value becomes a hidden parameter that tells whether the argument
@@ -2561,6 +2576,7 @@ Private Function CompleteOptional(ByRef B() As Byte, ByRef T() As SourceScanner.
     Dim Branch As Long
     Dim Assignment As Long
     Dim Node As Long
+    Dim HasDefault As Boolean
     On Error GoTo Failed
     Start = N(Parameter - 1).FirstToken
     N(Parameter - 1).Value = OptionalParameter
@@ -2574,8 +2590,9 @@ Private Function CompleteOptional(ByRef B() As Byte, ByRef T() As SourceScanner.
         FinishNode T, N, S, Holder
         AddPending N, S, Holder
     End If
-    If CodeAt(B, T, S, 0) <> SyntaxTokens.SymEqual Then CompleteOptional = True: Exit Function
-    S.Position = S.Position + 1
+    HasDefault = CodeAt(B, T, S, 0) = SyntaxTokens.SymEqual
+    If Not HasDefault And Not TakesMissing(B, T, N, S, Parameter) Then CompleteOptional = True: Exit Function
+    If HasDefault Then S.Position = S.Position + 1
     Given = NewNode(T, N, S, D, ParameterNode, Start)
     If Given = 0 Then Exit Function
     N(Given - 1).NameToken = N(Parameter - 1).NameToken
@@ -2602,8 +2619,16 @@ Private Function CompleteOptional(ByRef B() As Byte, ByRef T() As SourceScanner.
     Node = HeldValueReference(B, T, N, S, D, Parameter, Start)
     If Node = 0 Then Exit Function
     AddChild N, Assignment, Node
-    Node = ParseExpression(B, T, N, S, D, 1)
-    If Node = 0 Then Exit Function
+    If HasDefault Then
+        Node = ParseExpression(B, T, N, S, D, 1)
+        If Node = 0 Then Exit Function
+    Else
+        ' A Variant without a default holds the value that IsMissing tells when it is left out.
+        Node = NewNode(T, N, S, D, ValuelessNode, Start)
+        If Node = 0 Then Exit Function
+        N(Node - 1).Value = SyntaxTokens.KwOptional
+        FinishNode T, N, S, Node
+    End If
     If N(Node - 1).Kind = NothingNode Then N(Assignment - 1).Value = SyntaxTokens.KwSet
     AddChild N, Assignment, Node
     FinishNode T, N, S, Condition

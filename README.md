@@ -86,9 +86,10 @@ Before any new features are added, Claude is putting the existing work in order:
    through a calculation, counts as not true in an `If`, and cannot be
    given to a variable of a declared type. A declaration without a type
    (`Dim x`, a parameter, a `Function`) is a `Variant`, and a number or an
-   expression can be handed to a `ByRef` parameter, as in VB6. The rest of
-   `Variant` (`Optional` and `IsMissing`, `ParamArray`, `For` with a
-   `Variant` counter), `Date` and `Currency` follow.
+   expression can be handed to a `ByRef` parameter, as in VB6. An `Optional`
+   parameter can be a `Variant`, and `IsMissing` tells whether its argument
+   was left out. The rest of `Variant` (`ParamArray`, `For` with a `Variant`
+   counter), `Date` and `Currency` follow.
 
 **After that**
 

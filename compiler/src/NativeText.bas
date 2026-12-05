@@ -5,6 +5,11 @@ Attribute VB_Name = "NativeText"
 Private Const NullTag As Long = 1
 Private Const InvalidUseOfNull As Long = 94
 
+' The tag and the value of the Variant an Optional parameter holds when its argument is left out:
+' an error value with the number VB6 uses for a parameter that was not found (&H80020004).
+Private Const ErrorTag As Long = 10
+Private Const ParameterNotFound As LongLong = -2147352572&&
+
 ' Stable language value tags are independent of parser keyword numbering.
 Public Function VariantTag(ByVal TypeCode As Long) As Long
     If TypeCode = SyntaxTokens.KwBoolean Then VariantTag = 11
@@ -58,18 +63,26 @@ Failed:
     S.ErrorNode = Node
 End Function
 
-' Empty or Null written as a value. A Variant that holds nothing is the identity zero; one that
-' holds Null is made in the managed slot of the node.
-Public Function ValuelessValue(ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByVal IsNull As Boolean) As Long
+' Empty or Null written as a value, or the value of an argument that was left out; Word is the word
+' of the node. A Variant that holds nothing is the identity zero; the two others are made in the
+' managed slot of the node.
+Public Function ValuelessValue(ByRef S As NativeEmission.EmissionState, ByRef B() As Byte, ByVal Token As Long, ByRef Catalog() As Byte, ByRef Seen() As Long, ByRef Nexts() As Long, ByVal Node As Long, ByVal Word As Long) As Long
     Dim Pair As Long
     Dim Made As Long
+    Dim TagCode As Long
+    Dim Held As LongLong
     On Error GoTo Failed
-    If Not IsNull Then
+    If Word = SyntaxTokens.KwNull Then
+        TagCode = NullTag
+    ElseIf Word = SyntaxTokens.KwOptional Then
+        TagCode = ErrorTag
+        Held = ParameterNotFound
+    Else
         ValuelessValue = NativeEmission.Literal(S, B, Token, Catalog, 0)
         Exit Function
     End If
     Pair = NativeEmission.NewValue(S)
-    If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.VariantBoxValue, Pair, NullTag, NativeEmission.Literal(S, B, Token, Catalog, 0), Node) Then Exit Function
+    If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.VariantBoxValue, Pair, TagCode, NativeEmission.Literal(S, B, Token, Catalog, Held), Node) Then Exit Function
     If Not NativeEmission.GuardStatus(S, B, Token, Catalog, Seen, Nexts, Pair) Then Exit Function
     Made = NativeEmission.NewValue(S)
     If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.LoadManagedExpression, Made, Node, 0, 0) Then Exit Function

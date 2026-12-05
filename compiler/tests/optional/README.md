@@ -1,9 +1,10 @@
 # Optional parameters
 
 `Optional` parameters work as in Visual Basic 6 (`lang-doc/UBE-language.md`,
-section 2) for every parameter type except `Variant`. Added to the compiler on
-2026-12-01. The seed does not have them, so the compiler's own source must not
-use them.
+section 2). Added to the compiler on 2026-12-01 for every parameter type
+except `Variant`; `Optional` on a `Variant` and `IsMissing` followed on
+2026-12-04 (the section "A Variant that was left out" below). The seed does
+not have them, so the compiler's own source must not use them.
 
 `ParamArray` is not accepted yet; see "Not yet accepted".
 
@@ -54,9 +55,8 @@ Observed in VB6 itself (probe programs built with `VB6.EXE /make` on
 
 ## Not yet accepted
 
-- `Optional` on a `Variant` parameter (0/8/90). VB6 gives a `Variant` that was
-  left out a "missing" value that `IsMissing` tests; `Variant` does not have
-  that value yet. It belongs to the roadmap item "VB6 values".
+- `Optional` on a `Variant` parameter was refused (0/8/90) until 2026-12-04;
+  see "A Variant that was left out" below.
 - `ParamArray` (8/3/50). It needs an array of `Variant` built at the call; same
   roadmap item.
 - A default that calls a library function on constants, as in
@@ -112,7 +112,7 @@ the default, only whether it gave the argument.
 | A default that uses a constant of another module | 0/8/12 |
 | `Nothing` as the default of a parameter that is not an object | 0/3/22 |
 | An `Optional` array or value of a `Type` | 0/3/25 |
-| An `Optional` `Variant` | 0/8/90 |
+| `Empty` or `Null` as the default of a parameter that is not a `Variant` | 0/11/10 |
 | A required argument left out, too many arguments | 0/10/11 |
 | `CallNew` on a procedure with an `Optional` parameter | 0/8/91 |
 | An `Optional ByRef` parameter handed to a thread | 0/8/92 |
@@ -125,8 +125,78 @@ powershell -NoProfile -File compiler/tests/optional/check.ps1 -CompilerExe <UBE.
 
 It builds three programs of two modules and a class, unoptimized and
 optimized, and requires each to return 42 (each returns the number of its
-first failing check otherwise), and checks that twenty-one programs stop the
-build with the expected reason and location and write no output file.
+first failing check otherwise), and checks that each program of its list of
+refusals stops the build with the expected reason and location and writes no
+output file.
+
+## A Variant that was left out
+
+Added on 2026-12-04 as the fifth part of the sixth step of the roadmap item
+"VB6 values".
+
+```vb
+Private Function Label(Optional Title, Optional ByVal Size As Variant = 12) As String
+    If IsMissing(Title) Then Title = "untitled"
+    Label = Title & " " & Size
+End Function
+
+Shown = Label()             ' "untitled 12"
+Shown = Label("Report", 9)  ' "Report 9"
+```
+
+- `Optional` on a parameter that is a `Variant`: written `As Variant` or
+  without a type, `ByVal` or `ByRef`, with or without a default.
+- `IsMissing(Value)`: `True` for such a parameter without a default whose
+  argument was left out.
+- `Empty` and `Null` as the default of a `Variant`.
+
+`Missing.bas` leaves arguments out and gives them and writes what each
+parameter holds: 42 answers. The same file was built by VB6 on 2026-12-04
+(`missing-vb6-probe.ps1`; the answers are in `missing-vb6-results.txt`), and
+`missing-check.ps1` requires the compiler's program to write the same
+answers, but for the one difference below.
+
+| Question | VB6 and UBE |
+|---|---|
+| `IsMissing` of a `Variant` parameter without a default, argument left out | `True`. |
+| The same, when the argument is given, also `Empty`, Null or a `Variant` that holds nothing | `False`. |
+| `IsMissing` of a parameter with a default, argument left out | `False`: the parameter has the default. |
+| `IsMissing` of a parameter of a declared type, of a variable, of a value | `False`. |
+| `VarType` of a parameter that was left out | 10. |
+| A parameter that was left out, handed on to another `Optional` parameter | Still left out there. |
+| A parameter that was left out and is then given a value | Holds the value; `IsMissing` is `False`. |
+| A parameter that was left out, given to a variable of a declared type, used with an operator, or as a condition | Error 13. |
+| `IsEmpty` and `IsNull` of it | `False`. |
+
+Different from VB6: `CStr` of a parameter that was left out is error 13,
+where VB6 gives the text `Error 448`. That is the text of an error value,
+which waits for `CVErr`.
+
+Left open: `IsMissing` is `True` for every error value, and a left-out
+argument is the only one there is until `CVErr` exists. `Resume` does not
+exist (8/3/4), found while writing the test.
+
+How it is built: the parser gives a `Variant` parameter without a default
+the same hidden flag and first statement as a parameter with one
+(`SourceParser.CompleteOptional`, `TakesMissing`); the value that is stored
+is a `ValuelessNode` with the word `Optional`, which
+`NativeText.ValuelessValue` emits as an error value with the number VB6 uses
+(&H80020004). `IsMissing` is ordinary UBE code in the UBECore module
+`VariantValues`.
+
+```powershell
+powershell -NoProfile -File compiler/tests/optional/missing-check.ps1 -CompilerExe <UBE.exe>
+```
+
+Record of 2026-12-04, Visual Basic 6.00.9782 and Clang 23.1.3:
+
+| Command | Result |
+|---|---|
+| `compiler/tests/optional/missing-vb6-probe.ps1` | VB6 built `Missing.bas` and wrote 42 rows. |
+| `bootstrap/tools/build-from-vb6.ps1 -Destination <folder> -Verify` | Passed on 2026-12-05: the seed builds the compiler, and the two self-builds are the same executable. |
+| `bootstrap/tools/build-compiler.ps1 -CompilerExe <compiler> -Destination <folder>` | The compiler built its own source in 61.8 seconds (52 to 55 seconds in three builds the day before, on the same machine while it did less). |
+| `compiler/tests/optional/missing-check.ps1 -CompilerExe <compiler>` | Passed, 101 assertions. |
+| `bootstrap/tools/run-gates.ps1` with that compiler and seed | 143 gates passed, 30 scripts skipped, 3 failed. The three fail without this change too: `bootstrap/tests/concurrent-compilation`, `compiler/tests/debug-capability` and `runtime/tests/managed-text/support-install-check.ps1`. |
 
 ## Record
 

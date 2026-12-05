@@ -74,8 +74,12 @@ alone:
      - Declarations without a type (`Dim x`, a parameter, a `Function`),
        with the two rules for arguments of a `ByRef` parameter that they
        need. Done 2026-12-04; record `tests/untyped-declarations/README.md`.
-     - **Next:** `Optional` on a `Variant`, `IsMissing` and `ParamArray`.
-       After them, found with the declarations without a type and listed in
+     - `Optional` on a `Variant` and `IsMissing`. Done 2026-12-04; record
+       `tests/optional/README.md`, "A Variant that was left out". A value
+       that was left out is an error value (kind 10) with VB6's number.
+     - **Next:** `ParamArray`: the parser refuses it (8/3/50). It needs an
+       array of `Variant` made at the call from the arguments that are
+       left. After it, found with the declarations without a type and listed in
        `Roadmap.md`: `For` with a counter that is a `Variant`, and an
        element or a member of a declared type for a `ByRef` parameter that
        is a `Variant`.
@@ -84,6 +88,19 @@ alone:
    and cut text (`Len`, `Mid`, `Left`, `Right`, `Chr`, `Asc`, `InStr`) belong
    to "VB6 strings", because what they count depends on how a `String` is
    stored (decided 2026-12-03).
+
+What `Optional` on a `Variant` taught:
+- A procedure without an error handler skips a statement that fails and
+  goes on (section "Silent errors" of the language definition), so a test
+  that asks for the number of an error must have its `On Error GoTo` in the
+  procedure where the error happens. A handler in the caller sees nothing.
+- A value the parser must make itself can be a `ValuelessNode` with a word
+  of its own (`Optional` for a value that was left out);
+  `NativeText.ValuelessValue` turns the word into a tag and a value.
+- The runtime boxes any tag below 36 with a value of 64 bits, so a new kind
+  of value in a `Variant` needs no change to the runtime.
+- Record the time the compiler takes to build itself with every part (rule
+  in the root `CLAUDE.md`): 52 to 55 seconds on 2026-12-04.
 
 What the declarations without a type taught:
 - A declaration without a type keeps no type tokens (`TypeFirstToken` is

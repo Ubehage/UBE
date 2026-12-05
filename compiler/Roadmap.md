@@ -293,10 +293,17 @@ where they disagree with this section.
   VB6 makes it a `Variant`); `DefInt` and its kin are refused (8/3/37);
   `Static` does not exist. Found and corrected: the variable of a `For Each`
   kept the last element after a loop that ran to its end (VB6: it holds
-  nothing). Still open of
+  nothing).
+  Done on 2026-12-04 as the fifth part: `Optional` on a `Variant`, with or
+  without a default, and `IsMissing`
+  ([tests/optional/README.md](tests/optional/README.md), "A Variant that was
+  left out"). Found with it, and still open: `CStr` of a value that was left
+  out is error 13 (VB6: the text `Error 448`), and `IsMissing` is `True` for
+  every error value, which matters once `CVErr` exists; `Resume` does not
+  exist (8/3/4). Still open of
   `Variant` in full: an object in a `Variant` beside an operator (error 13; VB6
   reads its default property);
-  `Optional` on a `Variant`, `IsMissing` and `ParamArray`; and the compiler
+  `ParamArray`; and the compiler
   calls the library for every operator on a `Variant`, also where it knows
   the kind of the other side.
   Found with the numbered-file statements on

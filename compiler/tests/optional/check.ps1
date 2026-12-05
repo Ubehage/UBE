@@ -242,7 +242,6 @@ $rejected=@(
  @{Name='too-many-arguments';Reason='0/10/11';Location='Program.bas:5:';Lines=@('Private Sub F(A As Long, Optional B As Long = 4)','End Sub','Public Function Main() As Long','    F (1), (2), (3)','End Function')},
  @{Name='comma-at-end';Reason='8/2/11';Location='Program.bas:6:';Lines=@('Private Function F(A As Long, Optional B As Long = 4) As Long','End Function','Public Function Main() As Long','    Dim X As Long','    Main = F(X, )','End Function')},
  @{Name='comma-at-end-of-statement';Reason='8/2/11';Location='Program.bas:6:';Lines=@('Private Sub F(A As Long, Optional B As Long = 4)','End Sub','Public Function Main() As Long','    Dim X As Long','    F X,','End Function')},
- @{Name='optional-variant';Reason='0/8/90';Location='Program.bas:2:';Lines=@('Private Sub F(Optional A As Variant)','End Sub')+$main},
  @{Name='parameter-array';Reason='8/3/50';Location='Program.bas:2:';Lines=@('Private Sub F(ParamArray A() As Variant)','End Sub')+$main},
  @{Name='default-is-a-library-call';Reason='0/11/27';Location='Program.bas:2:';Lines=@('Private Sub F(Optional B As Long = Len("abc"))','End Sub')+$main},
  @{Name='default-from-another-module';Reason='0/8/12';Location='Program.bas:2:';Lines=@('Private Sub F(Optional B As Long = Base)','End Sub')+$main},

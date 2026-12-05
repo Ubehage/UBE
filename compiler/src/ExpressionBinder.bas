@@ -99,7 +99,7 @@ Private Const ObjectAsValue As Long = 86
 Private Const SelectValueType As Long = 87
 Private Const WithObjectType As Long = 88
 Private Const WithOperandNotObject As Long = 89
-Private Const OptionalVariant As Long = 90
+' 90 was reported for Optional on a Variant until it was accepted; the number is not used again.
 Private Const OptionalInThreadStart As Long = 91
 ' Reason 92 is reported by NativeEscapes: an Optional ByRef parameter is handed to a thread.
 Private Const LibraryValueType As Long = 93
@@ -2075,7 +2075,10 @@ Private Function BindDefaultValue(ByRef B() As Byte, ByRef T() As SourceScanner.
     On Error GoTo Failed
     Parameter = F(Target - N(Target - 1).Value - 1).SymbolIndex
     If Not ResolveReference(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, Target, True) Then Exit Function
-    If N(ValueNode - 1).Kind = SourceParser.NothingNode Then
+    If N(ValueNode - 1).Kind = SourceParser.ValuelessNode And F(Target - 1).TypeCode <> SyntaxTokens.KwVariant Then
+        ' Empty and Null are defaults of a Variant only.
+        BindDefaultValue = Reject(N, M, A, F, D, DeclarationBinder.InvalidConstant, ConstantNotConvertible, Node): Exit Function
+    ElseIf N(ValueNode - 1).Kind = SourceParser.NothingNode Or N(ValueNode - 1).Kind = SourceParser.ValuelessNode Then
         If Not BindExpression(B, T, N, M, C, P, A, F, H, L, U, K, X, S, D, ValueNode, 0, F(Target - 1).TypeCode) Then Exit Function
     Else
         S.ModuleNamesOnly = True
@@ -2085,7 +2088,7 @@ Private Function BindDefaultValue(ByRef B() As Byte, ByRef T() As SourceScanner.
         If Not F(ValueNode - 1).ConstantKnown Then BindDefaultValue = Reject(N, M, A, F, D, DeclarationBinder.InvalidConstant, InitializerNotConstant, ValueNode): Exit Function
         ' A text as the default of a number must be a number, as for a Const. Its value is still
         ' read when the default is stored, like any text given to a number.
-        If F(ValueNode - 1).TypeCode = SyntaxTokens.KwString And F(Target - 1).TypeCode <> SyntaxTokens.KwString Then
+        If F(ValueNode - 1).TypeCode = SyntaxTokens.KwString And F(Target - 1).TypeCode <> SyntaxTokens.KwString And F(Target - 1).TypeCode <> SyntaxTokens.KwVariant Then
             If Not ConstantValues.TryTextValue(X, F(ValueNode - 1).ConstantTextStart, F(ValueNode - 1).ConstantTextLength, F(Target - 1).TypeCode, Value) Then BindDefaultValue = Reject(N, M, A, F, D, DeclarationBinder.InvalidConstant, ConstantNotConvertible, Node): Exit Function
         End If
     End If
@@ -2095,15 +2098,13 @@ Failed:
     Err.Raise Err.Number
 End Function
 
-' Refuses an Optional parameter of a kind VB6 does not allow (an array or a Type value) and one that
-' is a Variant, which needs the missing-argument value that Variant does not have yet.
+' Refuses an Optional parameter of a kind VB6 does not allow: an array or a Type value.
 Private Function CheckOptionalParameter(ByRef N() As SourceParser.SyntaxNode, ByRef M() As ProjectSyntax.ParsedModule, ByRef A() As DeclarationBinder.BoundSymbol, ByRef F() As BoundExpression, ByRef D As DeclarationBinder.BindingDiagnostic, ByVal Symbol As Long) As Boolean
     Dim Node As Long
     On Error GoTo Failed
     Node = A(Symbol - 1).DeclarationNode
     If N(Node - 1).Value = SourceParser.OptionalParameter Then
         If A(Symbol - 1).ArrayRank <> 0 Or ManagedLayouts.IsRecordValue(A(Symbol - 1).TypeCode, A(Symbol - 1).TypeSymbol) Then CheckOptionalParameter = Reject(N, M, A, F, D, DeclarationBinder.InvalidUse, InvalidOptionalType, Node): Exit Function
-        If A(Symbol - 1).TypeCode = SyntaxTokens.KwVariant Then CheckOptionalParameter = Reject(N, M, A, F, D, DeclarationBinder.Unsupported, OptionalVariant, Node): Exit Function
     End If
     CheckOptionalParameter = True
     Exit Function
