@@ -320,11 +320,13 @@ exact typed constants, suffix agreement, Byte promotion, checked narrowing,
 ByRef rules and native behavior at O0/O2. Its evidence is recorded in the
 compiler handoff; arrays, records and foreign layouts are not covered.
 
-`bootstrap/tests/aggregate-storage/check.ps1` covers the subsequent finite-record
-and fixed rank-one array extension. Its exact admission and storage limits are
-in [AGGREGATES.md](../bootstrap/AGGREGATES.md). It retains source bytes and
-token/tree records, checks bounds, borrows fields/elements/arrays ByRef and
-copies independent values. Its original fixed-storage acceptance required
+`bootstrap/tests/aggregate-storage/check.ps1` covered the subsequent finite-record
+and fixed rank-one array extension, until the script was removed on 2026-11-30
+and its fixtures on 2026-12-05 (see `../bootstrap/RECORDS.md`). The exact
+admission and storage limits are
+in [AGGREGATES.md](../bootstrap/AGGREGATES.md). It retained source bytes and
+token/tree records, checked bounds, borrowed fields/elements/arrays ByRef and
+copied independent values. Its original fixed-storage acceptance required
 identical known bounds for whole-array copies; the dynamic extension below
 removes that admission restriction. That original gate excluded managed fields,
 aggregate ByVal/results and foreign layouts. Later String/worker gates qualify

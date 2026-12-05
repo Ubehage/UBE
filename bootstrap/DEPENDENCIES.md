@@ -109,4 +109,5 @@ Acceptance belongs in `tests/integer-types/check.ps1`,
 `tests/dynamic-storage/check.ps1`, `tests/source-storage/check.ps1` and
 `tests/module-parsing/check.ps1`;
 exact executed results and next work belong in
-`../compiler/Progress.md`.
+`../compiler/Progress.md`. The `aggregate-storage` folder was removed in two
+steps, on 2026-11-30 and 2026-12-05, as [RECORDS.md](RECORDS.md) records.

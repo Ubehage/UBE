@@ -14,11 +14,13 @@ The 2026-11-13 run passed 70 cases and 26,561 assertions at O0/O2, including its
 mutation control. Evidence: `ube expression binding
 792736cc-6fcf-44ac-9ec9-901f089729d9`.
 
-Run the matching host analyzer against that gate's retained fixture:
-`rtk proxy powershell -NoProfile -File bootstrap/tests/native-escapes/check-host.ps1 -FixtureProject <artifacts>/escapes.UBE`.
-It checks the expected promoted declarations, each owner category, preservation
-after bounded rejection and successful retry. Passed evidence:
-`ube host escapes 3d16e5e9-8f4f-4f37-a34b-89eccc796f82`.
+`check-host.ps1` ran the matching host analyzer against that gate's retained
+fixture (`-FixtureProject <artifacts>/escapes.UBE`). It checked the expected
+promoted declarations, each owner category, preservation after bounded
+rejection and successful retry. Passed evidence:
+`ube host escapes 3d16e5e9-8f4f-4f37-a34b-89eccc796f82`. The script and its
+`HostProbe.bas` were removed on 2026-12-05, because the script that produced
+its input fixture (`expression-binding/check.ps1`) no longer exists.
 
 The shared fault runner accepts `-Analysis Escape`:
 `rtk proxy powershell -NoProfile -File bootstrap/tests/expression-binding/allocation-check.ps1 -Analysis Escape -BootstrapExe <host>`.
@@ -54,7 +56,7 @@ copied production modules and the three runtime modules referenced by its VBP.
 The 2026-11-27 gate passed all three runs in `ube escape capacity
 e0874b0b-5f73-44cd-8072-0af838a0162f`. Its fresh seed emitted the previously
 rejected full compiler concurrency package successfully (`retained-emit.stdout`
-and `retained-compiler.ll` in that directory). The existing matching host gate
-also passed against the latest expression-binding fixture, with evidence
+and `retained-compiler.ll` in that directory). The matching host gate
+(`check-host.ps1`, since removed) also passed against the latest expression-binding fixture, with evidence
 `ube host escapes 0d0f0ffb-8482-43d6-ab5c-b0fbed26ed96`. These checks qualify
 escape analysis; the complete concurrency execution gate is separate.

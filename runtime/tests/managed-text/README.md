@@ -66,27 +66,23 @@ must survive collection. Evidence:
 
 ## Historical admission baseline
 
-This diagnostic records what the compiler rejects before managed String support;
-it is not the future positive String/collector acceptance gate.
+`admission-check.ps1` recorded what the compiler rejected before managed String
+support. It was removed on 2026-12-05, because it expected String to be refused
+and the compiler now accepts it. What it checked and its results are kept here.
 
-```powershell
-rtk proxy powershell -NoProfile -File runtime/tests/managed-text/admission-check.ps1 -CompilerExe <existing-UBE-compiler.exe>
-```
-
-The numeric control must emit, build and run with exit 42. The three isolated
-String cases must fail with their exact current source diagnostics, preserve
+The numeric control had to emit, build and run with exit 42. The three isolated
+String cases had to fail with their exact source diagnostics, preserve
 the existing real IR/executable bytes, and allow subsequent numeric recovery
 with exactly the original IR hash. Unsupported String locals, literal
-expressions and Function results are checked independently.
+expressions and Function results were checked independently.
 
 Passed using the second self-build from `ube compiler rebuild
 30c8f236-462a-4e4f-a55d-7cf29fe9b408`. Original evidence is
 `ube managed text admission e8f82468-c9c5-468a-91b9-1fb69cc716c8`; rerun after
 argument-quoting cleanup also passed in
 `ube managed text admission 04ebd0dd-4fcd-4d13-9e32-1c9835f57981`.
-Artifacts are under the system temporary directory. Retain this baseline
-against the old compiler; new String support must receive separate positive,
-negative, ownership, collection and concurrency gates.
+Artifacts are under the system temporary directory. String support is tested by
+the other gates described in this document.
 
 `support-package-check.ps1` checks the private managed support package's exact
 source bytes, deterministic manifest order and SHA-256 ledger. It also asserts

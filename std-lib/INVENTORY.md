@@ -152,13 +152,10 @@ complete signatures. Constants, enums, control events and the complete Win32
 API are not counted as functions. New evidence must extend the ledger instead
 of being excluded merely to preserve its count.
 
-Additional spelling gate:
-
-```powershell
-rtk proxy powershell -NoProfile -File bootstrap/tests/vb6-llvm/probe-aliases.ps1
-```
-
-This compiles isolated fixtures without running them. It asserts acceptance
+An additional spelling probe, `bootstrap/tests/vb6-llvm/probe-aliases.ps1`,
+was removed on 2026-12-05 with the rest of that early experiment folder; it is
+in the Git history before that date. It compiled isolated fixtures with VB6
+without running them. It asserted acceptance
 of 14 additional dollar spellings and rejection of LoadResString$ (type-character
 mismatch) and StrConv$ (undefined function). These rejected aliases must not be
 invented by mechanically appending `$` to every function returning text.

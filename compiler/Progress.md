@@ -359,9 +359,15 @@ Things the previous items taught, needed for this one:
 - Diagnostic reason numbers appear in test expectations. Add new ones at the
   end; do not renumber.
 - Verify in this order: `build-from-vb6.ps1 -Verify`, the item's own gate,
-  `bootstrap/tests/self-hosting/check.ps1`, then `run-gates.ps1` over
-  everything (about 45 minutes). Commands are in `../bootstrap/CLAUDE.md`. Do
-  not edit sources while gates run.
+  then `run-gates.ps1 -Since origin/main`. With `-Since` the runner runs only
+  the gates that the files changed since that revision can affect, each of
+  them whole, and lists the others as UNAFFECTED (owner's rule of 2026-12-05:
+  run only the tests that are needed, and within those test everything).
+  `-List` shows the choice without running anything. Without `-Since` every
+  gate runs, which took 91 minutes on 2026-12-05. The rules for what a gate
+  depends on are at the top of the selection code in `run-gates.ps1`; a new
+  gate depends on everything unless it is listed there. The other commands
+  are in `../bootstrap/CLAUDE.md`. Do not edit sources while gates run.
 - `git push` alone is refused because `main` has two upstream branches
   configured; `git push origin main:main` works.
 

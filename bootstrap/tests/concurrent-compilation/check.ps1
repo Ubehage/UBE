@@ -149,6 +149,8 @@ $null=New-Item -ItemType Directory -Path (Join-Path $artifacts 'llvm')
 foreach($asset in @('templates.bin','windows-runtime.ll','kernel32.def')) {Copy-Item -LiteralPath (Join-Path $root ('compiler/llvm/'+$asset)) -Destination (Join-Path $artifacts ('llvm/'+$asset))}
 # Instance identities and managed fields load the same installed source support as the compiler.
 $null = & (Join-Path $root 'runtime/package-managed-support.ps1') -Destination (Join-Path $artifacts 'support')
+# The compiler looks the standard library up beside itself for every request.
+$null = & (Join-Path $root 'std-lib/tools/package-library.ps1') -Destination (Join-Path $artifacts 'library') -Target 'Windows-x64'
 
 # Creates two-module source inputs with distinct source-dependent outputs.
 function New-Project([string]$Name,[int]$Value,[bool]$Invalid=$false,[bool]$Executable=$false,[bool]$DistinctShape=$false,[bool]$ClassMembers=$false) {

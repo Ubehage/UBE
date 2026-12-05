@@ -47,8 +47,9 @@ child stdout path, child stderr path, ready-file path. Environment modes are
 and `collision`. Lifetime modes are `normal`, `paused`, `running`, `debug`, and
 `suspend-close`; `debug` waits for `<ready-file>.resume`. All waits are bounded.
 
-`loading-check.ps1`, `binding-check.ps1` and `admission-check.ps1` separately
-exercise frontend context propagation and admission. Runtime fault injection is
+`loading-check.ps1` and `binding-check.ps1` separately exercise frontend
+context propagation. `admission-check.ps1` was removed on 2026-12-05, because
+it expected `IS_IN_IDE` to be refused and the compiler now accepts it. Runtime fault injection is
 covered by the runtime guard's focused gate; this session gate uses real Windows
 jobs and processes. Neither gate substitutes for final compiler self-build,
 conformance or compiler-concurrency qualification.

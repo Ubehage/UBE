@@ -84,6 +84,7 @@ if(-not $SkipApi){
   $lines=[IO.File]::ReadAllLines($package.Manifest,$utf8) | Where-Object {$_ -cne 'Source = "CompilerCommand.bas"'}
   Write-Text $package.Manifest (($lines -join "`r`n")+"`r`n")
   Copy-Item -LiteralPath (Join-Path (Split-Path $CompilerExe) 'llvm') -Destination (Join-Path $package.Destination 'llvm') -Recurse
+  Copy-Item -LiteralPath (Join-Path (Split-Path $CompilerExe) 'support') -Destination (Join-Path $package.Destination 'support') -Recurse
   $executable=Join-Path $package.Destination 'probe.exe'
   $built=Run $CompilerExe @('--build',$package.Manifest,$executable,'--clang',$Clang)
   Require ($built.Exit -eq 0 -and $built.Out -ceq "BUILD OK`r`n" -and $built.Error -ceq '') 'API probe build failed'

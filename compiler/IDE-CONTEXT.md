@@ -105,18 +105,16 @@ output sentinels. Evidence and asserted output-preservation results are in
 `%TEMP%/ube ide context admission OBfiu1/report.json`. These are admission
 baselines, not successful implementation tests.
 
-The reproducible baseline gate now lives at
-`compiler/tests/ide-context/admission-check.ps1`. Run:
+The reproducible baseline gate was
+`compiler/tests/ide-context/admission-check.ps1`, run with
+`-CompilerExe <qualified-UBE.exe>`. It was removed on 2026-12-05, because it
+expected `IS_IN_IDE` to be refused and the compiler now accepts it.
 
-```powershell
-rtk proxy powershell -NoProfile -File compiler/tests/ide-context/admission-check.ps1 -CompilerExe <qualified-UBE.exe>
-```
-
-It passes on the same 68e264aa second self-build compiler: a successful control,
+It passed on the same 68e264aa second self-build compiler: a successful control,
 both exact unsupported-feature diagnostics, sentinel preservation, identical
 control LLVM after each rejection, and no leaked publication stage. Evidence:
 `%TEMP%/ube ide admission 683c9131-1f1a-448d-b6b0-ccb626b8d139/report.json`.
-The report records the compiler hash. This gate intentionally expects the old
+The report records the compiler hash. This gate intentionally expected the old
 admission boundary; it must not be presented as implementation acceptance.
 
 ### Initial integration map (historical)
@@ -337,8 +335,8 @@ approved the separate live-host-guarded executable boundary. Implementation uses
 the named-job lifetime contract recorded in IDE-CONTEXT.md; compilation context
 remains request-local and existing standalone calls default to False.
 
-The reproducible `compiler/tests/ide-context/admission-check.ps1` gate passes
-on the preceding qualified compiler: positive control, two exact unsupported
+The reproducible `compiler/tests/ide-context/admission-check.ps1` gate (removed
+on 2026-12-05, see above) passed on the preceding qualified compiler: positive control, two exact unsupported
 diagnostics, preserved outputs and identical recovery. Evidence is
 `%TEMP%/ube ide admission 683c9131-1f1a-448d-b6b0-ccb626b8d139/report.json`.
 This proves the starting boundary only; it is not feature acceptance.

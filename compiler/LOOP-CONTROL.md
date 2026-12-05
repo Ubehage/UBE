@@ -409,7 +409,8 @@ The fresh source-scanning gate passed 90 groups. Common CLI conformance passed
 1004 assertions in `ube compiler conformance 760d55c6-5b1a-4366-810d-3296ecaca9f4`.
 These do not establish the final expanded-loop fixed point or concurrency gate.
 
-`compiler/tests/loop-control/vb6-order-check.ps1` passed its actual VB6 trace
+`compiler/tests/loop-control/vb6-order-probe.ps1` (named `vb6-order-check.ps1`
+until 2026-12-05) passed its actual VB6 trace
 oracle 293919 in `ube vb6 loop order 0d379df1-9366-4ab8-b999-471fdec86006`.
 Classic VB6 evaluates bound/step/start before committing the counter. UBE's
 explicit left-to-right rule takes precedence over compatibility fallback, so

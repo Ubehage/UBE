@@ -631,7 +631,10 @@ The regression, exact commands and old/fixed evidence are recorded in
 `../runtime/tests/array-declaration/README.md`. Full final compiler rebuild and
 regression evidence must be refreshed after the remaining performance work.
 
-The performance investigation now has a focused runtime profile. Reading
+The performance investigation now has a focused runtime profile. (Its scripts,
+including `read.ps1` named below, were removed on 2026-12-05 as a one-off
+experiment; `../runtime/tests/storage-profile/README.md` keeps the results.)
+Reading
 `runtime/tests/storage-profile/read.ps1 -Counts "C:\Users\Ubehage\AppData\Local\Temp\ube storage profile one\counts.bin"`
 reported 1,038,729,983 collection requests and scans, 41,364,845,732 inspected
 blocks, and 20,550 freed blocks. Of those scans, 1,038,712,049 reclaimed nothing;

@@ -12,6 +12,7 @@ $compiler=Join-Path $install 'UBE.exe'
 Copy-Item -LiteralPath $CompilerExe -Destination $compiler
 Copy-Item -LiteralPath (Join-Path $parent 'llvm') -Destination $install -Recurse
 Copy-Item -LiteralPath (Join-Path $parent 'support') -Destination $install -Recurse
+Copy-Item -LiteralPath (Join-Path $parent 'library') -Destination $install -Recurse
 $script:sequence=0
 function Require([bool]$Value,[string]$Message){if(-not $Value){throw $Message}}
 function Quote-Argument([string]$Value){
@@ -36,7 +37,7 @@ function Fixture([string]$Name,[string]$Body){
  $folder=Join-Path $artifacts $Name;$null=New-Item -ItemType Directory -Path $folder
  [IO.File]::WriteAllText((Join-Path $folder 'Main.bas'),"Attribute VB_Name = `"MainModule`"`r`n"+$Body,$utf8)
  $path=Join-Path $folder 'Project.UBE'
- [IO.File]::WriteAllText($path,"UBE-Project 1`r`nName=`"Fixture`"`r`nKind=`"Exe`"`r`nStartup=`"Main`"`r`nSource=`"Main.bas`"`r`n",$utf8)
+ [IO.File]::WriteAllText($path,"UBE-Project 1`r`nName=`"Fixture`"`r`nKind=`"Exe`"`r`nStartup=`"Main`"`r`nDebugInformation=`"None`"`r`nSource=`"Main.bas`"`r`n",$utf8)
  return $path
 }
 $numeric=Fixture 'numeric' "Public Function Main() As Long`r`nMain = 42`r`nEnd Function`r`n"

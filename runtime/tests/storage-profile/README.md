@@ -1,5 +1,7 @@
 # Storage contention diagnostic
 
+The seven scripts of this experiment (`prepare.ps1`, `run.ps1`, `read.ps1`, `descriptor-check.ps1`, `descriptor-stripes.ps1`, `lock-experiment.ps1` and `procedure-counts.ps1`) were removed on 2026-12-05, because this was a one-off experiment. They are in the Git history before that date. The text below is the record of what they did and what they measured; it describes the scripts as they were.
+
 These scripts instrument a retained native compiler driver without changing production source or its frozen input package. `prepare.ps1 -InputIR <driver.ll> -Destination <new-directory>` redirects only output paths and adds counters. Compile the resulting `profile.ll` with the same target, O2, no CRT, reviewed Kernel32 import archive, and stack setting as the original driver. Run `run.ps1 -Directory <directory> -Baseline <expected-output.ll>`; it requires native exit 0 and an exact SHA-256 output match. `read.ps1 -Counts <counts.bin>` reads the 72 native 64-bit counters.
 
 Each lock-operation category has a separate 64-byte counter group. Scanner block/release totals accumulate locally and publish once per scan, avoiding a per-block atomic counter. Instrumentation changes runtime costs; elapsed times are diagnostic and must not be reported as compiler performance acceptance.

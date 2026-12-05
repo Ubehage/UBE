@@ -182,9 +182,10 @@ accessibility release matrix.
 
 Currency, Decimal, Date/Variant families, broad-input VB compatibility
 functions, objects/events/finalizers, broader foreign ABI, debugger and IDE
-remain outside this increment. The earlier rejection baseline is retained in
+remain outside this increment. The earlier rejection baseline was
 `runtime/tests/floating-point/rejection-baseline.ps1`; the old compiler rejected
-Single/Double declarations while preserving sentinel output.
+Single/Double declarations while preserving sentinel output. The script was
+removed on 2026-12-05, because the compiler now accepts Single and Double.
 
 ## Records moved from compiler/Progress.md on 2026-11-30
 

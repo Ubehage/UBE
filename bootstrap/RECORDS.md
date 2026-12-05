@@ -1277,3 +1277,46 @@ have no producer now and need a new one before they can run.
 Earlier sections of this file and other documents still describe the removed
 gates as they were when they passed. The files are in the Git history before
 this date.
+
+## Scripts removed on 2026-12-05
+
+More test scripts were removed on 2026-12-05. Each was a one-off experiment,
+tested the refusal of something the compiler now accepts, or could no longer
+run.
+
+Removed folders: `vb6-llvm` (the early experiment showing that VB6 can write
+LLVM IR, with the VB6 alias-spelling probes), `emission-scopes` (a one-time
+comparison of an old and a new seed) and `aggregate-storage` (only fixtures
+that `emission-scopes` used). The sentence above saying the `aggregate-storage`
+fixtures stay because `emission-scopes` uses them no longer holds: both are
+gone.
+
+Removed scripts in folders that remain: `failure-flow/check.ps1` with
+`probe.ll` (the hand-written feasibility prototype; `SourceOracle.bas` and
+`source-oracles.json` stay because `native-compilation/check.ps1`,
+`source-parsing/check.ps1` and `source-semantics/check.ps1` use them), and
+`native-escapes/check-host.ps1` with `HostProbe.bas` (it needed an input from
+`expression-binding/check.ps1`, removed on 2026-11-30).
+
+Removed outside this folder:
+
+- `../runtime/tests/storage-profile/`: all seven scripts (`prepare`, `run`,
+  `read`, `descriptor-check`, `descriptor-stripes`, `lock-experiment`,
+  `procedure-counts`), a one-off experiment. Its `README.md` stays as the
+  record of the results.
+- `../runtime/tests/managed-text/admission-check.ps1`: expected String to be
+  refused.
+- `../runtime/tests/floating-point/rejection-baseline.ps1`: expected Single and
+  Double to be refused.
+- `../compiler/tests/class-members/baseline-check.ps1`: expected class fields
+  and methods to be refused.
+- `../compiler/tests/ide-context/admission-check.ps1`: expected `IS_IN_IDE` to
+  be refused.
+
+Renamed: `../compiler/tests/loop-control/vb6-order-check.ps1` is now
+`vb6-order-probe.ps1`. It observes VB6 itself, so it is a probe and not a gate;
+`tools/run-gates.ps1` only runs scripts with "check" in their name.
+
+As before, earlier sections and other documents still describe these scripts as
+they were when they passed, and the files are in the Git history before this
+date.

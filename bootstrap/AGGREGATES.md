@@ -105,7 +105,9 @@ original eight fields and append TypeSymbol, ArrayRank, HasBounds, LowerBound,
 UpperBound, ElementCells, StorageCells and AccessKind. These are development
 records, not a stable serialization or public ABI.
 
-`tests/aggregate-storage/check.ps1` checks source bytes and token/tree records,
+`tests/aggregate-storage/check.ps1` checked source bytes and token/tree records,
 nominal identity, field/index bindings, copy independence, aliases, actual
-parameter bounds and failure preservation at O0/O2. Earlier scalar, integer,
-parser and project-loading gates must continue passing on the same executable.
+parameter bounds and failure preservation at O0/O2. The script was removed on
+2026-11-30 and its fixtures on 2026-12-05, as [RECORDS.md](RECORDS.md) records.
+Earlier scalar, integer, parser and project-loading gates must continue passing
+on the same executable.

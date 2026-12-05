@@ -22,4 +22,4 @@ Additional integration regressions passed with freshly built bootstrap `%TEMP%\u
 - `bootstrap/tools/runtime-text.ps1` and `bootstrap/tools/llvm-templates.ps1`: exact parity for the 152116-byte runtime and 170 templates (23487 bytes).
 - `bootstrap/tests/native-lowering/allocation-check.ps1 -BootstrapExe <bootstrap>` and its `-CallNew` variant: all 70/97 measured allocation sites plus malformed-input, I/O, depth, exact recovery and zero-live-allocation checks passed at O0/O2. Evidence `ube lowering failures 1d56a573-1fed-4637-ab71-09299d2c5ea5` and `ube lowering failures 442c13c5-eb21-4444-9068-674d7065d5de`.
 
-The test-only global-table experiment that motivated this integration is documented in [storage-profile](../storage-profile/README.md). Its timings do not substitute for measuring the integrated per-program implementation.
+The test-only global-table experiment that motivated this integration is documented in [storage-profile](../storage-profile/README.md); its scripts were removed on 2026-12-05 and that README keeps the results. Its timings do not substitute for measuring the integrated per-program implementation.

@@ -1,22 +1,19 @@
 # Class instance-member acceptance
 
-`baseline-check.ps1` records the pre-member compiler's admission boundary. Run it
-against that historical compiler, not as a rejection requirement for the completed
-implementation:
-
-```powershell
-rtk proxy powershell -NoProfile -File compiler/tests/class-members/baseline-check.ps1 -CompilerExe <UBE.exe>
-```
+`baseline-check.ps1` recorded the admission boundary of the compiler before
+class members existed. It was removed on 2026-12-05, because it expected class
+fields and methods to be refused and the compiler now accepts them. Its result
+is kept here as history.
 
 The qualified 5c66c361 second self-build compiler (SHA256
-`3BB5B9E82A39BBEC607F5ED07926FF3B8E30A3B54EA03CD129FAD8E52D492116`) passes four
+`3BB5B9E82A39BBEC607F5ED07926FF3B8E30A3B54EA03CD129FAD8E52D492116`) passed four
 baseline cases. An empty class emits LLVM. A numeric field, an ordinary method,
 and a method returning Me each reject at `Gate.cls:4:1`, with exact
 `E_LOAD` operation/code/reason `8/3/42`, exit1, empty stdout, preserved output
 bytes, and no leaked publication stage. Evidence:
 `%TEMP%\ube class member baseline f64d17a1-e84c-4046-8a6d-c28a9be3535c`.
-These are emission/admission assertions, not native execution. The Me fixture
-currently fails at its method header, so it does not independently test Me binding.
+These were emission/admission assertions, not native execution. The Me fixture
+failed at its method header, so it did not independently test Me binding.
 
 Future acceptance follows [language-spec.md](../../../lang-doc/language-spec.md)
 sections6,7,9,12 and the [managed-memory contract](../../../lang-doc/managed-memory.md):

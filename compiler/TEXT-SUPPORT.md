@@ -284,7 +284,8 @@ The remaining language/library work stays in Roadmap.md's existing complete-
 language item. This increment does not claim objects, events, finalizers,
 foreign callbacks, Variant or the broad-input compatibility library.
 
-Baseline command:
+Baseline command (the script was removed on 2026-12-05, because the compiler
+now accepts String):
 `rtk proxy powershell -NoProfile -File runtime/tests/managed-text/admission-check.ps1 -CompilerExe <30c8f236 second self-build UBE.exe>`.
 It passed in `%TEMP%\ube managed text admission e8f82468-c9c5-468a-91b9-1fb69cc716c8`:
 numeric control builds/runs with exit 42; String local/result declarations

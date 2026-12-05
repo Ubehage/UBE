@@ -88,7 +88,9 @@ the manual link itself is not that qualification.
 Commands use `rtk proxy powershell -NoProfile -File`:
 
 - `compiler/tests/class-members/baseline-check.ps1 -CompilerExe <5c66 compiler>`
-  records the old admission boundary, not a requirement that new code rejects.
+  recorded the old admission boundary, not a requirement that new code rejects.
+  It was removed on 2026-12-05, because the compiler now accepts class fields
+  and methods.
 - `compiler/tests/class-members/binding-check.ps1 -CompilerExe <5c66 compiler>`
   compiles the actual frontend and checks receiver/visibility/rejection facts
   with positive and changed-expectation/escaping-FAIL controls at O0/O2.
@@ -183,7 +185,8 @@ support with ordinary class fields, Sub/Function methods and Me. Existing
 visibility, identity, FAIL and precise GC contracts apply. Hooks, events,
 interfaces and properties retain their unsupported boundary.
 
-Baseline: compiler/tests/class-members/baseline-check.ps1 against qualified
+Baseline: compiler/tests/class-members/baseline-check.ps1 (removed on
+2026-12-05) against qualified
 5c66 second self-build passes four controls: empty-class emission succeeds; field,
 method and method-returning-Me reject at Gate.cls:4:1 with E_LOAD 8/3/42 and
 unchanged output bytes. Evidence: ube class member baseline

@@ -32,8 +32,9 @@ asserts retained syntax-tree structure, source positions, admitted syntax,
 malformed/unsupported input and resource bounds. The real failure-flow oracle
 is parsed there; the separate native compiler gate executes it.
 
-The native fixture in `../bootstrap/tests/failure-flow/` tests the feasibility
-of the approved behavior. The real compiler gate in
+A hand-written native prototype in `../bootstrap/tests/failure-flow/` first
+tested the feasibility of the approved behavior; it was removed on 2026-12-05
+and that folder now holds only the source oracle. The real compiler gate in
 `../bootstrap/tests/native-compilation/` now accepts matching UBE source
 and reproduces the same outcomes, without consulting a test name or embedding
 expected results. Each case must observe values, error state and control flow.
@@ -101,7 +102,10 @@ records, threading or self-hosting. Exact evidence belongs in Progress.md.
 
 ## Bounded source-buffer and finite-record gate
 
-`../bootstrap/tests/aggregate-storage/check.ps1` must compile actual UBE source
+This gate was `../bootstrap/tests/aggregate-storage/check.ps1`. The script was
+removed on 2026-11-30 and its fixtures on 2026-12-05, as
+`../bootstrap/RECORDS.md` records; the requirements below are what it checked.
+The gate must compile actual UBE source
 that retains bytes, token records and tree records across multiple modules and
 traverses them. Assert independent copies, nominal identity, nested fields,
 direct ByRef aliases and caller-supplied array bounds. Exercise signed bounds

@@ -194,7 +194,7 @@ Record of 2026-12-04, Visual Basic 6.00.9782 and Clang 23.1.3:
 |---|---|
 | `compiler/tests/optional/missing-vb6-probe.ps1` | VB6 built `Missing.bas` and wrote 42 rows. |
 | `bootstrap/tools/build-from-vb6.ps1 -Destination <folder> -Verify` | Passed on 2026-12-05: the seed builds the compiler, and the two self-builds are the same executable. |
-| `bootstrap/tools/build-compiler.ps1 -CompilerExe <compiler> -Destination <folder>` | The compiler built its own source in 61.8 seconds (52 to 55 seconds in three builds the day before, on the same machine while it did less). |
+| `bootstrap/tools/build-compiler.ps1 -CompilerExe <compiler> -Destination <folder>` | The compiler built its own source in 61.8 seconds in that run, and in 54.6 and 55.0 seconds in two more runs right after it (52 to 55 seconds the day before). The one slower run is not explained. |
 | `compiler/tests/optional/missing-check.ps1 -CompilerExe <compiler>` | Passed, 101 assertions. |
 | `bootstrap/tools/run-gates.ps1` with that compiler and seed | 143 gates passed, 30 scripts skipped, 3 failed. The three fail without this change too: `bootstrap/tests/concurrent-compilation`, `compiler/tests/debug-capability` and `runtime/tests/managed-text/support-install-check.ps1`. |
 

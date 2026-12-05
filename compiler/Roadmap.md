@@ -345,8 +345,35 @@ Carried over from the clean-up, to finish alongside:
 
 - [ ] Name the diagnostic numbers in the modules that do not report through
   `Reject`. The survey is in `RECORDS.md`, in the paused clean-up notes.
-- [ ] The three gates that fail from unfinished earlier work
-  (`debug-capability`, `concurrent-compilation`, `support-install-check`).
+- [ ] Two gates fail from unfinished earlier work. All three that failed had
+  a test setup older than the automatic lookup of the standard library; the
+  setups were repaired on 2026-12-05, and what is left is this:
+  - `compiler/tests/debug-capability` passes again (127 assertions). Its
+    probe lacked the `support` folder beside it.
+  - `runtime/tests/managed-text/support-install-check.ps1` now gets as far
+    as its 26th compile and fails there: it expects a program with only
+    numbers to compile when `support\Managed.UBE` is missing, and the
+    compiler answers E_ASSET 2/3/0. Since the library is looked up for every
+    program, `ManagedSupport.NeedsSource` sees the library's own text and
+    classes and always answers yes. Decide whether only what the program
+    uses should count (then a small program again needs no support), or
+    whether the expectation is out of date.
+  - `bootstrap/tests/concurrent-compilation` lacked the `library` folder
+    beside its test program. With it, the first cases pass and the case
+    "work quota boundary two workers" fails (report line
+    `0,1,5,6,56,1,1,117,...`). Not diagnosed. When it passes, the gate will
+    build the whole compiler about 39 times; make it cheaper first.
+- [ ] Make the expensive gates cheaper without testing less. The audit of
+  2026-12-05 (`../bootstrap/RECORDS.md`, "Scripts removed on 2026-12-05")
+  found: several gates build each test program six times, where four of the
+  builds only prove that the test can fail; `expression-binding/allocation-check`
+  does 54 clang builds and `source-scanning/check` about 88, one per case;
+  four gates each build the whole compiler for one small probe and could
+  share one; `conversion-functions` spends 147 of 166 seconds running its
+  program, because `BinaryFloat.TryParseDecimal` is slow on extreme
+  exponents. `runtime/tests/managed-text/fault-check.ps1` and
+  `runtime/tests/variant/storage-check.ps1` are run by nothing: they need
+  an emitted program that no script gives them.
 - [ ] A procedure whose frame is larger than a page (4 KB) does not link in
   an unoptimized build: `undefined symbol: __chkstk`, reported as
   E_BACKEND 0/102/1. The runtime has no stack probe. Any user's program with

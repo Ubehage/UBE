@@ -136,7 +136,10 @@ and overflow, calls/ByRef, If/Do flow, every admitted handler/failure case,
 module initialization, finite records, arrays/copy/resize/pins, primitive status,
 file progress/ownership, frame/parameter/output limits and recursive guards.
 Use the current native, integer, failure-flow, aggregate, dynamic-storage,
-counted-buffer and file-I/O fixtures and their independent expectations. Include
+counted-buffer and file-I/O fixtures and their independent expectations. (Of
+these, the aggregate and counted-buffer fixtures and the hand-written
+failure-flow prototype have since been removed; the failure-flow source oracle
+remains. See [RECORDS.md](RECORDS.md).) Include
 changed-input negative controls, malformed retained inputs, allocation/IO/depth
 failures, previous-public-output preservation, deterministic output and isolated
 contexts. Source diagnostics must retain original module and coordinates.
