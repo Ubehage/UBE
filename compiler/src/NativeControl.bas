@@ -305,8 +305,8 @@ Private Function TryEmitFor(ByRef N() As SourceParser.SyntaxNode, ByRef A() As D
     Slots = NativeStorage.TempAddress(Escapes, S, B, Token, Catalog, Node)
     StepAddress = NativeEmission.NewValue(S)
     If Not NativeEmission.TryLine(S, B, Token, Catalog, LLVMTemplates.CellAddress, StepAddress, Slots, 1, 0) Then Exit Function
-    InitialValue = NativeExpressions.EmitConvertedExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Initial, TypeCode, Terminated)
-    If Not Terminated Then LimitValue = NativeExpressions.EmitConvertedExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Limit, TypeCode, Terminated)
+    ' VB6 order: the end value, then the step, then the start value; the counter is assigned after all three.
+    LimitValue = NativeExpressions.EmitConvertedExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Limit, TypeCode, Terminated)
     If Not Terminated Then
         If StepNode <> 0 Then
             StepValue = NativeExpressions.EmitConvertedExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, StepNode, TypeCode, Terminated)
@@ -315,6 +315,7 @@ Private Function TryEmitFor(ByRef N() As SourceParser.SyntaxNode, ByRef A() As D
             StepValue = NativeValues.ConvertValue(S, B, Token, Catalog, Seen, Nexts, StepValue, SyntaxTokens.KwLong, TypeCode)
         End If
     End If
+    If Not Terminated Then InitialValue = NativeExpressions.EmitConvertedExpression(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Initial, TypeCode, Terminated)
     If S.Text.Failed Then Exit Function
     If Not Terminated Then
         Address = NativeStorage.EmitAddress(N, A, E, L, P, Pins, Escapes, S, B, Token, Catalog, Seen, Nexts, Target, Terminated)

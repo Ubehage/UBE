@@ -47,7 +47,7 @@ Public Function Main() As Long
         Limit = 0
         Stride = -1
     Next Index
-    If Count <> 3 Or Trace <> 123 Or Index <> 4 Then Main = 1: Exit Function
+    If Count <> 3 Or Trace <> 231 Or Index <> 4 Then Main = 1: Exit Function
     Count = 0
     For Index = 3 To 1 Step -1
         Count = Count + Index
@@ -114,13 +114,13 @@ AfterMixedLoops:
         Main = 13
         Exit Function
     Next
-    If Index <> 77 Or Trace <> 4 Or Err.Number <> 5 Then Main = 14: Exit Function
+    If Index <> 77 Or Trace <> 234 Or Err.Number <> 5 Then Main = 14: Exit Function
     Trace = 0
     For Index = Mark(Trace, 1, 1) To FailHeader(Trace) Step Mark(Trace, 3, 1)
         Main = 15
         Exit Function
     Next
-    If Index <> 77 Or Trace <> 14 Or Err.Number <> 5 Then Main = 16: Exit Function
+    If Index <> 77 Or Trace <> 4 Or Err.Number <> 5 Then Main = 16: Exit Function
     Count = 0
     For First.Value = 1 To 2
         For Second.Value = 1 To 2

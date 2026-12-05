@@ -18,9 +18,10 @@ Private Function HeaderFailure(ByVal Position As Long) As Long
         Exit Function
     Next Counter
     If Counter <> 9 Or Err.Number <> 6 Then HeaderFailure = 11: Exit Function
-    If Position = 1 And Trace <> 1 Then HeaderFailure = 12: Exit Function
-    If Position = 2 And Trace <> 12 Then HeaderFailure = 13: Exit Function
-    If Position = 3 And Trace <> 123 Then HeaderFailure = 14: Exit Function
+    ' VB6 order: end (2), step (3), start (1); the first part that fails stops the header.
+    If Position = 1 And Trace <> 231 Then HeaderFailure = 12: Exit Function
+    If Position = 2 And Trace <> 2 Then HeaderFailure = 13: Exit Function
+    If Position = 3 And Trace <> 23 Then HeaderFailure = 14: Exit Function
 End Function
 
 Private Function HeaderHandler(ByVal BadValue As Long) As Long
@@ -34,7 +35,7 @@ Private Function HeaderHandler(ByVal BadValue As Long) As Long
     HeaderHandler = 21
     Exit Function
 Caught:
-    If Counter <> 9 Or Trace <> 1 Or Err.Number <> 6 Then HeaderHandler = 22
+    If Counter <> 9 Or Trace <> 21 Or Err.Number <> 6 Then HeaderHandler = 22
 End Function
 
 Private Sub RaiseError()

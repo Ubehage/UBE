@@ -93,7 +93,7 @@ foreach($opt in @('0','2')) {
   if($control){
    if($AdmissionBaseline){$text=$text.Replace('Public Function Main() As Long',"Public Function Main() As Long`r`nMain = 99")}
    else {$text=$text.Replace('If Count <> 1 Or','If Count <> 2 Or')}
-   if($fixture -eq 'for'){$text=$body.Replace('If Count <> 3 Or Trace <> 123','If Count <> 4 Or Trace <> 123')}
+   if($fixture -eq 'for'){$text=$body.Replace('If Count <> 3 Or Trace <> 231','If Count <> 4 Or Trace <> 231')}
    if($fixture -eq 'for-floating'){$text=$body.Replace('If Count <> 3 Or Narrow','If Count <> 4 Or Narrow')}
    if($fixture -eq 'managed-local'){$text=$body.Replace('If Kept <> "loop-local"','If Kept <> "changed-expectation"')}
    if($fixture -eq 'resource'){$text=$body.Replace('If Progress <> 1 Then Main = 1','If Progress <> 2 Then Main = 1')}
