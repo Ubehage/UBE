@@ -55,8 +55,9 @@ Before any new features are added, Claude is putting the existing work in order:
    *In progress.* Finished so far: source files start exactly as Visual
    Basic 6 writes them, names may carry VB6's type characters
    (`Dim s$`, `Const MAX = 10`), and the forms that Visual Basic 6 does not
-   have (`Dim x As Long = 1`, `IsNot`, `Exit Loop`, `Exit While`) are gone
-   from the compiler and from its own source. The VB6 statements the
+   have (`Dim x As Long = 1`, `IsNot`, `Exit While`) are gone from the
+   compiler and from its own source. (`Exit Loop` was removed with them by
+   mistake; it is an addition of UBE's and is coming back.) The VB6 statements the
    compiler does not have yet are being added one at a time: `Select Case`,
    `With`, `Enum`, `Optional` parameters, `ReDim`, `Erase` and `Property`
    procedures work, and so does `Declare`, so a program can call Windows
@@ -74,9 +75,10 @@ Before any new features are added, Claude is putting the existing work in order:
    numbers. Two things are deliberately not as in VB6. A constant expression
    is not held to the size of the numbers in it, so
    `Const Number As Long = 30000 + 30000` is 60000 and not an overflow. And
-   arithmetic on whole numbers works in 32 bits at least: with an `Integer`
-   of 30000, `Total = Count * 1000` is 30000000 where VB6 stops with an
-   overflow. The rest of VB6's arithmetic is there too: `Xor`, `Eqv` and
+   arithmetic on whole numbers does not stop at VB6's 16-bit limits: with an
+   `Integer` of 30000, `Total = Count * 1000` is 30000000 where VB6 stops with
+   an overflow. (Today it works in 32 bits; UBE's definition asks for 64, and
+   that is being built.) The rest of VB6's arithmetic is there too: `Xor`, `Eqv` and
    `Imp`, a `Boolean` or a text used as a number (`"5" + 5` is 10), and
    `And`, `Or` and `Not` on a number with a fraction. `LBound` and `UBound`
    give the bounds of an array. Every operator works on a `Variant`, with
@@ -90,6 +92,19 @@ Before any new features are added, Claude is putting the existing work in order:
    parameter can be a `Variant`, and `IsMissing` tells whether its argument
    was left out. The rest of `Variant` (`ParamArray`, `For` with a `Variant`
    counter), `Date` and `Currency` follow.
+6. Checking the compiler against the real Visual Basic 6. *Done in December
+   2026.* Every part of the language was compared with programs built by
+   VB6 itself, and each difference was checked a second time. About sixty
+   places were found where the compiler behaved differently from VB6 for no
+   good reason, such as `Dim` clearing a variable each time it is passed, or
+   recursion stopping at 256 calls. They are listed, with VB6's exact
+   answers, in [`compiler/vb6-measurements/`](compiler/vb6-measurements/),
+   and are being corrected one by one.
+7. Repairing the foundations. *Starting.* The way the compiler stores text,
+   objects and other values does not fit Visual Basic: text is slow and
+   cannot be changed in place, and objects are not freed the moment they
+   are no longer used. These parts are being replaced step by step, while
+   the compiler keeps building itself after every step.
 
 **After that**
 
