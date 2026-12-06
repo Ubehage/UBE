@@ -76,7 +76,7 @@ Private Declare Function GetTempPathW Lib "kernel32" (ByVal Length As Long, ByVa
 Private Declare Function GetCurrentProcessId Lib "kernel32" () As Long
 Private Declare Function GetEnvironmentVariableW Lib "kernel32" (ByVal Name As Long, ByVal Buffer As Long, ByVal Length As Long) As Long
 Private Declare Function InitializeProcThreadAttributeList Lib "kernel32" (ByVal List As Long, ByVal Count As Long, ByVal Flags As Long, ByRef Size As Long) As Long
-Private Declare Function UpdateProcThreadAttribute Lib "kernel32" (ByVal List As Long, ByVal Flags As Long, ByVal Attribute As Long, ByVal Value As Long, ByVal Size As Long, ByVal Previous As Long, ByVal ReturnSize As Long) As Long
+Private Declare Function UpdateProcThreadAttribute Lib "kernel32" (ByVal List As Long, ByVal Flags As Long, ByVal AttributeKind As Long, ByVal Value As Long, ByVal Size As Long, ByVal Previous As Long, ByVal ReturnSize As Long) As Long
 Private Declare Sub DeleteProcThreadAttributeList Lib "kernel32" (ByVal List As Long)
 
 Private Const GenericRead As Long = &H80000000

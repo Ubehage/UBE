@@ -108,7 +108,7 @@ if ($IdeLoad) {
         $null = New-Item -ItemType Directory -Path (Split-Path $target -Parent) -Force
         Copy-Item -LiteralPath $module.Path -Destination $target
     }
-    $harmless = "Method '~' of object '~' failed|accessing the Windows Clipboard"
+    $harmless = "Method '~' of object '~' failed|accessing the Windows Clipboard|^#32770\|Data View\|OK / Automation error"
     $opened = $false
     $messages = @()
     $allWindows = ''

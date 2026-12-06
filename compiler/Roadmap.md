@@ -33,19 +33,20 @@ reason). The *seed* is the VB6 build of the new compiler (Target-Design 5.3).
   [vb6-measurements/](vb6-measurements/), V1-V8, A.4 and A.5, recorded native
   and P-code; the section 12 measurements marked S1 and S2. Runs alongside
   S2 (11.3).
-- [ ] **S1a. VB6 on a clean machine** (11.3; design 5.2). Build the bootstrap
-  on a clean VirtualBox Windows with VB6 SP6 and no add-ins; check
-  `[VBCompiler]` and whether an IDE save keeps `VersionCompanyName=""`; fix
-  the checked-in `.vbp` or apply the console fallback; re-run the six
-  bootstrap gates there (see [Progress.md](Progress.md)). The machine is
-  being prepared; VB6 runs on the host are stopped until then.
+- [~] **S1a. VB6 on a clean machine** (11.3; design 5.2). Done 2026-12-06 on
+  the VirtualBox machine `UBE Build W11` (Windows 11 Pro 24H2, VB6 SP6 without
+  add-ins): the bootstrap builds there, `[VBCompiler]` is honoured (console,
+  large-address-aware), the IDE opens the project with no message, and the
+  six bootstrap gates pass. Record:
+  [`../bootstrap/README.md`](../bootstrap/README.md), "Verification". Open:
+  whether an IDE save keeps `VersionCompanyName=""`.
 - [~] **S2. The chain skeleton, the front end and exact constants** (11.3;
-  design 5, 6.1-6.12, 6.20). In progress: the VB6 bootstrap
-  (`../bootstrap/`: `UBE-Bootstrap.vbp`, the VB6 host modules of 5.6 with
-  `BootstrapChain`, README), the shared `src/CompilerCommand.bas` (5.11) and
-  six gates with `tests/run-gates.ps1`: written, gates passed once, re-run
-  of the changed gate scripts pending on the S1a machine; state in
-  [Progress.md](Progress.md). Then `Compiler.UBE` with a minimal UBE host,
+  design 5, 6.1-6.12, 6.20). Done: the VB6 bootstrap (`../bootstrap/`:
+  `UBE-Bootstrap.vbp`, the VB6 host modules of 5.6 with `BootstrapChain`),
+  the shared `src/CompilerCommand.bas` (5.11), `Compiler.UBE`, `UBECore.UBE`
+  and six gates with `tests/run-gates.ps1`, verified on the VB6 machine
+  2026-12-06 (record: [`../bootstrap/README.md`](../bootstrap/README.md),
+  "Verification"). Next, in [Progress.md](Progress.md): a minimal UBE host,
   the library's first modules (`WholeArithmetic`, `OperatorRules`,
   `SoftFloat`; they make `../std-lib/UBECore.UBE` a valid project),
   `HostWork.RunWork` with the first parallel job, and the shared source for

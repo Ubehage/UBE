@@ -22,19 +22,17 @@ that says where to resume. `Hierarchy.md` says what each planning file holds.
   compiler, bootstrap, runtime and library code; the Git tag
   `old-compiler-final` keeps it. Step S0 (baseline) is done; its record is in
   Target-Design 11.3.
-- **In hand: the VB6 bootstrap**, the first part of step S2
-  (`bootstrap/UBE-Bootstrap.vbp`, the VB6 host modules and the shared
-  `compiler/src/CompilerCommand.bas`). Plan and state: `compiler/Progress.md`.
-  The bootstrap is written, reviewed and its review findings fixed; its six
-  gates and `compiler/tests/run-gates.ps1` exist. VB6 runs on the owner's
-  machine are stopped (the owner, 2026-12-06: "Wait for the VB6 machine.");
-  the gates run next on a VirtualBox Windows 11 machine with VB6, which the
-  owner is installing. Any agent that starts VB6 builds with `/make` only,
-  never types into a window, and closes every VB6 it started on every path.
-- **Next:** S1a (the bootstrap and its gates on the VB6 machine), then the
-  rest of S2 (the library's first modules, `OperatorRules`, `SoftFloat`, the
-  front end) with S1 (the VB6 comparison suite) alongside it. Steps:
-  `compiler/Roadmap.md`.
+- **Done: the VB6 bootstrap**, the first part of step S2, verified on the VB6
+  virtual machine `UBE Build W11` on 2026-12-06 (record:
+  `bootstrap/README.md`, "Verification").
+- **In hand: the rest of S2** (the library's first modules, `OperatorRules`,
+  `SoftFloat`, the front end), with S1 (the VB6 comparison suite) alongside.
+  Plan, open points and how to work on the VB6 machine:
+  `compiler/Progress.md`. Steps: `compiler/Roadmap.md`.
+- VB6 runs only on the VB6 machine, never on the owner's PC (the owner,
+  2026-12-06: "Wait for the VB6 machine."). Any agent that starts VB6 builds
+  with `/make` only, never types into a window on the owner's PC, and closes
+  every VB6 it started on every path.
 - Nothing compiles programs yet, so there is no self-build time to watch until
   the seed compiles its own source (S3).
 

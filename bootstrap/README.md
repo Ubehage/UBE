@@ -76,3 +76,45 @@ internal compiler error.
 The tests of the bootstrap are gates under `compiler\tests\`: `seed-builds`,
 `whole-agrees`, `internal-errors`, `command-line`, `chain` and
 `project-lists-agree`. Run them with `compiler\tests\run-gates.ps1`.
+
+## Verification
+
+On 2026-12-06 the bootstrap was verified on a clean machine: the VirtualBox
+virtual machine `UBE Build W11`, with Windows 11 Pro 24H2 64-bit, VB6 SP6
+(6.00.9782) without add-ins, and LLVM 23.1.3. The repository at commit
+`179644f` was used, with the three fixes below. In the machine, from the
+copy's root:
+
+```text
+powershell -NoProfile -ExecutionPolicy Bypass -File compiler\tests\run-gates.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File compiler\tests\seed-builds\check.ps1 -IdeLoad
+powershell -NoProfile -ExecutionPolicy Bypass -File compiler\tests\<gate>\check.ps1
+```
+
+`run-gates.ps1` passed all six gates in 63 s (exit code 0). Run one by one:
+
+| Gate | Checks passed | What it checks |
+|---|---|---|
+| `seed-builds` | 59 of 59; 61 of 61 with `-IdeLoad` | the project keys of Target-Design 5.2 and 5.10; that every module listed exists and is ASCII with CRLF; VB6 `/make` builds `bin\UBE-Bootstrap.exe` (about 0.7 s, 90,112 bytes, 82 unique public names), an x86 console program (subsystem 3) that is large-address-aware, so a clean VB6 honours `[VBCompiler]`; the project file is unchanged after the build; with `-IdeLoad`, the VB6 IDE opens a copy of the project with no message box |
+| `project-lists-agree` | 10 of 10 | the `.vbp` and `compiler\Compiler.UBE` list the same shared files in the same order; `std-lib\UBECore.UBE` is a `Library` named `UBECore` |
+| `whole-agrees` | 22 of 22 | 25,219 cases: every operation of `Whole.bas` against PowerShell's exact `[bigint]` and `[long]`, including every overflow returning `False` with the result unchanged |
+| `internal-errors` | 40 of 40 | `/testfault` in every phase: exit code 3, the message, nothing written; a real error 7 reported as out of memory; a real stack overflow reported as out of stack (error 28: the VB6-built seed catches it); faults during the chain write the log and name it; the seed built without the test option refuses `/testfault` |
+| `command-line` | 93 of 93 | every option of 5.11, valid and invalid; numbers followed by characters from U+4E00, U+8000, U+802F and U+FFFD give exit code 2, not an internal error; project-file problems; `/out` naming the running compiler, also in other letter case and through a hard link; the root search; LLVM missing, through `PATH`, under the root; fake `clang.exe` programs of versions 22 and 23, a vendor's line, no version, one that fails, one that hangs, and one whose child hangs (both stopped after 15 s) |
+| `chain` | 58 of 58 | `Compiler.UBE` missing; step 1 failing, with the child's output; stale generation files removed before a step, and a held one stopping the chain before it starts; the log; no `UBE.exe` written and an earlier one kept; root not found, with the hint; `/root` twice; `/llvm` without LLVM |
+
+The first runs in the machine found three faults, which were fixed before the
+runs above:
+
+- **VB6 refused a parameter named `Attribute`**, a VB6 keyword, in
+  `HostProcess`'s declaration of `UpdateProcThreadAttribute` ("Expected:
+  identifier"). It is now `AttributeKind`.
+- **VB6 turned a call in tail position into a loop.** `RecurseWithoutEnd`
+  overflowed its counter with error 6 instead of running out of stack. The
+  depth is now stored after the call returns.
+- **The IDE in the machine shows a box at every start**: "Data View",
+  "Automation error / Application-defined or object-defined error". The owner,
+  2026-12-06: "It does not affect VB6." The message-box dismisser now closes
+  that exact box, and the IDE check ignores it.
+
+Not checked yet: whether saving the project from the IDE on a clean VB6
+keeps `VersionCompanyName=""` (Target-Design 5.2; it is part of S1a).

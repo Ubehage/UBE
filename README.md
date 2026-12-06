@@ -41,10 +41,10 @@ the Git tag `old-compiler-final`.
 
 **What is happening now**
 
-The VB6 bootstrap is written: the project that VB6 turns into the first
-compiler, with the host modules that connect it to Windows and its own tests.
-It is being reviewed and its tests run once more on a clean VB6 machine.
-Next come the VB6 comparison tests and the compiler's front end.
+The VB6 bootstrap is finished: the project that VB6 turns into the first
+compiler, with the host modules that connect it to Windows. It builds on a
+clean Windows 11 with VB6, and all its tests pass there. Next come the first
+library modules, the VB6 comparison tests and the compiler's front end.
 
 See the [language definition](lang-doc/language-spec.md) and the
 [roadmap](compiler/Roadmap.md) for details.

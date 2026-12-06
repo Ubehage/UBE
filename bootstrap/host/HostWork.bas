@@ -24,6 +24,9 @@ Private ItemNow As Long
 Private FaultPhase As Long
 Private FaultOutOfMemory As Boolean
 Private FaultOutOfStack As Boolean
+' Written after each return of RecurseWithoutEnd, so its call is not in tail
+' position.
+Private DeepestReturn As Long
 #End If
 
 ' Tells whether the build has been cancelled. Nothing cancels the seed.
@@ -110,7 +113,11 @@ Private Sub RaiseTestFault()
 End Sub
 
 ' Calls itself until VB6 runs out of stack (error 28, "Out of stack space").
+' The call is not the procedure's last act: VB6's native code turns a call in
+' tail position into a loop (measured 2026-12-06: the counter overflowed with
+' error 6 instead), so the depth is stored after the call returns.
 Private Sub RecurseWithoutEnd(ByVal Depth As Long)
     If Depth >= 0 Then RecurseWithoutEnd Depth + 1
+    DeepestReturn = Depth
 End Sub
 #End If
