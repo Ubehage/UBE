@@ -46,11 +46,12 @@ reason). The *seed* is the VB6 build of the new compiler (Target-Design 5.3).
   the shared `src/CompilerCommand.bas` (5.11), `Compiler.UBE`, `UBECore.UBE`
   and six gates with `tests/run-gates.ps1`, verified on the VB6 machine
   2026-12-06 (record: [`../bootstrap/README.md`](../bootstrap/README.md),
-  "Verification"). Next, in [Progress.md](Progress.md): a minimal UBE host,
-  the library's first modules (`WholeArithmetic`, `OperatorRules`,
-  `SoftFloat`; they make `../std-lib/UBECore.UBE` a valid project),
-  `HostWork.RunWork` with the first parallel job, and the shared source for
-  P0-P7b with diagnostics and `/dump`. Exit: the gates
+  "Verification"). Next, in the work order of [Progress.md](Progress.md):
+  `OperatorRules`, `SoftFloat`, the shared source for P0-P7b with
+  diagnostics and `/dump` (with `HostWork.RunWork` at the first parallel
+  job), then the library's `WholeArithmetic` and `Machine` in full UBE
+  (checked by that front end; they make `../std-lib/UBECore.UBE` a valid
+  project), and a minimal UBE host. Exit: the gates
   listed for S2 in 11.3, ending with the seed running its own shared source
   through P0-P7b with zero diagnostics; the seed's front-end time recorded.
 - [ ] **S3. The core, the mechanism and the library's base** (11.3; design 2,

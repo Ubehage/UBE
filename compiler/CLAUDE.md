@@ -4,6 +4,19 @@ This folder contains the UBE compiler written in UBE. Its design and the order
 in which it is built are in `../project-docs/Target-Design.md`; the steps and
 the task in hand are in `Roadmap.md` and `Progress.md`.
 
+## Before you write any code
+
+1. Read `Progress.md`, all of it: its rules, its work order and "Working on
+   the VB6 machine".
+2. Work only on the first open item of its work order.
+3. Name the gate that will test your code, and how it runs on the VB6
+   machine, before you write the code. If nothing can test it now, do not
+   write it: stop and ask.
+4. Your work is finished only when that gate has passed on the VB6 machine,
+   with the commands and results recorded in `Progress.md`.
+5. VB6 runs only on the VB6 machine (`UBE Build W11`), never on the owner's
+   PC.
+
 ## Golden rules for coding
 - **Never duplicate functionality**
   If a needed function already exists in the compiler or standard library, do not write a new identical (or almost-identical) routine.

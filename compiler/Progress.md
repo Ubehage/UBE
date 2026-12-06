@@ -12,21 +12,68 @@ section 11.3, is finished and verified on the VB6 virtual machine (2026-12-06).
 Its record, evidence and fixes are in
 [`../bootstrap/README.md`](../bootstrap/README.md), "Verification".
 
-Next in S2 (11.3), not started:
+### Rules for working on S2 (read before writing anything)
 
-1. The library's first modules in `../std-lib/src/portable/`:
-   `WholeArithmetic` (the library's `Whole`, Target-Design 5.6), then
-   `OperatorRules` and `SoftFloat` (6.9). The first one makes
-   `../std-lib/UBECore.UBE` a valid project. `OperatorRules` and `SoftFloat`
-   join the `.vbp` and `Compiler.UBE` (5.10).
-2. The front end as shared source, P0-P7b (6.2-6.12), with diagnostics (6.20)
-   and `/dump`, and `HostWork.RunWork` with `CompilerWork.DoWork` at the
-   first parallel job.
-3. The S2 gates of 11.3, ending with the seed running its own shared source
-   through P0-P7b with zero diagnostics, and the seed's front-end time
-   recorded.
+1. **Take the first open item of the work order below, and only that one.**
+   Do not skip ahead, reorder, or start an item "while waiting".
+2. **S2 code is shared source**: valid VB6 within the profile of
+   Target-Design 5.7, which VB6 builds into the seed. The one exception is
+   work item 4 below: the library's own `WholeArithmetic` and `Machine`,
+   written in full UBE (`LongLong`, intrinsics). Nothing can compile full UBE
+   to a program before step S3, so it is written only after the seed's front
+   end exists. Its S2 gate is that the front end checks it with zero
+   diagnostics; it first runs in S4 (gate "Whole agrees", UBE build).
+3. **Name the gate before writing the code.** For each item, write down
+   first which gate tests it, what that gate checks, and how it runs on the
+   VB6 machine. There are two ways:
+   - a test `.vbp` in the gate folder that includes the module and a test
+     module, as `tests/whole-agrees` does;
+   - or the seed itself, through `/dump` output and diagnostics.
 
-S1 (the VB6 comparison suite) runs alongside (11.3).
+   If no gate can test it now, do not write it. Stop, say why, and ask.
+4. **An item is finished only when its gate has passed on the VB6 machine.**
+   Record here the exact commands, the check counts and the result. "It
+   compiles" or "it looks right" is not finished. Parse-checking PowerShell
+   is not running it.
+5. **VB6 runs only on the VB6 machine**, never on the owner's PC. See
+   "Working on the VB6 machine" below.
+6. **When the plan seems wrong or impossible, stop and say so.** Do not work
+   around it, and do not write code that cannot be tested in the hope that
+   it will be.
+
+### Work order for S2 (11.3)
+
+1. [ ] **`OperatorRules`** (Target-Design 6.9): the one table of result
+   kinds and conversions for operators. Shared source,
+   `../std-lib/src/portable/OperatorRules.bas`, listed in
+   `../bootstrap/UBE-Bootstrap.vbp` and `Compiler.UBE` (5.10). Gate: a test
+   `.vbp` that checks the table against the VB6 measurements it rests on
+   (`vb6-measurements/EXPRESSIONS.md`, `NUMBERS.md`).
+2. [ ] **`SoftFloat`** (6.9): exact `Single`/`Double` arithmetic and
+   conversions on IEEE bits held in a `Whole`, used by the constant folder.
+   Shared source, `../std-lib/src/portable/SoftFloat.bas`, in the `.vbp` and
+   `Compiler.UBE`. Gate: the floating-point folding gate of 11.3 (VB6 build),
+   with PowerShell's SSE2 `[double]` and `[float]` as the reference.
+3. [ ] **The front end, P0-P7b** (6.2-6.12), one pass at a time, with
+   diagnostics (6.20) and `/dump`. Each pass lands with its gate, which runs
+   the seed on sample sources and compares the dump or the diagnostics.
+   `HostWork.RunWork` and `CompilerWork.DoWork` come with the first parallel
+   job.
+4. [ ] **The library's own `WholeArithmetic` and `Machine`**, in full UBE
+   (5.6, 2.5), in `../std-lib/src/portable/`. They make
+   `../std-lib/UBECore.UBE` a valid project. Start this item only when the
+   front end (item 3) exists. Gate: the seed's front end checks
+   `UBECore.UBE` with zero diagnostics. Their results are checked against
+   the seed's `Whole` in S4.
+5. [ ] **A minimal UBE host** in `host/` (5.6, 11.3), listed in `Compiler.UBE`
+   after the shared source. Same public names and signatures as
+   `../bootstrap/host/`. With no code generation in S2, its gate is that the
+   seed's front end accepts `Compiler.UBE` with it and the library.
+6. [ ] **The S2 exit** (11.3): every S2 gate passes, ending with the seed
+   running its own shared source through P0-P7b with zero diagnostics, and
+   the seed's front-end time recorded.
+
+S1 (the VB6 comparison suite) runs alongside, under the same rules.
 
 ## Carried over from the bootstrap
 

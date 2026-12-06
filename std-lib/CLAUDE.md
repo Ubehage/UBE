@@ -12,6 +12,17 @@ the design; code written for UTF-8 immutable strings, 8-byte cells or the
 tracing collector is not (Target-Design 11.2). The library is built step by
 step as the compiler steps need it (`../compiler/Roadmap.md`).
 
+**Before you write any library code,** read `../compiler/CLAUDE.md` ("Before
+you write any code") and `../compiler/Progress.md`. They apply here too.
+
+- `OperatorRules` and `SoftFloat` are shared source: valid VB6 within
+  Target-Design 5.7, which VB6 builds into the seed. Their gates test them on
+  the VB6 machine.
+- Library code in full UBE (`LongLong`, intrinsics, native types, `Asm`) can
+  be checked only by the seed's front end, and run only from S3/S4. Write it
+  only when `../compiler/Progress.md`'s work order reaches it. The first is
+  `WholeArithmetic` with `Machine`, after the front end exists.
+
 The project file is `std-lib/UBECore.UBE`. Every program gets the library
 without listing it; the compiler finds it from its own location
 (Target-Design 5.9). All UBECore production source files must be under

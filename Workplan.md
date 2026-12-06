@@ -25,10 +25,12 @@ that says where to resume. `Hierarchy.md` says what each planning file holds.
 - **Done: the VB6 bootstrap**, the first part of step S2, verified on the VB6
   virtual machine `UBE Build W11` on 2026-12-06 (record:
   `bootstrap/README.md`, "Verification").
-- **In hand: the rest of S2** (the library's first modules, `OperatorRules`,
-  `SoftFloat`, the front end), with S1 (the VB6 comparison suite) alongside.
-  Plan, open points and how to work on the VB6 machine:
-  `compiler/Progress.md`. Steps: `compiler/Roadmap.md`.
+- **In hand: the rest of S2**, in the work order of `compiler/Progress.md`:
+  `OperatorRules`, `SoftFloat`, then the front end, with S1 (the VB6
+  comparison suite) alongside. Before any code, read the rules at the top of
+  that work order: take only the first open item; name its gate first; it is
+  finished only when the gate passes on the VB6 machine; nothing in full UBE
+  before S3. Steps: `compiler/Roadmap.md`.
 - VB6 runs only on the VB6 machine, never on the owner's PC (the owner,
   2026-12-06: "Wait for the VB6 machine."). Any agent that starts VB6 builds
   with `/make` only, never types into a window on the owner's PC, and closes
