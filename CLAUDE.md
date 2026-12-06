@@ -66,6 +66,14 @@ Reproduce a problem with the smallest focused sample that isolates what actually
 **Focused fixes to the clean bootstrap seed or production compiler that are necessary to complete an approved roadmap item do not require separate architectural approval.**
 
 
+### Know what you are working on
+Before any work, read `Workplan.md` and `project-docs/Project-Vision.md`. In your first message,
+name the Workplan or roadmap item the task implements.
+Do not redefine, rename, or reinterpret established terms. If the plan or a definition conflicts
+with the task, stop, describe the conflict, and ask (a subagent asks its parent). Where the plan
+is silent, decide on the merits and report the decision.
+
+
 ## 3. Git and GitHub
 Reference `Github.md` for details on using GitHub.
 
