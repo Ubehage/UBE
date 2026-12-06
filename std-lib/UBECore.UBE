@@ -1,0 +1,7 @@
+UBE-Project 1
+' The UBE standard library (Target-Design 8.1). The compiler adds it to every
+' program; the UBE root is the folder that holds std-lib\UBECore.UBE (5.9).
+' Its sources, in src\portable\ and the operating-system library src\win-lib\,
+' are listed here with Source lines as they are written.
+Name = "UBECore"
+Kind = "Library"

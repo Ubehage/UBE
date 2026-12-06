@@ -5,11 +5,11 @@ section 3.2: `CallNew` starts a procedure on a new thread, `SyncLock` lets one
 thread at a time run a block, everything else is a library procedure, and a
 missing lock must never crash the program.
 
-This document holds the details. The runtime in `../runtime/` and the library
-module `../std-lib/src/portable/ThreadPrimitives.bas` follow it. Everything
-here is built and tested unless a section says "Not built yet". The tests are
-`runtime/tests/threads`, `runtime/tests/callnew`,
-`runtime/tests/object-monitors` and `compiler/tests/object-monitors`.
+This document holds the details. Nothing here is built: the earlier runtime
+(`runtime/`), library and tests that built most of it were removed on
+2026-12-06 and are kept under the Git tag `old-compiler-final`. The new design
+of threads is `../project-docs/Target-Design.md` sections 7.10 and 8.2, built
+in step S7 of section 11.3.
 
 Words used here: the *worker* is the new thread. The *entry procedure* is the
 procedure the worker was started with.
@@ -41,17 +41,22 @@ CallNew IdleWorker
   (`language-spec.md`, section 3.4). No thread and no thread number is left
   behind.
 
-Limits of the compiler today. Each of these is refused when the program is
-built:
+Limits of the earlier compiler only, not rules of the language. Each of these
+was refused when the program was built:
 
 - `CallNew` on a `Declare` procedure.
-- `CallNew` on a method of an object. Starting a method of an object as a
-  thread is not built yet.
-- A field of an object passed `ByRef` to `CallNew`. This is refused also when
-  a procedure passes its own `ByRef` parameter on to `CallNew` and is called
-  with such a field.
+- `CallNew` on a method of an object.
+- A field of an object passed `ByRef` to `CallNew`, also when a procedure
+  passed its own `ByRef` parameter on to `CallNew` and was called with such a
+  field.
 - `CallNew` on a procedure that has an `Optional` parameter.
 - An `Optional ByRef` parameter handed on to a thread.
+
+The new compiler's rules for `CallNew` arguments are designed in
+`../project-docs/Target-Design.md` section 7.10 (built in step S7): a `ByRef`
+argument that is itself a `ByRef` parameter, an array element or a field is
+refused at build time. This document is corrected to that design in S7
+(Target-Design 11.4); the other cases above are decided then.
 
 ### Thread numbers
 

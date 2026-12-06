@@ -13,7 +13,13 @@ reader-facing map; agent rules live here.
 - A decision by the owner is recorded with his own words and the date. Never
   write "the owner approved" without the words.
 - Keep `grammar/language.ebnf` and `language-spec.md` in step.
-- Keep `bootstrap-profile.md` aligned with what the bootstrap accepts.
+- `bootstrap-profile.md` points to the profile of the compiler's own source,
+  `../project-docs/Target-Design.md` section 5.7. When it is rewritten as that
+  profile (step S2), keep it aligned with section 5.7 and with the gate
+  "shared source profile".
+- Nothing in this folder is built: the earlier compiler was removed on
+  2026-12-06 (Git tag `old-compiler-final`). Name a file of the earlier
+  compiler only as a record in that tag, never as current code or tests.
 - Keep `project-files.md` aligned with manifest and build-system behaviour.
 - Never document planned behaviour as implemented: mark it "Not built yet".
 

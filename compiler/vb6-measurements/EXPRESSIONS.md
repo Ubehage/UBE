@@ -1,8 +1,10 @@
 # VB6 measurements: expressions, operators and build-time errors
 
+> **The earlier compiler is removed.** "UBE today" and "what UBE does today" below describe the earlier compiler, removed in commit 76066fc on 2026-12-06; its paths (`compiler/src/`, `compiler/tests/`, `compiler/RECORDS.md`, `bootstrap/`, `runtime/`, `std-lib/src/`) name files in the Git tag `old-compiler-final`. The VB6 results stand; they become probes of the VB6 comparison suite (`../../project-docs/Target-Design.md` 9.2, step S1).
+
 This file records what real VB6 does for the items E1, E2, E6, E7, E8, E10,
 E11, E12 and R3 of the list of invented behaviour found on 2026-12-05. It is
-the specification the compiler fixes are built and tested against.
+the specification the new compiler is to be built and tested against.
 
 Each item has four parts:
 

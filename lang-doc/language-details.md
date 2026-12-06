@@ -5,8 +5,11 @@ Basic 6 plus the additions listed there. This document holds details of those
 additions that `language-spec.md` does not state. It never describes VB6
 behaviour.
 
-Each section says where the detail is built or tested. Everything here is what
-the compiler does today, unless a line says "Not built yet".
+Nothing in this document is built. The earlier compiler, its library and its
+tests were removed on 2026-12-06 (Git tag `old-compiler-final`). Where a
+section says what the earlier compiler did, that is a record of it, not a
+rule of UBE. The new compiler builds these details as
+`../project-docs/Target-Design.md` describes.
 
 Other details have their own documents:
 
@@ -27,13 +30,13 @@ They are written here as, for example, 8/2/33.
 `language-spec.md` section 4 says a source file may be saved as UTF-8 as well as
 in a Windows code page.
 
-| Rule | State |
+| Rule | Earlier compiler |
 |---|---|
 | A source file is UTF-8. It may start with a byte-order mark. | Built |
 | Bytes that are not valid UTF-8 are refused. | Built |
 | A line ends with LF or with CR LF. A CR that is not followed by LF is refused. | Built |
 | A control character other than tab is refused. So is the character with code 127. | Built |
-| A source file in a Windows code page. | Not built yet |
+| A source file in a Windows code page. | Not built |
 
 A name is made of the letters `A` to `Z`, the digits and the underscore, and
 does not start with a digit. Upper and lower case are the same letter. A name
@@ -46,25 +49,16 @@ characters; an empty `[]` is refused.
 
 The words UBE adds (`CallNew`, `SyncLock`, `Intrinsic`, `LongLong`, `Asm`) do
 not stop a program from using the same word as its own name: the program's
-declaration wins (`language-spec.md` section 3.14). Not built yet: today the
-compiler refuses these words as names, `[CallNew]` excepted
-(`SyntaxTokens.IsIdentifierToken`; `bootstrap/tests/source-parsing`). It also
-refuses words VB6 allows as names, listed in `compiler/Roadmap.md`.
+declaration wins (`language-spec.md` section 3.14). The earlier compiler
+refused these words as names, `[CallNew]` excepted, and also refused words VB6
+allows as names.
 
 A line continues on the next line when it ends with a space and `_`, as in
-VB6. Today the compiler also accepts a comment after the `_`, which VB6
-refuses, and does not continue a comment that ends in ` _`, which VB6 does.
-Both are faults to fix (`SourceScanner.ContinuedLine`, `SkipComment`;
-`compiler/Roadmap.md`).
+VB6. The earlier compiler also accepted a comment after the `_`, which VB6
+refuses, and did not continue a comment that ends in ` _`, which VB6 does.
+Both were faults.
 
 One word, number or text has at most 4,096 UTF-16 units.
-
-Built in `compiler/src/SourceScanner.bas` (`ValidateSource`, `ScanQuoted`,
-`ScanSource`). The numbers it reports are listed in
-`bootstrap/SOURCE-SCANNING.md`.
-
-How a source file starts is recorded in
-`compiler/tests/source-headers/README.md`.
 
 ## 2. Numbers written in a program
 
@@ -85,22 +79,14 @@ How a source file starts is recorded in
 - Inside a text, `"&&"` is two ordinary characters.
 - `!` and `#` make a number without a fraction a `Single` or a `Double`: `1!`.
 
-Built in `SourceScanner.ScanNumber`. Tested by `compiler/tests/number-kinds`,
-which also records which kind a number without a type character has.
-
-Not built yet: `@` is read as a type character, but `Currency` is not a value
-yet. Date literals (`#10/13/2026#`) are not read.
-
 ## 3. Types that VB6 does not have
 
-| Type | State |
-|---|---|
-| `LongLong`, a 64-bit whole number | Built. Tested by `compiler/tests/number-kinds`. |
-| `LongPtr`, a whole number the size of a pointer | Not built yet. Listed in `compiler/Roadmap.md`. |
+| Type |
+|---|
+| `LongLong`, a 64-bit whole number |
+| `LongPtr`, a whole number the size of a pointer |
 
-`language-spec.md` section 4 says array bounds are 64-bit. Not built yet: today
-`LBound` and `UBound` give a `Long`, and an array has one dimension
-(`compiler/tests/array-bounds/README.md`).
+`language-spec.md` section 4 says array bounds are 64-bit.
 
 **Native types** (`language-spec.md` 3.5). A `Native Type` block may hold
 these procedures with fixed names, each optional; the full rules are in
@@ -161,81 +147,12 @@ The rules:
 7. In a project that builds a program, a `Main` in the project's own standard
    modules cannot be an `Intrinsic` procedure.
 
-The parser refuses first:
-
-| Refused by the parser | Reported as |
-|---|---|
-| `Intrinsic` not followed by `Sub` or `Function` | 2/35 |
-| The role after `=` is not a text | 2/26 |
-| The `Intrinsic` procedure has statements | 2/27 |
-| An `Attribute` line in a procedure that is not `UBE_Primitive` | 3/25 |
-| `Intrinsic` in a class | 3/42 |
-
-Then the binding of roles (`PrimitiveRoles.bas`; these reason numbers are its
-own, not those of `DeclarationBinder`):
-
-| Refused | Reported as |
-|---|---|
-| A `UBE_Primitive` line on a procedure that is not `Intrinsic` | `InvalidUse`, reason 1 |
-| An `Intrinsic` procedure without exactly one `UBE_Primitive` line | `InvalidUse`, reason 2 |
-| The line names another procedure | `InvalidUse`, reason 3 |
-| The `Intrinsic` procedure has statements (when the parser has not refused it already) | `InvalidUse`, reason 4 |
-| The signature is not the one of the role | `InvalidUse`, reason 5 |
-| The two arrays of `Array.TryCopy` or `Array.Move` have different types | `InvalidUse`, reason 6 |
-| The role is not known | `Unsupported`, reason 1 |
-| A restricted role outside the installed support modules | `Unsupported`, reason 85 |
-
-Built in `compiler/src/SourceParser.bas` (`ParseProcedure`,
-`ParsePrimitiveAttribute`) and `compiler/src/PrimitiveRoles.bas`
-(`BindProcedure`, `TryBindPrimitives`).
-
-### The roles
-
-The compiler knows 73 roles. Their numbers and required signatures are in
-`compiler/src/PrimitiveRoles.bas`. Their texts are in
-`compiler/text/catalog.json`, group `PrimitiveRole`. The library declares them
-in `std-lib/src/portable/`.
-
-Eight roles are restricted: only the support modules installed beside the
-compiler may declare them. They are listed in
-`compiler/tests/primitive-authority/README.md`, which also records the test.
-
-These are the signatures of the storage and file roles. In the table, `T` is
-one array element type, the same for both arrays of one declaration. It is not
-source syntax.
-
-| Role | Required signature of the `Function` |
-|---|---|
-| `Array.Length` | `(ByRef Values() As T) As Long` |
-| `Array.TryResize` | `(ByRef Values() As T, ByVal Count As Long, ByVal Preserve As Boolean) As Boolean` |
-| `Array.TryCopy` | `(ByRef Destination() As T, ByRef Source() As T) As Boolean` |
-| `Array.Move` | `(ByRef Destination() As T, ByRef Source() As T) As Boolean` |
-| `Memory.CopyBytes` | `(ByRef Source() As Byte, ByVal SourceStart As Long, ByRef Destination() As Byte, ByVal DestinationStart As Long, ByVal Count As Long) As Boolean` |
-| `Memory.Collect` | `() As Boolean` |
-| `File.TryOpen` | `(ByRef PathUtf8() As Byte, ByVal MaximumBytes As Long, ByRef Token As Long, ByRef Length As Long, ByRef Failure As Long) As Boolean` |
-| `File.TryCreateNew` | `(ByRef PathUtf8() As Byte, ByRef Token As Long, ByRef Failure As Long) As Boolean` |
-| `File.TryRead` | `(ByVal Token As Long, ByRef Destination() As Byte, ByVal Start As Long, ByVal Count As Long, ByRef ReadCount As Long, ByRef Failure As Long) As Boolean` |
-| `File.TryWrite` | `(ByVal Token As Long, ByRef Source() As Byte, ByVal Start As Long, ByVal Count As Long, ByRef WrittenCount As Long, ByRef Failure As Long) As Boolean` |
-| `File.TryFlush` | `(ByVal Token As Long, ByRef Failure As Long) As Boolean` |
-| `File.TryClose` | `(ByRef Token As Long, ByRef Failure As Long) As Boolean` |
-| `Error.Set` | `(ByVal Number As Long) As Boolean` |
-
-The signatures are the ones of the declarations in
-`std-lib/src/portable/BufferPrimitives.bas`, `FilePrimitives.bas` and
-`Memory.bas`.
-
-These roles answer with a `Boolean`. `False` is an ordinary answer and not a
-failed call: the caller reads it and decides what to do. What each role does
-is recorded here:
-
-| Roles | Record |
-|---|---|
-| `Array.Length`, `Memory.CopyBytes` | `bootstrap/COUNTED-BUFFERS.md` |
-| `Array.TryResize`, `Array.TryCopy` | `bootstrap/DYNAMIC-STORAGE.md` |
-| `Array.Move` | `std-lib/ARRAY-MOVE.md` |
-| `File.TryOpen`, `File.TryRead`, `File.TryClose`, `Error.Set` | `std-lib/FILE-BYTES-CONTRACT.md` |
-| `File.TryCreateNew`, `File.TryWrite`, `File.TryFlush` | `std-lib/FILE-OUTPUT-CONTRACT.md` |
-| `Memory.Collect` | [`managed-memory.md`](managed-memory.md) |
+The operations the compiler supplies are listed in
+`../project-docs/Target-Design.md` section 2.5; the library will declare its
+intrinsic procedures in `std-lib/src/portable/Machine.bas`. Not built yet. The
+earlier compiler's roles (73, with their signatures and refusal numbers) are
+in the Git tag `old-compiler-final` (`compiler/src/PrimitiveRoles.bas` and the
+earlier version of this document); they are a record, not rules of UBE.
 
 ## 5. Where a program starts
 
@@ -248,15 +165,12 @@ is recorded here:
 - The result of `Function Main` is the exit code of the process.
 - A project that builds a library has no `Main` rule.
 
-| Refused in a project that builds a program | Reported by |
-|---|---|
-| No `Main` | `DeclarationBinder`, `InvalidEntry` / `EntryMissing` |
-| More than one `Main` | `InvalidEntry` / `EntryRepeated` |
-| A `Main` with parameters, or a `Function Main` whose result is not a `Long` | `InvalidEntry` / `EntrySignature` |
-| An `Intrinsic` or `Declare` procedure named `Main` | `InvalidUse` / `IntrinsicEntry` |
+Refused in a project that builds a program:
 
-Built in `DeclarationBinder.SelectEntry` and
-`NativeContext.TryEmitEntryWithContext`.
+- No `Main`.
+- More than one `Main`.
+- A `Main` with parameters, or a `Function Main` whose result is not a `Long`.
+- An `Intrinsic` or `Declare` procedure named `Main`.
 
 ## 6. Conditional compilation
 
@@ -278,13 +192,8 @@ details of how the compiler does it:
   parentheses, `Not`, the minus sign, `*`, `/`, `\`, `Mod`, `+`, `-`, `&`, the
   comparisons, `And`, `Or`, `Xor`, `Eqv` and `Imp`. It cannot call a
   procedure.
-- The compiler also still accepts `AndAlso` and `OrElse` here, with
-  short-circuit. They are not part of UBE and are to be removed
-  (`compiler/Roadmap.md`).
-
-Built in `compiler/src/ConditionalSource.bas` and
-`compiler/src/ConditionalExpressions.bas`. Tested by
-`compiler/tests/conditional-compilation`.
+- The earlier compiler also accepted `AndAlso` and `OrElse` here, with
+  short-circuit. They are not part of UBE.
 
 ### `IS_IN_IDE`
 
@@ -296,31 +205,25 @@ under the UBE IDE.
 - The value belongs to one build. Which build is made is chosen on the command
   line of the compiler.
 - A program cannot assign to it. A program's own declaration of a name
-  `IS_IN_IDE` hides it (`language-spec.md` section 3.14). Not built yet: today
-  such a declaration is refused (`DeclarationBinder`, `DuplicateName` /
-  `ReservedContextName`), and so is a `#Const IS_IN_IDE`.
+  `IS_IN_IDE` hides it (`language-spec.md` section 3.14).
 - It does not depend on the optimization level or on debug information.
 
-Built in `ConditionalSource.TryScanWithContext` and
-`ExpressionBinder.BindIDEContextName`. The record, with the rules for starting
-such a program, is `compiler/IDE-CONTEXT.md`. Tested by
-`compiler/tests/ide-context`.
+The earlier compiler's record, with the rules for starting such a program, is
+`compiler/IDE-CONTEXT.md` in the Git tag `old-compiler-final`.
 
 ## 7. Inline assembly
 
 `language-spec.md` section 3.7 defines the block `Asm … End Asm`, `Asm Sub`
 and `Asm Function`, and their rules (designed 2026-12-06; full rules in
-`../project-docs/Target-Design.md` section 4; not built yet). Today the
-compiler only finds the block:
+`../project-docs/Target-Design.md` section 4; not built yet). The earlier
+compiler only found the block:
 
 - `Asm` and `End Asm` each stand alone on a line. A comment may follow.
 - The lines between them are not read as UBE source. A `#` line inside a block
   is not a conditional-compilation line. `#If` around a block keeps or drops
   the whole block.
-- A block is then refused as not supported (3/1).
+- A block was then refused as not supported (3/1).
 - An `Asm` without `End Asm` is refused (2/5).
-
-Built in `SourceScanner.AssemblyBoundary` and `SourceScanner.ReadAssembly`.
 
 ## 8. A `ByRef` argument that is an element of an array
 
@@ -335,9 +238,8 @@ parameter stays attached to the element as it was before:
 - The same holds for the place an assignment is going to: `A(i) = F()` stores
   into the element chosen before `F` ran.
 
-The record is `bootstrap/DYNAMIC-STORAGE.md`. The gate that must check it is
-`bootstrap/tests/dynamic-storage` (`compiler/ACCEPTANCE.md`, "Growing storage
-and kept-alias gate"). The decision register lists the rule as B17: it is
+The earlier record is `bootstrap/DYNAMIC-STORAGE.md` in the Git tag
+`old-compiler-final`. The decision register lists the rule as B17: it is
 said to be the owner's choice of 2026-11-10, without his words.
 
 ## 9. `Exit Loop`
@@ -359,24 +261,22 @@ said to be the owner's choice of 2026-11-10, without his words.
 - `Exit Loop` is not an error.
 - `Exit For` and `Exit Do` still leave the nearest loop of their kind.
 
-Not in the compiler today: removed on 2026-12-01 in commit 9792834, to be put
-back. The earlier record is `compiler/LOOP-CONTROL.md`. Today the compiler
-refuses `Exit Loop` with 8/2/19 (`compiler/tests/non-vb6-forms/README.md`).
+Not built yet. The earlier compiler built it and removed it on 2026-12-01 in
+commit 9792834; its record is `compiler/LOOP-CONTROL.md` in the Git tag
+`old-compiler-final`.
 
 ## 10. Order of evaluation
 
 The order is defined in `language-spec.md` section 3.13: left to right, each
-part once, with three cases where UBE follows VB6. Left to right for operands
-and arguments is tested against both the compiler and the seed by
-`bootstrap/tests/integer-operations`. Not built yet: a method call still reads
-its object before its arguments.
+part once, with three cases where UBE follows VB6. Not built yet.
 
-## Where the compiler differs from VB6 today
+## Where the earlier compiler differed from VB6
 
-These are faults to fix, not rules. The full list, measured against VB6 on
-2026-12-05, is in `compiler/Roadmap.md`. Some refused today:
+These were faults, not rules. The full list, measured against VB6 on
+2026-12-05, is in `compiler/Roadmap.md` in the Git tag `old-compiler-final`.
+Some it refused:
 
-| VB6 accepts | Compiler today |
+| VB6 accepts | Earlier compiler |
 |---|---|
 | `a = b = c` (comparisons in a row) | refused, 2/13 (`SourceParser.ParseExpression`) |
 | `Not` after an operator that binds more tightly than `Not`: `a + Not b`, `If a = Not b Then` (after `And`, `Or` it is accepted) | refused, 2/12 |
@@ -396,7 +296,7 @@ These are faults to fix, not rules. The full list, measured against VB6 on
   stop gets an error and does not wait further. They are entries B10 and B12
   of the decision register, without the owner's words. They were written for
   declarations with a value (`Static x As T = value`), which are not part of
-  UBE. Not built: the compiler has no `Static` yet.
+  UBE. Not built yet.
 - A form that is unloaded while its own procedures still run. The earlier
   text: those procedures finish, no new one starts, and the variables that
   refer to the form become `Nothing` after the last one returns. That rule is

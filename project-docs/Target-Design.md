@@ -12,7 +12,7 @@ How to read it:
   (`compiler/vb6-measurements/` or Appendix A).
 - Existing code and earlier decisions carry no weight here (owner,
   2026-12-05: "for this job you can entirely ignore the rule about not
-  touching existing work"). Today's compiler was read only to learn what went
+  touching existing work"). The earlier compiler (removed in commit 76066fc, kept under the Git tag `old-compiler-final`) was read only to learn what went
   wrong (Appendix B).
 - **Measured** means run with real VB6 or the pinned LLVM on the owner's
   machine; every measurement is in Appendix A with its label. **Estimate**
@@ -37,7 +37,7 @@ Contents:
 12. To be measured before it is built
 13. Questions for the owner
 - Appendix A: measurements
-- Appendix B: what the existing compiler taught
+- Appendix B: what the earlier compiler taught
 
 ---
 
@@ -1020,7 +1020,9 @@ sets `Path32="bin"` and, in `[VBCompiler]`,
 `LinkSwitches=/SUBSYSTEM:CONSOLE /LARGEADDRESSAWARE` (M8). It is checked in
 exactly as the VB6 IDE writes it, with every key the IDE adds when it saves
 (about 20, RB5) and an explicit `VersionCompanyName=""`, so saving it changes
-nothing. Whether a clean VB6 SP6 (without the vbAdvance add-in on the owner's
+nothing. One save from the IDE on the owner's machine (with vbAdvance) wrote
+the file exactly as checked in except that it dropped `VersionCompanyName=""`;
+whether a clean VB6 keeps that line is checked in S1a (section 12). Whether a clean VB6 SP6 (without the vbAdvance add-in on the owner's
 machine) honours and keeps `[VBCompiler]` is tested on a clean virtual
 machine in step S1a; if not, the seed is a GUI program that attaches to its
 parent's console or makes its own (`AttachConsole`, `AllocConsole`, M10).
@@ -1031,8 +1033,12 @@ repository root clean. If the seed is saved elsewhere, the root search
 it with /root <clone folder>". A second run replaces only what the first run
 wrote.
 
-With arguments, the seed is simply the compiler, with `UBE.exe`'s command
-line (5.11). Once `bootstrap\bin\UBE.exe` exists, the compiler is rebuilt
+With a project, the seed is simply the compiler, with `UBE.exe`'s command
+line (5.11). Without one (no arguments, or only `/root <folder>` and `/llvm
+<folder>`) it runs the chain; any other argument makes it the compiler. The
+chain checks that `compiler\Compiler.UBE` exists, runs generations 1 to 3 as
+child processes (each under a 900-second limit), compares them and only then
+copies generation 2 to `bootstrap\bin\UBE.exe`. Once `bootstrap\bin\UBE.exe` exists, the compiler is rebuilt
 with itself (`UBE.exe compiler\Compiler.UBE /out <folder>\UBE.exe`; it
 refuses to overwrite the executable it runs from). VB6 is needed only to
 start from nothing; any earlier `UBE.exe` can start the chain too.
@@ -1070,18 +1076,18 @@ okay. As long as they 'just work' as in my vision."
 
 | Option | Verdict |
 |---|---|
-| A. A separate small compiler in VB6 (today: 14,752 lines) | Its subset is either cramped (today: no `String`, `Enum`, `Select Case` or classes; text packed into numbers) or it grows into a second full compiler with its own code generator and runtime, checkable only by behaviour. Rejected. |
+| A. A separate small compiler in VB6 (the earlier bootstrap: 14,752 lines) | Its subset is either cramped (the earlier bootstrap: no `String`, `Enum`, `Select Case` or classes; text packed into numbers) or it grows into a second full compiler with its own code generator and runtime, checkable only by behaviour. Rejected. |
 | **B. VB6 builds the real compiler** | The compiler's source is valid VB6. No second compiler: the bootstrap is a project file and host modules. The seed runs the same source as the final compiler, so its output must be the same bytes; the compiler's own source becomes the largest VB6 conformance test. Price: the shared source keeps to the profile of 5.7. **Chosen.** |
 | C. An interpreter in VB6 | Implements every feature as A does, 30-100 times slower (estimate). Rejected. |
 | D. Two or three staged bootstrap compilers | Allowed by the owner; gains only that the real compiler could use `LongLong` and `CallNew` directly, at the cost of two more compilers that can be checked only by behaviour. Rejected on merit. B is itself a chain of stages in the owner's sense: VB6, then three generations, every stage the same compiler. |
-| E. A tiny core language for the compiler | A with a fixed subset; it produced today's unreadable source. Rejected. |
+| E. A tiny core language for the compiler | A with a fixed subset; it produced the earlier compiler's unreadable source. Rejected. |
 | F. A checked-in seed (IR or executable) | A large generated artifact nobody can review, against the vision that the chain starts from source in VB6. Rejected. |
 
 Risks: the first self-build needs every VB6 feature the compiler's source
 uses (it decides *when*, not *whether*: the seed works all along). VB6 limits
 do not bind at the profile's sizes (65,534 lines per module, M17; slow builds
-of huge procedures, M16; about 32,000 unique public names, RB9: today's
-compiler has 3,099, the new one is projected at 8,000-12,000). The seed is
+of huge procedures, M16; about 32,000 unique public names, RB9: the earlier
+compiler had 3,099, the new one is projected at 8,000-12,000). The seed is
 32-bit (M4, M8).
 
 ### 5.5 What the bootstrap folder holds
@@ -1118,17 +1124,22 @@ build error in both builds).
 |---|---|---|---|
 | `HostEntry` | nothing; it calls `CompilerCommand.Run(Arguments() As String) As Long` | `Sub Main`; `GetCommandLineW`, split as Windows does; an `On Error GoTo` handler turns any VB6 error into an internal compiler error (5.8); `ExitProcess` (M9) | `Function Main() As Long`; checks `Err.Number` after `Run` |
 | `HostConsole` | `WriteOut`, `WriteError` | `WriteConsoleW` to a console (M10), UTF-8 `WriteFile` to a pipe or file | the library's standard streams |
-| `HostFiles` | `ReadAllBytes`, `WriteNewFile`, `ReplaceFile`, `FileExists`, `CreateFolder`, `FullPath`, `ExecutablePath`, `DeleteOwnFile`; each returns `Boolean`, with a message on failure | `CreateFileW` and friends | the library's file procedures |
-| `HostProcess` | `StartTool`, `WaitTools`: run `clang`, `lld-link`, `llvm-dlltool` or a generation, up to N at once, with a time limit, collecting exit codes and output | `CreateProcessW`, a job object, `WaitForMultipleObjects` | the library's process procedures |
-| `HostText` | `DecodeBytes(Bytes, CodePage)`, `SystemCodePage`, `RegionalSettings` (read once per build) | `MultiByteToWideChar`, `GetACP`, `GetLocaleInfoW` | the library |
-| `HostWork` | `RunWork(Job, Count) As Boolean` calling the shared `CompilerWork.DoWork(Job, Index)` for each index; `CancelRequested`; `PhaseSucceeded(Phase)`; `Heartbeat` | a plain `For` loop on the calling thread (M15); `PhaseSucceeded` returns `True` | a plain loop until S7, then workers started with `CallNew` taking indexes from a shared counter with an atomic add; checks `Err.Number` after each item (5.8) |
-| `Whole` | the type `Whole` and its operations (below) | `bootstrap\host\Whole.bas`: `Type Whole: Value As Variant: End Type`, always a `Decimal` | none: the library's `Whole` (`Value As LongLong`) |
+| `HostFiles` | `ReadAllBytes(Path, Bytes, Count, Message)`, `WriteNewFile`, `ReplaceFile`, `FileExists`, `FolderExists`, `CreateFolder`, `FullPath`, `ExecutablePath`, `DeleteOwnFile`, `SameFile` (two paths name one file: volume serial and file index), `SystemMessage`; each returns `Boolean`, with a message on failure | `CreateFileW` and friends | the library's file procedures |
+| `HostProcess` | `StartTool`, `WaitTools`: run `clang`, `lld-link`, `llvm-dlltool` or a generation, up to N at once, with a time limit, collecting exit codes and output; `EnvironmentValue` | `CreateProcessW`, a job object, `WaitForMultipleObjects` | the library's process procedures |
+| `HostText` | `DecodeBytes(Bytes, First, Count, CodePage)`, `EncodeUtf8`, `SystemCodePage`, `RegionalSettings` (read once per build) | `MultiByteToWideChar`, `GetACP`, `GetLocaleInfoW` | the library |
+| `HostWork` | `RunWork(Job, Count) As Boolean` calling the shared `CompilerWork.DoWork(Job, Index)` for each index; `CancelRequested`; `PhaseSucceeded(Phase)`; `Heartbeat`; `CurrentPhase`, `CurrentItem` (for the internal-error message) | a plain `For` loop on the calling thread (M15); `PhaseSucceeded` returns `True` | a plain loop until S7, then workers started with `CallNew` taking indexes from a shared counter with an atomic add; checks `Err.Number` after each item (5.8) |
+| `WholeArithmetic` (file `Whole.bas`) | the type `Whole` and its operations (below) | `bootstrap\host\Whole.bas`: `Type Whole: Value As Variant: End Type`, always a `Decimal` | none: the library's `WholeArithmetic` (`Value As LongLong`) |
 | `HostLimits` | `MaxNesting` for every recursive walk (5.8, rule 5) | 256 blocks, 512 expression levels, set from the seed's measured stack use per level (section 12) | the largest `Long`: the depth is limited by the stack, which is limited by the machine |
 | `HostClock` | `Milliseconds()` | `GetTickCount` | the library's clock |
 
 `HostWork` is a host service because VB6-built code crashes when a run-time
 error happens on a second thread (M15). The shared source never knows how
-many threads run it.
+many threads run it. `RunWork` and `CompilerWork.DoWork` arrive together with
+the first parallel job (S2's scanning): VB6 cannot build a call to a
+procedure that does not exist yet, and a stub module is not allowed.
+`HostConsole` also has `WaitIfOwnConsole` (the "Press Enter" of 5.1). Byte
+arrays always travel with an explicit count, because VB6 has no empty array;
+the UBE host has the same signatures.
 
 **`Whole`.** The compiler needs exact 64-bit whole numbers for constants,
 folding with error 6 detection (spec 3.10, 3.11), sizes and offsets (64-bit,
@@ -1140,12 +1151,16 @@ spec 4), bounds and the `i64` constants it writes. Shared code works on
 `WholeAnd`, `WholeOr`, `WholeXor`, `WholeNot`, `WholeShiftLeft`,
 `WholeShiftRight`; `WholeCompare`.
 
-`Whole` is a library module, `std-lib\src\portable\Whole.bas`
-(`Type Whole: Value As LongLong: End Type`, each operation one or two lines,
-inlined), because the library's `SoftFloat` (6.9) is written on it and every
-program gets the library. The UBE build of the compiler therefore uses the
-library's `Whole`; only the seed needs a different one, `bootstrap\host\Whole.bas`,
-with the same public names. In it `+`, `-` and compare use `Decimal`, which
+`Whole` is defined in a library module, `WholeArithmetic`
+(`std-lib\src\portable\Whole.bas`: `Type Whole: Value As LongLong: End
+Type`, each operation one or two lines, inlined), because the library's
+`SoftFloat` (6.9) is written on it and every program gets the library. The
+module cannot be named `Whole`: VB6 refuses a module and a type of the same
+name ("A module is not a valid type", measured by the bootstrap on VB6
+6.00.9782), and UBE accepts VB6 source, so the same holds there. The UBE
+build of the compiler uses the library's module; only the seed needs a
+different one, `bootstrap\host\Whole.bas`, also named `WholeArithmetic`, with
+the same public names. In it `+`, `-` and compare use `Decimal`, which
 is exact for 64-bit values (M11); `*` multiplies 32-bit halves, so that no
 `Decimal` intermediate exceeds its 96 bits (a full product of two 64-bit
 values reaches 2^126) and an overflow is detected and returned as `False`
@@ -1268,8 +1283,12 @@ line.
    its own (8.1), so it neither erases an earlier bug nor hides its own
    report.
 
-**Tests.** A test option `/testfault:<phase>` (test builds of the host only)
-raises error 5 inside a chosen job; the gate checks exit code 3, the message,
+**Tests.** A test option `/testfault:<phase>` (test builds of the host only;
+the production seed refuses it) raises error 5 inside a chosen phase, and
+`/testfault:<phase>:outofmemory` causes a real error 7 (a huge `ReDim` that
+fails at once). Phase names are the phase's name without spaces
+(`optioncheck`, `rootsearch`, `llvmsearch` so far). The gate checks exit
+code 3 and the message ("out of memory" for 7 and 14, "out of stack" for 28),
 and that no output was written, for both builds.
 
 ### 5.9 How the compiler finds the library and LLVM
@@ -1294,12 +1313,19 @@ location, as Go does. **Decided: the last.**
   text. Every other `Declare`, the program's and the library's, is bound when
   first called, as in VB6, and needs no import library. No Windows SDK.
 - **LLVM** is found by `/llvm <folder>`; `llvm\bin` under the UBE root;
-  `%ProgramFiles%\LLVM\bin`; then `PATH`. `clang.exe`, `lld-link.exe` and
-  `llvm-dlltool.exe` come from one folder. A major version other than the one
-  the compiler is tested with is refused, naming both (`Dependencies.md`).
+  `%ProgramW6432%\LLVM\bin`, then `%ProgramFiles%\LLVM\bin` (in the 32-bit
+  seed `%ProgramFiles%` names `Program Files (x86)`; `ProgramW6432` names the
+  64-bit `Program Files` in both kinds of process); then `PATH`. `clang.exe`,
+  `lld-link.exe` and `llvm-dlltool.exe` come from one folder. The version is
+  read by running `clang.exe --version` through `HostProcess` with a
+  15-second limit and taking the major number from "clang version
+  <major>."; a major version other than the one the compiler is tested with
+  is refused, naming both (`Dependencies.md`).
 
 **Tests:** a compiler copied where no root is above it; `/root`; LLVM
-missing; a fake `clang.exe` of another major version; a `Declare` of a
+missing; a fake `clang.exe` of another major version (an executable, since
+`HostProcess` starts `clang.exe` itself, not a `.cmd`), one that prints no
+version, fails or hangs; a `Declare` of a
 function in a second DLL is bound at its first call and needs no import
 library, and the program starts when that DLL is missing.
 
@@ -1307,12 +1333,15 @@ library, and the program starts when that DLL is missing.
 
 - `compiler\Compiler.UBE` lists the shared source and the UBE host only. It
   gets the standard library like any program, and with it `OperatorRules`,
-  `SoftFloat` and `Whole`, which the compiler uses too (6.9). (A file a
-  project lists that is also part of the library would be one module: files
-  are identified by their resolved path.)
+  `SoftFloat` and `WholeArithmetic`, which the compiler uses too (6.9). (A
+  file a project lists that is also part of the library would be one module:
+  files are identified by their resolved path.)
+- `std-lib\UBECore.UBE` is a `Library` project. `lang-doc/project-files.md`
+  requires at least one `Source` line, so it becomes a valid project with the
+  library's first module (S2); until then nothing reads it.
 - `bootstrap\UBE-Bootstrap.vbp` lists the same shared files (outside its
   folder, M6), the library's `OperatorRules.bas` and `SoftFloat.bas`, and the
-  VB6 host with its own `Whole.bas`. Native code,
+  VB6 host with its own `Whole.bas` (module `WholeArithmetic`). Native code,
   "optimize for fast code", every advanced optimisation off, so bounds and
   overflow checks stay on and a bug in the seed is an internal error, not
   memory corruption.
@@ -1341,7 +1370,10 @@ folder.
 | `/maxerrors <n>` | stop after n errors (default 100) |
 
 Exit codes: 0 built; 1 the program has errors; 2 the build could not run (a
-tool or file problem, with its cause); 3 internal compiler error.
+tool or file problem, with its cause, or a wrong command line); 3 internal
+compiler error. A command-line error is printed as `error: <message>`; an
+error in an option is followed by the usage text. (The `UBEnnnn` codes of
+6.20 do not cover the command line yet.)
 
 ---
 
@@ -1454,7 +1486,7 @@ where no valid VB6 program can contain it:
 
 ### 6.4 Parsing
 
-Today's parser rewrites `Select Case` into `If` chains, `With` into a hidden
+The earlier parser rewrote `Select Case` into `If` chains, `With` into a hidden
 variable and file statements into calls before types are known, which made
 VB6's `Case` conversion impossible (30 of 68 measured `Select Case` tests
 differ, C1). **Decided:** the tree says only what was written. One tree per
@@ -1557,7 +1589,7 @@ check at the store.
 
 ### 6.9 One rule table, and exact constants
 
-Today the rule "what kind does `a + b` have and how are the operands
+In the earlier compiler the rule "what kind does `a + b` have and how are the operands
 converted" lives in five places that disagree. **Decided:** one module,
 `OperatorRules` (`std-lib\src\portable\`), answers for each operator, pair of
 kinds and compare mode: the result kind, the kind both operands are converted
@@ -1578,8 +1610,8 @@ with error 6 or 11 where shared source cannot catch it. So:
 
 **`SoftFloat`** (`std-lib\src\portable\SoftFloat.bas`, shared like
 `OperatorRules`) works on IEEE `Single` and `Double` values held as bits in a
-`Whole` (the library's `Whole` in UBE builds, the VB6 host's in the seed,
-5.6), from integer mantissas and exponents, and gives the bits SSE2 gives
+`Whole` (the library's `WholeArithmetic` in UBE builds, the VB6 host's in
+the seed, 5.6), from integer mantissas and exponents, and gives the bits SSE2 gives
 (spec 4: correct rounding, round to nearest even, subnormals kept: no
 flush-to-zero, no denormals-are-zero):
 
@@ -1895,7 +1927,7 @@ identical output.
 
 ### 6.15 The lowered form (P8)
 
-Options were bound tree straight to LLVM text (today: a 650-line failure
+Options were bound tree straight to LLVM text (the earlier compiler: a 650-line failure
 dispatcher and checks spread over ten emitter modules) or a control-flow form
 where VB6's meaning becomes plain steps once. **Decided: the control-flow
 form.** Per procedure: temporaries and locals (`TypeId`, kind, needs
@@ -2017,7 +2049,7 @@ between generations, and between two build folders.
 | Hash order | nothing is emitted by walking a hash table; output in declaration order |
 | `NameId`/`TypeId` numbering | assigned in P6 in project order |
 | Addresses | never written |
-| Time | `/Brepro` (today's self-builds differ at byte 128, the COFF time stamp) |
+| Time | `/Brepro` (the earlier compiler's self-builds differed at byte 128, the COFF time stamp) |
 | Build folder and tool paths in objects | Clang in the build folder with relative names, `-ffile-compilation-dir=.` (covers the debug and the coverage compilation directory) and `-gno-codeview-command-line` (Clang's path, `-resource-dir` and the `-cc1` line otherwise go into the object): identical objects even from a copied Clang (SC-N6) |
 | Paths in the link | relative paths; `/opt:lldltojobs=all`; `/pdbaltpath:<name>.pdb`; `/pdbsourcepath:<placeholder>`; ThinLTO with these gives identical output (RB3, SC-N6) |
 | Regional settings, system code page | read once per build; used only for declaration constants and for decoding a source file that is not UTF-8; the compiler's own source uses neither |
@@ -2865,7 +2897,7 @@ passes a reference `Variant`. The address is always valid for the call.
 
 **The stack: no limit but the machine** (spec 4: "There should be no
 stack-limit"). VB6 reserves 1 MiB and gives error 28 when it runs out
-(RUNTIME-ERRORS-FILES.md 1). Today's UBE stops at 256 calls. Decided:
+(RUNTIME-ERRORS-FILES.md 1). The earlier compiler stopped at 256 calls. Decided:
 
 - **Reservation.** The main thread reserves 1 TiB of address space (`/stack`),
   each `CallNew` thread 64 GiB (`CreateThread` with
@@ -3557,11 +3589,11 @@ should reach (estimates). The benchmark runs in both thread modes.
 
 ### 10.2 The compiler's own speed
 
-**Measured today** (A.2, A.3): the self-build takes about 55 s for about
-25,000 lines; today's seed compiles today's package in 29.7 s (6.4 s before
-Clang, M2), today's UBE-built compiler in 62.1 s (21.6 s before Clang, M3);
-today's LLVM text for the compiler is 30 MB (3.7 s at level 0, 41.3 s at
-level 2 in one Clang process, L4). Part of today's time is its runtime (a list
+**Measured on the earlier compiler** (A.2, A.3; removed 2026-12-06): its self-build took 51-55 s (A.2) for about
+25,000 lines; its seed compiled its package in 29.7 s (6.4 s before
+Clang, M2), its UBE-built compiler in 62.1 s (21.6 s before Clang, M3);
+its LLVM text for the compiler was 30 MB (3.7 s at level 0, 41.3 s at
+level 2 in one Clang process, L4). Part of that time was its runtime (a list
 walk per string use, every local an atomic cell), the rest repeated work.
 
 **Estimate** for about 1 MB of source on 32 threads: P0-P5 0.05-0.2 s; P6
@@ -3595,7 +3627,7 @@ self-build gate records the times, so a rise is seen at the next run.
 
 ### 10.3 Memory
 
-Today's seed peaks at 256 MB, today's UBE compiler at 174 MB (M4). The seed is
+The earlier seed peaked at 256 MB, the earlier UBE-built compiler at 174 MB (M4). The seed is
 32-bit and large-address-aware (4 GB on 64-bit Windows, M8). The chain gate
 logs the new compiler's peak.
 
@@ -3605,11 +3637,18 @@ logs the new compiler's peak.
 
 ### 11.1 The principle
 
-- **Today's compiler keeps working until the new one builds itself.** It gets
-  only fixes; its self-build time (about 55 s) is what the root `CLAUDE.md`
-  rule watches until the switch. The new compiler is built on a Git branch
-  with the final folder names, so no temporary names or duplicate folders
-  reach `main`; the branch is merged at the first byte-identical self-build.
+- **The new compiler is built on `main`, with the final folder names, from
+  nothing that came before.** On 2026-12-06 Claude proposed to tag the last
+  commit, delete the old code from `main`, and start the new compiler from
+  the VB6 seed, instead of keeping the earlier compiler working until S6; the
+  owner answered: "Please go ahead." and later that day confirmed: "I
+  absolutely approved removing all the old code. A pile of poo can never be
+  turned into a castle." Commit 76066fc removed the earlier
+  compiler, bootstrap, runtime and library code; the Git tag
+  `old-compiler-final` keeps all of it (`git show old-compiler-final:<path>`).
+  VB6 builds the seed straight from the new source, so nothing depends on the
+  earlier compiler, and until the seed compiles (S3) there is no self-build
+  time for the root `CLAUDE.md` rule to watch.
 - **The new compiler works from its first code-generating step.** VB6 builds
   it at every step and the seed compiles test programs to 64-bit executables;
   every step ends with its gates green; from S6 the chain stays green.
@@ -3621,23 +3660,27 @@ logs the new compiler's peak.
   support yet; both must move the right way. From S6, the chain's times.
 - **Nothing is kept because it exists** (11.2).
 
-### 11.2 What is kept from today, judged on merit
+### 11.2 What was kept from the earlier repository, judged on merit
 
-| Part of today's repository | Verdict | Reason |
+"Removed" means removed by commit 76066fc on 2026-12-06; the tag
+`old-compiler-final` keeps it, and a part may be read from there when a step
+needs it, but nothing comes back because it existed.
+
+| Part of the earlier repository | Verdict | Reason |
 |---|---|---|
 | `lang-doc/language-spec.md` | kept | the language definition |
 | `compiler/vb6-measurements/` | kept, turned into probes | the evidence this design rests on |
 | other `lang-doc/` documents | kept where they agree with the spec and measured VB6; corrected where not (11.4) | spec 2 |
 | `Dependencies.md`, the root rules | kept | owner rules |
-| `run-gates.ps1`, `-Since`, one `check.ps1` per gate folder | kept | it works |
-| tests in `compiler/tests/` | each judged: one whose expectation agrees with VB6 or the spec moves to the new gates or becomes a probe; one that encodes a deviation is dropped | VB6 and the spec decide |
+| `run-gates.ps1`, `-Since`, one `check.ps1` per gate folder | removed; restored from the tag as `compiler/tests/run-gates.ps1` (running the gate folders under `compiler/tests/` and `std-lib/tests/`) when the first gates exist; test-support scripts such as the VB6 message dismisser go to `compiler/tests/support/` | it worked |
+| tests in `compiler/tests/` | removed; each may be judged from the tag: one whose expectation agrees with VB6 or the spec is rewritten as a new gate or a probe; one that encodes a deviation stays dropped | VB6 and the spec decide |
 | `std-lib/` metadata and inventories | kept as reference | what VB6's runtime offers |
-| `std-lib/` library code | each module judged; code that fits sections 3, 7 and 8 may move; code written for UTF-8 immutable strings, 8-byte cells or the tracing collector is replaced | section 7 |
-| `compiler/src/` | architecture replaced (Appendix B); single routines may be ported where they fit the new data structures and the profile; in use until S6 | sections 5, 6 |
-| `bootstrap/src/`, `runtime/bootstrap/` | retired at S6 | option B of 5.4 |
-| the `runtime/` folder (its gate folders, documents, `package-managed-support.ps1`, `managed-source-identities.ps1`, `managed-support-sources.txt`) and `std-lib/src/win-lib/runtime/*.ll` | retired at S6; gates that test library behaviour move to `std-lib/tests/`, packaging scripts are deleted | owner decision of 2026-12-05: the runtime is library code |
-| scripts that copy, generate or assemble parts (`self-host-sources.ps1`, `compiler-text.ps1`, `llvm-templates.ps1`, `build-compiler.ps1`, `std-lib/tools/build-runtime.ps1`) | retired at S6 | the vision forbids them; the design needs none |
-| `compiler/llvm/templates.*`, `windows-runtime.ll`, `kernel32.def`, `compiler/text/catalog.json`, generated modules | retired at S6 | ordinary code (5.9, 6.16) |
+| `std-lib/` library code | removed; the library is rebuilt per sections 2, 3, 7 and 8; a module from the tag may be ported where it fits them; code written for UTF-8 immutable strings, 8-byte cells or the tracing collector is not | section 7 |
+| `compiler/src/` | removed; architecture replaced (Appendix B); single routines may be ported from the tag where they fit the new data structures and the profile | sections 5, 6 |
+| `bootstrap/src/`, `runtime/bootstrap/` | removed; the new `bootstrap/` holds only what 5.5 lists | option B of 5.4 |
+| the `runtime/` folder (its gate folders, documents, `package-managed-support.ps1`, `managed-source-identities.ps1`, `managed-support-sources.txt`) and `std-lib/src/win-lib/runtime/*.ll` | removed; gates that test library behaviour are rewritten in `std-lib/tests/` as the library is built; packaging scripts do not come back | owner decision of 2026-12-05: the runtime is library code |
+| scripts that copy, generate or assemble parts (`self-host-sources.ps1`, `compiler-text.ps1`, `llvm-templates.ps1`, `build-compiler.ps1`, `std-lib/tools/build-runtime.ps1`) | removed; do not come back | the vision forbids them; the design needs none |
+| `compiler/llvm/templates.*`, `windows-runtime.ll`, `kernel32.def`, `compiler/text/catalog.json`, generated modules | removed; do not come back | ordinary code (5.9, 6.16) |
 | the tracing collector, UTF-8 strings, 8-byte cells, one-dimensional arrays, the 256-call cap | replaced | section 7 |
 | the pinned LLVM version and L1-L5 | kept | measured |
 
@@ -3646,28 +3689,53 @@ logs the new compiler's peak.
 "Seed" means the VB6 build of the new compiler. Each step names its exit
 gates.
 
-**S0. Freeze and baseline.** Today's compiler gets only fixes; its self-build
-time and gate results are recorded. Exit: baseline recorded.
+**S0. Baseline.** Done. The baseline is the last full verification of the
+earlier compiler, run by an earlier session on 2026-12-05 after the
+separation of its runtime and recorded in that compiler's roadmap
+(`git show old-compiler-final:compiler/Roadmap.md`, item "Separate the
+compiler's runtime from the seed's"); it was not run again, and S1 probes are
+not run against the earlier compiler. Procedure (the scripts are in the tag):
+`bootstrap/tools/build-from-vb6.ps1 -Verify`, which builds the seed with VB6,
+the compiler with the seed, and two self-builds, and compares the
+self-builds; then `bootstrap/tools/run-gates.ps1` over every gate. Results:
+the two self-builds identical, each about 51 s ("Compiler process elapsed
+milliseconds"); 139 gates passed and 2 failed, both known
+(`bootstrap/tests/concurrent-compilation`, "work quota boundary two
+workers"; `runtime/tests/managed-text/support-install-check.ps1` at its 26th
+compile). Source: the tag's `compiler/Roadmap.md` records the identical
+self-builds and the gate results; the 51 s is the time Claude read from that
+run's output on 2026-12-05, which was not committed. The earlier compiler was
+then removed (11.1).
+
+S1 runs alongside S2: its probes need nothing from the new compiler to be
+recorded against VB6, and they run against the seed as S2-S5 build what they
+test. S1a needs the bootstrap `.vbp` that S2 creates, so it follows the
+bootstrap part of S2.
 
 **S1. The VB6 comparison suite.** `run-probes.ps1` (time limits, "crashed",
 "timed out"), `ProbeOutput.bas`, the layout of 9.2. Every finding of
 `compiler/vb6-measurements/`, V1-V8, A.4 and A.5 becomes a probe, recorded
-native and P-code and checked in; they run against today's compiler to show
-the gap. The measurements of section 12 marked S1 and S2 are made. Exit:
+native and P-code and checked in; they run against the seed as each step
+builds the parts they test (the earlier compiler is gone, so S1 does not
+measure its gap). The measurements of section 12 marked S1 and S2 are made. Exit:
 every finding has a probe; records checked in.
 
 **S1a. VB6 on a clean machine.** On a VirtualBox machine with a clean
 Windows and VB6 SP6 without add-ins (snapshot first, restored after): build
 the bootstrap with `/make` and with File > Make; check `[VBCompiler]` is
 honoured (subsystem 3, large-address-aware) and kept when the IDE saves;
-record the keys the IDE adds; fix the checked-in `.vbp`; apply the fallback of
-5.2 if needed. Exit: "seed builds" passes on the clean machine, recorded with
+record the keys the IDE adds and whether it keeps `VersionCompanyName=""`;
+fix the checked-in `.vbp`; apply the fallback of 5.2 if needed; re-run every
+bootstrap gate there through `run-gates.ps1`, including `seed-builds
+-IdeLoad`. Exit: "seed builds" passes on the clean machine, recorded with
 the machine's description.
 
 **S2. The chain skeleton, the front end and exact constants.** The `.vbp`,
-the VB6 host (all of 5.6 but the chain), `Compiler.UBE` with a minimal UBE
-host, `OperatorRules`, `SoftFloat` (all of 6.9, including `^` and every
-conversion), shared source for P0-P7b with diagnostics and `/dump`. No code
+the VB6 host (all of 5.6; `RunWork` with the first parallel job), the chain
+module (its full run is S6), `Compiler.UBE` with a minimal UBE host, the
+library's first modules (`WholeArithmetic`, `OperatorRules`, `SoftFloat`, all
+of 6.9 including `^` and every conversion; with them `UBECore.UBE` becomes a
+valid project), shared source for P0-P7b with diagnostics and `/dump`. No code
 generation yet. Exit: seed builds; project lists agree; shared source
 profile; Whole agrees (VB6 build); floating-point folding (VB6 build);
 nesting limits; diagnostics; pass dumps; scanner and `#If`; constants (the
@@ -3710,16 +3778,13 @@ operand ownership, borrowing. Exit: object lifetime (the parts built);
 internal errors (UBE build); speed for what exists; **the count of
 unsupported constructs in the compiler's own source is zero.**
 
-**S6. The first self-build, and the switch.** `BootstrapChain.bas`. The seed
+**S6. The first self-build.** `BootstrapChain.bas`. The seed
 builds generation 1, which builds 2, which builds 3, single-threaded, each
 under `HostProcess`'s time limit. Generations 2 and 3 identical, generation 1
-identical to them (a difference is a conformance bug, fixed before the
-switch). Exit: chain; determinism; self-build time recorded as the new
-baseline. **The switch:** the branch is merged; `bootstrap\bin\UBE.exe`
-becomes the compiler the gates use; the retired parts of 11.2 are deleted
-(Git keeps their history); the documents of 11.4 are corrected; the root
-`CLAUDE.md` terms are updated by the owner in his own words (the README sentence on `Err.Raise` too, which Claude brought into line with spec 3.4 on 2026-12-06). From here the time rule
-watches the new chain.
+identical to them (a difference is a conformance bug, fixed before the step
+ends). Exit: chain; determinism; self-build time recorded as the baseline.
+From here `bootstrap\bin\UBE.exe` replaces the seed as the compiler the gates
+use, and the time rule watches the chain.
 
 **S7. Threads.** Many-thread mode: atomic counts, 16-byte `Variant` atomics,
 deferred freeing with retired elements, quiescent points, polls at every
@@ -3755,8 +3820,10 @@ slower explains it before the next step starts.
 
 ### 11.4 Documents this design contradicts
 
-Corrected together at the switch (S6), so that no normative document says
-otherwise; until then this list is where the conflicts are recorded:
+No compiler implements these documents now. Each is corrected by the step
+that builds the part it describes, before that step's exit, so that no
+normative document contradicts what is built; until then this list is where
+the conflicts are recorded:
 
 - `lang-doc/language-details.md` section 8: a `ByRef` element keeping the old
   element alive during `ReDim` (VB6: error 10, V3; 7.5).
@@ -3772,12 +3839,16 @@ otherwise; until then this list is where the conflicts are recorded:
   contradicts 6.13 (the error state, `On Error GoTo -1`).
 - `lang-doc/foreign-abi.md`: the callback rules of 8.2 and the legacy
   `Declare` rules of 8.4.
-- `lang-doc/bootstrap-profile.md`: becomes the profile of 5.7.
-- `navigation.md`, `runtime/CLAUDE.md`, `runtime/README.md` (removed with the
-  folder), `std-lib/CLAUDE.md`, `std-lib/README.md`: the new library layout of
-  8.1.
-- the root `CLAUDE.md`: the bootstrap, seed and generation terms and
-  "runtime support" wording, and the README sentence on `Err.Raise`: rewritten by the owner in his own words at the switch (S6).
+- `lang-doc/bootstrap-profile.md`: replaced by the profile of 5.7 (marked so
+  on 2026-12-06; it is rewritten as that profile with S2).
+- `navigation.md`, `std-lib/CLAUDE.md`, `std-lib/README.md`: corrected to the
+  layout of 8.1 on 2026-12-06, when the earlier code was removed
+  (`runtime/CLAUDE.md` and `runtime/README.md` went with the folder).
+- the root `CLAUDE.md`: the bootstrap, seed and generation terms, the
+  self-build time rule (it names `bootstrap/tools/build-compiler.ps1`, which
+  is removed) and "runtime support" wording, and the README sentence on
+  `Err.Raise` (which Claude brought into line with spec 3.4 on 2026-12-06):
+  rewritten by the owner in his own words.
 - `lang-doc/language-spec.md`: only through the owner's decisions.
 
 ### 11.5 Risks of the order
@@ -3800,6 +3871,7 @@ otherwise; until then this list is where the conflicts are recorded:
 | Item | How | Needed by |
 |---|---|---|
 | VB6 facts this design takes from VB6's documentation, not yet measured: `Resume` outside a handler (20), `Return` without `GoSub` (3), `FreeFile`'s ranges and error 67, "Bad record length" (59), the `Date` range (years 100 to 9999) | one probe each; the design follows the measured answer | S1 |
+| Whether a clean VB6 SP6 honours and keeps `[VBCompiler]`, and keeps `VersionCompanyName=""` when the IDE saves the project (the owner's IDE, with vbAdvance, dropped it) | build and save on the clean virtual machine | S1a |
 | How VB6 compares names with letters outside ASCII | pairs of names differing only in case, several scripts | S1 |
 | Does VB6 convert `Const` text with the building machine's regional settings? (E10) | the same project built under two locales | S1 |
 | The seed's stack use per nesting level of each walk (parser, binder, folder, lowering, emission), to set `HostLimits` | the seed on generated deep sources, until error 28 | S2 |
@@ -4005,9 +4077,9 @@ Measured 2026-12-05 with VB6 6.00.9782 and the LLVM in
 
 | # | What | Result |
 |---|---|---|
-| M1 | VB6 `/make` of today's bootstrap (14,752 lines, 14 modules) | 2.1 s |
-| M2 | Today's seed (VB6 native code) compiling today's compiler package (25,468 compiler lines plus 25 library modules) | 29.7 s in all: 6.4 s until `clang` starts, 23.3 s in `clang` |
-| M3 | Today's UBE-built compiler compiling the same package | 62.1 s in all: 21.6 s until `clang` starts, 40.5 s in `clang` |
+| M1 | VB6 `/make` of the earlier bootstrap (14,752 lines, 14 modules) | 2.1 s |
+| M2 | The earlier seed (VB6 native code) compiling the earlier compiler package (25,468 compiler lines plus 25 library modules) | 29.7 s in all: 6.4 s until `clang` starts, 23.3 s in `clang` |
+| M3 | The earlier UBE-built compiler compiling the same package | 62.1 s in all: 21.6 s until `clang` starts, 40.5 s in `clang` |
 | M4 | Peak working set while compiling that package | seed (32-bit VB6) 256 MB; UBE compiler 174 MB |
 | M5 | `#If Bootstrap Then … #Else … #End If`, with `CondComp="Bootstrap = -1"` in the `.vbp`; the `#Else` part holds `Dim Big As LongLong`, `&H7FFFFFFFFFFFFFFF&&`, `CallNew Worker(1)`, `SyncLock … End SyncLock`, `Exit Loop` | VB6 builds it; the program runs the `#If` part. VB6 does not read the part it skips. It works inside a `Type … End Type` too. |
 | M6 | A module listed in the `.vbp` as `..\shared\Shared.bas` (outside the project folder) | VB6 builds it |
@@ -4023,8 +4095,9 @@ Measured 2026-12-05 with VB6 6.00.9782 and the LLVM in
 | M16 | One procedure of 12,000 statements | VB6 builds it, but takes 37 s |
 | M17 | One module of 68,004 lines | VB6 refuses it (exit code 1); VB6's documented limit is 65,534 lines per module |
 
-Today's self-build: about 55 s (measured by earlier sessions, last on
-2026-12-04).
+The earlier compiler's self-build: 52 to 55 s on 2026-12-04, and about 51 s
+on 2026-12-05 after its runtime was separated (the S0 baseline, 11.3), both
+measured by earlier sessions.
 
 ### A.3 LLVM (L1-L5)
 
@@ -4035,7 +4108,7 @@ With Clang and lld-link 23.1.3 from `C:\Program Files\LLVM\bin`.
 | L1 | `pair.ll`: a function returning `{ i32, i1 }` and one returning `{ double, i1 }`, at `-O1`, disassembled | `{ i32, i1 }` in `EAX`/`DL`, `{ double, i1 }` in `XMM0`/`AL`; the caller tests `DL` and branches |
 | L2 | The same program linked with `/nodefaultlib` and no `_fltused` | link fails: "undefined symbol: _fltused" |
 | L3 | The same object linked in two folders with `lld-link /nodefaultlib /debug /Brepro /pdbaltpath:%_PDB% /pdbsourcepath:...` | identical `.exe` and `.pdb` (SHA-256 equal); without `/pdbsourcepath` the `.pdb`s differ |
-| L4 | Clang on today's compiler's own LLVM text (30 MB, 685,408 lines, 1,458 functions), one process | 3.7 s at `-O0`, 41.3 s at `-O2` |
+| L4 | Clang on the earlier compiler's own LLVM text (30 MB, 685,408 lines, 1,458 functions), one process | 3.7 s at `-O0`, 41.3 s at `-O2` |
 | L5 | The probe compiled with `-flto=thin`, linked with `/opt:lldlto=2 /opt:lldltojobs=4` | runs; exit code 42 as expected |
 
 Tools present in `C:\Program Files\LLVM\bin`: `clang.exe`, `lld-link.exe`,
@@ -4088,7 +4161,7 @@ will not last (`scratchpad\nc\`, `%TEMP%\ube-review-faith\p1` to `p3`,
 | RB5 | Saving the project from the VB6 IDE | about 20 keys added, including `VersionCompanyName=` with the registered user name; measured with the vbAdvance add-in installed, so a clean VB6 is untested |
 | RB6 | A `Public` class method with a parameter or result of a `Type` from a `.bas`; `ByVal` on a record parameter | refused ("Only public user defined types defined in public object modules …"); `Friend` works; `ByVal` record refused |
 | RB7 | Text built with `&` in a loop in VB6 | 264 KB 157 ms; 528 KB 1,281 ms; 792 KB 3,172 ms; 1.06 MB 5,625 ms; a buffer with `Mid$ =` and doubling: 11 MB in 31 ms |
-| RB9 | Unique public names in a VB6 project | 31,500 build; 32,500 and more fail with exit code 1 and an empty `/out` log; today's compiler has 3,099 in 25,468 lines |
+| RB9 | Unique public names in a VB6 project | 31,500 build; 32,500 and more fail with exit code 1 and an empty `/out` log; the earlier compiler had 3,099 in 25,468 lines |
 | RB10 | `CDec` and `CStr` under Danish settings | `CDec("1.000")` = 1000; `CDec("1,5")` prints `1,5` |
 | RB-Whole | The `Whole` design on `Decimal` (kept) | edges correct: max+1 and min\\-1 refused; max\\3 = 3074457345618258602; min\\7 = -1317624576693539401; (max-1)\\max = 0; min And -1 = min; -1 shl 63 = min. Speed: add 78 ns, multiply 78 ns, divide 204 ns, `And` 609 ns, text 2.8 µs, record copy 47 ns |
 | RB-Tools | Tools present | `clang`, `lld-link`, `llvm-dlltool`, `llvm-pdbutil`, `lldb`; no Windows SDK; freestanding C compiles without headers |
@@ -4113,12 +4186,12 @@ becomes a probe in S1.
 
 ---
 
-## Appendix B: What the existing compiler taught
+## Appendix B: What the earlier compiler taught
 
-From a read-only survey of `compiler/src/` (46 modules, 25,468 lines). Not a
+From a read-only survey of the earlier `compiler/src/` (46 modules, 25,468 lines; tag `old-compiler-final`). Not a
 judgement of single routines; that is the review of 11.2.
 
-| Today | Problem | In this design |
+| The earlier compiler | Problem | In this design |
 |---|---|---|
 | The parser rewrites `Select Case`, `With`, file statements before types are known | VB6's `Case` conversion impossible; positions lost | no rewriting; typed `Select` in the bound tree (6.4, 6.11) |
 | Declarations bound three times per build | wasted time | each pass once (6.2) |

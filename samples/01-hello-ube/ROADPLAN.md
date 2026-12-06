@@ -23,8 +23,10 @@ one clearly explained arithmetic result, and exits successfully without input.
 
 ## Capability gates
 
-- [x] The supported compiler accepts the project manifest, native module header,
-  `Sub Main`, strings, `Long` arithmetic, and console output.
+- [ ] The supported compiler accepts the project manifest, native module header,
+  `Sub Main`, strings, `Long` arithmetic, and console output. (The earlier
+  compiler did; it was removed on 2026-12-06 and the compiler is being rebuilt,
+  `../../project-docs/Target-Design.md` section 11.)
 - [x] Use the documented language-level `Print` statement for console output;
   do not wait for a future `UBECore` console API or call compiler-private
   runtime symbols.
@@ -52,16 +54,21 @@ one clearly explained arithmetic result, and exits successfully without input.
 
 - [x] Write a short README explaining every demonstrated construct and the
   exact IDE and command-line run steps.
-- [x] Add a deterministic smoke test that builds, runs, checks the complete
-  normalized output, checks exit code zero, and enforces a timeout.
-- [x] Test execution from a path containing spaces and non-ASCII characters.
+- [ ] Add a deterministic smoke test that builds, runs, checks the complete
+  normalized output, checks exit code zero, and enforces a timeout. (`tests/smoke.ps1` is written, with a time limit per
+  process; the earlier compiler passed an earlier version of it; not yet run
+  with the rebuilt compiler.)
+- [ ] Test execution from a path containing spaces and non-ASCII characters
+  (the smoke test builds into such a folder; verified only with the earlier
+  compiler).
 - [x] Review all comments against `../../COMMENTS.md`.
 
 ## Acceptance criteria
 
-- [x] A new user can open, build, and run the project without editing it.
-- [x] Output is stable across supported targets apart from documented newline
-  conventions.
+- [ ] A new user can open, build, and run the project without editing it
+  (waits for the rebuilt compiler).
+- [ ] Output is stable across supported targets apart from documented newline
+  conventions (verified only with the earlier compiler).
 - [ ] Build or launch failure produces an actionable diagnostic, never a crash.
 - [x] The sample uses no third-party package or undocumented runtime entry point.
 

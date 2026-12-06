@@ -4,6 +4,9 @@
 /docs/assets/tools/
 /docs/.work/
 *.exe
+*.vbw
+/bootstrap/bin/*
+!/bootstrap/bin/README.md
 /Agent-ideas.md
 /Owner-ideas.md
 /Release-Requirements.md

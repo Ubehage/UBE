@@ -5,12 +5,13 @@ below is open. The list follows [DESIGN.md](DESIGN.md).
 
 ## Dependencies and order
 
-The compiler has a guarded Windows fixture for starting a program from a host
-session: [compiler/IDE-CONTEXT.md](../compiler/IDE-CONTEXT.md). It is not the
-IDE, not a source-level debugger and not an editor service. What the IDE still
-needs from the compiler is tracked in
-[compiler/Roadmap.md](../compiler/Roadmap.md): source-level debug information
-and documented compiler services. Before an IDE feature is presented as
+The compiler is being rebuilt to `../project-docs/Target-Design.md`; the
+earlier compiler, with its host-session fixture (`compiler/IDE-CONTEXT.md`),
+was removed in commit 76066fc on 2026-12-06 and is kept under the Git tag
+`old-compiler-final`. What the IDE needs from the compiler (debug information,
+the shared front end, the `.ubd` file, the debugger) is planned in
+Target-Design.md 6.18, 6.21 and step S10, and tracked in
+[compiler/Roadmap.md](../compiler/Roadmap.md). Before an IDE feature is presented as
 supported, check it against what the compiler can do at that time.
 
 Keep this order:
@@ -130,5 +131,4 @@ The next task must:
 3. define concrete assertions before the item is marked complete.
 
 Record the exact commands, results, negative controls and limits here as the
-work goes on. The records of the compiler's host-session fixture stay in
-`compiler/IDE-CONTEXT.md`.
+work goes on.

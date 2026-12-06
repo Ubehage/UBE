@@ -1,8 +1,10 @@
 # VB6 measurements: control flow, source text and names
 
+> **The earlier compiler is removed.** "UBE today" and "what UBE does today" below describe the earlier compiler, removed in commit 76066fc on 2026-12-06; its paths (`compiler/src/`, `compiler/tests/`, `compiler/RECORDS.md`, `bootstrap/`, `runtime/`, `std-lib/src/`) name files in the Git tag `old-compiler-final`. The VB6 results stand; they become probes of the VB6 comparison suite (`../../project-docs/Target-Design.md` 9.2, step S1).
+
 This file records what real VB6 does for findings C1, C2 and S1 to S16 of the
 invented-behaviour hunt of 2026-12-05. It says what UBE does today and what UBE
-must do. The compiler fixes for these findings are built and tested against it.
+must do. The new compiler is to be built and tested against it.
 
 ## How it was measured
 

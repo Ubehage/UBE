@@ -17,9 +17,10 @@ the call itself, never by what `Err` holds.
 
 ## Not built yet
 
-The compiler does not yet have `WasError` or `Resume`, and an `On Error`
-statement does not yet clear `Err`. Everything else in this document is built
-and tested, unless a section says otherwise.
+Nothing in this document is built. The earlier compiler, its runtime and its
+tests were removed on 2026-12-06 (Git tag `old-compiler-final`); the new
+compiler builds these rules in step S3 of
+`../project-docs/Target-Design.md` section 11.3 (design: section 6.13).
 
 ## Error handlers belong to one call of a procedure
 
@@ -52,8 +53,7 @@ instead of counting the condition as False or skipping the block.
 - Otherwise the procedure is left at once. The failure belongs to the caller:
   the caller's statement fails, and the caller's handler runs if it has one.
 
-The `Error` statement behaves the same. Not built yet: the compiler today
-always leaves the procedure, also when it has a handler switched on.
+The `Error` statement behaves the same.
 
 When the procedure is left, a value given to the function name before
 `Err.Raise` is not returned.
@@ -80,8 +80,8 @@ When a statement fails while a handler is already running:
 handler is not active. This is how a handler passes an error on after
 cleaning up.
 
-Not built yet: when `Resume` exists, a failure inside the handler must not
-change the place where `Resume` continues.
+A failure inside the handler must not change the place where `Resume`
+continues.
 
 ## Clean up before `Err.Raise`
 
@@ -111,8 +111,8 @@ other statement the program is built, and the operation fails when it runs,
 with VB6's error number, under the rules of `language-spec.md` section 3.4.
 VB6's behaviour is measured in `../compiler/vb6-measurements/EXPRESSIONS.md`.
 
-Not built yet: the compiler today also refuses such statements at build time
-(0/11/10, 0/11/25; `compiler/Roadmap.md`).
+The earlier compiler also refused such statements at build time (0/11/10,
+0/11/25).
 
 ## Out of stack space
 
@@ -121,10 +121,11 @@ call would not fit on the stack, it is not made: it fails with error 28 ("Out
 of stack space"), the called procedure does not run, and the caller's statement
 follows the ordinary rules. The program goes on. The same holds for `GoSub`.
 
-Not built yet: the compiler today allows at most 256 active calls per thread
-and 126 `GoSub` levels, and gives error 28 beyond that, whatever the stack
-holds. The plan to detect the real end of the stack is in
-`../compiler/vb6-measurements/RUNTIME-ERRORS-FILES.md`.
+The earlier compiler allowed at most 256 active calls per thread and 126
+`GoSub` levels, and gave error 28 beyond that, whatever the stack held. VB6's
+behaviour is measured in
+`../compiler/vb6-measurements/RUNTIME-ERRORS-FILES.md`; the design is in
+`../project-docs/Target-Design.md` section 7.9.
 
 ## When the program cannot continue safely
 
@@ -139,8 +140,6 @@ report an error cannot be obtained. The rule for this case:
 - The program ends in a controlled way. It writes a short diagnostic if it
   can, shows no window, and does only the clean-up that is safe.
 
-Not built yet: no code for this case was found in the runtime source, and no
-test checks it.
 
 ## Threads
 
@@ -155,6 +154,4 @@ operation that can fail gives back a hidden mark that says whether it worked.
 The generated code tests the mark and branches. The mark is not a value a
 program can see (section 3.4).
 
-The tests are `compiler/tests/if-errors`, `compiler/tests/loop-control` and
-`compiler/tests/object-monitors`. The source cases in
-`bootstrap/tests/failure-flow` are run by `bootstrap/tests/native-compilation`.
+The design is in `../project-docs/Target-Design.md` section 6.13.

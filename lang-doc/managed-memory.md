@@ -5,10 +5,7 @@ strings, arrays and objects are freed automatically, an object's
 `Class_Terminate` runs as soon as nothing refers to the object, and objects
 that only refer to each other are cleaned up too.
 
-This document holds the rules the runtime follows to do that. How the runtime
-is built is described in `../runtime/managed-memory.md`. The tests are
-`runtime/tests/managed-text`, `runtime/tests/object-monitors` and
-`compiler/tests/class-members`.
+This document holds the rules the runtime follows to do that.
 
 Words used here:
 
@@ -20,12 +17,12 @@ Words used here:
 
 ## Not built yet
 
-- **Freeing an object as soon as nothing refers to it.** Today an object that
-  nothing refers to is freed the next time the collector runs.
-- **`Class_Terminate`.** The compiler refuses a class that has it.
-
-Both are one item in `../compiler/Roadmap.md` ("VB6 object lifetime"). The
-rest of this document is built, unless a line says otherwise.
+Nothing in this document is built. The earlier compiler and its runtime,
+which built most of it (the description was `runtime/managed-memory.md`),
+were removed on 2026-12-06 and are kept under the Git tag
+`old-compiler-final`. The new design of memory and object lifetime is
+`../project-docs/Target-Design.md` section 7; the steps that build it are in
+`../compiler/Roadmap.md`.
 
 ## Managed values
 
@@ -47,8 +44,7 @@ managed values held in a `Variant`.
 ## Roots
 
 - Global variables and module variables.
-- `Static` variables of procedures in standard modules. Not built yet: the
-  compiler does not have `Static`.
+- `Static` variables of procedures in standard modules.
 - On every thread: the local variables, parameters, function results and
   temporary values that are in use and hold managed values.
 - The arguments kept for a thread started with `CallNew`.
@@ -123,5 +119,4 @@ safely".
 
 The runtime's own procedures whose names begin with `Try` return a `Boolean`
 that says whether they worked. That `Boolean` is an ordinary value. It does
-not make the calling statement fail. They are listed in
-`../runtime/managed-memory.md`.
+not make the calling statement fail.

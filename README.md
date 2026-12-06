@@ -32,17 +32,22 @@ The long-term goal is a complete native development system:
 
 **Where UBE is today**
 
-The compiler runs on 64-bit Windows, is written in UBE itself, and can build
-itself. It handles the core of the language: procedures, numbers, text, arrays,
-custom types and simple classes. Much of the language, most of the standard
-library, the debugger and the IDE are not built yet.
+UBE is being rebuilt from scratch to a new, checked
+[design](project-docs/Target-Design.md): a small compiler core, with `String`,
+`Variant`, arrays, objects and the runtime support written in UBE as library
+code. The compiler's own source is valid VB6, so VB6 builds the first
+compiler directly. Nothing compiles yet. The earlier compiler is kept under
+the Git tag `old-compiler-final`.
 
 **What is happening now**
-Extensive rewrite of existing code.
 
-See the [language definition](lang-doc/language-spec.md), the
-[build instructions](compiler/README.md) and the
-[development plan](project-docs/Development-Plan.md) for details.
+The VB6 bootstrap is written: the project that VB6 turns into the first
+compiler, with the host modules that connect it to Windows and its own tests.
+It is being reviewed and its tests run once more on a clean VB6 machine.
+Next come the VB6 comparison tests and the compiler's front end.
+
+See the [language definition](lang-doc/language-spec.md) and the
+[roadmap](compiler/Roadmap.md) for details.
 
 
 ## Frequently Asked Questions
@@ -61,7 +66,7 @@ See the [language definition](lang-doc/language-spec.md), the
   - **A minimal compiler core.**<br>
     UBE's compiler is designed to understand only the essential building blocks of the language. Much of the higher-level functionality is implemented in a separate standard library.<br>
   - **Extensible native types.**<br>
-    UBE aims to allow developers to define their own native data types, including their memory representation and how values are initialized, accessed and destroyed.<br>
+    UBE aims to allow developers to define their own native data types, including their memory representation and how values are accessed and destroyed.<br>
   - **Modern compilation.**<br>
     UBE uses LLVM as its backend, allowing the compiler to target different architectures without requiring a separate code generator for each platform.<br>
   - **Strict declarations, friendly conversions.**<br>
@@ -106,21 +111,22 @@ ownership and design authority remain with Ube.
 
 ## Development builds
 
-The compiler is not yet available as a packaged release. To build it yourself
-you need VB6 and LLVM/Clang: VB6 builds a small starter compiler, which builds
-the real compiler, which can then rebuild itself. See the
-[bootstrap documentation](bootstrap/README.md) for the first step and the
-[compiler build instructions](compiler/README.md) for the rest.
+The compiler is not yet available as a packaged release. Building it needs
+only VB6 and LLVM/Clang, and no scripts: open `bootstrap\UBE-Bootstrap.vbp` in
+VB6 and make it. That gives the *seed*, the compiler's own source built by
+VB6. Run once, the seed builds the compiler, which then builds itself twice
+and checks that both results are identical. The compiler itself is not
+written yet, so today the seed only checks its command line and reports what
+is missing. See the [bootstrap documentation](bootstrap/README.md).
 
 ## Repository guide
 
 - [docs/](docs/index.html) — the UBE language manual, readable offline
 - [lang-doc/](lang-doc/README.md) — the language specification and grammar
-- [project-docs/](project-docs/README.md) — architecture and development roadmap
-- [compiler/](compiler/README.md) — the UBE compiler, written in UBE
-- [std-lib/](std-lib/README.md) — UBECore, the standard library
-- [bootstrap/](bootstrap/README.md) — the VB6 starter compiler that builds the first UBE compiler
-- [runtime/](runtime/README.md) — support code that every compiled UBE program includes
+- [project-docs/](project-docs/README.md) — the design, architecture and development roadmap
+- [compiler/](compiler/README.md) — the UBE compiler, written in UBE, and its tests
+- [std-lib/](std-lib/README.md) — UBECore, the standard library, including the runtime support every program uses
+- [bootstrap/](bootstrap/README.md) — the VB6 project and host modules with which VB6 builds the first compiler
 - [samples/](samples/README.md) — plans for the sample programs
 - [Workplan.md](Workplan.md) — the current work checkpoint
 

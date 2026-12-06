@@ -1,25 +1,31 @@
 # UBE development plan
 
 This file holds the rules for how the compiler is built. The phases of the
-project and their exit criteria are in [Roadmap.md](Roadmap.md). The decisions
-about architecture are in [Architecture-Decisions.md](Architecture-Decisions.md).
+project and their exit criteria are in [Roadmap.md](Roadmap.md). The design
+being built, and the order of the steps, is [Target-Design.md](Target-Design.md).
+The decisions about architecture are in
+[Architecture-Decisions.md](Architecture-Decisions.md); where they disagree
+with Target-Design.md, Target-Design.md applies.
 
 ## What is being built
 
 - The final compiler is written in UBE. It produces native 64-bit code through
   LLVM.
-- VB6 is used only for the bootstrap, the program in `../bootstrap/` that
-  builds the first compiler.
-- The compiler owns syntax, types, control flow, verification and the
-  translation to LLVM. Ordinary algorithms belong in UBECore, the standard
-  library in `../std-lib/`.
+- VB6 is used only for the bootstrap: `../bootstrap/UBE-Bootstrap.vbp` and its
+  host modules, with which VB6 builds the real compiler's own source into the
+  seed (Target-Design.md 5.4-5.6).
+- The compiler is a minimal core. Everything else, the runtime support
+  included, is UBECore, the standard library in `../std-lib/`
+  (Target-Design.md sections 2, 3, 7 and 8).
 - Windows is the first target that is tested.
 - This plan adds no dependency, no further compiler generation, no GUI
   framework and no second set of language rules.
 
-An earlier implementation was removed in the restart of 2026-11-10. Its test
-results count for nothing here. Source may be taken back from the git history
-only for a stated reason and after review, never wholesale.
+Earlier implementations were removed in the restart of 2026-11-10 and in
+commit 76066fc of 2026-12-06 (kept under the Git tag `old-compiler-final`).
+Their test results count for nothing here. Source may be taken back from the
+git history only for a stated reason and after review, never wholesale
+(Target-Design.md 11.2).
 
 ## Rules for the compiler
 
@@ -70,10 +76,10 @@ on the IDE. The VB6 bootstrap may stay sequential.
 - Being safe on several threads and being usefully parallel are two separate
   things to prove.
 
-The gate is in `../compiler/ACCEPTANCE.md`, section "Final compiler
-concurrency gate". The tests of the sequential bootstrap do not prove it. The
-gate for one and two workers on Windows x64 has passed; the commands, the
-results and the limits are in `../compiler/CONCURRENCY.md`.
+Threads come after the first self-build: until step S7 of Target-Design.md
+11.3 the compiler runs its work on one thread through `HostWork`
+(Target-Design.md 5.6, 6.19). S7's exit gates prove this requirement; the
+tests of the sequential bootstrap do not.
 
 This requirement is about the compiler. The threading rules for programs
 written in UBE are in `../lang-doc/language-spec.md` section 3.2.

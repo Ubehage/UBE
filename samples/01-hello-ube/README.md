@@ -26,28 +26,27 @@ zero when `Main` finishes.
 
 ## Build and run
 
-First run the repository bootstrap build so the pinned compiler toolchain and
-runtime objects have been verified:
+**Not built yet:** the UBE compiler is being rebuilt
+(`../../project-docs/Target-Design.md`, section 11), so there is no compiler
+to build this sample with today.
+
+Once the bootstrap has made `bootstrap/bin/UBE.exe` (see the bootstrap's
+README), build the program with:
 
 ```powershell
-& ../../bootstrap/build.ps1
+& ../../bootstrap/bin/UBE.exe HelloUBE.UBE /out HelloUBE.exe
 ```
 
-Then run the sample smoke test from this directory:
+or run the sample smoke test from this directory:
 
 ```powershell
 & ./tests/smoke.ps1
 ```
 
-**Outdated:** `tests/smoke.ps1` still defaults to a compiler executable from an
-earlier attempt that no longer exists, so it cannot run without an explicit
-compiler path. It has not been updated for the current compiler.
-
-The smoke test uses a UBE compiler executable and LLVM/Clang
-23, builds into a unique temporary directory, runs the resulting program,
-checks its complete output and exit code, and removes its temporary files. Its
-parameters may be used to select other compatible compiler, Clang, and runtime
-object paths.
+The smoke test uses `bootstrap/bin/UBE.exe` (or the compiler given with
+`-CompilerPath`), builds into a unique temporary directory, runs the resulting
+program, checks its complete output and exit code, and removes its temporary
+files.
 
 When the UBE IDE sample browser is available, open `HelloUBE.UBE` and use the
 normal Build and Run commands. The `.UBE` file is the project manifest;

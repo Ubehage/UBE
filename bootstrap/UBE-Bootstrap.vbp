@@ -1,0 +1,48 @@
+Type=Exe
+Module=HostEntry; host\HostEntry.bas
+Module=HostConsole; host\HostConsole.bas
+Module=HostFiles; host\HostFiles.bas
+Module=HostProcess; host\HostProcess.bas
+Module=HostText; host\HostText.bas
+Module=HostWork; host\HostWork.bas
+Module=WholeArithmetic; host\Whole.bas
+Module=HostLimits; host\HostLimits.bas
+Module=HostClock; host\HostClock.bas
+Module=BootstrapChain; host\BootstrapChain.bas
+Module=CompilerCommand; ..\compiler\src\CompilerCommand.bas
+Startup="Sub Main"
+HelpFile=""
+Title="UBE-Bootstrap"
+ExeName32="UBE-Bootstrap.exe"
+Path32="bin"
+Command32=""
+Name="UBEBootstrap"
+HelpContextID="0"
+CompatibleMode="0"
+MajorVer=1
+MinorVer=0
+RevisionVer=0
+AutoIncrementVer=0
+ServerSupportFiles=0
+VersionCompanyName=""
+CompilationType=0
+OptimizationType=0
+FavorPentiumPro(tm)=0
+CodeViewDebugInfo=0
+NoAliasing=0
+BoundsCheck=0
+OverflowCheck=0
+FlPointCheck=0
+FDIVCheck=0
+UnroundedFP=0
+StartMode=0
+Unattended=0
+Retained=0
+ThreadPerObject=0
+MaxNumberOfThreads=1
+
+[VBCompiler]
+LinkSwitches=/SUBSYSTEM:CONSOLE /LARGEADDRESSAWARE
+
+[MS Transaction Server]
+AutoRefresh=1

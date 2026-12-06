@@ -3,33 +3,37 @@
 [`language-spec.md`](language-spec.md) section 4 names the files of a UBE
 project: `.UBE` (project), `.UBG` (group) and `.UBR` (binary resources).
 Source files keep their VB6 extensions and their VB6 heads. This document
-holds the details. Everything here is what the compiler does today, unless a
-section says "Not built yet".
+holds the details.
 
-The project loader is `compiler/src/ProjectManifest.bas` (reading the project
-file) and `compiler/src/ProjectLoader.bas` (opening the source files). The
-gates are `bootstrap/tests/project-manifest`,
-`bootstrap/tests/project-loading-ube` and, for the VB6 bootstrap,
-`bootstrap/tests/project-loading`.
+Nothing here is built. The details below are what the earlier compiler's
+project loader did; that compiler and its tests were removed on 2026-12-06
+(Git tag `old-compiler-final`). They are the starting point for the new
+compiler, whose project files and library search are designed in
+`../project-docs/Target-Design.md` sections 5.9, 5.10, 5.11 and 6.16; where
+the design differs, the design wins, and this document says so. A rule marked
+"earlier loader" was only that loader's behaviour; the new compiler decides it
+afresh, within the design and the rule that programs have no artificial
+limits.
 
 ## The files
 
-| Extension | Holds | State |
+| Extension | Holds | Earlier compiler |
 |---|---|---|
 | `.bas` | A standard module | Built |
-| `.cls` | A class | Built in the compiler. The VB6 bootstrap reads only `.bas`. |
-| `.frm`, `.ctl` | A form, a user control | Not built yet. A `Source` line with such a file is refused. |
+| `.cls` | A class | Built |
+| `.frm`, `.ctl` | A form, a user control | Not built. A `Source` line with such a file was refused. |
 | `.UBE` | One project | Built |
-| `.UBG` | A group of projects | Not built yet |
-| `.UBR` | Binary resources | Not built yet |
+| `.UBG` | A group of projects | Not built |
+| `.UBR` | Binary resources | Not built |
 
 Upper and lower case do not matter in an extension.
 
-The compiler is given a `.UBE` file. A path that does not end in `.UBE` is
-refused. The path has at most 4,096 bytes.
+The compiler is given a `.UBE` file (`UBE.exe <project.UBE> [options]`,
+Target-Design 5.11). Earlier loader: a path that did not end in `.UBE` was
+refused, and so was a path over 4,096 bytes.
 
-How a source file starts is recorded in
-`compiler/tests/source-headers/README.md`. A `.cls` file must start as a
+How a source file starts was recorded in
+`compiler/tests/source-headers/README.md` (Git tag `old-compiler-final`). A `.cls` file must start as a
 class and a `.bas` file must not (8/2/43).
 
 ## The project file (`.UBE`)
@@ -53,11 +57,11 @@ DebugInformation = "Full"
 - Every other line is `Key = "value"`. Spaces and tabs may stand before the
   key, around the `=` and after the value. Nothing else may follow the value.
 - The value stands in double quotes. A quote inside a value is written twice.
-  No value that is accepted today can hold a quote.
+  No value the earlier loader accepted could hold a quote.
 - An empty line is ignored. So is a line whose first character, after spaces
   and tabs, is `'`.
 - Upper and lower case do not matter in `UBE-Project`, in a key, or in the
-  words `Exe`, `Library`, `Main`, `Size`, `None`, `Line` and `Full`.
+  words `Exe`, `Library`, `Main`, `s`, `None`, `Line` and `Full`.
 - `Source` may be given many times. The order of the `Source` lines is kept.
   Every other key may be given once.
 
@@ -69,7 +73,7 @@ DebugInformation = "Full"
 | `Kind` | Always | `Exe` for a program, `Library` for a library. |
 | `Startup` | For `Exe` | `Main`. No other value is accepted. A `Library` must not have this key. |
 | `Source` | At least one | The path of a source file. See below. |
-| `Optimization` | No | `0`, `1`, `2`, `3` or `Size`. Left out, it is `2`. |
+| `Optimization` | No | `0`, `2` or `s`, as VB6's No Optimization, Optimize for Fast Code and Optimize for Small Code (Target-Design 6.16). Left out, it is `2`. (Earlier loader: `0`, `1`, `2`, `3` or `Size`.) |
 | `DebugInformation` | No | `None`, `Line` or `Full`. Left out, it is `Full`. |
 
 `Optimization` and `DebugInformation` never change what the program does.
@@ -78,31 +82,32 @@ DebugInformation = "Full"
 (`language-spec.md` section 3.9). The rules for `Main` are in
 [`language-details.md`](language-details.md), section 5.
 
-The keys `Resource`, `Reference`, `LibraryReference` and `StartupForm` are
-known to the loader and refused as not supported. See "Not built yet" below.
+The keys `Resource`, `Reference`, `LibraryReference` and `StartupForm` were
+known to the earlier loader and refused as not supported. See "Not built yet"
+below.
 
 ### Source paths
 
-- A path is relative to the folder of the project file. It does not start
-  with `/` or `\`.
+- A relative path is relative to the folder of the project file
+  (Target-Design 5.10). Whether an absolute path is accepted is not decided;
+  the earlier loader refused a path starting with `/` or `\`.
 - `/` and `\` both separate folders.
-- A path does not hold a control character or one of `"` `*` `:` `<` `>` `?`
-  `|`. It has at most 32,767 UTF-16 units.
-- The file name ends in `.bas` or `.cls`.
-- The file must lie inside the folder of the project file. This is checked on
-  the path as written and again on the real path of the opened file, so a
-  link to a folder outside is refused too. The real path has at most 4,096
-  bytes.
+- Earlier loader: a path could not hold a control character or one of `"`
+  `*` `:` `<` `>` `?` `|`, and had at most 32,767 UTF-16 units.
+- The file name ends in `.bas` or `.cls` (`.frm` and `.ctl` come with forms,
+  step S10).
+- The file may lie in any folder, including outside the folder of the project
+  file (`..\Shared\Common.bas`; `language-spec.md` section 4). A file is
+  identified by its full resolved path; messages show the path as written;
+  debug records hold the path relative to the project folder
+  (`../project-docs/Target-Design.md` section 5.10). The earlier loader
+  refused a file outside the project's folder.
 - The same file may not be listed twice, also not under two spellings.
-
-`compiler/Compiler.UBE` lists sources under `../std-lib/`, which is outside
-its folder. The compiler therefore cannot load that file directly. The build
-script copies the sources into one folder first (`compiler/README.md`).
 
 ### What is refused
 
-The project file reader reports one of these codes, with the line and the
-column:
+The earlier project file reader reported one of these codes, with the line
+and the column:
 
 | Code | Meaning |
 |---|---|
@@ -119,10 +124,10 @@ column:
 | 11 | A source path is not written as the rules above require |
 | 12 | Storage could not be had, or another run-time error was caught |
 
-The loader then reports where it failed (opening, reading, the folder check,
-a file listed twice, the source itself). Those numbers are listed in
-`bootstrap/tests/project-loading-ube/README.md`. A wrong project never makes
-the compiler crash.
+The loader then reported where it failed (opening, reading, the folder check,
+a file listed twice, the source itself); those numbers are in
+`bootstrap/tests/project-loading-ube/README.md` in the Git tag
+`old-compiler-final`. A wrong project never makes the compiler crash.
 
 ## Programs and libraries
 
@@ -137,25 +142,30 @@ the compiler crash.
 A project does not list the files of the standard library. The compiler adds
 the standard library to every build:
 
-- It reads `library/UBECore.UBE` in the folder of the compiler, or the project
-  file named after `--stdlib` on the command line.
+- It reads `std-lib\UBECore.UBE` under the *UBE root*: the nearest folder,
+  from the running compiler's folder up at most three levels, that contains
+  that file; if none is found there, the search also tries the current folder
+  and its parents, and the message names every folder tried; `/root <folder>`
+  on the command line overrides it (`../project-docs/Target-Design.md`
+  section 5.9). The library's sources are
+  in `std-lib\src\portable\` and the operating-system library
+  `std-lib\src\win-lib\`. (The earlier compiler read `library/UBECore.UBE`
+  beside itself, or the file named after `--stdlib`.)
 - That project must be a `Library` with the name `UBECore`.
 - Its source is compiled into the program. There is no separate library file
   and no run-time DLL (`language-spec.md` section 4). The owner's words on this
   are entry A8 of `../project-docs/spec-audit/decision-register.md`.
 - The names of library procedures are not reserved words.
 
-Built in `CompilationRequest.TryCompileWithLibrary`,
-`ProjectLoader.TryAppendStandardLibrary` and `CompilerAssets.TrySupportPath`.
-Tested by `compiler/tests/standard-library/check.ps1`.
+Not built yet.
 
 ## Not built yet
 
 | Subject | State |
 |---|---|
-| `StartupForm` | Refused. `language-spec.md` section 3.9: a UBE project cannot name a form as its start. For an older project that starts in a form, the IDE adds the `Main` that shows the form. |
-| `Reference`: a project that uses another library project | Refused. Standard-library code "and other linked source libraries" are part of the program (decision register, A8). The rest is not designed with the owner. |
-| `Resource` and `.UBR` files | Refused. Nothing reads a `.UBR` file. |
+| `StartupForm` | Refused by the earlier loader. `language-spec.md` section 3.9: a UBE project cannot name a form as its start. For an older project that starts in a form, the IDE adds the `Main` that shows the form. |
+| `Reference`: a project that uses another library project | Refused by the earlier loader. Standard-library code "and other linked source libraries" are part of the program (decision register, A8). The rest is not designed with the owner. |
+| `Resource` and `.UBR` files | Refused by the earlier loader. Nothing reads a `.UBR` file. |
 | `.UBG` files | Nothing reads them. |
 | Reading VB6 project files (`.vbp`, `.vbg`) and VB6 binary files (`.frx`, `.ctx`) | Not built. |
 

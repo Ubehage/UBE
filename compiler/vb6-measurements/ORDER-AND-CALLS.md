@@ -1,5 +1,7 @@
 # VB6 measurements: order of evaluation, calls on objects, parameter passing
 
+> **The earlier compiler is removed.** "UBE today" and "what UBE does today" below describe the earlier compiler, removed in commit 76066fc on 2026-12-06; its paths (`compiler/src/`, `compiler/tests/`, `compiler/RECORDS.md`, `bootstrap/`, `runtime/`, `std-lib/src/`) name files in the Git tag `old-compiler-final`. The VB6 results stand; they become probes of the VB6 comparison suite (`../../project-docs/Target-Design.md` 9.2, step S1).
+
 Measured on 2026-12-05 with the local VB6 (`VB6.EXE /make`). Every order
 question was built as P-code and as native code. The native code was built
 several ways, with the `.vbp` keys below:

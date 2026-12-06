@@ -1,5 +1,7 @@
 # VB6 measurements: run-time errors, the stack, and numbered files
 
+> **The earlier compiler is removed.** "UBE today" and "what UBE does today" below describe the earlier compiler, removed in commit 76066fc on 2026-12-06; its paths (`compiler/src/`, `compiler/tests/`, `compiler/RECORDS.md`, `bootstrap/`, `runtime/`, `std-lib/src/`) name files in the Git tag `old-compiler-final`. The VB6 results stand; they become probes of the VB6 comparison suite (`../../project-docs/Target-Design.md` 9.2, step S1).
+
 Measured on 2026-12-05 with real VB6 (`VB6.EXE /make`), in native code and in
 P-code. Each section gives what VB6 does, what UBE does today, and what UBE
 must do. The finding IDs (P1, R1, ...) come from the hunt of 2026-12-05.

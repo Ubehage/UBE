@@ -1,0 +1,10 @@
+UBE-Project 1
+' The UBE compiler. Its shared source is listed in the same order as in
+' bootstrap\UBE-Bootstrap.vbp; the UBE host's modules follow it. The standard
+' library (std-lib\UBECore.UBE under the UBE root) is added as to every program.
+Name = "UBE"
+Kind = "Exe"
+Startup = "Main"
+Source = "src\CompilerCommand.bas"
+Optimization = "2"
+DebugInformation = "Full"

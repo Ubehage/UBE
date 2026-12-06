@@ -127,8 +127,9 @@ is kept as small as possible:
   reasonable answer to that." The library already returns `Boolean`.)
 - A missing lock can give a wrong answer but must never crash the program.
 
-`CallNew` and `SyncLock` are the words the compiler implements today. They stay
-unless the owner prefers others.
+`CallNew` and `SyncLock` are the words the earlier compiler implemented
+(removed on 2026-12-06; Git tag `old-compiler-final`). They stay unless the
+owner prefers others.
 
 ### 3.3 What the language needs to compile its own compiler
 
@@ -306,14 +307,12 @@ statement, by rule 2. VB6 instead leaves the procedure and passes the error to
 the caller. In UBE an error is passed on only by `Err.Raise` (rule 4). Claude
 proposed this; the owner approved it on 2026-12-05.
 
-#### What the compiler does today
+#### Implementation state
 
-The compiler abandons a failed statement, leaves a procedure at `Err.Raise`,
-gives a failed call no usable value, treats a failed `If` or `ElseIf` condition
-as False, and skips a loop whose opening or closing condition fails.
-
-Not built yet: `WasError`; `Resume`; and clearing `Err` at an `On Error`
-statement. They are listed in `../compiler/Roadmap.md`.
+Not built yet. The earlier compiler (removed on 2026-12-06; Git tag
+`old-compiler-final`) built part of these rules; the new compiler builds them
+in full in step S3 of `../project-docs/Target-Design.md` section 11.3, tracked
+in `../compiler/Roadmap.md`.
 
 ### 3.5 Extensible native types
 
@@ -536,9 +535,7 @@ The owner's words, 2026-12-05: "Any operation that can be done in 64bit, must
 not fail regardless of the receiving datatype. Assigning the value will the
 fail in that case."
 
-Not built yet in full: today the compiler works in 32 bits (`Long`) for
-`Byte`, `Integer` and `Long` values, so `l * l` with two large `Long`s is
-error 6 even when the result goes to a `LongLong`.
+Not built yet.
 
 This rule says what the answer is, not how the compiler must work it out. The
 compiler may use narrower arithmetic wherever the answer cannot differ, so
@@ -609,10 +606,10 @@ addition. It exits all loops at once; For, Do, While, etc... `Exit Loop` is a
 quick out-of-all-loops statement." And: "I mean it exits all loops in its
 procedure."
 
-Not in the compiler today. It was built, and then removed on 2026-12-01 because
-the first version of this document wrongly listed it as not part of UBE. It is
-to be put back; the record of the earlier work is
-`../compiler/LOOP-CONTROL.md`.
+Not built yet. The earlier compiler built it, and then removed it on
+2026-12-01 because the first version of this document wrongly listed it as not
+part of UBE; the record of that work is `compiler/LOOP-CONTROL.md` in the Git
+tag `old-compiler-final`.
 
 ### 3.13 Order of evaluation
 
@@ -643,7 +640,8 @@ code and P-code differ, and UBE applies the same rule):
   one that matched is not worked out.
 
 Claude proposed this rule after measuring VB6; the owner approved it on
-2026-12-05. The measurements are recorded in `../compiler/Roadmap.md`.
+2026-12-05. The measurements are recorded in
+`../compiler/vb6-measurements/ORDER-AND-CALLS.md`.
 
 ### 3.14 A program's own names win
 
@@ -654,8 +652,7 @@ program that uses one of these as its own name compiles unchanged, as VB6
 lets it use them. The owner, 2026-12-05: "that is solved by the fact that the
 user has written their own routines with that name. The nearest wins."
 
-Not built yet: the compiler today refuses these words, and others that VB6
-allows as names (such as `Name`, `Line`, `Error`, `Step`), as names.
+Not built yet.
 
 `IS_IN_IDE` is a `Boolean` constant the compiler supplies: `True` in a program
 built to run under the UBE IDE, otherwise `False` (details in
@@ -717,11 +714,11 @@ Other differences:
   runtime. The owner, 2026-12-05: "bounds should be 64bit LongLong. All bounds
   in the entire language and runtime." In a `Variant`, a bound has VB6's kind
   (`Long`) when it fits, as any result does by section 3.11 (Claude's reading
-  of that rule, 2026-12-06). (Not built yet:
-  today bounds are `Long`, and an array has one dimension.)
+  of that rule, 2026-12-06). (Not built
+  yet.)
 - There is no VB runtime DLL. Library code is compiled into the program.
 - Source files may be saved as UTF-8 as well as in a Windows code page. (Not
-  built yet for code pages: today the compiler reads UTF-8 only.)
+  built yet.)
 - Binary compatibility with ActiveX and COM components is not promised. COM
   objects (`CreateObject`, `GetObject` and the components VB6 programs use
   through them) are not part of the first versions. Later, late-bound COM
@@ -733,8 +730,7 @@ Other differences:
   (`Attribute VB_Name`, `VERSION 1.0 CLASS`). No other header is required.
 - A project may list source files in any folder, including outside its own
   folder (`..\Shared\Common.bas`), as a VB6 project may. Claude proposed this;
-  the owner approved it on 2026-12-05. Not built yet: the compiler refuses
-  such paths today.
+  the owner approved it on 2026-12-05. Not built yet.
 
 **Deliberate differences where VB6 would crash, damage memory or end the
 program, or where UBE keeps a rule exact.** Each is a line the VB6 comparison
@@ -835,12 +831,11 @@ extensible native types, the compiler gives it without being asked.
 not Basic, not in any meaningful way. People who want to play with that, can do
 it manually with advanced coding."
 
-The compiler once accepted `IsNot`, `Exit Loop`, `Exit While`,
+The earlier compiler once accepted `IsNot`, `Exit Loop`, `Exit While`,
 `Dim x As T = value` and the `UBE SOURCE` header. They were removed from it on
-2026-11-30 and 2026-12-01; the record is
-`../compiler/tests/non-vb6-forms/README.md`. `Exit Loop` should not have been
-removed: it is the owner's addition (section 3.12) and is to be put back. Anything else in the list that the
-compiler still accepts is removed as it is brought in line with this document.
+2026-11-30 and 2026-12-01; the record is `compiler/tests/non-vb6-forms/README.md`
+in the Git tag `old-compiler-final`. `Exit Loop` should not have been
+removed: it is the owner's addition (section 3.12).
 
 ## 7. Memory
 
@@ -866,7 +861,7 @@ decided them on 2026-12-06.
    written so that it may be a reserved word. VB6 accepts it where a name is
    used (`[abc] = 3`) and for `Enum` members, not in most declarations
    (measured 2026-12-05, `../compiler/vb6-measurements/CONTROL-AND-SOURCE.md`).
-   The compiler today also accepts it in declarations. VB6's own `VarPtr`, `StrPtr`, `ObjPtr`
+   The earlier compiler also accepted it in declarations. VB6's own `VarPtr`, `StrPtr`, `ObjPtr`
    and `AddressOf` stay in any case.
 
 Details of the error rules that follow VB6 unless the owner says otherwise:
@@ -887,6 +882,6 @@ clear `Err`.
    source or by a tool.
 3. The older documents are removed or reduced to implementation notes, one at a
    time, once nothing depends on them.
-4. The compiler is brought in line, and the plain VB6 features it still lacks
-   are built. What is built and what is missing is listed in
-   `../compiler/Roadmap.md`.
+4. The compiler is built anew to this document, as
+   `../project-docs/Target-Design.md` describes. What is built and what is
+   missing is listed in `../compiler/Roadmap.md`.

@@ -12,14 +12,13 @@ under their VB6 names and behave as in VB6
 
 ## What is built
 
-| Functions | Module |
-|---|---|
-| `CBool`, `CByte`, `CInt`, `CLng`, `CLngLng`, `CSng`, `CDbl`, `CStr`, `CVar`, `Hex`, `Oct`, `Str`, `Val`, `Int`, `Fix` | `Conversion` |
-| `EOF`, `LOF`, `Loc`, `FreeFile` | `NumberedFiles` |
-| `IsEmpty`, `IsNull`, `IsMissing`, `VarType` | `VariantValues` |
+Nothing. The library is to be rebuilt as
+`../project-docs/Target-Design.md` sections 2, 3, 7 and 8 describe, in
+`UBECore.UBE`, `src/portable/` and `src/win-lib/`. The earlier library was
+removed on 2026-12-06 and is kept under the Git tag `old-compiler-final`.
 
-The name list marks each name as built or not built. Read the state of a
-name there.
+The name list marks each name as built or not built, read from the library
+source under `src/`. Read the state of a name there.
 
 ## What the name list covers
 
@@ -116,7 +115,7 @@ keywords.
 
 | Function | Result | State |
 |---|---|---|
-| `CLngLng(expression)` | `LongLong` | Built: `Public Function CLngLng(ByVal Value As Variant) As LongLong` in `Conversion` |
+| `CLngLng(expression)` | `LongLong` | Not built |
 | `CLngPtr(expression)` | `LongPtr` | Not built |
 
 - A value with a fraction is rounded to the nearest whole number; a value
@@ -158,8 +157,9 @@ No decision exists for these. Until one exists, VB6 behavior is the rule
 (`../lang-doc/language-spec.md` section 2).
 
 - The byte functions (`AscB`, `MidB`, `LenB`, `StrConv` and the like): VB6
-  works on UTF-16 and ANSI bytes; UBECore stores text as UTF-8.
-- The pointer helpers `VarPtr`, `StrPtr` and `ObjPtr` with managed memory.
+  works on UTF-16 and ANSI bytes. The design keeps VB6's UTF-16 layout
+  (`../project-docs/Target-Design.md` 7.3), so these follow VB6; each still
+  needs its contract written before it is built.
 - `CVErr` and `IsError`: a `Variant` that holds an error value.
 - `CallByName`, `CreateObject` and `GetObject`: compatibility with COM
   components is not promised (`../lang-doc/language-spec.md` section 4), and

@@ -11,7 +11,7 @@ handling. It does not define the language.
 | Errors and threads | [`../lang-doc/threading.md`](../lang-doc/threading.md) |
 | Errors at a call from or to foreign code | [`../lang-doc/foreign-abi.md`](../lang-doc/foreign-abi.md) |
 | Allocation failure and the collector | [`../lang-doc/managed-memory.md`](../lang-doc/managed-memory.md) |
-| The first compiler gate for error flow | [`../compiler/ACCEPTANCE.md`](../compiler/ACCEPTANCE.md), section "Failure-flow gate" |
+| The design of error flow in the compiler being built, and its gates | [`Target-Design.md`](Target-Design.md) 5.8, 6.13 and 9.3 |
 
 ## Four outcomes of an operation
 
@@ -37,11 +37,9 @@ start-up, finalizers, the completion of a thread, and the compiler tools. It
 does not need a new public result type or a change to how UBE calls are
 written.
 
-Some bootstrap primitives return a `Boolean` and only record the error:
-`Array.TryResize`, `Array.TryCopy`, `Memory.CopyBytes` and `Error.Set`. Their
-`False` is a usable result. It is not a failed call, and `Error.Set` is not
-`Err.Raise`. See `../bootstrap/COUNTED-BUFFERS.md`,
-`../bootstrap/DYNAMIC-STORAGE.md` and `../bootstrap/SEMANTICS.md`.
+The same holds for a procedure that returns a `Boolean` and only records the
+error, as the compiler's host procedures do (Target-Design.md 5.6, 5.8): its
+`False` is a usable result, not a failed call.
 
 ## Obligations by component
 
@@ -79,13 +77,10 @@ the implementation and are not yet checked by a gate:
   things. An error in the compiler's input is a build diagnostic. It is never a
   successful compilation with a hidden `Err` value.
 
-Error numbers are VB6's. The numbers UBECore uses are named in
-`../std-lib/src/portable/ErrorNumbers.bas`. Among them are 5 for an invalid
-argument, 7 when allocation still fails after a collection and one retry, and
-9 for an invalid array span. Error 28 is not named in that file. It comes from
-the compiler's limit on the depth of calls; see
-`../lang-doc/error-handling.md`, section "Out of stack space". Do not invent a
-number for a new case without a decision.
+Error numbers are VB6's; the library that raises them (UBECore) is
+not built yet. Error 28 is raised only when the stack
+really runs out (Target-Design.md 7.9). Do not invent a number for a new case
+without a decision.
 
 ## Acceptance cases
 

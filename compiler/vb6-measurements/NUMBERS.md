@@ -1,7 +1,9 @@
 # VB6 measurements: kinds of results, numbers, conversions
 
+> **The earlier compiler is removed.** "UBE today" and "what UBE does today" below describe the earlier compiler, removed in commit 76066fc on 2026-12-06; its paths (`compiler/src/`, `compiler/tests/`, `compiler/RECORDS.md`, `bootstrap/`, `runtime/`, `std-lib/src/`) name files in the Git tag `old-compiler-final`. The VB6 results stand; they become probes of the VB6 comparison suite (`../../project-docs/Target-Design.md` 9.2, step S1).
+
 Measured on 2026-12-05 by running real VB6 programs. This file is the
-specification that the compiler fixes are built and tested against.
+specification that the new compiler is to be built and tested against.
 
 Items from the findings list of 2026-12-05: E9, N1, N2, N3, N4, N5, N6, N7, R9.
 

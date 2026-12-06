@@ -12,7 +12,19 @@ wins wherever this file disagrees with it.
 register shows what evidence exists for each decision. Where the owner's own
 words are on record, they are quoted here.
 
-| Decision | Built? |
+**The earlier compiler is removed.** Commit 76066fc (2026-12-06) removed the
+earlier compiler, bootstrap, runtime and library code for the rewrite to
+[Target-Design.md](Target-Design.md); the Git tag `old-compiler-final` keeps
+it. Nothing below is built now. Every "Where", gate and record path below
+(`compiler/src/`, `compiler/tests/`, `compiler/RECORDS.md`,
+`compiler/CONCURRENCY.md`, `bootstrap/`, `runtime/`, `std-lib/src/`, `std-lib/LEASE-CONTRACT.md`,
+`std-lib/tools/build-runtime.ps1`, `compiler/llvm/`) names a file in that tag
+(`git show old-compiler-final:<path>`). Target-Design.md replaces any decision
+here that it contradicts: among them how the library is found (5.9), the
+runtime as library code written in UBE and `Asm` (sections 2, 4, 8), and
+output publication (6.16).
+
+| Decision | Built in the earlier compiler (removed) |
 |---|---|
 | [Automatic standard-library discovery](#automatic-standard-library-discovery) | Partly |
 | [Runtime primitive authority](#runtime-primitive-authority) | Partly |
@@ -49,20 +61,20 @@ every project. Register entry B15 (2026-11-28).
 
 **Where.** `--stdlib <manifest>` selects a library catalog for one compilation
 request. The default is `library/UBECore.UBE` beside the running compiler; see
-[`../std-lib/README.md`](../std-lib/README.md). `compiler/src/ProjectLoader.bas`
+`old-compiler-final:std-lib/README.md`. `old-compiler-final:compiler/src/ProjectLoader.bas`
 loads the library declarations. The gate is
-`compiler/tests/standard-library/check.ps1`.
+`old-compiler-final:compiler/tests/standard-library/check.ps1`.
 
 **Checked by the gate.** An ordinary project with no library `Source` entry;
 qualified and unqualified library names; a project declaration winning over a
 library one; private library members refused; an edited library source taking
 effect; the diagnostics for an ambiguous name, a wrong library name and a
 missing catalog; unused library code not emitted; library files protected from
-being overwritten as output. The recorded run is in `../compiler/RECORDS.md`,
+being overwritten as output. The recorded run is in `old-compiler-final:compiler/RECORDS.md`,
 section "Finding the standard library automatically".
 
-**Not finished.** `../compiler/Roadmap.md` lists this item as in progress. Open,
-as `../compiler/RECORDS.md` names it:
+**Not finished.** `old-compiler-final:compiler/Roadmap.md` lists this item as in progress. Open,
+as `old-compiler-final:compiler/RECORDS.md` names it:
 
 - requests through the compilation interface at the same time with different
   catalogs;
@@ -123,24 +135,24 @@ This decision does not make `Declare` calls or assembly safe.
 contained byte 255 through the public `TextPrimitives` module, and publishing
 it, at optimization levels 0 and 2.
 
-**Where.** `compiler/src/PrimitiveRoles.bas` checks role metadata, signatures
-and support provenance. [`../runtime/support-linkage.md`](../runtime/support-linkage.md)
+**Where.** `old-compiler-final:compiler/src/PrimitiveRoles.bas` checks role metadata, signatures
+and support provenance. `old-compiler-final:runtime/support-linkage.md`
 defines the private support lookup domain.
-`std-lib/src/portable/TextPublication.bas` is the checked publication boundary.
-The gate is `compiler/tests/primitive-authority/check.ps1`.
+`old-compiler-final:std-lib/src/portable/TextPublication.bas` is the checked publication boundary.
+The gate is `old-compiler-final:compiler/tests/primitive-authority/check.ps1`.
 
 **Checked by the gate.** The public library builds and works; invalid bytes are
 not published and the destination keeps its value; a restricted role declared
 again with its exact signature, under another name, or in a copied support
 module is refused before any output is published; a changed installed support
 file is refused; user-written byte and text construction still works. What the
-gate checks is listed in `../compiler/tests/primitive-authority/README.md`. The
-recorded run (52 assertions) is in `../compiler/RECORDS.md`, section "Checked
+gate checks is listed in `old-compiler-final:compiler/tests/primitive-authority/README.md`. The
+recorded run (52 assertions) is in `old-compiler-final:compiler/RECORDS.md`, section "Checked
 publication and collection under allocation pressure".
 
 **Not finished.** The gate was made stronger after its recorded run, and that
-form has not been run (`../compiler/RECORDS.md`). The final integration gates
-are open. `../compiler/Roadmap.md` lists the runtime value and collector rules
+form has not been run (`old-compiler-final:compiler/RECORDS.md`). The final integration gates
+are open. `old-compiler-final:compiler/Roadmap.md` lists the runtime value and collector rules
 as paused work.
 
 These tests check that a restricted role is refused. They do not need to
@@ -177,11 +189,11 @@ The second build is refused.
 **Reason.** "Last finisher wins" lets an old build replace a newer one.
 Register entry B13 (2026-11-28).
 
-**Where.** [`../compiler/CONCURRENCY.md`](../compiler/CONCURRENCY.md), section
+**Where.** `old-compiler-final:compiler/CONCURRENCY.md`, section
 "Same-output ownership". Named leases:
-[`../std-lib/LEASE-CONTRACT.md`](../std-lib/LEASE-CONTRACT.md). Message for
-code 19: `compiler/src/CompilerMessages.bas`. Gates:
-`bootstrap/tests/output-publication/`.
+`old-compiler-final:std-lib/LEASE-CONTRACT.md`. Message for
+code 19: `old-compiler-final:compiler/src/CompilerMessages.bas`. Gates:
+`old-compiler-final:bootstrap/tests/output-publication/`.
 
 **Not finished.** The gate with several requests at the same time has not been
 run on the finished whole. Cases to check:
@@ -412,9 +424,9 @@ folders under `%TEMP%`:
 `ube compact power differential 09823e3d-1a61-42c1-9801-fa81484aa37f`.
 
 **Where.** The compiler's own source uses the suffix (for example
-`compiler/src/ConstantValues.bas`). The record of the change is in
-`../compiler/RECORDS.md`. The gate for the kinds of numbers is
-`compiler/tests/number-kinds/`.
+`old-compiler-final:compiler/src/ConstantValues.bas`). The record of the change is in
+`old-compiler-final:compiler/RECORDS.md`. The gate for the kinds of numbers is
+`old-compiler-final:compiler/tests/number-kinds/`.
 
 ## Runtime ownership
 
@@ -432,18 +444,18 @@ own it. Register entry B16 (2026-11-30).
    allocation.
 
 **Where.** Step 1 is done in part (2026-12-05): the runtime text is plain LLVM
-in `std-lib/src/win-lib/runtime/`, assembled by `std-lib/tools/build-runtime.ps1`,
+in `old-compiler-final:std-lib/src/win-lib/runtime/`, assembled by `old-compiler-final:std-lib/tools/build-runtime.ps1`,
 and no longer tied to the seed's copy. Not yet done: splitting the
 `ube.target.*` layer from the portable part, and the nine direct calls below.
-Step 2 is open. The items are in `../compiler/Roadmap.md`.
+Step 2 is open. The items are in `old-compiler-final:compiler/Roadmap.md`.
 
-**The runtime as measured on 2026-11-30** (`compiler/llvm/windows-runtime.ll`):
+**The runtime as measured on 2026-11-30** (`old-compiler-final:compiler/llvm/windows-runtime.ll`):
 
 - 6,534 lines of hand-written LLVM text: 237 routines and 48 imported Windows
   functions.
 - Its source was not UBE. The text was written inside VB6 modules
-  (`runtime/bootstrap/*.bas`, and the `Native*Runtime.bas` and
-  `SourceEmitter.bas` modules in `bootstrap/src/`), and a script copied it
+  (`old-compiler-final:runtime/bootstrap/*.bas`, and the `Native*Runtime.bas` and
+  `SourceEmitter.bas` modules in `old-compiler-final:bootstrap/src/`), and a script copied it
   into the `.ll` file. Since 2026-12-05 it is plain LLVM text in UBECore (see
   "Where").
 - It already has two layers. 48 routines named `ube.target.*` are thin wrappers
@@ -464,12 +476,12 @@ Step 2 is open. The items are in `../compiler/Roadmap.md`.
 - For step 2, the wrappers for files, paths, directories and processes need
   only `Declare` and buffer passing. They come first. Threads also need
   `AddressOf`. Managed memory, arrays, text and variants need raw pointer
-  access and come last. `../compiler/Roadmap.md` says which of these language
+  access and come last. `old-compiler-final:compiler/Roadmap.md` says which of these language
   features exist.
 
 **Open details.**
 
 - The file format and folder layout of the runtime text inside `std-lib/`.
-- Whether `runtime/tests/` moves to `std-lib/tests/` in the same change.
+- Whether `old-compiler-final:runtime/tests/` moves to `std-lib/tests/` in the same change.
 - How the bootstrap reads the runtime text when it no longer compiles it in as
   VB6 modules.

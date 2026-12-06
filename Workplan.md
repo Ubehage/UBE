@@ -7,29 +7,36 @@ that says where to resume. `Hierarchy.md` says what each planning file holds.
 |---|---|
 | The owner's requirements for the next release | `Release-Requirements.md` |
 | The long-term phases and their exit criteria | `project-docs/Roadmap.md` |
+| The design of the new compiler, library and build chain, and the order of its steps | `project-docs/Target-Design.md` |
 | The items of one module | that module's `Roadmap.md` and `Progress.md` |
 | The record of a finished feature | the feature document or the test folder's `README.md` in its module |
 
 ## Where to resume
 
-- **Documentation cleanup (2026-12-05), nearly finished.** Every document was
-  rewritten and independently checked (commit `d726d26`). Left: delete
-  `lang-doc/language-spec.md` and `language-definition.md` (checked: nothing
-  established is lost); rename `language-spec.md` to `language-spec.md` (the
-  owner's wish) and fix every link; rewrite `lang-doc/README.md`; fix the
-  pointers in `docs/CLAUDE.md`, `lang-doc/CLAUDE.md` and `navigation.md`; move
-  the six contracts that describe the compiler out of `bootstrap/`.
-- **Next: the repair route**, approved by the owner on 2026-12-05. The order
-  and the VB6 behaviour to correct are in `compiler/Roadmap.md`, section
-  "Work in hand"; the measured VB6 behaviour is in `compiler/vb6-measurements/`.
-- The language is defined by `lang-doc/language-spec.md`: Visual Basic 6 plus
-  the owner's additions.
-- The current goal is to bring the compiler in line with that definition. The
-  ordered list is in `compiler/Roadmap.md`, section "Align the compiler with
-  the language definition". The item in hand is in `compiler/Progress.md`.
-- How to build, and how to run every test gate, is in `bootstrap/CLAUDE.md`.
-  Some gates are known to fail from unfinished earlier work;
-  `compiler/Roadmap.md` names them.
+- **The rewrite.** On 2026-12-06 Claude proposed to tag the last commit,
+  delete the old code from `main`, and start the new compiler from the VB6
+  seed; the owner answered: "Please go ahead." and later confirmed: "I
+  absolutely approved removing all the old code. A pile of poo can never be
+  turned into a castle." UBE is rebuilt from nothing to
+  `project-docs/Target-Design.md`. Commit `76066fc` removed the earlier
+  compiler, bootstrap, runtime and library code; the Git tag
+  `old-compiler-final` keeps it. Step S0 (baseline) is done; its record is in
+  Target-Design 11.3.
+- **In hand: the VB6 bootstrap**, the first part of step S2
+  (`bootstrap/UBE-Bootstrap.vbp`, the VB6 host modules and the shared
+  `compiler/src/CompilerCommand.bas`). Plan and state: `compiler/Progress.md`.
+  The bootstrap is written, reviewed and its review findings fixed; its six
+  gates and `compiler/tests/run-gates.ps1` exist. VB6 runs on the owner's
+  machine are stopped (the owner, 2026-12-06: "Wait for the VB6 machine.");
+  the gates run next on a VirtualBox Windows 11 machine with VB6, which the
+  owner is installing. Any agent that starts VB6 builds with `/make` only,
+  never types into a window, and closes every VB6 it started on every path.
+- **Next:** S1a (the bootstrap and its gates on the VB6 machine), then the
+  rest of S2 (the library's first modules, `OperatorRules`, `SoftFloat`, the
+  front end) with S1 (the VB6 comparison suite) alongside it. Steps:
+  `compiler/Roadmap.md`.
+- Nothing compiles programs yet, so there is no self-build time to watch until
+  the seed compiles its own source (S3).
 
 ## Status markers
 
@@ -40,62 +47,26 @@ that says where to resume. `Hierarchy.md` says what each planning file holds.
 
 ## Current goals
 
-- [~] Bring the compiler and the UBE libraries in line with
-  `lang-doc/language-spec.md`, with source-level debugging and compilation that
-  is safe on several threads. Items: `compiler/Roadmap.md`. The requirement
-  that the compiler is multithreaded: `project-docs/Development-Plan.md`.
-- [ ] Put `Exit Loop` back into the compiler. It is the owner's addition
-  (`lang-doc/language-spec.md` section 3.12) and was removed in commit
-  `9792834`. Earlier record: `compiler/LOOP-CONTROL.md`. Item:
+- [~] Build the new compiler to `project-docs/Target-Design.md`, step by step
+  (S1-S10 of its section 11.3), up to the first byte-identical self-build (S6)
+  and then threads, the rest of VB6, cycles, forms and the IDE. Items:
   `compiler/Roadmap.md`.
-- [~] Let the compiler find the standard library by itself, so that a project
-  lists only its own sources. Decision:
-  `project-docs/Architecture-Decisions.md`. State: `compiler/Roadmap.md`.
-- [~] List every VB6 runtime name and decide which belong to the compiler and
-  which to UBECore. See `compiler/LANGUAGE-SURFACE.md` and
-  `std-lib/INVENTORY.md`. The names are covered. The exact UBE signatures, and
-  the points where sources disagree on meaning, are open.
-- [ ] Make the native runtime part of UBECore. Decision:
-  `project-docs/Architecture-Decisions.md`, section "Runtime ownership". Item:
-  `compiler/Roadmap.md`.
+- [ ] Rebuild the standard library (`std-lib/UBECore.UBE`,
+  `std-lib/src/portable/`, `std-lib/src/win-lib/`) as Target-Design sections
+  2, 3, 7 and 8 describe, as the compiler steps need it. Reference:
+  `std-lib/INVENTORY.md`.
 - [ ] Deliver the native IDE, the accepted samples and the complete offline
   manual, each against compiler support that has been shown to work.
-- [ ] Finish the acceptance of the public manual: checking and running the
-  examples, and browser checks of rendering on all pages, keyboard use,
-  screen readers, preferences and offline use. The limits met so far are in
-  `docs/ROADMAP.md` and `docs/VERIFICATION.md`. Item 1 of `Owner-ideas.md`
-  stays active.
+- [ ] Bring the public manual (`docs/`) in line with the rewrite: it still
+  describes the earlier compiler and its files. Then finish its acceptance:
+  checking and running the examples, and browser checks of rendering on all
+  pages, keyboard use, screen readers, preferences and offline use. The limits
+  met so far are in `docs/ROADMAP.md` and `docs/VERIFICATION.md`. Item 1 of
+  `Owner-ideas.md` stays active.
 
-## Architecture review follow-up
-
-This work started on 2026-11-28 and is paused. The decisions are in
-`project-docs/Architecture-Decisions.md`. The notes are in
-`compiler/RECORDS.md`, section "Paused work". The full review is in the local file `Agent-ideas.md`.
-
-- [~] Stop a compilation that was asked to stop, in every long phase of the
-  compiler and while the native backend runs. A stopped request must be told
-  apart from a failed one, and ownership must be kept. The checks before a
-  native tool starts and while it runs pass a focused gate. The emitter checks
-  for a stop request within 256 charges, and its focused assertions pass. The
-  front end, and the diagnostics and publication of a whole request, are open.
-  Record: `compiler/RECORDS.md` and
-  `compiler/tests/scanner-cancellation/README.md`.
-- [~] Enforce the rules for runtime values and the collector, while keeping
-  the low-level byte and native capabilities. Checked `String` publication and
-  the support-only roles pass their focused gate
-  (`compiler/tests/primitive-authority/`). The final integration gates are
-  open.
-- [~] Refuse a build that overlaps another build to the same output. The
-  focused gates for leases, aliases, cleanup, real replacement and mixed
-  processes pass (`bootstrap/tests/output-publication/`). The final gate with
-  several requests at once is open. The older tests of atomic publication do
-  not cover this rule.
-- [~] Finish the definitions of what was decided for the retry of a failed
-  `Static` initialization, for library memory shared inside one program, and
-  for `\` and `Mod` with `Currency` and `Decimal`. Building these features is
-  separate work.
-- [~] Resolve the remaining findings of the review. A feature that is known to
-  be unsupported does not become a promise by being listed there.
+The earlier workplan's goals and its paused architecture-review follow-up
+described the earlier compiler; they are in the tag
+(`git show old-compiler-final:Workplan.md`).
 
 ## Finished work that is recorded only here
 

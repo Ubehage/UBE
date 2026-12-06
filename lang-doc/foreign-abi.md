@@ -5,14 +5,14 @@ Visual Basic 6. [`language-spec.md`](language-spec.md), section 6, lists what
 belongs to it: `Declare` in any module, `ByVal` at the call site, `AddressOf`,
 `As Any` and `Err.LastDllError`.
 
-UBE adds no rules of its own to `Declare`. What the compiler builds today, the
-exact way each argument type is passed, the limits, and the places where it
-still differs from Visual Basic 6 are recorded in
-`../compiler/tests/declare/README.md`.
+UBE adds no rules of its own to `Declare`. The design of the boundary is in
+`../project-docs/Target-Design.md` sections 3.9, 8.2 and 8.4.
 
 ## Not built yet
 
-`Err.LastDllError`, `AddressOf`, `VarPtr` and `StrPtr`.
+Nothing in this document is built. The earlier compiler and its tests (the
+record of what it built was `compiler/tests/declare/README.md`) were removed
+on 2026-12-06 and are kept under the Git tag `old-compiler-final`.
 
 ## Offering procedures to other programs
 

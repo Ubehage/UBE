@@ -5,7 +5,11 @@
 > `language-definition.md` it audits were the earlier documents, deleted on
 > 2026-12-05 (see git history before commit `d726d26`). The
 > `UBE-language.md` it names was renamed `lang-doc/language-spec.md` on
-> 2026-12-05 and is the language definition today.
+> 2026-12-05 and is the language definition today. Paths to compiler,
+> bootstrap, runtime and library code (`compiler/src/`, `compiler/tests/`,
+> `bootstrap/`, `runtime/`, `std-lib/src/` and the like) name the earlier
+> code, removed in commit 76066fc on 2026-12-06 and kept under the Git tag
+> `old-compiler-final`.
 
 The owner asked for a complete verification of the UBE specifications against
 his vision of an enhanced Visual Basic, on the assumption that text written by

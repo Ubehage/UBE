@@ -1,5 +1,9 @@
 # Specification audit brief
 
+> **Historical record (2026-11-30).** Paths in this folder to compiler, bootstrap, runtime and library
+> code name the earlier code, removed in commit 76066fc on 2026-12-06 and kept under the Git tag
+> `old-compiler-final`. See also the note at the top of `../Specification-Audit.md`.
+
 Repository: `c:\Users\Ubehage\vscodium\UBE`. Read the root `CLAUDE.md` and `lang-doc/CLAUDE.md` first.
 
 ## Why this audit exists
