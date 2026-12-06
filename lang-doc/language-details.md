@@ -102,6 +102,31 @@ yet. Date literals (`#10/13/2026#`) are not read.
 `LBound` and `UBound` give a `Long`, and an array has one dimension
 (`compiler/tests/array-bounds/README.md`).
 
+**Native types** (`language-spec.md` 3.5). A `Native Type` block may hold
+these procedures with fixed names, each optional; the full rules are in
+`../project-docs/Target-Design.md` section 3.3. Not built yet.
+
+| Procedure | Called when |
+|---|---|
+| `Value_Copy(ByRef Source As T)` | a value is duplicated |
+| `Value_Terminate()` | a value ends; must not fail |
+| `Value_Read() As T` | a value is read from a variable, field or element; its result is the value read |
+| `Value_Write(ByVal NewValue As T)` | instead of the plain store; it alone writes; an error it raises makes the statement fail |
+| `Value_Lock()`, `Value_Unlock()` | around `For Each`, `With` on an element, an element passed `ByRef` |
+| `Value_Target(ByVal ForWrite As Boolean) As LongPtr` | before a member is reached through the value |
+| `Value_New(ByVal Element As ElementInfo)` | `New` and the first use of `As New` |
+| `Value_Index1` … `Value_IndexN` | indexing: the address of the element |
+| `Value_EnumFirst`, `Value_EnumNext` | `For Each` |
+| `Value_ReDim`, `Value_Erase` | `ReDim`, `Erase` |
+| `Value_ForeignIn`, `Value_ForeignOut`, `Value_ForeignResult` | a `Declare` call |
+| `Value_Trace(ByVal Visit As LongPtr)` | the cycle collector |
+| `Value_Invoke(…)` | a late-bound member call |
+| `Value_Display() As String` | a debugger shows the value |
+
+Block options: `Option Set`, `Option Element`, `Option Align 16`,
+`Option Bits n`, `Option Size n`. A link (`language-spec.md` 3.1) is a value
+of the library's `Link` type.
+
 ## 4. `Intrinsic` procedures
 
 `language-spec.md` section 3.3 defines an `Intrinsic` procedure: a procedure
@@ -283,8 +308,10 @@ such a program, is `compiler/IDE-CONTEXT.md`. Tested by
 
 ## 7. Inline assembly
 
-`language-spec.md` section 3.7 defines the block `Asm … End Asm` and says its
-content is not designed yet. Today the compiler only finds the block:
+`language-spec.md` section 3.7 defines the block `Asm … End Asm`, `Asm Sub`
+and `Asm Function`, and their rules (designed 2026-12-06; full rules in
+`../project-docs/Target-Design.md` section 4; not built yet). Today the
+compiler only finds the block:
 
 - `Asm` and `End Asm` each stand alone on a line. A comment may follow.
 - The lines between them are not read as UBE source. A `#` line inside a block

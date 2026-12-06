@@ -44,6 +44,7 @@ module-item         = option-statement
                     | const-declaration
                     | variable-declaration
                     | type-declaration
+                    | native-type-declaration   (* UBE addition, 3.5 *)
                     | enum-declaration
                     | event-declaration
                     | procedure
@@ -78,7 +79,9 @@ variable-item       = declared-name, [ array-bounds ], [ as-clause ] ;
 (* "Static" introduces a variable only inside a procedure. *)
 
 declared-name       = IDENTIFIER, [ TYPE_CHARACTER ] ;
-as-clause           = "As", [ "New" ], type-name ;
+as-clause           = "As", [ "New" ], type-name, [ "Of", type-name ] ;
+                      (* UBE addition: "Of" names the element type of a native type
+                         declared with Option Element; ../language-spec.md 3.5 *)
 type-name           = builtin-type | qualified-name | "String", "*", ( INTEGER | qualified-name ) ;
 builtin-type        = "Boolean" | "Byte" | "Integer" | "Long" | "Single" | "Double"
                     | "Currency" | "Date" | "String" | "Object" | "Variant"
@@ -93,7 +96,29 @@ type-declaration    = [ visibility ], "Type", IDENTIFIER, end-of-line,
                       "End", "Type" ;
 type-member         = IDENTIFIER, [ array-bounds ], "As", type-name ;
 (* UBE addition: a member's type may be the type being declared, or a type that
-   contains it. See ../language-spec.md section 3.1. *)
+   contains it. Such a member is a link. See ../language-spec.md section 3.1. *)
+
+(* UBE addition: an extensible native type; see ../language-spec.md section 3.5.
+   The hooks are procedures with fixed names (Value_Copy, Value_Terminate,
+   Value_Read, Value_Write and the others of language-details.md section 3). *)
+native-type-declaration = [ visibility ], "Native", "Type", IDENTIFIER, end-of-line,
+                      { [ native-type-item ], end-of-line },
+                      "End", "Type" ;
+native-type-item    = native-option | native-field | procedure | operator-procedure
+                    | convert-procedure | literal-block | attribute-line ;
+native-option       = "Option", ( "Set" | "Element" | "Align", "16"
+                                | "Bits", INTEGER | "Size", INTEGER ) ;
+native-field        = [ "Public" | "Private" ], IDENTIFIER, [ array-bounds ], "As", type-name ;
+operator-procedure  = [ visibility ], "Operator", operator-symbol, IDENTIFIER, parameter-list,
+                      as-clause, end-of-line, block, "End", "Operator" ;
+operator-symbol     = "+" | "-" | "*" | "/" | "\" | "Mod" | "^" | "&" | "=" | "<>" | "<"
+                    | "<=" | ">" | ">=" | "Like" | "Is" | "And" | "Or" | "Xor" | "Eqv"
+                    | "Imp" | "Not" | "&=" | "+=" ;
+convert-procedure   = [ visibility ], "Convert", IDENTIFIER, parameter-list, as-clause,
+                      end-of-line, block, "End", "Convert" ;
+literal-block       = "Literal", end-of-line,
+                      { IDENTIFIER, "As", type-name, "=", expression, end-of-line },
+                      "End", "Literal" ;
 
 enum-declaration    = [ visibility ], "Enum", IDENTIFIER, end-of-line,
                       { [ enum-member ], end-of-line },
@@ -111,7 +136,13 @@ lib-clause          = "Lib", STRING, [ "Alias", STRING ] ;
 (* ---------- Procedures ---------- *)
 
 procedure           = sub-procedure | function-procedure | property-procedure
-                    | intrinsic-procedure ;
+                    | intrinsic-procedure | asm-procedure ;
+
+(* UBE addition: a procedure written wholly in assembly; ../language-spec.md 3.7. *)
+asm-procedure       = [ visibility ], "Asm", ( "Sub", IDENTIFIER, [ parameter-list ]
+                                         | "Function", declared-name, [ parameter-list ], [ as-clause ] ),
+                      end-of-line, { attribute-line }, { ASSEMBLY_LINE, NEWLINE },
+                      "End", ( "Sub" | "Function" ) ;
 
 procedure-modifiers = [ visibility ], [ "Static" ] ;
 
@@ -136,7 +167,9 @@ intrinsic-procedure = [ visibility ], "Intrinsic",
 parameter-list      = "(", [ parameter, { ",", parameter } ], ")" ;
 parameter           = [ "Optional" ], [ "ByVal" | "ByRef" ], [ "ParamArray" ],
                       declared-name, [ "(", ")" ], [ "As", parameter-type ], [ "=", expression ] ;
-parameter-type      = type-name | "Any" ;      (* Any only in a Declare *)
+parameter-type      = type-name | "Any" ;
+                      (* Any in a Declare, or (UBE addition, 3.5) as ByRef Any in a
+                         procedure that also has a parameter of type ElementInfo *)
 
 
 (* ---------- Statements ---------- *)
@@ -219,10 +252,12 @@ jump-statement      = "GoTo", label-name
                     | "GoSub", label-name
                     | "Return"
                     | "On", expression, ( "GoTo" | "GoSub" ), label-name, { ",", label-name }
-                    | "Exit", ( "Do" | "For" | "Function" | "Property" | "Sub" ) ;
+                    | "Exit", ( "Do" | "For" | "Function" | "Property" | "Sub"
+                              | "Loop"        (* UBE addition, 3.12 *)
+                              | "Operator" | "Convert" ) ;  (* UBE addition, 3.5 *)
 label-name          = IDENTIFIER | INTEGER ;
 
-error-statement     = "On", [ "Local" ], "Error", ( "GoTo", ( label-name | "0" ) | "Resume", "Next" )
+error-statement     = "On", [ "Local" ], "Error", ( "GoTo", ( label-name | "0" | "-1" ) | "Resume", "Next" )
                     | "Resume", [ "Next" | label-name ]
                     | "Error", expression ;
 

@@ -17,7 +17,7 @@ How to read it:
 - **Measured** means run with real VB6 or the pinned LLVM on the owner's
   machine; every measurement is in Appendix A with its label. **Estimate**
   means not measured. **Decided** means a technical choice made here on its
-  merits. **Proposal** means it needs the owner's answer (section 13).
+  merits. Where the owner decided something, his words and the date are in `language-spec.md`.
 - Section 13 holds the only questions for the owner. Section 12 lists what
   must be measured before the part that depends on it is built.
 
@@ -136,7 +136,7 @@ Everything else is library code, written in UBE.
 
 | Item | Why it is core |
 |---|---|
-| `Byte`, `Integer`, `Long`, `LongLong`, `LongPtr` | Machine integers. 64-bit arithmetic with VB6's result kinds (spec 3.11) is a pattern of overflow intrinsics and range checks LLVM must see whole (6.8). |
+| `Byte`, `Integer`, `Long`, `LongLong`, `LongPtr` | Machine integers. 64-bit arithmetic with VB6's result kinds (spec 3.11) is a pattern of overflow intrinsics and range checks LLVM must see whole (6.8). Whole numbers of a native type with `Option Bits n` are core arithmetic on LLVM `iN` too (3.16). |
 | `Single`, `Double` | Machine floating point, IEEE with correct rounding, with VB6's infinity/NaN errors after each operation (7.2). |
 | `Boolean` (16 bits, `True` = -1) | Every condition ends in a branch on it. |
 | `Enum` | Named whole numbers. |
@@ -188,7 +188,7 @@ type or class named `Link` or `Array` (spec 3.14) never collides with it:
 | `()` | `Array` (with the element) | dynamic and parameter arrays, `ReDim`, `Erase`, `For Each` over arrays |
 | `Currency`, `@` | `Currency` | `As Currency`, `DefCur`, `1.5@` |
 | `Date`, `#…#` | `Date` | `As Date`, `DefDate`, date literals |
-| a self-referencing field | `Link` (with the record as element) | spec 3.1, after the owner's answer (section 13, Q3) |
+| a self-referencing field | `Link` (with the record as element) | spec 3.1 |
 
 The compiler also calls library procedures by fixed name, all in the module
 `CompilerSupport` (`std-lib\src\portable\`, with OS parts forwarded to
@@ -306,9 +306,15 @@ procedure written entirely in assembly is an `Asm Sub` (4.2).
 Spec 3.5: a programmer defines a native type, "what it looks like in memory,
 and what happens when a value of it is created, read, written and destroyed",
 "as a block inside the module" (owner, 2026-12-06). The library defines VB6's
-types with the same means. **The syntax in this section is a proposal for the
-owner** (spec 3.5: "shown to the owner before it is built"; section 13, Q1).
-The mechanism behind it is decided.
+types with the same means. The syntax is decided: Claude proposed it, and the
+owner accepted it on 2026-12-06 ("I accept your recommendation, yet I think
+you should see how I have tried to imagine it"; his sketch is in spec 3.5).
+Three things are taken from his sketch: `Option Bits n` (his `Bits`),
+`Option Size n` (his `Size`), and the hooks `Value_Read` and `Value_Write`
+(his `OnRead` and `OnWrite`), beside `Value_Terminate` (his `OnDestroy`)
+(3.2, 3.3, 3.16). His `OnCreate` is not adopted: a new value is always all
+zero bits (3.2 rule 6), which keeps `Dim`, `ReDim` and `New` a plain memory
+clear that can never fail.
 
 ### 3.1 What is taken from other languages
 
@@ -377,6 +383,11 @@ Rules:
      (3.8).
    - `Option Align 16`: values are aligned to 16 bytes (`Variant`, for the
      16-byte atomic store).
+   - `Option Bits n`: the value is a signed whole number of exactly n bits
+     and the block has no fields (3.16).
+   - `Option Size n`: the value is exactly n bytes of storage, never more or
+     less, reached by the block's own code through `VarPtr(Me)` and the
+     memory intrinsics; the block has no fields and no `Option Bits` (3.16).
 5. **Default member**: `Attribute Item.VB_UserMemId = 0` makes a member the
    default, as in a VB6 class; `x(3)` and `x(3) = 5` then call it.
 6. **A new value is all zero bits**, always, and zero is the empty value.
@@ -394,7 +405,9 @@ it at a fixed place (3.4). Every hook is optional.
 | Hook | Called when | Without it |
 |---|---|---|
 | `Value_Copy(ByRef Source As T)` | a value must be duplicated: `a = b`, a `ByVal` argument that is not borrowed, copying a record, array or `Variant` that holds one. `Me` is new (all zero). | the bytes are copied |
-| `Value_Terminate()` | a value ends: its scope ends, a new value replaced it, `Erase`, a temporary ends. Must not fail. | nothing |
+| `Value_Terminate()` (the owner's `OnDestroy`) | a value ends: its scope ends, a new value replaced it, `Erase`, a temporary ends. Must not fail. | nothing |
+| `Value_Read() As T` (the owner's `OnRead`) | a value is read from a variable, field or element; the result is the value read (3.16) | the bytes are read |
+| `Value_Write(ByVal NewValue As T)` (the owner's `OnWrite`) | instead of the plain store into a variable, field or element; it alone writes; an error it raises makes the statement fail, which is UBE's form of "Returns False on failed write" (3.16) | the plain store |
 | `Value_Lock()`, `Value_Unlock()` | around `For Each`, `With` on an element, an element passed `ByRef`. `Value_Unlock` must not fail. | nothing |
 | `Value_Target(ByVal ForWrite As Boolean) As LongPtr` | before a member is reached through the value (`o.Ping`, `Head.Next.Value`): the address of what the value refers to | the type has no members to reach through it |
 | `Value_New(ByVal Element As ElementInfo)` | `New`, and the first use of an `As New` variable | `New` is refused at build time |
@@ -433,7 +446,9 @@ The compiler calls hooks at the places the lowering already defines (6.13,
   fails, nothing is stored and the temporary is ended.
 - **Moves.** A temporary given to a variable, a function result, elements
   kept by `ReDim Preserve`: a copy of the bytes, no hook. A type must
-  therefore never keep a pointer to its own fields.
+  therefore never keep a pointer to its own fields. (A type with
+  `Value_Write` is the exception for stores into a place: there the
+  temporary goes through the hook, 3.16.)
 - **`ByRef`**: the address, no hook. **`ByVal`**: a copy the callee owns,
   unless borrowed (7.3, 7.7): when the argument is a temporary or a plain
   local of the caller that is not `Static`, not a `CallNew` cell, not a
@@ -560,7 +575,7 @@ library needs it from the first code generation step: `Dim A() As Long` is
 `Class1`. By spec 3.3 programs get the same power, so element types are in
 the language from the start (the owner left the timing to Claude,
 2026-12-06: "You decide when to do that."). For a program's own types the
-use is written `Dim Items As List Of Customer` (**proposal**, Q1).
+use is written `Dim Items As List Of Customer`.
 
 A hook parameter of the core type `ElementInfo` is not written at the call:
 the compiler passes the address of the element type's `TypeInfo` (3.12).
@@ -678,8 +693,9 @@ is writable (7.3) and identical literals share one block.
 ### 3.13 Why no valid VB6 program changes meaning
 
 - `Native Type`, procedures inside a `Type` block, `Operator`, `Convert`,
-  `Literal`, `Option Set`, `Option Element`, `Option Align`, `Exit Operator`,
-  `Exit Convert` and `As … Of …` are all invalid VB6, so no valid VB6 program
+  `Literal`, `Option Set`, `Option Element`, `Option Align`, `Option Bits`,
+  `Option Size`, `Exit Operator`, `Exit Convert`, `As … Of …` and `ByRef … As
+  Any` outside a `Declare` are all invalid VB6, so no valid VB6 program
   contains them. Inside a native-type block the `Value_…` names are hooks;
   everywhere else a procedure of that name is ordinary.
 - `Native`, `Operator`, `Convert`, `Literal` and `Of` stay ordinary names
@@ -742,6 +758,80 @@ Geometry.bas(3,1): error UBE3032: Value_Copy of Point keeps the address of its o
 - At run time a failed `Convert` raises VB6's error 13 with VB6's
   `Err.Source` (the project name), never the library module's name.
 
+### 3.16 `Option Bits`, `Option Size`, `Value_Read` and `Value_Write`
+
+These come from the owner's sketch (spec 3.5).
+
+**`Option Bits n`: a whole number of exactly n bits.** The value is a signed
+two's-complement whole number of n bits, for any n LLVM's `iN` type allows;
+UBE adds no limit of its own. The block has no fields.
+- **Storage** is rounded up internally to whole bytes and then to the next
+  power of two, at most 16 bytes per step (`Option Bits 24` takes 4 bytes,
+  `Option Bits 100` takes 16, `Option Bits 300` takes 48); `LenB` gives the
+  storage size.
+- **Core operations.** `+`, `-`, `*`, unary `-`, the comparisons, `And`,
+  `Or`, `Xor`, `Not` and the shift intrinsics are core. As spec 3.11 requires
+  for every whole number (the owner, 2026-12-05: "Any operation that can be
+  done in 64bit, must not fail regardless of the receiving datatype.
+  Assigning the value will the fail in that case."), they are worked out in
+  max(64, n) bits: an operation fails with error 6 only when its result does
+  not fit max(64, n) bits, and the range check of n bits comes at the store
+  into an n-bit place (error 6). Where no place gives the result a kind (in a
+  `Variant`), the result keeps the `Bits n` type when it fits n bits, as 3.11
+  keeps VB6's kind when the result fits; otherwise, for n under 64, it
+  becomes a `LongLong`. (For n over 64, max(64, n) is n, so a result that
+  does not fit n bits has already failed with error 6.)
+- **Library operations.** For n up to 64, `\`, `Mod` and the conversions are
+  core too (through `LongLong`). For n over 64 they are library code built
+  from 64-bit pieces (`MulHigh`, `Div128`, shifts), and so is the overflow
+  check of `*` (`llvm.smul.with.overflow` on a type wider than 64 bits becomes
+  a C-library call, 6.16); the compiler never emits an LLVM operation that
+  becomes one.
+- **Mixing kinds.** Mixed with another whole number, the narrower operand is
+  widened to the wider kind; the result has the wider kind; storing into a
+  narrower variable checks the range (error 6).
+- **In a `Variant`** the value is boxed as a program type (tag 36, 3.10),
+  keeping its type: `TypeName` gives its name, converting back is exact, and
+  conversion to a core whole number or to `Double` is core for n up to 64
+  and goes through the block's or the library's conversions beyond.
+  Operators on the boxed value are error 13.
+- **To a `Declare`.** `ByRef` passes the address of the storage. `ByVal`
+  with storage of 8 bytes or less passes the value as a C integer of that
+  width; larger storage is passed as a pointer to a copy, which is the
+  Windows x64 rule for arguments over 8 bytes.
+- **Constants** of the type are folded exactly: through `Whole` up to 64
+  bits, and through the multi-precision routines of 6.9 beyond.
+
+**`Option Size n`: exactly n bytes.** The value is n bytes of storage that
+only the block's code interprets (through `VarPtr(Me)` and the memory
+intrinsics), never larger or smaller. Its alignment is the largest power of
+two that divides n, at most 16, so `LenB` and the stride in an array are
+exactly n. It is zero when new and copied as bytes unless the block has
+`Value_Copy`. It goes to a `Declare` like a record: `ByRef` as its address,
+`ByVal` by the Windows x64 rule (in a register when n is 1, 2, 4 or 8,
+otherwise as a pointer to a copy). The block has no fields and no `Option
+Bits`.
+
+**`Value_Read` and `Value_Write`: the owner's `OnRead` and `OnWrite`.**
+
+| Situation | What happens |
+|---|---|
+| A value of the type is read from a variable, field, element or the target of a `ByRef` parameter (as an operand, an assignment's source, a `ByVal` argument, a conversion's input) | the compiler calls `Value_Read` with `Me` as that place, and uses its result, a temporary the statement owns, instead of the stored bytes. It is called when the operand is worked out, in the left-to-right order of spec 3.13. |
+| A new value is stored into such a place (`Let`/`Set`, including a store through a `ByRef` parameter) | the place and the value are worked out first (E14 order), then `Value_Write(NewValue)` is called with `Me` as the place and the new value moved in. The hook alone writes: the compiler stores nothing and ends nothing; replacing and ending the old value is the hook's work. If it raises an error, the statement fails and the hook's `NewValue` is ended by its own cleanup. |
+| Passing the place `ByRef`, `VarPtr`, `Value_Copy`, `Value_Terminate`, the return of a function result to its caller, `ReDim Preserve` relocating elements, `Dim`, `ReDim`, `New` | no `Value_Read` or `Value_Write`: these work on storage. The callee of a `ByRef` call calls the hooks when it reads or writes through the parameter. A function result (or any temporary) that is then stored into a place of the type, as in `x = F()`, goes through `Value_Write` like any store: the hook-free move of 3.4 applies only where the type has no `Value_Write`. |
+| A typed variable of the type passed to a `ByRef … As Variant` parameter (the reference tag, 7.4) | every read through the reference calls `Value_Read` and every write `Value_Write`, as reads and writes of the variable itself. |
+| Giving a `ByVal` argument to its parameter, and assigning to a function's own name inside the function | plain storage, no `Value_Write`: the parameter and the result are the procedure's own storage, not places of the program. Only a store into a variable, field, element or the target of a `ByRef` parameter calls `Value_Write`, so `x = F()` calls it once, at the store into `x`. A store into the `ByVal` parameter later, inside the callee, is a store into a variable and calls it. |
+| Borrowing (3.4) | a `ByVal` argument read from a place of such a type is the result of `Value_Read`, a temporary; the stored bytes are never borrowed. |
+| Inside the type's own block | values of the type are read and written as storage, without these hooks, so the hooks cannot call themselves by accident. |
+| A `Variant` | putting the value into a `Variant` reads it (`Value_Read`); the box is storage. Taking it out converts the boxed value; storing the result into a place of the type calls `Value_Write`. |
+| A record holding the type | reading or writing that field calls the hooks. Copying the whole record (`R1 = R2`) copies storage: each field with its `Value_Copy`, without `Value_Read` or `Value_Write`. This is deliberate: a record copy is one value copy, as in VB6, and a program that needs the hooks per field assigns the fields. |
+| Threads | the hooks run without any lock the compiler adds; they replace the atomic or striped store of 3.11, so a hook on a shared place does its own synchronisation (the atomic intrinsics, 2.5). Stores to fields inside the hook still follow 3.11 each, so without its own synchronisation a reader may see a value half-updated: a wrong answer, never a crash, as for any race (7.1). |
+| Constant folding | never runs a hook. A `Const` of a type with `Value_Read` is refused at build time. |
+| Cost when the type has neither hook | none: P6 records for each type which hooks exist, and the compiler emits the plain load and store. |
+
+The native-types gate (9.3) covers both options and both hooks in every row
+above.
+
 ---
 
 ## 4. Inline assembly
@@ -750,7 +840,7 @@ Spec 3.7: "as much low-level freedom as possible within the sole limitation
 that the Basic runtime-support needs to function. If it means that some more
 needs to go into the compiler, then so be it." The dialect, the naming of
 variables and the exact list of runtime needs are left open by the spec;
-**this section is a proposal for the owner** (Q2). The list in 4.3 is the
+the design below was proposed by Claude and approved by the owner on 2026-12-06 ("I approve your other recommendations"; spec 3.7). The list in 4.3 is the
 complete set of rules.
 
 ### 4.1 Blocks
@@ -1432,7 +1522,7 @@ the same type exactly when their ids are equal. Record of 32 bytes:
 
 | Field | Meaning |
 |---|---|
-| `Kind` | core kinds (`Boolean`, `Byte`, `Integer`, `Long`, `LongLong`, `LongPtr`, `Single`, `Double`), `Enum`, `Record`, `FixedText` (`String * n`), `InlineArray`, `Native` (a native type, with its block's symbol), `Class`, `Interface`, `Error` (unknown, after a reported error) |
+| `Kind` | core kinds (`Boolean`, `Byte`, `Integer`, `Long`, `LongLong`, `LongPtr`, `Single`, `Double`), `Enum`, `Record`, `FixedText` (`String * n`), `InlineArray`, `Native` (a native type, with its block's symbol, and for `Option Bits n` its width n), `Class`, `Interface`, `Error` (unknown, after a reported error) |
 | `Element` | element type of a native type with `Option Element` or an inline array |
 | `Rank` (`Long`) | dimensions of an array; no limit but memory |
 | `Symbol` | the declaring symbol |
@@ -1441,9 +1531,10 @@ the same type exactly when their ids are equal. Record of 32 bytes:
 `String`, `Variant`, arrays, objects, `Currency` and `Date` are `Native` with
 the library's block. Every type a program can name is made in P5 and P6;
 expressions make none, so the table is frozen before P7. Layout is done in P6
-in dependency order; a record that contains itself inline is found by a
-depth-first walk and refused with "self-referencing types are not supported
-yet" until the owner answers Q3.
+in dependency order; a field that contains its record again inline is found
+by a depth-first walk and given the type `Link` with that record as element
+(spec 3.1, 7.6). Until `Link` exists (S9) such a record is refused with
+"self-referencing types are not supported yet".
 
 ### 6.8 The kind of whole-number arithmetic
 
@@ -1503,7 +1594,7 @@ flush-to-zero, no denormals-are-zero):
   with 15-bit limbs so no intermediate leaves the `Long` range. A decimal
   literal, and text converted at run time, give the nearest `Double`.
   VB6 does not always (`lang-doc/conversion-table.md`); spec 4's rule covers
-  arithmetic, not this conversion, so it is listed for a spec line (Q4);
+  arithmetic, not this conversion, so it is a deliberate difference with its own line in spec 4;
 - `^`: one algorithm, defined as a fixed sequence of IEEE basic operations
   (for a whole exponent, repeated squaring carried in double-double
   intermediates, each a pair of `Double`s built from the same basic
@@ -1552,7 +1643,7 @@ flush-to-zero, no denormals-are-zero):
   multi-precision evaluation (the 15-bit-limb routines above) on 100,000
   arguments per function. Their results may differ from VB6's by more than
   the last bit of an arithmetic operation; this is a difference that needs a
-  spec line (Q4) and has its own acceptance rule in the comparison suite
+  line in spec 4 ("Deliberate differences") and has its own acceptance rule in the comparison suite
   (9.2);
 - VB6's errors 6 and 11 reported as results, not raised.
 
@@ -1692,7 +1783,7 @@ Every instruction that can fail has a failure block:
 It releases the statement's temporaries alive at that point, then goes to the
 statement's failure destination: for a condition (`If`, `ElseIf`, `While`,
 `Until`, a `Case` item), where False goes; for a block's opening line (`For`,
-`For Each`, `Select Case`, `SyncLock`, and `With` if the owner agrees, Q8),
+`For Each`, `Select Case`, `SyncLock`, and `With`; spec 3.4),
 after the block; for a failing `Next` (the counter's step overflows), after
 the loop (VB6's behaviour is probed first, section 12); otherwise the next
 statement. In a procedure with error slots (below) it first goes to the
@@ -1750,7 +1841,7 @@ an error stores only the number (and `Erl`), never allocates;
 |---|---|
 | `Class_Initialize` | `New` fails with its error; the object is freed without `Class_Terminate` (V7) |
 | `Class_Terminate` | the statement that released the object fails with error 40040, after the release, which stays done (V6, by rule 1); the release reports it through the context's release-failure bit, tested after the release (3.4, 7.7) |
-| an event handler | the `RaiseEvent` statement fails with the handler's error; later handlers are not called (VB6 ends the process, RF13; a deliberate difference, Q4) |
+| an event handler | the `RaiseEvent` statement fails with the handler's error; later handlers are not called (VB6 ends the process, RF13; a deliberate difference, spec 4) |
 | a `Property Get` in an expression | the statement fails |
 | an `AddressOf` callback | the adapter drops the failure; foreign code sees 0; `Err` keeps the error |
 | a worker's entry procedure | `lang-doc/threading.md`, "When a worker fails" |
@@ -1763,7 +1854,7 @@ and each check VB6 also makes; no tables, no unwinding.
 **Order** (spec 3.13). The lowering visits operands strictly left to right,
 each once, into a temporary; converting an operand is part of working it out
 (E6: `t + F(1)` with `t = "abc"` fails before `F` is called; recorded for the
-spec, Q4). Exceptions, each one place in the lowering: `For` works out end,
+spec in section 4). Exceptions, each one place in the lowering: `For` works out end,
 step, start, then sets the counter; a member call works out the arguments,
 then reads the object and checks `Nothing` (error 91; E4, E5); `Select Case`
 works out its value once and stops at the first matching line, items left to
@@ -1864,7 +1955,7 @@ saying what that means: code relying on whole numbers wrapping (hashes, CRCs)
 gets error 6 where it wrapped, so those statements do nothing; the library's
 `WrapAdd` and its kin (2.5) are the way to write such code. Removing bounds
 checks is never offered (never crash). This is a difference from VB6 and
-needs a spec line (Q4).
+has its line in spec 4.
 
 **Every function** gets `uwtable`, the hidden context parameter, `!dbg`
 locations, `"inline-max-stacksize"="16384"` and `"warn-stack-size"="65536"`
@@ -1905,6 +1996,7 @@ is either never emitted or supplied by the library under that name:
 | atomics wider than 8 bytes | `__atomic_load_16` and kin | only the 16-byte intrinsic, emitted with `+cx16` and `align 16`, which is `lock cmpxchg16b` (RS12) |
 | `llvm.pow`, `exp`, `log`, `sin`, `cos` and the other math intrinsics | `pow`, `exp`, `log`, … | never emitted: VB6's `^`, `Exp`, `Log`, `Sin`, `Cos`, `Tan`, `Atn` are library code (6.9); `Sqr` is `llvm.sqrt`, which is the `sqrtsd` instruction |
 | conversions between floating point and `i128`, half precision | `__fixdfti` and kin | never emitted |
+| `sdiv`, `udiv`, `srem`, `urem` and conversions on `iN` wider than 64 bits (`Option Bits`, 3.16) | `__divti3` and kin, or no function at all beyond 128 bits | never emitted: the library does them from 64-bit pieces (3.16) |
 
 UBE procedures are named `Module.Procedure` in the object files, never a
 C-library name, so LLVM never takes one for a known library function. **The
@@ -2188,7 +2280,7 @@ text breaks `Mid$ =` in place. Copies no program can see are avoided:
   block has room, else allocates with room to grow (at least 1.5 times). The
   200,000-append loop becomes linear. The pointer may stay the same where VB6
   makes a new block; a program can see this only through `StrPtr`, so it is
-  listed for the spec (Q4). The hook is used only where it keeps spec 3.13's
+  listed in spec 4. The hook is used only where it keeps spec 3.13's
   order (3.6); in many-thread mode, only for places no other thread can reach.
 - **Chains** `a & b & c` are one allocation and three copies.
 - **The same string on both sides** (`s = s & s`, `Mid$(s, 2) = s`): the copy
@@ -2214,8 +2306,15 @@ The ANSI copy for `ByVal` is never on the stack (VB6 code often sizes buffers
 one too small, which VB6's heap slack hides): it comes from the allocator with
 at least 16 bytes of slack and a guard word after it, checked after the call.
 A damaged guard is error 5 for the statement and the block is not reused (a
-difference VB6 cannot have, listed for the spec, Q4). A string foreign code
+difference VB6 cannot have, listed in spec 4). A string foreign code
 allocated is never kept: it is converted into a UBE block.
+
+**Functions with and without `$`** (spec 3.8). `Left`, `Right`, `Mid`,
+`Trim`, `LTrim`, `RTrim`, `LCase`, `UCase` and the others VB6 has in both
+forms have one implementation, the `$` form, returning a `String`. The name
+without `$` is a small library function returning a `Variant`: `Null` in
+gives `Null` out (VB6, RF11), anything else calls the `$` form. After
+inlining, a call with a typed `String` argument costs nothing more.
 
 **ANSI functions.** `Asc`, `Chr`, `StrConv` (`vbFromUnicode`, `vbUnicode`)
 and the file statements convert through the system's ANSI code page with
@@ -2273,7 +2372,7 @@ compatibility is not promised (spec 4). 16 bytes fit one atomic instruction.
 | `&H4000` + tag | reference | address of the typed storage | nothing |
 
 When a `Variant` becomes `Empty` or `Null`, UBE clears bytes 2-15 (VB6 leaves
-them; only `CopyMemory` can tell; listed for the spec, Q4).
+them; only `CopyMemory` can tell; listed in spec 4).
 
 **The reference tag** exists for one purpose: VB6 passes a typed variable to
 a `ByRef … As Variant` parameter as a reference, so the callee reads and
@@ -2380,7 +2479,7 @@ inside a `Variant` element iterates a copy, as VB6 (RS6).
 an object and assigning a `Variant` free arrays held in fields; if such an
 array is locked, the operation fails with error 10 before anything changes
 (VB6 gives error 0 there and writes into freed memory, RS6: a deliberate
-difference, Q4). An object destroyed while one of its arrays is locked cannot
+difference, spec 4). An object destroyed while one of its arrays is locked cannot
 fail (the release already happened): the array's block gets ORPHANED instead
 of being freed, and the unlock that brings its count to 0 with ORPHANED set
 ends its elements and frees it.
@@ -2456,7 +2555,7 @@ copy or clear that would free a locked array fails with 10 first (7.5).
 fields with hooks (strings, objects, `Variant`s, arrays, links), it is refused
 at build time: VB6 refuses `String` fields (RS17) but copies object and array
 pointers without counting them, which can crash (a deliberate difference,
-Q4).
+spec 4).
 
 **`Put` and `Get` of a record** write VB6's packed image field by field, never
 the memory image (RF6): numbers at their declared size; a `String` as a
@@ -2475,20 +2574,18 @@ locks its array. A field of a record that is itself a local, module or
 field written without a qualifier (`mRec.X` inside the class) is passed by
 address too, with a count held on `Me` for the call (7.7).
 
-**Self-referencing types** (spec 3.1; proposal, Q3). Only a field that
+**Self-referencing types** (spec 3.1, approved by the owner on 2026-12-06). Only a field that
 contains the record again *inline* (directly, through a nested record or a
 fixed array) needs anything; a field that reaches it through a dynamic array
 (`Children() As Node`) is already finite and keeps value semantics (RF19).
 Such a field gets the library type `Link` with the record as element (P6 sees
-the cycle). Recommended semantics: a counted link (8 bytes, a pointer to a
-box `[count][TypeInfo][record]`, or null), used with `Set`, `New`, `Nothing`
-and `Is`; `Let` on a link copies a record value into the box (making the box
-first if it is `Nothing`); reading through `Nothing` is error 91; copying a
-record copies its links, so the copies share boxes; boxes are found by the
-cycle collector (a doubly linked list is a cycle); a record with links cannot
-go to a `Declare`. The alternative, value semantics (copying a record copies
-the chain behind it, with a work list, never recursion), is the same `Link`
-block with a different `Value_Copy`: the mechanism serves either answer.
+the cycle). Decided semantics (spec 3.1): a counted link (8 bytes, a pointer
+to a box `[count][TypeInfo][record]`, or null), used with `Set`, `New`,
+`Nothing` and `Is`; `Let` on a link copies a record value into the box
+(making the box first if it is `Nothing`); reading through `Nothing` is error
+91; copying a record copies its links, so the copies share boxes; boxes are
+found by the cycle collector (a doubly linked list is a cycle); a record with
+links cannot go to a `Declare`.
 
 ```vb
 Type Node
@@ -2633,7 +2730,7 @@ interface class `IEnumVariant` (`Function NextItem(ByRef Item As Variant) As
 Boolean`); no such member is 438, a wrong enumerator 13; `IUnknown` is a
 library interface any reference converts to, so `Set NewEnum =
 mCol.[_NewEnum]` works; the library's `Collection` (with `Count` and indexes
-as `LongLong`) provides one. Objects are UBE objects only; COM is Q7.
+as `LongLong`) provides one. Objects are UBE objects only; COM objects come later through a library class (spec 4).
 
 **Events.** A class with events has a hidden listener list of `{listener,
 handler table}` entries in listening order. `Set wx = src` on a `WithEvents`
@@ -2643,7 +2740,7 @@ is freed, so events make no cycles. `RaiseEvent`: for each entry present when
 it started, count the listener up, call its handler, count down; a listener
 removed meanwhile is skipped. A handler that fails makes the `RaiseEvent`
 statement fail; later handlers are not called (VB6 ends the process, RF13;
-Q4). In many-thread mode the list changes under a small lock in the source,
+spec 4). In many-thread mode the list changes under a small lock in the source,
 never held while handlers run. With no listeners: one load and a test.
 
 **Cycles** (spec 7: cleaned up; VB6 leaks them, V6). A tracing collector would
@@ -3012,7 +3109,7 @@ mode.
    assigned in reverse order, released in reverse; created 11, 12, 21, 31 but
    assigned 31, 21, 12, 11, released in reverse creation order); VB6's
    irregular order in RF14 fits its reuse of freed object memory, which UBE
-   does not imitate (Q4).
+   does not imitate (spec 4).
 6. A last cycle collection, with its Terminates; then the main thread runs
    its queue of pending element ends and those handed to it (7.5).
 7. From here on, a callback from foreign code returns 0 at once: until now
@@ -3149,7 +3246,7 @@ hooked-record type, and `String`, object, `Variant`, array and record return
 types. The diagnostic names the usual reason, the `ObjPtr(Me)`-as-`lParam`
 idiom, and points to `ByVal … As LongPtr` plus `ObjectFromPointer` (7.7).
 VB6 accepts these and crashes when foreign code passes what it did not
-expect; the refusal is listed for the spec (Q4). A parameter declared `Long`
+expect; the refusal is listed in spec 4. A parameter declared `Long`
 whose name or use suggests a pointer or handle (`hWnd`, `lParam`, `wParam`,
 `lp…`) gets the same warning as in a `Declare` (8.4): foreign code passes 64
 bits there, and a `ByVal … As Long` keeps only the low half.
@@ -3259,16 +3356,13 @@ Decided (each follows from never crash or from rule 1):
 - The compiler warns at each `Declare` parameter declared `Long` whose name or
   use suggests a pointer or handle (`h…`, `lp…`, `p…`, a value from `VarPtr`,
   `StrPtr`, `ObjPtr`), pointing to `LongPtr`, as 64-bit VBA requires.
-- Whether to offer, per project, a mode in which the program's own addresses
-  stay below 2 GB, so that `StrPtr`, `VarPtr` and `ObjPtr` fit a `Long`, is a
-  product question (Q5). Measured facts (SC-L4): with
-  `/LARGEADDRESSAWARE:NO`, `ntdll` stays above 2 GB, forwarded
-  `GetProcAddress` results are high, lld-link sets `HIGH_ENTROPY_VA` unless
-  told not to, system DLLs are relocated into private copies, start-up took
-  17.3 ms against 13.8 ms, and a second 1 GB `VirtualAlloc` failed. So such a
-  mode caps the program at 2 GB (against spec 4) and still does not put every
-  address below 2 GB: only the program's own data. It is off unless the owner
-  decides otherwise.
+- There is no mode that keeps a program below 2 GB for such code (spec 4;
+  the owner, 2026-12-06: "No. UBE is not intended to be able to flawlessly
+  run any badly written VB6-program."). Old code that stores `StrPtr`,
+  `VarPtr`, `ObjPtr` or a handle in a `Long` gets error 6 when the value does
+  not fit, plus the warning above at build time. (Such a mode would not have
+  worked fully anyway: measured, SC-L4, with `/LARGEADDRESSAWARE:NO`, `ntdll`
+  stays above 2 GB and forwarded `GetProcAddress` results are high.)
 
 **Ports.** Each OS facility sits behind a small `win-lib` module (pages,
 threads and the thread-local slot, locks and waiting, text conversion, files,
@@ -3367,9 +3461,9 @@ compiler\vb6-measurements\
   value **and** equals what UBE's constant folder gives for the same
   arguments (`SoftFloat`, 6.9). VB6's value is recorded for information only:
   its x87 `fsin`, `fcos` and `fptan` reduce large arguments with a 66-bit pi
-  and can be many units off, so it is not the reference. These lines name the spec line asked for in Q4. Results for decimal
+  and can be many units off, so it is not the reference. These lines cite the line for these functions in spec 4. Results for decimal
   literals and text converted to numbers (`literal:`) are accepted when UBE
-  gives the nearest `Double`, also under Q4's line.
+  gives the nearest `Double`, citing spec 4.
 - **Where VB6 native and P-code disagree** the line is marked "split" and
   fails with "VB6 builds disagree; the spec must decide" until the spec
   decides it, as section 3.13 did for the order of evaluation.
@@ -3402,7 +3496,7 @@ UBE reads `.vbp` files. The largest comparison is the chain itself: generation
 | constants | `EXPRESSIONS.md` summary table in `Const`, `Optional`, `Enum`, statement; E10 | VB6, spec 3.10, 3.11, 4 | 6.10 |
 | agreement | folded constant = inline code = library routine, every operator and kind, `CStr` of constants | itself | 6.9 |
 | order and silent errors | E3, E4, E5, E14, C1; one probe per rule of spec 3.4 and per row of 6.13's tables, including `On Error GoTo -1` | spec 3.4, 3.13, VB6 | 6.13 |
-| native types | a program's own type with every hook, operator, conversion, element type and literal header; the build messages of 3.15 | expected | 3 |
+| native types | a program's own type with every hook, operator, conversion, element type and literal header; `Option Bits` (widths 8, 24, 64, 65, 128, 300), `Option Size`, `Value_Read` and `Value_Write` in every situation of 3.16; the build messages of 3.15 | expected | 3, 3.16 |
 | code shape | `llvm-objdump` of level-2 probes: no unexpected calls in `s = a & b`, `Set o = Nothing`, `c = c + 1` | 3.14 | 3.14 |
 | assembly | blocks, jumps to labels, calls, whole-assembly procedures with unwind directives; `__chkstk` with frames of 4 KiB to several MiB | 4.3 | 4 |
 | debug information | `llvm-pdbutil`; `lldb` breakpoint and variable reads | expected | 6.18 |
@@ -3587,7 +3681,8 @@ diagnostics**. The seed's front-end time on its own source is recorded.
 defaults, `Main`, the calling convention with the failed bit, silent errors,
 the full error state of 6.13 (`On Error` including `GoTo -1`, `Resume`,
 `WasError`, `Err.Raise` with rule 4, `Erl`); intrinsics; **native types**
-(the block, hooks, conversions, operators, element types, `TypeInfo`,
+(the block, hooks including `Value_Read` and `Value_Write`, conversions,
+operators, element types, `Option Bits` and `Option Size`, `TypeInfo`,
 literals); **`Asm`** blocks and whole-assembly procedures; foreign and
 exported procedures; in `win-lib`: `UbeStart`, `__chkstk`, `memcpy` and kin,
 `_fltused`, the stack check with commit on demand and error 28; the
@@ -3623,7 +3718,7 @@ switch). Exit: chain; determinism; self-build time recorded as the new
 baseline. **The switch:** the branch is merged; `bootstrap\bin\UBE.exe`
 becomes the compiler the gates use; the retired parts of 11.2 are deleted
 (Git keeps their history); the documents of 11.4 are corrected; the root
-`CLAUDE.md` terms are updated by the owner (Q9). From here the time rule
+`CLAUDE.md` terms are updated by the owner in his own words (the README sentence on `Err.Raise` too, which Claude brought into line with spec 3.4 on 2026-12-06). From here the time rule
 watches the new chain.
 
 **S7. Threads.** Many-thread mode: atomic counts, 16-byte `Variant` atomics,
@@ -3646,7 +3741,7 @@ and 2; variant bytes, object lifetime, files and Declare binding gates as
 they apply; the chain stays green.
 
 **S9. Cycles and links.** The cycle collector (until then objects in cycles
-leak, as in VB6); `Link` after Q3; the user documentation of native types and
+leak, as in VB6); `Link` (spec 3.1, 7.6); the user documentation of native types and
 assembly. Exit: cycles; deep structures; self-referencing-type probes; chain
 green.
 
@@ -3682,8 +3777,8 @@ otherwise; until then this list is where the conflicts are recorded:
   folder), `std-lib/CLAUDE.md`, `std-lib/README.md`: the new library layout of
   8.1.
 - the root `CLAUDE.md`: the bootstrap, seed and generation terms and
-  "runtime support" wording (Q9).
-- `lang-doc/language-spec.md`: only through the owner's answers in section 13.
+  "runtime support" wording, and the README sentence on `Err.Raise`: rewritten by the owner in his own words at the switch (S6).
+- `lang-doc/language-spec.md`: only through the owner's decisions.
 
 ### 11.5 Risks of the order
 
@@ -3731,117 +3826,27 @@ otherwise; until then this list is where the conflicts are recorded:
 | What VB6 passes to a `Declare` for a `Variant` parameter, an array `()` parameter and a record with `Variant`, object or array fields | an API that echoes its argument, byte by byte | S8 |
 | `Mid$ =` on a `Variant` that holds no string; `LSet` and `RSet` on a `String * n` and a `Variant` | probe | S4 |
 | Forms after `Unload` (spec 5, 7.8): module-level data kept; which uses reload the form (a control, `Show`, a method, a public variable, `Me`); whether `Form_Initialize` runs again; when `Form_Terminate` runs with and without `Set Form1 = Nothing`; `Unload Me` while its own procedure runs; a form shown from a local `As New` variable after the procedure returns | probe with a form project | S10 |
-| How far VB6's `^`, `Exp`, `Log`, `Sin`, `Cos`, `Tan`, `Atn` results are from the exact values (recorded for information and for the owner's Q4 decision; the 9.2 rule compares UBE with the exact value) | probe on 100,000 arguments per function | S1 |
+| How far VB6's `^`, `Exp`, `Log`, `Sin`, `Cos`, `Tan`, `Atn` results are from the exact values (recorded for information; spec 4 decides UBE's own algorithms, and the 9.2 rule compares UBE with the exact value) | probe on 100,000 arguments per function | S1 |
 
 ---
 
 ## 13. Questions for the owner
 
-Only questions that are the owner's to answer: the shape of his own additions
-to the language, a deliberate difference from VB6 that needs a line in the
-spec, or the direction of the product. Each has a recommendation. Everything
-else in this document is decided, or listed in section 12 to be measured.
+There are no open questions for the owner in this design. The owner answered
+the questions of the earlier revisions on 2026-12-06; his words are recorded
+in `language-spec.md`, and the design applies them:
 
-(Answered on 2026-12-06 and applied: forms behave as in VB6 after `Unload`,
-spec 5 and 7.8; records use the 64-bit layout while `Len` and file records
-keep VB6's form, spec 4 and 7.6.)
+| Question | His answer | Applied in |
+|---|---|---|
+| Forms after `Unload` | "Let's keep that the VB6-way." | spec 5; 7.8 |
+| Record layout | "As for record layouts and such, that will break VB6-compatibility. The syntax is the same, but addresses and memoryspaces etc are now 64bit." `Len` and `Put`/`Get` as VB6 (Claude's decision): "I approve your decision." | spec 4; 7.6 |
+| Q1, the syntax of native types | "I accept your recommendation, yet I think you should see how I have tried to imagine it." (his sketch is in spec 3.5) | spec 3.5; section 3, with `Option Bits`, `Option Size`, `Value_Read`, `Value_Write` taken from the sketch (3.16) |
+| Q5, a 2 GB mode for old `Long`-pointer API code | "No. UBE is not intended to be able to flawlessly run any badly written VB6-program. It is intended to accept the syntax, but step out of the Kindergarten. Close to C, with Basic's friendliness." | spec 1 (as a principle) and 4; 8.4 |
+| Q2 inline assembly, Q3 links for self-referencing types, Q4 spec lines for the deliberate differences, Q6 `Null` through `Left` and its kin, Q7 COM later, Q8 `With` skipped when its first line fails, Q9 the wording of `CLAUDE.md` and the README | "I approve your other recommendations." | spec 3.7 and section 4; spec 3.1 and 7.6; spec 4 ("Deliberate differences"); spec 3.8; spec 4 and 7.7; spec 3.4 and 6.13; 11.3 (S6) and 11.4 |
 
-**Q1. How a programmer writes a new native type** (section 3). Spec 3.5 says
-the syntax is shown to you before it is built. The proposal is a block,
-`Public Native Type Money … End Type`, in any module: the fields, procedures
-named `Value_Copy`, `Value_Terminate` and so on that say what happens when a
-value is copied or ends, and `Operator` and `Convert` procedures. A new value
-always starts as all zero bits, and a type that holds other values is used as
-`Dim Items As List Of Customer`. Two smaller new forms come with it, usable in
-any procedure: a parameter `ByRef Target As Any` together with a parameter of
-type `ElementInfo` that the compiler fills in with the argument's type (this
-is how `Mid$ =` changes a `String`, a `String * n` or a `Variant` in place,
-3.7). None of this is valid VB6, so no VB6 program changes meaning.
-*Recommendation:* accept it as written.
-
-**Q2. How inline assembly is written** (section 4). The proposal: Intel
-syntax; program names in braces (`{Total}`, `{Context}`, `{Retry}`); jumps to
-the procedure's own labels and calls to anything; whole procedures in
-assembly (`Asm Sub`), which is how the library's lowest pieces are written.
-The only rules are the ten in 4.3, each tied to a part of the runtime support
-that would otherwise break. *Recommendation:* accept it as written.
-
-**Q3. Types that contain themselves** (spec 3.1; 7.6). A list node that holds
-the next node cannot hold it directly, or it would be endless. The proposal:
-such a field is a link, used like an object variable (`Set`, `New`,
-`Nothing`, `Is`); copying a record copies its links, so two copies share the
-nodes behind them. The alternative copies the whole chain on every assignment
-and cannot build rings. *Recommendation:* links.
-
-**Q4. Spec lines for the deliberate differences from VB6.** The test suite
-accepts a difference from VB6 only when the spec names it. These differ
-because VB6 would crash, damage memory or end the program, or because the
-rule is better kept exact; none has a spec line yet. *Recommendation:* add
-each as one line:
-- A locked array is never freed: `G = H` while `G.Arr(2)` is passed `ByRef`
-  is error 10 (VB6 gives no error and writes into freed memory).
-- `LSet` between records that hold strings, objects, `Variant`s, arrays or
-  links is refused when the program is built.
-- A procedure named by `AddressOf` may not take a `ByVal` string, an object,
-  a `Variant` or an array, nor return one (8.2).
-- An error that leaves an event handler makes `RaiseEvent` fail and skips the
-  later handlers (VB6 ends the program).
-- Error 5 when the guard after a `Declare`'s text copy or `Long` temporary is
-  damaged (VB6 silently overruns).
-- VB6's "Advanced Optimizations" are read but not applied, with a warning.
-- Converting an operand is part of working it out, left to right (6.14).
-- Globals are released newest object first at program end (7.11).
-- A decimal literal, and text converted to a number, give the nearest
-  `Double` (VB6 sometimes does not; spec 4's rounding rule covers arithmetic
-  only).
-- `^`, `Exp`, `Log`, `Sin`, `Cos`, `Tan` and `Atn` follow UBE's own fixed
-  algorithms, accurate to within one unit in the last place and identical
-  between a `Const` and run time on every machine; VB6 computes them on the
-  x87 and its last digits can differ. The alternative, running them on the
-  x87 as VB6 does, would match VB6 more often but make a `Const` and the same
-  expression at run time disagree. The recommendation is UBE's algorithms.
-- For information, with no effect on a program's results: `s = s & x` and
-  `ReDim Preserve` may keep the same `StrPtr`/`VarPtr`; `Empty` and `Null`
-  clear the unused bytes of a `Variant`.
-
-**Q5. Old API code that keeps addresses in `Long` variables** (8.4). On
-64-bit, addresses can be above 2 GB, and `StrPtr`, `VarPtr` and `ObjPtr`
-stored in a `Long` then fail with error 6. Such code is normally changed to
-`LongPtr`, as 64-bit VBA requires, and the compiler warns where it sees it.
-The question is whether to also offer, per project, a mode that keeps the
-program's own memory below 2 GB, for old code that cannot be changed (it
-limits that program to 2 GB). *Recommendation:* offer it, off by default.
-
-**Q6. `Null` through `Left`, `Trim`, `Mid` and their kin** (RF11). In VB6
-`Left(Null, 1)` is `Null` but `Left$(Null, 1)` is error 94; database code
-relies on `Null` passing through. Spec 3.8 makes `Left` and `Left$` one
-function returning a `String`, which would turn the first into error 94 too.
-*Recommendation:* keep one implementation, but let the name without `$`
-return a `Variant` as in VB6 (`Null` in, `Null` out). This changes spec 3.8.
-
-**Q7. COM objects** (`CreateObject`, `Scripting.Dictionary`, ADO, ActiveX
-controls). The spec does not promise COM; this design covers UBE's own
-objects only, and COM is a large piece of work of its own.
-*Recommendation:* not in the first versions; later, late-bound COM objects
-through a library class; early binding, COM events and ActiveX controls
-planned with you as separate work.
-
-**Q8. `With` when its first line fails** (6.13). Spec 3.4 skips a `For`,
-`For Each`, `SyncLock` or `Select Case` block whose opening line fails. A
-`With F()` where `F` fails would leave every line inside referring to an
-object that does not exist. *Recommendation:* skip such a `With` block too,
-and add it to the list in spec 3.4.
-
-**Q9. Words in your root `CLAUDE.md` and README.** `CLAUDE.md` describes the
-bootstrap as a separate VB6 program, the seed and the two self-builds as
-`generation-1/` and `generation-2/`, points the build-time rule at a script,
-and speaks of "runtime support" as a part of its own. Under this design the
-bootstrap is a VB6 project file plus host modules, the self-builds are
-generations 2 and 3, the chain prints the time, and the runtime support is
-part of the standard library. The README's sentence on `Err.Raise` was
-brought into line with spec 3.4 rule 4 on 2026-12-06; you may want it in
-your own words. *Recommendation:* update these lines at the switch (S6), in
-your words.
+New questions are added here only when the design needs a decision that is
+the owner's: the shape of his additions to the language, a deliberate
+difference from VB6, or the direction of the product.
 
 ---
 

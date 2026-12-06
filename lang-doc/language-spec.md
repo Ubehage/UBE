@@ -59,6 +59,16 @@ The owner's words, 2026-11-30:
 > And then whatever VB needs of extended functionality to be able to compile
 > itself.
 
+A principle for choosing between compatibility and a better rule. The owner,
+2026-12-06, answering whether old API code that keeps addresses in `Long`
+variables should get a 2 GB compatibility mode: "No. UBE is not intended to be
+able to flawlessly run any badly written VB6-program. It is intended to accept
+the syntax, but step out of the Kindergarten. Close to C, with Basic's
+friendliness." Claude's reading, for the case it answered: UBE accepts VB6's
+syntax and keeps VB6's meaning for correct programs (section 2); it does not
+add modes that preserve the behaviour of
+code that only worked by accident of VB6's 32-bit world.
+
 ## 2. The rule
 
 1. **If VB6 defines it, UBE does it the way VB6 does.** Syntax, statements,
@@ -82,10 +92,24 @@ A `Type` may contain a field of its own type, directly or through other types.
 VB6 rejects this; UBE must support it. Owner, 2026-11-30: "A type that contains
 itself (self-referencing and cross-referencing) is mandated by me."
 
-How such a value is created, tested for "nothing there", copied and freed is
-**not designed yet**. The earlier text (memory allocated by merely reading a
-field, no way to find the end of a list, the whole chain copied on every
-assignment) is not adopted. This is designed with the owner before it is built.
+A field that contains its record again *inline* (directly, through a nested
+record or through a fixed-size array) is a **link**: it refers to a record
+value elsewhere, or to nothing. It is used like an object variable:
+`Set Head.Next = New Node`, `Set P.Next = Head.Next`, `If Head.Next Is
+Nothing`, `Set Head.Next = Nothing`. `Head.Next.Value = 5` reads and writes
+through the link; reading through a link that is `Nothing` is error 91. `Let`
+on a link (`Head.Next = SomeNode`) copies a record value into what the link
+refers to, making it first if the link is `Nothing`. Copying a record copies
+its links, not the records behind them, so two copies share those records. A
+field that reaches the record only through a dynamic array (`Children() As
+Node`) is not a link and keeps VB6's value semantics. A record with links
+cannot be passed to a `Declare` procedure. Records reached only through links
+are freed when nothing refers to them, rings included (section 7).
+
+Claude proposed this; the owner, 2026-12-06: "I approve your other
+recommendations." (The design is `../project-docs/Target-Design.md`, section
+7.6. The earlier text, with memory allocated by merely reading a field and the
+whole chain copied on every assignment, is not adopted.)
 
 ### 3.2 Multithreading
 
@@ -229,10 +253,13 @@ every time.
 
 A block whose opening line fails and has no condition to call False (the
 start, end or step of a `For`, the collection of a `For Each`, the object of a
-`SyncLock`, the value tested by a `Select Case`) is skipped as a whole.
+`SyncLock`, the value tested by a `Select Case`, the object or record of a
+`With`) is skipped as a whole.
 
 The `Until` rule and the skipped block were proposed by Claude. The owner,
-2026-12-05: "I approve your decisions."
+2026-12-05: "I approve your decisions." `With` was added to the list later on
+Claude's recommendation; the owner, 2026-12-06: "I approve your other
+recommendations."
 
 #### `WasError`
 
@@ -308,9 +335,63 @@ assembly and the type mechanism itself.
 **Form:** a type is defined as a block inside an ordinary module, holding its
 fields and the procedures that say how a value is created, copied, read,
 written, converted, compared and destroyed. The owner, 2026-12-06: "They should
-be typed as a block inside the module." The exact syntax is being designed
-(`../project-docs/Target-Design.md`) and is shown to the owner before it is
-built. The block form must not change the meaning of any valid VB6 program.
+be typed as a block inside the module." The block form must not change the
+meaning of any valid VB6 program.
+
+The syntax, as Claude proposed it and the owner accepted it on 2026-12-06:
+"I have thought about that for many years, but I realize I'm not tech-savvy
+enough to answer that.
+I accept your recommendation, yet I think you should see how I have tried to
+imagine it.
+Here is one of my simple ideas:"
+
+```
+Native Type MyNewType
+    Int | String                'Tells the compiler if this is a native number or a string; 2 types it knows how to handle.
+                                'It doesn't have to be either.
+    Bits <number>               'If the type is a native number, this value specifies how many bits it uses.
+                                'If the compiler needs to round it up to whole bytes or base16 or whatever, then it does so internally.
+    Size <number>               'Use only when the type is not a native number. Specify a whole number of bytes reserved to this type.
+                                'If Size is specified, then it can never be larger or smaller than this.
+    OnCreate <sub/function>     'Sub or function that is called with the handle/address to the variable being created.
+    OnDestroy <sub/function>    'Sub or function that is called with the handle/address to the variable when it is being destroyed/unloaded.
+    OnRead <function>           'Function that is called with the handle/address to the variable just before reading its value.
+                                'If this is set, the value is what the function returns.
+    OnWrite <function>          'Function that is called with 2 parameters; the handle/address to the variable and the new value, just before writing.
+                                'If this is set, this function alone writes to the type/variable.
+                                'Returns False on failed write.
+End Type
+```
+
+(Tabs in his message are shown as spaces.)
+
+The form, decided by Claude on that basis (the full rules are in
+`../project-docs/Target-Design.md`, section 3):
+
+- `[Public | Private] Native Type Name` … `End Type`, in any module, holding
+  its fields, its procedures, and `Operator` and `Convert` procedures that
+  declare its operators and conversions.
+- Option lines at the top of the block: `Option Set` (assigned with `Set`,
+  `Nothing` is its empty value), `Option Element` (it takes an element type,
+  used as `Dim Items As List Of Customer`), `Option Align 16`, and from the
+  sketch `Option Bits n` (a signed whole number of exactly n bits, any n,
+  stored rounded up internally) and `Option Size n` (exactly n bytes of
+  storage, never more or less; not combined with fields or `Bits`).
+- Procedures with fixed names are called at fixed places: `Value_Copy` when
+  a value is duplicated, `Value_Terminate` when it ends (the sketch's
+  `OnDestroy`), `Value_Read` when it is read, whose result is the value read
+  (`OnRead`), `Value_Write(NewValue)` instead of the plain store, which alone
+  writes and raises an error when the write fails, so the statement fails
+  (`OnWrite`'s "Returns False on failed write"), and others for indexing,
+  `For Each`, `New`, `Declare` calls and the debugger.
+- A new value is always all zero bits, and zero is its empty value. There is
+  no create hook (the sketch's `OnCreate`): this keeps `Dim`, `ReDim` and
+  `New` a plain memory clear that can never fail, as every VB6 type already
+  works.
+- `ByRef Target As Any` together with a parameter of the type `ElementInfo`,
+  which the compiler fills with the argument's type, lets a procedure work on
+  a value of any type in place (this is how `Mid$ =` reaches a `String`, a
+  `String * n` or a `Variant`).
 
 Two pieces of the earlier specification are not adopted: `Type Name As Byte …
 End Type`, which chose a representation but gave no control over a value's
@@ -345,23 +426,54 @@ possible within the sole limitation that the Basic runtime-support needs to
 function. If it means that some more needs to go into the compiler, then so be
 it."
 
-**Not designed yet:** the assembly dialect on each target, how a block names
-UBE variables, and the exact list of rules the runtime support needs. Assembly
-is by nature specific to one processor, so code that uses it is not portable.
-Nothing implements it today.
+The design, as Claude proposed it and the owner approved it, 2026-12-06: "I
+approve your other recommendations." (Full rules:
+`../project-docs/Target-Design.md`, section 4.)
+
+- Intel syntax on x86-64; LLVM's AArch64 syntax on ARM64. A program chooses by
+  `#If` on a target constant. Assembly is specific to one processor, so code
+  that uses it is not portable.
+- `{Name}` in the text names anything in scope: a variable, a parameter, a
+  constant (as an immediate), a procedure (as a call target), `{Context}` (the
+  thread context) and a line label of the same procedure (as a jump target).
+- A block may jump within itself and to the procedure's labels, call
+  anything, use every register and the stack.
+- `Asm Sub` and `Asm Function` are procedures written wholly in assembly, with
+  the platform's calling convention; an `Attribute` gives one a fixed linker
+  name.
+- The only rules are the ten the runtime support needs (design section 4.3):
+  `RSP` and `RBP` restored at the end of a block; the stack used page by page
+  and within the thread's stack limit; the direction flag clear and the
+  floating-point control state restored at the end and at calls; the calling
+  convention of each callee; callee-saved registers and unwind information in
+  whole-assembly procedures; managed values left well formed; long waits
+  switched to "native" in many-thread programs; `Err` changed only through
+  the library; no exception crossing a UBE frame.
+
+Not built yet.
 
 ### 3.8 One function for `Left` and `Left$`
 
 A function may be called with or without its type character: `Left` and `Left$`
-are the same function. The library therefore holds one of each such function,
-returning a `String`, and VB6's ordinary conversions give the caller the type
-it needs (`Count = Left("12345", 2)` stores 12).
+share one implementation. The name with `$` returns a `String`; the name
+without it returns a `Variant` (below); VB6's ordinary conversions give the
+caller the type it needs (`Count = Left("12345", 2)` stores 12).
 
 This replaces the owner's earlier idea of an `Adaptive Function` keyword, which
 had the same aim: "an easy fix to making identical functions like Left, Left$
 and similar." Claude recommended this smaller rule instead and the owner
 approved it on 2026-11-30: "I approve your feedback." `Adaptive` is not part of
 UBE.
+
+**`Null` passes through the name without `$`.** In VB6 `Left(Null, 1)` is
+`Null` and `Left$(Null, 1)` is error 94 (measured, review item RF11 of the
+design); database code relies on this. So there is still one implementation,
+but the name without `$` returns a `Variant` as in VB6: `Null` in gives `Null`
+out, anything else goes through the `String` version. The name with `$`
+returns a `String`. This holds for every function of this kind (`Left`,
+`Right`, `Mid`, `Trim`, `LTrim`, `RTrim`, `LCase`, `UCase` and the others VB6
+has in both forms). Claude recommended it; the owner, 2026-12-06: "I approve
+your other recommendations."
 
 ### 3.9 A program starts in `Main`
 
@@ -583,7 +695,14 @@ Other differences:
   code written in UBE.
 - Code is generated through LLVM.
 
-- Pointers and handles are 64-bit.
+- Pointers and handles are 64-bit. An address can lie above 2 GB, so old API
+  code that stores `StrPtr`, `VarPtr`, `ObjPtr` or a handle in a `Long` gets
+  error 6 when the value does not fit; it must use `LongPtr`, as 64-bit VBA
+  requires, and the compiler warns where it sees such code. There is no mode
+  that keeps a program below 2 GB for such code. The owner, 2026-12-06: "No.
+  UBE is not intended to be able to flawlessly run any badly written
+  VB6-program. It is intended to accept the syntax, but step out of the
+  Kindergarten. Close to C, with Basic's friendliness."
 - Records (`Type`) are laid out as on 64-bit Windows, as in 64-bit VBA: each
   field at a multiple of its natural alignment, so field offsets, padding and
   `LenB` follow the 64-bit layout and differ from VB6's. The owner,
@@ -603,7 +722,12 @@ Other differences:
 - There is no VB runtime DLL. Library code is compiled into the program.
 - Source files may be saved as UTF-8 as well as in a Windows code page. (Not
   built yet for code pages: today the compiler reads UTF-8 only.)
-- Binary compatibility with ActiveX and COM components is not promised.
+- Binary compatibility with ActiveX and COM components is not promised. COM
+  objects (`CreateObject`, `GetObject` and the components VB6 programs use
+  through them) are not part of the first versions. Later, late-bound COM
+  objects come through a library class; early binding, COM events and ActiveX
+  controls are planned with the owner as separate work. Claude recommended
+  this; the owner, 2026-12-06: "I approve your other recommendations."
 - Project files are `.UBE` (project), `.UBG` (group) and `.UBR` (binary
   resources). Source files keep their VB6 extensions and their VB6 headers
   (`Attribute VB_Name`, `VERSION 1.0 CLASS`). No other header is required.
@@ -611,6 +735,50 @@ Other differences:
   folder (`..\Shared\Common.bas`), as a VB6 project may. Claude proposed this;
   the owner approved it on 2026-12-05. Not built yet: the compiler refuses
   such paths today.
+
+**Deliberate differences where VB6 would crash, damage memory or end the
+program, or where UBE keeps a rule exact.** Each is a line the VB6 comparison
+suite may cite. Claude recommended them; the owner, 2026-12-06: "I approve
+your other recommendations." (Reasons and details:
+`../project-docs/Target-Design.md`, the section named in brackets.)
+
+- An array that is locked (an element passed `ByRef`, `With` on an element,
+  `For Each`) is never freed: copying or clearing the record, object or
+  `Variant` that holds it fails with error 10. VB6 gives no error and writes
+  into freed memory. (7.5)
+- `LSet` between records that hold strings, objects, `Variant`s, arrays or
+  links is refused when the program is built. VB6 refuses strings only and
+  copies the other pointers without counting them. (7.6)
+- A procedure named by `AddressOf` may not take a `ByVal` string, an object,
+  a `Variant`, an array or a record that holds such values, nor return a
+  string, an object, a `Variant`, an array or any record (foreign callers
+  expect a C return value).
+  Foreign code cannot pass UBE values. (8.2)
+- An error that leaves an event handler makes the `RaiseEvent` statement fail
+  with that error, and the later handlers are not called. VB6 ends the
+  program. (7.7)
+- A damaged guard word after the copy UBE makes for a `Declare` call (the
+  ANSI copy of a string, the 8-byte temporary for a `Long`) is error 5 for
+  that statement. VB6 silently overruns its heap. (7.3, 8.4)
+- VB6's "Advanced Optimizations" (no bounds, overflow or floating-point checks,
+  no aliasing, unrounded floating point) are read from a project and not
+  applied; the compiler warns. (6.16)
+- Converting an operand is part of working it out, in the left-to-right order
+  of section 3.13: `t + F(1)` with `t = "abc"` fails before `F` is called.
+  (6.14)
+- At program end, global variables are released newest object first. VB6's
+  order follows this where it does not reuse the memory of freed objects.
+  (7.11)
+- A decimal literal, and text converted to a number, give the nearest
+  `Double`; VB6 sometimes does not. (6.9)
+- `^`, `Exp`, `Log`, `Sin`, `Cos`, `Tan` and `Atn` use UBE's own algorithms,
+  accurate to within one unit in the last place and identical between a
+  `Const` and the same expression at run time; VB6's x87 results can differ.
+  (6.9)
+- No effect on a program's results, listed for completeness: `s = s & x` and
+  `ReDim Preserve` may keep the same `StrPtr` or `VarPtr` where VB6 makes a new
+  block; a `Variant` that becomes `Empty` or `Null` has its unused bytes
+  cleared.
 
 ## 5. Form behaviour
 
@@ -686,11 +854,11 @@ language.
 
 Kept short. Each needs one answer from the owner.
 
-1. **The design of self-referencing types** (section 3.1).
-2. **The design of extensible native types** (section 3.5).
-3. **The design of inline assembly** (section 3.7).
+The designs of self-referencing types (section 3.1), extensible native types
+(section 3.5) and inline assembly (section 3.7) were open here; the owner
+decided them on 2026-12-06.
 
-4. **A short way to write "the address of".** The owner, 2026-12-05: "I propose
+1. **A short way to write "the address of".** The owner, 2026-12-05: "I propose
    we introduce brackets `[]` as is standard in many other languages. Besides
    the few standard address-functions in VB6, brackets can be used on any
    identifier, routine or known external call." Not decided yet, because
