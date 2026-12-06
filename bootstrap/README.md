@@ -75,7 +75,9 @@ internal compiler error.
 
 The tests of the bootstrap are gates under `compiler\tests\`: `seed-builds`,
 `whole-agrees`, `internal-errors`, `command-line`, `chain` and
-`project-lists-agree`. Run them with `compiler\tests\run-gates.ps1`.
+`project-lists-agree`. The library's gate `std-lib\tests\operator-rules`
+tests `OperatorRules`, which the `.vbp` lists, so VB6 compiles and checks it
+with the seed. Run them with `compiler\tests\run-gates.ps1`.
 
 ## Verification
 

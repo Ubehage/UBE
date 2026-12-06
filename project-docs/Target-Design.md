@@ -517,7 +517,9 @@ Which operator is used:
 1. Both operands core kinds: the core operator.
 2. Both VB6 types: the shared rule table `OperatorRules` (6.9) gives VB6's
    answer, the kind both operands are converted to or a mixed operator
-   (`Currency + Double` is `Double`; `Currency + Long` uses `Currency`'s `+`).
+   (`Currency * Double` is `Double`; `Currency + Double` and `Currency + Long`
+   use `Currency`'s `+`, as measured in `NUMBERS.md` "Operators on every
+   kind").
 3. A program's type: an operator whose parameter types match exactly; else
    the operator of that symbol in the type's block with both parameters of
    that type, the other operand converted (3.5); else "Operator + is not
@@ -1578,14 +1580,128 @@ variable or parameter of a declared type it is converted with a range check
 kind (`Hex`), it takes VB6's kind if the value fits, else the next wider of
 `Byte`, `Integer`, `Long`, `LongLong` (`NarrowestKind`, a short chain of
 compares, emitted only where the kind is used). A result beyond 64 bits in a
-`Variant` becomes a `Double` (spec 3.11), not error 6; with a declared target
-it is error 6.
+`Variant` becomes a `Double` (spec 3.11), not error 6.
+
+**Intermediates between typed values** (spec 3.11, "Intermediate results
+between typed values"; `OperatorRules` answers `OverflowExact128`): a
+whole-number intermediate beyond 64 bits goes on exactly in 128 bits, and only
+the final value must fit where it is stored (error 6 at the store). An
+intermediate beyond 128 bits is error 6 when the final value goes into a
+whole-number kind; when it goes into a `Single`, a `Double` or a `Variant`,
+the 128-bit path converts it to the nearest `Double` and goes on in `Double`
+(spec 3.11, "What still fails"). The binder knows the destination and passes
+it to the lowering. So with `LongLong` variables
+`r = (a * b) \ c` is right when `a * b` is beyond 64 bits but the quotient
+fits `r`.
 
 The lowering uses the narrowest width that gives the same answer (spec 3.11):
 a single `Long` operation stored into a `Long` uses the 32-bit overflow
 intrinsic, because if it overflows the 64-bit answer does not fit a `Long`
 either; chains such as `L = I * 1000 + J` stay in 64 bits with one range
-check at the store.
+check at the store. Each 64-bit operation of a chain uses LLVM's overflow
+intrinsic (`llvm.sadd/ssub/smul.with.overflow.i64`). Code whose values stay
+within 64 bits runs the same instructions as before: the branch on the
+overflow flag was there already for error 6.
+
+**The 128-bit path.** Each overflow site branches to its own cold entry, which
+carries in every value the expression has already worked out (operands, call
+results, converted operands: they are never worked out again, spec 3.13), and
+the overflowed operation's exact 128-bit result. From that site the rest of
+the expression is emitted in its 128-bit form; an operand not yet worked out
+at that point is worked out there, once, in the same left-to-right order. A
+128-bit value is two `i64` halves. The path uses only the library's 64-bit
+pieces (2.5), never an `i128` `sdiv`, `srem`, `mul` with overflow or a
+conversion, which LLVM turns into C-library calls (6.16):
+
+- `+` and `-`: add and subtract with carry; error 6 when the result does not
+  fit 128 bits.
+- `*`: on the magnitudes, the sign applied afterwards. The 64 × 64 → 128
+  products of the halves use `MulHigh` (signed, one `imul`) with the sign
+  correction that gives the unsigned high half (add the other factor when a
+  factor's top bit is set), and `UnsignedLess` for the carries; a nonzero
+  product of the two high halves, a carry out of the top, a magnitude above
+  2^127, or 2^127 for a non-negative result is error 6 (2^127 is allowed
+  only for a negative result).
+- `\` and `Mod`: a long division on the magnitudes that never fails while the
+  quotient fits 128 bits. With a divisor below 2^64: the high half is divided
+  first, then the remainder and the low half, each step by `Div128` in its
+  unsigned form (`div`), whose quotient always fits because the remainder is
+  below the divisor; with a larger divisor: shift and subtract, at most 64
+  steps (the quotient is below 2^64). The quotient takes the sign of the
+  operands, the remainder that of the dividend (VB6's `Mod`); a divisor of 0
+  is error 11; only -2^127 `\` -1 does not fit (error 6). `Div128`'s own
+  in-range check (6.16) is not used here.
+- The minus sign: two's complement on the halves; -(-2^127) is error 6.
+- `\`, `Mod` and the logical operators on a `Single`, `Double`, `Currency`,
+  `Decimal` or text operand (spec 3.11): the value is rounded to even into
+  128 bits (a library routine from the IEEE bits: exponent, mantissa and a
+  shift; `Currency`, `Decimal` and `Date` always fit). A `Single` or
+  `Double` beyond 128 bits gives, for `Mod`, the exact remainder of the
+  floating-point value (library code, no `frem`, 6.16) and, for `\`, the
+  exact quotient cut towards zero, then rounded to the nearest `Double`
+  (multi-precision library code on the IEEE bits); a divisor that rounds to
+  0 is error 11; the logical operators give error 6
+  (`OperatorRules`: `FloatWhenBeyond128`).
+
+Where a 128-bit intermediate goes (spec 3.11, "Intermediate results between
+typed values"):
+
+- **another whole-number operation or a logical operator**: it goes on in 128
+  bits (`And`, `Or`, `Xor`, `Eqv`, `Imp`, `Not` on the two halves);
+- **a comparison**: it is compared exactly in 128 bits with the other operand
+  (sign-extended, or converted as the comparison's kind says), and never
+  fails: `If a * b > c` is not a store;
+- **a `Single` or `Double` operand, `/`, `^`, or a conversion to `Single` or
+  `Double`**: it is rounded once, correctly, to that kind (a library routine
+  from the halves with a sticky bit; never `sitofp` on `i128`);
+- **a `Currency` or `Decimal` operand**: the operation is done in `Decimal`
+  when the value fits 96 bits, otherwise in `Double` (spec 3.11's table);
+  **a `Date` operand**: in `Double`;
+- **a conversion to a declared kind** (`CCur`, `CDate`, `CBool`, `CInt`, …):
+  the conversion checks the range of that kind (error 6), as a store does;
+- **a `Variant` operand** (`l * l2 + V`): it becomes the nearest `Double`
+  first, as every result beyond 64 bits does beside a `Variant`;
+- **a store**: into a variable, a field, an array element or a `ByVal`
+  parameter of a whole-number kind, and the bounds of a `For`: one range
+  check of the final value (error 6). Into a `Variant`, into a parameter of a
+  kind-dependent function (`Hex`), or turned into text (`&`, `CStr`): the
+  value takes `NarrowestKind`, and beyond 64 bits it is the nearest
+  `Double`.
+
+The folder (6.10) and the library's run-time routines give the same answers
+on the same pieces; the gate "Whole agrees" grows a 128-bit part with them.
+
+**In a `Variant` operation** (an operand held in a `Variant`, 7.4), each
+operation is its own result: beyond 64 bits it becomes a `Double` (spec 3.11)
+and nothing runs in 128 bits; `OperatorRules` answers `OverflowToDouble`. A
+rounded operand (`V(1E+19) Mod 7`) is still carried in 128 bits, so the
+operation itself does not fail.
+
+**The other kinds** (spec 3.11, "The same rule for every kind"; the answers
+`OverflowToDouble` and `OverflowToDecimal`). The same pattern, a test that
+exists anyway and a cold path only after an overflow, in every form:
+
+- **`Single`**: the SSE operation gives infinity on overflow, and the result
+  is tested after each operation anyway (7.2: VB6 never produces infinity).
+  The cold path redoes that one operation in `Double` from the same operands
+  (already worked out, never again) and goes on in `Double`; a `Double` that
+  overflows there is error 6. Stored into a `Single`, the final value is
+  range-checked (NUMBERS.md N4's limit).
+- **`Date`**: a `Date` result is tested against the range of years 100 to
+  9999 after each operation (7.2); out of range it is kept as the `Double` it
+  already is, and only a store into a `Date` checks the range.
+- **`Currency`**: the 64-bit add, subtract or `MulHigh`/`Div128` multiply of
+  7.2 already tests for overflow; on overflow the library's `Currency`
+  operation redoes it in `Decimal` (96-bit integer and scale 4, exact) and
+  the calculation goes on in `Decimal`; beyond 96 bits it becomes a `Double`.
+  Stored into a `Currency`, the final value is range-checked.
+- **`Decimal`**: the library's `Decimal` operations test the 96-bit limit
+  already; beyond it the result becomes the nearest `Double`.
+- **`Double`** and `^`: error 6, as in VB6; no larger kind exists.
+
+These are library routines and the compiler's inline tests; none needs a
+C-library call (6.16). The constant folder (6.10) gives the same answers with
+`SoftFloat` and `Whole`.
 
 ### 6.9 One rule table, and exact constants
 
@@ -1601,6 +1717,62 @@ errors. It is written in the shared-source profile (only `Enum`s, records and
 compiler included), and is also listed in the `.vbp` for the seed. It
 is read by the binder, the constant folder (declarations, statements, `#If`)
 and the library's `Variant` operations.
+
+**Its interface** (built in S2; gate `std-lib\tests\operator-rules`):
+
+- `OperatorRule(Operation, LeftKind, LeftForm, RightKind, RightForm, Mode)
+  As OperatorAnswer`. `LeftKind` is `KindNone` for `Not` and the minus sign.
+  The kinds are VB6's types, `LongLong`, `LongPtr`, `Variant` (declared),
+  `Empty`, `Null`, `Object`, `ErrorValue` (VB6's `CVErr` value) and `Error`
+  (unknown, after a reported error, 6.7). **Each operand also has a form**,
+  `FormTyped`, `FormConstant` or `FormInVariant`, because the pair of kinds
+  does not decide the answer: a whole-number result beyond 64 bits becomes a
+  `Double` only in a `Variant` (spec 3.11); a divisor of 0 held in a `Variant`
+  is error 6, not 11 (N2); and a comparison of text with a number follows
+  rule 1, 2, 3 or 5 of N3 by where each operand comes from.
+- `OperatorAnswer`: `Allowed` and `BuildError` (refused when the program is
+  built); `ResultKind`; `ConvertTo`, the kind both operands are converted to;
+  `Method`; `Wide64` (6.8); `Overflow`, what a result that does not fit
+  does: `OverflowError` (error 6 when the statement runs, a build error in a
+  declaration, 6.10: a `Double` result), `OverflowToDouble` (it becomes a
+  `Double`: a `Single`, `Date` or `Decimal` result in every form, typed,
+  constant or in a `Variant`, and a whole result beyond 64 bits with an
+  operand in a `Variant`), `OverflowToDecimal` (a `Currency` result becomes a
+  `Decimal` while it fits 96 bits, then a `Double`) or `OverflowExact128` (a
+  whole-number intermediate between typed values or constants goes on in 128
+  bits, 6.8), all by spec 3.11 "The same rule for every kind";
+  `FloatWhenBeyond128` (`\` and `Mod` with a `Single`, `Double` or text
+  operand beyond 128 bits work on the floating-point value, 6.8; otherwise
+  such an operand is error 6); `TextMode`, the compare mode the
+  method uses for text; `ZeroDivisorError`; `AlwaysFails`, an error the
+  operation always raises when it runs.
+- `ConversionRule(FromKind, TargetKind) As ConversionAnswer`: `Allowed`,
+  `BuildError`, `Method`, `Errors` (the set of run-time errors it can raise:
+  6, 13, 91, 94, 424, 438) and `AlwaysFails`.
+- `NarrowestKind(Value As Whole, Kind)`: the kind a widened whole-number
+  result takes where no variable gives it one (6.8).
+
+**The form travels with a `Variant` operation.** For an operand that is a
+declared `Variant` the binder gets `MethodVariantDynamic`, and the answer is
+found when the program runs, by the library asking `OperatorRule` with what
+the `Variant` holds and `FormInVariant`. The other operand's form is known
+only to the binder: `V = S` with `S` a declared `String` follows N3 rule 1,
+`V = W` with two `Variant`s rule 3. So the binder passes the static form of
+the operand that is not a `Variant` (typed or constant) to the library's
+`Variant` operation, as an argument of its call or by choosing the exact
+mixed operator of 3.6 (`Variant = String`), and the library passes it on to
+`OperatorRule`.
+
+**A Boolean beside text follows the regional words** (NUMBERS.md "A Boolean
+beside text"). In N3 rule 1 VB6 writes a `Boolean` as the regional word for
+True or False ("Sand" on a Danish machine) although `CStr(True)` is "True";
+in rule 2 it reads the text with those words. The answers say so with their
+own methods, `MethodTextCompareLocalBoolean` and
+`MethodCompareTextAsLocalBoolean`, so the library's comparison does not turn
+the `Boolean` into text through `ConversionRule(Boolean, String)` (which is
+`CStr`'s "True"); it uses the regional words from
+`HostText.RegionalSettings` in the compiler and the operating system's
+locale at run time (8.4).
 
 The *values* have two implementations: the compiler's exact routines and the
 library's run-time code. The seed cannot link the library, and VB6's own
@@ -1706,9 +1878,34 @@ records (a kind and a `Whole`, the IEEE bits in a `Whole`, or a `String`).
 
 - **In a declaration** (`Const`, `Optional`, `Enum`, `#Const`, `#If`): a
   failure is a build error with VB6's message ("Overflow", "Division by zero",
-  "Type mismatch", "Invalid procedure call or argument"). Spec 3.10 applies:
-  an overflowing whole-number result widens (to `LongLong`, and `Single` to
-  `Double`), but the declared type still sets the limit.
+  "Type mismatch", "Invalid procedure call or argument"). Spec 3.10 applies
+  to `+`, `-`, `*`, `/`, `\`, `Mod` and the minus sign: an overflowing
+  whole-number result widens (to `LongLong`, then `Double`), a `Single` to
+  `Double` (`3E+38! / 0.1!`), and by spec 3.11's table a `Date` and a
+  `Decimal` to `Double` and a `Currency` to `Decimal`, then `Double`. Only a
+  `Double` result beyond the largest `Double` (`^` included) is "Overflow".
+  The declared type still sets the limit.
+- **128-bit intermediates** (spec 3.10, 3.11, `OverflowExact128`): the folder
+  works a whole-number intermediate beyond 64 bits out exactly in 128 bits,
+  in a declaration and in a statement alike, with the operations and
+  consumers of 6.8 (comparisons exact, conversion to `Single` or `Double`
+  rounded once). Only the final value is checked against its target; an
+  untyped `Const` whose whole-number value is beyond `LongLong` becomes the
+  nearest `Double` (3.10). An intermediate beyond 128 bits fails with error
+  6 ("Overflow") when the target is a whole-number kind, and becomes the
+  nearest `Double` when the target is a `Single`, a `Double`, a `Variant`
+  or an untyped `Const`. A logical operator on a value beyond 128 bits
+  always fails,
+  while `\` and `Mod` on a `Single` or `Double` beyond 128 bits are worked
+  out on the floating-point value with `SoftFloat` (6.9). The seed's
+  `Whole` holds a `Decimal` of 96 bits, the UBE build's a `LongLong`, so
+  neither holds 128 bits: a 128-bit value is a record of two `Whole`s, the
+  high half signed and the low half as 64 raw bits, with add, subtract,
+  multiply (on 32-bit pieces, as `WholeMultiply`), divide and compare written
+  in shared source on `Whole`'s operations and shifts. Both builds fold the
+  same way, and the results are checked against PowerShell's `[bigint]` like
+  `Whole` itself (gate "Whole agrees"). It is built with the constant folder
+  (S2 work item 3).
 - **In a statement**: a failing operation is not folded; the statement raises
   the error when it runs, and the compiler warns ("This statement always
   fails with error 6"). A warning changes nothing and can be switched off.
@@ -2024,7 +2221,7 @@ is either never emitted or supplied by the library under that name:
 | any floating-point use | the symbol `_fltused` (L2) | supplied (4.2) |
 | `llvm.floor`, `ceil`, `trunc`, `round`, `rint`, `nearbyint` (no `roundsd` without SSE4.1) | `floor`, `ceil`, `trunc`, `round`, `rint` | never emitted: `Int`, `Fix`, `Round`, `CLng` and the other roundings are library code on `cvtsd2si`/`cvtss2si` with explicit range tests (7.2) |
 | `frem` | `fmod` | never emitted: VB6's `Mod` rounds floating operands to whole numbers first (7.2) |
-| `sdiv`, `udiv`, `srem`, `urem` on `i128`; `llvm.smul.with.overflow.i128` | `__divti3`, `__udivti3`, `__modti3`, `__umodti3`, `__muloti4` | never emitted: the `Div128` intrinsic is the `idiv`/`div` instruction through inline assembly after explicit checks (divisor 0, quotient in range: error 6 or 11); `MulHigh` is an `i64` × `i64` → `i128` multiply, which is one `imul` |
+| `sdiv`, `udiv`, `srem`, `urem` on `i128`; `llvm.smul.with.overflow.i128` | `__divti3`, `__udivti3`, `__modti3`, `__umodti3`, `__muloti4` | never emitted: the `Div128` intrinsic is the `idiv`/`div` instruction through inline assembly after explicit checks (divisor 0, quotient in range: error 6 or 11); `MulHigh` is an `i64` × `i64` → `i128` multiply, which is one `imul`. The 128-bit path of typed intermediates (6.8) is built only from these, add and subtract with carry, and shifts: the unsigned high half of a product is `MulHigh` with a sign correction, and its long division uses `Div128`'s unsigned `div` only with a remainder below the divisor, so the quotient always fits and the in-range check never fails |
 | atomics wider than 8 bytes | `__atomic_load_16` and kin | only the 16-byte intrinsic, emitted with `+cx16` and `align 16`, which is `lock cmpxchg16b` (RS12) |
 | `llvm.pow`, `exp`, `log`, `sin`, `cos` and the other math intrinsics | `pow`, `exp`, `log`, … | never emitted: VB6's `^`, `Exp`, `Log`, `Sin`, `Cos`, `Tan`, `Atn` are library code (6.9); `Sqr` is `llvm.sqrt`, which is the `sqrtsd` instruction |
 | conversions between floating point and `i128`, half precision | `__fixdfti` and kin | never emitted |
@@ -2218,7 +2415,8 @@ These are VB6's forms, so `Put`/`Get`, `CopyMemory` and APIs see VB6's bytes.
 
 **Arithmetic** (spec 3.10, 3.11; 6.8). Typed `Long` arithmetic stored into a
 `Long`: a 32-bit `add` and a jump on overflow. Chains: 64 bits and one range
-check at the store. Where the kind is visible, `NarrowestKind`; beyond 64
+check at the store; an intermediate beyond 64 bits goes on in 128 bits on
+the cold path of 6.8. Where the kind is visible, `NarrowestKind`; beyond 64
 bits in a `Variant`, a `Double`.
 
 - **`\`, `Mod` and the logical operators on `Single`, `Double`, `Currency`,
@@ -2228,19 +2426,25 @@ bits in a `Variant`, a `Double`.
   even. LLVM's `fptosi` is poison out of range and `llvm.lrint` is not
   specified there, so neither is used.
 - **Whole-number `\` and `Mod`**: a divisor of 0 is error 11. The smallest
-  value `\ -1` is error 6; the smallest value `Mod -1` is 0. Both are tested
-  before the divide, because LLVM's `sdiv` and `srem` are undefined there and
-  x86's `idiv` faults.
+  value `\ -1` is 2^63: between typed values it goes on in 128 bits (6.8),
+  in a `Variant` it is a `Double`; the smallest value `Mod -1` is 0. Both are
+  tested before the divide, because LLVM's `sdiv` and `srem` are undefined
+  there and x86's `idiv` faults.
 - **Floating point**: IEEE, correctly rounded (spec 4). VB6 never produces
   infinity or NaN: after each operation the result is tested (2-3
   instructions); `0 / 0` is error 6, `x / 0` error 11 (N2). Per operation,
-  because an overflow in the middle can vanish later.
+  because an overflow in the middle can vanish later. A `Single` that
+  overflows is redone in `Double` on a cold path and the calculation goes on
+  in `Double` (spec 3.11, 6.8); a `Double` that overflows is error 6.
 - **`Currency`** (library): add and subtract 64-bit with overflow check;
   multiply is `MulHigh`/`Div128` by 10,000 with VB6's rounding (about 15
-  instructions); divide uses a 128-bit intermediate. **`Decimal`**: 96-bit
-  integer and scale, VB6's scale rules, banker's rounding, inside `Variant`.
-  **`Date`**: a `Double` with VB6's range (years 100 to 9999) and its sign
-  rule for times before 1899-12-30.
+  instructions); divide uses a 128-bit intermediate. On overflow the library
+  redoes the operation in `Decimal` and the result is a `Decimal`, beyond 96
+  bits a `Double` (spec 3.11). **`Decimal`**: 96-bit integer and scale, VB6's
+  scale rules, banker's rounding, inside `Variant`; beyond 96 bits a
+  `Double`. **`Date`**: a `Double` with VB6's range (years 100 to 9999) and
+  its sign rule for times before 1899-12-30; a result outside that range is
+  kept as a `Double` (spec 3.11), and only a store into a `Date` fails.
 - Conversions to whole numbers round to even, as VB6.
 
 **Floating-point results differ from VB6 in the last bit in about 2 of
@@ -3472,7 +3676,13 @@ compiler\vb6-measurements\
   locale-dependent values carry the prefix `locale:`; pointers appear only as
   comparisons. `ProbeOutput` has typed procedures (`RLong`, `RText`,
   `RBool`, `RDouble`, …), not a `Variant` parameter, so probes run on the new
-  compiler from S3, long before `Variant` exists (S8).
+  compiler from S3, long before `Variant` exists (S8). Probes of `Variant`
+  behaviour also use `ProbeVariant.bas` (`Rv`: the error, or `TypeName`,
+  `VarType` and a value written without regional settings), and the classes
+  `ProbeClass.cls` (no default member) and `ProbeDefault.cls` (default member
+  4), all in `probes\`. `Main.bas` holds the module `ProbeMain`: VB6 refuses a
+  module named `Main` ("Main can't be module, type, project, or form name",
+  measured 2026-12-06).
 - `run-probes.ps1 -Record` (needs VB6) builds each probe native and P-code,
   runs both and writes the records. Every run has a time limit (default 60
   s); its outcome is output, "crashed" (with the exit code) or "timed out".

@@ -43,16 +43,18 @@ Its record, evidence and fixes are in
 
 ### Work order for S2 (11.3)
 
-1. [ ] **`OperatorRules`** (Target-Design 6.9): the one table of result
+1. [x] **`OperatorRules`** (Target-Design 6.9): the one table of result
    kinds and conversions for operators. Shared source,
    `../std-lib/src/portable/OperatorRules.bas`, listed in
-   `../bootstrap/UBE-Bootstrap.vbp` and `Compiler.UBE` (5.10). Gate: a test
-   `.vbp` that checks the table against the VB6 measurements it rests on
-   (`vb6-measurements/EXPRESSIONS.md`, `NUMBERS.md`).
+   `../bootstrap/UBE-Bootstrap.vbp` and in `../std-lib/UBECore.UBE`;
+   `Compiler.UBE` gets it with the library (5.10). Verified on the VB6
+   machine 2026-12-06, all gates passing. Record:
+   [`../std-lib/tests/operator-rules/README.md`](../std-lib/tests/operator-rules/README.md).
 2. [ ] **`SoftFloat`** (6.9): exact `Single`/`Double` arithmetic and
    conversions on IEEE bits held in a `Whole`, used by the constant folder.
    Shared source, `../std-lib/src/portable/SoftFloat.bas`, in the `.vbp` and
-   `Compiler.UBE`. Gate: the floating-point folding gate of 11.3 (VB6 build),
+   `../std-lib/UBECore.UBE`; `Compiler.UBE` gets it with the library (5.10).
+   Gate: the floating-point folding gate of 11.3 (VB6 build),
    with PowerShell's SSE2 `[double]` and `[float]` as the reference.
 3. [ ] **The front end, P0-P7b** (6.2-6.12), one pass at a time, with
    diagnostics (6.20) and `/dump`. Each pass lands with its gate, which runs
@@ -87,8 +89,10 @@ S1 (the VB6 comparison suite) runs alongside, under the same rules.
 - **`HostWork.RunWork` and `CompilerWork.DoWork` are missing on purpose.** VB6
   cannot build a call to a procedure that does not exist, and a stub module is
   not allowed.
-- **`../std-lib/UBECore.UBE` has no `Source` line** until the library's first
-  module; `../lang-doc/project-files.md` requires one.
+- **`../std-lib/UBECore.UBE` lists only `OperatorRules`** so far; it is not a
+  complete library project until `WholeArithmetic` and `Machine` (item 4):
+  `OperatorRules.NarrowestKind` uses the type `Whole`, which in the library
+  comes from `WholeArithmetic`.
 - **`HostLimits` holds the design's values** (256 blocks, 512 expression
   levels) until the seed's stack use per nesting level is measured on the
   walks of S2 (Target-Design section 12).

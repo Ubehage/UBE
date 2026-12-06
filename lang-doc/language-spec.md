@@ -510,16 +510,21 @@ Const Day As Long = 24 * 60 * 60       ' 86400
 Const Big As LongLong = 65536 * 65536  ' 4294967296
 ```
 
-This holds for `+`, `-`, `*`, `\` and the minus sign. What the result
-is given to still sets its limit: `Const Small As Integer = 30000 + 30000`
-is refused, and so is a whole number outside a `LongLong`. Arithmetic on
+This holds for `+`, `-`, `*`, `/`, `\`, `Mod` and the minus sign. Intermediate
+results are worked out exactly, in 128 bits where 64 are not enough (section
+3.11). A whole-number result beyond `LongLong` becomes a `Double`, and so
+does a `Single` result too large for a `Single` (`3E+38! / 0.1!`): the kind
+that holds it (section 3.11, "The rule behind all of this"). (Claude's
+application of the owner's rule, 2026-12-06.) What the result is given to
+still sets its limit: `Const Small As Integer = 30000 + 30000` is refused, and
+so is a value that does not fit a declared kind. Arithmetic on
 variables is not widened this way: section 3.11 gives its kind, and a result
 that does not fit that kind is error 6 when the statement runs.
 
 The owner's words, 2026-12-03: "Let constant expressions be whatever the user
 want them to be; within their limits obviously."
 
-### 3.11 Whole-number arithmetic works in 64 bits
+### 3.11 Arithmetic does not fail while a kind holds the result
 
 In VB6 two `Integer`s are added as an `Integer` and two `Byte`s as a `Byte`,
 so `i * 1000` with an `Integer` of 30000 is error 6 even when the result is
@@ -527,9 +532,10 @@ going to a `Long`.
 
 In UBE `+`, `-`, `*`, `\`, `Mod` and the minus sign before a value are worked
 out in 64 bits, whatever the kinds of the whole numbers involved (`Byte`,
-`Integer`, `Long`, `LongLong`). The operation fails with error 6 only when its
-result does not fit 64 bits. Storing the result in a variable that is too
-narrow for it fails, with error 6, at the assignment.
+`Integer`, `Long`, `LongLong`). A result beyond 64 bits does not fail
+either. Between typed values the calculation goes on in 128 bits, and in a
+`Variant` the result becomes a `Double` (both below). Storing the result in a
+variable that is too narrow for it fails, with error 6, at the assignment.
 
 The owner's words, 2026-12-05: "Any operation that can be done in 64bit, must
 not fail regardless of the receiving datatype. Assigning the value will the
@@ -567,11 +573,80 @@ The same holds where VB6 first turns a value into a whole number: `\`, `Mod`,
 `Currency` or `Decimal` value, or with a number written in the program that is
 too large for a `Long`. The value is rounded as VB6 rounds it (to even), and
 the operation works in 64 bits. VB6 makes such a value a `Long` and gives
-error 6 above the range of a `Long`; UBE gives error 6 only when the value or
-the result does not fit 64 bits. The result has the kind VB6 gives it when it
-fits, otherwise `LongLong`. The owner, 2026-12-05: "I don't want any stupid
-artificial limitations on arithmetic operations as in VB6. It should be native
-64bit."
+error 6 above the range of a `Long`. In UBE the limit goes too. A rounded
+value beyond 64 bits is carried exactly in 128 bits. With a `Single` or
+`Double` value beyond 128 bits, `Mod` is worked out exactly on the
+floating-point value, and `\` gives the exact quotient, cut towards zero,
+then rounded to the nearest `Double`. So
+`1E+19 Mod 7` and `1E+300 \ 7` work. Only the logical operators fail, with
+error 6, on a value beyond 128 bits, because no kind holds its bits. The
+result has the kind VB6 gives it when it fits, otherwise `LongLong`. (Claude's
+application of the owner's rule below, 2026-12-06.) A result beyond 64 bits
+follows the rule above:
+in a `Variant` it becomes a `Double`, and stored into a variable that is too
+narrow for it, it is error 6 at the assignment. So
+`V(-9223372036854775808#) \ V(-1)` is the `Double` 9223372036854775808. The
+owner, 2026-12-05: "I don't want any stupid artificial limitations on
+arithmetic operations as in VB6. It should be native 64bit."
+
+**The rule behind all of this:** where a kind exists that holds the larger
+result, the result takes that kind instead of failing, and nothing a
+calculation works with in between fails while the machine can still hold
+it. The owner, 2026-12-06: "Basically, if we have a datatype that can store
+the larger result, then default to that. One thing that always annoyed me
+with VB6, is that for example Mod-operations are limited to Long. Any
+temporary result or whatever the algorithm works with that exceeds a Long,
+fails the statement. We must get rid of all such artificial limitations."
+The larger kind for a whole-number result beyond 64 bits is `Double`, as in
+VB6, where a `Long` result too large for a `Variant` becomes a `Double`.
+`Decimal` would keep more digits up to 96 bits, but VB6 makes a `Decimal`
+only from `CDec` or a `Decimal` value. A `Decimal` appearing by itself would
+make later arithmetic slower and change its results. (Claude's choice of
+kind, 2026-12-06.)
+
+**The same rule for every kind.** It covers every arithmetic result, not
+only whole numbers (Claude's application of the owner's rule, 2026-12-06):
+
+| Result too large for its kind | Becomes |
+|---|---|
+| `Single` | `Double` |
+| `Date` | `Double` (VB6 already does so when a value is in a `Variant`) |
+| `Currency` | `Decimal`, while it fits 96 bits; beyond that, `Double` |
+| `Decimal` beyond 96 bits | `Double` |
+| A whole number beyond 64 bits | between typed values, 128 bits (below); in a `Variant`, `Double` |
+
+`Currency` becomes a `Decimal`, not a `Double`, because money must stay exact
+to the last digit. VB6 itself ranks `Decimal` above `Currency` in precision.
+Between typed values the calculation goes on in the larger kind, and only
+the final value must fit the place it is stored in, as for whole numbers.
+Code whose results fit pays nothing: the larger kind is used only after an
+overflow.
+
+What still fails with error 6:
+- a `Double` result beyond the largest `Double`, including `^`: no larger
+  kind exists;
+- the logical operators on a value beyond 128 bits;
+- a whole-number intermediate beyond 128 bits between typed values, when the
+  final value goes into a whole-number kind. Going on as a `Double` there
+  would give a whole-number answer that is silently wrong in its last digits,
+  and an error is better than a wrong answer. When the final value goes into
+  a `Single`, a `Double` or a `Variant`, the calculation goes on as a `Double`
+  instead;
+- storing any value into a declared kind that does not hold it.
+
+**Intermediate results between typed values.** When a whole-number
+intermediate result goes beyond 64 bits, the calculation goes on exactly in
+128 bits. Only the final value must fit the place it is stored in. So with
+`LongLong` variables, `r = (a * b) \ c` gives the right answer when `a * b`
+is beyond 64 bits but the quotient fits `r`. An intermediate beyond 128 bits
+is error 6. Code whose values stay within 64 bits pays nothing: the 128-bit
+path runs only after an overflow. Claude proposed this; the owner,
+2026-12-06: "Yes, I approve that recommendation."
+
+A comparison of such an intermediate is exact and never fails
+(`a * b > c`). Converting one to `Single` or `Double` rounds it correctly.
+Next to a `Variant` value it becomes a `Double`, as any result beyond 64
+bits does there. (Claude's reading of the approved rule, 2026-12-06.)
 
 Everything else is as in VB6: `And`, `Or` and `Not` keep the kind of their
 whole-number values (`Not` of a `Byte` is a `Byte`); a number written in a

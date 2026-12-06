@@ -249,9 +249,12 @@ Source:
    bits after rounding as VB6 rounds (to even). The result is `Long` when it
    fits, otherwise `LongLong` (3.11). `V(Double 1E+10) \ 1` gives `LongLong`
    10000000000 (VB6: error 6). `V(Double 1E+10) Mod 7` gives `Long` 4.
-4. **`Single` that overflows**: with a `Variant` operand, `Double`, as in
-   VB6. With typed values only, error 6, as in VB6 (3.11 covers whole
-   numbers only).
+4. **`Single` that overflows**: a `Double`, with a `Variant` operand as in
+   VB6, and with typed values and constants too, where VB6 gives error 6
+   (language-spec 3.10, 3.11 "The same rule for every kind", 2026-12-06);
+   stored into a `Single` it is error 6 at the store. The same table makes a
+   `Date` a `Double`, a `Currency` a `Decimal` (then a `Double`) and a
+   `Decimal` beyond 96 bits a `Double`.
 5. **`Double` that overflows**: error 6, as in VB6.
 6. **The minus sign** follows the table above: `Byte` gives `Integer`,
    `Boolean` gives `Integer`, `Empty` gives `Integer` 0.
@@ -781,4 +784,166 @@ must check for `Null` when the call has no `$`.
 10. **VB6 `Line Input #` drops NUL bytes** from the line it reads (a 6-byte line
     `12<NUL>abc` gives a text of length 5).
 11. **`V(True)` compared with a declared `String`** is equal to neither
-    `"True"` nor `"-1"`. Not explained; needs one more probe before it is built.
+    `"True"` nor `"-1"`. Explained on 2026-12-06: see "A Boolean beside
+    text" below.
+
+## Operators on every kind (2026-12-06)
+
+Probe: `probes/operators/kinds/` (`Main.bas`, records `vb6-native.txt` and
+`vb6-pcode.txt`, 12,732 lines each), recorded with
+`probes/run-probes.ps1 -Record` on the VB6 machine `UBE Build W11` (VB6
+6.00.9782; Danish regional settings; the run log names the executables: native 2,215,936 bytes, P-code 1,048,576 bytes). **Native code and P-code agree on every
+line.** Measured for `OperatorRules` (Target-Design 6.9). The gate
+`std-lib/tests/operator-rules` compares the table's result kind and certain
+error with every line of the record whose label is an operator and two kinds
+(12,597 lines); the lines with a further word (overflows, divisors of 0, the
+constant and text cases, the `locale:` lines) are cited by its expected rows,
+not compared by machine.
+
+Operands: typed `Boolean` True, `Byte` 7, `Integer` 5, `Long` 3, `Single`
+2.5, `Double` 1.25, `Currency` 10.5, `Date` 3.25, `String` "12"; in
+`Variant`s the same values plus `Decimal` 1.5, `Empty`, `Null`, `Nothing`,
+`CVErr(5)`, an object without a default member and one whose default member
+is the `Long` 4. Every binary operator on every pair in `Variant`s (VV), on
+every typed pair (TT) and every typed value beside every `Variant` value
+(TV, VT); `Not` and the minus sign on each; written constants in a few cases
+(CC, TC, CT, CV, VC).
+
+What the earlier measurements did not cover:
+
+- **`Currency`**: `+` and `-` keep `Currency` beside every number and text
+  (`Currency + Double` is the `Currency` 11.75, `Currency + Single` a
+  `Currency`); `*` gives a `Double` beside `Single`, `Double` and text, a
+  `Currency` beside whole numbers; `/` always gives a `Double`
+  (`Currency / Currency` is the `Double` 1). Target-Design 3.6 said
+  `Currency + Double` is `Double`; it is corrected. `Currency` max `* 5` and
+  `+` itself are error 6, typed and in `Variant`s alike.
+- **`Date`**: `+` and `-` keep the `Date` (also beside `Currency` and text),
+  `Date - Date` is a `Double`, `*` and `/` give a `Double`, `\` and `Mod` a
+  `Long`. A `Date` result outside the years 100 to 9999 is error 6 typed
+  (`Date + 1E+10`) and a `Double` in `Variant`s (`V(Date) + V(1E+300)` is
+  the `Double` 1E+300).
+- **`Decimal`** (only in `Variant`s): every arithmetic operator beside any
+  number, text or `Date` gives a `Decimal`, except `^` (`Double`), `\` and
+  `Mod` (`Long`). Beyond 96 bits: error 6. A `Decimal` divided by 0 is error
+  11, also in a `Variant`.
+- **`/`**: a `Single` beside `Byte`, `Integer`, `Boolean`, `Empty` or
+  `Single` gives a `Single`, otherwise a `Double`. A divisor of 0 is error 6
+  when either operand is in a `Variant` (`V(1.25) / typed 0` too), 11
+  between typed values; `x / Empty` is error 6. A `Single` that overflows is
+  error 6 typed and a `Double` in `Variant`s (`V(3E+38!) / V(0.1!)`).
+- **`\` and `Mod`** with a `Date` or text give a `Long`, as with `Currency`
+  and `Decimal` (E11). One oddity, typed only: `Boolean \ String` and
+  `Boolean Mod String` read the text as a `Boolean` and give a `Boolean`
+  (True `\` "12" is True); in `Variant`s they give a `Long`.
+- **The minus sign** keeps `Currency`, `Decimal` and `Date`; text gives a
+  `Double`. **`Not`** of `Single`, `Double`, `Currency`, `Decimal`, `Date` or
+  text is a `Long`; of `Empty` the `Integer` -1; of the `Byte` 7 the `Byte`
+  248.
+- **Logical operators**: two `Byte`s give a `Byte`, two `Boolean`s a
+  `Boolean`; `Byte` with `Boolean`, `Integer` or `Empty`, and `Empty` with
+  `Empty`, give an `Integer`; `Long` gives a `Long`; a value with a fraction,
+  a `Date` or text gives a `Long`.
+- **`Null` in logical operators** follows the value: `Null And 0` is 0,
+  `Null And -1` and `Null And 5` are `Null`; `Null Or 0` is `Null`,
+  `Null Or -1` is -1, `Null Or 5` is 5; `0 Imp Null` is True, `-1 Imp Null`
+  `Null`, `Null Imp -1` is -1, `Null Imp 0` `Null`; `Xor` and `Eqv` give
+  `Null`. The result has the other operand's kind (`Null Or V(Byte 7)` is
+  the `Byte` 7).
+- **`&`**: every pair of values gives text; `Null & "a"` is "a",
+  `Null & Null` is `Null`.
+- **`Like`** on every pair of values gives a `Boolean`; with `Null` a
+  `Null`, except `V(Null) Like` a typed `Boolean`, which is error 94.
+- **`Error` values, `Nothing` and objects**: `+`, `-`, `*` and `/` with an
+  `Error` value are error 13, before anything else; then `Null` beside
+  `Nothing` or an object gives `Null`; `Nothing` is error 13 and an object
+  without a default member 438. In comparisons an object is read first
+  (`Nothing` 91, no default member 438, also beside `Null` and `Error`
+  values), two `Error` values compare (`CVErr(5) = CVErr(5)` is True), an
+  `Error` value beside anything else is 13. For every other operator the
+  left operand decides first (`CVErr(5) \ object` is 13, `object \ CVErr(5)`
+  is 438). An object whose default member is a `Long` acts as that `Long`.
+- **`Is`**: a `Variant` that holds no object (a number, text, `Empty`,
+  `Null`, an `Error` value) beside `Is` is error 424; `Nothing Is Nothing`
+  is True.
+
+### A Boolean beside text (N3, found 11)
+
+Same probe, procedure `TextAndBoolean`. On the VB6 machine `CStr(True)` is
+"True", and so is `True & ""`. Yet:
+
+| Comparison | Result |
+|---|---|
+| `V(True) = S"True"` | False |
+| `V(True) = S"Sand"` | **True** |
+| `V(True) = S"-1"`, `= S"1"`, `= S"Sandt"` | False |
+| typed `True = S"True"`, `= S"-1"`, `= S"1"` | True |
+| typed `True = S"Sand"`, `= S"abc"` | error 13 |
+| `V(S"Sand") = typed True`, `V(S"-1") = typed True` | True |
+| `V(S"True") = typed True` | False |
+| `V(S"Sand") = V(True)` | False |
+
+So rule 1 holds: a `Boolean` in a `Variant` beside a declared text becomes
+text, but **the comparison writes it with the regional word** ("Sand",
+Danish for True), while `CStr` writes "True". A text in a `Variant` beside a
+declared `Boolean` (rule 2) is read as a `Boolean`, with the regional words
+and numbers ("Sand", "-1" and "1" are True; "True" is not). Two typed values
+(rule 5) read the text as a `Boolean` with the English words and numbers
+("True", "-1", "1"; "Sand" is error 13). Two `Variant`s follow rule 3 (the
+`Boolean` is a number, smaller than any text). The lines that depend on the
+regional settings are marked `locale:` in the record.
+
+### Conversions not measured before
+
+Probe: `probes/conversions/ranges-and-errors/` (records `vb6-native.txt` and
+`vb6-pcode.txt`, 93 lines each, identical), recorded the same way.
+
+- `CByte(True)` and `Byte = True` give 255; `CInt`, `CLng`, `CSng`, `CDbl`,
+  `CCur`, `CDec` and `CDate` of True give -1; no error.
+- `CBool("abc")` is error 13, `CBool("1e400")` error 6, `CBool("1")` True.
+- `Currency`: `CCur` of the `Double` 9E+14 fits; 1E+15, -1E+15, the `Single`
+  1E+20 and the `Decimal` 9.2E+15 are error 6; the largest `Date` fits.
+- `Decimal`: `CDec` of the `Double` 7E+28 and the `Single` 1E+20 fit; 1E+29
+  (both) is error 6; `CSng` and `CDbl` of the largest `Decimal` fit, `CCur`
+  and `CLng` of it are error 6.
+- `Date`: `CDate` of 2958465 and -657434 fit, 2958466 and -657435 are error
+  6, the `Integer` -32768 fits; a `Single`, `Currency` or `Double` outside
+  the range is error 6, but **a `Decimal` outside the range is error 13**.
+  `CLng` of the largest and smallest `Date` fit; `CInt(Date 40000)` and
+  `CByte(Date 300)` are error 6.
+- Rounding: `CLng` of the `Currency` 2.5 is 2, of 3.5 is 4; `CLng(CDec(2.5))`
+  and `CLng(CDate(2.5))` are 2; `CByte(Currency 255.5)` is error 6.
+- Objects: `Long = Nothing` and `String = Nothing` are error 91; `=` an
+  object without a default member is 438, also `Variant =` it without
+  `Set`; an object whose default member is 4 gives 4, "4" and True. `Set` a
+  `ProbeClass` variable to a `ProbeDefault` object is error 13. `Set Object =`
+  a `Variant` holding 5, text, `Null`, an `Error` value or `Empty` is error
+  424.
+- `Null` to `Long`, `String`, `Boolean`, `Date`, `Currency`: error 94. An
+  `Error` value to `Long`, `String`, `Double`, `Boolean`: error 13 (`CLng`
+  and `CStr` of it are library functions and give 5 and "Error 5"). `Empty`
+  gives 0, "", False and the zero date.
+
+### Build refusals
+
+Recorder: `probes/operators/build-refusals/record.ps1` (record
+`vb6-build.txt`, 18 one-statement programs built with `/make`).
+
+| Statement | VB6 |
+|---|---|
+| `b = l Is Nothing` (`l` a `Long`), `b = 5 Is Nothing`, `b = t Is v` (`t` a `String`) | Type mismatch |
+| `b = v Is Nothing` (`v` a `Variant`), `b = Empty Is Nothing` | builds |
+| `Set o = 5`, `Set o = t` (`t` a `String`) | Type mismatch |
+| `Set o = Empty`, `Set o = Null` | builds (error 424 when it runs) |
+| `l = o`, `v = o + 1` (`o` an `Object`) | builds |
+| `Const K = 3E+38! * 10!`, `/ 0.1!`, `+ 3E+38!` | Overflow |
+| `Const K = 922337203685477@ * 10` | Overflow |
+| `Const K = 3000000000# \ 1` | Overflow |
+| `Const K = 10.5@ + 1.25`, `Const K = #1/1/2000# + 1` | builds |
+
+UBE differs deliberately in these. Every `Single` constant that overflows,
+`/` included (`Const K = 3E+38! / 0.1!`), gives a `Double` (language-spec
+3.10 widens constants of `+`, `-`, `*`, `/`, `\`, `Mod` and the minus sign).
+`922337203685477@ * 10` gives a `Decimal` (3.11, "The same rule for every
+kind"). `3000000000# \ 1` is 3000000000 (3.11: the rounded value is carried
+exactly). Only a declared kind too narrow for the value still refuses it.

@@ -1,0 +1,83 @@
+# Expected rows of the conversion table of OperatorRules (gate operator-rules).
+#
+# A line: from kinds | target kinds | fields | source
+# The kind columns are as in expected-operators.txt (*, names, @groups, !name).
+# Fields: allowed, build, method, errors (VB6 error numbers in increasing order, or none),
+# fails. The LAST line that matches a row and names a field gives the expected value.
+# Every row must get an expected allowed, method and errors.
+#
+# Sources. "probe conversions" is compiler\vb6-measurements\probes\conversions\
+# ranges-and-errors (record vb6-native.txt, NUMBERS.md "Conversions not measured before",
+# 2026-12-06); "probe refusals" is ...\probes\operators\build-refusals. Only a line that
+# cites a measurement is evidence of VB6; "design" marks this module's choice (LongLong
+# and LongPtr, which VB6 lacks; the method names, which VB6 does not show).
+
+group Whole = Byte, Integer, Long, LongLong, LongPtr
+group Values = Boolean, Byte, Integer, Long, LongLong, LongPtr, Single, Double, Currency, Decimal, Date, String
+group Numbers = Byte, Integer, Long, LongLong, LongPtr, Single, Double, Currency, Decimal, Date
+group VariantOnly = Empty, Null, ErrorValue
+
+* | * | allowed=1 build=0 errors=none fails=0 | the gate's value for every field that no later line names
+
+# ---- Between VB6 value kinds ------------------------------------------------------------------
+@Values | String | method=FormatText | language-spec 3.6 (a number assigned to a String becomes text); NUMBERS.md N1
+String | @Values | method=ParseText errors=6,13 | NUMBERS.md N5 (CLng, CInt, CDbl, CSng of text: errors 6 and 13); probe conversions (CBool("abc") is 13, CBool("1e400") 6, CDate("abc") 13)
+@Numbers | Boolean | method=ToBoolean | probe conversions (CBool of Date 0.5, Currency 0.0001 is True, of Decimal 0 False)
+Boolean | @Numbers | method=FromBoolean | probe conversions (CByte(True) is 255, CInt, CLng, CSng, CDbl, CCur, CDec, CDate of True are -1, no error)
+# Whole-number targets.
+Single, Double, Currency, Decimal, Date | @Whole | method=RoundToEven errors=6 | Target-Design 7.2; probe conversions (CLng of Currency 2.5 is 2, 3.5 is 4; CLng(Currency 9E+11), CByte(Currency 255.5), CInt(Date 40000), CLng(Decimal 7.9E+28) are error 6); EXPRESSIONS.md E1
+Currency, Date | LongLong, LongPtr | errors=none | design: every Currency and Date value fits 64 bits (VB6 has no LongLong)
+Date | Long | errors=none | probe conversions (CLng of the largest and the smallest Date)
+@Whole | @Whole | method=RangeChecked errors=6 | EXPRESSIONS.md E1 (i = 40000, b = -1 are error 6)
+Byte | Integer, Long, LongLong, LongPtr | method=Exact errors=none | design: every Byte fits
+Integer | Long, LongLong, LongPtr | method=Exact errors=none | design: every Integer fits
+Long | LongLong, LongPtr | method=Exact errors=none | conversion-table.md "What follows for LongLong"
+LongLong, LongPtr | LongLong, LongPtr | method=Exact errors=none | language-spec 3.3, 4: LongPtr is 64 bits
+# Floating-point targets.
+@Numbers | Single | method=FloatRound | NUMBERS.md N4; probe conversions (CSng of Decimal 7.9E+28, Currency max, Date max: no error)
+Double | Single | errors=6 | NUMBERS.md N4 (error 6 from 2^128 - 2^103 up)
+@Numbers | Double | method=FloatRound | probe conversions (CDbl of Decimal 7.9E+28 and Currency max: no error); LongLong: design
+Byte, Integer, Long, Single, Date | Double | method=Exact | design: every value fits exactly (a Date is a Double)
+# Currency, Decimal and Date targets.
+@Numbers | Currency | method=Scaled | Target-Design 7.2 (value times 10,000)
+LongLong, LongPtr, Single, Double, Decimal | Currency | errors=6 | probe conversions (CCur of Double 1E+15, Single 1E+20, Decimal 9.2E+15 are error 6; Currency = 1E+15 too); LongLong: design
+@Numbers | Decimal | method=ToDecimal | Target-Design 7.2
+Single, Double | Decimal | errors=6 | probe conversions (CDec of Double 1E+29 and Single 1E+29 are error 6; 7E+28 and Single 1E+20 fit)
+@Numbers | Date | method=ToDate errors=6 | probe conversions (CDate of Long 2958466 and -657435, Single, Currency and Double outside the range: error 6)
+Byte, Integer | Date | errors=none | probe conversions (CDate(Integer -32768) fits)
+Decimal | Date | errors=13 | probe conversions (CDate of a Decimal outside the range is error 13, not 6)
+Boolean | Boolean | method=Same errors=none | a kind converted to itself
+Byte | Byte | method=Same errors=none | same
+Integer | Integer | method=Same errors=none | same
+Long | Long | method=Same errors=none | same
+LongLong | LongLong | method=Same errors=none | same
+LongPtr | LongPtr | method=Same errors=none | same
+Single | Single | method=Same errors=none | same
+Double | Double | method=Same errors=none | same
+Currency | Currency | method=Same errors=none | same
+Decimal | Decimal | method=Same errors=none | same
+Date | Date | method=Same errors=none | same
+String | String | method=Same errors=none | same
+
+# ---- Values only a Variant holds, Variants and objects -----------------------------------------
+Empty | * | method=Empty | probe conversions (Byte, String, Boolean, Date, Currency = Empty give 0, "", False, the zero date, 0)
+Null | * | method=AlwaysFails errors=94 fails=94 | probe conversions (Long, String, Boolean, Date, Currency = Null are error 94)
+ErrorValue | * | method=AlwaysFails errors=13 fails=13 | probe conversions (Long, String, Double, Boolean = CVErr(5) are error 13; CLng and CStr of it are library functions and give 5 and "Error 5")
+@VariantOnly | Object | method=AlwaysFails errors=424 fails=424 | probe conversions (Set o = a Variant holding Null, an Error value or Empty is error 424); probe refusals (Set o = Empty and Set o = Null build)
+Variant | * | method=FromVariant errors=6,13,91,94,438 | probe conversions (Null 94, Error value 13, text 13 and 6, Nothing 91, an object without a default member 438)
+Variant | String | errors=13,91,94,438 | design: text cannot overflow
+Variant | Object | errors=424 | probe conversions (Set o = a Variant holding 5 or text is error 424)
+Object | * | method=DefaultMember errors=6,13,91,94,438 | probe conversions (Long = Nothing is 91, Long = an object without a default member 438, = an object whose default member is 4 gives 4)
+Object | String | errors=13,91,94,438 | design: text cannot overflow
+Object | Object | method=ObjectReference errors=13 | probe conversions (Set p As ProbeClass = a ProbeDefault object is error 13)
+@Values | Object | allowed=0 build=13 method=Refused errors=none | probe refusals (Set o = 5 and Set o = t with t a String: "Type mismatch" when the program is built)
+* | Variant | method=ToVariant errors=none fails=0 | Target-Design 3.5 (Variant takes every VB6 type); an object is stored as a reference (Set); probe conversions (V = an object without a default member, without Set, reads the default member: 438)
+Variant | Variant | method=Same | a kind converted to itself
+* | @VariantOnly | allowed=0 build=13 method=Refused errors=none fails=0 | design: only a Variant holds these; no VB6 type names them
+Empty | Empty | allowed=1 build=0 method=Same | a kind converted to itself
+Null | Null | allowed=1 build=0 method=Same | same
+ErrorValue | ErrorValue | allowed=1 build=0 method=Same | same
+
+# ---- The kind Error, after a reported error --------------------------------------------------
+Error | * | allowed=1 build=0 method=Unknown errors=none fails=0 | Target-Design 6.7 (no second message): design
+* | Error | allowed=1 build=0 method=Unknown errors=none fails=0 | same

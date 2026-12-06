@@ -5,3 +5,4 @@ UBE-Project 1
 ' are listed here with Source lines as they are written.
 Name = "UBECore"
 Kind = "Library"
+Source = "src\portable\OperatorRules.bas"

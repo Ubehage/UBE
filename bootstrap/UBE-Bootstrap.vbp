@@ -9,6 +9,7 @@ Module=WholeArithmetic; host\Whole.bas
 Module=HostLimits; host\HostLimits.bas
 Module=HostClock; host\HostClock.bas
 Module=BootstrapChain; host\BootstrapChain.bas
+Module=OperatorRules; ..\std-lib\src\portable\OperatorRules.bas
 Module=CompilerCommand; ..\compiler\src\CompilerCommand.bas
 Startup="Sub Main"
 HelpFile=""

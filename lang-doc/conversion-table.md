@@ -18,8 +18,9 @@ They are written here as, for example, 0/11/25.
 
 | Difference | Defined in |
 |---|---|
-| A result worked out when the program is built takes the next wider kind when it does not fit the kind VB6 gives it: `30000 + 30000` is the `Long` 60000. | `language-spec.md` section 3.10 |
-| Whole-number arithmetic works in 64 bits; a result keeps VB6's kind when it fits, else the next wider kind; only the store into a narrower variable fails. `\`, `Mod` and the logical operators on non-whole or large values work in 64 bits too. | `language-spec.md` section 3.11; VB6's kinds in `../compiler/vb6-measurements/NUMBERS.md` |
+| A result worked out when the program is built takes the next wider kind when it does not fit the kind VB6 gives it (`+`, `-`, `*`, `/`, `\`, `Mod`, the minus sign): `30000 + 30000` is the `Long` 60000; a whole number beyond `LongLong` is a `Double`, and so is a `Single` too large for a `Single` (`3E+38! / 0.1!`); intermediates are exact in 128 bits. | `language-spec.md` section 3.10 |
+| Every arithmetic result too large for its kind takes the larger kind instead of failing: `Single` and `Date` become `Double`, `Currency` becomes `Decimal` while it fits 96 bits and then `Double`, `Decimal` beyond 96 bits becomes `Double`; between typed values the calculation goes on in the larger kind and only the store into a narrower declared kind fails. Only a `Double` beyond the largest `Double` (`^` included), the logical operators beyond 128 bits and typed whole intermediates beyond 128 bits are error 6. | `language-spec.md` section 3.11, "The same rule for every kind" |
+| Whole-number arithmetic works in 64 bits and never fails there; a result keeps VB6's kind when it fits, else the next wider kind. Between typed values an intermediate beyond 64 bits goes on exactly in 128 bits (error 6 only beyond 128 bits); beside a `Variant` it becomes a `Double`; only the store into a narrower variable fails. `\`, `Mod` and the logical operators round values with a fraction into 128 bits; beyond 128 bits `\` and `Mod` work on the floating-point value and only the logical operators fail. | `language-spec.md` section 3.11; VB6's kinds in `../compiler/vb6-measurements/NUMBERS.md` |
 | `LongLong` exists. | `language-spec.md` section 3.3 |
 
 ## What follows for `LongLong`
@@ -38,7 +39,9 @@ VB6 has no `LongLong`, so these rules have no VB6 answer.
   whole-number variable gives error 6.
 - `Hex` and `Oct` write a negative `LongLong` with all its 64 bits.
 - The lowest `LongLong` `Mod -1` is 0, without an error. The lowest `LongLong`
-  `\ -1` is error 6.
+  `\ -1` is 9223372036854775808: between typed values the calculation goes on
+  in 128 bits and storing it in a `LongLong` is error 6; in a `Variant` it is
+  the `Double` 9223372036854775808 (`language-spec.md` 3.11).
 
 ## Differences in the earlier compiler
 

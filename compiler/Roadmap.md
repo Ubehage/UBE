@@ -46,8 +46,10 @@ reason). The *seed* is the VB6 build of the new compiler (Target-Design 5.3).
   the shared `src/CompilerCommand.bas` (5.11), `Compiler.UBE`, `UBECore.UBE`
   and six gates with `tests/run-gates.ps1`, verified on the VB6 machine
   2026-12-06 (record: [`../bootstrap/README.md`](../bootstrap/README.md),
-  "Verification"). Next, in the work order of [Progress.md](Progress.md):
-  `OperatorRules`, `SoftFloat`, the shared source for P0-P7b with
+  "Verification"); `OperatorRules`, the one rule table (6.9), verified on
+  the VB6 machine 2026-12-06 (record:
+  [`../std-lib/tests/operator-rules/README.md`](../std-lib/tests/operator-rules/README.md)). Next,
+  in the work order of [Progress.md](Progress.md): `SoftFloat`, the shared source for P0-P7b with
   diagnostics and `/dump` (with `HostWork.RunWork` at the first parallel
   job), then the library's `WholeArithmetic` and `Machine` in full UBE
   (checked by that front end; they make `../std-lib/UBECore.UBE` a valid
