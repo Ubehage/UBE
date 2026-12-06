@@ -372,9 +372,9 @@ These are faults to fix, not rules. The full list, measured against VB6 on
   UBE. Not built: the compiler has no `Static` yet.
 - A form that is unloaded while its own procedures still run. The earlier
   text: those procedures finish, no new one starts, and the variables that
-  refer to the form become `Nothing` after the last one returns. The owner's
-  rule is only that they become `Nothing` (`language-spec.md` section 5). Forms
-  are not built.
+  refer to the form become `Nothing` after the last one returns. That rule is
+  withdrawn: forms behave as in VB6 (`language-spec.md` section 5, owner,
+  2026-12-06). Forms are not built.
 - The `.UBG` and `.UBR` file layouts of the earlier documents are kept in
   [`project-files.md`](project-files.md) under "Not built yet". Nothing reads
   these files, and the layouts are not the owner's.

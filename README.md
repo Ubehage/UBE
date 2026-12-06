@@ -67,7 +67,7 @@ See the [language definition](lang-doc/language-spec.md), the
   - **Strict declarations, friendly conversions.**<br>
     Variables must be explicitly declared and types are checked, but the runtime still supports convenient automatic conversions where they make sense.<br>
   - **A different approach to runtime errors.**<br>
-    Runtime errors happen silently. A failed function or statement returns nothing and aborts the whole statement it is part of. Err records the error information, and WasError tells whether an error has happened. An enabled handler can redirect execution. Err.Raise exits the raising procedure immediately, so it must perform its own resource cleanup beforehand.<br>
+    Runtime errors happen silently. A failed function or statement returns nothing and aborts the whole statement it is part of. Err records the error information, and WasError tells whether an error has happened. An enabled handler can redirect execution. Err.Raise goes to the raising procedure's own error handler when one is enabled and not already running; under On Error Resume Next the next statement runs; otherwise Err.Raise exits the raising procedure immediately, so it must perform its own resource cleanup beforehand.<br>
 - Will UBE compile existing VB6 projects?<br>
   **Yes. All valid VB6 code is intended to compile in UBE.**<br>
   UBE preserves VB6 syntax while deliberately reconsidering some of its underlying semantics, including error handling, type conversions, and other runtime behaviors.<br>

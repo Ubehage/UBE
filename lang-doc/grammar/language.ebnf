@@ -124,7 +124,8 @@ property-procedure  = procedure-modifiers, "Property", ( "Get" | "Let" | "Set" )
                       [ parameter-list ], [ as-clause ], end-of-line,
                       block, "End", "Property" ;
 
-(* UBE addition: a procedure of the standard library that has no body and is bound to
+(* UBE addition (language-spec.md 3.3): a procedure, in any module of the library or of a
+   program, that has no body and is bound to
    an operation the compiler supplies. The Attribute line names the operation. *)
 intrinsic-procedure = [ visibility ], "Intrinsic",
                       ( "Sub", IDENTIFIER, [ parameter-list ], end-of-line,

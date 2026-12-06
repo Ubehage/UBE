@@ -40,11 +40,17 @@ under differences from VB6." That list is the authority for this document:
 - **A different approach to runtime errors.** "Runtime errors happen silently.
   A failed function or statement returns nothing and aborts the whole statement
   it is part of. Err records the error information, and WasError tells whether
-  an error has happened. An enabled handler can redirect execution. Err.Raise
-  exits the raising procedure immediately, so it must perform its own resource
-  cleanup beforehand." (This entry was reworded on 2026-12-05 from the owner's
-  words quoted in section 3.4. The wording before it spoke of a "FAIL" result,
-  which the owner rejected.)
+  an error has happened. An enabled handler can redirect execution." (The
+  README entry was reworded on 2026-12-05 from the owner's words quoted in
+  section 3.4; the wording before it spoke of a "FAIL" result, which the owner
+  rejected.) Its last sentence, on `Err.Raise`, said that `Err.Raise` exits the
+  raising procedure at once; the owner's decision of 2026-12-05 in section 3.4
+  rule 4 replaced it. In Claude's summary of that rule (2026-12-06): `Err.Raise`
+  goes to the raising procedure's own `On Error GoTo` handler when one is
+  enabled and not running; under an `On Error Resume Next` written in that
+  procedure, the next statement runs; otherwise the procedure is left at once,
+  so it must do its own cleanup before it raises. The README's sentence was
+  brought into line with this on 2026-12-06.
 
 The owner's words, 2026-11-30:
 
@@ -102,14 +108,27 @@ unless the owner prefers others.
 
 ### 3.3 What the language needs to compile its own compiler
 
-Only what the compiler and the standard library really use:
+**Whatever the compiler or the standard library needs is part of the
+language, open to every program.** Nothing is reserved for the library. The
+owner, 2026-12-06: "For all "new" things that we need to add for the compiler
+to work, the general rule is: If the compiler needs it, then it needs to be
+part of the language that is also available to the end user."
+
+What this covers so far:
 
 - **`LongLong`**, a 64-bit integer, with the literal suffix `&&`.
 - **`LongPtr`**, an integer the size of a pointer, as in 64-bit VBA. Not built
   yet.
-- **`Intrinsic` procedures**: a procedure declared in the standard library with
-  no body, bound to an operation the compiler supplies. They exist so that the
-  library can be written in UBE. Ordinary programs do not need them.
+- **`Intrinsic` procedures**: a procedure declared with no body, bound to an
+  operation the compiler supplies (reading and writing memory, atomic
+  operations, and the like). The library is written with them, and a program
+  may declare and use them too.
+- **Extensible native types** (section 3.5) and **inline assembly** (section
+  3.7).
+- Anything else the library turns out to need (for example element types, as in
+  an array type written in UBE) becomes part of the language when it is
+  added. When to add element types for programs' own types is Claude's
+  decision (the owner, 2026-12-06: "You decide when to do that.").
 
 ### 3.4 Silent errors
 
@@ -276,14 +295,27 @@ and what happens when a value of it is created, read, written and destroyed.
 The standard library uses the same means to define types that the compiler does
 not need to know about. This is what keeps the compiler core minimal.
 
-**Not designed yet.** Two pieces of the earlier specification were attempts at
-it and are not adopted as they stand:
+The owner's README: "UBE's compiler is designed to understand only the
+essential building blocks of the language. Much of the higher-level
+functionality is implemented in a separate standard library." In the design
+(`../project-docs/Target-Design.md`, sections 2 and 3) the standard library
+defines `String`, `Variant`, dynamic arrays, object references, `Currency`,
+`Decimal` and `Date` this way, and the compiler knows only the core, such as
+machine numbers, `Boolean`, `Enum`, records and fixed-size arrays, addresses,
+procedures and `Declare`, control flow, errors, atomic operations, inline
+assembly and the type mechanism itself.
 
-- `Type Name As Byte … End Type` gives a type a chosen representation, but
-  offers no control over creating, reading, writing or destroying a value.- "Variable hooks" (`On Get`, `On Set`) attach procedures to reads and writes of
-  one variable rather than of a type. Nothing implements them.
+**Form:** a type is defined as a block inside an ordinary module, holding its
+fields and the procedures that say how a value is created, copied, read,
+written, converted, compared and destroyed. The owner, 2026-12-06: "They should
+be typed as a block inside the module." The exact syntax is being designed
+(`../project-docs/Target-Design.md`) and is shown to the owner before it is
+built. The block form must not change the meaning of any valid VB6 program.
 
-The design is made with the owner before anything more is built on either.
+Two pieces of the earlier specification are not adopted: `Type Name As Byte …
+End Type`, which chose a representation but gave no control over a value's
+life, and "variable hooks" (`On Get`, `On Set`), which attached procedures to
+one variable instead of a type.
 
 ### 3.6 Strict declarations, friendly conversions
 
@@ -304,10 +336,19 @@ End Asm
 ```
 
 The text between `Asm` and `End Asm` is not UBE source and is not parsed as
-such. **Not designed yet:** which assembly dialect is accepted on each target,
-how the block reads and writes UBE variables, and what a block may not do.
-Assembly is by nature specific to one processor, so code that uses it is not
-portable. Nothing implements it today.
+such. Assembly gives as much low-level freedom as possible: jumps, calls,
+any register, the stack. The only rules are those the Basic runtime support
+needs to keep working (for example, what must be the same when the block
+ends). Where that freedom needs more work in the compiler, the compiler does
+it. The owner, 2026-12-06: "We should give as much low-level freedom as
+possible within the sole limitation that the Basic runtime-support needs to
+function. If it means that some more needs to go into the compiler, then so be
+it."
+
+**Not designed yet:** the assembly dialect on each target, how a block names
+UBE variables, and the exact list of rules the runtime support needs. Assembly
+is by nature specific to one processor, so code that uses it is not portable.
+Nothing implements it today.
 
 ### 3.8 One function for `Left` and `Left$`
 
@@ -516,14 +557,26 @@ its memory, its address space and its disks. Where VB6 sets a size limit that
 does not come from the hardware (a 2 GB string, a file position that must fit
 a `Long`, 60 array dimensions, a 1 MB stack), UBE does not have it. When a
 program does reach the end of the machine's memory, that is an error it can
-handle (error 7, or error 28 for the stack), never a crash. The owner,
+handle (error 7; error 14, "Out of string space", where VB6 gives it for a
+string; error 28 for the stack), never a crash. The owner,
 2026-12-05: "There should be no stack-limit or similar artificial limitations
 in the compiled programs. Only what the hardware limits it."
 
 Where a value VB6 gives as a `Long` can exceed a `Long` in UBE (a string
-length, a file size or position, a count), the value is a `Long` when it fits
-and a `LongLong` otherwise, by the rule of section 3.11. Not designed in detail
-yet: which functions this touches is part of the design of the library.
+length or position, a file size or position, a record number, a count), the
+value is a `Long` when it fits and a `LongLong` otherwise, by the rule of
+section 3.11. Not designed in detail yet: which functions this touches is part
+of the design of the library.
+
+**Floating-point rounding.** `Single` and `Double` arithmetic is done with the
+processor's IEEE 754 instructions (SSE2 on x86-64), and every operation is
+rounded correctly to its type. VB6 calculates on the x87 unit with extra
+internal precision, so in about 2 cases in 10,000 a VB6 result differs from
+UBE's in the last bit. UBE does not copy those differences. Claude
+recommended this and the owner answered, 2026-12-06: "Yes. I approve your
+recommendation."
+
+Other differences:
 
 - The compiler understands only the essential building blocks. Everything else,
   including the functions VB6 programmers know as built in, is standard-library
@@ -531,11 +584,22 @@ yet: which functions this touches is part of the design of the library.
 - Code is generated through LLVM.
 
 - Pointers and handles are 64-bit.
+- Records (`Type`) are laid out as on 64-bit Windows, as in 64-bit VBA: each
+  field at a multiple of its natural alignment, so field offsets, padding and
+  `LenB` follow the 64-bit layout and differ from VB6's. The owner,
+  2026-12-06: "As for record layouts and such, that will break
+  VB6-compatibility. The syntax is the same, but addresses and memoryspaces
+  etc are now 64bit." `Len` of a record and `Put`/`Get` of a record keep VB6's
+  behaviour (fields one after another without padding, `Len` as VB6 computes
+  it), so existing data files stay readable. Claude decided this; the owner,
+  2026-12-06: "I approve your decision."
 - Every bound is a `LongLong`: the lower and upper bound of every array, what
   `LBound` and `UBound` return, and every index, in the language and in the
   runtime. The owner, 2026-12-05: "bounds should be 64bit LongLong. All bounds
-  in the entire language and runtime." (Not built yet: today bounds are `Long`,
-  and an array has one dimension.)
+  in the entire language and runtime." In a `Variant`, a bound has VB6's kind
+  (`Long`) when it fits, as any result does by section 3.11 (Claude's reading
+  of that rule, 2026-12-06). (Not built yet:
+  today bounds are `Long`, and an array has one dimension.)
 - There is no VB runtime DLL. Library code is compiled into the program.
 - Source files may be saved as UTF-8 as well as in a Windows code page. (Not
   built yet for code pages: today the compiler reads UTF-8 only.)
@@ -548,11 +612,19 @@ yet: which functions this touches is part of the design of the library.
   the owner approved it on 2026-12-05. Not built yet: the compiler refuses
   such paths today.
 
-## 5. Differences in form behaviour, decided by the owner
+## 5. Form behaviour
 
-- After `Unload`, every variable that refers to the unloaded form becomes
-  `Nothing`. (VB6 leaves them referring to the form object.)
-- `Form.Show` always works and loads the form automatically, as in VB6.
+Forms behave as in VB6, also after `Unload`. `Form.Show` always works and
+loads the form automatically, as in VB6.
+
+An earlier decision is withdrawn: "After `Unload`, every variable that refers
+to the unloaded form becomes `Nothing`." When Claude showed the owner that
+this breaks the common dialog idiom (the dialog does `Unload Me`, the caller
+then reads `frmDlg.Result`), the owner answered, 2026-12-06: "The question
+about forms, I did not know that. Let's keep that the VB6-way."
+
+What VB6 does after `Unload` is measured before forms are built
+(`../project-docs/Target-Design.md`, sections 7.8 and 12).
 
 ## 6. What VB6 behaviour means for things the earlier documents changed
 
