@@ -1,21 +1,8 @@
-# Archive manifests record exact file bytes. Preserve their line endings on
-# every host, independently of the checkout's core.autocrlf setting.
-archive/source-library/** -text
-compiler/archived/** -text
-
-# Keep official data, generated tables and hash-pinned regression captures exact.
-std-lib/data/unicode/** -text
-std-lib/src/portable/Unicode.bas -text
-compiler/UBE_Compiler_v3/ScannerWords.bas -text
-compiler/UBE_Compiler_v3/tests/parser/cli/diagnostic-oom/before-*.json -text
-
-# VB6's source/project importer requires Windows line endings.
-bootstrap/UBE-Bootstrap.vbp text eol=crlf
-bootstrap/src/*.bas text eol=crlf
-
-# Native LLVM assets have counted byte offsets and exact source-parity checks.
-compiler/llvm/templates.bin binary
-compiler/llvm/windows-runtime.ll -text whitespace=cr-at-eol
-std-lib/src/win-lib/runtime/*.ll -text whitespace=cr-at-eol
-compiler/src/LLVMTemplates.bas text eol=crlf
-compiler/src/CompilerText.bas text eol=crlf
+# VB6 reads source and project files only with Windows line endings, and VB6
+# builds the compiler's own source (bootstrap\UBE-Bootstrap.vbp). Keep every
+# VB6-format file in CRLF on every host, independently of core.autocrlf.
+*.bas text eol=crlf
+*.cls text eol=crlf
+*.frm text eol=crlf
+*.vbp text eol=crlf
+*.UBE text eol=crlf
