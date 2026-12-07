@@ -5,7 +5,13 @@ project: `.UBE` (project), `.UBG` (group) and `.UBR` (binary resources).
 Source files keep their VB6 extensions and their VB6 heads. This document
 holds the details.
 
-Nothing here is built. The details below are what the earlier compiler's
+**Built:** the new compiler reads and checks `.UBE` files and the standard
+library's project, and reads every source file, in its first pass (P0,
+2026-12-07; gate `compiler/tests/diagnostics`). The sections "The project
+file", "Source paths", "What is refused" and "The standard library" describe
+it. Everything else here is not built yet.
+
+The other details below are what the earlier compiler's
 project loader did; that compiler and its tests were removed on 2026-12-06
 (Git tag `old-compiler-final`). They are the starting point for the new
 compiler, whose project files and library search are designed in
@@ -89,11 +95,14 @@ below.
 ### Source paths
 
 - A relative path is relative to the folder of the project file
-  (Target-Design 5.10). Whether an absolute path is accepted is not decided;
-  the earlier loader refused a path starting with `/` or `\`.
+  (Target-Design 5.10). An absolute path (`C:\Shared\Common.bas`,
+  `\Shared\Common.bas`) is accepted, as in a VB6 project; Claude decided
+  this, 2026-12-07 (the earlier loader refused a path starting with `/` or
+  `\`).
 - `/` and `\` both separate folders.
-- Earlier loader: a path could not hold a control character or one of `"`
-  `*` `:` `<` `>` `?` `|`, and had at most 32,767 UTF-16 units.
+- A path may not be empty, hold a control character or one of `"` `*` `<`
+  `>` `?` `|`, or a colon anywhere but after a drive letter at its start.
+  (Earlier loader: no colon at all, and at most 32,767 UTF-16 units.)
 - The file name ends in `.bas` or `.cls` (`.frm` and `.ctl` come with forms,
   step S10).
 - The file may lie in any folder, including outside the folder of the project
@@ -102,32 +111,43 @@ below.
   debug records hold the path relative to the project folder
   (`../project-docs/Target-Design.md` section 5.10). The earlier loader
   refused a file outside the project's folder.
-- The same file may not be listed twice, also not under two spellings.
+- The same file may not be listed twice by one project file, also not under
+  two spellings (compared by its full path, without regard to ASCII case). A
+  file listed by the project and by the standard library is one module.
 
 ### What is refused
 
-The earlier project file reader reported one of these codes, with the line
-and the column:
+Each fault is a diagnostic `path(line,column): error UBEnnnn: text`
+(Target-Design 6.20) at the key or the value it concerns, or at line 1,
+column 1 for a missing key; the build ends with exit code 1. All faults of a
+file are reported, except that nothing after a missing or wrong
+`UBE-Project 1` line is read. The numbers follow the earlier loader's codes
+where they exist; its code 9 (too large) is gone, because there is no limit
+but memory, and its code 12 (run-time errors) is an internal compiler error
+(Target-Design 5.8).
 
 | Code | Meaning |
 |---|---|
-| 1 | The line `UBE-Project 1` is missing or wrong |
-| 2 | A line is not `Key = "value"` |
-| 3 | A key that may be given once is given twice |
-| 4 | `Name` is not a valid name |
-| 5 | A value is not one of the accepted words, or a `Library` has `Startup` |
-| 6 | A key that is known but not supported, or a source file whose name does not end in `.bas` or `.cls` |
-| 7 | An unknown key |
-| 8 | `Name`, `Kind` or `Source` is missing, or an `Exe` has no `Startup` |
-| 9 | The file or the number of sources is too large to count |
-| 10 | The text is not valid UTF-8, or holds a control character other than tab, or a CR without LF |
-| 11 | A source path is not written as the rules above require |
-| 12 | Storage could not be had, or another run-time error was caught |
+| UBE1001 | The line `UBE-Project 1` is missing or wrong |
+| UBE1002 | A line is not `Key = "value"` |
+| UBE1003 | A key that may be given once is given twice |
+| UBE1004 | `Name` is not a valid name |
+| UBE1005 | A value is not one of the accepted words |
+| UBE1006 | A `Library` has `Startup` |
+| UBE1007 | A key that is known but not supported (`Resource`, `Reference`, `LibraryReference`, `StartupForm`) |
+| UBE1008 | An unknown key |
+| UBE1009 | `Name`, `Kind` or `Source` is missing, or an `Exe` has no `Startup` |
+| UBE1010 | The text is not valid UTF-8, or holds a control character other than tab, or a CR without LF |
+| UBE1011 | A source path is not written as the rules above require |
+| UBE1012 | A source file whose name does not end in `.bas` or `.cls` (forms and user controls: not supported yet) |
+| UBE1013 | A source file listed twice |
+| UBE1014 | A source file that cannot be read, with the system's reason |
+| UBE1015 | The standard library's project is not a `Library` named `UBECore` |
+| UBE1016 | A `Library` given to be built into a program; it is accepted with a `/dump` option, which checks its source |
 
-The loader then reported where it failed (opening, reading, the folder check,
-a file listed twice, the source itself); those numbers are in
-`bootstrap/tests/project-loading-ube/README.md` in the Git tag
-`old-compiler-final`. A wrong project never makes the compiler crash.
+A project file or the library's project that cannot be read at all ends the
+build with exit code 2 and its reason. A wrong project never makes the
+compiler crash.
 
 ## Programs and libraries
 
@@ -156,8 +176,11 @@ the standard library to every build:
   and no run-time DLL (`language-spec.md` section 4). The owner's words on this
   are entry A8 of `../project-docs/spec-audit/decision-register.md`.
 - The names of library procedures are not reserved words.
+- In messages a library file is shown as `std-lib\` followed by its path as
+  written in `UBECore.UBE`.
 
-Not built yet.
+Built: finding the root, reading and checking `UBECore.UBE`, and reading its
+sources (P0). Compiling them into the program is not built yet.
 
 ## Not built yet
 

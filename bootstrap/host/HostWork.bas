@@ -12,9 +12,8 @@ Attribute VB_Name = "HostWork"
 ' that a gate can check the report (5.8, Tests). <phase> is the phase's name
 ' from CompilerCommand.PhaseName without spaces, in any case.
 '
-' RunWork, the parallel loop over a job's work items, is added together with
-' the shared CompilerWork.DoWork it calls, when the compiler's first job
-' exists; VB6 cannot build a call to a procedure that does not exist.
+' RunWork runs a job's work items (CompilerWork.DoWork) one after another on
+' the calling thread, in the order of their indexes.
 Option Explicit
 
 Private PhaseNow As Long
@@ -28,6 +27,16 @@ Private FaultOutOfStack As Boolean
 ' position.
 Private DeepestReturn As Long
 #End If
+
+' Runs work items 0 to Count - 1 of a job. Returns False when the build was
+' cancelled; the seed's builds are never cancelled.
+Public Function RunWork(ByVal Job As Long, ByVal Count As Long) As Boolean
+    Dim Index As Long
+    For Index = 0 To Count - 1
+        CompilerWork.DoWork Job, Index
+    Next
+    RunWork = True
+End Function
 
 ' Tells whether the build has been cancelled. Nothing cancels the seed.
 Public Function CancelRequested() As Boolean

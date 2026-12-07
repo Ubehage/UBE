@@ -33,6 +33,7 @@ Public Enum CompilerPhase
     PhaseOptionCheck = 1
     PhaseRootSearch = 2
     PhaseLlvmSearch = 3
+    PhaseLoad = 4
 End Enum
 
 ' The optimisation level of /opt; OptimiseAsProject when /opt is not given.
@@ -143,8 +144,19 @@ Public Function Run(Arguments() As String) As Long
             Exit Function
         End If
     End If
-    ' The passes start here, given Options, ProjectFile and Tools.
-    Run = Refuse("the compiler's passes are not built yet, so " & Options.ProjectPath & " was not compiled.")
+    ' P0: the project, the library and the bytes of every source file.
+    Select Case SourceLoad.LoadBuild(Options.ProjectPath, ProjectFile, Tools.RootFolder, StopsAtDump(Options), Message)
+    Case LoadCouldNotRun
+        Run = Refuse(Message)
+        Exit Function
+    Case LoadFoundErrors
+        Diagnostics.WriteDiagnostics Options.MaxErrors
+        Run = ExitProgramErrors
+        Exit Function
+    End Select
+    ' The passes after P0 start here.
+    Run = Refuse("the compiler's passes are not built yet after loading, so " & Options.ProjectPath & " was not compiled (" & _
+        SourceLoad.ModuleCount(False) & " source files of the project and " & SourceLoad.ModuleCount(True) & " of the library were read).")
 End Function
 
 ' Writes an error message and returns the exit code of a build that could
@@ -186,6 +198,8 @@ Public Function PhaseName(ByVal Phase As Long) As String
         PhaseName = "root search"
     Case PhaseLlvmSearch
         PhaseName = "LLVM search"
+    Case PhaseLoad
+        PhaseName = "load"
     End Select
 End Function
 

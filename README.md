@@ -50,8 +50,13 @@ numbers in your source exactly as the finished program would at run time.
 An independent review found a crash and some smaller faults; they are fixed,
 and the code now passes almost 13 million test cases. Along the way UBE
 settled how numbers are shown as text: always correctly rounded, where VB6
-sometimes gets the last digit wrong. Next comes the compiler's front end,
-the part that reads and checks your source, with the VB6 comparison tests
+sometimes gets the last digit wrong.
+
+Work on the compiler's front end, the part that reads and checks your
+source, has begun. Its first step is in: the compiler now reads a project
+file and all its source files, and reports any mistake in the project file
+with the exact line and column, without ever crashing on a damaged file.
+Next it learns to read the source text itself, with the VB6 comparison tests
 alongside.
 
 See the [language definition](lang-doc/language-spec.md) and the

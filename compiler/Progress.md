@@ -62,8 +62,25 @@ Its record, evidence and fixes are in
 3. [ ] **The front end, P0-P7b** (6.2-6.12), one pass at a time, with
    diagnostics (6.20) and `/dump`. Each pass lands with its gate, which runs
    the seed on sample sources and compares the dump or the diagnostics.
-   `HostWork.RunWork` and `CompilerWork.DoWork` come with the first parallel
-   job.
+
+   **Done: P0, Load** (6.2), verified on the VB6 machine 2026-12-07: the
+   project file and `std-lib\UBECore.UBE` read and checked, the source
+   paths resolved and de-duplicated, every source file's bytes read as the
+   first parallel job (`HostWork.RunWork`, `CompilerWork.DoWork`); shared
+   modules `Diagnostics`, `DiagnosticText`, `TextDecode`, `ProjectFile`,
+   `SourceLoad`, `CompilerWork`. Gate `tests/diagnostics` 39 of 39, all nine
+   gates passing. Record (decisions, commands, counts):
+   [`tests/diagnostics/README.md`](tests/diagnostics/README.md).
+
+   **Next: P1, Decode** (6.3): each source file's bytes to UTF-16 text by the
+   rule of 6.3 (a UTF-8 mark, a code page the project declares, valid UTF-8,
+   else `HostText.SystemCodePage`), with its line table, one work item per
+   file; logical lines (` _`) as 6.3 says. Name its gate before the code:
+   P1 also has no dump of its own, so its checks join the diagnostics gate
+   (a file that cannot be decoded) and the "scanner and `#If`" gate once P3
+   gives `/dump:tokens`. Decide whether P1-P3 land together behind
+   `/dump:tokens`, which shows all three.
+
 4. [ ] **The library's own `WholeArithmetic` and `Machine`**, in full UBE
    (5.6, 2.5), in `../std-lib/src/portable/`. They make
    `../std-lib/UBECore.UBE` a valid project. Start this item only when the
@@ -82,16 +99,13 @@ S1 (the VB6 comparison suite) runs alongside, under the same rules.
 
 ## Carried over from the bootstrap
 
-- **A valid build is refused for now.** `CompilerCommand.Run` checks the
-  command line and finds the root, the project and LLVM, then refuses every
-  valid build with "the compiler's passes are not built yet" and exit code 2.
-  That refusal is the one place where the first pass plugs in, and the step
-  that adds the first pass removes it. The gates that expect it change in the
-  same step: `command-line`, `chain` and `internal-errors` (`$notBuilt` and
-  the "passes are not built yet" patterns).
-- **`HostWork.RunWork` and `CompilerWork.DoWork` are missing on purpose.** VB6
-  cannot build a call to a procedure that does not exist, and a stub module is
-  not allowed.
+- **A valid build stops after P0 for now.** `CompilerCommand.Run` loads the
+  build (P0), then refuses it with "the compiler's passes are not built yet
+  after loading, so <project> was not compiled (<n> source files of the
+  project and <m> of the library were read)" and exit code 2. Each new pass
+  plugs in before that line. The gates `command-line`, `chain`,
+  `internal-errors` and `diagnostics` match "passes are not built yet"; the
+  step that writes the first executable changes them.
 - **`../std-lib/UBECore.UBE` lists only `OperatorRules` and `SoftFloat`** so
   far; it is not a complete library project until `WholeArithmetic` and
   `Machine` (item 4): `OperatorRules.NarrowestKind` and all of `SoftFloat`

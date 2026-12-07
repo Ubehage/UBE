@@ -1,0 +1,142 @@
+# Gate "diagnostics" (Target-Design 6.20 and 9.3), VB6 build: the seed reports each fault
+# with its code, line and column, as "path(line,column): error UBEnnnn: text", and ends
+# with exit code 1. It starts with P0 (loading the project, 6.2): one project file per
+# code UBE1001-UBE1016; then valid projects, which load with no diagnostic and stop with
+# exit code 2 where the passes after loading are not built yet, naming the count of files
+# read (the compiler's own Compiler.UBE among them); then cut and corrupted project files,
+# which must end with a diagnostic or a load, never with a crash, a hang or an internal
+# error. Each later pass adds its codes here.
+#
+# The checks compare codes and positions, never the wording (6.20).
+# Gate sources: compiler/src/ bootstrap/ std-lib/UBECore.UBE std-lib/src/
+. (Join-Path $PSScriptRoot '..\support\gate-support.ps1')
+$folder = New-GateFolder 'diagnostics'
+$seed = New-SeedBuild -Folder (Join-Path $folder 'seed')
+$root = New-FakeRoot -Parent $folder -SeedExe $seed
+$exe = Join-Path $root 'bootstrap\bin\UBE-Bootstrap.exe'
+$work = Join-Path $root 'work'
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+$notBuilt = "the compiler's passes are not built yet after loading"
+
+# Writes text as UTF-8 without a byte-order mark.
+function Write-Text([string]$Path, [string]$Text) {
+    $parent = Split-Path $Path -Parent
+    if (-not (Test-Path -LiteralPath $parent)) { $null = New-Item -ItemType Directory -Path $parent }
+    [IO.File]::WriteAllText($Path, $Text, $utf8)
+}
+# A project text from lines joined by CR LF.
+function Join-Lines([string[]]$Lines) { return (($Lines -join "`r`n") + "`r`n") }
+# The diagnostics in a run's error stream as "UBEcode(line,column)", in the order written.
+function Get-Diagnostics($Run) {
+    return @([regex]::Matches($Run.Error, '\((\d+),(\d+)\): error UBE(\d+): ') | ForEach-Object { "UBE$($_.Groups[3].Value)($($_.Groups[1].Value),$($_.Groups[2].Value))" })
+}
+
+# Runs the seed on a project and checks that it reports exactly the expected diagnostics,
+# in that order, with exit code 1. Text is written to work\<name>.UBE unless Path is given.
+# The run is kept in $script:LastRun.
+function Test-Faults([string]$Description, [string]$Name, [string]$Text, [string[]]$Expected, [string[]]$Arguments = @(), [string]$Path = '', [string]$Program = $exe, [byte[]]$Bytes = $null) {
+    if (-not $Path) {
+        $Path = Join-Path $work "$Name.UBE"
+        if ($Bytes) { [IO.File]::WriteAllBytes($Path, $Bytes) } else { Write-Text $Path $Text }
+    }
+    $run = Invoke-Program -Path $Program -Arguments (@($Path) + $Arguments) -WorkingDirectory $work
+    $found = @(Get-Diagnostics $run)
+    $ok = (-not $run.TimedOut) -and $run.ExitCode -eq 1 -and (($found -join ' ') -eq ($Expected -join ' '))
+    Test-Check $ok "$Description`: $($Expected -join ' ')" ("found: $($found -join ' ')`n" + (Format-Run $run))
+    $script:LastRun = $run
+}
+# Runs the seed on a project that must load: exit code 2, no diagnostic, and the count of
+# source files read from the project and from the library.
+function Test-Loads([string]$Description, [string]$Path, [int]$ProjectFiles, [int]$LibraryFiles, [string[]]$Arguments = @()) {
+    $run = Invoke-Program -Path $exe -Arguments (@($Path) + $Arguments) -WorkingDirectory $work
+    $counts = "($ProjectFiles source files of the project and $LibraryFiles of the library were read)"
+    $ok = (-not $run.TimedOut) -and $run.ExitCode -eq 2 -and $run.Error.Contains($notBuilt) -and $run.Error.Contains($counts) -and (@(Get-Diagnostics $run).Count -eq 0)
+    Test-Check $ok "$Description loads: $ProjectFiles project and $LibraryFiles library files" (Format-Run $run)
+}
+
+$libraryCount = @([IO.File]::ReadAllLines((Join-Path $root 'std-lib\UBECore.UBE')) | Where-Object { $_ -match '^\s*Source\s*=' }).Count
+$header = 'UBE-Project 1'
+$hello = @('Name = "Hello"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Hello.bas"')
+
+# ---- the codes of P0 -------------------------------------------------------------------
+Test-Faults 'UBE1001 no header line' 'h1' (Join-Lines $hello) @('UBE1001(1,1)')
+Test-Faults 'UBE1001 a wrong header after a comment and a blank line' 'h2' (Join-Lines (@("' a comment", '', '  UBE-Project 2') + $hello)) @('UBE1001(3,3)')
+Test-Faults 'UBE1001 an empty file' 'h3' '' @('UBE1001(1,1)')
+Test-Faults 'UBE1002 no equals sign' 'l1' (Join-Lines @($header, 'Name "Hello"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Hello.bas"')) @('UBE1009(1,1)', 'UBE1002(2,6)')
+Test-Faults 'UBE1002 no closing quote' 'l2' (Join-Lines @($header, 'Name = "Hello', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Hello.bas"')) @('UBE1009(1,1)', 'UBE1002(2,14)')
+Test-Faults 'UBE1002 text after the value' 'l3' (Join-Lines @($header, 'Name = "Hello" x', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Hello.bas"')) @('UBE1009(1,1)', 'UBE1002(2,16)')
+Test-Faults 'UBE1002 a value without quotes' 'l4' (Join-Lines @($header, 'Name = Hello', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Hello.bas"')) @('UBE1009(1,1)', 'UBE1002(2,8)')
+Test-Faults 'UBE1003 Name given twice' 'k2' (Join-Lines (@($header) + $hello + @('  Name = "Other"'))) @('UBE1003(6,3)')
+Test-Faults 'UBE1004 a name starting with a digit' 'n1' (Join-Lines @($header, 'Name = "1Hello"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Hello.bas"')) @('UBE1004(2,9)')
+Test-Faults 'UBE1004 a name with a space' 'n2' (Join-Lines @($header, 'Name = "Hel lo"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Hello.bas"')) @('UBE1004(2,9)')
+Test-Faults 'UBE1004 a name of 129 characters' 'n3' (Join-Lines @($header, ('Name = "' + ('A' * 129) + '"'), 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Hello.bas"')) @('UBE1004(2,9)')
+Test-Faults 'UBE1005 a wrong Kind, Optimization and DebugInformation' 'v1' (Join-Lines @($header, 'Name = "Hello"', 'Kind = "Dll"', 'Startup = "Main"', 'Source = "Hello.bas"', 'Optimization = "3"', 'DebugInformation = "Some"')) @('UBE1005(3,9)', 'UBE1005(6,17)', 'UBE1005(7,21)')
+Test-Faults 'UBE1005 Startup naming a form' 'v2' (Join-Lines @($header, 'Name = "Hello"', 'Kind = "Exe"', 'Startup = "Form1"', 'Source = "Hello.bas"')) @('UBE1005(4,12)')
+Test-Faults 'UBE1006 a Library with Startup after Kind' 's1' (Join-Lines @($header, 'Name = "Lib"', 'Kind = "Library"', 'Startup = "Main"', 'Source = "Hello.bas"')) @('UBE1006(4,1)')
+Test-Faults 'UBE1006 a Library with Startup before Kind' 's2' (Join-Lines @($header, 'Name = "Lib"', 'Startup = "Main"', 'Kind = "Library"', 'Source = "Hello.bas"')) @('UBE1006(4,9)')
+Test-Faults 'UBE1007 Reference and Resource' 'u1' (Join-Lines (@($header) + $hello + @('Reference = "Other.UBE"', 'Resource = "Hello.UBR"'))) @('UBE1007(6,1)', 'UBE1007(7,1)')
+Test-Faults 'UBE1008 an unknown key' 'u2' (Join-Lines (@($header) + $hello + @('Colour = "Blue"'))) @('UBE1008(6,1)')
+Test-Faults 'UBE1009 no Name, no Source' 'm1' (Join-Lines @($header, 'Kind = "Exe"', 'Startup = "Main"')) @('UBE1009(1,1)', 'UBE1009(1,1)')
+Test-Faults 'UBE1009 an Exe without Startup' 'm2' (Join-Lines @($header, 'Name = "Hello"', 'Kind = "Exe"', 'Source = "Hello.bas"')) @('UBE1009(1,1)')
+Test-Faults 'UBE1010 a control character' 'c1' (Join-Lines @($header, ('Name = "He' + [char]7 + 'llo"'), 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Hello.bas"')) @('UBE1010(2,11)')
+Test-Faults 'UBE1010 a CR without LF' 'c2' ($header + "`r`n" + 'Name = "Hello"' + "`r" + 'Kind = "Exe"' + "`r`n") @('UBE1010(2,15)')
+$bad = [Text.Encoding]::ASCII.GetBytes((Join-Lines (@($header) + $hello)))
+$bad[25] = 0xC3
+Test-Faults 'UBE1010 bytes that are not UTF-8' 'c3' '' @('UBE1010(1,1)') -Bytes $bad
+Test-Faults 'UBE1011 a path with * and a colon inside' 'p1' (Join-Lines @($header, 'Name = "Hello"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "He*llo.bas"', 'Source = "sub:Hello.bas"')) @('UBE1011(5,11)', 'UBE1011(6,11)')
+Test-Faults 'UBE1012 a form and a text file' 'p2' (Join-Lines @($header, 'Name = "Hello"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Hello.bas"', 'Source = "Form1.frm"', 'Source = "Notes.txt"')) @('UBE1012(6,11)', 'UBE1012(7,11)')
+Test-Faults 'UBE1013 one file listed twice under three spellings' 'p3' (Join-Lines @($header, 'Name = "Hello"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Hello.bas"', 'Source = "HELLO.BAS"', 'Source = ".\sub\..\Hello.bas"')) @('UBE1013(6,11)', 'UBE1013(7,11)')
+Test-Faults 'UBE1014 a source file that does not exist' 'p4' (Join-Lines @($header, 'Name = "Hello"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Hello.bas"', 'Source = "Missing.bas"')) @('UBE1014(6,11)')
+Test-Faults 'UBE1016 a Library built without /dump' 'b1' (Join-Lines @($header, 'Name = "Lib"', 'Kind = "Library"', 'Source = "Hello.bas"')) @('UBE1016(3,9)')
+Test-Faults '/maxerrors 1 with three errors' 'x1' (Join-Lines @($header, 'Name = "1"', 'Kind = "Dll"', 'Colour = "Blue"', 'Source = "Hello.bas"')) @('UBE1004(2,9)') -Arguments @('/maxerrors', '1')
+Test-Check ($script:LastRun.Error -match '2 more errors are not shown') '/maxerrors 1: the rest is counted' (Format-Run $script:LastRun)
+
+# A library whose project is wrong, or lists a file that is missing: reported in
+# std-lib\UBECore.UBE.
+$badRoot = New-FakeRoot -Parent (Join-Path $folder 'badlib') -SeedExe $seed
+$badExe = Join-Path $badRoot 'bootstrap\bin\UBE-Bootstrap.exe'
+$badLibrary = Join-Path $badRoot 'std-lib\UBECore.UBE'
+Write-Text $badLibrary (Join-Lines @($header, 'Name = "UBECore"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "src\portable\SoftFloat.bas"'))
+Test-Faults 'UBE1015 a library project that is not a Library' 'lib1' '' @('UBE1015(3,9)') -Path (Join-Path $badRoot 'work\Hello.UBE') -Program $badExe
+Test-Check ($script:LastRun.Error -match '(?m)^std-lib\\UBECore\.UBE\(3,9\): error UBE1015') 'UBE1015 is shown in std-lib\UBECore.UBE' (Format-Run $script:LastRun)
+Write-Text $badLibrary (Join-Lines @($header, 'Name = "UBECore"', 'Kind = "Library"', 'Source = "src\portable\SoftFloat.bas"', 'Source = "src\portable\Missing.bas"'))
+Test-Faults 'UBE1014 a library source that does not exist' 'lib2' '' @('UBE1014(5,11)') -Path (Join-Path $badRoot 'work\Hello.UBE') -Program $badExe
+Test-Check ($script:LastRun.Error -match '(?m)^std-lib\\UBECore\.UBE\(5,11\): error UBE1014.*std-lib\\src\\portable\\Missing\.bas') 'UBE1014 in the library names the file as std-lib\ and the path written' (Format-Run $script:LastRun)
+
+# ---- valid projects --------------------------------------------------------------------
+Test-Loads 'the fake root''s Hello.UBE' (Join-Path $work 'Hello.UBE') 1 $libraryCount
+Write-Text (Join-Path $work 'shared\Common.bas') "Attribute VB_Name = `"Common`"`r`n"
+Write-Text (Join-Path $work 'app\sub\Two.cls') "VERSION 1.0 CLASS`r`n"
+$absolute = Join-Path $work 'Hello.bas'
+$softFloat = Join-Path $root 'std-lib\src\portable\SoftFloat.bas'
+Write-Text (Join-Path $work 'app\App.UBE') ("$([char]0xFEFF)' A project with every form of path.`n" + (@(
+    "  ube-project 1", "", "NAME=`"App`"", "`tkind = `"EXE`"  ", "startup = `"main`"", "Source = `"..\shared\Common.bas`"",
+    "Source = `"sub/Two.cls`"", "Source = `"$absolute`"", "Source = `"$softFloat`"", "optimization = `"S`"", "DebugInformation = `"line`"") -join "`n") + "`n")
+Test-Loads 'paths outside the folder, with /, absolute, a library file, keys and words in any case, LF lines, a mark' (Join-Path $work 'app\App.UBE') 4 ($libraryCount - 1)
+Test-Loads 'a Library with /dump:tokens' (Join-Path $work 'b1.UBE') 1 $libraryCount @('/dump:tokens')
+Test-Loads 'the library''s own project with /dump:tokens' (Join-Path $root 'std-lib\UBECore.UBE') $libraryCount 0 @('/dump:tokens')
+$repo = Get-UbeRoot
+$compilerSources = @([IO.File]::ReadAllLines((Join-Path $repo 'compiler\Compiler.UBE')) | Where-Object { $_ -match '^\s*Source\s*=' }).Count
+$repoLibrary = @([IO.File]::ReadAllLines((Join-Path $repo 'std-lib\UBECore.UBE')) | Where-Object { $_ -match '^\s*Source\s*=' }).Count
+Test-Loads 'the compiler''s own Compiler.UBE' (Join-Path $repo 'compiler\Compiler.UBE') $compilerSources $repoLibrary @('/root', $repo)
+
+# ---- never a crash: cut and corrupted project files -----------------------------------
+$random = New-Object System.Random 20261207
+$valid = [Text.Encoding]::UTF8.GetBytes((Join-Lines (@($header) + $hello + @('Optimization = "2"', 'DebugInformation = "Full"'))))
+$failures = @()
+for ($index = 0; $index -lt 150; $index++) {
+    $bytes = [byte[]]$valid.Clone()
+    switch ($index % 3) {
+        0 { $bytes = $bytes[0..($random.Next(0, $bytes.Length - 1))] }
+        1 { for ($change = 0; $change -lt 3; $change++) { $bytes[$random.Next(0, $bytes.Length)] = [byte]$random.Next(0, 256) } }
+        2 { $at = $random.Next(0, $bytes.Length - 8); $piece = $bytes[$at..($at + 7)]; $bytes = $bytes[0..($at)] + $piece + $bytes[($at + 1)..($bytes.Length - 1)] }
+    }
+    $path = Join-Path $work 'fuzz.UBE'
+    [IO.File]::WriteAllBytes($path, [byte[]]$bytes)
+    $run = Invoke-Program -Path $exe -Arguments @($path) -WorkingDirectory $work -TimeoutSeconds 30
+    $ended = (-not $run.TimedOut) -and ($run.ExitCode -eq 1 -or $run.ExitCode -eq 2) -and ($run.Error -notmatch 'internal compiler error|Run-time error')
+    if ($run.ExitCode -eq 1 -and @(Get-Diagnostics $run).Count -eq 0) { $ended = $false }
+    if (-not $ended) { $failures += "case $index ($([BitConverter]::ToString([byte[]]$bytes))): $(Format-Run $run)" }
+}
+Test-Check ($failures.Count -eq 0) '150 cut and corrupted project files: each ends with diagnostics (exit 1) or loads (exit 2), never a crash, hang or internal error' ($failures -join "`n")
+Complete-Gate

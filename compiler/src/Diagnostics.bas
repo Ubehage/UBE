@@ -1,0 +1,187 @@
+Attribute VB_Name = "Diagnostics"
+' The diagnostics of a build (Target-Design 6.20). A diagnostic is a record:
+' severity, code, file, start and length (UTF-16 offset from 0), and up to
+' three text arguments. The texts are in DiagnosticText. A build collects
+' every diagnostic and writes them at the end, in file order and then by
+' position, each as "path(line,column): error UBEnnnn: text", at most
+' /maxerrors errors.
+'
+' Diagnostics are added only from sequential phases; a work item records a
+' failure in its own result slot, and the phase reports it after the job.
+'
+' Shared source: this module keeps to the profile of Target-Design 5.7.
+Option Explicit
+
+Public Enum DiagnosticSeverity
+    SeverityError = 1
+    SeverityWarning = 2
+End Enum
+
+' The codes (UBE1xxx text and syntax, UBE2xxx declarations, UBE3xxx binding
+' and types, UBE4xxx constant values, UBE5xxx back end and tools, UBE9xxx
+' internal errors). A code never changes its meaning.
+Public Enum DiagnosticCode
+    CodeProjectHeader = 1001
+    CodeProjectLine = 1002
+    CodeProjectKeyTwice = 1003
+    CodeProjectName = 1004
+    CodeProjectValue = 1005
+    CodeProjectLibraryStartup = 1006
+    CodeProjectKeyNotSupported = 1007
+    CodeProjectKeyUnknown = 1008
+    CodeProjectKeyMissing = 1009
+    CodeProjectText = 1010
+    CodeProjectSourcePath = 1011
+    CodeProjectSourceKind = 1012
+    CodeProjectSourceTwice = 1013
+    CodeProjectSourceUnreadable = 1014
+    CodeProjectNotLibrary = 1015
+    CodeProjectLibraryBuilt = 1016
+End Enum
+
+Public Type Diagnostic
+    Severity As Long
+    Code As Long
+    File As Long                    ' index in SourceLoad's table of files
+    Start As Long                   ' UTF-16 offset from 0 in the file's text
+    Length As Long
+    First As String
+    Second As String
+    Third As String
+End Type
+
+Private Items() As Diagnostic
+Private ItemCount As Long
+Private Errors As Long
+
+' Forgets every diagnostic, at the start of a build.
+Public Sub ClearDiagnostics()
+    Erase Items
+    ItemCount = 0
+    Errors = 0
+End Sub
+
+' Adds an error.
+Public Sub AddError(ByVal Code As Long, ByVal File As Long, ByVal Start As Long, ByVal Length As Long, Optional First As String = "", Optional Second As String = "", Optional Third As String = "")
+    AddDiagnostic SeverityError, Code, File, Start, Length, First, Second, Third
+End Sub
+
+' Adds a diagnostic of any severity.
+Public Sub AddDiagnostic(ByVal Severity As Long, ByVal Code As Long, ByVal File As Long, ByVal Start As Long, ByVal Length As Long, First As String, Second As String, Third As String)
+    If ItemCount = 0 Then
+        ReDim Items(0 To 15)
+    ElseIf ItemCount > UBound(Items) Then
+        ReDim Preserve Items(0 To 2 * ItemCount - 1)
+    End If
+    Items(ItemCount).Severity = Severity
+    Items(ItemCount).Code = Code
+    Items(ItemCount).File = File
+    Items(ItemCount).Start = Start
+    Items(ItemCount).Length = Length
+    Items(ItemCount).First = First
+    Items(ItemCount).Second = Second
+    Items(ItemCount).Third = Third
+    ItemCount = ItemCount + 1
+    If Severity = SeverityError Then Errors = Errors + 1
+End Sub
+
+' The count of errors so far.
+Public Function ErrorCount() As Long
+    ErrorCount = Errors
+End Function
+
+' Writes every diagnostic to the error stream in file order and then by
+' position, stopping after MaxErrors errors with a line that says how many
+' more there are.
+Public Sub WriteDiagnostics(ByVal MaxErrors As Long)
+    Dim Order() As Long
+    Dim Index As Long
+    Dim Written As Long
+    Dim Text As String
+    If ItemCount = 0 Then Exit Sub
+    SortedOrder Order
+    For Index = 0 To ItemCount - 1
+        If Items(Order(Index)).Severity = SeverityError Then
+            If Written >= MaxErrors Then
+                HostConsole.WriteError "error: " & (Errors - Written) & " more errors are not shown (/maxerrors " & MaxErrors & ")" & vbCrLf
+                Exit Sub
+            End If
+            Written = Written + 1
+        End If
+        Text = FormatDiagnostic(Items(Order(Index)))
+        HostConsole.WriteError Text & vbCrLf
+    Next
+End Sub
+
+' One diagnostic as "path(line,column): error UBEnnnn: text".
+Private Function FormatDiagnostic(Item As Diagnostic) As String
+    Dim Line As Long
+    Dim Column As Long
+    Dim Severity As String
+    SourceLoad.FilePosition Item.File, Item.Start, Line, Column
+    If Item.Severity = SeverityWarning Then Severity = "warning" Else Severity = "error"
+    FormatDiagnostic = SourceLoad.FileShownPath(Item.File) & "(" & Line & "," & Column & "): " & Severity & " UBE" & Item.Code & ": " & _
+        DiagnosticText.DiagnosticMessage(Item.Code, Item.First, Item.Second, Item.Third)
+End Function
+
+' The indexes of the diagnostics sorted by file and then by start, keeping
+' the order of adding among equals (a merge sort, so it is stable).
+Private Sub SortedOrder(Order() As Long)
+    Dim Spare() As Long
+    Dim Index As Long
+    Dim Width As Long
+    Dim Low As Long
+    Dim Middle As Long
+    Dim High As Long
+    Dim LeftIndex As Long
+    Dim RightIndex As Long
+    Dim Target As Long
+    ReDim Order(0 To ItemCount - 1)
+    ReDim Spare(0 To ItemCount - 1)
+    For Index = 0 To ItemCount - 1
+        Order(Index) = Index
+    Next
+    Width = 1
+    Do While Width < ItemCount
+        Low = 0
+        Do While Low < ItemCount
+            Middle = Low + Width
+            If Middle > ItemCount Then Middle = ItemCount
+            High = Middle + Width
+            If High > ItemCount Then High = ItemCount
+            LeftIndex = Low
+            RightIndex = Middle
+            For Target = Low To High - 1
+                If LeftIndex < Middle And RightIndex < High Then
+                    If ComesAfter(Order(LeftIndex), Order(RightIndex)) Then
+                        Spare(Target) = Order(RightIndex)
+                        RightIndex = RightIndex + 1
+                    Else
+                        Spare(Target) = Order(LeftIndex)
+                        LeftIndex = LeftIndex + 1
+                    End If
+                ElseIf LeftIndex < Middle Then
+                    Spare(Target) = Order(LeftIndex)
+                    LeftIndex = LeftIndex + 1
+                Else
+                    Spare(Target) = Order(RightIndex)
+                    RightIndex = RightIndex + 1
+                End If
+            Next
+            Low = High
+        Loop
+        For Index = 0 To ItemCount - 1
+            Order(Index) = Spare(Index)
+        Next
+        Width = Width * 2
+    Loop
+End Sub
+
+' Tells whether diagnostic First comes after diagnostic Second in the output.
+Private Function ComesAfter(ByVal First As Long, ByVal Second As Long) As Boolean
+    If Items(First).File <> Items(Second).File Then
+        ComesAfter = Items(First).File > Items(Second).File
+    Else
+        ComesAfter = Items(First).Start > Items(Second).Start
+    End If
+End Function

@@ -32,8 +32,11 @@ that says where to resume. `Hierarchy.md` says what each planning file holds.
   conversions for constants, verified on the VB6 machine on 2026-12-07
   after the fixes from its independent review (record:
   `std-lib/tests/soft-float/README.md`).
-- **Resume here: the front end** (P0-P7b), `compiler/Progress.md` work
-  item 3.
+- **Done: P0, loading the project**, the front end's first pass, verified
+  on the VB6 machine on 2026-12-07 (record:
+  `compiler/tests/diagnostics/README.md`).
+- **Resume here: the front end's next pass, P1 (Decode)**,
+  `compiler/Progress.md` work item 3.
 - **In hand: the rest of S2**, in the work order of `compiler/Progress.md`:
   the front end, with S1 (the VB6
   comparison suite) alongside. Before any code, read the rules at the top of

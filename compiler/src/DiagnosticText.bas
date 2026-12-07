@@ -1,0 +1,47 @@
+Attribute VB_Name = "DiagnosticText"
+' The text of every diagnostic (Target-Design 6.20), in VB6's words where VB6
+' has a message. First, Second and Third are the diagnostic's arguments.
+' Tests check codes and positions, not these words.
+'
+' Shared source: this module keeps to the profile of Target-Design 5.7.
+Option Explicit
+
+' The message of a diagnostic code with its arguments.
+Public Function DiagnosticMessage(ByVal Code As Long, First As String, Second As String, Third As String) As String
+    Select Case Code
+    Case CodeProjectHeader
+        DiagnosticMessage = "Expected the first line of a project file: UBE-Project 1"
+    Case CodeProjectLine
+        DiagnosticMessage = "Expected: Key = ""value"""
+    Case CodeProjectKeyTwice
+        DiagnosticMessage = "The key " & First & " may be given only once"
+    Case CodeProjectName
+        DiagnosticMessage = "Not a valid project name: " & First & " (letters A to Z, digits and _, not starting with a digit, at most 128 characters)"
+    Case CodeProjectValue
+        DiagnosticMessage = "Not a valid value for " & First & ": " & Second & " (expected " & Third & ")"
+    Case CodeProjectLibraryStartup
+        DiagnosticMessage = "A Library project has no Startup"
+    Case CodeProjectKeyNotSupported
+        DiagnosticMessage = "The key " & First & " is not supported yet"
+    Case CodeProjectKeyUnknown
+        DiagnosticMessage = "Unknown key: " & First
+    Case CodeProjectKeyMissing
+        DiagnosticMessage = "The project file has no " & First & " line"
+    Case CodeProjectText
+        DiagnosticMessage = First
+    Case CodeProjectSourcePath
+        DiagnosticMessage = "Not a valid source path: " & First
+    Case CodeProjectSourceKind
+        DiagnosticMessage = First
+    Case CodeProjectSourceTwice
+        DiagnosticMessage = "The source file is listed more than once: " & First
+    Case CodeProjectSourceUnreadable
+        DiagnosticMessage = "The source file " & First & " could not be read: " & Second
+    Case CodeProjectNotLibrary
+        DiagnosticMessage = "The standard library's project must be a Library named UBECore: " & First
+    Case CodeProjectLibraryBuilt
+        DiagnosticMessage = "A Library project cannot be built into a program; its source can be checked with a /dump option"
+    Case Else
+        DiagnosticMessage = "Diagnostic " & Code
+    End Select
+End Function

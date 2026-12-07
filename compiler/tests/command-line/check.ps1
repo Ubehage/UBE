@@ -137,6 +137,7 @@ $unicodeFolder = Join-Path $root ('work\Pr' + [char]0xF8 + 've ' + [char]0x3A9)
 $null = New-Item -ItemType Directory -Path $unicodeFolder
 $unicodeProject = Join-Path $unicodeFolder ('Hell' + [char]0xF8 + '.UBE')
 Copy-Item -LiteralPath $project -Destination $unicodeProject
+Copy-Item -LiteralPath (Join-Path $root 'work\Hello.bas') -Destination $unicodeFolder
 Test-Run 'a project path with non-ASCII letters and spaces' @($unicodeProject) 2 ([regex]::Escape("so $unicodeProject was not compiled"))
 
 # The UBE root (5.9).

@@ -51,8 +51,11 @@ reason). The *seed* is the VB6 build of the new compiler (Target-Design 5.3).
   [`../std-lib/tests/operator-rules/README.md`](../std-lib/tests/operator-rules/README.md));
   `SoftFloat`, exact `Single` and `Double` constants (6.9), verified on the
   VB6 machine 2026-12-07 after its review's fixes (record:
-  [`../std-lib/tests/soft-float/README.md`](../std-lib/tests/soft-float/README.md)). Next,
-  in the work order of [Progress.md](Progress.md): the shared source for P0-P7b with
+  [`../std-lib/tests/soft-float/README.md`](../std-lib/tests/soft-float/README.md));
+  P0, loading the project, with the diagnostics of 6.20 and the first parallel
+  job, verified on the VB6 machine 2026-12-07 (record:
+  [`tests/diagnostics/README.md`](tests/diagnostics/README.md)). Next,
+  in the work order of [Progress.md](Progress.md): the shared source for P1-P7b with
   diagnostics and `/dump` (with `HostWork.RunWork` at the first parallel
   job), then the library's `WholeArithmetic` and `Machine` in full UBE
   (checked by that front end; they make `../std-lib/UBECore.UBE` a valid

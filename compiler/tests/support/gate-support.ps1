@@ -242,11 +242,15 @@ function New-FakeRoot([string]$Parent, [string]$SeedExe, [switch]$WithCompilerPr
     $root = Join-Path $Parent 'root'
     $null = New-Item -ItemType Directory -Path (Join-Path $root 'std-lib'), (Join-Path $root 'bootstrap\bin'), (Join-Path $root 'work') -Force
     Copy-Item -LiteralPath (Join-Path $script:UbeRoot 'std-lib\UBECore.UBE') -Destination (Join-Path $root 'std-lib\UBECore.UBE')
+    # The library's sources, which the compiler reads with every project (P0).
+    Copy-Item -LiteralPath (Join-Path $script:UbeRoot 'std-lib\src') -Destination (Join-Path $root 'std-lib\src') -Recurse
     Copy-Item -LiteralPath $SeedExe -Destination (Join-Path $root 'bootstrap\bin\UBE-Bootstrap.exe')
     [IO.File]::WriteAllText((Join-Path $root 'work\Hello.UBE'), "UBE-Project 1`r`nName = `"Hello`"`r`nKind = `"Exe`"`r`nStartup = `"Main`"`r`nSource = `"Hello.bas`"`r`n")
+    [IO.File]::WriteAllText((Join-Path $root 'work\Hello.bas'), "Attribute VB_Name = `"Hello`"`r`nOption Explicit`r`n`r`nSub Main()`r`nEnd Sub`r`n")
     if ($WithCompilerProject) {
         $null = New-Item -ItemType Directory -Path (Join-Path $root 'compiler') -Force
         Copy-Item -LiteralPath (Join-Path $script:UbeRoot 'compiler\Compiler.UBE') -Destination (Join-Path $root 'compiler\Compiler.UBE')
+        Copy-Item -LiteralPath (Join-Path $script:UbeRoot 'compiler\src') -Destination (Join-Path $root 'compiler\src') -Recurse
     }
     return $root
 }
