@@ -73,6 +73,17 @@ Do not redefine, rename, or reinterpret established terms. If the plan or a defi
 with the task, stop, describe the conflict, and ask (a subagent asks its parent). Where the plan
 is silent, decide on the merits and report the decision.
 
+### Present decisions for approval briefly
+When an agent's decision needs the owner's approval, present it briefly and in plain words,
+without technical detail. For each decision say:
+- what it means for someone writing UBE programs, with a small everyday example;
+- why it fits the project vision (`project-docs/Project-Vision.md`).
+
+Keep it to a few short lines per decision. No tables, no internals, no measurement detail;
+those belong in the documents, which the presentation may point to. The owner, 2026-12-07:
+"Can you please make it a rule that agent-decisions that need my approval, must be presented
+briefly like what you just did."
+
 
 ## 3. Git and GitHub
 Reference `Github.md` for details on using GitHub.
