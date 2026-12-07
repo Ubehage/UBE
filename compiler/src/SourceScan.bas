@@ -125,16 +125,29 @@ Public Sub ScanText(Text As String, Starts() As Long, ByVal LineCount As Long, B
     Dim Code As Long
     Dim AtStatement As Boolean
     Dim Finish As Long
+    Dim AsmStart As Long
+    Dim AsmLength As Long
     Length = Len(Text)
     Lists(File).Count = 0
     Lists(File).ProblemCount = 0
     ReDim Lists(File).Items(0 To 63)
     ReDim Lists(File).Problems(0 To 3)
     AtStatement = True
+    AsmStart = -1
     Position = 1
     Do While Position <= Length
         Code = CodeAt(Text, Position)
+        ' The body of an Asm procedure, found at its first line (ScanAsmProcedure).
+        If Position - 1 = AsmStart Then
+            AddToken File, TokenAsmText, 0, AsmStart, AsmLength
+            Position = AsmStart + AsmLength + 1
+            AsmStart = -1
+            AtStatement = True
+            Code = -2
+        End If
         Select Case Code
+        Case -2
+            ' Scanning goes on at the line after the assembly.
         Case 32, 9
             Position = Position + 1
         Case 13, 10
@@ -174,7 +187,7 @@ Public Sub ScanText(Text As String, Starts() As Long, ByVal LineCount As Long, B
             AtStatement = False
         Case Else
             If IsNameStart(Code) Then
-                Position = ScanWord(Text, Position, File, AtStatement, Starts, LineCount)
+                Position = ScanWord(Text, Position, File, AtStatement, Starts, LineCount, AsmStart, AsmLength)
             Else
                 Position = ScanOperator(Text, Position, File, AtStatement)
             End If
@@ -559,7 +572,7 @@ End Function
 
 ' Scans a word: a name, a keyword, or Rem and its comment at the start of a
 ' statement, and an Asm block. Returns the position after it.
-Private Function ScanWord(Text As String, ByVal Position As Long, ByVal File As Long, AtStatement As Boolean, Starts() As Long, ByVal LineCount As Long) As Long
+Private Function ScanWord(Text As String, ByVal Position As Long, ByVal File As Long, AtStatement As Boolean, Starts() As Long, ByVal LineCount As Long, AsmStart As Long, AsmLength As Long) As Long
     Dim Index As Long
     Dim Code As Long
     Dim Suffix As Long
@@ -592,7 +605,49 @@ Private Function ScanWord(Text As String, ByVal Position As Long, ByVal File As 
         ' After a block, scanning goes on at the start of the End Asm line.
         If ScanWord <> Index Then AtStatement = True
     End If
+    If Keyword = KeywordAsm And ScanWord = Index Then FindAsmProcedureBody Text, Index, Starts, LineCount, AsmStart, AsmLength
 End Function
+
+' After the word Asm (ending before WordEnd): when Sub or Function follows on
+' its line, the lines of the procedure after its Attribute lines and before
+' its End Sub or End Function line are its assembly, one AsmText token that
+' ScanText emits when it reaches the first of them (AsmStart, a 0-based
+' offset, and AsmLength).
+Private Sub FindAsmProcedureBody(Text As String, ByVal WordEnd As Long, Starts() As Long, ByVal LineCount As Long, AsmStart As Long, AsmLength As Long)
+    Dim Position As Long
+    Dim WordStart As Long
+    Dim Word As String
+    Dim Line As Long
+    Dim Column As Long
+    Dim First As Long
+    Dim Candidate As Long
+    Dim LineText As String
+    Position = WordEnd
+    Do While CodeAt(Text, Position) = 32 Or CodeAt(Text, Position) = 9
+        Position = Position + 1
+    Loop
+    WordStart = Position
+    Do While IsNameStart(CodeAt(Text, Position))
+        Position = Position + 1
+    Loop
+    Word = AsciiLower(Mid$(Text, WordStart, Position - WordStart))
+    If Word <> "sub" And Word <> "function" Then Exit Sub
+    TextDecode.LineAndColumn Starts, LineCount, WordEnd - 1, Line, Column
+    ' Line is the header's line from 1, so Starts(Line) starts the next line.
+    First = Line
+    Do While First < LineCount
+        LineText = AsciiLower(TrimBlanks(LineTextAt(Text, Starts, LineCount, First)))
+        If Left$(LineText, 10) <> "attribute " And Left$(LineText, 10) <> "attribute" & vbTab Then Exit Do
+        First = First + 1
+    Loop
+    For Candidate = First To LineCount - 1
+        LineText = AsciiLower(TrimBlanks(LineTextAt(Text, Starts, LineCount, Candidate)))
+        If LineText = "end sub" Or LineText = "end function" Then Exit For
+    Next
+    If Candidate > LineCount - 1 Or First >= Candidate Then Exit Sub
+    AsmStart = Starts(First)
+    AsmLength = Starts(Candidate) - Starts(First)
+End Sub
 
 ' After the word Asm at Position (ending before WordEnd): when it stands alone
 ' on its line and a later line of the same procedure is "End Asm", the lines

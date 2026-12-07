@@ -60,8 +60,10 @@ UTF-8 or in an older Windows code page, the same way on every system, and
 splits it into words, numbers, strings and symbols just as VB6 does. It now
 also understands the structure of VB6 code: every statement, declaration and
 expression, with VB6's own error messages, and it reads the compiler's own
-source without a single complaint. Next it learns UBE's own additions to the
-language, with the VB6 comparison tests alongside.
+source without a single complaint. It understands UBE's own additions too:
+inline assembly, native types and the words for multithreading. Next comes
+working out constant values at build time, with the VB6 comparison tests
+alongside.
 
 See the [language definition](lang-doc/language-spec.md) and the
 [roadmap](compiler/Roadmap.md) for details.

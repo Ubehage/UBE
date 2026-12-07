@@ -48,6 +48,7 @@ Public Enum DiagnosticCode
     CodeInvalidOutsideProcedure = 1206
     CodeInvalidInsideProcedure = 1207
     CodeNestingTooDeep = 1208
+    CodeOnlyAttributes = 1209
 End Enum
 
 Public Type Diagnostic

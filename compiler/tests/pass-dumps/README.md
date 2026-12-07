@@ -35,6 +35,30 @@ every clause, `Print #` with `Tab` and `Spc`, `Get` with a left-out record, `Lin
 `Close`, `Name`, `ReDim Preserve` of a member of an index, `Erase`, `RaiseEvent`, `LSet`.
 The expected tree was checked line by line before it was written here.
 
+`/dump:syntax`, the case **additions** (4c, the UBE additions of the grammar): an `Asm`
+block and a program's own `Asm x`; `SyncLock` as a block and a lone `SyncLock` (a call);
+`CallNew` as a statement and as a value; `Exit Loop`; a `Public Asm Function` with an
+`Attribute` line before its assembly; an `Intrinsic Function`; a `Public Native Type`
+with `Option Bits 16`, `Option Element`, a private field, a function, `Operator +`,
+`Operator &=`, `Convert` with `Exit Convert`, `Operator` with `Exit Operator`, and a
+`Literal` block; `Dim l As List Of Long`. Checked line by line before it was written here.
+
+Decisions for 4c where the design is silent (2026-12-07):
+
+- An `Asm` procedure's body is its `Attribute` lines, then one `AsmText` token: the
+  scanner, on `Asm Sub` or `Asm Function`, takes every line after the `Attribute` lines
+  up to the `End Sub` or `End Function` line as assembly. An `Intrinsic` procedure's body
+  is `Attribute` lines only; any other line is `UBE1209`.
+- `SyncLock` is a block only when an `End SyncLock` line follows before the procedure
+  ends; otherwise it is a call of a program's own `SyncLock` (6.3). `CallNew` followed by a
+  word is one `CallNew` node, statement or value, which the binder decides on (6.3);
+  followed by anything else it is a name.
+- `As … Of` gives every `AsType` node a third child (the element type or `none`), so the
+  case **syntax** gained one `none` line per `AsType` (nine), and nothing else.
+- A `Native Type` holds options, fields (`Variables` nodes of one variable), procedures,
+  `Operator` (its symbol a node of its own, `&=` and `+=` two tokens with no space),
+  `Convert` (a `Procedure` of the kind `Convert`), `Literal` blocks and `Attribute` lines.
+
 ## Decisions for P1 and P3 where the design is silent (2026-12-07)
 
 - P1 and P3 landed together, because `/dump:tokens` shows both and P1 alone has nothing a
@@ -92,6 +116,12 @@ The expected tree was checked line by line before it was written here.
   `Of`, `Align` (4c). `&` followed by octal digits is an octal number, as the grammar says.
 
 ## Verification
+
+**P4's UBE additions (4c)**, on the VB6 machine `UBE Build W11`, 2026-12-07: the working
+tree on `86b1a34` through a temporary index and `git archive`, unpacked on the clean
+snapshot, then `powershell -File compiler\tests\run-gates.ps1 -Output
+C:\Users\Ubehage\gates5`: all ten PASS, exit 0, 461 s. This gate **8 of 8**; diagnostics
+45 of 45 (`UBE1209`); the others as for 4a and 4b below.
 
 **P4 (4a and 4b)**, on the VB6 machine `UBE Build W11`, 2026-12-07: the working tree on
 `05faae7` written to a tree object through a temporary index, `git archive` of it

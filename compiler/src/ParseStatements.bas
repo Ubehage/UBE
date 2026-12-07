@@ -22,6 +22,7 @@ Public Const CloseWend As Long = 128
 Public Const CloseEndWith As Long = 256
 Public Const CloseEndProcedure As Long = 512
 Public Const CloseProcedureStart As Long = 1024
+Public Const CloseEndSyncLock As Long = 2048
 
 ' The closing line that starts at the current token, or 0.
 Public Function ClosingAt(State As ParseState) As Long
@@ -48,16 +49,23 @@ Public Function ClosingAt(State As ParseState) As Long
             ClosingAt = CloseEndSelect
         Case KeywordWith
             ClosingAt = CloseEndWith
-        Case KeywordSub, KeywordFunction, KeywordProperty
+        Case KeywordSub, KeywordFunction, KeywordProperty, KeywordOperator, KeywordConvert
             ClosingAt = CloseEndProcedure
+        Case KeywordSyncLock
+            ClosingAt = CloseEndSyncLock
         End Select
     Case KeywordSub, KeywordFunction, KeywordProperty
         ClosingAt = CloseProcedureStart
+    Case KeywordAsm, KeywordIntrinsic
+        Select Case KeywordAhead(State, 1)
+        Case KeywordSub, KeywordFunction
+            ClosingAt = CloseProcedureStart
+        End Select
     Case KeywordPublic, KeywordPrivate, KeywordFriend, KeywordGlobal, KeywordStatic
         Select Case KeywordAhead(State, 1)
         Case KeywordSub, KeywordFunction, KeywordProperty
             ClosingAt = CloseProcedureStart
-        Case KeywordStatic
+        Case KeywordStatic, KeywordAsm, KeywordIntrinsic
             Select Case KeywordAhead(State, 2)
             Case KeywordSub, KeywordFunction, KeywordProperty
                 ClosingAt = CloseProcedureStart
@@ -113,6 +121,8 @@ Private Function StrayMessage(ByVal Closing As Long) As String
         StrayMessage = "Loop without Do"
     Case CloseWend
         StrayMessage = "Wend without While"
+    Case CloseEndSyncLock
+        StrayMessage = "End SyncLock without SyncLock"
     Case CloseEndWith
         StrayMessage = "End With without With"
     End Select
@@ -213,6 +223,28 @@ Public Function ParseStatement(State As ParseState) As Long
         ParseStatement = ParseSeek(State)
     Case KeywordLock, KeywordUnlock
         ParseStatement = ParseLock(State)
+    Case KeywordAsm
+        ' An Asm block only where the scanner found End Asm (6.3); otherwise a
+        ' program's own Asm.
+        If AtAsmBlock(State) Then
+            ParseStatement = ParseAsmBlock(State)
+        Else
+            ParseStatement = ParseByWordAhead(State)
+        End If
+    Case KeywordSyncLock
+        ' A SyncLock block only when End SyncLock follows in the procedure;
+        ' otherwise a call of a program's own SyncLock (6.3).
+        If EndSyncLockAhead(State) Then
+            ParseStatement = ParseSyncLock(State)
+        Else
+            ParseStatement = ParseByWordAhead(State)
+        End If
+    Case KeywordCallNew
+        If KindAhead(State, 1) = TokenWord Then
+            ParseStatement = ParseCallNew(State)
+        Else
+            ParseStatement = ParseByWordAhead(State)
+        End If
     Case KeywordPublic, KeywordPrivate, KeywordGlobal, KeywordFriend, KeywordType, KeywordEnum, KeywordDeclare, _
          KeywordEvent, KeywordImplements, KeywordOption, KeywordDefBool, KeywordDefByte, KeywordDefCur, KeywordDefDate, _
          KeywordDefDbl, KeywordDefDec, KeywordDefInt, KeywordDefLng, KeywordDefObj, KeywordDefSng, KeywordDefStr, KeywordDefVar
@@ -641,6 +673,94 @@ Private Function ParseWhileOrWith(State As ParseState, ByVal Kind As Long, ByVal
     ParseWhileOrWith = FinishNode(State, Kind, 0, First, Mark)
 End Function
 
+' Tells whether an Asm block starts at the cursor: Asm, its line end, then
+' AsmText or the End Asm line (the scanner made AsmText only for a block).
+Private Function AtAsmBlock(State As ParseState) As Boolean
+    If KindAhead(State, 1) <> TokenLineEnd Then Exit Function
+    If KindAhead(State, 2) = TokenAsmText Then
+        AtAsmBlock = True
+    ElseIf KeywordAhead(State, 2) = KeywordEnd And KeywordAhead(State, 3) = KeywordAsm Then
+        AtAsmBlock = True
+    End If
+End Function
+
+' Parses Asm, its assembly lines and End Asm.
+Private Function ParseAsmBlock(State As ParseState) As Long
+    Dim First As Long
+    Dim Mark As Long
+    First = State.Position
+    Mark = MarkChildren(State)
+    Advance State
+    Advance State
+    If CurrentKind(State) = TokenAsmText Then
+        Call TakeLeaf(State, NodeAsmText, 0)
+    Else
+        PushNone State
+    End If
+    Advance State
+    Advance State
+    ParseAsmBlock = FinishNode(State, NodeAsmBlock, 0, First, Mark)
+End Function
+
+' Tells whether an End SyncLock line follows at the start of a statement
+' before the end of the procedure.
+Private Function EndSyncLockAhead(State As ParseState) As Boolean
+    Dim Ahead As Long
+    Dim Kind As Long
+    Dim AtStart As Boolean
+    Ahead = 1
+    Do
+        Kind = KindAhead(State, Ahead)
+        If Kind = 0 Then Exit Function
+        If AtStart And KeywordAhead(State, Ahead) = KeywordEnd Then
+            Select Case KeywordAhead(State, Ahead + 1)
+            Case KeywordSyncLock
+                EndSyncLockAhead = True
+                Exit Function
+            Case KeywordSub, KeywordFunction, KeywordProperty, KeywordOperator, KeywordConvert
+                Exit Function
+            End Select
+        End If
+        AtStart = (Kind = TokenLineEnd Or Kind = TokenColon)
+        Ahead = Ahead + 1
+    Loop
+End Function
+
+' Parses SyncLock object, its block and End SyncLock.
+Private Function ParseSyncLock(State As ParseState) As Long
+    Dim First As Long
+    Dim Mark As Long
+    First = State.Position
+    Mark = MarkChildren(State)
+    Advance State
+    Call ParseExpression(State)
+    If EnterBlock(State) Then
+        Call ParseBlock(State, CloseEndSyncLock)
+    Else
+        Call EmptyNode(State, NodeBlock)
+    End If
+    LeaveBlock State
+    If ClosingAt(State) = CloseEndSyncLock Then
+        Advance State
+        Advance State
+    Else
+        AddProblemAtToken State, CodeOpeningWithoutClosing, First, "SyncLock without End SyncLock"
+    End If
+    ParseSyncLock = FinishNode(State, NodeSyncLock, 0, First, Mark)
+End Function
+
+' Parses the statement CallNew value: a new thread, or a program's own
+' procedure named CallNew called with the value, as the binder decides (6.3).
+Private Function ParseCallNew(State As ParseState) As Long
+    Dim First As Long
+    Dim Mark As Long
+    First = State.Position
+    Mark = MarkChildren(State)
+    Advance State
+    Call ParseValue(State, ValueFull)
+    ParseCallNew = FinishNode(State, NodeCallNew, 0, First, Mark)
+End Function
+
 ' Parses GoTo label or GoSub label.
 Private Function ParseJump(State As ParseState, ByVal Kind As Long) As Long
     Dim First As Long
@@ -752,7 +872,8 @@ Private Function ParseExit(State As ParseState) As Long
     Mark = MarkChildren(State)
     Advance State
     Select Case CurrentKeyword(State)
-    Case KeywordDo, KeywordFor, KeywordFunction, KeywordProperty, KeywordSub
+    Case KeywordDo, KeywordFor, KeywordFunction, KeywordProperty, KeywordSub, KeywordLoop, KeywordOperator, KeywordConvert
+        ' Exit Loop (spec 3.12), Exit Operator and Exit Convert (3.5) are UBE's.
         Flags = CurrentKeyword(State)
         Advance State
     Case Else

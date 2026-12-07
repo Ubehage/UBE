@@ -30,7 +30,8 @@ Public Enum SyntaxKind
     ' Flags: Parameter... flags. Children: name, as-type or NoNode, default
     ' value or NoNode.
     NodeParameter = 4
-    ' As [New] type. Flags: AsNew. Children: TypeName, String * length or NoNode.
+    ' As [New] type [Of type]. Flags: AsNew. Children: TypeName, String * length
+    ' or NoNode, the element type after Of (spec 3.5) or NoNode.
     NodeAsType = 5
     ' A type's name as written (a built-in type's word or a qualified name).
     NodeTypeName = 6
@@ -200,7 +201,38 @@ Public Enum SyntaxKind
     NodeSpc = 88
     ' Tab[(expression)]. Children: the expression or NoNode.
     NodeTab = 89
+    ' The UBE additions (4c).
+    ' Asm ... End Asm inside a procedure. Children: AsmText or NoNode.
+    NodeAsmBlock = 90
+    ' Assembly lines as written.
+    NodeAsmText = 91
+    ' [visibility] Native Type name ... End Type. Flags: the visibility keyword
+    ' or 0. Children: name, then its items (NativeOption, Variables for a
+    ' field, Procedure, Operator, LiteralBlock, Attribute).
+    NodeNativeType = 92
+    ' Option Set | Element | Align n | Bits n | Size n. Flags: the keyword
+    ' number. Children: the number or NoNode.
+    NodeNativeOption = 93
+    ' [visibility] Operator symbol name(parameters) As type ... End Operator.
+    ' Flags: visibility * VisibilityUnit. Children: OperatorSymbol, name,
+    ' parameters or NoNode, as-type or NoNode, body.
+    NodeOperator = 94
+    ' An operator as written after Operator (+, <>, Mod, &=, ...).
+    NodeOperatorSymbol = 95
+    ' Literal ... End Literal. Children: LiteralItem nodes.
+    NodeLiteralBlock = 96
+    ' name As type = value. Children: name, as-type, value.
+    NodeLiteralItem = 97
+    ' SyncLock object ... End SyncLock. Children: object, block.
+    NodeSyncLock = 98
+    ' CallNew value, a statement or a value; the binder decides whether it is a
+    ' program's own procedure named CallNew (6.3). Children: the value.
+    NodeCallNew = 99
 End Enum
+
+' More NodeProcedure flags: an Asm procedure, an Intrinsic procedure.
+Public Const ProcedureAsm As Long = 512
+Public Const ProcedureIntrinsic As Long = 1024
 
 ' Flags of the statements of 4b.
 Public Const OnErrorLocal As Long = 1
@@ -220,6 +252,7 @@ Public Enum ProcedureKind
     ProcedureGet = 3
     ProcedureLet = 4
     ProcedureSet = 5
+    ProcedureConvert = 6
 End Enum
 Public Const VisibilityUnit As Long = 16
 Public Const ProcedureStatic As Long = 256

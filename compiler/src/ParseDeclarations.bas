@@ -113,12 +113,28 @@ Private Function ParseModuleItem(State As ParseState) As Long
         ParseModuleItem = ParseDeclare(State)
     Case KeywordEvent
         ParseModuleItem = ParseEvent(State)
+    Case KeywordAsm, KeywordIntrinsic
+        Select Case KeywordAhead(State, 1)
+        Case KeywordSub, KeywordFunction
+            ParseModuleItem = ParseProcedure(State)
+        Case Else
+            ParseModuleItem = ErrorRestOfLine(State, CodeInvalidOutsideProcedure)
+        End Select
+    Case KeywordNative
+        If KeywordAhead(State, 1) = KeywordType Then
+            ParseModuleItem = ParseNativeType(State)
+        Else
+            ParseModuleItem = ErrorRestOfLine(State, CodeInvalidOutsideProcedure)
+        End If
     Case KeywordPublic, KeywordPrivate, KeywordFriend, KeywordGlobal, KeywordStatic
         Ahead = KeywordAhead(State, 1)
         If Ahead = KeywordStatic And CurrentKeyword(State) <> KeywordStatic Then Ahead = KeywordAhead(State, 2)
+        If Ahead = KeywordNative And KeywordAhead(State, 2) <> KeywordType Then Ahead = KeywordNone
         Select Case Ahead
-        Case KeywordSub, KeywordFunction, KeywordProperty
+        Case KeywordSub, KeywordFunction, KeywordProperty, KeywordAsm, KeywordIntrinsic
             ParseModuleItem = ParseProcedure(State)
+        Case KeywordNative
+            ParseModuleItem = ParseNativeType(State)
         Case KeywordConst
             ParseModuleItem = ParseConst(State)
         Case KeywordType
@@ -271,8 +287,18 @@ Private Function ParseProcedure(State As ParseState) As Long
         Advance State
         Flags = Flags + ProcedureStatic
     End If
+    If AtKeyword(State, KeywordAsm) Then
+        Advance State
+        Flags = Flags + ProcedureAsm
+    ElseIf AtKeyword(State, KeywordIntrinsic) Then
+        Advance State
+        Flags = Flags + ProcedureIntrinsic
+    End If
     EndWord = CurrentKeyword(State)
     Select Case EndWord
+    Case KeywordConvert
+        Kind = ProcedureConvert
+        Advance State
     Case KeywordSub
         Kind = ProcedureSub
         Advance State
@@ -306,7 +332,11 @@ Private Function ParseProcedure(State As ParseState) As Long
     BodyFirst = State.Position
     BodyMark = MarkChildren(State)
     If Not AtStatementEnd(State) Then Call ErrorRestOfLine(State, CodeExpected, "end of statement")
-    Call ParseBlockFrom(State, CloseEndProcedure, BodyFirst, BodyMark)
+    If (Flags And (ProcedureAsm + ProcedureIntrinsic)) <> 0 Then
+        Call ParseBodyOfAttributes(State, (Flags And ProcedureAsm) <> 0, BodyFirst, BodyMark)
+    Else
+        Call ParseBlockFrom(State, CloseEndProcedure, BodyFirst, BodyMark)
+    End If
     If ClosingAt(State) = CloseEndProcedure Then
         Advance State
         If CurrentKeyword(State) <> EndWord Then AddProblemHere State, CodeExpected, "End " & Keywords.KeywordSpelling(EndWord)
@@ -315,6 +345,245 @@ Private Function ParseProcedure(State As ParseState) As Long
         AddProblemAtToken State, CodeExpected, First, "End " & Keywords.KeywordSpelling(EndWord)
     End If
     ParseProcedure = FinishNode(State, NodeProcedure, Flags + Kind, First, Mark)
+End Function
+
+' Parses the body of an Intrinsic procedure (Attribute lines only) or of an
+' Asm procedure (Attribute lines, then its assembly as one AsmText token),
+' up to its End line.
+Private Function ParseBodyOfAttributes(State As ParseState, ByVal IsAsm As Boolean, ByVal First As Long, ByVal Mark As Long) As Long
+    Dim Closing As Long
+    Do
+        PassSeparators State
+        If CurrentKind(State) = 0 Then Exit Do
+        Closing = ClosingAt(State)
+        If Closing = CloseEndProcedure Or Closing = CloseProcedureStart Then Exit Do
+        If AtKeyword(State, KeywordAttribute) Then
+            Call ParseAttribute(State)
+            If Not AtStatementEnd(State) Then Call ErrorRestOfLine(State, CodeExpected, "end of statement")
+        ElseIf IsAsm And CurrentKind(State) = TokenAsmText Then
+            Call TakeLeaf(State, NodeAsmText, 0)
+        Else
+            Call ErrorRestOfLine(State, CodeOnlyAttributes)
+        End If
+    Loop
+    ParseBodyOfAttributes = FinishNode(State, NodeBlock, 0, First, Mark)
+End Function
+
+' Parses [visibility] Native Type name, its items and End Type (spec 3.5).
+Private Function ParseNativeType(State As ParseState) As Long
+    Dim First As Long
+    Dim Mark As Long
+    Dim Flags As Long
+    Dim Closed As Boolean
+    Dim Ahead As Long
+    First = State.Position
+    Mark = MarkChildren(State)
+    If Not AtKeyword(State, KeywordNative) Then
+        Flags = CurrentKeyword(State)
+        Advance State
+    End If
+    Advance State
+    Advance State
+    Call ParseNameLeaf(State)
+    Do
+        PassSeparators State
+        If CurrentKind(State) = 0 Then Exit Do
+        If AtKeyword(State, KeywordEnd) And KeywordAhead(State, 1) = KeywordType Then
+            Advance State
+            Advance State
+            Closed = True
+            Exit Do
+        End If
+        Ahead = CurrentKeyword(State)
+        Select Case Ahead
+        Case KeywordPublic, KeywordPrivate, KeywordFriend
+            Ahead = KeywordAhead(State, 1)
+            If Ahead = KeywordStatic Then Ahead = KeywordAhead(State, 2)
+        End Select
+        Select Case Ahead
+        Case KeywordOption
+            Call ParseNativeOption(State)
+        Case KeywordAttribute
+            Call ParseAttribute(State)
+        Case KeywordLiteral
+            Call ParseLiteralBlock(State)
+        Case KeywordOperator
+            Call ParseOperator(State)
+        Case KeywordSub, KeywordFunction, KeywordProperty, KeywordConvert, KeywordStatic, KeywordAsm, KeywordIntrinsic
+            Call ParseProcedure(State)
+        Case Else
+            If CurrentKind(State) <> TokenWord Then
+                Call ErrorRestOfLine(State, CodeSyntaxError)
+            Else
+                Call ParseField(State)
+            End If
+        End Select
+        If Not AtStatementEnd(State) And ClosingAt(State) = 0 Then Call ErrorRestOfLine(State, CodeExpected, "end of statement")
+    Loop
+    If Not Closed Then AddProblemAtToken State, CodeExpected, First, "End Type"
+    ParseNativeType = FinishNode(State, NodeNativeType, Flags, First, Mark)
+End Function
+
+' Parses Option Set | Element | Align n | Bits n | Size n inside a Native Type.
+Private Function ParseNativeOption(State As ParseState) As Long
+    Dim First As Long
+    Dim Mark As Long
+    Dim Flags As Long
+    First = State.Position
+    Mark = MarkChildren(State)
+    Advance State
+    Flags = CurrentKeyword(State)
+    Select Case Flags
+    Case KeywordSet, KeywordElement
+        Advance State
+        PushNone State
+    Case KeywordAlign, KeywordBits, KeywordSize
+        Advance State
+        If CurrentKind(State) = TokenNumber Then
+            Call TakeLeaf(State, NodeLiteral, 0)
+        Else
+            AddProblemHere State, CodeExpected, "number"
+            Call EmptyNode(State, NodeError)
+        End If
+    Case Else
+        Flags = 0
+        AddProblemHere State, CodeExpected, "Set, Element, Align, Bits or Size"
+        PushNone State
+    End Select
+    ParseNativeOption = FinishNode(State, NodeNativeOption, Flags, First, Mark)
+End Function
+
+' Parses a field of a Native Type: [Public | Private] name [bounds] As type,
+' as a Variables node of one variable.
+Private Function ParseField(State As ParseState) As Long
+    Dim First As Long
+    Dim Mark As Long
+    Dim Flags As Long
+    Dim ItemFirst As Long
+    Dim ItemMark As Long
+    First = State.Position
+    Mark = MarkChildren(State)
+    If AtKeyword(State, KeywordPublic) Or AtKeyword(State, KeywordPrivate) Then
+        Flags = CurrentKeyword(State)
+        Advance State
+    End If
+    ItemFirst = State.Position
+    ItemMark = MarkChildren(State)
+    Call ParseNameLeaf(State)
+    If CurrentKind(State) = TokenOpenParen Then
+        Call ParseBounds(State)
+    Else
+        PushNone State
+    End If
+    If AtKeyword(State, KeywordAs) Then
+        Call ParseAsType(State)
+    Else
+        AddProblemHere State, CodeExpected, "As"
+        PushNone State
+    End If
+    Call FinishNode(State, NodeVariable, 0, ItemFirst, ItemMark)
+    ParseField = FinishNode(State, NodeVariables, Flags, First, Mark)
+End Function
+
+' Parses [visibility] Operator symbol name(parameters) As type, its body and
+' End Operator.
+Private Function ParseOperator(State As ParseState) As Long
+    Dim First As Long
+    Dim Mark As Long
+    Dim Flags As Long
+    Dim BodyFirst As Long
+    Dim BodyMark As Long
+    First = State.Position
+    Mark = MarkChildren(State)
+    Flags = TakeVisibility(State) * VisibilityUnit
+    Advance State
+    Call ParseOperatorSymbol(State)
+    Call ParseNameLeaf(State)
+    If CurrentKind(State) = TokenOpenParen Then
+        Call ParseParameters(State)
+    Else
+        AddProblemHere State, CodeExpected, "("
+        PushNone State
+    End If
+    ParseOptionalAsType State
+    BodyFirst = State.Position
+    BodyMark = MarkChildren(State)
+    If Not AtStatementEnd(State) Then Call ErrorRestOfLine(State, CodeExpected, "end of statement")
+    Call ParseBlockFrom(State, CloseEndProcedure, BodyFirst, BodyMark)
+    If ClosingAt(State) = CloseEndProcedure Then
+        Advance State
+        If Not AtKeyword(State, KeywordOperator) Then AddProblemHere State, CodeExpected, "End Operator"
+        Advance State
+    Else
+        AddProblemAtToken State, CodeExpected, First, "End Operator"
+    End If
+    ParseOperator = FinishNode(State, NodeOperator, Flags, First, Mark)
+End Function
+
+' Parses the operator after Operator: + - * / \ Mod ^ & = <> < <= > >= Like Is
+' And Or Xor Eqv Imp Not, and the compound &= and += (two tokens).
+Private Function ParseOperatorSymbol(State As ParseState) As Long
+    Dim First As Long
+    Dim Mark As Long
+    Dim Known As Boolean
+    First = State.Position
+    Mark = MarkChildren(State)
+    Select Case CurrentKind(State)
+    Case TokenPlus, TokenAmpersand
+        Advance State
+        ' &= and += are two tokens with no space between.
+        If CurrentKind(State) = TokenEqual And TouchesPrevious(State) Then Advance State
+        Known = True
+    Case TokenMinus, TokenStar, TokenSlash, TokenBackslash, TokenCaret, TokenEqual, TokenNotEqual, TokenLess, _
+         TokenLessEqual, TokenGreater, TokenGreaterEqual
+        Advance State
+        Known = True
+    Case TokenWord
+        Select Case CurrentKeyword(State)
+        Case KeywordMod, KeywordLike, KeywordIs, KeywordAnd, KeywordOr, KeywordXor, KeywordEqv, KeywordImp, KeywordNot
+            Advance State
+            Known = True
+        End Select
+    End Select
+    If Known Then
+        ParseOperatorSymbol = FinishNode(State, NodeOperatorSymbol, 0, First, Mark)
+    Else
+        AddProblemHere State, CodeExpected, "operator"
+        ParseOperatorSymbol = EmptyNode(State, NodeError)
+    End If
+End Function
+
+' Parses Literal, its items (name As type = value) and End Literal.
+Private Function ParseLiteralBlock(State As ParseState) As Long
+    Dim First As Long
+    Dim Mark As Long
+    Dim ItemFirst As Long
+    Dim ItemMark As Long
+    Dim Closed As Boolean
+    First = State.Position
+    Mark = MarkChildren(State)
+    Advance State
+    Do
+        PassSeparators State
+        If CurrentKind(State) = 0 Then Exit Do
+        If AtKeyword(State, KeywordEnd) And KeywordAhead(State, 1) = KeywordLiteral Then
+            Advance State
+            Advance State
+            Closed = True
+            Exit Do
+        End If
+        If CurrentKind(State) <> TokenWord Or KeywordAhead(State, 1) <> KeywordAs Then Exit Do
+        ItemFirst = State.Position
+        ItemMark = MarkChildren(State)
+        Call TakeLeaf(State, NodeName, 0)
+        Call ParseAsType(State)
+        Call ExpectKind(State, TokenEqual, "=")
+        Call ParseExpression(State)
+        Call FinishNode(State, NodeLiteralItem, 0, ItemFirst, ItemMark)
+        If Not AtStatementEnd(State) Then Call ErrorRestOfLine(State, CodeExpected, "end of statement")
+    Loop
+    If Not Closed Then AddProblemAtToken State, CodeExpected, First, "End Literal"
+    ParseLiteralBlock = FinishNode(State, NodeLiteralBlock, 0, First, Mark)
 End Function
 
 ' Parses ( [parameter { , parameter }] ).

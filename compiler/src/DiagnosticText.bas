@@ -63,6 +63,8 @@ Public Function DiagnosticMessage(ByVal Code As Long, First As String, Second As
         DiagnosticMessage = "Invalid inside procedure"
     Case CodeNestingTooDeep
         DiagnosticMessage = "Nesting too deep for the bootstrap compiler"
+    Case CodeOnlyAttributes
+        DiagnosticMessage = "Only Attribute lines may stand in an Intrinsic procedure"
     Case Else
         DiagnosticMessage = "Diagnostic " & Code
     End Select

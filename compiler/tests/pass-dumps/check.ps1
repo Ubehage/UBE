@@ -257,6 +257,7 @@ Module 1:1
       AsType 8:8
         TypeName 8:11 Long
         none
+        none
     Variable 9:5
       Name 9:5 a
       Bounds 9:6
@@ -266,6 +267,7 @@ Module 1:1
       AsType 9:15
         TypeName 9:18 String
         Literal 9:27 5
+        none
   Enum(Public) 11:1
     Name 11:13 E
     EnumMember 12:5
@@ -284,15 +286,18 @@ Module 1:1
         AsType 15:55
           TypeName 15:58 Long
           none
+          none
         none
       Parameter(Optional) 15:64
         Name 15:73 q
         AsType 15:75
           TypeName 15:78 Variant
           none
+          none
         Literal 15:88 1
     AsType 15:91
       TypeName 15:94 Long
+      none
       none
   Event 16:1
     Name 16:14 Changed
@@ -301,6 +306,7 @@ Module 1:1
         Name 16:28 n
         AsType 16:30
           TypeName 16:33 Long
+          none
           none
         none
   DefType(DefInt) 17:1
@@ -315,6 +321,7 @@ Module 1:1
       AsType 19:18
         TypeName 19:21 Form1
         none
+        none
     Variable 19:28
       Name 19:28 v
       Bounds 19:29
@@ -324,11 +331,13 @@ Module 1:1
       AsType 19:33
         TypeName 19:36 Long
         none
+        none
   Const(Public) 20:1
     ConstItem 20:14
       Name 20:14 K
       AsType 20:16
         TypeName 20:19 Long
+        none
         none
       Literal 20:26 1
     ConstItem 20:29
@@ -467,4 +476,241 @@ Module 1:1
             Name 7:20 b
 '@
 Test-Dump 'syntax' @{ 'B.bas' = (Get-Utf8 ($syntaxBbas -split "`r?`n")); 'D.cls' = (Get-Utf8 ($syntaxDcls -split "`r?`n")); 'X.bas' = (Get-Utf8 ($syntaxXbas -split "`r?`n")) } ($syntaxExpected -split "`r?`n") -Dump 'syntax'
+
+# /dump:syntax, the UBE additions (4c): an Asm block and a program's own Asm, SyncLock as a
+# block and a program's own SyncLock, CallNew as a statement and a value, Exit Loop; an Asm
+# Function with an Attribute line; an Intrinsic Function; a Native Type with options, a
+# field, a function, Operator + and &=, Convert and Literal; As List Of Long.
+$additions = @'
+Sub P()
+    Asm
+        mov rax, 1
+    End Asm
+    Asm x
+    SyncLock o
+        n = n + 1
+    End SyncLock
+    SyncLock
+    CallNew Work(1)
+    t = CallNew Work(2)
+    Do
+        Exit Loop
+    Loop
+End Sub
+Public Asm Function Add(ByVal a As LongLong, ByVal b As LongLong) As LongLong
+    Attribute Add.UBE_Unwind = "none"
+    lea rax, [rcx+rdx]
+    ret
+End Function
+Intrinsic Function Peek(ByVal p As LongPtr) As Long
+    Attribute Peek.UBE_Intrinsic = "load"
+End Function
+Public Native Type Fixed16
+    Option Bits 16
+    Option Element
+    Private Raw As Integer
+    Public Function Value() As Long
+        Value = Raw
+    End Function
+    Operator + Plus(ByVal a As Fixed16, ByVal b As Fixed16) As Fixed16
+        Exit Operator
+    End Operator
+    Operator &= Join(ByVal b As Fixed16) As Fixed16
+    End Operator
+    Convert ToLong(ByVal v As Fixed16) As Long
+        Exit Convert
+    End Convert
+    Literal
+        Zero As Fixed16 = 0
+    End Literal
+End Type
+Dim l As List Of Long
+'@
+$additionsExpected = @'
+== U.bas
+Module 1:1
+  Procedure(Sub) 1:1
+    Name 1:5 P
+    Parameters 1:6 ()
+    none
+    Block 1:8
+      AsmBlock 2:5
+        AsmText 3:1         mov rax, 1\r\n
+      Call 5:5
+        Name 5:5 Asm
+        Argument 5:9
+          none
+          Name 5:9 x
+      SyncLock 6:5
+        Name 6:14 o
+        Block 6:15
+          Assignment 7:9
+            Name 7:9 n
+            Binary(+) 7:13
+              Name 7:13 n
+              Literal 7:17 1
+      Call 9:5
+        Name 9:5 SyncLock
+      CallNew 10:5
+        Index 10:13
+          Name 10:13 Work
+          Argument 10:18
+            none
+            Literal 10:18 1
+      Assignment 11:5
+        Name 11:5 t
+        CallNew 11:9
+          Index 11:17
+            Name 11:17 Work
+            Argument 11:22
+              none
+              Literal 11:22 2
+      Do 12:5
+        none
+        Block 12:7
+          Exit(Loop) 13:9 Exit Loop
+        none
+  Procedure(Function Public Asm) 16:1
+    Name 16:21 Add
+    Parameters 16:24
+      Parameter(ByVal) 16:25
+        Name 16:31 a
+        AsType 16:33
+          TypeName 16:36 LongLong
+          none
+          none
+        none
+      Parameter(ByVal) 16:46
+        Name 16:52 b
+        AsType 16:54
+          TypeName 16:57 LongLong
+          none
+          none
+        none
+    AsType 16:67
+      TypeName 16:70 LongLong
+      none
+      none
+    Block 16:78
+      Attribute 17:5
+        TypeName 17:15 Add.UBE_Unwind
+        Literal 17:32 "none"
+      AsmText 18:1     lea rax, [rcx+rdx]\r\n    ret\r\n
+  Procedure(Function Intrinsic) 21:1
+    Name 21:20 Peek
+    Parameters 21:24
+      Parameter(ByVal) 21:25
+        Name 21:31 p
+        AsType 21:33
+          TypeName 21:36 LongPtr
+          none
+          none
+        none
+    AsType 21:45
+      TypeName 21:48 Long
+      none
+      none
+    Block 21:52
+      Attribute 22:5
+        TypeName 22:15 Peek.UBE_Intrinsic
+        Literal 22:36 "load"
+  NativeType(Public) 24:1
+    Name 24:20 Fixed16
+    NativeOption(Bits) 25:5
+      Literal 25:17 16
+    NativeOption(Element) 26:5
+      none
+    Variables(Private) 27:5
+      Variable 27:13
+        Name 27:13 Raw
+        none
+        AsType 27:17
+          TypeName 27:20 Integer
+          none
+          none
+    Procedure(Function Public) 28:5
+      Name 28:21 Value
+      Parameters 28:26 ()
+      AsType 28:29
+        TypeName 28:32 Long
+        none
+        none
+      Block 28:36
+        Assignment 29:9
+          Name 29:9 Value
+          Name 29:17 Raw
+    Operator 31:5
+      OperatorSymbol 31:14 +
+      Name 31:16 Plus
+      Parameters 31:20
+        Parameter(ByVal) 31:21
+          Name 31:27 a
+          AsType 31:29
+            TypeName 31:32 Fixed16
+            none
+            none
+          none
+        Parameter(ByVal) 31:41
+          Name 31:47 b
+          AsType 31:49
+            TypeName 31:52 Fixed16
+            none
+            none
+          none
+      AsType 31:61
+        TypeName 31:64 Fixed16
+        none
+        none
+      Block 31:71
+        Exit(Operator) 32:9 Exit Operator
+    Operator 34:5
+      OperatorSymbol 34:14 &=
+      Name 34:17 Join
+      Parameters 34:21
+        Parameter(ByVal) 34:22
+          Name 34:28 b
+          AsType 34:30
+            TypeName 34:33 Fixed16
+            none
+            none
+          none
+      AsType 34:42
+        TypeName 34:45 Fixed16
+        none
+        none
+      Block 34:52 \r\n
+    Procedure(Convert) 36:5
+      Name 36:13 ToLong
+      Parameters 36:19
+        Parameter(ByVal) 36:20
+          Name 36:26 v
+          AsType 36:28
+            TypeName 36:31 Fixed16
+            none
+            none
+          none
+      AsType 36:40
+        TypeName 36:43 Long
+        none
+        none
+      Block 36:47
+        Exit(Convert) 37:9 Exit Convert
+    LiteralBlock 39:5
+      LiteralItem 40:9
+        Name 40:9 Zero
+        AsType 40:14
+          TypeName 40:17 Fixed16
+          none
+          none
+        Literal 40:27 0
+  Variables(Dim) 43:1
+    Variable 43:5
+      Name 43:5 l
+      none
+      AsType 43:7
+        TypeName 43:10 List
+        none
+        TypeName 43:18 Long
+'@
+Test-Dump 'additions' @{ 'U.bas' = (Get-Utf8 ($additions.TrimEnd() -split "`r?`n")) } ($additionsExpected -split "`r?`n") -Dump 'syntax'
 Complete-Gate

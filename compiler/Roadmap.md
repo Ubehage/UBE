@@ -57,9 +57,9 @@ reason). The *seed* is the VB6 build of the new compiler (Target-Design 5.3).
   [`tests/diagnostics/README.md`](tests/diagnostics/README.md)); P1 and P3,
   decoding and scanning with `/dump:tokens`, verified 2026-12-07 (record:
   [`tests/pass-dumps/README.md`](tests/pass-dumps/README.md)); P4, parsing
-  the language of VB6 with `/dump:syntax`, verified 2026-12-07 (same
-  record). Next,
-  in the work order of [Progress.md](Progress.md): P4's UBE additions, the folder, P2 and P5-P7b with
+  the language of VB6 with `/dump:syntax`, and its UBE additions, verified
+  2026-12-07 (same record). Next,
+  in the work order of [Progress.md](Progress.md): the constant folder, P2 and P5-P7b with
   diagnostics and `/dump` (with `HostWork.RunWork` at the first parallel
   job), then the library's `WholeArithmetic` and `Machine` in full UBE
   (checked by that front end; they make `../std-lib/UBECore.UBE` a valid

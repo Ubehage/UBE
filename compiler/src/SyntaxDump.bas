@@ -175,6 +175,16 @@ Private Function KindName(ByVal Kind As Long) As String
     Case NodeOutputItem: KindName = "OutputItem"
     Case NodeSpc: KindName = "Spc"
     Case NodeTab: KindName = "Tab"
+    Case NodeAsmBlock: KindName = "AsmBlock"
+    Case NodeAsmText: KindName = "AsmText"
+    Case NodeNativeType: KindName = "NativeType"
+    Case NodeNativeOption: KindName = "NativeOption"
+    Case NodeOperator: KindName = "Operator"
+    Case NodeOperatorSymbol: KindName = "OperatorSymbol"
+    Case NodeLiteralBlock: KindName = "LiteralBlock"
+    Case NodeLiteralItem: KindName = "LiteralItem"
+    Case NodeSyncLock: KindName = "SyncLock"
+    Case NodeCallNew: KindName = "CallNew"
     Case Else: KindName = "Kind" & Kind
     End Select
 End Function
@@ -185,13 +195,14 @@ Private Function FlagsText(Item As SyntaxNode) As String
     Dim Words As String
     Flags = Item.Flags
     Select Case Item.Kind
-    Case NodeProcedure, NodeDeclare
+    Case NodeProcedure, NodeDeclare, NodeOperator
         Select Case Flags And (VisibilityUnit - 1)
         Case ProcedureSub: Words = "Sub"
         Case ProcedureFunction: Words = "Function"
         Case ProcedureGet: Words = "Property Get"
         Case ProcedureLet: Words = "Property Let"
         Case ProcedureSet: Words = "Property Set"
+        Case ProcedureConvert: Words = "Convert"
         End Select
         Select Case (Flags \ VisibilityUnit) And 15
         Case VisibilityPublic: Words = Words & " Public"
@@ -200,6 +211,8 @@ Private Function FlagsText(Item As SyntaxNode) As String
         Case VisibilityGlobal: Words = Words & " Global"
         End Select
         If (Flags And ProcedureStatic) <> 0 Then Words = Words & " Static"
+        If (Flags And ProcedureAsm) <> 0 Then Words = Words & " Asm"
+        If (Flags And ProcedureIntrinsic) <> 0 Then Words = Words & " Intrinsic"
     Case NodeBinary, NodeUnary
         Words = OperatorText(Flags)
     Case NodeAssignment
@@ -231,7 +244,8 @@ Private Function FlagsText(Item As SyntaxNode) As String
         If (Flags And DoUntilLast) <> 0 Then Words = "Until last"
     Case NodeOnGoTo
         If Flags = OnGoSub Then Words = "GoSub"
-    Case NodeExit, NodeOption, NodeDefType, NodePrintFile, NodeGetPut, NodeLock, NodeConst, NodeTypeBlock, NodeEnumBlock
+    Case NodeExit, NodeOption, NodeDefType, NodePrintFile, NodeGetPut, NodeLock, NodeConst, NodeTypeBlock, NodeEnumBlock, _
+         NodeNativeType, NodeNativeOption
         If Flags <> 0 Then Words = Keywords.KeywordSpelling(Flags)
     Case NodeVariables
         Words = Keywords.KeywordSpelling(Flags And (DeclareWithEvents - 1))

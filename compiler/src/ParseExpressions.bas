@@ -280,6 +280,16 @@ Private Function ParsePrimary(State As ParseState, ByVal Mode As Long) As Long
             Advance State
             Call ParseTypeName(State)
             ParsePrimary = FinishNode(State, NodeAddressOf, 0, First, Mark)
+        Case KeywordCallNew
+            ' CallNew value gives the new thread's identifier; followed by no
+            ' word, CallNew is a program's own name (6.3).
+            If KindAhead(State, 1) = TokenWord Then
+                Advance State
+                Call ParseValue(State, ValueFull)
+                ParsePrimary = FinishNode(State, NodeCallNew, 0, First, Mark)
+            Else
+                ParsePrimary = TakeLeaf(State, NodeName, 0)
+            End If
         Case KeywordThen, KeywordElse, KeywordElseIf, KeywordTo, KeywordStep, KeywordEach, KeywordIn, KeywordAs, _
              KeywordIs, KeywordLike, KeywordMod, KeywordAnd, KeywordOr, KeywordXor, KeywordEqv, KeywordImp, KeywordWend, _
              KeywordLoop, KeywordNext, KeywordGoTo, KeywordGoSub, KeywordCase
@@ -409,6 +419,13 @@ Public Function ParseAsType(State As ParseState) As Long
     If CurrentKind(State) = TokenStar Then
         Advance State
         Call ParseValue(State, ValueFull)
+    Else
+        PushNone State
+    End If
+    ' Of names the element type of a native type with Option Element (spec 3.5).
+    If AtKeyword(State, KeywordOf) Then
+        Advance State
+        Call ParseTypeName(State)
     Else
         PushNone State
     End If

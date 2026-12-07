@@ -112,6 +112,8 @@ Test-Faults 'UBE1201-UBE1207 the parser''s faults' 'ps1' (Join-Lines @($header, 
     'UBE1204(2,5)', 'UBE1205(3,5)', 'UBE1202(4,15)', 'UBE1206(6,1)', 'UBE1207(8,5)', 'UBE1202(9,15)', 'UBE1202(11,9)', 'UBE1201(12,7)')
 Write-Text (Join-Path $work 'Deep.bas') (Join-Lines @('Sub D()', ('x = ' + ('(' * 300) + '1' + (')' * 300)), 'End Sub'))
 Test-Faults 'UBE1208 nesting past the seed''s limit' 'ps2' (Join-Lines @($header, 'Name = "Deep"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Deep.bas"')) @('UBE1208(2,261)')
+Write-Text (Join-Path $work 'Intrinsic.bas') (Join-Lines @('Intrinsic Sub Q()', '    Attribute Q.UBE_Intrinsic = "pause"', '    x = 1', 'End Sub'))
+Test-Faults 'UBE1209 a statement in an Intrinsic procedure' 'ps3' (Join-Lines @($header, 'Name = "Intr"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Intrinsic.bas"')) @('UBE1209(3,5)')
 Write-Text (Join-Path $work 'Long.bas') (Join-Lines @(('n' * 255) + ' = 1'))
 Test-Loads 'a name of 255 characters' (Join-Path $work 'long1.UBE') 1 $libraryCount -Arguments @('/dump:tokens') -Text (Join-Lines @($header, 'Name = "Long"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Long.bas"'))
 Test-Faults '/maxerrors 1 with three errors' 'x1' (Join-Lines @($header, 'Name = "1"', 'Kind = "Dll"', 'Colour = "Blue"', 'Source = "Hello.bas"')) @('UBE1004(2,9)') -Arguments @('/maxerrors', '1')

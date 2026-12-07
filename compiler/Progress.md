@@ -93,15 +93,20 @@ Its record, evidence and fixes are in
    Record (decisions, commands, counts):
    [`tests/pass-dumps/README.md`](tests/pass-dumps/README.md).
 
-   **Next: 4c, the UBE additions to P4**: `Asm` blocks (the `AsmText`
-   token of P3) and `Asm` procedures, `Intrinsic` procedures, `Native
-   Type` with its options, fields, procedures, `Operator`, `Convert` and
-   `Literal`, `SyncLock`, `CallNew` (statement and expression, with the
-   program's own `CallNew` of 6.3), `As … Of`, `Exit Loop`, `Exit
-   Operator`, `Exit Convert` (grammar: the "UBE addition" rules; spec 3.2,
-   3.5, 3.7, 3.12). Cases in `tests/pass-dumps` and `tests/diagnostics`.
-   Then the constant folder (6.10) and P2 (`#If`, `#Const`), which uses
-   both.
+   **Done: 4c, P4's UBE additions**, verified on the VB6 machine
+   2026-12-07: `Asm` blocks and procedures (the scanner makes an `Asm`
+   procedure's body one `AsmText` token after its `Attribute` lines),
+   `Intrinsic` procedures (`UBE1209`), `Native Type` with options, fields,
+   procedures, `Operator`, `Convert` and `Literal`, `SyncLock`, `CallNew`,
+   `As … Of`, `Exit Loop`, `Exit Operator`, `Exit Convert`. All ten gates
+   passing (pass-dumps 8 of 8). Record:
+   [`tests/pass-dumps/README.md`](tests/pass-dumps/README.md). P4 is
+   complete.
+
+   **Next: the constant folder (6.10)**, then P2 (`#If`, `#Const`), which
+   uses the expression parser and the folder (6.3); then P5-P7b. The owner,
+   2026-12-07: "Just do 4c for now... S2 is quite a lot." Ask before
+   starting the next part.
 
 4. [ ] **The library's own `WholeArithmetic` and `Machine`**, in full UBE
    (5.6, 2.5), in `../std-lib/src/portable/`. They make
