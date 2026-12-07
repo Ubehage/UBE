@@ -6,3 +6,4 @@ UBE-Project 1
 Name = "UBECore"
 Kind = "Library"
 Source = "src\portable\OperatorRules.bas"
+Source = "src\portable\SoftFloat.bas"

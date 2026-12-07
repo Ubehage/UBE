@@ -1825,6 +1825,16 @@ flush-to-zero, no denormals-are-zero):
     representable subnormal comes out as one (`10 ^ -310` is not 0);
   - the final scaling rounds once, correctly, into the normal or subnormal
     range, or gives VB6's error 6 on overflow.
+  - three ranges are decided before the double-double steps, because the
+    steps would leave the range where each basic operation is exact (found
+    by the floating-point gate, 2026-12-07; record
+    `std-lib\tests\soft-float\README.md`): a whole exponent of 2^31 or more
+    in size goes the way of a fractional one (repeated squaring doubles the
+    relative error with each squaring, about 2^-104 times 2^31 at most); an
+    exponent below 2^-500 in size gives 1 (the intermediates would be
+    subnormal); an exponent of 2^64 or more gives 1 when x is 1 and otherwise
+    overflow or 0 by the signs of ln x and y (the Veltkamp split of y would
+    overflow above about 2^996).
 
   The floating-point gate includes whole exponents up to ±1,100 and beyond,
   bases near 2^996 and above, and results in and near the subnormal range.

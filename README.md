@@ -45,8 +45,9 @@ The VB6 bootstrap is finished: the project that VB6 turns into the first
 compiler, with the host modules that connect it to Windows. It builds on a
 clean Windows 11 with VB6, and all its tests pass there. The first library
 module is in: the one table of VB6's rules for operators and conversions.
-Next come exact floating-point constants, the VB6 comparison tests and the
-compiler's front end.
+The second, exact `Single` and `Double` arithmetic in software, is written
+and passes its tests; fixes from its review are still to be made. Next come
+the VB6 comparison tests and the compiler's front end.
 
 See the [language definition](lang-doc/language-spec.md) and the
 [roadmap](compiler/Roadmap.md) for details.

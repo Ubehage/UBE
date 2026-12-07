@@ -947,3 +947,51 @@ UBE differs deliberately in these. Every `Single` constant that overflows,
 `922337203685477@ * 10` gives a `Decimal` (3.11, "The same rule for every
 kind"). `3000000000# \ 1` is 3000000000 (3.11: the rounded value is carried
 exactly). Only a declared kind too narrow for the value still refuses it.
+
+## CStr of a Double and a Single, and the conversions of oleaut32 (2026-12-07)
+
+Measured for `SoftFloat` (Target-Design 6.9), whose text must equal the
+library's run-time `CStr`, `VarBstrFromR8` and `VarBstrFromR4` of the 64-bit
+`oleaut32` (8.4). A one-off VB6 probe on the VB6 machine (native code) wrote
+the bits and `CStr` of 44,431 Doubles (decimal powers and their neighbours
+from 1E-330 to 1E+310, whole numbers plus .5 near 10^14 and 10^15, edge
+values, random bits over every exponent) and 19,964 Singles (edges and random
+bits); the 64-bit `oleaut32` was called on the same bits from 64-bit
+PowerShell, and both were compared with the exact decimal value worked out
+with `BigInteger`.
+
+- **The 64-bit `oleaut32`** rounds the exact value half up to 15 significant
+  digits for a `Double` and 7 for a `Single` on every value measured. It
+  writes the exponent form (`1E+15`, `1,5E-07`; at least two exponent digits,
+  always a sign) when the unrounded value has 15 (7) or more whole digits, or
+  when the plain form would need more than 15 (7) decimal places; otherwise
+  the plain form. So `999999999999999.5` is `1000000000000000` (decided
+  before rounding), and `0,000000000000001` is plain. Zero is `0`, -0 is `-0`;
+  an infinity is `inf` or `-inf`; a NaN is `nan`, `-nan(ind)` (the default
+  NaN) or `nan(snan)` (a signalling NaN).
+- **VB6's own `CStr`** (the 32-bit `oleaut32`, on the x87) differs from that in
+  the last digit for 168 of the 44,431 Doubles: it does not round the exact
+  value (`1E-294` for a value whose 16th digit is 4, `1,67020047004155E-17`
+  where the exact value rounds to ...156). No rounding of the exact value to
+  any count of digits reproduces all of them. It writes -0 as `0`, an infinity
+  as `1,#INF` and a NaN as `1,#QNAN`. For Singles the two agree on every
+  finite value.
+- **Currency** (`VarCyFromR8`, 64-bit): the exact value times 10,000, rounded
+  to a whole number with ties to even (0.03125 gives 312, 0.09375 gives 938);
+  error 6 beyond 64 bits. It accepts a NaN (as the smallest Currency).
+  `VarR8FromCy` is the whole number rounded to a `Double`, then divided by
+  10,000 (300,000 random values).
+- **Decimal** (64-bit): `VarR8FromDec` is not the nearest `Double` to the exact
+  value in 31,428 of 200,000 random cases; `VarDecFromR8` keeps about 15
+  significant digits, but disagrees with any exact rounding of them in 4,090
+  of 200,000 cases. So the library's run-time `Decimal` conversions cannot
+  call them and still agree with constants (Target-Design 6.9); `SoftFloat`
+  defines them exactly (`std-lib/tests/soft-float/README.md`).
+- **Date** (`VarDateFromR8`, 64-bit): valid from more than -657435 to less
+  than 2958466 days, as VB6's `CDate` (above, "Conversions not measured
+  before"). It accepts a NaN.
+
+What `SoftFloat` does: `CStr`'s text as the 64-bit `oleaut32` writes it (the
+run-time `CStr` of a UBE program uses it, 8.4), so a constant's text can
+differ from VB6's in the last digit, for -0, and for infinities and NaNs, which
+VB6 programs never produce. A NaN gives error 6 for `Currency` and `Date`.

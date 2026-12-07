@@ -48,8 +48,11 @@ reason). The *seed* is the VB6 build of the new compiler (Target-Design 5.3).
   2026-12-06 (record: [`../bootstrap/README.md`](../bootstrap/README.md),
   "Verification"); `OperatorRules`, the one rule table (6.9), verified on
   the VB6 machine 2026-12-06 (record:
-  [`../std-lib/tests/operator-rules/README.md`](../std-lib/tests/operator-rules/README.md)). Next,
-  in the work order of [Progress.md](Progress.md): `SoftFloat`, the shared source for P0-P7b with
+  [`../std-lib/tests/operator-rules/README.md`](../std-lib/tests/operator-rules/README.md));
+  `SoftFloat`, exact `Single` and `Double` constants (6.9), written with its
+  gate passing on the VB6 machine 2026-12-07, but review findings open (see
+  [Progress.md](Progress.md), item 2). Next,
+  in the work order of [Progress.md](Progress.md): finish `SoftFloat`, then the shared source for P0-P7b with
   diagnostics and `/dump` (with `HostWork.RunWork` at the first parallel
   job), then the library's `WholeArithmetic` and `Machine` in full UBE
   (checked by that front end; they make `../std-lib/UBECore.UBE` a valid
