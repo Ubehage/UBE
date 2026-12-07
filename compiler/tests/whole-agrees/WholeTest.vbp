@@ -1,5 +1,6 @@
 Type=Exe
 Module=WholeArithmetic; ..\..\..\bootstrap\host\Whole.bas
+Module=WideArithmetic; ..\..\src\WideArithmetic.bas
 Module=WholeTest; WholeTest.bas
 Startup="Sub Main"
 HelpFile=""

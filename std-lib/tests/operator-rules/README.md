@@ -132,6 +132,15 @@ mismatch, not 424), `CBool("1e400")` (error 6) and a `Decimal` outside the
 range of a `Date` (error 13). An earlier review also found `\` beyond 64
 bits in a `Variant` given as error 6 against spec 3.11.
 
+**2026-12-07, a measured rule added.** The constant folder's gate
+(`compiler\tests\constant-folding`), which checks the values of every typed
+and Variant line of the probe, found that VB6 compares a `Boolean` beside a
+`Byte` as a `Byte` (`True` is 255, so `True > 7` is True). The table had
+compared whole numbers in 64 bits, where `True` is -1; `CompareKind` now
+answers `Byte` for that pair, and `expected-operators.txt` cites the probe.
+This gate 128 of 128 on the VB6 machine in the same run (record:
+`compiler\tests\constant-folding\README.md`).
+
 `OperatorRules` is listed in `bootstrap\UBE-Bootstrap.vbp`, so VB6 compiles
 and checks it when it builds the seed; nothing in the seed calls it yet, and
 the seed kept its size (90,112 bytes) when the module was added, so its code

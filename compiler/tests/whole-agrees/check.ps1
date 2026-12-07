@@ -11,7 +11,11 @@
 # 64 bits, logical shifts by 0 to 63 and outside that range, decimal, hex and octal text
 # in and decimal and hex text out, WholeToLong, WholeFromLong, and a result written into
 # its own operands.
-# Gate sources: bootstrap/host/Whole.bas
+# The 128-bit part: every operation of compiler\src\WideArithmetic.bas (Target-Design
+# 6.10) on edge values and 1,000 random pairs, against [bigint]: + - * \ Mod, negation,
+# compare, And/Or/Xor/Not, to and from 64 bits, False (with the result unchanged) beyond
+# 128 bits, for a divisor of 0 and for -2^127 \ -1, and a result written into its operands.
+# Gate sources: bootstrap/host/Whole.bas compiler/src/WideArithmetic.bas
 . (Join-Path $PSScriptRoot '..\support\gate-support.ps1')
 $folder = New-GateFolder 'whole'
 
@@ -135,6 +139,72 @@ foreach ($text in $texts) {
     Add-Case "text $text" (Get-TextExpected $literal)
 }
 foreach ($value in 0, 1, -1, 2147483647, -2147483648, 65536, -65536) { Add-Case "long $value" "ok $value" }
+
+# The 128-bit part (compiler\src\WideArithmetic.bas, Target-Design 6.10): a value is
+# written "<high>:<low>", the signed upper half and the lower 64 bits as a signed number.
+$two127 = [bigint]::Pow(2, 127)
+$two128 = [bigint]::Pow(2, 128)
+function Test-WideFits([bigint]$Value) { return ($Value -ge -$two127 -and $Value -lt $two127) }
+function Format-Wide([bigint]$Value) {
+    $bits = [bigint]::Remainder($Value, $two128)
+    if ($bits -lt 0) { $bits += $two128 }
+    $low = Get-Signed ([bigint]::Remainder($bits, $two64))
+    $high = Get-Signed ([bigint]::Divide($bits, $two64))
+    return "${high}:$low"
+}
+function Format-WideChecked([bigint]$Value) { if (Test-WideFits $Value) { return "ok $(Format-Wide $Value)" } return 'false' }
+function Get-WideExpected([string]$Operation, [bigint]$A, [bigint]$B) {
+    switch ($Operation) {
+        'wadd' { return Format-WideChecked ($A + $B) }
+        'wsub' { return Format-WideChecked ($A - $B) }
+        'wmul' { return Format-WideChecked ($A * $B) }
+        'wdiv' { if ($B -eq 0) { return 'false' }; return Format-WideChecked ([bigint]::Divide($A, $B)) }
+        'wmod' {
+            if ($B -eq 0) { return 'false' }
+            if (-not (Test-WideFits ([bigint]::Divide($A, $B)))) { return 'false' }
+            return "ok $(Format-Wide ([bigint]::Remainder($A, $B)))"
+        }
+        'wneg' { return Format-WideChecked (-$A) }
+        'wcmp' { return [string]$A.CompareTo($B) }
+        'wand' { return Format-Wide ([bigint]::op_BitwiseAnd($A, $B)) }
+        'wor' { return Format-Wide ([bigint]::op_BitwiseOr($A, $B)) }
+        'wxor' { return Format-Wide ([bigint]::op_ExclusiveOr($A, $B)) }
+        'wnot' { return Format-Wide ([bigint]::op_OnesComplement($A)) }
+        'wto' { if (Test-Fits $A) { return "ok $A" }; return 'false' }
+        'wself' { return Format-WideChecked ($A * $A) }
+    }
+    throw "No expected value for $Operation"
+}
+# Edges: the 64-bit and 128-bit limits and their neighbours, carries between the halves,
+# and the multiplication boundary near 2^63.5 (13043817825332782212 squared is just
+# below 2^127).
+$wideEdges = @('0', '1', '-1', '2', '-3', '255', '-256', '9223372036854775807', '9223372036854775808',
+    '-9223372036854775808', '-9223372036854775809', '18446744073709551615', '18446744073709551616',
+    '-18446744073709551616', '-18446744073709551617', '13043817825332782212', '13043817825332782213',
+    '-13043817825332782212', '-13043817825332782213', '79228162514264337593543950336',
+    '85070591730234615865843651857942052864', '-85070591730234615865843651857942052864',
+    '170141183460469231731687303715884105727', '170141183460469231731687303715884105726',
+    '-170141183460469231731687303715884105728', '-170141183460469231731687303715884105727',
+    '123456789012345678901234567890123456789', '-98765432109876543210987654321') | ForEach-Object { [bigint]::Parse($_) }
+$wideBuffer = New-Object byte[] 17
+function Get-RandomWide {
+    $random.NextBytes($wideBuffer)
+    $wideBuffer[16] = 0
+    $value = (New-Object Numerics.BigInteger (, $wideBuffer)) - $two127
+    return [bigint]::Divide($value, [bigint]::Pow(2, $random.Next(127)))
+}
+$wideBinary = 'wadd', 'wsub', 'wmul', 'wdiv', 'wmod', 'wcmp', 'wand', 'wor', 'wxor'
+foreach ($a in $wideEdges) {
+    foreach ($b in $wideEdges) { foreach ($operation in $wideBinary) { Add-Case "$operation $(Format-Wide $a) $(Format-Wide $b)" (Get-WideExpected $operation $a $b) } }
+    foreach ($operation in 'wneg', 'wnot', 'wto', 'wself') { Add-Case "$operation $(Format-Wide $a)" (Get-WideExpected $operation $a 0) }
+}
+for ($index = 0; $index -lt 1000; $index++) {
+    $a = Get-RandomWide
+    $b = Get-RandomWide
+    foreach ($operation in $wideBinary) { Add-Case "$operation $(Format-Wide $a) $(Format-Wide $b)" (Get-WideExpected $operation $a $b) }
+    foreach ($operation in 'wneg', 'wnot', 'wto') { Add-Case "$operation $(Format-Wide $a)" (Get-WideExpected $operation $a 0) }
+}
+foreach ($a in $edges) { Add-Case "wfrom $a" (Format-Wide $a) }
 
 [IO.File]::WriteAllLines((Join-Path $folder 'cases.txt'), $cases.ToArray())
 

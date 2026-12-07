@@ -140,6 +140,8 @@ Join | @Concrete | @Concrete | * | * | result=String method=TextJoin convert=Str
 @Comparisons | Single, Double, Date | Currency | * | * | convert=Double | unmeasured
 @Comparisons | Decimal | @Concrete | * | * | convert=Decimal | unmeasured
 @Comparisons | @Concrete | Decimal | * | * | convert=Decimal | unmeasured
+@Comparisons | Boolean | Byte | * | * | convert=Byte | probe kinds (TT and VV: True > Byte 7 is True, True < 7 False: True is compared as the Byte 255, as CByte(True)); found by the gate constant-folding
+@Comparisons | Byte | Boolean | * | * | convert=Byte | same
 # Text beside a number, by the rules of NUMBERS.md N3.
 @Comparisons | String | !String, !Empty | @NoneHeld | * | method=NumericCompare convert=Double | NUMBERS.md N3 rule 5 (S"10" < I9 is False; S"abc" = I5 is error 13); probe kinds (CT "abc" = Integer is error 13)
 @Comparisons | !String, !Empty | String | @NoneHeld | * | method=NumericCompare convert=Double | same

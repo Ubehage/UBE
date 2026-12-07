@@ -61,9 +61,13 @@ splits it into words, numbers, strings and symbols just as VB6 does. It now
 also understands the structure of VB6 code: every statement, declaration and
 expression, with VB6's own error messages, and it reads the compiler's own
 source without a single complaint. It understands UBE's own additions too:
-inline assembly, native types and the words for multithreading. Next comes
-working out constant values at build time, with the VB6 comparison tests
-alongside.
+inline assembly, native types and the words for multithreading. It can now
+also work out constant values while it builds, exactly as the finished
+program would: every operator and conversion, with whole numbers that never
+overflow while 128 bits can hold them, checked against more than 6,000
+answers, many of them recorded from VB6 itself. Along the way the tests
+found a VB6 rule nobody had written down, which UBE now follows too. Next
+comes `#If` and `#Const`.
 
 See the [language definition](lang-doc/language-spec.md) and the
 [roadmap](compiler/Roadmap.md) for details.

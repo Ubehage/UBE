@@ -141,7 +141,12 @@ part of the language that is also available to the end user."
 
 What this covers so far:
 
-- **`LongLong`**, a 64-bit integer, with the literal suffix `&&`.
+- **`LongLong`**, a 64-bit integer, with the literal suffix `&&`. A hex or
+  octal number without a suffix whose value needs more than 32 bits
+  (`&H100000000`, up to 16 hex digits) is a `LongLong` read as two's
+  complement, as a shorter one is an `Integer` or a `Long`; VB6 refuses it.
+  (Claude's application of the owner's rule in section 3.11, 2026-12-07: "We
+  must get rid of all such artificial limitations.")
 - **`LongPtr`**, an integer the size of a pointer, as in 64-bit VBA. Not built
   yet.
 - **`Intrinsic` procedures**: a procedure declared with no body, bound to an

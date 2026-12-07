@@ -32,6 +32,17 @@ What is checked:
 - every operation that fails (`False`) leaves its result as it was: the
   result holds a sentinel (4242) before the call and is compared after it.
 
+**The 128-bit part** (Target-Design 6.8, 6.10): every operation of
+`compiler\src\WideArithmetic.bas`, the constant folder's 128-bit whole
+numbers (a record of two `Whole`s, the signed upper half and the lower 64
+bits), on edge values (the 64-bit and 128-bit limits and their neighbours,
+carries between the halves, the multiplication boundary near 2^63.5) and
+1,000 random pairs: `+ - * \ Mod`, negation, compare, `And`/`Or`/`Xor`/`Not`,
+to and from 64 bits, `False` with the result unchanged beyond 128 bits, for a
+divisor of 0 and for -2^127 `\` -1, and a result written into its operands.
+Verified on the VB6 machine 2026-12-07 with the constant folder (record:
+`compiler\tests\constant-folding\README.md`): 36 of 36 checks, 44,419 cases.
+
 The UBE build of `Whole` (the library's, on `LongLong`) is added to this
 gate in S4.
 

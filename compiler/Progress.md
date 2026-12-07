@@ -103,10 +103,23 @@ Its record, evidence and fixes are in
    [`tests/pass-dumps/README.md`](tests/pass-dumps/README.md). P4 is
    complete.
 
-   **Next: the constant folder (6.10)**, then P2 (`#If`, `#Const`), which
-   uses the expression parser and the folder (6.3); then P5-P7b. The owner,
-   2026-12-07: "Just do 4c for now... S2 is quite a lot." Ask before
-   starting the next part.
+   **Done: the constant folder (6.10)**, verified on the VB6 machine
+   2026-12-07: `ConstantValue`, every operator and conversion `OperatorRules`
+   names, carried out with `SoftFloat`, `Whole` and 128-bit `WideArithmetic`
+   (spec 3.10, 3.11), number, string and date literals, text with the
+   regional settings, `Like`. Shared modules `WideArithmetic`, `ConstantFold`,
+   `ConstantText`. New gate `tests/constant-folding` 17 of 17 (6,151 cases,
+   VB6's recorded probe among them); "Whole agrees" grew its 128-bit part; all
+   eleven gates passing. Not built yet, reported as such: `Decimal`
+   arithmetic, `Option Compare Text`, the regional words for True and False.
+   Record (decisions, commands, counts):
+   [`tests/constant-folding/README.md`](tests/constant-folding/README.md).
+
+   **Next: P2 (`#If`, `#Const`)**, which uses the expression parser and the
+   folder (6.3), with the gate "scanner and #If"; then P5-P7b, where the
+   folder gets the values of `Const`, `Optional` and `Enum` (gate
+   "constants"). The owner, 2026-12-07: "Just do 4c for now... S2 is quite a
+   lot." Ask before starting the next part.
 
 4. [ ] **The library's own `WholeArithmetic` and `Machine`**, in full UBE
    (5.6, 2.5), in `../std-lib/src/portable/`. They make

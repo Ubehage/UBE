@@ -866,6 +866,11 @@ What the earlier measurements did not cover:
 - **`Is`**: a `Variant` that holds no object (a number, text, `Empty`,
   `Null`, an `Error` value) beside `Is` is error 424; `Nothing Is Nothing`
   is True.
+- **A `Boolean` beside a `Byte` in a comparison** is compared as a `Byte`,
+  `True` as 255 (as `CByte(True)`): `True > 7` and `7 < True` are True,
+  typed (`TT`) and in Variants (`VV`), while `True + 7` is the `Integer` 6.
+  Read from this record on 2026-12-07 by the gate
+  `compiler\tests\constant-folding`, which checks the values of these lines.
 
 ### A Boolean beside text (N3, found 11)
 

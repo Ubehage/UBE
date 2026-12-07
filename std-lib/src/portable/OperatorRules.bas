@@ -867,6 +867,9 @@ Private Function CompareKind(ByVal LeftKind As ValueKind, ByVal RightKind As Val
         End If
     ElseIf L = KindDate Or R = KindDate Then
         CompareKind = KindDouble
+    ElseIf (LeftKind = KindBoolean And RightKind = KindByte) Or (LeftKind = KindByte And RightKind = KindBoolean) Then
+        ' Measured: a Boolean beside a Byte is compared as a Byte, True as 255 (True > 7).
+        CompareKind = KindByte
     Else
         CompareKind = FloatOrWholeKind(L, R)
         If IsWholeKind(CompareKind) Then CompareKind = KindLongLong
