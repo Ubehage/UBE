@@ -72,14 +72,24 @@ Its record, evidence and fixes are in
    gates passing. Record (decisions, commands, counts):
    [`tests/diagnostics/README.md`](tests/diagnostics/README.md).
 
-   **Next: P1, Decode** (6.3): each source file's bytes to UTF-16 text by the
-   rule of 6.3 (a UTF-8 mark, a code page the project declares, valid UTF-8,
-   else `HostText.SystemCodePage`), with its line table, one work item per
-   file; logical lines (` _`) as 6.3 says. Name its gate before the code:
-   P1 also has no dump of its own, so its checks join the diagnostics gate
-   (a file that cannot be decoded) and the "scanner and `#If`" gate once P3
-   gives `/dump:tokens`. Decide whether P1-P3 land together behind
-   `/dump:tokens`, which shows all three.
+   **Done: P1, Decode, and P3, Scan** (6.3), verified on the VB6 machine
+   2026-12-07: each module's bytes to text (UTF-8 decoded in shared source,
+   other code pages by the host, the new project key `CodePage`) and its
+   tokens, two parallel jobs; `/dump:tokens`; shared modules `TextBuffer`,
+   `Keywords`, `SourceScan`, `TokenDump`. New gate `tests/pass-dumps` 6 of
+   6; diagnostics 42 of 42; all ten gates passing. Record (decisions,
+   commands, counts):
+   [`tests/pass-dumps/README.md`](tests/pass-dumps/README.md).
+
+   **Next: P4, Parse** (6.4): the syntax tree of each module, one work item
+   per file, with `/dump:syntax` and its cases in `tests/pass-dumps`, and
+   the parser's diagnostics in `tests/diagnostics`. The tree as 6.4 says:
+   one array of 20-byte nodes per file, children in one `Long` array,
+   built bottom-up, never rewritten; the parser never stops; expressions
+   with VB6's measured rules (E7, E8, E12); every VB6 statement form;
+   nesting checked against `HostLimits.MaxNesting` (5.8 rule 5). Then the
+   constant folder (6.10) and P2 (`#If`, `#Const`), which uses both.
+   `/dump:syntax` is new output: decide its format and record it.
 
 4. [ ] **The library's own `WholeArithmetic` and `Machine`**, in full UBE
    (5.6, 2.5), in `../std-lib/src/portable/`. They make
@@ -99,10 +109,12 @@ S1 (the VB6 comparison suite) runs alongside, under the same rules.
 
 ## Carried over from the bootstrap
 
-- **A valid build stops after P0 for now.** `CompilerCommand.Run` loads the
-  build (P0), then refuses it with "the compiler's passes are not built yet
-  after loading, so <project> was not compiled (<n> source files of the
-  project and <m> of the library were read)" and exit code 2. Each new pass
+- **A valid build stops after P3 for now.** `CompilerCommand.Run` loads,
+  decodes and scans the build, writes `/dump:tokens` when asked (and ends
+  there with exit code 0 when that is the only dump), then refuses it with
+  "the compiler's passes are not built yet after scanning, so <project> was
+  not compiled (<n> source files of the project and <m> of the library were
+  read)" and exit code 2. Each new pass
   plugs in before that line. The gates `command-line`, `chain`,
   `internal-errors` and `diagnostics` match "passes are not built yet"; the
   step that writes the first executable changes them.

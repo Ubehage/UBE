@@ -23,14 +23,19 @@ It starts with P0, loading the project (6.2). Each later pass adds its codes her
   file; a `Library` built without `/dump`; a library project that is not a `Library`, and
   a library that lists a missing file (shown in `std-lib\UBECore.UBE`, the file as
   `std-lib\` and the path written). Several faults in one file come in order of position;
-  `/maxerrors 1` shows one and counts the rest.
-- **Valid projects** load with no diagnostic and stop with exit code 2 at "the compiler's
-  passes are not built yet after loading", naming the count of source files read from the
-  project and from the library: the fake root's `Hello.UBE`; a project with a byte-order
-  mark, LF lines, keys and words in any case, paths outside its folder, with `/`, an
-  absolute path and a file that is also the library's (one module); a `Library` with
-  `/dump:tokens`; the library's own `UBECore.UBE` with `/dump:tokens`; and the
-  compiler's own `compiler\Compiler.UBE`.
+  `/maxerrors 1` shows one and counts the rest. A `CodePage` that is no code page
+  (`UBE1005`).
+- **P3, the scanner** (`UBE1101`-`UBE1104`), in one source file: an invalid character,
+  a string the line ends inside, a name of 256 characters (S6), a comment after a line
+  continuation (S3); and a name of 255 characters, which is accepted.
+- **Valid projects** load and scan with no diagnostic and stop with exit code 2 at "the
+  compiler's passes are not built yet after scanning", naming the count of source files
+  read from the project and from the library: the fake root's `Hello.UBE`; a project with
+  a byte-order mark, LF lines, keys and words in any case, paths outside its folder, with
+  `/`, an absolute path and a file that is also the library's (one module); and the
+  compiler's own `compiler\Compiler.UBE`. A `Library` with `/dump:tokens` and the
+  library's own `UBECore.UBE` with `/dump:tokens` end with exit code 0 and dump each of
+  their own files.
 - **Never a crash**: 150 project files cut short, with random bytes changed, or with a
   piece repeated (seed 20261207) each end with diagnostics (exit 1) or a load (exit 2).
 
@@ -52,7 +57,11 @@ It starts with P0, loading the project (6.2). Each later pass adds its codes her
 
 ## Verification
 
-On the VB6 machine `UBE Build W11` (Windows 11 Pro 24H2, VB6 6.0 SP6), 2026-12-07: the
+Latest, with P1 and P3 (2026-12-07, the run recorded in
+[`../pass-dumps/README.md`](../pass-dumps/README.md)): **42 of 42 checks passed**, the
+new ones being the `CodePage` value, the four scanner codes and the 255-character name.
+
+P0 alone: on the VB6 machine `UBE Build W11` (Windows 11 Pro 24H2, VB6 6.0 SP6), 2026-12-07: the
 working tree on `921ecf0` written to a tree object through a temporary index, `git
 archive` of it unpacked on the clean snapshot, then
 `powershell -File compiler\tests\run-gates.ps1 -Output C:\Users\Ubehage\gates2` (every

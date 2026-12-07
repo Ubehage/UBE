@@ -39,6 +39,7 @@ Public Type ProjectInfo
     HasStartup As Boolean
     Optimisation As Long            ' an OptimisationLevel; OptimiseSpeed when not given
     Debug As Long                   ' a DebugLevel; DebugFull when not given
+    CodePage As Long                ' the CodePage key; 0 when not given
     Sources() As ProjectSource
     SourceCount As Long
 End Type
@@ -52,7 +53,8 @@ Private Const KeyStartup As Long = 3
 Private Const KeyOptimisation As Long = 4
 Private Const KeyDebug As Long = 5
 Private Const KeySource As Long = 6
-Private Const KeyCount As Long = 6
+Private Const KeyCodePage As Long = 7
+Private Const KeyCount As Long = 7
 
 ' Reads a project file's text (without its byte-order mark). Returns False
 ' when it added any diagnostic.
@@ -72,6 +74,7 @@ Public Function ReadProjectText(ByVal File As Long, Text As String, Info As Proj
     Info.HasStartup = False
     Info.Optimisation = OptimiseSpeed
     Info.Debug = DebugFull
+    Info.CodePage = 0
     Info.SourceCount = 0
     ReDim Info.Sources(0 To 7)
     If Not CheckCharacters(File, Text) Then Exit Function
@@ -261,8 +264,33 @@ Private Sub TakeValue(ByVal File As Long, ByVal Slot As Long, Key As String, Val
         End Select
     Case KeySource
         If CheckSourcePath(File, Value, ValueOffset) Then AddSource Info, Value, ValueOffset
+    Case KeyCodePage
+        ' The code page of the files this project lists that have no UTF-8
+        ' mark (Target-Design 6.3); 65001 is UTF-8.
+        Info.CodePage = CodePageNumber(Value)
+        If Info.CodePage = 0 Then
+            Diagnostics.AddError CodeProjectValue, File, ValueOffset, Len(Value), Key, Value, "the number of a code page this machine can read"
+        End If
     End Select
 End Sub
+
+' A code page number from 1 to 65535 that the host can decode, or 0.
+Private Function CodePageNumber(Value As String) As Long
+    Dim Position As Long
+    Dim Code As Long
+    Dim Number As Long
+    If Len(Value) = 0 Or Len(Value) > 5 Then Exit Function
+    For Position = 1 To Len(Value)
+        Code = AscW(Mid$(Value, Position, 1))
+        If Code < 48 Or Code > 57 Then Exit Function
+        Number = Number * 10 + (Code - 48)
+    Next
+    If Number = TextDecode.CodePageUtf8 Then
+        CodePageNumber = Number
+    ElseIf HostText.CodePageAvailable(Number) Then
+        CodePageNumber = Number
+    End If
+End Function
 
 ' Checks a Source path as written: not empty, no control character, none of
 ' " * < > ? |, a colon only after a drive letter at the start, and a name
@@ -329,6 +357,8 @@ Private Function KeySlot(Key As String) As Long
         KeySlot = KeyDebug
     Case "source"
         KeySlot = KeySource
+    Case "codepage"
+        KeySlot = KeyCodePage
     End Select
 End Function
 

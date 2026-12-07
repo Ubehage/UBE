@@ -10,6 +10,10 @@ Option Explicit
 Public Enum CompilerJob
     ' P0: read the bytes of one module file (SourceLoad.LoadModuleBytes).
     JobLoadFiles = 1
+    ' P1: one module's bytes to text and its line table (SourceLoad.DecodeModule).
+    JobDecodeFiles = 2
+    ' P3: one module's tokens (SourceLoad.ScanModule).
+    JobScanFiles = 3
 End Enum
 
 ' Runs work item Index (from 0) of a job.
@@ -17,5 +21,9 @@ Public Sub DoWork(ByVal Job As Long, ByVal Index As Long)
     Select Case Job
     Case JobLoadFiles
         SourceLoad.LoadModuleBytes Index
+    Case JobDecodeFiles
+        SourceLoad.DecodeModule Index
+    Case JobScanFiles
+        SourceLoad.ScanModule Index
     End Select
 End Sub

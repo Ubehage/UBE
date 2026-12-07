@@ -81,6 +81,7 @@ DebugInformation = "Full"
 | `Source` | At least one | The path of a source file. See below. |
 | `Optimization` | No | `0`, `2` or `s`, as VB6's No Optimization, Optimize for Fast Code and Optimize for Small Code (Target-Design 6.16). Left out, it is `2`. (Earlier loader: `0`, `1`, `2`, `3` or `Size`.) |
 | `DebugInformation` | No | `None`, `Line` or `Full`. Left out, it is `Full`. |
+| `CodePage` | No | The number of the code page in which the project's source files without a UTF-8 byte-order mark are written, such as `1252`; `65001` is UTF-8. Left out, a file is UTF-8 when its bytes are valid UTF-8 and otherwise in the system's code page (Target-Design 6.3). A number the machine cannot read is refused. Added 2026-12-07. |
 
 `Optimization` and `DebugInformation` never change what the program does.
 
@@ -132,7 +133,7 @@ but memory, and its code 12 (run-time errors) is an internal compiler error
 | UBE1002 | A line is not `Key = "value"` |
 | UBE1003 | A key that may be given once is given twice |
 | UBE1004 | `Name` is not a valid name |
-| UBE1005 | A value is not one of the accepted words |
+| UBE1005 | A value is not one of the accepted words, or a `CodePage` the machine cannot read |
 | UBE1006 | A `Library` has `Startup` |
 | UBE1007 | A key that is known but not supported (`Resource`, `Reference`, `LibraryReference`, `StartupForm`) |
 | UBE1008 | An unknown key |

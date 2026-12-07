@@ -34,6 +34,9 @@ Public Enum CompilerPhase
     PhaseRootSearch = 2
     PhaseLlvmSearch = 3
     PhaseLoad = 4
+    PhaseDecode = 5
+    PhaseScan = 6
+    PhaseDump = 7
 End Enum
 
 ' The optimisation level of /opt; OptimiseAsProject when /opt is not given.
@@ -154,8 +157,31 @@ Public Function Run(Arguments() As String) As Long
         Run = ExitProgramErrors
         Exit Function
     End Select
-    ' The passes after P0 start here.
-    Run = Refuse("the compiler's passes are not built yet after loading, so " & Options.ProjectPath & " was not compiled (" & _
+    ' P1 and P3: text and tokens of every source file.
+    If Not SourceLoad.DecodeAndScan(Message) Then
+        Run = Refuse(Message)
+        Exit Function
+    End If
+    If Options.DumpTokens Then
+        HostWork.Heartbeat PhaseDump, 0
+        TokenDump.WriteTokenDump
+        If Not HostWork.PhaseSucceeded(PhaseDump) Then
+            Run = ExitInternalError
+            Exit Function
+        End If
+    End If
+    If Diagnostics.ErrorCount() > 0 Then
+        Diagnostics.WriteDiagnostics Options.MaxErrors
+        Run = ExitProgramErrors
+        Exit Function
+    End If
+    ' A build that asks only for the tokens ends after them.
+    If Options.DumpTokens And Not (Options.DumpSyntax Or Options.DumpBound Or Options.DumpLowered) Then
+        Run = ExitBuilt
+        Exit Function
+    End If
+    ' The passes after P3 start here.
+    Run = Refuse("the compiler's passes are not built yet after scanning, so " & Options.ProjectPath & " was not compiled (" & _
         SourceLoad.ModuleCount(False) & " source files of the project and " & SourceLoad.ModuleCount(True) & " of the library were read).")
 End Function
 
@@ -200,6 +226,12 @@ Public Function PhaseName(ByVal Phase As Long) As String
         PhaseName = "LLVM search"
     Case PhaseLoad
         PhaseName = "load"
+    Case PhaseDecode
+        PhaseName = "decode"
+    Case PhaseScan
+        PhaseName = "scan"
+    Case PhaseDump
+        PhaseName = "dump"
     End Select
 End Function
 

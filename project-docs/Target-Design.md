@@ -1128,7 +1128,7 @@ build error in both builds).
 | `HostConsole` | `WriteOut`, `WriteError` | `WriteConsoleW` to a console (M10), UTF-8 `WriteFile` to a pipe or file | the library's standard streams |
 | `HostFiles` | `ReadAllBytes(Path, Bytes, Count, Message)`, `WriteNewFile`, `ReplaceFile`, `FileExists`, `FolderExists`, `CreateFolder`, `FullPath`, `ExecutablePath`, `DeleteOwnFile`, `SameFile` (two paths name one file: volume serial and file index), `SystemMessage`; each returns `Boolean`, with a message on failure | `CreateFileW` and friends | the library's file procedures |
 | `HostProcess` | `StartTool`, `WaitTools`: run `clang`, `lld-link`, `llvm-dlltool` or a generation, up to N at once, with a time limit, collecting exit codes and output; `EnvironmentValue` | `CreateProcessW`, a job object, `WaitForMultipleObjects` | the library's process procedures |
-| `HostText` | `DecodeBytes(Bytes, First, Count, CodePage)`, `EncodeUtf8`, `SystemCodePage`, `RegionalSettings` (read once per build) | `MultiByteToWideChar`, `GetACP`, `GetLocaleInfoW` | the library |
+| `HostText` | `DecodeBytes(Bytes, First, Count, CodePage)` (code pages other than UTF-8, which shared source decodes itself), `CodePageAvailable(CodePage)`, `EncodeUtf8`, `SystemCodePage`, `RegionalSettings` (read once per build) | `MultiByteToWideChar`, `IsValidCodePage`, `GetACP`, `GetLocaleInfoW` | the library |
 | `HostWork` | `RunWork(Job, Count) As Boolean` calling the shared `CompilerWork.DoWork(Job, Index)` for each index; `CancelRequested`; `PhaseSucceeded(Phase)`; `Heartbeat`; `CurrentPhase`, `CurrentItem` (for the internal-error message) | a plain `For` loop on the calling thread (M15); `PhaseSucceeded` returns `True` | a plain loop until S7, then workers started with `CallNew` taking indexes from a shared counter with an atomic add; checks `Err.Number` after each item (5.8) |
 | `WholeArithmetic` (file `Whole.bas`) | the type `Whole` and its operations (below) | `bootstrap\host\Whole.bas`: `Type Whole: Value As Variant: End Type`, always a `Decimal` | none: the library's `WholeArithmetic` (`Value As LongLong`) |
 | `HostLimits` | `MaxNesting` for every recursive walk (5.8, rule 5) | 256 blocks, 512 expression levels, set from the seed's measured stack use per level (section 12) | the largest `Long`: the depth is limited by the stack, which is limited by the machine |
@@ -1438,7 +1438,9 @@ the program can ever have a second thread.
 
 **Reading a file (P1).** VB6 reads the Windows code page; spec 4 adds UTF-8.
 A UTF-8 byte-order mark means UTF-8. Otherwise a code page the project
-declares (a project key) wins. Only when the project declares none: a whole
+declares (the project key `CodePage`, `lang-doc/project-files.md`) wins.
+UTF-8 is decoded by shared source, the same on every system; only other code
+pages go through `HostText.DecodeBytes`. Only when the project declares none: a whole
 file that is valid UTF-8 is UTF-8, else the system's ANSI code page
 (`HostText.SystemCodePage`). (A code-page file whose accented bytes happen to
 form valid UTF-8 is thus read as VB6 reads it once the project names its code

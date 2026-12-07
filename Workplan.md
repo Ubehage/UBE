@@ -35,7 +35,9 @@ that says where to resume. `Hierarchy.md` says what each planning file holds.
 - **Done: P0, loading the project**, the front end's first pass, verified
   on the VB6 machine on 2026-12-07 (record:
   `compiler/tests/diagnostics/README.md`).
-- **Resume here: the front end's next pass, P1 (Decode)**,
+- **Done: P1 and P3, decoding and scanning the source**, verified on the
+  VB6 machine on 2026-12-07 (record: `compiler/tests/pass-dumps/README.md`).
+- **Resume here: the front end's next pass, P4 (Parse)**,
   `compiler/Progress.md` work item 3.
 - **In hand: the rest of S2**, in the work order of `compiler/Progress.md`:
   the front end, with S1 (the VB6

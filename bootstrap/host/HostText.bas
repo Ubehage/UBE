@@ -8,6 +8,7 @@ Option Explicit
 Private Declare Function MultiByteToWideChar Lib "kernel32" (ByVal CodePage As Long, ByVal Flags As Long, ByRef Bytes As Byte, ByVal ByteCount As Long, ByVal Text As Long, ByVal TextLength As Long) As Long
 Private Declare Function WideCharToMultiByte Lib "kernel32" (ByVal CodePage As Long, ByVal Flags As Long, ByVal Text As Long, ByVal TextLength As Long, ByRef Bytes As Byte, ByVal ByteCount As Long, ByVal DefaultChar As Long, ByVal UsedDefault As Long) As Long
 Private Declare Function GetACP Lib "kernel32" () As Long
+Private Declare Function IsValidCodePage Lib "kernel32" (ByVal CodePage As Long) As Long
 Private Declare Function GetLocaleInfoW Lib "kernel32" (ByVal Locale As Long, ByVal Item As Long, ByVal Data As Long, ByVal DataLength As Long) As Long
 
 Private Const CodePageUtf8 As Long = 65001
@@ -69,6 +70,12 @@ Public Sub EncodeUtf8(Text As String, Bytes() As Byte, Count As Long)
     End If
     If Count = 0 Then ReDim Bytes(0 To 0)
 End Sub
+
+' Tells whether DecodeBytes can read the given code page on this machine.
+Public Function CodePageAvailable(ByVal CodePage As Long) As Boolean
+    If CodePage < 1 Or CodePage > 65535 Then Exit Function
+    CodePageAvailable = (IsValidCodePage(CodePage) <> 0)
+End Function
 
 ' The system's ANSI code page (1252 on a western Windows).
 Public Function SystemCodePage() As Long

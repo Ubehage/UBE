@@ -41,6 +41,14 @@ Public Function DiagnosticMessage(ByVal Code As Long, First As String, Second As
         DiagnosticMessage = "The standard library's project must be a Library named UBECore: " & First
     Case CodeProjectLibraryBuilt
         DiagnosticMessage = "A Library project cannot be built into a program; its source can be checked with a /dump option"
+    Case CodeInvalidCharacter
+        DiagnosticMessage = "Invalid character"
+    Case CodeStringNotClosed
+        DiagnosticMessage = "Expected: "" at the end of the string"
+    Case CodeNameTooLong
+        DiagnosticMessage = "Identifier too long"
+    Case CodeContinuationNotLast
+        DiagnosticMessage = "Nothing but spaces may follow a line continuation _"
     Case Else
         DiagnosticMessage = "Diagnostic " & Code
     End Select

@@ -16,7 +16,7 @@ $root = New-FakeRoot -Parent $folder -SeedExe $seed
 $exe = Join-Path $root 'bootstrap\bin\UBE-Bootstrap.exe'
 $work = Join-Path $root 'work'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
-$notBuilt = "the compiler's passes are not built yet after loading"
+$notBuilt = "the compiler's passes are not built yet after scanning"
 
 # Writes text as UTF-8 without a byte-order mark.
 function Write-Text([string]$Path, [string]$Text) {
@@ -45,13 +45,23 @@ function Test-Faults([string]$Description, [string]$Name, [string]$Text, [string
     Test-Check $ok "$Description`: $($Expected -join ' ')" ("found: $($found -join ' ')`n" + (Format-Run $run))
     $script:LastRun = $run
 }
-# Runs the seed on a project that must load: exit code 2, no diagnostic, and the count of
-# source files read from the project and from the library.
-function Test-Loads([string]$Description, [string]$Path, [int]$ProjectFiles, [int]$LibraryFiles, [string[]]$Arguments = @()) {
-    $run = Invoke-Program -Path $exe -Arguments (@($Path) + $Arguments) -WorkingDirectory $work
-    $counts = "($ProjectFiles source files of the project and $LibraryFiles of the library were read)"
-    $ok = (-not $run.TimedOut) -and $run.ExitCode -eq 2 -and $run.Error.Contains($notBuilt) -and $run.Error.Contains($counts) -and (@(Get-Diagnostics $run).Count -eq 0)
-    Test-Check $ok "$Description loads: $ProjectFiles project and $LibraryFiles library files" (Format-Run $run)
+# Runs the seed on a project that must load and scan with no diagnostic: exit code 2 and
+# the count of source files read from the project and from the library; with
+# /dump:tokens, exit code 0 and one dumped file per project file (the library's are not
+# dumped unless the project is the library).
+function Test-Loads([string]$Description, [string]$Path, [int]$ProjectFiles, [int]$LibraryFiles, [string[]]$Arguments = @(), [string]$Text = '') {
+    if ($Text) { Write-Text $Path $Text }
+    $run =Invoke-Program -Path $exe -Arguments (@($Path) + $Arguments) -WorkingDirectory $work
+    $clean = (-not $run.TimedOut) -and (@(Get-Diagnostics $run).Count -eq 0)
+    if ($Arguments -contains '/dump:tokens') {
+        $dumped = @([regex]::Matches($run.Output, '(?m)^== ')).Count
+        $ok = $clean -and $run.ExitCode -eq 0 -and $dumped -eq $ProjectFiles
+        Test-Check $ok "$Description loads and dumps the tokens of its $ProjectFiles files" (Format-Run $run)
+    } else {
+        $counts = "($ProjectFiles source files of the project and $LibraryFiles of the library were read)"
+        $ok = $clean -and $run.ExitCode -eq 2 -and $run.Error.Contains($notBuilt) -and $run.Error.Contains($counts)
+        Test-Check $ok "$Description loads: $ProjectFiles project and $LibraryFiles library files" (Format-Run $run)
+    }
 }
 
 $libraryCount = @([IO.File]::ReadAllLines((Join-Path $root 'std-lib\UBECore.UBE')) | Where-Object { $_ -match '^\s*Source\s*=' }).Count
@@ -88,6 +98,12 @@ Test-Faults 'UBE1012 a form and a text file' 'p2' (Join-Lines @($header, 'Name =
 Test-Faults 'UBE1013 one file listed twice under three spellings' 'p3' (Join-Lines @($header, 'Name = "Hello"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Hello.bas"', 'Source = "HELLO.BAS"', 'Source = ".\sub\..\Hello.bas"')) @('UBE1013(6,11)', 'UBE1013(7,11)')
 Test-Faults 'UBE1014 a source file that does not exist' 'p4' (Join-Lines @($header, 'Name = "Hello"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Hello.bas"', 'Source = "Missing.bas"')) @('UBE1014(6,11)')
 Test-Faults 'UBE1016 a Library built without /dump' 'b1' (Join-Lines @($header, 'Name = "Lib"', 'Kind = "Library"', 'Source = "Hello.bas"')) @('UBE1016(3,9)')
+Test-Faults 'UBE1005 a CodePage that is no code page' 'cp1' (Join-Lines (@($header) + $hello + @('CodePage = "99999"', 'CodePage = "abc"'))) @('UBE1005(6,13)', 'UBE1003(7,1)')
+# P3: each scanner fault once, in one source file.
+Write-Text (Join-Path $work 'Scan.bas') (Join-Lines @(('x = 1 ' + [char]0xA4 + ' 2'), 's = "abc', ('n' * 256), "y = 1 + _ ' c", 'z = 2'))
+Test-Faults 'UBE1101-UBE1104 an invalid character, an open string, a 256-character name, a comment after _' 'sc1' (Join-Lines @($header, 'Name = "Scan"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Scan.bas"')) @('UBE1101(1,7)', 'UBE1102(2,5)', 'UBE1103(3,1)', 'UBE1104(4,9)')
+Write-Text (Join-Path $work 'Long.bas') (Join-Lines @(('n' * 255) + ' = 1'))
+Test-Loads 'a name of 255 characters' (Join-Path $work 'long1.UBE') 1 $libraryCount -Arguments @() -Text (Join-Lines @($header, 'Name = "Long"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Long.bas"'))
 Test-Faults '/maxerrors 1 with three errors' 'x1' (Join-Lines @($header, 'Name = "1"', 'Kind = "Dll"', 'Colour = "Blue"', 'Source = "Hello.bas"')) @('UBE1004(2,9)') -Arguments @('/maxerrors', '1')
 Test-Check ($script:LastRun.Error -match '2 more errors are not shown') '/maxerrors 1: the rest is counted' (Format-Run $script:LastRun)
 

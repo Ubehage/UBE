@@ -37,6 +37,10 @@ Public Enum DiagnosticCode
     CodeProjectSourceUnreadable = 1014
     CodeProjectNotLibrary = 1015
     CodeProjectLibraryBuilt = 1016
+    CodeInvalidCharacter = 1101
+    CodeStringNotClosed = 1102
+    CodeNameTooLong = 1103
+    CodeContinuationNotLast = 1104
 End Enum
 
 Public Type Diagnostic

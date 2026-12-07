@@ -44,7 +44,21 @@ Public Type BuildFile
     Text As String                  ' a project file's text (source files: P1)
     LineStarts() As Long
     LineCount As Long
+    CodePage As Long                ' a module: its project's CodePage key, or 0
+    Encoding As Long                ' a module after P1: an EncodingKind
+    EncodingPage As Long            ' and the code page it was read in
 End Type
+
+' How P1 chose a module's encoding (Target-Design 6.3).
+Public Enum EncodingKind
+    EncodingUtf8Mark = 1            ' a UTF-8 byte-order mark
+    EncodingDeclared = 2            ' the project's CodePage key
+    EncodingUtf8 = 3                ' no mark, no key, and valid UTF-8
+    EncodingSystem = 4              ' the system's ANSI code page
+End Enum
+
+' The system's code page, read once before P1's job.
+Private SystemPage As Long
 
 Private Const LibraryProject As String = "std-lib\UBECore.UBE"
 Private Const LibraryShownFolder As String = "std-lib\"
@@ -140,6 +154,116 @@ Public Sub LoadModuleBytes(ByVal Index As Long)
         Files(Slot).ReadMessage = Message
     End If
 End Sub
+
+' P1, Decode, and P3, Scan (Target-Design 6.2, 6.3): every module's bytes to
+' text with its line table, then its tokens, each one work item per module.
+' Returns False with Message when the build was cancelled; faults the
+' scanner found are diagnostics.
+Public Function DecodeAndScan(Message As String) As Boolean
+    HostWork.Heartbeat PhaseDecode, 0
+    SystemPage = HostText.SystemCodePage()
+    If Not HostWork.RunWork(JobDecodeFiles, FileTotal - FirstModule) Then
+        Message = "the build was cancelled"
+        Exit Function
+    End If
+    If Not HostWork.PhaseSucceeded(PhaseDecode) Then
+        Message = "the decode phase did not succeed"
+        Exit Function
+    End If
+    HostWork.Heartbeat PhaseScan, 0
+    SourceScan.PrepareScan FileTotal
+    If Not HostWork.RunWork(JobScanFiles, FileTotal - FirstModule) Then
+        Message = "the build was cancelled"
+        Exit Function
+    End If
+    SourceScan.ReportScanProblems
+    If Not HostWork.PhaseSucceeded(PhaseScan) Then
+        Message = "the scan phase did not succeed"
+        Exit Function
+    End If
+    DecodeAndScan = True
+End Function
+
+' P1 for one module: work item Index of the job JobDecodeFiles. A UTF-8 mark
+' means UTF-8; otherwise the project's CodePage; otherwise UTF-8 when the
+' bytes are valid UTF-8; otherwise the system's code page. UTF-8 is decoded
+' in shared source, other code pages by the host. The bytes are dropped once
+' the file is text.
+Public Sub DecodeModule(ByVal Index As Long)
+    Dim Slot As Long
+    Dim Count As Long
+    HostWork.Heartbeat PhaseDecode, Index + 1
+    Slot = FirstModule + Index
+    Count = Files(Slot).ByteCount
+    If TextDecode.HasUtf8Mark(Files(Slot).Bytes, 0, Count) Then
+        Files(Slot).Encoding = EncodingUtf8Mark
+        Files(Slot).EncodingPage = TextDecode.CodePageUtf8
+        Files(Slot).Text = TextDecode.Utf8ToText(Files(Slot).Bytes, 3, Count - 3)
+    ElseIf Files(Slot).CodePage <> 0 Then
+        Files(Slot).Encoding = EncodingDeclared
+        Files(Slot).EncodingPage = Files(Slot).CodePage
+        Files(Slot).Text = DecodeIn(Slot, Files(Slot).CodePage)
+    ElseIf TextDecode.IsValidUtf8(Files(Slot).Bytes, 0, Count) Then
+        Files(Slot).Encoding = EncodingUtf8
+        Files(Slot).EncodingPage = TextDecode.CodePageUtf8
+        Files(Slot).Text = TextDecode.Utf8ToText(Files(Slot).Bytes, 0, Count)
+    Else
+        Files(Slot).Encoding = EncodingSystem
+        Files(Slot).EncodingPage = SystemPage
+        Files(Slot).Text = DecodeIn(Slot, SystemPage)
+    End If
+    Files(Slot).LineCount = TextDecode.FindLineStarts(Files(Slot).Text, Files(Slot).LineStarts)
+    Erase Files(Slot).Bytes
+    Files(Slot).ByteCount = 0
+End Sub
+
+' P3 for one module: work item Index of the job JobScanFiles.
+Public Sub ScanModule(ByVal Index As Long)
+    Dim Slot As Long
+    HostWork.Heartbeat PhaseScan, Index + 1
+    Slot = FirstModule + Index
+    SourceScan.ScanText Files(Slot).Text, Files(Slot).LineStarts, Files(Slot).LineCount, Slot
+End Sub
+
+' A module's bytes as text in a code page: UTF-8 in shared source, any other
+' through the host.
+Private Function DecodeIn(ByVal Slot As Long, ByVal CodePage As Long) As String
+    If CodePage = TextDecode.CodePageUtf8 Then
+        DecodeIn = TextDecode.Utf8ToText(Files(Slot).Bytes, 0, Files(Slot).ByteCount)
+    Else
+        DecodeIn = HostText.DecodeBytes(Files(Slot).Bytes, 0, Files(Slot).ByteCount, CodePage)
+    End If
+End Function
+
+' The index of the first module; modules follow the project files.
+Public Function FirstModuleIndex() As Long
+    FirstModuleIndex = FirstModule
+End Function
+
+' Tells whether a module comes from the library.
+Public Function FileInLibrary(ByVal File As Long) As Boolean
+    If File >= 0 And File < FileTotal Then FileInLibrary = Files(File).InLibrary
+End Function
+
+' A file's text (a copy, for dumps).
+Public Function FileText(ByVal File As Long) As String
+    If File >= 0 And File < FileTotal Then FileText = Files(File).Text
+End Function
+
+' How P1 read a module, for dumps: "UTF-8 with a mark", "UTF-8", "code page
+' n (declared)" or "code page n (system)".
+Public Function FileEncodingName(ByVal File As Long) As String
+    Select Case Files(File).Encoding
+    Case EncodingUtf8Mark
+        FileEncodingName = "UTF-8 with a mark"
+    Case EncodingDeclared
+        FileEncodingName = "code page " & Files(File).EncodingPage & " (declared)"
+    Case EncodingUtf8
+        FileEncodingName = "UTF-8"
+    Case EncodingSystem
+        FileEncodingName = "code page " & Files(File).EncodingPage & " (system)"
+    End Select
+End Function
 
 ' The count of files in the build: project files and modules.
 Public Function FileCount() As Long
@@ -252,6 +376,7 @@ Private Sub AddModules(Info As ProjectInfo, ProjectFull As String, ShownPrefix A
             ElseIf Owner < 0 Then
                 ModuleIndex = AddFile(ShownPrefix & Written, Full, FileKindModule, Len(ShownPrefix) > 0)
                 Files(ModuleIndex).ListedIn = Info.File
+                Files(ModuleIndex).CodePage = Info.CodePage
                 Files(ModuleIndex).ListedStart = Info.Sources(Index).Start
                 Files(ModuleIndex).ListedLength = Info.Sources(Index).Length
             End If

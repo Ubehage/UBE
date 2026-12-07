@@ -53,11 +53,13 @@ settled how numbers are shown as text: always correctly rounded, where VB6
 sometimes gets the last digit wrong.
 
 Work on the compiler's front end, the part that reads and checks your
-source, has begun. Its first step is in: the compiler now reads a project
-file and all its source files, and reports any mistake in the project file
-with the exact line and column, without ever crashing on a damaged file.
-Next it learns to read the source text itself, with the VB6 comparison tests
-alongside.
+source, has begun. The compiler now reads a project file and all its source
+files, and reports any mistake in the project file with the exact line and
+column, without ever crashing on a damaged file. It reads the source text in
+UTF-8 or in an older Windows code page, the same way on every system, and
+splits it into words, numbers, strings and symbols just as VB6 does. Next it
+learns to understand the structure of the code, with the VB6 comparison
+tests alongside.
 
 See the [language definition](lang-doc/language-spec.md) and the
 [roadmap](compiler/Roadmap.md) for details.

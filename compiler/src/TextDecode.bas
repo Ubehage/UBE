@@ -71,6 +71,82 @@ Public Function IsValidUtf8(Bytes() As Byte, ByVal First As Long, ByVal Count As
     IsValidUtf8 = True
 End Function
 
+' UTF-8 bytes as text (UTF-16), decoded here rather than by the operating
+' system, so that the compiler reads UTF-8 the same way on every system. A
+' byte that does not begin a valid sequence becomes U+FFFD and decoding goes
+' on with the next byte. A character above U+FFFF becomes a surrogate pair.
+Public Function Utf8ToText(Bytes() As Byte, ByVal First As Long, ByVal Count As Long) As String
+    Dim Text As String
+    Dim Length As Long
+    Dim Position As Long
+    Dim Last As Long
+    Dim Lead As Long
+    Dim Value As Long
+    Dim Needed As Long
+    Dim Index As Long
+    Dim Piece As Long
+    Dim Valid As Boolean
+    If Count <= 0 Then Exit Function
+    ' UTF-16 never needs more units than UTF-8 has bytes.
+    Text = String$(Count, vbNullChar)
+    Position = First
+    Last = First + Count - 1
+    Do While Position <= Last
+        Lead = Bytes(Position)
+        Valid = True
+        If Lead < 128 Then
+            Value = Lead
+            Needed = 0
+        ElseIf Lead >= 194 And Lead <= 223 Then
+            Value = Lead - 192
+            Needed = 1
+        ElseIf Lead >= 224 And Lead <= 239 Then
+            Value = Lead - 224
+            Needed = 2
+        ElseIf Lead >= 240 And Lead <= 244 Then
+            Value = Lead - 240
+            Needed = 3
+        Else
+            Valid = False
+        End If
+        If Valid And Position + Needed > Last Then Valid = False
+        If Valid Then
+            For Index = 1 To Needed
+                Piece = Bytes(Position + Index)
+                If Piece < 128 Or Piece > 191 Then
+                    Valid = False
+                    Exit For
+                End If
+                Value = Value * 64 + (Piece - 128)
+            Next
+        End If
+        ' The overlong forms, the surrogates and values above U+10FFFF.
+        If Valid Then
+            Select Case Needed
+            Case 2
+                If Value < 2048 Or (Value >= 55296 And Value <= 57343) Then Valid = False
+            Case 3
+                If Value < 65536 Or Value > 1114111 Then Valid = False
+            End Select
+        End If
+        If Not Valid Then
+            Value = 65533
+            Needed = 0
+        End If
+        If Value >= 65536 Then
+            Value = Value - 65536
+            Mid$(Text, Length + 1, 1) = ChrW$(55296 + Value \ 1024)
+            Mid$(Text, Length + 2, 1) = ChrW$(56320 + (Value And 1023))
+            Length = Length + 2
+        Else
+            Mid$(Text, Length + 1, 1) = ChrW$(Value)
+            Length = Length + 1
+        End If
+        Position = Position + Needed + 1
+    Loop
+    Utf8ToText = Left$(Text, Length)
+End Function
+
 ' Fills Starts(0 To result - 1) with the UTF-16 offset (from 0) at which
 ' each line of Text starts and returns the count of lines; text with no
 ' line end has one line. A line ends with CR LF, LF or a CR alone.
