@@ -123,6 +123,7 @@ Public Function LoadBuild(ProjectShown As String, ProjectFull As String, Root As
         LoadBuild = LoadFoundErrors
         Exit Function
     End If
+    Directives.PrepareConstants Project, Library, (LibraryIndex >= 0)
     FirstModule = FileTotal
     AddModules Project, ProjectFull, ""
     If LibraryIndex >= 0 Then AddModules Library, LibraryFull, LibraryShownFolder
@@ -172,11 +173,13 @@ Public Function DecodeAndScan(Message As String) As Boolean
     End If
     HostWork.Heartbeat PhaseScan, 0
     SourceScan.PrepareScan FileTotal
+    Directives.PrepareDirectives FileTotal
     If Not HostWork.RunWork(JobScanFiles, FileTotal - FirstModule) Then
         Message = "the build was cancelled"
         Exit Function
     End If
     SourceScan.ReportScanProblems
+    Directives.ReportDirectiveProblems
     If Not HostWork.PhaseSucceeded(PhaseScan) Then
         Message = "the scan phase did not succeed"
         Exit Function
@@ -241,12 +244,14 @@ Public Sub ParseModule(ByVal Index As Long)
     ParseDeclarations.ParseFile FirstModule + Index
 End Sub
 
-' P3 for one module: work item Index of the job JobScanFiles.
+' P3 and P2 for one module: work item Index of the job JobScanFiles. The tokens,
+' then which lines are live (Directives).
 Public Sub ScanModule(ByVal Index As Long)
     Dim Slot As Long
     HostWork.Heartbeat PhaseScan, Index + 1
     Slot = FirstModule + Index
     SourceScan.ScanText Files(Slot).Text, Files(Slot).LineStarts, Files(Slot).LineCount, Slot
+    Directives.ApplyDirectives Slot, Files(Slot).Text, Files(Slot).InLibrary
 End Sub
 
 ' A module's bytes as text in a code page: UTF-8 in shared source, any other

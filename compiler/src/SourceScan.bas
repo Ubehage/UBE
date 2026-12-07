@@ -56,6 +56,10 @@ Public Enum TokenKind
     TokenColonEqual = 30
     TokenSemicolon = 31
     TokenQuestion = 32
+    ' A #If, #ElseIf, #Else, #End If or #Const line (P2, Directives), and the
+    ' lines of a part #If leaves out, as one token each.
+    TokenDirective = 33
+    TokenInactiveText = 34
 End Enum
 
 ' A word's or a number's type suffix, in Flags \ SuffixUnit.
@@ -209,6 +213,57 @@ End Sub
 Public Sub CopyTokens(ByVal File As Long, Tokens() As SourceToken, Count As Long)
     Tokens = Lists(File).Items
     Count = Lists(File).Count
+End Sub
+
+' Tells whether a line of a file starts with #, the only lines P2 can have work for.
+Public Function HasHashLine(ByVal File As Long) As Boolean
+    Dim Index As Long
+    Dim LineStart As Boolean
+    LineStart = True
+    For Index = 0 To Lists(File).Count - 1
+        Select Case Lists(File).Items(Index).Kind
+        Case TokenHash
+            If LineStart Then
+                HasHashLine = True
+                Exit Function
+            End If
+            LineStart = False
+        Case TokenLineEnd
+            LineStart = True
+        Case Else
+            LineStart = False
+        End Select
+    Next
+End Function
+
+' Replaces a file's tokens (P2 puts a directive line and a left-out part in one
+' token each).
+Public Sub ReplaceTokens(ByVal File As Long, Items() As SourceToken, ByVal Count As Long)
+    Lists(File).Items = Items
+    Lists(File).Count = Count
+End Sub
+
+' Drops the faults found in the text of a file's left-out parts: from
+' RangeStarts(i) to before RangeEnds(i), 0-based offsets.
+Public Sub DropProblemsInside(ByVal File As Long, RangeStarts() As Long, RangeEnds() As Long, ByVal RangeCount As Long)
+    Dim Index As Long
+    Dim Range As Long
+    Dim Kept As Long
+    Dim Inside As Boolean
+    For Index = 0 To Lists(File).ProblemCount - 1
+        Inside = False
+        For Range = 0 To RangeCount - 1
+            If Lists(File).Problems(Index).Start >= RangeStarts(Range) And Lists(File).Problems(Index).Start < RangeEnds(Range) Then
+                Inside = True
+                Exit For
+            End If
+        Next
+        If Not Inside Then
+            Lists(File).Problems(Kept) = Lists(File).Problems(Index)
+            Kept = Kept + 1
+        End If
+    Next
+    Lists(File).ProblemCount = Kept
 End Sub
 
 ' Adds the faults the job found in every file to the diagnostics, in file order.

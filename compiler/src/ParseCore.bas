@@ -78,10 +78,19 @@ Private Sub PassInsignificant(State As ParseState)
     Dim Kind As Long
     Do While State.Position < State.TokenCount
         Kind = State.Tokens(State.Position).Kind
-        If Kind <> TokenComment And Kind <> TokenContinuation Then Exit Do
+        If Not IsInsignificant(Kind) Then Exit Do
         State.Position = State.Position + 1
     Loop
 End Sub
+
+' Tells whether the parser passes over a token of the kind: comments, line
+' continuations, and the directive lines and left-out parts of P2.
+Private Function IsInsignificant(ByVal Kind As Long) As Boolean
+    Select Case Kind
+    Case TokenComment, TokenContinuation, TokenDirective, TokenInactiveText
+        IsInsignificant = True
+    End Select
+End Function
 
 ' Takes the current token.
 Public Sub Advance(State As ParseState)
@@ -128,7 +137,7 @@ Private Function IndexAhead(State As ParseState, ByVal Ahead As Long) As Long
         Index = Index + 1
         Do While Index < State.TokenCount
             Kind = State.Tokens(Index).Kind
-            If Kind <> TokenComment And Kind <> TokenContinuation Then Exit Do
+            If Not IsInsignificant(Kind) Then Exit Do
             Index = Index + 1
         Loop
         Ahead = Ahead - 1

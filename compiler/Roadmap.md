@@ -60,8 +60,10 @@ reason). The *seed* is the VB6 build of the new compiler (Target-Design 5.3).
   the language of VB6 with `/dump:syntax`, and its UBE additions, verified
   2026-12-07 (same record); the constant folder (6.10) with 128-bit whole
   numbers, verified 2026-12-07 (record:
-  [`tests/constant-folding/README.md`](tests/constant-folding/README.md)). Next,
-  in the work order of [Progress.md](Progress.md): P2 and P5-P7b with
+  [`tests/constant-folding/README.md`](tests/constant-folding/README.md)); P2,
+  `#If` and `#Const`, verified 2026-12-07 (record:
+  [`tests/scanner-and-if/README.md`](tests/scanner-and-if/README.md)). Next,
+  in the work order of [Progress.md](Progress.md): P5-P7b with
   diagnostics and `/dump` (with `HostWork.RunWork` at the first parallel
   job), then the library's `WholeArithmetic` and `Machine` in full UBE
   (checked by that front end; they make `../std-lib/UBECore.UBE` a valid

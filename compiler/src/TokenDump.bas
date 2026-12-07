@@ -61,6 +61,10 @@ Private Function KindName(Token As SourceToken) As String
         KindName = "AsmText"
     Case TokenInvalid
         KindName = "Invalid"
+    Case TokenDirective
+        KindName = "Directive"
+    Case TokenInactiveText
+        KindName = "InactiveText"
     Case Else
         KindName = "Symbol"
     End Select

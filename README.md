@@ -66,8 +66,10 @@ also work out constant values while it builds, exactly as the finished
 program would: every operator and conversion, with whole numbers that never
 overflow while 128 bits can hold them, checked against more than 6,000
 answers, many of them recorded from VB6 itself. Along the way the tests
-found a VB6 rule nobody had written down, which UBE now follows too. Next
-comes `#If` and `#Const`.
+found a VB6 rule nobody had written down, which UBE now follows too. It now
+also understands `#If` and `#Const`, which choose the lines a build uses. They
+behave exactly as in VB6, checked against more than a hundred small programs
+built with VB6 itself. Next comes collecting each file's declarations.
 
 See the [language definition](lang-doc/language-spec.md) and the
 [roadmap](compiler/Roadmap.md) for details.

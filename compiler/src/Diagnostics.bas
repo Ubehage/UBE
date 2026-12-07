@@ -49,6 +49,18 @@ Public Enum DiagnosticCode
     CodeInvalidInsideProcedure = 1207
     CodeNestingTooDeep = 1208
     CodeOnlyAttributes = 1209
+    ' #If and #Const (P2), in VB6's words (probe directives).
+    CodeDirectiveIfNotClosed = 1301
+    CodeDirectiveElseWithoutIf = 1302
+    CodeDirectiveWithoutIf = 1303
+    CodeDirectiveElseIfAfterElse = 1304
+    CodeDuplicateDefinition = 2001
+    ' A constant value the folder cannot work out yet, or that is known only when
+    ' the program runs.
+    CodeConstantNotBuilt = 4001
+    CodeConstantRequired = 4002
+    ' A constant value that fails: 4000 plus VB6's error number (4006 Overflow).
+    CodeConstantError = 4000
 End Enum
 
 Public Type Diagnostic

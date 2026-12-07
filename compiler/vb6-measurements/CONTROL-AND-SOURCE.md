@@ -838,7 +838,60 @@ Probe folder: `cases\s8-if`.
 
 - VB6: an undefined name in `#If` is not an error. It counts as False, `Not`
   of it is True, and it equals `0`. It does not equal `""`.
-- UBE must: do the same.
+- UBE must: do the same. Why it does not equal `""` is in "Conditional
+  compilation" below: the name is the `Integer` 0 held as in a `Variant`.
+
+## Conditional compilation (2026-12-07)
+
+Probe `probes\directives`: 113 small programs (`cases.txt`), each built with
+`VB6.EXE /make` (native code) on the VB6 machine and run; record `vb6-build.txt`
+("built: <what the program chose>" or "refused: <VB6's message>"). The gate
+`compiler\tests\scanner-and-if` builds the same programs with UBE; UBE's
+deliberate differences are in `ube-differences.txt`.
+
+- **Values.** Numbers, text and dates written in a `#` line act as constants:
+  `"5" = 5` is True, `"abc" = 5`, `0 = ""` and `"abc" > 5` are "Type
+  mismatch", `32767 + 1` is "Overflow". A name (a `#Const`, a CondComp
+  constant, `Win32`, or a name nobody defined) acts as a value held in a
+  `Variant`: `UNDEF = "0"` is True, `UNDEF = "a"` False, `UNDEF < "a"` True,
+  `UNDEF = ""` False, `UNDEF & "x"` is `"0x"`, `UNDEF + 32767 + 1 = 32768` is
+  True (no overflow), `UNDEF = Empty` True. So an undefined name is the
+  `Integer` 0 in a `Variant`, not `Empty`.
+- **Names VB6 supplies:** `Win32` is 1 (`Win32 = 1` True, `= -1` and `= True`
+  False, `Win32 & ""` is `"1"`), `Win16` is 0; `Win64` and `VBA7` are not
+  defined.
+- **CondComp** (`P = 5 : Q = -1`, spaces optional, names in any case) accepts
+  only whole numbers from -32768 to 32767; `70000`, `3000000000`, `&H10`,
+  `True`, `1.5`, `"a"` and another name are refused when the project is read
+  ("Invalid syntax for constant declarations"). A `#Const` of the same name
+  hides it.
+- **`#Const`** is known from its line on (`#If A = 0` before `#Const A = 1` is
+  True); it takes effect even in a part `#If` leaves out; a second `#Const` of a
+  name is "Duplicate definition", at the second; it may use another `#Const`,
+  text (`"1" + 1` is 2) and `True`; `#Const X = Len("a")` gives 1; a variable's
+  name is an undefined name. `#Const` works inside a procedure too.
+- **Conditions** may use `^`, `Like`, dates, fractions, `&H` numbers, `Empty`,
+  E8 (`(1)And(1)`, `Not(0)`, `(5)Mod(2) = 1`) and E12 (`1 = 1 = 1` is False,
+  `1 < 2 < 3` True, `1 + Not 0 + 1 = -1` False); `"True"` and `0.5` choose
+  their part; `"abc"` is "Type mismatch", `Nothing` "Invalid use of object",
+  `Null` "Invalid use of Null", `1 / 0` "Division by zero". They follow the
+  module's `Option Compare Text` (`"a" = "A"` True). Every condition is worked
+  out, also in a left-out part and in an `#ElseIf` after the chosen part.
+- **Forms.** `# If 1 Then` (a space after `#`), `#EndIf`, a comment after the
+  line and a line continuation are accepted. A `#` line that is not exactly a
+  directive is no directive: `#Else Foo`, `#Else If 1 Then`, `#End If Foo`,
+  `#If 1 Then Foo`, `#If 1` without `Then`, `#If Then`, `#If (1 Then`, `#Foo`
+  and `#Const X` are left out in a left-out part and are ordinary (wrong) lines
+  in a chosen part, so VB6 reports only what follows from them ("An # ElseIf,
+  # Else, or # EndIf must be preceded by an # If clause", "Syntax error").
+- **Messages:** "You must terminate the # If block with an # EndIf" (at the end
+  of the file), "An # Else clause must be preceded by an # If" (also for a
+  second `#Else`), "An # ElseIf, # Else, or # EndIf must be preceded by an # If
+  clause", "An # ElseIf must be preceded by an # If or # ElseIf and followed by
+  an # Else or # EndIf".
+- VB6's line numbers in its build log are two below the file's: the
+  `Attribute` line is not counted and the count starts at 0.
+- `#If` around a member of a `Type` works.
 
 ## S9. Where `Option Explicit` may stand
 

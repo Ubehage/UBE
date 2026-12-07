@@ -82,6 +82,7 @@ DebugInformation = "Full"
 | `Optimization` | No | `0`, `2` or `s`, as VB6's No Optimization, Optimize for Fast Code and Optimize for Small Code (Target-Design 6.16). Left out, it is `2`. (Earlier loader: `0`, `1`, `2`, `3` or `Size`.) |
 | `DebugInformation` | No | `None`, `Line` or `Full`. Left out, it is `Full`. |
 | `CodePage` | No | The number of the code page in which the project's source files without a UTF-8 byte-order mark are written, such as `1252`; `65001` is UTF-8. Left out, a file is UTF-8 when its bytes are valid UTF-8 and otherwise in the system's code page (Target-Design 6.3). A number the machine cannot read is refused. Added 2026-12-07. |
+| `ConditionalConstants` | No | Constants for `#If` in every source file of the project, as VB6's Conditional Compilation Arguments (`CondComp` in a `.vbp`): `Name = number` pairs separated by colons, such as `"DEBUG = 1 : LEVEL = -2"`; each number a whole number from -32768 to 32767, as VB6 accepts (measured, probe `directives`); a name at most once. A `#Const` of the same name hides one (`language-details.md` section 6). Anything else is refused (UBE1005). Added 2026-12-07. |
 
 `Optimization` and `DebugInformation` never change what the program does.
 

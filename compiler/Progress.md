@@ -115,11 +115,22 @@ Its record, evidence and fixes are in
    Record (decisions, commands, counts):
    [`tests/constant-folding/README.md`](tests/constant-folding/README.md).
 
-   **Next: P2 (`#If`, `#Const`)**, which uses the expression parser and the
-   folder (6.3), with the gate "scanner and #If"; then P5-P7b, where the
-   folder gets the values of `Const`, `Optional` and `Enum` (gate
-   "constants"). The owner, 2026-12-07: "Just do 4c for now... S2 is quite a
-   lot." Ask before starting the next part.
+   **Done: P2, `#If` and `#Const`** (6.3), verified on the VB6 machine
+   2026-12-07: in each file's scan job, directive lines read by the
+   expression parser and worked out by the folder, `Directive` and
+   `InactiveText` tokens, the project key `ConditionalConstants`, the names
+   VB6 supplies; VB6's behaviour measured first (new probe
+   `vb6-measurements/probes/directives`, 113 cases). Shared module
+   `Directives`. New gate `tests/scanner-and-if` (all 113 cases agree with
+   VB6 or a stated difference); all twelve gates passing. Record (decisions,
+   commands, counts):
+   [`tests/scanner-and-if/README.md`](tests/scanner-and-if/README.md).
+
+   **Next: P5, Collect** (6.2, 6.6): each file's declarations, locals
+   included; then P6 (names, symbols, types, the values of `Const`,
+   `Optional` and `Enum` with the folder, gate "constants"), P7 and P7b.
+   The owner, 2026-12-07, after the folder: "Please go on." Ask before
+   starting the next part.
 
 4. [ ] **The library's own `WholeArithmetic` and `Machine`**, in full UBE
    (5.6, 2.5), in `../std-lib/src/portable/`. They make

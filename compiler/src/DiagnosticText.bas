@@ -65,7 +65,47 @@ Public Function DiagnosticMessage(ByVal Code As Long, First As String, Second As
         DiagnosticMessage = "Nesting too deep for the bootstrap compiler"
     Case CodeOnlyAttributes
         DiagnosticMessage = "Only Attribute lines may stand in an Intrinsic procedure"
+    Case CodeDirectiveIfNotClosed
+        DiagnosticMessage = "You must terminate the # If block with an # EndIf"
+    Case CodeDirectiveElseWithoutIf
+        DiagnosticMessage = "An # Else clause must be preceded by an # If"
+    Case CodeDirectiveWithoutIf
+        DiagnosticMessage = "An # ElseIf, # Else, or # EndIf must be preceded by an # If clause"
+    Case CodeDirectiveElseIfAfterElse
+        DiagnosticMessage = "An # ElseIf must be preceded by an # If or # ElseIf and followed by an # Else or # EndIf"
+    Case CodeDuplicateDefinition
+        DiagnosticMessage = "Duplicate definition"
+    Case CodeConstantNotBuilt
+        DiagnosticMessage = "Not built yet in a constant: " & First
+    Case CodeConstantRequired
+        DiagnosticMessage = "Constant expression required"
     Case Else
-        DiagnosticMessage = "Diagnostic " & Code
+        If Code > CodeConstantError And Code < CodeConstantError + 1000 Then
+            DiagnosticMessage = RunErrorText(Code - CodeConstantError)
+        Else
+            DiagnosticMessage = "Diagnostic " & Code
+        End If
+    End Select
+End Function
+
+' The message of a VB6 run-time error that a constant value fails with.
+Private Function RunErrorText(ByVal Number As Long) As String
+    Select Case Number
+    Case 5
+        RunErrorText = "Invalid procedure call or argument"
+    Case 6
+        RunErrorText = "Overflow"
+    Case 11
+        RunErrorText = "Division by zero"
+    Case 13
+        RunErrorText = "Type mismatch"
+    Case 93
+        RunErrorText = "Invalid pattern string"
+    Case 94
+        RunErrorText = "Invalid use of Null"
+    Case 425
+        RunErrorText = "Invalid use of object"
+    Case Else
+        RunErrorText = "Error " & Number
     End Select
 End Function

@@ -64,7 +64,14 @@ It starts with P0, loading the project (6.2). Each later pass adds its codes her
 
 ## Verification
 
-Latest, with P1 and P3 (2026-12-07, the run recorded in
+Latest, with P2 (2026-12-07, the run recorded in
+[`../scanner-and-if/README.md`](../scanner-and-if/README.md)): **47 of 47 checks
+passed**. New: one source with each fault of `#If` and `#Const` at its position
+(`UBE1301`-`UBE1304`, `UBE2001`, `UBE4001`, `UBE4002` and values failing with errors 6,
+11, 13, 93, 94 and 425, as `UBE4006` and so on), and a `ConditionalConstants` value beyond
+-32768 to 32767 (`UBE1005`).
+
+Before, with P1 and P3 (2026-12-07, the run recorded in
 [`../pass-dumps/README.md`](../pass-dumps/README.md)): **42 of 42 checks passed**, the
 new ones being the `CodePage` value, the four scanner codes and the 255-character name.
 

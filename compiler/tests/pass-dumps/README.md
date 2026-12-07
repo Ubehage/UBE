@@ -59,6 +59,11 @@ Decisions for 4c where the design is silent (2026-12-07):
   `Operator` (its symbol a node of its own, `&=` and `+=` two tokens with no space),
   `Convert` (a `Procedure` of the kind `Convert`), `Literal` blocks and `Attribute` lines.
 
+`/dump:tokens`, the case **directives** (P2, 6.3): `#Const`, `#If`, `#Else` and `#End If`
+lines as one `Directive` token each, the left-out line as one `InactiveText` token, and
+the open string inside it not reported (exit code 0). Verified with P2 on 2026-12-07,
+**9 of 9** (record: [`../scanner-and-if/README.md`](../scanner-and-if/README.md)).
+
 ## Decisions for P1 and P3 where the design is silent (2026-12-07)
 
 - P1 and P3 landed together, because `/dump:tokens` shows both and P1 alone has nothing a

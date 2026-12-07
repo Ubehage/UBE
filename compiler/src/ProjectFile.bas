@@ -40,6 +40,10 @@ Public Type ProjectInfo
     Optimisation As Long            ' an OptimisationLevel; OptimiseSpeed when not given
     Debug As Long                   ' a DebugLevel; DebugFull when not given
     CodePage As Long                ' the CodePage key; 0 when not given
+    ' The ConditionalConstants key: names for #If (as VB6's CondComp).
+    ConstantNames() As String
+    ConstantValues() As Long
+    ConstantCount As Long
     Sources() As ProjectSource
     SourceCount As Long
 End Type
@@ -54,7 +58,8 @@ Private Const KeyOptimisation As Long = 4
 Private Const KeyDebug As Long = 5
 Private Const KeySource As Long = 6
 Private Const KeyCodePage As Long = 7
-Private Const KeyCount As Long = 7
+Private Const KeyConstants As Long = 8
+Private Const KeyCount As Long = 8
 
 ' Reads a project file's text (without its byte-order mark). Returns False
 ' when it added any diagnostic.
@@ -75,6 +80,9 @@ Public Function ReadProjectText(ByVal File As Long, Text As String, Info As Proj
     Info.Optimisation = OptimiseSpeed
     Info.Debug = DebugFull
     Info.CodePage = 0
+    Info.ConstantCount = 0
+    ReDim Info.ConstantNames(0 To 3)
+    ReDim Info.ConstantValues(0 To 3)
     Info.SourceCount = 0
     ReDim Info.Sources(0 To 7)
     If Not CheckCharacters(File, Text) Then Exit Function
@@ -271,8 +279,68 @@ Private Sub TakeValue(ByVal File As Long, ByVal Slot As Long, Key As String, Val
         If Info.CodePage = 0 Then
             Diagnostics.AddError CodeProjectValue, File, ValueOffset, Len(Value), Key, Value, "the number of a code page this machine can read"
         End If
+    Case KeyConstants
+        If Not ReadConstants(Value, Info) Then
+            Diagnostics.AddError CodeProjectValue, File, ValueOffset, Len(Value), Key, Value, _
+                "Name = number pairs separated by colons, each number a whole number from -32768 to 32767"
+        End If
     End Select
 End Sub
+
+' Reads the ConditionalConstants key as VB6 reads CondComp (probe directives): pairs
+' "Name = number" separated by colons, spaces allowed, each number a whole number from
+' -32768 to 32767 with an optional minus sign. An empty value names none. Returns False
+' for anything else, or a name given twice.
+Private Function ReadConstants(Value As String, Info As ProjectInfo) As Boolean
+    Dim Pairs() As String
+    Dim Index As Long, Equals As Long, Other As Long
+    Dim ConstantName As String, Number As String
+    Dim Amount As Long
+    If Len(Trimmed(Value)) = 0 Then
+        ReadConstants = True
+        Exit Function
+    End If
+    Pairs = Split(Value, ":")
+    For Index = 0 To UBound(Pairs)
+        Equals = InStr(1, Pairs(Index), "=", vbBinaryCompare)
+        If Equals = 0 Then Exit Function
+        ConstantName = Trimmed(Left$(Pairs(Index), Equals - 1))
+        Number = Trimmed(Mid$(Pairs(Index), Equals + 1))
+        If Not IsValidName(ConstantName) Then Exit Function
+        If Not ReadSmallNumber(Number, Amount) Then Exit Function
+        For Other = 0 To Info.ConstantCount - 1
+            If AsciiLower(Info.ConstantNames(Other)) = AsciiLower(ConstantName) Then Exit Function
+        Next
+        If Info.ConstantCount > UBound(Info.ConstantNames) Then
+            ReDim Preserve Info.ConstantNames(0 To 2 * Info.ConstantCount - 1)
+            ReDim Preserve Info.ConstantValues(0 To 2 * Info.ConstantCount - 1)
+        End If
+        Info.ConstantNames(Info.ConstantCount) = ConstantName
+        Info.ConstantValues(Info.ConstantCount) = Amount
+        Info.ConstantCount = Info.ConstantCount + 1
+    Next
+    ReadConstants = True
+End Function
+
+' Reads an optional minus sign and decimal digits whose value lies from -32768 to 32767.
+Private Function ReadSmallNumber(Text As String, Amount As Long) As Boolean
+    Dim Position As Long, Code As Long, First As Long
+    Dim Negative As Boolean
+    First = 1
+    If Left$(Text, 1) = "-" Then
+        Negative = True
+        First = 2
+    End If
+    If First > Len(Text) Or Len(Text) - First > 5 Then Exit Function
+    Amount = 0
+    For Position = First To Len(Text)
+        Code = AscW(Mid$(Text, Position, 1))
+        If Code < 48 Or Code > 57 Then Exit Function
+        Amount = Amount * 10 + Code - 48
+    Next
+    If Negative Then Amount = -Amount
+    ReadSmallNumber = (Amount >= -32768 And Amount <= 32767)
+End Function
 
 ' A code page number from 1 to 65535 that the host can decode, or 0.
 Private Function CodePageNumber(Value As String) As Long
@@ -359,6 +427,8 @@ Private Function KeySlot(Key As String) As Long
         KeySlot = KeySource
     Case "codepage"
         KeySlot = KeyCodePage
+    Case "conditionalconstants"
+        KeySlot = KeyConstants
     End Select
 End Function
 

@@ -1464,12 +1464,19 @@ scanner**: every word is `Word` plus a keyword number, and the parser decides
 from position (S4: VB6 allows `Name`, `Line`, `Error`, `Step` and more as
 names; spec 3.14).
 
-**`#If` and `#Const` (P2)** work on whole lines before the rest is scanned.
-P2 scans each `#` line with the ordinary scanner, parses it with the ordinary
-expression parser and folds it with the ordinary constant folder over
+**`#If` and `#Const` (P2)** work on whole lines, in the scan job of each file:
+the ordinary scanner's tokens of a `#` line are parsed with the ordinary
+expression parser and folded with the ordinary constant folder over
 `Variant`-like constants, so `#If` has exactly the operators and conversions
-of code. An undefined constant is `Empty` (S8). Dead ranges become one
-`InactiveText` token each, so the IDE can grey them.
+of code. Numbers, text and dates written in the line are constants; `#Const`
+names, project constants (`ConditionalConstants`) and supplied names are held
+as in a `Variant`, and an undefined name is the `Integer` 0 held so (measured,
+probe `directives`: `UNDEF & "x"` is `"0x"`, `UNDEF = "0"` True, `UNDEF = ""`
+False; S8 only showed it is no error). Each directive line becomes one
+`Directive` token and each dead range one `InactiveText` token, so the IDE can
+grey them; the parser passes over both, and the scanner's faults inside dead
+ranges are dropped. Every `#If`, `#ElseIf` and `#Const` is worked out, also in
+a dead range, as VB6 does. Details: `lang-doc/language-details.md` section 6.
 
 **Words that are new forms and may also be a program's own names** (spec
 3.14). A valid VB6 program may declare `Sub Asm`, `Sub SyncLock`, `Sub

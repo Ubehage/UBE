@@ -114,6 +114,18 @@ Write-Text (Join-Path $work 'Deep.bas') (Join-Lines @('Sub D()', ('x = ' + ('(' 
 Test-Faults 'UBE1208 nesting past the seed''s limit' 'ps2' (Join-Lines @($header, 'Name = "Deep"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Deep.bas"')) @('UBE1208(2,261)')
 Write-Text (Join-Path $work 'Intrinsic.bas') (Join-Lines @('Intrinsic Sub Q()', '    Attribute Q.UBE_Intrinsic = "pause"', '    x = 1', 'End Sub'))
 Test-Faults 'UBE1209 a statement in an Intrinsic procedure' 'ps3' (Join-Lines @($header, 'Name = "Intr"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Intrinsic.bas"')) @('UBE1209(3,5)')
+# P2: #If and #Const, each fault once, with /dump:tokens. The directives' faults are at the
+# line's #, a duplicate #Const at its name, a constant value's fault at the expression
+# (UBE4000 plus VB6's error number); every #If, #ElseIf and #Const is worked out, also in
+# a left-out part. An #If left open is reported at its line.
+Write-Text (Join-Path $work 'Dir.bas') (Join-Lines @('#Else', '#End If', '#If 1 Then', '#Else', '#ElseIf 1 Then', '#End If',
+    '#Const A = 1', '#Const A = 2', '#If 1 / 0 Then', '#End If', '#Const B = "a" Like "["', '#If Len("a") Then', '#End If',
+    '#If Nothing Then', '#End If', '#If Null Then', '#End If', '#If 1E308 * 10 Then', '#End If', '#If "abc" Then', '#End If',
+    '#Const C = New Foo', '#If 1 Then'))
+Test-Faults 'UBE1301-UBE1304, UBE2001, UBE4001, UBE4002 and constant values in #If and #Const' 'd1' (Join-Lines @($header, 'Name = "Dir"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Dir.bas"')) @(
+    'UBE1302(1,1)', 'UBE1303(2,1)', 'UBE1304(5,1)', 'UBE2001(8,8)', 'UBE4011(9,5)', 'UBE4093(11,12)', 'UBE4001(12,5)', 'UBE4425(14,5)',
+    'UBE4094(16,5)', 'UBE4006(18,5)', 'UBE4013(20,5)', 'UBE4002(22,12)', 'UBE1301(23,1)') -Arguments @('/dump:tokens')
+Test-Faults 'UBE1005 a ConditionalConstants value beyond -32768 to 32767' 'd2' (Join-Lines (@($header) + $hello + @('ConditionalConstants = "A = 1 : B = 70000"'))) @('UBE1005(6,25)')
 Write-Text (Join-Path $work 'Long.bas') (Join-Lines @(('n' * 255) + ' = 1'))
 Test-Loads 'a name of 255 characters' (Join-Path $work 'long1.UBE') 1 $libraryCount -Arguments @('/dump:tokens') -Text (Join-Lines @($header, 'Name = "Long"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Long.bas"'))
 Test-Faults '/maxerrors 1 with three errors' 'x1' (Join-Lines @($header, 'Name = "1"', 'Kind = "Dll"', 'Colour = "Blue"', 'Source = "Hello.bas"')) @('UBE1004(2,9)') -Arguments @('/maxerrors', '1')

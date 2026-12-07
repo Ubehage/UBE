@@ -35,6 +35,10 @@ Public Type ConstantValue
     FromBeyond128 As Boolean
     DecimalNumber As DecimalValue
     Text As String
+    ' The value is held as in a Variant: a #Const name or a constant the project
+    ' or the compiler supplies, and a result worked out with one (6.3; probe
+    ' directives: UNDEF = "0" is True, "5" = 5 too).
+    InVariant As Boolean
 End Type
 
 ' The folder cannot work this value out yet; the caller reports it as not built yet.
@@ -100,16 +104,26 @@ End Sub
 ' ---------------------------------------------------------------------------------------
 
 ' Works out an operator on constant values. Not and the minus sign take Right only (Left
-' is ignored). Form is where both operands come from: FormConstant in a declaration or a
-' statement, FormInVariant for #If and #Const (6.3); Mode is the module's Option Compare.
+' is ignored). Form is where an operand comes from (FormConstant in a declaration or a
+' statement); an operand held as in a Variant (InVariant) is FormInVariant, and so is
+' the result of an operation on one. Mode is the module's Option Compare.
 Public Function FoldOperator(ByVal Operation As OperatorId, Left As ConstantValue, Right As ConstantValue, _
         ByVal Form As OperandForm, ByVal Mode As CompareMode, Settings As RegionalText, Result As ConstantValue) As Long
     Dim Answer As OperatorAnswer
     Dim LeftKind As ValueKind
+    Dim LeftForm As OperandForm, RightForm As OperandForm
     Dim Value As ConstantValue
     Dim Status As Long
-    If Operation = OperatorNot Or Operation = OperatorNegate Then LeftKind = KindNone Else LeftKind = Left.Kind
-    Answer = OperatorRule(Operation, LeftKind, Form, Right.Kind, Form, Mode)
+    LeftForm = Form
+    RightForm = Form
+    If Right.InVariant Then RightForm = FormInVariant
+    If Operation = OperatorNot Or Operation = OperatorNegate Then
+        LeftKind = KindNone
+    Else
+        LeftKind = Left.Kind
+        If Left.InVariant Then LeftForm = FormInVariant
+    End If
+    Answer = OperatorRule(Operation, LeftKind, LeftForm, Right.Kind, RightForm, Mode)
     If Not Answer.Allowed Then
         FoldOperator = Answer.BuildError
         Exit Function
@@ -155,7 +169,11 @@ Public Function FoldOperator(ByVal Operation As OperatorId, Left As ConstantValu
     Case Else
         Status = FoldNotConstant
     End Select
-    If Status = 0 Then Result = Value
+    If Status = 0 Then
+        Value.InVariant = (RightForm = FormInVariant)
+        If LeftKind <> KindNone And LeftForm = FormInVariant Then Value.InVariant = True
+        Result = Value
+    End If
     FoldOperator = Status
 End Function
 

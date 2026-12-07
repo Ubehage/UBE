@@ -36,17 +36,22 @@ The cause appears to be the Windows Clipboard being held by another program. On
 from the vbAdvance add-in that says so outright: `An error occured while accessing
 the Windows Clipboard. It is possible that another application has it locked.`
 
+On the VB6 virtual machine `UBE Build W11`, "Data View" shows a box titled
+"Data View" with `Automation error` / `Application-defined or object-defined error`
+at every start. It does not affect VB6 (the owner, 2026-12-06).
+
 A script that starts `VB6.EXE` would otherwise wait for the box and report a
-timeout. `bootstrap/tools/dismiss-vb6-message.ps1` closes these boxes: it watches
-for a dialog box of a `VB6` process that shows exactly one of those two texts and
-closes only that.
-`run-gates.ps1` and `build-from-vb6.ps1` start the watcher themselves. When
-running a single VB6 gate by hand, either start the watcher first or close the box
-yourself:
+timeout. `compiler/tests/support/dismiss-vb6-message.ps1` closes these boxes. It
+watches only the one VB6 process given by `-TargetId`, a VB6 the caller started,
+and closes only a dialog box of that process that shows exactly one of the texts
+above. It never touches another VB6, such as one a person is working in. It ends
+by itself when that VB6 or the process given by `-ParentId` ends.
+
+The gates start it themselves, through `Start-Vb6MessageWatcher` in
+`compiler/tests/support/gate-support.ps1`. To use it from your own script, start
+VB6 first and pass its process id:
 
 ```powershell
-Start-Process powershell -WindowStyle Hidden -ArgumentList "-NoProfile -File bootstrap/tools/dismiss-vb6-message.ps1 -ParentId $PID"
+$vb6 = Start-Process -FilePath 'C:\Program Files (x86)\Microsoft Visual Studio\VB98\VB6.EXE' -ArgumentList '/make', $project, '/out', $log -PassThru
+Start-Process powershell -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File compiler/tests/support/dismiss-vb6-message.ps1 -ParentId $PID -TargetId $($vb6.Id)"
 ```
-
-While the watcher runs it also closes that message in a VB6 window you opened
-yourself.

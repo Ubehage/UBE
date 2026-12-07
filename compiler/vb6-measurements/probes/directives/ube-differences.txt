@@ -1,0 +1,23 @@
+# Where UBE answers a case of this probe differently from VB6 (Target-Design 9.2): the case,
+# UBE's answer in the form of vb6-build.txt, and the section that makes the difference.
+# name | UBE's answer | reason
+win64 | built: T | Target-Design 4.1: the target constant Win64, as in VBA7, is 1 on 64-bit Windows; VB6 has no Win64
+condcomp-text | refused: project UBE1005 | lang-doc/project-files.md: ConditionalConstants is UBE's form of CondComp; both refuse the value
+condcomp-big | refused: project UBE1005 | the same
+condcomp-long | refused: project UBE1005 | the same
+condcomp-hex | refused: project UBE1005 | the same
+condcomp-true | refused: project UBE1005 | the same
+condcomp-fraction | refused: project UBE1005 | the same
+condcomp-name | refused: project UBE1005 | the same
+condcomp-over | refused: project UBE1005 | the same
+const-call | refused: Line 1 : Not built yet in a constant: a function or member in #If or #Const | not built yet: VB6 works some functions out in #Const (Len); compiler/tests/scanner-and-if/README.md
+const-call-used | refused: Line 1 : Not built yet in a constant: a function or member in #If or #Const | the same
+if-option-compare-text | refused: Line 5 : Not built yet in a constant: this operation | not built yet: text compared by Option Compare Text needs the locale's collation (compiler/tests/constant-folding/README.md)
+if-overflow | built: T | language-spec 3.10: 32767 + 1 is 32768, the next wider kind, not Overflow
+const-overflow-unused | built: x | language-spec 3.10: the same
+if-no-end | refused: Line 5 : You must terminate the # If block with an # EndIf | Target-Design 6.4: a block left open is reported at its opening line; VB6 reports it at the end of the file
+end-if-garbage | refused: Line 5 : You must terminate the # If block with an # EndIf | the same; #End If Foo is no directive, as in VB6
+if-no-then | refused: Line 5 : Syntax error | Target-Design 6.20: every error is reported; the # line that is no directive is a syntax error at its own line, before the #End If that VB6 alone reports
+if-empty | refused: Line 5 : Syntax error | the same
+if-unclosed-paren | refused: Line 5 : Syntax error | the same
+if-garbage-after-then | refused: Line 5 : Syntax error | the same

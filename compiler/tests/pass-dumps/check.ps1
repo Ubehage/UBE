@@ -713,4 +713,12 @@ Module 1:1
         TypeName 43:18 Long
 '@
 Test-Dump 'additions' @{ 'U.bas' = (Get-Utf8 ($additions.TrimEnd() -split "`r?`n")) } ($additionsExpected -split "`r?`n") -Dump 'syntax'
+
+# P2 (6.3): each directive line one Directive token, the left-out part one InactiveText
+# token, and the open string inside it not reported (exit code 0).
+Test-Dump 'directives' @{ 'D.bas' = (Get-Utf8 @('#Const A = 1', '#If A Then', 'x = 1', '#Else', 'y = "open', '#End If')) } @(
+    '== D.bas (UTF-8)',
+    '1:1 Directive #Const A = 1', '1:13 LineEnd \r\n', '2:1 Directive #If A Then', '2:11 LineEnd \r\n',
+    '3:1 Word x', '3:3 Symbol =', '3:5 Number 1', '3:6 LineEnd \r\n', '4:1 Directive #Else', '4:6 LineEnd \r\n',
+    '5:1 InactiveText y = "open\r\n', '6:1 Directive #End If', '6:8 LineEnd \r\n')
 Complete-Gate

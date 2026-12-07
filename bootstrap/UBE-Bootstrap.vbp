@@ -31,6 +31,7 @@ Module=SyntaxDump; ..\compiler\src\SyntaxDump.bas
 Module=WideArithmetic; ..\compiler\src\WideArithmetic.bas
 Module=ConstantFold; ..\compiler\src\ConstantFold.bas
 Module=ConstantText; ..\compiler\src\ConstantText.bas
+Module=Directives; ..\compiler\src\Directives.bas
 Startup="Sub Main"
 HelpFile=""
 Title="UBE-Bootstrap"

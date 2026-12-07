@@ -174,24 +174,39 @@ Refused in a project that builds a program:
 
 ## 6. Conditional compilation
 
-`#Const`, `#If`, `#ElseIf`, `#Else` and `#End If` are VB6's. These are the
-details of how the compiler does it:
+`#Const`, `#If`, `#ElseIf`, `#Else` and `#End If` (also written `#EndIf`) are
+VB6's. What VB6 does was measured (`../compiler/vb6-measurements/CONTROL-AND-SOURCE.md`,
+"Conditional compilation"); these are the details:
 
-- The lines are chosen before the source is read as statements. A line that is
-  not chosen is replaced by an empty line, so line numbers in messages stay
-  right.
-- In a part that is not chosen, only the `#` lines and `Asm` lines are read.
-  Anything else may stand there. An `Asm` block in such a part takes in every
-  line up to its `End Asm`, `#` lines included.
+- The lines are chosen before the source is read as statements. A part that is
+  not chosen stays in the file as left-out text, so line numbers in messages
+  stay right, and nothing in it is reported, except its `#` lines.
+- A `#` line is a directive only when it is written exactly in a directive's
+  form, a comment after it allowed. Any other `#` line is left out with its
+  part, or is an ordinary line (a syntax error) in a chosen part, as in VB6.
+- Every `#If`, `#ElseIf` and `#Const` is worked out, also in a part that is not
+  chosen, and a `#Const` takes effect there too, as in VB6.
+- An `Asm` block takes in every line up to its `End Asm`, `#` lines included.
 - A `#Const` name belongs to its file and is known from its line on. A second
-  `#Const` with the same name is refused. The name has at most 128 characters.
-- The condition of `#If` and `#ElseIf` is converted to a `Boolean` as VB6
-  converts: `#If 1 Then` and `#If "True" Then` choose their part. A value
-  that cannot be read as a `Boolean` is refused.
-- A condition may use numbers, texts, `True`, `False`, `#Const` names,
-  parentheses, `Not`, the minus sign, `*`, `/`, `\`, `Mod`, `+`, `-`, `&`, the
-  comparisons, `And`, `Or`, `Xor`, `Eqv` and `Imp`. It cannot call a
-  procedure.
+  `#Const` with the same name is refused ("Duplicate definition").
+- A condition is any expression of the language without a call, worked out by
+  the constant folder (`^`, `Like`, dates and text included), and converted to
+  a `Boolean` as VB6 converts: `#If 1 Then` and `#If "True" Then` choose their
+  part; `#If "abc" Then` is "Type mismatch". It follows the module's `Option
+  Compare`. Numbers, text and dates written in the line are constants; a
+  `#Const` name, a project constant and a name the compiler supplies are held as
+  in a `Variant`, and so is a name nobody defined, which is the `Integer` 0. So
+  `"5" = 5` is True, `UNDEFINED = "0"` is True and `UNDEFINED = ""` False, as in
+  VB6. A result that is too large for its kind widens (`language-spec.md`
+  section 3.10: `32767 + 1` is 32768, where VB6 says "Overflow").
+- A project's `ConditionalConstants` key names constants for every file of the
+  project (`project-files.md`), as VB6's Conditional Compilation Arguments; a
+  `#Const` of the same name hides one.
+- The compiler supplies, as `Integer`s: `Win16` 0 and `Win32` 1 (VB6's values),
+  and for the 64-bit x64 target `Win64` 1, `TargetX64` 1 and `TargetArm64` 0
+  (`../project-docs/Target-Design.md` section 4.1); and `IS_IN_IDE` below.
+- Not built yet: a call in `#Const` (VB6 works out `#Const X = Len("a")`), and
+  text compared under `Option Compare Text`; both are reported as not built yet.
 - The earlier compiler also accepted `AndAlso` and `OrElse` here, with
   short-circuit. They are not part of UBE.
 
