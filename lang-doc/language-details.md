@@ -205,6 +205,11 @@ VB6's. What VB6 does was measured (`../compiler/vb6-measurements/CONTROL-AND-SOU
 - The compiler supplies, as `Integer`s: `Win16` 0 and `Win32` 1 (VB6's values),
   and for the 64-bit x64 target `Win64` 1, `TargetX64` 1 and `TargetArm64` 0
   (`../project-docs/Target-Design.md` section 4.1); and `IS_IN_IDE` below.
+- Three of these were Claude's decisions, approved by the owner on 2026-12-07 ("I
+  approve the 3 decisions."): the `ConditionalConstants` key; `Win64` as 1; and
+  reporting a `#If` left open at its own line, and a `#` line that is no
+  directive at its own line (VB6 reports only the end of the file or the
+  `#End If` that follows).
 - Not built yet: a call in `#Const` (VB6 works out `#Const X = Len("a")`), and
   text compared under `Option Compare Text`; both are reported as not built yet.
 - The earlier compiler also accepted `AndAlso` and `OrElse` here, with
