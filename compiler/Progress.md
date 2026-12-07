@@ -81,15 +81,27 @@ Its record, evidence and fixes are in
    commands, counts):
    [`tests/pass-dumps/README.md`](tests/pass-dumps/README.md).
 
-   **Next: P4, Parse** (6.4): the syntax tree of each module, one work item
-   per file, with `/dump:syntax` and its cases in `tests/pass-dumps`, and
-   the parser's diagnostics in `tests/diagnostics`. The tree as 6.4 says:
-   one array of 20-byte nodes per file, children in one `Long` array,
-   built bottom-up, never rewritten; the parser never stops; expressions
-   with VB6's measured rules (E7, E8, E12); every VB6 statement form;
-   nesting checked against `HostLimits.MaxNesting` (5.8 rule 5). Then the
-   constant folder (6.10) and P2 (`#If`, `#Const`), which uses both.
-   `/dump:syntax` is new output: decide its format and record it.
+   **Done: P4, Parse, for the language of VB6** (4a and 4b; 6.4),
+   verified on the VB6 machine 2026-12-07: the syntax tree of each module,
+   one work item per file, following `../lang-doc/grammar/language.ebnf`;
+   every VB6 statement and declaration, expressions with E7, E8, E12, the
+   parser's faults `UBE1201`-`UBE1208` in VB6's words, the nesting limits;
+   `/dump:syntax`. Shared modules `SyntaxTree`, `ParseCore`,
+   `ParseExpressions`, `ParseStatements`, `ParseDeclarations`,
+   `SyntaxDump`. The seed parses its own shared source and the library
+   with zero diagnostics (about 200 ms for P0-P4). All ten gates passing.
+   Record (decisions, commands, counts):
+   [`tests/pass-dumps/README.md`](tests/pass-dumps/README.md).
+
+   **Next: 4c, the UBE additions to P4**: `Asm` blocks (the `AsmText`
+   token of P3) and `Asm` procedures, `Intrinsic` procedures, `Native
+   Type` with its options, fields, procedures, `Operator`, `Convert` and
+   `Literal`, `SyncLock`, `CallNew` (statement and expression, with the
+   program's own `CallNew` of 6.3), `As … Of`, `Exit Loop`, `Exit
+   Operator`, `Exit Convert` (grammar: the "UBE addition" rules; spec 3.2,
+   3.5, 3.7, 3.12). Cases in `tests/pass-dumps` and `tests/diagnostics`.
+   Then the constant folder (6.10) and P2 (`#If`, `#Const`), which uses
+   both.
 
 4. [ ] **The library's own `WholeArithmetic` and `Machine`**, in full UBE
    (5.6, 2.5), in `../std-lib/src/portable/`. They make
@@ -109,10 +121,10 @@ S1 (the VB6 comparison suite) runs alongside, under the same rules.
 
 ## Carried over from the bootstrap
 
-- **A valid build stops after P3 for now.** `CompilerCommand.Run` loads,
-  decodes and scans the build, writes `/dump:tokens` when asked (and ends
-  there with exit code 0 when that is the only dump), then refuses it with
-  "the compiler's passes are not built yet after scanning, so <project> was
+- **A valid build stops after P4 for now.** `CompilerCommand.Run` loads,
+  decodes, scans and parses the build, writes `/dump:tokens` and
+  `/dump:syntax` when asked (ending after the last one asked for), then refuses it with
+  "the compiler's passes are not built yet after parsing, so <project> was
   not compiled (<n> source files of the project and <m> of the library were
   read)" and exit code 2. Each new pass
   plugs in before that line. The gates `command-line`, `chain`,

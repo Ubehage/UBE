@@ -57,9 +57,11 @@ source, has begun. The compiler now reads a project file and all its source
 files, and reports any mistake in the project file with the exact line and
 column, without ever crashing on a damaged file. It reads the source text in
 UTF-8 or in an older Windows code page, the same way on every system, and
-splits it into words, numbers, strings and symbols just as VB6 does. Next it
-learns to understand the structure of the code, with the VB6 comparison
-tests alongside.
+splits it into words, numbers, strings and symbols just as VB6 does. It now
+also understands the structure of VB6 code: every statement, declaration and
+expression, with VB6's own error messages, and it reads the compiler's own
+source without a single complaint. Next it learns UBE's own additions to the
+language, with the VB6 comparison tests alongside.
 
 See the [language definition](lang-doc/language-spec.md) and the
 [roadmap](compiler/Roadmap.md) for details.

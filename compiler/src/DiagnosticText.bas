@@ -49,6 +49,20 @@ Public Function DiagnosticMessage(ByVal Code As Long, First As String, Second As
         DiagnosticMessage = "Identifier too long"
     Case CodeContinuationNotLast
         DiagnosticMessage = "Nothing but spaces may follow a line continuation _"
+    Case CodeSyntaxError
+        DiagnosticMessage = "Syntax error"
+    Case CodeExpected
+        DiagnosticMessage = "Expected: " & First
+    Case CodeClosingWithoutOpening, CodeOpeningWithoutClosing
+        ' The words are VB6's own, such as "Next without For" and "Block If
+        ' without End If", given by the parser.
+        DiagnosticMessage = First
+    Case CodeInvalidOutsideProcedure
+        DiagnosticMessage = "Invalid outside procedure"
+    Case CodeInvalidInsideProcedure
+        DiagnosticMessage = "Invalid inside procedure"
+    Case CodeNestingTooDeep
+        DiagnosticMessage = "Nesting too deep for the bootstrap compiler"
     Case Else
         DiagnosticMessage = "Diagnostic " & Code
     End Select

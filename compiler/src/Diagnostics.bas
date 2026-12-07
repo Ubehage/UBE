@@ -41,6 +41,13 @@ Public Enum DiagnosticCode
     CodeStringNotClosed = 1102
     CodeNameTooLong = 1103
     CodeContinuationNotLast = 1104
+    CodeSyntaxError = 1201
+    CodeExpected = 1202
+    CodeClosingWithoutOpening = 1204
+    CodeOpeningWithoutClosing = 1205
+    CodeInvalidOutsideProcedure = 1206
+    CodeInvalidInsideProcedure = 1207
+    CodeNestingTooDeep = 1208
 End Enum
 
 Public Type Diagnostic

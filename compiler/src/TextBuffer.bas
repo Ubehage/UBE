@@ -47,6 +47,12 @@ Public Sub AppendLine(Builder As TextBuilder, Piece As String)
     AppendText Builder, vbCrLf
 End Sub
 
+' Text with CR, LF, tab and \ written as \r, \n, \t and \\, so that a piece
+' of source shows on one line of a dump.
+Public Function EscapedText(Text As String) As String
+    EscapedText = Replace(Replace(Replace(Replace(Text, "\", "\\"), vbCr, "\r"), vbLf, "\n"), vbTab, "\t")
+End Function
+
 ' The text built so far.
 Public Function BuiltText(Builder As TextBuilder) As String
     BuiltText = Left$(Builder.Text, Builder.Length)

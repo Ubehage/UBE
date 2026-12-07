@@ -25,7 +25,7 @@ Public Sub WriteTokenDump()
             For Index = 0 To SourceScan.TokenCount(File) - 1
                 SourceScan.GetToken File, Index, Token
                 SourceLoad.FilePosition File, Token.Start, Line, Column
-                TextBuffer.AppendLine Builder, Line & ":" & Column & " " & KindName(Token) & " " & Escaped(Mid$(Text, Token.Start + 1, Token.Length))
+                TextBuffer.AppendLine Builder, Line & ":" & Column & " " & KindName(Token) & " " & TextBuffer.EscapedText(Mid$(Text, Token.Start + 1, Token.Length))
             Next
         End If
     Next
@@ -66,7 +66,3 @@ Private Function KindName(Token As SourceToken) As String
     End Select
 End Function
 
-' Text with CR, LF, tab and \ written as \r, \n, \t and \\.
-Private Function Escaped(Text As String) As String
-    Escaped = Replace(Replace(Replace(Replace(Text, "\", "\\"), vbCr, "\r"), vbLf, "\n"), vbTab, "\t")
-End Function

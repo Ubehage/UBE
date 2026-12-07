@@ -16,7 +16,7 @@ $root = New-FakeRoot -Parent $folder -SeedExe $seed
 $exe = Join-Path $root 'bootstrap\bin\UBE-Bootstrap.exe'
 $work = Join-Path $root 'work'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
-$notBuilt = "the compiler's passes are not built yet after scanning"
+$notBuilt = "the compiler's passes are not built yet after parsing"
 
 # Writes text as UTF-8 without a byte-order mark.
 function Write-Text([string]$Path, [string]$Text) {
@@ -99,11 +99,21 @@ Test-Faults 'UBE1013 one file listed twice under three spellings' 'p3' (Join-Lin
 Test-Faults 'UBE1014 a source file that does not exist' 'p4' (Join-Lines @($header, 'Name = "Hello"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Hello.bas"', 'Source = "Missing.bas"')) @('UBE1014(6,11)')
 Test-Faults 'UBE1016 a Library built without /dump' 'b1' (Join-Lines @($header, 'Name = "Lib"', 'Kind = "Library"', 'Source = "Hello.bas"')) @('UBE1016(3,9)')
 Test-Faults 'UBE1005 a CodePage that is no code page' 'cp1' (Join-Lines (@($header) + $hello + @('CodePage = "99999"', 'CodePage = "abc"'))) @('UBE1005(6,13)', 'UBE1003(7,1)')
-# P3: each scanner fault once, in one source file.
+# P3: each scanner fault once, in one source file, with /dump:tokens so that the build stops
+# after the scanner (the lines are no module, so the parser would refuse them).
 Write-Text (Join-Path $work 'Scan.bas') (Join-Lines @(('x = 1 ' + [char]0xA4 + ' 2'), 's = "abc', ('n' * 256), "y = 1 + _ ' c", 'z = 2'))
-Test-Faults 'UBE1101-UBE1104 an invalid character, an open string, a 256-character name, a comment after _' 'sc1' (Join-Lines @($header, 'Name = "Scan"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Scan.bas"')) @('UBE1101(1,7)', 'UBE1102(2,5)', 'UBE1103(3,1)', 'UBE1104(4,9)')
+Test-Faults 'UBE1101-UBE1104 an invalid character, an open string, a 256-character name, a comment after _' 'sc1' (Join-Lines @($header, 'Name = "Scan"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Scan.bas"')) @('UBE1101(1,7)', 'UBE1102(2,5)', 'UBE1103(3,1)', 'UBE1104(4,9)') -Arguments @('/dump:tokens')
+# P4: the parser's codes, in one source file, each at its position; a missing End If is
+# reported at its If. Then 300 nested brackets, past the seed's limit of 512 expression
+# levels (two per bracket): "nesting too deep" at the 257th bracket, never a crash.
+Write-Text (Join-Path $work 'Parse.bas') (Join-Lines @('Sub A()', '    Next', '    If x Then', '        y = 1 2', 'End Sub', 'x = 1', 'Sub B()', '    Type T',
+    '    For i = 1 5', '    Next', '    z = )', '    5 + 3', 'End Sub'))
+Test-Faults 'UBE1201-UBE1207 the parser''s faults' 'ps1' (Join-Lines @($header, 'Name = "Parse"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Parse.bas"')) @(
+    'UBE1204(2,5)', 'UBE1205(3,5)', 'UBE1202(4,15)', 'UBE1206(6,1)', 'UBE1207(8,5)', 'UBE1202(9,15)', 'UBE1202(11,9)', 'UBE1201(12,7)')
+Write-Text (Join-Path $work 'Deep.bas') (Join-Lines @('Sub D()', ('x = ' + ('(' * 300) + '1' + (')' * 300)), 'End Sub'))
+Test-Faults 'UBE1208 nesting past the seed''s limit' 'ps2' (Join-Lines @($header, 'Name = "Deep"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Deep.bas"')) @('UBE1208(2,261)')
 Write-Text (Join-Path $work 'Long.bas') (Join-Lines @(('n' * 255) + ' = 1'))
-Test-Loads 'a name of 255 characters' (Join-Path $work 'long1.UBE') 1 $libraryCount -Arguments @() -Text (Join-Lines @($header, 'Name = "Long"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Long.bas"'))
+Test-Loads 'a name of 255 characters' (Join-Path $work 'long1.UBE') 1 $libraryCount -Arguments @('/dump:tokens') -Text (Join-Lines @($header, 'Name = "Long"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Long.bas"'))
 Test-Faults '/maxerrors 1 with three errors' 'x1' (Join-Lines @($header, 'Name = "1"', 'Kind = "Dll"', 'Colour = "Blue"', 'Source = "Hello.bas"')) @('UBE1004(2,9)') -Arguments @('/maxerrors', '1')
 Test-Check ($script:LastRun.Error -match '2 more errors are not shown') '/maxerrors 1: the rest is counted' (Format-Run $script:LastRun)
 

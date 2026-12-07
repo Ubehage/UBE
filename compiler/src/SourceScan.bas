@@ -192,6 +192,12 @@ Public Sub GetToken(ByVal File As Long, ByVal Index As Long, Token As SourceToke
     Token = Lists(File).Items(Index)
 End Sub
 
+' A copy of a file's tokens, for the parser (P4).
+Public Sub CopyTokens(ByVal File As Long, Tokens() As SourceToken, Count As Long)
+    Tokens = Lists(File).Items
+    Count = Lists(File).Count
+End Sub
+
 ' Adds the faults the job found in every file to the diagnostics, in file order.
 Public Sub ReportScanProblems()
     Dim File As Long
@@ -390,6 +396,14 @@ Private Function ScanAmpersand(Text As String, ByVal Position As Long, ByVal Fil
             ScanAmpersand = FinishNumber(Text, Position, Index, Base, File)
             Exit Function
         End If
+    ElseIf IsDigitOf(Code, NumberOctal) Then
+        ' & followed by octal digits is octal too (&17).
+        Index = Position + 1
+        Do While IsDigitOf(CodeAt(Text, Index), NumberOctal)
+            Index = Index + 1
+        Loop
+        ScanAmpersand = FinishNumber(Text, Position, Index, NumberOctal, File)
+        Exit Function
     End If
     AddToken File, TokenAmpersand, 0, Position - 1, 1
     ScanAmpersand = Position + 1
@@ -561,7 +575,7 @@ Private Function ScanWord(Text As String, ByVal Position As Long, ByVal File As 
     Loop
     If Index - Position > LongestName Then AddProblem File, CodeNameTooLong, Position - 1, Index - Position
     Suffix = SuffixAt(Text, Index, Size, True)
-    If Suffix = SuffixNone Then Keyword = Keywords.KeywordOf(AsciiLower(Mid$(Text, Position, Index - Position)))
+    If Suffix = SuffixNone Then Keyword = Keywords.KeywordNumberOf(AsciiLower(Mid$(Text, Position, Index - Position)))
     WasAtStatement = AtStatement
     If Keyword = KeywordRem And AtStatement Then
         Finish = CommentEnd(Text, Position)

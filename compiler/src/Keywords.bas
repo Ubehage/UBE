@@ -163,6 +163,12 @@ Public Enum KeywordId
     KeywordWrite = 148
     KeywordXor = 149
     KeywordBits = 150
+    KeywordBegin = 151
+    KeywordVersion = 152
+    KeywordClass = 153
+    KeywordLocal = 154
+    KeywordOf = 155
+    KeywordAlign = 156
 End Enum
 
 ' The spellings in ASCII lower case, sorted for a binary search, with their
@@ -328,11 +334,17 @@ Public Sub PrepareKeywords()
     Add "WithEvents", KeywordWithEvents
     Add "Write", KeywordWrite
     Add "Xor", KeywordXor
+    Add "Begin", KeywordBegin
+    Add "Version", KeywordVersion
+    Add "Class", KeywordClass
+    Add "Local", KeywordLocal
+    Add "Of", KeywordOf
+    Add "Align", KeywordAlign
     SortSpellings
 End Sub
 
 ' The keyword number of a word given in ASCII lower case, or KeywordNone.
-Public Function KeywordOf(LowerWord As String) As Long
+Public Function KeywordNumberOf(LowerWord As String) As Long
     Dim Low As Long
     Dim High As Long
     Dim Middle As Long
@@ -343,7 +355,7 @@ Public Function KeywordOf(LowerWord As String) As Long
         Middle = (Low + High) \ 2
         Order = StrComp(Spellings(Middle), LowerWord, vbBinaryCompare)
         If Order = 0 Then
-            KeywordOf = Numbers(Middle)
+            KeywordNumberOf = Numbers(Middle)
             Exit Function
         ElseIf Order < 0 Then
             Low = Middle + 1
@@ -367,7 +379,7 @@ Private Sub Add(Spelling As String, ByVal Number As Long)
     Written(Number) = Spelling
 End Sub
 
-' Sorts the spellings (binary order) for KeywordOf, keeping each number with
+' Sorts the spellings (binary order) for KeywordNumberOf, keeping each number with
 ' its spelling. An insertion sort: the table is small and built once.
 Private Sub SortSpellings()
     Dim Index As Long

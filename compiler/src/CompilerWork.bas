@@ -14,6 +14,8 @@ Public Enum CompilerJob
     JobDecodeFiles = 2
     ' P3: one module's tokens (SourceLoad.ScanModule).
     JobScanFiles = 3
+    ' P4: one module's syntax tree (SourceLoad.ParseModule).
+    JobParseFiles = 4
 End Enum
 
 ' Runs work item Index (from 0) of a job.
@@ -25,5 +27,7 @@ Public Sub DoWork(ByVal Job As Long, ByVal Index As Long)
         SourceLoad.DecodeModule Index
     Case JobScanFiles
         SourceLoad.ScanModule Index
+    Case JobParseFiles
+        SourceLoad.ParseModule Index
     End Select
 End Sub

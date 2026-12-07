@@ -22,6 +22,19 @@ the seed with VB6).
   system's code page; LF line ends.
 - **declared**: a file read in the code page the project declares (`CodePage = "1253"`).
 
+`/dump:syntax` (P4, 6.4), the case **syntax**, three files: expressions (`2 ^ -1 ^ 2`, E7;
+`1 = 1 = 1`, E12; `a + Not b = c And d`), calls with and without brackets
+(`Foo (1), 2`), named, left-out and `ByVal` arguments, `Debug.Print a; b,`; a one-line
+`If` with `Else` and a block `If` with `ElseIf` and `Else`; `Select Case` with a value, a
+range and `Is >`; `For` loops closed by one `Next j, i`; `Do While`; `With` and `.p = !q`;
+a line number and `GoTo`; a class file's head; `Attribute`, `Option Explicit`, `Type`
+(a member named `If`, bounds, `String * 5`), `Enum`, `Declare` with `Alias`, `ByVal` and
+an `Optional` default, `Event`, `DefInt`, `Implements`, `Dim WithEvents` with bounds,
+`Public Const`; `On Error GoTo 0`, `On Error Resume Next`, `Resume Next`, `Open` with
+every clause, `Print #` with `Tab` and `Spc`, `Get` with a left-out record, `Line Input`,
+`Close`, `Name`, `ReDim Preserve` of a member of an index, `Erase`, `RaiseEvent`, `LSet`.
+The expected tree was checked line by line before it was written here.
+
 ## Decisions for P1 and P3 where the design is silent (2026-12-07)
 
 - P1 and P3 landed together, because `/dump:tokens` shows both and P1 alone has nothing a
@@ -48,9 +61,56 @@ the seed with VB6).
   inside, a name of 256 characters or more ("Identifier too long", VB6's words), anything
   but spaces after a line continuation (S3).
 
+## Decisions for P4 where the design is silent (2026-12-07)
+
+- P4 follows `lang-doc/grammar/language.ebnf`. It landed in two steps: the language of VB6
+  (4a and 4b of `compiler/Progress.md`) first, because the gates already load the library
+  and the compiler's own source; the UBE additions (4c) next.
+- The tree is 6.4's: nodes of 20 bytes, children in one `Long` array, made bottom-up; an
+  absent optional child is `NoNode` (-1). What each kind's children and flags are is
+  written at the kind in `SyntaxTree.bas`. Operators are `OperatorRules.OperatorId`
+  values, the one rule table (a unary plus is `OperatorAdd`).
+- Expressions by precedence climbing. A `(` after a space at the head of a call statement
+  starts its arguments (`Foo (1), 2`); otherwise `a(1)` is one `Index` node. Before
+  `ReDim`'s bounds an index stays in the target only when a member follows it.
+- A statement that is a word with a statement form only in VB6's forms (`Error`, `Name`,
+  `Line Input`, `Width #`, `Print #`, `Write #`, `Input #`) is otherwise an assignment or
+  a call, since VB6 lets programs use those words as names (S4). After a method named
+  `Print` comes a Print list.
+- Faults: only the first of a logical line is reported; a block left open is closed where
+  its procedure ends and reported at its opening line; a closing line that belongs to no
+  open block is reported and passed over; a line that closes a block is never "end of
+  statement expected" (that consumed `End Sub` before, found by this gate). Codes
+  `UBE1201`-`UBE1208` in VB6's words. A token the scanner found invalid is not reported
+  again.
+- Recursion is limited by `HostLimits.MaxNesting`: two expression levels per bracket, one
+  block level per block statement; past the limit, "Nesting too deep for the bootstrap
+  compiler" for the rest of the line. The dump walks the tree with a stack of its own.
+- A build stops after the last dump it asks for, as the usage text says: `/dump:tokens`
+  alone does not parse (found by this gate: token cases are not modules).
+- New keywords: `Begin`, `Version`, `Class` (the class head), `Local` (`On Local Error`),
+  `Of`, `Align` (4c). `&` followed by octal digits is an octal number, as the grammar says.
+
 ## Verification
 
-On the VB6 machine `UBE Build W11` (Windows 11 Pro 24H2, VB6 6.0 SP6), 2026-12-07: the
+**P4 (4a and 4b)**, on the VB6 machine `UBE Build W11`, 2026-12-07: the working tree on
+`05faae7` written to a tree object through a temporary index, `git archive` of it
+unpacked on the clean snapshot, then `powershell -File compiler\tests\run-gates.ps1
+-Output C:\Users\Ubehage\gates4`: all ten PASS, exit 0, 461 s. This gate **7 of 7**;
+diagnostics 44 of 44 (the parser's codes and the nesting limit); chain 58 of 58,
+command-line 93 of 93 (`/dump:syntax` alone ends with exit code 0), internal-errors 80 of
+80 (the phase `parse` added), project-lists-agree 42 of 42, seed-builds 113 of 113,
+whole-agrees 22 of 22, operator-rules 128 of 128, soft-float 42 of 42.
+
+The seed parses its own shared source (`compiler\Compiler.UBE`, 17 files, and the
+library's 2) with zero diagnostics and stops at the passes not built yet: 195 to 198 ms
+for P0-P4 after a first run of 699 ms (`UBE-Bootstrap.exe compiler\Compiler.UBE`, three
+runs). Found on the way and fixed: a `ReDim` of a member of an index
+(`ReDim Runs(0).Arguments(0 To 0)`, the compiler's own source), the `End Sub` cascade and
+the dump stop above, a duplicate of `OperatorRules`' operator names, and the keyword `Of`
+clashing with a function's name.
+
+**P1 and P3**, on the VB6 machine `UBE Build W11` (Windows 11 Pro 24H2, VB6 6.0 SP6), 2026-12-07: the
 working tree on `85163a0` written to a tree object through a temporary index, `git
 archive` of it unpacked on the clean snapshot, then
 `powershell -File compiler\tests\run-gates.ps1 -Output C:\Users\Ubehage\gates3` (every

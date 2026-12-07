@@ -217,6 +217,30 @@ Public Sub DecodeModule(ByVal Index As Long)
     Files(Slot).ByteCount = 0
 End Sub
 
+' P4, Parse (Target-Design 6.2, 6.4): every module's syntax tree, one work
+' item per module. Returns False with Message when the build was cancelled;
+' faults the parser found are diagnostics.
+Public Function ParseModules(Message As String) As Boolean
+    HostWork.Heartbeat PhaseParse, 0
+    ParseDeclarations.PrepareParse FileTotal
+    If Not HostWork.RunWork(JobParseFiles, FileTotal - FirstModule) Then
+        Message = "the build was cancelled"
+        Exit Function
+    End If
+    ParseDeclarations.ReportParseProblems
+    If Not HostWork.PhaseSucceeded(PhaseParse) Then
+        Message = "the parse phase did not succeed"
+        Exit Function
+    End If
+    ParseModules = True
+End Function
+
+' P4 for one module: work item Index of the job JobParseFiles.
+Public Sub ParseModule(ByVal Index As Long)
+    HostWork.Heartbeat PhaseParse, Index + 1
+    ParseDeclarations.ParseFile FirstModule + Index
+End Sub
+
 ' P3 for one module: work item Index of the job JobScanFiles.
 Public Sub ScanModule(ByVal Index As Long)
     Dim Slot As Long

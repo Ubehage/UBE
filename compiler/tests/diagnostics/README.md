@@ -25,9 +25,16 @@ It starts with P0, loading the project (6.2). Each later pass adds its codes her
   `std-lib\` and the path written). Several faults in one file come in order of position;
   `/maxerrors 1` shows one and counts the rest. A `CodePage` that is no code page
   (`UBE1005`).
-- **P3, the scanner** (`UBE1101`-`UBE1104`), in one source file: an invalid character,
-  a string the line ends inside, a name of 256 characters (S6), a comment after a line
-  continuation (S3); and a name of 255 characters, which is accepted.
+- **P3, the scanner** (`UBE1101`-`UBE1104`), in one source file run with `/dump:tokens`
+  (the build stops after the scanner): an invalid character, a string the line ends
+  inside, a name of 256 characters (S6), a comment after a line continuation (S3); and a
+  name of 255 characters, which is accepted.
+- **P4, the parser** (`UBE1201`-`UBE1208`), in one source file: `Next` without `For`, a
+  block `If` without `End If` (reported at the `If`, closed at `End Sub`), text after a
+  statement, a statement outside a procedure, `Type` inside one, `For` without `To`, an
+  expression missing, a line that starts with an operator; each at its line and column,
+  and nothing more. And 300 nested brackets: "Nesting too deep for the bootstrap
+  compiler" at the 257th, never a crash.
 - **Valid projects** load and scan with no diagnostic and stop with exit code 2 at "the
   compiler's passes are not built yet after scanning", naming the count of source files
   read from the project and from the library: the fake root's `Hello.UBE`; a project with

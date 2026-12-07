@@ -37,6 +37,7 @@ Public Enum CompilerPhase
     PhaseDecode = 5
     PhaseScan = 6
     PhaseDump = 7
+    PhaseParse = 8
 End Enum
 
 ' The optimisation level of /opt; OptimiseAsProject when /opt is not given.
@@ -162,27 +163,63 @@ Public Function Run(Arguments() As String) As Long
         Run = Refuse(Message)
         Exit Function
     End If
+    ' A build stops after the last dump it asks for (5.11).
     If Options.DumpTokens Then
-        HostWork.Heartbeat PhaseDump, 0
-        TokenDump.WriteTokenDump
-        If Not HostWork.PhaseSucceeded(PhaseDump) Then
+        If Not WriteDump(PhaseScan) Then
             Run = ExitInternalError
+            Exit Function
+        End If
+        If Not (Options.DumpSyntax Or Options.DumpBound Or Options.DumpLowered) Then
+            Run = FinishedBuild(Options)
+            Exit Function
+        End If
+    End If
+    ' P4: the syntax trees.
+    If Not SourceLoad.ParseModules(Message) Then
+        Run = Refuse(Message)
+        Exit Function
+    End If
+    If Options.DumpSyntax Then
+        If Not WriteDump(PhaseParse) Then
+            Run = ExitInternalError
+            Exit Function
+        End If
+        If Not (Options.DumpBound Or Options.DumpLowered) Then
+            Run = FinishedBuild(Options)
             Exit Function
         End If
     End If
     If Diagnostics.ErrorCount() > 0 Then
-        Diagnostics.WriteDiagnostics Options.MaxErrors
-        Run = ExitProgramErrors
+        Run = FinishedBuild(Options)
         Exit Function
     End If
-    ' A build that asks only for the tokens ends after them.
-    If Options.DumpTokens And Not (Options.DumpSyntax Or Options.DumpBound Or Options.DumpLowered) Then
-        Run = ExitBuilt
-        Exit Function
-    End If
-    ' The passes after P3 start here.
-    Run = Refuse("the compiler's passes are not built yet after scanning, so " & Options.ProjectPath & " was not compiled (" & _
+    ' The passes after P4 start here.
+    Run = Refuse("the compiler's passes are not built yet after parsing, so " & Options.ProjectPath & " was not compiled (" & _
         SourceLoad.ModuleCount(False) & " source files of the project and " & SourceLoad.ModuleCount(True) & " of the library were read).")
+End Function
+
+' Writes the dump of the pass After (PhaseScan: the tokens; PhaseParse: the
+' syntax trees). Returns False when the dump phase did not succeed.
+Private Function WriteDump(ByVal After As Long) As Boolean
+    HostWork.Heartbeat PhaseDump, 0
+    Select Case After
+    Case PhaseScan
+        TokenDump.WriteTokenDump
+    Case PhaseParse
+        SyntaxDump.WriteSyntaxDump
+    End Select
+    WriteDump = HostWork.PhaseSucceeded(PhaseDump)
+End Function
+
+' Ends a build that stops here: writes its diagnostics and returns exit code 1
+' when there are errors, 0 when there are none.
+Private Function FinishedBuild(Options As CommandOptions) As Long
+    If Diagnostics.ErrorCount() > 0 Then
+        Diagnostics.WriteDiagnostics Options.MaxErrors
+        FinishedBuild = ExitProgramErrors
+    Else
+        FinishedBuild = ExitBuilt
+    End If
 End Function
 
 ' Writes an error message and returns the exit code of a build that could
@@ -232,6 +269,8 @@ Public Function PhaseName(ByVal Phase As Long) As String
         PhaseName = "scan"
     Case PhaseDump
         PhaseName = "dump"
+    Case PhaseParse
+        PhaseName = "parse"
     End Select
 End Function
 
