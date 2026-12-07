@@ -1,0 +1,8 @@
+UBE-Project 1
+' The probe conversions/cstr-of-floats of the VB6 comparison suite (Target-Design 9.2): the same
+' sources as Probe.vbp.
+Name = "Probe"
+Kind = "Exe"
+Startup = "Main"
+Source = "..\..\ProbeOutput.bas"
+Source = "Main.bas"

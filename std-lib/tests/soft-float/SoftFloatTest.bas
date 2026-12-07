@@ -195,7 +195,13 @@ Private Function RunCase(Line As String) As String
         Value.Low = HexWhole(Parts(2))
         Value.Places = CLng(Parts(3))
         Value.Negative = (Parts(4) = "1")
-        If Parts(0) = "dec2d" Then RunCase = Hex16(DecimalToDouble(Value)) Else RunCase = Hex8(DecimalToSingle(Value))
+        If Parts(0) = "dec2d" Then
+            Status = DecimalToDouble(Value, R)
+            If Status = 0 Then RunCase = "0 " & Hex16(R) Else RunCase = CStr(Status)
+        Else
+            Status = DecimalToSingle(Value, R)
+            If Status = 0 Then RunCase = "0 " & Hex8(R) Else RunCase = CStr(Status)
+        End If
     Case "d2dec", "s2dec"
         A = HexWhole(Parts(1))
         If Parts(0) = "d2dec" Then Status = DoubleToDecimal(A, Value) Else Status = SingleToDecimal(A, Value)

@@ -1826,8 +1826,9 @@ flush-to-zero, no denormals-are-zero):
   - the final scaling rounds once, correctly, into the normal or subnormal
     range, or gives VB6's error 6 on overflow.
   - three ranges are decided before the double-double steps, because the
-    steps would leave the range where each basic operation is exact (found
-    by the floating-point gate, 2026-12-07; record
+    steps would leave the range where each basic operation is exact (the
+    2^-500 and 2^64 rules were found by the floating-point gate, the 2^31
+    rule by a prototype before it, 2026-12-07; record
     `std-lib\tests\soft-float\README.md`): a whole exponent of 2^31 or more
     in size goes the way of a fractional one (repeated squaring doubles the
     relative error with each squaring, about 2^-104 times 2^31 at most); an
@@ -1876,8 +1877,10 @@ operations is SSE2 itself: 64-bit PowerShell's `[double]` and `[single]`
 arithmetic runs on SSE2, so the floating-point gate needs no UBE program and
 runs from S2. 32-bit PowerShell runs .NET on the x87, so the gate checks
 `[Environment]::Is64BitProcess` and refuses to run otherwise. Its budget: 1,000,000 random pairs per operation in at most 10 minutes
-through the VB6 host's `Whole` (78-609 ns per `Whole` operation, RB-Whole;
-section 12 measures the real cost first).
+through the VB6 host's `Whole` (78-609 ns per `Whole` operation, RB-Whole).
+Measured 2026-12-07 on the VB6 machine: 150-790 ns per `Whole` operation, 14
+to 19 microseconds per case of `+ - * /`, so the budget holds; the whole gate
+took 325 s (record `std-lib\tests\soft-float\README.md`).
 
 ### 6.10 Constant folding and build-time errors
 
@@ -1907,7 +1910,10 @@ records (a kind and a `Whole`, the IEEE bits in a `Whole`, or a `String`).
   or an untyped `Const`. A logical operator on a value beyond 128 bits
   always fails,
   while `\` and `Mod` on a `Single` or `Double` beyond 128 bits are worked
-  out on the floating-point value with `SoftFloat` (6.9). The seed's
+  out on the floating-point value with `SoftFloat` (6.9): a `Double` with
+  `DoubleWholeDivide` and `DoubleWholeModulo`, a `Single` (from 2^127 in
+  size, where `SingleToWholePair` gives error 6) first widened with
+  `SingleToDouble`, which is exact. The seed's
   `Whole` holds a `Decimal` of 96 bits, the UBE build's a `LongLong`, so
   neither holds 128 bits: a 128-bit value is a record of two `Whole`s, the
   high half signed and the low half as 64 raw bits, with add, subtract,
@@ -3553,7 +3559,10 @@ small differences; `oleaut32` is part of Windows and `Dependencies.md` allows
 it. UBE's 16-byte `Variant` is converted to the 24-byte Windows `VARIANT` at
 the call where one is needed. A port re-implements these, checked by the same
 probes. Whole-number `CStr` is UBE code (exact and locale-free in VB6 as
-well), which keeps the common case fast (10.1).
+well), which keeps the common case fast (10.1). `CStr` of a `Double` or
+`Single` calls `VarBstrFromR8` (`VarBstrFromR4`) except for a zero, which it
+writes as `0` itself: the 64-bit `oleaut32` writes a negative zero as `-0`,
+VB6 as `0` (spec 4). `SoftFloat`'s text follows the same rule (6.9).
 
 **Binding.** A `Declare` is bound when first called, as in VB6 (RF2):
 `LoadLibraryW` and `GetProcAddress`, cached per call site. A missing DLL is
@@ -4095,7 +4104,6 @@ the conflicts are recorded:
 | How VB6 compares names with letters outside ASCII | pairs of names differing only in case, several scripts | S1 |
 | Does VB6 convert `Const` text with the building machine's regional settings? (E10) | the same project built under two locales | S1 |
 | The seed's stack use per nesting level of each walk (parser, binder, folder, lowering, emission), to set `HostLimits` | the seed on generated deep sources, until error 28 | S2 |
-| `SoftFloat`'s speed through the VB6 `Whole` (1,000,000 pairs per operation within 10 minutes) | timing in the floating-point gate | S2 |
 | Windows accepts a 1 TiB main-thread and 64 GiB worker reservation; their cost at start-up and `CreateThread`; explicit commits below the guard page | probes with `/stack` and `CreateThread` | S3 |
 | An `Asm Sub` (`naked`, Intel inline assembly) assembles and links as `__chkstk` and `memcpy`; the probe of 4.2 against LLVM's large-frame probes | probe | S3 |
 | Where `Resume Next` continues after an error in an `If` condition handled by `On Error GoTo` | probe | S3 |
@@ -4119,6 +4127,7 @@ the conflicts are recorded:
 | `Mid$ =` on a `Variant` that holds no string; `LSet` and `RSet` on a `String * n` and a `Variant` | probe | S4 |
 | Forms after `Unload` (spec 5, 7.8): module-level data kept; which uses reload the form (a control, `Show`, a method, a public variable, `Me`); whether `Form_Initialize` runs again; when `Form_Terminate` runs with and without `Set Form1 = Nothing`; `Unload Me` while its own procedure runs; a form shown from a local `As New` variable after the procedure returns | probe with a form project | S10 |
 | How far VB6's `^`, `Exp`, `Log`, `Sin`, `Cos`, `Tan`, `Atn` results are from the exact values (recorded for information; spec 4 decides UBE's own algorithms, and the 9.2 rule compares UBE with the exact value) | probe on 100,000 arguments per function | S1 |
+| How far VB6's own 32-bit `Decimal` conversions (`CDbl`, `CSng` of a `Decimal`; `CDec` of a `Double` and a `Single`) are from `SoftFloat`'s exact rules (recorded for information; spec 4 decides the exact rules) | probe on 200,000 random values each way, compared with the exact value | S1 |
 
 ---
 

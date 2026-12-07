@@ -846,6 +846,24 @@ your other recommendations." (Reasons and details:
   accurate to within one unit in the last place and identical between a
   `Const` and the same expression at run time; VB6's x87 results can differ.
   (6.9)
+- `CStr` of a `Double` or a `Single` (and every conversion of one to text by
+  the same rule) writes the exact value rounded half up to 15 (7) significant
+  digits, as the 64-bit `oleaut32` does. VB6's 32-bit `CStr` does not round
+  the exact value and differs in the last digit for some values (162 of
+  44,385 measured finite Doubles; no Single). A negative
+  zero, which a VB6 program can make (`d = -d` with `d = 0`), is written `0`
+  as in VB6 (the owner, 2026-12-07: "I approve the -0 thing."). An infinity or a NaN is written as the 64-bit `oleaut32` writes
+  it (`inf`, `nan`), not as VB6 (`1.#INF`, `1.#QNAN`). Claude decided this;
+  the owner, 2026-12-07: "I approve that." Built for constants (`SoftFloat`); the run-time `CStr` is not
+  built yet. (6.9, 8.4)
+- `Decimal` to and from `Double` and `Single` follow exact rules: a `Decimal`
+  becomes the nearest `Double` (`Single`); a `Double` (`Single`) becomes its
+  exact value rounded to 15 (7) significant digits and then to at most 28
+  decimal places, ties to even each time. The 64-bit `oleaut32` is not exact
+  here. VB6's own 32-bit results are measured by an S1 probe, which records
+  how far they differ. Claude decided this; the owner, 2026-12-07: "I
+  approve that." Built for constants
+  (`SoftFloat`); the run-time conversions are not built yet. (6.9)
 - No effect on a program's results, listed for completeness: `s = s & x` and
   `ReDim Preserve` may keep the same `StrPtr` or `VarPtr` where VB6 makes a new
   block; a `Variant` that becomes `Empty` or `Null` has its unused bytes

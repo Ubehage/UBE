@@ -62,7 +62,7 @@ $doubleEdges = @('0000000000000000', '8000000000000000', '3FF0000000000000', 'BF
     '47EFFFFFE0000000', '47EFFFFFF0000000', '47EFFFFFEFFFFFFF', '36A0000000000000', '3690000000000000', '4024000000000000')
 $singleEdges = @('00000000', '80000000', '3F800000', 'BF800000', '3F000000', '3FC00000', '40200000', 'C0200000', '00000001',
     '007FFFFF', '00800000', '7F7FFFFF', 'FF7FFFFF', '7F800000', 'FF800000', 'FFC00000', '7FC00001', '7F800001', '4B800000',
-    '4B7FFFFF', '5F000000', 'DF000000', '5F800000', '7F000000', '3EAAAAAB', '41200000')
+    '4B7FFFFF', '5F000000', 'DF000000', '5F800000', '7F000000', '3EAAAAAB', '41200000', 'FF000000', 'FF000001', '7EFFFFFF')
 
 # VB6's status of a Double result, and the Single result or its widening to Double.
 foreach ($a in $doubleEdges) {
@@ -83,7 +83,6 @@ foreach ($a in $doubleEdges) {
         [SoftFloatOracle]::Add("dpow $a $b", [SoftFloatOracle]::PowerTwin([Convert]::ToUInt64($a, 16), [Convert]::ToUInt64($b, 16)))
     }
     $x = ConvertTo-Double $a
-    $bits = [Convert]::ToUInt64($a, 16)
     $bits = [Convert]::ToUInt64($a, 16)
     [SoftFloatOracle]::Add("dneg $a", [SoftFloatOracle]::Negate($bits))
     $narrow = [single]$x
@@ -117,7 +116,6 @@ foreach ($a in $singleEdges) {
     }
     $x = ConvertTo-Single $a
     $bits = [Convert]::ToUInt32($a, 16)
-    $bits = [Convert]::ToUInt32($a, 16)
     [SoftFloatOracle]::Add("sneg $a", [SoftFloatOracle]::NegateSingle($bits))
     [SoftFloatOracle]::Add("s2d $a", (Get-DoubleBits ([double]$x)))
     [SoftFloatOracle]::Add("s2w $a", [SoftFloatOracle]::ToWholeExpected($bits, $true, $false))
@@ -146,7 +144,10 @@ foreach ($pair in $pairEdges) {
 }
 # Decimal edges: zero, the largest, the smallest step, halfway cases.
 $decimalEdges = @(('0000000000000000', '0000000000000000', 0), ('00000000FFFFFFFF', 'FFFFFFFFFFFFFFFF', 0), ('00000000FFFFFFFF', 'FFFFFFFFFFFFFFFF', 28),
-    ('0000000000000000', '0000000000000001', 28), ('0000000000000000', '0020000000000001', 0), ('0000000000000000', '0000000000000005', 1))
+    ('0000000000000000', '0000000000000001', 28), ('0000000000000000', '0020000000000001', 0), ('0000000000000000', '0000000000000005', 1),
+    # Records that are no Decimal: error 5.
+    ('0000000000000000', '0000000000000001', 29), ('0000000000000000', '0000000000000001', -1), ('0000000000000000', '0000000000000001', 1000000000),
+    ('0000000000000000', '0000000000000001', -2147483648), ('0000000100000000', '0000000000000000', 0), ('8000000000000000', '0000000000000001', 5))
 foreach ($edge in $decimalEdges) {
     $n = [bigint]::Parse('0' + $edge[0] + $edge[1], [Globalization.NumberStyles]::AllowHexSpecifier)
     foreach ($negative in $false, $true) {
@@ -180,10 +181,44 @@ foreach ($pair in @((0, 0), (0, -1), (0, 3), (-8, (1 / 3)), (2, 1024), (2, -1074
     $a = [SoftFloatOracle]::Bits([double]$pair[0]); $b = [SoftFloatOracle]::Bits([double]$pair[1])
     [SoftFloatOracle]::Add("dpow $([SoftFloatOracle]::Hex16($a)) $([SoftFloatOracle]::Hex16($b))", [SoftFloatOracle]::PowerTwin($a, $b))
 }
+# ^ at the edges of its three range rules (Target-Design 6.9), both signs of y: |y| at 2^31 - 1,
+# 2^31 and 2^31 + 1; just below and at 2^64; just above, at and just below 2^-500.
+# Bases: 1 and its neighbours, about 1 + 1E-6 and 1 - 2E-6, 2, 0.5, -1 and its neighbour, the
+# smallest and the largest Double.
+$powerBases = @('3FF0000000000000', '3FF0000000000001', '3FEFFFFFFFFFFFFF', '3FF000010C6F7A0B', '3FEFFFFDE7210BE9', '4000000000000000', '3FE0000000000000',
+    'BFF0000000000000', 'BFF0000000000001', '0000000000000001', '7FEFFFFFFFFFFFFF')
+$powerExponents = @('41DFFFFFFFC00000', '41E0000000000000', '41E0000000100000', '43EFFFFFFFFFFFFF', '43F0000000000000', '20B0000000000001', '20B0000000000000', '20AFFFFFFFFFFFFF')
+foreach ($a in $powerBases) {
+    foreach ($e in $powerExponents) {
+        # y and -y: the sign bit set in the first hex digit.
+        $minus = '{0:X}' -f ([Convert]::ToInt32($e.Substring(0, 1), 16) -bor 8)
+        foreach ($b in $e, ($minus + $e.Substring(1))) {
+            [SoftFloatOracle]::Add("dpow $a $b", [SoftFloatOracle]::PowerTwin([Convert]::ToUInt64($a, 16), [Convert]::ToUInt64($b, 16)))
+        }
+    }
+}
+# CStr's layout at its switches: 15 (7) whole digits and decimal places, powers of ten and
+# their neighbours.
+$layoutValues = @(999999999999999.5, 999999999999999.0, 1E15, 1E15 + 2, 1E14, 99999999999999.95, 1E-15, 0.000000000000001, 1.5E-15, 1E-14, 1.23456789012345E-5, 1E-5, 0.1, 1, 10, 1E16, 1E21, 1E22, 1E-16)
+foreach ($value in $layoutValues) {
+    $bits = [SoftFloatOracle]::Bits([double]$value)
+    foreach ($b in $bits, ($bits + [uint64]1), ($bits - [uint64]1)) {
+        [SoftFloatOracle]::Add("d2t $([SoftFloatOracle]::Hex16($b)) 15 .", [SoftFloatOracle]::OleText($b, $false))
+    }
+}
+foreach ($value in 9999999.5, 9999999.0, 1E7, 1E6, 1E-7, 0.0000001, 1E-6, 1E8, 0.1) {
+    $bits = [SoftFloatOracle]::Bits([single]$value)
+    foreach ($b in $bits, ($bits + [uint32]1), ($bits - [uint32]1)) {
+        [SoftFloatOracle]::Add("s2t $([SoftFloatOracle]::Hex8($b)) 7 .", [SoftFloatOracle]::OleText($b, $true))
+    }
+}
 # Text edges: forms, limits, the halfway point below the smallest subnormal, malformed text.
 foreach ($t in '0', '-0', '.5', '5.', '1D3', '1d-3', '+2', '1E309', '1E-400', '1.7976931348623157E308', '1.7976931348623158E308', '1.797693134862315807E308',
     '2.4703282292062327E-324', '2.4703282292062328E-324', '4.9406564584124654E-324', '123456789012345678901234567890', '0.000000000000000000000000000001',
-    '9007199254740993', '9007199254740993.0000000000000000001', '3.4028235E38', '3.40282356779733E38', '3.4028236E38', '1E-46', '7E-46', '<empty>', 'abc', '1E', '1.2.3', '--1', '<space>1', '1<space>', '1E+', '.', 'E5') {
+    '9007199254740993', '9007199254740993.0000000000000000001', '3.4028235E38', '3.40282356779733E38', '3.4028236E38', '1E-46', '7E-46', '<empty>', 'abc', '1E', '1.2.3', '--1', '<space>1', '1<space>', '1E+', '.', 'E5',
+    # Exponents whose size passes a Long's third, a Long, and 13 digits; leading zeros.
+    '1E715827883', '1E-715827883', '1E999999999', '-1E999999999', '1E-999999999', '1E-2147483648', '1E2147483648', '1E1000000000', '1E-1000000000',
+    '1E99999999999999999999', '0.5E-99999999999999999999', '1E0000000000000000300', '1E-0000000000000000300', ('9' * 900) + 'E-1199', '0.' + ('0' * 900) + '1E1200') {
     $plain = if ($t -eq '<empty>') { '' } else { $t.Replace('<space>', ' ') }
     [SoftFloatOracle]::Add("t2d $t", [SoftFloatOracle]::TextExpected($plain, $false))
     [SoftFloatOracle]::Add("t2s $t", [SoftFloatOracle]::TextExpected($plain, $true))
@@ -227,8 +262,22 @@ if (Test-Path -LiteralPath $timing) {
 $notes = ''
 $resultCount = 0
 $groups = [SoftFloatOracle]::Compare($folder, $false, [ref]$notes, [ref]$resultCount)
-Test-Check ($resultCount -eq [SoftFloatOracle]::Count) "one result per case ($resultCount of $([SoftFloatOracle]::Count))"
+Test-Check ($resultCount -eq [SoftFloatOracle]::Count -and [SoftFloatOracle]::ExtraResults -eq 0) "one result per case ($resultCount of $([SoftFloatOracle]::Count), $([SoftFloatOracle]::ExtraResults) lines beyond the last case)"
 foreach ($line in ($notes -split "`r?`n")) { if ($line) { Write-Output $line } }
+# Every operation is present with at least its random count (the edge-only negations with 20).
+$minimum = [ordered]@{}
+foreach ($operation in 'dadd', 'dsub', 'dmul', 'ddiv', 'dcmp', 'sadd', 'ssub', 'smul', 'sdiv', 'scmp') { $minimum[$operation] = $Random }
+foreach ($operation in 'd2s', 'd2w', 'd2p', 's2d', 's2w', 's2p', 'w2d', 'w2s', 'c2d', 'p2d', 'p2s', 'd2c', 'd2date') { $minimum[$operation] = $Conversions }
+foreach ($operation in 'd2dec', 's2dec', 'dec2d', 'dec2s') { $minimum[$operation] = $Decimal }
+foreach ($operation in 'd2t', 's2t', 't2d', 't2s') { $minimum[$operation] = $Text }
+foreach ($operation in 'dwdiv', 'dwmod') { $minimum[$operation] = $WholeDivision }
+$minimum['dpow'] = $Power
+$minimum['dneg'] = 20
+$minimum['sneg'] = 20
+$present = @{}
+foreach ($group in $groups) { $present[$group.Operation] = $group.Cases }
+$short = @(foreach ($operation in $minimum.Keys) { if (-not $present.ContainsKey($operation) -or $present[$operation] -lt $minimum[$operation]) { "$operation`: $([int]$present[$operation]) cases, at least $($minimum[$operation]) expected" } })
+Test-Check ($short.Count -eq 0) "all $($minimum.Count) operations are present, each with at least its count of cases" ($short -join "`n")
 foreach ($group in $groups) {
     if ($group.Operation -eq 'measure') { continue }
     Test-Check ($group.FailureCount -eq 0) "$($group.Operation) agrees on all $($group.Cases) cases" ((@("$($group.FailureCount) disagree") + $group.Failures) -join "`n")

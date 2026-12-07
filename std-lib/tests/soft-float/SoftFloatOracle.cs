@@ -214,7 +214,7 @@ public static class SoftFloatOracle {
     public static string TextOf(ulong bits, bool single, int digits, string sign) {
         bool negative = single ? (bits >> 31) != 0 : (bits >> 63) != 0;
         string minus = negative ? "-" : "";
-        if (single ? (bits & 0x7FFFFFFF) == 0 : (bits & 0x7FFFFFFFFFFFFFFFUL) == 0) return minus + "0";
+        if (single ? (bits & 0x7FFFFFFF) == 0 : (bits & 0x7FFFFFFFFFFFFFFFUL) == 0) return "0";
         long point; string d = ExactDigits(bits, single, out point); long unrounded = point;
         d = RoundDigits(d, digits, false, ref point).TrimEnd('0'); if (d.Length == 0) d = "0";
         if (unrounded < digits && d.Length - point - 1 <= digits) {
@@ -231,8 +231,10 @@ public static class SoftFloatOracle {
     [DllImport("oleaut32.dll")] static extern int VarCyFromR8(double d, out long cy);
     [DllImport("oleaut32.dll")] static extern int VarR8FromCy(long cy, out double d);
     [DllImport("oleaut32.dll")] static extern int VarDateFromR8(double d, out double date);
-    // CStr through the 64-bit oleaut32, with the invariant locale (decimal sign ".").
+    // CStr through the 64-bit oleaut32, with the invariant locale (decimal sign "."), and a
+    // negative zero written "0" as VB6 writes it (oleaut32 writes "-0"; Target-Design 8.4).
     public static string OleText(ulong bits, bool single) {
+        if (single ? (bits & 0x7FFFFFFF) == 0 : (bits & 0x7FFFFFFFFFFFFFFFUL) == 0) return "0";
         string s; int hr = single ? VarBstrFromR4(Single((uint)bits), 0x7F, 0, out s) : VarBstrFromR8(Double(bits), 0x7F, 0, out s);
         return hr == 0 ? s : "hr " + hr.ToString("X");
     }
@@ -258,10 +260,13 @@ public static class SoftFloatOracle {
     }
     public static string OleCurrencyToDouble(long cy) { double d; VarR8FromCy(cy, out d); return D(d); }
     public static string OleDate(ulong bits) { if (double.IsNaN(Double(bits))) return "6"; double d; int hr = VarDateFromR8(Double(bits), out d); return hr == 0 ? "0 " + Hex16(bits) : "6"; }
-    // Decimal (96-bit whole number, scale, sign) rounded once to a Double or a Single.
-    public static string DecimalToFloatExpected(BigInteger n, int scale, bool negative, bool single) {
-        ulong bits = RoundRatio(n, BigInteger.Pow(10, scale), single, negative);
-        return single ? Hex8((uint)bits) : Hex16(bits);
+    // Decimal (96-bit whole number, scale, sign) rounded once to a Double or a Single; error 5
+    // for a record that is no Decimal (scale outside 0 to 28, a number of more than 96 bits),
+    // as oleaut32's E_INVALIDARG.
+    public static string DecimalToFloatExpected(BigInteger n, long scale, bool negative, bool single) {
+        if (scale < 0 || scale > 28 || n >= (One << 96)) return "5";
+        ulong bits = RoundRatio(n, BigInteger.Pow(10, (int)scale), single, negative);
+        return "0 " + (single ? Hex8((uint)bits) : Hex16(bits));
     }
     // A Double (Single) as a Decimal: 15 (7) significant digits, then at most 28 decimal
     // places, ties to even each time, the smallest scale; error 6 beyond 96 bits.
@@ -691,7 +696,7 @@ public static class SoftFloatOracle {
     public static void AddPower(int count) {
         for (int i = 0; i < count; i++) {
             double x, y;
-            switch (i % 8) {
+            switch (i % 9) {
                 case 0: x = Math.Exp((Rng.NextDouble() - 0.5) * 4); y = Rng.Next(-1100, 1101); break;
                 case 1: x = 1 + (Rng.NextDouble() - 0.5) * 1e-6; y = Rng.Next(-2000000000, 2000000000); break;
                 case 2: x = Math.Pow(2, 996 + Rng.Next(0, 28)) * (1 + Rng.NextDouble()); y = Rng.Next(-3, 4); break;
@@ -699,7 +704,14 @@ public static class SoftFloatOracle {
                 case 4: x = Rng.NextDouble() * 100; y = (Rng.NextDouble() - 0.5) * 40; break;
                 case 5: x = 1 + (Rng.NextDouble() - 0.5) * 1e-10; y = (Rng.NextDouble() - 0.5) * 1e12; break;
                 case 6: x = Math.Pow(10, (Rng.NextDouble() - 0.5) * 600); y = (Rng.NextDouble() - 0.5) * 2.2; break;
-                default: x = -(1 + Rng.NextDouble()); y = Rng.Next(-1500, 1500) * (Rng.Next(4) == 0 ? 1e6 : 1); break;
+                case 7: x = -(1 + Rng.NextDouble()); y = Rng.Next(-1500, 1500) * (Rng.Next(4) == 0 ? 1e6 : 1); break;
+                // x within about 2^-40 of 1 and |y| from 2^31 to 2^63, whole or not: the
+                // range rules for exponents of 2^31 and more meet results in range.
+                default:
+                    x = 1 + (Rng.NextDouble() - 0.5) * Math.Pow(2, -39 - Rng.Next(0, 16));
+                    y = Math.Pow(2, 31 + 32 * Rng.NextDouble()) * (Rng.Next(2) == 0 ? -1 : 1);
+                    if (Rng.Next(2) == 0) y = Math.Floor(y);
+                    break;
             }
             Add("dpow " + D(x) + " " + D(y), PowerTwin(Bits(x), Bits(y)));
         }
@@ -709,6 +721,8 @@ public static class SoftFloatOracle {
 
     // ---- comparing -----------------------------------------------------------------------
     public class Group { public string Operation; public int Cases; public List<string> Failures = new List<string>(); public int FailureCount; }
+    // The count of result lines after the last case in the last Compare.
+    public static int ExtraResults;
     // Compares results.txt with expected.txt, line by line with cases.txt; one group per
     // operation. A "*" line is not compared. The power groups also check the error against
     // the exact power. With Flip, the first result of each operation has one bit changed
@@ -747,6 +761,9 @@ public static class SoftFloatOracle {
                 if (err > 0.5) notNearest++;
                 if (err > worst) { worst = err; worstCase = line + " -> " + got; }
             }
+            // Result lines beyond the last case: the program wrote more than one per case.
+            int extra = 0; while (results.ReadLine() != null) extra++;
+            ExtraResults = extra;
         }
         if (powerChecked > 0) sb.AppendLine("^ against the exact power: " + powerChecked + " results, largest error " + worst.ToString("0.000000", Invariant) + " units in the last place (" + worstCase + "), " + notNearest + " not the nearest Double");
         notes = sb.ToString();

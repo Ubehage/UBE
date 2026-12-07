@@ -47,12 +47,20 @@ largest finite value, infinities, the default NaN, a quiet and a signalling NaN,
 2^53 - 1, 2^53, 2^53 + 2, 2^52 - 0.5, 2^63 and its neighbour, -2^63, 2^64,
 2^127, 2^127 - ulp, -2^127, 2^128, 0.1, 1/3, 2^1023, the largest Single, the
 halfway point above it and just below, the smallest subnormal Single as a
-Double and half of it, 10 (41 Doubles; 26 Singles). Whole numbers near 2^24,
+Double and half of it, 10 (41 Doubles; 29 Singles, with -2^127, its
+neighbour beyond and the largest Single below 2^127). Whole numbers near 2^24,
 2^53, 2^63 with ties, 128-bit numbers near 2^127 and 2^64 with ties, Decimal
-edges, Currency ties at the fourth decimal and the ends of its range, the
-Date range, the spec's `1E+19 Mod 7` and `1E+300 \ 7`, `-2^63 \ -1`, a
-divisor that rounds to 0, and text edges (forms, the limits, the halfway
-point below the smallest subnormal, malformed text).
+edges and records that are no Decimal (`Places` -1, 29, 1,000,000,000 and
+-2^31; `High` beyond 32 bits), Currency ties at the fourth decimal and the
+ends of its range, the Date range, the spec's `1E+19 Mod 7` and
+`1E+300 \ 7`, `-2^63 \ -1`, a divisor that rounds to 0, and text edges
+(forms, the limits, the halfway point below the smallest subnormal,
+malformed text, exponents such as `1E715827883`, `1E-2147483648`, 20-digit
+and zero-padded exponents, 900-digit mantissas with large exponents). `^` at
+the edges of its three range rules for eleven bases: |y| at 2^31 - 1, 2^31
+and 2^31 + 1, just below and at 2^64, just above, at and below 2^-500, both
+signs. `CStr`'s layout at its switches: 15 (7) whole digits and decimal
+places, powers of ten and their neighbours.
 
 Random cases (seed 20261207): for each arithmetic operation pairs of random
 bits over every exponent, pairs near 1, pairs of nearby size and pairs that
@@ -60,9 +68,12 @@ nearly cancel; random conversions in every direction; random decimal text,
 17-digit round trips, the exact text of the halfway point between two
 neighbours and the texts just above and below it; `^` with whole exponents
 up to +-1,100, whole exponents up to 2^31 with bases near 1, bases near 2^996
-and above, subnormal results, fractional exponents and negative bases with
-whole exponents up to 1.5E+9.
+and above, subnormal results, fractional exponents, negative bases with
+whole exponents up to 1.5E+9, and bases within about 2^-40 of 1 with |y|
+from 2^31 to 2^63, whole or not.
 
+The gate also checks that the program wrote exactly one result per case and
+that each of the 36 operations is present with at least its random count.
 Negative control: one bit of the first result of every operation is changed,
 and the gate must catch each.
 
@@ -98,8 +109,19 @@ never raised; the result bits are always set as SSE2 sets them.
 
 - **CStr's text** is the 64-bit `oleaut32`'s, which the run-time `CStr` uses
   (8.4): the exact value rounded half up, with its layout rule. VB6's 32-bit
-  `CStr` differs in the last digit for about 4 in 1,000 Doubles, and writes -0
-  as `0` (`compiler\vb6-measurements\NUMBERS.md`, "CStr of a Double").
+  `CStr` differs in the last digit for some Doubles (162 of 44,385 finite
+  Doubles in a sample that mixes values chosen near powers of ten with
+  random bits, so not a general rate;
+  `compiler\vb6-measurements\NUMBERS.md`, "CStr of a Double"). A negative zero
+  is written `0`, as VB6 writes it (the 64-bit `oleaut32` writes `-0`); the
+  oracle applies the same rule (spec 4, Target-Design 8.4).
+- **A Decimal record that is no Decimal** (`Places` outside 0 to 28, `High`
+  beyond 32 bits) gives error 5 from `DecimalToDouble` and `DecimalToSingle`,
+  as `oleaut32` refuses it with `E_INVALIDARG`.
+- **Decimal text with a huge exponent**: the exponent is read exactly up to 13
+  digits (a `Whole` from the tenth on); its sum with the mantissa's power of
+  ten is held within 2^30 in size, beyond which the value certainly overflows
+  or rounds to 0. No `Long` overflows for any text.
 - **Decimal**: Decimal to `Double` or `Single` is the exact value rounded once;
   `Double` (`Single`) to Decimal rounds the exact value to 15 (7) significant
   digits, then to at most 28 decimal places, ties to even each time, with the
@@ -114,7 +136,11 @@ never raised; the result bits are always set as SSE2 sets them.
   each squaring); an exponent below 2^-500 in size gives 1; an exponent of
   2^64 or more gives 1 for x = 1 and otherwise overflow or 0. The second and
   third were found by this gate: the twin's Veltkamp split of y overflowed,
-  and subnormal intermediates made TwoProduct inexact.
+  and subnormal intermediates made TwoProduct inexact. The first came from a
+  prototype before the gate.
+- **A Single beyond 128 bits** (from 2^127 in size) gives error 6 from
+  `SingleToWholePair`; VB6's `\` and `Mod` on it go through `SingleToDouble`
+  and the `Double` path (Target-Design 6.10).
 
 ## Measured cost and the chosen sizes (Target-Design section 12)
 
@@ -138,42 +164,69 @@ text cases). The gate took 325 s.
 
 ## Verification
 
-On the VB6 machine `UBE Build W11` (Windows 11 Pro 24H2, VB6 6.0 SP6), 2026-12-07:
-`HEAD` (`6f8278b`) copied in with `git archive` and the changed and new files
-of this work item copied over it, then
-`powershell -File compiler\tests\run-gates.ps1 -Output C:\Users\Ubehage\gates1`:
-all eight gates PASS, exit 0, 424 s (chain 5 s, command-line 41 s,
-internal-errors 4 s, project-lists-agree 1 s, seed-builds 5 s, whole-agrees
-6 s, operator-rules 34 s, soft-float 327 s). The seed builds with
-`SoftFloat.bas` in `bootstrap\UBE-Bootstrap.vbp`, and the project lists
-agree.
+On the VB6 machine `UBE Build W11` (Windows 11 Pro 24H2, VB6 6.0 SP6),
+2026-12-07, after the review's fixes (below): the working tree on `a5b848c`
+written to a tree object through a temporary index, `git archive` of it
+unpacked on the clean snapshot "Prepared for builds", then
+`powershell -File compiler\tests\run-gates.ps1 -Output C:\Users\Ubehage\gates1
+-Filter "(chain|command-line|internal-errors|seed-builds|soft-float)$"` (the
+gates `run-gates.ps1 -Since HEAD -List` selects for these changes): all five
+PASS, exit 0, 416 s (chain 9 s, command-line 47 s, internal-errors 6 s,
+seed-builds 5 s, soft-float 348 s). The seed builds with the changed
+`SoftFloat.bas`.
 
-This gate: 12,957,574 cases (17,573 from edge values, seed 20261207), one
-result per case, **41 of 41 checks passed**:
+This gate: 12,958,740 cases (18,739 from edge values, seed 20261207), one
+result per case and no line beyond, all 36 operations present with their
+counts, **42 of 42 checks passed**; the gate took 346 s:
 
 | Operation | Cases | Operation | Cases |
 |---|---|---|---|
-| `dadd` `dsub` `dmul` `ddiv` `dcmp` | 1,001,681 each | `sadd` `ssub` `smul` `sdiv` `scmp` | 1,000,676 each |
-| `dpow` | 101,705 | `dwdiv`, `dwmod` | 21,688 each |
-| `d2s`, `d2w`, `d2p` | 200,041 each | `s2d`, `s2w`, `s2p` | 200,026 each |
+| `dadd` `dsub` `dmul` `ddiv` `dcmp` | 1,001,681 each | `sadd` `ssub` `smul` `sdiv` `scmp` | 1,000,841 each |
+| `dpow` | 101,881 | `dwdiv`, `dwmod` | 21,688 each |
+| `d2s`, `d2w`, `d2p` | 200,041 each | `s2d`, `s2w`, `s2p` | 200,029 each |
 | `w2d`, `w2s`, `c2d` | 200,015 each | `p2d`, `p2s` | 200,009 each |
 | `d2c` | 200,051 | `d2date` | 200,047 |
-| `d2t` | 20,082 | `s2t` | 10,026 |
-| `d2dec` | 20,052 | `s2dec` | 20,026 |
-| `dec2d`, `dec2s` | 20,012 each | `t2d` / `t2s` | 50,034 / 40,034 |
-| `dneg` / `sneg` | 41 / 26 | | |
+| `d2t` | 20,142 | `s2t` | 10,056 |
+| `d2dec` | 20,052 | `s2dec` | 20,029 |
+| `dec2d`, `dec2s` | 20,024 each | `t2d` / `t2s` | 50,052 / 40,052 |
+| `dneg` / `sneg` | 41 / 29 | | |
 
 - Every result equals the oracle's, bit for bit (and status for status).
-- `^`: every result equals its SSE2 twin, and all 101,222 results checked
+- `^`: every result equals its SSE2 twin, and all 101,382 results checked
   against the exact power are the nearest `Double` (largest error 0.5000
   units in the last place).
+- Time per case in this run: `+ - * /` 14.5 to 18.2 microseconds, `^` 397,
+  text to binary 23 to 65; `measure`: `WholeToHex` 630 ns, `WholeFromLong`
+  150, `WholeShiftLeft` 470, `WholeAdd` 160.
 - The oracle's own checks: PowerShell keeps the first operand's NaN; the
   exact conversions of whole numbers agree with SSE2's; the exact Currency
   rule agrees with `VarCyFromR8` and `VarR8FromCy` on every case.
 - Negative control: one changed bit in the first result of each of the 36
   operations is caught.
 
-Found by the gate and fixed before this run: `^` with a whole exponent from
-2^30 to 2^31 lost the top bit of the count; the odd test missed a whole
+Found by the gate and fixed before the first run: `^` with a whole exponent
+from 2^30 to 2^31 lost the top bit of the count; the odd test missed a whole
 exponent whose lowest bit is worth 1 (2^53 - 1); tiny and huge exponents (the
-ranges above); VB6 refuses `Scale` as a name (a form statement).
+ranges above); VB6 refuses `Scale` as a name (a form statement). The first
+run (`6f8278b` plus this work, all eight gates, 41 of 41 checks on
+12,957,574 cases) passed before the review.
+
+## The independent review (2026-12-07) and its fixes
+
+- **A crash (VB6 error 6) on a large decimal exponent**: `3 * Power10`
+  overflowed a `Long` for text such as `1E715827883` or `1E-800000000`, and
+  for a Decimal `Places` outside 0 to 28. Shown before the fix with the
+  committed `SoftFloat.bas` (`1E715827883`, `1E-715827883`, `1E999999999` as
+  a Single and `1E-800000000` overflow); fixed by the rules under "Decisions"
+  above; the regression cases are in the gate's edges.
+- `RoundingRemainder` could index below 0 for a subnormal or infinite
+  rounding (no path known): it now gives a zero remainder there.
+- -0 is written `0` (the owner approved, spec 4).
+- Comments and texts corrected: every finite Single does not fit 128 bits;
+  `CStr` switches to the exponent form at 16 (8) whole digits; the counts in
+  NUMBERS.md. The one-off `CStr` probe is now
+  `compiler\vb6-measurements\probes\conversions\cstr-of-floats`, recorded
+  native and P-code on the VB6 machine, with `compare.ps1` reproducing
+  NUMBERS.md.
+- The gate: the new edges and random class above, the operation and line
+  count checks, the duplicate lines in `check.ps1` removed.

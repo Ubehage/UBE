@@ -13,9 +13,10 @@ Attribute VB_Name = "SoftFloat"
 '
 ' VB6's run-time errors are results, never raised. Each operation returns a FloatStatus:
 ' error 6 for a result that is not a finite number, error 11 for a non-zero number divided
-' by zero, error 5 for ^ outside its domain; a Single result beyond the largest Single is
-' worked out again as a Double and reported as FloatWidened (language-spec 3.11). The
-' result bits are always set as SSE2 would set them, so a caller can show them.
+' by zero, error 5 for ^ outside its domain and for a Decimal record that is no Decimal; a
+' Single result beyond the largest Single is worked out again as a Double and reported as
+' FloatWidened (language-spec 3.11). The result bits are always set as SSE2 would set them,
+' so a caller can show them.
 '
 ' Inside, a value is unpacked into a FloatParts record: a sign, a 53-bit significand in two
 ' Longs and the power of two of its lowest bit (a Single's 24 bits are moved to the top).
@@ -31,7 +32,8 @@ Public Enum FloatStatus
     FloatOk = 0
     ' A Single result beyond the largest Single: the result holds the Double result.
     FloatWidened = 1
-    ' ^ with a negative base and a fractional exponent, or 0 to a negative power.
+    ' ^ with a negative base and a fractional exponent, or 0 to a negative power; a
+    ' DecimalValue that is no Decimal.
     FloatInvalidCall = 5
     ' The result is not a finite number (or does not fit the kind converted to).
     FloatOverflow = 6
@@ -341,8 +343,10 @@ Public Function DoubleToWholePair(Value As Whole, High As Whole, Low As Whole) A
     DoubleToWholePair = PartsToPair(X, High, Low)
 End Function
 
-' A Single rounded to a whole number, ties to even, as 128 bits. Error 6 for a NaN or an
-' infinity (every finite Single fits).
+' A Single rounded to a whole number, ties to even, as 128 bits. Error 6 for a NaN, an
+' infinity, and beyond 128 bits: from 2^127 up (7F000000) and below -2^127. VB6's \ and Mod
+' on such a Single go through SingleToDouble, which is exact, and DoubleWholeDivide or
+' DoubleWholeModulo (Target-Design 6.10).
 Public Function SingleToWholePair(Value As Whole, High As Whole, Low As Whole) As FloatStatus
     Dim X As FloatParts
     UnpackSingle Value, X
@@ -423,18 +427,20 @@ Public Function DoubleToDate(Value As Whole, Result As Whole) As FloatStatus
     Result = Value
 End Function
 
-' The exact value of a Decimal rounded once to the nearest Double.
-Public Function DecimalToDouble(Value As DecimalValue) As Whole
+' The exact value of a Decimal rounded once to the nearest Double. Error 5 (and 0) when
+' Value is no Decimal: Places outside 0 to 28 or High beyond 32 bits.
+Public Function DecimalToDouble(Value As DecimalValue, Result As Whole) As FloatStatus
     Dim R As FloatParts
-    DecimalToParts Value, FormatDouble, R
-    DecimalToDouble = PackDouble(R)
+    DecimalToDouble = DecimalToParts(Value, FormatDouble, R)
+    Result = PackDouble(R)
 End Function
 
-' The exact value of a Decimal rounded once to the nearest Single.
-Public Function DecimalToSingle(Value As DecimalValue) As Whole
+' The exact value of a Decimal rounded once to the nearest Single. Error 5 (and 0) when
+' Value is no Decimal: Places outside 0 to 28 or High beyond 32 bits.
+Public Function DecimalToSingle(Value As DecimalValue, Result As Whole) As FloatStatus
     Dim R As FloatParts
-    DecimalToParts Value, FormatSingle, R
-    DecimalToSingle = PackSingle(R)
+    DecimalToSingle = DecimalToParts(Value, FormatSingle, R)
+    Result = PackSingle(R)
 End Function
 
 ' A Double as a Decimal: its exact value rounded to 15 significant digits, then to at most
@@ -478,7 +484,8 @@ End Function
 ' A Double as decimal text in CStr's form (VarBstrFromR8): Digits significant digits (15
 ' for CStr), rounded half up from the exact value, DecimalSign between the whole and the
 ' fraction, and the exponent form (1E+20, 1,5E-07) where the plain form would need more
-' than Digits whole digits or more than Digits decimal places.
+' than Digits whole digits or more than Digits decimal places. A negative zero is "0", as
+' VB6 writes it.
 Public Function DoubleToText(Value As Whole, ByVal Digits As Long, DecimalSign As String) As String
     Dim X As FloatParts
     UnpackDouble Value, X
@@ -1650,13 +1657,22 @@ End Sub
 
 ' The exact value in Limbs (frame Exponent, sign Negative) minus Rounded, its rounding to a
 ' Double, as a Double; exact, because the difference has at most 53 bits wherever TwoSum
-' and TwoProduct use it.
+' and TwoProduct use it. A zero remainder when Rounded is not finite or does not lie in the
+' frame (a subnormal or infinite rounding; no path to it is known, but Held could not hold
+' it).
 Private Sub RoundingRemainder(Limbs() As Long, ByVal Count As Long, ByVal Exponent As Long, ByVal Negative As Boolean, Rounded As FloatParts, Remainder As FloatParts)
     Dim Held(0 To 12) As Long
     Dim HeldCount As Long
     Dim Difference(0 To 12) As Long
     Dim DifferenceCount As Long
-    HeldCount = SignificandLimbs(Rounded, Rounded.Exponent - Exponent, Held)
+    Dim Shift As Long
+    Shift = Rounded.Exponent - Exponent
+    ' Held takes (53 + Shift) \ 15 + 2 limbs (SignificandLimbs): at most 13 for a Shift of 112.
+    If Rounded.Kind <> PartsFinite Or Shift < 0 Or Shift > 112 Then
+        ZeroParts Remainder
+        Exit Sub
+    End If
+    HeldCount = SignificandLimbs(Rounded, Shift, Held)
     Select Case LimbsCompare(Limbs, Count, Held, HeldCount)
     Case 1
         DifferenceCount = LimbsSubtract(Limbs, Count, Held, HeldCount, Difference)
@@ -2331,9 +2347,10 @@ Private Function TrimZeros(Digits As String) As String
     TrimZeros = Left$(Digits, Last)
 End Function
 
-' A value as CStr's text (VarBstrFromR8): see DoubleToText. Zero is "0" or "-0", an
-' infinity "inf" or "-inf", a NaN "nan", "-nan", "-nan(ind)" for the default NaN, or
-' "nan(snan)" for a signalling one, as the 64-bit oleaut32 writes them.
+' A value as CStr's text (VarBstrFromR8): see DoubleToText. Zero is "0", also a negative
+' zero, as VB6 writes it (the 64-bit oleaut32 writes "-0"; Target-Design 8.4). An infinity
+' is "inf" or "-inf", a NaN "nan", "-nan", "-nan(ind)" for the default NaN, or "nan(snan)"
+' for a signalling one, as the 64-bit oleaut32 writes them.
 Private Function PartsToText(Value As FloatParts, ByVal Digits As Long, DecimalSign As String) As String
     Dim Text As String
     Dim Point As Long
@@ -2343,7 +2360,7 @@ Private Function PartsToText(Value As FloatParts, ByVal Digits As Long, DecimalS
     If Value.Negative Then Sign = "-"
     Select Case Value.Kind
     Case PartsZero
-        PartsToText = Sign & "0"
+        PartsToText = "0"
         Exit Function
     Case PartsInfinity
         PartsToText = Sign & "inf"
@@ -2365,8 +2382,10 @@ Private Function PartsToText(Value As FloatParts, ByVal Digits As Long, DecimalS
 End Function
 
 ' Digits (no zeros at the end) with the power of ten Point of the first digit, written as
-' VarBstrFromR8 writes them: the exponent form when the unrounded value has Precision or
-' more whole digits, or when the plain form would need more than Precision decimal places.
+' VarBstrFromR8 writes them: the exponent form when the unrounded value has more than
+' Precision whole digits (16 or more for a Double's 15: its first digit, Unrounded, is at
+' 10^Precision or above), or when the plain form would need more than Precision decimal
+' places.
 Private Function FormatDigits(Digits As String, ByVal Unrounded As Long, ByVal Point As Long, ByVal Precision As Long, DecimalSign As String) As String
     Dim Text As String
     Dim Power As String
@@ -2403,6 +2422,7 @@ Private Function ScaledToParts(Digits() As Long, ByVal Count As Long, ByVal Powe
     Dim QuotientCount As Long
     Dim Shift As Long
     Dim Index As Long
+    Dim Certain As Boolean
     Count = LimbsTrim(Digits, Count)
     Bits = LimbsBitLength(Digits, Count)
     Result.Negative = Negative
@@ -2412,8 +2432,14 @@ Private Function ScaledToParts(Digits() As Long, ByVal Count As Long, ByVal Powe
         Exit Function
     End If
     If Power10 >= 0 Then
-        ' The value is at least 2^(Bits - 1 + 3 Power10): certain to overflow past 1100.
-        If Bits - 1 + 3 * Power10 > 1100 Then
+        ' The value is at least 10^Power10 and at least 2^(Bits - 1 + 3 Power10): certain
+        ' to overflow past 2^1100. Tested in two steps, so that 3 Power10 stays a Long.
+        If Power10 > 1100 Then
+            Certain = True
+        Else
+            Certain = (Bits - 1 + 3 * Power10 > 1100)
+        End If
+        If Certain Then
             Result.Kind = PartsInfinity
             ScaledToParts = FloatOverflow
             Exit Function
@@ -2431,8 +2457,14 @@ Private Function ScaledToParts(Digits() As Long, ByVal Count As Long, ByVal Powe
         Next
         Call RoundExact(Work, WorkCount, 0, Negative, False, Target, Result)
     Else
-        ' The value is below 2^(Bits + 3 Power10): certain to round to 0 below 2^-1200.
-        If Bits + 3 * Power10 < -1200 Then
+        ' The value is below 2^(Bits + 3 Power10), which is at most 2^(Bits + Power10):
+        ' certain to round to 0 below 2^-1200. Tested in two steps, as above.
+        If Power10 < -1200 - Bits Then
+            Certain = True
+        Else
+            Certain = (Bits + 3 * Power10 < -1200)
+        End If
+        If Certain Then
             ZeroParts Result
             Result.Negative = Negative
             Exit Function
@@ -2482,6 +2514,12 @@ Private Function TextToParts(Text As String, ByVal Target As Long, Result As Flo
     Dim Exponent As Long
     Dim ExponentNegative As Boolean
     Dim ExponentDigits As Long
+    Dim BigExponent As Whole
+    Dim BigDigits As Long
+    Dim Ten As Whole
+    Dim Piece As Whole
+    Dim Total As Whole
+    Dim Bound As Whole
     ZeroParts Result
     Position = 1
     If Len(Text) > 0 Then
@@ -2542,7 +2580,19 @@ Private Function TextToParts(Text As String, ByVal Target As Long, Result As Flo
                 TextToParts = FloatTypeMismatch
                 Exit Function
             End If
-            If Exponent < 100000000 Then Exponent = Exponent * 10 + Code - 48
+            If Exponent < 100000000 Then
+                Exponent = Exponent * 10 + Code - 48
+            ElseIf BigDigits < 4 Then
+                ' From the tenth significant digit on, the exponent is held in a Whole.
+                ' At 13 digits it is at least 10^12, which decides the result whatever
+                ' Power10 is, so further digits are not needed.
+                If BigDigits = 0 Then BigExponent = WholeFromLong(Exponent)
+                Ten = WholeFromLong(10)
+                Call WholeMultiply(BigExponent, Ten, BigExponent)
+                Piece = WholeFromLong(Code - 48)
+                Call WholeAdd(BigExponent, Piece, BigExponent)
+                BigDigits = BigDigits + 1
+            End If
             ExponentDigits = ExponentDigits + 1
             Position = Position + 1
         Loop
@@ -2556,25 +2606,59 @@ Private Function TextToParts(Text As String, ByVal Target As Long, Result As Flo
         Power10 = Power10 - 1
     End If
     If ExponentNegative Then Exponent = -Exponent
-    TextToParts = ScaledToParts(Digits, Count, Power10 + Exponent, Negative, Target, Result)
+    If BigDigits = 0 And Power10 <= Two30 And Power10 >= -Two30 Then
+        ' Both are below 2^30 in size, so the sum stays a Long.
+        Power10 = Power10 + Exponent
+    Else
+        ' The sum in a Whole, held within 2^30 in size: beyond that the value certainly
+        ' overflows or rounds to 0 (ScaledToParts).
+        If BigDigits = 0 Then BigExponent = WholeFromLong(Exponent)
+        Total = WholeFromLong(Power10)
+        If ExponentNegative And BigDigits > 0 Then
+            Call WholeSubtract(Total, BigExponent, Total)
+        Else
+            Call WholeAdd(Total, BigExponent, Total)
+        End If
+        Bound = WholeFromLong(Two30)
+        If WholeCompare(Total, Bound) > 0 Then
+            Power10 = Two30
+        Else
+            Bound = WholeFromLong(-Two30)
+            If WholeCompare(Total, Bound) < 0 Then
+                Power10 = -Two30
+            Else
+                Call WholeToLong(Total, Power10)
+            End If
+        End If
+    End If
+    TextToParts = ScaledToParts(Digits, Count, Power10, Negative, Target, Result)
 End Function
 
 ' ---------------------------------------------------------------------------------------
 ' Decimal
 ' ---------------------------------------------------------------------------------------
 
-' The exact value of a Decimal rounded once to the format.
-Private Sub DecimalToParts(Value As DecimalValue, ByVal Target As Long, Result As FloatParts)
+' The exact value of a Decimal rounded once to the format. Error 5 (and zero) for a record
+' that is no Decimal: Places outside 0 to 28 or High beyond 32 bits, as oleaut32 refuses
+' such a value with E_INVALIDARG, which VB6 reports as error 5.
+Private Function DecimalToParts(Value As DecimalValue, ByVal Target As Long, Result As FloatParts) As FloatStatus
     Dim Pieces(0 To 7) As Long
     Dim Limbs(0 To 9) As Long
     Dim Count As Long
+    ZeroParts Result
+    If Value.Places < 0 Or Value.Places > 28 Then
+        DecimalToParts = FloatInvalidCall
+        Exit Function
+    End If
     WholePieces Value.Low, Pieces, 0
     WholePieces Value.High, Pieces, 4
-    Pieces(6) = 0
-    Pieces(7) = 0
+    If Pieces(6) <> 0 Or Pieces(7) <> 0 Then
+        DecimalToParts = FloatInvalidCall
+        Exit Function
+    End If
     Count = PiecesToLimbs(Pieces, 8, Limbs)
     Call ScaledToParts(Limbs, Count, -Value.Places, Value.Negative, Target, Result)
-End Sub
+End Function
 
 ' A value as a Decimal: rounded to Digits significant digits, then to at most 28 decimal
 ' places, ties to even each time; the smallest scale that holds the result. Error 6 for a

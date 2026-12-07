@@ -28,13 +28,14 @@ that says where to resume. `Hierarchy.md` says what each planning file holds.
 - **Done: `OperatorRules`**, the one rule table of operators and
   conversions, verified on the VB6 machine on 2026-12-06 (record:
   `std-lib/tests/operator-rules/README.md`).
-- **Resume here: `SoftFloat`**, exact `Single` and `Double` arithmetic and
-  conversions for constants. Written, and its gate passes on the VB6
-  machine (2026-12-07), but an independent review found a crash and other
-  defects that must be fixed first. The list is in `compiler/Progress.md`,
-  work item 2.
+- **Done: `SoftFloat`**, exact `Single` and `Double` arithmetic and
+  conversions for constants, verified on the VB6 machine on 2026-12-07
+  after the fixes from its independent review (record:
+  `std-lib/tests/soft-float/README.md`).
+- **Resume here: the front end** (P0-P7b), `compiler/Progress.md` work
+  item 3.
 - **In hand: the rest of S2**, in the work order of `compiler/Progress.md`:
-  `SoftFloat` (finish it), then the front end, with S1 (the VB6
+  the front end, with S1 (the VB6
   comparison suite) alongside. Before any code, read the rules at the top of
   that work order: take only the first open item; name its gate first; it is
   finished only when the gate passes on the VB6 machine; nothing in full UBE
