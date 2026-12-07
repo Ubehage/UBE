@@ -73,6 +73,22 @@ Do not redefine, rename, or reinterpret established terms. If the plan or a defi
 with the task, stop, describe the conflict, and ask (a subagent asks its parent). Where the plan
 is silent, decide on the merits and report the decision.
 
+### Build for OS independence
+The compiler and its library must in the end run on, and build programs for, other
+operating systems than Windows. Everything Windows-specific that is built in must either
+be a language-wide implementation or be made with that goal in mind:
+- Work that is not tied to the operating system is done in portable shared code, never
+  by a Windows call (for example, UTF-8 is decoded by the compiler's own code).
+- What is tied to the operating system goes behind the host modules (compiler) or
+  `std-lib/src/win-lib/` (library), with an interface that another system can implement.
+  Shared code never names a Windows type, call or path rule.
+- Concepts are named portably (a code page number, not a Windows API name).
+
+The owner, 2026-12-07: "Remember that all Windows-specific intrinsics we build in has to
+either be language-wide implementations. or be made with the fact that in the end the
+compiler should be OS-independant, in mind." And: "Saving in memory is not good enough. It
+has to be a written instruction, or it might get lost."
+
 ### Present decisions for approval briefly
 When an agent's decision needs the owner's approval, present it briefly and in plain words,
 without technical detail. For each decision say:
