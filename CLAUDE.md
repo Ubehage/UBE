@@ -100,6 +100,15 @@ those belong in the documents, which the presentation may point to. The owner, 2
 "Can you please make it a rule that agent-decisions that need my approval, must be presented
 briefly like what you just did."
 
+### Keep status reports and the README status short
+A status report to the owner, and the "Project status" section of `README.md`, is a short,
+plain-words briefing on where the project is: a few bullets on what is ready, how far the
+compiler has come and what comes next. No internals, file names, error codes or
+measurements; those belong in the documents. Update the README bullets after each finished
+task instead of adding paragraphs. The owner, 2026-12-08: "Make it a short, concise
+briefing on where the project is today." And: "That wording is good. Keep the
+status-section that style in the readme."
+
 
 ## 3. Git and GitHub
 Reference `Github.md` for details on using GitHub.
