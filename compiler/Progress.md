@@ -126,11 +126,24 @@ Its record, evidence and fixes are in
    commands, counts):
    [`tests/scanner-and-if/README.md`](tests/scanner-and-if/README.md).
 
-   **Next: P5, Collect** (6.2, 6.6): each file's declarations, locals
-   included; then P6 (names, symbols, types, the values of `Const`,
-   `Optional` and `Enum` with the folder, gate "constants"), P7 and P7b.
-   The owner, 2026-12-07, after the folder: "Please go on." Ask before
-   starting the next part.
+   **Done: P5, Collect** (6.2, 6.6), verified on the VB6 machine
+   2026-12-08: in one work item per file, the file's name table (every word
+   gets its NameId; names compared without case, suffix or brackets, letters
+   outside ASCII as VB6 in code page 1252) and its symbols (the module, its
+   members, each procedure's parameters, locals and labels wherever they
+   stand), then the names declared twice in one scope, as VB6 reports them;
+   `/dump:symbols`. VB6's rules measured first (new probe
+   `vb6-measurements/probes/declarations`, 101 cases). Shared modules
+   `FileNames`, `Symbols`, `SymbolCollect`, `SymbolDump`; codes `UBE2002`,
+   `UBE2003`. New gate `tests/declarations` (101 of 101); all thirteen gates
+   passing; P0-P5 on the compiler's own source 293-298 ms (P5 about 36 ms).
+   Record (VB6's rules, decisions, commands, counts, time):
+   [`tests/declarations/README.md`](tests/declarations/README.md).
+
+   **Next: P6, Declare** (6.5-6.7, 6.10): the files' names and symbols merged
+   in project order, types and layouts, the values of `Const`, `Optional`
+   and `Enum` with the folder (gate "constants"); then P7 and P7b. Ask the
+   owner before starting it.
 
 4. [ ] **The library's own `WholeArithmetic` and `Machine`**, in full UBE
    (5.6, 2.5), in `../std-lib/src/portable/`. They make
@@ -150,12 +163,13 @@ S1 (the VB6 comparison suite) runs alongside, under the same rules.
 
 ## Carried over from the bootstrap
 
-- **A valid build stops after P4 for now.** `CompilerCommand.Run` loads,
-  decodes, scans and parses the build, writes `/dump:tokens` and
-  `/dump:syntax` when asked (ending after the last one asked for), then refuses it with
-  "the compiler's passes are not built yet after parsing, so <project> was
-  not compiled (<n> source files of the project and <m> of the library were
-  read)" and exit code 2. Each new pass
+- **A valid build stops after P5 for now.** `CompilerCommand.Run` loads,
+  decodes, scans, parses and collects the build, writes `/dump:tokens`,
+  `/dump:syntax` and `/dump:symbols` when asked (ending after the last one
+  asked for), then refuses it with "the compiler's passes are not built yet
+  after collecting the declarations, so <project> was not compiled (<n>
+  source files of the project and <m> of the library were read)" and exit
+  code 2. Each new pass
   plugs in before that line. The gates `command-line`, `chain`,
   `internal-errors` and `diagnostics` match "passes are not built yet"; the
   step that writes the first executable changes them.
@@ -168,6 +182,13 @@ S1 (the VB6 comparison suite) runs alongside, under the same rules.
   walks of S2 (Target-Design section 12).
 - **The `UBEnnnn` codes of Target-Design 6.20** do not cover the command line
   yet.
+- **Not built yet, found by the probe `declarations`:** VB6 refuses `[name]`
+  in a declaration ("Expected: identifier"; `vb6-measurements/CONTROL-AND-SOURCE.md`
+  S16, with the other S16 rules: a name starting with `_`, `Friend` in a
+  standard module, `Len`, `CInt`, `Preserve`, `Debug` as names). These are
+  rules of the parser; the probe lists the case as a stated difference.
+- **Open measurements for P5:** names outside ASCII in code pages other than
+  1252; events in a class module (decided without VB6, see the record).
 - **S1a, still open:** whether saving the project from the IDE on a clean VB6
   keeps `VersionCompanyName=""` (5.2). This needs File > Save in the IDE on
   the VB6 machine.

@@ -244,6 +244,30 @@ Public Sub ParseModule(ByVal Index As Long)
     ParseDeclarations.ParseFile FirstModule + Index
 End Sub
 
+' P5, Collect (Target-Design 6.2, 6.6): every module's names and symbols, one
+' work item per module. Returns False with Message when the build was
+' cancelled; names declared twice are diagnostics.
+Public Function CollectModules(Message As String) As Boolean
+    HostWork.Heartbeat PhaseCollect, 0
+    SymbolCollect.PrepareCollect FileTotal
+    If Not HostWork.RunWork(JobCollectFiles, FileTotal - FirstModule) Then
+        Message = "the build was cancelled"
+        Exit Function
+    End If
+    SymbolCollect.ReportCollectProblems
+    If Not HostWork.PhaseSucceeded(PhaseCollect) Then
+        Message = "the collect phase did not succeed"
+        Exit Function
+    End If
+    CollectModules = True
+End Function
+
+' P5 for one module: work item Index of the job JobCollectFiles.
+Public Sub CollectModule(ByVal Index As Long)
+    HostWork.Heartbeat PhaseCollect, Index + 1
+    SymbolCollect.CollectFile FirstModule + Index
+End Sub
+
 ' P3 and P2 for one module: work item Index of the job JobScanFiles. The tokens,
 ' then which lines are live (Directives).
 Public Sub ScanModule(ByVal Index As Long)

@@ -62,8 +62,11 @@ reason). The *seed* is the VB6 build of the new compiler (Target-Design 5.3).
   numbers, verified 2026-12-07 (record:
   [`tests/constant-folding/README.md`](tests/constant-folding/README.md)); P2,
   `#If` and `#Const`, verified 2026-12-07 (record:
-  [`tests/scanner-and-if/README.md`](tests/scanner-and-if/README.md)). Next,
-  in the work order of [Progress.md](Progress.md): P5-P7b with
+  [`tests/scanner-and-if/README.md`](tests/scanner-and-if/README.md)); P5,
+  collecting each file's names and symbols with `/dump:symbols` and VB6's
+  rules for names declared twice, verified 2026-12-08 (record:
+  [`tests/declarations/README.md`](tests/declarations/README.md)). Next,
+  in the work order of [Progress.md](Progress.md): P6-P7b with
   diagnostics and `/dump` (with `HostWork.RunWork` at the first parallel
   job), then the library's `WholeArithmetic` and `Machine` in full UBE
   (checked by that front end; they make `../std-lib/UBECore.UBE` a valid

@@ -49,7 +49,7 @@ Given arguments, the seed is the compiler itself, with the command line of
 
 ```text
 UBE-Bootstrap.exe <project.UBE> [/out <file>] [/opt:0|/opt:2|/opt:s] [/jobs <n>]
-                  [/root <folder>] [/llvm <folder>] [/timings] [/dump:tokens|syntax|bound|lowered]
+                  [/root <folder>] [/llvm <folder>] [/timings] [/dump:tokens|syntax|symbols|bound|lowered]
                   [/nocache] [/timelimit <s>] [/maxerrors <n>]
 ```
 

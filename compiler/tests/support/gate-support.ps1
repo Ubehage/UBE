@@ -125,7 +125,8 @@ function Invoke-Vb6Make([string]$Project, [string]$OutDir = '', [string]$Defines
     }
     $timer.Stop()
     $text = ''
-    if (Test-Path -LiteralPath $log) { $text = [IO.File]::ReadAllText($log) }
+    # VB6 writes its log in the system's ANSI code page (a name outside ASCII in a message).
+    if (Test-Path -LiteralPath $log) { $text = [IO.File]::ReadAllText($log, [Text.Encoding]::Default) }
     $exitCode = -1
     if (-not $timedOut) { $exitCode = $process.ExitCode }
     return [pscustomobject]@{ ExitCode = $exitCode; Log = $text.Trim(); Milliseconds = [int]$timer.ElapsedMilliseconds; TimedOut = $timedOut }

@@ -16,7 +16,7 @@ $root = New-FakeRoot -Parent $folder -SeedExe $seed
 $exe = Join-Path $root 'bootstrap\bin\UBE-Bootstrap.exe'
 $work = Join-Path $root 'work'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
-$notBuilt = "the compiler's passes are not built yet after parsing"
+$notBuilt = "the compiler's passes are not built yet after collecting the declarations"
 
 # Writes text as UTF-8 without a byte-order mark.
 function Write-Text([string]$Path, [string]$Text) {
@@ -125,6 +125,12 @@ Write-Text (Join-Path $work 'Dir.bas') (Join-Lines @('#Else', '#End If', '#If 1 
 Test-Faults 'UBE1301-UBE1304, UBE2001, UBE4001, UBE4002 and constant values in #If and #Const' 'd1' (Join-Lines @($header, 'Name = "Dir"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Dir.bas"')) @(
     'UBE1302(1,1)', 'UBE1303(2,1)', 'UBE1304(5,1)', 'UBE2001(8,8)', 'UBE4011(9,5)', 'UBE4093(11,12)', 'UBE4001(12,5)', 'UBE4425(14,5)',
     'UBE4094(16,5)', 'UBE4006(18,5)', 'UBE4013(20,5)', 'UBE4002(22,12)', 'UBE1301(23,1)') -Arguments @('/dump:tokens')
+# P5: a name declared twice in a module is reported where VB6 reports it (at the variable,
+# which VB6 takes after the procedures); in a procedure at the second declaration, a label
+# too.
+Write-Text (Join-Path $work 'Decl.bas') (Join-Lines @('Dim A As Long', 'Sub A()', 'End Sub', 'Sub P(B As Long)', '    Dim B As Long', 'L:', 'L:', 'End Sub'))
+Test-Faults 'UBE2002, UBE2003 names declared twice' 'dc1' (Join-Lines @($header, 'Name = "Decl"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Decl.bas"')) @(
+    'UBE2002(1,5)', 'UBE2003(5,9)', 'UBE2003(7,1)')
 Test-Faults 'UBE1005 a ConditionalConstants value beyond -32768 to 32767' 'd2' (Join-Lines (@($header) + $hello + @('ConditionalConstants = "A = 1 : B = 70000"'))) @('UBE1005(6,25)')
 Write-Text (Join-Path $work 'Long.bas') (Join-Lines @(('n' * 255) + ' = 1'))
 Test-Loads 'a name of 255 characters' (Join-Path $work 'long1.UBE') 1 $libraryCount -Arguments @('/dump:tokens') -Text (Join-Lines @($header, 'Name = "Long"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Long.bas"'))

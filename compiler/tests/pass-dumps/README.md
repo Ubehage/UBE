@@ -64,6 +64,26 @@ lines as one `Directive` token each, the left-out line as one `InactiveText` tok
 the open string inside it not reported (exit code 0). Verified with P2 on 2026-12-07,
 **9 of 9** (record: [`../scanner-and-if/README.md`](../scanner-and-if/README.md)).
 
+`/dump:symbols`, the case **symbols** (P5, 6.6): a module named by `Attribute VB_Name`
+and a class named by its file; variables (`WithEvents` too), a constant, a `Type` with its
+members, an `Enum` with its members, a `Declare` and an `Event` with their parameters; a
+`Function`'s parameters, locals and labels wherever they stand (`Static` inside an `If`, a
+`Const` in an `Else`, a label in a `Do` in a `For`, a line number); `Property Get` and
+`Let` of one name; a `Native Type` with a field, a function with a local, an `Operator`, a
+`Convert` and a named literal. Each position was counted by hand before it was written
+here. Verified with P5 on 2026-12-08 (record:
+[`../declarations/README.md`](../declarations/README.md)).
+
+## Decisions for P5 where the design is silent (2026-12-08)
+
+- The file-local name table of 6.5 is made in P5, its first reader: every word token gets
+  the number of its name. A line number used as a label, and a module's `VB_Name`, are
+  added to it as names.
+- A symbol is the record of 6.6 plus the token that names it, for messages and dumps. A
+  module is named by its `Attribute VB_Name` line, or else by its file's name.
+- The new dump `/dump:symbols` (5.11) shows P5's symbols, each under its owner; P6 will
+  add the types to it.
+
 ## Decisions for P1 and P3 where the design is silent (2026-12-07)
 
 - P1 and P3 landed together, because `/dump:tokens` shows both and P1 alone has nothing a

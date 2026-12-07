@@ -74,11 +74,12 @@ $valid = @(
 foreach ($option in $valid) {
     Test-Run "valid option $($option -join ' ')" (@($project) + $option) 2 $notBuilt
 }
-# /dump:tokens and /dump:syntax alone are built (P1, P3, P4): the build ends after the dump
-# with exit code 0.
+# /dump:tokens, /dump:syntax and /dump:symbols alone are built (P1, P3, P4, P5): the build
+# ends after the dump with exit code 0.
 Test-Run 'valid option /dump:tokens' @($project, '/dump:tokens') 0 '== .*Hello\.bas'
 Test-Run 'valid option /dump:syntax' @($project, '/dump:syntax') 0 '== .*Hello\.bas'
-Test-Run 'every option at once, options before the project' @('/out', (Join-Path $folder 'Hello.exe'), '/opt:2', '/jobs', '3', '/root', $root, '/llvm', $llvm, '/timings', '/dump:tokens', '/dump:syntax', '/dump:bound', '/dump:lowered', '/nocache', '/timelimit', '10', '/maxerrors', '1', $project) 2 $notBuilt
+Test-Run 'valid option /dump:symbols' @($project, '/dump:symbols') 0 '== .*Hello\.bas'
+Test-Run 'every option at once, options before the project' @('/out', (Join-Path $folder 'Hello.exe'), '/opt:2', '/jobs', '3', '/root', $root, '/llvm', $llvm, '/timings', '/dump:tokens', '/dump:syntax', '/dump:symbols', '/dump:bound', '/dump:lowered', '/nocache', '/timelimit', '10', '/maxerrors', '1', $project) 2 $notBuilt
 Test-Run 'a relative project path from the current folder' @('Hello.UBE') 2 $notBuilt -Folder (Join-Path $root 'work')
 
 # Invalid options and values.

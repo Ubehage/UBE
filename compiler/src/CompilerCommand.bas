@@ -38,6 +38,7 @@ Public Enum CompilerPhase
     PhaseScan = 6
     PhaseDump = 7
     PhaseParse = 8
+    PhaseCollect = 9
 End Enum
 
 ' The optimisation level of /opt; OptimiseAsProject when /opt is not given.
@@ -59,6 +60,7 @@ Public Type CommandOptions
     ShowTimings As Boolean          ' /timings
     DumpTokens As Boolean           ' /dump:tokens
     DumpSyntax As Boolean           ' /dump:syntax
+    DumpSymbols As Boolean          ' /dump:symbols
     DumpBound As Boolean            ' /dump:bound
     DumpLowered As Boolean          ' /dump:lowered
     NoCache As Boolean              ' /nocache
@@ -92,8 +94,9 @@ Private Enum OptionKind
     OptionNoCache = 11
     OptionTimeLimit = 12
     OptionMaxErrors = 13
+    OptionDumpSymbols = 14
 End Enum
-Private Const OptionCount As Long = 13
+Private Const OptionCount As Long = 14
 
 ' Runs the compiler with the program's arguments; Arguments(0) is the
 ' program itself. Returns the exit code.
@@ -169,7 +172,7 @@ Public Function Run(Arguments() As String) As Long
             Run = ExitInternalError
             Exit Function
         End If
-        If Not (Options.DumpSyntax Or Options.DumpBound Or Options.DumpLowered) Then
+        If Not (Options.DumpSyntax Or Options.DumpSymbols Or Options.DumpBound Or Options.DumpLowered) Then
             Run = FinishedBuild(Options)
             Exit Function
         End If
@@ -184,6 +187,21 @@ Public Function Run(Arguments() As String) As Long
             Run = ExitInternalError
             Exit Function
         End If
+        If Not (Options.DumpSymbols Or Options.DumpBound Or Options.DumpLowered) Then
+            Run = FinishedBuild(Options)
+            Exit Function
+        End If
+    End If
+    ' P5: the names and symbols of each file.
+    If Not SourceLoad.CollectModules(Message) Then
+        Run = Refuse(Message)
+        Exit Function
+    End If
+    If Options.DumpSymbols Then
+        If Not WriteDump(PhaseCollect) Then
+            Run = ExitInternalError
+            Exit Function
+        End If
         If Not (Options.DumpBound Or Options.DumpLowered) Then
             Run = FinishedBuild(Options)
             Exit Function
@@ -193,13 +211,14 @@ Public Function Run(Arguments() As String) As Long
         Run = FinishedBuild(Options)
         Exit Function
     End If
-    ' The passes after P4 start here.
-    Run = Refuse("the compiler's passes are not built yet after parsing, so " & Options.ProjectPath & " was not compiled (" & _
+    ' The passes after P5 start here.
+    Run = Refuse("the compiler's passes are not built yet after collecting the declarations, so " & Options.ProjectPath & " was not compiled (" & _
         SourceLoad.ModuleCount(False) & " source files of the project and " & SourceLoad.ModuleCount(True) & " of the library were read).")
 End Function
 
 ' Writes the dump of the pass After (PhaseScan: the tokens; PhaseParse: the
-' syntax trees). Returns False when the dump phase did not succeed.
+' syntax trees; PhaseCollect: the symbols). Returns False when the dump phase
+' did not succeed.
 Private Function WriteDump(ByVal After As Long) As Boolean
     HostWork.Heartbeat PhaseDump, 0
     Select Case After
@@ -207,6 +226,8 @@ Private Function WriteDump(ByVal After As Long) As Boolean
         TokenDump.WriteTokenDump
     Case PhaseParse
         SyntaxDump.WriteSyntaxDump
+    Case PhaseCollect
+        SymbolDump.WriteSymbolDump
     End Select
     WriteDump = HostWork.PhaseSucceeded(PhaseDump)
 End Function
@@ -241,7 +262,7 @@ Private Sub WriteUsage()
     Lines(6) = "  /root <folder>       the UBE root, the folder that holds std-lib\UBECore.UBE"
     Lines(7) = "  /llvm <folder>       the folder of clang.exe, lld-link.exe and llvm-dlltool.exe"
     Lines(8) = "  /timings             the time of each pass"
-    Lines(9) = "  /dump:tokens, /dump:syntax, /dump:bound, /dump:lowered"
+    Lines(9) = "  /dump:tokens, /dump:syntax, /dump:symbols, /dump:bound, /dump:lowered"
     Lines(10) = "                       a pass's result as text; the build stops after it"
     Lines(11) = "  /nocache             no object cache"
     Lines(12) = "  /timelimit <s>       stop when the compiler shows no progress for s seconds (default 300)"
@@ -271,6 +292,8 @@ Public Function PhaseName(ByVal Phase As Long) As String
         PhaseName = "dump"
     Case PhaseParse
         PhaseName = "parse"
+    Case PhaseCollect
+        PhaseName = "collect"
     End Select
 End Function
 
@@ -293,6 +316,7 @@ Public Function ReadCommandLine(Arguments() As String, Options As CommandOptions
     Options.ShowTimings = False
     Options.DumpTokens = False
     Options.DumpSyntax = False
+    Options.DumpSymbols = False
     Options.DumpBound = False
     Options.DumpLowered = False
     Options.NoCache = False
@@ -369,6 +393,8 @@ Private Function OptionKindOf(Name As String) As OptionKind
         OptionKindOf = OptionDumpTokens
     Case "/dump:syntax"
         OptionKindOf = OptionDumpSyntax
+    Case "/dump:symbols"
+        OptionKindOf = OptionDumpSymbols
     Case "/dump:bound"
         OptionKindOf = OptionDumpBound
     Case "/dump:lowered"
@@ -392,7 +418,7 @@ Private Function UnknownOptionMessage(Argument As String) As String
     If Left$(Name, 5) = "/opt:" Or Name = "/opt" Then
         UnknownOptionMessage = "unknown optimisation level " & Argument & "; use /opt:0, /opt:2 or /opt:s"
     ElseIf Left$(Name, 6) = "/dump:" Or Name = "/dump" Then
-        UnknownOptionMessage = "unknown dump " & Argument & "; use /dump:tokens, /dump:syntax, /dump:bound or /dump:lowered"
+        UnknownOptionMessage = "unknown dump " & Argument & "; use /dump:tokens, /dump:syntax, /dump:symbols, /dump:bound or /dump:lowered"
     Else
         UnknownOptionMessage = "unknown option " & Argument
     End If
@@ -417,6 +443,8 @@ Private Function OptionLabel(ByVal Kind As OptionKind) As String
         OptionLabel = "/dump:tokens"
     Case OptionDumpSyntax
         OptionLabel = "/dump:syntax"
+    Case OptionDumpSymbols
+        OptionLabel = "/dump:symbols"
     Case OptionDumpBound
         OptionLabel = "/dump:bound"
     Case OptionDumpLowered
@@ -500,6 +528,8 @@ Private Sub TakeSwitch(ByVal Kind As OptionKind, Argument As String, Options As 
         Options.DumpTokens = True
     Case OptionDumpSyntax
         Options.DumpSyntax = True
+    Case OptionDumpSymbols
+        Options.DumpSymbols = True
     Case OptionDumpBound
         Options.DumpBound = True
     Case OptionDumpLowered
@@ -532,7 +562,7 @@ End Function
 
 ' Tells whether the build stops at a dump, before any code is written.
 Private Function StopsAtDump(Options As CommandOptions) As Boolean
-    StopsAtDump = Options.DumpTokens Or Options.DumpSyntax Or Options.DumpBound Or Options.DumpLowered
+    StopsAtDump = Options.DumpTokens Or Options.DumpSyntax Or Options.DumpSymbols Or Options.DumpBound Or Options.DumpLowered
 End Function
 
 ' Checks an output path, as written: it must not be a folder, and the

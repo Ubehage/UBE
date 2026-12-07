@@ -1366,7 +1366,7 @@ folder.
 | `/jobs <n>` | worker threads (default: the processor's threads) |
 | `/root <folder>`, `/llvm <folder>` | 5.9 |
 | `/timings` | the time of each pass |
-| `/dump:tokens`, `/dump:syntax`, `/dump:bound`, `/dump:lowered` | a pass's result as text |
+| `/dump:tokens`, `/dump:syntax`, `/dump:symbols`, `/dump:bound`, `/dump:lowered` | a pass's result as text (`symbols`: P5's, and P6's once it is built) |
 | `/nocache` | no object cache (6.16) |
 | `/timelimit <s>` | the watchdog's heartbeat limit (5.8) |
 | `/maxerrors <n>` | stop after n errors (default 100) |
@@ -3763,6 +3763,7 @@ UBE reads `.vbp` files. The largest comparison is the chain itself: generation
 | front-end fuzz | cut, swapped, corrupted sources and project files: diagnostics or success, never a crash or hang | never crash | 9.4 |
 | pass dumps | `/dump:*` of small sources | expected | 6.15 |
 | scanner and `#If` | E8, E12, S2-S8, S11; same answer in `#If` and `Const`; the new forms and a program's own `Asm`, `SyncLock`, `CallNew` | VB6, spec 3.14 | 6.3 |
+| declarations | names declared twice in one scope, and names outside ASCII, as VB6 (probe `declarations`) | VB6 | 6.6 |
 | constants | `EXPRESSIONS.md` summary table in `Const`, `Optional`, `Enum`, statement; E10 | VB6, spec 3.10, 3.11, 4 | 6.10 |
 | agreement | folded constant = inline code = library routine, every operator and kind, `CStr` of constants | itself | 6.9 |
 | order and silent errors | E3, E4, E5, E14, C1; one probe per rule of spec 3.4 and per row of 6.13's tables, including `On Error GoTo -1` | spec 3.4, 3.13, VB6 | 6.13 |
@@ -4110,7 +4111,7 @@ the conflicts are recorded:
 |---|---|---|
 | VB6 facts this design takes from VB6's documentation, not yet measured: `Resume` outside a handler (20), `Return` without `GoSub` (3), `FreeFile`'s ranges and error 67, "Bad record length" (59), the `Date` range (years 100 to 9999) | one probe each; the design follows the measured answer | S1 |
 | Whether a clean VB6 SP6 honours and keeps `[VBCompiler]`, and keeps `VersionCompanyName=""` when the IDE saves the project (the owner's IDE, with vbAdvance, dropped it) | build and save on the clean virtual machine | S1a |
-| How VB6 compares names with letters outside ASCII | pairs of names differing only in case, several scripts | S1 |
+| How VB6 compares names with letters outside ASCII: code page 1252 measured 2026-12-07 (probe `declarations`, `compiler/tests/declarations/README.md`); other scripts open | pairs of names differing only in case, several scripts | S1 |
 | Does VB6 convert `Const` text with the building machine's regional settings? (E10) | the same project built under two locales | S1 |
 | The seed's stack use per nesting level of each walk (parser, binder, folder, lowering, emission), to set `HostLimits` | the seed on generated deep sources, until error 28 | S2 |
 | Windows accepts a 1 TiB main-thread and 64 GiB worker reservation; their cost at start-up and `CreateThread`; explicit commits below the guard page | probes with `/stack` and `CreateThread` | S3 |

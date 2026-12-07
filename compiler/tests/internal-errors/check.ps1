@@ -18,7 +18,7 @@ $exe = Join-Path $root 'bootstrap\bin\UBE-Bootstrap.exe'
 $project = Join-Path $root 'work\Hello.UBE'
 $outFolder = Join-Path $root 'out'
 $output = Join-Path $outFolder 'Hello.exe'
-$phases = [ordered]@{ optioncheck = 'option check'; rootsearch = 'root search'; llvmsearch = 'LLVM search'; load = 'load'; decode = 'decode'; scan = 'scan'; parse = 'parse' }
+$phases = [ordered]@{ optioncheck = 'option check'; rootsearch = 'root search'; llvmsearch = 'LLVM search'; load = 'load'; decode = 'decode'; scan = 'scan'; parse = 'parse'; collect = 'collect' }
 
 # Without a fault the same command ends normally, so a fault is what makes the difference.
 $run = Invoke-Program -Path $exe -Arguments @($project, '/out', $output) -WorkingDirectory $root

@@ -55,6 +55,9 @@ Public Enum DiagnosticCode
     CodeDirectiveWithoutIf = 1303
     CodeDirectiveElseIfAfterElse = 1304
     CodeDuplicateDefinition = 2001
+    ' A name declared twice in one scope (P5), in VB6's words (probe declarations).
+    CodeAmbiguousName = 2002
+    CodeDuplicateDeclaration = 2003
     ' A constant value the folder cannot work out yet, or that is known only when
     ' the program runs.
     CodeConstantNotBuilt = 4001

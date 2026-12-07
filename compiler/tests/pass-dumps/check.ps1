@@ -714,6 +714,111 @@ Module 1:1
 '@
 Test-Dump 'additions' @{ 'U.bas' = (Get-Utf8 ($additions.TrimEnd() -split "`r?`n")) } ($additionsExpected -split "`r?`n") -Dump 'syntax'
 
+# /dump:symbols (P5, 6.6): every kind of symbol a file declares, in the order of the
+# source, under its owner: a module named by Attribute VB_Name and a class named by its
+# file; variables (WithEvents too), a constant, a Type with its members, an Enum with its
+# members, a Declare and an Event with their parameters; a Function's parameters, and its
+# locals and labels wherever they stand (Static inside an If, a Const in an Else, a label
+# in a Do in a For, a line number); Property Get and Let of one name; a Native Type with a
+# field, a function with a local, an Operator, a Convert and a named literal.
+$symbolsSbas = @'
+Attribute VB_Name = "Shapes"
+Option Explicit
+Public Count As Long, Names() As String
+Private Const Limit As Long = 10
+Private Type Point
+    X As Long
+    Y As Long
+End Type
+Public Enum Colour
+    Red
+    Green = 2
+End Enum
+Private Declare Function Beep Lib "kernel32" (ByVal Hz As Long, ByVal Ms As Long) As Long
+Public Function Area(ByVal W As Long, Optional H As Long = 1) As Long
+    Dim A As Long
+    If W > 0 Then
+        Static Calls As Long
+    Else
+        Const Zero = 0
+    End If
+    For A = 1 To 2
+        Do
+Again:
+        Loop
+    Next
+10  Area = W * H
+End Function
+Property Get Size() As Long
+End Property
+Property Let Size(ByVal V As Long)
+End Property
+Public Native Type Fixed16
+    Option Bits 16
+    Private Raw As Integer
+    Public Function Value() As Long
+        Dim T As Long
+    End Function
+    Operator + Plus(ByVal A As Fixed16, ByVal B As Fixed16) As Fixed16
+    End Operator
+    Convert ToLong(ByVal V As Fixed16) As Long
+    End Convert
+    Literal
+        Zero As Fixed16 = 0
+    End Literal
+End Type
+'@
+$symbolsCcls = @'
+Public Event Changed(ByVal N As Long)
+Private WithEvents Other As C
+Sub Raise()
+End Sub
+'@
+$symbolsExpected = @'
+== C.cls
+Class C (file name)
+  Event Changed 1:14
+    Parameter(ByVal) N 1:28
+  Variable(Private WithEvents) Other 2:20
+  Procedure(Sub) Raise 3:5
+== S.bas
+Module Shapes 1:21
+  Variable(Public) Count 3:8
+  Variable(Public) Names 3:23
+  Constant(Private) Limit 4:15
+  RecordType(Private) Point 5:14
+    Field X 6:5
+    Field Y 7:5
+  EnumType(Public) Colour 9:13
+    EnumMember Red 10:5
+    EnumMember Green 11:5
+  Declare(Function Private) Beep 13:26
+    Parameter(ByVal) Hz 13:53
+    Parameter(ByVal) Ms 13:71
+  Procedure(Function Public) Area 14:17
+    Parameter(ByVal) W 14:28
+    Parameter(Optional) H 14:48
+    Variable(Dim) A 15:9
+    Variable(Static) Calls 17:16
+    Constant Zero 19:15
+    Label Again 23:1
+    Label 10 26:1
+  Property(Get) Size 28:14
+  Property(Let) Size 30:14
+    Parameter(ByVal) V 30:25
+  NativeType(Public) Fixed16 32:20
+    Field(Private) Raw 34:13
+    Procedure(Function Public) Value 35:21
+      Variable(Dim) T 36:13
+    Operator Plus 38:16
+      Parameter(ByVal) A 38:27
+      Parameter(ByVal) B 38:47
+    Convert ToLong 40:13
+      Parameter(ByVal) V 40:26
+    Constant Zero 43:9
+'@
+Test-Dump 'symbols' @{ 'S.bas' = (Get-Utf8 ($symbolsSbas -split "`r?`n")); 'C.cls' = (Get-Utf8 ($symbolsCcls -split "`r?`n")) } ($symbolsExpected -split "`r?`n") -Dump 'symbols'
+
 # P2 (6.3): each directive line one Directive token, the left-out part one InactiveText
 # token, and the open string inside it not reported (exit code 0).
 Test-Dump 'directives' @{ 'D.bas' = (Get-Utf8 @('#Const A = 1', '#If A Then', 'x = 1', '#Else', 'y = "open', '#End If')) } @(

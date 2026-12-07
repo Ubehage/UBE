@@ -44,7 +44,9 @@ that says where to resume. `Hierarchy.md` says what each planning file holds.
   2026-12-07 (record: `compiler/tests/constant-folding/README.md`).
 - **Done: P2, `#If` and `#Const`**, verified on the VB6 machine on
   2026-12-07 (record: `compiler/tests/scanner-and-if/README.md`).
-- **Resume here: P5, Collect**, `compiler/Progress.md` work item 3. The
+- **Done: P5, collecting each file's names and symbols**, verified on the
+  VB6 machine on 2026-12-08 (record: `compiler/tests/declarations/README.md`).
+- **Resume here: P6, Declare**, `compiler/Progress.md` work item 3. The
   owner asked to be asked before the next part is started.
 - **In hand: the rest of S2**, in the work order of `compiler/Progress.md`:
   the front end, with S1 (the VB6

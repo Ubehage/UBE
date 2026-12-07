@@ -309,7 +309,7 @@ Private Function OperatorText(ByVal Operator As Long) As String
 End Function
 
 ' Words with one more word, a space between them.
-Private Function WithWord(Words As String, Word As String) As String
+Public Function WithWord(Words As String, Word As String) As String
     If Len(Words) = 0 Then
         WithWord = Word
     Else

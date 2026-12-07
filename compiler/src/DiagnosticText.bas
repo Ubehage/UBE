@@ -75,6 +75,10 @@ Public Function DiagnosticMessage(ByVal Code As Long, First As String, Second As
         DiagnosticMessage = "An # ElseIf must be preceded by an # If or # ElseIf and followed by an # Else or # EndIf"
     Case CodeDuplicateDefinition
         DiagnosticMessage = "Duplicate definition"
+    Case CodeAmbiguousName
+        DiagnosticMessage = "Ambiguous name detected: " & First
+    Case CodeDuplicateDeclaration
+        DiagnosticMessage = "Duplicate declaration in current scope"
     Case CodeConstantNotBuilt
         DiagnosticMessage = "Not built yet in a constant: " & First
     Case CodeConstantRequired

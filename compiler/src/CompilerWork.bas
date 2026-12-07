@@ -16,6 +16,8 @@ Public Enum CompilerJob
     JobScanFiles = 3
     ' P4: one module's syntax tree (SourceLoad.ParseModule).
     JobParseFiles = 4
+    ' P5: one module's names and symbols (SourceLoad.CollectModule).
+    JobCollectFiles = 5
 End Enum
 
 ' Runs work item Index (from 0) of a job.
@@ -29,5 +31,7 @@ Public Sub DoWork(ByVal Job As Long, ByVal Index As Long)
         SourceLoad.ScanModule Index
     Case JobParseFiles
         SourceLoad.ParseModule Index
+    Case JobCollectFiles
+        SourceLoad.CollectModule Index
     End Select
 End Sub

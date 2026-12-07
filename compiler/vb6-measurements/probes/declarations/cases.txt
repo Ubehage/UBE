@@ -1,0 +1,101 @@
+m-dim-dim | Dim A As Long\nDim A As Long |
+m-dim-same-line | Dim A As Long, A As Long |
+m-dim-case | Dim abc As Long\nDim ABC As Long |
+m-dim-suffix | Dim A$\nDim A As Long |
+m-dim-bracket | Dim A As Long\nDim [A] As Long |
+m-public-private | Public A As Long\nPrivate A As Long |
+m-const-dim | Const A = 1\nDim A As Long |
+m-dim-const | Dim A As Long\nConst A = 1 |
+m-const-const | Const A = 1\nConst A = 2 |
+m-const-same-line | Const A = 1, A = 2 |
+m-sub-sub | Sub A()\nEnd Sub\nSub A()\nEnd Sub |
+m-sub-function | Sub A()\nEnd Sub\nFunction A() As Long\nEnd Function |
+m-dim-sub | Dim A As Long\nSub A()\nEnd Sub |
+m-const-sub | Const A = 1\nSub A()\nEnd Sub |
+m-sub-main | Sub Main()\nEnd Sub |
+m-get-let | Property Get A() As Long\nEnd Property\nProperty Let A(ByVal V As Long)\nEnd Property |
+m-get-set | Property Get A() As Object\nEnd Property\nProperty Set A(ByVal V As Object)\nEnd Property |
+m-get-let-set | Property Get A() As Variant\nEnd Property\nProperty Let A(ByVal V As Variant)\nEnd Property\nProperty Set A(ByVal V As Object)\nEnd Property |
+m-get-get | Property Get A() As Long\nEnd Property\nProperty Get A() As Long\nEnd Property |
+m-let-let | Property Let A(ByVal V As Long)\nEnd Property\nProperty Let A(ByVal V As Long)\nEnd Property |
+m-get-sub | Property Get A() As Long\nEnd Property\nSub A()\nEnd Sub |
+m-sub-get | Sub A()\nEnd Sub\nProperty Get A() As Long\nEnd Property |
+m-get-dim | Dim A As Long\nProperty Get A() As Long\nEnd Property |
+m-declare-sub | Private Declare Sub A Lib "k" ()\nSub A()\nEnd Sub |
+m-declare-declare | Private Declare Sub A Lib "k" ()\nPrivate Declare Sub A Lib "k" () |
+m-declare-dim | Dim A As Long\nPrivate Declare Sub A Lib "k" () |
+m-type-type | Private Type T\nX As Long\nEnd Type\nPrivate Type T\nY As Long\nEnd Type |
+m-type-dim | Private Type T\nX As Long\nEnd Type\nDim T As Long |
+m-type-sub | Private Type T\nX As Long\nEnd Type\nSub T()\nEnd Sub |
+m-type-const | Private Type T\nX As Long\nEnd Type\nConst T = 1 |
+m-type-member-twice | Private Type T\nX As Long\nX As Long\nEnd Type |
+m-type-member-twice-later | Private Type T\nW As Long\nX As Long\nY As Long\nX As Long\nEnd Type |
+m-enum-member-twice-later | Private Enum E\nW\nA\nB\nA\nEnd Enum |
+m-type-member-case | Private Type T\nxy As Long\nXY As Long\nEnd Type |
+m-type-member-own-name | Private Type T\nT As Long\nEnd Type |
+m-type-member-dim | Private Type T\nX As Long\nEnd Type\nDim X As Long |
+m-enum-enum | Private Enum E\nA\nEnd Enum\nPrivate Enum E\nB\nEnd Enum |
+m-enum-member-twice | Private Enum E\nA\nA\nEnd Enum |
+m-enum-member-dim | Private Enum E\nA\nEnd Enum\nDim A As Long |
+m-dim-enum-member | Dim A As Long\nPrivate Enum E\nA\nEnd Enum |
+m-enum-member-sub | Private Enum E\nA\nEnd Enum\nSub A()\nEnd Sub |
+m-enum-member-const | Private Enum E\nA\nEnd Enum\nConst A = 1 |
+m-enum-member-two-enums | Private Enum E\nA\nEnd Enum\nPrivate Enum F\nA\nEnd Enum |
+m-enum-member-own-name | Private Enum E\nE\nEnd Enum |
+m-enum-dim | Private Enum E\nA\nEnd Enum\nDim E As Long |
+m-enum-sub | Private Enum E\nA\nEnd Enum\nSub E()\nEnd Sub |
+m-enum-type | Private Enum E\nA\nEnd Enum\nPrivate Type E\nX As Long\nEnd Type |
+m-module-name-dim | Dim CaseMain As Long |
+m-module-name-sub | Sub CaseMain()\nEnd Sub |
+p-dim-dim |  | Dim A As Long\nDim A As Long
+p-dim-same-line |  | Dim A As Long, A As Long
+p-dim-case |  | Dim abc As Long\nDim ABC As Long
+p-dim-suffix |  | Dim A$\nDim A As Long
+p-static-dim |  | Static A As Long\nDim A As Long
+p-const-dim |  | Const A = 1\nDim A As Long
+p-dim-const |  | Dim A As Long\nConst A = 1
+p-const-const |  | Const A = 1\nConst A = 2
+p-dim-in-two-branches |  | If R = "" Then\nDim A As Long\nElse\nDim A As Long\nEnd If
+p-dim-in-loop-and-after |  | Do\nDim A As Long\nLoop While False\nDim A As Long
+p-param-dim | Sub P(A As Long)\nDim A As Long\nEnd Sub |
+p-param-const | Sub P(A As Long)\nConst A = 1\nEnd Sub |
+p-param-param | Sub P(A As Long, A As Long)\nEnd Sub |
+p-param-case | Sub P(abc As Long, ABC As Long)\nEnd Sub |
+p-function-dim | Function G() As Long\nDim G As Long\nEnd Function |
+p-function-const | Function G() As Long\nConst G = 1\nEnd Function |
+p-function-param | Function G(G As Long) As Long\nEnd Function |
+p-sub-dim | Sub P()\nDim P As Long\nEnd Sub |
+p-sub-param | Sub P(P As Long)\nEnd Sub |
+p-get-dim | Property Get A() As Long\nDim A As Long\nEnd Property |
+p-let-dim | Property Let A(ByVal V As Long)\nDim A As Long\nEnd Property |
+p-let-param-own-name | Property Let A(ByVal A As Long)\nEnd Property |
+p-declare-param-param | Private Declare Sub D Lib "k" (ByVal A As Long, ByVal A As Long) |
+p-local-shadows-module-dim | Dim A As Long | Dim A As Long
+p-local-shadows-module-sub | Sub A()\nEnd Sub | Dim A As Long
+p-local-shadows-module-const | Const A = 1 | Dim A As Long
+p-local-shadows-type | Private Type A\nX As Long\nEnd Type | Dim A As Long
+p-local-shadows-enum-member | Private Enum E\nA\nEnd Enum | Dim A As Long
+p-local-named-main |  | Dim Main As Long
+p-local-shadows-module-name |  | Dim CaseMain As Long
+p-label-label |  | L1:\nL1:
+p-label-case |  | abc:\nABC:
+p-line-number-twice |  | 10 R = "a"\n10 R = "b"
+p-label-dim |  | A:\nDim A As Long
+p-dim-label |  | Dim A As Long\nA:
+p-label-same-in-two-procedures | Sub P()\nL1:\nEnd Sub | L1:
+p-label-named-as-procedure | Sub P()\nEnd Sub | P:
+n-e-acute | Dim \u00E9 As Long\nDim \u00C9 As Long |
+n-ae | Dim \u00E6 As Long\nDim \u00C6 As Long |
+n-o-stroke | Dim \u00F8 As Long\nDim \u00D8 As Long |
+n-thorn | Dim \u00FE As Long\nDim \u00DE As Long |
+n-eth | Dim \u00F0 As Long\nDim \u00D0 As Long |
+n-y-diaeresis | Dim \u00FF As Long\nDim \u0178 As Long |
+n-s-caron | Dim \u0161 As Long\nDim \u0160 As Long |
+n-oe | Dim \u0153 As Long\nDim \u0152 As Long |
+n-z-caron | Dim \u017E As Long\nDim \u017D As Long |
+n-sharp-s | Dim \u00DF As Long\nDim SS As Long |
+n-e-plain | Dim e As Long\nDim \u00E9 As Long |
+n-mu | Dim \u00B5 As Long\nDim M As Long |
+n-ordinal | Dim \u00AA As Long\nDim A As Long |
+n-e-acute-local |  | Dim \u00E9 As Long\nDim \u00C9 As Long
+n-e-acute-sub | Sub \u00E9()\nEnd Sub\nSub \u00C9()\nEnd Sub |

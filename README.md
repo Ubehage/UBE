@@ -32,44 +32,15 @@ The long-term goal is a complete native development system:
 
 **Where UBE is today**
 
-UBE is being rebuilt from scratch to a new, checked
-[design](project-docs/Target-Design.md): a small compiler core, with `String`,
-`Variant`, arrays, objects and the runtime support written in UBE as library
-code. The compiler's own source is valid VB6, so VB6 builds the first
-compiler directly. Nothing compiles yet. The earlier compiler is kept under
-the Git tag `old-compiler-final`.
-
-**What is happening now**
-
-The VB6 bootstrap is finished: the project that VB6 turns into the first
-compiler, with the host modules that connect it to Windows. It builds on a
-clean Windows 11 with VB6, and all its tests pass there. The first library
-module is in: the one table of VB6's rules for operators and conversions.
-The second is in too: the code that lets the compiler work out decimal
-numbers in your source exactly as the finished program would at run time.
-An independent review found a crash and some smaller faults; they are fixed,
-and the code now passes almost 13 million test cases. Along the way UBE
-settled how numbers are shown as text: always correctly rounded, where VB6
-sometimes gets the last digit wrong.
-
-Work on the compiler's front end, the part that reads and checks your
-source, has begun. The compiler now reads a project file and all its source
-files, and reports any mistake in the project file with the exact line and
-column, without ever crashing on a damaged file. It reads the source text in
-UTF-8 or in an older Windows code page, the same way on every system, and
-splits it into words, numbers, strings and symbols just as VB6 does. It now
-also understands the structure of VB6 code: every statement, declaration and
-expression, with VB6's own error messages, and it reads the compiler's own
-source without a single complaint. It understands UBE's own additions too:
-inline assembly, native types and the words for multithreading. It can now
-also work out constant values while it builds, exactly as the finished
-program would: every operator and conversion, with whole numbers that never
-overflow while 128 bits can hold them, checked against more than 6,000
-answers, many of them recorded from VB6 itself. Along the way the tests
-found a VB6 rule nobody had written down, which UBE now follows too. It now
-also understands `#If` and `#Const`, which choose the lines a build uses. They
-behave exactly as in VB6, checked against more than a hundred small programs
-built with VB6 itself. Next comes collecting each file's declarations.
+- UBE is being rebuilt from scratch. It can't turn a program into an .exe yet.
+- **Ready:** VB6 can build the starting version of the compiler, and the first
+  parts of the standard library are written.
+- **Compiler, first half:** most of it is built. The compiler can now read a
+  program, understand how it is put together, and check its names the way VB6
+  does. All tests pass.
+- **Next:** the compiler has to work out what each name means. After that it
+  has to produce real machine code. Once that works, UBE compiles its first
+  program.
 
 See the [language definition](lang-doc/language-spec.md) and the
 [roadmap](compiler/Roadmap.md) for details.
