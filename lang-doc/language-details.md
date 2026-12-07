@@ -209,7 +209,8 @@ VB6's. What VB6 does was measured (`../compiler/vb6-measurements/CONTROL-AND-SOU
   approve the 3 decisions."): the `ConditionalConstants` key; `Win64` as 1; and
   reporting a `#If` left open at its own line, and a `#` line that is no
   directive at its own line (VB6 reports only the end of the file or the
-  `#End If` that follows).
+  `#End If` that follows). The owner approved the undefined name as the
+  `Integer` 0, as VB6 has it, on the same day: "That is also approved".
 - Not built yet: a call in `#Const` (VB6 works out `#Const X = Len("a")`), and
   text compared under `Option Compare Text`; both are reported as not built yet.
 - The earlier compiler also accepted `AndAlso` and `OrElse` here, with
