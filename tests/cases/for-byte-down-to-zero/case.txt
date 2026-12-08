@@ -1,3 +1,0 @@
-# Down to 0: going below 0 is error 6 and leaves the loop at 0 (UBE).
-compiler-exit = 0
-program-exit = 40

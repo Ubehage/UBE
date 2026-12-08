@@ -99,9 +99,11 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.11** (2026-12-08): a `For` loop's start, end and step must each fit the counter's type, as in VB6;
+  otherwise the loop is skipped.
 - **0.0.10** (2026-12-08): `For ... Next` with `Step`, `Next I, J`, and `Exit For`. As in VB6, the start,
   the end and the step are worked out once, when the loop starts; if one of them fails, the loop is
-  skipped. A `Byte` counter can count down (`Step -1`), which VB6 refuses.
+  skipped.
 - **0.0.9** (2026-12-08): a loop whose condition fails with a run-time error is left: the program goes on
   after the whole loop, as in VB6 with `On Error Resume Next`.
 - **0.0.8** (2026-12-08): loops: `Do ... Loop` with `While` or `Until` at either end, `While ... Wend`,

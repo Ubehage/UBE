@@ -344,9 +344,9 @@ End Function
 
 'Writes the start of a For loop as the statement whose block is Label: works out the start, end and step
 '(once, in that order), stores the start in the counter, and enters the loop's head, which goes on while
-'the counter has not passed the end. A run-time error in any of the three, or a start that does not fit the
-'counter, skips the whole loop and leaves the counter as it was (LANGUAGE.md). The end and the step are not
-'stored, so they may be any value. Returns the loop's first statement.
+'the counter has not passed the end. A run-time error in any of the three, or one of them that does not fit
+'the counter's type, skips the whole loop and leaves the counter as it was (LANGUAGE.md). Returns the loop's
+'first statement.
 Private Function EmitForStart(Unit As SourceUnit, State As EmitState, ByVal LoopNode As Long, ByVal Label As String) As Long
   Dim StartNode As Long
   Dim EndNode As Long
@@ -372,6 +372,8 @@ Private Function EmitForStart(Unit As SourceUnit, State As EmitState, ByVal Loop
     AddLine State, "  %" & Label & ".up = icmp sge i128 1, 0"
     EmitForStart = Unit.Nodes(EndNode).NextSibling
   End If
+  EmitCheckFits State, State.Values(EndNode), Unit.Nodes(Declaration).Flags, Label & ".limitfits", Label & ".end"
+  If (StepNode <> 0) Then EmitCheckFits State, State.Values(StepNode), Unit.Nodes(Declaration).Flags, Label & ".stepfits", Label & ".end"
   EmitStore Unit, State, StartValue, Declaration, Label & ".first", Label & ".end"
   AddLine State, "  br label %" & Label & ".head"
   AddLine State, Label & ".head:"
@@ -419,6 +421,14 @@ Private Sub EmitStore(Unit As SourceUnit, State As EmitState, ByVal Value As Str
   Dim TypeCode As Long
 
   TypeCode = Unit.Nodes(Declaration).Flags
+  EmitCheckFits State, Value, TypeCode, Prefix, ErrorLabel
+  AddLine State, "  %" & Prefix & ".value = trunc i128 " & Value & " to " & IRType(TypeCode)
+  AddLine State, "  store " & IRType(TypeCode) & " %" & Prefix & ".value, ptr " & VariableName(Declaration)
+End Sub
+
+'Goes on when a 128-bit value fits a type; otherwise stores error 6 and jumps to ErrorLabel. Prefix names
+'its blocks. Leaves the block where it fits open.
+Private Sub EmitCheckFits(State As EmitState, ByVal Value As String, ByVal TypeCode As Long, ByVal Prefix As String, ByVal ErrorLabel As String)
   AddLine State, "  %" & Prefix & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TypeCode)
   AddLine State, "  %" & Prefix & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TypeCode)
   AddLine State, "  %" & Prefix & ".fits = and i1 %" & Prefix & ".low, %" & Prefix & ".high"
@@ -427,8 +437,6 @@ Private Sub EmitStore(Unit As SourceUnit, State As EmitState, ByVal Value As Str
   AddLine State, "  store i32 " & CStr(ERROR_OVERFLOW) & ", ptr %ctx"
   AddLine State, "  br label %" & ErrorLabel
   AddLine State, Prefix & ".store:"
-  AddLine State, "  %" & Prefix & ".value = trunc i128 " & Value & " to " & IRType(TypeCode)
-  AddLine State, "  store " & IRType(TypeCode) & " %" & Prefix & ".value, ptr " & VariableName(Declaration)
 End Sub
 
 'Returns the IR name of a variable's memory: %v and the number of its Dim node, so any name works.
