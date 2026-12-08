@@ -28,18 +28,16 @@ Private Type EmitState
   EntryAllocas As String 'the copies passed to ByRef parameters (one alloca each), so a loop does not grow the stack
 End Type
 
-'Returns the LLVM IR of the program's procedures. Function Main returns an i32 (a Long); Sub Main returns
-'nothing. MainNode is the procedure the program starts in.
-Public Function EmitProgram(Unit As SourceUnit, ByVal MainNode As Long) As String
+'Returns the LLVM IR of one module: its variables and procedures. The IR of all modules goes into one
+'LLVM module, after EmitShared; names carry the module's number (@m<unit>.g<node>, @m<unit>.p<node>), so
+'they never clash, and the modules can be written one by one in any order. UsesDivide is set when the
+'module needs @ube.divide. Function Main returns an i32 (a Long); Sub Main returns nothing.
+Public Function EmitModule(Unit As SourceUnit, ByRef UsesDivide As Boolean) As String
   Dim State As EmitState
   Dim Node As Long
 
   ReDim State.Lines(0 To 63) As String
   ReDim State.Values(1 To Unit.NodeCount) As String
-  AddLine State, "declare {i128, i1} @llvm.sadd.with.overflow.i128(i128, i128)"
-  AddLine State, "declare {i128, i1} @llvm.ssub.with.overflow.i128(i128, i128)"
-  AddLine State, "declare {i128, i1} @llvm.smul.with.overflow.i128(i128, i128)"
-  AddLine State, "declare ptr @llvm.frameaddress.p0(i32)"
   'The module's variables live as long as the program and start at 0.
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
@@ -52,13 +50,29 @@ Public Function EmitProgram(Unit As SourceUnit, ByVal MainNode As Long) As Strin
   Do While (Node <> 0)
     If ((Unit.Nodes(Node).Kind = NODE_SUB) Or (Unit.Nodes(Node).Kind = NODE_FUNCTION)) Then
       AddLine State, ""
-      EmitProcedure Unit, State, Node, (Node = MainNode)
+      EmitProcedure Unit, State, Node, TokenIs(Unit, Unit.Nodes(Node).Extra, "main")
     End If
     Node = Unit.Nodes(Node).NextSibling
   Loop
-  If State.UsesDivide Then EmitDivideRoutine State
+  If State.UsesDivide Then UsesDivide = True
+  If (State.Count = 0) Then Exit Function
   ReDim Preserve State.Lines(0 To (State.Count - 1)) As String
-  EmitProgram = Join(State.Lines, vbLf) & vbLf
+  EmitModule = Join(State.Lines, vbLf) & vbLf
+End Function
+
+'Returns the IR every program needs once, before its modules: the LLVM functions it uses, and UBE's division
+'routine when a module uses it.
+Public Function EmitShared(ByVal UsesDivide As Boolean) As String
+  Dim State As EmitState
+
+  ReDim State.Lines(0 To 63) As String
+  AddLine State, "declare {i128, i1} @llvm.sadd.with.overflow.i128(i128, i128)"
+  AddLine State, "declare {i128, i1} @llvm.ssub.with.overflow.i128(i128, i128)"
+  AddLine State, "declare {i128, i1} @llvm.smul.with.overflow.i128(i128, i128)"
+  AddLine State, "declare ptr @llvm.frameaddress.p0(i32)"
+  If UsesDivide Then EmitDivideRoutine State
+  ReDim Preserve State.Lines(0 To (State.Count - 1)) As String
+  EmitShared = Join(State.Lines, vbLf) & vbLf
 End Function
 
 'Writes one procedure. Every variable, also one declared inside a block, lives for the whole call and starts
@@ -78,7 +92,7 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
     If IsParameter(Unit, Statement) Then Parameters = Parameters & ", " & ParameterType(Unit, Statement) & " %a" & CStr(Statement)
     Statement = Unit.Nodes(Statement).NextSibling
   Loop
-  AddLine State, "define " & Linkage & ReturnType(Unit, Procedure) & " " & ProcedureName(Procedure, IsMain) & "(ptr %ctx" & Parameters & ") {"
+  AddLine State, "define " & Linkage & ReturnType(Unit, Procedure) & " " & ProcedureName(Unit, Procedure, IsMain) & "(ptr %ctx" & Parameters & ") {"
   AddLine State, "entry:"
   State.EntryLine = State.Count
   State.EntryAllocas = ""
@@ -115,8 +129,30 @@ End Function
 
 'Returns the IR name of a procedure: Main's is fixed (the start-up code calls it), the others are named after
 'their node, so any name works.
-Private Function ProcedureName(ByVal Procedure As Long, ByVal IsMain As Boolean) As String
-  If IsMain Then ProcedureName = IR_MAIN_NAME Else ProcedureName = "@p" & CStr(Procedure)
+Private Function ProcedureName(Unit As SourceUnit, ByVal Procedure As Long, ByVal IsMain As Boolean) As String
+  If IsMain Then
+    ProcedureName = IR_MAIN_NAME
+  Else
+    ProcedureName = "@" & ModulePrefix(Unit, Procedure) & ".p" & CStr(NumberInModule(Unit, Procedure))
+  End If
+End Function
+
+'Returns "m<unit>" for the module a procedure or module variable belongs to: this unit, or for a copy under
+'a NODE_FOREIGN the module it comes from.
+Private Function ModulePrefix(Unit As SourceUnit, ByVal Declaration As Long) As String
+  Dim Parent As Long
+
+  Parent = Unit.Nodes(Declaration).Parent
+  If (Unit.Nodes(Parent).Kind = NODE_FOREIGN) Then
+    ModulePrefix = "m" & CStr(Unit.Nodes(Parent).Flags)
+  Else
+    ModulePrefix = "m" & CStr(Unit.Index)
+  End If
+End Function
+
+'Returns the node number of a procedure or module variable in its own module (a copy keeps it in Origin).
+Private Function NumberInModule(Unit As SourceUnit, ByVal Declaration As Long) As Long
+  If (Unit.Nodes(Declaration).Origin <> 0) Then NumberInModule = Unit.Nodes(Declaration).Origin Else NumberInModule = Declaration
 End Function
 
 'Returns the IR type a procedure returns: void for a Sub, the type of its value for a Function.
@@ -164,10 +200,10 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
   AddLine State, Label & ".call:"
   Returns = ReturnType(Unit, Procedure)
   If (Returns = "void") Then
-    AddLine State, "  notail call void " & ProcedureName(Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
+    AddLine State, "  notail call void " & ProcedureName(Unit, Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
   Else
     If TypeIsSigned(Unit.Nodes(Unit.Nodes(Procedure).Link).Flags) Then Widen = "sext" Else Widen = "zext"
-    AddLine State, "  " & Name & ".value = notail call " & Returns & " " & ProcedureName(Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
+    AddLine State, "  " & Name & ".value = notail call " & Returns & " " & ProcedureName(Unit, Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
     AddLine State, "  " & Name & " = " & Widen & " " & Returns & " " & Name & ".value to i128"
     EmitCall = Name
   End If
@@ -825,12 +861,16 @@ Private Sub EmitCheckFits(State As EmitState, ByVal Value As String, ByVal TypeC
 End Sub
 
 'Returns the IR name of a variable's memory, made from the number of its Dim node, so any name works: %v for
-'a variable of a procedure, @g for one of the module, %a for a ByRef parameter (the address passed to it).
+'a variable of a procedure, @m<unit>.g for one of a module (this one or another), %a for a ByRef parameter
+'(the address passed to it).
 Private Function VariableName(Unit As SourceUnit, ByVal Declaration As Long) As String
+  Dim Parent As Long
+
+  Parent = Unit.Nodes(Declaration).Parent
   If (Unit.Nodes(Declaration).Link = PARAMETER_BYREF) Then
     VariableName = "%a" & CStr(Declaration)
-  ElseIf (Unit.Nodes(Declaration).Parent = Unit.Root) Then
-    VariableName = "@g" & CStr(Declaration)
+  ElseIf ((Parent = Unit.Root) Or (Unit.Nodes(Parent).Kind = NODE_FOREIGN)) Then
+    VariableName = "@" & ModulePrefix(Unit, Declaration) & ".g" & CStr(NumberInModule(Unit, Declaration))
   Else
     VariableName = "%v" & CStr(Declaration)
   End If

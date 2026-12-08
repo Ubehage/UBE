@@ -3,7 +3,7 @@ Attribute VB_Name = "modMain"
 'Portable: everything that talks to the operating system is in modHost.
 Option Explicit
 
-Public Const UBE_VERSION As String = "0.0.18"   'keep equal to MajorVer/MinorVer/RevisionVer in UBE.vbp
+Public Const UBE_VERSION As String = "0.0.19"   'keep equal to MajorVer/MinorVer/RevisionVer in UBE.vbp
 
 'Exit codes of ube.exe.
 Public Const EXIT_COMPILED As Long = 0         'the program was made
@@ -43,7 +43,7 @@ Private Function Compile(Arguments() As String, ByVal ArgumentCount As Long) As 
 
   If (ArgumentCount <> 2) Then
     HostWriteError "UBE " & UBE_VERSION & ": a compiler for the language of Visual Basic 6."
-    HostWriteError "Usage: ube <source file> <output program>"
+    HostWriteError "Usage: ube <source file or project (.UBE)> <output program>"
     Compile = EXIT_CANNOT_RUN
     Exit Function
   End If

@@ -7,6 +7,7 @@
 #
 # Each case is a folder under tests/cases with a case.txt (UTF-8) of "key = value" lines; '#' starts a comment.
 #   source         = <file in the case folder> | none | empty | missing | folder | long-name   (default: Program.bas)
+#                    A project (.UBE or .vbp) brings every other file of the case folder with it.
 #   source-name    = <name the source gets when it is copied for the run>                 (default: its own name)
 #   source-prefix  = <file in the case folder> put in front of the source, source-prefix-repeat times
 #   lock-source    = yes     another process holds the source open while the compiler runs
@@ -115,7 +116,20 @@ function Invoke-Case([string]$Folder) {
         default {
             if ($sourceName -eq '') { $sourceName = $sourceKind }
             $source = Join-Path $dir $sourceName
+            $sourceFolder = Split-Path -Parent $source
+            if (-not (Test-Path -LiteralPath $sourceFolder)) { New-Item -ItemType Directory $sourceFolder | Out-Null }
             [IO.File]::WriteAllBytes($source, [IO.File]::ReadAllBytes((Join-Path $Folder $sourceKind)))
+            if ($sourceKind -match '\.(ube|vbp)$') {
+                # A project: its modules come along, with their folders.
+                foreach ($file in (Get-ChildItem -LiteralPath $Folder -Recurse -File)) {
+                    $relative = $file.FullName.Substring($Folder.Length + 1)
+                    if ($relative -eq 'case.txt' -or $relative -eq $sourceKind) { continue }
+                    $target = Join-Path $dir $relative
+                    $parent = Split-Path -Parent $target
+                    if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory $parent | Out-Null }
+                    [IO.File]::WriteAllBytes($target, [IO.File]::ReadAllBytes($file.FullName))
+                }
+            }
         }
     }
     if ($case.ContainsKey('source-prefix')) {
@@ -225,6 +239,33 @@ function New-DamagedInputs([int]$Seed) {
         for ($k = 0; $k -lt 3; $k++) { $changed[$random.Next(0, $changed.Length)] = [byte]$random.Next(0, 256) }
         [void]$inputs.Add(@{ Name = "changed-$($file.Directory.Name)"; Bytes = $changed })
     }
+    # Projects: every file of the case comes along; once the project file and once a module is damaged.
+    foreach ($project in @(Get-ChildItem -LiteralPath $Cases -Recurse -File -Filter '*.ube' | Sort-Object FullName)) {
+        # The case's folder: the project file may be in a folder of the case.
+        $caseName = $project.FullName.Substring((Resolve-Path -LiteralPath $Cases).Path.TrimEnd('\').Length + 1).Split('\')[0]
+        $folder = Join-Path (Resolve-Path -LiteralPath $Cases).Path $caseName
+        $files = @{}
+        foreach ($file in (Get-ChildItem -LiteralPath $folder -Recurse -File)) {
+            $relative = $file.FullName.Substring($folder.Length + 1)
+            if ($relative -ne 'case.txt') { $files[$relative] = [IO.File]::ReadAllBytes($file.FullName) }
+        }
+        $modules = @($files.Keys | Where-Object { $_ -match '\.bas$' } | Sort-Object)
+        $projectName = $project.FullName.Substring($folder.Length + 1)
+        foreach ($target in @($projectName) + @($modules | Select-Object -First 1)) {
+            if (-not $target) { continue }
+            $original = $files[$target]
+            if ($original.Length -lt 2) { continue }
+            $cut = $random.Next(1, $original.Length)
+            $changed = [byte[]]$original.Clone()
+            for ($k = 0; $k -lt 3; $k++) { $changed[$random.Next(0, $changed.Length)] = [byte]$random.Next(0, 256) }
+            foreach ($variant in @(@{ Kind = "cut-$cut"; Bytes = $original[0..($cut - 1)] }, @{ Kind = 'changed'; Bytes = $changed })) {
+                $copy = @{}
+                foreach ($key in $files.Keys) { $copy[$key] = $files[$key] }
+                $copy[$target] = [byte[]]$variant.Bytes
+                [void]$inputs.Add(@{ Name = "project-$caseName-$($variant.Kind)-$([IO.Path]::GetFileName($target))"; Files = $copy; Source = $projectName })
+            }
+        }
+    }
     $main = "Function Main() As Long`r`n  Main = {0}`r`nEnd Function`r`n"
     [void]$inputs.Add(@{ Name = 'signs-100000'; Bytes = $ascii.GetBytes(($main -f (('- ' * 100000) + '1'))) })
     [void]$inputs.Add(@{ Name = 'digits-100000'; Bytes = $ascii.GetBytes(($main -f ('7' * 100000))) })
@@ -247,9 +288,22 @@ function Invoke-NeverCrash([int]$Seed) {
     New-Item -ItemType Directory $dir | Out-Null
     foreach ($item in (New-DamagedInputs $Seed)) {
         $count++
-        $source = Join-Path $dir 'Program.bas'
         $output = Join-Path $dir 'program.exe'
-        [IO.File]::WriteAllBytes($source, [byte[]]$item.Bytes)
+        if ($item.ContainsKey('Files')) {
+            # A project: written into a folder of its own.
+            $projectDir = Join-Path $dir ('project-' + $count)
+            foreach ($relative in $item.Files.Keys) {
+                $target = Join-Path $projectDir $relative
+                $parent = Split-Path -Parent $target
+                if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory $parent | Out-Null }
+                [IO.File]::WriteAllBytes($target, [byte[]]$item.Files[$relative])
+            }
+            $source = Join-Path $projectDir $item.Source
+            $item.Bytes = [IO.File]::ReadAllBytes($source)
+        } else {
+            $source = Join-Path $dir 'Program.bas'
+            [IO.File]::WriteAllBytes($source, [byte[]]$item.Bytes)
+        }
         $run = Invoke-Hidden $Compiler ('"' + $source + '" "' + $output + '"') 20000
         $problem = ''
         if ($run.Stopped) { $problem = 'stopped after 20000 ms' }

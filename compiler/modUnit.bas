@@ -62,11 +62,21 @@ Public Const NODE_CALL_STATEMENT As Long = 37 'a call as a statement: Token = th
 Public Const NODE_ARGUMENT As Long = 38   'one argument of a call, right after its expression (its child);
                                           'Link = the parameter it is passed to; Flags = ARGUMENT_BY_REFERENCE
                                           'when the variable itself is passed
+Public Const NODE_FOREIGN As Long = 39    'the procedures and module variables of another module of the program,
+                                          'copied under the root of this unit so its checks and IR can use them:
+                                          'Flags = that module's unit number, Extra = its name (a token made for
+                                          'it); each copy's Origin is its node number in that module
 
 'Link of a Dim that is a parameter of its procedure (other Dims have 0). A procedure's parameters are its
 'Dim children with one of these Links, in order; the procedure's Flags is how many there are.
 Public Const PARAMETER_BYVAL As Long = 1   'gets a copy of the value
 Public Const PARAMETER_BYREF As Long = 2   'is the caller's variable (or a copy of an expression)
+
+'Link of a module variable declared Public or Global: other modules see it. (Dim and Private: 0.)
+Public Const VARIABLE_PUBLIC As Long = 3
+
+'Link of a NODE_FOREIGN that holds the Private declarations of its module (the other one holds the Public).
+Public Const FOREIGN_PRIVATE As Long = 1
 
 'Flags of a NODE_ARGUMENT whose expression is only the name of a variable, passed to a ByRef parameter: the
 'variable itself is passed, not its value.
@@ -114,13 +124,17 @@ Public Type NodeInfo
   LastChild As Long
   NextSibling As Long
   Parent As Long       'the node it was added under (0 for expression nodes)
+  Origin As Long       'in a copy under a NODE_FOREIGN: the node number in the module it comes from
 End Type
 
 'A source file and everything the compiler has found in it.
 Public Type SourceUnit
   Path As String
-  Text() As Long          'the source as code points (from 0)
-  TextLength As Long
+  Index As Long           'the module's number in the program (from 1), for names in the IR
+  ModuleName As String    'its Attribute VB_Name, else the name the project gives it
+  Text() As Long          'the source as code points (from 0), then the text of tokens made by AddNameToken
+  TextLength As Long      'the source's length
+  AddedText As Long       'how many code points AddNameToken put after the source
   Tokens() As TokenInfo
   TokenCount As Long
   Nodes() As NodeInfo
@@ -196,6 +210,27 @@ Public Function NextInSource(Unit As SourceUnit, ByVal Node As Long, ByVal Proce
     End If
     Node = Unit.Nodes(Node).Parent
   Loop
+End Function
+
+'Adds a name token whose text is not in the source (a name copied from another module): its text goes after
+'the source. Line and Column say where it is in its own file. Returns the token.
+Public Function AddNameToken(Unit As SourceUnit, ByVal Text As String, ByVal Line As Long, ByVal Column As Long) As Long
+  Dim Start As Long
+  Dim Points() As Long
+  Dim Count As Long
+  Dim Index As Long
+
+  Start = (Unit.TextLength + Unit.AddedText)
+  Count = TextToCodePoints(Text, Points)
+  If (Count > 0) Then
+    ReDim Preserve Unit.Text(0 To (Start + Count - 1)) As Long
+    For Index = 0 To (Count - 1)
+      Unit.Text(Start + Index) = Points(Index)
+    Next Index
+    Unit.AddedText = (Unit.AddedText + Count)
+  End If
+  AddToken Unit, TOKEN_NAME, Start, Count, Line, Column
+  AddNameToken = Unit.TokenCount
 End Function
 
 'Tells whether a node is a parameter (ByVal or ByRef) of its procedure.

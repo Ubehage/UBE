@@ -57,6 +57,8 @@ End Function
 Private Sub ParseTopLevel(Unit As SourceUnit, ByRef AfterProcedure As Boolean)
   Dim Token As Long
   Dim IsProcedureStart As Boolean
+  Dim Before As Long
+  Dim Node As Long
 
   Token = Unit.Cursor
   IsProcedureStart = (TokenIs(Unit, (Token + 1), "sub") Or TokenIs(Unit, (Token + 1), "function"))
@@ -81,8 +83,18 @@ Private Sub ParseTopLevel(Unit As SourceUnit, ByRef AfterProcedure As Boolean)
       SetErrorAt Unit, Token, "Variables outside procedures must come before the first Sub or Function; only comments may come after them."
       Exit Sub
     End If
+    Before = Unit.Nodes(Unit.Root).LastChild
     ParseDim Unit, Unit.Root
-    If Not HasError(Unit) Then Call ExpectLineEnd(Unit)
+    If HasError(Unit) Then Exit Sub
+    If (TokenIs(Unit, Token, "public") Or TokenIs(Unit, Token, "global")) Then
+      'Other modules see these (VB6: Global is Public; Dim and Private keep them in their module).
+      If (Before = 0) Then Node = Unit.Nodes(Unit.Root).FirstChild Else Node = Unit.Nodes(Before).NextSibling
+      Do While (Node <> 0)
+        Unit.Nodes(Node).Link = VARIABLE_PUBLIC
+        Node = Unit.Nodes(Node).NextSibling
+      Loop
+    End If
+    Call ExpectLineEnd(Unit)
   ElseIf TokenIs(Unit, Token, "end") Then
     SetErrorAt Unit, Token, "This End has no Sub or Function to end."
   Else
@@ -90,7 +102,8 @@ Private Sub ParseTopLevel(Unit As SourceUnit, ByRef AfterProcedure As Boolean)
   End If
 End Sub
 
-'Parses Attribute <name> = "<text>", the line VB6 writes at the top of a module.
+'Parses Attribute <name> = "<text>", the line VB6 writes at the top of a module. The node keeps the name's
+'token in Extra and the string's in Flags.
 Private Sub ParseAttribute(Unit As SourceUnit)
   Dim Node As Long
 
@@ -109,7 +122,7 @@ Private Sub ParseAttribute(Unit As SourceUnit)
     SetErrorAt Unit, Unit.Cursor, "The value of the attribute must be a string."
     Exit Sub
   End If
-  Call TakeToken(Unit)
+  Unit.Nodes(Node).Flags = TakeToken(Unit)
   Call ExpectLineEnd(Unit)
 End Sub
 

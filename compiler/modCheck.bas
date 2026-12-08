@@ -14,38 +14,41 @@ Private Type NameTable
   Count As Long
 End Type
 
-'The names a statement can see: the variables of its procedure first, then those of the module, then the
-'procedures (VB6's order).
+'The names a statement can see, in VB6's order (measured 2026-12-08): the variables of its procedure, those
+'of its module, the procedures of its module (Private ones too), then the Public procedures and variables of
+'the other modules. A name that two other modules make Public is ambiguous there.
 Private Type NameScope
   Locals As NameTable      'the variables the procedure has declared so far
   Module As NameTable      'the module's variables
   Procedures As NameTable
+  Foreign As NameTable     'the Public names of the other modules (their copies under the NODE_FOREIGNs)
+  Ambiguous As NameTable   'names that more than one other module makes Public (the second copy)
+  Hidden As NameTable      'the Private names of the other modules, only to say why they cannot be used
   Procedure As Long        'the procedure being checked
 End Type
 
-'Checks the unit and returns its Main node (0 after an error, which it records in the unit). The procedures
-'and the module's variables are known by name before any procedure is checked, so procedures may be written
-'in any order.
-Public Function CheckProgram(Unit As SourceUnit) As Long
-  Dim Scope As NameScope
+'Checks what other modules may see of a unit: its procedures have names of their own and known types, and
+'so do its module variables. Returns False after recording an error in the unit.
+Public Function CheckDeclarations(Unit As SourceUnit) As Boolean
+  Dim Procedures As NameTable
+  Dim Module As NameTable
   Dim Node As Long
-  Dim MainNode As Long
   Dim Found As Long
   Dim Folded As String
 
-  NewNameTable Scope.Procedures
-  NewNameTable Scope.Module
+  NewNameTable Procedures
+  NewNameTable Module
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
     If IsProcedure(Unit, Node) Then
       Folded = TokenFolded(Unit, Unit.Nodes(Node).Extra)
-      Found = LookUp(Scope.Procedures, Folded)
+      Found = LookUp(Procedures, Folded)
       If (Found <> 0) Then
         SetErrorAt Unit, Unit.Nodes(Node).Token, TokenText(Unit, Unit.Nodes(Node).Extra) & " is already declared on line " & _
           CStr(Unit.Tokens(Unit.Nodes(Found).Token).Line) & "."
         Exit Function
       End If
-      AddName Scope.Procedures, Folded, Node
+      AddName Procedures, Folded, Node
       If Not CheckSignature(Unit, Node) Then Exit Function
     End If
     Node = Unit.Nodes(Node).NextSibling
@@ -53,8 +56,8 @@ Public Function CheckProgram(Unit As SourceUnit) As Long
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
     If (Unit.Nodes(Node).Kind = NODE_DIM) Then
-      If Not CheckDim(Unit, Scope.Module, 0, Node) Then Exit Function
-      Found = LookUp(Scope.Procedures, TokenFolded(Unit, Unit.Nodes(Node).Token))
+      If Not CheckDim(Unit, Module, 0, Node) Then Exit Function
+      Found = LookUp(Procedures, TokenFolded(Unit, Unit.Nodes(Node).Token))
       If (Found <> 0) Then
         SetErrorAt Unit, Unit.Nodes(Node).Token, TokenText(Unit, Unit.Nodes(Node).Token) & " is already the name of the " & _
           ProcedureKind(Unit, Found) & " on line " & CStr(Unit.Tokens(Unit.Nodes(Found).Token).Line) & "."
@@ -63,11 +66,140 @@ Public Function CheckProgram(Unit As SourceUnit) As Long
     End If
     Node = Unit.Nodes(Node).NextSibling
   Loop
-  MainNode = LookUp(Scope.Procedures, "main")
-  If (MainNode = 0) Then
-    SetError Unit, "The program has no Sub Main() or Function Main() As Long to start in.", 0, 0
-    Exit Function
+  CheckDeclarations = True
+End Function
+
+'Returns a unit's procedure called Main, or 0.
+Public Function FindMain(Unit As SourceUnit) As Long
+  Dim Node As Long
+
+  Node = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Node <> 0)
+    If IsProcedure(Unit, Node) Then
+      If TokenIs(Unit, Unit.Nodes(Node).Extra, "main") Then
+        FindMain = Node
+        Exit Function
+      End If
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+End Function
+
+'Copies the procedures and module variables of the module Source into Target, so Target's checks and IR can
+'use them: names, types and parameters, each with its node number in Source (Origin). The Public ones go
+'under one NODE_FOREIGN; the Private ones under a second (Link = FOREIGN_PRIVATE), only to tell why Target
+'cannot use them. Source's declarations are checked (CheckDeclarations); Source itself is only read.
+Public Sub CopyDeclarations(Target As SourceUnit, Source As SourceUnit)
+  Dim PublicGroup As Long
+  Dim PrivateGroup As Long
+  Dim Node As Long
+  Dim IsPublic As Boolean
+
+  PublicGroup = AddForeignGroup(Target, Source)
+  PrivateGroup = AddForeignGroup(Target, Source)
+  Target.Nodes(PrivateGroup).Link = FOREIGN_PRIVATE
+  Node = Source.Nodes(Source.Root).FirstChild
+  Do While (Node <> 0)
+    IsPublic = False
+    If IsProcedure(Source, Node) Then
+      IsPublic = Not TokenIs(Source, Source.Nodes(Node).Token, "private")
+    ElseIf (Source.Nodes(Node).Kind = NODE_DIM) Then
+      IsPublic = (Source.Nodes(Node).Link = VARIABLE_PUBLIC)
+    End If
+    If (IsProcedure(Source, Node) Or (Source.Nodes(Node).Kind = NODE_DIM)) Then
+      If IsPublic Then
+        Call CopyDeclaration(Target, Source, Node, PublicGroup)
+      Else
+        Call CopyDeclaration(Target, Source, Node, PrivateGroup)
+      End If
+    End If
+    Node = Source.Nodes(Node).NextSibling
+  Loop
+End Sub
+
+'Adds a NODE_FOREIGN for the module Source to Target and returns it: Flags = Source's unit number, Extra =
+'a token with Source's name.
+Private Function AddForeignGroup(Target As SourceUnit, Source As SourceUnit) As Long
+  Dim Group As Long
+
+  Group = AddNode(Target, NODE_FOREIGN, 1, Target.Root)
+  Target.Nodes(Group).Flags = Source.Index
+  Target.Nodes(Group).Extra = AddNameToken(Target, Source.ModuleName, 0, 0)
+  AddForeignGroup = Group
+End Function
+
+'Copies one declaration of Source (a procedure with its parameters and value, or a module variable) under
+'Parent in Target; names and type names get tokens of their own in Target. Returns the copy. Recurses once,
+'for the parameters of a procedure.
+Private Function CopyDeclaration(Target As SourceUnit, Source As SourceUnit, ByVal Node As Long, ByVal Parent As Long) As Long
+  Dim NameToken As Long
+  Dim Copy As Long
+  Dim Child As Long
+  Dim ChildCopy As Long
+
+  If (Source.Nodes(Node).Kind = NODE_DIM) Then NameToken = Source.Nodes(Node).Token Else NameToken = Source.Nodes(Node).Extra
+  Copy = AddNode(Target, Source.Nodes(Node).Kind, CopyToken(Target, Source, NameToken), Parent)
+  Target.Nodes(Copy).Flags = Source.Nodes(Node).Flags
+  Target.Nodes(Copy).Origin = Node
+  If (Source.Nodes(Node).Kind = NODE_DIM) Then
+    Target.Nodes(Copy).Link = Source.Nodes(Node).Link
+    Target.Nodes(Copy).Extra = CopyToken(Target, Source, Source.Nodes(Node).Extra)
+  Else
+    Target.Nodes(Copy).Extra = Target.Nodes(Copy).Token
+    Child = Source.Nodes(Node).FirstChild
+    Do While (Child <> 0)
+      If (IsParameter(Source, Child) Or (Child = Source.Nodes(Node).Link)) Then
+        ChildCopy = CopyDeclaration(Target, Source, Child, Copy)
+        If (Child = Source.Nodes(Node).Link) Then Target.Nodes(Copy).Link = ChildCopy
+      End If
+      Child = Source.Nodes(Child).NextSibling
+    Loop
   End If
+  CopyDeclaration = Copy
+End Function
+
+'Returns a new name token in Target with the text and place of a token of Source.
+Private Function CopyToken(Target As SourceUnit, Source As SourceUnit, ByVal Token As Long) As Long
+  CopyToken = AddNameToken(Target, TokenText(Source, Token), Source.Tokens(Token).Line, Source.Tokens(Token).Column)
+End Function
+
+'Checks a unit's procedures, after CopyDeclarations has given it the other modules' names. Returns False
+'after recording an error in the unit. The procedures and variables are known by name before any procedure
+'is checked, so procedures may be written in any order.
+Public Function CheckModule(Unit As SourceUnit) As Boolean
+  Dim Scope As NameScope
+  Dim Node As Long
+  Dim Copy As Long
+  Dim Folded As String
+
+  NewNameTable Scope.Procedures
+  NewNameTable Scope.Module
+  NewNameTable Scope.Foreign
+  NewNameTable Scope.Ambiguous
+  NewNameTable Scope.Hidden
+  Node = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Node <> 0)
+    Select Case Unit.Nodes(Node).Kind
+      Case NODE_SUB, NODE_FUNCTION
+        AddName Scope.Procedures, TokenFolded(Unit, Unit.Nodes(Node).Extra), Node
+      Case NODE_DIM
+        AddName Scope.Module, TokenFolded(Unit, Unit.Nodes(Node).Token), Node
+      Case NODE_FOREIGN
+        Copy = Unit.Nodes(Node).FirstChild
+        Do While (Copy <> 0)
+          If (Unit.Nodes(Copy).Kind = NODE_DIM) Then Folded = TokenFolded(Unit, Unit.Nodes(Copy).Token) Else Folded = TokenFolded(Unit, Unit.Nodes(Copy).Extra)
+          If (Unit.Nodes(Node).Link = FOREIGN_PRIVATE) Then
+            If (LookUp(Scope.Hidden, Folded) = 0) Then AddName Scope.Hidden, Folded, Copy
+          ElseIf (LookUp(Scope.Foreign, Folded) = 0) Then
+            AddName Scope.Foreign, Folded, Copy
+          ElseIf (LookUp(Scope.Ambiguous, Folded) = 0) Then
+            AddName Scope.Ambiguous, Folded, Copy
+          End If
+          Copy = Unit.Nodes(Copy).NextSibling
+        Loop
+    End Select
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
 
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
@@ -76,7 +208,63 @@ Public Function CheckProgram(Unit As SourceUnit) As Long
     End If
     Node = Unit.Nodes(Node).NextSibling
   Loop
-  CheckProgram = MainNode
+  CheckModule = True
+End Function
+
+'Returns the copy of another module's Public name (a procedure or a variable) that a token names, or 0. A
+'name that the module itself declares is never looked up here (its own names win). A name that two other
+'modules make Public is ambiguous: that is recorded as an error and 0 returned.
+Private Function FindForeign(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long) As Long
+  Dim Folded As String
+  Dim Second As Long
+
+  Folded = TokenFolded(Unit, Token)
+  Second = LookUp(Scope.Ambiguous, Folded)
+  If (Second <> 0) Then
+    SetErrorAt Unit, Token, "Ambiguous name: " & TokenText(Unit, Token) & " is Public in " & ModuleOf(Unit, LookUp(Scope.Foreign, Folded)) & _
+      " and in " & ModuleOf(Unit, Second) & ", so this module cannot tell which one is meant (VB6: Ambiguous name detected)."
+    Exit Function
+  End If
+  FindForeign = LookUp(Scope.Foreign, Folded)
+End Function
+
+'Returns the name of the module a copied declaration comes from.
+Private Function ModuleOf(Unit As SourceUnit, ByVal Copy As Long) As String
+  Dim Group As Long
+
+  Group = Unit.Nodes(Copy).Parent
+  ModuleOf = TokenText(Unit, Unit.Nodes(Group).Extra)
+End Function
+
+'Returns the procedure a token names: one of the module's own, else a Public one of another module; 0 when
+'there is none (nothing recorded) or the name is ambiguous (recorded).
+Private Function LookUpProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long) As Long
+  Dim Found As Long
+
+  Found = LookUp(Scope.Procedures, TokenFolded(Unit, Token))
+  If (Found = 0) Then
+    Found = FindForeign(Unit, Scope, Token)
+    If (Found <> 0) Then
+      If Not IsProcedure(Unit, Found) Then Found = 0
+    End If
+  End If
+  LookUpProcedure = Found
+End Function
+
+'Records why a name cannot be used when another module has it as Private; returns True when it did.
+Private Function ReportHidden(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long) As Boolean
+  Dim Found As Long
+
+  Found = LookUp(Scope.Hidden, TokenFolded(Unit, Token))
+  If (Found = 0) Then Exit Function
+  If (Unit.Nodes(Found).Kind = NODE_DIM) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Private variable of " & ModuleOf(Unit, Found) & _
+      " (declared with Dim or Private): only that module can use it. Declare it Public there to use it here."
+  Else
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Private " & ProcedureKind(Unit, Found) & " of " & ModuleOf(Unit, Found) & _
+      ": only that module can call it. Make it Public there to call it from here."
+  End If
+  ReportHidden = True
 End Function
 
 'Finds the types of a procedure's parameters and value, so calls can be checked before the procedure
@@ -118,10 +306,22 @@ Private Function ProcedureKind(Unit As SourceUnit, ByVal Procedure As Long) As S
   If (Unit.Nodes(Procedure).Kind = NODE_FUNCTION) Then ProcedureKind = "Function" Else ProcedureKind = "Sub"
 End Function
 
-'Returns the Dim of a variable the procedure can see (its own first, then the module's), or 0.
+'Returns the Dim of a variable the procedure can see (its own first, then the module's, then a Public one of
+'another module unless the module has a procedure of that name), or 0. An ambiguous name is recorded.
 Private Function FindVariable(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long) As Long
-  FindVariable = LookUp(Scope.Locals, TokenFolded(Unit, Token))
-  If (FindVariable = 0) Then FindVariable = LookUp(Scope.Module, TokenFolded(Unit, Token))
+  Dim Found As Long
+
+  Found = LookUp(Scope.Locals, TokenFolded(Unit, Token))
+  If (Found = 0) Then Found = LookUp(Scope.Module, TokenFolded(Unit, Token))
+  If (Found = 0) Then
+    If (LookUp(Scope.Procedures, TokenFolded(Unit, Token)) = 0) Then
+      Found = FindForeign(Unit, Scope, Token)
+      If (Found <> 0) Then
+        If (Unit.Nodes(Found).Kind <> NODE_DIM) Then Found = 0
+      End If
+    End If
+  End If
+  FindVariable = Found
 End Function
 
 'Tells whether a node is a Sub or a Function.
@@ -171,7 +371,7 @@ End Function
 Private Sub ReportNotVariable(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long)
   Dim Found As Long
 
-  Found = LookUp(Scope.Procedures, TokenFolded(Unit, Token))
+  Found = LookUpProcedure(Unit, Scope, Token)
   If (Found = 0) Then
     Call FindName(Unit, Scope, Token)
   ElseIf (Unit.Nodes(Found).Kind = NODE_FUNCTION) Then
@@ -205,7 +405,8 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
       Exit Function
     End If
   End If
-  Found = FindProcedure(Unit, Scope.Procedures, Token)
+  If HasError(Unit) Then Exit Function
+  Found = FindProcedure(Unit, Scope, Token)
   If (Found = 0) Then Exit Function
   If ((Unit.Nodes(Found).Kind = NODE_SUB) And (Unit.Nodes(CallNode).Flags <> 1)) Then
     SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Sub; it has no value. Only a Function gives a value."
@@ -302,10 +503,13 @@ Private Sub ReportArgumentCount(Unit As SourceUnit, ByVal Token As Long, ByVal P
   End If
 End Sub
 
-'Returns the procedure of a name, or 0 after recording that there is none.
-Private Function FindProcedure(Unit As SourceUnit, Procedures As NameTable, ByVal Token As Long) As Long
-  FindProcedure = LookUp(Procedures, TokenFolded(Unit, Token))
-  If (FindProcedure = 0) Then SetErrorAt Unit, Token, "There is no Sub or Function called """ & TokenText(Unit, Token) & """."
+'Returns the procedure of a name, or 0 after recording that there is none (or that it is Private in another
+'module, or ambiguous).
+Private Function FindProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long) As Long
+  FindProcedure = LookUpProcedure(Unit, Scope, Token)
+  If (FindProcedure = 0) Then
+    If Not ReportHidden(Unit, Scope, Token) Then SetErrorAt Unit, Token, "There is no Sub or Function called """ & TokenText(Unit, Token) & """."
+  End If
 End Function
 
 'Checks the counter of a For loop: a declared whole-number variable; links the loop to its Dim.
@@ -369,7 +573,8 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
         Token = Unit.Nodes(Node).Token
         Found = FindVariable(Unit, Scope, Token)
         If (Found = 0) Then
-          Found = LookUp(Scope.Procedures, TokenFolded(Unit, Token))
+          If HasError(Unit) Then Exit Function
+          Found = LookUpProcedure(Unit, Scope, Token)
           If (Found = 0) Then
             Call FindName(Unit, Scope, Token)
             Exit Function
@@ -408,7 +613,9 @@ End Function
 'Returns the Dim node of a variable the procedure can see, or 0 after recording that it is not declared.
 Private Function FindName(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long) As Long
   FindName = FindVariable(Unit, Scope, Token)
-  If (FindName = 0) Then SetErrorAt Unit, Token, """" & TokenText(Unit, Token) & """ is not declared. Declare it with Dim before it is used."
+  If (FindName = 0) Then
+    If Not ReportHidden(Unit, Scope, Token) Then SetErrorAt Unit, Token, """" & TokenText(Unit, Token) & """ is not declared. Declare it with Dim before it is used."
+  End If
 End Function
 
 'Makes an empty table of names.

@@ -60,14 +60,25 @@ Public Function CodePointsToText(CodePoints() As Long, ByVal Start As Long, ByVa
   Dim Index As Long
   Dim Code As Long
   Dim Text As String
+  Dim Size As Long
+  Dim Position As Long
 
+  'The text is made at its full size first and filled in, so long texts take linear time.
+  For Index = Start To (Start + Length - 1)
+    If (CodePoints(Index) >= &H10000) Then Size = (Size + 2) Else Size = (Size + 1)
+  Next Index
+  Text = String$(Size, " ")
+  Position = 1
   For Index = Start To (Start + Length - 1)
     Code = CodePoints(Index)
     If (Code >= &H10000) Then
       Code = (Code - &H10000)
-      Text = Text & ChrW$(&HD800& + (Code \ &H400&)) & ChrW$(&HDC00& + (Code And &H3FF&))
+      Mid$(Text, Position, 1) = ChrW$(&HD800& + (Code \ &H400&))
+      Mid$(Text, (Position + 1), 1) = ChrW$(&HDC00& + (Code And &H3FF&))
+      Position = (Position + 2)
     Else
-      Text = Text & ChrW$(Code)
+      Mid$(Text, Position, 1) = ChrW$(Code)
+      Position = (Position + 1)
     End If
   Next Index
   CodePointsToText = Text

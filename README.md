@@ -51,10 +51,10 @@ The road ahead:
 
 - **Also works:** whole-number variables and expressions, division (`\` and `Mod`), comparisons, logic
   operators, `Boolean`, `If`, `Do`, `While` and `For` loops, `Select Case`, `Sub` and `Function` with
-  `ByVal` and `ByRef` parameters, and variables of the module.
-- **Tested:** over 600 test cases, and a test that feeds the compiler over a thousand damaged files: it
+  `ByVal` and `ByRef` parameters, variables of the module, and programs of several modules.
+- **Tested:** over 650 test cases, and a test that feeds the compiler over two thousand damaged files: it
   never crashes.
-- **Next:** what procedures still lack compared to VB6, then programs of several modules.
+- **Next:** names with their module in front (`Module2.S`), then `Const`.
 
 ## Frequently Asked Questions
 
@@ -89,7 +89,11 @@ lld) in `C:\Program Files\LLVM`:
 
 ```
 ube Program.bas Program.exe
+ube Program.UBE Program.exe
 ```
+
+A program of several modules is a project file, `.UBE`, in the form of VB6's `.vbp` (a `.vbp` works too):
+its `Module=<name>; <file>` lines name the modules.
 
 The repository's folders:
 
@@ -101,6 +105,12 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.19** (2026-12-08): Programs of several modules: `ube Program.UBE Program.exe` compiles a project
+  file in VB6's `.vbp` form (a `.vbp` works too). As in VB6, a module sees its own names first, then the
+  `Public` procedures and variables of the other modules; `Private` ones and those declared with `Dim` stay
+  in their module; a name that two other modules make `Public` is refused where it is used ("ambiguous");
+  a program has one `Main`, in any module. Forms, classes and other parts of a project are refused as not
+  supported yet.
 - **0.0.18** (2026-12-08): `ByRef` parameters, VB6's default: `Sub S(V As Long)` or `ByRef V As Long`. A
   variable passed to one is changed by the procedure. Anything else is passed as a copy: a number, an
   expression, or a variable in parentheses (`S (X)`, `Call S((X))`). As in VB6, a variable of another type

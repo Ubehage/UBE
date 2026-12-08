@@ -1,4 +1,4 @@
 # Only a source file.
 arguments = {source}
 compiler-exit = 2
-message = Usage: ube <source file> <output program>
+message = Usage: ube <source file or project (.UBE)> <output program>
