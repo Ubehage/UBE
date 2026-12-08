@@ -23,6 +23,8 @@ Public Const NODE_NEGATE As Long = 8
 Public Const NODE_ADD As Long = 9
 Public Const NODE_SUBTRACT As Long = 10
 Public Const NODE_MULTIPLY As Long = 11
+Public Const NODE_DIM As Long = 12        'one variable of a Dim: Token = its name, Extra = its type's token, Flags = its type
+Public Const NODE_NAME As Long = 13       'a name in an expression: Token = the name, Link = its Dim
 
 'Expressions are built bottom-up: a node's children always have lower numbers than the node, and the nodes
 'of one expression are numbered without gaps. Their first node is in the statement's Flags, their top node
@@ -43,7 +45,8 @@ Public Type NodeInfo
   Token As Long        'the token where the node starts; messages about the node point here
   Extra As Long        'per kind: the name token of a procedure or attribute, the top node of an assignment's
                        'expression, the token of a number
-  Flags As Long        'per kind: the first node of an assignment's expression
+  Flags As Long        'per kind: the first node of an assignment's expression, the type of a Dim
+  Link As Long         'the Dim a name or an assignment's target refers to (0 for Main), set by the checks
   FirstChild As Long
   LastChild As Long
   NextSibling As Long
@@ -132,6 +135,16 @@ Public Function TokenIs(Unit As SourceUnit, ByVal Token As Long, ByVal Word As S
     If (Code <> AscW(Mid$(Word, (Index + 1), 1))) Then Exit Function
   Next Index
   TokenIs = True
+End Function
+
+'Returns a token's text with A-Z made lower case, for comparing names.
+Public Function TokenFolded(Unit As SourceUnit, ByVal Token As Long) As String
+  TokenFolded = FoldName(TokenText(Unit, Token))
+End Function
+
+'Tells whether a token is a keyword (a word that cannot be a name).
+Public Function TokenIsKeyword(Unit As SourceUnit, ByVal Token As Long) As Boolean
+  If (Unit.Tokens(Token).Kind = TOKEN_NAME) Then TokenIsKeyword = IsKeyword(TokenFolded(Unit, Token))
 End Function
 
 'Tells whether a token is the given one-character symbol.

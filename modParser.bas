@@ -68,6 +68,8 @@ Private Sub ParseTopLevel(Unit As SourceUnit)
     End If
   ElseIf TokenIs(Unit, Token, "end") Then
     SetErrorAt Unit, Token, "This End has no Sub or Function to end."
+  ElseIf TokenIs(Unit, Token, "dim") Then
+    SetErrorAt Unit, Token, "Variables outside a procedure are not supported yet."
   Else
     SetErrorAt Unit, Token, "Only Sub Main or Function Main can be written here; statements belong inside them."
   End If
@@ -164,7 +166,7 @@ Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
       SetErrorAt Unit, StartToken, Kind & " Main has no End " & Kind & "."
       Exit Sub
     ElseIf TokenIs(Unit, Token, "end") Then
-      If TokenIs(Unit, (Token + 1), LCaseAscii(Kind)) Then
+      If TokenIs(Unit, (Token + 1), FoldName(Kind)) Then
         Unit.Cursor = (Token + 2)
         Call ExpectLineEnd(Unit)
         Exit Sub
@@ -183,15 +185,20 @@ Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
   Loop
 End Sub
 
-'Parses one statement inside a procedure: so far only Main = <whole number>.
+'Parses one statement inside a procedure: Dim, or [Let] <name> = <expression>.
 Private Sub ParseStatement(Unit As SourceUnit, ByVal Procedure As Long)
   Dim Token As Long
   Dim Node As Long
 
+  If TokenIs(Unit, Unit.Cursor, "dim") Then
+    ParseDim Unit, Procedure
+    Exit Sub
+  End If
+  If (TokenIs(Unit, Unit.Cursor, "let") And (Unit.Tokens(Unit.Cursor + 1).Kind = TOKEN_NAME)) Then Call TakeToken(Unit)
   Token = Unit.Cursor
-  If (Unit.Tokens(Token).Kind = TOKEN_NAME) And SymbolIs(Unit, (Token + 1), "=") Then
-    If Not TokenIs(Unit, Token, "main") Then
-      SetErrorAt Unit, Token, "Only Main can be given a value yet."
+  If ((Unit.Tokens(Token).Kind = TOKEN_NAME) And SymbolIs(Unit, (Token + 1), "=")) Then
+    If TokenIsKeyword(Unit, Token) Then
+      SetErrorAt Unit, Token, """" & TokenText(Unit, Token) & """ is a keyword; it cannot be given a value."
       Exit Sub
     End If
     Node = AddNode(Unit, NODE_ASSIGNMENT, Token, Procedure)
@@ -210,6 +217,38 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Procedure As Long)
   Else
     SetErrorAt Unit, Token, "A statement was expected here."
   End If
+End Sub
+
+'Parses Dim <name> As <type> [, <name> As <type>]...; each variable becomes a Dim node of the procedure.
+'The types are checked later (modCheck).
+Private Sub ParseDim(Unit As SourceUnit, ByVal Procedure As Long)
+  Dim Node As Long
+
+  Call TakeToken(Unit)
+  Do
+    If (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_NAME) Then
+      SetErrorAt Unit, Unit.Cursor, "The name of a variable was expected here."
+      Exit Sub
+    End If
+    If TokenIsKeyword(Unit, Unit.Cursor) Then
+      SetErrorAt Unit, Unit.Cursor, """" & TokenText(Unit, Unit.Cursor) & """ is a keyword; it cannot be the name of a variable."
+      Exit Sub
+    End If
+    Node = AddNode(Unit, NODE_DIM, TakeToken(Unit), Procedure)
+    If Not TokenIs(Unit, Unit.Cursor, "as") Then
+      SetErrorAt Unit, Unit.Cursor, "As and a type were expected here: every variable needs a type (Variant is not supported yet)."
+      Exit Sub
+    End If
+    Call TakeToken(Unit)
+    If (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_NAME) Then
+      SetErrorAt Unit, Unit.Cursor, "The name of a type was expected here."
+      Exit Sub
+    End If
+    Unit.Nodes(Node).Extra = TakeToken(Unit)
+    If Not SymbolIs(Unit, Unit.Cursor, ",") Then Exit Do
+    Call TakeToken(Unit)
+  Loop
+  Call ExpectLineEnd(Unit)
 End Sub
 
 'Parses an expression: terms joined by + and -, worked out left to right. Returns its top node; the nodes
@@ -312,7 +351,11 @@ Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
         SetErrorAt Unit, Token, "A value was expected here."
       End If
     Case TOKEN_NAME
-      SetErrorAt Unit, Token, """" & TokenText(Unit, Token) & """ is not supported yet: only whole numbers can be used in expressions."
+      If TokenIsKeyword(Unit, Token) Then
+        SetErrorAt Unit, Token, "A value was expected here, not the keyword """ & TokenText(Unit, Token) & """."
+      Else
+        ParsePrimary = AddNode(Unit, NODE_NAME, TakeToken(Unit), 0)
+      End If
     Case TOKEN_END_OF_LINE, TOKEN_END_OF_FILE
       SetErrorAt Unit, Token, "A value is missing here."
     Case Else
@@ -344,16 +387,4 @@ Private Function IsUnsupportedOperator(Unit As SourceUnit, ByVal Token As Long) 
   End If
   SetErrorAt Unit, Token, Text
   IsUnsupportedOperator = True
-End Function
-
-'Returns text with A-Z made lower case; nothing else changes (no regional settings involved).
-Private Function LCaseAscii(ByVal Text As String) As String
-  Dim Index As Long
-  Dim Code As Long
-
-  For Index = 1 To Len(Text)
-    Code = AscW(Mid$(Text, Index, 1))
-    If ((Code >= 65) And (Code <= 90)) Then Mid$(Text, Index, 1) = ChrW$(Code + 32)
-  Next Index
-  LCaseAscii = Text
 End Function

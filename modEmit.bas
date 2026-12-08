@@ -40,6 +40,14 @@ Public Function EmitProgram(Unit As SourceUnit, ByVal MainNode As Long) As Strin
     AddLine State, "define void " & IR_MAIN_NAME & "(ptr %ctx) {"
     AddLine State, "entry:"
   End If
+  Statement = Unit.Nodes(MainNode).FirstChild
+  Do While (Statement <> 0)
+    If (Unit.Nodes(Statement).Kind = NODE_DIM) Then
+      AddLine State, "  " & VariableName(Statement) & " = alloca " & IRType(Unit.Nodes(Statement).Flags)
+      AddLine State, "  store " & IRType(Unit.Nodes(Statement).Flags) & " 0, ptr " & VariableName(Statement)
+    End If
+    Statement = Unit.Nodes(Statement).NextSibling
+  Loop
   AddLine State, "  br label %s1"
   Statement = Unit.Nodes(MainNode).FirstChild
   Number = 1
@@ -62,24 +70,34 @@ Public Function EmitProgram(Unit As SourceUnit, ByVal MainNode As Long) As Strin
   EmitProgram = Join(State.Lines, vbLf) & vbLf
 End Function
 
-'Writes Main = <expression> as statement Number: works out the expression, checks that it fits in a Long
-'and stores it. Any overflow abandons the statement (error 6). Ends by jumping to the next statement.
+'Writes <target> = <expression> as statement Number: works out the expression, checks that it fits in the
+'target's type and stores it. Any overflow abandons the statement (error 6). The target is Main (Link 0) or
+'a variable.
 Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Number As Long)
   Dim Prefix As String
   Dim Value As String
   Dim Fits As String
+  Dim TargetType As Long
+  Dim Target As String
 
+  If (Unit.Nodes(Statement).Link = 0) Then
+    TargetType = TYPE_LONG
+    Target = "%Main"
+  Else
+    TargetType = Unit.Nodes(Unit.Nodes(Statement).Link).Flags
+    Target = VariableName(Unit.Nodes(Statement).Link)
+  End If
   Prefix = "s" & CStr(Number)
   EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Prefix
   Value = State.Values(Unit.Nodes(Statement).Extra)
   Fits = NewTemp(State)
-  AddLine State, "  " & Fits & ".low = icmp sge i128 " & Value & ", -2147483648"
-  AddLine State, "  " & Fits & ".high = icmp sle i128 " & Value & ", 2147483647"
+  AddLine State, "  " & Fits & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TargetType)
+  AddLine State, "  " & Fits & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TargetType)
   AddLine State, "  " & Fits & " = and i1 " & Fits & ".low, " & Fits & ".high"
   AddLine State, "  br i1 " & Fits & ", label %" & Prefix & ".store, label %" & Prefix & ".overflow"
   AddLine State, Prefix & ".store:"
-  AddLine State, "  " & Fits & ".value = trunc i128 " & Value & " to i32"
-  AddLine State, "  store i32 " & Fits & ".value, ptr %Main"
+  AddLine State, "  " & Fits & ".value = trunc i128 " & Value & " to " & IRType(TargetType)
+  AddLine State, "  store " & IRType(TargetType) & " " & Fits & ".value, ptr " & Target
   AddLine State, "  br label %" & Prefix & ".end"
   AddLine State, Prefix & ".overflow:"
   AddLine State, "  store i32 " & CStr(ERROR_OVERFLOW) & ", ptr %ctx"
@@ -97,6 +115,8 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
     Select Case Unit.Nodes(Node).Kind
       Case NODE_NUMBER
         State.Values(Node) = NumberText(Unit, Node)
+      Case NODE_NAME
+        EmitLoad Unit, State, Node
       Case NODE_NEGATE
         EmitChecked State, Node, "ssub", "0", State.Values(Unit.Nodes(Node).FirstChild), Prefix
       Case NODE_ADD, NODE_SUBTRACT, NODE_MULTIPLY
@@ -125,6 +145,30 @@ Private Sub EmitChecked(State As EmitState, ByVal Node As Long, ByVal Operation 
   AddLine State, Mid$(Name, 2) & ".fine:"
   State.Values(Node) = Name
 End Sub
+
+'Loads the variable a name node refers to and widens it to 128 bits (Byte has no sign).
+Private Sub EmitLoad(Unit As SourceUnit, State As EmitState, ByVal Node As Long)
+  Dim Declaration As Long
+  Dim Name As String
+  Dim Widen As String
+
+  Declaration = Unit.Nodes(Node).Link
+  Name = NewTemp(State)
+  If TypeIsSigned(Unit.Nodes(Declaration).Flags) Then Widen = "sext" Else Widen = "zext"
+  AddLine State, "  " & Name & " = load " & IRType(Unit.Nodes(Declaration).Flags) & ", ptr " & VariableName(Declaration)
+  AddLine State, "  " & Name & ".wide = " & Widen & " " & IRType(Unit.Nodes(Declaration).Flags) & " " & Name & " to i128"
+  State.Values(Node) = Name & ".wide"
+End Sub
+
+'Returns the IR name of a variable's memory: %v and the number of its Dim node, so any name works.
+Private Function VariableName(ByVal Declaration As Long) As String
+  VariableName = "%v" & CStr(Declaration)
+End Function
+
+'Returns the IR type of a whole-number type.
+Private Function IRType(ByVal TypeCode As Long) As String
+  IRType = "i" & CStr(TypeBits(TypeCode))
+End Function
 
 'Returns a new %t name for an IR value.
 Private Function NewTemp(State As EmitState) As String

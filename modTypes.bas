@@ -1,0 +1,104 @@
+Attribute VB_Name = "modTypes"
+'The whole-number types UBE knows so far: their names, sizes and ranges.
+Option Explicit
+
+Public Const TYPE_NONE As Long = 0
+Public Const TYPE_BYTE As Long = 1
+Public Const TYPE_INTEGER As Long = 2
+Public Const TYPE_LONG As Long = 3
+Public Const TYPE_LONGLONG As Long = 4
+
+'Returns the type a type name stands for (TYPE_NONE when UBE does not know it). FoldedName is lower case.
+Public Function TypeFromName(ByVal FoldedName As String) As Long
+  Select Case FoldedName
+    Case "byte"
+      TypeFromName = TYPE_BYTE
+    Case "integer"
+      TypeFromName = TYPE_INTEGER
+    Case "long"
+      TypeFromName = TYPE_LONG
+    Case "longlong"
+      TypeFromName = TYPE_LONGLONG
+  End Select
+End Function
+
+'Tells whether a name is a type of VB6 or UBE that is not supported yet. FoldedName is lower case.
+Public Function IsTypeNotSupportedYet(ByVal FoldedName As String) As Boolean
+  Select Case FoldedName
+    Case "boolean", "string", "single", "double", "currency", "date", "variant", "object", "longptr"
+      IsTypeNotSupportedYet = True
+  End Select
+End Function
+
+'Returns the type's name as it is written, with "a" or "an" before it when WithArticle is True.
+Public Function TypeTitle(ByVal TypeCode As Long, ByVal WithArticle As Boolean) As String
+  Select Case TypeCode
+    Case TYPE_BYTE
+      TypeTitle = "Byte"
+    Case TYPE_INTEGER
+      TypeTitle = "Integer"
+    Case TYPE_LONG
+      TypeTitle = "Long"
+    Case TYPE_LONGLONG
+      TypeTitle = "LongLong"
+  End Select
+  If WithArticle Then
+    If (TypeCode = TYPE_INTEGER) Then TypeTitle = "an " & TypeTitle Else TypeTitle = "a " & TypeTitle
+  End If
+End Function
+
+'Returns the type's size in bits.
+Public Function TypeBits(ByVal TypeCode As Long) As Long
+  Select Case TypeCode
+    Case TYPE_BYTE
+      TypeBits = 8
+    Case TYPE_INTEGER
+      TypeBits = 16
+    Case TYPE_LONG
+      TypeBits = 32
+    Case TYPE_LONGLONG
+      TypeBits = 64
+  End Select
+End Function
+
+'Tells whether the type has negative values (Byte has none).
+Public Function TypeIsSigned(ByVal TypeCode As Long) As Boolean
+  TypeIsSigned = (TypeCode <> TYPE_BYTE)
+End Function
+
+'Returns the type's largest value as decimal text.
+Public Function TypeLargest(ByVal TypeCode As Long) As String
+  Select Case TypeCode
+    Case TYPE_BYTE
+      TypeLargest = "255"
+    Case TYPE_INTEGER
+      TypeLargest = "32767"
+    Case TYPE_LONG
+      TypeLargest = "2147483647"
+    Case TYPE_LONGLONG
+      TypeLargest = "9223372036854775807"
+  End Select
+End Function
+
+'Returns the size of the type's smallest value as decimal text, without its minus sign.
+Public Function TypeSmallestMagnitude(ByVal TypeCode As Long) As String
+  Select Case TypeCode
+    Case TYPE_BYTE
+      TypeSmallestMagnitude = "0"
+    Case TYPE_INTEGER
+      TypeSmallestMagnitude = "32768"
+    Case TYPE_LONG
+      TypeSmallestMagnitude = "2147483648"
+    Case TYPE_LONGLONG
+      TypeSmallestMagnitude = "9223372036854775808"
+  End Select
+End Function
+
+'Returns the type's smallest value as decimal text.
+Public Function TypeSmallest(ByVal TypeCode As Long) As String
+  If (TypeCode = TYPE_BYTE) Then
+    TypeSmallest = "0"
+  Else
+    TypeSmallest = "-" & TypeSmallestMagnitude(TypeCode)
+  End If
+End Function

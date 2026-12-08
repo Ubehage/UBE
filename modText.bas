@@ -103,6 +103,33 @@ Public Function TextToCodePoints(ByVal Text As String, CodePoints() As Long) As 
   TextToCodePoints = Count
 End Function
 
+'Returns a name with A-Z made lower case, for comparing names; nothing else changes (no regional settings).
+Public Function FoldName(ByVal Text As String) As String
+  Dim Index As Long
+  Dim Code As Long
+
+  For Index = 1 To Len(Text)
+    Code = AscW(Mid$(Text, Index, 1))
+    If ((Code >= 65) And (Code <= 90)) Then Mid$(Text, Index, 1) = ChrW$(Code + 32)
+  Next Index
+  FoldName = Text
+End Function
+
+'Tells whether a lower-case word is a keyword of VB6 or UBE, which cannot be used as a name.
+Public Function IsKeyword(ByVal Folded As String) As Boolean
+  Select Case Folded
+    Case "and", "as", "asm", "boolean", "byref", "byte", "byval", "call", "callnew", "case", "const", "currency", _
+         "date", "declare", "dim", "do", "double", "each", "else", "elseif", "end", "enum", "eqv", "erase", "error", _
+         "event", "exit", "false", "for", "friend", "function", "get", "global", "gosub", "goto", "if", "imp", _
+         "implements", "in", "integer", "intrinsic", "is", "let", "lib", "like", "long", "longlong", "longptr", _
+         "loop", "lset", "me", "mod", "native", "new", "next", "not", "nothing", "on", "option", "optional", "or", _
+         "paramarray", "preserve", "private", "property", "public", "raiseevent", "redim", "rem", "resume", _
+         "return", "rset", "select", "set", "single", "static", "step", "stop", "string", "sub", "synclock", _
+         "then", "to", "true", "type", "typeof", "until", "variant", "wend", "while", "with", "withevents", "xor"
+      IsKeyword = True
+  End Select
+End Function
+
 'Returns a code point written as U+XXXX (at least four hex digits).
 Public Function CodePointName(ByVal Code As Long) As String
   Dim Digits As String

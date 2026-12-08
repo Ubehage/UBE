@@ -1,11 +1,18 @@
 Attribute VB_Name = "modCheck"
-'Checks that a parsed unit makes a program: exactly one Main, and values that fit where they are stored.
+'Checks that a parsed unit makes a program: exactly one Main, every name declared before it is used, and
+'values that fit where they are stored. Links every name to its Dim.
 Option Explicit
 
-Private Const LONG_LARGEST As String = "2147483647"
-Private Const LONG_SMALLEST_MAGNITUDE As String = "2147483648"
 Private Const LONGLONG_LARGEST As String = "9223372036854775807"
 Private Const LONGLONG_SMALLEST_MAGNITUDE As String = "9223372036854775808"
+
+'The variables a procedure has declared so far, found by name: an open-addressing hash table.
+Private Type NameTable
+  Keys() As String     'folded names; "" = free
+  Nodes() As Long      'their Dim nodes
+  Size As Long         'a power of 2
+  Count As Long
+End Type
 
 'Checks the unit and returns its Main node (0 after an error, which it records in the unit).
 Public Function CheckProgram(Unit As SourceUnit) As Long
@@ -29,46 +36,173 @@ Public Function CheckProgram(Unit As SourceUnit) As Long
     Exit Function
   End If
 
-  Statement = Unit.Nodes(MainNode).FirstChild
-  Do While (Statement <> 0)
-    If (Unit.Nodes(Statement).Kind = NODE_ASSIGNMENT) Then
-      If (Unit.Nodes(MainNode).Kind = NODE_SUB) Then
-        SetErrorAt Unit, Unit.Nodes(Statement).Token, "Sub Main has no value; write Function Main() As Long to give the program an exit code."
-        Exit Function
-      End If
-      If Not CheckNumbers(Unit, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
-      If Not CheckLoneNumber(Unit, Unit.Nodes(Statement).Extra) Then Exit Function
-    End If
-    Statement = Unit.Nodes(Statement).NextSibling
-  Loop
-  CheckProgram = MainNode
+  If CheckProcedure(Unit, MainNode) Then CheckProgram = MainNode
 End Function
 
-'Checks every number in the expression nodes First to Top: it must fit in a LongLong (the largest negative
-'one only right after a minus sign). Returns False after recording an error.
-Private Function CheckNumbers(Unit As SourceUnit, ByVal First As Long, ByVal Top As Long) As Boolean
+'Checks a procedure's statements in order. Returns False after recording an error.
+Private Function CheckProcedure(Unit As SourceUnit, ByVal Procedure As Long) As Boolean
+  Dim Names As NameTable
+  Dim Statement As Long
+  Dim TargetType As Long
+
+  NewNameTable Names
+  Statement = Unit.Nodes(Procedure).FirstChild
+  Do While (Statement <> 0)
+    Select Case Unit.Nodes(Statement).Kind
+      Case NODE_DIM
+        If Not CheckDim(Unit, Names, Statement) Then Exit Function
+      Case NODE_ASSIGNMENT
+        If TokenIs(Unit, Unit.Nodes(Statement).Token, "main") Then
+          If (Unit.Nodes(Procedure).Kind = NODE_SUB) Then
+            SetErrorAt Unit, Unit.Nodes(Statement).Token, "Sub Main has no value; write Function Main() As Long to give the program an exit code."
+            Exit Function
+          End If
+          TargetType = TYPE_LONG
+        Else
+          Unit.Nodes(Statement).Link = FindName(Unit, Names, Unit.Nodes(Statement).Token)
+          If (Unit.Nodes(Statement).Link = 0) Then Exit Function
+          TargetType = Unit.Nodes(Unit.Nodes(Statement).Link).Flags
+        End If
+        If Not CheckExpression(Unit, Names, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
+        If Not CheckLoneNumber(Unit, Unit.Nodes(Statement).Extra, TargetType) Then Exit Function
+    End Select
+    Statement = Unit.Nodes(Statement).NextSibling
+  Loop
+  CheckProcedure = True
+End Function
+
+'Checks one variable of a Dim: its name is new and its type is known; then adds it to the names.
+Private Function CheckDim(Unit As SourceUnit, Names As NameTable, ByVal Node As Long) As Boolean
+  Dim Folded As String
+  Dim TypeCode As Long
+  Dim Found As Long
+
+  Folded = TokenFolded(Unit, Unit.Nodes(Node).Token)
+  If (Folded = "main") Then
+    SetErrorAt Unit, Unit.Nodes(Node).Token, "Main is already declared: it is the name of this procedure."
+    Exit Function
+  End If
+  Found = LookUp(Names, Folded)
+  If (Found <> 0) Then
+    SetErrorAt Unit, Unit.Nodes(Node).Token, """" & TokenText(Unit, Unit.Nodes(Node).Token) & """ is already declared on line " & _
+      CStr(Unit.Tokens(Unit.Nodes(Found).Token).Line) & "."
+    Exit Function
+  End If
+  TypeCode = TypeFromName(TokenFolded(Unit, Unit.Nodes(Node).Extra))
+  If (TypeCode = TYPE_NONE) Then
+    If IsTypeNotSupportedYet(TokenFolded(Unit, Unit.Nodes(Node).Extra)) Then
+      SetErrorAt Unit, Unit.Nodes(Node).Extra, "The type " & TokenText(Unit, Unit.Nodes(Node).Extra) & " is not supported yet."
+    Else
+      SetErrorAt Unit, Unit.Nodes(Node).Extra, "There is no type called """ & TokenText(Unit, Unit.Nodes(Node).Extra) & """."
+    End If
+    Exit Function
+  End If
+  Unit.Nodes(Node).Flags = TypeCode
+  AddName Names, Folded, Node
+  CheckDim = True
+End Function
+
+'Checks the expression nodes First to Top: every name is declared (and linked to its Dim), and every number
+'fits in a LongLong (the largest negative one only right after a minus sign). Returns False after an error.
+Private Function CheckExpression(Unit As SourceUnit, Names As NameTable, ByVal First As Long, ByVal Top As Long) As Boolean
   Dim Node As Long
   Dim Negated As Boolean
 
   For Node = First To Top
-    If (Unit.Nodes(Node).Kind = NODE_NUMBER) Then
-      Negated = False
-      If (Node < Top) Then Negated = ((Unit.Nodes(Node + 1).Kind = NODE_NEGATE) And (Unit.Nodes(Node + 1).FirstChild = Node))
-      If Not DigitsFit(NumberText(Unit, Node), Negated, LONGLONG_LARGEST, LONGLONG_SMALLEST_MAGNITUDE) Then
-        SetErrorAt Unit, Unit.Nodes(Node).Token, "The number " & Shortened(NumberText(Unit, Node)) & _
-          " is too large: whole numbers go from -9223372036854775808 to 9223372036854775807."
-        Exit Function
-      End If
-    End If
+    Select Case Unit.Nodes(Node).Kind
+      Case NODE_NAME
+        If TokenIs(Unit, Unit.Nodes(Node).Token, "main") Then
+          SetErrorAt Unit, Unit.Nodes(Node).Token, "Main cannot be read: in VB6 that would call Main again. Keep the value in a variable instead."
+          Exit Function
+        End If
+        Unit.Nodes(Node).Link = FindName(Unit, Names, Unit.Nodes(Node).Token)
+        If (Unit.Nodes(Node).Link = 0) Then Exit Function
+      Case NODE_NUMBER
+        Negated = False
+        If (Node < Top) Then Negated = ((Unit.Nodes(Node + 1).Kind = NODE_NEGATE) And (Unit.Nodes(Node + 1).FirstChild = Node))
+        If Not DigitsFit(NumberText(Unit, Node), Negated, LONGLONG_LARGEST, LONGLONG_SMALLEST_MAGNITUDE) Then
+          SetErrorAt Unit, Unit.Nodes(Node).Token, "The number " & Shortened(NumberText(Unit, Node)) & _
+            " is too large: whole numbers go from -9223372036854775808 to 9223372036854775807."
+          Exit Function
+        End If
+    End Select
   Next Node
-  CheckNumbers = True
+  CheckExpression = True
 End Function
 
-'Checks a number standing alone (with or without a minus sign) that is stored in Main: when it cannot fit
-'in a Long, that is known now and refused. Returns False after recording an error.
-Private Function CheckLoneNumber(Unit As SourceUnit, ByVal Top As Long) As Boolean
+'Returns the Dim node of a name, or 0 after recording that it is not declared.
+Private Function FindName(Unit As SourceUnit, Names As NameTable, ByVal Token As Long) As Long
+  FindName = LookUp(Names, TokenFolded(Unit, Token))
+  If (FindName = 0) Then SetErrorAt Unit, Token, """" & TokenText(Unit, Token) & """ is not declared. Declare it with Dim before it is used."
+End Function
+
+'Makes an empty table of names.
+Private Sub NewNameTable(Names As NameTable)
+  Names.Size = 64
+  Names.Count = 0
+  ReDim Names.Keys(0 To (Names.Size - 1)) As String
+  ReDim Names.Nodes(0 To (Names.Size - 1)) As Long
+End Sub
+
+'Returns the node stored for a folded name, or 0.
+Private Function LookUp(Names As NameTable, ByVal Folded As String) As Long
+  Dim Slot As Long
+
+  Slot = (HashOf(Folded) And (Names.Size - 1))
+  Do While (Len(Names.Keys(Slot)) > 0)
+    If (StrComp(Names.Keys(Slot), Folded, vbBinaryCompare) = 0) Then
+      LookUp = Names.Nodes(Slot)
+      Exit Function
+    End If
+    Slot = ((Slot + 1) And (Names.Size - 1))
+  Loop
+End Function
+
+'Stores a folded name that is not in the table yet; the table doubles when half full.
+Private Sub AddName(Names As NameTable, ByVal Folded As String, ByVal Node As Long)
+  Dim OldKeys() As String
+  Dim OldNodes() As Long
+  Dim Index As Long
+  Dim Slot As Long
+
+  If (((Names.Count + 1) * 2&) > Names.Size) Then
+    OldKeys = Names.Keys
+    OldNodes = Names.Nodes
+    Names.Size = (Names.Size * 2&)
+    ReDim Names.Keys(0 To (Names.Size - 1)) As String
+    ReDim Names.Nodes(0 To (Names.Size - 1)) As Long
+    Names.Count = 0
+    For Index = 0 To UBound(OldKeys)
+      If (Len(OldKeys(Index)) > 0) Then AddName Names, OldKeys(Index), OldNodes(Index)
+    Next Index
+  End If
+  Slot = (HashOf(Folded) And (Names.Size - 1))
+  Do While (Len(Names.Keys(Slot)) > 0)
+    Slot = ((Slot + 1) And (Names.Size - 1))
+  Loop
+  Names.Keys(Slot) = Folded
+  Names.Nodes(Slot) = Node
+  Names.Count = (Names.Count + 1)
+End Sub
+
+'Returns a hash of a text (kept below 2^24, so no overflow).
+Private Function HashOf(ByVal Text As String) As Long
+  Dim Index As Long
+  Dim Hash As Long
+
+  Hash = 5381
+  For Index = 1 To Len(Text)
+    Hash = ((((Hash * 33&) Xor (AscW(Mid$(Text, Index, 1)) And &HFFFF&))) And &HFFFFFF)
+  Next Index
+  HashOf = Hash
+End Function
+
+'Checks a number standing alone (with or without a minus sign) that is stored in a TargetType: when it
+'cannot fit, that is known now and refused. Returns False after recording an error.
+Private Function CheckLoneNumber(Unit As SourceUnit, ByVal Top As Long, ByVal TargetType As Long) As Boolean
   Dim Number As Long
   Dim Negated As Boolean
+  Dim Sign As String
 
   Number = Top
   If (Unit.Nodes(Top).Kind = NODE_NEGATE) Then
@@ -76,12 +210,10 @@ Private Function CheckLoneNumber(Unit As SourceUnit, ByVal Top As Long) As Boole
     Negated = True
   End If
   If (Unit.Nodes(Number).Kind = NODE_NUMBER) Then
-    If Not DigitsFit(NumberText(Unit, Number), Negated, LONG_LARGEST, LONG_SMALLEST_MAGNITUDE) Then
-      If Negated Then
-        SetErrorAt Unit, Unit.Nodes(Top).Token, "The number -" & Shortened(NumberText(Unit, Number)) & " does not fit in a Long (-2147483648 to 2147483647)."
-      Else
-        SetErrorAt Unit, Unit.Nodes(Top).Token, "The number " & Shortened(NumberText(Unit, Number)) & " does not fit in a Long (-2147483648 to 2147483647)."
-      End If
+    If Not DigitsFit(NumberText(Unit, Number), Negated, TypeLargest(TargetType), TypeSmallestMagnitude(TargetType)) Then
+      If Negated Then Sign = "-"
+      SetErrorAt Unit, Unit.Nodes(Top).Token, "The number " & Sign & Shortened(NumberText(Unit, Number)) & " does not fit in " & _
+        TypeTitle(TargetType, True) & " (" & TypeSmallest(TargetType) & " to " & TypeLargest(TargetType) & ")."
       Exit Function
     End If
   End If

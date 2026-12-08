@@ -89,6 +89,9 @@ ube Program.bas Program.exe
 
 ## Changes
 
+- **0.0.4** (2026-12-08): local variables: `Dim X As Long` (also `Byte`, `Integer`, `LongLong`), several in one
+  `Dim`, `Let`. A variable must be declared before it is used. A value that does not fit a variable's type
+  is a run-time error that skips the statement.
 - **0.0.3** (2026-12-08): whole-number expressions: `+`, `-`, `*`, signs and parentheses, worked out in
   128 bits, so a value on the way may be as large as needed. A result that does not fit where it is stored
   is a run-time error: the statement is skipped and the program goes on, as UBE's errors are silent.

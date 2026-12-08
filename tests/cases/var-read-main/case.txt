@@ -1,0 +1,4 @@
+# Main cannot be read (in VB6 that calls Main again).
+compiler-exit = 1
+message = {source}(2,10): error:
+message = Main
