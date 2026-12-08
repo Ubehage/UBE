@@ -31,7 +31,7 @@ Coders spend hours and hours coding in UBE, and a crash loses their work. A malf
 - **Prove it.** Every crash fix comes with a small synthetic regression test that panicked before the fix.
 
 ### When in doubt, do it like VB6
-When a question comes up about how a specific function or language feature should behave, the answer is: just like VB6 does it, unless that contradicts a UBE definition. The UBE definitions are the normative documents in `lang-doc/`.
+When a question comes up about how a specific function or language feature should behave, the answer is: just like VB6 does it, unless that contradicts a UBE definition. The UBE definition is the language definition in `lang-doc/` (rewritten from scratch in step 0 of `project-docs/Roadmap.md`).
 
 ### Keep the root clean and stay within your folder
 Agents must never add temporary files, scripts, or similar task artifacts to the repository root. The root must remain the root, nothing more.
@@ -53,7 +53,7 @@ Claim verification only when the relevant predefined test, assertion, comparison
 
 ### Watch how long the compiler takes to build itself
 An earlier attempt at this compiler worked but took hours to run, and nobody noticed for several sessions. That must not happen again.
-- After every change to the compiler or to UBECore, read how long the compiler took to build its own source (`bootstrap/tools/build-compiler.ps1` prints "Compiler process elapsed milliseconds") and compare it with the time before the change.
+- From the step in which the compiler first builds itself (`project-docs/Roadmap.md`, step 7), after every change to the compiler or to UBECore, read how long the compiler took to build its own source and compare it with the time before the change.
 - Report that time with the verification results of the change.
 - A build that takes more than three minutes demands an explanation, and so does a clear rise below that. The time may be whatever the work honestly needs; what must be ruled out is wasted work, such as a loop that runs more often than it has to or work that is done again for something already done. Find the cause and fix it, or explain it to the owner, before building anything on top of it.
 
@@ -66,15 +66,17 @@ Reproduce a problem with the smallest focused sample that isolates what actually
 **Focused fixes to the clean bootstrap seed or production compiler that are necessary to complete an approved roadmap item do not require separate architectural approval.**
 
 
-### A later feature may be brought forward when a step needs it
-When the step in hand cannot be finished because it needs a piece the plan
-schedules later, add that piece now, only as much of it as the step needs,
-and record in the plan what was brought forward. The owner, 2026-12-08 (on
-adding the library's `Whole` type during P6): "Yes, and for all future locks
-like this you may add otherwise later features when you need them."
+### When a step needs something the plan builds later, stop and fix the plan
+Every step of `project-docs/Roadmap.md` lists what it needs, and all of it must come from
+earlier steps. When the step in hand cannot be finished because it needs a piece the plan
+schedules later, do not build that piece quietly and do not work around it: stop, describe
+the gap, and propose a corrected order to the owner. Code continues only after the owner
+approves the corrected plan. (This replaces the earlier rule that let agents bring later
+features forward, which hid a broken order for weeks; the owner approved the change on
+2026-12-08: "Please change those.")
 
 ### Know what you are working on
-Before any work, read `Workplan.md` and `project-docs/Project-Vision.md`. In your first message,
+Before any work, read `Workplan.md` and `project-docs/Roadmap.md`. In your first message,
 name the Workplan or roadmap item the task implements.
 Do not redefine, rename, or reinterpret established terms. If the plan or a definition conflicts
 with the task, stop, describe the conflict, and ask (a subagent asks its parent). Where the plan
@@ -100,7 +102,7 @@ has to be a written instruction, or it might get lost."
 When an agent's decision needs the owner's approval, present it briefly and in plain words,
 without technical detail. For each decision say:
 - what it means for someone writing UBE programs, with a small everyday example;
-- why it fits the project vision (`project-docs/Project-Vision.md`).
+- why it fits the project vision ("What we are building" in `project-docs/Roadmap.md`).
 
 Keep it to a few short lines per decision. No tables, no internals, no measurement detail;
 those belong in the documents, which the presentation may point to. The owner, 2026-12-07:

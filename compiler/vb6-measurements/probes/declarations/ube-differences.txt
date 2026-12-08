@@ -1,4 +1,0 @@
-# Where UBE answers a case of this probe differently from VB6 (Target-Design 9.2): the case,
-# UBE's answer in the form of vb6-build.txt, and the reason.
-# name | UBE's answer | reason
-m-dim-bracket | refused: Line 2 : Ambiguous name detected: A | not built yet: VB6 refuses [name] in a declaration (CONTROL-AND-SOURCE.md S16), a rule of the parser; UBE reads [A] as A and finds the name twice
