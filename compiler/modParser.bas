@@ -206,23 +206,27 @@ Private Sub ReportOpenBlock(Unit As SourceUnit, Blocks As BlockStack)
   SetErrorAt Unit, Unit.Nodes(Node).Token, "This " & BlockTitle(Unit, Node) & " has no " & BlockEnd(Unit, Node) & "."
 End Sub
 
-'Returns the word that starts a block: If, Do or While.
+'Returns the word that starts a block: If, Do, While or For.
 Private Function BlockTitle(Unit As SourceUnit, ByVal Node As Long) As String
   If (Unit.Nodes(Node).Kind = NODE_IF) Then
     BlockTitle = "If"
   ElseIf (Unit.Nodes(Node).Flags = LOOP_DO) Then
     BlockTitle = "Do"
+  ElseIf (Unit.Nodes(Node).Flags = LOOP_FOR) Then
+    BlockTitle = "For"
   Else
     BlockTitle = "While"
   End If
 End Function
 
-'Returns the words that end a block: End If, Loop or Wend.
+'Returns the words that end a block: End If, Loop, Next or Wend.
 Private Function BlockEnd(Unit As SourceUnit, ByVal Node As Long) As String
   If (Unit.Nodes(Node).Kind = NODE_IF) Then
     BlockEnd = "End If"
   ElseIf (Unit.Nodes(Node).Flags = LOOP_DO) Then
     BlockEnd = "Loop"
+  ElseIf (Unit.Nodes(Node).Flags = LOOP_FOR) Then
+    BlockEnd = "Next"
   Else
     BlockEnd = "Wend"
   End If
@@ -294,6 +298,10 @@ Private Sub ParseLine(Unit As SourceUnit, ByVal Procedure As Long, Blocks As Blo
         ParseLoopEnd Unit, Blocks
       ElseIf TokenIs(Unit, Token, "wend") Then
         ParseWend Unit, Blocks
+      ElseIf TokenIs(Unit, Token, "for") Then
+        ParseFor Unit, Procedure, Blocks
+      ElseIf TokenIs(Unit, Token, "next") Then
+        ParseNext Unit, Blocks
       ElseIf TokenIs(Unit, Token, "exit") Then
         ParseExit Unit, Procedure, Blocks
       Else
@@ -412,6 +420,105 @@ Private Sub ParseWend(Unit As SourceUnit, Blocks As BlockStack)
   CheckStatementEnd Unit, Blocks
 End Sub
 
+'Parses For <counter> = <start> To <end> [Step <step>], which starts a For loop that Next ends. The counter
+'is checked in modCheck; start, end and step become the loop's first children (NODE_FOR_VALUE).
+Private Sub ParseFor(Unit As SourceUnit, ByVal Procedure As Long, Blocks As BlockStack)
+  Dim Token As Long
+  Dim Counter As Long
+  Dim LoopNode As Long
+  Dim Index As Long
+  Dim Other As Long
+
+  Token = TakeToken(Unit)
+  Counter = Unit.Cursor
+  If TokenIs(Unit, Counter, "each") Then
+    SetErrorAt Unit, Counter, "For Each is not supported yet."
+    Exit Sub
+  End If
+  If ((Unit.Tokens(Counter).Kind <> TOKEN_NAME) Or TokenIsKeyword(Unit, Counter)) Then
+    SetErrorAt Unit, Counter, "The name of the counter variable was expected here."
+    Exit Sub
+  End If
+  For Index = 1 To Blocks.Count
+    Other = Blocks.Nodes(Index)
+    If (Unit.Nodes(Other).Kind = NODE_LOOP) Then
+      If (Unit.Nodes(Other).Flags = LOOP_FOR) Then
+        If (StrComp(TokenFolded(Unit, Unit.Nodes(Other).Extra), TokenFolded(Unit, Counter), vbBinaryCompare) = 0) Then
+          SetErrorAt Unit, Counter, """" & TokenText(Unit, Counter) & """ is already the counter of the For on line " & _
+            CStr(Unit.Tokens(Unit.Nodes(Other).Token).Line) & ", which is still open."
+          Exit Sub
+        End If
+      End If
+    End If
+  Next Index
+  Call TakeToken(Unit)
+  If Not SymbolIs(Unit, Unit.Cursor, "=") Then
+    SetErrorAt Unit, Unit.Cursor, "= was expected here."
+    Exit Sub
+  End If
+  Call TakeToken(Unit)
+  LoopNode = AddNode(Unit, NODE_LOOP, Token, CurrentContainer(Unit, Procedure, Blocks))
+  Unit.Nodes(LoopNode).Flags = LOOP_FOR
+  Unit.Nodes(LoopNode).Extra = Counter
+  PushBlock Unit, Blocks, LoopNode
+  If Not ParseForValue(Unit, LoopNode) Then Exit Sub
+  If Not TokenIs(Unit, Unit.Cursor, "to") Then
+    SetErrorAt Unit, Unit.Cursor, "To was expected here."
+    Exit Sub
+  End If
+  Call TakeToken(Unit)
+  If Not ParseForValue(Unit, LoopNode) Then Exit Sub
+  If TokenIs(Unit, Unit.Cursor, "step") Then
+    Call TakeToken(Unit)
+    If Not ParseForValue(Unit, LoopNode) Then Exit Sub
+  End If
+  CheckStatementEnd Unit, Blocks
+End Sub
+
+'Parses a start, end or step value of a For into the loop's next child. Returns False after an error.
+Private Function ParseForValue(Unit As SourceUnit, ByVal LoopNode As Long) As Boolean
+  Dim Node As Long
+
+  Node = AddNode(Unit, NODE_FOR_VALUE, Unit.Cursor, LoopNode)
+  Unit.Nodes(Node).Flags = (Unit.NodeCount + 1)
+  Unit.Nodes(Node).Extra = ParseValue(Unit)
+  ParseForValue = Not HasError(Unit)
+End Function
+
+'Parses Next [<counter> [, <counter>]...]: each name ends the innermost For, which must count it (VB6).
+Private Sub ParseNext(Unit As SourceUnit, Blocks As BlockStack)
+  Dim Token As Long
+  Dim Place As Long
+  Dim LoopNode As Long
+
+  Token = TakeToken(Unit)
+  Do
+    Place = Token
+    If (Unit.Tokens(Unit.Cursor).Kind = TOKEN_NAME) Then Place = Unit.Cursor
+    If Not InLoop(Unit, Blocks, LOOP_FOR) Then
+      SetErrorAt Unit, Place, "This Next has no For before it."
+      Exit Sub
+    End If
+    LoopNode = Blocks.Nodes(Blocks.Count)
+    If (Unit.Tokens(Unit.Cursor).Kind = TOKEN_NAME) Then
+      If (StrComp(TokenFolded(Unit, Unit.Cursor), TokenFolded(Unit, Unit.Nodes(LoopNode).Extra), vbBinaryCompare) <> 0) Then
+        SetErrorAt Unit, Unit.Cursor, "This Next names """ & TokenText(Unit, Unit.Cursor) & """, but the For it ends counts """ & _
+          TokenText(Unit, Unit.Nodes(LoopNode).Extra) & """."
+        Exit Sub
+      End If
+      Call TakeToken(Unit)
+    End If
+    PopBlock Unit, Blocks
+    If Not SymbolIs(Unit, Unit.Cursor, ",") Then Exit Do
+    Call TakeToken(Unit)
+    If (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_NAME) Then
+      SetErrorAt Unit, Unit.Cursor, "The name of a For counter was expected here."
+      Exit Sub
+    End If
+  Loop
+  CheckStatementEnd Unit, Blocks
+End Sub
+
 'Parses Exit Do (leaves the innermost Do loop, also from inside a While loop, as in VB6) and Exit Loop
 '(leaves every loop at once: the outermost one in the procedure).
 Private Sub ParseExit(Unit As SourceUnit, ByVal Procedure As Long, Blocks As BlockStack)
@@ -445,11 +552,24 @@ Private Sub ParseExit(Unit As SourceUnit, ByVal Procedure As Long, Blocks As Blo
       SetErrorAt Unit, Token, "Exit Loop can only be inside a loop."
       Exit Sub
     End If
-  ElseIf (TokenIs(Unit, Unit.Cursor, "for") Or TokenIs(Unit, Unit.Cursor, "sub") Or TokenIs(Unit, Unit.Cursor, "function")) Then
+  ElseIf TokenIs(Unit, Unit.Cursor, "for") Then
+    For Index = Blocks.Count To 1 Step -1
+      If (Unit.Nodes(Blocks.Nodes(Index)).Kind = NODE_LOOP) Then
+        If (Unit.Nodes(Blocks.Nodes(Index)).Flags = LOOP_FOR) Then
+          Target = Blocks.Nodes(Index)
+          Exit For
+        End If
+      End If
+    Next Index
+    If (Target = 0) Then
+      SetErrorAt Unit, Token, "Exit For can only be inside a For loop."
+      Exit Sub
+    End If
+  ElseIf (TokenIs(Unit, Unit.Cursor, "sub") Or TokenIs(Unit, Unit.Cursor, "function")) Then
     SetErrorAt Unit, Token, "Exit " & TokenText(Unit, Unit.Cursor) & " is not supported yet."
     Exit Sub
   Else
-    SetErrorAt Unit, Unit.Cursor, "Do or Loop was expected after Exit."
+    SetErrorAt Unit, Unit.Cursor, "Do, For or Loop was expected after Exit."
     Exit Sub
   End If
   Call TakeToken(Unit)

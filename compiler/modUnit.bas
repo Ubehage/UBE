@@ -43,10 +43,13 @@ Public Const NODE_EXIT As Long = 25       'Exit Do or Exit Loop: Link = the loop
 Public Const NODE_WHILE_TEST As Long = 26 'goes on while the condition is True, else leaves its loop;
                                           'the condition's first node in Flags, its top node in Extra
 Public Const NODE_UNTIL_TEST As Long = 27 'leaves its loop when the condition is True, else goes on
+Public Const NODE_FOR_VALUE As Long = 28  'the start, end or (optional) step of a For: its loop's first two
+                                          'or three children; the expression's first node in Flags, top in Extra
 
-'Loops (Flags of NODE_LOOP).
+'Loops (Flags of NODE_LOOP). A For loop also has the counter's name token in Extra and its Dim in Link.
 Public Const LOOP_DO As Long = 1
 Public Const LOOP_WHILE_WEND As Long = 2
+Public Const LOOP_FOR As Long = 3
 
 'Comparisons (Flags of NODE_COMPARE).
 Public Const COMPARE_EQUAL As Long = 1

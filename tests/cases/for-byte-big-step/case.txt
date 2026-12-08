@@ -1,0 +1,3 @@
+# A step that does not fit a Byte: one round, then error 6 leaves the loop (UBE).
+compiler-exit = 0
+program-exit = 11

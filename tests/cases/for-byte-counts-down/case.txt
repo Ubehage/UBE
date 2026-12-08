@@ -1,0 +1,3 @@
+# A Byte counts down with Step -1: the step is not stored (UBE; VB6 gives error 6).
+compiler-exit = 0
+program-exit = 50

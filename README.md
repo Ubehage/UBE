@@ -50,10 +50,9 @@ The road ahead:
   ```
 
 - **Also works:** whole-number variables and expressions, comparisons, logic operators, `Boolean`, `If`,
-  and `Do` and `While` loops.
-- **Tested:** almost 300 test cases, and a test that feeds the compiler hundreds of damaged files: it never
-  crashes.
-- **Next:** `For` loops and `Select Case`.
+  and `Do`, `While` and `For` loops.
+- **Tested:** 350 test cases, and a test that feeds the compiler a thousand damaged files: it never crashes.
+- **Next:** `Select Case`, then division.
 
 ## Frequently Asked Questions
 
@@ -100,6 +99,9 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.10** (2026-12-08): `For ... Next` with `Step`, `Next I, J`, and `Exit For`. As in VB6, the start,
+  the end and the step are worked out once, when the loop starts; if one of them fails, the loop is
+  skipped. A `Byte` counter can count down (`Step -1`), which VB6 refuses.
 - **0.0.9** (2026-12-08): a loop whose condition fails with a run-time error is left: the program goes on
   after the whole loop, as in VB6 with `On Error Resume Next`.
 - **0.0.8** (2026-12-08): loops: `Do ... Loop` with `While` or `Until` at either end, `While ... Wend`,

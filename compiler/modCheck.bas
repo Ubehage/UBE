@@ -66,7 +66,11 @@ Private Function CheckProcedure(Unit As SourceUnit, ByVal Procedure As Long) As 
         End If
         If Not CheckExpression(Unit, Names, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
         If Not CheckLoneNumber(Unit, Unit.Nodes(Statement).Extra, TargetType) Then Exit Function
-      Case NODE_BRANCH, NODE_WHILE_TEST, NODE_UNTIL_TEST
+      Case NODE_LOOP
+        If (Unit.Nodes(Statement).Flags = LOOP_FOR) Then
+          If Not CheckCounter(Unit, Names, Statement) Then Exit Function
+        End If
+      Case NODE_BRANCH, NODE_WHILE_TEST, NODE_UNTIL_TEST, NODE_FOR_VALUE
         If (Unit.Nodes(Statement).Flags <> 0) Then
           If Not CheckExpression(Unit, Names, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
         End If
@@ -74,6 +78,24 @@ Private Function CheckProcedure(Unit As SourceUnit, ByVal Procedure As Long) As 
     Statement = NextInSource(Unit, Statement, Procedure)
   Loop
   CheckProcedure = True
+End Function
+
+'Checks the counter of a For loop: a declared whole-number variable; links the loop to its Dim.
+Private Function CheckCounter(Unit As SourceUnit, Names As NameTable, ByVal LoopNode As Long) As Boolean
+  Dim Counter As Long
+
+  Counter = Unit.Nodes(LoopNode).Extra
+  If TokenIs(Unit, Counter, "main") Then
+    SetErrorAt Unit, Counter, "Main cannot be the counter of a For; count in a variable instead."
+    Exit Function
+  End If
+  Unit.Nodes(LoopNode).Link = FindName(Unit, Names, Counter)
+  If (Unit.Nodes(LoopNode).Link = 0) Then Exit Function
+  If (Unit.Nodes(Unit.Nodes(LoopNode).Link).Flags = TYPE_BOOLEAN) Then
+    SetErrorAt Unit, Counter, "A Boolean as the counter of a For is not supported yet."
+    Exit Function
+  End If
+  CheckCounter = True
 End Function
 
 'Checks one variable of a Dim: its name is new and its type is known; then adds it to the names.

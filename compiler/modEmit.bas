@@ -79,9 +79,13 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
     If (Node = 0) Then
       If (Container = Procedure) Then Exit Do
       If (Unit.Nodes(Container).Kind = NODE_LOOP) Then
-        'The loop's statements are done: round again.
+        'The loop's statements are done: round again (a For adds its step first).
         Label = State.Values(Container)
-        AddLine State, "  br label %" & Label & ".head"
+        If (Unit.Nodes(Container).Flags = LOOP_FOR) Then
+          EmitForNext Unit, State, Container, Label
+        Else
+          AddLine State, "  br label %" & Label & ".head"
+        End If
         AddLine State, Label & ".end:"
         Node = Unit.Nodes(Container).NextSibling
         Container = Unit.Nodes(Container).Parent
@@ -117,10 +121,14 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
           Node = Unit.Nodes(Container).FirstChild
         Case NODE_LOOP
           State.Values(Node) = Label
-          AddLine State, "  br label %" & Label & ".head"
-          AddLine State, Label & ".head:"
           Container = Node
-          Node = Unit.Nodes(Node).FirstChild
+          If (Unit.Nodes(Node).Flags = LOOP_FOR) Then
+            Node = EmitForStart(Unit, State, Node, Label)
+          Else
+            AddLine State, "  br label %" & Label & ".head"
+            AddLine State, Label & ".head:"
+            Node = Unit.Nodes(Node).FirstChild
+          End If
         Case NODE_WHILE_TEST
           LoopEnd = State.Values(Unit.Nodes(Node).Parent) & ".end"
           EmitCondition Unit, State, Node, Label, Label & ".go", LoopEnd, LoopEnd
@@ -319,16 +327,108 @@ End Sub
 
 'Loads the variable a name node refers to and widens it to 128 bits (Byte has no sign).
 Private Sub EmitLoad(Unit As SourceUnit, State As EmitState, ByVal Node As Long)
-  Dim Declaration As Long
+  State.Values(Node) = LoadVariable(Unit, State, Unit.Nodes(Node).Link)
+End Sub
+
+'Loads the variable of a Dim node, widened to 128 bits; returns the IR value.
+Private Function LoadVariable(Unit As SourceUnit, State As EmitState, ByVal Declaration As Long) As String
   Dim Name As String
   Dim Widen As String
 
-  Declaration = Unit.Nodes(Node).Link
   Name = NewTemp(State)
   If TypeIsSigned(Unit.Nodes(Declaration).Flags) Then Widen = "sext" Else Widen = "zext"
   AddLine State, "  " & Name & " = load " & IRType(Unit.Nodes(Declaration).Flags) & ", ptr " & VariableName(Declaration)
   AddLine State, "  " & Name & ".wide = " & Widen & " " & IRType(Unit.Nodes(Declaration).Flags) & " " & Name & " to i128"
-  State.Values(Node) = Name & ".wide"
+  LoadVariable = Name & ".wide"
+End Function
+
+'Writes the start of a For loop as the statement whose block is Label: works out the start, end and step
+'(once, in that order), stores the start in the counter, and enters the loop's head, which goes on while
+'the counter has not passed the end. A run-time error in any of the three, or a start that does not fit the
+'counter, skips the whole loop and leaves the counter as it was (LANGUAGE.md). The end and the step are not
+'stored, so they may be any value. Returns the loop's first statement.
+Private Function EmitForStart(Unit As SourceUnit, State As EmitState, ByVal LoopNode As Long, ByVal Label As String) As Long
+  Dim StartNode As Long
+  Dim EndNode As Long
+  Dim StepNode As Long
+  Dim Declaration As Long
+  Dim Counter As String
+  Dim StartValue As String
+
+  Declaration = Unit.Nodes(LoopNode).Link
+  StartNode = Unit.Nodes(LoopNode).FirstChild
+  EndNode = Unit.Nodes(StartNode).NextSibling
+  StepNode = Unit.Nodes(EndNode).NextSibling
+  If (StepNode <> 0) Then
+    If (Unit.Nodes(StepNode).Kind <> NODE_FOR_VALUE) Then StepNode = 0
+  End If
+  StartValue = EmitValue(Unit, State, StartNode, Label & ".start", Label & ".end")
+  State.Values(EndNode) = EmitValue(Unit, State, EndNode, Label & ".limit", Label & ".end")
+  If (StepNode <> 0) Then
+    State.Values(StepNode) = EmitValue(Unit, State, StepNode, Label & ".step", Label & ".end")
+    AddLine State, "  %" & Label & ".up = icmp sge i128 " & State.Values(StepNode) & ", 0"
+    EmitForStart = Unit.Nodes(StepNode).NextSibling
+  Else
+    AddLine State, "  %" & Label & ".up = icmp sge i128 1, 0"
+    EmitForStart = Unit.Nodes(EndNode).NextSibling
+  End If
+  EmitStore Unit, State, StartValue, Declaration, Label & ".first", Label & ".end"
+  AddLine State, "  br label %" & Label & ".head"
+  AddLine State, Label & ".head:"
+  Counter = LoadVariable(Unit, State, Declaration)
+  AddLine State, "  %" & Label & ".below = icmp sle i128 " & Counter & ", " & State.Values(EndNode)
+  AddLine State, "  %" & Label & ".above = icmp sge i128 " & Counter & ", " & State.Values(EndNode)
+  AddLine State, "  %" & Label & ".go = select i1 %" & Label & ".up, i1 %" & Label & ".below, i1 %" & Label & ".above"
+  AddLine State, "  br i1 %" & Label & ".go, label %" & Label & ".body, label %" & Label & ".end"
+  AddLine State, Label & ".body:"
+End Function
+
+'Writes the Next of a For loop: adds the step to the counter and goes back to the head. A counter that
+'would not fit its type is error 6 and leaves the loop; the counter keeps its last value (as in VB6).
+Private Sub EmitForNext(Unit As SourceUnit, State As EmitState, ByVal LoopNode As Long, ByVal Label As String)
+  Dim StepNode As Long
+  Dim StepValue As String
+  Dim Counter As String
+
+  StepNode = Unit.Nodes(Unit.Nodes(Unit.Nodes(LoopNode).FirstChild).NextSibling).NextSibling
+  StepValue = "1"
+  If (StepNode <> 0) Then
+    If (Unit.Nodes(StepNode).Kind = NODE_FOR_VALUE) Then StepValue = State.Values(StepNode)
+  End If
+  Counter = LoadVariable(Unit, State, Unit.Nodes(LoopNode).Link)
+  AddLine State, "  %" & Label & ".next = add i128 " & Counter & ", " & StepValue
+  EmitStore Unit, State, "%" & Label & ".next", Unit.Nodes(LoopNode).Link, Label & ".count", Label & ".end"
+  AddLine State, "  br label %" & Label & ".head"
+End Sub
+
+'Works out the expression of Node (its first node in Flags, its top node in Extra) and returns its IR
+'value. A run-time error in it jumps to ErrorLabel; Prefix names its exits. Leaves the block open.
+Private Function EmitValue(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String, ByVal ErrorLabel As String) As String
+  EmitExpression Unit, State, Unit.Nodes(Node).Flags, Unit.Nodes(Node).Extra, Prefix
+  EmitValue = State.Values(Unit.Nodes(Node).Extra)
+  AddLine State, "  br label %" & Prefix & ".ok"
+  AddLine State, Prefix & ".overflow:"
+  AddLine State, "  store i32 " & CStr(ERROR_OVERFLOW) & ", ptr %ctx"
+  AddLine State, "  br label %" & ErrorLabel
+  AddLine State, Prefix & ".ok:"
+End Function
+
+'Stores a 128-bit value in the variable of a Dim node when it fits the variable's type; otherwise stores
+'error 6 and jumps to ErrorLabel. Prefix names its blocks. Leaves the block after the store open.
+Private Sub EmitStore(Unit As SourceUnit, State As EmitState, ByVal Value As String, ByVal Declaration As Long, ByVal Prefix As String, ByVal ErrorLabel As String)
+  Dim TypeCode As Long
+
+  TypeCode = Unit.Nodes(Declaration).Flags
+  AddLine State, "  %" & Prefix & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TypeCode)
+  AddLine State, "  %" & Prefix & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TypeCode)
+  AddLine State, "  %" & Prefix & ".fits = and i1 %" & Prefix & ".low, %" & Prefix & ".high"
+  AddLine State, "  br i1 %" & Prefix & ".fits, label %" & Prefix & ".store, label %" & Prefix & ".overflow"
+  AddLine State, Prefix & ".overflow:"
+  AddLine State, "  store i32 " & CStr(ERROR_OVERFLOW) & ", ptr %ctx"
+  AddLine State, "  br label %" & ErrorLabel
+  AddLine State, Prefix & ".store:"
+  AddLine State, "  %" & Prefix & ".value = trunc i128 " & Value & " to " & IRType(TypeCode)
+  AddLine State, "  store " & IRType(TypeCode) & " %" & Prefix & ".value, ptr " & VariableName(Declaration)
 End Sub
 
 'Returns the IR name of a variable's memory: %v and the number of its Dim node, so any name works.

@@ -1,0 +1,3 @@
+# An end beyond the counter type: the loop runs until the counter would overflow (UBE).
+compiler-exit = 0
+program-exit = 7
