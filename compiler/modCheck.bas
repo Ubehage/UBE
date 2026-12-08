@@ -675,6 +675,7 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
   Dim Negated As Boolean
   Dim Token As Long
   Dim Found As Long
+  Dim Value As String
 
   For Node = First To Top
     Select Case Unit.Nodes(Node).Kind
@@ -711,10 +712,14 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
       Case NODE_NUMBER
         Negated = False
         If (Node < Top) Then Negated = ((Unit.Nodes(Node + 1).Kind = NODE_NEGATE) And (Unit.Nodes(Node + 1).FirstChild = Node))
-        If Not DigitsFit(NumberText(Unit, Node), Negated, LONGLONG_LARGEST, LONGLONG_SMALLEST_MAGNITUDE) Then
-          SetErrorAt Unit, Unit.Nodes(Node).Token, "The number " & Shortened(NumberText(Unit, Node)) & _
-            " is too large: whole numbers go from -9223372036854775808 to 9223372036854775807."
-          Exit Function
+        'Hex, octal and numbers with a type character were checked when read; a negative one is hex or octal.
+        Value = NumberValue(Unit, Node)
+        If (Left$(Value, 1) <> "-") Then
+          If Not DigitsFit(Value, Negated, LONGLONG_LARGEST, LONGLONG_SMALLEST_MAGNITUDE) Then
+            SetErrorAt Unit, Unit.Nodes(Node).Token, "The number " & Shortened(Value) & _
+              " is too large: whole numbers go from -9223372036854775808 to 9223372036854775807."
+            Exit Function
+          End If
         End If
     End Select
   Next Node
@@ -804,6 +809,8 @@ Private Function CheckLoneNumber(Unit As SourceUnit, ByVal Top As Long, ByVal Ta
   Dim Number As Long
   Dim Negated As Boolean
   Dim Sign As String
+  Dim Value As String
+  Dim Written As String
 
   If (TargetType = TYPE_BOOLEAN) Then
     'Every number fits in a Boolean: any value but 0 becomes True.
@@ -816,27 +823,28 @@ Private Function CheckLoneNumber(Unit As SourceUnit, ByVal Top As Long, ByVal Ta
     Negated = True
   End If
   If (Unit.Nodes(Number).Kind = NODE_NUMBER) Then
-    If Not DigitsFit(NumberText(Unit, Number), Negated, TypeLargest(TargetType), TypeSmallestMagnitude(TargetType)) Then
-      If Negated Then Sign = "-"
-      SetErrorAt Unit, Unit.Nodes(Top).Token, "The number " & Sign & Shortened(NumberText(Unit, Number)) & " does not fit in " & _
+    'The value without its sign, and whether it is negative in all.
+    Value = NumberValue(Unit, Number)
+    If (Left$(Value, 1) = "-") Then
+      Value = Mid$(Value, 2)
+      Negated = Not Negated
+    End If
+    If (Value = "0") Then Negated = False
+    If Not DigitsFit(Value, Negated, TypeLargest(TargetType), TypeSmallestMagnitude(TargetType)) Then
+      If (Unit.Nodes(Top).Kind = NODE_NEGATE) Then Sign = "-"
+      Written = TokenText(Unit, Unit.Nodes(Number).Extra)
+      If (Written = Value) Then
+        Written = "The number " & Sign & Shortened(Value)
+      Else
+        If Negated Then Value = "-" & Value
+        Written = "The number " & Sign & Shortened(Written) & " (" & Value & ")"
+      End If
+      SetErrorAt Unit, Unit.Nodes(Top).Token, Written & " does not fit in " & _
         TypeTitle(TargetType, True) & " (" & TypeSmallest(TargetType) & " to " & TypeLargest(TargetType) & ")."
       Exit Function
     End If
   End If
   CheckLoneNumber = True
-End Function
-
-'Returns a number node's digits without leading zeros.
-Public Function NumberText(Unit As SourceUnit, ByVal Node As Long) As String
-  Dim Digits As String
-  Dim Start As Long
-
-  Digits = TokenText(Unit, Unit.Nodes(Node).Extra)
-  Start = 1
-  Do While ((Start < Len(Digits)) And (Mid$(Digits, Start, 1) = "0"))
-    Start = (Start + 1)
-  Loop
-  NumberText = Mid$(Digits, Start)
 End Function
 
 'Tells whether digits (no leading zeros) fit below a limit, by comparing them as text (no arithmetic).

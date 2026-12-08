@@ -1,0 +1,4 @@
+# The type character # is not supported yet.
+compiler-exit = 1
+message = {source}(2,10): error:
+message = not supported yet

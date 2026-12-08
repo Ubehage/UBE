@@ -49,13 +49,13 @@ The road ahead:
   End Function
   ```
 
-- **Also works:** whole-number variables and expressions, division (`\` and `Mod`), comparisons, logic
+- **Also works:** whole-number variables and expressions, hex and octal numbers, division (`\` and `Mod`), comparisons, logic
   operators, `Boolean`, `If`, `Do`, `While` and `For` loops, `Select Case`, `Sub` and `Function` with
   `ByVal` and `ByRef` parameters, variables of the module, and programs of several modules (also
   `Module2.S`).
 - **Tested:** over 650 test cases, and a test that feeds the compiler over two thousand damaged files: it
   never crashes.
-- **Next:** `Const` and the other forms of numbers.
+- **Next:** `Const`.
 
 ## Frequently Asked Questions
 
@@ -106,6 +106,10 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.21** (2026-12-09): Hex and octal numbers (`&HFF`, `&O17`) and the type characters `%` (Integer),
+  `&` (Long) and `&&` (LongLong) on numbers. As in VB6, hex and octal numbers have a sign: `&HFFFF` is -1
+  and `&HFFFF&` is 65535. Beyond 32 bits, where VB6 refuses them, they are a LongLong (`&H100000000`).
+  A number too large for its type character, such as `40000%`, is refused.
 - **0.0.20** (2026-12-08): Names with their module in front: `Module2.S`, `Call Module2.S(7)`,
   `X = Module2.F`, `Module2.G = 1`, `For Module2.G = 1 To 3`. As in VB6, this picks one of two `Public` names
   of the same name, works for the module's own `Private` names too, and passes a variable `ByRef` as

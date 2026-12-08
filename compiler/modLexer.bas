@@ -42,15 +42,12 @@ Public Sub ScanTokens(Unit As SourceUnit)
         If Not ScanNumber(Unit, Position, Line, LineStart) Then Exit Sub
         AtLineStart = False
       Case 38&  ' &: hex and octal numbers start with it
-        If ((Position + 1) < Unit.TextLength) Then
-          Select Case Unit.Text(Position + 1)
-            Case 72&, 104&, 79&, 111&  ' H h O o
-              SetError Unit, "Hex and octal numbers (&H and &O) are not supported yet.", Line, ((Position - LineStart) + 1)
-              Exit Sub
-          End Select
+        If IsRadixStart(Unit, Position) Then
+          If Not ScanNumber(Unit, Position, Line, LineStart) Then Exit Sub
+        Else
+          AddToken Unit, TOKEN_SYMBOL, Position, 1, Line, ((Position - LineStart) + 1)
+          Position = (Position + 1)
         End If
-        AddToken Unit, TOKEN_SYMBOL, Position, 1, Line, ((Position - LineStart) + 1)
-        Position = (Position + 1)
         AtLineStart = False
       Case 95&  ' _: at the end of a line it continues the line
         If IsLineContinuation(Unit, Position) Then
@@ -137,35 +134,110 @@ Private Function IsQuoteAt(Unit As SourceUnit, ByVal Position As Long) As Boolea
   If (Position < Unit.TextLength) Then IsQuoteAt = (Unit.Text(Position) = 34&)
 End Function
 
-'Reads a whole number written in decimal digits. Returns False after an error.
+'Tells whether the & at Position starts a hex or octal number (&H or &O, in any case).
+Private Function IsRadixStart(Unit As SourceUnit, ByVal Position As Long) As Boolean
+  If ((Position + 1) < Unit.TextLength) Then
+    Select Case Unit.Text(Position + 1)
+      Case 72&, 104&, 79&, 111&  ' H h O o
+        IsRadixStart = True
+    End Select
+  End If
+End Function
+
+'Reads a whole number: decimal digits, or &H and hex digits, or &O and octal digits; then a type character
+'% (Integer), & (Long) or && (LongLong) may follow, with nothing between. Checks that its value fits
+'(modNumber). Returns False after an error.
 Private Function ScanNumber(Unit As SourceUnit, ByRef Position As Long, ByVal Line As Long, ByVal LineStart As Long) As Boolean
   Dim Start As Long
   Dim Code As Long
+  Dim Base As Long
+  Dim DigitsStart As Long
+  Dim DigitsEnd As Long
+  Dim Problem As String
+  Dim Value As String
+  Dim TypeCode As Long
 
   Start = Position
+  Base = 10
+  If (Unit.Text(Position) = 38&) Then
+    If ((Unit.Text(Position + 1) = 72&) Or (Unit.Text(Position + 1) = 104&)) Then Base = 16 Else Base = 8
+    Position = (Position + 2)
+  End If
+  DigitsStart = Position
   Do While (Position < Unit.TextLength)
-    Code = Unit.Text(Position)
-    If ((Code < 48&) Or (Code > 57&)) Then Exit Do
+    If Not IsDigitOf(Unit.Text(Position), Base) Then Exit Do
     Position = (Position + 1)
   Loop
+  If (Position = DigitsStart) Then
+    If (Base = 16) Then
+      SetError Unit, "&H must be followed directly by hex digits (0 to 9, A to F).", Line, ((Start - LineStart) + 1)
+    Else
+      SetError Unit, "&O must be followed directly by octal digits (0 to 7).", Line, ((Start - LineStart) + 1)
+    End If
+    Exit Function
+  End If
+  DigitsEnd = Position
   If (Position < Unit.TextLength) Then
     Code = Unit.Text(Position)
     Select Case Code
       Case 46&, 69&, 101&, 68&, 100&  ' . E e D d
-        SetError Unit, "Numbers with a fraction or an exponent are not supported yet.", Line, ((Start - LineStart) + 1)
-        Exit Function
-      Case 37&, 38&, 33&, 35&, 64&, 94&  ' % & ! # @ ^
-        SetError Unit, "Type characters on numbers (such as 42&) are not supported yet.", Line, ((Start - LineStart) + 1)
-        Exit Function
-      Case Else
-        If IsNamePart(Code) And Not IsInvisible(Code) Then
-          SetError Unit, "A number cannot be followed directly by a letter.", Line, ((Start - LineStart) + 1)
+        If (Base = 10) Then
+          SetError Unit, "Numbers with a fraction or an exponent are not supported yet.", Line, ((Start - LineStart) + 1)
           Exit Function
         End If
+      Case 37&  ' %
+        Position = (Position + 1)
+      Case 38&  ' & or &&
+        Position = (Position + 1)
+        If (Position < Unit.TextLength) Then
+          If (Unit.Text(Position) = 38&) Then Position = (Position + 1)
+        End If
+      Case 33&, 35&, 64&, 94&  ' ! # @ ^
+        SetError Unit, "The type characters !, #, @ and ^ on numbers are not supported yet; only % (Integer), & (Long) and && (LongLong).", Line, ((Start - LineStart) + 1)
+        Exit Function
     End Select
+  End If
+  If (Position < Unit.TextLength) Then
+    Code = Unit.Text(Position)
+    If (((Code >= 48&) And (Code <= 57&)) Or IsTypeCharacter(Code)) Then
+      If ((Base = 8) And (Position = DigitsEnd)) Then
+        SetError Unit, "Octal numbers have only the digits 0 to 7.", Line, ((Start - LineStart) + 1)
+      Else
+        SetError Unit, "A number can have only one type character, and nothing directly after it.", Line, ((Start - LineStart) + 1)
+      End If
+      Exit Function
+    ElseIf (IsNamePart(Code) And Not IsInvisible(Code)) Then
+      SetError Unit, "A number cannot be followed directly by a letter.", Line, ((Start - LineStart) + 1)
+      Exit Function
+    End If
+  End If
+  Problem = ReadNumber(CodePointsToText(Unit.Text, Start, (Position - Start)), Value, TypeCode)
+  If (Len(Problem) > 0) Then
+    SetError Unit, Problem, Line, ((Start - LineStart) + 1)
+    Exit Function
   End If
   AddToken Unit, TOKEN_NUMBER, Start, (Position - Start), Line, ((Start - LineStart) + 1)
   ScanNumber = True
+End Function
+
+'Tells whether a code point is a type character VB6 knows on numbers: % & ! # @.
+Private Function IsTypeCharacter(ByVal Code As Long) As Boolean
+  Select Case Code
+    Case 37&, 38&, 33&, 35&, 64&
+      IsTypeCharacter = True
+  End Select
+End Function
+
+'Tells whether a code point is a digit of a base (10, 16 or 8).
+Private Function IsDigitOf(ByVal Code As Long, ByVal Base As Long) As Boolean
+  Select Case Base
+    Case 16
+      IsDigitOf = (((Code >= 48&) And (Code <= 57&)) Or ((Code >= 65&) And (Code <= 70&)) Or ((Code >= 97&) And (Code <= 102&)))
+    Case 8
+      IsDigitOf = ((Code >= 48&) And (Code <= 55&))
+    Case Else
+      IsDigitOf = ((Code >= 48&) And (Code <= 57&))
+  End Select
 End Function
 
 'Tells whether the _ at Position follows a space and ends its line (only spaces and tabs after it).

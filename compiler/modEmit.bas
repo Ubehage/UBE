@@ -492,7 +492,7 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
   For Node = First To Top
     Select Case Unit.Nodes(Node).Kind
       Case NODE_NUMBER
-        State.Values(Node) = NumberText(Unit, Node)
+        State.Values(Node) = NumberValue(Unit, Node)
       Case NODE_NAME
         If (Unit.Nodes(Unit.Nodes(Node).Link).Kind = NODE_DIM) Then
           If Not IsPassedByReference(Unit, Node, Top) Then EmitLoad Unit, State, Node
