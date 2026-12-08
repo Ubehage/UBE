@@ -74,6 +74,7 @@ Private Declare Function CloseHandle Lib "kernel32" (ByVal hObject As Long) As L
 Private Declare Function DeleteFileW Lib "kernel32" (ByVal lpFileName As Long) As Long
 Private Declare Function FormatMessageW Lib "kernel32" (ByVal dwFlags As Long, ByVal lpSource As Long, ByVal dwMessageId As Long, ByVal dwLanguageId As Long, ByVal lpBuffer As Long, ByVal nSize As Long, ByVal Arguments As Long) As Long
 Private Declare Sub ExitProcess Lib "kernel32" (ByVal uExitCode As Long)
+Private Declare Function GetModuleHandleW Lib "kernel32" (ByVal lpModuleName As Long) As Long
 Private Declare Function ReadFile Lib "kernel32" (ByVal hFile As Long, ByVal lpBuffer As Long, ByVal nNumberOfBytesToRead As Long, ByRef lpNumberOfBytesRead As Long, ByVal lpOverlapped As Long) As Long
 Private Declare Function MultiByteToWideChar Lib "kernel32" (ByVal CodePage As Long, ByVal dwFlags As Long, ByVal lpMultiByteStr As Long, ByVal cbMultiByte As Long, ByVal lpWideCharStr As Long, ByVal cchWideChar As Long) As Long
 Private Declare Function GetTempPathW Lib "kernel32" (ByVal nBufferLength As Long, ByVal lpBuffer As Long) As Long
@@ -397,7 +398,9 @@ Public Function HostRunProgram(ByVal ProgramPath As String, ByVal Arguments As S
   HostRunProgram = NO_ERROR
 End Function
 
-'Ends the process with an exit code.
+'Ends the process with an exit code. In the VB6 IDE it returns instead: there the process is VB6 itself,
+'which ExitProcess would close at once. The exit code is then lost; the caller must end right after this.
 Public Sub HostExit(ByVal ExitCode As Long)
+  If (GetModuleHandleW(StrPtr("vba6.dll")) <> 0) Then Exit Sub
   ExitProcess ExitCode
 End Sub
