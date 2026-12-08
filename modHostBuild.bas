@@ -3,17 +3,20 @@ Attribute VB_Name = "modHostBuild"
 'into a 64-bit EXE that needs no C library and no runtime DLL. Another system gets its own version.
 Option Explicit
 
-'Returns the IR of the program's start: it calls Main and ends the process with Main's value (0 for Sub Main).
+'Returns the IR of the program's start: it makes the main thread's context (zeroed), calls Main with it and
+'ends the process with Main's value (0 for Sub Main).
 Public Function HostStartupIR(ByVal MainIsFunction As Boolean) As String
   Dim Text As String
 
   Text = "declare dllimport void @ExitProcess(i32) noreturn nounwind" & vbLf & vbLf
   Text = Text & "define void @ube_start() noreturn nounwind {" & vbLf & "entry:" & vbLf
+  Text = Text & "  %ctx = alloca [64 x i8], align 16" & vbLf
+  Text = Text & "  store [64 x i8] zeroinitializer, ptr %ctx" & vbLf
   If MainIsFunction Then
-    Text = Text & "  %code = call i32 " & IR_MAIN_NAME & "()" & vbLf
+    Text = Text & "  %code = call i32 " & IR_MAIN_NAME & "(ptr %ctx)" & vbLf
     Text = Text & "  call void @ExitProcess(i32 %code)" & vbLf
   Else
-    Text = Text & "  call void " & IR_MAIN_NAME & "()" & vbLf
+    Text = Text & "  call void " & IR_MAIN_NAME & "(ptr %ctx)" & vbLf
     Text = Text & "  call void @ExitProcess(i32 0)" & vbLf
   End If
   HostStartupIR = Text & "  unreachable" & vbLf & "}" & vbLf

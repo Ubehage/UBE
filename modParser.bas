@@ -3,6 +3,8 @@ Attribute VB_Name = "modParser"
 'is refused with a message that names its place.
 Option Explicit
 
+Private Const MAX_PARENTHESES As Long = 200   'parentheses inside each other; the parser recurses for each
+
 'Builds the unit's tree from its tokens. Stops at the first error, which it records in the unit.
 Public Sub ParseModule(Unit As SourceUnit)
   Unit.Cursor = 1
@@ -194,8 +196,14 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Procedure As Long)
     End If
     Node = AddNode(Unit, NODE_ASSIGNMENT, Token, Procedure)
     Unit.Cursor = (Token + 2)
-    Unit.Nodes(Node).Extra = ParseValue(Unit, Node)
+    Unit.Nodes(Node).Flags = (Unit.NodeCount + 1)
+    Unit.Nodes(Node).Extra = ParseExpression(Unit, 0)
     If HasError(Unit) Then Exit Sub
+    If IsUnsupportedOperator(Unit, Unit.Cursor) Then Exit Sub
+    If SymbolIs(Unit, Unit.Cursor, ")") Then
+      SetErrorAt Unit, Unit.Cursor, "This ) has no ( before it."
+      Exit Sub
+    End If
     Call ExpectLineEnd(Unit)
   ElseIf (Unit.Tokens(Token).Kind = TOKEN_NAME) Then
     SetErrorAt Unit, Token, """" & TokenText(Unit, Token) & """ is not supported yet."
@@ -204,32 +212,138 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Procedure As Long)
   End If
 End Sub
 
-'Parses a value: a whole number with any number of + and - signs before it. Returns its node.
-Private Function ParseValue(Unit As SourceUnit, ByVal Parent As Long) As Long
-  Dim Start As Long
-  Dim Negative As Boolean
-  Dim Node As Long
+'Parses an expression: terms joined by + and -, worked out left to right. Returns its top node; the nodes
+'are made bottom-up (modUnit). Depth counts the parentheses around it.
+Private Function ParseExpression(Unit As SourceUnit, ByVal Depth As Long) As Long
+  Dim LeftNode As Long
+  Dim RightNode As Long
+  Dim Operator As Long
+  Dim Kind As Long
 
-  Start = Unit.Cursor
+  LeftNode = ParseTerm(Unit, Depth)
+  If HasError(Unit) Then Exit Function
+  Do
+    If SymbolIs(Unit, Unit.Cursor, "+") Then
+      Kind = NODE_ADD
+    ElseIf SymbolIs(Unit, Unit.Cursor, "-") Then
+      Kind = NODE_SUBTRACT
+    Else
+      Exit Do
+    End If
+    Operator = TakeToken(Unit)
+    RightNode = ParseTerm(Unit, Depth)
+    If HasError(Unit) Then Exit Function
+    LeftNode = MakeNode(Unit, Kind, Operator, LeftNode, RightNode)
+  Loop
+  ParseExpression = LeftNode
+End Function
+
+'Parses a term: signed values joined by *, worked out left to right. Returns its top node.
+Private Function ParseTerm(Unit As SourceUnit, ByVal Depth As Long) As Long
+  Dim LeftNode As Long
+  Dim RightNode As Long
+  Dim Operator As Long
+
+  LeftNode = ParseSigned(Unit, Depth)
+  If HasError(Unit) Then Exit Function
+  Do
+    If IsUnsupportedOperator(Unit, Unit.Cursor) Then Exit Function
+    If Not SymbolIs(Unit, Unit.Cursor, "*") Then Exit Do
+    Operator = TakeToken(Unit)
+    RightNode = ParseSigned(Unit, Depth)
+    If HasError(Unit) Then Exit Function
+    LeftNode = MakeNode(Unit, NODE_MULTIPLY, Operator, LeftNode, RightNode)
+  Loop
+  ParseTerm = LeftNode
+End Function
+
+'Parses a value with any number of + and - signs before it; they are counted in a loop, so a long row of
+'signs needs no recursion. Returns its top node.
+Private Function ParseSigned(Unit As SourceUnit, ByVal Depth As Long) As Long
+  Dim Negative As Boolean
+  Dim SignToken As Long
+  Dim Value As Long
+
   Do
     If SymbolIs(Unit, Unit.Cursor, "-") Then
+      If (SignToken = 0) Then SignToken = Unit.Cursor
       Negative = Not Negative
-    ElseIf Not SymbolIs(Unit, Unit.Cursor, "+") Then
+    ElseIf SymbolIs(Unit, Unit.Cursor, "+") Then
+      If (SignToken = 0) Then SignToken = Unit.Cursor
+    Else
       Exit Do
     End If
     Call TakeToken(Unit)
   Loop
-  Select Case Unit.Tokens(Unit.Cursor).Kind
+  Value = ParsePrimary(Unit, Depth)
+  If HasError(Unit) Then Exit Function
+  If Negative Then Value = MakeNode(Unit, NODE_NEGATE, SignToken, Value, 0)
+  ParseSigned = Value
+End Function
+
+'Parses a whole number or an expression in parentheses. Returns its top node.
+Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
+  Dim Token As Long
+  Dim Node As Long
+
+  Token = Unit.Cursor
+  Select Case Unit.Tokens(Token).Kind
     Case TOKEN_NUMBER
-      Node = AddNode(Unit, NODE_NUMBER, Start, Parent)
+      Node = AddNode(Unit, NODE_NUMBER, Token, 0)
       Unit.Nodes(Node).Extra = TakeToken(Unit)
-      If Negative Then Unit.Nodes(Node).Flags = 1
-      ParseValue = Node
+      ParsePrimary = Node
+    Case TOKEN_SYMBOL
+      If SymbolIs(Unit, Token, "(") Then
+        If (Depth >= MAX_PARENTHESES) Then
+          SetErrorAt Unit, Token, "Parentheses are nested too deeply (more than " & CStr(MAX_PARENTHESES) & " inside each other)."
+          Exit Function
+        End If
+        Call TakeToken(Unit)
+        Node = ParseExpression(Unit, (Depth + 1))
+        If HasError(Unit) Then Exit Function
+        If IsUnsupportedOperator(Unit, Unit.Cursor) Then Exit Function
+        If Not SymbolIs(Unit, Unit.Cursor, ")") Then
+          SetErrorAt Unit, Unit.Cursor, "A ) is missing here."
+          Exit Function
+        End If
+        Call TakeToken(Unit)
+        ParsePrimary = Node
+      Else
+        SetErrorAt Unit, Token, "A value was expected here."
+      End If
+    Case TOKEN_NAME
+      SetErrorAt Unit, Token, """" & TokenText(Unit, Token) & """ is not supported yet: only whole numbers can be used in expressions."
     Case TOKEN_END_OF_LINE, TOKEN_END_OF_FILE
-      SetErrorAt Unit, Unit.Cursor, "A value is missing here."
+      SetErrorAt Unit, Token, "A value is missing here."
     Case Else
-      SetErrorAt Unit, Unit.Cursor, "Only whole numbers are supported as values yet."
+      SetErrorAt Unit, Token, "A value was expected here."
   End Select
+End Function
+
+'Makes an operator node above the nodes of its operands (Second is 0 for one operand).
+Private Function MakeNode(Unit As SourceUnit, ByVal Kind As Long, ByVal Token As Long, ByVal First As Long, ByVal Second As Long) As Long
+  Dim Node As Long
+
+  Node = AddNode(Unit, Kind, Token, 0)
+  SetChildren Unit, Node, First, Second
+  MakeNode = Node
+End Function
+
+'Records an error and returns True when the token is an operator that is not supported yet.
+Private Function IsUnsupportedOperator(Unit As SourceUnit, ByVal Token As Long) As Boolean
+  Dim Text As String
+
+  If (SymbolIs(Unit, Token, "/") Or SymbolIs(Unit, Token, "\") Or SymbolIs(Unit, Token, "^") Or SymbolIs(Unit, Token, "&") Or TokenIs(Unit, Token, "mod")) Then
+    Text = "The operator " & TokenText(Unit, Token) & " is not supported yet."
+  ElseIf (SymbolIs(Unit, Token, "=") Or SymbolIs(Unit, Token, "<") Or SymbolIs(Unit, Token, ">")) Then
+    Text = "Comparisons are not supported yet."
+  ElseIf (TokenIs(Unit, Token, "and") Or TokenIs(Unit, Token, "or") Or TokenIs(Unit, Token, "xor") Or TokenIs(Unit, Token, "not")) Then
+    Text = "The operator " & TokenText(Unit, Token) & " is not supported yet."
+  Else
+    Exit Function
+  End If
+  SetErrorAt Unit, Token, Text
+  IsUnsupportedOperator = True
 End Function
 
 'Returns text with A-Z made lower case; nothing else changes (no regional settings involved).

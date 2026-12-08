@@ -1,0 +1,4 @@
+Function Main() As Long
+  Main = 7
+  Main = 9223372036854775807 * 9223372036854775807 * 9223372036854775807
+End Function

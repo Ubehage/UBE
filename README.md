@@ -49,8 +49,8 @@ The road ahead:
   End Function
   ```
 
-- **Tested:** 72 test cases, and a test that feeds the compiler hundreds of damaged files: it never crashes.
-- **Next:** whole-number variables and arithmetic.
+- **Tested:** over 100 test cases, and a test that feeds the compiler hundreds of damaged files: it never crashes.
+- **Next:** variables, comparisons, `If` and loops.
 
 ## Frequently Asked Questions
 
@@ -89,6 +89,9 @@ ube Program.bas Program.exe
 
 ## Changes
 
+- **0.0.3** (2026-12-08): whole-number expressions: `+`, `-`, `*`, signs and parentheses, worked out in
+  128 bits, so a value on the way may be as large as needed. A result that does not fit where it is stored
+  is a run-time error: the statement is skipped and the program goes on, as UBE's errors are silent.
 - **0.0.2** (2026-12-08): the first programs. `Sub Main()` and `Function Main() As Long` with
   `Main = <whole number>` compile into native 64-bit programs through LLVM; the value of `Main` is the exit
   code. Source files may be UTF-8 (with or without the mark) or in the machine's code page, with any line

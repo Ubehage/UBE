@@ -19,6 +19,14 @@ Public Const NODE_SUB As Long = 4
 Public Const NODE_FUNCTION As Long = 5
 Public Const NODE_ASSIGNMENT As Long = 6
 Public Const NODE_NUMBER As Long = 7
+Public Const NODE_NEGATE As Long = 8
+Public Const NODE_ADD As Long = 9
+Public Const NODE_SUBTRACT As Long = 10
+Public Const NODE_MULTIPLY As Long = 11
+
+'Expressions are built bottom-up: a node's children always have lower numbers than the node, and the nodes
+'of one expression are numbered without gaps. Their first node is in the statement's Flags, their top node
+'in its Extra, so they can be worked through in a loop from first to top (no recursion).
 
 'A token: a piece of the source text. Tokens are counted from 1.
 Public Type TokenInfo
@@ -33,8 +41,9 @@ End Type
 Public Type NodeInfo
   Kind As Long
   Token As Long        'the token where the node starts; messages about the node point here
-  Extra As Long        'another token, per kind: the name of a procedure, the target or number of a value
-  Flags As Long        'per kind: 1 = the number is negative
+  Extra As Long        'per kind: the name token of a procedure or attribute, the top node of an assignment's
+                       'expression, the token of a number
+  Flags As Long        'per kind: the first node of an assignment's expression
   FirstChild As Long
   LastChild As Long
   NextSibling As Long
@@ -93,6 +102,17 @@ Public Function AddNode(Unit As SourceUnit, ByVal Kind As Long, ByVal Token As L
   End If
   AddNode = Unit.NodeCount
 End Function
+
+'Gives a node that was made without a parent its children (Second is 0 for one child).
+Public Sub SetChildren(Unit As SourceUnit, ByVal Node As Long, ByVal First As Long, ByVal Second As Long)
+  Unit.Nodes(Node).FirstChild = First
+  If (Second = 0) Then
+    Unit.Nodes(Node).LastChild = First
+  Else
+    Unit.Nodes(First).NextSibling = Second
+    Unit.Nodes(Node).LastChild = Second
+  End If
+End Sub
 
 'Returns a token's text.
 Public Function TokenText(Unit As SourceUnit, ByVal Token As Long) As String
