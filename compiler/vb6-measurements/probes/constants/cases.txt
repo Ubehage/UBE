@@ -1,0 +1,213 @@
+# name | module lines before Main | lines in Main (empty: Show K; -: none) | lines of module Two
+# Const: literals and their kinds.
+c-literal-integer | Const K = 5 |
+c-literal-long | Const K = 40000 |
+c-literal-ampersand | Const K = 5& |
+c-literal-double | Const K = 1.5 |
+c-literal-single | Const K = 1.5! |
+c-literal-currency | Const K = 1.5@ |
+c-literal-date | Const K = #1/2/2000# |
+c-literal-true | Const K = True |
+c-literal-string | Const K = "ab" |
+c-literal-hex | Const K = &HFFFF |
+c-literal-hex-long | Const K = &H8000& |
+c-literal-big | Const K = 2147483648# |
+c-literal-null | Const K = Null |
+c-literal-empty | Const K = Empty |
+c-literal-nothing | Const K = Nothing |
+c-negative-integer | Const K = -32768 |
+c-negative-long | Const K = -32769 |
+# Const: operators.
+c-not | Const K = Not 0 |
+c-compare | Const K = 1 < 2 |
+c-like | Const K = "ab" Like "a*" |
+c-join | Const K = "a" & 1 |
+c-power | Const K = 2 ^ 3 |
+c-power-zero-negative | Const K = 0 ^ -1 |
+c-power-fraction | Const K = (-8) ^ (1 / 3) |
+c-double-overflow | Const K = 1E+308 * 10 |
+c-zero-by-zero | Const K = 0 / 0 |
+c-divide-zero | Const K = 1 / 0 |
+c-intdivide-zero | Const K = 5 \ 0 |
+c-mod-zero | Const K = 5 Mod 0 |
+c-intdivide-big | Const K = 7 \ 3000000000# |
+c-untyped-sum | Const K = 30000 + 30000 |
+c-long-beyond | Const K = 2147483647 + 1 |
+c-typed-byte-sum | Const J As Byte = 200\nConst K = J + J |
+c-typed-integer-product | Const J As Integer = 30000\nConst K = J * 2 |
+# Const: the declared type sets the limit.
+c-integer-overflow | Const K As Integer = 40000 |
+c-byte-negative | Const K As Byte = -1 |
+c-integer-sum | Const K As Integer = 30000 + 30000 |
+c-long-sum | Const K As Long = 30000 + 30000 |
+c-integer-1e300 | Const K As Integer = 1E+300 |
+c-single-overflow | Const K As Single = 1E+39 |
+c-string-number | Const K As String = 5 |
+c-variant | Const K As Variant = 5 |
+c-date-number | Const K As Date = 1 |
+c-currency-round | Const K As Currency = 1.23456 |
+c-byte-true | Const K As Byte = True |
+c-integer-half | Const K As Integer = 2.5 |
+c-long-half | Const K As Long = 3.5 |
+c-object | Const K As Object = Nothing |
+c-record | Private Type T\nX As Long\nEnd Type\nConst K As T = 1 | -
+# Const: text (E10).
+c-text-plus-number | Const K = "5" + 5 |
+c-number-plus-text | Const K = 5 + "5" |
+c-text-times-text | Const K = "5" * "2" |
+c-text-minus | Const K = "5" - 2 |
+c-text-hex | Const K = "&H10" + 0 |
+c-text-comma | Const K = "1,5" + 1 |
+c-text-point | Const K = "1.5" + 1 |
+c-double-comma | Const K As Double = "1,5" |
+c-double-point | Const K As Double = "1.5" |
+c-long-text | Const K As Long = "12" |
+c-boolean-text | Const K As Boolean = "True" |
+c-text-plus-text | Const K = "5" + "5" |
+c-text-mismatch | Const K = "abc" + 5 |
+c-long-mismatch | Const K As Long = "abc" |
+c-integer-text-overflow | Const K As Integer = "40000" |
+# Const: type suffixes and DefType.
+c-suffix-long | Const K& = 5 |
+c-suffix-string | Const K$ = 5 |
+c-suffix-integer-overflow | Const K% = 40000 |
+c-suffix-and-as | Const K& As Long = 5 |
+c-suffix-and-other-as | Const K% As Long = 5 |
+c-deflng | DefLng K\nConst K = 5 |
+c-defstr | DefStr K\nConst K = 5 |
+# Const: names in the value.
+c-forward | Const K = J + 1\nConst J = 2 |
+c-circular | Const K = J\nConst J = K |
+c-self | Const K = K + 1 |
+c-undefined | Const K = Q + 1 |
+c-variable | Dim V As Long\nConst K = V |
+c-function-len | Const K = Len("ab") |
+c-function-chr | Const K = Chr$(65) |
+c-function-abs | Const K = Abs(-2) |
+c-enum-member | Private Enum E\nA = 3\nEnd Enum\nConst K = A + 1 |
+c-enum-qualified | Private Enum E\nA = 3\nEnd Enum\nConst K = E.A + 1 |
+c-local | | Const K = 7\nShow K
+c-local-uses-module | Const J = 4 | Const K = J * 2\nShow K
+c-local-hides-module | Const K = 4 | Const K = 9\nShow K
+c-local-forward | | Const K = J + 1\nConst J = 2\nShow K
+c-local-variable | | Dim V As Long\nConst K = V\nShow K
+c-two-public | Const K = J * 2 | | Public Const J = 4
+c-two-private | Const K = J * 2 | | Private Const J = 4
+c-two-default | Const K = J * 2 | | Const J = 4
+c-two-qualified | Const K = Two.J * 2 | | Public Const J = 4
+c-two-own-wins | Private Const J = 3\nConst K = J * 2 | | Public Const J = 4
+c-two-chain | Const K = J * 2 | | Public Const J = L + 1\nPublic Const L = 5
+c-two-circular | Public Const L = J + 1\nConst K = L | | Public Const J = L + 1
+# Enum values.
+e-first | Private Enum E\nK\nEnd Enum |
+e-next | Private Enum E\nA\nK\nEnd Enum |
+e-after-value | Private Enum E\nA = 5\nK\nEnd Enum |
+e-reference | Private Enum E\nA = 5\nK = A * 2\nEnd Enum |
+e-negative | Private Enum E\nK = -5\nEnd Enum |
+e-overflow | Private Enum E\nK = 3000000000#\nEnd Enum |
+e-next-overflow | Private Enum E\nA = 2147483647\nK\nEnd Enum |
+e-text | Private Enum E\nK = "5" + 5\nEnd Enum |
+e-text-mismatch | Private Enum E\nK = "abc"\nEnd Enum |
+e-half-up | Private Enum E\nK = 1.5\nEnd Enum |
+e-half-even | Private Enum E\nK = 2.5\nEnd Enum |
+e-double-beyond | Private Enum E\nK = 2147483647.5\nEnd Enum |
+e-untyped-sum | Private Enum E\nK = 30000 + 30000\nEnd Enum |
+e-power | Private Enum E\nK = 2 ^ 3\nEnd Enum |
+e-zero-by-zero | Private Enum E\nK = 0 / 0\nEnd Enum |
+e-intdivide-zero | Private Enum E\nK = 5 \ 0\nEnd Enum |
+e-power-zero-negative | Private Enum E\nK = 0 ^ -1\nEnd Enum |
+e-intdivide-big | Private Enum E\nK = 7 \ 3000000000#\nEnd Enum |
+e-true | Private Enum E\nK = True\nEnd Enum |
+e-forward | Private Enum E\nK = A + 1\nA = 2\nEnd Enum |
+e-circular | Private Enum E\nK = A\nA = K\nEnd Enum |
+e-other-enum | Private Enum D\nA = 7\nEnd Enum\nPrivate Enum E\nK = A + 1\nEnd Enum |
+e-later-enum | Private Enum E\nK = A + 1\nEnd Enum\nPrivate Enum D\nA = 7\nEnd Enum |
+e-const | Const J = 4\nPrivate Enum E\nK = J\nEnd Enum |
+e-later-const | Private Enum E\nK = J\nEnd Enum\nConst J = 4 |
+e-variable | Dim V As Long\nPrivate Enum E\nK = V\nEnd Enum |
+e-qualified | Private Enum E\nA = 2\nK = E.A + 1\nEnd Enum |
+e-two | Private Enum E\nK = A\nEnd Enum | | Public Enum D\nA = 9\nEnd Enum
+# Optional defaults.
+o-integer-overflow | Private Function F(Optional ByVal K As Integer = 40000) As Variant\nF = K\nEnd Function | Show F()
+o-byte-negative | Private Function F(Optional ByVal K As Byte = -1) As Variant\nF = K\nEnd Function | Show F()
+o-integer-sum | Private Function F(Optional ByVal K As Integer = 30000 + 30000) As Variant\nF = K\nEnd Function | Show F()
+o-long-sum | Private Function F(Optional ByVal K As Long = 30000 + 30000) As Variant\nF = K\nEnd Function | Show F()
+o-power-zero-negative | Private Function F(Optional ByVal K As Double = 0 ^ -1) As Variant\nF = K\nEnd Function | Show F()
+o-double-overflow | Private Function F(Optional ByVal K As Double = 1E+308 * 10) As Variant\nF = K\nEnd Function | Show F()
+o-zero-by-zero | Private Function F(Optional ByVal K As Double = 0 / 0) As Variant\nF = K\nEnd Function | Show F()
+o-intdivide-zero | Private Function F(Optional ByVal K As Long = 5 \ 0) As Variant\nF = K\nEnd Function | Show F()
+o-intdivide-big | Private Function F(Optional ByVal K As Long = 7 \ 3000000000#) As Variant\nF = K\nEnd Function | Show F()
+o-double-comma | Private Function F(Optional ByVal K As Double = "1,5") As Variant\nF = K\nEnd Function | Show F()
+o-long-text-sum | Private Function F(Optional ByVal K As Long = "5" + 5) As Variant\nF = K\nEnd Function | Show F()
+o-power | Private Function F(Optional ByVal K As Double = 2 ^ 3) As Variant\nF = K\nEnd Function | Show F()
+o-boolean-text | Private Function F(Optional ByVal K As Boolean = "True") As Variant\nF = K\nEnd Function | Show F()
+o-string-number | Private Function F(Optional ByVal K As String = 5) As Variant\nF = K\nEnd Function | Show F()
+o-date | Private Function F(Optional ByVal K As Date = #1/1/2000#) As Variant\nF = K\nEnd Function | Show F()
+o-untyped | Private Function F(Optional K = 5) As Variant\nF = K\nEnd Function | Show F()
+o-variant-text | Private Function F(Optional K As Variant = "a") As Variant\nF = K\nEnd Function | Show F()
+o-long-none | Private Function F(Optional ByVal K As Long) As Variant\nF = K\nEnd Function | Show F()
+o-const | Const J = 4\nPrivate Function F(Optional ByVal K As Long = J * 2) As Variant\nF = K\nEnd Function | Show F()
+o-enum | Private Enum E\nA = 6\nEnd Enum\nPrivate Function F(Optional ByVal K As E = A) As Variant\nF = K\nEnd Function | Show F()
+o-variable | Dim V As Long\nPrivate Function F(Optional ByVal K As Long = V) As Variant\nF = K\nEnd Function | Show F()
+o-object-nothing | Private Sub S(Optional K As Object = Nothing)\nEnd Sub | -
+o-object-number | Private Sub S(Optional K As Object = 1)\nEnd Sub | -
+o-text-mismatch | Private Function F(Optional ByVal K As Long = "abc") As Variant\nF = K\nEnd Function | Show F()
+# Types of declared names.
+t-default | Dim K |
+t-suffix-integer | Dim K% |
+t-suffix-currency | Dim K@ |
+t-deflng | DefLng A-Z\nDim K |
+t-defstr-range | DefStr J-L\nDim K |
+t-defcur | DefCur K\nDim K |
+t-defdbl-after | Dim K\nDefDbl K |
+t-suffix-beats-def | DefLng K\nDim K% |
+t-as-beats-def | DefLng K\nDim K As Byte |
+t-enum | Private Enum E\nA\nEnd Enum\nDim K As E |
+t-fixed-string | Dim K As String * 3 |
+t-undefined | Dim K As Foo |
+t-new-long | Dim K As New Long |
+t-fixed-length-variable | Dim N As Long\nDim K As String * N |
+t-fixed-length-const | Const N = 2\nDim K As String * N |
+t-fixed-length-zero | Dim K As String * 0 |
+t-fixed-length-big | Dim K As String * 70000 |
+t-fixed-length-text | Dim K As String * "3" |
+t-array-variable-bound | Dim N As Long\nDim K(N) As Long |
+t-array-const-bound | Const N = 3\nDim K(N) As Long |
+t-array-empty-range | Dim K(5 To 1) As Long |
+t-array-negative | Dim K(-1) As Long |
+t-array-fraction | Dim K(2.5) As Long | Show UBound(K)
+t-array-text-bound | Dim K("3") As Long | Show UBound(K)
+t-array-dynamic | Dim K() As Long |
+t-local-array-variable-bound | | Dim N As Long\nDim K(N) As Long\nShow K
+t-local-array-const-bound | | Const N = 2\nDim K(N) As Long\nShow K
+t-record-field-undefined | Private Type T\nX As Foo\nEnd Type | -
+t-record-self | Private Type T\nX As T\nEnd Type | -
+t-record-mutual | Private Type T1\nX As T2\nEnd Type\nPrivate Type T2\nY As T1\nEnd Type | -
+t-record-self-array | Private Type T\nX() As T\nEnd Type | -
+t-record-self-fixed-array | Private Type T\nX(2) As T\nEnd Type | -
+t-record-forward | Private Type T1\nX As T2\nEnd Type\nPrivate Type T2\nY As Long\nEnd Type | -
+t-record-variable-bound | Dim N As Long\nPrivate Type T\nX(N) As Long\nEnd Type | -
+t-as-any | Dim K As Any |
+t-declare-any | Private Declare Sub S Lib "k" (X As Any) | -
+t-as-module | Dim K As CaseMain |
+t-two-qualified-record | Dim K As Two.T | - | Public Type T\nX As Long\nEnd Type
+t-two-record | Dim K As T | - | Public Type T\nX As Long\nEnd Type
+t-two-private-record | Dim K As T | - | Private Type T\nX As Long\nEnd Type
+t-two-enum | Dim K As E | | Public Enum E\nA\nEnd Enum
+t-two-private-enum | Dim K As E | | Private Enum E\nA\nEnd Enum
+t-public-variable-private-record | Private Type T\nX As Long\nEnd Type\nPublic K As T | -
+t-public-function-private-record | Private Type T\nX As Long\nEnd Type\nPublic Function F() As T\nEnd Function | -
+t-public-sub-private-record | Private Type T\nX As Long\nEnd Type\nPublic Sub S(A As T)\nEnd Sub | -
+t-private-function-private-record | Private Type T\nX As Long\nEnd Type\nPrivate Function F() As T\nEnd Function | -
+t-public-function-private-enum | Private Enum E\nA\nEnd Enum\nPublic Function F() As E\nEnd Function | -
+t-byval-record | Private Type T\nX As Long\nEnd Type\nPrivate Sub S(ByVal A As T)\nEnd Sub | -
+t-optional-record | Private Type T\nX As Long\nEnd Type\nPrivate Sub S(Optional A As T)\nEnd Sub | -
+t-public-fixed-string | Public K As String * 3 |
+t-suffix-and-as | Dim K& As Long |
+t-suffix-and-other-as | Dim K% As Long |
+t-function-suffix | Private Function K$()\nK = 1\nEnd Function |
+t-function-default | Private Function K()\nK = 1\nEnd Function |
+t-function-deflng | DefLng K\nPrivate Function K()\nK = 1\nEnd Function |
+t-local-default | | Dim K\nShow K
+t-local-deflng | DefLng K | Dim K\nShow K
+t-parameter-default | Private Sub S(K)\nShow K\nEnd Sub | S 1

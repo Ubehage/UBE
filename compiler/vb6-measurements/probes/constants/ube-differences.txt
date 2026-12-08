@@ -1,0 +1,19 @@
+# Where UBE answers a case of this probe differently from VB6 (Target-Design 9.2): the case,
+# UBE's answer in the form the gate compiler\tests\constants writes it ("built: vt=<VarType>
+# bytes=<hex>", "built: type <type>", "built:", or "refused: <file> Line <n> : UBE<code>"),
+# and the reason.
+# name=UBE's answer | reason
+c-untyped-sum=built: vt=3 bytes=0000EA60 | language-spec 3.10: 30000 + 30000 is the Long 60000, where VB6 overflows an Integer
+c-long-sum=built: vt=3 bytes=0000EA60 | language-spec 3.10: the Long 60000, where VB6 adds two Integers and overflows
+c-long-beyond=built: vt=20 bytes=0000000080000000 | language-spec 3.10: the next wider kind, LongLong, holds 2147483648
+c-typed-byte-sum=built: vt=2 bytes=0190 | language-spec 3.10: two Byte constants add to the Integer 400
+c-typed-integer-product=built: vt=3 bytes=0000EA60 | language-spec 3.10: an Integer constant times 2 is the Long 60000
+c-intdivide-big=built: vt=3 bytes=00000000 | language-spec 3.11: \ works in 64 bits, so 7 \ 3000000000 is 0 where VB6 overflows a Long
+e-untyped-sum=built: vt=3 bytes=0000EA60 | language-spec 3.10: an Enum member's value 30000 + 30000 is 60000
+e-intdivide-big=built: vt=3 bytes=00000000 | language-spec 3.11: 7 \ 3000000000 is 0
+o-long-sum=built: vt=3 bytes=0000EA60 | language-spec 3.10: an Optional Long default of 30000 + 30000 is 60000
+o-intdivide-big=built: vt=3 bytes=00000000 | language-spec 3.11: 7 \ 3000000000 is 0
+t-fixed-length-big=built: type String * 70000 | language-spec 4 (no artificial limits): a fixed-length string may be longer than VB6's 65526 characters
+t-record-self=refused: Main.bas Line 2 : UBE2010 | Target-Design 6.7: a record that holds itself is refused with UBE's own message until Link exists (language-spec 3.1), not as VB6's circular modules
+t-record-self-fixed-array=refused: Main.bas Line 2 : UBE2010 | Target-Design 6.7: as t-record-self, through a fixed array
+t-record-self-array=built: | language-spec 3.1: a record may reach itself through a dynamic array, which VB6 refuses

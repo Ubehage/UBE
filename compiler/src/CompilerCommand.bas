@@ -39,6 +39,7 @@ Public Enum CompilerPhase
     PhaseDump = 7
     PhaseParse = 8
     PhaseCollect = 9
+    PhaseDeclare = 10
 End Enum
 
 ' The optimisation level of /opt; OptimiseAsProject when /opt is not given.
@@ -197,8 +198,14 @@ Public Function Run(Arguments() As String) As Long
         Run = Refuse(Message)
         Exit Function
     End If
+    ' P6: the build's tables, types, declared values and layouts. It runs after
+    ' errors in P5 too, so that one build reports the errors of both.
+    If Not SourceLoad.DeclareModules(Message) Then
+        Run = Refuse(Message)
+        Exit Function
+    End If
     If Options.DumpSymbols Then
-        If Not WriteDump(PhaseCollect) Then
+        If Not WriteDump(PhaseDeclare) Then
             Run = ExitInternalError
             Exit Function
         End If
@@ -211,13 +218,13 @@ Public Function Run(Arguments() As String) As Long
         Run = FinishedBuild(Options)
         Exit Function
     End If
-    ' The passes after P5 start here.
-    Run = Refuse("the compiler's passes are not built yet after collecting the declarations, so " & Options.ProjectPath & " was not compiled (" & _
+    ' The passes after P6 start here.
+    Run = Refuse("the compiler's passes are not built yet after working out the declarations, so " & Options.ProjectPath & " was not compiled (" & _
         SourceLoad.ModuleCount(False) & " source files of the project and " & SourceLoad.ModuleCount(True) & " of the library were read).")
 End Function
 
 ' Writes the dump of the pass After (PhaseScan: the tokens; PhaseParse: the
-' syntax trees; PhaseCollect: the symbols). Returns False when the dump phase
+' syntax trees; PhaseDeclare: the symbols). Returns False when the dump phase
 ' did not succeed.
 Private Function WriteDump(ByVal After As Long) As Boolean
     HostWork.Heartbeat PhaseDump, 0
@@ -226,7 +233,7 @@ Private Function WriteDump(ByVal After As Long) As Boolean
         TokenDump.WriteTokenDump
     Case PhaseParse
         SyntaxDump.WriteSyntaxDump
-    Case PhaseCollect
+    Case PhaseDeclare
         SymbolDump.WriteSymbolDump
     End Select
     WriteDump = HostWork.PhaseSucceeded(PhaseDump)
@@ -294,6 +301,8 @@ Public Function PhaseName(ByVal Phase As Long) As String
         PhaseName = "parse"
     Case PhaseCollect
         PhaseName = "collect"
+    Case PhaseDeclare
+        PhaseName = "declare"
     End Select
 End Function
 

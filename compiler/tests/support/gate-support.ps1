@@ -252,6 +252,7 @@ function New-FakeRoot([string]$Parent, [string]$SeedExe, [switch]$WithCompilerPr
         $null = New-Item -ItemType Directory -Path (Join-Path $root 'compiler') -Force
         Copy-Item -LiteralPath (Join-Path $script:UbeRoot 'compiler\Compiler.UBE') -Destination (Join-Path $root 'compiler\Compiler.UBE')
         Copy-Item -LiteralPath (Join-Path $script:UbeRoot 'compiler\src') -Destination (Join-Path $root 'compiler\src') -Recurse
+        Copy-Item -LiteralPath (Join-Path $script:UbeRoot 'compiler\host') -Destination (Join-Path $root 'compiler\host') -Recurse
     }
     return $root
 }

@@ -15,6 +15,7 @@ Private Const ErrorOverflow As Long = 6
 Private Const ErrorTypeMismatch As Long = 13
 Private Const ErrorInvalidPattern As Long = 93
 Private Const ErrorInvalidNull As Long = 94
+Public Const ErrorInvalidObject As Long = 425
 
 ' The significant digits kept in a Currency literal's exact reading.
 Private Const CurrencyDigits As Long = 36
@@ -261,6 +262,33 @@ Private Function ExponentValue(Text As String, Sign As Long) As Long
         End If
     Next
     ExponentValue = Value
+End Function
+
+' The value of a literal token, Text being its text: a number, text, a date, True, False,
+' Empty or Null. Nothing is error 425 (VB6: "Invalid use of object"), which a caller where
+' Nothing is a value tells apart.
+Public Function LiteralTokenValue(Token As SourceToken, Text As String, Value As ConstantValue) As Long
+    Select Case Token.Kind
+    Case TokenNumber
+        LiteralTokenValue = FoldNumberLiteral(Text, Token.Flags, Value)
+    Case TokenString
+        Value = StringLiteralValue(Text)
+    Case TokenDate
+        LiteralTokenValue = FoldDateLiteral(Text, Value)
+    Case Else
+        Select Case Token.Flags And (SuffixUnit - 1)
+        Case KeywordTrue
+            Value = BooleanConstant(True)
+        Case KeywordFalse
+            Value = BooleanConstant(False)
+        Case KeywordEmpty
+            Value = KindOnlyConstant(KindEmpty)
+        Case KeywordNull
+            Value = KindOnlyConstant(KindNull)
+        Case Else
+            LiteralTokenValue = ErrorInvalidObject
+        End Select
+    End Select
 End Function
 
 ' The value of a string literal: the text between the quotes, "" read as one quote.

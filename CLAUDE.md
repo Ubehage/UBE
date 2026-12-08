@@ -66,6 +66,13 @@ Reproduce a problem with the smallest focused sample that isolates what actually
 **Focused fixes to the clean bootstrap seed or production compiler that are necessary to complete an approved roadmap item do not require separate architectural approval.**
 
 
+### A later feature may be brought forward when a step needs it
+When the step in hand cannot be finished because it needs a piece the plan
+schedules later, add that piece now, only as much of it as the step needs,
+and record in the plan what was brought forward. The owner, 2026-12-08 (on
+adding the library's `Whole` type during P6): "Yes, and for all future locks
+like this you may add otherwise later features when you need them."
+
 ### Know what you are working on
 Before any work, read `Workplan.md` and `project-docs/Project-Vision.md`. In your first message,
 name the Workplan or roadmap item the task implements.

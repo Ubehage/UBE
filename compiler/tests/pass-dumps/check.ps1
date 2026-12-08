@@ -21,7 +21,9 @@ $system = [Text.Encoding]::Default.CodePage
 
 # Writes a project Case.UBE listing the files in a new folder for the case, writes each file
 # (a name and its bytes), runs /dump:<Dump> and compares the output with the expected lines.
-function Test-Dump([string]$Name, [hashtable]$Files, [string[]]$Expected, [string]$CodePage = '', [string]$Dump = 'tokens') {
+# With -Diagnostics the run must end with exit code 1 and report exactly those diagnostics
+# ("UBEnnnn(line,column)", in order); without it, with exit code 0.
+function Test-Dump([string]$Name, [hashtable]$Files, [string[]]$Expected, [string]$CodePage = '', [string]$Dump = 'tokens', [string[]]$Diagnostics = @()) {
     $caseFolder = Join-Path $root "work\$Name"
     $null = New-Item -ItemType Directory -Path $caseFolder -Force
     $lines = @('UBE-Project 1', "Name = `"Case`"", 'Kind = "Exe"', 'Startup = "Main"')
@@ -33,7 +35,10 @@ function Test-Dump([string]$Name, [hashtable]$Files, [string[]]$Expected, [strin
     [IO.File]::WriteAllText((Join-Path $caseFolder 'Case.UBE'), (($lines -join "`r`n") + "`r`n"), $utf8)
     $run = Invoke-Program -Path $exe -Arguments @((Join-Path $caseFolder 'Case.UBE'), "/dump:$Dump") -WorkingDirectory $caseFolder
     $got = @(($run.Output -replace "`r`n", "`n").TrimEnd("`n").Split("`n"))
-    $ok = (-not $run.TimedOut) -and $run.ExitCode -eq 0 -and (($got -join "`n") -eq ($Expected -join "`n"))
+    $found = @([regex]::Matches($run.Error, '\((\d+),(\d+)\): error UBE(\d+): ') | ForEach-Object { "UBE$($_.Groups[3].Value)($($_.Groups[1].Value),$($_.Groups[2].Value))" })
+    $exitCode = 0
+    if ($Diagnostics.Count -gt 0) { $exitCode = 1 }
+    $ok = (-not $run.TimedOut) -and $run.ExitCode -eq $exitCode -and (($found -join ' ') -eq ($Diagnostics -join ' ')) -and (($got -join "`n") -eq ($Expected -join "`n"))
     $detail = ''
     if (-not $ok) {
         for ($index = 0; $index -lt [Math]::Max($got.Count, $Expected.Count); $index++) {
@@ -714,13 +719,17 @@ Module 1:1
 '@
 Test-Dump 'additions' @{ 'U.bas' = (Get-Utf8 ($additions.TrimEnd() -split "`r?`n")) } ($additionsExpected -split "`r?`n") -Dump 'syntax'
 
-# /dump:symbols (P5, 6.6): every kind of symbol a file declares, in the order of the
+# /dump:symbols (P5 and P6, 6.6, 6.7, 6.10): every kind of symbol a file declares, in the order of the
 # source, under its owner: a module named by Attribute VB_Name and a class named by its
 # file; variables (WithEvents too), a constant, a Type with its members, an Enum with its
 # members, a Declare and an Event with their parameters; a Function's parameters, and its
 # locals and labels wherever they stand (Static inside an If, a Const in an Else, a label
 # in a Do in a For, a line number); Property Get and Let of one name; a Native Type with a
-# field, a function with a local, an Operator, a Convert and a named literal.
+# field, a function with a local, an Operator, a Convert and a named literal. P6 adds each
+# one's type, the record's and the native type's size and alignment (Option Bits 16: 2
+# bytes), the fields' offsets and the values of the constants, members and the Optional
+# default. The named literal of the native type is not built yet (UBE4001): its value needs
+# the native type's own conversion.
 $symbolsSbas = @'
 Attribute VB_Name = "Shapes"
 Option Explicit
@@ -778,46 +787,103 @@ $symbolsExpected = @'
 == C.cls
 Class C (file name)
   Event Changed 1:14
-    Parameter(ByVal) N 1:28
-  Variable(Private WithEvents) Other 2:20
+    Parameter(ByVal) N 1:28 As Long
+  Variable(Private WithEvents) Other 2:20 As C
   Procedure(Sub) Raise 3:5
 == S.bas
 Module Shapes 1:21
-  Variable(Public) Count 3:8
-  Variable(Public) Names 3:23
-  Constant(Private) Limit 4:15
-  RecordType(Private) Point 5:14
-    Field X 6:5
-    Field Y 7:5
+  Variable(Public) Count 3:8 As Long
+  Variable(Public) Names 3:23 As String()
+  Constant(Private) Limit 4:15 As Long = Long 10 bits=0000000A
+  RecordType(Private) Point 5:14 size 8 align 4
+    Field X 6:5 As Long offset 0
+    Field Y 7:5 As Long offset 4
   EnumType(Public) Colour 9:13
-    EnumMember Red 10:5
-    EnumMember Green 11:5
-  Declare(Function Private) Beep 13:26
-    Parameter(ByVal) Hz 13:53
-    Parameter(ByVal) Ms 13:71
-  Procedure(Function Public) Area 14:17
-    Parameter(ByVal) W 14:28
-    Parameter(Optional) H 14:48
-    Variable(Dim) A 15:9
-    Variable(Static) Calls 17:16
-    Constant Zero 19:15
+    EnumMember Red 10:5 As Colour = Long 0 bits=00000000
+    EnumMember Green 11:5 As Colour = Long 2 bits=00000002
+  Declare(Function Private) Beep 13:26 As Long
+    Parameter(ByVal) Hz 13:53 As Long
+    Parameter(ByVal) Ms 13:71 As Long
+  Procedure(Function Public) Area 14:17 As Long
+    Parameter(ByVal) W 14:28 As Long
+    Parameter(Optional) H 14:48 As Long = Long 1 bits=00000001
+    Variable(Dim) A 15:9 As Long
+    Variable(Static) Calls 17:16 As Long
+    Constant Zero 19:15 As Integer = Integer 0 bits=0000
     Label Again 23:1
     Label 10 26:1
-  Property(Get) Size 28:14
+  Property(Get) Size 28:14 As Long
   Property(Let) Size 30:14
-    Parameter(ByVal) V 30:25
-  NativeType(Public) Fixed16 32:20
-    Field(Private) Raw 34:13
-    Procedure(Function Public) Value 35:21
-      Variable(Dim) T 36:13
-    Operator Plus 38:16
-      Parameter(ByVal) A 38:27
-      Parameter(ByVal) B 38:47
-    Convert ToLong 40:13
-      Parameter(ByVal) V 40:26
-    Constant Zero 43:9
+    Parameter(ByVal) V 30:25 As Long
+  NativeType(Public) Fixed16 32:20 size 2 align 2
+    Field(Private) Raw 34:13 As Integer
+    Procedure(Function Public) Value 35:21 As Long
+      Variable(Dim) T 36:13 As Long
+    Operator Plus 38:16 As Fixed16
+      Parameter(ByVal) A 38:27 As Fixed16
+      Parameter(ByVal) B 38:47 As Fixed16
+    Convert ToLong 40:13 As Long
+      Parameter(ByVal) V 40:26 As Fixed16
+    Constant Zero 43:9 As Fixed16
 '@
-Test-Dump 'symbols' @{ 'S.bas' = (Get-Utf8 ($symbolsSbas -split "`r?`n")); 'C.cls' = (Get-Utf8 ($symbolsCcls -split "`r?`n")) } ($symbolsExpected -split "`r?`n") -Dump 'symbols'
+# The layout of P6 (7.6, the x64 C layout; 3.16): each field at a multiple of its alignment,
+# the size rounded up to the largest alignment; String * 3 is 6 bytes aligned to 2; a fixed
+# array of records holds its elements one after another; a Variant's size is not known
+# while the library has no block for it, nor that of its record; Option Size 12 is 12
+# bytes aligned to 4; Option Bits 40 is 5 bytes rounded up to 8, Option Bits 200 25 bytes
+# rounded up to 32 (16 at a time); Option Align 16 raises a 4-byte native type to 16.
+$layout = @'
+Attribute VB_Name = "L"
+Private Type A
+    B As Byte
+    D As Double
+    S As String * 3
+    I As Integer
+End Type
+Private Type N
+    X As Byte
+    Arr(1 To 3) As A
+    L As Long
+End Type
+Private Type V
+    X As Long
+    Y As Variant
+End Type
+Public Native Type Size12
+    Option Size 12
+End Type
+Public Native Type Bits40
+    Option Bits 40
+End Type
+Public Native Type Bits200
+    Option Bits 200
+End Type
+Public Native Type Aligned
+    Option Align 16
+    Private Raw As Long
+End Type
+'@
+Test-Dump 'layout' @{ 'L.bas' = (Get-Utf8 ($layout.TrimEnd() -split "`r?`n")) } @(
+    '== L.bas',
+    'Module L 1:21',
+    '  RecordType(Private) A 2:14 size 24 align 8',
+    '    Field B 3:5 As Byte offset 0',
+    '    Field D 4:5 As Double offset 8',
+    '    Field S 5:5 As String * 3 offset 16',
+    '    Field I 6:5 As Integer offset 22',
+    '  RecordType(Private) N 8:14 size 88 align 8',
+    '    Field X 9:5 As Byte offset 0',
+    '    Field Arr 10:5 As A(1 To 3) offset 8',
+    '    Field L 11:5 As Long offset 80',
+    '  RecordType(Private) V 13:14 size ?',
+    '    Field X 14:5 As Long offset 0',
+    '    Field Y 15:5 As Variant',
+    '  NativeType(Public) Size12 17:20 size 12 align 4',
+    '  NativeType(Public) Bits40 20:20 size 8 align 8',
+    '  NativeType(Public) Bits200 23:20 size 32 align 16',
+    '  NativeType(Public) Aligned 26:20 size 16 align 16',
+    '    Field(Private) Raw 28:13 As Long offset 0') -Dump 'symbols'
+Test-Dump 'symbols' @{ 'S.bas' = (Get-Utf8 ($symbolsSbas -split "`r?`n")); 'C.cls' = (Get-Utf8 ($symbolsCcls -split "`r?`n")) } ($symbolsExpected -split "`r?`n") -Dump 'symbols' -Diagnostics @('UBE4001(43,27)')
 
 # P2 (6.3): each directive line one Directive token, the left-out part one InactiveText
 # token, and the open string inside it not reported (exit code 0).

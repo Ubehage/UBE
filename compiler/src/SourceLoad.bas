@@ -262,6 +262,20 @@ Public Function CollectModules(Message As String) As Boolean
     CollectModules = True
 End Function
 
+' P6, Declare (Target-Design 6.2, 6.5-6.7, 6.10): after P5's barrier, on one
+' thread, the build's tables, every declaration's type, the declared values and
+' the layouts (Declarations). Returns False with Message when the phase did not
+' succeed; errors in the declarations are diagnostics.
+Public Function DeclareModules(Message As String) As Boolean
+    HostWork.Heartbeat PhaseDeclare, 0
+    Declarations.DeclareBuild
+    If Not HostWork.PhaseSucceeded(PhaseDeclare) Then
+        Message = "the declare phase did not succeed"
+        Exit Function
+    End If
+    DeclareModules = True
+End Function
+
 ' P5 for one module: work item Index of the job JobCollectFiles.
 Public Sub CollectModule(ByVal Index As Long)
     HostWork.Heartbeat PhaseCollect, Index + 1

@@ -8,7 +8,7 @@
 # error. Each later pass adds its codes here.
 #
 # The checks compare codes and positions, never the wording (6.20).
-# Gate sources: compiler/src/ bootstrap/ std-lib/UBECore.UBE std-lib/src/
+# Gate sources: compiler/src/ compiler/host/ compiler/Compiler.UBE bootstrap/ std-lib/UBECore.UBE std-lib/src/
 . (Join-Path $PSScriptRoot '..\support\gate-support.ps1')
 $folder = New-GateFolder 'diagnostics'
 $seed = New-SeedBuild -Folder (Join-Path $folder 'seed')
@@ -16,7 +16,7 @@ $root = New-FakeRoot -Parent $folder -SeedExe $seed
 $exe = Join-Path $root 'bootstrap\bin\UBE-Bootstrap.exe'
 $work = Join-Path $root 'work'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
-$notBuilt = "the compiler's passes are not built yet after collecting the declarations"
+$notBuilt = "the compiler's passes are not built yet after working out the declarations"
 
 # Writes text as UTF-8 without a byte-order mark.
 function Write-Text([string]$Path, [string]$Text) {
@@ -131,6 +131,12 @@ Test-Faults 'UBE1301-UBE1304, UBE2001, UBE4001, UBE4002 and constant values in #
 Write-Text (Join-Path $work 'Decl.bas') (Join-Lines @('Dim A As Long', 'Sub A()', 'End Sub', 'Sub P(B As Long)', '    Dim B As Long', 'L:', 'L:', 'End Sub'))
 Test-Faults 'UBE2002, UBE2003 names declared twice' 'dc1' (Join-Lines @($header, 'Name = "Decl"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Decl.bas"')) @(
     'UBE2002(1,5)', 'UBE2003(5,9)', 'UBE2003(7,1)')
+# P6: the codes the gate "constants" cannot meet in VB6's cases: a member an Enum does not
+# have (at the member's name) and New with a type that is no class (at the type's name).
+# The other P6 codes are checked there, against VB6.
+Write-Text (Join-Path $work 'Declare.bas') (Join-Lines @('Private Type T', '    X As Long', 'End Type', 'Private Enum E', '    A', 'End Enum', 'Dim V As New T', 'Const K = E.Z'))
+Test-Faults 'UBE3004, UBE3005 a member not found, New with a record' 'dc2' (Join-Lines @($header, 'Name = "Declare"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Declare.bas"')) @(
+    'UBE3005(7,14)', 'UBE3004(8,13)')
 Test-Faults 'UBE1005 a ConditionalConstants value beyond -32768 to 32767' 'd2' (Join-Lines (@($header) + $hello + @('ConditionalConstants = "A = 1 : B = 70000"'))) @('UBE1005(6,25)')
 Write-Text (Join-Path $work 'Long.bas') (Join-Lines @(('n' * 255) + ' = 1'))
 Test-Loads 'a name of 255 characters' (Join-Path $work 'long1.UBE') 1 $libraryCount -Arguments @('/dump:tokens') -Text (Join-Lines @($header, 'Name = "Long"', 'Kind = "Exe"', 'Startup = "Main"', 'Source = "Long.bas"'))

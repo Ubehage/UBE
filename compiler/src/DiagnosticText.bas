@@ -79,6 +79,36 @@ Public Function DiagnosticMessage(ByVal Code As Long, First As String, Second As
         DiagnosticMessage = "Ambiguous name detected: " & First
     Case CodeDuplicateDeclaration
         DiagnosticMessage = "Duplicate declaration in current scope"
+    Case CodeDefTypeAfterDeclaration
+        DiagnosticMessage = "Deftype statements must precede declarations"
+    Case CodeForwardRecordReference
+        DiagnosticMessage = "Forward reference to user-defined type"
+    Case CodeCircularModules
+        DiagnosticMessage = "Circular dependencies between modules"
+    Case CodePrivateTypeInPublic
+        DiagnosticMessage = "Private Enum and user defined types cannot be used as parameters or return types for public procedures, public data members, or fields of public user defined types"
+    Case CodeRecordByVal
+        DiagnosticMessage = "User-defined type may not be passed ByVal"
+    Case CodeInvalidOptionalType
+        DiagnosticMessage = "Invalid optional parameter type"
+    Case CodeSelfReferencingType
+        DiagnosticMessage = "Self-referencing types are not supported yet: " & First & " holds itself"
+    Case CodeTypeNotDefined
+        DiagnosticMessage = "User-defined type not defined"
+    Case CodeModuleNotType
+        DiagnosticMessage = "A module is not a valid type"
+    Case CodeVariableNotDefined
+        DiagnosticMessage = "Variable not defined"
+    Case CodeMemberNotFound
+        DiagnosticMessage = "Method or data member not found"
+    Case CodeInvalidNew
+        DiagnosticMessage = "Invalid use of New keyword"
+    Case CodeInvalidConstantType
+        DiagnosticMessage = "Invalid data type for constant"
+    Case CodeInvalidFixedLength
+        DiagnosticMessage = "Invalid length for fixed-length string"
+    Case CodeRangeNoValues
+        DiagnosticMessage = "Range has no values"
     Case CodeConstantNotBuilt
         DiagnosticMessage = "Not built yet in a constant: " & First
     Case CodeConstantRequired

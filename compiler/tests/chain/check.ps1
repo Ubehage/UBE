@@ -47,6 +47,7 @@ $null = New-Item -ItemType Directory -Path (Join-Path $root 'compiler')
 Copy-Item -LiteralPath (Join-Path (Get-UbeRoot) 'compiler\Compiler.UBE') -Destination (Join-Path $root 'compiler\Compiler.UBE')
 # Its sources, which the seed reads (P0) before it stops at the passes not built yet.
 Copy-Item -LiteralPath (Join-Path (Get-UbeRoot) 'compiler\src') -Destination (Join-Path $root 'compiler\src') -Recurse
+Copy-Item -LiteralPath (Join-Path (Get-UbeRoot) 'compiler\host') -Destination (Join-Path $root 'compiler\host') -Recurse
 $run = Invoke-Program -Path $exe -WorkingDirectory $bin
 Test-FailedChain 'step 1 fails' $run 'building generation 1 failed with exit code 2\. The compiler wrote:\r\n  error: the compiler''s passes are not built yet' $log $compiler
 Test-Check ($run.Output -match 'Step 1 of 3: the seed builds generation 1 \.\.\. +failed\r\n') 'step 1 fails: the step''s line ends with "failed"' (Format-Run $run)

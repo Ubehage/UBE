@@ -19,6 +19,7 @@ Public Const NoName As Long = -1
 Public Type NameTable
     TokenNames() As Long            ' per token: its NameId, or NoName
     Keys() As String                ' per name: its folded spelling
+    Hashes() As Long                ' per name: the hash of its key
     Spellings() As String           ' per name: its spelling as first written
     NameCount As Long
     Slots() As Long                 ' the hash index: NameId + 1, or 0 when free
@@ -60,6 +61,7 @@ Public Sub BuildNames(Table As NameTable, Tokens() As SourceToken, ByVal TokenCo
     Table.SlotMask = Slots - 1
     ReDim Table.Slots(0 To Table.SlotMask)
     ReDim Table.Keys(0 To 63)
+    ReDim Table.Hashes(0 To 63)
     ReDim Table.Spellings(0 To 63)
     If TokenCount > 0 Then
         ReDim Table.TokenNames(0 To TokenCount - 1)
@@ -89,6 +91,20 @@ End Function
 ' A name of a file as first written, without suffix or brackets.
 Public Function NameSpelling(ByVal File As Long, ByVal Name As Long) As String
     NameSpelling = Tables(File).Spellings(Name)
+End Function
+
+' A name of a file in its folded form (FoldName), and its hash: what P6 merges.
+Public Function NameKey(ByVal File As Long, ByVal Name As Long) As String
+    NameKey = Tables(File).Keys(Name)
+End Function
+
+Public Function NameHash(ByVal File As Long, ByVal Name As Long) As Long
+    NameHash = Tables(File).Hashes(Name)
+End Function
+
+' A spelling's folded form (FoldName) and, in Hash, its hash as the tables keep it.
+Public Function KeyOf(Spelling As String, Hash As Long) As String
+    KeyOf = FoldedKey(Spelling, Hash)
 End Function
 
 ' The NameId of a spelling in a file's table, or NoName when the file has no
@@ -206,9 +222,11 @@ Private Function Intern(Table As NameTable, Spelling As String) As Long
     Loop
     If Table.NameCount > UBound(Table.Keys) Then
         ReDim Preserve Table.Keys(0 To 2 * Table.NameCount - 1)
+        ReDim Preserve Table.Hashes(0 To 2 * Table.NameCount - 1)
         ReDim Preserve Table.Spellings(0 To 2 * Table.NameCount - 1)
     End If
     Table.Keys(Table.NameCount) = Key
+    Table.Hashes(Table.NameCount) = Hash
     Table.Spellings(Table.NameCount) = Spelling
     Table.Slots(Slot) = Table.NameCount + 1
     Intern = Table.NameCount

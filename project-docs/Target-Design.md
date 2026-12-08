@@ -1366,7 +1366,7 @@ folder.
 | `/jobs <n>` | worker threads (default: the processor's threads) |
 | `/root <folder>`, `/llvm <folder>` | 5.9 |
 | `/timings` | the time of each pass |
-| `/dump:tokens`, `/dump:syntax`, `/dump:symbols`, `/dump:bound`, `/dump:lowered` | a pass's result as text (`symbols`: P5's, and P6's once it is built) |
+| `/dump:tokens`, `/dump:syntax`, `/dump:symbols`, `/dump:bound`, `/dump:lowered` | a pass's result as text (`symbols`: after P6, each symbol with its type, a record's size and alignment, a field's offset, a constant's value and bits) |
 | `/nocache` | no object cache (6.16) |
 | `/timelimit <s>` | the watchdog's heartbeat limit (5.8) |
 | `/maxerrors <n>` | stop after n errors (default 100) |
@@ -3764,7 +3764,7 @@ UBE reads `.vbp` files. The largest comparison is the chain itself: generation
 | pass dumps | `/dump:*` of small sources | expected | 6.15 |
 | scanner and `#If` | E8, E12, S2-S8, S11; same answer in `#If` and `Const`; the new forms and a program's own `Asm`, `SyncLock`, `CallNew` | VB6, spec 3.14 | 6.3 |
 | declarations | names declared twice in one scope, and names outside ASCII, as VB6 (probe `declarations`) | VB6 | 6.6 |
-| constants | `EXPRESSIONS.md` summary table in `Const`, `Optional`, `Enum`, statement; E10 | VB6, spec 3.10, 3.11, 4 | 6.10 |
+| constants | `EXPRESSIONS.md` summary table in `Const`, `Optional`, `Enum`, statement; E10; declared types, `DefType`, fixed-length strings and arrays, records (probe `constants`) | VB6, spec 3.10, 3.11, 4 | 6.7, 6.10 |
 | agreement | folded constant = inline code = library routine, every operator and kind, `CStr` of constants | itself | 6.9 |
 | order and silent errors | E3, E4, E5, E14, C1; one probe per rule of spec 3.4 and per row of 6.13's tables, including `On Error GoTo -1` | spec 3.4, 3.13, VB6 | 6.13 |
 | native types | a program's own type with every hook, operator, conversion, element type and literal header; `Option Bits` (widths 8, 24, 64, 65, 128, 300), `Option Size`, `Value_Read` and `Value_Write` in every situation of 3.16; the build messages of 3.15 | expected | 3, 3.16 |

@@ -58,6 +58,23 @@ Public Enum DiagnosticCode
     ' A name declared twice in one scope (P5), in VB6's words (probe declarations).
     CodeAmbiguousName = 2002
     CodeDuplicateDeclaration = 2003
+    ' Declarations (P6), in VB6's words (probe constants), and UBE's own.
+    CodeDefTypeAfterDeclaration = 2004
+    CodeForwardRecordReference = 2005
+    CodeCircularModules = 2006
+    CodePrivateTypeInPublic = 2007
+    CodeRecordByVal = 2008
+    CodeInvalidOptionalType = 2009
+    CodeSelfReferencingType = 2010
+    ' Names and types (P6), in VB6's words (probe constants).
+    CodeTypeNotDefined = 3001
+    CodeModuleNotType = 3002
+    CodeVariableNotDefined = 3003
+    CodeMemberNotFound = 3004
+    CodeInvalidNew = 3005
+    CodeInvalidConstantType = 3006
+    CodeInvalidFixedLength = 3007
+    CodeRangeNoValues = 3008
     ' A constant value the folder cannot work out yet, or that is known only when
     ' the program runs.
     CodeConstantNotBuilt = 4001

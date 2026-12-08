@@ -140,21 +140,52 @@ Its record, evidence and fixes are in
    Record (VB6's rules, decisions, commands, counts, time):
    [`tests/declarations/README.md`](tests/declarations/README.md).
 
-   **Next: P6, Declare** (6.5-6.7, 6.10): the files' names and symbols merged
-   in project order, types and layouts, the values of `Const`, `Optional`
-   and `Enum` with the folder (gate "constants"); then P7 and P7b. Ask the
-   owner before starting it.
+   **Done: P6, Declare** (6.5-6.7, 6.10), verified on the VB6 machine
+   2026-12-08: after P5's barrier, on one thread, the files' names and
+   symbols merged in project order into the build's tables with the scope
+   index of 6.6 (lookup by procedure, block, module, project and library,
+   spaces of names kept apart, ambiguity between modules); each module's
+   options and `DefType`; every declaration's type (As, suffix, `DefType`,
+   records, enums, native types, classes, the keyword types bound to the
+   library, fixed-length strings, fixed arrays); every `Const`, `Enum`
+   member and `Optional` default worked out by the folder in VB6's order;
+   the x64 C layout of records and native types (`Option Size`, `Bits`,
+   `Align`), a record that holds itself refused until `Link`; `/dump:symbols`
+   now after P6. VB6's rules measured first (new probe
+   `vb6-measurements/probes/constants`, 203 cases). Shared modules
+   `ProjectNames`, `TypeTable`, `NameLookup`, `DeclaredValues`,
+   `Declarations`, `TypeLayout`; codes `UBE2004`-`UBE2010`,
+   `UBE3001`-`UBE3008`. New gate `tests/constants` (203 of 203); all
+   fourteen gates passing; the compiler's own source and the library through
+   P6 with zero diagnostics, P0-P6 390-407 ms (P6 about 50 ms). Record
+   (VB6's rules, differences, decisions, commands, counts, time):
+   [`tests/constants/README.md`](tests/constants/README.md).
+
+   **Not in P6, for the passes that need them:** the graph of cycle-capable classes (7.7),
+   `Implements` and the checks of a `Declare`'s signature, the lookup of
+   the library's `CompilerSupport` hooks (the library has none yet), the
+   sizes of the keyword types (the library has no blocks for them yet), the
+   value of a named literal of a native type (reported as not built yet:
+   it needs the type's own `Convert`), and a function returning an array
+   (`As Long()`, which the parser does not read yet).
+
+   **Next: P7, Bind**, then P7b. Ask the owner before starting it.
 
 4. [ ] **The library's own `WholeArithmetic` and `Machine`**, in full UBE
    (5.6, 2.5), in `../std-lib/src/portable/`. They make
    `../std-lib/UBECore.UBE` a valid project. Start this item only when the
    front end (item 3) exists. Gate: the seed's front end checks
    `UBECore.UBE` with zero diagnostics. Their results are checked against
-   the seed's `Whole` in S4.
+   the seed's `Whole` in S4. Brought forward for P6 (2026-12-08, the
+   owner's rule in `../CLAUDE.md`): the type `Whole` alone, in
+   `../std-lib/src/portable/Whole.bas`; its operations remain this item.
 5. [ ] **A minimal UBE host** in `host/` (5.6, 11.3), listed in `Compiler.UBE`
    after the shared source. Same public names and signatures as
    `../bootstrap/host/`. With no code generation in S2, its gate is that the
-   seed's front end accepts `Compiler.UBE` with it and the library.
+   seed's front end accepts `Compiler.UBE` with it and the library. Brought
+   forward for P6 (2026-12-08): the types `RegionalText` (`host/HostText.bas`)
+   and `ToolRun` (`host/HostProcess.bas`) alone; the procedures remain this
+   item.
 6. [ ] **The S2 exit** (11.3): every S2 gate passes, ending with the seed
    running its own shared source through P0-P7b with zero diagnostics, and
    the seed's front-end time recorded.
@@ -163,20 +194,21 @@ S1 (the VB6 comparison suite) runs alongside, under the same rules.
 
 ## Carried over from the bootstrap
 
-- **A valid build stops after P5 for now.** `CompilerCommand.Run` loads,
-  decodes, scans, parses and collects the build, writes `/dump:tokens`,
+- **A valid build stops after P6 for now.** `CompilerCommand.Run` loads,
+  decodes, scans, parses, collects and declares the build, writes `/dump:tokens`,
   `/dump:syntax` and `/dump:symbols` when asked (ending after the last one
   asked for), then refuses it with "the compiler's passes are not built yet
-  after collecting the declarations, so <project> was not compiled (<n>
+  after working out the declarations, so <project> was not compiled (<n>
   source files of the project and <m> of the library were read)" and exit
   code 2. Each new pass
   plugs in before that line. The gates `command-line`, `chain`,
   `internal-errors` and `diagnostics` match "passes are not built yet"; the
   step that writes the first executable changes them.
-- **`../std-lib/UBECore.UBE` lists only `OperatorRules` and `SoftFloat`** so
-  far; it is not a complete library project until `WholeArithmetic` and
-  `Machine` (item 4): `OperatorRules.NarrowestKind` and all of `SoftFloat`
-  use the type `Whole`, which in the library comes from `WholeArithmetic`.
+- **`../std-lib/UBECore.UBE` lists only `WholeArithmetic` (the type alone),
+  `OperatorRules` and `SoftFloat`** so far; it is not a complete library
+  project until `WholeArithmetic`'s operations and `Machine` (item 4):
+  `OperatorRules.NarrowestKind` and all of `SoftFloat` call `Whole`'s
+  operations.
 - **`HostLimits` holds the design's values** (256 blocks, 512 expression
   levels) until the seed's stack use per nesting level is measured on the
   walks of S2 (Target-Design section 12).

@@ -318,7 +318,7 @@ Private Function ValueOf(State As ParseState, Context As FileDirectives, ByVal N
     Item = State.Tree.Nodes(Node)
     Select Case Item.Kind
     Case NodeLiteral
-        ValueOf = LiteralValue(State, Context, Item.FirstToken, Value)
+        ValueOf = ConstantText.LiteralTokenValue(State.Tokens(Item.FirstToken), TokenText(State, Context, Item.FirstToken), Value)
     Case NodeName
         Value = NamedValue(State, Context, Item.FirstToken)
     Case NodeParenthesis
@@ -344,34 +344,6 @@ Private Function ValueOf(State As ParseState, Context As FileDirectives, ByVal N
         ValueOf = FoldNotBuilt
     Case Else
         ValueOf = FoldNotConstant
-    End Select
-End Function
-
-' The value of a literal token: a number, text, a date, True, False, Empty or Null;
-' Nothing is error 425 (VB6: "Invalid use of object").
-Private Function LiteralValue(State As ParseState, Context As FileDirectives, ByVal Token As Long, Value As ConstantValue) As Long
-    Dim Piece As String
-    Piece = TokenText(State, Context, Token)
-    Select Case State.Tokens(Token).Kind
-    Case TokenNumber
-        LiteralValue = ConstantText.FoldNumberLiteral(Piece, State.Tokens(Token).Flags, Value)
-    Case TokenString
-        Value = ConstantText.StringLiteralValue(Piece)
-    Case TokenDate
-        LiteralValue = ConstantText.FoldDateLiteral(Piece, Value)
-    Case Else
-        Select Case State.Tokens(Token).Flags And (SuffixUnit - 1)
-        Case KeywordTrue
-            Value = ConstantFold.BooleanConstant(True)
-        Case KeywordFalse
-            Value = ConstantFold.BooleanConstant(False)
-        Case KeywordEmpty
-            Value = ConstantFold.KindOnlyConstant(KindEmpty)
-        Case KeywordNull
-            Value = ConstantFold.KindOnlyConstant(KindNull)
-        Case Else
-            LiteralValue = 425
-        End Select
     End Select
 End Function
 
