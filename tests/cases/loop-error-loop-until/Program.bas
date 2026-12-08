@@ -1,0 +1,7 @@
+Function Main() As Long
+  Dim X As Long, Y As Long
+  Do
+    Y = Y + 1
+  Loop Until 9223372036854775807 * 9223372036854775807 * 9223372036854775807 > X
+  Main = Y
+End Function

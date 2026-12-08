@@ -71,6 +71,7 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
   Dim IfNode As Long
   Dim Number As Long
   Dim Label As String
+  Dim LoopEnd As String
 
   Container = Procedure
   Node = Unit.Nodes(Procedure).FirstChild
@@ -121,11 +122,13 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
           Container = Node
           Node = Unit.Nodes(Node).FirstChild
         Case NODE_WHILE_TEST
-          EmitCondition Unit, State, Node, Label, Label & ".go", State.Values(Unit.Nodes(Node).Parent) & ".end"
+          LoopEnd = State.Values(Unit.Nodes(Node).Parent) & ".end"
+          EmitCondition Unit, State, Node, Label, Label & ".go", LoopEnd, LoopEnd
           AddLine State, Label & ".go:"
           Node = Unit.Nodes(Node).NextSibling
         Case NODE_UNTIL_TEST
-          EmitCondition Unit, State, Node, Label, State.Values(Unit.Nodes(Node).Parent) & ".end", Label & ".go"
+          LoopEnd = State.Values(Unit.Nodes(Node).Parent) & ".end"
+          EmitCondition Unit, State, Node, Label, LoopEnd, Label & ".go", LoopEnd
           AddLine State, Label & ".go:"
           Node = Unit.Nodes(Node).NextSibling
         Case NODE_EXIT
@@ -154,14 +157,15 @@ Private Sub EmitBranchStart(Unit As SourceUnit, State As EmitState, ByVal Branch
   Else
     FalseLabel = Label & ".end"
   End If
-  EmitCondition Unit, State, Branch, Name, Name & ".then", FalseLabel
+  EmitCondition Unit, State, Branch, Name, Name & ".then", FalseLabel, FalseLabel
   AddLine State, Name & ".then:"
 End Sub
 
 'Works out the condition of Node (its first node in Flags, its top node in Extra) and jumps to TrueLabel
-'for any value but 0, else to FalseLabel. A run-time error in it counts as False (LANGUAGE.md). Prefix names
-'its overflow exit. Leaves no block open: the caller places TrueLabel or FalseLabel next.
-Private Sub EmitCondition(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String, ByVal TrueLabel As String, ByVal FalseLabel As String)
+'for any value but 0, else to FalseLabel. A run-time error in it jumps to ErrorLabel: FalseLabel for an If,
+'past the whole loop for a loop (LANGUAGE.md). Prefix names its overflow exit. Leaves no block open: the
+'caller places one of the labels next.
+Private Sub EmitCondition(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String, ByVal TrueLabel As String, ByVal FalseLabel As String, ByVal ErrorLabel As String)
   Dim Test As String
 
   EmitExpression Unit, State, Unit.Nodes(Node).Flags, Unit.Nodes(Node).Extra, Prefix
@@ -170,7 +174,7 @@ Private Sub EmitCondition(Unit As SourceUnit, State As EmitState, ByVal Node As 
   AddLine State, "  br i1 " & Test & ", label %" & TrueLabel & ", label %" & FalseLabel
   AddLine State, Prefix & ".overflow:"
   AddLine State, "  store i32 " & CStr(ERROR_OVERFLOW) & ", ptr %ctx"
-  AddLine State, "  br label %" & FalseLabel
+  AddLine State, "  br label %" & ErrorLabel
 End Sub
 
 'Writes <target> = <expression> as the statement whose block is Prefix: works out the expression, checks

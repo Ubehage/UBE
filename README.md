@@ -100,6 +100,8 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.9** (2026-12-08): a loop whose condition fails with a run-time error is left: the program goes on
+  after the whole loop, as in VB6 with `On Error Resume Next`.
 - **0.0.8** (2026-12-08): loops: `Do ... Loop` with `While` or `Until` at either end, `While ... Wend`,
   `Exit Do`, and UBE's `Exit Loop`, which leaves every loop at once. Loops nest as deeply as needed.
 - **0.0.7** (2026-12-08): running the compiler in the VB6 IDE no longer closes VB6 when it finishes. The
