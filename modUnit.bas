@@ -25,6 +25,22 @@ Public Const NODE_SUBTRACT As Long = 10
 Public Const NODE_MULTIPLY As Long = 11
 Public Const NODE_DIM As Long = 12        'one variable of a Dim: Token = its name, Extra = its type's token, Flags = its type
 Public Const NODE_NAME As Long = 13       'a name in an expression: Token = the name, Link = its Dim
+Public Const NODE_COMPARE As Long = 14    'Flags = one of the COMPARE_ values
+Public Const NODE_NOT As Long = 15
+Public Const NODE_AND As Long = 16
+Public Const NODE_OR As Long = 17
+Public Const NODE_XOR As Long = 18
+Public Const NODE_EQV As Long = 19
+Public Const NODE_IMP As Long = 20
+Public Const NODE_BOOLEAN As Long = 21    'True or False: Flags = -1 or 0
+
+'Comparisons (Flags of NODE_COMPARE).
+Public Const COMPARE_EQUAL As Long = 1
+Public Const COMPARE_NOT_EQUAL As Long = 2
+Public Const COMPARE_LESS As Long = 3
+Public Const COMPARE_GREATER As Long = 4
+Public Const COMPARE_LESS_OR_EQUAL As Long = 5
+Public Const COMPARE_GREATER_OR_EQUAL As Long = 6
 
 'Expressions are built bottom-up: a node's children always have lower numbers than the node, and the nodes
 'of one expression are numbered without gaps. Their first node is in the statement's Flags, their top node

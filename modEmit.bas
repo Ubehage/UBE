@@ -91,12 +91,18 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
   EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Prefix
   Value = State.Values(Unit.Nodes(Statement).Extra)
   Fits = NewTemp(State)
-  AddLine State, "  " & Fits & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TargetType)
-  AddLine State, "  " & Fits & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TargetType)
-  AddLine State, "  " & Fits & " = and i1 " & Fits & ".low, " & Fits & ".high"
-  AddLine State, "  br i1 " & Fits & ", label %" & Prefix & ".store, label %" & Prefix & ".overflow"
-  AddLine State, Prefix & ".store:"
-  AddLine State, "  " & Fits & ".value = trunc i128 " & Value & " to " & IRType(TargetType)
+  If (TargetType = TYPE_BOOLEAN) Then
+    'Any value but 0 becomes True (-1), as in VB6 (measured); nothing can overflow.
+    AddLine State, "  " & Fits & ".true = icmp ne i128 " & Value & ", 0"
+    AddLine State, "  " & Fits & ".value = select i1 " & Fits & ".true, i16 -1, i16 0"
+  Else
+    AddLine State, "  " & Fits & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TargetType)
+    AddLine State, "  " & Fits & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TargetType)
+    AddLine State, "  " & Fits & " = and i1 " & Fits & ".low, " & Fits & ".high"
+    AddLine State, "  br i1 " & Fits & ", label %" & Prefix & ".store, label %" & Prefix & ".overflow"
+    AddLine State, Prefix & ".store:"
+    AddLine State, "  " & Fits & ".value = trunc i128 " & Value & " to " & IRType(TargetType)
+  End If
   AddLine State, "  store " & IRType(TargetType) & " " & Fits & ".value, ptr " & Target
   AddLine State, "  br label %" & Prefix & ".end"
   AddLine State, Prefix & ".overflow:"
@@ -129,8 +135,68 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
             Operation = "smul"
         End Select
         EmitChecked State, Node, Operation, State.Values(Unit.Nodes(Node).FirstChild), State.Values(Unit.Nodes(Node).LastChild), Prefix
+      Case NODE_BOOLEAN
+        State.Values(Node) = CStr(Unit.Nodes(Node).Flags)
+      Case NODE_COMPARE
+        EmitCompare Unit, State, Node
+      Case NODE_NOT, NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP
+        EmitLogic Unit, State, Node
     End Select
   Next Node
+End Sub
+
+'Writes a comparison; its value is True (-1) or False (0), as in VB6.
+Private Sub EmitCompare(Unit As SourceUnit, State As EmitState, ByVal Node As Long)
+  Dim Name As String
+  Dim Predicate As String
+
+  Select Case Unit.Nodes(Node).Flags
+    Case COMPARE_EQUAL
+      Predicate = "eq"
+    Case COMPARE_NOT_EQUAL
+      Predicate = "ne"
+    Case COMPARE_LESS
+      Predicate = "slt"
+    Case COMPARE_GREATER
+      Predicate = "sgt"
+    Case COMPARE_LESS_OR_EQUAL
+      Predicate = "sle"
+    Case Else
+      Predicate = "sge"
+  End Select
+  Name = NewTemp(State)
+  AddLine State, "  " & Name & " = icmp " & Predicate & " i128 " & State.Values(Unit.Nodes(Node).FirstChild) & ", " & State.Values(Unit.Nodes(Node).LastChild)
+  AddLine State, "  " & Name & ".wide = sext i1 " & Name & " to i128"
+  State.Values(Node) = Name & ".wide"
+End Sub
+
+'Writes Not, And, Or, Xor, Eqv or Imp: bitwise on the whole value, as in VB6 (True is -1, so they work on
+'Booleans too). Both sides are always worked out.
+Private Sub EmitLogic(Unit As SourceUnit, State As EmitState, ByVal Node As Long)
+  Dim Name As String
+  Dim LeftValue As String
+  Dim RightValue As String
+
+  Name = NewTemp(State)
+  LeftValue = State.Values(Unit.Nodes(Node).FirstChild)
+  RightValue = State.Values(Unit.Nodes(Node).LastChild)
+  Select Case Unit.Nodes(Node).Kind
+    Case NODE_NOT
+      AddLine State, "  " & Name & " = xor i128 " & LeftValue & ", -1"
+    Case NODE_AND
+      AddLine State, "  " & Name & " = and i128 " & LeftValue & ", " & RightValue
+    Case NODE_OR
+      AddLine State, "  " & Name & " = or i128 " & LeftValue & ", " & RightValue
+    Case NODE_XOR
+      AddLine State, "  " & Name & " = xor i128 " & LeftValue & ", " & RightValue
+    Case NODE_EQV
+      AddLine State, "  " & Name & ".different = xor i128 " & LeftValue & ", " & RightValue
+      AddLine State, "  " & Name & " = xor i128 " & Name & ".different, -1"
+    Case NODE_IMP
+      AddLine State, "  " & Name & ".not = xor i128 " & LeftValue & ", -1"
+      AddLine State, "  " & Name & " = or i128 " & Name & ".not, " & RightValue
+  End Select
+  State.Values(Node) = Name
 End Sub
 
 'Writes one 128-bit operation with an overflow check and sets the node's IR value to its result.

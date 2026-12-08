@@ -7,6 +7,7 @@ Public Const TYPE_BYTE As Long = 1
 Public Const TYPE_INTEGER As Long = 2
 Public Const TYPE_LONG As Long = 3
 Public Const TYPE_LONGLONG As Long = 4
+Public Const TYPE_BOOLEAN As Long = 5     'True is -1, False is 0; any other value stored becomes True
 
 'Returns the type a type name stands for (TYPE_NONE when UBE does not know it). FoldedName is lower case.
 Public Function TypeFromName(ByVal FoldedName As String) As Long
@@ -19,13 +20,15 @@ Public Function TypeFromName(ByVal FoldedName As String) As Long
       TypeFromName = TYPE_LONG
     Case "longlong"
       TypeFromName = TYPE_LONGLONG
+    Case "boolean"
+      TypeFromName = TYPE_BOOLEAN
   End Select
 End Function
 
 'Tells whether a name is a type of VB6 or UBE that is not supported yet. FoldedName is lower case.
 Public Function IsTypeNotSupportedYet(ByVal FoldedName As String) As Boolean
   Select Case FoldedName
-    Case "boolean", "string", "single", "double", "currency", "date", "variant", "object", "longptr"
+    Case "string", "single", "double", "currency", "date", "variant", "object", "longptr"
       IsTypeNotSupportedYet = True
   End Select
 End Function
@@ -41,6 +44,8 @@ Public Function TypeTitle(ByVal TypeCode As Long, ByVal WithArticle As Boolean) 
       TypeTitle = "Long"
     Case TYPE_LONGLONG
       TypeTitle = "LongLong"
+    Case TYPE_BOOLEAN
+      TypeTitle = "Boolean"
   End Select
   If WithArticle Then
     If (TypeCode = TYPE_INTEGER) Then TypeTitle = "an " & TypeTitle Else TypeTitle = "a " & TypeTitle
@@ -58,6 +63,8 @@ Public Function TypeBits(ByVal TypeCode As Long) As Long
       TypeBits = 32
     Case TYPE_LONGLONG
       TypeBits = 64
+    Case TYPE_BOOLEAN
+      TypeBits = 16
   End Select
 End Function
 
@@ -77,6 +84,8 @@ Public Function TypeLargest(ByVal TypeCode As Long) As String
       TypeLargest = "2147483647"
     Case TYPE_LONGLONG
       TypeLargest = "9223372036854775807"
+    Case TYPE_BOOLEAN
+      TypeLargest = "0"
   End Select
 End Function
 
@@ -91,6 +100,8 @@ Public Function TypeSmallestMagnitude(ByVal TypeCode As Long) As String
       TypeSmallestMagnitude = "2147483648"
     Case TYPE_LONGLONG
       TypeSmallestMagnitude = "9223372036854775808"
+    Case TYPE_BOOLEAN
+      TypeSmallestMagnitude = "1"
   End Select
 End Function
 

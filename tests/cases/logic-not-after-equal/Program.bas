@@ -1,3 +1,3 @@
 Function Main() As Long
-  Dim X As Boolean
+  Main = 3 = Not 2
 End Function

@@ -204,6 +204,11 @@ Private Function CheckLoneNumber(Unit As SourceUnit, ByVal Top As Long, ByVal Ta
   Dim Negated As Boolean
   Dim Sign As String
 
+  If (TargetType = TYPE_BOOLEAN) Then
+    'Every number fits in a Boolean: any value but 0 becomes True.
+    CheckLoneNumber = True
+    Exit Function
+  End If
   Number = Top
   If (Unit.Nodes(Top).Kind = NODE_NEGATE) Then
     Number = Unit.Nodes(Top).FirstChild

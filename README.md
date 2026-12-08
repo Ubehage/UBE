@@ -49,8 +49,10 @@ The road ahead:
   End Function
   ```
 
-- **Tested:** over 100 test cases, and a test that feeds the compiler hundreds of damaged files: it never crashes.
-- **Next:** variables, comparisons, `If` and loops.
+- **Also works:** whole-number variables and expressions, comparisons, logic operators and `Boolean`.
+- **Tested:** almost 200 test cases, and a test that feeds the compiler hundreds of damaged files: it never
+  crashes.
+- **Next:** `If`, `Select Case` and loops.
 
 ## Frequently Asked Questions
 
@@ -89,6 +91,8 @@ ube Program.bas Program.exe
 
 ## Changes
 
+- **0.0.5** (2026-12-08): comparisons (`=`, `<>`, `<`, `>`, `<=`, `>=`), `Not`, `And`, `Or`, `Xor`, `Eqv`,
+  `Imp`, `True` and `False`, and `Boolean` variables, with the same results and order as VB6.
 - **0.0.4** (2026-12-08): local variables: `Dim X As Long` (also `Byte`, `Integer`, `LongLong`), several in one
   `Dim`, `Let`. A variable must be declared before it is used. A value that does not fit a variable's type
   is a run-time error that skips the statement.

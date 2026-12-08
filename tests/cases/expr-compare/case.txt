@@ -1,4 +1,3 @@
-# Comparisons are not supported yet.
-compiler-exit = 1
-message = {source}(2,12): error:
-message = not supported yet
+# A comparison that is false is 0 (VB6: 0).
+compiler-exit = 0
+program-exit = 0

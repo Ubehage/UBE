@@ -251,9 +251,120 @@ Private Sub ParseDim(Unit As SourceUnit, ByVal Procedure As Long)
   Call ExpectLineEnd(Unit)
 End Sub
 
-'Parses an expression: terms joined by + and -, worked out left to right. Returns its top node; the nodes
-'are made bottom-up (modUnit). Depth counts the parentheses around it.
+'Parses an expression. Returns its top node; the nodes are made bottom-up (modUnit). Depth counts the
+'parentheses (and the Nots after an operator) around it. VB6's order, measured with real VB6: arithmetic,
+'then comparisons, then Not, And, Or, Xor, Eqv, Imp; each level is worked out left to right.
 Private Function ParseExpression(Unit As SourceUnit, ByVal Depth As Long) As Long
+  ParseExpression = ParseLogic(Unit, Depth, 1)
+End Function
+
+'Parses one level of the logic operators: Level 1 Imp, 2 Eqv, 3 Xor, 4 Or, 5 And; above 5 comes Not.
+Private Function ParseLogic(Unit As SourceUnit, ByVal Depth As Long, ByVal Level As Long) As Long
+  Dim LeftNode As Long
+  Dim RightNode As Long
+  Dim Operator As Long
+  Dim Word As String
+  Dim Kind As Long
+
+  If (Level > 5) Then
+    ParseLogic = ParseNot(Unit, Depth)
+    Exit Function
+  End If
+  Select Case Level
+    Case 1
+      Word = "imp"
+      Kind = NODE_IMP
+    Case 2
+      Word = "eqv"
+      Kind = NODE_EQV
+    Case 3
+      Word = "xor"
+      Kind = NODE_XOR
+    Case 4
+      Word = "or"
+      Kind = NODE_OR
+    Case Else
+      Word = "and"
+      Kind = NODE_AND
+  End Select
+  LeftNode = ParseLogic(Unit, Depth, (Level + 1))
+  If HasError(Unit) Then Exit Function
+  Do While TokenIs(Unit, Unit.Cursor, Word)
+    Operator = TakeToken(Unit)
+    RightNode = ParseLogic(Unit, Depth, (Level + 1))
+    If HasError(Unit) Then Exit Function
+    LeftNode = MakeNode(Unit, Kind, Operator, LeftNode, RightNode)
+  Loop
+  ParseLogic = LeftNode
+End Function
+
+'Parses any number of Not before a comparison; they are counted in a loop (Not Not X is X).
+Private Function ParseNot(Unit As SourceUnit, ByVal Depth As Long) As Long
+  Dim NotToken As Long
+  Dim Odd As Boolean
+  Dim Value As Long
+
+  Do While TokenIs(Unit, Unit.Cursor, "not")
+    If (NotToken = 0) Then NotToken = Unit.Cursor
+    Odd = Not Odd
+    Call TakeToken(Unit)
+  Loop
+  Value = ParseComparison(Unit, Depth)
+  If HasError(Unit) Then Exit Function
+  If Odd Then Value = MakeNode(Unit, NODE_NOT, NotToken, Value, 0)
+  ParseNot = Value
+End Function
+
+'Parses sums joined by comparisons (= <> < > <= >=), worked out left to right.
+Private Function ParseComparison(Unit As SourceUnit, ByVal Depth As Long) As Long
+  Dim LeftNode As Long
+  Dim RightNode As Long
+  Dim Operator As Long
+  Dim Comparison As Long
+
+  LeftNode = ParseSum(Unit, Depth)
+  If HasError(Unit) Then Exit Function
+  Do
+    Operator = Unit.Cursor
+    Comparison = ComparisonAt(Unit, Operator)
+    If (Comparison = 0) Then Exit Do
+    Call TakeToken(Unit)
+    If ((Comparison = COMPARE_NOT_EQUAL) Or (Comparison = COMPARE_LESS_OR_EQUAL) Or (Comparison = COMPARE_GREATER_OR_EQUAL)) Then Call TakeToken(Unit)
+    RightNode = ParseSum(Unit, Depth)
+    If HasError(Unit) Then Exit Function
+    LeftNode = MakeNode(Unit, NODE_COMPARE, Operator, LeftNode, RightNode)
+    Unit.Nodes(LeftNode).Flags = Comparison
+  Loop
+  ParseComparison = LeftNode
+End Function
+
+'Returns the comparison at a token (0 for none). <>, <= and >= are two symbols written together.
+Private Function ComparisonAt(Unit As SourceUnit, ByVal Token As Long) As Long
+  Dim Joined As Boolean
+
+  If (Token >= Unit.TokenCount) Then Exit Function
+  If (Unit.Tokens(Token + 1).Kind = TOKEN_SYMBOL) Then Joined = (Unit.Tokens(Token + 1).Start = (Unit.Tokens(Token).Start + 1))
+  If SymbolIs(Unit, Token, "=") Then
+    ComparisonAt = COMPARE_EQUAL
+  ElseIf SymbolIs(Unit, Token, "<") Then
+    If (Joined And SymbolIs(Unit, (Token + 1), ">")) Then
+      ComparisonAt = COMPARE_NOT_EQUAL
+    ElseIf (Joined And SymbolIs(Unit, (Token + 1), "=")) Then
+      ComparisonAt = COMPARE_LESS_OR_EQUAL
+    Else
+      ComparisonAt = COMPARE_LESS
+    End If
+  ElseIf SymbolIs(Unit, Token, ">") Then
+    If (Joined And SymbolIs(Unit, (Token + 1), "=")) Then
+      ComparisonAt = COMPARE_GREATER_OR_EQUAL
+    Else
+      ComparisonAt = COMPARE_GREATER
+    End If
+  End If
+End Function
+
+'Parses terms joined by + and -, worked out left to right.
+Private Function ParseSum(Unit As SourceUnit, ByVal Depth As Long) As Long
   Dim LeftNode As Long
   Dim RightNode As Long
   Dim Operator As Long
@@ -274,7 +385,7 @@ Private Function ParseExpression(Unit As SourceUnit, ByVal Depth As Long) As Lon
     If HasError(Unit) Then Exit Function
     LeftNode = MakeNode(Unit, Kind, Operator, LeftNode, RightNode)
   Loop
-  ParseExpression = LeftNode
+  ParseSum = LeftNode
 End Function
 
 'Parses a term: signed values joined by *, worked out left to right. Returns its top node.
@@ -351,7 +462,18 @@ Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
         SetErrorAt Unit, Token, "A value was expected here."
       End If
     Case TOKEN_NAME
-      If TokenIsKeyword(Unit, Token) Then
+      If (TokenIs(Unit, Token, "true") Or TokenIs(Unit, Token, "false")) Then
+        Node = AddNode(Unit, NODE_BOOLEAN, TakeToken(Unit), 0)
+        If TokenIs(Unit, Token, "true") Then Unit.Nodes(Node).Flags = -1
+        ParsePrimary = Node
+      ElseIf TokenIs(Unit, Token, "not") Then
+        'VB6 (measured): a Not after an operator takes what follows up to the next And, Or, Xor, Eqv or Imp.
+        If (Depth >= MAX_PARENTHESES) Then
+          SetErrorAt Unit, Token, "Not after an operator is nested too deeply (more than " & CStr(MAX_PARENTHESES) & " inside each other)."
+          Exit Function
+        End If
+        ParsePrimary = ParseNot(Unit, (Depth + 1))
+      ElseIf TokenIsKeyword(Unit, Token) Then
         SetErrorAt Unit, Token, "A value was expected here, not the keyword """ & TokenText(Unit, Token) & """."
       Else
         ParsePrimary = AddNode(Unit, NODE_NAME, TakeToken(Unit), 0)
@@ -378,9 +500,7 @@ Private Function IsUnsupportedOperator(Unit As SourceUnit, ByVal Token As Long) 
 
   If (SymbolIs(Unit, Token, "/") Or SymbolIs(Unit, Token, "\") Or SymbolIs(Unit, Token, "^") Or SymbolIs(Unit, Token, "&") Or TokenIs(Unit, Token, "mod")) Then
     Text = "The operator " & TokenText(Unit, Token) & " is not supported yet."
-  ElseIf (SymbolIs(Unit, Token, "=") Or SymbolIs(Unit, Token, "<") Or SymbolIs(Unit, Token, ">")) Then
-    Text = "Comparisons are not supported yet."
-  ElseIf (TokenIs(Unit, Token, "and") Or TokenIs(Unit, Token, "or") Or TokenIs(Unit, Token, "xor") Or TokenIs(Unit, Token, "not")) Then
+  ElseIf (TokenIs(Unit, Token, "like") Or TokenIs(Unit, Token, "is")) Then
     Text = "The operator " & TokenText(Unit, Token) & " is not supported yet."
   Else
     Exit Function

@@ -1,0 +1,3 @@
+# True (-1) does not fit in a Byte: the statement is abandoned.
+compiler-exit = 0
+program-exit = 9
