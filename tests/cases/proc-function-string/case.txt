@@ -1,0 +1,4 @@
+# A String Function is not supported yet.
+compiler-exit = 1
+message = {source}(1,17): error:
+message = not supported yet

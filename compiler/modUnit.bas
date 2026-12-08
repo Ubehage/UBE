@@ -55,6 +55,13 @@ Public Const NODE_CASE_LOW As Long = 32   'the low end of a range (a To b); alwa
 Public Const NODE_CASE_HIGH As Long = 33  'the high end of a range
 Public Const NODE_INT_DIVIDE As Long = 34 'a \ b: whole-number division, cut toward 0
 Public Const NODE_MOD As Long = 35        'a Mod b: the remainder, with the sign of a
+Public Const NODE_CALL As Long = 36       'a call with () in an expression: Token = the name, Link = the procedure
+Public Const NODE_CALL_STATEMENT As Long = 37 'a call as a statement: Token = the name, Link = the procedure,
+                                          'Flags = 1 when written with Call
+
+'A procedure (NODE_SUB or NODE_FUNCTION) has its name token in Extra. A Function's first child is the Dim of
+'its value, a variable with the Function's name (VB6: reading the name inside the Function reads the value);
+'its Link is that Dim. NODE_EXIT links to the procedure for Exit Sub and Exit Function.
 
 'Loops (Flags of NODE_LOOP). A For loop also has the counter's name token in Extra and its Dim in Link.
 Public Const LOOP_DO As Long = 1

@@ -1,6 +1,6 @@
 Attribute VB_Name = "modCheck"
-'Checks that a parsed unit makes a program: exactly one Main, every name declared before it is used, and
-'values that fit where they are stored. Links every name to its Dim.
+'Checks that a parsed unit makes a program: a Main, procedures with names of their own, every name declared
+'before it is used, and values that fit where they are stored. Links every name to its Dim or procedure.
 Option Explicit
 
 Private Const LONGLONG_LARGEST As String = "9223372036854775807"
@@ -14,65 +14,82 @@ Private Type NameTable
   Count As Long
 End Type
 
-'Checks the unit and returns its Main node (0 after an error, which it records in the unit).
+'Checks the unit and returns its Main node (0 after an error, which it records in the unit). The procedures
+'are known by name before any of them is checked, so they may be written in any order.
 Public Function CheckProgram(Unit As SourceUnit) As Long
+  Dim Procedures As NameTable
   Dim Node As Long
   Dim MainNode As Long
-  Dim Statement As Long
+  Dim Found As Long
+  Dim Folded As String
 
+  NewNameTable Procedures
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
-    If ((Unit.Nodes(Node).Kind = NODE_SUB) Or (Unit.Nodes(Node).Kind = NODE_FUNCTION)) Then
-      If (MainNode <> 0) Then
-        SetErrorAt Unit, Unit.Nodes(Node).Token, "Main is already declared on line " & CStr(Unit.Tokens(Unit.Nodes(MainNode).Token).Line) & "."
+    If IsProcedure(Unit, Node) Then
+      Folded = TokenFolded(Unit, Unit.Nodes(Node).Extra)
+      Found = LookUp(Procedures, Folded)
+      If (Found <> 0) Then
+        SetErrorAt Unit, Unit.Nodes(Node).Token, TokenText(Unit, Unit.Nodes(Node).Extra) & " is already declared on line " & _
+          CStr(Unit.Tokens(Unit.Nodes(Found).Token).Line) & "."
         Exit Function
       End If
-      MainNode = Node
+      AddName Procedures, Folded, Node
     End If
     Node = Unit.Nodes(Node).NextSibling
   Loop
+  MainNode = LookUp(Procedures, "main")
   If (MainNode = 0) Then
     SetError Unit, "The program has no Sub Main() or Function Main() As Long to start in.", 0, 0
     Exit Function
   End If
 
-  If CheckProcedure(Unit, MainNode) Then CheckProgram = MainNode
+  Node = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Node <> 0)
+    If IsProcedure(Unit, Node) Then
+      If Not CheckProcedure(Unit, Procedures, Node) Then Exit Function
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+  CheckProgram = MainNode
 End Function
 
-'Checks a procedure's statements in the order of the source, those inside Ifs included (a Dim inside an If
-'counts from there on, as in VB6). Returns False after recording an error.
-Private Function CheckProcedure(Unit As SourceUnit, ByVal Procedure As Long) As Boolean
+'Tells whether a node is a Sub or a Function.
+Private Function IsProcedure(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  IsProcedure = ((Unit.Nodes(Node).Kind = NODE_SUB) Or (Unit.Nodes(Node).Kind = NODE_FUNCTION))
+End Function
+
+'Checks a procedure's statements in the order of the source, those inside blocks included (a Dim inside an
+'If counts from there on, as in VB6). Returns False after recording an error.
+Private Function CheckProcedure(Unit As SourceUnit, Procedures As NameTable, ByVal Procedure As Long) As Boolean
   Dim Names As NameTable
   Dim Statement As Long
-  Dim TargetType As Long
+  Dim Target As Long
 
   NewNameTable Names
   Statement = Unit.Nodes(Procedure).FirstChild
   Do While (Statement <> 0)
     Select Case Unit.Nodes(Statement).Kind
       Case NODE_DIM
-        If Not CheckDim(Unit, Names, Statement) Then Exit Function
+        If Not CheckDim(Unit, Names, Procedure, Statement) Then Exit Function
       Case NODE_ASSIGNMENT
-        If TokenIs(Unit, Unit.Nodes(Statement).Token, "main") Then
-          If (Unit.Nodes(Procedure).Kind = NODE_SUB) Then
-            SetErrorAt Unit, Unit.Nodes(Statement).Token, "Sub Main has no value; write Function Main() As Long to give the program an exit code."
-            Exit Function
-          End If
-          TargetType = TYPE_LONG
-        Else
-          Unit.Nodes(Statement).Link = FindName(Unit, Names, Unit.Nodes(Statement).Token)
-          If (Unit.Nodes(Statement).Link = 0) Then Exit Function
-          TargetType = Unit.Nodes(Unit.Nodes(Statement).Link).Flags
+        Target = LookUp(Names, TokenFolded(Unit, Unit.Nodes(Statement).Token))
+        If (Target = 0) Then
+          ReportNotVariable Unit, Procedures, Procedure, Unit.Nodes(Statement).Token
+          Exit Function
         End If
-        If Not CheckExpression(Unit, Names, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
-        If Not CheckLoneNumber(Unit, Unit.Nodes(Statement).Extra, TargetType) Then Exit Function
+        Unit.Nodes(Statement).Link = Target
+        If Not CheckExpression(Unit, Names, Procedures, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
+        If Not CheckLoneNumber(Unit, Unit.Nodes(Statement).Extra, Unit.Nodes(Target).Flags) Then Exit Function
+      Case NODE_CALL_STATEMENT
+        If Not CheckCallStatement(Unit, Names, Procedures, Procedure, Statement) Then Exit Function
       Case NODE_LOOP
         If (Unit.Nodes(Statement).Flags = LOOP_FOR) Then
-          If Not CheckCounter(Unit, Names, Statement) Then Exit Function
+          If Not CheckCounter(Unit, Names, Procedure, Statement) Then Exit Function
         End If
       Case NODE_BRANCH, NODE_WHILE_TEST, NODE_UNTIL_TEST, NODE_FOR_VALUE, NODE_SELECT, NODE_CASE_VALUE, NODE_CASE_LOW, NODE_CASE_HIGH
         If (Unit.Nodes(Statement).Flags <> 0) Then
-          If Not CheckExpression(Unit, Names, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
+          If Not CheckExpression(Unit, Names, Procedures, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
         End If
     End Select
     Statement = NextInSource(Unit, Statement, Procedure)
@@ -80,17 +97,57 @@ Private Function CheckProcedure(Unit As SourceUnit, ByVal Procedure As Long) As 
   CheckProcedure = True
 End Function
 
+'Records why a name that is not a variable of the procedure cannot be given a value.
+Private Sub ReportNotVariable(Unit As SourceUnit, Procedures As NameTable, ByVal Procedure As Long, ByVal Token As Long)
+  Dim Found As Long
+
+  Found = LookUp(Procedures, TokenFolded(Unit, Token))
+  If (Found = 0) Then
+    Call FindName(Unit, Procedures, Token)
+  ElseIf (Unit.Nodes(Found).Kind = NODE_FUNCTION) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Function; its value can only be set inside it."
+  ElseIf TokenIs(Unit, Token, "main") Then
+    SetErrorAt Unit, Token, "Sub Main has no value; write Function Main() As Long to give the program an exit code."
+  Else
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Sub; it has no value."
+  End If
+End Sub
+
+'Checks a call statement: the name is a Sub or a Function (whose value is not used). Without Call, a
+'variable's name alone is not a call. Links the statement to the procedure.
+Private Function CheckCallStatement(Unit As SourceUnit, Names As NameTable, Procedures As NameTable, ByVal Procedure As Long, ByVal Statement As Long) As Boolean
+  Dim Token As Long
+  Dim Found As Long
+
+  Token = Unit.Nodes(Statement).Token
+  Found = LookUp(Names, TokenFolded(Unit, Token))
+  If ((Found <> 0) And (Found <> Unit.Nodes(Procedure).Link)) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a variable; it cannot be called."
+    Exit Function
+  End If
+  Found = FindProcedure(Unit, Procedures, Token)
+  If (Found = 0) Then Exit Function
+  Unit.Nodes(Statement).Link = Found
+  CheckCallStatement = True
+End Function
+
+'Returns the procedure of a name, or 0 after recording that there is none.
+Private Function FindProcedure(Unit As SourceUnit, Procedures As NameTable, ByVal Token As Long) As Long
+  FindProcedure = LookUp(Procedures, TokenFolded(Unit, Token))
+  If (FindProcedure = 0) Then SetErrorAt Unit, Token, "There is no Sub or Function called """ & TokenText(Unit, Token) & """."
+End Function
+
 'Checks the counter of a For loop: a declared whole-number variable; links the loop to its Dim.
-Private Function CheckCounter(Unit As SourceUnit, Names As NameTable, ByVal LoopNode As Long) As Boolean
+Private Function CheckCounter(Unit As SourceUnit, Names As NameTable, ByVal Procedure As Long, ByVal LoopNode As Long) As Boolean
   Dim Counter As Long
 
   Counter = Unit.Nodes(LoopNode).Extra
-  If TokenIs(Unit, Counter, "main") Then
-    SetErrorAt Unit, Counter, "Main cannot be the counter of a For; count in a variable instead."
-    Exit Function
-  End If
   Unit.Nodes(LoopNode).Link = FindName(Unit, Names, Counter)
   If (Unit.Nodes(LoopNode).Link = 0) Then Exit Function
+  If (Unit.Nodes(LoopNode).Link = Unit.Nodes(Procedure).Link) Then
+    SetErrorAt Unit, Counter, TokenText(Unit, Counter) & " is the value of this Function; it cannot be the counter of a For. Count in a variable instead."
+    Exit Function
+  End If
   If (Unit.Nodes(Unit.Nodes(LoopNode).Link).Flags = TYPE_BOOLEAN) Then
     SetErrorAt Unit, Counter, "A Boolean as the counter of a For is not supported yet."
     Exit Function
@@ -98,15 +155,16 @@ Private Function CheckCounter(Unit As SourceUnit, Names As NameTable, ByVal Loop
   CheckCounter = True
 End Function
 
-'Checks one variable of a Dim: its name is new and its type is known; then adds it to the names.
-Private Function CheckDim(Unit As SourceUnit, Names As NameTable, ByVal Node As Long) As Boolean
+'Checks one variable of a Dim, or the value of a Function: its name is new and its type is known; then
+'adds it to the names.
+Private Function CheckDim(Unit As SourceUnit, Names As NameTable, ByVal Procedure As Long, ByVal Node As Long) As Boolean
   Dim Folded As String
   Dim TypeCode As Long
   Dim Found As Long
 
   Folded = TokenFolded(Unit, Unit.Nodes(Node).Token)
-  If (Folded = "main") Then
-    SetErrorAt Unit, Unit.Nodes(Node).Token, "Main is already declared: it is the name of this procedure."
+  If ((Folded = TokenFolded(Unit, Unit.Nodes(Procedure).Extra)) And (Node <> Unit.Nodes(Procedure).Link)) Then
+    SetErrorAt Unit, Unit.Nodes(Node).Token, TokenText(Unit, Unit.Nodes(Node).Token) & " is already declared: it is the name of this procedure."
     Exit Function
   End If
   Found = LookUp(Names, Folded)
@@ -129,21 +187,42 @@ Private Function CheckDim(Unit As SourceUnit, Names As NameTable, ByVal Node As 
   CheckDim = True
 End Function
 
-'Checks the expression nodes First to Top: every name is declared (and linked to its Dim), and every number
-'fits in a LongLong (the largest negative one only right after a minus sign). Returns False after an error.
-Private Function CheckExpression(Unit As SourceUnit, Names As NameTable, ByVal First As Long, ByVal Top As Long) As Boolean
+'Checks the expression nodes First to Top: every name is a variable (linked to its Dim) or a Function (linked
+'to it; a variable of the procedure wins, as in VB6), and every number fits in a LongLong (the largest
+'negative one only right after a minus sign). Returns False after an error.
+Private Function CheckExpression(Unit As SourceUnit, Names As NameTable, Procedures As NameTable, ByVal First As Long, ByVal Top As Long) As Boolean
   Dim Node As Long
   Dim Negated As Boolean
+  Dim Token As Long
+  Dim Found As Long
 
   For Node = First To Top
     Select Case Unit.Nodes(Node).Kind
-      Case NODE_NAME
-        If TokenIs(Unit, Unit.Nodes(Node).Token, "main") Then
-          SetErrorAt Unit, Unit.Nodes(Node).Token, "Main cannot be read: in VB6 that would call Main again. Keep the value in a variable instead."
-          Exit Function
+      Case NODE_NAME, NODE_CALL
+        Token = Unit.Nodes(Node).Token
+        Found = LookUp(Names, TokenFolded(Unit, Token))
+        If (Found <> 0) Then
+          'With (), the name of the Function it is in calls it again; a variable cannot be called.
+          If (Unit.Nodes(Node).Kind = NODE_CALL) Then
+            If Not IsFunctionValue(Unit, Found) Then
+              SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a variable, not a Function."
+              Exit Function
+            End If
+            Found = 0
+          End If
         End If
-        Unit.Nodes(Node).Link = FindName(Unit, Names, Unit.Nodes(Node).Token)
-        If (Unit.Nodes(Node).Link = 0) Then Exit Function
+        If (Found = 0) Then
+          Found = LookUp(Procedures, TokenFolded(Unit, Token))
+          If (Found = 0) Then
+            If (Unit.Nodes(Node).Kind = NODE_CALL) Then Call FindProcedure(Unit, Procedures, Token) Else Call FindName(Unit, Names, Token)
+            Exit Function
+          End If
+          If (Unit.Nodes(Found).Kind = NODE_SUB) Then
+            SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Sub; it has no value. Only a Function gives a value."
+            Exit Function
+          End If
+        End If
+        Unit.Nodes(Node).Link = Found
       Case NODE_NUMBER
         Negated = False
         If (Node < Top) Then Negated = ((Unit.Nodes(Node + 1).Kind = NODE_NEGATE) And (Unit.Nodes(Node + 1).FirstChild = Node))
@@ -155,6 +234,14 @@ Private Function CheckExpression(Unit As SourceUnit, Names As NameTable, ByVal F
     End Select
   Next Node
   CheckExpression = True
+End Function
+
+'Tells whether a Dim is the value of a Function (the variable with the Function's name).
+Private Function IsFunctionValue(Unit As SourceUnit, ByVal Declaration As Long) As Boolean
+  Dim Parent As Long
+
+  Parent = Unit.Nodes(Declaration).Parent
+  If (Unit.Nodes(Parent).Kind = NODE_FUNCTION) Then IsFunctionValue = (Unit.Nodes(Parent).Link = Declaration)
 End Function
 
 'Returns the Dim node of a name, or 0 after recording that it is not declared.

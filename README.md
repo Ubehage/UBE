@@ -50,10 +50,11 @@ The road ahead:
   ```
 
 - **Also works:** whole-number variables and expressions, division (`\` and `Mod`), comparisons, logic
-  operators, `Boolean`, `If`, `Do`, `While` and `For` loops, and `Select Case`.
-- **Tested:** 450 test cases, and a test that feeds the compiler over a thousand damaged files: it
+  operators, `Boolean`, `If`, `Do`, `While` and `For` loops, `Select Case`, and `Sub` and `Function`
+  (no parameters yet).
+- **Tested:** over 500 test cases, and a test that feeds the compiler over a thousand damaged files: it
   never crashes.
-- **Next:** procedures (`Sub` and `Function` with parameters).
+- **Next:** variables outside procedures, then parameters (`ByVal` and `ByRef`).
 
 ## Frequently Asked Questions
 
@@ -100,6 +101,10 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.15** (2026-12-08): `Sub` and `Function` (without parameters yet), in any order, `Public` or
+  `Private`; calls with and without `Call`; `Exit Sub` and `Exit Function`; recursion. Inside a Function,
+  its name reads its value, as in VB6, so `Main = Main + 1` now works. Calling too deep never crashes a
+  program: the call is not made, and it is a run-time error (28).
 - **0.0.14** (2026-12-08): whole-number division `\` and `Mod`, with the same results and order as VB6, on
   values of any size up to 128 bits. Division by 0 is a run-time error (11) that skips the statement. UBE
   divides with its own code, so programs still need no C library.

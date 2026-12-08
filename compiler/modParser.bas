@@ -69,17 +69,20 @@ Private Sub ParseTopLevel(Unit As SourceUnit)
       SetErrorAt Unit, (Token + 1), "Only Public Sub and Public Function are supported yet."
     End If
   ElseIf TokenIs(Unit, Token, "private") Then
-    If (TokenIs(Unit, (Token + 2), "main")) Then
+    If Not (TokenIs(Unit, (Token + 1), "sub") Or TokenIs(Unit, (Token + 1), "function")) Then
+      SetErrorAt Unit, (Token + 1), "Only Private Sub and Private Function are supported yet."
+    ElseIf (TokenIs(Unit, (Token + 2), "main")) Then
       SetErrorAt Unit, Token, "Main cannot be Private: the program could not start in it."
     Else
-      SetErrorAt Unit, Token, "Private is not supported yet."
+      Unit.Cursor = (Unit.Cursor + 1)
+      ParseProcedure Unit, Token
     End If
   ElseIf TokenIs(Unit, Token, "end") Then
     SetErrorAt Unit, Token, "This End has no Sub or Function to end."
   ElseIf TokenIs(Unit, Token, "dim") Then
     SetErrorAt Unit, Token, "Variables outside a procedure are not supported yet."
   Else
-    SetErrorAt Unit, Token, "Only Sub Main or Function Main can be written here; statements belong inside them."
+    SetErrorAt Unit, Token, "Only a Sub or a Function can be written here; statements belong inside them."
   End If
 End Sub
 
@@ -120,13 +123,17 @@ Private Sub ParseOption(Unit As SourceUnit)
   Call ExpectLineEnd(Unit)
 End Sub
 
-'Parses Sub Main() or Function Main() As Long, its statements and its End. StartToken is its first token
-'(Public, Sub or Function); the cursor is on Sub or Function.
+'Parses a Sub or Function (no parameters yet), its statements and its End. StartToken is its first token
+'(Public, Private, Sub or Function); the cursor is on Sub or Function. Main must be Sub Main() or Function
+'Main() As Long.
 Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
   Dim Node As Long
   Dim IsFunction As Boolean
+  Dim IsMain As Boolean
   Dim Kind As String
+  Dim Title As String
   Dim Token As Long
+  Dim Result As Long
   Dim Blocks As BlockStack
 
   IsFunction = TokenIs(Unit, Unit.Cursor, "function")
@@ -139,32 +146,55 @@ Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
   End If
   Call TakeToken(Unit)
 
-  If Not TokenIs(Unit, Unit.Cursor, "main") Then
-    SetErrorAt Unit, Unit.Cursor, "Only Sub Main and Function Main are supported yet."
+  If (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_NAME) Then
+    SetErrorAt Unit, Unit.Cursor, "The name of the " & Kind & " was expected here."
     Exit Sub
   End If
+  If TokenIsKeyword(Unit, Unit.Cursor) Then
+    SetErrorAt Unit, Unit.Cursor, """" & TokenText(Unit, Unit.Cursor) & """ is a keyword; it cannot be the name of a " & Kind & "."
+    Exit Sub
+  End If
+  IsMain = TokenIs(Unit, Unit.Cursor, "main")
+  Title = Kind & " " & TokenText(Unit, Unit.Cursor)
   Unit.Nodes(Node).Extra = TakeToken(Unit)
   If Not SymbolIs(Unit, Unit.Cursor, "(") Then
-    SetErrorAt Unit, Unit.Cursor, "( was expected after Main."
+    SetErrorAt Unit, Unit.Cursor, "( was expected after the name of the " & Kind & "."
     Exit Sub
   End If
   Call TakeToken(Unit)
   If Not SymbolIs(Unit, Unit.Cursor, ")") Then
-    SetErrorAt Unit, Unit.Cursor, "Main has no parameters; ) was expected here."
+    If IsMain Then
+      SetErrorAt Unit, Unit.Cursor, "Main has no parameters; ) was expected here."
+    ElseIf (Unit.Tokens(Unit.Cursor).Kind = TOKEN_END_OF_LINE) Or (Unit.Tokens(Unit.Cursor).Kind = TOKEN_END_OF_FILE) Then
+      SetErrorAt Unit, Unit.Cursor, "A ) is missing here."
+    Else
+      SetErrorAt Unit, Unit.Cursor, "Parameters are not supported yet."
+    End If
     Exit Sub
   End If
   Call TakeToken(Unit)
   If IsFunction Then
     If Not TokenIs(Unit, Unit.Cursor, "as") Then
-      SetErrorAt Unit, Unit.Cursor, "Function Main must be declared As Long: its value is the program's exit code."
+      If IsMain Then
+        SetErrorAt Unit, Unit.Cursor, "Function Main must be declared As Long: its value is the program's exit code."
+      Else
+        SetErrorAt Unit, Unit.Cursor, "As and a type were expected here: a Function without a type is a Variant, which is not supported yet."
+      End If
       Exit Sub
     End If
     Call TakeToken(Unit)
-    If Not TokenIs(Unit, Unit.Cursor, "long") Then
+    If IsMain And Not TokenIs(Unit, Unit.Cursor, "long") Then
       SetErrorAt Unit, Unit.Cursor, "Function Main must return a Long: its value is the program's exit code."
       Exit Sub
     End If
-    Call TakeToken(Unit)
+    If (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_NAME) Then
+      SetErrorAt Unit, Unit.Cursor, "The name of a type was expected here."
+      Exit Sub
+    End If
+    'The Function's value: a variable with its name, checked and stored like any other.
+    Result = AddNode(Unit, NODE_DIM, Unit.Nodes(Node).Extra, Node)
+    Unit.Nodes(Result).Extra = TakeToken(Unit)
+    Unit.Nodes(Node).Link = Result
   End If
   If Not ExpectLineEnd(Unit) Then Exit Sub
 
@@ -176,7 +206,7 @@ Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
       If (Blocks.Count > 0) Then
         ReportOpenBlock Unit, Blocks
       Else
-        SetErrorAt Unit, StartToken, Kind & " Main has no End " & Kind & "."
+        SetErrorAt Unit, StartToken, Title & " has no End " & Kind & "."
       End If
       Exit Sub
     ElseIf (TokenIs(Unit, Token, "end") And (TokenIs(Unit, (Token + 1), "sub") Or TokenIs(Unit, (Token + 1), "function"))) Then
@@ -186,7 +216,7 @@ Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
         Unit.Cursor = (Token + 2)
         Call ExpectLineEnd(Unit)
       Else
-        SetErrorAt Unit, Token, "This End does not match " & Kind & " Main; End " & Kind & " was expected."
+        SetErrorAt Unit, Token, "This End does not match " & Title & "; End " & Kind & " was expected."
       End If
       Exit Sub
     ElseIf (TokenIs(Unit, Token, "sub") Or TokenIs(Unit, Token, "function") Or TokenIs(Unit, Token, "public") Or TokenIs(Unit, Token, "private")) Then
@@ -633,8 +663,8 @@ Private Sub ParseNext(Unit As SourceUnit, Blocks As BlockStack)
   CheckStatementEnd Unit, Blocks
 End Sub
 
-'Parses Exit Do (leaves the innermost Do loop, also from inside a While loop, as in VB6) and Exit Loop
-'(leaves every loop at once: the outermost one in the procedure).
+'Parses Exit Do (leaves the innermost Do loop, also from inside a While loop, as in VB6), Exit For, Exit Loop
+'(leaves every loop at once: the outermost one in the procedure), Exit Sub and Exit Function.
 Private Sub ParseExit(Unit As SourceUnit, ByVal Procedure As Long, Blocks As BlockStack)
   Dim Token As Long
   Dim Index As Long
@@ -679,11 +709,20 @@ Private Sub ParseExit(Unit As SourceUnit, ByVal Procedure As Long, Blocks As Blo
       SetErrorAt Unit, Token, "Exit For can only be inside a For loop."
       Exit Sub
     End If
-  ElseIf (TokenIs(Unit, Unit.Cursor, "sub") Or TokenIs(Unit, Unit.Cursor, "function")) Then
-    SetErrorAt Unit, Token, "Exit " & TokenText(Unit, Unit.Cursor) & " is not supported yet."
-    Exit Sub
+  ElseIf TokenIs(Unit, Unit.Cursor, "sub") Then
+    If (Unit.Nodes(Procedure).Kind <> NODE_SUB) Then
+      SetErrorAt Unit, Token, "Exit Sub can only be inside a Sub; this is a Function (Exit Function leaves it)."
+      Exit Sub
+    End If
+    Target = Procedure
+  ElseIf TokenIs(Unit, Unit.Cursor, "function") Then
+    If (Unit.Nodes(Procedure).Kind <> NODE_FUNCTION) Then
+      SetErrorAt Unit, Token, "Exit Function can only be inside a Function; this is a Sub (Exit Sub leaves it)."
+      Exit Sub
+    End If
+    Target = Procedure
   Else
-    SetErrorAt Unit, Unit.Cursor, "Do, For or Loop was expected after Exit."
+    SetErrorAt Unit, Unit.Cursor, "Do, For, Loop, Sub or Function was expected after Exit."
     Exit Sub
   End If
   Call TakeToken(Unit)
@@ -840,8 +879,8 @@ Private Function ParseValue(Unit As SourceUnit) As Long
   If SymbolIs(Unit, Unit.Cursor, ")") Then SetErrorAt Unit, Unit.Cursor, "This ) has no ( before it."
 End Function
 
-'Parses one statement inside a procedure: Dim, or [Let] <name> = <expression>. Container is the procedure or
-'the branch of an If that the statement belongs to.
+'Parses one statement inside a procedure: Dim, [Let] <name> = <expression>, or a call: <name> or
+'Call <name>[()]. Container is the procedure or the block that the statement belongs to.
 Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
   Dim Token As Long
   Dim Node As Long
@@ -852,6 +891,18 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
   End If
   If TokenIs(Unit, Unit.Cursor, "then") Then
     SetErrorAt Unit, Unit.Cursor, "This Then has no If before it."
+    Exit Sub
+  End If
+  If TokenIs(Unit, Unit.Cursor, "call") Then
+    Call TakeToken(Unit)
+    Token = Unit.Cursor
+    If ((Unit.Tokens(Token).Kind <> TOKEN_NAME) Or TokenIsKeyword(Unit, Token)) Then
+      SetErrorAt Unit, Token, "The name of a Sub or Function was expected after Call."
+      Exit Sub
+    End If
+    Node = AddNode(Unit, NODE_CALL_STATEMENT, TakeToken(Unit), Container)
+    Unit.Nodes(Node).Flags = 1
+    If SymbolIs(Unit, Unit.Cursor, "(") Then Call ParseNoArguments(Unit)
     Exit Sub
   End If
   If (TokenIs(Unit, Unit.Cursor, "let") And (Unit.Tokens(Unit.Cursor + 1).Kind = TOKEN_NAME)) Then Call TakeToken(Unit)
@@ -865,12 +916,44 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
     Unit.Cursor = (Token + 2)
     Unit.Nodes(Node).Flags = (Unit.NodeCount + 1)
     Unit.Nodes(Node).Extra = ParseValue(Unit)
+  ElseIf ((Unit.Tokens(Token).Kind = TOKEN_NAME) And Not TokenIsKeyword(Unit, Token) And IsStatementEnd(Unit, (Token + 1))) Then
+    'A call without Call: just the name (VB6).
+    Call AddNode(Unit, NODE_CALL_STATEMENT, TakeToken(Unit), Container)
+  ElseIf ((Unit.Tokens(Token).Kind = TOKEN_NAME) And Not TokenIsKeyword(Unit, Token) And SymbolIs(Unit, (Token + 1), "(")) Then
+    If SymbolIs(Unit, (Token + 2), ")") Then
+      SetErrorAt Unit, (Token + 1), "Without Call, a Sub or Function is called without parentheses: write " & TokenText(Unit, Token) & _
+        " or Call " & TokenText(Unit, Token) & "()."
+    Else
+      SetErrorAt Unit, (Token + 2), "Arguments are not supported yet."
+    End If
   ElseIf (Unit.Tokens(Token).Kind = TOKEN_NAME) Then
     SetErrorAt Unit, Token, """" & TokenText(Unit, Token) & """ is not supported yet."
   Else
     SetErrorAt Unit, Token, "A statement was expected here."
   End If
 End Sub
+
+'Tells whether a statement ends at a token: the line ends, a colon follows, or Else (of a one-line If).
+Private Function IsStatementEnd(Unit As SourceUnit, ByVal Token As Long) As Boolean
+  If ((Unit.Tokens(Token).Kind = TOKEN_END_OF_LINE) Or (Unit.Tokens(Token).Kind = TOKEN_END_OF_FILE)) Then
+    IsStatementEnd = True
+  Else
+    IsStatementEnd = (SymbolIs(Unit, Token, ":") Or TokenIs(Unit, Token, "else"))
+  End If
+End Function
+
+'Parses the () after the name in a call; arguments are not supported yet. The cursor is on the (.
+Private Function ParseNoArguments(Unit As SourceUnit) As Boolean
+  Call TakeToken(Unit)
+  If SymbolIs(Unit, Unit.Cursor, ")") Then
+    Call TakeToken(Unit)
+    ParseNoArguments = True
+  ElseIf ((Unit.Tokens(Unit.Cursor).Kind = TOKEN_END_OF_LINE) Or (Unit.Tokens(Unit.Cursor).Kind = TOKEN_END_OF_FILE)) Then
+    SetErrorAt Unit, Unit.Cursor, "A ) is missing here."
+  Else
+    SetErrorAt Unit, Unit.Cursor, "Arguments are not supported yet."
+  End If
+End Function
 
 'Parses Dim <name> As <type> [, <name> As <type>]...; each variable becomes a Dim node of the procedure.
 'The types are checked later (modCheck).
@@ -1162,6 +1245,10 @@ Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
         ParsePrimary = ParseNot(Unit, (Depth + 1))
       ElseIf TokenIsKeyword(Unit, Token) Then
         SetErrorAt Unit, Token, "A value was expected here, not the keyword """ & TokenText(Unit, Token) & """."
+      ElseIf SymbolIs(Unit, (Token + 1), "(") Then
+        'A call of a Function: the checks find out what the name is.
+        Node = AddNode(Unit, NODE_CALL, TakeToken(Unit), 0)
+        If ParseNoArguments(Unit) Then ParsePrimary = Node
       Else
         ParsePrimary = AddNode(Unit, NODE_NAME, TakeToken(Unit), 0)
       End If

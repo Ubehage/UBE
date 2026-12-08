@@ -11,6 +11,11 @@ Public Const IR_MAIN_NAME As String = "@""Main"""
 
 Private Const ERROR_OVERFLOW As Long = 6
 Private Const ERROR_DIVISION_BY_ZERO As Long = 11
+Private Const ERROR_OUT_OF_STACK As Long = 28
+
+'The thread's context (%ctx): the number of the last run-time error (i32) at 0, and at CONTEXT_STACK_LIMIT
+'the lowest stack address a call may start from (i64), set by the start-up code (modHostBuild).
+Public Const CONTEXT_STACK_LIMIT As Long = 8
 
 'The IR being written for one unit.
 Private Type EmitState
@@ -21,49 +26,119 @@ Private Type EmitState
   UsesDivide As Boolean  'a \ or Mod was written, so @ube.divide is added after the procedure
 End Type
 
-'Returns the LLVM IR of the program's Main procedure. Function Main returns an i32; Sub Main returns nothing.
+'Returns the LLVM IR of the program's procedures. Function Main returns an i32 (a Long); Sub Main returns
+'nothing. MainNode is the procedure the program starts in.
 Public Function EmitProgram(Unit As SourceUnit, ByVal MainNode As Long) As String
   Dim State As EmitState
-  Dim Statement As Long
+  Dim Node As Long
 
   ReDim State.Lines(0 To 63) As String
   ReDim State.Values(1 To Unit.NodeCount) As String
   AddLine State, "declare {i128, i1} @llvm.sadd.with.overflow.i128(i128, i128)"
   AddLine State, "declare {i128, i1} @llvm.ssub.with.overflow.i128(i128, i128)"
   AddLine State, "declare {i128, i1} @llvm.smul.with.overflow.i128(i128, i128)"
-  AddLine State, ""
-  If (Unit.Nodes(MainNode).Kind = NODE_FUNCTION) Then
-    AddLine State, "define i32 " & IR_MAIN_NAME & "(ptr %ctx) {"
-    AddLine State, "entry:"
-    AddLine State, "  %Main = alloca i32"
-    AddLine State, "  store i32 0, ptr %Main"
-  Else
-    AddLine State, "define void " & IR_MAIN_NAME & "(ptr %ctx) {"
-    AddLine State, "entry:"
-  End If
-  'Every variable, also one declared inside an If, lives for the whole procedure.
-  Statement = Unit.Nodes(MainNode).FirstChild
+  AddLine State, "declare ptr @llvm.frameaddress.p0(i32)"
+  Node = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Node <> 0)
+    If ((Unit.Nodes(Node).Kind = NODE_SUB) Or (Unit.Nodes(Node).Kind = NODE_FUNCTION)) Then
+      AddLine State, ""
+      EmitProcedure Unit, State, Node, (Node = MainNode)
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+  If State.UsesDivide Then EmitDivideRoutine State
+  ReDim Preserve State.Lines(0 To (State.Count - 1)) As String
+  EmitProgram = Join(State.Lines, vbLf) & vbLf
+End Function
+
+'Writes one procedure. Every variable, also one declared inside a block, lives for the whole call and starts
+'at 0; a Function's value is one of them and is returned at the end. Only Main is seen outside the program's
+'own IR (the start-up code calls it).
+Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long, ByVal IsMain As Boolean)
+  Dim Statement As Long
+  Dim Linkage As String
+  Dim Result As Long
+
+  If Not IsMain Then Linkage = "internal "
+  AddLine State, "define " & Linkage & ReturnType(Unit, Procedure) & " " & ProcedureName(Procedure, IsMain) & "(ptr %ctx) {"
+  AddLine State, "entry:"
+  Statement = Unit.Nodes(Procedure).FirstChild
   Do While (Statement <> 0)
     If (Unit.Nodes(Statement).Kind = NODE_DIM) Then
       AddLine State, "  " & VariableName(Statement) & " = alloca " & IRType(Unit.Nodes(Statement).Flags)
       AddLine State, "  store " & IRType(Unit.Nodes(Statement).Flags) & " 0, ptr " & VariableName(Statement)
     End If
-    Statement = NextInSource(Unit, Statement, MainNode)
+    Statement = NextInSource(Unit, Statement, Procedure)
   Loop
-  EmitStatements Unit, State, MainNode
+  EmitStatements Unit, State, Procedure
   AddLine State, "  br label %return"
   AddLine State, "return:"
-  If (Unit.Nodes(MainNode).Kind = NODE_FUNCTION) Then
-    AddLine State, "  %result = load i32, ptr %Main"
-    AddLine State, "  ret i32 %result"
+  If (Unit.Nodes(Procedure).Kind = NODE_FUNCTION) Then
+    Result = Unit.Nodes(Procedure).Link
+    AddLine State, "  %result = load " & IRType(Unit.Nodes(Result).Flags) & ", ptr " & VariableName(Result)
+    AddLine State, "  ret " & IRType(Unit.Nodes(Result).Flags) & " %result"
   Else
     AddLine State, "  ret void"
   End If
   AddLine State, "}"
-  If State.UsesDivide Then EmitDivideRoutine State
-  ReDim Preserve State.Lines(0 To (State.Count - 1)) As String
-  EmitProgram = Join(State.Lines, vbLf) & vbLf
+End Sub
+
+'Returns the IR name of a procedure: Main's is fixed (the start-up code calls it), the others are named after
+'their node, so any name works.
+Private Function ProcedureName(ByVal Procedure As Long, ByVal IsMain As Boolean) As String
+  If IsMain Then ProcedureName = IR_MAIN_NAME Else ProcedureName = "@p" & CStr(Procedure)
 End Function
+
+'Returns the IR type a procedure returns: void for a Sub, the type of its value for a Function.
+Private Function ReturnType(Unit As SourceUnit, ByVal Procedure As Long) As String
+  If (Unit.Nodes(Procedure).Kind = NODE_FUNCTION) Then
+    ReturnType = IRType(Unit.Nodes(Unit.Nodes(Procedure).Link).Flags)
+  Else
+    ReturnType = "void"
+  End If
+End Function
+
+'Writes a call of a procedure as part of the statement whose exits are named Prefix and returns the IR value
+'of a Function's value, widened to 128 bits ("" for a Sub). The stack is checked first: when it is nearly
+'used up, the call is not made and the statement fails with error 28 (VB6: Out of stack space), so a
+'program never crashes from calling too deep. The check reads the address of the caller's frame
+'(llvm.stacksave made LLVM's inlining very slow on long chains of calls; measured 2026-12-08), and calls are
+'notail, so LLVM cannot turn endless recursion into an endless loop.
+Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long, ByVal Prefix As String) As String
+  Dim Name As String
+  Dim Label As String
+  Dim IsMain As Boolean
+  Dim Returns As String
+  Dim Widen As String
+
+  Name = NewTemp(State)
+  Label = Mid$(Name, 2)
+  IsMain = TokenIs(Unit, Unit.Nodes(Procedure).Extra, "main")
+  AddLine State, "  " & Name & ".sp = call ptr @llvm.frameaddress.p0(i32 0)"
+  AddLine State, "  " & Name & ".at = ptrtoint ptr " & Name & ".sp to i64"
+  AddLine State, "  " & Name & ".limitp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_STACK_LIMIT)
+  AddLine State, "  " & Name & ".limit = load i64, ptr " & Name & ".limitp"
+  AddLine State, "  " & Name & ".deep = icmp ult i64 " & Name & ".at, " & Name & ".limit"
+  AddLine State, "  br i1 " & Name & ".deep, label %" & Prefix & ".stack, label %" & Label & ".call"
+  AddLine State, Label & ".call:"
+  Returns = ReturnType(Unit, Procedure)
+  If (Returns = "void") Then
+    AddLine State, "  notail call void " & ProcedureName(Procedure, IsMain) & "(ptr %ctx)"
+  Else
+    If TypeIsSigned(Unit.Nodes(Unit.Nodes(Procedure).Link).Flags) Then Widen = "sext" Else Widen = "zext"
+    AddLine State, "  " & Name & ".value = notail call " & Returns & " " & ProcedureName(Procedure, IsMain) & "(ptr %ctx)"
+    AddLine State, "  " & Name & " = " & Widen & " " & Returns & " " & Name & ".value to i128"
+    EmitCall = Name
+  End If
+End Function
+
+'Writes a call statement whose block is Label; any value of a Function is not used.
+Private Sub EmitCallStatement(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Label As String)
+  Call EmitCall(Unit, State, Unit.Nodes(Statement).Link, Label)
+  AddLine State, "  br label %" & Label & ".end"
+  EmitErrorExits State, Label, Label & ".end"
+  AddLine State, Label & ".end:"
+End Sub
 
 'Writes the statements of a procedure in the order of the source. Each statement gets its own block sN, with
 'its exits named after it. Ifs are entered and left in this loop through the nodes' parents: no recursion,
@@ -173,8 +248,15 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
           EmitCondition Unit, State, Node, Label, LoopEnd, Label & ".go", LoopEnd
           AddLine State, Label & ".go:"
           Node = Unit.Nodes(Node).NextSibling
+        Case NODE_CALL_STATEMENT
+          EmitCallStatement Unit, State, Node, Label
+          Node = Unit.Nodes(Node).NextSibling
         Case NODE_EXIT
-          AddLine State, "  br label %" & State.Values(Unit.Nodes(Node).Link) & ".end"
+          If (Unit.Nodes(Node).Link = Procedure) Then
+            AddLine State, "  br label %return"
+          Else
+            AddLine State, "  br label %" & State.Values(Unit.Nodes(Node).Link) & ".end"
+          End If
           AddLine State, Label & ".after:"
           Node = Unit.Nodes(Node).NextSibling
         Case Else
@@ -277,7 +359,8 @@ Private Sub EmitCondition(Unit As SourceUnit, State As EmitState, ByVal Node As 
 End Sub
 
 'Writes the run-time error exits of an expression whose blocks are named Prefix: Prefix.overflow stores
-'error 6 and Prefix.zero error 11 (division by zero), then both jump to Target.
+'error 6, Prefix.zero error 11 (division by zero) and Prefix.stack error 28 (out of stack space), then all
+'jump to Target. LLVM drops the ones that are not used.
 Private Sub EmitErrorExits(State As EmitState, ByVal Prefix As String, ByVal Target As String)
   AddLine State, Prefix & ".overflow:"
   AddLine State, "  store i32 " & CStr(ERROR_OVERFLOW) & ", ptr %ctx"
@@ -285,24 +368,22 @@ Private Sub EmitErrorExits(State As EmitState, ByVal Prefix As String, ByVal Tar
   AddLine State, Prefix & ".zero:"
   AddLine State, "  store i32 " & CStr(ERROR_DIVISION_BY_ZERO) & ", ptr %ctx"
   AddLine State, "  br label %" & Target
+  AddLine State, Prefix & ".stack:"
+  AddLine State, "  store i32 " & CStr(ERROR_OUT_OF_STACK) & ", ptr %ctx"
+  AddLine State, "  br label %" & Target
 End Sub
 
 'Writes <target> = <expression> as the statement whose block is Prefix: works out the expression, checks
-'that it fits in the target's type and stores it. Any overflow abandons the statement (error 6). The target
-'is Main (Link 0) or a variable.
+'that it fits in the target's type and stores it. Any run-time error abandons the statement. The target is a
+'variable (also the value of a Function).
 Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Prefix As String)
   Dim Value As String
   Dim Fits As String
   Dim TargetType As Long
   Dim Target As String
 
-  If (Unit.Nodes(Statement).Link = 0) Then
-    TargetType = TYPE_LONG
-    Target = "%Main"
-  Else
-    TargetType = Unit.Nodes(Unit.Nodes(Statement).Link).Flags
-    Target = VariableName(Unit.Nodes(Statement).Link)
-  End If
+  TargetType = Unit.Nodes(Unit.Nodes(Statement).Link).Flags
+  Target = VariableName(Unit.Nodes(Statement).Link)
   EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Prefix
   Value = State.Values(Unit.Nodes(Statement).Extra)
   Fits = NewTemp(State)
@@ -335,7 +416,13 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
       Case NODE_NUMBER
         State.Values(Node) = NumberText(Unit, Node)
       Case NODE_NAME
-        EmitLoad Unit, State, Node
+        If (Unit.Nodes(Unit.Nodes(Node).Link).Kind = NODE_DIM) Then
+          EmitLoad Unit, State, Node
+        Else
+          State.Values(Node) = EmitCall(Unit, State, Unit.Nodes(Node).Link, Prefix)
+        End If
+      Case NODE_CALL
+        State.Values(Node) = EmitCall(Unit, State, Unit.Nodes(Node).Link, Prefix)
       Case NODE_NEGATE
         EmitChecked State, Node, "ssub", "0", State.Values(Unit.Nodes(Node).FirstChild), Prefix
       Case NODE_ADD, NODE_SUBTRACT, NODE_MULTIPLY

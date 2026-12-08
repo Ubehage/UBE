@@ -1,4 +1,3 @@
-# Exit Function is not supported yet.
-compiler-exit = 1
-message = {source}(2,3): error:
-message = not supported yet
+# Exit Function in Main.
+compiler-exit = 0
+program-exit = 0

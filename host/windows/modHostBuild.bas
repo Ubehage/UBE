@@ -3,8 +3,14 @@ Attribute VB_Name = "modHostBuild"
 'into a 64-bit EXE that needs no C library and no runtime DLL. Another system gets its own version.
 Option Explicit
 
-'Returns the IR of the program's start: it makes the main thread's context (zeroed), calls Main with it and
-'ends the process with Main's value (0 for Sub Main).
+'The main thread's stack: its size, given to the linker, and the part kept free below the lowest address a
+'call may start from (for the frame of the call itself).
+Private Const STACK_SIZE As Long = 67108864     '64 MB
+Private Const STACK_SPARE As Long = 1048576     '1 MB
+
+'Returns the IR of the program's start: it makes the main thread's context (zeroed, with the stack limit
+'that calls check), calls Main with it and ends the process with Main's value (0 for Sub Main). The context
+'is the first thing on the stack, so its address is where the stack starts.
 Public Function HostStartupIR(ByVal MainIsFunction As Boolean) As String
   Dim Text As String
 
@@ -12,6 +18,10 @@ Public Function HostStartupIR(ByVal MainIsFunction As Boolean) As String
   Text = Text & "define void @ube_start() noreturn nounwind {" & vbLf & "entry:" & vbLf
   Text = Text & "  %ctx = alloca [64 x i8], align 16" & vbLf
   Text = Text & "  store [64 x i8] zeroinitializer, ptr %ctx" & vbLf
+  Text = Text & "  %stack.top = ptrtoint ptr %ctx to i64" & vbLf
+  Text = Text & "  %stack.limit = sub i64 %stack.top, " & CStr(STACK_SIZE - STACK_SPARE) & vbLf
+  Text = Text & "  %stack.limitp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_STACK_LIMIT) & vbLf
+  Text = Text & "  store i64 %stack.limit, ptr %stack.limitp" & vbLf
   If MainIsFunction Then
     Text = Text & "  %code = call i32 " & IR_MAIN_NAME & "(ptr %ctx)" & vbLf
     Text = Text & "  call void @ExitProcess(i32 %code)" & vbLf
@@ -63,7 +73,7 @@ Private Function BuildInFolder(ByVal IRText As String, ByVal OutputPath As Strin
   If (BuildInFolder <> 0) Then Exit Function
   BuildInFolder = RunTool(ToolFolder & "clang.exe", "-c -O2 --target=x86_64-pc-windows-msvc -o " & Quote(TempFolder & "program.obj") & " " & Quote(TempFolder & "program.ll"), Problem)
   If (BuildInFolder <> 0) Then Exit Function
-  BuildInFolder = RunTool(ToolFolder & "lld-link.exe", "/NOLOGO /ENTRY:ube_start /SUBSYSTEM:CONSOLE /NODEFAULTLIB /OUT:" & Quote(OutputPath) & " " & _
+  BuildInFolder = RunTool(ToolFolder & "lld-link.exe", "/NOLOGO /ENTRY:ube_start /SUBSYSTEM:CONSOLE /NODEFAULTLIB /STACK:" & CStr(STACK_SIZE) & " /OUT:" & Quote(OutputPath) & " " & _
     Quote(TempFolder & "program.obj") & " " & Quote(TempFolder & "kernel32.lib"), Problem)
 End Function
 
