@@ -1,0 +1,3 @@
+# Mod of a negative value beyond 64 bits takes its sign.
+compiler-exit = 0
+program-exit = -7

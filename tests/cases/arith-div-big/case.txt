@@ -1,0 +1,3 @@
+# Division of a value beyond 64 bits.
+compiler-exit = 0
+program-exit = 1000

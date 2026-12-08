@@ -1,0 +1,3 @@
+# Both beyond 64 bits, signs differ.
+compiler-exit = 0
+program-exit = -2

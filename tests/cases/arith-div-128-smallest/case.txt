@@ -1,0 +1,3 @@
+# The smallest 128-bit value divided by 2.
+compiler-exit = 0
+program-exit = 1

@@ -1,0 +1,4 @@
+# For many values, small and beyond 64 bits: (a \ b) * b + a Mod b = a, and a Mod b takes the sign of a.
+compiler-exit = 0
+program-exit = 0
+time-limit = 20000

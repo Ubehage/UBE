@@ -49,11 +49,11 @@ The road ahead:
   End Function
   ```
 
-- **Also works:** whole-number variables and expressions, comparisons, logic operators, `Boolean`, `If`,
-  `Do`, `While` and `For` loops, and `Select Case`.
-- **Tested:** almost 400 test cases, and a test that feeds the compiler over a thousand damaged files: it
+- **Also works:** whole-number variables and expressions, division (`\` and `Mod`), comparisons, logic
+  operators, `Boolean`, `If`, `Do`, `While` and `For` loops, and `Select Case`.
+- **Tested:** 450 test cases, and a test that feeds the compiler over a thousand damaged files: it
   never crashes.
-- **Next:** division (`\` and `Mod`), then procedures.
+- **Next:** procedures (`Sub` and `Function` with parameters).
 
 ## Frequently Asked Questions
 
@@ -100,6 +100,9 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.14** (2026-12-08): whole-number division `\` and `Mod`, with the same results and order as VB6, on
+  values of any size up to 128 bits. Division by 0 is a run-time error (11) that skips the statement. UBE
+  divides with its own code, so programs still need no C library.
 - **0.0.13** (2026-12-08): if the value after `Select Case` fails with a run-time error, no `Case` can
   match, so `Case Else` runs.
 - **0.0.12** (2026-12-08): `Select Case` with lists, ranges (`1 To 5`), comparisons (`Is > 5`) and

@@ -53,6 +53,8 @@ Public Const NODE_CASE_VALUE As Long = 31 'a Case item compared with the Select'
                                           'node in Flags, top in Extra; Link = a COMPARE_ value (EQUAL without Is)
 Public Const NODE_CASE_LOW As Long = 32   'the low end of a range (a To b); always followed by its NODE_CASE_HIGH
 Public Const NODE_CASE_HIGH As Long = 33  'the high end of a range
+Public Const NODE_INT_DIVIDE As Long = 34 'a \ b: whole-number division, cut toward 0
+Public Const NODE_MOD As Long = 35        'a Mod b: the remainder, with the sign of a
 
 'Loops (Flags of NODE_LOOP). A For loop also has the counter's name token in Extra and its Dim in Link.
 Public Const LOOP_DO As Long = 1

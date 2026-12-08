@@ -1022,7 +1022,7 @@ Private Function ParseSum(Unit As SourceUnit, ByVal Depth As Long) As Long
   Dim Operator As Long
   Dim Kind As Long
 
-  LeftNode = ParseTerm(Unit, Depth)
+  LeftNode = ParseModulo(Unit, Depth)
   If HasError(Unit) Then Exit Function
   Do
     If SymbolIs(Unit, Unit.Cursor, "+") Then
@@ -1033,11 +1033,46 @@ Private Function ParseSum(Unit As SourceUnit, ByVal Depth As Long) As Long
       Exit Do
     End If
     Operator = TakeToken(Unit)
-    RightNode = ParseTerm(Unit, Depth)
+    RightNode = ParseModulo(Unit, Depth)
     If HasError(Unit) Then Exit Function
     LeftNode = MakeNode(Unit, Kind, Operator, LeftNode, RightNode)
   Loop
   ParseSum = LeftNode
+End Function
+
+'Parses whole-number divisions joined by Mod, worked out left to right (VB6: Mod comes after \ and before
+'+ and -). Returns its top node.
+Private Function ParseModulo(Unit As SourceUnit, ByVal Depth As Long) As Long
+  Dim LeftNode As Long
+  Dim RightNode As Long
+  Dim Operator As Long
+
+  LeftNode = ParseIntDivide(Unit, Depth)
+  If HasError(Unit) Then Exit Function
+  Do While TokenIs(Unit, Unit.Cursor, "mod")
+    Operator = TakeToken(Unit)
+    RightNode = ParseIntDivide(Unit, Depth)
+    If HasError(Unit) Then Exit Function
+    LeftNode = MakeNode(Unit, NODE_MOD, Operator, LeftNode, RightNode)
+  Loop
+  ParseModulo = LeftNode
+End Function
+
+'Parses terms joined by \, worked out left to right (VB6: \ comes after *). Returns its top node.
+Private Function ParseIntDivide(Unit As SourceUnit, ByVal Depth As Long) As Long
+  Dim LeftNode As Long
+  Dim RightNode As Long
+  Dim Operator As Long
+
+  LeftNode = ParseTerm(Unit, Depth)
+  If HasError(Unit) Then Exit Function
+  Do While SymbolIs(Unit, Unit.Cursor, "\")
+    Operator = TakeToken(Unit)
+    RightNode = ParseTerm(Unit, Depth)
+    If HasError(Unit) Then Exit Function
+    LeftNode = MakeNode(Unit, NODE_INT_DIVIDE, Operator, LeftNode, RightNode)
+  Loop
+  ParseIntDivide = LeftNode
 End Function
 
 'Parses a term: signed values joined by *, worked out left to right. Returns its top node.
@@ -1150,7 +1185,7 @@ End Function
 Private Function IsUnsupportedOperator(Unit As SourceUnit, ByVal Token As Long) As Boolean
   Dim Text As String
 
-  If (SymbolIs(Unit, Token, "/") Or SymbolIs(Unit, Token, "\") Or SymbolIs(Unit, Token, "^") Or SymbolIs(Unit, Token, "&") Or TokenIs(Unit, Token, "mod")) Then
+  If (SymbolIs(Unit, Token, "/") Or SymbolIs(Unit, Token, "^") Or SymbolIs(Unit, Token, "&")) Then
     Text = "The operator " & TokenText(Unit, Token) & " is not supported yet."
   ElseIf (TokenIs(Unit, Token, "like") Or TokenIs(Unit, Token, "is")) Then
     Text = "The operator " & TokenText(Unit, Token) & " is not supported yet."

@@ -1,0 +1,3 @@
+# A negative value beyond 64 bits, cut toward 0.
+compiler-exit = 0
+program-exit = 5
