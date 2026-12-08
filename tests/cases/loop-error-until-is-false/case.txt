@@ -1,0 +1,3 @@
+# A run-time error in an Until condition counts as False: the loop goes on.
+compiler-exit = 0
+program-exit = 3

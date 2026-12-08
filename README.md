@@ -49,10 +49,11 @@ The road ahead:
   End Function
   ```
 
-- **Also works:** whole-number variables and expressions, comparisons, logic operators, `Boolean` and `If`.
-- **Tested:** almost 250 test cases, and a test that feeds the compiler hundreds of damaged files: it never
+- **Also works:** whole-number variables and expressions, comparisons, logic operators, `Boolean`, `If`,
+  and `Do` and `While` loops.
+- **Tested:** almost 300 test cases, and a test that feeds the compiler hundreds of damaged files: it never
   crashes.
-- **Next:** loops and `Select Case`.
+- **Next:** `For` loops and `Select Case`.
 
 ## Frequently Asked Questions
 
@@ -99,6 +100,8 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.8** (2026-12-08): loops: `Do ... Loop` with `While` or `Until` at either end, `While ... Wend`,
+  `Exit Do`, and UBE's `Exit Loop`, which leaves every loop at once. Loops nest as deeply as needed.
 - **0.0.7** (2026-12-08): running the compiler in the VB6 IDE no longer closes VB6 when it finishes. The
   exit code is set only by the compiled `ube.exe`.
 - **0.0.6** (2026-12-08): `If`: block `If`/`ElseIf`/`Else`/`End If`, nested as deeply as needed, and the

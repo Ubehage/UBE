@@ -36,6 +36,17 @@ Public Const NODE_BOOLEAN As Long = 21    'True or False: Flags = -1 or 0
 Public Const NODE_IF As Long = 22         'an If: its children are its branches; Flags = 1 for a one-line If
 Public Const NODE_BRANCH As Long = 23     'If, ElseIf or Else: the condition's first node in Flags and top node
                                           'in Extra (both 0 for Else); its children are its statements
+Public Const NODE_LOOP As Long = 24       'Do ... Loop or While ... Wend (Flags = a LOOP_ value); its children
+                                          'are its statements, with its condition as a test node where it is
+                                          'checked: first (Do While, While) or last (Loop While)
+Public Const NODE_EXIT As Long = 25       'Exit Do or Exit Loop: Link = the loop it leaves
+Public Const NODE_WHILE_TEST As Long = 26 'goes on while the condition is True, else leaves its loop;
+                                          'the condition's first node in Flags, its top node in Extra
+Public Const NODE_UNTIL_TEST As Long = 27 'leaves its loop when the condition is True, else goes on
+
+'Loops (Flags of NODE_LOOP).
+Public Const LOOP_DO As Long = 1
+Public Const LOOP_WHILE_WEND As Long = 2
 
 'Comparisons (Flags of NODE_COMPARE).
 Public Const COMPARE_EQUAL As Long = 1

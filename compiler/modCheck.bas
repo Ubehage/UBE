@@ -66,7 +66,7 @@ Private Function CheckProcedure(Unit As SourceUnit, ByVal Procedure As Long) As 
         End If
         If Not CheckExpression(Unit, Names, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
         If Not CheckLoneNumber(Unit, Unit.Nodes(Statement).Extra, TargetType) Then Exit Function
-      Case NODE_BRANCH
+      Case NODE_BRANCH, NODE_WHILE_TEST, NODE_UNTIL_TEST
         If (Unit.Nodes(Statement).Flags <> 0) Then
           If Not CheckExpression(Unit, Names, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
         End If

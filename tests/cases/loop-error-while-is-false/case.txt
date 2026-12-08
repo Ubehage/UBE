@@ -1,0 +1,3 @@
+# A run-time error in a While condition counts as False: the loop ends.
+compiler-exit = 0
+program-exit = 5

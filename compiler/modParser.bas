@@ -8,8 +8,9 @@ Private Const MAX_PARENTHESES As Long = 200   'parentheses inside each other; th
 'The Ifs that are open while a procedure is parsed, innermost last. A stack instead of recursion, so Ifs
 'can be nested as deeply as the source likes.
 Private Type BlockStack
-  Nodes() As Long
+  Nodes() As Long        'If and loop nodes
   Count As Long
+  OneLineIfs As Long     'how many of them are one-line Ifs
 End Type
 
 'Builds the unit's tree from its tokens. Stops at the first error, which it records in the unit.
@@ -173,14 +174,14 @@ Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
     Token = Unit.Cursor
     If (Unit.Tokens(Token).Kind = TOKEN_END_OF_FILE) Then
       If (Blocks.Count > 0) Then
-        ReportOpenIf Unit, Blocks
+        ReportOpenBlock Unit, Blocks
       Else
         SetErrorAt Unit, StartToken, Kind & " Main has no End " & Kind & "."
       End If
       Exit Sub
     ElseIf (TokenIs(Unit, Token, "end") And (TokenIs(Unit, (Token + 1), "sub") Or TokenIs(Unit, (Token + 1), "function"))) Then
       If (Blocks.Count > 0) Then
-        ReportOpenIf Unit, Blocks
+        ReportOpenBlock Unit, Blocks
       ElseIf TokenIs(Unit, (Token + 1), FoldName(Kind)) Then
         Unit.Cursor = (Token + 2)
         Call ExpectLineEnd(Unit)
@@ -197,22 +198,80 @@ Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
   Loop
 End Sub
 
-'Records that the innermost open If has no End If (a procedure or the file ends first).
-Private Sub ReportOpenIf(Unit As SourceUnit, Blocks As BlockStack)
-  SetErrorAt Unit, Unit.Nodes(Blocks.Nodes(Blocks.Count)).Token, "This If has no End If."
+'Records that the innermost open block has no end (a procedure or the file ends first).
+Private Sub ReportOpenBlock(Unit As SourceUnit, Blocks As BlockStack)
+  Dim Node As Long
+
+  Node = Blocks.Nodes(Blocks.Count)
+  SetErrorAt Unit, Unit.Nodes(Node).Token, "This " & BlockTitle(Unit, Node) & " has no " & BlockEnd(Unit, Node) & "."
 End Sub
 
+'Returns the word that starts a block: If, Do or While.
+Private Function BlockTitle(Unit As SourceUnit, ByVal Node As Long) As String
+  If (Unit.Nodes(Node).Kind = NODE_IF) Then
+    BlockTitle = "If"
+  ElseIf (Unit.Nodes(Node).Flags = LOOP_DO) Then
+    BlockTitle = "Do"
+  Else
+    BlockTitle = "While"
+  End If
+End Function
+
+'Returns the words that end a block: End If, Loop or Wend.
+Private Function BlockEnd(Unit As SourceUnit, ByVal Node As Long) As String
+  If (Unit.Nodes(Node).Kind = NODE_IF) Then
+    BlockEnd = "End If"
+  ElseIf (Unit.Nodes(Node).Flags = LOOP_DO) Then
+    BlockEnd = "Loop"
+  Else
+    BlockEnd = "Wend"
+  End If
+End Function
+
+'Opens a block: an If or a loop.
+Private Sub PushBlock(Unit As SourceUnit, Blocks As BlockStack, ByVal Node As Long)
+  If (Blocks.Count = UBound(Blocks.Nodes)) Then ReDim Preserve Blocks.Nodes(1 To (Blocks.Count * 2&)) As Long
+  Blocks.Count = (Blocks.Count + 1)
+  Blocks.Nodes(Blocks.Count) = Node
+  If IsOneLineIf(Unit, Node) Then Blocks.OneLineIfs = (Blocks.OneLineIfs + 1)
+End Sub
+
+'Closes the innermost block.
+Private Sub PopBlock(Unit As SourceUnit, Blocks As BlockStack)
+  If IsOneLineIf(Unit, Blocks.Nodes(Blocks.Count)) Then Blocks.OneLineIfs = (Blocks.OneLineIfs - 1)
+  Blocks.Count = (Blocks.Count - 1)
+End Sub
+
+'Tells whether a node is a one-line If.
+Private Function IsOneLineIf(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If (Unit.Nodes(Node).Kind = NODE_IF) Then IsOneLineIf = (Unit.Nodes(Node).Flags = 1)
+End Function
+
+'Tells whether the innermost open block is a loop of the given kind (LOOP_DO or LOOP_WHILE_WEND).
+Private Function InLoop(Unit As SourceUnit, Blocks As BlockStack, ByVal LoopKind As Long) As Boolean
+  If (Blocks.Count = 0) Then Exit Function
+  If (Unit.Nodes(Blocks.Nodes(Blocks.Count)).Kind <> NODE_LOOP) Then Exit Function
+  InLoop = (Unit.Nodes(Blocks.Nodes(Blocks.Count)).Flags = LoopKind)
+End Function
+
 'Parses the statements of one line, separated by colons, and moves past the line's end, which also ends
-'every one-line If that is open.
+'every one-line If that is open. A loop inside a one-line If must end on the same line.
 Private Sub ParseLine(Unit As SourceUnit, ByVal Procedure As Long, Blocks As BlockStack)
   Dim Token As Long
+  Dim Node As Long
 
   Do
     Token = Unit.Cursor
     If ((Unit.Tokens(Token).Kind = TOKEN_END_OF_LINE) Or (Unit.Tokens(Token).Kind = TOKEN_END_OF_FILE)) Then
       Do While InOneLineIf(Unit, Blocks)
-        Blocks.Count = (Blocks.Count - 1)
+        PopBlock Unit, Blocks
       Loop
+      If (Blocks.OneLineIfs > 0) Then
+        Node = Blocks.Nodes(Blocks.Count)
+        SetErrorAt Unit, Unit.Nodes(Node).Token, "This " & BlockTitle(Unit, Node) & " has no " & BlockEnd(Unit, Node) & _
+          " on its line: a loop inside a one-line If must end on the same line."
+        Exit Sub
+      End If
       Call TakeToken(Unit)
       Exit Sub
     End If
@@ -227,6 +286,16 @@ Private Sub ParseLine(Unit As SourceUnit, ByVal Procedure As Long, Blocks As Blo
         ParseElse Unit, Blocks
       ElseIf TokenIs(Unit, Token, "end") Then
         ParseEnd Unit, Blocks
+      ElseIf TokenIs(Unit, Token, "do") Then
+        ParseDo Unit, Procedure, Blocks
+      ElseIf TokenIs(Unit, Token, "while") Then
+        ParseWhile Unit, Procedure, Blocks
+      ElseIf TokenIs(Unit, Token, "loop") Then
+        ParseLoopEnd Unit, Blocks
+      ElseIf TokenIs(Unit, Token, "wend") Then
+        ParseWend Unit, Blocks
+      ElseIf TokenIs(Unit, Token, "exit") Then
+        ParseExit Unit, Procedure, Blocks
       Else
         ParseStatement Unit, CurrentContainer(Unit, Procedure, Blocks)
         If Not HasError(Unit) Then CheckStatementEnd Unit, Blocks
@@ -249,19 +318,145 @@ Private Sub CheckStatementEnd(Unit As SourceUnit, Blocks As BlockStack)
   SetErrorAt Unit, Token, "Nothing more was expected on this line."
 End Sub
 
-'Tells whether the innermost open If is a one-line If.
+'Tells whether the innermost open block is a one-line If.
 Private Function InOneLineIf(Unit As SourceUnit, Blocks As BlockStack) As Boolean
-  If (Blocks.Count > 0) Then InOneLineIf = (Unit.Nodes(Blocks.Nodes(Blocks.Count)).Flags = 1)
+  If (Blocks.Count > 0) Then InOneLineIf = IsOneLineIf(Unit, Blocks.Nodes(Blocks.Count))
 End Function
 
-'Returns the node new statements are added to: the current branch of the innermost open If, or the procedure.
+'Returns the node new statements are added to: the current branch of the innermost open If, the innermost
+'open loop, or the procedure.
 Private Function CurrentContainer(Unit As SourceUnit, ByVal Procedure As Long, Blocks As BlockStack) As Long
   If (Blocks.Count = 0) Then
     CurrentContainer = Procedure
-  Else
+  ElseIf (Unit.Nodes(Blocks.Nodes(Blocks.Count)).Kind = NODE_IF) Then
     CurrentContainer = Unit.Nodes(Blocks.Nodes(Blocks.Count)).LastChild
+  Else
+    CurrentContainer = Blocks.Nodes(Blocks.Count)
   End If
 End Function
+
+'Parses Do [While|Until <condition>], which starts a Do loop.
+Private Sub ParseDo(Unit As SourceUnit, ByVal Procedure As Long, Blocks As BlockStack)
+  Dim LoopNode As Long
+
+  LoopNode = AddNode(Unit, NODE_LOOP, TakeToken(Unit), CurrentContainer(Unit, Procedure, Blocks))
+  Unit.Nodes(LoopNode).Flags = LOOP_DO
+  PushBlock Unit, Blocks, LoopNode
+  If (TokenIs(Unit, Unit.Cursor, "while") Or TokenIs(Unit, Unit.Cursor, "until")) Then
+    If Not ParseTest(Unit, LoopNode) Then Exit Sub
+  End If
+  CheckStatementEnd Unit, Blocks
+End Sub
+
+'Parses While <condition>, which starts a While ... Wend loop.
+Private Sub ParseWhile(Unit As SourceUnit, ByVal Procedure As Long, Blocks As BlockStack)
+  Dim LoopNode As Long
+
+  LoopNode = AddNode(Unit, NODE_LOOP, Unit.Cursor, CurrentContainer(Unit, Procedure, Blocks))
+  Unit.Nodes(LoopNode).Flags = LOOP_WHILE_WEND
+  PushBlock Unit, Blocks, LoopNode
+  If Not ParseTest(Unit, LoopNode) Then Exit Sub
+  CheckStatementEnd Unit, Blocks
+End Sub
+
+'Parses While or Until and a condition into a test node, the loop's next child. Returns False after an error.
+Private Function ParseTest(Unit As SourceUnit, ByVal LoopNode As Long) As Boolean
+  Dim Test As Long
+
+  If TokenIs(Unit, Unit.Cursor, "until") Then
+    Test = AddNode(Unit, NODE_UNTIL_TEST, TakeToken(Unit), LoopNode)
+  Else
+    Test = AddNode(Unit, NODE_WHILE_TEST, TakeToken(Unit), LoopNode)
+  End If
+  Unit.Nodes(Test).Flags = (Unit.NodeCount + 1)
+  Unit.Nodes(Test).Extra = ParseValue(Unit)
+  ParseTest = Not HasError(Unit)
+End Function
+
+'Parses Loop [While|Until <condition>], which ends the innermost Do loop.
+Private Sub ParseLoopEnd(Unit As SourceUnit, Blocks As BlockStack)
+  Dim Token As Long
+  Dim LoopNode As Long
+  Dim First As Long
+
+  Token = TakeToken(Unit)
+  If Not InLoop(Unit, Blocks, LOOP_DO) Then
+    SetErrorAt Unit, Token, "This Loop has no Do before it."
+    Exit Sub
+  End If
+  LoopNode = Blocks.Nodes(Blocks.Count)
+  If (TokenIs(Unit, Unit.Cursor, "while") Or TokenIs(Unit, Unit.Cursor, "until")) Then
+    First = Unit.Nodes(LoopNode).FirstChild
+    If (First <> 0) Then
+      If ((Unit.Nodes(First).Kind = NODE_WHILE_TEST) Or (Unit.Nodes(First).Kind = NODE_UNTIL_TEST)) Then
+        SetErrorAt Unit, Token, "This Do has a condition already; Do and Loop cannot both have one."
+        Exit Sub
+      End If
+    End If
+    If Not ParseTest(Unit, LoopNode) Then Exit Sub
+  End If
+  PopBlock Unit, Blocks
+  CheckStatementEnd Unit, Blocks
+End Sub
+
+'Parses Wend, which ends the innermost While loop.
+Private Sub ParseWend(Unit As SourceUnit, Blocks As BlockStack)
+  Dim Token As Long
+
+  Token = TakeToken(Unit)
+  If Not InLoop(Unit, Blocks, LOOP_WHILE_WEND) Then
+    SetErrorAt Unit, Token, "This Wend has no While before it."
+    Exit Sub
+  End If
+  PopBlock Unit, Blocks
+  CheckStatementEnd Unit, Blocks
+End Sub
+
+'Parses Exit Do (leaves the innermost Do loop, also from inside a While loop, as in VB6) and Exit Loop
+'(leaves every loop at once: the outermost one in the procedure).
+Private Sub ParseExit(Unit As SourceUnit, ByVal Procedure As Long, Blocks As BlockStack)
+  Dim Token As Long
+  Dim Index As Long
+  Dim Target As Long
+  Dim Node As Long
+
+  Token = TakeToken(Unit)
+  If TokenIs(Unit, Unit.Cursor, "do") Then
+    For Index = Blocks.Count To 1 Step -1
+      If (Unit.Nodes(Blocks.Nodes(Index)).Kind = NODE_LOOP) Then
+        If (Unit.Nodes(Blocks.Nodes(Index)).Flags = LOOP_DO) Then
+          Target = Blocks.Nodes(Index)
+          Exit For
+        End If
+      End If
+    Next Index
+    If (Target = 0) Then
+      SetErrorAt Unit, Token, "Exit Do can only be inside a Do loop."
+      Exit Sub
+    End If
+  ElseIf TokenIs(Unit, Unit.Cursor, "loop") Then
+    For Index = 1 To Blocks.Count
+      If (Unit.Nodes(Blocks.Nodes(Index)).Kind = NODE_LOOP) Then
+        Target = Blocks.Nodes(Index)
+        Exit For
+      End If
+    Next Index
+    If (Target = 0) Then
+      SetErrorAt Unit, Token, "Exit Loop can only be inside a loop."
+      Exit Sub
+    End If
+  ElseIf (TokenIs(Unit, Unit.Cursor, "for") Or TokenIs(Unit, Unit.Cursor, "sub") Or TokenIs(Unit, Unit.Cursor, "function")) Then
+    SetErrorAt Unit, Token, "Exit " & TokenText(Unit, Unit.Cursor) & " is not supported yet."
+    Exit Sub
+  Else
+    SetErrorAt Unit, Unit.Cursor, "Do or Loop was expected after Exit."
+    Exit Sub
+  End If
+  Call TakeToken(Unit)
+  Node = AddNode(Unit, NODE_EXIT, Token, CurrentContainer(Unit, Procedure, Blocks))
+  Unit.Nodes(Node).Link = Target
+  CheckStatementEnd Unit, Blocks
+End Sub
 
 'Parses If <condition> Then. When the line ends after Then, it starts a block If that End If ends; anything
 'else after Then makes a one-line If, which ends with its line (VB6, measured: also "Then:").
@@ -273,17 +468,21 @@ Private Sub ParseIf(Unit As SourceUnit, ByVal Procedure As Long, Blocks As Block
   IfNode = AddNode(Unit, NODE_IF, Token, CurrentContainer(Unit, Procedure, Blocks))
   If Not ParseCondition(Unit, IfNode, Token) Then Exit Sub
   If ((Unit.Tokens(Unit.Cursor).Kind = TOKEN_END_OF_LINE) Or (Unit.Tokens(Unit.Cursor).Kind = TOKEN_END_OF_FILE)) Then
-    If InOneLineIf(Unit, Blocks) Then
+    If (Blocks.OneLineIfs > 0) Then
       SetErrorAt Unit, Token, "A block If cannot start inside a one-line If; give it a line of its own."
       Exit Sub
     End If
   Else
     Unit.Nodes(IfNode).Flags = 1
   End If
-  If (Blocks.Count = UBound(Blocks.Nodes)) Then ReDim Preserve Blocks.Nodes(1 To (Blocks.Count * 2&)) As Long
-  Blocks.Count = (Blocks.Count + 1)
-  Blocks.Nodes(Blocks.Count) = IfNode
+  PushBlock Unit, Blocks, IfNode
 End Sub
+
+'Returns the innermost open block when it is an If, otherwise 0.
+Private Function InnermostIf(Unit As SourceUnit, Blocks As BlockStack) As Long
+  If (Blocks.Count = 0) Then Exit Function
+  If (Unit.Nodes(Blocks.Nodes(Blocks.Count)).Kind = NODE_IF) Then InnermostIf = Blocks.Nodes(Blocks.Count)
+End Function
 
 'Parses a condition and Then into a new branch of an If; Token is the If or ElseIf. Returns False after an
 'error.
@@ -308,11 +507,11 @@ Private Sub ParseElseIf(Unit As SourceUnit, Blocks As BlockStack)
   Dim IfNode As Long
 
   Token = Unit.Cursor
-  If (Blocks.Count = 0) Then
+  IfNode = InnermostIf(Unit, Blocks)
+  If (IfNode = 0) Then
     SetErrorAt Unit, Token, "This ElseIf has no If before it."
     Exit Sub
   End If
-  IfNode = Blocks.Nodes(Blocks.Count)
   If (Unit.Nodes(IfNode).Flags = 1) Then
     SetErrorAt Unit, Token, "ElseIf cannot be part of a one-line If; write a block If (If ... Then at the end of its line)."
     Exit Sub
@@ -334,13 +533,15 @@ Private Sub ParseElse(Unit As SourceUnit, Blocks As BlockStack)
 
   Token = TakeToken(Unit)
   Do
-    If (Blocks.Count = 0) Then
-      SetErrorAt Unit, Token, "This Else has no If before it."
-      Exit Sub
+    IfNode = InnermostIf(Unit, Blocks)
+    If Closed Then
+      If Not InOneLineIf(Unit, Blocks) Then
+        SetErrorAt Unit, Token, "This Else has no one-line If left on its line to belong to."
+        Exit Sub
+      End If
     End If
-    IfNode = Blocks.Nodes(Blocks.Count)
-    If (Closed And (Unit.Nodes(IfNode).Flags = 0)) Then
-      SetErrorAt Unit, Token, "This Else has no one-line If left on its line to belong to."
+    If (IfNode = 0) Then
+      SetErrorAt Unit, Token, "This Else has no If before it."
       Exit Sub
     End If
     If Not HasElse(Unit, IfNode) Then Exit Do
@@ -348,7 +549,7 @@ Private Sub ParseElse(Unit As SourceUnit, Blocks As BlockStack)
       SetErrorAt Unit, Token, "This If already has an Else."
       Exit Sub
     End If
-    Blocks.Count = (Blocks.Count - 1)
+    PopBlock Unit, Blocks
     Closed = True
   Loop
   Call AddNode(Unit, NODE_BRANCH, Token, IfNode)
@@ -366,15 +567,15 @@ Private Sub ParseEnd(Unit As SourceUnit, Blocks As BlockStack)
 
   Token = Unit.Cursor
   If TokenIs(Unit, (Token + 1), "if") Then
-    If (Blocks.Count = 0) Then
+    If (InnermostIf(Unit, Blocks) = 0) Then
       SetErrorAt Unit, Token, "This End If has no block If before it."
       Exit Sub
     End If
-    If (Unit.Nodes(Blocks.Nodes(Blocks.Count)).Flags = 1) Then
+    If InOneLineIf(Unit, Blocks) Then
       SetErrorAt Unit, Token, "This End If has no block If before it; a one-line If needs no End If."
       Exit Sub
     End If
-    Blocks.Count = (Blocks.Count - 1)
+    PopBlock Unit, Blocks
     Unit.Cursor = (Token + 2)
     CheckStatementEnd Unit, Blocks
   ElseIf (TokenIs(Unit, (Token + 1), "sub") Or TokenIs(Unit, (Token + 1), "function")) Then

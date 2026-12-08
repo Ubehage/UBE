@@ -77,18 +77,27 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
   Do
     If (Node = 0) Then
       If (Container = Procedure) Then Exit Do
-      'The statements of the branch Container are done: start the If's next branch, or leave the If.
-      IfNode = Unit.Nodes(Container).Parent
-      Label = State.Values(IfNode)
-      AddLine State, "  br label %" & Label & ".end"
-      If (Unit.Nodes(Container).NextSibling <> 0) Then
-        Container = Unit.Nodes(Container).NextSibling
-        EmitBranchStart Unit, State, Container, Label
-        Node = Unit.Nodes(Container).FirstChild
-      Else
+      If (Unit.Nodes(Container).Kind = NODE_LOOP) Then
+        'The loop's statements are done: round again.
+        Label = State.Values(Container)
+        AddLine State, "  br label %" & Label & ".head"
         AddLine State, Label & ".end:"
-        Container = Unit.Nodes(IfNode).Parent
-        Node = Unit.Nodes(IfNode).NextSibling
+        Node = Unit.Nodes(Container).NextSibling
+        Container = Unit.Nodes(Container).Parent
+      Else
+        'The statements of the branch Container are done: start the If's next branch, or leave the If.
+        IfNode = Unit.Nodes(Container).Parent
+        Label = State.Values(IfNode)
+        AddLine State, "  br label %" & Label & ".end"
+        If (Unit.Nodes(Container).NextSibling <> 0) Then
+          Container = Unit.Nodes(Container).NextSibling
+          EmitBranchStart Unit, State, Container, Label
+          Node = Unit.Nodes(Container).FirstChild
+        Else
+          AddLine State, Label & ".end:"
+          Container = Unit.Nodes(IfNode).Parent
+          Node = Unit.Nodes(IfNode).NextSibling
+        End If
       End If
     Else
       Number = (Number + 1)
@@ -105,6 +114,24 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
           AddLine State, "  br label %" & Label & ".b" & CStr(Container)
           EmitBranchStart Unit, State, Container, Label
           Node = Unit.Nodes(Container).FirstChild
+        Case NODE_LOOP
+          State.Values(Node) = Label
+          AddLine State, "  br label %" & Label & ".head"
+          AddLine State, Label & ".head:"
+          Container = Node
+          Node = Unit.Nodes(Node).FirstChild
+        Case NODE_WHILE_TEST
+          EmitCondition Unit, State, Node, Label, Label & ".go", State.Values(Unit.Nodes(Node).Parent) & ".end"
+          AddLine State, Label & ".go:"
+          Node = Unit.Nodes(Node).NextSibling
+        Case NODE_UNTIL_TEST
+          EmitCondition Unit, State, Node, Label, State.Values(Unit.Nodes(Node).Parent) & ".end", Label & ".go"
+          AddLine State, Label & ".go:"
+          Node = Unit.Nodes(Node).NextSibling
+        Case NODE_EXIT
+          AddLine State, "  br label %" & State.Values(Unit.Nodes(Node).Link) & ".end"
+          AddLine State, Label & ".after:"
+          Node = Unit.Nodes(Node).NextSibling
         Case Else
           Node = Unit.Nodes(Node).NextSibling
       End Select
@@ -118,7 +145,6 @@ End Sub
 Private Sub EmitBranchStart(Unit As SourceUnit, State As EmitState, ByVal Branch As Long, ByVal Label As String)
   Dim Name As String
   Dim FalseLabel As String
-  Dim Test As String
 
   Name = Label & ".b" & CStr(Branch)
   AddLine State, Name & ":"
@@ -128,14 +154,23 @@ Private Sub EmitBranchStart(Unit As SourceUnit, State As EmitState, ByVal Branch
   Else
     FalseLabel = Label & ".end"
   End If
-  EmitExpression Unit, State, Unit.Nodes(Branch).Flags, Unit.Nodes(Branch).Extra, Name
+  EmitCondition Unit, State, Branch, Name, Name & ".then", FalseLabel
+  AddLine State, Name & ".then:"
+End Sub
+
+'Works out the condition of Node (its first node in Flags, its top node in Extra) and jumps to TrueLabel
+'for any value but 0, else to FalseLabel. A run-time error in it counts as False (LANGUAGE.md). Prefix names
+'its overflow exit. Leaves no block open: the caller places TrueLabel or FalseLabel next.
+Private Sub EmitCondition(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String, ByVal TrueLabel As String, ByVal FalseLabel As String)
+  Dim Test As String
+
+  EmitExpression Unit, State, Unit.Nodes(Node).Flags, Unit.Nodes(Node).Extra, Prefix
   Test = NewTemp(State)
-  AddLine State, "  " & Test & " = icmp ne i128 " & State.Values(Unit.Nodes(Branch).Extra) & ", 0"
-  AddLine State, "  br i1 " & Test & ", label %" & Name & ".then, label %" & FalseLabel
-  AddLine State, Name & ".overflow:"
+  AddLine State, "  " & Test & " = icmp ne i128 " & State.Values(Unit.Nodes(Node).Extra) & ", 0"
+  AddLine State, "  br i1 " & Test & ", label %" & TrueLabel & ", label %" & FalseLabel
+  AddLine State, Prefix & ".overflow:"
   AddLine State, "  store i32 " & CStr(ERROR_OVERFLOW) & ", ptr %ctx"
   AddLine State, "  br label %" & FalseLabel
-  AddLine State, Name & ".then:"
 End Sub
 
 'Writes <target> = <expression> as the statement whose block is Prefix: works out the expression, checks
