@@ -1,0 +1,4 @@
+# An empty Sub Main exits with 0.
+compiler-exit = 0
+program-exit = 0
+program-imports = kernel32.dll!ExitProcess

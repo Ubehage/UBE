@@ -1,0 +1,306 @@
+# Runs UBE's test cases and reports every failure, the total and how long the compiler took.
+#
+# Usage: powershell -NoProfile -File tests/run-tests.ps1 -Compiler <path to ube.exe> [-Cases <folder>] [-Only <name>]
+#        [-NeverCrashSeed <n>]
+# After the cases, the never-crash test feeds the compiler damaged input made from a fixed seed (default 1;
+# -1 skips it, and -Only skips it too). It counts as one more case.
+#
+# Each case is a folder under tests/cases with a case.txt (UTF-8) of "key = value" lines; '#' starts a comment.
+#   source         = <file in the case folder> | none | empty | missing | folder | long-name   (default: Program.bas)
+#   source-name    = <name the source gets when it is copied for the run>                 (default: its own name)
+#   source-prefix  = <file in the case folder> put in front of the source, source-prefix-repeat times
+#   lock-source    = yes     another process holds the source open while the compiler runs
+#   output         = new | existing | readonly | folder | missing-folder                (default: new)
+#   arguments      = <command line>; {source} and {output} become the quoted paths     (default: {source} {output})
+#   compiler-exit  = <exit code the compiler must give>
+#   message        = <text that must appear in the compiler's messages>; may be given more than once
+#   no-message     = yes     the compiler must print nothing
+#   program-exit   = <exit code the made program must give>; only when compiler-exit is 0
+#   program-output = <file in the case folder with the made program's exact standard output>
+#   program-imports = <the made program's imports: "dll!function, ...">; "" for none
+#   time-limit     = <milliseconds the compiler may take>                              (default: 20000)
+# The compiler's messages go to standard error; standard output must stay empty. A program made for a
+# case is run hidden. Exit code of this script: 0 when every case passed, 1 otherwise.
+param(
+    [Parameter(Mandatory = $true)][string]$Compiler,
+    [string]$Cases = '',
+    [string]$Only = '',
+    [int]$NeverCrashSeed = 1    # -1 skips the never-crash test; it always runs with the full set of cases
+)
+$neverCrashLine = ''
+$ErrorActionPreference = 'Stop'
+if ($Cases -eq '') { $Cases = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'cases' }
+$Utf8 = New-Object System.Text.UTF8Encoding($false)
+$Compiler = (Resolve-Path $Compiler).Path
+$Work = Join-Path ([IO.Path]::GetTempPath()) ('ube-tests-' + [guid]::NewGuid().ToString('N'))
+
+# Runs a program hidden with a time limit. Returns exit code, standard output, standard error, time and
+# whether it was stopped. A stopped program is killed with everything it started.
+function Invoke-Hidden([string]$File, [string]$Arguments, [int]$LimitMs) {
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = $File
+    $info.Arguments = $Arguments
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardInput = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $info.StandardOutputEncoding = $Utf8
+    $info.StandardErrorEncoding = $Utf8
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $process = [Diagnostics.Process]::Start($info)
+    $process.StandardInput.Close()
+    $outTask = $process.StandardOutput.ReadToEndAsync()
+    $errTask = $process.StandardError.ReadToEndAsync()
+    $stopped = $false
+    if (-not $process.WaitForExit($LimitMs)) {
+        $stopped = $true
+        & taskkill.exe /T /F /PID $process.Id 2>&1 | Out-Null
+        $process.WaitForExit(5000) | Out-Null
+    }
+    $process.WaitForExit()
+    $watch.Stop()
+    $code = $null
+    if (-not $stopped) { $code = $process.ExitCode }
+    return @{ Exit = $code; Out = $outTask.Result; Err = $errTask.Result; Ms = $watch.ElapsedMilliseconds; Stopped = $stopped }
+}
+
+# Returns a program's imports as "dll!function, ..." in the order the file lists them (llvm-readobj).
+function Get-Imports([string]$Program) {
+    $readobj = Join-Path $env:ProgramW6432 'LLVM\bin\llvm-readobj.exe'
+    $list = New-Object System.Collections.ArrayList
+    $dll = ''
+    foreach ($line in (& $readobj --coff-imports $Program)) {
+        if ($line -match '^\s*Name:\s*(\S+)') { $dll = $Matches[1] }
+        elseif ($line -match '^\s*Symbol:\s*(\S+)') { [void]$list.Add($dll + '!' + $Matches[1]) }
+    }
+    return ($list -join ', ')
+}
+
+# Reads case.txt into a hashtable; 'message' collects every value.
+function Read-Case([string]$Path) {
+    $case = @{ 'message' = @() }
+    foreach ($line in [IO.File]::ReadAllLines($Path, $Utf8)) {
+        $text = $line.Trim()
+        if ($text -eq '' -or $text.StartsWith('#')) { continue }
+        $at = $text.IndexOf('=')
+        if ($at -lt 1) { throw "case.txt: no '=' in line: $text" }
+        $key = $text.Substring(0, $at).Trim().ToLowerInvariant()
+        $value = $text.Substring($at + 1).Trim()
+        if ($key -eq 'message') { $case['message'] += $value } else { $case[$key] = $value }
+    }
+    return $case
+}
+
+function Get-Value($Case, [string]$Key, [string]$Default) {
+    if ($Case.ContainsKey($Key)) { return $Case[$Key] } else { return $Default }
+}
+
+# Runs one case; returns a list of failure reasons (empty when it passed) and the compiler's time.
+function Invoke-Case([string]$Folder) {
+    $case = Read-Case (Join-Path $Folder 'case.txt')
+    $reasons = New-Object System.Collections.ArrayList
+    $dir = Join-Path $Work ([IO.Path]::GetFileName($Folder))
+    New-Item -ItemType Directory $dir | Out-Null
+
+    # The source.
+    $sourceKind = Get-Value $case 'source' 'Program.bas'
+    $sourceName = Get-Value $case 'source-name' ''
+    switch ($sourceKind) {
+        'empty'     { if ($sourceName -eq '') { $sourceName = 'empty.bas' }; $source = Join-Path $dir $sourceName; [IO.File]::WriteAllBytes($source, [byte[]]@()) }
+        'missing'   { $source = Join-Path $dir 'missing.bas' }
+        'none'      { $source = '' }
+        'folder'    { $source = Join-Path $dir 'folder'; New-Item -ItemType Directory $source | Out-Null }
+        'long-name' { $source = Join-Path $dir (('a' * 300) + '.bas') }
+        default {
+            if ($sourceName -eq '') { $sourceName = $sourceKind }
+            $source = Join-Path $dir $sourceName
+            [IO.File]::WriteAllBytes($source, [IO.File]::ReadAllBytes((Join-Path $Folder $sourceKind)))
+        }
+    }
+    if ($case.ContainsKey('source-prefix')) {
+        # A big source made on the fly: the prefix file repeated, then the source file.
+        $prefix = [IO.File]::ReadAllBytes((Join-Path $Folder $case['source-prefix']))
+        $repeat = [int](Get-Value $case 'source-prefix-repeat' '1')
+        $stream = [IO.File]::Create($source + '.tmp')
+        for ($i = 0; $i -lt $repeat; $i++) { $stream.Write($prefix, 0, $prefix.Length) }
+        $body = [IO.File]::ReadAllBytes($source)
+        $stream.Write($body, 0, $body.Length)
+        $stream.Close()
+        Move-Item -LiteralPath ($source + '.tmp') -Destination $source -Force
+    }
+
+    # The output.
+    $outputKind = Get-Value $case 'output' 'new'
+    $output = Join-Path $dir 'program.exe'
+    $keep = [byte[]](1, 2, 3, 4)
+    switch ($outputKind) {
+        'new'            { }
+        'existing'       { [IO.File]::WriteAllBytes($output, $keep) }
+        'readonly'       { [IO.File]::WriteAllBytes($output, $keep); Set-ItemProperty $output IsReadOnly $true }
+        'folder'         { $output = Join-Path $dir 'outfolder'; New-Item -ItemType Directory $output | Out-Null }
+        'missing-folder' { $output = Join-Path $dir 'no\such\folder\program.exe' }
+        default          { throw "case.txt: unknown output '$outputKind'" }
+    }
+
+    $arguments = (Get-Value $case 'arguments' '{source} {output}').Replace('{source}', '"' + $source + '"').Replace('{output}', '"' + $output + '"')
+    $limit = [int](Get-Value $case 'time-limit' '20000')
+
+    $lock = $null
+    if ((Get-Value $case 'lock-source' 'no') -eq 'yes') { $lock = [IO.File]::Open($source, 'Open', 'ReadWrite', 'None') }
+    try { $run = Invoke-Hidden $Compiler $arguments $limit } finally { if ($lock) { $lock.Close() } }
+
+    # The compiler's result.
+    if ($run.Stopped) {
+        [void]$reasons.Add("compiler stopped after the time limit of $limit ms")
+    } else {
+        $want = Get-Value $case 'compiler-exit' ''
+        if ($want -ne '' -and $run.Exit -ne [int]$want) { [void]$reasons.Add("compiler exit code $($run.Exit), expected $want") }
+        if ($run.Exit -ge 3 -or $run.Exit -lt 0) { [void]$reasons.Add("compiler exit code $($run.Exit) means a fault in UBE or a crash") }
+    }
+    if ($run.Out.Length -gt 0) { [void]$reasons.Add("compiler wrote to standard output: $($run.Out.Trim())") }
+    foreach ($text in $case['message']) {
+        $text = $text.Replace('{source}', $source).Replace('{output}', $output)
+        if (-not $run.Err.Contains($text)) { [void]$reasons.Add("message missing: '$text'") }
+    }
+    if ((Get-Value $case 'no-message' 'no') -eq 'yes' -and $run.Err.Length -gt 0) { [void]$reasons.Add("unexpected message: $($run.Err.Trim())") }
+    if ($case['message'].Count -gt 0 -and $reasons.Count -gt 0) { [void]$reasons.Add("the compiler said: $($run.Err.Trim())") }
+
+    # The output file afterwards.
+    if (-not $run.Stopped -and $run.Exit -ne 0) {
+        if ($outputKind -eq 'new' -and (Test-Path -LiteralPath $output)) { [void]$reasons.Add('a failed compile left an output file behind') }
+        if ($outputKind -eq 'existing' -or $outputKind -eq 'readonly') {
+            $now = [IO.File]::ReadAllBytes($output)
+            if ([Convert]::ToBase64String($now) -ne [Convert]::ToBase64String($keep)) { [void]$reasons.Add('a failed compile changed the existing output file') }
+        }
+    }
+    if ($outputKind -eq 'readonly') { Set-ItemProperty $output IsReadOnly $false }
+
+    # The made program.
+    if ($case.ContainsKey('program-exit') -and -not $run.Stopped -and $run.Exit -eq 0) {
+        if (-not (Test-Path -LiteralPath $output)) {
+            [void]$reasons.Add('the compiler reported success but made no program')
+        } else {
+            $program = Invoke-Hidden $output '' 10000
+            if ($program.Stopped) {
+                [void]$reasons.Add('the made program was stopped after 10000 ms')
+            } elseif ($program.Exit -ne [int]$case['program-exit']) {
+                [void]$reasons.Add("the made program's exit code is $($program.Exit), expected $($case['program-exit'])")
+            }
+            if ($case.ContainsKey('program-imports')) {
+                $imports = Get-Imports $output
+                if ($imports -ne $case['program-imports']) { [void]$reasons.Add("the made program imports '$imports', expected '$($case['program-imports'])'") }
+            }
+            if ($case.ContainsKey('program-output')) {
+                $expected = $Utf8.GetString([IO.File]::ReadAllBytes((Join-Path $Folder $case['program-output'])))
+                if ($program.Out -cne $expected) { [void]$reasons.Add("the made program's output differs: '$($program.Out)'") }
+            } elseif ($program.Out.Length -gt 0) {
+                [void]$reasons.Add("the made program wrote output: '$($program.Out.Trim())'")
+            }
+        }
+    }
+    return @{ Reasons = $reasons; Ms = $run.Ms }
+}
+
+# Makes the damaged inputs for the never-crash test from a fixed seed, so a failure can be repeated: random
+# bytes, every case's source cut off and changed at random places, very long lines and deep nesting.
+function New-DamagedInputs([int]$Seed) {
+    $random = New-Object System.Random($Seed)
+    $inputs = New-Object System.Collections.ArrayList
+    $ascii = [Text.Encoding]::ASCII
+    for ($i = 1; $i -le 40; $i++) {
+        $bytes = New-Object byte[] ($random.Next(1, 3000))
+        $random.NextBytes($bytes)
+        [void]$inputs.Add(@{ Name = "random-bytes-$i"; Bytes = $bytes })
+    }
+    $sources = @(Get-ChildItem -LiteralPath $Cases -Recurse -File -Filter '*.bas' | Sort-Object FullName)
+    foreach ($file in $sources) {
+        $original = [IO.File]::ReadAllBytes($file.FullName)
+        if ($original.Length -lt 2) { continue }
+        for ($j = 1; $j -le 2; $j++) {
+            $cut = $random.Next(1, $original.Length)
+            [void]$inputs.Add(@{ Name = "cut-$($file.Directory.Name)-$cut"; Bytes = $original[0..($cut - 1)] })
+        }
+        $changed = [byte[]]$original.Clone()
+        for ($k = 0; $k -lt 3; $k++) { $changed[$random.Next(0, $changed.Length)] = [byte]$random.Next(0, 256) }
+        [void]$inputs.Add(@{ Name = "changed-$($file.Directory.Name)"; Bytes = $changed })
+    }
+    $main = "Function Main() As Long`r`n  Main = {0}`r`nEnd Function`r`n"
+    [void]$inputs.Add(@{ Name = 'signs-100000'; Bytes = $ascii.GetBytes(($main -f (('- ' * 100000) + '1'))) })
+    [void]$inputs.Add(@{ Name = 'digits-100000'; Bytes = $ascii.GetBytes(($main -f ('7' * 100000))) })
+    [void]$inputs.Add(@{ Name = 'line-of-2MB'; Bytes = $ascii.GetBytes(('x' * 2097152)) })
+    [void]$inputs.Add(@{ Name = 'line-ends-1000000'; Bytes = $ascii.GetBytes(("`r`n" * 1000000)) })
+    [void]$inputs.Add(@{ Name = 'sub-main-100000'; Bytes = $ascii.GetBytes(("Sub Main()`r`n" * 100000)) })
+    [void]$inputs.Add(@{ Name = 'assignments-10000'; Bytes = $ascii.GetBytes(("Function Main() As Long`r`n" + ("  Main = 1`r`n" * 10000) + "End Function`r`n")) })
+    [void]$inputs.Add(@{ Name = 'string-of-1MB'; Bytes = $ascii.GetBytes(('Attribute VB_Name = "' + ('s' * 1048576) + '"')) })
+    return $inputs
+}
+
+# Feeds every damaged input to the compiler. It must never crash or hang: exit code 0, 1 or 2, nothing on
+# standard output, and a message whenever it refuses. Returns the number of failures; failing inputs are kept.
+function Invoke-NeverCrash([int]$Seed) {
+    $failures = 0
+    $count = 0
+    $messages = New-Object System.Collections.ArrayList
+    $keep = Join-Path ([IO.Path]::GetTempPath()) 'ube-never-crash-failures'
+    $dir = Join-Path $Work 'never-crash'
+    New-Item -ItemType Directory $dir | Out-Null
+    foreach ($item in (New-DamagedInputs $Seed)) {
+        $count++
+        $source = Join-Path $dir 'Program.bas'
+        $output = Join-Path $dir 'program.exe'
+        [IO.File]::WriteAllBytes($source, [byte[]]$item.Bytes)
+        $run = Invoke-Hidden $Compiler ('"' + $source + '" "' + $output + '"') 20000
+        $problem = ''
+        if ($run.Stopped) { $problem = 'stopped after 20000 ms' }
+        elseif ($run.Exit -lt 0 -or $run.Exit -gt 2) { $problem = "exit code $($run.Exit): $($run.Err.Trim())" }
+        elseif ($run.Out.Length -gt 0) { $problem = 'wrote to standard output' }
+        elseif ($run.Exit -ne 0 -and $run.Err.Length -eq 0) { $problem = "exit code $($run.Exit) without a message" }
+        elseif ($run.Exit -eq 0 -and -not (Test-Path -LiteralPath $output)) { $problem = 'reported success but made no program' }
+        if ($problem -ne '') {
+            $failures++
+            if (-not (Test-Path $keep)) { New-Item -ItemType Directory $keep | Out-Null }
+            $saved = Join-Path $keep ($item.Name + '.bas')
+            [IO.File]::WriteAllBytes($saved, [byte[]]$item.Bytes)
+            [void]$messages.Add(("FAIL never-crash {0} (seed {1}): {2}. Input kept in {3}" -f $item.Name, $Seed, ($problem -replace "`r?`n", ' | '), $saved))
+        }
+        Remove-Item -LiteralPath $output -Force -ErrorAction SilentlyContinue
+    }
+    return @{ Failures = $failures; Count = $count; Messages = $messages }
+}
+
+New-Item -ItemType Directory $Work | Out-Null
+$total = 0; $passed = 0; $compilerMs = 0; $slowest = ''; $slowestMs = -1
+try {
+    foreach ($folder in (Get-ChildItem -LiteralPath $Cases -Directory | Sort-Object Name)) {
+        if ($Only -ne '' -and $folder.Name -ne $Only) { continue }
+        if (-not (Test-Path -LiteralPath (Join-Path $folder.FullName 'case.txt'))) { continue }
+        $total++
+        try {
+            $result = Invoke-Case $folder.FullName
+        } catch {
+            $result = @{ Reasons = @("the test itself failed: $($_.Exception.Message)"); Ms = 0 }
+        }
+        $compilerMs += $result.Ms
+        if ($result.Ms -gt $slowestMs) { $slowestMs = $result.Ms; $slowest = $folder.Name }
+        if ($result.Reasons.Count -eq 0) {
+            $passed++
+        } else {
+            Write-Output ("FAIL {0}: {1}" -f $folder.Name, (($result.Reasons -join '; ') -replace "`r?`n", ' | '))
+        }
+    }
+    if ($Only -eq '' -and $NeverCrashSeed -ge 0) {
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        $crash = Invoke-NeverCrash $NeverCrashSeed
+        foreach ($line in $crash.Messages) { Write-Output $line }
+        $neverCrashLine = ("Never-crash test (seed {0}): {1} of {2} damaged inputs handled, {3} ms." -f $NeverCrashSeed, ($crash.Count - $crash.Failures), $crash.Count, $watch.ElapsedMilliseconds)
+        $total++
+        if ($crash.Failures -eq 0) { $passed++ }
+    }
+} finally {
+    Get-ChildItem -LiteralPath $Work -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.IsReadOnly = $false }
+    Remove-Item -LiteralPath $Work -Recurse -Force -ErrorAction SilentlyContinue
+}
+if ($neverCrashLine) { Write-Output $neverCrashLine }
+Write-Output ("{0} of {1} cases passed. Compiler time: {2} ms in all, slowest {3} ({4} ms)." -f $passed, $total, $compilerMs, $slowest, $slowestMs)
+if ($passed -eq $total -and $total -gt 0) { exit 0 } else { exit 1 }

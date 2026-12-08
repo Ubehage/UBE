@@ -1,0 +1,126 @@
+Attribute VB_Name = "modText"
+'Text encoding done by UBE's own code, the same on every system (CLAUDE.md, "Keep it portable").
+Option Explicit
+
+'Encodes text as UTF-8 into Bytes and returns the number of bytes. A lone surrogate becomes U+FFFD.
+Public Function EncodeUtf8(ByVal Text As String, Bytes() As Byte) As Long
+  Dim Length As Long
+  Dim Position As Long
+  Dim Count As Long
+  Dim Code As Long
+  Dim NextCode As Long
+
+  Length = Len(Text)
+  If (Length = 0) Then
+    EncodeUtf8 = 0
+    Exit Function
+  End If
+  ReDim Bytes(0 To ((Length * 3&) - 1&)) As Byte
+  Position = 1
+  Do While (Position <= Length)
+    Code = (AscW(Mid$(Text, Position, 1)) And &HFFFF&)
+    If ((Code >= &HD800&) And (Code <= &HDBFF&)) Then
+      NextCode = 0
+      If (Position < Length) Then NextCode = (AscW(Mid$(Text, (Position + 1), 1)) And &HFFFF&)
+      If ((NextCode >= &HDC00&) And (NextCode <= &HDFFF&)) Then
+        Code = (&H10000 + ((Code - &HD800&) * &H400&) + (NextCode - &HDC00&))
+        Position = (Position + 1)
+      Else
+        Code = &HFFFD&
+      End If
+    ElseIf ((Code >= &HDC00&) And (Code <= &HDFFF&)) Then
+      Code = &HFFFD&
+    End If
+    If (Code < &H80&) Then
+      Bytes(Count) = Code
+      Count = (Count + 1)
+    ElseIf (Code < &H800&) Then
+      Bytes(Count) = (&HC0& Or (Code \ &H40&))
+      Bytes(Count + 1) = (&H80& Or (Code And &H3F&))
+      Count = (Count + 2)
+    ElseIf (Code < &H10000) Then
+      Bytes(Count) = (&HE0& Or (Code \ &H1000&))
+      Bytes(Count + 1) = (&H80& Or ((Code \ &H40&) And &H3F&))
+      Bytes(Count + 2) = (&H80& Or (Code And &H3F&))
+      Count = (Count + 3)
+    Else
+      Bytes(Count) = (&HF0& Or (Code \ &H40000))
+      Bytes(Count + 1) = (&H80& Or ((Code \ &H1000&) And &H3F&))
+      Bytes(Count + 2) = (&H80& Or ((Code \ &H40&) And &H3F&))
+      Bytes(Count + 3) = (&H80& Or (Code And &H3F&))
+      Count = (Count + 4)
+    End If
+    Position = (Position + 1)
+  Loop
+  EncodeUtf8 = Count
+End Function
+
+'Returns Length code points from Start (from 0) as text; code points above U+FFFF become surrogate pairs.
+Public Function CodePointsToText(CodePoints() As Long, ByVal Start As Long, ByVal Length As Long) As String
+  Dim Index As Long
+  Dim Code As Long
+  Dim Text As String
+
+  For Index = Start To (Start + Length - 1)
+    Code = CodePoints(Index)
+    If (Code >= &H10000) Then
+      Code = (Code - &H10000)
+      Text = Text & ChrW$(&HD800& + (Code \ &H400&)) & ChrW$(&HDC00& + (Code And &H3FF&))
+    Else
+      Text = Text & ChrW$(Code)
+    End If
+  Next Index
+  CodePointsToText = Text
+End Function
+
+'Converts text into code points (from 0) and returns how many; surrogate pairs become one code point.
+Public Function TextToCodePoints(ByVal Text As String, CodePoints() As Long) As Long
+  Dim Bytes() As Byte
+  Dim Units As Long
+  Dim Index As Long
+  Dim Code As Long
+  Dim NextCode As Long
+  Dim Count As Long
+
+  Units = Len(Text)
+  If (Units = 0) Then Exit Function
+  Bytes = Text
+  ReDim CodePoints(0 To (Units - 1)) As Long
+  Index = 0
+  Do While (Index < Units)
+    Code = (Bytes(Index * 2&) Or (Bytes((Index * 2&) + 1&) * 256&))
+    If ((Code >= &HD800&) And (Code <= &HDBFF&) And ((Index + 1) < Units)) Then
+      NextCode = (Bytes((Index + 1) * 2&) Or (Bytes(((Index + 1) * 2&) + 1&) * 256&))
+      If ((NextCode >= &HDC00&) And (NextCode <= &HDFFF&)) Then
+        Code = (&H10000 + ((Code - &HD800&) * &H400&) + (NextCode - &HDC00&))
+        Index = (Index + 1)
+      End If
+    End If
+    CodePoints(Count) = Code
+    Count = (Count + 1)
+    Index = (Index + 1)
+  Loop
+  TextToCodePoints = Count
+End Function
+
+'Returns a code point written as U+XXXX (at least four hex digits).
+Public Function CodePointName(ByVal Code As Long) As String
+  Dim Digits As String
+
+  Digits = Hex$(Code)
+  If (Len(Digits) < 4) Then Digits = (String$((4 - Len(Digits)), "0") & Digits)
+  CodePointName = "U+" & Digits
+End Function
+
+'Tells whether a code point is invisible or a special space. Such characters are never accepted anywhere in
+'UBE source (LANGUAGE.md, "Names and source text"); tab, LF and CR are the only control characters allowed.
+Public Function IsInvisible(ByVal Code As Long) As Boolean
+  Select Case Code
+    Case 9&, 10&, 13&
+      IsInvisible = False
+    Case 0& To 31&, &H7F& To &HA0&, &HAD&, &H34F&, &H61C&, &H115F&, &H1160&, &H17B4&, &H17B5&, &H180B& To &H180F&, _
+         &H2000& To &H200F&, &H2028& To &H202F&, &H205F& To &H206F&, &H3000&, &H3164&, &HFE00& To &HFE0F&, &HFEFF&, _
+         &HFFA0&, &HFFF0& To &HFFFB&, &H1D173& To &H1D17A&, &HE0000& To &HE0FFF&
+      IsInvisible = True
+  End Select
+End Function

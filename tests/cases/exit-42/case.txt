@@ -1,0 +1,5 @@
+# The first program: Main's value is the exit code.
+compiler-exit = 0
+no-message = yes
+program-exit = 42
+program-imports = kernel32.dll!ExitProcess

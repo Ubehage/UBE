@@ -1,0 +1,148 @@
+Attribute VB_Name = "modUnit"
+'One source file being compiled (a unit) and its tokens, tree and first error. Each stage of the compiler
+'writes only into the unit it works on, so units can later be compiled side by side on several threads.
+Option Explicit
+
+'Token kinds.
+Public Const TOKEN_END_OF_LINE As Long = 1
+Public Const TOKEN_END_OF_FILE As Long = 2
+Public Const TOKEN_NAME As Long = 3
+Public Const TOKEN_NUMBER As Long = 4
+Public Const TOKEN_STRING As Long = 5
+Public Const TOKEN_SYMBOL As Long = 6
+
+'Node kinds.
+Public Const NODE_MODULE As Long = 1
+Public Const NODE_ATTRIBUTE As Long = 2
+Public Const NODE_OPTION_EXPLICIT As Long = 3
+Public Const NODE_SUB As Long = 4
+Public Const NODE_FUNCTION As Long = 5
+Public Const NODE_ASSIGNMENT As Long = 6
+Public Const NODE_NUMBER As Long = 7
+
+'A token: a piece of the source text. Tokens are counted from 1.
+Public Type TokenInfo
+  Kind As Long
+  Start As Long     'index of its first code point in the unit's text (from 0)
+  Length As Long    'number of code points
+  Line As Long
+  Column As Long
+End Type
+
+'A node of the tree. Nodes are counted from 1; 0 means none.
+Public Type NodeInfo
+  Kind As Long
+  Token As Long        'the token where the node starts; messages about the node point here
+  Extra As Long        'another token, per kind: the name of a procedure, the target or number of a value
+  Flags As Long        'per kind: 1 = the number is negative
+  FirstChild As Long
+  LastChild As Long
+  NextSibling As Long
+End Type
+
+'A source file and everything the compiler has found in it.
+Public Type SourceUnit
+  Path As String
+  Text() As Long          'the source as code points (from 0)
+  TextLength As Long
+  Tokens() As TokenInfo
+  TokenCount As Long
+  Nodes() As NodeInfo
+  NodeCount As Long
+  Root As Long            'the module's node
+  Cursor As Long          'the parser's current token
+  ErrorText As String     'the first error; "" while there is none
+  ErrorLine As Long       '0 when the error names no place in the file
+  ErrorColumn As Long
+End Type
+
+'Adds a token to the unit.
+Public Sub AddToken(Unit As SourceUnit, ByVal Kind As Long, ByVal Start As Long, ByVal Length As Long, ByVal Line As Long, ByVal Column As Long)
+  If (Unit.TokenCount = 0) Then
+    ReDim Unit.Tokens(1 To 256) As TokenInfo
+  ElseIf (Unit.TokenCount = UBound(Unit.Tokens)) Then
+    ReDim Preserve Unit.Tokens(1 To (Unit.TokenCount * 2&)) As TokenInfo
+  End If
+  Unit.TokenCount = (Unit.TokenCount + 1)
+  With Unit.Tokens(Unit.TokenCount)
+    .Kind = Kind
+    .Start = Start
+    .Length = Length
+    .Line = Line
+    .Column = Column
+  End With
+End Sub
+
+'Adds a node as the last child of Parent (none when Parent is 0) and returns its number.
+Public Function AddNode(Unit As SourceUnit, ByVal Kind As Long, ByVal Token As Long, ByVal Parent As Long) As Long
+  If (Unit.NodeCount = 0) Then
+    ReDim Unit.Nodes(1 To 64) As NodeInfo
+  ElseIf (Unit.NodeCount = UBound(Unit.Nodes)) Then
+    ReDim Preserve Unit.Nodes(1 To (Unit.NodeCount * 2&)) As NodeInfo
+  End If
+  Unit.NodeCount = (Unit.NodeCount + 1)
+  Unit.Nodes(Unit.NodeCount).Kind = Kind
+  Unit.Nodes(Unit.NodeCount).Token = Token
+  If (Parent <> 0) Then
+    If (Unit.Nodes(Parent).LastChild = 0) Then
+      Unit.Nodes(Parent).FirstChild = Unit.NodeCount
+    Else
+      Unit.Nodes(Unit.Nodes(Parent).LastChild).NextSibling = Unit.NodeCount
+    End If
+    Unit.Nodes(Parent).LastChild = Unit.NodeCount
+  End If
+  AddNode = Unit.NodeCount
+End Function
+
+'Returns a token's text.
+Public Function TokenText(Unit As SourceUnit, ByVal Token As Long) As String
+  TokenText = CodePointsToText(Unit.Text, Unit.Tokens(Token).Start, Unit.Tokens(Token).Length)
+End Function
+
+'Tells whether a token is the given word, ignoring the case of A-Z. Word is lower case ASCII.
+Public Function TokenIs(Unit As SourceUnit, ByVal Token As Long, ByVal Word As String) As Boolean
+  Dim Index As Long
+  Dim Code As Long
+
+  If (Unit.Tokens(Token).Kind <> TOKEN_NAME) Then Exit Function
+  If (Unit.Tokens(Token).Length <> Len(Word)) Then Exit Function
+  For Index = 0 To (Len(Word) - 1)
+    Code = Unit.Text(Unit.Tokens(Token).Start + Index)
+    If ((Code >= 65) And (Code <= 90)) Then Code = (Code + 32)
+    If (Code <> AscW(Mid$(Word, (Index + 1), 1))) Then Exit Function
+  Next Index
+  TokenIs = True
+End Function
+
+'Tells whether a token is the given one-character symbol.
+Public Function SymbolIs(Unit As SourceUnit, ByVal Token As Long, ByVal Symbol As String) As Boolean
+  If (Unit.Tokens(Token).Kind <> TOKEN_SYMBOL) Then Exit Function
+  SymbolIs = (Unit.Text(Unit.Tokens(Token).Start) = AscW(Symbol))
+End Function
+
+'Records the unit's first error; later ones are ignored. Line 0 means the error names no place.
+Public Sub SetError(Unit As SourceUnit, ByVal Text As String, ByVal Line As Long, ByVal Column As Long)
+  If (Len(Unit.ErrorText) > 0) Then Exit Sub
+  Unit.ErrorText = Text
+  Unit.ErrorLine = Line
+  Unit.ErrorColumn = Column
+End Sub
+
+'Records an error at a token.
+Public Sub SetErrorAt(Unit As SourceUnit, ByVal Token As Long, ByVal Text As String)
+  SetError Unit, Text, Unit.Tokens(Token).Line, Unit.Tokens(Token).Column
+End Sub
+
+'Tells whether the unit has an error.
+Public Function HasError(Unit As SourceUnit) As Boolean
+  HasError = (Len(Unit.ErrorText) > 0)
+End Function
+
+'Returns the unit's error as a message: "<file>(<line>,<column>): error: <text>".
+Public Function ErrorMessage(Unit As SourceUnit) As String
+  If (Unit.ErrorLine > 0) Then
+    ErrorMessage = Unit.Path & "(" & CStr(Unit.ErrorLine) & "," & CStr(Unit.ErrorColumn) & "): error: " & Unit.ErrorText
+  Else
+    ErrorMessage = Unit.Path & ": error: " & Unit.ErrorText
+  End If
+End Function

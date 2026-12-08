@@ -1,0 +1,6 @@
+# 10 MB of comments before the program: it must stay fast.
+source-prefix = comment.txt
+source-prefix-repeat = 100000
+compiler-exit = 0
+program-exit = 42
+time-limit = 10000

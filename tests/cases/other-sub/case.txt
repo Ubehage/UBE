@@ -1,0 +1,3 @@
+# A procedure that is not Main.
+compiler-exit = 1
+message = {source}(1,5): error:

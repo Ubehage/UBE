@@ -1,0 +1,403 @@
+Attribute VB_Name = "modHost"
+'The Windows host: the only module that talks to the operating system (command line, console, files, exit).
+'Another system gets its own version of this module with the same public procedures.
+Option Explicit
+
+Public Const PATH_MISSING As Long = 0
+Public Const PATH_FILE As Long = 1
+Public Const PATH_FOLDER As Long = 2
+
+Private Const STD_OUTPUT_HANDLE As Long = -11
+Private Const STD_ERROR_HANDLE As Long = -12
+Private Const INVALID_HANDLE_VALUE As Long = -1
+Private Const INVALID_FILE_ATTRIBUTES As Long = -1
+Private Const FILE_ATTRIBUTE_DIRECTORY As Long = &H10&
+Private Const GENERIC_READ As Long = &H80000000
+Private Const GENERIC_WRITE As Long = &H40000000
+Private Const FILE_SHARE_READ As Long = &H1&
+Private Const FILE_SHARE_WRITE As Long = &H2&
+Private Const OPEN_EXISTING As Long = 3
+Private Const OPEN_ALWAYS As Long = 4
+Private Const FILE_ATTRIBUTE_NORMAL As Long = &H80&
+Private Const ERROR_ALREADY_EXISTS As Long = 183
+Private Const NO_ERROR As Long = 0
+Private Const FORMAT_MESSAGE_FROM_SYSTEM As Long = &H1000&
+Private Const FORMAT_MESSAGE_IGNORE_INSERTS As Long = &H200&
+
+Private Type SECURITY_ATTRIBUTES
+  nLength As Long
+  lpSecurityDescriptor As Long
+  bInheritHandle As Long
+End Type
+
+Private Type STARTUPINFO
+  cb As Long
+  lpReserved As Long
+  lpDesktop As Long
+  lpTitle As Long
+  dwX As Long
+  dwY As Long
+  dwXSize As Long
+  dwYSize As Long
+  dwXCountChars As Long
+  dwYCountChars As Long
+  dwFillAttribute As Long
+  dwFlags As Long
+  wShowWindow As Integer
+  cbReserved2 As Integer
+  lpReserved2 As Long
+  hStdInput As Long
+  hStdOutput As Long
+  hStdError As Long
+End Type
+
+Private Type PROCESS_INFORMATION
+  hProcess As Long
+  hThread As Long
+  dwProcessId As Long
+  dwThreadId As Long
+End Type
+
+Private Declare Function GetCommandLineW Lib "kernel32" () As Long
+Private Declare Function CommandLineToArgvW Lib "shell32" (ByVal lpCmdLine As Long, ByRef pNumArgs As Long) As Long
+Private Declare Function LocalFree Lib "kernel32" (ByVal hMem As Long) As Long
+Private Declare Function lstrlenW Lib "kernel32" (ByVal lpString As Long) As Long
+Private Declare Sub CopyMemory Lib "kernel32" Alias "RtlMoveMemory" (ByVal Destination As Long, ByVal Source As Long, ByVal Length As Long)
+Private Declare Function GetStdHandle Lib "kernel32" (ByVal nStdHandle As Long) As Long
+Private Declare Function GetConsoleMode Lib "kernel32" (ByVal hConsoleHandle As Long, ByRef lpMode As Long) As Long
+Private Declare Function WriteConsoleW Lib "kernel32" (ByVal hConsoleOutput As Long, ByVal lpBuffer As Long, ByVal nNumberOfCharsToWrite As Long, ByRef lpNumberOfCharsWritten As Long, ByVal lpReserved As Long) As Long
+Private Declare Function WriteFile Lib "kernel32" (ByVal hFile As Long, ByVal lpBuffer As Long, ByVal nNumberOfBytesToWrite As Long, ByRef lpNumberOfBytesWritten As Long, ByVal lpOverlapped As Long) As Long
+Private Declare Function GetFileAttributesW Lib "kernel32" (ByVal lpFileName As Long) As Long
+Private Declare Function CreateFileW Lib "kernel32" (ByVal lpFileName As Long, ByVal dwDesiredAccess As Long, ByVal dwShareMode As Long, ByVal lpSecurityAttributes As Long, ByVal dwCreationDisposition As Long, ByVal dwFlagsAndAttributes As Long, ByVal hTemplateFile As Long) As Long
+Private Declare Function GetFileSize Lib "kernel32" (ByVal hFile As Long, ByRef lpFileSizeHigh As Long) As Long
+Private Declare Function CloseHandle Lib "kernel32" (ByVal hObject As Long) As Long
+Private Declare Function DeleteFileW Lib "kernel32" (ByVal lpFileName As Long) As Long
+Private Declare Function FormatMessageW Lib "kernel32" (ByVal dwFlags As Long, ByVal lpSource As Long, ByVal dwMessageId As Long, ByVal dwLanguageId As Long, ByVal lpBuffer As Long, ByVal nSize As Long, ByVal Arguments As Long) As Long
+Private Declare Sub ExitProcess Lib "kernel32" (ByVal uExitCode As Long)
+Private Declare Function ReadFile Lib "kernel32" (ByVal hFile As Long, ByVal lpBuffer As Long, ByVal nNumberOfBytesToRead As Long, ByRef lpNumberOfBytesRead As Long, ByVal lpOverlapped As Long) As Long
+Private Declare Function MultiByteToWideChar Lib "kernel32" (ByVal CodePage As Long, ByVal dwFlags As Long, ByVal lpMultiByteStr As Long, ByVal cbMultiByte As Long, ByVal lpWideCharStr As Long, ByVal cchWideChar As Long) As Long
+Private Declare Function GetTempPathW Lib "kernel32" (ByVal nBufferLength As Long, ByVal lpBuffer As Long) As Long
+Private Declare Function CreateDirectoryW Lib "kernel32" (ByVal lpPathName As Long, ByVal lpSecurityAttributes As Long) As Long
+Private Declare Function RemoveDirectoryW Lib "kernel32" (ByVal lpPathName As Long) As Long
+Private Declare Function GetEnvironmentVariableW Lib "kernel32" (ByVal lpName As Long, ByVal lpBuffer As Long, ByVal nSize As Long) As Long
+Private Declare Function GetCurrentProcessId Lib "kernel32" () As Long
+Private Declare Function GetTickCount Lib "kernel32" () As Long
+Private Declare Function CreatePipe Lib "kernel32" (ByRef phReadPipe As Long, ByRef phWritePipe As Long, ByRef lpPipeAttributes As SECURITY_ATTRIBUTES, ByVal nSize As Long) As Long
+Private Declare Function SetHandleInformation Lib "kernel32" (ByVal hObject As Long, ByVal dwMask As Long, ByVal dwFlags As Long) As Long
+Private Declare Function CreateProcessW Lib "kernel32" (ByVal lpApplicationName As Long, ByVal lpCommandLine As Long, ByVal lpProcessAttributes As Long, ByVal lpThreadAttributes As Long, ByVal bInheritHandles As Long, ByVal dwCreationFlags As Long, ByVal lpEnvironment As Long, ByVal lpCurrentDirectory As Long, ByRef lpStartupInfo As STARTUPINFO, ByRef lpProcessInformation As PROCESS_INFORMATION) As Long
+Private Declare Function WaitForSingleObject Lib "kernel32" (ByVal hHandle As Long, ByVal dwMilliseconds As Long) As Long
+Private Declare Function GetExitCodeProcess Lib "kernel32" (ByVal hProcess As Long, ByRef lpExitCode As Long) As Long
+
+Private Const CREATE_ALWAYS As Long = 2
+Private Const CP_ACP As Long = 0
+Private Const HANDLE_FLAG_INHERIT As Long = 1
+Private Const STARTF_USESTDHANDLES As Long = &H100&
+Private Const CREATE_NO_WINDOW As Long = &H8000000
+Private Const INFINITE As Long = -1
+Private Const ERROR_FILE_TOO_LARGE As Long = 223
+Private Const READ_CHUNK As Long = 65536
+
+
+'Fills Arguments (from 0) with the command-line arguments after the program's name; returns their number.
+Public Function HostGetArguments(Arguments() As String) As Long
+  Dim ArgumentList As Long
+  Dim Count As Long
+  Dim Index As Long
+  Dim Pointer As Long
+  Dim Length As Long
+
+  ArgumentList = CommandLineToArgvW(GetCommandLineW(), Count)
+  If ((ArgumentList = 0) Or (Count < 2)) Then
+    If (ArgumentList <> 0) Then Call LocalFree(ArgumentList)
+    HostGetArguments = 0
+    Exit Function
+  End If
+  ReDim Arguments(0 To (Count - 2)) As String
+  For Index = 1 To (Count - 1)
+    Call CopyMemory(VarPtr(Pointer), (ArgumentList + (Index * 4&)), 4&)
+    Length = lstrlenW(Pointer)
+    Arguments(Index - 1) = String$(Length, 0)
+    If (Length > 0) Then Call CopyMemory(StrPtr(Arguments(Index - 1)), Pointer, (Length * 2&))
+  Next Index
+  Call LocalFree(ArgumentList)
+  HostGetArguments = (Count - 1)
+End Function
+
+'Writes one line to standard output.
+Public Sub HostWriteOutput(ByVal Text As String)
+  WriteLine GetStdHandle(STD_OUTPUT_HANDLE), Text
+End Sub
+
+'Writes one line to standard error, where all messages go.
+Public Sub HostWriteError(ByVal Text As String)
+  WriteLine GetStdHandle(STD_ERROR_HANDLE), Text
+End Sub
+
+'Writes text and a line end to a console (as UTF-16) or to a file or pipe (as UTF-8). Writes nothing without a handle.
+Private Sub WriteLine(ByVal Handle As Long, ByVal Text As String)
+  Dim Mode As Long
+  Dim Written As Long
+  Dim Bytes() As Byte
+  Dim Count As Long
+
+  If ((Handle = 0) Or (Handle = INVALID_HANDLE_VALUE)) Then Exit Sub
+  Text = Text & vbCrLf
+  If (GetConsoleMode(Handle, Mode) <> 0) Then
+    Call WriteConsoleW(Handle, StrPtr(Text), Len(Text), Written, 0&)
+  Else
+    Count = EncodeUtf8(Text, Bytes)
+    If (Count > 0) Then Call WriteFile(Handle, VarPtr(Bytes(0)), Count, Written, 0&)
+  End If
+End Sub
+
+'Tells whether a path is missing, a file or a folder.
+Public Function HostPathKind(ByVal Path As String) As Long
+  Dim Attributes As Long
+
+  Attributes = GetFileAttributesW(StrPtr(Path))
+  If (Attributes = INVALID_FILE_ATTRIBUTES) Then
+    HostPathKind = PATH_MISSING
+  ElseIf ((Attributes And FILE_ATTRIBUTE_DIRECTORY) <> 0) Then
+    HostPathKind = PATH_FOLDER
+  Else
+    HostPathKind = PATH_FILE
+  End If
+End Function
+
+'Opens a file for reading to see that it can be read; sets FileIsEmpty. Returns 0 or the system's error code.
+Public Function HostCheckReadable(ByVal Path As String, ByRef FileIsEmpty As Boolean) As Long
+  Dim Handle As Long
+  Dim SizeLow As Long
+  Dim SizeHigh As Long
+  Dim ErrorCode As Long
+
+  Handle = CreateFileW(StrPtr(Path), GENERIC_READ, (FILE_SHARE_READ Or FILE_SHARE_WRITE), 0&, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0&)
+  If (Handle = INVALID_HANDLE_VALUE) Then
+    HostCheckReadable = Err.LastDllError
+    Exit Function
+  End If
+  SizeLow = GetFileSize(Handle, SizeHigh)
+  If (SizeLow = INVALID_HANDLE_VALUE) Then ErrorCode = Err.LastDllError
+  Call CloseHandle(Handle)
+  If (ErrorCode <> NO_ERROR) Then
+    HostCheckReadable = ErrorCode
+    Exit Function
+  End If
+  FileIsEmpty = ((SizeLow = 0) And (SizeHigh = 0))
+  HostCheckReadable = NO_ERROR
+End Function
+
+'Opens a file for writing to see that it can be written, without changing it; a file that did not exist
+'before is removed again. Returns 0 or the system's error code.
+Public Function HostCheckWritable(ByVal Path As String) As Long
+  Dim Handle As Long
+  Dim Existed As Boolean
+
+  Handle = CreateFileW(StrPtr(Path), GENERIC_WRITE, FILE_SHARE_READ, 0&, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0&)
+  If (Handle = INVALID_HANDLE_VALUE) Then
+    HostCheckWritable = Err.LastDllError
+    Exit Function
+  End If
+  Existed = (Err.LastDllError = ERROR_ALREADY_EXISTS)
+  Call CloseHandle(Handle)
+  If (Not Existed) Then Call DeleteFileW(StrPtr(Path))
+  HostCheckWritable = NO_ERROR
+End Function
+
+'Returns the system's text for an error code, or the code itself when the system has no text for it.
+Public Function HostErrorText(ByVal ErrorCode As Long) As String
+  Dim Buffer As String
+  Dim Length As Long
+
+  Buffer = String$(1024, 0)
+  Length = FormatMessageW((FORMAT_MESSAGE_FROM_SYSTEM Or FORMAT_MESSAGE_IGNORE_INSERTS), 0&, ErrorCode, 0&, StrPtr(Buffer), Len(Buffer), 0&)
+  Buffer = Left$(Buffer, Length)
+  Do While (Len(Buffer) > 0)
+    If ((Right$(Buffer, 1) <> vbCr) And (Right$(Buffer, 1) <> vbLf) And (Right$(Buffer, 1) <> " ")) Then Exit Do
+    Buffer = Left$(Buffer, (Len(Buffer) - 1))
+  Loop
+  If (Len(Buffer) = 0) Then Buffer = "system error " & CStr(ErrorCode) & "."
+  HostErrorText = Buffer
+End Function
+
+'Reads a whole file into Bytes (from 0) and sets Count. Returns 0 or the system's error code.
+Public Function HostReadFile(ByVal Path As String, Bytes() As Byte, ByRef Count As Long) As Long
+  Dim Handle As Long
+  Dim SizeLow As Long
+  Dim SizeHigh As Long
+  Dim Done As Long
+  Dim Chunk As Long
+  Dim ErrorCode As Long
+
+  Count = 0
+  Handle = CreateFileW(StrPtr(Path), GENERIC_READ, (FILE_SHARE_READ Or FILE_SHARE_WRITE), 0&, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0&)
+  If (Handle = INVALID_HANDLE_VALUE) Then
+    HostReadFile = Err.LastDllError
+    Exit Function
+  End If
+  SizeLow = GetFileSize(Handle, SizeHigh)
+  If ((SizeLow = INVALID_HANDLE_VALUE) And (Err.LastDllError <> NO_ERROR)) Then
+    ErrorCode = Err.LastDllError
+  ElseIf ((SizeHigh <> 0) Or (SizeLow < 0) Or (SizeLow > &H40000000)) Then
+    ErrorCode = ERROR_FILE_TOO_LARGE   'over 1 GB: more than the 32-bit seed can hold
+  ElseIf (SizeLow > 0) Then
+    ReDim Bytes(0 To (SizeLow - 1)) As Byte
+    Do While (Count < SizeLow)
+      Chunk = (SizeLow - Count)
+      If (Chunk > READ_CHUNK) Then Chunk = READ_CHUNK
+      If (ReadFile(Handle, VarPtr(Bytes(Count)), Chunk, Done, 0&) = 0) Then
+        ErrorCode = Err.LastDllError
+        Exit Do
+      End If
+      If (Done = 0) Then Exit Do
+      Count = (Count + Done)
+    Loop
+  End If
+  Call CloseHandle(Handle)
+  HostReadFile = ErrorCode
+End Function
+
+'Writes Count bytes to a file, replacing it. Returns 0 or the system's error code.
+Public Function HostWriteFile(ByVal Path As String, Bytes() As Byte, ByVal Count As Long) As Long
+  Dim Handle As Long
+  Dim Done As Long
+  Dim ErrorCode As Long
+
+  Handle = CreateFileW(StrPtr(Path), GENERIC_WRITE, 0&, 0&, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0&)
+  If (Handle = INVALID_HANDLE_VALUE) Then
+    HostWriteFile = Err.LastDllError
+    Exit Function
+  End If
+  If (Count > 0) Then
+    If (WriteFile(Handle, VarPtr(Bytes(0)), Count, Done, 0&) = 0) Then
+      ErrorCode = Err.LastDllError
+    ElseIf (Done <> Count) Then
+      ErrorCode = ERROR_FILE_TOO_LARGE
+    End If
+  End If
+  Call CloseHandle(Handle)
+  HostWriteFile = ErrorCode
+End Function
+
+'Writes text to a file as UTF-8, replacing it. Returns 0 or the system's error code.
+Public Function HostWriteTextFile(ByVal Path As String, ByVal Text As String) As Long
+  Dim Bytes() As Byte
+  Dim Count As Long
+
+  Count = EncodeUtf8(Text, Bytes)
+  HostWriteTextFile = HostWriteFile(Path, Bytes, Count)
+End Function
+
+'Converts bytes in the machine's code page into text.
+Public Function HostCodePageToText(Bytes() As Byte, ByVal Count As Long) As String
+  Dim Length As Long
+  Dim Text As String
+
+  If (Count = 0) Then Exit Function
+  Length = MultiByteToWideChar(CP_ACP, 0&, VarPtr(Bytes(0)), Count, 0&, 0&)
+  If (Length <= 0) Then Exit Function
+  Text = String$(Length, 0)
+  Length = MultiByteToWideChar(CP_ACP, 0&, VarPtr(Bytes(0)), Count, StrPtr(Text), Length)
+  HostCodePageToText = Left$(Text, Length)
+End Function
+
+'Deletes a file; a file that does not exist is no error.
+Public Sub HostDeleteFile(ByVal Path As String)
+  Call DeleteFileW(StrPtr(Path))
+End Sub
+
+'Creates a new, empty folder for temporary files and returns its path with \ at the end ("" when it fails).
+Public Function HostNewTempFolder() As String
+  Dim Buffer As String
+  Dim Length As Long
+  Dim Path As String
+  Dim Attempt As Long
+
+  Buffer = String$(1024, 0)
+  Length = GetTempPathW(Len(Buffer), StrPtr(Buffer))
+  If ((Length <= 0) Or (Length > Len(Buffer))) Then Exit Function
+  Buffer = Left$(Buffer, Length)
+  For Attempt = 1 To 100
+    Path = Buffer & "ube-" & CStr(GetCurrentProcessId()) & "-" & Hex$(GetTickCount()) & "-" & CStr(Attempt)
+    If (CreateDirectoryW(StrPtr(Path), 0&) <> 0) Then
+      HostNewTempFolder = Path & "\"
+      Exit Function
+    End If
+  Next Attempt
+End Function
+
+'Removes an empty folder.
+Public Sub HostRemoveFolder(ByVal Path As String)
+  Call RemoveDirectoryW(StrPtr(Path))
+End Sub
+
+'Returns the value of an environment variable ("" when it is not set).
+Public Function HostEnvironment(ByVal Name As String) As String
+  Dim Buffer As String
+  Dim Length As Long
+
+  Buffer = String$(1024, 0)
+  Length = GetEnvironmentVariableW(StrPtr(Name), StrPtr(Buffer), Len(Buffer))
+  If ((Length > 0) And (Length < Len(Buffer))) Then HostEnvironment = Left$(Buffer, Length)
+End Function
+
+'Runs a program hidden, waits for it and collects what it writes to standard output and error. Sets
+'ExitCode and Output. Returns 0, or the system's error code when the program could not be started.
+Public Function HostRunProgram(ByVal ProgramPath As String, ByVal Arguments As String, ByRef ExitCode As Long, ByRef Output As String) As Long
+  Dim Security As SECURITY_ATTRIBUTES
+  Dim Startup As STARTUPINFO
+  Dim Process As PROCESS_INFORMATION
+  Dim ReadEnd As Long
+  Dim WriteEnd As Long
+  Dim CommandLine As String
+  Dim Bytes() As Byte
+  Dim Count As Long
+  Dim Done As Long
+  Dim ErrorCode As Long
+
+  Output = ""
+  ExitCode = -1
+  Security.nLength = Len(Security)
+  Security.bInheritHandle = 1
+  If (CreatePipe(ReadEnd, WriteEnd, Security, 0&) = 0) Then
+    HostRunProgram = Err.LastDllError
+    Exit Function
+  End If
+  Call SetHandleInformation(ReadEnd, HANDLE_FLAG_INHERIT, 0&)
+
+  Startup.cb = Len(Startup)
+  Startup.dwFlags = STARTF_USESTDHANDLES
+  Startup.hStdInput = 0&
+  Startup.hStdOutput = WriteEnd
+  Startup.hStdError = WriteEnd
+  CommandLine = """" & ProgramPath & """ " & Arguments & vbNullChar
+  If (CreateProcessW(StrPtr(ProgramPath), StrPtr(CommandLine), 0&, 0&, 1&, CREATE_NO_WINDOW, 0&, 0&, Startup, Process) = 0) Then
+    ErrorCode = Err.LastDllError
+    Call CloseHandle(ReadEnd)
+    Call CloseHandle(WriteEnd)
+    HostRunProgram = ErrorCode
+    Exit Function
+  End If
+  Call CloseHandle(WriteEnd)
+  Call CloseHandle(Process.hThread)
+
+  ReDim Bytes(0 To (READ_CHUNK - 1)) As Byte
+  Do
+    If ((Count + READ_CHUNK) > (UBound(Bytes) + 1)) Then ReDim Preserve Bytes(0 To ((UBound(Bytes) + 1) * 2& - 1)) As Byte
+    If (ReadFile(ReadEnd, VarPtr(Bytes(Count)), READ_CHUNK, Done, 0&) = 0) Then Exit Do
+    If (Done = 0) Then Exit Do
+    Count = (Count + Done)
+  Loop
+  Call CloseHandle(ReadEnd)
+
+  Call WaitForSingleObject(Process.hProcess, INFINITE)
+  Call GetExitCodeProcess(Process.hProcess, ExitCode)
+  Call CloseHandle(Process.hProcess)
+  Output = HostCodePageToText(Bytes, Count)
+  HostRunProgram = NO_ERROR
+End Function
+
+'Ends the process with an exit code.
+Public Sub HostExit(ByVal ExitCode As Long)
+  ExitProcess ExitCode
+End Sub

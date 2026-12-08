@@ -1,0 +1,110 @@
+Attribute VB_Name = "modMain"
+'The compiler's start: reads the command line, checks the source and output files, and compiles.
+'Portable: everything that talks to the operating system is in modHost.
+Option Explicit
+
+Public Const UBE_VERSION As String = "0.0.2"   'keep equal to MajorVer/MinorVer/RevisionVer in UBE.vbp
+
+'Exit codes of ube.exe.
+Public Const EXIT_COMPILED As Long = 0         'the program was made
+Public Const EXIT_SOURCE_REJECTED As Long = 1  'the source has an error; the message says where
+Public Const EXIT_CANNOT_RUN As Long = 2       'wrong arguments, or a file cannot be read or written
+Public Const EXIT_INTERNAL_ERROR As Long = 3   'a fault in UBE itself
+
+'Starts the compiler and ends the process with its exit code. A fault in UBE itself becomes a message.
+Sub Main()
+  Dim Arguments() As String
+  Dim ArgumentCount As Long
+  Dim ExitCode As Long
+  Dim FaultNumber As Long
+  Dim FaultText As String
+
+  On Error GoTo InternalError
+  ArgumentCount = HostGetArguments(Arguments)
+  ExitCode = Compile(Arguments, ArgumentCount)
+  HostExit ExitCode
+  Exit Sub
+
+InternalError:
+  FaultNumber = Err.Number
+  FaultText = Err.Description
+  Resume ReportFault
+ReportFault:
+  On Error Resume Next
+  HostWriteError "Internal error " & CStr(FaultNumber) & " in UBE: " & FaultText
+  HostExit EXIT_INTERNAL_ERROR
+End Sub
+
+'Checks the arguments and files, then compiles the source into the output program. Returns an exit code.
+Private Function Compile(Arguments() As String, ByVal ArgumentCount As Long) As Long
+  Dim SourcePath As String
+  Dim OutputPath As String
+  Dim Problem As String
+
+  If (ArgumentCount <> 2) Then
+    HostWriteError "UBE " & UBE_VERSION & ": a compiler for the language of Visual Basic 6."
+    HostWriteError "Usage: ube <source file> <output program>"
+    Compile = EXIT_CANNOT_RUN
+    Exit Function
+  End If
+  SourcePath = Arguments(0)
+  OutputPath = Arguments(1)
+
+  Problem = CheckSourceFile(SourcePath)
+  If (Len(Problem) = 0) Then Problem = CheckOutputFile(OutputPath)
+  If (Len(Problem) > 0) Then
+    HostWriteError "Error: " & Problem
+    Compile = EXIT_CANNOT_RUN
+    Exit Function
+  End If
+
+  Compile = CompileProgram(SourcePath, OutputPath)
+End Function
+
+'Returns why the source file cannot be compiled, or "" when it can be read and is not empty.
+Private Function CheckSourceFile(ByVal Path As String) As String
+  Dim ErrorCode As Long
+  Dim FileIsEmpty As Boolean
+
+  If (Len(Path) = 0) Then
+    CheckSourceFile = "The name of the source file is empty."
+    Exit Function
+  End If
+  Select Case HostPathKind(Path)
+    Case PATH_MISSING
+      CheckSourceFile = "The source file " & Quoted(Path) & " does not exist."
+      Exit Function
+    Case PATH_FOLDER
+      CheckSourceFile = "The source " & Quoted(Path) & " is a folder, not a file."
+      Exit Function
+  End Select
+  ErrorCode = HostCheckReadable(Path, FileIsEmpty)
+  If (ErrorCode <> 0) Then
+    CheckSourceFile = "The source file " & Quoted(Path) & " cannot be read: " & HostErrorText(ErrorCode)
+  ElseIf FileIsEmpty Then
+    CheckSourceFile = "The source file " & Quoted(Path) & " is empty."
+  End If
+End Function
+
+'Returns why the output program cannot be written, or "" when it can.
+Private Function CheckOutputFile(ByVal Path As String) As String
+  Dim ErrorCode As Long
+
+  If (Len(Path) = 0) Then
+    CheckOutputFile = "The name of the output program is empty."
+    Exit Function
+  End If
+  If (HostPathKind(Path) = PATH_FOLDER) Then
+    CheckOutputFile = "The output " & Quoted(Path) & " is a folder, not a file."
+    Exit Function
+  End If
+  ErrorCode = HostCheckWritable(Path)
+  If (ErrorCode <> 0) Then
+    CheckOutputFile = "The output program " & Quoted(Path) & " cannot be written: " & HostErrorText(ErrorCode)
+  End If
+End Function
+
+'Returns the text in double quotes, for names in messages.
+Private Function Quoted(ByVal Text As String) As String
+  Quoted = """" & Text & """"
+End Function

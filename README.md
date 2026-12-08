@@ -40,9 +40,17 @@ The road ahead:
 
 **Where UBE is today:** at the very beginning.
 
-- **Ready:** the goal, the owner's language decisions and the plan for the first steps.
-- **Next:** the smallest program that does something you can check: `Function Main() As Long` that sets
-  `Main = 42` compiles into a real 64-bit .exe whose exit code is 42.
+- **Works:** the smallest program that does something you can check. This compiles into a real 64-bit
+  .exe of 2 KB, with no runtime and no C library, whose exit code is 42:
+
+  ```vb
+  Function Main() As Long
+    Main = 42
+  End Function
+  ```
+
+- **Tested:** 72 test cases, and a test that feeds the compiler hundreds of damaged files: it never crashes.
+- **Next:** whole-number variables and arithmetic.
 
 ## Frequently Asked Questions
 
@@ -71,8 +79,23 @@ automated tests and Ube's requirements; project ownership and design authority r
 
 ## Building
 
-There is nothing to build yet. When there is, it will need only VB6 and LLVM: open the VB6 project and
-make it. That gives the seed, which then compiles UBE's own source.
+Building UBE needs only VB6: open `UBE.vbp` and make it. That gives `ube.exe`, the *seed*, which will one
+day compile UBE's own source. Making programs with it needs [LLVM](https://llvm.org) (clang and lld) in
+`C:\Program Files\LLVM`:
+
+```
+ube Program.bas Program.exe
+```
+
+## Changes
+
+- **0.0.2** (2026-12-08): the first programs. `Sub Main()` and `Function Main() As Long` with
+  `Main = <whole number>` compile into native 64-bit programs through LLVM; the value of `Main` is the exit
+  code. Source files may be UTF-8 (with or without the mark) or in the machine's code page, with any line
+  ends. Everything else is refused with a message that names the line and column.
+- **0.0.1** (2026-12-08): `ube.exe` exists. Run as `ube <source file> <output program>`, it checks its
+  arguments and both files, and refuses every source with a clear message: it cannot compile anything
+  yet.
 
 ## License and credits
 
