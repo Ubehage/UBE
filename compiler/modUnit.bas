@@ -66,6 +66,10 @@ Public Const NODE_FOREIGN As Long = 39    'the procedures and module variables o
                                           'copied under the root of this unit so its checks and IR can use them:
                                           'Flags = that module's unit number, Extra = its name (a token made for
                                           'it); each copy's Origin is its node number in that module
+Public Const NODE_CONST As Long = 40      'one constant of a Const: Token = its name (As and its type's name
+                                          'follow it when written), Flags = its type, Link = VARIABLE_PUBLIC
+                                          'when other modules see it; its value's expression starts at the next
+                                          'node and Extra is its top node (0 in a copy); Value = its value
 
 'Link of a Dim that is a parameter of its procedure (other Dims have 0). A procedure's parameters are its
 'Dim children with one of these Links, in order; the procedure's Flags is how many there are.
@@ -124,8 +128,10 @@ Public Type NodeInfo
   LastChild As Long
   NextSibling As Long
   Parent As Long       'the node it was added under (0 for expression nodes)
-  Origin As Long       'in a copy under a NODE_FOREIGN: the node number in the module it comes from
+  Origin As Long       'in a copy under a NODE_FOREIGN: the node number in the module it comes from; in a
+                       'module's own NODE_CONST that waited: the constant it waited for
   Qualifier As Long    'the token of a module's name written in front of the node's name (Module2.S), or 0
+  Value As String      'a NODE_CONST's value (modWhole), once worked out; "" before
 End Type
 
 'A source file and everything the compiler has found in it.

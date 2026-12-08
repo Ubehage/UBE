@@ -117,6 +117,14 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
       If (Other <> Index) Then CopyDeclarations Units(Index), Units(Other)
     Next Other
   Next Index
+
+  'The values of the modules' constants (they may use each other's).
+  Index = EvaluateAllConstants(Units, ModuleCount)
+  If (Index <> 0) Then
+    CompileProgram = Rejected(Units(Index))
+    Exit Function
+  End If
+
   For Index = 1 To ModuleCount
     If Not CheckModule(Units(Index)) Then
       CompileProgram = Rejected(Units(Index))

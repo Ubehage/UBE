@@ -494,7 +494,9 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
       Case NODE_NUMBER
         State.Values(Node) = NumberValue(Unit, Node)
       Case NODE_NAME
-        If (Unit.Nodes(Unit.Nodes(Node).Link).Kind = NODE_DIM) Then
+        If (Unit.Nodes(Unit.Nodes(Node).Link).Kind = NODE_CONST) Then
+          State.Values(Node) = WholeToDecimal(Unit.Nodes(Unit.Nodes(Node).Link).Value)
+        ElseIf (Unit.Nodes(Unit.Nodes(Node).Link).Kind = NODE_DIM) Then
           If Not IsPassedByReference(Unit, Node, Top) Then EmitLoad Unit, State, Node
         Else
           State.Values(Node) = EmitCall(Unit, State, Node, Unit.Nodes(Node).Link, Prefix)

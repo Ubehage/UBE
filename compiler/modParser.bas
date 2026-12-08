@@ -77,6 +77,21 @@ Private Sub ParseTopLevel(Unit As SourceUnit, ByRef AfterProcedure As Boolean)
       Unit.Cursor = (Unit.Cursor + 1)
       ParseProcedure Unit, Token
     End If
+  ElseIf (TokenIs(Unit, Token, "const") Or (IsScopeWord(Unit, Token) And TokenIs(Unit, (Token + 1), "const"))) Then
+    'Constants of the module: before the first procedure, like its variables.
+    If AfterProcedure Then
+      SetErrorAt Unit, Token, "Constants outside procedures must come before the first Sub or Function; only comments may come after them."
+      Exit Sub
+    End If
+    If (TokenIs(Unit, Token, "public") Or TokenIs(Unit, Token, "global")) Then
+      Unit.Cursor = (Unit.Cursor + 1)
+      ParseConst Unit, Unit.Root, VARIABLE_PUBLIC
+    Else
+      If TokenIs(Unit, Token, "private") Then Unit.Cursor = (Unit.Cursor + 1)
+      ParseConst Unit, Unit.Root, 0
+    End If
+    If HasError(Unit) Then Exit Sub
+    Call ExpectLineEnd(Unit)
   ElseIf (TokenIs(Unit, Token, "dim") Or TokenIs(Unit, Token, "private") Or TokenIs(Unit, Token, "public") Or TokenIs(Unit, Token, "global")) Then
     'Variables of the module: before the first procedure, as in VB6 ("Only comments may appear after End Sub").
     If AfterProcedure Then
@@ -232,6 +247,9 @@ Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
       Else
         SetErrorAt Unit, Token, "This End does not match " & Title & "; End " & Kind & " was expected."
       End If
+      Exit Sub
+    ElseIf (IsScopeWord(Unit, Token) And (TokenIs(Unit, (Token + 1), "const") Or TokenIs(Unit, (Token + 1), "dim"))) Then
+      SetErrorAt Unit, Token, TokenText(Unit, Token) & " cannot be used inside a procedure: what a procedure declares is its own (VB6: Invalid attribute in Sub or Function)."
       Exit Sub
     ElseIf (TokenIs(Unit, Token, "sub") Or TokenIs(Unit, Token, "function") Or TokenIs(Unit, Token, "public") Or TokenIs(Unit, Token, "private")) Then
       SetErrorAt Unit, Token, "A procedure cannot be inside another one; End " & Kind & " is missing above this line."
@@ -975,6 +993,10 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
     ParseDim Unit, Container
     Exit Sub
   End If
+  If TokenIs(Unit, Unit.Cursor, "const") Then
+    ParseConst Unit, Container, 0
+    Exit Sub
+  End If
   If TokenIs(Unit, Unit.Cursor, "then") Then
     SetErrorAt Unit, Unit.Cursor, "This Then has no If before it."
     Exit Sub
@@ -1198,6 +1220,53 @@ Private Sub ParseDim(Unit As SourceUnit, ByVal Procedure As Long)
     Call TakeToken(Unit)
   Loop
 End Sub
+
+'Parses Const <name> [As <type>] = <expression> [, ...]; the cursor is on Const. Each constant becomes a
+'NODE_CONST of Container with Link = Visibility, its value's nodes right after it. The values and types are
+'checked later (modCheck).
+Private Sub ParseConst(Unit As SourceUnit, ByVal Container As Long, ByVal Visibility As Long)
+  Dim Node As Long
+
+  Call TakeToken(Unit)
+  Do
+    If (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_NAME) Then
+      SetErrorAt Unit, Unit.Cursor, "The name of a constant was expected here."
+      Exit Sub
+    End If
+    If TokenIsKeyword(Unit, Unit.Cursor) Then
+      SetErrorAt Unit, Unit.Cursor, """" & TokenText(Unit, Unit.Cursor) & """ is a keyword; it cannot be the name of a constant."
+      Exit Sub
+    End If
+    Node = AddNode(Unit, NODE_CONST, TakeToken(Unit), Container)
+    Unit.Nodes(Node).Link = Visibility
+    If SymbolIs(Unit, Unit.Cursor, "&") Then
+      SetErrorAt Unit, Unit.Cursor, "Type characters on names (such as A&) are not supported yet; write As and a type instead."
+      Exit Sub
+    End If
+    If TokenIs(Unit, Unit.Cursor, "as") Then
+      Call TakeToken(Unit)
+      If (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_NAME) Then
+        SetErrorAt Unit, Unit.Cursor, "The name of a type was expected here."
+        Exit Sub
+      End If
+      Call TakeToken(Unit)
+    End If
+    If Not SymbolIs(Unit, Unit.Cursor, "=") Then
+      SetErrorAt Unit, Unit.Cursor, "= and the constant's value were expected here."
+      Exit Sub
+    End If
+    Call TakeToken(Unit)
+    Unit.Nodes(Node).Extra = ParseValue(Unit)
+    If HasError(Unit) Then Exit Sub
+    If Not SymbolIs(Unit, Unit.Cursor, ",") Then Exit Do
+    Call TakeToken(Unit)
+  Loop
+End Sub
+
+'Tells whether a token is Public, Private or Global.
+Private Function IsScopeWord(Unit As SourceUnit, ByVal Token As Long) As Boolean
+  IsScopeWord = (TokenIs(Unit, Token, "public") Or TokenIs(Unit, Token, "private") Or TokenIs(Unit, Token, "global"))
+End Function
 
 'Parses an expression. Returns its top node; the nodes are made bottom-up (modUnit). Depth counts the
 'parentheses (and the Nots after an operator) around it. VB6's order, measured with real VB6: arithmetic,
@@ -1485,6 +1554,8 @@ Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
       End If
     Case TOKEN_END_OF_LINE, TOKEN_END_OF_FILE
       SetErrorAt Unit, Token, "A value is missing here."
+    Case TOKEN_STRING
+      SetErrorAt Unit, Token, "Strings are not supported yet."
     Case Else
       SetErrorAt Unit, Token, "A value was expected here."
   End Select

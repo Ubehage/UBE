@@ -1,0 +1,4 @@
+# A string as a value is not supported yet.
+compiler-exit = 1
+message = {source}(2,10): error:
+message = Strings are not supported yet

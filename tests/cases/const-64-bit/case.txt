@@ -1,0 +1,3 @@
+# Constants are worked out in 64 bits and more (UBE): no overflow halfway.
+compiler-exit = 0
+program-exit = 100

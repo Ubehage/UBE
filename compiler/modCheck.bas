@@ -58,7 +58,7 @@ Public Function CheckDeclarations(Unit As SourceUnit) As Boolean
   Loop
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
-    If (Unit.Nodes(Node).Kind = NODE_DIM) Then
+    If ((Unit.Nodes(Node).Kind = NODE_DIM) Or (Unit.Nodes(Node).Kind = NODE_CONST)) Then
       If Not CheckDim(Unit, Module, 0, Node) Then Exit Function
       Found = LookUp(Procedures, TokenFolded(Unit, Unit.Nodes(Node).Token))
       If (Found <> 0) Then
@@ -106,10 +106,10 @@ Public Sub CopyDeclarations(Target As SourceUnit, Source As SourceUnit)
     IsPublic = False
     If IsProcedure(Source, Node) Then
       IsPublic = Not TokenIs(Source, Source.Nodes(Node).Token, "private")
-    ElseIf (Source.Nodes(Node).Kind = NODE_DIM) Then
+    ElseIf IsDataDeclaration(Source, Node) Then
       IsPublic = (Source.Nodes(Node).Link = VARIABLE_PUBLIC)
     End If
-    If (IsProcedure(Source, Node) Or (Source.Nodes(Node).Kind = NODE_DIM)) Then
+    If (IsProcedure(Source, Node) Or IsDataDeclaration(Source, Node)) Then
       If IsPublic Then
         Call CopyDeclaration(Target, Source, Node, PublicGroup)
       Else
@@ -140,13 +140,17 @@ Private Function CopyDeclaration(Target As SourceUnit, Source As SourceUnit, ByV
   Dim Child As Long
   Dim ChildCopy As Long
 
-  If (Source.Nodes(Node).Kind = NODE_DIM) Then NameToken = Source.Nodes(Node).Token Else NameToken = Source.Nodes(Node).Extra
+  NameToken = DeclarationName(Source, Node)
   Copy = AddNode(Target, Source.Nodes(Node).Kind, CopyToken(Target, Source, NameToken), Parent)
   Target.Nodes(Copy).Flags = Source.Nodes(Node).Flags
   Target.Nodes(Copy).Origin = Node
   If (Source.Nodes(Node).Kind = NODE_DIM) Then
     Target.Nodes(Copy).Link = Source.Nodes(Node).Link
     Target.Nodes(Copy).Extra = CopyToken(Target, Source, Source.Nodes(Node).Extra)
+  ElseIf (Source.Nodes(Node).Kind = NODE_CONST) Then
+    'Its value is copied once it is worked out (CopyConstantValues).
+    Target.Nodes(Copy).Link = Source.Nodes(Node).Link
+    Target.Nodes(Copy).Value = Source.Nodes(Node).Value
   Else
     Target.Nodes(Copy).Extra = Target.Nodes(Copy).Token
     Child = Source.Nodes(Node).FirstChild
@@ -161,6 +165,43 @@ Private Function CopyDeclaration(Target As SourceUnit, Source As SourceUnit, ByV
   CopyDeclaration = Copy
 End Function
 
+'Tells whether a node declares data: a variable (Dim) or a constant.
+Private Function IsDataDeclaration(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  IsDataDeclaration = ((Unit.Nodes(Node).Kind = NODE_DIM) Or (Unit.Nodes(Node).Kind = NODE_CONST))
+End Function
+
+'Returns the name token of a declaration: a variable's or constant's Token, a procedure's Extra.
+Private Function DeclarationName(Unit As SourceUnit, ByVal Node As Long) As Long
+  If IsDataDeclaration(Unit, Node) Then DeclarationName = Unit.Nodes(Node).Token Else DeclarationName = Unit.Nodes(Node).Extra
+End Function
+
+'Copies the values of the constants of the module Source, once worked out, to their copies in Target
+'(CopyDeclarations). Returns how many it copied.
+Private Function CopyConstantValues(Target As SourceUnit, Source As SourceUnit) As Long
+  Dim Group As Long
+  Dim Copy As Long
+
+  Group = Target.Nodes(Target.Root).FirstChild
+  Do While (Group <> 0)
+    If (Target.Nodes(Group).Kind = NODE_FOREIGN) Then
+      If (Target.Nodes(Group).Flags = Source.Index) Then
+        Copy = Target.Nodes(Group).FirstChild
+        Do While (Copy <> 0)
+          If (Target.Nodes(Copy).Kind = NODE_CONST) Then
+            If ((Len(Target.Nodes(Copy).Value) = 0) And (Len(Source.Nodes(Target.Nodes(Copy).Origin).Value) > 0)) Then
+              Target.Nodes(Copy).Value = Source.Nodes(Target.Nodes(Copy).Origin).Value
+              Target.Nodes(Copy).Flags = Source.Nodes(Target.Nodes(Copy).Origin).Flags
+              CopyConstantValues = (CopyConstantValues + 1)
+            End If
+          End If
+          Copy = Target.Nodes(Copy).NextSibling
+        Loop
+      End If
+    End If
+    Group = Target.Nodes(Group).NextSibling
+  Loop
+End Function
+
 'Returns a new name token in Target with the text and place of a token of Source.
 Private Function CopyToken(Target As SourceUnit, Source As SourceUnit, ByVal Token As Long) As Long
   CopyToken = AddNameToken(Target, TokenText(Source, Token), Source.Tokens(Token).Line, Source.Tokens(Token).Column)
@@ -172,10 +213,113 @@ End Function
 Public Function CheckModule(Unit As SourceUnit) As Boolean
   Dim Scope As NameScope
   Dim Node As Long
+
+  BuildScope Unit, Scope
+  Node = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Node <> 0)
+    If IsProcedure(Unit, Node) Then
+      If Not CheckProcedure(Unit, Scope, Node) Then Exit Function
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+  CheckModule = True
+End Function
+
+'Works out the values of the module constants of all units (Units(1 To Count)), after CopyDeclarations. A
+'constant may use other modules' constants, so this goes in rounds: each unit works out what it can, in the
+'order of its source (a constant that uses one without a value yet waits), then the values go to the other
+'units' copies; again until all are known. When a round copies nothing new, the rest depend on themselves.
+'Each step of a round writes only its own unit. Returns 0, or the unit where an error was recorded.
+Public Function EvaluateAllConstants(Units() As SourceUnit, ByVal Count As Long) As Long
+  Dim Scopes() As NameScope
+  Dim Index As Long
+  Dim Other As Long
+  Dim Waiting As Long
+  Dim Copied As Long
+
+  ReDim Scopes(1 To Count) As NameScope
+  For Index = 1 To Count
+    BuildScope Units(Index), Scopes(Index)
+  Next Index
+  Do
+    Waiting = 0
+    For Index = 1 To Count
+      If Not EvaluateConstants(Units(Index), Scopes(Index), Waiting) Then
+        EvaluateAllConstants = Index
+        Exit Function
+      End If
+    Next Index
+    Copied = 0
+    For Index = 1 To Count
+      For Other = 1 To Count
+        If (Other <> Index) Then Copied = (Copied + CopyConstantValues(Units(Index), Units(Other)))
+      Next Other
+    Next Index
+    If (Waiting = 0) Then Exit Function
+    If (Copied = 0) Then
+      For Index = 1 To Count
+        ReportCircularConstant Units(Index)
+        If HasError(Units(Index)) Then
+          EvaluateAllConstants = Index
+          Exit Function
+        End If
+      Next Index
+    End If
+  Loop
+End Function
+
+'Works out the values of a unit's module constants as far as it can, in the order of the source. A constant
+'that waited before is tried again only once what it waited for has a value. Adds to Waiting how many still
+'wait. Returns False after recording an error.
+Private Function EvaluateConstants(Unit As SourceUnit, Scope As NameScope, ByRef Waiting As Long) As Boolean
+  Dim Node As Long
+  Dim Awaited As Long
+
+  Node = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Node <> 0)
+    If (Unit.Nodes(Node).Kind = NODE_CONST) Then
+      If (Len(Unit.Nodes(Node).Value) = 0) Then
+        Awaited = Unit.Nodes(Node).Origin
+        If (Awaited <> 0) Then
+          If (Len(Unit.Nodes(Awaited).Value) > 0) Then Awaited = 0
+        End If
+        If (Awaited = 0) Then
+          If Not EvaluateConstant(Unit, Scope, Node) Then Exit Function
+        End If
+        If (Len(Unit.Nodes(Node).Value) = 0) Then Waiting = (Waiting + 1)
+      End If
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+  EvaluateConstants = True
+End Function
+
+'Records why a unit's first constant without a value has none: it depends on itself through constants of
+'other modules (EvaluateAllConstants found nothing more to work out).
+Private Sub ReportCircularConstant(Unit As SourceUnit)
+  Dim Node As Long
+
+  Node = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Node <> 0)
+    If (Unit.Nodes(Node).Kind = NODE_CONST) Then
+      If (Len(Unit.Nodes(Node).Value) = 0) Then
+        SetErrorAt Unit, Unit.Nodes(Node).Token, "The value of " & TokenText(Unit, Unit.Nodes(Node).Token) & _
+          " depends on itself through constants of other modules (VB6: Constant expression required)."
+        Exit Sub
+      End If
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+End Sub
+
+'Fills the tables of the names a unit's statements can see (NameScope); Locals starts empty.
+Private Sub BuildScope(Unit As SourceUnit, Scope As NameScope)
+  Dim Node As Long
   Dim Copy As Long
   Dim Folded As String
   Dim ModuleFolded As String
 
+  NewNameTable Scope.Locals
   NewNameTable Scope.Procedures
   NewNameTable Scope.Module
   NewNameTable Scope.Foreign
@@ -190,14 +334,14 @@ Public Function CheckModule(Unit As SourceUnit) As Boolean
     Select Case Unit.Nodes(Node).Kind
       Case NODE_SUB, NODE_FUNCTION
         AddName Scope.Procedures, TokenFolded(Unit, Unit.Nodes(Node).Extra), Node
-      Case NODE_DIM
+      Case NODE_DIM, NODE_CONST
         AddName Scope.Module, TokenFolded(Unit, Unit.Nodes(Node).Token), Node
       Case NODE_FOREIGN
         ModuleFolded = TokenFolded(Unit, Unit.Nodes(Node).Extra)
         If (Unit.Nodes(Node).Link <> FOREIGN_PRIVATE) Then AddName Scope.Modules, ModuleFolded, Node
         Copy = Unit.Nodes(Node).FirstChild
         Do While (Copy <> 0)
-          If (Unit.Nodes(Copy).Kind = NODE_DIM) Then Folded = TokenFolded(Unit, Unit.Nodes(Copy).Token) Else Folded = TokenFolded(Unit, Unit.Nodes(Copy).Extra)
+          Folded = TokenFolded(Unit, DeclarationName(Unit, Copy))
           If (Unit.Nodes(Node).Link = FOREIGN_PRIVATE) Then
             If (LookUp(Scope.Hidden, Folded) = 0) Then AddName Scope.Hidden, Folded, Copy
             AddName Scope.HiddenMembers, ModuleFolded & "." & Folded, Copy
@@ -214,16 +358,7 @@ Public Function CheckModule(Unit As SourceUnit) As Boolean
     End Select
     Node = Unit.Nodes(Node).NextSibling
   Loop
-
-  Node = Unit.Nodes(Unit.Root).FirstChild
-  Do While (Node <> 0)
-    If IsProcedure(Unit, Node) Then
-      If Not CheckProcedure(Unit, Scope, Node) Then Exit Function
-    End If
-    Node = Unit.Nodes(Node).NextSibling
-  Loop
-  CheckModule = True
-End Function
+End Sub
 
 'Returns the copy of another module's Public name (a procedure or a variable) that a token names, or 0. A
 'name that the module itself declares is never looked up here (its own names win). A name that two other
@@ -286,6 +421,9 @@ Private Sub ReportPrivateCopy(Unit As SourceUnit, ByVal Token As Long, ByVal Cop
   If (Unit.Nodes(Copy).Kind = NODE_DIM) Then
     SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Private variable of " & ModuleOf(Unit, Copy) & _
       " (declared with Dim or Private): only that module can use it. Declare it Public there to use it here."
+  ElseIf (Unit.Nodes(Copy).Kind = NODE_CONST) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Private constant of " & ModuleOf(Unit, Copy) & _
+      " (declared with Const or Private Const): only that module can use it. Declare it Public Const there to use it here."
   Else
     SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Private " & ProcedureKind(Unit, Copy) & " of " & ModuleOf(Unit, Copy) & _
       ": only that module can call it. Make it Public there to call it from here."
@@ -355,6 +493,9 @@ Private Function FindQualifiedVariable(Unit As SourceUnit, Scope As NameScope, B
       " is a Function, not a variable; with its module in front it can only be called. Inside the Function, write " & _
       TokenText(Unit, Token) & " alone to set its value."
     Exit Function
+  ElseIf (Unit.Nodes(Found).Kind = NODE_CONST) Then
+    ReportConstantChanged Unit, Token
+    Exit Function
   End If
   FindQualifiedVariable = Found
 End Function
@@ -368,7 +509,7 @@ Private Function CheckSignature(Unit As SourceUnit, ByVal Procedure As Long) As 
   Do While (Node <> 0)
     If (Unit.Nodes(Node).Kind = NODE_DIM) Then
       If (IsParameter(Unit, Node) Or (Node = Unit.Nodes(Procedure).Link)) Then
-        If Not ResolveType(Unit, Node) Then Exit Function
+        If Not ResolveType(Unit, Node, Unit.Nodes(Node).Extra) Then Exit Function
       End If
     End If
     Node = Unit.Nodes(Node).NextSibling
@@ -376,16 +517,16 @@ Private Function CheckSignature(Unit As SourceUnit, ByVal Procedure As Long) As 
   CheckSignature = True
 End Function
 
-'Sets a Dim's Flags to the type its type token names. Returns False after recording an error.
-Private Function ResolveType(Unit As SourceUnit, ByVal Node As Long) As Boolean
+'Sets a Dim's or constant's Flags to the type that TypeToken names. Returns False after recording an error.
+Private Function ResolveType(Unit As SourceUnit, ByVal Node As Long, ByVal TypeToken As Long) As Boolean
   Dim TypeCode As Long
 
-  TypeCode = TypeFromName(TokenFolded(Unit, Unit.Nodes(Node).Extra))
+  TypeCode = TypeFromName(TokenFolded(Unit, TypeToken))
   If (TypeCode = TYPE_NONE) Then
-    If IsTypeNotSupportedYet(TokenFolded(Unit, Unit.Nodes(Node).Extra)) Then
-      SetErrorAt Unit, Unit.Nodes(Node).Extra, "The type " & TokenText(Unit, Unit.Nodes(Node).Extra) & " is not supported yet."
+    If IsTypeNotSupportedYet(TokenFolded(Unit, TypeToken)) Then
+      SetErrorAt Unit, TypeToken, "The type " & TokenText(Unit, TypeToken) & " is not supported yet."
     Else
-      SetErrorAt Unit, Unit.Nodes(Node).Extra, "There is no type called """ & TokenText(Unit, Unit.Nodes(Node).Extra) & """."
+      SetErrorAt Unit, TypeToken, "There is no type called """ & TokenText(Unit, TypeToken) & """."
     End If
     Exit Function
   End If
@@ -409,7 +550,7 @@ Private Function FindVariable(Unit As SourceUnit, Scope As NameScope, ByVal Toke
     If (LookUp(Scope.Procedures, TokenFolded(Unit, Token)) = 0) Then
       Found = FindForeign(Unit, Scope, Token)
       If (Found <> 0) Then
-        If (Unit.Nodes(Found).Kind <> NODE_DIM) Then Found = 0
+        If Not IsDataDeclaration(Unit, Found) Then Found = 0
       End If
     End If
   End If
@@ -434,6 +575,15 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
     Select Case Unit.Nodes(Statement).Kind
       Case NODE_DIM
         If Not CheckDim(Unit, Scope.Locals, Procedure, Statement) Then Exit Function
+      Case NODE_CONST
+        'Its value first: the constant is declared from the end of its line on (VB6, measured 2026-12-09).
+        If Not EvaluateConstant(Unit, Scope, Statement) Then Exit Function
+        If (Len(Unit.Nodes(Statement).Value) = 0) Then
+          'Only a module's constants can wait for another module's; theirs are all known by now.
+          SetErrorAt Unit, Unit.Nodes(Statement).Token, "The value of " & TokenText(Unit, Unit.Nodes(Statement).Token) & " cannot be worked out."
+          Exit Function
+        End If
+        If Not CheckDim(Unit, Scope.Locals, Procedure, Statement) Then Exit Function
       Case NODE_ASSIGNMENT
         If (Unit.Nodes(Statement).Qualifier <> 0) Then
           Target = FindQualifiedVariable(Unit, Scope, Unit.Nodes(Statement).Qualifier, Unit.Nodes(Statement).Token)
@@ -442,6 +592,10 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
           Target = FindVariable(Unit, Scope, Unit.Nodes(Statement).Token)
           If (Target = 0) Then
             ReportNotVariable Unit, Scope, Unit.Nodes(Statement).Token
+            Exit Function
+          End If
+          If (Unit.Nodes(Target).Kind = NODE_CONST) Then
+            ReportConstantChanged Unit, Unit.Nodes(Statement).Token
             Exit Function
           End If
         End If
@@ -463,6 +617,11 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
   Loop
   CheckProcedure = True
 End Function
+
+'Records that a constant cannot be given a value.
+Private Sub ReportConstantChanged(Unit As SourceUnit, ByVal Token As Long)
+  SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a constant; its value cannot be changed (VB6: Assignment to constant not permitted)."
+End Sub
 
 'Records why a name that is not a variable the procedure can see cannot be given a value.
 Private Sub ReportNotVariable(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long)
@@ -499,7 +658,14 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
   End If
   If (Found <> 0) Then
     'A qualified name may already have found its procedure; a variable it found is never a Function's value.
-    If (Unit.Nodes(Found).Kind = NODE_DIM) Then
+    If (Unit.Nodes(Found).Kind = NODE_CONST) Then
+      If (Unit.Nodes(CallNode).Flags = 1) Then
+        SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a constant; it cannot be called."
+      Else
+        SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a constant, not a Function."
+      End If
+      Exit Function
+    ElseIf (Unit.Nodes(Found).Kind = NODE_DIM) Then
       If Not IsFunctionValue(Unit, Found) Then
         If (Unit.Nodes(CallNode).Flags = 1) Then
           SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a variable; it cannot be called."
@@ -631,6 +797,10 @@ Private Function CheckCounter(Unit As SourceUnit, Scope As NameScope, ByVal Loop
     Unit.Nodes(LoopNode).Link = FindName(Unit, Scope, Counter)
   End If
   If (Unit.Nodes(LoopNode).Link = 0) Then Exit Function
+  If (Unit.Nodes(Unit.Nodes(LoopNode).Link).Kind = NODE_CONST) Then
+    SetErrorAt Unit, Counter, TokenText(Unit, Counter) & " is a constant; it cannot be the counter of a For (VB6: Variable required)."
+    Exit Function
+  End If
   If (Unit.Nodes(LoopNode).Link = Unit.Nodes(Scope.Procedure).Link) Then
     SetErrorAt Unit, Counter, TokenText(Unit, Counter) & " is the value of this Function; it cannot be the counter of a For. Count in a variable instead."
     Exit Function
@@ -642,8 +812,8 @@ Private Function CheckCounter(Unit As SourceUnit, Scope As NameScope, ByVal Loop
   CheckCounter = True
 End Function
 
-'Checks one variable of a Dim, or the value of a Function: its name is new in Names and its type is known;
-'then adds it to Names. Procedure is the procedure it is in (0 for a variable of the module).
+'Checks one variable of a Dim, the value of a Function, or a constant: its name is new in Names and its type
+'is known; then adds it to Names. Procedure is the procedure it is in (0 for one of the module).
 Private Function CheckDim(Unit As SourceUnit, Names As NameTable, ByVal Procedure As Long, ByVal Node As Long) As Boolean
   Dim Folded As String
   Dim TypeCode As Long
@@ -662,7 +832,14 @@ Private Function CheckDim(Unit As SourceUnit, Names As NameTable, ByVal Procedur
       CStr(Unit.Tokens(Unit.Nodes(Found).Token).Line) & "."
     Exit Function
   End If
-  If Not ResolveType(Unit, Node) Then Exit Function
+  If (Unit.Nodes(Node).Kind = NODE_CONST) Then
+    'A constant's type is optional: As and its name follow the constant's name.
+    If TokenIs(Unit, (Unit.Nodes(Node).Token + 1), "as") Then
+      If Not ResolveType(Unit, Node, (Unit.Nodes(Node).Token + 2)) Then Exit Function
+    End If
+  ElseIf Not ResolveType(Unit, Node, Unit.Nodes(Node).Extra) Then
+    Exit Function
+  End If
   AddName Names, Folded, Node
   CheckDim = True
 End Function
@@ -672,10 +849,8 @@ End Function
 'negative one only right after a minus sign). Returns False after an error.
 Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal First As Long, ByVal Top As Long) As Boolean
   Dim Node As Long
-  Dim Negated As Boolean
   Dim Token As Long
   Dim Found As Long
-  Dim Value As String
 
   For Node = First To Top
     Select Case Unit.Nodes(Node).Kind
@@ -710,20 +885,198 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
         End If
         Unit.Nodes(Node).Link = Found
       Case NODE_NUMBER
-        Negated = False
-        If (Node < Top) Then Negated = ((Unit.Nodes(Node + 1).Kind = NODE_NEGATE) And (Unit.Nodes(Node + 1).FirstChild = Node))
-        'Hex, octal and numbers with a type character were checked when read; a negative one is hex or octal.
-        Value = NumberValue(Unit, Node)
-        If (Left$(Value, 1) <> "-") Then
-          If Not DigitsFit(Value, Negated, LONGLONG_LARGEST, LONGLONG_SMALLEST_MAGNITUDE) Then
-            SetErrorAt Unit, Unit.Nodes(Node).Token, "The number " & Shortened(Value) & _
-              " is too large: whole numbers go from -9223372036854775808 to 9223372036854775807."
-            Exit Function
-          End If
-        End If
+        If Not CheckNumber(Unit, Node, Top) Then Exit Function
     End Select
   Next Node
   CheckExpression = True
+End Function
+
+'Checks that a number of an expression that ends at Top fits in a LongLong; the largest negative one only
+'right after a minus sign. Returns False after recording an error.
+Private Function CheckNumber(Unit As SourceUnit, ByVal Node As Long, ByVal Top As Long) As Boolean
+  Dim Negated As Boolean
+  Dim Value As String
+
+  If (Node < Top) Then Negated = ((Unit.Nodes(Node + 1).Kind = NODE_NEGATE) And (Unit.Nodes(Node + 1).FirstChild = Node))
+  'Hex, octal and numbers with a type character were checked when read; a negative one is hex or octal.
+  Value = NumberValue(Unit, Node)
+  If (Left$(Value, 1) <> "-") Then
+    If Not DigitsFit(Value, Negated, LONGLONG_LARGEST, LONGLONG_SMALLEST_MAGNITUDE) Then
+      SetErrorAt Unit, Unit.Nodes(Node).Token, "The number " & Shortened(Value) & _
+        " is too large: whole numbers go from -9223372036854775808 to 9223372036854775807."
+      Exit Function
+    End If
+  End If
+  CheckNumber = True
+End Function
+
+'Works out a constant's value (NODE_CONST) from its expression as a program would (128 bits, VB6's
+'operators) and checks that it fits the constant's type; a constant without a type gets the type of its value,
+'as in VB6. Its expression may use numbers, True, False and constants: those above it in its procedure or
+'module, and Public ones of other modules. When one of those has no value yet, the constant is left without
+'one (EvaluateConstants tries again). Returns False after recording an error.
+Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal Constant As Long) As Boolean
+  Dim Values() As String
+  Dim Top As Long
+  Dim Node As Long
+  Dim Found As Long
+  Dim Overflow As Boolean
+  Dim Failed As Boolean
+  Dim Quotient As String
+  Dim Remainder As String
+  Dim LeftValue As String
+  Dim RightValue As String
+  Dim TypeCode As Long
+
+  Top = Unit.Nodes(Constant).Extra
+  ReDim Values((Constant + 1) To Top) As String
+  For Node = (Constant + 1) To Top
+    LeftValue = ""
+    RightValue = ""
+    If (Unit.Nodes(Node).FirstChild <> 0) Then LeftValue = Values(Unit.Nodes(Node).FirstChild)
+    If (Unit.Nodes(Node).LastChild <> 0) Then RightValue = Values(Unit.Nodes(Node).LastChild)
+    Select Case Unit.Nodes(Node).Kind
+      Case NODE_NUMBER
+        If Not CheckNumber(Unit, Node, Top) Then Exit Function
+        Values(Node) = WholeFromDecimal(NumberValue(Unit, Node), Overflow)
+      Case NODE_BOOLEAN
+        Values(Node) = WholeFromBoolean(Unit.Nodes(Node).Flags <> 0)
+      Case NODE_NAME
+        Found = FindConstant(Unit, Scope, Constant, Node)
+        If (Found = 0) Then Exit Function
+        If (Len(Unit.Nodes(Found).Value) = 0) Then
+          'A constant whose value is not known yet (it waits for another module's): try again once it is.
+          Unit.Nodes(Constant).Origin = Found
+          EvaluateConstant = True
+          Exit Function
+        End If
+        Unit.Nodes(Node).Link = Found
+        Values(Node) = Unit.Nodes(Found).Value
+      Case NODE_ARGUMENT
+        'Its call is refused below.
+      Case NODE_CALL
+        SetErrorAt Unit, Unit.Nodes(Node).Token, "A constant's value cannot call " & TokenText(Unit, Unit.Nodes(Node).Token) & _
+          "; it can only use numbers and other constants (VB6: Constant expression required)."
+        Exit Function
+      Case NODE_NEGATE
+        Values(Node) = WholeNegate(LeftValue, Overflow)
+      Case NODE_ADD
+        Values(Node) = WholeAdd(LeftValue, RightValue, Overflow)
+      Case NODE_SUBTRACT
+        Values(Node) = WholeSubtract(LeftValue, RightValue, Overflow)
+      Case NODE_MULTIPLY
+        Values(Node) = WholeMultiply(LeftValue, RightValue, Overflow)
+      Case NODE_INT_DIVIDE, NODE_MOD
+        WholeDivide LeftValue, RightValue, Quotient, Remainder, Failed, Overflow
+        If Failed Then
+          SetErrorAt Unit, Unit.Nodes(Node).Token, "Division by zero in the value of " & TokenText(Unit, Unit.Nodes(Constant).Token) & "."
+          Exit Function
+        End If
+        If (Unit.Nodes(Node).Kind = NODE_INT_DIVIDE) Then Values(Node) = Quotient Else Values(Node) = Remainder
+      Case NODE_COMPARE
+        Values(Node) = WholeFromBoolean(IsComparisonTrue(WholeCompare(LeftValue, RightValue), Unit.Nodes(Node).Flags))
+      Case NODE_NOT
+        Values(Node) = WholeNot(LeftValue)
+      Case NODE_AND
+        Values(Node) = WholeBitwise(LeftValue, RightValue, "and")
+      Case NODE_OR
+        Values(Node) = WholeBitwise(LeftValue, RightValue, "or")
+      Case NODE_XOR
+        Values(Node) = WholeBitwise(LeftValue, RightValue, "xor")
+      Case NODE_EQV
+        Values(Node) = WholeNot(WholeBitwise(LeftValue, RightValue, "xor"))
+      Case NODE_IMP
+        Values(Node) = WholeBitwise(WholeNot(LeftValue), RightValue, "or")
+      Case Else
+        SetErrorAt Unit, Unit.Nodes(Node).Token, "This cannot be part of a constant's value yet."
+        Exit Function
+    End Select
+    If Overflow Then
+      SetErrorAt Unit, Unit.Nodes(Node).Token, "The value of " & TokenText(Unit, Unit.Nodes(Constant).Token) & _
+        " is too large: it goes beyond 128 bits while it is worked out (VB6: Overflow)."
+      Exit Function
+    End If
+  Next Node
+  TypeCode = Unit.Nodes(Constant).Flags
+  If (TypeCode = TYPE_NONE) Then
+    If ((Unit.Nodes(Top).Kind = NODE_COMPARE) Or (Unit.Nodes(Top).Kind = NODE_BOOLEAN)) Then
+      TypeCode = TYPE_BOOLEAN
+    ElseIf WholeIsBetween(Values(Top), TypeSmallest(TYPE_INTEGER), TypeLargest(TYPE_INTEGER)) Then
+      TypeCode = TYPE_INTEGER
+    ElseIf WholeIsBetween(Values(Top), TypeSmallest(TYPE_LONG), TypeLargest(TYPE_LONG)) Then
+      TypeCode = TYPE_LONG
+    Else
+      TypeCode = TYPE_LONGLONG
+    End If
+  End If
+  If (TypeCode = TYPE_BOOLEAN) Then
+    Values(Top) = WholeFromBoolean(Not WholeIsZero(Values(Top)))
+  ElseIf Not WholeIsBetween(Values(Top), TypeSmallest(TypeCode), TypeLargest(TypeCode)) Then
+    SetErrorAt Unit, Unit.Nodes(Constant).Token, "The value of " & TokenText(Unit, Unit.Nodes(Constant).Token) & ", " & _
+      Shortened(WholeToDecimal(Values(Top))) & ", does not fit in " & TypeTitle(TypeCode, True) & " (" & TypeSmallest(TypeCode) & _
+      " to " & TypeLargest(TypeCode) & ") (VB6: Overflow)."
+    Exit Function
+  End If
+  Unit.Nodes(Constant).Flags = TypeCode
+  Unit.Nodes(Constant).Value = Values(Top)
+  EvaluateConstant = True
+End Function
+
+'Returns the constant that a name in a constant's value stands for, or 0 after recording why it cannot be
+'used there. Constant is the constant being worked out: of its own procedure or module only the constants
+'above it count (VB6: Constant expression required).
+Private Function FindConstant(Unit As SourceUnit, Scope As NameScope, ByVal Constant As Long, ByVal Node As Long) As Long
+  Dim Token As Long
+  Dim Found As Long
+
+  Token = Unit.Nodes(Node).Token
+  If (Unit.Nodes(Node).Qualifier <> 0) Then
+    Found = FindQualified(Unit, Scope, Unit.Nodes(Node).Qualifier, Token)
+    If (Found = 0) Then Exit Function
+  Else
+    Found = FindVariable(Unit, Scope, Token)
+    If (Found = 0) Then
+      If HasError(Unit) Then Exit Function
+      Found = LookUpProcedure(Unit, Scope, Token)
+      If (Found = 0) Then
+        Call FindName(Unit, Scope, Token)
+        Exit Function
+      End If
+    End If
+  End If
+  If (Unit.Nodes(Found).Kind <> NODE_CONST) Then
+    If (Unit.Nodes(Found).Kind = NODE_DIM) Then
+      SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a variable; a constant's value can only use numbers and other constants (VB6: Constant expression required)."
+    Else
+      SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a " & ProcedureKind(Unit, Found) & _
+        "; a constant's value can only use numbers and other constants (VB6: Constant expression required)."
+    End If
+    Exit Function
+  End If
+  If ((Unit.Nodes(Found).Parent = Unit.Nodes(Constant).Parent) And (Found >= Constant)) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is declared below this constant, or is this constant; a constant can only use constants " & _
+      "declared above it (VB6: Constant expression required)."
+    Exit Function
+  End If
+  FindConstant = Found
+End Function
+
+'Tells whether a comparison holds, from the order of its two sides (-1, 0 or 1) and its COMPARE_ value.
+Private Function IsComparisonTrue(ByVal Order As Long, ByVal Comparison As Long) As Boolean
+  Select Case Comparison
+    Case COMPARE_EQUAL
+      IsComparisonTrue = (Order = 0)
+    Case COMPARE_NOT_EQUAL
+      IsComparisonTrue = (Order <> 0)
+    Case COMPARE_LESS
+      IsComparisonTrue = (Order < 0)
+    Case COMPARE_GREATER
+      IsComparisonTrue = (Order > 0)
+    Case COMPARE_LESS_OR_EQUAL
+      IsComparisonTrue = (Order <= 0)
+    Case COMPARE_GREATER_OR_EQUAL
+      IsComparisonTrue = (Order >= 0)
+  End Select
 End Function
 
 'Tells whether a Dim is the value of a Function (the variable with the Function's name).
@@ -803,14 +1156,15 @@ Private Function HashOf(ByVal Text As String) As Long
   HashOf = Hash
 End Function
 
-'Checks a number standing alone (with or without a minus sign) that is stored in a TargetType: when it
-'cannot fit, that is known now and refused. Returns False after recording an error.
+'Checks a number or constant standing alone (with or without a minus sign) that is stored in a TargetType:
+'when it cannot fit, that is known now and refused. Returns False after recording an error.
 Private Function CheckLoneNumber(Unit As SourceUnit, ByVal Top As Long, ByVal TargetType As Long) As Boolean
   Dim Number As Long
   Dim Negated As Boolean
   Dim Sign As String
   Dim Value As String
   Dim Written As String
+  Dim Kind As String
 
   If (TargetType = TYPE_BOOLEAN) Then
     'Every number fits in a Boolean: any value but 0 becomes True.
@@ -823,8 +1177,18 @@ Private Function CheckLoneNumber(Unit As SourceUnit, ByVal Top As Long, ByVal Ta
     Negated = True
   End If
   If (Unit.Nodes(Number).Kind = NODE_NUMBER) Then
-    'The value without its sign, and whether it is negative in all.
     Value = NumberValue(Unit, Number)
+    Written = TokenText(Unit, Unit.Nodes(Number).Extra)
+    Kind = "The number "
+  ElseIf (Unit.Nodes(Number).Kind = NODE_NAME) Then
+    If (Unit.Nodes(Unit.Nodes(Number).Link).Kind = NODE_CONST) Then
+      Value = WholeToDecimal(Unit.Nodes(Unit.Nodes(Number).Link).Value)
+      Written = TokenText(Unit, Unit.Nodes(Number).Token)
+      Kind = "The constant "
+    End If
+  End If
+  If (Len(Value) > 0) Then
+    'The value without its sign, and whether it is negative in all.
     If (Left$(Value, 1) = "-") Then
       Value = Mid$(Value, 2)
       Negated = Not Negated
@@ -832,12 +1196,11 @@ Private Function CheckLoneNumber(Unit As SourceUnit, ByVal Top As Long, ByVal Ta
     If (Value = "0") Then Negated = False
     If Not DigitsFit(Value, Negated, TypeLargest(TargetType), TypeSmallestMagnitude(TargetType)) Then
       If (Unit.Nodes(Top).Kind = NODE_NEGATE) Then Sign = "-"
-      Written = TokenText(Unit, Unit.Nodes(Number).Extra)
       If (Written = Value) Then
-        Written = "The number " & Sign & Shortened(Value)
+        Written = Kind & Sign & Shortened(Value)
       Else
         If Negated Then Value = "-" & Value
-        Written = "The number " & Sign & Shortened(Written) & " (" & Value & ")"
+        Written = Kind & Sign & Shortened(Written) & " (" & Value & ")"
       End If
       SetErrorAt Unit, Unit.Nodes(Top).Token, Written & " does not fit in " & _
         TypeTitle(TargetType, True) & " (" & TypeSmallest(TargetType) & " to " & TypeLargest(TargetType) & ")."

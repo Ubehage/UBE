@@ -49,13 +49,13 @@ The road ahead:
   End Function
   ```
 
-- **Also works:** whole-number variables and expressions, hex and octal numbers, division (`\` and `Mod`), comparisons, logic
+- **Also works:** whole-number variables, constants and expressions, hex and octal numbers, division (`\` and `Mod`), comparisons, logic
   operators, `Boolean`, `If`, `Do`, `While` and `For` loops, `Select Case`, `Sub` and `Function` with
   `ByVal` and `ByRef` parameters, variables of the module, and programs of several modules (also
   `Module2.S`).
 - **Tested:** over 650 test cases, and a test that feeds the compiler over two thousand damaged files: it
   never crashes.
-- **Next:** `Const`.
+- **Next:** run-time errors in full: `Err`, `On Error`, `Resume`.
 
 ## Frequently Asked Questions
 
@@ -106,6 +106,11 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.22** (2026-12-09): `Const`, in modules (`Public`, `Private`, `Global`) and in procedures, for whole
+  numbers and `Boolean`. As in VB6, a constant without a type takes the type of its value, a constant can use
+  the constants above it and the `Public` ones of other modules, and a value too large for its type is
+  refused. Constants are worked out when the program is compiled, in 64 bits and more like everything else
+  (`Const BIG = 3000000000 * 4` works). String constants come with strings.
 - **0.0.21** (2026-12-09): Hex and octal numbers (`&HFF`, `&O17`) and the type characters `%` (Integer),
   `&` (Long) and `&&` (LongLong) on numbers. As in VB6, hex and octal numbers have a sign: `&HFFFF` is -1
   and `&HFFFF&` is 65535. Beyond 32 bits, where VB6 refuses them, they are a LongLong (`&H100000000`).
