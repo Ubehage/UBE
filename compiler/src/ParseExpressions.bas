@@ -18,7 +18,7 @@ Option Explicit
 ' The ways ParseValue ends.
 Public Const ValueFull As Long = 0
 ' At the head of a call statement: a ( with a space before it starts the
-' arguments (Foo (1), 2), not an index.
+' arguments (Foo (1), 2), not an index; so does a . (Show .X in a With).
 Public Const ValueStatementHead As Long = 1
 ' Before ReDim's bounds: no ( at all.
 Public Const ValueNoIndex As Long = 2
@@ -182,6 +182,9 @@ Public Function ParseValue(State As ParseState, ByVal Mode As Long) As Long
     Do
         Select Case CurrentKind(State)
         Case TokenDot, TokenBang
+            ' At the head of a call statement a . with a space before it starts
+            ' the arguments: Show .X in a With (probe binding).
+            If Mode = ValueStatementHead And CurrentKind(State) = TokenDot And Not TouchesPrevious(State) Then Exit Do
             Mark = MarkChildren(State) - 1
             If CurrentKind(State) = TokenBang Then
                 Advance State

@@ -75,6 +75,34 @@ Public Enum DiagnosticCode
     CodeInvalidConstantType = 3006
     CodeInvalidFixedLength = 3007
     CodeRangeNoValues = 3008
+    ' Procedure bodies (P7), in VB6's words (probe binding).
+    CodeProcedureNotDefined = 3009
+    CodeArgumentNotOptional = 3010
+    CodeWrongArgumentCount = 3011
+    CodeNamedArgumentNotFound = 3012
+    CodeNamedArgumentTwice = 3013
+    CodeNamedParamArray = 3014
+    CodeByRefMismatch = 3015
+    CodeVariableRequired = 3016
+    CodeExpectedFunctionOrVariable = 3017
+    CodeExpectedProcedure = 3018
+    CodeAssignToConstant = 3019
+    CodeAssignToFunction = 3020
+    CodeTypeMismatch = 3021
+    CodeInvalidQualifier = 3022
+    CodeUnqualifiedReference = 3023
+    CodeInvalidMe = 3024
+    CodeInvalidProperty = 3025
+    CodeReadOnlyProperty = 3026
+    CodeLabelNotDefined = 3027
+    CodeForVariableInUse = 3028
+    CodeInvalidNextVariable = 3029
+    CodeExitNotAllowed = 3030
+    CodeObjectRequired = 3031
+    CodeExpectedArray = 3032
+    CodeWrongDimensions = 3033
+    CodeAssignToArray = 3034
+    CodeInvalidWith = 3035
     ' A constant value the folder cannot work out yet, or that is known only when
     ' the program runs.
     CodeConstantNotBuilt = 4001

@@ -74,6 +74,16 @@ members, an `Enum` with its members, a `Declare` and an `Event` with their param
 here. Verified with P5 on 2026-12-08 (record:
 [`../declarations/README.md`](../declarations/README.md)).
 
+`/dump:bound`, the case **bound** (P7, 6.11): each procedure's tree under it, every name
+pointing to its symbol (a field, a constant, an enum member, a label), each implicit
+conversion a `Convert` node with its method, each operator with its rule (`Wide64`: worked
+out in 64 bits), a negated constant folded, a left-out `Optional` argument as `Missing`,
+a `ParamArray`'s arguments converted to `Variant`, the object of a `With` under each of its
+members, `Select Case` tests converted to the tested type, and `Len` (a VB6 library name
+the library does not have yet) as `NotBuilt`. Each line was checked by hand against
+Target-Design 6.11 before it was written here. Verified with P7a on 2026-12-08 (record:
+[`../binding/README.md`](../binding/README.md)).
+
 ## Decisions for P5 where the design is silent (2026-12-08)
 
 - The file-local name table of 6.5 is made in P5, its first reader: every word token gets

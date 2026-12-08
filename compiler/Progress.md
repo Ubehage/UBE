@@ -169,7 +169,78 @@ Its record, evidence and fixes are in
    it needs the type's own `Convert`), and a function returning an array
    (`As Long()`, which the parser does not read yet).
 
-   **Next: P7, Bind**, then P7b. Ask the owner before starting it.
+   **P7, Bind (6.11), in parts** (started 2026-12-08, the owner: "Yes
+   please, complete the next step"):
+
+   - [x] **7a, the bound tree of the language of VB6**: one work item per
+     procedure body (`HostWork.RunWork`, job 6), names resolved by the
+     lookup of 6.6 (a local only after its declaration), calls with
+     `Optional`, named and `ParamArray` arguments, `ByRef` places and
+     copies, assignments, `Convert` nodes by `OperatorRules`, operators by
+     their rule with constants folded, `a(1)` as an element or a call,
+     every statement with its own kind (labels, `Exit`, `For` counters,
+     `With`); VB6's binding errors as `UBE3009`-`UBE3035`; `/dump:bound`.
+     What P7 does not handle yet, and every name of VB6's library the
+     library does not have yet (`Vb6LibraryNames`), is a `NotBuilt` node:
+     counted, named in the build's refusal, never an error. VB6's rules
+     measured first (new probe `vb6-measurements/probes/binding`, 148
+     cases). Shared modules `Vb6LibraryNames`, `BoundTree`, `BindCore`,
+     `BindExpressions`, `BindStatements`, `BoundDump`. New gate
+     `tests/binding`. Record (VB6's rules, decisions):
+     [`tests/binding/README.md`](tests/binding/README.md). Evidence: see
+     "P7a verification" below.
+   - [ ] **7b, the library's declarations bound to the language**: the
+     keyword types' blocks and the library's `CompilerSupport` hooks, as the
+     library gets them.
+   - [ ] **7c, objects and classes**: `New`, `Set`, `TypeOf`, default
+     members, `!`, `Me` in a class, events, `CallNew`, `AddressOf`, and the
+     operators and conversions of native types.
+   - [ ] **7d, the local facts of 6.11** for P7b, with the flow of `On
+     Error` states.
+   - [ ] **P7b, whole-program facts** (6.12).
+
+   **P7a verification** (VB6 machine, 2026-12-08): the working tree
+   copied in and `powershell -File compiler\tests\run-gates.ps1` run, all
+   15 gates the change reaches (`-Since HEAD -List`): binding 148 of 148
+   (all 148 cases as VB6), constants 203 of 203, declarations 101 of 101
+   cases, scanner-and-if 113 of 113 cases, pass-dumps 12 of 12 (new case
+   `bound`), diagnostics 49 of 49, internal-errors 110 of 110 (new phase
+   `bind`), seed-builds 173 of 173, project-lists-agree 82 of 82,
+   constant-folding 17 of 17, whole-agrees 36 of 36, operator-rules 128 of
+   128, soft-float 42 of 42; chain and command-line failed on two stale
+   expectations (step 1 with `/root` still expected exit code 2;
+   `/dump:bound` still expected to be refused), fixed and rerun: chain 58
+   of 58, command-line 94 of 94. The library's own code binds with no
+   diagnostic. Found and fixed on the way: `Whole.bas` wrote 2^63 - 1
+   without `&&` (a `Double`, which overflows; P7 reported it); a unary
+   operator read node -1, because VB6 works out both sides of `Or` (an
+   internal error on every build; the library's `-2147483647 - 1` and the
+   `bound` dump case keep it covered); a record a function returns was
+   refused as a `ByRef` argument. Time on the compiler's own source (the
+   seed in `bootstrap\bin`, 5 runs): P0-P7 545-584 ms (P0-P6 was 390-407
+   ms); P0-P6 with the symbols dump 438-528 ms, so P7 is about 110-150 ms
+   for about 63,500 bound nodes, about 2 microseconds a node; each
+   procedure is bound once and each name looked up once in the hashed
+   scope index. The compiler's own source gives 104 diagnostics in P7, all
+   names of the UBE host (item 5: `HostWork`, `HostFiles`, `HostText`
+   members, …) and of `Whole` operations the library does not have yet
+   (item 4: `WholeAnd`, `WholeOr`, `WholeXor`, `WholeNot`,
+   `WholeFromText`).
+
+   **Decisions in 7a** (the owner delegates design decisions; reported to
+   him):
+   - A name of VB6's library is "not built yet", not an error, until the
+     library has it (S3, S4); otherwise the seed cannot take its own source
+     through P7 before then.
+   - At the head of a call statement, a `.` with a space before it starts
+     the arguments (`Show .X` in a `With`), as VB6 does; a change to P4.
+   - Brought forward for P7 (the owner's rule in `../CLAUDE.md`): the
+     operations of `Whole` and `Machine.ShiftLeft` (item 4), which the
+     library's own `SoftFloat` and `OperatorRules` call.
+   - Until the UBE host exists (item 5), the compiler's own `Compiler.UBE`
+     cannot be bound: the gates `diagnostics` and `chain` check it through
+     P6 only (`/dump:symbols`), and accept the chain's step 1 failing with
+     the seed's diagnostics.
 
 4. [ ] **The library's own `WholeArithmetic` and `Machine`**, in full UBE
    (5.6, 2.5), in `../std-lib/src/portable/`. They make
@@ -178,7 +249,13 @@ Its record, evidence and fixes are in
    `UBECore.UBE` with zero diagnostics. Their results are checked against
    the seed's `Whole` in S4. Brought forward for P6 (2026-12-08, the
    owner's rule in `../CLAUDE.md`): the type `Whole` alone, in
-   `../std-lib/src/portable/Whole.bas`; its operations remain this item.
+   `../std-lib/src/portable/Whole.bas`. Brought forward for P7
+   (2026-12-08): the operations the library's own code calls
+   (`WholeFromLong`, `WholeToLong`, `WholeToHex`, `WholeAdd`,
+   `WholeSubtract`, `WholeMultiply`, `WholeCompare`, `WholeShiftLeft`) and
+   `Machine.ShiftLeft` as an `Intrinsic` in
+   `../std-lib/src/portable/Machine.bas`; the rest of the module, and the
+   check against the seed's `Whole`, remain this item.
 5. [ ] **A minimal UBE host** in `host/` (5.6, 11.3), listed in `Compiler.UBE`
    after the shared source. Same public names and signatures as
    `../bootstrap/host/`. With no code generation in S2, its gate is that the
@@ -194,21 +271,21 @@ S1 (the VB6 comparison suite) runs alongside, under the same rules.
 
 ## Carried over from the bootstrap
 
-- **A valid build stops after P6 for now.** `CompilerCommand.Run` loads,
-  decodes, scans, parses, collects and declares the build, writes `/dump:tokens`,
-  `/dump:syntax` and `/dump:symbols` when asked (ending after the last one
-  asked for), then refuses it with "the compiler's passes are not built yet
-  after working out the declarations, so <project> was not compiled (<n>
-  source files of the project and <m> of the library were read)" and exit
-  code 2. Each new pass
+- **A valid build stops after P7 for now.** `CompilerCommand.Run` loads,
+  decodes, scans, parses, collects, declares and binds the build, writes
+  `/dump:tokens`, `/dump:syntax`, `/dump:symbols` and `/dump:bound` when
+  asked (ending after the last one asked for), then refuses it with "the
+  compiler's passes are not built yet after binding, so <project> was not
+  compiled (<n> source files of the project and <m> of the library were
+  read)", followed by the count of the parts not built yet it uses and the
+  first of them, and exit code 2. Each new pass
   plugs in before that line. The gates `command-line`, `chain`,
   `internal-errors` and `diagnostics` match "passes are not built yet"; the
   step that writes the first executable changes them.
-- **`../std-lib/UBECore.UBE` lists only `WholeArithmetic` (the type alone),
-  `OperatorRules` and `SoftFloat`** so far; it is not a complete library
-  project until `WholeArithmetic`'s operations and `Machine` (item 4):
-  `OperatorRules.NarrowestKind` and all of `SoftFloat` call `Whole`'s
-  operations.
+- **`../std-lib/UBECore.UBE` lists `Machine`, `WholeArithmetic`,
+  `OperatorRules` and `SoftFloat`** so far. Their code binds with no
+  diagnostic; it still uses names of VB6's library the library does not
+  have yet (`Hex$`, `Mid$` and others), counted as not built yet.
 - **`HostLimits` holds the design's values** (256 blocks, 512 expression
   levels) until the seed's stack use per nesting level is measured on the
   walks of S2 (Target-Design section 12).

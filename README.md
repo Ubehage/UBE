@@ -36,11 +36,11 @@ The long-term goal is a complete native development system:
 - **Ready:** VB6 can build the starting version of the compiler, and the first
   parts of the standard library are written.
 - **Compiler, first half:** most of it is built. The compiler can now read a
-  program, check its names, and work out the types and constant values of
-  everything it declares, the way VB6 does. All tests pass.
-- **Next:** the compiler has to understand every statement of a program. After
-  that it has to produce real machine code. Once that works, UBE compiles its
-  first program.
+  program, work out what everything it declares means, and understand the
+  statements inside each procedure, the way VB6 does. All tests pass.
+- **Next:** objects and classes, and a few checks across the whole program.
+  After that the compiler has to produce real machine code. Once that works,
+  UBE compiles its first program.
 
 See the [language definition](lang-doc/language-spec.md) and the
 [roadmap](compiler/Roadmap.md) for details.

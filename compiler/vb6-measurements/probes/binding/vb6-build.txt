@@ -1,0 +1,158 @@
+b-undefined-variable=refused: Main.bas Line 4 : Variable not defined
+b-undefined-sub=refused: Main.bas Line 4 : Sub or Function not defined
+b-undefined-function=refused: Main.bas Line 5 : Sub or Function not defined
+b-variable-before-dim=refused: Main.bas Line 4 : Variable not defined
+b-local-of-other-procedure=refused: Main.bas Line 6 : Variable not defined
+b-argument-not-optional=refused: Main.bas Line 5 : Argument not optional
+b-too-many-arguments=refused: Main.bas Line 5 : Wrong number of arguments or invalid property assignment
+b-named-argument-unknown=refused: Main.bas Line 5 : Named argument not found
+b-named-argument-twice=refused: Main.bas Line 5 : Named argument already specified
+b-named-after-missing=built: 
+b-optional-missing-middle=built: 
+b-byref-mismatch=refused: Main.bas Line 6 : ByRef argument type mismatch
+b-byref-parentheses=built: 
+b-byref-expression=built: 
+b-byref-same-type=built: 
+b-byref-variant-parameter=built: 
+b-byref-field=refused: Main.bas Line 9 : ByRef argument type mismatch
+b-byref-constant=built: 
+b-byref-record=refused: Main.bas Line 12 : ByRef argument type mismatch
+b-byval-record-argument=refused: Main.bas Line 9 : Variable required - can't assign to this expression
+b-call-keyword-parentheses=built: 
+b-call-keyword-no-parentheses=refused: Main.bas Line 5 : Argument not optional
+b-function-as-statement=built: 
+b-function-call-statement-argument=built: 
+b-sub-as-value=refused: Main.bas Line 6 : Expected Function or variable
+b-sub-as-value-parentheses=refused: Main.bas Line 6 : Expected Function or variable
+b-assign-to-constant=refused: Main.bas Line 4 : Assignment to constant not permitted
+b-assign-to-enum-member=refused: Main.bas Line 6 : Assignment to constant not permitted
+b-assign-to-function-outside=refused: Main.bas Line 5 : Function call on left-hand side of assignment must return Variant or Object
+b-assign-to-function-inside=built: 
+b-assign-to-sub=refused: Main.bas Line 5 : Expected Function or variable
+b-assign-to-procedure-of-two=refused: Main.bas Line 4 : Expected Function or variable
+b-record-to-long=refused: Main.bas Line 8 : Type mismatch
+b-long-to-record=refused: Main.bas Line 7 : Type mismatch
+b-record-to-other-record=refused: Main.bas Line 11 : Type mismatch
+b-record-member-missing=refused: Main.bas Line 7 : Method or data member not found
+b-qualifier-on-long=refused: Main.bas Line 5 : Invalid qualifier
+b-qualifier-unknown=refused: Main.bas Line 4 : Variable not defined
+b-enum-qualified=built: vt=3 bytes=00000003
+b-enum-member-missing=refused: Main.bas Line 6 : Method or data member not found
+b-module-qualified-variable=built: vt=3 bytes=00000004
+b-module-qualified-private=refused: Main.bas Line 4 : Method or data member not found
+b-module-member-missing=refused: Main.bas Line 4 : Method or data member not found
+b-public-variable-unqualified=built: vt=3 bytes=00000004
+b-label-undefined=refused: Main.bas Line 4 : Label not defined
+b-label-of-other-procedure=refused: Main.bas Line 6 : Label not defined
+b-label-number=built: vt=2 bytes=0001
+b-gosub-label-undefined=refused: Main.bas Line 4 : Label not defined
+b-on-goto-label-undefined=refused: Main.bas Line 4 : Label not defined
+b-resume-label-undefined=refused: Main.bas Line 7 : Label not defined
+b-on-error-label-undefined=refused: Main.bas Line 4 : Label not defined
+b-for-counter-in-use=refused: Main.bas Line 6 : For control variable already in use
+b-for-record-counter=refused: Main.bas Line 7 : Type mismatch
+b-for-string-counter=refused: Main.bas Line 5 : Type mismatch
+b-for-field-counter=built: 
+b-for-array-element-counter=built: 
+b-for-next-other-counter=refused: Main.bas Line 6 : Invalid Next control variable reference
+b-exit-function-in-sub=refused: Main.bas Line 4 : Exit Function not allowed in Sub or Property
+b-exit-property-in-sub=refused: Main.bas Line 4 : Exit Property not allowed in Function or Sub
+b-exit-for-outside=refused: Main.bas Line 4 : Exit For not within For...Next
+b-exit-do-outside=refused: Main.bas Line 4 : Exit Do not within Do...Loop
+b-exit-for-in-do=refused: Main.bas Line 5 : Exit For not within For...Next
+b-return-without-gosub=built:  (run: exit code: ; timed out: True
+stdout: 
+stderr: )
+b-set-on-long=refused: Main.bas Line 5 : Object required
+b-set-on-record=refused: Main.bas Line 8 : Object required
+b-string-to-long=built:  (run: exit code: ; timed out: True
+stdout: 
+stderr: )
+b-not-an-array=refused: Main.bas Line 5 : Expected array
+b-not-an-array-read=refused: Main.bas Line 5 : Expected array
+b-array-wrong-dimensions=refused: Main.bas Line 5 : Wrong number of dimensions
+b-array-index-beyond=built:  (run: exit code: ; timed out: True
+stdout: 
+stderr: )
+b-array-whole-assign=refused: Main.bas Line 6 : Can't assign to array
+b-dynamic-array-element=built: vt=3 bytes=00000005
+b-call-variable=refused: Main.bas Line 5 : Expected Sub, Function, or Property
+b-me-in-module=refused: Main.bas Line 4 : Invalid use of Me keyword
+b-property-let-only-read=refused: Main.bas Line 5 : Invalid use of property
+b-property-get-only-assign=refused: Main.bas Line 5 : Can't assign to read-only property
+b-property-get-and-let=built: vt=3 bytes=00000006
+b-record-if=refused: Main.bas Line 7 : Type mismatch
+b-string-if=built:  (run: exit code: ; timed out: True
+stdout: 
+stderr: )
+b-select-text-case-on-long=built: vt=2 bytes=0001
+b-select-record=refused: Main.bas Line 7 : Type mismatch
+b-with-record=built: vt=3 bytes=00000005
+b-with-member-missing=refused: Main.bas Line 8 : Method or data member not found
+b-with-long=refused: Main.bas Line 5 : With object must be user-defined type, Object, or Variant
+b-member-outside-with=refused: Main.bas Line 4 : Invalid or unqualified reference
+b-recursion=built: vt=3 bytes=00000006
+b-function-name-as-variable-read=built: vt=3 bytes=00000002;vt=3 bytes=00000002
+b-paramarray=built: 
+b-paramarray-named=refused: Main.bas Line 5 : Argument in ParamArray may not be named
+b-declare-call=built: vt=11 bytes=FFFF
+b-local-hides-module=built: vt=2 bytes=0003
+b-parameter-hides-module=built: vt=2 bytes=0003
+b-local-static=built: vt=3 bytes=00000001
+b-const-local=built: vt=2 bytes=0003
+b-public-sub-of-two=built: 
+b-private-sub-of-two=refused: Main.bas Line 4 : Sub or Function not defined
+b-own-sub-beats-two=built: vt=2 bytes=0001
+k-integer-plus-integer=built: vt=2 bytes=0007
+k-integer-plus-long=built: vt=3 bytes=00000007
+k-byte-plus-byte=built: vt=17 bytes=07
+k-byte-plus-integer=built: vt=2 bytes=0007
+k-integer-divide=built: vt=5 bytes=3FE8000000000000
+k-integer-intdivide=built: vt=2 bytes=0002
+k-integer-mod-long=built: vt=3 bytes=00000001
+k-long-power=built: vt=5 bytes=4020000000000000
+k-single-plus-integer=built: vt=4 bytes=40600000
+k-single-plus-long=built: vt=5 bytes=400C000000000000
+k-single-intdivide=built: vt=3 bytes=00000004
+k-double-mod=built: vt=3 bytes=00000000
+k-currency-times-integer=built: vt=6 bytes=0000000000007530
+k-currency-divide-integer=built: vt=5 bytes=3FE8000000000000
+k-currency-plus-double=built: vt=6 bytes=00000000000088B8
+k-date-plus-integer=built: vt=7 bytes=4008000000000000
+k-date-minus-date=built: vt=5 bytes=4008000000000000
+k-string-join-integer=built: vt=8 text=a2
+k-string-plus-integer=built: vt=5 bytes=401C000000000000
+k-string-plus-string=built: vt=8 text=52
+k-string-compare=built: vt=11 bytes=0000
+k-boolean-and-integer=built: vt=2 bytes=0002
+k-boolean-plus-boolean=built: vt=2 bytes=FFFE
+k-not-boolean=built: vt=11 bytes=FFFF
+k-not-integer=built: vt=2 bytes=FFFF
+k-negate-byte=built: vt=2 bytes=FFFD
+k-negate-boolean=built: vt=2 bytes=0001
+k-compare-long=built: vt=11 bytes=FFFF
+k-long-and-integer=built: vt=3 bytes=00000002
+k-enum-plus-integer=built: vt=3 bytes=00000004
+k-enum-variable=built: vt=3 bytes=00000003
+k-variant-plus-integer=built: vt=2 bytes=0003
+k-record-field=built: vt=2 bytes=0005
+k-fixed-array-element=built: vt=2 bytes=0007
+k-fixed-string=built: vt=8 text=\u0000\u0000\u0000
+k-function-result=built: vt=4 bytes=40000000
+k-byval-argument-converted=built: vt=2 bytes=0002
+k-assign-rounds=built: vt=3 bytes=00000002
+k-integer-overflow-in-variant=built:  (run: exit code: ; timed out: True
+stdout: 
+stderr: )
+k-parenthesis=built: vt=2 bytes=0003
+k-literal-integer=built: vt=2 bytes=0005
+k-literal-long=built: vt=3 bytes=00009C40
+k-literal-double=built: vt=5 bytes=3FF8000000000000
+k-literal-string=built: vt=8 text=ab
+k-literal-true=built: vt=11 bytes=FFFF
+k-constant-module=built: vt=17 bytes=05
+k-constant-untyped=built: vt=2 bytes=0005
+k-integer-plus-literal=built: vt=2 bytes=0004
+k-integer-plus-big-literal=built: vt=3 bytes=00009C43
+k-integer-plus-double-literal=built: vt=5 bytes=4012000000000000
+k-byte-plus-literal=built: vt=2 bytes=0004

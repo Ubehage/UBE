@@ -7,7 +7,8 @@
 # seed) so that the repository's own bootstrap\bin is not touched:
 # - compiler\Compiler.UBE missing: the chain names it and stops before step 1;
 # - compiler\Compiler.UBE present: step 1 runs the seed as a child process under its time
-#   limit, which reports that the passes are not built; the chain reports step 1 failed,
+#   limit, which fails (today its own source cannot be bound yet: the UBE host and the
+#   library's VB6 functions come in later steps, compiler\Progress.md); the chain reports step 1 failed,
 #   with the child's output, and the log holds the command, the output and the exit code;
 # - the seed copied where no root is above it: the root search's message with the hint of
 #   5.2, the log beside the seed; with /root <clone> the chain runs from there;
@@ -41,19 +42,20 @@ Test-FailedChain 'Compiler.UBE missing' $run 'compiler\\Compiler\.UBE is missing
 Test-Check ($run.Output.Contains("Root:     $root`r`n") -and $run.Output -match 'LLVM:     .+ \(clang 23\.') 'Compiler.UBE missing: the root and LLVM are printed as found' (Format-Run $run)
 Test-Check (-not (Test-Path -LiteralPath (Join-Path $bin 'generation-1'))) 'Compiler.UBE missing: no generation is started'
 
-# compiler\Compiler.UBE present: step 1 runs and fails because the passes are not built.
+# compiler\Compiler.UBE present: step 1 runs and fails (exit code 1 with diagnostics, or 2
+# when the passes are not built).
 # A UBE.exe from an earlier run must stay as it was.
 $null = New-Item -ItemType Directory -Path (Join-Path $root 'compiler')
 Copy-Item -LiteralPath (Join-Path (Get-UbeRoot) 'compiler\Compiler.UBE') -Destination (Join-Path $root 'compiler\Compiler.UBE')
-# Its sources, which the seed reads (P0) before it stops at the passes not built yet.
+# Its sources, which the seed reads (P0) and works through.
 Copy-Item -LiteralPath (Join-Path (Get-UbeRoot) 'compiler\src') -Destination (Join-Path $root 'compiler\src') -Recurse
 Copy-Item -LiteralPath (Join-Path (Get-UbeRoot) 'compiler\host') -Destination (Join-Path $root 'compiler\host') -Recurse
 $run = Invoke-Program -Path $exe -WorkingDirectory $bin
-Test-FailedChain 'step 1 fails' $run 'building generation 1 failed with exit code 2\. The compiler wrote:\r\n  error: the compiler''s passes are not built yet' $log $compiler
+Test-FailedChain 'step 1 fails' $run 'building generation 1 failed with exit code [12]\. The compiler wrote:\r\n  \S' $log $compiler
 Test-Check ($run.Output -match 'Step 1 of 3: the seed builds generation 1 \.\.\. +failed\r\n') 'step 1 fails: the step''s line ends with "failed"' (Format-Run $run)
 $logText = [IO.File]::ReadAllText($log)
 $command = "Command: $exe $(Join-Path $root 'compiler\Compiler.UBE') /out $(Join-Path $bin 'generation-1\UBE.exe') /opt:2 /root $root /llvm "
-Test-Check ($logText.Contains($command) -and $logText -match 'Output:\r\nerror: the compiler''s passes are not built yet' -and $logText -match 'Exit code 2, \d+ ms') 'step 1 fails: the log holds the command, its output, its exit code and its time' $logText
+Test-Check ($logText.Contains($command) -and $logText -match 'Output:\r\n\S' -and $logText -match 'Exit code [12], \d+ ms') 'step 1 fails: the log holds the command, its output, its exit code and its time' $logText
 Test-Check (-not (Test-Path -LiteralPath (Join-Path $bin 'generation-1\UBE.exe'))) 'step 1 fails: generation 1 is not written'
 
 # Files of an earlier run must not pass for a step's output: each step deletes its
@@ -91,7 +93,7 @@ $run = Invoke-Program -Path $lonelyExe -WorkingDirectory $lonely
 Test-FailedChain 'root not found' $run 'the UBE root was not found[\s\S]*Put UBE-Bootstrap\.exe in bootstrap\\bin of the clone, or run it with /root <clone folder>\.' (Join-Path $lonely 'bootstrap.log') (Join-Path $lonely 'UBE.exe')
 Remove-Item -LiteralPath $log
 $run = Invoke-Program -Path $lonelyExe -Arguments @('/root', $root) -WorkingDirectory $lonely
-Test-FailedChain 'seed elsewhere, /root given' $run 'building generation 1 failed with exit code 2' $log $compiler
+Test-FailedChain 'seed elsewhere, /root given' $run 'building generation 1 failed with exit code [12]' $log $compiler
 Test-Check ($run.Output.Contains("Root:     $root`r`n")) 'seed elsewhere, /root given: the chain uses the root given' (Format-Run $run)
 
 # Wrong chain options.

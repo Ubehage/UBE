@@ -190,6 +190,10 @@ Public Function SymbolNameOf(ByVal Index As Long) As Long
     SymbolNameOf = Items(Index).Name
 End Function
 
+Public Function SymbolFlagsOf(ByVal Index As Long) As Long
+    SymbolFlagsOf = Items(Index).Flags
+End Function
+
 Public Function SymbolOwnerOf(ByVal Index As Long) As Long
     SymbolOwnerOf = Items(Index).Owner
 End Function

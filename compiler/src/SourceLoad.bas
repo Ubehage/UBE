@@ -276,6 +276,31 @@ Public Function DeclareModules(Message As String) As Boolean
     DeclareModules = True
 End Function
 
+' P7, Bind (Target-Design 6.2, 6.11): after P6's barrier, the bound tree of
+' every procedure with a body, one work item per procedure. Returns False with
+' Message when the build was cancelled; faults are diagnostics.
+Public Function BindProcedures(Message As String) As Boolean
+    Dim Count As Long
+    HostWork.Heartbeat PhaseBind, 0
+    Count = BindCore.PrepareBind()
+    If Not HostWork.RunWork(JobBindProcedures, Count) Then
+        Message = "the build was cancelled"
+        Exit Function
+    End If
+    BindCore.ReportBindProblems
+    If Not HostWork.PhaseSucceeded(PhaseBind) Then
+        Message = "the bind phase did not succeed"
+        Exit Function
+    End If
+    BindProcedures = True
+End Function
+
+' P7 for one procedure: work item Index of the job JobBindProcedures.
+Public Sub BindProcedure(ByVal Index As Long)
+    HostWork.Heartbeat PhaseBind, Index + 1
+    BindCore.BindItem Index
+End Sub
+
 ' P5 for one module: work item Index of the job JobCollectFiles.
 Public Sub CollectModule(ByVal Index As Long)
     HostWork.Heartbeat PhaseCollect, Index + 1

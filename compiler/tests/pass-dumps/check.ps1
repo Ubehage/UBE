@@ -892,4 +892,148 @@ Test-Dump 'directives' @{ 'D.bas' = (Get-Utf8 @('#Const A = 1', '#If A Then', 'x
     '1:1 Directive #Const A = 1', '1:13 LineEnd \r\n', '2:1 Directive #If A Then', '2:11 LineEnd \r\n',
     '3:1 Word x', '3:3 Symbol =', '3:5 Number 1', '3:6 LineEnd \r\n', '4:1 Directive #Else', '4:6 LineEnd \r\n',
     '5:1 InactiveText y = "open\r\n', '6:1 Directive #End If', '6:8 LineEnd \r\n')
+# /dump:bound (P7, 6.11): names point to their symbols (a field, a constant, an enum member,
+# a label), each implicit conversion is a Convert node with its method, each operator names
+# its rule (Wide64: worked out in 64 bits), a negated constant is folded, a left-out
+# Optional argument is Missing, the extra arguments of a ParamArray are converted to
+# Variant, the object of a With is named under each of its members, and a VB6 library name
+# the library does not have yet (Len) is NotBuilt.
+$bound = @'
+Attribute VB_Name = "B"
+Option Explicit
+Private Type R
+    X As Integer
+End Type
+Private Const C As Long = 2
+Private Enum E
+    One = 1
+End Enum
+
+Function F(ByVal A As Long, Optional ByVal B As Long = 3) As Double
+    F = A / B
+End Function
+
+Sub P(Q As Integer, ParamArray More() As Variant)
+End Sub
+
+Sub Main()
+    Dim I As Integer, L As Long, Rec As R, D As Double, S As String
+    L = I + C
+    D = F(L)
+    Rec.X = -1
+    If L > One Then I = 2 Else Exit Sub
+    For I = 1 To 3 Step 2
+        L = L * 2
+    Next
+    Select Case L
+    Case 1, 2 To 3, Is > 4
+    Case Else
+        GoTo 10
+    End Select
+    With Rec
+        .X = 4
+    End With
+    P I, 1, "a"
+10  S = Len(S)
+End Sub
+'@
+Test-Dump 'bound' @{ 'B.bas' = (Get-Utf8 ($bound -split "`r?`n")) } (@'
+== B.bas
+Function F 11:10
+  Block 11:68
+    Assign(Let) 12:5
+      Result F As Double 12:5
+      Binary(Divide) As Double 12:9
+        Convert(Exact) As Double 12:9
+          Variable A As Long 12:9
+        Convert(Exact) As Double 12:9
+          Variable B As Long 12:13
+Sub P 15:5
+  Block 15:50
+Sub Main 18:5
+  Block 18:11
+    Assign(Let) 20:5
+      Variable L As Long 20:5
+      Binary(Add, Wide64) As Long 20:9
+        Convert(Exact) As LongLong 20:9
+          Variable I As Integer 20:9
+        Convert(Exact) As LongLong 20:9
+          Constant(Long 2 bits=00000002) C As Long 20:13
+    Assign(Let) 21:5
+      Variable D As Double 21:5
+      Call F As Double 21:9
+        Variable L As Long 21:11
+        Missing B As Long 21:9
+    Assign(Let) 22:5
+      Field X As Integer 22:5
+        Variable Rec As R 22:5
+      Constant(Integer -1 bits=FFFF) As Integer 22:13
+    If 23:5
+      Binary(Greater) As Boolean 23:8
+        Convert(Exact) As LongLong 23:8
+          Variable L As Long 23:8
+        Convert(Exact) As LongLong 23:8
+          Constant(Long 1 bits=00000001) One As Long 23:12
+      Block 23:21
+        Assign(Let) 23:21
+          Variable I As Integer 23:21
+          Constant(Integer 2 bits=0002) As Integer 23:25
+      Block 23:32
+        Exit(Sub) 23:32
+    For 24:5
+      Variable I As Integer 24:9
+      Constant(Integer 1 bits=0001) As Integer 24:13
+      Constant(Integer 3 bits=0003) As Integer 24:18
+      Constant(Integer 2 bits=0002) As Integer 24:25
+      Block 24:26
+        Assign(Let) 25:9
+          Variable L As Long 25:9
+          Binary(Multiply, Wide64) As Long 25:13
+            Convert(Exact) As LongLong 25:13
+              Variable L As Long 25:13
+            Convert(Exact) As LongLong 25:13
+              Constant(Integer 2 bits=0002) As Integer 25:17
+    Select As Long 27:5
+      Variable L As Long 27:17
+      Case 28:5
+        CaseTest 28:10
+          Convert(Exact) As Long 28:10
+            Constant(Integer 1 bits=0001) As Integer 28:10
+          -
+        CaseTest(flags 1) 28:13
+          Convert(Exact) As Long 28:13
+            Constant(Integer 2 bits=0002) As Integer 28:13
+          Convert(Exact) As Long 28:18
+            Constant(Integer 3 bits=0003) As Integer 28:18
+          -
+        CaseTest(flags 194) 28:21
+          Convert(Exact) As Long 28:26
+            Constant(Integer 4 bits=0004) As Integer 28:26
+          -
+        Block 28:27
+      Case(flags 1) 29:5
+        Block 29:14
+          GoTo 10 30:9
+    With 32:5
+      Variable Rec As R 32:10
+      Block 32:13
+        Assign(Let) 33:9
+          Field X As Integer 33:9
+            WithObject As R 33:9
+              Variable Rec As R 32:10
+          Constant(Integer 4 bits=0004) As Integer 33:14
+    CallStatement 35:5
+      Call P 35:5
+        Variable I As Integer 35:7
+        ParamArray As Variant() 35:5
+          Convert(ToVariant) As Variant 35:10
+            Constant(Integer 1 bits=0001) As Integer 35:10
+          Convert(ToVariant) As Variant 35:13
+            Constant(String "a") As String 35:13
+    Label 10 36:1
+    Assign(Let) 36:5
+      Variable S As String 36:5
+      NotBuilt Len(S) As ? 36:9
+        Variable S As String 36:13
+'@ -split "`r?`n") -Dump 'bound'
 Complete-Gate

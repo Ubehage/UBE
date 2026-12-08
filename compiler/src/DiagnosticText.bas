@@ -109,6 +109,61 @@ Public Function DiagnosticMessage(ByVal Code As Long, First As String, Second As
         DiagnosticMessage = "Invalid length for fixed-length string"
     Case CodeRangeNoValues
         DiagnosticMessage = "Range has no values"
+    Case CodeProcedureNotDefined
+        DiagnosticMessage = "Sub or Function not defined"
+    Case CodeArgumentNotOptional
+        DiagnosticMessage = "Argument not optional"
+    Case CodeWrongArgumentCount
+        DiagnosticMessage = "Wrong number of arguments or invalid property assignment"
+    Case CodeNamedArgumentNotFound
+        DiagnosticMessage = "Named argument not found"
+    Case CodeNamedArgumentTwice
+        DiagnosticMessage = "Named argument already specified"
+    Case CodeNamedParamArray
+        DiagnosticMessage = "Argument in ParamArray may not be named"
+    Case CodeByRefMismatch
+        DiagnosticMessage = "ByRef argument type mismatch"
+    Case CodeVariableRequired
+        DiagnosticMessage = "Variable required - can't assign to this expression"
+    Case CodeExpectedFunctionOrVariable
+        DiagnosticMessage = "Expected Function or variable"
+    Case CodeExpectedProcedure
+        DiagnosticMessage = "Expected Sub, Function, or Property"
+    Case CodeAssignToConstant
+        DiagnosticMessage = "Assignment to constant not permitted"
+    Case CodeAssignToFunction
+        DiagnosticMessage = "Function call on left-hand side of assignment must return Variant or Object"
+    Case CodeTypeMismatch
+        DiagnosticMessage = "Type mismatch"
+    Case CodeInvalidQualifier
+        DiagnosticMessage = "Invalid qualifier"
+    Case CodeUnqualifiedReference
+        DiagnosticMessage = "Invalid or unqualified reference"
+    Case CodeInvalidMe
+        DiagnosticMessage = "Invalid use of Me keyword"
+    Case CodeInvalidProperty
+        DiagnosticMessage = "Invalid use of property"
+    Case CodeReadOnlyProperty
+        DiagnosticMessage = "Can't assign to read-only property"
+    Case CodeLabelNotDefined
+        DiagnosticMessage = "Label not defined"
+    Case CodeForVariableInUse
+        DiagnosticMessage = "For control variable already in use"
+    Case CodeInvalidNextVariable
+        DiagnosticMessage = "Invalid Next control variable reference"
+    Case CodeExitNotAllowed
+        ' VB6's words for each Exit, given by the binder.
+        DiagnosticMessage = First
+    Case CodeObjectRequired
+        DiagnosticMessage = "Object required"
+    Case CodeExpectedArray
+        DiagnosticMessage = "Expected array"
+    Case CodeWrongDimensions
+        DiagnosticMessage = "Wrong number of dimensions"
+    Case CodeAssignToArray
+        DiagnosticMessage = "Can't assign to array"
+    Case CodeInvalidWith
+        DiagnosticMessage = "With object must be user-defined type, Object, or Variant"
     Case CodeConstantNotBuilt
         DiagnosticMessage = "Not built yet in a constant: " & First
     Case CodeConstantRequired

@@ -68,17 +68,18 @@ Copy-Item -LiteralPath (Join-Path $fake23 'clang.exe') -Destination $clangOnly
 Test-Run 'a project alone: the command is valid' @($project) 2 $notBuilt
 $valid = @(
     @('/out', (Join-Path $folder 'Hello.exe')), @('/opt:0'), @('/opt:2'), @('/opt:s'), @('/OPT:S'), @('/jobs', '4'),
-    @('/root', $root), @('/llvm', $llvm), @('/timings'), @('/dump:bound'),
+    @('/root', $root), @('/llvm', $llvm), @('/timings'),
     @('/dump:lowered'), @('/nocache'), @('/timelimit', '60'), @('/maxerrors', '5'), @('/jobs', '2147483647')
 )
 foreach ($option in $valid) {
     Test-Run "valid option $($option -join ' ')" (@($project) + $option) 2 $notBuilt
 }
-# /dump:tokens, /dump:syntax and /dump:symbols alone are built (P1, P3, P4, P5): the build
+# /dump:tokens, /dump:syntax, /dump:symbols and /dump:bound alone are built (P1, P3-P7): the build
 # ends after the dump with exit code 0.
 Test-Run 'valid option /dump:tokens' @($project, '/dump:tokens') 0 '== .*Hello\.bas'
 Test-Run 'valid option /dump:syntax' @($project, '/dump:syntax') 0 '== .*Hello\.bas'
 Test-Run 'valid option /dump:symbols' @($project, '/dump:symbols') 0 '== .*Hello\.bas'
+Test-Run 'valid option /dump:bound' @($project, '/dump:bound') 0 '== .*Hello\.bas'
 Test-Run 'every option at once, options before the project' @('/out', (Join-Path $folder 'Hello.exe'), '/opt:2', '/jobs', '3', '/root', $root, '/llvm', $llvm, '/timings', '/dump:tokens', '/dump:syntax', '/dump:symbols', '/dump:bound', '/dump:lowered', '/nocache', '/timelimit', '10', '/maxerrors', '1', $project) 2 $notBuilt
 Test-Run 'a relative project path from the current folder' @('Hello.UBE') 2 $notBuilt -Folder (Join-Path $root 'work')
 

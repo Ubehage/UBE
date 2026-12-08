@@ -40,6 +40,7 @@ Public Enum CompilerPhase
     PhaseParse = 8
     PhaseCollect = 9
     PhaseDeclare = 10
+    PhaseBind = 11
 End Enum
 
 ' The optimisation level of /opt; OptimiseAsProject when /opt is not given.
@@ -218,13 +219,49 @@ Public Function Run(Arguments() As String) As Long
         Run = FinishedBuild(Options)
         Exit Function
     End If
-    ' The passes after P6 start here.
-    Run = Refuse("the compiler's passes are not built yet after working out the declarations, so " & Options.ProjectPath & " was not compiled (" & _
-        SourceLoad.ModuleCount(False) & " source files of the project and " & SourceLoad.ModuleCount(True) & " of the library were read).")
+    ' P7: the bound trees. It runs only on declarations without errors.
+    If Not SourceLoad.BindProcedures(Message) Then
+        Run = Refuse(Message)
+        Exit Function
+    End If
+    If Options.DumpBound Then
+        If Not WriteDump(PhaseBind) Then
+            Run = ExitInternalError
+            Exit Function
+        End If
+        If Not Options.DumpLowered Then
+            Run = FinishedBuild(Options)
+            Exit Function
+        End If
+    End If
+    If Diagnostics.ErrorCount() > 0 Then
+        Run = FinishedBuild(Options)
+        Exit Function
+    End If
+    ' The passes after P7 start here.
+    Run = Refuse("the compiler's passes are not built yet after binding, so " & Options.ProjectPath & " was not compiled (" & _
+        SourceLoad.ModuleCount(False) & " source files of the project and " & SourceLoad.ModuleCount(True) & " of the library were read)." & _
+        NotBuiltText())
+End Function
+
+' The parts of the language or the library not built yet that the build uses,
+' as a sentence after the refusal, or "" when it uses none.
+Private Function NotBuiltText() As String
+    Dim What As String
+    Dim File As Long
+    Dim Start As Long
+    Dim Line As Long
+    Dim Column As Long
+    Dim Count As Long
+    Count = BindCore.NotBuiltTotal(What, File, Start)
+    If Count = 0 Then Exit Function
+    SourceLoad.FilePosition File, Start, Line, Column
+    NotBuiltText = " It uses " & Count & " parts of the language or the library that are not built yet; the first is " & _
+        What & " at " & SourceLoad.FileShownPath(File) & "(" & Line & "," & Column & ")."
 End Function
 
 ' Writes the dump of the pass After (PhaseScan: the tokens; PhaseParse: the
-' syntax trees; PhaseDeclare: the symbols). Returns False when the dump phase
+' syntax trees; PhaseDeclare: the symbols; PhaseBind: the bound trees). Returns False when the dump phase
 ' did not succeed.
 Private Function WriteDump(ByVal After As Long) As Boolean
     HostWork.Heartbeat PhaseDump, 0
@@ -235,6 +272,8 @@ Private Function WriteDump(ByVal After As Long) As Boolean
         SyntaxDump.WriteSyntaxDump
     Case PhaseDeclare
         SymbolDump.WriteSymbolDump
+    Case PhaseBind
+        BoundDump.WriteBoundDump
     End Select
     WriteDump = HostWork.PhaseSucceeded(PhaseDump)
 End Function
@@ -303,6 +342,8 @@ Public Function PhaseName(ByVal Phase As Long) As String
         PhaseName = "collect"
     Case PhaseDeclare
         PhaseName = "declare"
+    Case PhaseBind
+        PhaseName = "bind"
     End Select
 End Function
 

@@ -18,6 +18,8 @@ Public Enum CompilerJob
     JobParseFiles = 4
     ' P5: one module's names and symbols (SourceLoad.CollectModule).
     JobCollectFiles = 5
+    ' P7: one procedure's bound tree (SourceLoad.BindProcedure).
+    JobBindProcedures = 6
 End Enum
 
 ' Runs work item Index (from 0) of a job.
@@ -33,5 +35,7 @@ Public Sub DoWork(ByVal Job As Long, ByVal Index As Long)
         SourceLoad.ParseModule Index
     Case JobCollectFiles
         SourceLoad.CollectModule Index
+    Case JobBindProcedures
+        SourceLoad.BindProcedure Index
     End Select
 End Sub

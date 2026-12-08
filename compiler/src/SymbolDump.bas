@@ -118,8 +118,8 @@ Private Function DeclaredText(ByVal Index As Long, Symbol As SymbolRecord) As St
     DeclaredText = Text
 End Function
 
-' A value as the dump writes it: its kind, its text and its bits.
-Private Function ValueText(Value As ConstantValue) As String
+' A value as the dumps write it: its kind, its text and its bits.
+Public Function ValueText(Value As ConstantValue) As String
     Dim Settings As RegionalText
     Dim Text As String
     Dim Width As Long

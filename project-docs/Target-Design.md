@@ -1366,7 +1366,7 @@ folder.
 | `/jobs <n>` | worker threads (default: the processor's threads) |
 | `/root <folder>`, `/llvm <folder>` | 5.9 |
 | `/timings` | the time of each pass |
-| `/dump:tokens`, `/dump:syntax`, `/dump:symbols`, `/dump:bound`, `/dump:lowered` | a pass's result as text (`symbols`: after P6, each symbol with its type, a record's size and alignment, a field's offset, a constant's value and bits) |
+| `/dump:tokens`, `/dump:syntax`, `/dump:symbols`, `/dump:bound`, `/dump:lowered` | a pass's result as text (`symbols`: after P6, each symbol with its type, a record's size and alignment, a field's offset, a constant's value and bits; `bound`: after P7, each procedure's tree, a node a line) |
 | `/nocache` | no object cache (6.16) |
 | `/timelimit <s>` | the watchdog's heartbeat limit (5.8) |
 | `/maxerrors <n>` | stop after n errors (default 100) |

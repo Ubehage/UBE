@@ -39,8 +39,10 @@ It starts with P0, loading the project (6.2). Each later pass adds its codes her
   compiler's passes are not built yet after scanning", naming the count of source files
   read from the project and from the library: the fake root's `Hello.UBE`; a project with
   a byte-order mark, LF lines, keys and words in any case, paths outside its folder, with
-  `/`, an absolute path and a file that is also the library's (one module); and the
-  compiler's own `compiler\Compiler.UBE`. A `Library` with `/dump:tokens` and the
+  `/`, an absolute path and a file that is also the library's (one module). Since P7 the
+  refusal reads "â€¦ not built yet after binding". The compiler's own
+  `compiler\Compiler.UBE` is checked with `/dump:symbols` (through P6, exit code 0, no
+  diagnostic): binding it needs the UBE host (`../../Progress.md`, work item 5). A `Library` with `/dump:tokens` and the
   library's own `UBECore.UBE` with `/dump:tokens` end with exit code 0 and dump each of
   their own files.
 - **Never a crash**: 150 project files cut short, with random bytes changed, or with a

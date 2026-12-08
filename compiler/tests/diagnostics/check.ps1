@@ -16,7 +16,7 @@ $root = New-FakeRoot -Parent $folder -SeedExe $seed
 $exe = Join-Path $root 'bootstrap\bin\UBE-Bootstrap.exe'
 $work = Join-Path $root 'work'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
-$notBuilt = "the compiler's passes are not built yet after working out the declarations"
+$notBuilt = "the compiler's passes are not built yet after binding"
 
 # Writes text as UTF-8 without a byte-order mark.
 function Write-Text([string]$Path, [string]$Text) {
@@ -170,7 +170,12 @@ Test-Loads 'the library''s own project with /dump:tokens' (Join-Path $root 'std-
 $repo = Get-UbeRoot
 $compilerSources = @([IO.File]::ReadAllLines((Join-Path $repo 'compiler\Compiler.UBE')) | Where-Object { $_ -match '^\s*Source\s*=' }).Count
 $repoLibrary = @([IO.File]::ReadAllLines((Join-Path $repo 'std-lib\UBECore.UBE')) | Where-Object { $_ -match '^\s*Source\s*=' }).Count
-Test-Loads 'the compiler''s own Compiler.UBE' (Join-Path $repo 'compiler\Compiler.UBE') $compilerSources $repoLibrary @('/root', $repo)
+# The compiler's own source through P6 (/dump:symbols ends the build there) with no
+# diagnostic. Binding it (P7) needs the UBE host and the VB6 functions of the library,
+# which later steps bring (compiler\Progress.md).
+$run = Invoke-Program -Path $exe -Arguments @((Join-Path $repo 'compiler\Compiler.UBE'), '/root', $repo, '/dump:symbols') -WorkingDirectory $work
+$ownFiles = @([regex]::Matches($run.Output, '(?m)^== ')).Count
+Test-Check ((-not $run.TimedOut) -and $run.ExitCode -eq 0 -and @(Get-Diagnostics $run).Count -eq 0 -and $ownFiles -eq $compilerSources) "the compiler's own Compiler.UBE ($compilerSources files, $repoLibrary of the library) passes P0-P6 with no diagnostic" ("$ownFiles files dumped`n" + (Format-Run $run))
 
 # ---- never a crash: cut and corrupted project files -----------------------------------
 $random = New-Object System.Random 20261207
