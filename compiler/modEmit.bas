@@ -143,9 +143,14 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
             Node = Unit.Nodes(Node).FirstChild
           End If
         Case NODE_SELECT
-          'The value is worked out once; a run-time error in it skips the whole block (LANGUAGE.md).
+          'The value is worked out once; a run-time error in it means no Case can match, so it goes to
+          'Case Else, or past the block when there is none (LANGUAGE.md).
           State.Values(Node) = Label
-          Call EmitValue(Unit, State, Node, Label & ".value", Label & ".end")
+          LoopEnd = Label & ".end"
+          If (Unit.Nodes(Node).LastChild <> 0) Then
+            If (Unit.Nodes(Unit.Nodes(Node).LastChild).Flags = 1) Then LoopEnd = Label & ".c" & CStr(Unit.Nodes(Node).LastChild)
+          End If
+          Call EmitValue(Unit, State, Node, Label & ".value", LoopEnd)
           If (Unit.Nodes(Node).FirstChild = 0) Then
             AddLine State, "  br label %" & Label & ".end"
             AddLine State, Label & ".end:"

@@ -100,8 +100,10 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.13** (2026-12-08): if the value after `Select Case` fails with a run-time error, no `Case` can
+  match, so `Case Else` runs.
 - **0.0.12** (2026-12-08): `Select Case` with lists, ranges (`1 To 5`), comparisons (`Is > 5`) and
-  `Case Else`. If the value after `Select Case` fails, the whole block is skipped.
+  `Case Else`.
 - **0.0.11** (2026-12-08): a `For` loop's start, end and step must each fit the counter's type, as in VB6;
   otherwise the loop is skipped.
 - **0.0.10** (2026-12-08): `For ... Next` with `Step`, `Next I, J`, and `Exit For`. As in VB6, the start,
