@@ -1,0 +1,4 @@
+# A name and a colon at the start of a line is a line label in VB6 (measured: Bump: Bump: Bump calls twice); labels are not supported yet.
+compiler-exit = 1
+message = {source}(6,3): error:
+message = label

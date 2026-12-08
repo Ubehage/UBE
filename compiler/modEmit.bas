@@ -38,6 +38,14 @@ Public Function EmitProgram(Unit As SourceUnit, ByVal MainNode As Long) As Strin
   AddLine State, "declare {i128, i1} @llvm.ssub.with.overflow.i128(i128, i128)"
   AddLine State, "declare {i128, i1} @llvm.smul.with.overflow.i128(i128, i128)"
   AddLine State, "declare ptr @llvm.frameaddress.p0(i32)"
+  'The module's variables live as long as the program and start at 0.
+  Node = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Node <> 0)
+    If (Unit.Nodes(Node).Kind = NODE_DIM) Then
+      AddLine State, VariableName(Unit, Node) & " = internal global " & IRType(Unit.Nodes(Node).Flags) & " 0"
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
     If ((Unit.Nodes(Node).Kind = NODE_SUB) Or (Unit.Nodes(Node).Kind = NODE_FUNCTION)) Then
@@ -65,8 +73,8 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   Statement = Unit.Nodes(Procedure).FirstChild
   Do While (Statement <> 0)
     If (Unit.Nodes(Statement).Kind = NODE_DIM) Then
-      AddLine State, "  " & VariableName(Statement) & " = alloca " & IRType(Unit.Nodes(Statement).Flags)
-      AddLine State, "  store " & IRType(Unit.Nodes(Statement).Flags) & " 0, ptr " & VariableName(Statement)
+      AddLine State, "  " & VariableName(Unit, Statement) & " = alloca " & IRType(Unit.Nodes(Statement).Flags)
+      AddLine State, "  store " & IRType(Unit.Nodes(Statement).Flags) & " 0, ptr " & VariableName(Unit, Statement)
     End If
     Statement = NextInSource(Unit, Statement, Procedure)
   Loop
@@ -75,7 +83,7 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   AddLine State, "return:"
   If (Unit.Nodes(Procedure).Kind = NODE_FUNCTION) Then
     Result = Unit.Nodes(Procedure).Link
-    AddLine State, "  %result = load " & IRType(Unit.Nodes(Result).Flags) & ", ptr " & VariableName(Result)
+    AddLine State, "  %result = load " & IRType(Unit.Nodes(Result).Flags) & ", ptr " & VariableName(Unit, Result)
     AddLine State, "  ret " & IRType(Unit.Nodes(Result).Flags) & " %result"
   Else
     AddLine State, "  ret void"
@@ -383,7 +391,7 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
   Dim Target As String
 
   TargetType = Unit.Nodes(Unit.Nodes(Statement).Link).Flags
-  Target = VariableName(Unit.Nodes(Statement).Link)
+  Target = VariableName(Unit, Unit.Nodes(Statement).Link)
   EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Prefix
   Value = State.Values(Unit.Nodes(Statement).Extra)
   Fits = NewTemp(State)
@@ -631,7 +639,7 @@ Private Function LoadVariable(Unit As SourceUnit, State As EmitState, ByVal Decl
 
   Name = NewTemp(State)
   If TypeIsSigned(Unit.Nodes(Declaration).Flags) Then Widen = "sext" Else Widen = "zext"
-  AddLine State, "  " & Name & " = load " & IRType(Unit.Nodes(Declaration).Flags) & ", ptr " & VariableName(Declaration)
+  AddLine State, "  " & Name & " = load " & IRType(Unit.Nodes(Declaration).Flags) & ", ptr " & VariableName(Unit, Declaration)
   AddLine State, "  " & Name & ".wide = " & Widen & " " & IRType(Unit.Nodes(Declaration).Flags) & " " & Name & " to i128"
   LoadVariable = Name & ".wide"
 End Function
@@ -715,7 +723,7 @@ Private Sub EmitStore(Unit As SourceUnit, State As EmitState, ByVal Value As Str
   TypeCode = Unit.Nodes(Declaration).Flags
   EmitCheckFits State, Value, TypeCode, Prefix, ErrorLabel
   AddLine State, "  %" & Prefix & ".value = trunc i128 " & Value & " to " & IRType(TypeCode)
-  AddLine State, "  store " & IRType(TypeCode) & " %" & Prefix & ".value, ptr " & VariableName(Declaration)
+  AddLine State, "  store " & IRType(TypeCode) & " %" & Prefix & ".value, ptr " & VariableName(Unit, Declaration)
 End Sub
 
 'Goes on when a 128-bit value fits a type; otherwise stores error 6 and jumps to ErrorLabel. Prefix names
@@ -731,9 +739,14 @@ Private Sub EmitCheckFits(State As EmitState, ByVal Value As String, ByVal TypeC
   AddLine State, Prefix & ".store:"
 End Sub
 
-'Returns the IR name of a variable's memory: %v and the number of its Dim node, so any name works.
-Private Function VariableName(ByVal Declaration As Long) As String
-  VariableName = "%v" & CStr(Declaration)
+'Returns the IR name of a variable's memory, made from the number of its Dim node, so any name works: %v for
+'a variable of a procedure, @g for one of the module.
+Private Function VariableName(Unit As SourceUnit, ByVal Declaration As Long) As String
+  If (Unit.Nodes(Declaration).Parent = Unit.Root) Then
+    VariableName = "@g" & CStr(Declaration)
+  Else
+    VariableName = "%v" & CStr(Declaration)
+  End If
 End Function
 
 'Returns the IR type of a whole-number type.

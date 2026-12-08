@@ -50,11 +50,11 @@ The road ahead:
   ```
 
 - **Also works:** whole-number variables and expressions, division (`\` and `Mod`), comparisons, logic
-  operators, `Boolean`, `If`, `Do`, `While` and `For` loops, `Select Case`, and `Sub` and `Function`
-  (no parameters yet).
+  operators, `Boolean`, `If`, `Do`, `While` and `For` loops, `Select Case`, `Sub` and `Function` (no
+  parameters yet), and variables of the module.
 - **Tested:** over 500 test cases, and a test that feeds the compiler over a thousand damaged files: it
   never crashes.
-- **Next:** variables outside procedures, then parameters (`ByVal` and `ByRef`).
+- **Next:** parameters (`ByVal` and `ByRef`).
 
 ## Frequently Asked Questions
 
@@ -101,6 +101,10 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.16** (2026-12-08): variables of the module (`Dim`, `Private`, `Public`, `Global` before the first
+  procedure); they keep their values between calls, and a procedure's own variable of the same name wins.
+  A name and a colon at the start of a line (`Bump:`) is a line label in VB6, not a call: UBE 0.0.15 called
+  it, and now refuses it until labels are supported.
 - **0.0.15** (2026-12-08): `Sub` and `Function` (without parameters yet), in any order, `Public` or
   `Private`; calls with and without `Call`; `Exit Sub` and `Exit Function`; recursion. Inside a Function,
   its name reads its value, as in VB6, so `Main = Main + 1` now works. Calling too deep never crashes a

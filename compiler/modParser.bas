@@ -15,12 +15,14 @@ End Type
 
 'Builds the unit's tree from its tokens. Stops at the first error, which it records in the unit.
 Public Sub ParseModule(Unit As SourceUnit)
+  Dim AfterProcedure As Boolean
+
   Unit.Cursor = 1
   Unit.Root = AddNode(Unit, NODE_MODULE, 1, 0)
   Do
     SkipEmptyLines Unit
     If (Unit.Tokens(Unit.Cursor).Kind = TOKEN_END_OF_FILE) Then Exit Do
-    ParseTopLevel Unit
+    ParseTopLevel Unit, AfterProcedure
     If HasError(Unit) Then Exit Sub
   Loop
 End Sub
@@ -50,37 +52,39 @@ Private Function ExpectLineEnd(Unit As SourceUnit) As Boolean
   End If
 End Function
 
-'Parses one line outside any procedure.
-Private Sub ParseTopLevel(Unit As SourceUnit)
+'Parses one line outside any procedure. AfterProcedure tells whether a procedure came before; it is set
+'here when one does.
+Private Sub ParseTopLevel(Unit As SourceUnit, ByRef AfterProcedure As Boolean)
   Dim Token As Long
+  Dim IsProcedureStart As Boolean
 
   Token = Unit.Cursor
+  IsProcedureStart = (TokenIs(Unit, (Token + 1), "sub") Or TokenIs(Unit, (Token + 1), "function"))
   If TokenIs(Unit, Token, "attribute") Then
     ParseAttribute Unit
   ElseIf TokenIs(Unit, Token, "option") Then
     ParseOption Unit
   ElseIf (TokenIs(Unit, Token, "sub") Or TokenIs(Unit, Token, "function")) Then
+    AfterProcedure = True
     ParseProcedure Unit, Token
-  ElseIf TokenIs(Unit, Token, "public") Then
-    If (TokenIs(Unit, (Token + 1), "sub") Or TokenIs(Unit, (Token + 1), "function")) Then
-      Unit.Cursor = (Unit.Cursor + 1)
-      ParseProcedure Unit, Token
-    Else
-      SetErrorAt Unit, (Token + 1), "Only Public Sub and Public Function are supported yet."
-    End If
-  ElseIf TokenIs(Unit, Token, "private") Then
-    If Not (TokenIs(Unit, (Token + 1), "sub") Or TokenIs(Unit, (Token + 1), "function")) Then
-      SetErrorAt Unit, (Token + 1), "Only Private Sub and Private Function are supported yet."
-    ElseIf (TokenIs(Unit, (Token + 2), "main")) Then
+  ElseIf ((TokenIs(Unit, Token, "public") Or TokenIs(Unit, Token, "private")) And IsProcedureStart) Then
+    If (TokenIs(Unit, Token, "private") And TokenIs(Unit, (Token + 2), "main")) Then
       SetErrorAt Unit, Token, "Main cannot be Private: the program could not start in it."
     Else
+      AfterProcedure = True
       Unit.Cursor = (Unit.Cursor + 1)
       ParseProcedure Unit, Token
     End If
+  ElseIf (TokenIs(Unit, Token, "dim") Or TokenIs(Unit, Token, "private") Or TokenIs(Unit, Token, "public") Or TokenIs(Unit, Token, "global")) Then
+    'Variables of the module: before the first procedure, as in VB6 ("Only comments may appear after End Sub").
+    If AfterProcedure Then
+      SetErrorAt Unit, Token, "Variables outside procedures must come before the first Sub or Function; only comments may come after them."
+      Exit Sub
+    End If
+    ParseDim Unit, Unit.Root
+    If Not HasError(Unit) Then Call ExpectLineEnd(Unit)
   ElseIf TokenIs(Unit, Token, "end") Then
     SetErrorAt Unit, Token, "This End has no Sub or Function to end."
-  ElseIf TokenIs(Unit, Token, "dim") Then
-    SetErrorAt Unit, Token, "Variables outside a procedure are not supported yet."
   Else
     SetErrorAt Unit, Token, "Only a Sub or a Function can be written here; statements belong inside them."
   End If
@@ -298,6 +302,13 @@ Private Sub ParseLine(Unit As SourceUnit, ByVal Procedure As Long, Blocks As Blo
   Dim Token As Long
   Dim Node As Long
 
+  'VB6 (measured): a name and a colon at the start of a line, indented or not, is a line label, not a call.
+  Token = Unit.Cursor
+  If ((Unit.Tokens(Token).Kind = TOKEN_NAME) And Not TokenIsKeyword(Unit, Token) And SymbolIs(Unit, (Token + 1), ":")) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & ": at the start of a line is a line label, which is not supported yet. " & _
+      "To call " & TokenText(Unit, Token) & " there, write Call " & TokenText(Unit, Token) & "."
+    Exit Sub
+  End If
   Do
     Token = Unit.Cursor
     If ((Unit.Tokens(Token).Kind = TOKEN_END_OF_LINE) Or (Unit.Tokens(Token).Kind = TOKEN_END_OF_FILE)) Then
