@@ -1,4 +1,0 @@
-Type=Exe
-Name=silent
-Module=Program; Program.bas
-Module=TestOutput; ..\..\support\TestOutput.bas

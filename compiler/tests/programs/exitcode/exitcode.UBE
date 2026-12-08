@@ -1,4 +1,0 @@
-Type=Exe
-Name=exitcode
-Module=Program; Program.bas
-Module=TestOutput; ..\..\support\TestOutput.bas

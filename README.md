@@ -1,130 +1,78 @@
-# UBE — Work in Progress
+# UBE: Work in Progress
 
-**UBE** is a new native, 64-bit programming language and compiler inspired by classic Visual Basic 6.
+**UBE** (Ube's Basic Experiment) is a compiler for the language of Visual Basic 6 that makes small, fast,
+native 64-bit programs through LLVM.
 
 <p align="center">
-  <img src="media/logo.png" alt="UBE — Ube's Basic Experiment. Visual Basic, but out of the Kindergarten." width="900">
+  <img src="media/logo.png" alt="UBE: Ube's Basic Experiment. Visual Basic, but out of the Kindergarten." width="900">
 </p>
 
 <p align="center"><sub><em>Dreamed up by an idiot. Brought to life with AI.</em></sub></p>
 
+## A fresh start
+
+UBE started again from an empty folder on 2026-12-08. Earlier attempts built on a foundation that turned
+out to be wrong, and every reset kept building on it. Their history is still in this repository, but
+nothing comes back because it existed.
+
+This time UBE grows one small, tested step at a time. Nothing counts as working until a test shows it.
+
 ## Vision
-UBE keeps the readable syntax and direct workflow that made classic Basic easy
-to learn and productive to use. It adds clearly defined modern behavior,
-strict types, native threads, managed memory, portable libraries, and a fully
-64-bit toolchain.
 
-UBE programs should compile to small, fast native executables. The compiler and
-standard library are intended to remain understandable, dependency-minimal,
-and portable across supported operating systems.
+UBE keeps the readable syntax and direct workflow that made classic Basic easy to learn and productive to
+use, and leaves its historical limits behind: fully 64-bit, native threads, managed memory and a portable
+library. In the words of its creator: *"Close to C, with Basic's friendliness."*
 
-The long-term goal is a complete native development system:
+The road ahead:
 
-- the UBE language and optimizing compiler;
-- a portable standard library written in UBE;
-- source-level debugging;
-- a responsive native IDE with the simplicity of the VB6 environment; and
-- tools for building, testing, packaging, and maintaining UBE programs.
-
+- **The compiler builds itself.** UBE is written in the part of VB6 it understands itself. VB6 builds it
+  the first time (the *seed*); after that, UBE compiles its own source into a native 64-bit program.
+- **Full VB6 syntax, plus UBE's additions**: `LongLong` and `LongPtr`, threads (`CallNew`, `SyncLock`),
+  types that contain themselves, extensible native types and inline assembly.
+- **A minimal compiler core.** Strings, arrays, objects, `Variant`, `Currency`, `Date` and VB6's functions
+  are library code written in UBE. Programs need no runtime DLL.
+- **An IDE** with the simplicity of the VB6 environment.
+- **Linux and macOS**, through the self-built compiler.
 
 ## Project status
-*UBE is in early development and is not ready for production use.*
 
-**Where UBE is today**
+*UBE is in early development and is not ready for any use.*
 
-- UBE was rebuilt from scratch, with a new plan, and now compiles its first
-  programs into real 64-bit .exe files.
-- **Ready:** whole numbers, variables, If, every kind of loop, Subs and
-  Functions across several modules, and calls into Windows. The test programs
-  give exactly the same results as VB6, and all tests pass.
-- **Ready:** errors while a program runs are silent, as UBE's rules say, and
-  mistakes in a program get clear messages in VB6's own words.
-- **Next:** records, constants, fixed-size arrays and Select Case; printing to
-  the console; and stepping through a program in a debugger.
+**Where UBE is today:** at the very beginning.
 
-See the [language definition](lang-doc/language-spec.md) and the
-[roadmap](compiler/Roadmap.md) for details.
-
+- **Ready:** the goal, the owner's language decisions and the plan for the first steps.
+- **Next:** the smallest program that does something you can check: `Function Main() As Long` that sets
+  `Main = 42` compiles into a real 64-bit .exe whose exit code is 42.
 
 ## Frequently Asked Questions
-- Is UBE an attempt to create Visual Basic 7?<br>
-  **No.**<br>
-  TwinBASIC is carrying the Visual Basic legacy forward, with a strong focus on compatibility with existing VB6 code.<br>
-  UBE is a different experiment.<br>
-  The idea behind UBE is simple: <i>What if we took a language designed for beginners and kept extending it until it could do virtually anything?</i><br>
-  UBE takes inspiration from the simplicity, readability and accessibility of classic Visual Basic, but does not consider VB6 Runtime-compatibility a design requirement.<br>
-- So, what exactly is UBE?<br>
-  UBE is an attempt to build a powerful, modern, general-purpose programming language around the original philosophy of BASIC: Programming should be understandable, approachable and enjoyable.<br>
-  The goal is not to make a simpler language. It is to make advanced capabilities accessible through a simple language.<br>
-  In other words, UBE aims to preserve VB's friendliness without preserving its historical limitations.<br>
-- What makes UBE different from Visual Basic 6?<br>
-  Several things, both internally and in the language itself:
-  - **A minimal compiler core.**<br>
-    UBE's compiler is designed to understand only the essential building blocks of the language. Much of the higher-level functionality is implemented in a separate standard library.<br>
-  - **Extensible native types.**<br>
-    UBE aims to allow developers to define their own native data types, including their memory representation and how values are accessed and destroyed.<br>
-  - **Modern compilation.**<br>
-    UBE uses LLVM as its backend, allowing the compiler to target different architectures without requiring a separate code generator for each platform.<br>
-  - **Strict declarations, friendly conversions.**<br>
-    Variables must be explicitly declared and types are checked, but the runtime still supports convenient automatic conversions where they make sense.<br>
-  - **A different approach to runtime errors.**<br>
-    Runtime errors happen silently. A failed function or statement returns nothing and aborts the whole statement it is part of. Err records the error information, and WasError tells whether an error has happened. An enabled handler can redirect execution. Err.Raise goes to the raising procedure's own error handler when one is enabled and not already running; under On Error Resume Next the next statement runs; otherwise Err.Raise exits the raising procedure immediately, so it must perform its own resource cleanup beforehand.<br>
-- Will UBE compile existing VB6 projects?<br>
-  **Yes. All valid VB6 code is intended to compile in UBE.**<br>
-  UBE preserves VB6 syntax while deliberately reconsidering some of its underlying semantics, including error handling, type conversions, and other runtime behaviors.<br>
-  This means existing VB6 code will compile without modification, but certain VB6 quirks may behave differently.<br>
-  *If exact VB6 behavior is a requirement, TwinBASIC is likely the better choice for you.*
-- Is UBE designed for beginners or experienced programmers?<br>
-  **Both.**<br>
-  A beginner should be able to write a simple program without first understanding memory management, compiler architecture or complex type systems.<br>
-  An experienced developer should be able to access those capabilities when needed.<br>
-  Complexity is available, not mandatory.<br>
-- Is UBE ready for production use?<br>
-  **Not yet.**<br>
-  UBE is under active development.<br>
-- Is UBE intended to replace Visual Basic, TwinBASIC or other programming languages?<br>
-  **No.**<br>
-  UBE is being developed just because I want to.<br>
 
+- **Is UBE an attempt to create Visual Basic 7?**<br>
+  No. twinBASIC carries the Visual Basic legacy forward, with a strong focus on compatibility with existing
+  VB6 code. UBE is a different experiment: *what if we took a language designed for beginners and kept
+  extending it until it could do virtually anything?*
+- **Will UBE compile existing VB6 projects?**<br>
+  Valid VB6 code is meant to compile. UBE keeps VB6's syntax but deliberately reconsiders some of what
+  happens underneath, so certain VB6 quirks behave differently. Two examples: whole-number arithmetic is
+  done in 64 bits, so a large result does not overflow halfway; and run-time errors never stop the program
+  or show a message. The failing statement is skipped, and `Err` and `WasError` tell what happened.
+  *If exact VB6 behavior is a requirement, twinBASIC is likely the better choice for you.*
+- **Is UBE for beginners or experienced programmers?**<br>
+  Both. A beginner should be able to write a simple program without first understanding memory management
+  or compiler architecture. An experienced developer should be able to reach those capabilities when
+  needed. Complexity is available, not mandatory.
+- **Is UBE meant to replace Visual Basic, twinBASIC or other languages?**<br>
+  No. UBE is being developed just because I want to.
 
 ## How UBE is being built
-UBE is created by Ube, who defines the vision, product direction, and final
-decisions. AI coding agents help turn that direction into specifications,
-compiler code, tests, documentation, and project tooling.
 
-The agents work inside repository-defined boundaries. Their work is reviewed
-against the language specification, automated tests, and Ube's requirements.
-AI is used as an engineering tool; project
-ownership and design authority remain with Ube.
+UBE is created by Ube, who defines the vision, product direction and final decisions. AI coding agents
+help turn that direction into compiler code, tests and documentation. Their work is checked against
+automated tests and Ube's requirements; project ownership and design authority remain with Ube.
 
-## First public-release goals
+## Building
 
-- Familiar Basic syntax with clearly defined modern behavior.
-- Small, fast 64-bit native programs.
-- Reliable compilation with support for multithreaded builds.
-- A reusable, portable standard library.
-- Clear diagnostics, debugging support, and complete offline documentation.
-
-## Development builds
-
-The compiler is not yet available as a packaged release. Building it needs
-only VB6 and LLVM/Clang, and no scripts: open `bootstrap\UBE-Bootstrap.vbp` in
-VB6 and make it. That gives the *seed*, the compiler's own source built by
-VB6. Run once, the seed builds the compiler, which then builds itself twice
-and checks that both results are identical. The compiler itself is not
-written yet, so today the seed only checks its command line and reports what
-is missing. See the [bootstrap documentation](bootstrap/README.md).
-
-## Repository guide
-
-- [docs/](docs/index.html) — the UBE language manual, readable offline
-- [lang-doc/](lang-doc/README.md) — the language specification and grammar
-- [project-docs/](project-docs/README.md) — the design, architecture and development roadmap
-- [compiler/](compiler/README.md) — the UBE compiler, written in UBE, and its tests
-- [std-lib/](std-lib/README.md) — UBECore, the standard library, including the runtime support every program uses
-- [bootstrap/](bootstrap/README.md) — the VB6 project and host modules with which VB6 builds the first compiler
-- [samples/](samples/README.md) — plans for the sample programs
-- [Workplan.md](Workplan.md) — the current work checkpoint
+There is nothing to build yet. When there is, it will need only VB6 and LLVM: open the VB6 project and
+make it. That gives the seed, which then compiles UBE's own source.
 
 ## License and credits
 
@@ -133,12 +81,11 @@ UBE is open-source software. See [LICENSE](LICENSE) for license terms and
 
 ## Support development
 
-UBE is free and open-source. Donations are appreciated and help the project
-progress faster. You can support it through
-[GitHub Sponsors](https://github.com/sponsors/Ubehage) or
+UBE is free and open-source. Donations are appreciated and help the project progress faster. You can
+support it through [GitHub Sponsors](https://github.com/sponsors/Ubehage) or
 [PayPal](https://www.paypal.me/Ubehage).
 
 ## Community
 
-Join the [UBE Discord](https://discord.gg/XZjSw6wxhR) to suggest ideas, report
-bugs, and follow development.
+Join the [UBE Discord](https://discord.gg/XZjSw6wxhR) to suggest ideas, report bugs, and follow
+development.

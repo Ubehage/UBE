@@ -1,5 +1,0 @@
-Type=Exe
-Name=procedures
-Module=Program; Program.bas
-Module=Helpers; Helpers.bas
-Module=TestOutput; ..\..\support\TestOutput.bas
