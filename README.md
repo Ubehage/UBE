@@ -51,10 +51,11 @@ The road ahead:
 
 - **Also works:** whole-number variables and expressions, division (`\` and `Mod`), comparisons, logic
   operators, `Boolean`, `If`, `Do`, `While` and `For` loops, `Select Case`, `Sub` and `Function` with
-  `ByVal` and `ByRef` parameters, variables of the module, and programs of several modules.
+  `ByVal` and `ByRef` parameters, variables of the module, and programs of several modules (also
+  `Module2.S`).
 - **Tested:** over 650 test cases, and a test that feeds the compiler over two thousand damaged files: it
   never crashes.
-- **Next:** names with their module in front (`Module2.S`), then `Const`.
+- **Next:** `Const` and the other forms of numbers.
 
 ## Frequently Asked Questions
 
@@ -105,6 +106,12 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.20** (2026-12-08): Names with their module in front: `Module2.S`, `Call Module2.S(7)`,
+  `X = Module2.F`, `Module2.G = 1`, `For Module2.G = 1 To 3`. As in VB6, this picks one of two `Public` names
+  of the same name, works for the module's own `Private` names too, and passes a variable `ByRef` as
+  itself. A variable or procedure named like the module hides the module, and inside a `Function` its own
+  name with the module in front calls it again. The project's name in front (`Program.Module2.S`) is not
+  supported yet.
 - **0.0.19** (2026-12-08): Programs of several modules: `ube Program.UBE Program.exe` compiles a project
   file in VB6's `.vbp` form (a `.vbp` works too). As in VB6, a module sees its own names first, then the
   `Public` procedures and variables of the other modules; `Private` ones and those declared with `Dim` stay

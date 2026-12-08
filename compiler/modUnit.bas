@@ -125,6 +125,7 @@ Public Type NodeInfo
   NextSibling As Long
   Parent As Long       'the node it was added under (0 for expression nodes)
   Origin As Long       'in a copy under a NODE_FOREIGN: the node number in the module it comes from
+  Qualifier As Long    'the token of a module's name written in front of the node's name (Module2.S), or 0
 End Type
 
 'A source file and everything the compiler has found in it.

@@ -24,6 +24,9 @@ Private Type NameScope
   Foreign As NameTable     'the Public names of the other modules (their copies under the NODE_FOREIGNs)
   Ambiguous As NameTable   'names that more than one other module makes Public (the second copy)
   Hidden As NameTable      'the Private names of the other modules, only to say why they cannot be used
+  Modules As NameTable     'the modules' names: the unit's root for its own, the NODE_FOREIGN of each other
+  Members As NameTable     '"module.name" of the other modules' Public names, for Module2.S
+  HiddenMembers As NameTable '"module.name" of their Private names, only to say why they cannot be used
   Procedure As Long        'the procedure being checked
 End Type
 
@@ -171,12 +174,17 @@ Public Function CheckModule(Unit As SourceUnit) As Boolean
   Dim Node As Long
   Dim Copy As Long
   Dim Folded As String
+  Dim ModuleFolded As String
 
   NewNameTable Scope.Procedures
   NewNameTable Scope.Module
   NewNameTable Scope.Foreign
   NewNameTable Scope.Ambiguous
   NewNameTable Scope.Hidden
+  NewNameTable Scope.Modules
+  NewNameTable Scope.Members
+  NewNameTable Scope.HiddenMembers
+  If (Len(Unit.ModuleName) > 0) Then AddName Scope.Modules, FoldName(Unit.ModuleName), Unit.Root
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
     Select Case Unit.Nodes(Node).Kind
@@ -185,15 +193,21 @@ Public Function CheckModule(Unit As SourceUnit) As Boolean
       Case NODE_DIM
         AddName Scope.Module, TokenFolded(Unit, Unit.Nodes(Node).Token), Node
       Case NODE_FOREIGN
+        ModuleFolded = TokenFolded(Unit, Unit.Nodes(Node).Extra)
+        If (Unit.Nodes(Node).Link <> FOREIGN_PRIVATE) Then AddName Scope.Modules, ModuleFolded, Node
         Copy = Unit.Nodes(Node).FirstChild
         Do While (Copy <> 0)
           If (Unit.Nodes(Copy).Kind = NODE_DIM) Then Folded = TokenFolded(Unit, Unit.Nodes(Copy).Token) Else Folded = TokenFolded(Unit, Unit.Nodes(Copy).Extra)
           If (Unit.Nodes(Node).Link = FOREIGN_PRIVATE) Then
             If (LookUp(Scope.Hidden, Folded) = 0) Then AddName Scope.Hidden, Folded, Copy
-          ElseIf (LookUp(Scope.Foreign, Folded) = 0) Then
-            AddName Scope.Foreign, Folded, Copy
-          ElseIf (LookUp(Scope.Ambiguous, Folded) = 0) Then
-            AddName Scope.Ambiguous, Folded, Copy
+            AddName Scope.HiddenMembers, ModuleFolded & "." & Folded, Copy
+          Else
+            AddName Scope.Members, ModuleFolded & "." & Folded, Copy
+            If (LookUp(Scope.Foreign, Folded) = 0) Then
+              AddName Scope.Foreign, Folded, Copy
+            ElseIf (LookUp(Scope.Ambiguous, Folded) = 0) Then
+              AddName Scope.Ambiguous, Folded, Copy
+            End If
           End If
           Copy = Unit.Nodes(Copy).NextSibling
         Loop
@@ -251,20 +265,98 @@ Private Function LookUpProcedure(Unit As SourceUnit, Scope As NameScope, ByVal T
   LookUpProcedure = Found
 End Function
 
-'Records why a name cannot be used when another module has it as Private; returns True when it did.
+'Records why a name cannot be used when another module has it as Private, or when it is a module's name;
+'returns True when it did.
 Private Function ReportHidden(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long) As Boolean
   Dim Found As Long
 
   Found = LookUp(Scope.Hidden, TokenFolded(Unit, Token))
-  If (Found = 0) Then Exit Function
-  If (Unit.Nodes(Found).Kind = NODE_DIM) Then
-    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Private variable of " & ModuleOf(Unit, Found) & _
+  If (Found <> 0) Then
+    ReportPrivateCopy Unit, Token, Found
+    ReportHidden = True
+  ElseIf (LookUp(Scope.Modules, TokenFolded(Unit, Token)) <> 0) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a module; write " & TokenText(Unit, Token) & _
+      ".<name> to use a name in it (VB6: Expected variable or procedure, not module)."
+    ReportHidden = True
+  End If
+End Function
+
+'Records that a token names a Private declaration of another module (Copy is its copy).
+Private Sub ReportPrivateCopy(Unit As SourceUnit, ByVal Token As Long, ByVal Copy As Long)
+  If (Unit.Nodes(Copy).Kind = NODE_DIM) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Private variable of " & ModuleOf(Unit, Copy) & _
       " (declared with Dim or Private): only that module can use it. Declare it Public there to use it here."
   Else
-    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Private " & ProcedureKind(Unit, Found) & " of " & ModuleOf(Unit, Found) & _
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Private " & ProcedureKind(Unit, Copy) & " of " & ModuleOf(Unit, Copy) & _
       ": only that module can call it. Make it Public there to call it from here."
   End If
-  ReportHidden = True
+End Sub
+
+'Returns what <Qualifier>.<Token> names: a module variable or procedure of the module the qualifier names
+'(its own module: Private ones too, never a procedure's local; another module: its Public ones). As in VB6
+'(measured 2026-12-08), a variable or procedure with the module's name hides the module. Returns 0 after
+'recording why there is nothing.
+Private Function FindQualified(Unit As SourceUnit, Scope As NameScope, ByVal Qualifier As Long, ByVal Token As Long) As Long
+  Dim Found As Long
+  Dim Group As Long
+  Dim Key As String
+
+  Found = FindVariable(Unit, Scope, Qualifier)
+  If HasError(Unit) Then Exit Function
+  If (Found <> 0) Then
+    SetErrorAt Unit, Qualifier, TokenText(Unit, Qualifier) & " is a variable here, not a module, so no name can follow it after a dot (VB6: Invalid qualifier)."
+    Exit Function
+  End If
+  Found = LookUpProcedure(Unit, Scope, Qualifier)
+  If HasError(Unit) Then Exit Function
+  If (Found <> 0) Then
+    SetErrorAt Unit, Qualifier, TokenText(Unit, Qualifier) & " is a " & ProcedureKind(Unit, Found) & " here, not a module, so no name can follow it after a dot."
+    Exit Function
+  End If
+  Group = LookUp(Scope.Modules, TokenFolded(Unit, Qualifier))
+  If (Group = 0) Then
+    SetErrorAt Unit, Qualifier, "There is no module called """ & TokenText(Unit, Qualifier) & """."
+    Exit Function
+  End If
+  If (Group = Unit.Root) Then
+    Found = LookUp(Scope.Module, TokenFolded(Unit, Token))
+    If (Found = 0) Then Found = LookUp(Scope.Procedures, TokenFolded(Unit, Token))
+  Else
+    Key = TokenFolded(Unit, Qualifier) & "." & TokenFolded(Unit, Token)
+    Found = LookUp(Scope.Members, Key)
+    If (Found = 0) Then
+      If (LookUp(Scope.HiddenMembers, Key) <> 0) Then
+        ReportPrivateCopy Unit, Token, LookUp(Scope.HiddenMembers, Key)
+        Exit Function
+      End If
+    End If
+  End If
+  If (Found = 0) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Qualifier) & " has no Sub, Function or module variable called """ & TokenText(Unit, Token) & _
+      """ (VB6: Method or data member not found)."
+    Exit Function
+  End If
+  FindQualified = Found
+End Function
+
+'Returns the Dim of <Qualifier>.<Token> where only a variable can stand (a value given, a For's counter), or 0
+'after recording why not. A Function's name with its module in front is a call, never its value (VB6,
+'measured 2026-12-08).
+Private Function FindQualifiedVariable(Unit As SourceUnit, Scope As NameScope, ByVal Qualifier As Long, ByVal Token As Long) As Long
+  Dim Found As Long
+
+  Found = FindQualified(Unit, Scope, Qualifier, Token)
+  If (Found = 0) Then Exit Function
+  If (Unit.Nodes(Found).Kind = NODE_SUB) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Qualifier) & "." & TokenText(Unit, Token) & " is a Sub, not a variable; it has no value."
+    Exit Function
+  ElseIf (Unit.Nodes(Found).Kind = NODE_FUNCTION) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Qualifier) & "." & TokenText(Unit, Token) & _
+      " is a Function, not a variable; with its module in front it can only be called. Inside the Function, write " & _
+      TokenText(Unit, Token) & " alone to set its value."
+    Exit Function
+  End If
+  FindQualifiedVariable = Found
 End Function
 
 'Finds the types of a procedure's parameters and value, so calls can be checked before the procedure
@@ -343,10 +435,15 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
       Case NODE_DIM
         If Not CheckDim(Unit, Scope.Locals, Procedure, Statement) Then Exit Function
       Case NODE_ASSIGNMENT
-        Target = FindVariable(Unit, Scope, Unit.Nodes(Statement).Token)
-        If (Target = 0) Then
-          ReportNotVariable Unit, Scope, Unit.Nodes(Statement).Token
-          Exit Function
+        If (Unit.Nodes(Statement).Qualifier <> 0) Then
+          Target = FindQualifiedVariable(Unit, Scope, Unit.Nodes(Statement).Qualifier, Unit.Nodes(Statement).Token)
+          If (Target = 0) Then Exit Function
+        Else
+          Target = FindVariable(Unit, Scope, Unit.Nodes(Statement).Token)
+          If (Target = 0) Then
+            ReportNotVariable Unit, Scope, Unit.Nodes(Statement).Token
+            Exit Function
+          End If
         End If
         Unit.Nodes(Statement).Link = Target
         If Not CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
@@ -394,19 +491,27 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
   Dim Parameter As Long
 
   Token = Unit.Nodes(CallNode).Token
-  Found = FindVariable(Unit, Scope, Token)
+  If (Unit.Nodes(CallNode).Qualifier <> 0) Then
+    Found = FindQualified(Unit, Scope, Unit.Nodes(CallNode).Qualifier, Token)
+    If (Found = 0) Then Exit Function
+  Else
+    Found = FindVariable(Unit, Scope, Token)
+  End If
   If (Found <> 0) Then
-    If Not IsFunctionValue(Unit, Found) Then
-      If (Unit.Nodes(CallNode).Flags = 1) Then
-        SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a variable; it cannot be called."
-      Else
-        SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a variable, not a Function."
+    'A qualified name may already have found its procedure; a variable it found is never a Function's value.
+    If (Unit.Nodes(Found).Kind = NODE_DIM) Then
+      If Not IsFunctionValue(Unit, Found) Then
+        If (Unit.Nodes(CallNode).Flags = 1) Then
+          SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a variable; it cannot be called."
+        Else
+          SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a variable, not a Function."
+        End If
+        Exit Function
       End If
-      Exit Function
     End If
   End If
   If HasError(Unit) Then Exit Function
-  Found = FindProcedure(Unit, Scope, Token)
+  If (Unit.Nodes(CallNode).Qualifier = 0) Then Found = FindProcedure(Unit, Scope, Token)
   If (Found = 0) Then Exit Function
   If ((Unit.Nodes(Found).Kind = NODE_SUB) And (Unit.Nodes(CallNode).Flags <> 1)) Then
     SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Sub; it has no value. Only a Function gives a value."
@@ -452,13 +557,16 @@ Private Function CheckByReference(Unit As SourceUnit, ByVal Argument As Long, By
   Dim Top As Long
   Dim Parameter As Long
   Dim Variable As Long
+  Dim Start As Long
 
   CheckByReference = True
   Parameter = Unit.Nodes(Argument).Link
   If (Unit.Nodes(Parameter).Link <> PARAMETER_BYREF) Then Exit Function
   Top = Unit.Nodes(Argument).FirstChild
   If (Unit.Nodes(Top).Kind <> NODE_NAME) Then Exit Function
-  If (Unit.Nodes(Top).Token <> Unit.Nodes(Argument).Token) Then Exit Function
+  Start = Unit.Nodes(Top).Token
+  If (Unit.Nodes(Top).Qualifier <> 0) Then Start = Unit.Nodes(Top).Qualifier
+  If (Start <> Unit.Nodes(Argument).Token) Then Exit Function
   Variable = Unit.Nodes(Top).Link
   If (Unit.Nodes(Variable).Kind <> NODE_DIM) Then Exit Function
   If (Unit.Nodes(Variable).Flags <> Unit.Nodes(Parameter).Flags) Then
@@ -517,7 +625,11 @@ Private Function CheckCounter(Unit As SourceUnit, Scope As NameScope, ByVal Loop
   Dim Counter As Long
 
   Counter = Unit.Nodes(LoopNode).Extra
-  Unit.Nodes(LoopNode).Link = FindName(Unit, Scope, Counter)
+  If (Unit.Nodes(LoopNode).Qualifier <> 0) Then
+    Unit.Nodes(LoopNode).Link = FindQualifiedVariable(Unit, Scope, Unit.Nodes(LoopNode).Qualifier, Counter)
+  Else
+    Unit.Nodes(LoopNode).Link = FindName(Unit, Scope, Counter)
+  End If
   If (Unit.Nodes(LoopNode).Link = 0) Then Exit Function
   If (Unit.Nodes(LoopNode).Link = Unit.Nodes(Scope.Procedure).Link) Then
     SetErrorAt Unit, Counter, TokenText(Unit, Counter) & " is the value of this Function; it cannot be the counter of a For. Count in a variable instead."
@@ -571,14 +683,21 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
       Case NODE_NAME
         'A variable, or else a Function called without () and without arguments.
         Token = Unit.Nodes(Node).Token
-        Found = FindVariable(Unit, Scope, Token)
-        If (Found = 0) Then
-          If HasError(Unit) Then Exit Function
-          Found = LookUpProcedure(Unit, Scope, Token)
+        If (Unit.Nodes(Node).Qualifier <> 0) Then
+          Found = FindQualified(Unit, Scope, Unit.Nodes(Node).Qualifier, Token)
+          If (Found = 0) Then Exit Function
+        Else
+          Found = FindVariable(Unit, Scope, Token)
           If (Found = 0) Then
-            Call FindName(Unit, Scope, Token)
-            Exit Function
+            If HasError(Unit) Then Exit Function
+            Found = LookUpProcedure(Unit, Scope, Token)
+            If (Found = 0) Then
+              Call FindName(Unit, Scope, Token)
+              Exit Function
+            End If
           End If
+        End If
+        If IsProcedure(Unit, Found) Then
           If (Unit.Nodes(Found).Kind = NODE_SUB) Then
             SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Sub; it has no value. Only a Function gives a value."
             Exit Function

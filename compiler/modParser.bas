@@ -641,6 +641,7 @@ End Sub
 Private Sub ParseFor(Unit As SourceUnit, ByVal Procedure As Long, Blocks As BlockStack)
   Dim Token As Long
   Dim Counter As Long
+  Dim Member As Long
   Dim LoopNode As Long
   Dim Index As Long
   Dim Other As Long
@@ -655,19 +656,21 @@ Private Sub ParseFor(Unit As SourceUnit, ByVal Procedure As Long, Blocks As Bloc
     SetErrorAt Unit, Counter, "The name of the counter variable was expected here."
     Exit Sub
   End If
+  Member = QualifiedEnd(Unit, Counter)
+  If (Member = 0) Then Exit Sub
   For Index = 1 To Blocks.Count
     Other = Blocks.Nodes(Index)
     If (Unit.Nodes(Other).Kind = NODE_LOOP) Then
       If (Unit.Nodes(Other).Flags = LOOP_FOR) Then
-        If (StrComp(TokenFolded(Unit, Unit.Nodes(Other).Extra), TokenFolded(Unit, Counter), vbBinaryCompare) = 0) Then
-          SetErrorAt Unit, Counter, """" & TokenText(Unit, Counter) & """ is already the counter of the For on line " & _
+        If (StrComp(TokenFolded(Unit, Unit.Nodes(Other).Extra), TokenFolded(Unit, Member), vbBinaryCompare) = 0) Then
+          SetErrorAt Unit, Member, """" & TokenText(Unit, Member) & """ is already the counter of the For on line " & _
             CStr(Unit.Tokens(Unit.Nodes(Other).Token).Line) & ", which is still open."
           Exit Sub
         End If
       End If
     End If
   Next Index
-  Call TakeToken(Unit)
+  Unit.Cursor = (Member + 1)
   If Not SymbolIs(Unit, Unit.Cursor, "=") Then
     SetErrorAt Unit, Unit.Cursor, "= was expected here."
     Exit Sub
@@ -675,7 +678,8 @@ Private Sub ParseFor(Unit As SourceUnit, ByVal Procedure As Long, Blocks As Bloc
   Call TakeToken(Unit)
   LoopNode = AddNode(Unit, NODE_LOOP, Token, CurrentContainer(Unit, Procedure, Blocks))
   Unit.Nodes(LoopNode).Flags = LOOP_FOR
-  Unit.Nodes(LoopNode).Extra = Counter
+  Unit.Nodes(LoopNode).Extra = Member
+  If (Member <> Counter) Then Unit.Nodes(LoopNode).Qualifier = Counter
   PushBlock Unit, Blocks, LoopNode
   If Not ParseForValue(Unit, LoopNode) Then Exit Sub
   If Not TokenIs(Unit, Unit.Cursor, "to") Then
@@ -701,11 +705,15 @@ Private Function ParseForValue(Unit As SourceUnit, ByVal LoopNode As Long) As Bo
   ParseForValue = Not HasError(Unit)
 End Function
 
-'Parses Next [<counter> [, <counter>]...]: each name ends the innermost For, which must count it (VB6).
+'Parses Next [<counter> [, <counter>]...]: each name ends the innermost For, which must count it (VB6), with
+'the module's name in front when the For has it.
 Private Sub ParseNext(Unit As SourceUnit, Blocks As BlockStack)
   Dim Token As Long
   Dim Place As Long
   Dim LoopNode As Long
+  Dim Member As Long
+  Dim Written As String
+  Dim Counted As String
 
   Token = TakeToken(Unit)
   Do
@@ -717,12 +725,17 @@ Private Sub ParseNext(Unit As SourceUnit, Blocks As BlockStack)
     End If
     LoopNode = Blocks.Nodes(Blocks.Count)
     If (Unit.Tokens(Unit.Cursor).Kind = TOKEN_NAME) Then
-      If (StrComp(TokenFolded(Unit, Unit.Cursor), TokenFolded(Unit, Unit.Nodes(LoopNode).Extra), vbBinaryCompare) <> 0) Then
-        SetErrorAt Unit, Unit.Cursor, "This Next names """ & TokenText(Unit, Unit.Cursor) & """, but the For it ends counts """ & _
-          TokenText(Unit, Unit.Nodes(LoopNode).Extra) & """."
+      Member = QualifiedEnd(Unit, Unit.Cursor)
+      If (Member = 0) Then Exit Sub
+      Written = TokenText(Unit, Member)
+      If (Member <> Unit.Cursor) Then Written = TokenText(Unit, Unit.Cursor) & "." & Written
+      Counted = TokenText(Unit, Unit.Nodes(LoopNode).Extra)
+      If (Unit.Nodes(LoopNode).Qualifier <> 0) Then Counted = TokenText(Unit, Unit.Nodes(LoopNode).Qualifier) & "." & Counted
+      If (StrComp(FoldName(Written), FoldName(Counted), vbBinaryCompare) <> 0) Then
+        SetErrorAt Unit, Unit.Cursor, "This Next names """ & Written & """, but the For it ends counts """ & Counted & """."
         Exit Sub
       End If
-      Call TakeToken(Unit)
+      Unit.Cursor = (Member + 1)
     End If
     PopBlock Unit, Blocks
     If Not SymbolIs(Unit, Unit.Cursor, ",") Then Exit Do
@@ -956,6 +969,7 @@ End Function
 Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
   Dim Token As Long
   Dim Node As Long
+  Dim Member As Long
 
   If TokenIs(Unit, Unit.Cursor, "dim") Then
     ParseDim Unit, Container
@@ -977,13 +991,19 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
   End If
   If (TokenIs(Unit, Unit.Cursor, "let") And (Unit.Tokens(Unit.Cursor + 1).Kind = TOKEN_NAME)) Then Call TakeToken(Unit)
   Token = Unit.Cursor
-  If ((Unit.Tokens(Token).Kind = TOKEN_NAME) And SymbolIs(Unit, (Token + 1), "=")) Then
+  Member = Token
+  If ((Unit.Tokens(Token).Kind = TOKEN_NAME) And Not TokenIsKeyword(Unit, Token)) Then
+    Member = QualifiedEnd(Unit, Token)
+    If (Member = 0) Then Exit Sub
+  End If
+  If ((Unit.Tokens(Token).Kind = TOKEN_NAME) And SymbolIs(Unit, (Member + 1), "=")) Then
     If TokenIsKeyword(Unit, Token) Then
       SetErrorAt Unit, Token, """" & TokenText(Unit, Token) & """ is a keyword; it cannot be given a value."
       Exit Sub
     End If
-    Node = AddNode(Unit, NODE_ASSIGNMENT, Token, Container)
-    Unit.Cursor = (Token + 2)
+    Node = AddNode(Unit, NODE_ASSIGNMENT, Member, Container)
+    If (Member <> Token) Then Unit.Nodes(Node).Qualifier = Token
+    Unit.Cursor = (Member + 2)
     Unit.Nodes(Node).Flags = (Unit.NodeCount + 1)
     Unit.Nodes(Node).Extra = ParseValue(Unit)
   ElseIf ((Unit.Tokens(Token).Kind = TOKEN_NAME) And Not TokenIsKeyword(Unit, Token)) Then
@@ -996,6 +1016,34 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
   End If
 End Sub
 
+'Returns the token of the name a reference ends in: the name token itself, or for <module>.<name> the token
+'after the dot. As in VB6 (measured 2026-12-08), the dot touches both names, and only one module name may
+'stand in front. Returns 0 after recording an error. The cursor does not move.
+Private Function QualifiedEnd(Unit As SourceUnit, ByVal Token As Long) As Long
+  Dim Member As Long
+
+  If Not SymbolIs(Unit, (Token + 1), ".") Then
+    QualifiedEnd = Token
+    Exit Function
+  End If
+  Member = (Token + 2)
+  If ((Unit.Tokens(Token + 1).Start <> (Unit.Tokens(Token).Start + Unit.Tokens(Token).Length)) Or _
+      (Unit.Tokens(Member).Start <> (Unit.Tokens(Token + 1).Start + 1))) Then
+    SetErrorAt Unit, (Token + 1), "No spaces may stand around the . between a module's name and a name in it: " & TokenText(Unit, Token) & ".<name>."
+    Exit Function
+  End If
+  If ((Unit.Tokens(Member).Kind <> TOKEN_NAME) Or TokenIsKeyword(Unit, Member)) Then
+    SetErrorAt Unit, Member, "The name of a Sub, Function or variable of " & TokenText(Unit, Token) & " was expected after the dot."
+    Exit Function
+  End If
+  If SymbolIs(Unit, (Member + 1), ".") Then
+    SetErrorAt Unit, (Member + 1), "Only one module's name can stand in front of a name (Module.Name); " & _
+      "the project's name in front is not supported yet."
+    Exit Function
+  End If
+  QualifiedEnd = Member
+End Function
+
 'Tells whether a statement ends at a token: the line ends, a colon follows, or Else (of a one-line If).
 Private Function IsStatementEnd(Unit As SourceUnit, ByVal Token As Long) As Boolean
   If ((Unit.Tokens(Token).Kind = TOKEN_END_OF_LINE) Or (Unit.Tokens(Token).Kind = TOKEN_END_OF_FILE)) Then
@@ -1005,18 +1053,22 @@ Private Function IsStatementEnd(Unit As SourceUnit, ByVal Token As Long) As Bool
   End If
 End Function
 
-'Parses a call statement; the cursor is on the name. With Call: Call <name>[(<arguments>)]; without:
-'<name> [<arguments>], with no parentheses around the list (VB6; one argument may be in parentheses, as
-'any value may). The call becomes the statement's expression.
+'Parses a call statement; the cursor is on the name (or the module's name in front of it). With Call:
+'Call <name>[(<arguments>)]; without: <name> [<arguments>], with no parentheses around the list (VB6; one
+'argument may be in parentheses, as any value may). The call becomes the statement's expression.
 Private Sub ParseCallStatement(Unit As SourceUnit, ByVal Container As Long, ByVal WithCall As Boolean)
   Dim Statement As Long
   Dim NameToken As Long
+  Dim Qualifier As Long
   Dim CallNode As Long
   Dim FirstArgument As Long
   Dim LastArgument As Long
 
-  NameToken = TakeToken(Unit)
+  NameToken = QualifiedEnd(Unit, Unit.Cursor)
+  If (NameToken = 0) Then Exit Sub
+  If (NameToken <> Unit.Cursor) Then Qualifier = Unit.Cursor
   Statement = AddNode(Unit, NODE_CALL_STATEMENT, NameToken, Container)
+  Unit.Cursor = (NameToken + 1)
   Unit.Nodes(Statement).Flags = (Unit.NodeCount + 1)
   If WithCall Then
     If SymbolIs(Unit, Unit.Cursor, "(") Then
@@ -1044,6 +1096,7 @@ Private Sub ParseCallStatement(Unit As SourceUnit, ByVal Container As Long, ByVa
     End If
   End If
   CallNode = AddNode(Unit, NODE_CALL, NameToken, 0)
+  Unit.Nodes(CallNode).Qualifier = Qualifier
   Unit.Nodes(CallNode).Flags = 1
   Unit.Nodes(CallNode).FirstChild = FirstArgument
   Unit.Nodes(CallNode).LastChild = LastArgument
@@ -1367,6 +1420,7 @@ Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
   Dim Node As Long
   Dim FirstArgument As Long
   Dim LastArgument As Long
+  Dim Member As Long
 
   Token = Unit.Cursor
   Select Case Unit.Tokens(Token).Kind
@@ -1407,20 +1461,27 @@ Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
         ParsePrimary = ParseNot(Unit, (Depth + 1))
       ElseIf TokenIsKeyword(Unit, Token) Then
         SetErrorAt Unit, Token, "A value was expected here, not the keyword """ & TokenText(Unit, Token) & """."
-      ElseIf SymbolIs(Unit, (Token + 1), "(") Then
-        'A call of a Function: the checks find out what the name is. Its arguments come before it.
-        If (Depth >= MAX_PARENTHESES) Then
-          SetErrorAt Unit, (Token + 1), "Calls are nested too deeply (more than " & CStr(MAX_PARENTHESES) & " inside each other)."
-          Exit Function
-        End If
-        Unit.Cursor = (Token + 2)
-        If Not ParseArguments(Unit, (Depth + 1), True, FirstArgument, LastArgument) Then Exit Function
-        Node = AddNode(Unit, NODE_CALL, Token, 0)
-        Unit.Nodes(Node).FirstChild = FirstArgument
-        Unit.Nodes(Node).LastChild = LastArgument
-        ParsePrimary = Node
       Else
-        ParsePrimary = AddNode(Unit, NODE_NAME, TakeToken(Unit), 0)
+        'A name, maybe with a module's name in front (Module2.S); the checks find out what it is.
+        Member = QualifiedEnd(Unit, Token)
+        If (Member = 0) Then Exit Function
+        If SymbolIs(Unit, (Member + 1), "(") Then
+          'A call of a Function. Its arguments come before it.
+          If (Depth >= MAX_PARENTHESES) Then
+            SetErrorAt Unit, (Member + 1), "Calls are nested too deeply (more than " & CStr(MAX_PARENTHESES) & " inside each other)."
+            Exit Function
+          End If
+          Unit.Cursor = (Member + 2)
+          If Not ParseArguments(Unit, (Depth + 1), True, FirstArgument, LastArgument) Then Exit Function
+          Node = AddNode(Unit, NODE_CALL, Member, 0)
+          Unit.Nodes(Node).FirstChild = FirstArgument
+          Unit.Nodes(Node).LastChild = LastArgument
+        Else
+          Unit.Cursor = (Member + 1)
+          Node = AddNode(Unit, NODE_NAME, Member, 0)
+        End If
+        If (Member <> Token) Then Unit.Nodes(Node).Qualifier = Token
+        ParsePrimary = Node
       End If
     Case TOKEN_END_OF_LINE, TOKEN_END_OF_FILE
       SetErrorAt Unit, Token, "A value is missing here."
