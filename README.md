@@ -49,10 +49,10 @@ The road ahead:
   End Function
   ```
 
-- **Also works:** whole-number variables and expressions, comparisons, logic operators and `Boolean`.
-- **Tested:** almost 200 test cases, and a test that feeds the compiler hundreds of damaged files: it never
+- **Also works:** whole-number variables and expressions, comparisons, logic operators, `Boolean` and `If`.
+- **Tested:** almost 250 test cases, and a test that feeds the compiler hundreds of damaged files: it never
   crashes.
-- **Next:** `If`, `Select Case` and loops.
+- **Next:** loops and `Select Case`.
 
 ## Frequently Asked Questions
 
@@ -99,6 +99,9 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.6** (2026-12-08): `If`: block `If`/`ElseIf`/`Else`/`End If`, nested as deeply as needed, and the
+  one-line `If ... Then ... Else ...`; several statements on a line with `:`. A condition that fails with a
+  run-time error counts as False.
 - **0.0.5** (2026-12-08): comparisons (`=`, `<>`, `<`, `>`, `<=`, `>=`), `Not`, `And`, `Or`, `Xor`, `Eqv`,
   `Imp`, `True` and `False`, and `Boolean` variables, with the same results and order as VB6.
 - **0.0.4** (2026-12-08): local variables: `Dim X As Long` (also `Byte`, `Integer`, `LongLong`), several in one

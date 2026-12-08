@@ -23,7 +23,6 @@ End Type
 Public Function EmitProgram(Unit As SourceUnit, ByVal MainNode As Long) As String
   Dim State As EmitState
   Dim Statement As Long
-  Dim Number As Long
 
   ReDim State.Lines(0 To 63) As String
   ReDim State.Values(1 To Unit.NodeCount) As String
@@ -40,25 +39,18 @@ Public Function EmitProgram(Unit As SourceUnit, ByVal MainNode As Long) As Strin
     AddLine State, "define void " & IR_MAIN_NAME & "(ptr %ctx) {"
     AddLine State, "entry:"
   End If
+  'Every variable, also one declared inside an If, lives for the whole procedure.
   Statement = Unit.Nodes(MainNode).FirstChild
   Do While (Statement <> 0)
     If (Unit.Nodes(Statement).Kind = NODE_DIM) Then
       AddLine State, "  " & VariableName(Statement) & " = alloca " & IRType(Unit.Nodes(Statement).Flags)
       AddLine State, "  store " & IRType(Unit.Nodes(Statement).Flags) & " 0, ptr " & VariableName(Statement)
     End If
-    Statement = Unit.Nodes(Statement).NextSibling
+    Statement = NextInSource(Unit, Statement, MainNode)
   Loop
-  AddLine State, "  br label %s1"
-  Statement = Unit.Nodes(MainNode).FirstChild
-  Number = 1
-  Do While (Statement <> 0)
-    AddLine State, "s" & CStr(Number) & ":"
-    If (Unit.Nodes(Statement).Kind = NODE_ASSIGNMENT) Then EmitAssignment Unit, State, Statement, Number
-    AddLine State, "  br label %s" & CStr(Number + 1)
-    Statement = Unit.Nodes(Statement).NextSibling
-    Number = (Number + 1)
-  Loop
-  AddLine State, "s" & CStr(Number) & ":"
+  EmitStatements Unit, State, MainNode
+  AddLine State, "  br label %return"
+  AddLine State, "return:"
   If (Unit.Nodes(MainNode).Kind = NODE_FUNCTION) Then
     AddLine State, "  %result = load i32, ptr %Main"
     AddLine State, "  ret i32 %result"
@@ -70,11 +62,86 @@ Public Function EmitProgram(Unit As SourceUnit, ByVal MainNode As Long) As Strin
   EmitProgram = Join(State.Lines, vbLf) & vbLf
 End Function
 
-'Writes <target> = <expression> as statement Number: works out the expression, checks that it fits in the
-'target's type and stores it. Any overflow abandons the statement (error 6). The target is Main (Link 0) or
-'a variable.
-Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Number As Long)
-  Dim Prefix As String
+'Writes the statements of a procedure in the order of the source. Each statement gets its own block sN, with
+'its exits named after it. Ifs are entered and left in this loop through the nodes' parents: no recursion,
+'however deeply Ifs are nested. The block that is open when it returns continues after the last statement.
+Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long)
+  Dim Node As Long
+  Dim Container As Long
+  Dim IfNode As Long
+  Dim Number As Long
+  Dim Label As String
+
+  Container = Procedure
+  Node = Unit.Nodes(Procedure).FirstChild
+  Do
+    If (Node = 0) Then
+      If (Container = Procedure) Then Exit Do
+      'The statements of the branch Container are done: start the If's next branch, or leave the If.
+      IfNode = Unit.Nodes(Container).Parent
+      Label = State.Values(IfNode)
+      AddLine State, "  br label %" & Label & ".end"
+      If (Unit.Nodes(Container).NextSibling <> 0) Then
+        Container = Unit.Nodes(Container).NextSibling
+        EmitBranchStart Unit, State, Container, Label
+        Node = Unit.Nodes(Container).FirstChild
+      Else
+        AddLine State, Label & ".end:"
+        Container = Unit.Nodes(IfNode).Parent
+        Node = Unit.Nodes(IfNode).NextSibling
+      End If
+    Else
+      Number = (Number + 1)
+      Label = "s" & CStr(Number)
+      AddLine State, "  br label %" & Label
+      AddLine State, Label & ":"
+      Select Case Unit.Nodes(Node).Kind
+        Case NODE_ASSIGNMENT
+          EmitAssignment Unit, State, Node, Label
+          Node = Unit.Nodes(Node).NextSibling
+        Case NODE_IF
+          State.Values(Node) = Label
+          Container = Unit.Nodes(Node).FirstChild
+          AddLine State, "  br label %" & Label & ".b" & CStr(Container)
+          EmitBranchStart Unit, State, Container, Label
+          Node = Unit.Nodes(Container).FirstChild
+        Case Else
+          Node = Unit.Nodes(Node).NextSibling
+      End Select
+    End If
+  Loop
+End Sub
+
+'Starts a branch of the If whose block is Label. For If and ElseIf it works out the condition: any value but
+'0 goes on to the branch's statements, 0 to the next branch (or past the If). A run-time error in the
+'condition counts as False (LANGUAGE.md).
+Private Sub EmitBranchStart(Unit As SourceUnit, State As EmitState, ByVal Branch As Long, ByVal Label As String)
+  Dim Name As String
+  Dim FalseLabel As String
+  Dim Test As String
+
+  Name = Label & ".b" & CStr(Branch)
+  AddLine State, Name & ":"
+  If (Unit.Nodes(Branch).Flags = 0) Then Exit Sub
+  If (Unit.Nodes(Branch).NextSibling <> 0) Then
+    FalseLabel = Label & ".b" & CStr(Unit.Nodes(Branch).NextSibling)
+  Else
+    FalseLabel = Label & ".end"
+  End If
+  EmitExpression Unit, State, Unit.Nodes(Branch).Flags, Unit.Nodes(Branch).Extra, Name
+  Test = NewTemp(State)
+  AddLine State, "  " & Test & " = icmp ne i128 " & State.Values(Unit.Nodes(Branch).Extra) & ", 0"
+  AddLine State, "  br i1 " & Test & ", label %" & Name & ".then, label %" & FalseLabel
+  AddLine State, Name & ".overflow:"
+  AddLine State, "  store i32 " & CStr(ERROR_OVERFLOW) & ", ptr %ctx"
+  AddLine State, "  br label %" & FalseLabel
+  AddLine State, Name & ".then:"
+End Sub
+
+'Writes <target> = <expression> as the statement whose block is Prefix: works out the expression, checks
+'that it fits in the target's type and stores it. Any overflow abandons the statement (error 6). The target
+'is Main (Link 0) or a variable.
+Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Prefix As String)
   Dim Value As String
   Dim Fits As String
   Dim TargetType As Long
@@ -87,7 +154,6 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
     TargetType = Unit.Nodes(Unit.Nodes(Statement).Link).Flags
     Target = VariableName(Unit.Nodes(Statement).Link)
   End If
-  Prefix = "s" & CStr(Number)
   EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Prefix
   Value = State.Values(Unit.Nodes(Statement).Extra)
   Fits = NewTemp(State)

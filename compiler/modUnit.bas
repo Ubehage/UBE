@@ -33,6 +33,9 @@ Public Const NODE_XOR As Long = 18
 Public Const NODE_EQV As Long = 19
 Public Const NODE_IMP As Long = 20
 Public Const NODE_BOOLEAN As Long = 21    'True or False: Flags = -1 or 0
+Public Const NODE_IF As Long = 22         'an If: its children are its branches; Flags = 1 for a one-line If
+Public Const NODE_BRANCH As Long = 23     'If, ElseIf or Else: the condition's first node in Flags and top node
+                                          'in Extra (both 0 for Else); its children are its statements
 
 'Comparisons (Flags of NODE_COMPARE).
 Public Const COMPARE_EQUAL As Long = 1
@@ -66,6 +69,7 @@ Public Type NodeInfo
   FirstChild As Long
   LastChild As Long
   NextSibling As Long
+  Parent As Long       'the node it was added under (0 for expression nodes)
 End Type
 
 'A source file and everything the compiler has found in it.
@@ -111,6 +115,7 @@ Public Function AddNode(Unit As SourceUnit, ByVal Kind As Long, ByVal Token As L
   Unit.NodeCount = (Unit.NodeCount + 1)
   Unit.Nodes(Unit.NodeCount).Kind = Kind
   Unit.Nodes(Unit.NodeCount).Token = Token
+  Unit.Nodes(Unit.NodeCount).Parent = Parent
   If (Parent <> 0) Then
     If (Unit.Nodes(Parent).LastChild = 0) Then
       Unit.Nodes(Parent).FirstChild = Unit.NodeCount
@@ -132,6 +137,22 @@ Public Sub SetChildren(Unit As SourceUnit, ByVal Node As Long, ByVal First As Lo
     Unit.Nodes(Node).LastChild = Second
   End If
 End Sub
+
+'Returns the statement after Node in the order of the source, going into blocks (an If's branches and their
+'statements); 0 after the last statement of Procedure. A loop over parents: no recursion.
+Public Function NextInSource(Unit As SourceUnit, ByVal Node As Long, ByVal Procedure As Long) As Long
+  If (Unit.Nodes(Node).FirstChild <> 0) Then
+    NextInSource = Unit.Nodes(Node).FirstChild
+    Exit Function
+  End If
+  Do While (Node <> Procedure)
+    If (Unit.Nodes(Node).NextSibling <> 0) Then
+      NextInSource = Unit.Nodes(Node).NextSibling
+      Exit Function
+    End If
+    Node = Unit.Nodes(Node).Parent
+  Loop
+End Function
 
 'Returns a token's text.
 Public Function TokenText(Unit As SourceUnit, ByVal Token As Long) As String

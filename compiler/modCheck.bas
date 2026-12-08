@@ -39,7 +39,8 @@ Public Function CheckProgram(Unit As SourceUnit) As Long
   If CheckProcedure(Unit, MainNode) Then CheckProgram = MainNode
 End Function
 
-'Checks a procedure's statements in order. Returns False after recording an error.
+'Checks a procedure's statements in the order of the source, those inside Ifs included (a Dim inside an If
+'counts from there on, as in VB6). Returns False after recording an error.
 Private Function CheckProcedure(Unit As SourceUnit, ByVal Procedure As Long) As Boolean
   Dim Names As NameTable
   Dim Statement As Long
@@ -65,8 +66,12 @@ Private Function CheckProcedure(Unit As SourceUnit, ByVal Procedure As Long) As 
         End If
         If Not CheckExpression(Unit, Names, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
         If Not CheckLoneNumber(Unit, Unit.Nodes(Statement).Extra, TargetType) Then Exit Function
+      Case NODE_BRANCH
+        If (Unit.Nodes(Statement).Flags <> 0) Then
+          If Not CheckExpression(Unit, Names, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
+        End If
     End Select
-    Statement = Unit.Nodes(Statement).NextSibling
+    Statement = NextInSource(Unit, Statement, Procedure)
   Loop
   CheckProcedure = True
 End Function

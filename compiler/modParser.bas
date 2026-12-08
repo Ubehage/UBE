@@ -5,6 +5,13 @@ Option Explicit
 
 Private Const MAX_PARENTHESES As Long = 200   'parentheses inside each other; the parser recurses for each
 
+'The Ifs that are open while a procedure is parsed, innermost last. A stack instead of recursion, so Ifs
+'can be nested as deeply as the source likes.
+Private Type BlockStack
+  Nodes() As Long
+  Count As Long
+End Type
+
 'Builds the unit's tree from its tokens. Stops at the first error, which it records in the unit.
 Public Sub ParseModule(Unit As SourceUnit)
   Unit.Cursor = 1
@@ -119,6 +126,7 @@ Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
   Dim IsFunction As Boolean
   Dim Kind As String
   Dim Token As Long
+  Dim Blocks As BlockStack
 
   IsFunction = TokenIs(Unit, Unit.Cursor, "function")
   If IsFunction Then
@@ -159,39 +167,244 @@ Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
   End If
   If Not ExpectLineEnd(Unit) Then Exit Sub
 
+  ReDim Blocks.Nodes(1 To 16) As Long
   Do
     SkipEmptyLines Unit
     Token = Unit.Cursor
     If (Unit.Tokens(Token).Kind = TOKEN_END_OF_FILE) Then
-      SetErrorAt Unit, StartToken, Kind & " Main has no End " & Kind & "."
+      If (Blocks.Count > 0) Then
+        ReportOpenIf Unit, Blocks
+      Else
+        SetErrorAt Unit, StartToken, Kind & " Main has no End " & Kind & "."
+      End If
       Exit Sub
-    ElseIf TokenIs(Unit, Token, "end") Then
-      If TokenIs(Unit, (Token + 1), FoldName(Kind)) Then
+    ElseIf (TokenIs(Unit, Token, "end") And (TokenIs(Unit, (Token + 1), "sub") Or TokenIs(Unit, (Token + 1), "function"))) Then
+      If (Blocks.Count > 0) Then
+        ReportOpenIf Unit, Blocks
+      ElseIf TokenIs(Unit, (Token + 1), FoldName(Kind)) Then
         Unit.Cursor = (Token + 2)
         Call ExpectLineEnd(Unit)
-        Exit Sub
-      ElseIf (TokenIs(Unit, (Token + 1), "sub") Or TokenIs(Unit, (Token + 1), "function")) Then
-        SetErrorAt Unit, Token, "This End does not match " & Kind & " Main; End " & Kind & " was expected."
       Else
-        SetErrorAt Unit, Token, "End without Sub or Function is not supported yet."
+        SetErrorAt Unit, Token, "This End does not match " & Kind & " Main; End " & Kind & " was expected."
       End If
       Exit Sub
     ElseIf (TokenIs(Unit, Token, "sub") Or TokenIs(Unit, Token, "function") Or TokenIs(Unit, Token, "public") Or TokenIs(Unit, Token, "private")) Then
       SetErrorAt Unit, Token, "A procedure cannot be inside another one; End " & Kind & " is missing above this line."
       Exit Sub
     End If
-    ParseStatement Unit, Node
+    ParseLine Unit, Node, Blocks
     If HasError(Unit) Then Exit Sub
   Loop
 End Sub
 
-'Parses one statement inside a procedure: Dim, or [Let] <name> = <expression>.
-Private Sub ParseStatement(Unit As SourceUnit, ByVal Procedure As Long)
+'Records that the innermost open If has no End If (a procedure or the file ends first).
+Private Sub ReportOpenIf(Unit As SourceUnit, Blocks As BlockStack)
+  SetErrorAt Unit, Unit.Nodes(Blocks.Nodes(Blocks.Count)).Token, "This If has no End If."
+End Sub
+
+'Parses the statements of one line, separated by colons, and moves past the line's end, which also ends
+'every one-line If that is open.
+Private Sub ParseLine(Unit As SourceUnit, ByVal Procedure As Long, Blocks As BlockStack)
+  Dim Token As Long
+
+  Do
+    Token = Unit.Cursor
+    If ((Unit.Tokens(Token).Kind = TOKEN_END_OF_LINE) Or (Unit.Tokens(Token).Kind = TOKEN_END_OF_FILE)) Then
+      Do While InOneLineIf(Unit, Blocks)
+        Blocks.Count = (Blocks.Count - 1)
+      Loop
+      Call TakeToken(Unit)
+      Exit Sub
+    End If
+    If SymbolIs(Unit, Token, ":") Then
+      Call TakeToken(Unit)
+    Else
+      If TokenIs(Unit, Token, "if") Then
+        ParseIf Unit, Procedure, Blocks
+      ElseIf TokenIs(Unit, Token, "elseif") Then
+        ParseElseIf Unit, Blocks
+      ElseIf TokenIs(Unit, Token, "else") Then
+        ParseElse Unit, Blocks
+      ElseIf TokenIs(Unit, Token, "end") Then
+        ParseEnd Unit, Blocks
+      Else
+        ParseStatement Unit, CurrentContainer(Unit, Procedure, Blocks)
+        If Not HasError(Unit) Then CheckStatementEnd Unit, Blocks
+      End If
+      If HasError(Unit) Then Exit Sub
+    End If
+  Loop
+End Sub
+
+'After a statement: the line must end, or a colon must follow, or Else when a one-line If is open.
+Private Sub CheckStatementEnd(Unit As SourceUnit, Blocks As BlockStack)
+  Dim Token As Long
+
+  Token = Unit.Cursor
+  If ((Unit.Tokens(Token).Kind = TOKEN_END_OF_LINE) Or (Unit.Tokens(Token).Kind = TOKEN_END_OF_FILE)) Then Exit Sub
+  If SymbolIs(Unit, Token, ":") Then Exit Sub
+  If TokenIs(Unit, Token, "else") Then
+    If InOneLineIf(Unit, Blocks) Then Exit Sub
+  End If
+  SetErrorAt Unit, Token, "Nothing more was expected on this line."
+End Sub
+
+'Tells whether the innermost open If is a one-line If.
+Private Function InOneLineIf(Unit As SourceUnit, Blocks As BlockStack) As Boolean
+  If (Blocks.Count > 0) Then InOneLineIf = (Unit.Nodes(Blocks.Nodes(Blocks.Count)).Flags = 1)
+End Function
+
+'Returns the node new statements are added to: the current branch of the innermost open If, or the procedure.
+Private Function CurrentContainer(Unit As SourceUnit, ByVal Procedure As Long, Blocks As BlockStack) As Long
+  If (Blocks.Count = 0) Then
+    CurrentContainer = Procedure
+  Else
+    CurrentContainer = Unit.Nodes(Blocks.Nodes(Blocks.Count)).LastChild
+  End If
+End Function
+
+'Parses If <condition> Then. When the line ends after Then, it starts a block If that End If ends; anything
+'else after Then makes a one-line If, which ends with its line (VB6, measured: also "Then:").
+Private Sub ParseIf(Unit As SourceUnit, ByVal Procedure As Long, Blocks As BlockStack)
+  Dim Token As Long
+  Dim IfNode As Long
+
+  Token = TakeToken(Unit)
+  IfNode = AddNode(Unit, NODE_IF, Token, CurrentContainer(Unit, Procedure, Blocks))
+  If Not ParseCondition(Unit, IfNode, Token) Then Exit Sub
+  If ((Unit.Tokens(Unit.Cursor).Kind = TOKEN_END_OF_LINE) Or (Unit.Tokens(Unit.Cursor).Kind = TOKEN_END_OF_FILE)) Then
+    If InOneLineIf(Unit, Blocks) Then
+      SetErrorAt Unit, Token, "A block If cannot start inside a one-line If; give it a line of its own."
+      Exit Sub
+    End If
+  Else
+    Unit.Nodes(IfNode).Flags = 1
+  End If
+  If (Blocks.Count = UBound(Blocks.Nodes)) Then ReDim Preserve Blocks.Nodes(1 To (Blocks.Count * 2&)) As Long
+  Blocks.Count = (Blocks.Count + 1)
+  Blocks.Nodes(Blocks.Count) = IfNode
+End Sub
+
+'Parses a condition and Then into a new branch of an If; Token is the If or ElseIf. Returns False after an
+'error.
+Private Function ParseCondition(Unit As SourceUnit, ByVal IfNode As Long, ByVal Token As Long) As Boolean
+  Dim Branch As Long
+
+  Branch = AddNode(Unit, NODE_BRANCH, Token, IfNode)
+  Unit.Nodes(Branch).Flags = (Unit.NodeCount + 1)
+  Unit.Nodes(Branch).Extra = ParseValue(Unit)
+  If HasError(Unit) Then Exit Function
+  If Not TokenIs(Unit, Unit.Cursor, "then") Then
+    SetErrorAt Unit, Unit.Cursor, "Then was expected here."
+    Exit Function
+  End If
+  Call TakeToken(Unit)
+  ParseCondition = True
+End Function
+
+'Parses ElseIf <condition> Then: a new branch of the innermost block If.
+Private Sub ParseElseIf(Unit As SourceUnit, Blocks As BlockStack)
+  Dim Token As Long
+  Dim IfNode As Long
+
+  Token = Unit.Cursor
+  If (Blocks.Count = 0) Then
+    SetErrorAt Unit, Token, "This ElseIf has no If before it."
+    Exit Sub
+  End If
+  IfNode = Blocks.Nodes(Blocks.Count)
+  If (Unit.Nodes(IfNode).Flags = 1) Then
+    SetErrorAt Unit, Token, "ElseIf cannot be part of a one-line If; write a block If (If ... Then at the end of its line)."
+    Exit Sub
+  End If
+  If HasElse(Unit, IfNode) Then
+    SetErrorAt Unit, Token, "ElseIf cannot come after Else."
+    Exit Sub
+  End If
+  Call TakeToken(Unit)
+  Call ParseCondition(Unit, IfNode, Token)
+End Sub
+
+'Parses Else: the last branch of the innermost If. When that one-line If has its Else already, the Else
+'belongs to the one-line If around it (VB6, measured).
+Private Sub ParseElse(Unit As SourceUnit, Blocks As BlockStack)
+  Dim Token As Long
+  Dim IfNode As Long
+  Dim Closed As Boolean
+
+  Token = TakeToken(Unit)
+  Do
+    If (Blocks.Count = 0) Then
+      SetErrorAt Unit, Token, "This Else has no If before it."
+      Exit Sub
+    End If
+    IfNode = Blocks.Nodes(Blocks.Count)
+    If (Closed And (Unit.Nodes(IfNode).Flags = 0)) Then
+      SetErrorAt Unit, Token, "This Else has no one-line If left on its line to belong to."
+      Exit Sub
+    End If
+    If Not HasElse(Unit, IfNode) Then Exit Do
+    If (Unit.Nodes(IfNode).Flags = 0) Then
+      SetErrorAt Unit, Token, "This If already has an Else."
+      Exit Sub
+    End If
+    Blocks.Count = (Blocks.Count - 1)
+    Closed = True
+  Loop
+  Call AddNode(Unit, NODE_BRANCH, Token, IfNode)
+End Sub
+
+'Tells whether an If's last branch is its Else (the only branch without a condition).
+Private Function HasElse(Unit As SourceUnit, ByVal IfNode As Long) As Boolean
+  HasElse = (Unit.Nodes(Unit.Nodes(IfNode).LastChild).Flags = 0)
+End Function
+
+'Parses End If, which ends the innermost block If. End Sub and End Function are only understood at the start
+'of a line (ParseProcedure).
+Private Sub ParseEnd(Unit As SourceUnit, Blocks As BlockStack)
+  Dim Token As Long
+
+  Token = Unit.Cursor
+  If TokenIs(Unit, (Token + 1), "if") Then
+    If (Blocks.Count = 0) Then
+      SetErrorAt Unit, Token, "This End If has no block If before it."
+      Exit Sub
+    End If
+    If (Unit.Nodes(Blocks.Nodes(Blocks.Count)).Flags = 1) Then
+      SetErrorAt Unit, Token, "This End If has no block If before it; a one-line If needs no End If."
+      Exit Sub
+    End If
+    Blocks.Count = (Blocks.Count - 1)
+    Unit.Cursor = (Token + 2)
+    CheckStatementEnd Unit, Blocks
+  ElseIf (TokenIs(Unit, (Token + 1), "sub") Or TokenIs(Unit, (Token + 1), "function")) Then
+    SetErrorAt Unit, Token, "End " & TokenText(Unit, (Token + 1)) & " after other statements on its line is not supported yet; give it a line of its own."
+  Else
+    SetErrorAt Unit, Token, "End without Sub or Function is not supported yet."
+  End If
+End Sub
+
+'Parses an expression and checks what follows it for operators that are not supported yet and a ) too many.
+'Returns its top node.
+Private Function ParseValue(Unit As SourceUnit) As Long
+  ParseValue = ParseExpression(Unit, 0)
+  If HasError(Unit) Then Exit Function
+  If IsUnsupportedOperator(Unit, Unit.Cursor) Then Exit Function
+  If SymbolIs(Unit, Unit.Cursor, ")") Then SetErrorAt Unit, Unit.Cursor, "This ) has no ( before it."
+End Function
+
+'Parses one statement inside a procedure: Dim, or [Let] <name> = <expression>. Container is the procedure or
+'the branch of an If that the statement belongs to.
+Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
   Dim Token As Long
   Dim Node As Long
 
   If TokenIs(Unit, Unit.Cursor, "dim") Then
-    ParseDim Unit, Procedure
+    ParseDim Unit, Container
+    Exit Sub
+  End If
+  If TokenIs(Unit, Unit.Cursor, "then") Then
+    SetErrorAt Unit, Unit.Cursor, "This Then has no If before it."
     Exit Sub
   End If
   If (TokenIs(Unit, Unit.Cursor, "let") And (Unit.Tokens(Unit.Cursor + 1).Kind = TOKEN_NAME)) Then Call TakeToken(Unit)
@@ -201,17 +414,10 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Procedure As Long)
       SetErrorAt Unit, Token, """" & TokenText(Unit, Token) & """ is a keyword; it cannot be given a value."
       Exit Sub
     End If
-    Node = AddNode(Unit, NODE_ASSIGNMENT, Token, Procedure)
+    Node = AddNode(Unit, NODE_ASSIGNMENT, Token, Container)
     Unit.Cursor = (Token + 2)
     Unit.Nodes(Node).Flags = (Unit.NodeCount + 1)
-    Unit.Nodes(Node).Extra = ParseExpression(Unit, 0)
-    If HasError(Unit) Then Exit Sub
-    If IsUnsupportedOperator(Unit, Unit.Cursor) Then Exit Sub
-    If SymbolIs(Unit, Unit.Cursor, ")") Then
-      SetErrorAt Unit, Unit.Cursor, "This ) has no ( before it."
-      Exit Sub
-    End If
-    Call ExpectLineEnd(Unit)
+    Unit.Nodes(Node).Extra = ParseValue(Unit)
   ElseIf (Unit.Tokens(Token).Kind = TOKEN_NAME) Then
     SetErrorAt Unit, Token, """" & TokenText(Unit, Token) & """ is not supported yet."
   Else
@@ -248,7 +454,6 @@ Private Sub ParseDim(Unit As SourceUnit, ByVal Procedure As Long)
     If Not SymbolIs(Unit, Unit.Cursor, ",") Then Exit Do
     Call TakeToken(Unit)
   Loop
-  Call ExpectLineEnd(Unit)
 End Sub
 
 'Parses an expression. Returns its top node; the nodes are made bottom-up (modUnit). Depth counts the
