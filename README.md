@@ -81,13 +81,21 @@ automated tests and Ube's requirements; project ownership and design authority r
 
 ## Building
 
-Building UBE needs only VB6: open `UBE.vbp` and make it. That gives `ube.exe`, the *seed*, which will one
-day compile UBE's own source. Making programs with it needs [LLVM](https://llvm.org) (clang and lld) in
-`C:\Program Files\LLVM`:
+Building UBE needs only VB6: open `bootstrap\UBE.vbp` and make it. That gives `ube.exe`, the *seed*, which
+will one day compile UBE's own source. Making programs with it needs [LLVM](https://llvm.org) (clang and
+lld) in `C:\Program Files\LLVM`:
 
 ```
 ube Program.bas Program.exe
 ```
+
+The repository's folders:
+
+- `bootstrap`: the VB6 project that builds the seed.
+- `compiler`: the compiler itself, the part that works the same on every system.
+- `host\windows`: the small part that talks to Windows (files, console, running LLVM).
+- `tests`: every test case and the script that runs them (`tests\run-tests.ps1`).
+- `media`: the logo and the icon.
 
 ## Changes
 
