@@ -1,4 +1,4 @@
-# Parameters are not supported yet.
+# A parameter without ByVal is ByRef in VB6, not supported yet.
 compiler-exit = 1
 message = {source}(1,7): error:
 message = not supported yet

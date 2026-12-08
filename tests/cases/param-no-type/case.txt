@@ -1,0 +1,4 @@
+# A parameter without a type is a Variant, not supported yet.
+compiler-exit = 1
+message = {source}(1,14): error:
+message = not supported yet

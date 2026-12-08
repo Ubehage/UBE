@@ -60,21 +60,29 @@ Public Function EmitProgram(Unit As SourceUnit, ByVal MainNode As Long) As Strin
 End Function
 
 'Writes one procedure. Every variable, also one declared inside a block, lives for the whole call and starts
-'at 0; a Function's value is one of them and is returned at the end. Only Main is seen outside the program's
-'own IR (the start-up code calls it).
+'at 0; a parameter starts with the value passed to it (%a<node>). A Function's value is one of the variables
+'and is returned at the end. Only Main is seen outside the program's own IR (the start-up code calls it).
 Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long, ByVal IsMain As Boolean)
   Dim Statement As Long
   Dim Linkage As String
   Dim Result As Long
+  Dim Parameters As String
+  Dim Start As String
 
   If Not IsMain Then Linkage = "internal "
-  AddLine State, "define " & Linkage & ReturnType(Unit, Procedure) & " " & ProcedureName(Procedure, IsMain) & "(ptr %ctx) {"
+  Statement = Unit.Nodes(Procedure).FirstChild
+  Do While (Statement <> 0)
+    If IsParameter(Unit, Statement) Then Parameters = Parameters & ", " & IRType(Unit.Nodes(Statement).Flags) & " %a" & CStr(Statement)
+    Statement = Unit.Nodes(Statement).NextSibling
+  Loop
+  AddLine State, "define " & Linkage & ReturnType(Unit, Procedure) & " " & ProcedureName(Procedure, IsMain) & "(ptr %ctx" & Parameters & ") {"
   AddLine State, "entry:"
   Statement = Unit.Nodes(Procedure).FirstChild
   Do While (Statement <> 0)
     If (Unit.Nodes(Statement).Kind = NODE_DIM) Then
+      If IsParameter(Unit, Statement) Then Start = "%a" & CStr(Statement) Else Start = "0"
       AddLine State, "  " & VariableName(Unit, Statement) & " = alloca " & IRType(Unit.Nodes(Statement).Flags)
-      AddLine State, "  store " & IRType(Unit.Nodes(Statement).Flags) & " 0, ptr " & VariableName(Unit, Statement)
+      AddLine State, "  store " & IRType(Unit.Nodes(Statement).Flags) & " " & Start & ", ptr " & VariableName(Unit, Statement)
     End If
     Statement = NextInSource(Unit, Statement, Procedure)
   Loop
@@ -91,6 +99,11 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   AddLine State, "}"
 End Sub
 
+'Tells whether a node is a parameter of its procedure.
+Private Function IsParameter(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If (Unit.Nodes(Node).Kind = NODE_DIM) Then IsParameter = (Unit.Nodes(Node).Link = PARAMETER_BYVAL)
+End Function
+
 'Returns the IR name of a procedure: Main's is fixed (the start-up code calls it), the others are named after
 'their node, so any name works.
 Private Function ProcedureName(ByVal Procedure As Long, ByVal IsMain As Boolean) As String
@@ -106,19 +119,30 @@ Private Function ReturnType(Unit As SourceUnit, ByVal Procedure As Long) As Stri
   End If
 End Function
 
-'Writes a call of a procedure as part of the statement whose exits are named Prefix and returns the IR value
-'of a Function's value, widened to 128 bits ("" for a Sub). The stack is checked first: when it is nearly
+'Writes a call (CallNode: a NODE_CALL, or a NODE_NAME that calls a Function without arguments) of a
+'procedure as part of the statement whose exits are named Prefix, and returns the IR value of a Function's
+'value, widened to 128 bits ("" for a Sub). The arguments are already worked out and checked (their
+'NODE_ARGUMENTs come before the call). The stack is checked first: when it is nearly
 'used up, the call is not made and the statement fails with error 28 (VB6: Out of stack space), so a
 'program never crashes from calling too deep. The check reads the address of the caller's frame
 '(llvm.stacksave made LLVM's inlining very slow on long chains of calls; measured 2026-12-08), and calls are
 'notail, so LLVM cannot turn endless recursion into an endless loop.
-Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long, ByVal Prefix As String) As String
+Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode As Long, ByVal Procedure As Long, ByVal Prefix As String) As String
   Dim Name As String
   Dim Label As String
   Dim IsMain As Boolean
   Dim Returns As String
   Dim Widen As String
+  Dim Arguments As String
+  Dim Argument As Long
 
+  If (Unit.Nodes(CallNode).Kind = NODE_CALL) Then
+    Argument = Unit.Nodes(CallNode).FirstChild
+    Do While (Argument <> 0)
+      Arguments = Arguments & ", " & State.Values(Argument)
+      Argument = Unit.Nodes(Argument).NextSibling
+    Loop
+  End If
   Name = NewTemp(State)
   Label = Mid$(Name, 2)
   IsMain = TokenIs(Unit, Unit.Nodes(Procedure).Extra, "main")
@@ -131,18 +155,19 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal Procedur
   AddLine State, Label & ".call:"
   Returns = ReturnType(Unit, Procedure)
   If (Returns = "void") Then
-    AddLine State, "  notail call void " & ProcedureName(Procedure, IsMain) & "(ptr %ctx)"
+    AddLine State, "  notail call void " & ProcedureName(Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
   Else
     If TypeIsSigned(Unit.Nodes(Unit.Nodes(Procedure).Link).Flags) Then Widen = "sext" Else Widen = "zext"
-    AddLine State, "  " & Name & ".value = notail call " & Returns & " " & ProcedureName(Procedure, IsMain) & "(ptr %ctx)"
+    AddLine State, "  " & Name & ".value = notail call " & Returns & " " & ProcedureName(Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
     AddLine State, "  " & Name & " = " & Widen & " " & Returns & " " & Name & ".value to i128"
     EmitCall = Name
   End If
 End Function
 
-'Writes a call statement whose block is Label; any value of a Function is not used.
+'Writes a call statement whose block is Label: its arguments, then the call; any value of a Function is not
+'used. A run-time error in an argument skips the call.
 Private Sub EmitCallStatement(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Label As String)
-  Call EmitCall(Unit, State, Unit.Nodes(Statement).Link, Label)
+  EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Label
   AddLine State, "  br label %" & Label & ".end"
   EmitErrorExits State, Label, Label & ".end"
   AddLine State, Label & ".end:"
@@ -427,10 +452,12 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
         If (Unit.Nodes(Unit.Nodes(Node).Link).Kind = NODE_DIM) Then
           EmitLoad Unit, State, Node
         Else
-          State.Values(Node) = EmitCall(Unit, State, Unit.Nodes(Node).Link, Prefix)
+          State.Values(Node) = EmitCall(Unit, State, Node, Unit.Nodes(Node).Link, Prefix)
         End If
       Case NODE_CALL
-        State.Values(Node) = EmitCall(Unit, State, Unit.Nodes(Node).Link, Prefix)
+        State.Values(Node) = EmitCall(Unit, State, Node, Unit.Nodes(Node).Link, Prefix)
+      Case NODE_ARGUMENT
+        EmitArgument Unit, State, Node, Prefix
       Case NODE_NEGATE
         EmitChecked State, Node, "ssub", "0", State.Values(Unit.Nodes(Node).FirstChild), Prefix
       Case NODE_ADD, NODE_SUBTRACT, NODE_MULTIPLY
@@ -523,6 +550,31 @@ Private Sub EmitChecked(State As EmitState, ByVal Node As Long, ByVal Operation 
   AddLine State, "  br i1 " & Name & ".overflow, label %" & Prefix & ".overflow, label %" & Mid$(Name, 2) & ".fine"
   AddLine State, Mid$(Name, 2) & ".fine:"
   State.Values(Node) = Name
+End Sub
+
+'Writes an argument: its value, worked out just before, is made the type of its parameter. A value that does
+'not fit is error 6 (VB6, measured): the call is not made and the arguments after it are not worked out. For
+'a Boolean parameter any value but 0 is True. Sets the node's value to "<type> <value>", ready for the call.
+Private Sub EmitArgument(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
+  Dim Name As String
+  Dim Value As String
+  Dim TypeCode As Long
+
+  Name = NewTemp(State)
+  Value = State.Values(Unit.Nodes(Node).FirstChild)
+  TypeCode = Unit.Nodes(Unit.Nodes(Node).Link).Flags
+  If (TypeCode = TYPE_BOOLEAN) Then
+    AddLine State, "  " & Name & ".true = icmp ne i128 " & Value & ", 0"
+    AddLine State, "  " & Name & " = select i1 " & Name & ".true, i16 -1, i16 0"
+  Else
+    AddLine State, "  " & Name & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TypeCode)
+    AddLine State, "  " & Name & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TypeCode)
+    AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
+    AddLine State, "  br i1 " & Name & ".fits, label %" & Mid$(Name, 2) & ".pass, label %" & Prefix & ".overflow"
+    AddLine State, Mid$(Name, 2) & ".pass:"
+    AddLine State, "  " & Name & " = trunc i128 " & Value & " to " & IRType(TypeCode)
+  End If
+  State.Values(Node) = IRType(TypeCode) & " " & Name
 End Sub
 
 'Writes a \ or Mod: division by 0 jumps to the statement's exit Prefix.zero (error 11), a quotient that does

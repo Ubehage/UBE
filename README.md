@@ -50,11 +50,11 @@ The road ahead:
   ```
 
 - **Also works:** whole-number variables and expressions, division (`\` and `Mod`), comparisons, logic
-  operators, `Boolean`, `If`, `Do`, `While` and `For` loops, `Select Case`, `Sub` and `Function` (no
-  parameters yet), and variables of the module.
+  operators, `Boolean`, `If`, `Do`, `While` and `For` loops, `Select Case`, `Sub` and `Function` with
+  `ByVal` parameters, and variables of the module.
 - **Tested:** over 500 test cases, and a test that feeds the compiler over a thousand damaged files: it
   never crashes.
-- **Next:** parameters (`ByVal` and `ByRef`).
+- **Next:** `ByRef` parameters.
 
 ## Frequently Asked Questions
 
@@ -101,6 +101,10 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.17** (2026-12-08): `ByVal` parameters and arguments: `S 1, 2`, `Call S(1, 2)`, `F(1, 2)`. As in
+  VB6, arguments are worked out left to right, and one that does not fit its parameter's type is a run-time
+  error (6): the call is not made. Parameters without `ByVal` are `ByRef` in VB6; they come next and are
+  refused until then.
 - **0.0.16** (2026-12-08): variables of the module (`Dim`, `Private`, `Public`, `Global` before the first
   procedure); they keep their values between calls, and a procedure's own variable of the same name wins.
   A name and a colon at the start of a line (`Bump:`) is a line label in VB6, not a call: UBE 0.0.15 called

@@ -55,9 +55,16 @@ Public Const NODE_CASE_LOW As Long = 32   'the low end of a range (a To b); alwa
 Public Const NODE_CASE_HIGH As Long = 33  'the high end of a range
 Public Const NODE_INT_DIVIDE As Long = 34 'a \ b: whole-number division, cut toward 0
 Public Const NODE_MOD As Long = 35        'a Mod b: the remainder, with the sign of a
-Public Const NODE_CALL As Long = 36       'a call with () in an expression: Token = the name, Link = the procedure
-Public Const NODE_CALL_STATEMENT As Long = 37 'a call as a statement: Token = the name, Link = the procedure,
-                                          'Flags = 1 when written with Call
+Public Const NODE_CALL As Long = 36       'a call in an expression: Token = the name, Link = the procedure; its
+                                          'children are its NODE_ARGUMENTs; Flags = 1 when it is a statement
+Public Const NODE_CALL_STATEMENT As Long = 37 'a call as a statement: Token = the name; its expression (ending in
+                                          'its NODE_CALL) has its first node in Flags, its top node in Extra
+Public Const NODE_ARGUMENT As Long = 38   'one argument of a call, right after its expression (its child);
+                                          'Link = the parameter it is passed to
+
+'Link of a Dim that is a parameter of its procedure (other Dims have 0). A procedure's parameters are its
+'Dim children with this Link, in order; the procedure's Flags is how many there are.
+Public Const PARAMETER_BYVAL As Long = 1
 
 'A procedure (NODE_SUB or NODE_FUNCTION) has its name token in Extra. A Function's first child is the Dim of
 'its value, a variable with the Function's name (VB6: reading the name inside the Function reads the value);

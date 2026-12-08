@@ -169,12 +169,9 @@ Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
   If Not SymbolIs(Unit, Unit.Cursor, ")") Then
     If IsMain Then
       SetErrorAt Unit, Unit.Cursor, "Main has no parameters; ) was expected here."
-    ElseIf (Unit.Tokens(Unit.Cursor).Kind = TOKEN_END_OF_LINE) Or (Unit.Tokens(Unit.Cursor).Kind = TOKEN_END_OF_FILE) Then
-      SetErrorAt Unit, Unit.Cursor, "A ) is missing here."
-    Else
-      SetErrorAt Unit, Unit.Cursor, "Parameters are not supported yet."
+      Exit Sub
     End If
-    Exit Sub
+    If Not ParseParameters(Unit, Node) Then Exit Sub
   End If
   Call TakeToken(Unit)
   If IsFunction Then
@@ -231,6 +228,59 @@ Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
     If HasError(Unit) Then Exit Sub
   Loop
 End Sub
+
+'Parses the parameters of a procedure up to its ): ByVal <name> As <type>, separated by commas. Each becomes
+'a Dim of the procedure marked as a parameter; the procedure's Flags counts them. The cursor is on the first
+'parameter and ends on the ).
+Private Function ParseParameters(Unit As SourceUnit, ByVal Procedure As Long) As Boolean
+  Dim Node As Long
+  Dim Token As Long
+
+  Do
+    Token = Unit.Cursor
+    If (TokenIs(Unit, Token, "optional") Or TokenIs(Unit, Token, "paramarray")) Then
+      SetErrorAt Unit, Token, TokenText(Unit, Token) & " is not supported yet."
+      Exit Function
+    End If
+    If TokenIs(Unit, Token, "byref") Then
+      SetErrorAt Unit, Token, "ByRef parameters are not supported yet; write ByVal."
+      Exit Function
+    End If
+    If Not TokenIs(Unit, Token, "byval") Then
+      If ((Unit.Tokens(Token).Kind = TOKEN_NAME) And Not TokenIsKeyword(Unit, Token)) Then
+        SetErrorAt Unit, Token, "A parameter without ByVal is ByRef in VB6, which is not supported yet; write ByVal before " & TokenText(Unit, Token) & "."
+      Else
+        SetErrorAt Unit, Token, "A parameter was expected here."
+      End If
+      Exit Function
+    End If
+    Call TakeToken(Unit)
+    If ((Unit.Tokens(Unit.Cursor).Kind <> TOKEN_NAME) Or TokenIsKeyword(Unit, Unit.Cursor)) Then
+      SetErrorAt Unit, Unit.Cursor, "The name of the parameter was expected here."
+      Exit Function
+    End If
+    Node = AddNode(Unit, NODE_DIM, TakeToken(Unit), Procedure)
+    Unit.Nodes(Node).Link = PARAMETER_BYVAL
+    Unit.Nodes(Procedure).Flags = (Unit.Nodes(Procedure).Flags + 1)
+    If Not TokenIs(Unit, Unit.Cursor, "as") Then
+      SetErrorAt Unit, Unit.Cursor, "As and a type were expected here: every parameter needs a type (Variant is not supported yet)."
+      Exit Function
+    End If
+    Call TakeToken(Unit)
+    If (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_NAME) Then
+      SetErrorAt Unit, Unit.Cursor, "The name of a type was expected here."
+      Exit Function
+    End If
+    Unit.Nodes(Node).Extra = TakeToken(Unit)
+    If SymbolIs(Unit, Unit.Cursor, ")") Then Exit Do
+    If Not SymbolIs(Unit, Unit.Cursor, ",") Then
+      SetErrorAt Unit, Unit.Cursor, ", or ) was expected here."
+      Exit Function
+    End If
+    Call TakeToken(Unit)
+  Loop
+  ParseParameters = True
+End Function
 
 'Records that the innermost open block has no end (a procedure or the file ends first).
 Private Sub ReportOpenBlock(Unit As SourceUnit, Blocks As BlockStack)
@@ -911,9 +961,7 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
       SetErrorAt Unit, Token, "The name of a Sub or Function was expected after Call."
       Exit Sub
     End If
-    Node = AddNode(Unit, NODE_CALL_STATEMENT, TakeToken(Unit), Container)
-    Unit.Nodes(Node).Flags = 1
-    If SymbolIs(Unit, Unit.Cursor, "(") Then Call ParseNoArguments(Unit)
+    ParseCallStatement Unit, Container, True
     Exit Sub
   End If
   If (TokenIs(Unit, Unit.Cursor, "let") And (Unit.Tokens(Unit.Cursor + 1).Kind = TOKEN_NAME)) Then Call TakeToken(Unit)
@@ -927,16 +975,9 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
     Unit.Cursor = (Token + 2)
     Unit.Nodes(Node).Flags = (Unit.NodeCount + 1)
     Unit.Nodes(Node).Extra = ParseValue(Unit)
-  ElseIf ((Unit.Tokens(Token).Kind = TOKEN_NAME) And Not TokenIsKeyword(Unit, Token) And IsStatementEnd(Unit, (Token + 1))) Then
-    'A call without Call: just the name (VB6).
-    Call AddNode(Unit, NODE_CALL_STATEMENT, TakeToken(Unit), Container)
-  ElseIf ((Unit.Tokens(Token).Kind = TOKEN_NAME) And Not TokenIsKeyword(Unit, Token) And SymbolIs(Unit, (Token + 1), "(")) Then
-    If SymbolIs(Unit, (Token + 2), ")") Then
-      SetErrorAt Unit, (Token + 1), "Without Call, a Sub or Function is called without parentheses: write " & TokenText(Unit, Token) & _
-        " or Call " & TokenText(Unit, Token) & "()."
-    Else
-      SetErrorAt Unit, (Token + 2), "Arguments are not supported yet."
-    End If
+  ElseIf ((Unit.Tokens(Token).Kind = TOKEN_NAME) And Not TokenIsKeyword(Unit, Token)) Then
+    'A call without Call: the name, then its arguments without parentheses (VB6).
+    ParseCallStatement Unit, Container, False
   ElseIf (Unit.Tokens(Token).Kind = TOKEN_NAME) Then
     SetErrorAt Unit, Token, """" & TokenText(Unit, Token) & """ is not supported yet."
   Else
@@ -953,17 +994,114 @@ Private Function IsStatementEnd(Unit As SourceUnit, ByVal Token As Long) As Bool
   End If
 End Function
 
-'Parses the () after the name in a call; arguments are not supported yet. The cursor is on the (.
-Private Function ParseNoArguments(Unit As SourceUnit) As Boolean
-  Call TakeToken(Unit)
-  If SymbolIs(Unit, Unit.Cursor, ")") Then
-    Call TakeToken(Unit)
-    ParseNoArguments = True
-  ElseIf ((Unit.Tokens(Unit.Cursor).Kind = TOKEN_END_OF_LINE) Or (Unit.Tokens(Unit.Cursor).Kind = TOKEN_END_OF_FILE)) Then
-    SetErrorAt Unit, Unit.Cursor, "A ) is missing here."
+'Parses a call statement; the cursor is on the name. With Call: Call <name>[(<arguments>)]; without:
+'<name> [<arguments>], with no parentheses around the list (VB6; one argument may be in parentheses, as
+'any value may). The call becomes the statement's expression.
+Private Sub ParseCallStatement(Unit As SourceUnit, ByVal Container As Long, ByVal WithCall As Boolean)
+  Dim Statement As Long
+  Dim NameToken As Long
+  Dim CallNode As Long
+  Dim FirstArgument As Long
+  Dim LastArgument As Long
+
+  NameToken = TakeToken(Unit)
+  Statement = AddNode(Unit, NODE_CALL_STATEMENT, NameToken, Container)
+  Unit.Nodes(Statement).Flags = (Unit.NodeCount + 1)
+  If WithCall Then
+    If SymbolIs(Unit, Unit.Cursor, "(") Then
+      Call TakeToken(Unit)
+      If Not ParseArguments(Unit, 1, True, FirstArgument, LastArgument) Then Exit Sub
+    ElseIf Not IsStatementEnd(Unit, Unit.Cursor) Then
+      SetErrorAt Unit, Unit.Cursor, "After Call, the arguments are written in parentheses: Call " & TokenText(Unit, NameToken) & "(...)."
+      Exit Sub
+    End If
   Else
-    SetErrorAt Unit, Unit.Cursor, "Arguments are not supported yet."
+    If SymbolIs(Unit, Unit.Cursor, "(") Then
+      If SymbolIs(Unit, (Unit.Cursor + 1), ")") Then
+        SetErrorAt Unit, Unit.Cursor, "Without Call, a Sub or Function is called without parentheses: write " & TokenText(Unit, NameToken) & _
+          " or Call " & TokenText(Unit, NameToken) & "()."
+        Exit Sub
+      End If
+      If HasListInParentheses(Unit, Unit.Cursor) Then
+        SetErrorAt Unit, Unit.Cursor, "Without Call, the arguments are written without parentheses: " & TokenText(Unit, NameToken) & _
+          " 1, 2 or Call " & TokenText(Unit, NameToken) & "(1, 2)."
+        Exit Sub
+      End If
+    End If
+    If Not IsStatementEnd(Unit, Unit.Cursor) Then
+      If Not ParseArguments(Unit, 0, False, FirstArgument, LastArgument) Then Exit Sub
+    End If
   End If
+  CallNode = AddNode(Unit, NODE_CALL, NameToken, 0)
+  Unit.Nodes(CallNode).Flags = 1
+  Unit.Nodes(CallNode).FirstChild = FirstArgument
+  Unit.Nodes(CallNode).LastChild = LastArgument
+  Unit.Nodes(Statement).Extra = CallNode
+End Sub
+
+'Tells whether the parentheses that open at Token hold a list (a comma outside any inner parentheses)
+'before they close or the line ends.
+Private Function HasListInParentheses(Unit As SourceUnit, ByVal Token As Long) As Boolean
+  Dim Depth As Long
+
+  Do
+    If SymbolIs(Unit, Token, "(") Then
+      Depth = (Depth + 1)
+    ElseIf SymbolIs(Unit, Token, ")") Then
+      Depth = (Depth - 1)
+      If (Depth = 0) Then Exit Function
+    ElseIf ((Depth = 1) And SymbolIs(Unit, Token, ",")) Then
+      HasListInParentheses = True
+      Exit Function
+    ElseIf ((Unit.Tokens(Token).Kind = TOKEN_END_OF_LINE) Or (Unit.Tokens(Token).Kind = TOKEN_END_OF_FILE)) Then
+      Exit Function
+    End If
+    Token = (Token + 1)
+  Loop
+End Function
+
+'Parses the arguments of a call, separated by commas: each one's expression, then a NODE_ARGUMENT above it,
+'so they are worked out left to right. InParentheses: the cursor is after the ( and the list ends with ),
+'which is taken; otherwise it ends where the statement ends. Returns the first and last NODE_ARGUMENT (0
+'for none), linked as siblings.
+Private Function ParseArguments(Unit As SourceUnit, ByVal Depth As Long, ByVal InParentheses As Boolean, ByRef FirstArgument As Long, ByRef LastArgument As Long) As Boolean
+  Dim StartToken As Long
+  Dim Top As Long
+  Dim Argument As Long
+
+  If InParentheses Then
+    If SymbolIs(Unit, Unit.Cursor, ")") Then
+      Call TakeToken(Unit)
+      ParseArguments = True
+      Exit Function
+    End If
+  End If
+  Do
+    StartToken = Unit.Cursor
+    Top = ParseExpression(Unit, Depth)
+    If HasError(Unit) Then Exit Function
+    If IsUnsupportedOperator(Unit, Unit.Cursor) Then Exit Function
+    Argument = MakeNode(Unit, NODE_ARGUMENT, StartToken, Top, 0)
+    If (FirstArgument = 0) Then FirstArgument = Argument Else Unit.Nodes(LastArgument).NextSibling = Argument
+    LastArgument = Argument
+    If SymbolIs(Unit, Unit.Cursor, ",") Then
+      Call TakeToken(Unit)
+    ElseIf InParentheses Then
+      If SymbolIs(Unit, Unit.Cursor, ")") Then
+        Call TakeToken(Unit)
+        Exit Do
+      ElseIf ((Unit.Tokens(Unit.Cursor).Kind = TOKEN_END_OF_LINE) Or (Unit.Tokens(Unit.Cursor).Kind = TOKEN_END_OF_FILE)) Then
+        SetErrorAt Unit, Unit.Cursor, "A ) is missing here."
+        Exit Function
+      Else
+        SetErrorAt Unit, Unit.Cursor, ", or ) was expected here."
+        Exit Function
+      End If
+    Else
+      Exit Do
+    End If
+  Loop
+  ParseArguments = True
 End Function
 
 'Parses Dim <name> As <type> [, <name> As <type>]...; each variable becomes a Dim node of the procedure.
@@ -1216,6 +1354,8 @@ End Function
 Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
   Dim Token As Long
   Dim Node As Long
+  Dim FirstArgument As Long
+  Dim LastArgument As Long
 
   Token = Unit.Cursor
   Select Case Unit.Tokens(Token).Kind
@@ -1257,9 +1397,17 @@ Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
       ElseIf TokenIsKeyword(Unit, Token) Then
         SetErrorAt Unit, Token, "A value was expected here, not the keyword """ & TokenText(Unit, Token) & """."
       ElseIf SymbolIs(Unit, (Token + 1), "(") Then
-        'A call of a Function: the checks find out what the name is.
-        Node = AddNode(Unit, NODE_CALL, TakeToken(Unit), 0)
-        If ParseNoArguments(Unit) Then ParsePrimary = Node
+        'A call of a Function: the checks find out what the name is. Its arguments come before it.
+        If (Depth >= MAX_PARENTHESES) Then
+          SetErrorAt Unit, (Token + 1), "Calls are nested too deeply (more than " & CStr(MAX_PARENTHESES) & " inside each other)."
+          Exit Function
+        End If
+        Unit.Cursor = (Token + 2)
+        If Not ParseArguments(Unit, (Depth + 1), True, FirstArgument, LastArgument) Then Exit Function
+        Node = AddNode(Unit, NODE_CALL, Token, 0)
+        Unit.Nodes(Node).FirstChild = FirstArgument
+        Unit.Nodes(Node).LastChild = LastArgument
+        ParsePrimary = Node
       Else
         ParsePrimary = AddNode(Unit, NODE_NAME, TakeToken(Unit), 0)
       End If

@@ -46,6 +46,7 @@ Public Function CheckProgram(Unit As SourceUnit) As Long
         Exit Function
       End If
       AddName Scope.Procedures, Folded, Node
+      If Not CheckSignature(Unit, Node) Then Exit Function
     End If
     Node = Unit.Nodes(Node).NextSibling
   Loop
@@ -76,6 +77,40 @@ Public Function CheckProgram(Unit As SourceUnit) As Long
     Node = Unit.Nodes(Node).NextSibling
   Loop
   CheckProgram = MainNode
+End Function
+
+'Finds the types of a procedure's parameters and value, so calls can be checked before the procedure
+'itself is. Returns False after recording an error.
+Private Function CheckSignature(Unit As SourceUnit, ByVal Procedure As Long) As Boolean
+  Dim Node As Long
+
+  Node = Unit.Nodes(Procedure).FirstChild
+  Do While (Node <> 0)
+    If (Unit.Nodes(Node).Kind = NODE_DIM) Then
+      If ((Unit.Nodes(Node).Link = PARAMETER_BYVAL) Or (Node = Unit.Nodes(Procedure).Link)) Then
+        If Not ResolveType(Unit, Node) Then Exit Function
+      End If
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+  CheckSignature = True
+End Function
+
+'Sets a Dim's Flags to the type its type token names. Returns False after recording an error.
+Private Function ResolveType(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  Dim TypeCode As Long
+
+  TypeCode = TypeFromName(TokenFolded(Unit, Unit.Nodes(Node).Extra))
+  If (TypeCode = TYPE_NONE) Then
+    If IsTypeNotSupportedYet(TokenFolded(Unit, Unit.Nodes(Node).Extra)) Then
+      SetErrorAt Unit, Unit.Nodes(Node).Extra, "The type " & TokenText(Unit, Unit.Nodes(Node).Extra) & " is not supported yet."
+    Else
+      SetErrorAt Unit, Unit.Nodes(Node).Extra, "There is no type called """ & TokenText(Unit, Unit.Nodes(Node).Extra) & """."
+    End If
+    Exit Function
+  End If
+  Unit.Nodes(Node).Flags = TypeCode
+  ResolveType = True
 End Function
 
 'Returns "Sub" or "Function", for messages.
@@ -117,7 +152,7 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
         If Not CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
         If Not CheckLoneNumber(Unit, Unit.Nodes(Statement).Extra, Unit.Nodes(Target).Flags) Then Exit Function
       Case NODE_CALL_STATEMENT
-        If Not CheckCallStatement(Unit, Scope, Statement) Then Exit Function
+        If Not CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
       Case NODE_LOOP
         If (Unit.Nodes(Statement).Flags = LOOP_FOR) Then
           If Not CheckCounter(Unit, Scope, Statement) Then Exit Function
@@ -148,23 +183,92 @@ Private Sub ReportNotVariable(Unit As SourceUnit, Scope As NameScope, ByVal Toke
   End If
 End Sub
 
-'Checks a call statement: the name is a Sub or a Function (whose value is not used). Without Call, a
-'variable's name alone is not a call. Links the statement to the procedure.
-Private Function CheckCallStatement(Unit As SourceUnit, Scope As NameScope, ByVal Statement As Long) As Boolean
+'Checks a call (NODE_CALL): the name is a procedure, not a variable (only the value of the Function the call
+'is in may share its name: with () or as a statement it calls the Function again); a Sub only as a
+'statement; as many arguments as parameters. Links the call to the procedure and each argument to its
+'parameter. Returns False after recording an error.
+Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNode As Long) As Boolean
   Dim Token As Long
   Dim Found As Long
+  Dim Argument As Long
+  Dim Parameter As Long
 
-  Token = Unit.Nodes(Statement).Token
+  Token = Unit.Nodes(CallNode).Token
   Found = FindVariable(Unit, Scope, Token)
-  If ((Found <> 0) And (Found <> Unit.Nodes(Scope.Procedure).Link)) Then
-    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a variable; it cannot be called."
-    Exit Function
+  If (Found <> 0) Then
+    If Not IsFunctionValue(Unit, Found) Then
+      If (Unit.Nodes(CallNode).Flags = 1) Then
+        SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a variable; it cannot be called."
+      Else
+        SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a variable, not a Function."
+      End If
+      Exit Function
+    End If
   End If
   Found = FindProcedure(Unit, Scope.Procedures, Token)
   If (Found = 0) Then Exit Function
-  Unit.Nodes(Statement).Link = Found
-  CheckCallStatement = True
+  If ((Unit.Nodes(Found).Kind = NODE_SUB) And (Unit.Nodes(CallNode).Flags <> 1)) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Sub; it has no value. Only a Function gives a value."
+    Exit Function
+  End If
+  Unit.Nodes(CallNode).Link = Found
+  Argument = Unit.Nodes(CallNode).FirstChild
+  Parameter = NextParameter(Unit, Unit.Nodes(Found).FirstChild)
+  Do While ((Argument <> 0) And (Parameter <> 0))
+    Unit.Nodes(Argument).Link = Parameter
+    Argument = Unit.Nodes(Argument).NextSibling
+    Parameter = NextParameter(Unit, Unit.Nodes(Parameter).NextSibling)
+  Loop
+  If ((Argument <> 0) Or (Parameter <> 0)) Then
+    ReportArgumentCount Unit, Token, Found, CountArguments(Unit, CallNode)
+    Exit Function
+  End If
+  CheckCall = True
 End Function
+
+'Returns the first parameter from Node on among a procedure's children, or 0.
+Private Function NextParameter(Unit As SourceUnit, ByVal Node As Long) As Long
+  Do While (Node <> 0)
+    If (Unit.Nodes(Node).Kind = NODE_DIM) Then
+      If (Unit.Nodes(Node).Link = PARAMETER_BYVAL) Then
+        NextParameter = Node
+        Exit Function
+      End If
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+End Function
+
+'Returns how many arguments a call has.
+Private Function CountArguments(Unit As SourceUnit, ByVal CallNode As Long) As Long
+  Dim Argument As Long
+
+  Argument = Unit.Nodes(CallNode).FirstChild
+  Do While (Argument <> 0)
+    CountArguments = (CountArguments + 1)
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+End Function
+
+'Records that a call gives another number of arguments than the procedure has parameters (VB6: Argument not
+'optional, or Wrong number of arguments).
+Private Sub ReportArgumentCount(Unit As SourceUnit, ByVal Token As Long, ByVal Procedure As Long, ByVal Given As Long)
+  Dim Needed As String
+
+  Select Case Unit.Nodes(Procedure).Flags
+    Case 0
+      Needed = "no arguments"
+    Case 1
+      Needed = "1 argument"
+    Case Else
+      Needed = CStr(Unit.Nodes(Procedure).Flags) & " arguments"
+  End Select
+  If (Given = 1) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " takes " & Needed & "; 1 is given here."
+  Else
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " takes " & Needed & "; " & CStr(Given) & " are given here."
+  End If
+End Sub
 
 'Returns the procedure of a name, or 0 after recording that there is none.
 Private Function FindProcedure(Unit As SourceUnit, Procedures As NameTable, ByVal Token As Long) As Long
@@ -210,16 +314,7 @@ Private Function CheckDim(Unit As SourceUnit, Names As NameTable, ByVal Procedur
       CStr(Unit.Tokens(Unit.Nodes(Found).Token).Line) & "."
     Exit Function
   End If
-  TypeCode = TypeFromName(TokenFolded(Unit, Unit.Nodes(Node).Extra))
-  If (TypeCode = TYPE_NONE) Then
-    If IsTypeNotSupportedYet(TokenFolded(Unit, Unit.Nodes(Node).Extra)) Then
-      SetErrorAt Unit, Unit.Nodes(Node).Extra, "The type " & TokenText(Unit, Unit.Nodes(Node).Extra) & " is not supported yet."
-    Else
-      SetErrorAt Unit, Unit.Nodes(Node).Extra, "There is no type called """ & TokenText(Unit, Unit.Nodes(Node).Extra) & """."
-    End If
-    Exit Function
-  End If
-  Unit.Nodes(Node).Flags = TypeCode
+  If Not ResolveType(Unit, Node) Then Exit Function
   AddName Names, Folded, Node
   CheckDim = True
 End Function
@@ -235,27 +330,24 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
 
   For Node = First To Top
     Select Case Unit.Nodes(Node).Kind
-      Case NODE_NAME, NODE_CALL
+      Case NODE_CALL
+        If Not CheckCall(Unit, Scope, Node) Then Exit Function
+      Case NODE_NAME
+        'A variable, or else a Function called without () and without arguments.
         Token = Unit.Nodes(Node).Token
         Found = FindVariable(Unit, Scope, Token)
-        If (Found <> 0) Then
-          'With (), the name of the Function it is in calls it again; a variable cannot be called.
-          If (Unit.Nodes(Node).Kind = NODE_CALL) Then
-            If Not IsFunctionValue(Unit, Found) Then
-              SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a variable, not a Function."
-              Exit Function
-            End If
-            Found = 0
-          End If
-        End If
         If (Found = 0) Then
           Found = LookUp(Scope.Procedures, TokenFolded(Unit, Token))
           If (Found = 0) Then
-            If (Unit.Nodes(Node).Kind = NODE_CALL) Then Call FindProcedure(Unit, Scope.Procedures, Token) Else Call FindName(Unit, Scope, Token)
+            Call FindName(Unit, Scope, Token)
             Exit Function
           End If
           If (Unit.Nodes(Found).Kind = NODE_SUB) Then
             SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Sub; it has no value. Only a Function gives a value."
+            Exit Function
+          End If
+          If (Unit.Nodes(Found).Flags <> 0) Then
+            ReportArgumentCount Unit, Token, Found, 0
             Exit Function
           End If
         End If

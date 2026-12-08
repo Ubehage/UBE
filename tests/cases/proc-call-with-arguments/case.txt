@@ -1,4 +1,4 @@
-# Arguments are not supported yet.
+# Too many arguments (VB6: Wrong number of arguments).
 compiler-exit = 1
-message = {source}(4,10): error:
-message = not supported yet
+message = {source}(4,8): error:
+message = no arguments
