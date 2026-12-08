@@ -87,6 +87,37 @@ function Test-ShownValue([string]$Value, [string]$Vb6Line) {
     return $true
 }
 
+# The list of VB6's library names that are "not built yet" (compiler\src\Vb6LibraryNames.bas)
+# only shrinks: a name the library already declares publicly (a procedure, a Const, a Declare,
+# a public variable or a member of a public Enum) must leave the list. The list goes away at
+# the exit of S8 (compiler\Roadmap.md).
+$listSource = [IO.File]::ReadAllText((Join-Path (Get-UbeRoot) 'compiler\src\Vb6LibraryNames.bas'))
+$listed = @{}
+foreach ($quoted in [regex]::Matches($listSource, '"([^"]*)"')) {
+    foreach ($word in $quoted.Groups[1].Value.Split('|')) { if ($word) { $listed[$word.ToLower()] = $true } }
+}
+$declared = @()
+foreach ($file in (Get-ChildItem -LiteralPath (Join-Path (Get-UbeRoot) 'std-lib\src') -Recurse -File -Include '*.bas', '*.cls')) {
+    $inEnum = $false
+    foreach ($line in [IO.File]::ReadAllLines($file.FullName)) {
+        $text = $line.Trim()
+        if ($inEnum) {
+            if ($text -match '^End\s+Enum\b') { $inEnum = $false }
+            elseif ($text -match '^\[?([A-Za-z_]\w*)\]?') { $declared += [pscustomobject]@{ Name = $Matches[1]; File = $file.Name } }
+            continue
+        }
+        if ($text -match '^(Private|Friend)\b') { continue }
+        if ($text -match '^(?:Public\s+|Global\s+)?Enum\s') { $inEnum = $true; continue }
+        if ($text -match '^(?:Public\s+|Global\s+)?(?:Static\s+)?(?:Intrinsic\s+)?(?:Function|Sub|Property\s+(?:Get|Let|Set)|Const|Declare\s+(?:Function|Sub)|Convert|Operator)\s+\[?([A-Za-z_]\w*)') {
+            $declared += [pscustomobject]@{ Name = $Matches[1]; File = $file.Name }
+        } elseif ($text -match '^(?:Public|Global)\s+(?!(?:Type|Native|Event)\b)(?:WithEvents\s+)?\[?([A-Za-z_]\w*)') {
+            $declared += [pscustomobject]@{ Name = $Matches[1]; File = $file.Name }
+        }
+    }
+}
+$stale = @($declared | Where-Object { $listed.ContainsKey($_.Name.TrimEnd('$').ToLower()) } | ForEach-Object { "$($_.Name) ($($_.File))" })
+Test-Check ($listed.Count -gt 0 -and $stale.Count -eq 0) "Vb6LibraryNames lists $($listed.Count) names, none of them declared by the library" ("declared by the library and still listed: " + ($stale -join ', '))
+
 $failures = 0
 $work = Join-Path $root 'work'
 foreach ($case in (Get-ModuleCases (Join-Path $probe 'cases.txt'))) {

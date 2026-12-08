@@ -231,7 +231,9 @@ Its record, evidence and fixes are in
    him):
    - A name of VB6's library is "not built yet", not an error, until the
      library has it (S3, S4); otherwise the seed cannot take its own source
-     through P7 before then.
+     through P7 before then. Kept from being forgotten: the gate `binding`
+     fails when a listed name is already in the library, and the exit of S8
+     deletes the list (`Roadmap.md`).
    - At the head of a call statement, a `.` with a space before it starts
      the arguments (`Show .X` in a `With`), as VB6 does; a change to P4.
    - Brought forward for P7 (the owner's rule in `../CLAUDE.md`): the

@@ -93,7 +93,11 @@ reason). The *seed* is the VB6 build of the new compiler (Target-Design 5.3).
   `../bootstrap/bin/UBE.exe` replaces the seed as the gates' compiler.
 - [ ] **S7. Threads** (11.3; design 6.19, 7.10).
 - [ ] **S8. The rest of VB6, a feature at a time** (11.3; design 7.4, 7.7,
-  8.4, 8.5).
+  8.4, 8.5). Exit includes deleting `src/Vb6LibraryNames.bas` and the
+  binder's `NotBuilt` path for library names (P7a, 2026-12-08): every name
+  of VB6's library is then in the library itself. Until then the gate
+  `tests/binding` fails when a listed name is already declared by the
+  library, so the list only shrinks.
 - [ ] **S9. Cycles and links** (11.3; design 7.7, spec 3.1).
 - [ ] **S10. Forms and the IDE** (11.3; design 6.21, 7.8, spec 5).
 

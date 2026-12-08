@@ -79,7 +79,13 @@ library does not have yet (`Len`, `Mid$`, `Hex$` and the rest; the list is
 
 - **A name of VB6's library is "not built yet", not an error,** until the library has it
   (S3, S4). Otherwise the seed could not run its own source through P7 before then (the S2
-  exit, Target-Design 11.3).
+  exit, Target-Design 11.3). So that this stopgap cannot stay behind: every build that
+  meets such a name says so in its refusal, with the count and the first; this gate fails
+  when a name in the list is already declared publicly by the library (a procedure, a
+  `Const`, a `Declare`, a public variable, a member of a public `Enum`), so the list only
+  shrinks; and the exit of S8 deletes the list and its path in the binder
+  (`../../Roadmap.md`). The owner, 2026-12-08, on the risk of it being "buried in the code
+  and forgot to cleaned up": "You decide."
 - **At the head of a call statement a `.` with a space before it starts the arguments**,
   as a `(` does: `Show .X` in a `With` (P4, ParseExpressions); the probe's `b-with-record`
   needs it.
@@ -88,6 +94,9 @@ library does not have yet (`Len`, `Mid$`, `Hex$` and the rest; the list is
 
 2026-12-08, on the VB6 machine (`UBE Build W11`), the working tree copied in:
 `powershell -File compiler\tests\binding\check.ps1` gave 148 of 148 checks passed, "Cases
-that differ: 0", in 25 s. The other gates the change reaches passed in the same run; the
+that differ: 0", in 25 s. With the check of the list of VB6's library names added (264
+names listed, none declared by the library), the same day: 149 of 149. That check was also
+run alone against a copy of the library that declares `Hex$` and a public `Enum` with
+`vbBinaryCompare`; it failed and named both. The other gates the change reaches passed in the same run; the
 commands, the counts and the time of P7 on the compiler's own source are in
 [`../../Progress.md`](../../Progress.md) ("P7a verification").
