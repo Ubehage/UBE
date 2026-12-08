@@ -24,6 +24,8 @@ Private Type EmitState
   Values() As String     'per node: the IR value of an expression node (a constant or %name)
   Temp As Long           'the last number used for a %t name
   UsesDivide As Boolean  'a \ or Mod was written, so @ube.divide is added after the procedure
+  EntryLine As Long      'the line kept free at the start of the procedure being written, for EntryAllocas
+  EntryAllocas As String 'the copies passed to ByRef parameters (one alloca each), so a loop does not grow the stack
 End Type
 
 'Returns the LLVM IR of the program's procedures. Function Main returns an i32 (a Long); Sub Main returns
@@ -60,8 +62,9 @@ Public Function EmitProgram(Unit As SourceUnit, ByVal MainNode As Long) As Strin
 End Function
 
 'Writes one procedure. Every variable, also one declared inside a block, lives for the whole call and starts
-'at 0; a parameter starts with the value passed to it (%a<node>). A Function's value is one of the variables
-'and is returned at the end. Only Main is seen outside the program's own IR (the start-up code calls it).
+'at 0; a ByVal parameter starts with the value passed to it (%a<node>). A ByRef parameter is no variable of
+'its own: it is the address passed (%a<node>). A Function's value is one of the variables and is returned at
+'the end. Only Main is seen outside the program's own IR (the start-up code calls it).
 Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long, ByVal IsMain As Boolean)
   Dim Statement As Long
   Dim Linkage As String
@@ -72,21 +75,27 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   If Not IsMain Then Linkage = "internal "
   Statement = Unit.Nodes(Procedure).FirstChild
   Do While (Statement <> 0)
-    If IsParameter(Unit, Statement) Then Parameters = Parameters & ", " & IRType(Unit.Nodes(Statement).Flags) & " %a" & CStr(Statement)
+    If IsParameter(Unit, Statement) Then Parameters = Parameters & ", " & ParameterType(Unit, Statement) & " %a" & CStr(Statement)
     Statement = Unit.Nodes(Statement).NextSibling
   Loop
   AddLine State, "define " & Linkage & ReturnType(Unit, Procedure) & " " & ProcedureName(Procedure, IsMain) & "(ptr %ctx" & Parameters & ") {"
   AddLine State, "entry:"
+  State.EntryLine = State.Count
+  State.EntryAllocas = ""
+  AddLine State, ""
   Statement = Unit.Nodes(Procedure).FirstChild
   Do While (Statement <> 0)
     If (Unit.Nodes(Statement).Kind = NODE_DIM) Then
-      If IsParameter(Unit, Statement) Then Start = "%a" & CStr(Statement) Else Start = "0"
-      AddLine State, "  " & VariableName(Unit, Statement) & " = alloca " & IRType(Unit.Nodes(Statement).Flags)
-      AddLine State, "  store " & IRType(Unit.Nodes(Statement).Flags) & " " & Start & ", ptr " & VariableName(Unit, Statement)
+      If (Unit.Nodes(Statement).Link <> PARAMETER_BYREF) Then
+        If IsParameter(Unit, Statement) Then Start = "%a" & CStr(Statement) Else Start = "0"
+        AddLine State, "  " & VariableName(Unit, Statement) & " = alloca " & IRType(Unit.Nodes(Statement).Flags)
+        AddLine State, "  store " & IRType(Unit.Nodes(Statement).Flags) & " " & Start & ", ptr " & VariableName(Unit, Statement)
+      End If
     End If
     Statement = NextInSource(Unit, Statement, Procedure)
   Loop
   EmitStatements Unit, State, Procedure
+  State.Lines(State.EntryLine) = State.EntryAllocas
   AddLine State, "  br label %return"
   AddLine State, "return:"
   If (Unit.Nodes(Procedure).Kind = NODE_FUNCTION) Then
@@ -99,9 +108,9 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   AddLine State, "}"
 End Sub
 
-'Tells whether a node is a parameter of its procedure.
-Private Function IsParameter(Unit As SourceUnit, ByVal Node As Long) As Boolean
-  If (Unit.Nodes(Node).Kind = NODE_DIM) Then IsParameter = (Unit.Nodes(Node).Link = PARAMETER_BYVAL)
+'Returns the IR type a parameter is passed as: its own type for ByVal, an address (ptr) for ByRef.
+Private Function ParameterType(Unit As SourceUnit, ByVal Parameter As Long) As String
+  If (Unit.Nodes(Parameter).Link = PARAMETER_BYREF) Then ParameterType = "ptr" Else ParameterType = IRType(Unit.Nodes(Parameter).Flags)
 End Function
 
 'Returns the IR name of a procedure: Main's is fixed (the start-up code calls it), the others are named after
@@ -450,7 +459,7 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
         State.Values(Node) = NumberText(Unit, Node)
       Case NODE_NAME
         If (Unit.Nodes(Unit.Nodes(Node).Link).Kind = NODE_DIM) Then
-          EmitLoad Unit, State, Node
+          If Not IsPassedByReference(Unit, Node, Top) Then EmitLoad Unit, State, Node
         Else
           State.Values(Node) = EmitCall(Unit, State, Node, Unit.Nodes(Node).Link, Prefix)
         End If
@@ -481,6 +490,16 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
     End Select
   Next Node
 End Sub
+
+'Tells whether the variable of a name node is passed ByRef itself, so it is not read: its argument is then
+'the next node (up to Top, the top of the expression) and passes its address.
+Private Function IsPassedByReference(Unit As SourceUnit, ByVal Node As Long, ByVal Top As Long) As Boolean
+  If (Node < Top) Then
+    If (Unit.Nodes(Node + 1).Kind = NODE_ARGUMENT) Then
+      If (Unit.Nodes(Node + 1).FirstChild = Node) Then IsPassedByReference = (Unit.Nodes(Node + 1).Flags = ARGUMENT_BY_REFERENCE)
+    End If
+  End If
+End Function
 
 'Writes a comparison; its value is True (-1) or False (0), as in VB6.
 Private Sub EmitCompare(Unit As SourceUnit, State As EmitState, ByVal Node As Long)
@@ -555,11 +574,18 @@ End Sub
 'Writes an argument: its value, worked out just before, is made the type of its parameter. A value that does
 'not fit is error 6 (VB6, measured): the call is not made and the arguments after it are not worked out. For
 'a Boolean parameter any value but 0 is True. Sets the node's value to "<type> <value>", ready for the call.
+'For a ByRef parameter the address is passed: the variable's own (ARGUMENT_BY_REFERENCE), or else that of a
+'copy made for this argument (%c<node>, allocated once at the start of the procedure).
 Private Sub EmitArgument(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
   Dim Name As String
   Dim Value As String
   Dim TypeCode As Long
+  Dim Copy As String
 
+  If (Unit.Nodes(Node).Flags = ARGUMENT_BY_REFERENCE) Then
+    State.Values(Node) = "ptr " & VariableName(Unit, Unit.Nodes(Unit.Nodes(Node).FirstChild).Link)
+    Exit Sub
+  End If
   Name = NewTemp(State)
   Value = State.Values(Unit.Nodes(Node).FirstChild)
   TypeCode = Unit.Nodes(Unit.Nodes(Node).Link).Flags
@@ -574,7 +600,14 @@ Private Sub EmitArgument(Unit As SourceUnit, State As EmitState, ByVal Node As L
     AddLine State, Mid$(Name, 2) & ".pass:"
     AddLine State, "  " & Name & " = trunc i128 " & Value & " to " & IRType(TypeCode)
   End If
-  State.Values(Node) = IRType(TypeCode) & " " & Name
+  If (Unit.Nodes(Unit.Nodes(Node).Link).Link = PARAMETER_BYREF) Then
+    Copy = "%c" & CStr(Node)
+    State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Copy & " = alloca " & IRType(TypeCode)
+    AddLine State, "  store " & IRType(TypeCode) & " " & Name & ", ptr " & Copy
+    State.Values(Node) = "ptr " & Copy
+  Else
+    State.Values(Node) = IRType(TypeCode) & " " & Name
+  End If
 End Sub
 
 'Writes a \ or Mod: division by 0 jumps to the statement's exit Prefix.zero (error 11), a quotient that does
@@ -792,9 +825,11 @@ Private Sub EmitCheckFits(State As EmitState, ByVal Value As String, ByVal TypeC
 End Sub
 
 'Returns the IR name of a variable's memory, made from the number of its Dim node, so any name works: %v for
-'a variable of a procedure, @g for one of the module.
+'a variable of a procedure, @g for one of the module, %a for a ByRef parameter (the address passed to it).
 Private Function VariableName(Unit As SourceUnit, ByVal Declaration As Long) As String
-  If (Unit.Nodes(Declaration).Parent = Unit.Root) Then
+  If (Unit.Nodes(Declaration).Link = PARAMETER_BYREF) Then
+    VariableName = "%a" & CStr(Declaration)
+  ElseIf (Unit.Nodes(Declaration).Parent = Unit.Root) Then
     VariableName = "@g" & CStr(Declaration)
   Else
     VariableName = "%v" & CStr(Declaration)

@@ -87,7 +87,7 @@ Private Function CheckSignature(Unit As SourceUnit, ByVal Procedure As Long) As 
   Node = Unit.Nodes(Procedure).FirstChild
   Do While (Node <> 0)
     If (Unit.Nodes(Node).Kind = NODE_DIM) Then
-      If ((Unit.Nodes(Node).Link = PARAMETER_BYVAL) Or (Node = Unit.Nodes(Procedure).Link)) Then
+      If (IsParameter(Unit, Node) Or (Node = Unit.Nodes(Procedure).Link)) Then
         If Not ResolveType(Unit, Node) Then Exit Function
       End If
     End If
@@ -223,20 +223,52 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
     ReportArgumentCount Unit, Token, Found, CountArguments(Unit, CallNode)
     Exit Function
   End If
+  Argument = Unit.Nodes(CallNode).FirstChild
+  Do While (Argument <> 0)
+    If Not CheckByReference(Unit, Argument, Found) Then Exit Function
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
   CheckCall = True
 End Function
 
 'Returns the first parameter from Node on among a procedure's children, or 0.
 Private Function NextParameter(Unit As SourceUnit, ByVal Node As Long) As Long
   Do While (Node <> 0)
-    If (Unit.Nodes(Node).Kind = NODE_DIM) Then
-      If (Unit.Nodes(Node).Link = PARAMETER_BYVAL) Then
-        NextParameter = Node
-        Exit Function
-      End If
+    If IsParameter(Unit, Node) Then
+      NextParameter = Node
+      Exit Function
     End If
     Node = Unit.Nodes(Node).NextSibling
   Loop
+End Function
+
+'Checks an argument passed to a ByRef parameter. When the argument is only the name of a variable, the
+'variable itself is passed (VB6, measured): its type must be the parameter's ("ByRef argument type
+'mismatch" in VB6), and the argument is marked ARGUMENT_BY_REFERENCE. Anything else, also a variable in
+'parentheses, is passed as a copy. The argument's expression is already checked. Returns False after
+'recording an error.
+Private Function CheckByReference(Unit As SourceUnit, ByVal Argument As Long, ByVal Procedure As Long) As Boolean
+  Dim Top As Long
+  Dim Parameter As Long
+  Dim Variable As Long
+
+  CheckByReference = True
+  Parameter = Unit.Nodes(Argument).Link
+  If (Unit.Nodes(Parameter).Link <> PARAMETER_BYREF) Then Exit Function
+  Top = Unit.Nodes(Argument).FirstChild
+  If (Unit.Nodes(Top).Kind <> NODE_NAME) Then Exit Function
+  If (Unit.Nodes(Top).Token <> Unit.Nodes(Argument).Token) Then Exit Function
+  Variable = Unit.Nodes(Top).Link
+  If (Unit.Nodes(Variable).Kind <> NODE_DIM) Then Exit Function
+  If (Unit.Nodes(Variable).Flags <> Unit.Nodes(Parameter).Flags) Then
+    SetErrorAt Unit, Unit.Nodes(Top).Token, "ByRef argument type mismatch: " & TokenText(Unit, Unit.Nodes(Top).Token) & " is " & _
+      TokenText(Unit, Unit.Nodes(Variable).Extra) & ", but " & TokenText(Unit, Unit.Nodes(Parameter).Token) & " of " & _
+      TokenText(Unit, Unit.Nodes(Procedure).Extra) & " is a ByRef " & TokenText(Unit, Unit.Nodes(Parameter).Extra) & _
+      ". Pass a variable of that type, or write (" & TokenText(Unit, Unit.Nodes(Top).Token) & ") to pass a copy."
+    CheckByReference = False
+    Exit Function
+  End If
+  Unit.Nodes(Argument).Flags = ARGUMENT_BY_REFERENCE
 End Function
 
 'Returns how many arguments a call has.

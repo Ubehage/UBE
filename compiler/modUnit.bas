@@ -60,11 +60,17 @@ Public Const NODE_CALL As Long = 36       'a call in an expression: Token = the 
 Public Const NODE_CALL_STATEMENT As Long = 37 'a call as a statement: Token = the name; its expression (ending in
                                           'its NODE_CALL) has its first node in Flags, its top node in Extra
 Public Const NODE_ARGUMENT As Long = 38   'one argument of a call, right after its expression (its child);
-                                          'Link = the parameter it is passed to
+                                          'Link = the parameter it is passed to; Flags = ARGUMENT_BY_REFERENCE
+                                          'when the variable itself is passed
 
 'Link of a Dim that is a parameter of its procedure (other Dims have 0). A procedure's parameters are its
-'Dim children with this Link, in order; the procedure's Flags is how many there are.
-Public Const PARAMETER_BYVAL As Long = 1
+'Dim children with one of these Links, in order; the procedure's Flags is how many there are.
+Public Const PARAMETER_BYVAL As Long = 1   'gets a copy of the value
+Public Const PARAMETER_BYREF As Long = 2   'is the caller's variable (or a copy of an expression)
+
+'Flags of a NODE_ARGUMENT whose expression is only the name of a variable, passed to a ByRef parameter: the
+'variable itself is passed, not its value.
+Public Const ARGUMENT_BY_REFERENCE As Long = 1
 
 'A procedure (NODE_SUB or NODE_FUNCTION) has its name token in Extra. A Function's first child is the Dim of
 'its value, a variable with the Function's name (VB6: reading the name inside the Function reads the value);
@@ -190,6 +196,13 @@ Public Function NextInSource(Unit As SourceUnit, ByVal Node As Long, ByVal Proce
     End If
     Node = Unit.Nodes(Node).Parent
   Loop
+End Function
+
+'Tells whether a node is a parameter (ByVal or ByRef) of its procedure.
+Public Function IsParameter(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If (Unit.Nodes(Node).Kind = NODE_DIM) Then
+    IsParameter = ((Unit.Nodes(Node).Link = PARAMETER_BYVAL) Or (Unit.Nodes(Node).Link = PARAMETER_BYREF))
+  End If
 End Function
 
 'Returns a token's text.

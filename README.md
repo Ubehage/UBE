@@ -51,10 +51,10 @@ The road ahead:
 
 - **Also works:** whole-number variables and expressions, division (`\` and `Mod`), comparisons, logic
   operators, `Boolean`, `If`, `Do`, `While` and `For` loops, `Select Case`, `Sub` and `Function` with
-  `ByVal` parameters, and variables of the module.
-- **Tested:** over 500 test cases, and a test that feeds the compiler over a thousand damaged files: it
+  `ByVal` and `ByRef` parameters, and variables of the module.
+- **Tested:** over 600 test cases, and a test that feeds the compiler over a thousand damaged files: it
   never crashes.
-- **Next:** `ByRef` parameters.
+- **Next:** what procedures still lack compared to VB6, then programs of several modules.
 
 ## Frequently Asked Questions
 
@@ -101,6 +101,10 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.18** (2026-12-08): `ByRef` parameters, VB6's default: `Sub S(V As Long)` or `ByRef V As Long`. A
+  variable passed to one is changed by the procedure. Anything else is passed as a copy: a number, an
+  expression, or a variable in parentheses (`S (X)`, `Call S((X))`). As in VB6, a variable of another type
+  than the parameter is refused ("ByRef argument type mismatch"); in parentheses it is converted.
 - **0.0.17** (2026-12-08): `ByVal` parameters and arguments: `S 1, 2`, `Call S(1, 2)`, `F(1, 2)`. As in
   VB6, arguments are worked out left to right, and one that does not fit its parameter's type is a run-time
   error (6): the call is not made. Parameters without `ByVal` are `ByRef` in VB6; they come next and are

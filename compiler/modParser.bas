@@ -229,12 +229,13 @@ Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
   Loop
 End Sub
 
-'Parses the parameters of a procedure up to its ): ByVal <name> As <type>, separated by commas. Each becomes
-'a Dim of the procedure marked as a parameter; the procedure's Flags counts them. The cursor is on the first
-'parameter and ends on the ).
+'Parses the parameters of a procedure up to its ): [ByVal | ByRef] <name> As <type>, separated by commas.
+'Without ByVal a parameter is ByRef, as in VB6. Each becomes a Dim of the procedure marked as a parameter;
+'the procedure's Flags counts them. The cursor is on the first parameter and ends on the ).
 Private Function ParseParameters(Unit As SourceUnit, ByVal Procedure As Long) As Boolean
   Dim Node As Long
   Dim Token As Long
+  Dim Passing As Long
 
   Do
     Token = Unit.Cursor
@@ -242,25 +243,22 @@ Private Function ParseParameters(Unit As SourceUnit, ByVal Procedure As Long) As
       SetErrorAt Unit, Token, TokenText(Unit, Token) & " is not supported yet."
       Exit Function
     End If
-    If TokenIs(Unit, Token, "byref") Then
-      SetErrorAt Unit, Token, "ByRef parameters are not supported yet; write ByVal."
+    Passing = PARAMETER_BYREF
+    If TokenIs(Unit, Token, "byval") Then
+      Passing = PARAMETER_BYVAL
+      Call TakeToken(Unit)
+    ElseIf TokenIs(Unit, Token, "byref") Then
+      Call TakeToken(Unit)
+    ElseIf ((Unit.Tokens(Token).Kind <> TOKEN_NAME) Or TokenIsKeyword(Unit, Token)) Then
+      SetErrorAt Unit, Token, "A parameter was expected here."
       Exit Function
     End If
-    If Not TokenIs(Unit, Token, "byval") Then
-      If ((Unit.Tokens(Token).Kind = TOKEN_NAME) And Not TokenIsKeyword(Unit, Token)) Then
-        SetErrorAt Unit, Token, "A parameter without ByVal is ByRef in VB6, which is not supported yet; write ByVal before " & TokenText(Unit, Token) & "."
-      Else
-        SetErrorAt Unit, Token, "A parameter was expected here."
-      End If
-      Exit Function
-    End If
-    Call TakeToken(Unit)
     If ((Unit.Tokens(Unit.Cursor).Kind <> TOKEN_NAME) Or TokenIsKeyword(Unit, Unit.Cursor)) Then
       SetErrorAt Unit, Unit.Cursor, "The name of the parameter was expected here."
       Exit Function
     End If
     Node = AddNode(Unit, NODE_DIM, TakeToken(Unit), Procedure)
-    Unit.Nodes(Node).Link = PARAMETER_BYVAL
+    Unit.Nodes(Node).Link = Passing
     Unit.Nodes(Procedure).Flags = (Unit.Nodes(Procedure).Flags + 1)
     If Not TokenIs(Unit, Unit.Cursor, "as") Then
       SetErrorAt Unit, Unit.Cursor, "As and a type were expected here: every parameter needs a type (Variant is not supported yet)."
