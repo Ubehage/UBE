@@ -398,9 +398,14 @@ Public Function HostRunProgram(ByVal ProgramPath As String, ByVal Arguments As S
   HostRunProgram = NO_ERROR
 End Function
 
+'Tells whether the compiler runs in the VB6 IDE (the IDE's own DLL is loaded) instead of as ube.exe.
+Public Function HostRunsInIDE() As Boolean
+  HostRunsInIDE = (GetModuleHandleW(StrPtr("vba6.dll")) <> 0)
+End Function
+
 'Ends the process with an exit code. In the VB6 IDE it returns instead: there the process is VB6 itself,
 'which ExitProcess would close at once. The exit code is then lost; the caller must end right after this.
 Public Sub HostExit(ByVal ExitCode As Long)
-  If (GetModuleHandleW(StrPtr("vba6.dll")) <> 0) Then Exit Sub
+  If HostRunsInIDE() Then Exit Sub
   ExitProcess ExitCode
 End Sub
