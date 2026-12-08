@@ -1,0 +1,4 @@
+# 3000 Cases in one Select Case.
+compiler-exit = 0
+program-exit = 10
+time-limit = 10000

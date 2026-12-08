@@ -46,6 +46,14 @@ Public Const NODE_UNTIL_TEST As Long = 27 'leaves its loop when the condition is
 Public Const NODE_FOR_VALUE As Long = 28  'the start, end or (optional) step of a For: its loop's first two
                                           'or three children; the expression's first node in Flags, top in Extra
 
+Public Const NODE_SELECT As Long = 29     'Select Case: the value's first node in Flags, top node in Extra; its
+                                          'children are its Cases
+Public Const NODE_CASE As Long = 30       'a Case (Flags = 1 for Case Else): its items first, then its statements
+Public Const NODE_CASE_VALUE As Long = 31 'a Case item compared with the Select's value: the expression's first
+                                          'node in Flags, top in Extra; Link = a COMPARE_ value (EQUAL without Is)
+Public Const NODE_CASE_LOW As Long = 32   'the low end of a range (a To b); always followed by its NODE_CASE_HIGH
+Public Const NODE_CASE_HIGH As Long = 33  'the high end of a range
+
 'Loops (Flags of NODE_LOOP). A For loop also has the counter's name token in Extra and its Dim in Link.
 Public Const LOOP_DO As Long = 1
 Public Const LOOP_WHILE_WEND As Long = 2

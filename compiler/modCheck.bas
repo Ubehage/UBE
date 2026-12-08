@@ -70,7 +70,7 @@ Private Function CheckProcedure(Unit As SourceUnit, ByVal Procedure As Long) As 
         If (Unit.Nodes(Statement).Flags = LOOP_FOR) Then
           If Not CheckCounter(Unit, Names, Statement) Then Exit Function
         End If
-      Case NODE_BRANCH, NODE_WHILE_TEST, NODE_UNTIL_TEST, NODE_FOR_VALUE
+      Case NODE_BRANCH, NODE_WHILE_TEST, NODE_UNTIL_TEST, NODE_FOR_VALUE, NODE_SELECT, NODE_CASE_VALUE, NODE_CASE_LOW, NODE_CASE_HIGH
         If (Unit.Nodes(Statement).Flags <> 0) Then
           If Not CheckExpression(Unit, Names, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
         End If

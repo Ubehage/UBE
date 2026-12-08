@@ -89,6 +89,19 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
         AddLine State, Label & ".end:"
         Node = Unit.Nodes(Container).NextSibling
         Container = Unit.Nodes(Container).Parent
+      ElseIf (Unit.Nodes(Container).Kind = NODE_CASE) Then
+        'The statements of the Case Container are done: start the next Case, or leave the Select Case.
+        IfNode = Unit.Nodes(Container).Parent
+        Label = State.Values(IfNode)
+        AddLine State, "  br label %" & Label & ".end"
+        If (Unit.Nodes(Container).NextSibling <> 0) Then
+          Container = Unit.Nodes(Container).NextSibling
+          Node = EmitCaseStart(Unit, State, Container, Label)
+        Else
+          AddLine State, Label & ".end:"
+          Container = Unit.Nodes(IfNode).Parent
+          Node = Unit.Nodes(IfNode).NextSibling
+        End If
       Else
         'The statements of the branch Container are done: start the If's next branch, or leave the If.
         IfNode = Unit.Nodes(Container).Parent
@@ -129,6 +142,19 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
             AddLine State, Label & ".head:"
             Node = Unit.Nodes(Node).FirstChild
           End If
+        Case NODE_SELECT
+          'The value is worked out once; a run-time error in it skips the whole block (LANGUAGE.md).
+          State.Values(Node) = Label
+          Call EmitValue(Unit, State, Node, Label & ".value", Label & ".end")
+          If (Unit.Nodes(Node).FirstChild = 0) Then
+            AddLine State, "  br label %" & Label & ".end"
+            AddLine State, Label & ".end:"
+            Node = Unit.Nodes(Node).NextSibling
+          Else
+            Container = Unit.Nodes(Node).FirstChild
+            AddLine State, "  br label %" & Label & ".c" & CStr(Container)
+            Node = EmitCaseStart(Unit, State, Container, Label)
+          End If
         Case NODE_WHILE_TEST
           LoopEnd = State.Values(Unit.Nodes(Node).Parent) & ".end"
           EmitCondition Unit, State, Node, Label, Label & ".go", LoopEnd, LoopEnd
@@ -149,6 +175,65 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
     End If
   Loop
 End Sub
+
+'Starts a Case of the Select Case whose block is Label: tries its items in order, and goes on to the Case's
+'statements at the first that matches, or to the next Case (or past the Select Case) when none does. A
+'run-time error in an item counts as False: the next item is tried. Returns the Case's first statement.
+Private Function EmitCaseStart(Unit As SourceUnit, State As EmitState, ByVal CaseNode As Long, ByVal Label As String) As Long
+  Dim Name As String
+  Dim NextCase As String
+  Dim Value As String
+  Dim Item As Long
+  Dim After As Long
+  Dim ItemName As String
+  Dim NoMatch As String
+  Dim Bound As String
+  Dim Test As String
+
+  Name = Label & ".c" & CStr(CaseNode)
+  If (Unit.Nodes(CaseNode).NextSibling <> 0) Then
+    NextCase = Label & ".c" & CStr(Unit.Nodes(CaseNode).NextSibling)
+  Else
+    NextCase = Label & ".end"
+  End If
+  Value = State.Values(Unit.Nodes(Unit.Nodes(CaseNode).Parent).Extra)
+  AddLine State, Name & ":"
+  Item = Unit.Nodes(CaseNode).FirstChild
+  If IsCaseItem(Unit, Item) Then AddLine State, "  br label %" & Label & ".i" & CStr(Item)
+  Do While IsCaseItem(Unit, Item)
+    After = Unit.Nodes(Item).NextSibling
+    If (Unit.Nodes(Item).Kind = NODE_CASE_LOW) Then After = Unit.Nodes(After).NextSibling
+    If IsCaseItem(Unit, After) Then NoMatch = Label & ".i" & CStr(After) Else NoMatch = NextCase
+    ItemName = Label & ".i" & CStr(Item)
+    AddLine State, ItemName & ":"
+    Bound = EmitValue(Unit, State, Item, ItemName, NoMatch)
+    Test = NewTemp(State)
+    If (Unit.Nodes(Item).Kind = NODE_CASE_LOW) Then
+      AddLine State, "  " & Test & " = icmp sge i128 " & Value & ", " & Bound
+      AddLine State, "  br i1 " & Test & ", label %" & ItemName & ".high, label %" & NoMatch
+      AddLine State, ItemName & ".high:"
+      Bound = EmitValue(Unit, State, Unit.Nodes(Item).NextSibling, ItemName & ".h", NoMatch)
+      Test = NewTemp(State)
+      AddLine State, "  " & Test & " = icmp sle i128 " & Value & ", " & Bound
+    Else
+      AddLine State, "  " & Test & " = icmp " & PredicateOf(Unit.Nodes(Item).Link) & " i128 " & Value & ", " & Bound
+    End If
+    AddLine State, "  br i1 " & Test & ", label %" & Name & ".then, label %" & NoMatch
+    Item = After
+  Loop
+  If (Unit.Nodes(CaseNode).Flags = 1) Then AddLine State, "  br label %" & Name & ".then"
+  AddLine State, Name & ".then:"
+  EmitCaseStart = Item
+End Function
+
+'Tells whether a node is an item of a Case (0 is none).
+Private Function IsCaseItem(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If (Node = 0) Then Exit Function
+  Select Case Unit.Nodes(Node).Kind
+    Case NODE_CASE_VALUE, NODE_CASE_LOW, NODE_CASE_HIGH
+      IsCaseItem = True
+  End Select
+End Function
 
 'Starts a branch of the If whose block is Label. For If and ElseIf it works out the condition: any value but
 '0 goes on to the branch's statements, 0 to the next branch (or past the If). A run-time error in the
@@ -261,27 +346,30 @@ End Sub
 'Writes a comparison; its value is True (-1) or False (0), as in VB6.
 Private Sub EmitCompare(Unit As SourceUnit, State As EmitState, ByVal Node As Long)
   Dim Name As String
-  Dim Predicate As String
 
-  Select Case Unit.Nodes(Node).Flags
-    Case COMPARE_EQUAL
-      Predicate = "eq"
-    Case COMPARE_NOT_EQUAL
-      Predicate = "ne"
-    Case COMPARE_LESS
-      Predicate = "slt"
-    Case COMPARE_GREATER
-      Predicate = "sgt"
-    Case COMPARE_LESS_OR_EQUAL
-      Predicate = "sle"
-    Case Else
-      Predicate = "sge"
-  End Select
   Name = NewTemp(State)
-  AddLine State, "  " & Name & " = icmp " & Predicate & " i128 " & State.Values(Unit.Nodes(Node).FirstChild) & ", " & State.Values(Unit.Nodes(Node).LastChild)
+  AddLine State, "  " & Name & " = icmp " & PredicateOf(Unit.Nodes(Node).Flags) & " i128 " & State.Values(Unit.Nodes(Node).FirstChild) & ", " & State.Values(Unit.Nodes(Node).LastChild)
   AddLine State, "  " & Name & ".wide = sext i1 " & Name & " to i128"
   State.Values(Node) = Name & ".wide"
 End Sub
+
+'Returns the LLVM icmp predicate of a COMPARE_ value (signed whole numbers).
+Private Function PredicateOf(ByVal Comparison As Long) As String
+  Select Case Comparison
+    Case COMPARE_EQUAL
+      PredicateOf = "eq"
+    Case COMPARE_NOT_EQUAL
+      PredicateOf = "ne"
+    Case COMPARE_LESS
+      PredicateOf = "slt"
+    Case COMPARE_GREATER
+      PredicateOf = "sgt"
+    Case COMPARE_LESS_OR_EQUAL
+      PredicateOf = "sle"
+    Case Else
+      PredicateOf = "sge"
+  End Select
+End Function
 
 'Writes Not, And, Or, Xor, Eqv or Imp: bitwise on the whole value, as in VB6 (True is -1, so they work on
 'Booleans too). Both sides are always worked out.

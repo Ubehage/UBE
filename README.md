@@ -50,9 +50,10 @@ The road ahead:
   ```
 
 - **Also works:** whole-number variables and expressions, comparisons, logic operators, `Boolean`, `If`,
-  and `Do`, `While` and `For` loops.
-- **Tested:** 350 test cases, and a test that feeds the compiler a thousand damaged files: it never crashes.
-- **Next:** `Select Case`, then division.
+  `Do`, `While` and `For` loops, and `Select Case`.
+- **Tested:** almost 400 test cases, and a test that feeds the compiler over a thousand damaged files: it
+  never crashes.
+- **Next:** division (`\` and `Mod`), then procedures.
 
 ## Frequently Asked Questions
 
@@ -99,6 +100,8 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.12** (2026-12-08): `Select Case` with lists, ranges (`1 To 5`), comparisons (`Is > 5`) and
+  `Case Else`. If the value after `Select Case` fails, the whole block is skipped.
 - **0.0.11** (2026-12-08): a `For` loop's start, end and step must each fit the counter's type, as in VB6;
   otherwise the loop is skipped.
 - **0.0.10** (2026-12-08): `For ... Next` with `Step`, `Next I, J`, and `Exit For`. As in VB6, the start,

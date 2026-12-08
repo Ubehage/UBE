@@ -206,10 +206,12 @@ Private Sub ReportOpenBlock(Unit As SourceUnit, Blocks As BlockStack)
   SetErrorAt Unit, Unit.Nodes(Node).Token, "This " & BlockTitle(Unit, Node) & " has no " & BlockEnd(Unit, Node) & "."
 End Sub
 
-'Returns the word that starts a block: If, Do, While or For.
+'Returns the word that starts a block: If, Do, While, For or Select Case.
 Private Function BlockTitle(Unit As SourceUnit, ByVal Node As Long) As String
   If (Unit.Nodes(Node).Kind = NODE_IF) Then
     BlockTitle = "If"
+  ElseIf (Unit.Nodes(Node).Kind = NODE_SELECT) Then
+    BlockTitle = "Select Case"
   ElseIf (Unit.Nodes(Node).Flags = LOOP_DO) Then
     BlockTitle = "Do"
   ElseIf (Unit.Nodes(Node).Flags = LOOP_FOR) Then
@@ -219,10 +221,12 @@ Private Function BlockTitle(Unit As SourceUnit, ByVal Node As Long) As String
   End If
 End Function
 
-'Returns the words that end a block: End If, Loop, Next or Wend.
+'Returns the words that end a block: End If, Loop, Next, Wend or End Select.
 Private Function BlockEnd(Unit As SourceUnit, ByVal Node As Long) As String
   If (Unit.Nodes(Node).Kind = NODE_IF) Then
     BlockEnd = "End If"
+  ElseIf (Unit.Nodes(Node).Kind = NODE_SELECT) Then
+    BlockEnd = "End Select"
   ElseIf (Unit.Nodes(Node).Flags = LOOP_DO) Then
     BlockEnd = "Loop"
   ElseIf (Unit.Nodes(Node).Flags = LOOP_FOR) Then
@@ -281,6 +285,9 @@ Private Sub ParseLine(Unit As SourceUnit, ByVal Procedure As Long, Blocks As Blo
     End If
     If SymbolIs(Unit, Token, ":") Then
       Call TakeToken(Unit)
+    ElseIf (InSelectBeforeCase(Unit, Blocks) And Not (TokenIs(Unit, Token, "case") Or (TokenIs(Unit, Token, "end") And TokenIs(Unit, (Token + 1), "select")))) Then
+      SetErrorAt Unit, Token, "A Case was expected here: nothing can come between Select Case and its first Case."
+      Exit Sub
     Else
       If TokenIs(Unit, Token, "if") Then
         ParseIf Unit, Procedure, Blocks
@@ -298,6 +305,10 @@ Private Sub ParseLine(Unit As SourceUnit, ByVal Procedure As Long, Blocks As Blo
         ParseLoopEnd Unit, Blocks
       ElseIf TokenIs(Unit, Token, "wend") Then
         ParseWend Unit, Blocks
+      ElseIf TokenIs(Unit, Token, "select") Then
+        ParseSelect Unit, Procedure, Blocks
+      ElseIf TokenIs(Unit, Token, "case") Then
+        ParseCase Unit, Blocks
       ElseIf TokenIs(Unit, Token, "for") Then
         ParseFor Unit, Procedure, Blocks
       ElseIf TokenIs(Unit, Token, "next") Then
@@ -331,12 +342,115 @@ Private Function InOneLineIf(Unit As SourceUnit, Blocks As BlockStack) As Boolea
   If (Blocks.Count > 0) Then InOneLineIf = IsOneLineIf(Unit, Blocks.Nodes(Blocks.Count))
 End Function
 
-'Returns the node new statements are added to: the current branch of the innermost open If, the innermost
-'open loop, or the procedure.
+'Tells whether the innermost open block is a Select Case that has no Case yet.
+Private Function InSelectBeforeCase(Unit As SourceUnit, Blocks As BlockStack) As Boolean
+  If (Blocks.Count = 0) Then Exit Function
+  If (Unit.Nodes(Blocks.Nodes(Blocks.Count)).Kind <> NODE_SELECT) Then Exit Function
+  InSelectBeforeCase = (Unit.Nodes(Blocks.Nodes(Blocks.Count)).FirstChild = 0)
+End Function
+
+'Parses Select Case <value>, which starts a block of Cases that End Select ends.
+Private Sub ParseSelect(Unit As SourceUnit, ByVal Procedure As Long, Blocks As BlockStack)
+  Dim Token As Long
+  Dim Node As Long
+
+  Token = TakeToken(Unit)
+  If Not TokenIs(Unit, Unit.Cursor, "case") Then
+    SetErrorAt Unit, Unit.Cursor, "Case was expected after Select."
+    Exit Sub
+  End If
+  Call TakeToken(Unit)
+  Node = AddNode(Unit, NODE_SELECT, Token, CurrentContainer(Unit, Procedure, Blocks))
+  Unit.Nodes(Node).Flags = (Unit.NodeCount + 1)
+  Unit.Nodes(Node).Extra = ParseValue(Unit)
+  If HasError(Unit) Then Exit Sub
+  PushBlock Unit, Blocks, Node
+  CheckStatementEnd Unit, Blocks
+End Sub
+
+'Parses Case Else, or Case and a list of items: <value>, <value> To <value>, or Is <comparison> <value>
+'(Is may be left out, as in VB6). Each item becomes a child of the Case.
+Private Sub ParseCase(Unit As SourceUnit, Blocks As BlockStack)
+  Dim Token As Long
+  Dim SelectNode As Long
+  Dim CaseNode As Long
+  Dim Item As Long
+  Dim Comparison As Long
+
+  Token = TakeToken(Unit)
+  If (Blocks.Count > 0) Then SelectNode = Blocks.Nodes(Blocks.Count)
+  If (SelectNode <> 0) Then
+    If (Unit.Nodes(SelectNode).Kind <> NODE_SELECT) Then SelectNode = 0
+  End If
+  If (SelectNode = 0) Then
+    SetErrorAt Unit, Token, "This Case has no Select Case before it."
+    Exit Sub
+  End If
+  If (Unit.Nodes(SelectNode).LastChild <> 0) Then
+    If (Unit.Nodes(Unit.Nodes(SelectNode).LastChild).Flags = 1) Then
+      SetErrorAt Unit, Token, "Case cannot come after Case Else."
+      Exit Sub
+    End If
+  End If
+  CaseNode = AddNode(Unit, NODE_CASE, Token, SelectNode)
+  If TokenIs(Unit, Unit.Cursor, "else") Then
+    Unit.Nodes(CaseNode).Flags = 1
+    Call TakeToken(Unit)
+    CheckStatementEnd Unit, Blocks
+    Exit Sub
+  End If
+  Do
+    Comparison = 0
+    If TokenIs(Unit, Unit.Cursor, "is") Then
+      Call TakeToken(Unit)
+      Comparison = ComparisonAt(Unit, Unit.Cursor)
+      If (Comparison = 0) Then
+        SetErrorAt Unit, Unit.Cursor, "A comparison (=, <>, <, >, <= or >=) was expected after Is."
+        Exit Sub
+      End If
+    Else
+      Comparison = ComparisonAt(Unit, Unit.Cursor)
+    End If
+    If (Comparison <> 0) Then
+      Call TakeToken(Unit)
+      If ((Comparison = COMPARE_NOT_EQUAL) Or (Comparison = COMPARE_LESS_OR_EQUAL) Or (Comparison = COMPARE_GREATER_OR_EQUAL)) Then Call TakeToken(Unit)
+      Item = ParseCaseItem(Unit, CaseNode, NODE_CASE_VALUE)
+      If HasError(Unit) Then Exit Sub
+      Unit.Nodes(Item).Link = Comparison
+    Else
+      Item = ParseCaseItem(Unit, CaseNode, NODE_CASE_VALUE)
+      If HasError(Unit) Then Exit Sub
+      If TokenIs(Unit, Unit.Cursor, "to") Then
+        Unit.Nodes(Item).Kind = NODE_CASE_LOW
+        Call TakeToken(Unit)
+        Call ParseCaseItem(Unit, CaseNode, NODE_CASE_HIGH)
+        If HasError(Unit) Then Exit Sub
+      Else
+        Unit.Nodes(Item).Link = COMPARE_EQUAL
+      End If
+    End If
+    If Not SymbolIs(Unit, Unit.Cursor, ",") Then Exit Do
+    Call TakeToken(Unit)
+  Loop
+  CheckStatementEnd Unit, Blocks
+End Sub
+
+'Parses the value of a Case item into a new child of the Case. Returns the item's node.
+Private Function ParseCaseItem(Unit As SourceUnit, ByVal CaseNode As Long, ByVal Kind As Long) As Long
+  Dim Node As Long
+
+  Node = AddNode(Unit, Kind, Unit.Cursor, CaseNode)
+  Unit.Nodes(Node).Flags = (Unit.NodeCount + 1)
+  Unit.Nodes(Node).Extra = ParseValue(Unit)
+  ParseCaseItem = Node
+End Function
+
+'Returns the node new statements are added to: the current branch of the innermost open If, the current
+'Case of the innermost Select Case, the innermost open loop, or the procedure.
 Private Function CurrentContainer(Unit As SourceUnit, ByVal Procedure As Long, Blocks As BlockStack) As Long
   If (Blocks.Count = 0) Then
     CurrentContainer = Procedure
-  ElseIf (Unit.Nodes(Blocks.Nodes(Blocks.Count)).Kind = NODE_IF) Then
+  ElseIf ((Unit.Nodes(Blocks.Nodes(Blocks.Count)).Kind = NODE_IF) Or (Unit.Nodes(Blocks.Nodes(Blocks.Count)).Kind = NODE_SELECT)) Then
     CurrentContainer = Unit.Nodes(Blocks.Nodes(Blocks.Count)).LastChild
   Else
     CurrentContainer = Blocks.Nodes(Blocks.Count)
@@ -693,6 +807,18 @@ Private Sub ParseEnd(Unit As SourceUnit, Blocks As BlockStack)
     End If
     If InOneLineIf(Unit, Blocks) Then
       SetErrorAt Unit, Token, "This End If has no block If before it; a one-line If needs no End If."
+      Exit Sub
+    End If
+    PopBlock Unit, Blocks
+    Unit.Cursor = (Token + 2)
+    CheckStatementEnd Unit, Blocks
+  ElseIf TokenIs(Unit, (Token + 1), "select") Then
+    If (Blocks.Count = 0) Then
+      SetErrorAt Unit, Token, "This End Select has no Select Case before it."
+      Exit Sub
+    End If
+    If (Unit.Nodes(Blocks.Nodes(Blocks.Count)).Kind <> NODE_SELECT) Then
+      SetErrorAt Unit, Token, "This End Select has no Select Case before it."
       Exit Sub
     End If
     PopBlock Unit, Blocks
