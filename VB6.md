@@ -47,11 +47,15 @@ and closes only a dialog box of that process that shows exactly one of the texts
 above. It never touches another VB6, such as one a person is working in. It ends
 by itself when that VB6 or the process given by `-ParentId` ends.
 
-The gates start it themselves, through `Start-Vb6MessageWatcher` in
-`compiler/tests/support/gate-support.ps1`. To use it from your own script, start
-VB6 first and pass its process id:
+On the build machine, `compiler/tests/support/guest-make.ps1` makes a project
+with `/make` and starts the dismisser itself; `compiler/tests/support/vb6-machine.ps1`
+drives the build machine from the owner's PC. To use the dismisser from your own
+script, start VB6 first and pass its process id:
 
 ```powershell
 $vb6 = Start-Process -FilePath 'C:\Program Files (x86)\Microsoft Visual Studio\VB98\VB6.EXE' -ArgumentList '/make', $project, '/out', $log -PassThru
 Start-Process powershell -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File compiler/tests/support/dismiss-vb6-message.ps1 -ParentId $PID -TargetId $($vb6.Id)"
 ```
+
+VB6 runs only on the build machine, never on the owner's PC (`Agent-permissions.md`).
+Every VB6 an agent starts is closed again on every path.

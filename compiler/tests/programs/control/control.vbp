@@ -1,0 +1,22 @@
+Type=Exe
+Module=Program; Program.bas
+Module=TestOutput; ..\..\support\TestOutput.vb6.bas
+Startup="Sub Main"
+ExeName32="control.exe"
+Path32="."
+Name="control"
+CompilationType=0
+OptimizationType=0
+BoundsCheck=0
+OverflowCheck=0
+FlPointCheck=0
+FDIVCheck=0
+UnroundedFP=0
+StartMode=0
+Unattended=0
+Retained=0
+ThreadPerObject=0
+MaxNumberOfThreads=1
+
+[VBCompiler]
+LinkSwitches=/SUBSYSTEM:CONSOLE

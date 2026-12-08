@@ -32,15 +32,15 @@ The long-term goal is a complete native development system:
 
 **Where UBE is today**
 
-- UBE is being rebuilt from scratch. It can't turn a program into an .exe yet.
-- **Ready:** VB6 can build the starting version of the compiler, and the first
-  parts of the standard library are written.
-- **Compiler, first half:** most of it is built. The compiler can now read a
-  program, work out what everything it declares means, and understand the
-  statements inside each procedure, the way VB6 does. All tests pass.
-- **Next:** objects and classes, and a few checks across the whole program.
-  After that the compiler has to produce real machine code. Once that works,
-  UBE compiles its first program.
+- UBE was rebuilt from scratch, with a new plan, and now compiles its first
+  programs into real 64-bit .exe files.
+- **Ready:** whole numbers, variables, If, every kind of loop, Subs and
+  Functions across several modules, and calls into Windows. The test programs
+  give exactly the same results as VB6, and all tests pass.
+- **Ready:** errors while a program runs are silent, as UBE's rules say, and
+  mistakes in a program get clear messages in VB6's own words.
+- **Next:** records, constants, fixed-size arrays and Select Case; printing to
+  the console; and stepping through a program in a debugger.
 
 See the [language definition](lang-doc/language-spec.md) and the
 [roadmap](compiler/Roadmap.md) for details.

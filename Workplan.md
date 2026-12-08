@@ -21,11 +21,13 @@ that says where to resume. `Hierarchy.md` says what each planning file holds.
 - **Done: step 0**, approved by the owner on 2026-12-08:
   `lang-doc/language-spec.md` (the language) and `lang-doc/compiler-source.md`
   (what the compiler's own source may use).
-- **Resume here: step 1**, the first program that compiles and runs. Before
-  any code: the step's short design note, and an independent agent's check
-  that everything it needs is in the step.
-- Not pushed to GitHub. The owner, 2026-12-08: "Let's wait with pushing to
-  Github until we have some progress."
+- **Done: step 1**, 2026-12-08: the first programs compile and run, the same
+  as VB6 (`compiler/first-program.md`). Pushed to GitHub as the owner asked:
+  "If you get done with step 1. then update the readme status-section, and
+  push to Githib. Then carry on with step 2."
+- **Resume here: step 2** (`compiler/Progress.md`). Before any code: the
+  step's short design note, and an independent agent's check that
+  everything it needs is in the step.
 - VB6 runs only on the build machine `UBE Build W11`. The compiler and test
   programs may run on the owner's PC, hidden (`Agent-permissions.md`).
 

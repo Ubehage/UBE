@@ -1,0 +1,3 @@
+Type=Library
+Name=UBECore
+Module=ProcessLife; src\win-lib\ProcessLife.bas

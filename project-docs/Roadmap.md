@@ -1,8 +1,8 @@
 # UBE roadmap
 
 Written by Claude on 2026-12-08, after the owner deleted everything to start
-over. The owner answered its questions the same day (at the end). Step 0 is
-done; the next step is step 1.
+over. The owner answered its questions the same day (at the end). Steps 0
+and 1 are done; the next step is step 2.
 
 ## What we are building
 
@@ -77,7 +77,8 @@ settle, among others:
 *Needs:* nothing (the owner's answers below settle classes). *Done when:*
 the owner approves it.
 
-**Step 1. The first program runs.** The VB6 project and the seed. The
+**Step 1. The first program runs.** *Done 2026-12-08:* record and evidence
+in `../compiler/first-program.md`. The VB6 project and the seed. The
 compiler reads a project of several modules (`Public` and `Private` names
 across them), understands numbers (`Byte`, `Integer`, `Long`, `LongLong`,
 `LongPtr`, `Boolean`) with all their operators (`+ - * \ Mod`, comparisons,
