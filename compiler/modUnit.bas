@@ -103,6 +103,16 @@ Public Const NODE_WITH As Long = 56       'With <record> ... End With: Flags and
 Public Const NODE_VARPTR As Long = 57     'VarPtr(X): the address of a variable (its argument has Flags = ARGUMENT_BY_REFERENCE)
 Public Const NODE_PEEK As Long = 58       'PeekByte ... PeekLongPtr(<address>) in an expression: Extra = the type it reads
 Public Const NODE_POKE As Long = 59       'PokeByte ... PokeLongPtr <address>, <value> (Flags = 1, a statement): Extra = the type it writes
+Public Const NODE_BOUND As Long = 60      'one bound of an array's dimension, in the list of its Dim's Bounds (lower, upper,
+                                          'lower, upper, ...; linked by NextSibling, not part of the tree): its expression
+                                          'follows it (Extra = the top node, 0 for a lower bound left out); Flags = its
+                                          'type (LongLong), Value = its value once worked out (modWhole)
+Public Const NODE_INDEX As Long = 61      'an element of an array, made from a NODE_CALL by the checks: Link = the array's
+                                          'Dim; its children are the indexes, each a NODE_ARGUMENT (Link = 0); Flags =
+                                          'CALL_TARGET when a value is stored into it
+Public Const NODE_ARRAY_BOUND As Long = 62 'LBound(A[, n]) or UBound(A[, n]), made from a NODE_CALL by the checks: Extra =
+                                          'the array's Dim, Flags = 1 for UBound; the array's name and its argument are
+                                          'NODE_UNUSED, the dimension (if given) is the last child
 
 'Link of a Dim that is a parameter of its procedure (other Dims have 0). A procedure's parameters are its
 'Dim children with one of these Links, in order; the procedure's Flags is how many there are.
@@ -130,6 +140,11 @@ Public Const FOREIGN_PRIVATE As Long = 1
 Public Const ARGUMENT_BY_REFERENCE As Long = 1
 'Flags of the first argument of a Peek or Poke: an address, which must fit a LongPtr.
 Public Const ARGUMENT_ADDRESS As Long = 2
+
+'Flags of the NODE_CALL that an assignment's target A(...) is parsed into (an array's element, once checked).
+Public Const CALL_TARGET As Long = 2
+'The most dimensions an array may have (VB6: 60).
+Public Const MAX_DIMENSIONS As Long = 60
 
 'A procedure (NODE_SUB or NODE_FUNCTION) has its name token in Extra. A Function's first child is the Dim of
 'its value, a variable with the Function's name (VB6: reading the name inside the Function reads the value);
@@ -184,8 +199,11 @@ Public Type NodeInfo
   Member As Long       'a name or assignment target with a member path: the Dim of the member it ends in
   Offset As Long       'a member's Dim: its place in its record, in bytes; a name or assignment target: the place
                        'of its member in the variable; a NODE_TYPE: its alignment
-  Size As Long         'a NODE_TYPE: its size in bytes, as laid out on 64-bit Windows; a NODE_LEN: the size it gives
+  Size As Long         'a NODE_TYPE: its size in bytes, as laid out on 64-bit Windows; a NODE_LEN: the size it gives;
+                       'an array's Dim: its bytes, once its bounds are worked out (0 before)
   Length As Long       'a NODE_TYPE: the sum of its members' sizes (VB6's Len of a record, without padding)
+  Bounds As Long       'an array's Dim: its first NODE_BOUND (0 for a variable that is no array)
+  Index As Long        'an assignment to an array's element: the NODE_CALL (then NODE_INDEX) of its target
 End Type
 
 'A source file and everything the compiler has found in it.

@@ -256,6 +256,11 @@ Public Function WholeIsBetween(ByVal Value As String, ByVal Smallest As String, 
   WholeIsBetween = True
 End Function
 
+'Returns a value from 0 to 2147483647 as a Long (its lowest four bytes).
+Public Function WholeToLong(ByVal Value As String) As Long
+  WholeToLong = (((ByteAt(Value, 3) * 16777216) + (ByteAt(Value, 2) * 65536)) + ((ByteAt(Value, 1) * 256&) + ByteAt(Value, 0)))
+End Function
+
 'Returns -2^127, the smallest value.
 Private Function SmallestValue() As String
   SmallestValue = String$((WHOLE_BYTES - 1), ChrW$(0)) & ChrW$(128)

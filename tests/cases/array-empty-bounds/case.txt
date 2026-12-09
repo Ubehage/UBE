@@ -1,0 +1,4 @@
+# A dynamic array is not supported yet.
+compiler-exit = 1
+message = {source}(2,9): error:
+message = not supported yet

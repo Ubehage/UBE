@@ -1,0 +1,4 @@
+# An array of records is not supported yet.
+compiler-exit = 1
+message = {source}(6,15): error:
+message = not supported yet

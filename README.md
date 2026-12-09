@@ -55,10 +55,11 @@ The road ahead:
   labels and `GoTo`, run-time errors (`Err`, `On Error`, `Resume`, `Err.Raise`, `WasError`), procedures in
   DLLs (`Declare`, `LongPtr`), user-defined types (members `N.A.L`, whole records `Y = X`, Functions
   that return one, `With`, `Len` and `LenB`), reading and writing memory (`VarPtr`, `PeekLong`,
-  `PokeLong` and the other sizes), and programs of several modules (also `Module2.S`).
-- **Tested:** over 1000 test cases, and a test that feeds the compiler over three thousand damaged files:
+  `PokeLong` and the other sizes), fixed-size arrays of whole numbers (`Dim A(1 To 10) As Long`, up to 60
+  dimensions, `LBound`, `UBound`), and programs of several modules (also `Module2.S`).
+- **Tested:** over 1300 test cases, and a test that feeds the compiler over four thousand damaged files:
   it never crashes.
-- **Next:** fixed-size arrays (`Dim A(1 To 10) As Long`).
+- **Next:** arrays of records and arrays in a `Type`; large local arrays that do not need the stack.
 
 ## Frequently Asked Questions
 
@@ -109,6 +110,17 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.30** (2026-12-09): fixed-size arrays of whole numbers and `Boolean`, in procedures and modules
+  (also `Public`, used from other modules): `Dim A(10) As Long` is `0 To 10`, `Dim M(1 To 2, 1 To 3)`
+  has two dimensions, up to 60. Bounds are constant expressions. An element is used like a variable
+  (`A(I) = 5`, `X = M(1, 2)`, passed `ByRef`, `VarPtr(A(0))`, `Len(A(0))`), and `LBound(A)`, `UBound(M, 2)`
+  give the bounds. The index is worked out before the value, as in VB6; an index outside the bounds is
+  run-time error 9 and nothing is stored. Refused when compiling: a constant index outside the bounds,
+  the wrong number of indexes, a dimension the array does not have, and a whole array where a value is
+  needed (`X = A`, `B = A`). Not yet: dynamic arrays (`ReDim`), arrays of records, arrays in a `Type`, an
+  element as a `For` counter, and arrays over 2 GB. A local array lives on the stack, so a very large one
+  is error 28 for now. A call `X()` of a variable that is no array now says so ("X is no array: it is a
+  variable, not a Function").
 - **0.0.29** (2026-12-09): fixed: a procedure whose local records add up to more than a few KB could not be
   made (the linker missed `__chkstk`, `memset` and `memcpy`, which UBE now brings itself, so programs still
   need no C library). The stack check before a call now counts the frame of the procedure it calls, so

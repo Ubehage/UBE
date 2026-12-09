@@ -399,6 +399,10 @@ Private Sub ParseType(Unit As SourceUnit, ByVal StartToken As Long)
       End If
       Exit Sub
     End If
+    If ((Unit.Tokens(Token).Kind = TOKEN_NAME) And SymbolIs(Unit, (Token + 1), "(")) Then
+      SetErrorAt Unit, (Token + 1), "An array as a member of a Type is not supported yet."
+      Exit Sub
+    End If
     If ((Unit.Tokens(Token).Kind <> TOKEN_NAME) Or Not TokenIs(Unit, (Token + 1), "as")) Then
       ReportInsideType Unit, Token
       Exit Sub
@@ -1011,6 +1015,11 @@ Private Sub ParseFor(Unit As SourceUnit, ByVal Procedure As Long, Blocks As Bloc
   End If
   Member = QualifiedEnd(Unit, Counter)
   If (Member = 0) Then Exit Sub
+  If SymbolIs(Unit, (Member + 1), "(") Then
+    'VB6 compiles For A(1) = ...
+    SetErrorAt Unit, Counter, "An element of an array as the counter of a For is not supported yet."
+    Exit Sub
+  End If
   For Index = 1 To Blocks.Count
     Other = Blocks.Nodes(Index)
     If (Unit.Nodes(Other).Kind = NODE_LOOP) Then
@@ -1330,12 +1339,13 @@ Private Function ParseValue(Unit As SourceUnit) As Long
   If SymbolIs(Unit, Unit.Cursor, ")") Then SetErrorAt Unit, Unit.Cursor, "This ) has no ( before it."
 End Function
 
-'Parses one statement inside a procedure: Dim, [Let] <name> = <expression>, or a call: <name> or
-'Call <name>[()]. Container is the procedure or the block that the statement belongs to.
+'Parses one statement inside a procedure: Dim, [Let] <name> = <expression>, [Let] <name>(<indexes>) =
+'<expression>, or a call: <name> or Call <name>[()]. Container is the procedure or the block that the statement belongs to.
 Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
   Dim Token As Long
   Dim Node As Long
   Dim Member As Long
+  Dim Closing As Long
 
   If TokenIs(Unit, Unit.Cursor, "dim") Then
     ParseDim Unit, Container
@@ -1389,6 +1399,15 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
   If ((Unit.Tokens(Token).Kind = TOKEN_NAME) And Not TokenIsKeyword(Unit, Token)) Then
     Member = QualifiedEnd(Unit, Token)
     If (Member = 0) Then Exit Sub
+    If SymbolIs(Unit, (Member + 1), "(") Then
+      Closing = ClosingParenthesis(Unit, (Member + 1))
+      If (Closing <> 0) Then
+        If SymbolIs(Unit, (Closing + 1), "=") Then
+          ParseElementAssignment Unit, Container, Token, Member
+          Exit Sub
+        End If
+      End If
+    End If
   End If
   If ((Unit.Tokens(Token).Kind = TOKEN_NAME) And SymbolIs(Unit, (Member + 1), "=")) Then
     If TokenIsKeyword(Unit, Token) Then
@@ -1411,6 +1430,52 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
     SetErrorAt Unit, Token, "A statement was expected here."
   End If
 End Sub
+
+'Parses <name>(<indexes>) = <expression>, the value of an array's element (First: the name's first token,
+'Last: its last). The indexes are parsed as the arguments of a NODE_CALL (Flags = CALL_TARGET; the checks
+'make it a NODE_INDEX), before the value, so they are worked out first (VB6, measured). The assignment's
+'expression starts at the first index; Index = the target.
+Private Sub ParseElementAssignment(Unit As SourceUnit, ByVal Container As Long, ByVal First As Long, ByVal Last As Long)
+  Dim Node As Long
+  Dim CallNode As Long
+  Dim FirstArgument As Long
+  Dim LastArgument As Long
+
+  Node = AddNode(Unit, NODE_ASSIGNMENT, Last, Container)
+  If (Last <> First) Then Unit.Nodes(Node).Qualifier = First
+  Unit.Nodes(Node).Flags = (Unit.NodeCount + 1)
+  Unit.Cursor = (Last + 2)
+  If Not ParseArguments(Unit, 1, True, FirstArgument, LastArgument) Then Exit Sub
+  CallNode = AddNode(Unit, NODE_CALL, Last, 0)
+  If (Last <> First) Then Unit.Nodes(CallNode).Qualifier = First
+  Unit.Nodes(CallNode).Flags = CALL_TARGET
+  Unit.Nodes(CallNode).FirstChild = FirstArgument
+  Unit.Nodes(CallNode).LastChild = LastArgument
+  Unit.Nodes(Node).Index = CallNode
+  'The = after the ).
+  Call TakeToken(Unit)
+  Unit.Nodes(Node).Extra = ParseValue(Unit)
+End Sub
+
+'Returns the ) that closes the ( at Token, or 0 when the line ends first.
+Private Function ClosingParenthesis(Unit As SourceUnit, ByVal Token As Long) As Long
+  Dim Depth As Long
+
+  Do
+    If SymbolIs(Unit, Token, "(") Then
+      Depth = (Depth + 1)
+    ElseIf SymbolIs(Unit, Token, ")") Then
+      Depth = (Depth - 1)
+      If (Depth = 0) Then
+        ClosingParenthesis = Token
+        Exit Function
+      End If
+    ElseIf ((Unit.Tokens(Token).Kind = TOKEN_END_OF_LINE) Or (Unit.Tokens(Token).Kind = TOKEN_END_OF_FILE)) Then
+      Exit Function
+    End If
+    Token = (Token + 1)
+  Loop
+End Function
 
 'Parses a statement that starts with a dot inside a With block: .<member> = <expression>. A member cannot be
 'called (VB6: Expected Sub, Function, or Property).
@@ -1657,6 +1722,9 @@ Private Sub ParseDim(Unit As SourceUnit, ByVal Procedure As Long)
       Exit Sub
     End If
     Node = AddNode(Unit, NODE_DIM, TakeToken(Unit), Procedure)
+    If SymbolIs(Unit, Unit.Cursor, "(") Then
+      If Not ParseBounds(Unit, Node) Then Exit Sub
+    End If
     If Not TokenIs(Unit, Unit.Cursor, "as") Then
       SetErrorAt Unit, Unit.Cursor, "As and a type were expected here: every variable needs a type (Variant is not supported yet)."
       Exit Sub
@@ -1667,6 +1735,61 @@ Private Sub ParseDim(Unit As SourceUnit, ByVal Procedure As Long)
     Call TakeToken(Unit)
   Loop
 End Sub
+
+'Parses an array's bounds after its name, the cursor at the (: ([<lower> To] <upper>, ...). Each dimension
+'gives two NODE_BOUNDs in the Dim's Bounds list, the lower one without an expression when it is left out (VB6:
+'Option Base). Returns False after recording an error.
+Private Function ParseBounds(Unit As SourceUnit, ByVal DimNode As Long) As Boolean
+  Dim Lower As Long
+  Dim Upper As Long
+  Dim Last As Long
+  Dim Count As Long
+
+  Call TakeToken(Unit)
+  If SymbolIs(Unit, Unit.Cursor, ")") Then
+    SetErrorAt Unit, Unit.Cursor, "An array without bounds (a dynamic array, for ReDim) is not supported yet."
+    Exit Function
+  End If
+  Do
+    Count = (Count + 1)
+    If (Count > MAX_DIMENSIONS) Then
+      SetErrorAt Unit, Unit.Cursor, "An array can have at most " & CStr(MAX_DIMENSIONS) & " dimensions (VB6: Syntax error)."
+      Exit Function
+    End If
+    Lower = AddNode(Unit, NODE_BOUND, Unit.Cursor, 0)
+    Unit.Nodes(Lower).Extra = ParseExpression(Unit, 0)
+    If HasError(Unit) Then Exit Function
+    If IsUnsupportedOperator(Unit, Unit.Cursor) Then Exit Function
+    If TokenIs(Unit, Unit.Cursor, "to") Then
+      Call TakeToken(Unit)
+      Upper = AddNode(Unit, NODE_BOUND, Unit.Cursor, 0)
+      Unit.Nodes(Upper).Extra = ParseExpression(Unit, 0)
+      If HasError(Unit) Then Exit Function
+      If IsUnsupportedOperator(Unit, Unit.Cursor) Then Exit Function
+    Else
+      'Only the upper bound was given: its expression is the one just parsed, so the lower bound has none.
+      Upper = Lower
+      Lower = AddNode(Unit, NODE_BOUND, Unit.Nodes(Upper).Token, 0)
+    End If
+    Unit.Nodes(Lower).Flags = TYPE_LONGLONG
+    Unit.Nodes(Upper).Flags = TYPE_LONGLONG
+    Unit.Nodes(Lower).Parent = DimNode
+    Unit.Nodes(Upper).Parent = DimNode
+    If (Last = 0) Then Unit.Nodes(DimNode).Bounds = Lower Else Unit.Nodes(Last).NextSibling = Lower
+    Unit.Nodes(Lower).NextSibling = Upper
+    Last = Upper
+    If SymbolIs(Unit, Unit.Cursor, ")") Then
+      Call TakeToken(Unit)
+      Exit Do
+    End If
+    If Not SymbolIs(Unit, Unit.Cursor, ",") Then
+      SetErrorAt Unit, Unit.Cursor, ", or ) was expected here."
+      Exit Function
+    End If
+    Call TakeToken(Unit)
+  Loop
+  ParseBounds = True
+End Function
 
 'Parses the type after As of a Dim, parameter or Function value: a name, or <module>.<name> for a Type of
 'another module (the dot touching both). The name's token goes into the Dim's Extra, the module's into its

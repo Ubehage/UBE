@@ -22,6 +22,7 @@ Private Const ERROR_RESUME_WITHOUT_ERROR As Long = 20
 'A frame of this many bytes or more is never inlined into its callers (EmitProcedure).
 Private Const LARGE_FRAME As Long = 4096
 Private Const ERROR_BAD_ADDRESS As Long = 5          'a Peek or Poke where there is no memory, or none that may be written
+Private Const ERROR_SUBSCRIPT As Long = 9            'an index outside an array's bounds, or a dimension it does not have
 
 'The thread's context (%ctx): the number of the last run-time error (i32, Err) at 0, WasError's flag (i8,
 '1 after an error until WasError reads it) at CONTEXT_WAS_ERROR, the raising flag (i8, 1 while a procedure
@@ -76,7 +77,9 @@ Public Function EmitModule(Unit As SourceUnit, ByRef UsesDivide As Boolean, ByRe
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
     If (Unit.Nodes(Node).Kind = NODE_DIM) Then
-      If (Unit.Nodes(Node).Flags = TYPE_RECORD) Then
+      If (Unit.Nodes(Node).Bounds <> 0) Then
+        AddLine State, VariableName(Unit, Node) & " = internal global " & ArrayIRType(Unit, Node) & " zeroinitializer, align 16"
+      ElseIf (Unit.Nodes(Node).Flags = TYPE_RECORD) Then
         AddLine State, VariableName(Unit, Node) & " = internal global " & RecordIRType(Unit, Unit.Nodes(Node).Record) & " zeroinitializer, align 8"
       Else
         AddLine State, VariableName(Unit, Node) & " = internal global " & IRType(Unit.Nodes(Node).Flags) & " 0"
@@ -161,6 +164,11 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
       'Not a variable.
     ElseIf (Unit.Nodes(Statement).Flags = TYPE_NONE) Then
       'A With's place for a Function's record, not needed by its With.
+    ElseIf (Unit.Nodes(Statement).Bounds <> 0) Then
+      'An array: its elements side by side, all 0 at each call.
+      AddFrame State, Unit.Nodes(Statement).Size
+      AddLine State, "  " & VariableName(Unit, Statement) & " = alloca " & ArrayIRType(Unit, Statement) & ", align 16"
+      AddLine State, "  call void @llvm.memset.p0.i64(ptr " & VariableName(Unit, Statement) & ", i8 0, i64 " & CStr(Unit.Nodes(Statement).Size) & ", i1 false)"
     Else
       If ((Unit.Nodes(Statement).Flags = TYPE_RECORD) And (Unit.Nodes(Statement).Link <> PARAMETER_BYREF)) Then
         'A record: its bytes, aligned for its largest member, all 0 (a Function's record too, at each call).
@@ -227,6 +235,10 @@ End Function
 'stops counting: such a frame never fits the stack anyway.
 Private Sub AddFrame(State As EmitState, ByVal Bytes As Long)
   If (State.FrameBytes > 1073741824) Then Exit Sub
+  If (Bytes > 1073741824) Then
+    State.FrameBytes = 1073741840
+    Exit Sub
+  End If
   State.FrameBytes = (State.FrameBytes + (((Bytes + 15) \ 16) * 16))
 End Sub
 
@@ -1078,6 +1090,9 @@ Private Sub EmitErrorExits(State As EmitState, ByVal Prefix As String, ByVal Tar
   AddLine State, Prefix & ".memory:"
   EmitSetError State, ERROR_BAD_ADDRESS
   EmitErrorJump State, Site, Target
+  AddLine State, Prefix & ".bounds:"
+  EmitSetError State, ERROR_SUBSCRIPT
+  EmitErrorJump State, Site, Target
   'A callee left by Err.Raise: its number is in Err already; the raise ends here.
   AddLine State, Prefix & ".raised:"
   AddLine State, "  %" & Prefix & ".raisingp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
@@ -1216,6 +1231,10 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
         State.Values(Node) = Operation & ".wide"
       Case NODE_PEEK, NODE_POKE
         EmitMemoryAccess Unit, State, Node, Prefix
+      Case NODE_INDEX
+        EmitIndex Unit, State, Node, Top, Prefix
+      Case NODE_ARRAY_BOUND
+        EmitArrayBound Unit, State, Node, Prefix
       Case NODE_NEGATE
         EmitChecked State, Node, "ssub", "0", State.Values(Unit.Nodes(Node).FirstChild), Prefix
       Case NODE_ADD, NODE_SUBTRACT, NODE_MULTIPLY
@@ -1459,6 +1478,101 @@ Private Sub EmitMemoryAccess(Unit As SourceUnit, State As EmitState, ByVal Node 
     AddLine State, "  " & Name & ".wide = " & Widen & " i" & Bits & " " & Name & ".value to i128"
   End If
   State.Values(Node) = Name & ".wide"
+End Sub
+
+'Writes an array's element (NODE_INDEX; its indexes worked out just before, Top: the top node of the
+'expression): every index must be inside its dimension's bounds, else the statement ends with error 9
+'(Prefix.bounds); the first index runs fastest (VB6, measured). Its value is the element's address when a value
+'is stored into it or it is passed itself (ByRef, VarPtr); otherwise the element, widened to 128 bits.
+Private Sub EmitIndex(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Top As Long, ByVal Prefix As String)
+  Dim Name As String
+  Dim DimNode As Long
+  Dim Argument As Long
+  Dim Lower As Long
+  Dim Upper As Long
+  Dim Dimension As Long
+  Dim Stride As String
+  Dim Sum As String
+  Dim Part As String
+  Dim LowerValue As String
+  Dim Overflow As Boolean
+  Dim TypeCode As Long
+  Dim Widen As String
+
+  DimNode = Unit.Nodes(Node).Link
+  TypeCode = Unit.Nodes(DimNode).Flags
+  Name = NewTemp(State)
+  Stride = WholeFromDecimal("1", Overflow)
+  Sum = "0"
+  Argument = Unit.Nodes(Node).FirstChild
+  Lower = Unit.Nodes(DimNode).Bounds
+  Do While (Argument <> 0)
+    Dimension = (Dimension + 1)
+    Upper = Unit.Nodes(Lower).NextSibling
+    Part = Name & ".d" & CStr(Dimension)
+    LowerValue = WholeToDecimal(Unit.Nodes(Lower).Value)
+    AddLine State, "  " & Part & ".low = icmp sge i128 " & State.Values(Argument) & ", " & LowerValue
+    AddLine State, "  " & Part & ".high = icmp sle i128 " & State.Values(Argument) & ", " & WholeToDecimal(Unit.Nodes(Upper).Value)
+    AddLine State, "  " & Part & ".in = and i1 " & Part & ".low, " & Part & ".high"
+    AddLine State, "  br i1 " & Part & ".in, label %" & Mid$(Part, 2) & ".ok, label %" & Prefix & ".bounds"
+    AddLine State, Mid$(Part, 2) & ".ok:"
+    'Inside the bounds, every step stays far below 2^63 (an array has at most 2 GB).
+    AddLine State, "  " & Part & ".from = sub i128 " & State.Values(Argument) & ", " & LowerValue
+    AddLine State, "  " & Part & ".part = mul i128 " & Part & ".from, " & WholeToDecimal(Stride)
+    AddLine State, "  " & Part & ".sum = add i128 " & Sum & ", " & Part & ".part"
+    Sum = Part & ".sum"
+    Stride = WholeMultiply(Stride, WholeSubtract(WholeSubtract(Unit.Nodes(Upper).Value, Unit.Nodes(Lower).Value, Overflow), WholeFromBoolean(True), Overflow), Overflow)
+    Argument = Unit.Nodes(Argument).NextSibling
+    Lower = Unit.Nodes(Upper).NextSibling
+  Loop
+  AddLine State, "  " & Name & ".at = trunc i128 " & Sum & " to i64"
+  AddLine State, "  " & Name & ".p = getelementptr " & IRType(TypeCode) & ", ptr " & VariableName(Unit, DimNode) & ", i64 " & Name & ".at"
+  If ((Unit.Nodes(Node).Flags = CALL_TARGET) Or IsPassedByReference(Unit, Node, Top)) Then
+    State.Values(Node) = Name & ".p"
+    Exit Sub
+  End If
+  If TypeIsSigned(TypeCode) Then Widen = "sext" Else Widen = "zext"
+  AddLine State, "  " & Name & " = load " & IRType(TypeCode) & ", ptr " & Name & ".p"
+  AddLine State, "  " & Name & ".wide = " & Widen & " " & IRType(TypeCode) & " " & Name & " to i128"
+  State.Values(Node) = Name & ".wide"
+End Sub
+
+'Writes LBound or UBound (NODE_ARRAY_BOUND): the bound is known when the program is compiled; with a dimension
+'worked out when it runs, that dimension's bound is chosen, and a dimension the array does not have is error 9
+'(Prefix.bounds).
+Private Sub EmitArrayBound(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
+  Dim Name As String
+  Dim DimNode As Long
+  Dim Bound As Long
+  Dim Dimension As Long
+  Dim Wanted As String
+  Dim Result As String
+
+  DimNode = Unit.Nodes(Node).Extra
+  Bound = Unit.Nodes(DimNode).Bounds
+  If (Unit.Nodes(Node).Flags = 1) Then Bound = Unit.Nodes(Bound).NextSibling
+  If (Unit.Nodes(Node).LastChild = Unit.Nodes(Node).FirstChild) Then
+    State.Values(Node) = WholeToDecimal(Unit.Nodes(Bound).Value)
+    Exit Sub
+  End If
+  Name = NewTemp(State)
+  Wanted = State.Values(Unit.Nodes(Node).LastChild)
+  Result = "0"
+  Do While (Bound <> 0)
+    Dimension = (Dimension + 1)
+    AddLine State, "  " & Name & ".is" & CStr(Dimension) & " = icmp eq i128 " & Wanted & ", " & CStr(Dimension)
+    AddLine State, "  " & Name & ".v" & CStr(Dimension) & " = select i1 " & Name & ".is" & CStr(Dimension) & ", i128 " & _
+      WholeToDecimal(Unit.Nodes(Bound).Value) & ", i128 " & Result
+    Result = Name & ".v" & CStr(Dimension)
+    Bound = Unit.Nodes(Bound).NextSibling
+    If (Bound <> 0) Then Bound = Unit.Nodes(Bound).NextSibling
+  Loop
+  AddLine State, "  " & Name & ".low = icmp sge i128 " & Wanted & ", 1"
+  AddLine State, "  " & Name & ".high = icmp sle i128 " & Wanted & ", " & CStr(Dimension)
+  AddLine State, "  " & Name & ".in = and i1 " & Name & ".low, " & Name & ".high"
+  AddLine State, "  br i1 " & Name & ".in, label %" & Mid$(Name, 2) & ".ok, label %" & Prefix & ".bounds"
+  AddLine State, Mid$(Name, 2) & ".ok:"
+  State.Values(Node) = Result
 End Sub
 
 'Writes a \ or Mod: division by 0 jumps to the statement's exit Prefix.zero (error 11), a quotient that does
@@ -1733,16 +1847,30 @@ Private Function VariableName(Unit As SourceUnit, ByVal Declaration As Long) As 
   End If
 End Function
 
+'Returns the IR type of an array: its elements in a row (Size bytes in all).
+Private Function ArrayIRType(Unit As SourceUnit, ByVal DimNode As Long) As String
+  ArrayIRType = "[" & CStr(Unit.Nodes(DimNode).Size \ (TypeBits(Unit.Nodes(DimNode).Flags) \ 8)) & " x " & IRType(Unit.Nodes(DimNode).Flags) & "]"
+End Function
+
 'Returns the IR type of a record: its bytes (members are reached by their offsets).
 Private Function RecordIRType(Unit As SourceUnit, ByVal TypeNode As Long) As String
   RecordIRType = "[" & CStr(Unit.Nodes(TypeNode).Size) & " x i8]"
 End Function
 
 'Returns the address of what a checked name or assignment target refers to: its variable's, moved to its
-'member when it has one.
+'member when it has one; an array's element's, worked out already (EmitIndex).
 Private Function ReferenceAddress(Unit As SourceUnit, State As EmitState, ByVal Node As Long) As String
   Dim Name As String
 
+  If (Unit.Nodes(Node).Kind = NODE_INDEX) Then
+    ReferenceAddress = State.Values(Node)
+    Exit Function
+  ElseIf (Unit.Nodes(Node).Kind = NODE_ASSIGNMENT) Then
+    If (Unit.Nodes(Node).Index <> 0) Then
+      ReferenceAddress = State.Values(Unit.Nodes(Node).Index)
+      Exit Function
+    End If
+  End If
   If (Unit.Nodes(Node).Offset = 0) Then
     ReferenceAddress = VariableName(Unit, Unit.Nodes(Node).Link)
     Exit Function

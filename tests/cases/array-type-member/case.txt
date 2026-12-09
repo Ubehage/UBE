@@ -1,0 +1,4 @@
+# An array in a Type is not supported yet.
+compiler-exit = 1
+message = {source}(2,4): error:
+message = not supported yet

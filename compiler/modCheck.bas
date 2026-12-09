@@ -151,6 +151,7 @@ Private Function CopyDeclaration(Target As SourceUnit, Source As SourceUnit, ByV
     Target.Nodes(Copy).Link = Source.Nodes(Node).Link
     Target.Nodes(Copy).Extra = CopyToken(Target, Source, Source.Nodes(Node).Extra)
     If (Source.Nodes(Node).Flags = TYPE_RECORD) Then Target.Nodes(Copy).Record = RecordInTarget(Target, Source, Source.Nodes(Node).Record)
+    If (Source.Nodes(Node).Bounds <> 0) Then CopyBounds Target, Source, Node, Copy
   ElseIf (Source.Nodes(Node).Kind = NODE_CONST) Then
     'Its value is copied once it is worked out (CopyConstantValues).
     Target.Nodes(Copy).Link = Source.Nodes(Node).Link
@@ -169,6 +170,26 @@ Private Function CopyDeclaration(Target As SourceUnit, Source As SourceUnit, ByV
   CopyDeclaration = Copy
 End Function
 
+'Gives the copy (in Target) of an array of Source the list of its bounds: one NODE_BOUND for each, with
+'Origin = the bound in Source. Their values, and the array's size, are copied once worked out
+'(CopyConstantValues).
+Private Sub CopyBounds(Target As SourceUnit, Source As SourceUnit, ByVal Node As Long, ByVal Copy As Long)
+  Dim Bound As Long
+  Dim BoundCopy As Long
+  Dim Last As Long
+
+  Bound = Source.Nodes(Node).Bounds
+  Do While (Bound <> 0)
+    BoundCopy = AddNode(Target, NODE_BOUND, Target.Nodes(Copy).Token, 0)
+    Target.Nodes(BoundCopy).Flags = TYPE_LONGLONG
+    Target.Nodes(BoundCopy).Parent = Copy
+    Target.Nodes(BoundCopy).Origin = Bound
+    If (Last = 0) Then Target.Nodes(Copy).Bounds = BoundCopy Else Target.Nodes(Last).NextSibling = BoundCopy
+    Last = BoundCopy
+    Bound = Source.Nodes(Bound).NextSibling
+  Loop
+End Sub
+
 'Tells whether a node declares data: a variable (Dim) or a constant.
 Private Function IsDataDeclaration(Unit As SourceUnit, ByVal Node As Long) As Boolean
   IsDataDeclaration = ((Unit.Nodes(Node).Kind = NODE_DIM) Or (Unit.Nodes(Node).Kind = NODE_CONST))
@@ -180,10 +201,11 @@ Private Function DeclarationName(Unit As SourceUnit, ByVal Node As Long) As Long
 End Function
 
 'Copies the values of the constants of the module Source, once worked out, to their copies in Target
-'(CopyDeclarations). Returns how many it copied.
+'(CopyDeclarations), and the bounds of its arrays. Returns how many it copied.
 Private Function CopyConstantValues(Target As SourceUnit, Source As SourceUnit) As Long
   Dim Group As Long
   Dim Copy As Long
+  Dim Bound As Long
 
   Group = Target.Nodes(Target.Root).FirstChild
   Do While (Group <> 0)
@@ -196,6 +218,19 @@ Private Function CopyConstantValues(Target As SourceUnit, Source As SourceUnit) 
               Target.Nodes(Copy).Value = Source.Nodes(Target.Nodes(Copy).Origin).Value
               Target.Nodes(Copy).Flags = Source.Nodes(Target.Nodes(Copy).Origin).Flags
               CopyConstantValues = (CopyConstantValues + 1)
+            End If
+          ElseIf (Target.Nodes(Copy).Kind = NODE_DIM) Then
+            'An array: its bounds and size, once its module has worked them all out (Size is set then).
+            If ((Target.Nodes(Copy).Bounds <> 0) And (Target.Nodes(Copy).Size = 0)) Then
+              If (Source.Nodes(Target.Nodes(Copy).Origin).Size > 0) Then
+                Bound = Target.Nodes(Copy).Bounds
+                Do While (Bound <> 0)
+                  Target.Nodes(Bound).Value = Source.Nodes(Target.Nodes(Bound).Origin).Value
+                  Bound = Target.Nodes(Bound).NextSibling
+                Loop
+                Target.Nodes(Copy).Size = Source.Nodes(Target.Nodes(Copy).Origin).Size
+                CopyConstantValues = (CopyConstantValues + 1)
+              End If
             End If
           End If
           Copy = Target.Nodes(Copy).NextSibling
@@ -292,6 +327,12 @@ Private Function EvaluateConstants(Unit As SourceUnit, Scope As NameScope, ByRef
         End If
         If (Len(Unit.Nodes(Node).Value) = 0) Then Waiting = (Waiting + 1)
       End If
+    ElseIf (Unit.Nodes(Node).Kind = NODE_DIM) Then
+      'An array's bounds are constants too (its Size is set once they are all known).
+      If ((Unit.Nodes(Node).Bounds <> 0) And (Unit.Nodes(Node).Size = 0)) Then
+        If Not EvaluateBounds(Unit, Scope, Node) Then Exit Function
+        If (Unit.Nodes(Node).Size = 0) Then Waiting = (Waiting + 1)
+      End If
     End If
     Node = Unit.Nodes(Node).NextSibling
   Loop
@@ -309,6 +350,12 @@ Private Sub ReportCircularConstant(Unit As SourceUnit)
       If (Len(Unit.Nodes(Node).Value) = 0) Then
         SetErrorAt Unit, Unit.Nodes(Node).Token, "The value of " & TokenText(Unit, Unit.Nodes(Node).Token) & _
           " depends on itself through constants of other modules (VB6: Constant expression required)."
+        Exit Sub
+      End If
+    ElseIf (Unit.Nodes(Node).Kind = NODE_DIM) Then
+      If ((Unit.Nodes(Node).Bounds <> 0) And (Unit.Nodes(Node).Size = 0)) Then
+        SetErrorAt Unit, Unit.Nodes(Node).Token, "The bounds of " & TokenText(Unit, Unit.Nodes(Node).Token) & _
+          " depend on constants of other modules that depend on themselves (VB6: Constant expression required)."
         Exit Sub
       End If
     End If
@@ -1113,6 +1160,14 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
         'A With's place for a Function's record has no name (CheckWith).
         If (Unit.Nodes(Unit.Nodes(Statement).Parent).Kind <> NODE_WITH) Then
           If Not CheckDim(Unit, Scope.Locals, Procedure, Statement) Then Exit Function
+          If (Unit.Nodes(Statement).Bounds <> 0) Then
+            If Not EvaluateBounds(Unit, Scope, Statement) Then Exit Function
+            If (Unit.Nodes(Statement).Size = 0) Then
+              'Only a module's arrays can wait for another module's constants; theirs are all known by now.
+              SetErrorAt Unit, Unit.Nodes(Statement).Token, "The bounds of " & TokenText(Unit, Unit.Nodes(Statement).Token) & " cannot be worked out."
+              Exit Function
+            End If
+          End If
         End If
       Case NODE_WITH
         If Not CheckWith(Unit, Scope, Statement) Then Exit Function
@@ -1262,6 +1317,13 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
   Dim Offset As Long
   Dim Value As Long
 
+  If (Unit.Nodes(Statement).Index <> 0) Then
+    'An array's element: the expression holds the indexes, the target (CheckTarget) and the value, in that order.
+    If Not CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
+    Unit.Nodes(Statement).Link = Unit.Nodes(Unit.Nodes(Statement).Index).Link
+    CheckAssignment = CheckLoneNumber(Unit, Unit.Nodes(Statement).Extra, Unit.Nodes(Unit.Nodes(Statement).Link).Flags)
+    Exit Function
+  End If
   Token = Unit.Nodes(Statement).Token
   If IsDotName(Unit, Statement) Then
     Target = FindDotName(Unit, Scope, Statement, Member, Offset)
@@ -1306,6 +1368,11 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
   If (Target = 0) Then
     TargetType = TYPE_LONG
   Else
+    If ((Unit.Nodes(Target).Bounds <> 0) And (Unit.Nodes(Statement).Member = 0)) Then
+      SetErrorAt Unit, FirstToken(Unit, Statement), TokenText(Unit, Token) & " is an array; only its elements can be given a value, as in " & _
+        FirstElement(Unit, Target, Token) & " = 1 (VB6: Can't assign to array)."
+      Exit Function
+    End If
     Unit.Nodes(Statement).Link = Target
     TargetType = ReferenceType(Unit, Statement)
     If (TargetType = TYPE_RECORD) Then
@@ -1408,7 +1475,8 @@ End Sub
 'Checks a call (NODE_CALL): the name is a procedure, not a variable (only the value of the Function the call
 'is in may share its name: with () or as a statement it calls the Function again); a Sub only as a
 'statement; as many arguments as parameters. Links the call to the procedure and each argument to its
-'parameter. Returns False after recording an error.
+'parameter. The name of an array makes it an element instead (CheckIndex). Returns False after recording an
+'error.
 Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNode As Long) As Boolean
   Dim Token As Long
   Dim Found As Long
@@ -1438,11 +1506,20 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
       End If
       Exit Function
     ElseIf (Unit.Nodes(Found).Kind = NODE_DIM) Then
+      If (Unit.Nodes(Found).Bounds <> 0) Then
+        'An array's element.
+        If (Unit.Nodes(CallNode).Flags = 1) Then
+          SetErrorAt Unit, Token, TokenText(Unit, Token) & " is an array; its element is a value, not a statement (VB6: Expected Sub, Function, or Property)."
+          Exit Function
+        End If
+        CheckCall = CheckIndex(Unit, CallNode, Found)
+        Exit Function
+      End If
       If Not IsFunctionValue(Unit, Found) Then
         If (Unit.Nodes(CallNode).Flags = 1) Then
           SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a variable; it cannot be called."
         Else
-          SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a variable, not a Function."
+          SetErrorAt Unit, Token, TokenText(Unit, Token) & " is no array: it is a variable, not a Function."
         End If
         Exit Function
       End If
@@ -1496,6 +1573,8 @@ Private Function CheckByReference(Unit As SourceUnit, ByVal Argument As Long, By
   Dim Parameter As Long
   Dim Variable As Long
   Dim Start As Long
+  Dim Described As String
+  Dim Copy As String
 
   CheckByReference = True
   Parameter = Unit.Nodes(Argument).Link
@@ -1505,17 +1584,24 @@ Private Function CheckByReference(Unit As SourceUnit, ByVal Argument As Long, By
     Exit Function
   End If
   If (Unit.Nodes(Parameter).Link <> PARAMETER_BYREF) Then Exit Function
-  If (Unit.Nodes(Top).Kind <> NODE_NAME) Then Exit Function
+  If ((Unit.Nodes(Top).Kind <> NODE_NAME) And (Unit.Nodes(Top).Kind <> NODE_INDEX)) Then Exit Function
   Start = FirstToken(Unit, Top)
   If (Start <> Unit.Nodes(Argument).Token) Then Exit Function
   Variable = Unit.Nodes(Top).Link
   If (Unit.Nodes(Variable).Kind <> NODE_DIM) Then Exit Function
   If (Unit.Nodes(Top).Member <> 0) Then Variable = Unit.Nodes(Top).Member
   If Not IsSameStorage(Unit.Nodes(Variable).Flags, Unit.Nodes(Parameter).Flags) Then
-    SetErrorAt Unit, Unit.Nodes(Top).Token, "ByRef argument type mismatch: " & TokenText(Unit, Unit.Nodes(Top).Token) & " is " & _
+    If (Unit.Nodes(Top).Kind = NODE_INDEX) Then
+      Described = "an element of " & TokenText(Unit, Unit.Nodes(Top).Token)
+      Copy = "the element in parentheses"
+    Else
+      Described = TokenText(Unit, Unit.Nodes(Top).Token)
+      Copy = "(" & Described & ")"
+    End If
+    SetErrorAt Unit, Unit.Nodes(Top).Token, "ByRef argument type mismatch: " & Described & " is " & _
       TokenText(Unit, Unit.Nodes(Variable).Extra) & ", but " & TokenText(Unit, Unit.Nodes(Parameter).Token) & " of " & _
       TokenText(Unit, Unit.Nodes(Procedure).Extra) & " is a ByRef " & TokenText(Unit, Unit.Nodes(Parameter).Extra) & _
-      ". Pass a variable of that type, or write (" & TokenText(Unit, Unit.Nodes(Top).Token) & ") to pass a copy."
+      ". Pass a variable of that type, or write " & Copy & " to pass a copy."
     CheckByReference = False
     Exit Function
   End If
@@ -1552,6 +1638,276 @@ Private Sub ReportArgumentCount(Unit As SourceUnit, ByVal Token As Long, ByVal P
     SetErrorAt Unit, Token, TokenText(Unit, Token) & " takes " & Needed & "; " & CStr(Given) & " are given here."
   End If
 End Sub
+
+'Checks the target of an assignment to an array's element (a NODE_CALL with Flags = CALL_TARGET; its indexes
+'are checked): the name is an array, and the indexes fit it (CheckIndex). Returns False after recording why
+'not.
+Private Function CheckTarget(Unit As SourceUnit, Scope As NameScope, ByVal CallNode As Long) As Boolean
+  Dim Token As Long
+  Dim Found As Long
+  Dim Member As Long
+  Dim Offset As Long
+  Dim Name As String
+
+  Token = Unit.Nodes(CallNode).Token
+  Name = TokenText(Unit, Token)
+  If IsDotName(Unit, CallNode) Then
+    SetErrorAt Unit, Unit.Nodes(CallNode).Qualifier, "." & Name & " is a member of the With's record; a member is no array, so it has no elements."
+    Exit Function
+  ElseIf (Unit.Nodes(CallNode).Qualifier <> 0) Then
+    Found = FindPath(Unit, Scope, Unit.Nodes(CallNode).Qualifier, Token, Member, Offset)
+    If (Found = 0) Then Exit Function
+    If (Member <> 0) Then
+      SetErrorAt Unit, Token, Name & " is a member of a record; a member is no array, so it has no elements."
+      Exit Function
+    End If
+  Else
+    Found = FindVariable(Unit, Scope, Token)
+    If HasError(Unit) Then Exit Function
+    If (Found = 0) Then
+      Found = LookUpProcedure(Unit, Scope, Token)
+      If HasError(Unit) Then Exit Function
+      If (Found = 0) Then
+        Call FindName(Unit, Scope, Token)
+        Exit Function
+      End If
+    End If
+  End If
+  Select Case Unit.Nodes(Found).Kind
+    Case NODE_DIM
+      If (Unit.Nodes(Found).Bounds <> 0) Then
+        CheckTarget = CheckIndex(Unit, CallNode, Found)
+        Exit Function
+      End If
+      SetErrorAt Unit, Token, Name & " is no array: it is a variable, so it has no elements."
+    Case NODE_CONST
+      ReportConstantChanged Unit, Token
+    Case NODE_FUNCTION
+      SetErrorAt Unit, Token, Name & " is a Function; a call of it cannot be given a value (VB6: Function call on left-hand side of assignment must return Variant or Object)."
+    Case Else
+      SetErrorAt Unit, Token, Name & " is a Sub; it has no value."
+  End Select
+End Function
+
+'Checks the indexes of an array's element (the arguments of CallNode, checked): one for each dimension, none
+'a record, and a constant one inside its bounds (VB6 finds that only when it runs: error 9). Makes the call a
+'NODE_INDEX linked to the array's Dim. Returns False after recording an error.
+Private Function CheckIndex(Unit As SourceUnit, ByVal CallNode As Long, ByVal DimNode As Long) As Boolean
+  Dim Token As Long
+  Dim Given As Long
+  Dim Argument As Long
+  Dim Top As Long
+  Dim Lower As Long
+  Dim Upper As Long
+  Dim Dimension As Long
+  Dim Value As String
+  Dim Place As String
+
+  Token = Unit.Nodes(CallNode).Token
+  Given = CountArguments(Unit, CallNode)
+  If (Given <> DimensionCount(Unit, DimNode)) Then
+    Select Case Given
+      Case 0
+        Place = "no index is given here"
+      Case 1
+        Place = "1 index is given here"
+      Case Else
+        Place = CStr(Given) & " indexes are given here"
+    End Select
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " has " & DimensionsText(Unit, DimNode) & "; " & Place & " (VB6: Wrong number of dimensions)."
+    Exit Function
+  End If
+  Argument = Unit.Nodes(CallNode).FirstChild
+  Lower = Unit.Nodes(DimNode).Bounds
+  Do While (Argument <> 0)
+    Dimension = (Dimension + 1)
+    Upper = Unit.Nodes(Lower).NextSibling
+    Top = Unit.Nodes(Argument).FirstChild
+    If (ReferenceType(Unit, Top) = TYPE_RECORD) Then
+      If (Unit.Nodes(Top).Kind = NODE_MEMBER) Then
+        ReportRecordValue Unit, FirstToken(Unit, Unit.Nodes(Top).FirstChild), ReferenceRecord(Unit, Top)
+      Else
+        ReportRecordValue Unit, FirstToken(Unit, Top), ReferenceRecord(Unit, Top)
+      End If
+      Exit Function
+    End If
+    Value = ConstantOf(Unit, Top)
+    If (Len(Value) > 0) Then
+      If ((WholeCompare(Value, Unit.Nodes(Lower).Value) < 0) Or (WholeCompare(Value, Unit.Nodes(Upper).Value) > 0)) Then
+        If (Given = 1) Then
+          Place = TokenText(Unit, Token) & "'s bounds"
+        Else
+          Place = "the bounds of dimension " & CStr(Dimension) & " of " & TokenText(Unit, Token)
+        End If
+        SetErrorAt Unit, Unit.Nodes(Argument).Token, "The index " & WholeToDecimal(Value) & " is outside " & Place & ", " & _
+          WholeToDecimal(Unit.Nodes(Lower).Value) & " To " & WholeToDecimal(Unit.Nodes(Upper).Value) & " (VB6: Subscript out of range)."
+        Exit Function
+      End If
+    End If
+    Argument = Unit.Nodes(Argument).NextSibling
+    Lower = Unit.Nodes(Upper).NextSibling
+  Loop
+  Unit.Nodes(CallNode).Kind = NODE_INDEX
+  Unit.Nodes(CallNode).Link = DimNode
+  CheckIndex = True
+End Function
+
+'Tells whether a call means UBE's LBound or UBound: the name is one of them and the program has no name of its
+'own like that (which wins). An ambiguous name of the program is recorded.
+Private Function IsArrayBoundCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNode As Long) As Boolean
+  Dim Token As Long
+
+  If (Unit.Nodes(CallNode).Qualifier <> 0) Then Exit Function
+  Token = Unit.Nodes(CallNode).Token
+  If Not (TokenIs(Unit, Token, "lbound") Or TokenIs(Unit, Token, "ubound")) Then Exit Function
+  IsArrayBoundCall = IsBuiltIn(Unit, Scope, Token, TokenFolded(Unit, Token))
+End Function
+
+'Tells whether the name of an array (Node, in an expression that ends at Top) is alone the first argument of
+'LBound or UBound, where a whole array may stand. The call comes right after its last argument.
+Private Function IsArrayArgument(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long, ByVal Top As Long) As Boolean
+  Dim Argument As Long
+  Dim Last As Long
+
+  If Not IsWholeArgument(Unit, Node, Top) Then Exit Function
+  Argument = (Node + 1)
+  If (FirstToken(Unit, Node) <> Unit.Nodes(Argument).Token) Then Exit Function
+  Last = Argument
+  Do While (Unit.Nodes(Last).NextSibling <> 0)
+    Last = Unit.Nodes(Last).NextSibling
+  Loop
+  If ((Last + 1) > Top) Then Exit Function
+  If (Unit.Nodes(Last + 1).Kind <> NODE_CALL) Then Exit Function
+  If (Unit.Nodes(Last + 1).FirstChild <> Argument) Then Exit Function
+  IsArrayArgument = IsArrayBoundCall(Unit, Scope, (Last + 1))
+End Function
+
+'Checks LBound(A[, n]) or UBound(A[, n]) (its arguments checked): a value, not a statement; A is the name of
+'an array, alone; n is a dimension A has, when n is a constant. Makes the call a NODE_ARRAY_BOUND (Extra = A's
+'Dim, Flags = 1 for UBound); A's name and its argument become NODE_UNUSED. Returns False after recording an
+'error.
+Private Function CheckArrayBound(Unit As SourceUnit, ByVal CallNode As Long) As Boolean
+  Dim Token As Long
+  Dim Name As String
+  Dim Given As Long
+  Dim Argument As Long
+  Dim Top As Long
+  Dim DimNode As Long
+  Dim Dimension As Long
+  Dim Value As String
+
+  Token = Unit.Nodes(CallNode).Token
+  Name = TokenText(Unit, Token)
+  If (Unit.Nodes(CallNode).Flags = 1) Then
+    SetErrorAt Unit, Token, Name & " gives a value; it cannot be a statement. Use its value, as in X = " & Name & "(A)."
+    Exit Function
+  End If
+  Given = CountArguments(Unit, CallNode)
+  If ((Given < 1) Or (Given > 2)) Then
+    ReportBoundArguments Unit, Token, Given
+    Exit Function
+  End If
+  Argument = Unit.Nodes(CallNode).FirstChild
+  Top = Unit.Nodes(Argument).FirstChild
+  If ((Unit.Nodes(Top).Kind = NODE_NAME) And (Unit.Nodes(Top).Member = 0) And (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token)) Then
+    DimNode = Unit.Nodes(Top).Link
+    If (DimNode <> 0) Then
+      If (Unit.Nodes(DimNode).Kind <> NODE_DIM) Then DimNode = 0
+    End If
+    If (DimNode <> 0) Then
+      If (Unit.Nodes(DimNode).Bounds = 0) Then DimNode = 0
+    End If
+  End If
+  If (DimNode = 0) Then
+    SetErrorAt Unit, Unit.Nodes(Argument).Token, Name & " needs an array: the name of one, alone, as in " & Name & "(A) (VB6: Expected array)."
+    Exit Function
+  End If
+  If (Given = 2) Then
+    Dimension = Unit.Nodes(Argument).NextSibling
+    If (ReferenceType(Unit, Unit.Nodes(Dimension).FirstChild) = TYPE_RECORD) Then
+      ReportRecordValue Unit, FirstToken(Unit, Unit.Nodes(Dimension).FirstChild), ReferenceRecord(Unit, Unit.Nodes(Dimension).FirstChild)
+      Exit Function
+    End If
+    Value = ConstantOf(Unit, Unit.Nodes(Dimension).FirstChild)
+    If (Len(Value) > 0) Then
+      If Not WholeIsBetween(Value, "1", CStr(DimensionCount(Unit, DimNode))) Then
+        SetErrorAt Unit, Unit.Nodes(Dimension).Token, TokenText(Unit, Unit.Nodes(Top).Token) & " has " & DimensionsText(Unit, DimNode) & _
+          "; there is no dimension " & WholeToDecimal(Value) & " (VB6: Subscript out of range)."
+        Exit Function
+      End If
+    End If
+  End If
+  Unit.Nodes(CallNode).Kind = NODE_ARRAY_BOUND
+  Unit.Nodes(CallNode).Extra = DimNode
+  Unit.Nodes(CallNode).Link = 0
+  If TokenIs(Unit, Token, "ubound") Then Unit.Nodes(CallNode).Flags = 1 Else Unit.Nodes(CallNode).Flags = 0
+  Unit.Nodes(Top).Kind = NODE_UNUSED
+  Unit.Nodes(Argument).Kind = NODE_UNUSED
+  CheckArrayBound = True
+End Function
+
+'Records that LBound or UBound was given another number of arguments than 1 or 2.
+Private Sub ReportBoundArguments(Unit As SourceUnit, ByVal Token As Long, ByVal Given As Long)
+  Dim Name As String
+  Dim Place As String
+
+  Name = TokenText(Unit, Token)
+  If (Given = 1) Then Place = "1 is given here" Else Place = CStr(Given) & " are given here"
+  SetErrorAt Unit, Token, Name & " takes 1 or 2 arguments: the array, and the number of one of its dimensions if wanted, as in " & _
+    Name & "(A) or " & Name & "(M, 2); " & Place & "."
+End Sub
+
+'Returns the value of an expression that is a number or a constant, with or without a minus sign (modWhole),
+'or "" when it is anything else.
+Private Function ConstantOf(Unit As SourceUnit, ByVal Top As Long) As String
+  Dim Number As Long
+  Dim Overflow As Boolean
+  Dim Value As String
+
+  Number = Top
+  If (Unit.Nodes(Top).Kind = NODE_NEGATE) Then Number = Unit.Nodes(Top).FirstChild
+  If (Unit.Nodes(Number).Kind = NODE_NUMBER) Then
+    Value = WholeFromDecimal(NumberValue(Unit, Number), Overflow)
+  ElseIf (Unit.Nodes(Number).Kind = NODE_NAME) Then
+    If (Unit.Nodes(Number).Link = 0) Then Exit Function
+    If (Unit.Nodes(Unit.Nodes(Number).Link).Kind <> NODE_CONST) Then Exit Function
+    Value = Unit.Nodes(Unit.Nodes(Number).Link).Value
+  Else
+    Exit Function
+  End If
+  If (Number <> Top) Then Value = WholeNegate(Value, Overflow)
+  If Not Overflow Then ConstantOf = Value
+End Function
+
+'Returns how many dimensions an array has.
+Private Function DimensionCount(Unit As SourceUnit, ByVal DimNode As Long) As Long
+  Dim Bound As Long
+
+  Bound = Unit.Nodes(DimNode).Bounds
+  Do While (Bound <> 0)
+    DimensionCount = (DimensionCount + 1)
+    Bound = Unit.Nodes(Unit.Nodes(Bound).NextSibling).NextSibling
+  Loop
+End Function
+
+'Returns "1 dimension" or "<n> dimensions" for an array, for messages.
+Private Function DimensionsText(Unit As SourceUnit, ByVal DimNode As Long) As String
+  If (DimensionCount(Unit, DimNode) = 1) Then DimensionsText = "1 dimension" Else DimensionsText = CStr(DimensionCount(Unit, DimNode)) & " dimensions"
+End Function
+
+'Returns an array's first element as it is written (A(0), M(1, 1)), with the name of Token, for messages.
+Private Function FirstElement(Unit As SourceUnit, ByVal DimNode As Long, ByVal Token As Long) As String
+  Dim Bound As Long
+  Dim Text As String
+
+  Bound = Unit.Nodes(DimNode).Bounds
+  Do While (Bound <> 0)
+    If (Len(Text) > 0) Then Text = Text & ", "
+    Text = Text & WholeToDecimal(Unit.Nodes(Bound).Value)
+    Bound = Unit.Nodes(Unit.Nodes(Bound).NextSibling).NextSibling
+  Loop
+  FirstElement = TokenText(Unit, Token) & "(" & Text & ")"
+End Function
 
 'Returns the node kind of UBE's memory access a name means (NODE_VARPTR, NODE_PEEK or NODE_POKE), with the
 'type a Peek or Poke reads or writes in TypeCode; 0 when it means none of them. Whether the program has a name
@@ -1653,7 +2009,13 @@ Private Function CheckAddressable(Unit As SourceUnit, ByVal Argument As Long) As
   Dim Found As Long
 
   Top = Unit.Nodes(Argument).FirstChild
-  If (Unit.Nodes(Top).Kind = NODE_NAME) Then
+  If (Unit.Nodes(Top).Kind = NODE_INDEX) Then
+    'An array's element.
+    If (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token) Then
+      CheckAddressable = True
+      Exit Function
+    End If
+  ElseIf (Unit.Nodes(Top).Kind = NODE_NAME) Then
     If (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token) Then
       Found = Unit.Nodes(Top).Link
       If (Found <> 0) Then
@@ -1728,6 +2090,10 @@ Private Function CheckCounter(Unit As SourceUnit, Scope As NameScope, ByVal Loop
     SetErrorAt Unit, Counter, TokenText(Unit, Counter) & " is the value of this Function; it cannot be the counter of a For. Count in a variable instead."
     Exit Function
   End If
+  If (Unit.Nodes(Unit.Nodes(LoopNode).Link).Bounds <> 0) Then
+    SetErrorAt Unit, Counter, TokenText(Unit, Counter) & " is an array; only a whole-number variable can be the counter of a For."
+    Exit Function
+  End If
   If (Unit.Nodes(Unit.Nodes(LoopNode).Link).Flags = TYPE_RECORD) Then
     SetErrorAt Unit, Counter, TokenText(Unit, Counter) & " is a record; only a whole-number variable can be the counter of a For."
     Exit Function
@@ -1766,6 +2132,9 @@ Private Function CheckDim(Unit As SourceUnit, Names As NameTable, ByVal Procedur
     End If
   ElseIf Not ResolveType(Unit, Node, Unit.Nodes(Node).Extra) Then
     Exit Function
+  ElseIf ((Unit.Nodes(Node).Bounds <> 0) And (Unit.Nodes(Node).Flags = TYPE_RECORD)) Then
+    SetErrorAt Unit, Unit.Nodes(Node).Extra, "An array of records is not supported yet."
+    Exit Function
   End If
   AddName Names, Folded, Node
   CheckDim = True
@@ -1786,16 +2155,29 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
   For Node = First To Top
     Select Case Unit.Nodes(Node).Kind
       Case NODE_CALL
-        'UBE's VarPtr, Peek* and Poke*, unless the program has a name of its own like that (which wins).
+        'UBE's VarPtr, Peek* and Poke*, LBound and UBound, unless the program has a name of its own like that
+        '(which wins); an array's element as the target of an assignment.
         Kind = 0
-        If (Unit.Nodes(Node).Qualifier = 0) Then
+        If (Unit.Nodes(Node).Flags = CALL_TARGET) Then
+          If Not CheckTarget(Unit, Scope, Node) Then Exit Function
+          Kind = -1
+        ElseIf IsArrayBoundCall(Unit, Scope, Node) Then
+          If Not CheckArrayBound(Unit, Node) Then Exit Function
+          Kind = -1
+        End If
+        If HasError(Unit) Then Exit Function
+        If (Kind <> 0) Then
+          'Done.
+        ElseIf (Unit.Nodes(Node).Qualifier = 0) Then
           Kind = MemoryKind(Unit, Unit.Nodes(Node).Token, TypeCode)
           If (Kind <> 0) Then
             If Not IsBuiltIn(Unit, Scope, Unit.Nodes(Node).Token, TokenFolded(Unit, Unit.Nodes(Node).Token)) Then Kind = 0
             If HasError(Unit) Then Exit Function
           End If
         End If
-        If (Kind <> 0) Then
+        If (Kind = -1) Then
+          'Checked above.
+        ElseIf (Kind <> 0) Then
           If Not CheckMemoryCall(Unit, Node, Kind, TypeCode) Then Exit Function
         Else
           If Not CheckCall(Unit, Scope, Node) Then Exit Function
@@ -1840,6 +2222,9 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
                 'VarPtr, Peek* or Poke* without its arguments.
                 If Not HasError(Unit) Then ReportMemoryArguments Unit, Token, MemoryKind(Unit, Token, TypeCode), 0
                 Exit Function
+              ElseIf (TokenIs(Unit, Token, "lbound") Or TokenIs(Unit, Token, "ubound")) Then
+                If Not HasError(Unit) Then ReportBoundArguments Unit, Token, 0
+                Exit Function
               Else
                 If Not HasError(Unit) Then Call FindName(Unit, Scope, Token)
                 Exit Function
@@ -1851,6 +2236,18 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
           'UBE's Err or WasError: nothing to link.
         ElseIf (Unit.Nodes(Node).Member <> 0) Then
           'A member of a record: a variable.
+        ElseIf (Unit.Nodes(Found).Bounds <> 0) Then
+          'A whole array is no value: only the array LBound or UBound is given, or where a record must stand
+          '(which then says what it needs).
+          If (Node <> Scope.RecordValue) Then
+            If Not IsArrayArgument(Unit, Scope, Node, Top) Then
+              If Not HasError(Unit) Then
+                SetErrorAt Unit, FirstToken(Unit, Node), TokenText(Unit, Token) & " is an array; use one of its elements, as in " & _
+                  FirstElement(Unit, Found, Token) & " (VB6: Type mismatch)."
+              End If
+              Exit Function
+            End If
+          End If
         ElseIf IsProcedure(Unit, Found) Then
           If (Unit.Nodes(Found).Kind = NODE_SUB) Then
             SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Sub; it has no value. Only a Function gives a value."
@@ -1966,7 +2363,7 @@ Private Function CheckLen(Unit As SourceUnit, ByVal Node As Long) As Boolean
       End If
     Case NODE_CALL
       IsVariable = (ReferenceType(Unit, Argument) = TYPE_RECORD)
-    Case NODE_MEMBER
+    Case NODE_MEMBER, NODE_INDEX
       IsVariable = True
   End Select
   If Not IsVariable Then
@@ -2033,7 +2430,7 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
     IsReason = (Unit.Nodes(Node).Kind = NODE_LEN)
     If (Unit.Nodes(Node).Kind = NODE_CALL) Then IsReason = (MemoryKind(Unit, Unit.Nodes(Node).Token, TypeCode) = NODE_VARPTR)
     If IsReason Then
-      SetErrorAt Unit, Unit.Nodes(Node).Token, "A constant's value cannot use " & TokenText(Unit, Unit.Nodes(Node).Token) & _
+      SetErrorAt Unit, Unit.Nodes(Node).Token, ValueOwner(Unit, Constant, True) & " cannot use " & TokenText(Unit, Unit.Nodes(Node).Token) & _
         "; it can only use numbers and other constants (VB6: Constant expression required)."
       Exit Function
     End If
@@ -2064,7 +2461,7 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
       Case NODE_ARGUMENT
         'Its call is refused below.
       Case NODE_CALL
-        SetErrorAt Unit, Unit.Nodes(Node).Token, "A constant's value cannot call " & TokenText(Unit, Unit.Nodes(Node).Token) & _
+        SetErrorAt Unit, Unit.Nodes(Node).Token, ValueOwner(Unit, Constant, True) & " cannot call " & TokenText(Unit, Unit.Nodes(Node).Token) & _
           "; it can only use numbers and other constants (VB6: Constant expression required)."
         Exit Function
       Case NODE_NEGATE
@@ -2078,7 +2475,7 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
       Case NODE_INT_DIVIDE, NODE_MOD
         WholeDivide LeftValue, RightValue, Quotient, Remainder, Failed, Overflow
         If Failed Then
-          SetErrorAt Unit, Unit.Nodes(Node).Token, "Division by zero in the value of " & TokenText(Unit, Unit.Nodes(Constant).Token) & "."
+          SetErrorAt Unit, Unit.Nodes(Node).Token, "Division by zero in the value of " & ConstantTitle(Unit, Constant) & "."
           Exit Function
         End If
         If (Unit.Nodes(Node).Kind = NODE_INT_DIVIDE) Then Values(Node) = Quotient Else Values(Node) = Remainder
@@ -2101,7 +2498,7 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
         Exit Function
     End Select
     If Overflow Then
-      SetErrorAt Unit, Unit.Nodes(Node).Token, "The value of " & TokenText(Unit, Unit.Nodes(Constant).Token) & _
+      SetErrorAt Unit, Unit.Nodes(Node).Token, "The value of " & ConstantTitle(Unit, Constant) & _
         " is too large: it goes beyond 128 bits while it is worked out (VB6: Overflow)."
       Exit Function
     End If
@@ -2121,7 +2518,7 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
   If (TypeCode = TYPE_BOOLEAN) Then
     Values(Top) = WholeFromBoolean(Not WholeIsZero(Values(Top)))
   ElseIf Not WholeIsBetween(Values(Top), TypeSmallest(TypeCode), TypeLargest(TypeCode)) Then
-    SetErrorAt Unit, Unit.Nodes(Constant).Token, "The value of " & TokenText(Unit, Unit.Nodes(Constant).Token) & ", " & _
+    SetErrorAt Unit, Unit.Nodes(Constant).Token, "The value of " & ConstantTitle(Unit, Constant) & ", " & _
       Shortened(WholeToDecimal(Values(Top))) & ", does not fit in " & TypeTitle(TypeCode, True) & " (" & TypeSmallest(TypeCode) & _
       " to " & TypeLargest(TypeCode) & ") (VB6: Overflow)."
     Exit Function
@@ -2129,6 +2526,67 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
   Unit.Nodes(Constant).Flags = TypeCode
   Unit.Nodes(Constant).Value = Values(Top)
   EvaluateConstant = True
+End Function
+
+'Works out the bounds of an array (the NODE_BOUNDs of its Dim) as far as it can: a lower bound left out is 0
+'(VB6 without Option Base); a bound that uses a constant of another module without a value yet stays without
+'one (EvaluateConstants tries again). Once all are known, checks that every dimension has elements and that
+'the array has at most 2 GB, and sets the Dim's Size to its bytes. The Dim's type is known. Returns False
+'after recording an error.
+Private Function EvaluateBounds(Unit As SourceUnit, Scope As NameScope, ByVal DimNode As Long) As Boolean
+  Dim Bound As Long
+  Dim Upper As Long
+  Dim Awaited As Long
+  Dim Waiting As Boolean
+  Dim Overflow As Boolean
+  Dim Bytes As String
+  Dim Length As String
+  Dim Dimension As Long
+
+  Bound = Unit.Nodes(DimNode).Bounds
+  Do While (Bound <> 0)
+    If (Len(Unit.Nodes(Bound).Value) = 0) Then
+      Awaited = Unit.Nodes(Bound).Origin
+      If (Awaited <> 0) Then
+        If (Len(Unit.Nodes(Awaited).Value) > 0) Then Awaited = 0
+      End If
+      If (Awaited = 0) Then
+        If (Unit.Nodes(Bound).Extra = 0) Then
+          Unit.Nodes(Bound).Value = WholeZero()
+        ElseIf Not EvaluateConstant(Unit, Scope, Bound) Then
+          Exit Function
+        End If
+      End If
+      If (Len(Unit.Nodes(Bound).Value) = 0) Then Waiting = True
+    End If
+    Bound = Unit.Nodes(Bound).NextSibling
+  Loop
+  If Waiting Then
+    EvaluateBounds = True
+    Exit Function
+  End If
+  Bytes = WholeFromDecimal(CStr(TypeBits(Unit.Nodes(DimNode).Flags) \ 8), Overflow)
+  Bound = Unit.Nodes(DimNode).Bounds
+  Do While (Bound <> 0)
+    Dimension = (Dimension + 1)
+    Upper = Unit.Nodes(Bound).NextSibling
+    If (WholeCompare(Unit.Nodes(Bound).Value, Unit.Nodes(Upper).Value) > 0) Then
+      SetErrorAt Unit, Unit.Nodes(Bound).Token, "Range has no values: dimension " & CStr(Dimension) & " of " & TokenText(Unit, Unit.Nodes(DimNode).Token) & _
+        " goes from " & WholeToDecimal(Unit.Nodes(Bound).Value) & " to " & WholeToDecimal(Unit.Nodes(Upper).Value) & _
+        "; the lower bound cannot be above the upper one."
+      Exit Function
+    End If
+    'Upper - Lower + 1 (minus True, which is -1); bounds fit 64 bits, so this fits 128, and so does the product.
+    Length = WholeSubtract(WholeSubtract(Unit.Nodes(Upper).Value, Unit.Nodes(Bound).Value, Overflow), WholeFromBoolean(True), Overflow)
+    Bytes = WholeMultiply(Bytes, Length, Overflow)
+    If Not WholeIsBetween(Bytes, "0", "2147483647") Then
+      SetErrorAt Unit, Unit.Nodes(DimNode).Token, TokenText(Unit, Unit.Nodes(DimNode).Token) & " would have more than 2 GB; an array that large is not supported yet."
+      Exit Function
+    End If
+    Bound = Unit.Nodes(Upper).NextSibling
+  Loop
+  Unit.Nodes(DimNode).Size = WholeToLong(Bytes)
+  EvaluateBounds = True
 End Function
 
 'Returns the constant that a name in a constant's value stands for, or 0 after recording why it cannot be
@@ -2141,7 +2599,7 @@ Private Function FindConstant(Unit As SourceUnit, Scope As NameScope, ByVal Cons
   Token = Unit.Nodes(Node).Token
   If IsDotName(Unit, Node) Then
     SetErrorAt Unit, Unit.Nodes(Node).Qualifier, "." & TokenText(Unit, (Unit.Nodes(Node).Qualifier + 1)) & _
-      " is a member of the With's record; a constant's value can only use numbers and other constants (VB6: Constant expression required)."
+      " is a member of the With's record; " & ValueOwner(Unit, Constant, False) & " can only use numbers and other constants (VB6: Constant expression required)."
     Exit Function
   ElseIf (Unit.Nodes(Node).Qualifier <> 0) Then
     Found = FindQualified(Unit, Scope, Unit.Nodes(Node).Qualifier, Token)
@@ -2159,19 +2617,49 @@ Private Function FindConstant(Unit As SourceUnit, Scope As NameScope, ByVal Cons
   End If
   If (Unit.Nodes(Found).Kind <> NODE_CONST) Then
     If (Unit.Nodes(Found).Kind = NODE_DIM) Then
-      SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a variable; a constant's value can only use numbers and other constants (VB6: Constant expression required)."
+      SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a variable; " & ValueOwner(Unit, Constant, False) & " can only use numbers and other constants (VB6: Constant expression required)."
     Else
       SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a " & ProcedureKind(Unit, Found) & _
-        "; a constant's value can only use numbers and other constants (VB6: Constant expression required)."
+        "; " & ValueOwner(Unit, Constant, False) & " can only use numbers and other constants (VB6: Constant expression required)."
     End If
     Exit Function
   End If
-  If ((Unit.Nodes(Found).Parent = Unit.Nodes(Constant).Parent) And (Found >= Constant)) Then
-    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is declared below this constant, or is this constant; a constant can only use constants " & _
+  If ((Unit.Nodes(Found).Parent = HomeOf(Unit, Constant)) And (Found >= Constant)) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is declared below " & ThisTitle(Unit, Constant) & ", or is " & ThisTitle(Unit, Constant) & "; it can only use constants " & _
       "declared above it (VB6: Constant expression required)."
     Exit Function
   End If
   FindConstant = Found
+End Function
+
+'Returns the procedure or module a constant or an array's bound (NODE_BOUND, whose Parent is its Dim) is
+'declared in.
+Private Function HomeOf(Unit As SourceUnit, ByVal Constant As Long) As Long
+  If (Unit.Nodes(Constant).Kind = NODE_BOUND) Then
+    HomeOf = Unit.Nodes(Unit.Nodes(Constant).Parent).Parent
+  Else
+    HomeOf = Unit.Nodes(Constant).Parent
+  End If
+End Function
+
+'Returns what a value worked out at compile time belongs to, for messages: "a constant's value" or "an
+'array's bound" (Capital: with a capital first letter).
+Private Function ValueOwner(Unit As SourceUnit, ByVal Constant As Long, ByVal Capital As Boolean) As String
+  If (Unit.Nodes(Constant).Kind = NODE_BOUND) Then
+    If Capital Then ValueOwner = "An array's bound" Else ValueOwner = "an array's bound"
+  Else
+    If Capital Then ValueOwner = "A constant's value" Else ValueOwner = "a constant's value"
+  End If
+End Function
+
+'Returns the name of a constant, or "this bound" for an array's bound, for messages.
+Private Function ConstantTitle(Unit As SourceUnit, ByVal Constant As Long) As String
+  If (Unit.Nodes(Constant).Kind = NODE_BOUND) Then ConstantTitle = "this bound" Else ConstantTitle = TokenText(Unit, Unit.Nodes(Constant).Token)
+End Function
+
+'Returns "this constant" or "this bound", for messages.
+Private Function ThisTitle(Unit As SourceUnit, ByVal Constant As Long) As String
+  If (Unit.Nodes(Constant).Kind = NODE_BOUND) Then ThisTitle = "this bound" Else ThisTitle = "this constant"
 End Function
 
 'Tells whether a comparison holds, from the order of its two sides (-1, 0 or 1) and its COMPARE_ value.
