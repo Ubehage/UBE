@@ -1505,9 +1505,12 @@ Private Sub EmitIndex(Unit As SourceUnit, State As EmitState, ByVal Node As Long
   Dim Overflow As Boolean
   Dim TypeCode As Long
   Dim Widen As String
+  Dim Base As String
 
-  DimNode = Unit.Nodes(Node).Link
+  DimNode = ArrayOf(Unit, Node)
   TypeCode = Unit.Nodes(DimNode).Flags
+  'An array in a record (.V(2)) needs its With block set (error 91).
+  EmitWithCheck Unit, State, Node, Prefix
   Name = NewTemp(State)
   Stride = WholeFromDecimal("1", Overflow)
   Sum = "0"
@@ -1533,7 +1536,16 @@ Private Sub EmitIndex(Unit As SourceUnit, State As EmitState, ByVal Node As Long
     Lower = Unit.Nodes(Upper).NextSibling
   Loop
   AddLine State, "  " & Name & ".at = trunc i128 " & Sum & " to i64"
-  AddLine State, "  " & Name & ".p = getelementptr " & ElementIRType(Unit, DimNode) & ", ptr " & VariableName(Unit, DimNode) & ", i64 " & Name & ".at"
+  'Where the array starts: its variable; in a record, its place in the variable, or in the record that
+  'members of an element or of a Function's record give (worked out already).
+  If (Unit.Nodes(Node).Extra <> 0) Then
+    Base = State.Values(Unit.Nodes(Node).Extra)
+  ElseIf (Unit.Nodes(Node).Member <> 0) Then
+    Base = NameAddress(Unit, State, Node)
+  Else
+    Base = VariableName(Unit, DimNode)
+  End If
+  AddLine State, "  " & Name & ".p = getelementptr " & ElementIRType(Unit, DimNode) & ", ptr " & Base & ", i64 " & Name & ".at"
   'A record's value is its address, as for a variable.
   If ((Unit.Nodes(Node).Flags = CALL_TARGET) Or (TypeCode = TYPE_RECORD) Or IsPassedByReference(Unit, Node, Top)) Then
     State.Values(Node) = Name & ".p"
@@ -1714,8 +1726,10 @@ Private Sub EmitCallMember(Unit As SourceUnit, State As EmitState, ByVal Node As
   Name = NewTemp(State)
   AddLine State, "  " & Name & ".p = getelementptr i8, ptr " & State.Values(Unit.Nodes(Node).FirstChild) & ", i64 " & CStr(Unit.Nodes(Node).Offset)
   TypeCode = Unit.Nodes(Unit.Nodes(Node).Member).Flags
-  'A record, a target of an assignment and a member passed itself (ByRef, VarPtr) give the address.
-  If ((TypeCode = TYPE_RECORD) Or (Unit.Nodes(Node).Flags = CALL_TARGET) Or IsPassedByReference(Unit, Node, Top)) Then
+  'A record, an array (whose element follows), a target of an assignment and a member passed itself (ByRef,
+  'VarPtr) give the address.
+  If ((TypeCode = TYPE_RECORD) Or (Unit.Nodes(Unit.Nodes(Node).Member).Bounds <> 0) Or (Unit.Nodes(Node).Flags = CALL_TARGET) Or _
+      IsPassedByReference(Unit, Node, Top)) Then
     State.Values(Node) = Name & ".p"
     Exit Sub
   End If
@@ -1880,11 +1894,8 @@ Private Function RecordIRType(Unit As SourceUnit, ByVal TypeNode As Long) As Str
 End Function
 
 'Returns the address of what a checked name or assignment target refers to: its variable's, moved to its
-'member when it has one; an array's element's, worked out already (EmitIndex).
+'member when it has one (NameAddress); an array's element's, worked out already (EmitIndex).
 Private Function ReferenceAddress(Unit As SourceUnit, State As EmitState, ByVal Node As Long) As String
-  Dim Name As String
-  Dim Base As String
-
   If ((Unit.Nodes(Node).Kind = NODE_INDEX) Or (Unit.Nodes(Node).Kind = NODE_MEMBER)) Then
     ReferenceAddress = State.Values(Node)
     Exit Function
@@ -1894,6 +1905,15 @@ Private Function ReferenceAddress(Unit As SourceUnit, State As EmitState, ByVal 
       Exit Function
     End If
   End If
+  ReferenceAddress = NameAddress(Unit, State, Node)
+End Function
+
+'Returns the address of a node's variable (Link), moved by Offset to its member: of a name, an assignment's
+'target, or an element of an array in a record (where the array starts).
+Private Function NameAddress(Unit As SourceUnit, State As EmitState, ByVal Node As Long) As String
+  Dim Name As String
+  Dim Base As String
+
   Base = VariableName(Unit, Unit.Nodes(Node).Link)
   If (Unit.Nodes(Unit.Nodes(Node).Link).Link = PLACE_ADDRESS) Then
     'The place of a With on an array's element holds the element's address.
@@ -1902,12 +1922,12 @@ Private Function ReferenceAddress(Unit As SourceUnit, State As EmitState, ByVal 
     Base = Name & ".base"
   End If
   If (Unit.Nodes(Node).Offset = 0) Then
-    ReferenceAddress = Base
+    NameAddress = Base
     Exit Function
   End If
   Name = NewTemp(State)
   AddLine State, "  " & Name & " = getelementptr i8, ptr " & Base & ", i64 " & CStr(Unit.Nodes(Node).Offset)
-  ReferenceAddress = Name
+  NameAddress = Name
 End Function
 
 'Returns the IR type of a whole-number type.

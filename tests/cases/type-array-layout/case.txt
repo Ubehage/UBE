@@ -1,0 +1,3 @@
+# VB6 (measured): TV has Len 14, LenB 16, V at 4.
+compiler-exit = 0
+program-exit = 14164

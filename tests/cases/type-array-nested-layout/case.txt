@@ -1,0 +1,3 @@
+# VB6 (measured): TW (Byte, TV) has Len 15, LenB 20, W at 4, W.V(3) at 16.
+compiler-exit = 0
+program-exit = 1520416

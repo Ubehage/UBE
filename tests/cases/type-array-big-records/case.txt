@@ -1,0 +1,4 @@
+# A member array of records over 64 KB.
+compiler-exit = 1
+message = {source}(7,3): error:
+message = larger than 64 KB

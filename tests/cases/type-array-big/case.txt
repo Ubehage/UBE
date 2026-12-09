@@ -1,0 +1,4 @@
+# VB6 (measured): Fixed or static data can't be larger than 64K.
+compiler-exit = 1
+message = {source}(2,3): error:
+message = larger than 64 KB

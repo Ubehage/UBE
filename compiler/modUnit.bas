@@ -56,7 +56,9 @@ Public Const NODE_CASE_HIGH As Long = 33  'the high end of a range
 Public Const NODE_INT_DIVIDE As Long = 34 'a \ b: whole-number division, cut toward 0
 Public Const NODE_MOD As Long = 35        'a Mod b: the remainder, with the sign of a
 Public Const NODE_CALL As Long = 36       'a call in an expression: Token = the name, Link = the procedure; its
-                                          'children are its NODE_ARGUMENTs; Flags = 1 when it is a statement
+                                          'children are its NODE_ARGUMENTs; Flags = 1 when it is a statement;
+                                          'Extra = the NODE_MEMBER whose last member is the array when it is an
+                                          'element of an array in a record (T(1).V(2)), else 0
 Public Const NODE_CALL_STATEMENT As Long = 37 'a call as a statement: Token = the name; its expression (ending in
                                           'its NODE_CALL) has its first node in Flags, its top node in Extra
 Public Const NODE_ARGUMENT As Long = 38   'one argument of a call, right after its expression (its child);
@@ -92,7 +94,8 @@ Public Const NODE_MEMBER As Long = 53     'members after a call of a Function th
                                           'after an array's element (T(1).A.L): its child is the call (NODE_INDEX);
                                           'Token = the first member's name, Extra = the last's (the names are every
                                           'second token); Member and Offset as for a name; Flags = CALL_TARGET when a
-                                          'value is stored into it
+                                          'value is stored into it; Index = the NODE_CALL of the element when its last
+                                          'member is an array (T(1).V(2))
 Public Const NODE_LEN As Long = 54        'Len(X) or LenB(X) (Flags = 1): its child is X, Extra = X's first node; Size = the
                                           'size it gives, worked out by the checks (X is never worked out, as in VB6)
 Public Const NODE_UNUSED As Long = 55     'a node of the X of Len(X), after the checks: the emitter skips it
@@ -110,8 +113,11 @@ Public Const NODE_BOUND As Long = 60      'one bound of an array's dimension, in
                                           'follows it (Extra = the top node, 0 for a lower bound left out); Flags = its
                                           'type (LongLong), Value = its value once worked out (modWhole)
 Public Const NODE_INDEX As Long = 61      'an element of an array, made from a NODE_CALL by the checks: Link = the array's
-                                          'Dim; its children are the indexes, each a NODE_ARGUMENT (Link = 0); Flags =
-                                          'CALL_TARGET when a value is stored into it
+                                          'Dim; for an array in a record, Link, Member and Offset as for a name of
+                                          'it (R.V(2): Link = R, Member = V's Dim), or Extra = the NODE_MEMBER that
+                                          'gives it (T(1).V(2); Link = 0, Member = V's Dim); its children are the
+                                          'indexes, each a NODE_ARGUMENT (Link = 0); Flags = CALL_TARGET when a value
+                                          'is stored into it
 Public Const NODE_ARRAY_BOUND As Long = 62 'LBound(A[, n]) or UBound(A[, n]), made from a NODE_CALL by the checks: Extra =
                                           'the array's Dim, Flags = 1 for UBound; the array's name and its argument are
                                           'NODE_UNUSED, the dimension (if given) is the last child
@@ -203,12 +209,13 @@ Public Type NodeInfo
   Member As Long       'a name or assignment target with a member path: the Dim of the member it ends in
   Offset As Long       'a member's Dim: its place in its record, in bytes; a name or assignment target: the place
                        'of its member in the variable; a NODE_TYPE: its alignment
-  Size As Long         'a NODE_TYPE: its size in bytes, as laid out on 64-bit Windows; a NODE_LEN: the size it gives;
+  Size As Long         'a NODE_TYPE: its size in bytes, as laid out on 64-bit Windows (0 until the constant rounds
+                       'lay it out, as its arrays may need constants of other modules); a NODE_LEN: the size it gives;
                        'an array's Dim: its bytes, once its bounds are worked out (0 before)
   Length As Long       'a NODE_TYPE: the sum of its members' sizes (VB6's Len of a record, without padding)
   Bounds As Long       'an array's Dim: its first NODE_BOUND (0 for a variable that is no array)
   Index As Long        'an assignment to an array's element: the NODE_CALL (then NODE_INDEX) of its target, or the
-                       'NODE_MEMBER over it (T(1).L = 5)
+                       'NODE_MEMBER over it (T(1).L = 5), the top node of its target; a NODE_MEMBER: see there
 End Type
 
 'A source file and everything the compiler has found in it.
@@ -338,6 +345,11 @@ Public Function ReferenceType(Unit As SourceUnit, ByVal Node As Long) As Long
   If (Found = 0) Then Exit Function
   If ((Unit.Nodes(Found).Kind = NODE_SUB) Or (Unit.Nodes(Found).Kind = NODE_FUNCTION)) Then Found = Unit.Nodes(Found).Link
   If (Found <> 0) Then ReferenceType = Unit.Nodes(Found).Flags
+End Function
+
+'Returns the Dim of the array of an element (NODE_INDEX): its Member for an array in a record, else its Link.
+Public Function ArrayOf(Unit As SourceUnit, ByVal Node As Long) As Long
+  If (Unit.Nodes(Node).Member <> 0) Then ArrayOf = Unit.Nodes(Node).Member Else ArrayOf = Unit.Nodes(Node).Link
 End Function
 
 'Returns the NODE_TYPE of what a checked name or assignment target refers to, when that is a record; else 0.

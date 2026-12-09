@@ -1,0 +1,4 @@
+# Storing into a member of a Function's record would be lost.
+compiler-exit = 1
+message = {source}(35,3): error:
+message = cannot be given a value

@@ -55,11 +55,12 @@ The road ahead:
   labels and `GoTo`, run-time errors (`Err`, `On Error`, `Resume`, `Err.Raise`, `WasError`), procedures in
   DLLs (`Declare`, `LongPtr`), user-defined types (members `N.A.L`, whole records `Y = X`, Functions
   that return one, `With`, `Len` and `LenB`), reading and writing memory (`VarPtr`, `PeekLong`,
-  `PokeLong` and the other sizes), fixed-size arrays of whole numbers and of records (`Dim A(1 To 10) As Long`,
-  up to 60 dimensions, `LBound`, `UBound`, `T(I).L`), and programs of several modules (also `Module2.S`).
-- **Tested:** over 1300 test cases, and a test that feeds the compiler over four thousand damaged files:
+  `PokeLong` and the other sizes), fixed-size arrays of whole numbers and of records, also in a `Type`
+  (`Dim A(1 To 10) As Long`, up to 60 dimensions, `LBound`, `UBound`, `T(I).L`, `R.V(2)`), and programs
+  of several modules (also `Module2.S`).
+- **Tested:** over 1400 test cases, and a test that feeds the compiler over four thousand damaged files:
   it never crashes.
-- **Next:** arrays in a `Type`; large local arrays that do not need the stack.
+- **Next:** large local arrays that do not need the stack; `Option Base`.
 
 ## Frequently Asked Questions
 
@@ -110,6 +111,18 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.32** (2026-12-09): arrays as members of a `Type`: `V(1 To N) As Long`, of several dimensions, and of
+  records (`A(1 To 2) As TA`). Their bounds are constant expressions, also with `Public` constants of other
+  modules. The layout is VB6's (`Len` counts each element). Elements are used like variables everywhere a
+  record can be reached: `R.V(2) = 5`, `.V(I)` inside `With`, `T(1).V(3)`, `W.W.V(1)`, `R.A(2).L`,
+  `MakeV(1).V(2)`, passed `ByRef`, `VarPtr(R.V(1))`, `Len(R.V(1))`; `LBound(R.V)` and `UBound(M.M, 2)`
+  give the bounds, and a whole record copies its arrays. Refused when compiling: a whole array where a
+  value is needed (`R.V = X.V`, `L = R.V`), a member that is no array used with an index, and bounds that
+  are no constants. Not yet: dynamic arrays in a `Type` (`V() As Long`), and `LBound`/`UBound` of an array
+  in an element's record (`LBound(T(1).A)`). Fixed: 0.0.31 took a whole array of records where a record
+  was needed (`X = T`, `With T`) and members after an array's name (`T.L`), and silently used its first
+  element; these are now refused. Messages about an index after a member that is no array now end in
+  "(VB6: Expected array)".
 - **0.0.31** (2026-12-09): arrays of records: `Dim T(10) As TA`, in procedures and modules (also `Public`,
   and of another module's `Public Type`). An element is a record: its members are used like variables
   (`T(I).L = 5`, `X = O(1).A.L`, passed `ByRef`, `VarPtr(T(1).L)`), a whole record can be stored into an

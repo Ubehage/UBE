@@ -201,7 +201,8 @@ Private Function DeclarationName(Unit As SourceUnit, ByVal Node As Long) As Long
 End Function
 
 'Copies the values of the constants of the module Source, once worked out, to their copies in Target
-'(CopyDeclarations), and the bounds of its arrays. Returns how many it copied.
+'(CopyDeclarations), the bounds of its arrays and the layout of its Types (CopyTypes). Returns how many it
+'copied.
 Private Function CopyConstantValues(Target As SourceUnit, Source As SourceUnit) As Long
   Dim Group As Long
   Dim Copy As Long
@@ -232,6 +233,12 @@ Private Function CopyConstantValues(Target As SourceUnit, Source As SourceUnit) 
                 CopyConstantValues = (CopyConstantValues + 1)
               End If
             End If
+          ElseIf (Target.Nodes(Copy).Kind = NODE_TYPE) Then
+            'A Type: its layout, once its module has worked it out.
+            If ((Target.Nodes(Copy).Size = 0) And (Source.Nodes(Target.Nodes(Copy).Origin).Size > 0)) Then
+              CopyLayout Target, Source, Copy
+              CopyConstantValues = (CopyConstantValues + 1)
+            End If
           End If
           Copy = Target.Nodes(Copy).NextSibling
         Loop
@@ -240,6 +247,30 @@ Private Function CopyConstantValues(Target As SourceUnit, Source As SourceUnit) 
     Group = Target.Nodes(Group).NextSibling
   Loop
 End Function
+
+'Copies the layout of a Type of Source, worked out (LayoutType), to its copy in Target (CopyTypes): its size,
+'Len and alignment, and each member's offset, with an array's size and bounds.
+Private Sub CopyLayout(Target As SourceUnit, Source As SourceUnit, ByVal Copy As Long)
+  Dim Node As Long
+  Dim Member As Long
+  Dim Bound As Long
+
+  Node = Target.Nodes(Copy).Origin
+  Target.Nodes(Copy).Size = Source.Nodes(Node).Size
+  Target.Nodes(Copy).Length = Source.Nodes(Node).Length
+  Target.Nodes(Copy).Offset = Source.Nodes(Node).Offset
+  Member = Target.Nodes(Copy).FirstChild
+  Do While (Member <> 0)
+    Target.Nodes(Member).Offset = Source.Nodes(Target.Nodes(Member).Origin).Offset
+    Target.Nodes(Member).Size = Source.Nodes(Target.Nodes(Member).Origin).Size
+    Bound = Target.Nodes(Member).Bounds
+    Do While (Bound <> 0)
+      Target.Nodes(Bound).Value = Source.Nodes(Target.Nodes(Bound).Origin).Value
+      Bound = Target.Nodes(Bound).NextSibling
+    Loop
+    Member = Target.Nodes(Member).NextSibling
+  Loop
+End Sub
 
 'Returns a new name token in Target with the text and place of a token of Source.
 Private Function CopyToken(Target As SourceUnit, Source As SourceUnit, ByVal Token As Long) As Long
@@ -267,14 +298,16 @@ End Function
 'Works out the values of the module constants of all units (Units(1 To Count)), after CopyDeclarations. A
 'constant may use other modules' constants, so this goes in rounds: each unit works out what it can, in the
 'order of its source (a constant that uses one without a value yet waits), then the values go to the other
-'units' copies; again until all are known. When a round copies nothing new, the rest depend on themselves.
-'Each step of a round writes only its own unit. Returns 0, or the unit where an error was recorded.
+'units' copies; again until all are known. The layout of Types and the sizes of arrays are worked out the
+'same way. When a round works out and copies nothing new, the rest depend on themselves. Each step of a
+'round writes only its own unit. Returns 0, or the unit where an error was recorded.
 Public Function EvaluateAllConstants(Units() As SourceUnit, ByVal Count As Long) As Long
   Dim Scopes() As NameScope
   Dim Index As Long
   Dim Other As Long
   Dim Waiting As Long
   Dim Copied As Long
+  Dim Done As Long
 
   ReDim Scopes(1 To Count) As NameScope
   For Index = 1 To Count
@@ -282,8 +315,9 @@ Public Function EvaluateAllConstants(Units() As SourceUnit, ByVal Count As Long)
   Next Index
   Do
     Waiting = 0
+    Done = 0
     For Index = 1 To Count
-      If Not EvaluateConstants(Units(Index), Scopes(Index), Waiting) Then
+      If Not EvaluateConstants(Units(Index), Scopes(Index), Waiting, Done) Then
         EvaluateAllConstants = Index
         Exit Function
       End If
@@ -295,7 +329,7 @@ Public Function EvaluateAllConstants(Units() As SourceUnit, ByVal Count As Long)
       Next Other
     Next Index
     If (Waiting = 0) Then Exit Function
-    If (Copied = 0) Then
+    If ((Copied = 0) And (Done = 0)) Then
       For Index = 1 To Count
         ReportCircularConstant Units(Index)
         If HasError(Units(Index)) Then
@@ -308,9 +342,10 @@ Public Function EvaluateAllConstants(Units() As SourceUnit, ByVal Count As Long)
 End Function
 
 'Works out the values of a unit's module constants as far as it can, in the order of the source. A constant
-'that waited before is tried again only once what it waited for has a value. Adds to Waiting how many still
-'wait. Returns False after recording an error.
-Private Function EvaluateConstants(Unit As SourceUnit, Scope As NameScope, ByRef Waiting As Long) As Boolean
+'that waited before is tried again only once what it waited for has a value. Arrays get their sizes and
+'Types their layout (LayoutType) the same way. Adds to Waiting how many still wait, and to Done how many got
+'their value, size or layout now. Returns False after recording an error.
+Private Function EvaluateConstants(Unit As SourceUnit, Scope As NameScope, ByRef Waiting As Long, ByRef Done As Long) As Boolean
   Dim Node As Long
   Dim Awaited As Long
 
@@ -325,13 +360,18 @@ Private Function EvaluateConstants(Unit As SourceUnit, Scope As NameScope, ByRef
         If (Awaited = 0) Then
           If Not EvaluateConstant(Unit, Scope, Node) Then Exit Function
         End If
-        If (Len(Unit.Nodes(Node).Value) = 0) Then Waiting = (Waiting + 1)
+        If (Len(Unit.Nodes(Node).Value) = 0) Then Waiting = (Waiting + 1) Else Done = (Done + 1)
       End If
     ElseIf (Unit.Nodes(Node).Kind = NODE_DIM) Then
       'An array's bounds are constants too (its Size is set once they are all known).
       If ((Unit.Nodes(Node).Bounds <> 0) And (Unit.Nodes(Node).Size = 0)) Then
         If Not EvaluateBounds(Unit, Scope, Node) Then Exit Function
-        If (Unit.Nodes(Node).Size = 0) Then Waiting = (Waiting + 1)
+        If (Unit.Nodes(Node).Size = 0) Then Waiting = (Waiting + 1) Else Done = (Done + 1)
+      End If
+    ElseIf (Unit.Nodes(Node).Kind = NODE_TYPE) Then
+      If (Unit.Nodes(Node).Size = 0) Then
+        If Not LayoutType(Unit, Scope, Node) Then Exit Function
+        If (Unit.Nodes(Node).Size = 0) Then Waiting = (Waiting + 1) Else Done = (Done + 1)
       End If
     End If
     Node = Unit.Nodes(Node).NextSibling
@@ -356,6 +396,12 @@ Private Sub ReportCircularConstant(Unit As SourceUnit)
       If ((Unit.Nodes(Node).Bounds <> 0) And (Unit.Nodes(Node).Size = 0)) Then
         SetErrorAt Unit, Unit.Nodes(Node).Token, "The bounds of " & TokenText(Unit, Unit.Nodes(Node).Token) & _
           " depend on constants of other modules that depend on themselves (VB6: Constant expression required)."
+        Exit Sub
+      End If
+    ElseIf (Unit.Nodes(Node).Kind = NODE_TYPE) Then
+      If (Unit.Nodes(Node).Size = 0) Then
+        SetErrorAt Unit, Unit.Nodes(Node).Extra, "The size of " & TokenText(Unit, Unit.Nodes(Node).Extra) & _
+          " depends on constants of other modules that depend on themselves (VB6: Constant expression required)."
         Exit Sub
       End If
     End If
@@ -434,10 +480,10 @@ Private Function MemberKey(Unit As SourceUnit, ByVal TypeNode As Long, ByVal Tok
 End Function
 
 'Checks the unit's own user-defined types in the order of the source, before any module's declarations (a
-'variable or parameter may have the Type of another module): names of their own, members with names of their
-'own and known types (whole numbers, or a Type of this module declared above, as in VB6), and their layout
-'as on 64-bit Windows: each member at a multiple of its own alignment, the record's alignment that of its
-'largest member, its size a multiple of that. Returns False after recording an error.
+'variable or parameter may have the Type of another module): names of their own, and members with names of
+'their own and known types (whole numbers, or a Type of this module declared above, as in VB6). Their layout
+'waits for the constant rounds (LayoutType), as the bounds of an array in a Type may use constants of other
+'modules. Returns False after recording an error.
 Public Function CheckTypes(Unit As SourceUnit) As Boolean
   Dim Types As NameTable
   Dim Members As NameTable
@@ -445,8 +491,6 @@ Public Function CheckTypes(Unit As SourceUnit) As Boolean
   Dim Member As Long
   Dim Found As Long
   Dim Folded As String
-  Dim Size As Long
-  Dim Alignment As Long
 
   NewNameTable Types
   Node = Unit.Nodes(Unit.Root).FirstChild
@@ -460,7 +504,6 @@ Public Function CheckTypes(Unit As SourceUnit) As Boolean
         Exit Function
       End If
       NewNameTable Members
-      Unit.Nodes(Node).Offset = 1
       Member = Unit.Nodes(Node).FirstChild
       Do While (Member <> 0)
         Found = LookUp(Members, TokenFolded(Unit, Unit.Nodes(Member).Token))
@@ -471,29 +514,8 @@ Public Function CheckTypes(Unit As SourceUnit) As Boolean
         End If
         AddName Members, TokenFolded(Unit, Unit.Nodes(Member).Token), Member
         If Not ResolveMemberType(Unit, Types, Node, Member) Then Exit Function
-        If (Unit.Nodes(Member).Flags = TYPE_RECORD) Then
-          Size = Unit.Nodes(Unit.Nodes(Member).Record).Size
-          Alignment = Unit.Nodes(Unit.Nodes(Member).Record).Offset
-          Unit.Nodes(Node).Length = (Unit.Nodes(Node).Length + Unit.Nodes(Unit.Nodes(Member).Record).Length)
-        Else
-          Size = (TypeBits(Unit.Nodes(Member).Flags) \ 8)
-          Alignment = Size
-          Unit.Nodes(Node).Length = (Unit.Nodes(Node).Length + Size)
-        End If
-        Unit.Nodes(Member).Offset = RoundUp(Unit.Nodes(Node).Size, Alignment)
-        Unit.Nodes(Node).Size = (Unit.Nodes(Member).Offset + Size)
-        If (Unit.Nodes(Node).Size > MAX_RECORD_SIZE) Then
-          'Not a rule of the language but a gap (LANGUAGE.md): a record on the stack must never be able to
-          'crash a program. VB6 stops a little below 64 KB (measured), so every record it accepts fits; sizes
-          'never overflow.
-          SetErrorAt Unit, Unit.Nodes(Member).Token, "With " & TokenText(Unit, Unit.Nodes(Member).Token) & ", " & TokenText(Unit, Unit.Nodes(Node).Extra) & _
-            " is larger than 64 KB (65536 bytes); larger records are not supported yet (VB6: Fixed or static data can't be larger than 64K)."
-          Exit Function
-        End If
-        If (Alignment > Unit.Nodes(Node).Offset) Then Unit.Nodes(Node).Offset = Alignment
         Member = Unit.Nodes(Member).NextSibling
       Loop
-      Unit.Nodes(Node).Size = RoundUp(Unit.Nodes(Node).Size, Unit.Nodes(Node).Offset)
       AddName Types, Folded, Node
     End If
     Node = Unit.Nodes(Node).NextSibling
@@ -504,6 +526,75 @@ End Function
 'Returns Value rounded up to a multiple of Alignment (1, 2, 4 or 8).
 Private Function RoundUp(ByVal Value As Long, ByVal Alignment As Long) As Long
   RoundUp = (((Value + Alignment) - 1) \ Alignment) * Alignment
+End Function
+
+'Lays out one of the unit's own Types (checked by CheckTypes) once the bounds of its arrays are known and the
+'Types of its record members are laid out; until then its Size stays 0 (the constant rounds try again). The
+'layout is as on 64-bit Windows: each member at a multiple of its own alignment (an array's is its
+'element's), the record's alignment that of its largest member, its size a multiple of that. Length adds the
+'members' Len, an array's for each element (VB6, measured). Returns False after recording an error.
+Private Function LayoutType(Unit As SourceUnit, Scope As NameScope, ByVal TypeNode As Long) As Boolean
+  Dim Member As Long
+  Dim Size As Long
+  Dim Alignment As Long
+  Dim Length As Long
+  Dim Total As Long
+  Dim Largest As Long
+  Dim Lengths As Long
+
+  Member = Unit.Nodes(TypeNode).FirstChild
+  Do While (Member <> 0)
+    If ((Unit.Nodes(Member).Bounds <> 0) And (Unit.Nodes(Member).Size = 0)) Then
+      If Not EvaluateBounds(Unit, Scope, Member) Then Exit Function
+      If (Unit.Nodes(Member).Size = 0) Then
+        LayoutType = True
+        Exit Function
+      End If
+    ElseIf (Unit.Nodes(Member).Flags = TYPE_RECORD) Then
+      If (Unit.Nodes(Unit.Nodes(Member).Record).Size = 0) Then
+        LayoutType = True
+        Exit Function
+      End If
+    End If
+    Member = Unit.Nodes(Member).NextSibling
+  Loop
+  Largest = 1
+  Member = Unit.Nodes(TypeNode).FirstChild
+  Do While (Member <> 0)
+    If (Unit.Nodes(Member).Flags = TYPE_RECORD) Then
+      Size = Unit.Nodes(Unit.Nodes(Member).Record).Size
+      Alignment = Unit.Nodes(Unit.Nodes(Member).Record).Offset
+      Length = Unit.Nodes(Unit.Nodes(Member).Record).Length
+    Else
+      Size = (TypeBits(Unit.Nodes(Member).Flags) \ 8)
+      Alignment = Size
+      Length = Size
+    End If
+    If (Unit.Nodes(Member).Bounds <> 0) Then
+      'An array: its elements side by side (at most 2 GB, EvaluateBounds).
+      Length = ((Unit.Nodes(Member).Size \ Size) * Length)
+      Size = Unit.Nodes(Member).Size
+    End If
+    If (Size <= MAX_RECORD_SIZE) Then
+      Unit.Nodes(Member).Offset = RoundUp(Total, Alignment)
+      Total = (Unit.Nodes(Member).Offset + Size)
+    End If
+    If ((Size > MAX_RECORD_SIZE) Or (Total > MAX_RECORD_SIZE)) Then
+      'Not a rule of the language but a gap (LANGUAGE.md): a record on the stack must never be able to
+      'crash a program. VB6 stops a little below 64 KB (measured), so every record it accepts fits; sizes
+      'never overflow.
+      SetErrorAt Unit, Unit.Nodes(Member).Token, "With " & TokenText(Unit, Unit.Nodes(Member).Token) & ", " & TokenText(Unit, Unit.Nodes(TypeNode).Extra) & _
+        " is larger than 64 KB (65536 bytes); larger records are not supported yet (VB6: Fixed or static data can't be larger than 64K)."
+      Exit Function
+    End If
+    Lengths = (Lengths + Length)
+    If (Alignment > Largest) Then Largest = Alignment
+    Member = Unit.Nodes(Member).NextSibling
+  Loop
+  Unit.Nodes(TypeNode).Offset = Largest
+  Unit.Nodes(TypeNode).Length = Lengths
+  Unit.Nodes(TypeNode).Size = RoundUp(Total, Largest)
+  LayoutType = True
 End Function
 
 'Finds the type of a member of the Type TypeNode: a whole-number type, or a Type of this module declared
@@ -636,8 +727,8 @@ End Function
 
 'Copies the Types of the module Source into Target, after CheckTypes(Source): the Public ones under Target's
 'NODE_FOREIGN for Source's Public declarations, the Private ones under the other (only to tell why Target
-'cannot use them). Each copy keeps its layout and its members (their offsets too); a member's record is the
-'copy of its Type, copied before it.
+'cannot use them). Each copy keeps its members (with an array's bounds); a member's record is the copy of its
+'Type, copied before it. The layout follows once worked out (CopyConstantValues).
 Public Sub CopyTypes(Target As SourceUnit, Source As SourceUnit)
   Dim Node As Long
   Dim Group As Long
@@ -652,20 +743,17 @@ Public Sub CopyTypes(Target As SourceUnit, Source As SourceUnit)
       Copy = AddNode(Target, NODE_TYPE, CopyToken(Target, Source, Source.Nodes(Node).Extra), Group)
       Target.Nodes(Copy).Extra = Target.Nodes(Copy).Token
       Target.Nodes(Copy).Link = Source.Nodes(Node).Link
-      Target.Nodes(Copy).Size = Source.Nodes(Node).Size
-      Target.Nodes(Copy).Length = Source.Nodes(Node).Length
-      Target.Nodes(Copy).Offset = Source.Nodes(Node).Offset
       Target.Nodes(Copy).Origin = Node
       Member = Source.Nodes(Node).FirstChild
       Do While (Member <> 0)
         MemberCopy = AddNode(Target, NODE_DIM, CopyToken(Target, Source, Source.Nodes(Member).Token), Copy)
         Target.Nodes(MemberCopy).Extra = CopyToken(Target, Source, Source.Nodes(Member).Extra)
         Target.Nodes(MemberCopy).Flags = Source.Nodes(Member).Flags
-        Target.Nodes(MemberCopy).Offset = Source.Nodes(Member).Offset
         Target.Nodes(MemberCopy).Origin = Member
         If (Source.Nodes(Member).Flags = TYPE_RECORD) Then
           Target.Nodes(MemberCopy).Record = RecordInTarget(Target, Source, Source.Nodes(Member).Record)
         End If
+        If (Source.Nodes(Member).Bounds <> 0) Then CopyBounds Target, Source, Member, MemberCopy
         Member = Source.Nodes(Member).NextSibling
       Loop
     End If
@@ -783,9 +871,22 @@ Private Function FindPath(Unit As SourceUnit, Scope As NameScope, ByVal First As
     End If
     Part = (Part + 2)
   End If
+  If (Unit.Nodes(Base).Kind = NODE_DIM) Then
+    If (Unit.Nodes(Base).Bounds <> 0) Then
+      ReportArrayMembers Unit, (Part - 2), Base, Part
+      Exit Function
+    End If
+  End If
   If Not WalkMembers(Unit, Scope, Base, Part, Last, Member, Offset) Then Exit Function
   FindPath = Base
 End Function
+
+'Records that members follow the name of an array (Token; Part: the member) instead of one of its elements
+'(VB6: Invalid qualifier).
+Private Sub ReportArrayMembers(Unit As SourceUnit, ByVal Token As Long, ByVal DimNode As Long, ByVal Part As Long)
+  SetErrorAt Unit, Token, TokenText(Unit, Token) & " is an array; only its elements have members, as in " & _
+    FirstElement(Unit, DimNode, Token) & "." & TokenText(Unit, Part) & " (VB6: Invalid qualifier)."
+End Sub
 
 'Follows the members Part to Last (every second token) from the declaration Base. Sets Member to the last
 'one's Dim and Offset to its place in Base. Returns False after recording an error.
@@ -812,6 +913,10 @@ Private Function WalkMembers(Unit As SourceUnit, Scope As NameScope, ByVal Base 
     Offset = (Offset + Unit.Nodes(Found).Offset)
     Current = Found
     If (Part >= Last) Then Exit Do
+    If (Unit.Nodes(Current).Bounds <> 0) Then
+      ReportArrayMembers Unit, Part, Current, (Part + 2)
+      Exit Function
+    End If
     Part = (Part + 2)
   Loop
   Member = Current
@@ -865,9 +970,10 @@ Private Function CheckRecordUse(Unit As SourceUnit, Scope As NameScope, ByVal No
   CheckRecordUse = True
   If (ReferenceType(Unit, Node) <> TYPE_RECORD) Then Exit Function
   If ((Node = Scope.RecordValue) Or IsWholeArgument(Unit, Node, Top)) Then Exit Function
-  'The target of an assignment (T(1).A = X), checked by CheckElementAssignment.
+  'The target of an assignment (T(1).A = X), checked by CheckElementAssignment; an array of records whose
+  'element follows (T(1).A(2)).
   If (Unit.Nodes(Node).Kind = NODE_MEMBER) Then
-    If (Unit.Nodes(Node).Flags = CALL_TARGET) Then Exit Function
+    If ((Unit.Nodes(Node).Flags = CALL_TARGET) Or (Unit.Nodes(Node).Index <> 0)) Then Exit Function
   End If
   If (Node < Top) Then
     If ((Unit.Nodes(Node + 1).Kind = NODE_MEMBER) Or (Unit.Nodes(Node + 1).Kind = NODE_LEN)) Then
@@ -893,7 +999,7 @@ Private Function CheckCallMembers(Unit As SourceUnit, Scope As NameScope, ByVal 
   CallNode = Unit.Nodes(Node).FirstChild
   If (Unit.Nodes(CallNode).Kind = NODE_INDEX) Then
     'An array's element: the array's Dim has the type.
-    Value = Unit.Nodes(CallNode).Link
+    Value = ArrayOf(Unit, CallNode)
     If (Unit.Nodes(Value).Flags <> TYPE_RECORD) Then
       SetErrorAt Unit, Unit.Nodes(Node).Token, TokenText(Unit, Unit.Nodes(CallNode).Token) & " is an array of " & TypeTitle(Unit.Nodes(Value).Flags, False) & _
         ", not of records; its elements have no members (VB6: Invalid qualifier)."
@@ -925,8 +1031,18 @@ Private Function IsWholeArgument(Unit As SourceUnit, ByVal Node As Long, ByVal T
   End If
 End Function
 
-'Returns the first token of a name, also of one written with dots.
+'Returns the first token of a name, also of one written with dots, and of members or an element after a call
+'or an element (Make(7).L, T(1).V(2): the first token of Make or T).
 Private Function FirstToken(Unit As SourceUnit, ByVal Node As Long) As Long
+  Do
+    If (Unit.Nodes(Node).Kind = NODE_MEMBER) Then
+      Node = Unit.Nodes(Node).FirstChild
+    ElseIf (((Unit.Nodes(Node).Kind = NODE_CALL) Or (Unit.Nodes(Node).Kind = NODE_INDEX)) And (Unit.Nodes(Node).Extra <> 0)) Then
+      Node = Unit.Nodes(Node).Extra
+    Else
+      Exit Do
+    End If
+  Loop
   If (Unit.Nodes(Node).Qualifier <> 0) Then FirstToken = Unit.Nodes(Node).Qualifier Else FirstToken = Unit.Nodes(Node).Token
 End Function
 
@@ -1382,9 +1498,11 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
   If (Target = 0) Then
     TargetType = TYPE_LONG
   Else
-    If ((Unit.Nodes(Target).Bounds <> 0) And (Unit.Nodes(Statement).Member = 0)) Then
+    'A whole array, also one in a record (R.V = X.V).
+    If (Unit.Nodes(Statement).Member <> 0) Then Member = Unit.Nodes(Statement).Member Else Member = Target
+    If (Unit.Nodes(Member).Bounds <> 0) Then
       SetErrorAt Unit, FirstToken(Unit, Statement), TokenText(Unit, Token) & " is an array; only its elements can be given a value, as in " & _
-        FirstElement(Unit, Target, Token) & " = 1 (VB6: Can't assign to array)."
+        FirstElement(Unit, Member, Token) & " = 1 (VB6: Can't assign to array)."
       Exit Function
     End If
     Unit.Nodes(Statement).Link = Target
@@ -1543,10 +1661,19 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
   Dim Parameter As Long
 
   Token = Unit.Nodes(CallNode).Token
-  If (Unit.Nodes(CallNode).Qualifier <> 0) Then
+  If ((Unit.Nodes(CallNode).Extra <> 0) Or IsDotName(Unit, CallNode)) Then
+    CheckCall = CheckMemberElement(Unit, Scope, CallNode)
+    Exit Function
+  ElseIf (Unit.Nodes(CallNode).Qualifier <> 0) Then
     Found = FindPath(Unit, Scope, Unit.Nodes(CallNode).Qualifier, Token, Member, Offset)
     If (Found = 0) Then Exit Function
     If (Member <> 0) Then
+      If (Unit.Nodes(Member).Bounds <> 0) Then
+        'An element of an array in a record (R.V(2)).
+        If Not CheckNoStatement(Unit, CallNode) Then Exit Function
+        CheckCall = CheckIndex(Unit, CallNode, Found, Member, Offset)
+        Exit Function
+      End If
       SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a member of the record " & TokenText(Unit, Unit.Nodes(CallNode).Qualifier) & "; it cannot be called."
       Exit Function
     End If
@@ -1565,11 +1692,8 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
     ElseIf (Unit.Nodes(Found).Kind = NODE_DIM) Then
       If (Unit.Nodes(Found).Bounds <> 0) Then
         'An array's element.
-        If (Unit.Nodes(CallNode).Flags = 1) Then
-          SetErrorAt Unit, Token, TokenText(Unit, Token) & " is an array; its element is a value, not a statement (VB6: Expected Sub, Function, or Property)."
-          Exit Function
-        End If
-        CheckCall = CheckIndex(Unit, CallNode, Found)
+        If Not CheckNoStatement(Unit, CallNode) Then Exit Function
+        CheckCall = CheckIndex(Unit, CallNode, Found, 0, 0)
         Exit Function
       End If
       If Not IsFunctionValue(Unit, Found) Then
@@ -1609,6 +1733,46 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
   CheckCall = True
 End Function
 
+'Records that an array's element (CallNode) stands as a statement, where only a Sub or Function can. Returns
+'False after recording it.
+Private Function CheckNoStatement(Unit As SourceUnit, ByVal CallNode As Long) As Boolean
+  If (Unit.Nodes(CallNode).Flags = 1) Then
+    SetErrorAt Unit, Unit.Nodes(CallNode).Token, TokenText(Unit, Unit.Nodes(CallNode).Token) & _
+      " is an array; its element is a value, not a statement (VB6: Expected Sub, Function, or Property)."
+    Exit Function
+  End If
+  CheckNoStatement = True
+End Function
+
+'Checks an element of an array in a record that is not reached by a plain name: after members of an element or
+'of a Function's record (T(1).V(2), Make(1).V(2); CallNode's Extra is the NODE_MEMBER, checked), or after a
+'With's dot (.V(2)). The array must be the last member; then the indexes are checked (CheckIndex). Returns
+'False after recording an error.
+Private Function CheckMemberElement(Unit As SourceUnit, Scope As NameScope, ByVal CallNode As Long) As Boolean
+  Dim Found As Long
+  Dim Member As Long
+  Dim Offset As Long
+  Dim Name As String
+
+  Name = TokenText(Unit, Unit.Nodes(CallNode).Token)
+  If (Unit.Nodes(CallNode).Extra <> 0) Then
+    Member = Unit.Nodes(Unit.Nodes(CallNode).Extra).Member
+    If (Unit.Nodes(Member).Bounds = 0) Then
+      SetErrorAt Unit, Unit.Nodes(CallNode).Token, Name & " is a member of a record, not an array, so it has no elements (VB6: Expected array)."
+      Exit Function
+    End If
+  Else
+    Found = FindDotName(Unit, Scope, CallNode, Member, Offset)
+    If (Found = 0) Then Exit Function
+    If (Unit.Nodes(Member).Bounds = 0) Then
+      SetErrorAt Unit, Unit.Nodes(CallNode).Qualifier, "." & Name & " is a member of the With's record, not an array, so it has no elements (VB6: Expected array)."
+      Exit Function
+    End If
+  End If
+  If Not CheckNoStatement(Unit, CallNode) Then Exit Function
+  CheckMemberElement = CheckIndex(Unit, CallNode, Found, Member, Offset)
+End Function
+
 'Returns the first parameter from Node on among a procedure's children, or 0.
 Private Function NextParameter(Unit As SourceUnit, ByVal Node As Long) As Long
   Do While (Node <> 0)
@@ -1643,13 +1807,13 @@ Private Function CheckByReference(Unit As SourceUnit, ByVal Argument As Long, By
   If (Unit.Nodes(Parameter).Link <> PARAMETER_BYREF) Then Exit Function
   If IsElement(Unit, Top) Then
     'An array's element, or a member of one.
-    Start = FirstToken(Unit, ElementOf(Unit, Top))
+    Start = FirstToken(Unit, Top)
     If (Start <> Unit.Nodes(Argument).Token) Then Exit Function
-    Variable = Unit.Nodes(ElementOf(Unit, Top)).Link
-    If (Unit.Nodes(Top).Member <> 0) Then
+    If (Unit.Nodes(Top).Kind = NODE_MEMBER) Then
       Variable = Unit.Nodes(Top).Member
       Described = "the member " & TokenText(Unit, Unit.Nodes(Top).Extra)
     Else
+      Variable = ArrayOf(Unit, Top)
       Described = "an element of " & TokenText(Unit, Unit.Nodes(Top).Token)
     End If
     Copy = "it in parentheses"
@@ -1733,14 +1897,18 @@ Private Function CheckTarget(Unit As SourceUnit, Scope As NameScope, ByVal CallN
 
   Token = Unit.Nodes(CallNode).Token
   Name = TokenText(Unit, Token)
-  If IsDotName(Unit, CallNode) Then
-    SetErrorAt Unit, Unit.Nodes(CallNode).Qualifier, "." & Name & " is a member of the With's record; a member is no array, so it has no elements."
+  If ((Unit.Nodes(CallNode).Extra <> 0) Or IsDotName(Unit, CallNode)) Then
+    CheckTarget = CheckMemberElement(Unit, Scope, CallNode)
     Exit Function
   ElseIf (Unit.Nodes(CallNode).Qualifier <> 0) Then
     Found = FindPath(Unit, Scope, Unit.Nodes(CallNode).Qualifier, Token, Member, Offset)
     If (Found = 0) Then Exit Function
     If (Member <> 0) Then
-      SetErrorAt Unit, Token, Name & " is a member of a record; a member is no array, so it has no elements."
+      If (Unit.Nodes(Member).Bounds <> 0) Then
+        CheckTarget = CheckIndex(Unit, CallNode, Found, Member, Offset)
+        Exit Function
+      End If
+      SetErrorAt Unit, Token, Name & " is a member of a record; a member is no array, so it has no elements (VB6: Expected array)."
       Exit Function
     End If
   Else
@@ -1758,7 +1926,7 @@ Private Function CheckTarget(Unit As SourceUnit, Scope As NameScope, ByVal CallN
   Select Case Unit.Nodes(Found).Kind
     Case NODE_DIM
       If (Unit.Nodes(Found).Bounds <> 0) Then
-        CheckTarget = CheckIndex(Unit, CallNode, Found)
+        CheckTarget = CheckIndex(Unit, CallNode, Found, 0, 0)
         Exit Function
       End If
       SetErrorAt Unit, Token, Name & " is no array: it is a variable, so it has no elements."
@@ -1773,8 +1941,11 @@ End Function
 
 'Checks the indexes of an array's element (the arguments of CallNode, checked): one for each dimension, none
 'a record, and a constant one inside its bounds (VB6 finds that only when it runs: error 9). Makes the call a
-'NODE_INDEX linked to the array's Dim. Returns False after recording an error.
-Private Function CheckIndex(Unit As SourceUnit, ByVal CallNode As Long, ByVal DimNode As Long) As Boolean
+'NODE_INDEX: Link = Variable, the array's Dim or the variable whose record holds the array (0 when the call's
+'Extra gives that record), Member = the array's Dim in the record (else 0), Offset = its place there. Returns
+'False after recording an error.
+Private Function CheckIndex(Unit As SourceUnit, ByVal CallNode As Long, ByVal Variable As Long, ByVal Member As Long, ByVal Offset As Long) As Boolean
+  Dim DimNode As Long
   Dim Token As Long
   Dim Given As Long
   Dim Argument As Long
@@ -1785,6 +1956,7 @@ Private Function CheckIndex(Unit As SourceUnit, ByVal CallNode As Long, ByVal Di
   Dim Value As String
   Dim Place As String
 
+  If (Member <> 0) Then DimNode = Member Else DimNode = Variable
   Token = Unit.Nodes(CallNode).Token
   Given = CountArguments(Unit, CallNode)
   If (Given <> DimensionCount(Unit, DimNode)) Then
@@ -1830,7 +2002,9 @@ Private Function CheckIndex(Unit As SourceUnit, ByVal CallNode As Long, ByVal Di
     Lower = Unit.Nodes(Upper).NextSibling
   Loop
   Unit.Nodes(CallNode).Kind = NODE_INDEX
-  Unit.Nodes(CallNode).Link = DimNode
+  Unit.Nodes(CallNode).Link = Variable
+  Unit.Nodes(CallNode).Member = Member
+  Unit.Nodes(CallNode).Offset = Offset
   CheckIndex = True
 End Function
 
@@ -1891,10 +2065,14 @@ Private Function CheckArrayBound(Unit As SourceUnit, ByVal CallNode As Long) As 
   End If
   Argument = Unit.Nodes(CallNode).FirstChild
   Top = Unit.Nodes(Argument).FirstChild
-  If ((Unit.Nodes(Top).Kind = NODE_NAME) And (Unit.Nodes(Top).Member = 0) And (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token)) Then
+  If ((Unit.Nodes(Top).Kind = NODE_NAME) And (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token)) Then
+    'An array, also one in a record (R.V).
     DimNode = Unit.Nodes(Top).Link
     If (DimNode <> 0) Then
       If (Unit.Nodes(DimNode).Kind <> NODE_DIM) Then DimNode = 0
+    End If
+    If (DimNode <> 0) Then
+      If (Unit.Nodes(Top).Member <> 0) Then DimNode = Unit.Nodes(Top).Member
     End If
     If (DimNode <> 0) Then
       If (Unit.Nodes(DimNode).Bounds = 0) Then DimNode = 0
@@ -2311,22 +2489,20 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
             End If
           End If
         End If
+        If (Unit.Nodes(Node).Member <> 0) Then Member = Unit.Nodes(Node).Member Else Member = Found
         If (Found = 0) Then
           'UBE's Err or WasError: nothing to link.
-        ElseIf (Unit.Nodes(Node).Member <> 0) Then
-          'A member of a record: a variable.
-        ElseIf (Unit.Nodes(Found).Bounds <> 0) Then
-          'A whole array is no value: only the array LBound or UBound is given, or where a record must stand
-          '(which then says what it needs).
-          If (Node <> Scope.RecordValue) Then
+        ElseIf (Unit.Nodes(Member).Bounds <> 0) Then
+          'A whole array (also one in a record) is no value: only the array LBound or UBound is given, or where
+          'a record must stand, unless it is an array of records (that record then says what it needs).
+          If ((Node <> Scope.RecordValue) Or (Unit.Nodes(Member).Flags = TYPE_RECORD)) Then
             If Not IsArrayArgument(Unit, Scope, Node, Top) Then
-              If Not HasError(Unit) Then
-                SetErrorAt Unit, FirstToken(Unit, Node), TokenText(Unit, Token) & " is an array; use one of its elements, as in " & _
-                  FirstElement(Unit, Found, Token) & " (VB6: Type mismatch)."
-              End If
+              If Not HasError(Unit) Then ReportWholeArray Unit, Node, Member
               Exit Function
             End If
           End If
+        ElseIf (Unit.Nodes(Node).Member <> 0) Then
+          'A member of a record: a variable.
         ElseIf IsProcedure(Unit, Found) Then
           If (Unit.Nodes(Found).Kind = NODE_SUB) Then
             SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Sub; it has no value. Only a Function gives a value."
@@ -2343,6 +2519,16 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
         End If
       Case NODE_MEMBER
         If Not CheckCallMembers(Unit, Scope, Node) Then Exit Function
+        If ((Unit.Nodes(Unit.Nodes(Node).Member).Bounds <> 0) And (Unit.Nodes(Node).Index = 0)) Then
+          'A whole array after an element or a Function's record (T(1).V).
+          If IsArrayArgument(Unit, Scope, Node, Top) Then
+            SetErrorAt Unit, FirstToken(Unit, Node), "LBound and UBound of an array in the record of an element or of a Function are not supported yet; " & _
+              "a Type's arrays all have the same bounds, so use a variable of that Type instead."
+          ElseIf Not HasError(Unit) Then
+            ReportWholeArray Unit, Node, Unit.Nodes(Node).Member
+          End If
+          Exit Function
+        End If
         If Not CheckRecordUse(Unit, Scope, Node, Top) Then Exit Function
       Case NODE_NUMBER
         If Not CheckNumber(Unit, Node, Top) Then Exit Function
@@ -2352,6 +2538,16 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
   Next Node
   CheckExpression = True
 End Function
+
+'Records that a whole array (DimNode; Node: its name, or members whose last one it is) stands where a value
+'is needed (VB6: Type mismatch).
+Private Sub ReportWholeArray(Unit As SourceUnit, ByVal Node As Long, ByVal DimNode As Long)
+  Dim Token As Long
+
+  If (Unit.Nodes(Node).Kind = NODE_MEMBER) Then Token = Unit.Nodes(Node).Extra Else Token = Unit.Nodes(Node).Token
+  SetErrorAt Unit, FirstToken(Unit, Node), TokenText(Unit, Token) & " is an array; use one of its elements, as in " & _
+    FirstElement(Unit, DimNode, Token) & " (VB6: Type mismatch)."
+End Sub
 
 'Checks With <record> and finds where its record is, for the names inside that start with a dot: a variable
 '(or members of one, or of an outer With's record) is used itself, so the block sees later changes to it (VB6,
@@ -2612,9 +2808,9 @@ End Function
 
 'Works out the bounds of an array (the NODE_BOUNDs of its Dim) as far as it can: a lower bound left out is 0
 '(VB6 without Option Base); a bound that uses a constant of another module without a value yet stays without
-'one (EvaluateConstants tries again). Once all are known, checks that every dimension has elements and that
-'the array has at most 2 GB, and sets the Dim's Size to its bytes. The Dim's type is known. Returns False
-'after recording an error.
+'one (EvaluateConstants tries again), and so does an array of records whose Type is not laid out yet. Once
+'all are known, checks that every dimension has elements and that the array has at most 2 GB, and sets the
+'Dim's Size to its bytes. The Dim's type is known. Returns False after recording an error.
 Private Function EvaluateBounds(Unit As SourceUnit, Scope As NameScope, ByVal DimNode As Long) As Boolean
   Dim Bound As Long
   Dim Upper As Long
@@ -2648,6 +2844,11 @@ Private Function EvaluateBounds(Unit As SourceUnit, Scope As NameScope, ByVal Di
     Exit Function
   End If
   If (Unit.Nodes(DimNode).Flags = TYPE_RECORD) Then
+    'An array of records waits for its Type's layout too (LayoutType).
+    If (Unit.Nodes(Unit.Nodes(DimNode).Record).Size = 0) Then
+      EvaluateBounds = True
+      Exit Function
+    End If
     Bytes = WholeFromDecimal(CStr(Unit.Nodes(Unit.Nodes(DimNode).Record).Size), Overflow)
   Else
     Bytes = WholeFromDecimal(CStr(TypeBits(Unit.Nodes(DimNode).Flags) \ 8), Overflow)
@@ -2718,11 +2919,12 @@ Private Function FindConstant(Unit As SourceUnit, Scope As NameScope, ByVal Cons
   FindConstant = Found
 End Function
 
-'Returns the procedure or module a constant or an array's bound (NODE_BOUND, whose Parent is its Dim) is
-'declared in.
+'Returns the procedure or module a constant or an array's bound (NODE_BOUND, whose Parent is its Dim; a
+'member's Dim has its Type as Parent) is declared in.
 Private Function HomeOf(Unit As SourceUnit, ByVal Constant As Long) As Long
   If (Unit.Nodes(Constant).Kind = NODE_BOUND) Then
     HomeOf = Unit.Nodes(Unit.Nodes(Constant).Parent).Parent
+    If (Unit.Nodes(HomeOf).Kind = NODE_TYPE) Then HomeOf = Unit.Nodes(HomeOf).Parent
   Else
     HomeOf = Unit.Nodes(Constant).Parent
   End If

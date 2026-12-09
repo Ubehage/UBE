@@ -368,7 +368,7 @@ Private Sub ParseDeclare(Unit As SourceUnit, ByVal StartToken As Long)
 End Sub
 
 'Parses a user-defined type: [Public | Private | Global] Type <name>, then one member a line (<name> As
-'<type>; the name may be a keyword, as in VB6), then End Type. StartToken is its first token; the cursor is
+'<type>, or an array <name>(<bounds>) As <type>; the name may be a keyword, as in VB6), then End Type. StartToken is its first token; the cursor is
 'on Type. Its members become Dims under the NODE_TYPE; the checks find their types.
 Private Sub ParseType(Unit As SourceUnit, ByVal StartToken As Long)
   Dim Node As Long
@@ -399,23 +399,32 @@ Private Sub ParseType(Unit As SourceUnit, ByVal StartToken As Long)
       End If
       Exit Sub
     End If
-    If ((Unit.Tokens(Token).Kind = TOKEN_NAME) And SymbolIs(Unit, (Token + 1), "(")) Then
-      SetErrorAt Unit, (Token + 1), "An array as a member of a Type is not supported yet."
-      Exit Sub
-    End If
-    If ((Unit.Tokens(Token).Kind <> TOKEN_NAME) Or Not TokenIs(Unit, (Token + 1), "as")) Then
+    If (Unit.Tokens(Token).Kind <> TOKEN_NAME) Then
       ReportInsideType Unit, Token
       Exit Sub
     End If
-    If (Unit.Tokens(Token + 2).Kind <> TOKEN_NAME) Then
-      SetErrorAt Unit, (Token + 2), "The name of a type was expected here."
+    If Not (TokenIs(Unit, (Token + 1), "as") Or SymbolIs(Unit, (Token + 1), "(")) Then
+      ReportInsideType Unit, Token
       Exit Sub
     End If
     Member = AddNode(Unit, NODE_DIM, Token, Node)
-    Unit.Nodes(Member).Extra = (Token + 2)
-    Unit.Cursor = (Token + 3)
+    Unit.Cursor = (Token + 1)
+    If SymbolIs(Unit, Unit.Cursor, "(") Then
+      'An array as a member: V(1 To 3) As Long.
+      If Not ParseBounds(Unit, Member) Then Exit Sub
+      If Not TokenIs(Unit, Unit.Cursor, "as") Then
+        ReportInsideType Unit, Unit.Cursor
+        Exit Sub
+      End If
+    End If
+    If (Unit.Tokens(Unit.Cursor + 1).Kind <> TOKEN_NAME) Then
+      SetErrorAt Unit, (Unit.Cursor + 1), "The name of a type was expected here."
+      Exit Sub
+    End If
+    Unit.Nodes(Member).Extra = (Unit.Cursor + 1)
+    Unit.Cursor = (Unit.Cursor + 2)
     If SymbolIs(Unit, Unit.Cursor, ".") Then
-      SetErrorAt Unit, (Token + 2), "A member whose type is a Type of another module is not supported yet."
+      SetErrorAt Unit, Unit.Nodes(Member).Extra, "A member whose type is a Type of another module is not supported yet."
       Exit Sub
     End If
     If ((Unit.Tokens(Unit.Cursor).Kind <> TOKEN_END_OF_LINE) And (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_END_OF_FILE)) Then
@@ -1400,17 +1409,12 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
     Member = QualifiedEnd(Unit, Token)
     If (Member = 0) Then Exit Sub
     If SymbolIs(Unit, (Member + 1), "(") Then
-      Closing = ClosingParenthesis(Unit, (Member + 1))
+      'An element, maybe with members and more elements after it (T(1).L = 5, T(1).V(2) = 5).
+      Closing = ReferenceEnd(Unit, Member)
+      If HasError(Unit) Then Exit Sub
       If (Closing <> 0) Then
-        'Members of an element may follow: T(1).L = 5.
-        If SymbolIs(Unit, (Closing + 1), ".") Then
-          If Not StartsDotName(Unit, (Closing + 1)) Then
-            Closing = QualifiedEnd(Unit, Closing)
-            If (Closing = 0) Then Exit Sub
-          End If
-        End If
         If SymbolIs(Unit, (Closing + 1), "=") Then
-          ParseElementAssignment Unit, Container, Token, Member
+          ParseElementAssignment Unit, Container, Token
           Exit Sub
         End If
       End If
@@ -1438,41 +1442,54 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
   End If
 End Sub
 
-'Parses <name>(<indexes>) = <expression>, the value of an array's element (First: the name's first token,
-'Last: its last). The indexes are parsed as the arguments of a NODE_CALL (Flags = CALL_TARGET; the checks
-'make it a NODE_INDEX), before the value, so they are worked out first (VB6, measured). The assignment's
-'expression starts at the first index; Index = the target.
-Private Sub ParseElementAssignment(Unit As SourceUnit, ByVal Container As Long, ByVal First As Long, ByVal Last As Long)
+'Parses <element> = <expression>, the value of an array's element (A(1, 2) = 5), maybe with members and
+'elements after it (T(1).L = 5, R.V(2) = 5, .V(2) = 5, T(1).A(2).L = 5); First is its first token (a name, or
+'the dot of a name inside a With). The target is parsed as in a value (ParseCall), before the value, so its
+'indexes are worked out first (VB6, measured); each call and member of it gets Flags = CALL_TARGET (the
+'checks make the calls NODE_INDEX). The assignment's expression starts at the target's first node; Index =
+'the target's top node.
+Private Sub ParseElementAssignment(Unit As SourceUnit, ByVal Container As Long, ByVal First As Long)
   Dim Node As Long
-  Dim CallNode As Long
-  Dim Member As Long
-  Dim FirstArgument As Long
-  Dim LastArgument As Long
+  Dim Target As Long
+  Dim Part As Long
 
-  Node = AddNode(Unit, NODE_ASSIGNMENT, Last, Container)
-  If (Last <> First) Then Unit.Nodes(Node).Qualifier = First
+  Node = AddNode(Unit, NODE_ASSIGNMENT, First, Container)
   Unit.Nodes(Node).Flags = (Unit.NodeCount + 1)
-  Unit.Cursor = (Last + 2)
-  If Not ParseArguments(Unit, 1, True, FirstArgument, LastArgument) Then Exit Sub
-  CallNode = AddNode(Unit, NODE_CALL, Last, 0)
-  If (Last <> First) Then Unit.Nodes(CallNode).Qualifier = First
-  Unit.Nodes(CallNode).Flags = CALL_TARGET
-  Unit.Nodes(CallNode).FirstChild = FirstArgument
-  Unit.Nodes(CallNode).LastChild = LastArgument
-  Unit.Nodes(Node).Index = CallNode
-  If SymbolIs(Unit, Unit.Cursor, ".") Then
-    'Members of the element (T(1).L = 5): a NODE_MEMBER over the call is the target (checked by ParseStatement).
-    Member = AddNode(Unit, NODE_MEMBER, (Unit.Cursor + 1), 0)
-    Unit.Nodes(Member).Extra = QualifiedEnd(Unit, (Unit.Cursor - 1))
-    Unit.Nodes(Member).Flags = CALL_TARGET
-    SetChildren Unit, Member, CallNode, 0
-    Unit.Cursor = (Unit.Nodes(Member).Extra + 1)
-    Unit.Nodes(Node).Index = Member
+  Unit.Cursor = First
+  If SymbolIs(Unit, First, ".") Then
+    Target = ParseDotName(Unit, 0)
+  Else
+    Target = ParseCall(Unit, First, QualifiedEnd(Unit, First), 0)
   End If
-  'The = after the ).
+  If HasError(Unit) Then Exit Sub
+  Part = Target
+  Do While (Part <> 0)
+    Unit.Nodes(Part).Flags = CALL_TARGET
+    If (Unit.Nodes(Part).Kind = NODE_MEMBER) Then Part = Unit.Nodes(Part).FirstChild Else Part = Unit.Nodes(Part).Extra
+  Loop
+  Unit.Nodes(Node).Index = Target
+  'The = after the target (ParseStatement found it).
   Call TakeToken(Unit)
   Unit.Nodes(Node).Extra = ParseValue(Unit)
 End Sub
+
+'Returns the last token of a reference whose name ends at Last and is followed by parentheses: the ) of its
+'last element, or the last name of members after it (T(1).A(2).L). Returns 0 when a ( is not closed on the
+'line, or after recording an error.
+Private Function ReferenceEnd(Unit As SourceUnit, ByVal Last As Long) As Long
+  Dim Closing As Long
+
+  Do While SymbolIs(Unit, (Last + 1), "(")
+    Closing = ClosingParenthesis(Unit, (Last + 1))
+    If (Closing = 0) Then Exit Function
+    Last = Closing
+    If Not SymbolIs(Unit, (Last + 1), ".") Then Exit Do
+    If StartsDotName(Unit, (Last + 1)) Then Exit Do
+    Last = QualifiedEnd(Unit, Last)
+    If (Last = 0) Then Exit Function
+  Loop
+  ReferenceEnd = Last
+End Function
 
 'Returns the ) that closes the ( at Token, or 0 when the line ends first.
 Private Function ClosingParenthesis(Unit As SourceUnit, ByVal Token As Long) As Long
@@ -1494,16 +1511,28 @@ Private Function ClosingParenthesis(Unit As SourceUnit, ByVal Token As Long) As 
   Loop
 End Function
 
-'Parses a statement that starts with a dot inside a With block: .<member> = <expression>. A member cannot be
-'called (VB6: Expected Sub, Function, or Property).
+'Parses a statement that starts with a dot inside a With block: .<member> = <expression>, or an element
+'of an array in its record (.V(2) = 5). A member cannot be called (VB6: Expected Sub, Function, or Property).
 Private Sub ParseDotStatement(Unit As SourceUnit, ByVal Container As Long)
   Dim Dot As Long
   Dim Member As Long
   Dim Node As Long
+  Dim Closing As Long
 
   Dot = Unit.Cursor
   Member = DotNameEnd(Unit, Dot)
   If (Member = 0) Then Exit Sub
+  If SymbolIs(Unit, (Member + 1), "(") Then
+    'An element of an array in the With's record (.V(2) = 5).
+    Closing = ReferenceEnd(Unit, Member)
+    If HasError(Unit) Then Exit Sub
+    If (Closing <> 0) Then
+      If SymbolIs(Unit, (Closing + 1), "=") Then
+        ParseElementAssignment Unit, Container, Dot
+        Exit Sub
+      End If
+    End If
+  End If
   If Not SymbolIs(Unit, (Member + 1), "=") Then
     SetErrorAt Unit, Member, "." & TokenText(Unit, (Dot + 1)) & " is a member of the With's record; it cannot be called (VB6: Expected Sub, Function, or Property)."
     Exit Sub
@@ -1517,8 +1546,9 @@ Private Sub ParseDotStatement(Unit As SourceUnit, ByVal Container As Long)
 End Sub
 
 'Parses a name that starts with a dot (.L, .A.L), the cursor on the dot, into a NODE_NAME whose Qualifier is
-'the dot and whose Origin is the innermost With. Returns the node.
-Private Function ParseDotName(Unit As SourceUnit) As Long
+'the dot and whose Origin is the innermost With; followed by ( it is an element of an array in the With's
+'record (.V(2)), a NODE_CALL with that Qualifier and Origin (ParseCall). Returns the top node.
+Private Function ParseDotName(Unit As SourceUnit, ByVal Depth As Long) As Long
   Dim Dot As Long
   Dim Member As Long
   Dim Node As Long
@@ -1526,11 +1556,75 @@ Private Function ParseDotName(Unit As SourceUnit) As Long
   Dot = Unit.Cursor
   Member = DotNameEnd(Unit, Dot)
   If (Member = 0) Then Exit Function
+  If SymbolIs(Unit, (Member + 1), "(") Then
+    ParseDotName = ParseCall(Unit, Dot, Member, Depth)
+    Exit Function
+  End If
   Node = AddNode(Unit, NODE_NAME, Member, 0)
   Unit.Nodes(Node).Qualifier = Dot
   Unit.Nodes(Node).Origin = Unit.InnermostWith
   Unit.Cursor = (Member + 1)
   ParseDotName = Node
+End Function
+
+'Parses a call or an array's element: the name First to Last (written with dots, or after a With's dot
+'when First is a dot), then its arguments in parentheses (the ( follows Last); the arguments come before the
+'NODE_CALL. Members and further elements may follow (ParseMembers). Returns the top node.
+Private Function ParseCall(Unit As SourceUnit, ByVal First As Long, ByVal Last As Long, ByVal Depth As Long) As Long
+  Dim Node As Long
+  Dim FirstArgument As Long
+  Dim LastArgument As Long
+
+  If (Depth >= MAX_PARENTHESES) Then
+    SetErrorAt Unit, (Last + 1), "Calls are nested too deeply (more than " & CStr(MAX_PARENTHESES) & " inside each other)."
+    Exit Function
+  End If
+  Unit.Cursor = (Last + 2)
+  If Not ParseArguments(Unit, (Depth + 1), True, FirstArgument, LastArgument) Then Exit Function
+  Node = AddNode(Unit, NODE_CALL, Last, 0)
+  Unit.Nodes(Node).FirstChild = FirstArgument
+  Unit.Nodes(Node).LastChild = LastArgument
+  If (Last <> First) Then Unit.Nodes(Node).Qualifier = First
+  If SymbolIs(Unit, First, ".") Then Unit.Nodes(Node).Origin = Unit.InnermostWith
+  ParseCall = ParseMembers(Unit, Node, Depth)
+End Function
+
+'Parses what may follow a call (Node): members of the record it gives (Make(7).A.L, T(1).L; the dots touch the
+'names, as in a name), each run of them a NODE_MEMBER over what comes before it; and when an array ends such
+'a run, its element (T(1).V(2)): a NODE_CALL whose Extra is that NODE_MEMBER (and the member's Index the
+'call). Returns the top node.
+Private Function ParseMembers(Unit As SourceUnit, ByVal Node As Long, ByVal Depth As Long) As Long
+  Dim Last As Long
+  Dim Member As Long
+  Dim CallNode As Long
+  Dim FirstArgument As Long
+  Dim LastArgument As Long
+
+  Do While SymbolIs(Unit, Unit.Cursor, ".")
+    If StartsDotName(Unit, Unit.Cursor) Then Exit Do
+    Last = QualifiedEnd(Unit, (Unit.Cursor - 1))
+    If (Last = 0) Then Exit Function
+    Member = AddNode(Unit, NODE_MEMBER, (Unit.Cursor + 1), 0)
+    Unit.Nodes(Member).Extra = Last
+    SetChildren Unit, Member, Node, 0
+    Unit.Cursor = (Last + 1)
+    Node = Member
+    If SymbolIs(Unit, Unit.Cursor, "(") Then
+      If (Depth >= MAX_PARENTHESES) Then
+        SetErrorAt Unit, Unit.Cursor, "Calls are nested too deeply (more than " & CStr(MAX_PARENTHESES) & " inside each other)."
+        Exit Function
+      End If
+      Call TakeToken(Unit)
+      If Not ParseArguments(Unit, (Depth + 1), True, FirstArgument, LastArgument) Then Exit Function
+      CallNode = AddNode(Unit, NODE_CALL, Last, 0)
+      Unit.Nodes(CallNode).FirstChild = FirstArgument
+      Unit.Nodes(CallNode).LastChild = LastArgument
+      Unit.Nodes(CallNode).Extra = Member
+      Unit.Nodes(Member).Index = CallNode
+      Node = CallNode
+    End If
+  Loop
+  ParseMembers = Node
 End Function
 
 'Returns the last name token of a name that starts with the dot Dot, as QualifiedEnd does. Such a name is only
@@ -2096,11 +2190,7 @@ End Function
 Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
   Dim Token As Long
   Dim Node As Long
-  Dim FirstArgument As Long
-  Dim LastArgument As Long
   Dim Member As Long
-  Dim Last As Long
-  Dim Other As Long
 
   Token = Unit.Cursor
   Select Case Unit.Tokens(Token).Kind
@@ -2125,7 +2215,7 @@ Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
         Call TakeToken(Unit)
         ParsePrimary = Node
       ElseIf SymbolIs(Unit, Token, ".") Then
-        ParsePrimary = ParseDotName(Unit)
+        ParsePrimary = ParseDotName(Unit, Depth)
       Else
         SetErrorAt Unit, Token, "A value was expected here."
       End If
@@ -2150,32 +2240,12 @@ Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
         Member = QualifiedEnd(Unit, Token)
         If (Member = 0) Then Exit Function
         If SymbolIs(Unit, (Member + 1), "(") Then
-          'A call of a Function. Its arguments come before it.
-          If (Depth >= MAX_PARENTHESES) Then
-            SetErrorAt Unit, (Member + 1), "Calls are nested too deeply (more than " & CStr(MAX_PARENTHESES) & " inside each other)."
-            Exit Function
-          End If
-          Unit.Cursor = (Member + 2)
-          If Not ParseArguments(Unit, (Depth + 1), True, FirstArgument, LastArgument) Then Exit Function
-          Node = AddNode(Unit, NODE_CALL, Member, 0)
-          Unit.Nodes(Node).FirstChild = FirstArgument
-          Unit.Nodes(Node).LastChild = LastArgument
-          If (Member <> Token) Then Unit.Nodes(Node).Qualifier = Token
-          If (SymbolIs(Unit, Unit.Cursor, ".") And Not StartsDotName(Unit, Unit.Cursor)) Then
-            'Members of the record the Function returns: Make(7).L (the dots touch the names, as above).
-            Last = QualifiedEnd(Unit, (Unit.Cursor - 1))
-            If (Last = 0) Then Exit Function
-            Other = AddNode(Unit, NODE_MEMBER, (Unit.Cursor + 1), 0)
-            Unit.Nodes(Other).Extra = Last
-            SetChildren Unit, Other, Node, 0
-            Unit.Cursor = (Last + 1)
-            ParsePrimary = Other
-            Exit Function
-          End If
-        Else
-          Unit.Cursor = (Member + 1)
-          Node = AddNode(Unit, NODE_NAME, Member, 0)
+          'A call of a Function or an array's element; members may follow (Make(7).L, T(1).V(2)).
+          ParsePrimary = ParseCall(Unit, Token, Member, Depth)
+          Exit Function
         End If
+        Unit.Cursor = (Member + 1)
+        Node = AddNode(Unit, NODE_NAME, Member, 0)
         If (Member <> Token) Then Unit.Nodes(Node).Qualifier = Token
         ParsePrimary = Node
       End If

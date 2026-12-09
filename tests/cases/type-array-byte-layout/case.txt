@@ -1,0 +1,3 @@
+# VB6 (measured): TB (B(2) As Byte, L As Long) has Len 7, LenB 8, L at 4.
+compiler-exit = 0
+program-exit = 784

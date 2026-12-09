@@ -1,0 +1,4 @@
+# VB6 accepts LBound of an array in an element's record; UBE does not yet.
+compiler-exit = 1
+message = {source}(36,17): error:
+message = not supported yet
