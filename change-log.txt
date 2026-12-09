@@ -1,5 +1,9 @@
 UBE: list of changes, newest first.
 
+- **0.0.46** (2026-12-09): Reading from the console. `S = Console.ReadLine()` gives the next line without
+  its line end, `Console.AtEnd()` says when the input is over, and reading past the end is error 62 (as
+  VB6's `Line Input`). A pipe or a file is read as UTF-8 (a byte-order mark at the start is skipped, broken
+  bytes become U+FFFD); on a console, Ctrl+Z at the start of a line ends the input.
 - **0.0.45** (2026-12-09): Writing to the console. The library's new module `Console`:
   `Console.WriteLine "Hello"` writes a line, `Console.WriteText "Hi"` writes without a line end; the prefix
   may be left out (`WriteLine 5`). Numbers are written as their digits, Booleans as True or False. A console

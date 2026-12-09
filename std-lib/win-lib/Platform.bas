@@ -2,7 +2,7 @@ Attribute VB_Name = "Platform"
 'What UBE's library needs from Windows, behind names every system's library has (std-lib\win-lib for
 'Windows; Linux and macOS get their own module of this name): memory from the process heap, and copying and
 'comparing memory through the system, not with Peek and Poke, so a program that uses neither does not get
-'their fault handling; and writing to standard output (the console). Only Windows' library lists this module
+'their fault handling; and standard output and input (the console). Only Windows' library lists this module
 '(UBEWin.vbp).
 Option Explicit
 
@@ -15,6 +15,8 @@ Private Declare Function GetStdHandle Lib "kernel32" (ByVal Which As Long) As Lo
 Private Declare Function GetConsoleMode Lib "kernel32" (ByVal Handle As LongPtr, ByRef Mode As Long) As Long
 Private Declare Function WriteConsoleW Lib "kernel32" (ByVal Handle As LongPtr, ByVal Buffer As LongPtr, ByVal Count As Long, ByRef Written As Long, ByVal Reserved As LongPtr) As Long
 Private Declare Function WriteFile Lib "kernel32" (ByVal Handle As LongPtr, ByVal Buffer As LongPtr, ByVal Count As Long, ByRef Written As Long, ByVal Overlapped As LongPtr) As Long
+Private Declare Function ReadFile Lib "kernel32" (ByVal Handle As LongPtr, ByVal Buffer As LongPtr, ByVal Count As Long, ByRef Done As Long, ByVal Overlapped As LongPtr) As Long
+Private Declare Function ReadConsoleW Lib "kernel32" (ByVal Handle As LongPtr, ByVal Buffer As LongPtr, ByVal Count As Long, ByRef Done As Long, ByVal Control As LongPtr) As Long
 
 'The process heap, found at the first block asked for.
 Private Heap As LongPtr
@@ -23,6 +25,10 @@ Private Heap As LongPtr
 'first write.
 Private OutputHandle As LongPtr
 Private OutputKind As Long
+
+'Standard input and what it is (as for output), found at the first read.
+Private InputHandle As LongPtr
+Private InputKind As Long
 
 'Returns the address of a new block of Bytes bytes, or 0 when there is no memory for it.
 Public Function PlatformAllocate(ByVal Bytes As LongPtr) As LongPtr
@@ -89,4 +95,36 @@ End Sub
 'Returns the system's line end: CR LF.
 Public Function PlatformLineEnd() As String
   PlatformLineEnd = ChrW$(13) & ChrW$(10)
+End Function
+
+'Returns True when standard input is a console, which gives UTF-16 text (PlatformReadConsole); otherwise it is
+'a pipe, a file or nothing, which gives bytes (PlatformReadBytes).
+Public Function PlatformInputIsConsole() As Boolean
+  Dim Mode As Long
+
+  If (InputKind = 0) Then
+    InputHandle = GetStdHandle(-10)
+    If (GetConsoleMode(InputHandle, Mode) <> 0) Then InputKind = 1 Else InputKind = 2
+  End If
+  PlatformInputIsConsole = (InputKind = 1)
+End Function
+
+'Reads at most Count UTF-16 units from the console to Address, waiting for a line; returns how many were read,
+'0 when nothing can be read any more.
+Public Function PlatformReadConsole(ByVal Address As LongPtr, ByVal Count As Long) As Long
+  Dim Done As Long
+
+  If (ReadConsoleW(InputHandle, Address, Count, Done, 0) = 0) Then Done = 0
+  If (Done < 0) Then Done = 0
+  PlatformReadConsole = Done
+End Function
+
+'Reads at most Count bytes from standard input to Address; returns how many were read, 0 at the end of the
+'input (also of a closed pipe, or with no input at all).
+Public Function PlatformReadBytes(ByVal Address As LongPtr, ByVal Count As Long) As Long
+  Dim Done As Long
+
+  If (ReadFile(InputHandle, Address, Count, Done, 0) = 0) Then Done = 0
+  If (Done < 0) Then Done = 0
+  PlatformReadBytes = Done
 End Function

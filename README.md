@@ -58,10 +58,10 @@ The road ahead:
   strings (`Dim S As String`, `S = "text"`, `S = T & "x"`, comparisons, `Len`, `Mid$`, `Left$`, `Right$`,
   `AscW`, `ChrW$`, `String$`, the `Mid$` statement, String parameters and Functions that return a String,
   String constants, `Select Case` on Strings, arrays of Strings, Strings in a `Type`, a String stored in a
-  number and back), and writing to the console (`Console.WriteLine "Hello"`).
+  number and back), and the console (`Console.WriteLine "Hello"`, `S = Console.ReadLine()`).
 - **Tested:** over 1700 test cases, and a test that feeds the compiler over six thousand damaged files:
   it never crashes.
-- **Next:** reading from the console (`Console.ReadLine`), then keystrokes (`Console.InKey`, `Console.ReadKey`)
+- **Next:** keystrokes (`Console.InKey`, `Console.ReadKey`)
   and text colors (`Console.Color 14, 1`).
 
 ## Frequently Asked Questions

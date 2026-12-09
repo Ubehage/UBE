@@ -1,0 +1,7 @@
+# Typed into a real console (no window; console-host.exe): a line with a non-ASCII character, an empty line,
+# then Ctrl+Z and Enter, which ends the input (error 62 after it). The console echoes what is typed.
+compiler-exit = 0
+program-exit = 62
+program-console = yes
+program-input = input.txt
+program-output = expected.txt
