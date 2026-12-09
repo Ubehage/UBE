@@ -1,4 +1,3 @@
-# A string in quotes where a number is needed is not supported yet.
-compiler-exit = 1
-message = {source}(2,10): error:
-message = not supported yet
+# A string in quotes that is no number, stored in a Long, is error 13 and the Long keeps its value (T10.5).
+compiler-exit = 0
+program-exit = 8

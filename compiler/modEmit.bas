@@ -144,6 +144,7 @@ Private Sub EmitStringConstants(Unit As SourceUnit, State As EmitState)
   ReDim Done(0 To Unit.NodeCount) As Boolean
   For Node = 1 To Unit.NodeCount
     If (Unit.Nodes(Node).Kind = NODE_CONCAT) Then HasConcat = True
+    If ((Unit.Nodes(Node).Kind = NODE_ASSIGNMENT) Or (Unit.Nodes(Node).Kind = NODE_ARGUMENT)) And (Unit.Nodes(Node).Size = CONVERT_BOOLEAN_TO_STRING) Then HasConcat = True
     Count = 0
     If (Unit.Nodes(Node).Kind = NODE_STRING) Then
       Count = StringUnits(Unit, Unit.Nodes(Node).Token, Units)
@@ -1075,6 +1076,56 @@ Private Function EmitStringRead(Unit As SourceUnit, State As EmitState, ByVal No
   AddTempSlot State, Slot
   EmitStringRead = EmitStringCall(Unit, State, "stringcopy", "i64 " & Loaded, Prefix)
   AddLine State, "  store i64 " & EmitStringRead & ", ptr " & Slot
+End Function
+
+'Returns a number stored into a whole-number or Boolean variable from a String (Node: the String's expression
+'node, worked out; CONVERT_TO_NUMBER): the library reads it (StringToWhole, or StringToBoolean for a Boolean,
+'which raise error 13 or 6), its temporary String is freed, and the value is widened to 128 bits for the
+'store's own range check.
+Private Function EmitStringAsNumber(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal IsBoolean As Boolean, ByVal Prefix As String) As String
+  Dim Value As String
+
+  If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  If IsBoolean Then
+    Value = EmitStringCall(Unit, State, "stringtoboolean", "i64 " & State.Values(Node), Prefix)
+    AddLine State, "  " & Value & ".wide = sext i32 " & Value & " to i128"
+  Else
+    Value = EmitStringCall(Unit, State, "stringtowhole", "i64 " & State.Values(Node), Prefix)
+    AddLine State, "  " & Value & ".wide = sext i64 " & Value & " to i128"
+  End If
+  ReleaseNodeTemp Unit, State, Node
+  EmitStringAsNumber = Value & ".wide"
+End Function
+
+'Returns a new String made of a number stored into a String (Node: the number's expression node, worked out;
+'CONVERT_TO_STRING): its decimal digits (StringFromWhole; beyond a LongLong error 6), or "True" or "False" for
+'a Boolean (IsBoolean; a copy of the module's constant). It is kept in Slot (a temporary slot) until the store
+'takes it.
+Private Function EmitNumberAsString(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal IsBoolean As Boolean, ByVal Slot As String, ByVal Prefix As String) As String
+  Dim Name As String
+  Dim Value As String
+
+  If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  Name = NewTemp(State)
+  AddTempSlot State, Slot
+  If IsBoolean Then
+    AddLine State, "  " & Name & ".t = getelementptr i8, ptr " & BooleanStringName(Unit, True) & ", i64 8"
+    AddLine State, "  " & Name & ".f = getelementptr i8, ptr " & BooleanStringName(Unit, False) & ", i64 8"
+    AddLine State, "  " & Name & ".true = icmp ne i128 " & State.Values(Node) & ", 0"
+    AddLine State, "  " & Name & ".p = select i1 " & Name & ".true, ptr " & Name & ".t, ptr " & Name & ".f"
+    AddLine State, "  " & Name & " = ptrtoint ptr " & Name & ".p to i64"
+    Value = EmitStringCall(Unit, State, "stringcopy", "i64 " & Name, Prefix)
+  Else
+    AddLine State, "  " & Name & ".low = icmp sge i128 " & State.Values(Node) & ", " & TypeSmallest(TYPE_LONGLONG)
+    AddLine State, "  " & Name & ".high = icmp sle i128 " & State.Values(Node) & ", " & TypeLargest(TYPE_LONGLONG)
+    AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
+    AddLine State, "  br i1 " & Name & ".fits, label %" & Mid$(Name, 2) & ".ok, label %" & Prefix & ".overflow"
+    AddLine State, Mid$(Name, 2) & ".ok:"
+    AddLine State, "  " & Name & ".n = trunc i128 " & State.Values(Node) & " to i64"
+    Value = EmitStringCall(Unit, State, "stringfromwhole", "i64 " & Name & ".n", Prefix)
+  End If
+  AddLine State, "  store i64 " & Value & ", ptr " & Slot
+  EmitNumberAsString = Value
 End Function
 
 'Frees the temporary String of an expression node when it made one (IsNewString), once its value is used.
@@ -2132,7 +2183,12 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
   ElseIf (TargetType = TYPE_STRING) Then
     'A String gets a copy of its own (it may be its own value: S = S); then the one it had is freed. A joined
     'String or a string function's is new already: it is taken out of its slot instead.
-    If IsNewString(Unit, Unit.Nodes(Statement).Extra) Then
+    If ((Unit.Nodes(Statement).Size = CONVERT_TO_STRING) Or (Unit.Nodes(Statement).Size = CONVERT_BOOLEAN_TO_STRING)) Then
+      'A number or a Boolean becomes a new String (any store converts, owner 2026-12-09).
+      Fits = EmitNumberAsString(Unit, State, Unit.Nodes(Statement).Extra, (Unit.Nodes(Statement).Size = CONVERT_BOOLEAN_TO_STRING), _
+        "%c" & CStr(Unit.Nodes(Statement).Extra) & ".s", Prefix)
+      AddLine State, "  store i64 0, ptr %c" & CStr(Unit.Nodes(Statement).Extra) & ".s"
+    ElseIf IsNewString(Unit, Unit.Nodes(Statement).Extra) Then
       Fits = Value
       AddLine State, "  store i64 0, ptr %c" & CStr(Unit.Nodes(Statement).Extra)
     Else
@@ -2147,6 +2203,10 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
     EmitErrorExits State, Prefix, Prefix & ".end"
     AddLine State, Prefix & ".end:"
     Exit Sub
+  End If
+  If (Unit.Nodes(Statement).Size = CONVERT_TO_NUMBER) Then
+    'A String is read as a number (any store converts, owner 2026-12-09).
+    Value = EmitStringAsNumber(Unit, State, Unit.Nodes(Statement).Extra, (TargetType = TYPE_BOOLEAN), Prefix)
   End If
   Fits = NewTemp(State)
   If (TargetType = TYPE_BOOLEAN) Then
@@ -2412,7 +2472,10 @@ Private Sub EmitArgument(Unit As SourceUnit, State As EmitState, ByVal Node As L
     'A String of its own in a temporary slot (ArgumentSlot): a new String as it is, else a copy. A ByVal
     'parameter gets the String, a ByRef one the slot's address (EmitStringArgumentsDone).
     Copy = ArgumentSlot(Unit, Node)
-    If IsNewString(Unit, Unit.Nodes(Node).FirstChild) Then
+    If ((Unit.Nodes(Node).Size = CONVERT_TO_STRING) Or (Unit.Nodes(Node).Size = CONVERT_BOOLEAN_TO_STRING)) Then
+      'A number or a Boolean for a ByVal String becomes a new String (owner 2026-12-09).
+      Value = EmitNumberAsString(Unit, State, Unit.Nodes(Node).FirstChild, (Unit.Nodes(Node).Size = CONVERT_BOOLEAN_TO_STRING), Copy, Prefix)
+    ElseIf IsNewString(Unit, Unit.Nodes(Node).FirstChild) Then
       Value = State.Values(Unit.Nodes(Node).FirstChild)
     Else
       If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
@@ -2427,9 +2490,11 @@ Private Sub EmitArgument(Unit As SourceUnit, State As EmitState, ByVal Node As L
     End If
     Exit Sub
   End If
-  Name = NewTemp(State)
   Value = State.Values(Unit.Nodes(Node).FirstChild)
   TypeCode = Unit.Nodes(Unit.Nodes(Node).Link).Flags
+  'A String for a ByVal number parameter is read as a number (owner 2026-12-09).
+  If (Unit.Nodes(Node).Size = CONVERT_TO_NUMBER) Then Value = EmitStringAsNumber(Unit, State, Unit.Nodes(Node).FirstChild, (TypeCode = TYPE_BOOLEAN), Prefix)
+  Name = NewTemp(State)
   If (TypeCode = TYPE_BOOLEAN) Then
     AddLine State, "  " & Name & ".true = icmp ne i128 " & Value & ", 0"
     AddLine State, "  " & Name & " = select i1 " & Name & ".true, i16 -1, i16 0"

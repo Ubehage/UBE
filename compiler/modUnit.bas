@@ -152,6 +152,12 @@ Public Const VALUE_BOOLEAN As Long = 2      'True or False: & writes "True" or "
 'before its value is used: it is read as a copy of its own, a new String (IsNewString; the checks' MarkCopiedRead).
 Public Const READ_COPIED As Long = 1
 
+'Size of an assignment or an argument whose value is stored into a variable (or parameter) of the other kind
+'(owner, 2026-12-09: any store converts): its String is read as a number, or its number (Boolean) becomes a String.
+Public Const CONVERT_TO_NUMBER As Long = 1
+Public Const CONVERT_TO_STRING As Long = 2
+Public Const CONVERT_BOOLEAN_TO_STRING As Long = 3
+
 'Link of a Dim that is a parameter of its procedure (other Dims have 0). A procedure's parameters are its
 'Dim children with one of these Links, in order; the procedure's Flags is how many there are.
 Public Const PARAMETER_BYVAL As Long = 1   'gets a copy of the value

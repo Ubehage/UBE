@@ -1,7 +1,9 @@
-Sub P(ByVal X As Long)
-End Sub
+Function P(ByVal X As Long) As Long
+  P = X * 2
+End Function
 
-Sub Main()
+Function Main() As Long
   Dim S As String
-  P S
-End Sub
+  S = "21"
+  Main = P(S)
+End Function

@@ -269,3 +269,336 @@ Private Function StringCompare(ByVal First As LongPtr, ByVal Second As LongPtr) 
     StringCompare = 1
   End If
 End Function
+
+'Returns the whole number a String reads as (a String stored in a whole-number variable). The rules are the
+'same on every PC (owner, 2026-12-09; VB6 uses the regional settings): spaces or tabs around, a sign (spaces
+'may follow it), then decimal digits with "." as the decimal point and an exponent (E), rounded to even as
+'VB6 does ("2.5" is 2), or &H and hex digits or &O and octal digits read as in a program (by their size,
+'"&HFFFF" is -1; a type character %, & or && sets the size). Anything else is error 13 (VB6: Type mismatch),
+'a number beyond a LongLong error 6 (Overflow); the compiler checks the variable's own range.
+Private Function StringToWhole(ByVal Text As LongPtr) As LongLong
+  Dim Fault As Long
+
+  StringToWhole = StringReadWhole(Text, Fault)
+  If (Fault <> 0) Then Err.Raise Fault
+End Function
+
+'Returns the Boolean a String reads as, -1 (True) or 0 (False): "True" or "False" in any case, spaces or
+'tabs around, or a number (StringToWhole's rules), True when it is not 0 (VB6). Anything else is error 13.
+Private Function StringToBoolean(ByVal Text As LongPtr) As Long
+  Dim Fault As Long
+  Dim First As LongLong
+  Dim Last As LongLong
+  Dim Word As Long
+
+  First = 0
+  Last = (StringLength(Text) - 1)
+  Call StringTrimRange(Text, First, Last)
+  Word = StringBooleanWord(Text, First, Last)
+  If (Word = 1) Then
+    StringToBoolean = -1
+    Exit Function
+  End If
+  If (Word = 2) Then Exit Function
+  If (StringReadWhole(Text, Fault) <> 0) Then StringToBoolean = -1
+  If (Fault <> 0) Then Err.Raise Fault
+End Function
+
+'Returns 1 when the characters First to Last of Text are "True", 2 when "False", in any case, else 0.
+Private Function StringBooleanWord(ByVal Text As LongPtr, ByVal First As LongLong, ByVal Last As LongLong) As Long
+  Dim Count As LongLong
+
+  Count = ((Last - First) + 1)
+  If (Count = 4) Then
+    If ((StringUnitAt(Text, First) Or 32) <> 116) Then Exit Function
+    If ((StringUnitAt(Text, (First + 1)) Or 32) <> 114) Then Exit Function
+    If ((StringUnitAt(Text, (First + 2)) Or 32) <> 117) Then Exit Function
+    If ((StringUnitAt(Text, (First + 3)) Or 32) <> 101) Then Exit Function
+    StringBooleanWord = 1
+  ElseIf (Count = 5) Then
+    If ((StringUnitAt(Text, First) Or 32) <> 102) Then Exit Function
+    If ((StringUnitAt(Text, (First + 1)) Or 32) <> 97) Then Exit Function
+    If ((StringUnitAt(Text, (First + 2)) Or 32) <> 108) Then Exit Function
+    If ((StringUnitAt(Text, (First + 3)) Or 32) <> 115) Then Exit Function
+    If ((StringUnitAt(Text, (First + 4)) Or 32) <> 101) Then Exit Function
+    StringBooleanWord = 2
+  End If
+End Function
+
+'Returns the UTF-16 unit at Index (0 is the first) of Text, 0 to 65535.
+Private Function StringUnitAt(ByVal Text As LongPtr, ByVal Index As LongLong) As Long
+  Dim Unit As Integer
+
+  Call PlatformCopy(VarPtr(Unit), (Text + (Index * 2)), 2)
+  StringUnitAt = (Unit And 65535)
+End Function
+
+'Moves First and Last (the range of characters to read) past the spaces and tabs at both ends.
+Private Sub StringTrimRange(ByVal Text As LongPtr, ByRef First As LongLong, ByRef Last As LongLong)
+  Do While (First <= Last)
+    If Not StringIsSpace(StringUnitAt(Text, First)) Then Exit Do
+    First = (First + 1)
+  Loop
+  Do While (Last >= First)
+    If Not StringIsSpace(StringUnitAt(Text, Last)) Then Exit Do
+    Last = (Last - 1)
+  Loop
+End Sub
+
+'Tells whether a unit is a space or a tab.
+Private Function StringIsSpace(ByVal Unit As Long) As Boolean
+  StringIsSpace = ((Unit = 32) Or (Unit = 9))
+End Function
+
+'Returns the value of a decimal digit unit (48 to 57), or -1.
+Private Function StringDigit(ByVal Unit As Long) As Long
+  If ((Unit >= 48) And (Unit <= 57)) Then StringDigit = (Unit - 48) Else StringDigit = -1
+End Function
+
+'Reads a String as a whole number (StringToWhole's rules). Returns the value, or sets Fault to 13 or 6.
+Private Function StringReadWhole(ByVal Text As LongPtr, ByRef Fault As Long) As LongLong
+  Dim First As LongLong
+  Dim Last As LongLong
+  Dim Negative As Boolean
+  Dim Unit As Long
+
+  Fault = 13
+  First = 0
+  Last = (StringLength(Text) - 1)
+  Call StringTrimRange(Text, First, Last)
+  If (First > Last) Then Exit Function
+  Unit = StringUnitAt(Text, First)
+  If ((Unit = 43) Or (Unit = 45)) Then
+    Negative = (Unit = 45)
+    First = (First + 1)
+    Do While (First <= Last)
+      If Not StringIsSpace(StringUnitAt(Text, First)) Then Exit Do
+      First = (First + 1)
+    Loop
+    If (First > Last) Then Exit Function
+  End If
+  If (StringUnitAt(Text, First) = 38) Then
+    StringReadWhole = StringReadBased(Text, First, Last, Negative, Fault)
+  Else
+    StringReadWhole = StringReadDecimal(Text, First, Last, Negative, Fault)
+  End If
+End Function
+
+'Reads &H or &O digits with a type character (First at the &) as a program does, by their size, and the sign
+'before them. Returns the value and sets Fault to 0, or leaves it 13 (no such number) or sets 6 (too large).
+'The value is gathered in two halves of 32 bits, so nothing overflows on the way.
+Private Function StringReadBased(ByVal Text As LongPtr, ByVal First As LongLong, ByVal Last As LongLong, ByVal Negative As Boolean, ByRef Fault As Long) As LongLong
+  Dim Base As Long
+  Dim Digit As Long
+  Dim Unit As Long
+  Dim High As LongLong
+  Dim Low As LongLong
+  Dim Count As Long
+  Dim Bits As Long
+  Dim Value As LongLong
+
+  If ((Last - First) < 2) Then Exit Function
+  Unit = (StringUnitAt(Text, (First + 1)) Or 32)
+  If (Unit = 104) Then
+    Base = 16
+  ElseIf (Unit = 111) Then
+    Base = 8
+  Else
+    Exit Function
+  End If
+  'The type character: && (64 bits), & (32), % (16).
+  If (StringUnitAt(Text, Last) = 38) Then
+    If (StringUnitAt(Text, (Last - 1)) = 38) Then
+      Bits = 64
+      Last = (Last - 2)
+    Else
+      Bits = 32
+      Last = (Last - 1)
+    End If
+  ElseIf (StringUnitAt(Text, Last) = 37) Then
+    Bits = 16
+    Last = (Last - 1)
+  End If
+  First = (First + 2)
+  Do While (First <= Last)
+    Unit = StringUnitAt(Text, First)
+    Digit = StringDigit(Unit)
+    If ((Digit < 0) And (Base = 16)) Then
+      If (((Unit Or 32) >= 97) And ((Unit Or 32) <= 102)) Then Digit = ((Unit Or 32) - 87)
+    End If
+    If ((Digit < 0) Or (Digit >= Base)) Then Exit Function
+    Low = ((Low * Base) + Digit)
+    High = ((High * Base) + (Low \ 4294967296))
+    Low = (Low Mod 4294967296)
+    If (High >= 4294967296) Then
+      Fault = 6
+      Exit Function
+    End If
+    Count = (Count + 1)
+    First = (First + 1)
+  Loop
+  If (Count = 0) Then Exit Function
+  'The size: the type character's, else the smallest of 16, 32 and 64 bits that holds it.
+  If (Bits = 0) Then
+    If ((High = 0) And (Low <= 65535)) Then
+      Bits = 16
+    ElseIf (High = 0) Then
+      Bits = 32
+    Else
+      Bits = 64
+    End If
+  ElseIf (Bits = 16) Then
+    If ((High <> 0) Or (Low > 65535)) Then
+      Fault = 6
+      Exit Function
+    End If
+  ElseIf (Bits = 32) Then
+    If (High <> 0) Then
+      Fault = 6
+      Exit Function
+    End If
+  End If
+  If (Bits = 16) Then
+    If (Low > 32767) Then Value = (Low - 65536) Else Value = Low
+  ElseIf (Bits = 32) Then
+    If (Low > 2147483647) Then Value = (Low - 4294967296) Else Value = Low
+  ElseIf (High > 2147483647) Then
+    Value = (((High - 4294967296) * 4294967296) + Low)
+  Else
+    Value = ((High * 4294967296) + Low)
+  End If
+  If Negative Then
+    If (Value = (-9223372036854775807 - 1)) Then
+      Fault = 6
+      Exit Function
+    End If
+    Value = -Value
+  End If
+  Fault = 0
+  StringReadBased = Value
+End Function
+
+'Reads decimal digits with "." and an exponent (First at the first digit or the point), rounded to even, with
+'the sign. Returns the value and sets Fault to 0, or leaves it 13 (no such number) or sets 6 (too large).
+Private Function StringReadDecimal(ByVal Text As LongPtr, ByVal First As LongLong, ByVal Last As LongLong, ByVal Negative As Boolean, ByRef Fault As Long) As LongLong
+  Dim IntStart As LongLong
+  Dim IntCount As LongLong
+  Dim FracStart As LongLong
+  Dim FracCount As LongLong
+  Dim Exponent As LongLong
+  Dim ExponentNegative As Boolean
+  Dim ExponentDigits As Long
+  Dim Unit As Long
+  Dim Digit As Long
+  Dim Place As LongLong
+  Dim Total As LongLong
+  Dim Index As LongLong
+  Dim Value As LongLong
+  Dim RoundDigit As Long
+  Dim RestNonZero As Boolean
+  Dim Up As Boolean
+
+  IntStart = First
+  Do While (First <= Last)
+    If (StringDigit(StringUnitAt(Text, First)) < 0) Then Exit Do
+    First = (First + 1)
+  Loop
+  IntCount = (First - IntStart)
+  FracStart = First
+  If (First <= Last) Then
+    If (StringUnitAt(Text, First) = 46) Then
+      First = (First + 1)
+      FracStart = First
+      Do While (First <= Last)
+        If (StringDigit(StringUnitAt(Text, First)) < 0) Then Exit Do
+        First = (First + 1)
+      Loop
+      FracCount = (First - FracStart)
+    End If
+  End If
+  If ((IntCount + FracCount) = 0) Then Exit Function
+  If (First <= Last) Then
+    'The exponent: E, a sign, digits (beyond 9 digits it only says "very large" or "very small").
+    If ((StringUnitAt(Text, First) Or 32) <> 101) Then Exit Function
+    First = (First + 1)
+    If (First > Last) Then Exit Function
+    Unit = StringUnitAt(Text, First)
+    If ((Unit = 43) Or (Unit = 45)) Then
+      ExponentNegative = (Unit = 45)
+      First = (First + 1)
+    End If
+    If (First > Last) Then Exit Function
+    Do While (First <= Last)
+      Digit = StringDigit(StringUnitAt(Text, First))
+      If (Digit < 0) Then Exit Function
+      If (Exponent < 1000000000) Then Exponent = ((Exponent * 10) + Digit)
+      ExponentDigits = (ExponentDigits + 1)
+      First = (First + 1)
+    Loop
+    If ExponentNegative Then Exponent = -Exponent
+  End If
+  'Place: how many of the digits (those before the point, then those after) come before the point now.
+  Total = (IntCount + FracCount)
+  Place = (IntCount + Exponent)
+  Fault = 0
+  Index = 0
+  Do While (Index < Place)
+    If (Index < Total) Then Digit = StringDigitAt(Text, IntStart, IntCount, FracStart, Index) Else Digit = 0
+    If ((Index >= Total) And (Value = 0)) Then Exit Do
+    If Negative Then
+      If (Value < ((-9223372036854775807 - 1 + Digit) \ 10)) Then
+        Fault = 6
+        Exit Function
+      End If
+      Value = ((Value * 10) - Digit)
+    Else
+      If (Value > ((9223372036854775807 - Digit) \ 10)) Then
+        Fault = 6
+        Exit Function
+      End If
+      Value = ((Value * 10) + Digit)
+    End If
+    Index = (Index + 1)
+  Loop
+  'Rounding: by the first digit after the point, to even when it is a 5 with nothing after it.
+  If ((Place >= 0) And (Place < Total)) Then
+    RoundDigit = StringDigitAt(Text, IntStart, IntCount, FracStart, Place)
+    For Index = (Place + 1) To (Total - 1)
+      If (StringDigitAt(Text, IntStart, IntCount, FracStart, Index) <> 0) Then
+        RestNonZero = True
+        Exit For
+      End If
+    Next Index
+    If (RoundDigit > 5) Then
+      Up = True
+    ElseIf (RoundDigit = 5) Then
+      Up = (RestNonZero Or ((Value Mod 2) <> 0))
+    End If
+    If Up Then
+      If Negative Then
+        If (Value = (-9223372036854775807 - 1)) Then
+          Fault = 6
+          Exit Function
+        End If
+        Value = (Value - 1)
+      Else
+        If (Value = 9223372036854775807) Then
+          Fault = 6
+          Exit Function
+        End If
+        Value = (Value + 1)
+      End If
+    End If
+  End If
+  StringReadDecimal = Value
+End Function
+
+'Returns the digit at Index of a decimal number's digits: those before its point (IntCount from IntStart),
+'then those after it (from FracStart).
+Private Function StringDigitAt(ByVal Text As LongPtr, ByVal IntStart As LongLong, ByVal IntCount As LongLong, ByVal FracStart As LongLong, ByVal Index As LongLong) As Long
+  If (Index < IntCount) Then
+    StringDigitAt = StringDigit(StringUnitAt(Text, (IntStart + Index)))
+  Else
+    StringDigitAt = StringDigit(StringUnitAt(Text, (FracStart + (Index - IntCount))))
+  End If
+End Function

@@ -57,10 +57,11 @@ The road ahead:
   of several modules (also `Module2.S`), a library written in UBE (so far `Abs` and `Sgn`), and the first
   strings (`Dim S As String`, `S = "text"`, `S = T & "x"`, comparisons, `Len`, `Mid$`, `Left$`, `Right$`,
   `AscW`, `ChrW$`, `String$`, the `Mid$` statement, String parameters and Functions that return a String,
-  String constants, `Select Case` on Strings, arrays of Strings, Strings in a `Type`).
-- **Tested:** over 1700 test cases, and a test that feeds the compiler over five thousand damaged files:
+  String constants, `Select Case` on Strings, arrays of Strings, Strings in a `Type`, a String stored in a
+  number and back).
+- **Tested:** over 1700 test cases, and a test that feeds the compiler over six thousand damaged files:
   it never crashes.
-- **Next:** storing a String in a number and back.
+- **Next:** console output and input.
 
 ## Frequently Asked Questions
 

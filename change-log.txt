@@ -1,5 +1,12 @@
 UBE: list of changes, newest first.
 
+- **0.0.44** (2026-12-09): A String stored in a number and a number in a String. Any store converts:
+  `L = S`, `L = "7"`, `S = L + 1`, `S = True`, into elements and members, a Function's value and `ByVal`
+  arguments. The text is read the same on every PC: spaces, a sign, digits with `.` as the decimal point
+  (rounded to even, "2.5" is 2), an exponent ("1e3"), `&H` and `&O` as in a program ("&HFFFF" is -1). A
+  Boolean also takes "True" and "False". Anything else is error 13 ("1,5", "abc", ""), too large error 6,
+  and the variable keeps its value. A number becomes its digits, a Boolean "True" or "False". A `ByRef`
+  parameter of the other kind, operators (`S + 1`) and comparisons (`S = 1`) stay refused.
 - **0.0.43** (2026-12-09): Strings in a `Type`. String members, arrays of Strings in a `Type`, and records
   with Strings inside other records and in arrays: a record starts with empty Strings, and a copy
   (`Y = X`, `T(1) = T(2)`, a Function's record, `With` on one) has Strings of its own, as in VB6. The

@@ -37,6 +37,7 @@ Private Type NameScope
   RecordValue As Long      'the expression node that may be a whole record: the value of a record's assignment
   StringValue As Long      'the expression node that may be a String: the value of a String's assignment
   StringTarget As Long     'the element of a String array an assignment stores into (A(1) = S), 0 for others
+  TopKind As Long          'what the top node of the expression checked last gives (a VALUE_)
   HasStrings As Boolean    'the library's String routines are found (RequireStrings)
   Procedure As Long        'the procedure being checked
 End Type
@@ -1583,6 +1584,7 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
   Dim Member As Long
   Dim Offset As Long
   Dim Value As Long
+  Dim Ok As Boolean
 
   If (Unit.Nodes(Statement).Index <> 0) Then
     CheckAssignment = CheckElementAssignment(Unit, Scope, Statement)
@@ -1642,16 +1644,13 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
     Unit.Nodes(Statement).Link = Target
     TargetType = ReferenceType(Unit, Statement)
     If (TargetType = TYPE_STRING) Then
-      'So far only a string in quotes or another String can be stored in a String.
+      'A String takes a String; a number or a Boolean becomes one (any store converts, owner 2026-12-09).
       Value = Unit.Nodes(Statement).Extra
       Scope.StringValue = Value
       CheckAssignment = CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Value)
       Scope.StringValue = 0
       If Not CheckAssignment Then Exit Function
-      If Not IsStringNode(Unit, Value) Then
-        SetErrorAt Unit, ExpressionStart(Unit, Value), "Storing a number in a String is not supported yet; so far a String takes only a string in quotes or another String."
-        CheckAssignment = False
-      End If
+      If Not IsStringNode(Unit, Value) Then CheckAssignment = MarkToString(Unit, Scope, Statement, Value)
       Exit Function
     ElseIf (TargetType = TYPE_RECORD) Then
       'A whole record: the value must be a record of the same Type (a name, a Function's record, members).
@@ -1673,9 +1672,41 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
       Exit Function
     End If
   End If
-  If Not CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
+  'A number variable takes a String too: it is read as a number (any store converts, owner 2026-12-09).
+  If (Target <> 0) Then Scope.StringValue = Unit.Nodes(Statement).Extra
+  Ok = CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra)
+  Scope.StringValue = 0
+  If Not Ok Then Exit Function
+  If (Target <> 0) Then
+    If (Scope.TopKind = VALUE_STRING) Then
+      Unit.Nodes(Statement).Size = CONVERT_TO_NUMBER
+      CheckAssignment = True
+      Exit Function
+    End If
+  End If
   If Not CheckLoneNumber(Unit, Unit.Nodes(Statement).Extra, TargetType) Then Exit Function
   CheckAssignment = True
+End Function
+
+'Marks a store of a number or Boolean (Value, just checked: Scope.TopKind) into a String (Statement: an
+'assignment or an argument) as converting it, and checks the library has StringFromWhole. Returns False
+'after recording an error.
+Private Function MarkToString(Unit As SourceUnit, Scope As NameScope, ByVal Statement As Long, ByVal Value As Long) As Boolean
+  If (ReferenceType(Unit, Value) = TYPE_RECORD) Then
+    If (Unit.Nodes(Value).Kind = NODE_MEMBER) Then
+      ReportRecordValue Unit, FirstToken(Unit, Unit.Nodes(Value).FirstChild), ReferenceRecord(Unit, Value)
+    Else
+      ReportRecordValue Unit, FirstToken(Unit, Value), ReferenceRecord(Unit, Value)
+    End If
+    Exit Function
+  End If
+  If Not RequireStrings(Unit, Scope, ExpressionStart(Unit, Value)) Then Exit Function
+  If (Scope.TopKind = VALUE_BOOLEAN) Then
+    Unit.Nodes(Statement).Size = CONVERT_BOOLEAN_TO_STRING
+  Else
+    Unit.Nodes(Statement).Size = CONVERT_TO_STRING
+  End If
+  MarkToString = True
 End Function
 
 'Checks <element> = <value>, where the element is an array's (A(I), or members of one: T(I).L): the
@@ -1726,11 +1757,11 @@ Private Function CheckElementAssignment(Unit As SourceUnit, Scope As NameScope, 
     End If
   End If
   If (ReferenceType(Unit, Statement) = TYPE_STRING) Then
-    'So far only a string in quotes or another String can be stored in a String.
+    'A String takes a String; a number or a Boolean becomes one (any store converts, owner 2026-12-09).
     If IsStringNode(Unit, Value) Then
       CheckElementAssignment = True
     Else
-      SetErrorAt Unit, ExpressionStart(Unit, Value), "Storing a number in a String is not supported yet; so far a String takes only a string in quotes or another String."
+      CheckElementAssignment = MarkToString(Unit, Scope, Statement, Value)
     End If
     Exit Function
   End If
@@ -1756,7 +1787,9 @@ Private Function CheckElementAssignment(Unit As SourceUnit, Scope As NameScope, 
     Exit Function
   End If
   If IsStringNode(Unit, Value) Then
-    SetErrorAt Unit, ExpressionStart(Unit, Value), "This gives a String; storing a String in a number is not supported yet; " & STRING_USES
+    'A String stored in a number element is read as a number (any store converts, owner 2026-12-09).
+    Unit.Nodes(Statement).Size = CONVERT_TO_NUMBER
+    CheckElementAssignment = True
     Exit Function
   End If
   CheckElementAssignment = CheckLoneNumber(Unit, Value, ReferenceType(Unit, Statement))
@@ -1918,34 +1951,48 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
   End If
   Argument = Unit.Nodes(CallNode).FirstChild
   Do While (Argument <> 0)
-    If Not CheckArgumentKind(Unit, Argument, Found, Kinds) Then Exit Function
+    If Not CheckArgumentKind(Unit, Scope, Argument, Found, Kinds) Then Exit Function
     If Not CheckByReference(Unit, Argument, Found) Then Exit Function
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
   CheckCall = True
 End Function
 
-'Checks that an argument (its expression checked, what it gives in Kinds) is a String when its parameter is
-'one, and not a String when its parameter is a number: VB6 would turn one into the other when the program
-'runs (LANGUAGE.md). Records are checked by CheckRecordArgument. Returns False after recording an error.
-Private Function CheckArgumentKind(Unit As SourceUnit, ByVal Argument As Long, ByVal Procedure As Long, Kinds() As Long) As Boolean
+'Checks an argument against its parameter (its expression checked, what it gives in Kinds) for Strings: a
+'ByVal parameter of the other kind converts it (any store converts, owner 2026-12-09; the argument's Size
+'says how), a ByRef one of the other kind is refused. Records are checked by CheckRecordArgument. Returns
+'False after recording an error.
+Private Function CheckArgumentKind(Unit As SourceUnit, Scope As NameScope, ByVal Argument As Long, ByVal Procedure As Long, Kinds() As Long) As Boolean
   Dim Parameter As Long
   Dim Top As Long
   Dim Described As String
+  Dim IsString As Boolean
 
   CheckArgumentKind = True
   Parameter = Unit.Nodes(Argument).Link
   Top = Unit.Nodes(Argument).FirstChild
   If ((Unit.Nodes(Parameter).Flags = TYPE_RECORD) Or (ReferenceType(Unit, Top) = TYPE_RECORD)) Then Exit Function
+  IsString = (Kinds(Top) = VALUE_STRING)
+  If ((Unit.Nodes(Parameter).Flags = TYPE_STRING) = IsString) Then Exit Function
+  If (Unit.Nodes(Parameter).Link <> PARAMETER_BYREF) Then
+    If IsString Then
+      Unit.Nodes(Argument).Size = CONVERT_TO_NUMBER
+    Else
+      If Not RequireStrings(Unit, Scope, ExpressionStart(Unit, Top)) Then
+        CheckArgumentKind = False
+        Exit Function
+      End If
+      If (Kinds(Top) = VALUE_BOOLEAN) Then Unit.Nodes(Argument).Size = CONVERT_BOOLEAN_TO_STRING Else Unit.Nodes(Argument).Size = CONVERT_TO_STRING
+    End If
+    Exit Function
+  End If
   Described = TokenText(Unit, Unit.Nodes(Parameter).Token) & " of " & TokenText(Unit, Unit.Nodes(Procedure).Extra)
-  If (Unit.Nodes(Parameter).Flags = TYPE_STRING) Then
-    If (Kinds(Top) = VALUE_STRING) Then Exit Function
-    SetErrorAt Unit, ExpressionStart(Unit, Top), Described & " is a String; this is a number (VB6 would turn it into a String when the " & _
-      "program runs, LANGUAGE.md). Make it a String with &, as in (N & """")."
+  If Not IsString Then
+    SetErrorAt Unit, ExpressionStart(Unit, Top), Described & " is a ByRef String; this is a number. Only a String can be passed for it " & _
+      "(a ByVal String would take a number and make it a String)."
   Else
-    If (Kinds(Top) <> VALUE_STRING) Then Exit Function
-    SetErrorAt Unit, ExpressionStart(Unit, Top), Described & " is " & TypeTitle(Unit.Nodes(Parameter).Flags, True) & "; this is a String (VB6 " & _
-      "would read it as a number when the program runs, LANGUAGE.md)."
+    SetErrorAt Unit, ExpressionStart(Unit, Top), Described & " is a ByRef " & TypeTitle(Unit.Nodes(Parameter).Flags, False) & "; this is a String. Only a " & _
+      "number can be passed for it (a ByVal parameter would read the String as a number)."
   End If
   CheckArgumentKind = False
 End Function
@@ -3029,6 +3076,7 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
     If Not SetValueKind(Unit, Node, Kinds) Then Exit Function
     If (Kinds(Node) = VALUE_STRING) Then HasStrings = True
   Next Node
+  Scope.TopKind = Kinds(Top)
   If HasStrings Then
     CheckExpression = CheckStringUses(Unit, Scope, First, Top, Kinds)
   Else
@@ -3037,18 +3085,20 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
 End Function
 
 'Checks that UBE's library has the routines Strings need (std-lib\Strings.bas): StringCopy, StringFree,
-'StringLength, StringJoin, StringFromWhole and StringCompare in its module Strings. Token is the String that
-'needs them. Returns False after recording an error.
+'StringLength, StringJoin, StringFromWhole, StringCompare, StringToWhole and StringToBoolean in its module
+'Strings. Token is the String that needs them. Returns False after recording an error.
 Private Function RequireStrings(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long) As Boolean
   Dim Missing As Boolean
 
   If Not Scope.HasStrings Then
     Missing = ((FindLibraryProcedure(Unit, "strings", "stringcopy") = 0) Or (FindLibraryProcedure(Unit, "strings", "stringfree") = 0) Or _
       (FindLibraryProcedure(Unit, "strings", "stringlength") = 0) Or (FindLibraryProcedure(Unit, "strings", "stringjoin") = 0) Or _
-      (FindLibraryProcedure(Unit, "strings", "stringfromwhole") = 0) Or (FindLibraryProcedure(Unit, "strings", "stringcompare") = 0))
+      (FindLibraryProcedure(Unit, "strings", "stringfromwhole") = 0) Or (FindLibraryProcedure(Unit, "strings", "stringcompare") = 0) Or _
+      (FindLibraryProcedure(Unit, "strings", "stringtowhole") = 0) Or (FindLibraryProcedure(Unit, "strings", "stringtoboolean") = 0))
     If Missing Then
       SetErrorAt Unit, Token, "Strings need the module Strings of UBE's library (with StringCopy, StringFree, StringLength, StringJoin, " & _
-        "StringFromWhole and StringCompare), and the library has none or an older one. Use the library that comes with this version of UBE."
+        "StringFromWhole, StringCompare, StringToWhole and StringToBoolean), and the library has none or an older one. Use the library that " & _
+        "comes with this version of UBE."
       Exit Function
     End If
     Scope.HasStrings = True
@@ -3190,8 +3240,12 @@ Private Function CheckStringUses(Unit As SourceUnit, Scope As NameScope, ByVal F
           Case NODE_VARPTR, NODE_STRING_FUNCTION, NODE_MID_TARGET
             Allowed = True
           Case NODE_CALL
-            'A String parameter of a procedure (CheckArgumentKind).
-            If (Unit.Nodes(User).Link <> 0) Then Allowed = (Unit.Nodes(Unit.Nodes(User).Link).Flags = TYPE_STRING) Else Allowed = False
+            'A String parameter of a procedure, or a ByVal number parameter that reads it (CheckArgumentKind).
+            If (Unit.Nodes(User).Link <> 0) Then
+              Allowed = ((Unit.Nodes(Unit.Nodes(User).Link).Flags = TYPE_STRING) Or (Unit.Nodes(User).Size = CONVERT_TO_NUMBER))
+            Else
+              Allowed = False
+            End If
           Case Else
             Allowed = False
         End Select
