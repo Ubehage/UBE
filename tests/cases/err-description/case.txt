@@ -1,0 +1,4 @@
+# Err.Description waits for strings.
+compiler-exit = 1
+message = {source}(2,10): error:
+message = not supported yet

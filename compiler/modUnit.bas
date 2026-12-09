@@ -70,6 +70,18 @@ Public Const NODE_CONST As Long = 40      'one constant of a Const: Token = its 
                                           'follow it when written), Flags = its type, Link = VARIABLE_PUBLIC
                                           'when other modules see it; its value's expression starts at the next
                                           'node and Extra is its top node (0 in a copy); Value = its value
+Public Const NODE_LABEL As Long = 41      'a line label: Token = its name or line number
+Public Const NODE_GOTO As Long = 42       'GoTo: Token = the label's name or number, Link = its NODE_LABEL
+Public Const NODE_ERR As Long = 43        'Err or Err.Number in an expression: the number of the last run-time error
+Public Const NODE_WAS_ERROR As Long = 44  'WasError in an expression: True once per error (Boolean)
+Public Const NODE_ERR_CLEAR As Long = 45  'Err.Clear
+Public Const NODE_ERR_SET As Long = 46    'Err = <value> or Err.Number = <value>: the value's first node in Flags, top node
+                                          'in Extra (as NODE_ASSIGNMENT)
+Public Const NODE_ON_ERROR As Long = 47   'On Error: Flags = one of the ON_ERROR_ values; for ON_ERROR_GOTO Token = the
+                                          'label's name or number and Link = its NODE_LABEL
+Public Const NODE_RESUME As Long = 48     'Resume: Flags = one of the RESUME_ values; for RESUME_LABEL Token = the label's
+                                          'name or number and Link = its NODE_LABEL
+Public Const NODE_ERR_RAISE As Long = 49  'Err.Raise <number>: the number's first node in Flags, top node in Extra
 
 'Link of a Dim that is a parameter of its procedure (other Dims have 0). A procedure's parameters are its
 'Dim children with one of these Links, in order; the procedure's Flags is how many there are.
@@ -78,6 +90,16 @@ Public Const PARAMETER_BYREF As Long = 2   'is the caller's variable (or a copy 
 
 'Link of a module variable declared Public or Global: other modules see it. (Dim and Private: 0.)
 Public Const VARIABLE_PUBLIC As Long = 3
+
+'Flags of NODE_ON_ERROR. On Error Resume Next is On Error GoTo 0 in UBE (owner, 2026-12-09, LANGUAGE.md).
+Public Const ON_ERROR_OFF As Long = 0     'On Error GoTo 0, On Error Resume Next: no handler
+Public Const ON_ERROR_GOTO As Long = 1    'On Error GoTo <label>
+Public Const ON_ERROR_RESET As Long = 2   'On Error GoTo -1
+
+'Flags of NODE_RESUME.
+Public Const RESUME_RETRY As Long = 0     'Resume, Resume 0: runs the statement that failed again
+Public Const RESUME_NEXT As Long = 1      'Resume Next: goes on where UBE goes on without a handler
+Public Const RESUME_LABEL As Long = 2     'Resume <label>
 
 'Link of a NODE_FOREIGN that holds the Private declarations of its module (the other one holds the Public).
 Public Const FOREIGN_PRIVATE As Long = 1

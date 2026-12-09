@@ -12,9 +12,14 @@ Public Const IR_MAIN_NAME As String = "@""Main"""
 Private Const ERROR_OVERFLOW As Long = 6
 Private Const ERROR_DIVISION_BY_ZERO As Long = 11
 Private Const ERROR_OUT_OF_STACK As Long = 28
+Private Const ERROR_RESUME_WITHOUT_ERROR As Long = 20
 
-'The thread's context (%ctx): the number of the last run-time error (i32) at 0, and at CONTEXT_STACK_LIMIT
-'the lowest stack address a call may start from (i64), set by the start-up code (modHostBuild).
+'The thread's context (%ctx): the number of the last run-time error (i32, Err) at 0, WasError's flag (i8,
+'1 after an error until WasError reads it) at CONTEXT_WAS_ERROR, the raising flag (i8, 1 while a procedure
+'left by Err.Raise returns to its caller) at CONTEXT_RAISING, and at CONTEXT_STACK_LIMIT the lowest stack
+'address a call may start from (i64), set by the start-up code (modHostBuild).
+Public Const CONTEXT_WAS_ERROR As Long = 4
+Public Const CONTEXT_RAISING As Long = 5
 Public Const CONTEXT_STACK_LIMIT As Long = 8
 
 'The IR being written for one unit.
@@ -25,7 +30,18 @@ Private Type EmitState
   Temp As Long           'the last number used for a %t name
   UsesDivide As Boolean  'a \ or Mod was written, so @ube.divide is added after the procedure
   EntryLine As Long      'the line kept free at the start of the procedure being written, for EntryAllocas
-  EntryAllocas As String 'the copies passed to ByRef parameters (one alloca each), so a loop does not grow the stack
+  EntryAllocas As String 'one alloca each for the copies passed to ByRef parameters and each For loop's end and step, so a loop does not grow the stack
+  'Error handling, in a procedure with On Error GoTo <label> (HasHandler). Each place where a run-time error
+  'can happen is a site, numbered from 1: where UBE goes on after it without a handler (SiteNext, also
+  'Resume Next) and the block that runs its statement again (SiteRetry, for Resume).
+  HasHandler As Boolean
+  RetryLabel As String   'the block that starts the statement (or condition, Case item, Next) being written
+  SiteNext() As String
+  SiteRetry() As String
+  SiteCount As Long
+  Handlers() As String   'the labels On Error GoTo names (node numbers), each once
+  HandlerCount As Long
+  UsesLeave As Boolean   'an Err.Raise leaves the procedure (block leave, which keeps Err)
 End Type
 
 'Returns the LLVM IR of one module: its variables and procedures. The IR of all modules goes into one
@@ -108,10 +124,21 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
     End If
     Statement = NextInSource(Unit, Statement, Procedure)
   Loop
+  StartHandling Unit, State, Procedure
   EmitStatements Unit, State, Procedure
   State.Lines(State.EntryLine) = State.EntryAllocas
   AddLine State, "  br label %return"
   AddLine State, "return:"
+  If State.HasHandler Then
+    'Leaving while the handler runs clears Err (VB6, measured 2026-12-09).
+    AddLine State, "  %return.busy = load i8, ptr %eh.busy"
+    AddLine State, "  %return.handling = icmp ne i8 %return.busy, 0"
+    AddLine State, "  br i1 %return.handling, label %return.clear, label %return.done"
+    AddLine State, "return.clear:"
+    EmitClearError State
+    AddLine State, "  br label %return.done"
+    AddLine State, "return.done:"
+  End If
   If (Unit.Nodes(Procedure).Kind = NODE_FUNCTION) Then
     Result = Unit.Nodes(Procedure).Link
     AddLine State, "  %result = load " & IRType(Unit.Nodes(Result).Flags) & ", ptr " & VariableName(Unit, Result)
@@ -119,8 +146,237 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   Else
     AddLine State, "  ret void"
   End If
+  If State.UsesLeave Then
+    'Left by Err.Raise: Err keeps the raised number, also from inside the handler.
+    AddLine State, "leave:"
+    If (Unit.Nodes(Procedure).Kind = NODE_FUNCTION) Then
+      AddLine State, "  %leave.result = load " & IRType(Unit.Nodes(Result).Flags) & ", ptr " & VariableName(Unit, Result)
+      AddLine State, "  ret " & IRType(Unit.Nodes(Result).Flags) & " %leave.result"
+    Else
+      AddLine State, "  ret void"
+    End If
+  End If
+  If State.HasHandler Then EmitHandling State
   AddLine State, "}"
 End Sub
+
+'Gets a procedure ready for error handling: HasHandler when it has an On Error GoTo <label>, and then the
+'memory its call needs (eh.handler: the label's node number or 0; eh.busy: 1 while the handler runs;
+'eh.last: the site of the last error; eh.site: the site of the error being handled).
+Private Sub StartHandling(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long)
+  Dim Node As Long
+  Dim Index As Long
+  Dim Name As String
+
+  State.HasHandler = False
+  State.UsesLeave = False
+  State.SiteCount = 0
+  State.HandlerCount = 0
+  ReDim State.SiteNext(1 To 16) As String
+  ReDim State.SiteRetry(1 To 16) As String
+  ReDim State.Handlers(1 To 4) As String
+  Node = Unit.Nodes(Procedure).FirstChild
+  Do While (Node <> 0)
+    If (Unit.Nodes(Node).Kind = NODE_ON_ERROR) Then
+      If (Unit.Nodes(Node).Flags = ON_ERROR_GOTO) Then
+        State.HasHandler = True
+        Name = CStr(Unit.Nodes(Node).Link)
+        For Index = 1 To State.HandlerCount
+          If (State.Handlers(Index) = Name) Then Exit For
+        Next Index
+        If (Index > State.HandlerCount) Then
+          If (State.HandlerCount = UBound(State.Handlers)) Then ReDim Preserve State.Handlers(1 To (State.HandlerCount * 2&)) As String
+          State.HandlerCount = (State.HandlerCount + 1)
+          State.Handlers(State.HandlerCount) = Name
+        End If
+      End If
+    End If
+    Node = NextInSource(Unit, Node, Procedure)
+  Loop
+  If State.HasHandler Then
+    AddLine State, "  %eh.handler = alloca i32"
+    AddLine State, "  store i32 0, ptr %eh.handler"
+    AddLine State, "  %eh.busy = alloca i8"
+    AddLine State, "  store i8 0, ptr %eh.busy"
+    AddLine State, "  %eh.last = alloca i32"
+    AddLine State, "  store i32 0, ptr %eh.last"
+    AddLine State, "  %eh.site = alloca i32"
+    AddLine State, "  store i32 0, ptr %eh.site"
+  End If
+End Sub
+
+'Writes the blocks of a procedure's error handling. eh.catch: an error with a handler set and not yet
+'running goes to the handler (eh.dispatch), any other goes on where UBE goes on without one
+'(eh.continue). eh.next and eh.retry are where Resume Next and Resume go.
+Private Sub EmitHandling(State As EmitState)
+  Dim Index As Long
+  Dim Cases As String
+
+  AddLine State, "eh.catch:"
+  AddLine State, "  %eh.h = load i32, ptr %eh.handler"
+  AddLine State, "  %eh.b = load i8, ptr %eh.busy"
+  AddLine State, "  %eh.free = icmp eq i8 %eh.b, 0"
+  AddLine State, "  %eh.on = icmp ne i32 %eh.h, 0"
+  AddLine State, "  %eh.go = and i1 %eh.free, %eh.on"
+  AddLine State, "  br i1 %eh.go, label %eh.dispatch, label %eh.continue"
+  AddLine State, "eh.dispatch:"
+  AddLine State, "  store i8 1, ptr %eh.busy"
+  AddLine State, "  %eh.l = load i32, ptr %eh.last"
+  AddLine State, "  store i32 %eh.l, ptr %eh.site"
+  Cases = ""
+  For Index = 1 To State.HandlerCount
+    Cases = Cases & " i32 " & State.Handlers(Index) & ", label %L" & State.Handlers(Index)
+  Next Index
+  AddLine State, "  switch i32 %eh.h, label %eh.continue [" & Cases & " ]"
+  AddLine State, "eh.continue:"
+  AddLine State, "  %eh.c = load i32, ptr %eh.last"
+  EmitSiteSwitch State, "%eh.c", True
+  AddLine State, "eh.next:"
+  AddLine State, "  %eh.n = load i32, ptr %eh.site"
+  EmitSiteSwitch State, "%eh.n", True
+  AddLine State, "eh.retry:"
+  AddLine State, "  %eh.r = load i32, ptr %eh.site"
+  EmitSiteSwitch State, "%eh.r", False
+End Sub
+
+'Writes a switch on a site number in Value to each site's SiteNext (ToNext) or SiteRetry block. A number
+'that is no site cannot happen; it leaves the procedure.
+Private Sub EmitSiteSwitch(State As EmitState, ByVal Value As String, ByVal ToNext As Boolean)
+  Dim Index As Long
+  Dim Cases() As String
+
+  ReDim Cases(0 To State.SiteCount) As String
+  Cases(0) = "  switch i32 " & Value & ", label %return ["
+  For Index = 1 To State.SiteCount
+    If ToNext Then
+      Cases(Index) = "    i32 " & CStr(Index) & ", label %" & State.SiteNext(Index)
+    Else
+      Cases(Index) = "    i32 " & CStr(Index) & ", label %" & State.SiteRetry(Index)
+    End If
+  Next Index
+  AddLine State, Join(Cases, vbLf)
+  AddLine State, "  ]"
+End Sub
+
+'Adds a site where a run-time error can happen: Target is where UBE goes on after it without a handler.
+'Returns its number.
+Private Function AddSite(State As EmitState, ByVal Target As String) As Long
+  If (State.SiteCount = UBound(State.SiteNext)) Then
+    ReDim Preserve State.SiteNext(1 To (State.SiteCount * 2&)) As String
+    ReDim Preserve State.SiteRetry(1 To (State.SiteCount * 2&)) As String
+  End If
+  State.SiteCount = (State.SiteCount + 1)
+  State.SiteNext(State.SiteCount) = Target
+  State.SiteRetry(State.SiteCount) = State.RetryLabel
+  AddSite = State.SiteCount
+End Function
+
+'Writes the jump after a run-time error was stored: to Target, where UBE goes on without a handler; in a
+'procedure with a handler through eh.catch, with the site's number Site (from AddSite) in eh.last.
+Private Sub EmitErrorJump(State As EmitState, ByVal Site As Long, ByVal Target As String)
+  If State.HasHandler Then
+    AddLine State, "  store i32 " & CStr(Site) & ", ptr %eh.last"
+    AddLine State, "  br label %eh.catch"
+  Else
+    AddLine State, "  br label %" & Target
+  End If
+End Sub
+
+'Writes On Error (Kind: an ON_ERROR_ value; Label: the handler's NODE_LABEL for ON_ERROR_GOTO). Every form
+'clears Err (VB6, measured 2026-12-09). GoTo <label> sets the handler, GoTo 0 and Resume Next (the same in
+'UBE) take it away, GoTo -1 ends the handling of an error so a new one reaches the handler again.
+Private Sub EmitOnError(State As EmitState, ByVal Kind As Long, ByVal Label As Long)
+  EmitClearError State
+  If Not State.HasHandler Then Exit Sub
+  Select Case Kind
+    Case ON_ERROR_GOTO
+      AddLine State, "  store i32 " & CStr(Label) & ", ptr %eh.handler"
+    Case ON_ERROR_OFF
+      AddLine State, "  store i32 0, ptr %eh.handler"
+    Case ON_ERROR_RESET
+      AddLine State, "  store i8 0, ptr %eh.busy"
+  End Select
+End Sub
+
+'Writes Err.Raise <number> as the statement whose block is Prefix. The number must fit a Long (else error 6,
+'an ordinary error: nothing is raised); 0 and numbers over 65535 raise 5 (VB6, measured 2026-12-09). The
+'error goes to the handler when one is set and not running; otherwise the procedure is left at once
+'(LANGUAGE.md), with the raising flag set so the caller's statement fails.
+Private Sub EmitErrRaise(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Prefix As String)
+  Dim Value As String
+  Dim Name As String
+
+  EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Prefix
+  Value = State.Values(Unit.Nodes(Statement).Extra)
+  Name = NewTemp(State)
+  AddLine State, "  " & Name & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TYPE_LONG)
+  AddLine State, "  " & Name & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TYPE_LONG)
+  AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
+  AddLine State, "  br i1 " & Name & ".fits, label %" & Prefix & ".raise, label %" & Prefix & ".overflow"
+  AddLine State, Prefix & ".raise:"
+  AddLine State, "  " & Name & ".value = trunc i128 " & Value & " to i32"
+  AddLine State, "  " & Name & ".zero = icmp eq i32 " & Name & ".value, 0"
+  AddLine State, "  " & Name & ".big = icmp sgt i32 " & Name & ".value, 65535"
+  AddLine State, "  " & Name & ".bad = or i1 " & Name & ".zero, " & Name & ".big"
+  AddLine State, "  " & Name & ".number = select i1 " & Name & ".bad, i32 5, i32 " & Name & ".value"
+  AddLine State, "  store i32 " & Name & ".number, ptr %ctx"
+  AddLine State, "  " & Name & ".flag = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_WAS_ERROR)
+  AddLine State, "  store i8 1, ptr " & Name & ".flag"
+  If State.HasHandler Then
+    AddLine State, "  " & Name & ".h = load i32, ptr %eh.handler"
+    AddLine State, "  " & Name & ".b = load i8, ptr %eh.busy"
+    AddLine State, "  " & Name & ".free = icmp eq i8 " & Name & ".b, 0"
+    AddLine State, "  " & Name & ".on = icmp ne i32 " & Name & ".h, 0"
+    AddLine State, "  " & Name & ".go = and i1 " & Name & ".free, " & Name & ".on"
+    AddLine State, "  br i1 " & Name & ".go, label %" & Prefix & ".catch, label %" & Prefix & ".leave"
+    AddLine State, Prefix & ".catch:"
+    EmitErrorJump State, NewSite(State, Prefix & ".end"), Prefix & ".end"
+  Else
+    AddLine State, "  br label %" & Prefix & ".leave"
+  End If
+  AddLine State, Prefix & ".leave:"
+  AddLine State, "  " & Name & ".raisingp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
+  AddLine State, "  store i8 1, ptr " & Name & ".raisingp"
+  AddLine State, "  br label %leave"
+  State.UsesLeave = True
+  EmitErrorExits State, Prefix, Prefix & ".end"
+  AddLine State, Prefix & ".end:"
+End Sub
+
+'Writes Resume (Kind: a RESUME_ value; Label: the NODE_LABEL of Resume <label>) as the statement whose block
+'is Prefix. While the handler runs it clears Err, ends the handling and goes back to the error's site: to
+'run it again (Resume), to go on after it (Resume Next), or to the label. Without an error being handled it
+'is error 20 (VB6: Resume without error), which reaches the handler like any other.
+Private Sub EmitResume(State As EmitState, ByVal Kind As Long, ByVal Label As Long, ByVal Prefix As String)
+  Dim Site As Long
+
+  If State.HasHandler Then
+    AddLine State, "  %" & Prefix & ".busy = load i8, ptr %eh.busy"
+    AddLine State, "  %" & Prefix & ".handling = icmp ne i8 %" & Prefix & ".busy, 0"
+    AddLine State, "  br i1 %" & Prefix & ".handling, label %" & Prefix & ".resume, label %" & Prefix & ".noerror"
+    AddLine State, Prefix & ".resume:"
+    EmitClearError State
+    AddLine State, "  store i8 0, ptr %eh.busy"
+    Select Case Kind
+      Case RESUME_NEXT
+        AddLine State, "  br label %eh.next"
+      Case RESUME_LABEL
+        AddLine State, "  br label %L" & CStr(Label)
+      Case Else
+        AddLine State, "  br label %eh.retry"
+    End Select
+    AddLine State, Prefix & ".noerror:"
+  End If
+  Site = NewSite(State, Prefix & ".after")
+  EmitSetError State, ERROR_RESUME_WITHOUT_ERROR
+  EmitErrorJump State, Site, Prefix & ".after"
+  AddLine State, Prefix & ".after:"
+End Sub
+
+'Returns a new site for Target in a procedure with a handler, else 0 (no site needed).
+Private Function NewSite(State As EmitState, ByVal Target As String) As Long
+  If State.HasHandler Then NewSite = AddSite(State, Target)
+End Function
 
 'Returns the IR type a parameter is passed as: its own type for ByVal, an address (ptr) for ByRef.
 Private Function ParameterType(Unit As SourceUnit, ByVal Parameter As Long) As String
@@ -207,6 +463,12 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
     AddLine State, "  " & Name & " = " & Widen & " " & Returns & " " & Name & ".value to i128"
     EmitCall = Name
   End If
+  'A callee that left by Err.Raise makes the statement fail here (Prefix.raised).
+  AddLine State, "  " & Name & ".raisingp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
+  AddLine State, "  " & Name & ".raising = load i8, ptr " & Name & ".raisingp"
+  AddLine State, "  " & Name & ".raised = icmp ne i8 " & Name & ".raising, 0"
+  AddLine State, "  br i1 " & Name & ".raised, label %" & Prefix & ".raised, label %" & Label & ".back"
+  AddLine State, Label & ".back:"
 End Function
 
 'Writes a call statement whose block is Label: its arguments, then the call; any value of a Function is not
@@ -223,6 +485,7 @@ End Sub
 'however deeply Ifs are nested. The block that is open when it returns continues after the last statement.
 Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long)
   Dim Node As Long
+  Dim Value As String
   Dim Container As Long
   Dim IfNode As Long
   Dim Number As Long
@@ -278,6 +541,7 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
       Label = "s" & CStr(Number)
       AddLine State, "  br label %" & Label
       AddLine State, Label & ":"
+      State.RetryLabel = Label
       Select Case Unit.Nodes(Node).Kind
         Case NODE_ASSIGNMENT
           EmitAssignment Unit, State, Node, Label
@@ -306,7 +570,10 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
           If (Unit.Nodes(Node).LastChild <> 0) Then
             If (Unit.Nodes(Unit.Nodes(Node).LastChild).Flags = 1) Then LoopEnd = Label & ".c" & CStr(Unit.Nodes(Node).LastChild)
           End If
-          Call EmitValue(Unit, State, Node, Label & ".value", LoopEnd)
+          Value = EmitValue(Unit, State, Node, Label & ".value", LoopEnd)
+          'Kept in memory: Resume Next may go to a Case item from outside the Select Case.
+          State.EntryAllocas = State.EntryAllocas & vbLf & "  %" & Label & ".selected = alloca i128"
+          AddLine State, "  store i128 " & Value & ", ptr %" & Label & ".selected"
           If (Unit.Nodes(Node).FirstChild = 0) Then
             AddLine State, "  br label %" & Label & ".end"
             AddLine State, Label & ".end:"
@@ -328,6 +595,29 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
           Node = Unit.Nodes(Node).NextSibling
         Case NODE_CALL_STATEMENT
           EmitCallStatement Unit, State, Node, Label
+          Node = Unit.Nodes(Node).NextSibling
+        Case NODE_ERR_SET
+          EmitErrSet Unit, State, Node, Label
+          Node = Unit.Nodes(Node).NextSibling
+        Case NODE_ERR_RAISE
+          EmitErrRaise Unit, State, Node, Label
+          Node = Unit.Nodes(Node).NextSibling
+        Case NODE_ERR_CLEAR
+          EmitClearError State
+          Node = Unit.Nodes(Node).NextSibling
+        Case NODE_ON_ERROR
+          EmitOnError State, Unit.Nodes(Node).Flags, Unit.Nodes(Node).Link
+          Node = Unit.Nodes(Node).NextSibling
+        Case NODE_RESUME
+          EmitResume State, Unit.Nodes(Node).Flags, Unit.Nodes(Node).Link, Label
+          Node = Unit.Nodes(Node).NextSibling
+        Case NODE_LABEL
+          AddLine State, "  br label %L" & CStr(Node)
+          AddLine State, "L" & CStr(Node) & ":"
+          Node = Unit.Nodes(Node).NextSibling
+        Case NODE_GOTO
+          AddLine State, "  br label %L" & CStr(Unit.Nodes(Node).Link)
+          AddLine State, Label & ".after:"
           Node = Unit.Nodes(Node).NextSibling
         Case NODE_EXIT
           If (Unit.Nodes(Node).Link = Procedure) Then
@@ -364,7 +654,6 @@ Private Function EmitCaseStart(Unit As SourceUnit, State As EmitState, ByVal Cas
   Else
     NextCase = Label & ".end"
   End If
-  Value = State.Values(Unit.Nodes(Unit.Nodes(CaseNode).Parent).Extra)
   AddLine State, Name & ":"
   Item = Unit.Nodes(CaseNode).FirstChild
   If IsCaseItem(Unit, Item) Then AddLine State, "  br label %" & Label & ".i" & CStr(Item)
@@ -374,6 +663,9 @@ Private Function EmitCaseStart(Unit As SourceUnit, State As EmitState, ByVal Cas
     If IsCaseItem(Unit, After) Then NoMatch = Label & ".i" & CStr(After) Else NoMatch = NextCase
     ItemName = Label & ".i" & CStr(Item)
     AddLine State, ItemName & ":"
+    State.RetryLabel = ItemName
+    Value = NewTemp(State)
+    AddLine State, "  " & Value & " = load i128, ptr %" & Label & ".selected"
     Bound = EmitValue(Unit, State, Item, ItemName, NoMatch)
     Test = NewTemp(State)
     If (Unit.Nodes(Item).Kind = NODE_CASE_LOW) Then
@@ -412,6 +704,7 @@ Private Sub EmitBranchStart(Unit As SourceUnit, State As EmitState, ByVal Branch
 
   Name = Label & ".b" & CStr(Branch)
   AddLine State, Name & ":"
+  State.RetryLabel = Name
   If (Unit.Nodes(Branch).Flags = 0) Then Exit Sub
   If (Unit.Nodes(Branch).NextSibling <> 0) Then
     FalseLabel = Label & ".b" & CStr(Unit.Nodes(Branch).NextSibling)
@@ -437,18 +730,75 @@ Private Sub EmitCondition(Unit As SourceUnit, State As EmitState, ByVal Node As 
 End Sub
 
 'Writes the run-time error exits of an expression whose blocks are named Prefix: Prefix.overflow stores
-'error 6, Prefix.zero error 11 (division by zero) and Prefix.stack error 28 (out of stack space), then all
-'jump to Target. LLVM drops the ones that are not used.
+'error 6, Prefix.zero error 11 (division by zero), Prefix.stack error 28 (out of stack space) and Prefix.raised
+'goes on after a callee that left by Err.Raise (its number is stored already); then all
+'jump to Target (through the handler, when the procedure has one: EmitErrorJump). LLVM drops the ones that are
+'not used.
 Private Sub EmitErrorExits(State As EmitState, ByVal Prefix As String, ByVal Target As String)
+  Dim Site As Long
+
+  Site = NewSite(State, Target)
   AddLine State, Prefix & ".overflow:"
-  AddLine State, "  store i32 " & CStr(ERROR_OVERFLOW) & ", ptr %ctx"
-  AddLine State, "  br label %" & Target
+  EmitSetError State, ERROR_OVERFLOW
+  EmitErrorJump State, Site, Target
   AddLine State, Prefix & ".zero:"
-  AddLine State, "  store i32 " & CStr(ERROR_DIVISION_BY_ZERO) & ", ptr %ctx"
-  AddLine State, "  br label %" & Target
+  EmitSetError State, ERROR_DIVISION_BY_ZERO
+  EmitErrorJump State, Site, Target
   AddLine State, Prefix & ".stack:"
-  AddLine State, "  store i32 " & CStr(ERROR_OUT_OF_STACK) & ", ptr %ctx"
-  AddLine State, "  br label %" & Target
+  EmitSetError State, ERROR_OUT_OF_STACK
+  EmitErrorJump State, Site, Target
+  'A callee left by Err.Raise: its number is in Err already; the raise ends here.
+  AddLine State, Prefix & ".raised:"
+  AddLine State, "  %" & Prefix & ".raisingp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
+  AddLine State, "  store i8 0, ptr %" & Prefix & ".raisingp"
+  EmitErrorJump State, Site, Target
+End Sub
+
+'Writes a run-time error: its number goes into the context (Err), and WasError's flag is set.
+Private Sub EmitSetError(State As EmitState, ByVal Number As Long)
+  Dim Flag As String
+
+  Flag = NewTemp(State)
+  AddLine State, "  store i32 " & CStr(Number) & ", ptr %ctx"
+  AddLine State, "  " & Flag & " = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_WAS_ERROR)
+  AddLine State, "  store i8 1, ptr " & Flag
+End Sub
+
+'Clears Err and WasError's flag (Err.Clear, On Error).
+Private Sub EmitClearError(State As EmitState)
+  Dim Flag As String
+
+  Flag = NewTemp(State)
+  AddLine State, "  store i32 0, ptr %ctx"
+  AddLine State, "  " & Flag & " = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_WAS_ERROR)
+  AddLine State, "  store i8 0, ptr " & Flag
+End Sub
+
+'Writes Err = <value> (also Err.Number =) as the statement whose block is Prefix: the value must fit a Long
+'(else error 6, which Err then holds). Setting it to 0 clears WasError too; another number is no error, so
+'WasError stays as it is.
+Private Sub EmitErrSet(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Prefix As String)
+  Dim Value As String
+  Dim Name As String
+
+  EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Prefix
+  Value = State.Values(Unit.Nodes(Statement).Extra)
+  Name = NewTemp(State)
+  AddLine State, "  " & Name & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TYPE_LONG)
+  AddLine State, "  " & Name & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TYPE_LONG)
+  AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
+  AddLine State, "  br i1 " & Name & ".fits, label %" & Prefix & ".store, label %" & Prefix & ".overflow"
+  AddLine State, Prefix & ".store:"
+  AddLine State, "  " & Name & ".value = trunc i128 " & Value & " to i32"
+  AddLine State, "  store i32 " & Name & ".value, ptr %ctx"
+  AddLine State, "  " & Name & ".flagp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_WAS_ERROR)
+  AddLine State, "  " & Name & ".flag = load i8, ptr " & Name & ".flagp"
+  AddLine State, "  " & Name & ".zero = icmp eq i32 " & Name & ".value, 0"
+  AddLine State, "  " & Name & ".newflag = select i1 " & Name & ".zero, i8 0, i8 " & Name & ".flag"
+  AddLine State, "  store i8 " & Name & ".newflag, ptr " & Name & ".flagp"
+  AddLine State, "  br label %" & Prefix & ".end"
+  EmitErrorExits State, Prefix, Prefix & ".end"
+  AddLine State, Prefix & ".end:"
 End Sub
 
 'Writes <target> = <expression> as the statement whose block is Prefix: works out the expression, checks
@@ -521,6 +871,20 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
         EmitDivision Unit, State, Node, Prefix
       Case NODE_BOOLEAN
         State.Values(Node) = CStr(Unit.Nodes(Node).Flags)
+      Case NODE_ERR
+        Operation = NewTemp(State)
+        AddLine State, "  " & Operation & " = load i32, ptr %ctx"
+        AddLine State, "  " & Operation & ".wide = sext i32 " & Operation & " to i128"
+        State.Values(Node) = Operation & ".wide"
+      Case NODE_WAS_ERROR
+        'True (-1) once per error: reading it clears the flag.
+        Operation = NewTemp(State)
+        AddLine State, "  " & Operation & ".p = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_WAS_ERROR)
+        AddLine State, "  " & Operation & " = load i8, ptr " & Operation & ".p"
+        AddLine State, "  store i8 0, ptr " & Operation & ".p"
+        AddLine State, "  " & Operation & ".set = icmp ne i8 " & Operation & ", 0"
+        AddLine State, "  " & Operation & ".value = select i1 " & Operation & ".set, i128 -1, i128 0"
+        State.Values(Node) = Operation & ".value"
       Case NODE_COMPARE
         EmitCompare Unit, State, Node
       Case NODE_NOT, NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP
@@ -779,6 +1143,8 @@ Private Function EmitForStart(Unit As SourceUnit, State As EmitState, ByVal Loop
   Dim Declaration As Long
   Dim Counter As String
   Dim StartValue As String
+  Dim EndValue As String
+  Dim StepValue As String
 
   Declaration = Unit.Nodes(LoopNode).Link
   StartNode = Unit.Nodes(LoopNode).FirstChild
@@ -787,24 +1153,32 @@ Private Function EmitForStart(Unit As SourceUnit, State As EmitState, ByVal Loop
   If (StepNode <> 0) Then
     If (Unit.Nodes(StepNode).Kind <> NODE_FOR_VALUE) Then StepNode = 0
   End If
+  'The end and the step live in memory of the procedure, so a GoTo into the loop finds them: the last ones
+  'when the loop ran before (VB6, measured 2026-12-09), else end 0 and step 1 (VB6: whatever is in memory).
+  State.EntryAllocas = State.EntryAllocas & vbLf & "  %" & Label & ".endp = alloca i128" & vbLf & "  store i128 0, ptr %" & Label & ".endp" & _
+    vbLf & "  %" & Label & ".stepp = alloca i128" & vbLf & "  store i128 1, ptr %" & Label & ".stepp"
   StartValue = EmitValue(Unit, State, StartNode, Label & ".start", Label & ".end")
-  State.Values(EndNode) = EmitValue(Unit, State, EndNode, Label & ".limit", Label & ".end")
+  EndValue = EmitValue(Unit, State, EndNode, Label & ".limit", Label & ".end")
   If (StepNode <> 0) Then
-    State.Values(StepNode) = EmitValue(Unit, State, StepNode, Label & ".step", Label & ".end")
-    AddLine State, "  %" & Label & ".up = icmp sge i128 " & State.Values(StepNode) & ", 0"
+    StepValue = EmitValue(Unit, State, StepNode, Label & ".step", Label & ".end")
     EmitForStart = Unit.Nodes(StepNode).NextSibling
   Else
-    AddLine State, "  %" & Label & ".up = icmp sge i128 1, 0"
+    StepValue = "1"
     EmitForStart = Unit.Nodes(EndNode).NextSibling
   End If
-  EmitCheckFits State, State.Values(EndNode), Unit.Nodes(Declaration).Flags, Label & ".limitfits", Label & ".end"
-  If (StepNode <> 0) Then EmitCheckFits State, State.Values(StepNode), Unit.Nodes(Declaration).Flags, Label & ".stepfits", Label & ".end"
+  EmitCheckFits State, EndValue, Unit.Nodes(Declaration).Flags, Label & ".limitfits", Label & ".end"
+  If (StepNode <> 0) Then EmitCheckFits State, StepValue, Unit.Nodes(Declaration).Flags, Label & ".stepfits", Label & ".end"
   EmitStore Unit, State, StartValue, Declaration, Label & ".first", Label & ".end"
+  AddLine State, "  store i128 " & EndValue & ", ptr %" & Label & ".endp"
+  AddLine State, "  store i128 " & StepValue & ", ptr %" & Label & ".stepp"
   AddLine State, "  br label %" & Label & ".head"
   AddLine State, Label & ".head:"
   Counter = LoadVariable(Unit, State, Declaration)
-  AddLine State, "  %" & Label & ".below = icmp sle i128 " & Counter & ", " & State.Values(EndNode)
-  AddLine State, "  %" & Label & ".above = icmp sge i128 " & Counter & ", " & State.Values(EndNode)
+  AddLine State, "  %" & Label & ".limitv = load i128, ptr %" & Label & ".endp"
+  AddLine State, "  %" & Label & ".stepv = load i128, ptr %" & Label & ".stepp"
+  AddLine State, "  %" & Label & ".up = icmp sge i128 %" & Label & ".stepv, 0"
+  AddLine State, "  %" & Label & ".below = icmp sle i128 " & Counter & ", %" & Label & ".limitv"
+  AddLine State, "  %" & Label & ".above = icmp sge i128 " & Counter & ", %" & Label & ".limitv"
   AddLine State, "  %" & Label & ".go = select i1 %" & Label & ".up, i1 %" & Label & ".below, i1 %" & Label & ".above"
   AddLine State, "  br i1 %" & Label & ".go, label %" & Label & ".body, label %" & Label & ".end"
   AddLine State, Label & ".body:"
@@ -813,17 +1187,14 @@ End Function
 'Writes the Next of a For loop: adds the step to the counter and goes back to the head. A counter that
 'would not fit its type is error 6 and leaves the loop; the counter keeps its last value (as in VB6).
 Private Sub EmitForNext(Unit As SourceUnit, State As EmitState, ByVal LoopNode As Long, ByVal Label As String)
-  Dim StepNode As Long
-  Dim StepValue As String
   Dim Counter As String
 
-  StepNode = Unit.Nodes(Unit.Nodes(Unit.Nodes(LoopNode).FirstChild).NextSibling).NextSibling
-  StepValue = "1"
-  If (StepNode <> 0) Then
-    If (Unit.Nodes(StepNode).Kind = NODE_FOR_VALUE) Then StepValue = State.Values(StepNode)
-  End If
+  AddLine State, "  br label %" & Label & ".nextstart"
+  AddLine State, Label & ".nextstart:"
+  State.RetryLabel = Label & ".nextstart"
   Counter = LoadVariable(Unit, State, Unit.Nodes(LoopNode).Link)
-  AddLine State, "  %" & Label & ".next = add i128 " & Counter & ", " & StepValue
+  AddLine State, "  %" & Label & ".nextstep = load i128, ptr %" & Label & ".stepp"
+  AddLine State, "  %" & Label & ".next = add i128 " & Counter & ", %" & Label & ".nextstep"
   EmitStore Unit, State, "%" & Label & ".next", Unit.Nodes(LoopNode).Link, Label & ".count", Label & ".end"
   AddLine State, "  br label %" & Label & ".head"
 End Sub
@@ -857,8 +1228,8 @@ Private Sub EmitCheckFits(State As EmitState, ByVal Value As String, ByVal TypeC
   AddLine State, "  %" & Prefix & ".fits = and i1 %" & Prefix & ".low, %" & Prefix & ".high"
   AddLine State, "  br i1 %" & Prefix & ".fits, label %" & Prefix & ".store, label %" & Prefix & ".overflow"
   AddLine State, Prefix & ".overflow:"
-  AddLine State, "  store i32 " & CStr(ERROR_OVERFLOW) & ", ptr %ctx"
-  AddLine State, "  br label %" & ErrorLabel
+  EmitSetError State, ERROR_OVERFLOW
+  EmitErrorJump State, NewSite(State, ErrorLabel), ErrorLabel
   AddLine State, Prefix & ".store:"
 End Sub
 

@@ -1,0 +1,3 @@
+# UBE: an error inside the handler skips its statement, as any error without a handler (VB6 passes it to the caller).
+compiler-exit = 0
+program-exit = 1006

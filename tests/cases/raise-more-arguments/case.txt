@@ -1,0 +1,4 @@
+# Err.Raise with a source or description waits for strings.
+compiler-exit = 1
+message = {source}(2,7): error:
+message = not supported yet

@@ -1,0 +1,3 @@
+# Err.Raise in Main without a handler ends the program; its exit code is Main's value then.
+compiler-exit = 0
+program-exit = 3

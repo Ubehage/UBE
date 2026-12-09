@@ -1,0 +1,3 @@
+# A module variable called Err hides UBE's Err too.
+compiler-exit = 0
+program-exit = 9

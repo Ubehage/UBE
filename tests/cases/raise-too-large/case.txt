@@ -1,0 +1,3 @@
+# A number known only at run time that does not fit a Long is error 6, an ordinary error: nothing is raised.
+compiler-exit = 0
+program-exit = 16

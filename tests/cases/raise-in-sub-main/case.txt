@@ -1,0 +1,3 @@
+# Err.Raise in Sub Main ends the program.
+compiler-exit = 0
+program-exit = 0

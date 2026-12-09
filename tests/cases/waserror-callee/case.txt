@@ -1,0 +1,3 @@
+# An error in a callee makes WasError True in the caller.
+compiler-exit = 0
+program-exit = 1

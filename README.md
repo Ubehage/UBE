@@ -49,13 +49,14 @@ The road ahead:
   End Function
   ```
 
-- **Also works:** whole-number variables, constants and expressions, hex and octal numbers, division (`\` and `Mod`), comparisons, logic
-  operators, `Boolean`, `If`, `Do`, `While` and `For` loops, `Select Case`, `Sub` and `Function` with
-  `ByVal` and `ByRef` parameters, variables of the module, and programs of several modules (also
-  `Module2.S`).
-- **Tested:** over 650 test cases, and a test that feeds the compiler over two thousand damaged files: it
+- **Also works:** whole-number variables, constants and expressions, hex and octal numbers, division
+  (`\` and `Mod`), comparisons, logic operators, `Boolean`, `If`, `Do`, `While` and `For` loops,
+  `Select Case`, `Sub` and `Function` with `ByVal` and `ByRef` parameters, variables of the module, line
+  labels and `GoTo`, run-time errors (`Err`, `On Error`, `Resume`, `Err.Raise`, `WasError`), and programs
+  of several modules (also `Module2.S`).
+- **Tested:** over 950 test cases, and a test that feeds the compiler over two thousand damaged files: it
   never crashes.
-- **Next:** run-time errors in full: `Err`, `On Error`, `Resume`.
+- **Next:** calling the operating system: `Declare`, `LongPtr`.
 
 ## Frequently Asked Questions
 
@@ -106,6 +107,16 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.23** (2026-12-09): Run-time errors in full. Line labels and `GoTo` (`Retry:`, or a line number
+  such as `10`). `Err` or `Err.Number` is the number of the last run-time error, `Err.Clear` clears it,
+  and `Err = 5` sets it; UBE's own `WasError` is True once after each error:
+  `X = A \ B: If WasError Then ...`. `On Error GoTo Fail` sends an error to the label `Fail`, where
+  `Resume Next`, `Resume` or `Resume <label>` goes back; `On Error GoTo 0` turns the handler off, and
+  `On Error Resume Next` means the same in UBE, since errors never stop a program. `Err.Raise 1001` goes
+  to the handler, or without one leaves the procedure, and the caller's statement fails. As in VB6, `Err`
+  keeps an error until it is cleared, a jump may go into a loop or out of it, and a program's own `Err`
+  wins over UBE's. Unlike VB6, an error inside a handler skips its statement instead of leaving the
+  procedure, and `Resume Next` after a failed `If` condition goes on as if it were False.
 - **0.0.22** (2026-12-09): `Const`, in modules (`Public`, `Private`, `Global`) and in procedures, for whole
   numbers and `Boolean`. As in VB6, a constant without a type takes the type of its value, a constant can use
   the constants above it and the `Public` ones of other modules, and a value too large for its type is

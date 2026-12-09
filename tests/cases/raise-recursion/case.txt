@@ -1,0 +1,3 @@
+# A raise deep in a recursion leaves one level; the levels above go on.
+compiler-exit = 0
+program-exit = 477

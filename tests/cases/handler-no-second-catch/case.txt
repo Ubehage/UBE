@@ -1,0 +1,3 @@
+# Without Resume or GoTo -1, a second error while handling does not start the handler again.
+compiler-exit = 0
+program-exit = 10

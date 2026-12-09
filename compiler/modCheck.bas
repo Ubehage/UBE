@@ -27,6 +27,7 @@ Private Type NameScope
   Modules As NameTable     'the modules' names: the unit's root for its own, the NODE_FOREIGN of each other
   Members As NameTable     '"module.name" of the other modules' Public names, for Module2.S
   HiddenMembers As NameTable '"module.name" of their Private names, only to say why they cannot be used
+  Labels As NameTable      'the line labels of the procedure being checked (LabelKey)
   Procedure As Long        'the procedure being checked
 End Type
 
@@ -566,10 +567,11 @@ End Function
 'If counts from there on, as in VB6). Returns False after recording an error.
 Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Procedure As Long) As Boolean
   Dim Statement As Long
-  Dim Target As Long
+  Dim CallNode As Long
 
   NewNameTable Scope.Locals
   Scope.Procedure = Procedure
+  If Not CollectLabels(Unit, Scope, Procedure) Then Exit Function
   Statement = Unit.Nodes(Procedure).FirstChild
   Do While (Statement <> 0)
     Select Case Unit.Nodes(Statement).Kind
@@ -585,25 +587,37 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
         End If
         If Not CheckDim(Unit, Scope.Locals, Procedure, Statement) Then Exit Function
       Case NODE_ASSIGNMENT
-        If (Unit.Nodes(Statement).Qualifier <> 0) Then
-          Target = FindQualifiedVariable(Unit, Scope, Unit.Nodes(Statement).Qualifier, Unit.Nodes(Statement).Token)
-          If (Target = 0) Then Exit Function
-        Else
-          Target = FindVariable(Unit, Scope, Unit.Nodes(Statement).Token)
-          If (Target = 0) Then
-            ReportNotVariable Unit, Scope, Unit.Nodes(Statement).Token
-            Exit Function
-          End If
-          If (Unit.Nodes(Target).Kind = NODE_CONST) Then
-            ReportConstantChanged Unit, Unit.Nodes(Statement).Token
-            Exit Function
-          End If
-        End If
-        Unit.Nodes(Statement).Link = Target
-        If Not CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
-        If Not CheckLoneNumber(Unit, Unit.Nodes(Statement).Extra, Unit.Nodes(Target).Flags) Then Exit Function
+        If Not CheckAssignment(Unit, Scope, Statement) Then Exit Function
       Case NODE_CALL_STATEMENT
-        If Not CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
+        CallNode = Unit.Nodes(Statement).Extra
+        If (Unit.Nodes(CallNode).Qualifier <> 0) Then
+          If IsBuiltIn(Unit, Scope, Unit.Nodes(CallNode).Qualifier, "err") Then
+            If Not CheckErrStatement(Unit, Scope, Statement) Then Exit Function
+          End If
+        ElseIf IsBuiltIn(Unit, Scope, Unit.Nodes(CallNode).Token, "err") Then
+          SetErrorAt Unit, Unit.Nodes(CallNode).Token, "Err is a value, not a statement; write Err.Clear to clear it or Err = <value> to set it."
+          Exit Function
+        ElseIf IsBuiltIn(Unit, Scope, Unit.Nodes(CallNode).Token, "waserror") Then
+          SetErrorAt Unit, Unit.Nodes(CallNode).Token, "WasError is a value (True once per error), not a statement; use it as in If WasError Then."
+          Exit Function
+        End If
+        If HasError(Unit) Then Exit Function
+        If (Unit.Nodes(Statement).Kind = NODE_CALL_STATEMENT) Then
+          If Not CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
+        End If
+      Case NODE_ON_ERROR
+        If (Unit.Nodes(Statement).Flags = ON_ERROR_GOTO) Then
+          Unit.Nodes(Statement).Link = FindLabel(Unit, Scope, Unit.Nodes(Statement).Token)
+          If (Unit.Nodes(Statement).Link = 0) Then Exit Function
+        End If
+      Case NODE_RESUME
+        If (Unit.Nodes(Statement).Flags = RESUME_LABEL) Then
+          Unit.Nodes(Statement).Link = FindLabel(Unit, Scope, Unit.Nodes(Statement).Token)
+          If (Unit.Nodes(Statement).Link = 0) Then Exit Function
+        End If
+      Case NODE_GOTO
+        Unit.Nodes(Statement).Link = FindLabel(Unit, Scope, Unit.Nodes(Statement).Token)
+        If (Unit.Nodes(Statement).Link = 0) Then Exit Function
       Case NODE_LOOP
         If (Unit.Nodes(Statement).Flags = LOOP_FOR) Then
           If Not CheckCounter(Unit, Scope, Statement) Then Exit Function
@@ -616,6 +630,186 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
     Statement = NextInSource(Unit, Statement, Procedure)
   Loop
   CheckProcedure = True
+End Function
+
+'Tells whether a name token means one of UBE's own names (Name: "err" or "waserror"): it does when the
+'program has no variable, constant, procedure or module of that name, which would win (VB6: Dim Err As Long
+'hides Err, measured 2026-12-09). An ambiguous name of the program is recorded.
+Private Function IsBuiltIn(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long, ByVal Name As String) As Boolean
+  If Not TokenIs(Unit, Token, Name) Then Exit Function
+  If (FindVariable(Unit, Scope, Token) <> 0) Then Exit Function
+  If HasError(Unit) Then Exit Function
+  If (LookUpProcedure(Unit, Scope, Token) <> 0) Then Exit Function
+  If HasError(Unit) Then Exit Function
+  If (LookUp(Scope.Modules, TokenFolded(Unit, Token)) <> 0) Then Exit Function
+  IsBuiltIn = True
+End Function
+
+'Tells whether the member after Err. is Wanted ("number" or "clear"); otherwise records why it cannot be
+'used where it is (Usage: "value", "statement" or "assignment").
+Private Function IsErrMember(Unit As SourceUnit, ByVal Token As Long, ByVal Wanted As String, ByVal Usage As String) As Boolean
+  Dim Name As String
+
+  If TokenIs(Unit, Token, Wanted) Then
+    IsErrMember = True
+    Exit Function
+  End If
+  Name = "Err." & TokenText(Unit, Token)
+  Select Case TokenFolded(Unit, Token)
+    Case "number"
+      If (Usage = "statement") Then
+        SetErrorAt Unit, Token, Name & " is a value, not a statement; write Err.Number = <value> to set it."
+      Else
+        SetErrorAt Unit, Token, Name & " cannot be used here."
+      End If
+    Case "clear", "raise"
+      If (Usage = "value") Then
+        SetErrorAt Unit, Token, Name & " has no value; it is a statement of its own."
+      Else
+        SetErrorAt Unit, Token, Name & " cannot be given a value; it is a statement of its own."
+      End If
+    Case "description", "source", "helpfile", "helpcontext", "lastdllerror"
+      SetErrorAt Unit, Token, Name & " is not supported yet."
+    Case Else
+      SetErrorAt Unit, Token, "Err has no member called " & TokenText(Unit, Token) & "; it has Number, Clear and Raise (VB6: Method or data member not found)."
+  End Select
+End Function
+
+'Checks a call statement of UBE's Err (Err.Clear, Err.Raise <number>) and turns it into its statement.
+'Returns False after recording an error.
+Private Function CheckErrStatement(Unit As SourceUnit, Scope As NameScope, ByVal Statement As Long) As Boolean
+  Dim CallNode As Long
+  Dim Token As Long
+  Dim Argument As Long
+
+  CallNode = Unit.Nodes(Statement).Extra
+  Token = Unit.Nodes(CallNode).Token
+  If TokenIs(Unit, Token, "raise") Then
+    Argument = Unit.Nodes(CallNode).FirstChild
+    If (Argument = 0) Then
+      SetErrorAt Unit, Token, "Err.Raise needs the number of the error (VB6: Argument not optional)."
+      Exit Function
+    End If
+    If (Unit.Nodes(Argument).NextSibling <> 0) Then
+      SetErrorAt Unit, Token, "Err.Raise with a source or a description is not supported yet; give only the number."
+      Exit Function
+    End If
+    'The number's expression starts where the statement's does and ends below its NODE_ARGUMENT.
+    Unit.Nodes(Statement).Kind = NODE_ERR_RAISE
+    Unit.Nodes(Statement).Extra = Unit.Nodes(Argument).FirstChild
+    If Not CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
+    CheckErrStatement = CheckLoneNumber(Unit, Unit.Nodes(Statement).Extra, TYPE_LONG)
+    Exit Function
+  End If
+  If Not IsErrMember(Unit, Token, "clear", "statement") Then Exit Function
+  If (Unit.Nodes(CallNode).FirstChild <> 0) Then
+    SetErrorAt Unit, Token, "Err.Clear takes no arguments."
+    Exit Function
+  End If
+  Unit.Nodes(Statement).Kind = NODE_ERR_CLEAR
+  CheckErrStatement = True
+End Function
+
+'Checks <target> = <value>: the target is a variable the procedure can see (not a constant), or UBE's Err
+'(Err = n, Err.Number = n; the statement becomes a NODE_ERR_SET). Links the statement to the variable and
+'checks the value. Returns False after recording an error.
+Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal Statement As Long) As Boolean
+  Dim Target As Long
+  Dim Token As Long
+  Dim TargetType As Long
+
+  Token = Unit.Nodes(Statement).Token
+  If (Unit.Nodes(Statement).Qualifier <> 0) Then
+    If IsBuiltIn(Unit, Scope, Unit.Nodes(Statement).Qualifier, "err") Then
+      If Not IsErrMember(Unit, Token, "number", "assignment") Then Exit Function
+      Unit.Nodes(Statement).Kind = NODE_ERR_SET
+    Else
+      If HasError(Unit) Then Exit Function
+      Target = FindQualifiedVariable(Unit, Scope, Unit.Nodes(Statement).Qualifier, Token)
+      If (Target = 0) Then Exit Function
+    End If
+  Else
+    Target = FindVariable(Unit, Scope, Token)
+    If (Target = 0) Then
+      If HasError(Unit) Then Exit Function
+      If IsBuiltIn(Unit, Scope, Token, "err") Then
+        Unit.Nodes(Statement).Kind = NODE_ERR_SET
+      ElseIf IsBuiltIn(Unit, Scope, Token, "waserror") Then
+        SetErrorAt Unit, Token, "WasError can only be read; it cannot be given a value. Err.Clear clears it."
+        Exit Function
+      Else
+        If Not HasError(Unit) Then ReportNotVariable Unit, Scope, Token
+        Exit Function
+      End If
+    ElseIf (Unit.Nodes(Target).Kind = NODE_CONST) Then
+      ReportConstantChanged Unit, Token
+      Exit Function
+    End If
+  End If
+  If (Target = 0) Then
+    TargetType = TYPE_LONG
+  Else
+    Unit.Nodes(Statement).Link = Target
+    TargetType = Unit.Nodes(Target).Flags
+  End If
+  If Not CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
+  If Not CheckLoneNumber(Unit, Unit.Nodes(Statement).Extra, TargetType) Then Exit Function
+  CheckAssignment = True
+End Function
+
+'Puts the line labels of a procedure into Scope.Labels, so a GoTo may jump forward. Labels have names of
+'their own: a variable or procedure may share one (VB6, measured 2026-12-09). Returns False after recording
+'a label that is there twice.
+Private Function CollectLabels(Unit As SourceUnit, Scope As NameScope, ByVal Procedure As Long) As Boolean
+  Dim Node As Long
+  Dim Found As Long
+  Dim Key As String
+
+  NewNameTable Scope.Labels
+  Node = Unit.Nodes(Procedure).FirstChild
+  Do While (Node <> 0)
+    If (Unit.Nodes(Node).Kind = NODE_LABEL) Then
+      Key = LabelKey(Unit, Unit.Nodes(Node).Token)
+      Found = LookUp(Scope.Labels, Key)
+      If (Found <> 0) Then
+        SetErrorAt Unit, Unit.Nodes(Node).Token, "The label " & TokenText(Unit, Unit.Nodes(Node).Token) & " is already on line " & _
+          CStr(Unit.Tokens(Unit.Nodes(Found).Token).Line) & " of this procedure (VB6: Duplicate declaration in current scope)."
+        Exit Function
+      End If
+      AddName Scope.Labels, Key, Node
+    End If
+    Node = NextInSource(Unit, Node, Procedure)
+  Loop
+  CollectLabels = True
+End Function
+
+'Returns the key of a label's name or line number in Scope.Labels: the folded name, or # and the number
+'without leading zeros.
+Private Function LabelKey(Unit As SourceUnit, ByVal Token As Long) As String
+  Dim Text As String
+
+  If (Unit.Tokens(Token).Kind = TOKEN_NUMBER) Then
+    Text = TokenText(Unit, Token)
+    Do While ((Len(Text) > 1) And (Left$(Text, 1) = "0"))
+      Text = Mid$(Text, 2)
+    Loop
+    LabelKey = "#" & Text
+  Else
+    LabelKey = TokenFolded(Unit, Token)
+  End If
+End Function
+
+'Returns the NODE_LABEL a GoTo (or later On Error GoTo, Resume) names, or 0 after recording that the
+'procedure has none of that name.
+Private Function FindLabel(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long) As Long
+  FindLabel = LookUp(Scope.Labels, LabelKey(Unit, Token))
+  If (FindLabel = 0) Then
+    If (Unit.Tokens(Token).Kind = TOKEN_NUMBER) Then
+      SetErrorAt Unit, Token, "This procedure has no line number " & TokenText(Unit, Token) & " (VB6: Label not defined)."
+    Else
+      SetErrorAt Unit, Token, "This procedure has no label called " & TokenText(Unit, Token) & " (VB6: Label not defined)."
+    End If
+  End If
 End Function
 
 'Records that a constant cannot be given a value.
@@ -857,23 +1051,39 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
       Case NODE_CALL
         If Not CheckCall(Unit, Scope, Node) Then Exit Function
       Case NODE_NAME
-        'A variable, or else a Function called without () and without arguments.
+        'A variable, or else a Function called without () and without arguments, or else UBE's Err or
+        'WasError (a program's own names win, as in VB6).
         Token = Unit.Nodes(Node).Token
+        Found = 0
         If (Unit.Nodes(Node).Qualifier <> 0) Then
-          Found = FindQualified(Unit, Scope, Unit.Nodes(Node).Qualifier, Token)
-          If (Found = 0) Then Exit Function
+          If IsBuiltIn(Unit, Scope, Unit.Nodes(Node).Qualifier, "err") Then
+            If Not IsErrMember(Unit, Token, "number", "value") Then Exit Function
+            Unit.Nodes(Node).Kind = NODE_ERR
+          Else
+            If HasError(Unit) Then Exit Function
+            Found = FindQualified(Unit, Scope, Unit.Nodes(Node).Qualifier, Token)
+            If (Found = 0) Then Exit Function
+          End If
         Else
           Found = FindVariable(Unit, Scope, Token)
           If (Found = 0) Then
             If HasError(Unit) Then Exit Function
             Found = LookUpProcedure(Unit, Scope, Token)
             If (Found = 0) Then
-              Call FindName(Unit, Scope, Token)
-              Exit Function
+              If IsBuiltIn(Unit, Scope, Token, "err") Then
+                Unit.Nodes(Node).Kind = NODE_ERR
+              ElseIf IsBuiltIn(Unit, Scope, Token, "waserror") Then
+                Unit.Nodes(Node).Kind = NODE_WAS_ERROR
+              Else
+                If Not HasError(Unit) Then Call FindName(Unit, Scope, Token)
+                Exit Function
+              End If
             End If
           End If
         End If
-        If IsProcedure(Unit, Found) Then
+        If (Found = 0) Then
+          'UBE's Err or WasError: nothing to link.
+        ElseIf IsProcedure(Unit, Found) Then
           If (Unit.Nodes(Found).Kind = NODE_SUB) Then
             SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Sub; it has no value. Only a Function gives a value."
             Exit Function

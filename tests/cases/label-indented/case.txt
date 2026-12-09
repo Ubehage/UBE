@@ -1,4 +1,3 @@
-# Also when the line is indented (VB6: a second Bump: is a duplicate label).
-compiler-exit = 1
-message = {source}(7,5): error:
-message = label
+# VB6: a label may be indented.
+compiler-exit = 0
+program-exit = 3

@@ -112,6 +112,8 @@ Private Sub ParseTopLevel(Unit As SourceUnit, ByRef AfterProcedure As Boolean)
     Call ExpectLineEnd(Unit)
   ElseIf TokenIs(Unit, Token, "end") Then
     SetErrorAt Unit, Token, "This End has no Sub or Function to end."
+  ElseIf IsLabelStart(Unit, Token) Then
+    SetErrorAt Unit, Token, "A line label can only be inside a Sub or Function (VB6: Invalid outside procedure)."
   Else
     SetErrorAt Unit, Token, "Only a Sub or a Function can be written here; statements belong inside them."
   End If
@@ -381,12 +383,9 @@ Private Sub ParseLine(Unit As SourceUnit, ByVal Procedure As Long, Blocks As Blo
   Dim Token As Long
   Dim Node As Long
 
-  'VB6 (measured): a name and a colon at the start of a line, indented or not, is a line label, not a call.
-  Token = Unit.Cursor
-  If ((Unit.Tokens(Token).Kind = TOKEN_NAME) And Not TokenIsKeyword(Unit, Token) And SymbolIs(Unit, (Token + 1), ":")) Then
-    SetErrorAt Unit, Token, TokenText(Unit, Token) & ": at the start of a line is a line label, which is not supported yet. " & _
-      "To call " & TokenText(Unit, Token) & " there, write Call " & TokenText(Unit, Token) & "."
-    Exit Sub
+  If IsLabelStart(Unit, Unit.Cursor) Then
+    ParseLabel Unit, Procedure, Blocks
+    If HasError(Unit) Then Exit Sub
   End If
   Do
     Token = Unit.Cursor
@@ -443,6 +442,159 @@ Private Sub ParseLine(Unit As SourceUnit, ByVal Procedure As Long, Blocks As Blo
     End If
   Loop
 End Sub
+
+'Tells whether a line starts with a line label: a name and a colon (VB6, measured: even where the name is a
+'Sub, so Bump: Bump calls it once), or a line number.
+Private Function IsLabelStart(Unit As SourceUnit, ByVal Token As Long) As Boolean
+  If (Unit.Tokens(Token).Kind = TOKEN_NUMBER) Then
+    IsLabelStart = True
+  ElseIf ((Unit.Tokens(Token).Kind = TOKEN_NAME) And Not TokenIsKeyword(Unit, Token)) Then
+    IsLabelStart = SymbolIs(Unit, (Token + 1), ":")
+  End If
+End Function
+
+'Parses the line label at the cursor (IsLabelStart): <name>: or a line number, with or without a colon
+'(VB6, measured 2026-12-09). It is a statement of the block it is in; statements may follow on its line.
+Private Sub ParseLabel(Unit As SourceUnit, ByVal Procedure As Long, Blocks As BlockStack)
+  Dim Token As Long
+
+  Token = Unit.Cursor
+  If (Unit.Tokens(Token).Kind = TOKEN_NUMBER) Then
+    If Not IsLineNumber(Unit, Token) Then
+      SetErrorAt Unit, Token, "A line number is written with digits only, without &H, &O or a type character."
+      Exit Sub
+    End If
+  End If
+  If InSelectBeforeCase(Unit, Blocks) Then
+    SetErrorAt Unit, Token, "A Case was expected here: nothing can come between Select Case and its first Case."
+    Exit Sub
+  End If
+  Call AddNode(Unit, NODE_LABEL, TakeToken(Unit), CurrentContainer(Unit, Procedure, Blocks))
+  If SymbolIs(Unit, Unit.Cursor, ":") Then Call TakeToken(Unit)
+End Sub
+
+'Tells whether a number token is a line number: digits only.
+Private Function IsLineNumber(Unit As SourceUnit, ByVal Token As Long) As Boolean
+  Dim Index As Long
+  Dim Text As String
+
+  Text = TokenText(Unit, Token)
+  For Index = 1 To Len(Text)
+    If ((Mid$(Text, Index, 1) < "0") Or (Mid$(Text, Index, 1) > "9")) Then Exit Function
+  Next Index
+  IsLineNumber = True
+End Function
+
+'Parses GoTo <label>: a name or a line number.
+Private Sub ParseGoTo(Unit As SourceUnit, ByVal Container As Long)
+  Dim Token As Long
+
+  Call TakeToken(Unit)
+  Token = Unit.Cursor
+  If (Unit.Tokens(Token).Kind = TOKEN_NUMBER) Then
+    If Not IsLineNumber(Unit, Token) Then
+      SetErrorAt Unit, Token, "A line number is written with digits only, without &H, &O or a type character."
+      Exit Sub
+    End If
+  ElseIf ((Unit.Tokens(Token).Kind <> TOKEN_NAME) Or TokenIsKeyword(Unit, Token)) Then
+    SetErrorAt Unit, Token, "The name or line number of a label was expected after GoTo."
+    Exit Sub
+  End If
+  Call AddNode(Unit, NODE_GOTO, TakeToken(Unit), Container)
+End Sub
+
+'Parses On Error GoTo <label>, On Error GoTo 0, On Error GoTo -1 or On Error Resume Next; anything else is a
+'syntax error in VB6 (measured 2026-12-09). On Error Resume Next is On Error GoTo 0 in UBE (LANGUAGE.md).
+'On <value> GoTo, which jumps by a number, is not supported yet.
+Private Sub ParseOnError(Unit As SourceUnit, ByVal Container As Long)
+  Dim OnToken As Long
+  Dim Node As Long
+  Dim Token As Long
+
+  OnToken = TakeToken(Unit)
+  If Not TokenIs(Unit, Unit.Cursor, "error") Then
+    SetErrorAt Unit, OnToken, "On <value> GoTo and On <value> GoSub are not supported yet."
+    Exit Sub
+  End If
+  Call TakeToken(Unit)
+  Node = AddNode(Unit, NODE_ON_ERROR, OnToken, Container)
+  Unit.Nodes(Node).Flags = ON_ERROR_OFF
+  Token = Unit.Cursor
+  If TokenIs(Unit, Token, "resume") Then
+    If TokenIs(Unit, (Token + 1), "next") Then
+      Unit.Cursor = (Token + 2)
+      Exit Sub
+    End If
+    Token = (Token + 1)
+  ElseIf TokenIs(Unit, Token, "goto") Then
+    Token = (Token + 1)
+    If SymbolIs(Unit, Token, "-") Then
+      If (TokenText(Unit, (Token + 1)) = "1") Then
+        Unit.Nodes(Node).Flags = ON_ERROR_RESET
+        Unit.Cursor = (Token + 2)
+        Exit Sub
+      End If
+      Token = (Token + 1)
+    ElseIf (Unit.Tokens(Token).Kind = TOKEN_NUMBER) Then
+      If IsLineNumber(Unit, Token) Then
+        If Not IsZeroNumber(Unit, Token) Then
+          Unit.Nodes(Node).Flags = ON_ERROR_GOTO
+          Unit.Nodes(Node).Token = Token
+        End If
+        Unit.Cursor = (Token + 1)
+        Exit Sub
+      End If
+    ElseIf ((Unit.Tokens(Token).Kind = TOKEN_NAME) And Not TokenIsKeyword(Unit, Token)) Then
+      Unit.Nodes(Node).Flags = ON_ERROR_GOTO
+      Unit.Nodes(Node).Token = Token
+      Unit.Cursor = (Token + 1)
+      Exit Sub
+    End If
+  End If
+  SetErrorAt Unit, Token, "After On Error, GoTo <label>, GoTo 0, GoTo -1 or Resume Next was expected (VB6: Syntax error)."
+End Sub
+
+'Parses Resume, Resume Next, Resume 0 (which is Resume) or Resume <label> (VB6, measured 2026-12-09).
+Private Sub ParseResume(Unit As SourceUnit, ByVal Container As Long)
+  Dim Node As Long
+  Dim Token As Long
+
+  Node = AddNode(Unit, NODE_RESUME, TakeToken(Unit), Container)
+  Unit.Nodes(Node).Flags = RESUME_RETRY
+  Token = Unit.Cursor
+  If TokenIs(Unit, Token, "next") Then
+    Unit.Nodes(Node).Flags = RESUME_NEXT
+    Unit.Cursor = (Token + 1)
+  ElseIf (Unit.Tokens(Token).Kind = TOKEN_NUMBER) Then
+    If Not IsLineNumber(Unit, Token) Then
+      SetErrorAt Unit, Token, "A line number is written with digits only, without &H, &O or a type character."
+      Exit Sub
+    End If
+    If Not IsZeroNumber(Unit, Token) Then
+      Unit.Nodes(Node).Flags = RESUME_LABEL
+      Unit.Nodes(Node).Token = Token
+    End If
+    Unit.Cursor = (Token + 1)
+  ElseIf ((Unit.Tokens(Token).Kind = TOKEN_NAME) And Not TokenIsKeyword(Unit, Token)) Then
+    Unit.Nodes(Node).Flags = RESUME_LABEL
+    Unit.Nodes(Node).Token = Token
+    Unit.Cursor = (Token + 1)
+  ElseIf Not IsStatementEnd(Unit, Token) Then
+    SetErrorAt Unit, Token, "After Resume, Next, 0, the name or line number of a label, or nothing was expected."
+  End If
+End Sub
+
+'Tells whether a line number token is 0 (also 00).
+Private Function IsZeroNumber(Unit As SourceUnit, ByVal Token As Long) As Boolean
+  Dim Index As Long
+  Dim Text As String
+
+  Text = TokenText(Unit, Token)
+  For Index = 1 To Len(Text)
+    If (Mid$(Text, Index, 1) <> "0") Then Exit Function
+  Next Index
+  IsZeroNumber = True
+End Function
 
 'After a statement: the line must end, or a colon must follow, or Else when a one-line If is open.
 Private Sub CheckStatementEnd(Unit As SourceUnit, Blocks As BlockStack)
@@ -999,6 +1151,18 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
   End If
   If TokenIs(Unit, Unit.Cursor, "then") Then
     SetErrorAt Unit, Unit.Cursor, "This Then has no If before it."
+    Exit Sub
+  End If
+  If TokenIs(Unit, Unit.Cursor, "goto") Then
+    ParseGoTo Unit, Container
+    Exit Sub
+  End If
+  If TokenIs(Unit, Unit.Cursor, "on") Then
+    ParseOnError Unit, Container
+    Exit Sub
+  End If
+  If TokenIs(Unit, Unit.Cursor, "resume") Then
+    ParseResume Unit, Container
     Exit Sub
   End If
   If TokenIs(Unit, Unit.Cursor, "call") Then
