@@ -118,6 +118,9 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.38** (2026-12-09): `String$` with a character code. `String$(3, 65)` is "AAA": the number is a
+  Unicode character, 0 to 65535, the same on every PC (VB6 keeps only its low byte and reads 128 to 255
+  through the PC's code page). A code outside 0 to 65535 is error 5.
 - **0.0.37** (2026-12-09): string functions. `Mid$`, `Left$`, `Right$`, `ChrW$` and `String$` (also
   written without `$`) and `AscW`, with the errors VB6 gives (`Mid$(S, 0)` is error 5). `AscW` gives 0
   to 65535, where VB6 gives a negative number above 7FFF. `Mid$` far past the end gives "" where VB6

@@ -2312,15 +2312,13 @@ Private Function CheckStringFunction(Unit As SourceUnit, ByVal CallNode As Long,
       End If
       Exit Function
     End If
-    If IsStringArgument(Which, Position) Then
+    If ((Which = STRING_FUNCTION_STRING) And (Position = 2) And (Kinds(Top) <> VALUE_STRING)) Then
+      'String$ with a character code (a Unicode character 0 to 65535, owner 2026-12-09).
+      Which = STRING_FUNCTION_STRING_CODE
+    ElseIf IsStringArgument(Which, Position) Then
       If (Kinds(Top) <> VALUE_STRING) Then
-        If (Which = STRING_FUNCTION_STRING) Then
-          SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " with a character code is not supported yet; repeat a String instead, as in " & _
-            Name & "(3, ChrW$(65))."
-        Else
-          SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " needs a String" & Place & "; this is a number (VB6 would turn it into a String when " & _
-            "the program runs, LANGUAGE.md). Make it a String with &, as in (N & """")."
-        End If
+        SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " needs a String" & Place & "; this is a number (VB6 would turn it into a String when " & _
+          "the program runs, LANGUAGE.md). Make it a String with &, as in (N & """")."
         Exit Function
       End If
     ElseIf (Kinds(Top) = VALUE_STRING) Then

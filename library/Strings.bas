@@ -191,15 +191,39 @@ End Function
 'Returns a String of Count times the first character of Text (VB6: String$ with a String). A count below 0
 'or an empty Text is error 5 (VB6). Without memory: error 7.
 Private Function StringRepeat(ByVal Count As LongLong, ByVal Text As LongPtr) As LongPtr
+  Dim Unit As Integer
+
+  If ((Count < 0) Or (Text = 0)) Then Err.Raise 5
+  If (Count = 0) Then Exit Function
+  Call CopyMemory(VarPtr(Unit), Text, 2)
+  StringRepeat = StringFill(Count, Unit)
+  If (StringRepeat = 0) Then Err.Raise 7
+End Function
+
+'Returns a String of Count times the character whose code is Code, 0 to 65535 (String$ with a number: a
+'Unicode character, owner 2026-12-09; VB6 reads it through the code page). A count below 0 or a code outside
+'0 to 65535 is error 5. Without memory: error 7.
+Private Function StringRepeatCode(ByVal Count As LongLong, ByVal Code As LongLong) As LongPtr
+  Dim Unit As Integer
+
+  If ((Count < 0) Or (Code < 0) Or (Code > 65535)) Then Err.Raise 5
+  If (Count = 0) Then Exit Function
+  If (Code > 32767) Then Code = (Code - 65536)
+  Unit = Code
+  StringRepeatCode = StringFill(Count, Unit)
+  If (StringRepeatCode = 0) Then Err.Raise 7
+End Function
+
+'Returns a new String of Count (not 0) times one UTF-16 unit, or 0 without memory for it (the caller raises
+'error 7, as for StringMake).
+Private Function StringFill(ByVal Count As LongLong, ByVal Unit As Integer) As LongPtr
   Dim Result As LongPtr
   Dim Done As LongLong
   Dim Chunk As LongLong
 
-  If ((Count < 0) Or (Text = 0)) Then Err.Raise 5
-  If (Count = 0) Then Exit Function
   Result = StringMake(Count)
-  If (Result = 0) Then Err.Raise 7
-  Call CopyMemory(Result, Text, 2)
+  If (Result = 0) Then Exit Function
+  Call CopyMemory(Result, VarPtr(Unit), 2)
   'The characters made so far are copied after themselves, so it takes few copies.
   Done = 1
   Do While (Done < Count)
@@ -208,7 +232,7 @@ Private Function StringRepeat(ByVal Count As LongLong, ByVal Text As LongPtr) As
     Call CopyMemory((Result + (Done * 2)), Result, (Chunk * 2))
     Done = (Done + Chunk)
   Loop
-  StringRepeat = Result
+  StringFill = Result
 End Function
 
 'Puts the characters of Value into Text from its character Start (1 is the first) on, at most Length of them

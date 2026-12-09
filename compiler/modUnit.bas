@@ -140,7 +140,8 @@ Public Const STRING_FUNCTION_LEFT As Long = 2
 Public Const STRING_FUNCTION_RIGHT As Long = 3
 Public Const STRING_FUNCTION_ASCW As Long = 4
 Public Const STRING_FUNCTION_CHRW As Long = 5
-Public Const STRING_FUNCTION_STRING As Long = 6
+Public Const STRING_FUNCTION_STRING As Long = 6        'String$ of a String
+Public Const STRING_FUNCTION_STRING_CODE As Long = 7   'String$ of a character code (set by the checks)
 
 'What an expression node gives, as the checks work it out (for & and comparisons).
 Public Const VALUE_NUMBER As Long = 0
@@ -495,6 +496,8 @@ Public Function StringFunctionRoutine(ByVal Which As Long) As String
       StringFunctionRoutine = "StringAscW"
     Case STRING_FUNCTION_CHRW
       StringFunctionRoutine = "StringChrW"
+    Case STRING_FUNCTION_STRING_CODE
+      StringFunctionRoutine = "StringRepeatCode"
     Case Else
       StringFunctionRoutine = "StringRepeat"
   End Select
