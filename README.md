@@ -62,7 +62,7 @@ The road ahead:
   `Console.Color 14, 1`).
 - **Tested:** over 1700 test cases, and a test that feeds the compiler over six thousand damaged files:
   it never crashes.
-- **Next:** the rest of the VB6 the compiler's own source uses: line continuation (`_`), `InStr`, `Join` and a few more.
+- **Next:** the rest of the VB6 the compiler's own source uses: `InStr`, `CLng`, `Join` and a few more.
 
 ## Frequently Asked Questions
 

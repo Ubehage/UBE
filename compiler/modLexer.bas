@@ -1,6 +1,7 @@
 Attribute VB_Name = "modLexer"
 'Splits a unit's text into tokens: names, whole numbers, strings, symbols and line ends. Comments are
-'skipped. Every character is checked, comments and strings included: invisible ones are refused.
+'skipped. Every character is checked, comments and strings included: invisible ones are refused. A line
+'that ends in " _" goes on in the next one (line continuation), a comment too.
 Option Explicit
 
 'Fills the unit's tokens from its text. Stops at the first error, which it records in the unit.
@@ -51,11 +52,11 @@ Public Sub ScanTokens(Unit As SourceUnit)
         AtLineStart = False
       Case 95&  ' _: at the end of a line it continues the line
         If IsLineContinuation(Unit, Position) Then
-          SetError Unit, "Line continuation (_ at the end of a line) is not supported yet.", Line, ((Position - LineStart) + 1)
+          If Not SkipContinuation(Unit, Position, Line, LineStart) Then Exit Sub
         Else
           SetError Unit, "A name cannot start with _.", Line, ((Position - LineStart) + 1)
+          Exit Sub
         End If
-        Exit Sub
       Case 40&, 41&, 42&, 43&, 44&, 45&, 46&, 47&, 58&, 59&, 60&, 61&, 62&, 92&, 94&, 35&  ' ( ) * + , - . / : ; < = > \ ^ #
         AddToken Unit, TOKEN_SYMBOL, Position, 1, Line, ((Position - LineStart) + 1)
         Position = (Position + 1)
@@ -97,18 +98,28 @@ Public Sub ScanTokens(Unit As SourceUnit)
   AddToken Unit, TOKEN_END_OF_FILE, Position, 0, Line, ((Position - LineStart) + 1)
 End Sub
 
-'Skips a comment up to the line end, checking every character. Returns False after an error.
-Private Function SkipComment(Unit As SourceUnit, ByRef Position As Long, ByVal Line As Long, ByVal LineStart As Long) As Boolean
+'Skips a comment up to the line end, checking every character. A comment that ends in " _" goes on in the
+'next line, as in VB6 (measured 2026-12-10, also after Rem). Returns False after an error.
+Private Function SkipComment(Unit As SourceUnit, ByRef Position As Long, ByRef Line As Long, ByRef LineStart As Long) As Boolean
   Dim Code As Long
+  Dim Start As Long
 
+  Start = Position
   Do While (Position < Unit.TextLength)
     Code = Unit.Text(Position)
-    If ((Code = 13&) Or (Code = 10&)) Then Exit Do
-    If IsInvisible(Code) Then
-      SetError Unit, "The character " & CodePointName(Code) & " is invisible or a special space; it is never allowed in UBE source, not even in a comment.", Line, ((Position - LineStart) + 1)
-      Exit Function
+    If ((Code = 13&) Or (Code = 10&)) Then
+      If Not EndsInContinuation(Unit, Start, Position) Then Exit Do
+      Position = PastLineEnd(Unit, Position)
+      Line = (Line + 1)
+      LineStart = Position
+      Start = Position
+    Else
+      If IsInvisible(Code) Then
+        SetError Unit, "The character " & CodePointName(Code) & " is invisible or a special space; it is never allowed in UBE source, not even in a comment.", Line, ((Position - LineStart) + 1)
+        Exit Function
+      End If
+      Position = (Position + 1)
     End If
-    Position = (Position + 1)
   Loop
   SkipComment = True
 End Function
@@ -267,6 +278,66 @@ Private Function IsLineContinuation(Unit As SourceUnit, ByVal Position As Long) 
     End Select
   Next Index
   IsLineContinuation = True
+End Function
+
+'Goes past a line continuation (IsLineContinuation: the _ at Position) into the next line, which must not be
+'empty (VB6: Syntax error, measured 2026-12-10; also at the end of the text). VB6 allows 24 continuations in
+'one statement; UBE has no limit. Returns False after an error.
+Private Function SkipContinuation(Unit As SourceUnit, ByRef Position As Long, ByRef Line As Long, ByRef LineStart As Long) As Boolean
+  Dim Column As Long
+  Dim Index As Long
+
+  Column = ((Position - LineStart) + 1)
+  Position = (Position + 1)
+  Do While (Position < Unit.TextLength)
+    If ((Unit.Text(Position) <> 32&) And (Unit.Text(Position) <> 9&)) Then Exit Do
+    Position = (Position + 1)
+  Loop
+  Position = PastLineEnd(Unit, Position)
+  Index = Position
+  Do While (Index < Unit.TextLength)
+    Select Case Unit.Text(Index)
+      Case 32&, 9&
+        Index = (Index + 1)
+      Case 13&, 10&
+        Exit Do
+      Case Else
+        Line = (Line + 1)
+        LineStart = Position
+        SkipContinuation = True
+        Exit Function
+    End Select
+  Loop
+  SetError Unit, "This line ends in _, so the statement goes on in the next line, but the next line is empty (VB6: Syntax error).", Line, Column
+End Function
+
+'Tells whether the text from Start up to the line end at Position ends in a line continuation: _ after a space
+'or a tab, then only spaces and tabs.
+Private Function EndsInContinuation(Unit As SourceUnit, ByVal Start As Long, ByVal Position As Long) As Boolean
+  Dim Index As Long
+
+  Index = (Position - 1)
+  Do While (Index >= Start)
+    If ((Unit.Text(Index) <> 32&) And (Unit.Text(Index) <> 9&)) Then Exit Do
+    Index = (Index - 1)
+  Loop
+  If ((Index < Start) Or (Index < 1)) Then Exit Function
+  If (Unit.Text(Index) <> 95&) Then Exit Function
+  EndsInContinuation = ((Unit.Text(Index - 1) = 32&) Or (Unit.Text(Index - 1) = 9&))
+End Function
+
+'Returns the position after the line end at Position (CR LF, CR or LF); Position itself when there is none.
+Private Function PastLineEnd(Unit As SourceUnit, ByVal Position As Long) As Long
+  PastLineEnd = Position
+  If (Position >= Unit.TextLength) Then Exit Function
+  If (Unit.Text(Position) = 13&) Then
+    PastLineEnd = (Position + 1)
+    If (PastLineEnd < Unit.TextLength) Then
+      If (Unit.Text(PastLineEnd) = 10&) Then PastLineEnd = (PastLineEnd + 1)
+    End If
+  ElseIf (Unit.Text(Position) = 10&) Then
+    PastLineEnd = (Position + 1)
+  End If
 End Function
 
 'Tells whether a name (in lower case) may end in the type character $: UBE's string functions that have it.
