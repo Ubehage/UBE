@@ -66,6 +66,11 @@ Private Type EmitState
   Handlers() As String   'the labels On Error GoTo names (node numbers), each once
   HandlerCount As Long
   UsesLeave As Boolean   'an Err.Raise leaves the procedure (block leave, which keeps Err)
+  'Temporary Strings (made by &): each lives in a slot of the procedure (an i64, 0 when empty), freed as soon
+  'as its value is used, or by the error exits of its statement when the statement fails before that.
+  TempSlots As String    'the slots of the expression being written, each with a space before it
+  SlotsMade As String    'every slot of the procedure, each between spaces
+  FreeName As String     'the IR name of the library's StringFree, once known
 End Type
 
 'Returns the LLVM IR of one module: its variables and procedures. The IR of all modules goes into one
@@ -118,8 +123,10 @@ Private Sub EmitStringConstants(Unit As SourceUnit, State As EmitState)
   Dim Count As Long
   Dim Index As Long
   Dim Parts() As String
+  Dim HasConcat As Boolean
 
   For Node = 1 To Unit.NodeCount
+    If (Unit.Nodes(Node).Kind = NODE_CONCAT) Then HasConcat = True
     If (Unit.Nodes(Node).Kind = NODE_STRING) Then
       Count = StringUnits(Unit, Unit.Nodes(Node).Token, Units)
       If (Count > 0) Then
@@ -133,6 +140,11 @@ Private Sub EmitStringConstants(Unit As SourceUnit, State As EmitState)
       End If
     End If
   Next Node
+  If HasConcat Then
+    'What & writes for a Boolean (BooleanStringName).
+    AddLine State, BooleanStringName(Unit, True) & " = private unnamed_addr constant <{ i64, [5 x i16] }> <{ i64 4, [5 x i16] [i16 84, i16 114, i16 117, i16 101, i16 0] }>, align 8"
+    AddLine State, BooleanStringName(Unit, False) & " = private unnamed_addr constant <{ i64, [6 x i16] }> <{ i64 5, [6 x i16] [i16 70, i16 97, i16 108, i16 115, i16 101, i16 0] }>, align 8"
+  End If
 End Sub
 
 'Returns the IR name of the constant of a string in quotes (EmitStringConstants).
@@ -190,6 +202,8 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   State.EntryLine = State.Count
   State.EntryAllocas = ""
   State.FrameBytes = 0
+  State.TempSlots = ""
+  State.SlotsMade = " "
   AddLine State, ""
   Statement = Unit.Nodes(Procedure).FirstChild
   Do While (Statement <> 0)
@@ -883,24 +897,123 @@ Private Sub EmitRaisedCheck(State As EmitState, ByVal Name As String, ByVal Pref
   AddLine State, Mid$(Name, 2) & ".back:"
 End Sub
 
-'Writes a call of one of the library's String routines (Name: "stringcopy", "stringfree" or "stringlength",
+'Writes a call of one of the library's String routines (Name: lower case, such as "stringcopy",
 'library\Strings.bas) as part of the statement whose exits are named Prefix, with the stack check and the
-'check for Err.Raise of any call. Argument is its one IR argument (an i64). Returns the IR value it gives (an
-'i64), or "" for StringFree. The checks made sure the library has them (RequireStrings).
-Private Function EmitStringCall(Unit As SourceUnit, State As EmitState, ByVal Name As String, ByVal Argument As String, ByVal Prefix As String) As String
+'check for Err.Raise of any call. Arguments are its IR arguments ("i64 %a, i64 %b"). Returns the IR value it
+'gives, in the routine's own type (i64 for a String or a LongLong, i32 for a Long). The checks made sure the
+'library has them (RequireStrings).
+Private Function EmitStringCall(Unit As SourceUnit, State As EmitState, ByVal Name As String, ByVal Arguments As String, ByVal Prefix As String) As String
   Dim Procedure As Long
   Dim Temp As String
 
   Procedure = FindLibraryProcedure(Unit, "strings", Name)
   Temp = NewTemp(State)
   EmitStackCheck Unit, State, Procedure, Temp, Prefix
-  If (ReturnType(Unit, Procedure) = "void") Then
-    AddLine State, "  notail call void " & ProcedureName(Unit, Procedure, False) & "(ptr %ctx, i64 " & Argument & ")"
-  Else
-    AddLine State, "  " & Temp & " = notail call i64 " & ProcedureName(Unit, Procedure, False) & "(ptr %ctx, i64 " & Argument & ")"
-    EmitStringCall = Temp
-  End If
+  AddLine State, "  " & Temp & " = notail call " & ReturnType(Unit, Procedure) & " " & ProcedureName(Unit, Procedure, False) & "(ptr %ctx, " & Arguments & ")"
+  EmitStringCall = Temp
   EmitRaisedCheck State, Temp, Prefix
+End Function
+
+'Makes a slot for a temporary String (Name: %c<node>, maybe with .l or .r), empty at the procedure's start,
+'and adds it to the slots of the expression being written (freed by its error exits).
+Private Sub AddTempSlot(State As EmitState, ByVal Name As String)
+  If (InStr(State.SlotsMade, " " & Name & " ") = 0) Then
+    State.SlotsMade = State.SlotsMade & Name & " "
+    State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Name & " = alloca i64" & vbLf & "  store i64 0, ptr " & Name
+    AddFrame State, 16
+  End If
+  State.TempSlots = State.TempSlots & " " & Name
+End Sub
+
+'Frees the temporary String in a slot (none when it is 0) and empties the slot, without the checks of a
+'statement (as EmitFreeStrings).
+Private Sub EmitReleaseTemp(State As EmitState, ByVal Name As String)
+  Dim Temp As String
+
+  Temp = NewTemp(State)
+  AddLine State, "  " & Temp & " = load i64, ptr " & Name
+  AddLine State, "  notail call void " & State.FreeName & "(ptr %ctx, i64 " & Temp & ")"
+  AddLine State, "  store i64 0, ptr " & Name
+End Sub
+
+'Frees the temporary String of an expression node when it made one (a NODE_CONCAT), once its value is used.
+Private Sub ReleaseNodeTemp(Unit As SourceUnit, State As EmitState, ByVal Node As Long)
+  If (Unit.Nodes(Node).Kind = NODE_CONCAT) Then EmitReleaseTemp State, "%c" & CStr(Node)
+End Sub
+
+'Writes A & B (also + of two Strings): each side as a String (a whole number in decimal, a Boolean as True or
+'False, VB6), joined into a new temporary String; the temporary Strings of the sides are freed then. A number
+'that does not fit a LongLong is error 6.
+Private Sub EmitConcat(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
+  Dim Sides(0 To 1) As String
+  Dim Child As Long
+  Dim Kind As Long
+  Dim Side As Long
+  Dim Name As String
+  Dim Slot As String
+
+  If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  For Side = 0 To 1
+    If (Side = 0) Then
+      Child = Unit.Nodes(Node).FirstChild
+      Kind = (Unit.Nodes(Node).Flags Mod 4)
+      Slot = "%c" & CStr(Node) & ".l"
+    Else
+      Child = Unit.Nodes(Node).LastChild
+      Kind = (Unit.Nodes(Node).Flags \ 4)
+      Slot = "%c" & CStr(Node) & ".r"
+    End If
+    Name = NewTemp(State)
+    If (Kind = VALUE_STRING) Then
+      Sides(Side) = State.Values(Child)
+    ElseIf (Kind = VALUE_BOOLEAN) Then
+      AddLine State, "  " & Name & ".t = getelementptr i8, ptr " & BooleanStringName(Unit, True) & ", i64 8"
+      AddLine State, "  " & Name & ".f = getelementptr i8, ptr " & BooleanStringName(Unit, False) & ", i64 8"
+      AddLine State, "  " & Name & ".true = icmp ne i128 " & State.Values(Child) & ", 0"
+      AddLine State, "  " & Name & ".p = select i1 " & Name & ".true, ptr " & Name & ".t, ptr " & Name & ".f"
+      AddLine State, "  " & Name & " = ptrtoint ptr " & Name & ".p to i64"
+      Sides(Side) = Name
+    Else
+      AddLine State, "  " & Name & ".low = icmp sge i128 " & State.Values(Child) & ", " & TypeSmallest(TYPE_LONGLONG)
+      AddLine State, "  " & Name & ".high = icmp sle i128 " & State.Values(Child) & ", " & TypeLargest(TYPE_LONGLONG)
+      AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
+      AddLine State, "  br i1 " & Name & ".fits, label %" & Mid$(Name, 2) & ".ok, label %" & Prefix & ".overflow"
+      AddLine State, Mid$(Name, 2) & ".ok:"
+      AddLine State, "  " & Name & ".n = trunc i128 " & State.Values(Child) & " to i64"
+      AddTempSlot State, Slot
+      Sides(Side) = EmitStringCall(Unit, State, "stringfromwhole", "i64 " & Name & ".n", Prefix)
+      AddLine State, "  store i64 " & Sides(Side) & ", ptr " & Slot
+    End If
+  Next Side
+  Slot = "%c" & CStr(Node)
+  AddTempSlot State, Slot
+  State.Values(Node) = EmitStringCall(Unit, State, "stringjoin", "i64 " & Sides(0) & ", i64 " & Sides(1), Prefix)
+  AddLine State, "  store i64 " & State.Values(Node) & ", ptr " & Slot
+  'The sides are used: their temporary Strings go.
+  If ((Unit.Nodes(Node).Flags Mod 4) = VALUE_NUMBER) Then EmitReleaseTemp State, Slot & ".l"
+  If ((Unit.Nodes(Node).Flags \ 4) = VALUE_NUMBER) Then EmitReleaseTemp State, Slot & ".r"
+  ReleaseNodeTemp Unit, State, Unit.Nodes(Node).FirstChild
+  ReleaseNodeTemp Unit, State, Unit.Nodes(Node).LastChild
+End Sub
+
+'Writes a comparison of two Strings (the library's StringCompare); its value is True (-1) or False (0). The
+'temporary Strings of the sides are freed then.
+Private Sub EmitStringCompare(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
+  Dim Order As String
+
+  If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  Order = EmitStringCall(Unit, State, "stringcompare", "i64 " & State.Values(Unit.Nodes(Node).FirstChild) & ", i64 " & _
+    State.Values(Unit.Nodes(Node).LastChild), Prefix)
+  ReleaseNodeTemp Unit, State, Unit.Nodes(Node).FirstChild
+  ReleaseNodeTemp Unit, State, Unit.Nodes(Node).LastChild
+  AddLine State, "  " & Order & ".is = icmp " & PredicateOf(Unit.Nodes(Node).Flags) & " i32 " & Order & ", 0"
+  AddLine State, "  " & Order & ".wide = sext i1 " & Order & ".is to i128"
+  State.Values(Node) = Order & ".wide"
+End Sub
+
+'Returns the IR name of the module's constant "True" or "False" (EmitStringConstants), for & of a Boolean.
+Private Function BooleanStringName(Unit As SourceUnit, ByVal Value As Boolean) As String
+  If Value Then BooleanStringName = "@m" & CStr(Unit.Index) & ".true" Else BooleanStringName = "@m" & CStr(Unit.Index) & ".false"
 End Function
 
 'Gives back the characters of a procedure's local Strings as it ends (StringFree), without the checks of a
@@ -1254,31 +1367,56 @@ End Sub
 'not used.
 Private Sub EmitErrorExits(State As EmitState, ByVal Prefix As String, ByVal Target As String)
   Dim Site As Long
+  Dim Slots As String
 
+  'The temporary Strings the expression had made so far are freed on every exit (a slot not reached is 0).
+  Slots = State.TempSlots
+  State.TempSlots = ""
   Site = NewSite(State, Target)
   AddLine State, Prefix & ".overflow:"
   EmitSetError State, ERROR_OVERFLOW
+  EmitReleaseTemps State, Slots
   EmitErrorJump State, Site, Target
   AddLine State, Prefix & ".zero:"
   EmitSetError State, ERROR_DIVISION_BY_ZERO
+  EmitReleaseTemps State, Slots
   EmitErrorJump State, Site, Target
   AddLine State, Prefix & ".stack:"
   EmitSetError State, ERROR_OUT_OF_STACK
+  EmitReleaseTemps State, Slots
   EmitErrorJump State, Site, Target
   AddLine State, Prefix & ".unset:"
   EmitSetError State, ERROR_WITH_NOT_SET
+  EmitReleaseTemps State, Slots
   EmitErrorJump State, Site, Target
   AddLine State, Prefix & ".memory:"
   EmitSetError State, ERROR_BAD_ADDRESS
+  EmitReleaseTemps State, Slots
   EmitErrorJump State, Site, Target
   AddLine State, Prefix & ".bounds:"
   EmitSetError State, ERROR_SUBSCRIPT
+  EmitReleaseTemps State, Slots
   EmitErrorJump State, Site, Target
   'A callee left by Err.Raise: its number is in Err already; the raise ends here.
   AddLine State, Prefix & ".raised:"
   AddLine State, "  %" & Prefix & ".raisingp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
   AddLine State, "  store i8 0, ptr %" & Prefix & ".raisingp"
+  EmitReleaseTemps State, Slots
   EmitErrorJump State, Site, Target
+End Sub
+
+'Frees the temporary Strings in a list of slots (" %c5 %c9.l ..."), on an error exit.
+Private Sub EmitReleaseTemps(State As EmitState, ByVal Slots As String)
+  Dim Start As Long
+  Dim Finish As Long
+
+  Start = 2
+  Do While (Start <= Len(Slots))
+    Finish = InStr(Start, Slots, " ")
+    If (Finish = 0) Then Finish = (Len(Slots) + 1)
+    EmitReleaseTemp State, Mid$(Slots, Start, (Finish - Start))
+    Start = (Finish + 1)
+  Loop
 End Sub
 
 'Writes a run-time error: its number goes into the context (Err), and WasError's flag is set.
@@ -1350,8 +1488,14 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
     AddLine State, Prefix & ".end:"
     Exit Sub
   ElseIf (TargetType = TYPE_STRING) Then
-    'A String gets a copy of its own (it may be its own value: S = S); then the one it had is freed.
-    Fits = EmitStringCall(Unit, State, "stringcopy", Value, Prefix)
+    'A String gets a copy of its own (it may be its own value: S = S); then the one it had is freed. A joined
+    'String is new already: it is taken out of its slot instead.
+    If (Unit.Nodes(Unit.Nodes(Statement).Extra).Kind = NODE_CONCAT) Then
+      Fits = Value
+      AddLine State, "  store i64 0, ptr %c" & CStr(Unit.Nodes(Statement).Extra)
+    Else
+      Fits = EmitStringCall(Unit, State, "stringcopy", "i64 " & Value, Prefix)
+    End If
     AddLine State, "  " & Fits & ".old = load i64, ptr " & Target
     AddLine State, "  store i64 " & Fits & ", ptr " & Target
     'Freeing cannot fail, so the statement is done once the copy is stored (no checks, as in EmitFreeStrings).
@@ -1461,7 +1605,9 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
       Case NODE_LEN
         If (Unit.Nodes(Node).Size = -1) Then
           'Len of a String: the number of its characters, read when the program runs (LenB: twice that).
-          Operation = EmitStringCall(Unit, State, "stringlength", State.Values(Unit.Nodes(Node).FirstChild), Prefix)
+          If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+          Operation = EmitStringCall(Unit, State, "stringlength", "i64 " & State.Values(Unit.Nodes(Node).FirstChild), Prefix)
+          ReleaseNodeTemp Unit, State, Unit.Nodes(Node).FirstChild
           If (Unit.Nodes(Node).Flags = 1) Then
             AddLine State, "  " & Operation & ".bytes = shl i64 " & Operation & ", 1"
             Operation = Operation & ".bytes"
@@ -1493,7 +1639,13 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
         AddLine State, "  " & Operation & ".value = select i1 " & Operation & ".set, i128 -1, i128 0"
         State.Values(Node) = Operation & ".value"
       Case NODE_COMPARE
-        EmitCompare Unit, State, Node
+        If (Unit.Nodes(Node).Size = 1) Then
+          EmitStringCompare Unit, State, Node, Prefix
+        Else
+          EmitCompare Unit, State, Node
+        End If
+      Case NODE_CONCAT
+        EmitConcat Unit, State, Node, Prefix
       Case NODE_NOT, NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP
         EmitLogic Unit, State, Node
     End Select

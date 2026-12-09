@@ -1,0 +1,3 @@
+# A joined String as an argument is refused (String parameters come later).
+compiler-exit = 1
+message = {source}(6,5): error:

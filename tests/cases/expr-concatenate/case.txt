@@ -1,4 +1,4 @@
-# & is not supported yet.
+# & gives a String (since 0.0.36), and storing a String in a Long is not supported yet.
 compiler-exit = 1
-message = {source}(2,12): error:
+message = {source}(2,10): error:
 message = not supported yet

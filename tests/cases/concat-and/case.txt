@@ -1,0 +1,3 @@
+# And of Strings is refused.
+compiler-exit = 1
+message = {source}(3,6): error:

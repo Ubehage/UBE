@@ -1,0 +1,5 @@
+# A program with Strings imports only what loading the library's DLL procedures needs: no fault handling (it uses no Peek or Poke).
+compiler-exit = 0
+no-message = yes
+program-exit = 2
+program-imports = kernel32.dll!ExitProcess, kernel32.dll!GetProcAddress, kernel32.dll!LoadLibraryW

@@ -59,10 +59,10 @@ The road ahead:
   (`Dim A(1 To 10) As Long`, up to 60 dimensions, `LBound`, `UBound`, `T(I).L`, `R.V(2)`, `Option Base`,
   large local arrays off the stack), programs
   of several modules (also `Module2.S`), a library written in UBE (so far `Abs` and `Sgn`), and the first
-  strings (`Dim S As String`, `S = "text"`, `S = T`, `Len`).
+  strings (`Dim S As String`, `S = "text"`, `S = T & "x"`, comparisons, `Len`).
 - **Tested:** over 1500 test cases, and a test that feeds the compiler over five thousand damaged files:
   it never crashes.
-- **Next:** more strings (`&`, comparisons, `Mid$` and the other string functions).
+- **Next:** more strings (`Mid$`, `Left$`, `Right$`, `AscW`, `ChrW$` and the other string functions).
 
 ## Frequently Asked Questions
 
@@ -117,6 +117,12 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.36** (2026-12-09): joining and comparing strings. `&` joins Strings, whole numbers (written in
+  decimal) and Booleans (written `True` or `False`, as VB6 does), so `"x" & 5` is "x5" and `5 & 6` is "56";
+  `+` of two Strings joins them too. `=`, `<>`, `<`, `>`, `<=` and `>=` compare two Strings character by
+  character, as VB6's default does (`"A" = "a"` is False). `Len` works on a joined String. Strings made
+  along the way are freed right after use, also when the statement fails. `+` or a comparison of a String
+  and a number is refused when compiling (VB6 would read the String as a number): write `"1" & 5`.
 - **0.0.35** (2026-12-09): the first strings. `Dim S As String` in procedures and modules (also `Public`
   across modules), strings in quotes, `S = "text"`, `S = T` (a copy of its own), `Len` and `LenB` of a
   String and of a string in quotes, and `VarPtr(S)`. Characters are UTF-16, as in VB6, so an emoji counts 2

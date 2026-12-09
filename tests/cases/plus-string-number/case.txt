@@ -1,0 +1,4 @@
+# + of a String and a number is refused (LANGUAGE.md: use &).
+compiler-exit = 1
+message = {source}(2,10): error:
+message = &

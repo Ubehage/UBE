@@ -123,6 +123,14 @@ Public Const NODE_ARRAY_BOUND As Long = 62 'LBound(A[, n]) or UBound(A[, n]), ma
                                           'the array's Dim, Flags = 1 for UBound; the array's name and its argument are
                                           'NODE_UNUSED, the dimension (if given) is the last child
 Public Const NODE_STRING As Long = 63     'a string in quotes in an expression: Token = the string
+Public Const NODE_CONCAT As Long = 64     'a & b, or a + b of two Strings (made by the checks): a new String; Flags = the
+                                          'VALUE_ of a plus 4 times the VALUE_ of b, set by the checks
+                                          'a string comparison is a NODE_COMPARE with Size = 1
+
+'What an expression node gives, as the checks work it out (for & and comparisons).
+Public Const VALUE_NUMBER As Long = 0
+Public Const VALUE_STRING As Long = 1
+Public Const VALUE_BOOLEAN As Long = 2      'True or False: & writes "True" or "False" (VB6)
 
 'Link of a Dim that is a parameter of its procedure (other Dims have 0). A procedure's parameters are its
 'Dim children with one of these Links, in order; the procedure's Flags is how many there are.

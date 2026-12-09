@@ -1,4 +1,4 @@
-# Comparing Strings is not supported yet.
-compiler-exit = 1
-message = {source}(3,6): error:
-message = not supported yet
+# Comparing Strings works (since 0.0.36): an empty String is not "a".
+compiler-exit = 0
+no-message = yes
+program-exit = 0

@@ -1,0 +1,4 @@
+# Joining empty strings gives the empty string (0 in memory).
+compiler-exit = 0
+no-message = yes
+program-exit = 1

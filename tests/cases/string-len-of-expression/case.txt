@@ -1,3 +1,4 @@
-# Len of an expression with a String is refused.
-compiler-exit = 1
-message = {source}(2,14): error:
+# Len of an expression of Strings (since 0.0.36: "a" + "b" joins them).
+compiler-exit = 0
+no-message = yes
+program-exit = 2

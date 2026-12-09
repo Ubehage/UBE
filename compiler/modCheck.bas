@@ -6,6 +6,9 @@ Option Explicit
 Private Const LONGLONG_LARGEST As String = "9223372036854775807"
 Private Const LONGLONG_SMALLEST_MAGNITUDE As String = "9223372036854775808"
 Private Const MAX_RECORD_SIZE As Long = 65536    'the most bytes a record may have (VB6: 64K)
+'What a String can do so far, for messages.
+Private Const STRING_USES As String = "so far a String can be stored in a String (S = ""text"", S = T & ""x""), measured (Len), joined (&), " & _
+  "compared with another String, and passed to VarPtr."
 
 'The variables a procedure has declared so far, found by name: an open-addressing hash table.
 Private Type NameTable
@@ -2511,7 +2514,9 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
   Dim Kind As Long
   Dim TypeCode As Long
   Dim HasStrings As Boolean
+  Dim Kinds() As Long
 
+  ReDim Kinds(First To Top) As Long
   For Node = First To Top
     Select Case Unit.Nodes(Node).Kind
       Case NODE_CALL
@@ -2619,10 +2624,7 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
         Unit.Nodes(Node).Link = Found
         If (Found <> 0) Then
           If Not CheckRecordUse(Unit, Scope, Node, Top) Then Exit Function
-          If IsStringNode(Unit, Node) Then HasStrings = True
         End If
-      Case NODE_STRING
-        HasStrings = True
       Case NODE_MEMBER
         If Not CheckCallMembers(Unit, Scope, Node) Then Exit Function
         If ((Unit.Nodes(Unit.Nodes(Node).Member).Bounds <> 0) And (Unit.Nodes(Node).Index = 0)) Then
@@ -2639,25 +2641,37 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
       Case NODE_NUMBER
         If Not CheckNumber(Unit, Node, Top) Then Exit Function
       Case NODE_LEN
-        If Not CheckLen(Unit, Node) Then Exit Function
+        Found = Unit.Nodes(Node).FirstChild
+        If ((Kinds(Found) = VALUE_STRING) And (Unit.Nodes(Found).Kind = NODE_CONCAT)) Then
+          'Len of joined Strings: their length is known only when the program runs.
+          Unit.Nodes(Node).Size = -1
+        ElseIf Not CheckLen(Unit, Node) Then
+          Exit Function
+        End If
     End Select
+    If Not SetValueKind(Unit, Node, Kinds) Then Exit Function
+    If (Kinds(Node) = VALUE_STRING) Then HasStrings = True
   Next Node
   If HasStrings Then
-    CheckExpression = CheckStringUses(Unit, Scope, First, Top)
+    CheckExpression = CheckStringUses(Unit, Scope, First, Top, Kinds)
   Else
     CheckExpression = True
   End If
 End Function
 
-'Checks that UBE's library has the routines Strings need (library\Strings.bas): StringCopy, StringFree and
-'StringLength in its module Strings. Token is the String that needs them. Returns False after recording an
-'error.
+'Checks that UBE's library has the routines Strings need (library\Strings.bas): StringCopy, StringFree,
+'StringLength, StringJoin, StringFromWhole and StringCompare in its module Strings. Token is the String that
+'needs them. Returns False after recording an error.
 Private Function RequireStrings(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long) As Boolean
+  Dim Missing As Boolean
+
   If Not Scope.HasStrings Then
-    If (FindLibraryProcedure(Unit, "strings", "stringcopy") = 0) Or (FindLibraryProcedure(Unit, "strings", "stringfree") = 0) Or _
-        (FindLibraryProcedure(Unit, "strings", "stringlength") = 0) Then
-      SetErrorAt Unit, Token, "Strings need the module Strings of UBE's library (StringCopy, StringFree and StringLength), and the library has none. " & _
-        "Use the library that comes with this version of UBE."
+    Missing = ((FindLibraryProcedure(Unit, "strings", "stringcopy") = 0) Or (FindLibraryProcedure(Unit, "strings", "stringfree") = 0) Or _
+      (FindLibraryProcedure(Unit, "strings", "stringlength") = 0) Or (FindLibraryProcedure(Unit, "strings", "stringjoin") = 0) Or _
+      (FindLibraryProcedure(Unit, "strings", "stringfromwhole") = 0) Or (FindLibraryProcedure(Unit, "strings", "stringcompare") = 0))
+    If Missing Then
+      SetErrorAt Unit, Token, "Strings need the module Strings of UBE's library (with StringCopy, StringFree, StringLength, StringJoin, " & _
+        "StringFromWhole and StringCompare), and the library has none or an older one. Use the library that comes with this version of UBE."
       Exit Function
     End If
     Scope.HasStrings = True
@@ -2665,9 +2679,85 @@ Private Function RequireStrings(Unit As SourceUnit, Scope As NameScope, ByVal To
   RequireStrings = True
 End Function
 
-'Tells whether a checked expression node is a String: a string in quotes or the name of a String variable.
+'Works out what a checked expression node gives (a VALUE_), from its children's (Kinds, set for the nodes
+'before it), the way VB6 does for & (measured 2026-12-09): True and False, comparisons, Boolean variables and
+'Not, And, Or, Xor, Eqv and Imp of Booleans only are Booleans; -True, True + True and B And 3 are numbers.
+'+ of two Strings becomes a NODE_CONCAT; + or a comparison of a String and a number is refused, and a string
+'comparison is marked (Size = 1). Other places a String may not stand are found by CheckStringUses. Returns
+'False after recording an error.
+Private Function SetValueKind(Unit As SourceUnit, ByVal Node As Long, Kinds() As Long) As Boolean
+  Dim LeftKind As Long
+  Dim RightKind As Long
+  Dim Wrong As Long
+  Dim TypeCode As Long
+
+  If (Unit.Nodes(Node).FirstChild <> 0) Then LeftKind = Kinds(Unit.Nodes(Node).FirstChild)
+  If (Unit.Nodes(Node).LastChild <> 0) Then RightKind = Kinds(Unit.Nodes(Node).LastChild)
+  Kinds(Node) = VALUE_NUMBER
+  Select Case Unit.Nodes(Node).Kind
+    Case NODE_STRING
+      Kinds(Node) = VALUE_STRING
+    Case NODE_NAME, NODE_CALL, NODE_INDEX, NODE_MEMBER
+      If ((Unit.Nodes(Node).Link <> 0) Or (Unit.Nodes(Node).Member <> 0)) Then
+        TypeCode = ReferenceType(Unit, Node)
+        If (TypeCode = TYPE_STRING) Then
+          Kinds(Node) = VALUE_STRING
+        ElseIf (TypeCode = TYPE_BOOLEAN) Then
+          Kinds(Node) = VALUE_BOOLEAN
+        End If
+      End If
+    Case NODE_BOOLEAN, NODE_WAS_ERROR
+      Kinds(Node) = VALUE_BOOLEAN
+    Case NODE_NOT
+      If (LeftKind = VALUE_BOOLEAN) Then Kinds(Node) = VALUE_BOOLEAN
+    Case NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP
+      If ((LeftKind = VALUE_BOOLEAN) And (RightKind = VALUE_BOOLEAN)) Then Kinds(Node) = VALUE_BOOLEAN
+    Case NODE_CONCAT
+      Kinds(Node) = VALUE_STRING
+      Unit.Nodes(Node).Flags = (LeftKind + (RightKind * 4&))
+    Case NODE_ADD
+      If ((LeftKind = VALUE_STRING) And (RightKind = VALUE_STRING)) Then
+        'VB6: "A" + "B" joins them.
+        Unit.Nodes(Node).Kind = NODE_CONCAT
+        Unit.Nodes(Node).Flags = (VALUE_STRING + (VALUE_STRING * 4&))
+        Kinds(Node) = VALUE_STRING
+      ElseIf ((LeftKind = VALUE_STRING) Or (RightKind = VALUE_STRING)) Then
+        If (LeftKind = VALUE_STRING) Then Wrong = Unit.Nodes(Node).FirstChild Else Wrong = Unit.Nodes(Node).LastChild
+        SetErrorAt Unit, ExpressionStart(Unit, Wrong), "+ of a String and a number is refused (VB6 would read the String as a number when " & _
+          "the program runs, LANGUAGE.md). Join them with & (""1"" & 5 is ""15"")."
+        Exit Function
+      End If
+    Case NODE_COMPARE
+      If ((LeftKind = VALUE_STRING) And (RightKind = VALUE_STRING)) Then
+        Unit.Nodes(Node).Size = 1
+      ElseIf ((LeftKind = VALUE_STRING) Or (RightKind = VALUE_STRING)) Then
+        If (LeftKind = VALUE_STRING) Then Wrong = Unit.Nodes(Node).FirstChild Else Wrong = Unit.Nodes(Node).LastChild
+        SetErrorAt Unit, ExpressionStart(Unit, Wrong), "Comparing a String with a number is not supported yet; compare it with a String " & _
+          "(S = ""5"", or S = (N & """"))."
+        Exit Function
+      End If
+      Kinds(Node) = VALUE_BOOLEAN
+  End Select
+  SetValueKind = True
+End Function
+
+'Returns the first token of an expression: of its leftmost operand, for the operators written between two.
+Private Function ExpressionStart(Unit As SourceUnit, ByVal Node As Long) As Long
+  Do
+    Select Case Unit.Nodes(Node).Kind
+      Case NODE_ADD, NODE_SUBTRACT, NODE_MULTIPLY, NODE_INT_DIVIDE, NODE_MOD, NODE_COMPARE, NODE_CONCAT, NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP
+        Node = Unit.Nodes(Node).FirstChild
+      Case Else
+        Exit Do
+    End Select
+  Loop
+  ExpressionStart = FirstToken(Unit, Node)
+End Function
+
+'Tells whether a checked expression node is a String: a string in quotes, the name of a String variable, or
+'Strings joined (&).
 Private Function IsStringNode(Unit As SourceUnit, ByVal Node As Long) As Boolean
-  If (Unit.Nodes(Node).Kind = NODE_STRING) Then
+  If ((Unit.Nodes(Node).Kind = NODE_STRING) Or (Unit.Nodes(Node).Kind = NODE_CONCAT)) Then
     IsStringNode = True
   ElseIf (Unit.Nodes(Node).Kind = NODE_NAME) Then
     If (Unit.Nodes(Node).Link <> 0) Then
@@ -2676,10 +2766,10 @@ Private Function IsStringNode(Unit As SourceUnit, ByVal Node As Long) As Boolean
   End If
 End Function
 
-'Checks that the Strings of the expression nodes First to Top stand only where UBE can use them so far: as the
-'whole value stored in a String (Scope.StringValue), in Len or LenB, or in VarPtr. Returns False after
-'recording an error.
-Private Function CheckStringUses(Unit As SourceUnit, Scope As NameScope, ByVal First As Long, ByVal Top As Long) As Boolean
+'Checks that the Strings of the expression nodes First to Top (Kinds: from SetValueKind) stand only where UBE
+'can use them so far: as the whole value stored in a String (Scope.StringValue), in Len or LenB, in &, in a
+'comparison of two Strings, or in VarPtr. Returns False after recording an error.
+Private Function CheckStringUses(Unit As SourceUnit, Scope As NameScope, ByVal First As Long, ByVal Top As Long, Kinds() As Long) As Boolean
   Dim Users() As Long
   Dim Node As Long
   Dim Child As Long
@@ -2696,12 +2786,14 @@ Private Function CheckStringUses(Unit As SourceUnit, Scope As NameScope, ByVal F
     Loop
   Next Node
   For Node = First To Top
-    If IsStringNode(Unit, Node) Then
+    If ((Kinds(Node) = VALUE_STRING) And (Unit.Nodes(Node).Kind <> NODE_UNUSED)) Then
       User = Users(Node)
       If (User = 0) Then
         Allowed = (Node = Scope.StringValue)
-      ElseIf (Unit.Nodes(User).Kind = NODE_LEN) Then
+      ElseIf ((Unit.Nodes(User).Kind = NODE_LEN) Or (Unit.Nodes(User).Kind = NODE_CONCAT)) Then
         Allowed = True
+      ElseIf (Unit.Nodes(User).Kind = NODE_COMPARE) Then
+        Allowed = (Unit.Nodes(User).Size = 1)
       ElseIf ((Unit.Nodes(User).Kind = NODE_ARGUMENT) And (Users(User) <> 0)) Then
         Allowed = (Unit.Nodes(Users(User)).Kind = NODE_VARPTR)
       Else
@@ -2709,14 +2801,15 @@ Private Function CheckStringUses(Unit As SourceUnit, Scope As NameScope, ByVal F
       End If
       If Not Allowed Then
         If (Unit.Nodes(Node).Kind = NODE_STRING) Then
-          SetErrorAt Unit, Unit.Nodes(Node).Token, "Using a string in quotes here is not supported yet; so far it can only be stored in a String (S = ""text"") or measured (Len(""text""))."
+          SetErrorAt Unit, Unit.Nodes(Node).Token, "Using a string in quotes here is not supported yet; " & STRING_USES
+        ElseIf (Unit.Nodes(Node).Kind = NODE_NAME) Then
+          SetErrorAt Unit, FirstToken(Unit, Node), TokenText(Unit, Unit.Nodes(Node).Token) & " is a String; using a String here is not supported yet; " & STRING_USES
         Else
-          SetErrorAt Unit, FirstToken(Unit, Node), TokenText(Unit, Unit.Nodes(Node).Token) & " is a String; using a String here is not supported yet. " & _
-            "So far a String can be given a value (S = ""text"", S = T), measured (Len(S)) and passed to VarPtr."
+          SetErrorAt Unit, ExpressionStart(Unit, Node), "This gives a String; using a String here is not supported yet; " & STRING_USES
         End If
         Exit Function
       End If
-      If Not RequireStrings(Unit, Scope, FirstToken(Unit, Node)) Then Exit Function
+      If Not RequireStrings(Unit, Scope, ExpressionStart(Unit, Node)) Then Exit Function
     End If
   Next Node
   CheckStringUses = True

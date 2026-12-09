@@ -1,3 +1,4 @@
-# & is not supported yet.
-compiler-exit = 1
-message = not supported yet
+# & joins Strings (since 0.0.36; before, & was not supported yet).
+compiler-exit = 0
+no-message = yes
+program-exit = 0

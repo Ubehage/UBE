@@ -2076,7 +2076,7 @@ Private Function ParseComparison(Unit As SourceUnit, ByVal Depth As Long) As Lon
   Dim Operator As Long
   Dim Comparison As Long
 
-  LeftNode = ParseSum(Unit, Depth)
+  LeftNode = ParseConcat(Unit, Depth)
   If HasError(Unit) Then Exit Function
   Do
     Operator = Unit.Cursor
@@ -2084,7 +2084,7 @@ Private Function ParseComparison(Unit As SourceUnit, ByVal Depth As Long) As Lon
     If (Comparison = 0) Then Exit Do
     Call TakeToken(Unit)
     If ((Comparison = COMPARE_NOT_EQUAL) Or (Comparison = COMPARE_LESS_OR_EQUAL) Or (Comparison = COMPARE_GREATER_OR_EQUAL)) Then Call TakeToken(Unit)
-    RightNode = ParseSum(Unit, Depth)
+    RightNode = ParseConcat(Unit, Depth)
     If HasError(Unit) Then Exit Function
     LeftNode = MakeNode(Unit, NODE_COMPARE, Operator, LeftNode, RightNode)
     Unit.Nodes(LeftNode).Flags = Comparison
@@ -2115,6 +2115,24 @@ Private Function ComparisonAt(Unit As SourceUnit, ByVal Token As Long) As Long
       ComparisonAt = COMPARE_GREATER
     End If
   End If
+End Function
+
+'Parses sums joined by &, worked out left to right (VB6: & comes after + and - and before the comparisons).
+'Returns its top node.
+Private Function ParseConcat(Unit As SourceUnit, ByVal Depth As Long) As Long
+  Dim LeftNode As Long
+  Dim RightNode As Long
+  Dim Operator As Long
+
+  LeftNode = ParseSum(Unit, Depth)
+  If HasError(Unit) Then Exit Function
+  Do While SymbolIs(Unit, Unit.Cursor, "&")
+    Operator = TakeToken(Unit)
+    RightNode = ParseSum(Unit, Depth)
+    If HasError(Unit) Then Exit Function
+    LeftNode = MakeNode(Unit, NODE_CONCAT, Operator, LeftNode, RightNode)
+  Loop
+  ParseConcat = LeftNode
 End Function
 
 'Parses terms joined by + and -, worked out left to right.
@@ -2338,7 +2356,7 @@ End Function
 Private Function IsUnsupportedOperator(Unit As SourceUnit, ByVal Token As Long) As Boolean
   Dim Text As String
 
-  If (SymbolIs(Unit, Token, "/") Or SymbolIs(Unit, Token, "^") Or SymbolIs(Unit, Token, "&")) Then
+  If (SymbolIs(Unit, Token, "/") Or SymbolIs(Unit, Token, "^")) Then
     Text = "The operator " & TokenText(Unit, Token) & " is not supported yet."
   ElseIf (TokenIs(Unit, Token, "like") Or TokenIs(Unit, Token, "is")) Then
     Text = "The operator " & TokenText(Unit, Token) & " is not supported yet."
