@@ -57,9 +57,9 @@ The road ahead:
   that return one, `With`, `Len` and `LenB`), reading and writing memory (`VarPtr`, `PeekLong`,
   `PokeLong` and the other sizes), fixed-size arrays of whole numbers and of records, also in a `Type`
   (`Dim A(1 To 10) As Long`, up to 60 dimensions, `LBound`, `UBound`, `T(I).L`, `R.V(2)`, `Option Base`,
-  large local arrays off the stack), and programs
-  of several modules (also `Module2.S`).
-- **Tested:** over 1400 test cases, and a test that feeds the compiler over four thousand damaged files:
+  large local arrays off the stack), programs
+  of several modules (also `Module2.S`), and a library written in UBE (so far `Abs` and `Sgn`).
+- **Tested:** over 1500 test cases, and a test that feeds the compiler over five thousand damaged files:
   it never crashes.
 - **Next:** strings.
 
@@ -92,7 +92,9 @@ automated tests and Ube's requirements; project ownership and design authority r
 
 Building UBE needs only VB6: open `bootstrap\UBE.vbp` and make it. That gives `ube.exe`, the *seed*, which
 will one day compile UBE's own source. Making programs with it needs [LLVM](https://llvm.org) (clang and
-lld) in `C:\Program Files\LLVM`:
+lld) in `C:\Program Files\LLVM`, and UBE's `library` folder, which every program is compiled with: UBE
+looks for it in its own folder and one folder up, so `ube.exe` made in `bootstrap` finds it as it is. To
+use `ube.exe` somewhere else, copy the `library` folder next to it.
 
 ```
 ube Program.bas Program.exe
@@ -107,11 +109,21 @@ The repository's folders:
 - `bootstrap`: the VB6 project that builds the seed.
 - `compiler`: the compiler itself, the part that works the same on every system.
 - `host\windows`: the small part that talks to Windows (files, console, running LLVM).
+- `library`: UBE's library, written in UBE and compiled into every program (`Windows.UBE` lists its
+  modules); what a program does not use is left out of it.
 - `tests`: every test case and the script that runs them (`tests\run-tests.ps1`).
 - `media`: the logo and the icon.
 
 ## Changes
 
+- **0.0.34** (2026-12-09): UBE's library. Its modules are written in UBE, in the folder `library`, and are
+  compiled with every program; what a program does not use is left out, so a program that uses none of it
+  is as small as before. A program's own names always win over the library's (its procedures, variables
+  and module names), and the library never sees the program's names. The first part is VB6's `Abs` and
+  `Sgn` for whole numbers (also as `Math.Abs`). `Abs` gives a `LongLong`, as whole numbers in UBE are
+  64-bit, so `Abs` of the smallest `Long` is 2147483648 where VB6 overflows; it fails only when stored into
+  a `Long`. `Abs` of the smallest `LongLong` is error 6. Without the library UBE stops with a message that
+  says where it looked.
 - **0.0.33** (2026-12-09): a local array of more than 64 KB no longer uses the stack: its memory comes from
   the system at each call (all 0, as before) and goes back when the procedure ends, also by `Exit`,
   `Err.Raise` or its handler. So `Dim A(100000000) As Long` (400 MB) now works where it was error 28, and

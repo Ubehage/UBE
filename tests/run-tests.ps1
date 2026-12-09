@@ -23,6 +23,12 @@
 #                    so running out of memory can be tested without touching the PC's own; its output is not
 #                    read then (program-output cannot be used with it)
 #   time-limit     = <milliseconds the compiler may take>                              (default: 20000)
+#   library        = repository | none | <folder in the case folder>                  (default: repository)
+#                    the library the compiler finds: the repository's library folder, none at all, or the
+#                    case's own folder (it must hold a Windows.UBE)
+#   library-place  = up | next      where the library is: one folder up from the compiler, or in its own folder
+#                    (default: up, as in the repository)
+# The compiler runs as a copy in the script's work folder, so the library it finds is the one the case asks for.
 # The compiler's messages go to standard error; standard output must stay empty. A program made for a
 # case is run hidden. Exit code of this script: 0 when every case passed, 1 otherwise.
 param(
@@ -164,6 +170,23 @@ function Get-Value($Case, [string]$Key, [string]$Default) {
     if ($Case.ContainsKey($Key)) { return $Case[$Key] } else { return $Default }
 }
 
+# Puts a copy of the compiler in Folder\bin and a library where it looks for one: Kind 'repository' (the
+# repository's library folder), 'none', or a folder of the case (CaseFolder); Place 'up' (Folder\library) or
+# 'next' (Folder\bin\library). Returns the copy's path.
+function New-CompilerCopy([string]$Folder, [string]$Kind, [string]$Place, [string]$CaseFolder) {
+    $bin = Join-Path $Folder 'bin'
+    New-Item -ItemType Directory $bin -Force | Out-Null
+    $copy = Join-Path $bin 'ube.exe'
+    Copy-Item -LiteralPath $Compiler -Destination $copy
+    if ($Kind -ne 'none') {
+        if ($Kind -eq 'repository') { $from = $RepositoryLibrary } else { $from = Join-Path $CaseFolder $Kind }
+        if (-not (Test-Path -LiteralPath $from -PathType Container)) { throw "case.txt: no library folder '$from'" }
+        if ($Place -eq 'next') { $to = Join-Path $bin 'library' } else { $to = Join-Path $Folder 'library' }
+        Copy-Item -LiteralPath $from -Destination $to -Recurse
+    }
+    return $copy
+}
+
 # Runs one case; returns a list of failure reasons (empty when it passed) and the compiler's time.
 function Invoke-Case([string]$Folder) {
     $case = Read-Case (Join-Path $Folder 'case.txt')
@@ -227,9 +250,18 @@ function Invoke-Case([string]$Folder) {
     $arguments = (Get-Value $case 'arguments' '{source} {output}').Replace('{source}', '"' + $source + '"').Replace('{output}', '"' + $output + '"')
     $limit = [int](Get-Value $case 'time-limit' '20000')
 
+    # The compiler and its library: the shared copy, or one of the case's own.
+    $libraryKind = Get-Value $case 'library' 'repository'
+    $libraryPlace = Get-Value $case 'library-place' 'up'
+    if ($libraryPlace -ne 'up' -and $libraryPlace -ne 'next') { throw "case.txt: unknown library-place '$libraryPlace'" }
+    $compilerCopy = $SharedCompiler
+    if ($libraryKind -ne 'repository' -or $libraryPlace -ne 'up') {
+        $compilerCopy = New-CompilerCopy (Join-Path $dir 'ube') $libraryKind $libraryPlace $Folder
+    }
+
     $lock = $null
     if ((Get-Value $case 'lock-source' 'no') -eq 'yes') { $lock = [IO.File]::Open($source, 'Open', 'ReadWrite', 'None') }
-    try { $run = Invoke-Hidden $Compiler $arguments $limit } finally { if ($lock) { $lock.Close() } }
+    try { $run = Invoke-Hidden $compilerCopy $arguments $limit } finally { if ($lock) { $lock.Close() } }
 
     # The compiler's result.
     if ($run.Stopped) {
@@ -376,7 +408,7 @@ function Invoke-NeverCrash([int]$Seed) {
             $source = Join-Path $dir 'Program.bas'
             [IO.File]::WriteAllBytes($source, [byte[]]$item.Bytes)
         }
-        $run = Invoke-Hidden $Compiler ('"' + $source + '" "' + $output + '"') 20000
+        $run = Invoke-Hidden $SharedCompiler ('"' + $source + '" "' + $output + '"') 20000
         $problem = ''
         if ($run.Stopped) { $problem = 'stopped after 20000 ms' }
         elseif ($run.Exit -lt 0 -or $run.Exit -gt 2) { $problem = "exit code $($run.Exit): $($run.Err.Trim())" }
@@ -397,7 +429,10 @@ function Invoke-NeverCrash([int]$Seed) {
 
 New-Item -ItemType Directory $Work | Out-Null
 $total = 0; $passed = 0; $compilerMs = 0; $slowest = ''; $slowestMs = -1
+# The repository's library (tests\..\library); the compiler most cases use is a copy with it one folder up.
+$RepositoryLibrary = Join-Path (Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)) 'library'
 try {
+    $SharedCompiler = New-CompilerCopy (Join-Path $Work 'ube') 'repository' 'up' ''
     foreach ($folder in (Get-ChildItem -LiteralPath $Cases -Directory | Sort-Object Name)) {
         if ($Only -ne '' -and $folder.Name -ne $Only) { continue }
         if (-not (Test-Path -LiteralPath (Join-Path $folder.FullName 'case.txt'))) { continue }

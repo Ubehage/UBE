@@ -88,6 +88,13 @@ Private Declare Function SetHandleInformation Lib "kernel32" (ByVal hObject As L
 Private Declare Function CreateProcessW Lib "kernel32" (ByVal lpApplicationName As Long, ByVal lpCommandLine As Long, ByVal lpProcessAttributes As Long, ByVal lpThreadAttributes As Long, ByVal bInheritHandles As Long, ByVal dwCreationFlags As Long, ByVal lpEnvironment As Long, ByVal lpCurrentDirectory As Long, ByRef lpStartupInfo As STARTUPINFO, ByRef lpProcessInformation As PROCESS_INFORMATION) As Long
 Private Declare Function WaitForSingleObject Lib "kernel32" (ByVal hHandle As Long, ByVal dwMilliseconds As Long) As Long
 Private Declare Function GetExitCodeProcess Lib "kernel32" (ByVal hProcess As Long, ByRef lpExitCode As Long) As Long
+Private Declare Function GetModuleFileNameW Lib "kernel32" (ByVal hModule As Long, ByVal lpFilename As Long, ByVal nSize As Long) As Long
+Private Declare Function GetCurrentDirectoryW Lib "kernel32" (ByVal nBufferLength As Long, ByVal lpBuffer As Long) As Long
+
+'The library's project file for Windows (the list of its modules), from a folder the compiler looks in.
+Private Const LIBRARY_PROJECT As String = "library\Windows.UBE"
+'The longest path Windows gives back here (with the \\?\ form).
+Private Const PATH_BUFFER As Long = 32768
 
 Private Const CREATE_ALWAYS As Long = 2
 Private Const CP_ACP As Long = 0
@@ -396,6 +403,60 @@ Public Function HostRunProgram(ByVal ProgramPath As String, ByVal Arguments As S
   Call CloseHandle(Process.hProcess)
   Output = HostCodePageToText(Bytes, Count)
   HostRunProgram = NO_ERROR
+End Function
+
+'Returns the path of the library's project file (library\Windows.UBE): in the compiler's own folder or one
+'folder up (the repository's layout, with the seed in bootstrap\); in the VB6 IDE, where the program is VB6
+'itself, in the current folder or one up. Returns "" when there is none, with the paths it tried, each in
+'quotes, in Looked.
+Public Function HostFindLibrary(ByRef Looked As String) As String
+  Dim Folder As String
+  Dim Length As Long
+
+  Looked = ""
+  If HostRunsInIDE() Then
+    Folder = String$(PATH_BUFFER, 0)
+    Length = GetCurrentDirectoryW(PATH_BUFFER, StrPtr(Folder))
+    If ((Length > 0) And (Length < PATH_BUFFER)) Then Folder = Left$(Folder, Length) Else Folder = ""
+    If (Len(Folder) > 0) Then
+      If (Right$(Folder, 1) <> "\") Then Folder = Folder & "\"
+    End If
+  Else
+    Folder = String$(PATH_BUFFER, 0)
+    Length = GetModuleFileNameW(0&, StrPtr(Folder), PATH_BUFFER)
+    If ((Length > 0) And (Length < PATH_BUFFER)) Then Folder = ParentFolder(Left$(Folder, Length)) Else Folder = ""
+  End If
+  If (Len(Folder) = 0) Then
+    Looked = "(the compiler's folder cannot be found)"
+    Exit Function
+  End If
+  If TryLibrary(Folder, Looked) Then
+    HostFindLibrary = Folder & LIBRARY_PROJECT
+    Exit Function
+  End If
+  Folder = ParentFolder(Left$(Folder, (Len(Folder) - 1)))
+  If (Len(Folder) > 0) Then
+    If TryLibrary(Folder, Looked) Then HostFindLibrary = Folder & LIBRARY_PROJECT
+  End If
+End Function
+
+'Tells whether a folder (with \ at the end) holds the library's project file; adds the path to Looked.
+Private Function TryLibrary(ByVal Folder As String, ByRef Looked As String) As Boolean
+  If (Len(Looked) > 0) Then Looked = Looked & ", "
+  Looked = Looked & """" & Folder & LIBRARY_PROJECT & """"
+  TryLibrary = (HostPathKind(Folder & LIBRARY_PROJECT) = PATH_FILE)
+End Function
+
+'Returns the folder a path is in, with \ at the end ("" when the path has no folder).
+Private Function ParentFolder(ByVal Path As String) As String
+  Dim Index As Long
+
+  For Index = Len(Path) To 1 Step -1
+    If (Mid$(Path, Index, 1) = "\") Then
+      ParentFolder = Left$(Path, Index)
+      Exit Function
+    End If
+  Next Index
 End Function
 
 'Tells whether the compiler runs in the VB6 IDE (the IDE's own DLL is loaded) instead of as ube.exe.

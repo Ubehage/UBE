@@ -1,0 +1,4 @@
+# A library module with an error gives the error with the library file's name.
+compiler-exit = 2
+library = badlib
+message = Broken.bas(3,12): error:

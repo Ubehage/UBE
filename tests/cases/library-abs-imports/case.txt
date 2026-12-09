@@ -1,0 +1,5 @@
+# A program that uses Abs still needs nothing more than ExitProcess.
+compiler-exit = 0
+no-message = yes
+program-exit = 4
+program-imports = kernel32.dll!ExitProcess

@@ -412,9 +412,6 @@ End Sub
 'Fills the tables of the names a unit's statements can see (NameScope); Locals starts empty.
 Private Sub BuildScope(Unit As SourceUnit, Scope As NameScope)
   Dim Node As Long
-  Dim Copy As Long
-  Dim Folded As String
-  Dim ModuleFolded As String
 
   NewNameTable Scope.Locals
   NewNameTable Scope.Procedures
@@ -437,29 +434,71 @@ Private Sub BuildScope(Unit As SourceUnit, Scope As NameScope)
       Case NODE_TYPE
         AddFields Unit, Scope, Node
       Case NODE_FOREIGN
-        ModuleFolded = TokenFolded(Unit, Unit.Nodes(Node).Extra)
-        If (Unit.Nodes(Node).Link <> FOREIGN_PRIVATE) Then AddName Scope.Modules, ModuleFolded, Node
-        Copy = Unit.Nodes(Node).FirstChild
-        Do While (Copy <> 0)
-          Folded = TokenFolded(Unit, DeclarationName(Unit, Copy))
-          If (Unit.Nodes(Copy).Kind = NODE_TYPE) Then
-            'Types have names of their own, apart from variables and procedures (VB6, measured 2026-12-09).
-            AddFields Unit, Scope, Copy
-          ElseIf (Unit.Nodes(Node).Link = FOREIGN_PRIVATE) Then
-            If (LookUp(Scope.Hidden, Folded) = 0) Then AddName Scope.Hidden, Folded, Copy
-            AddName Scope.HiddenMembers, ModuleFolded & "." & Folded, Copy
-          Else
-            AddName Scope.Members, ModuleFolded & "." & Folded, Copy
-            If (LookUp(Scope.Foreign, Folded) = 0) Then
-              AddName Scope.Foreign, Folded, Copy
-            ElseIf (LookUp(Scope.Ambiguous, Folded) = 0) Then
-              AddName Scope.Ambiguous, Folded, Copy
-            End If
-          End If
-          Copy = Unit.Nodes(Copy).NextSibling
-        Loop
+        If Not IsBelowProgram(Unit, Node) Then AddForeignNames Unit, Scope, Node, False
     End Select
     Node = Unit.Nodes(Node).NextSibling
+  Loop
+  'The library's names, after all of the program's: a program's name always wins (LANGUAGE.md).
+  Node = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Node <> 0)
+    If (Unit.Nodes(Node).Kind = NODE_FOREIGN) Then
+      If IsBelowProgram(Unit, Node) Then AddForeignNames Unit, Scope, Node, True
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+End Sub
+
+'Tells whether a NODE_FOREIGN holds a module of the library seen from a module of the program: its names come
+'only where the program has none of its own.
+Private Function IsBelowProgram(Unit As SourceUnit, ByVal Group As Long) As Boolean
+  If (Unit.FirstLibrary = 0) Then Exit Function
+  IsBelowProgram = ((Unit.Index < Unit.FirstLibrary) And (Unit.Nodes(Group).Flags >= Unit.FirstLibrary))
+End Function
+
+'Adds the names of another module's copies (a NODE_FOREIGN) to Scope. Below: the module is the library's and
+'the unit the program's, so a name or module name the program already has is left out, the library's Private
+'names are not mentioned, and no name of it is ambiguous with the program's.
+Private Sub AddForeignNames(Unit As SourceUnit, Scope As NameScope, ByVal Group As Long, ByVal Below As Boolean)
+  Dim Copy As Long
+  Dim Folded As String
+  Dim ModuleFolded As String
+  Dim IsPrivate As Boolean
+
+  ModuleFolded = TokenFolded(Unit, Unit.Nodes(Group).Extra)
+  IsPrivate = (Unit.Nodes(Group).Link = FOREIGN_PRIVATE)
+  If Below Then
+    If IsPrivate Then Exit Sub
+    If (LookUp(Scope.Modules, ModuleFolded) <> 0) Then
+      'A module of the program with that name wins; the library module's names are still found without it.
+      ModuleFolded = ""
+    Else
+      AddName Scope.Modules, ModuleFolded, Group
+    End If
+  ElseIf Not IsPrivate Then
+    AddName Scope.Modules, ModuleFolded, Group
+  End If
+  Copy = Unit.Nodes(Group).FirstChild
+  Do While (Copy <> 0)
+    Folded = TokenFolded(Unit, DeclarationName(Unit, Copy))
+    If (Unit.Nodes(Copy).Kind = NODE_TYPE) Then
+      'Types have names of their own, apart from variables and procedures (VB6, measured 2026-12-09).
+      AddFields Unit, Scope, Copy
+    ElseIf IsPrivate Then
+      If (LookUp(Scope.Hidden, Folded) = 0) Then AddName Scope.Hidden, Folded, Copy
+      AddName Scope.HiddenMembers, ModuleFolded & "." & Folded, Copy
+    Else
+      If (Len(ModuleFolded) > 0) Then AddName Scope.Members, ModuleFolded & "." & Folded, Copy
+      If (LookUp(Scope.Foreign, Folded) = 0) Then
+        If Not Below Then
+          AddName Scope.Foreign, Folded, Copy
+        ElseIf ((LookUp(Scope.Procedures, Folded) = 0) And (LookUp(Scope.Module, Folded) = 0)) Then
+          AddName Scope.Foreign, Folded, Copy
+        End If
+      ElseIf Not Below Then
+        If (LookUp(Scope.Ambiguous, Folded) = 0) Then AddName Scope.Ambiguous, Folded, Copy
+      End If
+    End If
+    Copy = Unit.Nodes(Copy).NextSibling
   Loop
 End Sub
 
@@ -672,6 +711,9 @@ Private Function FindRecordType(Unit As SourceUnit, ByVal Qualifier As Long, ByV
   Dim Group As Long
   Dim Found As Long
   Dim Other As Long
+  Dim Pass As Long
+  Dim Below As Boolean
+  Dim IsProgramModule As Boolean
 
   If (Qualifier = 0) Then
     Found = FindOwnType(Unit, Token)
@@ -685,34 +727,44 @@ Private Function FindRecordType(Unit As SourceUnit, ByVal Qualifier As Long, ByV
     FindRecordType = Found
     Exit Function
   End If
-  Group = Unit.Nodes(Unit.Root).FirstChild
-  Do While (Group <> 0)
-    If (Unit.Nodes(Group).Kind = NODE_FOREIGN) Then
-      If (Qualifier = 0) Then
-        Other = FindTypeIn(Unit, Group, Token)
-      ElseIf (StrComp(TokenFolded(Unit, Unit.Nodes(Group).Extra), TokenFolded(Unit, Qualifier), vbBinaryCompare) = 0) Then
-        Other = FindTypeIn(Unit, Group, Token)
-      Else
-        Other = 0
-      End If
-      If (Other <> 0) Then
-        If (Unit.Nodes(Group).Link = FOREIGN_PRIVATE) Then
-          If (Found = 0) Then
-            SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Private Type of " & ModuleOf(Unit, Other) & _
-              ": only that module can use it. Declare it Public there to use it here (VB6: User-defined type not defined)."
-            Exit Function
+  'The other modules of the program first; the library's only when they have no such Type (and, with a
+  'module's name in front, when no module of the program has that name).
+  For Pass = 1 To 2
+    If ((Found <> 0) Or IsProgramModule) Then Exit For
+    Group = Unit.Nodes(Unit.Root).FirstChild
+    Do While (Group <> 0)
+      Other = 0
+      If (Unit.Nodes(Group).Kind = NODE_FOREIGN) Then
+        Below = IsBelowProgram(Unit, Group)
+        If (Below = (Pass = 2)) Then
+          If (Below And (Unit.Nodes(Group).Link = FOREIGN_PRIVATE)) Then
+            Other = 0
+          ElseIf (Qualifier = 0) Then
+            Other = FindTypeIn(Unit, Group, Token)
+          ElseIf (StrComp(TokenFolded(Unit, Unit.Nodes(Group).Extra), TokenFolded(Unit, Qualifier), vbBinaryCompare) = 0) Then
+            If Not Below Then IsProgramModule = True
+            Other = FindTypeIn(Unit, Group, Token)
           End If
-        ElseIf (Found <> 0) Then
-          SetErrorAt Unit, Token, "Ambiguous name: " & TokenText(Unit, Token) & " is a Public Type in " & ModuleOf(Unit, Found) & _
-            " and in " & ModuleOf(Unit, Other) & "; write the module's name in front (" & ModuleOf(Unit, Found) & "." & TokenText(Unit, Token) & ")."
-          Exit Function
-        Else
-          Found = Other
+        End If
+        If (Other <> 0) Then
+          If (Unit.Nodes(Group).Link = FOREIGN_PRIVATE) Then
+            If (Found = 0) Then
+              SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Private Type of " & ModuleOf(Unit, Other) & _
+                ": only that module can use it. Declare it Public there to use it here (VB6: User-defined type not defined)."
+              Exit Function
+            End If
+          ElseIf (Found <> 0) Then
+            SetErrorAt Unit, Token, "Ambiguous name: " & TokenText(Unit, Token) & " is a Public Type in " & ModuleOf(Unit, Found) & _
+              " and in " & ModuleOf(Unit, Other) & "; write the module's name in front (" & ModuleOf(Unit, Found) & "." & TokenText(Unit, Token) & ")."
+            Exit Function
+          Else
+            Found = Other
+          End If
         End If
       End If
-    End If
-    Group = Unit.Nodes(Group).NextSibling
-  Loop
+      Group = Unit.Nodes(Group).NextSibling
+    Loop
+  Next Pass
   If (Found = 0) Then
     If (Qualifier <> 0) Then
       SetErrorAt Unit, Token, "There is no Public Type """ & TokenText(Unit, Token) & """ in a module called " & TokenText(Unit, Qualifier) & "."

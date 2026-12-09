@@ -222,6 +222,8 @@ End Type
 Public Type SourceUnit
   Path As String
   Index As Long           'the module's number in the program (from 1), for names in the IR
+  FirstLibrary As Long    'the number of the library's first module: the program's modules come before it, the
+                          'library's from it on (0 until the library is read)
   ModuleName As String    'its Attribute VB_Name, else the name the project gives it
   Text() As Long          'the source as code points (from 0), then the text of tokens made by AddNameToken
   TextLength As Long      'the source's length

@@ -1,7 +1,8 @@
 Attribute VB_Name = "modCompiler"
 'Compiles a source file, or a project of several modules, into a program: read, decode, tokens, tree,
 'checks, LLVM IR, program. Each module is its own unit; the units only meet where one module's declarations
-'are copied into the others, in the project's order.
+'are copied into the others, in the project's order. The library's modules (library\Windows.UBE) follow the
+'program's in every program; they see each other, and the program sees them, but they never see the program.
 Option Explicit
 
 Private Const NO_MAIN As String = "The program has no Sub Main() or Function Main() As Long to start in."
@@ -10,8 +11,12 @@ Private Const NO_MAIN As String = "The program has no Sub Main() or Function Mai
 'and returns the exit code.
 Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As String) As Long
   Dim Project As SourceUnit
+  Dim Library As SourceUnit
   Dim Modules() As ProjectModule
+  Dim LibraryModules() As ProjectModule
   Dim ModuleCount As Long
+  Dim LibraryCount As Long
+  Dim Count As Long
   Dim Units() As SourceUnit
   Dim Index As Long
   Dim Other As Long
@@ -23,12 +28,14 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
   Dim ModulesIR As String
   Dim IRText As String
   Dim Problem As String
+  Dim LibraryPath As String
+  Dim Looked As String
   Dim Result As Long
 
   'Which modules make the program.
   If IsProjectPath(SourcePath) Then
     Project.Path = SourcePath
-    Result = ReadUnitText(Project, True)
+    Result = ReadUnitText(Project, "source file")
     If (Result <> 0) Then
       CompileProgram = Result
       Exit Function
@@ -45,57 +52,54 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
     Modules(1).Name = FileTitle(SourcePath)
   End If
 
-  'Each module: read, decode, tokens, tree; its name; no two of one name.
-  ReDim Units(1 To ModuleCount) As SourceUnit
-  For Index = 1 To ModuleCount
-    Units(Index).Path = Modules(Index).Path
-    Units(Index).Index = Index
-    If (Len(Project.Path) > 0) Then
-      Problem = ModuleFileProblem(Modules(Index).Path)
-      If (Len(Problem) > 0) Then
-        SetError Project, Problem, Modules(Index).Line, Modules(Index).Column
-        CompileProgram = Rejected(Project)
-        Exit Function
-      End If
-    End If
-    Result = ReadUnitText(Units(Index), (Len(Project.Path) = 0))
-    If (Result <> 0) Then
-      CompileProgram = Result
-      Exit Function
-    End If
-    If Not HasError(Units(Index)) Then ScanTokens Units(Index)
-    If Not HasError(Units(Index)) Then ParseModule Units(Index)
-    If HasError(Units(Index)) Then
-      CompileProgram = Rejected(Units(Index))
-      Exit Function
-    End If
-    Units(Index).ModuleName = AttributeName(Units(Index))
-    If (Len(Units(Index).ModuleName) = 0) Then Units(Index).ModuleName = Modules(Index).Name
-    For Other = 1 To (Index - 1)
-      If (FoldName(Units(Other).ModuleName) = FoldName(Units(Index).ModuleName)) Then
-        SetError Project, "There is already a module called " & Units(Index).ModuleName & " (line " & CStr(Modules(Other).Line) & _
-          "); each module needs a name of its own (VB6: Name conflicts with existing module).", Modules(Index).Line, Modules(Index).Column
-        CompileProgram = Rejected(Project)
-        Exit Function
-      End If
-    Next Other
+  'The library's modules (LANGUAGE.md, "A minimal compiler"): they follow the program's.
+  LibraryPath = HostFindLibrary(Looked)
+  If (Len(LibraryPath) = 0) Then
+    HostWriteError "Error: The library was not found. UBE needs its library folder, with Windows.UBE in it, in the compiler's own folder or one folder up; it looked for " & Looked & "."
+    CompileProgram = EXIT_CANNOT_RUN
+    Exit Function
+  End If
+  Library.Path = LibraryPath
+  Result = ReadUnitText(Library, "library file")
+  If (Result <> 0) Then
+    CompileProgram = Result
+    Exit Function
+  End If
+  If Not HasError(Library) Then LibraryCount = ReadProject(Library, LibraryModules)
+  If HasError(Library) Then
+    CompileProgram = LibraryRejected(Library)
+    Exit Function
+  End If
+
+  'Each module: read, decode, tokens, tree; its name; no two of one name among the program's, nor among the
+  'library's (a program's module may have the name of one of the library's: it wins).
+  Count = (ModuleCount + LibraryCount)
+  ReDim Units(1 To Count) As SourceUnit
+  For Index = 1 To Count
+    Units(Index).FirstLibrary = (ModuleCount + 1)
   Next Index
+  Result = LoadModules(Units, 1, Modules, ModuleCount, Project)
+  If (Result = 0) Then Result = LoadModules(Units, (ModuleCount + 1), LibraryModules, LibraryCount, Library)
+  If (Result <> 0) Then
+    CompileProgram = Result
+    Exit Function
+  End If
 
   'The user-defined types of every module, which any module's declarations may use.
-  For Index = 1 To ModuleCount
+  For Index = 1 To Count
     If Not CheckTypes(Units(Index)) Then
       CompileProgram = Rejected(Units(Index))
       Exit Function
     End If
   Next Index
-  For Index = 1 To ModuleCount
-    For Other = 1 To ModuleCount
-      If (Other <> Index) Then CopyTypes Units(Index), Units(Other)
+  For Index = 1 To Count
+    For Other = 1 To Count
+      If CanSee(Units(Index), Other) Then CopyTypes Units(Index), Units(Other)
     Next Other
   Next Index
 
-  'What each module shows the others; then the one Main.
-  For Index = 1 To ModuleCount
+  'What each module shows the others; then the one Main, among the program's modules.
+  For Index = 1 To Count
     If Not CheckDeclarations(Units(Index)) Then
       CompileProgram = Rejected(Units(Index))
       Exit Function
@@ -125,28 +129,28 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
     Exit Function
   End If
 
-  'Every module gets the others' declarations, then its procedures are checked.
-  For Index = 1 To ModuleCount
-    For Other = 1 To ModuleCount
-      If (Other <> Index) Then CopyDeclarations Units(Index), Units(Other)
+  'Every module gets the declarations of the modules it sees, then its procedures are checked.
+  For Index = 1 To Count
+    For Other = 1 To Count
+      If CanSee(Units(Index), Other) Then CopyDeclarations Units(Index), Units(Other)
     Next Other
   Next Index
 
   'The values of the modules' constants (they may use each other's).
-  Index = EvaluateAllConstants(Units, ModuleCount)
+  Index = EvaluateAllConstants(Units, Count)
   If (Index <> 0) Then
     CompileProgram = Rejected(Units(Index))
     Exit Function
   End If
 
-  For Index = 1 To ModuleCount
+  For Index = 1 To Count
     If Not CheckModule(Units(Index)) Then
       CompileProgram = Rejected(Units(Index))
       Exit Function
     End If
   Next Index
 
-  For Index = 1 To ModuleCount
+  For Index = 1 To Count
     ModulesIR = ModulesIR & EmitModule(Units(Index), UsesDivide, UsesMemory)
   Next Index
   IRText = EmitShared(UsesDivide) & ModulesIR & vbLf & HostStartupIR(Units(MainUnit).Nodes(MainNode).Kind = NODE_FUNCTION, UsesMemory)
@@ -159,21 +163,78 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
   CompileProgram = Result
 End Function
 
-'Reads and decodes a unit's file. A file that cannot be read gives a message and EXIT_CANNOT_RUN when it is
-'the file named on the command line (IsGiven); a module of a project was checked before (ModuleFileProblem).
-'Returns 0, or the exit code after writing the message. A decoding error is left in the unit.
-Private Function ReadUnitText(Unit As SourceUnit, ByVal IsGiven As Boolean) As Long
+'Reads, decodes, scans and parses the modules Modules(1 To Count) into Units(First ...), and names them. List
+'is the project file that names them (its Path is "" for a single source file given on the command line).
+'Two modules of one name among them are refused. Returns 0, or the exit code after writing the message.
+Private Function LoadModules(Units() As SourceUnit, ByVal First As Long, Modules() As ProjectModule, ByVal Count As Long, List As SourceUnit) As Long
+  Dim Index As Long
+  Dim Other As Long
+  Dim Unit As Long
+  Dim Problem As String
+  Dim What As String
+
+  If (Len(List.Path) = 0) Then
+    What = "source file"
+  ElseIf (First = 1) Then
+    What = "module file"
+  Else
+    What = "library file"
+  End If
+  For Index = 1 To Count
+    Unit = ((First + Index) - 1)
+    Units(Unit).Path = Modules(Index).Path
+    Units(Unit).Index = Unit
+    If (Len(List.Path) > 0) Then
+      Problem = ModuleFileProblem(Modules(Index).Path)
+      If (Len(Problem) > 0) Then
+        SetError List, Problem, Modules(Index).Line, Modules(Index).Column
+        LoadModules = ListRejected(List, First)
+        Exit Function
+      End If
+    End If
+    LoadModules = ReadUnitText(Units(Unit), What)
+    If (LoadModules <> 0) Then Exit Function
+    If Not HasError(Units(Unit)) Then ScanTokens Units(Unit)
+    If Not HasError(Units(Unit)) Then ParseModule Units(Unit)
+    If HasError(Units(Unit)) Then
+      LoadModules = Rejected(Units(Unit))
+      Exit Function
+    End If
+    Units(Unit).ModuleName = AttributeName(Units(Unit))
+    If (Len(Units(Unit).ModuleName) = 0) Then Units(Unit).ModuleName = Modules(Index).Name
+    For Other = 1 To (Index - 1)
+      If (FoldName(Units((First + Other) - 1).ModuleName) = FoldName(Units(Unit).ModuleName)) Then
+        SetError List, "There is already a module called " & Units(Unit).ModuleName & " (line " & CStr(Modules(Other).Line) & _
+          "); each module needs a name of its own (VB6: Name conflicts with existing module).", Modules(Index).Line, Modules(Index).Column
+        LoadModules = ListRejected(List, First)
+        Exit Function
+      End If
+    Next Other
+  Next Index
+End Function
+
+'Tells whether a unit sees the declarations of the unit numbered Other: every other module of the program
+'and of the library, except that the library's modules never see the program's.
+Private Function CanSee(Unit As SourceUnit, ByVal Other As Long) As Boolean
+  If (Other = Unit.Index) Then Exit Function
+  If (Unit.Index >= Unit.FirstLibrary) Then
+    CanSee = (Other >= Unit.FirstLibrary)
+  Else
+    CanSee = True
+  End If
+End Function
+
+'Reads and decodes a unit's file. A file that cannot be read gives a message that calls it What ("source
+'file", "module file" or "library file") and EXIT_CANNOT_RUN. Returns 0, or the exit code after writing the
+'message. A decoding error is left in the unit.
+Private Function ReadUnitText(Unit As SourceUnit, ByVal What As String) As Long
   Dim Bytes() As Byte
   Dim Count As Long
   Dim ErrorCode As Long
 
   ErrorCode = HostReadFile(Unit.Path, Bytes, Count)
   If (ErrorCode <> 0) Then
-    If IsGiven Then
-      HostWriteError "Error: The source file """ & Unit.Path & """ cannot be read: " & HostErrorText(ErrorCode)
-    Else
-      HostWriteError "Error: The module file """ & Unit.Path & """ cannot be read: " & HostErrorText(ErrorCode)
-    End If
+    HostWriteError "Error: The " & What & " """ & Unit.Path & """ cannot be read: " & HostErrorText(ErrorCode)
     ReadUnitText = EXIT_CANNOT_RUN
     Exit Function
   End If
@@ -224,8 +285,27 @@ Private Function FileTitle(ByVal Path As String) As String
   Next Index
 End Function
 
-'Writes a unit's error and returns the exit code for a rejected source.
+'Writes a unit's error and returns the exit code: a rejected source, or for a module of the library one that
+'cannot run (the library is part of UBE, not of the program).
 Private Function Rejected(Unit As SourceUnit) As Long
+  If (Unit.FirstLibrary > 0) Then
+    If (Unit.Index >= Unit.FirstLibrary) Then
+      Rejected = LibraryRejected(Unit)
+      Exit Function
+    End If
+  End If
   HostWriteError ErrorMessage(Unit)
   Rejected = EXIT_SOURCE_REJECTED
+End Function
+
+'Writes the error of the library's project file or one of its modules and returns EXIT_CANNOT_RUN.
+Private Function LibraryRejected(Unit As SourceUnit) As Long
+  HostWriteError ErrorMessage(Unit) & " (in UBE's library)"
+  LibraryRejected = EXIT_CANNOT_RUN
+End Function
+
+'Writes the error recorded in a list of modules: the program's project file, or the library's (its modules
+'start at First > 1).
+Private Function ListRejected(List As SourceUnit, ByVal First As Long) As Long
+  If (First = 1) Then ListRejected = Rejected(List) Else ListRejected = LibraryRejected(List)
 End Function

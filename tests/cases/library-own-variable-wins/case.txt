@@ -1,0 +1,4 @@
+# A program's own variable called Abs wins.
+compiler-exit = 0
+no-message = yes
+program-exit = 7
