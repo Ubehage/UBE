@@ -2921,7 +2921,7 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
   End If
 End Function
 
-'Checks that UBE's library has the routines Strings need (library\Strings.bas): StringCopy, StringFree,
+'Checks that UBE's library has the routines Strings need (std-lib\Strings.bas): StringCopy, StringFree,
 'StringLength, StringJoin, StringFromWhole and StringCompare in its module Strings. Token is the String that
 'needs them. Returns False after recording an error.
 Private Function RequireStrings(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long) As Boolean

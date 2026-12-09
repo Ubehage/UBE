@@ -10,7 +10,7 @@ Public Const TYPE_LONGLONG As Long = 4
 Public Const TYPE_BOOLEAN As Long = 5     'True is -1, False is 0; any other value stored becomes True
 Public Const TYPE_LONGPTR As Long = 6     'a pointer or handle: 64 bits on 64-bit Windows, the same as LongLong
 Public Const TYPE_RECORD As Long = 7      'a user-defined type; the Dim's Record names which
-Public Const TYPE_STRING As Long = 8      'a String: the address of its characters (64 bits), 0 when it is empty (library\Strings.bas)
+Public Const TYPE_STRING As Long = 8      'a String: the address of its characters (64 bits), 0 when it is empty (std-lib\Strings.bas)
 
 'Returns the type a type name stands for (TYPE_NONE when UBE does not know it). FoldedName is lower case.
 Public Function TypeFromName(ByVal FoldedName As String) As Long

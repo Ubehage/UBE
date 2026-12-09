@@ -1,8 +1,8 @@
 Attribute VB_Name = "modCompiler"
 'Compiles a source file, or a project of several modules, into a program: read, decode, tokens, tree,
 'checks, LLVM IR, program. Each module is its own unit; the units only meet where one module's declarations
-'are copied into the others, in the project's order. The library's modules (library\Windows.UBE) follow the
-'program's in every program; they see each other, and the program sees them, but they never see the program.
+'are copied into the others, in the project's order. The library's modules (std-lib\UBECore.vbp, then its
+'part for this system, std-lib\win-lib\UBEWin.vbp on Windows) follow the program's in every program; they see each other, and the program sees them, but they never see the program.
 Option Explicit
 
 Private Const NO_MAIN As String = "The program has no Sub Main() or Function Main() As Long to start in."
@@ -14,6 +14,9 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
   Dim Library As SourceUnit
   Dim Modules() As ProjectModule
   Dim LibraryModules() As ProjectModule
+  Dim Platform As SourceUnit
+  Dim PlatformModules() As ProjectModule
+  Dim PlatformCount As Long
   Dim ModuleCount As Long
   Dim LibraryCount As Long
   Dim Count As Long
@@ -55,7 +58,7 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
   'The library's modules (LANGUAGE.md, "A minimal compiler"): they follow the program's.
   LibraryPath = HostFindLibrary(Looked)
   If (Len(LibraryPath) = 0) Then
-    HostWriteError "Error: The library was not found. UBE needs its library folder, with Windows.UBE in it, in the compiler's own folder or one folder up; it looked for " & Looked & "."
+    HostWriteError "Error: The library was not found. UBE needs its library folder, std-lib with UBECore.vbp in it, in the compiler's own folder or one folder up; it looked for " & Looked & "."
     CompileProgram = EXIT_CANNOT_RUN
     Exit Function
   End If
@@ -70,16 +73,43 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
     CompileProgram = LibraryRejected(Library)
     Exit Function
   End If
+  'Then the library's part for this system (std-lib\win-lib\UBEWin.vbp on Windows); its modules follow.
+  Platform.Path = HostPlatformLibrary(LibraryPath)
+  Result = ReadUnitText(Platform, "library file")
+  If (Result <> 0) Then
+    CompileProgram = Result
+    Exit Function
+  End If
+  If Not HasError(Platform) Then PlatformCount = ReadProject(Platform, PlatformModules)
+  If HasError(Platform) Then
+    CompileProgram = LibraryRejected(Platform)
+    Exit Function
+  End If
 
   'Each module: read, decode, tokens, tree; its name; no two of one name among the program's, nor among the
   'library's (a program's module may have the name of one of the library's: it wins).
-  Count = (ModuleCount + LibraryCount)
+  Count = (ModuleCount + LibraryCount + PlatformCount)
   ReDim Units(1 To Count) As SourceUnit
   For Index = 1 To Count
     Units(Index).FirstLibrary = (ModuleCount + 1)
   Next Index
   Result = LoadModules(Units, 1, Modules, ModuleCount, Project)
   If (Result = 0) Then Result = LoadModules(Units, (ModuleCount + 1), LibraryModules, LibraryCount, Library)
+  If (Result = 0) Then Result = LoadModules(Units, (ModuleCount + LibraryCount + 1), PlatformModules, PlatformCount, Platform)
+  If (Result = 0) Then
+    'A module of the library's part for this system needs a name no other module of the library has.
+    For Index = 1 To PlatformCount
+      For Other = (ModuleCount + 1) To (ModuleCount + LibraryCount)
+        If (FoldName(Units(ModuleCount + LibraryCount + Index).ModuleName) = FoldName(Units(Other).ModuleName)) Then
+          SetError Platform, "The library already has a module called " & Units(Other).ModuleName & " (in " & Library.Path & _
+            "); each module needs a name of its own.", PlatformModules(Index).Line, PlatformModules(Index).Column
+          Result = ListRejected(Platform, (ModuleCount + LibraryCount + 1))
+          Exit For
+        End If
+      Next Other
+      If (Result <> 0) Then Exit For
+    Next Index
+  End If
   If (Result <> 0) Then
     CompileProgram = Result
     Exit Function

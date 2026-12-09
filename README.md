@@ -11,11 +11,7 @@ native 64-bit programs through LLVM.
 
 ## A fresh start
 
-UBE started again from an empty folder on 2026-12-08. Earlier attempts built on a foundation that turned
-out to be wrong, and every reset kept building on it. Their history is still in this repository, but
-nothing comes back because it existed.
-
-This time UBE grows one small, tested step at a time. Nothing counts as working until a test shows it.
+UBE is being built from scratch, after a period of valuable experimenting.
 
 ## Vision
 
@@ -41,7 +37,7 @@ The road ahead:
 **Where UBE is today:** at the very beginning.
 
 - **Works:** the smallest program that does something you can check. This compiles into a real 64-bit
-  .exe of 2 KB, with no runtime and no C library, whose exit code is 42:
+  .exe of 2 KB, with no runtime, whose exit code is 42:
 
   ```vb
   Function Main() As Long
@@ -94,9 +90,10 @@ automated tests and Ube's requirements; project ownership and design authority r
 
 Building UBE needs only VB6: open `bootstrap\UBE.vbp` and make it. That gives `ube.exe`, the *seed*, which
 will one day compile UBE's own source. Making programs with it needs [LLVM](https://llvm.org) (clang and
-lld) in `C:\Program Files\LLVM`, and UBE's `library` folder, which every program is compiled with: UBE
-looks for it in its own folder and one folder up, so `ube.exe` made in `bootstrap` finds it as it is. To
-use `ube.exe` somewhere else, copy the `library` folder next to it.
+lld) in `C:\Program Files\LLVM`, and UBE's standard library, the `std-lib` folder, which every program is
+compiled with: UBE looks for it in its own folder and one folder up, so `ube.exe` made in `bootstrap`
+finds it as it is. To use `ube.exe` somewhere else, copy the `std-lib` folder next to it. That is also how a
+release of UBE is laid out: the programs (`ube.exe`, later the IDE) in the UBE folder, `std-lib` beside them.
 
 ```
 ube Program.bas Program.exe
@@ -111,13 +108,19 @@ The repository's folders:
 - `bootstrap`: the VB6 project that builds the seed.
 - `compiler`: the compiler itself, the part that works the same on every system.
 - `host\windows`: the small part that talks to Windows (files, console, running LLVM).
-- `library`: UBE's library, written in UBE and compiled into every program (`Windows.UBE` lists its
-  modules); what a program does not use is left out of it.
+- `std-lib`: UBE's standard library, written in UBE and compiled into every program; what a program does
+  not use is left out of it. `UBECore.vbp` lists the modules that are the same on every system, so the
+  library is easy to open and edit (VB6 itself cannot run it). What is tied to one system is in its own
+  folder: `win-lib` for Windows (listed in `win-lib\UBEWin.vbp`), later `lin-lib` and `mac-lib`.
 - `tests`: every test case and the script that runs them (`tests\run-tests.ps1`).
 - `media`: the logo and the icon.
 
 ## Changes
 
+- **0.0.39** (2026-12-09): the library is now the folder `std-lib`, with `UBECore.vbp` listing its modules.
+  The parts that talk to Windows (getting memory, copying and comparing it) moved to `std-lib\win-lib`
+  (`UBEWin.vbp`), so `Strings` is the same code on every system. A missing or damaged Windows part, or one
+  of its modules with the name of another library module, gives a message. Programs are unchanged.
 - **0.0.38** (2026-12-09): `String$` with a character code. `String$(3, 65)` is "AAA": the number is a
   Unicode character, 0 to 65535, the same on every PC (VB6 keeps only its low byte and reads 128 to 255
   through the PC's code page). A code outside 0 to 65535 is error 5.

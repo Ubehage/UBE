@@ -91,8 +91,10 @@ Private Declare Function GetExitCodeProcess Lib "kernel32" (ByVal hProcess As Lo
 Private Declare Function GetModuleFileNameW Lib "kernel32" (ByVal hModule As Long, ByVal lpFilename As Long, ByVal nSize As Long) As Long
 Private Declare Function GetCurrentDirectoryW Lib "kernel32" (ByVal nBufferLength As Long, ByVal lpBuffer As Long) As Long
 
-'The library's project file for Windows (the list of its modules), from a folder the compiler looks in.
-Private Const LIBRARY_PROJECT As String = "library\Windows.UBE"
+'The library's project file (the list of its portable modules), from a folder the compiler looks in.
+Private Const LIBRARY_PROJECT As String = "std-lib\UBECore.vbp"
+'The project of the library's Windows part, in the library's folder.
+Private Const PLATFORM_PROJECT As String = "win-lib\UBEWin.vbp"
 'The longest path Windows gives back here (with the \\?\ form).
 Private Const PATH_BUFFER As Long = 32768
 
@@ -405,7 +407,7 @@ Public Function HostRunProgram(ByVal ProgramPath As String, ByVal Arguments As S
   HostRunProgram = NO_ERROR
 End Function
 
-'Returns the path of the library's project file (library\Windows.UBE): in the compiler's own folder or one
+'Returns the path of the library's project file (std-lib\UBECore.vbp): in the compiler's own folder or one
 'folder up (the repository's layout, with the seed in bootstrap\); in the VB6 IDE, where the program is VB6
 'itself, in the current folder or one up. Returns "" when there is none, with the paths it tried, each in
 'quotes, in Looked.
@@ -438,6 +440,13 @@ Public Function HostFindLibrary(ByRef Looked As String) As String
   If (Len(Folder) > 0) Then
     If TryLibrary(Folder, Looked) Then HostFindLibrary = Folder & LIBRARY_PROJECT
   End If
+End Function
+
+'Returns the path of the project of the library's part for this system (std-lib\win-lib\UBEWin.vbp on
+'Windows), from the path of the library's project file (HostFindLibrary). Whether it is there is checked by
+'reading it.
+Public Function HostPlatformLibrary(ByVal LibraryPath As String) As String
+  HostPlatformLibrary = ParentFolder(LibraryPath) & PLATFORM_PROJECT
 End Function
 
 'Tells whether a folder (with \ at the end) holds the library's project file; adds the path to Looked.

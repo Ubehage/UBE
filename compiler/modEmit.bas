@@ -114,7 +114,7 @@ Public Function EmitModule(Unit As SourceUnit, ByRef UsesDivide As Boolean, ByRe
   EmitModule = Join(State.Lines, vbLf) & vbLf
 End Function
 
-'Writes the module's strings in quotes, each as a constant laid out like a String's memory (library\Strings.bas):
+'Writes the module's strings in quotes, each as a constant laid out like a String's memory (std-lib\Strings.bas):
 'the number of its UTF-16 characters (i64), then the characters and a 0. A String's value is the address of
 'the characters (@m<unit>.s<node>, 8 bytes in); the empty string has none (0).
 Private Sub EmitStringConstants(Unit As SourceUnit, State As EmitState)
@@ -898,7 +898,7 @@ Private Sub EmitRaisedCheck(State As EmitState, ByVal Name As String, ByVal Pref
 End Sub
 
 'Writes a call of one of the library's String routines (Name: lower case, such as "stringcopy",
-'library\Strings.bas) as part of the statement whose exits are named Prefix, with the stack check and the
+'std-lib\Strings.bas) as part of the statement whose exits are named Prefix, with the stack check and the
 'check for Err.Raise of any call. Arguments are its IR arguments ("i64 %a, i64 %b"). Returns the IR value it
 'gives, in the routine's own type (i64 for a String or a LongLong, i32 for a Long). The checks made sure the
 'library has them (RequireStrings).
@@ -942,7 +942,7 @@ Private Sub ReleaseNodeTemp(Unit As SourceUnit, State As EmitState, ByVal Node A
 End Sub
 
 'Writes a call of one of UBE's string functions (NODE_STRING_FUNCTION): its library routine
-'(library\Strings.bas) gets the Strings as they are and the numbers as LongLongs (one that does not fit is
+'(std-lib\Strings.bas) gets the Strings as they are and the numbers as LongLongs (one that does not fit is
 'error 6; Mid$ without a length gets the largest LongLong), and raises the function's errors itself. The new
 'String goes into a temporary slot (%c<node>); AscW's Long is widened. The arguments' temporary Strings are
 'freed then.

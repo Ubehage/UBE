@@ -24,8 +24,8 @@
 #                    read then (program-output cannot be used with it)
 #   time-limit     = <milliseconds the compiler may take>                              (default: 20000)
 #   library        = repository | none | <folder in the case folder>                  (default: repository)
-#                    the library the compiler finds: the repository's library folder, none at all, or the
-#                    case's own folder (it must hold a Windows.UBE)
+#                    the library the compiler finds: the repository's std-lib folder, none at all, or the
+#                    case's own folder (it must hold a UBECore.vbp, and win-lib\UBEWin.vbp)
 #   library-place  = up | next      where the library is: one folder up from the compiler, or in its own folder
 #                    (default: up, as in the repository)
 # The compiler runs as a copy in the script's work folder, so the library it finds is the one the case asks for.
@@ -171,8 +171,8 @@ function Get-Value($Case, [string]$Key, [string]$Default) {
 }
 
 # Puts a copy of the compiler in Folder\bin and a library where it looks for one: Kind 'repository' (the
-# repository's library folder), 'none', or a folder of the case (CaseFolder); Place 'up' (Folder\library) or
-# 'next' (Folder\bin\library). Returns the copy's path.
+# repository's std-lib folder), 'none', or a folder of the case (CaseFolder); Place 'up' (Folder\std-lib) or
+# 'next' (Folder\bin\std-lib). Returns the copy's path.
 function New-CompilerCopy([string]$Folder, [string]$Kind, [string]$Place, [string]$CaseFolder) {
     $bin = Join-Path $Folder 'bin'
     New-Item -ItemType Directory $bin -Force | Out-Null
@@ -181,7 +181,7 @@ function New-CompilerCopy([string]$Folder, [string]$Kind, [string]$Place, [strin
     if ($Kind -ne 'none') {
         if ($Kind -eq 'repository') { $from = $RepositoryLibrary } else { $from = Join-Path $CaseFolder $Kind }
         if (-not (Test-Path -LiteralPath $from -PathType Container)) { throw "case.txt: no library folder '$from'" }
-        if ($Place -eq 'next') { $to = Join-Path $bin 'library' } else { $to = Join-Path $Folder 'library' }
+        if ($Place -eq 'next') { $to = Join-Path $bin 'std-lib' } else { $to = Join-Path $Folder 'std-lib' }
         Copy-Item -LiteralPath $from -Destination $to -Recurse
     }
     return $copy
@@ -429,8 +429,8 @@ function Invoke-NeverCrash([int]$Seed) {
 
 New-Item -ItemType Directory $Work | Out-Null
 $total = 0; $passed = 0; $compilerMs = 0; $slowest = ''; $slowestMs = -1
-# The repository's library (tests\..\library); the compiler most cases use is a copy with it one folder up.
-$RepositoryLibrary = Join-Path (Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)) 'library'
+# The repository's library (tests\..\std-lib); the compiler most cases use is a copy with it one folder up.
+$RepositoryLibrary = Join-Path (Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)) 'std-lib'
 try {
     $SharedCompiler = New-CompilerCopy (Join-Path $Work 'ube') 'repository' 'up' ''
     foreach ($folder in (Get-ChildItem -LiteralPath $Cases -Directory | Sort-Object Name)) {

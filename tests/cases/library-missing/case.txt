@@ -2,4 +2,4 @@
 compiler-exit = 2
 library = none
 message = The library was not found
-message = Windows.UBE
+message = UBECore.vbp

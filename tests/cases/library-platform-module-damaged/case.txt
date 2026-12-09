@@ -1,0 +1,4 @@
+# A damaged module in the Windows part: its own message, no crash.
+compiler-exit = 2
+library = lib
+message = WinBroken.bas(3,
