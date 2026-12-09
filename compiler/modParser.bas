@@ -1402,6 +1402,13 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
     If SymbolIs(Unit, (Member + 1), "(") Then
       Closing = ClosingParenthesis(Unit, (Member + 1))
       If (Closing <> 0) Then
+        'Members of an element may follow: T(1).L = 5.
+        If SymbolIs(Unit, (Closing + 1), ".") Then
+          If Not StartsDotName(Unit, (Closing + 1)) Then
+            Closing = QualifiedEnd(Unit, Closing)
+            If (Closing = 0) Then Exit Sub
+          End If
+        End If
         If SymbolIs(Unit, (Closing + 1), "=") Then
           ParseElementAssignment Unit, Container, Token, Member
           Exit Sub
@@ -1438,6 +1445,7 @@ End Sub
 Private Sub ParseElementAssignment(Unit As SourceUnit, ByVal Container As Long, ByVal First As Long, ByVal Last As Long)
   Dim Node As Long
   Dim CallNode As Long
+  Dim Member As Long
   Dim FirstArgument As Long
   Dim LastArgument As Long
 
@@ -1452,6 +1460,15 @@ Private Sub ParseElementAssignment(Unit As SourceUnit, ByVal Container As Long, 
   Unit.Nodes(CallNode).FirstChild = FirstArgument
   Unit.Nodes(CallNode).LastChild = LastArgument
   Unit.Nodes(Node).Index = CallNode
+  If SymbolIs(Unit, Unit.Cursor, ".") Then
+    'Members of the element (T(1).L = 5): a NODE_MEMBER over the call is the target (checked by ParseStatement).
+    Member = AddNode(Unit, NODE_MEMBER, (Unit.Cursor + 1), 0)
+    Unit.Nodes(Member).Extra = QualifiedEnd(Unit, (Unit.Cursor - 1))
+    Unit.Nodes(Member).Flags = CALL_TARGET
+    SetChildren Unit, Member, CallNode, 0
+    Unit.Cursor = (Unit.Nodes(Member).Extra + 1)
+    Unit.Nodes(Node).Index = Member
+  End If
   'The = after the ).
   Call TakeToken(Unit)
   Unit.Nodes(Node).Extra = ParseValue(Unit)

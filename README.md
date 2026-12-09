@@ -55,11 +55,11 @@ The road ahead:
   labels and `GoTo`, run-time errors (`Err`, `On Error`, `Resume`, `Err.Raise`, `WasError`), procedures in
   DLLs (`Declare`, `LongPtr`), user-defined types (members `N.A.L`, whole records `Y = X`, Functions
   that return one, `With`, `Len` and `LenB`), reading and writing memory (`VarPtr`, `PeekLong`,
-  `PokeLong` and the other sizes), fixed-size arrays of whole numbers (`Dim A(1 To 10) As Long`, up to 60
-  dimensions, `LBound`, `UBound`), and programs of several modules (also `Module2.S`).
+  `PokeLong` and the other sizes), fixed-size arrays of whole numbers and of records (`Dim A(1 To 10) As Long`,
+  up to 60 dimensions, `LBound`, `UBound`, `T(I).L`), and programs of several modules (also `Module2.S`).
 - **Tested:** over 1300 test cases, and a test that feeds the compiler over four thousand damaged files:
   it never crashes.
-- **Next:** arrays of records and arrays in a `Type`; large local arrays that do not need the stack.
+- **Next:** arrays in a `Type`; large local arrays that do not need the stack.
 
 ## Frequently Asked Questions
 
@@ -110,6 +110,13 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.31** (2026-12-09): arrays of records: `Dim T(10) As TA`, in procedures and modules (also `Public`,
+  and of another module's `Public Type`). An element is a record: its members are used like variables
+  (`T(I).L = 5`, `X = O(1).A.L`, passed `ByRef`, `VarPtr(T(1).L)`), a whole record can be stored into an
+  element and read out of one (`T(0) = X`, `Y = T(2)`, `T(0) = Make(1)`), and an element can be passed to a
+  record parameter, which then changes the element itself. `With T(I)` stays on the element it started
+  with, as in VB6, even when `I` changes inside the block. Refused when compiling: an element of a record
+  where a number is needed, a record of another `Type`, and members of an array of numbers.
 - **0.0.30** (2026-12-09): fixed-size arrays of whole numbers and `Boolean`, in procedures and modules
   (also `Public`, used from other modules): `Dim A(10) As Long` is `0 To 10`, `Dim M(1 To 2, 1 To 3)`
   has two dimensions, up to 60. Bounds are constant expressions. An element is used like a variable

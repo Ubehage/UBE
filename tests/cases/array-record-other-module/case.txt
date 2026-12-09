@@ -1,0 +1,4 @@
+# A Public array of records of another module, of a Type of that module.
+source = Program.UBE
+compiler-exit = 0
+program-exit = 11

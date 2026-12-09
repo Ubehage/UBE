@@ -834,7 +834,8 @@ Private Function CheckRecordArgument(Unit As SourceUnit, ByVal Argument As Long,
   End If
   Wanted = TokenText(Unit, Unit.Nodes(Parameter).Token) & " of " & TokenText(Unit, Unit.Nodes(Procedure).Extra) & " is a record (" & _
     TokenText(Unit, Unit.Nodes(Unit.Nodes(Parameter).Record).Extra) & ")"
-  If ((Unit.Nodes(Top).Kind <> NODE_NAME) And (Unit.Nodes(Top).Kind <> NODE_CALL) And (Unit.Nodes(Top).Kind <> NODE_MEMBER)) Then
+  If ((Unit.Nodes(Top).Kind <> NODE_NAME) And (Unit.Nodes(Top).Kind <> NODE_CALL) And (Unit.Nodes(Top).Kind <> NODE_MEMBER) And _
+      (Unit.Nodes(Top).Kind <> NODE_INDEX)) Then
     SetErrorAt Unit, Unit.Nodes(Argument).Token, "ByRef argument type mismatch: " & Wanted & "; only a record of that Type can be passed to it."
     Exit Function
   End If
@@ -850,6 +851,8 @@ Private Function CheckRecordArgument(Unit As SourceUnit, ByVal Argument As Long,
   'A variable's record is passed itself; a Function's record is passed as it is (the callee may change it).
   If (Unit.Nodes(Top).Kind = NODE_NAME) Then
     If (Unit.Nodes(Unit.Nodes(Top).Link).Kind = NODE_DIM) Then Unit.Nodes(Argument).Flags = ARGUMENT_BY_REFERENCE
+  ElseIf IsElement(Unit, Top) Then
+    Unit.Nodes(Argument).Flags = ARGUMENT_BY_REFERENCE
   End If
   CheckRecordArgument = True
 End Function
@@ -862,6 +865,10 @@ Private Function CheckRecordUse(Unit As SourceUnit, Scope As NameScope, ByVal No
   CheckRecordUse = True
   If (ReferenceType(Unit, Node) <> TYPE_RECORD) Then Exit Function
   If ((Node = Scope.RecordValue) Or IsWholeArgument(Unit, Node, Top)) Then Exit Function
+  'The target of an assignment (T(1).A = X), checked by CheckElementAssignment.
+  If (Unit.Nodes(Node).Kind = NODE_MEMBER) Then
+    If (Unit.Nodes(Node).Flags = CALL_TARGET) Then Exit Function
+  End If
   If (Node < Top) Then
     If ((Unit.Nodes(Node + 1).Kind = NODE_MEMBER) Or (Unit.Nodes(Node + 1).Kind = NODE_LEN)) Then
       If (Unit.Nodes(Node + 1).FirstChild = Node) Then Exit Function
@@ -884,7 +891,17 @@ Private Function CheckCallMembers(Unit As SourceUnit, Scope As NameScope, ByVal 
   Dim Offset As Long
 
   CallNode = Unit.Nodes(Node).FirstChild
-  Value = Unit.Nodes(Unit.Nodes(CallNode).Link).Link
+  If (Unit.Nodes(CallNode).Kind = NODE_INDEX) Then
+    'An array's element: the array's Dim has the type.
+    Value = Unit.Nodes(CallNode).Link
+    If (Unit.Nodes(Value).Flags <> TYPE_RECORD) Then
+      SetErrorAt Unit, Unit.Nodes(Node).Token, TokenText(Unit, Unit.Nodes(CallNode).Token) & " is an array of " & TypeTitle(Unit.Nodes(Value).Flags, False) & _
+        ", not of records; its elements have no members (VB6: Invalid qualifier)."
+      Exit Function
+    End If
+  Else
+    Value = Unit.Nodes(Unit.Nodes(CallNode).Link).Link
+  End If
   If (Value = 0) Then
     SetErrorAt Unit, Unit.Nodes(Node).Token, TokenText(Unit, Unit.Nodes(CallNode).Token) & " gives no record; it has no members."
     Exit Function
@@ -1318,10 +1335,7 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
   Dim Value As Long
 
   If (Unit.Nodes(Statement).Index <> 0) Then
-    'An array's element: the expression holds the indexes, the target (CheckTarget) and the value, in that order.
-    If Not CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
-    Unit.Nodes(Statement).Link = Unit.Nodes(Unit.Nodes(Statement).Index).Link
-    CheckAssignment = CheckLoneNumber(Unit, Unit.Nodes(Statement).Extra, Unit.Nodes(Unit.Nodes(Statement).Link).Flags)
+    CheckAssignment = CheckElementAssignment(Unit, Scope, Statement)
     Exit Function
   End If
   Token = Unit.Nodes(Statement).Token
@@ -1394,6 +1408,49 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
   If Not CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
   If Not CheckLoneNumber(Unit, Unit.Nodes(Statement).Extra, TargetType) Then Exit Function
   CheckAssignment = True
+End Function
+
+'Checks <element> = <value>, where the element is an array's (A(I), or members of one: T(I).L): the
+'expression holds the indexes, the target (CheckTarget) and the value, in that order. A record element or
+'member takes only a record of its own Type. Links the statement to the array's Dim (and its Member).
+'Returns False after recording an error.
+Private Function CheckElementAssignment(Unit As SourceUnit, Scope As NameScope, ByVal Statement As Long) As Boolean
+  Dim Target As Long
+  Dim Value As Long
+  Dim Element As Long
+  Dim Ok As Boolean
+
+  Value = Unit.Nodes(Statement).Extra
+  'The value may be a whole record here; whether the target takes one is checked below.
+  Scope.RecordValue = Value
+  Ok = CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Value)
+  Scope.RecordValue = 0
+  If Not Ok Then Exit Function
+  Target = Unit.Nodes(Statement).Index
+  Element = Target
+  If (Unit.Nodes(Target).Kind = NODE_MEMBER) Then Element = Unit.Nodes(Target).FirstChild
+  Unit.Nodes(Statement).Link = Unit.Nodes(Element).Link
+  Unit.Nodes(Statement).Member = Unit.Nodes(Target).Member
+  If (ReferenceType(Unit, Statement) = TYPE_RECORD) Then
+    If (ReferenceType(Unit, Value) = TYPE_RECORD) Then
+      If IsSameRecord(Unit, ReferenceRecord(Unit, Value), ReferenceRecord(Unit, Statement)) Then
+        CheckElementAssignment = True
+        Exit Function
+      End If
+    End If
+    SetErrorAt Unit, FirstToken(Unit, Element), "This element is a record (" & TokenText(Unit, Unit.Nodes(ReferenceRecord(Unit, Statement)).Extra) & _
+      "); only a record of that Type can be stored in it (VB6: Type mismatch)."
+    Exit Function
+  End If
+  If (ReferenceType(Unit, Value) = TYPE_RECORD) Then
+    If (Unit.Nodes(Value).Kind = NODE_MEMBER) Then
+      ReportRecordValue Unit, FirstToken(Unit, Unit.Nodes(Value).FirstChild), ReferenceRecord(Unit, Value)
+    Else
+      ReportRecordValue Unit, FirstToken(Unit, Value), ReferenceRecord(Unit, Value)
+    End If
+    Exit Function
+  End If
+  CheckElementAssignment = CheckLoneNumber(Unit, Value, ReferenceType(Unit, Statement))
 End Function
 
 'Puts the line labels of a procedure into Scope.Labels, so a GoTo may jump forward. Labels have names of
@@ -1584,21 +1641,31 @@ Private Function CheckByReference(Unit As SourceUnit, ByVal Argument As Long, By
     Exit Function
   End If
   If (Unit.Nodes(Parameter).Link <> PARAMETER_BYREF) Then Exit Function
-  If ((Unit.Nodes(Top).Kind <> NODE_NAME) And (Unit.Nodes(Top).Kind <> NODE_INDEX)) Then Exit Function
-  Start = FirstToken(Unit, Top)
-  If (Start <> Unit.Nodes(Argument).Token) Then Exit Function
-  Variable = Unit.Nodes(Top).Link
-  If (Unit.Nodes(Variable).Kind <> NODE_DIM) Then Exit Function
-  If (Unit.Nodes(Top).Member <> 0) Then Variable = Unit.Nodes(Top).Member
-  If Not IsSameStorage(Unit.Nodes(Variable).Flags, Unit.Nodes(Parameter).Flags) Then
-    If (Unit.Nodes(Top).Kind = NODE_INDEX) Then
-      Described = "an element of " & TokenText(Unit, Unit.Nodes(Top).Token)
-      Copy = "the element in parentheses"
+  If IsElement(Unit, Top) Then
+    'An array's element, or a member of one.
+    Start = FirstToken(Unit, ElementOf(Unit, Top))
+    If (Start <> Unit.Nodes(Argument).Token) Then Exit Function
+    Variable = Unit.Nodes(ElementOf(Unit, Top)).Link
+    If (Unit.Nodes(Top).Member <> 0) Then
+      Variable = Unit.Nodes(Top).Member
+      Described = "the member " & TokenText(Unit, Unit.Nodes(Top).Extra)
     Else
-      Described = TokenText(Unit, Unit.Nodes(Top).Token)
-      Copy = "(" & Described & ")"
+      Described = "an element of " & TokenText(Unit, Unit.Nodes(Top).Token)
     End If
-    SetErrorAt Unit, Unit.Nodes(Top).Token, "ByRef argument type mismatch: " & Described & " is " & _
+    Copy = "it in parentheses"
+  Else
+    If (Unit.Nodes(Top).Kind <> NODE_NAME) Then Exit Function
+    Start = FirstToken(Unit, Top)
+    If (Start <> Unit.Nodes(Argument).Token) Then Exit Function
+    Variable = Unit.Nodes(Top).Link
+    If (Unit.Nodes(Variable).Kind <> NODE_DIM) Then Exit Function
+    If (Unit.Nodes(Top).Member <> 0) Then Variable = Unit.Nodes(Top).Member
+    Described = TokenText(Unit, Unit.Nodes(Top).Token)
+    Copy = "(" & Described & ")"
+    Start = Unit.Nodes(Top).Token
+  End If
+  If Not IsSameStorage(Unit.Nodes(Variable).Flags, Unit.Nodes(Parameter).Flags) Then
+    SetErrorAt Unit, Start, "ByRef argument type mismatch: " & Described & " is " & _
       TokenText(Unit, Unit.Nodes(Variable).Extra) & ", but " & TokenText(Unit, Unit.Nodes(Parameter).Token) & " of " & _
       TokenText(Unit, Unit.Nodes(Procedure).Extra) & " is a ByRef " & TokenText(Unit, Unit.Nodes(Parameter).Extra) & _
       ". Pass a variable of that type, or write " & Copy & " to pass a copy."
@@ -1606,6 +1673,21 @@ Private Function CheckByReference(Unit As SourceUnit, ByVal Argument As Long, By
     Exit Function
   End If
   Unit.Nodes(Argument).Flags = ARGUMENT_BY_REFERENCE
+End Function
+
+'Tells whether an expression node is an array's element (NODE_INDEX) or members of one (T(1).L), which are
+'variables.
+Private Function IsElement(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If (Unit.Nodes(Node).Kind = NODE_INDEX) Then
+    IsElement = True
+  ElseIf (Unit.Nodes(Node).Kind = NODE_MEMBER) Then
+    IsElement = (Unit.Nodes(Unit.Nodes(Node).FirstChild).Kind = NODE_INDEX)
+  End If
+End Function
+
+'Returns the NODE_INDEX of an element or of members of one (IsElement).
+Private Function ElementOf(Unit As SourceUnit, ByVal Node As Long) As Long
+  If (Unit.Nodes(Node).Kind = NODE_MEMBER) Then ElementOf = Unit.Nodes(Node).FirstChild Else ElementOf = Node
 End Function
 
 'Returns how many arguments a call has.
@@ -2009,9 +2091,9 @@ Private Function CheckAddressable(Unit As SourceUnit, ByVal Argument As Long) As
   Dim Found As Long
 
   Top = Unit.Nodes(Argument).FirstChild
-  If (Unit.Nodes(Top).Kind = NODE_INDEX) Then
-    'An array's element.
-    If (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token) Then
+  If IsElement(Unit, Top) Then
+    'An array's element, or a member of one.
+    If (FirstToken(Unit, ElementOf(Unit, Top)) = Unit.Nodes(Argument).Token) Then
       CheckAddressable = True
       Exit Function
     End If
@@ -2131,9 +2213,6 @@ Private Function CheckDim(Unit As SourceUnit, Names As NameTable, ByVal Procedur
       If Not ResolveType(Unit, Node, (Unit.Nodes(Node).Token + 2)) Then Exit Function
     End If
   ElseIf Not ResolveType(Unit, Node, Unit.Nodes(Node).Extra) Then
-    Exit Function
-  ElseIf ((Unit.Nodes(Node).Bounds <> 0) And (Unit.Nodes(Node).Flags = TYPE_RECORD)) Then
-    SetErrorAt Unit, Unit.Nodes(Node).Extra, "An array of records is not supported yet."
     Exit Function
   End If
   AddName Names, Folded, Node
@@ -2290,7 +2369,8 @@ Private Function CheckWith(Unit As SourceUnit, Scope As NameScope, ByVal WithNod
   Scope.RecordValue = 0
   If Not CheckWith Then Exit Function
   CheckWith = False
-  If ((Unit.Nodes(Top).Kind <> NODE_NAME) And (Unit.Nodes(Top).Kind <> NODE_CALL) And (Unit.Nodes(Top).Kind <> NODE_MEMBER)) Then
+  If ((Unit.Nodes(Top).Kind <> NODE_NAME) And (Unit.Nodes(Top).Kind <> NODE_CALL) And (Unit.Nodes(Top).Kind <> NODE_MEMBER) And _
+      (Unit.Nodes(Top).Kind <> NODE_INDEX)) Then
     ReportWithObject Unit, WithNode
     Exit Function
   End If
@@ -2312,6 +2392,8 @@ Private Function CheckWith(Unit As SourceUnit, Scope As NameScope, ByVal WithNod
     Place = Unit.Nodes(WithNode).FirstChild
     Unit.Nodes(Place).Flags = TYPE_RECORD
     Unit.Nodes(Place).Record = Unit.Nodes(WithNode).Record
+    'An array's element is used itself: the place keeps its address, worked out once (VB6, measured).
+    If IsElement(Unit, Top) Then Unit.Nodes(Place).Link = PLACE_ADDRESS
     Unit.Nodes(WithNode).Link = Place
     Unit.Nodes(WithNode).Member = Place
   End If
@@ -2565,7 +2647,11 @@ Private Function EvaluateBounds(Unit As SourceUnit, Scope As NameScope, ByVal Di
     EvaluateBounds = True
     Exit Function
   End If
-  Bytes = WholeFromDecimal(CStr(TypeBits(Unit.Nodes(DimNode).Flags) \ 8), Overflow)
+  If (Unit.Nodes(DimNode).Flags = TYPE_RECORD) Then
+    Bytes = WholeFromDecimal(CStr(Unit.Nodes(Unit.Nodes(DimNode).Record).Size), Overflow)
+  Else
+    Bytes = WholeFromDecimal(CStr(TypeBits(Unit.Nodes(DimNode).Flags) \ 8), Overflow)
+  End If
   Bound = Unit.Nodes(DimNode).Bounds
   Do While (Bound <> 0)
     Dimension = (Dimension + 1)

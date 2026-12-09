@@ -88,9 +88,11 @@ Public Const NODE_LAST_DLL_ERROR As Long = 51 'Err.LastDllError in an expression
 Public Const NODE_TYPE As Long = 52       'a user-defined type: Token = its first token (Public, Private, Global or
                                           'Type), Extra = its name token, Link = VARIABLE_PUBLIC unless Private;
                                           'its children are its members, Dims in order
-Public Const NODE_MEMBER As Long = 53     'members after a call of a Function that returns a record (Make(7).A.L): its
-                                          'child is the call; Token = the first member's name, Extra = the last's
-                                          '(the names are every second token); Member and Offset as for a name
+Public Const NODE_MEMBER As Long = 53     'members after a call of a Function that returns a record (Make(7).A.L), or
+                                          'after an array's element (T(1).A.L): its child is the call (NODE_INDEX);
+                                          'Token = the first member's name, Extra = the last's (the names are every
+                                          'second token); Member and Offset as for a name; Flags = CALL_TARGET when a
+                                          'value is stored into it
 Public Const NODE_LEN As Long = 54        'Len(X) or LenB(X) (Flags = 1): its child is X, Extra = X's first node; Size = the
                                           'size it gives, worked out by the checks (X is never worked out, as in VB6)
 Public Const NODE_UNUSED As Long = 55     'a node of the X of Len(X), after the checks: the emitter skips it
@@ -121,6 +123,8 @@ Public Const PARAMETER_BYREF As Long = 2   'is the caller's variable (or a copy 
 
 'Link of a module variable declared Public or Global: other modules see it. (Dim and Private: 0.)
 Public Const VARIABLE_PUBLIC As Long = 3
+'Link of a With's place (its first child) that holds the address of an array's element, not a copy of a record.
+Public Const PLACE_ADDRESS As Long = 4
 
 'Flags of NODE_ON_ERROR. On Error Resume Next is On Error GoTo 0 in UBE (owner, 2026-12-09, LANGUAGE.md).
 Public Const ON_ERROR_OFF As Long = 0     'On Error GoTo 0, On Error Resume Next: no handler
@@ -203,7 +207,8 @@ Public Type NodeInfo
                        'an array's Dim: its bytes, once its bounds are worked out (0 before)
   Length As Long       'a NODE_TYPE: the sum of its members' sizes (VB6's Len of a record, without padding)
   Bounds As Long       'an array's Dim: its first NODE_BOUND (0 for a variable that is no array)
-  Index As Long        'an assignment to an array's element: the NODE_CALL (then NODE_INDEX) of its target
+  Index As Long        'an assignment to an array's element: the NODE_CALL (then NODE_INDEX) of its target, or the
+                       'NODE_MEMBER over it (T(1).L = 5)
 End Type
 
 'A source file and everything the compiler has found in it.
