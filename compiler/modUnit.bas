@@ -126,6 +126,21 @@ Public Const NODE_STRING As Long = 63     'a string in quotes in an expression: 
 Public Const NODE_CONCAT As Long = 64     'a & b, or a + b of two Strings (made by the checks): a new String; Flags = the
                                           'VALUE_ of a plus 4 times the VALUE_ of b, set by the checks
                                           'a string comparison is a NODE_COMPARE with Size = 1
+Public Const NODE_STRING_FUNCTION As Long = 65 'Mid$, Left$, Right$, AscW, ChrW$ or String$ (also without $), made
+                                          'from a NODE_CALL by the checks: Extra = one of the STRING_FUNCTION_
+                                          'values, Link = 0; its children are its arguments, each a NODE_ARGUMENT
+                                          'right after its expression (Link = 0); gives a new String (AscW a number)
+Public Const NODE_MID_TARGET As Long = 66 'the target of the Mid$ statement, Mid$(S, Start[, Length]) = Value, made from
+                                          'the assignment's NODE_CALL by the checks (Link = 0): its arguments as for
+                                          'NODE_STRING_FUNCTION; it gives no value itself
+
+'Extra of NODE_STRING_FUNCTION: which function.
+Public Const STRING_FUNCTION_MID As Long = 1
+Public Const STRING_FUNCTION_LEFT As Long = 2
+Public Const STRING_FUNCTION_RIGHT As Long = 3
+Public Const STRING_FUNCTION_ASCW As Long = 4
+Public Const STRING_FUNCTION_CHRW As Long = 5
+Public Const STRING_FUNCTION_STRING As Long = 6
 
 'What an expression node gives, as the checks work it out (for & and comparisons).
 Public Const VALUE_NUMBER As Long = 0
@@ -454,6 +469,35 @@ Public Function StringUnits(Unit As SourceUnit, ByVal Token As Long, Units() As 
     Position = (Position + 1)
   Loop
   StringUnits = Count
+End Function
+
+'Tells whether a checked expression node makes a new String of its own when the program runs (& and the
+'string functions but AscW): a temporary, freed where its value is used.
+Public Function IsNewString(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If (Unit.Nodes(Node).Kind = NODE_CONCAT) Then
+    IsNewString = True
+  ElseIf (Unit.Nodes(Node).Kind = NODE_STRING_FUNCTION) Then
+    IsNewString = (Unit.Nodes(Node).Extra <> STRING_FUNCTION_ASCW)
+  End If
+End Function
+
+'Returns the library routine (in the module Strings) that does a string function's work (Which: a
+'STRING_FUNCTION_ value), as it is written.
+Public Function StringFunctionRoutine(ByVal Which As Long) As String
+  Select Case Which
+    Case STRING_FUNCTION_MID
+      StringFunctionRoutine = "StringMid"
+    Case STRING_FUNCTION_LEFT
+      StringFunctionRoutine = "StringLeft"
+    Case STRING_FUNCTION_RIGHT
+      StringFunctionRoutine = "StringRight"
+    Case STRING_FUNCTION_ASCW
+      StringFunctionRoutine = "StringAscW"
+    Case STRING_FUNCTION_CHRW
+      StringFunctionRoutine = "StringChrW"
+    Case Else
+      StringFunctionRoutine = "StringRepeat"
+  End Select
 End Function
 
 'Tells whether a token is the given word, ignoring the case of A-Z. Word is lower case ASCII.

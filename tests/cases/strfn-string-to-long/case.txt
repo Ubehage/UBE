@@ -1,0 +1,4 @@
+# Left$ gives a String: storing it in a Long is not supported yet (T10.5).
+compiler-exit = 1
+message = {source}(3,7): error:
+message = is not supported yet

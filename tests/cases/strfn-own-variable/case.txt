@@ -1,0 +1,4 @@
+# A program's own variable Mid wins over UBE's Mid; Mid$ is still UBE's.
+compiler-exit = 0
+no-message = yes
+program-exit = 1

@@ -1,0 +1,4 @@
+# Left$ gives no record: no members after it.
+compiler-exit = 1
+message = {source}(3,23): error:
+message = no members

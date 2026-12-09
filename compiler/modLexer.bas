@@ -67,6 +67,17 @@ Public Sub ScanTokens(Unit As SourceUnit)
             If IsInvisible(Unit.Text(Position)) Then Exit Do
             Position = (Position + 1)
           Loop
+          If (Position < Unit.TextLength) Then
+            If (Unit.Text(Position) = 36&) Then
+              '$ right after a name: part of it for UBE's string functions, not supported yet on other names.
+              If Not IsDollarName(FoldName(CodePointsToText(Unit.Text, Start, (Position - Start)))) Then
+                SetError Unit, "The type character $ on " & CodePointsToText(Unit.Text, Start, (Position - Start)) & " is not supported yet; " & _
+                  "only UBE's string functions take it: Mid$, Left$, Right$, ChrW$ and String$.", Line, ((Start - LineStart) + 1)
+                Exit Sub
+              End If
+              Position = (Position + 1)
+            End If
+          End If
           AddToken Unit, TOKEN_NAME, Start, (Position - Start), Line, ((Start - LineStart) + 1)
           If (AtLineStart And TokenIs(Unit, Unit.TokenCount, "rem")) Then
             Unit.TokenCount = (Unit.TokenCount - 1)
@@ -256,6 +267,14 @@ Private Function IsLineContinuation(Unit As SourceUnit, ByVal Position As Long) 
     End Select
   Next Index
   IsLineContinuation = True
+End Function
+
+'Tells whether a name (in lower case) may end in the type character $: UBE's string functions that have it.
+Private Function IsDollarName(ByVal Folded As String) As Boolean
+  Select Case Folded
+    Case "mid", "left", "right", "chrw", "string"
+      IsDollarName = True
+  End Select
 End Function
 
 'Tells whether a code point can start a name: a letter A-Z or a-z, or any character beyond ASCII.

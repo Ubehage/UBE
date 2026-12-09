@@ -1,0 +1,4 @@
+# $ on a name that is none of UBE's string functions is not supported yet.
+compiler-exit = 1
+message = {source}(3,7): error:
+message = not supported yet

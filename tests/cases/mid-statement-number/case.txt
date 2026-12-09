@@ -1,0 +1,4 @@
+# A number put into a String with the Mid$ statement is refused (VB6 makes it a String when it runs).
+compiler-exit = 1
+message = {source}(4,16): error:
+message = needs a String

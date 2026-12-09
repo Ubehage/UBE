@@ -1,0 +1,5 @@
+# A program with the string functions imports no more than one with Strings.
+compiler-exit = 0
+no-message = yes
+program-exit = 1
+program-imports = kernel32.dll!ExitProcess, kernel32.dll!GetProcAddress, kernel32.dll!LoadLibraryW

@@ -1604,7 +1604,7 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
       Scope.StringValue = 0
       If Not CheckAssignment Then Exit Function
       If Not IsStringNode(Unit, Value) Then
-        SetErrorAt Unit, FirstToken(Unit, Unit.Nodes(Statement).Flags), "Storing a number in a String is not supported yet; so far a String takes only a string in quotes or another String."
+        SetErrorAt Unit, ExpressionStart(Unit, Value), "Storing a number in a String is not supported yet; so far a String takes only a string in quotes or another String."
         CheckAssignment = False
       End If
       Exit Function
@@ -1639,6 +1639,14 @@ Private Function CheckElementAssignment(Unit As SourceUnit, Scope As NameScope, 
   Dim Element As Long
   Dim Ok As Boolean
 
+  Target = Unit.Nodes(Statement).Index
+  If (Unit.Nodes(Target).Kind = NODE_CALL) Then
+    If (StringFunctionOf(Unit, Scope, Target) = STRING_FUNCTION_MID) Then
+      CheckElementAssignment = CheckMidStatement(Unit, Scope, Statement)
+      Exit Function
+    End If
+    If HasError(Unit) Then Exit Function
+  End If
   Value = Unit.Nodes(Statement).Extra
   'The value may be a whole record here; whether the target takes one is checked below.
   Scope.RecordValue = Value
@@ -2218,6 +2226,239 @@ Private Sub ReportBoundArguments(Unit As SourceUnit, ByVal Token As Long, ByVal 
     Name & "(A) or " & Name & "(M, 2); " & Place & "."
 End Sub
 
+'Returns which of UBE's string functions a name (lower case) is, as a STRING_FUNCTION_ value, or 0.
+Private Function StringFunctionKind(ByVal Folded As String) As Long
+  Select Case Folded
+    Case "mid", "mid$"
+      StringFunctionKind = STRING_FUNCTION_MID
+    Case "left", "left$"
+      StringFunctionKind = STRING_FUNCTION_LEFT
+    Case "right", "right$"
+      StringFunctionKind = STRING_FUNCTION_RIGHT
+    Case "ascw"
+      StringFunctionKind = STRING_FUNCTION_ASCW
+    Case "chrw", "chrw$"
+      StringFunctionKind = STRING_FUNCTION_CHRW
+    Case "string", "string$"
+      StringFunctionKind = STRING_FUNCTION_STRING
+  End Select
+End Function
+
+'Returns which of UBE's string functions a call means (a STRING_FUNCTION_ value), or 0 when it means none or
+'the program has a name of its own like it (which wins). An ambiguous name of the program is recorded.
+Private Function StringFunctionOf(Unit As SourceUnit, Scope As NameScope, ByVal CallNode As Long) As Long
+  Dim Token As Long
+  Dim Which As Long
+
+  If (Unit.Nodes(CallNode).Qualifier <> 0) Then Exit Function
+  Token = Unit.Nodes(CallNode).Token
+  Which = StringFunctionKind(TokenFolded(Unit, Token))
+  If (Which = 0) Then Exit Function
+  If IsBuiltIn(Unit, Scope, Token, TokenFolded(Unit, Token)) Then StringFunctionOf = Which
+End Function
+
+'Tells whether argument Position (1 is the first) of a string function is a String; the others are numbers.
+Private Function IsStringArgument(ByVal Which As Long, ByVal Position As Long) As Boolean
+  If (Which = STRING_FUNCTION_CHRW) Then Exit Function
+  If (Which = STRING_FUNCTION_STRING) Then
+    IsStringArgument = (Position = 2)
+  Else
+    IsStringArgument = (Position = 1)
+  End If
+End Function
+
+'Checks a call of one of UBE's string functions (Which: a STRING_FUNCTION_ value; its arguments' expressions
+'are checked, what they give in Kinds): it gives a value, not a statement; the number of arguments; a String
+'where the function takes one and a number elsewhere, never a record (VB6 would turn a String into a number or
+'back when the program runs); the library has its routine. Makes the call a NODE_STRING_FUNCTION. Returns
+'False after recording an error.
+Private Function CheckStringFunction(Unit As SourceUnit, ByVal CallNode As Long, ByVal Which As Long, Kinds() As Long) As Boolean
+  Dim Token As Long
+  Dim Name As String
+  Dim Given As Long
+  Dim Argument As Long
+  Dim Position As Long
+  Dim Top As Long
+  Dim Place As String
+
+  Token = Unit.Nodes(CallNode).Token
+  Name = TokenText(Unit, Token)
+  If (Unit.Nodes(CallNode).Flags = 1) Then
+    SetErrorAt Unit, Token, Name & " gives a value; it cannot be a statement. Use its value, as in S = " & Name & "(...)."
+    Exit Function
+  End If
+  Given = CountArguments(Unit, CallNode)
+  If Not IsStringFunctionCount(Which, Given) Then
+    ReportStringFunctionArguments Unit, Token, Which, Given
+    Exit Function
+  End If
+  Argument = Unit.Nodes(CallNode).FirstChild
+  Do While (Argument <> 0)
+    Position = (Position + 1)
+    Top = Unit.Nodes(Argument).FirstChild
+    Select Case Position
+      Case 1
+        Place = " as its first argument"
+      Case 2
+        Place = " as its second argument"
+      Case Else
+        Place = " as its third argument"
+    End Select
+    If (ReferenceType(Unit, Top) = TYPE_RECORD) Then
+      If (Unit.Nodes(Top).Kind = NODE_MEMBER) Then
+        ReportRecordValue Unit, FirstToken(Unit, Unit.Nodes(Top).FirstChild), ReferenceRecord(Unit, Top)
+      Else
+        ReportRecordValue Unit, FirstToken(Unit, Top), ReferenceRecord(Unit, Top)
+      End If
+      Exit Function
+    End If
+    If IsStringArgument(Which, Position) Then
+      If (Kinds(Top) <> VALUE_STRING) Then
+        If (Which = STRING_FUNCTION_STRING) Then
+          SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " with a character code is not supported yet; repeat a String instead, as in " & _
+            Name & "(3, ChrW$(65))."
+        Else
+          SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " needs a String" & Place & "; this is a number (VB6 would turn it into a String when " & _
+            "the program runs, LANGUAGE.md). Make it a String with &, as in (N & """")."
+        End If
+        Exit Function
+      End If
+    ElseIf (Kinds(Top) = VALUE_STRING) Then
+      SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " needs a number" & Place & "; this is a String (VB6 would read it as a number when " & _
+        "the program runs, LANGUAGE.md)."
+      Exit Function
+    End If
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+  If (FindLibraryProcedure(Unit, "strings", FoldName(StringFunctionRoutine(Which))) = 0) Then
+    SetErrorAt Unit, Token, Name & " needs " & StringFunctionRoutine(Which) & " in the module Strings of UBE's library, and the library has none or " & _
+      "an older one. Use the library that comes with this version of UBE."
+    Exit Function
+  End If
+  Unit.Nodes(CallNode).Kind = NODE_STRING_FUNCTION
+  Unit.Nodes(CallNode).Extra = Which
+  Unit.Nodes(CallNode).Link = 0
+  CheckStringFunction = True
+End Function
+
+'Tells whether a string function takes Given arguments: Mid$ 2 or 3, Left$, Right$ and String$ 2, AscW and
+'ChrW$ 1.
+Private Function IsStringFunctionCount(ByVal Which As Long, ByVal Given As Long) As Boolean
+  Select Case Which
+    Case STRING_FUNCTION_MID
+      IsStringFunctionCount = ((Given = 2) Or (Given = 3))
+    Case STRING_FUNCTION_ASCW, STRING_FUNCTION_CHRW
+      IsStringFunctionCount = (Given = 1)
+    Case Else
+      IsStringFunctionCount = (Given = 2)
+  End Select
+End Function
+
+'Records that a string function was given another number of arguments than it takes (VB6: Argument not
+'optional, or Wrong number of arguments).
+Private Sub ReportStringFunctionArguments(Unit As SourceUnit, ByVal Token As Long, ByVal Which As Long, ByVal Given As Long)
+  Dim Name As String
+  Dim Needed As String
+  Dim Place As String
+
+  Name = TokenText(Unit, Token)
+  Select Case Which
+    Case STRING_FUNCTION_MID
+      Needed = " takes 2 or 3 arguments: the String, where to start (1 is its first character) and, if wanted, how many characters, as in " & _
+        Name & "(S, 2, 3)"
+    Case STRING_FUNCTION_LEFT, STRING_FUNCTION_RIGHT
+      Needed = " takes 2 arguments: the String and how many characters, as in " & Name & "(S, 2)"
+    Case STRING_FUNCTION_ASCW
+      Needed = " takes 1 argument: the String whose first character's code it gives, as in " & Name & "(S)"
+    Case STRING_FUNCTION_CHRW
+      Needed = " takes 1 argument: the character's code (0 to 65535), as in " & Name & "(65)"
+    Case Else
+      Needed = " takes 2 arguments: how many characters, and the String whose first character it repeats, as in " & Name & "(3, ""a"")"
+  End Select
+  If (Given = 1) Then Place = "1 is given here" Else Place = CStr(Given) & " are given here"
+  SetErrorAt Unit, Token, Name & Needed & "; " & Place & "."
+End Sub
+
+'Checks the Mid$ statement, Mid$(S, Start[, Length]) = Value (Statement: its assignment, whose target is the
+'call, checked by CheckMidTarget): the value is a String (VB6 would make a number one when the program runs).
+'Returns False after recording an error.
+Private Function CheckMidStatement(Unit As SourceUnit, Scope As NameScope, ByVal Statement As Long) As Boolean
+  Dim Value As Long
+  Dim Ok As Boolean
+
+  Value = Unit.Nodes(Statement).Extra
+  Scope.StringValue = Value
+  Ok = CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Value)
+  Scope.StringValue = 0
+  If Not Ok Then Exit Function
+  If Not IsStringNode(Unit, Value) Then
+    SetErrorAt Unit, ExpressionStart(Unit, Value), "The " & TokenText(Unit, Unit.Nodes(Unit.Nodes(Statement).Index).Token) & _
+      " statement needs a String to put in; this is a number (VB6 would make it a String when the program runs, LANGUAGE.md). " & _
+      "Make it a String with &, as in (N & """")."
+    Exit Function
+  End If
+  CheckMidStatement = True
+End Function
+
+'Checks the target of the Mid$ statement, Mid$(S, Start[, Length]) (its arguments' expressions are checked,
+'what they give in Kinds): 2 or 3 arguments; S is a String variable written alone, the one that changes
+'(VB6: Variable required); Start and Length are numbers; the library has StringPut. Makes the call a
+'NODE_MID_TARGET. Returns False after recording an error.
+Private Function CheckMidTarget(Unit As SourceUnit, ByVal CallNode As Long, Kinds() As Long) As Boolean
+  Dim Token As Long
+  Dim Name As String
+  Dim Given As Long
+  Dim Argument As Long
+  Dim Top As Long
+  Dim IsVariable As Boolean
+
+  Token = Unit.Nodes(CallNode).Token
+  Name = TokenText(Unit, Token)
+  Given = CountArguments(Unit, CallNode)
+  If ((Given < 2) Or (Given > 3)) Then
+    ReportStringFunctionArguments Unit, Token, STRING_FUNCTION_MID, Given
+    Exit Function
+  End If
+  Argument = Unit.Nodes(CallNode).FirstChild
+  Top = Unit.Nodes(Argument).FirstChild
+  If ((Unit.Nodes(Top).Kind = NODE_NAME) And (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token)) Then
+    If (Unit.Nodes(Top).Link <> 0) Then
+      If (Unit.Nodes(Unit.Nodes(Top).Link).Kind = NODE_DIM) Then IsVariable = (Kinds(Top) = VALUE_STRING)
+    End If
+  End If
+  If Not IsVariable Then
+    SetErrorAt Unit, ExpressionStart(Unit, Top), "The " & Name & " statement needs a String variable as its first argument: the String whose " & _
+      "characters it changes, written alone, as in " & Name & "(S, 2, 1) = ""Z"" (VB6: Variable required)."
+    Exit Function
+  End If
+  Argument = Unit.Nodes(Argument).NextSibling
+  Do While (Argument <> 0)
+    Top = Unit.Nodes(Argument).FirstChild
+    If (ReferenceType(Unit, Top) = TYPE_RECORD) Then
+      If (Unit.Nodes(Top).Kind = NODE_MEMBER) Then
+        ReportRecordValue Unit, FirstToken(Unit, Unit.Nodes(Top).FirstChild), ReferenceRecord(Unit, Top)
+      Else
+        ReportRecordValue Unit, FirstToken(Unit, Top), ReferenceRecord(Unit, Top)
+      End If
+      Exit Function
+    End If
+    If (Kinds(Top) = VALUE_STRING) Then
+      SetErrorAt Unit, ExpressionStart(Unit, Top), "The " & Name & " statement needs a number for where to start and how many characters; this is " & _
+        "a String (VB6 would read it as a number when the program runs, LANGUAGE.md)."
+      Exit Function
+    End If
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+  If (FindLibraryProcedure(Unit, "strings", "stringput") = 0) Then
+    SetErrorAt Unit, Token, "The " & Name & " statement needs StringPut in the module Strings of UBE's library, and the library has none or an older " & _
+      "one. Use the library that comes with this version of UBE."
+    Exit Function
+  End If
+  Unit.Nodes(CallNode).Kind = NODE_MID_TARGET
+  Unit.Nodes(CallNode).Link = 0
+  CheckMidTarget = True
+End Function
+
 'Returns the value of an expression that is a number or a constant, with or without a minus sign (modWhole),
 'or "" when it is anything else.
 Private Function ConstantOf(Unit As SourceUnit, ByVal Top As Long) As String
@@ -2515,20 +2756,39 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
   Dim TypeCode As Long
   Dim HasStrings As Boolean
   Dim Kinds() As Long
+  Dim Which As Long
 
   ReDim Kinds(First To Top) As Long
   For Node = First To Top
     Select Case Unit.Nodes(Node).Kind
       Case NODE_CALL
-        'UBE's VarPtr, Peek* and Poke*, LBound and UBound, unless the program has a name of its own like that
-        '(which wins); an array's element as the target of an assignment.
+        'UBE's VarPtr, Peek* and Poke*, LBound and UBound and string functions, unless the program has a name
+        'of its own like that (which wins); an array's element as the target of an assignment.
         Kind = 0
         If (Unit.Nodes(Node).Flags = CALL_TARGET) Then
-          If Not CheckTarget(Unit, Scope, Node) Then Exit Function
+          Which = StringFunctionOf(Unit, Scope, Node)
+          If HasError(Unit) Then Exit Function
+          If (Which = STRING_FUNCTION_MID) Then
+            'The Mid$ statement (CheckMidStatement).
+            If Not CheckMidTarget(Unit, Node, Kinds) Then Exit Function
+          ElseIf (Which <> 0) Then
+            SetErrorAt Unit, Unit.Nodes(Node).Token, TokenText(Unit, Unit.Nodes(Node).Token) & " gives a value; nothing can be stored into it " & _
+              "(only Mid$ has a statement that changes a String)."
+            Exit Function
+          ElseIf Not CheckTarget(Unit, Scope, Node) Then
+            Exit Function
+          End If
           Kind = -1
         ElseIf IsArrayBoundCall(Unit, Scope, Node) Then
           If Not CheckArrayBound(Unit, Node) Then Exit Function
           Kind = -1
+        Else
+          If HasError(Unit) Then Exit Function
+          Which = StringFunctionOf(Unit, Scope, Node)
+          If (Which <> 0) Then
+            If Not CheckStringFunction(Unit, Node, Which, Kinds) Then Exit Function
+            Kind = -1
+          End If
         End If
         If HasError(Unit) Then Exit Function
         If (Kind <> 0) Then
@@ -2590,6 +2850,9 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
               ElseIf (TokenIs(Unit, Token, "lbound") Or TokenIs(Unit, Token, "ubound")) Then
                 If Not HasError(Unit) Then ReportBoundArguments Unit, Token, 0
                 Exit Function
+              ElseIf (StringFunctionKind(TokenFolded(Unit, Token)) <> 0) Then
+                If Not HasError(Unit) Then ReportStringFunctionArguments Unit, Token, StringFunctionKind(TokenFolded(Unit, Token)), 0
+                Exit Function
               Else
                 If Not HasError(Unit) Then Call FindName(Unit, Scope, Token)
                 Exit Function
@@ -2642,8 +2905,9 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
         If Not CheckNumber(Unit, Node, Top) Then Exit Function
       Case NODE_LEN
         Found = Unit.Nodes(Node).FirstChild
-        If ((Kinds(Found) = VALUE_STRING) And (Unit.Nodes(Found).Kind = NODE_CONCAT)) Then
-          'Len of joined Strings: their length is known only when the program runs.
+        If IsNewString(Unit, Found) Then
+          'Len of a String made when the program runs (joined, or a string function's): its length is known
+          'only then.
           Unit.Nodes(Node).Size = -1
         ElseIf Not CheckLen(Unit, Node) Then
           Exit Function
@@ -2715,6 +2979,8 @@ Private Function SetValueKind(Unit As SourceUnit, ByVal Node As Long, Kinds() As
     Case NODE_CONCAT
       Kinds(Node) = VALUE_STRING
       Unit.Nodes(Node).Flags = (LeftKind + (RightKind * 4&))
+    Case NODE_STRING_FUNCTION
+      If (Unit.Nodes(Node).Extra <> STRING_FUNCTION_ASCW) Then Kinds(Node) = VALUE_STRING
     Case NODE_ADD
       If ((LeftKind = VALUE_STRING) And (RightKind = VALUE_STRING)) Then
         'VB6: "A" + "B" joins them.
@@ -2732,8 +2998,8 @@ Private Function SetValueKind(Unit As SourceUnit, ByVal Node As Long, Kinds() As
         Unit.Nodes(Node).Size = 1
       ElseIf ((LeftKind = VALUE_STRING) Or (RightKind = VALUE_STRING)) Then
         If (LeftKind = VALUE_STRING) Then Wrong = Unit.Nodes(Node).FirstChild Else Wrong = Unit.Nodes(Node).LastChild
-        SetErrorAt Unit, ExpressionStart(Unit, Wrong), "Comparing a String with a number is not supported yet; compare it with a String " & _
-          "(S = ""5"", or S = (N & """"))."
+        SetErrorAt Unit, ExpressionStart(Unit, Wrong), "Comparing a String with a number is refused (VB6 would read the String as a number " & _
+          "when the program runs, LANGUAGE.md). Compare it with a String (S = ""5"", or S = (N & """"))."
         Exit Function
       End If
       Kinds(Node) = VALUE_BOOLEAN
@@ -2754,10 +3020,10 @@ Private Function ExpressionStart(Unit As SourceUnit, ByVal Node As Long) As Long
   ExpressionStart = FirstToken(Unit, Node)
 End Function
 
-'Tells whether a checked expression node is a String: a string in quotes, the name of a String variable, or
-'Strings joined (&).
+'Tells whether a checked expression node is a String: a string in quotes, the name of a String variable,
+'Strings joined (&) or a string function's String.
 Private Function IsStringNode(Unit As SourceUnit, ByVal Node As Long) As Boolean
-  If ((Unit.Nodes(Node).Kind = NODE_STRING) Or (Unit.Nodes(Node).Kind = NODE_CONCAT)) Then
+  If ((Unit.Nodes(Node).Kind = NODE_STRING) Or IsNewString(Unit, Node)) Then
     IsStringNode = True
   ElseIf (Unit.Nodes(Node).Kind = NODE_NAME) Then
     If (Unit.Nodes(Node).Link <> 0) Then
@@ -2768,7 +3034,8 @@ End Function
 
 'Checks that the Strings of the expression nodes First to Top (Kinds: from SetValueKind) stand only where UBE
 'can use them so far: as the whole value stored in a String (Scope.StringValue), in Len or LenB, in &, in a
-'comparison of two Strings, or in VarPtr. Returns False after recording an error.
+'comparison of two Strings, in VarPtr, or as an argument of a string function (which checked where it takes
+'one). Returns False after recording an error.
 Private Function CheckStringUses(Unit As SourceUnit, Scope As NameScope, ByVal First As Long, ByVal Top As Long, Kinds() As Long) As Boolean
   Dim Users() As Long
   Dim Node As Long
@@ -2795,7 +3062,12 @@ Private Function CheckStringUses(Unit As SourceUnit, Scope As NameScope, ByVal F
       ElseIf (Unit.Nodes(User).Kind = NODE_COMPARE) Then
         Allowed = (Unit.Nodes(User).Size = 1)
       ElseIf ((Unit.Nodes(User).Kind = NODE_ARGUMENT) And (Users(User) <> 0)) Then
-        Allowed = (Unit.Nodes(Users(User)).Kind = NODE_VARPTR)
+        Select Case Unit.Nodes(Users(User)).Kind
+          Case NODE_VARPTR, NODE_STRING_FUNCTION, NODE_MID_TARGET
+            Allowed = True
+          Case Else
+            Allowed = False
+        End Select
       Else
         Allowed = False
       End If

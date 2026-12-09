@@ -1,0 +1,4 @@
+# A number where a String is needed is refused (VB6 would make it a String when the program runs).
+compiler-exit = 1
+message = {source}(3,12): error:
+message = needs a String

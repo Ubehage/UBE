@@ -2285,6 +2285,9 @@ Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
         ParsePrimary = ParseNot(Unit, (Depth + 1))
       ElseIf (TokenIs(Unit, Token, "len") Or TokenIs(Unit, Token, "lenb")) Then
         ParsePrimary = ParseLen(Unit, Depth)
+      ElseIf (TokenIs(Unit, Token, "string") And SymbolIs(Unit, (Token + 1), "(")) Then
+        'VB6's String(n, S): a call (the checks make it UBE's string function), although String is a keyword.
+        ParsePrimary = ParseCall(Unit, Token, Token, Depth)
       ElseIf TokenIsKeyword(Unit, Token) Then
         SetErrorAt Unit, Token, "A value was expected here, not the keyword """ & TokenText(Unit, Token) & """."
       Else

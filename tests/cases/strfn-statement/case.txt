@@ -1,0 +1,4 @@
+# Mid$ alone as a statement: it gives a value (VB6: Expected: =).
+compiler-exit = 1
+message = {source}(2,3): error:
+message = gives a value

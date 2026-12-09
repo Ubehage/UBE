@@ -48,11 +48,13 @@ End Function
 
 'Returns a new String of Length characters (not 0), still to be filled in (its 0 at the end is written), or
 '0 without memory for it: the routine the compiler called raises error 7 then (an error raised here would
-'only end the caller's statement, not the caller).
+'only end the caller's statement, not the caller). A length whose bytes would not fit a LongLong is no memory
+'there is.
 Private Function StringMake(ByVal Length As LongLong) As LongPtr
   Dim Block As LongPtr
   Dim Zero As Integer
 
+  If (Length > 4611686018427387000) Then Exit Function
   If (Heap = 0) Then Heap = GetProcessHeap()
   Block = HeapAlloc(Heap, 0, ((Length * 2) + 10))
   If (Block = 0) Then Exit Function
@@ -105,6 +107,125 @@ Private Function StringFromWhole(ByVal Number As LongLong) As LongPtr
   If (Text = 0) Then Err.Raise 7
   Call CopyMemory(Text, VarPtr(Units(0)), (Length * 2))
   StringFromWhole = Text
+End Function
+
+'Returns a new String of Count characters (not 0) of Text from its character Start (0 is the first), which
+'are there; 0 without memory for it (the caller raises error 7, as for StringMake).
+Private Function StringPart(ByVal Text As LongPtr, ByVal Start As LongLong, ByVal Count As LongLong) As LongPtr
+  Dim Part As LongPtr
+
+  Part = StringMake(Count)
+  If (Part = 0) Then Exit Function
+  Call CopyMemory(Part, (Text + (Start * 2)), (Count * 2))
+  StringPart = Part
+End Function
+
+'Returns the characters of Text from Start (1 is the first) on, at most Length of them (VB6: Mid$; the
+'compiler passes the largest LongLong when the length is left out). A start below 1 or a length below 0 is
+'error 5 (VB6); a start past the end gives "". Without memory: error 7.
+Private Function StringMid(ByVal Text As LongPtr, ByVal Start As LongLong, ByVal Length As LongLong) As LongPtr
+  Dim Total As LongLong
+  Dim Rest As LongLong
+
+  If ((Start < 1) Or (Length < 0)) Then Err.Raise 5
+  Total = StringLength(Text)
+  If (Start > Total) Then Exit Function
+  Rest = ((Total - Start) + 1)
+  If (Length > Rest) Then Length = Rest
+  If (Length = 0) Then Exit Function
+  StringMid = StringPart(Text, (Start - 1), Length)
+  If (StringMid = 0) Then Err.Raise 7
+End Function
+
+'Returns the first Count characters of Text, or all of it when it has fewer (VB6: Left$). A count below 0 is
+'error 5 (VB6). Without memory: error 7.
+Private Function StringLeft(ByVal Text As LongPtr, ByVal Count As LongLong) As LongPtr
+  Dim Total As LongLong
+
+  If (Count < 0) Then Err.Raise 5
+  Total = StringLength(Text)
+  If (Count > Total) Then Count = Total
+  If (Count = 0) Then Exit Function
+  StringLeft = StringPart(Text, 0, Count)
+  If (StringLeft = 0) Then Err.Raise 7
+End Function
+
+'Returns the last Count characters of Text, or all of it when it has fewer (VB6: Right$). A count below 0 is
+'error 5 (VB6). Without memory: error 7.
+Private Function StringRight(ByVal Text As LongPtr, ByVal Count As LongLong) As LongPtr
+  Dim Total As LongLong
+
+  If (Count < 0) Then Err.Raise 5
+  Total = StringLength(Text)
+  If (Count > Total) Then Count = Total
+  If (Count = 0) Then Exit Function
+  StringRight = StringPart(Text, (Total - Count), Count)
+  If (StringRight = 0) Then Err.Raise 7
+End Function
+
+'Returns the code of the first character of Text, 0 to 65535 (VB6: AscW, which gives -32768 to 32767; owner,
+'2026-12-09). An empty String is error 5 (VB6).
+Private Function StringAscW(ByVal Text As LongPtr) As Long
+  Dim Unit As Integer
+
+  If (Text = 0) Then Err.Raise 5
+  Call CopyMemory(VarPtr(Unit), Text, 2)
+  StringAscW = (Unit And 65535)
+End Function
+
+'Returns a String of the one character whose code is Code (VB6: ChrW$): -32768 to 65535, where -1 is the
+'same as 65535; anything else is error 5 (VB6). Without memory: error 7.
+Private Function StringChrW(ByVal Code As LongLong) As LongPtr
+  Dim Unit As Integer
+  Dim Text As LongPtr
+
+  If ((Code < -32768) Or (Code > 65535)) Then Err.Raise 5
+  If (Code > 32767) Then Code = (Code - 65536)
+  Unit = Code
+  Text = StringMake(1)
+  If (Text = 0) Then Err.Raise 7
+  Call CopyMemory(Text, VarPtr(Unit), 2)
+  StringChrW = Text
+End Function
+
+'Returns a String of Count times the first character of Text (VB6: String$ with a String). A count below 0
+'or an empty Text is error 5 (VB6). Without memory: error 7.
+Private Function StringRepeat(ByVal Count As LongLong, ByVal Text As LongPtr) As LongPtr
+  Dim Result As LongPtr
+  Dim Done As LongLong
+  Dim Chunk As LongLong
+
+  If ((Count < 0) Or (Text = 0)) Then Err.Raise 5
+  If (Count = 0) Then Exit Function
+  Result = StringMake(Count)
+  If (Result = 0) Then Err.Raise 7
+  Call CopyMemory(Result, Text, 2)
+  'The characters made so far are copied after themselves, so it takes few copies.
+  Done = 1
+  Do While (Done < Count)
+    Chunk = Done
+    If (Chunk > (Count - Done)) Then Chunk = (Count - Done)
+    Call CopyMemory((Result + (Done * 2)), Result, (Chunk * 2))
+    Done = (Done + Chunk)
+  Loop
+  StringRepeat = Result
+End Function
+
+'Puts the characters of Value into Text from its character Start (1 is the first) on, at most Length of them
+'and no more than Text has from there, so Text keeps its length (VB6: the Mid$ statement). Text's characters
+'are its variable's own, so they change where they are; Value may be part of Text (the copy handles that). A
+'start below 1 or past the end (also of an empty Text), or a length below 0, is error 5 (VB6). Returns 0: the
+'compiler calls it as a Function.
+Private Function StringPut(ByVal Text As LongPtr, ByVal Start As LongLong, ByVal Length As LongLong, ByVal Value As LongPtr) As Long
+  Dim Total As LongLong
+  Dim Count As LongLong
+
+  Total = StringLength(Text)
+  If ((Start < 1) Or (Start > Total) Or (Length < 0)) Then Err.Raise 5
+  Count = StringLength(Value)
+  If (Count > Length) Then Count = Length
+  If (Count > ((Total - Start) + 1)) Then Count = ((Total - Start) + 1)
+  If (Count > 0) Then Call CopyMemory((Text + ((Start - 1) * 2)), Value, (Count * 2))
 End Function
 
 'Compares two Strings unit by unit (VB6's binary comparison): -1 when First comes before Second, 0 when they

@@ -59,10 +59,11 @@ The road ahead:
   (`Dim A(1 To 10) As Long`, up to 60 dimensions, `LBound`, `UBound`, `T(I).L`, `R.V(2)`, `Option Base`,
   large local arrays off the stack), programs
   of several modules (also `Module2.S`), a library written in UBE (so far `Abs` and `Sgn`), and the first
-  strings (`Dim S As String`, `S = "text"`, `S = T & "x"`, comparisons, `Len`).
+  strings (`Dim S As String`, `S = "text"`, `S = T & "x"`, comparisons, `Len`, `Mid$`, `Left$`, `Right$`,
+  `AscW`, `ChrW$`, `String$`, the `Mid$` statement).
 - **Tested:** over 1500 test cases, and a test that feeds the compiler over five thousand damaged files:
   it never crashes.
-- **Next:** more strings (`Mid$`, `Left$`, `Right$`, `AscW`, `ChrW$` and the other string functions).
+- **Next:** more strings (Strings as parameters and Function results, in a `Type` and in arrays).
 
 ## Frequently Asked Questions
 
@@ -117,6 +118,14 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.37** (2026-12-09): string functions. `Mid$`, `Left$`, `Right$`, `ChrW$` and `String$` (also
+  written without `$`) and `AscW`, with the errors VB6 gives (`Mid$(S, 0)` is error 5). `AscW` gives 0
+  to 65535, where VB6 gives a negative number above 7FFF. `Mid$` far past the end gives "" where VB6
+  gives error 5 at 2147483646 and up (a 32-bit limit). `String$` repeats a String (`String$(3, "ab")` is
+  "aaa"); with a character code it is not supported yet. A number where a String is needed, or a String
+  where a number is needed, is refused when compiling, as for `+`. The `Mid$` statement
+  (`Mid$(S, 2, 1) = "Z"`) puts characters into a String variable; its length never changes. `$` on
+  other names says "not supported yet".
 - **0.0.36** (2026-12-09): joining and comparing strings. `&` joins Strings, whole numbers (written in
   decimal) and Booleans (written `True` or `False`, as VB6 does), so `"x" & 5` is "x5" and `5 & 6` is "56";
   `+` of two Strings joins them too. `=`, `<>`, `<`, `>`, `<=` and `>=` compare two Strings character by

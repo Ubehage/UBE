@@ -936,10 +936,122 @@ Private Sub EmitReleaseTemp(State As EmitState, ByVal Name As String)
   AddLine State, "  store i64 0, ptr " & Name
 End Sub
 
-'Frees the temporary String of an expression node when it made one (a NODE_CONCAT), once its value is used.
+'Frees the temporary String of an expression node when it made one (IsNewString), once its value is used.
 Private Sub ReleaseNodeTemp(Unit As SourceUnit, State As EmitState, ByVal Node As Long)
-  If (Unit.Nodes(Node).Kind = NODE_CONCAT) Then EmitReleaseTemp State, "%c" & CStr(Node)
+  If IsNewString(Unit, Node) Then EmitReleaseTemp State, "%c" & CStr(Node)
 End Sub
+
+'Writes a call of one of UBE's string functions (NODE_STRING_FUNCTION): its library routine
+'(library\Strings.bas) gets the Strings as they are and the numbers as LongLongs (one that does not fit is
+'error 6; Mid$ without a length gets the largest LongLong), and raises the function's errors itself. The new
+'String goes into a temporary slot (%c<node>); AscW's Long is widened. The arguments' temporary Strings are
+'freed then.
+Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
+  Dim Argument As Long
+  Dim Value As String
+  Dim Arguments As String
+  Dim Slot As String
+  Dim Result As String
+
+  If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  Argument = Unit.Nodes(Node).FirstChild
+  Do While (Argument <> 0)
+    Value = State.Values(Unit.Nodes(Argument).FirstChild)
+    If (Len(Arguments) > 0) Then Arguments = Arguments & ", "
+    If IsStringValue(Unit, Unit.Nodes(Argument).FirstChild) Then
+      Arguments = Arguments & "i64 " & Value
+    Else
+      Arguments = Arguments & "i64 " & EmitLongLongValue(State, Value, Prefix)
+    End If
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+  If ((Unit.Nodes(Node).Extra = STRING_FUNCTION_MID) And (CountChildren(Unit, Node) = 2)) Then Arguments = Arguments & ", i64 " & TypeLargest(TYPE_LONGLONG)
+  If (Unit.Nodes(Node).Extra = STRING_FUNCTION_ASCW) Then
+    Result = EmitStringCall(Unit, State, FoldName(StringFunctionRoutine(Unit.Nodes(Node).Extra)), Arguments, Prefix)
+    AddLine State, "  " & Result & ".wide = sext i32 " & Result & " to i128"
+    State.Values(Node) = Result & ".wide"
+  Else
+    Slot = "%c" & CStr(Node)
+    AddTempSlot State, Slot
+    State.Values(Node) = EmitStringCall(Unit, State, FoldName(StringFunctionRoutine(Unit.Nodes(Node).Extra)), Arguments, Prefix)
+    AddLine State, "  store i64 " & State.Values(Node) & ", ptr " & Slot
+  End If
+  'The arguments are used: their temporary Strings go.
+  Argument = Unit.Nodes(Node).FirstChild
+  Do While (Argument <> 0)
+    ReleaseNodeTemp Unit, State, Unit.Nodes(Argument).FirstChild
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+End Sub
+
+'Tells whether a checked expression node gives a String (its IR value is the address of the characters, an
+'i64), not a number.
+Private Function IsStringValue(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  Select Case Unit.Nodes(Node).Kind
+    Case NODE_STRING, NODE_CONCAT
+      IsStringValue = True
+    Case NODE_STRING_FUNCTION
+      IsStringValue = IsNewString(Unit, Node)
+    Case NODE_NAME, NODE_CALL, NODE_INDEX, NODE_MEMBER
+      IsStringValue = (ReferenceType(Unit, Node) = TYPE_STRING)
+  End Select
+End Function
+
+'Writes the Mid$ statement, Mid$(S, Start[, Length]) = Value, as the statement whose block is Prefix: the
+'library's StringPut changes S's characters where they are (a String's characters are its own: storing one
+'always copies) and raises VB6's errors itself. Start and Length must fit a LongLong (else error 6); Length
+'left out is the largest LongLong. The value's temporary String is freed then.
+Private Sub EmitMidStatement(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Prefix As String)
+  Dim Target As Long
+  Dim Value As Long
+  Dim Argument As Long
+  Dim Arguments As String
+
+  If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Prefix
+  Target = Unit.Nodes(Statement).Index
+  Value = Unit.Nodes(Statement).Extra
+  Argument = Unit.Nodes(Target).FirstChild
+  Arguments = "i64 " & State.Values(Unit.Nodes(Argument).FirstChild)
+  Argument = Unit.Nodes(Argument).NextSibling
+  Do While (Argument <> 0)
+    Arguments = Arguments & ", i64 " & EmitLongLongValue(State, State.Values(Unit.Nodes(Argument).FirstChild), Prefix)
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+  If (CountChildren(Unit, Target) = 2) Then Arguments = Arguments & ", i64 " & TypeLargest(TYPE_LONGLONG)
+  Arguments = Arguments & ", i64 " & State.Values(Value)
+  Call EmitStringCall(Unit, State, "stringput", Arguments, Prefix)
+  ReleaseNodeTemp Unit, State, Value
+  AddLine State, "  br label %" & Prefix & ".end"
+  EmitErrorExits State, Prefix, Prefix & ".end"
+  AddLine State, Prefix & ".end:"
+End Sub
+
+'Writes the check that a 128-bit value fits a LongLong (else the statement fails with error 6, its overflow
+'exit) and returns the IR name of the value as an i64.
+Private Function EmitLongLongValue(State As EmitState, ByVal Value As String, ByVal Prefix As String) As String
+  Dim Name As String
+
+  Name = NewTemp(State)
+  AddLine State, "  " & Name & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TYPE_LONGLONG)
+  AddLine State, "  " & Name & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TYPE_LONGLONG)
+  AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
+  AddLine State, "  br i1 " & Name & ".fits, label %" & Mid$(Name, 2) & ".ok, label %" & Prefix & ".overflow"
+  AddLine State, Mid$(Name, 2) & ".ok:"
+  AddLine State, "  " & Name & " = trunc i128 " & Value & " to i64"
+  EmitLongLongValue = Name
+End Function
+
+'Returns how many children a node has.
+Private Function CountChildren(Unit As SourceUnit, ByVal Node As Long) As Long
+  Dim Child As Long
+
+  Child = Unit.Nodes(Node).FirstChild
+  Do While (Child <> 0)
+    CountChildren = (CountChildren + 1)
+    Child = Unit.Nodes(Child).NextSibling
+  Loop
+End Function
 
 'Writes A & B (also + of two Strings): each side as a String (a whole number in decimal, a Boolean as True or
 'False, VB6), joined into a new temporary String; the temporary Strings of the sides are freed then. A number
@@ -1475,6 +1587,12 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
   Dim TargetType As Long
   Dim Target As String
 
+  If (Unit.Nodes(Statement).Index <> 0) Then
+    If (Unit.Nodes(Unit.Nodes(Statement).Index).Kind = NODE_MID_TARGET) Then
+      EmitMidStatement Unit, State, Statement, Prefix
+      Exit Sub
+    End If
+  End If
   TargetType = ReferenceType(Unit, Statement)
   EmitWithCheck Unit, State, Statement, Prefix
   EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Prefix
@@ -1489,8 +1607,8 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
     Exit Sub
   ElseIf (TargetType = TYPE_STRING) Then
     'A String gets a copy of its own (it may be its own value: S = S); then the one it had is freed. A joined
-    'String is new already: it is taken out of its slot instead.
-    If (Unit.Nodes(Unit.Nodes(Statement).Extra).Kind = NODE_CONCAT) Then
+    'String or a string function's is new already: it is taken out of its slot instead.
+    If IsNewString(Unit, Unit.Nodes(Statement).Extra) Then
       Fits = Value
       AddLine State, "  store i64 0, ptr %c" & CStr(Unit.Nodes(Statement).Extra)
     Else
@@ -1646,6 +1764,8 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
         End If
       Case NODE_CONCAT
         EmitConcat Unit, State, Node, Prefix
+      Case NODE_STRING_FUNCTION
+        EmitStringFunction Unit, State, Node, Prefix
       Case NODE_NOT, NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP
         EmitLogic Unit, State, Node
     End Select

@@ -1,0 +1,4 @@
+# AscW gives a number: storing it in a String is not supported yet (T10.5).
+compiler-exit = 1
+message = {source}(3,7): error:
+message = Storing a number in a String
