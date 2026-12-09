@@ -77,6 +77,14 @@ Private Sub ParseTopLevel(Unit As SourceUnit, ByRef AfterProcedure As Boolean)
       Unit.Cursor = (Unit.Cursor + 1)
       ParseProcedure Unit, Token
     End If
+  ElseIf (TokenIs(Unit, Token, "declare") Or ((TokenIs(Unit, Token, "public") Or TokenIs(Unit, Token, "private")) And TokenIs(Unit, (Token + 1), "declare"))) Then
+    'A procedure in a DLL: before the first procedure, as in VB6 ("Only comments may appear after End Sub").
+    If AfterProcedure Then
+      SetErrorAt Unit, Token, "A Declare must come before the first Sub or Function; only comments may come after them."
+      Exit Sub
+    End If
+    If Not TokenIs(Unit, Token, "declare") Then Unit.Cursor = (Unit.Cursor + 1)
+    ParseDeclare Unit, Token
   ElseIf (TokenIs(Unit, Token, "const") Or (IsScopeWord(Unit, Token) And TokenIs(Unit, (Token + 1), "const"))) Then
     'Constants of the module: before the first procedure, like its variables.
     If AfterProcedure Then
@@ -261,6 +269,108 @@ Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
     If HasError(Unit) Then Exit Sub
   Loop
 End Sub
+
+'Parses a procedure in a DLL: Declare Sub|Function <name> [CDecl] Lib "<dll>" [Alias "<name>"]
+'[(<parameters>)] [As <type>]. StartToken is its first token (Public, Private or Declare); the cursor is on
+'Declare. It becomes a Sub or Function without statements, whose last child is a NODE_LIBRARY. CDecl is
+'accepted as in VB6; 64-bit Windows has only one way to call.
+Private Sub ParseDeclare(Unit As SourceUnit, ByVal StartToken As Long)
+  Dim Node As Long
+  Dim IsFunction As Boolean
+  Dim Kind As String
+  Dim LibraryToken As Long
+  Dim EntryToken As Long
+  Dim AliasToken As Long
+  Dim Result As Long
+
+  Call TakeToken(Unit)
+  If TokenIs(Unit, Unit.Cursor, "function") Then
+    IsFunction = True
+    Kind = "Function"
+    Node = AddNode(Unit, NODE_FUNCTION, StartToken, Unit.Root)
+  ElseIf TokenIs(Unit, Unit.Cursor, "sub") Then
+    Kind = "Sub"
+    Node = AddNode(Unit, NODE_SUB, StartToken, Unit.Root)
+  Else
+    SetErrorAt Unit, Unit.Cursor, "Sub or Function was expected after Declare."
+    Exit Sub
+  End If
+  Call TakeToken(Unit)
+  If (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_NAME) Then
+    SetErrorAt Unit, Unit.Cursor, "The name of the " & Kind & " was expected here."
+    Exit Sub
+  End If
+  If TokenIsKeyword(Unit, Unit.Cursor) Then
+    SetErrorAt Unit, Unit.Cursor, """" & TokenText(Unit, Unit.Cursor) & """ is a keyword; it cannot be the name of a " & Kind & "."
+    Exit Sub
+  End If
+  If TokenIs(Unit, Unit.Cursor, "main") Then
+    SetErrorAt Unit, Unit.Cursor, "Main cannot come from a DLL: the program starts in a Main of its own."
+    Exit Sub
+  End If
+  EntryToken = TakeToken(Unit)
+  Unit.Nodes(Node).Extra = EntryToken
+  If TokenIs(Unit, Unit.Cursor, "cdecl") Then Call TakeToken(Unit)
+  If Not TokenIs(Unit, Unit.Cursor, "lib") Then
+    SetErrorAt Unit, Unit.Cursor, "Lib and the name of the DLL in quotes were expected here (VB6: Expected: Lib)."
+    Exit Sub
+  End If
+  Call TakeToken(Unit)
+  If (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_STRING) Then
+    SetErrorAt Unit, Unit.Cursor, "The name of the DLL was expected here, in quotes (VB6: Expected: string constant)."
+    Exit Sub
+  End If
+  LibraryToken = TakeToken(Unit)
+  If TokenIs(Unit, Unit.Cursor, "alias") Then
+    Call TakeToken(Unit)
+    If (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_STRING) Then
+      SetErrorAt Unit, Unit.Cursor, "The name of the procedure in the DLL was expected here, in quotes (VB6: Expected: string constant)."
+      Exit Sub
+    End If
+    AliasToken = TakeToken(Unit)
+    EntryToken = AliasToken
+  End If
+  If Not IsAsciiToken(Unit, EntryToken) Then
+    SetErrorAt Unit, EntryToken, "The name of a procedure in a DLL can only have ASCII characters; give the name it has in the DLL with Alias."
+    Exit Sub
+  End If
+  If SymbolIs(Unit, Unit.Cursor, "(") Then
+    Call TakeToken(Unit)
+    If Not SymbolIs(Unit, Unit.Cursor, ")") Then
+      If Not ParseParameters(Unit, Node) Then Exit Sub
+    End If
+    Call TakeToken(Unit)
+  End If
+  If IsFunction Then
+    If Not TokenIs(Unit, Unit.Cursor, "as") Then
+      SetErrorAt Unit, Unit.Cursor, "As and a type were expected here: a Function without a type is a Variant, which is not supported yet."
+      Exit Sub
+    End If
+    Call TakeToken(Unit)
+    If (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_NAME) Then
+      SetErrorAt Unit, Unit.Cursor, "The name of a type was expected here."
+      Exit Sub
+    End If
+    Result = AddNode(Unit, NODE_DIM, Unit.Nodes(Node).Extra, Node)
+    Unit.Nodes(Result).Extra = TakeToken(Unit)
+    Unit.Nodes(Node).Link = Result
+  End If
+  If Not ExpectLineEnd(Unit) Then Exit Sub
+  Result = AddNode(Unit, NODE_LIBRARY, LibraryToken, Node)
+  Unit.Nodes(Result).Extra = AliasToken
+End Sub
+
+'Tells whether every character of a token is ASCII (1 to 127).
+Private Function IsAsciiToken(Unit As SourceUnit, ByVal Token As Long) As Boolean
+  Dim Index As Long
+  Dim Code As Long
+
+  For Index = Unit.Tokens(Token).Start To ((Unit.Tokens(Token).Start + Unit.Tokens(Token).Length) - 1)
+    Code = Unit.Text(Index)
+    If ((Code < 1) Or (Code > 127)) Then Exit Function
+  Next Index
+  IsAsciiToken = True
+End Function
 
 'Parses the parameters of a procedure up to its ): [ByVal | ByRef] <name> As <type>, separated by commas.
 'Without ByVal a parameter is ByRef, as in VB6. Each becomes a Dim of the procedure marked as a parameter;
@@ -1151,6 +1261,10 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
   End If
   If TokenIs(Unit, Unit.Cursor, "then") Then
     SetErrorAt Unit, Unit.Cursor, "This Then has no If before it."
+    Exit Sub
+  End If
+  If TokenIs(Unit, Unit.Cursor, "declare") Then
+    SetErrorAt Unit, Unit.Cursor, "A Declare cannot be inside a procedure; it belongs before the first Sub or Function of the module."
     Exit Sub
   End If
   If TokenIs(Unit, Unit.Cursor, "goto") Then

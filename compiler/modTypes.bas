@@ -8,6 +8,7 @@ Public Const TYPE_INTEGER As Long = 2
 Public Const TYPE_LONG As Long = 3
 Public Const TYPE_LONGLONG As Long = 4
 Public Const TYPE_BOOLEAN As Long = 5     'True is -1, False is 0; any other value stored becomes True
+Public Const TYPE_LONGPTR As Long = 6     'a pointer or handle: 64 bits on 64-bit Windows, the same as LongLong
 
 'Returns the type a type name stands for (TYPE_NONE when UBE does not know it). FoldedName is lower case.
 Public Function TypeFromName(ByVal FoldedName As String) As Long
@@ -22,13 +23,15 @@ Public Function TypeFromName(ByVal FoldedName As String) As Long
       TypeFromName = TYPE_LONGLONG
     Case "boolean"
       TypeFromName = TYPE_BOOLEAN
+    Case "longptr"
+      TypeFromName = TYPE_LONGPTR
   End Select
 End Function
 
 'Tells whether a name is a type of VB6 or UBE that is not supported yet. FoldedName is lower case.
 Public Function IsTypeNotSupportedYet(ByVal FoldedName As String) As Boolean
   Select Case FoldedName
-    Case "string", "single", "double", "currency", "date", "variant", "object", "longptr"
+    Case "string", "single", "double", "currency", "date", "variant", "object"
       IsTypeNotSupportedYet = True
   End Select
 End Function
@@ -44,6 +47,8 @@ Public Function TypeTitle(ByVal TypeCode As Long, ByVal WithArticle As Boolean) 
       TypeTitle = "Long"
     Case TYPE_LONGLONG
       TypeTitle = "LongLong"
+    Case TYPE_LONGPTR
+      TypeTitle = "LongPtr"
     Case TYPE_BOOLEAN
       TypeTitle = "Boolean"
   End Select
@@ -61,7 +66,7 @@ Public Function TypeBits(ByVal TypeCode As Long) As Long
       TypeBits = 16
     Case TYPE_LONG
       TypeBits = 32
-    Case TYPE_LONGLONG
+    Case TYPE_LONGLONG, TYPE_LONGPTR
       TypeBits = 64
     Case TYPE_BOOLEAN
       TypeBits = 16
@@ -82,7 +87,7 @@ Public Function TypeLargest(ByVal TypeCode As Long) As String
       TypeLargest = "32767"
     Case TYPE_LONG
       TypeLargest = "2147483647"
-    Case TYPE_LONGLONG
+    Case TYPE_LONGLONG, TYPE_LONGPTR
       TypeLargest = "9223372036854775807"
     Case TYPE_BOOLEAN
       TypeLargest = "0"
@@ -98,7 +103,7 @@ Public Function TypeSmallestMagnitude(ByVal TypeCode As Long) As String
       TypeSmallestMagnitude = "32768"
     Case TYPE_LONG
       TypeSmallestMagnitude = "2147483648"
-    Case TYPE_LONGLONG
+    Case TYPE_LONGLONG, TYPE_LONGPTR
       TypeSmallestMagnitude = "9223372036854775808"
     Case TYPE_BOOLEAN
       TypeSmallestMagnitude = "1"
@@ -111,5 +116,15 @@ Public Function TypeSmallest(ByVal TypeCode As Long) As String
     TypeSmallest = "0"
   Else
     TypeSmallest = "-" & TypeSmallestMagnitude(TypeCode)
+  End If
+End Function
+
+'Tells whether a variable of one type can be passed ByRef as the other: the same type, or LongPtr and
+'LongLong, which are the same on 64-bit Windows.
+Public Function IsSameStorage(ByVal TypeA As Long, ByVal TypeB As Long) As Boolean
+  If (TypeA = TypeB) Then
+    IsSameStorage = True
+  ElseIf ((TypeA = TYPE_LONGPTR) Or (TypeA = TYPE_LONGLONG)) Then
+    IsSameStorage = ((TypeB = TYPE_LONGPTR) Or (TypeB = TYPE_LONGLONG))
   End If
 End Function

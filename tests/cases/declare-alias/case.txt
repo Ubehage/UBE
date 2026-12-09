@@ -1,0 +1,3 @@
+# VB6: Alias names the function in the DLL; the DLL name in any case and with .dll.
+compiler-exit = 0
+program-exit = 259

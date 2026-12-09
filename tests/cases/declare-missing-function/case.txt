@@ -1,0 +1,3 @@
+# VB6: a function the DLL does not have is error 453.
+compiler-exit = 0
+program-exit = 453

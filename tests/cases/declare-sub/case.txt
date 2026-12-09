@@ -1,0 +1,3 @@
+# A Declare Sub, called with and without Call.
+compiler-exit = 0
+program-exit = 6

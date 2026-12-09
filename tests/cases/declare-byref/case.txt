@@ -1,0 +1,3 @@
+# VB6 (259): a parameter without ByVal gets the variable's address; a handle passed as a Long -1 reaches the DLL as the full -1.
+compiler-exit = 0
+program-exit = 259

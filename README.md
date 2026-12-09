@@ -52,11 +52,11 @@ The road ahead:
 - **Also works:** whole-number variables, constants and expressions, hex and octal numbers, division
   (`\` and `Mod`), comparisons, logic operators, `Boolean`, `If`, `Do`, `While` and `For` loops,
   `Select Case`, `Sub` and `Function` with `ByVal` and `ByRef` parameters, variables of the module, line
-  labels and `GoTo`, run-time errors (`Err`, `On Error`, `Resume`, `Err.Raise`, `WasError`), and programs
-  of several modules (also `Module2.S`).
-- **Tested:** over 950 test cases, and a test that feeds the compiler over two thousand damaged files: it
-  never crashes.
-- **Next:** calling the operating system: `Declare`, `LongPtr`.
+  labels and `GoTo`, run-time errors (`Err`, `On Error`, `Resume`, `Err.Raise`, `WasError`), procedures in
+  DLLs (`Declare`, `LongPtr`), and programs of several modules (also `Module2.S`).
+- **Tested:** almost 1000 test cases, and a test that feeds the compiler over two thousand damaged files:
+  it never crashes.
+- **Next:** reading and writing memory at an address, the step before structures (`Type`).
 
 ## Frequently Asked Questions
 
@@ -107,6 +107,12 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.24** (2026-12-09): Calling the operating system. `LongPtr` holds a pointer or a handle (64 bits).
+  `Declare Function GetTickCount Lib "kernel32" () As Long` calls a procedure in a DLL, with `Alias` (a
+  name or `"#<number>"`), `ByVal` and `ByRef` whole-number parameters, `Public` and `Private`. As in VB6,
+  the DLL is loaded at the first call; when it or the procedure is missing, the statement fails with error
+  53 or 453. `Err.LastDllError` is the error the last DLL call left, and only `Err.Clear` clears it. Not
+  yet: `String`, `As Any` and `Optional` parameters.
 - **0.0.23** (2026-12-09): Run-time errors in full. Line labels and `GoTo` (`Retry:`, or a line number
   such as `10`). `Err` or `Err.Number` is the number of the last run-time error, `Err.Clear` clears it,
   and `Err = 5` sets it; UBE's own `WasError` is True once after each error:

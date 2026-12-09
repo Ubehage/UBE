@@ -10,7 +10,8 @@ Private Const STACK_SPARE As Long = 1048576     '1 MB
 
 'Returns the IR of the program's start: it makes the main thread's context (zeroed, with the stack limit
 'that calls check), calls Main with it and ends the process with Main's value (0 for Sub Main). The context
-'is the first thing on the stack, so its address is where the stack starts.
+'is the first thing on the stack, so its address is where the stack starts. The routines for procedures in
+'DLLs follow it (LibraryIR).
 Public Function HostStartupIR(ByVal MainIsFunction As Boolean) As String
   Dim Text As String
 
@@ -29,7 +30,25 @@ Public Function HostStartupIR(ByVal MainIsFunction As Boolean) As String
     Text = Text & "  call void " & IR_MAIN_NAME & "(ptr %ctx)" & vbLf
     Text = Text & "  call void @ExitProcess(i32 0)" & vbLf
   End If
-  HostStartupIR = Text & "  unreachable" & vbLf & "}" & vbLf
+  Text = Text & "  unreachable" & vbLf & "}" & vbLf
+  HostStartupIR = Text & LibraryIR()
+End Function
+
+'Returns the IR of the routines that procedures in DLLs (Declare) use (modEmit): load a DLL by its UTF-16
+'name, find a procedure in it by its ASCII name or number, and read the system's last error.
+Private Function LibraryIR() As String
+  Dim Text As String
+
+  Text = vbLf & "declare dllimport ptr @LoadLibraryW(ptr) nounwind" & vbLf
+  Text = Text & "declare dllimport ptr @GetProcAddress(ptr, ptr) nounwind" & vbLf
+  Text = Text & "declare dllimport i32 @GetLastError() nounwind" & vbLf & vbLf
+  Text = Text & "define internal ptr @ube.library.load(ptr %name) nounwind {" & vbLf & "entry:" & vbLf
+  Text = Text & "  %library = call ptr @LoadLibraryW(ptr %name)" & vbLf & "  ret ptr %library" & vbLf & "}" & vbLf & vbLf
+  Text = Text & "define internal ptr @ube.library.find(ptr %library, ptr %name) nounwind {" & vbLf & "entry:" & vbLf
+  Text = Text & "  %address = call ptr @GetProcAddress(ptr %library, ptr %name)" & vbLf & "  ret ptr %address" & vbLf & "}" & vbLf & vbLf
+  Text = Text & "define internal i32 @ube.library.lasterror() nounwind {" & vbLf & "entry:" & vbLf
+  Text = Text & "  %number = call i32 @GetLastError()" & vbLf & "  ret i32 %number" & vbLf & "}" & vbLf
+  LibraryIR = Text
 End Function
 
 'Makes the program OutputPath from its IR. Returns 0, or EXIT_CANNOT_RUN or EXIT_INTERNAL_ERROR with the
@@ -63,7 +82,8 @@ Private Function BuildInFolder(ByVal IRText As String, ByVal OutputPath As Strin
   Dim ErrorCode As Long
 
   ErrorCode = HostWriteTextFile(TempFolder & "program.ll", IRText)
-  If (ErrorCode = 0) Then ErrorCode = HostWriteTextFile(TempFolder & "kernel32.def", "LIBRARY kernel32.dll" & vbLf & "EXPORTS" & vbLf & "ExitProcess" & vbLf)
+  If (ErrorCode = 0) Then ErrorCode = HostWriteTextFile(TempFolder & "kernel32.def", "LIBRARY kernel32.dll" & vbLf & "EXPORTS" & vbLf & "ExitProcess" & vbLf & _
+    "LoadLibraryW" & vbLf & "GetProcAddress" & vbLf & "GetLastError" & vbLf)
   If (ErrorCode <> 0) Then
     Problem = "A temporary file in """ & TempFolder & """ cannot be written: " & HostErrorText(ErrorCode)
     BuildInFolder = EXIT_CANNOT_RUN

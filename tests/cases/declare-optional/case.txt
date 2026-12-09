@@ -1,0 +1,3 @@
+# Optional is not supported yet.
+compiler-exit = 1
+message = not supported yet

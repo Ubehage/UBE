@@ -1,0 +1,3 @@
+# A Declare Function As Boolean: CloseHandle(0) fails, which is False.
+compiler-exit = 0
+program-exit = 1

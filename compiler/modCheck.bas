@@ -524,7 +524,9 @@ Private Function ResolveType(Unit As SourceUnit, ByVal Node As Long, ByVal TypeT
 
   TypeCode = TypeFromName(TokenFolded(Unit, TypeToken))
   If (TypeCode = TYPE_NONE) Then
-    If IsTypeNotSupportedYet(TokenFolded(Unit, TypeToken)) Then
+    If TokenIs(Unit, TypeToken, "any") Then
+      SetErrorAt Unit, TypeToken, "As Any is not supported yet."
+    ElseIf IsTypeNotSupportedYet(TokenFolded(Unit, TypeToken)) Then
       SetErrorAt Unit, TypeToken, "The type " & TokenText(Unit, TypeToken) & " is not supported yet."
     Else
       SetErrorAt Unit, TypeToken, "There is no type called """ & TokenText(Unit, TypeToken) & """."
@@ -668,10 +670,12 @@ Private Function IsErrMember(Unit As SourceUnit, ByVal Token As Long, ByVal Want
       Else
         SetErrorAt Unit, Token, Name & " cannot be given a value; it is a statement of its own."
       End If
-    Case "description", "source", "helpfile", "helpcontext", "lastdllerror"
+    Case "lastdllerror"
+      SetErrorAt Unit, Token, Name & " can only be read: it is the error the last call of a DLL procedure left. Err.Clear sets it to 0."
+    Case "description", "source", "helpfile", "helpcontext"
       SetErrorAt Unit, Token, Name & " is not supported yet."
     Case Else
-      SetErrorAt Unit, Token, "Err has no member called " & TokenText(Unit, Token) & "; it has Number, Clear and Raise (VB6: Method or data member not found)."
+      SetErrorAt Unit, Token, "Err has no member called " & TokenText(Unit, Token) & "; it has Number, LastDllError, Clear and Raise (VB6: Method or data member not found)."
   End Select
 End Function
 
@@ -929,7 +933,7 @@ Private Function CheckByReference(Unit As SourceUnit, ByVal Argument As Long, By
   If (Start <> Unit.Nodes(Argument).Token) Then Exit Function
   Variable = Unit.Nodes(Top).Link
   If (Unit.Nodes(Variable).Kind <> NODE_DIM) Then Exit Function
-  If (Unit.Nodes(Variable).Flags <> Unit.Nodes(Parameter).Flags) Then
+  If Not IsSameStorage(Unit.Nodes(Variable).Flags, Unit.Nodes(Parameter).Flags) Then
     SetErrorAt Unit, Unit.Nodes(Top).Token, "ByRef argument type mismatch: " & TokenText(Unit, Unit.Nodes(Top).Token) & " is " & _
       TokenText(Unit, Unit.Nodes(Variable).Extra) & ", but " & TokenText(Unit, Unit.Nodes(Parameter).Token) & " of " & _
       TokenText(Unit, Unit.Nodes(Procedure).Extra) & " is a ByRef " & TokenText(Unit, Unit.Nodes(Parameter).Extra) & _
@@ -1057,8 +1061,12 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
         Found = 0
         If (Unit.Nodes(Node).Qualifier <> 0) Then
           If IsBuiltIn(Unit, Scope, Unit.Nodes(Node).Qualifier, "err") Then
-            If Not IsErrMember(Unit, Token, "number", "value") Then Exit Function
-            Unit.Nodes(Node).Kind = NODE_ERR
+            If TokenIs(Unit, Token, "lastdllerror") Then
+              Unit.Nodes(Node).Kind = NODE_LAST_DLL_ERROR
+            Else
+              If Not IsErrMember(Unit, Token, "number", "value") Then Exit Function
+              Unit.Nodes(Node).Kind = NODE_ERR
+            End If
           Else
             If HasError(Unit) Then Exit Function
             Found = FindQualified(Unit, Scope, Unit.Nodes(Node).Qualifier, Token)

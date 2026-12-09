@@ -1,0 +1,3 @@
+# VB6: a Declare without parentheses has no parameters; CDecl is accepted (64-bit Windows has one way to call).
+compiler-exit = 0
+program-exit = 1

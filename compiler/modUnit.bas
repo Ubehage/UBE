@@ -82,6 +82,9 @@ Public Const NODE_ON_ERROR As Long = 47   'On Error: Flags = one of the ON_ERROR
 Public Const NODE_RESUME As Long = 48     'Resume: Flags = one of the RESUME_ values; for RESUME_LABEL Token = the label's
                                           'name or number and Link = its NODE_LABEL
 Public Const NODE_ERR_RAISE As Long = 49  'Err.Raise <number>: the number's first node in Flags, top node in Extra
+Public Const NODE_LIBRARY As Long = 50    'the last child of a Sub or Function declared with Declare: Token = the DLL's
+                                          'name (a string token), Extra = the Alias string token or 0
+Public Const NODE_LAST_DLL_ERROR As Long = 51 'Err.LastDllError in an expression: the error the last DLL call left
 
 'Link of a Dim that is a parameter of its procedure (other Dims have 0). A procedure's parameters are its
 'Dim children with one of these Links, in order; the procedure's Flags is how many there are.

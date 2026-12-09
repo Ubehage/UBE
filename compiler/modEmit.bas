@@ -1,6 +1,8 @@
 Attribute VB_Name = "modEmit"
 'Writes a checked unit as LLVM IR text. Portable: the start-up code that ties the program to an
-'operating system comes from the host (modHostBuild).
+'operating system comes from the host (modHostBuild), and so do the three routines a procedure in a DLL
+'uses: @ube.library.load(ptr <UTF-16 name>) gives the DLL or null, @ube.library.find(ptr <DLL>, ptr <ASCII
+'name or ordinal>) the procedure's address or null, and i32 @ube.library.lasterror() the system's last error.
 'Every procedure gets the thread's context as its hidden first parameter (%ctx). Whole numbers are worked
 'out in 128 bits with overflow checks. Each statement has its own exit: a run-time error stores its number
 'in the context and jumps there, so the statement is abandoned and the next one runs.
@@ -17,10 +19,16 @@ Private Const ERROR_RESUME_WITHOUT_ERROR As Long = 20
 'The thread's context (%ctx): the number of the last run-time error (i32, Err) at 0, WasError's flag (i8,
 '1 after an error until WasError reads it) at CONTEXT_WAS_ERROR, the raising flag (i8, 1 while a procedure
 'left by Err.Raise returns to its caller) at CONTEXT_RAISING, and at CONTEXT_STACK_LIMIT the lowest stack
-'address a call may start from (i64), set by the start-up code (modHostBuild).
+'address a call may start from (i64), set by the start-up code (modHostBuild), and at CONTEXT_LAST_DLL_ERROR
+'the error the last call of a DLL procedure left (i32, Err.LastDllError).
 Public Const CONTEXT_WAS_ERROR As Long = 4
 Public Const CONTEXT_RAISING As Long = 5
 Public Const CONTEXT_STACK_LIMIT As Long = 8
+Public Const CONTEXT_LAST_DLL_ERROR As Long = 16
+
+'Errors of a procedure in a DLL (Declare), when it is called the first time (VB6, measured 2026-12-09).
+Private Const ERROR_FILE_NOT_FOUND As Long = 53     'the DLL is not there
+Private Const ERROR_NO_ENTRY As Long = 453          'the DLL has no procedure of that name or number
 
 'The IR being written for one unit.
 Private Type EmitState
@@ -102,6 +110,10 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   Dim Parameters As String
   Dim Start As String
 
+  If (Unit.Nodes(Unit.Nodes(Procedure).LastChild).Kind = NODE_LIBRARY) Then
+    EmitLibraryProcedure Unit, State, Procedure
+    Exit Sub
+  End If
   If Not IsMain Then Linkage = "internal "
   Statement = Unit.Nodes(Procedure).FirstChild
   Do While (Statement <> 0)
@@ -159,6 +171,187 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   If State.HasHandler Then EmitHandling State
   AddLine State, "}"
 End Sub
+
+'Writes a procedure in a DLL (Declare) as a procedure of the program that calls it, so its callers need
+'nothing else. The DLL is loaded and the procedure found at the first call, as in VB6, and its address is
+'kept (@<name>.address). When either is missing, the call fails like Err.Raise 53 or 453, so the caller's
+'statement is abandoned; the next call tries again. Every whole number goes to the DLL widened to 64 bits
+'(Byte without a sign, True as -1, as VB6 does), a ByRef parameter as its address. Afterwards the system's
+'last error is kept for Err.LastDllError, and the value is cut to the Function's type.
+Private Sub EmitLibraryProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long)
+  Dim Library As Long
+  Dim Name As String
+  Dim Returns As String
+  Dim Failed As String
+  Dim Node As Long
+  Dim Parameters As String
+  Dim Arguments As String
+  Dim Value As String
+  Dim Count As Long
+  Dim Elements As String
+  Dim Entry As String
+  Dim Ordinal As Long
+  Dim TypeCode As Long
+
+  Library = Unit.Nodes(Procedure).LastChild
+  Name = ProcedureName(Unit, Procedure, False)
+  Returns = ReturnType(Unit, Procedure)
+  If (Returns = "void") Then Failed = "  ret void" Else Failed = "  ret " & Returns & " 0"
+  AddLine State, Name & ".address = internal global ptr null"
+  Elements = StringElements(Unit, Unit.Nodes(Library).Token, True, "i16", Count)
+  AddLine State, Name & ".library = private constant [" & CStr(Count) & " x i16] " & Elements
+  If (Unit.Nodes(Library).Extra <> 0) Then Ordinal = OrdinalOf(Unit, Unit.Nodes(Library).Extra)
+  If (Ordinal <> 0) Then
+    Entry = "inttoptr (i64 " & CStr(Ordinal) & " to ptr)"
+  Else
+    Entry = Name & ".entry"
+    If (Unit.Nodes(Library).Extra <> 0) Then
+      Elements = StringElements(Unit, Unit.Nodes(Library).Extra, True, "i8", Count)
+    Else
+      Elements = StringElements(Unit, Unit.Nodes(Procedure).Extra, False, "i8", Count)
+    End If
+    AddLine State, Entry & " = private constant [" & CStr(Count) & " x i8] " & Elements
+  End If
+
+  Node = Unit.Nodes(Procedure).FirstChild
+  Do While (Node <> 0)
+    If IsParameter(Unit, Node) Then
+      Parameters = Parameters & ", " & ParameterType(Unit, Node) & " %a" & CStr(Node)
+      TypeCode = Unit.Nodes(Node).Flags
+      If (Unit.Nodes(Node).Link = PARAMETER_BYREF) Then
+        Arguments = Arguments & ", ptr %a" & CStr(Node)
+      ElseIf (TypeBits(TypeCode) = 64) Then
+        Arguments = Arguments & ", i64 %a" & CStr(Node)
+      Else
+        Arguments = Arguments & ", i64 %w" & CStr(Node)
+      End If
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+  AddLine State, "define internal " & Returns & " " & Name & "(ptr %ctx" & Parameters & ") {"
+  AddLine State, "entry:"
+  Node = Unit.Nodes(Procedure).FirstChild
+  Do While (Node <> 0)
+    If IsParameter(Unit, Node) Then
+      TypeCode = Unit.Nodes(Node).Flags
+      If ((Unit.Nodes(Node).Link <> PARAMETER_BYREF) And (TypeBits(TypeCode) <> 64)) Then
+        If TypeIsSigned(TypeCode) Then Value = "sext" Else Value = "zext"
+        AddLine State, "  %w" & CStr(Node) & " = " & Value & " " & IRType(TypeCode) & " %a" & CStr(Node) & " to i64"
+      End If
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+  AddLine State, "  %known = load ptr, ptr " & Name & ".address"
+  AddLine State, "  %isknown = icmp ne ptr %known, null"
+  AddLine State, "  br i1 %isknown, label %call, label %load"
+  AddLine State, "load:"
+  AddLine State, "  %module = call ptr @ube.library.load(ptr " & Name & ".library)"
+  AddLine State, "  %loaded = icmp ne ptr %module, null"
+  AddLine State, "  br i1 %loaded, label %find, label %nolibrary"
+  AddLine State, "find:"
+  AddLine State, "  %found = call ptr @ube.library.find(ptr %module, ptr " & Entry & ")"
+  AddLine State, "  %isfound = icmp ne ptr %found, null"
+  AddLine State, "  br i1 %isfound, label %keep, label %noentry"
+  AddLine State, "keep:"
+  AddLine State, "  store ptr %found, ptr " & Name & ".address"
+  AddLine State, "  br label %call"
+  AddLine State, "nolibrary:"
+  EmitLibraryError State, ERROR_FILE_NOT_FOUND
+  AddLine State, Failed
+  AddLine State, "noentry:"
+  EmitLibraryError State, ERROR_NO_ENTRY
+  AddLine State, Failed
+  AddLine State, "call:"
+  AddLine State, "  %address = phi ptr [ %known, %entry ], [ %found, %keep ]"
+  If (Returns = "void") Then
+    AddLine State, "  call void %address(" & Mid$(Arguments, 3) & ")"
+  Else
+    AddLine State, "  %value = call i64 %address(" & Mid$(Arguments, 3) & ")"
+  End If
+  AddLine State, "  %lasterror = call i32 @ube.library.lasterror()"
+  AddLine State, "  %lasterrorp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_LAST_DLL_ERROR)
+  AddLine State, "  store i32 %lasterror, ptr %lasterrorp"
+  If (Returns = "void") Then
+    AddLine State, "  ret void"
+  ElseIf (Unit.Nodes(Unit.Nodes(Procedure).Link).Flags = TYPE_BOOLEAN) Then
+    'VB6 reads the low 16 bits; any value but 0 is True (-1) in UBE.
+    AddLine State, "  %short = trunc i64 %value to i16"
+    AddLine State, "  %true = icmp ne i16 %short, 0"
+    AddLine State, "  %result = select i1 %true, i16 -1, i16 0"
+    AddLine State, "  ret i16 %result"
+  ElseIf (Returns = "i64") Then
+    AddLine State, "  ret i64 %value"
+  Else
+    AddLine State, "  %result = trunc i64 %value to " & Returns
+    AddLine State, "  ret " & Returns & " %result"
+  End If
+  AddLine State, "}"
+End Sub
+
+'Writes the failure of a DLL procedure's first call: like Err.Raise, the error is set and the raising flag
+'makes the caller's statement fail.
+Private Sub EmitLibraryError(State As EmitState, ByVal Number As Long)
+  Dim Flag As String
+
+  EmitSetError State, Number
+  Flag = NewTemp(State)
+  AddLine State, "  " & Flag & " = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
+  AddLine State, "  store i8 1, ptr " & Flag
+End Sub
+
+'Returns the characters of a token as the elements of an IR array that ends in a 0, and their count in Count
+'(the 0 included). Quoted: a string token, written without its quotes and with "" as one quote. ElementType
+'"i16" writes UTF-16 (a character above FFFF as two); "i8" writes each character as one byte (the parser
+'allows only ASCII there).
+Private Function StringElements(Unit As SourceUnit, ByVal Token As Long, ByVal Quoted As Boolean, ByVal ElementType As String, ByRef Count As Long) As String
+  Dim Index As Long
+  Dim Last As Long
+  Dim Code As Long
+  Dim Text As String
+
+  Count = 0
+  Index = Unit.Tokens(Token).Start
+  Last = ((Unit.Tokens(Token).Start + Unit.Tokens(Token).Length) - 1)
+  If Quoted Then
+    Index = (Index + 1)
+    Last = (Last - 1)
+  End If
+  Do While (Index <= Last)
+    Code = Unit.Text(Index)
+    If (Quoted And (Code = 34&)) Then Index = (Index + 1)
+    If ((ElementType = "i16") And (Code > 65535)) Then
+      Text = Text & "i16 " & CStr(55296 + ((Code - 65536) \ 1024)) & ", i16 " & CStr(56320 + ((Code - 65536) Mod 1024)) & ", "
+      Count = (Count + 2)
+    Else
+      Text = Text & ElementType & " " & CStr(Code) & ", "
+      Count = (Count + 1)
+    End If
+    Index = (Index + 1)
+  Loop
+  Count = (Count + 1)
+  StringElements = "[" & Text & ElementType & " 0]"
+End Function
+
+'Returns the number an Alias "#<number>" names a procedure of a DLL by (1 to 65535), or 0 when the Alias is a
+'name.
+Private Function OrdinalOf(Unit As SourceUnit, ByVal Token As Long) As Long
+  Dim Index As Long
+  Dim Last As Long
+  Dim Code As Long
+  Dim Value As Long
+
+  Index = (Unit.Tokens(Token).Start + 1)
+  Last = ((Unit.Tokens(Token).Start + Unit.Tokens(Token).Length) - 2)
+  If (Index > Last) Then Exit Function
+  If (Unit.Text(Index) <> 35&) Then Exit Function
+  If ((Last - Index) > 5) Then Exit Function
+  For Index = (Index + 1) To Last
+    Code = Unit.Text(Index)
+    If ((Code < 48) Or (Code > 57)) Then Exit Function
+    Value = ((Value * 10) + (Code - 48))
+  Next Index
+  If ((Value >= 1) And (Value <= 65535)) Then OrdinalOf = Value
+End Function
 
 'Gets a procedure ready for error handling: HasHandler when it has an On Error GoTo <label>, and then the
 'memory its call needs (eh.handler: the label's node number or 0; eh.busy: 1 while the handler runs;
@@ -603,7 +796,11 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
           EmitErrRaise Unit, State, Node, Label
           Node = Unit.Nodes(Node).NextSibling
         Case NODE_ERR_CLEAR
+          'Only Err.Clear clears LastDllError too (VB6, measured 2026-12-09).
           EmitClearError State
+          Value = NewTemp(State)
+          AddLine State, "  " & Value & " = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_LAST_DLL_ERROR)
+          AddLine State, "  store i32 0, ptr " & Value
           Node = Unit.Nodes(Node).NextSibling
         Case NODE_ON_ERROR
           EmitOnError State, Unit.Nodes(Node).Flags, Unit.Nodes(Node).Link
@@ -874,6 +1071,12 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
       Case NODE_ERR
         Operation = NewTemp(State)
         AddLine State, "  " & Operation & " = load i32, ptr %ctx"
+        AddLine State, "  " & Operation & ".wide = sext i32 " & Operation & " to i128"
+        State.Values(Node) = Operation & ".wide"
+      Case NODE_LAST_DLL_ERROR
+        Operation = NewTemp(State)
+        AddLine State, "  " & Operation & ".p = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_LAST_DLL_ERROR)
+        AddLine State, "  " & Operation & " = load i32, ptr " & Operation & ".p"
         AddLine State, "  " & Operation & ".wide = sext i32 " & Operation & " to i128"
         State.Values(Node) = Operation & ".wide"
       Case NODE_WAS_ERROR
