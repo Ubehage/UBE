@@ -1,0 +1,4 @@
+# A String in a Long constant is not supported yet (VB6 reads it as 5; conversion is T10.5).
+compiler-exit = 1
+message = {source}(1,19): error:
+message = not supported yet

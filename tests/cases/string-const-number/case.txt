@@ -1,0 +1,4 @@
+# A number in a String constant is not supported yet (VB6 makes it "5"; conversion is T10.5).
+compiler-exit = 1
+message = {source}(1,21): error:
+message = not supported yet

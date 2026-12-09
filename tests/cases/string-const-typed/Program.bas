@@ -1,4 +1,5 @@
 Const C As String = "x"
 
-Sub Main()
-End Sub
+Function Main() As Long
+  If C = "x" Then Main = 1
+End Function

@@ -1,4 +1,0 @@
-# String constants are not supported yet.
-compiler-exit = 1
-message = {source}(1,12): error:
-message = not supported yet

@@ -1,0 +1,3 @@
+# Select Case on a String with a number as a Case is refused (VB6 would compare them when the program runs).
+compiler-exit = 1
+message = {source}(5,10): error:

@@ -1,3 +1,4 @@
-# Select Case on a String is not supported yet.
-compiler-exit = 1
-message = {source}(3,15): error:
+# Select Case on a String with only Case Else.
+compiler-exit = 0
+no-message = yes
+program-exit = 0

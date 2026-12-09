@@ -1,4 +1,4 @@
-# A String constant with its type is not supported yet.
-compiler-exit = 1
-message = {source}(1,12): error:
-message = not supported yet
+# A String constant with its type.
+compiler-exit = 0
+no-message = yes
+program-exit = 1

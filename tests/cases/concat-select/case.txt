@@ -1,4 +1,4 @@
-# Select Case on a joined String is not supported yet.
-compiler-exit = 1
-message = {source}(3,15): error:
-message = not supported yet
+# Select Case on a joined String with only Case Else.
+compiler-exit = 0
+no-message = yes
+program-exit = 0

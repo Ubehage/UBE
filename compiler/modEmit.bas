@@ -131,19 +131,42 @@ Private Sub EmitStringConstants(Unit As SourceUnit, State As EmitState)
   Dim Parts() As String
   Dim HasConcat As Boolean
 
+  Dim Constant As Long
+  Dim Done() As Boolean
+  Dim Value As String
+
+  ReDim Done(0 To Unit.NodeCount) As Boolean
   For Node = 1 To Unit.NodeCount
     If (Unit.Nodes(Node).Kind = NODE_CONCAT) Then HasConcat = True
+    Count = 0
     If (Unit.Nodes(Node).Kind = NODE_STRING) Then
       Count = StringUnits(Unit, Unit.Nodes(Node).Token, Units)
-      If (Count > 0) Then
-        ReDim Parts(0 To Count) As String
-        For Index = 0 To (Count - 1)
-          Parts(Index) = "i16 " & CStr(Units(Index))
-        Next Index
-        Parts(Count) = "i16 0"
-        AddLine State, StringConstantName(Unit, Node) & " = private unnamed_addr constant <{ i64, [" & CStr(Count + 1) & " x i16] }> <{ i64 " & _
-          CStr(Count) & ", [" & CStr(Count + 1) & " x i16] [" & Join(Parts, ", ") & "] }>, align 8"
+      Constant = Node
+    ElseIf (Unit.Nodes(Node).Kind = NODE_NAME) Then
+      'A String constant used here: its characters (after the "$" of its value), once for the constant.
+      Constant = Unit.Nodes(Node).Link
+      If (Constant <> 0) Then
+        If (Unit.Nodes(Constant).Kind = NODE_CONST) And (Unit.Nodes(Constant).Flags = TYPE_STRING) And (Not Done(Constant)) Then
+          Done(Constant) = True
+          Value = Unit.Nodes(Constant).Value
+          Count = (Len(Value) - 1)
+          If (Count > 0) Then
+            ReDim Units(0 To (Count - 1)) As Long
+            For Index = 0 To (Count - 1)
+              Units(Index) = (AscW(Mid$(Value, (Index + 2), 1)) And &HFFFF&)
+            Next Index
+          End If
+        End If
       End If
+    End If
+    If (Count > 0) Then
+      ReDim Parts(0 To Count) As String
+      For Index = 0 To (Count - 1)
+        Parts(Index) = "i16 " & CStr(Units(Index))
+      Next Index
+      Parts(Count) = "i16 0"
+      AddLine State, StringConstantName(Unit, Constant) & " = private unnamed_addr constant <{ i64, [" & CStr(Count + 1) & " x i16] }> <{ i64 " & _
+        CStr(Count) & ", [" & CStr(Count + 1) & " x i16] [" & Join(Parts, ", ") & "] }>, align 8"
     End If
   Next Node
   If HasConcat Then
@@ -218,6 +241,11 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
       AddFrame State, 16
       AddLine State, "  %w" & CStr(Statement) & " = alloca i8"
       AddLine State, "  store i8 0, ptr %w" & CStr(Statement)
+    ElseIf IsStringSelect(Unit, Statement) Then
+      'The String a Select Case on Strings compares with: empty until it is worked out (EmitSelectString).
+      AddFrame State, 16
+      AddLine State, "  " & SelectSlot(Statement) & " = alloca i64"
+      AddLine State, "  store i64 0, ptr " & SelectSlot(Statement)
     ElseIf (Unit.Nodes(Statement).Kind <> NODE_DIM) Then
       'Not a variable.
     ElseIf (Unit.Nodes(Statement).Flags = TYPE_NONE) Then
@@ -1207,7 +1235,8 @@ Private Function BooleanStringName(Unit As SourceUnit, ByVal Value As Boolean) A
   If Value Then BooleanStringName = "@m" & CStr(Unit.Index) & ".true" Else BooleanStringName = "@m" & CStr(Unit.Index) & ".false"
 End Function
 
-'Gives back the characters of a procedure's own Strings as it ends (IsLocalString), without the checks of a
+'Gives back the characters of a procedure's own Strings as it ends (IsLocalString, and the copies its Select
+'Cases on Strings keep), without the checks of a
 'statement (EmitFree). When the procedure is left by Err.Raise (Leaving), the raising flag is kept aside
 'meanwhile, so the calls inside StringFree do not take the raise as theirs.
 Private Sub EmitFreeStrings(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long, ByVal Leaving As Boolean)
@@ -1215,10 +1244,18 @@ Private Sub EmitFreeStrings(Unit As SourceUnit, State As EmitState, ByVal Proced
   Dim Free As Long
   Dim Temp As String
   Dim Flag As String
+  Dim Slot As String
 
   Node = Unit.Nodes(Procedure).FirstChild
   Do While (Node <> 0)
+    Slot = ""
     If IsLocalString(Unit, Node, Procedure, Leaving) Then
+      Slot = VariableName(Unit, Node)
+    ElseIf IsStringSelect(Unit, Node) Then
+      'The copy a Select Case on Strings keeps (EmitSelectString).
+      Slot = SelectSlot(Node)
+    End If
+    If (Len(Slot) > 0) Then
       If (Free = 0) Then
         Free = FindLibraryProcedure(Unit, "strings", "stringfree")
         State.FreeName = ProcedureName(Unit, Free, False)
@@ -1230,7 +1267,7 @@ Private Sub EmitFreeStrings(Unit As SourceUnit, State As EmitState, ByVal Proced
         End If
       End If
       Temp = NewTemp(State)
-      AddLine State, "  " & Temp & " = load i64, ptr " & VariableName(Unit, Node)
+      AddLine State, "  " & Temp & " = load i64, ptr " & Slot
       EmitFree State, Temp
     End If
     Node = NextInSource(Unit, Node, Procedure)
@@ -1391,11 +1428,15 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
           If (Unit.Nodes(Node).LastChild <> 0) Then
             If (Unit.Nodes(Unit.Nodes(Node).LastChild).Flags = 1) Then LoopEnd = Label & ".c" & CStr(Unit.Nodes(Node).LastChild)
           End If
-          Value = EmitValue(Unit, State, Node, Label & ".value", LoopEnd)
-          'Kept in memory: Resume Next may go to a Case item from outside the Select Case.
-          State.EntryAllocas = State.EntryAllocas & vbLf & "  %" & Label & ".selected = alloca i128"
-          AddFrame State, 16
-          AddLine State, "  store i128 " & Value & ", ptr %" & Label & ".selected"
+          If (Unit.Nodes(Node).Size = 1) Then
+            EmitSelectString Unit, State, Node, Label & ".value", LoopEnd
+          Else
+            Value = EmitValue(Unit, State, Node, Label & ".value", LoopEnd)
+            'Kept in memory: Resume Next may go to a Case item from outside the Select Case.
+            State.EntryAllocas = State.EntryAllocas & vbLf & "  %" & Label & ".selected = alloca i128"
+            AddFrame State, 16
+            AddLine State, "  store i128 " & Value & ", ptr %" & Label & ".selected"
+          End If
           If (Unit.Nodes(Node).FirstChild = 0) Then
             AddLine State, "  br label %" & Label & ".end"
             AddLine State, Label & ".end:"
@@ -1495,18 +1536,35 @@ Private Function EmitCaseStart(Unit As SourceUnit, State As EmitState, ByVal Cas
     AddLine State, ItemName & ":"
     State.RetryLabel = ItemName
     Value = NewTemp(State)
-    AddLine State, "  " & Value & " = load i128, ptr %" & Label & ".selected"
-    Bound = EmitValue(Unit, State, Item, ItemName, NoMatch)
-    Test = NewTemp(State)
-    If (Unit.Nodes(Item).Kind = NODE_CASE_LOW) Then
-      AddLine State, "  " & Test & " = icmp sge i128 " & Value & ", " & Bound
-      AddLine State, "  br i1 " & Test & ", label %" & ItemName & ".high, label %" & NoMatch
-      AddLine State, ItemName & ".high:"
-      Bound = EmitValue(Unit, State, Unit.Nodes(Item).NextSibling, ItemName & ".h", NoMatch)
+    If IsStringSelect(Unit, Unit.Nodes(CaseNode).Parent) Then
+      'Strings: the library compares them (EmitCaseOrder); the same tests on the order.
+      AddLine State, "  " & Value & " = load i64, ptr " & SelectSlot(Unit.Nodes(CaseNode).Parent)
+      Bound = EmitCaseOrder(Unit, State, Item, Value, ItemName, NoMatch)
       Test = NewTemp(State)
-      AddLine State, "  " & Test & " = icmp sle i128 " & Value & ", " & Bound
+      If (Unit.Nodes(Item).Kind = NODE_CASE_LOW) Then
+        AddLine State, "  " & Test & " = icmp sge i32 " & Bound & ", 0"
+        AddLine State, "  br i1 " & Test & ", label %" & ItemName & ".high, label %" & NoMatch
+        AddLine State, ItemName & ".high:"
+        Bound = EmitCaseOrder(Unit, State, Unit.Nodes(Item).NextSibling, Value, ItemName & ".h", NoMatch)
+        Test = NewTemp(State)
+        AddLine State, "  " & Test & " = icmp sle i32 " & Bound & ", 0"
+      Else
+        AddLine State, "  " & Test & " = icmp " & PredicateOf(Unit.Nodes(Item).Link) & " i32 " & Bound & ", 0"
+      End If
     Else
-      AddLine State, "  " & Test & " = icmp " & PredicateOf(Unit.Nodes(Item).Link) & " i128 " & Value & ", " & Bound
+      AddLine State, "  " & Value & " = load i128, ptr %" & Label & ".selected"
+      Bound = EmitValue(Unit, State, Item, ItemName, NoMatch)
+      Test = NewTemp(State)
+      If (Unit.Nodes(Item).Kind = NODE_CASE_LOW) Then
+        AddLine State, "  " & Test & " = icmp sge i128 " & Value & ", " & Bound
+        AddLine State, "  br i1 " & Test & ", label %" & ItemName & ".high, label %" & NoMatch
+        AddLine State, ItemName & ".high:"
+        Bound = EmitValue(Unit, State, Unit.Nodes(Item).NextSibling, ItemName & ".h", NoMatch)
+        Test = NewTemp(State)
+        AddLine State, "  " & Test & " = icmp sle i128 " & Value & ", " & Bound
+      Else
+        AddLine State, "  " & Test & " = icmp " & PredicateOf(Unit.Nodes(Item).Link) & " i128 " & Value & ", " & Bound
+      End If
     End If
     AddLine State, "  br i1 " & Test & ", label %" & Name & ".then, label %" & NoMatch
     Item = After
@@ -1514,6 +1572,63 @@ Private Function EmitCaseStart(Unit As SourceUnit, State As EmitState, ByVal Cas
   If (Unit.Nodes(CaseNode).Flags = 1) Then AddLine State, "  br label %" & Name & ".then"
   AddLine State, Name & ".then:"
   EmitCaseStart = Item
+End Function
+
+'Works out the String of a Select Case on Strings (Node: its NODE_SELECT; Size 1) as the statement whose
+'exits are named Prefix (an error goes to ErrorLabel), and keeps a copy of its own in the Select Case's slot
+'(SelectSlot), so the Case items compare with the String as it was, whatever they change (VB6, measured
+'2026-12-09). The copy the slot had before is freed then; the last one at the procedure's end
+'(EmitFreeStrings), so leaving the block by GoTo, Exit or an error frees nothing too early or twice.
+Private Sub EmitSelectString(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String, ByVal ErrorLabel As String)
+  Dim Top As Long
+  Dim Value As String
+  Dim Old As String
+
+  If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  EmitExpression Unit, State, Unit.Nodes(Node).Flags, Unit.Nodes(Node).Extra, Prefix
+  Top = Unit.Nodes(Node).Extra
+  If IsNewString(Unit, Top) Then
+    'New already: taken out of its slot.
+    Value = State.Values(Top)
+    AddLine State, "  store i64 0, ptr %c" & CStr(Top)
+  Else
+    Value = EmitStringCall(Unit, State, "stringcopy", "i64 " & State.Values(Top), Prefix)
+  End If
+  Old = NewTemp(State)
+  AddLine State, "  " & Old & " = load i64, ptr " & SelectSlot(Node)
+  AddLine State, "  store i64 " & Value & ", ptr " & SelectSlot(Node)
+  EmitFree State, Old
+  AddLine State, "  br label %" & Prefix & ".ok"
+  EmitErrorExits State, Prefix, ErrorLabel
+  AddLine State, Prefix & ".ok:"
+End Sub
+
+'Returns the IR name of the slot of a Select Case on Strings (Node: its NODE_SELECT) that holds its String,
+'made at the procedure's start (EmitProcedure).
+Private Function SelectSlot(ByVal Node As Long) As String
+  SelectSlot = "%sel" & CStr(Node)
+End Function
+
+'Tells whether a node of a procedure is a Select Case on Strings, which has a slot (SelectSlot).
+Private Function IsStringSelect(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If (Unit.Nodes(Node).Kind = NODE_SELECT) Then IsStringSelect = (Unit.Nodes(Node).Size = 1)
+End Function
+
+'Works out a Case item of a Select Case on Strings (Item: its node) as the statement whose exits are named
+'Prefix (an error goes to ErrorLabel: the next item) and compares the String in Selected with it (the
+'library's StringCompare). Returns the IR name of the order (i32: below, at or above 0). The item's temporary
+'String is freed then.
+Private Function EmitCaseOrder(Unit As SourceUnit, State As EmitState, ByVal Item As Long, ByVal Selected As String, ByVal Prefix As String, ByVal ErrorLabel As String) As String
+  Dim Top As Long
+
+  If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  Top = Unit.Nodes(Item).Extra
+  EmitExpression Unit, State, Unit.Nodes(Item).Flags, Top, Prefix
+  EmitCaseOrder = EmitStringCall(Unit, State, "stringcompare", "i64 " & Selected & ", i64 " & State.Values(Top), Prefix)
+  ReleaseNodeTemp Unit, State, Top
+  AddLine State, "  br label %" & Prefix & ".ok"
+  EmitErrorExits State, Prefix, ErrorLabel
+  AddLine State, Prefix & ".ok:"
 End Function
 
 'Tells whether a node is an item of a Case (0 is none).
@@ -1743,7 +1858,18 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
         State.Values(Node) = NumberValue(Unit, Node)
       Case NODE_NAME
         If (Unit.Nodes(Unit.Nodes(Node).Link).Kind = NODE_CONST) Then
-          State.Values(Node) = WholeToDecimal(Unit.Nodes(Unit.Nodes(Node).Link).Value)
+          If (Unit.Nodes(Unit.Nodes(Node).Link).Flags <> TYPE_STRING) Then
+            State.Values(Node) = WholeToDecimal(Unit.Nodes(Unit.Nodes(Node).Link).Value)
+          ElseIf (Len(Unit.Nodes(Unit.Nodes(Node).Link).Value) = 1) Then
+            'The empty String.
+            State.Values(Node) = "0"
+          Else
+            'The address of its characters in its constant (EmitStringConstants).
+            Operation = NewTemp(State)
+            AddLine State, "  " & Operation & ".p = getelementptr i8, ptr " & StringConstantName(Unit, Unit.Nodes(Node).Link) & ", i64 8"
+            AddLine State, "  " & Operation & " = ptrtoint ptr " & Operation & ".p to i64"
+            State.Values(Node) = Operation
+          End If
         ElseIf (Unit.Nodes(Unit.Nodes(Node).Link).Kind = NODE_DIM) Then
           EmitWithCheck Unit, State, Node, Prefix
           If IsPassedByReference(Unit, Node, Top) Then

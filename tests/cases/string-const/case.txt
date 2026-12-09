@@ -1,4 +1,4 @@
-# A String constant is not supported yet.
-compiler-exit = 1
-message = {source}(1,11): error:
-message = not supported yet
+# String constants (VB6, measured: A=[abc] B=[x] C=[abcd] D=[ab] E=[] P=pub, Len 3, LenB 6), used as values, copied into variables and passed to parameters.
+compiler-exit = 0
+no-message = yes
+program-exit = 511

@@ -6,6 +6,7 @@ Option Explicit
 Private Const LONGLONG_LARGEST As String = "9223372036854775807"
 Private Const LONGLONG_SMALLEST_MAGNITUDE As String = "9223372036854775808"
 Private Const MAX_RECORD_SIZE As Long = 65536    'the most bytes a record may have (VB6: 64K)
+Private Const MAX_CONSTANT_STRING As Long = 1048576   'the most characters a String constant may have
 'What a String can do so far, for messages.
 Private Const STRING_USES As String = "so far a String can be stored in a String (S = ""text"", S = T & ""x""), measured (Len), joined (&), " & _
   "compared with another String, and passed to VarPtr."
@@ -1308,8 +1309,8 @@ Private Function ResolveType(Unit As SourceUnit, ByVal Node As Long, ByVal TypeT
   ResolveType = True
 End Function
 
-'Tells whether a String may be declared here: so far as a variable (Dim, Private, Public), a parameter or a
-'Function's value, not in a Declare (VB6 passes ANSI text to a DLL), as a constant, an array or a Type's
+'Tells whether a String may be declared here: so far as a variable (Dim, Private, Public), a parameter, a
+'Function's value or a constant, not in a Declare (VB6 passes ANSI text to a DLL), as an array or a Type's
 'member. Otherwise records why not.
 Private Function IsStringAllowed(Unit As SourceUnit, ByVal Node As Long, ByVal TypeToken As Long) As Boolean
   Dim What As String
@@ -1327,14 +1328,12 @@ Private Function IsStringAllowed(Unit As SourceUnit, ByVal Node As Long, ByVal T
       Exit Function
     End If
   End If
-  If (Unit.Nodes(Node).Kind = NODE_CONST) Then
-    What = "constants"
-  ElseIf (Parent <> 0) Then
+  If (Parent <> 0) Then
     If (Unit.Nodes(Parent).Kind = NODE_TYPE) Then What = "members of a Type"
   End If
   If ((Len(What) = 0) And (Unit.Nodes(Node).Bounds <> 0)) Then What = "arrays"
   If (Len(What) > 0) Then
-    SetErrorAt Unit, TypeToken, "String " & What & " are not supported yet; so far a String can be a variable, a parameter or a Function's value."
+    SetErrorAt Unit, TypeToken, "String " & What & " are not supported yet; so far a String can be a variable, a parameter, a Function's value or a constant."
     Exit Function
   End If
   IsStringAllowed = True
@@ -1449,7 +1448,9 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
         If (Unit.Nodes(Statement).Flags = LOOP_FOR) Then
           If Not CheckCounter(Unit, Scope, Statement) Then Exit Function
         End If
-      Case NODE_BRANCH, NODE_WHILE_TEST, NODE_UNTIL_TEST, NODE_FOR_VALUE, NODE_SELECT, NODE_CASE_VALUE, NODE_CASE_LOW, NODE_CASE_HIGH
+      Case NODE_SELECT, NODE_CASE_VALUE, NODE_CASE_LOW, NODE_CASE_HIGH
+        If Not CheckSelectValue(Unit, Scope, Statement) Then Exit Function
+      Case NODE_BRANCH, NODE_WHILE_TEST, NODE_UNTIL_TEST, NODE_FOR_VALUE
         If (Unit.Nodes(Statement).Flags <> 0) Then
           If Not CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
         End If
@@ -1457,6 +1458,42 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
     Statement = NextInSource(Unit, Statement, Procedure)
   Loop
   CheckProcedure = True
+End Function
+
+'Checks the value of a Select Case (Node: NODE_SELECT) or of one of its Case items. A Select Case on a String
+'(its Size set to 1) compares Strings: each item must be a String; on a number, each must be a number (VB6
+'would convert one into the other when the program runs, as for a comparison: refused, LANGUAGE.md).
+'Returns False after recording an error.
+Private Function CheckSelectValue(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long) As Boolean
+  Dim SelectNode As Long
+  Dim Top As Long
+  Dim Ok As Boolean
+
+  CheckSelectValue = True
+  If (Unit.Nodes(Node).Flags = 0) Then Exit Function
+  CheckSelectValue = False
+  Top = Unit.Nodes(Node).Extra
+  Scope.StringValue = Top
+  Ok = CheckExpression(Unit, Scope, Unit.Nodes(Node).Flags, Top)
+  Scope.StringValue = 0
+  If Not Ok Then Exit Function
+  If (Unit.Nodes(Node).Kind = NODE_SELECT) Then
+    If IsStringNode(Unit, Top) Then Unit.Nodes(Node).Size = 1
+  Else
+    SelectNode = Unit.Nodes(Unit.Nodes(Node).Parent).Parent
+    If (Unit.Nodes(SelectNode).Size = 1) Then
+      If Not IsStringNode(Unit, Top) Then
+        SetErrorAt Unit, ExpressionStart(Unit, Top), "This Select Case compares Strings; this Case is a number (VB6 would compare them when the " & _
+          "program runs, LANGUAGE.md). Write it as a String (""5"")."
+        Exit Function
+      End If
+    ElseIf IsStringNode(Unit, Top) Then
+      SetErrorAt Unit, ExpressionStart(Unit, Top), "This Select Case compares numbers; this Case is a String (VB6 would compare them when the " & _
+        "program runs, LANGUAGE.md)."
+      Exit Function
+    End If
+  End If
+  CheckSelectValue = True
 End Function
 
 'Tells whether a name token means one of UBE's own names (Name: "err" or "waserror"): it does when the
@@ -2508,6 +2545,7 @@ Private Function ConstantOf(Unit As SourceUnit, ByVal Top As Long) As String
   ElseIf (Unit.Nodes(Number).Kind = NODE_NAME) Then
     If (Unit.Nodes(Number).Link = 0) Then Exit Function
     If (Unit.Nodes(Unit.Nodes(Number).Link).Kind <> NODE_CONST) Then Exit Function
+    If (Unit.Nodes(Unit.Nodes(Number).Link).Flags = TYPE_STRING) Then Exit Function
     Value = Unit.Nodes(Unit.Nodes(Number).Link).Value
   Else
     Exit Function
@@ -3055,14 +3093,16 @@ Private Function ExpressionStart(Unit As SourceUnit, ByVal Node As Long) As Long
   ExpressionStart = FirstToken(Unit, Node)
 End Function
 
-'Tells whether a checked expression node is a String: a string in quotes, the name of a String variable,
-'Strings joined (&) or a string function's String.
+'Tells whether a checked expression node is a String: a string in quotes, the name of a String variable or constant,
+'Strings joined (&), a string function's String or a String Function's.
 Private Function IsStringNode(Unit As SourceUnit, ByVal Node As Long) As Boolean
   If ((Unit.Nodes(Node).Kind = NODE_STRING) Or IsNewString(Unit, Node)) Then
     IsStringNode = True
   ElseIf (Unit.Nodes(Node).Kind = NODE_NAME) Then
     If (Unit.Nodes(Node).Link <> 0) Then
-      If (Unit.Nodes(Unit.Nodes(Node).Link).Kind = NODE_DIM) Then IsStringNode = (ReferenceType(Unit, Node) = TYPE_STRING)
+      If (Unit.Nodes(Unit.Nodes(Node).Link).Kind = NODE_DIM) Or (Unit.Nodes(Unit.Nodes(Node).Link).Kind = NODE_CONST) Then
+        IsStringNode = (ReferenceType(Unit, Node) = TYPE_STRING)
+      End If
     End If
   End If
 End Function
@@ -3286,11 +3326,14 @@ End Function
 
 'Works out a constant's value (NODE_CONST) from its expression as a program would (128 bits, VB6's
 'operators) and checks that it fits the constant's type; a constant without a type gets the type of its value,
-'as in VB6. Its expression may use numbers, True, False and constants: those above it in its procedure or
-'module, and Public ones of other modules. When one of those has no value yet, the constant is left without
-'one (EvaluateConstants tries again). Returns False after recording an error.
+'as in VB6. Its expression may use numbers, True, False, strings in quotes and constants: those above it in
+'its procedure or module, and Public ones of other modules. Strings may be joined (&, also with numbers and
+'Booleans as a program joins them; + of two Strings) and compared, nothing else (VB6, measured 2026-12-09); a
+'String's value is "$" and its UTF-16 characters (IsConstantString). When one of those has no value yet, the
+'constant is left without one (EvaluateConstants tries again). Returns False after recording an error.
 Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal Constant As Long) As Boolean
   Dim Values() As String
+  Dim Kinds() As Long
   Dim Top As Long
   Dim Node As Long
   Dim Found As Long
@@ -3300,6 +3343,9 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
   Dim Remainder As String
   Dim LeftValue As String
   Dim RightValue As String
+  Dim LeftKind As Long
+  Dim RightKind As Long
+  Dim Wrong As Long
   Dim TypeCode As Long
   Dim IsReason As Boolean
 
@@ -3315,17 +3361,50 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
     End If
   Next Node
   ReDim Values((Constant + 1) To Top) As String
+  ReDim Kinds((Constant + 1) To Top) As Long
   For Node = (Constant + 1) To Top
     LeftValue = ""
     RightValue = ""
-    If (Unit.Nodes(Node).FirstChild <> 0) Then LeftValue = Values(Unit.Nodes(Node).FirstChild)
-    If (Unit.Nodes(Node).LastChild <> 0) Then RightValue = Values(Unit.Nodes(Node).LastChild)
+    LeftKind = VALUE_NUMBER
+    RightKind = VALUE_NUMBER
+    If (Unit.Nodes(Node).FirstChild <> 0) Then
+      LeftValue = Values(Unit.Nodes(Node).FirstChild)
+      LeftKind = Kinds(Unit.Nodes(Node).FirstChild)
+    End If
+    If (Unit.Nodes(Node).LastChild <> 0) Then
+      RightValue = Values(Unit.Nodes(Node).LastChild)
+      RightKind = Kinds(Unit.Nodes(Node).LastChild)
+    End If
+    Kinds(Node) = VALUE_NUMBER
+    If ((LeftKind = VALUE_STRING) Or (RightKind = VALUE_STRING)) Then
+      'Only &, + and comparisons take a String here (VB6: Type mismatch for the others).
+      If (LeftKind = VALUE_STRING) Then Wrong = Unit.Nodes(Node).FirstChild Else Wrong = Unit.Nodes(Node).LastChild
+      Select Case Unit.Nodes(Node).Kind
+        Case NODE_CONCAT
+        Case NODE_ADD
+          If ((LeftKind <> VALUE_STRING) Or (RightKind <> VALUE_STRING)) Then
+            SetErrorAt Unit, ExpressionStart(Unit, Wrong), "+ of a String and a number is refused (VB6: Type mismatch). Join them with & " & _
+              "(""1"" & 5 is ""15"")."
+            Exit Function
+          End If
+        Case NODE_COMPARE
+          If ((LeftKind <> VALUE_STRING) Or (RightKind <> VALUE_STRING)) Then
+            SetErrorAt Unit, ExpressionStart(Unit, Wrong), "Comparing a String with a number is refused. Compare it with a String."
+            Exit Function
+          End If
+        Case Else
+          SetErrorAt Unit, ExpressionStart(Unit, Wrong), "This is a String; in " & ValueOwner(Unit, Constant, False) & " a String can only be " & _
+            "joined (&) or compared (VB6: Type mismatch)."
+          Exit Function
+      End Select
+    End If
     Select Case Unit.Nodes(Node).Kind
       Case NODE_NUMBER
         If Not CheckNumber(Unit, Node, Top) Then Exit Function
         Values(Node) = WholeFromDecimal(NumberValue(Unit, Node), Overflow)
       Case NODE_BOOLEAN
         Values(Node) = WholeFromBoolean(Unit.Nodes(Node).Flags <> 0)
+        Kinds(Node) = VALUE_BOOLEAN
       Case NODE_NAME
         Found = FindConstant(Unit, Scope, Constant, Node)
         If (Found = 0) Then Exit Function
@@ -3337,9 +3416,33 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
         End If
         Unit.Nodes(Node).Link = Found
         Values(Node) = Unit.Nodes(Found).Value
+        If (Unit.Nodes(Found).Flags = TYPE_STRING) Then
+          Kinds(Node) = VALUE_STRING
+        ElseIf (Unit.Nodes(Found).Flags = TYPE_BOOLEAN) Then
+          Kinds(Node) = VALUE_BOOLEAN
+        End If
       Case NODE_STRING
-        SetErrorAt Unit, Unit.Nodes(Node).Token, ValueOwner(Unit, Constant, True) & " cannot use a string in quotes: String constants are not supported yet."
-        Exit Function
+        Values(Node) = StringTokenValue(Unit, Unit.Nodes(Node).Token)
+        Kinds(Node) = VALUE_STRING
+        If Not IsConstantLengthFine(Unit, Constant, Values(Node)) Then Exit Function
+      Case NODE_CONCAT
+        If (LeftKind = VALUE_NUMBER) Then Wrong = Unit.Nodes(Node).FirstChild Else Wrong = Unit.Nodes(Node).LastChild
+        If ((LeftKind = VALUE_NUMBER) Or (RightKind = VALUE_NUMBER)) Then
+          If Not WholeIsBetween(Values(Wrong), TypeSmallest(TYPE_LONGLONG), TypeLargest(TYPE_LONGLONG)) Then
+            SetErrorAt Unit, ExpressionStart(Unit, Wrong), "A number joined with & must fit a LongLong (a program gives error 6, Overflow)."
+            Exit Function
+          End If
+          If ((LeftKind = VALUE_NUMBER) And (RightKind = VALUE_NUMBER)) Then
+            If Not WholeIsBetween(RightValue, TypeSmallest(TYPE_LONGLONG), TypeLargest(TYPE_LONGLONG)) Then
+              SetErrorAt Unit, ExpressionStart(Unit, Unit.Nodes(Node).LastChild), "A number joined with & must fit a LongLong (a program gives error " & _
+                "6, Overflow)."
+              Exit Function
+            End If
+          End If
+        End If
+        Values(Node) = ConstantPiece(LeftValue, LeftKind) & Mid$(ConstantPiece(RightValue, RightKind), 2)
+        Kinds(Node) = VALUE_STRING
+        If Not IsConstantLengthFine(Unit, Constant, Values(Node)) Then Exit Function
       Case NODE_ARGUMENT
         'Its call is refused below.
       Case NODE_CALL
@@ -3349,7 +3452,14 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
       Case NODE_NEGATE
         Values(Node) = WholeNegate(LeftValue, Overflow)
       Case NODE_ADD
-        Values(Node) = WholeAdd(LeftValue, RightValue, Overflow)
+        If (LeftKind = VALUE_STRING) Then
+          'Two Strings (one alone was refused above): + joins them, as &.
+          Values(Node) = LeftValue & Mid$(RightValue, 2)
+          Kinds(Node) = VALUE_STRING
+          If Not IsConstantLengthFine(Unit, Constant, Values(Node)) Then Exit Function
+        Else
+          Values(Node) = WholeAdd(LeftValue, RightValue, Overflow)
+        End If
       Case NODE_SUBTRACT
         Values(Node) = WholeSubtract(LeftValue, RightValue, Overflow)
       Case NODE_MULTIPLY
@@ -3362,9 +3472,15 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
         End If
         If (Unit.Nodes(Node).Kind = NODE_INT_DIVIDE) Then Values(Node) = Quotient Else Values(Node) = Remainder
       Case NODE_COMPARE
-        Values(Node) = WholeFromBoolean(IsComparisonTrue(WholeCompare(LeftValue, RightValue), Unit.Nodes(Node).Flags))
+        If (LeftKind = VALUE_STRING) Then
+          Values(Node) = WholeFromBoolean(IsComparisonTrue(StringOrder(LeftValue, RightValue), Unit.Nodes(Node).Flags))
+        Else
+          Values(Node) = WholeFromBoolean(IsComparisonTrue(WholeCompare(LeftValue, RightValue), Unit.Nodes(Node).Flags))
+        End If
+        Kinds(Node) = VALUE_BOOLEAN
       Case NODE_NOT
         Values(Node) = WholeNot(LeftValue)
+        Kinds(Node) = LeftKind
       Case NODE_AND
         Values(Node) = WholeBitwise(LeftValue, RightValue, "and")
       Case NODE_OR
@@ -3379,6 +3495,11 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
         SetErrorAt Unit, Unit.Nodes(Node).Token, "This cannot be part of a constant's value yet."
         Exit Function
     End Select
+    Select Case Unit.Nodes(Node).Kind
+      Case NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP
+        'Of two Booleans a Boolean, as in a program (SetValueKind): & writes it as True or False.
+        If ((LeftKind = VALUE_BOOLEAN) And (RightKind = VALUE_BOOLEAN)) Then Kinds(Node) = VALUE_BOOLEAN
+    End Select
     If Overflow Then
       SetErrorAt Unit, Unit.Nodes(Node).Token, "The value of " & ConstantTitle(Unit, Constant) & _
         " is too large: it goes beyond 128 bits while it is worked out (VB6: Overflow)."
@@ -3386,6 +3507,25 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
     End If
   Next Node
   TypeCode = Unit.Nodes(Constant).Flags
+  If (Kinds(Top) = VALUE_STRING) Then
+    If (Unit.Nodes(Constant).Kind = NODE_BOUND) Then
+      SetErrorAt Unit, ExpressionStart(Unit, Top), "An array's bound is a whole number; this is a String."
+      Exit Function
+    End If
+    If ((TypeCode <> TYPE_NONE) And (TypeCode <> TYPE_STRING)) Then
+      SetErrorAt Unit, ExpressionStart(Unit, Top), ConstantTitle(Unit, Constant) & " is " & TypeTitle(TypeCode, True) & " constant; this is a " & _
+        "String. VB6 would read it as a number; that is not supported yet."
+      Exit Function
+    End If
+    Unit.Nodes(Constant).Flags = TYPE_STRING
+    Unit.Nodes(Constant).Value = Values(Top)
+    EvaluateConstant = True
+    Exit Function
+  ElseIf (TypeCode = TYPE_STRING) Then
+    SetErrorAt Unit, ExpressionStart(Unit, Top), ConstantTitle(Unit, Constant) & " is a String constant; this is a number. VB6 would turn it " & _
+      "into a String; that is not supported yet. Write it in quotes (""5"")."
+    Exit Function
+  End If
   If (TypeCode = TYPE_NONE) Then
     If ((Unit.Nodes(Top).Kind = NODE_COMPARE) Or (Unit.Nodes(Top).Kind = NODE_BOOLEAN)) Then
       TypeCode = TYPE_BOOLEAN
@@ -3408,6 +3548,59 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
   Unit.Nodes(Constant).Flags = TypeCode
   Unit.Nodes(Constant).Value = Values(Top)
   EvaluateConstant = True
+End Function
+
+'Returns the value of a string in quotes as a String constant has it: "$" and its UTF-16 characters
+'(StringUnits).
+Private Function StringTokenValue(Unit As SourceUnit, ByVal Token As Long) As String
+  Dim Units() As Long
+  Dim Count As Long
+  Dim Index As Long
+  Dim Text As String
+
+  Count = StringUnits(Unit, Token, Units)
+  Text = String$((Count + 1), 0)
+  Mid$(Text, 1, 1) = "$"
+  For Index = 0 To (Count - 1)
+    Mid$(Text, (Index + 2), 1) = ChrW$(Units(Index))
+  Next Index
+  StringTokenValue = Text
+End Function
+
+'Returns a value of a constant's expression (Kind: a VALUE_) as a String joined with & makes it: a String as
+'it is, a Boolean as True or False, a whole number in decimal (it fits a LongLong). With the "$" in front.
+Private Function ConstantPiece(ByVal Value As String, ByVal Kind As Long) As String
+  If (Kind = VALUE_STRING) Then
+    ConstantPiece = Value
+  ElseIf (Kind = VALUE_BOOLEAN) Then
+    If WholeIsZero(Value) Then ConstantPiece = "$False" Else ConstantPiece = "$True"
+  Else
+    ConstantPiece = "$" & WholeToDecimal(Value)
+  End If
+End Function
+
+'Returns the order of two String values of constants (-1, 0 or 1), by UTF-16 character, as a program
+'compares them (binary).
+Private Function StringOrder(ByVal First As String, ByVal Second As String) As Long
+  If (First = Second) Then
+    StringOrder = 0
+  ElseIf (First < Second) Then
+    StringOrder = -1
+  Else
+    StringOrder = 1
+  End If
+End Function
+
+'Checks that a String value of a constant's expression has at most MAX_CONSTANT_STRING characters, so that
+'constants made of constants (K2 = K1 & K1) cannot grow until the compiler runs out of memory. Returns False
+'after recording an error.
+Private Function IsConstantLengthFine(Unit As SourceUnit, ByVal Constant As Long, ByVal Value As String) As Boolean
+  If ((Len(Value) - 1) > MAX_CONSTANT_STRING) Then
+    SetErrorAt Unit, Unit.Nodes(Constant).Token, "The value of " & ConstantTitle(Unit, Constant) & " is too long: a String constant has at most " & _
+      CStr(MAX_CONSTANT_STRING) & " characters."
+    Exit Function
+  End If
+  IsConstantLengthFine = True
 End Function
 
 'Works out the bounds of an array (the NODE_BOUNDs of its Dim) as far as it can: a lower bound left out is 0
@@ -3674,7 +3867,9 @@ Private Function CheckLoneNumber(Unit As SourceUnit, ByVal Top As Long, ByVal Ta
     Written = TokenText(Unit, Unit.Nodes(Number).Extra)
     Kind = "The number "
   ElseIf (Unit.Nodes(Number).Kind = NODE_NAME) Then
-    If (Unit.Nodes(Unit.Nodes(Number).Link).Kind = NODE_CONST) Then
+    If (Unit.Nodes(Unit.Nodes(Number).Link).Kind <> NODE_CONST) Then
+      'Not a constant.
+    ElseIf (Unit.Nodes(Unit.Nodes(Number).Link).Flags <> TYPE_STRING) Then
       Value = WholeToDecimal(Unit.Nodes(Unit.Nodes(Number).Link).Value)
       Written = TokenText(Unit, Unit.Nodes(Number).Token)
       Kind = "The constant "
