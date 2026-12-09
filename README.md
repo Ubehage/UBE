@@ -53,11 +53,11 @@ The road ahead:
   (`\` and `Mod`), comparisons, logic operators, `Boolean`, `If`, `Do`, `While` and `For` loops,
   `Select Case`, `Sub` and `Function` with `ByVal` and `ByRef` parameters, variables of the module, line
   labels and `GoTo`, run-time errors (`Err`, `On Error`, `Resume`, `Err.Raise`, `WasError`), procedures in
-  DLLs (`Declare`, `LongPtr`), user-defined types and their members (`N.A.L`), and programs of several
-  modules (also `Module2.S`).
+  DLLs (`Declare`, `LongPtr`), user-defined types (members `N.A.L`, whole records `Y = X`, Functions
+  that return one, `Len` and `LenB`), and programs of several modules (also `Module2.S`).
 - **Tested:** over 1000 test cases, and a test that feeds the compiler over three thousand damaged files:
   it never crashes.
-- **Next:** whole records (`Y = X`, Functions that return one), `With`, and `Len`.
+- **Next:** `With`.
 
 ## Frequently Asked Questions
 
@@ -108,6 +108,14 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.26** (2026-12-09): Whole records, and their sizes. `Y = X` copies a record (also nested ones and
+  those of the module or another module); a Function may return a record (`Y = Make(42)`, `Make(7).L`,
+  `MakeN(8).A.L`), and its record can be passed to a record parameter. A record of another Type is
+  refused, as in VB6. `Len(X)` and `LenB(X)` give the size of a variable, a member or a record, as in VB6:
+  `Len` of a record adds its members' sizes, `LenB` is its size as laid out (`LongPtr` counts 8). `Len`
+  and `LenB` are now keywords, as in VB6, so they can no longer be the name of a variable or a procedure.
+  A record larger than 64 KB, which VB6 refuses too, is not supported yet (before, a very large Type was
+  laid out wrongly).
 - **0.0.25** (2026-12-09): User-defined types. `Type ... End Type` (also `Public`, `Private`, `Global`)
   with whole-number members and records of earlier Types; records in procedures and modules, `Public`
   ones across modules, `Dim X As Module2.TP`. Members are read, set and passed ByRef like variables

@@ -1,0 +1,3 @@
+# VB6 (measured): Len and LenB of a Function's record do not call it (Calls stays 0); also without parentheses and of a member.
+compiler-exit = 0
+program-exit = 22

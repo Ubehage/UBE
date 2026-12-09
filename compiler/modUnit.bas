@@ -88,6 +88,12 @@ Public Const NODE_LAST_DLL_ERROR As Long = 51 'Err.LastDllError in an expression
 Public Const NODE_TYPE As Long = 52       'a user-defined type: Token = its first token (Public, Private, Global or
                                           'Type), Extra = its name token, Link = VARIABLE_PUBLIC unless Private;
                                           'its children are its members, Dims in order
+Public Const NODE_MEMBER As Long = 53     'members after a call of a Function that returns a record (Make(7).A.L): its
+                                          'child is the call; Token = the first member's name, Extra = the last's
+                                          '(the names are every second token); Member and Offset as for a name
+Public Const NODE_LEN As Long = 54        'Len(X) or LenB(X) (Flags = 1): its child is X, Extra = X's first node; Size = the
+                                          'size it gives, worked out by the checks (X is never worked out, as in VB6)
+Public Const NODE_UNUSED As Long = 55     'a node of the X of Len(X), after the checks: the emitter skips it
 
 'Link of a Dim that is a parameter of its procedure (other Dims have 0). A procedure's parameters are its
 'Dim children with one of these Links, in order; the procedure's Flags is how many there are.
@@ -166,7 +172,8 @@ Public Type NodeInfo
   Member As Long       'a name or assignment target with a member path: the Dim of the member it ends in
   Offset As Long       'a member's Dim: its place in its record, in bytes; a name or assignment target: the place
                        'of its member in the variable; a NODE_TYPE: its alignment
-  Size As Long         'a NODE_TYPE: its size in bytes, as laid out on 64-bit Windows
+  Size As Long         'a NODE_TYPE: its size in bytes, as laid out on 64-bit Windows; a NODE_LEN: the size it gives
+  Length As Long       'a NODE_TYPE: the sum of its members' sizes (VB6's Len of a record, without padding)
 End Type
 
 'A source file and everything the compiler has found in it.

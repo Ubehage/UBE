@@ -1,0 +1,5 @@
+# A record over 64 KB is refused at the member that makes it so (VB6: Fixed or static data can't be larger than
+# 64K). Before 0.0.26 a Type of 32 GB wrapped around in the compiler and was laid out wrongly.
+compiler-exit = 1
+message = {source}(61,3): error:
+message = larger than 64 KB

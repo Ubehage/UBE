@@ -1,0 +1,3 @@
+# A LongPtr member: Len adds 8 (1 + 8), LenB is the 64-bit layout (16).
+compiler-exit = 0
+program-exit = 916

@@ -5,6 +5,7 @@ Option Explicit
 
 Private Const LONGLONG_LARGEST As String = "9223372036854775807"
 Private Const LONGLONG_SMALLEST_MAGNITUDE As String = "9223372036854775808"
+Private Const MAX_RECORD_SIZE As Long = 65536    'the most bytes a record may have (VB6: 64K)
 
 'The variables a procedure has declared so far, found by name: an open-addressing hash table.
 Private Type NameTable
@@ -29,6 +30,7 @@ Private Type NameScope
   HiddenMembers As NameTable '"module.name" of their Private names, only to say why they cannot be used
   Labels As NameTable      'the line labels of the procedure being checked (LabelKey)
   Fields As NameTable      'the members of every record this unit knows, by "<NODE_TYPE>:<member>" (MemberKey)
+  RecordValue As Long      'the expression node that may be a whole record: the value of a record's assignment
   Procedure As Long        'the procedure being checked
 End Type
 
@@ -425,12 +427,22 @@ Public Function CheckTypes(Unit As SourceUnit) As Boolean
         If (Unit.Nodes(Member).Flags = TYPE_RECORD) Then
           Size = Unit.Nodes(Unit.Nodes(Member).Record).Size
           Alignment = Unit.Nodes(Unit.Nodes(Member).Record).Offset
+          Unit.Nodes(Node).Length = (Unit.Nodes(Node).Length + Unit.Nodes(Unit.Nodes(Member).Record).Length)
         Else
           Size = (TypeBits(Unit.Nodes(Member).Flags) \ 8)
           Alignment = Size
+          Unit.Nodes(Node).Length = (Unit.Nodes(Node).Length + Size)
         End If
         Unit.Nodes(Member).Offset = RoundUp(Unit.Nodes(Node).Size, Alignment)
         Unit.Nodes(Node).Size = (Unit.Nodes(Member).Offset + Size)
+        If (Unit.Nodes(Node).Size > MAX_RECORD_SIZE) Then
+          'Not a rule of the language but a gap (LANGUAGE.md): a record on the stack must never be able to
+          'crash a program. VB6 stops a little below 64 KB (measured), so every record it accepts fits; sizes
+          'never overflow.
+          SetErrorAt Unit, Unit.Nodes(Member).Token, "With " & TokenText(Unit, Unit.Nodes(Member).Token) & ", " & TokenText(Unit, Unit.Nodes(Node).Extra) & _
+            " is larger than 64 KB (65536 bytes); larger records are not supported yet (VB6: Fixed or static data can't be larger than 64K)."
+          Exit Function
+        End If
         If (Alignment > Unit.Nodes(Node).Offset) Then Unit.Nodes(Node).Offset = Alignment
         Member = Unit.Nodes(Member).NextSibling
       Loop
@@ -594,6 +606,7 @@ Public Sub CopyTypes(Target As SourceUnit, Source As SourceUnit)
       Target.Nodes(Copy).Extra = Target.Nodes(Copy).Token
       Target.Nodes(Copy).Link = Source.Nodes(Node).Link
       Target.Nodes(Copy).Size = Source.Nodes(Node).Size
+      Target.Nodes(Copy).Length = Source.Nodes(Node).Length
       Target.Nodes(Copy).Offset = Source.Nodes(Node).Offset
       Target.Nodes(Copy).Origin = Node
       Member = Source.Nodes(Node).FirstChild
@@ -774,21 +787,70 @@ Private Function CheckRecordArgument(Unit As SourceUnit, ByVal Argument As Long,
   End If
   Wanted = TokenText(Unit, Unit.Nodes(Parameter).Token) & " of " & TokenText(Unit, Unit.Nodes(Procedure).Extra) & " is a record (" & _
     TokenText(Unit, Unit.Nodes(Unit.Nodes(Parameter).Record).Extra) & ")"
-  If (Unit.Nodes(Top).Kind <> NODE_NAME) Then
+  If ((Unit.Nodes(Top).Kind <> NODE_NAME) And (Unit.Nodes(Top).Kind <> NODE_CALL) And (Unit.Nodes(Top).Kind <> NODE_MEMBER)) Then
     SetErrorAt Unit, Unit.Nodes(Argument).Token, "ByRef argument type mismatch: " & Wanted & "; only a record of that Type can be passed to it."
     Exit Function
   End If
-  If ((ReferenceType(Unit, Top) <> TYPE_RECORD) Or (FirstToken(Unit, Top) <> Unit.Nodes(Argument).Token)) Then
-    SetErrorAt Unit, FirstToken(Unit, Top), "ByRef argument type mismatch: " & Wanted & "; only a record of that Type can be passed to it."
+  If (ReferenceType(Unit, Top) <> TYPE_RECORD) Then
+    SetErrorAt Unit, Unit.Nodes(Argument).Token, "ByRef argument type mismatch: " & Wanted & "; only a record of that Type can be passed to it."
     Exit Function
   End If
   If Not IsSameRecord(Unit, ReferenceRecord(Unit, Top), Unit.Nodes(Parameter).Record) Then
-    SetErrorAt Unit, FirstToken(Unit, Top), "ByRef argument type mismatch: " & TokenText(Unit, Unit.Nodes(Top).Token) & " is a record (" & _
+    SetErrorAt Unit, Unit.Nodes(Argument).Token, "ByRef argument type mismatch: " & TokenText(Unit, Unit.Nodes(Argument).Token) & " is a record (" & _
       TokenText(Unit, Unit.Nodes(ReferenceRecord(Unit, Top)).Extra) & "), but " & Wanted & "."
     Exit Function
   End If
-  Unit.Nodes(Argument).Flags = ARGUMENT_BY_REFERENCE
+  'A variable's record is passed itself; a Function's record is passed as it is (the callee may change it).
+  If (Unit.Nodes(Top).Kind = NODE_NAME) Then
+    If (Unit.Nodes(Unit.Nodes(Top).Link).Kind = NODE_DIM) Then Unit.Nodes(Argument).Flags = ARGUMENT_BY_REFERENCE
+  End If
   CheckRecordArgument = True
+End Function
+
+'Checks where an expression node whose value is a whole record stands (a name, a call of a Function that
+'returns a record, or members after such a call): a record is no value, so it may only be a whole argument
+'(CheckRecordArgument checks the parameter), the whole value stored into a record (Scope.RecordValue), or
+'followed by its members. Returns False after recording an error.
+Private Function CheckRecordUse(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long, ByVal Top As Long) As Boolean
+  CheckRecordUse = True
+  If (ReferenceType(Unit, Node) <> TYPE_RECORD) Then Exit Function
+  If ((Node = Scope.RecordValue) Or IsWholeArgument(Unit, Node, Top)) Then Exit Function
+  If (Node < Top) Then
+    If ((Unit.Nodes(Node + 1).Kind = NODE_MEMBER) Or (Unit.Nodes(Node + 1).Kind = NODE_LEN)) Then
+      If (Unit.Nodes(Node + 1).FirstChild = Node) Then Exit Function
+    End If
+  End If
+  If (Unit.Nodes(Node).Kind = NODE_MEMBER) Then
+    ReportRecordValue Unit, FirstToken(Unit, Unit.Nodes(Node).FirstChild), ReferenceRecord(Unit, Node)
+  Else
+    ReportRecordValue Unit, FirstToken(Unit, Node), ReferenceRecord(Unit, Node)
+  End If
+  CheckRecordUse = False
+End Function
+
+'Checks the members after a call (Make(7).A.L): the Function returns a record that has them. Sets the
+'node's Member and Offset. Returns False after recording an error.
+Private Function CheckCallMembers(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long) As Boolean
+  Dim CallNode As Long
+  Dim Value As Long
+  Dim Member As Long
+  Dim Offset As Long
+
+  CallNode = Unit.Nodes(Node).FirstChild
+  Value = Unit.Nodes(Unit.Nodes(CallNode).Link).Link
+  If (Value = 0) Then
+    SetErrorAt Unit, Unit.Nodes(Node).Token, TokenText(Unit, Unit.Nodes(CallNode).Token) & " gives no record; it has no members."
+    Exit Function
+  End If
+  If (Unit.Nodes(Value).Flags <> TYPE_RECORD) Then
+    SetErrorAt Unit, Unit.Nodes(Node).Token, TokenText(Unit, Unit.Nodes(CallNode).Token) & " gives " & TypeTitle(Unit.Nodes(Value).Flags, True) & _
+      ", not a record; it has no members."
+    Exit Function
+  End If
+  If Not WalkMembers(Unit, Scope, Value, Unit.Nodes(Node).Token, Unit.Nodes(Node).Extra, Member, Offset) Then Exit Function
+  Unit.Nodes(Node).Member = Member
+  Unit.Nodes(Node).Offset = Offset
+  CheckCallMembers = True
 End Function
 
 'Tells whether an expression node is a whole argument of a call: the expression of its NODE_ARGUMENT, which
@@ -963,9 +1025,6 @@ Private Function CheckSignature(Unit As SourceUnit, ByVal Procedure As Long) As 
         If (Unit.Nodes(Node).Flags = TYPE_RECORD) Then
           If (Unit.Nodes(Unit.Nodes(Procedure).LastChild).Kind = NODE_LIBRARY) Then
             SetErrorAt Unit, Unit.Nodes(Node).Extra, "Records in a Declare are not supported yet."
-            Exit Function
-          ElseIf (Node = Unit.Nodes(Procedure).Link) Then
-            SetErrorAt Unit, Unit.Nodes(Node).Extra, "A Function that returns a record is not supported yet."
             Exit Function
           ElseIf (Unit.Nodes(Node).Link = PARAMETER_BYVAL) Then
             SetErrorAt Unit, Unit.Nodes(Node).Token, TokenText(Unit, Unit.Nodes(Node).Token) & " is a record; a record can only be passed ByRef (VB6: User-defined type may not be passed ByVal)."
@@ -1234,13 +1293,18 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
     Unit.Nodes(Statement).Link = Target
     TargetType = ReferenceType(Unit, Statement)
     If (TargetType = TYPE_RECORD) Then
+      'A whole record: the value must be a record of the same Type (a name, a Function's record, members).
       Value = Unit.Nodes(Statement).Extra
-      If ((Unit.Nodes(Value).Kind = NODE_NAME) And (Unit.Nodes(Statement).Flags = Value)) Then
-        SetErrorAt Unit, FirstToken(Unit, Statement), "Storing a whole record is not supported yet; store its members one by one."
-      Else
-        SetErrorAt Unit, FirstToken(Unit, Statement), TokenText(Unit, FirstToken(Unit, Statement)) & " is a record (" & _
-          TokenText(Unit, Unit.Nodes(ReferenceRecord(Unit, Statement)).Extra) & "); only a record of that Type can be stored in it (VB6: Type mismatch)."
+      Scope.RecordValue = Value
+      CheckAssignment = CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Value)
+      Scope.RecordValue = 0
+      If Not CheckAssignment Then Exit Function
+      If (ReferenceType(Unit, Value) = TYPE_RECORD) Then
+        If IsSameRecord(Unit, ReferenceRecord(Unit, Value), ReferenceRecord(Unit, Statement)) Then Exit Function
       End If
+      SetErrorAt Unit, FirstToken(Unit, Statement), TokenText(Unit, FirstToken(Unit, Statement)) & " is a record (" & _
+        TokenText(Unit, Unit.Nodes(ReferenceRecord(Unit, Statement)).Extra) & "); only a record of that Type can be stored in it (VB6: Type mismatch)."
+      CheckAssignment = False
       Exit Function
     End If
   End If
@@ -1420,11 +1484,9 @@ Private Function CheckByReference(Unit As SourceUnit, ByVal Argument As Long, By
   CheckByReference = True
   Parameter = Unit.Nodes(Argument).Link
   Top = Unit.Nodes(Argument).FirstChild
-  If ((Unit.Nodes(Parameter).Flags = TYPE_RECORD) Or (Unit.Nodes(Top).Kind = NODE_NAME)) Then
-    If ((Unit.Nodes(Parameter).Flags = TYPE_RECORD) Or (ReferenceType(Unit, Top) = TYPE_RECORD)) Then
-      CheckByReference = CheckRecordArgument(Unit, Argument, Procedure)
-      Exit Function
-    End If
+  If ((Unit.Nodes(Parameter).Flags = TYPE_RECORD) Or (ReferenceType(Unit, Top) = TYPE_RECORD)) Then
+    CheckByReference = CheckRecordArgument(Unit, Argument, Procedure)
+    Exit Function
   End If
   If (Unit.Nodes(Parameter).Link <> PARAMETER_BYREF) Then Exit Function
   If (Unit.Nodes(Top).Kind <> NODE_NAME) Then Exit Function
@@ -1567,6 +1629,7 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
     Select Case Unit.Nodes(Node).Kind
       Case NODE_CALL
         If Not CheckCall(Unit, Scope, Node) Then Exit Function
+        If Not CheckRecordUse(Unit, Scope, Node, Top) Then Exit Function
       Case NODE_NAME
         'A variable, or else a Function called without () and without arguments, or else UBE's Err or
         'WasError (a program's own names win, as in VB6).
@@ -1620,19 +1683,63 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
         End If
         Unit.Nodes(Node).Link = Found
         If (Found <> 0) Then
-          'A record is no value; only a whole record passed to a record parameter is allowed (CheckByReference).
-          If (ReferenceType(Unit, Node) = TYPE_RECORD) Then
-            If Not IsWholeArgument(Unit, Node, Top) Then
-              ReportRecordValue Unit, FirstToken(Unit, Node), ReferenceRecord(Unit, Node)
-              Exit Function
-            End If
-          End If
+          If Not CheckRecordUse(Unit, Scope, Node, Top) Then Exit Function
         End If
+      Case NODE_MEMBER
+        If Not CheckCallMembers(Unit, Scope, Node) Then Exit Function
+        If Not CheckRecordUse(Unit, Scope, Node, Top) Then Exit Function
       Case NODE_NUMBER
         If Not CheckNumber(Unit, Node, Top) Then Exit Function
+      Case NODE_LEN
+        If Not CheckLen(Unit, Node) Then Exit Function
     End Select
   Next Node
   CheckExpression = True
+End Function
+
+'Checks Len(X) or LenB(X), X already checked, and works out its size (VB6, measured): X must be a variable, a
+'member, or a record a Function returns; Len of a record adds its members' sizes, LenB is its size as laid
+'out. X is never worked out (VB6 does not call the Function), so its nodes become NODE_UNUSED. Returns
+'False after recording an error.
+Private Function CheckLen(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  Dim Argument As Long
+  Dim IsVariable As Boolean
+  Dim TypeCode As Long
+  Dim Other As Long
+
+  Argument = Unit.Nodes(Node).FirstChild
+  Select Case Unit.Nodes(Argument).Kind
+    Case NODE_NAME
+      If (Unit.Nodes(Argument).Link <> 0) Then
+        If (Unit.Nodes(Unit.Nodes(Argument).Link).Kind = NODE_DIM) Then
+          IsVariable = True
+        ElseIf IsProcedure(Unit, Unit.Nodes(Argument).Link) Then
+          IsVariable = (ReferenceType(Unit, Argument) = TYPE_RECORD)
+        End If
+      End If
+    Case NODE_CALL
+      IsVariable = (ReferenceType(Unit, Argument) = TYPE_RECORD)
+    Case NODE_MEMBER
+      IsVariable = True
+  End Select
+  If Not IsVariable Then
+    'The token after Len( is where X starts.
+    SetErrorAt Unit, (Unit.Nodes(Node).Token + 2), TokenText(Unit, Unit.Nodes(Node).Token) & " gives the size of a variable, a member or a record; " & _
+      "this is a value that is worked out (VB6: Variable required - can't assign to this expression)."
+    Exit Function
+  End If
+  TypeCode = ReferenceType(Unit, Argument)
+  If (TypeCode <> TYPE_RECORD) Then
+    Unit.Nodes(Node).Size = (TypeBits(TypeCode) \ 8)
+  ElseIf (Unit.Nodes(Node).Flags = 1) Then
+    Unit.Nodes(Node).Size = Unit.Nodes(ReferenceRecord(Unit, Argument)).Size
+  Else
+    Unit.Nodes(Node).Size = Unit.Nodes(ReferenceRecord(Unit, Argument)).Length
+  End If
+  For Other = Unit.Nodes(Node).Extra To (Node - 1)
+    Unit.Nodes(Other).Kind = NODE_UNUSED
+  Next Other
+  CheckLen = True
 End Function
 
 'Checks that a number of an expression that ends at Top fits in a LongLong; the largest negative one only
@@ -1673,6 +1780,14 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
   Dim TypeCode As Long
 
   Top = Unit.Nodes(Constant).Extra
+  For Node = (Constant + 1) To Top
+    'Len comes after its variable; it is the reason, not the variable.
+    If (Unit.Nodes(Node).Kind = NODE_LEN) Then
+      SetErrorAt Unit, Unit.Nodes(Node).Token, "A constant's value cannot use " & TokenText(Unit, Unit.Nodes(Node).Token) & _
+        "; it can only use numbers and other constants (VB6: Constant expression required)."
+      Exit Function
+    End If
+  Next Node
   ReDim Values((Constant + 1) To Top) As String
   For Node = (Constant + 1) To Top
     LeftValue = ""

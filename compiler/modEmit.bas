@@ -99,6 +99,7 @@ Public Function EmitShared(ByVal UsesDivide As Boolean) As String
   AddLine State, "declare {i128, i1} @llvm.smul.with.overflow.i128(i128, i128)"
   AddLine State, "declare ptr @llvm.frameaddress.p0(i32)"
   AddLine State, "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)"
+  AddLine State, "declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)"
   If UsesDivide Then EmitDivideRoutine State
   ReDim Preserve State.Lines(0 To (State.Count - 1)) As String
   EmitShared = Join(State.Lines, vbLf) & vbLf
@@ -120,6 +121,11 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
     Exit Sub
   End If
   If Not IsMain Then Linkage = "internal "
+  Result = Unit.Nodes(Procedure).Link
+  If (Result <> 0) Then
+    'A Function that returns a record writes it where its caller says (IsRecordValue).
+    If IsRecordValue(Unit, Result) Then Parameters = ", ptr " & VariableName(Unit, Result)
+  End If
   Statement = Unit.Nodes(Procedure).FirstChild
   Do While (Statement <> 0)
     If IsParameter(Unit, Statement) Then Parameters = Parameters & ", " & ParameterType(Unit, Statement) & " %a" & CStr(Statement)
@@ -134,8 +140,10 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   Do While (Statement <> 0)
     If (Unit.Nodes(Statement).Kind = NODE_DIM) Then
       If ((Unit.Nodes(Statement).Flags = TYPE_RECORD) And (Unit.Nodes(Statement).Link <> PARAMETER_BYREF)) Then
-        'A record: its bytes, aligned for its largest member, all 0.
-        AddLine State, "  " & VariableName(Unit, Statement) & " = alloca " & RecordIRType(Unit, Unit.Nodes(Statement).Record) & ", align 8"
+        'A record: its bytes, aligned for its largest member, all 0 (a Function's record too, at each call).
+        If Not IsRecordValue(Unit, Statement) Then
+          AddLine State, "  " & VariableName(Unit, Statement) & " = alloca " & RecordIRType(Unit, Unit.Nodes(Statement).Record) & ", align 8"
+        End If
         AddLine State, "  call void @llvm.memset.p0.i64(ptr " & VariableName(Unit, Statement) & ", i8 0, i64 " & CStr(Unit.Nodes(Unit.Nodes(Statement).Record).Size) & ", i1 false)"
       ElseIf (Unit.Nodes(Statement).Link <> PARAMETER_BYREF) Then
         If IsParameter(Unit, Statement) Then Start = "%a" & CStr(Statement) Else Start = "0"
@@ -160,8 +168,7 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
     AddLine State, "  br label %return.done"
     AddLine State, "return.done:"
   End If
-  If (Unit.Nodes(Procedure).Kind = NODE_FUNCTION) Then
-    Result = Unit.Nodes(Procedure).Link
+  If (ReturnType(Unit, Procedure) <> "void") Then
     AddLine State, "  %result = load " & IRType(Unit.Nodes(Result).Flags) & ", ptr " & VariableName(Unit, Result)
     AddLine State, "  ret " & IRType(Unit.Nodes(Result).Flags) & " %result"
   Else
@@ -170,7 +177,7 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   If State.UsesLeave Then
     'Left by Err.Raise: Err keeps the raised number, also from inside the handler.
     AddLine State, "leave:"
-    If (Unit.Nodes(Procedure).Kind = NODE_FUNCTION) Then
+    If (ReturnType(Unit, Procedure) <> "void") Then
       AddLine State, "  %leave.result = load " & IRType(Unit.Nodes(Result).Flags) & ", ptr " & VariableName(Unit, Result)
       AddLine State, "  ret " & IRType(Unit.Nodes(Result).Flags) & " %leave.result"
     Else
@@ -613,12 +620,25 @@ Private Function NumberInModule(Unit As SourceUnit, ByVal Declaration As Long) A
   If (Unit.Nodes(Declaration).Origin <> 0) Then NumberInModule = Unit.Nodes(Declaration).Origin Else NumberInModule = Declaration
 End Function
 
-'Returns the IR type a procedure returns: void for a Sub, the type of its value for a Function.
+'Tells whether a Dim is the value of a Function that returns a record: it is no variable of its own but the
+'place the caller passes (%a<node>, after %ctx).
+Private Function IsRecordValue(Unit As SourceUnit, ByVal Declaration As Long) As Boolean
+  Dim Parent As Long
+
+  If (Unit.Nodes(Declaration).Flags <> TYPE_RECORD) Then Exit Function
+  Parent = Unit.Nodes(Declaration).Parent
+  If (Unit.Nodes(Parent).Kind = NODE_FUNCTION) Then IsRecordValue = (Unit.Nodes(Parent).Link = Declaration)
+End Function
+
+'Returns the IR type a procedure returns: void for a Sub and for a Function that returns a record (it writes
+'it where its caller says), else the type of its value.
 Private Function ReturnType(Unit As SourceUnit, ByVal Procedure As Long) As String
-  If (Unit.Nodes(Procedure).Kind = NODE_FUNCTION) Then
-    ReturnType = IRType(Unit.Nodes(Unit.Nodes(Procedure).Link).Flags)
-  Else
+  If (Unit.Nodes(Procedure).Kind <> NODE_FUNCTION) Then
     ReturnType = "void"
+  ElseIf IsRecordValue(Unit, Unit.Nodes(Procedure).Link) Then
+    ReturnType = "void"
+  Else
+    ReturnType = IRType(Unit.Nodes(Unit.Nodes(Procedure).Link).Flags)
   End If
 End Function
 
@@ -638,7 +658,16 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
   Dim Widen As String
   Dim Arguments As String
   Dim Argument As Long
+  Dim Record As String
 
+  If (Unit.Nodes(Procedure).Kind = NODE_FUNCTION) Then
+    If IsRecordValue(Unit, Unit.Nodes(Procedure).Link) Then
+      'The record it returns goes to a place of this call's own (%r<node>), allocated once at the start.
+      Record = "%r" & CStr(CallNode)
+      State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Record & " = alloca " & RecordIRType(Unit, Unit.Nodes(Unit.Nodes(Procedure).Link).Record) & ", align 8"
+      Arguments = ", ptr " & Record
+    End If
+  End If
   If (Unit.Nodes(CallNode).Kind = NODE_CALL) Then
     Argument = Unit.Nodes(CallNode).FirstChild
     Do While (Argument <> 0)
@@ -659,6 +688,7 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
   Returns = ReturnType(Unit, Procedure)
   If (Returns = "void") Then
     AddLine State, "  notail call void " & ProcedureName(Unit, Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
+    EmitCall = Record
   Else
     If TypeIsSigned(Unit.Nodes(Unit.Nodes(Procedure).Link).Flags) Then Widen = "sext" Else Widen = "zext"
     AddLine State, "  " & Name & ".value = notail call " & Returns & " " & ProcedureName(Unit, Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
@@ -1020,6 +1050,14 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
   EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Prefix
   Target = ReferenceAddress(Unit, State, Statement)
   Value = State.Values(Unit.Nodes(Statement).Extra)
+  If (TargetType = TYPE_RECORD) Then
+    'A whole record is copied byte for byte; it may be the same one (memmove).
+    AddLine State, "  call void @llvm.memmove.p0.p0.i64(ptr " & Target & ", ptr " & Value & ", i64 " & CStr(Unit.Nodes(ReferenceRecord(Unit, Statement)).Size) & ", i1 false)"
+    AddLine State, "  br label %" & Prefix & ".end"
+    EmitErrorExits State, Prefix, Prefix & ".end"
+    AddLine State, Prefix & ".end:"
+    Exit Sub
+  End If
   Fits = NewTemp(State)
   If (TargetType = TYPE_BOOLEAN) Then
     'Any value but 0 becomes True (-1), as in VB6 (measured); nothing can overflow.
@@ -1053,12 +1091,21 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
         If (Unit.Nodes(Unit.Nodes(Node).Link).Kind = NODE_CONST) Then
           State.Values(Node) = WholeToDecimal(Unit.Nodes(Unit.Nodes(Node).Link).Value)
         ElseIf (Unit.Nodes(Unit.Nodes(Node).Link).Kind = NODE_DIM) Then
-          If Not IsPassedByReference(Unit, Node, Top) Then EmitLoad Unit, State, Node
+          If IsPassedByReference(Unit, Node, Top) Then
+            'Its argument passes the address.
+          ElseIf (ReferenceType(Unit, Node) = TYPE_RECORD) Then
+            'A whole record: its value is its address.
+            State.Values(Node) = ReferenceAddress(Unit, State, Node)
+          Else
+            EmitLoad Unit, State, Node
+          End If
         Else
           State.Values(Node) = EmitCall(Unit, State, Node, Unit.Nodes(Node).Link, Prefix)
         End If
       Case NODE_CALL
         State.Values(Node) = EmitCall(Unit, State, Node, Unit.Nodes(Node).Link, Prefix)
+      Case NODE_MEMBER
+        EmitCallMember Unit, State, Node
       Case NODE_ARGUMENT
         EmitArgument Unit, State, Node, Prefix
       Case NODE_NEGATE
@@ -1077,6 +1124,9 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
         EmitDivision Unit, State, Node, Prefix
       Case NODE_BOOLEAN
         State.Values(Node) = CStr(Unit.Nodes(Node).Flags)
+      Case NODE_LEN
+        'Worked out by the checks; its variable's nodes are NODE_UNUSED and write nothing.
+        State.Values(Node) = CStr(Unit.Nodes(Node).Size)
       Case NODE_ERR
         Operation = NewTemp(State)
         AddLine State, "  " & Operation & " = load i32, ptr %ctx"
@@ -1198,6 +1248,11 @@ Private Sub EmitArgument(Unit As SourceUnit, State As EmitState, ByVal Node As L
 
   If (Unit.Nodes(Node).Flags = ARGUMENT_BY_REFERENCE) Then
     State.Values(Node) = "ptr " & ReferenceAddress(Unit, State, Unit.Nodes(Node).FirstChild)
+    Exit Sub
+  End If
+  If (Unit.Nodes(Unit.Nodes(Node).Link).Flags = TYPE_RECORD) Then
+    'A record that is no variable of its own (a Function's, or members after one): its address.
+    State.Values(Node) = "ptr " & State.Values(Unit.Nodes(Node).FirstChild)
     Exit Sub
   End If
   Name = NewTemp(State)
@@ -1345,6 +1400,26 @@ Private Sub EmitLoad(Unit As SourceUnit, State As EmitState, ByVal Node As Long)
   State.Values(Node) = Name & ".wide"
 End Sub
 
+'Writes the members after a call (Make(7).A.L): the place in the record the call returned. A record member's
+'value is its address; any other is loaded and widened to 128 bits.
+Private Sub EmitCallMember(Unit As SourceUnit, State As EmitState, ByVal Node As Long)
+  Dim Name As String
+  Dim TypeCode As Long
+  Dim Widen As String
+
+  Name = NewTemp(State)
+  AddLine State, "  " & Name & ".p = getelementptr i8, ptr " & State.Values(Unit.Nodes(Node).FirstChild) & ", i64 " & CStr(Unit.Nodes(Node).Offset)
+  TypeCode = Unit.Nodes(Unit.Nodes(Node).Member).Flags
+  If (TypeCode = TYPE_RECORD) Then
+    State.Values(Node) = Name & ".p"
+    Exit Sub
+  End If
+  If TypeIsSigned(TypeCode) Then Widen = "sext" Else Widen = "zext"
+  AddLine State, "  " & Name & " = load " & IRType(TypeCode) & ", ptr " & Name & ".p"
+  AddLine State, "  " & Name & ".wide = " & Widen & " " & IRType(TypeCode) & " " & Name & " to i128"
+  State.Values(Node) = Name & ".wide"
+End Sub
+
 'Loads the variable of a Dim node, widened to 128 bits; returns the IR value.
 Private Function LoadVariable(Unit As SourceUnit, State As EmitState, ByVal Declaration As Long) As String
   Dim Name As String
@@ -1466,7 +1541,7 @@ Private Function VariableName(Unit As SourceUnit, ByVal Declaration As Long) As 
   Dim Parent As Long
 
   Parent = Unit.Nodes(Declaration).Parent
-  If (Unit.Nodes(Declaration).Link = PARAMETER_BYREF) Then
+  If ((Unit.Nodes(Declaration).Link = PARAMETER_BYREF) Or IsRecordValue(Unit, Declaration)) Then
     VariableName = "%a" & CStr(Declaration)
   ElseIf ((Parent = Unit.Root) Or (Unit.Nodes(Parent).Kind = NODE_FOREIGN)) Then
     VariableName = "@" & ModulePrefix(Unit, Declaration) & ".g" & CStr(NumberInModule(Unit, Declaration))

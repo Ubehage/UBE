@@ -1374,6 +1374,8 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
   ElseIf ((Unit.Tokens(Token).Kind = TOKEN_NAME) And Not TokenIsKeyword(Unit, Token)) Then
     'A call without Call: the name, then its arguments without parentheses (VB6).
     ParseCallStatement Unit, Container, False
+  ElseIf (TokenIs(Unit, Token, "len") Or TokenIs(Unit, Token, "lenb")) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " gives a value; it cannot be a statement or be set (VB6: Syntax error)."
   ElseIf (Unit.Tokens(Token).Kind = TOKEN_NAME) Then
     SetErrorAt Unit, Token, """" & TokenText(Unit, Token) & """ is not supported yet."
   Else
@@ -1850,6 +1852,8 @@ Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
   Dim FirstArgument As Long
   Dim LastArgument As Long
   Dim Member As Long
+  Dim Last As Long
+  Dim Other As Long
 
   Token = Unit.Cursor
   Select Case Unit.Tokens(Token).Kind
@@ -1888,6 +1892,8 @@ Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
           Exit Function
         End If
         ParsePrimary = ParseNot(Unit, (Depth + 1))
+      ElseIf (TokenIs(Unit, Token, "len") Or TokenIs(Unit, Token, "lenb")) Then
+        ParsePrimary = ParseLen(Unit, Depth)
       ElseIf TokenIsKeyword(Unit, Token) Then
         SetErrorAt Unit, Token, "A value was expected here, not the keyword """ & TokenText(Unit, Token) & """."
       Else
@@ -1905,6 +1911,18 @@ Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
           Node = AddNode(Unit, NODE_CALL, Member, 0)
           Unit.Nodes(Node).FirstChild = FirstArgument
           Unit.Nodes(Node).LastChild = LastArgument
+          If (Member <> Token) Then Unit.Nodes(Node).Qualifier = Token
+          If SymbolIs(Unit, Unit.Cursor, ".") Then
+            'Members of the record the Function returns: Make(7).L (the dots touch the names, as above).
+            Last = QualifiedEnd(Unit, (Unit.Cursor - 1))
+            If (Last = 0) Then Exit Function
+            Other = AddNode(Unit, NODE_MEMBER, (Unit.Cursor + 1), 0)
+            Unit.Nodes(Other).Extra = Last
+            SetChildren Unit, Other, Node, 0
+            Unit.Cursor = (Last + 1)
+            ParsePrimary = Other
+            Exit Function
+          End If
         Else
           Unit.Cursor = (Member + 1)
           Node = AddNode(Unit, NODE_NAME, Member, 0)
@@ -1919,6 +1937,39 @@ Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
     Case Else
       SetErrorAt Unit, Token, "A value was expected here."
   End Select
+End Function
+
+'Parses Len(X) or LenB(X), the cursor on Len: X is parsed as any expression (the checks say what it may be)
+'and comes before the NODE_LEN, whose Extra is X's first node. Returns the NODE_LEN.
+Private Function ParseLen(Unit As SourceUnit, ByVal Depth As Long) As Long
+  Dim Token As Long
+  Dim First As Long
+  Dim Argument As Long
+  Dim Node As Long
+
+  Token = TakeToken(Unit)
+  If Not SymbolIs(Unit, Unit.Cursor, "(") Then
+    SetErrorAt Unit, Unit.Cursor, TokenText(Unit, Token) & " needs its variable in parentheses here: " & TokenText(Unit, Token) & "(X) (VB6: Syntax error)."
+    Exit Function
+  End If
+  If (Depth >= MAX_PARENTHESES) Then
+    SetErrorAt Unit, Unit.Cursor, "Parentheses are nested too deeply (more than " & CStr(MAX_PARENTHESES) & " inside each other)."
+    Exit Function
+  End If
+  Call TakeToken(Unit)
+  First = (Unit.NodeCount + 1)
+  Argument = ParseExpression(Unit, (Depth + 1))
+  If HasError(Unit) Then Exit Function
+  If IsUnsupportedOperator(Unit, Unit.Cursor) Then Exit Function
+  If Not SymbolIs(Unit, Unit.Cursor, ")") Then
+    SetErrorAt Unit, Unit.Cursor, "A ) is missing here."
+    Exit Function
+  End If
+  Call TakeToken(Unit)
+  Node = MakeNode(Unit, NODE_LEN, Token, Argument, 0)
+  Unit.Nodes(Node).Extra = First
+  If TokenIs(Unit, Token, "lenb") Then Unit.Nodes(Node).Flags = 1
+  ParseLen = Node
 End Function
 
 'Makes an operator node above the nodes of its operands (Second is 0 for one operand).

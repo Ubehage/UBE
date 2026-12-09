@@ -1,0 +1,4 @@
+# Len and LenB of records of another module's Public Type (the size is copied with the Type).
+source = Program.UBE
+compiler-exit = 0
+program-exit = 584
