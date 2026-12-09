@@ -1281,10 +1281,6 @@ Private Function CheckSignature(Unit As SourceUnit, ByVal Procedure As Long) As 
           If (Unit.Nodes(Unit.Nodes(Procedure).LastChild).Kind = NODE_LIBRARY) Then
             SetErrorAt Unit, Unit.Nodes(Node).Token, "Arrays in a Declare are not supported yet."
             Exit Function
-          ElseIf (Unit.Nodes(Node).Flags = TYPE_RECORD) Then
-            SetErrorAt Unit, Unit.Nodes(Node).Token, "An array parameter of " & TypeTitle(Unit.Nodes(Node).Flags, False) & " (" & _
-              TokenText(Unit, Unit.Nodes(Node).Token) & "() As " & TokenText(Unit, Unit.Nodes(Node).Extra) & ") is not supported yet."
-            Exit Function
           End If
         End If
         If (Unit.Nodes(Node).Flags = TYPE_RECORD) Then
@@ -2455,6 +2451,15 @@ Private Function CheckArrayArgument(Unit As SourceUnit, ByVal Argument As Long, 
       TypeTitle(Unit.Nodes(Variable).Flags, False) & ", but " & Wanted & " (VB6: Type mismatch: array or user-defined type expected)."
     Exit Function
   End If
+  If (Unit.Nodes(Variable).Flags = TYPE_RECORD) Then
+    If Not IsSameRecord(Unit, Unit.Nodes(Variable).Record, Unit.Nodes(Parameter).Record) Then
+      SetErrorAt Unit, Unit.Nodes(Argument).Token, "Type mismatch: " & TokenText(Unit, Unit.Nodes(Top).Token) & " is an array of " & _
+        TokenText(Unit, Unit.Nodes(Unit.Nodes(Variable).Record).Extra) & ", but " & TokenText(Unit, Unit.Nodes(Parameter).Token) & " of " & _
+        TokenText(Unit, Unit.Nodes(Procedure).Extra) & " is an array of " & TokenText(Unit, Unit.Nodes(Unit.Nodes(Parameter).Record).Extra) & _
+        " (VB6: Type mismatch: array or user-defined type expected)."
+      Exit Function
+    End If
+  End If
   Unit.Nodes(Argument).Flags = ARGUMENT_ARRAY
   CheckArrayArgument = True
 End Function
@@ -3059,13 +3064,6 @@ Private Function CheckDim(Unit As SourceUnit, Names As NameTable, ByVal Procedur
   ElseIf Not ResolveType(Unit, Node, Unit.Nodes(Node).Extra) Then
     Exit Function
   End If
-  If (Unit.Nodes(Node).Bounds = DYNAMIC_BOUNDS) Then
-    If (Unit.Nodes(Node).Flags = TYPE_RECORD) Then
-      SetErrorAt Unit, Unit.Nodes(Node).Token, "A dynamic array of records (" & TokenText(Unit, Unit.Nodes(Node).Token) & "() As " & _
-        TokenText(Unit, Unit.Nodes(Node).Extra) & ") is not supported yet."
-      Exit Function
-    End If
-  End If
   AddName Names, Folded, Node
   CheckDim = True
 End Function
@@ -3157,18 +3155,13 @@ Private Function CheckReDim(Unit As SourceUnit, Scope As NameScope, ByVal Node A
   CheckReDim = True
 End Function
 
-'Checks one array of an Erase (Node: NODE_ERASE): any array of whole numbers, Booleans or Strings (a fixed one
-'is set to 0 or "", a dynamic one given back). Sets Link to the array's Dim. Returns False after recording an
-'error.
+'Checks one array of an Erase (Node: NODE_ERASE): any array (a fixed one is set to 0 or "", a dynamic one
+'given back). Sets Link to the array's Dim. Returns False after recording an error.
 Private Function CheckErase(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long) As Boolean
   Dim Found As Long
 
   Found = FindArrayStatement(Unit, Scope, Node, "Erase")
   If (Found = 0) Then Exit Function
-  If (Unit.Nodes(Found).Flags = TYPE_RECORD) Then
-    SetErrorAt Unit, Unit.Nodes(Node).Token, "Erase of an array of " & TypeTitle(Unit.Nodes(Found).Flags, False) & " is not supported yet."
-    Exit Function
-  End If
   If (Unit.Nodes(Found).Flags = TYPE_STRING) Then
     If Not RequireStrings(Unit, Scope, Unit.Nodes(Node).Token) Then Exit Function
   End If

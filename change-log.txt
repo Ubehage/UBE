@@ -1,5 +1,13 @@
 UBE: list of changes, newest first.
 
+- **0.0.52** (2026-12-09): Dynamic arrays of records (`Dim A() As MyType`, `ReDim`, `ReDim Preserve`,
+  `Erase`) and arrays of records as parameters (`Sub F(A() As MyType)`), fixed and dynamic; `Erase` of a
+  fixed array of records (every member set to 0 or ""). The Strings in the records are given back when the
+  array shrinks, is erased or goes out of scope. As in VB6, the array is locked (`ReDim` and `Erase` of it
+  are error 10) while `With` is on one of its elements (until `End With` or the end of the procedure) and
+  while an element or a member of one is passed `ByRef`. A value stored into a member of an element
+  (`A(1).L = F()`) goes into the element as it is after `F` ran (VB6 does the same); when `F` removed the
+  element, it is error 9.
 - **0.0.51** (2026-12-09): Dynamic arrays of Strings (`Dim S() As String`, `ReDim`, `ReDim Preserve`,
   `Erase`) and arrays of Strings as parameters (`Sub F(S() As String)`), fixed and dynamic. Strings are given
   back when the array shrinks, is erased or goes out of scope, so memory does not grow. `Erase` of a fixed
