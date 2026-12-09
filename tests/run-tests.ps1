@@ -1,6 +1,6 @@
 # Runs UBE's test cases and reports every failure, the total and how long the compiler took.
 #
-# Usage: powershell -NoProfile -File tests/run-tests.ps1 -Compiler <path to ube.exe> [-Cases <folder>] [-Only <name>]
+# Usage: powershell -NoProfile -File tests/run-tests.ps1 -Compiler <path to ube.exe> [-Cases <folder>] [-Only <name, may use * and ?>]
 #        [-NeverCrashSeed <n>]
 # After the cases, the never-crash test feeds the compiler damaged input made from a fixed seed (default 1;
 # -1 skips it, and -Only skips it too). It counts as one more case.
@@ -434,7 +434,7 @@ $RepositoryLibrary = Join-Path (Split-Path -Parent (Split-Path -Parent $MyInvoca
 try {
     $SharedCompiler = New-CompilerCopy (Join-Path $Work 'ube') 'repository' 'up' ''
     foreach ($folder in (Get-ChildItem -LiteralPath $Cases -Directory | Sort-Object Name)) {
-        if ($Only -ne '' -and $folder.Name -ne $Only) { continue }
+        if ($Only -ne '' -and $folder.Name -notlike $Only) { continue }
         if (-not (Test-Path -LiteralPath (Join-Path $folder.FullName 'case.txt'))) { continue }
         $total++
         try {

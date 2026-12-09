@@ -10,6 +10,7 @@ Public Const TYPE_LONGLONG As Long = 4
 Public Const TYPE_BOOLEAN As Long = 5     'True is -1, False is 0; any other value stored becomes True
 Public Const TYPE_LONGPTR As Long = 6     'a pointer or handle: 64 bits on 64-bit Windows, the same as LongLong
 Public Const TYPE_RECORD As Long = 7      'a user-defined type; the Dim's Record names which
+Public Const TYPE_STRING As Long = 8      'a String: the address of its characters (64 bits), 0 when it is empty (library\Strings.bas)
 
 'Returns the type a type name stands for (TYPE_NONE when UBE does not know it). FoldedName is lower case.
 Public Function TypeFromName(ByVal FoldedName As String) As Long
@@ -26,13 +27,15 @@ Public Function TypeFromName(ByVal FoldedName As String) As Long
       TypeFromName = TYPE_BOOLEAN
     Case "longptr"
       TypeFromName = TYPE_LONGPTR
+    Case "string"
+      TypeFromName = TYPE_STRING
   End Select
 End Function
 
 'Tells whether a name is a type of VB6 or UBE that is not supported yet. FoldedName is lower case.
 Public Function IsTypeNotSupportedYet(ByVal FoldedName As String) As Boolean
   Select Case FoldedName
-    Case "string", "single", "double", "currency", "date", "variant", "object"
+    Case "single", "double", "currency", "date", "variant", "object"
       IsTypeNotSupportedYet = True
   End Select
 End Function
@@ -52,13 +55,15 @@ Public Function TypeTitle(ByVal TypeCode As Long, ByVal WithArticle As Boolean) 
       TypeTitle = "LongPtr"
     Case TYPE_BOOLEAN
       TypeTitle = "Boolean"
+    Case TYPE_STRING
+      TypeTitle = "String"
   End Select
   If WithArticle Then
     If (TypeCode = TYPE_INTEGER) Then TypeTitle = "an " & TypeTitle Else TypeTitle = "a " & TypeTitle
   End If
 End Function
 
-'Returns the type's size in bits.
+'Returns the type's size in bits (a String's: its address).
 Public Function TypeBits(ByVal TypeCode As Long) As Long
   Select Case TypeCode
     Case TYPE_BYTE
@@ -67,7 +72,7 @@ Public Function TypeBits(ByVal TypeCode As Long) As Long
       TypeBits = 16
     Case TYPE_LONG
       TypeBits = 32
-    Case TYPE_LONGLONG, TYPE_LONGPTR
+    Case TYPE_LONGLONG, TYPE_LONGPTR, TYPE_STRING
       TypeBits = 64
     Case TYPE_BOOLEAN
       TypeBits = 16

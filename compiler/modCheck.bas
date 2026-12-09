@@ -31,6 +31,8 @@ Private Type NameScope
   Labels As NameTable      'the line labels of the procedure being checked (LabelKey)
   Fields As NameTable      'the members of every record this unit knows, by "<NODE_TYPE>:<member>" (MemberKey)
   RecordValue As Long      'the expression node that may be a whole record: the value of a record's assignment
+  StringValue As Long      'the expression node that may be a String: the value of a String's assignment
+  HasStrings As Boolean    'the library's String routines are found (RequireStrings)
   Procedure As Long        'the procedure being checked
 End Type
 
@@ -1296,9 +1298,37 @@ Private Function ResolveType(Unit As SourceUnit, ByVal Node As Long, ByVal TypeT
     End If
     Unit.Nodes(Node).Record = Record
     TypeCode = TYPE_RECORD
+  ElseIf (TypeCode = TYPE_STRING) Then
+    If Not IsStringAllowed(Unit, Node, TypeToken) Then Exit Function
   End If
   Unit.Nodes(Node).Flags = TypeCode
   ResolveType = True
+End Function
+
+'Tells whether a String may be declared here: so far only as a variable (Dim, Private, Public), not as a
+'parameter, a Function's value, a constant, an array or a Type's member. Otherwise records why not.
+Private Function IsStringAllowed(Unit As SourceUnit, ByVal Node As Long, ByVal TypeToken As Long) As Boolean
+  Dim What As String
+  Dim Parent As Long
+
+  Parent = Unit.Nodes(Node).Parent
+  If (Unit.Nodes(Node).Kind = NODE_CONST) Then
+    What = "constants"
+  ElseIf IsParameter(Unit, Node) Then
+    What = "parameters"
+  ElseIf (Parent <> 0) Then
+    If ((Unit.Nodes(Parent).Kind = NODE_FUNCTION) And (Unit.Nodes(Parent).Link = Node)) Then
+      What = "Functions"
+    ElseIf (Unit.Nodes(Parent).Kind = NODE_TYPE) Then
+      What = "members of a Type"
+    End If
+  End If
+  If ((Len(What) = 0) And (Unit.Nodes(Node).Bounds <> 0)) Then What = "arrays"
+  If (Len(What) > 0) Then
+    SetErrorAt Unit, TypeToken, "String " & What & " are not supported yet; so far a String can only be a variable (Dim S As String)."
+    Exit Function
+  End If
+  IsStringAllowed = True
 End Function
 
 'Returns "Sub" or "Function", for messages.
@@ -1345,6 +1375,10 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
         'A With's place for a Function's record has no name (CheckWith).
         If (Unit.Nodes(Unit.Nodes(Statement).Parent).Kind <> NODE_WITH) Then
           If Not CheckDim(Unit, Scope.Locals, Procedure, Statement) Then Exit Function
+          If (Unit.Nodes(Statement).Flags = TYPE_STRING) Then
+            'Its characters are given back when the procedure ends.
+            If Not RequireStrings(Unit, Scope, Unit.Nodes(Statement).Extra) Then Exit Function
+          End If
           If (Unit.Nodes(Statement).Bounds <> 0) Then
             If Not EvaluateBounds(Unit, Scope, Statement) Then Exit Function
             If (Unit.Nodes(Statement).Size = 0) Then
@@ -1559,7 +1593,19 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
     End If
     Unit.Nodes(Statement).Link = Target
     TargetType = ReferenceType(Unit, Statement)
-    If (TargetType = TYPE_RECORD) Then
+    If (TargetType = TYPE_STRING) Then
+      'So far only a string in quotes or another String can be stored in a String.
+      Value = Unit.Nodes(Statement).Extra
+      Scope.StringValue = Value
+      CheckAssignment = CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Value)
+      Scope.StringValue = 0
+      If Not CheckAssignment Then Exit Function
+      If Not IsStringNode(Unit, Value) Then
+        SetErrorAt Unit, FirstToken(Unit, Unit.Nodes(Statement).Flags), "Storing a number in a String is not supported yet; so far a String takes only a string in quotes or another String."
+        CheckAssignment = False
+      End If
+      Exit Function
+    ElseIf (TargetType = TYPE_RECORD) Then
       'A whole record: the value must be a record of the same Type (a name, a Function's record, members).
       Value = Unit.Nodes(Statement).Extra
       Scope.RecordValue = Value
@@ -2414,6 +2460,10 @@ Private Function CheckCounter(Unit As SourceUnit, Scope As NameScope, ByVal Loop
     SetErrorAt Unit, Counter, "A Boolean as the counter of a For is not supported yet."
     Exit Function
   End If
+  If (Unit.Nodes(Unit.Nodes(LoopNode).Link).Flags = TYPE_STRING) Then
+    SetErrorAt Unit, Counter, TokenText(Unit, Counter) & " is a String; only a whole-number variable can be the counter of a For."
+    Exit Function
+  End If
   CheckCounter = True
 End Function
 
@@ -2460,6 +2510,7 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
   Dim Offset As Long
   Dim Kind As Long
   Dim TypeCode As Long
+  Dim HasStrings As Boolean
 
   For Node = First To Top
     Select Case Unit.Nodes(Node).Kind
@@ -2568,7 +2619,10 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
         Unit.Nodes(Node).Link = Found
         If (Found <> 0) Then
           If Not CheckRecordUse(Unit, Scope, Node, Top) Then Exit Function
+          If IsStringNode(Unit, Node) Then HasStrings = True
         End If
+      Case NODE_STRING
+        HasStrings = True
       Case NODE_MEMBER
         If Not CheckCallMembers(Unit, Scope, Node) Then Exit Function
         If ((Unit.Nodes(Unit.Nodes(Node).Member).Bounds <> 0) And (Unit.Nodes(Node).Index = 0)) Then
@@ -2588,7 +2642,84 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
         If Not CheckLen(Unit, Node) Then Exit Function
     End Select
   Next Node
-  CheckExpression = True
+  If HasStrings Then
+    CheckExpression = CheckStringUses(Unit, Scope, First, Top)
+  Else
+    CheckExpression = True
+  End If
+End Function
+
+'Checks that UBE's library has the routines Strings need (library\Strings.bas): StringCopy, StringFree and
+'StringLength in its module Strings. Token is the String that needs them. Returns False after recording an
+'error.
+Private Function RequireStrings(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long) As Boolean
+  If Not Scope.HasStrings Then
+    If (FindLibraryProcedure(Unit, "strings", "stringcopy") = 0) Or (FindLibraryProcedure(Unit, "strings", "stringfree") = 0) Or _
+        (FindLibraryProcedure(Unit, "strings", "stringlength") = 0) Then
+      SetErrorAt Unit, Token, "Strings need the module Strings of UBE's library (StringCopy, StringFree and StringLength), and the library has none. " & _
+        "Use the library that comes with this version of UBE."
+      Exit Function
+    End If
+    Scope.HasStrings = True
+  End If
+  RequireStrings = True
+End Function
+
+'Tells whether a checked expression node is a String: a string in quotes or the name of a String variable.
+Private Function IsStringNode(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If (Unit.Nodes(Node).Kind = NODE_STRING) Then
+    IsStringNode = True
+  ElseIf (Unit.Nodes(Node).Kind = NODE_NAME) Then
+    If (Unit.Nodes(Node).Link <> 0) Then
+      If (Unit.Nodes(Unit.Nodes(Node).Link).Kind = NODE_DIM) Then IsStringNode = (ReferenceType(Unit, Node) = TYPE_STRING)
+    End If
+  End If
+End Function
+
+'Checks that the Strings of the expression nodes First to Top stand only where UBE can use them so far: as the
+'whole value stored in a String (Scope.StringValue), in Len or LenB, or in VarPtr. Returns False after
+'recording an error.
+Private Function CheckStringUses(Unit As SourceUnit, Scope As NameScope, ByVal First As Long, ByVal Top As Long) As Boolean
+  Dim Users() As Long
+  Dim Node As Long
+  Dim Child As Long
+  Dim User As Long
+  Dim Allowed As Boolean
+
+  'The node each node is a child of (0 for the top).
+  ReDim Users(First To Top) As Long
+  For Node = First To Top
+    Child = Unit.Nodes(Node).FirstChild
+    Do While ((Child >= First) And (Child < Node))
+      Users(Child) = Node
+      Child = Unit.Nodes(Child).NextSibling
+    Loop
+  Next Node
+  For Node = First To Top
+    If IsStringNode(Unit, Node) Then
+      User = Users(Node)
+      If (User = 0) Then
+        Allowed = (Node = Scope.StringValue)
+      ElseIf (Unit.Nodes(User).Kind = NODE_LEN) Then
+        Allowed = True
+      ElseIf ((Unit.Nodes(User).Kind = NODE_ARGUMENT) And (Users(User) <> 0)) Then
+        Allowed = (Unit.Nodes(Users(User)).Kind = NODE_VARPTR)
+      Else
+        Allowed = False
+      End If
+      If Not Allowed Then
+        If (Unit.Nodes(Node).Kind = NODE_STRING) Then
+          SetErrorAt Unit, Unit.Nodes(Node).Token, "Using a string in quotes here is not supported yet; so far it can only be stored in a String (S = ""text"") or measured (Len(""text""))."
+        Else
+          SetErrorAt Unit, FirstToken(Unit, Node), TokenText(Unit, Unit.Nodes(Node).Token) & " is a String; using a String here is not supported yet. " & _
+            "So far a String can be given a value (S = ""text"", S = T), measured (Len(S)) and passed to VarPtr."
+        End If
+        Exit Function
+      End If
+      If Not RequireStrings(Unit, Scope, FirstToken(Unit, Node)) Then Exit Function
+    End If
+  Next Node
+  CheckStringUses = True
 End Function
 
 'Records that a whole array (DimNode; Node: its name, or members whose last one it is) stands where a value
@@ -2680,8 +2811,23 @@ Private Function CheckLen(Unit As SourceUnit, ByVal Node As Long) As Boolean
   Dim IsVariable As Boolean
   Dim TypeCode As Long
   Dim Other As Long
+  Dim Units() As Long
 
   Argument = Unit.Nodes(Node).FirstChild
+  If IsStringNode(Unit, Argument) Then
+    If (Unit.Nodes(Argument).Kind = NODE_NAME) Then
+      'A String's length is known only when the program runs: its variable stays to be read.
+      Unit.Nodes(Node).Size = -1
+      CheckLen = True
+      Exit Function
+    End If
+    'A string in quotes: its UTF-16 characters, two bytes each for LenB.
+    Unit.Nodes(Node).Size = StringUnits(Unit, Unit.Nodes(Argument).Token, Units)
+    If (Unit.Nodes(Node).Flags = 1) Then Unit.Nodes(Node).Size = (Unit.Nodes(Node).Size * 2&)
+    Unit.Nodes(Argument).Kind = NODE_UNUSED
+    CheckLen = True
+    Exit Function
+  End If
   Select Case Unit.Nodes(Argument).Kind
     Case NODE_NAME
       If (Unit.Nodes(Argument).Link <> 0) Then
@@ -2788,6 +2934,9 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
         End If
         Unit.Nodes(Node).Link = Found
         Values(Node) = Unit.Nodes(Found).Value
+      Case NODE_STRING
+        SetErrorAt Unit, Unit.Nodes(Node).Token, ValueOwner(Unit, Constant, True) & " cannot use a string in quotes: String constants are not supported yet."
+        Exit Function
       Case NODE_ARGUMENT
         'Its call is refused below.
       Case NODE_CALL

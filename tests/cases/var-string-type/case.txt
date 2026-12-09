@@ -1,4 +1,4 @@
-# String is not supported yet.
-compiler-exit = 1
-message = {source}(2,12): error:
-message = not supported yet
+# A String variable can be declared (since 0.0.35; before, String was not supported yet).
+compiler-exit = 0
+no-message = yes
+program-exit = 0

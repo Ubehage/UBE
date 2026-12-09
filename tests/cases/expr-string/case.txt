@@ -1,4 +1,4 @@
-# A string as a value is not supported yet.
+# A string in quotes where a number is needed is not supported yet.
 compiler-exit = 1
 message = {source}(2,10): error:
-message = Strings are not supported yet
+message = not supported yet

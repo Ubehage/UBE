@@ -1,0 +1,3 @@
+# Err.Raise with a String is refused.
+compiler-exit = 1
+message = {source}(3,13): error:

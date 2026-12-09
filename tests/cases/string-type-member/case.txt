@@ -1,0 +1,4 @@
+# A String in a Type is not supported yet.
+compiler-exit = 1
+message = {source}(2,8): error:
+message = not supported yet

@@ -1,0 +1,3 @@
+# Len of an expression with a String is refused.
+compiler-exit = 1
+message = {source}(2,14): error:

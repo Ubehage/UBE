@@ -97,7 +97,8 @@ Public Const NODE_MEMBER As Long = 53     'members after a call of a Function th
                                           'value is stored into it; Index = the NODE_CALL of the element when its last
                                           'member is an array (T(1).V(2))
 Public Const NODE_LEN As Long = 54        'Len(X) or LenB(X) (Flags = 1): its child is X, Extra = X's first node; Size = the
-                                          'size it gives, worked out by the checks (X is never worked out, as in VB6)
+                                          'size it gives, worked out by the checks (X is never worked out, as in VB6);
+                                          'Size = -1 for a String variable, whose length is read when the program runs
 Public Const NODE_UNUSED As Long = 55     'a node of the X of Len(X), after the checks: the emitter skips it
 Public Const NODE_WITH As Long = 56       'With <record> ... End With: Flags and Extra = the record's first and top node; the
                                           'first child is a Dim for a Function's record (Flags TYPE_NONE until the
@@ -121,6 +122,7 @@ Public Const NODE_INDEX As Long = 61      'an element of an array, made from a N
 Public Const NODE_ARRAY_BOUND As Long = 62 'LBound(A[, n]) or UBound(A[, n]), made from a NODE_CALL by the checks: Extra =
                                           'the array's Dim, Flags = 1 for UBound; the array's name and its argument are
                                           'NODE_UNUSED, the dimension (if given) is the last child
+Public Const NODE_STRING As Long = 63     'a string in quotes in an expression: Token = the string
 
 'Link of a Dim that is a parameter of its procedure (other Dims have 0). A procedure's parameters are its
 'Dim children with one of these Links, in order; the procedure's Flags is how many there are.
@@ -374,6 +376,76 @@ End Function
 'Returns a token's text.
 Public Function TokenText(Unit As SourceUnit, ByVal Token As Long) As String
   TokenText = CodePointsToText(Unit.Text, Unit.Tokens(Token).Start, Unit.Tokens(Token).Length)
+End Function
+
+'Returns a procedure of UBE's library that the compiler calls itself (the String routines of the module
+'Strings): the unit's own when it is that module of the library, else its copy under the unit's NODE_FOREIGN
+'for that module (Public or Private), or 0 when the library has none. Names are lower case. A program's
+'module of the same name does not count.
+Public Function FindLibraryProcedure(Unit As SourceUnit, ByVal ModuleName As String, ByVal Name As String) As Long
+  Dim Group As Long
+  Dim Node As Long
+
+  If ((Unit.Index >= Unit.FirstLibrary) And (Unit.FirstLibrary > 0) And (FoldName(Unit.ModuleName) = ModuleName)) Then
+    Node = Unit.Nodes(Unit.Root).FirstChild
+    Do While (Node <> 0)
+      If ((Unit.Nodes(Node).Kind = NODE_SUB) Or (Unit.Nodes(Node).Kind = NODE_FUNCTION)) Then
+        If TokenIs(Unit, Unit.Nodes(Node).Extra, Name) Then
+          FindLibraryProcedure = Node
+          Exit Function
+        End If
+      End If
+      Node = Unit.Nodes(Node).NextSibling
+    Loop
+    Exit Function
+  End If
+  Group = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Group <> 0)
+    If (Unit.Nodes(Group).Kind = NODE_FOREIGN) Then
+      If ((Unit.Nodes(Group).Flags >= Unit.FirstLibrary) And (Unit.FirstLibrary > 0)) Then
+        If TokenIs(Unit, Unit.Nodes(Group).Extra, ModuleName) Then
+          Node = Unit.Nodes(Group).FirstChild
+          Do While (Node <> 0)
+            If ((Unit.Nodes(Node).Kind = NODE_SUB) Or (Unit.Nodes(Node).Kind = NODE_FUNCTION)) Then
+              If TokenIs(Unit, Unit.Nodes(Node).Extra, Name) Then
+                FindLibraryProcedure = Node
+                Exit Function
+              End If
+            End If
+            Node = Unit.Nodes(Node).NextSibling
+          Loop
+        End If
+      End If
+    End If
+    Group = Unit.Nodes(Group).NextSibling
+  Loop
+End Function
+
+'Returns the characters of a string token (without its quotes, "" made one quote) as UTF-16 code units in
+'Units (from 0), the way VB6 keeps them: a code point above FFFF becomes two. Returns how many there are.
+Public Function StringUnits(Unit As SourceUnit, ByVal Token As Long, Units() As Long) As Long
+  Dim Position As Long
+  Dim Last As Long
+  Dim Code As Long
+  Dim Count As Long
+
+  ReDim Units(0 To (Unit.Tokens(Token).Length * 2&)) As Long
+  Position = (Unit.Tokens(Token).Start + 1)
+  Last = (Unit.Tokens(Token).Start + Unit.Tokens(Token).Length - 2)
+  Do While (Position <= Last)
+    Code = Unit.Text(Position)
+    If (Code = 34&) Then Position = (Position + 1)
+    If (Code > &HFFFF&) Then
+      Units(Count) = (&HD800& + ((Code - &H10000) \ &H400&))
+      Units(Count + 1) = (&HDC00& + ((Code - &H10000) Mod &H400&))
+      Count = (Count + 2)
+    Else
+      Units(Count) = Code
+      Count = (Count + 1)
+    End If
+    Position = (Position + 1)
+  Loop
+  StringUnits = Count
 End Function
 
 'Tells whether a token is the given word, ignoring the case of A-Z. Word is lower case ASCII.

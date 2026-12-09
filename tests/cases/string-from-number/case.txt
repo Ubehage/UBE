@@ -1,0 +1,4 @@
+# A number stored in a String is not supported yet.
+compiler-exit = 1
+message = {source}(3,7): error:
+message = not supported yet

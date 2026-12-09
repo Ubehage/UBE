@@ -58,10 +58,11 @@ The road ahead:
   `PokeLong` and the other sizes), fixed-size arrays of whole numbers and of records, also in a `Type`
   (`Dim A(1 To 10) As Long`, up to 60 dimensions, `LBound`, `UBound`, `T(I).L`, `R.V(2)`, `Option Base`,
   large local arrays off the stack), programs
-  of several modules (also `Module2.S`), and a library written in UBE (so far `Abs` and `Sgn`).
+  of several modules (also `Module2.S`), a library written in UBE (so far `Abs` and `Sgn`), and the first
+  strings (`Dim S As String`, `S = "text"`, `S = T`, `Len`).
 - **Tested:** over 1500 test cases, and a test that feeds the compiler over five thousand damaged files:
   it never crashes.
-- **Next:** strings.
+- **Next:** more strings (`&`, comparisons, `Mid$` and the other string functions).
 
 ## Frequently Asked Questions
 
@@ -116,6 +117,13 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.35** (2026-12-09): the first strings. `Dim S As String` in procedures and modules (also `Public`
+  across modules), strings in quotes, `S = "text"`, `S = T` (a copy of its own), `Len` and `LenB` of a
+  String and of a string in quotes, and `VarPtr(S)`. Characters are UTF-16, as in VB6, so an emoji counts 2
+  in `Len`. A String's memory goes back when it gets a new value and when its procedure ends, however it
+  ends. The work is done by library code written in UBE (`library\Strings.bas`). Everything else with
+  strings (`&`, comparisons, parameters, `Mid$` ...) still says "not supported yet". The library's own calls
+  to Windows no longer change `Err.LastDllError`.
 - **0.0.34** (2026-12-09): UBE's library. Its modules are written in UBE, in the folder `library`, and are
   compiled with every program; what a program does not use is left out, so a program that uses none of it
   is as small as before. A program's own names always win over the library's (its procedures, variables

@@ -1,0 +1,3 @@
+# A String in arithmetic is refused (LANGUAGE.md: + with a string and a number; the rest comes later).
+compiler-exit = 1
+message = {source}(4,10): error:

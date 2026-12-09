@@ -1,0 +1,3 @@
+# With on a String is refused (it needs a record).
+compiler-exit = 1
+message = {source}(3,

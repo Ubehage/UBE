@@ -1,0 +1,4 @@
+# A String constant is not supported yet.
+compiler-exit = 1
+message = {source}(1,11): error:
+message = not supported yet

@@ -93,6 +93,7 @@ Public Function EmitModule(Unit As SourceUnit, ByRef UsesDivide As Boolean, ByRe
     End If
     Node = Unit.Nodes(Node).NextSibling
   Loop
+  EmitStringConstants Unit, State
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
     If ((Unit.Nodes(Node).Kind = NODE_SUB) Or (Unit.Nodes(Node).Kind = NODE_FUNCTION)) Then
@@ -106,6 +107,37 @@ Public Function EmitModule(Unit As SourceUnit, ByRef UsesDivide As Boolean, ByRe
   If (State.Count = 0) Then Exit Function
   ReDim Preserve State.Lines(0 To (State.Count - 1)) As String
   EmitModule = Join(State.Lines, vbLf) & vbLf
+End Function
+
+'Writes the module's strings in quotes, each as a constant laid out like a String's memory (library\Strings.bas):
+'the number of its UTF-16 characters (i64), then the characters and a 0. A String's value is the address of
+'the characters (@m<unit>.s<node>, 8 bytes in); the empty string has none (0).
+Private Sub EmitStringConstants(Unit As SourceUnit, State As EmitState)
+  Dim Node As Long
+  Dim Units() As Long
+  Dim Count As Long
+  Dim Index As Long
+  Dim Parts() As String
+
+  For Node = 1 To Unit.NodeCount
+    If (Unit.Nodes(Node).Kind = NODE_STRING) Then
+      Count = StringUnits(Unit, Unit.Nodes(Node).Token, Units)
+      If (Count > 0) Then
+        ReDim Parts(0 To Count) As String
+        For Index = 0 To (Count - 1)
+          Parts(Index) = "i16 " & CStr(Units(Index))
+        Next Index
+        Parts(Count) = "i16 0"
+        AddLine State, StringConstantName(Unit, Node) & " = private unnamed_addr constant <{ i64, [" & CStr(Count + 1) & " x i16] }> <{ i64 " & _
+          CStr(Count) & ", [" & CStr(Count + 1) & " x i16] [" & Join(Parts, ", ") & "] }>, align 8"
+      End If
+    End If
+  Next Node
+End Sub
+
+'Returns the IR name of the constant of a string in quotes (EmitStringConstants).
+Private Function StringConstantName(Unit As SourceUnit, ByVal Node As Long) As String
+  StringConstantName = "@m" & CStr(Unit.Index) & ".s" & CStr(Node)
 End Function
 
 'Returns the IR every program needs once, before its modules: the LLVM functions it uses, and UBE's division
@@ -216,6 +248,7 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
     AddLine State, "return.done:"
   End If
   EmitFreeLargeArrays Unit, State, Procedure, 0
+  EmitFreeStrings Unit, State, Procedure, False
   If (ReturnType(Unit, Procedure) <> "void") Then
     AddLine State, "  %result = load " & IRType(Unit.Nodes(Result).Flags) & ", ptr " & VariableName(Unit, Result)
     AddLine State, "  ret " & IRType(Unit.Nodes(Result).Flags) & " %result"
@@ -226,6 +259,7 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
     'Left by Err.Raise: Err keeps the raised number, also from inside the handler.
     AddLine State, "leave:"
     EmitFreeLargeArrays Unit, State, Procedure, 0
+    EmitFreeStrings Unit, State, Procedure, True
     If (ReturnType(Unit, Procedure) <> "void") Then
       AddLine State, "  %leave.result = load " & IRType(Unit.Nodes(Result).Flags) & ", ptr " & VariableName(Unit, Result)
       AddLine State, "  ret " & IRType(Unit.Nodes(Result).Flags) & " %leave.result"
@@ -320,7 +354,8 @@ End Sub
 'kept (@<name>.address). When either is missing, the call fails like Err.Raise 53 or 453, so the caller's
 'statement is abandoned; the next call tries again. Every whole number goes to the DLL widened to 64 bits
 '(Byte without a sign, True as -1, as VB6 does), a ByRef parameter as its address. Afterwards the system's
-'last error is kept for Err.LastDllError, and the value is cut to the Function's type.
+'last error is kept for Err.LastDllError (not after a Declare of the library), and the value is cut to the
+'Function's type.
 Private Sub EmitLibraryProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long)
   Dim Library As Long
   Dim Name As String
@@ -411,9 +446,12 @@ Private Sub EmitLibraryProcedure(Unit As SourceUnit, State As EmitState, ByVal P
   Else
     AddLine State, "  %value = call i64 %address(" & Mid$(Arguments, 3) & ")"
   End If
-  AddLine State, "  %lasterror = call i32 @ube.library.lasterror()"
-  AddLine State, "  %lasterrorp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_LAST_DLL_ERROR)
-  AddLine State, "  store i32 %lasterror, ptr %lasterrorp"
+  If ((Unit.FirstLibrary = 0) Or (Unit.Index < Unit.FirstLibrary)) Then
+    'The library's own DLL calls (such as a String's memory) leave Err.LastDllError as the program's left it.
+    AddLine State, "  %lasterror = call i32 @ube.library.lasterror()"
+    AddLine State, "  %lasterrorp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_LAST_DLL_ERROR)
+    AddLine State, "  store i32 %lasterror, ptr %lasterrorp"
+  End If
   If (Returns = "void") Then
     AddLine State, "  ret void"
   ElseIf (Unit.Nodes(Unit.Nodes(Procedure).Link).Flags = TYPE_BOOLEAN) Then
@@ -781,7 +819,6 @@ End Function
 'notail, so LLVM cannot turn endless recursion into an endless loop.
 Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode As Long, ByVal Procedure As Long, ByVal Prefix As String) As String
   Dim Name As String
-  Dim Label As String
   Dim IsMain As Boolean
   Dim Returns As String
   Dim Widen As String
@@ -806,17 +843,8 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
     Loop
   End If
   Name = NewTemp(State)
-  Label = Mid$(Name, 2)
   IsMain = TokenIs(Unit, Unit.Nodes(Procedure).Extra, "main")
-  AddLine State, "  " & Name & ".sp = call ptr @llvm.frameaddress.p0(i32 0)"
-  AddLine State, "  " & Name & ".at = ptrtoint ptr " & Name & ".sp to i64"
-  AddLine State, "  " & Name & ".limitp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_STACK_LIMIT)
-  AddLine State, "  " & Name & ".limit = load i64, ptr " & Name & ".limitp"
-  AddLine State, "  " & Name & ".frame = load i64, ptr " & FrameName(Unit, Procedure)
-  AddLine State, "  " & Name & ".need = add i64 " & Name & ".limit, " & Name & ".frame"
-  AddLine State, "  " & Name & ".deep = icmp ult i64 " & Name & ".at, " & Name & ".need"
-  AddLine State, "  br i1 " & Name & ".deep, label %" & Prefix & ".stack, label %" & Label & ".call"
-  AddLine State, Label & ".call:"
+  EmitStackCheck Unit, State, Procedure, Name, Prefix
   Returns = ReturnType(Unit, Procedure)
   If (Returns = "void") Then
     AddLine State, "  notail call void " & ProcedureName(Unit, Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
@@ -827,12 +855,90 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
     AddLine State, "  " & Name & " = " & Widen & " " & Returns & " " & Name & ".value to i128"
     EmitCall = Name
   End If
-  'A callee that left by Err.Raise makes the statement fail here (Prefix.raised).
+  EmitRaisedCheck State, Name, Prefix
+End Function
+
+'Writes the stack check before a call of Procedure (Name: the call's %t name, Prefix: the statement's exits):
+'when the callee's frame does not fit above the stack limit, the statement fails with error 28. Leaves the
+'block of the call open.
+Private Sub EmitStackCheck(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long, ByVal Name As String, ByVal Prefix As String)
+  AddLine State, "  " & Name & ".sp = call ptr @llvm.frameaddress.p0(i32 0)"
+  AddLine State, "  " & Name & ".at = ptrtoint ptr " & Name & ".sp to i64"
+  AddLine State, "  " & Name & ".limitp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_STACK_LIMIT)
+  AddLine State, "  " & Name & ".limit = load i64, ptr " & Name & ".limitp"
+  AddLine State, "  " & Name & ".frame = load i64, ptr " & FrameName(Unit, Procedure)
+  AddLine State, "  " & Name & ".need = add i64 " & Name & ".limit, " & Name & ".frame"
+  AddLine State, "  " & Name & ".deep = icmp ult i64 " & Name & ".at, " & Name & ".need"
+  AddLine State, "  br i1 " & Name & ".deep, label %" & Prefix & ".stack, label %" & Mid$(Name, 2) & ".call"
+  AddLine State, Mid$(Name, 2) & ".call:"
+End Sub
+
+'Writes the check after a call (Name: the call's %t name): a callee that left by Err.Raise makes the
+'statement fail here (Prefix.raised). Leaves the block after the call open.
+Private Sub EmitRaisedCheck(State As EmitState, ByVal Name As String, ByVal Prefix As String)
   AddLine State, "  " & Name & ".raisingp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
   AddLine State, "  " & Name & ".raising = load i8, ptr " & Name & ".raisingp"
   AddLine State, "  " & Name & ".raised = icmp ne i8 " & Name & ".raising, 0"
-  AddLine State, "  br i1 " & Name & ".raised, label %" & Prefix & ".raised, label %" & Label & ".back"
-  AddLine State, Label & ".back:"
+  AddLine State, "  br i1 " & Name & ".raised, label %" & Prefix & ".raised, label %" & Mid$(Name, 2) & ".back"
+  AddLine State, Mid$(Name, 2) & ".back:"
+End Sub
+
+'Writes a call of one of the library's String routines (Name: "stringcopy", "stringfree" or "stringlength",
+'library\Strings.bas) as part of the statement whose exits are named Prefix, with the stack check and the
+'check for Err.Raise of any call. Argument is its one IR argument (an i64). Returns the IR value it gives (an
+'i64), or "" for StringFree. The checks made sure the library has them (RequireStrings).
+Private Function EmitStringCall(Unit As SourceUnit, State As EmitState, ByVal Name As String, ByVal Argument As String, ByVal Prefix As String) As String
+  Dim Procedure As Long
+  Dim Temp As String
+
+  Procedure = FindLibraryProcedure(Unit, "strings", Name)
+  Temp = NewTemp(State)
+  EmitStackCheck Unit, State, Procedure, Temp, Prefix
+  If (ReturnType(Unit, Procedure) = "void") Then
+    AddLine State, "  notail call void " & ProcedureName(Unit, Procedure, False) & "(ptr %ctx, i64 " & Argument & ")"
+  Else
+    AddLine State, "  " & Temp & " = notail call i64 " & ProcedureName(Unit, Procedure, False) & "(ptr %ctx, i64 " & Argument & ")"
+    EmitStringCall = Temp
+  End If
+  EmitRaisedCheck State, Temp, Prefix
+End Function
+
+'Gives back the characters of a procedure's local Strings as it ends (StringFree), without the checks of a
+'statement: the routine cannot fail, and its few bytes of stack fit in the spare kept below the stack limit
+'(modHostBuild). When the procedure is left by Err.Raise (Leaving), the
+'raising flag is kept aside meanwhile, so the calls inside StringFree do not take the raise as theirs.
+Private Sub EmitFreeStrings(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long, ByVal Leaving As Boolean)
+  Dim Node As Long
+  Dim Free As Long
+  Dim Temp As String
+  Dim Flag As String
+
+  Node = Unit.Nodes(Procedure).FirstChild
+  Do While (Node <> 0)
+    If IsLocalString(Unit, Node) Then
+      If (Free = 0) Then
+        Free = FindLibraryProcedure(Unit, "strings", "stringfree")
+        If Leaving Then
+          Flag = NewTemp(State)
+          AddLine State, "  " & Flag & ".p = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
+          AddLine State, "  " & Flag & " = load i8, ptr " & Flag & ".p"
+          AddLine State, "  store i8 0, ptr " & Flag & ".p"
+        End If
+      End If
+      Temp = NewTemp(State)
+      AddLine State, "  " & Temp & " = load i64, ptr " & VariableName(Unit, Node)
+      AddLine State, "  notail call void " & ProcedureName(Unit, Free, False) & "(ptr %ctx, i64 " & Temp & ")"
+    End If
+    Node = NextInSource(Unit, Node, Procedure)
+  Loop
+  If (Len(Flag) > 0) Then AddLine State, "  store i8 " & Flag & ", ptr " & Flag & ".p"
+End Sub
+
+'Tells whether a node of a procedure is one of its local String variables (not a parameter or the value).
+Private Function IsLocalString(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If (Unit.Nodes(Node).Kind <> NODE_DIM) Then Exit Function
+  If (Unit.Nodes(Node).Flags <> TYPE_STRING) Then Exit Function
+  IsLocalString = Not IsParameter(Unit, Node)
 End Function
 
 'Writes a With statement whose block is Prefix: works its record out (a Function's record is copied into the
@@ -1243,6 +1349,17 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
     EmitErrorExits State, Prefix, Prefix & ".end"
     AddLine State, Prefix & ".end:"
     Exit Sub
+  ElseIf (TargetType = TYPE_STRING) Then
+    'A String gets a copy of its own (it may be its own value: S = S); then the one it had is freed.
+    Fits = EmitStringCall(Unit, State, "stringcopy", Value, Prefix)
+    AddLine State, "  " & Fits & ".old = load i64, ptr " & Target
+    AddLine State, "  store i64 " & Fits & ", ptr " & Target
+    'Freeing cannot fail, so the statement is done once the copy is stored (no checks, as in EmitFreeStrings).
+    AddLine State, "  notail call void " & ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False) & "(ptr %ctx, i64 " & Fits & ".old)"
+    AddLine State, "  br label %" & Prefix & ".end"
+    EmitErrorExits State, Prefix, Prefix & ".end"
+    AddLine State, Prefix & ".end:"
+    Exit Sub
   End If
   Fits = NewTemp(State)
   If (TargetType = TYPE_BOOLEAN) Then
@@ -1283,6 +1400,11 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
           ElseIf (ReferenceType(Unit, Node) = TYPE_RECORD) Then
             'A whole record: its value is its address.
             State.Values(Node) = ReferenceAddress(Unit, State, Node)
+          ElseIf (ReferenceType(Unit, Node) = TYPE_STRING) Then
+            'A String: the address of its characters (an i64), not widened.
+            Operation = NewTemp(State)
+            AddLine State, "  " & Operation & " = load i64, ptr " & ReferenceAddress(Unit, State, Node)
+            State.Values(Node) = Operation
           Else
             EmitLoad Unit, State, Node
           End If
@@ -1326,9 +1448,30 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
         EmitDivision Unit, State, Node, Prefix
       Case NODE_BOOLEAN
         State.Values(Node) = CStr(Unit.Nodes(Node).Flags)
+      Case NODE_STRING
+        'The address of its characters in its constant (EmitStringConstants); the empty string's is 0.
+        If (Unit.Tokens(Unit.Nodes(Node).Token).Length > 2) Then
+          Operation = NewTemp(State)
+          AddLine State, "  " & Operation & ".p = getelementptr i8, ptr " & StringConstantName(Unit, Node) & ", i64 8"
+          AddLine State, "  " & Operation & " = ptrtoint ptr " & Operation & ".p to i64"
+          State.Values(Node) = Operation
+        Else
+          State.Values(Node) = "0"
+        End If
       Case NODE_LEN
-        'Worked out by the checks; its variable's nodes are NODE_UNUSED and write nothing.
-        State.Values(Node) = CStr(Unit.Nodes(Node).Size)
+        If (Unit.Nodes(Node).Size = -1) Then
+          'Len of a String: the number of its characters, read when the program runs (LenB: twice that).
+          Operation = EmitStringCall(Unit, State, "stringlength", State.Values(Unit.Nodes(Node).FirstChild), Prefix)
+          If (Unit.Nodes(Node).Flags = 1) Then
+            AddLine State, "  " & Operation & ".bytes = shl i64 " & Operation & ", 1"
+            Operation = Operation & ".bytes"
+          End If
+          AddLine State, "  " & Operation & ".wide = sext i64 " & Operation & " to i128"
+          State.Values(Node) = Operation & ".wide"
+        Else
+          'Worked out by the checks; its variable's nodes are NODE_UNUSED and write nothing.
+          State.Values(Node) = CStr(Unit.Nodes(Node).Size)
+        End If
       Case NODE_ERR
         Operation = NewTemp(State)
         AddLine State, "  " & Operation & " = load i32, ptr %ctx"

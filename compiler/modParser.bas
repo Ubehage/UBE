@@ -2286,7 +2286,7 @@ Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
     Case TOKEN_END_OF_LINE, TOKEN_END_OF_FILE
       SetErrorAt Unit, Token, "A value is missing here."
     Case TOKEN_STRING
-      SetErrorAt Unit, Token, "Strings are not supported yet."
+      ParsePrimary = AddNode(Unit, NODE_STRING, TakeToken(Unit), 0)
     Case Else
       SetErrorAt Unit, Token, "A value was expected here."
   End Select

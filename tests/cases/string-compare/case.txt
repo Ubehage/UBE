@@ -1,0 +1,4 @@
+# Comparing Strings is not supported yet.
+compiler-exit = 1
+message = {source}(3,6): error:
+message = not supported yet

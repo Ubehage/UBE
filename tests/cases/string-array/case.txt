@@ -1,0 +1,4 @@
+# An array of Strings is not supported yet.
+compiler-exit = 1
+message = {source}(2,15): error:
+message = not supported yet
