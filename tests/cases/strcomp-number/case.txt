@@ -1,0 +1,4 @@
+# StrComp needs Strings: a number is refused (VB6 would turn it into a String when the program runs).
+compiler-exit = 1
+message = {source}(2,23): error:
+message = needs a String as its second argument

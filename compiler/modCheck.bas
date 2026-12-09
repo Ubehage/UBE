@@ -1536,6 +1536,64 @@ Private Function IsBuiltIn(Unit As SourceUnit, Scope As NameScope, ByVal Token A
   IsBuiltIn = True
 End Function
 
+'Returns the constant a name stands for when it is one of UBE's built-in constants (VB6's vbCr, vbLf, vbCrLf,
+'vbNullChar, vbTab, vbBinaryCompare and vbTextCompare, measured 2026-12-10) and the program has nothing of that
+'name (its own names win, as in VB6), else 0. The module gets the constant, a NODE_CONST under no node, the
+'first time it uses it.
+Private Function FindBuiltInConstant(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long) As Long
+  Dim Which As Long
+  Dim Node As Long
+  Dim Overflow As Boolean
+
+  Which = BuiltInConstantKind(TokenFolded(Unit, Token))
+  If (Which = 0) Then Exit Function
+  If Not IsBuiltIn(Unit, Scope, Token, TokenFolded(Unit, Token)) Then Exit Function
+  If (Unit.BuiltInConstants(Which) = 0) Then
+    Node = AddNode(Unit, NODE_CONST, Token, 0)
+    Unit.Nodes(Node).Flags = TYPE_STRING
+    Select Case Which
+      Case BUILT_IN_VBCR
+        Unit.Nodes(Node).Value = "$" & ChrW$(13)
+      Case BUILT_IN_VBLF
+        Unit.Nodes(Node).Value = "$" & ChrW$(10)
+      Case BUILT_IN_VBCRLF
+        Unit.Nodes(Node).Value = "$" & ChrW$(13) & ChrW$(10)
+      Case BUILT_IN_VBNULLCHAR
+        Unit.Nodes(Node).Value = "$" & ChrW$(0)
+      Case BUILT_IN_VBTAB
+        Unit.Nodes(Node).Value = "$" & ChrW$(9)
+      Case BUILT_IN_VBBINARYCOMPARE
+        Unit.Nodes(Node).Flags = TYPE_LONG
+        Unit.Nodes(Node).Value = WholeFromDecimal("0", Overflow)
+      Case Else
+        Unit.Nodes(Node).Flags = TYPE_LONG
+        Unit.Nodes(Node).Value = WholeFromDecimal("1", Overflow)
+    End Select
+    Unit.BuiltInConstants(Which) = Node
+  End If
+  FindBuiltInConstant = Unit.BuiltInConstants(Which)
+End Function
+
+'Returns which built-in constant a name (lower case) is, as a BUILT_IN_ value, or 0.
+Private Function BuiltInConstantKind(ByVal Folded As String) As Long
+  Select Case Folded
+    Case "vbcr"
+      BuiltInConstantKind = BUILT_IN_VBCR
+    Case "vblf"
+      BuiltInConstantKind = BUILT_IN_VBLF
+    Case "vbcrlf"
+      BuiltInConstantKind = BUILT_IN_VBCRLF
+    Case "vbnullchar"
+      BuiltInConstantKind = BUILT_IN_VBNULLCHAR
+    Case "vbtab"
+      BuiltInConstantKind = BUILT_IN_VBTAB
+    Case "vbbinarycompare"
+      BuiltInConstantKind = BUILT_IN_VBBINARYCOMPARE
+    Case "vbtextcompare"
+      BuiltInConstantKind = BUILT_IN_VBTEXTCOMPARE
+  End Select
+End Function
+
 'Tells whether the member after Err. is Wanted ("number" or "clear"); otherwise records why it cannot be
 'used where it is (Usage: "value", "statement" or "assignment").
 Private Function IsErrMember(Unit As SourceUnit, ByVal Token As Long, ByVal Wanted As String, ByVal Usage As String) As Boolean
@@ -1890,6 +1948,12 @@ Private Sub ReportNotVariable(Unit As SourceUnit, Scope As NameScope, ByVal Toke
 
   Found = LookUpProcedure(Unit, Scope, Token)
   If (Found = 0) Then
+    If Not HasError(Unit) Then
+      If (FindBuiltInConstant(Unit, Scope, Token) <> 0) Then
+        SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a constant; its value cannot be changed (VB6: Assignment to constant not permitted)."
+        Exit Sub
+      End If
+    End If
     Call FindName(Unit, Scope, Token)
   ElseIf (Unit.Nodes(Found).Kind = NODE_FUNCTION) Then
     SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Function; its value can only be set inside it."
@@ -2578,6 +2642,10 @@ Private Function StringFunctionKind(ByVal Folded As String) As Long
       StringFunctionKind = STRING_FUNCTION_CHRW
     Case "string", "string$"
       StringFunctionKind = STRING_FUNCTION_STRING
+    Case "strcomp"
+      StringFunctionKind = STRING_FUNCTION_STRCOMP
+    Case "cstr"
+      StringFunctionKind = STRING_FUNCTION_CSTR
   End Select
 End Function
 
@@ -2596,9 +2664,11 @@ End Function
 
 'Tells whether argument Position (1 is the first) of a string function is a String; the others are numbers.
 Private Function IsStringArgument(ByVal Which As Long, ByVal Position As Long) As Boolean
-  If (Which = STRING_FUNCTION_CHRW) Then Exit Function
+  If ((Which = STRING_FUNCTION_CHRW) Or (Which = STRING_FUNCTION_CSTR)) Then Exit Function
   If (Which = STRING_FUNCTION_STRING) Then
     IsStringArgument = (Position = 2)
+  ElseIf (Which = STRING_FUNCTION_STRCOMP) Then
+    IsStringArgument = (Position <= 2)
   Else
     IsStringArgument = (Position = 1)
   End If
@@ -2649,7 +2719,16 @@ Private Function CheckStringFunction(Unit As SourceUnit, ByVal CallNode As Long,
       End If
       Exit Function
     End If
-    If ((Which = STRING_FUNCTION_STRING) And (Position = 2) And (Kinds(Top) <> VALUE_STRING)) Then
+    If ((Which = STRING_FUNCTION_STRCOMP) And (Position = 3)) Then
+      If Not IsBinaryCompare(Unit, Top) Then Exit Function
+    ElseIf ((Which = STRING_FUNCTION_CSTR) And (Kinds(Top) <> VALUE_NUMBER)) Then
+      If (Kinds(Top) = VALUE_STRING) Then
+        SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " of a String is not supported yet (VB6 gives the same String); use the String itself."
+      Else
+        SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " of a Boolean is not supported yet (VB6 gives ""True"" or ""False""); join it with & instead, as in (B & """")."
+      End If
+      Exit Function
+    ElseIf ((Which = STRING_FUNCTION_STRING) And (Position = 2) And (Kinds(Top) <> VALUE_STRING)) Then
       'String$ with a character code (a Unicode character 0 to 65535, owner 2026-12-09).
       Which = STRING_FUNCTION_STRING_CODE
     ElseIf IsStringArgument(Which, Position) Then
@@ -2676,13 +2755,35 @@ Private Function CheckStringFunction(Unit As SourceUnit, ByVal CallNode As Long,
   CheckStringFunction = True
 End Function
 
-'Tells whether a string function takes Given arguments: Mid$ 2 or 3, Left$, Right$ and String$ 2, AscW and
-'ChrW$ 1.
+'Tells whether StrComp's third argument (Top, checked) is vbBinaryCompare: a constant 0. Otherwise records why
+'it is not supported yet: vbTextCompare (1) compares by the PC's regional settings, a variable may hold any
+'value, and VB6 gives error 5 for most others (measured 2026-12-10).
+Private Function IsBinaryCompare(Unit As SourceUnit, ByVal Top As Long) As Boolean
+  Dim Value As String
+
+  Value = ConstantOf(Unit, Top)
+  If (Len(Value) > 0) Then
+    If WholeIsZero(Value) Then
+      IsBinaryCompare = True
+      Exit Function
+    End If
+    If (WholeToDecimal(Value) = "1") Then
+      SetErrorAt Unit, ExpressionStart(Unit, Top), "StrComp with vbTextCompare (1) is not supported yet: it compares by the regional settings of the PC. " & _
+        "Use vbBinaryCompare (0), which compares the characters' codes."
+      Exit Function
+    End If
+  End If
+  SetErrorAt Unit, ExpressionStart(Unit, Top), "StrComp's third argument can only be vbBinaryCompare (0), written as a constant; anything else is " & _
+    "not supported yet (VB6 also takes vbTextCompare, and gives error 5 for most other values)."
+End Function
+
+'Tells whether a string function takes Given arguments: Mid$ and StrComp 2 or 3, Left$, Right$ and String$ 2,
+'AscW, ChrW$ and CStr 1.
 Private Function IsStringFunctionCount(ByVal Which As Long, ByVal Given As Long) As Boolean
   Select Case Which
-    Case STRING_FUNCTION_MID
+    Case STRING_FUNCTION_MID, STRING_FUNCTION_STRCOMP
       IsStringFunctionCount = ((Given = 2) Or (Given = 3))
-    Case STRING_FUNCTION_ASCW, STRING_FUNCTION_CHRW
+    Case STRING_FUNCTION_ASCW, STRING_FUNCTION_CHRW, STRING_FUNCTION_CSTR
       IsStringFunctionCount = (Given = 1)
     Case Else
       IsStringFunctionCount = (Given = 2)
@@ -2707,6 +2808,10 @@ Private Sub ReportStringFunctionArguments(Unit As SourceUnit, ByVal Token As Lon
       Needed = " takes 1 argument: the String whose first character's code it gives, as in " & Name & "(S)"
     Case STRING_FUNCTION_CHRW
       Needed = " takes 1 argument: the character's code (0 to 65535), as in " & Name & "(65)"
+    Case STRING_FUNCTION_STRCOMP
+      Needed = " takes 2 or 3 arguments: the two Strings, and vbBinaryCompare if wanted, as in " & Name & "(A, B)"
+    Case STRING_FUNCTION_CSTR
+      Needed = " takes 1 argument: the whole number whose digits it gives, as in " & Name & "(N)"
     Case Else
       Needed = " takes 2 arguments: how many characters, and the String whose first character it repeats, as in " & Name & "(3, ""a"")"
   End Select
@@ -3025,7 +3130,11 @@ Private Function CheckCounter(Unit As SourceUnit, Scope As NameScope, ByVal Loop
     End If
     Unit.Nodes(LoopNode).Link = FindQualifiedVariable(Unit, Scope, Unit.Nodes(LoopNode).Qualifier, Counter)
   Else
-    Unit.Nodes(LoopNode).Link = FindName(Unit, Scope, Counter)
+    Unit.Nodes(LoopNode).Link = FindVariable(Unit, Scope, Counter)
+    If HasError(Unit) Then Exit Function
+    If (Unit.Nodes(LoopNode).Link = 0) Then Unit.Nodes(LoopNode).Link = FindBuiltInConstant(Unit, Scope, Counter)
+    If HasError(Unit) Then Exit Function
+    If (Unit.Nodes(LoopNode).Link = 0) Then Unit.Nodes(LoopNode).Link = FindName(Unit, Scope, Counter)
   End If
   If (Unit.Nodes(LoopNode).Link = 0) Then Exit Function
   If (Unit.Nodes(Unit.Nodes(LoopNode).Link).Kind = NODE_CONST) Then
@@ -3307,8 +3416,11 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
                 If Not HasError(Unit) Then ReportStringFunctionArguments Unit, Token, StringFunctionKind(TokenFolded(Unit, Token)), 0
                 Exit Function
               Else
-                If Not HasError(Unit) Then Call FindName(Unit, Scope, Token)
-                Exit Function
+                If Not HasError(Unit) Then Found = FindBuiltInConstant(Unit, Scope, Token)
+                If (Found = 0) Then
+                  If Not HasError(Unit) Then Call FindName(Unit, Scope, Token)
+                  Exit Function
+                End If
               End If
             End If
           End If
@@ -3448,7 +3560,7 @@ Private Function SetValueKind(Unit As SourceUnit, ByVal Node As Long, Kinds() As
       Kinds(Node) = VALUE_STRING
       Unit.Nodes(Node).Flags = (LeftKind + (RightKind * 4&))
     Case NODE_STRING_FUNCTION
-      If (Unit.Nodes(Node).Extra <> STRING_FUNCTION_ASCW) Then Kinds(Node) = VALUE_STRING
+      If Not StringFunctionGivesNumber(Unit.Nodes(Node).Extra) Then Kinds(Node) = VALUE_STRING
     Case NODE_ADD
       If ((LeftKind = VALUE_STRING) And (RightKind = VALUE_STRING)) Then
         'VB6: "A" + "B" joins them.
@@ -4130,8 +4242,11 @@ Private Function FindConstant(Unit As SourceUnit, Scope As NameScope, ByVal Cons
       If HasError(Unit) Then Exit Function
       Found = LookUpProcedure(Unit, Scope, Token)
       If (Found = 0) Then
-        Call FindName(Unit, Scope, Token)
-        Exit Function
+        If Not HasError(Unit) Then Found = FindBuiltInConstant(Unit, Scope, Token)
+        If (Found = 0) Then
+          Call FindName(Unit, Scope, Token)
+          Exit Function
+        End If
       End If
     End If
   End If

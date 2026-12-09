@@ -1573,7 +1573,8 @@ End Sub
 'Writes a call of one of UBE's string functions (NODE_STRING_FUNCTION): its library routine
 '(std-lib\Strings.bas) gets the Strings as they are and the numbers as LongLongs (one that does not fit is
 'error 6; Mid$ without a length gets the largest LongLong), and raises the function's errors itself. The new
-'String goes into a temporary slot (%c<node>); AscW's Long is widened. The arguments' temporary Strings are
+'String goes into a temporary slot (%c<node>); the Long of AscW and StrComp is widened. StrComp's third
+'argument (vbBinaryCompare, checked) is left out. The arguments' temporary Strings are
 'freed then.
 Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
   Dim Argument As Long
@@ -1581,10 +1582,13 @@ Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Nod
   Dim Arguments As String
   Dim Slot As String
   Dim Result As String
+  Dim Position As Long
 
   If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
   Argument = Unit.Nodes(Node).FirstChild
   Do While (Argument <> 0)
+    Position = (Position + 1)
+    If ((Unit.Nodes(Node).Extra = STRING_FUNCTION_STRCOMP) And (Position = 3)) Then Exit Do
     Value = State.Values(Unit.Nodes(Argument).FirstChild)
     If (Len(Arguments) > 0) Then Arguments = Arguments & ", "
     If IsStringValue(Unit, Unit.Nodes(Argument).FirstChild) Then
@@ -1595,7 +1599,7 @@ Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Nod
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
   If ((Unit.Nodes(Node).Extra = STRING_FUNCTION_MID) And (CountChildren(Unit, Node) = 2)) Then Arguments = Arguments & ", i64 " & TypeLargest(TYPE_LONGLONG)
-  If (Unit.Nodes(Node).Extra = STRING_FUNCTION_ASCW) Then
+  If StringFunctionGivesNumber(Unit.Nodes(Node).Extra) Then
     Result = EmitStringCall(Unit, State, FoldName(StringFunctionRoutine(Unit.Nodes(Node).Extra)), Arguments, Prefix)
     AddLine State, "  " & Result & ".wide = sext i32 " & Result & " to i128"
     State.Values(Node) = Result & ".wide"

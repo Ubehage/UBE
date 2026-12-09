@@ -146,6 +146,17 @@ Public Const STRING_FUNCTION_ASCW As Long = 4
 Public Const STRING_FUNCTION_CHRW As Long = 5
 Public Const STRING_FUNCTION_STRING As Long = 6        'String$ of a String
 Public Const STRING_FUNCTION_STRING_CODE As Long = 7   'String$ of a character code (set by the checks)
+Public Const STRING_FUNCTION_STRCOMP As Long = 8       'StrComp(A, B[, vbBinaryCompare]): -1, 0 or 1
+Public Const STRING_FUNCTION_CSTR As Long = 9          'CStr of a whole number
+
+'UBE's built-in constants (VB6's): their places in SourceUnit.BuiltInConstants.
+Public Const BUILT_IN_VBCR As Long = 1
+Public Const BUILT_IN_VBLF As Long = 2
+Public Const BUILT_IN_VBCRLF As Long = 3
+Public Const BUILT_IN_VBNULLCHAR As Long = 4
+Public Const BUILT_IN_VBTAB As Long = 5
+Public Const BUILT_IN_VBBINARYCOMPARE As Long = 6
+Public Const BUILT_IN_VBTEXTCOMPARE As Long = 7
 
 'What an expression node gives, as the checks work it out (for & and comparisons).
 Public Const VALUE_NUMBER As Long = 0
@@ -287,6 +298,7 @@ Public Type SourceUnit
   ErrorText As String     'the first error; "" while there is none
   ErrorLine As Long       '0 when the error names no place in the file
   ErrorColumn As Long
+  BuiltInConstants(1 To 7) As Long   'the NODE_CONST made for each built-in constant the module uses (BUILT_IN_), or 0
 End Type
 
 'Tells whether node 0 and token 0, which stand for "none", are still empty. Anything stored there is a fault
@@ -546,7 +558,7 @@ Private Function HasStringsBelow(Unit As SourceUnit, ByVal TypeNode As Long, ByV
 End Function
 
 'Tells whether a checked expression node makes a new String of its own when the program runs (& and the
-'string functions but AscW, a call of a Function that returns a String, a String read as a copy:
+'string functions that give a String, a call of a Function that returns a String, a String read as a copy:
 'READ_COPIED): a temporary, freed where its value is used.
 Public Function IsNewString(Unit As SourceUnit, ByVal Node As Long) As Boolean
   Dim Found As Long
@@ -555,7 +567,7 @@ Public Function IsNewString(Unit As SourceUnit, ByVal Node As Long) As Boolean
     Case NODE_CONCAT
       IsNewString = True
     Case NODE_STRING_FUNCTION
-      IsNewString = (Unit.Nodes(Node).Extra <> STRING_FUNCTION_ASCW)
+      IsNewString = Not StringFunctionGivesNumber(Unit.Nodes(Node).Extra)
     Case NODE_CALL, NODE_NAME
       Found = Unit.Nodes(Node).Link
       If (Found <> 0) Then
@@ -586,9 +598,18 @@ Public Function StringFunctionRoutine(ByVal Which As Long) As String
       StringFunctionRoutine = "StringChrW"
     Case STRING_FUNCTION_STRING_CODE
       StringFunctionRoutine = "StringRepeatCode"
+    Case STRING_FUNCTION_STRCOMP
+      StringFunctionRoutine = "StringCompare"
+    Case STRING_FUNCTION_CSTR
+      StringFunctionRoutine = "StringFromWhole"
     Case Else
       StringFunctionRoutine = "StringRepeat"
   End Select
+End Function
+
+'Tells whether a string function (Which: a STRING_FUNCTION_ value) gives a number (a Long): AscW and StrComp.
+Public Function StringFunctionGivesNumber(ByVal Which As Long) As Boolean
+  StringFunctionGivesNumber = ((Which = STRING_FUNCTION_ASCW) Or (Which = STRING_FUNCTION_STRCOMP))
 End Function
 
 'Tells whether a token is the given word, ignoring the case of A-Z. Word is lower case ASCII.

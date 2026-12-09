@@ -1,5 +1,9 @@
 UBE: list of changes, newest first.
 
+- **0.0.54** (2026-12-10): The built-in constants `vbCr`, `vbLf`, `vbCrLf`, `vbNullChar`, `vbTab`,
+  `vbBinaryCompare` and `vbTextCompare` (a program's own variable, constant or procedure of that name wins, as
+  in VB6). `StrComp(A, B[, vbBinaryCompare])` gives -1, 0 or 1 by the characters' codes; `vbTextCompare`
+  (which depends on the regional settings) is not supported yet. `CStr` of whole numbers.
 - **0.0.53** (2026-12-09): Dynamic arrays inside a Type (`Type T: V() As String: End Type`): `ReDim R.V(...)`,
   `ReDim Preserve`, `Erase`, `LBound`/`UBound`, also with `With` (`ReDim .V(3)`) and across modules. As in VB6,
   copying a record (`R = S`) copies its arrays, and the arrays are given back with the record. A member array

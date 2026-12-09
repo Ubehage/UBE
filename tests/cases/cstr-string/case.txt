@@ -1,0 +1,4 @@
+# CStr of a String is not supported yet (VB6 gives the same String).
+compiler-exit = 1
+message = {source}(2,19): error:
+message = not supported yet
