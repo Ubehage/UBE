@@ -214,10 +214,12 @@ End Function
 'Writes the routines of dynamic arrays; LLVM drops those a program does not call. A dynamic array's variable
 'holds the address of its block, or null while it has no elements. The block, from
 'the host's @ube.heap.allocate (all 0), holds i64s: at 0 the number of dimensions, at 8 the number of elements, at 16 an
-'element's size, at 24 flags (0), at 32 the address of the elements, at 40 the number of locks, then for each
+'element's size, at 24 flags (1 for a fixed array passed to an array parameter: its block is made by the
+'caller, EmitArrayPlace), at 32 the address of the elements, at 40 the number of locks, then for each
 'dimension its lower bound and its number of elements (16 bytes each, from 48); the elements follow, the first
 'index running fastest (VB6, measured). While an element is passed ByRef the array is locked, so the element
-'stays where it is: ReDim and Erase return 10 (VB6, measured 2026-12-09).
+'stays where it is: ReDim and Erase return 10 (VB6, measured 2026-12-09). ReDim of a fixed array returns 10
+'too; Erase sets its elements to 0.
 'i32 @ube.array.redim(ptr place, ptr limits, i64 dims, i64 size, i1 preserve) gives the array at place the
 'bounds in limits (lower and upper of each dimension, i64s) and returns 0, 9 (an upper bound below its lower
 'bound; with Preserve also another number of dimensions, or another bound than the last upper one) or 7 (no
@@ -237,7 +239,11 @@ Private Sub EmitArrayRoutines(State As EmitState)
   AddLine State, "guard:"
   AddLine State, "  %oldlocksp = getelementptr i8, ptr %old, i64 40"
   AddLine State, "  %oldlocks = load i64, ptr %oldlocksp"
-  AddLine State, "  %locked = icmp ne i64 %oldlocks, 0"
+  AddLine State, "  %oldflagsp = getelementptr i8, ptr %old, i64 24"
+  AddLine State, "  %oldflags = load i64, ptr %oldflagsp"
+  AddLine State, "  %oldlocked = icmp ne i64 %oldlocks, 0"
+  AddLine State, "  %oldfixed = icmp ne i64 %oldflags, 0"
+  AddLine State, "  %locked = or i1 %oldlocked, %oldfixed"
   AddLine State, "  br i1 %locked, label %busy, label %choose"
   AddLine State, "choose:"
   AddLine State, "  %keep = and i1 %preserve, %hasold"
@@ -391,7 +397,22 @@ Private Sub EmitArrayRoutines(State As EmitState)
   AddLine State, "  %locksp = getelementptr i8, ptr %block, i64 40"
   AddLine State, "  %locks = load i64, ptr %locksp"
   AddLine State, "  %locked = icmp ne i64 %locks, 0"
-  AddLine State, "  br i1 %locked, label %busy, label %release"
+  AddLine State, "  br i1 %locked, label %busy, label %kind"
+  AddLine State, "kind:"
+  AddLine State, "  %flagsp = getelementptr i8, ptr %block, i64 24"
+  AddLine State, "  %flags = load i64, ptr %flagsp"
+  AddLine State, "  %fixed = icmp ne i64 %flags, 0"
+  AddLine State, "  br i1 %fixed, label %zero, label %release"
+  AddLine State, "zero:"
+  AddLine State, "  %totalp = getelementptr i8, ptr %block, i64 8"
+  AddLine State, "  %total = load i64, ptr %totalp"
+  AddLine State, "  %sizep = getelementptr i8, ptr %block, i64 16"
+  AddLine State, "  %size = load i64, ptr %sizep"
+  AddLine State, "  %bytes = mul i64 %total, %size"
+  AddLine State, "  %datap = getelementptr i8, ptr %block, i64 32"
+  AddLine State, "  %data = load ptr, ptr %datap"
+  AddLine State, "  call void @llvm.memset.p0.i64(ptr %data, i8 0, i64 %bytes, i1 false)"
+  AddLine State, "  ret i32 0"
   AddLine State, "release:"
   AddLine State, "  store ptr null, ptr %place"
   AddLine State, "  call void @ube.heap.free(ptr %block)"
@@ -491,6 +512,8 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
       AddFrame State, 16
       AddLine State, "  " & VariableName(Unit, Statement) & " = alloca ptr"
       AddLine State, "  store ptr null, ptr " & VariableName(Unit, Statement)
+    ElseIf (Unit.Nodes(Statement).Bounds = DYNAMIC_BOUNDS) Then
+      'An array parameter: the place of the caller's array (%a<node>, EmitArrayPlace).
     ElseIf IsLargeArray(Unit, Statement) Then
       'A large array: its memory is taken after the variables (EmitLargeArrays).
     ElseIf (Unit.Nodes(Statement).Bounds <> 0) Then
@@ -2741,7 +2764,9 @@ End Sub
 Private Function IsPassedByReference(Unit As SourceUnit, ByVal Node As Long, ByVal Top As Long) As Boolean
   If (Node < Top) Then
     If (Unit.Nodes(Node + 1).Kind = NODE_ARGUMENT) Then
-      If (Unit.Nodes(Node + 1).FirstChild = Node) Then IsPassedByReference = (Unit.Nodes(Node + 1).Flags = ARGUMENT_BY_REFERENCE)
+      If (Unit.Nodes(Node + 1).FirstChild = Node) Then
+        IsPassedByReference = ((Unit.Nodes(Node + 1).Flags = ARGUMENT_BY_REFERENCE) Or (Unit.Nodes(Node + 1).Flags = ARGUMENT_ARRAY))
+      End If
     End If
   End If
 End Function
@@ -2831,6 +2856,10 @@ Private Sub EmitArgument(Unit As SourceUnit, State As EmitState, ByVal Node As L
     State.Values(Node) = "ptr " & ReferenceAddress(Unit, State, Unit.Nodes(Node).FirstChild)
     Exit Sub
   End If
+  If (Unit.Nodes(Node).Flags = ARGUMENT_ARRAY) Then
+    State.Values(Node) = "ptr " & EmitArrayPlace(Unit, State, Node)
+    Exit Sub
+  End If
   If (Unit.Nodes(Unit.Nodes(Node).Link).Flags = TYPE_RECORD) Then
     'A record that is no variable of its own (a Function's, or members after one): its address.
     State.Values(Node) = "ptr " & State.Values(Unit.Nodes(Node).FirstChild)
@@ -2883,6 +2912,66 @@ Private Sub EmitArgument(Unit As SourceUnit, State As EmitState, ByVal Node As L
   Else
     State.Values(Node) = IRType(TypeCode) & " " & Name
   End If
+End Sub
+
+'Returns the place of the array passed to an array parameter (Argument: ARGUMENT_ARRAY), which holds the
+'address of its block: a dynamic array's variable (an array parameter's is the caller's place); for a fixed
+'array a block of the call's own, made here (EmitArrayRoutines: flags 1, its elements where they are), and a
+'place that holds its address.
+Private Function EmitArrayPlace(Unit As SourceUnit, State As EmitState, ByVal Argument As Long) As String
+  Dim Variable As Long
+  Dim Block As String
+  Dim Place As String
+  Dim Bound As Long
+  Dim Dims As Long
+  Dim Size As Long
+  Dim Index As Long
+  Dim Overflow As Boolean
+  Dim Count As String
+
+  Variable = Unit.Nodes(Unit.Nodes(Argument).FirstChild).Link
+  If (Unit.Nodes(Variable).Bounds = DYNAMIC_BOUNDS) Then
+    EmitArrayPlace = VariableName(Unit, Variable)
+    Exit Function
+  End If
+  Bound = Unit.Nodes(Variable).Bounds
+  Do While (Bound <> 0)
+    Dims = (Dims + 1)
+    Bound = Unit.Nodes(Unit.Nodes(Bound).NextSibling).NextSibling
+  Loop
+  Size = (TypeBits(Unit.Nodes(Variable).Flags) \ 8)
+  Block = "%fx" & CStr(Argument)
+  Place = Block & ".place"
+  State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Block & " = alloca [" & CStr(6 + (2 * Dims)) & " x i64], align 16" & _
+    vbLf & "  " & Place & " = alloca ptr"
+  AddFrame State, (48 + (16 * Dims))
+  AddFrame State, 16
+  EmitBlockItem State, Block, 0, CStr(Dims)
+  EmitBlockItem State, Block, 1, CStr(Unit.Nodes(Variable).Size \ Size)
+  EmitBlockItem State, Block, 2, CStr(Size)
+  EmitBlockItem State, Block, 3, "1"
+  AddLine State, "  " & Block & ".i4 = getelementptr i64, ptr " & Block & ", i64 4"
+  AddLine State, "  store ptr " & VariableName(Unit, Variable) & ", ptr " & Block & ".i4"
+  EmitBlockItem State, Block, 5, "0"
+  Bound = Unit.Nodes(Variable).Bounds
+  Index = 6
+  Do While (Bound <> 0)
+    Count = WholeSubtract(Unit.Nodes(Unit.Nodes(Bound).NextSibling).Value, Unit.Nodes(Bound).Value, Overflow)
+    'True is -1: the count is upper - lower + 1.
+    Count = WholeSubtract(Count, WholeFromBoolean(True), Overflow)
+    EmitBlockItem State, Block, Index, WholeToDecimal(Unit.Nodes(Bound).Value)
+    EmitBlockItem State, Block, (Index + 1), WholeToDecimal(Count)
+    Index = (Index + 2)
+    Bound = Unit.Nodes(Unit.Nodes(Bound).NextSibling).NextSibling
+  Loop
+  AddLine State, "  store ptr " & Block & ", ptr " & Place
+  EmitArrayPlace = Place
+End Function
+
+'Stores an i64 (Value: a constant) as item Index of a block made for a call (EmitArrayPlace).
+Private Sub EmitBlockItem(State As EmitState, ByVal Block As String, ByVal Index As Long, ByVal Value As String)
+  AddLine State, "  " & Block & ".i" & CStr(Index) & " = getelementptr i64, ptr " & Block & ", i64 " & CStr(Index)
+  AddLine State, "  store i64 " & Value & ", ptr " & Block & ".i" & CStr(Index)
 End Sub
 
 'Writes an argument of VarPtr, a Peek or a Poke (it has no parameter): VarPtr's passes the address of its

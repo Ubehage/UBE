@@ -1277,6 +1277,16 @@ Private Function CheckSignature(Unit As SourceUnit, ByVal Procedure As Long) As 
     If (Unit.Nodes(Node).Kind = NODE_DIM) Then
       If (IsParameter(Unit, Node) Or (Node = Unit.Nodes(Procedure).Link)) Then
         If Not ResolveType(Unit, Node, Unit.Nodes(Node).Extra) Then Exit Function
+        If (Unit.Nodes(Node).Bounds = DYNAMIC_BOUNDS) Then
+          If (Unit.Nodes(Unit.Nodes(Procedure).LastChild).Kind = NODE_LIBRARY) Then
+            SetErrorAt Unit, Unit.Nodes(Node).Token, "Arrays in a Declare are not supported yet."
+            Exit Function
+          ElseIf ((Unit.Nodes(Node).Flags = TYPE_STRING) Or (Unit.Nodes(Node).Flags = TYPE_RECORD)) Then
+            SetErrorAt Unit, Unit.Nodes(Node).Token, "An array parameter of " & TypeTitle(Unit.Nodes(Node).Flags, False) & " (" & _
+              TokenText(Unit, Unit.Nodes(Node).Token) & "() As " & TokenText(Unit, Unit.Nodes(Node).Extra) & ") is not supported yet."
+            Exit Function
+          End If
+        End If
         If (Unit.Nodes(Node).Flags = TYPE_RECORD) Then
           If (Unit.Nodes(Unit.Nodes(Procedure).LastChild).Kind = NODE_LIBRARY) Then
             SetErrorAt Unit, Unit.Nodes(Node).Extra, "Records in a Declare are not supported yet."
@@ -2074,9 +2084,13 @@ Private Function CheckByReference(Unit As SourceUnit, ByVal Argument As Long, By
   Dim Described As String
   Dim Copy As String
 
-  CheckByReference = True
   Parameter = Unit.Nodes(Argument).Link
   Top = Unit.Nodes(Argument).FirstChild
+  If (Unit.Nodes(Parameter).Bounds = DYNAMIC_BOUNDS) Then
+    CheckByReference = CheckArrayArgument(Unit, Argument, Procedure)
+    Exit Function
+  End If
+  CheckByReference = True
   If ((Unit.Nodes(Parameter).Flags = TYPE_RECORD) Or (ReferenceType(Unit, Top) = TYPE_RECORD)) Then
     CheckByReference = CheckRecordArgument(Unit, Argument, Procedure)
     Exit Function
@@ -2326,6 +2340,123 @@ Private Function IsArrayArgument(Unit As SourceUnit, Scope As NameScope, ByVal N
   If (Unit.Nodes(Last + 1).Kind <> NODE_CALL) Then Exit Function
   If (Unit.Nodes(Last + 1).FirstChild <> Argument) Then Exit Function
   IsArrayArgument = IsArrayBoundCall(Unit, Scope, (Last + 1))
+End Function
+
+'Tells whether a name (Node, in an expression that ends at Top) is alone and without parentheses around it an
+'argument of a call of a procedure whose parameter there is an array (A() As Long), where a whole array may
+'stand. The procedure may have its module's name before it (Module2.Fill A).
+Private Function IsArrayParameterArgument(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long, ByVal Top As Long) As Boolean
+  Dim Argument As Long
+  Dim Last As Long
+  Dim CallNode As Long
+  Dim Position As Long
+  Dim Item As Long
+  Dim Found As Long
+  Dim Parameter As Long
+  Dim Member As Long
+  Dim Offset As Long
+
+  If Not IsWholeArgument(Unit, Node, Top) Then Exit Function
+  Argument = (Node + 1)
+  If (FirstToken(Unit, Node) <> Unit.Nodes(Argument).Token) Then Exit Function
+  Last = Argument
+  Do While (Unit.Nodes(Last).NextSibling <> 0)
+    Last = Unit.Nodes(Last).NextSibling
+  Loop
+  If ((Last + 1) > Top) Then Exit Function
+  CallNode = (Last + 1)
+  If (Unit.Nodes(CallNode).Kind <> NODE_CALL) Then Exit Function
+  If ((Unit.Nodes(CallNode).Extra <> 0) Or IsDotName(Unit, CallNode)) Then Exit Function
+  Item = Unit.Nodes(CallNode).FirstChild
+  Do While ((Item <> 0) And (Item <> Argument))
+    Position = (Position + 1)
+    Item = Unit.Nodes(Item).NextSibling
+  Loop
+  If (Item = 0) Then Exit Function
+  If (Unit.Nodes(CallNode).Qualifier <> 0) Then
+    Found = FindPath(Unit, Scope, Unit.Nodes(CallNode).Qualifier, Unit.Nodes(CallNode).Token, Member, Offset)
+    If HasError(Unit) Then Exit Function
+    If ((Found = 0) Or (Member <> 0)) Then Exit Function
+    If ((Unit.Nodes(Found).Kind <> NODE_SUB) And (Unit.Nodes(Found).Kind <> NODE_FUNCTION)) Then Exit Function
+  Else
+    'A variable of that name (an array's element) wins, unless it is the value of the Function the call is in.
+    Found = FindVariable(Unit, Scope, Unit.Nodes(CallNode).Token)
+    If HasError(Unit) Then Exit Function
+    If (Found <> 0) Then
+      If (Unit.Nodes(Found).Kind <> NODE_DIM) Then Exit Function
+      If (Unit.Nodes(Found).Bounds <> 0) Then Exit Function
+      If Not IsFunctionValue(Unit, Found) Then Exit Function
+    End If
+    Found = LookUpProcedure(Unit, Scope, Unit.Nodes(CallNode).Token)
+    If (Found = 0) Then Exit Function
+  End If
+  Parameter = NextParameter(Unit, Unit.Nodes(Found).FirstChild)
+  Do While ((Position > 0) And (Parameter <> 0))
+    Position = (Position - 1)
+    Parameter = NextParameter(Unit, Unit.Nodes(Parameter).NextSibling)
+  Loop
+  If (Parameter = 0) Then Exit Function
+  IsArrayParameterArgument = (Unit.Nodes(Parameter).Bounds = DYNAMIC_BOUNDS)
+End Function
+
+'Tells whether a call without arguments (A()) names an array and stands where IsArrayParameterArgument allows
+'a whole array: then it means the array itself.
+Private Function IsEmptyArrayArgument(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long, ByVal Top As Long) As Boolean
+  Dim Found As Long
+
+  If (Unit.Nodes(Node).Kind <> NODE_CALL) Then Exit Function
+  If ((Unit.Nodes(Node).FirstChild <> 0) Or (Unit.Nodes(Node).Flags <> 0)) Then Exit Function
+  If ((Unit.Nodes(Node).Qualifier <> 0) Or (Unit.Nodes(Node).Extra <> 0) Or IsDotName(Unit, Node)) Then Exit Function
+  Found = FindVariable(Unit, Scope, Unit.Nodes(Node).Token)
+  If (Found = 0) Then Exit Function
+  If (Unit.Nodes(Found).Kind <> NODE_DIM) Then Exit Function
+  If (Unit.Nodes(Found).Bounds = 0) Then Exit Function
+  IsEmptyArrayArgument = IsArrayParameterArgument(Unit, Scope, Node, Top)
+End Function
+
+'Checks an argument passed to an array parameter (A() As Long): only the name of an array, alone, whose
+'elements have the parameter's type (VB6: Type mismatch: array or user-defined type expected). The array is
+'passed itself (ARGUMENT_ARRAY): a dynamic one, or a fixed one that the callee cannot ReDim (error 10).
+'Returns False after recording an error.
+Private Function CheckArrayArgument(Unit As SourceUnit, ByVal Argument As Long, ByVal Procedure As Long) As Boolean
+  Dim Parameter As Long
+  Dim Top As Long
+  Dim Variable As Long
+  Dim Wanted As String
+
+  Parameter = Unit.Nodes(Argument).Link
+  Top = Unit.Nodes(Argument).FirstChild
+  Wanted = TokenText(Unit, Unit.Nodes(Parameter).Token) & " of " & TokenText(Unit, Unit.Nodes(Procedure).Extra) & " is an array of " & _
+    TypeTitle(Unit.Nodes(Parameter).Flags, False)
+  If (Unit.Nodes(Top).Kind = NODE_NAME) Then
+    If (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token) Then
+      If (Unit.Nodes(Top).Member <> 0) Then
+        If (Unit.Nodes(Unit.Nodes(Top).Member).Bounds <> 0) Then
+          SetErrorAt Unit, Unit.Nodes(Argument).Token, "An array in a record passed to an array parameter is not supported yet."
+          Exit Function
+        End If
+      Else
+        Variable = Unit.Nodes(Top).Link
+        If (Unit.Nodes(Variable).Kind <> NODE_DIM) Then
+          Variable = 0
+        ElseIf (Unit.Nodes(Variable).Bounds = 0) Then
+          Variable = 0
+        End If
+      End If
+    End If
+  End If
+  If (Variable = 0) Then
+    SetErrorAt Unit, Unit.Nodes(Argument).Token, "Type mismatch: " & Wanted & "; only the name of such an array can be passed to it, as in " & _
+      TokenText(Unit, Unit.Nodes(Procedure).Extra) & " A (VB6: Type mismatch: array or user-defined type expected)."
+    Exit Function
+  End If
+  If (Unit.Nodes(Variable).Flags <> Unit.Nodes(Parameter).Flags) Then
+    SetErrorAt Unit, Unit.Nodes(Argument).Token, "Type mismatch: " & TokenText(Unit, Unit.Nodes(Top).Token) & " is an array of " & _
+      TypeTitle(Unit.Nodes(Variable).Flags, False) & ", but " & Wanted & " (VB6: Type mismatch: array or user-defined type expected)."
+    Exit Function
+  End If
+  Unit.Nodes(Argument).Flags = ARGUMENT_ARRAY
+  CheckArrayArgument = True
 End Function
 
 'Checks LBound(A[, n]) or UBound(A[, n]) (its arguments checked): a value, not a statement; A is the name of
@@ -3058,6 +3189,11 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
 
   ReDim Kinds(First To Top) As Long
   For Node = First To Top
+    If IsEmptyArrayArgument(Unit, Scope, Node, Top) Then
+      'F A(): the whole array A, as F A (VB6).
+      Unit.Nodes(Node).Kind = NODE_NAME
+    End If
+    If HasError(Unit) Then Exit Function
     Select Case Unit.Nodes(Node).Kind
       Case NODE_CALL
         'UBE's VarPtr, Peek* and Poke*, LBound and UBound and string functions, unless the program has a name
@@ -3165,7 +3301,13 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
           'A whole array (also one in a record) is no value: only the array LBound or UBound is given, or where
           'a record must stand, unless it is an array of records (that record then says what it needs).
           If ((Node <> Scope.RecordValue) Or (Unit.Nodes(Member).Flags = TYPE_RECORD)) Then
-            If Not IsArrayArgument(Unit, Scope, Node, Top) Then
+            If IsArrayArgument(Unit, Scope, Node, Top) Then
+              'LBound or UBound.
+            ElseIf IsArrayParameterArgument(Unit, Scope, Node, Top) Then
+              'Passed to an array parameter (CheckArrayArgument).
+            ElseIf HasError(Unit) Then
+              Exit Function
+            Else
               If Not HasError(Unit) Then ReportWholeArray Unit, Node, Member
               Exit Function
             End If

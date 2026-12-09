@@ -481,9 +481,10 @@ Private Function IsAsciiToken(Unit As SourceUnit, ByVal Token As Long) As Boolea
   IsAsciiToken = True
 End Function
 
-'Parses the parameters of a procedure up to its ): [ByVal | ByRef] <name> As <type>, separated by commas.
-'Without ByVal a parameter is ByRef, as in VB6. Each becomes a Dim of the procedure marked as a parameter;
-'the procedure's Flags counts them. The cursor is on the first parameter and ends on the ).
+'Parses the parameters of a procedure up to its ): [ByVal | ByRef] <name>[()] As <type>, separated by
+'commas. Without ByVal a parameter is ByRef, as in VB6; an array (<name>()) always is, and gets the caller's
+'array (Bounds = DYNAMIC_BOUNDS). Each becomes a Dim of the procedure marked as a parameter; the procedure's
+'Flags counts them. The cursor is on the first parameter and ends on the ).
 Private Function ParseParameters(Unit As SourceUnit, ByVal Procedure As Long) As Boolean
   Dim Node As Long
   Dim Token As Long
@@ -512,6 +513,20 @@ Private Function ParseParameters(Unit As SourceUnit, ByVal Procedure As Long) As
     Node = AddNode(Unit, NODE_DIM, TakeToken(Unit), Procedure)
     Unit.Nodes(Node).Link = Passing
     Unit.Nodes(Procedure).Flags = (Unit.Nodes(Procedure).Flags + 1)
+    If SymbolIs(Unit, Unit.Cursor, "(") Then
+      If (Passing = PARAMETER_BYVAL) Then
+        SetErrorAt Unit, Token, "An array parameter is always ByRef; leave out ByVal (VB6: Array argument must be ByRef)."
+        Exit Function
+      End If
+      Call TakeToken(Unit)
+      If Not SymbolIs(Unit, Unit.Cursor, ")") Then
+        SetErrorAt Unit, Unit.Cursor, "An array parameter has no bounds: write " & TokenText(Unit, Unit.Nodes(Node).Token) & "() (VB6: Expected: ))."
+        Exit Function
+      End If
+      Call TakeToken(Unit)
+      Unit.Nodes(Node).Bounds = DYNAMIC_BOUNDS
+      Unit.Nodes(Node).Size = 8
+    End If
     If Not TokenIs(Unit, Unit.Cursor, "as") Then
       SetErrorAt Unit, Unit.Cursor, "As and a type were expected here: every parameter needs a type (Variant is not supported yet)."
       Exit Function

@@ -190,6 +190,8 @@ Public Const FOREIGN_PRIVATE As Long = 1
 Public Const ARGUMENT_BY_REFERENCE As Long = 1
 'Flags of the first argument of a Peek or Poke: an address, which must fit a LongPtr.
 Public Const ARGUMENT_ADDRESS As Long = 2
+'Flags of a NODE_ARGUMENT passed to an array parameter (A() As Long): the name of an array, passed itself.
+Public Const ARGUMENT_ARRAY As Long = 3
 
 'Flags of the NODE_CALL that an assignment's target A(...) is parsed into (an array's element, once checked).
 Public Const CALL_TARGET As Long = 2

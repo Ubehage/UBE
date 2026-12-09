@@ -1,5 +1,12 @@
 UBE: list of changes, newest first.
 
+- **0.0.50** (2026-12-09): Arrays as parameters. `Sub Fill(A() As Long)` gets the caller's array itself:
+  `Fill A`, `Fill A()`, `Call Fill(A)` and `Module2.Fill A`. A dynamic array can be given new bounds or
+  erased inside (`ReDim A(1 To N)`); a fixed array passed in keeps its bounds (ReDim is error 10, as in
+  VB6) and `Erase` sets it to 0. `LBound`, `UBound` and the elements work as in the caller, and the array
+  can be passed on. Refused as in VB6: `ByVal` (Array argument must be ByRef), bounds in the parameter,
+  and an argument that is not an array with the parameter's element type (Type mismatch). Not yet: arrays
+  of Strings or records as parameters, arrays in a `Declare`.
 - **0.0.49** (2026-12-09): Fixed a crash with dynamic arrays. While an element is passed `ByRef`
   (`G A(1)`), the array is locked until the call returns, as in VB6: `ReDim`, `ReDim Preserve` and `Erase`
   of it are error 10, so the element stays valid (before, the program could write into given-back memory
