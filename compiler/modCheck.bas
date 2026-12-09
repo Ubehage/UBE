@@ -36,6 +36,7 @@ Private Type NameScope
   Fields As NameTable      'the members of every record this unit knows, by "<NODE_TYPE>:<member>" (MemberKey)
   RecordValue As Long      'the expression node that may be a whole record: the value of a record's assignment
   StringValue As Long      'the expression node that may be a String: the value of a String's assignment
+  StringTarget As Long     'the element of a String array an assignment stores into (A(1) = S), 0 for others
   HasStrings As Boolean    'the library's String routines are found (RequireStrings)
   Procedure As Long        'the procedure being checked
 End Type
@@ -1309,9 +1310,9 @@ Private Function ResolveType(Unit As SourceUnit, ByVal Node As Long, ByVal TypeT
   ResolveType = True
 End Function
 
-'Tells whether a String may be declared here: so far as a variable (Dim, Private, Public), a parameter, a
-'Function's value or a constant, not in a Declare (VB6 passes ANSI text to a DLL), as an array or a Type's
-'member. Otherwise records why not.
+'Tells whether a String may be declared here: so far as a variable (Dim, Private, Public), an array of them,
+'a parameter, a Function's value or a constant, not in a Declare (VB6 passes ANSI text to a DLL) or as a
+'Type's member. Otherwise records why not.
 Private Function IsStringAllowed(Unit As SourceUnit, ByVal Node As Long, ByVal TypeToken As Long) As Boolean
   Dim What As String
   Dim Parent As Long
@@ -1331,9 +1332,9 @@ Private Function IsStringAllowed(Unit As SourceUnit, ByVal Node As Long, ByVal T
   If (Parent <> 0) Then
     If (Unit.Nodes(Parent).Kind = NODE_TYPE) Then What = "members of a Type"
   End If
-  If ((Len(What) = 0) And (Unit.Nodes(Node).Bounds <> 0)) Then What = "arrays"
   If (Len(What) > 0) Then
-    SetErrorAt Unit, TypeToken, "String " & What & " are not supported yet; so far a String can be a variable, a parameter, a Function's value or a constant."
+    SetErrorAt Unit, TypeToken, "String " & What & " are not supported yet; so far a String can be a variable, an array's element, a parameter, " & _
+      "a Function's value or a constant."
     Exit Function
   End If
   IsStringAllowed = True
@@ -1685,6 +1686,7 @@ Private Function CheckElementAssignment(Unit As SourceUnit, Scope As NameScope, 
   Dim Target As Long
   Dim Value As Long
   Dim Element As Long
+  Dim Whole As Long
   Dim Ok As Boolean
 
   Target = Unit.Nodes(Statement).Index
@@ -1696,16 +1698,42 @@ Private Function CheckElementAssignment(Unit As SourceUnit, Scope As NameScope, 
     If HasError(Unit) Then Exit Function
   End If
   Value = Unit.Nodes(Statement).Extra
-  'The value may be a whole record here; whether the target takes one is checked below.
+  'The value may be a whole record or a String here, and the target an element of a String array; whether
+  'they go together is checked below.
   Scope.RecordValue = Value
+  Scope.StringValue = Value
+  Scope.StringTarget = Target
   Ok = CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Value)
   Scope.RecordValue = 0
+  Scope.StringValue = 0
+  Scope.StringTarget = 0
   If Not Ok Then Exit Function
   Target = Unit.Nodes(Statement).Index
   Element = Target
   If (Unit.Nodes(Target).Kind = NODE_MEMBER) Then Element = Unit.Nodes(Target).FirstChild
   Unit.Nodes(Statement).Link = Unit.Nodes(Element).Link
   Unit.Nodes(Statement).Member = Unit.Nodes(Target).Member
+  If (ReferenceType(Unit, Statement) <> TYPE_RECORD) Then
+    'A whole array as the value (L(1) = A): the checks let it stand where a record may (Scope.RecordValue).
+    If (Unit.Nodes(Value).Kind = NODE_NAME) Then
+      If (Unit.Nodes(Value).Member <> 0) Then Whole = Unit.Nodes(Value).Member Else Whole = Unit.Nodes(Value).Link
+      If (Whole <> 0) Then
+        If ((Unit.Nodes(Whole).Kind = NODE_DIM) And (Unit.Nodes(Whole).Bounds <> 0)) Then
+          ReportWholeArray Unit, Value, Whole
+          Exit Function
+        End If
+      End If
+    End If
+  End If
+  If (ReferenceType(Unit, Statement) = TYPE_STRING) Then
+    'So far only a string in quotes or another String can be stored in a String.
+    If IsStringNode(Unit, Value) Then
+      CheckElementAssignment = True
+    Else
+      SetErrorAt Unit, ExpressionStart(Unit, Value), "Storing a number in a String is not supported yet; so far a String takes only a string in quotes or another String."
+    End If
+    Exit Function
+  End If
   If (ReferenceType(Unit, Statement) = TYPE_RECORD) Then
     If (ReferenceType(Unit, Value) = TYPE_RECORD) Then
       If IsSameRecord(Unit, ReferenceRecord(Unit, Value), ReferenceRecord(Unit, Statement)) Then
@@ -1723,6 +1751,10 @@ Private Function CheckElementAssignment(Unit As SourceUnit, Scope As NameScope, 
     Else
       ReportRecordValue Unit, FirstToken(Unit, Value), ReferenceRecord(Unit, Value)
     End If
+    Exit Function
+  End If
+  If IsStringNode(Unit, Value) Then
+    SetErrorAt Unit, ExpressionStart(Unit, Value), "This gives a String; storing a String in a number is not supported yet; " & STRING_USES
     Exit Function
   End If
   CheckElementAssignment = CheckLoneNumber(Unit, Value, ReferenceType(Unit, Statement))
@@ -2497,12 +2529,18 @@ Private Function CheckMidTarget(Unit As SourceUnit, ByVal CallNode As Long, Kind
     If (Unit.Nodes(Top).Link <> 0) Then
       If (Unit.Nodes(Unit.Nodes(Top).Link).Kind = NODE_DIM) Then IsVariable = (Kinds(Top) = VALUE_STRING)
     End If
+  ElseIf ((Unit.Nodes(Top).Kind = NODE_INDEX) And (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token)) Then
+    'An element of a String array (VB6, measured 2026-12-09).
+    IsVariable = (Kinds(Top) = VALUE_STRING)
   End If
   If Not IsVariable Then
     SetErrorAt Unit, ExpressionStart(Unit, Top), "The " & Name & " statement needs a String variable as its first argument: the String whose " & _
       "characters it changes, written alone, as in " & Name & "(S, 2, 1) = ""Z"" (VB6: Variable required)."
     Exit Function
   End If
+  'Its address is passed: the String is read after the other arguments, which may call a procedure that
+  'replaces it (EmitMidStatement).
+  Unit.Nodes(Argument).Flags = ARGUMENT_BY_REFERENCE
   Argument = Unit.Nodes(Argument).NextSibling
   Do While (Argument <> 0)
     Top = Unit.Nodes(Argument).FirstChild
@@ -3094,7 +3132,7 @@ Private Function ExpressionStart(Unit As SourceUnit, ByVal Node As Long) As Long
 End Function
 
 'Tells whether a checked expression node is a String: a string in quotes, the name of a String variable or constant,
-'Strings joined (&), a string function's String or a String Function's.
+'an element of a String array, Strings joined (&), a string function's String or a String Function's.
 Private Function IsStringNode(Unit As SourceUnit, ByVal Node As Long) As Boolean
   If ((Unit.Nodes(Node).Kind = NODE_STRING) Or IsNewString(Unit, Node)) Then
     IsStringNode = True
@@ -3104,6 +3142,8 @@ Private Function IsStringNode(Unit As SourceUnit, ByVal Node As Long) As Boolean
         IsStringNode = (ReferenceType(Unit, Node) = TYPE_STRING)
       End If
     End If
+  ElseIf (Unit.Nodes(Node).Kind = NODE_INDEX) Then
+    IsStringNode = (ReferenceType(Unit, Node) = TYPE_STRING)
   End If
 End Function
 
@@ -3131,7 +3171,7 @@ Private Function CheckStringUses(Unit As SourceUnit, Scope As NameScope, ByVal F
     If ((Kinds(Node) = VALUE_STRING) And (Unit.Nodes(Node).Kind <> NODE_UNUSED)) Then
       User = Users(Node)
       If (User = 0) Then
-        Allowed = (Node = Scope.StringValue)
+        Allowed = ((Node = Scope.StringValue) Or (Node = Scope.StringTarget))
       ElseIf ((Unit.Nodes(User).Kind = NODE_LEN) Or (Unit.Nodes(User).Kind = NODE_CONCAT)) Then
         Allowed = True
       ElseIf (Unit.Nodes(User).Kind = NODE_COMPARE) Then
@@ -3160,10 +3200,45 @@ Private Function CheckStringUses(Unit As SourceUnit, Scope As NameScope, ByVal F
         Exit Function
       End If
       If Not RequireStrings(Unit, Scope, ExpressionStart(Unit, Node)) Then Exit Function
+      If (User <> 0) Then MarkCopiedRead Unit, Node, User, Users
     End If
   Next Node
   CheckStringUses = True
 End Function
+
+'Marks a String variable or element that is read (Node) as READ_COPIED when a procedure is called after it is
+'read and before its value is used (by User, or by the string function User is an argument of): the call
+'may change or free it, so it is read as a copy of its own (IsNewString). A String is read where it stands,
+'left to right; VB6 reads the freed characters instead (measured 2026-12-09: G & Change(), where Change sets G,
+'gave "cc").
+Private Sub MarkCopiedRead(Unit As SourceUnit, ByVal Node As Long, ByVal User As Long, Users() As Long)
+  Dim Other As Long
+  Dim Found As Long
+
+  If (Unit.Nodes(Node).Kind = NODE_NAME) Then
+    If (Unit.Nodes(Node).Link = 0) Then Exit Sub
+    If (Unit.Nodes(Unit.Nodes(Node).Link).Kind <> NODE_DIM) Then Exit Sub
+  ElseIf (Unit.Nodes(Node).Kind <> NODE_INDEX) Then
+    Exit Sub
+  End If
+  If (Unit.Nodes(User).Kind = NODE_ARGUMENT) Then
+    If (Users(User) <> 0) Then
+      If (Unit.Nodes(Users(User)).Kind = NODE_STRING_FUNCTION) Then User = Users(User)
+    End If
+  End If
+  For Other = (Node + 1) To (User - 1)
+    Select Case Unit.Nodes(Other).Kind
+      Case NODE_CALL, NODE_NAME
+        Found = Unit.Nodes(Other).Link
+        If (Found <> 0) Then
+          If IsProcedure(Unit, Found) Then
+            Unit.Nodes(Node).Size = READ_COPIED
+            Exit Sub
+          End If
+        End If
+    End Select
+  Next Other
+End Sub
 
 'Records that a whole array (DimNode; Node: its name, or members whose last one it is) stands where a value
 'is needed (VB6: Type mismatch).
@@ -3258,8 +3333,8 @@ Private Function CheckLen(Unit As SourceUnit, ByVal Node As Long) As Boolean
 
   Argument = Unit.Nodes(Node).FirstChild
   If IsStringNode(Unit, Argument) Then
-    If (Unit.Nodes(Argument).Kind = NODE_NAME) Then
-      'A String's length is known only when the program runs: its variable stays to be read.
+    If ((Unit.Nodes(Argument).Kind = NODE_NAME) Or (Unit.Nodes(Argument).Kind = NODE_INDEX)) Then
+      'A String's length is known only when the program runs: its variable (or element) stays to be read.
       Unit.Nodes(Node).Size = -1
       CheckLen = True
       Exit Function

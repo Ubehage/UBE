@@ -1,4 +1,3 @@
-# An array of Strings is not supported yet.
-compiler-exit = 1
-message = {source}(2,15): error:
-message = not supported yet
+# An array of Strings: elements are stored, read, copied and joined; each keeps a copy of its own.
+compiler-exit = 0
+program-exit = 1

@@ -1,0 +1,4 @@
+# Storing an element of a String array in a number element is not supported yet (T10.5).
+compiler-exit = 1
+message = {source}(4,10): error:
+message = not supported yet

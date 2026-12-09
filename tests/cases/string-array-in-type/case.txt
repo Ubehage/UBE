@@ -1,0 +1,4 @@
+# An array of Strings in a Type is not supported yet (T10.4c2).
+compiler-exit = 1
+message = {source}(2,15): error:
+message = not supported yet

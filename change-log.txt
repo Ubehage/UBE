@@ -1,5 +1,15 @@
 UBE: list of changes, newest first.
 
+- **0.0.42** (2026-12-09): Arrays of Strings. `Dim A(1 To 10) As String`, local or of the module, with
+  several dimensions, `LBound` and `UBound`: elements start empty, are stored (`A(1) = S & "x"`), read,
+  passed `ByVal` and `ByRef`, measured with `Len`, changed with the `Mid$` statement and used in
+  `Select Case`. The Strings of a local array are freed when its procedure ends, also when it is left by
+  `Err.Raise`, and before a large array's memory is given back. Fixed: a String read in an expression
+  was used after a later call in the same expression had replaced it (`G & Change()`, where `Change`
+  sets `G`, read freed memory, as VB6 does). Now a String is read where it stands, left to right. The
+  `Mid$` statement reads its String after its other arguments are worked out. Fixed: a whole array stored
+  in an element (`L(1) = A`) compiled without a message; now it is refused. Strings in a `Type` are not
+  supported yet.
 - **0.0.41** (2026-12-09): String constants and `Select Case` on Strings. `Const A = "abc"`, also with
   `As String`, made of other constants with `&` (also numbers and Booleans, `Const N = "n" & 5` is "n5") or
   `+` of two Strings, and comparisons of Strings (`Const B = ("a" < "b")` is True), as VB6 does. A number

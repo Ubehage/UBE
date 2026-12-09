@@ -1,0 +1,4 @@
+# A String as an index is not supported yet.
+compiler-exit = 1
+message = {source}(4,12): error:
+message = not supported yet

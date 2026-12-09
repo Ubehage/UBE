@@ -295,8 +295,9 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
     AddLine State, "  br label %return.done"
     AddLine State, "return.done:"
   End If
-  EmitFreeLargeArrays Unit, State, Procedure, 0
+  'Strings first: those of a large String array are in its memory.
   EmitFreeStrings Unit, State, Procedure, False
+  EmitFreeLargeArrays Unit, State, Procedure, 0
   If (ReturnType(Unit, Procedure) <> "void") Then
     AddLine State, "  %result = load " & IRType(Unit.Nodes(Result).Flags) & ", ptr " & VariableName(Unit, Result)
     AddLine State, "  ret " & IRType(Unit.Nodes(Result).Flags) & " %result"
@@ -306,8 +307,8 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   If State.UsesLeave Then
     'Left by Err.Raise: Err keeps the raised number, also from inside the handler.
     AddLine State, "leave:"
-    EmitFreeLargeArrays Unit, State, Procedure, 0
     EmitFreeStrings Unit, State, Procedure, True
+    EmitFreeLargeArrays Unit, State, Procedure, 0
     If (ReturnType(Unit, Procedure) = "void") Then
       AddLine State, "  ret void"
     ElseIf (Unit.Nodes(Result).Flags = TYPE_STRING) Then
@@ -1043,6 +1044,23 @@ Private Sub EmitFree(State As EmitState, ByVal Value As String)
   AddLine State, "  store i64 " & Name & ".limit, ptr " & Name & ".limitp"
 End Sub
 
+'Returns the value of a String variable or element that is read (Node; Loaded: the i64 read from it): as it
+'is, or, when a call may change it before its value is used (READ_COPIED), a copy of its own in the node's
+'temporary slot (%c<node>), freed like any new String.
+Private Function EmitStringRead(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Loaded As String, ByVal Prefix As String) As String
+  Dim Slot As String
+
+  If Not IsNewString(Unit, Node) Then
+    EmitStringRead = Loaded
+    Exit Function
+  End If
+  If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  Slot = "%c" & CStr(Node)
+  AddTempSlot State, Slot
+  EmitStringRead = EmitStringCall(Unit, State, "stringcopy", "i64 " & Loaded, Prefix)
+  AddLine State, "  store i64 " & EmitStringRead & ", ptr " & Slot
+End Function
+
 'Frees the temporary String of an expression node when it made one (IsNewString), once its value is used.
 Private Sub ReleaseNodeTemp(Unit As SourceUnit, State As EmitState, ByVal Node As Long)
   If IsNewString(Unit, Node) Then EmitReleaseTemp State, "%c" & CStr(Node)
@@ -1113,20 +1131,24 @@ Private Sub EmitMidStatement(Unit As SourceUnit, State As EmitState, ByVal State
   Dim Value As Long
   Dim Argument As Long
   Dim Arguments As String
+  Dim Address As String
 
   If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
   EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Prefix
   Target = Unit.Nodes(Statement).Index
   Value = Unit.Nodes(Statement).Extra
-  Argument = Unit.Nodes(Target).FirstChild
-  Arguments = "i64 " & State.Values(Unit.Nodes(Argument).FirstChild)
-  Argument = Unit.Nodes(Argument).NextSibling
+  Argument = Unit.Nodes(Unit.Nodes(Target).FirstChild).NextSibling
   Do While (Argument <> 0)
     Arguments = Arguments & ", i64 " & EmitLongLongValue(State, State.Values(Unit.Nodes(Argument).FirstChild), Prefix)
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
   If (CountChildren(Unit, Target) = 2) Then Arguments = Arguments & ", i64 " & TypeLargest(TYPE_LONGLONG)
   Arguments = Arguments & ", i64 " & State.Values(Value)
+  'The String it changes is read now, after the other arguments and the value (one may have replaced it): its
+  'argument gave its address ("ptr <address>", CheckMidTarget).
+  Address = NewTemp(State)
+  AddLine State, "  " & Address & " = load i64, " & State.Values(Unit.Nodes(Target).FirstChild)
+  Arguments = "i64 " & Address & Arguments
   Call EmitStringCall(Unit, State, "stringput", Arguments, Prefix)
   ReleaseNodeTemp Unit, State, Value
   AddLine State, "  br label %" & Prefix & ".end"
@@ -1266,17 +1288,48 @@ Private Sub EmitFreeStrings(Unit As SourceUnit, State As EmitState, ByVal Proced
           AddLine State, "  store i8 0, ptr " & Flag & ".p"
         End If
       End If
-      Temp = NewTemp(State)
-      AddLine State, "  " & Temp & " = load i64, ptr " & Slot
-      EmitFree State, Temp
+      If (Unit.Nodes(Node).Bounds <> 0) Then
+        EmitFreeArrayStrings State, Slot, (Unit.Nodes(Node).Size \ 8)
+      Else
+        Temp = NewTemp(State)
+        AddLine State, "  " & Temp & " = load i64, ptr " & Slot
+        EmitFree State, Temp
+      End If
     End If
     Node = NextInSource(Unit, Node, Procedure)
   Loop
   If (Len(Flag) > 0) Then AddLine State, "  store i8 " & Flag & ", ptr " & Flag & ".p"
 End Sub
 
+'Gives back the characters of every String of a String array (Base: the address of its first element; Count
+'elements of 8 bytes), in a loop that skips the empty ones (EmitFree).
+Private Sub EmitFreeArrayStrings(State As EmitState, ByVal Base As String, ByVal Count As Long)
+  Dim Name As String
+  Dim Label As String
+
+  Name = NewTemp(State)
+  Label = Mid$(Name, 2)
+  AddLine State, "  br label %" & Label & ".start"
+  AddLine State, Label & ".start:"
+  AddLine State, "  br label %" & Label & ".loop"
+  AddLine State, Label & ".loop:"
+  AddLine State, "  " & Name & ".i = phi i64 [ 0, %" & Label & ".start ], [ " & Name & ".next, %" & Label & ".step ]"
+  AddLine State, "  " & Name & ".p = getelementptr i64, ptr " & Base & ", i64 " & Name & ".i"
+  AddLine State, "  " & Name & ".s = load i64, ptr " & Name & ".p"
+  AddLine State, "  " & Name & ".set = icmp ne i64 " & Name & ".s, 0"
+  AddLine State, "  br i1 " & Name & ".set, label %" & Label & ".free, label %" & Label & ".step"
+  AddLine State, Label & ".free:"
+  EmitFree State, Name & ".s"
+  AddLine State, "  br label %" & Label & ".step"
+  AddLine State, Label & ".step:"
+  AddLine State, "  " & Name & ".next = add i64 " & Name & ".i, 1"
+  AddLine State, "  " & Name & ".more = icmp ult i64 " & Name & ".next, " & CStr(Count)
+  AddLine State, "  br i1 " & Name & ".more, label %" & Label & ".loop, label %" & Label & ".done"
+  AddLine State, Label & ".done:"
+End Sub
+
 'Tells whether a node of a procedure is a String the procedure owns, freed as it ends: a local String
-'variable or a ByVal String parameter (the caller passed a copy of its own), and the Function's String value
+'variable or array, a ByVal String parameter (the caller passed a copy of its own), and the Function's String value
 'only when it is left by Err.Raise (Leaving; else the value goes to the caller). A ByRef parameter is the
 'caller's.
 Private Function IsLocalString(Unit As SourceUnit, ByVal Node As Long, ByVal Procedure As Long, ByVal Leaving As Boolean) As Boolean
@@ -1881,7 +1934,7 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
             'A String: the address of its characters (an i64), not widened.
             Operation = NewTemp(State)
             AddLine State, "  " & Operation & " = load i64, ptr " & ReferenceAddress(Unit, State, Node)
-            State.Values(Node) = Operation
+            State.Values(Node) = EmitStringRead(Unit, State, Node, Operation, Prefix)
           Else
             EmitLoad Unit, State, Node
           End If
@@ -2266,6 +2319,12 @@ Private Sub EmitIndex(Unit As SourceUnit, State As EmitState, ByVal Node As Long
   'A record's value is its address, as for a variable.
   If ((Unit.Nodes(Node).Flags = CALL_TARGET) Or (TypeCode = TYPE_RECORD) Or IsPassedByReference(Unit, Node, Top)) Then
     State.Values(Node) = Name & ".p"
+    Exit Sub
+  End If
+  If (TypeCode = TYPE_STRING) Then
+    'A String: the address of its characters (an i64), not widened.
+    AddLine State, "  " & Name & " = load i64, ptr " & Name & ".p"
+    State.Values(Node) = EmitStringRead(Unit, State, Node, Name, Prefix)
     Exit Sub
   End If
   If TypeIsSigned(TypeCode) Then Widen = "sext" Else Widen = "zext"

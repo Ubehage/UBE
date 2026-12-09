@@ -148,6 +148,10 @@ Public Const VALUE_NUMBER As Long = 0
 Public Const VALUE_STRING As Long = 1
 Public Const VALUE_BOOLEAN As Long = 2      'True or False: & writes "True" or "False" (VB6)
 
+'Size of a String variable or element read in an expression (NODE_NAME, NODE_INDEX) that a call may change
+'before its value is used: it is read as a copy of its own, a new String (IsNewString; the checks' MarkCopiedRead).
+Public Const READ_COPIED As Long = 1
+
 'Link of a Dim that is a parameter of its procedure (other Dims have 0). A procedure's parameters are its
 'Dim children with one of these Links, in order; the procedure's Flags is how many there are.
 Public Const PARAMETER_BYVAL As Long = 1   'gets a copy of the value
@@ -473,8 +477,8 @@ Public Function StringUnits(Unit As SourceUnit, ByVal Token As Long, Units() As 
 End Function
 
 'Tells whether a checked expression node makes a new String of its own when the program runs (& and the
-'string functions but AscW, a call of a Function that returns a String): a temporary, freed where its value
-'is used.
+'string functions but AscW, a call of a Function that returns a String, a String read as a copy:
+'READ_COPIED): a temporary, freed where its value is used.
 Public Function IsNewString(Unit As SourceUnit, ByVal Node As Long) As Boolean
   Dim Found As Long
 
@@ -488,8 +492,12 @@ Public Function IsNewString(Unit As SourceUnit, ByVal Node As Long) As Boolean
       If ((Found <> 0) And (Unit.Nodes(Node).Member = 0)) Then
         If (Unit.Nodes(Found).Kind = NODE_FUNCTION) Then
           If (Unit.Nodes(Found).Link <> 0) Then IsNewString = (Unit.Nodes(Unit.Nodes(Found).Link).Flags = TYPE_STRING)
+        ElseIf (Unit.Nodes(Found).Kind = NODE_DIM) Then
+          IsNewString = (Unit.Nodes(Node).Size = READ_COPIED)
         End If
       End If
+    Case NODE_INDEX
+      IsNewString = (Unit.Nodes(Node).Size = READ_COPIED)
   End Select
 End Function
 
