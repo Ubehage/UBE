@@ -30,6 +30,12 @@ Private Const ERROR_OUT_OF_MEMORY As Long = 7        'no memory for a procedure'
 '(EmitLargeArrays).
 Private Const LARGE_ARRAY As Long = 65536
 
+'The stack a String routine of the library may need for its own calls, beyond its frame: a call of one needs
+'this much room above the stack limit (EmitStringCall), and freeing a String may go this far below the limit
+'(EmitFree). Far more than the routines and the system's routines behind them need, and a small part of the
+'spare kept below the limit (modHostBuild, 1 MB).
+Private Const LIBRARY_STACK As Long = 65536
+
 'The thread's context (%ctx): the number of the last run-time error (i32, Err) at 0, WasError's flag (i8,
 '1 after an error until WasError reads it) at CONTEXT_WAS_ERROR, the raising flag (i8, 1 while a procedure
 'left by Err.Raise returns to its caller) at CONTEXT_RAISING, and at CONTEXT_STACK_LIMIT the lowest stack
@@ -274,11 +280,14 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
     AddLine State, "leave:"
     EmitFreeLargeArrays Unit, State, Procedure, 0
     EmitFreeStrings Unit, State, Procedure, True
-    If (ReturnType(Unit, Procedure) <> "void") Then
+    If (ReturnType(Unit, Procedure) = "void") Then
+      AddLine State, "  ret void"
+    ElseIf (Unit.Nodes(Result).Flags = TYPE_STRING) Then
+      'Its String was freed above; the caller does not use the value.
+      AddLine State, "  ret i64 0"
+    Else
       AddLine State, "  %leave.result = load " & IRType(Unit.Nodes(Result).Flags) & ", ptr " & VariableName(Unit, Result)
       AddLine State, "  ret " & IRType(Unit.Nodes(Result).Flags) & " %leave.result"
-    Else
-      AddLine State, "  ret void"
     End If
   End If
   If State.HasHandler Then EmitHandling State
@@ -858,30 +867,80 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
   End If
   Name = NewTemp(State)
   IsMain = TokenIs(Unit, Unit.Nodes(Procedure).Extra, "main")
-  EmitStackCheck Unit, State, Procedure, Name, Prefix
+  If IsNewString(Unit, CallNode) Then
+    'The String it returns is new: it goes into a temporary slot (%c<node>), freed where it is used.
+    If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+    AddTempSlot State, "%c" & CStr(CallNode)
+  End If
+  EmitStackCheck Unit, State, Procedure, Name, Prefix, 0
   Returns = ReturnType(Unit, Procedure)
   If (Returns = "void") Then
     AddLine State, "  notail call void " & ProcedureName(Unit, Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
     EmitCall = Record
+  ElseIf IsNewString(Unit, CallNode) Then
+    'A String is the address of its characters (0 when the callee left by Err.Raise), not widened.
+    AddLine State, "  " & Name & " = notail call i64 " & ProcedureName(Unit, Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
+    AddLine State, "  store i64 " & Name & ", ptr %c" & CStr(CallNode)
+    EmitCall = Name
   Else
     If TypeIsSigned(Unit.Nodes(Unit.Nodes(Procedure).Link).Flags) Then Widen = "sext" Else Widen = "zext"
     AddLine State, "  " & Name & ".value = notail call " & Returns & " " & ProcedureName(Unit, Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
     AddLine State, "  " & Name & " = " & Widen & " " & Returns & " " & Name & ".value to i128"
     EmitCall = Name
   End If
+  If (Unit.Nodes(CallNode).Kind = NODE_CALL) Then EmitStringArgumentsDone Unit, State, CallNode
   EmitRaisedCheck State, Name, Prefix
 End Function
 
+'Writes what follows a call (CallNode) for its String arguments that are no variable passed ByRef itself,
+'before its raise check: a ByVal parameter's copy belongs to the callee now (it frees it), so its slot is
+'emptied; a ByRef parameter's copy (which the callee may have changed) is freed (EmitArgument).
+Private Sub EmitStringArgumentsDone(Unit As SourceUnit, State As EmitState, ByVal CallNode As Long)
+  Dim Argument As Long
+  Dim Parameter As Long
+
+  Argument = Unit.Nodes(CallNode).FirstChild
+  Do While (Argument <> 0)
+    Parameter = Unit.Nodes(Argument).Link
+    If (Parameter <> 0) Then
+      If ((Unit.Nodes(Parameter).Flags = TYPE_STRING) And (Unit.Nodes(Argument).Flags <> ARGUMENT_BY_REFERENCE)) Then
+        If (Unit.Nodes(Parameter).Link = PARAMETER_BYREF) Then
+          EmitReleaseTemp State, ArgumentSlot(Unit, Argument)
+        Else
+          AddLine State, "  store i64 0, ptr " & ArgumentSlot(Unit, Argument)
+        End If
+      End If
+    End If
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+End Sub
+
+'Returns the temporary slot that holds the String passed for a String parameter (Argument: its NODE_ARGUMENT,
+'not a variable passed ByRef itself): the slot of its expression's new String, or else the argument's own,
+'which holds a copy (EmitArgument).
+Private Function ArgumentSlot(Unit As SourceUnit, ByVal Argument As Long) As String
+  If IsNewString(Unit, Unit.Nodes(Argument).FirstChild) Then
+    ArgumentSlot = "%c" & CStr(Unit.Nodes(Argument).FirstChild)
+  Else
+    ArgumentSlot = "%c" & CStr(Argument)
+  End If
+End Function
+
 'Writes the stack check before a call of Procedure (Name: the call's %t name, Prefix: the statement's exits):
-'when the callee's frame does not fit above the stack limit, the statement fails with error 28. Leaves the
-'block of the call open.
-Private Sub EmitStackCheck(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long, ByVal Name As String, ByVal Prefix As String)
+'when the callee's frame, and Room bytes more, do not fit above the stack limit, the statement fails with
+'error 28. Leaves the block of the call open.
+Private Sub EmitStackCheck(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long, ByVal Name As String, ByVal Prefix As String, ByVal Room As Long)
   AddLine State, "  " & Name & ".sp = call ptr @llvm.frameaddress.p0(i32 0)"
   AddLine State, "  " & Name & ".at = ptrtoint ptr " & Name & ".sp to i64"
   AddLine State, "  " & Name & ".limitp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_STACK_LIMIT)
   AddLine State, "  " & Name & ".limit = load i64, ptr " & Name & ".limitp"
   AddLine State, "  " & Name & ".frame = load i64, ptr " & FrameName(Unit, Procedure)
-  AddLine State, "  " & Name & ".need = add i64 " & Name & ".limit, " & Name & ".frame"
+  If (Room > 0) Then
+    AddLine State, "  " & Name & ".room = add i64 " & Name & ".limit, " & CStr(Room)
+    AddLine State, "  " & Name & ".need = add i64 " & Name & ".room, " & Name & ".frame"
+  Else
+    AddLine State, "  " & Name & ".need = add i64 " & Name & ".limit, " & Name & ".frame"
+  End If
   AddLine State, "  " & Name & ".deep = icmp ult i64 " & Name & ".at, " & Name & ".need"
   AddLine State, "  br i1 " & Name & ".deep, label %" & Prefix & ".stack, label %" & Mid$(Name, 2) & ".call"
   AddLine State, Mid$(Name, 2) & ".call:"
@@ -899,7 +958,9 @@ End Sub
 
 'Writes a call of one of the library's String routines (Name: lower case, such as "stringcopy",
 'std-lib\Strings.bas) as part of the statement whose exits are named Prefix, with the stack check and the
-'check for Err.Raise of any call. Arguments are its IR arguments ("i64 %a, i64 %b"). Returns the IR value it
+'check for Err.Raise of any call. The stack check makes room for the routine's own calls too (LIBRARY_STACK):
+'without it, one of them could fail its check deep inside, where the routine sees only no memory and reports
+'error 7 instead of 28 (found 2026-12-09). Arguments are its IR arguments ("i64 %a, i64 %b"). Returns the IR value it
 'gives, in the routine's own type (i64 for a String or a LongLong, i32 for a Long). The checks made sure the
 'library has them (RequireStrings).
 Private Function EmitStringCall(Unit As SourceUnit, State As EmitState, ByVal Name As String, ByVal Arguments As String, ByVal Prefix As String) As String
@@ -908,7 +969,7 @@ Private Function EmitStringCall(Unit As SourceUnit, State As EmitState, ByVal Na
 
   Procedure = FindLibraryProcedure(Unit, "strings", Name)
   Temp = NewTemp(State)
-  EmitStackCheck Unit, State, Procedure, Temp, Prefix
+  EmitStackCheck Unit, State, Procedure, Temp, Prefix, LIBRARY_STACK
   AddLine State, "  " & Temp & " = notail call " & ReturnType(Unit, Procedure) & " " & ProcedureName(Unit, Procedure, False) & "(ptr %ctx, " & Arguments & ")"
   EmitStringCall = Temp
   EmitRaisedCheck State, Temp, Prefix
@@ -926,14 +987,32 @@ Private Sub AddTempSlot(State As EmitState, ByVal Name As String)
 End Sub
 
 'Frees the temporary String in a slot (none when it is 0) and empties the slot, without the checks of a
-'statement (as EmitFreeStrings).
+'statement (EmitFree).
 Private Sub EmitReleaseTemp(State As EmitState, ByVal Name As String)
   Dim Temp As String
 
   Temp = NewTemp(State)
   AddLine State, "  " & Temp & " = load i64, ptr " & Name
-  AddLine State, "  notail call void " & State.FreeName & "(ptr %ctx, i64 " & Temp & ")"
+  EmitFree State, Temp
   AddLine State, "  store i64 0, ptr " & Name
+End Sub
+
+'Writes a call of the library's StringFree (State.FreeName, set before) for a String (Value: its i64) where no
+'statement's checks follow: on an exit, at a procedure's end, for the String a variable had. Freeing must not
+'fail, also at the stack's limit, where StringFree's own calls would fail their stack check (error 28,
+'leaving the memory and the raising flag behind; found 2026-12-09 with a String in each of 800000 calls). So
+'for the call the limit is lowered by LIBRARY_STACK bytes, into the spare kept below it (modHostBuild), and then
+'put back.
+Private Sub EmitFree(State As EmitState, ByVal Value As String)
+  Dim Name As String
+
+  Name = NewTemp(State)
+  AddLine State, "  " & Name & ".limitp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_STACK_LIMIT)
+  AddLine State, "  " & Name & ".limit = load i64, ptr " & Name & ".limitp"
+  AddLine State, "  " & Name & ".lower = sub i64 " & Name & ".limit, " & CStr(LIBRARY_STACK)
+  AddLine State, "  store i64 " & Name & ".lower, ptr " & Name & ".limitp"
+  AddLine State, "  notail call void " & State.FreeName & "(ptr %ctx, i64 " & Value & ")"
+  AddLine State, "  store i64 " & Name & ".limit, ptr " & Name & ".limitp"
 End Sub
 
 'Frees the temporary String of an expression node when it made one (IsNewString), once its value is used.
@@ -1128,10 +1207,9 @@ Private Function BooleanStringName(Unit As SourceUnit, ByVal Value As Boolean) A
   If Value Then BooleanStringName = "@m" & CStr(Unit.Index) & ".true" Else BooleanStringName = "@m" & CStr(Unit.Index) & ".false"
 End Function
 
-'Gives back the characters of a procedure's local Strings as it ends (StringFree), without the checks of a
-'statement: the routine cannot fail, and its few bytes of stack fit in the spare kept below the stack limit
-'(modHostBuild). When the procedure is left by Err.Raise (Leaving), the
-'raising flag is kept aside meanwhile, so the calls inside StringFree do not take the raise as theirs.
+'Gives back the characters of a procedure's own Strings as it ends (IsLocalString), without the checks of a
+'statement (EmitFree). When the procedure is left by Err.Raise (Leaving), the raising flag is kept aside
+'meanwhile, so the calls inside StringFree do not take the raise as theirs.
 Private Sub EmitFreeStrings(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long, ByVal Leaving As Boolean)
   Dim Node As Long
   Dim Free As Long
@@ -1140,9 +1218,10 @@ Private Sub EmitFreeStrings(Unit As SourceUnit, State As EmitState, ByVal Proced
 
   Node = Unit.Nodes(Procedure).FirstChild
   Do While (Node <> 0)
-    If IsLocalString(Unit, Node) Then
+    If IsLocalString(Unit, Node, Procedure, Leaving) Then
       If (Free = 0) Then
         Free = FindLibraryProcedure(Unit, "strings", "stringfree")
+        State.FreeName = ProcedureName(Unit, Free, False)
         If Leaving Then
           Flag = NewTemp(State)
           AddLine State, "  " & Flag & ".p = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
@@ -1152,18 +1231,26 @@ Private Sub EmitFreeStrings(Unit As SourceUnit, State As EmitState, ByVal Proced
       End If
       Temp = NewTemp(State)
       AddLine State, "  " & Temp & " = load i64, ptr " & VariableName(Unit, Node)
-      AddLine State, "  notail call void " & ProcedureName(Unit, Free, False) & "(ptr %ctx, i64 " & Temp & ")"
+      EmitFree State, Temp
     End If
     Node = NextInSource(Unit, Node, Procedure)
   Loop
   If (Len(Flag) > 0) Then AddLine State, "  store i8 " & Flag & ", ptr " & Flag & ".p"
 End Sub
 
-'Tells whether a node of a procedure is one of its local String variables (not a parameter or the value).
-Private Function IsLocalString(Unit As SourceUnit, ByVal Node As Long) As Boolean
+'Tells whether a node of a procedure is a String the procedure owns, freed as it ends: a local String
+'variable or a ByVal String parameter (the caller passed a copy of its own), and the Function's String value
+'only when it is left by Err.Raise (Leaving; else the value goes to the caller). A ByRef parameter is the
+'caller's.
+Private Function IsLocalString(Unit As SourceUnit, ByVal Node As Long, ByVal Procedure As Long, ByVal Leaving As Boolean) As Boolean
   If (Unit.Nodes(Node).Kind <> NODE_DIM) Then Exit Function
   If (Unit.Nodes(Node).Flags <> TYPE_STRING) Then Exit Function
-  IsLocalString = Not IsParameter(Unit, Node)
+  If (Unit.Nodes(Node).Link = PARAMETER_BYREF) Then Exit Function
+  If (Node = Unit.Nodes(Procedure).Link) Then
+    IsLocalString = Leaving
+  Else
+    IsLocalString = True
+  End If
 End Function
 
 'Writes a With statement whose block is Prefix: works its record out (a Function's record is copied into the
@@ -1200,9 +1287,10 @@ Private Sub EmitWithCheck(Unit As SourceUnit, State As EmitState, ByVal Node As 
 End Sub
 
 'Writes a call statement whose block is Label: its arguments, then the call; any value of a Function is not
-'used. A run-time error in an argument skips the call.
+'used (a String Function's String is freed). A run-time error in an argument skips the call.
 Private Sub EmitCallStatement(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Label As String)
   EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Label
+  ReleaseNodeTemp Unit, State, Unit.Nodes(Statement).Extra
   AddLine State, "  br label %" & Label & ".end"
   EmitErrorExits State, Label, Label & ".end"
   AddLine State, Label & ".end:"
@@ -1616,8 +1704,9 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
     End If
     AddLine State, "  " & Fits & ".old = load i64, ptr " & Target
     AddLine State, "  store i64 " & Fits & ", ptr " & Target
-    'Freeing cannot fail, so the statement is done once the copy is stored (no checks, as in EmitFreeStrings).
-    AddLine State, "  notail call void " & ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False) & "(ptr %ctx, i64 " & Fits & ".old)"
+    'Freeing cannot fail, so the statement is done once the copy is stored (EmitFree).
+    If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+    EmitFree State, Fits & ".old"
     AddLine State, "  br label %" & Prefix & ".end"
     EmitErrorExits State, Prefix, Prefix & ".end"
     AddLine State, Prefix & ".end:"
@@ -1870,6 +1959,25 @@ Private Sub EmitArgument(Unit As SourceUnit, State As EmitState, ByVal Node As L
   If (Unit.Nodes(Unit.Nodes(Node).Link).Flags = TYPE_RECORD) Then
     'A record that is no variable of its own (a Function's, or members after one): its address.
     State.Values(Node) = "ptr " & State.Values(Unit.Nodes(Node).FirstChild)
+    Exit Sub
+  End If
+  If (Unit.Nodes(Unit.Nodes(Node).Link).Flags = TYPE_STRING) Then
+    'A String of its own in a temporary slot (ArgumentSlot): a new String as it is, else a copy. A ByVal
+    'parameter gets the String, a ByRef one the slot's address (EmitStringArgumentsDone).
+    Copy = ArgumentSlot(Unit, Node)
+    If IsNewString(Unit, Unit.Nodes(Node).FirstChild) Then
+      Value = State.Values(Unit.Nodes(Node).FirstChild)
+    Else
+      If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+      AddTempSlot State, Copy
+      Value = EmitStringCall(Unit, State, "stringcopy", "i64 " & State.Values(Unit.Nodes(Node).FirstChild), Prefix)
+      AddLine State, "  store i64 " & Value & ", ptr " & Copy
+    End If
+    If (Unit.Nodes(Unit.Nodes(Node).Link).Link = PARAMETER_BYREF) Then
+      State.Values(Node) = "ptr " & Copy
+    Else
+      State.Values(Node) = "i64 " & Value
+    End If
     Exit Sub
   End If
   Name = NewTemp(State)

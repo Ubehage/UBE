@@ -473,13 +473,24 @@ Public Function StringUnits(Unit As SourceUnit, ByVal Token As Long, Units() As 
 End Function
 
 'Tells whether a checked expression node makes a new String of its own when the program runs (& and the
-'string functions but AscW): a temporary, freed where its value is used.
+'string functions but AscW, a call of a Function that returns a String): a temporary, freed where its value
+'is used.
 Public Function IsNewString(Unit As SourceUnit, ByVal Node As Long) As Boolean
-  If (Unit.Nodes(Node).Kind = NODE_CONCAT) Then
-    IsNewString = True
-  ElseIf (Unit.Nodes(Node).Kind = NODE_STRING_FUNCTION) Then
-    IsNewString = (Unit.Nodes(Node).Extra <> STRING_FUNCTION_ASCW)
-  End If
+  Dim Found As Long
+
+  Select Case Unit.Nodes(Node).Kind
+    Case NODE_CONCAT
+      IsNewString = True
+    Case NODE_STRING_FUNCTION
+      IsNewString = (Unit.Nodes(Node).Extra <> STRING_FUNCTION_ASCW)
+    Case NODE_CALL, NODE_NAME
+      Found = Unit.Nodes(Node).Link
+      If ((Found <> 0) And (Unit.Nodes(Node).Member = 0)) Then
+        If (Unit.Nodes(Found).Kind = NODE_FUNCTION) Then
+          If (Unit.Nodes(Found).Link <> 0) Then IsNewString = (Unit.Nodes(Unit.Nodes(Found).Link).Flags = TYPE_STRING)
+        End If
+      End If
+  End Select
 End Function
 
 'Returns the library routine (in the module Strings) that does a string function's work (Which: a

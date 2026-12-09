@@ -1308,27 +1308,33 @@ Private Function ResolveType(Unit As SourceUnit, ByVal Node As Long, ByVal TypeT
   ResolveType = True
 End Function
 
-'Tells whether a String may be declared here: so far only as a variable (Dim, Private, Public), not as a
-'parameter, a Function's value, a constant, an array or a Type's member. Otherwise records why not.
+'Tells whether a String may be declared here: so far as a variable (Dim, Private, Public), a parameter or a
+'Function's value, not in a Declare (VB6 passes ANSI text to a DLL), as a constant, an array or a Type's
+'member. Otherwise records why not.
 Private Function IsStringAllowed(Unit As SourceUnit, ByVal Node As Long, ByVal TypeToken As Long) As Boolean
   Dim What As String
   Dim Parent As Long
+  Dim IsValue As Boolean
 
   Parent = Unit.Nodes(Node).Parent
+  If (Parent <> 0) Then
+    If (Unit.Nodes(Parent).Kind = NODE_FUNCTION) Then IsValue = (Unit.Nodes(Parent).Link = Node)
+  End If
+  If (IsParameter(Unit, Node) Or IsValue) Then
+    If (Unit.Nodes(Unit.Nodes(Parent).LastChild).Kind = NODE_LIBRARY) Then
+      SetErrorAt Unit, TypeToken, "Strings in a Declare are not supported yet (VB6 passes them to the DLL as ANSI text); pass the address of " & _
+        "the characters as a LongPtr instead."
+      Exit Function
+    End If
+  End If
   If (Unit.Nodes(Node).Kind = NODE_CONST) Then
     What = "constants"
-  ElseIf IsParameter(Unit, Node) Then
-    What = "parameters"
   ElseIf (Parent <> 0) Then
-    If ((Unit.Nodes(Parent).Kind = NODE_FUNCTION) And (Unit.Nodes(Parent).Link = Node)) Then
-      What = "Functions"
-    ElseIf (Unit.Nodes(Parent).Kind = NODE_TYPE) Then
-      What = "members of a Type"
-    End If
+    If (Unit.Nodes(Parent).Kind = NODE_TYPE) Then What = "members of a Type"
   End If
   If ((Len(What) = 0) And (Unit.Nodes(Node).Bounds <> 0)) Then What = "arrays"
   If (Len(What) > 0) Then
-    SetErrorAt Unit, TypeToken, "String " & What & " are not supported yet; so far a String can only be a variable (Dim S As String)."
+    SetErrorAt Unit, TypeToken, "String " & What & " are not supported yet; so far a String can be a variable, a parameter or a Function's value."
     Exit Function
   End If
   IsStringAllowed = True
@@ -1367,6 +1373,7 @@ End Function
 Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Procedure As Long) As Boolean
   Dim Statement As Long
   Dim CallNode As Long
+  Dim Ok As Boolean
 
   NewNameTable Scope.Locals
   Scope.Procedure = Procedure
@@ -1419,7 +1426,11 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
         End If
         If HasError(Unit) Then Exit Function
         If (Unit.Nodes(Statement).Kind = NODE_CALL_STATEMENT) Then
-          If Not CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
+          'A String Function's value is not used (EmitCallStatement frees it).
+          Scope.StringValue = Unit.Nodes(Statement).Extra
+          Ok = CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra)
+          Scope.StringValue = 0
+          If Not Ok Then Exit Function
         End If
       Case NODE_ON_ERROR
         If (Unit.Nodes(Statement).Flags = ON_ERROR_GOTO) Then
@@ -1761,7 +1772,7 @@ End Sub
 'statement; as many arguments as parameters. Links the call to the procedure and each argument to its
 'parameter. The name of an array makes it an element instead (CheckIndex). Returns False after recording an
 'error.
-Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNode As Long) As Boolean
+Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNode As Long, Kinds() As Long) As Boolean
   Dim Token As Long
   Dim Found As Long
   Dim Member As Long
@@ -1836,10 +1847,36 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
   End If
   Argument = Unit.Nodes(CallNode).FirstChild
   Do While (Argument <> 0)
+    If Not CheckArgumentKind(Unit, Argument, Found, Kinds) Then Exit Function
     If Not CheckByReference(Unit, Argument, Found) Then Exit Function
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
   CheckCall = True
+End Function
+
+'Checks that an argument (its expression checked, what it gives in Kinds) is a String when its parameter is
+'one, and not a String when its parameter is a number: VB6 would turn one into the other when the program
+'runs (LANGUAGE.md). Records are checked by CheckRecordArgument. Returns False after recording an error.
+Private Function CheckArgumentKind(Unit As SourceUnit, ByVal Argument As Long, ByVal Procedure As Long, Kinds() As Long) As Boolean
+  Dim Parameter As Long
+  Dim Top As Long
+  Dim Described As String
+
+  CheckArgumentKind = True
+  Parameter = Unit.Nodes(Argument).Link
+  Top = Unit.Nodes(Argument).FirstChild
+  If ((Unit.Nodes(Parameter).Flags = TYPE_RECORD) Or (ReferenceType(Unit, Top) = TYPE_RECORD)) Then Exit Function
+  Described = TokenText(Unit, Unit.Nodes(Parameter).Token) & " of " & TokenText(Unit, Unit.Nodes(Procedure).Extra)
+  If (Unit.Nodes(Parameter).Flags = TYPE_STRING) Then
+    If (Kinds(Top) = VALUE_STRING) Then Exit Function
+    SetErrorAt Unit, ExpressionStart(Unit, Top), Described & " is a String; this is a number (VB6 would turn it into a String when the " & _
+      "program runs, LANGUAGE.md). Make it a String with &, as in (N & """")."
+  Else
+    If (Kinds(Top) <> VALUE_STRING) Then Exit Function
+    SetErrorAt Unit, ExpressionStart(Unit, Top), Described & " is " & TypeTitle(Unit.Nodes(Parameter).Flags, True) & "; this is a String (VB6 " & _
+      "would read it as a number when the program runs, LANGUAGE.md)."
+  End If
+  CheckArgumentKind = False
 End Function
 
 'Records that an array's element (CallNode) stands as a statement, where only a Sub or Function can. Returns
@@ -2803,7 +2840,7 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
         ElseIf (Kind <> 0) Then
           If Not CheckMemoryCall(Unit, Node, Kind, TypeCode) Then Exit Function
         Else
-          If Not CheckCall(Unit, Scope, Node) Then Exit Function
+          If Not CheckCall(Unit, Scope, Node, Kinds) Then Exit Function
           If Not CheckRecordUse(Unit, Scope, Node, Top) Then Exit Function
         End If
       Case NODE_NAME
@@ -3031,9 +3068,9 @@ Private Function IsStringNode(Unit As SourceUnit, ByVal Node As Long) As Boolean
 End Function
 
 'Checks that the Strings of the expression nodes First to Top (Kinds: from SetValueKind) stand only where UBE
-'can use them so far: as the whole value stored in a String (Scope.StringValue), in Len or LenB, in &, in a
-'comparison of two Strings, in VarPtr, or as an argument of a string function (which checked where it takes
-'one). Returns False after recording an error.
+'can use them so far: as the whole value stored in a String or of a call statement (Scope.StringValue), in
+'Len or LenB, in &, in a comparison of two Strings, in VarPtr, as an argument of a string function (which
+'checked where it takes one) or for a String parameter. Returns False after recording an error.
 Private Function CheckStringUses(Unit As SourceUnit, Scope As NameScope, ByVal First As Long, ByVal Top As Long, Kinds() As Long) As Boolean
   Dim Users() As Long
   Dim Node As Long
@@ -3063,6 +3100,9 @@ Private Function CheckStringUses(Unit As SourceUnit, Scope As NameScope, ByVal F
         Select Case Unit.Nodes(Users(User)).Kind
           Case NODE_VARPTR, NODE_STRING_FUNCTION, NODE_MID_TARGET
             Allowed = True
+          Case NODE_CALL
+            'A String parameter of a procedure (CheckArgumentKind).
+            If (Unit.Nodes(User).Link <> 0) Then Allowed = (Unit.Nodes(Unit.Nodes(User).Link).Flags = TYPE_STRING) Else Allowed = False
           Case Else
             Allowed = False
         End Select

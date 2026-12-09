@@ -1,4 +1,4 @@
-# A ByRef String parameter is not supported yet.
-compiler-exit = 1
-message = {source}(1,12): error:
-message = not supported yet
+# A ByRef String parameter.
+compiler-exit = 0
+no-message = yes
+program-exit = 0

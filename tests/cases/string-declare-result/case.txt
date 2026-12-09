@@ -1,0 +1,4 @@
+# A Declare Function that returns a String is not supported yet (VB6 passes ANSI).
+compiler-exit = 1
+message = {source}(1,63): error:
+message = not supported yet

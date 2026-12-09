@@ -56,10 +56,10 @@ The road ahead:
   large local arrays off the stack), programs
   of several modules (also `Module2.S`), a library written in UBE (so far `Abs` and `Sgn`), and the first
   strings (`Dim S As String`, `S = "text"`, `S = T & "x"`, comparisons, `Len`, `Mid$`, `Left$`, `Right$`,
-  `AscW`, `ChrW$`, `String$`, the `Mid$` statement).
-- **Tested:** over 1500 test cases, and a test that feeds the compiler over five thousand damaged files:
+  `AscW`, `ChrW$`, `String$`, the `Mid$` statement, String parameters and Functions that return a String).
+- **Tested:** over 1600 test cases, and a test that feeds the compiler over five thousand damaged files:
   it never crashes.
-- **Next:** more strings (Strings as parameters and Function results, in a `Type` and in arrays).
+- **Next:** more strings (`Const` of a String, `Select Case` on Strings, Strings in a `Type` and in arrays).
 
 ## Frequently Asked Questions
 
@@ -117,6 +117,14 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.40** (2026-12-09): String parameters and Functions that return a String. A `ByVal` String
+  parameter gets a copy of its own; a `ByRef` one (also without `ByRef`) is the caller's variable, while
+  `(S)`, an expression or a string in quotes passes a copy, as in VB6. A String Function's value starts
+  empty at each call and goes back to the caller; when it is left by `Err.Raise`, the variable it was to be
+  stored in keeps its String. A number passed for a String parameter, or a String for a number, is refused
+  when compiling. Strings in a `Declare` are still not supported. Fixed: at the stack's limit (error 28),
+  freeing a String could fail and leave it behind, and a String made there could report error 7 instead
+  of 28.
 - **0.0.39** (2026-12-09): the library is now the folder `std-lib`, with `UBECore.vbp` listing its modules.
   The parts that talk to Windows (getting memory, copying and comparing it) moved to `std-lib\win-lib`
   (`UBEWin.vbp`), so `Strings` is the same code on every system. A missing or damaged Windows part, or one

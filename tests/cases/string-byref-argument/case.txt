@@ -1,3 +1,4 @@
-# A String passed to a ByRef Long parameter is refused.
+# A String passed to a ByRef Long parameter is refused (VB6: ByRef argument type mismatch).
 compiler-exit = 1
 message = {source}(6,5): error:
+message = this is a String

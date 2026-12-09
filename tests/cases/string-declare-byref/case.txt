@@ -1,0 +1,4 @@
+# A ByRef String in a Declare is not supported yet.
+compiler-exit = 1
+message = {source}(1,56): error:
+message = not supported yet
