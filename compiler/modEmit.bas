@@ -19,7 +19,9 @@ Private Const ERROR_DIVISION_BY_ZERO As Long = 11
 Private Const ERROR_OUT_OF_STACK As Long = 28
 Private Const ERROR_WITH_NOT_SET As Long = 91         'a name with a dot in a With block that was entered by a jump
 Private Const ERROR_RESUME_WITHOUT_ERROR As Long = 20
-Private Const ERROR_BAD_ADDRESS As Long = 5           'a Peek or Poke where there is no memory, or none that may be written
+'A frame of this many bytes or more is never inlined into its callers (EmitProcedure).
+Private Const LARGE_FRAME As Long = 4096
+Private Const ERROR_BAD_ADDRESS As Long = 5          'a Peek or Poke where there is no memory, or none that may be written
 
 'The thread's context (%ctx): the number of the last run-time error (i32, Err) at 0, WasError's flag (i8,
 '1 after an error until WasError reads it) at CONTEXT_WAS_ERROR, the raising flag (i8, 1 while a procedure
@@ -43,6 +45,7 @@ Private Type EmitState
   Temp As Long           'the last number used for a %t name
   UsesDivide As Boolean  'a \ or Mod was written, so @ube.divide is added after the procedure
   UsesMemory As Boolean  'a Peek or Poke was written, so the host adds its memory routines (modHostBuild)
+  FrameBytes As Long     'the bytes of the allocas of the procedure being written (AddFrame)
   EntryLine As Long      'the line kept free at the start of the procedure being written, for EntryAllocas
   EntryAllocas As String 'one alloca each for the copies passed to ByRef parameters and each For loop's end and step, so a loop does not grow the stack
   'Error handling, in a procedure with On Error GoTo <label> (HasHandler). Each place where a run-time error
@@ -123,6 +126,7 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   Dim Result As Long
   Dim Parameters As String
   Dim Start As String
+  Dim DefineLine As Long
 
   If (Unit.Nodes(Unit.Nodes(Procedure).LastChild).Kind = NODE_LIBRARY) Then
     EmitLibraryProcedure Unit, State, Procedure
@@ -139,15 +143,18 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
     If IsParameter(Unit, Statement) Then Parameters = Parameters & ", " & ParameterType(Unit, Statement) & " %a" & CStr(Statement)
     Statement = Unit.Nodes(Statement).NextSibling
   Loop
+  DefineLine = State.Count
   AddLine State, "define " & Linkage & ReturnType(Unit, Procedure) & " " & ProcedureName(Unit, Procedure, IsMain) & "(ptr %ctx" & Parameters & ") {"
   AddLine State, "entry:"
   State.EntryLine = State.Count
   State.EntryAllocas = ""
+  State.FrameBytes = 0
   AddLine State, ""
   Statement = Unit.Nodes(Procedure).FirstChild
   Do While (Statement <> 0)
     If (Unit.Nodes(Statement).Kind = NODE_WITH) Then
       'Whether the With block is set: only its With statement sets it, End With clears it (EmitWith).
+      AddFrame State, 16
       AddLine State, "  %w" & CStr(Statement) & " = alloca i8"
       AddLine State, "  store i8 0, ptr %w" & CStr(Statement)
     ElseIf (Unit.Nodes(Statement).Kind <> NODE_DIM) Then
@@ -158,11 +165,13 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
       If ((Unit.Nodes(Statement).Flags = TYPE_RECORD) And (Unit.Nodes(Statement).Link <> PARAMETER_BYREF)) Then
         'A record: its bytes, aligned for its largest member, all 0 (a Function's record too, at each call).
         If Not IsRecordValue(Unit, Statement) Then
+          AddFrame State, Unit.Nodes(Unit.Nodes(Statement).Record).Size
           AddLine State, "  " & VariableName(Unit, Statement) & " = alloca " & RecordIRType(Unit, Unit.Nodes(Statement).Record) & ", align 8"
         End If
         AddLine State, "  call void @llvm.memset.p0.i64(ptr " & VariableName(Unit, Statement) & ", i8 0, i64 " & CStr(Unit.Nodes(Unit.Nodes(Statement).Record).Size) & ", i1 false)"
       ElseIf (Unit.Nodes(Statement).Link <> PARAMETER_BYREF) Then
         If IsParameter(Unit, Statement) Then Start = "%a" & CStr(Statement) Else Start = "0"
+        AddFrame State, 16
         AddLine State, "  " & VariableName(Unit, Statement) & " = alloca " & IRType(Unit.Nodes(Statement).Flags)
         AddLine State, "  store " & IRType(Unit.Nodes(Statement).Flags) & " " & Start & ", ptr " & VariableName(Unit, Statement)
       End If
@@ -202,6 +211,23 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   End If
   If State.HasHandler Then EmitHandling State
   AddLine State, "}"
+  'Its frame's size, for the stack check of its callers (EmitCall). A large frame is never inlined, so no
+  'caller's frame grows beyond what its own callers checked for.
+  AddLine State, FrameName(Unit, Procedure) & " = internal constant i64 " & CStr(State.FrameBytes)
+  If IsMain Then AddLine State, "@ube.main.frame = constant i64 " & CStr(State.FrameBytes)
+  If (State.FrameBytes >= LARGE_FRAME) Then State.Lines(DefineLine) = Left$(State.Lines(DefineLine), Len(State.Lines(DefineLine)) - 2) & " noinline {"
+End Sub
+
+'Returns the IR name of the constant that holds a procedure's frame size in bytes.
+Private Function FrameName(Unit As SourceUnit, ByVal Procedure As Long) As String
+  FrameName = "@" & ModulePrefix(Unit, Procedure) & ".p" & CStr(NumberInModule(Unit, Procedure)) & ".frame"
+End Function
+
+'Adds the bytes of one alloca to the frame of the procedure being written, rounded up to 16. Past 1 GB it
+'stops counting: such a frame never fits the stack anyway.
+Private Sub AddFrame(State As EmitState, ByVal Bytes As Long)
+  If (State.FrameBytes > 1073741824) Then Exit Sub
+  State.FrameBytes = (State.FrameBytes + (((Bytes + 15) \ 16) * 16))
 End Sub
 
 'Writes a procedure in a DLL (Declare) as a procedure of the program that calls it, so its callers need
@@ -318,6 +344,8 @@ Private Sub EmitLibraryProcedure(Unit As SourceUnit, State As EmitState, ByVal P
     AddLine State, "  ret " & Returns & " %result"
   End If
   AddLine State, "}"
+  'Its own frame is small; what the DLL uses is its own concern (the spare kept below the stack limit).
+  AddLine State, FrameName(Unit, Procedure) & " = internal constant i64 64"
 End Sub
 
 'Writes the failure of a DLL procedure's first call: like Err.Raise, the error is set and the raising flag
@@ -661,8 +689,8 @@ End Function
 'Writes a call (CallNode: a NODE_CALL, or a NODE_NAME that calls a Function without arguments) of a
 'procedure as part of the statement whose exits are named Prefix, and returns the IR value of a Function's
 'value, widened to 128 bits ("" for a Sub). The arguments are already worked out and checked (their
-'NODE_ARGUMENTs come before the call). The stack is checked first: when it is nearly
-'used up, the call is not made and the statement fails with error 28 (VB6: Out of stack space), so a
+'NODE_ARGUMENTs come before the call). The stack is checked first: when the callee's frame (its .frame
+'constant) does not fit above the stack limit, the call is not made and the statement fails with error 28 (VB6: Out of stack space), so a
 'program never crashes from calling too deep. The check reads the address of the caller's frame
 '(llvm.stacksave made LLVM's inlining very slow on long chains of calls; measured 2026-12-08), and calls are
 'notail, so LLVM cannot turn endless recursion into an endless loop.
@@ -681,6 +709,7 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
       'The record it returns goes to a place of this call's own (%r<node>), allocated once at the start.
       Record = "%r" & CStr(CallNode)
       State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Record & " = alloca " & RecordIRType(Unit, Unit.Nodes(Unit.Nodes(Procedure).Link).Record) & ", align 8"
+      AddFrame State, Unit.Nodes(Unit.Nodes(Unit.Nodes(Procedure).Link).Record).Size
       Arguments = ", ptr " & Record
     End If
   End If
@@ -698,7 +727,9 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
   AddLine State, "  " & Name & ".at = ptrtoint ptr " & Name & ".sp to i64"
   AddLine State, "  " & Name & ".limitp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_STACK_LIMIT)
   AddLine State, "  " & Name & ".limit = load i64, ptr " & Name & ".limitp"
-  AddLine State, "  " & Name & ".deep = icmp ult i64 " & Name & ".at, " & Name & ".limit"
+  AddLine State, "  " & Name & ".frame = load i64, ptr " & FrameName(Unit, Procedure)
+  AddLine State, "  " & Name & ".need = add i64 " & Name & ".limit, " & Name & ".frame"
+  AddLine State, "  " & Name & ".deep = icmp ult i64 " & Name & ".at, " & Name & ".need"
   AddLine State, "  br i1 " & Name & ".deep, label %" & Prefix & ".stack, label %" & Label & ".call"
   AddLine State, Label & ".call:"
   Returns = ReturnType(Unit, Procedure)
@@ -857,6 +888,7 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
           Value = EmitValue(Unit, State, Node, Label & ".value", LoopEnd)
           'Kept in memory: Resume Next may go to a Case item from outside the Select Case.
           State.EntryAllocas = State.EntryAllocas & vbLf & "  %" & Label & ".selected = alloca i128"
+          AddFrame State, 16
           AddLine State, "  store i128 " & Value & ", ptr %" & Label & ".selected"
           If (Unit.Nodes(Node).FirstChild = 0) Then
             AddLine State, "  br label %" & Label & ".end"
@@ -1348,6 +1380,7 @@ Private Sub EmitArgument(Unit As SourceUnit, State As EmitState, ByVal Node As L
   If (Unit.Nodes(Unit.Nodes(Node).Link).Link = PARAMETER_BYREF) Then
     Copy = "%c" & CStr(Node)
     State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Copy & " = alloca " & IRType(TypeCode)
+    AddFrame State, 16
     AddLine State, "  store " & IRType(TypeCode) & " " & Name & ", ptr " & Copy
     State.Values(Node) = "ptr " & Copy
   Else
@@ -1398,6 +1431,7 @@ Private Sub EmitMemoryAccess(Unit As SourceUnit, State As EmitState, ByVal Node 
   Name = NewTemp(State)
   Ok = "%m" & CStr(Node)
   State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Ok & " = alloca i8"
+  AddFrame State, 16
   If (Unit.Nodes(Node).Kind = NODE_POKE) Then
     Value = State.Values(Unit.Nodes(Node).LastChild)
     AddLine State, "  " & Name & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TypeCode)
@@ -1604,6 +1638,7 @@ Private Function EmitForStart(Unit As SourceUnit, State As EmitState, ByVal Loop
   End If
   'The end and the step live in memory of the procedure, so a GoTo into the loop finds them: the last ones
   'when the loop ran before (VB6, measured 2026-12-09), else end 0 and step 1 (VB6: whatever is in memory).
+  AddFrame State, 32
   State.EntryAllocas = State.EntryAllocas & vbLf & "  %" & Label & ".endp = alloca i128" & vbLf & "  store i128 0, ptr %" & Label & ".endp" & _
     vbLf & "  %" & Label & ".stepp = alloca i128" & vbLf & "  store i128 1, ptr %" & Label & ".stepp"
   StartValue = EmitValue(Unit, State, StartNode, Label & ".start", Label & ".end")

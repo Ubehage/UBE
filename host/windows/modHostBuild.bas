@@ -25,6 +25,16 @@ Public Function HostStartupIR(ByVal MainIsFunction As Boolean, ByVal UsesMemory 
   Text = Text & "  %stack.limit = sub i64 %stack.top, " & CStr(STACK_SIZE - STACK_SPARE) & vbLf
   Text = Text & "  %stack.limitp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_STACK_LIMIT) & vbLf
   Text = Text & "  store i64 %stack.limit, ptr %stack.limitp" & vbLf
+  'Main's frame must fit above the limit too; else the program ends at once with exit code 28 (out of stack
+  'space), as a call that does not fit fails with error 28.
+  Text = Text & "  %main.frame = load i64, ptr @ube.main.frame" & vbLf
+  Text = Text & "  %main.need = add i64 %stack.limit, %main.frame" & vbLf
+  Text = Text & "  %main.deep = icmp ult i64 %stack.top, %main.need" & vbLf
+  Text = Text & "  br i1 %main.deep, label %deep, label %run" & vbLf
+  Text = Text & "deep:" & vbLf
+  Text = Text & "  call void @ExitProcess(i32 28)" & vbLf
+  Text = Text & "  unreachable" & vbLf
+  Text = Text & "run:" & vbLf
   If MainIsFunction Then
     Text = Text & "  %code = call i32 " & IR_MAIN_NAME & "(ptr %ctx)" & vbLf
     Text = Text & "  call void @ExitProcess(i32 %code)" & vbLf
@@ -33,9 +43,47 @@ Public Function HostStartupIR(ByVal MainIsFunction As Boolean, ByVal UsesMemory 
     Text = Text & "  call void @ExitProcess(i32 0)" & vbLf
   End If
   Text = Text & "  unreachable" & vbLf & "}" & vbLf
-  Text = Text & LibraryIR()
+  Text = Text & LibraryIR() & RuntimeIR()
   If UsesMemory Then Text = Text & MemoryIR()
   HostStartupIR = Text
+End Function
+
+'Returns the routines LLVM's code may call that a C library would have: memset, memcpy and memmove (for
+'copying and clearing records) and __chkstk (it touches each page of a frame larger than 4 KB in order, so
+'Windows grows the stack). Written in assembly, so LLVM cannot turn them into calls of themselves.
+Private Function RuntimeIR() As String
+  Dim Text As String
+
+  Text = vbLf & AsmLine(".text") & AsmLine(".globl memset") & AsmLine(".globl memcpy") & AsmLine(".globl memmove") & AsmLine(".globl __chkstk")
+  'memset(rcx = place, edx = byte, r8 = count): rep stosb; returns the place.
+  Text = Text & AsmLine("memset:") & AsmCode("pushq %rdi") & AsmCode("movq %rcx, %rdi") & AsmCode("movq %rcx, %r9") & _
+    AsmCode("movl %edx, %eax") & AsmCode("movq %r8, %rcx") & AsmCode("rep stosb") & AsmCode("movq %r9, %rax") & AsmCode("popq %rdi") & AsmCode("retq")
+  'memcpy(rcx = to, rdx = from, r8 = count): rep movsb; returns to.
+  Text = Text & AsmLine("memcpy:") & AsmCode("pushq %rdi") & AsmCode("pushq %rsi") & AsmCode("movq %rcx, %rax") & AsmCode("movq %rcx, %rdi") & _
+    AsmCode("movq %rdx, %rsi") & AsmCode("movq %r8, %rcx") & AsmCode("rep movsb") & AsmCode("popq %rsi") & AsmCode("popq %rdi") & AsmCode("retq")
+  'memmove: as memcpy, but backwards (from the last byte) when the places overlap with to after from.
+  Text = Text & AsmLine("memmove:") & AsmCode("pushq %rdi") & AsmCode("pushq %rsi") & AsmCode("movq %rcx, %rax") & AsmCode("movq %rcx, %rdi") & _
+    AsmCode("movq %rdx, %rsi") & AsmCode("movq %r8, %rcx") & AsmCode("cmpq %rsi, %rdi") & AsmCode("jbe ube.move.forward") & _
+    AsmCode("leaq (%rsi,%rcx), %r9") & AsmCode("cmpq %r9, %rdi") & AsmCode("jae ube.move.forward") & _
+    AsmCode("leaq -1(%rdi,%rcx), %rdi") & AsmCode("leaq -1(%rsi,%rcx), %rsi") & AsmCode("std") & AsmCode("rep movsb") & AsmCode("cld") & _
+    AsmCode("jmp ube.move.done") & AsmLine("ube.move.forward:") & AsmCode("rep movsb") & AsmLine("ube.move.done:") & _
+    AsmCode("popq %rsi") & AsmCode("popq %rdi") & AsmCode("retq")
+  '__chkstk(rax = frame size): touches every page from the caller's stack pointer down; keeps every register.
+  Text = Text & AsmLine("__chkstk:") & AsmCode("pushq %rcx") & AsmCode("pushq %rax") & AsmCode("cmpq $4096, %rax") & _
+    AsmCode("leaq 24(%rsp), %rcx") & AsmCode("jb ube.chkstk.last") & AsmLine("ube.chkstk.page:") & AsmCode("subq $4096, %rcx") & _
+    AsmCode("testq %rcx, (%rcx)") & AsmCode("subq $4096, %rax") & AsmCode("cmpq $4096, %rax") & AsmCode("ja ube.chkstk.page") & _
+    AsmLine("ube.chkstk.last:") & AsmCode("subq %rax, %rcx") & AsmCode("testq %rcx, (%rcx)") & AsmCode("popq %rax") & AsmCode("popq %rcx") & AsmCode("retq")
+  RuntimeIR = Text
+End Function
+
+'Returns one line of module assembly: a label or a directive.
+Private Function AsmLine(ByVal Text As String) As String
+  AsmLine = "module asm """ & Text & """" & vbLf
+End Function
+
+'Returns one instruction of module assembly, indented.
+Private Function AsmCode(ByVal Instruction As String) As String
+  AsmCode = "module asm ""\09" & Instruction & """" & vbLf
 End Function
 
 'Returns the IR of Peek's and Poke's routines (modEmit): @ube.memory.read<bits>(rcx = address, rdx unused,

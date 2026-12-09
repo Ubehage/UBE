@@ -1,0 +1,3 @@
+# Main's own frame (1100 records of 64 KB, 70 MB) does not fit the 64 MB stack: the program ends at once with exit code 28.
+compiler-exit = 0
+program-exit = 28

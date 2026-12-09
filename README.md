@@ -109,6 +109,11 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.29** (2026-12-09): fixed: a procedure whose local records add up to more than a few KB could not be
+  made (the linker missed `__chkstk`, `memset` and `memcpy`, which UBE now brings itself, so programs still
+  need no C library). The stack check before a call now counts the frame of the procedure it calls, so
+  even large frames end in error 28 (out of stack space) instead of a crash; a `Main` too large for the
+  stack ends the program at once with exit code 28.
 - **0.0.28** (2026-12-09): reading and writing memory, built in with nothing to declare. `VarPtr(X)` gives
   the address of a variable or a member (a `LongPtr`); `PeekByte`, `PeekInteger`, `PeekLong`, `PeekLongLong`
   and `PeekLongPtr` read at an address, `PokeByte` ... `PokeLongPtr` write there (`PokeLong VarPtr(X), 5`).
