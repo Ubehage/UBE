@@ -26,6 +26,7 @@ Private Const LARGE_FRAME As Long = 4096
 Private Const ERROR_BAD_ADDRESS As Long = 5          'a Peek or Poke where there is no memory, or none that may be written
 Private Const ERROR_SUBSCRIPT As Long = 9            'an index outside an array's bounds, or a dimension it does not have
 Private Const ERROR_OUT_OF_MEMORY As Long = 7        'no memory for a procedure's large array
+Private Const ERROR_LOCKED As Long = 10              'ReDim or Erase of an array whose element is passed ByRef (VB6: This array is fixed or temporarily locked)
 'A local array of more than this many bytes takes its memory from the system at each call, not from the stack
 '(EmitLargeArrays).
 Private Const LARGE_ARRAY As Long = 65536
@@ -75,6 +76,7 @@ Private Type EmitState
   'Temporary Strings (made by &): each lives in a slot of the procedure (an i64, 0 when empty), freed as soon
   'as its value is used, or by the error exits of its statement when the statement fails before that.
   TempSlots As String    'the slots of the expression being written, each with a space before it
+  LockSlots As String    'the lock slots of the expression being written (%lk<node>), each with a space before it
   SlotsMade As String    'every slot of the procedure, each between spaces
   FreeName As String     'the IR name of the library's StringFree, once known
   'Records that hold Strings (RecordHasStrings): the Types whose routines the module needs (RecordRoutine), and
@@ -212,15 +214,18 @@ End Function
 'Writes the routines of dynamic arrays; LLVM drops those a program does not call. A dynamic array's variable
 'holds the address of its block, or null while it has no elements. The block, from
 'the host's @ube.heap.allocate (all 0), holds i64s: at 0 the number of dimensions, at 8 the number of elements, at 16 an
-'element's size, at 24 flags (0), at 32 the address of the elements, at 40 nothing yet, then for each dimension
-'its lower bound and its number of elements (16 bytes each, from 48); the elements follow, the first index
-'running fastest (VB6, measured).
+'element's size, at 24 flags (0), at 32 the address of the elements, at 40 the number of locks, then for each
+'dimension its lower bound and its number of elements (16 bytes each, from 48); the elements follow, the first
+'index running fastest (VB6, measured). While an element is passed ByRef the array is locked, so the element
+'stays where it is: ReDim and Erase return 10 (VB6, measured 2026-12-09).
 'i32 @ube.array.redim(ptr place, ptr limits, i64 dims, i64 size, i1 preserve) gives the array at place the
 'bounds in limits (lower and upper of each dimension, i64s) and returns 0, 9 (an upper bound below its lower
 'bound; with Preserve also another number of dimensions, or another bound than the last upper one) or 7 (no
 'memory, also for more than 2^48 bytes). Without Preserve the old elements are given back first, so a failure
 'leaves none; with Preserve a failure keeps them, and success copies as many as both have (VB6, measured
-'2026-12-09). @ube.array.erase(ptr place) gives an array's elements back.
+'2026-12-09). i32 @ube.array.erase(ptr place) gives an array's elements back (0) unless it is locked (10).
+'Then @ube.array.lock(ptr slot, ptr block) locks a block and keeps it in a slot; @ube.array.unlock(ptr slot)
+'unlocks the block in a slot, if any, and empties it.
 Private Sub EmitArrayRoutines(State As EmitState)
   AddLine State, "define internal i32 @ube.array.redim(ptr %place, ptr %limits, i64 %dims, i64 %size, i1 %preserve) nounwind {"
   AddLine State, "entry:"
@@ -228,6 +233,13 @@ Private Sub EmitArrayRoutines(State As EmitState)
   AddLine State, "  %total = alloca i128"
   AddLine State, "  %old = load ptr, ptr %place"
   AddLine State, "  %hasold = icmp ne ptr %old, null"
+  AddLine State, "  br i1 %hasold, label %guard, label %choose"
+  AddLine State, "guard:"
+  AddLine State, "  %oldlocksp = getelementptr i8, ptr %old, i64 40"
+  AddLine State, "  %oldlocks = load i64, ptr %oldlocksp"
+  AddLine State, "  %locked = icmp ne i64 %oldlocks, 0"
+  AddLine State, "  br i1 %locked, label %busy, label %choose"
+  AddLine State, "choose:"
   AddLine State, "  %keep = and i1 %preserve, %hasold"
   AddLine State, "  br i1 %keep, label %check, label %drop"
   AddLine State, "drop:"
@@ -367,15 +379,48 @@ Private Sub EmitArrayRoutines(State As EmitState)
   AddLine State, "  ret i32 9"
   AddLine State, "nomemory:"
   AddLine State, "  ret i32 7"
+  AddLine State, "busy:"
+  AddLine State, "  ret i32 10"
   AddLine State, "}"
-  AddLine State, "define internal void @ube.array.erase(ptr %place) nounwind {"
+  AddLine State, "define internal i32 @ube.array.erase(ptr %place) nounwind {"
   AddLine State, "entry:"
   AddLine State, "  %block = load ptr, ptr %place"
   AddLine State, "  %set = icmp ne ptr %block, null"
-  AddLine State, "  br i1 %set, label %release, label %done"
+  AddLine State, "  br i1 %set, label %guard, label %done"
+  AddLine State, "guard:"
+  AddLine State, "  %locksp = getelementptr i8, ptr %block, i64 40"
+  AddLine State, "  %locks = load i64, ptr %locksp"
+  AddLine State, "  %locked = icmp ne i64 %locks, 0"
+  AddLine State, "  br i1 %locked, label %busy, label %release"
   AddLine State, "release:"
   AddLine State, "  store ptr null, ptr %place"
   AddLine State, "  call void @ube.heap.free(ptr %block)"
+  AddLine State, "  br label %done"
+  AddLine State, "done:"
+  AddLine State, "  ret i32 0"
+  AddLine State, "busy:"
+  AddLine State, "  ret i32 10"
+  AddLine State, "}"
+  AddLine State, "define internal void @ube.array.lock(ptr %slot, ptr %block) nounwind {"
+  AddLine State, "entry:"
+  AddLine State, "  store ptr %block, ptr %slot"
+  AddLine State, "  %locksp = getelementptr i8, ptr %block, i64 40"
+  AddLine State, "  %locks = load i64, ptr %locksp"
+  AddLine State, "  %more = add i64 %locks, 1"
+  AddLine State, "  store i64 %more, ptr %locksp"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+  AddLine State, "define internal void @ube.array.unlock(ptr %slot) nounwind {"
+  AddLine State, "entry:"
+  AddLine State, "  %block = load ptr, ptr %slot"
+  AddLine State, "  %set = icmp ne ptr %block, null"
+  AddLine State, "  br i1 %set, label %unlock, label %done"
+  AddLine State, "unlock:"
+  AddLine State, "  store ptr null, ptr %slot"
+  AddLine State, "  %locksp = getelementptr i8, ptr %block, i64 40"
+  AddLine State, "  %locks = load i64, ptr %locksp"
+  AddLine State, "  %fewer = sub i64 %locks, 1"
+  AddLine State, "  store i64 %fewer, ptr %locksp"
   AddLine State, "  br label %done"
   AddLine State, "done:"
   AddLine State, "  ret void"
@@ -416,6 +461,7 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   State.EntryAllocas = ""
   State.FrameBytes = 0
   State.TempSlots = ""
+  State.LockSlots = ""
   State.SlotsMade = " "
   State.ResultPlaces = " "
   AddLine State, ""
@@ -591,7 +637,7 @@ Private Sub EmitFreeDynamicArrays(Unit As SourceUnit, State As EmitState, ByVal 
 
   Node = Unit.Nodes(Procedure).FirstChild
   Do While (Node <> 0)
-    If IsDynamicArray(Unit, Node) Then AddLine State, "  call void @ube.array.erase(ptr " & VariableName(Unit, Node) & ")"
+    If IsDynamicArray(Unit, Node) Then AddLine State, "  call i32 @ube.array.erase(ptr " & VariableName(Unit, Node) & ")"
     Node = NextInSource(Unit, Node, Procedure)
   Loop
 End Sub
@@ -1137,8 +1183,30 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
     AddLine State, "  " & Name & " = " & Widen & " " & Returns & " " & Name & ".value to i128"
     EmitCall = Name
   End If
-  If (Unit.Nodes(CallNode).Kind = NODE_CALL) Then EmitStringArgumentsDone Unit, State, CallNode
+  If (Unit.Nodes(CallNode).Kind = NODE_CALL) Then
+    'The arrays whose elements it got are unlocked, also when it left by Err.Raise.
+    Argument = Unit.Nodes(CallNode).FirstChild
+    Do While (Argument <> 0)
+      If LocksArray(Unit, Argument) Then AddLine State, "  call void @ube.array.unlock(ptr %lk" & CStr(Argument) & ")"
+      Argument = Unit.Nodes(Argument).NextSibling
+    Loop
+    EmitStringArgumentsDone Unit, State, CallNode
+  End If
   EmitRaisedCheck State, Name, Prefix
+End Function
+
+'Tells whether an argument (NODE_ARGUMENT) of a call locks an array: an element of a dynamic array passed
+'ByRef itself. The array is locked when the element is worked out (EmitIndex) and unlocked when the call
+'returns (EmitCall) or the statement fails (EmitErrorExits), so the element cannot be given back meanwhile.
+Private Function LocksArray(Unit As SourceUnit, ByVal Argument As Long) As Boolean
+  Dim Element As Long
+
+  If (Unit.Nodes(Argument).Kind <> NODE_ARGUMENT) Then Exit Function
+  If ((Unit.Nodes(Argument).Flags <> ARGUMENT_BY_REFERENCE) Or (Unit.Nodes(Argument).Link = 0)) Then Exit Function
+  Element = Unit.Nodes(Argument).FirstChild
+  If (Element = 0) Then Exit Function
+  If (Unit.Nodes(Element).Kind <> NODE_INDEX) Then Exit Function
+  LocksArray = (Unit.Nodes(ArrayOf(Unit, Element)).Bounds = DYNAMIC_BOUNDS)
 End Function
 
 'Writes what follows a call (CallNode) for its String arguments that are no variable passed ByRef itself,
@@ -2048,7 +2116,7 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
           EmitReDim Unit, State, Node, Label
           Node = Unit.Nodes(Node).NextSibling
         Case NODE_ERASE
-          EmitErase Unit, State, Node
+          EmitErase Unit, State, Node, Label
           Node = Unit.Nodes(Node).NextSibling
         Case NODE_ERR_CLEAR
           'Only Err.Clear clears LastDllError too (VB6, measured 2026-12-09).
@@ -2265,9 +2333,11 @@ Private Sub EmitErrorExits(State As EmitState, ByVal Prefix As String, ByVal Tar
   Dim Site As Long
   Dim Slots As String
 
-  'The temporary Strings the expression had made so far are freed on every exit (a slot not reached is 0).
-  Slots = State.TempSlots
+  'The temporary Strings the expression had made so far are freed on every exit (a slot not reached is 0),
+  'and the arrays it locked are unlocked (a slot not locked or unlocked already is null).
+  Slots = State.TempSlots & State.LockSlots
   State.TempSlots = ""
+  State.LockSlots = ""
   Site = NewSite(State, Target)
   AddLine State, Prefix & ".overflow:"
   EmitSetError State, ERROR_OVERFLOW
@@ -2301,7 +2371,8 @@ Private Sub EmitErrorExits(State As EmitState, ByVal Prefix As String, ByVal Tar
   EmitErrorJump State, Site, Target
 End Sub
 
-'Frees the temporary Strings in a list of slots (" %c5 %c9.l ..."), on an error exit.
+'Frees the temporary Strings in a list of slots (" %c5 %c9.l ..."), and unlocks the arrays of lock slots
+'(%lk<node>) in it, on an error exit.
 Private Sub EmitReleaseTemps(State As EmitState, ByVal Slots As String)
   Dim Start As Long
   Dim Finish As Long
@@ -2310,7 +2381,11 @@ Private Sub EmitReleaseTemps(State As EmitState, ByVal Slots As String)
   Do While (Start <= Len(Slots))
     Finish = InStr(Start, Slots, " ")
     If (Finish = 0) Then Finish = (Len(Slots) + 1)
-    EmitReleaseTemp State, Mid$(Slots, Start, (Finish - Start))
+    If (Mid$(Slots, Start, 3) = "%lk") Then
+      AddLine State, "  call void @ube.array.unlock(ptr " & Mid$(Slots, Start, (Finish - Start)) & ")"
+    Else
+      EmitReleaseTemp State, Mid$(Slots, Start, (Finish - Start))
+    End If
     Start = (Finish + 1)
   Loop
 End Sub
@@ -2411,23 +2486,35 @@ Private Sub EmitReDim(Unit As SourceUnit, State As EmitState, ByVal Statement As
   If (Unit.Nodes(Statement).Flags = 1) Then Keeps = "true" Else Keeps = "false"
   AddLine State, "  %" & Prefix & ".result = call i32 @ube.array.redim(ptr " & VariableName(Unit, DimNode) & ", ptr " & Limits & ", i64 " & _
     CStr(Count \ 2) & ", i64 " & CStr(TypeBits(Unit.Nodes(DimNode).Flags) \ 8) & ", i1 " & Keeps & ")"
-  AddLine State, "  switch i32 %" & Prefix & ".result, label %" & Prefix & ".end [i32 7, label %" & Prefix & ".nomemory i32 9, label %" & Prefix & ".bounds]"
+  AddLine State, "  switch i32 %" & Prefix & ".result, label %" & Prefix & ".end [i32 7, label %" & Prefix & ".nomemory i32 9, label %" & _
+    Prefix & ".bounds i32 10, label %" & Prefix & ".locked]"
   Slots = State.TempSlots
   AddLine State, Prefix & ".nomemory:"
   EmitSetError State, ERROR_OUT_OF_MEMORY
+  EmitReleaseTemps State, Slots
+  EmitErrorJump State, NewSite(State, Prefix & ".end"), Prefix & ".end"
+  AddLine State, Prefix & ".locked:"
+  EmitSetError State, ERROR_LOCKED
   EmitReleaseTemps State, Slots
   EmitErrorJump State, NewSite(State, Prefix & ".end"), Prefix & ".end"
   EmitErrorExits State, Prefix, Prefix & ".end"
   AddLine State, Prefix & ".end:"
 End Sub
 
-'Writes one array of an Erase: a dynamic array's elements are given back, a fixed array's set to 0.
-Private Sub EmitErase(Unit As SourceUnit, State As EmitState, ByVal Statement As Long)
+'Writes one array of an Erase as the statement whose block is Prefix: a dynamic array's elements are given
+'back (error 10 while it is locked), a fixed array's set to 0.
+Private Sub EmitErase(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Prefix As String)
   Dim DimNode As Long
 
   DimNode = Unit.Nodes(Statement).Link
   If (Unit.Nodes(DimNode).Bounds = DYNAMIC_BOUNDS) Then
-    AddLine State, "  call void @ube.array.erase(ptr " & VariableName(Unit, DimNode) & ")"
+    AddLine State, "  %" & Prefix & ".result = call i32 @ube.array.erase(ptr " & VariableName(Unit, DimNode) & ")"
+    AddLine State, "  %" & Prefix & ".failed = icmp ne i32 %" & Prefix & ".result, 0"
+    AddLine State, "  br i1 %" & Prefix & ".failed, label %" & Prefix & ".locked, label %" & Prefix & ".end"
+    AddLine State, Prefix & ".locked:"
+    EmitSetError State, ERROR_LOCKED
+    EmitErrorJump State, NewSite(State, Prefix & ".end"), Prefix & ".end"
+    AddLine State, Prefix & ".end:"
   Else
     AddLine State, "  call void @llvm.memset.p0.i64(ptr " & VariableName(Unit, DimNode) & ", i8 0, i64 " & CStr(Unit.Nodes(DimNode).Size) & ", i1 false)"
   End If
@@ -2501,6 +2588,7 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
     AddLine State, Prefix & ".store:"
     AddLine State, "  " & Fits & ".value = trunc i128 " & Value & " to " & IRType(TargetType)
   End If
+  If (Len(Target) = 0) Then Target = EmitStoredElement(Unit, State, Unit.Nodes(Statement).Index, Prefix)
   AddLine State, "  store " & IRType(TargetType) & " " & Fits & ".value, ptr " & Target
   AddLine State, "  br label %" & Prefix & ".end"
   EmitErrorExits State, Prefix, Prefix & ".end"
@@ -2885,9 +2973,20 @@ Private Sub EmitIndex(Unit As SourceUnit, State As EmitState, ByVal Node As Long
   TypeCode = Unit.Nodes(DimNode).Flags
   'An array in a record (.V(2)) needs its With block set (error 91).
   EmitWithCheck Unit, State, Node, Prefix
+  If (Unit.Nodes(DimNode).Bounds = DYNAMIC_BOUNDS) Then
+    If (Unit.Nodes(Node).Flags = CALL_TARGET) Then
+      'A dynamic array's element that a value is stored into is found when the value is ready, so a ReDim
+      'in the value cannot leave it in given-back memory (EmitAssignment).
+      State.Values(Node) = ""
+      Exit Sub
+    End If
+  End If
   Name = NewTemp(State)
   If (Unit.Nodes(DimNode).Bounds = DYNAMIC_BOUNDS) Then
     Base = EmitDynamicElement(Unit, State, Node, DimNode, Name, Prefix)
+    If IsPassedByReference(Unit, Node, Top) Then
+      If LocksArray(Unit, (Node + 1)) Then EmitLock State, "%lk" & CStr(Node + 1), Name & ".block"
+    End If
   Else
     Base = EmitFixedElement(Unit, State, Node, DimNode, Name, Prefix)
   End If
@@ -2908,6 +3007,32 @@ Private Sub EmitIndex(Unit As SourceUnit, State As EmitState, ByVal Node As Long
   AddLine State, "  " & Name & ".wide = " & Widen & " " & IRType(TypeCode) & " " & Name & " to i128"
   State.Values(Node) = Name & ".wide"
 End Sub
+
+'Locks the array whose block is Block for an element passed ByRef, keeping it in the lock slot Slot
+'(allocated once, null at the start) for the unlock (LocksArray).
+Private Sub EmitLock(State As EmitState, ByVal Slot As String, ByVal Block As String)
+  If (InStr(State.SlotsMade, " " & Slot & " ") = 0) Then
+    State.SlotsMade = State.SlotsMade & Slot & " "
+    State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Slot & " = alloca ptr" & vbLf & "  store ptr null, ptr " & Slot
+    AddFrame State, 16
+  End If
+  AddLine State, "  call void @ube.array.lock(ptr " & Slot & ", ptr " & Block & ")"
+  State.LockSlots = State.LockSlots & " " & Slot
+End Sub
+
+'Works out where the element of a dynamic array that a value is stored into is (Element: the assignment's
+'target, a NODE_INDEX whose indexes are worked out), when the value is ready (EmitIndex). Returns its address.
+Private Function EmitStoredElement(Unit As SourceUnit, State As EmitState, ByVal Element As Long, ByVal Prefix As String) As String
+  Dim Name As String
+  Dim DimNode As Long
+  Dim Base As String
+
+  DimNode = ArrayOf(Unit, Element)
+  Name = NewTemp(State)
+  Base = EmitDynamicElement(Unit, State, Element, DimNode, Name, Prefix)
+  AddLine State, "  " & Name & ".p = getelementptr " & ElementIRType(Unit, DimNode) & ", ptr " & Base & ", i64 " & Name & ".at"
+  EmitStoredElement = Name & ".p"
+End Function
 
 'Works out where an element of an array with fixed bounds is (for EmitIndex, whose temporary is Name): every
 'index must be inside its dimension's bounds, else the statement ends with error 9 (Prefix.bounds). Sets

@@ -1,0 +1,4 @@
+# The lock starts when the element is worked out: a later argument that ReDims the array gets error 10
+# (VB6, measured 2026-12-09). In UBE the failed ReDim abandons only its own statement, so the call is made.
+compiler-exit = 0
+program-exit = 1010010
