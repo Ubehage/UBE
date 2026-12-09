@@ -1,5 +1,11 @@
 UBE: list of changes, newest first.
 
+- **0.0.51** (2026-12-09): Dynamic arrays of Strings (`Dim S() As String`, `ReDim`, `ReDim Preserve`,
+  `Erase`) and arrays of Strings as parameters (`Sub F(S() As String)`), fixed and dynamic. Strings are given
+  back when the array shrinks, is erased or goes out of scope, so memory does not grow. `Erase` of a fixed
+  String array makes every element "" (as in VB6). A String stored into an element (`S(I) = F()`, and the
+  `Mid$` statement) finds the element after the value is ready, as for numbers since 0.0.49. Fixed: a
+  String array passed to a procedure no longer stops the compiler with an internal error.
 - **0.0.50** (2026-12-09): Arrays as parameters. `Sub Fill(A() As Long)` gets the caller's array itself:
   `Fill A`, `Fill A()`, `Call Fill(A)` and `Module2.Fill A`. A dynamic array can be given new bounds or
   erased inside (`ReDim A(1 To N)`); a fixed array passed in keeps its bounds (ReDim is error 10, as in

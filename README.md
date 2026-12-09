@@ -62,7 +62,7 @@ The road ahead:
   `Console.Color 14, 1`).
 - **Tested:** over 1700 test cases, and a test that feeds the compiler over six thousand damaged files:
   it never crashes.
-- **Next:** dynamic arrays of Strings and records.
+- **Next:** dynamic arrays of records (Types).
 
 ## Frequently Asked Questions
 

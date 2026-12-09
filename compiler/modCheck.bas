@@ -1281,7 +1281,7 @@ Private Function CheckSignature(Unit As SourceUnit, ByVal Procedure As Long) As 
           If (Unit.Nodes(Unit.Nodes(Procedure).LastChild).Kind = NODE_LIBRARY) Then
             SetErrorAt Unit, Unit.Nodes(Node).Token, "Arrays in a Declare are not supported yet."
             Exit Function
-          ElseIf ((Unit.Nodes(Node).Flags = TYPE_STRING) Or (Unit.Nodes(Node).Flags = TYPE_RECORD)) Then
+          ElseIf (Unit.Nodes(Node).Flags = TYPE_RECORD) Then
             SetErrorAt Unit, Unit.Nodes(Node).Token, "An array parameter of " & TypeTitle(Unit.Nodes(Node).Flags, False) & " (" & _
               TokenText(Unit, Unit.Nodes(Node).Token) & "() As " & TokenText(Unit, Unit.Nodes(Node).Extra) & ") is not supported yet."
             Exit Function
@@ -3060,10 +3060,6 @@ Private Function CheckDim(Unit As SourceUnit, Names As NameTable, ByVal Procedur
     Exit Function
   End If
   If (Unit.Nodes(Node).Bounds = DYNAMIC_BOUNDS) Then
-    If (Unit.Nodes(Node).Flags = TYPE_STRING) Then
-      SetErrorAt Unit, Unit.Nodes(Node).Token, "A dynamic array of Strings (" & TokenText(Unit, Unit.Nodes(Node).Token) & "() As String) is not supported yet."
-      Exit Function
-    End If
     If (Unit.Nodes(Node).Flags = TYPE_RECORD) Then
       SetErrorAt Unit, Unit.Nodes(Node).Token, "A dynamic array of records (" & TokenText(Unit, Unit.Nodes(Node).Token) & "() As " & _
         TokenText(Unit, Unit.Nodes(Node).Extra) & ") is not supported yet."
@@ -3153,20 +3149,28 @@ Private Function CheckReDim(Unit As SourceUnit, Scope As NameScope, ByVal Node A
     End If
     Bound = Unit.Nodes(Bound).NextSibling
   Loop
+  'Its Strings are given back by the library's StringFree.
+  If (Unit.Nodes(Found).Flags = TYPE_STRING) Then
+    If Not RequireStrings(Unit, Scope, Token) Then Exit Function
+  End If
   Unit.Nodes(Node).Link = Found
   CheckReDim = True
 End Function
 
-'Checks one array of an Erase (Node: NODE_ERASE): any array of whole numbers or Booleans (a fixed one is set to
-'0, a dynamic one given back). Sets Link to the array's Dim. Returns False after recording an error.
+'Checks one array of an Erase (Node: NODE_ERASE): any array of whole numbers, Booleans or Strings (a fixed one
+'is set to 0 or "", a dynamic one given back). Sets Link to the array's Dim. Returns False after recording an
+'error.
 Private Function CheckErase(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long) As Boolean
   Dim Found As Long
 
   Found = FindArrayStatement(Unit, Scope, Node, "Erase")
   If (Found = 0) Then Exit Function
-  If ((Unit.Nodes(Found).Flags = TYPE_STRING) Or (Unit.Nodes(Found).Flags = TYPE_RECORD)) Then
+  If (Unit.Nodes(Found).Flags = TYPE_RECORD) Then
     SetErrorAt Unit, Unit.Nodes(Node).Token, "Erase of an array of " & TypeTitle(Unit.Nodes(Found).Flags, False) & " is not supported yet."
     Exit Function
+  End If
+  If (Unit.Nodes(Found).Flags = TYPE_STRING) Then
+    If Not RequireStrings(Unit, Scope, Unit.Nodes(Node).Token) Then Exit Function
   End If
   Unit.Nodes(Node).Link = Found
   CheckErase = True
