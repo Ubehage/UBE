@@ -1,0 +1,4 @@
+# Writing does not change Err (error 6 from a failed store stays).
+compiler-exit = 0
+program-exit = 6
+program-output = expected.txt

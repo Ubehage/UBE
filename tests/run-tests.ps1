@@ -18,6 +18,12 @@
 #   no-message     = yes     the compiler must print nothing
 #   program-exit   = <exit code the made program must give>; only when compiler-exit is 0
 #   program-output = <file in the case folder with the made program's exact standard output>
+#   program-output-length = <number of bytes the made program's standard output must have>
+#   program-input  = <file in the case folder whose bytes are the made program's standard input>  (default: none)
+#   program-output-closed = yes   the made program's standard output is a pipe whose reading end is closed
+#   program-console = yes   the made program runs on a console of its own that has no window (console-host.exe,
+#                    made by this script); program-output is then what that console shows: each line up to the
+#                    cursor without its trailing spaces, ending in LF. program-input is typed into the console.
 #   program-imports = <the made program's imports: "dll!function, ...">; "" for none
 #   program-memory-limit = <MB>  the made program runs in a job that lets it commit at most this much memory,
 #                    so running out of memory can be tested without touching the PC's own; its output is not
@@ -110,7 +116,7 @@ namespace UbeTests {
 
 # Runs a program hidden with a time limit. Returns exit code, standard output, standard error, time and
 # whether it was stopped. A stopped program is killed with everything it started.
-function Invoke-Hidden([string]$File, [string]$Arguments, [int]$LimitMs) {
+function Invoke-Hidden([string]$File, [string]$Arguments, [int]$LimitMs, [byte[]]$InputBytes = $null, [bool]$CloseOutput = $false) {
     $info = New-Object System.Diagnostics.ProcessStartInfo
     $info.FileName = $File
     $info.Arguments = $Arguments
@@ -119,12 +125,25 @@ function Invoke-Hidden([string]$File, [string]$Arguments, [int]$LimitMs) {
     $info.RedirectStandardInput = $true
     $info.RedirectStandardOutput = $true
     $info.RedirectStandardError = $true
-    $info.StandardOutputEncoding = $Utf8
+    if (-not $CloseOutput) { $info.StandardOutputEncoding = $Utf8 }
     $info.StandardErrorEncoding = $Utf8
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $process = [Diagnostics.Process]::Start($info)
-    $process.StandardInput.Close()
-    $outTask = $process.StandardOutput.ReadToEndAsync()
+    $outBytes = $null
+    if ($CloseOutput) {
+        $process.StandardOutput.Close()
+        $outTask = $null
+    } else {
+        # Read as bytes, so the length can be checked and the text decoded exactly once.
+        $outBytes = New-Object IO.MemoryStream
+        $outTask = $process.StandardOutput.BaseStream.CopyToAsync($outBytes)
+    }
+    if ($null -ne $InputBytes) {
+        # Written on its own task, so a program that writes before it reads cannot block it.
+        $inTask = $process.StandardInput.BaseStream.WriteAsync($InputBytes, 0, $InputBytes.Length)
+        try { $inTask.Wait($LimitMs) | Out-Null } catch { }
+    }
+    try { $process.StandardInput.Close() } catch { }
     $errTask = $process.StandardError.ReadToEndAsync()
     $stopped = $false
     if (-not $process.WaitForExit($LimitMs)) {
@@ -136,7 +155,112 @@ function Invoke-Hidden([string]$File, [string]$Arguments, [int]$LimitMs) {
     $watch.Stop()
     $code = $null
     if (-not $stopped) { $code = $process.ExitCode }
-    return @{ Exit = $code; Out = $outTask.Result; Err = $errTask.Result; Ms = $watch.ElapsedMilliseconds; Stopped = $stopped }
+    $out = ''
+    $outLength = 0
+    if ($null -ne $outTask) {
+        $outTask.Wait()
+        $outLength = $outBytes.Length
+        $out = $Utf8.GetString($outBytes.ToArray())
+    }
+    return @{ Exit = $code; Out = $out; OutLength = $outLength; Err = $errTask.Result; Ms = $watch.ElapsedMilliseconds; Stopped = $stopped }
+}
+
+# The source of console-host.exe (program-console): runs a program on this process's own console, which has no
+# window when the script starts it (120 columns wide), with the console as its standard input, output and error; types the bytes
+# of an input file (UTF-8) into the console first; then writes what the console shows to standard output as
+# UTF-8 and exits with the program's exit code (250: no console, 251: stopped after 10 seconds).
+$ConsoleHostSource = @"
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class ConsoleHost {
+    [StructLayout(LayoutKind.Sequential)] struct SecurityAttributes { public int Length; public IntPtr Descriptor; public int Inherit; }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct StartupInfo {
+        public int cb; public string Reserved; public string Desktop; public string Title;
+        public int X; public int Y; public int XSize; public int YSize; public int XChars; public int YChars;
+        public int Fill; public int Flags; public short ShowWindow; public short Reserved2; public IntPtr Reserved3;
+        public IntPtr StdInput; public IntPtr StdOutput; public IntPtr StdError; }
+    [StructLayout(LayoutKind.Sequential)] struct ProcessInformation { public IntPtr Process; public IntPtr Thread; public int ProcessId; public int ThreadId; }
+    [StructLayout(LayoutKind.Sequential)] struct Coord { public short X; public short Y; }
+    [StructLayout(LayoutKind.Sequential)] struct BufferInfo { public Coord Size; public Coord Cursor; public short Attributes; public short Left; public short Top; public short Right; public short Bottom; public Coord MaximumWindow; }
+    [StructLayout(LayoutKind.Explicit, CharSet = CharSet.Unicode)] struct InputRecord {
+        [FieldOffset(0)] public short EventType; [FieldOffset(4)] public int KeyDown; [FieldOffset(8)] public short RepeatCount;
+        [FieldOffset(10)] public short VirtualKey; [FieldOffset(12)] public short ScanCode; [FieldOffset(14)] public char Character;
+        [FieldOffset(16)] public int ControlKeys; }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateFileW(string name, uint access, uint share, ref SecurityAttributes security, uint disposition, uint flags, IntPtr template);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcessW(string application, StringBuilder commandLine, IntPtr processSecurity, IntPtr threadSecurity, bool inherit, uint flags, IntPtr environment, string directory, ref StartupInfo startup, out ProcessInformation information);
+    [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
+    [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr process, out int code);
+    [DllImport("kernel32.dll")] static extern bool TerminateProcess(IntPtr process, int code);
+    [DllImport("kernel32.dll")] static extern bool SetConsoleScreenBufferSize(IntPtr output, Coord size);
+    [DllImport("kernel32.dll")] static extern bool GetConsoleScreenBufferInfo(IntPtr output, out BufferInfo info);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool ReadConsoleOutputCharacterW(IntPtr output, [Out] char[] text, int length, Coord start, out int read);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool WriteConsoleInputW(IntPtr input, InputRecord[] records, int count, out int written);
+
+    public static int Main(string[] arguments) {
+        SecurityAttributes security = new SecurityAttributes();
+        security.Length = Marshal.SizeOf(typeof(SecurityAttributes));
+        security.Inherit = 1;
+        IntPtr output = CreateFileW("CONOUT$", 0xC0000000, 3, ref security, 3, 0, IntPtr.Zero);
+        IntPtr input = CreateFileW("CONIN$", 0xC0000000, 3, ref security, 3, 0, IntPtr.Zero);
+        if (output == new IntPtr(-1) || input == new IntPtr(-1)) { return 250; }
+        Coord size = new Coord(); size.X = 120; size.Y = 3000;
+        SetConsoleScreenBufferSize(output, size);
+        if (arguments.Length > 1) {
+            string text = new UTF8Encoding(false).GetString(File.ReadAllBytes(arguments[1]));
+            InputRecord[] records = new InputRecord[text.Length * 2];
+            int count = 0;
+            foreach (char c in text) {
+                if (c == '\r') { continue; }
+                char key = c;
+                short virtualKey = 0;
+                if (c == '\n') { key = '\r'; virtualKey = 13; }
+                for (int down = 1; down >= 0; down--) {
+                    records[count].EventType = 1; records[count].KeyDown = down; records[count].RepeatCount = 1;
+                    records[count].VirtualKey = virtualKey; records[count].Character = key; count++;
+                }
+            }
+            int written;
+            if (count > 0) { WriteConsoleInputW(input, records, count, out written); }
+        }
+        StartupInfo startup = new StartupInfo();
+        startup.cb = Marshal.SizeOf(typeof(StartupInfo));
+        startup.Flags = 0x100;
+        startup.StdInput = input; startup.StdOutput = output; startup.StdError = output;
+        ProcessInformation information;
+        if (!CreateProcessW(null, new StringBuilder("\"" + arguments[0] + "\""), IntPtr.Zero, IntPtr.Zero, true, 0, IntPtr.Zero, null, ref startup, out information)) { return 252; }
+        int exit = 251;
+        if (WaitForSingleObject(information.Process, 10000) != 0) { TerminateProcess(information.Process, 251); }
+        else { GetExitCodeProcess(information.Process, out exit); }
+        BufferInfo info;
+        GetConsoleScreenBufferInfo(output, out info);
+        int last = info.Cursor.Y;
+        if (info.Cursor.X == 0) { last--; }
+        StringBuilder shown = new StringBuilder();
+        char[] row = new char[info.Size.X];
+        for (short y = 0; y <= last; y++) {
+            Coord start = new Coord(); start.X = 0; start.Y = y;
+            int read;
+            ReadConsoleOutputCharacterW(output, row, row.Length, start, out read);
+            shown.Append(new string(row, 0, read).TrimEnd(' ')).Append('\n');
+        }
+        byte[] bytes = new UTF8Encoding(false).GetBytes(shown.ToString());
+        using (Stream stdout = Console.OpenStandardOutput()) { stdout.Write(bytes, 0, bytes.Length); }
+        return exit;
+    }
+}
+"@
+
+# Makes console-host.exe in the work folder the first time a case needs it; returns its path.
+function Get-ConsoleHost {
+    $path = Join-Path $Work 'console-host.exe'
+    if (-not (Test-Path -LiteralPath $path)) {
+        Add-Type -TypeDefinition $ConsoleHostSource -Language CSharp -OutputAssembly $path -OutputType ConsoleApplication
+    }
+    return $path
 }
 
 # Returns a program's imports as "dll!function, ..." in the order the file lists them (llvm-readobj).
@@ -298,7 +422,15 @@ function Invoke-Case([string]$Folder) {
                 $code = [UbeTests.Limited]::Run($output, [long]$case['program-memory-limit'] * 1MB, 10000)
                 $program = @{ Exit = $code; Out = ''; Stopped = ($null -eq $code) }
             } else {
-                $program = Invoke-Hidden $output '' 10000
+                $inputBytes = $null
+                if ($case.ContainsKey('program-input')) { $inputBytes = [IO.File]::ReadAllBytes((Join-Path $Folder $case['program-input'])) }
+                if ($case['program-console'] -eq 'yes') {
+                    $arguments = '"' + $output + '"'
+                    if ($case.ContainsKey('program-input')) { $arguments += ' "' + (Join-Path $Folder $case['program-input']) + '"' }
+                    $program = Invoke-Hidden (Get-ConsoleHost) $arguments 15000
+                } else {
+                    $program = Invoke-Hidden $output '' 10000 $inputBytes ($case['program-output-closed'] -eq 'yes')
+                }
             }
             if ($program.Stopped) {
                 [void]$reasons.Add('the made program was stopped after 10000 ms')
@@ -312,6 +444,8 @@ function Invoke-Case([string]$Folder) {
             if ($case.ContainsKey('program-output')) {
                 $expected = $Utf8.GetString([IO.File]::ReadAllBytes((Join-Path $Folder $case['program-output'])))
                 if ($program.Out -cne $expected) { [void]$reasons.Add("the made program's output differs: '$($program.Out)'") }
+            } elseif ($case.ContainsKey('program-output-length')) {
+                if ($program.OutLength -ne [long]$case['program-output-length']) { [void]$reasons.Add("the made program wrote $($program.OutLength) bytes, expected $($case['program-output-length'])") }
             } elseif ($program.Out.Length -gt 0) {
                 [void]$reasons.Add("the made program wrote output: '$($program.Out.Trim())'")
             }

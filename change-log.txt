@@ -1,5 +1,9 @@
 UBE: list of changes, newest first.
 
+- **0.0.45** (2026-12-09): Writing to the console. The library's new module `Console`:
+  `Console.WriteLine "Hello"` writes a line, `Console.WriteText "Hi"` writes without a line end; the prefix
+  may be left out (`WriteLine 5`). Numbers are written as their digits, Booleans as True or False. A console
+  gets the text as it is; a pipe or a file gets UTF-8. Output nobody reads any more is dropped.
 - **0.0.44** (2026-12-09): A String stored in a number and a number in a String. Any store converts:
   `L = S`, `L = "7"`, `S = L + 1`, `S = True`, into elements and members, a Function's value and `ByVal`
   arguments. The text is read the same on every PC: spaces, a sign, digits with `.` as the decimal point

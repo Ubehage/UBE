@@ -54,14 +54,15 @@ The road ahead:
   `PokeLong` and the other sizes), fixed-size arrays of whole numbers and of records, also in a `Type`
   (`Dim A(1 To 10) As Long`, up to 60 dimensions, `LBound`, `UBound`, `T(I).L`, `R.V(2)`, `Option Base`,
   large local arrays off the stack), programs
-  of several modules (also `Module2.S`), a library written in UBE (so far `Abs` and `Sgn`), and the first
+  of several modules (also `Module2.S`), a library written in UBE (so far `Abs`, `Sgn` and the console), and the first
   strings (`Dim S As String`, `S = "text"`, `S = T & "x"`, comparisons, `Len`, `Mid$`, `Left$`, `Right$`,
   `AscW`, `ChrW$`, `String$`, the `Mid$` statement, String parameters and Functions that return a String,
   String constants, `Select Case` on Strings, arrays of Strings, Strings in a `Type`, a String stored in a
-  number and back).
+  number and back), and writing to the console (`Console.WriteLine "Hello"`).
 - **Tested:** over 1700 test cases, and a test that feeds the compiler over six thousand damaged files:
   it never crashes.
-- **Next:** console output and input.
+- **Next:** reading from the console (`Console.ReadLine`), then keystrokes (`Console.InKey`, `Console.ReadKey`)
+  and text colors (`Console.Color 14, 1`).
 
 ## Frequently Asked Questions
 

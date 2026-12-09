@@ -2,7 +2,8 @@ Attribute VB_Name = "Platform"
 'What UBE's library needs from Windows, behind names every system's library has (std-lib\win-lib for
 'Windows; Linux and macOS get their own module of this name): memory from the process heap, and copying and
 'comparing memory through the system, not with Peek and Poke, so a program that uses neither does not get
-'their fault handling. Only Windows' library lists this module (UBEWin.vbp).
+'their fault handling; and writing to standard output (the console). Only Windows' library lists this module
+'(UBEWin.vbp).
 Option Explicit
 
 Private Declare Function GetProcessHeap Lib "kernel32" () As LongPtr
@@ -10,9 +11,18 @@ Private Declare Function HeapAlloc Lib "kernel32" (ByVal Heap As LongPtr, ByVal 
 Private Declare Function HeapFree Lib "kernel32" (ByVal Heap As LongPtr, ByVal Flags As Long, ByVal Address As LongPtr) As Long
 Private Declare Sub RtlMoveMemory Lib "kernel32" (ByVal Destination As LongPtr, ByVal Source As LongPtr, ByVal Length As LongPtr)
 Private Declare Function RtlCompareMemory Lib "ntdll" (ByVal First As LongPtr, ByVal Second As LongPtr, ByVal Length As LongPtr) As LongPtr
+Private Declare Function GetStdHandle Lib "kernel32" (ByVal Which As Long) As LongPtr
+Private Declare Function GetConsoleMode Lib "kernel32" (ByVal Handle As LongPtr, ByRef Mode As Long) As Long
+Private Declare Function WriteConsoleW Lib "kernel32" (ByVal Handle As LongPtr, ByVal Buffer As LongPtr, ByVal Count As Long, ByRef Written As Long, ByVal Reserved As LongPtr) As Long
+Private Declare Function WriteFile Lib "kernel32" (ByVal Handle As LongPtr, ByVal Buffer As LongPtr, ByVal Count As Long, ByRef Written As Long, ByVal Overlapped As LongPtr) As Long
 
 'The process heap, found at the first block asked for.
 Private Heap As LongPtr
+
+'Standard output and what it is (0 not looked at yet, 1 a console, 2 a pipe, a file or nothing), found at the
+'first write.
+Private OutputHandle As LongPtr
+Private OutputKind As Long
 
 'Returns the address of a new block of Bytes bytes, or 0 when there is no memory for it.
 Public Function PlatformAllocate(ByVal Bytes As LongPtr) As LongPtr
@@ -33,4 +43,50 @@ End Sub
 'Returns how many bytes at the start of First and Second (Length bytes each) are the same.
 Public Function PlatformCompare(ByVal First As LongPtr, ByVal Second As LongPtr, ByVal Length As LongPtr) As LongPtr
   PlatformCompare = RtlCompareMemory(First, Second, Length)
+End Function
+
+'Returns True when standard output is a console, which takes UTF-16 text (PlatformWriteConsole); otherwise it
+'is a pipe or a file, which takes bytes (PlatformWriteBytes).
+Public Function PlatformOutputIsConsole() As Boolean
+  Dim Mode As Long
+
+  If (OutputKind = 0) Then
+    OutputHandle = GetStdHandle(-11)
+    If (GetConsoleMode(OutputHandle, Mode) <> 0) Then OutputKind = 1 Else OutputKind = 2
+  End If
+  PlatformOutputIsConsole = (OutputKind = 1)
+End Function
+
+'Writes Count UTF-16 units from Address to the console. What it does not take is dropped.
+Public Sub PlatformWriteConsole(ByVal Address As LongPtr, ByVal Count As LongLong)
+  Dim Piece As Long
+  Dim Written As Long
+
+  Do While (Count > 0)
+    If (Count > 8192) Then Piece = 8192 Else Piece = Count
+    If (WriteConsoleW(OutputHandle, Address, Piece, Written, 0) = 0) Then Exit Do
+    If (Written <= 0) Then Exit Do
+    Address = (Address + (Written * 2))
+    Count = (Count - Written)
+  Loop
+End Sub
+
+'Writes Count bytes from Address to standard output. What it does not take (a closed pipe, no output) is
+'dropped.
+Public Sub PlatformWriteBytes(ByVal Address As LongPtr, ByVal Count As LongLong)
+  Dim Piece As Long
+  Dim Written As Long
+
+  Do While (Count > 0)
+    If (Count > 1048576) Then Piece = 1048576 Else Piece = Count
+    If (WriteFile(OutputHandle, Address, Piece, Written, 0) = 0) Then Exit Do
+    If (Written <= 0) Then Exit Do
+    Address = (Address + Written)
+    Count = (Count - Written)
+  Loop
+End Sub
+
+'Returns the system's line end: CR LF.
+Public Function PlatformLineEnd() As String
+  PlatformLineEnd = ChrW$(13) & ChrW$(10)
 End Function

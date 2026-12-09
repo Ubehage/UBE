@@ -1,0 +1,3 @@
+# WriteLine needs its text (Optional parameters come later): a message, no crash.
+compiler-exit = 1
+message = {source}(2,3): error:

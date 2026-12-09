@@ -1,0 +1,4 @@
+# A program that does not write imports nothing for the console (unused library code is dropped).
+compiler-exit = 0
+program-exit = 1
+program-imports = kernel32.dll!ExitProcess
