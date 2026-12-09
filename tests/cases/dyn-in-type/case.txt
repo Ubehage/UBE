@@ -1,4 +1,3 @@
-# A dynamic array in a Type is not supported yet.
-compiler-exit = 1
-message = {source}(2,5): error:
-message = not supported yet
+# A dynamic array in a Type (T16.4); Len counts 4 for it, as VB6 does.
+compiler-exit = 0
+program-exit = 9

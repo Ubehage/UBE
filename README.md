@@ -53,7 +53,7 @@ The road ahead:
   that return one, `With`, `Len` and `LenB`), reading and writing memory (`VarPtr`, `PeekLong`,
   `PokeLong` and the other sizes), fixed-size arrays of whole numbers and of records, also in a `Type`
   (`Dim A(1 To 10) As Long`, up to 60 dimensions, `LBound`, `UBound`, `T(I).L`, `R.V(2)`, `Option Base`,
-  large local arrays off the stack, dynamic arrays with `ReDim`, `ReDim Preserve` and `Erase`, arrays as parameters), programs
+  large local arrays off the stack, dynamic arrays with `ReDim`, `ReDim Preserve` and `Erase`, also inside a `Type`, arrays as parameters), programs
   of several modules (also `Module2.S`), a library written in UBE (so far `Abs`, `Sgn` and the console), and the first
   strings (`Dim S As String`, `S = "text"`, `S = T & "x"`, comparisons, `Len`, `Mid$`, `Left$`, `Right$`,
   `AscW`, `ChrW$`, `String$`, the `Mid$` statement, String parameters and Functions that return a String,
@@ -62,7 +62,7 @@ The road ahead:
   `Console.Color 14, 1`).
 - **Tested:** over 1700 test cases, and a test that feeds the compiler over six thousand damaged files:
   it never crashes.
-- **Next:** dynamic arrays inside a Type.
+- **Next:** the rest of the VB6 the compiler's own source uses (`Hex$`, `Join`, `StrComp`, `Xor`, ...).
 
 ## Frequently Asked Questions
 

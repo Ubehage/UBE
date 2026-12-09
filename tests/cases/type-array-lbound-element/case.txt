@@ -1,4 +1,3 @@
-# VB6 accepts LBound of an array in an element's record; UBE does not yet.
-compiler-exit = 1
-message = {source}(36,17): error:
-message = not supported yet
+# LBound of an array in an element's record (T16.4): A(1 To 2) gives 1.
+compiler-exit = 0
+program-exit = 1

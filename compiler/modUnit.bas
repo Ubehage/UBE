@@ -231,7 +231,7 @@ Public Type TokenInfo
   Column As Long
 End Type
 
-'A node of the tree. Nodes are counted from 1; 0 means none.
+'A node of the tree. Nodes are counted from 1; 0 means none (node 0 exists and stays empty, NoneIsEmpty).
 Public Type NodeInfo
   Kind As Long
   Token As Long        'the token where the node starts; messages about the node point here
@@ -289,12 +289,30 @@ Public Type SourceUnit
   ErrorColumn As Long
 End Type
 
+'Tells whether node 0 and token 0, which stand for "none", are still empty. Anything stored there is a fault
+'in UBE: it would mislead every later read of "no node".
+Public Function NoneIsEmpty(Unit As SourceUnit) As Boolean
+  If (Unit.NodeCount > 0) Then
+    With Unit.Nodes(0)
+      If ((.Kind Or .Token Or .Extra Or .Flags Or .Link Or .FirstChild Or .LastChild Or .NextSibling Or .Parent Or .Origin) <> 0) Then Exit Function
+      If ((.Qualifier Or .Record Or .Member Or .Offset Or .Size Or .Length Or .Bounds Or .Index) <> 0) Then Exit Function
+      If (Len(.Value) > 0) Then Exit Function
+    End With
+  End If
+  If (Unit.TokenCount > 0) Then
+    With Unit.Tokens(0)
+      If ((.Kind Or .Start Or .Length Or .Line Or .Column) <> 0) Then Exit Function
+    End With
+  End If
+  NoneIsEmpty = True
+End Function
+
 'Adds a token to the unit.
 Public Sub AddToken(Unit As SourceUnit, ByVal Kind As Long, ByVal Start As Long, ByVal Length As Long, ByVal Line As Long, ByVal Column As Long)
   If (Unit.TokenCount = 0) Then
-    ReDim Unit.Tokens(1 To 256) As TokenInfo
+    ReDim Unit.Tokens(0 To 256) As TokenInfo
   ElseIf (Unit.TokenCount = UBound(Unit.Tokens)) Then
-    ReDim Preserve Unit.Tokens(1 To (Unit.TokenCount * 2&)) As TokenInfo
+    ReDim Preserve Unit.Tokens(0 To (Unit.TokenCount * 2&)) As TokenInfo
   End If
   Unit.TokenCount = (Unit.TokenCount + 1)
   With Unit.Tokens(Unit.TokenCount)
@@ -309,9 +327,9 @@ End Sub
 'Adds a node as the last child of Parent (none when Parent is 0) and returns its number.
 Public Function AddNode(Unit As SourceUnit, ByVal Kind As Long, ByVal Token As Long, ByVal Parent As Long) As Long
   If (Unit.NodeCount = 0) Then
-    ReDim Unit.Nodes(1 To 64) As NodeInfo
+    ReDim Unit.Nodes(0 To 64) As NodeInfo
   ElseIf (Unit.NodeCount = UBound(Unit.Nodes)) Then
-    ReDim Preserve Unit.Nodes(1 To (Unit.NodeCount * 2&)) As NodeInfo
+    ReDim Preserve Unit.Nodes(0 To (Unit.NodeCount * 2&)) As NodeInfo
   End If
   Unit.NodeCount = (Unit.NodeCount + 1)
   Unit.Nodes(Unit.NodeCount).Kind = Kind
@@ -495,23 +513,29 @@ End Function
 'Tells whether a record (TypeNode: its NODE_TYPE) holds Strings: as members, arrays of them, or in records it
 'holds. Such a record is copied with copies of its Strings and frees them as it ends (modEmit).
 Public Function RecordHasStrings(Unit As SourceUnit, ByVal TypeNode As Long) As Boolean
-  RecordHasStrings = HasStringsBelow(Unit, TypeNode, 0)
+  RecordHasStrings = HasStringsBelow(Unit, TypeNode, 0, False)
 End Function
 
-'Tells whether a record holds Strings, Depth records down (a Type that holds itself, refused by the checks,
-'ends the search at 1000).
-Private Function HasStringsBelow(Unit As SourceUnit, ByVal TypeNode As Long, ByVal Depth As Long) As Boolean
+'Tells whether a record needs routines to give back and copy what it holds (RecordRoutine in modEmit):
+'Strings or dynamic arrays, in it or in records in it.
+Public Function RecordNeedsRoutines(Unit As SourceUnit, ByVal TypeNode As Long) As Boolean
+  RecordNeedsRoutines = HasStringsBelow(Unit, TypeNode, 0, True)
+End Function
+
+'Tells whether a record holds Strings (with Arrays, or dynamic arrays), Depth records down (a Type that holds
+'itself, refused by the checks, ends the search at 1000).
+Private Function HasStringsBelow(Unit As SourceUnit, ByVal TypeNode As Long, ByVal Depth As Long, ByVal Arrays As Boolean) As Boolean
   Dim Member As Long
 
   If ((TypeNode = 0) Or (Depth > 1000)) Then Exit Function
   Member = Unit.Nodes(TypeNode).FirstChild
   Do While (Member <> 0)
     If (Unit.Nodes(Member).Kind = NODE_DIM) Then
-      If (Unit.Nodes(Member).Flags = TYPE_STRING) Then
+      If ((Unit.Nodes(Member).Flags = TYPE_STRING) Or (Arrays And (Unit.Nodes(Member).Bounds = DYNAMIC_BOUNDS))) Then
         HasStringsBelow = True
         Exit Function
       ElseIf (Unit.Nodes(Member).Flags = TYPE_RECORD) Then
-        If HasStringsBelow(Unit, Unit.Nodes(Member).Record, (Depth + 1)) Then
+        If HasStringsBelow(Unit, Unit.Nodes(Member).Record, (Depth + 1), Arrays) Then
           HasStringsBelow = True
           Exit Function
         End If

@@ -1,0 +1,4 @@
+# A Public Type of another module with a dynamic array, and a Public variable of it there.
+source = Program.UBE
+compiler-exit = 0
+program-exit = 14

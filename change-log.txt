@@ -1,5 +1,14 @@
 UBE: list of changes, newest first.
 
+- **0.0.53** (2026-12-09): Dynamic arrays inside a Type (`Type T: V() As String: End Type`): `ReDim R.V(...)`,
+  `ReDim Preserve`, `Erase`, `LBound`/`UBound`, also with `With` (`ReDim .V(3)`) and across modules. As in VB6,
+  copying a record (`R = S`) copies its arrays, and the arrays are given back with the record. A member array
+  may be passed to an array parameter (`F R.V`). Without memory for a copy it is error 7. Corrected from
+  VB6: when a record is overwritten or erased while an element of its array is passed `ByRef`, the old
+  array is kept until the program ends, so the procedure never writes into memory that was given back. Fixed:
+  the compiler read and wrote outside its list of nodes (node 0, which means 'none'), which could make it
+  fail without a message or produce no program; UBE itself is now built with VB6's array bounds and
+  overflow checks on, so a fault in UBE always gives a message.
 - **0.0.52** (2026-12-09): Dynamic arrays of records (`Dim A() As MyType`, `ReDim`, `ReDim Preserve`,
   `Erase`) and arrays of records as parameters (`Sub F(A() As MyType)`), fixed and dynamic; `Erase` of a
   fixed array of records (every member set to 0 or ""). The Strings in the records are given back when the

@@ -183,6 +183,13 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
   For Index = 1 To Count
     ModulesIR = ModulesIR & EmitModule(Units(Index), UsesDivide, UsesMemory)
   Next Index
+  For Index = 1 To Count
+    If Not NoneIsEmpty(Units(Index)) Then
+      HostWriteError "Internal error in UBE: something was stored into node 0 of " & Units(Index).ModuleName & "."
+      CompileProgram = EXIT_INTERNAL_ERROR
+      Exit Function
+    End If
+  Next Index
   IRText = EmitShared(UsesDivide) & ModulesIR & vbLf & HostStartupIR(Units(MainUnit).Nodes(MainNode).Kind = NODE_FUNCTION, UsesMemory)
   Result = HostMakeProgram(IRText, OutputPath, Problem)
   If (Result = EXIT_INTERNAL_ERROR) Then

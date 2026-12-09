@@ -278,6 +278,7 @@ Private Sub CopyLayout(Target As SourceUnit, Source As SourceUnit, ByVal Copy As
     Target.Nodes(Member).Offset = Source.Nodes(Target.Nodes(Member).Origin).Offset
     Target.Nodes(Member).Size = Source.Nodes(Target.Nodes(Member).Origin).Size
     Bound = Target.Nodes(Member).Bounds
+    If (Bound = DYNAMIC_BOUNDS) Then Bound = 0   'a dynamic array has no bounds to copy
     Do While (Bound <> 0)
       Target.Nodes(Bound).Value = Source.Nodes(Target.Nodes(Bound).Origin).Value
       Bound = Target.Nodes(Bound).NextSibling
@@ -623,7 +624,12 @@ Private Function LayoutType(Unit As SourceUnit, Scope As NameScope, ByVal TypeNo
       Alignment = Size
       Length = Size
     End If
-    If (Unit.Nodes(Member).Bounds <> 0) Then
+    If (Unit.Nodes(Member).Bounds = DYNAMIC_BOUNDS) Then
+      'A dynamic array: the address of its block (Len counts 4, as VB6's LenB does, measured 2026-12-09).
+      Size = 8
+      Alignment = 8
+      Length = 4
+    ElseIf (Unit.Nodes(Member).Bounds <> 0) Then
       'An array: its elements side by side (at most 2 GB, EvaluateBounds).
       Length = ((Unit.Nodes(Member).Size \ Size) * Length)
       Size = Unit.Nodes(Member).Size
@@ -819,7 +825,11 @@ Public Sub CopyTypes(Target As SourceUnit, Source As SourceUnit)
         If (Source.Nodes(Member).Flags = TYPE_RECORD) Then
           Target.Nodes(MemberCopy).Record = RecordInTarget(Target, Source, Source.Nodes(Member).Record)
         End If
-        If (Source.Nodes(Member).Bounds > 0) Then CopyBounds Target, Source, Member, MemberCopy
+        If (Source.Nodes(Member).Bounds = DYNAMIC_BOUNDS) Then
+          Target.Nodes(MemberCopy).Bounds = DYNAMIC_BOUNDS
+        ElseIf (Source.Nodes(Member).Bounds > 0) Then
+          CopyBounds Target, Source, Member, MemberCopy
+        End If
         Member = Source.Nodes(Member).NextSibling
       Loop
     End If
@@ -2427,10 +2437,8 @@ Private Function CheckArrayArgument(Unit As SourceUnit, ByVal Argument As Long, 
   If (Unit.Nodes(Top).Kind = NODE_NAME) Then
     If (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token) Then
       If (Unit.Nodes(Top).Member <> 0) Then
-        If (Unit.Nodes(Unit.Nodes(Top).Member).Bounds <> 0) Then
-          SetErrorAt Unit, Unit.Nodes(Argument).Token, "An array in a record passed to an array parameter is not supported yet."
-          Exit Function
-        End If
+        'An array in a record (R.V).
+        If (Unit.Nodes(Unit.Nodes(Top).Member).Bounds <> 0) Then Variable = Unit.Nodes(Top).Member
       Else
         Variable = Unit.Nodes(Top).Link
         If (Unit.Nodes(Variable).Kind <> NODE_DIM) Then
@@ -2503,6 +2511,11 @@ Private Function CheckArrayBound(Unit As SourceUnit, ByVal CallNode As Long) As 
     If (DimNode <> 0) Then
       If (Unit.Nodes(DimNode).Bounds = 0) Then DimNode = 0
     End If
+  ElseIf (Unit.Nodes(Top).Kind = NODE_MEMBER) Then
+    'An array in a record after an element or a Function's record (A(1).V).
+    If (Unit.Nodes(Top).Member <> 0) Then
+      If (Unit.Nodes(Unit.Nodes(Top).Member).Bounds <> 0) Then DimNode = Unit.Nodes(Top).Member
+    End If
   End If
   If (DimNode = 0) Then
     SetErrorAt Unit, Unit.Nodes(Argument).Token, Name & " needs an array: the name of one, alone, as in " & Name & "(A) (VB6: Expected array)."
@@ -2528,7 +2541,13 @@ Private Function CheckArrayBound(Unit As SourceUnit, ByVal CallNode As Long) As 
   Unit.Nodes(CallNode).Extra = DimNode
   Unit.Nodes(CallNode).Link = 0
   If TokenIs(Unit, Token, "ubound") Then Unit.Nodes(CallNode).Flags = 1 Else Unit.Nodes(CallNode).Flags = 0
-  Unit.Nodes(Top).Kind = NODE_UNUSED
+  'A dynamic array in a record is found when the program runs: Index is its name (its place: modEmit's
+  'NameAddress) or its member after an element (worked out, its value is the place).
+  Unit.Nodes(CallNode).Index = 0
+  If (Unit.Nodes(DimNode).Bounds = DYNAMIC_BOUNDS) Then
+    If ((Unit.Nodes(Top).Kind = NODE_MEMBER) Or (Unit.Nodes(Top).Member <> 0)) Then Unit.Nodes(CallNode).Index = Top
+  End If
+  If (Unit.Nodes(Top).Kind <> NODE_MEMBER) Then Unit.Nodes(Top).Kind = NODE_UNUSED
   Unit.Nodes(Argument).Kind = NODE_UNUSED
   CheckArrayBound = True
 End Function
@@ -3068,9 +3087,11 @@ Private Function CheckDim(Unit As SourceUnit, Names As NameTable, ByVal Procedur
   CheckDim = True
 End Function
 
-'Finds the array of a ReDim or Erase (Node: its Token is the name, Qualifier the module's name before it):
-'returns its Dim, or 0 after recording an error. A ReDim with As of a name that is not declared would declare
-'a new local array in VB6 (measured 2026-12-09, also with Option Explicit): not supported yet.
+'Finds the array of a ReDim or Erase (Node: its Token is the name, Qualifier the first token before it: a
+'module's or a record's name, or a With's dot): returns its Dim (a Type's member for an array in a record) and
+'sets the node's Link to the variable (or With place), Member and Offset as for a name (ArrayOf), or returns 0
+'after recording an error. A ReDim with As of a name that is not declared would declare a new local array in
+'VB6 (measured 2026-12-09, also with Option Explicit): not supported yet.
 Private Function FindArrayStatement(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long, ByVal Statement As String) As Long
   Dim Token As Long
   Dim Found As Long
@@ -3078,13 +3099,12 @@ Private Function FindArrayStatement(Unit As SourceUnit, Scope As NameScope, ByVa
   Dim Offset As Long
 
   Token = Unit.Nodes(Node).Token
-  If (Unit.Nodes(Node).Qualifier <> 0) Then
+  If IsDotName(Unit, Node) Then
+    Found = FindDotName(Unit, Scope, Node, Member, Offset)
+    If (Found = 0) Then Exit Function
+  ElseIf (Unit.Nodes(Node).Qualifier <> 0) Then
     Found = FindPath(Unit, Scope, Unit.Nodes(Node).Qualifier, Token, Member, Offset)
     If (Found = 0) Then Exit Function
-    If (Member <> 0) Then
-      SetErrorAt Unit, Token, Statement & " of an array in a record (" & TokenText(Unit, Token) & ") is not supported yet."
-      Exit Function
-    End If
   Else
     Found = FindVariable(Unit, Scope, Token)
     If HasError(Unit) Then Exit Function
@@ -3098,6 +3118,10 @@ Private Function FindArrayStatement(Unit As SourceUnit, Scope As NameScope, ByVa
       Exit Function
     End If
   End If
+  Unit.Nodes(Node).Link = Found
+  Unit.Nodes(Node).Member = Member
+  Unit.Nodes(Node).Offset = Offset
+  If (Member <> 0) Then Found = Member
   If (Unit.Nodes(Found).Kind <> NODE_DIM) Then
     SetErrorAt Unit, Token, TokenText(Unit, Token) & " is not an array; " & Statement & " needs the name of an array (VB6: Expected array)."
     Exit Function
@@ -3151,7 +3175,6 @@ Private Function CheckReDim(Unit As SourceUnit, Scope As NameScope, ByVal Node A
   If (Unit.Nodes(Found).Flags = TYPE_STRING) Then
     If Not RequireStrings(Unit, Scope, Token) Then Exit Function
   End If
-  Unit.Nodes(Node).Link = Found
   CheckReDim = True
 End Function
 
@@ -3165,7 +3188,6 @@ Private Function CheckErase(Unit As SourceUnit, Scope As NameScope, ByVal Node A
   If (Unit.Nodes(Found).Flags = TYPE_STRING) Then
     If Not RequireStrings(Unit, Scope, Unit.Nodes(Node).Token) Then Exit Function
   End If
-  Unit.Nodes(Node).Link = Found
   CheckErase = True
 End Function
 
@@ -3328,16 +3350,15 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
       Case NODE_MEMBER
         If Not CheckCallMembers(Unit, Scope, Node) Then Exit Function
         If ((Unit.Nodes(Unit.Nodes(Node).Member).Bounds <> 0) And (Unit.Nodes(Node).Index = 0)) Then
-          'A whole array after an element or a Function's record (T(1).V).
-          If IsArrayArgument(Unit, Scope, Node, Top) Then
-            SetErrorAt Unit, FirstToken(Unit, Node), "LBound and UBound of an array in the record of an element or of a Function are not supported yet; " & _
-              "a Type's arrays all have the same bounds, so use a variable of that Type instead."
-          ElseIf Not HasError(Unit) Then
-            ReportWholeArray Unit, Node, Unit.Nodes(Node).Member
+          'A whole array after an element or a Function's record (T(1).V): only for LBound and UBound
+          '(CheckArrayBound).
+          If Not IsArrayArgument(Unit, Scope, Node, Top) Then
+            If Not HasError(Unit) Then ReportWholeArray Unit, Node, Unit.Nodes(Node).Member
+            Exit Function
           End If
+        ElseIf Not CheckRecordUse(Unit, Scope, Node, Top) Then
           Exit Function
         End If
-        If Not CheckRecordUse(Unit, Scope, Node, Top) Then Exit Function
       Case NODE_NUMBER
         If Not CheckNumber(Unit, Node, Top) Then Exit Function
       Case NODE_LEN
