@@ -1,0 +1,8 @@
+# Keys typed into a real console (no window): ReadKey takes the first, InKey the others until none is waiting
+# (then "" at once). A key without a character is ChrW$(0) and its scan code as QBasic's INKEY$ (up 72, F1 59);
+# Enter is 13; Shift and Ctrl alone give nothing; nothing is echoed (owner, 2026-12-09, "InKey and ReadKey").
+compiler-exit = 0
+program-exit = 5
+program-console = yes
+program-input = input.txt
+program-output = expected.txt

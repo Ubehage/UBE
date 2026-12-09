@@ -321,3 +321,66 @@ Private Function ConsoleFill() As Boolean
     ConsoleFill = True
   End If
 End Function
+
+'Returns the last key pressed, or "" when none is waiting; it never waits (owner, 2026-12-09; QBasic's INKEY$).
+'A key without a character (an arrow, F1) is ChrW$(0) and its scan code, as in QBasic (up is ChrW$(0) & "H").
+'From a pipe or a file each character is a key, and "" is the end.
+Public Function InKey() As String
+  Dim Ended As Boolean
+
+  InKey = ConsoleKey(False, Ended)
+End Function
+
+'Waits for a key and returns it, as InKey does. Past the end of the input it is error 62.
+Public Function ReadKey() As String
+  Dim Ended As Boolean
+  Dim Key As String
+
+  Key = ConsoleKey(True, Ended)
+  If Ended Then Err.Raise 62
+  ReadKey = Key
+End Function
+
+'Returns the next key (for InKey and ReadKey): from the console's keys, or the next character of a pipe, a
+'file or a console line read before. Ended is True when there is none and none can come.
+Private Function ConsoleKey(ByVal Wait As Boolean, ByRef Ended As Boolean) As String
+  Dim Code As Long
+
+  If (InKind = 0) Then
+    If PlatformInputIsConsole() Then InKind = 1 Else InKind = 2
+  End If
+  If (InKind = 1) And (InPlace >= InCount) Then
+    Code = PlatformReadKey(Wait)
+    If (Code < 0) Then
+      Ended = Wait
+    ElseIf (Code >= &H10000) Then
+      ConsoleKey = ChrW$(0) & ChrW$(Code - &H10000)
+    Else
+      ConsoleKey = ChrW$(Code)
+    End If
+    Exit Function
+  End If
+  Code = ConsoleNextCode()
+  If (Code < 0) Then
+    Ended = True
+  ElseIf (Code >= &H10000) Then
+    Code = (Code - &H10000)
+    ConsoleKey = ChrW$(&HD800& + (Code \ 1024)) & ChrW$(&HDC00& + (Code And 1023))
+  Else
+    ConsoleKey = ChrW$(Code)
+  End If
+End Function
+
+'Sets the colors of the text written from now on (owner, 2026-12-09; QBasic's COLOR): Fore for the text, Back
+'for the background, each one of QBasic's 16 numbers: 0 black, 1 blue, 2 green, 3 cyan, 4 red, 5 magenta, 6
+'brown, 7 white, and 8 to 15 their bright forms (8 gray, 14 yellow, 15 bright white). Another number is
+'error 5. Output to a pipe or a file gets no colors.
+Public Sub Color(ByVal Fore As Long, ByVal Back As Long)
+  If (Fore < 0) Or (Fore > 15) Or (Back < 0) Or (Back > 15) Then Err.Raise 5
+  Call PlatformSetColors(Fore, Back)
+End Sub
+
+'Goes back to the colors the console had before the first Color.
+Public Sub ResetColor()
+  Call PlatformResetColors
+End Sub

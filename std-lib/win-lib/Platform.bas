@@ -6,6 +6,32 @@ Attribute VB_Name = "Platform"
 '(UBEWin.vbp).
 Option Explicit
 
+'One event of the console's input (INPUT_RECORD), as a key event (KEY_EVENT_RECORD); EventType 1 is a key.
+Private Type ConsoleRecord
+  EventType As Integer
+  KeyDown As Long
+  RepeatCount As Integer
+  VirtualKey As Integer
+  ScanCode As Integer
+  Character As Integer
+  ControlKeys As Long
+End Type
+
+'What the console tells of its screen (CONSOLE_SCREEN_BUFFER_INFO); Attributes are its colors now.
+Private Type ConsoleScreen
+  SizeX As Integer
+  SizeY As Integer
+  CursorX As Integer
+  CursorY As Integer
+  Attributes As Integer
+  Left As Integer
+  Top As Integer
+  Right As Integer
+  Bottom As Integer
+  LargestX As Integer
+  LargestY As Integer
+End Type
+
 Private Declare Function GetProcessHeap Lib "kernel32" () As LongPtr
 Private Declare Function HeapAlloc Lib "kernel32" (ByVal Heap As LongPtr, ByVal Flags As Long, ByVal Bytes As LongPtr) As LongPtr
 Private Declare Function HeapFree Lib "kernel32" (ByVal Heap As LongPtr, ByVal Flags As Long, ByVal Address As LongPtr) As Long
@@ -17,6 +43,10 @@ Private Declare Function WriteConsoleW Lib "kernel32" (ByVal Handle As LongPtr, 
 Private Declare Function WriteFile Lib "kernel32" (ByVal Handle As LongPtr, ByVal Buffer As LongPtr, ByVal Count As Long, ByRef Written As Long, ByVal Overlapped As LongPtr) As Long
 Private Declare Function ReadFile Lib "kernel32" (ByVal Handle As LongPtr, ByVal Buffer As LongPtr, ByVal Count As Long, ByRef Done As Long, ByVal Overlapped As LongPtr) As Long
 Private Declare Function ReadConsoleW Lib "kernel32" (ByVal Handle As LongPtr, ByVal Buffer As LongPtr, ByVal Count As Long, ByRef Done As Long, ByVal Control As LongPtr) As Long
+Private Declare Function GetNumberOfConsoleInputEvents Lib "kernel32" (ByVal Handle As LongPtr, ByRef Count As Long) As Long
+Private Declare Function ReadConsoleInputW Lib "kernel32" (ByVal Handle As LongPtr, ByVal Record As LongPtr, ByVal Count As Long, ByRef Done As Long) As Long
+Private Declare Function GetConsoleScreenBufferInfo Lib "kernel32" (ByVal Handle As LongPtr, ByVal Info As LongPtr) As Long
+Private Declare Function SetConsoleTextAttribute Lib "kernel32" (ByVal Handle As LongPtr, ByVal Attributes As Long) As Long
 
 'The process heap, found at the first block asked for.
 Private Heap As LongPtr
@@ -29,6 +59,10 @@ Private OutputKind As Long
 'Standard input and what it is (as for output), found at the first read.
 Private InputHandle As LongPtr
 Private InputKind As Long
+
+'The console's colors before the first PlatformSetColors (HasColors: they were read).
+Private FirstColors As Long
+Private HasColors As Boolean
 
 'Returns the address of a new block of Bytes bytes, or 0 when there is no memory for it.
 Public Function PlatformAllocate(ByVal Bytes As LongPtr) As LongPtr
@@ -128,3 +162,57 @@ Public Function PlatformReadBytes(ByVal Address As LongPtr, ByVal Count As Long)
   If (Done < 0) Then Done = 0
   PlatformReadBytes = Done
 End Function
+
+'Returns the next key pressed on the console (PlatformInputIsConsole must be True): its character (1 to
+'65535), or &H10000 plus its scan code for a key without one (an arrow, F1). Keys let go, Shift, Ctrl, Alt,
+'the Windows keys and the locks alone, and other events, are passed over. Without Wait it returns -1 at once
+'when no key is waiting; it also returns -1 when the console cannot be read.
+Public Function PlatformReadKey(ByVal Wait As Boolean) As Long
+  Dim Record As ConsoleRecord
+  Dim Count As Long
+  Dim Done As Long
+  Dim Code As Long
+  Dim Key As Long
+
+  PlatformReadKey = -1
+  Do
+    If Not Wait Then
+      If (GetNumberOfConsoleInputEvents(InputHandle, Count) = 0) Then Exit Function
+      If (Count <= 0) Then Exit Function
+    End If
+    If (ReadConsoleInputW(InputHandle, VarPtr(Record), 1, Done) = 0) Then Exit Function
+    If (Done = 1) And (Record.EventType = 1) And (Record.KeyDown <> 0) Then
+      Code = (Record.Character And &HFFFF&)
+      If (Code <> 0) Then
+        PlatformReadKey = Code
+        Exit Function
+      End If
+      Key = (Record.VirtualKey And &HFFFF&)
+      Select Case Key
+        Case 16, 17, 18, 20, 91, 92, 144, 145
+        Case Else
+          PlatformReadKey = (&H10000 + (Record.ScanCode And &HFF&))
+          Exit Function
+      End Select
+    End If
+  Loop
+End Function
+
+'Sets the colors of the text written to the console from now on: Fore and Back are QBasic's numbers (0 to
+'15), which are the console's own (1 blue, 2 green, 4 red, 8 bright). To a pipe or a file nothing happens.
+Public Sub PlatformSetColors(ByVal Fore As Long, ByVal Back As Long)
+  Dim Screen As ConsoleScreen
+
+  If Not PlatformOutputIsConsole() Then Exit Sub
+  If Not HasColors Then
+    If (GetConsoleScreenBufferInfo(OutputHandle, VarPtr(Screen)) = 0) Then Exit Sub
+    FirstColors = (Screen.Attributes And &HFFFF&)
+    HasColors = True
+  End If
+  Call SetConsoleTextAttribute(OutputHandle, (Fore + (Back * 16)))
+End Sub
+
+'Gives the console back the colors it had before the first PlatformSetColors.
+Public Sub PlatformResetColors()
+  If HasColors Then Call SetConsoleTextAttribute(OutputHandle, FirstColors)
+End Sub

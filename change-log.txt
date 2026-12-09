@@ -1,5 +1,12 @@
 UBE: list of changes, newest first.
 
+- **0.0.47** (2026-12-09): Keystrokes and colors on the console. `Console.InKey()` gives the last key
+  pressed, or "" when none is waiting, without waiting (QBasic's `INKEY$`); `Console.ReadKey()` waits for
+  one. A key without a character is `ChrW$(0)` and its scan code, as in QBasic (up is `ChrW$(0) & "H"`).
+  `Console.Color 14, 1` sets the text and background colors with QBasic's 16 numbers (another number is
+  error 5), `Console.ResetColor` goes back to the console's own. A pipe or a file gets no colors; read from
+  one, each character is a key. Fixed: a member after a built-in function (`Left$("abc", 1).X`) could
+  compile, or its message name a wrong type, depending on the library.
 - **0.0.46** (2026-12-09): Reading from the console. `S = Console.ReadLine()` gives the next line without
   its line end, `Console.AtEnd()` says when the input is over, and reading past the end is error 62 (as
   VB6's `Line Input`). A pipe or a file is read as UTF-8 (a byte-order mark at the start is skipped, broken

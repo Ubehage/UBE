@@ -1,0 +1,6 @@
+# After ReadLine on a console, the keys typed after the line are left for InKey.
+compiler-exit = 0
+program-exit = 1
+program-console = yes
+program-input = input.txt
+program-output = expected.txt

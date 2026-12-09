@@ -1066,7 +1066,10 @@ Private Function CheckCallMembers(Unit As SourceUnit, Scope As NameScope, ByVal 
       Exit Function
     End If
   Else
-    Value = Unit.Nodes(Unit.Nodes(CallNode).Link).Link
+    'A call of a Function: its Dim has the type. A built-in function (Left$, AscW) has no Link and gives no
+    'record.
+    Value = 0
+    If (Unit.Nodes(CallNode).Kind = NODE_CALL) And (Unit.Nodes(CallNode).Link <> 0) Then Value = Unit.Nodes(Unit.Nodes(CallNode).Link).Link
   End If
   If (Value = 0) Then
     SetErrorAt Unit, Unit.Nodes(Node).Token, TokenText(Unit, Unit.Nodes(CallNode).Token) & " gives no record; it has no members."

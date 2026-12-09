@@ -1,0 +1,8 @@
+# Console.Color Fore, Back with QBasic's 16 numbers (14 yellow on 1 blue is 1E, as the console's own colors);
+# a number outside 0 to 15 is error 5 and changes nothing; ResetColor goes back to the console's colors (07)
+# (owner, 2026-12-09, "Color 14, 1").
+compiler-exit = 0
+program-exit = 1
+program-console = yes
+program-console-colors = yes
+program-output = expected.txt

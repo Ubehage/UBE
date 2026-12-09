@@ -24,6 +24,7 @@
 #   program-console = yes   the made program runs on a console of its own that has no window (console-host.exe,
 #                    made by this script); program-output is then what that console shows: each line up to the
 #                    cursor without its trailing spaces, ending in LF. program-input is typed into the console.
+#   program-console-colors = yes   with program-console: the output also shows the colors, as {XX} (console-host.exe)
 #   program-imports = <the made program's imports: "dll!function, ...">; "" for none
 #   program-memory-limit = <MB>  the made program runs in a job that lets it commit at most this much memory,
 #                    so running out of memory can be tested without touching the PC's own; its output is not
@@ -166,9 +167,13 @@ function Invoke-Hidden([string]$File, [string]$Arguments, [int]$LimitMs, [byte[]
 }
 
 # The source of console-host.exe (program-console): runs a program on this process's own console, which has no
-# window when the script starts it (120 columns wide), with the console as its standard input, output and error; types the bytes
-# of an input file (UTF-8) into the console first; then writes what the console shows to standard output as
-# UTF-8 and exits with the program's exit code (250: no console, 251: stopped after 10 seconds).
+# window when the script starts it (120 columns wide), with the console as its standard input, output and
+# error. Arguments: the program, an input file or "-", and "colors" or nothing. It types the input (UTF-8)
+# into the console first (U+E000 to U+E0FF: a key without a character whose scan code is the low byte;
+# U+E100 to U+E1FF: a key with only that virtual-key code, such as Shift); then writes what the console shows
+# to standard output as UTF-8 (with "colors", "{XX}" in hexadecimal before every character whose colors
+# differ from the one before; the first is compared with the console's colors before the program) and exits
+# with the program's exit code (250: no console, 251: stopped after 10 seconds).
 $ConsoleHostSource = @"
 using System;
 using System.IO;
@@ -198,6 +203,7 @@ public static class ConsoleHost {
     [DllImport("kernel32.dll")] static extern bool SetConsoleScreenBufferSize(IntPtr output, Coord size);
     [DllImport("kernel32.dll")] static extern bool GetConsoleScreenBufferInfo(IntPtr output, out BufferInfo info);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool ReadConsoleOutputCharacterW(IntPtr output, [Out] char[] text, int length, Coord start, out int read);
+    [DllImport("kernel32.dll")] static extern bool ReadConsoleOutputAttribute(IntPtr output, [Out] short[] attributes, int length, Coord start, out int read);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool WriteConsoleInputW(IntPtr input, InputRecord[] records, int count, out int written);
 
     public static int Main(string[] arguments) {
@@ -209,7 +215,7 @@ public static class ConsoleHost {
         if (output == new IntPtr(-1) || input == new IntPtr(-1)) { return 250; }
         Coord size = new Coord(); size.X = 120; size.Y = 3000;
         SetConsoleScreenBufferSize(output, size);
-        if (arguments.Length > 1) {
+        if (arguments.Length > 1 && arguments[1] != "-") {
             string text = new UTF8Encoding(false).GetString(File.ReadAllBytes(arguments[1]));
             InputRecord[] records = new InputRecord[text.Length * 2];
             int count = 0;
@@ -217,10 +223,13 @@ public static class ConsoleHost {
                 if (c == '\r') { continue; }
                 char key = c;
                 short virtualKey = 0;
-                if (c == '\n') { key = '\r'; virtualKey = 13; }
+                short scanCode = 0;
+                if (c == '\n') { key = '\r'; virtualKey = 13; scanCode = 28; }
+                if (c >= '\uE000' && c <= '\uE0FF') { key = '\0'; scanCode = (short)(c - '\uE000'); }
+                if (c >= '\uE100' && c <= '\uE1FF') { key = '\0'; virtualKey = (short)(c - '\uE100'); }
                 for (int down = 1; down >= 0; down--) {
                     records[count].EventType = 1; records[count].KeyDown = down; records[count].RepeatCount = 1;
-                    records[count].VirtualKey = virtualKey; records[count].Character = key; count++;
+                    records[count].VirtualKey = virtualKey; records[count].ScanCode = scanCode; records[count].Character = key; count++;
                 }
             }
             int written;
@@ -230,6 +239,10 @@ public static class ConsoleHost {
         startup.cb = Marshal.SizeOf(typeof(StartupInfo));
         startup.Flags = 0x100;
         startup.StdInput = input; startup.StdOutput = output; startup.StdError = output;
+        BufferInfo before;
+        GetConsoleScreenBufferInfo(output, out before);
+        int current = before.Attributes & 0xFF;
+        bool colors = (arguments.Length > 2 && arguments[2] == "colors");
         ProcessInformation information;
         if (!CreateProcessW(null, new StringBuilder("\"" + arguments[0] + "\""), IntPtr.Zero, IntPtr.Zero, true, 0, IntPtr.Zero, null, ref startup, out information)) { return 252; }
         int exit = 251;
@@ -245,7 +258,20 @@ public static class ConsoleHost {
             Coord start = new Coord(); start.X = 0; start.Y = y;
             int read;
             ReadConsoleOutputCharacterW(output, row, row.Length, start, out read);
-            shown.Append(new string(row, 0, read).TrimEnd(' ')).Append('\n');
+            string line = new string(row, 0, read).TrimEnd(' ');
+            if (colors) {
+                short[] attributes = new short[row.Length];
+                int count;
+                ReadConsoleOutputAttribute(output, attributes, attributes.Length, start, out count);
+                StringBuilder marked = new StringBuilder();
+                for (int x = 0; x < line.Length; x++) {
+                    int attribute = attributes[x] & 0xFF;
+                    if (attribute != current) { marked.Append("{" + attribute.ToString("X2") + "}"); current = attribute; }
+                    marked.Append(line[x]);
+                }
+                line = marked.ToString();
+            }
+            shown.Append(line).Append('\n');
         }
         byte[] bytes = new UTF8Encoding(false).GetBytes(shown.ToString());
         using (Stream stdout = Console.OpenStandardOutput()) { stdout.Write(bytes, 0, bytes.Length); }
@@ -426,7 +452,8 @@ function Invoke-Case([string]$Folder) {
                 if ($case.ContainsKey('program-input')) { $inputBytes = [IO.File]::ReadAllBytes((Join-Path $Folder $case['program-input'])) }
                 if ($case['program-console'] -eq 'yes') {
                     $arguments = '"' + $output + '"'
-                    if ($case.ContainsKey('program-input')) { $arguments += ' "' + (Join-Path $Folder $case['program-input']) + '"' }
+                    if ($case.ContainsKey('program-input')) { $arguments += ' "' + (Join-Path $Folder $case['program-input']) + '"' } else { $arguments += ' -' }
+                    if ($case['program-console-colors'] -eq 'yes') { $arguments += ' colors' }
                     $program = Invoke-Hidden (Get-ConsoleHost) $arguments 15000
                 } else {
                     $program = Invoke-Hidden $output '' 10000 $inputBytes ($case['program-output-closed'] -eq 'yes')
