@@ -1,4 +1,0 @@
-# String members wait for strings.
-compiler-exit = 1
-message = {source}(2,8): error:
-message = not supported yet

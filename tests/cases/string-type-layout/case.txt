@@ -1,0 +1,4 @@
+# A String member is 8 bytes on 64 bits, aligned like a LongPtr (VB6, 32-bit, measured 2026-12-09: 4 bytes,
+# Len 9 and LenB 12 for this TS).
+compiler-exit = 0
+program-exit = 15

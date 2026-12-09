@@ -1,0 +1,3 @@
+# Records with Strings in records and arrays of them: copies are deep (VB6, measured 2026-12-09).
+compiler-exit = 0
+program-exit = 15

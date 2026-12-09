@@ -476,6 +476,35 @@ Public Function StringUnits(Unit As SourceUnit, ByVal Token As Long, Units() As 
   StringUnits = Count
 End Function
 
+'Tells whether a record (TypeNode: its NODE_TYPE) holds Strings: as members, arrays of them, or in records it
+'holds. Such a record is copied with copies of its Strings and frees them as it ends (modEmit).
+Public Function RecordHasStrings(Unit As SourceUnit, ByVal TypeNode As Long) As Boolean
+  RecordHasStrings = HasStringsBelow(Unit, TypeNode, 0)
+End Function
+
+'Tells whether a record holds Strings, Depth records down (a Type that holds itself, refused by the checks,
+'ends the search at 1000).
+Private Function HasStringsBelow(Unit As SourceUnit, ByVal TypeNode As Long, ByVal Depth As Long) As Boolean
+  Dim Member As Long
+
+  If ((TypeNode = 0) Or (Depth > 1000)) Then Exit Function
+  Member = Unit.Nodes(TypeNode).FirstChild
+  Do While (Member <> 0)
+    If (Unit.Nodes(Member).Kind = NODE_DIM) Then
+      If (Unit.Nodes(Member).Flags = TYPE_STRING) Then
+        HasStringsBelow = True
+        Exit Function
+      ElseIf (Unit.Nodes(Member).Flags = TYPE_RECORD) Then
+        If HasStringsBelow(Unit, Unit.Nodes(Member).Record, (Depth + 1)) Then
+          HasStringsBelow = True
+          Exit Function
+        End If
+      End If
+    End If
+    Member = Unit.Nodes(Member).NextSibling
+  Loop
+End Function
+
 'Tells whether a checked expression node makes a new String of its own when the program runs (& and the
 'string functions but AscW, a call of a Function that returns a String, a String read as a copy:
 'READ_COPIED): a temporary, freed where its value is used.
@@ -489,14 +518,14 @@ Public Function IsNewString(Unit As SourceUnit, ByVal Node As Long) As Boolean
       IsNewString = (Unit.Nodes(Node).Extra <> STRING_FUNCTION_ASCW)
     Case NODE_CALL, NODE_NAME
       Found = Unit.Nodes(Node).Link
-      If ((Found <> 0) And (Unit.Nodes(Node).Member = 0)) Then
+      If (Found <> 0) Then
         If (Unit.Nodes(Found).Kind = NODE_FUNCTION) Then
-          If (Unit.Nodes(Found).Link <> 0) Then IsNewString = (Unit.Nodes(Unit.Nodes(Found).Link).Flags = TYPE_STRING)
+          If ((Unit.Nodes(Found).Link <> 0) And (Unit.Nodes(Node).Member = 0)) Then IsNewString = (Unit.Nodes(Unit.Nodes(Found).Link).Flags = TYPE_STRING)
         ElseIf (Unit.Nodes(Found).Kind = NODE_DIM) Then
           IsNewString = (Unit.Nodes(Node).Size = READ_COPIED)
         End If
       End If
-    Case NODE_INDEX
+    Case NODE_INDEX, NODE_MEMBER
       IsNewString = (Unit.Nodes(Node).Size = READ_COPIED)
   End Select
 End Function

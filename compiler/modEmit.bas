@@ -77,6 +77,10 @@ Private Type EmitState
   TempSlots As String    'the slots of the expression being written, each with a space before it
   SlotsMade As String    'every slot of the procedure, each between spaces
   FreeName As String     'the IR name of the library's StringFree, once known
+  'Records that hold Strings (RecordHasStrings): the Types whose routines the module needs (RecordRoutine), and
+  'the places of the procedure being written where a call puts the record its Function returns (EmitCall).
+  RecordTypes As String  'their NODE_TYPEs, each with a space after it (a space first)
+  ResultPlaces As String 'each "%r<call>:<NODE_TYPE>" with a space after it (a space first)
 End Type
 
 'Returns the LLVM IR of one module: its variables and procedures. The IR of all modules goes into one
@@ -90,6 +94,7 @@ Public Function EmitModule(Unit As SourceUnit, ByRef UsesDivide As Boolean, ByRe
 
   ReDim State.Lines(0 To 63) As String
   ReDim State.Values(1 To Unit.NodeCount) As String
+  State.RecordTypes = " "
   'The module's variables live as long as the program and start at 0.
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
@@ -113,6 +118,7 @@ Public Function EmitModule(Unit As SourceUnit, ByRef UsesDivide As Boolean, ByRe
     End If
     Node = Unit.Nodes(Node).NextSibling
   Loop
+  EmitRecordRoutines Unit, State
   If State.UsesDivide Then UsesDivide = True
   If State.UsesMemory Then UsesMemory = True
   If (State.Count = 0) Then Exit Function
@@ -233,6 +239,7 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   State.FrameBytes = 0
   State.TempSlots = ""
   State.SlotsMade = " "
+  State.ResultPlaces = " "
   AddLine State, ""
   Statement = Unit.Nodes(Procedure).FirstChild
   Do While (Statement <> 0)
@@ -877,14 +884,23 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
   Dim Arguments As String
   Dim Argument As Long
   Dim Record As String
+  Dim TypeNode As Long
 
   If (Unit.Nodes(Procedure).Kind = NODE_FUNCTION) Then
     If IsRecordValue(Unit, Unit.Nodes(Procedure).Link) Then
       'The record it returns goes to a place of this call's own (%r<node>), allocated once at the start.
       Record = "%r" & CStr(CallNode)
-      State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Record & " = alloca " & RecordIRType(Unit, Unit.Nodes(Unit.Nodes(Procedure).Link).Record) & ", align 8"
-      AddFrame State, Unit.Nodes(Unit.Nodes(Unit.Nodes(Procedure).Link).Record).Size
+      TypeNode = Unit.Nodes(Unit.Nodes(Procedure).Link).Record
+      State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Record & " = alloca " & RecordIRType(Unit, TypeNode) & ", align 8"
+      AddFrame State, Unit.Nodes(TypeNode).Size
       Arguments = ", ptr " & Record
+      If RecordHasStrings(Unit, TypeNode) Then
+        'Its Strings are this procedure's: those of the call before are freed now, the last as it ends
+        '(EmitFreeStrings); the place is empty at the start.
+        State.EntryAllocas = State.EntryAllocas & vbLf & "  call void @llvm.memset.p0.i64(ptr " & Record & ", i8 0, i64 " & CStr(Unit.Nodes(TypeNode).Size) & ", i1 false)"
+        If (InStr(State.ResultPlaces, " " & Record & ":") = 0) Then State.ResultPlaces = State.ResultPlaces & Record & ":" & CStr(TypeNode) & " "
+        AddLine State, "  notail call void " & RecordRoutine(Unit, State, TypeNode, "free") & "(ptr %ctx, ptr " & Record & ")"
+      End If
     End If
   End If
   If (Unit.Nodes(CallNode).Kind = NODE_CALL) Then
@@ -1257,38 +1273,43 @@ Private Function BooleanStringName(Unit As SourceUnit, ByVal Value As Boolean) A
   If Value Then BooleanStringName = "@m" & CStr(Unit.Index) & ".true" Else BooleanStringName = "@m" & CStr(Unit.Index) & ".false"
 End Function
 
-'Gives back the characters of a procedure's own Strings as it ends (IsLocalString, and the copies its Select
-'Cases on Strings keep), without the checks of a
-'statement (EmitFree). When the procedure is left by Err.Raise (Leaving), the raising flag is kept aside
-'meanwhile, so the calls inside StringFree do not take the raise as theirs.
+'Gives back the characters of a procedure's own Strings as it ends (IsLocalString, the copies its Select
+'Cases on Strings keep, the Strings of its records and of the records its calls of Functions returned:
+'LocalRecordType, State.ResultPlaces), without the checks of a statement (EmitFree). When the procedure is
+'left by Err.Raise (Leaving), the raising flag is kept aside meanwhile, so the calls inside StringFree do not
+'take the raise as theirs.
 Private Sub EmitFreeStrings(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long, ByVal Leaving As Boolean)
   Dim Node As Long
-  Dim Free As Long
   Dim Temp As String
   Dim Flag As String
   Dim Slot As String
+  Dim TypeNode As Long
+  Dim Start As Long
+  Dim Finish As Long
+  Dim Place As String
 
   Node = Unit.Nodes(Procedure).FirstChild
   Do While (Node <> 0)
     Slot = ""
+    TypeNode = 0
     If IsLocalString(Unit, Node, Procedure, Leaving) Then
       Slot = VariableName(Unit, Node)
     ElseIf IsStringSelect(Unit, Node) Then
       'The copy a Select Case on Strings keeps (EmitSelectString).
       Slot = SelectSlot(Node)
+    Else
+      TypeNode = LocalRecordType(Unit, Node)
+      If (TypeNode <> 0) Then Slot = VariableName(Unit, Node)
     End If
     If (Len(Slot) > 0) Then
-      If (Free = 0) Then
-        Free = FindLibraryProcedure(Unit, "strings", "stringfree")
-        State.FreeName = ProcedureName(Unit, Free, False)
-        If Leaving Then
-          Flag = NewTemp(State)
-          AddLine State, "  " & Flag & ".p = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
-          AddLine State, "  " & Flag & " = load i8, ptr " & Flag & ".p"
-          AddLine State, "  store i8 0, ptr " & Flag & ".p"
+      If (Len(Flag) = 0) Then Flag = StartFreeing(Unit, State, Leaving)
+      If (TypeNode <> 0) Then
+        If (Unit.Nodes(Node).Bounds <> 0) Then
+          EmitFreeRecords Unit, State, TypeNode, Slot, (Unit.Nodes(Node).Size \ Unit.Nodes(TypeNode).Size)
+        Else
+          EmitFreeRecords Unit, State, TypeNode, Slot, 1
         End If
-      End If
-      If (Unit.Nodes(Node).Bounds <> 0) Then
+      ElseIf (Unit.Nodes(Node).Bounds <> 0) Then
         EmitFreeArrayStrings State, Slot, (Unit.Nodes(Node).Size \ 8)
       Else
         Temp = NewTemp(State)
@@ -1298,8 +1319,44 @@ Private Sub EmitFreeStrings(Unit As SourceUnit, State As EmitState, ByVal Proced
     End If
     Node = NextInSource(Unit, Node, Procedure)
   Loop
-  If (Len(Flag) > 0) Then AddLine State, "  store i8 " & Flag & ", ptr " & Flag & ".p"
+  Start = 2
+  Do While (Start <= Len(State.ResultPlaces))
+    Finish = InStr(Start, State.ResultPlaces, " ")
+    If (Finish = 0) Then Exit Do
+    Place = Mid$(State.ResultPlaces, Start, (Finish - Start))
+    Start = (Finish + 1)
+    If (Len(Flag) = 0) Then Flag = StartFreeing(Unit, State, Leaving)
+    EmitFreeRecords Unit, State, CLng(Mid$(Place, (InStr(Place, ":") + 1))), Left$(Place, (InStr(Place, ":") - 1)), 1
+  Loop
+  If (Leaving And (Len(Flag) > 0)) Then AddLine State, "  store i8 " & Flag & ", ptr " & Flag & ".p"
 End Sub
+
+'Starts freeing a procedure's Strings as it ends (EmitFreeStrings): finds StringFree and, when the procedure
+'is left by Err.Raise (Leaving), keeps the raising flag aside and clears it. Returns the flag's %t name (also
+'when not Leaving, only to say it started).
+Private Function StartFreeing(Unit As SourceUnit, State As EmitState, ByVal Leaving As Boolean) As String
+  Dim Flag As String
+
+  State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  Flag = NewTemp(State)
+  If Leaving Then
+    AddLine State, "  " & Flag & ".p = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
+    AddLine State, "  " & Flag & " = load i8, ptr " & Flag & ".p"
+    AddLine State, "  store i8 0, ptr " & Flag & ".p"
+  End If
+  StartFreeing = Flag
+End Function
+
+'Returns the Type of a node of a procedure when it is a record of the procedure's own that holds Strings (a
+'local record or array of them, also a With's place for a Function's record), else 0. A ByRef parameter is
+'the caller's, a Function's record is its caller's (EmitCall).
+Private Function LocalRecordType(Unit As SourceUnit, ByVal Node As Long) As Long
+  If (Unit.Nodes(Node).Kind <> NODE_DIM) Then Exit Function
+  If (Unit.Nodes(Node).Flags <> TYPE_RECORD) Then Exit Function
+  If ((Unit.Nodes(Node).Link = PARAMETER_BYREF) Or (Unit.Nodes(Node).Link = PLACE_ADDRESS)) Then Exit Function
+  If IsRecordValue(Unit, Node) Then Exit Function
+  If RecordHasStrings(Unit, Unit.Nodes(Node).Record) Then LocalRecordType = Unit.Nodes(Node).Record
+End Function
 
 'Gives back the characters of every String of a String array (Base: the address of its first element; Count
 'elements of 8 bytes), in a loop that skips the empty ones (EmitFree).
@@ -1328,6 +1385,218 @@ Private Sub EmitFreeArrayStrings(State As EmitState, ByVal Base As String, ByVal
   AddLine State, Label & ".done:"
 End Sub
 
+'Starts a loop over Count elements (EmitLoopEnd closes it): returns its %t name, whose ".i" is the element's
+'number, from 0.
+Private Function EmitLoopStart(State As EmitState) As String
+  Dim Name As String
+  Dim Label As String
+
+  Name = NewTemp(State)
+  Label = Mid$(Name, 2)
+  AddLine State, "  br label %" & Label & ".start"
+  AddLine State, Label & ".start:"
+  AddLine State, "  br label %" & Label & ".loop"
+  AddLine State, Label & ".loop:"
+  AddLine State, "  " & Name & ".i = phi i64 [ 0, %" & Label & ".start ], [ " & Name & ".next, %" & Label & ".step ]"
+  EmitLoopStart = Name
+End Function
+
+'Ends a loop started by EmitLoopStart (Name) over Count elements.
+Private Sub EmitLoopEnd(State As EmitState, ByVal Name As String, ByVal Count As Long)
+  Dim Label As String
+
+  Label = Mid$(Name, 2)
+  AddLine State, "  br label %" & Label & ".step"
+  AddLine State, Label & ".step:"
+  AddLine State, "  " & Name & ".next = add i64 " & Name & ".i, 1"
+  AddLine State, "  " & Name & ".more = icmp ult i64 " & Name & ".next, " & CStr(Count)
+  AddLine State, "  br i1 " & Name & ".more, label %" & Label & ".loop, label %" & Label & ".done"
+  AddLine State, Label & ".done:"
+End Sub
+
+'Returns the IR name of a routine of a record that holds Strings (TypeNode; Which: "free" or "copy") and
+'notes the Type, so its routines are written after the module's procedures (EmitRecordRoutines).
+Private Function RecordRoutine(Unit As SourceUnit, State As EmitState, ByVal TypeNode As Long, ByVal Which As String) As String
+  If (InStr(State.RecordTypes, " " & CStr(TypeNode) & " ") = 0) Then State.RecordTypes = State.RecordTypes & CStr(TypeNode) & " "
+  RecordRoutine = "@m" & CStr(Unit.Index) & ".r" & CStr(TypeNode) & "." & Which
+End Function
+
+'Writes the routines of the records that hold Strings which the module uses (RecordRoutine), two for each
+'Type, both (ptr %ctx, ptr <record>):
+'- free gives back every String of the record and empties it. Like EmitFree, it lowers the stack limit into
+'  the spare below it meanwhile, so freeing never fails.
+'- copy replaces every String of the record by a copy of its own (after the record's bytes were copied from
+'  another, EmitRecordCopy). When a copy fails (Err.Raise in StringCopy, error 7), that String and all after it
+'  are left empty, so no String is shared or lost; the raise stays for the caller's check. The caller checks
+'  the stack for StringCopy first.
+Private Sub EmitRecordRoutines(Unit As SourceUnit, State As EmitState)
+  Dim Start As Long
+  Dim Finish As Long
+  Dim TypeNode As Long
+  Dim Name As String
+
+  Start = 2
+  Do While (Start <= Len(State.RecordTypes))
+    Finish = InStr(Start, State.RecordTypes, " ")
+    If (Finish = 0) Then Exit Do
+    TypeNode = CLng(Mid$(State.RecordTypes, Start, (Finish - Start)))
+    Start = (Finish + 1)
+    Name = "@m" & CStr(Unit.Index) & ".r" & CStr(TypeNode)
+    AddLine State, ""
+    AddLine State, "define internal void " & Name & ".free(ptr %ctx, ptr %r) {"
+    AddLine State, "entry:"
+    AddLine State, "  %limitp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_STACK_LIMIT)
+    AddLine State, "  %limit = load i64, ptr %limitp"
+    AddLine State, "  %lower = sub i64 %limit, " & CStr(LIBRARY_STACK)
+    AddLine State, "  store i64 %lower, ptr %limitp"
+    EmitRecordWalk Unit, State, TypeNode, "%r", False
+    AddLine State, "  store i64 %limit, ptr %limitp"
+    AddLine State, "  ret void"
+    AddLine State, "}"
+    AddLine State, ""
+    AddLine State, "define internal void " & Name & ".copy(ptr %ctx, ptr %r) {"
+    AddLine State, "entry:"
+    AddLine State, "  %failed = alloca i8"
+    AddLine State, "  store i8 0, ptr %failed"
+    EmitRecordWalk Unit, State, TypeNode, "%r", True
+    AddLine State, "  ret void"
+    AddLine State, "}"
+  Loop
+End Sub
+
+'Writes, inside a record routine (EmitRecordRoutines), the work on every String of a record (TypeNode) at
+'Base: its String members, the elements of its String arrays, and those of the records and arrays of records
+'it holds, one after the other in loops. IsCopy: copy each (EmitStringCopyInPlace), else free it.
+Private Sub EmitRecordWalk(Unit As SourceUnit, State As EmitState, ByVal TypeNode As Long, ByVal Base As String, ByVal IsCopy As Boolean)
+  Dim Member As Long
+  Dim Place As String
+  Dim Element As String
+  Dim Loop1 As String
+  Dim Stride As Long
+  Dim Holds As Boolean
+
+  Member = Unit.Nodes(TypeNode).FirstChild
+  Do While (Member <> 0)
+    Holds = False
+    If (Unit.Nodes(Member).Kind = NODE_DIM) Then
+      If (Unit.Nodes(Member).Flags = TYPE_STRING) Then
+        Holds = True
+        Stride = 8
+      ElseIf (Unit.Nodes(Member).Flags = TYPE_RECORD) Then
+        Holds = RecordHasStrings(Unit, Unit.Nodes(Member).Record)
+        Stride = Unit.Nodes(Unit.Nodes(Member).Record).Size
+      End If
+    End If
+    If Holds Then
+      Place = NewTemp(State)
+      AddLine State, "  " & Place & " = getelementptr i8, ptr " & Base & ", i64 " & CStr(Unit.Nodes(Member).Offset)
+      If (Unit.Nodes(Member).Bounds <> 0) Then
+        Loop1 = EmitLoopStart(State)
+        Element = NewTemp(State)
+        AddLine State, "  " & Element & ".at = mul i64 " & Loop1 & ".i, " & CStr(Stride)
+        AddLine State, "  " & Element & " = getelementptr i8, ptr " & Place & ", i64 " & Element & ".at"
+        EmitStringOrRecord Unit, State, Member, Element, IsCopy
+        EmitLoopEnd State, Loop1, (Unit.Nodes(Member).Size \ Stride)
+      Else
+        EmitStringOrRecord Unit, State, Member, Place, IsCopy
+      End If
+    End If
+    Member = Unit.Nodes(Member).NextSibling
+  Loop
+End Sub
+
+'Writes the work of a record routine on one String or one record (Member: its Dim; Place: its address).
+Private Sub EmitStringOrRecord(Unit As SourceUnit, State As EmitState, ByVal Member As Long, ByVal Place As String, ByVal IsCopy As Boolean)
+  Dim Name As String
+  Dim Label As String
+
+  If (Unit.Nodes(Member).Flags = TYPE_RECORD) Then
+    EmitRecordWalk Unit, State, Unit.Nodes(Member).Record, Place, IsCopy
+    Exit Sub
+  End If
+  Name = NewTemp(State)
+  Label = Mid$(Name, 2)
+  If IsCopy Then
+    AddLine State, "  " & Name & ".f = load i8, ptr %failed"
+    AddLine State, "  " & Name & ".isf = icmp ne i8 " & Name & ".f, 0"
+    AddLine State, "  br i1 " & Name & ".isf, label %" & Label & ".zero, label %" & Label & ".read"
+    AddLine State, Label & ".zero:"
+    AddLine State, "  store i64 0, ptr " & Place
+    AddLine State, "  br label %" & Label & ".done"
+    AddLine State, Label & ".read:"
+    AddLine State, "  " & Name & ".s = load i64, ptr " & Place
+    AddLine State, "  " & Name & ".set = icmp ne i64 " & Name & ".s, 0"
+    AddLine State, "  br i1 " & Name & ".set, label %" & Label & ".copy, label %" & Label & ".done"
+    AddLine State, Label & ".copy:"
+    AddLine State, "  " & Name & ".n = notail call i64 " & ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringcopy"), False) & "(ptr %ctx, i64 " & Name & ".s)"
+    AddLine State, "  " & Name & ".rp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
+    AddLine State, "  " & Name & ".r = load i8, ptr " & Name & ".rp"
+    AddLine State, "  " & Name & ".bad = icmp ne i8 " & Name & ".r, 0"
+    AddLine State, "  br i1 " & Name & ".bad, label %" & Label & ".fail, label %" & Label & ".good"
+    AddLine State, Label & ".fail:"
+    AddLine State, "  store i8 1, ptr %failed"
+    AddLine State, "  store i64 0, ptr " & Place
+    AddLine State, "  br label %" & Label & ".done"
+    AddLine State, Label & ".good:"
+    AddLine State, "  store i64 " & Name & ".n, ptr " & Place
+    AddLine State, "  br label %" & Label & ".done"
+  Else
+    AddLine State, "  " & Name & ".s = load i64, ptr " & Place
+    AddLine State, "  " & Name & ".set = icmp ne i64 " & Name & ".s, 0"
+    AddLine State, "  br i1 " & Name & ".set, label %" & Label & ".free, label %" & Label & ".done"
+    AddLine State, Label & ".free:"
+    AddLine State, "  notail call void " & ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False) & "(ptr %ctx, i64 " & Name & ".s)"
+    AddLine State, "  store i64 0, ptr " & Place
+    AddLine State, "  br label %" & Label & ".done"
+  End If
+  AddLine State, Label & ".done:"
+End Sub
+
+'Writes the copy of a whole record (TypeNode) from Value to Target, both addresses, as part of the statement
+'whose exits are named Prefix. Without Strings its bytes are copied (it may be the same record: memmove). With
+'Strings, the stack is checked for StringCopy first; then, unless it is the same record, the Target's Strings
+'are freed, the bytes copied and each String copied (RecordRoutine); a copy that fails (error 7) leaves the
+'rest empty and fails the statement.
+Private Sub EmitRecordCopy(Unit As SourceUnit, State As EmitState, ByVal TypeNode As Long, ByVal Target As String, ByVal Value As String, ByVal Prefix As String)
+  Dim Name As String
+  Dim Label As String
+
+  If Not RecordHasStrings(Unit, TypeNode) Then
+    AddLine State, "  call void @llvm.memmove.p0.p0.i64(ptr " & Target & ", ptr " & Value & ", i64 " & CStr(Unit.Nodes(TypeNode).Size) & ", i1 false)"
+    Exit Sub
+  End If
+  Name = NewTemp(State)
+  Label = Mid$(Name, 2)
+  EmitStackCheck Unit, State, FindLibraryProcedure(Unit, "strings", "stringcopy"), Name, Prefix, LIBRARY_STACK
+  AddLine State, "  " & Name & ".same = icmp eq ptr " & Target & ", " & Value
+  AddLine State, "  br i1 " & Name & ".same, label %" & Label & ".kept, label %" & Label & ".copy"
+  AddLine State, Label & ".copy:"
+  AddLine State, "  notail call void " & RecordRoutine(Unit, State, TypeNode, "free") & "(ptr %ctx, ptr " & Target & ")"
+  AddLine State, "  call void @llvm.memmove.p0.p0.i64(ptr " & Target & ", ptr " & Value & ", i64 " & CStr(Unit.Nodes(TypeNode).Size) & ", i1 false)"
+  AddLine State, "  notail call void " & RecordRoutine(Unit, State, TypeNode, "copy") & "(ptr %ctx, ptr " & Target & ")"
+  AddLine State, "  br label %" & Label & ".kept"
+  AddLine State, Label & ".kept:"
+  EmitRaisedCheck State, Name, Prefix
+End Sub
+
+'Writes the freeing of the Strings of a record or an array of records (TypeNode) at Base, Count records of its
+'size (1 for a record), as a procedure ends (EmitFreeStrings).
+Private Sub EmitFreeRecords(Unit As SourceUnit, State As EmitState, ByVal TypeNode As Long, ByVal Base As String, ByVal Count As Long)
+  Dim Loop1 As String
+  Dim Element As String
+
+  If (Count = 1) Then
+    AddLine State, "  notail call void " & RecordRoutine(Unit, State, TypeNode, "free") & "(ptr %ctx, ptr " & Base & ")"
+    Exit Sub
+  End If
+  Loop1 = EmitLoopStart(State)
+  Element = NewTemp(State)
+  AddLine State, "  " & Element & ".at = mul i64 " & Loop1 & ".i, " & CStr(Unit.Nodes(TypeNode).Size)
+  AddLine State, "  " & Element & " = getelementptr i8, ptr " & Base & ", i64 " & Element & ".at"
+  AddLine State, "  notail call void " & RecordRoutine(Unit, State, TypeNode, "free") & "(ptr %ctx, ptr " & Element & ")"
+  EmitLoopEnd State, Loop1, Count
+End Sub
+
 'Tells whether a node of a procedure is a String the procedure owns, freed as it ends: a local String
 'variable or array, a ByVal String parameter (the caller passed a copy of its own), and the Function's String value
 'only when it is left by Err.Raise (Leaving; else the value goes to the caller). A ByRef parameter is the
@@ -1353,8 +1622,7 @@ Private Sub EmitWith(Unit As SourceUnit, State As EmitState, ByVal WithNode As L
   If (Unit.Nodes(Place).Link = PLACE_ADDRESS) Then
     AddLine State, "  store ptr " & State.Values(Unit.Nodes(WithNode).Extra) & ", ptr " & VariableName(Unit, Place)
   ElseIf (Unit.Nodes(WithNode).Link = Place) Then
-    AddLine State, "  call void @llvm.memmove.p0.p0.i64(ptr " & VariableName(Unit, Place) & ", ptr " & State.Values(Unit.Nodes(WithNode).Extra) & _
-      ", i64 " & CStr(Unit.Nodes(Unit.Nodes(Place).Record).Size) & ", i1 false)"
+    EmitRecordCopy Unit, State, Unit.Nodes(Place).Record, VariableName(Unit, Place), State.Values(Unit.Nodes(WithNode).Extra), Prefix
   End If
   AddLine State, "  store i8 1, ptr %w" & CStr(WithNode)
   AddLine State, "  br label %" & Prefix & ".end"
@@ -1855,8 +2123,8 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
   Target = ReferenceAddress(Unit, State, Statement)
   Value = State.Values(Unit.Nodes(Statement).Extra)
   If (TargetType = TYPE_RECORD) Then
-    'A whole record is copied byte for byte; it may be the same one (memmove).
-    AddLine State, "  call void @llvm.memmove.p0.p0.i64(ptr " & Target & ", ptr " & Value & ", i64 " & CStr(Unit.Nodes(ReferenceRecord(Unit, Statement)).Size) & ", i1 false)"
+    'A whole record is copied byte for byte (it may be the same one), its Strings each (EmitRecordCopy).
+    EmitRecordCopy Unit, State, ReferenceRecord(Unit, Statement), Target, Value, Prefix
     AddLine State, "  br label %" & Prefix & ".end"
     EmitErrorExits State, Prefix, Prefix & ".end"
     AddLine State, Prefix & ".end:"
@@ -1944,7 +2212,7 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
       Case NODE_CALL
         State.Values(Node) = EmitCall(Unit, State, Node, Unit.Nodes(Node).Link, Prefix)
       Case NODE_MEMBER
-        EmitCallMember Unit, State, Node, Top
+        EmitCallMember Unit, State, Node, Top, Prefix
       Case NODE_ARGUMENT
         If (Unit.Nodes(Node).Link = 0) Then
           EmitMemoryArgument Unit, State, Node, Prefix
@@ -2494,7 +2762,7 @@ End Sub
 
 'Writes the members after a call (Make(7).A.L): the place in the record the call returned. A record member's
 'value is its address; any other is loaded and widened to 128 bits.
-Private Sub EmitCallMember(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Top As Long)
+Private Sub EmitCallMember(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Top As Long, ByVal Prefix As String)
   Dim Name As String
   Dim TypeCode As Long
   Dim Widen As String
@@ -2507,6 +2775,12 @@ Private Sub EmitCallMember(Unit As SourceUnit, State As EmitState, ByVal Node As
   If ((TypeCode = TYPE_RECORD) Or (Unit.Nodes(Unit.Nodes(Node).Member).Bounds <> 0) Or (Unit.Nodes(Node).Flags = CALL_TARGET) Or _
       IsPassedByReference(Unit, Node, Top)) Then
     State.Values(Node) = Name & ".p"
+    Exit Sub
+  End If
+  If (TypeCode = TYPE_STRING) Then
+    'A String: the address of its characters (an i64), not widened.
+    AddLine State, "  " & Name & " = load i64, ptr " & Name & ".p"
+    State.Values(Node) = EmitStringRead(Unit, State, Node, Name, Prefix)
     Exit Sub
   End If
   If TypeIsSigned(TypeCode) Then Widen = "sext" Else Widen = "zext"

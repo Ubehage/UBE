@@ -1,5 +1,11 @@
 UBE: list of changes, newest first.
 
+- **0.0.43** (2026-12-09): Strings in a `Type`. String members, arrays of Strings in a `Type`, and records
+  with Strings inside other records and in arrays: a record starts with empty Strings, and a copy
+  (`Y = X`, `T(1) = T(2)`, a Function's record, `With` on one) has Strings of its own, as in VB6. The
+  Strings of local records, of arrays of records and of the records Functions return are freed. A String
+  member is 8 bytes (`Len` and `LenB` count it like a `LongPtr`; VB6 counts 4 on 32 bits). A copy that runs
+  out of memory fails with error 7 and leaves the rest of the target's Strings empty.
 - **0.0.42** (2026-12-09): Arrays of Strings. `Dim A(1 To 10) As String`, local or of the module, with
   several dimensions, `LBound` and `UBound`: elements start empty, are stored (`A(1) = S & "x"`), read,
   passed `ByVal` and `ByRef`, measured with `Len`, changed with the `Mid$` statement and used in
