@@ -1,0 +1,3 @@
+# VB6 (measured): a member ByRef (Bump .L), whole records in and out (.A = X, Y = .A), Len(.L), Len(.A).
+compiler-exit = 0
+program-exit = 445

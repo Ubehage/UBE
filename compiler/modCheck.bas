@@ -866,9 +866,15 @@ Private Function FirstToken(Unit As SourceUnit, ByVal Node As Long) As Long
   If (Unit.Nodes(Node).Qualifier <> 0) Then FirstToken = Unit.Nodes(Node).Qualifier Else FirstToken = Unit.Nodes(Node).Token
 End Function
 
+'Returns the text of the first name of a reference that starts at Token: the name, or .<name> after a With's
+'dot.
+Private Function FirstName(Unit As SourceUnit, ByVal Token As Long) As String
+  If SymbolIs(Unit, Token, ".") Then FirstName = ("." & TokenText(Unit, (Token + 1))) Else FirstName = TokenText(Unit, Token)
+End Function
+
 'Records that a record cannot be used as a value where Token (the first token of its name) stands.
 Private Sub ReportRecordValue(Unit As SourceUnit, ByVal Token As Long, ByVal TypeNode As Long)
-  SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a record (" & TokenText(Unit, Unit.Nodes(TypeNode).Extra) & _
+  SetErrorAt Unit, Token, FirstName(Unit, Token) & " is a record (" & TokenText(Unit, Unit.Nodes(TypeNode).Extra) & _
     "); a record is no value: use its members (VB6: Type mismatch)."
 End Sub
 
@@ -1104,7 +1110,12 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
   Do While (Statement <> 0)
     Select Case Unit.Nodes(Statement).Kind
       Case NODE_DIM
-        If Not CheckDim(Unit, Scope.Locals, Procedure, Statement) Then Exit Function
+        'A With's place for a Function's record has no name (CheckWith).
+        If (Unit.Nodes(Unit.Nodes(Statement).Parent).Kind <> NODE_WITH) Then
+          If Not CheckDim(Unit, Scope.Locals, Procedure, Statement) Then Exit Function
+        End If
+      Case NODE_WITH
+        If Not CheckWith(Unit, Scope, Statement) Then Exit Function
       Case NODE_CONST
         'Its value first: the constant is declared from the end of its line on (VB6, measured 2026-12-09).
         If Not EvaluateConstant(Unit, Scope, Statement) Then Exit Function
@@ -1252,7 +1263,12 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
   Dim Value As Long
 
   Token = Unit.Nodes(Statement).Token
-  If (Unit.Nodes(Statement).Qualifier <> 0) Then
+  If IsDotName(Unit, Statement) Then
+    Target = FindDotName(Unit, Scope, Statement, Member, Offset)
+    If (Target = 0) Then Exit Function
+    Unit.Nodes(Statement).Member = Member
+    Unit.Nodes(Statement).Offset = Offset
+  ElseIf (Unit.Nodes(Statement).Qualifier <> 0) Then
     If IsBuiltIn(Unit, Scope, Unit.Nodes(Statement).Qualifier, "err") Then
       If Not IsErrMember(Unit, Token, "number", "assignment") Then Exit Function
       Unit.Nodes(Statement).Kind = NODE_ERR_SET
@@ -1302,7 +1318,7 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
       If (ReferenceType(Unit, Value) = TYPE_RECORD) Then
         If IsSameRecord(Unit, ReferenceRecord(Unit, Value), ReferenceRecord(Unit, Statement)) Then Exit Function
       End If
-      SetErrorAt Unit, FirstToken(Unit, Statement), TokenText(Unit, FirstToken(Unit, Statement)) & " is a record (" & _
+      SetErrorAt Unit, FirstToken(Unit, Statement), FirstName(Unit, FirstToken(Unit, Statement)) & " is a record (" & _
         TokenText(Unit, Unit.Nodes(ReferenceRecord(Unit, Statement)).Extra) & "); only a record of that Type can be stored in it (VB6: Type mismatch)."
       CheckAssignment = False
       Exit Function
@@ -1635,7 +1651,12 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
         'WasError (a program's own names win, as in VB6).
         Token = Unit.Nodes(Node).Token
         Found = 0
-        If (Unit.Nodes(Node).Qualifier <> 0) Then
+        If IsDotName(Unit, Node) Then
+          Found = FindDotName(Unit, Scope, Node, Member, Offset)
+          If (Found = 0) Then Exit Function
+          Unit.Nodes(Node).Member = Member
+          Unit.Nodes(Node).Offset = Offset
+        ElseIf (Unit.Nodes(Node).Qualifier <> 0) Then
           If IsBuiltIn(Unit, Scope, Unit.Nodes(Node).Qualifier, "err") Then
             If TokenIs(Unit, Token, "lastdllerror") Then
               Unit.Nodes(Node).Kind = NODE_LAST_DLL_ERROR
@@ -1695,6 +1716,73 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
     End Select
   Next Node
   CheckExpression = True
+End Function
+
+'Checks With <record> and finds where its record is, for the names inside that start with a dot: a variable
+'(or members of one, or of an outer With's record) is used itself, so the block sees later changes to it (VB6,
+'measured); a Function's record (also members after the call) is copied once into the With's place, its first
+'child. Sets the With's Link (the variable or the place), Offset, Member (the Dim whose record the dots walk)
+'and Record. Returns False after recording an error.
+Private Function CheckWith(Unit As SourceUnit, Scope As NameScope, ByVal WithNode As Long) As Boolean
+  Dim Top As Long
+  Dim Place As Long
+  Dim IsVariable As Boolean
+
+  Top = Unit.Nodes(WithNode).Extra
+  Scope.RecordValue = Top
+  CheckWith = CheckExpression(Unit, Scope, Unit.Nodes(WithNode).Flags, Top)
+  Scope.RecordValue = 0
+  If Not CheckWith Then Exit Function
+  CheckWith = False
+  If ((Unit.Nodes(Top).Kind <> NODE_NAME) And (Unit.Nodes(Top).Kind <> NODE_CALL) And (Unit.Nodes(Top).Kind <> NODE_MEMBER)) Then
+    ReportWithObject Unit, WithNode
+    Exit Function
+  End If
+  If (ReferenceType(Unit, Top) <> TYPE_RECORD) Then
+    ReportWithObject Unit, WithNode
+    Exit Function
+  End If
+  Unit.Nodes(WithNode).Record = ReferenceRecord(Unit, Top)
+  If (Unit.Nodes(Top).Kind = NODE_NAME) Then IsVariable = (Unit.Nodes(Unit.Nodes(Top).Link).Kind = NODE_DIM)
+  If IsVariable Then
+    Unit.Nodes(WithNode).Link = Unit.Nodes(Top).Link
+    Unit.Nodes(WithNode).Offset = Unit.Nodes(Top).Offset
+    If (Unit.Nodes(Top).Member <> 0) Then
+      Unit.Nodes(WithNode).Member = Unit.Nodes(Top).Member
+    Else
+      Unit.Nodes(WithNode).Member = Unit.Nodes(Top).Link
+    End If
+  Else
+    Place = Unit.Nodes(WithNode).FirstChild
+    Unit.Nodes(Place).Flags = TYPE_RECORD
+    Unit.Nodes(Place).Record = Unit.Nodes(WithNode).Record
+    Unit.Nodes(WithNode).Link = Place
+    Unit.Nodes(WithNode).Member = Place
+  End If
+  CheckWith = True
+End Function
+
+'Records that a With's object is no record; the message points at the object.
+Private Sub ReportWithObject(Unit As SourceUnit, ByVal WithNode As Long)
+  SetErrorAt Unit, (Unit.Nodes(WithNode).Token + 1), "With needs a record here: a variable, a member or a Function's record of a Type " & _
+    "(VB6: With object must be user-defined type, Object, or Variant)."
+End Sub
+
+'Tells whether a name or assignment target starts with a dot (.L inside a With block).
+Private Function IsDotName(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If (Unit.Nodes(Node).Qualifier <> 0) Then IsDotName = SymbolIs(Unit, Unit.Nodes(Node).Qualifier, ".")
+End Function
+
+'Finds a name that starts with a dot: the members after the dot, walked from the record of its With (Origin).
+'Sets Member and Offset (from the With's variable or place) and returns that variable or place, or 0 after
+'recording an error.
+Private Function FindDotName(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long, ByRef Member As Long, ByRef Offset As Long) As Long
+  Dim WithNode As Long
+
+  WithNode = Unit.Nodes(Node).Origin
+  Offset = Unit.Nodes(WithNode).Offset
+  If Not WalkMembers(Unit, Scope, Unit.Nodes(WithNode).Member, (Unit.Nodes(Node).Qualifier + 1), Unit.Nodes(Node).Token, Member, Offset) Then Exit Function
+  FindDotName = Unit.Nodes(WithNode).Link
 End Function
 
 'Checks Len(X) or LenB(X), X already checked, and works out its size (VB6, measured): X must be a variable, a
@@ -1889,7 +1977,11 @@ Private Function FindConstant(Unit As SourceUnit, Scope As NameScope, ByVal Cons
   Dim Found As Long
 
   Token = Unit.Nodes(Node).Token
-  If (Unit.Nodes(Node).Qualifier <> 0) Then
+  If IsDotName(Unit, Node) Then
+    SetErrorAt Unit, Unit.Nodes(Node).Qualifier, "." & TokenText(Unit, (Unit.Nodes(Node).Qualifier + 1)) & _
+      " is a member of the With's record; a constant's value can only use numbers and other constants (VB6: Constant expression required)."
+    Exit Function
+  ElseIf (Unit.Nodes(Node).Qualifier <> 0) Then
     Found = FindQualified(Unit, Scope, Unit.Nodes(Node).Qualifier, Token)
     If (Found = 0) Then Exit Function
   Else

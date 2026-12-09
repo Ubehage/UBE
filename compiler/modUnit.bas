@@ -94,6 +94,10 @@ Public Const NODE_MEMBER As Long = 53     'members after a call of a Function th
 Public Const NODE_LEN As Long = 54        'Len(X) or LenB(X) (Flags = 1): its child is X, Extra = X's first node; Size = the
                                           'size it gives, worked out by the checks (X is never worked out, as in VB6)
 Public Const NODE_UNUSED As Long = 55     'a node of the X of Len(X), after the checks: the emitter skips it
+Public Const NODE_WITH As Long = 56       'With <record> ... End With: Flags and Extra = the record's first and top node; the
+                                          'first child is a Dim for a Function's record (Flags TYPE_NONE until the
+                                          'checks need it), the statements follow; Link, Member, Offset, Record as for
+                                          'a name of the record (set by the checks)
 
 'Link of a Dim that is a parameter of its procedure (other Dims have 0). A procedure's parameters are its
 'Dim children with one of these Links, in order; the procedure's Flags is how many there are.
@@ -163,7 +167,8 @@ Public Type NodeInfo
   NextSibling As Long
   Parent As Long       'the node it was added under (0 for expression nodes)
   Origin As Long       'in a copy under a NODE_FOREIGN: the node number in the module it comes from; in a
-                       'module's own NODE_CONST that waited: the constant it waited for
+                       'module's own NODE_CONST that waited: the constant it waited for; in a NODE_WITH
+                       'and a name that starts with a dot (.L, Qualifier = the dot): the With block it is inside of
   Qualifier As Long    'the first token of a name written with dots (Module2.S, X.L, N.A.L; Token is the last), or
                        '0; in a Dim of a Type of another module written Module2.TP, the module's name token
   Value As String      'a NODE_CONST's value (modWhole), once worked out; "" before
@@ -190,6 +195,7 @@ Public Type SourceUnit
   NodeCount As Long
   Root As Long            'the module's node
   Cursor As Long          'the parser's current token
+  InnermostWith As Long   'the parser's innermost open With block (0 outside one), for names that start with a dot
   ErrorText As String     'the first error; "" while there is none
   ErrorLine As Long       '0 when the error names no place in the file
   ErrorColumn As Long

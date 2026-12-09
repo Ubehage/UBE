@@ -1,0 +1,3 @@
+# VB6 (measured): in a With entered by GoTo, a name with a dot fails with error 91 (V stays 7); other statements run.
+compiler-exit = 0
+program-exit = 7091

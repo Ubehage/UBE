@@ -14,6 +14,7 @@ Public Const IR_MAIN_NAME As String = "@""Main"""
 Private Const ERROR_OVERFLOW As Long = 6
 Private Const ERROR_DIVISION_BY_ZERO As Long = 11
 Private Const ERROR_OUT_OF_STACK As Long = 28
+Private Const ERROR_WITH_NOT_SET As Long = 91         'a name with a dot in a With block that was entered by a jump
 Private Const ERROR_RESUME_WITHOUT_ERROR As Long = 20
 
 'The thread's context (%ctx): the number of the last run-time error (i32, Err) at 0, WasError's flag (i8,
@@ -138,7 +139,15 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   AddLine State, ""
   Statement = Unit.Nodes(Procedure).FirstChild
   Do While (Statement <> 0)
-    If (Unit.Nodes(Statement).Kind = NODE_DIM) Then
+    If (Unit.Nodes(Statement).Kind = NODE_WITH) Then
+      'Whether the With block is set: only its With statement sets it, End With clears it (EmitWith).
+      AddLine State, "  %w" & CStr(Statement) & " = alloca i8"
+      AddLine State, "  store i8 0, ptr %w" & CStr(Statement)
+    ElseIf (Unit.Nodes(Statement).Kind <> NODE_DIM) Then
+      'Not a variable.
+    ElseIf (Unit.Nodes(Statement).Flags = TYPE_NONE) Then
+      'A With's place for a Function's record, not needed by its With.
+    Else
       If ((Unit.Nodes(Statement).Flags = TYPE_RECORD) And (Unit.Nodes(Statement).Link <> PARAMETER_BYREF)) Then
         'A record: its bytes, aligned for its largest member, all 0 (a Function's record too, at each call).
         If Not IsRecordValue(Unit, Statement) Then
@@ -703,6 +712,37 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
   AddLine State, Label & ".back:"
 End Function
 
+'Writes a With statement whose block is Prefix: works its record out (a Function's record is copied into the
+'With's place) and marks the block as set. A run-time error leaves it unset, so its dots fail (VB6, measured).
+Private Sub EmitWith(Unit As SourceUnit, State As EmitState, ByVal WithNode As Long, ByVal Prefix As String)
+  Dim Place As Long
+
+  EmitExpression Unit, State, Unit.Nodes(WithNode).Flags, Unit.Nodes(WithNode).Extra, Prefix
+  Place = Unit.Nodes(WithNode).FirstChild
+  If (Unit.Nodes(WithNode).Link = Place) Then
+    AddLine State, "  call void @llvm.memmove.p0.p0.i64(ptr " & VariableName(Unit, Place) & ", ptr " & State.Values(Unit.Nodes(WithNode).Extra) & _
+      ", i64 " & CStr(Unit.Nodes(Unit.Nodes(Place).Record).Size) & ", i1 false)"
+  End If
+  AddLine State, "  store i8 1, ptr %w" & CStr(WithNode)
+  AddLine State, "  br label %" & Prefix & ".end"
+  EmitErrorExits State, Prefix, Prefix & ".end"
+  AddLine State, Prefix & ".end:"
+End Sub
+
+'Writes the check before a name that starts with a dot is used: its With block must be set, else the statement
+'whose exits are named Prefix fails with error 91 (VB6, measured: a With entered by a jump).
+Private Sub EmitWithCheck(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
+  Dim Name As String
+
+  If (Unit.Nodes(Node).Qualifier = 0) Then Exit Sub
+  If Not SymbolIs(Unit, Unit.Nodes(Node).Qualifier, ".") Then Exit Sub
+  Name = NewTemp(State)
+  AddLine State, "  " & Name & " = load i8, ptr %w" & CStr(Unit.Nodes(Node).Origin)
+  AddLine State, "  " & Name & ".set = icmp ne i8 " & Name & ", 0"
+  AddLine State, "  br i1 " & Name & ".set, label %" & Mid$(Name, 2) & ".with, label %" & Prefix & ".unset"
+  AddLine State, Mid$(Name, 2) & ".with:"
+End Sub
+
 'Writes a call statement whose block is Label: its arguments, then the call; any value of a Function is not
 'used. A run-time error in an argument skips the call.
 Private Sub EmitCallStatement(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Label As String)
@@ -738,6 +778,11 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
           AddLine State, "  br label %" & Label & ".head"
         End If
         AddLine State, Label & ".end:"
+        Node = Unit.Nodes(Container).NextSibling
+        Container = Unit.Nodes(Container).Parent
+      ElseIf (Unit.Nodes(Container).Kind = NODE_WITH) Then
+        'End With: the block is no longer set (VB6, measured: a jump back into it fails at the dots).
+        AddLine State, "  store i8 0, ptr %w" & CStr(Container)
         Node = Unit.Nodes(Container).NextSibling
         Container = Unit.Nodes(Container).Parent
       ElseIf (Unit.Nodes(Container).Kind = NODE_CASE) Then
@@ -828,6 +873,10 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
         Case NODE_CALL_STATEMENT
           EmitCallStatement Unit, State, Node, Label
           Node = Unit.Nodes(Node).NextSibling
+        Case NODE_WITH
+          EmitWith Unit, State, Node, Label
+          Container = Node
+          Node = Unit.Nodes(Node).FirstChild
         Case NODE_ERR_SET
           EmitErrSet Unit, State, Node, Label
           Node = Unit.Nodes(Node).NextSibling
@@ -983,6 +1032,9 @@ Private Sub EmitErrorExits(State As EmitState, ByVal Prefix As String, ByVal Tar
   AddLine State, Prefix & ".stack:"
   EmitSetError State, ERROR_OUT_OF_STACK
   EmitErrorJump State, Site, Target
+  AddLine State, Prefix & ".unset:"
+  EmitSetError State, ERROR_WITH_NOT_SET
+  EmitErrorJump State, Site, Target
   'A callee left by Err.Raise: its number is in Err already; the raise ends here.
   AddLine State, Prefix & ".raised:"
   AddLine State, "  %" & Prefix & ".raisingp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
@@ -1047,6 +1099,7 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
   Dim Target As String
 
   TargetType = ReferenceType(Unit, Statement)
+  EmitWithCheck Unit, State, Statement, Prefix
   EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Prefix
   Target = ReferenceAddress(Unit, State, Statement)
   Value = State.Values(Unit.Nodes(Statement).Extra)
@@ -1091,6 +1144,7 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
         If (Unit.Nodes(Unit.Nodes(Node).Link).Kind = NODE_CONST) Then
           State.Values(Node) = WholeToDecimal(Unit.Nodes(Unit.Nodes(Node).Link).Value)
         ElseIf (Unit.Nodes(Unit.Nodes(Node).Link).Kind = NODE_DIM) Then
+          EmitWithCheck Unit, State, Node, Prefix
           If IsPassedByReference(Unit, Node, Top) Then
             'Its argument passes the address.
           ElseIf (ReferenceType(Unit, Node) = TYPE_RECORD) Then
