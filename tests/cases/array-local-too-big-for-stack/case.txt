@@ -1,3 +1,0 @@
-# A local array of 400 MB does not fit the stack: Main ends with error 28 (until large arrays move to the heap).
-compiler-exit = 0
-program-exit = 28

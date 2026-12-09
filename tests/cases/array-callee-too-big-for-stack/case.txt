@@ -1,3 +1,0 @@
-# Calling a procedure whose array does not fit the stack is error 28; the statement is abandoned.
-compiler-exit = 0
-program-exit = 280

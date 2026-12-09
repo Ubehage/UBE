@@ -56,11 +56,12 @@ The road ahead:
   DLLs (`Declare`, `LongPtr`), user-defined types (members `N.A.L`, whole records `Y = X`, Functions
   that return one, `With`, `Len` and `LenB`), reading and writing memory (`VarPtr`, `PeekLong`,
   `PokeLong` and the other sizes), fixed-size arrays of whole numbers and of records, also in a `Type`
-  (`Dim A(1 To 10) As Long`, up to 60 dimensions, `LBound`, `UBound`, `T(I).L`, `R.V(2)`), and programs
+  (`Dim A(1 To 10) As Long`, up to 60 dimensions, `LBound`, `UBound`, `T(I).L`, `R.V(2)`, `Option Base`,
+  large local arrays off the stack), and programs
   of several modules (also `Module2.S`).
 - **Tested:** over 1400 test cases, and a test that feeds the compiler over four thousand damaged files:
   it never crashes.
-- **Next:** large local arrays that do not need the stack; `Option Base`.
+- **Next:** strings.
 
 ## Frequently Asked Questions
 
@@ -111,6 +112,15 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.33** (2026-12-09): a local array of more than 64 KB no longer uses the stack: its memory comes from
+  the system at each call (all 0, as before) and goes back when the procedure ends, also by `Exit`,
+  `Err.Raise` or its handler. So `Dim A(100000000) As Long` (400 MB) now works where it was error 28, and
+  recursion with large arrays goes as deep as memory allows. Without memory for such an array the call
+  fails with error 7 (Out of memory) in the caller, whose statement is abandoned; for `Main` the program
+  ends with exit code 7. `Option Base 1` makes the module's arrays start at 1 where they leave the lower
+  bound out (`Dim A(3)` is `1 To 3`), but not the arrays in a `Type`, as in VB6. Refused when compiling,
+  as in VB6: `Option Base` other than 0 or 1, twice in a module, after the module's first array (also one
+  in a `Type`), or after a procedure.
 - **0.0.32** (2026-12-09): arrays as members of a `Type`: `V(1 To N) As Long`, of several dimensions, and of
   records (`A(1 To 2) As TA`). Their bounds are constant expressions, also with `Public` constants of other
   modules. The layout is VB6's (`Len` counts each element). Elements are used like variables everywhere a

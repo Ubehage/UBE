@@ -5,7 +5,9 @@ Attribute VB_Name = "modEmit"
 'name or ordinal>) the procedure's address or null, and i32 @ube.library.lasterror() the system's last error;
 'and the routines of Peek and Poke: i64 @ube.memory.read<bits>(i64 address, i64 0, ptr ok) and
 '@ube.memory.write<bits>(i64 address, i64 value, ptr ok) for 8, 16, 32 and 64 bits, which store 0 at ok
-'instead of failing when there is no memory at the address, or none that may be written.
+'instead of failing when there is no memory at the address, or none that may be written; and for large
+'arrays ptr @ube.heap.allocate(i64 bytes), which gives memory that is all 0 or null, @ube.heap.free(ptr), and
+'@ube.exit(i32 code), which ends the program.
 'Every procedure gets the thread's context as its hidden first parameter (%ctx). Whole numbers are worked
 'out in 128 bits with overflow checks. Each statement has its own exit: a run-time error stores its number
 'in the context and jumps there, so the statement is abandoned and the next one runs.
@@ -23,6 +25,10 @@ Private Const ERROR_RESUME_WITHOUT_ERROR As Long = 20
 Private Const LARGE_FRAME As Long = 4096
 Private Const ERROR_BAD_ADDRESS As Long = 5          'a Peek or Poke where there is no memory, or none that may be written
 Private Const ERROR_SUBSCRIPT As Long = 9            'an index outside an array's bounds, or a dimension it does not have
+Private Const ERROR_OUT_OF_MEMORY As Long = 7        'no memory for a procedure's large array
+'A local array of more than this many bytes takes its memory from the system at each call, not from the stack
+'(EmitLargeArrays).
+Private Const LARGE_ARRAY As Long = 65536
 
 'The thread's context (%ctx): the number of the last run-time error (i32, Err) at 0, WasError's flag (i8,
 '1 after an error until WasError reads it) at CONTEXT_WAS_ERROR, the raising flag (i8, 1 while a procedure
@@ -169,6 +175,8 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
       AddFrame State, 16
       AddLine State, "  " & VariableName(Unit, Statement) & " = alloca ptr"
       AddLine State, "  store ptr null, ptr " & VariableName(Unit, Statement)
+    ElseIf IsLargeArray(Unit, Statement) Then
+      'A large array: its memory is taken after the variables (EmitLargeArrays).
     ElseIf (Unit.Nodes(Statement).Bounds <> 0) Then
       'An array: its elements side by side, all 0 at each call.
       AddFrame State, Unit.Nodes(Statement).Size
@@ -192,6 +200,7 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
     Statement = NextInSource(Unit, Statement, Procedure)
   Loop
   StartHandling Unit, State, Procedure
+  EmitLargeArrays Unit, State, Procedure, IsMain
   EmitStatements Unit, State, Procedure
   State.Lines(State.EntryLine) = State.EntryAllocas
   AddLine State, "  br label %return"
@@ -206,6 +215,7 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
     AddLine State, "  br label %return.done"
     AddLine State, "return.done:"
   End If
+  EmitFreeLargeArrays Unit, State, Procedure, 0
   If (ReturnType(Unit, Procedure) <> "void") Then
     AddLine State, "  %result = load " & IRType(Unit.Nodes(Result).Flags) & ", ptr " & VariableName(Unit, Result)
     AddLine State, "  ret " & IRType(Unit.Nodes(Result).Flags) & " %result"
@@ -215,6 +225,7 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   If State.UsesLeave Then
     'Left by Err.Raise: Err keeps the raised number, also from inside the handler.
     AddLine State, "leave:"
+    EmitFreeLargeArrays Unit, State, Procedure, 0
     If (ReturnType(Unit, Procedure) <> "void") Then
       AddLine State, "  %leave.result = load " & IRType(Unit.Nodes(Result).Flags) & ", ptr " & VariableName(Unit, Result)
       AddLine State, "  ret " & IRType(Unit.Nodes(Result).Flags) & " %leave.result"
@@ -229,6 +240,63 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   AddLine State, FrameName(Unit, Procedure) & " = internal constant i64 " & CStr(State.FrameBytes)
   If IsMain Then AddLine State, "@ube.main.frame = constant i64 " & CStr(State.FrameBytes)
   If (State.FrameBytes >= LARGE_FRAME) Then State.Lines(DefineLine) = Left$(State.Lines(DefineLine), Len(State.Lines(DefineLine)) - 2) & " noinline {"
+End Sub
+
+'Tells whether a node of a procedure is a large array: a local array of more than LARGE_ARRAY bytes, whose
+'memory comes from the system at each call instead of from the stack (EmitLargeArrays).
+Private Function IsLargeArray(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If (Unit.Nodes(Node).Kind <> NODE_DIM) Then Exit Function
+  If ((Unit.Nodes(Node).Flags = TYPE_NONE) Or (Unit.Nodes(Node).Link = PLACE_ADDRESS)) Then Exit Function
+  If (Unit.Nodes(Node).Bounds = 0) Then Exit Function
+  IsLargeArray = (Unit.Nodes(Node).Size > LARGE_ARRAY)
+End Function
+
+'Takes the memory of a procedure's large arrays from the system, one after the other at the start of each
+'call: the host's @ube.heap.allocate(i64 bytes) gives it all 0, or null when there is none. Then the array's
+'name (%v<node>) is that address, so it is used like any other array; it does not count in the frame. When one
+'gets no memory, those taken before it are given back and the call fails with error 7 (Out of memory) like
+'Err.Raise, before its own handler is set, so its caller's statement is abandoned; Main ends the program with
+'exit code 7 instead (the host's @ube.exit).
+Private Sub EmitLargeArrays(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long, ByVal IsMain As Boolean)
+  Dim Node As Long
+  Dim Name As String
+  Dim Label As String
+  Dim Returns As String
+
+  Returns = ReturnType(Unit, Procedure)
+  Node = Unit.Nodes(Procedure).FirstChild
+  Do While (Node <> 0)
+    If IsLargeArray(Unit, Node) Then
+      Name = VariableName(Unit, Node)
+      Label = "large" & CStr(Node)
+      AddLine State, "  " & Name & " = call ptr @ube.heap.allocate(i64 " & CStr(Unit.Nodes(Node).Size) & ")"
+      AddLine State, "  %" & Label & ".taken = icmp ne ptr " & Name & ", null"
+      AddLine State, "  br i1 %" & Label & ".taken, label %" & Label & ".next, label %" & Label & ".none"
+      AddLine State, Label & ".none:"
+      EmitFreeLargeArrays Unit, State, Procedure, Node
+      If IsMain Then
+        AddLine State, "  call void @ube.exit(i32 " & CStr(ERROR_OUT_OF_MEMORY) & ")"
+        AddLine State, "  unreachable"
+      Else
+        EmitCallFailure State, ERROR_OUT_OF_MEMORY
+        If (Returns = "void") Then AddLine State, "  ret void" Else AddLine State, "  ret " & Returns & " zeroinitializer"
+      End If
+      AddLine State, Label & ".next:"
+    End If
+    Node = NextInSource(Unit, Node, Procedure)
+  Loop
+End Sub
+
+'Gives back the memory of a procedure's large arrays (the host's @ube.heap.free), all of them, or with Before
+'set only those that come before that one.
+Private Sub EmitFreeLargeArrays(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long, ByVal Before As Long)
+  Dim Node As Long
+
+  Node = Unit.Nodes(Procedure).FirstChild
+  Do While ((Node <> 0) And (Node <> Before))
+    If IsLargeArray(Unit, Node) Then AddLine State, "  call void @ube.heap.free(ptr " & VariableName(Unit, Node) & ")"
+    Node = NextInSource(Unit, Node, Procedure)
+  Loop
 End Sub
 
 'Returns the IR name of the constant that holds a procedure's frame size in bytes.
@@ -331,10 +399,10 @@ Private Sub EmitLibraryProcedure(Unit As SourceUnit, State As EmitState, ByVal P
   AddLine State, "  store ptr %found, ptr " & Name & ".address"
   AddLine State, "  br label %call"
   AddLine State, "nolibrary:"
-  EmitLibraryError State, ERROR_FILE_NOT_FOUND
+  EmitCallFailure State, ERROR_FILE_NOT_FOUND
   AddLine State, Failed
   AddLine State, "noentry:"
-  EmitLibraryError State, ERROR_NO_ENTRY
+  EmitCallFailure State, ERROR_NO_ENTRY
   AddLine State, Failed
   AddLine State, "call:"
   AddLine State, "  %address = phi ptr [ %known, %entry ], [ %found, %keep ]"
@@ -365,9 +433,9 @@ Private Sub EmitLibraryProcedure(Unit As SourceUnit, State As EmitState, ByVal P
   AddLine State, FrameName(Unit, Procedure) & " = internal constant i64 64"
 End Sub
 
-'Writes the failure of a DLL procedure's first call: like Err.Raise, the error is set and the raising flag
-'makes the caller's statement fail.
-Private Sub EmitLibraryError(State As EmitState, ByVal Number As Long)
+'Writes the failure of a call before it starts (a DLL procedure's first call, a large array without memory):
+'like Err.Raise, the error is set and the raising flag makes the caller's statement fail.
+Private Sub EmitCallFailure(State As EmitState, ByVal Number As Long)
   Dim Flag As String
 
   EmitSetError State, Number

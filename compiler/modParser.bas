@@ -65,7 +65,7 @@ Private Sub ParseTopLevel(Unit As SourceUnit, ByRef AfterProcedure As Boolean)
   If TokenIs(Unit, Token, "attribute") Then
     ParseAttribute Unit
   ElseIf TokenIs(Unit, Token, "option") Then
-    ParseOption Unit
+    ParseOption Unit, AfterProcedure
   ElseIf (TokenIs(Unit, Token, "sub") Or TokenIs(Unit, Token, "function")) Then
     AfterProcedure = True
     ParseProcedure Unit, Token
@@ -161,13 +161,43 @@ Private Sub ParseAttribute(Unit As SourceUnit)
   Call ExpectLineEnd(Unit)
 End Sub
 
-'Parses Option Explicit; it is always on in UBE.
-Private Sub ParseOption(Unit As SourceUnit)
+'Parses Option Explicit, which is always on in UBE, and Option Base 0 or 1: the lower bound of the module's
+'arrays where they leave it out, but not of the arrays in a Type (VB6, measured 2026-12-09). Option Base comes
+'once, before the module's first array and its first procedure. AfterProcedure tells whether a procedure came
+'before.
+Private Sub ParseOption(Unit As SourceUnit, ByVal AfterProcedure As Boolean)
   Dim Token As Long
 
   Token = TakeToken(Unit)
+  If TokenIs(Unit, Unit.Cursor, "base") Then
+    If AfterProcedure Then
+      SetErrorAt Unit, Token, "Option Base must come before the first Sub or Function; only comments may come after them."
+      Exit Sub
+    End If
+    If (Unit.BaseToken <> 0) Then
+      SetErrorAt Unit, Token, "This module already has an Option Base, on line " & CStr(Unit.Tokens(Unit.BaseToken).Line) & " (VB6: Duplicate Option statement)."
+      Exit Sub
+    End If
+    If (Unit.FirstArray <> 0) Then
+      SetErrorAt Unit, Token, "Option Base must come before the module's first array, " & TokenText(Unit, Unit.FirstArray) & " on line " & _
+        CStr(Unit.Tokens(Unit.FirstArray).Line) & ": its bounds are already set (VB6: Array already dimensioned)."
+      Exit Sub
+    End If
+    Call TakeToken(Unit)
+    If (Unit.Tokens(Unit.Cursor).Kind = TOKEN_NUMBER) Then
+      If (TokenText(Unit, Unit.Cursor) = "1") Then Unit.ArrayBase = 1
+      If ((TokenText(Unit, Unit.Cursor) = "0") Or (TokenText(Unit, Unit.Cursor) = "1")) Then
+        Unit.BaseToken = Token
+        Call TakeToken(Unit)
+        Call ExpectLineEnd(Unit)
+        Exit Sub
+      End If
+    End If
+    SetErrorAt Unit, Unit.Cursor, "Option Base can only be 0 or 1 (VB6: Expected: 0 or 1)."
+    Exit Sub
+  End If
   If Not TokenIs(Unit, Unit.Cursor, "explicit") Then
-    SetErrorAt Unit, Unit.Cursor, "Only Option Explicit is supported yet."
+    SetErrorAt Unit, Unit.Cursor, "Only Option Explicit and Option Base are supported yet."
     Exit Sub
   End If
   Call TakeToken(Unit)
@@ -411,7 +441,7 @@ Private Sub ParseType(Unit As SourceUnit, ByVal StartToken As Long)
     Unit.Cursor = (Token + 1)
     If SymbolIs(Unit, Unit.Cursor, "(") Then
       'An array as a member: V(1 To 3) As Long.
-      If Not ParseBounds(Unit, Member) Then Exit Sub
+      If Not ParseBounds(Unit, Member, True) Then Exit Sub
       If Not TokenIs(Unit, Unit.Cursor, "as") Then
         ReportInsideType Unit, Unit.Cursor
         Exit Sub
@@ -1834,7 +1864,7 @@ Private Sub ParseDim(Unit As SourceUnit, ByVal Procedure As Long)
     End If
     Node = AddNode(Unit, NODE_DIM, TakeToken(Unit), Procedure)
     If SymbolIs(Unit, Unit.Cursor, "(") Then
-      If Not ParseBounds(Unit, Node) Then Exit Sub
+      If Not ParseBounds(Unit, Node, False) Then Exit Sub
     End If
     If Not TokenIs(Unit, Unit.Cursor, "as") Then
       SetErrorAt Unit, Unit.Cursor, "As and a type were expected here: every variable needs a type (Variant is not supported yet)."
@@ -1848,14 +1878,17 @@ Private Sub ParseDim(Unit As SourceUnit, ByVal Procedure As Long)
 End Sub
 
 'Parses an array's bounds after its name, the cursor at the (: ([<lower> To] <upper>, ...). Each dimension
-'gives two NODE_BOUNDs in the Dim's Bounds list, the lower one without an expression when it is left out (VB6:
-'Option Base). Returns False after recording an error.
-Private Function ParseBounds(Unit As SourceUnit, ByVal DimNode As Long) As Boolean
+'gives two NODE_BOUNDs in the Dim's Bounds list, the lower one without an expression when it is left out: its
+'value is then 0 (modCheck), or 1 after Option Base 1, set here, unless the array is a member of a Type
+'(InType). Returns False after recording an error.
+Private Function ParseBounds(Unit As SourceUnit, ByVal DimNode As Long, ByVal InType As Boolean) As Boolean
   Dim Lower As Long
   Dim Upper As Long
   Dim Last As Long
   Dim Count As Long
+  Dim Overflow As Boolean
 
+  If (Unit.FirstArray = 0) Then Unit.FirstArray = Unit.Nodes(DimNode).Token
   Call TakeToken(Unit)
   If SymbolIs(Unit, Unit.Cursor, ")") Then
     SetErrorAt Unit, Unit.Cursor, "An array without bounds (a dynamic array, for ReDim) is not supported yet."
@@ -1881,6 +1914,7 @@ Private Function ParseBounds(Unit As SourceUnit, ByVal DimNode As Long) As Boole
       'Only the upper bound was given: its expression is the one just parsed, so the lower bound has none.
       Upper = Lower
       Lower = AddNode(Unit, NODE_BOUND, Unit.Nodes(Upper).Token, 0)
+      If ((Unit.ArrayBase = 1) And (Not InType)) Then Unit.Nodes(Lower).Value = WholeFromDecimal("1", Overflow)
     End If
     Unit.Nodes(Lower).Flags = TYPE_LONGLONG
     Unit.Nodes(Upper).Flags = TYPE_LONGLONG

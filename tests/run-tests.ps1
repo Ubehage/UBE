@@ -19,6 +19,9 @@
 #   program-exit   = <exit code the made program must give>; only when compiler-exit is 0
 #   program-output = <file in the case folder with the made program's exact standard output>
 #   program-imports = <the made program's imports: "dll!function, ...">; "" for none
+#   program-memory-limit = <MB>  the made program runs in a job that lets it commit at most this much memory,
+#                    so running out of memory can be tested without touching the PC's own; its output is not
+#                    read then (program-output cannot be used with it)
 #   time-limit     = <milliseconds the compiler may take>                              (default: 20000)
 # The compiler's messages go to standard error; standard output must stay empty. A program made for a
 # case is run hidden. Exit code of this script: 0 when every case passed, 1 otherwise.
@@ -40,6 +43,64 @@ $Work = Join-Path ([IO.Path]::GetTempPath()) ('ube-tests-' + [guid]::NewGuid().T
 # A crash then shows as a failed case with the crash's exit code.
 Add-Type -Namespace UbeTests -Name ErrorMode -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode);'
 [void][UbeTests.ErrorMode]::SetErrorMode(3)
+
+# Runs a program hidden in a job of its own that limits the memory it may commit (program-memory-limit). It
+# starts suspended, so the limit holds from its first instruction. Returns its exit code, or $null when it was
+# stopped after the time limit.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace UbeTests {
+  public static class Limited {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct StartupInfo { public int cb; public IntPtr reserved, desktop, title; public int x, y, xSize, ySize, xChars, yChars, fill, flags; public short show, reserved2; public IntPtr reserved3, input, output, error; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct ProcessInfo { public IntPtr process, thread; public int processId, threadId; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct BasicLimits { public long processTime, jobTime; public uint flags; public UIntPtr minimumSet, maximumSet; public uint activeProcesses; public UIntPtr affinity; public uint priority, scheduling; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct IoCounters { public ulong a, b, c, d, e, f; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct ExtendedLimits { public BasicLimits basic; public IoCounters io; public UIntPtr processMemory, jobMemory, peakProcess, peakJob; }
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern IntPtr CreateJobObjectW(IntPtr attributes, string name);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool SetInformationJobObject(IntPtr job, int infoClass, ref ExtendedLimits info, int length);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool CreateProcessW(string application, string commandLine, IntPtr processAttributes, IntPtr threadAttributes, bool inherit, uint flags, IntPtr environment, string folder, ref StartupInfo startup, out ProcessInfo info);
+    [DllImport("kernel32.dll")] static extern uint ResumeThread(IntPtr thread);
+    [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr handle, uint ms);
+    [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr process, out int code);
+    [DllImport("kernel32.dll")] static extern bool TerminateProcess(IntPtr process, uint code);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+    public static int? Run(string path, long limitBytes, int ms) {
+      IntPtr job = CreateJobObjectW(IntPtr.Zero, null);
+      if (job == IntPtr.Zero) throw new Exception("CreateJobObject failed: " + Marshal.GetLastWin32Error());
+      try {
+        ExtendedLimits limits = new ExtendedLimits();
+        limits.basic.flags = 0x100 | 0x2000;  // JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        limits.processMemory = new UIntPtr((ulong)limitBytes);
+        if (!SetInformationJobObject(job, 9, ref limits, Marshal.SizeOf(limits))) throw new Exception("SetInformationJobObject failed: " + Marshal.GetLastWin32Error());
+        StartupInfo startup = new StartupInfo();
+        startup.cb = Marshal.SizeOf(startup);
+        ProcessInfo info;
+        // CREATE_SUSPENDED | CREATE_NO_WINDOW
+        if (!CreateProcessW(path, "\"" + path + "\"", IntPtr.Zero, IntPtr.Zero, false, 0x4 | 0x08000000, IntPtr.Zero, null, ref startup, out info)) throw new Exception("CreateProcess failed: " + Marshal.GetLastWin32Error());
+        try {
+          if (!AssignProcessToJobObject(job, info.process)) { TerminateProcess(info.process, 1); throw new Exception("AssignProcessToJobObject failed: " + Marshal.GetLastWin32Error()); }
+          ResumeThread(info.thread);
+          if (WaitForSingleObject(info.process, (uint)ms) != 0) { TerminateProcess(info.process, 1); WaitForSingleObject(info.process, 5000); return null; }
+          int code;
+          GetExitCodeProcess(info.process, out code);
+          return code;
+        } finally { CloseHandle(info.thread); CloseHandle(info.process); }
+      } finally { CloseHandle(job); }
+    }
+  }
+}
+'@
 
 # Runs a program hidden with a time limit. Returns exit code, standard output, standard error, time and
 # whether it was stopped. A stopped program is killed with everything it started.
@@ -201,7 +262,12 @@ function Invoke-Case([string]$Folder) {
         if (-not (Test-Path -LiteralPath $output)) {
             [void]$reasons.Add('the compiler reported success but made no program')
         } else {
-            $program = Invoke-Hidden $output '' 10000
+            if ($case.ContainsKey('program-memory-limit')) {
+                $code = [UbeTests.Limited]::Run($output, [long]$case['program-memory-limit'] * 1MB, 10000)
+                $program = @{ Exit = $code; Out = ''; Stopped = ($null -eq $code) }
+            } else {
+                $program = Invoke-Hidden $output '' 10000
+            }
             if ($program.Stopped) {
                 [void]$reasons.Add('the made program was stopped after 10000 ms')
             } elseif ($program.Exit -ne [int]$case['program-exit']) {

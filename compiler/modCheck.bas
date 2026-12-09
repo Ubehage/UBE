@@ -2807,7 +2807,7 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
 End Function
 
 'Works out the bounds of an array (the NODE_BOUNDs of its Dim) as far as it can: a lower bound left out is 0
-'(VB6 without Option Base); a bound that uses a constant of another module without a value yet stays without
+'(after Option Base 1 the parser has set it to 1); a bound that uses a constant of another module without a value yet stays without
 'one (EvaluateConstants tries again), and so does an array of records whose Type is not laid out yet. Once
 'all are known, checks that every dimension has elements and that the array has at most 2 GB, and sets the
 'Dim's Size to its bytes. The Dim's type is known. Returns False after recording an error.

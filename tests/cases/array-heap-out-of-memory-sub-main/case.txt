@@ -1,0 +1,4 @@
+# No memory for Sub Main's large array: the program ends with exit code 7.
+compiler-exit = 0
+program-exit = 7
+program-memory-limit = 100

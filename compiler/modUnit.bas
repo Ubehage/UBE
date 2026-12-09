@@ -233,6 +233,9 @@ Public Type SourceUnit
   Root As Long            'the module's node
   Cursor As Long          'the parser's current token
   InnermostWith As Long   'the parser's innermost open With block (0 outside one), for names that start with a dot
+  ArrayBase As Long       'the lower bound of the module's arrays where they leave it out: 0, or 1 after Option Base 1
+  BaseToken As Long       'the token of the module's Option Base (0 while there is none)
+  FirstArray As Long      'the name token of the module's first array, a Type's member included (0 while there is none)
   ErrorText As String     'the first error; "" while there is none
   ErrorLine As Long       '0 when the error names no place in the file
   ErrorColumn As Long
