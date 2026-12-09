@@ -1,6 +1,6 @@
 # UBE: Work in Progress
 
-**UBE** (Ube's Basic Experiment) is a compiler for the language of Visual Basic 6 that makes small, fast,
+**UBE** is a compiler for the language of Visual Basic 6 that makes small, fast,
 native 64-bit programs through LLVM.
 
 <p align="center">
@@ -53,10 +53,11 @@ The road ahead:
   (`\` and `Mod`), comparisons, logic operators, `Boolean`, `If`, `Do`, `While` and `For` loops,
   `Select Case`, `Sub` and `Function` with `ByVal` and `ByRef` parameters, variables of the module, line
   labels and `GoTo`, run-time errors (`Err`, `On Error`, `Resume`, `Err.Raise`, `WasError`), procedures in
-  DLLs (`Declare`, `LongPtr`), and programs of several modules (also `Module2.S`).
-- **Tested:** almost 1000 test cases, and a test that feeds the compiler over two thousand damaged files:
+  DLLs (`Declare`, `LongPtr`), user-defined types and their members (`N.A.L`), and programs of several
+  modules (also `Module2.S`).
+- **Tested:** over 1000 test cases, and a test that feeds the compiler over three thousand damaged files:
   it never crashes.
-- **Next:** reading and writing memory at an address, the step before structures (`Type`).
+- **Next:** whole records (`Y = X`, Functions that return one), `With`, and `Len`.
 
 ## Frequently Asked Questions
 
@@ -107,6 +108,12 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.25** (2026-12-09): User-defined types. `Type ... End Type` (also `Public`, `Private`, `Global`)
+  with whole-number members and records of earlier Types; records in procedures and modules, `Public`
+  ones across modules, `Dim X As Module2.TP`. Members are read, set and passed ByRef like variables
+  (`N.A.L = 5`, `Bump X.L`), and a record goes ByRef to a record parameter. As in VB6, members start at
+  0, a member may be named like a keyword, and a record is no value (`X + 1` is refused). Records are laid
+  out as on 64-bit Windows.
 - **0.0.24** (2026-12-09): Calling the operating system. `LongPtr` holds a pointer or a handle (64 bits).
   `Declare Function GetTickCount Lib "kernel32" () As Long` calls a procedure in a DLL, with `Alias` (a
   name or `"#<number>"`), `ByVal` and `ByRef` whole-number parameters, `Public` and `Private`. As in VB6,

@@ -66,7 +66,11 @@ Public Function EmitModule(Unit As SourceUnit, ByRef UsesDivide As Boolean) As S
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
     If (Unit.Nodes(Node).Kind = NODE_DIM) Then
-      AddLine State, VariableName(Unit, Node) & " = internal global " & IRType(Unit.Nodes(Node).Flags) & " 0"
+      If (Unit.Nodes(Node).Flags = TYPE_RECORD) Then
+        AddLine State, VariableName(Unit, Node) & " = internal global " & RecordIRType(Unit, Unit.Nodes(Node).Record) & " zeroinitializer, align 8"
+      Else
+        AddLine State, VariableName(Unit, Node) & " = internal global " & IRType(Unit.Nodes(Node).Flags) & " 0"
+      End If
     End If
     Node = Unit.Nodes(Node).NextSibling
   Loop
@@ -94,6 +98,7 @@ Public Function EmitShared(ByVal UsesDivide As Boolean) As String
   AddLine State, "declare {i128, i1} @llvm.ssub.with.overflow.i128(i128, i128)"
   AddLine State, "declare {i128, i1} @llvm.smul.with.overflow.i128(i128, i128)"
   AddLine State, "declare ptr @llvm.frameaddress.p0(i32)"
+  AddLine State, "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)"
   If UsesDivide Then EmitDivideRoutine State
   ReDim Preserve State.Lines(0 To (State.Count - 1)) As String
   EmitShared = Join(State.Lines, vbLf) & vbLf
@@ -128,7 +133,11 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   Statement = Unit.Nodes(Procedure).FirstChild
   Do While (Statement <> 0)
     If (Unit.Nodes(Statement).Kind = NODE_DIM) Then
-      If (Unit.Nodes(Statement).Link <> PARAMETER_BYREF) Then
+      If ((Unit.Nodes(Statement).Flags = TYPE_RECORD) And (Unit.Nodes(Statement).Link <> PARAMETER_BYREF)) Then
+        'A record: its bytes, aligned for its largest member, all 0.
+        AddLine State, "  " & VariableName(Unit, Statement) & " = alloca " & RecordIRType(Unit, Unit.Nodes(Statement).Record) & ", align 8"
+        AddLine State, "  call void @llvm.memset.p0.i64(ptr " & VariableName(Unit, Statement) & ", i8 0, i64 " & CStr(Unit.Nodes(Unit.Nodes(Statement).Record).Size) & ", i1 false)"
+      ElseIf (Unit.Nodes(Statement).Link <> PARAMETER_BYREF) Then
         If IsParameter(Unit, Statement) Then Start = "%a" & CStr(Statement) Else Start = "0"
         AddLine State, "  " & VariableName(Unit, Statement) & " = alloca " & IRType(Unit.Nodes(Statement).Flags)
         AddLine State, "  store " & IRType(Unit.Nodes(Statement).Flags) & " " & Start & ", ptr " & VariableName(Unit, Statement)
@@ -1007,9 +1016,9 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
   Dim TargetType As Long
   Dim Target As String
 
-  TargetType = Unit.Nodes(Unit.Nodes(Statement).Link).Flags
-  Target = VariableName(Unit, Unit.Nodes(Statement).Link)
+  TargetType = ReferenceType(Unit, Statement)
   EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Prefix
+  Target = ReferenceAddress(Unit, State, Statement)
   Value = State.Values(Unit.Nodes(Statement).Extra)
   Fits = NewTemp(State)
   If (TargetType = TYPE_BOOLEAN) Then
@@ -1188,7 +1197,7 @@ Private Sub EmitArgument(Unit As SourceUnit, State As EmitState, ByVal Node As L
   Dim Copy As String
 
   If (Unit.Nodes(Node).Flags = ARGUMENT_BY_REFERENCE) Then
-    State.Values(Node) = "ptr " & VariableName(Unit, Unit.Nodes(Unit.Nodes(Node).FirstChild).Link)
+    State.Values(Node) = "ptr " & ReferenceAddress(Unit, State, Unit.Nodes(Node).FirstChild)
     Exit Sub
   End If
   Name = NewTemp(State)
@@ -1319,7 +1328,21 @@ End Sub
 
 'Loads the variable a name node refers to and widens it to 128 bits (Byte has no sign).
 Private Sub EmitLoad(Unit As SourceUnit, State As EmitState, ByVal Node As Long)
-  State.Values(Node) = LoadVariable(Unit, State, Unit.Nodes(Node).Link)
+  Dim Name As String
+  Dim TypeCode As Long
+  Dim Widen As String
+
+  If (Unit.Nodes(Node).Member = 0) Then
+    State.Values(Node) = LoadVariable(Unit, State, Unit.Nodes(Node).Link)
+    Exit Sub
+  End If
+  'A member of a record.
+  TypeCode = ReferenceType(Unit, Node)
+  If TypeIsSigned(TypeCode) Then Widen = "sext" Else Widen = "zext"
+  Name = NewTemp(State)
+  AddLine State, "  " & Name & " = load " & IRType(TypeCode) & ", ptr " & ReferenceAddress(Unit, State, Node)
+  AddLine State, "  " & Name & ".wide = " & Widen & " " & IRType(TypeCode) & " " & Name & " to i128"
+  State.Values(Node) = Name & ".wide"
 End Sub
 
 'Loads the variable of a Dim node, widened to 128 bits; returns the IR value.
@@ -1450,6 +1473,25 @@ Private Function VariableName(Unit As SourceUnit, ByVal Declaration As Long) As 
   Else
     VariableName = "%v" & CStr(Declaration)
   End If
+End Function
+
+'Returns the IR type of a record: its bytes (members are reached by their offsets).
+Private Function RecordIRType(Unit As SourceUnit, ByVal TypeNode As Long) As String
+  RecordIRType = "[" & CStr(Unit.Nodes(TypeNode).Size) & " x i8]"
+End Function
+
+'Returns the address of what a checked name or assignment target refers to: its variable's, moved to its
+'member when it has one.
+Private Function ReferenceAddress(Unit As SourceUnit, State As EmitState, ByVal Node As Long) As String
+  Dim Name As String
+
+  If (Unit.Nodes(Node).Offset = 0) Then
+    ReferenceAddress = VariableName(Unit, Unit.Nodes(Node).Link)
+    Exit Function
+  End If
+  Name = NewTemp(State)
+  AddLine State, "  " & Name & " = getelementptr i8, ptr " & VariableName(Unit, Unit.Nodes(Node).Link) & ", i64 " & CStr(Unit.Nodes(Node).Offset)
+  ReferenceAddress = Name
 End Function
 
 'Returns the IR type of a whole-number type.

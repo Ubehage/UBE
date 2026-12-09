@@ -77,6 +77,14 @@ Private Sub ParseTopLevel(Unit As SourceUnit, ByRef AfterProcedure As Boolean)
       Unit.Cursor = (Unit.Cursor + 1)
       ParseProcedure Unit, Token
     End If
+  ElseIf (TokenIs(Unit, Token, "type") Or (IsScopeWord(Unit, Token) And TokenIs(Unit, (Token + 1), "type"))) Then
+    'A user-defined type: before the first procedure, as in VB6 ("Only comments may appear after End Sub").
+    If AfterProcedure Then
+      SetErrorAt Unit, Token, "A Type must come before the first Sub or Function; only comments may come after them."
+      Exit Sub
+    End If
+    If Not TokenIs(Unit, Token, "type") Then Unit.Cursor = (Unit.Cursor + 1)
+    ParseType Unit, Token
   ElseIf (TokenIs(Unit, Token, "declare") Or ((TokenIs(Unit, Token, "public") Or TokenIs(Unit, Token, "private")) And TokenIs(Unit, (Token + 1), "declare"))) Then
     'A procedure in a DLL: before the first procedure, as in VB6 ("Only comments may appear after End Sub").
     If AfterProcedure Then
@@ -118,6 +126,8 @@ Private Sub ParseTopLevel(Unit As SourceUnit, ByRef AfterProcedure As Boolean)
       Loop
     End If
     Call ExpectLineEnd(Unit)
+  ElseIf (TokenIs(Unit, Token, "end") And TokenIs(Unit, (Token + 1), "type")) Then
+    SetErrorAt Unit, Token, "This End Type has no Type to end (VB6: Statement invalid outside Type block)."
   ElseIf TokenIs(Unit, Token, "end") Then
     SetErrorAt Unit, Token, "This End has no Sub or Function to end."
   ElseIf IsLabelStart(Unit, Token) Then
@@ -226,14 +236,10 @@ Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
       SetErrorAt Unit, Unit.Cursor, "Function Main must return a Long: its value is the program's exit code."
       Exit Sub
     End If
-    If (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_NAME) Then
-      SetErrorAt Unit, Unit.Cursor, "The name of a type was expected here."
-      Exit Sub
-    End If
     'The Function's value: a variable with its name, checked and stored like any other.
     Result = AddNode(Unit, NODE_DIM, Unit.Nodes(Node).Extra, Node)
-    Unit.Nodes(Result).Extra = TakeToken(Unit)
     Unit.Nodes(Node).Link = Result
+    If Not ParseTypeName(Unit, Result) Then Exit Sub
   End If
   If Not ExpectLineEnd(Unit) Then Exit Sub
 
@@ -360,6 +366,65 @@ Private Sub ParseDeclare(Unit As SourceUnit, ByVal StartToken As Long)
   Unit.Nodes(Result).Extra = AliasToken
 End Sub
 
+'Parses a user-defined type: [Public | Private | Global] Type <name>, then one member a line (<name> As
+'<type>; the name may be a keyword, as in VB6), then End Type. StartToken is its first token; the cursor is
+'on Type. Its members become Dims under the NODE_TYPE; the checks find their types.
+Private Sub ParseType(Unit As SourceUnit, ByVal StartToken As Long)
+  Dim Node As Long
+  Dim Member As Long
+  Dim Token As Long
+
+  Call TakeToken(Unit)
+  If ((Unit.Tokens(Unit.Cursor).Kind <> TOKEN_NAME) Or TokenIsKeyword(Unit, Unit.Cursor)) Then
+    SetErrorAt Unit, Unit.Cursor, "The name of the Type was expected here."
+    Exit Sub
+  End If
+  Node = AddNode(Unit, NODE_TYPE, StartToken, Unit.Root)
+  Unit.Nodes(Node).Extra = TakeToken(Unit)
+  If Not TokenIs(Unit, StartToken, "private") Then Unit.Nodes(Node).Link = VARIABLE_PUBLIC
+  If Not ExpectLineEnd(Unit) Then Exit Sub
+  Do
+    SkipEmptyLines Unit
+    Token = Unit.Cursor
+    If (Unit.Tokens(Token).Kind = TOKEN_END_OF_FILE) Then
+      SetErrorAt Unit, StartToken, "Type " & TokenText(Unit, Unit.Nodes(Node).Extra) & " has no End Type."
+      Exit Sub
+    End If
+    If (TokenIs(Unit, Token, "end") And TokenIs(Unit, (Token + 1), "type")) Then
+      Unit.Cursor = (Token + 2)
+      If Not ExpectLineEnd(Unit) Then Exit Sub
+      If (Unit.Nodes(Node).FirstChild = 0) Then
+        SetErrorAt Unit, Unit.Nodes(Node).Extra, "Type " & TokenText(Unit, Unit.Nodes(Node).Extra) & " has no members (VB6: User-defined type without members not allowed)."
+      End If
+      Exit Sub
+    End If
+    If ((Unit.Tokens(Token).Kind <> TOKEN_NAME) Or Not TokenIs(Unit, (Token + 1), "as")) Then
+      ReportInsideType Unit, Token
+      Exit Sub
+    End If
+    If (Unit.Tokens(Token + 2).Kind <> TOKEN_NAME) Then
+      SetErrorAt Unit, (Token + 2), "The name of a type was expected here."
+      Exit Sub
+    End If
+    Member = AddNode(Unit, NODE_DIM, Token, Node)
+    Unit.Nodes(Member).Extra = (Token + 2)
+    Unit.Cursor = (Token + 3)
+    If SymbolIs(Unit, Unit.Cursor, ".") Then
+      SetErrorAt Unit, (Token + 2), "A member whose type is a Type of another module is not supported yet."
+      Exit Sub
+    End If
+    If ((Unit.Tokens(Unit.Cursor).Kind <> TOKEN_END_OF_LINE) And (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_END_OF_FILE)) Then
+      ReportInsideType Unit, Unit.Cursor
+      Exit Sub
+    End If
+  Loop
+End Sub
+
+'Records what is wrong with a token inside a Type block.
+Private Sub ReportInsideType(Unit As SourceUnit, ByVal Token As Long)
+  SetErrorAt Unit, Token, "Only members (<name> As <type>, one on each line) and End Type can be inside a Type block (VB6: Statement invalid inside Type block)."
+End Sub
+
 'Tells whether every character of a token is ASCII (1 to 127).
 Private Function IsAsciiToken(Unit As SourceUnit, ByVal Token As Long) As Boolean
   Dim Index As Long
@@ -408,11 +473,7 @@ Private Function ParseParameters(Unit As SourceUnit, ByVal Procedure As Long) As
       Exit Function
     End If
     Call TakeToken(Unit)
-    If (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_NAME) Then
-      SetErrorAt Unit, Unit.Cursor, "The name of a type was expected here."
-      Exit Function
-    End If
-    Unit.Nodes(Node).Extra = TakeToken(Unit)
+    If Not ParseTypeName(Unit, Node) Then Exit Function
     If SymbolIs(Unit, Unit.Cursor, ")") Then Exit Do
     If Not SymbolIs(Unit, Unit.Cursor, ",") Then
       SetErrorAt Unit, Unit.Cursor, ", or ) was expected here."
@@ -1267,6 +1328,10 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
     SetErrorAt Unit, Unit.Cursor, "A Declare cannot be inside a procedure; it belongs before the first Sub or Function of the module."
     Exit Sub
   End If
+  If TokenIs(Unit, Unit.Cursor, "type") Then
+    SetErrorAt Unit, Unit.Cursor, "A Type cannot be inside a procedure; it belongs before the first Sub or Function of the module (VB6: Invalid inside procedure)."
+    Exit Sub
+  End If
   If TokenIs(Unit, Unit.Cursor, "goto") Then
     ParseGoTo Unit, Container
     Exit Sub
@@ -1316,31 +1381,30 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
   End If
 End Sub
 
-'Returns the token of the name a reference ends in: the name token itself, or for <module>.<name> the token
-'after the dot. As in VB6 (measured 2026-12-08), the dot touches both names, and only one module name may
-'stand in front. Returns 0 after recording an error. The cursor does not move.
+'Returns the token of the name a reference ends in: the name token itself, or the last name of a reference
+'written with dots: <module>.<name>, <record>.<member>, Module2.N.A.L. The names are every second token
+'from the first; the checks find out what each is. As in VB6 (measured 2026-12-08), each dot touches both
+'names; a member may have the name of a keyword (VB6: Long As Long). Returns 0 after recording an error. The
+'cursor does not move.
 Private Function QualifiedEnd(Unit As SourceUnit, ByVal Token As Long) As Long
   Dim Member As Long
+  Dim Dot As Long
 
-  If Not SymbolIs(Unit, (Token + 1), ".") Then
-    QualifiedEnd = Token
-    Exit Function
-  End If
-  Member = (Token + 2)
-  If ((Unit.Tokens(Token + 1).Start <> (Unit.Tokens(Token).Start + Unit.Tokens(Token).Length)) Or _
-      (Unit.Tokens(Member).Start <> (Unit.Tokens(Token + 1).Start + 1))) Then
-    SetErrorAt Unit, (Token + 1), "No spaces may stand around the . between a module's name and a name in it: " & TokenText(Unit, Token) & ".<name>."
-    Exit Function
-  End If
-  If ((Unit.Tokens(Member).Kind <> TOKEN_NAME) Or TokenIsKeyword(Unit, Member)) Then
-    SetErrorAt Unit, Member, "The name of a Sub, Function or variable of " & TokenText(Unit, Token) & " was expected after the dot."
-    Exit Function
-  End If
-  If SymbolIs(Unit, (Member + 1), ".") Then
-    SetErrorAt Unit, (Member + 1), "Only one module's name can stand in front of a name (Module.Name); " & _
-      "the project's name in front is not supported yet."
-    Exit Function
-  End If
+  Member = Token
+  Do While SymbolIs(Unit, (Member + 1), ".")
+    Dot = (Member + 1)
+    If (Unit.Tokens(Dot + 1).Kind <> TOKEN_NAME) Then
+      SetErrorAt Unit, (Dot + 1), "A name was expected after the dot: a member of " & TokenText(Unit, Member) & _
+        ", or a Sub, Function or variable when " & TokenText(Unit, Member) & " is a module."
+      Exit Function
+    End If
+    If ((Unit.Tokens(Dot).Start <> (Unit.Tokens(Member).Start + Unit.Tokens(Member).Length)) Or _
+        (Unit.Tokens(Dot + 1).Start <> (Unit.Tokens(Dot).Start + 1))) Then
+      SetErrorAt Unit, Dot, "No spaces may stand around the . between two names: " & TokenText(Unit, Member) & ".<name>."
+      Exit Function
+    End If
+    Member = (Dot + 1)
+  Loop
   QualifiedEnd = Member
 End Function
 
@@ -1489,15 +1553,33 @@ Private Sub ParseDim(Unit As SourceUnit, ByVal Procedure As Long)
       Exit Sub
     End If
     Call TakeToken(Unit)
-    If (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_NAME) Then
-      SetErrorAt Unit, Unit.Cursor, "The name of a type was expected here."
-      Exit Sub
-    End If
-    Unit.Nodes(Node).Extra = TakeToken(Unit)
+    If Not ParseTypeName(Unit, Node) Then Exit Sub
     If Not SymbolIs(Unit, Unit.Cursor, ",") Then Exit Do
     Call TakeToken(Unit)
   Loop
 End Sub
+
+'Parses the type after As of a Dim, parameter or Function value: a name, or <module>.<name> for a Type of
+'another module (the dot touching both). The name's token goes into the Dim's Extra, the module's into its
+'Qualifier. Returns False after recording an error.
+Private Function ParseTypeName(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  Dim Last As Long
+
+  If (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_NAME) Then
+    SetErrorAt Unit, Unit.Cursor, "The name of a type was expected here."
+    Exit Function
+  End If
+  Last = QualifiedEnd(Unit, Unit.Cursor)
+  If (Last = 0) Then Exit Function
+  If (Last > (Unit.Cursor + 2)) Then
+    SetErrorAt Unit, (Unit.Cursor + 3), "Only a module's name can stand in front of a type's name (Module2.TP)."
+    Exit Function
+  End If
+  If (Last <> Unit.Cursor) Then Unit.Nodes(Node).Qualifier = Unit.Cursor
+  Unit.Nodes(Node).Extra = Last
+  Unit.Cursor = (Last + 1)
+  ParseTypeName = True
+End Function
 
 'Parses Const <name> [As <type>] = <expression> [, ...]; the cursor is on Const. Each constant becomes a
 'NODE_CONST of Container with Link = Visibility, its value's nodes right after it. The values and types are

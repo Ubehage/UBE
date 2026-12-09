@@ -80,6 +80,19 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
     Next Other
   Next Index
 
+  'The user-defined types of every module, which any module's declarations may use.
+  For Index = 1 To ModuleCount
+    If Not CheckTypes(Units(Index)) Then
+      CompileProgram = Rejected(Units(Index))
+      Exit Function
+    End If
+  Next Index
+  For Index = 1 To ModuleCount
+    For Other = 1 To ModuleCount
+      If (Other <> Index) Then CopyTypes Units(Index), Units(Other)
+    Next Other
+  Next Index
+
   'What each module shows the others; then the one Main.
   For Index = 1 To ModuleCount
     If Not CheckDeclarations(Units(Index)) Then

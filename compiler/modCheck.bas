@@ -28,6 +28,7 @@ Private Type NameScope
   Members As NameTable     '"module.name" of the other modules' Public names, for Module2.S
   HiddenMembers As NameTable '"module.name" of their Private names, only to say why they cannot be used
   Labels As NameTable      'the line labels of the procedure being checked (LabelKey)
+  Fields As NameTable      'the members of every record this unit knows, by "<NODE_TYPE>:<member>" (MemberKey)
   Procedure As Long        'the procedure being checked
 End Type
 
@@ -99,9 +100,8 @@ Public Sub CopyDeclarations(Target As SourceUnit, Source As SourceUnit)
   Dim Node As Long
   Dim IsPublic As Boolean
 
-  PublicGroup = AddForeignGroup(Target, Source)
-  PrivateGroup = AddForeignGroup(Target, Source)
-  Target.Nodes(PrivateGroup).Link = FOREIGN_PRIVATE
+  PublicGroup = ForeignGroup(Target, Source, False)
+  PrivateGroup = ForeignGroup(Target, Source, True)
   Node = Source.Nodes(Source.Root).FirstChild
   Do While (Node <> 0)
     IsPublic = False
@@ -148,6 +148,7 @@ Private Function CopyDeclaration(Target As SourceUnit, Source As SourceUnit, ByV
   If (Source.Nodes(Node).Kind = NODE_DIM) Then
     Target.Nodes(Copy).Link = Source.Nodes(Node).Link
     Target.Nodes(Copy).Extra = CopyToken(Target, Source, Source.Nodes(Node).Extra)
+    If (Source.Nodes(Node).Flags = TYPE_RECORD) Then Target.Nodes(Copy).Record = RecordInTarget(Target, Source, Source.Nodes(Node).Record)
   ElseIf (Source.Nodes(Node).Kind = NODE_CONST) Then
     'Its value is copied once it is worked out (CopyConstantValues).
     Target.Nodes(Copy).Link = Source.Nodes(Node).Link
@@ -329,6 +330,7 @@ Private Sub BuildScope(Unit As SourceUnit, Scope As NameScope)
   NewNameTable Scope.Modules
   NewNameTable Scope.Members
   NewNameTable Scope.HiddenMembers
+  NewNameTable Scope.Fields
   If (Len(Unit.ModuleName) > 0) Then AddName Scope.Modules, FoldName(Unit.ModuleName), Unit.Root
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
@@ -337,13 +339,18 @@ Private Sub BuildScope(Unit As SourceUnit, Scope As NameScope)
         AddName Scope.Procedures, TokenFolded(Unit, Unit.Nodes(Node).Extra), Node
       Case NODE_DIM, NODE_CONST
         AddName Scope.Module, TokenFolded(Unit, Unit.Nodes(Node).Token), Node
+      Case NODE_TYPE
+        AddFields Unit, Scope, Node
       Case NODE_FOREIGN
         ModuleFolded = TokenFolded(Unit, Unit.Nodes(Node).Extra)
         If (Unit.Nodes(Node).Link <> FOREIGN_PRIVATE) Then AddName Scope.Modules, ModuleFolded, Node
         Copy = Unit.Nodes(Node).FirstChild
         Do While (Copy <> 0)
           Folded = TokenFolded(Unit, DeclarationName(Unit, Copy))
-          If (Unit.Nodes(Node).Link = FOREIGN_PRIVATE) Then
+          If (Unit.Nodes(Copy).Kind = NODE_TYPE) Then
+            'Types have names of their own, apart from variables and procedures (VB6, measured 2026-12-09).
+            AddFields Unit, Scope, Copy
+          ElseIf (Unit.Nodes(Node).Link = FOREIGN_PRIVATE) Then
             If (LookUp(Scope.Hidden, Folded) = 0) Then AddName Scope.Hidden, Folded, Copy
             AddName Scope.HiddenMembers, ModuleFolded & "." & Folded, Copy
           Else
@@ -359,6 +366,448 @@ Private Sub BuildScope(Unit As SourceUnit, Scope As NameScope)
     End Select
     Node = Unit.Nodes(Node).NextSibling
   Loop
+End Sub
+
+'Adds the members of a record (a NODE_TYPE of the unit or a copy of one) to Scope.Fields.
+Private Sub AddFields(Unit As SourceUnit, Scope As NameScope, ByVal TypeNode As Long)
+  Dim Member As Long
+
+  Member = Unit.Nodes(TypeNode).FirstChild
+  Do While (Member <> 0)
+    AddName Scope.Fields, MemberKey(Unit, TypeNode, Unit.Nodes(Member).Token), Member
+    Member = Unit.Nodes(Member).NextSibling
+  Loop
+End Sub
+
+'Returns the key of a member's name in a record for Scope.Fields.
+Private Function MemberKey(Unit As SourceUnit, ByVal TypeNode As Long, ByVal Token As Long) As String
+  MemberKey = CStr(TypeNode) & ":" & TokenFolded(Unit, Token)
+End Function
+
+'Checks the unit's own user-defined types in the order of the source, before any module's declarations (a
+'variable or parameter may have the Type of another module): names of their own, members with names of their
+'own and known types (whole numbers, or a Type of this module declared above, as in VB6), and their layout
+'as on 64-bit Windows: each member at a multiple of its own alignment, the record's alignment that of its
+'largest member, its size a multiple of that. Returns False after recording an error.
+Public Function CheckTypes(Unit As SourceUnit) As Boolean
+  Dim Types As NameTable
+  Dim Members As NameTable
+  Dim Node As Long
+  Dim Member As Long
+  Dim Found As Long
+  Dim Folded As String
+  Dim Size As Long
+  Dim Alignment As Long
+
+  NewNameTable Types
+  Node = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Node <> 0)
+    If (Unit.Nodes(Node).Kind = NODE_TYPE) Then
+      Folded = TokenFolded(Unit, Unit.Nodes(Node).Extra)
+      Found = LookUp(Types, Folded)
+      If (Found <> 0) Then
+        SetErrorAt Unit, Unit.Nodes(Node).Extra, TokenText(Unit, Unit.Nodes(Node).Extra) & " is already the name of the Type on line " & _
+          CStr(Unit.Tokens(Unit.Nodes(Found).Extra).Line) & " (VB6: Ambiguous name detected)."
+        Exit Function
+      End If
+      NewNameTable Members
+      Unit.Nodes(Node).Offset = 1
+      Member = Unit.Nodes(Node).FirstChild
+      Do While (Member <> 0)
+        Found = LookUp(Members, TokenFolded(Unit, Unit.Nodes(Member).Token))
+        If (Found <> 0) Then
+          SetErrorAt Unit, Unit.Nodes(Member).Token, TokenText(Unit, Unit.Nodes(Member).Token) & " is already a member of " & _
+            TokenText(Unit, Unit.Nodes(Node).Extra) & ", on line " & CStr(Unit.Tokens(Unit.Nodes(Found).Token).Line) & " (VB6: Ambiguous name detected)."
+          Exit Function
+        End If
+        AddName Members, TokenFolded(Unit, Unit.Nodes(Member).Token), Member
+        If Not ResolveMemberType(Unit, Types, Node, Member) Then Exit Function
+        If (Unit.Nodes(Member).Flags = TYPE_RECORD) Then
+          Size = Unit.Nodes(Unit.Nodes(Member).Record).Size
+          Alignment = Unit.Nodes(Unit.Nodes(Member).Record).Offset
+        Else
+          Size = (TypeBits(Unit.Nodes(Member).Flags) \ 8)
+          Alignment = Size
+        End If
+        Unit.Nodes(Member).Offset = RoundUp(Unit.Nodes(Node).Size, Alignment)
+        Unit.Nodes(Node).Size = (Unit.Nodes(Member).Offset + Size)
+        If (Alignment > Unit.Nodes(Node).Offset) Then Unit.Nodes(Node).Offset = Alignment
+        Member = Unit.Nodes(Member).NextSibling
+      Loop
+      Unit.Nodes(Node).Size = RoundUp(Unit.Nodes(Node).Size, Unit.Nodes(Node).Offset)
+      AddName Types, Folded, Node
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+  CheckTypes = True
+End Function
+
+'Returns Value rounded up to a multiple of Alignment (1, 2, 4 or 8).
+Private Function RoundUp(ByVal Value As Long, ByVal Alignment As Long) As Long
+  RoundUp = (((Value + Alignment) - 1) \ Alignment) * Alignment
+End Function
+
+'Finds the type of a member of the Type TypeNode: a whole-number type, or a Type of this module declared
+'above it (Types holds those). Returns False after recording an error.
+Private Function ResolveMemberType(Unit As SourceUnit, Types As NameTable, ByVal TypeNode As Long, ByVal Member As Long) As Boolean
+  Dim TypeToken As Long
+  Dim Found As Long
+
+  TypeToken = Unit.Nodes(Member).Extra
+  If (TypeFromName(TokenFolded(Unit, TypeToken)) <> TYPE_NONE) Then
+    ResolveMemberType = ResolveType(Unit, Member, TypeToken)
+    Exit Function
+  End If
+  Found = LookUp(Types, TokenFolded(Unit, TypeToken))
+  If (Found <> 0) Then
+    Unit.Nodes(Member).Flags = TYPE_RECORD
+    Unit.Nodes(Member).Record = Found
+    ResolveMemberType = True
+    Exit Function
+  End If
+  If TokenIs(Unit, TypeToken, TokenFolded(Unit, Unit.Nodes(TypeNode).Extra)) Then
+    SetErrorAt Unit, TypeToken, "A Type cannot contain itself: " & TokenText(Unit, Unit.Nodes(TypeNode).Extra) & " would never end (VB6: Circular dependencies between modules)."
+    Exit Function
+  End If
+  Found = FindOwnType(Unit, TypeToken)
+  If (Found <> 0) Then
+    SetErrorAt Unit, TypeToken, "The Type " & TokenText(Unit, TypeToken) & " is declared below " & TokenText(Unit, Unit.Nodes(TypeNode).Extra) & _
+      "; a member can only have a Type declared above it (VB6: Forward reference to user-defined type)."
+    Exit Function
+  End If
+  If (TokenIs(Unit, TypeToken, "any") Or IsTypeNotSupportedYet(TokenFolded(Unit, TypeToken))) Then
+    ResolveMemberType = ResolveType(Unit, Member, TypeToken)
+    Exit Function
+  End If
+  'The other modules' Types are not known yet here (CheckTypes comes before CopyTypes).
+  SetErrorAt Unit, TypeToken, "There is no type called """ & TokenText(Unit, TypeToken) & """ in this module (a member whose type is a Type of another module is not supported yet)."
+End Function
+
+'Returns the unit's own Type that a token names, or 0.
+Private Function FindOwnType(Unit As SourceUnit, ByVal Token As Long) As Long
+  Dim Node As Long
+
+  Node = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Node <> 0)
+    If (Unit.Nodes(Node).Kind = NODE_TYPE) Then
+      If (StrComp(TokenFolded(Unit, Unit.Nodes(Node).Extra), TokenFolded(Unit, Token), vbBinaryCompare) = 0) Then
+        FindOwnType = Node
+        Exit Function
+      End If
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+End Function
+
+'Returns the Type copy under a NODE_FOREIGN that a token names, or 0.
+Private Function FindTypeIn(Unit As SourceUnit, ByVal Group As Long, ByVal Token As Long) As Long
+  Dim Copy As Long
+
+  Copy = Unit.Nodes(Group).FirstChild
+  Do While (Copy <> 0)
+    If (Unit.Nodes(Copy).Kind = NODE_TYPE) Then
+      If (StrComp(TokenFolded(Unit, Unit.Nodes(Copy).Extra), TokenFolded(Unit, Token), vbBinaryCompare) = 0) Then
+        FindTypeIn = Copy
+        Exit Function
+      End If
+    End If
+    Copy = Unit.Nodes(Copy).NextSibling
+  Loop
+End Function
+
+'Returns the user-defined type a Dim's type names (Token; Qualifier: the module's name written in front, or
+'0): the unit's own Type, else the Public Type of exactly one other module. Returns 0 after recording why
+'there is none.
+Private Function FindRecordType(Unit As SourceUnit, ByVal Qualifier As Long, ByVal Token As Long) As Long
+  Dim Group As Long
+  Dim Found As Long
+  Dim Other As Long
+
+  If (Qualifier = 0) Then
+    Found = FindOwnType(Unit, Token)
+    If (Found <> 0) Then
+      FindRecordType = Found
+      Exit Function
+    End If
+  ElseIf (StrComp(TokenFolded(Unit, Qualifier), FoldName(Unit.ModuleName), vbBinaryCompare) = 0) Then
+    Found = FindOwnType(Unit, Token)
+    If (Found = 0) Then SetErrorAt Unit, Token, Unit.ModuleName & " has no Type called """ & TokenText(Unit, Token) & """."
+    FindRecordType = Found
+    Exit Function
+  End If
+  Group = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Group <> 0)
+    If (Unit.Nodes(Group).Kind = NODE_FOREIGN) Then
+      If (Qualifier = 0) Then
+        Other = FindTypeIn(Unit, Group, Token)
+      ElseIf (StrComp(TokenFolded(Unit, Unit.Nodes(Group).Extra), TokenFolded(Unit, Qualifier), vbBinaryCompare) = 0) Then
+        Other = FindTypeIn(Unit, Group, Token)
+      Else
+        Other = 0
+      End If
+      If (Other <> 0) Then
+        If (Unit.Nodes(Group).Link = FOREIGN_PRIVATE) Then
+          If (Found = 0) Then
+            SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Private Type of " & ModuleOf(Unit, Other) & _
+              ": only that module can use it. Declare it Public there to use it here (VB6: User-defined type not defined)."
+            Exit Function
+          End If
+        ElseIf (Found <> 0) Then
+          SetErrorAt Unit, Token, "Ambiguous name: " & TokenText(Unit, Token) & " is a Public Type in " & ModuleOf(Unit, Found) & _
+            " and in " & ModuleOf(Unit, Other) & "; write the module's name in front (" & ModuleOf(Unit, Found) & "." & TokenText(Unit, Token) & ")."
+          Exit Function
+        Else
+          Found = Other
+        End If
+      End If
+    End If
+    Group = Unit.Nodes(Group).NextSibling
+  Loop
+  If (Found = 0) Then
+    If (Qualifier <> 0) Then
+      SetErrorAt Unit, Token, "There is no Public Type """ & TokenText(Unit, Token) & """ in a module called " & TokenText(Unit, Qualifier) & "."
+    ElseIf IsTypeNotSupportedYet(TokenFolded(Unit, Token)) Then
+      SetErrorAt Unit, Token, "The type " & TokenText(Unit, Token) & " is not supported yet."
+    Else
+      SetErrorAt Unit, Token, "There is no type called """ & TokenText(Unit, Token) & """."
+    End If
+  End If
+  FindRecordType = Found
+End Function
+
+'Copies the Types of the module Source into Target, after CheckTypes(Source): the Public ones under Target's
+'NODE_FOREIGN for Source's Public declarations, the Private ones under the other (only to tell why Target
+'cannot use them). Each copy keeps its layout and its members (their offsets too); a member's record is the
+'copy of its Type, copied before it.
+Public Sub CopyTypes(Target As SourceUnit, Source As SourceUnit)
+  Dim Node As Long
+  Dim Group As Long
+  Dim Copy As Long
+  Dim Member As Long
+  Dim MemberCopy As Long
+
+  Node = Source.Nodes(Source.Root).FirstChild
+  Do While (Node <> 0)
+    If (Source.Nodes(Node).Kind = NODE_TYPE) Then
+      Group = ForeignGroup(Target, Source, (Source.Nodes(Node).Link <> VARIABLE_PUBLIC))
+      Copy = AddNode(Target, NODE_TYPE, CopyToken(Target, Source, Source.Nodes(Node).Extra), Group)
+      Target.Nodes(Copy).Extra = Target.Nodes(Copy).Token
+      Target.Nodes(Copy).Link = Source.Nodes(Node).Link
+      Target.Nodes(Copy).Size = Source.Nodes(Node).Size
+      Target.Nodes(Copy).Offset = Source.Nodes(Node).Offset
+      Target.Nodes(Copy).Origin = Node
+      Member = Source.Nodes(Node).FirstChild
+      Do While (Member <> 0)
+        MemberCopy = AddNode(Target, NODE_DIM, CopyToken(Target, Source, Source.Nodes(Member).Token), Copy)
+        Target.Nodes(MemberCopy).Extra = CopyToken(Target, Source, Source.Nodes(Member).Extra)
+        Target.Nodes(MemberCopy).Flags = Source.Nodes(Member).Flags
+        Target.Nodes(MemberCopy).Offset = Source.Nodes(Member).Offset
+        Target.Nodes(MemberCopy).Origin = Member
+        If (Source.Nodes(Member).Flags = TYPE_RECORD) Then
+          Target.Nodes(MemberCopy).Record = RecordInTarget(Target, Source, Source.Nodes(Member).Record)
+        End If
+        Member = Source.Nodes(Member).NextSibling
+      Loop
+    End If
+    Node = Source.Nodes(Node).NextSibling
+  Loop
+End Sub
+
+'Returns Target's NODE_FOREIGN for Source's Public (or, with IsPrivate, Private) declarations, made the first
+'time it is needed.
+Private Function ForeignGroup(Target As SourceUnit, Source As SourceUnit, ByVal IsPrivate As Boolean) As Long
+  Dim Group As Long
+
+  Group = Target.Nodes(Target.Root).FirstChild
+  Do While (Group <> 0)
+    If (Target.Nodes(Group).Kind = NODE_FOREIGN) Then
+      If ((Target.Nodes(Group).Flags = Source.Index) And ((Target.Nodes(Group).Link = FOREIGN_PRIVATE) = IsPrivate)) Then
+        ForeignGroup = Group
+        Exit Function
+      End If
+    End If
+    Group = Target.Nodes(Group).NextSibling
+  Loop
+  Group = AddForeignGroup(Target, Source)
+  If IsPrivate Then Target.Nodes(Group).Link = FOREIGN_PRIVATE
+  ForeignGroup = Group
+End Function
+
+'Returns the node in Target for a user-defined type that Source knows as TypeNode (its own Type, or a copy
+'of another module's): the Type itself when it is Target's own, else Target's copy of it.
+Private Function RecordInTarget(Target As SourceUnit, Source As SourceUnit, ByVal TypeNode As Long) As Long
+  Dim Home As Long
+  Dim HomeNode As Long
+  Dim Group As Long
+  Dim Copy As Long
+
+  If (Source.Nodes(Source.Nodes(TypeNode).Parent).Kind = NODE_FOREIGN) Then
+    Home = Source.Nodes(Source.Nodes(TypeNode).Parent).Flags
+    HomeNode = Source.Nodes(TypeNode).Origin
+  Else
+    Home = Source.Index
+    HomeNode = TypeNode
+  End If
+  If (Home = Target.Index) Then
+    RecordInTarget = HomeNode
+    Exit Function
+  End If
+  Group = Target.Nodes(Target.Root).FirstChild
+  Do While (Group <> 0)
+    If (Target.Nodes(Group).Kind = NODE_FOREIGN) Then
+      If (Target.Nodes(Group).Flags = Home) Then
+        Copy = Target.Nodes(Group).FirstChild
+        Do While (Copy <> 0)
+          If (Target.Nodes(Copy).Kind = NODE_TYPE) Then
+            If (Target.Nodes(Copy).Origin = HomeNode) Then
+              RecordInTarget = Copy
+              Exit Function
+            End If
+          End If
+          Copy = Target.Nodes(Copy).NextSibling
+        Loop
+      End If
+    End If
+    Group = Target.Nodes(Group).NextSibling
+  Loop
+End Function
+
+'Tells whether two record types are the same Type (a Type and its copies are).
+Private Function IsSameRecord(Unit As SourceUnit, ByVal TypeA As Long, ByVal TypeB As Long) As Boolean
+  IsSameRecord = (HomeKey(Unit, TypeA) = HomeKey(Unit, TypeB))
+End Function
+
+'Returns "<unit>:<node>" for the module and node where a record type is declared.
+Private Function HomeKey(Unit As SourceUnit, ByVal TypeNode As Long) As String
+  If (Unit.Nodes(Unit.Nodes(TypeNode).Parent).Kind = NODE_FOREIGN) Then
+    HomeKey = CStr(Unit.Nodes(Unit.Nodes(TypeNode).Parent).Flags) & ":" & CStr(Unit.Nodes(TypeNode).Origin)
+  Else
+    HomeKey = CStr(Unit.Index) & ":" & CStr(TypeNode)
+  End If
+End Function
+
+'Finds what a name written with dots means (First to Last; the names are every second token): a variable
+'(also <module>.<variable>) followed by members of records, or <module>.<name>. Returns the declaration the
+'name starts from (a Dim, constant or procedure) with Member and Offset set when members follow it (Member:
+'the last member's Dim, Offset: its place in the variable), or 0 after recording why there is nothing.
+Private Function FindPath(Unit As SourceUnit, Scope As NameScope, ByVal First As Long, ByVal Last As Long, ByRef Member As Long, ByRef Offset As Long) As Long
+  Dim Base As Long
+  Dim Part As Long
+
+  Member = 0
+  Offset = 0
+  Base = FindVariable(Unit, Scope, First)
+  If HasError(Unit) Then Exit Function
+  Part = (First + 2)
+  If (Base <> 0) Then
+    If ((Unit.Nodes(Base).Kind <> NODE_DIM) Or (Unit.Nodes(Base).Flags <> TYPE_RECORD)) Then
+      SetErrorAt Unit, First, TokenText(Unit, First) & " is a variable here, not a module or a record, so no name can follow it after a dot (VB6: Invalid qualifier)."
+      Exit Function
+    End If
+  Else
+    If (Part <> Last) Then
+      If (LookUpProcedure(Unit, Scope, First) = 0) Then
+        If HasError(Unit) Then Exit Function
+        If (LookUp(Scope.Modules, TokenFolded(Unit, Part)) <> 0) Then
+          SetErrorAt Unit, (Part + 1), "Only one module's name can stand in front of a name (Module.Name); " & _
+            "the project's name in front is not supported yet."
+          Exit Function
+        End If
+      End If
+    End If
+    Base = FindQualified(Unit, Scope, First, Part)
+    If (Base = 0) Then Exit Function
+    If (Part = Last) Then
+      FindPath = Base
+      Exit Function
+    End If
+    Part = (Part + 2)
+  End If
+  If Not WalkMembers(Unit, Scope, Base, Part, Last, Member, Offset) Then Exit Function
+  FindPath = Base
+End Function
+
+'Follows the members Part to Last (every second token) from the declaration Base. Sets Member to the last
+'one's Dim and Offset to its place in Base. Returns False after recording an error.
+Private Function WalkMembers(Unit As SourceUnit, Scope As NameScope, ByVal Base As Long, ByVal Part As Long, ByVal Last As Long, ByRef Member As Long, ByRef Offset As Long) As Boolean
+  Dim Current As Long
+  Dim Found As Long
+
+  Current = Base
+  Do
+    If (Unit.Nodes(Current).Kind <> NODE_DIM) Then
+      SetErrorAt Unit, Part, TokenText(Unit, (Part - 2)) & " is not a record; it has no members."
+      Exit Function
+    End If
+    If (Unit.Nodes(Current).Flags <> TYPE_RECORD) Then
+      SetErrorAt Unit, Part, TokenText(Unit, (Part - 2)) & " is " & TypeTitle(Unit.Nodes(Current).Flags, True) & ", not a record; it has no members."
+      Exit Function
+    End If
+    Found = LookUp(Scope.Fields, MemberKey(Unit, Unit.Nodes(Current).Record, Part))
+    If (Found = 0) Then
+      SetErrorAt Unit, Part, TokenText(Unit, Unit.Nodes(Unit.Nodes(Current).Record).Extra) & " has no member called " & TokenText(Unit, Part) & _
+        " (VB6: Method or data member not found)."
+      Exit Function
+    End If
+    Offset = (Offset + Unit.Nodes(Found).Offset)
+    Current = Found
+    If (Part >= Last) Then Exit Do
+    Part = (Part + 2)
+  Loop
+  Member = Current
+  WalkMembers = True
+End Function
+
+'Checks an argument where a record is involved: a record parameter takes only a record of its own Type,
+'written as a name alone, and gets the record itself (VB6: records are passed ByRef only); a record cannot be
+'passed to a parameter of another type. Returns False after recording an error.
+Private Function CheckRecordArgument(Unit As SourceUnit, ByVal Argument As Long, ByVal Procedure As Long) As Boolean
+  Dim Parameter As Long
+  Dim Top As Long
+  Dim Wanted As String
+
+  Parameter = Unit.Nodes(Argument).Link
+  Top = Unit.Nodes(Argument).FirstChild
+  If (Unit.Nodes(Parameter).Flags <> TYPE_RECORD) Then
+    ReportRecordValue Unit, FirstToken(Unit, Top), ReferenceRecord(Unit, Top)
+    Exit Function
+  End If
+  Wanted = TokenText(Unit, Unit.Nodes(Parameter).Token) & " of " & TokenText(Unit, Unit.Nodes(Procedure).Extra) & " is a record (" & _
+    TokenText(Unit, Unit.Nodes(Unit.Nodes(Parameter).Record).Extra) & ")"
+  If (Unit.Nodes(Top).Kind <> NODE_NAME) Then
+    SetErrorAt Unit, Unit.Nodes(Argument).Token, "ByRef argument type mismatch: " & Wanted & "; only a record of that Type can be passed to it."
+    Exit Function
+  End If
+  If ((ReferenceType(Unit, Top) <> TYPE_RECORD) Or (FirstToken(Unit, Top) <> Unit.Nodes(Argument).Token)) Then
+    SetErrorAt Unit, FirstToken(Unit, Top), "ByRef argument type mismatch: " & Wanted & "; only a record of that Type can be passed to it."
+    Exit Function
+  End If
+  If Not IsSameRecord(Unit, ReferenceRecord(Unit, Top), Unit.Nodes(Parameter).Record) Then
+    SetErrorAt Unit, FirstToken(Unit, Top), "ByRef argument type mismatch: " & TokenText(Unit, Unit.Nodes(Top).Token) & " is a record (" & _
+      TokenText(Unit, Unit.Nodes(ReferenceRecord(Unit, Top)).Extra) & "), but " & Wanted & "."
+    Exit Function
+  End If
+  Unit.Nodes(Argument).Flags = ARGUMENT_BY_REFERENCE
+  CheckRecordArgument = True
+End Function
+
+'Tells whether an expression node is a whole argument of a call: the expression of its NODE_ARGUMENT, which
+'comes right after it (Top: the top node of the expression being checked).
+Private Function IsWholeArgument(Unit As SourceUnit, ByVal Node As Long, ByVal Top As Long) As Boolean
+  If (Node < Top) Then
+    If (Unit.Nodes(Node + 1).Kind = NODE_ARGUMENT) Then IsWholeArgument = (Unit.Nodes(Node + 1).FirstChild = Node)
+  End If
+End Function
+
+'Returns the first token of a name, also of one written with dots.
+Private Function FirstToken(Unit As SourceUnit, ByVal Node As Long) As Long
+  If (Unit.Nodes(Node).Qualifier <> 0) Then FirstToken = Unit.Nodes(Node).Qualifier Else FirstToken = Unit.Nodes(Node).Token
+End Function
+
+'Records that a record cannot be used as a value where Token (the first token of its name) stands.
+Private Sub ReportRecordValue(Unit As SourceUnit, ByVal Token As Long, ByVal TypeNode As Long)
+  SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a record (" & TokenText(Unit, Unit.Nodes(TypeNode).Extra) & _
+    "); a record is no value: use its members (VB6: Type mismatch)."
 End Sub
 
 'Returns the copy of another module's Public name (a procedure or a variable) that a token names, or 0. A
@@ -511,6 +960,18 @@ Private Function CheckSignature(Unit As SourceUnit, ByVal Procedure As Long) As 
     If (Unit.Nodes(Node).Kind = NODE_DIM) Then
       If (IsParameter(Unit, Node) Or (Node = Unit.Nodes(Procedure).Link)) Then
         If Not ResolveType(Unit, Node, Unit.Nodes(Node).Extra) Then Exit Function
+        If (Unit.Nodes(Node).Flags = TYPE_RECORD) Then
+          If (Unit.Nodes(Unit.Nodes(Procedure).LastChild).Kind = NODE_LIBRARY) Then
+            SetErrorAt Unit, Unit.Nodes(Node).Extra, "Records in a Declare are not supported yet."
+            Exit Function
+          ElseIf (Node = Unit.Nodes(Procedure).Link) Then
+            SetErrorAt Unit, Unit.Nodes(Node).Extra, "A Function that returns a record is not supported yet."
+            Exit Function
+          ElseIf (Unit.Nodes(Node).Link = PARAMETER_BYVAL) Then
+            SetErrorAt Unit, Unit.Nodes(Node).Token, TokenText(Unit, Unit.Nodes(Node).Token) & " is a record; a record can only be passed ByRef (VB6: User-defined type may not be passed ByVal)."
+            Exit Function
+          End If
+        End If
       End If
     End If
     Node = Unit.Nodes(Node).NextSibling
@@ -521,17 +982,23 @@ End Function
 'Sets a Dim's or constant's Flags to the type that TypeToken names. Returns False after recording an error.
 Private Function ResolveType(Unit As SourceUnit, ByVal Node As Long, ByVal TypeToken As Long) As Boolean
   Dim TypeCode As Long
+  Dim Record As Long
 
-  TypeCode = TypeFromName(TokenFolded(Unit, TypeToken))
+  If (Unit.Nodes(Node).Qualifier = 0) Then TypeCode = TypeFromName(TokenFolded(Unit, TypeToken))
   If (TypeCode = TYPE_NONE) Then
     If TokenIs(Unit, TypeToken, "any") Then
       SetErrorAt Unit, TypeToken, "As Any is not supported yet."
-    ElseIf IsTypeNotSupportedYet(TokenFolded(Unit, TypeToken)) Then
-      SetErrorAt Unit, TypeToken, "The type " & TokenText(Unit, TypeToken) & " is not supported yet."
-    Else
-      SetErrorAt Unit, TypeToken, "There is no type called """ & TokenText(Unit, TypeToken) & """."
+      Exit Function
     End If
-    Exit Function
+    'A user-defined type.
+    Record = FindRecordType(Unit, Unit.Nodes(Node).Qualifier, TypeToken)
+    If (Record = 0) Then Exit Function
+    If (Unit.Nodes(Node).Kind = NODE_CONST) Then
+      SetErrorAt Unit, TypeToken, TokenText(Unit, TypeToken) & " is a record type; a constant is a whole number or a Boolean (VB6: Expected: type name)."
+      Exit Function
+    End If
+    Unit.Nodes(Node).Record = Record
+    TypeCode = TYPE_RECORD
   End If
   Unit.Nodes(Node).Flags = TypeCode
   ResolveType = True
@@ -721,6 +1188,9 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
   Dim Target As Long
   Dim Token As Long
   Dim TargetType As Long
+  Dim Member As Long
+  Dim Offset As Long
+  Dim Value As Long
 
   Token = Unit.Nodes(Statement).Token
   If (Unit.Nodes(Statement).Qualifier <> 0) Then
@@ -729,8 +1199,16 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
       Unit.Nodes(Statement).Kind = NODE_ERR_SET
     Else
       If HasError(Unit) Then Exit Function
-      Target = FindQualifiedVariable(Unit, Scope, Unit.Nodes(Statement).Qualifier, Token)
+      Target = FindPath(Unit, Scope, Unit.Nodes(Statement).Qualifier, Token, Member, Offset)
       If (Target = 0) Then Exit Function
+      If (Member = 0) Then
+        '<module>.<name>: only a variable can be given a value.
+        Target = FindQualifiedVariable(Unit, Scope, Unit.Nodes(Statement).Qualifier, Token)
+        If (Target = 0) Then Exit Function
+      Else
+        Unit.Nodes(Statement).Member = Member
+        Unit.Nodes(Statement).Offset = Offset
+      End If
     End If
   Else
     Target = FindVariable(Unit, Scope, Token)
@@ -754,7 +1232,17 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
     TargetType = TYPE_LONG
   Else
     Unit.Nodes(Statement).Link = Target
-    TargetType = Unit.Nodes(Target).Flags
+    TargetType = ReferenceType(Unit, Statement)
+    If (TargetType = TYPE_RECORD) Then
+      Value = Unit.Nodes(Statement).Extra
+      If ((Unit.Nodes(Value).Kind = NODE_NAME) And (Unit.Nodes(Statement).Flags = Value)) Then
+        SetErrorAt Unit, FirstToken(Unit, Statement), "Storing a whole record is not supported yet; store its members one by one."
+      Else
+        SetErrorAt Unit, FirstToken(Unit, Statement), TokenText(Unit, FirstToken(Unit, Statement)) & " is a record (" & _
+          TokenText(Unit, Unit.Nodes(ReferenceRecord(Unit, Statement)).Extra) & "); only a record of that Type can be stored in it (VB6: Type mismatch)."
+      End If
+      Exit Function
+    End If
   End If
   If Not CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
   If Not CheckLoneNumber(Unit, Unit.Nodes(Statement).Extra, TargetType) Then Exit Function
@@ -844,13 +1332,19 @@ End Sub
 Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNode As Long) As Boolean
   Dim Token As Long
   Dim Found As Long
+  Dim Member As Long
+  Dim Offset As Long
   Dim Argument As Long
   Dim Parameter As Long
 
   Token = Unit.Nodes(CallNode).Token
   If (Unit.Nodes(CallNode).Qualifier <> 0) Then
-    Found = FindQualified(Unit, Scope, Unit.Nodes(CallNode).Qualifier, Token)
+    Found = FindPath(Unit, Scope, Unit.Nodes(CallNode).Qualifier, Token, Member, Offset)
     If (Found = 0) Then Exit Function
+    If (Member <> 0) Then
+      SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a member of the record " & TokenText(Unit, Unit.Nodes(CallNode).Qualifier) & "; it cannot be called."
+      Exit Function
+    End If
   Else
     Found = FindVariable(Unit, Scope, Token)
   End If
@@ -925,14 +1419,20 @@ Private Function CheckByReference(Unit As SourceUnit, ByVal Argument As Long, By
 
   CheckByReference = True
   Parameter = Unit.Nodes(Argument).Link
-  If (Unit.Nodes(Parameter).Link <> PARAMETER_BYREF) Then Exit Function
   Top = Unit.Nodes(Argument).FirstChild
+  If ((Unit.Nodes(Parameter).Flags = TYPE_RECORD) Or (Unit.Nodes(Top).Kind = NODE_NAME)) Then
+    If ((Unit.Nodes(Parameter).Flags = TYPE_RECORD) Or (ReferenceType(Unit, Top) = TYPE_RECORD)) Then
+      CheckByReference = CheckRecordArgument(Unit, Argument, Procedure)
+      Exit Function
+    End If
+  End If
+  If (Unit.Nodes(Parameter).Link <> PARAMETER_BYREF) Then Exit Function
   If (Unit.Nodes(Top).Kind <> NODE_NAME) Then Exit Function
-  Start = Unit.Nodes(Top).Token
-  If (Unit.Nodes(Top).Qualifier <> 0) Then Start = Unit.Nodes(Top).Qualifier
+  Start = FirstToken(Unit, Top)
   If (Start <> Unit.Nodes(Argument).Token) Then Exit Function
   Variable = Unit.Nodes(Top).Link
   If (Unit.Nodes(Variable).Kind <> NODE_DIM) Then Exit Function
+  If (Unit.Nodes(Top).Member <> 0) Then Variable = Unit.Nodes(Top).Member
   If Not IsSameStorage(Unit.Nodes(Variable).Flags, Unit.Nodes(Parameter).Flags) Then
     SetErrorAt Unit, Unit.Nodes(Top).Token, "ByRef argument type mismatch: " & TokenText(Unit, Unit.Nodes(Top).Token) & " is " & _
       TokenText(Unit, Unit.Nodes(Variable).Extra) & ", but " & TokenText(Unit, Unit.Nodes(Parameter).Token) & " of " & _
@@ -987,9 +1487,16 @@ End Function
 'Checks the counter of a For loop: a declared whole-number variable; links the loop to its Dim.
 Private Function CheckCounter(Unit As SourceUnit, Scope As NameScope, ByVal LoopNode As Long) As Boolean
   Dim Counter As Long
+  Dim Member As Long
+  Dim Offset As Long
 
   Counter = Unit.Nodes(LoopNode).Extra
   If (Unit.Nodes(LoopNode).Qualifier <> 0) Then
+    If (FindPath(Unit, Scope, Unit.Nodes(LoopNode).Qualifier, Counter, Member, Offset) = 0) Then Exit Function
+    If (Member <> 0) Then
+      SetErrorAt Unit, Counter, "A member of a record as the counter of a For is not supported yet."
+      Exit Function
+    End If
     Unit.Nodes(LoopNode).Link = FindQualifiedVariable(Unit, Scope, Unit.Nodes(LoopNode).Qualifier, Counter)
   Else
     Unit.Nodes(LoopNode).Link = FindName(Unit, Scope, Counter)
@@ -1001,6 +1508,10 @@ Private Function CheckCounter(Unit As SourceUnit, Scope As NameScope, ByVal Loop
   End If
   If (Unit.Nodes(LoopNode).Link = Unit.Nodes(Scope.Procedure).Link) Then
     SetErrorAt Unit, Counter, TokenText(Unit, Counter) & " is the value of this Function; it cannot be the counter of a For. Count in a variable instead."
+    Exit Function
+  End If
+  If (Unit.Nodes(Unit.Nodes(LoopNode).Link).Flags = TYPE_RECORD) Then
+    SetErrorAt Unit, Counter, TokenText(Unit, Counter) & " is a record; only a whole-number variable can be the counter of a For."
     Exit Function
   End If
   If (Unit.Nodes(Unit.Nodes(LoopNode).Link).Flags = TYPE_BOOLEAN) Then
@@ -1049,6 +1560,8 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
   Dim Node As Long
   Dim Token As Long
   Dim Found As Long
+  Dim Member As Long
+  Dim Offset As Long
 
   For Node = First To Top
     Select Case Unit.Nodes(Node).Kind
@@ -1069,8 +1582,10 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
             End If
           Else
             If HasError(Unit) Then Exit Function
-            Found = FindQualified(Unit, Scope, Unit.Nodes(Node).Qualifier, Token)
+            Found = FindPath(Unit, Scope, Unit.Nodes(Node).Qualifier, Token, Member, Offset)
             If (Found = 0) Then Exit Function
+            Unit.Nodes(Node).Member = Member
+            Unit.Nodes(Node).Offset = Offset
           End If
         Else
           Found = FindVariable(Unit, Scope, Token)
@@ -1091,6 +1606,8 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
         End If
         If (Found = 0) Then
           'UBE's Err or WasError: nothing to link.
+        ElseIf (Unit.Nodes(Node).Member <> 0) Then
+          'A member of a record: a variable.
         ElseIf IsProcedure(Unit, Found) Then
           If (Unit.Nodes(Found).Kind = NODE_SUB) Then
             SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Sub; it has no value. Only a Function gives a value."
@@ -1102,6 +1619,15 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
           End If
         End If
         Unit.Nodes(Node).Link = Found
+        If (Found <> 0) Then
+          'A record is no value; only a whole record passed to a record parameter is allowed (CheckByReference).
+          If (ReferenceType(Unit, Node) = TYPE_RECORD) Then
+            If Not IsWholeArgument(Unit, Node, Top) Then
+              ReportRecordValue Unit, FirstToken(Unit, Node), ReferenceRecord(Unit, Node)
+              Exit Function
+            End If
+          End If
+        End If
       Case NODE_NUMBER
         If Not CheckNumber(Unit, Node, Top) Then Exit Function
     End Select

@@ -85,6 +85,9 @@ Public Const NODE_ERR_RAISE As Long = 49  'Err.Raise <number>: the number's firs
 Public Const NODE_LIBRARY As Long = 50    'the last child of a Sub or Function declared with Declare: Token = the DLL's
                                           'name (a string token), Extra = the Alias string token or 0
 Public Const NODE_LAST_DLL_ERROR As Long = 51 'Err.LastDllError in an expression: the error the last DLL call left
+Public Const NODE_TYPE As Long = 52       'a user-defined type: Token = its first token (Public, Private, Global or
+                                          'Type), Extra = its name token, Link = VARIABLE_PUBLIC unless Private;
+                                          'its children are its members, Dims in order
 
 'Link of a Dim that is a parameter of its procedure (other Dims have 0). A procedure's parameters are its
 'Dim children with one of these Links, in order; the procedure's Flags is how many there are.
@@ -155,8 +158,15 @@ Public Type NodeInfo
   Parent As Long       'the node it was added under (0 for expression nodes)
   Origin As Long       'in a copy under a NODE_FOREIGN: the node number in the module it comes from; in a
                        'module's own NODE_CONST that waited: the constant it waited for
-  Qualifier As Long    'the token of a module's name written in front of the node's name (Module2.S), or 0
+  Qualifier As Long    'the first token of a name written with dots (Module2.S, X.L, N.A.L; Token is the last), or
+                       '0; in a Dim of a Type of another module written Module2.TP, the module's name token
   Value As String      'a NODE_CONST's value (modWhole), once worked out; "" before
+  Record As Long       'the NODE_TYPE of a Dim (variable, parameter, member, Function value) whose type is a
+                       'record, and of a name or assignment target whose member path ends in a record
+  Member As Long       'a name or assignment target with a member path: the Dim of the member it ends in
+  Offset As Long       'a member's Dim: its place in its record, in bytes; a name or assignment target: the place
+                       'of its member in the variable; a NODE_TYPE: its alignment
+  Size As Long         'a NODE_TYPE: its size in bytes, as laid out on 64-bit Windows
 End Type
 
 'A source file and everything the compiler has found in it.
@@ -270,6 +280,35 @@ Public Function IsParameter(Unit As SourceUnit, ByVal Node As Long) As Boolean
   If (Unit.Nodes(Node).Kind = NODE_DIM) Then
     IsParameter = ((Unit.Nodes(Node).Link = PARAMETER_BYVAL) Or (Unit.Nodes(Node).Link = PARAMETER_BYREF))
   End If
+End Function
+
+'Returns the type of what a checked name or assignment target refers to: its member's, else its Dim's or
+'constant's, else (a Function called without parentheses) the Function value's.
+Public Function ReferenceType(Unit As SourceUnit, ByVal Node As Long) As Long
+  Dim Found As Long
+
+  If (Unit.Nodes(Node).Member <> 0) Then
+    ReferenceType = Unit.Nodes(Unit.Nodes(Node).Member).Flags
+    Exit Function
+  End If
+  Found = Unit.Nodes(Node).Link
+  If (Found = 0) Then Exit Function
+  If ((Unit.Nodes(Found).Kind = NODE_SUB) Or (Unit.Nodes(Found).Kind = NODE_FUNCTION)) Then Found = Unit.Nodes(Found).Link
+  If (Found <> 0) Then ReferenceType = Unit.Nodes(Found).Flags
+End Function
+
+'Returns the NODE_TYPE of what a checked name or assignment target refers to, when that is a record; else 0.
+Public Function ReferenceRecord(Unit As SourceUnit, ByVal Node As Long) As Long
+  Dim Found As Long
+
+  If (Unit.Nodes(Node).Member <> 0) Then
+    ReferenceRecord = Unit.Nodes(Unit.Nodes(Node).Member).Record
+    Exit Function
+  End If
+  Found = Unit.Nodes(Node).Link
+  If (Found = 0) Then Exit Function
+  If ((Unit.Nodes(Found).Kind = NODE_SUB) Or (Unit.Nodes(Found).Kind = NODE_FUNCTION)) Then Found = Unit.Nodes(Found).Link
+  If (Found <> 0) Then ReferenceRecord = Unit.Nodes(Found).Record
 End Function
 
 'Returns a token's text.
