@@ -1,5 +1,14 @@
 UBE: list of changes, newest first.
 
+- **0.0.48** (2026-12-09): Dynamic arrays of numbers and Booleans. `Dim A() As Long` has no elements until
+  `ReDim A(10)` or `ReDim A(1 To N, 0 To 3)` gives it some, all 0; the bounds are worked out when the
+  program runs. `ReDim Preserve A(N + 5)` keeps the values when only the last upper bound changes.
+  `Erase A` gives the elements back (a fixed array is set to 0 instead). An array without elements, another
+  number of indexes, an index outside the bounds, an upper bound below its lower one, or with Preserve
+  another bound than the last upper one, is error 9 (with Preserve the array is kept); too many elements or
+  no memory is error 7. Without Preserve a failed ReDim leaves no elements, as in VB6. A procedure's
+  dynamic arrays are given back when it ends. Not yet: dynamic arrays of Strings or records, in a `Type`,
+  as parameters, and a `ReDim` that declares a new array.
 - **0.0.47** (2026-12-09): Keystrokes and colors on the console. `Console.InKey()` gives the last key
   pressed, or "" when none is waiting, without waiting (QBasic's `INKEY$`); `Console.ReadKey()` waits for
   one. A key without a character is `ChrW$(0)` and its scan code, as in QBasic (up is `ChrW$(0) & "H"`).

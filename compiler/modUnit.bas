@@ -133,6 +133,10 @@ Public Const NODE_STRING_FUNCTION As Long = 65 'Mid$, Left$, Right$, AscW, ChrW$
 Public Const NODE_MID_TARGET As Long = 66 'the target of the Mid$ statement, Mid$(S, Start[, Length]) = Value, made from
                                           'the assignment's NODE_CALL by the checks (Link = 0): its arguments as for
                                           'NODE_STRING_FUNCTION; it gives no value itself
+Public Const NODE_REDIM As Long = 67      'one array of a ReDim: Token = its name, Link = its Dim (set by the checks); Flags = 1
+                                          'with Preserve; Bounds = its new bounds as for a Dim (expressions worked out
+                                          'when it runs); Extra = the token of the type after As, or 0
+Public Const NODE_ERASE As Long = 68      'one array of an Erase: Token = its name, Link = its Dim (set by the checks)
 
 'Extra of NODE_STRING_FUNCTION: which function.
 Public Const STRING_FUNCTION_MID As Long = 1
@@ -191,6 +195,9 @@ Public Const ARGUMENT_ADDRESS As Long = 2
 Public Const CALL_TARGET As Long = 2
 'The most dimensions an array may have (VB6: 60).
 Public Const MAX_DIMENSIONS As Long = 60
+'Bounds of the Dim of a dynamic array (Dim A() As Long): an array whose bounds are set when the program runs
+'(ReDim). Its variable holds the address of its memory, or 0 before the first ReDim and after Erase.
+Public Const DYNAMIC_BOUNDS As Long = -1
 
 'A procedure (NODE_SUB or NODE_FUNCTION) has its name token in Extra. A Function's first child is the Dim of
 'its value, a variable with the Function's name (VB6: reading the name inside the Function reads the value);
@@ -249,7 +256,8 @@ Public Type NodeInfo
                        'lay it out, as its arrays may need constants of other modules); a NODE_LEN: the size it gives;
                        'an array's Dim: its bytes, once its bounds are worked out (0 before)
   Length As Long       'a NODE_TYPE: the sum of its members' sizes (VB6's Len of a record, without padding)
-  Bounds As Long       'an array's Dim: its first NODE_BOUND (0 for a variable that is no array)
+  Bounds As Long       'an array's Dim: its first NODE_BOUND (0 for a variable that is no array, DYNAMIC_BOUNDS for
+                       'a dynamic one); a NODE_REDIM's new bounds
   Index As Long        'an assignment to an array's element: the NODE_CALL (then NODE_INDEX) of its target, or the
                        'NODE_MEMBER over it (T(1).L = 5), the top node of its target; a NODE_MEMBER: see there
 End Type

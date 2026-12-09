@@ -1394,6 +1394,14 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
     ParseConst Unit, Container, 0
     Exit Sub
   End If
+  If TokenIs(Unit, Unit.Cursor, "redim") Then
+    ParseReDim Unit, Container
+    Exit Sub
+  End If
+  If TokenIs(Unit, Unit.Cursor, "erase") Then
+    ParseErase Unit, Container
+    Exit Sub
+  End If
   If TokenIs(Unit, Unit.Cursor, "then") Then
     SetErrorAt Unit, Unit.Cursor, "This Then has no If before it."
     Exit Sub
@@ -1877,10 +1885,78 @@ Private Sub ParseDim(Unit As SourceUnit, ByVal Procedure As Long)
   Loop
 End Sub
 
+'Parses ReDim [Preserve] <name>(<bounds>) [As <type>], ...: one NODE_REDIM for each array, its bounds parsed
+'as a Dim's (ParseBounds) and worked out when it runs.
+Private Sub ParseReDim(Unit As SourceUnit, ByVal Container As Long)
+  Dim Keeps As Boolean
+  Dim Token As Long
+  Dim Last As Long
+  Dim Node As Long
+
+  Call TakeToken(Unit)
+  If TokenIs(Unit, Unit.Cursor, "preserve") Then
+    Keeps = True
+    Call TakeToken(Unit)
+  End If
+  Do
+    Token = Unit.Cursor
+    If ((Unit.Tokens(Token).Kind <> TOKEN_NAME) Or TokenIsKeyword(Unit, Token)) Then
+      SetErrorAt Unit, Token, "The name of an array was expected here, after ReDim."
+      Exit Sub
+    End If
+    Last = QualifiedEnd(Unit, Token)
+    If (Last = 0) Then Exit Sub
+    Node = AddNode(Unit, NODE_REDIM, Last, Container)
+    If (Last <> Token) Then Unit.Nodes(Node).Qualifier = Token
+    If Keeps Then Unit.Nodes(Node).Flags = 1
+    Unit.Cursor = (Last + 1)
+    If Not SymbolIs(Unit, Unit.Cursor, "(") Then
+      SetErrorAt Unit, Unit.Cursor, "ReDim needs the array's new bounds in parentheses here, as in ReDim " & TokenText(Unit, Last) & "(10)."
+      Exit Sub
+    End If
+    If Not ParseBounds(Unit, Node, False) Then Exit Sub
+    If TokenIs(Unit, Unit.Cursor, "as") Then
+      Call TakeToken(Unit)
+      If (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_NAME) Then
+        SetErrorAt Unit, Unit.Cursor, "A type was expected here, after As."
+        Exit Sub
+      End If
+      Unit.Nodes(Node).Extra = Unit.Cursor
+      Call TakeToken(Unit)
+    End If
+    If Not SymbolIs(Unit, Unit.Cursor, ",") Then Exit Do
+    Call TakeToken(Unit)
+  Loop
+End Sub
+
+'Parses Erase <name>, ...: one NODE_ERASE for each array.
+Private Sub ParseErase(Unit As SourceUnit, ByVal Container As Long)
+  Dim Token As Long
+  Dim Last As Long
+  Dim Node As Long
+
+  Call TakeToken(Unit)
+  Do
+    Token = Unit.Cursor
+    If ((Unit.Tokens(Token).Kind <> TOKEN_NAME) Or TokenIsKeyword(Unit, Token)) Then
+      SetErrorAt Unit, Token, "The name of an array was expected here, after Erase."
+      Exit Sub
+    End If
+    Last = QualifiedEnd(Unit, Token)
+    If (Last = 0) Then Exit Sub
+    Node = AddNode(Unit, NODE_ERASE, Last, Container)
+    If (Last <> Token) Then Unit.Nodes(Node).Qualifier = Token
+    Unit.Cursor = (Last + 1)
+    If Not SymbolIs(Unit, Unit.Cursor, ",") Then Exit Do
+    Call TakeToken(Unit)
+  Loop
+End Sub
+
 'Parses an array's bounds after its name, the cursor at the (: ([<lower> To] <upper>, ...). Each dimension
 'gives two NODE_BOUNDs in the Dim's Bounds list, the lower one without an expression when it is left out: its
 'value is then 0 (modCheck), or 1 after Option Base 1, set here, unless the array is a member of a Type
-'(InType). Returns False after recording an error.
+'(InType). Empty parentheses make a Dim's array dynamic (DYNAMIC_BOUNDS, Size 8: the address of its memory).
+'DimNode may also be a NODE_REDIM, whose bounds are its new ones. Returns False after recording an error.
 Private Function ParseBounds(Unit As SourceUnit, ByVal DimNode As Long, ByVal InType As Boolean) As Boolean
   Dim Lower As Long
   Dim Upper As Long
@@ -1891,7 +1967,18 @@ Private Function ParseBounds(Unit As SourceUnit, ByVal DimNode As Long, ByVal In
   If (Unit.FirstArray = 0) Then Unit.FirstArray = Unit.Nodes(DimNode).Token
   Call TakeToken(Unit)
   If SymbolIs(Unit, Unit.Cursor, ")") Then
-    SetErrorAt Unit, Unit.Cursor, "An array without bounds (a dynamic array, for ReDim) is not supported yet."
+    If (Unit.Nodes(DimNode).Kind = NODE_REDIM) Then
+      SetErrorAt Unit, Unit.Cursor, "ReDim needs the array's new bounds here, as in ReDim " & TokenText(Unit, Unit.Nodes(DimNode).Token) & "(10)."
+      Exit Function
+    End If
+    If InType Then
+      SetErrorAt Unit, Unit.Cursor, "A dynamic array in a Type (" & TokenText(Unit, Unit.Nodes(DimNode).Token) & "()) is not supported yet."
+      Exit Function
+    End If
+    Call TakeToken(Unit)
+    Unit.Nodes(DimNode).Bounds = DYNAMIC_BOUNDS
+    Unit.Nodes(DimNode).Size = 8
+    ParseBounds = True
     Exit Function
   End If
   Do

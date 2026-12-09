@@ -159,7 +159,13 @@ Private Function CopyDeclaration(Target As SourceUnit, Source As SourceUnit, ByV
     Target.Nodes(Copy).Link = Source.Nodes(Node).Link
     Target.Nodes(Copy).Extra = CopyToken(Target, Source, Source.Nodes(Node).Extra)
     If (Source.Nodes(Node).Flags = TYPE_RECORD) Then Target.Nodes(Copy).Record = RecordInTarget(Target, Source, Source.Nodes(Node).Record)
-    If (Source.Nodes(Node).Bounds <> 0) Then CopyBounds Target, Source, Node, Copy
+    If (Source.Nodes(Node).Bounds = DYNAMIC_BOUNDS) Then
+      'A dynamic array: the address of its memory.
+      Target.Nodes(Copy).Bounds = DYNAMIC_BOUNDS
+      Target.Nodes(Copy).Size = 8
+    ElseIf (Source.Nodes(Node).Bounds <> 0) Then
+      CopyBounds Target, Source, Node, Copy
+    End If
   ElseIf (Source.Nodes(Node).Kind = NODE_CONST) Then
     'Its value is copied once it is worked out (CopyConstantValues).
     Target.Nodes(Copy).Link = Source.Nodes(Node).Link
@@ -813,7 +819,7 @@ Public Sub CopyTypes(Target As SourceUnit, Source As SourceUnit)
         If (Source.Nodes(Member).Flags = TYPE_RECORD) Then
           Target.Nodes(MemberCopy).Record = RecordInTarget(Target, Source, Source.Nodes(Member).Record)
         End If
-        If (Source.Nodes(Member).Bounds <> 0) Then CopyBounds Target, Source, Member, MemberCopy
+        If (Source.Nodes(Member).Bounds > 0) Then CopyBounds Target, Source, Member, MemberCopy
         Member = Source.Nodes(Member).NextSibling
       Loop
     End If
@@ -1389,7 +1395,7 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
               If Not RequireStrings(Unit, Scope, Unit.Nodes(Statement).Extra) Then Exit Function
             End If
           End If
-          If (Unit.Nodes(Statement).Bounds <> 0) Then
+          If (Unit.Nodes(Statement).Bounds > 0) Then
             If Not EvaluateBounds(Unit, Scope, Statement) Then Exit Function
             If (Unit.Nodes(Statement).Size = 0) Then
               'Only a module's arrays can wait for another module's constants; theirs are all known by now.
@@ -1400,6 +1406,10 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
         End If
       Case NODE_WITH
         If Not CheckWith(Unit, Scope, Statement) Then Exit Function
+      Case NODE_REDIM
+        If Not CheckReDim(Unit, Scope, Statement) Then Exit Function
+      Case NODE_ERASE
+        If Not CheckErase(Unit, Scope, Statement) Then Exit Function
       Case NODE_CONST
         'Its value first: the constant is declared from the end of its line on (VB6, measured 2026-12-09).
         If Not EvaluateConstant(Unit, Scope, Statement) Then Exit Function
@@ -2207,7 +2217,8 @@ Private Function CheckTarget(Unit As SourceUnit, Scope As NameScope, ByVal CallN
 End Function
 
 'Checks the indexes of an array's element (the arguments of CallNode, checked): one for each dimension, none
-'a record, and a constant one inside its bounds (VB6 finds that only when it runs: error 9). Makes the call a
+'a record, and a constant one inside its bounds (VB6 finds that only when it runs: error 9); a dynamic array's
+'number of dimensions and bounds are known only when the program runs (error 9 there). Makes the call a
 'NODE_INDEX: Link = Variable, the array's Dim or the variable whose record holds the array (0 when the call's
 'Extra gives that record), Member = the array's Dim in the record (else 0), Offset = its place there. Returns
 'False after recording an error.
@@ -2222,11 +2233,22 @@ Private Function CheckIndex(Unit As SourceUnit, ByVal CallNode As Long, ByVal Va
   Dim Dimension As Long
   Dim Value As String
   Dim Place As String
+  Dim Dynamic As Boolean
 
   If (Member <> 0) Then DimNode = Member Else DimNode = Variable
   Token = Unit.Nodes(CallNode).Token
   Given = CountArguments(Unit, CallNode)
-  If (Given <> DimensionCount(Unit, DimNode)) Then
+  Dynamic = (Unit.Nodes(DimNode).Bounds = DYNAMIC_BOUNDS)
+  If Dynamic Then
+    If (Given = 0) Then
+      SetErrorAt Unit, Token, TokenText(Unit, Token) & " is an array; an element needs its index, as in " & TokenText(Unit, Token) & "(0)."
+      Exit Function
+    End If
+    If (Given > MAX_DIMENSIONS) Then
+      SetErrorAt Unit, Token, "An array can have at most " & CStr(MAX_DIMENSIONS) & " dimensions; " & CStr(Given) & " indexes are given here."
+      Exit Function
+    End If
+  ElseIf (Given <> DimensionCount(Unit, DimNode)) Then
     Select Case Given
       Case 0
         Place = "no index is given here"
@@ -2240,9 +2262,10 @@ Private Function CheckIndex(Unit As SourceUnit, ByVal CallNode As Long, ByVal Va
   End If
   Argument = Unit.Nodes(CallNode).FirstChild
   Lower = Unit.Nodes(DimNode).Bounds
+  If Dynamic Then Lower = 0
   Do While (Argument <> 0)
     Dimension = (Dimension + 1)
-    Upper = Unit.Nodes(Lower).NextSibling
+    If Not Dynamic Then Upper = Unit.Nodes(Lower).NextSibling
     Top = Unit.Nodes(Argument).FirstChild
     If (ReferenceType(Unit, Top) = TYPE_RECORD) Then
       If (Unit.Nodes(Top).Kind = NODE_MEMBER) Then
@@ -2252,7 +2275,7 @@ Private Function CheckIndex(Unit As SourceUnit, ByVal CallNode As Long, ByVal Va
       End If
       Exit Function
     End If
-    Value = ConstantOf(Unit, Top)
+    If Dynamic Then Value = "" Else Value = ConstantOf(Unit, Top)
     If (Len(Value) > 0) Then
       If ((WholeCompare(Value, Unit.Nodes(Lower).Value) < 0) Or (WholeCompare(Value, Unit.Nodes(Upper).Value) > 0)) Then
         If (Given = 1) Then
@@ -2266,7 +2289,7 @@ Private Function CheckIndex(Unit As SourceUnit, ByVal CallNode As Long, ByVal Va
       End If
     End If
     Argument = Unit.Nodes(Argument).NextSibling
-    Lower = Unit.Nodes(Upper).NextSibling
+    If Not Dynamic Then Lower = Unit.Nodes(Upper).NextSibling
   Loop
   Unit.Nodes(CallNode).Kind = NODE_INDEX
   Unit.Nodes(CallNode).Link = Variable
@@ -2355,7 +2378,8 @@ Private Function CheckArrayBound(Unit As SourceUnit, ByVal CallNode As Long) As 
       ReportRecordValue Unit, FirstToken(Unit, Unit.Nodes(Dimension).FirstChild), ReferenceRecord(Unit, Unit.Nodes(Dimension).FirstChild)
       Exit Function
     End If
-    Value = ConstantOf(Unit, Unit.Nodes(Dimension).FirstChild)
+    'A dynamic array's dimensions are known only when the program runs (error 9 there).
+    If (Unit.Nodes(DimNode).Bounds = DYNAMIC_BOUNDS) Then Value = "" Else Value = ConstantOf(Unit, Unit.Nodes(Dimension).FirstChild)
     If (Len(Value) > 0) Then
       If Not WholeIsBetween(Value, "1", CStr(DimensionCount(Unit, DimNode))) Then
         SetErrorAt Unit, Unit.Nodes(Dimension).Token, TokenText(Unit, Unit.Nodes(Top).Token) & " has " & DimensionsText(Unit, DimNode) & _
@@ -2648,8 +2672,9 @@ End Function
 Private Function DimensionCount(Unit As SourceUnit, ByVal DimNode As Long) As Long
   Dim Bound As Long
 
+  'A dynamic array (DYNAMIC_BOUNDS) has none until the program runs.
   Bound = Unit.Nodes(DimNode).Bounds
-  Do While (Bound <> 0)
+  Do While (Bound > 0)
     DimensionCount = (DimensionCount + 1)
     Bound = Unit.Nodes(Unit.Nodes(Bound).NextSibling).NextSibling
   Loop
@@ -2666,7 +2691,8 @@ Private Function FirstElement(Unit As SourceUnit, ByVal DimNode As Long, ByVal T
   Dim Text As String
 
   Bound = Unit.Nodes(DimNode).Bounds
-  Do While (Bound <> 0)
+  If (Bound = DYNAMIC_BOUNDS) Then Text = "0"
+  Do While (Bound > 0)
     If (Len(Text) > 0) Then Text = Text & ", "
     Text = Text & WholeToDecimal(Unit.Nodes(Bound).Value)
     Bound = Unit.Nodes(Unit.Nodes(Bound).NextSibling).NextSibling
@@ -2902,8 +2928,117 @@ Private Function CheckDim(Unit As SourceUnit, Names As NameTable, ByVal Procedur
   ElseIf Not ResolveType(Unit, Node, Unit.Nodes(Node).Extra) Then
     Exit Function
   End If
+  If (Unit.Nodes(Node).Bounds = DYNAMIC_BOUNDS) Then
+    If (Unit.Nodes(Node).Flags = TYPE_STRING) Then
+      SetErrorAt Unit, Unit.Nodes(Node).Token, "A dynamic array of Strings (" & TokenText(Unit, Unit.Nodes(Node).Token) & "() As String) is not supported yet."
+      Exit Function
+    End If
+    If (Unit.Nodes(Node).Flags = TYPE_RECORD) Then
+      SetErrorAt Unit, Unit.Nodes(Node).Token, "A dynamic array of records (" & TokenText(Unit, Unit.Nodes(Node).Token) & "() As " & _
+        TokenText(Unit, Unit.Nodes(Node).Extra) & ") is not supported yet."
+      Exit Function
+    End If
+  End If
   AddName Names, Folded, Node
   CheckDim = True
+End Function
+
+'Finds the array of a ReDim or Erase (Node: its Token is the name, Qualifier the module's name before it):
+'returns its Dim, or 0 after recording an error. A ReDim with As of a name that is not declared would declare
+'a new local array in VB6 (measured 2026-12-09, also with Option Explicit): not supported yet.
+Private Function FindArrayStatement(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long, ByVal Statement As String) As Long
+  Dim Token As Long
+  Dim Found As Long
+  Dim Member As Long
+  Dim Offset As Long
+
+  Token = Unit.Nodes(Node).Token
+  If (Unit.Nodes(Node).Qualifier <> 0) Then
+    Found = FindPath(Unit, Scope, Unit.Nodes(Node).Qualifier, Token, Member, Offset)
+    If (Found = 0) Then Exit Function
+    If (Member <> 0) Then
+      SetErrorAt Unit, Token, Statement & " of an array in a record (" & TokenText(Unit, Token) & ") is not supported yet."
+      Exit Function
+    End If
+  Else
+    Found = FindVariable(Unit, Scope, Token)
+    If HasError(Unit) Then Exit Function
+    If (Found = 0) Then
+      If (Unit.Nodes(Node).Kind = NODE_REDIM) And (Unit.Nodes(Node).Extra <> 0) And (Unit.Nodes(Node).Flags = 0) Then
+        SetErrorAt Unit, Token, "ReDim that declares a new array (" & TokenText(Unit, Token) & ") is not supported yet; declare it first with Dim " & _
+          TokenText(Unit, Token) & "() As " & TokenText(Unit, Unit.Nodes(Node).Extra) & "."
+        Exit Function
+      End If
+      Call FindName(Unit, Scope, Token)
+      Exit Function
+    End If
+  End If
+  If (Unit.Nodes(Found).Kind <> NODE_DIM) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is not an array; " & Statement & " needs the name of an array (VB6: Expected array)."
+    Exit Function
+  End If
+  If (Unit.Nodes(Found).Bounds = 0) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is not an array; " & Statement & " needs the name of an array (VB6: Expected array)."
+    Exit Function
+  End If
+  FindArrayStatement = Found
+End Function
+
+'Checks one array of a ReDim (Node: NODE_REDIM): a dynamic array, the type after As its own, every bound a whole
+'number (worked out when the program runs). Sets Link to the array's Dim. Returns False after recording an
+'error.
+Private Function CheckReDim(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long) As Boolean
+  Dim Found As Long
+  Dim Bound As Long
+  Dim TypeCode As Long
+  Dim Same As Boolean
+  Dim Token As Long
+
+  Token = Unit.Nodes(Node).Token
+  Found = FindArrayStatement(Unit, Scope, Node, "ReDim")
+  If (Found = 0) Then Exit Function
+  If (Unit.Nodes(Found).Bounds <> DYNAMIC_BOUNDS) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " has fixed bounds; only a dynamic array (Dim " & TokenText(Unit, Token) & "() As ...) " & _
+      "can be given new ones (VB6: Array already dimensioned)."
+    Exit Function
+  End If
+  If (Unit.Nodes(Node).Extra <> 0) Then
+    TypeCode = TypeFromName(TokenFolded(Unit, Unit.Nodes(Node).Extra))
+    If (TypeCode = TYPE_NONE) Then
+      Same = ((Unit.Nodes(Found).Flags = TYPE_RECORD) And (TokenFolded(Unit, Unit.Nodes(Node).Extra) = TokenFolded(Unit, Unit.Nodes(Found).Extra)))
+    Else
+      Same = (TypeCode = Unit.Nodes(Found).Flags)
+    End If
+    If Not Same Then
+      SetErrorAt Unit, Unit.Nodes(Node).Extra, "ReDim cannot change the type of " & TokenText(Unit, Token) & "'s elements: it is an array of " & _
+        TypeTitle(Unit.Nodes(Found).Flags, False) & " (VB6: Can't change data types of array elements)."
+      Exit Function
+    End If
+  End If
+  Bound = Unit.Nodes(Node).Bounds
+  Do While (Bound <> 0)
+    If (Unit.Nodes(Bound).Extra <> 0) Then
+      If Not CheckExpression(Unit, Scope, (Bound + 1), Unit.Nodes(Bound).Extra) Then Exit Function
+    End If
+    Bound = Unit.Nodes(Bound).NextSibling
+  Loop
+  Unit.Nodes(Node).Link = Found
+  CheckReDim = True
+End Function
+
+'Checks one array of an Erase (Node: NODE_ERASE): any array of whole numbers or Booleans (a fixed one is set to
+'0, a dynamic one given back). Sets Link to the array's Dim. Returns False after recording an error.
+Private Function CheckErase(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long) As Boolean
+  Dim Found As Long
+
+  Found = FindArrayStatement(Unit, Scope, Node, "Erase")
+  If (Found = 0) Then Exit Function
+  If ((Unit.Nodes(Found).Flags = TYPE_STRING) Or (Unit.Nodes(Found).Flags = TYPE_RECORD)) Then
+    SetErrorAt Unit, Unit.Nodes(Node).Token, "Erase of an array of " & TypeTitle(Unit.Nodes(Found).Flags, False) & " is not supported yet."
+    Exit Function
+  End If
+  Unit.Nodes(Node).Link = Found
+  CheckErase = True
 End Function
 
 'Checks the expression nodes First to Top: every name is a variable (linked to its Dim) or a Function (linked

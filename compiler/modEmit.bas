@@ -99,7 +99,10 @@ Public Function EmitModule(Unit As SourceUnit, ByRef UsesDivide As Boolean, ByRe
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
     If (Unit.Nodes(Node).Kind = NODE_DIM) Then
-      If (Unit.Nodes(Node).Bounds <> 0) Then
+      If (Unit.Nodes(Node).Bounds = DYNAMIC_BOUNDS) Then
+        'A dynamic array: the address of its block, null until ReDim (EmitArrayRoutines).
+        AddLine State, VariableName(Unit, Node) & " = internal global ptr null, align 8"
+      ElseIf (Unit.Nodes(Node).Bounds <> 0) Then
         AddLine State, VariableName(Unit, Node) & " = internal global " & ArrayIRType(Unit, Node) & " zeroinitializer, align 16"
       ElseIf (Unit.Nodes(Node).Flags = TYPE_RECORD) Then
         AddLine State, VariableName(Unit, Node) & " = internal global " & RecordIRType(Unit, Unit.Nodes(Node).Record) & " zeroinitializer, align 8"
@@ -201,9 +204,183 @@ Public Function EmitShared(ByVal UsesDivide As Boolean) As String
   AddLine State, "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)"
   AddLine State, "declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)"
   If UsesDivide Then EmitDivideRoutine State
+  EmitArrayRoutines State
   ReDim Preserve State.Lines(0 To (State.Count - 1)) As String
   EmitShared = Join(State.Lines, vbLf) & vbLf
 End Function
+
+'Writes the routines of dynamic arrays; LLVM drops those a program does not call. A dynamic array's variable
+'holds the address of its block, or null while it has no elements. The block, from
+'the host's @ube.heap.allocate (all 0), holds i64s: at 0 the number of dimensions, at 8 the number of elements, at 16 an
+'element's size, at 24 flags (0), at 32 the address of the elements, at 40 nothing yet, then for each dimension
+'its lower bound and its number of elements (16 bytes each, from 48); the elements follow, the first index
+'running fastest (VB6, measured).
+'i32 @ube.array.redim(ptr place, ptr limits, i64 dims, i64 size, i1 preserve) gives the array at place the
+'bounds in limits (lower and upper of each dimension, i64s) and returns 0, 9 (an upper bound below its lower
+'bound; with Preserve also another number of dimensions, or another bound than the last upper one) or 7 (no
+'memory, also for more than 2^48 bytes). Without Preserve the old elements are given back first, so a failure
+'leaves none; with Preserve a failure keeps them, and success copies as many as both have (VB6, measured
+'2026-12-09). @ube.array.erase(ptr place) gives an array's elements back.
+Private Sub EmitArrayRoutines(State As EmitState)
+  AddLine State, "define internal i32 @ube.array.redim(ptr %place, ptr %limits, i64 %dims, i64 %size, i1 %preserve) nounwind {"
+  AddLine State, "entry:"
+  AddLine State, "  %i = alloca i64"
+  AddLine State, "  %total = alloca i128"
+  AddLine State, "  %old = load ptr, ptr %place"
+  AddLine State, "  %hasold = icmp ne ptr %old, null"
+  AddLine State, "  %keep = and i1 %preserve, %hasold"
+  AddLine State, "  br i1 %keep, label %check, label %drop"
+  AddLine State, "drop:"
+  AddLine State, "  br i1 %hasold, label %release, label %count"
+  AddLine State, "release:"
+  AddLine State, "  store ptr null, ptr %place"
+  AddLine State, "  call void @ube.heap.free(ptr %old)"
+  AddLine State, "  br label %count"
+  'Preserve: the same dimensions, every bound the same but the last upper one.
+  AddLine State, "check:"
+  AddLine State, "  %olddims = load i64, ptr %old"
+  AddLine State, "  %samedims = icmp eq i64 %olddims, %dims"
+  AddLine State, "  store i64 0, ptr %i"
+  AddLine State, "  br i1 %samedims, label %checkloop, label %bad"
+  AddLine State, "checkloop:"
+  AddLine State, "  %ci = load i64, ptr %i"
+  AddLine State, "  %cmore = icmp slt i64 %ci, %dims"
+  AddLine State, "  br i1 %cmore, label %checkone, label %count"
+  AddLine State, "checkone:"
+  AddLine State, "  %cpair = mul i64 %ci, 2"
+  AddLine State, "  %clowp = getelementptr i64, ptr %limits, i64 %cpair"
+  AddLine State, "  %clow = load i64, ptr %clowp"
+  AddLine State, "  %cupp = getelementptr i64, ptr %clowp, i64 1"
+  AddLine State, "  %cup = load i64, ptr %cupp"
+  AddLine State, "  %coff = mul i64 %ci, 16"
+  AddLine State, "  %coff2 = add i64 %coff, 48"
+  AddLine State, "  %coldlowp = getelementptr i8, ptr %old, i64 %coff2"
+  AddLine State, "  %coldlow = load i64, ptr %coldlowp"
+  AddLine State, "  %coldcountp = getelementptr i8, ptr %coldlowp, i64 8"
+  AddLine State, "  %coldcount = load i64, ptr %coldcountp"
+  AddLine State, "  %csamelow = icmp eq i64 %clow, %coldlow"
+  AddLine State, "  %cnext = add i64 %ci, 1"
+  AddLine State, "  store i64 %cnext, ptr %i"
+  AddLine State, "  %clast = icmp eq i64 %cnext, %dims"
+  AddLine State, "  %cupw = sext i64 %cup to i128"
+  AddLine State, "  %cloww = sext i64 %clow to i128"
+  AddLine State, "  %cdiff = sub i128 %cupw, %cloww"
+  AddLine State, "  %ccount = add i128 %cdiff, 1"
+  AddLine State, "  %coldcountw = zext i64 %coldcount to i128"
+  AddLine State, "  %csamecount = icmp eq i128 %ccount, %coldcountw"
+  AddLine State, "  %cfree = or i1 %clast, %csamecount"
+  AddLine State, "  %cfits = and i1 %csamelow, %cfree"
+  AddLine State, "  br i1 %cfits, label %checkloop, label %bad"
+  'The number of elements, at most 2^48 (so no step overflows 128 bits).
+  AddLine State, "count:"
+  AddLine State, "  store i64 0, ptr %i"
+  AddLine State, "  store i128 1, ptr %total"
+  AddLine State, "  br label %countloop"
+  AddLine State, "countloop:"
+  AddLine State, "  %ni = load i64, ptr %i"
+  AddLine State, "  %nmore = icmp slt i64 %ni, %dims"
+  AddLine State, "  br i1 %nmore, label %countone, label %make"
+  AddLine State, "countone:"
+  AddLine State, "  %npair = mul i64 %ni, 2"
+  AddLine State, "  %nlowp = getelementptr i64, ptr %limits, i64 %npair"
+  AddLine State, "  %nlow = load i64, ptr %nlowp"
+  AddLine State, "  %nupp = getelementptr i64, ptr %nlowp, i64 1"
+  AddLine State, "  %nup = load i64, ptr %nupp"
+  AddLine State, "  %nempty = icmp slt i64 %nup, %nlow"
+  AddLine State, "  br i1 %nempty, label %bad, label %countmul"
+  AddLine State, "countmul:"
+  AddLine State, "  %nloww = sext i64 %nlow to i128"
+  AddLine State, "  %nupw = sext i64 %nup to i128"
+  AddLine State, "  %ndiff = sub i128 %nupw, %nloww"
+  AddLine State, "  %ncount = add i128 %ndiff, 1"
+  AddLine State, "  %nt = load i128, ptr %total"
+  AddLine State, "  %nprod = mul i128 %nt, %ncount"
+  AddLine State, "  store i128 %nprod, ptr %total"
+  AddLine State, "  %nnext = add i64 %ni, 1"
+  AddLine State, "  store i64 %nnext, ptr %i"
+  AddLine State, "  %nbig = icmp ugt i128 %nprod, 281474976710656"
+  AddLine State, "  br i1 %nbig, label %nomemory, label %countloop"
+  AddLine State, "make:"
+  AddLine State, "  %t = load i128, ptr %total"
+  AddLine State, "  %sizew = zext i64 %size to i128"
+  AddLine State, "  %bytes = mul i128 %t, %sizew"
+  AddLine State, "  %toobig = icmp ugt i128 %bytes, 281474976710656"
+  AddLine State, "  br i1 %toobig, label %nomemory, label %allocate"
+  AddLine State, "allocate:"
+  AddLine State, "  %t64 = trunc i128 %t to i64"
+  AddLine State, "  %databytes = trunc i128 %bytes to i64"
+  AddLine State, "  %headdims = mul i64 %dims, 16"
+  AddLine State, "  %head = add i64 %headdims, 48"
+  AddLine State, "  %all = add i64 %head, %databytes"
+  AddLine State, "  %block = call ptr @ube.heap.allocate(i64 %all)"
+  AddLine State, "  %got = icmp ne ptr %block, null"
+  AddLine State, "  br i1 %got, label %fill, label %nomemory"
+  AddLine State, "fill:"
+  AddLine State, "  store i64 %dims, ptr %block"
+  AddLine State, "  %totalp = getelementptr i8, ptr %block, i64 8"
+  AddLine State, "  store i64 %t64, ptr %totalp"
+  AddLine State, "  %sizep = getelementptr i8, ptr %block, i64 16"
+  AddLine State, "  store i64 %size, ptr %sizep"
+  AddLine State, "  %data = getelementptr i8, ptr %block, i64 %head"
+  AddLine State, "  %datap = getelementptr i8, ptr %block, i64 32"
+  AddLine State, "  store ptr %data, ptr %datap"
+  AddLine State, "  store i64 0, ptr %i"
+  AddLine State, "  br label %fillloop"
+  AddLine State, "fillloop:"
+  AddLine State, "  %fi = load i64, ptr %i"
+  AddLine State, "  %fmore = icmp slt i64 %fi, %dims"
+  AddLine State, "  br i1 %fmore, label %fillone, label %copy"
+  AddLine State, "fillone:"
+  AddLine State, "  %fpair = mul i64 %fi, 2"
+  AddLine State, "  %flowp = getelementptr i64, ptr %limits, i64 %fpair"
+  AddLine State, "  %flow = load i64, ptr %flowp"
+  AddLine State, "  %fupp = getelementptr i64, ptr %flowp, i64 1"
+  AddLine State, "  %fup = load i64, ptr %fupp"
+  AddLine State, "  %fdiff = sub i64 %fup, %flow"
+  AddLine State, "  %fcount = add i64 %fdiff, 1"
+  AddLine State, "  %foff = mul i64 %fi, 16"
+  AddLine State, "  %foff2 = add i64 %foff, 48"
+  AddLine State, "  %fbp = getelementptr i8, ptr %block, i64 %foff2"
+  AddLine State, "  store i64 %flow, ptr %fbp"
+  AddLine State, "  %fcp = getelementptr i8, ptr %fbp, i64 8"
+  AddLine State, "  store i64 %fcount, ptr %fcp"
+  AddLine State, "  %fnext = add i64 %fi, 1"
+  AddLine State, "  store i64 %fnext, ptr %i"
+  AddLine State, "  br label %fillloop"
+  AddLine State, "copy:"
+  AddLine State, "  br i1 %keep, label %copyold, label %done"
+  AddLine State, "copyold:"
+  AddLine State, "  %oldtotalp = getelementptr i8, ptr %old, i64 8"
+  AddLine State, "  %oldtotal = load i64, ptr %oldtotalp"
+  AddLine State, "  %fewer = icmp ult i64 %oldtotal, %t64"
+  AddLine State, "  %kept = select i1 %fewer, i64 %oldtotal, i64 %t64"
+  AddLine State, "  %keptbytes = mul i64 %kept, %size"
+  AddLine State, "  %olddatap = getelementptr i8, ptr %old, i64 32"
+  AddLine State, "  %olddata = load ptr, ptr %olddatap"
+  AddLine State, "  call void @llvm.memmove.p0.p0.i64(ptr %data, ptr %olddata, i64 %keptbytes, i1 false)"
+  AddLine State, "  call void @ube.heap.free(ptr %old)"
+  AddLine State, "  br label %done"
+  AddLine State, "done:"
+  AddLine State, "  store ptr %block, ptr %place"
+  AddLine State, "  ret i32 0"
+  AddLine State, "bad:"
+  AddLine State, "  ret i32 9"
+  AddLine State, "nomemory:"
+  AddLine State, "  ret i32 7"
+  AddLine State, "}"
+  AddLine State, "define internal void @ube.array.erase(ptr %place) nounwind {"
+  AddLine State, "entry:"
+  AddLine State, "  %block = load ptr, ptr %place"
+  AddLine State, "  %set = icmp ne ptr %block, null"
+  AddLine State, "  br i1 %set, label %release, label %done"
+  AddLine State, "release:"
+  AddLine State, "  store ptr null, ptr %place"
+  AddLine State, "  call void @ube.heap.free(ptr %block)"
+  AddLine State, "  br label %done"
+  AddLine State, "done:"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+End Sub
 
 'Writes one procedure. Every variable, also one declared inside a block, lives for the whole call and starts
 'at 0; a ByVal parameter starts with the value passed to it (%a<node>). A ByRef parameter is no variable of
@@ -263,6 +440,11 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
       AddFrame State, 16
       AddLine State, "  " & VariableName(Unit, Statement) & " = alloca ptr"
       AddLine State, "  store ptr null, ptr " & VariableName(Unit, Statement)
+    ElseIf IsDynamicArray(Unit, Statement) Then
+      'A dynamic array: the address of its block, null until ReDim; given back at the end (EmitFreeDynamicArrays).
+      AddFrame State, 16
+      AddLine State, "  " & VariableName(Unit, Statement) & " = alloca ptr"
+      AddLine State, "  store ptr null, ptr " & VariableName(Unit, Statement)
     ElseIf IsLargeArray(Unit, Statement) Then
       'A large array: its memory is taken after the variables (EmitLargeArrays).
     ElseIf (Unit.Nodes(Statement).Bounds <> 0) Then
@@ -306,6 +488,7 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   'Strings first: those of a large String array are in its memory.
   EmitFreeStrings Unit, State, Procedure, False
   EmitFreeLargeArrays Unit, State, Procedure, 0
+  EmitFreeDynamicArrays Unit, State, Procedure
   If (ReturnType(Unit, Procedure) <> "void") Then
     AddLine State, "  %result = load " & IRType(Unit.Nodes(Result).Flags) & ", ptr " & VariableName(Unit, Result)
     AddLine State, "  ret " & IRType(Unit.Nodes(Result).Flags) & " %result"
@@ -317,6 +500,7 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
     AddLine State, "leave:"
     EmitFreeStrings Unit, State, Procedure, True
     EmitFreeLargeArrays Unit, State, Procedure, 0
+    EmitFreeDynamicArrays Unit, State, Procedure
     If (ReturnType(Unit, Procedure) = "void") Then
       AddLine State, "  ret void"
     ElseIf (Unit.Nodes(Result).Flags = TYPE_STRING) Then
@@ -389,6 +573,25 @@ Private Sub EmitFreeLargeArrays(Unit As SourceUnit, State As EmitState, ByVal Pr
   Node = Unit.Nodes(Procedure).FirstChild
   Do While ((Node <> 0) And (Node <> Before))
     If IsLargeArray(Unit, Node) Then AddLine State, "  call void @ube.heap.free(ptr " & VariableName(Unit, Node) & ")"
+    Node = NextInSource(Unit, Node, Procedure)
+  Loop
+End Sub
+
+'Tells whether a node of a procedure is a dynamic array of its own (Dim A() As ...).
+Private Function IsDynamicArray(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If (Unit.Nodes(Node).Kind <> NODE_DIM) Then Exit Function
+  If ((Unit.Nodes(Node).Flags = TYPE_NONE) Or (Unit.Nodes(Node).Link = PLACE_ADDRESS) Or (Unit.Nodes(Node).Link = PARAMETER_BYREF)) Then Exit Function
+  If IsParameter(Unit, Node) Then Exit Function
+  IsDynamicArray = (Unit.Nodes(Node).Bounds = DYNAMIC_BOUNDS)
+End Function
+
+'Gives back the elements of a procedure's dynamic arrays, when it ends (@ube.array.erase).
+Private Sub EmitFreeDynamicArrays(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long)
+  Dim Node As Long
+
+  Node = Unit.Nodes(Procedure).FirstChild
+  Do While (Node <> 0)
+    If IsDynamicArray(Unit, Node) Then AddLine State, "  call void @ube.array.erase(ptr " & VariableName(Unit, Node) & ")"
     Node = NextInSource(Unit, Node, Procedure)
   Loop
 End Sub
@@ -1841,6 +2044,12 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
         Case NODE_ERR_RAISE
           EmitErrRaise Unit, State, Node, Label
           Node = Unit.Nodes(Node).NextSibling
+        Case NODE_REDIM
+          EmitReDim Unit, State, Node, Label
+          Node = Unit.Nodes(Node).NextSibling
+        Case NODE_ERASE
+          EmitErase Unit, State, Node
+          Node = Unit.Nodes(Node).NextSibling
         Case NODE_ERR_CLEAR
           'Only Err.Clear clears LastDllError too (VB6, measured 2026-12-09).
           EmitClearError State
@@ -2151,6 +2360,77 @@ Private Sub EmitErrSet(Unit As SourceUnit, State As EmitState, ByVal Statement A
   AddLine State, "  br label %" & Prefix & ".end"
   EmitErrorExits State, Prefix, Prefix & ".end"
   AddLine State, Prefix & ".end:"
+End Sub
+
+'Writes one array of a ReDim as the statement whose block is Prefix: works out its bounds (each must fit a
+'LongLong, else error 6) into the statement's limits, then @ube.array.redim gives the array its new elements
+'(EmitArrayRoutines), or the statement ends with error 9 or 7.
+Private Sub EmitReDim(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Prefix As String)
+  Dim DimNode As Long
+  Dim Bound As Long
+  Dim Count As Long
+  Dim Value As String
+  Dim Name As String
+  Dim Limits As String
+  Dim Keeps As String
+  Dim Slots As String
+
+  DimNode = Unit.Nodes(Statement).Link
+  Bound = Unit.Nodes(Statement).Bounds
+  Do While (Bound <> 0)
+    Count = (Count + 1)
+    Bound = Unit.Nodes(Bound).NextSibling
+  Loop
+  Limits = "%" & Prefix & ".limits"
+  State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Limits & " = alloca [" & CStr(Count) & " x i64]"
+  AddFrame State, (Count * 8)
+  Count = 0
+  Bound = Unit.Nodes(Statement).Bounds
+  Do While (Bound <> 0)
+    Name = "%" & Prefix & ".b" & CStr(Count)
+    If (Unit.Nodes(Bound).Extra <> 0) Then
+      EmitExpression Unit, State, (Bound + 1), Unit.Nodes(Bound).Extra, Prefix
+      Value = State.Values(Unit.Nodes(Bound).Extra)
+      AddLine State, "  " & Name & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TYPE_LONGLONG)
+      AddLine State, "  " & Name & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TYPE_LONGLONG)
+      AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
+      AddLine State, "  br i1 " & Name & ".fits, label %" & Mid$(Name, 2) & ".in, label %" & Prefix & ".overflow"
+      AddLine State, Mid$(Name, 2) & ".in:"
+    ElseIf (Len(Unit.Nodes(Bound).Value) > 0) Then
+      'A lower bound left out: 0, or 1 after Option Base 1.
+      Value = WholeToDecimal(Unit.Nodes(Bound).Value)
+    Else
+      Value = "0"
+    End If
+    AddLine State, "  " & Name & " = trunc i128 " & Value & " to i64"
+    AddLine State, "  " & Name & ".p = getelementptr i64, ptr " & Limits & ", i64 " & CStr(Count)
+    AddLine State, "  store i64 " & Name & ", ptr " & Name & ".p"
+    Count = (Count + 1)
+    Bound = Unit.Nodes(Bound).NextSibling
+  Loop
+  If (Unit.Nodes(Statement).Flags = 1) Then Keeps = "true" Else Keeps = "false"
+  AddLine State, "  %" & Prefix & ".result = call i32 @ube.array.redim(ptr " & VariableName(Unit, DimNode) & ", ptr " & Limits & ", i64 " & _
+    CStr(Count \ 2) & ", i64 " & CStr(TypeBits(Unit.Nodes(DimNode).Flags) \ 8) & ", i1 " & Keeps & ")"
+  AddLine State, "  switch i32 %" & Prefix & ".result, label %" & Prefix & ".end [i32 7, label %" & Prefix & ".nomemory i32 9, label %" & Prefix & ".bounds]"
+  Slots = State.TempSlots
+  AddLine State, Prefix & ".nomemory:"
+  EmitSetError State, ERROR_OUT_OF_MEMORY
+  EmitReleaseTemps State, Slots
+  EmitErrorJump State, NewSite(State, Prefix & ".end"), Prefix & ".end"
+  EmitErrorExits State, Prefix, Prefix & ".end"
+  AddLine State, Prefix & ".end:"
+End Sub
+
+'Writes one array of an Erase: a dynamic array's elements are given back, a fixed array's set to 0.
+Private Sub EmitErase(Unit As SourceUnit, State As EmitState, ByVal Statement As Long)
+  Dim DimNode As Long
+
+  DimNode = Unit.Nodes(Statement).Link
+  If (Unit.Nodes(DimNode).Bounds = DYNAMIC_BOUNDS) Then
+    AddLine State, "  call void @ube.array.erase(ptr " & VariableName(Unit, DimNode) & ")"
+  Else
+    AddLine State, "  call void @llvm.memset.p0.i64(ptr " & VariableName(Unit, DimNode) & ", i8 0, i64 " & CStr(Unit.Nodes(DimNode).Size) & ", i1 false)"
+  End If
 End Sub
 
 'Writes <target> = <expression> as the statement whose block is Prefix: works out the expression, checks
@@ -2597,15 +2877,6 @@ End Sub
 Private Sub EmitIndex(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Top As Long, ByVal Prefix As String)
   Dim Name As String
   Dim DimNode As Long
-  Dim Argument As Long
-  Dim Lower As Long
-  Dim Upper As Long
-  Dim Dimension As Long
-  Dim Stride As String
-  Dim Sum As String
-  Dim Part As String
-  Dim LowerValue As String
-  Dim Overflow As Boolean
   Dim TypeCode As Long
   Dim Widen As String
   Dim Base As String
@@ -2615,6 +2886,43 @@ Private Sub EmitIndex(Unit As SourceUnit, State As EmitState, ByVal Node As Long
   'An array in a record (.V(2)) needs its With block set (error 91).
   EmitWithCheck Unit, State, Node, Prefix
   Name = NewTemp(State)
+  If (Unit.Nodes(DimNode).Bounds = DYNAMIC_BOUNDS) Then
+    Base = EmitDynamicElement(Unit, State, Node, DimNode, Name, Prefix)
+  Else
+    Base = EmitFixedElement(Unit, State, Node, DimNode, Name, Prefix)
+  End If
+  AddLine State, "  " & Name & ".p = getelementptr " & ElementIRType(Unit, DimNode) & ", ptr " & Base & ", i64 " & Name & ".at"
+  'A record's value is its address, as for a variable.
+  If ((Unit.Nodes(Node).Flags = CALL_TARGET) Or (TypeCode = TYPE_RECORD) Or IsPassedByReference(Unit, Node, Top)) Then
+    State.Values(Node) = Name & ".p"
+    Exit Sub
+  End If
+  If (TypeCode = TYPE_STRING) Then
+    'A String: the address of its characters (an i64), not widened.
+    AddLine State, "  " & Name & " = load i64, ptr " & Name & ".p"
+    State.Values(Node) = EmitStringRead(Unit, State, Node, Name, Prefix)
+    Exit Sub
+  End If
+  If TypeIsSigned(TypeCode) Then Widen = "sext" Else Widen = "zext"
+  AddLine State, "  " & Name & " = load " & IRType(TypeCode) & ", ptr " & Name & ".p"
+  AddLine State, "  " & Name & ".wide = " & Widen & " " & IRType(TypeCode) & " " & Name & " to i128"
+  State.Values(Node) = Name & ".wide"
+End Sub
+
+'Works out where an element of an array with fixed bounds is (for EmitIndex, whose temporary is Name): every
+'index must be inside its dimension's bounds, else the statement ends with error 9 (Prefix.bounds). Sets
+'Name.at to the element's number and returns the address the array starts at.
+Private Function EmitFixedElement(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal DimNode As Long, ByVal Name As String, ByVal Prefix As String) As String
+  Dim Argument As Long
+  Dim Lower As Long
+  Dim Upper As Long
+  Dim Dimension As Long
+  Dim Stride As String
+  Dim Sum As String
+  Dim Part As String
+  Dim LowerValue As String
+  Dim Overflow As Boolean
+
   Stride = WholeFromDecimal("1", Overflow)
   Sum = "0"
   Argument = Unit.Nodes(Node).FirstChild
@@ -2642,28 +2950,105 @@ Private Sub EmitIndex(Unit As SourceUnit, State As EmitState, ByVal Node As Long
   'Where the array starts: its variable; in a record, its place in the variable, or in the record that
   'members of an element or of a Function's record give (worked out already).
   If (Unit.Nodes(Node).Extra <> 0) Then
-    Base = State.Values(Unit.Nodes(Node).Extra)
+    EmitFixedElement = State.Values(Unit.Nodes(Node).Extra)
   ElseIf (Unit.Nodes(Node).Member <> 0) Then
-    Base = NameAddress(Unit, State, Node)
+    EmitFixedElement = NameAddress(Unit, State, Node)
   Else
-    Base = VariableName(Unit, DimNode)
+    EmitFixedElement = VariableName(Unit, DimNode)
   End If
-  AddLine State, "  " & Name & ".p = getelementptr " & ElementIRType(Unit, DimNode) & ", ptr " & Base & ", i64 " & Name & ".at"
-  'A record's value is its address, as for a variable.
-  If ((Unit.Nodes(Node).Flags = CALL_TARGET) Or (TypeCode = TYPE_RECORD) Or IsPassedByReference(Unit, Node, Top)) Then
-    State.Values(Node) = Name & ".p"
-    Exit Sub
+End Function
+
+'Works out where an element of a dynamic array is (for EmitIndex, whose temporary is Name): the array must have
+'elements and as many dimensions as there are indexes, and every index must be inside its dimension, else the
+'statement ends with error 9 (Prefix.bounds). Sets Name.at to the element's number and returns the address
+'of the elements.
+Private Function EmitDynamicElement(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal DimNode As Long, ByVal Name As String, ByVal Prefix As String) As String
+  Dim Argument As Long
+  Dim Count As Long
+  Dim Dimension As Long
+  Dim Part As String
+  Dim Stride As String
+  Dim Sum As String
+
+  Argument = Unit.Nodes(Node).FirstChild
+  Do While (Argument <> 0)
+    Count = (Count + 1)
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+  AddLine State, "  " & Name & ".block = load ptr, ptr " & VariableName(Unit, DimNode)
+  AddLine State, "  " & Name & ".set = icmp ne ptr " & Name & ".block, null"
+  AddLine State, "  br i1 " & Name & ".set, label %" & Mid$(Name, 2) & ".isset, label %" & Prefix & ".bounds"
+  AddLine State, Mid$(Name, 2) & ".isset:"
+  AddLine State, "  " & Name & ".dims = load i64, ptr " & Name & ".block"
+  AddLine State, "  " & Name & ".same = icmp eq i64 " & Name & ".dims, " & CStr(Count)
+  AddLine State, "  br i1 " & Name & ".same, label %" & Mid$(Name, 2) & ".shape, label %" & Prefix & ".bounds"
+  AddLine State, Mid$(Name, 2) & ".shape:"
+  Stride = "1"
+  Sum = "0"
+  Argument = Unit.Nodes(Node).FirstChild
+  Do While (Argument <> 0)
+    Part = Name & ".d" & CStr(Dimension + 1)
+    AddLine State, "  " & Part & ".lowp = getelementptr i8, ptr " & Name & ".block, i64 " & CStr(48 + (16 * Dimension))
+    AddLine State, "  " & Part & ".first = load i64, ptr " & Part & ".lowp"
+    AddLine State, "  " & Part & ".countp = getelementptr i8, ptr " & Name & ".block, i64 " & CStr(56 + (16 * Dimension))
+    AddLine State, "  " & Part & ".count = load i64, ptr " & Part & ".countp"
+    AddLine State, "  " & Part & ".firstw = sext i64 " & Part & ".first to i128"
+    AddLine State, "  " & Part & ".countw = zext i64 " & Part & ".count to i128"
+    'Below the lower bound is a very large number without a sign, so one compare checks both ends.
+    AddLine State, "  " & Part & ".from = sub i128 " & State.Values(Argument) & ", " & Part & ".firstw"
+    AddLine State, "  " & Part & ".in = icmp ult i128 " & Part & ".from, " & Part & ".countw"
+    AddLine State, "  br i1 " & Part & ".in, label %" & Mid$(Part, 2) & ".ok, label %" & Prefix & ".bounds"
+    AddLine State, Mid$(Part, 2) & ".ok:"
+    AddLine State, "  " & Part & ".part = mul i128 " & Part & ".from, " & Stride
+    AddLine State, "  " & Part & ".sum = add i128 " & Sum & ", " & Part & ".part"
+    AddLine State, "  " & Part & ".stride = mul i128 " & Stride & ", " & Part & ".countw"
+    Sum = Part & ".sum"
+    Stride = Part & ".stride"
+    Dimension = (Dimension + 1)
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+  AddLine State, "  " & Name & ".at = trunc i128 " & Sum & " to i64"
+  AddLine State, "  " & Name & ".datap = getelementptr i8, ptr " & Name & ".block, i64 32"
+  AddLine State, "  " & Name & ".data = load ptr, ptr " & Name & ".datap"
+  EmitDynamicElement = Name & ".data"
+End Function
+
+'Writes LBound or UBound of a dynamic array (EmitArrayBound): the array must have elements and the dimension
+'asked for (1 when none is given), else error 9 (Prefix.bounds).
+Private Sub EmitDynamicBound(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal DimNode As Long, ByVal Prefix As String)
+  Dim Name As String
+  Dim Wanted As String
+
+  Name = NewTemp(State)
+  If (Unit.Nodes(Node).LastChild = Unit.Nodes(Node).FirstChild) Then Wanted = "1" Else Wanted = State.Values(Unit.Nodes(Node).LastChild)
+  AddLine State, "  " & Name & ".block = load ptr, ptr " & VariableName(Unit, DimNode)
+  AddLine State, "  " & Name & ".set = icmp ne ptr " & Name & ".block, null"
+  AddLine State, "  br i1 " & Name & ".set, label %" & Mid$(Name, 2) & ".isset, label %" & Prefix & ".bounds"
+  AddLine State, Mid$(Name, 2) & ".isset:"
+  AddLine State, "  " & Name & ".dims = load i64, ptr " & Name & ".block"
+  AddLine State, "  " & Name & ".dimsw = zext i64 " & Name & ".dims to i128"
+  AddLine State, "  " & Name & ".low = icmp sge i128 " & Wanted & ", 1"
+  AddLine State, "  " & Name & ".high = icmp sle i128 " & Wanted & ", " & Name & ".dimsw"
+  AddLine State, "  " & Name & ".in = and i1 " & Name & ".low, " & Name & ".high"
+  AddLine State, "  br i1 " & Name & ".in, label %" & Mid$(Name, 2) & ".ok, label %" & Prefix & ".bounds"
+  AddLine State, Mid$(Name, 2) & ".ok:"
+  'Dimension d's lower bound is at 48 + 16 * (d - 1), its number of elements 8 bytes on.
+  AddLine State, "  " & Name & ".at = trunc i128 " & Wanted & " to i64"
+  AddLine State, "  " & Name & ".off = mul i64 " & Name & ".at, 16"
+  AddLine State, "  " & Name & ".off2 = add i64 " & Name & ".off, 32"
+  AddLine State, "  " & Name & ".lowp = getelementptr i8, ptr " & Name & ".block, i64 " & Name & ".off2"
+  AddLine State, "  " & Name & ".first = load i64, ptr " & Name & ".lowp"
+  AddLine State, "  " & Name & ".firstw = sext i64 " & Name & ".first to i128"
+  If (Unit.Nodes(Node).Flags = 1) Then
+    AddLine State, "  " & Name & ".countp = getelementptr i8, ptr " & Name & ".lowp, i64 8"
+    AddLine State, "  " & Name & ".count = load i64, ptr " & Name & ".countp"
+    AddLine State, "  " & Name & ".countw = zext i64 " & Name & ".count to i128"
+    AddLine State, "  " & Name & ".end = add i128 " & Name & ".firstw, " & Name & ".countw"
+    AddLine State, "  " & Name & ".last = sub i128 " & Name & ".end, 1"
+    State.Values(Node) = Name & ".last"
+  Else
+    State.Values(Node) = Name & ".firstw"
   End If
-  If (TypeCode = TYPE_STRING) Then
-    'A String: the address of its characters (an i64), not widened.
-    AddLine State, "  " & Name & " = load i64, ptr " & Name & ".p"
-    State.Values(Node) = EmitStringRead(Unit, State, Node, Name, Prefix)
-    Exit Sub
-  End If
-  If TypeIsSigned(TypeCode) Then Widen = "sext" Else Widen = "zext"
-  AddLine State, "  " & Name & " = load " & IRType(TypeCode) & ", ptr " & Name & ".p"
-  AddLine State, "  " & Name & ".wide = " & Widen & " " & IRType(TypeCode) & " " & Name & " to i128"
-  State.Values(Node) = Name & ".wide"
 End Sub
 
 'Writes LBound or UBound (NODE_ARRAY_BOUND): the bound is known when the program is compiled; with a dimension
@@ -2678,6 +3063,10 @@ Private Sub EmitArrayBound(Unit As SourceUnit, State As EmitState, ByVal Node As
   Dim Result As String
 
   DimNode = Unit.Nodes(Node).Extra
+  If (Unit.Nodes(DimNode).Bounds = DYNAMIC_BOUNDS) Then
+    EmitDynamicBound Unit, State, Node, DimNode, Prefix
+    Exit Sub
+  End If
   Bound = Unit.Nodes(DimNode).Bounds
   If (Unit.Nodes(Node).Flags = 1) Then Bound = Unit.Nodes(Bound).NextSibling
   If (Unit.Nodes(Node).LastChild = Unit.Nodes(Node).FirstChild) Then
