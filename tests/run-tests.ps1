@@ -35,6 +35,12 @@ $Utf8 = New-Object System.Text.UTF8Encoding($false)
 $Compiler = (Resolve-Path $Compiler).Path
 $Work = Join-Path ([IO.Path]::GetTempPath()) ('ube-tests-' + [guid]::NewGuid().ToString('N'))
 
+# A program that crashes must never open a window on the desktop: Windows Error Reporting's box is turned off
+# for this script (SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX), and every program it starts inherits that.
+# A crash then shows as a failed case with the crash's exit code.
+Add-Type -Namespace UbeTests -Name ErrorMode -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode);'
+[void][UbeTests.ErrorMode]::SetErrorMode(3)
+
 # Runs a program hidden with a time limit. Returns exit code, standard output, standard error, time and
 # whether it was stopped. A stopped program is killed with everything it started.
 function Invoke-Hidden([string]$File, [string]$Arguments, [int]$LimitMs) {

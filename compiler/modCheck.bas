@@ -1553,6 +1553,146 @@ Private Sub ReportArgumentCount(Unit As SourceUnit, ByVal Token As Long, ByVal P
   End If
 End Sub
 
+'Returns the node kind of UBE's memory access a name means (NODE_VARPTR, NODE_PEEK or NODE_POKE), with the
+'type a Peek or Poke reads or writes in TypeCode; 0 when it means none of them. Whether the program has a name
+'of its own like that, which wins, is checked apart (IsBuiltIn).
+Private Function MemoryKind(Unit As SourceUnit, ByVal Token As Long, ByRef TypeCode As Long) As Long
+  Dim Name As String
+
+  TypeCode = TYPE_NONE
+  Name = TokenFolded(Unit, Token)
+  If (Name = "varptr") Then
+    MemoryKind = NODE_VARPTR
+    Exit Function
+  End If
+  Select Case Mid$(Name, 5)
+    Case "byte"
+      TypeCode = TYPE_BYTE
+    Case "integer"
+      TypeCode = TYPE_INTEGER
+    Case "long"
+      TypeCode = TYPE_LONG
+    Case "longlong"
+      TypeCode = TYPE_LONGLONG
+    Case "longptr"
+      TypeCode = TYPE_LONGPTR
+    Case Else
+      Exit Function
+  End Select
+  Select Case Left$(Name, 4)
+    Case "peek"
+      MemoryKind = NODE_PEEK
+    Case "poke"
+      MemoryKind = NODE_POKE
+    Case Else
+      TypeCode = TYPE_NONE
+  End Select
+End Function
+
+'Checks a call of VarPtr, a Peek or a Poke (Kind, from MemoryKind) and turns it into that node kind: VarPtr
+'and Peek give a value, Poke is a statement; the number of arguments; VarPtr's argument is a variable (or a
+'member), whose address is passed; the others' are values, never a record. The arguments' expressions are
+'checked already. Returns False after recording an error.
+Private Function CheckMemoryCall(Unit As SourceUnit, ByVal CallNode As Long, ByVal Kind As Long, ByVal TypeCode As Long) As Boolean
+  Dim Token As Long
+  Dim Wanted As Long
+  Dim Given As Long
+  Dim Argument As Long
+  Dim Top As Long
+
+  Token = Unit.Nodes(CallNode).Token
+  If (Kind = NODE_POKE) Then
+    If (Unit.Nodes(CallNode).Flags <> 1) Then
+      SetErrorAt Unit, Token, TokenText(Unit, Token) & " writes to memory and gives no value; write it as a statement: " & _
+        TokenText(Unit, Token) & " <address>, <value>."
+      Exit Function
+    End If
+    Wanted = 2
+  Else
+    If (Unit.Nodes(CallNode).Flags = 1) Then
+      SetErrorAt Unit, Token, TokenText(Unit, Token) & " gives a value; it cannot be a statement. Use its value, as in X = " & TokenText(Unit, Token) & "(...)."
+      Exit Function
+    End If
+    Wanted = 1
+  End If
+  Given = CountArguments(Unit, CallNode)
+  If (Given <> Wanted) Then
+    ReportMemoryArguments Unit, Token, Kind, Given
+    Exit Function
+  End If
+  Argument = Unit.Nodes(CallNode).FirstChild
+  Do While (Argument <> 0)
+    Top = Unit.Nodes(Argument).FirstChild
+    If (Kind = NODE_VARPTR) Then
+      If Not CheckAddressable(Unit, Argument) Then Exit Function
+      Unit.Nodes(Argument).Flags = ARGUMENT_BY_REFERENCE
+    ElseIf (ReferenceType(Unit, Top) = TYPE_RECORD) Then
+      If (Unit.Nodes(Top).Kind = NODE_MEMBER) Then
+        ReportRecordValue Unit, FirstToken(Unit, Unit.Nodes(Top).FirstChild), ReferenceRecord(Unit, Top)
+      Else
+        ReportRecordValue Unit, FirstToken(Unit, Top), ReferenceRecord(Unit, Top)
+      End If
+      Exit Function
+    ElseIf (Argument = Unit.Nodes(CallNode).FirstChild) Then
+      Unit.Nodes(Argument).Flags = ARGUMENT_ADDRESS
+    End If
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+  Unit.Nodes(CallNode).Kind = Kind
+  'Link stays 0: the node refers to no declaration (ReferenceType).
+  Unit.Nodes(CallNode).Link = 0
+  Unit.Nodes(CallNode).Extra = TypeCode
+  CheckMemoryCall = True
+End Function
+
+'Checks that VarPtr's argument is a variable or a member of one, written alone (not in parentheses, which
+'make a copy): only a variable has an address of its own. A value's would be the address of a copy that is
+'gone after the statement (VB6 passes one), so it is refused. Returns False after recording an error.
+Private Function CheckAddressable(Unit As SourceUnit, ByVal Argument As Long) As Boolean
+  Dim Top As Long
+  Dim Found As Long
+
+  Top = Unit.Nodes(Argument).FirstChild
+  If (Unit.Nodes(Top).Kind = NODE_NAME) Then
+    If (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token) Then
+      Found = Unit.Nodes(Top).Link
+      If (Found <> 0) Then
+        If (Unit.Nodes(Found).Kind = NODE_DIM) Then
+          CheckAddressable = True
+          Exit Function
+        End If
+        If (Unit.Nodes(Found).Kind = NODE_CONST) Then
+          SetErrorAt Unit, Unit.Nodes(Argument).Token, "VarPtr needs a variable: " & TokenText(Unit, Unit.Nodes(Top).Token) & _
+            " is a constant, which has no address of its own."
+          Exit Function
+        End If
+      End If
+    End If
+  End If
+  SetErrorAt Unit, Unit.Nodes(Argument).Token, "VarPtr needs a variable, or a member of a record: only a variable has an address of its own, " & _
+    "a value (a number, an expression, a Function's result, a name in parentheses) has none."
+End Function
+
+'Records that VarPtr, a Peek or a Poke (Kind, from MemoryKind) was given another number of arguments (VB6:
+'Argument not optional, or Wrong number of arguments).
+Private Sub ReportMemoryArguments(Unit As SourceUnit, ByVal Token As Long, ByVal Kind As Long, ByVal Given As Long)
+  Dim Needed As String
+
+  Select Case Kind
+    Case NODE_VARPTR
+      Needed = " takes 1 argument: the variable whose address it gives, as in VarPtr(X)"
+    Case NODE_PEEK
+      Needed = " takes 1 argument: the address it reads, as in " & TokenText(Unit, Token) & "(VarPtr(X))"
+    Case Else
+      Needed = " takes 2 arguments: the address and the value it writes there, as in " & TokenText(Unit, Token) & " VarPtr(X), 5"
+  End Select
+  If (Given = 1) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & Needed & "; 1 is given here."
+  Else
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & Needed & "; " & CStr(Given) & " are given here."
+  End If
+End Sub
+
 'Returns the procedure of a name, or 0 after recording that there is none (or that it is Private in another
 'module, or ambiguous).
 Private Function FindProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long) As Long
@@ -1640,12 +1780,27 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
   Dim Found As Long
   Dim Member As Long
   Dim Offset As Long
+  Dim Kind As Long
+  Dim TypeCode As Long
 
   For Node = First To Top
     Select Case Unit.Nodes(Node).Kind
       Case NODE_CALL
-        If Not CheckCall(Unit, Scope, Node) Then Exit Function
-        If Not CheckRecordUse(Unit, Scope, Node, Top) Then Exit Function
+        'UBE's VarPtr, Peek* and Poke*, unless the program has a name of its own like that (which wins).
+        Kind = 0
+        If (Unit.Nodes(Node).Qualifier = 0) Then
+          Kind = MemoryKind(Unit, Unit.Nodes(Node).Token, TypeCode)
+          If (Kind <> 0) Then
+            If Not IsBuiltIn(Unit, Scope, Unit.Nodes(Node).Token, TokenFolded(Unit, Unit.Nodes(Node).Token)) Then Kind = 0
+            If HasError(Unit) Then Exit Function
+          End If
+        End If
+        If (Kind <> 0) Then
+          If Not CheckMemoryCall(Unit, Node, Kind, TypeCode) Then Exit Function
+        Else
+          If Not CheckCall(Unit, Scope, Node) Then Exit Function
+          If Not CheckRecordUse(Unit, Scope, Node, Top) Then Exit Function
+        End If
       Case NODE_NAME
         'A variable, or else a Function called without () and without arguments, or else UBE's Err or
         'WasError (a program's own names win, as in VB6).
@@ -1681,6 +1836,10 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
                 Unit.Nodes(Node).Kind = NODE_ERR
               ElseIf IsBuiltIn(Unit, Scope, Token, "waserror") Then
                 Unit.Nodes(Node).Kind = NODE_WAS_ERROR
+              ElseIf (MemoryKind(Unit, Token, TypeCode) <> 0) Then
+                'VarPtr, Peek* or Poke* without its arguments.
+                If Not HasError(Unit) Then ReportMemoryArguments Unit, Token, MemoryKind(Unit, Token, TypeCode), 0
+                Exit Function
               Else
                 If Not HasError(Unit) Then Call FindName(Unit, Scope, Token)
                 Exit Function
@@ -1866,11 +2025,14 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
   Dim LeftValue As String
   Dim RightValue As String
   Dim TypeCode As Long
+  Dim IsReason As Boolean
 
   Top = Unit.Nodes(Constant).Extra
   For Node = (Constant + 1) To Top
-    'Len comes after its variable; it is the reason, not the variable.
-    If (Unit.Nodes(Node).Kind = NODE_LEN) Then
+    'Len and VarPtr come after their variable; they are the reason, not the variable.
+    IsReason = (Unit.Nodes(Node).Kind = NODE_LEN)
+    If (Unit.Nodes(Node).Kind = NODE_CALL) Then IsReason = (MemoryKind(Unit, Unit.Nodes(Node).Token, TypeCode) = NODE_VARPTR)
+    If IsReason Then
       SetErrorAt Unit, Unit.Nodes(Node).Token, "A constant's value cannot use " & TokenText(Unit, Unit.Nodes(Node).Token) & _
         "; it can only use numbers and other constants (VB6: Constant expression required)."
       Exit Function

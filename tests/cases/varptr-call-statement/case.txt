@@ -1,0 +1,4 @@
+# Call VarPtr(L) throws the address away too.
+compiler-exit = 1
+message = {source}(3,8): error:
+message = VarPtr gives a value

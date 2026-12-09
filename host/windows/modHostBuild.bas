@@ -11,12 +11,14 @@ Private Const STACK_SPARE As Long = 1048576     '1 MB
 'Returns the IR of the program's start: it makes the main thread's context (zeroed, with the stack limit
 'that calls check), calls Main with it and ends the process with Main's value (0 for Sub Main). The context
 'is the first thing on the stack, so its address is where the stack starts. The routines for procedures in
-'DLLs follow it (LibraryIR).
-Public Function HostStartupIR(ByVal MainIsFunction As Boolean) As String
+'DLLs follow it (LibraryIR). When the program uses Peek or Poke (UsesMemory), their routines follow too
+'(MemoryIR), and the start registers the handler that catches their faults.
+Public Function HostStartupIR(ByVal MainIsFunction As Boolean, ByVal UsesMemory As Boolean) As String
   Dim Text As String
 
   Text = "declare dllimport void @ExitProcess(i32) noreturn nounwind" & vbLf & vbLf
   Text = Text & "define void @ube_start() noreturn nounwind {" & vbLf & "entry:" & vbLf
+  If UsesMemory Then Text = Text & "  %handler = call ptr @AddVectoredExceptionHandler(i32 1, ptr @ube.memory.handler)" & vbLf
   Text = Text & "  %ctx = alloca [64 x i8], align 16" & vbLf
   Text = Text & "  store [64 x i8] zeroinitializer, ptr %ctx" & vbLf
   Text = Text & "  %stack.top = ptrtoint ptr %ctx to i64" & vbLf
@@ -31,7 +33,76 @@ Public Function HostStartupIR(ByVal MainIsFunction As Boolean) As String
     Text = Text & "  call void @ExitProcess(i32 0)" & vbLf
   End If
   Text = Text & "  unreachable" & vbLf & "}" & vbLf
-  HostStartupIR = Text & LibraryIR()
+  Text = Text & LibraryIR()
+  If UsesMemory Then Text = Text & MemoryIR()
+  HostStartupIR = Text
+End Function
+
+'Returns the IR of Peek's and Poke's routines (modEmit): @ube.memory.read<bits>(rcx = address, rdx unused,
+'r8 = ok) returns what is there; @ube.memory.write<bits>(rcx = address, rdx = value, r8 = ok) writes there.
+'They are written in assembly between ube.memory.begin and ube.memory.end, so a fault inside them is known by
+'where it happened: the handler (registered first in the chain by the start) sends such a fault to
+'ube.memory.fault, which stores 0 at ok and returns 0. Any other fault goes on to Windows as before.
+Private Function MemoryIR() As String
+  Dim Text As String
+
+  Text = vbLf & "module asm ""\09.text""" & vbLf
+  Text = Text & "module asm ""\09.p2align 4""" & vbLf
+  Text = Text & "module asm ""ube.memory.begin:""" & vbLf
+  Text = Text & MemoryRoutine("read8", "movzbl (%rcx), %eax")
+  Text = Text & MemoryRoutine("read16", "movzwl (%rcx), %eax")
+  Text = Text & MemoryRoutine("read32", "movl (%rcx), %eax")
+  Text = Text & MemoryRoutine("read64", "movq (%rcx), %rax")
+  Text = Text & MemoryRoutine("write8", "movb %dl, (%rcx)")
+  Text = Text & MemoryRoutine("write16", "movw %dx, (%rcx)")
+  Text = Text & MemoryRoutine("write32", "movl %edx, (%rcx)")
+  Text = Text & MemoryRoutine("write64", "movq %rdx, (%rcx)")
+  Text = Text & "module asm ""ube.memory.fault:""" & vbLf
+  Text = Text & "module asm ""\09movb $0, (%r8)""" & vbLf
+  Text = Text & "module asm ""\09xorl %eax, %eax""" & vbLf
+  Text = Text & "module asm ""\09retq""" & vbLf
+  Text = Text & "module asm ""ube.memory.end:""" & vbLf & vbLf
+  Text = Text & "declare void @ube.memory.begin()" & vbLf
+  Text = Text & "declare void @ube.memory.end()" & vbLf
+  Text = Text & "declare void @ube.memory.fault()" & vbLf
+  Text = Text & "declare dllimport ptr @AddVectoredExceptionHandler(i32, ptr) nounwind" & vbLf & vbLf
+  'The handler gets EXCEPTION_POINTERS: the record (code at 0, address at 16) and the context (Rip at 248).
+  'Caught: access violation (C0000005), in-page error (C0000006) and guard page (80000001).
+  Text = Text & "define internal i32 @ube.memory.handler(ptr %info) nounwind {" & vbLf & "entry:" & vbLf
+  Text = Text & "  %record = load ptr, ptr %info" & vbLf
+  Text = Text & "  %code = load i32, ptr %record" & vbLf
+  Text = Text & "  %access = icmp eq i32 %code, -1073741819" & vbLf
+  Text = Text & "  %inpage = icmp eq i32 %code, -1073741818" & vbLf
+  Text = Text & "  %guard = icmp eq i32 %code, -2147483647" & vbLf
+  Text = Text & "  %either = or i1 %access, %inpage" & vbLf
+  Text = Text & "  %known = or i1 %either, %guard" & vbLf
+  Text = Text & "  br i1 %known, label %where, label %pass" & vbLf
+  Text = Text & "where:" & vbLf
+  Text = Text & "  %addressp = getelementptr i8, ptr %record, i64 16" & vbLf
+  Text = Text & "  %address = load i64, ptr %addressp" & vbLf
+  Text = Text & "  %begin = ptrtoint ptr @ube.memory.begin to i64" & vbLf
+  Text = Text & "  %end = ptrtoint ptr @ube.memory.end to i64" & vbLf
+  Text = Text & "  %low = icmp uge i64 %address, %begin" & vbLf
+  Text = Text & "  %high = icmp ult i64 %address, %end" & vbLf
+  Text = Text & "  %inside = and i1 %low, %high" & vbLf
+  Text = Text & "  br i1 %inside, label %catch, label %pass" & vbLf
+  Text = Text & "catch:" & vbLf
+  Text = Text & "  %contextp = getelementptr i8, ptr %info, i64 8" & vbLf
+  Text = Text & "  %context = load ptr, ptr %contextp" & vbLf
+  Text = Text & "  %ripp = getelementptr i8, ptr %context, i64 248" & vbLf
+  Text = Text & "  %fault = ptrtoint ptr @ube.memory.fault to i64" & vbLf
+  Text = Text & "  store i64 %fault, ptr %ripp" & vbLf
+  Text = Text & "  ret i32 -1" & vbLf
+  Text = Text & "pass:" & vbLf
+  Text = Text & "  ret i32 0" & vbLf & "}" & vbLf
+  MemoryIR = Text
+End Function
+
+'Returns one routine of MemoryIR: its label, the one instruction that reads or writes, and its return; and its
+'declaration for the IR.
+Private Function MemoryRoutine(ByVal Name As String, ByVal Instruction As String) As String
+  MemoryRoutine = "module asm ""ube.memory." & Name & ":""" & vbLf & "module asm ""\09" & Instruction & """" & vbLf & _
+    "module asm ""\09retq""" & vbLf & "declare i64 @ube.memory." & Name & "(i64, i64, ptr)" & vbLf
 End Function
 
 'Returns the IR of the routines that procedures in DLLs (Declare) use (modEmit): load a DLL by its UTF-16
@@ -83,7 +154,7 @@ Private Function BuildInFolder(ByVal IRText As String, ByVal OutputPath As Strin
 
   ErrorCode = HostWriteTextFile(TempFolder & "program.ll", IRText)
   If (ErrorCode = 0) Then ErrorCode = HostWriteTextFile(TempFolder & "kernel32.def", "LIBRARY kernel32.dll" & vbLf & "EXPORTS" & vbLf & "ExitProcess" & vbLf & _
-    "LoadLibraryW" & vbLf & "GetProcAddress" & vbLf & "GetLastError" & vbLf)
+    "LoadLibraryW" & vbLf & "GetProcAddress" & vbLf & "GetLastError" & vbLf & "AddVectoredExceptionHandler" & vbLf)
   If (ErrorCode <> 0) Then
     Problem = "A temporary file in """ & TempFolder & """ cannot be written: " & HostErrorText(ErrorCode)
     BuildInFolder = EXIT_CANNOT_RUN

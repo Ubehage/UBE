@@ -54,10 +54,11 @@ The road ahead:
   `Select Case`, `Sub` and `Function` with `ByVal` and `ByRef` parameters, variables of the module, line
   labels and `GoTo`, run-time errors (`Err`, `On Error`, `Resume`, `Err.Raise`, `WasError`), procedures in
   DLLs (`Declare`, `LongPtr`), user-defined types (members `N.A.L`, whole records `Y = X`, Functions
-  that return one, `With`, `Len` and `LenB`), and programs of several modules (also `Module2.S`).
+  that return one, `With`, `Len` and `LenB`), reading and writing memory (`VarPtr`, `PeekLong`,
+  `PokeLong` and the other sizes), and programs of several modules (also `Module2.S`).
 - **Tested:** over 1000 test cases, and a test that feeds the compiler over three thousand damaged files:
   it never crashes.
-- **Next:** reading and writing memory (`VarPtr`, `PeekLong`, `PokeLong`).
+- **Next:** fixed-size arrays (`Dim A(1 To 10) As Long`).
 
 ## Frequently Asked Questions
 
@@ -108,6 +109,13 @@ The repository's folders:
 
 ## Changes
 
+- **0.0.28** (2026-12-09): reading and writing memory, built in with nothing to declare. `VarPtr(X)` gives
+  the address of a variable or a member (a `LongPtr`); `PeekByte`, `PeekInteger`, `PeekLong`, `PeekLongLong`
+  and `PeekLongPtr` read at an address, `PokeByte` ... `PokeLongPtr` write there (`PokeLong VarPtr(X), 5`).
+  An address with no memory, or memory that may not be written, is run-time error 5, never a crash. A
+  value that does not fit is error 6. `VarPtr` of a number, constant, expression or Function result is
+  refused (it would be the address of a temporary copy), and so are `VarPtr` and `PeekLong` as statements.
+  A program's own `VarPtr` or `PeekLong` still wins.
 - **0.0.27** (2026-12-09): `With ... End With` on a record: a variable, members of one, or a Function's
   record (`With Make(5)` calls it once). Inside, `.L`, `.A.L` and `.A` are its members, wherever a name
   may stand (`.L = 5`, `Bump .L`, `Y = .A`); Withs may be nested (`With .A`). As in VB6, a With on a

@@ -98,6 +98,11 @@ Public Const NODE_WITH As Long = 56       'With <record> ... End With: Flags and
                                           'first child is a Dim for a Function's record (Flags TYPE_NONE until the
                                           'checks need it), the statements follow; Link, Member, Offset, Record as for
                                           'a name of the record (set by the checks)
+'UBE's memory access, made from a NODE_CALL by the checks (Token = the name, Link = 0); its children are its
+'arguments, each a NODE_ARGUMENT right after its expression (Link = 0).
+Public Const NODE_VARPTR As Long = 57     'VarPtr(X): the address of a variable (its argument has Flags = ARGUMENT_BY_REFERENCE)
+Public Const NODE_PEEK As Long = 58       'PeekByte ... PeekLongPtr(<address>) in an expression: Extra = the type it reads
+Public Const NODE_POKE As Long = 59       'PokeByte ... PokeLongPtr <address>, <value> (Flags = 1, a statement): Extra = the type it writes
 
 'Link of a Dim that is a parameter of its procedure (other Dims have 0). A procedure's parameters are its
 'Dim children with one of these Links, in order; the procedure's Flags is how many there are.
@@ -123,6 +128,8 @@ Public Const FOREIGN_PRIVATE As Long = 1
 'Flags of a NODE_ARGUMENT whose expression is only the name of a variable, passed to a ByRef parameter: the
 'variable itself is passed, not its value.
 Public Const ARGUMENT_BY_REFERENCE As Long = 1
+'Flags of the first argument of a Peek or Poke: an address, which must fit a LongPtr.
+Public Const ARGUMENT_ADDRESS As Long = 2
 
 'A procedure (NODE_SUB or NODE_FUNCTION) has its name token in Extra. A Function's first child is the Dim of
 'its value, a variable with the Function's name (VB6: reading the name inside the Function reads the value);

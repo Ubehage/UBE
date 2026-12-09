@@ -1,0 +1,3 @@
+# The program's own file starts with MZ (77, 90) in memory.
+compiler-exit = 0
+program-exit = 77090

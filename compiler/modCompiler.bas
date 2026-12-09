@@ -19,6 +19,7 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
   Dim MainNode As Long
   Dim Node As Long
   Dim UsesDivide As Boolean
+  Dim UsesMemory As Boolean
   Dim ModulesIR As String
   Dim IRText As String
   Dim Problem As String
@@ -146,9 +147,9 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
   Next Index
 
   For Index = 1 To ModuleCount
-    ModulesIR = ModulesIR & EmitModule(Units(Index), UsesDivide)
+    ModulesIR = ModulesIR & EmitModule(Units(Index), UsesDivide, UsesMemory)
   Next Index
-  IRText = EmitShared(UsesDivide) & ModulesIR & vbLf & HostStartupIR(Units(MainUnit).Nodes(MainNode).Kind = NODE_FUNCTION)
+  IRText = EmitShared(UsesDivide) & ModulesIR & vbLf & HostStartupIR(Units(MainUnit).Nodes(MainNode).Kind = NODE_FUNCTION, UsesMemory)
   Result = HostMakeProgram(IRText, OutputPath, Problem)
   If (Result = EXIT_INTERNAL_ERROR) Then
     HostWriteError "Internal error in UBE: " & Problem

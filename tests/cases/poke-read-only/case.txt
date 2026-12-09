@@ -1,0 +1,3 @@
+# The program's own header cannot be written: error 5, and it is unchanged (77).
+compiler-exit = 0
+program-exit = 5077

@@ -2,7 +2,10 @@ Attribute VB_Name = "modEmit"
 'Writes a checked unit as LLVM IR text. Portable: the start-up code that ties the program to an
 'operating system comes from the host (modHostBuild), and so do the three routines a procedure in a DLL
 'uses: @ube.library.load(ptr <UTF-16 name>) gives the DLL or null, @ube.library.find(ptr <DLL>, ptr <ASCII
-'name or ordinal>) the procedure's address or null, and i32 @ube.library.lasterror() the system's last error.
+'name or ordinal>) the procedure's address or null, and i32 @ube.library.lasterror() the system's last error;
+'and the routines of Peek and Poke: i64 @ube.memory.read<bits>(i64 address, i64 0, ptr ok) and
+'@ube.memory.write<bits>(i64 address, i64 value, ptr ok) for 8, 16, 32 and 64 bits, which store 0 at ok
+'instead of failing when there is no memory at the address, or none that may be written.
 'Every procedure gets the thread's context as its hidden first parameter (%ctx). Whole numbers are worked
 'out in 128 bits with overflow checks. Each statement has its own exit: a run-time error stores its number
 'in the context and jumps there, so the statement is abandoned and the next one runs.
@@ -16,6 +19,7 @@ Private Const ERROR_DIVISION_BY_ZERO As Long = 11
 Private Const ERROR_OUT_OF_STACK As Long = 28
 Private Const ERROR_WITH_NOT_SET As Long = 91         'a name with a dot in a With block that was entered by a jump
 Private Const ERROR_RESUME_WITHOUT_ERROR As Long = 20
+Private Const ERROR_BAD_ADDRESS As Long = 5           'a Peek or Poke where there is no memory, or none that may be written
 
 'The thread's context (%ctx): the number of the last run-time error (i32, Err) at 0, WasError's flag (i8,
 '1 after an error until WasError reads it) at CONTEXT_WAS_ERROR, the raising flag (i8, 1 while a procedure
@@ -38,6 +42,7 @@ Private Type EmitState
   Values() As String     'per node: the IR value of an expression node (a constant or %name)
   Temp As Long           'the last number used for a %t name
   UsesDivide As Boolean  'a \ or Mod was written, so @ube.divide is added after the procedure
+  UsesMemory As Boolean  'a Peek or Poke was written, so the host adds its memory routines (modHostBuild)
   EntryLine As Long      'the line kept free at the start of the procedure being written, for EntryAllocas
   EntryAllocas As String 'one alloca each for the copies passed to ByRef parameters and each For loop's end and step, so a loop does not grow the stack
   'Error handling, in a procedure with On Error GoTo <label> (HasHandler). Each place where a run-time error
@@ -56,8 +61,9 @@ End Type
 'Returns the LLVM IR of one module: its variables and procedures. The IR of all modules goes into one
 'LLVM module, after EmitShared; names carry the module's number (@m<unit>.g<node>, @m<unit>.p<node>), so
 'they never clash, and the modules can be written one by one in any order. UsesDivide is set when the
-'module needs @ube.divide. Function Main returns an i32 (a Long); Sub Main returns nothing.
-Public Function EmitModule(Unit As SourceUnit, ByRef UsesDivide As Boolean) As String
+'module needs @ube.divide, UsesMemory when it needs the host's memory routines. Function Main returns an i32
+'(a Long); Sub Main returns nothing.
+Public Function EmitModule(Unit As SourceUnit, ByRef UsesDivide As Boolean, ByRef UsesMemory As Boolean) As String
   Dim State As EmitState
   Dim Node As Long
 
@@ -84,6 +90,7 @@ Public Function EmitModule(Unit As SourceUnit, ByRef UsesDivide As Boolean) As S
     Node = Unit.Nodes(Node).NextSibling
   Loop
   If State.UsesDivide Then UsesDivide = True
+  If State.UsesMemory Then UsesMemory = True
   If (State.Count = 0) Then Exit Function
   ReDim Preserve State.Lines(0 To (State.Count - 1)) As String
   EmitModule = Join(State.Lines, vbLf) & vbLf
@@ -1015,7 +1022,8 @@ Private Sub EmitCondition(Unit As SourceUnit, State As EmitState, ByVal Node As 
 End Sub
 
 'Writes the run-time error exits of an expression whose blocks are named Prefix: Prefix.overflow stores
-'error 6, Prefix.zero error 11 (division by zero), Prefix.stack error 28 (out of stack space) and Prefix.raised
+'error 6, Prefix.zero error 11 (division by zero), Prefix.stack error 28 (out of stack space), Prefix.unset
+'error 91 (a With entered by a jump), Prefix.memory error 5 (a Peek or Poke at a bad address) and Prefix.raised
 'goes on after a callee that left by Err.Raise (its number is stored already); then all
 'jump to Target (through the handler, when the procedure has one: EmitErrorJump). LLVM drops the ones that are
 'not used.
@@ -1034,6 +1042,9 @@ Private Sub EmitErrorExits(State As EmitState, ByVal Prefix As String, ByVal Tar
   EmitErrorJump State, Site, Target
   AddLine State, Prefix & ".unset:"
   EmitSetError State, ERROR_WITH_NOT_SET
+  EmitErrorJump State, Site, Target
+  AddLine State, Prefix & ".memory:"
+  EmitSetError State, ERROR_BAD_ADDRESS
   EmitErrorJump State, Site, Target
   'A callee left by Err.Raise: its number is in Err already; the raise ends here.
   AddLine State, Prefix & ".raised:"
@@ -1161,7 +1172,18 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
       Case NODE_MEMBER
         EmitCallMember Unit, State, Node
       Case NODE_ARGUMENT
-        EmitArgument Unit, State, Node, Prefix
+        If (Unit.Nodes(Node).Link = 0) Then
+          EmitMemoryArgument Unit, State, Node, Prefix
+        Else
+          EmitArgument Unit, State, Node, Prefix
+        End If
+      Case NODE_VARPTR
+        Operation = NewTemp(State)
+        AddLine State, "  " & Operation & " = ptrtoint " & State.Values(Unit.Nodes(Node).FirstChild) & " to i64"
+        AddLine State, "  " & Operation & ".wide = sext i64 " & Operation & " to i128"
+        State.Values(Node) = Operation & ".wide"
+      Case NODE_PEEK, NODE_POKE
+        EmitMemoryAccess Unit, State, Node, Prefix
       Case NODE_NEGATE
         EmitChecked State, Node, "ssub", "0", State.Values(Unit.Nodes(Node).FirstChild), Prefix
       Case NODE_ADD, NODE_SUBTRACT, NODE_MULTIPLY
@@ -1331,6 +1353,78 @@ Private Sub EmitArgument(Unit As SourceUnit, State As EmitState, ByVal Node As L
   Else
     State.Values(Node) = IRType(TypeCode) & " " & Name
   End If
+End Sub
+
+'Writes an argument of VarPtr, a Peek or a Poke (it has no parameter): VarPtr's passes the address of its
+'variable ("ptr <address>"); an address must fit a LongPtr (else error 6: the statement ends before the next
+'argument is worked out) and becomes an i64; a Poke's value stays as it is, its Poke checks it.
+Private Sub EmitMemoryArgument(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
+  Dim Name As String
+  Dim Value As String
+
+  Value = State.Values(Unit.Nodes(Node).FirstChild)
+  Select Case Unit.Nodes(Node).Flags
+    Case ARGUMENT_BY_REFERENCE
+      State.Values(Node) = "ptr " & ReferenceAddress(Unit, State, Unit.Nodes(Node).FirstChild)
+    Case ARGUMENT_ADDRESS
+      Name = NewTemp(State)
+      AddLine State, "  " & Name & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TYPE_LONGPTR)
+      AddLine State, "  " & Name & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TYPE_LONGPTR)
+      AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
+      AddLine State, "  br i1 " & Name & ".fits, label %" & Mid$(Name, 2) & ".pass, label %" & Prefix & ".overflow"
+      AddLine State, Mid$(Name, 2) & ".pass:"
+      AddLine State, "  " & Name & " = trunc i128 " & Value & " to i64"
+      State.Values(Node) = Name
+    Case Else
+      State.Values(Node) = Value
+  End Select
+End Sub
+
+'Writes a Peek (reads its type at the address and widens it to 128 bits; Byte has no sign) or a Poke (the
+'value must fit its type, else error 6; then it is written). The host's routines @ube.memory.read<bits> and
+'@ube.memory.write<bits> (i64 address, i64 value, ptr ok) do the work: when there is no memory at the address,
+'or it cannot be written, they store 0 at ok and return, and the statement ends with error 5 (Prefix.memory).
+Private Sub EmitMemoryAccess(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
+  Dim Name As String
+  Dim Ok As String
+  Dim TypeCode As Long
+  Dim Bits As String
+  Dim Value As String
+  Dim Widen As String
+
+  State.UsesMemory = True
+  TypeCode = Unit.Nodes(Node).Extra
+  Bits = CStr(TypeBits(TypeCode))
+  Name = NewTemp(State)
+  Ok = "%m" & CStr(Node)
+  State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Ok & " = alloca i8"
+  If (Unit.Nodes(Node).Kind = NODE_POKE) Then
+    Value = State.Values(Unit.Nodes(Node).LastChild)
+    AddLine State, "  " & Name & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TypeCode)
+    AddLine State, "  " & Name & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TypeCode)
+    AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
+    AddLine State, "  br i1 " & Name & ".fits, label %" & Mid$(Name, 2) & ".write, label %" & Prefix & ".overflow"
+    AddLine State, Mid$(Name, 2) & ".write:"
+    AddLine State, "  " & Name & ".value = trunc i128 " & Value & " to i64"
+    AddLine State, "  store i8 1, ptr " & Ok
+    AddLine State, "  " & Name & " = call i64 @ube.memory.write" & Bits & "(i64 " & State.Values(Unit.Nodes(Node).FirstChild) & ", i64 " & Name & ".value, ptr " & Ok & ")"
+  Else
+    AddLine State, "  store i8 1, ptr " & Ok
+    AddLine State, "  " & Name & " = call i64 @ube.memory.read" & Bits & "(i64 " & State.Values(Unit.Nodes(Node).FirstChild) & ", i64 0, ptr " & Ok & ")"
+  End If
+  AddLine State, "  " & Name & ".ok = load i8, ptr " & Ok
+  AddLine State, "  " & Name & ".good = icmp ne i8 " & Name & ".ok, 0"
+  AddLine State, "  br i1 " & Name & ".good, label %" & Mid$(Name, 2) & ".done, label %" & Prefix & ".memory"
+  AddLine State, Mid$(Name, 2) & ".done:"
+  If (Unit.Nodes(Node).Kind = NODE_POKE) Then Exit Sub
+  If TypeIsSigned(TypeCode) Then Widen = "sext" Else Widen = "zext"
+  If (TypeBits(TypeCode) = 64) Then
+    AddLine State, "  " & Name & ".wide = sext i64 " & Name & " to i128"
+  Else
+    AddLine State, "  " & Name & ".value = trunc i64 " & Name & " to i" & Bits
+    AddLine State, "  " & Name & ".wide = " & Widen & " i" & Bits & " " & Name & ".value to i128"
+  End If
+  State.Values(Node) = Name & ".wide"
 End Sub
 
 'Writes a \ or Mod: division by 0 jumps to the statement's exit Prefix.zero (error 11), a quotient that does
