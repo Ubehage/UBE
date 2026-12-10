@@ -1,5 +1,7 @@
 UBE: list of changes, newest first.
 
+- **0.0.59** (2026-12-10): a String stored into a dynamic Byte array (`Bytes = Text`): its characters' bytes
+  become the elements, from 0, as in VB6; an empty String gives an array without elements (0 To -1).
 - **0.0.58** (2026-12-10): `Err.Description`: the standard text of the current `Err.Number` (VB6's texts),
   "" when there is no error. Unlike VB6 it also matches a number the program set itself (`Err.Number = 9`
   gives "Subscript out of range").

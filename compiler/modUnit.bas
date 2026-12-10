@@ -137,6 +137,8 @@ Public Const NODE_REDIM As Long = 67      'one array of a ReDim: Token = its nam
                                           'with Preserve; Bounds = its new bounds as for a Dim (expressions worked out
                                           'when it runs); Extra = the token of the type after As, or 0
 Public Const NODE_ERASE As Long = 68      'one array of an Erase: Token = its name, Link = its Dim (set by the checks)
+Public Const NODE_BYTES_SET As Long = 69  '<dynamic Byte array> = <String>, made from a NODE_ASSIGNMENT by the checks (its
+                                          'target and value as there)
 
 'Extra of NODE_STRING_FUNCTION: which function.
 Public Const STRING_FUNCTION_MID As Long = 1

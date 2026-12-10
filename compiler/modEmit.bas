@@ -481,6 +481,66 @@ Private Sub EmitArrayRoutines(State As EmitState)
   AddLine State, "  store i64 0, ptr %locksp"
   AddLine State, "  ret ptr %new"
   AddLine State, "}"
+  'i32 @ube.array.bytes(ptr place, i64 text) gives the array at place the bytes of a String (text: the address
+  'of its characters, 0 for ""), from 0: one dimension, elements of 1 byte; none for "" (bounds 0 To -1, VB6).
+  'Returns 0, 10 (locked, or a fixed array's block) or 7 (no memory, the old elements kept).
+  AddLine State, "define internal i32 @ube.array.bytes(ptr %place, i64 %text) nounwind {"
+  AddLine State, "entry:"
+  AddLine State, "  %old = load ptr, ptr %place"
+  AddLine State, "  %hasold = icmp ne ptr %old, null"
+  AddLine State, "  br i1 %hasold, label %guard, label %size"
+  AddLine State, "guard:"
+  AddLine State, "  %locksp = getelementptr i8, ptr %old, i64 40"
+  AddLine State, "  %locks = load i64, ptr %locksp"
+  AddLine State, "  %flagsp = getelementptr i8, ptr %old, i64 24"
+  AddLine State, "  %flags = load i64, ptr %flagsp"
+  AddLine State, "  %islocked = icmp ne i64 %locks, 0"
+  AddLine State, "  %isfixed = icmp ne i64 %flags, 0"
+  AddLine State, "  %busy = or i1 %islocked, %isfixed"
+  AddLine State, "  br i1 %busy, label %locked, label %size"
+  AddLine State, "size:"
+  AddLine State, "  %chars = inttoptr i64 %text to ptr"
+  AddLine State, "  %empty = icmp eq i64 %text, 0"
+  AddLine State, "  br i1 %empty, label %make, label %length"
+  AddLine State, "length:"
+  AddLine State, "  %lengthp = getelementptr i8, ptr %chars, i64 -8"
+  AddLine State, "  %units = load i64, ptr %lengthp"
+  AddLine State, "  %unitbytes = mul i64 %units, 2"
+  AddLine State, "  br label %make"
+  AddLine State, "make:"
+  AddLine State, "  %bytes = phi i64 [ 0, %size ], [ %unitbytes, %length ]"
+  AddLine State, "  %all = add i64 %bytes, 64"
+  AddLine State, "  %block = call ptr @ube.heap.allocate(i64 %all)"
+  AddLine State, "  %got = icmp ne ptr %block, null"
+  AddLine State, "  br i1 %got, label %fill, label %nomemory"
+  AddLine State, "fill:"
+  AddLine State, "  store i64 1, ptr %block"
+  AddLine State, "  %totalp = getelementptr i8, ptr %block, i64 8"
+  AddLine State, "  store i64 %bytes, ptr %totalp"
+  AddLine State, "  %sizep = getelementptr i8, ptr %block, i64 16"
+  AddLine State, "  store i64 1, ptr %sizep"
+  AddLine State, "  %data = getelementptr i8, ptr %block, i64 64"
+  AddLine State, "  %datap = getelementptr i8, ptr %block, i64 32"
+  AddLine State, "  store ptr %data, ptr %datap"
+  AddLine State, "  %countp = getelementptr i8, ptr %block, i64 56"
+  AddLine State, "  store i64 %bytes, ptr %countp"
+  AddLine State, "  br i1 %empty, label %release, label %copy"
+  AddLine State, "copy:"
+  AddLine State, "  call void @llvm.memmove.p0.p0.i64(ptr %data, ptr %chars, i64 %bytes, i1 false)"
+  AddLine State, "  br label %release"
+  AddLine State, "release:"
+  AddLine State, "  br i1 %hasold, label %freeold, label %done"
+  AddLine State, "freeold:"
+  AddLine State, "  call void @ube.heap.free(ptr %old)"
+  AddLine State, "  br label %done"
+  AddLine State, "done:"
+  AddLine State, "  store ptr %block, ptr %place"
+  AddLine State, "  ret i32 0"
+  AddLine State, "nomemory:"
+  AddLine State, "  ret i32 7"
+  AddLine State, "locked:"
+  AddLine State, "  ret i32 10"
+  AddLine State, "}"
   AddLine State, "define internal void @ube.array.lock(ptr %slot, ptr %block) nounwind {"
   AddLine State, "entry:"
   AddLine State, "  store ptr %block, ptr %slot"
@@ -2427,6 +2487,9 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
         Case NODE_ERASE
           EmitErase Unit, State, Node, Label
           Node = Unit.Nodes(Node).NextSibling
+        Case NODE_BYTES_SET
+          EmitBytesSet Unit, State, Node, Label
+          Node = Unit.Nodes(Node).NextSibling
         Case NODE_ERR_CLEAR
           'Only Err.Clear clears LastDllError too (VB6, measured 2026-12-09).
           EmitClearError State
@@ -2811,6 +2874,36 @@ Private Sub EmitReDim(Unit As SourceUnit, State As EmitState, ByVal Statement As
   If (Old <> "null") Then EmitReleaseOld Unit, State, ElementRecord(Unit, DimNode), Old, Place, (Unit.Nodes(Statement).Flags = 1)
   AddLine State, "  switch i32 %" & Prefix & ".result, label %" & Prefix & ".end [i32 7, label %" & Prefix & ".nomemory i32 9, label %" & _
     Prefix & ".bounds i32 10, label %" & Prefix & ".locked]"
+  Slots = State.TempSlots
+  AddLine State, Prefix & ".nomemory:"
+  EmitSetError State, ERROR_OUT_OF_MEMORY
+  EmitReleaseTemps State, Slots
+  EmitErrorJump State, NewSite(State, Prefix & ".end"), Prefix & ".end"
+  AddLine State, Prefix & ".locked:"
+  EmitSetError State, ERROR_LOCKED
+  EmitReleaseTemps State, Slots
+  EmitErrorJump State, NewSite(State, Prefix & ".end"), Prefix & ".end"
+  EmitErrorExits State, Prefix, Prefix & ".end"
+  AddLine State, Prefix & ".end:"
+End Sub
+
+'Writes <dynamic Byte array> = <String> (NODE_BYTES_SET) as the statement whose block is Prefix: the String is
+'worked out, then @ube.array.bytes (EmitArrayRoutines) gives the array its bytes as elements, or the statement
+'ends with error 7 or 10. A temporary String is freed.
+Private Sub EmitBytesSet(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Prefix As String)
+  Dim Value As String
+  Dim Place As String
+  Dim Slots As String
+
+  If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  EmitWithCheck Unit, State, Statement, Prefix
+  EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Prefix
+  Value = State.Values(Unit.Nodes(Statement).Extra)
+  Place = ArrayPlace(Unit, State, Statement)
+  AddLine State, "  %" & Prefix & ".result = call i32 @ube.array.bytes(ptr " & Place & ", i64 " & Value & ")"
+  ReleaseNodeTemp Unit, State, Unit.Nodes(Statement).Extra
+  AddLine State, "  switch i32 %" & Prefix & ".result, label %" & Prefix & ".end [i32 7, label %" & Prefix & ".nomemory i32 10, label %" & _
+    Prefix & ".locked]"
   Slots = State.TempSlots
   AddLine State, Prefix & ".nomemory:"
   EmitSetError State, ERROR_OUT_OF_MEMORY

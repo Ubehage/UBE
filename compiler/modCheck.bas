@@ -1739,8 +1739,7 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
     'A whole array, also one in a record (R.V = X.V).
     If (Unit.Nodes(Statement).Member <> 0) Then Member = Unit.Nodes(Statement).Member Else Member = Target
     If (Unit.Nodes(Member).Bounds <> 0) Then
-      SetErrorAt Unit, FirstToken(Unit, Statement), TokenText(Unit, Token) & " is an array; only its elements can be given a value, as in " & _
-        FirstElement(Unit, Member, Token) & " = 1 (VB6: Can't assign to array)."
+      CheckAssignment = CheckArrayAssignment(Unit, Scope, Statement, Target, Member)
       Exit Function
     End If
     Unit.Nodes(Statement).Link = Target
@@ -1788,6 +1787,34 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
   End If
   If Not CheckLoneNumber(Unit, Unit.Nodes(Statement).Extra, TargetType) Then Exit Function
   CheckAssignment = True
+End Function
+
+'Checks <array> = <value> (Statement; Target: its variable, Member: the array's Dim or member). A dynamic Byte
+'array takes a String: its characters' bytes become its elements, from 0 (VB6: Bytes = Text, measured
+'2026-12-10); the statement becomes a NODE_BYTES_SET. Anything else is refused (VB6: Can't assign to array).
+'Returns False after recording an error.
+Private Function CheckArrayAssignment(Unit As SourceUnit, Scope As NameScope, ByVal Statement As Long, ByVal Target As Long, ByVal Member As Long) As Boolean
+  Dim Value As Long
+  Dim Token As Long
+  Dim Ok As Boolean
+
+  Token = Unit.Nodes(Statement).Token
+  If ((Unit.Nodes(Member).Flags = TYPE_BYTE) And (Unit.Nodes(Member).Bounds = DYNAMIC_BOUNDS)) Then
+    Unit.Nodes(Statement).Link = Target
+    Value = Unit.Nodes(Statement).Extra
+    Scope.StringValue = Value
+    Ok = CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Value)
+    Scope.StringValue = 0
+    If Not Ok Then Exit Function
+    If IsStringNode(Unit, Value) Then
+      If Not RequireStrings(Unit, Scope, FirstToken(Unit, Statement)) Then Exit Function
+      Unit.Nodes(Statement).Kind = NODE_BYTES_SET
+      CheckArrayAssignment = True
+      Exit Function
+    End If
+  End If
+  SetErrorAt Unit, FirstToken(Unit, Statement), TokenText(Unit, Token) & " is an array; only its elements can be given a value, as in " & _
+    FirstElement(Unit, Member, Token) & " = 1 (VB6: Can't assign to array). Only a dynamic Byte array takes a whole value: a String's bytes, as in B = S."
 End Function
 
 'Marks a store of a number or Boolean (Value, just checked: Scope.TopKind) into a String (Statement: an
