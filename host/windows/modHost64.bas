@@ -78,6 +78,7 @@ Private Declare Function FormatMessageW Lib "kernel32" (ByVal dwFlags As Long, B
 Private Declare Sub ExitProcess Lib "kernel32" (ByVal uExitCode As Long)
 Private Declare Function ReadFile Lib "kernel32" (ByVal hFile As LongPtr, ByVal lpBuffer As LongPtr, ByVal nNumberOfBytesToRead As Long, ByRef lpNumberOfBytesRead As Long, ByVal lpOverlapped As LongPtr) As Long
 Private Declare Function MultiByteToWideChar Lib "kernel32" (ByVal CodePage As Long, ByVal dwFlags As Long, ByVal lpMultiByteStr As LongPtr, ByVal cbMultiByte As Long, ByVal lpWideCharStr As LongPtr, ByVal cchWideChar As Long) As Long
+Private Declare Function WideCharToMultiByte Lib "kernel32" (ByVal CodePage As Long, ByVal dwFlags As Long, ByVal lpWideCharStr As LongPtr, ByVal cchWideChar As Long, ByVal lpMultiByteStr As LongPtr, ByVal cbMultiByte As Long, ByVal lpDefaultChar As LongPtr, ByVal lpUsedDefaultChar As LongPtr) As Long
 Private Declare Function GetTempPathW Lib "kernel32" (ByVal nBufferLength As Long, ByVal lpBuffer As LongPtr) As Long
 Private Declare Function CreateDirectoryW Lib "kernel32" (ByVal lpPathName As LongPtr, ByVal lpSecurityAttributes As LongPtr) As Long
 Private Declare Function RemoveDirectoryW Lib "kernel32" (ByVal lpPathName As LongPtr) As Long
@@ -100,6 +101,7 @@ Private Const PATH_BUFFER As Long = 32768
 
 Private Const CREATE_ALWAYS As Long = 2
 Private Const CP_ACP As Long = 0
+Private Const CP_UTF8 As Long = 65001
 Private Const HANDLE_FLAG_INHERIT As Long = 1
 Private Const STARTF_USESTDHANDLES As Long = &H100&
 Private Const CREATE_NO_WINDOW As Long = &H8000000
@@ -289,12 +291,19 @@ Public Function HostWriteFile(ByVal Path As String, Bytes() As Byte, ByVal Count
   HostWriteFile = ErrorCode
 End Function
 
-'Writes text to a file as UTF-8, replacing it. Returns 0 or the system's error code.
+'Writes text to a file as UTF-8, replacing it. Returns 0 or the system's error code. Windows converts the text (a lone
+'surrogate becomes U+FFFD, as in EncodeUtf8): one character at a time took seconds for a long program's IR.
 Public Function HostWriteTextFile(ByVal Path As String, ByVal Text As String) As Long
   Dim Bytes() As Byte
   Dim Count As Long
 
-  Count = EncodeUtf8(Text, Bytes)
+  If (Len(Text) > 0) Then
+    Count = WideCharToMultiByte(CP_UTF8, 0, StrPtr(Text), Len(Text), 0, 0, 0, 0)
+    If (Count > 0) Then
+      ReDim Bytes(0 To (Count - 1)) As Byte
+      Count = WideCharToMultiByte(CP_UTF8, 0, StrPtr(Text), Len(Text), VarPtr(Bytes(0)), Count, 0, 0)
+    End If
+  End If
   HostWriteTextFile = HostWriteFile(Path, Bytes, Count)
 End Function
 

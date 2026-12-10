@@ -1,5 +1,8 @@
 UBE: list of changes, newest first.
 
+- **0.0.66** (2026-12-10): long procedures compile about twice as fast (one of 20000 statements: 7.3 s, now
+  3.9 s). A statement's error exits that nothing jumps to are left out of the IR (it was more than half of
+  it), and the IR is turned into UTF-8 by Windows instead of one character at a time.
 - **0.0.65** (2026-12-10): `Enum`, as in VB6: `Enum Color` with `Red`, `Green`, `Blue = 5`; a member without
   a value is the one before plus 1 (the first 0). Members are used alone (`Red`), with their Enum in front
   (`Color.Red`) or with the module too (`Module1.Color.Red`); the Enum's name is a type, a `Long`

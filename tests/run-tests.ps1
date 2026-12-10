@@ -10,6 +10,8 @@
 #                    A project (.UBE or .vbp) brings every other file of the case folder with it.
 #   source-name    = <name the source gets when it is copied for the run>                 (default: its own name)
 #   source-prefix  = <file in the case folder> put in front of the source, source-prefix-repeat times
+#   source-head    = <file in the case folder> put in front of the repeated prefix, once (a long procedure:
+#                    its first lines as the head, a statement as the prefix, its end as the source)
 #   lock-source    = yes     another process holds the source open while the compiler runs
 #   output         = new | existing | readonly | folder | missing-folder                (default: new)
 #   arguments      = <command line>; {source} and {output} become the quoted paths     (default: {source} {output})
@@ -373,15 +375,23 @@ function Invoke-Case([string]$Folder) {
         }
     }
     if ($case.ContainsKey('source-prefix')) {
-        # A big source made on the fly: the prefix file repeated, then the source file.
+        # A big source made on the fly: the head file (if any), the prefix file repeated, then the source file.
         $prefix = [IO.File]::ReadAllBytes((Join-Path $Folder $case['source-prefix']))
         $repeat = [int](Get-Value $case 'source-prefix-repeat' '1')
         $stream = [IO.File]::Create($source + '.tmp')
+        if ($case.ContainsKey('source-head')) {
+            $head = [IO.File]::ReadAllBytes((Join-Path $Folder $case['source-head']))
+            $stream.Write($head, 0, $head.Length)
+        }
         for ($i = 0; $i -lt $repeat; $i++) { $stream.Write($prefix, 0, $prefix.Length) }
         $body = [IO.File]::ReadAllBytes($source)
         $stream.Write($body, 0, $body.Length)
         $stream.Close()
         Move-Item -LiteralPath ($source + '.tmp') -Destination $source -Force
+        # Read once before the compiler runs: the virus scanner checks a new file when it is first opened,
+        # which took seconds for a big source that looks like a script (measured 2026-12-10), and that is
+        # not the compiler's time.
+        [void][IO.File]::ReadAllBytes($source)
     }
 
     # The output.

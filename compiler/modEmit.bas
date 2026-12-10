@@ -90,6 +90,12 @@ Private Type EmitState
   ArrayCopies As String  'the arrays (Dims or members) whose copy routine the module needs (ArrayCopyRoutine), each with a space after it (a space first)
   ResultPlaces As String 'each "%r<call>:<NODE_TYPE>" with a space after it (a space first)
   StoreTarget As Long    'the target of the assignment being written while its value is (EmitIndex), else 0
+  'The error exits written (EmitErrorExits): each block's label and its lines, from ExitFirst up to before
+  'ExitEnd. The ones nothing jumps to are left out at the end (DropUnusedExits).
+  ExitLabels() As String
+  ExitFirst() As Long
+  ExitEnd() As Long
+  ExitCount As Long
 End Type
 
 'Returns the LLVM IR of one module: its variables and procedures. The IR of all modules goes into one
@@ -100,6 +106,7 @@ End Type
 Public Function EmitModule(Unit As SourceUnit, ByRef UsesDivide As Boolean, ByRef UsesMemory As Boolean) As String
   Dim State As EmitState
   Dim Node As Long
+  Dim First As Long
 
   ReDim State.Lines(0 To 63) As String
   ReDim State.Values(0 To Unit.NodeCount) As String
@@ -127,12 +134,16 @@ Public Function EmitModule(Unit As SourceUnit, ByRef UsesDivide As Boolean, ByRe
   Do While (Node <> 0)
     If ((Unit.Nodes(Node).Kind = NODE_SUB) Or (Unit.Nodes(Node).Kind = NODE_FUNCTION)) Then
       AddLine State, ""
+      First = State.Count
       EmitProcedure Unit, State, Node, TokenIs(Unit, Unit.Nodes(Node).Extra, "main")
+      DropUnusedExits State, First
     End If
     Node = Unit.Nodes(Node).NextSibling
   Loop
+  First = State.Count
   EmitArrayCopyRoutines Unit, State
   EmitRecordRoutines Unit, State
+  DropUnusedExits State, First
   If State.UsesDivide Then UsesDivide = True
   If State.UsesMemory Then UsesMemory = True
   If (State.Count = 0) Then Exit Function
@@ -2756,11 +2767,15 @@ End Sub
 'error 6, Prefix.zero error 11 (division by zero), Prefix.stack error 28 (out of stack space), Prefix.unset
 'error 91 (a With entered by a jump), Prefix.memory error 5 (a Peek or Poke at a bad address) and Prefix.raised
 'goes on after a callee that left by Err.Raise (its number is stored already); then all
-'jump to Target (through the handler, when the procedure has one: EmitErrorJump). LLVM drops the ones that are
-'not used.
+'jump to Target (through the handler, when the procedure has one: EmitErrorJump). The ones nothing jumps to
+'are left out of the module's IR at the end (DropUnusedExits): most statements can fail in only one or two
+'ways, and seven exits each made the IR of a long procedure big and slow to compile.
 Private Sub EmitErrorExits(State As EmitState, ByVal Prefix As String, ByVal Target As String)
   Dim Site As Long
   Dim Slots As String
+  Dim Starts(0 To 7) As Long
+  Dim Kinds(0 To 6) As String
+  Dim Index As Long
 
   'The temporary Strings the expression had made so far are freed on every exit (a slot not reached is 0),
   'and the arrays it locked are unlocked (a slot not locked or unlocked already is null).
@@ -2768,37 +2783,178 @@ Private Sub EmitErrorExits(State As EmitState, ByVal Prefix As String, ByVal Tar
   State.TempSlots = ""
   State.LockSlots = ""
   Site = NewSite(State, Target)
+  Starts(0) = State.Count
   AddLine State, Prefix & ".overflow:"
   EmitSetError State, ERROR_OVERFLOW
   EmitReleaseTemps State, Slots
   EmitErrorJump State, Site, Target
+  Starts(1) = State.Count
   AddLine State, Prefix & ".zero:"
   EmitSetError State, ERROR_DIVISION_BY_ZERO
   EmitReleaseTemps State, Slots
   EmitErrorJump State, Site, Target
+  Starts(2) = State.Count
   AddLine State, Prefix & ".stack:"
   EmitSetError State, ERROR_OUT_OF_STACK
   EmitReleaseTemps State, Slots
   EmitErrorJump State, Site, Target
+  Starts(3) = State.Count
   AddLine State, Prefix & ".unset:"
   EmitSetError State, ERROR_WITH_NOT_SET
   EmitReleaseTemps State, Slots
   EmitErrorJump State, Site, Target
+  Starts(4) = State.Count
   AddLine State, Prefix & ".memory:"
   EmitSetError State, ERROR_BAD_ADDRESS
   EmitReleaseTemps State, Slots
   EmitErrorJump State, Site, Target
+  Starts(5) = State.Count
   AddLine State, Prefix & ".bounds:"
   EmitSetError State, ERROR_SUBSCRIPT
   EmitReleaseTemps State, Slots
   EmitErrorJump State, Site, Target
   'A callee left by Err.Raise: its number is in Err already; the raise ends here.
+  Starts(6) = State.Count
   AddLine State, Prefix & ".raised:"
   AddLine State, "  %" & Prefix & ".raisingp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
   AddLine State, "  store i8 0, ptr %" & Prefix & ".raisingp"
   EmitReleaseTemps State, Slots
   EmitErrorJump State, Site, Target
+  Starts(7) = State.Count
+  Kinds(0) = ".overflow"
+  Kinds(1) = ".zero"
+  Kinds(2) = ".stack"
+  Kinds(3) = ".unset"
+  Kinds(4) = ".memory"
+  Kinds(5) = ".bounds"
+  Kinds(6) = ".raised"
+  For Index = 0 To 6
+    AddExit State, Prefix & Kinds(Index), Starts(Index), Starts(Index + 1)
+  Next Index
 End Sub
+
+'Notes an error exit's block: its label and its lines, from First up to before Finish.
+Private Sub AddExit(State As EmitState, ByVal Label As String, ByVal First As Long, ByVal Finish As Long)
+  If (State.ExitCount = 0) Then
+    ReDim State.ExitLabels(0 To 63) As String
+    ReDim State.ExitFirst(0 To 63) As Long
+    ReDim State.ExitEnd(0 To 63) As Long
+  ElseIf (State.ExitCount > UBound(State.ExitLabels)) Then
+    ReDim Preserve State.ExitLabels(0 To (State.ExitCount * 2&)) As String
+    ReDim Preserve State.ExitFirst(0 To (State.ExitCount * 2&)) As Long
+    ReDim Preserve State.ExitEnd(0 To (State.ExitCount * 2&)) As Long
+  End If
+  State.ExitLabels(State.ExitCount) = Label
+  State.ExitFirst(State.ExitCount) = First
+  State.ExitEnd(State.ExitCount) = Finish
+  State.ExitCount = (State.ExitCount + 1)
+End Sub
+
+'Leaves out the error exits (AddExit) that no line from First on jumps to ("label %<exit>"): their blocks
+'only set an error and jump on, so nothing else needs them. Called after each procedure, with First its
+'first line: a label is the procedure's own, and another procedure may have one of the same name. The
+'exits' labels go into a table (open addressing, at most half full), then each label a line jumps to is
+'looked up in it; every exit of that label counts as used.
+Private Sub DropUnusedExits(State As EmitState, ByVal First As Long)
+  Dim Keys() As String
+  Dim Exits() As Long
+  Dim Used() As Boolean
+  Dim Dropped() As Boolean
+  Dim Size As Long
+  Dim Slot As Long
+  Dim Index As Long
+  Dim Line As Long
+  Dim Kept As Long
+  Dim Position As Long
+  Dim Finish As Long
+  Dim Label As String
+
+  If (State.ExitCount = 0) Then Exit Sub
+  Size = 64
+  Do While (Size < (State.ExitCount * 2&))
+    Size = (Size * 2&)
+  Loop
+  ReDim Keys(0 To (Size - 1)) As String
+  ReDim Exits(0 To (Size - 1)) As Long
+  ReDim Used(0 To (State.ExitCount - 1)) As Boolean
+  For Index = 0 To (State.ExitCount - 1)
+    Slot = (LabelHash(State.ExitLabels(Index)) And (Size - 1))
+    Do While (Len(Keys(Slot)) > 0)
+      Slot = ((Slot + 1) And (Size - 1))
+    Loop
+    Keys(Slot) = State.ExitLabels(Index)
+    Exits(Slot) = Index
+  Next Index
+  'Every jump: a label ends at a comma, a space, a "]" or the end of the line (a switch's cases are lines
+  'of one entry, joined by line feeds).
+  For Line = First To (State.Count - 1)
+    Position = InStr(1, State.Lines(Line), "label %")
+    Do While (Position > 0)
+      Position = (Position + 7)
+      Finish = LabelEnd(State.Lines(Line), Position)
+      Label = Mid$(State.Lines(Line), Position, (Finish - Position))
+      Slot = (LabelHash(Label) And (Size - 1))
+      Do While (Len(Keys(Slot)) > 0)
+        If (StrComp(Keys(Slot), Label, vbBinaryCompare) = 0) Then Used(Exits(Slot)) = True
+        Slot = ((Slot + 1) And (Size - 1))
+      Loop
+      Position = InStr(Finish, State.Lines(Line), "label %")
+    Loop
+  Next Line
+  'The lines of the exits not used go; the others move up.
+  ReDim Dropped(0 To ((State.Count - First) - 1)) As Boolean
+  For Index = 0 To (State.ExitCount - 1)
+    If Not Used(Index) Then
+      For Line = State.ExitFirst(Index) To (State.ExitEnd(Index) - 1)
+        Dropped(Line - First) = True
+      Next Line
+    End If
+  Next Index
+  Kept = First
+  For Line = First To (State.Count - 1)
+    If Not Dropped(Line - First) Then
+      If (Kept < Line) Then State.Lines(Kept) = State.Lines(Line)
+      Kept = (Kept + 1)
+    End If
+  Next Line
+  For Line = Kept To (State.Count - 1)
+    State.Lines(Line) = ""
+  Next Line
+  State.Count = Kept
+  State.ExitCount = 0
+End Sub
+
+'Returns where a label that starts at Position in Text ends: the first comma, space, "]" or line feed after
+'it, or the end of the text (one past its last character).
+Private Function LabelEnd(ByVal Text As String, ByVal Position As Long) As Long
+  Dim Found As Long
+
+  LabelEnd = (Len(Text) + 1)
+  Found = InStr(Position, Text, ",")
+  If ((Found > 0) And (Found < LabelEnd)) Then LabelEnd = Found
+  Found = InStr(Position, Text, " ")
+  If ((Found > 0) And (Found < LabelEnd)) Then LabelEnd = Found
+  Found = InStr(Position, Text, "]")
+  If ((Found > 0) And (Found < LabelEnd)) Then LabelEnd = Found
+  Found = InStr(Position, Text, vbLf)
+  If ((Found > 0) And (Found < LabelEnd)) Then LabelEnd = Found
+End Function
+
+'Returns a hash of a label from its length and its characters up to the first "." (the statement's part; the
+'part after it, one of the exits' kinds, differs in length). Kept below 2^24, so no overflow.
+Private Function LabelHash(ByVal Label As String) As Long
+  Dim Index As Long
+  Dim Code As Long
+  Dim Hash As Long
+
+  Hash = Len(Label)
+  For Index = 1 To Len(Label)
+    Code = AscW(Mid$(Label, Index, 1))
+    If (Code = 46&) Then Exit For
+    Hash = ((((Hash * 33&) Xor (Code And &HFFFF&))) And &HFFFFFF)
+  Next Index
+  LabelHash = Hash
+End Function
 
 'Frees the temporary Strings in a list of slots (" %c5 %c9.l ..."), and unlocks the arrays of lock slots
 '(%lk<node>) in it, on an error exit.
