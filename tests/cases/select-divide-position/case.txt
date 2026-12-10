@@ -1,4 +1,4 @@
 # A message about an expression with / points at its start (the L), not at the /.
 compiler-exit = 1
-message = {source}(3,15): error:
-message = This is a Double; Select Case and Case with a Single or
+message = {source}(4,10): error:
+message = This Select Case compares Strings; this Case is a number

@@ -1,5 +1,16 @@
 UBE: list of changes, newest first.
 
+- **0.0.79** (2026-12-10): `Single` and `Double` everywhere else, as in VB6:
+  - A `For` counter may be a Single or Double: `For D = 0 To 1 Step 0.25`. Start, end and step take the
+    counter's type, which it is counted in (a Single from 0 To 1 Step 0.1 runs 10 times, a Double 11).
+  - `Select Case` on a Single or Double, and Cases with them: each Case is made the type of the Select's value
+    (a Long 2 matches `Case 2.4`, as in VB6).
+  - Constants: `Const Half = 0.5`, `Const Third As Single = 1 / 3`, `/` and `^` in a constant's value, Optional
+    parameters with defaults such as `= 0.25`, and bounds and Enum members of them (rounded half to even). The
+    compiler works them out exactly, with the same bits the program would get (VB6 folds some in a wider
+    precision: `0.1 + 0.2 - 0.3` is 5.55E-17 in UBE, 2.78E-17 in VB6). `^` works there with a whole-number power
+    so far.
+
 - **0.0.78** (2026-12-10): `Single` and `Double` in a `Declare`: as parameters (ByVal and ByRef) and as a
   Function's result, so DLL procedures such as the C library's `sqrt` or GDI+'s `GdipCreateMatrix2` can be
   called.

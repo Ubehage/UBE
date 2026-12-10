@@ -1,0 +1,6 @@
+# 150 constants a ^ n (whole n from -40 to 40): each the exact nearest Double, checked against BigInteger values
+# (scratchpad cbulk/genpow.ps1 -Seed 1, exactpow.ps1; 400 of 400 exact). VB6 gives these in 394 of 400 at run
+# time, UBE's run-time ^ in 268 (reported, 2026-12-10).
+compiler-exit = 0
+program-exit = 0
+program-output = expected.txt

@@ -1,3 +1,4 @@
 Sub Main()
   Const C = 2.5
-End Sub
+  WriteLine C & " " & (C * 2)
+End Sub

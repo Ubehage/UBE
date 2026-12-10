@@ -1,0 +1,4 @@
+# A Single or Double joined with & in a constant is not supported yet (VB6 joins its text: "a0,5" by the regional settings).
+compiler-exit = 1
+message = {source}(1,17): error:
+message = A Single or Double joined with & in a constant's value 

@@ -1,3 +1,4 @@
 Const C As Double = 2
 Sub Main()
-End Sub
+  WriteLine CStr(C / 3)
+End Sub

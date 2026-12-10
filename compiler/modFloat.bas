@@ -208,6 +208,485 @@ Private Function DoubleHex(Mantissa As BigNumber, ByVal Power As Long) As String
   DoubleHex = Text
 End Function
 
+'Works out A + B, A - B, A * B or A / B (Operation: "+", "-", "*" or "/") of two Singles or Doubles written as
+'FloatBits writes them, exactly, then rounded half to even to a Single (IsSingle) or a Double, as the program's
+'own arithmetic would (IEEE). Returns 0 and sets Result, or the error a program would get: 6 when the result is
+'too large for its type (or 0 / 0), 11 for a division by zero.
+Public Function FloatArithmetic(ByVal Operation As String, ByVal A As String, ByVal B As String, ByVal IsSingle As Boolean, ByRef Result As String) As Long
+  Dim NegativeA As Boolean
+  Dim NegativeB As Boolean
+  Dim MantissaA As BigNumber
+  Dim MantissaB As BigNumber
+  Dim PowerA As Long
+  Dim PowerB As Long
+  Dim Mantissa As BigNumber
+  Dim Rest As BigNumber
+  Dim Power As Long
+  Dim Negative As Boolean
+  Dim Sticky As Boolean
+  Dim Shift As Long
+
+  UnpackFloat A, NegativeA, MantissaA, PowerA
+  UnpackFloat B, NegativeB, MantissaB, PowerB
+  Select Case Operation
+    Case "+", "-"
+      If (Operation = "-") Then NegativeB = Not NegativeB
+      'Both at the lower power of two, so their sum is exact.
+      If (PowerA > PowerB) Then
+        BigShiftLeft MantissaA, (PowerA - PowerB)
+        Power = PowerB
+      Else
+        BigShiftLeft MantissaB, (PowerB - PowerA)
+        Power = PowerA
+      End If
+      If (NegativeA = NegativeB) Then
+        BigCopy Mantissa, MantissaA
+        BigAdd Mantissa, MantissaB
+        Negative = NegativeA
+      ElseIf (BigCompare(MantissaA, MantissaB) >= 0) Then
+        BigCopy Mantissa, MantissaA
+        BigSubtract Mantissa, MantissaB
+        Negative = NegativeA
+      Else
+        BigCopy Mantissa, MantissaB
+        BigSubtract Mantissa, MantissaA
+        Negative = NegativeB
+      End If
+      'An exact 0 of two numbers of other signs is +0 (IEEE); -0 + -0 stays -0.
+      If ((Mantissa.Count = 0) And (NegativeA <> NegativeB)) Then Negative = False
+    Case "*"
+      BigMultiply MantissaA, MantissaB, Mantissa
+      Power = (PowerA + PowerB)
+      Negative = (NegativeA <> NegativeB)
+    Case Else
+      Negative = (NegativeA <> NegativeB)
+      If (MantissaB.Count = 0) Then
+        If (MantissaA.Count = 0) Then FloatArithmetic = 6 Else FloatArithmetic = 11
+        Exit Function
+      End If
+      'Enough bits for the quotient to have at least 56; what is left over only says it is not exact.
+      Shift = (56 + BitLength(MantissaB) - BitLength(MantissaA))
+      If (Shift < 0) Then Shift = 0
+      BigShiftLeft MantissaA, Shift
+      BigDivide MantissaA, MantissaB, Mantissa, Rest
+      Sticky = (Rest.Count > 0)
+      Power = (PowerA - PowerB - Shift)
+  End Select
+  If Not PackFloat(Negative, Mantissa, Power, Sticky, IsSingle, Result) Then FloatArithmetic = 6
+End Function
+
+'Works out A ^ B of two Doubles (as FloatBits writes them) when B is a whole number from -1100 to 1100: the exact
+'power, rounded once to the nearest Double. Returns 0 and sets Result; 6 when it is too large for a Double, 5
+'for 0 to a negative power (VB6), or -1 when it is not worked out here: B is no whole number in that range, or
+'the exact power would need more than 20000 bits.
+Public Function FloatPower(ByVal A As String, ByVal B As String, ByRef Result As String) As Long
+  Dim Exponent As String
+  Dim Count As Long
+  Dim NegativeA As Boolean
+  Dim MantissaA As BigNumber
+  Dim PowerA As Long
+  Dim Mantissa As BigNumber
+  Dim Square As BigNumber
+  Dim Product As BigNumber
+  Dim One As BigNumber
+  Dim Rest As BigNumber
+  Dim Quotient As BigNumber
+  Dim Power As Long
+  Dim Shift As Long
+  Dim Size As Long
+  Dim Remaining As Long
+  Dim Negative As Boolean
+
+  If Not FloatIsWhole(B, Exponent) Then
+    FloatPower = -1
+    Exit Function
+  End If
+  If (Len(Exponent) > 5) Then
+    FloatPower = -1
+    Exit Function
+  End If
+  Count = CLng(Exponent)
+  If (Abs(Count) > 1100) Then
+    FloatPower = -1
+    Exit Function
+  End If
+  UnpackFloat A, NegativeA, MantissaA, PowerA
+  If (MantissaA.Count = 0) Then
+    If (Count < 0) Then
+      FloatPower = 5
+    ElseIf (Count = 0) Then
+      Result = "0x3FF0000000000000"
+    ElseIf (NegativeA And ((Count Mod 2) = 1)) Then
+      Result = "0x8000000000000000"
+    Else
+      Result = "0x0000000000000000"
+    End If
+    Exit Function
+  End If
+  Negative = (NegativeA And ((Abs(Count) Mod 2) = 1))
+  'Without the 0 bits at its end, so 2 ^ 1000 is 1 * 2^1000.
+  Do While Not IsOdd(MantissaA)
+    BigShiftRightOne MantissaA
+    PowerA = (PowerA + 1)
+  Loop
+  'A is from 2^(Size - 1) to below 2^Size: far too large or small results are known without working them out.
+  Size = (BitLength(MantissaA) + PowerA)
+  If (Count > 0) Then
+    If ((Count * (Size - 1)) > 1024) Then
+      FloatPower = 6
+      Exit Function
+    End If
+    If ((Count * Size) < -1080) Then
+      If Negative Then Result = "0x8000000000000000" Else Result = "0x0000000000000000"
+      Exit Function
+    End If
+  ElseIf (Count < 0) Then
+    If ((-Count * Size) < -1024) Then
+      FloatPower = 6
+      Exit Function
+    End If
+    If ((-Count * (Size - 1)) > 1080) Then
+      If Negative Then Result = "0x8000000000000000" Else Result = "0x0000000000000000"
+      Exit Function
+    End If
+  End If
+  If ((Abs(Count) * BitLength(MantissaA)) > 20000) Then
+    FloatPower = -1
+    Exit Function
+  End If
+  'Mantissa^|Count| by squaring.
+  BigSetSmall Mantissa, 1
+  BigCopy Square, MantissaA
+  Remaining = Abs(Count)
+  Do While (Remaining > 0)
+    If ((Remaining Mod 2) = 1) Then
+      BigMultiply Mantissa, Square, Product
+      BigCopy Mantissa, Product
+    End If
+    Remaining = (Remaining \ 2)
+    If (Remaining > 0) Then
+      BigMultiply Square, Square, Product
+      BigCopy Square, Product
+    End If
+  Loop
+  Power = (PowerA * Abs(Count))
+  If (Count < 0) Then
+    '1 / (Mantissa * 2^Power): 1 shifted far enough that the quotient has at least 56 bits.
+    Shift = (56 + BitLength(Mantissa))
+    BigSetSmall One, 1
+    BigShiftLeft One, Shift
+    BigDivide One, Mantissa, Quotient, Rest
+    BigCopy Mantissa, Quotient
+    Power = (-Power - Shift)
+  End If
+  If Not PackFloat(Negative, Mantissa, Power, (Rest.Count > 0), False, Result) Then FloatPower = 6
+End Function
+
+'Returns -1, 0 or 1 as A is below, equal to or above B (Singles or Doubles as FloatBits writes them; -0 is 0).
+Public Function FloatCompare(ByVal A As String, ByVal B As String) As Long
+  Dim NegativeA As Boolean
+  Dim NegativeB As Boolean
+  Dim MantissaA As BigNumber
+  Dim MantissaB As BigNumber
+  Dim PowerA As Long
+  Dim PowerB As Long
+
+  UnpackFloat A, NegativeA, MantissaA, PowerA
+  UnpackFloat B, NegativeB, MantissaB, PowerB
+  If (MantissaA.Count = 0) Then NegativeA = False
+  If (MantissaB.Count = 0) Then NegativeB = False
+  If (NegativeA <> NegativeB) Then
+    If NegativeA Then FloatCompare = -1 Else FloatCompare = 1
+    Exit Function
+  End If
+  If (MantissaA.Count = 0) Or (MantissaB.Count = 0) Then
+    'One is 0 (both of the same sign, so the other is not below it when it is positive).
+    FloatCompare = BigCompare(MantissaA, MantissaB)
+  ElseIf (PowerA > PowerB) Then
+    BigShiftLeft MantissaA, (PowerA - PowerB)
+    FloatCompare = BigCompare(MantissaA, MantissaB)
+  Else
+    BigShiftLeft MantissaB, (PowerB - PowerA)
+    FloatCompare = BigCompare(MantissaA, MantissaB)
+  End If
+  If NegativeA Then FloatCompare = -FloatCompare
+End Function
+
+'Returns -A of a Single or Double as FloatBits writes it (its sign bit turned over, so -0 too, as a program does).
+Public Function FloatNegate(ByVal A As String) As String
+  Dim Top As Long
+
+  Top = HexDigitValue(Mid$(A, 3, 1))
+  If (Top >= 8) Then Top = (Top - 8) Else Top = (Top + 8)
+  FloatNegate = "0x" & Hex$(Top) & Mid$(A, 4)
+End Function
+
+'Tells whether a Single or Double is 0 (or -0).
+Public Function FloatIsZero(ByVal A As String) As Boolean
+  FloatIsZero = ((Mid$(A, 4) = "000000000000000") And ((Mid$(A, 3, 1) = "0") Or (Mid$(A, 3, 1) = "8")))
+End Function
+
+'Rounds a Double (as FloatBits writes it) half to even to a Single, written the same way. Returns False when
+'it is too large for a Single.
+Public Function FloatToSingle(ByVal A As String, ByRef Result As String) As Boolean
+  Dim Negative As Boolean
+  Dim Mantissa As BigNumber
+  Dim Power As Long
+
+  UnpackFloat A, Negative, Mantissa, Power
+  FloatToSingle = PackFloat(Negative, Mantissa, Power, False, True, Result)
+End Function
+
+'Works out the nearest Single (IsSingle) or Double to a whole number given as decimal text ("-" in front or
+'not), written as FloatBits writes it. A whole number of up to 128 bits always fits.
+Public Function FloatFromDecimal(ByVal Text As String, ByVal IsSingle As Boolean) As String
+  Dim Negative As Boolean
+  Dim Mantissa As BigNumber
+
+  If (Left$(Text, 1) = "-") Then
+    Negative = True
+    Text = Mid$(Text, 2)
+  End If
+  BigFromDecimal Mantissa, Text
+  Call PackFloat(Negative, Mantissa, 0, False, IsSingle, FloatFromDecimal)
+End Function
+
+'Rounds a Single or Double (as FloatBits writes it) half to even to a whole number, as a program does (2.5 is
+'2, 3.5 is 4), and sets Text to it as decimal text ("-" in front when it is below 0). Returns False when it has
+'more than 64 bits (it is far outside a LongLong).
+Public Function FloatToDecimal(ByVal A As String, ByRef Text As String) As Boolean
+  Dim Negative As Boolean
+  Dim Mantissa As BigNumber
+  Dim Power As Long
+  Dim Divisor As BigNumber
+  Dim Quotient As BigNumber
+  Dim Rest As BigNumber
+  Dim Comparison As Long
+
+  UnpackFloat A, Negative, Mantissa, Power
+  If (Power >= 0) Then
+    If ((BitLength(Mantissa) + Power) > 64) Then Exit Function
+    BigShiftLeft Mantissa, Power
+  Else
+    BigSetSmall Divisor, 1
+    BigShiftLeft Divisor, -Power
+    BigSplit Mantissa, -Power, Quotient, Rest
+    BigShiftLeft Rest, 1
+    Comparison = BigCompare(Rest, Divisor)
+    If ((Comparison > 0) Or ((Comparison = 0) And IsOdd(Quotient))) Then BigAddSmall Quotient, 1
+    BigCopy Mantissa, Quotient
+  End If
+  Text = BigToDecimal(Mantissa)
+  If (Negative And (Text <> "0")) Then Text = "-" & Text
+  FloatToDecimal = True
+End Function
+
+'Tells whether a Single or Double (as FloatBits writes it) is a whole number, and sets Text to it as decimal text
+'when it is one of at most 64 bits.
+Private Function FloatIsWhole(ByVal A As String, ByRef Text As String) As Boolean
+  Dim Negative As Boolean
+  Dim Mantissa As BigNumber
+  Dim Power As Long
+  Dim Quotient As BigNumber
+  Dim Rest As BigNumber
+
+  UnpackFloat A, Negative, Mantissa, Power
+  If (Power < 0) Then
+    BigSplit Mantissa, -Power, Quotient, Rest
+    If (Rest.Count > 0) Then Exit Function
+  End If
+  If Not FloatToDecimal(A, Text) Then Text = "99999999"
+  FloatIsWhole = True
+End Function
+
+'Splits a Single or Double written as FloatBits writes it (0x and 16 hex digits of a Double) into its sign and
+'Mantissa * 2^Power (Mantissa 0 for zero).
+Private Sub UnpackFloat(ByVal Bits As String, ByRef Negative As Boolean, Mantissa As BigNumber, ByRef Power As Long)
+  Dim Parts(0 To 3) As Long
+  Dim Index As Long
+  Dim Position As Long
+  Dim Field As Long
+
+  For Index = 0 To 3
+    For Position = 1 To 4
+      Parts(3 - Index) = ((Parts(3 - Index) * 16) + HexDigitValue(Mid$(Bits, (2 + (Index * 4) + Position), 1)))
+    Next Position
+  Next Index
+  Negative = (Parts(3) >= 32768)
+  Field = ((Parts(3) \ 16) And 2047)
+  Parts(3) = (Parts(3) And 15)
+  If (Field > 0) Then
+    Parts(3) = (Parts(3) Or 16)
+    Power = (Field - 1075)
+  Else
+    Power = -1074
+  End If
+  ReDim Mantissa.Limbs(0 To 3) As Long
+  For Index = 0 To 3
+    Mantissa.Limbs(Index) = Parts(Index)
+  Next Index
+  Mantissa.Count = 4
+  TrimBig Mantissa
+End Sub
+
+'Rounds Mantissa * 2^Power (and a little more when Sticky: some part below its lowest bit) half to even to a
+'Single (IsSingle) or Double, with IEEE's subnormal numbers below the smallest normal one, and writes it as
+'FloatBits does, with its sign (Negative). Returns False when it is too large for the type.
+Private Function PackFloat(ByVal Negative As Boolean, Mantissa As BigNumber, ByVal Power As Long, ByVal Sticky As Boolean, ByVal IsSingle As Boolean, ByRef Bits As String) As Boolean
+  Dim Precision As Long
+  Dim Lowest As Long
+  Dim Highest As Long
+  Dim Shift As Long
+  Dim Divisor As BigNumber
+  Dim Quotient As BigNumber
+  Dim Rest As BigNumber
+  Dim Comparison As Long
+
+  If IsSingle Then
+    Precision = 24
+    Lowest = -149
+    Highest = 127
+  Else
+    Precision = 53
+    Lowest = -1074
+    Highest = 1023
+  End If
+  BigCopy Quotient, Mantissa
+  Shift = (BitLength(Mantissa) - Precision)
+  If ((Power + Shift) < Lowest) Then Shift = (Lowest - Power)
+  If (Shift > 0) Then
+    BigSetSmall Divisor, 1
+    BigShiftLeft Divisor, Shift
+    BigSplit Mantissa, Shift, Quotient, Rest
+    BigShiftLeft Rest, 1
+    Comparison = BigCompare(Rest, Divisor)
+    If ((Comparison > 0) Or ((Comparison = 0) And (Sticky Or IsOdd(Quotient)))) Then
+      BigAddSmall Quotient, 1
+      If (BitLength(Quotient) > Precision) Then
+        BigShiftRightOne Quotient
+        Shift = (Shift + 1)
+      End If
+    End If
+    Power = (Power + Shift)
+  End If
+  If (Quotient.Count = 0) Then
+    If Negative Then Bits = "0x8000000000000000" Else Bits = "0x0000000000000000"
+    PackFloat = True
+    Exit Function
+  End If
+  If ((BitLength(Quotient) + Power - 1) > Highest) Then Exit Function
+  Bits = DoubleHex(Quotient, Power)
+  If Negative Then Bits = FloatNegate(Bits)
+  PackFloat = True
+End Function
+
+'Returns the value of a hex digit (0 to 9, A to F: Hex$ writes capitals).
+Private Function HexDigitValue(ByVal Digit As String) As Long
+  Dim Code As Long
+
+  Code = AscW(Digit)
+  If (Code >= 65) Then HexDigitValue = (Code - 55) Else HexDigitValue = (Code - 48)
+End Function
+
+'Returns a big number as decimal text ("0" for zero).
+Private Function BigToDecimal(Number As BigNumber) As String
+  Dim Value As BigNumber
+  Dim Index As Long
+  Dim Remainder As Long
+  Dim Text As String
+
+  BigCopy Value, Number
+  If (Value.Count = 0) Then
+    BigToDecimal = "0"
+    Exit Function
+  End If
+  Do While (Value.Count > 0)
+    Remainder = 0
+    For Index = (Value.Count - 1) To 0 Step -1
+      Remainder = ((Remainder * LIMB) + Value.Limbs(Index))
+      Value.Limbs(Index) = (Remainder \ 10)
+      Remainder = (Remainder Mod 10)
+    Next Index
+    TrimBig Value
+    Text = CStr(Remainder) & Text
+  Loop
+  BigToDecimal = Text
+End Function
+
+'Splits a big number at bit Shift (above 0): Quotient is it divided by 2^Shift, Rest what is left (its lowest
+'Shift bits).
+Private Sub BigSplit(Number As BigNumber, ByVal Shift As Long, Quotient As BigNumber, Rest As BigNumber)
+  Dim Whole As Long
+  Dim Part As Long
+  Dim Index As Long
+  Dim Count As Long
+  Dim Back As BigNumber
+
+  Whole = (Shift \ 16)
+  Part = (Shift Mod 16)
+  Count = (Number.Count - Whole)
+  If (Count <= 0) Then
+    BigSetSmall Quotient, 0
+    BigCopy Rest, Number
+    Exit Sub
+  End If
+  ReDim Quotient.Limbs(0 To (Count - 1)) As Long
+  For Index = 0 To (Count - 1)
+    Quotient.Limbs(Index) = (Number.Limbs(Index + Whole) \ PowerOfTwo(Part))
+    If ((Index + Whole + 1) < Number.Count) Then
+      Quotient.Limbs(Index) = (Quotient.Limbs(Index) Or ((Number.Limbs(Index + Whole + 1) And (PowerOfTwo(Part) - 1)) * PowerOfTwo(16 - Part)))
+    End If
+  Next Index
+  Quotient.Count = Count
+  TrimBig Quotient
+  BigCopy Back, Quotient
+  BigShiftLeft Back, Shift
+  BigCopy Rest, Number
+  BigSubtract Rest, Back
+End Sub
+
+'Adds B to A.
+Private Sub BigAdd(A As BigNumber, B As BigNumber)
+  Dim Index As Long
+  Dim Carry As Long
+  Dim Value As Long
+  Dim Count As Long
+
+  Count = A.Count
+  If (B.Count > Count) Then Count = B.Count
+  BigReserve A, (Count + 1)
+  For Index = A.Count To Count
+    A.Limbs(Index) = 0
+  Next Index
+  For Index = 0 To (Count - 1)
+    Value = (A.Limbs(Index) + Carry)
+    If (Index < B.Count) Then Value = (Value + B.Limbs(Index))
+    A.Limbs(Index) = (Value And (LIMB - 1))
+    Carry = (Value \ LIMB)
+  Next Index
+  A.Limbs(Count) = Carry
+  A.Count = (Count + 1)
+  TrimBig A
+End Sub
+
+'Sets Product to A * B: each 16-bit limb of B as two bytes, so every step fits a Long.
+Private Sub BigMultiply(A As BigNumber, B As BigNumber, Product As BigNumber)
+  Dim Index As Long
+  Dim Part As BigNumber
+
+  BigSetSmall Product, 0
+  For Index = 0 To (B.Count - 1)
+    BigCopy Part, A
+    BigMultiplySmall Part, (B.Limbs(Index) And 255)
+    BigShiftLeft Part, (Index * 16)
+    BigAdd Product, Part
+    BigCopy Part, A
+    BigMultiplySmall Part, (B.Limbs(Index) \ 256)
+    BigShiftLeft Part, ((Index * 16) + 8)
+    BigAdd Product, Part
+  Next Index
+End Sub
+
 'Sets a big number to a small one (0 to 65535).
 Private Sub BigSetSmall(Number As BigNumber, ByVal Value As Long)
   ReDim Number.Limbs(0 To 0) As Long

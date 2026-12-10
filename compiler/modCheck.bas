@@ -1628,6 +1628,9 @@ Private Function CheckOptional(Unit As SourceUnit, ByVal Parameter As Long) As B
     If (Unit.Nodes(Parameter).Flags = TYPE_STRING) Then
       'The empty String: "$" and no characters (StringTokenValue).
       Unit.Nodes(DefaultValue).Value = "$"
+    ElseIf IsFloatType(Unit.Nodes(Parameter).Flags) Then
+      'A Single or Double constant's value is its bits (FloatBits).
+      Unit.Nodes(DefaultValue).Value = "0x0000000000000000"
     Else
       Unit.Nodes(DefaultValue).Value = WholeZero()
     End If
@@ -1667,11 +1670,6 @@ Private Function ResolveType(Unit As SourceUnit, ByVal Node As Long, ByVal TypeT
     TypeCode = TYPE_RECORD
   ElseIf (TypeCode = TYPE_STRING) Then
     If Not IsStringAllowed(Unit, Node, TypeToken) Then Exit Function
-  ElseIf IsFloatType(TypeCode) Then
-    If (Unit.Nodes(Node).Kind = NODE_CONST) Then
-      SetErrorAt Unit, TypeToken, "Constants of type " & TypeTitle(TypeCode, False) & " are not supported yet."
-      Exit Function
-    End If
   End If
   Unit.Nodes(Node).Flags = TypeCode
   ResolveType = True
@@ -1834,8 +1832,13 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
       Case NODE_BRANCH, NODE_WHILE_TEST, NODE_UNTIL_TEST, NODE_FOR_VALUE
         If (Unit.Nodes(Statement).Flags <> 0) Then
           If Not CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
-          'A condition is True for any value but 0 (VB6: If 0.4 Then is True); a For's value is a whole number.
-          If (Unit.Nodes(Statement).Kind <> NODE_FOR_VALUE) Then Unit.Nodes(Unit.Nodes(Statement).Extra).Wanted = TYPE_BOOLEAN
+          'A condition is True for any value but 0 (VB6: If 0.4 Then is True); a For's value is of its counter's
+          'type: a whole number, or a Single or Double for such a counter (VB6, measured 2026-12-10).
+          If (Unit.Nodes(Statement).Kind <> NODE_FOR_VALUE) Then
+            Unit.Nodes(Unit.Nodes(Statement).Extra).Wanted = TYPE_BOOLEAN
+          Else
+            SetStoreWanted Unit, Unit.Nodes(Statement).Extra, Unit.Nodes(Unit.Nodes(Unit.Nodes(Statement).Parent).Link).Flags
+          End If
         End If
     End Select
     Statement = NextInSource(Unit, Statement, Procedure)
@@ -1893,13 +1896,12 @@ Private Function CheckSelectValue(Unit As SourceUnit, Scope As NameScope, ByVal 
   Ok = CheckExpression(Unit, Scope, Unit.Nodes(Node).Flags, Top)
   Scope.StringValue = 0
   If Not Ok Then Exit Function
-  If IsFloatType(Unit.Nodes(Top).Numeric) Then
-    SetErrorAt Unit, ExpressionStart(Unit, Top), "This is " & TypeTitle(Unit.Nodes(Top).Numeric, True) & "; Select Case and Case with a Single or Double " & _
-      "are not supported yet."
-    Exit Function
-  End If
   If (Unit.Nodes(Node).Kind = NODE_SELECT) Then
     If IsStringNode(Unit, Top) Then Unit.Nodes(Node).Size = 1
+    'A Single or Double stays one; each Case item is made its type, as a store would (VB6, measured
+    '2026-12-10: Select Case of a Long 2 matches Case 2.4, of a Single 0.1 a Double 0.1). A whole number's
+    'items are rounded (half to even), as they are for any whole-number use.
+    If IsFloatType(Unit.Nodes(Top).Numeric) Then Unit.Nodes(Top).Wanted = Unit.Nodes(Top).Numeric
   Else
     SelectNode = Unit.Nodes(Unit.Nodes(Node).Parent).Parent
     If (Unit.Nodes(SelectNode).Size = 1) Then
@@ -1913,6 +1915,7 @@ Private Function CheckSelectValue(Unit As SourceUnit, Scope As NameScope, ByVal 
         "program runs, LANGUAGE.md)."
       Exit Function
     End If
+    If IsFloatType(Unit.Nodes(Unit.Nodes(SelectNode).Extra).Numeric) Then Unit.Nodes(Top).Wanted = Unit.Nodes(Unit.Nodes(SelectNode).Extra).Numeric
   End If
   CheckSelectValue = True
 End Function
@@ -2667,7 +2670,8 @@ Private Function FillDefault(Unit As SourceUnit, ByVal Argument As Long, ByVal P
   End If
   Name = AddNode(Unit, NODE_NAME, Unit.Nodes(Argument).Token, 0)
   Unit.Nodes(Name).Link = Unit.Nodes(Parameter).Member
-  'Its value is a whole number; a Single or Double parameter takes it as one.
+  'Its value has the parameter's type: a Single's or Double's is already one (its bits, FloatBits).
+  If IsFloatType(Unit.Nodes(Parameter).Flags) Then Unit.Nodes(Name).Numeric = Unit.Nodes(Parameter).Flags
   SetStoreWanted Unit, Name, Unit.Nodes(Parameter).Flags
   Unit.Nodes(Argument).FirstChild = Name
   Unit.Nodes(Argument).LastChild = Name
@@ -3819,6 +3823,8 @@ Private Function ConstantOf(Unit As SourceUnit, ByVal Top As Long) As String
     If (Unit.Nodes(Number).Link = 0) Then Exit Function
     If (Unit.Nodes(Unit.Nodes(Number).Link).Kind <> NODE_CONST) Then Exit Function
     If (Unit.Nodes(Unit.Nodes(Number).Link).Flags = TYPE_STRING) Then Exit Function
+    'A Single or Double constant (its value: its bits) is worked out when the program runs.
+    If IsFloatType(Unit.Nodes(Unit.Nodes(Number).Link).Flags) Then Exit Function
     Value = Unit.Nodes(Unit.Nodes(Number).Link).Value
   Else
     Exit Function
@@ -4051,7 +4057,8 @@ Private Function FindProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Tok
   End If
 End Function
 
-'Checks the counter of a For loop: a declared whole-number variable; links the loop to its Dim.
+'Checks the counter of a For loop: a declared variable of a number type (a whole number, Single or Double);
+'links the loop to its Dim.
 Private Function CheckCounter(Unit As SourceUnit, Scope As NameScope, ByVal LoopNode As Long) As Boolean
   Dim Counter As Long
   Dim Member As Long
@@ -4082,11 +4089,11 @@ Private Function CheckCounter(Unit As SourceUnit, Scope As NameScope, ByVal Loop
     Exit Function
   End If
   If (Unit.Nodes(Unit.Nodes(LoopNode).Link).Bounds <> 0) Then
-    SetErrorAt Unit, Counter, TokenText(Unit, Counter) & " is an array; only a whole-number variable can be the counter of a For."
+    SetErrorAt Unit, Counter, TokenText(Unit, Counter) & " is an array; only a variable of a number type can be the counter of a For."
     Exit Function
   End If
   If (Unit.Nodes(Unit.Nodes(LoopNode).Link).Flags = TYPE_RECORD) Then
-    SetErrorAt Unit, Counter, TokenText(Unit, Counter) & " is a record; only a whole-number variable can be the counter of a For."
+    SetErrorAt Unit, Counter, TokenText(Unit, Counter) & " is a record; only a variable of a number type can be the counter of a For."
     Exit Function
   End If
   If (Unit.Nodes(Unit.Nodes(LoopNode).Link).Flags = TYPE_BOOLEAN) Then
@@ -4094,11 +4101,7 @@ Private Function CheckCounter(Unit As SourceUnit, Scope As NameScope, ByVal Loop
     Exit Function
   End If
   If (Unit.Nodes(Unit.Nodes(LoopNode).Link).Flags = TYPE_STRING) Then
-    SetErrorAt Unit, Counter, TokenText(Unit, Counter) & " is a String; only a whole-number variable can be the counter of a For."
-    Exit Function
-  End If
-  If IsFloatType(Unit.Nodes(Unit.Nodes(LoopNode).Link).Flags) Then
-    SetErrorAt Unit, Counter, "A " & TypeTitle(Unit.Nodes(Unit.Nodes(LoopNode).Link).Flags, False) & " as the counter of a For is not supported yet."
+    SetErrorAt Unit, Counter, TokenText(Unit, Counter) & " is a String; only a variable of a number type can be the counter of a For."
     Exit Function
   End If
   CheckCounter = True
@@ -4615,9 +4618,8 @@ Private Function SetNumeric(Unit As SourceUnit, ByVal Node As Long) As Boolean
         If ((Unit.Nodes(Found).Kind = NODE_DIM) And (Unit.Nodes(Found).Bounds <> 0) And (Unit.Nodes(Node).Kind <> NODE_INDEX)) Then
           'No number.
         ElseIf (Unit.Nodes(Found).Kind = NODE_CONST) Then
-          'A constant is a whole number (a Single or Double default of an Optional parameter too).
+          'A Single or Double constant's value is its bits (FloatBits), a whole number's a whole number.
           Numeric = NumericOfType(Unit.Nodes(Found).Flags)
-          If IsFloatType(Numeric) Then Numeric = 0
         Else
           Numeric = NumericOfType(ReferenceType(Unit, Node))
         End If
@@ -5037,6 +5039,12 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
   Dim Wrong As Long
   Dim TypeCode As Long
   Dim IsReason As Boolean
+  Dim Numerics() As Long
+  Dim LeftNumeric As Long
+  Dim RightNumeric As Long
+  Dim Numeric As Long
+  Dim Code As Long
+  Dim Text As String
 
   If (Unit.Nodes(Constant).Kind = NODE_CONST) Then
     If ((Unit.Nodes(Constant).Record <> 0) And (Unit.Nodes(Constant).Extra = 0)) Then
@@ -5057,20 +5065,45 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
   Next Node
   ReDim Values((Constant + 1) To Top) As String
   ReDim Kinds((Constant + 1) To Top) As Long
+  ReDim Numerics((Constant + 1) To Top) As Long
   For Node = (Constant + 1) To Top
     LeftValue = ""
     RightValue = ""
     LeftKind = VALUE_NUMBER
     RightKind = VALUE_NUMBER
+    LeftNumeric = 0
+    RightNumeric = 0
     If (Unit.Nodes(Node).FirstChild <> 0) Then
       LeftValue = Values(Unit.Nodes(Node).FirstChild)
       LeftKind = Kinds(Unit.Nodes(Node).FirstChild)
+      LeftNumeric = Numerics(Unit.Nodes(Node).FirstChild)
     End If
     If (Unit.Nodes(Node).LastChild <> 0) Then
       RightValue = Values(Unit.Nodes(Node).LastChild)
       RightKind = Kinds(Unit.Nodes(Node).LastChild)
+      RightNumeric = Numerics(Unit.Nodes(Node).LastChild)
     End If
     Kinds(Node) = VALUE_NUMBER
+    'A Single or Double (its value: its bits, FloatBits) is rounded to a whole number for the operators that
+    'work on whole numbers, as in a program (2.5 is 2); & of one would need its text, not supported here yet.
+    Select Case Unit.Nodes(Node).Kind
+      Case NODE_INT_DIVIDE, NODE_MOD, NODE_NOT, NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP
+        If IsFloatType(LeftNumeric) Then
+          If Not ConstantWhole(Unit, Constant, Unit.Nodes(Node).FirstChild, LeftValue) Then Exit Function
+          LeftNumeric = 0
+        End If
+        If IsFloatType(RightNumeric) Then
+          If Not ConstantWhole(Unit, Constant, Unit.Nodes(Node).LastChild, RightValue) Then Exit Function
+          RightNumeric = 0
+        End If
+      Case NODE_CONCAT
+        If (IsFloatType(LeftNumeric) Or IsFloatType(RightNumeric)) Then
+          If IsFloatType(LeftNumeric) Then Wrong = Unit.Nodes(Node).FirstChild Else Wrong = Unit.Nodes(Node).LastChild
+          SetErrorAt Unit, ExpressionStart(Unit, Wrong), "A Single or Double joined with & in " & ValueOwner(Unit, Constant, False) & _
+            " is not supported yet; write its text in quotes."
+          Exit Function
+        End If
+    End Select
     If ((LeftKind = VALUE_STRING) Or (RightKind = VALUE_STRING)) Then
       'Only &, + and comparisons take a String here (VB6: Type mismatch for the others).
       If (LeftKind = VALUE_STRING) Then Wrong = Unit.Nodes(Node).FirstChild Else Wrong = Unit.Nodes(Node).LastChild
@@ -5093,13 +5126,46 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
           Exit Function
       End Select
     End If
+    'The kind of number it gives (Numeric, as SetNumeric works it out for a program); a Single or Double
+    'operation works on its operands made that type.
+    Numeric = 0
+    Select Case Unit.Nodes(Node).Kind
+      Case NODE_ADD, NODE_SUBTRACT, NODE_MULTIPLY, NODE_DIVIDE
+        Numeric = CombinedNumeric(LeftNumeric, RightNumeric)
+        If ((Unit.Nodes(Node).Kind = NODE_DIVIDE) And Not IsFloatType(Numeric)) Then Numeric = TYPE_DOUBLE
+      Case NODE_COMPARE
+        Numeric = CombinedNumeric(LeftNumeric, RightNumeric)
+        If (((LeftNumeric = TYPE_SINGLE) And (RightNumeric = TYPE_DOUBLE)) Or ((LeftNumeric = TYPE_DOUBLE) And (RightNumeric = TYPE_SINGLE))) Then Numeric = TYPE_SINGLE
+      Case NODE_POWER
+        Numeric = TYPE_DOUBLE
+      Case NODE_NEGATE
+        Numeric = LeftNumeric
+      Case NODE_INT_DIVIDE, NODE_MOD, NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP
+        If ((LeftNumeric = NUMERIC_SMALL) And (RightNumeric = NUMERIC_SMALL)) Then Numeric = NUMERIC_SMALL
+      Case NODE_NOT
+        If (LeftNumeric = NUMERIC_SMALL) Then Numeric = NUMERIC_SMALL
+    End Select
+    If (IsFloatType(Numeric) And (LeftKind <> VALUE_STRING) And (Unit.Nodes(Node).Kind <> NODE_NEGATE)) Then
+      If Not ConstantFloat(Unit, Constant, Unit.Nodes(Node).FirstChild, LeftValue, LeftNumeric, Numeric) Then Exit Function
+      If Not ConstantFloat(Unit, Constant, Unit.Nodes(Node).LastChild, RightValue, RightNumeric, Numeric) Then Exit Function
+    End If
     Select Case Unit.Nodes(Node).Kind
       Case NODE_NUMBER
         If Not CheckNumber(Unit, Node, Top) Then Exit Function
         Values(Node) = WholeFromDecimal(NumberValue(Unit, Node), Overflow)
+        Call ReadNumber(TokenText(Unit, Unit.Nodes(Node).Extra), Text, Code)
+        If (Code = TYPE_INTEGER) Then Numeric = NUMERIC_SMALL
+      Case NODE_FLOAT
+        Text = FloatBits(TokenText(Unit, Unit.Nodes(Node).Token), Values(Node))
+        If (Len(Text) > 0) Then
+          SetErrorAt Unit, Unit.Nodes(Node).Token, Text
+          Exit Function
+        End If
+        If IsSingleText(TokenText(Unit, Unit.Nodes(Node).Token)) Then Numeric = TYPE_SINGLE Else Numeric = TYPE_DOUBLE
       Case NODE_BOOLEAN
         Values(Node) = WholeFromBoolean(Unit.Nodes(Node).Flags <> 0)
         Kinds(Node) = VALUE_BOOLEAN
+        Numeric = NUMERIC_SMALL
       Case NODE_NAME
         Found = FindConstant(Unit, Scope, Constant, Node)
         If (Found = 0) Then Exit Function
@@ -5116,6 +5182,7 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
         ElseIf (Unit.Nodes(Found).Flags = TYPE_BOOLEAN) Then
           Kinds(Node) = VALUE_BOOLEAN
         End If
+        Numeric = NumericOfType(Unit.Nodes(Found).Flags)
       Case NODE_STRING
         Values(Node) = StringTokenValue(Unit, Unit.Nodes(Node).Token)
         Kinds(Node) = VALUE_STRING
@@ -5145,20 +5212,38 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
           "; it can only use numbers and other constants (VB6: Constant expression required)."
         Exit Function
       Case NODE_NEGATE
-        Values(Node) = WholeNegate(LeftValue, Overflow)
+        If IsFloatType(Numeric) Then
+          Values(Node) = FloatNegate(LeftValue)
+        Else
+          Values(Node) = WholeNegate(LeftValue, Overflow)
+        End If
       Case NODE_ADD
         If (LeftKind = VALUE_STRING) Then
           'Two Strings (one alone was refused above): + joins them, as &.
           Values(Node) = LeftValue & Mid$(RightValue, 2)
           Kinds(Node) = VALUE_STRING
           If Not IsConstantLengthFine(Unit, Constant, Values(Node)) Then Exit Function
+        ElseIf IsFloatType(Numeric) Then
+          If Not ConstantFloatStep(Unit, Constant, Node, "+", LeftValue, RightValue, Numeric, Values(Node)) Then Exit Function
         Else
           Values(Node) = WholeAdd(LeftValue, RightValue, Overflow)
         End If
       Case NODE_SUBTRACT
-        Values(Node) = WholeSubtract(LeftValue, RightValue, Overflow)
+        If IsFloatType(Numeric) Then
+          If Not ConstantFloatStep(Unit, Constant, Node, "-", LeftValue, RightValue, Numeric, Values(Node)) Then Exit Function
+        Else
+          Values(Node) = WholeSubtract(LeftValue, RightValue, Overflow)
+        End If
       Case NODE_MULTIPLY
-        Values(Node) = WholeMultiply(LeftValue, RightValue, Overflow)
+        If IsFloatType(Numeric) Then
+          If Not ConstantFloatStep(Unit, Constant, Node, "*", LeftValue, RightValue, Numeric, Values(Node)) Then Exit Function
+        Else
+          Values(Node) = WholeMultiply(LeftValue, RightValue, Overflow)
+        End If
+      Case NODE_DIVIDE
+        If Not ConstantFloatStep(Unit, Constant, Node, "/", LeftValue, RightValue, Numeric, Values(Node)) Then Exit Function
+      Case NODE_POWER
+        If Not ConstantFloatStep(Unit, Constant, Node, "^", LeftValue, RightValue, Numeric, Values(Node)) Then Exit Function
       Case NODE_INT_DIVIDE, NODE_MOD
         WholeDivide LeftValue, RightValue, Quotient, Remainder, Failed, Overflow
         If Failed Then
@@ -5169,10 +5254,13 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
       Case NODE_COMPARE
         If (LeftKind = VALUE_STRING) Then
           Values(Node) = WholeFromBoolean(IsComparisonTrue(StringOrder(LeftValue, RightValue), Unit.Nodes(Node).Flags))
+        ElseIf IsFloatType(Numeric) Then
+          Values(Node) = WholeFromBoolean(IsComparisonTrue(FloatCompare(LeftValue, RightValue), Unit.Nodes(Node).Flags))
         Else
           Values(Node) = WholeFromBoolean(IsComparisonTrue(WholeCompare(LeftValue, RightValue), Unit.Nodes(Node).Flags))
         End If
         Kinds(Node) = VALUE_BOOLEAN
+        Numeric = NUMERIC_SMALL
       Case NODE_NOT
         Values(Node) = WholeNot(LeftValue)
         Kinds(Node) = LeftKind
@@ -5186,14 +5274,11 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
         Values(Node) = WholeNot(WholeBitwise(LeftValue, RightValue, "xor"))
       Case NODE_IMP
         Values(Node) = WholeBitwise(WholeNot(LeftValue), RightValue, "or")
-      Case NODE_FLOAT, NODE_DIVIDE, NODE_POWER
-        SetErrorAt Unit, Unit.Nodes(Node).Token, "Single and Double values (numbers with a point, an exponent, ! or #, / and ^) cannot be part of " & _
-          "a constant's value yet."
-        Exit Function
       Case Else
         SetErrorAt Unit, Unit.Nodes(Node).Token, "This cannot be part of a constant's value yet."
         Exit Function
     End Select
+    Numerics(Node) = Numeric
     Select Case Unit.Nodes(Node).Kind
       Case NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP
         'Of two Booleans a Boolean, as in a program (SetValueKind): & writes it as True or False.
@@ -5231,6 +5316,31 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
       "into a String; that is not supported yet. Write it in quotes (""5"")."
     Exit Function
   End If
+  If IsFloatType(Numerics(Top)) Then
+    'A Single or Double: a constant without a type gets its type (VB6: Const A = 0.1 is a Double, Const F = 0.5! a
+    'Single); a Single or Double constant takes it as that type, a Boolean one as True unless it is 0, and any
+    'other (an array's bound and an Enum's member too) as a whole number, rounded half to even (VB6: Const L As
+    'Long = 2.5 is 2).
+    If ((TypeCode = TYPE_NONE) And (Unit.Nodes(Constant).Kind = NODE_CONST)) Then
+      If (Unit.Nodes(Constant).Record = 0) Then TypeCode = Numerics(Top)
+    End If
+    If IsFloatType(TypeCode) Then
+      If Not ConstantFloat(Unit, Constant, Top, Values(Top), Numerics(Top), TypeCode) Then Exit Function
+    ElseIf (TypeCode = TYPE_BOOLEAN) Then
+      Values(Top) = WholeFromBoolean(Not FloatIsZero(Values(Top)))
+    Else
+      If Not ConstantWhole(Unit, Constant, Top, Values(Top)) Then Exit Function
+    End If
+  ElseIf IsFloatType(TypeCode) Then
+    'A whole number for a Single or Double constant (or the default of such an Optional parameter): made one.
+    Values(Top) = FloatFromDecimal(WholeToDecimal(Values(Top)), (TypeCode = TYPE_SINGLE))
+  End If
+  If IsFloatType(TypeCode) Then
+    Unit.Nodes(Constant).Flags = TypeCode
+    Unit.Nodes(Constant).Value = Values(Top)
+    EvaluateConstant = True
+    Exit Function
+  End If
   If (TypeCode = TYPE_NONE) Then
     If ((Unit.Nodes(Top).Kind = NODE_COMPARE) Or (Unit.Nodes(Top).Kind = NODE_BOOLEAN)) Then
       TypeCode = TYPE_BOOLEAN
@@ -5244,14 +5354,6 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
   End If
   If (TypeCode = TYPE_BOOLEAN) Then
     Values(Top) = WholeFromBoolean(Not WholeIsZero(Values(Top)))
-  ElseIf IsFloatType(TypeCode) Then
-    'The default of an Optional Single or Double parameter: a whole number, made a Single or Double where it is
-    'passed (through 64 bits).
-    If Not WholeIsBetween(Values(Top), TypeSmallest(TYPE_LONGLONG), TypeLargest(TYPE_LONGLONG)) Then
-      SetErrorAt Unit, Unit.Nodes(Constant).Token, "The value of " & ConstantTitle(Unit, Constant) & ", " & _
-        Shortened(WholeToDecimal(Values(Top))) & ", is too large here: a whole number for " & TypeTitle(TypeCode, True) & " must fit a LongLong."
-      Exit Function
-    End If
   ElseIf Not WholeIsBetween(Values(Top), TypeSmallest(TypeCode), TypeLargest(TypeCode)) Then
     SetErrorAt Unit, Unit.Nodes(Constant).Token, "The value of " & ConstantTitle(Unit, Constant) & ", " & _
       Shortened(WholeToDecimal(Values(Top))) & ", does not fit in " & TypeTitle(TypeCode, True) & " (" & TypeSmallest(TypeCode) & _
@@ -5261,6 +5363,82 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
   Unit.Nodes(Constant).Flags = TypeCode
   Unit.Nodes(Constant).Value = Values(Top)
   EvaluateConstant = True
+End Function
+
+'Makes Value, the value of a node of a constant's expression (Node) of the kind Numeric (modUnit), a Single or
+'Double (Wanted) as a program would: a whole number to the nearest one, a Double to the nearest Single (one too
+'large for a Single is refused, VB6: Overflow). Values of Singles and Doubles are their bits (FloatBits). Returns
+'False after recording an error.
+Private Function ConstantFloat(Unit As SourceUnit, ByVal Constant As Long, ByVal Node As Long, ByRef Value As String, ByVal Numeric As Long, ByVal Wanted As Long) As Boolean
+  Dim Result As String
+
+  If IsFloatType(Numeric) Then
+    If ((Wanted = TYPE_SINGLE) And (Numeric = TYPE_DOUBLE)) Then
+      If Not FloatToSingle(Value, Result) Then
+        SetErrorAt Unit, ExpressionStart(Unit, Node), "This is too large for a Single (about 3.4E+38 at most) in the value of " & _
+          ConstantTitle(Unit, Constant) & " (VB6: Overflow)."
+        Exit Function
+      End If
+      Value = Result
+    End If
+  Else
+    Value = FloatFromDecimal(WholeToDecimal(Value), (Wanted = TYPE_SINGLE))
+  End If
+  ConstantFloat = True
+End Function
+
+'Makes Value, a Single or Double (its bits, FloatBits) of a node of a constant's expression (Node), a whole
+'number, rounded half to even as a program does; one beyond a LongLong is refused (a program gives error 6).
+'Returns False after recording an error.
+Private Function ConstantWhole(Unit As SourceUnit, ByVal Constant As Long, ByVal Node As Long, ByRef Value As String) As Boolean
+  Dim Text As String
+  Dim Overflow As Boolean
+  Dim Result As String
+
+  If FloatToDecimal(Value, Text) Then Result = WholeFromDecimal(Text, Overflow)
+  If (Len(Result) = 0) Then Overflow = True
+  If Not Overflow Then Overflow = Not WholeIsBetween(Result, TypeSmallest(TYPE_LONGLONG), TypeLargest(TYPE_LONGLONG))
+  If Overflow Then
+    SetErrorAt Unit, ExpressionStart(Unit, Node), "This is too large to be made a whole number (a LongLong) in the value of " & _
+      ConstantTitle(Unit, Constant) & " (VB6: Overflow)."
+    Exit Function
+  End If
+  Value = Result
+  ConstantWhole = True
+End Function
+
+'Works out a + - * / or ^ (Operation) of two Singles or Doubles (their bits, FloatBits; both of the kind Numeric,
+'^ of two Doubles) in a constant's expression (Node: the operator) as a program would, and sets Result. Refuses
+'what a program would fail on (VB6 refuses it when compiling: Overflow, Division by zero, Invalid procedure
+'call), and a ^ whose power is no whole number (not supported yet). Returns False after recording an error.
+Private Function ConstantFloatStep(Unit As SourceUnit, ByVal Constant As Long, ByVal Node As Long, ByVal Operation As String, _
+    ByVal LeftValue As String, ByVal RightValue As String, ByVal Numeric As Long, ByRef Result As String) As Boolean
+  Dim Code As Long
+
+  If (Operation = "^") Then
+    Code = FloatPower(LeftValue, RightValue, Result)
+  Else
+    Code = FloatArithmetic(Operation, LeftValue, RightValue, (Numeric = TYPE_SINGLE), Result)
+  End If
+  Select Case Code
+    Case 0
+      ConstantFloatStep = True
+    Case 11
+      SetErrorAt Unit, Unit.Nodes(Node).Token, "Division by zero in the value of " & ConstantTitle(Unit, Constant) & "."
+    Case 5
+      SetErrorAt Unit, Unit.Nodes(Node).Token, "0 ^ a power below 0 in the value of " & ConstantTitle(Unit, Constant) & _
+        " (VB6: Invalid procedure call or argument)."
+    Case -1
+      SetErrorAt Unit, Unit.Nodes(Node).Token, "^ in " & ValueOwner(Unit, Constant, False) & " works only with a whole-number power from -1100 to " & _
+        "1100 so far (and a result it can work out exactly); work it out in the program instead."
+    Case Else
+      If (Operation = "/") And FloatIsZero(LeftValue) Then
+        SetErrorAt Unit, Unit.Nodes(Node).Token, "0 / 0 in the value of " & ConstantTitle(Unit, Constant) & " (VB6: Overflow)."
+      Else
+        SetErrorAt Unit, Unit.Nodes(Node).Token, "The value of " & ConstantTitle(Unit, Constant) & " is too large for " & _
+          TypeTitle(Numeric, True) & " while it is worked out (VB6: Overflow)."
+      End If
+  End Select
 End Function
 
 'Gives a member of an Enum written without a value (Constant) the value of the member before it plus 1, or 0
@@ -5637,6 +5815,8 @@ Private Function CheckLoneNumber(Unit As SourceUnit, ByVal Top As Long, ByVal Ta
   ElseIf (Unit.Nodes(Number).Kind = NODE_NAME) Then
     If (Unit.Nodes(Unit.Nodes(Number).Link).Kind <> NODE_CONST) Then
       'Not a constant.
+    ElseIf IsFloatType(Unit.Nodes(Unit.Nodes(Number).Link).Flags) Then
+      'A Single or Double constant is rounded, and checked, when the program runs (error 6).
     ElseIf (Unit.Nodes(Unit.Nodes(Number).Link).Flags <> TYPE_STRING) Then
       Value = WholeToDecimal(Unit.Nodes(Unit.Nodes(Number).Link).Value)
       Written = TokenText(Unit, Unit.Nodes(Number).Token)

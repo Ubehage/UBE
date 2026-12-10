@@ -2686,9 +2686,9 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
           Else
             Value = EmitValue(Unit, State, Node, Label & ".value", LoopEnd)
             'Kept in memory: Resume Next may go to a Case item from outside the Select Case.
-            State.EntryAllocas = State.EntryAllocas & vbLf & "  %" & Label & ".selected = alloca i128"
+            State.EntryAllocas = State.EntryAllocas & vbLf & "  %" & Label & ".selected = alloca " & SelectKind(Unit, Node)
             AddFrame State, 16
-            AddLine State, "  store i128 " & Value & ", ptr %" & Label & ".selected"
+            AddLine State, "  store " & SelectKind(Unit, Node) & " " & Value & ", ptr %" & Label & ".selected"
           End If
           If (Unit.Nodes(Node).FirstChild = 0) Then
             AddLine State, "  br label %" & Label & ".end"
@@ -2786,6 +2786,8 @@ Private Function EmitCaseStart(Unit As SourceUnit, State As EmitState, ByVal Cas
   Dim NoMatch As String
   Dim Bound As String
   Dim Test As String
+  Dim Kind As String
+  Dim Compare As String
 
   Name = Label & ".c" & CStr(CaseNode)
   If (Unit.Nodes(CaseNode).NextSibling <> 0) Then
@@ -2820,18 +2822,21 @@ Private Function EmitCaseStart(Unit As SourceUnit, State As EmitState, ByVal Cas
         AddLine State, "  " & Test & " = icmp " & PredicateOf(Unit.Nodes(Item).Link) & " i32 " & Bound & ", 0"
       End If
     Else
-      AddLine State, "  " & Value & " = load i128, ptr %" & Label & ".selected"
+      'Numbers: 128-bit whole numbers, or Singles or Doubles (the items are made the Select's type: modCheck).
+      Kind = SelectKind(Unit, Unit.Nodes(CaseNode).Parent)
+      If (Kind = "i128") Then Compare = "icmp " Else Compare = "fcmp "
+      AddLine State, "  " & Value & " = load " & Kind & ", ptr %" & Label & ".selected"
       Bound = EmitValue(Unit, State, Item, ItemName, NoMatch)
       Test = NewTemp(State)
       If (Unit.Nodes(Item).Kind = NODE_CASE_LOW) Then
-        AddLine State, "  " & Test & " = icmp sge i128 " & Value & ", " & Bound
+        AddLine State, "  " & Test & " = " & Compare & CasePredicate(Kind, COMPARE_GREATER_OR_EQUAL) & " " & Kind & " " & Value & ", " & Bound
         AddLine State, "  br i1 " & Test & ", label %" & ItemName & ".high, label %" & NoMatch
         AddLine State, ItemName & ".high:"
         Bound = EmitValue(Unit, State, Unit.Nodes(Item).NextSibling, ItemName & ".h", NoMatch)
         Test = NewTemp(State)
-        AddLine State, "  " & Test & " = icmp sle i128 " & Value & ", " & Bound
+        AddLine State, "  " & Test & " = " & Compare & CasePredicate(Kind, COMPARE_LESS_OR_EQUAL) & " " & Kind & " " & Value & ", " & Bound
       Else
-        AddLine State, "  " & Test & " = icmp " & PredicateOf(Unit.Nodes(Item).Link) & " i128 " & Value & ", " & Bound
+        AddLine State, "  " & Test & " = " & Compare & CasePredicate(Kind, Unit.Nodes(Item).Link) & " " & Kind & " " & Value & ", " & Bound
       End If
     End If
     AddLine State, "  br i1 " & Test & ", label %" & Name & ".then, label %" & NoMatch
@@ -2897,6 +2902,25 @@ Private Function EmitCaseOrder(Unit As SourceUnit, State As EmitState, ByVal Ite
   AddLine State, "  br label %" & Prefix & ".ok"
   EmitErrorExits State, Prefix, ErrorLabel
   AddLine State, Prefix & ".ok:"
+End Function
+
+'Returns the IR type a Select Case on numbers (Node: its NODE_SELECT) keeps its value in: float or double for
+'a Single or Double, else i128.
+Private Function SelectKind(Unit As SourceUnit, ByVal Node As Long) As String
+  If IsFloatType(Unit.Nodes(Unit.Nodes(Node).Extra).Numeric) Then
+    SelectKind = IRType(Unit.Nodes(Unit.Nodes(Node).Extra).Numeric)
+  Else
+    SelectKind = "i128"
+  End If
+End Function
+
+'Returns the LLVM predicate of a COMPARE_ value for a Select Case kept as Kind (SelectKind).
+Private Function CasePredicate(ByVal Kind As String, ByVal Comparison As Long) As String
+  If (Kind = "i128") Then
+    CasePredicate = PredicateOf(Comparison)
+  Else
+    CasePredicate = FloatPredicateOf(Comparison)
+  End If
 End Function
 
 'Tells whether a node is an item of a Case (0 is none).
@@ -3736,7 +3760,10 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
         State.Values(Node) = Operation
       Case NODE_NAME
         If (Unit.Nodes(Unit.Nodes(Node).Link).Kind = NODE_CONST) Then
-          If (Unit.Nodes(Unit.Nodes(Node).Link).Flags <> TYPE_STRING) Then
+          If IsFloatType(Unit.Nodes(Unit.Nodes(Node).Link).Flags) Then
+            'A Single or Double: its bits, as LLVM writes a Double (FloatBits).
+            State.Values(Node) = Unit.Nodes(Unit.Nodes(Node).Link).Value
+          ElseIf (Unit.Nodes(Unit.Nodes(Node).Link).Flags <> TYPE_STRING) Then
             State.Values(Node) = WholeToDecimal(Unit.Nodes(Unit.Nodes(Node).Link).Value)
           ElseIf (Len(Unit.Nodes(Unit.Nodes(Node).Link).Value) = 1) Then
             'The empty String.
@@ -4857,6 +4884,10 @@ Private Function EmitForStart(Unit As SourceUnit, State As EmitState, ByVal Loop
   If (StepNode <> 0) Then
     If (Unit.Nodes(StepNode).Kind <> NODE_FOR_VALUE) Then StepNode = 0
   End If
+  If IsFloatType(Unit.Nodes(Declaration).Flags) Then
+    EmitForStart = EmitFloatForStart(Unit, State, Declaration, StartNode, EndNode, StepNode, Label)
+    Exit Function
+  End If
   'The end and the step live in memory of the procedure, so a GoTo into the loop finds them: the last ones
   'when the loop ran before (VB6, measured 2026-12-09), else end 0 and step 1 (VB6: whatever is in memory).
   AddFrame State, 32
@@ -4889,15 +4920,71 @@ Private Function EmitForStart(Unit As SourceUnit, State As EmitState, ByVal Loop
   AddLine State, Label & ".body:"
 End Function
 
+'Writes the start of a For loop whose counter (its Dim: Declaration) is a Single or Double, as EmitForStart does
+'for a whole number: start, end and step are already of the counter's type (their Wanted), and one too large
+'for it is error 6 that skips the loop (VB6 stores infinity). The counter goes on while it has not passed the
+'end, compared in its own type (VB6, measured 2026-12-10: a Single counter from 0.1 To 0.3 Step 0.1 runs 3
+'times). Returns the loop's first statement.
+Private Function EmitFloatForStart(Unit As SourceUnit, State As EmitState, ByVal Declaration As Long, ByVal StartNode As Long, _
+    ByVal EndNode As Long, ByVal StepNode As Long, ByVal Label As String) As Long
+  Dim Kind As String
+  Dim Counter As String
+  Dim StartValue As String
+  Dim EndValue As String
+  Dim StepValue As String
+
+  Kind = IRType(Unit.Nodes(Declaration).Flags)
+  AddFrame State, 16
+  State.EntryAllocas = State.EntryAllocas & vbLf & "  %" & Label & ".endp = alloca " & Kind & vbLf & "  store " & Kind & " 0.0, ptr %" & Label & ".endp" & _
+    vbLf & "  %" & Label & ".stepp = alloca " & Kind & vbLf & "  store " & Kind & " 1.0, ptr %" & Label & ".stepp"
+  StartValue = EmitValue(Unit, State, StartNode, Label & ".start", Label & ".end")
+  EndValue = EmitValue(Unit, State, EndNode, Label & ".limit", Label & ".end")
+  If (StepNode <> 0) Then
+    StepValue = EmitValue(Unit, State, StepNode, Label & ".step", Label & ".end")
+    EmitFloatForStart = Unit.Nodes(StepNode).NextSibling
+  Else
+    StepValue = "1.0"
+    EmitFloatForStart = Unit.Nodes(EndNode).NextSibling
+  End If
+  AddLine State, "  store " & Kind & " " & StartValue & ", ptr " & VariableName(Unit, Declaration)
+  AddLine State, "  store " & Kind & " " & EndValue & ", ptr %" & Label & ".endp"
+  AddLine State, "  store " & Kind & " " & StepValue & ", ptr %" & Label & ".stepp"
+  AddLine State, "  br label %" & Label & ".head"
+  AddLine State, Label & ".head:"
+  Counter = LoadVariable(Unit, State, Declaration)
+  AddLine State, "  %" & Label & ".limitv = load " & Kind & ", ptr %" & Label & ".endp"
+  AddLine State, "  %" & Label & ".stepv = load " & Kind & ", ptr %" & Label & ".stepp"
+  AddLine State, "  %" & Label & ".up = fcmp oge " & Kind & " %" & Label & ".stepv, 0.0"
+  AddLine State, "  %" & Label & ".below = fcmp ole " & Kind & " " & Counter & ", %" & Label & ".limitv"
+  AddLine State, "  %" & Label & ".above = fcmp oge " & Kind & " " & Counter & ", %" & Label & ".limitv"
+  AddLine State, "  %" & Label & ".go = select i1 %" & Label & ".up, i1 %" & Label & ".below, i1 %" & Label & ".above"
+  AddLine State, "  br i1 %" & Label & ".go, label %" & Label & ".body, label %" & Label & ".end"
+  AddLine State, Label & ".body:"
+End Function
+
 'Writes the Next of a For loop: adds the step to the counter and goes back to the head. A counter that
-'would not fit its type is error 6 and leaves the loop; the counter keeps its last value (as in VB6).
+'would not fit its type is error 6 and leaves the loop; the counter keeps its last value (as in VB6 for a
+'whole number; VB6 stores infinity in a Single or Double, UBE keeps the last value as any store does).
 Private Sub EmitForNext(Unit As SourceUnit, State As EmitState, ByVal LoopNode As Long, ByVal Label As String)
   Dim Counter As String
+  Dim Kind As String
 
   AddLine State, "  br label %" & Label & ".nextstart"
   AddLine State, Label & ".nextstart:"
   State.RetryLabel = Label & ".nextstart"
   Counter = LoadVariable(Unit, State, Unit.Nodes(LoopNode).Link)
+  If IsFloatType(Unit.Nodes(Unit.Nodes(LoopNode).Link).Flags) Then
+    Kind = IRType(Unit.Nodes(Unit.Nodes(LoopNode).Link).Flags)
+    AddLine State, "  %" & Label & ".nextstep = load " & Kind & ", ptr %" & Label & ".stepp"
+    AddLine State, "  %" & Label & ".next = fadd " & Kind & " " & Counter & ", %" & Label & ".nextstep"
+    EmitFiniteCheck State, "%" & Label & ".next", Kind, Label & ".count"
+    AddLine State, "  store " & Kind & " %" & Label & ".next, ptr " & VariableName(Unit, Unit.Nodes(LoopNode).Link)
+    AddLine State, "  br label %" & Label & ".head"
+    AddLine State, Label & ".count.overflow:"
+    EmitSetError State, ERROR_OVERFLOW
+    EmitErrorJump State, NewSite(State, Label & ".end"), Label & ".end"
+    Exit Sub
+  End If
   AddLine State, "  %" & Label & ".nextstep = load i128, ptr %" & Label & ".stepp"
   AddLine State, "  %" & Label & ".next = add i128 " & Counter & ", %" & Label & ".nextstep"
   EmitStore Unit, State, "%" & Label & ".next", Unit.Nodes(LoopNode).Link, Label & ".count", Label & ".end"
