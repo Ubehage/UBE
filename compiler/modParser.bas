@@ -56,27 +56,36 @@ End Function
 'here when one does.
 Private Sub ParseTopLevel(Unit As SourceUnit, ByRef AfterProcedure As Boolean)
   Dim Token As Long
-  Dim IsProcedureStart As Boolean
+  Dim Words As Long
+  Dim ScopeToken As Long
+  Dim Index As Long
   Dim Before As Long
   Dim Node As Long
 
   Token = Unit.Cursor
-  IsProcedureStart = (TokenIs(Unit, (Token + 1), "sub") Or TokenIs(Unit, (Token + 1), "function"))
+  Words = ProcedureWords(Unit, Token)
   If TokenIs(Unit, Token, "attribute") Then
     ParseAttribute Unit
   ElseIf TokenIs(Unit, Token, "option") Then
     ParseOption Unit, AfterProcedure
-  ElseIf (TokenIs(Unit, Token, "sub") Or TokenIs(Unit, Token, "function")) Then
-    AfterProcedure = True
-    ParseProcedure Unit, Token
-  ElseIf ((TokenIs(Unit, Token, "public") Or TokenIs(Unit, Token, "private")) And IsProcedureStart) Then
-    If (TokenIs(Unit, Token, "private") And TokenIs(Unit, (Token + 2), "main")) Then
-      SetErrorAt Unit, Token, "Main cannot be Private: the program could not start in it."
+  ElseIf (Words >= 0) Then
+    'A Sub or Function, after Public or Private and Static in either order (VB6). The node starts at Public or
+    'Private, which tells whether other modules see it.
+    ScopeToken = Token
+    Unit.InStaticProcedure = 0
+    For Index = Token To (Token + Words - 1)
+      If TokenIs(Unit, Index, "static") Then Unit.InStaticProcedure = 1 Else ScopeToken = Index
+    Next Index
+    If (TokenIs(Unit, ScopeToken, "private") And TokenIs(Unit, (Token + Words + 1), "main")) Then
+      SetErrorAt Unit, ScopeToken, "Main cannot be Private: the program could not start in it."
     Else
       AfterProcedure = True
-      Unit.Cursor = (Unit.Cursor + 1)
-      ParseProcedure Unit, Token
+      Unit.Cursor = (Token + Words)
+      ParseProcedure Unit, ScopeToken
     End If
+    Unit.InStaticProcedure = 0
+  ElseIf TokenIs(Unit, Token, "static") Then
+    SetErrorAt Unit, Token, "Static can only start a Sub or Function here, once; a Static variable belongs inside a Sub or Function (VB6: Invalid outside procedure)."
   ElseIf (TokenIs(Unit, Token, "type") Or (IsScopeWord(Unit, Token) And TokenIs(Unit, (Token + 1), "type"))) Then
     'A user-defined type: before the first procedure, as in VB6 ("Only comments may appear after End Sub").
     If AfterProcedure Then
@@ -123,7 +132,7 @@ Private Sub ParseTopLevel(Unit As SourceUnit, ByRef AfterProcedure As Boolean)
       Exit Sub
     End If
     Before = Unit.Nodes(Unit.Root).LastChild
-    ParseDim Unit, Unit.Root
+    ParseDim Unit, Unit.Root, False
     If HasError(Unit) Then Exit Sub
     If (TokenIs(Unit, Token, "public") Or TokenIs(Unit, Token, "global")) Then
       'Other modules see these (VB6: Global is Public; Dim and Private keep them in their module).
@@ -144,6 +153,29 @@ Private Sub ParseTopLevel(Unit As SourceUnit, ByRef AfterProcedure As Boolean)
     SetErrorAt Unit, Token, "Only a Sub or a Function can be written here; statements belong inside them."
   End If
 End Sub
+
+'Returns how many of the words Public, Private and Static (Public or Private once, Static once) come before
+'Sub or Function from Token on, or -1 when no Sub or Function follows them.
+Private Function ProcedureWords(Unit As SourceUnit, ByVal Token As Long) As Long
+  Dim Count As Long
+  Dim SeenScope As Boolean
+  Dim SeenStatic As Boolean
+
+  Do
+    If (TokenIs(Unit, (Token + Count), "sub") Or TokenIs(Unit, (Token + Count), "function")) Then
+      ProcedureWords = Count
+      Exit Function
+    ElseIf (TokenIs(Unit, (Token + Count), "static") And Not SeenStatic) Then
+      SeenStatic = True
+    ElseIf ((TokenIs(Unit, (Token + Count), "public") Or TokenIs(Unit, (Token + Count), "private")) And Not SeenScope) Then
+      SeenScope = True
+    Else
+      ProcedureWords = -1
+      Exit Function
+    End If
+    Count = (Count + 1)
+  Loop
+End Function
 
 'Parses Attribute <name> = "<text>", the line VB6 writes at the top of a module. The node keeps the name's
 'token in Extra and the string's in Flags.
@@ -303,10 +335,11 @@ Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
         SetErrorAt Unit, Token, "This End does not match " & Title & "; End " & Kind & " was expected."
       End If
       Exit Sub
-    ElseIf (IsScopeWord(Unit, Token) And (TokenIs(Unit, (Token + 1), "const") Or TokenIs(Unit, (Token + 1), "dim"))) Then
+    ElseIf (IsScopeWord(Unit, Token) And (TokenIs(Unit, (Token + 1), "const") Or TokenIs(Unit, (Token + 1), "dim") Or (TokenIs(Unit, (Token + 1), "static") And (ProcedureWords(Unit, Token) < 0)))) Then
       SetErrorAt Unit, Token, TokenText(Unit, Token) & " cannot be used inside a procedure: what a procedure declares is its own (VB6: Invalid attribute in Sub or Function)."
       Exit Sub
-    ElseIf (TokenIs(Unit, Token, "sub") Or TokenIs(Unit, Token, "function") Or TokenIs(Unit, Token, "public") Or TokenIs(Unit, Token, "private")) Then
+    ElseIf (TokenIs(Unit, Token, "sub") Or TokenIs(Unit, Token, "function") Or TokenIs(Unit, Token, "public") Or TokenIs(Unit, Token, "private") Or _
+      (ProcedureWords(Unit, Token) > 0)) Then
       SetErrorAt Unit, Token, "A procedure cannot be inside another one; End " & Kind & " is missing above this line."
       Exit Sub
     End If
@@ -1525,7 +1558,11 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
   Dim Closing As Long
 
   If TokenIs(Unit, Unit.Cursor, "dim") Then
-    ParseDim Unit, Container
+    ParseDim Unit, Container, False
+    Exit Sub
+  End If
+  If TokenIs(Unit, Unit.Cursor, "static") Then
+    ParseDim Unit, Container, True
     Exit Sub
   End If
   If TokenIs(Unit, Unit.Cursor, "const") Then
@@ -2011,9 +2048,10 @@ Private Function ParseArguments(Unit As SourceUnit, ByVal Depth As Long, ByVal I
   ParseArguments = True
 End Function
 
-'Parses Dim <name> As <type> [, <name> As <type>]...; each variable becomes a Dim node of the procedure.
-'The types are checked later (modCheck).
-Private Sub ParseDim(Unit As SourceUnit, ByVal Procedure As Long)
+'Parses Dim (or Static, Private, Public, Global) <name> As <type> [, <name> As <type>]...; each variable
+'becomes a Dim node of Procedure (the module, a procedure or a block in one). A Static one, or any of a Static
+'Sub or Function, keeps its value between calls (VARIABLE_STATIC). The types are checked later (modCheck).
+Private Sub ParseDim(Unit As SourceUnit, ByVal Procedure As Long, ByVal IsStatic As Boolean)
   Dim Node As Long
 
   Call TakeToken(Unit)
@@ -2027,6 +2065,7 @@ Private Sub ParseDim(Unit As SourceUnit, ByVal Procedure As Long)
       Exit Sub
     End If
     Node = AddNode(Unit, NODE_DIM, TakeToken(Unit), Procedure)
+    If (IsStatic Or (Unit.InStaticProcedure <> 0)) Then Unit.Nodes(Node).Link = VARIABLE_STATIC
     If SymbolIs(Unit, Unit.Cursor, "(") Then
       If Not ParseBounds(Unit, Node, False) Then Exit Sub
     End If

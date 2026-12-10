@@ -106,26 +106,26 @@ End Type
 Public Function EmitModule(Unit As SourceUnit, ByRef UsesDivide As Boolean, ByRef UsesMemory As Boolean) As String
   Dim State As EmitState
   Dim Node As Long
+  Dim Statement As Long
   Dim First As Long
 
   ReDim State.Lines(0 To 63) As String
   ReDim State.Values(0 To Unit.NodeCount) As String
   State.RecordTypes = " "
   State.ArrayCopies = " "
-  'The module's variables live as long as the program and start at 0.
+  'The module's variables, and the Static ones of its procedures, live as long as the program and start at 0.
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
     If (Unit.Nodes(Node).Kind = NODE_DIM) Then
-      If (Unit.Nodes(Node).Bounds = DYNAMIC_BOUNDS) Then
-        'A dynamic array: the address of its block, null until ReDim (EmitArrayRoutines).
-        AddLine State, VariableName(Unit, Node) & " = internal global ptr null, align 8"
-      ElseIf (Unit.Nodes(Node).Bounds <> 0) Then
-        AddLine State, VariableName(Unit, Node) & " = internal global " & ArrayIRType(Unit, Node) & " zeroinitializer, align 16"
-      ElseIf (Unit.Nodes(Node).Flags = TYPE_RECORD) Then
-        AddLine State, VariableName(Unit, Node) & " = internal global " & RecordIRType(Unit, Unit.Nodes(Node).Record) & " zeroinitializer, align 8"
-      Else
-        AddLine State, VariableName(Unit, Node) & " = internal global " & IRType(Unit.Nodes(Node).Flags) & " 0"
-      End If
+      EmitLastingVariable Unit, State, Node
+    ElseIf ((Unit.Nodes(Node).Kind = NODE_SUB) Or (Unit.Nodes(Node).Kind = NODE_FUNCTION)) Then
+      Statement = Unit.Nodes(Node).FirstChild
+      Do While (Statement <> 0)
+        If (Unit.Nodes(Statement).Kind = NODE_DIM) Then
+          If (Unit.Nodes(Statement).Link = VARIABLE_STATIC) Then EmitLastingVariable Unit, State, Statement
+        End If
+        Statement = NextInSource(Unit, Statement, Node)
+      Loop
     End If
     Node = Unit.Nodes(Node).NextSibling
   Loop
@@ -150,6 +150,21 @@ Public Function EmitModule(Unit As SourceUnit, ByRef UsesDivide As Boolean, ByRe
   ReDim Preserve State.Lines(0 To (State.Count - 1)) As String
   EmitModule = Join(State.Lines, vbLf) & vbLf
 End Function
+
+'Writes the memory of a variable that lives as long as the program (a module's, or a Static one of a
+'procedure), all 0.
+Private Sub EmitLastingVariable(Unit As SourceUnit, State As EmitState, ByVal Node As Long)
+  If (Unit.Nodes(Node).Bounds = DYNAMIC_BOUNDS) Then
+    'A dynamic array: the address of its block, null until ReDim (EmitArrayRoutines).
+    AddLine State, VariableName(Unit, Node) & " = internal global ptr null, align 8"
+  ElseIf (Unit.Nodes(Node).Bounds <> 0) Then
+    AddLine State, VariableName(Unit, Node) & " = internal global " & ArrayIRType(Unit, Node) & " zeroinitializer, align 16"
+  ElseIf (Unit.Nodes(Node).Flags = TYPE_RECORD) Then
+    AddLine State, VariableName(Unit, Node) & " = internal global " & RecordIRType(Unit, Unit.Nodes(Node).Record) & " zeroinitializer, align 8"
+  Else
+    AddLine State, VariableName(Unit, Node) & " = internal global " & IRType(Unit.Nodes(Node).Flags) & " 0"
+  End If
+End Sub
 
 'Writes the module's strings in quotes, each as a constant laid out like a String's memory (std-lib\Strings.bas):
 'the number of its UTF-16 characters (i64), then the characters and a 0. A String's value is the address of
@@ -587,7 +602,7 @@ Private Sub EmitArrayRoutines(State As EmitState)
 End Sub
 
 'Writes one procedure. Every variable, also one declared inside a block, lives for the whole call and starts
-'at 0; a ByVal parameter starts with the value passed to it (%a<node>). A ByRef parameter is no variable of
+'at 0, except a Static one, which lives in the module (EmitLastingVariable); a ByVal parameter starts with the value passed to it (%a<node>). A ByRef parameter is no variable of
 'its own: it is the address passed (%a<node>). A Function's value is one of the variables and is returned at
 'the end. Only Main is seen outside the program's own IR (the start-up code calls it).
 Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long, ByVal IsMain As Boolean)
@@ -638,6 +653,8 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
       AddLine State, "  store i64 0, ptr " & SelectSlot(Statement)
     ElseIf (Unit.Nodes(Statement).Kind <> NODE_DIM) Then
       'Not a variable.
+    ElseIf (Unit.Nodes(Statement).Link = VARIABLE_STATIC) Then
+      'A Static variable: it lives in the module (EmitLastingVariable) and keeps its value.
     ElseIf (Unit.Nodes(Statement).Flags = TYPE_NONE) Then
       'A With's place for a Function's record, not needed by its With.
     ElseIf (Unit.Nodes(Statement).Link = PLACE_ADDRESS) Then
@@ -734,7 +751,7 @@ End Sub
 'memory comes from the system at each call instead of from the stack (EmitLargeArrays).
 Private Function IsLargeArray(Unit As SourceUnit, ByVal Node As Long) As Boolean
   If (Unit.Nodes(Node).Kind <> NODE_DIM) Then Exit Function
-  If ((Unit.Nodes(Node).Flags = TYPE_NONE) Or (Unit.Nodes(Node).Link = PLACE_ADDRESS)) Then Exit Function
+  If ((Unit.Nodes(Node).Flags = TYPE_NONE) Or (Unit.Nodes(Node).Link = PLACE_ADDRESS) Or (Unit.Nodes(Node).Link = VARIABLE_STATIC)) Then Exit Function
   If (Unit.Nodes(Node).Bounds = 0) Then Exit Function
   IsLargeArray = (Unit.Nodes(Node).Size > LARGE_ARRAY)
 End Function
@@ -833,6 +850,7 @@ End Function
 Private Function IsDynamicArray(Unit As SourceUnit, ByVal Node As Long) As Boolean
   If (Unit.Nodes(Node).Kind <> NODE_DIM) Then Exit Function
   If ((Unit.Nodes(Node).Flags = TYPE_NONE) Or (Unit.Nodes(Node).Link = PLACE_ADDRESS) Or (Unit.Nodes(Node).Link = PARAMETER_BYREF)) Then Exit Function
+  If (Unit.Nodes(Node).Link = VARIABLE_STATIC) Then Exit Function
   If IsParameter(Unit, Node) Then Exit Function
   IsDynamicArray = (Unit.Nodes(Node).Bounds = DYNAMIC_BOUNDS)
 End Function
@@ -2022,7 +2040,7 @@ End Function
 Private Function LocalRecordType(Unit As SourceUnit, ByVal Node As Long) As Long
   If (Unit.Nodes(Node).Kind <> NODE_DIM) Then Exit Function
   If (Unit.Nodes(Node).Flags <> TYPE_RECORD) Then Exit Function
-  If ((Unit.Nodes(Node).Link = PARAMETER_BYREF) Or (Unit.Nodes(Node).Link = PLACE_ADDRESS)) Then Exit Function
+  If ((Unit.Nodes(Node).Link = PARAMETER_BYREF) Or (Unit.Nodes(Node).Link = PLACE_ADDRESS) Or (Unit.Nodes(Node).Link = VARIABLE_STATIC)) Then Exit Function
   If IsRecordValue(Unit, Node) Then Exit Function
   If RecordNeedsRoutines(Unit, Unit.Nodes(Node).Record) Then LocalRecordType = Unit.Nodes(Node).Record
 End Function
@@ -2347,7 +2365,7 @@ End Sub
 Private Function IsLocalString(Unit As SourceUnit, ByVal Node As Long, ByVal Procedure As Long, ByVal Leaving As Boolean) As Boolean
   If (Unit.Nodes(Node).Kind <> NODE_DIM) Then Exit Function
   If (Unit.Nodes(Node).Flags <> TYPE_STRING) Then Exit Function
-  If (Unit.Nodes(Node).Link = PARAMETER_BYREF) Then Exit Function
+  If ((Unit.Nodes(Node).Link = PARAMETER_BYREF) Or (Unit.Nodes(Node).Link = VARIABLE_STATIC)) Then Exit Function
   If (Node = Unit.Nodes(Procedure).Link) Then
     IsLocalString = Leaving
   Else
@@ -4587,8 +4605,8 @@ Private Sub EmitCheckFits(State As EmitState, ByVal Value As String, ByVal TypeC
 End Sub
 
 'Returns the IR name of a variable's memory, made from the number of its Dim node, so any name works: %v for
-'a variable of a procedure, @m<unit>.g for one of a module (this one or another), %a for a ByRef parameter
-'(the address passed to it).
+'a variable of a procedure, @m<unit>.g for one of a module (this one or another), @m<unit>.k for a Static one
+'of a procedure, %a for a ByRef parameter (the address passed to it).
 Private Function VariableName(Unit As SourceUnit, ByVal Declaration As Long) As String
   Dim Parent As Long
 
@@ -4597,6 +4615,8 @@ Private Function VariableName(Unit As SourceUnit, ByVal Declaration As Long) As 
     VariableName = "%a" & CStr(Declaration)
   ElseIf ((Parent = Unit.Root) Or (Unit.Nodes(Parent).Kind = NODE_FOREIGN)) Then
     VariableName = "@" & ModulePrefix(Unit, Declaration) & ".g" & CStr(NumberInModule(Unit, Declaration))
+  ElseIf (Unit.Nodes(Declaration).Link = VARIABLE_STATIC) Then
+    VariableName = "@m" & CStr(Unit.Index) & ".k" & CStr(Declaration)
   Else
     VariableName = "%v" & CStr(Declaration)
   End If

@@ -201,7 +201,7 @@ Public Const CONVERT_TO_NUMBER As Long = 1
 Public Const CONVERT_TO_STRING As Long = 2
 Public Const CONVERT_BOOLEAN_TO_STRING As Long = 3
 
-'Link of a Dim that is a parameter of its procedure (other Dims have 0). A procedure's parameters are its
+'Link of a Dim that is a parameter of its procedure (other Dims have 0 or one of the values below). A procedure's parameters are its
 'Dim children with one of these Links, in order; the procedure's Flags is how many there are.
 Public Const PARAMETER_BYVAL As Long = 1   'gets a copy of the value
 Public Const PARAMETER_BYREF As Long = 2   'is the caller's variable (or a copy of an expression)
@@ -210,6 +210,9 @@ Public Const PARAMETER_BYREF As Long = 2   'is the caller's variable (or a copy 
 Public Const VARIABLE_PUBLIC As Long = 3
 'Link of a With's place (its first child) that holds the address of an array's element, not a copy of a record.
 Public Const PLACE_ADDRESS As Long = 4
+'Link of a procedure's variable declared Static, or with Dim in a Static Sub or Function: it lives as long as
+'the program, like a module's variable, and keeps its value between calls; only its procedure sees it.
+Public Const VARIABLE_STATIC As Long = 5
 
 'Flags of NODE_ON_ERROR. On Error Resume Next is On Error GoTo 0 in UBE (owner, 2026-12-09, LANGUAGE.md).
 Public Const ON_ERROR_OFF As Long = 0     'On Error GoTo 0, On Error Resume Next: no handler
@@ -322,6 +325,7 @@ Public Type SourceUnit
   Root As Long            'the module's node
   Cursor As Long          'the parser's current token
   InnermostWith As Long   'the parser's innermost open With block (0 outside one), for names that start with a dot
+  InStaticProcedure As Long 'the parser: 1 inside a Static Sub or Function (its Dims are Static), else 0
   ArrayBase As Long       'the lower bound of the module's arrays where they leave it out: 0, or 1 after Option Base 1
   BaseToken As Long       'the token of the module's Option Base (0 while there is none)
   FirstArray As Long      'the name token of the module's first array, a Type's member included (0 while there is none)

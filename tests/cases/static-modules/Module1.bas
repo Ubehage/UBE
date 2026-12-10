@@ -1,0 +1,14 @@
+Attribute VB_Name = "Module1"
+Option Explicit
+Sub Keep()
+  Static N As Long
+  N = N + 10
+  WriteLine "Module1 " & N
+End Sub
+Sub Main()
+  Module2.Keep
+  Keep
+  Module2.Keep
+  Keep
+  WriteLine "Twice " & Module2.Twice() & " " & Module2.Twice()
+End Sub

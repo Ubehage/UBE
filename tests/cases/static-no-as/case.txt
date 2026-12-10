@@ -1,0 +1,4 @@
+# Static without a type is a Variant, which UBE does not have yet (VB6 takes it).
+compiler-exit = 1
+message = {source}(2,11): error:
+message = Variant

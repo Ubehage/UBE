@@ -51,7 +51,7 @@ The road ahead:
 
 - **Also works:** whole-number variables, constants (also `Enum`) and expressions, hex and octal numbers, division
   (`\` and `Mod`), comparisons, logic operators, `Boolean`, `If`, `Do`, `While` and `For` loops,
-  `Select Case`, `Sub` and `Function` with `ByVal`, `ByRef` and `Optional` parameters, variables of the module, line
+  `Select Case`, `Sub` and `Function` with `ByVal`, `ByRef` and `Optional` parameters, `Static` variables, variables of the module, line
   labels and `GoTo`, run-time errors (`Err`, `On Error`, `Resume`, `Err.Raise`, `WasError`), procedures in
   DLLs (`Declare`, `LongPtr`), user-defined types (members `N.A.L`, whole records `Y = X`, Functions
   that return one, `With`, `Len` and `LenB`), reading and writing memory (`VarPtr`, `PeekLong`,

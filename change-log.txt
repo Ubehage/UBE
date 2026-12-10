@@ -1,5 +1,9 @@
 UBE: list of changes, newest first.
 
+- **0.0.68** (2026-12-10): `Static`, as in VB6: `Static N As Long` inside a procedure keeps its value from
+  one call to the next, and `Static Sub` / `Static Function` keep all their variables (not the Function's
+  own value). Numbers, Strings, records and arrays, also large ones; `Static` before or after `Public` and
+  `Private`.
 - **0.0.67** (2026-12-10): `Optional` parameters, as in VB6: `Optional B As Long = 10`, in a `Sub`, a
   `Function` and a `Declare`. A default is a constant expression of the parameter's type (constants, also
   Private ones of its module and Enum members); without one it is 0, "" or False. A call may leave
