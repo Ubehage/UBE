@@ -378,6 +378,45 @@ Private Function StringJoinElements(ByVal Place As LongPtr, ByVal Separator As L
   StringJoinElements = Text
 End Function
 
+'Returns the hex digits of a whole number (VB6: Hex$), upper case, without leading zeros ("0" for 0). A negative
+'number shows Bits bits (8, 16, 32 or 64) in two's complement: its declared type's, or 64 for a number written
+'or calculated (owner, 2026-12-10). Without memory: error 7.
+Private Function StringHex(ByVal Number As LongLong, ByVal Bits As LongLong) As LongPtr
+  Dim Digits(0 To 15) As Integer
+  Dim Units(0 To 15) As Integer
+  Dim Count As Long
+  Dim Rest As LongLong
+  Dim Power As LongLong
+  Dim Digit As Long
+  Dim Text As LongPtr
+  Dim Index As Long
+
+  Rest = Number
+  If ((Rest < 0) And (Bits < 64)) Then
+    Power = 1
+    For Index = 1 To Bits
+      Power = (Power * 2)
+    Next Index
+    Rest = (Rest + Power)
+  End If
+  'Four bits at a time from the right; a negative rest is moved on as if it had no sign (2^60 is 2^64 / 16).
+  Do
+    Digit = (Rest And 15)
+    If (Digit < 10) Then Digits(Count) = (48 + Digit) Else Digits(Count) = (55 + Digit)
+    Count = (Count + 1)
+    Rest = ((Rest - Digit) \ 16)
+    If (Rest < 0) Then Rest = (Rest + 1152921504606846976)
+    If (Rest = 0) Then Exit Do
+  Loop
+  For Index = 0 To (Count - 1)
+    Units(Count - 1 - Index) = Digits(Index)
+  Next Index
+  Text = StringMake(Count)
+  If (Text = 0) Then Err.Raise 7
+  Call PlatformCopy(Text, VarPtr(Units(0)), (Count * 2))
+  StringHex = Text
+End Function
+
 'Returns the standard text of an error number (VB6's texts, measured 2026-12-10 for 1 to 65535): "" for 0,
 '"Automation error" below 0, "Application-defined or object-defined error" for a number without a text of its
 'own (Err.Description; owner, 2026-12-10: the text matches the number).

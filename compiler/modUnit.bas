@@ -159,6 +159,7 @@ Public Const STRING_FUNCTION_CLNG_NUMBER As Long = 13  'CLng of a number or Bool
 Public Const STRING_FUNCTION_JOIN As Long = 14         'Join(A, Separator) of a String array
 Public Const STRING_FUNCTION_JOIN_SPACED As Long = 15  'Join(A): " " between the elements (set by the checks)
 Public Const STRING_FUNCTION_ERR_TEXT As Long = 16     'Err.Description: the text of Err.Number (no arguments)
+Public Const STRING_FUNCTION_HEX As Long = 17          'Hex$ of a whole number
 
 'UBE's built-in constants (VB6's): their places in SourceUnit.BuiltInConstants.
 Public Const BUILT_IN_VBCR As Long = 1
@@ -625,6 +626,8 @@ Public Function StringFunctionRoutine(ByVal Which As Long) As String
       StringFunctionRoutine = "StringJoinSpaced"
     Case STRING_FUNCTION_ERR_TEXT
       StringFunctionRoutine = "StringErrorText"
+    Case STRING_FUNCTION_HEX
+      StringFunctionRoutine = "StringHex"
     Case Else
       StringFunctionRoutine = "StringRepeat"
   End Select

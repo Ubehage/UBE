@@ -1639,7 +1639,8 @@ End Sub
 'error 6; Mid$ without a length gets the largest LongLong), and raises the function's errors itself. The new
 'String goes into a temporary slot (%c<node>); a number (AscW, StrComp, InStr, CLng) is widened. StrComp's
 'third argument (vbBinaryCompare, checked) is left out; InStr without a start gets 1. CLng of a number calls
-'nothing: the number must fit a Long (else error 6). Err.Description gets Err's number. Join gets the place of its array (the address of the
+'nothing: the number must fit a Long (else error 6). Err.Description gets Err's number. Hex$ gets the bits
+'a negative number shows (HexBits). Join gets the place of its array (the address of the
 'place that holds the address of the array's block). The arguments' temporary Strings are freed then.
 Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
   Dim Argument As Long
@@ -1679,6 +1680,7 @@ Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Nod
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
   If ((Unit.Nodes(Node).Extra = STRING_FUNCTION_MID) And (CountChildren(Unit, Node) = 2)) Then Arguments = Arguments & ", i64 " & TypeLargest(TYPE_LONGLONG)
+  If (Unit.Nodes(Node).Extra = STRING_FUNCTION_HEX) Then Arguments = Arguments & ", i64 " & CStr(HexBits(Unit, Unit.Nodes(Unit.Nodes(Node).FirstChild).FirstChild))
   If StringFunctionGivesNumber(Unit.Nodes(Node).Extra) Then
     Result = EmitStringCall(Unit, State, FoldName(StringFunctionRoutine(Unit.Nodes(Node).Extra)), Arguments, Prefix)
     AddLine State, "  " & Result & ".wide = sext " & ReturnType(Unit, FindLibraryProcedure(Unit, "strings", FoldName(StringFunctionRoutine(Unit.Nodes(Node).Extra)))) & " " & Result & " to i128"
@@ -1696,6 +1698,26 @@ Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Nod
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
 End Sub
+
+'Returns how many bits Hex$ shows of a negative number (Node: its argument's top node, checked): its declared
+'type's for a variable, an element, a member or a Function's value (VB6), else 64, a LongLong's, also for a
+'constant (owner, 2026-12-10, LANGUAGE.md).
+Private Function HexBits(Unit As SourceUnit, ByVal Node As Long) As Long
+  Dim TypeCode As Long
+
+  HexBits = 64
+  Select Case Unit.Nodes(Node).Kind
+    Case NODE_NAME, NODE_CALL, NODE_INDEX, NODE_MEMBER
+      If ((Unit.Nodes(Node).Member = 0) And (Unit.Nodes(Node).Link <> 0)) Then
+        If (Unit.Nodes(Unit.Nodes(Node).Link).Kind = NODE_CONST) Then Exit Function
+      End If
+      TypeCode = ReferenceType(Unit, Node)
+      Select Case TypeCode
+        Case TYPE_BYTE, TYPE_INTEGER, TYPE_LONG, TYPE_LONGLONG, TYPE_BOOLEAN, TYPE_LONGPTR
+          HexBits = TypeBits(TypeCode)
+      End Select
+  End Select
+End Function
 
 'Tells whether a checked expression node gives a String (its IR value is the address of the characters, an
 'i64), not a number.

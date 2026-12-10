@@ -1,5 +1,8 @@
 UBE: list of changes, newest first.
 
+- **0.0.61** (2026-12-10): `Hex$` and `Hex`. A negative variable, element, member or Function gives the digits
+  of its type, as in VB6 (an Integer -1 is "FFFF"); a negative number written or calculated counts as a
+  `LongLong` (`Hex$(-1)` is "FFFFFFFFFFFFFFFF"; VB6 gives "FFFF").
 - **0.0.60** (2026-12-10): a whole array stored into a dynamic array (`B = A`): a copy of its own, with the
   same bounds, its Strings and records copied too, as in VB6; also from a fixed array or an array in a record.
 - **0.0.59** (2026-12-10): a String stored into a dynamic Byte array (`Bytes = Text`): its characters' bytes

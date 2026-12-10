@@ -343,7 +343,7 @@ End Function
 'Tells whether a name (in lower case) may end in the type character $: UBE's string functions that have it.
 Private Function IsDollarName(ByVal Folded As String) As Boolean
   Select Case Folded
-    Case "mid", "left", "right", "chrw", "string"
+    Case "mid", "left", "right", "chrw", "string", "hex"
       IsDollarName = True
   End Select
 End Function

@@ -2755,6 +2755,8 @@ Private Function StringFunctionKind(ByVal Folded As String) As Long
       StringFunctionKind = STRING_FUNCTION_CLNG
     Case "join"
       StringFunctionKind = STRING_FUNCTION_JOIN
+    Case "hex", "hex$"
+      StringFunctionKind = STRING_FUNCTION_HEX
   End Select
 End Function
 
@@ -2773,7 +2775,7 @@ End Function
 
 'Tells whether argument Position (1 is the first) of a string function is a String; the others are numbers.
 Private Function IsStringArgument(ByVal Which As Long, ByVal Position As Long) As Boolean
-  If ((Which = STRING_FUNCTION_CHRW) Or (Which = STRING_FUNCTION_CSTR)) Then Exit Function
+  If ((Which = STRING_FUNCTION_CHRW) Or (Which = STRING_FUNCTION_CSTR) Or (Which = STRING_FUNCTION_HEX)) Then Exit Function
   If (Which = STRING_FUNCTION_STRING) Then
     IsStringArgument = (Position = 2)
   ElseIf (Which = STRING_FUNCTION_STRCOMP) Or (Which = STRING_FUNCTION_INSTR) Or (Which = STRING_FUNCTION_JOIN) Then
@@ -2938,12 +2940,12 @@ Private Function IsBinaryCompare(Unit As SourceUnit, ByVal Top As Long) As Boole
 End Function
 
 'Tells whether a string function takes Given arguments: Mid$, StrComp and InStr 2 or 3, Left$, Right$ and
-'String$ 2, AscW, ChrW$, CStr and CLng 1, Join 1 or 2.
+'String$ 2, AscW, ChrW$, CStr, CLng and Hex$ 1, Join 1 or 2.
 Private Function IsStringFunctionCount(ByVal Which As Long, ByVal Given As Long) As Boolean
   Select Case Which
     Case STRING_FUNCTION_MID, STRING_FUNCTION_STRCOMP, STRING_FUNCTION_INSTR
       IsStringFunctionCount = ((Given = 2) Or (Given = 3))
-    Case STRING_FUNCTION_ASCW, STRING_FUNCTION_CHRW, STRING_FUNCTION_CSTR, STRING_FUNCTION_CLNG
+    Case STRING_FUNCTION_ASCW, STRING_FUNCTION_CHRW, STRING_FUNCTION_CSTR, STRING_FUNCTION_CLNG, STRING_FUNCTION_HEX
       IsStringFunctionCount = (Given = 1)
     Case STRING_FUNCTION_JOIN
       IsStringFunctionCount = ((Given = 1) Or (Given = 2))
@@ -2979,6 +2981,8 @@ Private Sub ReportStringFunctionArguments(Unit As SourceUnit, ByVal Token As Lon
         "find, as in " & Name & "(S, ""x"") or " & Name & "(2, S, ""x""); a comparison is not supported yet"
     Case STRING_FUNCTION_CLNG
       Needed = " takes 1 argument: the number or String it makes a Long, as in " & Name & "(S)"
+    Case STRING_FUNCTION_HEX
+      Needed = " takes 1 argument: the whole number whose hex digits it gives, as in " & Name & "(255)"
     Case STRING_FUNCTION_JOIN
       Needed = " takes 1 or 2 arguments: the name of a String array and, if wanted, the String to put between its elements (a space " & _
         "when it is left out), as in " & Name & "(A, "","")"
