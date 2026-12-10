@@ -1017,7 +1017,13 @@ Private Sub EmitLibraryProcedure(Unit As SourceUnit, State As EmitState, ByVal P
   Library = Unit.Nodes(Procedure).LastChild
   Name = ProcedureName(Unit, Procedure, False)
   Returns = ReturnType(Unit, Procedure)
-  If (Returns = "void") Then Failed = "  ret void" Else Failed = "  ret " & Returns & " 0"
+  If (Returns = "void") Then
+    Failed = "  ret void"
+  ElseIf ((Returns = "double") Or (Returns = "float")) Then
+    Failed = "  ret " & Returns & " 0.0"
+  Else
+    Failed = "  ret " & Returns & " 0"
+  End If
   AddLine State, Name & ".address = internal global ptr null"
   Elements = StringElements(Unit, Unit.Nodes(Library).Token, True, "i16", Count)
   AddLine State, Name & ".library = private constant [" & CStr(Count) & " x i16] " & Elements
@@ -1041,6 +1047,9 @@ Private Sub EmitLibraryProcedure(Unit As SourceUnit, State As EmitState, ByVal P
       TypeCode = Unit.Nodes(Node).Flags
       If (Unit.Nodes(Node).Link = PARAMETER_BYREF) Then
         Arguments = Arguments & ", ptr %a" & CStr(Node)
+      ElseIf IsFloatType(TypeCode) Then
+        'A Single or Double goes as itself: Windows x64 passes it in a floating-point register.
+        Arguments = Arguments & ", " & IRType(TypeCode) & " %a" & CStr(Node)
       ElseIf (TypeBits(TypeCode) = 64) Then
         Arguments = Arguments & ", i64 %a" & CStr(Node)
       Else
@@ -1055,7 +1064,7 @@ Private Sub EmitLibraryProcedure(Unit As SourceUnit, State As EmitState, ByVal P
   Do While (Node <> 0)
     If IsParameter(Unit, Node) Then
       TypeCode = Unit.Nodes(Node).Flags
-      If ((Unit.Nodes(Node).Link <> PARAMETER_BYREF) And (TypeBits(TypeCode) <> 64)) Then
+      If ((Unit.Nodes(Node).Link <> PARAMETER_BYREF) And (TypeBits(TypeCode) <> 64) And Not IsFloatType(TypeCode)) Then
         If TypeIsSigned(TypeCode) Then Value = "sext" Else Value = "zext"
         AddLine State, "  %w" & CStr(Node) & " = " & Value & " " & IRType(TypeCode) & " %a" & CStr(Node) & " to i64"
       End If
@@ -1086,6 +1095,9 @@ Private Sub EmitLibraryProcedure(Unit As SourceUnit, State As EmitState, ByVal P
   AddLine State, "  %address = phi ptr [ %known, %entry ], [ %found, %keep ]"
   If (Returns = "void") Then
     AddLine State, "  call void %address(" & Mid$(Arguments, 3) & ")"
+  ElseIf ((Returns = "double") Or (Returns = "float")) Then
+    'A Single or Double comes back in a floating-point register, as itself.
+    AddLine State, "  %value = call " & Returns & " %address(" & Mid$(Arguments, 3) & ")"
   Else
     AddLine State, "  %value = call i64 %address(" & Mid$(Arguments, 3) & ")"
   End If
@@ -1103,8 +1115,8 @@ Private Sub EmitLibraryProcedure(Unit As SourceUnit, State As EmitState, ByVal P
     AddLine State, "  %true = icmp ne i16 %short, 0"
     AddLine State, "  %result = select i1 %true, i16 -1, i16 0"
     AddLine State, "  ret i16 %result"
-  ElseIf (Returns = "i64") Then
-    AddLine State, "  ret i64 %value"
+  ElseIf ((Returns = "i64") Or (Returns = "double") Or (Returns = "float")) Then
+    AddLine State, "  ret " & Returns & " %value"
   Else
     AddLine State, "  %result = trunc i64 %value to " & Returns
     AddLine State, "  ret " & Returns & " %result"

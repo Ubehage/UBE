@@ -1672,10 +1672,6 @@ Private Function ResolveType(Unit As SourceUnit, ByVal Node As Long, ByVal TypeT
       SetErrorAt Unit, TypeToken, "Constants of type " & TypeTitle(TypeCode, False) & " are not supported yet."
       Exit Function
     End If
-    If IsDeclared(Unit, Node) Then
-      SetErrorAt Unit, TypeToken, "Single and Double in a Declare are not supported yet."
-      Exit Function
-    End If
   End If
   Unit.Nodes(Node).Flags = TypeCode
   ResolveType = True
@@ -1700,17 +1696,6 @@ Private Function IsStringAllowed(Unit As SourceUnit, ByVal Node As Long, ByVal T
     End If
   End If
   IsStringAllowed = True
-End Function
-
-'Tells whether a Dim is a parameter or the value of a procedure declared with Declare (a DLL's).
-Private Function IsDeclared(Unit As SourceUnit, ByVal Node As Long) As Boolean
-  Dim Parent As Long
-  Dim IsValue As Boolean
-
-  Parent = Unit.Nodes(Node).Parent
-  If (Parent = 0) Then Exit Function
-  If (Unit.Nodes(Parent).Kind = NODE_FUNCTION) Then IsValue = (Unit.Nodes(Parent).Link = Node)
-  If (IsParameter(Unit, Node) Or IsValue) Then IsDeclared = (Unit.Nodes(Unit.Nodes(Parent).LastChild).Kind = NODE_LIBRARY)
 End Function
 
 'Returns "Sub" or "Function", for messages.

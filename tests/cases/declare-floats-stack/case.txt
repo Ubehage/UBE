@@ -1,0 +1,5 @@
+# Singles from the fifth argument on go on the stack (Windows x64): GDI+'s GdipCreateMatrix2 takes six Singles
+# and a pointer; GdipGetMatrixElements reads them back. No window is made (0.0.78).
+compiler-exit = 0
+program-exit = 0
+program-output = expected.txt

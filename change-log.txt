@@ -1,5 +1,9 @@
 UBE: list of changes, newest first.
 
+- **0.0.78** (2026-12-10): `Single` and `Double` in a `Declare`: as parameters (ByVal and ByRef) and as a
+  Function's result, so DLL procedures such as the C library's `sqrt` or GDI+'s `GdipCreateMatrix2` can be
+  called.
+
 - **0.0.77** (2026-12-10): Arrays are much faster to make and take far less memory: `ReDim` of a small array
   took about 3 microseconds and now takes about 0.1, and each array no longer takes a whole page of memory
   (4 KB) and 64 KB of address space. Their memory now comes from the process heap, as Strings' does.
