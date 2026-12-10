@@ -349,23 +349,29 @@ Private Function MathExp(ByVal High As Double, ByVal Low As Double, ByRef Overfl
   Dim RestLow As Double
   Dim Part As Double
   Dim Square As Double
+  Dim SquareLow As Double
   Dim Series As Double
   Dim Sum As Double
   Dim SumLow As Double
+  Dim Total As Double
+  Dim TotalLow As Double
   Dim Value As Double
 
   Whole = (High * 1.4426950408889634)
   Part = (High - (Whole * 0.69314718055920821))
   Rest = (Part - (Whole * 7.3710025651677989E-13))
   RestLow = (((Part - Rest) - (Whole * 7.3710025651677989E-13)) + Low)
-  'e^r - 1 - r: r^2 * (1/2! + r/3! + ... + r^11/13!).
-  Square = (Rest * Rest)
+  'e^r = 1 + r + r^2/2 (with twice the digits) + r^3 * (1/3! + r/4! + ... + r^10/13!).
+  Call MathProduct(Rest, Rest, Square, SquareLow)
   Series = (0.00019841269841269841 + (Rest * (2.4801587301587302E-05 + (Rest * (2.7557319223985893E-06 + (Rest * (2.7557319223985888E-07 + _
     (Rest * (2.505210838544172E-08 + (Rest * (2.08767569878681E-09 + (Rest * 1.6059043836821613E-10))))))))))))
-  Series = (0.5 + (Rest * (0.16666666666666666 + (Rest * (0.041666666666666664 + (Rest * (0.0083333333333333332 + _
-    (Rest * (0.0013888888888888889 + (Rest * Series))))))))))
+  Series = ((Square * Rest) * (0.16666666666666666 + (Rest * (0.041666666666666664 + (Rest * (0.0083333333333333332 + _
+    (Rest * (0.0013888888888888889 + (Rest * Series)))))))))
   Call MathSum(1, Rest, Sum, SumLow)
-  Value = (Sum + (SumLow + ((Square * Series) + (RestLow * (1 + Rest)))))
+  Call MathSum(Sum, (Square * 0.5), Total, TotalLow)
+  'RestLow (with the caller's Low, up to half the last bit of High) adds RestLow * e^r, not RestLow * (1 + r).
+  Series = (Series + (SquareLow * 0.5))
+  Value = (Total + ((TotalLow + SumLow) + (Series + (RestLow * (((1 + Rest) + (Square * 0.5)) + Series)))))
   If (Whole > 1023) Then
     If Not (Value < 1) Then
       Overflow = True

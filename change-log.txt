@@ -1,5 +1,9 @@
 UBE: list of changes, newest first.
 
+- **0.0.80** (2026-12-10): `^` at run time is exact or within the last bit, as in VB6. Before, a power such
+  as `8704.03 ^ 40` could be up to 12 last bits off: `e^x`, which `^` is worked out with, lost part of the
+  logarithm's extra digits. Of 400 random powers, 397 now have the exact nearest value and 3 are one bit off
+  (VB6: 394 and 6). `Exp` is a little more exact too. New case `power-run-time-exact`.
 - **0.0.79** (2026-12-10): `Single` and `Double` everywhere else, as in VB6:
   - A `For` counter may be a Single or Double: `For D = 0 To 1 Step 0.25`. Start, end and step take the
     counter's type, which it is counted in (a Single from 0 To 1 Step 0.1 runs 10 times, a Double 11).
