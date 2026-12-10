@@ -1,5 +1,8 @@
 UBE: list of changes, newest first.
 
+- **0.0.56** (2026-12-10): `InStr` with 2 or 3 arguments (binary; a start below 1 is error 5, as in VB6, and
+  a start past the end gives 0, also beyond VB6's 32-bit limit). `CLng` of numbers, Booleans and Strings (a
+  String is read by UBE's rules, the same on every PC; beyond a Long is error 6).
 - **0.0.55** (2026-12-10): Line continuation: a line that ends in " _" (a space or a tab, then `_`) goes on
   in the next line, as in VB6, also in comments (a comment that ends in " _" takes the next line too). The
   next line must not be empty. VB6's limit of 24 continuations in one statement is gone.

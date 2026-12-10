@@ -2646,6 +2646,10 @@ Private Function StringFunctionKind(ByVal Folded As String) As Long
       StringFunctionKind = STRING_FUNCTION_STRCOMP
     Case "cstr"
       StringFunctionKind = STRING_FUNCTION_CSTR
+    Case "instr"
+      StringFunctionKind = STRING_FUNCTION_INSTR
+    Case "clng"
+      StringFunctionKind = STRING_FUNCTION_CLNG
   End Select
 End Function
 
@@ -2667,8 +2671,10 @@ Private Function IsStringArgument(ByVal Which As Long, ByVal Position As Long) A
   If ((Which = STRING_FUNCTION_CHRW) Or (Which = STRING_FUNCTION_CSTR)) Then Exit Function
   If (Which = STRING_FUNCTION_STRING) Then
     IsStringArgument = (Position = 2)
-  ElseIf (Which = STRING_FUNCTION_STRCOMP) Then
+  ElseIf (Which = STRING_FUNCTION_STRCOMP) Or (Which = STRING_FUNCTION_INSTR) Then
     IsStringArgument = (Position <= 2)
+  ElseIf (Which = STRING_FUNCTION_INSTR_START) Then
+    IsStringArgument = (Position >= 2)
   Else
     IsStringArgument = (Position = 1)
   End If
@@ -2699,6 +2705,7 @@ Private Function CheckStringFunction(Unit As SourceUnit, ByVal CallNode As Long,
     ReportStringFunctionArguments Unit, Token, Which, Given
     Exit Function
   End If
+  If ((Which = STRING_FUNCTION_INSTR) And (Given = 3)) Then Which = STRING_FUNCTION_INSTR_START
   Argument = Unit.Nodes(CallNode).FirstChild
   Do While (Argument <> 0)
     Position = (Position + 1)
@@ -2721,6 +2728,9 @@ Private Function CheckStringFunction(Unit As SourceUnit, ByVal CallNode As Long,
     End If
     If ((Which = STRING_FUNCTION_STRCOMP) And (Position = 3)) Then
       If Not IsBinaryCompare(Unit, Top) Then Exit Function
+    ElseIf (Which = STRING_FUNCTION_CLNG) Then
+      'A String is read as a number when the program runs; a number or a Boolean is only checked.
+      If (Kinds(Top) <> VALUE_STRING) Then Which = STRING_FUNCTION_CLNG_NUMBER
     ElseIf ((Which = STRING_FUNCTION_CSTR) And (Kinds(Top) <> VALUE_NUMBER)) Then
       If (Kinds(Top) = VALUE_STRING) Then
         SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " of a String is not supported yet (VB6 gives the same String); use the String itself."
@@ -2744,7 +2754,9 @@ Private Function CheckStringFunction(Unit As SourceUnit, ByVal CallNode As Long,
     End If
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
-  If (FindLibraryProcedure(Unit, "strings", FoldName(StringFunctionRoutine(Which))) = 0) Then
+  If (Which = STRING_FUNCTION_CLNG_NUMBER) Then
+    'No routine: the emitter checks that the number fits a Long.
+  ElseIf (FindLibraryProcedure(Unit, "strings", FoldName(StringFunctionRoutine(Which))) = 0) Then
     SetErrorAt Unit, Token, Name & " needs " & StringFunctionRoutine(Which) & " in the module Strings of UBE's library, and the library has none or " & _
       "an older one. Use the library that comes with this version of UBE."
     Exit Function
@@ -2777,13 +2789,13 @@ Private Function IsBinaryCompare(Unit As SourceUnit, ByVal Top As Long) As Boole
     "not supported yet (VB6 also takes vbTextCompare, and gives error 5 for most other values)."
 End Function
 
-'Tells whether a string function takes Given arguments: Mid$ and StrComp 2 or 3, Left$, Right$ and String$ 2,
-'AscW, ChrW$ and CStr 1.
+'Tells whether a string function takes Given arguments: Mid$, StrComp and InStr 2 or 3, Left$, Right$ and
+'String$ 2, AscW, ChrW$, CStr and CLng 1.
 Private Function IsStringFunctionCount(ByVal Which As Long, ByVal Given As Long) As Boolean
   Select Case Which
-    Case STRING_FUNCTION_MID, STRING_FUNCTION_STRCOMP
+    Case STRING_FUNCTION_MID, STRING_FUNCTION_STRCOMP, STRING_FUNCTION_INSTR
       IsStringFunctionCount = ((Given = 2) Or (Given = 3))
-    Case STRING_FUNCTION_ASCW, STRING_FUNCTION_CHRW, STRING_FUNCTION_CSTR
+    Case STRING_FUNCTION_ASCW, STRING_FUNCTION_CHRW, STRING_FUNCTION_CSTR, STRING_FUNCTION_CLNG
       IsStringFunctionCount = (Given = 1)
     Case Else
       IsStringFunctionCount = (Given = 2)
@@ -2812,6 +2824,11 @@ Private Sub ReportStringFunctionArguments(Unit As SourceUnit, ByVal Token As Lon
       Needed = " takes 2 or 3 arguments: the two Strings, and vbBinaryCompare if wanted, as in " & Name & "(A, B)"
     Case STRING_FUNCTION_CSTR
       Needed = " takes 1 argument: the whole number whose digits it gives, as in " & Name & "(N)"
+    Case STRING_FUNCTION_INSTR
+      Needed = " takes 2 or 3 arguments: where to start if wanted (1 is the first character), the String to search and the String to " & _
+        "find, as in " & Name & "(S, ""x"") or " & Name & "(2, S, ""x""); a comparison is not supported yet"
+    Case STRING_FUNCTION_CLNG
+      Needed = " takes 1 argument: the number or String it makes a Long, as in " & Name & "(S)"
     Case Else
       Needed = " takes 2 arguments: how many characters, and the String whose first character it repeats, as in " & Name & "(3, ""a"")"
   End Select

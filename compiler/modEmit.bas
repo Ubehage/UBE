@@ -1573,8 +1573,9 @@ End Sub
 'Writes a call of one of UBE's string functions (NODE_STRING_FUNCTION): its library routine
 '(std-lib\Strings.bas) gets the Strings as they are and the numbers as LongLongs (one that does not fit is
 'error 6; Mid$ without a length gets the largest LongLong), and raises the function's errors itself. The new
-'String goes into a temporary slot (%c<node>); the Long of AscW and StrComp is widened. StrComp's third
-'argument (vbBinaryCompare, checked) is left out. The arguments' temporary Strings are
+'String goes into a temporary slot (%c<node>); a number (AscW, StrComp, InStr, CLng) is widened. StrComp's
+'third argument (vbBinaryCompare, checked) is left out; InStr without a start gets 1. CLng of a number calls
+'nothing: the number must fit a Long (else error 6). The arguments' temporary Strings are
 'freed then.
 Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
   Dim Argument As Long
@@ -1584,7 +1585,12 @@ Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Nod
   Dim Result As String
   Dim Position As Long
 
+  If (Unit.Nodes(Node).Extra = STRING_FUNCTION_CLNG_NUMBER) Then
+    State.Values(Node) = EmitLongCheck(State, State.Values(Unit.Nodes(Unit.Nodes(Node).FirstChild).FirstChild), Prefix)
+    Exit Sub
+  End If
   If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  If (Unit.Nodes(Node).Extra = STRING_FUNCTION_INSTR) Then Arguments = "i64 1"
   Argument = Unit.Nodes(Node).FirstChild
   Do While (Argument <> 0)
     Position = (Position + 1)
@@ -1601,7 +1607,7 @@ Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Nod
   If ((Unit.Nodes(Node).Extra = STRING_FUNCTION_MID) And (CountChildren(Unit, Node) = 2)) Then Arguments = Arguments & ", i64 " & TypeLargest(TYPE_LONGLONG)
   If StringFunctionGivesNumber(Unit.Nodes(Node).Extra) Then
     Result = EmitStringCall(Unit, State, FoldName(StringFunctionRoutine(Unit.Nodes(Node).Extra)), Arguments, Prefix)
-    AddLine State, "  " & Result & ".wide = sext i32 " & Result & " to i128"
+    AddLine State, "  " & Result & ".wide = sext " & ReturnType(Unit, FindLibraryProcedure(Unit, "strings", FoldName(StringFunctionRoutine(Unit.Nodes(Node).Extra)))) & " " & Result & " to i128"
     State.Values(Node) = Result & ".wide"
   Else
     Slot = "%c" & CStr(Node)
@@ -1686,6 +1692,20 @@ Private Function EmitLongLongValue(State As EmitState, ByVal Value As String, By
   AddLine State, Mid$(Name, 2) & ".ok:"
   AddLine State, "  " & Name & " = trunc i128 " & Value & " to i64"
   EmitLongLongValue = Name
+End Function
+
+'Writes the check that a 128-bit value fits a Long (else the statement fails with error 6, its overflow exit)
+'and returns the value, which stays a 128-bit one.
+Private Function EmitLongCheck(State As EmitState, ByVal Value As String, ByVal Prefix As String) As String
+  Dim Name As String
+
+  Name = NewTemp(State)
+  AddLine State, "  " & Name & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TYPE_LONG)
+  AddLine State, "  " & Name & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TYPE_LONG)
+  AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
+  AddLine State, "  br i1 " & Name & ".fits, label %" & Mid$(Name, 2) & ".ok, label %" & Prefix & ".overflow"
+  AddLine State, Mid$(Name, 2) & ".ok:"
+  EmitLongCheck = Value
 End Function
 
 'Returns how many children a node has.

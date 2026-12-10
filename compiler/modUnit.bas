@@ -148,6 +148,10 @@ Public Const STRING_FUNCTION_STRING As Long = 6        'String$ of a String
 Public Const STRING_FUNCTION_STRING_CODE As Long = 7   'String$ of a character code (set by the checks)
 Public Const STRING_FUNCTION_STRCOMP As Long = 8       'StrComp(A, B[, vbBinaryCompare]): -1, 0 or 1
 Public Const STRING_FUNCTION_CSTR As Long = 9          'CStr of a whole number
+Public Const STRING_FUNCTION_INSTR As Long = 10        'InStr(Text, Part)
+Public Const STRING_FUNCTION_INSTR_START As Long = 11  'InStr(Start, Text, Part) (set by the checks)
+Public Const STRING_FUNCTION_CLNG As Long = 12         'CLng of a String
+Public Const STRING_FUNCTION_CLNG_NUMBER As Long = 13  'CLng of a number or Boolean (set by the checks): no routine
 
 'UBE's built-in constants (VB6's): their places in SourceUnit.BuiltInConstants.
 Public Const BUILT_IN_VBCR As Long = 1
@@ -602,14 +606,23 @@ Public Function StringFunctionRoutine(ByVal Which As Long) As String
       StringFunctionRoutine = "StringCompare"
     Case STRING_FUNCTION_CSTR
       StringFunctionRoutine = "StringFromWhole"
+    Case STRING_FUNCTION_INSTR, STRING_FUNCTION_INSTR_START
+      StringFunctionRoutine = "StringFind"
+    Case STRING_FUNCTION_CLNG
+      StringFunctionRoutine = "StringToLong"
+    Case STRING_FUNCTION_CLNG_NUMBER
+      StringFunctionRoutine = ""
     Case Else
       StringFunctionRoutine = "StringRepeat"
   End Select
 End Function
 
-'Tells whether a string function (Which: a STRING_FUNCTION_ value) gives a number (a Long): AscW and StrComp.
+'Tells whether a string function (Which: a STRING_FUNCTION_ value) gives a number: AscW, StrComp, InStr and CLng.
 Public Function StringFunctionGivesNumber(ByVal Which As Long) As Boolean
-  StringFunctionGivesNumber = ((Which = STRING_FUNCTION_ASCW) Or (Which = STRING_FUNCTION_STRCOMP))
+  Select Case Which
+    Case STRING_FUNCTION_ASCW, STRING_FUNCTION_STRCOMP, STRING_FUNCTION_INSTR, STRING_FUNCTION_INSTR_START, STRING_FUNCTION_CLNG, STRING_FUNCTION_CLNG_NUMBER
+      StringFunctionGivesNumber = True
+  End Select
 End Function
 
 'Tells whether a token is the given word, ignoring the case of A-Z. Word is lower case ASCII.

@@ -270,6 +270,52 @@ Private Function StringCompare(ByVal First As LongPtr, ByVal Second As LongPtr) 
   End If
 End Function
 
+'Returns where Part is first found in Text from character Start on (1 is the first), or 0 (VB6: InStr, a
+'binary comparison; measured 2026-12-10). A start below 1 is error 5. An empty Part is found at Start when
+'Text has characters, even past its end, and nowhere in an empty Text (VB6). VB6's error 5 from a start of
+'2147483647 on is a 32-bit limit; here such a start is past the end.
+Private Function StringFind(ByVal Start As LongLong, ByVal Text As LongPtr, ByVal Part As LongPtr) As LongLong
+  Dim TextLength As LongLong
+  Dim PartLength As LongLong
+  Dim Index As LongLong
+  Dim Last As LongLong
+  Dim First As Long
+
+  If (Start < 1) Then Err.Raise 5
+  TextLength = StringLength(Text)
+  If (TextLength = 0) Then Exit Function
+  PartLength = StringLength(Part)
+  If (PartLength = 0) Then
+    StringFind = Start
+    Exit Function
+  End If
+  If (PartLength > TextLength) Then Exit Function
+  Last = (TextLength - PartLength)
+  If ((Start - 1) > Last) Then Exit Function
+  'Where the first character matches, the system compares the rest.
+  First = StringUnitAt(Part, 0)
+  For Index = (Start - 1) To Last
+    If (StringUnitAt(Text, Index) = First) Then
+      If (PlatformCompare((Text + (Index * 2)), Part, (PartLength * 2)) = (PartLength * 2)) Then
+        StringFind = (Index + 1)
+        Exit Function
+      End If
+    End If
+  Next Index
+End Function
+
+'Returns the Long a String reads as (VB6: CLng of a String), by the rules of StringToWhole, the same on every
+'PC (VB6 uses the regional settings). Beyond a Long: error 6 (Overflow).
+Private Function StringToLong(ByVal Text As LongPtr) As LongLong
+  Dim Number As LongLong
+  Dim Fault As Long
+
+  Number = StringReadWhole(Text, Fault)
+  If (Fault <> 0) Then Err.Raise Fault
+  If ((Number < (-2147483647 - 1)) Or (Number > 2147483647)) Then Err.Raise 6
+  StringToLong = Number
+End Function
+
 'Returns the whole number a String reads as (a String stored in a whole-number variable). The rules are the
 'same on every PC (owner, 2026-12-09; VB6 uses the regional settings): spaces or tabs around, a sign (spaces
 'may follow it), then decimal digits with "." as the decimal point and an exponent (E), rounded to even as
