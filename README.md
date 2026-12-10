@@ -34,7 +34,11 @@ The road ahead:
 
 *UBE is in early development and is not ready for any use.*
 
-**Where UBE is today:** at the very beginning.
+**Where UBE is today:** the compiler builds itself.
+
+- **Milestone (2026-12-10, UBE 0.0.63): UBE compiles itself.** The seed, made by VB6, compiles UBE's own
+  source into a native 64-bit `ube.exe`. That compiler compiles the same source again into the very same
+  program, byte for byte (only the link time differs), in about 27 seconds, and passes every test.
 
 - **Works:** the smallest program that does something you can check. This compiles into a real 64-bit
   .exe of 2 KB, with no runtime, whose exit code is 42:
@@ -62,7 +66,8 @@ The road ahead:
   `Console.Color 14, 1`).
 - **Tested:** over 1900 test cases, and a test that feeds the compiler over six thousand damaged files:
   it never crashes.
-- **Next:** the rest of the VB6 the compiler's own source uses: the 64-bit host modules; then the compiler builds itself.
+- **Next:** more of VB6 (`Double` and `Single`, `Currency`, `Date`, `Variant`, classes and objects), built
+  with the self-built compiler; later an IDE, and Linux and macOS.
 
 ## Frequently Asked Questions
 
