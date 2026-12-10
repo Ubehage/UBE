@@ -14,6 +14,7 @@ Sub Main()
     D = Abs(D) + Sgn(D) + Int(D) + Fix(D) + Round(D, 1) + CDbl(L) + CSng(L) + CInt(D)
     F = Abs(F) + Sgn(F) + Int(F) + Fix(F) + Round(F, 1)
     D = Sqr(D) + Exp(D) + Log(D) + Sin(D) + Cos(D) + Tan(D) + Atn(D) + D ^ 2
+    D = Val(S): T = Str$(L) & Str(D) & Str(F) & Str(B)
     S = "abc": T = S & L & B
     L = Len(S) + AscW(S) + InStr(S, "b") + InStr(2, S, "c") + StrComp(S, T, vbBinaryCompare)
     T = Mid$(S, 2) & Mid$(S, 1, 1) & Left$(S, 1) & Right$(S, 1) & ChrW$(65) & String$(3, "x") & String$(3, 65) & CStr(L) & Hex$(L)

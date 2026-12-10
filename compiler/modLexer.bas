@@ -84,7 +84,7 @@ Public Sub ScanTokens(Unit As SourceUnit)
               '$ right after a name: part of it for UBE's string functions, not supported yet on other names.
               If Not IsDollarName(FoldName(CodePointsToText(Unit.Text, Start, (Position - Start)))) Then
                 SetError Unit, "The type character $ on " & CodePointsToText(Unit.Text, Start, (Position - Start)) & " is not supported yet; " & _
-                  "only UBE's string functions take it: Mid$, Left$, Right$, ChrW$ and String$.", Line, ((Start - LineStart) + 1)
+                  "only UBE's string functions take it: Mid$, Left$, Right$, ChrW$, String$, Hex$ and Str$.", Line, ((Start - LineStart) + 1)
                 Exit Sub
               End If
               Position = (Position + 1)
@@ -432,10 +432,11 @@ Private Function PastLineEnd(Unit As SourceUnit, ByVal Position As Long) As Long
   End If
 End Function
 
-'Tells whether a name (in lower case) may end in the type character $: UBE's string functions that have it.
+'Tells whether a name (in lower case) may end in the type character $: UBE's string functions that have it,
+'and the library's (Str$ is the library's Str).
 Private Function IsDollarName(ByVal Folded As String) As Boolean
   Select Case Folded
-    Case "mid", "left", "right", "chrw", "string", "hex"
+    Case "mid", "left", "right", "chrw", "string", "hex", "str"
       IsDollarName = True
   End Select
 End Function

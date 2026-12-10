@@ -1,5 +1,12 @@
 UBE: list of changes, newest first.
 
+- **0.0.76** (2026-12-10): `Val` and `Str` (`Str$`), as in VB6. `Val` reads the number at the start of a String
+  and skips spaces, tabs and line breaks anywhere in it (`Val(" 1 2 3")` is 123), with `.` as the point on
+  every PC, `E` or `D` for the exponent, and `&H` or `&O` numbers; what it cannot read is 0. Its result is
+  always the nearest Double (VB6 is one last bit off for about 1 text in 4000), and `&H` numbers beyond
+  32 bits keep 64 bits as UBE's numbers do. `Str` writes a number with a space before it when it is not
+  negative (`Str(5)` is " 5", `Str(0.5)` " .5"), a Boolean as "True" or "False".
+
 - **0.0.75** (2026-12-10): A message about an expression that starts with a division, such as `X / 2`, now
   points at its start (the `X`) rather than at the `/`, as for the other operators.
 

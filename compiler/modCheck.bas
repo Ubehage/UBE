@@ -1436,15 +1436,28 @@ Private Function ModuleOf(Unit As SourceUnit, ByVal Copy As Long) As String
 End Function
 
 'Returns the procedure a token names: one of the module's own, else a Public one of another module; 0 when
-'there is none (nothing recorded) or the name is ambiguous (recorded).
+'there is none (nothing recorded) or the name is ambiguous (recorded). A name with the type character $ (only
+'those IsDollarName in modLexer lets through) names the library's procedure of the name without it, as Str$
+'is Str, unless the module has a procedure of that name itself.
 Private Function LookUpProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long) As Long
   Dim Found As Long
+  Dim Folded As String
 
-  Found = LookUp(Scope.Procedures, TokenFolded(Unit, Token))
+  Folded = TokenFolded(Unit, Token)
+  Found = LookUp(Scope.Procedures, Folded)
   If (Found = 0) Then
     Found = FindForeign(Unit, Scope, Token)
     If (Found <> 0) Then
       If Not IsProcedure(Unit, Found) Then Found = 0
+    End If
+  End If
+  If ((Found = 0) And (Right$(Folded, 1) = "$") And Not HasError(Unit)) Then
+    Folded = Left$(Folded, (Len(Folded) - 1))
+    If (LookUp(Scope.Procedures, Folded) = 0) Then
+      Found = LookUp(Scope.Foreign, Folded)
+      If (Found <> 0) Then
+        If Not (IsProcedure(Unit, Found) And IsLibraryProcedure(Unit, Found)) Then Found = 0
+      End If
     End If
   End If
   LookUpProcedure = Found
@@ -2778,39 +2791,54 @@ End Function
 'library (Procedure) calls. The library's Abs, Sgn, Int, Fix and Round take whole numbers; with a Single or
 'Double as the first argument, or a String (VB6 reads it as a Double), the call goes to the version for that
 'type instead, which keeps the fraction and gives that type, as VB6 does (Sgn an Integer): AbsDouble and the
-'like in Math, StringRoundDouble and StringRoundSingle in Strings. Every other call keeps Procedure. Returns 0
-'after recording that the library has no such version.
+'like in Math, StringRoundDouble and StringRoundSingle in Strings. The library's Str (in Strings) goes the same
+'way to StringStrDouble and StringStrSingle, and with a Boolean to StringStrBoolean ("True", as VB6). Every
+'other call keeps Procedure. Returns 0 after recording that the library has no such version.
 Private Function FloatVersion(Unit As SourceUnit, ByVal CallNode As Long, ByVal Procedure As Long, Kinds() As Long) As Long
   Dim Name As String
   Dim Argument As Long
   Dim Top As Long
   Dim Numeric As Long
+  Dim Home As String
   Dim Module As String
   Dim Version As String
 
   FloatVersion = Procedure
   Name = TokenText(Unit, Unit.Nodes(Procedure).Extra)
+  'Home: the module of the library's procedure; Module: the module of its versions.
   Select Case FoldName(Name)
-    Case "abs", "sgn", "int", "fix", "round"
+    Case "abs", "sgn", "int", "fix"
+      Home = "math"
+      Module = "Math"
+      Version = Name
+    Case "round"
+      Home = "math"
+      Module = "Strings"
+      Version = "StringRound"
+    Case "str"
+      Home = "strings"
+      Module = "Strings"
+      Version = "StringStr"
     Case Else
       Exit Function
   End Select
-  If (Procedure <> FindLibraryProcedure(Unit, "math", FoldName(Name))) Then Exit Function
+  If (Procedure <> FindLibraryProcedure(Unit, Home, FoldName(Name))) Then Exit Function
   Argument = Unit.Nodes(CallNode).FirstChild
   If (Argument = 0) Then Exit Function
   If (Unit.Nodes(Argument).Qualifier <> 0) Then Exit Function
   Top = Unit.Nodes(Argument).FirstChild
   If ((Top = 0) Or (Top > Argument)) Then Exit Function
   If (Kinds(Top) = VALUE_STRING) Then Numeric = TYPE_DOUBLE Else Numeric = Unit.Nodes(Top).Numeric
-  If Not IsFloatType(Numeric) Then Exit Function
-  If (FoldName(Name) = "round") Then
-    Module = "Strings"
-    Version = "StringRound"
+  If ((Version = "StringStr") And (Kinds(Top) = VALUE_BOOLEAN)) Then
+    Numeric = TYPE_BOOLEAN
+    Version = Version & "Boolean"
+  ElseIf Not IsFloatType(Numeric) Then
+    Exit Function
+  ElseIf (Numeric = TYPE_SINGLE) Then
+    Version = Version & "Single"
   Else
-    Module = "Math"
-    Version = Name
+    Version = Version & "Double"
   End If
-  If (Numeric = TYPE_SINGLE) Then Version = Version & "Single" Else Version = Version & "Double"
   FloatVersion = FindLibraryProcedure(Unit, FoldName(Module), FoldName(Version))
   If (FloatVersion = 0) Then
     SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " of " & TypeTitle(Numeric, True) & " needs " & Version & " in the module " & Module & _

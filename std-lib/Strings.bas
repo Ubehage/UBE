@@ -1344,6 +1344,238 @@ Private Function StringToSingle(ByVal Text As LongPtr) As Single
   StringToSingle = Value
 End Function
 
+'Returns the number at the start of Text as a Double (VB6: Val, measured 2026-12-10), read as far as it goes:
+'spaces, tabs, line feeds and carriage returns are skipped everywhere; a sign, digits with "." as the point
+'(the same on every PC), then E or D, a sign and digits (without digits the E is not part of the number), or
+'&H and hex digits, &O (or only &) and octal digits read as in a program, with their type character. What
+'cannot be read is 0. The nearest Double, halves to even; too large: error 6 (Overflow).
+Public Function Val(ByVal Text As String) As Double
+  Dim Fault As Long
+  Dim Value As Double
+
+  Value = StringReadVal(StrPtr(Text), Fault)
+  If (Fault <> 0) Then Err.Raise Fault
+  Val = Value
+End Function
+
+'Returns a whole number as Str writes it: a space before a number that is not below 0, else its minus sign.
+Public Function Str(ByVal Number As LongLong) As String
+  If (Number >= 0) Then Str = " " & CStr(Number) Else Str = CStr(Number)
+End Function
+
+'Returns a Double as Str writes it (StringStrText).
+Private Function StringStrDouble(ByVal Number As Double) As String
+  StringStrDouble = StringStrText(CStr(Number))
+End Function
+
+'Returns a Single as Str writes it (StringStrText).
+Private Function StringStrSingle(ByVal Number As Single) As String
+  StringStrSingle = StringStrText(CStr(Number))
+End Function
+
+'Returns True or False as Str writes it: "True" or "False" (VB6).
+Private Function StringStrBoolean(ByVal Value As Boolean) As String
+  If Value Then StringStrBoolean = "True" Else StringStrBoolean = "False"
+End Function
+
+'Returns a floating-point number's CStr text as Str writes it: a space before a number that is not below 0
+'(also -0, which CStr writes as 0), and no 0 before the point (" .5", "-.5").
+Private Function StringStrText(ByVal Text As String) As String
+  If (Left$(Text, 1) = "-") Then
+    If (Left$(Text, 3) = "-0.") Then StringStrText = "-" & Mid$(Text, 3) Else StringStrText = Text
+  ElseIf (Left$(Text, 2) = "0.") Then
+    StringStrText = " " & Mid$(Text, 2)
+  Else
+    StringStrText = " " & Text
+  End If
+End Function
+
+'Reads the number at the start of Text by Val's rules: the characters that make it are gathered without the
+'spaces into a String of their own (StringValGather), which is read as a String stored in a Double is
+'(StringReadFloat). When the type character was !, # or @ (Wide) and the digits do not fit a Long, they are
+'read again without it. Returns the value, or sets Fault to 6 (too large) or 7 (no memory).
+Private Function StringReadVal(ByVal Text As LongPtr, ByRef Fault As Long) As Double
+  Dim Length As LongLong
+  Dim Clean As LongPtr
+  Dim Count As LongLong
+  Dim Negative As Boolean
+  Dim Wide As Boolean
+  Dim Value As Double
+
+  Length = StringLength(Text)
+  If (Length = 0) Then Exit Function
+  'Room for every character and the two that may be added (O after a lone &, & for !, # or @).
+  Clean = StringMake(Length + 3)
+  If (Clean = 0) Then
+    Fault = 7
+    Exit Function
+  End If
+  Count = StringValGather(Text, Length, Clean, Negative, Wide)
+  If (Count > 0) Then
+    Value = StringValRead(Clean, Count, Fault)
+    If (Wide And (Fault = 6)) Then Value = StringValRead(Clean, (Count - 1), Fault)
+    If (Fault = 13) Then Fault = 0
+    'Multiplied, not negated, so that -0 stays -0 (VB6: Val("-0") is -0).
+    If ((Fault = 0) And Negative) Then Value = (Value * -1)
+  End If
+  Call StringFree(Clean)
+  If (Fault = 0) Then StringReadVal = Value
+End Function
+
+'Gathers the characters of the number at the start of Text (Length characters) into Clean without the
+'spaces, tabs, line feeds and carriage returns, and returns how many (0 when there is no number). Negative
+'gets its sign. A sign before & is no number, as in VB6. Hex or octal digits get "&H" or "&O" before them and
+'their type character after them; a !, # or @ there becomes & and sets Wide (VB6: "&HFFFF#" is 65535). An E
+'or D and the exponent's sign and digits become E and them; an E without digits is left out.
+Private Function StringValGather(ByVal Text As LongPtr, ByVal Length As LongLong, ByVal Clean As LongPtr, ByRef Negative As Boolean, ByRef Wide As Boolean) As LongLong
+  Dim Index As LongLong
+  Dim Count As LongLong
+  Dim Unit As Long
+  Dim Base As Long
+  Dim Digit As Long
+  Dim Digits As LongLong
+  Dim Point As Boolean
+  Dim Mark As LongLong
+
+  Index = StringValSkip(Text, 0, Length)
+  If (Index >= Length) Then Exit Function
+  Unit = StringUnitAt(Text, Index)
+  If ((Unit = 43) Or (Unit = 45)) Then
+    Negative = (Unit = 45)
+    Index = StringValSkip(Text, (Index + 1), Length)
+    If (Index >= Length) Then Exit Function
+    Unit = StringUnitAt(Text, Index)
+    If (Unit = 38) Then Exit Function
+  End If
+  If (Unit = 38) Then
+    Index = StringValSkip(Text, (Index + 1), Length)
+    If (Index >= Length) Then Exit Function
+    Unit = (StringUnitAt(Text, Index) Or 32)
+    Base = 8
+    If (Unit = 104) Then
+      Base = 16
+      Index = (Index + 1)
+    ElseIf (Unit = 111) Then
+      Index = (Index + 1)
+    End If
+    Call StringValPut(Clean, 0, 38)
+    If (Base = 16) Then Call StringValPut(Clean, 1, 72) Else Call StringValPut(Clean, 1, 79)
+    Count = 2
+    Do
+      Index = StringValSkip(Text, Index, Length)
+      If (Index >= Length) Then Exit Do
+      Unit = StringUnitAt(Text, Index)
+      Digit = StringDigit(Unit)
+      If ((Digit < 0) And (Base = 16)) Then
+        If (((Unit Or 32) >= 97) And ((Unit Or 32) <= 102)) Then Digit = ((Unit Or 32) - 87)
+      End If
+      If ((Digit < 0) Or (Digit >= Base)) Then Exit Do
+      Call StringValPut(Clean, Count, Unit)
+      Count = (Count + 1)
+      Index = (Index + 1)
+    Loop
+    If (Count = 2) Then Exit Function
+    If (Index < Length) Then
+      Unit = StringUnitAt(Text, Index)
+      If ((Unit = 37) Or (Unit = 38)) Then
+        Call StringValPut(Clean, Count, Unit)
+        Count = (Count + 1)
+        If (Unit = 38) Then
+          Index = StringValSkip(Text, (Index + 1), Length)
+          If (Index < Length) Then
+            If (StringUnitAt(Text, Index) = 38) Then
+              Call StringValPut(Clean, Count, 38)
+              Count = (Count + 1)
+            End If
+          End If
+        End If
+      ElseIf ((Unit = 33) Or (Unit = 35) Or (Unit = 64)) Then
+        Wide = True
+        Call StringValPut(Clean, Count, 38)
+        Count = (Count + 1)
+      End If
+    End If
+  Else
+    Do
+      Index = StringValSkip(Text, Index, Length)
+      If (Index >= Length) Then Exit Do
+      Unit = StringUnitAt(Text, Index)
+      If (StringDigit(Unit) >= 0) Then
+        Digits = (Digits + 1)
+      ElseIf ((Unit = 46) And Not Point) Then
+        Point = True
+      Else
+        Exit Do
+      End If
+      Call StringValPut(Clean, Count, Unit)
+      Count = (Count + 1)
+      Index = (Index + 1)
+    Loop
+    If (Digits = 0) Then Exit Function
+    If (Index < Length) Then
+      Unit = (StringUnitAt(Text, Index) Or 32)
+      If ((Unit = 101) Or (Unit = 100)) Then
+        Mark = Count
+        Call StringValPut(Clean, Count, 69)
+        Count = (Count + 1)
+        Index = StringValSkip(Text, (Index + 1), Length)
+        If (Index < Length) Then
+          Unit = StringUnitAt(Text, Index)
+          If ((Unit = 43) Or (Unit = 45)) Then
+            Call StringValPut(Clean, Count, Unit)
+            Count = (Count + 1)
+            Index = (Index + 1)
+          End If
+        End If
+        Digits = 0
+        Do
+          Index = StringValSkip(Text, Index, Length)
+          If (Index >= Length) Then Exit Do
+          Unit = StringUnitAt(Text, Index)
+          If (StringDigit(Unit) < 0) Then Exit Do
+          Call StringValPut(Clean, Count, Unit)
+          Count = (Count + 1)
+          Digits = (Digits + 1)
+          Index = (Index + 1)
+        Loop
+        If (Digits = 0) Then Count = Mark
+      End If
+    End If
+  End If
+  StringValGather = Count
+End Function
+
+'Writes one character (Unit) at Index of the String Clean.
+Private Sub StringValPut(ByVal Clean As LongPtr, ByVal Index As LongLong, ByVal Unit As Long)
+  Dim Value As Integer
+
+  Value = Unit
+  Call PlatformCopy((Clean + (Index * 2)), VarPtr(Value), 2)
+End Sub
+
+'Returns the place of the first character from Index on that is not a space, tab, line feed or carriage
+'return (Length when there is none).
+Private Function StringValSkip(ByVal Text As LongPtr, ByVal Index As LongLong, ByVal Length As LongLong) As LongLong
+  Dim Unit As Long
+
+  Do While (Index < Length)
+    Unit = StringUnitAt(Text, Index)
+    If Not ((Unit = 32) Or (Unit = 9) Or (Unit = 10) Or (Unit = 13)) Then Exit Do
+    Index = (Index + 1)
+  Loop
+  StringValSkip = Index
+End Function
+
+'Reads the first Count characters of the String Clean (made for more) as a String stored in a Double
+'(StringReadFloat): its length becomes Count, with the 0 after them. Returns the value, or sets Fault.
+Private Function StringValRead(ByVal Clean As LongPtr, ByVal Count As LongLong, ByRef Fault As Long) As Double
+  Dim Zero As Integer
+
+  Call PlatformCopy((Clean - 8), VarPtr(Count), 8)
+  Call PlatformCopy((Clean + (Count * 2)), VarPtr(Zero), 2)
+  StringValRead = StringReadFloat(Clean, 53, -1074, 1023, Fault)
+End Function
+
 'Reads a String as a floating-point number (StringToDouble's rules) of Precision bits whose lowest bit is never
 'below 2^Lowest and whose highest is at most 2^Highest. Returns it as the Double it is exactly, or sets Fault
 'to 13 or 6. Digits below 2^53 (2^24 for a Single) with a power of ten up to 22 (10) are worked out with one
