@@ -2323,8 +2323,8 @@ Private Function ElementTitle(Unit As SourceUnit, ByVal Copied As Long) As Strin
 End Function
 
 'Marks a store of a number or Boolean (Value, just checked: Scope.TopKind) into a String (Statement: an
-'assignment or an argument) as converting it, and checks the library has StringFromWhole. Returns False
-'after recording an error.
+'assignment or an argument) as converting it, and checks the library has StringFromWhole (StringFromDouble and
+'StringFromSingle for a Single or Double, which stays as it is). Returns False after recording an error.
 Private Function MarkToString(Unit As SourceUnit, Scope As NameScope, ByVal Statement As Long, ByVal Value As Long) As Boolean
   If (ReferenceType(Unit, Value) = TYPE_RECORD) Then
     If (Unit.Nodes(Value).Kind = NODE_MEMBER) Then
@@ -2334,11 +2334,11 @@ Private Function MarkToString(Unit As SourceUnit, Scope As NameScope, ByVal Stat
     End If
     Exit Function
   End If
-  If IsFloatType(Unit.Nodes(Value).Numeric) Then
-    ReportFloatText Unit, Value
-    Exit Function
-  End If
   If Not RequireStrings(Unit, Scope, ExpressionStart(Unit, Value)) Then Exit Function
+  If IsFloatType(Unit.Nodes(Value).Numeric) Then
+    If Not RequireFloatText(Unit, ExpressionStart(Unit, Value)) Then Exit Function
+    Unit.Nodes(Value).Wanted = Unit.Nodes(Value).Numeric
+  End If
   If (Scope.TopKind = VALUE_BOOLEAN) Then
     Unit.Nodes(Statement).Size = CONVERT_BOOLEAN_TO_STRING
   Else
@@ -2349,13 +2349,12 @@ End Function
 
 'Checks the store of a number (the expression whose top node is Value, checked) into a number variable or element
 'of type TargetType by an assignment (Statement): a lone number that cannot fit is refused (CheckLoneNumber), a
-'String read as a Single or Double is not supported yet; sets what the value is stored as (SetStoreWanted).
-'Returns False after recording an error.
+'String read as a Single or Double needs StringToDouble and StringToSingle; sets what the value is stored as
+'(SetStoreWanted). Returns False after recording an error.
 Private Function CheckNumberStore(Unit As SourceUnit, ByVal Statement As Long, ByVal Value As Long, ByVal TargetType As Long) As Boolean
   If (Unit.Nodes(Statement).Size = CONVERT_TO_NUMBER) Then
     If IsFloatType(TargetType) Then
-      SetErrorAt Unit, ExpressionStart(Unit, Value), "This is a String; reading text as " & TypeTitle(TargetType, True) & " is not supported yet."
-      Exit Function
+      If Not RequireFloatText(Unit, ExpressionStart(Unit, Value)) Then Exit Function
     End If
     CheckNumberStore = True
     Exit Function
@@ -2806,7 +2805,8 @@ Private Function CheckArgumentKind(Unit As SourceUnit, Scope As NameScope, ByVal
   Parameter = Unit.Nodes(Argument).Link
   Top = Unit.Nodes(Argument).FirstChild
   If ((Unit.Nodes(Parameter).Flags = TYPE_RECORD) Or (ReferenceType(Unit, Top) = TYPE_RECORD)) Then Exit Function
-  If (Unit.Nodes(Parameter).Bounds = 0) Then SetStoreWanted Unit, Top, Unit.Nodes(Parameter).Flags
+  'A String read as a number stays a String until the library reads it.
+  If ((Unit.Nodes(Parameter).Bounds = 0) And (Kinds(Top) <> VALUE_STRING)) Then SetStoreWanted Unit, Top, Unit.Nodes(Parameter).Flags
   If IsFloatType(Unit.Nodes(Top).Numeric) Then
     'The library's Abs and Sgn take whole numbers: rounding first would change what they give (T19.5c).
     If ((Procedure = FindLibraryProcedure(Unit, "math", "abs")) Or (Procedure = FindLibraryProcedure(Unit, "math", "sgn"))) Then
@@ -2821,19 +2821,24 @@ Private Function CheckArgumentKind(Unit As SourceUnit, Scope As NameScope, ByVal
   If (Unit.Nodes(Parameter).Link <> PARAMETER_BYREF) Then
     If IsString Then
       If IsFloatType(Unit.Nodes(Parameter).Flags) Then
-        SetErrorAt Unit, ExpressionStart(Unit, Top), "This is a String; reading text as " & TypeTitle(Unit.Nodes(Parameter).Flags, True) & " is not supported yet."
-        CheckArgumentKind = False
-        Exit Function
+        If Not RequireFloatText(Unit, ExpressionStart(Unit, Top)) Then
+          CheckArgumentKind = False
+          Exit Function
+        End If
       End If
       Unit.Nodes(Argument).Size = CONVERT_TO_NUMBER
-    ElseIf IsFloatType(Unit.Nodes(Top).Numeric) Then
-      ReportFloatText Unit, Top
-      CheckArgumentKind = False
-      Exit Function
     Else
       If Not RequireStrings(Unit, Scope, ExpressionStart(Unit, Top)) Then
         CheckArgumentKind = False
         Exit Function
+      End If
+      If IsFloatType(Unit.Nodes(Top).Numeric) Then
+        'A Single or Double becomes text as it is.
+        If Not RequireFloatText(Unit, ExpressionStart(Unit, Top)) Then
+          CheckArgumentKind = False
+          Exit Function
+        End If
+        Unit.Nodes(Top).Wanted = Unit.Nodes(Top).Numeric
       End If
       If (Kinds(Top) = VALUE_BOOLEAN) Then Unit.Nodes(Argument).Size = CONVERT_BOOLEAN_TO_STRING Else Unit.Nodes(Argument).Size = CONVERT_TO_STRING
     End If
@@ -4517,8 +4522,8 @@ End Function
 'Double; / of whole numbers a Double; \, Mod, Not, And, Or, Xor, Eqv and Imp whole numbers. Sets the Wanted of
 'the operands of + - * / and negation to the operator's own kind when that is a Single or Double, and of a
 'comparison's to the kind they are compared in (a Single and a Double as Singles, VB6). Every other operand keeps
-'Wanted 0: a Single or Double is rounded to a whole number (half to even), as VB6 does. Refuses what is not
-'supported yet with them (T19.5b): & and CStr. Returns False after recording an error.
+'Wanted 0: a Single or Double is rounded to a whole number (half to even), as VB6 does; but & and CStr turn it
+'into text as it is (StringFromDouble, StringFromSingle). Returns False after recording an error.
 Private Function SetNumeric(Unit As SourceUnit, ByVal Node As Long) As Boolean
   Dim LeftNode As Long
   Dim RightNode As Long
@@ -4591,19 +4596,20 @@ Private Function SetNumeric(Unit As SourceUnit, ByVal Node As Long) As Boolean
       If (LeftNumeric = NUMERIC_SMALL) Then Numeric = NUMERIC_SMALL
     Case NODE_CONCAT
       If IsFloatType(LeftNumeric) Then
-        ReportFloatText Unit, LeftNode
-        Exit Function
-      ElseIf IsFloatType(RightNumeric) Then
-        ReportFloatText Unit, RightNode
-        Exit Function
+        If Not RequireFloatText(Unit, ExpressionStart(Unit, LeftNode)) Then Exit Function
+        Unit.Nodes(LeftNode).Wanted = LeftNumeric
+      End If
+      If IsFloatType(RightNumeric) Then
+        If Not RequireFloatText(Unit, ExpressionStart(Unit, RightNode)) Then Exit Function
+        Unit.Nodes(RightNode).Wanted = RightNumeric
       End If
     Case NODE_STRING_FUNCTION
       If (Unit.Nodes(Node).Extra = STRING_FUNCTION_CSTR) Then
         Found = Unit.Nodes(Node).FirstChild
         If (Unit.Nodes(Found).Kind = NODE_ARGUMENT) Then Found = Unit.Nodes(Found).FirstChild
         If IsFloatType(Unit.Nodes(Found).Numeric) Then
-          ReportFloatText Unit, Found
-          Exit Function
+          If Not RequireFloatText(Unit, ExpressionStart(Unit, Found)) Then Exit Function
+          Unit.Nodes(Found).Wanted = Unit.Nodes(Found).Numeric
         End If
       End If
   End Select
@@ -4635,12 +4641,18 @@ Private Function CombinedNumeric(ByVal LeftNumeric As Long, ByVal RightNumeric A
   End If
 End Function
 
-'Records that a Single or Double (the expression whose top node is Top) would become text, which is not
-'supported yet.
-Private Sub ReportFloatText(Unit As SourceUnit, ByVal Top As Long)
-  SetErrorAt Unit, ExpressionStart(Unit, Top), "This is " & TypeTitle(Unit.Nodes(Top).Numeric, True) & "; turning a Single or Double into text " & _
-    "(&, CStr, storing it in a String) is not supported yet."
-End Sub
+'Checks that UBE's library has the routines that turn a Single or Double into text and back (std-lib\Strings.bas):
+'StringFromDouble, StringFromSingle, StringToDouble and StringToSingle. Token is where they are needed. Returns
+'False after recording an error.
+Private Function RequireFloatText(Unit As SourceUnit, ByVal Token As Long) As Boolean
+  If ((FindLibraryProcedure(Unit, "strings", "stringfromdouble") = 0) Or (FindLibraryProcedure(Unit, "strings", "stringfromsingle") = 0) Or _
+    (FindLibraryProcedure(Unit, "strings", "stringtodouble") = 0) Or (FindLibraryProcedure(Unit, "strings", "stringtosingle") = 0)) Then
+    SetErrorAt Unit, Token, "Text of a Single or Double needs the module Strings of UBE's library (with StringFromDouble, StringFromSingle, " & _
+      "StringToDouble and StringToSingle), and the library has none or an older one. Use the library that comes with this version of UBE."
+    Exit Function
+  End If
+  RequireFloatText = True
+End Function
 
 'Sets what the value of an expression (its top node, Top) is stored as (Wanted, modUnit) when it is stored into
 'a variable or parameter of a type: a Single or Double as that, a Boolean as -1 for anything but 0 (VB6); any

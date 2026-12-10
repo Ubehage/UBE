@@ -1621,15 +1621,25 @@ Private Function EmitStringRead(Unit As SourceUnit, State As EmitState, ByVal No
   AddLine State, "  store i64 " & EmitStringRead & ", ptr " & Slot
 End Function
 
-'Returns a number stored into a whole-number or Boolean variable from a String (Node: the String's expression
-'node, worked out; CONVERT_TO_NUMBER): the library reads it (StringToWhole, or StringToBoolean for a Boolean,
-'which raise error 13 or 6), its temporary String is freed, and the value is widened to 128 bits for the
-'store's own range check.
-Private Function EmitStringAsNumber(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal IsBoolean As Boolean, ByVal Prefix As String) As String
+'Returns a number stored into a variable of type TypeCode from a String (Node: the String's expression node,
+'worked out; CONVERT_TO_NUMBER): the library reads it (StringToWhole, StringToBoolean for a Boolean, which raise
+'error 13 or 6), its temporary String is freed, and the value is widened to 128 bits for the store's own range
+'check. A Single or Double is read as one (StringToSingle, StringToDouble) and stays a float or double.
+Private Function EmitStringAsNumber(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal TypeCode As Long, ByVal Prefix As String) As String
   Dim Value As String
 
   If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
-  If IsBoolean Then
+  If IsFloatType(TypeCode) Then
+    If (TypeCode = TYPE_SINGLE) Then
+      Value = EmitStringCall(Unit, State, "stringtosingle", "i64 " & State.Values(Node), Prefix)
+    Else
+      Value = EmitStringCall(Unit, State, "stringtodouble", "i64 " & State.Values(Node), Prefix)
+    End If
+    ReleaseNodeTemp Unit, State, Node
+    EmitStringAsNumber = Value
+    Exit Function
+  End If
+  If (TypeCode = TYPE_BOOLEAN) Then
     Value = EmitStringCall(Unit, State, "stringtoboolean", "i64 " & State.Values(Node), Prefix)
     AddLine State, "  " & Value & ".wide = sext i32 " & Value & " to i128"
   Else
@@ -1640,10 +1650,21 @@ Private Function EmitStringAsNumber(Unit As SourceUnit, State As EmitState, ByVa
   EmitStringAsNumber = Value & ".wide"
 End Function
 
+'Returns a new String made of a Single or Double (Node: its expression node, worked out, kept as it is: the
+'checks set its Wanted to its Numeric): the library's StringFromSingle or StringFromDouble (VB6's CStr, always
+'with a point).
+Private Function EmitFloatAsString(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String) As String
+  If (Unit.Nodes(Node).Numeric = TYPE_SINGLE) Then
+    EmitFloatAsString = EmitStringCall(Unit, State, "stringfromsingle", "float " & State.Values(Node), Prefix)
+  Else
+    EmitFloatAsString = EmitStringCall(Unit, State, "stringfromdouble", "double " & State.Values(Node), Prefix)
+  End If
+End Function
+
 'Returns a new String made of a number stored into a String (Node: the number's expression node, worked out;
-'CONVERT_TO_STRING): its decimal digits (StringFromWhole; beyond a LongLong error 6), or "True" or "False" for
-'a Boolean (IsBoolean; a copy of the module's constant). It is kept in Slot (a temporary slot) until the store
-'takes it.
+'CONVERT_TO_STRING): its decimal digits (StringFromWhole; beyond a LongLong error 6), a Single's or Double's
+'text (EmitFloatAsString), or "True" or "False" for a Boolean (IsBoolean; a copy of the module's constant). It
+'is kept in Slot (a temporary slot) until the store takes it.
 Private Function EmitNumberAsString(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal IsBoolean As Boolean, ByVal Slot As String, ByVal Prefix As String) As String
   Dim Name As String
   Dim Value As String
@@ -1658,6 +1679,8 @@ Private Function EmitNumberAsString(Unit As SourceUnit, State As EmitState, ByVa
     AddLine State, "  " & Name & ".p = select i1 " & Name & ".true, ptr " & Name & ".t, ptr " & Name & ".f"
     AddLine State, "  " & Name & " = ptrtoint ptr " & Name & ".p to i64"
     Value = EmitStringCall(Unit, State, "stringcopy", "i64 " & Name, Prefix)
+  ElseIf IsFloatType(Unit.Nodes(Node).Numeric) Then
+    Value = EmitFloatAsString(Unit, State, Node, Prefix)
   Else
     AddLine State, "  " & Name & ".low = icmp sge i128 " & State.Values(Node) & ", " & TypeSmallest(TYPE_LONGLONG)
     AddLine State, "  " & Name & ".high = icmp sle i128 " & State.Values(Node) & ", " & TypeLargest(TYPE_LONGLONG)
@@ -1716,6 +1739,17 @@ Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Nod
   If (Unit.Nodes(Node).Extra = STRING_FUNCTION_ERR_TEXT) Then
     EmitErrText Unit, State, Node, Prefix
     Exit Sub
+  End If
+  If (Unit.Nodes(Node).Extra = STRING_FUNCTION_CSTR) Then
+    'CStr of a Single or Double: its text (EmitFloatAsString).
+    Argument = Unit.Nodes(Unit.Nodes(Node).FirstChild).FirstChild
+    If IsFloatType(Unit.Nodes(Argument).Numeric) Then
+      Slot = "%c" & CStr(Node)
+      AddTempSlot State, Slot
+      State.Values(Node) = EmitFloatAsString(Unit, State, Argument, Prefix)
+      AddLine State, "  store i64 " & State.Values(Node) & ", ptr " & Slot
+      Exit Sub
+    End If
   End If
   If (Unit.Nodes(Node).Extra = STRING_FUNCTION_INSTR) Then Arguments = "i64 1"
   Argument = Unit.Nodes(Node).FirstChild
@@ -1870,9 +1904,9 @@ Private Function CountChildren(Unit As SourceUnit, ByVal Node As Long) As Long
   Loop
 End Function
 
-'Writes A & B (also + of two Strings): each side as a String (a whole number in decimal, a Boolean as True or
-'False, VB6), joined into a new temporary String; the temporary Strings of the sides are freed then. A number
-'that does not fit a LongLong is error 6.
+'Writes A & B (also + of two Strings): each side as a String (a whole number in decimal, a Single or Double as
+'CStr writes it, a Boolean as True or False, VB6), joined into a new temporary String; the temporary Strings of
+'the sides are freed then. A whole number that does not fit a LongLong is error 6.
 Private Sub EmitConcat(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
   Dim Sides(0 To 1) As String
   Dim Child As Long
@@ -1902,6 +1936,10 @@ Private Sub EmitConcat(Unit As SourceUnit, State As EmitState, ByVal Node As Lon
       AddLine State, "  " & Name & ".p = select i1 " & Name & ".true, ptr " & Name & ".t, ptr " & Name & ".f"
       AddLine State, "  " & Name & " = ptrtoint ptr " & Name & ".p to i64"
       Sides(Side) = Name
+    ElseIf IsFloatType(Unit.Nodes(Child).Numeric) Then
+      AddTempSlot State, Slot
+      Sides(Side) = EmitFloatAsString(Unit, State, Child, Prefix)
+      AddLine State, "  store i64 " & Sides(Side) & ", ptr " & Slot
     Else
       AddLine State, "  " & Name & ".low = icmp sge i128 " & State.Values(Child) & ", " & TypeSmallest(TYPE_LONGLONG)
       AddLine State, "  " & Name & ".high = icmp sle i128 " & State.Values(Child) & ", " & TypeLargest(TYPE_LONGLONG)
@@ -3525,7 +3563,7 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
   End If
   If (Unit.Nodes(Statement).Size = CONVERT_TO_NUMBER) Then
     'A String is read as a number (any store converts, owner 2026-12-09).
-    Value = EmitStringAsNumber(Unit, State, Unit.Nodes(Statement).Extra, (TargetType = TYPE_BOOLEAN), Prefix)
+    Value = EmitStringAsNumber(Unit, State, Unit.Nodes(Statement).Extra, TargetType, Prefix)
   End If
   If IsFloatType(TargetType) Then
     'A Single or Double: the value is one already (its Wanted, EmitConvert).
@@ -3891,7 +3929,7 @@ Private Sub EmitArgument(Unit As SourceUnit, State As EmitState, ByVal Node As L
   Value = State.Values(Unit.Nodes(Node).FirstChild)
   TypeCode = Unit.Nodes(Unit.Nodes(Node).Link).Flags
   'A String for a ByVal number parameter is read as a number (owner 2026-12-09).
-  If (Unit.Nodes(Node).Size = CONVERT_TO_NUMBER) Then Value = EmitStringAsNumber(Unit, State, Unit.Nodes(Node).FirstChild, (TypeCode = TYPE_BOOLEAN), Prefix)
+  If (Unit.Nodes(Node).Size = CONVERT_TO_NUMBER) Then Value = EmitStringAsNumber(Unit, State, Unit.Nodes(Node).FirstChild, TypeCode, Prefix)
   Name = NewTemp(State)
   If IsFloatType(TypeCode) Then
     'A Single or Double: the value is one already (its Wanted, EmitConvert).

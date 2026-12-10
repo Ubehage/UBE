@@ -1,5 +1,11 @@
 UBE: list of changes, newest first.
 
+- **0.0.71** (2026-12-10): `Single` and `Double` as text, as VB6 writes them but always with a point: `&`,
+  `CStr`, and storing or passing one where a String goes show 15 significant digits (a Single 7), with E
+  notation for large and very small numbers (`1E+20`, `1.5E-15`), as measured in VB6. A String stored in or
+  passed to a Single or Double is read with the same rules as for whole numbers, keeping the fraction, and
+  gives the nearest value; too large is error 6, text that is no number error 13.
+
 - **0.0.70** (2026-12-10): `Single` and `Double`, as in VB6: variables, parameters (also `Optional` and
   `ByRef`), Function values, arrays, record members, `Static` and module variables; numbers written with a
   point, an exponent, `!` or `#` (`1.5`, `.5`, `2.5E-3`, `1D2`, `5!`, `2#`); `+ - *` and the new `/`, which

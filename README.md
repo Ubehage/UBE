@@ -50,7 +50,7 @@ The road ahead:
   ```
 
 - **Also works:** whole-number variables, constants (also `Enum`) and expressions, hex and octal numbers, division
-  (`\` and `Mod`), `Single` and `Double` (`1.5`, `2.5E-3`, `/`; not yet as text), comparisons, logic operators, `Boolean`, `If`, `Do`, `While` and `For` loops,
+  (`\` and `Mod`), `Single` and `Double` (`1.5`, `2.5E-3`, `/`, as text with `&` and `CStr` and back), comparisons, logic operators, `Boolean`, `If`, `Do`, `While` and `For` loops,
   `Select Case`, `Sub` and `Function` with `ByVal`, `ByRef` and `Optional` parameters, named arguments (`F(B:=5)`), `Static` variables, variables of the module, line
   labels and `GoTo`, run-time errors (`Err`, `On Error`, `Resume`, `Err.Raise`, `WasError`), procedures in
   DLLs (`Declare`, `LongPtr`), user-defined types (members `N.A.L`, whole records `Y = X`, Functions
@@ -66,7 +66,7 @@ The road ahead:
   `Console.Color 14, 1`).
 - **Tested:** over 2100 test cases, and a test that feeds the compiler over six thousand damaged files:
   it never crashes.
-- **Next:** more of VB6 (text of `Double` and `Single`, and functions such as `Int` and `Round`, `Currency`, `Date`, `Variant`, classes and objects), built
+- **Next:** more of VB6 (functions of `Double` and `Single` such as `Int`, `Round` and `^`, `Currency`, `Date`, `Variant`, classes and objects), built
   with the self-built compiler; later an IDE, and Linux and macOS.
 
 ## Frequently Asked Questions

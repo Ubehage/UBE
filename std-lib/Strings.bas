@@ -7,6 +7,13 @@ Attribute VB_Name = "Strings"
 'to one system.
 Option Explicit
 
+'A whole number of any size for StringReadFloat: Limbs(0) holds its lowest 16 bits; Count limbs are used (0
+'for zero).
+Private Type StringBig
+  Limbs() As Long
+  Count As Long
+End Type
+
 'Returns a new copy of a String (an empty one stays 0). Without memory for it: error 7 (Out of memory).
 Private Function StringCopy(ByVal Text As LongPtr) As LongPtr
   Dim Length As LongLong
@@ -949,4 +956,729 @@ Private Function StringDigitAt(ByVal Text As LongPtr, ByVal IntStart As LongLong
   Else
     StringDigitAt = StringDigit(StringUnitAt(Text, (FracStart + (Index - IntCount))))
   End If
+End Function
+
+'Returns a Double as a new String as VB6's CStr and & write it (StringFromFloat, 15 significant digits).
+Private Function StringFromDouble(ByVal Number As Double) As LongPtr
+  StringFromDouble = StringFromFloat(Number, 15)
+End Function
+
+'Returns a Single as a new String as VB6's CStr and & write it (StringFromFloat, 7 significant digits).
+Private Function StringFromSingle(ByVal Number As Single) As LongPtr
+  Dim Wide As Double
+
+  Wide = Number
+  StringFromSingle = StringFromFloat(Wide, 7)
+End Function
+
+'Returns a floating-point number as a new String the way VB6 writes it (measured 2026-12-10), but always with
+'"." as the decimal point (owner, 2026-12-10): its exact value rounded to Precision significant digits, halves
+'away from zero, without the zeros at the end; "E" and a power of ten with a sign and at least two digits
+'(1E+15, 1.5E-07) from 10^Precision up, and below 1 when the digits would reach past Precision places after the
+'point (0.000000000000001 but 1.5E-15). Zero (also -0) is "0"; VB6's texts for the infinities and NaN.
+'The exact value is worked out in decimal: the 53 bits times 2^Power, or times 5^-Power with the point moved,
+'in limbs of 9 digits, so no digit is guessed.
+Private Function StringFromFloat(ByVal Number As Double, ByVal Precision As Long) As LongPtr
+  Dim Bits As LongLong
+  Dim Negative As Boolean
+  Dim Field As LongLong
+  Dim Mantissa As LongLong
+  Dim Power As Long
+  Dim Limbs(0 To 89) As LongLong
+  Dim Count As Long
+  Dim Point As Long
+  Dim Rest As Long
+  Dim Factor As LongLong
+  Dim Steps As Long
+  Dim Carry As LongLong
+  Dim Value As LongLong
+  Dim Index As Long
+  Dim Tens(0 To 9) As LongLong
+  Dim TopDigits As Long
+  Dim Total As Long
+  Dim Exponent As Long
+  Dim Digits(0 To 16) As Long
+  Dim Used As Long
+  Dim Position As Long
+  Dim Units(0 To 39) As Integer
+  Dim Length As Long
+  Dim Text As LongPtr
+
+  Call PlatformCopy(VarPtr(Bits), VarPtr(Number), 8)
+  Negative = (Bits < 0)
+  Bits = (Bits And 9223372036854775807)
+  Field = (Bits \ 4503599627370496)
+  Mantissa = (Bits And 4503599627370495)
+  If (Field = 2047) Then
+    StringFromFloat = StringFloatSpecial(Negative, Mantissa)
+    Exit Function
+  End If
+  If ((Field = 0) And (Mantissa = 0)) Then
+    Units(0) = 48
+    Length = 1
+  Else
+    If (Field = 0) Then
+      Power = -1074
+    Else
+      Mantissa = (Mantissa + 4503599627370496)
+      Power = (Field - 1075)
+    End If
+    Tens(0) = 1
+    For Index = 1 To 9
+      Tens(Index) = (Tens(Index - 1) * 10)
+    Next Index
+    Limbs(0) = (Mantissa Mod 1000000000)
+    Limbs(1) = (Mantissa \ 1000000000)
+    If (Limbs(1) = 0) Then Count = 1 Else Count = 2
+    'Times 2^Power (2^29 at a time) or 5^-Power (5^13 at a time): a limb times the factor fits a LongLong.
+    If (Power < 0) Then
+      Point = Power
+      Rest = -Power
+    Else
+      Rest = Power
+    End If
+    Do While (Rest > 0)
+      If (Power > 0) Then
+        If (Rest >= 29) Then Steps = 29 Else Steps = Rest
+        Factor = 1
+        For Index = 1 To Steps
+          Factor = (Factor * 2)
+        Next Index
+      Else
+        If (Rest >= 13) Then Steps = 13 Else Steps = Rest
+        Factor = 1
+        For Index = 1 To Steps
+          Factor = (Factor * 5)
+        Next Index
+      End If
+      Carry = 0
+      For Index = 0 To (Count - 1)
+        Value = ((Limbs(Index) * Factor) + Carry)
+        Limbs(Index) = (Value Mod 1000000000)
+        Carry = (Value \ 1000000000)
+      Next Index
+      Do While (Carry > 0)
+        Limbs(Count) = (Carry Mod 1000000000)
+        Carry = (Carry \ 1000000000)
+        Count = (Count + 1)
+      Loop
+      Rest = (Rest - Steps)
+    Loop
+    'The digits: the highest limb has 1 to 9, every other 9. Exponent: the power of ten of the first digit.
+    TopDigits = 1
+    Do While (TopDigits < 9)
+      If (Limbs(Count - 1) < Tens(TopDigits)) Then Exit Do
+      TopDigits = (TopDigits + 1)
+    Loop
+    Total = (TopDigits + (9 * (Count - 1)))
+    Exponent = ((Total - 1) + Point)
+    Used = (Precision + 1)
+    If (Used > Total) Then Used = Total
+    For Index = 0 To (Used - 1)
+      If (Index < TopDigits) Then
+        Digits(Index) = ((Limbs(Count - 1) \ Tens(TopDigits - 1 - Index)) Mod 10)
+      Else
+        Position = (Index - TopDigits)
+        Digits(Index) = ((Limbs(Count - 2 - (Position \ 9)) \ Tens(8 - (Position Mod 9))) Mod 10)
+      End If
+    Next Index
+    'Rounded to Precision digits, a 5 up (away from zero, VB6); all nines become 1 and a power of ten more.
+    If (Used > Precision) Then
+      Used = Precision
+      If (Digits(Precision) >= 5) Then
+        Index = (Precision - 1)
+        Do
+          If (Digits(Index) < 9) Then
+            Digits(Index) = (Digits(Index) + 1)
+            Exit Do
+          End If
+          Digits(Index) = 0
+          If (Index = 0) Then
+            Digits(0) = 1
+            Exponent = (Exponent + 1)
+            Exit Do
+          End If
+          Index = (Index - 1)
+        Loop
+      End If
+    End If
+    Do While (Used > 1)
+      If (Digits(Used - 1) <> 0) Then Exit Do
+      Used = (Used - 1)
+    Loop
+    If Negative Then
+      Units(0) = 45
+      Length = 1
+    End If
+    If ((Exponent >= Precision) Or ((Exponent < 0) And (((-Exponent - 1) + Used) > Precision))) Then
+      Units(Length) = (48 + Digits(0))
+      Length = (Length + 1)
+      If (Used > 1) Then
+        Units(Length) = 46
+        Length = (Length + 1)
+        For Index = 1 To (Used - 1)
+          Units(Length) = (48 + Digits(Index))
+          Length = (Length + 1)
+        Next Index
+      End If
+      Units(Length) = 69
+      If (Exponent < 0) Then Units(Length + 1) = 45 Else Units(Length + 1) = 43
+      Length = (Length + 2)
+      If (Exponent < 0) Then Exponent = -Exponent
+      If (Exponent >= 100) Then
+        Units(Length) = (48 + (Exponent \ 100))
+        Length = (Length + 1)
+      End If
+      Units(Length) = (48 + ((Exponent \ 10) Mod 10))
+      Units(Length + 1) = (48 + (Exponent Mod 10))
+      Length = (Length + 2)
+    ElseIf (Exponent >= 0) Then
+      For Index = 0 To Exponent
+        If (Index < Used) Then Units(Length) = (48 + Digits(Index)) Else Units(Length) = 48
+        Length = (Length + 1)
+      Next Index
+      If (Used > (Exponent + 1)) Then
+        Units(Length) = 46
+        Length = (Length + 1)
+        For Index = (Exponent + 1) To (Used - 1)
+          Units(Length) = (48 + Digits(Index))
+          Length = (Length + 1)
+        Next Index
+      End If
+    Else
+      Units(Length) = 48
+      Units(Length + 1) = 46
+      Length = (Length + 2)
+      For Index = 1 To (-Exponent - 1)
+        Units(Length) = 48
+        Length = (Length + 1)
+      Next Index
+      For Index = 0 To (Used - 1)
+        Units(Length) = (48 + Digits(Index))
+        Length = (Length + 1)
+      Next Index
+    End If
+  End If
+  Text = StringMake(Length)
+  If (Text = 0) Then Err.Raise 7
+  Call PlatformCopy(Text, VarPtr(Units(0)), (Length * 2))
+  StringFromFloat = Text
+End Function
+
+'Returns VB6's text of an infinity (Mantissa 0) or a NaN as a new String: "1.#INF", "-1.#INF", "1.#QNAN",
+'"-1.#QNAN", and "-1.#IND" for the negative NaN that has only the quiet bit (measured 2026-12-10).
+Private Function StringFloatSpecial(ByVal Negative As Boolean, ByVal Mantissa As LongLong) As LongPtr
+  Dim Units(0 To 7) As Integer
+  Dim Length As Long
+  Dim Text As LongPtr
+
+  If Negative Then
+    Units(0) = 45
+    Length = 1
+  End If
+  Units(Length) = 49
+  Units(Length + 1) = 46
+  Units(Length + 2) = 35
+  Length = (Length + 3)
+  If (Mantissa = 0) Then
+    Units(Length) = 73
+    Units(Length + 1) = 78
+    Units(Length + 2) = 70
+    Length = (Length + 3)
+  ElseIf (Negative And (Mantissa = 2251799813685248)) Then
+    Units(Length) = 73
+    Units(Length + 1) = 78
+    Units(Length + 2) = 68
+    Length = (Length + 3)
+  Else
+    Units(Length) = 81
+    Units(Length + 1) = 78
+    Units(Length + 2) = 65
+    Units(Length + 3) = 78
+    Length = (Length + 4)
+  End If
+  Text = StringMake(Length)
+  If (Text = 0) Then Err.Raise 7
+  Call PlatformCopy(Text, VarPtr(Units(0)), (Length * 2))
+  StringFloatSpecial = Text
+End Function
+
+'Returns the Double a String reads as (a String stored in a Double), by the rules of StringToWhole but keeping
+'the fraction: the nearest Double, halves to even (IEEE). Too large for a Double: error 6 (Overflow); too
+'small: 0 (VB6). Anything else StringToWhole refuses is error 13.
+Private Function StringToDouble(ByVal Text As LongPtr) As Double
+  Dim Fault As Long
+
+  StringToDouble = StringReadFloat(Text, 53, -1074, 1023, Fault)
+  If (Fault <> 0) Then Err.Raise Fault
+End Function
+
+'Returns the Single a String reads as (StringToDouble's rules, rounded once, to a Single's 24 bits).
+Private Function StringToSingle(ByVal Text As LongPtr) As Single
+  Dim Fault As Long
+  Dim Value As Double
+
+  Value = StringReadFloat(Text, 24, -149, 127, Fault)
+  If (Fault <> 0) Then Err.Raise Fault
+  StringToSingle = Value
+End Function
+
+'Reads a String as a floating-point number (StringToDouble's rules) of Precision bits whose lowest bit is never
+'below 2^Lowest and whose highest is at most 2^Highest. Returns it as the Double it is exactly, or sets Fault
+'to 13 or 6. Digits below 2^53 (2^24 for a Single) with a power of ten up to 22 (10) are worked out with one
+'exact multiplication or division, which IEEE rounds right; any other number with big whole numbers
+'(StringNearestBinary), its digits read a second time.
+Private Function StringReadFloat(ByVal Text As LongPtr, ByVal Precision As Long, ByVal Lowest As Long, ByVal Highest As Long, ByRef Fault As Long) As Double
+  Dim First As LongLong
+  Dim Last As LongLong
+  Dim DigitsFirst As LongLong
+  Dim DigitsLast As LongLong
+  Dim Negative As Boolean
+  Dim Unit As Long
+  Dim Digit As Long
+  Dim Small As LongLong
+  Dim Significant As Long
+  Dim Kept As Long
+  Dim Dropped As Boolean
+  Dim Exponent As LongLong
+  Dim Written As LongLong
+  Dim ExponentNegative As Boolean
+  Dim DigitCount As Long
+  Dim InFraction As Boolean
+  Dim IsBased As Boolean
+  Dim Whole As StringBig
+  Dim Mantissa As StringBig
+  Dim Power As Long
+  Dim Result As Double
+  Dim Ten As Double
+  Dim SmallSingle As Single
+  Dim TenSingle As Single
+  Dim Index As LongLong
+
+  Fault = 13
+  First = 0
+  Last = (StringLength(Text) - 1)
+  Call StringTrimRange(Text, First, Last)
+  If (First > Last) Then Exit Function
+  Unit = StringUnitAt(Text, First)
+  If ((Unit = 43) Or (Unit = 45)) Then
+    Negative = (Unit = 45)
+    First = (First + 1)
+    Do While (First <= Last)
+      If Not StringIsSpace(StringUnitAt(Text, First)) Then Exit Do
+      First = (First + 1)
+    Loop
+    If (First > Last) Then Exit Function
+  End If
+  If (StringUnitAt(Text, First) = 38) Then
+    '&H or &O: a whole number as a program reads it (StringReadBased); its size, then rounded to the type.
+    Small = StringReadBased(Text, First, Last, False, Fault)
+    If (Fault <> 0) Then Exit Function
+    IsBased = True
+    If (Small < 0) Then
+      Negative = Not Negative
+      'The smallest LongLong has no positive one: 2^63 is made on the long way.
+      If (Small = (-9223372036854775807 - 1)) Then Significant = 19 Else Small = -Small
+    End If
+    If ((Small <> 0) And (Significant = 0)) Then Significant = 1
+  Else
+    'Digits with a point. Up to 800 significant ones count (768 decide how a Double rounds); any others only
+    'move the point and say whether they are all 0 (Dropped). Exponent counts the places the point moves.
+    DigitsFirst = First
+    Do While (First <= Last)
+      Unit = StringUnitAt(Text, First)
+      Digit = StringDigit(Unit)
+      If (Digit >= 0) Then
+        DigitCount = (DigitCount + 1)
+        If (Significant >= 800) Then
+          If (Digit <> 0) Then Dropped = True
+          If Not InFraction Then Exponent = (Exponent + 1)
+        Else
+          If ((Significant > 0) Or (Digit <> 0)) Then
+            If (Significant < 18) Then Small = ((Small * 10) + Digit)
+            Significant = (Significant + 1)
+          End If
+          If InFraction Then Exponent = (Exponent - 1)
+        End If
+      ElseIf ((Unit = 46) And Not InFraction) Then
+        InFraction = True
+      Else
+        Exit Do
+      End If
+      First = (First + 1)
+    Loop
+    DigitsLast = (First - 1)
+    If (DigitCount = 0) Then Exit Function
+    If (First <= Last) Then
+      'The exponent: E, a sign, digits (beyond 9 digits it only says "very large" or "very small").
+      If ((StringUnitAt(Text, First) Or 32) <> 101) Then Exit Function
+      First = (First + 1)
+      If (First > Last) Then Exit Function
+      Unit = StringUnitAt(Text, First)
+      If ((Unit = 43) Or (Unit = 45)) Then
+        ExponentNegative = (Unit = 45)
+        First = (First + 1)
+      End If
+      If (First > Last) Then Exit Function
+      Do While (First <= Last)
+        Digit = StringDigit(StringUnitAt(Text, First))
+        If (Digit < 0) Then Exit Function
+        If (Written < 1000000000) Then Written = ((Written * 10) + Digit)
+        First = (First + 1)
+      Loop
+      If ExponentNegative Then Written = -Written
+    End If
+    Exponent = (Exponent + Written)
+  End If
+  Fault = 0
+  If (Significant = 0) Then Exit Function
+  'Far beyond any type: too large above 1E+310, zero below 1E-400.
+  If ((Significant + Exponent) > 310) Then
+    Fault = 6
+    Exit Function
+  End If
+  If ((Significant + Exponent) < -400) Then Exit Function
+  If ((Precision = 53) And (Significant <= 18) And Not Dropped And (Small < 9007199254740992) And (Exponent >= -22) And (Exponent <= 22)) Then
+    Result = Small
+    Ten = 1
+    For Index = 1 To Abs(Exponent)
+      Ten = (Ten * 10)
+    Next Index
+    If (Exponent < 0) Then Result = (Result / Ten) Else Result = (Result * Ten)
+  ElseIf ((Precision = 24) And (Significant <= 18) And Not Dropped And (Small < 16777216) And (Exponent >= -10) And (Exponent <= 10)) Then
+    SmallSingle = Small
+    TenSingle = 1
+    For Index = 1 To Abs(Exponent)
+      TenSingle = (TenSingle * 10)
+    Next Index
+    If (Exponent < 0) Then SmallSingle = (SmallSingle / TenSingle) Else SmallSingle = (SmallSingle * TenSingle)
+    Result = SmallSingle
+  Else
+    Call StringBigSet(Whole, 0)
+    If IsBased Then
+      If (Significant = 19) Then
+        Call StringBigSet(Whole, 32768)
+        Call StringBigShiftLeft(Whole, 48)
+      Else
+        Do While (Small > 0)
+          Call StringBigReserve(Whole, (Whole.Count + 1))
+          Whole.Limbs(Whole.Count) = (Small Mod 65536)
+          Whole.Count = (Whole.Count + 1)
+          Small = (Small \ 65536)
+        Loop
+      End If
+    Else
+      'The significant digits again, a 1 after them standing for dropped ones that are not 0.
+      For Index = DigitsFirst To DigitsLast
+        Digit = StringDigit(StringUnitAt(Text, Index))
+        If (Digit >= 0) Then
+          If (Kept >= 800) Then Exit For
+          If ((Kept > 0) Or (Digit <> 0)) Then
+            Call StringBigMultiplySmall(Whole, 10)
+            Call StringBigAddSmall(Whole, Digit)
+            Kept = (Kept + 1)
+          End If
+        End If
+      Next Index
+      If Dropped Then
+        Call StringBigMultiplySmall(Whole, 10)
+        Call StringBigAddSmall(Whole, 1)
+        Exponent = (Exponent - 1)
+      End If
+    End If
+    If Not StringNearestBinary(Whole, Exponent, Precision, Lowest, Mantissa, Power) Then Exit Function
+    If ((StringBigBits(Mantissa) + Power - 1) > Highest) Then
+      Fault = 6
+      Exit Function
+    End If
+    Result = StringBigToDouble(Mantissa, Power)
+  End If
+  If Negative Then Result = -Result
+  StringReadFloat = Result
+End Function
+
+'Works out the nearest number Mantissa * 2^Power to Whole * 10^Exponent with at most Precision bits, halves to
+'even; Power is never below Lowest (smaller numbers lose bits, as IEEE's subnormal numbers do). Returns False
+'when it rounds to zero.
+Private Function StringNearestBinary(Whole As StringBig, ByVal Exponent As Long, ByVal Precision As Long, ByVal Lowest As Long, Mantissa As StringBig, ByRef Power As Long) As Boolean
+  Dim Top As StringBig
+  Dim Bottom As StringBig
+  Dim Scaled As StringBig
+  Dim Divisor As StringBig
+  Dim Rest As StringBig
+  Dim Index As Long
+  Dim Comparison As Long
+
+  Call StringBigCopy(Top, Whole)
+  Call StringBigSet(Bottom, 1)
+  For Index = 1 To Abs(Exponent)
+    If (Exponent > 0) Then Call StringBigMultiplySmall(Top, 10) Else Call StringBigMultiplySmall(Bottom, 10)
+  Next Index
+  'A first guess of the power of two that leaves Precision bits, then at most one step up.
+  Power = (StringBigBits(Top) - StringBigBits(Bottom) - Precision)
+  If (Power < Lowest) Then Power = Lowest
+  Do
+    Call StringBigCopy(Scaled, Top)
+    Call StringBigCopy(Divisor, Bottom)
+    If (Power > 0) Then Call StringBigShiftLeft(Divisor, Power) Else Call StringBigShiftLeft(Scaled, -Power)
+    Call StringBigDivide(Scaled, Divisor, Mantissa, Rest)
+    If (StringBigBits(Mantissa) <= Precision) Then Exit Do
+    Power = (Power + 1)
+  Loop
+  'Halves to even: twice the rest against the divisor.
+  Call StringBigShiftLeft(Rest, 1)
+  Comparison = StringBigCompare(Rest, Divisor)
+  If ((Comparison > 0) Or ((Comparison = 0) And StringBigIsOdd(Mantissa))) Then
+    Call StringBigAddSmall(Mantissa, 1)
+    If (StringBigBits(Mantissa) > Precision) Then
+      Call StringBigShiftRightOne(Mantissa)
+      Power = (Power + 1)
+    End If
+  End If
+  StringNearestBinary = (Mantissa.Count > 0)
+End Function
+
+'Returns Mantissa * 2^Power (at most 53 bits, within a Double's range) as a Double.
+Private Function StringBigToDouble(Mantissa As StringBig, ByVal Power As Long) As Double
+  Dim Value As LongLong
+  Dim Index As Long
+  Dim Field As LongLong
+  Dim Bits As LongLong
+  Dim Result As Double
+
+  For Index = (Mantissa.Count - 1) To 0 Step -1
+    Value = ((Value * 65536) + Mantissa.Limbs(Index))
+  Next Index
+  Do While ((Value < 4503599627370496) And (Power > -1074))
+    Value = (Value * 2)
+    Power = (Power - 1)
+  Loop
+  If (Value >= 4503599627370496) Then
+    Field = (Power + 1075)
+    Value = (Value - 4503599627370496)
+  End If
+  Bits = ((Field * 4503599627370496) + Value)
+  Call PlatformCopy(VarPtr(Result), VarPtr(Bits), 8)
+  StringBigToDouble = Result
+End Function
+
+'Sets a big number to a small one (0 to 65535).
+Private Sub StringBigSet(Number As StringBig, ByVal Value As Long)
+  ReDim Number.Limbs(0 To 7) As Long
+  Number.Limbs(0) = Value
+  If (Value = 0) Then Number.Count = 0 Else Number.Count = 1
+End Sub
+
+'Copies a big number.
+Private Sub StringBigCopy(Target As StringBig, Source As StringBig)
+  Dim Index As Long
+
+  If (Source.Count = 0) Then
+    Call StringBigSet(Target, 0)
+    Exit Sub
+  End If
+  ReDim Target.Limbs(0 To (Source.Count - 1)) As Long
+  For Index = 0 To (Source.Count - 1)
+    Target.Limbs(Index) = Source.Limbs(Index)
+  Next Index
+  Target.Count = Source.Count
+End Sub
+
+'Makes room for Count limbs, keeping those there.
+Private Sub StringBigReserve(Number As StringBig, ByVal Count As Long)
+  If (Count > (UBound(Number.Limbs) + 1)) Then ReDim Preserve Number.Limbs(0 To (Count + 15)) As Long
+End Sub
+
+'Multiplies a big number by a small one (0 to 32767).
+Private Sub StringBigMultiplySmall(Number As StringBig, ByVal Factor As Long)
+  Dim Index As Long
+  Dim Carry As Long
+  Dim Value As Long
+
+  For Index = 0 To (Number.Count - 1)
+    Value = ((Number.Limbs(Index) * Factor) + Carry)
+    Number.Limbs(Index) = (Value And 65535)
+    Carry = (Value \ 65536)
+  Next Index
+  If (Carry > 0) Then
+    Call StringBigReserve(Number, (Number.Count + 1))
+    Number.Limbs(Number.Count) = Carry
+    Number.Count = (Number.Count + 1)
+  End If
+  If (Factor = 0) Then Number.Count = 0
+End Sub
+
+'Adds a small number (0 to 65535) to a big one.
+Private Sub StringBigAddSmall(Number As StringBig, ByVal Value As Long)
+  Dim Index As Long
+
+  Do While (Value > 0)
+    If (Index = Number.Count) Then
+      Call StringBigReserve(Number, (Number.Count + 1))
+      Number.Limbs(Index) = 0
+      Number.Count = (Number.Count + 1)
+    End If
+    Value = (Value + Number.Limbs(Index))
+    Number.Limbs(Index) = (Value And 65535)
+    Value = (Value \ 65536)
+    Index = (Index + 1)
+  Loop
+End Sub
+
+'Multiplies a big number by 2^Shift.
+Private Sub StringBigShiftLeft(Number As StringBig, ByVal Shift As Long)
+  Dim Whole As Long
+  Dim Part As Long
+  Dim Index As Long
+  Dim Carry As Long
+  Dim Value As Long
+  Dim Factor As Long
+
+  If ((Number.Count = 0) Or (Shift <= 0)) Then Exit Sub
+  Whole = (Shift \ 16)
+  Part = (Shift Mod 16)
+  If (Whole > 0) Then
+    Call StringBigReserve(Number, (Number.Count + Whole))
+    For Index = (Number.Count - 1) To 0 Step -1
+      Number.Limbs(Index + Whole) = Number.Limbs(Index)
+    Next Index
+    For Index = 0 To (Whole - 1)
+      Number.Limbs(Index) = 0
+    Next Index
+    Number.Count = (Number.Count + Whole)
+  End If
+  If (Part > 0) Then
+    'At most 15 bits at a time, so a limb times 2^Part plus the carry fits a Long.
+    Factor = 1
+    For Index = 1 To Part
+      Factor = (Factor * 2)
+    Next Index
+    For Index = 0 To (Number.Count - 1)
+      Value = ((Number.Limbs(Index) * Factor) + Carry)
+      Number.Limbs(Index) = (Value And 65535)
+      Carry = (Value \ 65536)
+    Next Index
+    If (Carry > 0) Then
+      Call StringBigReserve(Number, (Number.Count + 1))
+      Number.Limbs(Number.Count) = Carry
+      Number.Count = (Number.Count + 1)
+    End If
+  End If
+End Sub
+
+'Halves a big number, dropping the lowest bit.
+Private Sub StringBigShiftRightOne(Number As StringBig)
+  Dim Index As Long
+
+  For Index = 0 To (Number.Count - 1)
+    Number.Limbs(Index) = (Number.Limbs(Index) \ 2)
+    If (Index < (Number.Count - 1)) Then
+      If ((Number.Limbs(Index + 1) And 1) <> 0) Then Number.Limbs(Index) = (Number.Limbs(Index) Or 32768)
+    End If
+  Next Index
+  Call StringBigTrim(Number)
+End Sub
+
+'Drops the highest limbs that are 0.
+Private Sub StringBigTrim(Number As StringBig)
+  Do While (Number.Count > 0)
+    If (Number.Limbs(Number.Count - 1) <> 0) Then Exit Do
+    Number.Count = (Number.Count - 1)
+  Loop
+End Sub
+
+'Returns -1, 0 or 1 as A is below, equal to or above B.
+Private Function StringBigCompare(A As StringBig, B As StringBig) As Long
+  Dim Index As Long
+
+  If (A.Count <> B.Count) Then
+    If (A.Count < B.Count) Then StringBigCompare = -1 Else StringBigCompare = 1
+    Exit Function
+  End If
+  For Index = (A.Count - 1) To 0 Step -1
+    If (A.Limbs(Index) <> B.Limbs(Index)) Then
+      If (A.Limbs(Index) < B.Limbs(Index)) Then StringBigCompare = -1 Else StringBigCompare = 1
+      Exit Function
+    End If
+  Next Index
+End Function
+
+'Subtracts B from A (A is not below B).
+Private Sub StringBigSubtract(A As StringBig, B As StringBig)
+  Dim Index As Long
+  Dim Borrow As Long
+  Dim Value As Long
+
+  For Index = 0 To (A.Count - 1)
+    Value = (A.Limbs(Index) - Borrow)
+    If (Index < B.Count) Then Value = (Value - B.Limbs(Index))
+    If (Value < 0) Then
+      Value = (Value + 65536)
+      Borrow = 1
+    Else
+      Borrow = 0
+    End If
+    A.Limbs(Index) = Value
+  Next Index
+  Call StringBigTrim(A)
+End Sub
+
+'Divides Top by Bottom (not zero): Quotient and Rest, a bit at a time from the highest the quotient can have:
+'Bottom moved up to that bit once, then halved in place for each lower bit.
+Private Sub StringBigDivide(Top As StringBig, Bottom As StringBig, Quotient As StringBig, Rest As StringBig)
+  Dim Shift As Long
+  Dim Shifted As StringBig
+  Dim Position As Long
+  Dim Mask As Long
+  Dim Index As Long
+
+  Call StringBigSet(Quotient, 0)
+  Call StringBigCopy(Rest, Top)
+  Shift = (StringBigBits(Top) - StringBigBits(Bottom))
+  If (Shift < 0) Then Exit Sub
+  Call StringBigCopy(Shifted, Bottom)
+  Call StringBigShiftLeft(Shifted, Shift)
+  Position = (Shift \ 16)
+  Call StringBigReserve(Quotient, (Position + 1))
+  For Index = 0 To Position
+    Quotient.Limbs(Index) = 0
+  Next Index
+  Quotient.Count = (Position + 1)
+  Mask = 1
+  For Index = 1 To (Shift Mod 16)
+    Mask = (Mask * 2)
+  Next Index
+  Do While (Shift >= 0)
+    If (StringBigCompare(Rest, Shifted) >= 0) Then
+      Call StringBigSubtract(Rest, Shifted)
+      Quotient.Limbs(Position) = (Quotient.Limbs(Position) Or Mask)
+    End If
+    Call StringBigShiftRightOne(Shifted)
+    If (Mask = 1) Then
+      Mask = 32768
+      Position = (Position - 1)
+    Else
+      Mask = (Mask \ 2)
+    End If
+    Shift = (Shift - 1)
+  Loop
+  Call StringBigTrim(Quotient)
+End Sub
+
+'Returns how many bits a big number has (0 for zero).
+Private Function StringBigBits(Number As StringBig) As Long
+  Dim Value As Long
+
+  If (Number.Count = 0) Then Exit Function
+  Value = Number.Limbs(Number.Count - 1)
+  StringBigBits = ((Number.Count - 1) * 16)
+  Do While (Value > 0)
+    StringBigBits = (StringBigBits + 1)
+    Value = (Value \ 2)
+  Loop
+End Function
+
+'Tells whether a big number is odd.
+Private Function StringBigIsOdd(Number As StringBig) As Boolean
+  If (Number.Count > 0) Then StringBigIsOdd = ((Number.Limbs(0) And 1) <> 0)
 End Function

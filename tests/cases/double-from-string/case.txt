@@ -1,4 +1,0 @@
-# A String stored in a Double: reading text as a number with a point comes in T19.5b.
-compiler-exit = 1
-message = {source}(4,7): error:
-message = This is a String; reading text as a Double is not supported
