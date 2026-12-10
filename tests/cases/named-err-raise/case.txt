@@ -1,0 +1,4 @@
+# Err.Raise Number:= (VB6 takes it; not supported yet).
+compiler-exit = 1
+message = {source}(7,13): error:
+message = Named arguments of Err.Raise

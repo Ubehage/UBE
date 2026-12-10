@@ -1998,9 +1998,13 @@ End Function
 'so they are worked out left to right. InParentheses: the cursor is after the ( and the list ends with ),
 'which is taken; otherwise it ends where the statement ends. With LeavesOut (Err.Raise 5, , "text"; an
 'Optional parameter) an argument may be left out before a comma: its NODE_ARGUMENT has no child (the checks
-'refuse it where it cannot be). Returns the first and last NODE_ARGUMENT (0 for none), linked as siblings.
+'refuse it where it cannot be). A named argument (B:=5) keeps its name's token in Qualifier (its Token is its
+'value's first, as for any argument); after one, every
+'argument must be named. Returns the first and last NODE_ARGUMENT (0 for none), linked as siblings.
 Private Function ParseArguments(Unit As SourceUnit, ByVal Depth As Long, ByVal InParentheses As Boolean, ByVal LeavesOut As Boolean, ByRef FirstArgument As Long, ByRef LastArgument As Long) As Boolean
   Dim StartToken As Long
+  Dim NameToken As Long
+  Dim SeenNamed As Boolean
   Dim Top As Long
   Dim Argument As Long
 
@@ -2013,19 +2017,30 @@ Private Function ParseArguments(Unit As SourceUnit, ByVal Depth As Long, ByVal I
   End If
   Do
     StartToken = Unit.Cursor
-    If (LeavesOut And SymbolIs(Unit, Unit.Cursor, ",")) Then
+    NameToken = 0
+    If ((Unit.Tokens(Unit.Cursor).Kind = TOKEN_NAME) And SymbolIs(Unit, (Unit.Cursor + 1), ":") And SymbolIs(Unit, (Unit.Cursor + 2), "=")) Then
+      'A named argument (B:=5; VB6 takes B :=5 and B: =5 too): its parameter is found by the checks (CheckCall).
+      NameToken = Unit.Cursor
+      Unit.Cursor = (Unit.Cursor + 3)
+      StartToken = Unit.Cursor
+      SeenNamed = True
+    ElseIf SeenNamed Then
+      SetErrorAt Unit, Unit.Cursor, "After a named argument (B:=5) every argument must be named; none can be left out (VB6: Syntax error)."
+      Exit Function
+    End If
+    If ((NameToken = 0) And LeavesOut And SymbolIs(Unit, Unit.Cursor, ",")) Then
       Top = 0
     Else
       Top = ParseExpression(Unit, Depth)
       If HasError(Unit) Then Exit Function
       If (SymbolIs(Unit, Unit.Cursor, ":") And SymbolIs(Unit, (Unit.Cursor + 1), "=")) Then
-        SetErrorAt Unit, StartToken, "Named arguments (" & TokenText(Unit, StartToken) & ":=" & TokenText(Unit, (Unit.Cursor + 2)) & ") are not supported yet; " & _
-          "give the arguments in order, leaving out the ones before with commas."
+        SetErrorAt Unit, StartToken, "Only a name can come before := (the name of a parameter, as in B:=5)."
         Exit Function
       End If
       If IsUnsupportedOperator(Unit, Unit.Cursor) Then Exit Function
     End If
     Argument = MakeNode(Unit, NODE_ARGUMENT, StartToken, Top, 0)
+    Unit.Nodes(Argument).Qualifier = NameToken
     If (FirstArgument = 0) Then FirstArgument = Argument Else Unit.Nodes(LastArgument).NextSibling = Argument
     LastArgument = Argument
     If SymbolIs(Unit, Unit.Cursor, ",") Then

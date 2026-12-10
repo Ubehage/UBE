@@ -1,0 +1,4 @@
+# A named argument of InStr (VB6: Syntax error; Mid$ takes them in VB6, UBE not yet).
+compiler-exit = 1
+message = {source}(7,19): error:
+message = A named argument (String1:=)

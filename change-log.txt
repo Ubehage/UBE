@@ -1,5 +1,10 @@
 UBE: list of changes, newest first.
 
+- **0.0.69** (2026-12-10): named arguments, as in VB6: `F(C:="y", A:=2)`, `S Y:=1, X:=2`, also after
+  arguments given in order (`F(1, C:="x")`), for the program's own Subs and Functions and for a `Declare`.
+  Optional parameters not given get their defaults. UBE works the arguments out in the order they are
+  written (VB6: in the parameters' order). Named arguments of UBE's own functions and of `Err.Raise` are not
+  supported yet.
 - **0.0.68** (2026-12-10): `Static`, as in VB6: `Static N As Long` inside a procedure keeps its value from
   one call to the next, and `Static Sub` / `Static Function` keep all their variables (not the Function's
   own value). Numbers, Strings, records and arrays, also large ones; `Static` before or after `Public` and

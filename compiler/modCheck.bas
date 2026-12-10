@@ -1823,13 +1823,18 @@ End Function
 
 'Checks that a call that is no call of a Sub or Function (an array's element, UBE's string functions, VarPtr
 'and the like; CallNode: its NODE_CALL) leaves no argument out: the parser lets any call leave one out, but only
-'an Optional parameter (CheckCall) and UBE's Err.Raise (CheckErrStatement) can take that. Returns False after
+'an Optional parameter (CheckCall) and UBE's Err.Raise (CheckErrStatement) can take that. Nor does it name an
+'argument (B:=5): only a Sub or Function of the program or a Declare takes that so far. Returns False after
 'recording an error.
 Private Function CheckNoneLeftOut(Unit As SourceUnit, ByVal CallNode As Long) As Boolean
   Dim Argument As Long
 
   Argument = Unit.Nodes(CallNode).FirstChild
   Do While (Argument <> 0)
+    If (Unit.Nodes(Argument).Qualifier <> 0) Then
+      ReportNamedArgument Unit, Argument, CallNode
+      Exit Function
+    End If
     If (Unit.Nodes(Argument).FirstChild = 0) Then
       SetErrorAt Unit, Unit.Nodes(Argument).Token, "An argument can be left out only for an Optional parameter of a Sub or Function; give every " & _
         "argument of " & TokenText(Unit, Unit.Nodes(CallNode).Token) & " (VB6: Argument not optional, or Syntax error for an array)."
@@ -1839,6 +1844,14 @@ Private Function CheckNoneLeftOut(Unit As SourceUnit, ByVal CallNode As Long) As
   Loop
   CheckNoneLeftOut = True
 End Function
+
+'Records that a named argument (Argument, Qualifier: its name) is given where only a Sub or Function of the
+'program or a Declare takes one (CallNode: the call).
+Private Sub ReportNamedArgument(Unit As SourceUnit, ByVal Argument As Long, ByVal CallNode As Long)
+  SetErrorAt Unit, Unit.Nodes(Argument).Qualifier, "A named argument (" & TokenText(Unit, Unit.Nodes(Argument).Qualifier) & ":=) can be given only to a Sub or " & _
+    "Function of the program or a Declare so far, not to " & TokenText(Unit, Unit.Nodes(CallNode).Token) & "; give the arguments in order " & _
+    "(VB6: Named arguments not allowed for an array; UBE's own functions do not take them yet)."
+End Sub
 
 
 'Checks the value of a Select Case (Node: NODE_SELECT) or of one of its Case items. A Select Case on a String
@@ -2024,6 +2037,15 @@ Private Function CheckErrStatement(Unit As SourceUnit, Scope As NameScope, ByVal
   CallNode = Unit.Nodes(Statement).Extra
   Token = Unit.Nodes(CallNode).Token
   If TokenIs(Unit, Token, "raise") Then
+    Argument = Unit.Nodes(CallNode).FirstChild
+    Do While (Argument <> 0)
+      If (Unit.Nodes(Argument).Qualifier <> 0) Then
+        SetErrorAt Unit, Unit.Nodes(Argument).Qualifier, "Named arguments of Err.Raise (" & TokenText(Unit, Unit.Nodes(Argument).Qualifier) & _
+          ":=) are not supported yet; give them in order, as in Err.Raise 1000, , ""text""."
+        Exit Function
+      End If
+      Argument = Unit.Nodes(Argument).NextSibling
+    Loop
     Argument = Unit.Nodes(CallNode).FirstChild
     If (Argument <> 0) Then
       If (Unit.Nodes(Argument).FirstChild = 0) Then Argument = 0
@@ -2534,6 +2556,7 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
   Argument = Unit.Nodes(CallNode).FirstChild
   Parameter = NextParameter(Unit, Unit.Nodes(Found).FirstChild)
   Do While ((Argument <> 0) And (Parameter <> 0))
+    If (Unit.Nodes(Argument).Qualifier <> 0) Then Exit Do
     Unit.Nodes(Argument).Link = Parameter
     If ((Unit.Nodes(Argument).FirstChild = 0) And (Unit.Nodes(Parameter).Member = 0)) Then
       'Left out for a parameter that is not Optional: reported at its place, before the count.
@@ -2544,10 +2567,18 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
     Parameter = NextParameter(Unit, Unit.Nodes(Parameter).NextSibling)
   Loop
   If (Argument <> 0) Then
-    ReportArgumentCount Unit, Token, Found, CountArguments(Unit, CallNode)
-    Exit Function
-  End If
-  If (Parameter <> 0) Then
+    If (Unit.Nodes(Argument).Qualifier = 0) Then
+      ReportArgumentCount Unit, Token, Found, CountArguments(Unit, CallNode)
+      Exit Function
+    End If
+    'Named arguments from here on: linked by name, and every argument put in the parameters' order.
+    If IsLibraryProcedure(Unit, Found) Then
+      ReportNamedArgument Unit, Argument, CallNode
+      Exit Function
+    End If
+    If Not ArrangeNamedArguments(Unit, CallNode, Found, Argument) Then Exit Function
+    Parameter = 0
+  ElseIf (Parameter <> 0) Then
     'The arguments left out at the end: allowed when their parameters are all Optional.
     If (Unit.Nodes(Parameter).Member = 0) Then
       ReportArgumentCount Unit, Token, Found, CountArguments(Unit, CallNode)
@@ -2610,6 +2641,94 @@ Private Sub AddDefaultArguments(Unit As SourceUnit, ByVal CallNode As Long, ByVa
     Parameter = NextParameter(Unit, Unit.Nodes(Parameter).NextSibling)
   Loop
 End Sub
+
+'Links the named arguments of a call (CallNode, of Procedure; FirstNamed: its first named argument, those
+'before it already linked in order) to their parameters by name (VB6: names without case), gives every
+'Optional parameter without an argument its default (a NODE_ARGUMENT after the call, AddDefaultArguments),
+'and puts the arguments in the parameters' order, so the call passes them where they belong. They are still
+'worked out in the order they are written: their expressions come before the call in that order. An argument
+'linked by an earlier check of the same call (no name, or a default) keeps its parameter. Returns False after
+'recording an error.
+Private Function ArrangeNamedArguments(Unit As SourceUnit, ByVal CallNode As Long, ByVal Procedure As Long, ByVal FirstNamed As Long) As Boolean
+  Dim Argument As Long
+  Dim Other As Long
+  Dim Parameter As Long
+  Dim Count As Long
+  Dim Index As Long
+  Dim Ordered() As Long
+
+  Argument = FirstNamed
+  Do While (Argument <> 0)
+    If (Unit.Nodes(Argument).Qualifier <> 0) Then
+      Parameter = NextParameter(Unit, Unit.Nodes(Procedure).FirstChild)
+      Do While (Parameter <> 0)
+        If (FoldName(TokenText(Unit, Unit.Nodes(Parameter).Token)) = FoldName(TokenText(Unit, Unit.Nodes(Argument).Qualifier))) Then Exit Do
+        Parameter = NextParameter(Unit, Unit.Nodes(Parameter).NextSibling)
+      Loop
+      If (Parameter = 0) Then
+        SetErrorAt Unit, Unit.Nodes(Argument).Qualifier, TokenText(Unit, Unit.Nodes(Procedure).Extra) & " has no parameter called " & _
+          TokenText(Unit, Unit.Nodes(Argument).Qualifier) & " (VB6: Named argument not found)."
+        Exit Function
+      End If
+      Other = Unit.Nodes(CallNode).FirstChild
+      Do While (Other <> 0)
+        If ((Other <> Argument) And (Unit.Nodes(Other).Link = Parameter)) Then
+          SetErrorAt Unit, Unit.Nodes(Argument).Qualifier, "The argument for " & TokenText(Unit, Unit.Nodes(Parameter).Token) & " of " & _
+            TokenText(Unit, Unit.Nodes(Procedure).Extra) & " is given twice (VB6: Named argument already specified)."
+          Exit Function
+        End If
+        Other = Unit.Nodes(Other).NextSibling
+      Loop
+      Unit.Nodes(Argument).Link = Parameter
+    End If
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+  'Each parameter's argument, in the parameters' order.
+  Parameter = NextParameter(Unit, Unit.Nodes(Procedure).FirstChild)
+  Do While (Parameter <> 0)
+    Count = (Count + 1)
+    Parameter = NextParameter(Unit, Unit.Nodes(Parameter).NextSibling)
+  Loop
+  ReDim Ordered(0 To Count) As Long
+  Index = 0
+  Parameter = NextParameter(Unit, Unit.Nodes(Procedure).FirstChild)
+  Do While (Parameter <> 0)
+    Index = (Index + 1)
+    Argument = Unit.Nodes(CallNode).FirstChild
+    Do While (Argument <> 0)
+      If (Unit.Nodes(Argument).Link = Parameter) Then Exit Do
+      Argument = Unit.Nodes(Argument).NextSibling
+    Loop
+    If (Argument = 0) Then
+      If (Unit.Nodes(Parameter).Member = 0) Then
+        SetErrorAt Unit, Unit.Nodes(CallNode).Token, TokenText(Unit, Unit.Nodes(Parameter).Token) & " of " & TokenText(Unit, Unit.Nodes(Procedure).Extra) & _
+          " is not Optional; give an argument for it (VB6: Argument not optional)."
+        Exit Function
+      End If
+      Argument = AddNode(Unit, NODE_ARGUMENT, Unit.Nodes(CallNode).Token, 0)
+      Unit.Nodes(Argument).Link = Parameter
+      Call FillDefault(Unit, Argument, 0)
+    End If
+    Ordered(Index) = Argument
+    Parameter = NextParameter(Unit, Unit.Nodes(Parameter).NextSibling)
+  Loop
+  For Index = 1 To Count
+    If (Index < Count) Then Unit.Nodes(Ordered(Index)).NextSibling = Ordered(Index + 1) Else Unit.Nodes(Ordered(Index)).NextSibling = 0
+  Next Index
+  Unit.Nodes(CallNode).FirstChild = Ordered(1)
+  Unit.Nodes(CallNode).LastChild = Ordered(Count)
+  ArrangeNamedArguments = True
+End Function
+
+'Tells whether a procedure (as seen from this unit) is UBE's own, a procedure of its library.
+Private Function IsLibraryProcedure(Unit As SourceUnit, ByVal Procedure As Long) As Boolean
+  If (Unit.FirstLibrary = 0) Then Exit Function
+  If (Unit.Nodes(Unit.Nodes(Procedure).Parent).Kind = NODE_FOREIGN) Then
+    IsLibraryProcedure = (Unit.Nodes(Unit.Nodes(Procedure).Parent).Flags >= Unit.FirstLibrary)
+  Else
+    IsLibraryProcedure = (Unit.Index >= Unit.FirstLibrary)
+  End If
+End Function
 
 'Returns how many parameters of a procedure are not Optional.
 Private Function RequiredCount(Unit As SourceUnit, ByVal Procedure As Long) As Long
@@ -4357,12 +4476,17 @@ Private Function CheckStringUses(Unit As SourceUnit, Scope As NameScope, ByVal F
   Dim User As Long
   Dim Allowed As Boolean
 
-  'The node each node is a child of (0 for the top).
+  'The node each node is a child of (0 for the top). A call's argument made after it (a default,
+  'ArrangeNamedArguments; also between the written ones) is outside the expression and skipped.
   ReDim Users(First To Top) As Long
   For Node = First To Top
     Child = Unit.Nodes(Node).FirstChild
-    Do While ((Child >= First) And (Child < Node))
-      Users(Child) = Node
+    Do While (Child <> 0)
+      If ((Child >= First) And (Child < Node)) Then
+        Users(Child) = Node
+      ElseIf (Unit.Nodes(Node).Kind <> NODE_CALL) Then
+        Exit Do
+      End If
       Child = Unit.Nodes(Child).NextSibling
     Loop
   Next Node
