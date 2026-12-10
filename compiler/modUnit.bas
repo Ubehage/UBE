@@ -71,7 +71,8 @@ Public Const NODE_FOREIGN As Long = 39    'the procedures and module variables o
 Public Const NODE_CONST As Long = 40      'one constant of a Const: Token = its name (As and its type's name
                                           'follow it when written), Flags = its type, Link = VARIABLE_PUBLIC
                                           'when other modules see it; its value's expression starts at the next
-                                          'node and Extra is its top node (0 in a copy); Value = its value
+                                          'node and Extra is its top node (0 in a copy); Value = its value;
+                                          'Record = its NODE_ENUM when it is a member of an Enum (see there)
 Public Const NODE_LABEL As Long = 41      'a line label: Token = its name or line number
 Public Const NODE_GOTO As Long = 42       'GoTo: Token = the label's name or number, Link = its NODE_LABEL
 Public Const NODE_ERR As Long = 43        'Err or Err.Number in an expression: the number of the last run-time error
@@ -147,6 +148,12 @@ Public Const NODE_STRPTR As Long = 71     'StrPtr(S): the address of a String va
                                           'argument has Flags = ARGUMENT_BY_REFERENCE, as VarPtr's; made like a NODE_VARPTR)
 Public Const NODE_ERR_TEXT_SET As Long = 72 'Err.Description = <value>, made from a NODE_ASSIGNMENT by the checks (its value as
                                           'there; Size = CONVERT_TO_STRING etc. for a number)
+Public Const NODE_ENUM As Long = 73       'an Enum: Token = its first token (Public, Private, Global or Enum), Extra = its
+                                          'name token, Link = VARIABLE_PUBLIC unless Private. Its members are NODE_CONSTs
+                                          'under the root after it (type Long, Link as the Enum's), each with Record = the
+                                          'NODE_ENUM and Member = the member before it (0 for the first); a member written
+                                          'without a value has Extra = 0: the one before plus 1, the first 0 (VB6). The name
+                                          'of an Enum is a type: Long
 
 'Extra of NODE_STRING_FUNCTION: which function.
 Public Const STRING_FUNCTION_MID As Long = 1

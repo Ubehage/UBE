@@ -4,3 +4,5 @@
 /media/*
 !/media/logo.png
 !/media/icon.png
+*-idea.md
+/help/*.md

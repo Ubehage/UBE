@@ -61,6 +61,9 @@ Public Sub ScanTokens(Unit As SourceUnit)
         AddToken Unit, TOKEN_SYMBOL, Position, 1, Line, ((Position - LineStart) + 1)
         Position = (Position + 1)
         AtLineStart = False
+      Case 91&  ' [: VB6 allows a name in brackets in some places ([_First] in an Enum)
+        SetError Unit, "Names in brackets ([_First]) are not supported yet.", Line, ((Position - LineStart) + 1)
+        Exit Sub
       Case Else
         If IsNameStart(Code) Then
           Do While (Position < Unit.TextLength)

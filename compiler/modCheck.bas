@@ -33,7 +33,11 @@ Private Type NameScope
   Members As NameTable     '"module.name" of the other modules' Public names, for Module2.S
   HiddenMembers As NameTable '"module.name" of their Private names, only to say why they cannot be used
   Labels As NameTable      'the line labels of the procedure being checked (LabelKey)
-  Fields As NameTable      'the members of every record this unit knows, by "<NODE_TYPE>:<member>" (MemberKey)
+  Fields As NameTable      'the members of every record this unit knows, by "<NODE_TYPE>:<member>" (MemberKey), and
+                           'of every Enum, by "<NODE_ENUM>:<member>"
+  Enums As NameTable       'the Enums the unit can see by name: its own, then the Public ones of other modules
+  AmbiguousEnums As NameTable 'Enum names that more than one other module makes Public (the second copy)
+  Twins As NameTable       'names of the module that are members of two of its Enums: alone they are ambiguous
   RecordValue As Long      'the expression node that may be a whole record: the value of a record's assignment
   StringValue As Long      'the expression node that may be a String: the value of a String's assignment
   ArrayValue As Long       'the expression node that may be a whole array: the value of an array's assignment
@@ -171,6 +175,8 @@ Private Function CopyDeclaration(Target As SourceUnit, Source As SourceUnit, ByV
     'Its value is copied once it is worked out (CopyConstantValues).
     Target.Nodes(Copy).Link = Source.Nodes(Node).Link
     Target.Nodes(Copy).Value = Source.Nodes(Node).Value
+    'A member of an Enum: the copy of its Enum (CopyEnums).
+    If (Source.Nodes(Node).Record <> 0) Then Target.Nodes(Copy).Record = EnumCopyOf(Target, Source, Source.Nodes(Node).Record)
   Else
     Target.Nodes(Copy).Extra = Target.Nodes(Copy).Token
     Child = Source.Nodes(Node).FirstChild
@@ -439,6 +445,9 @@ Private Sub BuildScope(Unit As SourceUnit, Scope As NameScope)
   NewNameTable Scope.Members
   NewNameTable Scope.HiddenMembers
   NewNameTable Scope.Fields
+  NewNameTable Scope.Enums
+  NewNameTable Scope.AmbiguousEnums
+  NewNameTable Scope.Twins
   If (Len(Unit.ModuleName) > 0) Then AddName Scope.Modules, FoldName(Unit.ModuleName), Unit.Root
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
@@ -446,7 +455,14 @@ Private Sub BuildScope(Unit As SourceUnit, Scope As NameScope)
       Case NODE_SUB, NODE_FUNCTION
         AddName Scope.Procedures, TokenFolded(Unit, Unit.Nodes(Node).Extra), Node
       Case NODE_DIM, NODE_CONST
+        'Two Enums of the module may have a member of one name (CheckDim); alone it is ambiguous then (VB6).
+        If (LookUp(Scope.Module, TokenFolded(Unit, Unit.Nodes(Node).Token)) <> 0) Then AddName Scope.Twins, TokenFolded(Unit, Unit.Nodes(Node).Token), Node
         AddName Scope.Module, TokenFolded(Unit, Unit.Nodes(Node).Token), Node
+        If (Unit.Nodes(Node).Kind = NODE_CONST) Then
+          If (Unit.Nodes(Node).Record <> 0) Then AddName Scope.Fields, MemberKey(Unit, Unit.Nodes(Node).Record, Unit.Nodes(Node).Token), Node
+        End If
+      Case NODE_ENUM
+        AddName Scope.Enums, TokenFolded(Unit, Unit.Nodes(Node).Extra), Node
       Case NODE_TYPE
         AddFields Unit, Scope, Node
       Case NODE_FOREIGN
@@ -496,9 +512,24 @@ Private Sub AddForeignNames(Unit As SourceUnit, Scope As NameScope, ByVal Group 
   Copy = Unit.Nodes(Group).FirstChild
   Do While (Copy <> 0)
     Folded = TokenFolded(Unit, DeclarationName(Unit, Copy))
+    If (Unit.Nodes(Copy).Kind = NODE_CONST) Then
+      'A member of an Enum is found with its Enum in front too (E.A).
+      If (Unit.Nodes(Copy).Record <> 0) Then AddName Scope.Fields, MemberKey(Unit, Unit.Nodes(Copy).Record, Unit.Nodes(Copy).Token), Copy
+    End If
     If (Unit.Nodes(Copy).Kind = NODE_TYPE) Then
       'Types have names of their own, apart from variables and procedures (VB6, measured 2026-12-09).
       AddFields Unit, Scope, Copy
+    ElseIf (Unit.Nodes(Copy).Kind = NODE_ENUM) Then
+      'So do Enums (VB6, measured 2026-12-10): the module's own come first, a program's before the library's.
+      If Not IsPrivate Then
+        If (LookUp(Scope.Enums, Folded) = 0) Then
+          AddName Scope.Enums, Folded, Copy
+        ElseIf Not Below Then
+          If (Unit.Nodes(LookUp(Scope.Enums, Folded)).Parent <> Unit.Root) Then
+            If (LookUp(Scope.AmbiguousEnums, Folded) = 0) Then AddName Scope.AmbiguousEnums, Folded, Copy
+          End If
+        End If
+      End If
     ElseIf IsPrivate Then
       If (LookUp(Scope.Hidden, Folded) = 0) Then AddName Scope.Hidden, Folded, Copy
       AddName Scope.HiddenMembers, ModuleFolded & "." & Folded, Copy
@@ -550,14 +581,19 @@ Public Function CheckTypes(Unit As SourceUnit) As Boolean
   NewNameTable Types
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
-    If (Unit.Nodes(Node).Kind = NODE_TYPE) Then
+    If ((Unit.Nodes(Node).Kind = NODE_TYPE) Or (Unit.Nodes(Node).Kind = NODE_ENUM)) Then
+      'Types and Enums share their names (VB6, measured 2026-12-10).
       Folded = TokenFolded(Unit, Unit.Nodes(Node).Extra)
       Found = LookUp(Types, Folded)
       If (Found <> 0) Then
-        SetErrorAt Unit, Unit.Nodes(Node).Extra, TokenText(Unit, Unit.Nodes(Node).Extra) & " is already the name of the Type on line " & _
+        SetErrorAt Unit, Unit.Nodes(Node).Extra, TokenText(Unit, Unit.Nodes(Node).Extra) & " is already the name of the " & TypeKindTitle(Unit, Found) & " on line " & _
           CStr(Unit.Tokens(Unit.Nodes(Found).Extra).Line) & " (VB6: Ambiguous name detected)."
         Exit Function
       End If
+    End If
+    If (Unit.Nodes(Node).Kind = NODE_ENUM) Then
+      AddName Types, Folded, Node
+    ElseIf (Unit.Nodes(Node).Kind = NODE_TYPE) Then
       NewNameTable Members
       Member = Unit.Nodes(Node).FirstChild
       Do While (Member <> 0)
@@ -668,6 +704,22 @@ Private Function ResolveMemberType(Unit As SourceUnit, Types As NameTable, ByVal
     ResolveMemberType = ResolveType(Unit, Member, TypeToken)
     Exit Function
   End If
+  'An Enum of this module, also one declared below (VB6, measured 2026-12-10), or of another (copied before
+  'the Types are checked, CopyEnums): a Long.
+  Found = FindOwnType(Unit, TypeToken)
+  If (Found = 0) Then
+    If HasForeignEnum(Unit, TypeToken) Then
+      Found = FindRecordType(Unit, 0, TypeToken)
+      If (Found = 0) Then Exit Function
+    End If
+  End If
+  If (Found <> 0) Then
+    If (Unit.Nodes(Found).Kind = NODE_ENUM) Then
+      Unit.Nodes(Member).Flags = TYPE_LONG
+      ResolveMemberType = True
+      Exit Function
+    End If
+  End If
   Found = LookUp(Types, TokenFolded(Unit, TypeToken))
   If (Found <> 0) Then
     Unit.Nodes(Member).Flags = TYPE_RECORD
@@ -693,13 +745,13 @@ Private Function ResolveMemberType(Unit As SourceUnit, Types As NameTable, ByVal
   SetErrorAt Unit, TypeToken, "There is no type called """ & TokenText(Unit, TypeToken) & """ in this module (a member whose type is a Type of another module is not supported yet)."
 End Function
 
-'Returns the unit's own Type that a token names, or 0.
+'Returns the unit's own Type or Enum that a token names, or 0.
 Private Function FindOwnType(Unit As SourceUnit, ByVal Token As Long) As Long
   Dim Node As Long
 
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
-    If (Unit.Nodes(Node).Kind = NODE_TYPE) Then
+    If ((Unit.Nodes(Node).Kind = NODE_TYPE) Or (Unit.Nodes(Node).Kind = NODE_ENUM)) Then
       If (StrComp(TokenFolded(Unit, Unit.Nodes(Node).Extra), TokenFolded(Unit, Token), vbBinaryCompare) = 0) Then
         FindOwnType = Node
         Exit Function
@@ -709,13 +761,13 @@ Private Function FindOwnType(Unit As SourceUnit, ByVal Token As Long) As Long
   Loop
 End Function
 
-'Returns the Type copy under a NODE_FOREIGN that a token names, or 0.
+'Returns the Type or Enum copy under a NODE_FOREIGN that a token names, or 0.
 Private Function FindTypeIn(Unit As SourceUnit, ByVal Group As Long, ByVal Token As Long) As Long
   Dim Copy As Long
 
   Copy = Unit.Nodes(Group).FirstChild
   Do While (Copy <> 0)
-    If (Unit.Nodes(Copy).Kind = NODE_TYPE) Then
+    If ((Unit.Nodes(Copy).Kind = NODE_TYPE) Or (Unit.Nodes(Copy).Kind = NODE_ENUM)) Then
       If (StrComp(TokenFolded(Unit, Unit.Nodes(Copy).Extra), TokenFolded(Unit, Token), vbBinaryCompare) = 0) Then
         FindTypeIn = Copy
         Exit Function
@@ -723,6 +775,125 @@ Private Function FindTypeIn(Unit As SourceUnit, ByVal Group As Long, ByVal Token
     End If
     Copy = Unit.Nodes(Copy).NextSibling
   Loop
+End Function
+
+'Returns "Type" or "Enum" for a NODE_TYPE or NODE_ENUM (or a copy), for messages.
+Private Function TypeKindTitle(Unit As SourceUnit, ByVal Node As Long) As String
+  If (Unit.Nodes(Node).Kind = NODE_ENUM) Then TypeKindTitle = "Enum" Else TypeKindTitle = "Type"
+End Function
+
+'Tells whether another module has an Enum (copied under a NODE_FOREIGN) that a token names.
+Private Function HasForeignEnum(Unit As SourceUnit, ByVal Token As Long) As Boolean
+  Dim Group As Long
+  Dim Found As Long
+
+  Group = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Group <> 0)
+    If (Unit.Nodes(Group).Kind = NODE_FOREIGN) Then
+      Found = FindTypeIn(Unit, Group, Token)
+      If (Found <> 0) Then
+        If (Unit.Nodes(Found).Kind = NODE_ENUM) Then
+          HasForeignEnum = True
+          Exit Function
+        End If
+      End If
+    End If
+    Group = Unit.Nodes(Group).NextSibling
+  Loop
+End Function
+
+'Copies the Enums of the module Source into Target, before any Type is checked (CheckTypes), so Target's Types
+'and declarations can use them as types: the Public ones under Target's NODE_FOREIGN for Source's Public
+'declarations, the Private ones under the other (only to tell why Target cannot use them). A copy keeps the
+'name (Token and Extra) and Link, and Origin = the Enum in Source; its members are copied with the
+'declarations (CopyDeclarations).
+Public Sub CopyEnums(Target As SourceUnit, Source As SourceUnit)
+  Dim Node As Long
+  Dim Copy As Long
+
+  Node = Source.Nodes(Source.Root).FirstChild
+  Do While (Node <> 0)
+    If (Source.Nodes(Node).Kind = NODE_ENUM) Then
+      Copy = AddNode(Target, NODE_ENUM, CopyToken(Target, Source, Source.Nodes(Node).Extra), ForeignGroup(Target, Source, (Source.Nodes(Node).Link <> VARIABLE_PUBLIC)))
+      Target.Nodes(Copy).Extra = Target.Nodes(Copy).Token
+      Target.Nodes(Copy).Link = Source.Nodes(Node).Link
+      Target.Nodes(Copy).Origin = Node
+    End If
+    Node = Source.Nodes(Node).NextSibling
+  Loop
+End Sub
+
+'Returns Target's copy of the Enum EnumNode of the module Source (CopyEnums), or 0.
+Private Function EnumCopyOf(Target As SourceUnit, Source As SourceUnit, ByVal EnumNode As Long) As Long
+  Dim Group As Long
+  Dim Copy As Long
+
+  Group = Target.Nodes(Target.Root).FirstChild
+  Do While (Group <> 0)
+    If (Target.Nodes(Group).Kind = NODE_FOREIGN) Then
+      If (Target.Nodes(Group).Flags = Source.Index) Then
+        Copy = Target.Nodes(Group).FirstChild
+        Do While (Copy <> 0)
+          If (Target.Nodes(Copy).Kind = NODE_ENUM) Then
+            If (Target.Nodes(Copy).Origin = EnumNode) Then
+              EnumCopyOf = Copy
+              Exit Function
+            End If
+          End If
+          Copy = Target.Nodes(Copy).NextSibling
+        Loop
+      End If
+    End If
+    Group = Target.Nodes(Group).NextSibling
+  Loop
+End Function
+
+'Returns the Enum a token names where a statement can see it (the module's own, else a Public one of another
+'module), or 0; records an error when two other modules have a Public Enum of that name.
+Private Function FindEnum(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long) As Long
+  Dim Folded As String
+  Dim Second As Long
+
+  Folded = TokenFolded(Unit, Token)
+  Second = LookUp(Scope.AmbiguousEnums, Folded)
+  If (Second <> 0) Then
+    SetErrorAt Unit, Token, "Ambiguous name: " & TokenText(Unit, Token) & " is a Public Enum in " & ModuleOf(Unit, LookUp(Scope.Enums, Folded)) & _
+      " and in " & ModuleOf(Unit, Second) & "; write the module's name in front (" & ModuleOf(Unit, Second) & "." & TokenText(Unit, Token) & ")."
+    Exit Function
+  End If
+  FindEnum = LookUp(Scope.Enums, Folded)
+End Function
+
+'Returns the member of an Enum (EnumNode, the unit's own or a copy) that a token names, or 0 after recording
+'that it has none (VB6: Method or data member not found).
+Private Function FindEnumMember(Unit As SourceUnit, Scope As NameScope, ByVal EnumNode As Long, ByVal Token As Long) As Long
+  FindEnumMember = LookUp(Scope.Fields, MemberKey(Unit, EnumNode, Token))
+  If (FindEnumMember = 0) Then
+    SetErrorAt Unit, Token, "The Enum " & TokenText(Unit, Unit.Nodes(EnumNode).Extra) & " has no member called " & TokenText(Unit, Token) & _
+      " (VB6: Method or data member not found)."
+  End If
+End Function
+
+'Tells whether a name before a dot (Token) that FindVariable found as Found means an Enum instead: Found is a
+'constant (which has no members) and an Enum of that name can be seen. An ambiguous Enum is recorded.
+Private Function IsEnumBeforeDot(Unit As SourceUnit, Scope As NameScope, ByVal Found As Long, ByVal Token As Long) As Boolean
+  If (Unit.Nodes(Found).Kind <> NODE_CONST) Then Exit Function
+  IsEnumBeforeDot = (FindEnum(Unit, Scope, Token) <> 0)
+End Function
+
+'Returns the Enum of a module (Group: the unit's root for its own, else the module's NODE_FOREIGN of Public
+'declarations) that a token names, or 0.
+Private Function FindModuleEnum(Unit As SourceUnit, ByVal Group As Long, ByVal Token As Long) As Long
+  Dim Node As Long
+
+  If (Group = Unit.Root) Then
+    Node = FindOwnType(Unit, Token)
+  Else
+    Node = FindTypeIn(Unit, Group, Token)
+  End If
+  If (Node <> 0) Then
+    If (Unit.Nodes(Node).Kind = NODE_ENUM) Then FindModuleEnum = Node
+  End If
 End Function
 
 'Returns the user-defined type a Dim's type names (Token; Qualifier: the module's name written in front, or
@@ -770,12 +941,12 @@ Private Function FindRecordType(Unit As SourceUnit, ByVal Qualifier As Long, ByV
         If (Other <> 0) Then
           If (Unit.Nodes(Group).Link = FOREIGN_PRIVATE) Then
             If (Found = 0) Then
-              SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Private Type of " & ModuleOf(Unit, Other) & _
+              SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Private " & TypeKindTitle(Unit, Other) & " of " & ModuleOf(Unit, Other) & _
                 ": only that module can use it. Declare it Public there to use it here (VB6: User-defined type not defined)."
               Exit Function
             End If
           ElseIf (Found <> 0) Then
-            SetErrorAt Unit, Token, "Ambiguous name: " & TokenText(Unit, Token) & " is a Public Type in " & ModuleOf(Unit, Found) & _
+            SetErrorAt Unit, Token, "Ambiguous name: " & TokenText(Unit, Token) & " is a Public " & TypeKindTitle(Unit, Found) & " in " & ModuleOf(Unit, Found) & _
               " and in " & ModuleOf(Unit, Other) & "; write the module's name in front (" & ModuleOf(Unit, Found) & "." & TokenText(Unit, Token) & ")."
             Exit Function
           Else
@@ -923,6 +1094,11 @@ Private Function FindPath(Unit As SourceUnit, Scope As NameScope, ByVal First As
   Offset = 0
   Base = FindVariable(Unit, Scope, First)
   If HasError(Unit) Then Exit Function
+  If (Base <> 0) Then
+    'A constant with an Enum's name: the Enum (FindQualified).
+    If IsEnumBeforeDot(Unit, Scope, Base, First) Then Base = 0
+    If HasError(Unit) Then Exit Function
+  End If
   Part = (First + 2)
   If (Base <> 0) Then
     If ((Unit.Nodes(Base).Kind <> NODE_DIM) Or (Unit.Nodes(Base).Flags <> TYPE_RECORD)) Then
@@ -933,6 +1109,23 @@ Private Function FindPath(Unit As SourceUnit, Scope As NameScope, ByVal First As
     If (Part <> Last) Then
       If (LookUpProcedure(Unit, Scope, First) = 0) Then
         If HasError(Unit) Then Exit Function
+        'A module's Enum and its member: Module2.E.A.
+        If (FindEnum(Unit, Scope, First) = 0) Then
+          If HasError(Unit) Then Exit Function
+          If (LookUp(Scope.Modules, TokenFolded(Unit, First)) <> 0) Then
+            Base = FindModuleEnum(Unit, LookUp(Scope.Modules, TokenFolded(Unit, First)), Part)
+            If (Base <> 0) Then
+              Base = FindEnumMember(Unit, Scope, Base, (Part + 2))
+              If (Base = 0) Then Exit Function
+              If ((Part + 2) <> Last) Then
+                SetErrorAt Unit, (Part + 4), TokenText(Unit, (Part + 2)) & " is a member of an Enum, a whole number; it has no members."
+                Exit Function
+              End If
+              FindPath = Base
+              Exit Function
+            End If
+          End If
+        End If
         If (LookUp(Scope.Modules, TokenFolded(Unit, Part)) <> 0) Then
           SetErrorAt Unit, (Part + 1), "Only one module's name can stand in front of a name (Module.Name); " & _
             "the project's name in front is not supported yet."
@@ -1200,6 +1393,9 @@ Private Sub ReportPrivateCopy(Unit As SourceUnit, ByVal Token As Long, ByVal Cop
   If (Unit.Nodes(Copy).Kind = NODE_DIM) Then
     SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Private variable of " & ModuleOf(Unit, Copy) & _
       " (declared with Dim or Private): only that module can use it. Declare it Public there to use it here."
+  ElseIf ((Unit.Nodes(Copy).Kind = NODE_CONST) And (Unit.Nodes(Copy).Record <> 0)) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a member of the Private Enum " & TokenText(Unit, Unit.Nodes(Unit.Nodes(Copy).Record).Extra) & " of " & _
+      ModuleOf(Unit, Copy) & ": only that module can use it. Make the Enum Public there to use it here (VB6: Variable not defined)."
   ElseIf (Unit.Nodes(Copy).Kind = NODE_CONST) Then
     SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Private constant of " & ModuleOf(Unit, Copy) & _
       " (declared with Const or Private Const): only that module can use it. Declare it Public Const there to use it here."
@@ -1221,7 +1417,17 @@ Private Function FindQualified(Unit As SourceUnit, Scope As NameScope, ByVal Qua
   Found = FindVariable(Unit, Scope, Qualifier)
   If HasError(Unit) Then Exit Function
   If (Found <> 0) Then
-    SetErrorAt Unit, Qualifier, TokenText(Unit, Qualifier) & " is a variable here, not a module, so no name can follow it after a dot (VB6: Invalid qualifier)."
+    If Not IsEnumBeforeDot(Unit, Scope, Found, Qualifier) Then
+      If Not HasError(Unit) Then SetErrorAt Unit, Qualifier, TokenText(Unit, Qualifier) & " is a variable here, not a module, so no name can follow it after a dot (VB6: Invalid qualifier)."
+      Exit Function
+    End If
+  End If
+  'An Enum's member: E.A. The Enum wins over a constant (which has no members; VB6, measured 2026-12-10: E.E
+  'is the member E of the Enum E) and over a procedure (a program's Enum Color over the library's Color).
+  Found = FindEnum(Unit, Scope, Qualifier)
+  If HasError(Unit) Then Exit Function
+  If (Found <> 0) Then
+    FindQualified = FindEnumMember(Unit, Scope, Found, Token)
     Exit Function
   End If
   Found = LookUpProcedure(Unit, Scope, Qualifier)
@@ -1325,6 +1531,16 @@ Private Function ResolveType(Unit As SourceUnit, ByVal Node As Long, ByVal TypeT
     'A user-defined type.
     Record = FindRecordType(Unit, Unit.Nodes(Node).Qualifier, TypeToken)
     If (Record = 0) Then Exit Function
+    If (Unit.Nodes(Record).Kind = NODE_ENUM) Then
+      'An Enum's name stands for Long (VB6, measured 2026-12-10); a constant cannot be declared with it.
+      If (Unit.Nodes(Node).Kind = NODE_CONST) Then
+        SetErrorAt Unit, TypeToken, TokenText(Unit, TypeToken) & " is an Enum; a constant of it is written As Long (VB6: Expected: type name)."
+        Exit Function
+      End If
+      Unit.Nodes(Node).Flags = TYPE_LONG
+      ResolveType = True
+      Exit Function
+    End If
     If (Unit.Nodes(Node).Kind = NODE_CONST) Then
       SetErrorAt Unit, TypeToken, TokenText(Unit, TypeToken) & " is a record type; a constant is a whole number or a Boolean (VB6: Expected: type name)."
       Exit Function
@@ -1370,7 +1586,18 @@ Private Function FindVariable(Unit As SourceUnit, Scope As NameScope, ByVal Toke
   Dim Found As Long
 
   Found = LookUp(Scope.Locals, TokenFolded(Unit, Token))
-  If (Found = 0) Then Found = LookUp(Scope.Module, TokenFolded(Unit, Token))
+  If (Found = 0) Then
+    Found = LookUp(Scope.Module, TokenFolded(Unit, Token))
+    If (Found <> 0) Then
+      If (LookUp(Scope.Twins, TokenFolded(Unit, Token)) <> 0) Then
+        SetErrorAt Unit, Token, "Ambiguous name: " & TokenText(Unit, Token) & " is a member of the Enums " & TokenText(Unit, Unit.Nodes(Unit.Nodes(Found).Record).Extra) & _
+          " and " & TokenText(Unit, Unit.Nodes(Unit.Nodes(LookUp(Scope.Twins, TokenFolded(Unit, Token))).Record).Extra) & "; write the Enum's name in front (" & _
+          TokenText(Unit, Unit.Nodes(Unit.Nodes(Found).Record).Extra) & "." & TokenText(Unit, Token) & ") (VB6: Ambiguous name detected)."
+        FindVariable = 0
+        Exit Function
+      End If
+    End If
+  End If
   If (Found = 0) Then
     If (LookUp(Scope.Procedures, TokenFolded(Unit, Token)) = 0) Then
       Found = FindForeign(Unit, Scope, Token)
@@ -3457,9 +3684,13 @@ Private Function CheckDim(Unit As SourceUnit, Names As NameTable, ByVal Procedur
   End If
   Found = LookUp(Names, Folded)
   If (Found <> 0) Then
-    SetErrorAt Unit, Unit.Nodes(Node).Token, """" & TokenText(Unit, Unit.Nodes(Node).Token) & """ is already declared on line " & _
-      CStr(Unit.Tokens(Unit.Nodes(Found).Token).Line) & "."
-    Exit Function
+    'Two Enums of the module may each have a member of one name; alone it is ambiguous then (VB6, measured
+    '2026-12-10; FindVariable). Twice in one Enum it is not allowed.
+    If Not IsEnumTwin(Unit, Found, Node) Then
+      SetErrorAt Unit, Unit.Nodes(Node).Token, """" & TokenText(Unit, Unit.Nodes(Node).Token) & """ is already declared on line " & _
+        CStr(Unit.Tokens(Unit.Nodes(Found).Token).Line) & "."
+      Exit Function
+    End If
   End If
   If (Unit.Nodes(Node).Kind = NODE_CONST) Then
     'A constant's type is optional: As and its name follow the constant's name.
@@ -3471,6 +3702,22 @@ Private Function CheckDim(Unit As SourceUnit, Names As NameTable, ByVal Procedur
   End If
   AddName Names, Folded, Node
   CheckDim = True
+End Function
+
+'Tells whether a module's declaration Node may have the name of the earlier one Found: both are members of
+'Enums, of two different ones, and Node's own Enum has no other member of that name above it.
+Private Function IsEnumTwin(Unit As SourceUnit, ByVal Found As Long, ByVal Node As Long) As Boolean
+  Dim Earlier As Long
+
+  If ((Unit.Nodes(Found).Kind <> NODE_CONST) Or (Unit.Nodes(Node).Kind <> NODE_CONST)) Then Exit Function
+  If ((Unit.Nodes(Found).Record = 0) Or (Unit.Nodes(Node).Record = 0)) Then Exit Function
+  If (Unit.Nodes(Found).Record = Unit.Nodes(Node).Record) Then Exit Function
+  Earlier = Unit.Nodes(Node).Member
+  Do While (Earlier <> 0)
+    If (TokenFolded(Unit, Unit.Nodes(Earlier).Token) = TokenFolded(Unit, Unit.Nodes(Node).Token)) Then Exit Function
+    Earlier = Unit.Nodes(Earlier).Member
+  Loop
+  IsEnumTwin = True
 End Function
 
 'Finds the array of a ReDim or Erase (Node: its Token is the name, Qualifier the first token before it: a
@@ -3539,6 +3786,12 @@ Private Function CheckReDim(Unit As SourceUnit, Scope As NameScope, ByVal Node A
   End If
   If (Unit.Nodes(Node).Extra <> 0) Then
     TypeCode = TypeFromName(TokenFolded(Unit, Unit.Nodes(Node).Extra))
+    If (TypeCode = TYPE_NONE) Then
+      'An Enum's name is a Long (VB6 refuses ReDim As Long of an array As the Enum and the other way round;
+      'UBE takes both, as the elements are the same).
+      If (FindEnum(Unit, Scope, Unit.Nodes(Node).Extra) <> 0) Then TypeCode = TYPE_LONG
+      If HasError(Unit) Then Exit Function
+    End If
     If (TypeCode = TYPE_NONE) Then
       Same = ((Unit.Nodes(Found).Flags = TYPE_RECORD) And (TokenFolded(Unit, Unit.Nodes(Node).Extra) = TokenFolded(Unit, Unit.Nodes(Found).Extra)))
     Else
@@ -4178,6 +4431,12 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
   Dim TypeCode As Long
   Dim IsReason As Boolean
 
+  If (Unit.Nodes(Constant).Kind = NODE_CONST) Then
+    If ((Unit.Nodes(Constant).Record <> 0) And (Unit.Nodes(Constant).Extra = 0)) Then
+      EvaluateConstant = EvaluateNextMember(Unit, Constant)
+      Exit Function
+    End If
+  End If
   Top = Unit.Nodes(Constant).Extra
   For Node = (Constant + 1) To Top
     'Len and VarPtr come after their variable; they are the reason, not the variable.
@@ -4341,6 +4600,12 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
       SetErrorAt Unit, ExpressionStart(Unit, Top), "An array's bound is a whole number; this is a String."
       Exit Function
     End If
+    If (Unit.Nodes(Constant).Kind = NODE_CONST) Then
+      If (Unit.Nodes(Constant).Record <> 0) Then
+        SetErrorAt Unit, ExpressionStart(Unit, Top), "A member of an Enum is a whole number (a Long); this is a String (VB6: Type mismatch)."
+        Exit Function
+      End If
+    End If
     If ((TypeCode <> TYPE_NONE) And (TypeCode <> TYPE_STRING)) Then
       SetErrorAt Unit, ExpressionStart(Unit, Top), ConstantTitle(Unit, Constant) & " is " & TypeTitle(TypeCode, True) & " constant; this is a " & _
         "String. VB6 would read it as a number; that is not supported yet."
@@ -4377,6 +4642,36 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
   Unit.Nodes(Constant).Flags = TypeCode
   Unit.Nodes(Constant).Value = Values(Top)
   EvaluateConstant = True
+End Function
+
+'Gives a member of an Enum written without a value (Constant) the value of the member before it plus 1, or 0
+'when it is the first (VB6). It waits while the one before has no value yet (it waits for another module's
+'constant). VB6 makes the member after 2147483647 -2147483648; UBE refuses it, as an obvious error
+'(LANGUAGE.md). Returns False after recording an error.
+Private Function EvaluateNextMember(Unit As SourceUnit, ByVal Constant As Long) As Boolean
+  Dim Previous As Long
+  Dim Value As String
+  Dim Overflow As Boolean
+
+  Previous = Unit.Nodes(Constant).Member
+  If (Previous = 0) Then
+    Value = WholeZero()
+  ElseIf (Len(Unit.Nodes(Previous).Value) = 0) Then
+    Unit.Nodes(Constant).Origin = Previous
+    EvaluateNextMember = True
+    Exit Function
+  Else
+    Value = WholeAdd(Unit.Nodes(Previous).Value, WholeFromDecimal("1", Overflow), Overflow)
+  End If
+  If Not WholeIsBetween(Value, TypeSmallest(TYPE_LONG), TypeLargest(TYPE_LONG)) Then
+    SetErrorAt Unit, Unit.Nodes(Constant).Token, "The value of " & TokenText(Unit, Unit.Nodes(Constant).Token) & ", " & WholeToDecimal(Value) & _
+      " (the member before it plus 1), does not fit in a Long (" & TypeSmallest(TYPE_LONG) & " to " & TypeLargest(TYPE_LONG) & _
+      "). VB6 would make it " & TypeSmallest(TYPE_LONG) & "; give it a value of its own."
+    Exit Function
+  End If
+  Unit.Nodes(Constant).Flags = TYPE_LONG
+  Unit.Nodes(Constant).Value = Value
+  EvaluateNextMember = True
 End Function
 
 'Returns the value of a string in quotes as a String constant has it: "$" and its UTF-16 characters
@@ -4609,7 +4904,14 @@ End Function
 Private Function FindName(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long) As Long
   FindName = FindVariable(Unit, Scope, Token)
   If (FindName = 0) Then
-    If Not ReportHidden(Unit, Scope, Token) Then SetErrorAt Unit, Token, """" & TokenText(Unit, Token) & """ is not declared. Declare it with Dim before it is used."
+    If HasError(Unit) Then Exit Function
+    If ReportHidden(Unit, Scope, Token) Then Exit Function
+    If (FindEnum(Unit, Scope, Token) <> 0) Then
+      SetErrorAt Unit, Token, TokenText(Unit, Token) & " is an Enum, not a value; write one of its members, as " & TokenText(Unit, Token) & ".<member> " & _
+        "(VB6: Type mismatch)."
+    ElseIf Not HasError(Unit) Then
+      SetErrorAt Unit, Token, """" & TokenText(Unit, Token) & """ is not declared. Declare it with Dim before it is used."
+    End If
   End If
 End Function
 

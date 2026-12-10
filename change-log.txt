@@ -1,5 +1,12 @@
 UBE: list of changes, newest first.
 
+- **0.0.65** (2026-12-10): `Enum`, as in VB6: `Enum Color` with `Red`, `Green`, `Blue = 5`; a member without
+  a value is the one before plus 1 (the first 0). Members are used alone (`Red`), with their Enum in front
+  (`Color.Red`) or with the module too (`Module1.Color.Red`); the Enum's name is a type, a `Long`
+  (`Dim C As Color`, parameters, Functions, Type members, `Declare`). `Public`, `Private` and `Global`
+  Enums, also between modules. A member that would go past the largest `Long` is refused (VB6 wraps it
+  around to the smallest). Names in brackets (`[_First]`) and an Enum on one line with colons are not
+  supported yet.
 - **0.0.64** (2026-12-10): a description of the program's own: `Err.Raise 1000, , "Disk is full"` and
   `Err.Description = "text"`. `Err.Description` gives it until the error's number changes; `Err.Clear`,
   `On Error`, `Resume` and a run-time error end it. Otherwise it is the standard text of the number.

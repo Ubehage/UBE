@@ -1,0 +1,12 @@
+Type T
+  M As E
+End Type
+Enum E
+  A = 3
+End Enum
+
+Sub Main()
+  Dim X As T
+  X.M = A
+  WriteLine X.M & " " & Len(X)
+End Sub

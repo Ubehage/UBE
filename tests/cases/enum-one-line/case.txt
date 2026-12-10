@@ -1,0 +1,4 @@
+# An Enum on one line with colons: VB6 takes it; not supported yet outside procedures.
+compiler-exit = 1
+message = {source}(1,7): error:
+message = not supported yet

@@ -49,7 +49,7 @@ The road ahead:
   End Function
   ```
 
-- **Also works:** whole-number variables, constants and expressions, hex and octal numbers, division
+- **Also works:** whole-number variables, constants (also `Enum`) and expressions, hex and octal numbers, division
   (`\` and `Mod`), comparisons, logic operators, `Boolean`, `If`, `Do`, `While` and `For` loops,
   `Select Case`, `Sub` and `Function` with `ByVal` and `ByRef` parameters, variables of the module, line
   labels and `GoTo`, run-time errors (`Err`, `On Error`, `Resume`, `Err.Raise`, `WasError`), procedures in

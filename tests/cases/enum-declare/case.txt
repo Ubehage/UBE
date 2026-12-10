@@ -1,0 +1,3 @@
+# An Enum as the type of a Declare's value (VB6, measured): a Long.
+compiler-exit = 0
+program-exit = 1

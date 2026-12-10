@@ -1,0 +1,4 @@
+# A member name in brackets: VB6 takes it; not supported yet.
+compiler-exit = 1
+message = {source}(2,3): error:
+message = Names in brackets

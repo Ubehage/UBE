@@ -115,6 +115,13 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
     Exit Function
   End If
 
+  'The Enums of every module, which any module's Types and declarations may use as a type (Long).
+  For Index = 1 To Count
+    For Other = 1 To Count
+      If CanSee(Units(Index), Other) Then CopyEnums Units(Index), Units(Other)
+    Next Other
+  Next Index
+
   'The user-defined types of every module, which any module's declarations may use.
   For Index = 1 To Count
     If Not CheckTypes(Units(Index)) Then

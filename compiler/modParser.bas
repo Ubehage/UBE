@@ -85,6 +85,14 @@ Private Sub ParseTopLevel(Unit As SourceUnit, ByRef AfterProcedure As Boolean)
     End If
     If Not TokenIs(Unit, Token, "type") Then Unit.Cursor = (Unit.Cursor + 1)
     ParseType Unit, Token
+  ElseIf (TokenIs(Unit, Token, "enum") Or (IsScopeWord(Unit, Token) And TokenIs(Unit, (Token + 1), "enum"))) Then
+    'An Enum: before the first procedure, as in VB6 ("Only comments may appear after End Sub").
+    If AfterProcedure Then
+      SetErrorAt Unit, Token, "An Enum must come before the first Sub or Function; only comments may come after them."
+      Exit Sub
+    End If
+    If Not TokenIs(Unit, Token, "enum") Then Unit.Cursor = (Unit.Cursor + 1)
+    ParseEnum Unit, Token
   ElseIf (TokenIs(Unit, Token, "declare") Or ((TokenIs(Unit, Token, "public") Or TokenIs(Unit, Token, "private")) And TokenIs(Unit, (Token + 1), "declare"))) Then
     'A procedure in a DLL: before the first procedure, as in VB6 ("Only comments may appear after End Sub").
     If AfterProcedure Then
@@ -467,6 +475,87 @@ End Sub
 'Records what is wrong with a token inside a Type block.
 Private Sub ReportInsideType(Unit As SourceUnit, ByVal Token As Long)
   SetErrorAt Unit, Token, "Only members (<name> As <type>, one on each line) and End Type can be inside a Type block (VB6: Statement invalid inside Type block)."
+End Sub
+
+'Parses an Enum: [Public | Private | Global] Enum <name>, then one member a line (<name>, or <name> = <value>),
+'then End Enum. StartToken is its first token; the cursor is on Enum. The NODE_ENUM goes under the root, and so
+'does each member, a NODE_CONST of type Long (as in VB6) with the Enum's visibility (Public unless Private), its
+'Enum in Record and the member before it in Member; a member without a value has Extra = 0 (the checks give it
+'the one before plus 1).
+Private Sub ParseEnum(Unit As SourceUnit, ByVal StartToken As Long)
+  Dim Node As Long
+  Dim Member As Long
+  Dim Previous As Long
+  Dim Token As Long
+
+  Call TakeToken(Unit)
+  If ((Unit.Tokens(Unit.Cursor).Kind <> TOKEN_NAME) Or TokenIsKeyword(Unit, Unit.Cursor)) Then
+    SetErrorAt Unit, Unit.Cursor, "The name of the Enum was expected here (VB6: Expected: identifier)."
+    Exit Sub
+  End If
+  Node = AddNode(Unit, NODE_ENUM, StartToken, Unit.Root)
+  Unit.Nodes(Node).Extra = TakeToken(Unit)
+  If Not TokenIs(Unit, StartToken, "private") Then Unit.Nodes(Node).Link = VARIABLE_PUBLIC
+  If Not ExpectEnumLineEnd(Unit) Then Exit Sub
+  Do
+    SkipEmptyLines Unit
+    Token = Unit.Cursor
+    If (Unit.Tokens(Token).Kind = TOKEN_END_OF_FILE) Then
+      SetErrorAt Unit, StartToken, "Enum " & TokenText(Unit, Unit.Nodes(Node).Extra) & " has no End Enum."
+      Exit Sub
+    End If
+    If (TokenIs(Unit, Token, "end") And TokenIs(Unit, (Token + 1), "enum")) Then
+      Unit.Cursor = (Token + 2)
+      If Not ExpectLineEnd(Unit) Then Exit Sub
+      If (Previous = 0) Then
+        SetErrorAt Unit, Unit.Nodes(Node).Extra, "Enum " & TokenText(Unit, Unit.Nodes(Node).Extra) & " has no members (VB6: Enum without members not allowed)."
+      End If
+      Exit Sub
+    End If
+    If (Unit.Tokens(Token).Kind <> TOKEN_NAME) Then
+      ReportInsideEnum Unit, Token
+      Exit Sub
+    End If
+    If TokenIsKeyword(Unit, Token) Then
+      SetErrorAt Unit, Token, """" & TokenText(Unit, Token) & """ is a keyword; it cannot be the name of a member of an Enum (VB6: Invalid inside Enum)."
+      Exit Sub
+    End If
+    Member = AddNode(Unit, NODE_CONST, TakeToken(Unit), Unit.Root)
+    Unit.Nodes(Member).Link = Unit.Nodes(Node).Link
+    Unit.Nodes(Member).Flags = TYPE_LONG
+    Unit.Nodes(Member).Record = Node
+    Unit.Nodes(Member).Member = Previous
+    If SymbolIs(Unit, Unit.Cursor, "=") Then
+      Call TakeToken(Unit)
+      Unit.Nodes(Member).Extra = ParseValue(Unit)
+      If HasError(Unit) Then Exit Sub
+    End If
+    Previous = Member
+    If ((Unit.Tokens(Unit.Cursor).Kind <> TOKEN_END_OF_LINE) And (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_END_OF_FILE)) Then
+      If SymbolIs(Unit, Unit.Cursor, ":") Then
+        Call ExpectEnumLineEnd(Unit)
+      Else
+        ReportInsideEnum Unit, Unit.Cursor
+      End If
+      Exit Sub
+    End If
+  Loop
+End Sub
+
+'Expects the end of a line in an Enum block and moves past it. A colon there would put more on the line, as
+'VB6 allows (Enum E: A: End Enum); that is not supported yet outside procedures. Returns False after an error.
+Private Function ExpectEnumLineEnd(Unit As SourceUnit) As Boolean
+  If SymbolIs(Unit, Unit.Cursor, ":") Then
+    SetErrorAt Unit, Unit.Cursor, "A colon (:) between statements outside a Sub or Function is not supported yet; write each member of the Enum, " & _
+      "and its End Enum, on a line of its own."
+    Exit Function
+  End If
+  ExpectEnumLineEnd = ExpectLineEnd(Unit)
+End Function
+
+'Records what is wrong with a token inside an Enum block.
+Private Sub ReportInsideEnum(Unit As SourceUnit, ByVal Token As Long)
+  SetErrorAt Unit, Token, "Only members (<name> or <name> = <value>, one on each line) and End Enum can be inside an Enum block (VB6: Invalid inside Enum)."
 End Sub
 
 'Tells whether every character of a token is ASCII (1 to 127).
@@ -1427,6 +1516,10 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
   End If
   If TokenIs(Unit, Unit.Cursor, "type") Then
     SetErrorAt Unit, Unit.Cursor, "A Type cannot be inside a procedure; it belongs before the first Sub or Function of the module (VB6: Invalid inside procedure)."
+    Exit Sub
+  End If
+  If TokenIs(Unit, Unit.Cursor, "enum") Then
+    SetErrorAt Unit, Unit.Cursor, "An Enum cannot be inside a procedure; it belongs before the first Sub or Function of the module (VB6: Invalid inside procedure)."
     Exit Sub
   End If
   If TokenIs(Unit, Unit.Cursor, "goto") Then

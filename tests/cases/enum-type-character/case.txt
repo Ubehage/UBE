@@ -1,0 +1,4 @@
+# A type character on a member (VB6: Type-declaration character does not match declared data type).
+compiler-exit = 1
+message = {source}(2,4): error:
+message = % (U+0025)
