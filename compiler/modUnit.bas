@@ -334,6 +334,7 @@ Public Type SourceUnit
   Text() As Long          'the source as code points (from 0), then the text of tokens made by AddNameToken
   TextLength As Long      'the source's length
   AddedText As Long       'how many code points AddNameToken put after the source
+  TextRoom As Long        'how many code points Text has room for after AddNameToken grew it (0 before)
   Tokens() As TokenInfo
   TokenCount As Long
   Nodes() As NodeInfo
@@ -446,7 +447,12 @@ Public Function AddNameToken(Unit As SourceUnit, ByVal Text As String, ByVal Lin
   Start = (Unit.TextLength + Unit.AddedText)
   Count = TextToCodePoints(Text, Points)
   If (Count > 0) Then
-    ReDim Preserve Unit.Text(0 To (Start + Count - 1)) As Long
+    'Room for the added names grows by doubling: ReDim Preserve copies the whole source each time (a program's
+    'module gets hundreds of the library's names; with 10 MB of source that was seconds).
+    If ((Start + Count) > Unit.TextRoom) Then
+      Unit.TextRoom = ((Start + Count) + (Unit.AddedText + Count) + 1024)
+      ReDim Preserve Unit.Text(0 To (Unit.TextRoom - 1)) As Long
+    End If
     For Index = 0 To (Count - 1)
       Unit.Text(Start + Index) = Points(Index)
     Next Index

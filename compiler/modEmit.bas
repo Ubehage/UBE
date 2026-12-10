@@ -3143,8 +3143,9 @@ Private Function LabelEnd(ByVal Text As String, ByVal Position As Long) As Long
   If ((Found > 0) And (Found < LabelEnd)) Then LabelEnd = Found
 End Function
 
-'Returns a hash of a label from its length and its characters up to the first "." (the statement's part; the
-'part after it, one of the exits' kinds, differs in length). Kept below 2^24, so no overflow.
+'Returns a hash of a label from its length and all its characters (the labels of a Select Case's or an If's
+'parts all start with the statement's label: s5.c12.i13, so its first part alone made one long chain). Kept
+'below 2^24, so no overflow.
 Private Function LabelHash(ByVal Label As String) As Long
   Dim Index As Long
   Dim Code As Long
@@ -3153,7 +3154,6 @@ Private Function LabelHash(ByVal Label As String) As Long
   Hash = Len(Label)
   For Index = 1 To Len(Label)
     Code = AscW(Mid$(Label, Index, 1))
-    If (Code = 46&) Then Exit For
     Hash = ((((Hash * 33&) Xor (Code And &HFFFF&))) And &HFFFFFF)
   Next Index
   LabelHash = Hash

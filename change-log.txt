@@ -1,5 +1,13 @@
 UBE: list of changes, newest first.
 
+- **0.0.82** (2026-12-10): faster compiling of large programs, most of all by the 64-bit compiler:
+  - A `Select Case` or `If` with thousands of branches: 3000 Cases took 6.9 s (64-bit compiler: over 10 s),
+    now 1 s. The labels of the error exits, which are looked up to leave out the unused ones, were hashed
+    by their first part only, which all of one statement's share.
+  - A very large source file: 10 MB took 13 s with the 64-bit compiler, now 0.5 s. Each name a module gets
+    from the library grew the module's text by a few characters, and the 64-bit compiler copied all of it
+    each time; that room now grows in larger steps.
+  - New case `if-many-branches`; `select-many-cases` and `big-comments` now have a limit of 4 s (10 s).
 - **0.0.81** (2026-12-10): a constant's name may end in a type character, as in VB6: `Const F! = 0.5`,
   `Const X% = 5`, also `&` (Long), `#` (Double) and `$` (String). A type character together with `As`
   (`Const F& As Long = 3`) is refused; VB6 refuses it too. Not yet: `@` (Currency), and using the constant
