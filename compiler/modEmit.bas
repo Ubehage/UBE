@@ -27,6 +27,7 @@ Private Const ERROR_BAD_ADDRESS As Long = 5          'a Peek or Poke where there
 Private Const ERROR_SUBSCRIPT As Long = 9            'an index outside an array's bounds, or a dimension it does not have
 Private Const ERROR_OUT_OF_MEMORY As Long = 7        'no memory for a procedure's large array
 Private Const ERROR_LOCKED As Long = 10              'ReDim or Erase of an array whose element is passed ByRef (VB6: This array is fixed or temporarily locked)
+Private Const ERROR_TYPE_MISMATCH As Long = 13       'an array stored into a fixed array passed to an array parameter (VB6)
 'A local array of more than this many bytes takes its memory from the system at each call, not from the stack
 '(EmitLargeArrays).
 Private Const LARGE_ARRAY As Long = 65536
@@ -82,6 +83,7 @@ Private Type EmitState
   'Records that hold Strings or dynamic arrays (RecordNeedsRoutines): the Types whose routines the module needs (RecordRoutine), and
   'the places of the procedure being written where a call puts the record its Function returns (EmitCall).
   RecordTypes As String  'their NODE_TYPEs, each with a space after it (a space first)
+  ArrayCopies As String  'the arrays (Dims or members) whose copy routine the module needs (ArrayCopyRoutine), each with a space after it (a space first)
   ResultPlaces As String 'each "%r<call>:<NODE_TYPE>" with a space after it (a space first)
   StoreTarget As Long    'the target of the assignment being written while its value is (EmitIndex), else 0
 End Type
@@ -98,6 +100,7 @@ Public Function EmitModule(Unit As SourceUnit, ByRef UsesDivide As Boolean, ByRe
   ReDim State.Lines(0 To 63) As String
   ReDim State.Values(0 To Unit.NodeCount) As String
   State.RecordTypes = " "
+  State.ArrayCopies = " "
   'The module's variables live as long as the program and start at 0.
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
@@ -124,6 +127,7 @@ Public Function EmitModule(Unit As SourceUnit, ByRef UsesDivide As Boolean, ByRe
     End If
     Node = Unit.Nodes(Node).NextSibling
   Loop
+  EmitArrayCopyRoutines Unit, State
   EmitRecordRoutines Unit, State
   If State.UsesDivide Then UsesDivide = True
   If State.UsesMemory Then UsesMemory = True
@@ -2490,6 +2494,9 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
         Case NODE_BYTES_SET
           EmitBytesSet Unit, State, Node, Label
           Node = Unit.Nodes(Node).NextSibling
+        Case NODE_ARRAY_SET
+          EmitArraySet Unit, State, Node, Label
+          Node = Unit.Nodes(Node).NextSibling
         Case NODE_ERR_CLEAR
           'Only Err.Clear clears LastDllError too (VB6, measured 2026-12-09).
           EmitClearError State
@@ -2885,6 +2892,122 @@ Private Sub EmitReDim(Unit As SourceUnit, State As EmitState, ByVal Statement As
   EmitErrorJump State, NewSite(State, Prefix & ".end"), Prefix & ".end"
   EmitErrorExits State, Prefix, Prefix & ".end"
   AddLine State, Prefix & ".end:"
+End Sub
+
+'Writes <dynamic array> = <array> (NODE_ARRAY_SET) as the statement whose block is Prefix: the target gets a
+'copy of the value's block (its copy routine, ArrayCopyRoutine: the elements, their Strings and records too),
+'then its old elements are given back; from a value without elements it has none either (VB6, measured
+'2026-12-10). The target locked (an element passed ByRef): error 10; a fixed array's block (passed to the
+'array parameter that is the target): error 13 (VB6). Without memory: error 7, and the target keeps what
+'was copied (the Strings that failed are empty).
+Private Sub EmitArraySet(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Prefix As String)
+  Dim Value As Long
+  Dim Target As Long
+  Dim Source As Long
+  Dim From As String
+  Dim Place As String
+  Dim Name As String
+  Dim Label As String
+  Dim Old As String
+  Dim Slot As String
+  Dim Slots As String
+
+  Value = Unit.Nodes(Statement).Extra
+  Target = ArrayOf(Unit, Statement)
+  Source = ArrayOf(Unit, Value)
+  EmitWithCheck Unit, State, Statement, Prefix
+  EmitWithCheck Unit, State, Value, Prefix
+  If (Unit.Nodes(Source).Bounds = DYNAMIC_BOUNDS) Then
+    From = ArrayPlace(Unit, State, Value)
+  Else
+    From = EmitArrayPlaceOf(Unit, State, Value, Statement)
+  End If
+  Place = ArrayPlace(Unit, State, Statement)
+  Name = NewTemp(State)
+  Label = Mid$(Name, 2)
+  Old = "%" & Prefix & ".old"
+  Slot = "%" & Prefix & ".new"
+  State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Old & " = alloca ptr" & vbLf & "  " & Slot & " = alloca ptr"
+  AddFrame State, 16
+  AddFrame State, 16
+  AddLine State, "  " & Name & ".old = load ptr, ptr " & Place
+  AddLine State, "  store ptr " & Name & ".old, ptr " & Old
+  AddLine State, "  " & Name & ".has = icmp ne ptr " & Name & ".old, null"
+  AddLine State, "  br i1 " & Name & ".has, label %" & Label & ".guard, label %" & Label & ".copy"
+  AddLine State, Label & ".guard:"
+  AddLine State, "  " & Name & ".locksp = getelementptr i8, ptr " & Name & ".old, i64 40"
+  AddLine State, "  " & Name & ".locks = load i64, ptr " & Name & ".locksp"
+  AddLine State, "  " & Name & ".locked = icmp ne i64 " & Name & ".locks, 0"
+  AddLine State, "  br i1 " & Name & ".locked, label %" & Prefix & ".locked, label %" & Label & ".fixed"
+  AddLine State, Label & ".fixed:"
+  AddLine State, "  " & Name & ".flagsp = getelementptr i8, ptr " & Name & ".old, i64 24"
+  AddLine State, "  " & Name & ".flags = load i64, ptr " & Name & ".flagsp"
+  AddLine State, "  " & Name & ".isfixed = icmp ne i64 " & Name & ".flags, 0"
+  AddLine State, "  br i1 " & Name & ".isfixed, label %" & Prefix & ".mismatch, label %" & Label & ".copy"
+  AddLine State, Label & ".copy:"
+  'StringCopy is the deepest the copy calls.
+  If HoldsStrings(Unit, Source) Then EmitStackCheck Unit, State, FindLibraryProcedure(Unit, "strings", "stringcopy"), Name, Prefix, LIBRARY_STACK
+  AddLine State, "  " & Name & ".from = load ptr, ptr " & From
+  AddLine State, "  store ptr " & Name & ".from, ptr " & Slot
+  AddLine State, "  notail call void " & ArrayCopyRoutine(Unit, State, Source) & "(ptr %ctx, ptr " & Slot & ")"
+  AddLine State, "  " & Name & ".new = load ptr, ptr " & Slot
+  AddLine State, "  store ptr " & Name & ".new, ptr " & Place
+  'The old elements go (B = B too: the copy is made first).
+  If HoldsStrings(Unit, Target) Then
+    EmitReleaseOld Unit, State, ElementRecord(Unit, Target), Old, Place, False
+  Else
+    AddLine State, "  br i1 " & Name & ".has, label %" & Label & ".free, label %" & Label & ".after"
+    AddLine State, Label & ".free:"
+    AddLine State, "  call void @ube.heap.free(ptr " & Name & ".old)"
+    AddLine State, "  br label %" & Label & ".after"
+    AddLine State, Label & ".after:"
+  End If
+  EmitRaisedCheck State, Name, Prefix
+  AddLine State, "  br label %" & Prefix & ".end"
+  Slots = State.TempSlots
+  AddLine State, Prefix & ".locked:"
+  EmitSetError State, ERROR_LOCKED
+  EmitReleaseTemps State, Slots
+  EmitErrorJump State, NewSite(State, Prefix & ".end"), Prefix & ".end"
+  AddLine State, Prefix & ".mismatch:"
+  EmitSetError State, ERROR_TYPE_MISMATCH
+  EmitReleaseTemps State, Slots
+  EmitErrorJump State, NewSite(State, Prefix & ".end"), Prefix & ".end"
+  EmitErrorExits State, Prefix, Prefix & ".end"
+  AddLine State, Prefix & ".end:"
+End Sub
+
+'Returns the IR name of the copy routine of an array (Copied: its Dim or member) and notes the array, so the
+'routine is written after the module's procedures (EmitArrayCopyRoutines).
+Private Function ArrayCopyRoutine(Unit As SourceUnit, State As EmitState, ByVal Copied As Long) As String
+  If (InStr(State.ArrayCopies, " " & CStr(Copied) & " ") = 0) Then State.ArrayCopies = State.ArrayCopies & CStr(Copied) & " "
+  ArrayCopyRoutine = "@m" & CStr(Unit.Index) & ".a" & CStr(Copied) & ".copy"
+End Function
+
+'Writes the copy routines of the arrays the module copies whole (ArrayCopyRoutine), each (ptr %ctx, ptr
+'<place>): the place holds the block to copy, or null; it gets a copy of its own, whose Strings and records are
+'copied in turn (EmitDynamicMemberWalk, as for a dynamic array in a record). Without memory the place is
+'emptied, or the Strings that failed are left empty, and error 7 is raised for the caller's check.
+Private Sub EmitArrayCopyRoutines(Unit As SourceUnit, State As EmitState)
+  Dim Start As Long
+  Dim Finish As Long
+  Dim Copied As Long
+
+  Start = 2
+  Do While (Start <= Len(State.ArrayCopies))
+    Finish = InStr(Start, State.ArrayCopies, " ")
+    If (Finish = 0) Then Exit Do
+    Copied = CLng(Mid$(State.ArrayCopies, Start, (Finish - Start)))
+    Start = (Finish + 1)
+    AddLine State, ""
+    AddLine State, "define internal void " & ArrayCopyRoutine(Unit, State, Copied) & "(ptr %ctx, ptr %p) {"
+    AddLine State, "entry:"
+    AddLine State, "  %failed = alloca i8"
+    AddLine State, "  store i8 0, ptr %failed"
+    EmitDynamicMemberWalk Unit, State, Copied, "%p", True
+    AddLine State, "  ret void"
+    AddLine State, "}"
+  Loop
 End Sub
 
 'Writes <dynamic Byte array> = <String> (NODE_BYTES_SET) as the statement whose block is Prefix: the String is
@@ -3435,6 +3558,12 @@ End Sub
 'array a block of the call's own, made here (EmitArrayRoutines: flags 1, its elements where they are), and a
 'place that holds its address.
 Private Function EmitArrayPlace(Unit As SourceUnit, State As EmitState, ByVal Argument As Long) As String
+  EmitArrayPlace = EmitArrayPlaceOf(Unit, State, Unit.Nodes(Argument).FirstChild, Argument)
+End Function
+
+'Returns the place of an array (NameNode: its name) as EmitArrayPlace does; a fixed array's block is named after
+'the node Owner (%fx<Owner>).
+Private Function EmitArrayPlaceOf(Unit As SourceUnit, State As EmitState, ByVal NameNode As Long, ByVal Owner As Long) As String
   Dim Variable As Long
   Dim Block As String
   Dim Place As String
@@ -3447,10 +3576,10 @@ Private Function EmitArrayPlace(Unit As SourceUnit, State As EmitState, ByVal Ar
   Dim Elements As String
 
   'The array: a variable, or an array in a record (its name's Member).
-  Variable = ArrayOf(Unit, Unit.Nodes(Argument).FirstChild)
-  Elements = ArrayPlace(Unit, State, Unit.Nodes(Argument).FirstChild)
+  Variable = ArrayOf(Unit, NameNode)
+  Elements = ArrayPlace(Unit, State, NameNode)
   If (Unit.Nodes(Variable).Bounds = DYNAMIC_BOUNDS) Then
-    EmitArrayPlace = Elements
+    EmitArrayPlaceOf = Elements
     Exit Function
   End If
   Bound = Unit.Nodes(Variable).Bounds
@@ -3459,7 +3588,7 @@ Private Function EmitArrayPlace(Unit As SourceUnit, State As EmitState, ByVal Ar
     Bound = Unit.Nodes(Unit.Nodes(Bound).NextSibling).NextSibling
   Loop
   Size = ElementBytes(Unit, Variable)
-  Block = "%fx" & CStr(Argument)
+  Block = "%fx" & CStr(Owner)
   Place = Block & ".place"
   State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Block & " = alloca [" & CStr(6 + (2 * Dims)) & " x i64], align 16" & _
     vbLf & "  " & Place & " = alloca ptr"
@@ -3484,7 +3613,7 @@ Private Function EmitArrayPlace(Unit As SourceUnit, State As EmitState, ByVal Ar
     Bound = Unit.Nodes(Unit.Nodes(Bound).NextSibling).NextSibling
   Loop
   AddLine State, "  store ptr " & Block & ", ptr " & Place
-  EmitArrayPlace = Place
+  EmitArrayPlaceOf = Place
 End Function
 
 'Stores an i64 (Value: a constant) as item Index of a block made for a call (EmitArrayPlace).

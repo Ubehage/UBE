@@ -139,6 +139,8 @@ Public Const NODE_REDIM As Long = 67      'one array of a ReDim: Token = its nam
 Public Const NODE_ERASE As Long = 68      'one array of an Erase: Token = its name, Link = its Dim (set by the checks)
 Public Const NODE_BYTES_SET As Long = 69  '<dynamic Byte array> = <String>, made from a NODE_ASSIGNMENT by the checks (its
                                           'target and value as there)
+Public Const NODE_ARRAY_SET As Long = 70  '<dynamic array> = <array>, made from a NODE_ASSIGNMENT by the checks (its target
+                                          'and value as there; the value is the name of an array of the same type)
 
 'Extra of NODE_STRING_FUNCTION: which function.
 Public Const STRING_FUNCTION_MID As Long = 1

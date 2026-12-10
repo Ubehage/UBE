@@ -36,6 +36,7 @@ Private Type NameScope
   Fields As NameTable      'the members of every record this unit knows, by "<NODE_TYPE>:<member>" (MemberKey)
   RecordValue As Long      'the expression node that may be a whole record: the value of a record's assignment
   StringValue As Long      'the expression node that may be a String: the value of a String's assignment
+  ArrayValue As Long       'the expression node that may be a whole array: the value of an array's assignment
   StringTarget As Long     'the element of a String array an assignment stores into (A(1) = S), 0 for others
   TopKind As Long          'what the top node of the expression checked last gives (a VALUE_)
   HasStrings As Boolean    'the library's String routines are found (RequireStrings)
@@ -1040,12 +1041,13 @@ End Function
 
 'Checks where an expression node whose value is a whole record stands (a name, a call of a Function that
 'returns a record, or members after such a call): a record is no value, so it may only be a whole argument
-'(CheckRecordArgument checks the parameter), the whole value stored into a record (Scope.RecordValue), or
-'followed by its members. Returns False after recording an error.
+'(CheckRecordArgument checks the parameter), the whole value stored into a record (Scope.RecordValue) or, as
+'a whole array of records, into an array (Scope.ArrayValue), or followed by its members. Returns False after
+'recording an error.
 Private Function CheckRecordUse(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long, ByVal Top As Long) As Boolean
   CheckRecordUse = True
   If (ReferenceType(Unit, Node) <> TYPE_RECORD) Then Exit Function
-  If ((Node = Scope.RecordValue) Or IsWholeArgument(Unit, Node, Top)) Then Exit Function
+  If ((Node = Scope.RecordValue) Or (Node = Scope.ArrayValue) Or IsWholeArgument(Unit, Node, Top)) Then Exit Function
   'The target of an assignment (T(1).A = X), checked by CheckElementAssignment; an array of records whose
   'element follows (T(1).A(2)).
   If (Unit.Nodes(Node).Kind = NODE_MEMBER) Then
@@ -1789,24 +1791,47 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
   CheckAssignment = True
 End Function
 
-'Checks <array> = <value> (Statement; Target: its variable, Member: the array's Dim or member). A dynamic Byte
-'array takes a String: its characters' bytes become its elements, from 0 (VB6: Bytes = Text, measured
-'2026-12-10); the statement becomes a NODE_BYTES_SET. Anything else is refused (VB6: Can't assign to array).
-'Returns False after recording an error.
+'Checks <array> = <value> (Statement; Target: its variable, Member: the array's Dim or member). A dynamic array
+'takes the name of a whole array of the same type: it gets a copy of its own (VB6, measured 2026-12-10), the
+'statement becomes a NODE_ARRAY_SET. A dynamic Byte array takes a String: its characters' bytes become its
+'elements, from 0 (VB6: Bytes = Text, measured 2026-12-10); the statement becomes a NODE_BYTES_SET.
+'Anything else is refused (VB6: Can't assign to array). Returns False after recording an error.
 Private Function CheckArrayAssignment(Unit As SourceUnit, Scope As NameScope, ByVal Statement As Long, ByVal Target As Long, ByVal Member As Long) As Boolean
   Dim Value As Long
   Dim Token As Long
+  Dim Source As Long
   Dim Ok As Boolean
 
   Token = Unit.Nodes(Statement).Token
-  If ((Unit.Nodes(Member).Flags = TYPE_BYTE) And (Unit.Nodes(Member).Bounds = DYNAMIC_BOUNDS)) Then
+  If (Unit.Nodes(Member).Bounds = DYNAMIC_BOUNDS) Then
     Unit.Nodes(Statement).Link = Target
     Value = Unit.Nodes(Statement).Extra
     Scope.StringValue = Value
+    Scope.ArrayValue = Value
     Ok = CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Value)
     Scope.StringValue = 0
+    Scope.ArrayValue = 0
     If Not Ok Then Exit Function
-    If IsStringNode(Unit, Value) Then
+    Source = WholeArrayOf(Unit, Value)
+    If (Source <> 0) Then
+      If Not IsSameElement(Unit, Source, Member) Then
+        SetErrorAt Unit, FirstToken(Unit, Statement), TokenText(Unit, Token) & " is an array of " & ElementTitle(Unit, Member) & "; only an array of " & _
+          ElementTitle(Unit, Member) & " can be stored in it; " & TokenText(Unit, Unit.Nodes(Value).Token) & " is an array of " & _
+          ElementTitle(Unit, Source) & " (VB6: Type mismatch)."
+        Exit Function
+      End If
+      If (Unit.Nodes(Member).Flags = TYPE_STRING) Then
+        If Not RequireStrings(Unit, Scope, FirstToken(Unit, Statement)) Then Exit Function
+      ElseIf (Unit.Nodes(Member).Flags = TYPE_RECORD) Then
+        If RecordHasStrings(Unit, Unit.Nodes(Member).Record) Then
+          If Not RequireStrings(Unit, Scope, FirstToken(Unit, Statement)) Then Exit Function
+        End If
+      End If
+      Unit.Nodes(Statement).Kind = NODE_ARRAY_SET
+      CheckArrayAssignment = True
+      Exit Function
+    End If
+    If ((Unit.Nodes(Member).Flags = TYPE_BYTE) And IsStringNode(Unit, Value)) Then
       If Not RequireStrings(Unit, Scope, FirstToken(Unit, Statement)) Then Exit Function
       Unit.Nodes(Statement).Kind = NODE_BYTES_SET
       CheckArrayAssignment = True
@@ -1815,6 +1840,38 @@ Private Function CheckArrayAssignment(Unit As SourceUnit, Scope As NameScope, By
   End If
   SetErrorAt Unit, FirstToken(Unit, Statement), TokenText(Unit, Token) & " is an array; only its elements can be given a value, as in " & _
     FirstElement(Unit, Member, Token) & " = 1 (VB6: Can't assign to array). Only a dynamic Byte array takes a whole value: a String's bytes, as in B = S."
+End Function
+
+'Returns the array (its Dim, or its member in a record) that a checked expression node (Top) names as a whole,
+'or 0 when it is no whole array.
+Private Function WholeArrayOf(Unit As SourceUnit, ByVal Top As Long) As Long
+  If (Unit.Nodes(Top).Kind <> NODE_NAME) Then Exit Function
+  If (Unit.Nodes(Top).Member <> 0) Then
+    If (Unit.Nodes(Unit.Nodes(Top).Member).Bounds <> 0) Then WholeArrayOf = Unit.Nodes(Top).Member
+  ElseIf (Unit.Nodes(Top).Link <> 0) Then
+    If (Unit.Nodes(Unit.Nodes(Top).Link).Kind = NODE_DIM) Then
+      If (Unit.Nodes(Unit.Nodes(Top).Link).Bounds <> 0) Then WholeArrayOf = Unit.Nodes(Top).Link
+    End If
+  End If
+End Function
+
+'Tells whether the elements of two arrays (their Dims or members) have the same type: the same records too.
+Private Function IsSameElement(Unit As SourceUnit, ByVal First As Long, ByVal Second As Long) As Boolean
+  If (Unit.Nodes(First).Flags <> Unit.Nodes(Second).Flags) Then Exit Function
+  If (Unit.Nodes(First).Flags = TYPE_RECORD) Then
+    IsSameElement = IsSameRecord(Unit, Unit.Nodes(First).Record, Unit.Nodes(Second).Record)
+  Else
+    IsSameElement = True
+  End If
+End Function
+
+'Returns the name of the type of an array's elements (its Dim or member), for messages.
+Private Function ElementTitle(Unit As SourceUnit, ByVal Copied As Long) As String
+  If (Unit.Nodes(Copied).Flags = TYPE_RECORD) Then
+    ElementTitle = TokenText(Unit, Unit.Nodes(Unit.Nodes(Copied).Record).Extra)
+  Else
+    ElementTitle = TypeTitle(Unit.Nodes(Copied).Flags, False)
+  End If
 End Function
 
 'Marks a store of a number or Boolean (Value, just checked: Scope.TopKind) into a String (Statement: an
@@ -3547,7 +3604,9 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
           'A whole array (also one in a record) is no value: only the array LBound or UBound is given, or where
           'a record must stand, unless it is an array of records (that record then says what it needs).
           If ((Node <> Scope.RecordValue) Or (Unit.Nodes(Member).Flags = TYPE_RECORD)) Then
-            If IsArrayArgument(Unit, Scope, Node, Top) Then
+            If (Node = Scope.ArrayValue) Then
+              'The value of B = A (CheckArrayAssignment).
+            ElseIf IsArrayArgument(Unit, Scope, Node, Top) Then
               'LBound or UBound.
             ElseIf IsArrayParameterArgument(Unit, Scope, Node, Top) Then
               'Passed to an array parameter (CheckArrayArgument).

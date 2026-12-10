@@ -1,0 +1,4 @@
+# Only an array of the same type can be stored into an array.
+compiler-exit = 1
+message = {source}(4,3): error:
+message = only an array of Long can be stored in it; A is an array of Integer

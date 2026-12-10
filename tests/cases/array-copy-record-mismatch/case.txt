@@ -1,0 +1,4 @@
+# Arrays of records of different Types do not mix.
+compiler-exit = 1
+message = {source}(11,3): error:
+message = only an array of Two can be stored in it; A is an array of One
