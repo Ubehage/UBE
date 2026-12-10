@@ -4714,7 +4714,7 @@ End Sub
 Private Function ExpressionStart(Unit As SourceUnit, ByVal Node As Long) As Long
   Do
     Select Case Unit.Nodes(Node).Kind
-      Case NODE_ADD, NODE_SUBTRACT, NODE_MULTIPLY, NODE_INT_DIVIDE, NODE_MOD, NODE_COMPARE, NODE_CONCAT, NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP, NODE_POWER
+      Case NODE_ADD, NODE_SUBTRACT, NODE_MULTIPLY, NODE_DIVIDE, NODE_INT_DIVIDE, NODE_MOD, NODE_COMPARE, NODE_CONCAT, NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP, NODE_POWER
         Node = Unit.Nodes(Node).FirstChild
       Case Else
         Exit Do

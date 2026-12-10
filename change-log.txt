@@ -1,5 +1,8 @@
 UBE: list of changes, newest first.
 
+- **0.0.75** (2026-12-10): A message about an expression that starts with a division, such as `X / 2`, now
+  points at its start (the `X`) rather than at the `/`, as for the other operators.
+
 - **0.0.74** (2026-12-10): `Sqr`, `Exp`, `Log`, `Sin`, `Cos`, `Tan`, `Atn` and the operator `^`, as in VB6
   (`^` left to right, `-3 ^ 2` is -9, `2^3` without spaces works, errors 5 and 6 as VB6). The results are
   within one last bit of the exact value, written in UBE's own library without a C library. They match VB6's
