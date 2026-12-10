@@ -1,5 +1,8 @@
 UBE: list of changes, newest first.
 
+- **0.0.63** (2026-12-10): the compiler builds itself. `bootstrap\UBE64.vbp` is UBE's own source with a
+  64-bit Windows host (`host\windows\modHost64.bas`); the seed compiles it into a native 64-bit `ube.exe`,
+  which compiles it again into the same program. `tests\self-build.ps1` checks this and gives the time.
 - **0.0.62** (2026-12-10): `StrPtr`: the address of a String variable's characters, for procedures in DLLs.
   It takes a String variable, element or member; a literal, a number or an expression is refused, as with
   `VarPtr`. An empty String gives 0.

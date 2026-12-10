@@ -106,16 +106,27 @@ ube Program.UBE Program.exe
 A program of several modules is a project file, `.UBE`, in the form of VB6's `.vbp` (a `.vbp` works too):
 its `Module=<name>; <file>` lines name the modules.
 
+The seed then builds the 64-bit compiler from UBE's own source, `bootstrap\UBE64.vbp` (the same modules,
+with the 64-bit Windows host):
+
+```
+bootstrap\ube.exe bootstrap\UBE64.vbp ube.exe
+```
+
+That `ube.exe`, in the UBE folder beside `std-lib`, is a native 64-bit program and builds itself the same
+way. `tests\self-build.ps1 -Compiler bootstrap\ube.exe` does all of it and checks that the compiler built
+by the seed and the one built by itself are the same program.
+
 The repository's folders:
 
-- `bootstrap`: the VB6 project that builds the seed.
+- `bootstrap`: the VB6 project that builds the seed (`UBE.vbp`), and the project UBE builds itself from
 - `compiler`: the compiler itself, the part that works the same on every system.
-- `host\windows`: the small part that talks to Windows (files, console, running LLVM).
+- `host\windows`: the small part that talks to Windows (files, console, running LLVM): `modHost.bas` for
 - `std-lib`: UBE's standard library, written in UBE and compiled into every program; what a program does
   not use is left out of it. `UBECore.vbp` lists the modules that are the same on every system, so the
   library is easy to open and edit (VB6 itself cannot run it). What is tied to one system is in its own
   folder: `win-lib` for Windows (listed in `win-lib\UBEWin.vbp`), later `lin-lib` and `mac-lib`.
-- `tests`: every test case and the script that runs them (`tests\run-tests.ps1`).
+- `tests`: every test case and the script that runs them (`tests\run-tests.ps1`), and the self-build check
 - `media`: the logo and the icon.
 - `change-log.txt`: the list of changes.
 
