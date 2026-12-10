@@ -1,0 +1,4 @@
+# Only Err.Raise may leave an argument out so far: other calls keep refusing it.
+compiler-exit = 1
+message = {source}(5,10): error:
+message = A value was expected here

@@ -1,0 +1,4 @@
+# Err.Source is not supported yet: a source given to Err.Raise is refused.
+compiler-exit = 1
+message = {source}(2,7): error:
+message = Err.Source is not supported yet

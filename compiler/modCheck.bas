@@ -1454,6 +1454,7 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
         End If
         If HasError(Unit) Then Exit Function
         If (Unit.Nodes(Statement).Kind = NODE_CALL_STATEMENT) Then
+          If Not CheckNoneLeftOut(Unit, Unit.Nodes(Statement).Extra) Then Exit Function
           'A String Function's value is not used (EmitCallStatement frees it).
           Scope.StringValue = Unit.Nodes(Statement).Extra
           Ok = CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra)
@@ -1488,6 +1489,25 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
   Loop
   CheckProcedure = True
 End Function
+
+'Checks that a call statement (CallNode: its NODE_CALL) leaves no argument out: the parser lets only Err.Raise
+'leave one out, and when the program has an Err of its own (which wins, as in VB6) its Raise cannot take that
+'yet. Returns False after recording an error.
+Private Function CheckNoneLeftOut(Unit As SourceUnit, ByVal CallNode As Long) As Boolean
+  Dim Argument As Long
+
+  Argument = Unit.Nodes(CallNode).FirstChild
+  Do While (Argument <> 0)
+    If (Unit.Nodes(Argument).FirstChild = 0) Then
+      SetErrorAt Unit, Unit.Nodes(Argument).Token, "An argument can be left out only in UBE's own Err.Raise so far; give every argument of " & _
+        TokenText(Unit, Unit.Nodes(CallNode).Token) & "."
+      Exit Function
+    End If
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+  CheckNoneLeftOut = True
+End Function
+
 
 'Checks the value of a Select Case (Node: NODE_SELECT) or of one of its Case items. A Select Case on a String
 '(its Size set to 1) compares Strings: each item must be a String; on a number, each must be a number (VB6
@@ -1628,6 +1648,23 @@ Private Function IsErrMember(Unit As SourceUnit, ByVal Token As Long, ByVal Want
   End Select
 End Function
 
+'Checks a description of the program's own (Err.Description = <value>, Err.Raise's third argument): the
+'expression from First to Top, a String, or a number or Boolean that becomes one (marked on Holder, the
+'statement or the argument; any store converts, owner 2026-12-09). Returns False after recording an error.
+Private Function CheckErrText(Unit As SourceUnit, Scope As NameScope, ByVal Holder As Long, ByVal First As Long, ByVal Top As Long) As Boolean
+  Dim Ok As Boolean
+
+  Scope.StringValue = Top
+  Ok = CheckExpression(Unit, Scope, First, Top)
+  Scope.StringValue = 0
+  If Not Ok Then Exit Function
+  If IsStringNode(Unit, Top) Then
+    CheckErrText = RequireStrings(Unit, Scope, ExpressionStart(Unit, Top))
+  Else
+    CheckErrText = MarkToString(Unit, Scope, Holder, Top)
+  End If
+End Function
+
 'Checks Err.Description as a value (Node: its name): the standard text of Err.Number (owner, 2026-12-10,
 'LANGUAGE.md), which the library's StringErrorText gives. Makes it a NODE_STRING_FUNCTION without arguments.
 'Returns False after recording an error.
@@ -1643,30 +1680,53 @@ Private Function CheckErrDescription(Unit As SourceUnit, ByVal Node As Long) As 
   CheckErrDescription = True
 End Function
 
-'Checks a call statement of UBE's Err (Err.Clear, Err.Raise <number>) and turns it into its statement.
-'Returns False after recording an error.
+'Checks a call statement of UBE's Err (Err.Clear, Err.Raise <number>[, , <description>]) and turns it into its
+'statement. Returns False after recording an error.
 Private Function CheckErrStatement(Unit As SourceUnit, Scope As NameScope, ByVal Statement As Long) As Boolean
   Dim CallNode As Long
   Dim Token As Long
   Dim Argument As Long
+  Dim Source As Long
+  Dim Described As Long
 
   CallNode = Unit.Nodes(Statement).Extra
   Token = Unit.Nodes(CallNode).Token
   If TokenIs(Unit, Token, "raise") Then
     Argument = Unit.Nodes(CallNode).FirstChild
+    If (Argument <> 0) Then
+      If (Unit.Nodes(Argument).FirstChild = 0) Then Argument = 0
+    End If
     If (Argument = 0) Then
       SetErrorAt Unit, Token, "Err.Raise needs the number of the error (VB6: Argument not optional)."
       Exit Function
     End If
-    If (Unit.Nodes(Argument).NextSibling <> 0) Then
-      SetErrorAt Unit, Token, "Err.Raise with a source or a description is not supported yet; give only the number."
-      Exit Function
+    Source = Unit.Nodes(Argument).NextSibling
+    If (Source <> 0) Then
+      If (Unit.Nodes(Source).FirstChild <> 0) Then
+        SetErrorAt Unit, Token, "Err.Source is not supported yet, so Err.Raise takes no source; leave it out, as in Err.Raise 5, , ""text""."
+        Exit Function
+      End If
+      Described = Unit.Nodes(Source).NextSibling
+      If (Described <> 0) Then
+        If (Unit.Nodes(Described).NextSibling <> 0) Then
+          SetErrorAt Unit, Token, "Err.Raise with a help file or a help context is not supported; give the number and a description."
+          Exit Function
+        End If
+        If (Unit.Nodes(Described).FirstChild = 0) Then Described = 0
+      End If
     End If
     'The number's expression starts where the statement's does and ends below its NODE_ARGUMENT.
     Unit.Nodes(Statement).Kind = NODE_ERR_RAISE
     Unit.Nodes(Statement).Extra = Unit.Nodes(Argument).FirstChild
     If Not CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
-    CheckErrStatement = CheckLoneNumber(Unit, Unit.Nodes(Statement).Extra, TYPE_LONG)
+    If Not CheckLoneNumber(Unit, Unit.Nodes(Statement).Extra, TYPE_LONG) Then Exit Function
+    If (Described <> 0) Then
+      'The description's expression starts after the source's NODE_ARGUMENT (left out) and ends below its own.
+      Unit.Nodes(Statement).Member = (Source + 1)
+      Unit.Nodes(Statement).Offset = Described
+      If Not CheckErrText(Unit, Scope, Described, (Source + 1), Unit.Nodes(Described).FirstChild) Then Exit Function
+    End If
+    CheckErrStatement = True
     Exit Function
   End If
   If Not IsErrMember(Unit, Token, "clear", "statement") Then Exit Function
@@ -1702,6 +1762,12 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
     Unit.Nodes(Statement).Offset = Offset
   ElseIf (Unit.Nodes(Statement).Qualifier <> 0) Then
     If IsBuiltIn(Unit, Scope, Unit.Nodes(Statement).Qualifier, "err") Then
+      If TokenIs(Unit, Token, "description") Then
+        'A description of the program's own (owner, 2026-12-10: "allow for full customization").
+        Unit.Nodes(Statement).Kind = NODE_ERR_TEXT_SET
+        CheckAssignment = CheckErrText(Unit, Scope, Statement, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra)
+        Exit Function
+      End If
       If Not IsErrMember(Unit, Token, "number", "assignment") Then Exit Function
       Unit.Nodes(Statement).Kind = NODE_ERR_SET
     Else

@@ -1,0 +1,4 @@
+# A help file and help context are not supported.
+compiler-exit = 1
+message = {source}(2,7): error:
+message = help file

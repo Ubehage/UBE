@@ -1633,7 +1633,7 @@ Private Function ParseCall(Unit As SourceUnit, ByVal First As Long, ByVal Last A
     Exit Function
   End If
   Unit.Cursor = (Last + 2)
-  If Not ParseArguments(Unit, (Depth + 1), True, FirstArgument, LastArgument) Then Exit Function
+  If Not ParseArguments(Unit, (Depth + 1), True, False, FirstArgument, LastArgument) Then Exit Function
   Node = AddNode(Unit, NODE_CALL, Last, 0)
   Unit.Nodes(Node).FirstChild = FirstArgument
   Unit.Nodes(Node).LastChild = LastArgument
@@ -1668,7 +1668,7 @@ Private Function ParseMembers(Unit As SourceUnit, ByVal Node As Long, ByVal Dept
         Exit Function
       End If
       Call TakeToken(Unit)
-      If Not ParseArguments(Unit, (Depth + 1), True, FirstArgument, LastArgument) Then Exit Function
+      If Not ParseArguments(Unit, (Depth + 1), True, False, FirstArgument, LastArgument) Then Exit Function
       CallNode = AddNode(Unit, NODE_CALL, Last, 0)
       Unit.Nodes(CallNode).FirstChild = FirstArgument
       Unit.Nodes(CallNode).LastChild = LastArgument
@@ -1765,17 +1765,20 @@ Private Sub ParseCallStatement(Unit As SourceUnit, ByVal Container As Long, ByVa
   Dim CallNode As Long
   Dim FirstArgument As Long
   Dim LastArgument As Long
+  Dim LeavesOut As Boolean
 
   NameToken = QualifiedEnd(Unit, Unit.Cursor)
   If (NameToken = 0) Then Exit Sub
   If (NameToken <> Unit.Cursor) Then Qualifier = Unit.Cursor
+  'Err.Raise may leave its source out (Err.Raise 5, , "text"); the checks refuse it for any other call.
+  If (Qualifier <> 0) Then LeavesOut = (TokenIs(Unit, Qualifier, "err") And TokenIs(Unit, NameToken, "raise") And (NameToken = (Qualifier + 2)))
   Statement = AddNode(Unit, NODE_CALL_STATEMENT, NameToken, Container)
   Unit.Cursor = (NameToken + 1)
   Unit.Nodes(Statement).Flags = (Unit.NodeCount + 1)
   If WithCall Then
     If SymbolIs(Unit, Unit.Cursor, "(") Then
       Call TakeToken(Unit)
-      If Not ParseArguments(Unit, 1, True, FirstArgument, LastArgument) Then Exit Sub
+      If Not ParseArguments(Unit, 1, True, LeavesOut, FirstArgument, LastArgument) Then Exit Sub
     ElseIf Not IsStatementEnd(Unit, Unit.Cursor) Then
       SetErrorAt Unit, Unit.Cursor, "After Call, the arguments are written in parentheses: Call " & TokenText(Unit, NameToken) & "(...)."
       Exit Sub
@@ -1794,7 +1797,7 @@ Private Sub ParseCallStatement(Unit As SourceUnit, ByVal Container As Long, ByVa
       End If
     End If
     If Not IsStatementEnd(Unit, Unit.Cursor) Then
-      If Not ParseArguments(Unit, 0, False, FirstArgument, LastArgument) Then Exit Sub
+      If Not ParseArguments(Unit, 0, False, LeavesOut, FirstArgument, LastArgument) Then Exit Sub
     End If
   End If
   CallNode = AddNode(Unit, NODE_CALL, NameToken, 0)
@@ -1828,9 +1831,10 @@ End Function
 
 'Parses the arguments of a call, separated by commas: each one's expression, then a NODE_ARGUMENT above it,
 'so they are worked out left to right. InParentheses: the cursor is after the ( and the list ends with ),
-'which is taken; otherwise it ends where the statement ends. Returns the first and last NODE_ARGUMENT (0
+'which is taken; otherwise it ends where the statement ends. With LeavesOut (Err.Raise 5, , "text") an argument
+'may be left out before a comma: its NODE_ARGUMENT has no child. Returns the first and last NODE_ARGUMENT (0
 'for none), linked as siblings.
-Private Function ParseArguments(Unit As SourceUnit, ByVal Depth As Long, ByVal InParentheses As Boolean, ByRef FirstArgument As Long, ByRef LastArgument As Long) As Boolean
+Private Function ParseArguments(Unit As SourceUnit, ByVal Depth As Long, ByVal InParentheses As Boolean, ByVal LeavesOut As Boolean, ByRef FirstArgument As Long, ByRef LastArgument As Long) As Boolean
   Dim StartToken As Long
   Dim Top As Long
   Dim Argument As Long
@@ -1844,9 +1848,13 @@ Private Function ParseArguments(Unit As SourceUnit, ByVal Depth As Long, ByVal I
   End If
   Do
     StartToken = Unit.Cursor
-    Top = ParseExpression(Unit, Depth)
-    If HasError(Unit) Then Exit Function
-    If IsUnsupportedOperator(Unit, Unit.Cursor) Then Exit Function
+    If (LeavesOut And SymbolIs(Unit, Unit.Cursor, ",")) Then
+      Top = 0
+    Else
+      Top = ParseExpression(Unit, Depth)
+      If HasError(Unit) Then Exit Function
+      If IsUnsupportedOperator(Unit, Unit.Cursor) Then Exit Function
+    End If
     Argument = MakeNode(Unit, NODE_ARGUMENT, StartToken, Top, 0)
     If (FirstArgument = 0) Then FirstArgument = Argument Else Unit.Nodes(LastArgument).NextSibling = Argument
     LastArgument = Argument

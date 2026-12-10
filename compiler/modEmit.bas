@@ -42,11 +42,15 @@ Private Const LIBRARY_STACK As Long = 65536
 '1 after an error until WasError reads it) at CONTEXT_WAS_ERROR, the raising flag (i8, 1 while a procedure
 'left by Err.Raise returns to its caller) at CONTEXT_RAISING, and at CONTEXT_STACK_LIMIT the lowest stack
 'address a call may start from (i64), set by the start-up code (modHostBuild), and at CONTEXT_LAST_DLL_ERROR
-'the error the last call of a DLL procedure left (i32, Err.LastDllError).
+'the error the last call of a DLL procedure left (i32, Err.LastDllError); at CONTEXT_ERR_TEXT a description of
+'the program's own (a String, i64), which Err.Description gives while the i8 at CONTEXT_ERR_HAS_TEXT is 1
+'(EmitKeepErrText).
 Public Const CONTEXT_WAS_ERROR As Long = 4
 Public Const CONTEXT_RAISING As Long = 5
 Public Const CONTEXT_STACK_LIMIT As Long = 8
 Public Const CONTEXT_LAST_DLL_ERROR As Long = 16
+Public Const CONTEXT_ERR_TEXT As Long = 24
+Public Const CONTEXT_ERR_HAS_TEXT As Long = 32
 
 'Errors of a procedure in a DLL (Declare), when it is called the first time (VB6, measured 2026-12-09).
 Private Const ERROR_FILE_NOT_FOUND As Long = 53     'the DLL is not there
@@ -1214,8 +1218,10 @@ Private Sub EmitOnError(State As EmitState, ByVal Kind As Long, ByVal Label As L
   End Select
 End Sub
 
-'Writes Err.Raise <number> as the statement whose block is Prefix. The number must fit a Long (else error 6,
-'an ordinary error: nothing is raised); 0 and numbers over 65535 raise 5 (VB6, measured 2026-12-09). The
+'Writes Err.Raise <number>[, , <description>] as the statement whose block is Prefix. The number must fit a
+'Long (else error 6, an ordinary error: nothing is raised); 0 and numbers over 65535 raise 5 (VB6, measured
+'2026-12-09). A description is worked out after the number and stored with it; without one, a description
+'of the program's own stays only when the number does (EmitKeepErrText). The
 'error goes to the handler when one is set and not running; otherwise the procedure is left at once
 '(LANGUAGE.md), with the raising flag set so the caller's statement fails.
 Private Sub EmitErrRaise(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Prefix As String)
@@ -1235,6 +1241,12 @@ Private Sub EmitErrRaise(Unit As SourceUnit, State As EmitState, ByVal Statement
   AddLine State, "  " & Name & ".big = icmp sgt i32 " & Name & ".value, 65535"
   AddLine State, "  " & Name & ".bad = or i1 " & Name & ".zero, " & Name & ".big"
   AddLine State, "  " & Name & ".number = select i1 " & Name & ".bad, i32 5, i32 " & Name & ".value"
+  If (Unit.Nodes(Statement).Offset <> 0) Then
+    EmitExpression Unit, State, Unit.Nodes(Statement).Member, Unit.Nodes(Unit.Nodes(Statement).Offset).FirstChild, Prefix
+    EmitErrTextStore Unit, State, Unit.Nodes(Statement).Offset, Unit.Nodes(Unit.Nodes(Statement).Offset).FirstChild, Prefix
+  Else
+    EmitKeepErrText State, Name & ".number"
+  End If
   AddLine State, "  store i32 " & Name & ".number, ptr %ctx"
   AddLine State, "  " & Name & ".flag = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_WAS_ERROR)
   AddLine State, "  store i8 1, ptr " & Name & ".flag"
@@ -1629,6 +1641,22 @@ Private Function EmitNumberAsString(Unit As SourceUnit, State As EmitState, ByVa
   EmitNumberAsString = Value
 End Function
 
+'Returns the String a store takes (Value: the value's top node, worked out; Holder: the statement or argument
+'whose Size says a number or a Boolean becomes a String): a String of its own. A number or a Boolean becomes a
+'new String (any store converts, owner 2026-12-09); a joined String or a string function's is new already and
+'is taken out of its slot; any other String is copied (it may be the target's own value: S = S).
+Private Function OwnedString(Unit As SourceUnit, State As EmitState, ByVal Holder As Long, ByVal Value As Long, ByVal Prefix As String) As String
+  If ((Unit.Nodes(Holder).Size = CONVERT_TO_STRING) Or (Unit.Nodes(Holder).Size = CONVERT_BOOLEAN_TO_STRING)) Then
+    OwnedString = EmitNumberAsString(Unit, State, Value, (Unit.Nodes(Holder).Size = CONVERT_BOOLEAN_TO_STRING), "%c" & CStr(Value) & ".s", Prefix)
+    AddLine State, "  store i64 0, ptr %c" & CStr(Value) & ".s"
+  ElseIf IsNewString(Unit, Value) Then
+    OwnedString = State.Values(Value)
+    AddLine State, "  store i64 0, ptr %c" & CStr(Value)
+  Else
+    OwnedString = EmitStringCall(Unit, State, "stringcopy", "i64 " & State.Values(Value), Prefix)
+  End If
+End Function
+
 'Frees the temporary String of an expression node when it made one (IsNewString), once its value is used.
 Private Sub ReleaseNodeTemp(Unit As SourceUnit, State As EmitState, ByVal Node As Long)
   If IsNewString(Unit, Node) Then EmitReleaseTemp State, "%c" & CStr(Node)
@@ -1639,7 +1667,7 @@ End Sub
 'error 6; Mid$ without a length gets the largest LongLong), and raises the function's errors itself. The new
 'String goes into a temporary slot (%c<node>); a number (AscW, StrComp, InStr, CLng) is widened. StrComp's
 'third argument (vbBinaryCompare, checked) is left out; InStr without a start gets 1. CLng of a number calls
-'nothing: the number must fit a Long (else error 6). Err.Description gets Err's number. Hex$ gets the bits
+'nothing: the number must fit a Long (else error 6). Err.Description is EmitErrText's. Hex$ gets the bits
 'a negative number shows (HexBits). Join gets the place of its array (the address of the
 'place that holds the address of the array's block). The arguments' temporary Strings are freed then.
 Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
@@ -1655,14 +1683,11 @@ Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Nod
     Exit Sub
   End If
   If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
-  If (Unit.Nodes(Node).Extra = STRING_FUNCTION_INSTR) Then Arguments = "i64 1"
   If (Unit.Nodes(Node).Extra = STRING_FUNCTION_ERR_TEXT) Then
-    'Err.Description: the text of Err's number, the context's first item.
-    Value = NewTemp(State)
-    AddLine State, "  " & Value & " = load i32, ptr %ctx"
-    AddLine State, "  " & Value & ".wide = sext i32 " & Value & " to i64"
-    Arguments = "i64 " & Value & ".wide"
+    EmitErrText Unit, State, Node, Prefix
+    Exit Sub
   End If
+  If (Unit.Nodes(Node).Extra = STRING_FUNCTION_INSTR) Then Arguments = "i64 1"
   Argument = Unit.Nodes(Node).FirstChild
   Do While (Argument <> 0)
     Position = (Position + 1)
@@ -2507,6 +2532,9 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
         Case NODE_ERR_RAISE
           EmitErrRaise Unit, State, Node, Label
           Node = Unit.Nodes(Node).NextSibling
+        Case NODE_ERR_TEXT_SET
+          EmitErrTextSet Unit, State, Node, Label
+          Node = Unit.Nodes(Node).NextSibling
         Case NODE_REDIM
           EmitReDim Unit, State, Node, Label
           Node = Unit.Nodes(Node).NextSibling
@@ -2791,7 +2819,8 @@ Private Sub EmitReleaseTemps(State As EmitState, ByVal Slots As String)
   Loop
 End Sub
 
-'Writes a run-time error: its number goes into the context (Err), and WasError's flag is set.
+'Writes a run-time error: its number goes into the context (Err), and WasError's flag is set. A description
+'of the program's own ends: the error has its standard text.
 Private Sub EmitSetError(State As EmitState, ByVal Number As Long)
   Dim Flag As String
 
@@ -2799,9 +2828,11 @@ Private Sub EmitSetError(State As EmitState, ByVal Number As Long)
   AddLine State, "  store i32 " & CStr(Number) & ", ptr %ctx"
   AddLine State, "  " & Flag & " = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_WAS_ERROR)
   AddLine State, "  store i8 1, ptr " & Flag
+  AddLine State, "  " & Flag & ".text = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HAS_TEXT)
+  AddLine State, "  store i8 0, ptr " & Flag & ".text"
 End Sub
 
-'Clears Err and WasError's flag (Err.Clear, On Error).
+'Clears Err, WasError's flag and a description of the program's own (Err.Clear, On Error).
 Private Sub EmitClearError(State As EmitState)
   Dim Flag As String
 
@@ -2809,6 +2840,82 @@ Private Sub EmitClearError(State As EmitState)
   AddLine State, "  store i32 0, ptr %ctx"
   AddLine State, "  " & Flag & " = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_WAS_ERROR)
   AddLine State, "  store i8 0, ptr " & Flag
+  AddLine State, "  " & Flag & ".text = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HAS_TEXT)
+  AddLine State, "  store i8 0, ptr " & Flag & ".text"
+End Sub
+
+'Keeps a description of the program's own only while Err's number stays the same (owner, 2026-12-10: kept
+'until the number changes, LANGUAGE.md): written before Err's number becomes Number (an i32 IR value).
+Private Sub EmitKeepErrText(State As EmitState, ByVal Number As String)
+  Dim Name As String
+
+  Name = NewTemp(State)
+  AddLine State, "  " & Name & ".old = load i32, ptr %ctx"
+  AddLine State, "  " & Name & ".same = icmp eq i32 " & Name & ".old, " & Number
+  AddLine State, "  " & Name & ".hasp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HAS_TEXT)
+  AddLine State, "  " & Name & ".has = load i8, ptr " & Name & ".hasp"
+  AddLine State, "  " & Name & ".keep = select i1 " & Name & ".same, i8 " & Name & ".has, i8 0"
+  AddLine State, "  store i8 " & Name & ".keep, ptr " & Name & ".hasp"
+End Sub
+
+'Stores a description of the program's own (Value: its top node, worked out; Holder: the node whose Size
+'says a number becomes a String): a copy of its own goes into the context, the one there before is freed,
+'and Err.Description gives it until Err's number changes.
+Private Sub EmitErrTextStore(Unit As SourceUnit, State As EmitState, ByVal Holder As Long, ByVal Value As Long, ByVal Prefix As String)
+  Dim Text As String
+  Dim Name As String
+
+  If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  Text = OwnedString(Unit, State, Holder, Value, Prefix)
+  Name = NewTemp(State)
+  AddLine State, "  " & Name & ".textp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_TEXT)
+  AddLine State, "  " & Name & ".old = load i64, ptr " & Name & ".textp"
+  AddLine State, "  store i64 " & Text & ", ptr " & Name & ".textp"
+  AddLine State, "  " & Name & ".hasp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HAS_TEXT)
+  AddLine State, "  store i8 1, ptr " & Name & ".hasp"
+  EmitFree State, Name & ".old"
+End Sub
+
+'Writes Err.Description = <value> (NODE_ERR_TEXT_SET) as the statement whose block is Prefix.
+Private Sub EmitErrTextSet(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Prefix As String)
+  EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Prefix
+  EmitErrTextStore Unit, State, Statement, Unit.Nodes(Statement).Extra, Prefix
+  AddLine State, "  br label %" & Prefix & ".end"
+  EmitErrorExits State, Prefix, Prefix & ".end"
+  AddLine State, Prefix & ".end:"
+End Sub
+
+'Writes Err.Description as a value (Node: its NODE_STRING_FUNCTION): a copy of the program's own description
+'while there is one (CONTEXT_ERR_HAS_TEXT), else the standard text of Err's number (the library's
+'StringErrorText). The new String goes into the node's temporary slot (%c<node>).
+Private Sub EmitErrText(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
+  Dim Name As String
+  Dim Own As String
+  Dim Standard As String
+  Dim Slot As String
+
+  Slot = "%c" & CStr(Node)
+  AddTempSlot State, Slot
+  Name = NewTemp(State)
+  AddLine State, "  " & Name & ".hasp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HAS_TEXT)
+  AddLine State, "  " & Name & ".has = load i8, ptr " & Name & ".hasp"
+  AddLine State, "  " & Name & ".own = icmp ne i8 " & Name & ".has, 0"
+  AddLine State, "  br i1 " & Name & ".own, label %" & Mid$(Name, 2) & ".mine, label %" & Mid$(Name, 2) & ".standard"
+  AddLine State, Mid$(Name, 2) & ".mine:"
+  AddLine State, "  " & Name & ".textp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_TEXT)
+  AddLine State, "  " & Name & ".text = load i64, ptr " & Name & ".textp"
+  Own = EmitStringCall(Unit, State, "stringcopy", "i64 " & Name & ".text", Prefix)
+  AddLine State, "  br label %" & Mid$(Name, 2) & ".done"
+  AddLine State, Mid$(Name, 2) & ".standard:"
+  AddLine State, "  " & Name & ".number = load i32, ptr %ctx"
+  AddLine State, "  " & Name & ".wide = sext i32 " & Name & ".number to i64"
+  Standard = EmitStringCall(Unit, State, "stringerrortext", "i64 " & Name & ".wide", Prefix)
+  AddLine State, "  br label %" & Mid$(Name, 2) & ".done"
+  'Each call ends in its own block (EmitRaisedCheck: <call>.back).
+  AddLine State, Mid$(Name, 2) & ".done:"
+  AddLine State, "  " & Name & " = phi i64 [ " & Own & ", %" & Mid$(Own, 2) & ".back ], [ " & Standard & ", %" & Mid$(Standard, 2) & ".back ]"
+  AddLine State, "  store i64 " & Name & ", ptr " & Slot
+  State.Values(Node) = Name
 End Sub
 
 'Writes Err = <value> (also Err.Number =) as the statement whose block is Prefix: the value must fit a Long
@@ -2827,6 +2934,7 @@ Private Sub EmitErrSet(Unit As SourceUnit, State As EmitState, ByVal Statement A
   AddLine State, "  br i1 " & Name & ".fits, label %" & Prefix & ".store, label %" & Prefix & ".overflow"
   AddLine State, Prefix & ".store:"
   AddLine State, "  " & Name & ".value = trunc i128 " & Value & " to i32"
+  EmitKeepErrText State, Name & ".value"
   AddLine State, "  store i32 " & Name & ".value, ptr %ctx"
   AddLine State, "  " & Name & ".flagp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_WAS_ERROR)
   AddLine State, "  " & Name & ".flag = load i8, ptr " & Name & ".flagp"
@@ -3228,17 +3336,7 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
   ElseIf (TargetType = TYPE_STRING) Then
     'A String gets a copy of its own (it may be its own value: S = S); then the one it had is freed. A joined
     'String or a string function's is new already: it is taken out of its slot instead.
-    If ((Unit.Nodes(Statement).Size = CONVERT_TO_STRING) Or (Unit.Nodes(Statement).Size = CONVERT_BOOLEAN_TO_STRING)) Then
-      'A number or a Boolean becomes a new String (any store converts, owner 2026-12-09).
-      Fits = EmitNumberAsString(Unit, State, Unit.Nodes(Statement).Extra, (Unit.Nodes(Statement).Size = CONVERT_BOOLEAN_TO_STRING), _
-        "%c" & CStr(Unit.Nodes(Statement).Extra) & ".s", Prefix)
-      AddLine State, "  store i64 0, ptr %c" & CStr(Unit.Nodes(Statement).Extra) & ".s"
-    ElseIf IsNewString(Unit, Unit.Nodes(Statement).Extra) Then
-      Fits = Value
-      AddLine State, "  store i64 0, ptr %c" & CStr(Unit.Nodes(Statement).Extra)
-    Else
-      Fits = EmitStringCall(Unit, State, "stringcopy", "i64 " & Value, Prefix)
-    End If
+    Fits = OwnedString(Unit, State, Statement, Unit.Nodes(Statement).Extra, Prefix)
     Target = StoreAddress(Unit, State, Statement, Target, Prefix)
     AddLine State, "  " & Fits & ".old = load i64, ptr " & Target
     AddLine State, "  store i64 " & Fits & ", ptr " & Target

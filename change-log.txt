@@ -1,5 +1,8 @@
 UBE: list of changes, newest first.
 
+- **0.0.64** (2026-12-10): a description of the program's own: `Err.Raise 1000, , "Disk is full"` and
+  `Err.Description = "text"`. `Err.Description` gives it until the error's number changes; `Err.Clear`,
+  `On Error`, `Resume` and a run-time error end it. Otherwise it is the standard text of the number.
 - **0.0.63** (2026-12-10): the compiler builds itself. `bootstrap\UBE64.vbp` is UBE's own source with a
   64-bit Windows host (`host\windows\modHost64.bas`); the seed compiles it into a native 64-bit `ube.exe`,
   which compiles it again into the same program. `tests\self-build.ps1` checks this and gives the time.

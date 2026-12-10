@@ -1,4 +1,4 @@
-# Err.Raise with a source or description waits for strings.
+# Err.Raise with a source: Err.Source is not supported yet (a description is, after a source left out).
 compiler-exit = 1
 message = {source}(2,7): error:
-message = not supported yet
+message = Err.Source is not supported yet

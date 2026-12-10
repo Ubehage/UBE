@@ -1,0 +1,17 @@
+Private Sub Fail()
+  Err.Raise 5, , True
+End Sub
+
+Private Sub Empty()
+  Err.Raise 5, , ""
+End Sub
+
+Function Main() As Long
+  Err.Description = 42
+  If (Err.Description <> "42") Then Exit Function
+  Fail
+  If (Err.Description <> "True") Then Exit Function
+  Empty
+  If (Err.Number <> 5) Or (Err.Description <> "") Then Exit Function
+  Main = 1
+End Function

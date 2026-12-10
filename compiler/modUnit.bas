@@ -83,7 +83,9 @@ Public Const NODE_ON_ERROR As Long = 47   'On Error: Flags = one of the ON_ERROR
                                           'label's name or number and Link = its NODE_LABEL
 Public Const NODE_RESUME As Long = 48     'Resume: Flags = one of the RESUME_ values; for RESUME_LABEL Token = the label's
                                           'name or number and Link = its NODE_LABEL
-Public Const NODE_ERR_RAISE As Long = 49  'Err.Raise <number>: the number's first node in Flags, top node in Extra
+Public Const NODE_ERR_RAISE As Long = 49  'Err.Raise <number>[, , <description>]: the number's first node in Flags, top node
+                                          'in Extra; with a description, its first node in Member and its NODE_ARGUMENT
+                                          'in Offset (0 without one)
 Public Const NODE_LIBRARY As Long = 50    'the last child of a Sub or Function declared with Declare: Token = the DLL's
                                           'name (a string token), Extra = the Alias string token or 0
 Public Const NODE_LAST_DLL_ERROR As Long = 51 'Err.LastDllError in an expression: the error the last DLL call left
@@ -143,6 +145,8 @@ Public Const NODE_ARRAY_SET As Long = 70  '<dynamic array> = <array>, made from 
                                           'and value as there; the value is the name of an array of the same type)
 Public Const NODE_STRPTR As Long = 71     'StrPtr(S): the address of a String variable's characters, 0 when it is empty (its
                                           'argument has Flags = ARGUMENT_BY_REFERENCE, as VarPtr's; made like a NODE_VARPTR)
+Public Const NODE_ERR_TEXT_SET As Long = 72 'Err.Description = <value>, made from a NODE_ASSIGNMENT by the checks (its value as
+                                          'there; Size = CONVERT_TO_STRING etc. for a number)
 
 'Extra of NODE_STRING_FUNCTION: which function.
 Public Const STRING_FUNCTION_MID As Long = 1
