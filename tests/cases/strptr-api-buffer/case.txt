@@ -1,0 +1,3 @@
+# A DLL writes into a String through StrPtr (the way modHost reads the environment).
+compiler-exit = 0
+program-exit = 1

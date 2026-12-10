@@ -3134,7 +3134,7 @@ Private Function FirstElement(Unit As SourceUnit, ByVal DimNode As Long, ByVal T
   FirstElement = TokenText(Unit, Token) & "(" & Text & ")"
 End Function
 
-'Returns the node kind of UBE's memory access a name means (NODE_VARPTR, NODE_PEEK or NODE_POKE), with the
+'Returns the node kind of UBE's memory access a name means (NODE_VARPTR, NODE_STRPTR, NODE_PEEK or NODE_POKE), with the
 'type a Peek or Poke reads or writes in TypeCode; 0 when it means none of them. Whether the program has a name
 'of its own like that, which wins, is checked apart (IsBuiltIn).
 Private Function MemoryKind(Unit As SourceUnit, ByVal Token As Long, ByRef TypeCode As Long) As Long
@@ -3144,6 +3144,10 @@ Private Function MemoryKind(Unit As SourceUnit, ByVal Token As Long, ByRef TypeC
   Name = TokenFolded(Unit, Token)
   If (Name = "varptr") Then
     MemoryKind = NODE_VARPTR
+    Exit Function
+  End If
+  If (Name = "strptr") Then
+    MemoryKind = NODE_STRPTR
     Exit Function
   End If
   Select Case Mid$(Name, 5)
@@ -3170,9 +3174,9 @@ Private Function MemoryKind(Unit As SourceUnit, ByVal Token As Long, ByRef TypeC
   End Select
 End Function
 
-'Checks a call of VarPtr, a Peek or a Poke (Kind, from MemoryKind) and turns it into that node kind: VarPtr
-'and Peek give a value, Poke is a statement; the number of arguments; VarPtr's argument is a variable (or a
-'member), whose address is passed; the others' are values, never a record. The arguments' expressions are
+'Checks a call of VarPtr, StrPtr, a Peek or a Poke (Kind, from MemoryKind) and turns it into that node kind:
+'VarPtr, StrPtr and Peek give a value, Poke is a statement; the number of arguments; VarPtr's argument is a
+'variable (or a member), StrPtr's a String one, whose address is passed; the others' are values, never a record. The arguments' expressions are
 'checked already. Returns False after recording an error.
 Private Function CheckMemoryCall(Unit As SourceUnit, ByVal CallNode As Long, ByVal Kind As Long, ByVal TypeCode As Long) As Boolean
   Dim Token As Long
@@ -3204,8 +3208,11 @@ Private Function CheckMemoryCall(Unit As SourceUnit, ByVal CallNode As Long, ByV
   Argument = Unit.Nodes(CallNode).FirstChild
   Do While (Argument <> 0)
     Top = Unit.Nodes(Argument).FirstChild
-    If (Kind = NODE_VARPTR) Then
-      If Not CheckAddressable(Unit, Argument) Then Exit Function
+    If ((Kind = NODE_VARPTR) Or (Kind = NODE_STRPTR)) Then
+      If Not CheckAddressable(Unit, Argument, Token) Then Exit Function
+      If (Kind = NODE_STRPTR) Then
+        If Not CheckStringVariable(Unit, Argument, Token) Then Exit Function
+      End If
       Unit.Nodes(Argument).Flags = ARGUMENT_BY_REFERENCE
     ElseIf (ReferenceType(Unit, Top) = TYPE_RECORD) Then
       If (Unit.Nodes(Top).Kind = NODE_MEMBER) Then
@@ -3226,10 +3233,10 @@ Private Function CheckMemoryCall(Unit As SourceUnit, ByVal CallNode As Long, ByV
   CheckMemoryCall = True
 End Function
 
-'Checks that VarPtr's argument is a variable or a member of one, written alone (not in parentheses, which
+'Checks that the argument of VarPtr or StrPtr (its name is CallToken) is a variable or a member of one, written alone (not in parentheses, which
 'make a copy): only a variable has an address of its own. A value's would be the address of a copy that is
 'gone after the statement (VB6 passes one), so it is refused. Returns False after recording an error.
-Private Function CheckAddressable(Unit As SourceUnit, ByVal Argument As Long) As Boolean
+Private Function CheckAddressable(Unit As SourceUnit, ByVal Argument As Long, ByVal CallToken As Long) As Boolean
   Dim Top As Long
   Dim Found As Long
 
@@ -3249,15 +3256,43 @@ Private Function CheckAddressable(Unit As SourceUnit, ByVal Argument As Long) As
           Exit Function
         End If
         If (Unit.Nodes(Found).Kind = NODE_CONST) Then
-          SetErrorAt Unit, Unit.Nodes(Argument).Token, "VarPtr needs a variable: " & TokenText(Unit, Unit.Nodes(Top).Token) & _
+          SetErrorAt Unit, Unit.Nodes(Argument).Token, AddressNeeds(Unit, CallToken) & ": " & TokenText(Unit, Unit.Nodes(Top).Token) & _
             " is a constant, which has no address of its own."
           Exit Function
         End If
       End If
     End If
   End If
-  SetErrorAt Unit, Unit.Nodes(Argument).Token, "VarPtr needs a variable, or a member of a record: only a variable has an address of its own, " & _
-    "a value (a number, an expression, a Function's result, a name in parentheses) has none."
+  SetErrorAt Unit, Unit.Nodes(Argument).Token, AddressNeeds(Unit, CallToken) & ", or a member of a record: only a variable has an address of its own, " & _
+    "a value (a number, a String in quotes, an expression, a Function's result, a name in parentheses) has none."
+End Function
+
+'Returns the start of the message that VarPtr or StrPtr (its name is CallToken) needs a variable.
+Private Function AddressNeeds(Unit As SourceUnit, ByVal CallToken As Long) As String
+  If TokenIs(Unit, CallToken, "strptr") Then
+    AddressNeeds = TokenText(Unit, CallToken) & " needs a String variable"
+  Else
+    AddressNeeds = TokenText(Unit, CallToken) & " needs a variable"
+  End If
+End Function
+
+'Checks that StrPtr's argument, a variable (CheckAddressable), is a String: a number would be made into a new
+'String first (VB6), whose characters are gone after the statement. Returns False after recording an error.
+Private Function CheckStringVariable(Unit As SourceUnit, ByVal Argument As Long, ByVal CallToken As Long) As Boolean
+  Dim Top As Long
+  Dim TypeCode As Long
+  Dim Title As String
+
+  Top = Unit.Nodes(Argument).FirstChild
+  TypeCode = ReferenceType(Unit, Top)
+  If (TypeCode = TYPE_STRING) Then
+    CheckStringVariable = True
+    Exit Function
+  End If
+  Title = TypeTitle(TypeCode, True)
+  If (Len(Title) = 0) Then Title = "a record"
+  SetErrorAt Unit, Unit.Nodes(Argument).Token, AddressNeeds(Unit, CallToken) & ": this is " & Title & _
+    ", whose characters would be a new String, gone after the statement. Store it in a String variable first."
 End Function
 
 'Records that VarPtr, a Peek or a Poke (Kind, from MemoryKind) was given another number of arguments (VB6:
@@ -3268,6 +3303,8 @@ Private Sub ReportMemoryArguments(Unit As SourceUnit, ByVal Token As Long, ByVal
   Select Case Kind
     Case NODE_VARPTR
       Needed = " takes 1 argument: the variable whose address it gives, as in VarPtr(X)"
+    Case NODE_STRPTR
+      Needed = " takes 1 argument: the String variable whose characters' address it gives, as in StrPtr(S)"
     Case NODE_PEEK
       Needed = " takes 1 argument: the address it reads, as in " & TokenText(Unit, Token) & "(VarPtr(X))"
     Case Else
@@ -3825,7 +3862,7 @@ Private Function CheckStringUses(Unit As SourceUnit, Scope As NameScope, ByVal F
         Allowed = (Unit.Nodes(User).Size = 1)
       ElseIf ((Unit.Nodes(User).Kind = NODE_ARGUMENT) And (Users(User) <> 0)) Then
         Select Case Unit.Nodes(Users(User)).Kind
-          Case NODE_VARPTR, NODE_STRING_FUNCTION, NODE_MID_TARGET
+          Case NODE_VARPTR, NODE_STRPTR, NODE_STRING_FUNCTION, NODE_MID_TARGET
             Allowed = True
           Case NODE_CALL
             'A String parameter of a procedure, or a ByVal number parameter that reads it (CheckArgumentKind).
@@ -4079,7 +4116,7 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
   For Node = (Constant + 1) To Top
     'Len and VarPtr come after their variable; they are the reason, not the variable.
     IsReason = (Unit.Nodes(Node).Kind = NODE_LEN)
-    If (Unit.Nodes(Node).Kind = NODE_CALL) Then IsReason = (MemoryKind(Unit, Unit.Nodes(Node).Token, TypeCode) = NODE_VARPTR)
+    If (Unit.Nodes(Node).Kind = NODE_CALL) Then IsReason = ((MemoryKind(Unit, Unit.Nodes(Node).Token, TypeCode) = NODE_VARPTR) Or (MemoryKind(Unit, Unit.Nodes(Node).Token, TypeCode) = NODE_STRPTR))
     If IsReason Then
       SetErrorAt Unit, Unit.Nodes(Node).Token, ValueOwner(Unit, Constant, True) & " cannot use " & TokenText(Unit, Unit.Nodes(Node).Token) & _
         "; it can only use numbers and other constants (VB6: Constant expression required)."

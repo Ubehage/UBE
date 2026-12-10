@@ -3331,6 +3331,12 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
         AddLine State, "  " & Operation & " = ptrtoint " & State.Values(Unit.Nodes(Node).FirstChild) & " to i64"
         AddLine State, "  " & Operation & ".wide = sext i64 " & Operation & " to i128"
         State.Values(Node) = Operation & ".wide"
+      Case NODE_STRPTR
+        'The String variable holds the address of its characters (0 when it is empty).
+        Operation = NewTemp(State)
+        AddLine State, "  " & Operation & " = load i64, " & State.Values(Unit.Nodes(Node).FirstChild)
+        AddLine State, "  " & Operation & ".wide = sext i64 " & Operation & " to i128"
+        State.Values(Node) = Operation & ".wide"
       Case NODE_PEEK, NODE_POKE
         EmitMemoryAccess Unit, State, Node, Prefix
       Case NODE_INDEX
@@ -3644,8 +3650,8 @@ Private Sub EmitBlockItem(State As EmitState, ByVal Block As String, ByVal Index
   AddLine State, "  store i64 " & Value & ", ptr " & Block & ".i" & CStr(Index)
 End Sub
 
-'Writes an argument of VarPtr, a Peek, a Poke or Join's array (it has no parameter): VarPtr's passes the address of its
-'variable ("ptr <address>"); an address must fit a LongPtr (else error 6: the statement ends before the next
+'Writes an argument of VarPtr, StrPtr, a Peek, a Poke or Join's array (it has no parameter): VarPtr's and
+'StrPtr's pass the address of its variable ("ptr <address>"); an address must fit a LongPtr (else error 6: the statement ends before the next
 'argument is worked out) and becomes an i64; a Poke's value stays as it is, its Poke checks it.
 Private Sub EmitMemoryArgument(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
   Dim Name As String

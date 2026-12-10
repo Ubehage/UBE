@@ -141,6 +141,8 @@ Public Const NODE_BYTES_SET As Long = 69  '<dynamic Byte array> = <String>, made
                                           'target and value as there)
 Public Const NODE_ARRAY_SET As Long = 70  '<dynamic array> = <array>, made from a NODE_ASSIGNMENT by the checks (its target
                                           'and value as there; the value is the name of an array of the same type)
+Public Const NODE_STRPTR As Long = 71     'StrPtr(S): the address of a String variable's characters, 0 when it is empty (its
+                                          'argument has Flags = ARGUMENT_BY_REFERENCE, as VarPtr's; made like a NODE_VARPTR)
 
 'Extra of NODE_STRING_FUNCTION: which function.
 Public Const STRING_FUNCTION_MID As Long = 1

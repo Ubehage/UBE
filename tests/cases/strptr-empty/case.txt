@@ -1,0 +1,3 @@
+# An empty String has no characters: StrPtr is 0, also after S = "" (VB6 gives an address there, LANGUAGE.md).
+compiler-exit = 0
+program-exit = 1

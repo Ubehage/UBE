@@ -1,5 +1,8 @@
 UBE: list of changes, newest first.
 
+- **0.0.62** (2026-12-10): `StrPtr`: the address of a String variable's characters, for procedures in DLLs.
+  It takes a String variable, element or member; a literal, a number or an expression is refused, as with
+  `VarPtr`. An empty String gives 0.
 - **0.0.61** (2026-12-10): `Hex$` and `Hex`. A negative variable, element, member or Function gives the digits
   of its type, as in VB6 (an Integer -1 is "FFFF"); a negative number written or calculated counts as a
   `LongLong` (`Hex$(-1)` is "FFFFFFFFFFFFFFFF"; VB6 gives "FFFF").
