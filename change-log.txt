@@ -1,5 +1,9 @@
 UBE: list of changes, newest first.
 
+- **0.0.81** (2026-12-10): a constant's name may end in a type character, as in VB6: `Const F! = 0.5`,
+  `Const X% = 5`, also `&` (Long), `#` (Double) and `$` (String). A type character together with `As`
+  (`Const F& As Long = 3`) is refused; VB6 refuses it too. Not yet: `@` (Currency), and using the constant
+  with its type character (`F!`; write `F`). Case `const-type-character` now runs; three new cases.
 - **0.0.80** (2026-12-10): `^` at run time is exact or within the last bit, as in VB6. Before, a power such
   as `8704.03 ^ 40` could be up to 12 last bits off: `e^x`, which `^` is worked out with, lost part of the
   logarithm's extra digits. Of 400 random powers, 397 now have the exact nearest value and 3 are one bit off

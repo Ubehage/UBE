@@ -704,6 +704,30 @@ Public Function TokenIsKeyword(Unit As SourceUnit, ByVal Token As Long) As Boole
   If (Unit.Tokens(Token).Kind = TOKEN_NAME) Then TokenIsKeyword = IsKeyword(TokenFolded(Unit, Token))
 End Function
 
+'Returns the type a token gives as a type character right after a name (Const F! = 0.5): TYPE_INTEGER (%),
+'TYPE_LONG (&), TYPE_SINGLE (!), TYPE_DOUBLE (#), TYPE_STRING ($); -1 for @ (Currency, not supported yet);
+'TYPE_NONE when it is none.
+Public Function TypeCharacterType(Unit As SourceUnit, ByVal Token As Long) As Long
+  If (Token < 2) Then Exit Function
+  If (Unit.Tokens(Token).Kind <> TOKEN_SYMBOL) Then Exit Function
+  If (Unit.Tokens(Token - 1).Kind <> TOKEN_NAME) Then Exit Function
+  If (Unit.Tokens(Token).Start <> (Unit.Tokens(Token - 1).Start + Unit.Tokens(Token - 1).Length)) Then Exit Function
+  Select Case Unit.Text(Unit.Tokens(Token).Start)
+    Case 37&  ' %
+      TypeCharacterType = TYPE_INTEGER
+    Case 38&  ' &
+      TypeCharacterType = TYPE_LONG
+    Case 33&  ' !
+      TypeCharacterType = TYPE_SINGLE
+    Case 35&  ' #
+      TypeCharacterType = TYPE_DOUBLE
+    Case 36&  ' $
+      TypeCharacterType = TYPE_STRING
+    Case 64&  ' @
+      TypeCharacterType = -1
+  End Select
+End Function
+
 'Tells whether a token is the given one-character symbol.
 Public Function SymbolIs(Unit As SourceUnit, ByVal Token As Long, ByVal Symbol As String) As Boolean
   If (Unit.Tokens(Token).Kind <> TOKEN_SYMBOL) Then Exit Function

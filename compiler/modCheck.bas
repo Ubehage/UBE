@@ -4132,9 +4132,12 @@ Private Function CheckDim(Unit As SourceUnit, Names As NameTable, ByVal Procedur
     End If
   End If
   If (Unit.Nodes(Node).Kind = NODE_CONST) Then
-    'A constant's type is optional: As and its name follow the constant's name.
+    'A constant's type is optional: As and its name follow the constant's name, or a type character is
+    'right after it (Const F! = 0.5; ParseConst refused @ and both).
     If TokenIs(Unit, (Unit.Nodes(Node).Token + 1), "as") Then
       If Not ResolveType(Unit, Node, (Unit.Nodes(Node).Token + 2)) Then Exit Function
+    ElseIf (TypeCharacterType(Unit, (Unit.Nodes(Node).Token + 1)) > TYPE_NONE) Then
+      Unit.Nodes(Node).Flags = TypeCharacterType(Unit, (Unit.Nodes(Node).Token + 1))
     End If
   ElseIf Not ResolveType(Unit, Node, Unit.Nodes(Node).Extra) Then
     Exit Function

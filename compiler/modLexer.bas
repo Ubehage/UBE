@@ -12,6 +12,7 @@ Public Sub ScanTokens(Unit As SourceUnit)
   Dim AtLineStart As Boolean
   Dim Code As Long
   Dim Start As Long
+  Dim IsConstName As Boolean
 
   Line = 1
   AtLineStart = True
@@ -79,15 +80,24 @@ Public Sub ScanTokens(Unit As SourceUnit)
             If IsInvisible(Unit.Text(Position)) Then Exit Do
             Position = (Position + 1)
           Loop
+          IsConstName = False
+          If (Position < Unit.TextLength) Then
+            Select Case Unit.Text(Position)
+              Case 33&, 36&, 37&, 64&  ' ! $ % @
+                IsConstName = IsConstNamePosition(Unit)
+            End Select
+          End If
           If (Position < Unit.TextLength) Then
             If (Unit.Text(Position) = 36&) Then
-              '$ right after a name: part of it for UBE's string functions, not supported yet on other names.
-              If Not IsDollarName(FoldName(CodePointsToText(Unit.Text, Start, (Position - Start)))) Then
+              '$ right after a name: part of it for UBE's string functions, a constant's type character (below),
+              'not supported yet on other names.
+              If IsDollarName(FoldName(CodePointsToText(Unit.Text, Start, (Position - Start)))) Then
+                Position = (Position + 1)
+              ElseIf Not IsConstName Then
                 SetError Unit, "The type character $ on " & CodePointsToText(Unit.Text, Start, (Position - Start)) & " is not supported yet; " & _
                   "only UBE's string functions take it: Mid$, Left$, Right$, ChrW$, String$, Hex$ and Str$.", Line, ((Start - LineStart) + 1)
                 Exit Sub
               End If
-              Position = (Position + 1)
             End If
           End If
           AddToken Unit, TOKEN_NAME, Start, (Position - Start), Line, ((Start - LineStart) + 1)
@@ -96,6 +106,15 @@ Public Sub ScanTokens(Unit As SourceUnit)
             If Not SkipComment(Unit, Position, Line, LineStart) Then Exit Sub
           Else
             AtLineStart = False
+            'A type character right after a constant's name (Const F! = 0.5) is a symbol of its own, which
+            'ParseConst reads; & and # are symbols anyway.
+            If (IsConstName And (Position < Unit.TextLength)) Then
+              Select Case Unit.Text(Position)
+                Case 33&, 36&, 37&, 64&  ' ! $ % @
+                  AddToken Unit, TOKEN_SYMBOL, Position, 1, Line, ((Position - LineStart) + 1)
+                  Position = (Position + 1)
+              End Select
+            End If
           End If
         Else
           SetError Unit, "The character " & CodePointsToText(Unit.Text, Position, 1) & " (" & CodePointName(Code) & ") cannot be used here.", Line, ((Position - LineStart) + 1)
@@ -332,6 +351,34 @@ Private Function ScanFraction(Unit As SourceUnit, ByRef Position As Long, ByVal 
     End Select
   End If
   ScanFraction = True
+End Function
+
+'Tells whether the next token is a constant's name: the last one is Const, or a comma of a Const statement
+'outside parentheses (Const A = 1, B! = 2).
+Private Function IsConstNamePosition(Unit As SourceUnit) As Boolean
+  Dim Index As Long
+  Dim Depth As Long
+
+  Index = Unit.TokenCount
+  If (Index = 0) Then Exit Function
+  If TokenIs(Unit, Index, "const") Then
+    IsConstNamePosition = True
+    Exit Function
+  End If
+  If Not SymbolIs(Unit, Index, ",") Then Exit Function
+  Do While (Index > 1)
+    Index = (Index - 1)
+    If (Unit.Tokens(Index).Kind = TOKEN_END_OF_LINE) Then Exit Function
+    If SymbolIs(Unit, Index, ":") Then Exit Function
+    If SymbolIs(Unit, Index, ")") Then
+      Depth = (Depth + 1)
+    ElseIf SymbolIs(Unit, Index, "(") Then
+      Depth = (Depth - 1)
+    ElseIf ((Depth = 0) And TokenIs(Unit, Index, "const")) Then
+      IsConstNamePosition = True
+      Exit Function
+    End If
+  Loop
 End Function
 
 'Tells whether a code point is a type character VB6 knows on numbers: % & ! # @.

@@ -2286,11 +2286,20 @@ Private Sub ParseConst(Unit As SourceUnit, ByVal Container As Long, ByVal Visibi
     End If
     Node = AddNode(Unit, NODE_CONST, TakeToken(Unit), Container)
     Unit.Nodes(Node).Link = Visibility
-    If SymbolIs(Unit, Unit.Cursor, "&") Then
-      SetErrorAt Unit, Unit.Cursor, "Type characters on names (such as A&) are not supported yet; write As and a type instead."
-      Exit Sub
-    End If
-    If TokenIs(Unit, Unit.Cursor, "as") Then
+    If (TypeCharacterType(Unit, Unit.Cursor) <> TYPE_NONE) Then
+      'A type character gives the type (modCheck: CheckDim); As as well is refused (owner, 2026-12-10).
+      If (TypeCharacterType(Unit, Unit.Cursor) = -1) Then
+        SetErrorAt Unit, Unit.Cursor, "The type character @ (Currency) is not supported yet; a constant's name can end in % (Integer), " & _
+          "& (Long), ! (Single), # (Double) or $ (String)."
+        Exit Sub
+      End If
+      Call TakeToken(Unit)
+      If TokenIs(Unit, Unit.Cursor, "as") Then
+        SetErrorAt Unit, Unit.Cursor, TokenText(Unit, (Unit.Cursor - 2)) & TokenText(Unit, (Unit.Cursor - 1)) & " already has a type from its type " & _
+          "character; write either the type character or As and a type, not both."
+        Exit Sub
+      End If
+    ElseIf TokenIs(Unit, Unit.Cursor, "as") Then
       Call TakeToken(Unit)
       If (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_NAME) Then
         SetErrorAt Unit, Unit.Cursor, "The name of a type was expected here."
