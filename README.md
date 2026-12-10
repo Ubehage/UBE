@@ -40,39 +40,15 @@ The road ahead:
   source into a native 64-bit `ube.exe`. That compiler compiles the same source again into the very same
   program, byte for byte (only the link time differs), in about 27 seconds, and passes every test.
 
-- **Works:** the smallest program that does something you can check. This compiles into a real 64-bit
-  .exe of 2 KB, with no runtime, whose exit code is 42:
-
-  ```vb
-  Function Main() As Long
-    Main = 42
-  End Function
-  ```
-
-- **Also works:** whole-number variables, constants (also `Enum`) and expressions, hex and octal numbers, division
-  (`\` and `Mod`), `Single` and `Double` (`1.5`, `2.5E-3`, `/`, as text with `&` and `CStr` and back), comparisons, logic operators, `Boolean`, `If`, `Do`, `While` and `For` loops,
-  `Select Case`, `Sub` and `Function` with `ByVal`, `ByRef` and `Optional` parameters, named arguments (`F(B:=5)`), `Static` variables, variables of the module, line
-  labels and `GoTo`, run-time errors (`Err`, `On Error`, `Resume`, `Err.Raise`, `WasError`), procedures in
-  DLLs (`Declare`, `LongPtr`), user-defined types (members `N.A.L`, whole records `Y = X`, Functions
-  that return one, `With`, `Len` and `LenB`), reading and writing memory (`VarPtr`, `PeekLong`,
-  `PokeLong` and the other sizes), fixed-size arrays of whole numbers and of records, also in a `Type`
-  (`Dim A(1 To 10) As Long`, up to 60 dimensions, `LBound`, `UBound`, `T(I).L`, `R.V(2)`, `Option Base`,
-  large local arrays off the stack, dynamic arrays with `ReDim`, `ReDim Preserve` and `Erase`, also inside a `Type`, arrays as parameters), programs
-  of several modules (also `Module2.S`), a library written in UBE (so far `Abs`, `Sgn` and the console), and the first
-  strings (`Dim S As String`, `S = "text"`, `S = T & "x"`, comparisons, `Len`, `Mid$`, `Left$`, `Right$`,
-  `AscW`, `ChrW$`, `String$`, the `Mid$` statement, String parameters and Functions that return a String,
-  String constants, `vbCrLf` and the other built-in constants, `StrComp`, `InStr`, `CStr`, `CLng`, `Hex$`, `Join`, `StrPtr`, `Err.Description` (also a text of the program's own), a String stored into a Byte array, a whole array copied (`B = A`), `Select Case` on Strings, arrays of Strings, Strings in a `Type`, a String stored in a
-  number and back), and the console (`Console.WriteLine "Hello"`, `S = Console.ReadLine()`, `Console.InKey()`,
-  `Console.Color 14, 1`).
-- **The console works:** most of the `Console` module is in place and tested. Writing text (`WriteLine`,
-  `WriteText`) in every alphabet, reading lines (`ReadLine`, `AtEnd`) and single keys (`InKey`, `ReadKey`),
-  and colors (`Color`, `ResetColor`). It works in a console window, also one Windows opens when a program
-  is started by a double-click, and with input and output redirected to files or other programs (as UTF-8).
-  Still to come: clearing the screen, moving the cursor and the window's title.
-- **Tested:** over 2100 test cases, and a test that feeds the compiler over six thousand damaged files:
-  it never crashes.
-- **Next:** more of VB6 (functions of `Double` and `Single` such as `Int`, `Round` and `^`, `Currency`, `Date`, `Variant`, classes and objects), built
-  with the self-built compiler; later an IDE, and Linux and macOS.
+- **Works today:** a real 64-bit program of a few KB, with no runtime DLL. What the compiler understands so far:
+  - **Numbers:** whole numbers, `Single` and `Double`, constants and `Enum`; all arithmetic, comparisons and logic.
+  - **Program flow:** `If`, `Select Case`, every kind of loop, `GoTo`, and VB6's run-time errors (`On Error`, `Err`, `Resume`).
+  - **Procedures:** `Sub` and `Function` with `ByVal`, `ByRef`, `Optional` and named arguments; `Static` variables; programs of several modules; procedures in DLLs (`Declare`).
+  - **Data:** strings and most of VB6's string functions, arrays (fixed and dynamic), and user-defined types (`Type`).
+  - **Memory:** `VarPtr`, `PeekLong`, `PokeLong` and the like.
+  - **The console:** writing, reading lines and keys, and colors, in a console window or to and from files and other programs. Still to come: clearing the screen, moving the cursor, the window title.
+- **Tested:** over 2100 test cases, and a test that feeds the compiler thousands of damaged files: it never crashes.
+- **Next:** the functions of `Single` and `Double` (`Int`, `Round`, `^` and the like), then `Currency`, `Date`, `Variant`, classes and objects; later an IDE, and Linux and macOS.
 
 ## Frequently Asked Questions
 
