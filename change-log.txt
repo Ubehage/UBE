@@ -1,5 +1,8 @@
 UBE: list of changes, newest first.
 
+- **0.0.58** (2026-12-10): `Err.Description`: the standard text of the current `Err.Number` (VB6's texts),
+  "" when there is no error. Unlike VB6 it also matches a number the program set itself (`Err.Number = 9`
+  gives "Subscript out of range").
 - **0.0.57** (2026-12-10): `Join` of a String array, with or without a separator (a space when it is left
   out), also of an array in a record or an array parameter. An array without elements gives "", one of two
   dimensions is error 5, as in VB6.

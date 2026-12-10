@@ -1626,6 +1626,21 @@ Private Function IsErrMember(Unit As SourceUnit, ByVal Token As Long, ByVal Want
   End Select
 End Function
 
+'Checks Err.Description as a value (Node: its name): the standard text of Err.Number (owner, 2026-12-10,
+'LANGUAGE.md), which the library's StringErrorText gives. Makes it a NODE_STRING_FUNCTION without arguments.
+'Returns False after recording an error.
+Private Function CheckErrDescription(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If (FindLibraryProcedure(Unit, "strings", "stringerrortext") = 0) Then
+    SetErrorAt Unit, Unit.Nodes(Node).Token, "Err.Description needs StringErrorText in the module Strings of UBE's library, and the library " & _
+      "has none or an older one. Use the library that comes with this version of UBE."
+    Exit Function
+  End If
+  Unit.Nodes(Node).Kind = NODE_STRING_FUNCTION
+  Unit.Nodes(Node).Extra = STRING_FUNCTION_ERR_TEXT
+  Unit.Nodes(Node).Link = 0
+  CheckErrDescription = True
+End Function
+
 'Checks a call statement of UBE's Err (Err.Clear, Err.Raise <number>) and turns it into its statement.
 'Returns False after recording an error.
 Private Function CheckErrStatement(Unit As SourceUnit, Scope As NameScope, ByVal Statement As Long) As Boolean
@@ -3455,6 +3470,8 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
           If IsBuiltIn(Unit, Scope, Unit.Nodes(Node).Qualifier, "err") Then
             If TokenIs(Unit, Token, "lastdllerror") Then
               Unit.Nodes(Node).Kind = NODE_LAST_DLL_ERROR
+            ElseIf TokenIs(Unit, Token, "description") Then
+              If Not CheckErrDescription(Unit, Node) Then Exit Function
             Else
               If Not IsErrMember(Unit, Token, "number", "value") Then Exit Function
               Unit.Nodes(Node).Kind = NODE_ERR

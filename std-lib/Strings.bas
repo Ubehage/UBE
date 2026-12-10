@@ -378,6 +378,195 @@ Private Function StringJoinElements(ByVal Place As LongPtr, ByVal Separator As L
   StringJoinElements = Text
 End Function
 
+'Returns the standard text of an error number (VB6's texts, measured 2026-12-10 for 1 to 65535): "" for 0,
+'"Automation error" below 0, "Application-defined or object-defined error" for a number without a text of its
+'own (Err.Description; owner, 2026-12-10: the text matches the number).
+Private Function StringErrorText(ByVal Number As LongLong) As String
+  If (Number = 0) Then Exit Function
+  If (Number < 0) Then
+    StringErrorText = "Automation error"
+    Exit Function
+  End If
+  Select Case Number
+    Case 3
+      StringErrorText = "Return without GoSub"
+    Case 5
+      StringErrorText = "Invalid procedure call or argument"
+    Case 6
+      StringErrorText = "Overflow"
+    Case 7
+      StringErrorText = "Out of memory"
+    Case 9
+      StringErrorText = "Subscript out of range"
+    Case 10
+      StringErrorText = "This array is fixed or temporarily locked"
+    Case 11
+      StringErrorText = "Division by zero"
+    Case 13
+      StringErrorText = "Type mismatch"
+    Case 14
+      StringErrorText = "Out of string space"
+    Case 16
+      StringErrorText = "Expression too complex"
+    Case 17
+      StringErrorText = "Can't perform requested operation"
+    Case 18
+      StringErrorText = "User interrupt occurred"
+    Case 20
+      StringErrorText = "Resume without error"
+    Case 28
+      StringErrorText = "Out of stack space"
+    Case 35
+      StringErrorText = "Sub or Function not defined"
+    Case 47
+      StringErrorText = "Too many DLL application clients"
+    Case 48
+      StringErrorText = "Error in loading DLL"
+    Case 49
+      StringErrorText = "Bad DLL calling convention"
+    Case 51
+      StringErrorText = "Internal error"
+    Case 52
+      StringErrorText = "Bad file name or number"
+    Case 53
+      StringErrorText = "File not found"
+    Case 54
+      StringErrorText = "Bad file mode"
+    Case 55
+      StringErrorText = "File already open"
+    Case 57
+      StringErrorText = "Device I/O error"
+    Case 58
+      StringErrorText = "File already exists"
+    Case 59
+      StringErrorText = "Bad record length"
+    Case 61
+      StringErrorText = "Disk full"
+    Case 62
+      StringErrorText = "Input past end of file"
+    Case 63
+      StringErrorText = "Bad record number"
+    Case 67
+      StringErrorText = "Too many files"
+    Case 68
+      StringErrorText = "Device unavailable"
+    Case 70
+      StringErrorText = "Permission denied"
+    Case 71
+      StringErrorText = "Disk not ready"
+    Case 74
+      StringErrorText = "Can't rename with different drive"
+    Case 75
+      StringErrorText = "Path/File access error"
+    Case 76
+      StringErrorText = "Path not found"
+    Case 91
+      StringErrorText = "Object variable or With block variable not set"
+    Case 92
+      StringErrorText = "For loop not initialized"
+    Case 93
+      StringErrorText = "Invalid pattern string"
+    Case 94
+      StringErrorText = "Invalid use of Null"
+    Case 96
+      StringErrorText = "Unable to sink events of object because the object is already firing events to the maximum number of event receivers that it supports"
+    Case 97
+      StringErrorText = "Can not call friend function on object which is not an instance of defining class"
+    Case 98
+      StringErrorText = "A property or method call cannot include a reference to a private object, either as an argument or as a return value"
+    Case 321
+      StringErrorText = "Invalid file format"
+    Case 322
+      StringErrorText = "Can't create necessary temporary file"
+    Case 325
+      StringErrorText = "Invalid format in resource file"
+    Case 380
+      StringErrorText = "Invalid property value"
+    Case 381
+      StringErrorText = "Invalid property array index"
+    Case 382
+      StringErrorText = "Set not supported at runtime"
+    Case 383
+      StringErrorText = "Set not supported (read-only property)"
+    Case 385
+      StringErrorText = "Need property array index"
+    Case 387
+      StringErrorText = "Set not permitted"
+    Case 393
+      StringErrorText = "Get not supported at runtime"
+    Case 394
+      StringErrorText = "Get not supported (write-only property)"
+    Case 422
+      StringErrorText = "Property not found"
+    Case 423
+      StringErrorText = "Property or method not found"
+    Case 424
+      StringErrorText = "Object required"
+    Case 429
+      StringErrorText = "ActiveX component can't create object"
+    Case 430
+      StringErrorText = "Class does not support Automation or does not support expected interface"
+    Case 432
+      StringErrorText = "File name or class name not found during Automation operation"
+    Case 438
+      StringErrorText = "Object doesn't support this property or method"
+    Case 440
+      StringErrorText = "Automation error"
+    Case 442
+      StringErrorText = "Connection to type library or object library for remote process has been lost. Press OK for dialog to remove reference."
+    Case 443
+      StringErrorText = "Automation object does not have a default value"
+    Case 445
+      StringErrorText = "Object doesn't support this action"
+    Case 446
+      StringErrorText = "Object doesn't support named arguments"
+    Case 447
+      StringErrorText = "Object doesn't support current locale setting"
+    Case 448
+      StringErrorText = "Named argument not found"
+    Case 449
+      StringErrorText = "Argument not optional"
+    Case 450
+      StringErrorText = "Wrong number of arguments or invalid property assignment"
+    Case 451
+      StringErrorText = "Property let procedure not defined and property get procedure did not return an object"
+    Case 452
+      StringErrorText = "Invalid ordinal"
+    Case 453
+      StringErrorText = "Specified DLL function not found"
+    Case 454
+      StringErrorText = "Code resource not found"
+    Case 455
+      StringErrorText = "Code resource lock error"
+    Case 457
+      StringErrorText = "This key is already associated with an element of this collection"
+    Case 458
+      StringErrorText = "Variable uses an Automation type not supported in Visual Basic"
+    Case 459
+      StringErrorText = "Object or class does not support the set of events"
+    Case 460
+      StringErrorText = "Invalid clipboard format"
+    Case 461
+      StringErrorText = "Method or data member not found"
+    Case 462
+      StringErrorText = "The remote server machine does not exist or is unavailable"
+    Case 463
+      StringErrorText = "Class not registered on local machine"
+    Case 481
+      StringErrorText = "Invalid picture"
+    Case 482
+      StringErrorText = "Printer error"
+    Case 735
+      StringErrorText = "Can't save file to TEMP"
+    Case 744
+      StringErrorText = "Search text not found"
+    Case 746
+      StringErrorText = "Replacements too long"
+    Case Else
+      StringErrorText = "Application-defined or object-defined error"
+  End Select
+End Function
+
 'Returns the Long a String reads as (VB6: CLng of a String), by the rules of StringToWhole, the same on every
 'PC (VB6 uses the regional settings). Beyond a Long: error 6 (Overflow).
 Private Function StringToLong(ByVal Text As LongPtr) As LongLong

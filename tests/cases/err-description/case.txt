@@ -1,4 +1,4 @@
-# Err.Description waits for strings.
+# Err.Description gives a String (T17.5), which an If condition cannot use.
 compiler-exit = 1
-message = {source}(2,10): error:
-message = not supported yet
+message = {source}(2,6): error:
+message = using a String here is not supported yet

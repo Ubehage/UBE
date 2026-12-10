@@ -1575,7 +1575,7 @@ End Sub
 'error 6; Mid$ without a length gets the largest LongLong), and raises the function's errors itself. The new
 'String goes into a temporary slot (%c<node>); a number (AscW, StrComp, InStr, CLng) is widened. StrComp's
 'third argument (vbBinaryCompare, checked) is left out; InStr without a start gets 1. CLng of a number calls
-'nothing: the number must fit a Long (else error 6). Join gets the place of its array (the address of the
+'nothing: the number must fit a Long (else error 6). Err.Description gets Err's number. Join gets the place of its array (the address of the
 'place that holds the address of the array's block). The arguments' temporary Strings are freed then.
 Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
   Dim Argument As Long
@@ -1591,6 +1591,13 @@ Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Nod
   End If
   If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
   If (Unit.Nodes(Node).Extra = STRING_FUNCTION_INSTR) Then Arguments = "i64 1"
+  If (Unit.Nodes(Node).Extra = STRING_FUNCTION_ERR_TEXT) Then
+    'Err.Description: the text of Err's number, the context's first item.
+    Value = NewTemp(State)
+    AddLine State, "  " & Value & " = load i32, ptr %ctx"
+    AddLine State, "  " & Value & ".wide = sext i32 " & Value & " to i64"
+    Arguments = "i64 " & Value & ".wide"
+  End If
   Argument = Unit.Nodes(Node).FirstChild
   Do While (Argument <> 0)
     Position = (Position + 1)
