@@ -1,0 +1,4 @@
+# Single and Double in a Declare are not supported yet.
+compiler-exit = 1
+message = {source}(1,61): error:
+message = Single and Double in a Declare are not supported

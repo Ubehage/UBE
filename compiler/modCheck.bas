@@ -1654,6 +1654,15 @@ Private Function ResolveType(Unit As SourceUnit, ByVal Node As Long, ByVal TypeT
     TypeCode = TYPE_RECORD
   ElseIf (TypeCode = TYPE_STRING) Then
     If Not IsStringAllowed(Unit, Node, TypeToken) Then Exit Function
+  ElseIf IsFloatType(TypeCode) Then
+    If (Unit.Nodes(Node).Kind = NODE_CONST) Then
+      SetErrorAt Unit, TypeToken, "Constants of type " & TypeTitle(TypeCode, False) & " are not supported yet."
+      Exit Function
+    End If
+    If IsDeclared(Unit, Node) Then
+      SetErrorAt Unit, TypeToken, "Single and Double in a Declare are not supported yet."
+      Exit Function
+    End If
   End If
   Unit.Nodes(Node).Flags = TypeCode
   ResolveType = True
@@ -1678,6 +1687,17 @@ Private Function IsStringAllowed(Unit As SourceUnit, ByVal Node As Long, ByVal T
     End If
   End If
   IsStringAllowed = True
+End Function
+
+'Tells whether a Dim is a parameter or the value of a procedure declared with Declare (a DLL's).
+Private Function IsDeclared(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  Dim Parent As Long
+  Dim IsValue As Boolean
+
+  Parent = Unit.Nodes(Node).Parent
+  If (Parent = 0) Then Exit Function
+  If (Unit.Nodes(Parent).Kind = NODE_FUNCTION) Then IsValue = (Unit.Nodes(Parent).Link = Node)
+  If (IsParameter(Unit, Node) Or IsValue) Then IsDeclared = (Unit.Nodes(Unit.Nodes(Parent).LastChild).Kind = NODE_LIBRARY)
 End Function
 
 'Returns "Sub" or "Function", for messages.
@@ -1791,6 +1811,8 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
           Ok = CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra)
           Scope.StringValue = 0
           If Not Ok Then Exit Function
+          'Its value is not used: a Single or Double is not made a whole number (which could fail).
+          Unit.Nodes(Unit.Nodes(Statement).Extra).Wanted = Unit.Nodes(Unit.Nodes(Statement).Extra).Numeric
         End If
       Case NODE_ON_ERROR
         If (Unit.Nodes(Statement).Flags = ON_ERROR_GOTO) Then
@@ -1814,6 +1836,8 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
       Case NODE_BRANCH, NODE_WHILE_TEST, NODE_UNTIL_TEST, NODE_FOR_VALUE
         If (Unit.Nodes(Statement).Flags <> 0) Then
           If Not CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
+          'A condition is True for any value but 0 (VB6: If 0.4 Then is True); a For's value is a whole number.
+          If (Unit.Nodes(Statement).Kind <> NODE_FOR_VALUE) Then Unit.Nodes(Unit.Nodes(Statement).Extra).Wanted = TYPE_BOOLEAN
         End If
     End Select
     Statement = NextInSource(Unit, Statement, Procedure)
@@ -1871,6 +1895,11 @@ Private Function CheckSelectValue(Unit As SourceUnit, Scope As NameScope, ByVal 
   Ok = CheckExpression(Unit, Scope, Unit.Nodes(Node).Flags, Top)
   Scope.StringValue = 0
   If Not Ok Then Exit Function
+  If IsFloatType(Unit.Nodes(Top).Numeric) Then
+    SetErrorAt Unit, ExpressionStart(Unit, Top), "This is " & TypeTitle(Unit.Nodes(Top).Numeric, True) & "; Select Case and Case with a Single or Double " & _
+      "are not supported yet."
+    Exit Function
+  End If
   If (Unit.Nodes(Node).Kind = NODE_SELECT) Then
     If IsStringNode(Unit, Top) Then Unit.Nodes(Node).Size = 1
   Else
@@ -2203,12 +2232,11 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
   If (Target <> 0) Then
     If (Scope.TopKind = VALUE_STRING) Then
       Unit.Nodes(Statement).Size = CONVERT_TO_NUMBER
-      CheckAssignment = True
+      CheckAssignment = CheckNumberStore(Unit, Statement, Unit.Nodes(Statement).Extra, TargetType)
       Exit Function
     End If
   End If
-  If Not CheckLoneNumber(Unit, Unit.Nodes(Statement).Extra, TargetType) Then Exit Function
-  CheckAssignment = True
+  CheckAssignment = CheckNumberStore(Unit, Statement, Unit.Nodes(Statement).Extra, TargetType)
 End Function
 
 'Checks <array> = <value> (Statement; Target: its variable, Member: the array's Dim or member). A dynamic array
@@ -2306,6 +2334,10 @@ Private Function MarkToString(Unit As SourceUnit, Scope As NameScope, ByVal Stat
     End If
     Exit Function
   End If
+  If IsFloatType(Unit.Nodes(Value).Numeric) Then
+    ReportFloatText Unit, Value
+    Exit Function
+  End If
   If Not RequireStrings(Unit, Scope, ExpressionStart(Unit, Value)) Then Exit Function
   If (Scope.TopKind = VALUE_BOOLEAN) Then
     Unit.Nodes(Statement).Size = CONVERT_BOOLEAN_TO_STRING
@@ -2313,6 +2345,23 @@ Private Function MarkToString(Unit As SourceUnit, Scope As NameScope, ByVal Stat
     Unit.Nodes(Statement).Size = CONVERT_TO_STRING
   End If
   MarkToString = True
+End Function
+
+'Checks the store of a number (the expression whose top node is Value, checked) into a number variable or element
+'of type TargetType by an assignment (Statement): a lone number that cannot fit is refused (CheckLoneNumber), a
+'String read as a Single or Double is not supported yet; sets what the value is stored as (SetStoreWanted).
+'Returns False after recording an error.
+Private Function CheckNumberStore(Unit As SourceUnit, ByVal Statement As Long, ByVal Value As Long, ByVal TargetType As Long) As Boolean
+  If (Unit.Nodes(Statement).Size = CONVERT_TO_NUMBER) Then
+    If IsFloatType(TargetType) Then
+      SetErrorAt Unit, ExpressionStart(Unit, Value), "This is a String; reading text as " & TypeTitle(TargetType, True) & " is not supported yet."
+      Exit Function
+    End If
+    CheckNumberStore = True
+    Exit Function
+  End If
+  SetStoreWanted Unit, Value, TargetType
+  CheckNumberStore = CheckLoneNumber(Unit, Value, TargetType)
 End Function
 
 'Checks <element> = <value>, where the element is an array's (A(I), or members of one: T(I).L): the
@@ -2395,10 +2444,10 @@ Private Function CheckElementAssignment(Unit As SourceUnit, Scope As NameScope, 
   If IsStringNode(Unit, Value) Then
     'A String stored in a number element is read as a number (any store converts, owner 2026-12-09).
     Unit.Nodes(Statement).Size = CONVERT_TO_NUMBER
-    CheckElementAssignment = True
+    CheckElementAssignment = CheckNumberStore(Unit, Statement, Value, ReferenceType(Unit, Statement))
     Exit Function
   End If
-  CheckElementAssignment = CheckLoneNumber(Unit, Value, ReferenceType(Unit, Statement))
+  CheckElementAssignment = CheckNumberStore(Unit, Statement, Value, ReferenceType(Unit, Statement))
 End Function
 
 'Puts the line labels of a procedure into Scope.Labels, so a GoTo may jump forward. Labels have names of
@@ -2617,6 +2666,8 @@ Private Function FillDefault(Unit As SourceUnit, ByVal Argument As Long, ByVal P
   End If
   Name = AddNode(Unit, NODE_NAME, Unit.Nodes(Argument).Token, 0)
   Unit.Nodes(Name).Link = Unit.Nodes(Parameter).Member
+  'Its value is a whole number; a Single or Double parameter takes it as one.
+  SetStoreWanted Unit, Name, Unit.Nodes(Parameter).Flags
   Unit.Nodes(Argument).FirstChild = Name
   Unit.Nodes(Argument).LastChild = Name
   FillDefault = True
@@ -2755,11 +2806,30 @@ Private Function CheckArgumentKind(Unit As SourceUnit, Scope As NameScope, ByVal
   Parameter = Unit.Nodes(Argument).Link
   Top = Unit.Nodes(Argument).FirstChild
   If ((Unit.Nodes(Parameter).Flags = TYPE_RECORD) Or (ReferenceType(Unit, Top) = TYPE_RECORD)) Then Exit Function
+  If (Unit.Nodes(Parameter).Bounds = 0) Then SetStoreWanted Unit, Top, Unit.Nodes(Parameter).Flags
+  If IsFloatType(Unit.Nodes(Top).Numeric) Then
+    'The library's Abs and Sgn take whole numbers: rounding first would change what they give (T19.5c).
+    If ((Procedure = FindLibraryProcedure(Unit, "math", "abs")) Or (Procedure = FindLibraryProcedure(Unit, "math", "sgn"))) Then
+      SetErrorAt Unit, ExpressionStart(Unit, Top), "This is " & TypeTitle(Unit.Nodes(Top).Numeric, True) & "; " & _
+        TokenText(Unit, Unit.Nodes(Procedure).Extra) & " of a Single or Double is not supported yet."
+      CheckArgumentKind = False
+      Exit Function
+    End If
+  End If
   IsString = (Kinds(Top) = VALUE_STRING)
   If ((Unit.Nodes(Parameter).Flags = TYPE_STRING) = IsString) Then Exit Function
   If (Unit.Nodes(Parameter).Link <> PARAMETER_BYREF) Then
     If IsString Then
+      If IsFloatType(Unit.Nodes(Parameter).Flags) Then
+        SetErrorAt Unit, ExpressionStart(Unit, Top), "This is a String; reading text as " & TypeTitle(Unit.Nodes(Parameter).Flags, True) & " is not supported yet."
+        CheckArgumentKind = False
+        Exit Function
+      End If
       Unit.Nodes(Argument).Size = CONVERT_TO_NUMBER
+    ElseIf IsFloatType(Unit.Nodes(Top).Numeric) Then
+      ReportFloatText Unit, Top
+      CheckArgumentKind = False
+      Exit Function
     Else
       If Not RequireStrings(Unit, Scope, ExpressionStart(Unit, Top)) Then
         CheckArgumentKind = False
@@ -3970,6 +4040,10 @@ Private Function CheckCounter(Unit As SourceUnit, Scope As NameScope, ByVal Loop
     SetErrorAt Unit, Counter, TokenText(Unit, Counter) & " is a String; only a whole-number variable can be the counter of a For."
     Exit Function
   End If
+  If IsFloatType(Unit.Nodes(Unit.Nodes(LoopNode).Link).Flags) Then
+    SetErrorAt Unit, Counter, "A " & TypeTitle(Unit.Nodes(Unit.Nodes(LoopNode).Link).Flags, False) & " as the counter of a For is not supported yet."
+    Exit Function
+  End If
   CheckCounter = True
 End Function
 
@@ -4331,6 +4405,7 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
         End If
     End Select
     If Not SetValueKind(Unit, Node, Kinds) Then Exit Function
+    If Not SetNumeric(Unit, Node) Then Exit Function
     If (Kinds(Node) = VALUE_STRING) Then HasStrings = True
   Next Node
   Scope.TopKind = Kinds(Top)
@@ -4435,6 +4510,144 @@ Private Function SetValueKind(Unit As SourceUnit, ByVal Node As Long, Kinds() As
   End Select
   SetValueKind = True
 End Function
+
+'Works out what kind of number a checked expression node gives (its Numeric: 0, NUMERIC_SMALL, TYPE_SINGLE or
+'TYPE_DOUBLE, modUnit) from its children's, the way VB6 types its operators (measured 2026-12-10): a Double with
+'anything gives a Double; a Single with a Single, Byte, Integer or Boolean a Single, with a larger whole number a
+'Double; / of whole numbers a Double; \, Mod, Not, And, Or, Xor, Eqv and Imp whole numbers. Sets the Wanted of
+'the operands of + - * / and negation to the operator's own kind when that is a Single or Double, and of a
+'comparison's to the kind they are compared in (a Single and a Double as Singles, VB6). Every other operand keeps
+'Wanted 0: a Single or Double is rounded to a whole number (half to even), as VB6 does. Refuses what is not
+'supported yet with them (T19.5b): & and CStr. Returns False after recording an error.
+Private Function SetNumeric(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  Dim LeftNode As Long
+  Dim RightNode As Long
+  Dim LeftNumeric As Long
+  Dim RightNumeric As Long
+  Dim Numeric As Long
+  Dim Found As Long
+  Dim Value As String
+  Dim TypeCode As Long
+
+  If ((Unit.Nodes(Node).FirstChild <> 0) And (Unit.Nodes(Node).FirstChild < Node)) Then
+    LeftNode = Unit.Nodes(Node).FirstChild
+    LeftNumeric = Unit.Nodes(LeftNode).Numeric
+  End If
+  If ((Unit.Nodes(Node).LastChild <> 0) And (Unit.Nodes(Node).LastChild < Node)) Then
+    RightNode = Unit.Nodes(Node).LastChild
+    RightNumeric = Unit.Nodes(RightNode).Numeric
+  End If
+  Select Case Unit.Nodes(Node).Kind
+    Case NODE_FLOAT
+      If IsSingleText(TokenText(Unit, Unit.Nodes(Node).Token)) Then Numeric = TYPE_SINGLE Else Numeric = TYPE_DOUBLE
+    Case NODE_NUMBER
+      Call ReadNumber(TokenText(Unit, Unit.Nodes(Node).Extra), Value, TypeCode)
+      If (TypeCode = TYPE_INTEGER) Then Numeric = NUMERIC_SMALL
+    Case NODE_NAME, NODE_CALL, NODE_INDEX, NODE_MEMBER
+      'A whole array (passed, or for LBound) is no number; members that end in one give where it starts.
+      If (Unit.Nodes(Node).Member <> 0) Then
+        Found = Unit.Nodes(Node).Member
+      Else
+        Found = Unit.Nodes(Node).Link
+      End If
+      If ((Found <> 0) And (Unit.Nodes(Node).Kind <> NODE_NAME)) Then
+        'The target of an assignment to an element gives its address.
+        If (Unit.Nodes(Node).Flags = CALL_TARGET) Then Found = 0
+      End If
+      If (Found <> 0) Then
+        If ((Unit.Nodes(Found).Kind = NODE_DIM) And (Unit.Nodes(Found).Bounds <> 0) And (Unit.Nodes(Node).Kind <> NODE_INDEX)) Then
+          'No number.
+        ElseIf (Unit.Nodes(Found).Kind = NODE_CONST) Then
+          'A constant is a whole number (a Single or Double default of an Optional parameter too).
+          Numeric = NumericOfType(Unit.Nodes(Found).Flags)
+          If IsFloatType(Numeric) Then Numeric = 0
+        Else
+          Numeric = NumericOfType(ReferenceType(Unit, Node))
+        End If
+      End If
+    Case NODE_BOOLEAN, NODE_WAS_ERROR, NODE_COMPARE
+      Numeric = NUMERIC_SMALL
+      If (Unit.Nodes(Node).Kind = NODE_COMPARE) Then
+        TypeCode = CombinedNumeric(LeftNumeric, RightNumeric)
+        If (((LeftNumeric = TYPE_SINGLE) And (RightNumeric = TYPE_DOUBLE)) Or ((LeftNumeric = TYPE_DOUBLE) And (RightNumeric = TYPE_SINGLE))) Then TypeCode = TYPE_SINGLE
+        If IsFloatType(TypeCode) Then
+          Unit.Nodes(LeftNode).Wanted = TypeCode
+          Unit.Nodes(RightNode).Wanted = TypeCode
+        End If
+      End If
+    Case NODE_NEGATE
+      Numeric = LeftNumeric
+      If IsFloatType(Numeric) Then Unit.Nodes(LeftNode).Wanted = Numeric
+    Case NODE_ADD, NODE_SUBTRACT, NODE_MULTIPLY, NODE_DIVIDE
+      Numeric = CombinedNumeric(LeftNumeric, RightNumeric)
+      If ((Unit.Nodes(Node).Kind = NODE_DIVIDE) And Not IsFloatType(Numeric)) Then Numeric = TYPE_DOUBLE
+      If IsFloatType(Numeric) Then
+        Unit.Nodes(LeftNode).Wanted = Numeric
+        Unit.Nodes(RightNode).Wanted = Numeric
+      End If
+    Case NODE_INT_DIVIDE, NODE_MOD, NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP
+      If ((LeftNumeric = NUMERIC_SMALL) And (RightNumeric = NUMERIC_SMALL)) Then Numeric = NUMERIC_SMALL
+    Case NODE_NOT
+      If (LeftNumeric = NUMERIC_SMALL) Then Numeric = NUMERIC_SMALL
+    Case NODE_CONCAT
+      If IsFloatType(LeftNumeric) Then
+        ReportFloatText Unit, LeftNode
+        Exit Function
+      ElseIf IsFloatType(RightNumeric) Then
+        ReportFloatText Unit, RightNode
+        Exit Function
+      End If
+    Case NODE_STRING_FUNCTION
+      If (Unit.Nodes(Node).Extra = STRING_FUNCTION_CSTR) Then
+        Found = Unit.Nodes(Node).FirstChild
+        If (Unit.Nodes(Found).Kind = NODE_ARGUMENT) Then Found = Unit.Nodes(Found).FirstChild
+        If IsFloatType(Unit.Nodes(Found).Numeric) Then
+          ReportFloatText Unit, Found
+          Exit Function
+        End If
+      End If
+  End Select
+  Unit.Nodes(Node).Numeric = Numeric
+  SetNumeric = True
+End Function
+
+'Returns the Numeric (modUnit) of a value of a type: NUMERIC_SMALL for Byte, Integer and Boolean, the type for
+'Single and Double, else 0.
+Private Function NumericOfType(ByVal TypeCode As Long) As Long
+  Select Case TypeCode
+    Case TYPE_BYTE, TYPE_INTEGER, TYPE_BOOLEAN
+      NumericOfType = NUMERIC_SMALL
+    Case TYPE_SINGLE, TYPE_DOUBLE
+      NumericOfType = TypeCode
+  End Select
+End Function
+
+'Returns the Numeric (modUnit) of + - * of two operands of these Numerics (VB6).
+Private Function CombinedNumeric(ByVal LeftNumeric As Long, ByVal RightNumeric As Long) As Long
+  If ((LeftNumeric = TYPE_DOUBLE) Or (RightNumeric = TYPE_DOUBLE)) Then
+    CombinedNumeric = TYPE_DOUBLE
+  ElseIf (LeftNumeric = TYPE_SINGLE) Then
+    If ((RightNumeric = TYPE_SINGLE) Or (RightNumeric = NUMERIC_SMALL)) Then CombinedNumeric = TYPE_SINGLE Else CombinedNumeric = TYPE_DOUBLE
+  ElseIf (RightNumeric = TYPE_SINGLE) Then
+    If (LeftNumeric = NUMERIC_SMALL) Then CombinedNumeric = TYPE_SINGLE Else CombinedNumeric = TYPE_DOUBLE
+  ElseIf ((LeftNumeric = NUMERIC_SMALL) And (RightNumeric = NUMERIC_SMALL)) Then
+    CombinedNumeric = NUMERIC_SMALL
+  End If
+End Function
+
+'Records that a Single or Double (the expression whose top node is Top) would become text, which is not
+'supported yet.
+Private Sub ReportFloatText(Unit As SourceUnit, ByVal Top As Long)
+  SetErrorAt Unit, ExpressionStart(Unit, Top), "This is " & TypeTitle(Unit.Nodes(Top).Numeric, True) & "; turning a Single or Double into text " & _
+    "(&, CStr, storing it in a String) is not supported yet."
+End Sub
+
+'Sets what the value of an expression (its top node, Top) is stored as (Wanted, modUnit) when it is stored into
+'a variable or parameter of a type: a Single or Double as that, a Boolean as -1 for anything but 0 (VB6); any
+'other type takes a whole number.
+Private Sub SetStoreWanted(Unit As SourceUnit, ByVal Top As Long, ByVal TypeCode As Long)
+  If (IsFloatType(TypeCode) Or (TypeCode = TYPE_BOOLEAN)) Then Unit.Nodes(Top).Wanted = TypeCode
+End Sub
 
 'Returns the first token of an expression: of its leftmost operand, for the operators written between two.
 Private Function ExpressionStart(Unit As SourceUnit, ByVal Node As Long) As Long
@@ -4899,6 +5112,10 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
         Values(Node) = WholeNot(WholeBitwise(LeftValue, RightValue, "xor"))
       Case NODE_IMP
         Values(Node) = WholeBitwise(WholeNot(LeftValue), RightValue, "or")
+      Case NODE_FLOAT, NODE_DIVIDE
+        SetErrorAt Unit, Unit.Nodes(Node).Token, "Single and Double values (numbers with a point, an exponent, ! or #, and /) cannot be part of " & _
+          "a constant's value yet."
+        Exit Function
       Case Else
         SetErrorAt Unit, Unit.Nodes(Node).Token, "This cannot be part of a constant's value yet."
         Exit Function
@@ -4953,6 +5170,14 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
   End If
   If (TypeCode = TYPE_BOOLEAN) Then
     Values(Top) = WholeFromBoolean(Not WholeIsZero(Values(Top)))
+  ElseIf IsFloatType(TypeCode) Then
+    'The default of an Optional Single or Double parameter: a whole number, made a Single or Double where it is
+    'passed (through 64 bits).
+    If Not WholeIsBetween(Values(Top), TypeSmallest(TYPE_LONGLONG), TypeLargest(TYPE_LONGLONG)) Then
+      SetErrorAt Unit, Unit.Nodes(Constant).Token, "The value of " & ConstantTitle(Unit, Constant) & ", " & _
+        Shortened(WholeToDecimal(Values(Top))) & ", is too large here: a whole number for " & TypeTitle(TypeCode, True) & " must fit a LongLong."
+      Exit Function
+    End If
   ElseIf Not WholeIsBetween(Values(Top), TypeSmallest(TypeCode), TypeLargest(TypeCode)) Then
     SetErrorAt Unit, Unit.Nodes(Constant).Token, "The value of " & ConstantTitle(Unit, Constant) & ", " & _
       Shortened(WholeToDecimal(Values(Top))) & ", does not fit in " & TypeTitle(TypeCode, True) & " (" & TypeSmallest(TypeCode) & _
@@ -5321,8 +5546,8 @@ Private Function CheckLoneNumber(Unit As SourceUnit, ByVal Top As Long, ByVal Ta
   Dim Written As String
   Dim Kind As String
 
-  If (TargetType = TYPE_BOOLEAN) Then
-    'Every number fits in a Boolean: any value but 0 becomes True.
+  If ((TargetType = TYPE_BOOLEAN) Or IsFloatType(TargetType)) Then
+    'Every number fits in a Boolean: any value but 0 becomes True. Every whole number fits a Single or Double.
     CheckLoneNumber = True
     Exit Function
   End If

@@ -1,0 +1,4 @@
+# Constants of type Single and Double are not supported yet.
+compiler-exit = 1
+message = {source}(1,12): error:
+message = Constants of type Double are not supported

@@ -1,0 +1,4 @@
+# CStr of a Double: text of Singles and Doubles comes in T19.5b.
+compiler-exit = 1
+message = {source}(3,12): error:
+message = This is a Double; turning a Single or Double into text (&,

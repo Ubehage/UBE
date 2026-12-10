@@ -1,0 +1,4 @@
+# The Currency type character is not supported yet.
+compiler-exit = 1
+message = {source}(3,7): error:
+message = The type characters @ and ^ on numbers are not supported

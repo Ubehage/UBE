@@ -10,6 +10,7 @@ Public Const TOKEN_NAME As Long = 3
 Public Const TOKEN_NUMBER As Long = 4
 Public Const TOKEN_STRING As Long = 5
 Public Const TOKEN_SYMBOL As Long = 6
+Public Const TOKEN_FLOAT As Long = 7      'a number with a point or an exponent, or ending in ! or # (modFloat)
 
 'Node kinds.
 Public Const NODE_MODULE As Long = 1
@@ -157,6 +158,18 @@ Public Const NODE_ENUM As Long = 73       'an Enum: Token = its first token (Pub
                                           'NODE_ENUM and Member = the member before it (0 for the first); a member written
                                           'without a value has Extra = 0: the one before plus 1, the first 0 (VB6). The name
                                           'of an Enum is a type: Long
+Public Const NODE_FLOAT As Long = 74      'a Single or Double number in an expression (TOKEN_FLOAT): Token = the number
+Public Const NODE_DIVIDE As Long = 75     'a / b: division with a fraction, a Double (a Single when both are Singles, or
+                                          'a Single and a Byte, Integer or Boolean, as VB6)
+
+'Numeric of an expression node, set by the checks: what kind of number it gives. 0 is a whole number of type
+'Long or larger (as UBE works out every whole number: 128 bits wide); NUMERIC_SMALL a whole number of type Byte,
+'Integer or Boolean (a Single with one stays a Single, VB6); TYPE_SINGLE and TYPE_DOUBLE a floating-point
+'number. Wanted is what its user needs: 0 a whole number (a Single or Double is rounded half to even, error 6
+'when it does not fit 128 bits), TYPE_SINGLE or TYPE_DOUBLE that number (a whole number is converted), or
+'TYPE_BOOLEAN a whole number that is -1 for any value but 0 (If D Then, a Boolean = D). The emitter converts
+'every node's value from its Numeric to its Wanted right after working it out.
+Public Const NUMERIC_SMALL As Long = 1
 
 'Extra of NODE_STRING_FUNCTION: which function.
 Public Const STRING_FUNCTION_MID As Long = 1
@@ -304,6 +317,8 @@ Public Type NodeInfo
   Length As Long       'a NODE_TYPE: the sum of its members' sizes (VB6's Len of a record, without padding)
   Bounds As Long       'an array's Dim: its first NODE_BOUND (0 for a variable that is no array, DYNAMIC_BOUNDS for
                        'a dynamic one); a NODE_REDIM's new bounds
+  Numeric As Long      'an expression node: the kind of number it gives (NUMERIC_SMALL above)
+  Wanted As Long       'an expression node: the kind of number its user needs (NUMERIC_SMALL above)
   Index As Long        'an assignment to an array's element: the NODE_CALL (then NODE_INDEX) of its target, or the
                        'NODE_MEMBER over it (T(1).L = 5), the top node of its target; a NODE_MEMBER: see there
 End Type
@@ -341,7 +356,7 @@ Public Function NoneIsEmpty(Unit As SourceUnit) As Boolean
   If (Unit.NodeCount > 0) Then
     With Unit.Nodes(0)
       If ((.Kind Or .Token Or .Extra Or .Flags Or .Link Or .FirstChild Or .LastChild Or .NextSibling Or .Parent Or .Origin) <> 0) Then Exit Function
-      If ((.Qualifier Or .Record Or .Member Or .Offset Or .Size Or .Length Or .Bounds Or .Index) <> 0) Then Exit Function
+      If ((.Qualifier Or .Record Or .Member Or .Offset Or .Size Or .Length Or .Bounds Or .Index Or .Numeric Or .Wanted) <> 0) Then Exit Function
       If (Len(.Value) > 0) Then Exit Function
     End With
   End If

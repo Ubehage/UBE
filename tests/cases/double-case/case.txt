@@ -1,0 +1,4 @@
+# A Case with a Double is not supported yet (VB6 would compare as Doubles).
+compiler-exit = 1
+message = {source}(4,13): error:
+message = This is a Double; Select Case and Case with a Single or

@@ -1,0 +1,4 @@
+# A String passed to a ByVal Single: reading text as a number with a point comes in T19.5b.
+compiler-exit = 1
+message = {source}(4,5): error:
+message = This is a String; reading text as a Single is not supported

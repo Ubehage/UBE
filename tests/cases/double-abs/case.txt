@@ -1,0 +1,4 @@
+# Abs of a Double: the library's Abs takes whole numbers, and rounding first would change its value (T19.5c).
+compiler-exit = 1
+message = {source}(3,11): error:
+message = This is a Double; Abs of a Single or Double is not supported yet.

@@ -1,5 +1,5 @@
 Attribute VB_Name = "modTypes"
-'The whole-number types UBE knows so far: their names, sizes and ranges.
+'The types UBE knows so far: their names, sizes and ranges.
 Option Explicit
 
 Public Const TYPE_NONE As Long = 0
@@ -11,6 +11,8 @@ Public Const TYPE_BOOLEAN As Long = 5     'True is -1, False is 0; any other val
 Public Const TYPE_LONGPTR As Long = 6     'a pointer or handle: 64 bits on 64-bit Windows, the same as LongLong
 Public Const TYPE_RECORD As Long = 7      'a user-defined type; the Dim's Record names which
 Public Const TYPE_STRING As Long = 8      'a String: the address of its characters (64 bits), 0 when it is empty (std-lib\Strings.bas)
+Public Const TYPE_SINGLE As Long = 9      'a 32-bit IEEE floating-point number (VB6's Single)
+Public Const TYPE_DOUBLE As Long = 10     'a 64-bit IEEE floating-point number (VB6's Double)
 
 'Returns the type a type name stands for (TYPE_NONE when UBE does not know it). FoldedName is lower case.
 Public Function TypeFromName(ByVal FoldedName As String) As Long
@@ -29,13 +31,17 @@ Public Function TypeFromName(ByVal FoldedName As String) As Long
       TypeFromName = TYPE_LONGPTR
     Case "string"
       TypeFromName = TYPE_STRING
+    Case "single"
+      TypeFromName = TYPE_SINGLE
+    Case "double"
+      TypeFromName = TYPE_DOUBLE
   End Select
 End Function
 
 'Tells whether a name is a type of VB6 or UBE that is not supported yet. FoldedName is lower case.
 Public Function IsTypeNotSupportedYet(ByVal FoldedName As String) As Boolean
   Select Case FoldedName
-    Case "single", "double", "currency", "date", "variant", "object"
+    Case "currency", "date", "variant", "object"
       IsTypeNotSupportedYet = True
   End Select
 End Function
@@ -57,6 +63,10 @@ Public Function TypeTitle(ByVal TypeCode As Long, ByVal WithArticle As Boolean) 
       TypeTitle = "Boolean"
     Case TYPE_STRING
       TypeTitle = "String"
+    Case TYPE_SINGLE
+      TypeTitle = "Single"
+    Case TYPE_DOUBLE
+      TypeTitle = "Double"
   End Select
   If WithArticle Then
     If (TypeCode = TYPE_INTEGER) Then TypeTitle = "an " & TypeTitle Else TypeTitle = "a " & TypeTitle
@@ -72,11 +82,18 @@ Public Function TypeBits(ByVal TypeCode As Long) As Long
       TypeBits = 16
     Case TYPE_LONG
       TypeBits = 32
-    Case TYPE_LONGLONG, TYPE_LONGPTR, TYPE_STRING
+    Case TYPE_LONGLONG, TYPE_LONGPTR, TYPE_STRING, TYPE_DOUBLE
       TypeBits = 64
+    Case TYPE_SINGLE
+      TypeBits = 32
     Case TYPE_BOOLEAN
       TypeBits = 16
   End Select
+End Function
+
+'Tells whether the type is a floating-point type (Single or Double).
+Public Function IsFloatType(ByVal TypeCode As Long) As Boolean
+  IsFloatType = ((TypeCode = TYPE_SINGLE) Or (TypeCode = TYPE_DOUBLE))
 End Function
 
 'Tells whether the type has negative values (Byte has none).

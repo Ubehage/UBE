@@ -50,7 +50,8 @@ End Function
 
 'Returns the routines LLVM's code may call that a C library would have: memset, memcpy and memmove (for
 'copying and clearing records) and __chkstk (it touches each page of a frame larger than 4 KB in order, so
-'Windows grows the stack). Written in assembly, so LLVM cannot turn them into calls of themselves.
+'Windows grows the stack). Written in assembly, so LLVM cannot turn them into calls of themselves. Then the
+'symbol _fltused, which the C library defines.
 Private Function RuntimeIR() As String
   Dim Text As String
 
@@ -73,6 +74,8 @@ Private Function RuntimeIR() As String
     AsmCode("leaq 24(%rsp), %rcx") & AsmCode("jb ube.chkstk.last") & AsmLine("ube.chkstk.page:") & AsmCode("subq $4096, %rcx") & _
     AsmCode("testq %rcx, (%rcx)") & AsmCode("subq $4096, %rax") & AsmCode("cmpq $4096, %rax") & AsmCode("ja ube.chkstk.page") & _
     AsmLine("ube.chkstk.last:") & AsmCode("subq %rax, %rcx") & AsmCode("testq %rcx, (%rcx)") & AsmCode("popq %rax") & AsmCode("popq %rcx") & AsmCode("retq")
+  '_fltused: a program that uses Singles or Doubles refers to it (the C library's sign that floating point is used).
+  Text = Text & vbLf & "@_fltused = dso_local global i32 0" & vbLf
   RuntimeIR = Text
 End Function
 

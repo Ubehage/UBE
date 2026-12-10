@@ -162,7 +162,7 @@ Private Sub EmitLastingVariable(Unit As SourceUnit, State As EmitState, ByVal No
   ElseIf (Unit.Nodes(Node).Flags = TYPE_RECORD) Then
     AddLine State, VariableName(Unit, Node) & " = internal global " & RecordIRType(Unit, Unit.Nodes(Node).Record) & " zeroinitializer, align 8"
   Else
-    AddLine State, VariableName(Unit, Node) & " = internal global " & IRType(Unit.Nodes(Node).Flags) & " 0"
+    AddLine State, VariableName(Unit, Node) & " = internal global " & IRType(Unit.Nodes(Node).Flags) & " " & ZeroOf(Unit.Nodes(Node).Flags)
   End If
 End Sub
 
@@ -238,6 +238,9 @@ Public Function EmitShared(ByVal UsesDivide As Boolean) As String
   AddLine State, "declare {i128, i1} @llvm.ssub.with.overflow.i128(i128, i128)"
   AddLine State, "declare {i128, i1} @llvm.smul.with.overflow.i128(i128, i128)"
   AddLine State, "declare ptr @llvm.frameaddress.p0(i32)"
+  AddLine State, "declare double @llvm.fabs.f64(double)"
+  AddLine State, "declare float @llvm.fabs.f32(float)"
+  AddLine State, "declare double @llvm.copysign.f64(double, double)"
   AddLine State, "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)"
   AddLine State, "declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)"
   If UsesDivide Then EmitDivideRoutine State
@@ -685,7 +688,7 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
         End If
         AddLine State, "  call void @llvm.memset.p0.i64(ptr " & VariableName(Unit, Statement) & ", i8 0, i64 " & CStr(Unit.Nodes(Unit.Nodes(Statement).Record).Size) & ", i1 false)"
       ElseIf (Unit.Nodes(Statement).Link <> PARAMETER_BYREF) Then
-        If IsParameter(Unit, Statement) Then Start = "%a" & CStr(Statement) Else Start = "0"
+        If IsParameter(Unit, Statement) Then Start = "%a" & CStr(Statement) Else Start = ZeroOf(Unit.Nodes(Statement).Flags)
         AddFrame State, 16
         AddLine State, "  " & VariableName(Unit, Statement) & " = alloca " & IRType(Unit.Nodes(Statement).Flags)
         AddLine State, "  store " & IRType(Unit.Nodes(Statement).Flags) & " " & Start & ", ptr " & VariableName(Unit, Statement)
@@ -1402,7 +1405,6 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
   Dim Name As String
   Dim IsMain As Boolean
   Dim Returns As String
-  Dim Widen As String
   Dim Arguments As String
   Dim Argument As Long
   Dim Record As String
@@ -1451,10 +1453,8 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
     AddLine State, "  store i64 " & Name & ", ptr %c" & CStr(CallNode)
     EmitCall = Name
   Else
-    If TypeIsSigned(Unit.Nodes(Unit.Nodes(Procedure).Link).Flags) Then Widen = "sext" Else Widen = "zext"
     AddLine State, "  " & Name & ".value = notail call " & Returns & " " & ProcedureName(Unit, Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
-    AddLine State, "  " & Name & " = " & Widen & " " & Returns & " " & Name & ".value to i128"
-    EmitCall = Name
+    EmitCall = Widened(State, Name & ".value", Unit.Nodes(Unit.Nodes(Procedure).Link).Flags)
   End If
   If ((Unit.Nodes(CallNode).Kind = NODE_CALL) Or (Unit.Nodes(CallNode).FirstChild <> 0)) Then
     'The arrays whose elements it got are unlocked, also when it left by Err.Raise.
@@ -3527,6 +3527,15 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
     'A String is read as a number (any store converts, owner 2026-12-09).
     Value = EmitStringAsNumber(Unit, State, Unit.Nodes(Statement).Extra, (TargetType = TYPE_BOOLEAN), Prefix)
   End If
+  If IsFloatType(TargetType) Then
+    'A Single or Double: the value is one already (its Wanted, EmitConvert).
+    Target = StoreAddress(Unit, State, Statement, Target, Prefix)
+    AddLine State, "  store " & IRType(TargetType) & " " & Value & ", ptr " & Target
+    AddLine State, "  br label %" & Prefix & ".end"
+    EmitErrorExits State, Prefix, Prefix & ".end"
+    AddLine State, Prefix & ".end:"
+    Exit Sub
+  End If
   Fits = NewTemp(State)
   If (TargetType = TYPE_BOOLEAN) Then
     'Any value but 0 becomes True (-1), as in VB6 (measured); nothing can overflow.
@@ -3557,6 +3566,10 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
     Select Case Unit.Nodes(Node).Kind
       Case NODE_NUMBER
         State.Values(Node) = NumberValue(Unit, Node)
+      Case NODE_FLOAT
+        'Its bits, as LLVM writes a Double (a Single's too: its value is exact in a Double).
+        Call FloatBits(TokenText(Unit, Unit.Nodes(Node).Token), Operation)
+        State.Values(Node) = Operation
       Case NODE_NAME
         If (Unit.Nodes(Unit.Nodes(Node).Link).Kind = NODE_CONST) Then
           If (Unit.Nodes(Unit.Nodes(Node).Link).Flags <> TYPE_STRING) Then
@@ -3619,7 +3632,15 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
       Case NODE_ARRAY_BOUND
         EmitArrayBound Unit, State, Node, Prefix
       Case NODE_NEGATE
-        EmitChecked State, Node, "ssub", "0", State.Values(Unit.Nodes(Node).FirstChild), Prefix
+        If IsFloatType(Unit.Nodes(Node).Numeric) Then
+          Operation = NewTemp(State)
+          AddLine State, "  " & Operation & " = fneg " & IRType(Unit.Nodes(Node).Numeric) & " " & State.Values(Unit.Nodes(Node).FirstChild)
+          State.Values(Node) = Operation
+        Else
+          EmitChecked State, Node, "ssub", "0", State.Values(Unit.Nodes(Node).FirstChild), Prefix
+        End If
+      Case NODE_DIVIDE
+        EmitFloatDivide Unit, State, Node, Prefix
       Case NODE_ADD, NODE_SUBTRACT, NODE_MULTIPLY
         Select Case Unit.Nodes(Node).Kind
           Case NODE_ADD
@@ -3629,7 +3650,11 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
           Case Else
             Operation = "smul"
         End Select
-        EmitChecked State, Node, Operation, State.Values(Unit.Nodes(Node).FirstChild), State.Values(Unit.Nodes(Node).LastChild), Prefix
+        If IsFloatType(Unit.Nodes(Node).Numeric) Then
+          EmitFloatArithmetic Unit, State, Node, "f" & Mid$(Operation, 2), Prefix
+        Else
+          EmitChecked State, Node, Operation, State.Values(Unit.Nodes(Node).FirstChild), State.Values(Unit.Nodes(Node).LastChild), Prefix
+        End If
       Case NODE_INT_DIVIDE, NODE_MOD
         EmitDivision Unit, State, Node, Prefix
       Case NODE_BOOLEAN
@@ -3693,6 +3718,14 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
       Case NODE_NOT, NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP
         EmitLogic Unit, State, Node
     End Select
+    'Made the kind of number its user needs (a node passed ByRef itself has no value).
+    If (IsFloatType(Unit.Nodes(Node).Numeric) Or IsFloatType(Unit.Nodes(Node).Wanted)) Then
+      If (Unit.Nodes(Node).Numeric <> Unit.Nodes(Node).Wanted) Then
+        If (Len(State.Values(Node)) > 0) Then
+          If Not IsPassedByReference(Unit, Node, Top) Then EmitConvert Unit, State, Node, Prefix
+        End If
+      End If
+    End If
   Next Node
 End Sub
 
@@ -3713,10 +3746,36 @@ Private Sub EmitCompare(Unit As SourceUnit, State As EmitState, ByVal Node As Lo
   Dim Name As String
 
   Name = NewTemp(State)
+  If IsFloatType(Unit.Nodes(Unit.Nodes(Node).FirstChild).Wanted) Then
+    'Singles or Doubles (SetNumeric): never NaN, so ordered predicates.
+    AddLine State, "  " & Name & " = fcmp " & FloatPredicateOf(Unit.Nodes(Node).Flags) & " " & IRType(Unit.Nodes(Unit.Nodes(Node).FirstChild).Wanted) & " " & _
+      State.Values(Unit.Nodes(Node).FirstChild) & ", " & State.Values(Unit.Nodes(Node).LastChild)
+    AddLine State, "  " & Name & ".wide = sext i1 " & Name & " to i128"
+    State.Values(Node) = Name & ".wide"
+    Exit Sub
+  End If
   AddLine State, "  " & Name & " = icmp " & PredicateOf(Unit.Nodes(Node).Flags) & " i128 " & State.Values(Unit.Nodes(Node).FirstChild) & ", " & State.Values(Unit.Nodes(Node).LastChild)
   AddLine State, "  " & Name & ".wide = sext i1 " & Name & " to i128"
   State.Values(Node) = Name & ".wide"
 End Sub
+
+'Returns the LLVM fcmp predicate of a COMPARE_ value (ordered: false when either is not a number).
+Private Function FloatPredicateOf(ByVal Comparison As Long) As String
+  Select Case Comparison
+    Case COMPARE_EQUAL
+      FloatPredicateOf = "oeq"
+    Case COMPARE_NOT_EQUAL
+      FloatPredicateOf = "one"
+    Case COMPARE_LESS
+      FloatPredicateOf = "olt"
+    Case COMPARE_GREATER
+      FloatPredicateOf = "ogt"
+    Case COMPARE_LESS_OR_EQUAL
+      FloatPredicateOf = "ole"
+    Case Else
+      FloatPredicateOf = "oge"
+  End Select
+End Function
 
 'Returns the LLVM icmp predicate of a COMPARE_ value (signed whole numbers).
 Private Function PredicateOf(ByVal Comparison As Long) As String
@@ -3834,7 +3893,10 @@ Private Sub EmitArgument(Unit As SourceUnit, State As EmitState, ByVal Node As L
   'A String for a ByVal number parameter is read as a number (owner 2026-12-09).
   If (Unit.Nodes(Node).Size = CONVERT_TO_NUMBER) Then Value = EmitStringAsNumber(Unit, State, Unit.Nodes(Node).FirstChild, (TypeCode = TYPE_BOOLEAN), Prefix)
   Name = NewTemp(State)
-  If (TypeCode = TYPE_BOOLEAN) Then
+  If IsFloatType(TypeCode) Then
+    'A Single or Double: the value is one already (its Wanted, EmitConvert).
+    Name = Value
+  ElseIf (TypeCode = TYPE_BOOLEAN) Then
     AddLine State, "  " & Name & ".true = icmp ne i128 " & Value & ", 0"
     AddLine State, "  " & Name & " = select i1 " & Name & ".true, i16 -1, i16 0"
   Else
@@ -4011,7 +4073,6 @@ Private Sub EmitIndex(Unit As SourceUnit, State As EmitState, ByVal Node As Long
   Dim Name As String
   Dim DimNode As Long
   Dim TypeCode As Long
-  Dim Widen As String
   Dim Base As String
 
   DimNode = ArrayOf(Unit, Node)
@@ -4045,10 +4106,8 @@ Private Sub EmitIndex(Unit As SourceUnit, State As EmitState, ByVal Node As Long
     State.Values(Node) = EmitStringRead(Unit, State, Node, Name, Prefix)
     Exit Sub
   End If
-  If TypeIsSigned(TypeCode) Then Widen = "sext" Else Widen = "zext"
   AddLine State, "  " & Name & " = load " & IRType(TypeCode) & ", ptr " & Name & ".p"
-  AddLine State, "  " & Name & ".wide = " & Widen & " " & IRType(TypeCode) & " " & Name & " to i128"
-  State.Values(Node) = Name & ".wide"
+  State.Values(Node) = Widened(State, Name, TypeCode)
 End Sub
 
 'Locks the array whose block is Block for an element passed ByRef, keeping it in the lock slot Slot
@@ -4342,6 +4401,109 @@ End Sub
 'Writes a \ or Mod: division by 0 jumps to the statement's exit Prefix.zero (error 11), a quotient that does
 'not fit 128 bits to Prefix.overflow (error 6). The work is done by UBE's own routine @ube.divide, so no
 'C library is needed. Sets the node's IR value to the quotient (\) or the remainder (Mod).
+'Writes + - or * of Singles or Doubles (Operation: fadd, fsub or fmul; the node's Numeric says which type).
+'A result too large for its type is error 6 (VB6).
+Private Sub EmitFloatArithmetic(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Operation As String, ByVal Prefix As String)
+  Dim Name As String
+  Dim Kind As String
+
+  Kind = IRType(Unit.Nodes(Node).Numeric)
+  Name = NewTemp(State)
+  AddLine State, "  " & Name & " = " & Operation & " " & Kind & " " & State.Values(Unit.Nodes(Node).FirstChild) & ", " & State.Values(Unit.Nodes(Node).LastChild)
+  EmitFiniteCheck State, Name, Kind, Prefix
+  State.Values(Node) = Name
+End Sub
+
+'Writes a / b of Singles or Doubles: b = 0 is error 11, and 0 / 0 error 6 (VB6, measured 2026-12-10); a result
+'too large for its type is error 6.
+Private Sub EmitFloatDivide(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
+  Dim Name As String
+  Dim Kind As String
+  Dim Divisor As String
+
+  Kind = IRType(Unit.Nodes(Node).Numeric)
+  Name = NewTemp(State)
+  Divisor = State.Values(Unit.Nodes(Node).LastChild)
+  AddLine State, "  " & Name & ".byzero = fcmp oeq " & Kind & " " & Divisor & ", 0.0"
+  AddLine State, "  br i1 " & Name & ".byzero, label %" & Mid$(Name, 2) & ".zero, label %" & Mid$(Name, 2) & ".divide"
+  AddLine State, Mid$(Name, 2) & ".zero:"
+  AddLine State, "  " & Name & ".nothing = fcmp oeq " & Kind & " " & State.Values(Unit.Nodes(Node).FirstChild) & ", 0.0"
+  AddLine State, "  br i1 " & Name & ".nothing, label %" & Prefix & ".overflow, label %" & Prefix & ".zero"
+  AddLine State, Mid$(Name, 2) & ".divide:"
+  AddLine State, "  " & Name & " = fdiv " & Kind & " " & State.Values(Unit.Nodes(Node).FirstChild) & ", " & Divisor
+  EmitFiniteCheck State, Name, Kind, Prefix
+  State.Values(Node) = Name
+End Sub
+
+'Goes on when a Single or Double (Value, of IR type Kind: float or double) is finite; an infinite one, or one
+'that is not a number, is error 6 (jumps to the statement's overflow exit).
+Private Sub EmitFiniteCheck(State As EmitState, ByVal Value As String, ByVal Kind As String, ByVal Prefix As String)
+  Dim Suffix As String
+
+  If (Kind = "float") Then Suffix = "f32" Else Suffix = "f64"
+  AddLine State, "  " & Value & ".size = call " & Kind & " @llvm.fabs." & Suffix & "(" & Kind & " " & Value & ")"
+  AddLine State, "  " & Value & ".infinite = fcmp ueq " & Kind & " " & Value & ".size, 0x7FF0000000000000"
+  AddLine State, "  br i1 " & Value & ".infinite, label %" & Prefix & ".overflow, label %" & Mid$(Value, 2) & ".finite"
+  AddLine State, Mid$(Value, 2) & ".finite:"
+End Sub
+
+'Converts the value of an expression node from the kind of number it gives (Numeric) to the kind its user needs
+'(Wanted, modUnit), and makes that its value. A whole number becomes a Single or Double through 64 bits (error 6
+'when it does not fit a LongLong); a Single becomes a Double; a Double becomes a Single (error 6 when it is too
+'large for one; VB6 stores infinity); a Single or Double becomes -1 or 0 for a Boolean (0 only for 0), or a
+'whole number rounded half to even, as VB6 rounds (error 6 when that does not fit a LongLong). No 128-bit
+'conversion is used: LLVM makes those calls of a C library, which programs do not have. Rounding adds and takes
+'away 2^52, which the processor rounds half to even (roundeven is a library call on older processors too).
+Private Sub EmitConvert(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
+  Dim Name As String
+  Dim Value As String
+  Dim Numeric As Long
+  Dim Wanted As Long
+
+  Numeric = Unit.Nodes(Node).Numeric
+  Wanted = Unit.Nodes(Node).Wanted
+  Value = State.Values(Node)
+  Name = NewTemp(State)
+  If Not IsFloatType(Numeric) Then
+    AddLine State, "  " & Name & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TYPE_LONGLONG)
+    AddLine State, "  " & Name & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TYPE_LONGLONG)
+    AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
+    AddLine State, "  br i1 " & Name & ".fits, label %" & Mid$(Name, 2) & ".convert, label %" & Prefix & ".overflow"
+    AddLine State, Mid$(Name, 2) & ".convert:"
+    AddLine State, "  " & Name & ".whole = trunc i128 " & Value & " to i64"
+    AddLine State, "  " & Name & " = sitofp i64 " & Name & ".whole to " & IRType(Wanted)
+  ElseIf (Wanted = TYPE_DOUBLE) Then
+    AddLine State, "  " & Name & " = fpext float " & Value & " to double"
+  ElseIf (Wanted = TYPE_SINGLE) Then
+    AddLine State, "  " & Name & " = fptrunc double " & Value & " to float"
+    EmitFiniteCheck State, Name, "float", Prefix
+  ElseIf (Wanted = TYPE_BOOLEAN) Then
+    AddLine State, "  " & Name & ".true = fcmp une " & IRType(Numeric) & " " & Value & ", 0.0"
+    AddLine State, "  " & Name & " = select i1 " & Name & ".true, i128 -1, i128 0"
+  Else
+    If (Numeric = TYPE_SINGLE) Then
+      AddLine State, "  " & Name & ".double = fpext float " & Value & " to double"
+      Value = Name & ".double"
+    End If
+    'At 2^52 and above a Double is whole already.
+    AddLine State, "  " & Name & ".size = call double @llvm.fabs.f64(double " & Value & ")"
+    AddLine State, "  " & Name & ".large = fcmp oge double " & Name & ".size, 0x4330000000000000"
+    AddLine State, "  " & Name & ".up = fadd double " & Name & ".size, 0x4330000000000000"
+    AddLine State, "  " & Name & ".even = fsub double " & Name & ".up, 0x4330000000000000"
+    AddLine State, "  " & Name & ".signed = call double @llvm.copysign.f64(double " & Name & ".even, double " & Value & ")"
+    AddLine State, "  " & Name & ".rounded = select i1 " & Name & ".large, double " & Value & ", double " & Name & ".signed"
+    'From -2^63 to below 2^63 (not a number fails both).
+    AddLine State, "  " & Name & ".low = fcmp oge double " & Name & ".rounded, 0xC3E0000000000000"
+    AddLine State, "  " & Name & ".high = fcmp olt double " & Name & ".rounded, 0x43E0000000000000"
+    AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
+    AddLine State, "  br i1 " & Name & ".fits, label %" & Mid$(Name, 2) & ".convert, label %" & Prefix & ".overflow"
+    AddLine State, Mid$(Name, 2) & ".convert:"
+    AddLine State, "  " & Name & ".whole = fptosi double " & Name & ".rounded to i64"
+    AddLine State, "  " & Name & " = sext i64 " & Name & ".whole to i128"
+  End If
+  State.Values(Node) = Name
+End Sub
+
 Private Sub EmitDivision(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
   Dim Name As String
   Dim Divisor As String
@@ -4445,7 +4607,6 @@ End Sub
 Private Sub EmitLoad(Unit As SourceUnit, State As EmitState, ByVal Node As Long)
   Dim Name As String
   Dim TypeCode As Long
-  Dim Widen As String
 
   If (Unit.Nodes(Node).Member = 0) Then
     State.Values(Node) = LoadVariable(Unit, State, Unit.Nodes(Node).Link)
@@ -4453,11 +4614,9 @@ Private Sub EmitLoad(Unit As SourceUnit, State As EmitState, ByVal Node As Long)
   End If
   'A member of a record.
   TypeCode = ReferenceType(Unit, Node)
-  If TypeIsSigned(TypeCode) Then Widen = "sext" Else Widen = "zext"
   Name = NewTemp(State)
   AddLine State, "  " & Name & " = load " & IRType(TypeCode) & ", ptr " & ReferenceAddress(Unit, State, Node)
-  AddLine State, "  " & Name & ".wide = " & Widen & " " & IRType(TypeCode) & " " & Name & " to i128"
-  State.Values(Node) = Name & ".wide"
+  State.Values(Node) = Widened(State, Name, TypeCode)
 End Sub
 
 'Writes the members after a call (Make(7).A.L): the place in the record the call returned. A record member's
@@ -4465,7 +4624,6 @@ End Sub
 Private Sub EmitCallMember(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Top As Long, ByVal Prefix As String)
   Dim Name As String
   Dim TypeCode As Long
-  Dim Widen As String
 
   Name = NewTemp(State)
   AddLine State, "  " & Name & ".p = getelementptr i8, ptr " & State.Values(Unit.Nodes(Node).FirstChild) & ", i64 " & CStr(Unit.Nodes(Node).Offset)
@@ -4483,22 +4641,17 @@ Private Sub EmitCallMember(Unit As SourceUnit, State As EmitState, ByVal Node As
     State.Values(Node) = EmitStringRead(Unit, State, Node, Name, Prefix)
     Exit Sub
   End If
-  If TypeIsSigned(TypeCode) Then Widen = "sext" Else Widen = "zext"
   AddLine State, "  " & Name & " = load " & IRType(TypeCode) & ", ptr " & Name & ".p"
-  AddLine State, "  " & Name & ".wide = " & Widen & " " & IRType(TypeCode) & " " & Name & " to i128"
-  State.Values(Node) = Name & ".wide"
+  State.Values(Node) = Widened(State, Name, TypeCode)
 End Sub
 
 'Loads the variable of a Dim node, widened to 128 bits; returns the IR value.
 Private Function LoadVariable(Unit As SourceUnit, State As EmitState, ByVal Declaration As Long) As String
   Dim Name As String
-  Dim Widen As String
 
   Name = NewTemp(State)
-  If TypeIsSigned(Unit.Nodes(Declaration).Flags) Then Widen = "sext" Else Widen = "zext"
   AddLine State, "  " & Name & " = load " & IRType(Unit.Nodes(Declaration).Flags) & ", ptr " & VariableName(Unit, Declaration)
-  AddLine State, "  " & Name & ".wide = " & Widen & " " & IRType(Unit.Nodes(Declaration).Flags) & " " & Name & " to i128"
-  LoadVariable = Name & ".wide"
+  LoadVariable = Widened(State, Name, Unit.Nodes(Declaration).Flags)
 End Function
 
 'Writes the start of a For loop as the statement whose block is Label: works out the start, end and step
@@ -4682,9 +4835,36 @@ Private Function NameAddress(Unit As SourceUnit, State As EmitState, ByVal Node 
   NameAddress = Name
 End Function
 
-'Returns the IR type of a whole-number type.
+'Returns the IR type of a type: iN for a whole number (a String's address too), float and double for Single and
+'Double.
 Private Function IRType(ByVal TypeCode As Long) As String
-  IRType = "i" & CStr(TypeBits(TypeCode))
+  If (TypeCode = TYPE_SINGLE) Then
+    IRType = "float"
+  ElseIf (TypeCode = TYPE_DOUBLE) Then
+    IRType = "double"
+  Else
+    IRType = "i" & CStr(TypeBits(TypeCode))
+  End If
+End Function
+
+'Returns the IR constant 0 of a type.
+Private Function ZeroOf(ByVal TypeCode As Long) As String
+  If IsFloatType(TypeCode) Then ZeroOf = "0.0" Else ZeroOf = "0"
+End Function
+
+'Returns a value of a type just loaded (Name) as an expression gives it: a whole number widened to 128 bits
+'(Byte has no sign), a Single or Double as it is.
+Private Function Widened(State As EmitState, ByVal Name As String, ByVal TypeCode As Long) As String
+  If IsFloatType(TypeCode) Then
+    Widened = Name
+    Exit Function
+  End If
+  If TypeIsSigned(TypeCode) Then
+    AddLine State, "  " & Name & ".wide = sext " & IRType(TypeCode) & " " & Name & " to i128"
+  Else
+    AddLine State, "  " & Name & ".wide = zext " & IRType(TypeCode) & " " & Name & " to i128"
+  End If
+  Widened = Name & ".wide"
 End Function
 
 'Returns a new %t name for an IR value.

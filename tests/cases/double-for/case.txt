@@ -1,0 +1,4 @@
+# A Single as the counter of a For is not supported yet.
+compiler-exit = 1
+message = {source}(3,7): error:
+message = A Single as the counter of a For is not supported

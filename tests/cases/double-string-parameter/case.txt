@@ -1,0 +1,4 @@
+# A Double passed to a ByVal String: text of Singles and Doubles comes in T19.5b.
+compiler-exit = 1
+message = {source}(5,7): error:
+message = This is a Double; turning a Single or Double into text (&,

@@ -1,5 +1,5 @@
 Attribute VB_Name = "modLexer"
-'Splits a unit's text into tokens: names, whole numbers, strings, symbols and line ends. Comments are
+'Splits a unit's text into tokens: names, numbers, strings, symbols and line ends. Comments are
 'skipped. Every character is checked, comments and strings included: invisible ones are refused. A line
 'that ends in " _" goes on in the next one (line continuation), a comment too.
 Option Explicit
@@ -57,7 +57,15 @@ Public Sub ScanTokens(Unit As SourceUnit)
           SetError Unit, "A name cannot start with _.", Line, ((Position - LineStart) + 1)
           Exit Sub
         End If
-      Case 40&, 41&, 42&, 43&, 44&, 45&, 46&, 47&, 58&, 59&, 60&, 61&, 62&, 92&, 94&, 35&  ' ( ) * + , - . / : ; < = > \ ^ #
+      Case 46&  ' .: a member's dot, or a number that starts with its point (.5)
+        If IsFractionStart(Unit, Position) Then
+          If Not ScanNumber(Unit, Position, Line, LineStart) Then Exit Sub
+        Else
+          AddToken Unit, TOKEN_SYMBOL, Position, 1, Line, ((Position - LineStart) + 1)
+          Position = (Position + 1)
+        End If
+        AtLineStart = False
+      Case 40&, 41&, 42&, 43&, 44&, 45&, 47&, 58&, 59&, 60&, 61&, 62&, 92&, 94&, 35&  ' ( ) * + , - / : ; < = > \ ^ #
         AddToken Unit, TOKEN_SYMBOL, Position, 1, Line, ((Position - LineStart) + 1)
         Position = (Position + 1)
         AtLineStart = False
@@ -159,6 +167,12 @@ Private Function IsQuoteAt(Unit As SourceUnit, ByVal Position As Long) As Boolea
   If (Position < Unit.TextLength) Then IsQuoteAt = (Unit.Text(Position) = 34&)
 End Function
 
+'Tells whether the point at Position starts a number (.5): a digit follows (no name starts with a digit, so
+'it is never a member's dot).
+Private Function IsFractionStart(Unit As SourceUnit, ByVal Position As Long) As Boolean
+  If ((Position + 1) < Unit.TextLength) Then IsFractionStart = IsDigitOf(Unit.Text(Position + 1), 10)
+End Function
+
 'Tells whether the & at Position starts a hex or octal number (&H or &O, in any case).
 Private Function IsRadixStart(Unit As SourceUnit, ByVal Position As Long) As Boolean
   If ((Position + 1) < Unit.TextLength) Then
@@ -169,9 +183,10 @@ Private Function IsRadixStart(Unit As SourceUnit, ByVal Position As Long) As Boo
   End If
 End Function
 
-'Reads a whole number: decimal digits, or &H and hex digits, or &O and octal digits; then a type character
+'Reads a number: decimal digits, or &H and hex digits, or &O and octal digits; then a type character
 '% (Integer), & (Long) or && (LongLong) may follow, with nothing between. Checks that its value fits
-'(modNumber). Returns False after an error.
+'(modNumber). A decimal number with a point or an exponent, or ending in ! (Single) or # (Double), is a
+'TOKEN_FLOAT, checked by modFloat. Returns False after an error.
 Private Function ScanNumber(Unit As SourceUnit, ByRef Position As Long, ByVal Line As Long, ByVal LineStart As Long) As Boolean
   Dim Start As Long
   Dim Code As Long
@@ -181,6 +196,7 @@ Private Function ScanNumber(Unit As SourceUnit, ByRef Position As Long, ByVal Li
   Dim Problem As String
   Dim Value As String
   Dim TypeCode As Long
+  Dim IsFloat As Boolean
 
   Start = Position
   Base = 10
@@ -193,7 +209,7 @@ Private Function ScanNumber(Unit As SourceUnit, ByRef Position As Long, ByVal Li
     If Not IsDigitOf(Unit.Text(Position), Base) Then Exit Do
     Position = (Position + 1)
   Loop
-  If (Position = DigitsStart) Then
+  If ((Position = DigitsStart) And (Base <> 10)) Then
     If (Base = 16) Then
       SetError Unit, "&H must be followed directly by hex digits (0 to 9, A to F).", Line, ((Start - LineStart) + 1)
     Else
@@ -202,12 +218,34 @@ Private Function ScanNumber(Unit As SourceUnit, ByRef Position As Long, ByVal Li
     Exit Function
   End If
   DigitsEnd = Position
-  If (Position < Unit.TextLength) Then
+  If (Base = 10) Then
+    If Not ScanFraction(Unit, Position, Line, LineStart, Start, IsFloat) Then Exit Function
+    DigitsEnd = Position
+  End If
+  If (IsFloat And (Position < Unit.TextLength)) Then
+    'Only ! (Single) or # (Double) may follow a number with a point or an exponent.
     Code = Unit.Text(Position)
     Select Case Code
-      Case 46&, 69&, 101&, 68&, 100&  ' . E e D d
+      Case 33&, 35&  ' ! #
+        Position = (Position + 1)
+      Case 37&, 38&  ' % &
+        SetError Unit, "A number with a point or an exponent is no whole number; it can only end in ! (Single) or # (Double), not in " & _
+          CodePointsToText(Unit.Text, Position, 1) & ".", Line, ((Start - LineStart) + 1)
+        Exit Function
+      Case 64&, 94&  ' @ ^
+        SetError Unit, "The type characters @ and ^ on numbers are not supported yet; only % (Integer), & (Long), && (LongLong), ! (Single) " & _
+          "and # (Double).", Line, ((Start - LineStart) + 1)
+        Exit Function
+    End Select
+  ElseIf (Position < Unit.TextLength) Then
+    Code = Unit.Text(Position)
+    Select Case Code
+      Case 33&, 35&  ' ! #: a whole number written as a Single or a Double
         If (Base = 10) Then
-          SetError Unit, "Numbers with a fraction or an exponent are not supported yet.", Line, ((Start - LineStart) + 1)
+          IsFloat = True
+          Position = (Position + 1)
+        Else
+          SetError Unit, "A hex or octal number is a whole number; it can only end in % (Integer), & (Long) or && (LongLong).", Line, ((Start - LineStart) + 1)
           Exit Function
         End If
       Case 37&  ' %
@@ -217,8 +255,9 @@ Private Function ScanNumber(Unit As SourceUnit, ByRef Position As Long, ByVal Li
         If (Position < Unit.TextLength) Then
           If (Unit.Text(Position) = 38&) Then Position = (Position + 1)
         End If
-      Case 33&, 35&, 64&, 94&  ' ! # @ ^
-        SetError Unit, "The type characters !, #, @ and ^ on numbers are not supported yet; only % (Integer), & (Long) and && (LongLong).", Line, ((Start - LineStart) + 1)
+      Case 64&, 94&  ' @ ^
+        SetError Unit, "The type characters @ and ^ on numbers are not supported yet; only % (Integer), & (Long), && (LongLong), ! (Single) " & _
+          "and # (Double).", Line, ((Start - LineStart) + 1)
         Exit Function
     End Select
   End If
@@ -236,6 +275,16 @@ Private Function ScanNumber(Unit As SourceUnit, ByRef Position As Long, ByVal Li
       Exit Function
     End If
   End If
+  If IsFloat Then
+    Problem = FloatBits(CodePointsToText(Unit.Text, Start, (Position - Start)), Value)
+    If (Len(Problem) > 0) Then
+      SetError Unit, Problem, Line, ((Start - LineStart) + 1)
+      Exit Function
+    End If
+    AddToken Unit, TOKEN_FLOAT, Start, (Position - Start), Line, ((Start - LineStart) + 1)
+    ScanNumber = True
+    Exit Function
+  End If
   Problem = ReadNumber(CodePointsToText(Unit.Text, Start, (Position - Start)), Value, TypeCode)
   If (Len(Problem) > 0) Then
     SetError Unit, Problem, Line, ((Start - LineStart) + 1)
@@ -243,6 +292,46 @@ Private Function ScanNumber(Unit As SourceUnit, ByRef Position As Long, ByVal Li
   End If
   AddToken Unit, TOKEN_NUMBER, Start, (Position - Start), Line, ((Start - LineStart) + 1)
   ScanNumber = True
+End Function
+
+'Reads the rest of a decimal number after its whole digits (Position is past them): a point and digits, then an
+'exponent (E or D, a sign, digits). Sets IsFloat when there is either. A number may also start with the point
+'(.5). Returns False after an error.
+Private Function ScanFraction(Unit As SourceUnit, ByRef Position As Long, ByVal Line As Long, ByVal LineStart As Long, ByVal Start As Long, ByRef IsFloat As Boolean) As Boolean
+  Dim Code As Long
+  Dim DigitsStart As Long
+
+  If (Position < Unit.TextLength) Then
+    If (Unit.Text(Position) = 46&) Then
+      IsFloat = True
+      Position = (Position + 1)
+      Do While (Position < Unit.TextLength)
+        If Not IsDigitOf(Unit.Text(Position), 10) Then Exit Do
+        Position = (Position + 1)
+      Loop
+    End If
+  End If
+  If (Position < Unit.TextLength) Then
+    Code = Unit.Text(Position)
+    Select Case Code
+      Case 69&, 101&, 68&, 100&  ' E e D d
+        IsFloat = True
+        Position = (Position + 1)
+        If (Position < Unit.TextLength) Then
+          If ((Unit.Text(Position) = 43&) Or (Unit.Text(Position) = 45&)) Then Position = (Position + 1)
+        End If
+        DigitsStart = Position
+        Do While (Position < Unit.TextLength)
+          If Not IsDigitOf(Unit.Text(Position), 10) Then Exit Do
+          Position = (Position + 1)
+        Loop
+        If (Position = DigitsStart) Then
+          SetError Unit, "The exponent of a number (E or D) must be followed by its digits, with + or - before them if needed (1E5, 2.5E-3).", Line, ((Start - LineStart) + 1)
+          Exit Function
+        End If
+    End Select
+  End If
+  ScanFraction = True
 End Function
 
 'Tells whether a code point is a type character VB6 knows on numbers: % & ! # @.

@@ -1,5 +1,13 @@
 UBE: list of changes, newest first.
 
+- **0.0.70** (2026-12-10): `Single` and `Double`, as in VB6: variables, parameters (also `Optional` and
+  `ByRef`), Function values, arrays, record members, `Static` and module variables; numbers written with a
+  point, an exponent, `!` or `#` (`1.5`, `.5`, `2.5E-3`, `1D2`, `5!`, `2#`); `+ - *` and the new `/`, which
+  gives a Double (a Single for Singles and Integers, as VB6); comparisons; `If D Then`. A Single or Double
+  stored in a whole number, or used by `\`, `Mod`, `And` or an index, is rounded half to even, as VB6 does;
+  `x / 0` is error 11, an overflow error 6. Every result is rounded as IEEE does (VB6's native code keeps
+  more digits in between). Not supported yet: turning them into text (`&`, `CStr`) and back, `Const`,
+  `Select Case`, a `For` counter and `Declare` with them, and functions such as `Int` and `Round`.
 - **0.0.69** (2026-12-10): named arguments, as in VB6: `F(C:="y", A:=2)`, `S Y:=1, X:=2`, also after
   arguments given in order (`F(1, C:="x")`), for the program's own Subs and Functions and for a `Declare`.
   Optional parameters not given get their defaults. UBE works the arguments out in the order they are

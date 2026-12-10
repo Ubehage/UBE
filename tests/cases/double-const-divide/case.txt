@@ -1,0 +1,4 @@
+# / in a constant gives a Double: not supported yet.
+compiler-exit = 1
+message = {source}(1,13): error:
+message = Single and Double values (numbers with a point, an

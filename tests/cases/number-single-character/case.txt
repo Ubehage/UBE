@@ -1,4 +1,4 @@
-# The type characters !, # and @ (Single, Double, Currency) are not supported yet.
-compiler-exit = 1
-message = {source}(2,10): error:
-message = not supported yet
+# The type character ! makes a Single (since 0.0.70; before, it was not supported yet): stored in a Long, 5.
+compiler-exit = 0
+no-message = yes
+program-exit = 5

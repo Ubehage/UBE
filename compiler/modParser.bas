@@ -2505,21 +2505,28 @@ Private Function ParseIntDivide(Unit As SourceUnit, ByVal Depth As Long) As Long
   ParseIntDivide = LeftNode
 End Function
 
-'Parses a term: signed values joined by *, worked out left to right. Returns its top node.
+'Parses a term: signed values joined by * and /, worked out left to right. Returns its top node.
 Private Function ParseTerm(Unit As SourceUnit, ByVal Depth As Long) As Long
   Dim LeftNode As Long
   Dim RightNode As Long
   Dim Operator As Long
+  Dim Kind As Long
 
   LeftNode = ParseSigned(Unit, Depth)
   If HasError(Unit) Then Exit Function
   Do
     If IsUnsupportedOperator(Unit, Unit.Cursor) Then Exit Function
-    If Not SymbolIs(Unit, Unit.Cursor, "*") Then Exit Do
+    If SymbolIs(Unit, Unit.Cursor, "*") Then
+      Kind = NODE_MULTIPLY
+    ElseIf SymbolIs(Unit, Unit.Cursor, "/") Then
+      Kind = NODE_DIVIDE
+    Else
+      Exit Do
+    End If
     Operator = TakeToken(Unit)
     RightNode = ParseSigned(Unit, Depth)
     If HasError(Unit) Then Exit Function
-    LeftNode = MakeNode(Unit, NODE_MULTIPLY, Operator, LeftNode, RightNode)
+    LeftNode = MakeNode(Unit, Kind, Operator, LeftNode, RightNode)
   Loop
   ParseTerm = LeftNode
 End Function
@@ -2548,7 +2555,7 @@ Private Function ParseSigned(Unit As SourceUnit, ByVal Depth As Long) As Long
   ParseSigned = Value
 End Function
 
-'Parses a whole number or an expression in parentheses. Returns its top node.
+'Parses a number or an expression in parentheses. Returns its top node.
 Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
   Dim Token As Long
   Dim Node As Long
@@ -2560,6 +2567,8 @@ Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
       Node = AddNode(Unit, NODE_NUMBER, Token, 0)
       Unit.Nodes(Node).Extra = TakeToken(Unit)
       ParsePrimary = Node
+    Case TOKEN_FLOAT
+      ParsePrimary = AddNode(Unit, NODE_FLOAT, TakeToken(Unit), 0)
     Case TOKEN_SYMBOL
       If SymbolIs(Unit, Token, "(") Then
         If (Depth >= MAX_PARENTHESES) Then
@@ -2669,7 +2678,7 @@ End Function
 Private Function IsUnsupportedOperator(Unit As SourceUnit, ByVal Token As Long) As Boolean
   Dim Text As String
 
-  If (SymbolIs(Unit, Token, "/") Or SymbolIs(Unit, Token, "^")) Then
+  If SymbolIs(Unit, Token, "^") Then
     Text = "The operator " & TokenText(Unit, Token) & " is not supported yet."
   ElseIf (TokenIs(Unit, Token, "like") Or TokenIs(Unit, Token, "is")) Then
     Text = "The operator " & TokenText(Unit, Token) & " is not supported yet."
