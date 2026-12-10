@@ -193,9 +193,8 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
     End If
   Next Index
 
-  For Index = 1 To Count
-    ModulesIR = ModulesIR & EmitModule(Units(Index), UsesDivide, UsesMemory)
-  Next Index
+  'The IR: every procedure of the program, and of the library those it calls (EmitProgram).
+  ModulesIR = EmitProgram(Units, Count, (ModuleCount + 1), UsesDivide, UsesMemory)
   For Index = 1 To Count
     If Not NoneIsEmpty(Units(Index)) Then
       HostWriteError "Internal error in UBE: something was stored into node 0 of " & Units(Index).ModuleName & "."

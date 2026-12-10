@@ -64,6 +64,11 @@ The road ahead:
   String constants, `vbCrLf` and the other built-in constants, `StrComp`, `InStr`, `CStr`, `CLng`, `Hex$`, `Join`, `StrPtr`, `Err.Description` (also a text of the program's own), a String stored into a Byte array, a whole array copied (`B = A`), `Select Case` on Strings, arrays of Strings, Strings in a `Type`, a String stored in a
   number and back), and the console (`Console.WriteLine "Hello"`, `S = Console.ReadLine()`, `Console.InKey()`,
   `Console.Color 14, 1`).
+- **The console works:** most of the `Console` module is in place and tested. Writing text (`WriteLine`,
+  `WriteText`) in every alphabet, reading lines (`ReadLine`, `AtEnd`) and single keys (`InKey`, `ReadKey`),
+  and colors (`Color`, `ResetColor`). It works in a console window, also one Windows opens when a program
+  is started by a double-click, and with input and output redirected to files or other programs (as UTF-8).
+  Still to come: clearing the screen, moving the cursor and the window's title.
 - **Tested:** over 2100 test cases, and a test that feeds the compiler over six thousand damaged files:
   it never crashes.
 - **Next:** more of VB6 (functions of `Double` and `Single` such as `Int`, `Round` and `^`, `Currency`, `Date`, `Variant`, classes and objects), built

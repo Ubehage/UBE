@@ -1,0 +1,30 @@
+Option Explicit
+Type Named
+  S As String
+End Type
+Sub Main()
+  Dim Never As Long
+  Dim S As String, T As String, B As Boolean, L As Long, D As Double, F As Single
+  Dim A(0 To 1) As String
+  Dim Bytes() As Byte
+  Dim R As Named, Q As Named
+  If Never = 1 Then
+    L = Abs(L) + Sgn(L)
+    S = "abc": T = S & L & B
+    L = Len(S) + AscW(S) + InStr(S, "b") + InStr(2, S, "c") + StrComp(S, T, vbBinaryCompare)
+    T = Mid$(S, 2) & Mid$(S, 1, 1) & Left$(S, 1) & Right$(S, 1) & ChrW$(65) & String$(3, "x") & String$(3, 65) & CStr(L) & Hex$(L)
+    Mid$(S, 1, 1) = "z"
+    B = (S < T)
+    A(0) = S: T = Join(A, ","): T = Join(A)
+    Err.Description = "x": T = Err.Description
+    L = CLng(S): L = S: B = S
+    D = S: F = S: S = D: S = F
+    Bytes = S
+    R.S = S: Q = R
+    WriteText S: WriteLine S
+    S = ReadLine(): B = AtEnd()
+    S = InKey(): S = ReadKey()
+    Color 14, 1: ResetColor
+  End If
+  WriteLine "done"
+End Sub

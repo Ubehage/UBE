@@ -1,5 +1,10 @@
 UBE: list of changes, newest first.
 
+- **0.0.72** (2026-12-10): Programs are made faster: of UBE's library, only the procedures a program calls
+  (and those they call) are translated and handed to LLVM, no longer the whole library. A "Hello" program
+  takes about 410 ms instead of 570 ms, and the time no longer grows as the library grows. The programs
+  themselves are the same.
+
 - **0.0.71** (2026-12-10): `Single` and `Double` as text, as VB6 writes them but always with a point: `&`,
   `CStr`, and storing or passing one where a String goes show 15 significant digits (a Single 7), with E
   notation for large and very small numbers (`1E+20`, `1.5E-15`), as measured in VB6. A String stored in or

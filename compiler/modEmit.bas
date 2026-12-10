@@ -96,21 +96,78 @@ Private Type EmitState
   ExitFirst() As Long
   ExitEnd() As Long
   ExitCount As Long
+  'The procedures of this module written so far (by node), and the procedures the IR written calls (Refer):
+  'their module's number and their node there, each once.
+  Emitted() As Boolean
+  ReferUnits() As Long
+  ReferNodes() As Long
+  ReferCount As Long
 End Type
 
-'Returns the LLVM IR of one module: its variables and procedures. The IR of all modules goes into one
-'LLVM module, after EmitShared; names carry the module's number (@m<unit>.g<node>, @m<unit>.p<node>), so
-'they never clash, and the modules can be written one by one in any order. UsesDivide is set when the
-'module needs @ube.divide, UsesMemory when it needs the host's memory routines. Function Main returns an i32
-'(a Long); Sub Main returns nothing.
-Public Function EmitModule(Unit As SourceUnit, ByRef UsesDivide As Boolean, ByRef UsesMemory As Boolean) As String
-  Dim State As EmitState
+'Returns the LLVM IR of the program's modules and the library's (Units(1 To Count); the library's from
+'FirstLibrary): each module's variables, strings and procedures. Every procedure of the program's modules is
+'written; of the library's only those that IR already written calls (Refer), then those they call, until
+'nothing new is called: a program pays only for the part of the library it uses, however large the library
+'grows. Each module keeps its own EmitState, so its procedures may be written in several rounds; the order is
+'always the same for the same program. The IR of all modules goes into one LLVM module, after EmitShared;
+'names carry the module's number (@m<unit>.g<node>, @m<unit>.p<node>), so they never clash. UsesDivide is set
+'when a module needs @ube.divide, UsesMemory when one needs the host's memory routines. Function Main returns
+'an i32 (a Long); Sub Main returns nothing.
+Public Function EmitProgram(Units() As SourceUnit, ByVal Count As Long, ByVal FirstLibrary As Long, ByRef UsesDivide As Boolean, ByRef UsesMemory As Boolean) As String
+  Dim States() As EmitState
+  Dim Scanned() As Long
+  Dim Index As Long
+  Dim Node As Long
+  Dim Target As Long
+  Dim Found As Boolean
+
+  ReDim States(1 To Count) As EmitState
+  ReDim Scanned(1 To Count) As Long
+  For Index = 1 To Count
+    StartModule Units(Index), States(Index)
+  Next Index
+  For Index = 1 To (FirstLibrary - 1)
+    Node = Units(Index).Nodes(Units(Index).Root).FirstChild
+    Do While (Node <> 0)
+      EmitModuleProcedure Units(Index), States(Index), Node
+      Node = Units(Index).Nodes(Node).NextSibling
+    Loop
+  Next Index
+  'The procedures called, each written once, until a round finds none new.
+  Do
+    Found = False
+    For Index = 1 To Count
+      Do While (Scanned(Index) < States(Index).ReferCount)
+        Scanned(Index) = (Scanned(Index) + 1)
+        Target = States(Index).ReferUnits(Scanned(Index))
+        Node = States(Index).ReferNodes(Scanned(Index))
+        If ((Target >= 1) And (Target <= Count)) Then
+          If ((Node >= 1) And (Node <= Units(Target).NodeCount)) Then
+            If Not States(Target).Emitted(Node) Then
+              EmitModuleProcedure Units(Target), States(Target), Node
+              Found = True
+            End If
+          End If
+        End If
+      Loop
+    Next Index
+  Loop While Found
+  For Index = 1 To Count
+    EmitProgram = EmitProgram & FinishModule(Units(Index), States(Index), UsesDivide, UsesMemory)
+  Next Index
+End Function
+
+'Starts the IR of one module (State): its variables and the Static ones of its procedures, which live as long
+'as the program and start at 0, and its strings in quotes. Its procedures follow (EmitModuleProcedure).
+Private Sub StartModule(Unit As SourceUnit, State As EmitState)
   Dim Node As Long
   Dim Statement As Long
-  Dim First As Long
 
   ReDim State.Lines(0 To 63) As String
   ReDim State.Values(0 To Unit.NodeCount) As String
+  ReDim State.Emitted(0 To Unit.NodeCount) As Boolean
+  ReDim State.ReferUnits(1 To 16) As Long
+  ReDim State.ReferNodes(1 To 16) As Long
   State.RecordTypes = " "
   State.ArrayCopies = " "
   'The module's variables, and the Static ones of its procedures, live as long as the program and start at 0.
@@ -130,16 +187,26 @@ Public Function EmitModule(Unit As SourceUnit, ByRef UsesDivide As Boolean, ByRe
     Node = Unit.Nodes(Node).NextSibling
   Loop
   EmitStringConstants Unit, State
-  Node = Unit.Nodes(Unit.Root).FirstChild
-  Do While (Node <> 0)
-    If ((Unit.Nodes(Node).Kind = NODE_SUB) Or (Unit.Nodes(Node).Kind = NODE_FUNCTION)) Then
-      AddLine State, ""
-      First = State.Count
-      EmitProcedure Unit, State, Node, TokenIs(Unit, Unit.Nodes(Node).Extra, "main")
-      DropUnusedExits State, First
-    End If
-    Node = Unit.Nodes(Node).NextSibling
-  Loop
+End Sub
+
+'Writes one procedure of a module (Node; nothing for a node that is no procedure or is written already).
+Private Sub EmitModuleProcedure(Unit As SourceUnit, State As EmitState, ByVal Node As Long)
+  Dim First As Long
+
+  If ((Unit.Nodes(Node).Kind <> NODE_SUB) And (Unit.Nodes(Node).Kind <> NODE_FUNCTION)) Then Exit Sub
+  If State.Emitted(Node) Then Exit Sub
+  State.Emitted(Node) = True
+  AddLine State, ""
+  First = State.Count
+  EmitProcedure Unit, State, Node, TokenIs(Unit, Unit.Nodes(Node).Extra, "main")
+  DropUnusedExits State, First
+End Sub
+
+'Ends the IR of one module: the copy routines of the arrays and records its procedures used. Returns all of
+'its IR, and sets UsesDivide and UsesMemory when it needs those routines.
+Private Function FinishModule(Unit As SourceUnit, State As EmitState, ByRef UsesDivide As Boolean, ByRef UsesMemory As Boolean) As String
+  Dim First As Long
+
   First = State.Count
   EmitArrayCopyRoutines Unit, State
   EmitRecordRoutines Unit, State
@@ -148,7 +215,7 @@ Public Function EmitModule(Unit As SourceUnit, ByRef UsesDivide As Boolean, ByRe
   If State.UsesMemory Then UsesMemory = True
   If (State.Count = 0) Then Exit Function
   ReDim Preserve State.Lines(0 To (State.Count - 1)) As String
-  EmitModule = Join(State.Lines, vbLf) & vbLf
+  FinishModule = Join(State.Lines, vbLf) & vbLf
 End Function
 
 'Writes the memory of a variable that lives as long as the program (a module's, or a Static one of a
@@ -1343,6 +1410,43 @@ Private Function ParameterType(Unit As SourceUnit, ByVal Parameter As Long) As S
   If (Unit.Nodes(Parameter).Link = PARAMETER_BYREF) Then ParameterType = "ptr" Else ParameterType = IRType(Unit.Nodes(Parameter).Flags)
 End Function
 
+'Returns the IR name of a procedure the IR being written calls (ProcedureName), and notes the call (Refer).
+Private Function CalledName(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long, ByVal IsMain As Boolean) As String
+  Refer Unit, State, Procedure
+  CalledName = ProcedureName(Unit, Procedure, IsMain)
+End Function
+
+'Notes that the IR being written uses a procedure (Procedure: its node in Unit, or its copy under a
+'NODE_FOREIGN), so that its module writes it too (EmitProgram): its module's number and its node there, once.
+Private Sub Refer(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long)
+  Dim Parent As Long
+  Dim Target As Long
+  Dim Node As Long
+  Dim Index As Long
+
+  If (Procedure = 0) Then Exit Sub
+  Parent = Unit.Nodes(Procedure).Parent
+  If (Unit.Nodes(Parent).Kind = NODE_FOREIGN) Then Target = Unit.Nodes(Parent).Flags Else Target = Unit.Index
+  Node = NumberInModule(Unit, Procedure)
+  For Index = 1 To State.ReferCount
+    If ((State.ReferNodes(Index) = Node) And (State.ReferUnits(Index) = Target)) Then Exit Sub
+  Next Index
+  If (State.ReferCount = UBound(State.ReferUnits)) Then
+    ReDim Preserve State.ReferUnits(1 To (State.ReferCount * 2)) As Long
+    ReDim Preserve State.ReferNodes(1 To (State.ReferCount * 2)) As Long
+  End If
+  State.ReferCount = (State.ReferCount + 1)
+  State.ReferUnits(State.ReferCount) = Target
+  State.ReferNodes(State.ReferCount) = Node
+End Sub
+
+'Notes the library's StringCopy and StringFree as used (Refer): the routines of records and arrays, written at
+'the end of the module (FinishModule), call them.
+Private Sub ReferStringRoutines(Unit As SourceUnit, State As EmitState)
+  Refer Unit, State, FindLibraryProcedure(Unit, "strings", "stringcopy")
+  Refer Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree")
+End Sub
+
 'Returns the IR name of a procedure: Main's is fixed (the start-up code calls it), the others are named after
 'their node, so any name works.
 Private Function ProcedureName(Unit As SourceUnit, ByVal Procedure As Long, ByVal IsMain As Boolean) As String
@@ -1439,21 +1543,21 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
   IsMain = TokenIs(Unit, Unit.Nodes(Procedure).Extra, "main")
   If IsNewString(Unit, CallNode) Then
     'The String it returns is new: it goes into a temporary slot (%c<node>), freed where it is used.
-    If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+    If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
     AddTempSlot State, "%c" & CStr(CallNode)
   End If
   EmitStackCheck Unit, State, Procedure, Name, Prefix, 0
   Returns = ReturnType(Unit, Procedure)
   If (Returns = "void") Then
-    AddLine State, "  notail call void " & ProcedureName(Unit, Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
+    AddLine State, "  notail call void " & CalledName(Unit, State, Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
     EmitCall = Record
   ElseIf IsNewString(Unit, CallNode) Then
     'A String is the address of its characters (0 when the callee left by Err.Raise), not widened.
-    AddLine State, "  " & Name & " = notail call i64 " & ProcedureName(Unit, Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
+    AddLine State, "  " & Name & " = notail call i64 " & CalledName(Unit, State, Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
     AddLine State, "  store i64 " & Name & ", ptr %c" & CStr(CallNode)
     EmitCall = Name
   Else
-    AddLine State, "  " & Name & ".value = notail call " & Returns & " " & ProcedureName(Unit, Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
+    AddLine State, "  " & Name & ".value = notail call " & Returns & " " & CalledName(Unit, State, Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
     EmitCall = Widened(State, Name & ".value", Unit.Nodes(Unit.Nodes(Procedure).Link).Flags)
   End If
   If ((Unit.Nodes(CallNode).Kind = NODE_CALL) Or (Unit.Nodes(CallNode).FirstChild <> 0)) Then
@@ -1523,6 +1627,7 @@ Private Sub EmitStackCheck(Unit As SourceUnit, State As EmitState, ByVal Procedu
   AddLine State, "  " & Name & ".at = ptrtoint ptr " & Name & ".sp to i64"
   AddLine State, "  " & Name & ".limitp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_STACK_LIMIT)
   AddLine State, "  " & Name & ".limit = load i64, ptr " & Name & ".limitp"
+  Refer Unit, State, Procedure
   AddLine State, "  " & Name & ".frame = load i64, ptr " & FrameName(Unit, Procedure)
   If (Room > 0) Then
     AddLine State, "  " & Name & ".room = add i64 " & Name & ".limit, " & CStr(Room)
@@ -1559,7 +1664,7 @@ Private Function EmitStringCall(Unit As SourceUnit, State As EmitState, ByVal Na
   Procedure = FindLibraryProcedure(Unit, "strings", Name)
   Temp = NewTemp(State)
   EmitStackCheck Unit, State, Procedure, Temp, Prefix, LIBRARY_STACK
-  AddLine State, "  " & Temp & " = notail call " & ReturnType(Unit, Procedure) & " " & ProcedureName(Unit, Procedure, False) & "(ptr %ctx, " & Arguments & ")"
+  AddLine State, "  " & Temp & " = notail call " & ReturnType(Unit, Procedure) & " " & CalledName(Unit, State, Procedure, False) & "(ptr %ctx, " & Arguments & ")"
   EmitStringCall = Temp
   EmitRaisedCheck State, Temp, Prefix
 End Function
@@ -1614,7 +1719,7 @@ Private Function EmitStringRead(Unit As SourceUnit, State As EmitState, ByVal No
     EmitStringRead = Loaded
     Exit Function
   End If
-  If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
   Slot = "%c" & CStr(Node)
   AddTempSlot State, Slot
   EmitStringRead = EmitStringCall(Unit, State, "stringcopy", "i64 " & Loaded, Prefix)
@@ -1628,7 +1733,7 @@ End Function
 Private Function EmitStringAsNumber(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal TypeCode As Long, ByVal Prefix As String) As String
   Dim Value As String
 
-  If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
   If IsFloatType(TypeCode) Then
     If (TypeCode = TYPE_SINGLE) Then
       Value = EmitStringCall(Unit, State, "stringtosingle", "i64 " & State.Values(Node), Prefix)
@@ -1669,7 +1774,7 @@ Private Function EmitNumberAsString(Unit As SourceUnit, State As EmitState, ByVa
   Dim Name As String
   Dim Value As String
 
-  If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
   Name = NewTemp(State)
   AddTempSlot State, Slot
   If IsBoolean Then
@@ -1735,7 +1840,7 @@ Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Nod
     State.Values(Node) = EmitLongCheck(State, State.Values(Unit.Nodes(Unit.Nodes(Node).FirstChild).FirstChild), Prefix)
     Exit Sub
   End If
-  If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
   If (Unit.Nodes(Node).Extra = STRING_FUNCTION_ERR_TEXT) Then
     EmitErrText Unit, State, Node, Prefix
     Exit Sub
@@ -1835,7 +1940,7 @@ Private Sub EmitMidStatement(Unit As SourceUnit, State As EmitState, ByVal State
   Dim Place As String
   Dim Again As String
 
-  If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
   EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Prefix
   Target = Unit.Nodes(Statement).Index
   Value = Unit.Nodes(Statement).Extra
@@ -1915,7 +2020,7 @@ Private Sub EmitConcat(Unit As SourceUnit, State As EmitState, ByVal Node As Lon
   Dim Name As String
   Dim Slot As String
 
-  If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
   For Side = 0 To 1
     If (Side = 0) Then
       Child = Unit.Nodes(Node).FirstChild
@@ -1968,7 +2073,7 @@ End Sub
 Private Sub EmitStringCompare(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
   Dim Order As String
 
-  If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
   Order = EmitStringCall(Unit, State, "stringcompare", "i64 " & State.Values(Unit.Nodes(Node).FirstChild) & ", i64 " & _
     State.Values(Unit.Nodes(Node).LastChild), Prefix)
   ReleaseNodeTemp Unit, State, Unit.Nodes(Node).FirstChild
@@ -2062,7 +2167,7 @@ Private Function StartFreeing(Unit As SourceUnit, State As EmitState, ByVal Leav
   Dim Flag As String
 
   'A program without Strings has no StringFree (its records may hold only arrays of numbers).
-  If (FindLibraryProcedure(Unit, "strings", "stringfree") <> 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  If (FindLibraryProcedure(Unit, "strings", "stringfree") <> 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
   Flag = NewTemp(State)
   If Leaving Then
     AddLine State, "  " & Flag & ".p = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
@@ -2140,9 +2245,14 @@ Private Sub EmitLoopEnd(State As EmitState, ByVal Name As String, ByVal Count As
 End Sub
 
 'Returns the IR name of a routine of a record that holds Strings (TypeNode; Which: "free" or "copy") and
-'notes the Type, so its routines are written after the module's procedures (EmitRecordRoutines).
+'notes the Type, so its routines are written after the module's procedures (EmitRecordRoutines). They call
+'the library's StringCopy and StringFree: noted now (ReferStringRoutines), while called procedures are still
+'being written.
 Private Function RecordRoutine(Unit As SourceUnit, State As EmitState, ByVal TypeNode As Long, ByVal Which As String) As String
-  If (InStr(State.RecordTypes, " " & CStr(TypeNode) & " ") = 0) Then State.RecordTypes = State.RecordTypes & CStr(TypeNode) & " "
+  If (InStr(State.RecordTypes, " " & CStr(TypeNode) & " ") = 0) Then
+    State.RecordTypes = State.RecordTypes & CStr(TypeNode) & " "
+    ReferStringRoutines Unit, State
+  End If
   RecordRoutine = "@m" & CStr(Unit.Index) & ".r" & CStr(TypeNode) & "." & Which
 End Function
 
@@ -2326,7 +2436,7 @@ Private Sub EmitStringOrRecord(Unit As SourceUnit, State As EmitState, ByVal Mem
     AddLine State, "  " & Name & ".set = icmp ne i64 " & Name & ".s, 0"
     AddLine State, "  br i1 " & Name & ".set, label %" & Label & ".copy, label %" & Label & ".done"
     AddLine State, Label & ".copy:"
-    AddLine State, "  " & Name & ".n = notail call i64 " & ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringcopy"), False) & "(ptr %ctx, i64 " & Name & ".s)"
+    AddLine State, "  " & Name & ".n = notail call i64 " & CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringcopy"), False) & "(ptr %ctx, i64 " & Name & ".s)"
     AddLine State, "  " & Name & ".rp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
     AddLine State, "  " & Name & ".r = load i8, ptr " & Name & ".rp"
     AddLine State, "  " & Name & ".bad = icmp ne i8 " & Name & ".r, 0"
@@ -2343,7 +2453,7 @@ Private Sub EmitStringOrRecord(Unit As SourceUnit, State As EmitState, ByVal Mem
     AddLine State, "  " & Name & ".set = icmp ne i64 " & Name & ".s, 0"
     AddLine State, "  br i1 " & Name & ".set, label %" & Label & ".free, label %" & Label & ".done"
     AddLine State, Label & ".free:"
-    AddLine State, "  notail call void " & ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False) & "(ptr %ctx, i64 " & Name & ".s)"
+    AddLine State, "  notail call void " & CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False) & "(ptr %ctx, i64 " & Name & ".s)"
     AddLine State, "  store i64 0, ptr " & Place
     AddLine State, "  br label %" & Label & ".done"
   End If
@@ -2730,7 +2840,7 @@ Private Sub EmitSelectString(Unit As SourceUnit, State As EmitState, ByVal Node 
   Dim Value As String
   Dim Old As String
 
-  If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
   EmitExpression Unit, State, Unit.Nodes(Node).Flags, Unit.Nodes(Node).Extra, Prefix
   Top = Unit.Nodes(Node).Extra
   If IsNewString(Unit, Top) Then
@@ -2767,7 +2877,7 @@ End Function
 Private Function EmitCaseOrder(Unit As SourceUnit, State As EmitState, ByVal Item As Long, ByVal Selected As String, ByVal Prefix As String, ByVal ErrorLabel As String) As String
   Dim Top As Long
 
-  If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
   Top = Unit.Nodes(Item).Extra
   EmitExpression Unit, State, Unit.Nodes(Item).Flags, Top, Prefix
   EmitCaseOrder = EmitStringCall(Unit, State, "stringcompare", "i64 " & Selected & ", i64 " & State.Values(Top), Prefix)
@@ -3078,7 +3188,7 @@ Private Sub EmitErrTextStore(Unit As SourceUnit, State As EmitState, ByVal Holde
   Dim Text As String
   Dim Name As String
 
-  If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
   Text = OwnedString(Unit, State, Holder, Value, Prefix)
   Name = NewTemp(State)
   AddLine State, "  " & Name & ".textp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_TEXT)
@@ -3321,9 +3431,13 @@ Private Sub EmitArraySet(Unit As SourceUnit, State As EmitState, ByVal Statement
 End Sub
 
 'Returns the IR name of the copy routine of an array (Copied: its Dim or member) and notes the array, so the
-'routine is written after the module's procedures (EmitArrayCopyRoutines).
+'routine is written after the module's procedures (EmitArrayCopyRoutines); the library routines it may call
+'are noted now (ReferStringRoutines).
 Private Function ArrayCopyRoutine(Unit As SourceUnit, State As EmitState, ByVal Copied As Long) As String
-  If (InStr(State.ArrayCopies, " " & CStr(Copied) & " ") = 0) Then State.ArrayCopies = State.ArrayCopies & CStr(Copied) & " "
+  If (InStr(State.ArrayCopies, " " & CStr(Copied) & " ") = 0) Then
+    State.ArrayCopies = State.ArrayCopies & CStr(Copied) & " "
+    ReferStringRoutines Unit, State
+  End If
   ArrayCopyRoutine = "@m" & CStr(Unit.Index) & ".a" & CStr(Copied) & ".copy"
 End Function
 
@@ -3361,7 +3475,7 @@ Private Sub EmitBytesSet(Unit As SourceUnit, State As EmitState, ByVal Statement
   Dim Place As String
   Dim Slots As String
 
-  If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
   EmitWithCheck Unit, State, Statement, Prefix
   EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Prefix
   Value = State.Values(Unit.Nodes(Statement).Extra)
@@ -3484,7 +3598,7 @@ Private Sub EmitReleaseElements(Unit As SourceUnit, State As EmitState, ByVal Ty
   Dim Label As String
 
   If (TypeNode = 0) Then
-    If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+    If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
   End If
   Name = NewTemp(State)
   Label = Mid$(Name, 2)
@@ -3554,7 +3668,7 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
     AddLine State, "  " & Fits & ".old = load i64, ptr " & Target
     AddLine State, "  store i64 " & Fits & ", ptr " & Target
     'Freeing cannot fail, so the statement is done once the copy is stored (EmitFree).
-    If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+    If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
     EmitFree State, Fits & ".old"
     AddLine State, "  br label %" & Prefix & ".end"
     EmitErrorExits State, Prefix, Prefix & ".end"
@@ -3710,7 +3824,7 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
       Case NODE_LEN
         If (Unit.Nodes(Node).Size = -1) Then
           'Len of a String: the number of its characters, read when the program runs (LenB: twice that).
-          If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+          If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
           Operation = EmitStringCall(Unit, State, "stringlength", "i64 " & State.Values(Unit.Nodes(Node).FirstChild), Prefix)
           ReleaseNodeTemp Unit, State, Unit.Nodes(Node).FirstChild
           If (Unit.Nodes(Node).Flags = 1) Then
@@ -3914,7 +4028,7 @@ Private Sub EmitArgument(Unit As SourceUnit, State As EmitState, ByVal Node As L
     ElseIf IsNewString(Unit, Unit.Nodes(Node).FirstChild) Then
       Value = State.Values(Unit.Nodes(Node).FirstChild)
     Else
-      If (Len(State.FreeName) = 0) Then State.FreeName = ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+      If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
       AddTempSlot State, Copy
       Value = EmitStringCall(Unit, State, "stringcopy", "i64 " & State.Values(Unit.Nodes(Node).FirstChild), Prefix)
       AddLine State, "  store i64 " & Value & ", ptr " & Copy
