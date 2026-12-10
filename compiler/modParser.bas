@@ -2549,10 +2549,37 @@ Private Function ParseSigned(Unit As SourceUnit, ByVal Depth As Long) As Long
     End If
     Call TakeToken(Unit)
   Loop
-  Value = ParsePrimary(Unit, Depth)
+  Value = ParsePower(Unit, Depth)
   If HasError(Unit) Then Exit Function
   If Negative Then Value = MakeNode(Unit, NODE_NEGATE, SignToken, Value, 0)
   ParseSigned = Value
+End Function
+
+'Parses values joined by ^, worked out left to right (VB6, measured 2026-12-10: 2 ^ 3 ^ 2 is 64, and a sign
+'before them takes the whole power: -3 ^ 2 is -9). A sign after ^ takes the rest of the powers, as in VB6
+'(2 ^ -1 ^ 2 is 2 ^ -(1 ^ 2)); that nesting is counted in Depth. Returns its top node.
+Private Function ParsePower(Unit As SourceUnit, ByVal Depth As Long) As Long
+  Dim LeftNode As Long
+  Dim RightNode As Long
+  Dim Operator As Long
+
+  LeftNode = ParsePrimary(Unit, Depth)
+  If HasError(Unit) Then Exit Function
+  Do While SymbolIs(Unit, Unit.Cursor, "^")
+    Operator = TakeToken(Unit)
+    If (SymbolIs(Unit, Unit.Cursor, "-") Or SymbolIs(Unit, Unit.Cursor, "+")) Then
+      If (Depth >= MAX_PARENTHESES) Then
+        SetErrorAt Unit, Unit.Cursor, "A sign after ^ is nested too deeply (more than " & CStr(MAX_PARENTHESES) & " inside each other)."
+        Exit Function
+      End If
+      RightNode = ParseSigned(Unit, (Depth + 1))
+    Else
+      RightNode = ParsePrimary(Unit, Depth)
+    End If
+    If HasError(Unit) Then Exit Function
+    LeftNode = MakeNode(Unit, NODE_POWER, Operator, LeftNode, RightNode)
+  Loop
+  ParsePower = LeftNode
 End Function
 
 'Parses a number or an expression in parentheses. Returns its top node.
@@ -2678,9 +2705,7 @@ End Function
 Private Function IsUnsupportedOperator(Unit As SourceUnit, ByVal Token As Long) As Boolean
   Dim Text As String
 
-  If SymbolIs(Unit, Token, "^") Then
-    Text = "The operator " & TokenText(Unit, Token) & " is not supported yet."
-  ElseIf (TokenIs(Unit, Token, "like") Or TokenIs(Unit, Token, "is")) Then
+  If (TokenIs(Unit, Token, "like") Or TokenIs(Unit, Token, "is")) Then
     Text = "The operator " & TokenText(Unit, Token) & " is not supported yet."
   Else
     Exit Function

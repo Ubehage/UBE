@@ -1,0 +1,4 @@
+# A String in ^ is refused, as in the other arithmetic (VB6 would read it as a number when the program runs).
+compiler-exit = 1
+message = {source}(3,7): error:
+message = not supported yet

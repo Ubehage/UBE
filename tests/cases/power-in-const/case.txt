@@ -1,0 +1,4 @@
+# ^ in a Const is refused, as / (a Double).
+compiler-exit = 1
+message = {source}(1,13): error:
+message = / and ^) cannot be part of a constant's value yet

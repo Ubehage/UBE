@@ -161,6 +161,7 @@ Public Const NODE_ENUM As Long = 73       'an Enum: Token = its first token (Pub
 Public Const NODE_FLOAT As Long = 74      'a Single or Double number in an expression (TOKEN_FLOAT): Token = the number
 Public Const NODE_DIVIDE As Long = 75     'a / b: division with a fraction, a Double (a Single when both are Singles, or
                                           'a Single and a Byte, Integer or Boolean, as VB6)
+Public Const NODE_POWER As Long = 76      'a ^ b: always a Double (VB6), worked out by the library's Power (std-lib\Math.bas)
 
 'Numeric of an expression node, set by the checks: what kind of number it gives. 0 is a whole number of type
 'Long or larger (as UBE works out every whole number: 128 bits wide); NUMERIC_SMALL a whole number of type Byte,

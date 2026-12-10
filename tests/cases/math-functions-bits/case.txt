@@ -1,0 +1,9 @@
+# The exact bits of Sqr, Exp, Log, Sin, Cos, Tan, Atn and ^ (T19.5c) for 2880 inputs, a sample of a run of 75320
+# compared with VB6 (2026-12-10): of these, 2704 have VB6's bits (or VB6's error), 16 differ in the last bit, and
+# 160 are Sin, Cos or Tan of large angles, where VB6's processor is a few bits off and UBE gives the exact value
+# (checked with 700-bit arithmetic). The expected text is UBE's output: it keeps every bit from changing
+# unnoticed.
+compiler-exit = 0
+program-exit = 0
+program-output = expected.txt
+no-message = yes

@@ -3793,6 +3793,8 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
         End If
       Case NODE_DIVIDE
         EmitFloatDivide Unit, State, Node, Prefix
+      Case NODE_POWER
+        EmitPower Unit, State, Node, Prefix
       Case NODE_ADD, NODE_SUBTRACT, NODE_MULTIPLY
         Select Case Unit.Nodes(Node).Kind
           Case NODE_ADD
@@ -4585,6 +4587,21 @@ Private Sub EmitFloatDivide(Unit As SourceUnit, State As EmitState, ByVal Node A
   AddLine State, "  " & Name & " = fdiv " & Kind & " " & State.Values(Unit.Nodes(Node).FirstChild) & ", " & Divisor
   EmitFiniteCheck State, Name, Kind, Prefix
   State.Values(Node) = Name
+End Sub
+
+'Writes a ^ b (two Doubles; the checks made them so): a call of the library's Power (std-lib\Math.bas), which
+'raises the errors of VB6's ^ itself (5 and 6).
+Private Sub EmitPower(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
+  Dim Procedure As Long
+  Dim Temp As String
+
+  Procedure = FindLibraryProcedure(Unit, "math", "power")
+  Temp = NewTemp(State)
+  EmitStackCheck Unit, State, Procedure, Temp, Prefix, LIBRARY_STACK
+  AddLine State, "  " & Temp & " = notail call double " & CalledName(Unit, State, Procedure, False) & "(ptr %ctx, double " & _
+    State.Values(Unit.Nodes(Node).FirstChild) & ", double " & State.Values(Unit.Nodes(Node).LastChild) & ")"
+  EmitRaisedCheck State, Temp, Prefix
+  State.Values(Node) = Temp
 End Sub
 
 'Goes on when a Single or Double (Value, of IR type Kind: float or double) is finite; an infinite one, or one

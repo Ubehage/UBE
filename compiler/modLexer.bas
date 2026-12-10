@@ -232,8 +232,8 @@ Private Function ScanNumber(Unit As SourceUnit, ByRef Position As Long, ByVal Li
         SetError Unit, "A number with a point or an exponent is no whole number; it can only end in ! (Single) or # (Double), not in " & _
           CodePointsToText(Unit.Text, Position, 1) & ".", Line, ((Start - LineStart) + 1)
         Exit Function
-      Case 64&, 94&  ' @ ^
-        SetError Unit, "The type characters @ and ^ on numbers are not supported yet; only % (Integer), & (Long), && (LongLong), ! (Single) " & _
+      Case 64&  ' @ (a ^ after a number is the operator, as in VB6: 2^3)
+        SetError Unit, "The type character @ (Currency) on numbers is not supported yet; only % (Integer), & (Long), && (LongLong), ! (Single) " & _
           "and # (Double).", Line, ((Start - LineStart) + 1)
         Exit Function
     End Select
@@ -255,8 +255,8 @@ Private Function ScanNumber(Unit As SourceUnit, ByRef Position As Long, ByVal Li
         If (Position < Unit.TextLength) Then
           If (Unit.Text(Position) = 38&) Then Position = (Position + 1)
         End If
-      Case 64&, 94&  ' @ ^
-        SetError Unit, "The type characters @ and ^ on numbers are not supported yet; only % (Integer), & (Long), && (LongLong), ! (Single) " & _
+      Case 64&  ' @ (a ^ after a number is the operator, as in VB6: 2^3)
+        SetError Unit, "The type character @ (Currency) on numbers is not supported yet; only % (Integer), & (Long), && (LongLong), ! (Single) " & _
           "and # (Double).", Line, ((Start - LineStart) + 1)
         Exit Function
     End Select

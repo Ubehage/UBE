@@ -1,5 +1,11 @@
 UBE: list of changes, newest first.
 
+- **0.0.74** (2026-12-10): `Sqr`, `Exp`, `Log`, `Sin`, `Cos`, `Tan`, `Atn` and the operator `^`, as in VB6
+  (`^` left to right, `-3 ^ 2` is -9, `2^3` without spaces works, errors 5 and 6 as VB6). The results are
+  within one last bit of the exact value, written in UBE's own library without a C library. They match VB6's
+  bits, or are one last bit apart, except for large angles in `Sin`, `Cos` and `Tan`, where VB6 is a few
+  digits off and UBE gives the exact value.
+
 - **0.0.73** (2026-12-10): `Int`, `Fix`, `Abs`, `Sgn` and `Round` of a `Single` or `Double`, and `CInt`,
   `CSng` and `CDbl`, as measured in VB6: `Int(-2.5)` is -3, `Fix(-2.5)` is -2, and the result keeps its type
   (`Sgn` and `CInt` give an Integer). `Round` without places rounds halves to even as VB6 does

@@ -4629,6 +4629,16 @@ Private Function SetNumeric(Unit As SourceUnit, ByVal Node As Long) As Boolean
         Unit.Nodes(LeftNode).Wanted = Numeric
         Unit.Nodes(RightNode).Wanted = Numeric
       End If
+    Case NODE_POWER
+      'Always a Double, of two Doubles (VB6), worked out by the library's Power.
+      If (FindLibraryProcedure(Unit, "math", "power") = 0) Then
+        SetErrorAt Unit, Unit.Nodes(Node).Token, "^ needs Power in the module Math of UBE's library, and the library has none or an older one. " & _
+          "Use the library that comes with this version of UBE."
+        Exit Function
+      End If
+      Numeric = TYPE_DOUBLE
+      Unit.Nodes(LeftNode).Wanted = TYPE_DOUBLE
+      Unit.Nodes(RightNode).Wanted = TYPE_DOUBLE
     Case NODE_INT_DIVIDE, NODE_MOD, NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP
       If ((LeftNumeric = NUMERIC_SMALL) And (RightNumeric = NUMERIC_SMALL)) Then Numeric = NUMERIC_SMALL
     Case NODE_NOT
@@ -4704,7 +4714,7 @@ End Sub
 Private Function ExpressionStart(Unit As SourceUnit, ByVal Node As Long) As Long
   Do
     Select Case Unit.Nodes(Node).Kind
-      Case NODE_ADD, NODE_SUBTRACT, NODE_MULTIPLY, NODE_INT_DIVIDE, NODE_MOD, NODE_COMPARE, NODE_CONCAT, NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP
+      Case NODE_ADD, NODE_SUBTRACT, NODE_MULTIPLY, NODE_INT_DIVIDE, NODE_MOD, NODE_COMPARE, NODE_CONCAT, NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP, NODE_POWER
         Node = Unit.Nodes(Node).FirstChild
       Case Else
         Exit Do
@@ -5163,8 +5173,8 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
         Values(Node) = WholeNot(WholeBitwise(LeftValue, RightValue, "xor"))
       Case NODE_IMP
         Values(Node) = WholeBitwise(WholeNot(LeftValue), RightValue, "or")
-      Case NODE_FLOAT, NODE_DIVIDE
-        SetErrorAt Unit, Unit.Nodes(Node).Token, "Single and Double values (numbers with a point, an exponent, ! or #, and /) cannot be part of " & _
+      Case NODE_FLOAT, NODE_DIVIDE, NODE_POWER
+        SetErrorAt Unit, Unit.Nodes(Node).Token, "Single and Double values (numbers with a point, an exponent, ! or #, / and ^) cannot be part of " & _
           "a constant's value yet."
         Exit Function
       Case Else
