@@ -2394,7 +2394,7 @@ Private Function IsArrayBoundCall(Unit As SourceUnit, Scope As NameScope, ByVal 
 End Function
 
 'Tells whether the name of an array (Node, in an expression that ends at Top) is alone the first argument of
-'LBound or UBound, where a whole array may stand. The call comes right after its last argument.
+'LBound, UBound or Join, where a whole array may stand. The call comes right after its last argument.
 Private Function IsArrayArgument(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long, ByVal Top As Long) As Boolean
   Dim Argument As Long
   Dim Last As Long
@@ -2409,7 +2409,11 @@ Private Function IsArrayArgument(Unit As SourceUnit, Scope As NameScope, ByVal N
   If ((Last + 1) > Top) Then Exit Function
   If (Unit.Nodes(Last + 1).Kind <> NODE_CALL) Then Exit Function
   If (Unit.Nodes(Last + 1).FirstChild <> Argument) Then Exit Function
-  IsArrayArgument = IsArrayBoundCall(Unit, Scope, (Last + 1))
+  If IsArrayBoundCall(Unit, Scope, (Last + 1)) Then
+    IsArrayArgument = True
+  ElseIf Not HasError(Unit) Then
+    IsArrayArgument = (StringFunctionOf(Unit, Scope, (Last + 1)) = STRING_FUNCTION_JOIN)
+  End If
 End Function
 
 'Tells whether a name (Node, in an expression that ends at Top) is alone and without parentheses around it an
@@ -2650,6 +2654,8 @@ Private Function StringFunctionKind(ByVal Folded As String) As Long
       StringFunctionKind = STRING_FUNCTION_INSTR
     Case "clng"
       StringFunctionKind = STRING_FUNCTION_CLNG
+    Case "join"
+      StringFunctionKind = STRING_FUNCTION_JOIN
   End Select
 End Function
 
@@ -2671,7 +2677,7 @@ Private Function IsStringArgument(ByVal Which As Long, ByVal Position As Long) A
   If ((Which = STRING_FUNCTION_CHRW) Or (Which = STRING_FUNCTION_CSTR)) Then Exit Function
   If (Which = STRING_FUNCTION_STRING) Then
     IsStringArgument = (Position = 2)
-  ElseIf (Which = STRING_FUNCTION_STRCOMP) Or (Which = STRING_FUNCTION_INSTR) Then
+  ElseIf (Which = STRING_FUNCTION_STRCOMP) Or (Which = STRING_FUNCTION_INSTR) Or (Which = STRING_FUNCTION_JOIN) Then
     IsStringArgument = (Position <= 2)
   ElseIf (Which = STRING_FUNCTION_INSTR_START) Then
     IsStringArgument = (Position >= 2)
@@ -2707,6 +2713,12 @@ Private Function CheckStringFunction(Unit As SourceUnit, ByVal CallNode As Long,
   End If
   If ((Which = STRING_FUNCTION_INSTR) And (Given = 3)) Then Which = STRING_FUNCTION_INSTR_START
   Argument = Unit.Nodes(CallNode).FirstChild
+  If (Which = STRING_FUNCTION_JOIN) Then
+    If Not CheckJoinArray(Unit, Argument, Name) Then Exit Function
+    If (Given = 1) Then Which = STRING_FUNCTION_JOIN_SPACED
+    Position = 1
+    Argument = Unit.Nodes(Argument).NextSibling
+  End If
   Do While (Argument <> 0)
     Position = (Position + 1)
     Top = Unit.Nodes(Argument).FirstChild
@@ -2767,6 +2779,43 @@ Private Function CheckStringFunction(Unit As SourceUnit, ByVal CallNode As Long,
   CheckStringFunction = True
 End Function
 
+'Checks Join's first argument (Argument, checked; Name: Join as written): only the name of a String array,
+'alone: a fixed or a dynamic one, also in a record or an array parameter. It is passed itself (ARGUMENT_ARRAY),
+'as to an array parameter. An array of numbers is not supported yet (VB6 would make its elements Strings).
+'Returns False after recording an error.
+Private Function CheckJoinArray(Unit As SourceUnit, ByVal Argument As Long, ByVal Name As String) As Boolean
+  Dim Top As Long
+  Dim Variable As Long
+
+  Top = Unit.Nodes(Argument).FirstChild
+  If (Unit.Nodes(Top).Kind = NODE_NAME) Then
+    If (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token) Then
+      If (Unit.Nodes(Top).Member <> 0) Then
+        'An array in a record (R.V).
+        If (Unit.Nodes(Unit.Nodes(Top).Member).Bounds <> 0) Then Variable = Unit.Nodes(Top).Member
+      ElseIf (Unit.Nodes(Top).Link <> 0) Then
+        Variable = Unit.Nodes(Top).Link
+        If (Unit.Nodes(Variable).Kind <> NODE_DIM) Then
+          Variable = 0
+        ElseIf (Unit.Nodes(Variable).Bounds = 0) Then
+          Variable = 0
+        End If
+      End If
+    End If
+  End If
+  If (Variable = 0) Then
+    SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " needs the name of a String array as its first argument, as in " & Name & "(A, "","")."
+    Exit Function
+  End If
+  If (Unit.Nodes(Variable).Flags <> TYPE_STRING) Then
+    SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " needs the name of a String array as its first argument; " & TokenText(Unit, Unit.Nodes(Top).Token) & _
+      " is an array of " & TypeTitle(Unit.Nodes(Variable).Flags, False) & " (VB6 would make its elements Strings; not supported yet)."
+    Exit Function
+  End If
+  Unit.Nodes(Argument).Flags = ARGUMENT_ARRAY
+  CheckJoinArray = True
+End Function
+
 'Tells whether StrComp's third argument (Top, checked) is vbBinaryCompare: a constant 0. Otherwise records why
 'it is not supported yet: vbTextCompare (1) compares by the PC's regional settings, a variable may hold any
 'value, and VB6 gives error 5 for most others (measured 2026-12-10).
@@ -2790,13 +2839,15 @@ Private Function IsBinaryCompare(Unit As SourceUnit, ByVal Top As Long) As Boole
 End Function
 
 'Tells whether a string function takes Given arguments: Mid$, StrComp and InStr 2 or 3, Left$, Right$ and
-'String$ 2, AscW, ChrW$, CStr and CLng 1.
+'String$ 2, AscW, ChrW$, CStr and CLng 1, Join 1 or 2.
 Private Function IsStringFunctionCount(ByVal Which As Long, ByVal Given As Long) As Boolean
   Select Case Which
     Case STRING_FUNCTION_MID, STRING_FUNCTION_STRCOMP, STRING_FUNCTION_INSTR
       IsStringFunctionCount = ((Given = 2) Or (Given = 3))
     Case STRING_FUNCTION_ASCW, STRING_FUNCTION_CHRW, STRING_FUNCTION_CSTR, STRING_FUNCTION_CLNG
       IsStringFunctionCount = (Given = 1)
+    Case STRING_FUNCTION_JOIN
+      IsStringFunctionCount = ((Given = 1) Or (Given = 2))
     Case Else
       IsStringFunctionCount = (Given = 2)
   End Select
@@ -2829,6 +2880,9 @@ Private Sub ReportStringFunctionArguments(Unit As SourceUnit, ByVal Token As Lon
         "find, as in " & Name & "(S, ""x"") or " & Name & "(2, S, ""x""); a comparison is not supported yet"
     Case STRING_FUNCTION_CLNG
       Needed = " takes 1 argument: the number or String it makes a Long, as in " & Name & "(S)"
+    Case STRING_FUNCTION_JOIN
+      Needed = " takes 1 or 2 arguments: the name of a String array and, if wanted, the String to put between its elements (a space " & _
+        "when it is left out), as in " & Name & "(A, "","")"
     Case Else
       Needed = " takes 2 arguments: how many characters, and the String whose first character it repeats, as in " & Name & "(3, ""a"")"
   End Select

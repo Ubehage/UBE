@@ -1575,8 +1575,8 @@ End Sub
 'error 6; Mid$ without a length gets the largest LongLong), and raises the function's errors itself. The new
 'String goes into a temporary slot (%c<node>); a number (AscW, StrComp, InStr, CLng) is widened. StrComp's
 'third argument (vbBinaryCompare, checked) is left out; InStr without a start gets 1. CLng of a number calls
-'nothing: the number must fit a Long (else error 6). The arguments' temporary Strings are
-'freed then.
+'nothing: the number must fit a Long (else error 6). Join gets the place of its array (the address of the
+'place that holds the address of the array's block). The arguments' temporary Strings are freed then.
 Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
   Dim Argument As Long
   Dim Value As String
@@ -1597,7 +1597,10 @@ Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Nod
     If ((Unit.Nodes(Node).Extra = STRING_FUNCTION_STRCOMP) And (Position = 3)) Then Exit Do
     Value = State.Values(Unit.Nodes(Argument).FirstChild)
     If (Len(Arguments) > 0) Then Arguments = Arguments & ", "
-    If IsStringValue(Unit, Unit.Nodes(Argument).FirstChild) Then
+    If (Unit.Nodes(Argument).Flags = ARGUMENT_ARRAY) Then
+      'Join's array: the address of its place (EmitMemoryArgument).
+      Arguments = Arguments & "i64 " & State.Values(Argument)
+    ElseIf IsStringValue(Unit, Unit.Nodes(Argument).FirstChild) Then
       Arguments = Arguments & "i64 " & Value
     Else
       Arguments = Arguments & "i64 " & EmitLongLongValue(State, Value, Prefix)
@@ -3390,7 +3393,7 @@ Private Sub EmitBlockItem(State As EmitState, ByVal Block As String, ByVal Index
   AddLine State, "  store i64 " & Value & ", ptr " & Block & ".i" & CStr(Index)
 End Sub
 
-'Writes an argument of VarPtr, a Peek or a Poke (it has no parameter): VarPtr's passes the address of its
+'Writes an argument of VarPtr, a Peek, a Poke or Join's array (it has no parameter): VarPtr's passes the address of its
 'variable ("ptr <address>"); an address must fit a LongPtr (else error 6: the statement ends before the next
 'argument is worked out) and becomes an i64; a Poke's value stays as it is, its Poke checks it.
 Private Sub EmitMemoryArgument(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
@@ -3409,6 +3412,11 @@ Private Sub EmitMemoryArgument(Unit As SourceUnit, State As EmitState, ByVal Nod
       AddLine State, "  br i1 " & Name & ".fits, label %" & Mid$(Name, 2) & ".pass, label %" & Prefix & ".overflow"
       AddLine State, Mid$(Name, 2) & ".pass:"
       AddLine State, "  " & Name & " = trunc i128 " & Value & " to i64"
+      State.Values(Node) = Name
+    Case ARGUMENT_ARRAY
+      'Join's array: the address of the place that holds its block's address, as an i64 (EmitArrayPlace).
+      Name = NewTemp(State)
+      AddLine State, "  " & Name & " = ptrtoint ptr " & EmitArrayPlace(Unit, State, Node) & " to i64"
       State.Values(Node) = Name
     Case Else
       State.Values(Node) = Value

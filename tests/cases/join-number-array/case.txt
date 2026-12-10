@@ -1,0 +1,4 @@
+# Join of an array of numbers is refused (VB6 would make its numbers Strings; only String arrays are supported).
+compiler-exit = 1
+message = {source}(4,12): error:
+message = Join needs the name of a String array as its first argument; A is an array of Long

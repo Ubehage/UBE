@@ -57,12 +57,12 @@ The road ahead:
   of several modules (also `Module2.S`), a library written in UBE (so far `Abs`, `Sgn` and the console), and the first
   strings (`Dim S As String`, `S = "text"`, `S = T & "x"`, comparisons, `Len`, `Mid$`, `Left$`, `Right$`,
   `AscW`, `ChrW$`, `String$`, the `Mid$` statement, String parameters and Functions that return a String,
-  String constants, `vbCrLf` and the other built-in constants, `StrComp`, `InStr`, `CStr`, `CLng`, `Select Case` on Strings, arrays of Strings, Strings in a `Type`, a String stored in a
+  String constants, `vbCrLf` and the other built-in constants, `StrComp`, `InStr`, `CStr`, `CLng`, `Join`, `Select Case` on Strings, arrays of Strings, Strings in a `Type`, a String stored in a
   number and back), and the console (`Console.WriteLine "Hello"`, `S = Console.ReadLine()`, `Console.InKey()`,
   `Console.Color 14, 1`).
-- **Tested:** over 1700 test cases, and a test that feeds the compiler over six thousand damaged files:
+- **Tested:** over 1900 test cases, and a test that feeds the compiler over six thousand damaged files:
   it never crashes.
-- **Next:** the rest of the VB6 the compiler's own source uses: `Join`, `Err.Description` and a few more.
+- **Next:** the rest of the VB6 the compiler's own source uses: `Err.Description`, `Hex$` and a few more.
 
 ## Frequently Asked Questions
 

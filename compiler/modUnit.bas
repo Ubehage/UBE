@@ -152,6 +152,8 @@ Public Const STRING_FUNCTION_INSTR As Long = 10        'InStr(Text, Part)
 Public Const STRING_FUNCTION_INSTR_START As Long = 11  'InStr(Start, Text, Part) (set by the checks)
 Public Const STRING_FUNCTION_CLNG As Long = 12         'CLng of a String
 Public Const STRING_FUNCTION_CLNG_NUMBER As Long = 13  'CLng of a number or Boolean (set by the checks): no routine
+Public Const STRING_FUNCTION_JOIN As Long = 14         'Join(A, Separator) of a String array
+Public Const STRING_FUNCTION_JOIN_SPACED As Long = 15  'Join(A): " " between the elements (set by the checks)
 
 'UBE's built-in constants (VB6's): their places in SourceUnit.BuiltInConstants.
 Public Const BUILT_IN_VBCR As Long = 1
@@ -612,6 +614,10 @@ Public Function StringFunctionRoutine(ByVal Which As Long) As String
       StringFunctionRoutine = "StringToLong"
     Case STRING_FUNCTION_CLNG_NUMBER
       StringFunctionRoutine = ""
+    Case STRING_FUNCTION_JOIN
+      StringFunctionRoutine = "StringJoinArray"
+    Case STRING_FUNCTION_JOIN_SPACED
+      StringFunctionRoutine = "StringJoinSpaced"
     Case Else
       StringFunctionRoutine = "StringRepeat"
   End Select

@@ -1,0 +1,4 @@
+# Join's separator must be a String.
+compiler-exit = 1
+message = {source}(4,15): error:
+message = Join needs a String as its second argument

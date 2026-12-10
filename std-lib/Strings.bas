@@ -304,6 +304,80 @@ Private Function StringFind(ByVal Start As LongLong, ByVal Text As LongPtr, ByVa
   Next Index
 End Function
 
+'Returns the elements of a String array joined, Separator between every two (VB6: Join). Place holds the
+'address of the array's block (0: a dynamic array without elements, which gives "" as in VB6). An array of
+'more than one dimension is error 5 (VB6, measured 2026-12-10). Without memory: error 7.
+Private Function StringJoinArray(ByVal Place As LongPtr, ByVal Separator As LongPtr) As LongPtr
+  Dim Fault As Long
+
+  StringJoinArray = StringJoinElements(Place, Separator, Fault)
+  If (Fault <> 0) Then Err.Raise Fault
+End Function
+
+'Returns the elements of a String array joined with a space between every two (VB6: Join without its
+'separator). The space is a String of this routine's own: its length, then the character and the 0 after it.
+Private Function StringJoinSpaced(ByVal Place As LongPtr) As LongPtr
+  Dim Space(0 To 1) As LongLong
+  Dim Fault As Long
+
+  Space(0) = 1
+  Space(1) = 32
+  StringJoinSpaced = StringJoinElements(Place, VarPtr(Space(1)), Fault)
+  If (Fault <> 0) Then Err.Raise Fault
+End Function
+
+'Does the work of StringJoinArray: the result is made once. An error number goes into Fault (5 or 7), the
+'result is then 0.
+Private Function StringJoinElements(ByVal Place As LongPtr, ByVal Separator As LongPtr, ByRef Fault As Long) As LongPtr
+  Dim Block As LongPtr
+  Dim Dimensions As LongLong
+  Dim Count As LongLong
+  Dim Elements As LongPtr
+  Dim Item As LongPtr
+  Dim Index As LongLong
+  Dim Length As LongLong
+  Dim SeparatorLength As LongLong
+  Dim ItemLength As LongLong
+  Dim Text As LongPtr
+  Dim Position As LongLong
+
+  Call PlatformCopy(VarPtr(Block), Place, 8)
+  If (Block = 0) Then Exit Function
+  Call PlatformCopy(VarPtr(Dimensions), Block, 8)
+  If (Dimensions <> 1) Then
+    Fault = 5
+    Exit Function
+  End If
+  Call PlatformCopy(VarPtr(Count), (Block + 8), 8)
+  If (Count = 0) Then Exit Function
+  Call PlatformCopy(VarPtr(Elements), (Block + 32), 8)
+  SeparatorLength = StringLength(Separator)
+  Length = (SeparatorLength * (Count - 1))
+  For Index = 0 To (Count - 1)
+    Call PlatformCopy(VarPtr(Item), (Elements + (Index * 8)), 8)
+    Length = (Length + StringLength(Item))
+  Next Index
+  If (Length = 0) Then Exit Function
+  Text = StringMake(Length)
+  If (Text = 0) Then
+    Fault = 7
+    Exit Function
+  End If
+  For Index = 0 To (Count - 1)
+    If ((Index > 0) And (SeparatorLength > 0)) Then
+      Call PlatformCopy((Text + (Position * 2)), Separator, (SeparatorLength * 2))
+      Position = (Position + SeparatorLength)
+    End If
+    Call PlatformCopy(VarPtr(Item), (Elements + (Index * 8)), 8)
+    ItemLength = StringLength(Item)
+    If (ItemLength > 0) Then
+      Call PlatformCopy((Text + (Position * 2)), Item, (ItemLength * 2))
+      Position = (Position + ItemLength)
+    End If
+  Next Index
+  StringJoinElements = Text
+End Function
+
 'Returns the Long a String reads as (VB6: CLng of a String), by the rules of StringToWhole, the same on every
 'PC (VB6 uses the regional settings). Beyond a Long: error 6 (Overflow).
 Private Function StringToLong(ByVal Text As LongPtr) As LongLong
