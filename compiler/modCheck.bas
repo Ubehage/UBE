@@ -2600,6 +2600,10 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
     SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Sub; it has no value. Only a Function gives a value."
     Exit Function
   End If
+  If IsLibraryProcedure(Unit, Found) Then
+    Found = FloatVersion(Unit, CallNode, Found, Kinds)
+    If (Found = 0) Then Exit Function
+  End If
   Unit.Nodes(CallNode).Link = Found
   Argument = Unit.Nodes(CallNode).FirstChild
   Parameter = NextParameter(Unit, Unit.Nodes(Found).FirstChild)
@@ -2770,6 +2774,50 @@ Private Function ArrangeNamedArguments(Unit As SourceUnit, ByVal CallNode As Lon
   ArrangeNamedArguments = True
 End Function
 
+'Returns the procedure a call (CallNode; its arguments checked, what they give in Kinds) of a procedure of the
+'library (Procedure) calls. The library's Abs, Sgn, Int, Fix and Round take whole numbers; with a Single or
+'Double as the first argument, or a String (VB6 reads it as a Double), the call goes to the version for that
+'type instead, which keeps the fraction and gives that type, as VB6 does (Sgn an Integer): AbsDouble and the
+'like in Math, StringRoundDouble and StringRoundSingle in Strings. Every other call keeps Procedure. Returns 0
+'after recording that the library has no such version.
+Private Function FloatVersion(Unit As SourceUnit, ByVal CallNode As Long, ByVal Procedure As Long, Kinds() As Long) As Long
+  Dim Name As String
+  Dim Argument As Long
+  Dim Top As Long
+  Dim Numeric As Long
+  Dim Module As String
+  Dim Version As String
+
+  FloatVersion = Procedure
+  Name = TokenText(Unit, Unit.Nodes(Procedure).Extra)
+  Select Case FoldName(Name)
+    Case "abs", "sgn", "int", "fix", "round"
+    Case Else
+      Exit Function
+  End Select
+  If (Procedure <> FindLibraryProcedure(Unit, "math", FoldName(Name))) Then Exit Function
+  Argument = Unit.Nodes(CallNode).FirstChild
+  If (Argument = 0) Then Exit Function
+  If (Unit.Nodes(Argument).Qualifier <> 0) Then Exit Function
+  Top = Unit.Nodes(Argument).FirstChild
+  If ((Top = 0) Or (Top > Argument)) Then Exit Function
+  If (Kinds(Top) = VALUE_STRING) Then Numeric = TYPE_DOUBLE Else Numeric = Unit.Nodes(Top).Numeric
+  If Not IsFloatType(Numeric) Then Exit Function
+  If (FoldName(Name) = "round") Then
+    Module = "Strings"
+    Version = "StringRound"
+  Else
+    Module = "Math"
+    Version = Name
+  End If
+  If (Numeric = TYPE_SINGLE) Then Version = Version & "Single" Else Version = Version & "Double"
+  FloatVersion = FindLibraryProcedure(Unit, FoldName(Module), FoldName(Version))
+  If (FloatVersion = 0) Then
+    SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " of " & TypeTitle(Numeric, True) & " needs " & Version & " in the module " & Module & _
+      " of UBE's library, and the library has none or an older one. Use the library that comes with this version of UBE."
+  End If
+End Function
+
 'Tells whether a procedure (as seen from this unit) is UBE's own, a procedure of its library.
 Private Function IsLibraryProcedure(Unit As SourceUnit, ByVal Procedure As Long) As Boolean
   If (Unit.FirstLibrary = 0) Then Exit Function
@@ -2807,15 +2855,6 @@ Private Function CheckArgumentKind(Unit As SourceUnit, Scope As NameScope, ByVal
   If ((Unit.Nodes(Parameter).Flags = TYPE_RECORD) Or (ReferenceType(Unit, Top) = TYPE_RECORD)) Then Exit Function
   'A String read as a number stays a String until the library reads it.
   If ((Unit.Nodes(Parameter).Bounds = 0) And (Kinds(Top) <> VALUE_STRING)) Then SetStoreWanted Unit, Top, Unit.Nodes(Parameter).Flags
-  If IsFloatType(Unit.Nodes(Top).Numeric) Then
-    'The library's Abs and Sgn take whole numbers: rounding first would change what they give (T19.5c).
-    If ((Procedure = FindLibraryProcedure(Unit, "math", "abs")) Or (Procedure = FindLibraryProcedure(Unit, "math", "sgn"))) Then
-      SetErrorAt Unit, ExpressionStart(Unit, Top), "This is " & TypeTitle(Unit.Nodes(Top).Numeric, True) & "; " & _
-        TokenText(Unit, Unit.Nodes(Procedure).Extra) & " of a Single or Double is not supported yet."
-      CheckArgumentKind = False
-      Exit Function
-    End If
-  End If
   IsString = (Kinds(Top) = VALUE_STRING)
   If ((Unit.Nodes(Parameter).Flags = TYPE_STRING) = IsString) Then Exit Function
   If (Unit.Nodes(Parameter).Link <> PARAMETER_BYREF) Then

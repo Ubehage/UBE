@@ -41,14 +41,14 @@ The road ahead:
   program, byte for byte (only the link time differs), in about 27 seconds, and passes every test.
 
 - **Works today:** a real 64-bit program of a few KB, with no runtime DLL. What the compiler understands so far:
-  - **Numbers:** whole numbers, `Single` and `Double`, constants and `Enum`; all arithmetic, comparisons and logic.
+  - **Numbers:** whole numbers, `Single` and `Double`, constants and `Enum`; all arithmetic, comparisons and logic; `Int`, `Fix`, `Round`, `Abs` and the conversions (`CInt`, `CDbl` and the like).
   - **Program flow:** `If`, `Select Case`, every kind of loop, `GoTo`, and VB6's run-time errors (`On Error`, `Err`, `Resume`).
   - **Procedures:** `Sub` and `Function` with `ByVal`, `ByRef`, `Optional` and named arguments; `Static` variables; programs of several modules; procedures in DLLs (`Declare`).
   - **Data:** strings and most of VB6's string functions, arrays (fixed and dynamic), and user-defined types (`Type`).
   - **Memory:** `VarPtr`, `PeekLong`, `PokeLong` and the like.
   - **The console:** writing, reading lines and keys, and colors, in a console window or to and from files and other programs. Still to come: clearing the screen, moving the cursor, the window title.
 - **Tested:** over 2100 test cases, and a test that feeds the compiler thousands of damaged files: it never crashes.
-- **Next:** the functions of `Single` and `Double` (`Int`, `Round`, `^` and the like), then `Currency`, `Date`, `Variant`, classes and objects; later an IDE, and Linux and macOS.
+- **Next:** the rest of the math for `Single` and `Double` (`^`, `Sqr`, `Sin` and the like, `Val`), then `Currency`, `Date`, `Variant`, classes and objects; later an IDE, and Linux and macOS.
 
 ## Frequently Asked Questions
 

@@ -976,30 +976,17 @@ End Function
 'away from zero, without the zeros at the end; "E" and a power of ten with a sign and at least two digits
 '(1E+15, 1.5E-07) from 10^Precision up, and below 1 when the digits would reach past Precision places after the
 'point (0.000000000000001 but 1.5E-15). Zero (also -0) is "0"; VB6's texts for the infinities and NaN.
-'The exact value is worked out in decimal: the 53 bits times 2^Power, or times 5^-Power with the point moved,
-'in limbs of 9 digits, so no digit is guessed.
+'The digits come from StringFloatDigits.
 Private Function StringFromFloat(ByVal Number As Double, ByVal Precision As Long) As LongPtr
+  Dim Significand As LongLong
   Dim Bits As LongLong
   Dim Negative As Boolean
   Dim Field As LongLong
   Dim Mantissa As LongLong
-  Dim Power As Long
-  Dim Limbs(0 To 89) As LongLong
-  Dim Count As Long
-  Dim Point As Long
-  Dim Rest As Long
-  Dim Factor As LongLong
-  Dim Steps As Long
-  Dim Carry As LongLong
-  Dim Value As LongLong
   Dim Index As Long
-  Dim Tens(0 To 9) As LongLong
-  Dim TopDigits As Long
-  Dim Total As Long
   Dim Exponent As Long
   Dim Digits(0 To 16) As Long
   Dim Used As Long
-  Dim Position As Long
   Dim Units(0 To 39) As Integer
   Dim Length As Long
   Dim Text As LongPtr
@@ -1017,95 +1004,11 @@ Private Function StringFromFloat(ByVal Number As Double, ByVal Precision As Long
     Units(0) = 48
     Length = 1
   Else
-    If (Field = 0) Then
-      Power = -1074
-    Else
-      Mantissa = (Mantissa + 4503599627370496)
-      Power = (Field - 1075)
-    End If
-    Tens(0) = 1
-    For Index = 1 To 9
-      Tens(Index) = (Tens(Index - 1) * 10)
+    Call StringFloatDigits(Field, Mantissa, Precision, Significand, Used, Exponent)
+    For Index = (Used - 1) To 0 Step -1
+      Digits(Index) = (Significand Mod 10)
+      Significand = (Significand \ 10)
     Next Index
-    Limbs(0) = (Mantissa Mod 1000000000)
-    Limbs(1) = (Mantissa \ 1000000000)
-    If (Limbs(1) = 0) Then Count = 1 Else Count = 2
-    'Times 2^Power (2^29 at a time) or 5^-Power (5^13 at a time): a limb times the factor fits a LongLong.
-    If (Power < 0) Then
-      Point = Power
-      Rest = -Power
-    Else
-      Rest = Power
-    End If
-    Do While (Rest > 0)
-      If (Power > 0) Then
-        If (Rest >= 29) Then Steps = 29 Else Steps = Rest
-        Factor = 1
-        For Index = 1 To Steps
-          Factor = (Factor * 2)
-        Next Index
-      Else
-        If (Rest >= 13) Then Steps = 13 Else Steps = Rest
-        Factor = 1
-        For Index = 1 To Steps
-          Factor = (Factor * 5)
-        Next Index
-      End If
-      Carry = 0
-      For Index = 0 To (Count - 1)
-        Value = ((Limbs(Index) * Factor) + Carry)
-        Limbs(Index) = (Value Mod 1000000000)
-        Carry = (Value \ 1000000000)
-      Next Index
-      Do While (Carry > 0)
-        Limbs(Count) = (Carry Mod 1000000000)
-        Carry = (Carry \ 1000000000)
-        Count = (Count + 1)
-      Loop
-      Rest = (Rest - Steps)
-    Loop
-    'The digits: the highest limb has 1 to 9, every other 9. Exponent: the power of ten of the first digit.
-    TopDigits = 1
-    Do While (TopDigits < 9)
-      If (Limbs(Count - 1) < Tens(TopDigits)) Then Exit Do
-      TopDigits = (TopDigits + 1)
-    Loop
-    Total = (TopDigits + (9 * (Count - 1)))
-    Exponent = ((Total - 1) + Point)
-    Used = (Precision + 1)
-    If (Used > Total) Then Used = Total
-    For Index = 0 To (Used - 1)
-      If (Index < TopDigits) Then
-        Digits(Index) = ((Limbs(Count - 1) \ Tens(TopDigits - 1 - Index)) Mod 10)
-      Else
-        Position = (Index - TopDigits)
-        Digits(Index) = ((Limbs(Count - 2 - (Position \ 9)) \ Tens(8 - (Position Mod 9))) Mod 10)
-      End If
-    Next Index
-    'Rounded to Precision digits, a 5 up (away from zero, VB6); all nines become 1 and a power of ten more.
-    If (Used > Precision) Then
-      Used = Precision
-      If (Digits(Precision) >= 5) Then
-        Index = (Precision - 1)
-        Do
-          If (Digits(Index) < 9) Then
-            Digits(Index) = (Digits(Index) + 1)
-            Exit Do
-          End If
-          Digits(Index) = 0
-          If (Index = 0) Then
-            Digits(0) = 1
-            Exponent = (Exponent + 1)
-            Exit Do
-          End If
-          Index = (Index - 1)
-        Loop
-      End If
-    End If
-    Do While (Used > 1)
-      If (Digits(Used - 1) <> 0) Then Exit Do
-      Used = (Used - 1)
-    Loop
     If Negative Then
       Units(0) = 45
       Length = 1
@@ -1163,6 +1066,224 @@ Private Function StringFromFloat(ByVal Number As Double, ByVal Precision As Long
   If (Text = 0) Then Err.Raise 7
   Call PlatformCopy(Text, VarPtr(Units(0)), (Length * 2))
   StringFromFloat = Text
+End Function
+
+'Works out a finite floating-point number that is not 0 (Field: its exponent's bits, Mantissa: its 52 bits) to
+'Precision significant digits, as StringFromFloat writes it: its exact value rounded, halves away from zero.
+'Significand gets the digits as a whole number without the zeros at the end, Used how many digits it has, and
+'Exponent the power of ten of the first. The exact value is worked out in decimal: the 53 bits times 2^Power,
+'or times 5^-Power with the point moved, in limbs of 9 digits, so no digit is guessed.
+Private Sub StringFloatDigits(ByVal Field As LongLong, ByVal Mantissa As LongLong, ByVal Precision As Long, ByRef Significand As LongLong, ByRef Used As Long, ByRef Exponent As Long)
+  Dim Power As Long
+  Dim Limbs(0 To 89) As LongLong
+  Dim Count As Long
+  Dim Point As Long
+  Dim Rest As Long
+  Dim Factor As LongLong
+  Dim Steps As Long
+  Dim Carry As LongLong
+  Dim Value As LongLong
+  Dim Index As Long
+  Dim Tens(0 To 9) As LongLong
+  Dim TopDigits As Long
+  Dim Total As Long
+  Dim Digits(0 To 16) As Long
+  Dim Position As Long
+
+  If (Field = 0) Then
+    Power = -1074
+  Else
+    Mantissa = (Mantissa + 4503599627370496)
+    Power = (Field - 1075)
+  End If
+  Tens(0) = 1
+  For Index = 1 To 9
+    Tens(Index) = (Tens(Index - 1) * 10)
+  Next Index
+  Limbs(0) = (Mantissa Mod 1000000000)
+  Limbs(1) = (Mantissa \ 1000000000)
+  If (Limbs(1) = 0) Then Count = 1 Else Count = 2
+  'Times 2^Power (2^29 at a time) or 5^-Power (5^13 at a time): a limb times the factor fits a LongLong.
+  If (Power < 0) Then
+    Point = Power
+    Rest = -Power
+  Else
+    Rest = Power
+  End If
+  Do While (Rest > 0)
+    If (Power > 0) Then
+      If (Rest >= 29) Then Steps = 29 Else Steps = Rest
+      Factor = 1
+      For Index = 1 To Steps
+        Factor = (Factor * 2)
+      Next Index
+    Else
+      If (Rest >= 13) Then Steps = 13 Else Steps = Rest
+      Factor = 1
+      For Index = 1 To Steps
+        Factor = (Factor * 5)
+      Next Index
+    End If
+    Carry = 0
+    For Index = 0 To (Count - 1)
+      Value = ((Limbs(Index) * Factor) + Carry)
+      Limbs(Index) = (Value Mod 1000000000)
+      Carry = (Value \ 1000000000)
+    Next Index
+    Do While (Carry > 0)
+      Limbs(Count) = (Carry Mod 1000000000)
+      Carry = (Carry \ 1000000000)
+      Count = (Count + 1)
+    Loop
+    Rest = (Rest - Steps)
+  Loop
+  'The digits: the highest limb has 1 to 9, every other 9. Exponent: the power of ten of the first digit.
+  TopDigits = 1
+  Do While (TopDigits < 9)
+    If (Limbs(Count - 1) < Tens(TopDigits)) Then Exit Do
+    TopDigits = (TopDigits + 1)
+  Loop
+  Total = (TopDigits + (9 * (Count - 1)))
+  Exponent = ((Total - 1) + Point)
+  Used = (Precision + 1)
+  If (Used > Total) Then Used = Total
+  For Index = 0 To (Used - 1)
+    If (Index < TopDigits) Then
+      Digits(Index) = ((Limbs(Count - 1) \ Tens(TopDigits - 1 - Index)) Mod 10)
+    Else
+      Position = (Index - TopDigits)
+      Digits(Index) = ((Limbs(Count - 2 - (Position \ 9)) \ Tens(8 - (Position Mod 9))) Mod 10)
+    End If
+  Next Index
+  'Rounded to Precision digits, a 5 up (away from zero, VB6); all nines become 1 and a power of ten more.
+  If (Used > Precision) Then
+    Used = Precision
+    If (Digits(Precision) >= 5) Then
+      Index = (Precision - 1)
+      Do
+        If (Digits(Index) < 9) Then
+          Digits(Index) = (Digits(Index) + 1)
+          Exit Do
+        End If
+        Digits(Index) = 0
+        If (Index = 0) Then
+          Digits(0) = 1
+          Exponent = (Exponent + 1)
+          Exit Do
+        End If
+        Index = (Index - 1)
+      Loop
+    End If
+  End If
+  Do While (Used > 1)
+    If (Digits(Used - 1) <> 0) Then Exit Do
+    Used = (Used - 1)
+  Loop
+  Significand = 0
+  For Index = 0 To (Used - 1)
+    Significand = ((Significand * 10) + Digits(Index))
+  Next Index
+End Sub
+
+'Returns a Double rounded to Decimals places after the point (Round of a Double; VB6: Round). With no places,
+'its exact value to a whole number, halves to even, as VB6 does (Round(2.5) is 2, Round(3.5) is 4). With
+'places, the number as CStr shows it (15 significant digits), halves away from zero: Round(2.345, 2) is 2.35
+'and Round(0.125, 2) is 0.13 (owner, 2026-12-10; VB6 itself is not consistent there). Decimals below 0 or above
+'22 is error 5 (Invalid procedure call, VB6).
+Private Function StringRoundDouble(ByVal Number As Double, Optional ByVal Decimals As Long = 0) As Double
+  If ((Decimals < 0) Or (Decimals > 22)) Then Err.Raise 5
+  If (Decimals = 0) Then
+    StringRoundDouble = StringRoundEven(Number)
+  Else
+    StringRoundDouble = StringRoundPlaces(Number, Decimals, 15)
+  End If
+End Function
+
+'Returns a Single rounded to Decimals places after the point (Round of a Single): StringRoundDouble's rules, with
+'the 7 significant digits CStr shows of a Single.
+Private Function StringRoundSingle(ByVal Number As Single, Optional ByVal Decimals As Long = 0) As Single
+  If ((Decimals < 0) Or (Decimals > 22)) Then Err.Raise 5
+  If (Decimals = 0) Then
+    StringRoundSingle = StringRoundEven(Number)
+  Else
+    StringRoundSingle = StringRoundPlaces(Number, Decimals, 7)
+  End If
+End Function
+
+'Returns a floating-point number rounded to a whole number, halves to even: from 2^52 up it is whole already;
+'below, adding and taking away 2^52 rounds it so (IEEE). The sign stays (Round(-0.4) is -0, shown as 0).
+Private Function StringRoundEven(ByVal Number As Double) As Double
+  Dim Size As Double
+  Dim Whole As Double
+
+  If (Number < 0) Then Size = -Number Else Size = Number
+  If Not (Size < 4503599627370496#) Then
+    StringRoundEven = Number
+    Exit Function
+  End If
+  Whole = ((Size + 4503599627370496#) - 4503599627370496#)
+  If (Number < 0) Then StringRoundEven = -Whole Else StringRoundEven = Whole
+End Function
+
+'Returns a floating-point number rounded to Places (1 to 22) places after the point as it is shown with
+'Precision significant digits (StringFloatDigits), halves away from zero. A whole number, an infinity and NaN
+'stay as they are; one that rounds away entirely is 0. The result is the Double nearest the rounded decimal: its
+'digits (below 2^53) divided or multiplied by a power of ten up to 10^22, both exact, so IEEE rounds once.
+Private Function StringRoundPlaces(ByVal Number As Double, ByVal Places As Long, ByVal Precision As Long) As Double
+  Dim Bits As LongLong
+  Dim Negative As Boolean
+  Dim Field As LongLong
+  Dim Mantissa As LongLong
+  Dim Significand As LongLong
+  Dim Used As Long
+  Dim Exponent As Long
+  Dim Kept As Long
+  Dim Divisor As LongLong
+  Dim Remainder As LongLong
+  Dim Index As Long
+  Dim Shift As Long
+  Dim Power As Double
+  Dim Result As Double
+
+  Call PlatformCopy(VarPtr(Bits), VarPtr(Number), 8)
+  Negative = (Bits < 0)
+  Bits = (Bits And 9223372036854775807)
+  Field = (Bits \ 4503599627370496)
+  Mantissa = (Bits And 4503599627370495)
+  If ((Field = 2047) Or (Number = StringRoundEven(Number))) Then
+    StringRoundPlaces = Number
+    Exit Function
+  End If
+  Call StringFloatDigits(Field, Mantissa, Precision, Significand, Used, Exponent)
+  'Kept: how many of the digits stand before the place it is rounded at.
+  Kept = ((Exponent + Places) + 1)
+  If (Kept < 0) Then Exit Function
+  If (Kept >= Used) Then
+    'Shown with no more places than that already (0.1 + 0.2 is 0.3): the digits as shown.
+    Shift = ((Used - 1) - Exponent)
+  Else
+    Divisor = 1
+    For Index = 1 To (Used - Kept)
+      Divisor = (Divisor * 10)
+    Next Index
+    Remainder = (Significand Mod Divisor)
+    Significand = (Significand \ Divisor)
+    If ((Remainder * 2) >= Divisor) Then Significand = (Significand + 1)
+    Shift = Places
+  End If
+  Power = 1
+  If (Shift < 0) Then
+    For Index = 1 To -Shift
+      Power = (Power * 10)
+    Next Index
+  Else
+    For Index = 1 To Shift
+      Power = (Power * 10)
+    Next Index
+  End If
+  Result = Significand
+  If (Shift > 0) Then Result = (Result / Power) Else Result = (Result * Power)
+  If Negative Then StringRoundPlaces = -Result Else StringRoundPlaces = Result
 End Function
 
 'Returns VB6's text of an infinity (Mantissa 0) or a NaN as a new String: "1.#INF", "-1.#INF", "1.#QNAN",
