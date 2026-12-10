@@ -171,6 +171,16 @@ Private Function CopyDeclaration(Target As SourceUnit, Source As SourceUnit, ByV
     ElseIf (Source.Nodes(Node).Bounds <> 0) Then
       CopyBounds Target, Source, Node, Copy
     End If
+    If (Source.Nodes(Node).Member <> 0) Then
+      'An Optional parameter: its default, outside the tree as in Source; its value is copied once worked
+      'out (EvaluateDefaults).
+      ChildCopy = AddNode(Target, NODE_CONST, Target.Nodes(Copy).Token, 0)
+      Target.Nodes(ChildCopy).Parent = Copy
+      Target.Nodes(ChildCopy).Origin = Source.Nodes(Node).Member
+      Target.Nodes(ChildCopy).Flags = Source.Nodes(Source.Nodes(Node).Member).Flags
+      Target.Nodes(ChildCopy).Value = Source.Nodes(Source.Nodes(Node).Member).Value
+      Target.Nodes(Copy).Member = ChildCopy
+    End If
   ElseIf (Source.Nodes(Node).Kind = NODE_CONST) Then
     'Its value is copied once it is worked out (CopyConstantValues).
     Target.Nodes(Copy).Link = Source.Nodes(Node).Link
@@ -361,6 +371,74 @@ Public Function EvaluateAllConstants(Units() As SourceUnit, ByVal Count As Long)
       Next Index
     End If
   Loop
+End Function
+
+'Works out the defaults of the Optional parameters of all units (Units(1 To Count)), after
+'EvaluateAllConstants: each is a constant of its procedure's module, so it may use that module's constants,
+'Private ones too, and the ones it sees of other modules, all known by now. Then each default goes to its
+'copies in the other units (CopyDeclaration). Returns 0, or the unit where an error was recorded.
+Public Function EvaluateDefaults(Units() As SourceUnit, ByVal Count As Long) As Long
+  Dim Scope As NameScope
+  Dim Index As Long
+  Dim Node As Long
+  Dim Group As Long
+  Dim Parameter As Long
+  Dim DefaultValue As Long
+  Dim Source As Long
+
+  For Index = 1 To Count
+    BuildScope Units(Index), Scope
+    Node = Units(Index).Nodes(Units(Index).Root).FirstChild
+    Do While (Node <> 0)
+      If IsProcedure(Units(Index), Node) Then
+        Parameter = NextParameter(Units(Index), Units(Index).Nodes(Node).FirstChild)
+        Do While (Parameter <> 0)
+          DefaultValue = Units(Index).Nodes(Parameter).Member
+          If (DefaultValue <> 0) Then
+            If (Len(Units(Index).Nodes(DefaultValue).Value) = 0) Then
+              If Not EvaluateConstant(Units(Index), Scope, DefaultValue) Then
+                EvaluateDefaults = Index
+                Exit Function
+              End If
+              If (Len(Units(Index).Nodes(DefaultValue).Value) = 0) Then
+                SetErrorAt Units(Index), Units(Index).Nodes(DefaultValue).Token, "The default of " & TokenText(Units(Index), Units(Index).Nodes(DefaultValue).Token) & _
+                  " cannot be worked out."
+                EvaluateDefaults = Index
+                Exit Function
+              End If
+            End If
+          End If
+          Parameter = NextParameter(Units(Index), Units(Index).Nodes(Parameter).NextSibling)
+        Loop
+      End If
+      Node = Units(Index).Nodes(Node).NextSibling
+    Loop
+  Next Index
+  'The copies: under each NODE_FOREIGN, the procedures of the unit numbered by its Flags.
+  For Index = 1 To Count
+    Group = Units(Index).Nodes(Units(Index).Root).FirstChild
+    Do While (Group <> 0)
+      If (Units(Index).Nodes(Group).Kind = NODE_FOREIGN) Then
+        Source = Units(Index).Nodes(Group).Flags
+        Node = Units(Index).Nodes(Group).FirstChild
+        Do While (Node <> 0)
+          If IsProcedure(Units(Index), Node) Then
+            Parameter = NextParameter(Units(Index), Units(Index).Nodes(Node).FirstChild)
+            Do While (Parameter <> 0)
+              DefaultValue = Units(Index).Nodes(Parameter).Member
+              If (DefaultValue <> 0) Then
+                Units(Index).Nodes(DefaultValue).Value = Units(Source).Nodes(Units(Index).Nodes(DefaultValue).Origin).Value
+                Units(Index).Nodes(DefaultValue).Flags = Units(Source).Nodes(Units(Index).Nodes(DefaultValue).Origin).Flags
+              End If
+              Parameter = NextParameter(Units(Index), Units(Index).Nodes(Parameter).NextSibling)
+            Loop
+          End If
+          Node = Units(Index).Nodes(Node).NextSibling
+        Loop
+      End If
+      Group = Units(Index).Nodes(Group).NextSibling
+    Loop
+  Next Index
 End Function
 
 'Works out the values of a unit's module constants as far as it can, in the order of the source. A constant
@@ -1510,11 +1588,38 @@ Private Function CheckSignature(Unit As SourceUnit, ByVal Procedure As Long) As 
             Exit Function
           End If
         End If
+        If (Unit.Nodes(Node).Member <> 0) Then
+          If Not CheckOptional(Unit, Node) Then Exit Function
+        End If
       End If
     End If
     Node = Unit.Nodes(Node).NextSibling
   Loop
   CheckSignature = True
+End Function
+
+'Checks an Optional parameter (Parameter, its type resolved): a record cannot be Optional (VB6). Its default
+'(a NODE_CONST, its Member) gets the parameter's type; one without a value written is 0, "" or False now,
+'one with a value gets it with the module's constants (EvaluateDefaults). Returns False after recording an
+'error.
+Private Function CheckOptional(Unit As SourceUnit, ByVal Parameter As Long) As Boolean
+  Dim DefaultValue As Long
+
+  If (Unit.Nodes(Parameter).Flags = TYPE_RECORD) Then
+    SetErrorAt Unit, Unit.Nodes(Parameter).Extra, "A record parameter cannot be Optional (VB6: Invalid optional parameter type)."
+    Exit Function
+  End If
+  DefaultValue = Unit.Nodes(Parameter).Member
+  Unit.Nodes(DefaultValue).Flags = Unit.Nodes(Parameter).Flags
+  If (Unit.Nodes(DefaultValue).Extra = 0) Then
+    If (Unit.Nodes(Parameter).Flags = TYPE_STRING) Then
+      'The empty String: "$" and no characters (StringTokenValue).
+      Unit.Nodes(DefaultValue).Value = "$"
+    Else
+      Unit.Nodes(DefaultValue).Value = WholeZero()
+    End If
+  End If
+  CheckOptional = True
 End Function
 
 'Sets a Dim's or constant's Flags to the type that TypeToken names. Returns False after recording an error.
@@ -1681,7 +1786,6 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
         End If
         If HasError(Unit) Then Exit Function
         If (Unit.Nodes(Statement).Kind = NODE_CALL_STATEMENT) Then
-          If Not CheckNoneLeftOut(Unit, Unit.Nodes(Statement).Extra) Then Exit Function
           'A String Function's value is not used (EmitCallStatement frees it).
           Scope.StringValue = Unit.Nodes(Statement).Extra
           Ok = CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra)
@@ -1717,17 +1821,18 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
   CheckProcedure = True
 End Function
 
-'Checks that a call statement (CallNode: its NODE_CALL) leaves no argument out: the parser lets only Err.Raise
-'leave one out, and when the program has an Err of its own (which wins, as in VB6) its Raise cannot take that
-'yet. Returns False after recording an error.
+'Checks that a call that is no call of a Sub or Function (an array's element, UBE's string functions, VarPtr
+'and the like; CallNode: its NODE_CALL) leaves no argument out: the parser lets any call leave one out, but only
+'an Optional parameter (CheckCall) and UBE's Err.Raise (CheckErrStatement) can take that. Returns False after
+'recording an error.
 Private Function CheckNoneLeftOut(Unit As SourceUnit, ByVal CallNode As Long) As Boolean
   Dim Argument As Long
 
   Argument = Unit.Nodes(CallNode).FirstChild
   Do While (Argument <> 0)
     If (Unit.Nodes(Argument).FirstChild = 0) Then
-      SetErrorAt Unit, Unit.Nodes(Argument).Token, "An argument can be left out only in UBE's own Err.Raise so far; give every argument of " & _
-        TokenText(Unit, Unit.Nodes(CallNode).Token) & "."
+      SetErrorAt Unit, Unit.Nodes(Argument).Token, "An argument can be left out only for an Optional parameter of a Sub or Function; give every " & _
+        "argument of " & TokenText(Unit, Unit.Nodes(CallNode).Token) & " (VB6: Argument not optional, or Syntax error for an array)."
       Exit Function
     End If
     Argument = Unit.Nodes(Argument).NextSibling
@@ -2371,6 +2476,7 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
 
   Token = Unit.Nodes(CallNode).Token
   If ((Unit.Nodes(CallNode).Extra <> 0) Or IsDotName(Unit, CallNode)) Then
+    If Not CheckNoneLeftOut(Unit, CallNode) Then Exit Function
     CheckCall = CheckMemberElement(Unit, Scope, CallNode)
     Exit Function
   ElseIf (Unit.Nodes(CallNode).Qualifier <> 0) Then
@@ -2380,6 +2486,7 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
       If (Unit.Nodes(Member).Bounds <> 0) Then
         'An element of an array in a record (R.V(2)).
         If Not CheckNoStatement(Unit, CallNode) Then Exit Function
+        If Not CheckNoneLeftOut(Unit, CallNode) Then Exit Function
         CheckCall = CheckIndex(Unit, CallNode, Found, Member, Offset)
         Exit Function
       End If
@@ -2402,6 +2509,7 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
       If (Unit.Nodes(Found).Bounds <> 0) Then
         'An array's element.
         If Not CheckNoStatement(Unit, CallNode) Then Exit Function
+        If Not CheckNoneLeftOut(Unit, CallNode) Then Exit Function
         CheckCall = CheckIndex(Unit, CallNode, Found, 0, 0)
         Exit Function
       End If
@@ -2427,20 +2535,91 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
   Parameter = NextParameter(Unit, Unit.Nodes(Found).FirstChild)
   Do While ((Argument <> 0) And (Parameter <> 0))
     Unit.Nodes(Argument).Link = Parameter
+    If ((Unit.Nodes(Argument).FirstChild = 0) And (Unit.Nodes(Parameter).Member = 0)) Then
+      'Left out for a parameter that is not Optional: reported at its place, before the count.
+      Call FillDefault(Unit, Argument, Found)
+      Exit Function
+    End If
     Argument = Unit.Nodes(Argument).NextSibling
     Parameter = NextParameter(Unit, Unit.Nodes(Parameter).NextSibling)
   Loop
-  If ((Argument <> 0) Or (Parameter <> 0)) Then
+  If (Argument <> 0) Then
     ReportArgumentCount Unit, Token, Found, CountArguments(Unit, CallNode)
     Exit Function
   End If
+  If (Parameter <> 0) Then
+    'The arguments left out at the end: allowed when their parameters are all Optional.
+    If (Unit.Nodes(Parameter).Member = 0) Then
+      ReportArgumentCount Unit, Token, Found, CountArguments(Unit, CallNode)
+      Exit Function
+    End If
+  End If
   Argument = Unit.Nodes(CallNode).FirstChild
   Do While (Argument <> 0)
-    If Not CheckArgumentKind(Unit, Scope, Argument, Found, Kinds) Then Exit Function
-    If Not CheckByReference(Unit, Argument, Found) Then Exit Function
+    If (Unit.Nodes(Argument).FirstChild = 0) Then
+      'Left out between commas: its parameter's default.
+      If Not FillDefault(Unit, Argument, Found) Then Exit Function
+    ElseIf (Unit.Nodes(Argument).FirstChild > Argument) Then
+      'A default given already (the call is checked again).
+    Else
+      If Not CheckArgumentKind(Unit, Scope, Argument, Found, Kinds) Then Exit Function
+      If Not CheckByReference(Unit, Argument, Found) Then Exit Function
+    End If
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
+  AddDefaultArguments Unit, CallNode, Parameter
   CheckCall = True
+End Function
+
+'Gives an argument left out between commas (Argument, linked to its parameter, no child) a NODE_NAME of its
+'parameter's default as its child, made after it (the emitter works it out first: EmitExpression). Returns
+'False after recording that the parameter is not Optional (VB6: Argument not optional).
+Private Function FillDefault(Unit As SourceUnit, ByVal Argument As Long, ByVal Procedure As Long) As Boolean
+  Dim Parameter As Long
+  Dim Name As Long
+
+  Parameter = Unit.Nodes(Argument).Link
+  If (Unit.Nodes(Parameter).Member = 0) Then
+    SetErrorAt Unit, Unit.Nodes(Argument).Token, TokenText(Unit, Unit.Nodes(Parameter).Token) & " of " & TokenText(Unit, Unit.Nodes(Procedure).Extra) & _
+      " is not Optional, so it cannot be left out; give an argument for it (VB6: Argument not optional)."
+    Exit Function
+  End If
+  Name = AddNode(Unit, NODE_NAME, Unit.Nodes(Argument).Token, 0)
+  Unit.Nodes(Name).Link = Unit.Nodes(Parameter).Member
+  Unit.Nodes(Argument).FirstChild = Name
+  Unit.Nodes(Argument).LastChild = Name
+  FillDefault = True
+End Function
+
+'Adds to a call (CallNode: a NODE_CALL, or a NODE_NAME of a Function called without parentheses) the
+'arguments it leaves out at the end, from Parameter on (all Optional; 0 for none): each a NODE_ARGUMENT
+'after the call, with a NODE_NAME of its parameter's default after it as its child (EmitCall works them out).
+Private Sub AddDefaultArguments(Unit As SourceUnit, ByVal CallNode As Long, ByVal Parameter As Long)
+  Dim Argument As Long
+
+  Do While (Parameter <> 0)
+    Argument = AddNode(Unit, NODE_ARGUMENT, Unit.Nodes(CallNode).Token, 0)
+    Unit.Nodes(Argument).Link = Parameter
+    If (Unit.Nodes(CallNode).FirstChild = 0) Then
+      Unit.Nodes(CallNode).FirstChild = Argument
+    Else
+      Unit.Nodes(Unit.Nodes(CallNode).LastChild).NextSibling = Argument
+    End If
+    Unit.Nodes(CallNode).LastChild = Argument
+    Call FillDefault(Unit, Argument, 0)
+    Parameter = NextParameter(Unit, Unit.Nodes(Parameter).NextSibling)
+  Loop
+End Sub
+
+'Returns how many parameters of a procedure are not Optional.
+Private Function RequiredCount(Unit As SourceUnit, ByVal Procedure As Long) As Long
+  Dim Parameter As Long
+
+  Parameter = NextParameter(Unit, Unit.Nodes(Procedure).FirstChild)
+  Do While (Parameter <> 0)
+    If (Unit.Nodes(Parameter).Member = 0) Then RequiredCount = (RequiredCount + 1)
+    Parameter = NextParameter(Unit, Unit.Nodes(Parameter).NextSibling)
+  Loop
 End Function
 
 'Checks an argument against its parameter (its expression checked, what it gives in Kinds) for Strings: a
@@ -2622,15 +2801,22 @@ End Function
 'optional, or Wrong number of arguments).
 Private Sub ReportArgumentCount(Unit As SourceUnit, ByVal Token As Long, ByVal Procedure As Long, ByVal Given As Long)
   Dim Needed As String
+  Dim Required As Long
 
-  Select Case Unit.Nodes(Procedure).Flags
-    Case 0
-      Needed = "no arguments"
-    Case 1
-      Needed = "1 argument"
-    Case Else
-      Needed = CStr(Unit.Nodes(Procedure).Flags) & " arguments"
-  End Select
+  Required = RequiredCount(Unit, Procedure)
+  If (Required < Unit.Nodes(Procedure).Flags) Then
+    'Optional parameters: as few as the others, as many as all.
+    Needed = CStr(Required) & " to " & CStr(Unit.Nodes(Procedure).Flags) & " arguments"
+  Else
+    Select Case Unit.Nodes(Procedure).Flags
+      Case 0
+        Needed = "no arguments"
+      Case 1
+        Needed = "1 argument"
+      Case Else
+        Needed = CStr(Unit.Nodes(Procedure).Flags) & " arguments"
+    End Select
+  End If
   If (Given = 1) Then
     SetErrorAt Unit, Token, TokenText(Unit, Token) & " takes " & Needed & "; 1 is given here."
   Else
@@ -3858,6 +4044,7 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
         'of its own like that (which wins); an array's element as the target of an assignment.
         Kind = 0
         If (Unit.Nodes(Node).Flags = CALL_TARGET) Then
+          If Not CheckNoneLeftOut(Unit, Node) Then Exit Function
           Which = StringFunctionOf(Unit, Scope, Node)
           If HasError(Unit) Then Exit Function
           If (Which = STRING_FUNCTION_MID) Then
@@ -3872,12 +4059,14 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
           End If
           Kind = -1
         ElseIf IsArrayBoundCall(Unit, Scope, Node) Then
+          If Not CheckNoneLeftOut(Unit, Node) Then Exit Function
           If Not CheckArrayBound(Unit, Node) Then Exit Function
           Kind = -1
         Else
           If HasError(Unit) Then Exit Function
           Which = StringFunctionOf(Unit, Scope, Node)
           If (Which <> 0) Then
+            If Not CheckNoneLeftOut(Unit, Node) Then Exit Function
             If Not CheckStringFunction(Unit, Node, Which, Kinds) Then Exit Function
             Kind = -1
           End If
@@ -3895,6 +4084,7 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
         If (Kind = -1) Then
           'Checked above.
         ElseIf (Kind <> 0) Then
+          If Not CheckNoneLeftOut(Unit, Node) Then Exit Function
           If Not CheckMemoryCall(Unit, Node, Kind, TypeCode) Then Exit Function
         Else
           If Not CheckCall(Unit, Scope, Node, Kinds) Then Exit Function
@@ -3985,8 +4175,12 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
             Exit Function
           End If
           If (Unit.Nodes(Found).Flags <> 0) Then
-            ReportArgumentCount Unit, Token, Found, 0
-            Exit Function
+            'Without parentheses, it can only leave all its arguments out: they must all be Optional.
+            If (RequiredCount(Unit, Found) > 0) Then
+              ReportArgumentCount Unit, Token, Found, 0
+              Exit Function
+            End If
+            If (Unit.Nodes(Node).FirstChild = 0) Then AddDefaultArguments Unit, Node, NextParameter(Unit, Unit.Nodes(Found).FirstChild)
           End If
         End If
         Unit.Nodes(Node).Link = Found
@@ -4062,8 +4256,10 @@ Private Function SetValueKind(Unit As SourceUnit, ByVal Node As Long, Kinds() As
   Dim Wrong As Long
   Dim TypeCode As Long
 
-  If (Unit.Nodes(Node).FirstChild <> 0) Then LeftKind = Kinds(Unit.Nodes(Node).FirstChild)
-  If (Unit.Nodes(Node).LastChild <> 0) Then RightKind = Kinds(Unit.Nodes(Node).LastChild)
+  'An operand comes before its operator; a call's arguments the checks made for Optional parameters left out
+  'come after it (AddDefaultArguments), outside the expression, and are no operands.
+  If ((Unit.Nodes(Node).FirstChild <> 0) And (Unit.Nodes(Node).FirstChild < Node)) Then LeftKind = Kinds(Unit.Nodes(Node).FirstChild)
+  If ((Unit.Nodes(Node).LastChild <> 0) And (Unit.Nodes(Node).LastChild < Node)) Then RightKind = Kinds(Unit.Nodes(Node).LastChild)
   Kinds(Node) = VALUE_NUMBER
   Select Case Unit.Nodes(Node).Kind
     Case NODE_STRING
@@ -4859,6 +5055,8 @@ End Function
 Private Function ValueOwner(Unit As SourceUnit, ByVal Constant As Long, ByVal Capital As Boolean) As String
   If (Unit.Nodes(Constant).Kind = NODE_BOUND) Then
     If Capital Then ValueOwner = "An array's bound" Else ValueOwner = "an array's bound"
+  ElseIf IsDefaultValue(Unit, Constant) Then
+    If Capital Then ValueOwner = "A default value" Else ValueOwner = "a default value"
   Else
     If Capital Then ValueOwner = "A constant's value" Else ValueOwner = "a constant's value"
   End If
@@ -4866,12 +5064,25 @@ End Function
 
 'Returns the name of a constant, or "this bound" for an array's bound, for messages.
 Private Function ConstantTitle(Unit As SourceUnit, ByVal Constant As Long) As String
-  If (Unit.Nodes(Constant).Kind = NODE_BOUND) Then ConstantTitle = "this bound" Else ConstantTitle = TokenText(Unit, Unit.Nodes(Constant).Token)
+  If (Unit.Nodes(Constant).Kind = NODE_BOUND) Then
+    ConstantTitle = "this bound"
+  ElseIf IsDefaultValue(Unit, Constant) Then
+    ConstantTitle = "the default of " & TokenText(Unit, Unit.Nodes(Constant).Token)
+  Else
+    ConstantTitle = TokenText(Unit, Unit.Nodes(Constant).Token)
+  End If
 End Function
 
 'Returns "this constant" or "this bound", for messages.
 Private Function ThisTitle(Unit As SourceUnit, ByVal Constant As Long) As String
   If (Unit.Nodes(Constant).Kind = NODE_BOUND) Then ThisTitle = "this bound" Else ThisTitle = "this constant"
+End Function
+
+'Tells whether a constant is the default of an Optional parameter (its Parent is the parameter's Dim).
+Private Function IsDefaultValue(Unit As SourceUnit, ByVal Constant As Long) As Boolean
+  If (Unit.Nodes(Constant).Kind <> NODE_CONST) Then Exit Function
+  If (Unit.Nodes(Constant).Parent = 0) Then Exit Function
+  IsDefaultValue = (Unit.Nodes(Unit.Nodes(Constant).Parent).Kind = NODE_DIM)
 End Function
 
 'Tells whether a comparison holds, from the order of its two sides (-1, 0 or 1) and its COMPARE_ value.

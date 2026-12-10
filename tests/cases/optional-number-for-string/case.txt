@@ -1,0 +1,4 @@
+# VB6 makes the number a String ("5"); UBE does not yet, as for a String constant.
+compiler-exit = 1
+message = {source}(1,30): error:
+message = not supported yet

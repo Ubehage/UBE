@@ -179,6 +179,12 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
     CompileProgram = Rejected(Units(Index))
     Exit Function
   End If
+  'The defaults of Optional parameters, which may use those constants.
+  Index = EvaluateDefaults(Units, Count)
+  If (Index <> 0) Then
+    CompileProgram = Rejected(Units(Index))
+    Exit Function
+  End If
 
   For Index = 1 To Count
     If Not CheckModule(Units(Index)) Then

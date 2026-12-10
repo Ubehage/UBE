@@ -1,5 +1,10 @@
 UBE: list of changes, newest first.
 
+- **0.0.67** (2026-12-10): `Optional` parameters, as in VB6: `Optional B As Long = 10`, in a `Sub`, a
+  `Function` and a `Declare`. A default is a constant expression of the parameter's type (constants, also
+  Private ones of its module and Enum members); without one it is 0, "" or False. A call may leave
+  arguments out at the end (`F(1)`, `S`, `X = G`) and between commas (`F(1, , "x")`, `S , 2`). Named
+  arguments (`B:=5`), `ParamArray` and `IsMissing` are not supported yet.
 - **0.0.66** (2026-12-10): long procedures compile about twice as fast (one of 20000 statements: 7.3 s, now
   3.9 s). A statement's error exits that nothing jumps to are left out of the IR (it was more than half of
   it), and the IR is turned into UTF-8 by Windows instead of one character at a time.

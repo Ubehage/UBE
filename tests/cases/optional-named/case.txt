@@ -1,0 +1,4 @@
+# VB6 has named arguments; UBE not yet.
+compiler-exit = 1
+message = {source}(4,5): error:
+message = Named arguments (B:=5) are not supported yet

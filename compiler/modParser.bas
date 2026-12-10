@@ -570,19 +570,35 @@ Private Function IsAsciiToken(Unit As SourceUnit, ByVal Token As Long) As Boolea
   IsAsciiToken = True
 End Function
 
-'Parses the parameters of a procedure up to its ): [ByVal | ByRef] <name>[()] As <type>, separated by
-'commas. Without ByVal a parameter is ByRef, as in VB6; an array (<name>()) always is, and gets the caller's
-'array (Bounds = DYNAMIC_BOUNDS). Each becomes a Dim of the procedure marked as a parameter; the procedure's
-'Flags counts them. The cursor is on the first parameter and ends on the ).
+'Parses the parameters of a procedure up to its ): [Optional] [ByVal | ByRef] <name>[()] As <type>
+'[= <default>], separated by commas. Without ByVal a parameter is ByRef, as in VB6; an array (<name>())
+'always is, and gets the caller's array (Bounds = DYNAMIC_BOUNDS). Each becomes a Dim of the procedure marked
+'as a parameter; the procedure's Flags counts them. An Optional one gets its default as a NODE_CONST of its
+'own (its Member; see there), its value's expression after it; every parameter after it must be Optional
+'too (VB6). The cursor is on the first parameter and ends on the ).
 Private Function ParseParameters(Unit As SourceUnit, ByVal Procedure As Long) As Boolean
   Dim Node As Long
   Dim Token As Long
   Dim Passing As Long
+  Dim IsOptional As Boolean
+  Dim SeenOptional As Boolean
+  Dim DefaultValue As Long
 
   Do
+    IsOptional = False
+    If TokenIs(Unit, Unit.Cursor, "optional") Then
+      IsOptional = True
+      SeenOptional = True
+      Call TakeToken(Unit)
+    End If
     Token = Unit.Cursor
-    If (TokenIs(Unit, Token, "optional") Or TokenIs(Unit, Token, "paramarray")) Then
-      SetErrorAt Unit, Token, TokenText(Unit, Token) & " is not supported yet."
+    If TokenIs(Unit, Token, "paramarray") Then
+      SetErrorAt Unit, Token, "ParamArray is not supported yet."
+      Exit Function
+    End If
+    If (SeenOptional And Not IsOptional) Then
+      SetErrorAt Unit, Token, "This parameter comes after an Optional one; every parameter after an Optional one must be Optional too " & _
+        "(VB6: Expected: Optional)."
       Exit Function
     End If
     Passing = PARAMETER_BYREF
@@ -603,6 +619,11 @@ Private Function ParseParameters(Unit As SourceUnit, ByVal Procedure As Long) As
     Unit.Nodes(Node).Link = Passing
     Unit.Nodes(Procedure).Flags = (Unit.Nodes(Procedure).Flags + 1)
     If SymbolIs(Unit, Unit.Cursor, "(") Then
+      If IsOptional Then
+        SetErrorAt Unit, Unit.Nodes(Node).Token, "An array parameter cannot be Optional (VB6: Optional argument must be Variant or intrinsic type " & _
+          "with a default value)."
+        Exit Function
+      End If
       If (Passing = PARAMETER_BYVAL) Then
         SetErrorAt Unit, Token, "An array parameter is always ByRef; leave out ByVal (VB6: Array argument must be ByRef)."
         Exit Function
@@ -622,6 +643,19 @@ Private Function ParseParameters(Unit As SourceUnit, ByVal Procedure As Long) As
     End If
     Call TakeToken(Unit)
     If Not ParseTypeName(Unit, Node) Then Exit Function
+    If IsOptional Then
+      'Its default: a constant named like it, not in the tree (Parent is the parameter); without a value
+      'written, the checks give it 0, "" or False.
+      DefaultValue = AddNode(Unit, NODE_CONST, Unit.Nodes(Node).Token, 0)
+      Unit.Nodes(DefaultValue).Parent = Node
+      Unit.Nodes(Node).Member = DefaultValue
+      If SymbolIs(Unit, Unit.Cursor, "=") Then
+        Call TakeToken(Unit)
+        Unit.Nodes(DefaultValue).Extra = ParseExpression(Unit, 0)
+        If HasError(Unit) Then Exit Function
+        If IsUnsupportedOperator(Unit, Unit.Cursor) Then Exit Function
+      End If
+    End If
     If SymbolIs(Unit, Unit.Cursor, ")") Then Exit Do
     If Not SymbolIs(Unit, Unit.Cursor, ",") Then
       SetErrorAt Unit, Unit.Cursor, ", or ) was expected here."
@@ -1726,7 +1760,7 @@ Private Function ParseCall(Unit As SourceUnit, ByVal First As Long, ByVal Last A
     Exit Function
   End If
   Unit.Cursor = (Last + 2)
-  If Not ParseArguments(Unit, (Depth + 1), True, False, FirstArgument, LastArgument) Then Exit Function
+  If Not ParseArguments(Unit, (Depth + 1), True, True, FirstArgument, LastArgument) Then Exit Function
   Node = AddNode(Unit, NODE_CALL, Last, 0)
   Unit.Nodes(Node).FirstChild = FirstArgument
   Unit.Nodes(Node).LastChild = LastArgument
@@ -1761,7 +1795,7 @@ Private Function ParseMembers(Unit As SourceUnit, ByVal Node As Long, ByVal Dept
         Exit Function
       End If
       Call TakeToken(Unit)
-      If Not ParseArguments(Unit, (Depth + 1), True, False, FirstArgument, LastArgument) Then Exit Function
+      If Not ParseArguments(Unit, (Depth + 1), True, True, FirstArgument, LastArgument) Then Exit Function
       CallNode = AddNode(Unit, NODE_CALL, Last, 0)
       Unit.Nodes(CallNode).FirstChild = FirstArgument
       Unit.Nodes(CallNode).LastChild = LastArgument
@@ -1863,8 +1897,9 @@ Private Sub ParseCallStatement(Unit As SourceUnit, ByVal Container As Long, ByVa
   NameToken = QualifiedEnd(Unit, Unit.Cursor)
   If (NameToken = 0) Then Exit Sub
   If (NameToken <> Unit.Cursor) Then Qualifier = Unit.Cursor
-  'Err.Raise may leave its source out (Err.Raise 5, , "text"); the checks refuse it for any other call.
-  If (Qualifier <> 0) Then LeavesOut = (TokenIs(Unit, Qualifier, "err") And TokenIs(Unit, NameToken, "raise") And (NameToken = (Qualifier + 2)))
+  'An argument may be left out (Err.Raise 5, , "text", or for an Optional parameter); the checks refuse it
+  'anywhere else.
+  LeavesOut = True
   Statement = AddNode(Unit, NODE_CALL_STATEMENT, NameToken, Container)
   Unit.Cursor = (NameToken + 1)
   Unit.Nodes(Statement).Flags = (Unit.NodeCount + 1)
@@ -1924,9 +1959,9 @@ End Function
 
 'Parses the arguments of a call, separated by commas: each one's expression, then a NODE_ARGUMENT above it,
 'so they are worked out left to right. InParentheses: the cursor is after the ( and the list ends with ),
-'which is taken; otherwise it ends where the statement ends. With LeavesOut (Err.Raise 5, , "text") an argument
-'may be left out before a comma: its NODE_ARGUMENT has no child. Returns the first and last NODE_ARGUMENT (0
-'for none), linked as siblings.
+'which is taken; otherwise it ends where the statement ends. With LeavesOut (Err.Raise 5, , "text"; an
+'Optional parameter) an argument may be left out before a comma: its NODE_ARGUMENT has no child (the checks
+'refuse it where it cannot be). Returns the first and last NODE_ARGUMENT (0 for none), linked as siblings.
 Private Function ParseArguments(Unit As SourceUnit, ByVal Depth As Long, ByVal InParentheses As Boolean, ByVal LeavesOut As Boolean, ByRef FirstArgument As Long, ByRef LastArgument As Long) As Boolean
   Dim StartToken As Long
   Dim Top As Long
@@ -1946,6 +1981,11 @@ Private Function ParseArguments(Unit As SourceUnit, ByVal Depth As Long, ByVal I
     Else
       Top = ParseExpression(Unit, Depth)
       If HasError(Unit) Then Exit Function
+      If (SymbolIs(Unit, Unit.Cursor, ":") And SymbolIs(Unit, (Unit.Cursor + 1), "=")) Then
+        SetErrorAt Unit, StartToken, "Named arguments (" & TokenText(Unit, StartToken) & ":=" & TokenText(Unit, (Unit.Cursor + 2)) & ") are not supported yet; " & _
+          "give the arguments in order, leaving out the ones before with commas."
+        Exit Function
+      End If
       If IsUnsupportedOperator(Unit, Unit.Cursor) Then Exit Function
     End If
     Argument = MakeNode(Unit, NODE_ARGUMENT, StartToken, Top, 0)

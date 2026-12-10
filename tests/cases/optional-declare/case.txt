@@ -1,0 +1,5 @@
+# Optional in a Declare (VB6, measured 2026-12-10): GetModuleHandleW with its name left out
+# gives the program's own module.
+compiler-exit = 0
+program-exit = 0
+program-output = expected.txt

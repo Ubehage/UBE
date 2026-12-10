@@ -1,0 +1,4 @@
+# UBE's constants cannot use Len (VB6 can: 2).
+compiler-exit = 1
+message = {source}(1,28): error:
+message = A default value cannot use Len

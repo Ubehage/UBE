@@ -1407,13 +1407,14 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
       End If
     End If
   End If
-  If (Unit.Nodes(CallNode).Kind = NODE_CALL) Then
-    Argument = Unit.Nodes(CallNode).FirstChild
-    Do While (Argument <> 0)
-      Arguments = Arguments & ", " & State.Values(Argument)
-      Argument = Unit.Nodes(Argument).NextSibling
-    Loop
-  End If
+  'The arguments: those written are worked out already; those left out at the end (made after the call by
+  'the checks, AddDefaultArguments; also of a Function called without parentheses) are worked out now.
+  Argument = Unit.Nodes(CallNode).FirstChild
+  Do While (Argument <> 0)
+    If (Argument > CallNode) Then EmitExpression Unit, State, Argument, Argument, Prefix
+    Arguments = Arguments & ", " & State.Values(Argument)
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
   Name = NewTemp(State)
   IsMain = TokenIs(Unit, Unit.Nodes(Procedure).Extra, "main")
   If IsNewString(Unit, CallNode) Then
@@ -1437,7 +1438,7 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
     AddLine State, "  " & Name & " = " & Widen & " " & Returns & " " & Name & ".value to i128"
     EmitCall = Name
   End If
-  If (Unit.Nodes(CallNode).Kind = NODE_CALL) Then
+  If ((Unit.Nodes(CallNode).Kind = NODE_CALL) Or (Unit.Nodes(CallNode).FirstChild <> 0)) Then
     'The arrays whose elements it got are unlocked, also when it left by Err.Raise.
     Argument = Unit.Nodes(CallNode).FirstChild
     Do While (Argument <> 0)
@@ -3575,6 +3576,8 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
       Case NODE_MEMBER
         EmitCallMember Unit, State, Node, Top, Prefix
       Case NODE_ARGUMENT
+        'An argument left out for an Optional parameter: its default's name, made after it (FillDefault).
+        If (Unit.Nodes(Node).FirstChild > Node) Then EmitExpression Unit, State, Unit.Nodes(Node).FirstChild, Unit.Nodes(Node).FirstChild, Prefix
         If (Unit.Nodes(Node).Link = 0) Then
           EmitMemoryArgument Unit, State, Node, Prefix
         Else

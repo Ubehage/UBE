@@ -1,0 +1,4 @@
+# VB6: Can't have paramarrays with optional arguments; ParamArray is not supported yet in UBE anyway.
+compiler-exit = 1
+message = {source}(1,27): error:
+message = ParamArray is not supported yet

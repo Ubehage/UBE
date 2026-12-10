@@ -63,7 +63,10 @@ Public Const NODE_CALL_STATEMENT As Long = 37 'a call as a statement: Token = th
                                           'its NODE_CALL) has its first node in Flags, its top node in Extra
 Public Const NODE_ARGUMENT As Long = 38   'one argument of a call, right after its expression (its child);
                                           'Link = the parameter it is passed to; Flags = ARGUMENT_BY_REFERENCE
-                                          'when the variable itself is passed
+                                          'when the variable itself is passed. One left out for an Optional
+                                          'parameter gets a NODE_NAME of the default as its child from the
+                                          'checks, made after it; one the call did not write at all (left
+                                          'out at the end) is made by the checks too, after the call
 Public Const NODE_FOREIGN As Long = 39    'the procedures and module variables of another module of the program,
                                           'copied under the root of this unit so its checks and IR can use them:
                                           'Flags = that module's unit number, Extra = its name (a token made for
@@ -287,7 +290,9 @@ Public Type NodeInfo
   Value As String      'a NODE_CONST's value (modWhole), once worked out; "" before
   Record As Long       'the NODE_TYPE of a Dim (variable, parameter, member, Function value) whose type is a
                        'record, and of a name or assignment target whose member path ends in a record
-  Member As Long       'a name or assignment target with a member path: the Dim of the member it ends in
+  Member As Long       'a name or assignment target with a member path: the Dim of the member it ends in; an
+                       'Optional parameter's Dim: its default, a NODE_CONST outside the tree (Parent = the Dim,
+                       'Token = the parameter's name), its value's expression after it (Extra = 0 without one)
   Offset As Long       'a member's Dim: its place in its record, in bytes; a name or assignment target: the place
                        'of its member in the variable; a NODE_TYPE: its alignment
   Size As Long         'a NODE_TYPE: its size in bytes, as laid out on 64-bit Windows (0 until the constant rounds
