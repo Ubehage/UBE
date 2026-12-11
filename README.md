@@ -124,10 +124,10 @@ Option Explicit
 Function Main() As Long
   Dim Answer As String
 
-  WriteLine "Hello world!"
-  WriteText "Type a number: "
-  Answer = ReadLine()
-  WriteLine "You typed " & Answer & ". It is the exit code."
+  Console.WriteLine "Hello world!"
+  Console.WriteText "Type a number: "
+  Answer = Console.ReadLine()
+  Console.WriteLine "You typed " & Answer & ". It is the exit code."
   Main = Val(Answer)
 End Function
 ```
@@ -145,7 +145,8 @@ Type a number: 42
 You typed 42. It is the exit code.
 ```
 
-`Hello.exe` is a native 64-bit program of about 40 KB that needs no runtime DLL. A program starts in
+`WriteLine`, `WriteText` and `ReadLine` come from `Console`, a module of UBE's standard library. `Hello.exe` is
+a native 64-bit program of about 40 KB that needs no runtime DLL. A program starts in
 `Sub Main()`, or in `Function Main() As Long`, whose value is the program's exit code: after the run above,
 `echo %ERRORLEVEL%` in the command prompt shows 42.
 
