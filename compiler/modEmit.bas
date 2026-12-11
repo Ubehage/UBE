@@ -2133,8 +2133,13 @@ Private Function IsStringValue(Unit As SourceUnit, ByVal Node As Long) As Boolea
       IsStringValue = True
     Case NODE_STRING_FUNCTION
       IsStringValue = IsNewString(Unit, Node)
-    Case NODE_NAME, NODE_CALL, NODE_INDEX, NODE_MEMBER
-      IsStringValue = (ReferenceType(Unit, Node) = TYPE_STRING)
+    Case NODE_NAME, NODE_CALL, NODE_INDEX, NODE_MEMBER, NODE_VARIANT_OPERATION
+      If (VariantReadType(Unit, Node) <> 0) Then
+        'A Variant read as a String (or as text for &).
+        IsStringValue = IsNewString(Unit, Node)
+      Else
+        IsStringValue = (ReferenceType(Unit, Node) = TYPE_STRING)
+      End If
   End Select
 End Function
 
@@ -4266,6 +4271,10 @@ Private Sub EmitVariantOperation(Unit As SourceUnit, State As EmitState, ByVal N
   Dim LeftPlace As String
   Dim RightPlace As String
   Dim Saved As String
+  Dim Places As String
+  Dim Argument As Long
+  Dim Count As Long
+  Dim Operation As Long
 
   Procedure = Unit.Nodes(Node).Link
   TypeNode = Unit.Nodes(Unit.Nodes(Procedure).Link).Record
@@ -4279,19 +4288,46 @@ Private Sub EmitVariantOperation(Unit As SourceUnit, State As EmitState, ByVal N
   End If
   'Its String from before is freed now, the last as the procedure ends (EmitFreeStrings).
   AddLine State, "  notail call void " & RecordRoutine(Unit, State, TypeNode, "free") & "(ptr %ctx, ptr " & Record & ")"
-  LeftPlace = VariantOperandPlace(Unit, State, Node, Unit.Nodes(Node).FirstChild, Unit.Nodes(Node).Offset, Prefix)
-  If ((Unit.Nodes(Node).Extra = NODE_NEGATE) Or (Unit.Nodes(Node).Extra = NODE_NOT)) Then
-    RightPlace = LeftPlace
+  If (Unit.Nodes(Node).Extra >= 1000) Then
+    'A string function given a Variant (VariantFunction): each argument as a Variant, three in all.
+    Argument = Unit.Nodes(Node).FirstChild
+    Do While (Argument <> 0)
+      Places = Places & ", ptr " & VariantOperandPlace(Unit, State, Node, Unit.Nodes(Argument).FirstChild, Unit.Nodes(Argument).Length, Prefix)
+      If (Len(LeftPlace) = 0) Then LeftPlace = Places
+      Count = (Count + 1)
+      Argument = Unit.Nodes(Argument).NextSibling
+    Loop
+    Do While (Count < 3)
+      'A missing one: the first again (the routine does not read it).
+      Places = Places & LeftPlace
+      Count = (Count + 1)
+    Loop
+    Operation = (Unit.Nodes(Node).Extra - 1000)
   Else
-    RightPlace = VariantOperandPlace(Unit, State, Node, Unit.Nodes(Node).LastChild, Unit.Nodes(Node).Index, Prefix)
+    LeftPlace = VariantOperandPlace(Unit, State, Node, Unit.Nodes(Node).FirstChild, Unit.Nodes(Node).Offset, Prefix)
+    If IsOneOperand(Unit.Nodes(Node).Extra) Then
+      RightPlace = LeftPlace
+    Else
+      RightPlace = VariantOperandPlace(Unit, State, Node, Unit.Nodes(Node).LastChild, Unit.Nodes(Node).Index, Prefix)
+    End If
+    Places = ", ptr " & LeftPlace & ", ptr " & RightPlace
+    Operation = Unit.Nodes(Node).Extra
   End If
   Saved = EmitSaveError(State)
   Name = NewTemp(State)
   EmitStackCheck Unit, State, Procedure, Name, Prefix, LIBRARY_STACK
   AddLine State, "  notail call void " & CalledName(Unit, State, Procedure, False) & "(ptr %ctx, ptr " & Record & ", " & IRType(TYPE_LONG) & " " & _
-    CStr(Unit.Nodes(Node).Extra) & ", ptr " & LeftPlace & ", ptr " & RightPlace & ")"
-  If (Unit.Nodes(Node).Offset <> 0) Then EmitReleaseTemp State, "%v" & CStr(Unit.Nodes(Node).FirstChild) & ".t"
-  If (Unit.Nodes(Node).Index <> 0) Then EmitReleaseTemp State, "%v" & CStr(Unit.Nodes(Node).LastChild) & ".t"
+    CStr(Operation) & Places & ")"
+  If (Unit.Nodes(Node).Extra >= 1000) Then
+    Argument = Unit.Nodes(Node).FirstChild
+    Do While (Argument <> 0)
+      If (Unit.Nodes(Argument).Length <> 0) Then EmitReleaseTemp State, "%v" & CStr(Unit.Nodes(Argument).FirstChild) & ".t"
+      Argument = Unit.Nodes(Argument).NextSibling
+    Loop
+  Else
+    If (Unit.Nodes(Node).Offset <> 0) Then EmitReleaseTemp State, "%v" & CStr(Unit.Nodes(Node).FirstChild) & ".t"
+    If (Unit.Nodes(Node).Index <> 0) Then EmitReleaseTemp State, "%v" & CStr(Unit.Nodes(Node).LastChild) & ".t"
+  End If
   EmitRaisedCheck State, Name, Prefix
   EmitRestoreError State, Saved
   State.Values(Node) = Record

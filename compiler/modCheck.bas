@@ -1487,10 +1487,8 @@ Private Function CheckRecordUse(Unit As SourceUnit, Scope As NameScope, ByVal No
     If ((Node = Top) And (Scope.VariantRead <> 0)) Then
       Unit.Nodes(Node).Length = Scope.VariantRead
     ElseIf (Node < Top) Then
-      If (Unit.Nodes(Node + 1).Kind = NODE_LEN) Then
-        If (Unit.Nodes(Node + 1).FirstChild = Node) Then Unit.Nodes(Node).Length = TYPE_STRING
-      End If
-      If (Unit.Nodes(Node).Length = 0) Then Unit.Nodes(Node).Length = READ_VARIANT_PENDING
+      'Also in Len, which makes a Variant operation of it (Len of Null is Null, VB6).
+      Unit.Nodes(Node).Length = READ_VARIANT_PENDING
     Else
       Unit.Nodes(Node).Length = READ_VARIANT_PENDING
     End If
@@ -3840,7 +3838,12 @@ Private Function CheckIndex(Unit As SourceUnit, ByVal CallNode As Long, ByVal Va
     Dimension = (Dimension + 1)
     If Not Dynamic Then Upper = Unit.Nodes(Lower).NextSibling
     Top = Unit.Nodes(Argument).FirstChild
-    If (ReferenceType(Unit, Top) = TYPE_RECORD) Then
+    If IsUnreadVariant(Unit, Top) Then
+      'A Variant index: its value read as a whole number (VB6).
+      Unit.Nodes(Top).Length = TYPE_LONGLONG
+      Unit.Nodes(Top).Numeric = NumericOfType(TYPE_LONGLONG)
+    End If
+    If (ValueType(Unit, Top) = TYPE_RECORD) Then
       If (Unit.Nodes(Top).Kind = NODE_MEMBER) Then
         ReportRecordValue Unit, FirstToken(Unit, Unit.Nodes(Top).FirstChild), ReferenceRecord(Unit, Top)
       Else
@@ -4203,6 +4206,14 @@ Private Function CheckStringFunction(Unit As SourceUnit, ByVal CallNode As Long,
     Exit Function
   End If
   If ((Which = STRING_FUNCTION_INSTR) And (Given = 3)) Then Which = STRING_FUNCTION_INSTR_START
+  If HasVariantArgument(Unit, CallNode) Then
+    Select Case Which
+      Case STRING_FUNCTION_MID, STRING_FUNCTION_LEFT, STRING_FUNCTION_RIGHT, STRING_FUNCTION_INSTR, STRING_FUNCTION_INSTR_START, STRING_FUNCTION_STRCOMP, _
+        STRING_FUNCTION_STRING, STRING_FUNCTION_HEX, STRING_FUNCTION_CSTR, STRING_FUNCTION_CLNG
+        CheckStringFunction = MakeVariantFunction(Unit, CallNode, Which, Given)
+        Exit Function
+    End Select
+  End If
   Argument = Unit.Nodes(CallNode).FirstChild
   If (Which = STRING_FUNCTION_JOIN) Then
     If Not CheckJoinArray(Unit, Argument, Name) Then Exit Function
@@ -4221,7 +4232,18 @@ Private Function CheckStringFunction(Unit As SourceUnit, ByVal CallNode As Long,
       Case Else
         Place = " as its third argument"
     End Select
-    If (ReferenceType(Unit, Top) = TYPE_RECORD) Then
+    If IsUnreadVariant(Unit, Top) Then
+      'A Variant for AscW, ChrW or Join's separator: read as the String or number it takes (Null: error 94).
+      If IsStringArgument(Which, Position) Then
+        Unit.Nodes(Top).Length = TYPE_STRING
+        Kinds(Top) = VALUE_STRING
+      Else
+        Unit.Nodes(Top).Length = TYPE_LONGLONG
+        Kinds(Top) = VALUE_NUMBER
+      End If
+      Unit.Nodes(Top).Numeric = NumericOfType(Unit.Nodes(Top).Length)
+    End If
+    If (ValueType(Unit, Top) = TYPE_RECORD) Then
       If (Unit.Nodes(Top).Kind = NODE_MEMBER) Then
         ReportRecordValue Unit, FirstToken(Unit, Unit.Nodes(Top).FirstChild), ReferenceRecord(Unit, Top)
       Else
@@ -4268,6 +4290,93 @@ Private Function CheckStringFunction(Unit As SourceUnit, ByVal CallNode As Long,
   Unit.Nodes(CallNode).Extra = Which
   Unit.Nodes(CallNode).Link = 0
   CheckStringFunction = True
+End Function
+
+'Tells whether a call (CallNode, its arguments checked) has an argument that is a Variant whose value was
+'not read yet.
+Private Function HasVariantArgument(Unit As SourceUnit, ByVal CallNode As Long) As Boolean
+  Dim Argument As Long
+
+  Argument = Unit.Nodes(CallNode).FirstChild
+  Do While (Argument <> 0)
+    If (Unit.Nodes(Argument).FirstChild <> 0) Then
+      If IsUnreadVariant(Unit, Unit.Nodes(Argument).FirstChild) Then
+        HasVariantArgument = True
+        Exit Function
+      End If
+    End If
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+End Function
+
+'Tells whether a checked expression node is a Variant whose value is not read: one waiting for its user
+'(READ_VARIANT_PENDING), or a whole argument (CheckRecordUse leaves those as they are).
+Private Function IsUnreadVariant(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If (VariantReadType(Unit, Node) = READ_VARIANT_PENDING) Then
+    IsUnreadVariant = True
+  ElseIf ((VariantReadType(Unit, Node) = 0) And (ReferenceType(Unit, Node) = TYPE_RECORD)) Then
+    IsUnreadVariant = IsVariantRecord(Unit, ReferenceRecord(Unit, Node))
+  End If
+End Function
+
+'Makes a call of Mid, Left, Right, InStr, StrComp, String, Hex, CStr or CLng (CallNode; Which: its
+'STRING_FUNCTION_ value; Given: its number of arguments) with a Variant argument a NODE_VARIANT_OPERATION that
+'calls the library's VariantFunction: every argument is passed as a Variant (a typed one in one of its own,
+'its VarType in its NODE_ARGUMENT's Length), and it gives a Variant, Null for Null where VB6 gives Null (only
+'without $; LANGUAGE.md). Extra = 1000 + VariantFunction's code: the function (1 to 9) + 10 * Given + 100 for
+'$. Returns False after recording an error.
+Private Function MakeVariantFunction(Unit As SourceUnit, ByVal CallNode As Long, ByVal Which As Long, ByVal Given As Long) As Boolean
+  Dim Procedure As Long
+  Dim Code As Long
+  Dim Argument As Long
+  Dim Name As String
+
+  Procedure = FindLibraryProcedure(Unit, "variants", "variantfunction")
+  If (Procedure = 0) Then
+    SetErrorAt Unit, Unit.Nodes(CallNode).Token, "UBE's library has no VariantFunction in its module Variants (std-lib\Variants.bas), which works out " & _
+      TokenText(Unit, Unit.Nodes(CallNode).Token) & " of a Variant; the library is damaged or too old."
+    Exit Function
+  End If
+  Select Case Which
+    Case STRING_FUNCTION_MID
+      Code = 1
+    Case STRING_FUNCTION_LEFT
+      Code = 2
+    Case STRING_FUNCTION_RIGHT
+      Code = 3
+    Case STRING_FUNCTION_INSTR, STRING_FUNCTION_INSTR_START
+      Code = 4
+    Case STRING_FUNCTION_STRCOMP
+      Code = 5
+    Case STRING_FUNCTION_STRING
+      Code = 6
+    Case STRING_FUNCTION_HEX
+      Code = 7
+    Case STRING_FUNCTION_CSTR
+      Code = 8
+    Case Else
+      Code = 9
+  End Select
+  Argument = Unit.Nodes(CallNode).FirstChild
+  If (Which = STRING_FUNCTION_STRCOMP) And (Given = 3) Then
+    'Only vbBinaryCompare, as for Strings; it is not passed.
+    If Not IsBinaryCompare(Unit, Unit.Nodes(Unit.Nodes(Argument).NextSibling).NextSibling) Then Exit Function
+    Given = 2
+  End If
+  Do While (Argument <> 0)
+    Unit.Nodes(Argument).Length = VariantOperandKind(Unit, Unit.Nodes(Argument).FirstChild)
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+  Name = TokenText(Unit, Unit.Nodes(CallNode).Token)
+  Code = (Code + (Given * 10))
+  If (Mid$(Name, Len(Name), 1) = "$") Then Code = (Code + 100)
+  Unit.Nodes(CallNode).Kind = NODE_VARIANT_OPERATION
+  Unit.Nodes(CallNode).Extra = (1000 + Code)
+  Unit.Nodes(CallNode).Link = Procedure
+  Unit.Nodes(CallNode).Flags = 0
+  Unit.Nodes(CallNode).Offset = 0
+  Unit.Nodes(CallNode).Index = 0
+  MakeVariantFunction = True
 End Function
 
 'Checks Join's first argument (Argument, checked; Name: Join as written): only the name of a String array,
@@ -4989,6 +5098,11 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
           If (Which <> 0) Then
             If Not CheckNoneLeftOut(Unit, Node) Then Exit Function
             If Not CheckStringFunction(Unit, Node, Which, Kinds) Then Exit Function
+            If (Unit.Nodes(Node).Kind = NODE_VARIANT_OPERATION) Then
+              'Given a Variant, it gives one (MakeVariantFunction).
+              If Not RequireStrings(Unit, Scope, Unit.Nodes(Node).Token) Then Exit Function
+              If Not CheckRecordUse(Unit, Scope, Node, Top) Then Exit Function
+            End If
             Kind = -1
           End If
         End If
@@ -5124,7 +5238,11 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
         If Not CheckNumber(Unit, Node, Top) Then Exit Function
       Case NODE_LEN
         Found = Unit.Nodes(Node).FirstChild
-        If IsNewString(Unit, Found) Then
+        If (VariantReadType(Unit, Found) = READ_VARIANT_PENDING) Then
+          'Len of a Variant: a Variant, the length of its value as text, Null for Null (VB6).
+          If Not MakeVariantOperation(Unit, Scope, Node) Then Exit Function
+          If Not CheckRecordUse(Unit, Scope, Node, Top) Then Exit Function
+        ElseIf IsNewString(Unit, Found) Then
           'Len of a String made when the program runs (joined, or a string function's): its length is known
           'only then.
           Unit.Nodes(Node).Size = -1
@@ -5324,8 +5442,10 @@ Private Function MakeVariantOperation(Unit As SourceUnit, Scope As NameScope, By
     Exit Function
   End If
   Unit.Nodes(Node).Offset = VariantOperandKind(Unit, Unit.Nodes(Node).FirstChild)
-  If ((Unit.Nodes(Node).Kind <> NODE_NEGATE) And (Unit.Nodes(Node).Kind <> NODE_NOT)) Then Unit.Nodes(Node).Index = VariantOperandKind(Unit, Unit.Nodes(Node).LastChild)
+  If Not IsOneOperand(Unit.Nodes(Node).Kind) Then Unit.Nodes(Node).Index = VariantOperandKind(Unit, Unit.Nodes(Node).LastChild)
   Unit.Nodes(Node).Extra = Unit.Nodes(Node).Kind
+  'LenB: the library's code after Len's.
+  If ((Unit.Nodes(Node).Kind = NODE_LEN) And (Unit.Nodes(Node).Flags = 1)) Then Unit.Nodes(Node).Extra = (NODE_LEN + 1)
   If (Unit.Nodes(Node).Kind = NODE_COMPARE) Then
     'The library's code for a comparison: 100 + the comparison, + 10 and + 20 for a typed first and second
     'operand (VB6 compares a String and a number by which of them is a Variant, VariantCompare).
@@ -5340,10 +5460,16 @@ Private Function MakeVariantOperation(Unit As SourceUnit, Scope As NameScope, By
   MakeVariantOperation = RequireStrings(Unit, Scope, Unit.Nodes(Node).Token)
 End Function
 
+'Tells whether an operator (a node kind, or a NODE_VARIANT_OPERATION's Extra) has one operand: negation, Not,
+'Len, and LenB's code (NODE_LEN + 1).
+Public Function IsOneOperand(ByVal Kind As Long) As Boolean
+  IsOneOperand = ((Kind = NODE_NEGATE) Or (Kind = NODE_NOT) Or (Kind = NODE_LEN) Or (Kind = (NODE_LEN + 1)))
+End Function
+
 'Returns the VarType an operand of a Variant operation (Operand, checked) gets in a Variant of its own, or 0
 'for a Variant, which is passed itself (its value is not read).
 Private Function VariantOperandKind(Unit As SourceUnit, ByVal Operand As Long) As Long
-  If (VariantReadType(Unit, Operand) = READ_VARIANT_PENDING) Then
+  If IsUnreadVariant(Unit, Operand) Then
     Unit.Nodes(Operand).Length = 0
     Exit Function
   End If
@@ -5595,8 +5721,8 @@ Private Function ExpressionStart(Unit As SourceUnit, ByVal Node As Long) As Long
       Case NODE_ADD, NODE_SUBTRACT, NODE_MULTIPLY, NODE_DIVIDE, NODE_INT_DIVIDE, NODE_MOD, NODE_COMPARE, NODE_CONCAT, NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP, NODE_POWER
         Node = Unit.Nodes(Node).FirstChild
       Case NODE_VARIANT_OPERATION
-        'As its operator did (negation and Not start at their own token).
-        If ((Unit.Nodes(Node).Extra = NODE_NEGATE) Or (Unit.Nodes(Node).Extra = NODE_NOT)) Then Exit Do
+        'As its operator did (negation, Not, Len and the functions start at their own token).
+        If (IsOneOperand(Unit.Nodes(Node).Extra) Or (Unit.Nodes(Node).Extra >= 1000)) Then Exit Do
         Node = Unit.Nodes(Node).FirstChild
       Case Else
         Exit Do
@@ -5658,7 +5784,7 @@ Private Function CheckStringUses(Unit As SourceUnit, Scope As NameScope, ByVal F
         Allowed = (Unit.Nodes(User).Size = 1)
       ElseIf ((Unit.Nodes(User).Kind = NODE_ARGUMENT) And (Users(User) <> 0)) Then
         Select Case Unit.Nodes(Users(User)).Kind
-          Case NODE_VARPTR, NODE_STRPTR, NODE_STRING_FUNCTION, NODE_MID_TARGET
+          Case NODE_VARPTR, NODE_STRPTR, NODE_STRING_FUNCTION, NODE_MID_TARGET, NODE_VARIANT_OPERATION
             Allowed = True
           Case NODE_CALL
             'A String parameter of a procedure, or a ByVal number parameter that reads it (CheckArgumentKind).

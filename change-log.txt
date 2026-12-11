@@ -1,5 +1,15 @@
 UBE: list of changes, newest first.
 
+- **0.0.99** (2026-12-11): Variants in the string functions, `CStr`, `CLng`, `Len` and array indexes, as in VB6.
+  - `Mid`, `Left`, `Right`, `InStr`, `StrComp`, `String`, `Hex`, `AscW`, `ChrW`, `CStr` and `CLng` take
+    Variants. Written without `$` they give a Variant, and Null for Null (`Left(Null, 1)` is Null); written
+    with `$` they give a String, and Null is error 94 (the owner's choice, as VB6).
+  - `Hex` of a Variant shows the digits of what it holds: `Hex(V)` with the Integer -1 is `FFFF`.
+  - `CStr(Null)` and `CLng(Null)` are error 94; `CLng` of a number beyond a Long is error 6.
+  - `Len(V)` and `LenB(V)` give the length of the value as text, and Null for Null.
+  - An array index may be a Variant: `A(V)` reads it as a whole number.
+  - Not yet: Variants in `Select Case` and as the numbers of the `Mid` statement.
+
 - **0.0.98** (2026-12-11): comparisons and logic with Variants, as in VB6.
   - `= <> < > <= >=` with a Variant give a Variant Boolean, or `Null` when either side is Null (a condition
     then counts as False). Two Strings compare by their characters, two numbers by value. A String and a

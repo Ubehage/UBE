@@ -1,7 +1,10 @@
-' A Variant operation in a string function is not supported yet (0.0.98).
+' A Variant operation in Select Case is not supported yet (0.0.99).
 Option Explicit
 Sub Main()
   Dim V
-  Dim S As String
-  S = Left$(V + 1, 1)
+  Dim L As Long
+  Select Case V + 1
+    Case 1
+      L = 1
+  End Select
 End Sub
