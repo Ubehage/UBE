@@ -2355,7 +2355,9 @@ End Function
 '(SetStoreWanted). Returns False after recording an error.
 Private Function CheckNumberStore(Unit As SourceUnit, ByVal Statement As Long, ByVal Value As Long, ByVal TargetType As Long) As Boolean
   If (Unit.Nodes(Statement).Size = CONVERT_TO_NUMBER) Then
-    If IsFloatType(TargetType) Then
+    If (TargetType = TYPE_DATE) Then
+      If Not RequireDateText(Unit, ExpressionStart(Unit, Value)) Then Exit Function
+    ElseIf IsFloatType(TargetType) Then
       If Not RequireFloatText(Unit, ExpressionStart(Unit, Value)) Then Exit Function
     ElseIf (TargetType = TYPE_CURRENCY) Then
       If Not RequireCurrencyText(Unit, ExpressionStart(Unit, Value)) Then Exit Function
@@ -2888,7 +2890,12 @@ Private Function CheckArgumentKind(Unit As SourceUnit, Scope As NameScope, ByVal
   If ((Unit.Nodes(Parameter).Flags = TYPE_STRING) = IsString) Then Exit Function
   If (Unit.Nodes(Parameter).Link <> PARAMETER_BYREF) Then
     If IsString Then
-      If IsFloatType(Unit.Nodes(Parameter).Flags) Then
+      If (Unit.Nodes(Parameter).Flags = TYPE_DATE) Then
+        If Not RequireDateText(Unit, ExpressionStart(Unit, Top)) Then
+          CheckArgumentKind = False
+          Exit Function
+        End If
+      ElseIf IsFloatType(Unit.Nodes(Parameter).Flags) Then
         If Not RequireFloatText(Unit, ExpressionStart(Unit, Top)) Then
           CheckArgumentKind = False
           Exit Function
@@ -4620,6 +4627,8 @@ Private Function SetNumeric(Unit As SourceUnit, ByVal Node As Long) As Boolean
     Case NODE_FLOAT
       If IsCurrencyText(TokenText(Unit, Unit.Nodes(Node).Token)) Then
         Numeric = TYPE_CURRENCY
+      ElseIf IsDateText(TokenText(Unit, Unit.Nodes(Node).Token)) Then
+        Numeric = TYPE_DATE
       ElseIf IsSingleText(TokenText(Unit, Unit.Nodes(Node).Token)) Then
         Numeric = TYPE_SINGLE
       Else
@@ -4656,6 +4665,8 @@ Private Function SetNumeric(Unit As SourceUnit, ByVal Node As Long) As Boolean
         If (((LeftNumeric = TYPE_SINGLE) And (RightNumeric = TYPE_DOUBLE)) Or ((LeftNumeric = TYPE_DOUBLE) And (RightNumeric = TYPE_SINGLE))) Then TypeCode = TYPE_SINGLE
         'A Currency with any number compares as Currencies (VB6, measured 2026-12-11: 0@ = 0.00001 is True).
         If ((LeftNumeric = TYPE_CURRENCY) Or (RightNumeric = TYPE_CURRENCY)) Then TypeCode = TYPE_CURRENCY
+        'A Date compares as a Double, also with a Currency (VB6, measured 2026-12-11: D = 46367.6042@ is False).
+        If ((LeftNumeric = TYPE_DATE) Or (RightNumeric = TYPE_DATE)) Then TypeCode = TYPE_DOUBLE
         If (IsFloatType(TypeCode) Or (TypeCode = TYPE_CURRENCY)) Then
           Unit.Nodes(LeftNode).Wanted = TypeCode
           Unit.Nodes(RightNode).Wanted = TypeCode
@@ -4675,7 +4686,20 @@ Private Function SetNumeric(Unit As SourceUnit, ByVal Node As Long) As Boolean
         End If
       End If
       If ((Unit.Nodes(Node).Kind = NODE_DIVIDE) And Not IsFloatType(Numeric)) Then Numeric = TYPE_DOUBLE
-      If (IsFloatType(Numeric) Or (Numeric = TYPE_CURRENCY)) Then
+      If ((LeftNumeric = TYPE_DATE) Or (RightNumeric = TYPE_DATE)) Then
+        'A Date with any number (also a Currency) gives a Date for + and -, but Date - Date a Double; * and / a
+        'Double (VB6, measured 2026-12-11). It is worked out with Doubles; a Date result is checked (modEmit).
+        Numeric = TYPE_DOUBLE
+        If (Unit.Nodes(Node).Kind = NODE_ADD) Then
+          Numeric = TYPE_DATE
+        ElseIf (Unit.Nodes(Node).Kind = NODE_SUBTRACT) Then
+          If Not ((LeftNumeric = TYPE_DATE) And (RightNumeric = TYPE_DATE)) Then Numeric = TYPE_DATE
+        End If
+      End If
+      If (Numeric = TYPE_DATE) Then
+        Unit.Nodes(LeftNode).Wanted = TYPE_DOUBLE
+        Unit.Nodes(RightNode).Wanted = TYPE_DOUBLE
+      ElseIf (IsFloatType(Numeric) Or (Numeric = TYPE_CURRENCY)) Then
         Unit.Nodes(LeftNode).Wanted = Numeric
         Unit.Nodes(RightNode).Wanted = Numeric
       End If
@@ -4711,7 +4735,10 @@ End Function
 'into a String), instead of rounding it to a whole number, and checks the library has the routines for its
 'text. Returns False after recording an error.
 Private Function KeepAsText(Unit As SourceUnit, ByVal Node As Long) As Boolean
-  If IsFloatType(Unit.Nodes(Node).Numeric) Then
+  If (Unit.Nodes(Node).Numeric = TYPE_DATE) Then
+    If Not RequireDateText(Unit, ExpressionStart(Unit, Node)) Then Exit Function
+    Unit.Nodes(Node).Wanted = TYPE_DATE
+  ElseIf IsFloatType(Unit.Nodes(Node).Numeric) Then
     If Not RequireFloatText(Unit, ExpressionStart(Unit, Node)) Then Exit Function
     Unit.Nodes(Node).Wanted = Unit.Nodes(Node).Numeric
   ElseIf (Unit.Nodes(Node).Numeric = TYPE_CURRENCY) Then
@@ -4727,13 +4754,16 @@ Private Function NumericOfType(ByVal TypeCode As Long) As Long
   Select Case TypeCode
     Case TYPE_BYTE, TYPE_INTEGER, TYPE_BOOLEAN
       NumericOfType = NUMERIC_SMALL
-    Case TYPE_SINGLE, TYPE_DOUBLE, TYPE_CURRENCY
+    Case TYPE_SINGLE, TYPE_DOUBLE, TYPE_CURRENCY, TYPE_DATE
       NumericOfType = TypeCode
   End Select
 End Function
 
-'Returns the Numeric (modUnit) of + - * of two operands of these Numerics (VB6).
+'Returns the Numeric (modUnit) of + - * of two operands of these Numerics (VB6), a Date counted as a Double
+'(SetNumeric gives + and - of one a Date).
 Private Function CombinedNumeric(ByVal LeftNumeric As Long, ByVal RightNumeric As Long) As Long
+  If (LeftNumeric = TYPE_DATE) Then LeftNumeric = TYPE_DOUBLE
+  If (RightNumeric = TYPE_DATE) Then RightNumeric = TYPE_DOUBLE
   If ((LeftNumeric = TYPE_DOUBLE) Or (RightNumeric = TYPE_DOUBLE)) Then
     CombinedNumeric = TYPE_DOUBLE
   ElseIf (LeftNumeric = TYPE_SINGLE) Then
@@ -4756,6 +4786,17 @@ Private Function RequireFloatText(Unit As SourceUnit, ByVal Token As Long) As Bo
     Exit Function
   End If
   RequireFloatText = True
+End Function
+
+'Checks that UBE's library has the routines that turn a Date into text and back (std-libDates.bas): StringFromDate
+'and StringToDate. Token is where they are needed. Returns False after recording an error.
+Private Function RequireDateText(Unit As SourceUnit, ByVal Token As Long) As Boolean
+  If ((FindLibraryProcedure(Unit, "dates", "stringfromdate") = 0) Or (FindLibraryProcedure(Unit, "dates", "stringtodate") = 0)) Then
+    SetErrorAt Unit, Token, "Text of a Date needs the module Dates of UBE's library (with StringFromDate and StringToDate), and the library " & _
+      "has none or an older one. Use the library that comes with this version of UBE."
+    Exit Function
+  End If
+  RequireDateText = True
 End Function
 
 'Checks that UBE's library has the routines that turn a Currency into text and back (std-lib\Strings.bas):
@@ -5237,6 +5278,10 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
           Call CurrencyValue(TokenText(Unit, Unit.Nodes(Node).Token), Text)
           Values(Node) = WholeFromDecimal(Text, Overflow)
           Numeric = TYPE_CURRENCY
+        ElseIf IsDateText(TokenText(Unit, Unit.Nodes(Node).Token)) Then
+          'A Date: its bits, as a Double's (the lexer checked it).
+          Call DateLiteralValue(TokenText(Unit, Unit.Nodes(Node).Token), Values(Node))
+          Numeric = TYPE_DATE
         Else
           Text = FloatBits(TokenText(Unit, Unit.Nodes(Node).Token), Values(Node))
           If (Len(Text) > 0) Then

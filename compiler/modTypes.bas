@@ -15,6 +15,8 @@ Public Const TYPE_SINGLE As Long = 9      'a 32-bit IEEE floating-point number (
 Public Const TYPE_DOUBLE As Long = 10     'a 64-bit IEEE floating-point number (VB6's Double)
 Public Const TYPE_CURRENCY As Long = 11   'VB6's Currency: a whole number of 1/10000ths in 64 bits (-922337203685477.5808 to
                                           '922337203685477.5807); an expression gives it as that whole number (Numeric)
+Public Const TYPE_DATE As Long = 12       'VB6's Date: a Double of days since 1899-12-30, the time its fraction (-657434.99... to
+                                          '2958465.99..., 100-01-01 to 9999-12-31 23:59:59); stored and worked out as a Double
 
 'Returns the type a type name stands for (TYPE_NONE when UBE does not know it). FoldedName is lower case.
 Public Function TypeFromName(ByVal FoldedName As String) As Long
@@ -39,13 +41,15 @@ Public Function TypeFromName(ByVal FoldedName As String) As Long
       TypeFromName = TYPE_DOUBLE
     Case "currency"
       TypeFromName = TYPE_CURRENCY
+    Case "date"
+      TypeFromName = TYPE_DATE
   End Select
 End Function
 
 'Tells whether a name is a type of VB6 or UBE that is not supported yet. FoldedName is lower case.
 Public Function IsTypeNotSupportedYet(ByVal FoldedName As String) As Boolean
   Select Case FoldedName
-    Case "date", "variant", "object"
+    Case "variant", "object"
       IsTypeNotSupportedYet = True
   End Select
 End Function
@@ -73,6 +77,8 @@ Public Function TypeTitle(ByVal TypeCode As Long, ByVal WithArticle As Boolean) 
       TypeTitle = "Double"
     Case TYPE_CURRENCY
       TypeTitle = "Currency"
+    Case TYPE_DATE
+      TypeTitle = "Date"
   End Select
   If WithArticle Then
     If (TypeCode = TYPE_INTEGER) Then TypeTitle = "an " & TypeTitle Else TypeTitle = "a " & TypeTitle
@@ -88,7 +94,7 @@ Public Function TypeBits(ByVal TypeCode As Long) As Long
       TypeBits = 16
     Case TYPE_LONG
       TypeBits = 32
-    Case TYPE_LONGLONG, TYPE_LONGPTR, TYPE_STRING, TYPE_DOUBLE, TYPE_CURRENCY
+    Case TYPE_LONGLONG, TYPE_LONGPTR, TYPE_STRING, TYPE_DOUBLE, TYPE_CURRENCY, TYPE_DATE
       TypeBits = 64
     Case TYPE_SINGLE
       TypeBits = 32
@@ -97,9 +103,9 @@ Public Function TypeBits(ByVal TypeCode As Long) As Long
   End Select
 End Function
 
-'Tells whether the type is a floating-point type (Single or Double).
+'Tells whether the type is a floating-point type (Single or Double, or Date, which is a Double).
 Public Function IsFloatType(ByVal TypeCode As Long) As Boolean
-  IsFloatType = ((TypeCode = TYPE_SINGLE) Or (TypeCode = TYPE_DOUBLE))
+  IsFloatType = (((TypeCode = TYPE_SINGLE) Or (TypeCode = TYPE_DOUBLE)) Or (TypeCode = TYPE_DATE))
 End Function
 
 'Tells whether the type has negative values (Byte has none).

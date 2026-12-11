@@ -1821,14 +1821,20 @@ End Sub
 'gives, in the routine's own type (i64 for a String or a LongLong, i32 for a Long). The checks made sure the
 'library has them (RequireStrings).
 Private Function EmitStringCall(Unit As SourceUnit, State As EmitState, ByVal Name As String, ByVal Arguments As String, ByVal Prefix As String) As String
+  EmitStringCall = EmitLibraryCall(Unit, State, "strings", Name, Arguments, Prefix)
+End Function
+
+'Writes a call of a routine (Name, lower case) of a library module (ModuleName, lower case, such as "dates"), as
+'EmitStringCall does, and returns the IR value it gives.
+Private Function EmitLibraryCall(Unit As SourceUnit, State As EmitState, ByVal ModuleName As String, ByVal Name As String, ByVal Arguments As String, ByVal Prefix As String) As String
   Dim Procedure As Long
   Dim Temp As String
 
-  Procedure = FindLibraryProcedure(Unit, "strings", Name)
+  Procedure = FindLibraryProcedure(Unit, ModuleName, Name)
   Temp = NewTemp(State)
   EmitStackCheck Unit, State, Procedure, Temp, Prefix, LIBRARY_STACK
   AddLine State, "  " & Temp & " = notail call " & ReturnType(Unit, Procedure) & " " & CalledName(Unit, State, Procedure, False) & "(ptr %ctx, " & Arguments & ")"
-  EmitStringCall = Temp
+  EmitLibraryCall = Temp
   EmitRaisedCheck State, Temp, Prefix
 End Function
 
@@ -1892,7 +1898,8 @@ End Function
 'Returns a number stored into a variable of type TypeCode from a String (Node: the String's expression node,
 'worked out; CONVERT_TO_NUMBER): the library reads it (StringToWhole, StringToBoolean for a Boolean, which raise
 'error 13 or 6), its temporary String is freed, and the value is widened to 128 bits for the store's own range
-'check. A Single or Double is read as one (StringToSingle, StringToDouble) and stays a float or double.
+'check. A Single, Double or Date is read as one (StringToSingle, StringToDouble, Dates.StringToDate) and stays a
+'float or double.
 Private Function EmitStringAsNumber(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal TypeCode As Long, ByVal Prefix As String) As String
   Dim Value As String
 
@@ -1900,6 +1907,8 @@ Private Function EmitStringAsNumber(Unit As SourceUnit, State As EmitState, ByVa
   If IsFloatType(TypeCode) Then
     If (TypeCode = TYPE_SINGLE) Then
       Value = EmitStringCall(Unit, State, "stringtosingle", "i64 " & State.Values(Node), Prefix)
+    ElseIf (TypeCode = TYPE_DATE) Then
+      Value = EmitLibraryCall(Unit, State, "dates", "stringtodate", "i64 " & State.Values(Node), Prefix)
     Else
       Value = EmitStringCall(Unit, State, "stringtodouble", "i64 " & State.Values(Node), Prefix)
     End If
@@ -1929,7 +1938,7 @@ End Function
 
 'Returns a new String made of a Single, Double or Currency (Node: its expression node, worked out, kept as it
 'is: the checks set its Wanted to its Numeric): the library's StringFromSingle, StringFromDouble or
-'StringFromCurrency (VB6's CStr, always with a point).
+'StringFromCurrency (VB6's CStr, always with a point), or Dates.StringFromDate (an ISO date, LANGUAGE.md).
 Private Function EmitFloatAsString(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String) As String
   Dim Name As String
 
@@ -1939,6 +1948,8 @@ Private Function EmitFloatAsString(Unit As SourceUnit, State As EmitState, ByVal
     EmitFloatAsString = EmitStringCall(Unit, State, "stringfromcurrency", "i64 " & Name, Prefix)
   ElseIf (Unit.Nodes(Node).Numeric = TYPE_SINGLE) Then
     EmitFloatAsString = EmitStringCall(Unit, State, "stringfromsingle", "float " & State.Values(Node), Prefix)
+  ElseIf (Unit.Nodes(Node).Numeric = TYPE_DATE) Then
+    EmitFloatAsString = EmitLibraryCall(Unit, State, "dates", "stringfromdate", "double " & State.Values(Node), Prefix)
   Else
     EmitFloatAsString = EmitStringCall(Unit, State, "stringfromdouble", "double " & State.Values(Node), Prefix)
   End If
@@ -3924,6 +3935,9 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
         If IsCurrencyText(TokenText(Unit, Unit.Nodes(Node).Token)) Then
           'A Currency: its whole number of 1/10000ths.
           Call CurrencyValue(TokenText(Unit, Unit.Nodes(Node).Token), Operation)
+        ElseIf IsDateText(TokenText(Unit, Unit.Nodes(Node).Token)) Then
+          'A Date: its bits, as LLVM writes a Double.
+          Call DateLiteralValue(TokenText(Unit, Unit.Nodes(Node).Token), Operation)
         Else
           'Its bits, as LLVM writes a Double (a Single's too: its value is exact in a Double).
           Call FloatBits(TokenText(Unit, Unit.Nodes(Node).Token), Operation)
@@ -3998,6 +4012,7 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
           Operation = NewTemp(State)
           AddLine State, "  " & Operation & " = fneg " & IRType(Unit.Nodes(Node).Numeric) & " " & State.Values(Unit.Nodes(Node).FirstChild)
           State.Values(Node) = Operation
+          If (Unit.Nodes(Node).Numeric = TYPE_DATE) Then EmitDateFits State, Operation, Prefix
         Else
           EmitChecked State, Node, "ssub", "0", State.Values(Unit.Nodes(Node).FirstChild), Prefix
           If (Unit.Nodes(Node).Numeric = TYPE_CURRENCY) Then EmitCurrencyFits State, State.Values(Node), Prefix
@@ -4017,6 +4032,7 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
         End Select
         If IsFloatType(Unit.Nodes(Node).Numeric) Then
           EmitFloatArithmetic Unit, State, Node, "f" & Mid$(Operation, 2), Prefix
+          If (Unit.Nodes(Node).Numeric = TYPE_DATE) Then EmitDateFits State, State.Values(Node), Prefix
         ElseIf ((Unit.Nodes(Node).Numeric = TYPE_CURRENCY) And (Operation = "smul")) Then
           EmitCurrencyMultiply Unit, State, Node, Prefix
         Else
@@ -4837,19 +4853,27 @@ End Sub
 'large for one; VB6 stores infinity); a Single or Double becomes -1 or 0 for a Boolean (0 only for 0), or a
 'whole number rounded half to even, as VB6 rounds (error 6 when that does not fit a LongLong). No 128-bit
 'conversion is used: LLVM makes those calls of a C library, which programs do not have. Rounding adds and takes
-'away 2^52, which the processor rounds half to even (roundeven is a library call on older processors too).
+'away 2^52, which the processor rounds half to even (roundeven is a library call on older processors too). A Date
+'converts as the Double it is; a value becomes a Date as a Double, and error 6 when that is not a date.
 Private Sub EmitConvert(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
   Dim Name As String
   Dim Value As String
   Dim Numeric As Long
   Dim Wanted As Long
+  Dim Target As Long
 
   Numeric = Unit.Nodes(Node).Numeric
   Wanted = Unit.Nodes(Node).Wanted
   Value = State.Values(Node)
   Name = NewTemp(State)
-  If ((Numeric = TYPE_CURRENCY) Or (Wanted = TYPE_CURRENCY)) Then
-    EmitCurrencyConvert State, Name, Value, Numeric, Wanted, Prefix
+  'A Date is a Double; one is made of a Double and then checked against the range of dates.
+  If (Numeric = TYPE_DATE) Then Numeric = TYPE_DOUBLE
+  Target = Wanted
+  If (Target = TYPE_DATE) Then Target = TYPE_DOUBLE
+  If (Numeric = Target) Then
+    Name = Value
+  ElseIf ((Numeric = TYPE_CURRENCY) Or (Target = TYPE_CURRENCY)) Then
+    EmitCurrencyConvert State, Name, Value, Numeric, Target, Prefix
   ElseIf Not IsFloatType(Numeric) Then
     AddLine State, "  " & Name & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TYPE_LONGLONG)
     AddLine State, "  " & Name & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TYPE_LONGLONG)
@@ -4857,13 +4881,13 @@ Private Sub EmitConvert(Unit As SourceUnit, State As EmitState, ByVal Node As Lo
     AddLine State, "  br i1 " & Name & ".fits, label %" & Mid$(Name, 2) & ".convert, label %" & Prefix & ".overflow"
     AddLine State, Mid$(Name, 2) & ".convert:"
     AddLine State, "  " & Name & ".whole = trunc i128 " & Value & " to i64"
-    AddLine State, "  " & Name & " = sitofp i64 " & Name & ".whole to " & IRType(Wanted)
-  ElseIf (Wanted = TYPE_DOUBLE) Then
+    AddLine State, "  " & Name & " = sitofp i64 " & Name & ".whole to " & IRType(Target)
+  ElseIf (Target = TYPE_DOUBLE) Then
     AddLine State, "  " & Name & " = fpext float " & Value & " to double"
-  ElseIf (Wanted = TYPE_SINGLE) Then
+  ElseIf (Target = TYPE_SINGLE) Then
     AddLine State, "  " & Name & " = fptrunc double " & Value & " to float"
     EmitFiniteCheck State, Name, "float", Prefix
-  ElseIf (Wanted = TYPE_BOOLEAN) Then
+  ElseIf (Target = TYPE_BOOLEAN) Then
     AddLine State, "  " & Name & ".true = fcmp une " & IRType(Numeric) & " " & Value & ", 0.0"
     AddLine State, "  " & Name & " = select i1 " & Name & ".true, i128 -1, i128 0"
   Else
@@ -4887,6 +4911,7 @@ Private Sub EmitConvert(Unit As SourceUnit, State As EmitState, ByVal Node As Lo
     AddLine State, "  " & Name & ".whole = fptosi double " & Name & ".rounded to i64"
     AddLine State, "  " & Name & " = sext i64 " & Name & ".whole to i128"
   End If
+  If (Wanted = TYPE_DATE) Then EmitDateFits State, Name, Prefix
   State.Values(Node) = Name
 End Sub
 
@@ -4945,6 +4970,19 @@ Private Sub EmitCurrencyFits(State As EmitState, ByVal Value As String, ByVal Pr
   AddLine State, "  " & Value & ".fits = and i1 " & Value & ".low, " & Value & ".high"
   AddLine State, "  br i1 " & Value & ".fits, label %" & Mid$(Value, 2) & ".currency, label %" & Prefix & ".overflow"
   AddLine State, Mid$(Value, 2) & ".currency:"
+End Sub
+
+'Checks that a Date just worked out (Value, a double) is a date: above -657435 (the year 100) and below 2958466
+'(after the year 9999); error 6 otherwise (jumps to the statement's overflow exit; VB6, measured 2026-12-11).
+Private Sub EmitDateFits(State As EmitState, ByVal Value As String, ByVal Prefix As String)
+  Dim Name As String
+
+  Name = NewTemp(State)
+  AddLine State, "  " & Name & ".low = fcmp ogt double " & Value & ", -657435.0"
+  AddLine State, "  " & Name & ".high = fcmp olt double " & Value & ", 2958466.0"
+  AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
+  AddLine State, "  br i1 " & Name & ".fits, label %" & Mid$(Name, 2) & ".date, label %" & Prefix & ".overflow"
+  AddLine State, Mid$(Name, 2) & ".date:"
 End Sub
 
 'Writes the product of two Currencies (each an i128 that fits 64 bits): @ube.currency.multiply works it out
@@ -5363,7 +5401,7 @@ End Function
 Private Function IRType(ByVal TypeCode As Long) As String
   If (TypeCode = TYPE_SINGLE) Then
     IRType = "float"
-  ElseIf (TypeCode = TYPE_DOUBLE) Then
+  ElseIf (TypeCode = TYPE_DOUBLE) Or (TypeCode = TYPE_DATE) Then
     IRType = "double"
   Else
     IRType = "i" & CStr(TypeBits(TypeCode))

@@ -66,9 +66,12 @@ Public Sub ScanTokens(Unit As SourceUnit)
           Position = (Position + 1)
         End If
         AtLineStart = False
-      Case 40&, 41&, 42&, 43&, 44&, 45&, 47&, 58&, 59&, 60&, 61&, 62&, 92&, 94&, 35&  ' ( ) * + , - / : ; < = > \ ^ #
+      Case 40&, 41&, 42&, 43&, 44&, 45&, 47&, 58&, 59&, 60&, 61&, 62&, 92&, 94&  ' ( ) * + , - / : ; < = > \ ^
         AddToken Unit, TOKEN_SYMBOL, Position, 1, Line, ((Position - LineStart) + 1)
         Position = (Position + 1)
+        AtLineStart = False
+      Case 35&  ' #: a date (#12/11/2026#), else a symbol
+        If Not ScanDate(Unit, Position, Line, LineStart) Then Exit Sub
         AtLineStart = False
       Case 91&  ' [: VB6 allows a name in brackets in some places ([_First] in an Enum)
         SetError Unit, "Names in brackets ([_First]) are not supported yet.", Line, ((Position - LineStart) + 1)
@@ -152,6 +155,51 @@ Private Function SkipComment(Unit As SourceUnit, ByRef Position As Long, ByRef L
     End If
   Loop
   SkipComment = True
+End Function
+
+'Reads a # (Position is on it): a date up to the next # on the line (a TOKEN_FLOAT of its text with the # signs,
+'checked by modDate) when the # does not follow a name or number right away (a type character, F#) and only
+'digits, letters, spaces and / - : . come before the next # on the line; else the # alone, a symbol (Print #1,
+'Close #1). Returns False after an error.
+Private Function ScanDate(Unit As SourceUnit, ByRef Position As Long, ByVal Line As Long, ByVal LineStart As Long) As Boolean
+  Dim Finish As Long
+  Dim Code As Long
+  Dim Problem As String
+  Dim Bits As String
+
+  Finish = -1
+  If (Position > 0) Then
+    If IsNamePart(Unit.Text(Position - 1)) Then Finish = 0
+  End If
+  If (Finish = -1) Then
+    Finish = (Position + 1)
+    Do While (Finish < Unit.TextLength)
+      Code = Unit.Text(Finish)
+      If (Code = 35&) Then Exit Do
+      Select Case Code
+        Case 48& To 57&, 65& To 90&, 97& To 122&, 32&, 47&, 45&, 58&, 46&  ' digits, letters, space / - : .
+          Finish = (Finish + 1)
+        Case Else
+          Finish = 0
+          Exit Do
+      End Select
+    Loop
+    If (Finish >= Unit.TextLength) Then Finish = 0
+  End If
+  If (Finish <= 0) Then
+    AddToken Unit, TOKEN_SYMBOL, Position, 1, Line, ((Position - LineStart) + 1)
+    Position = (Position + 1)
+    ScanDate = True
+    Exit Function
+  End If
+  Problem = DateLiteralValue(CodePointsToText(Unit.Text, Position, ((Finish - Position) + 1)), Bits)
+  If (Len(Problem) > 0) Then
+    SetError Unit, Problem, Line, ((Position - LineStart) + 1)
+    Exit Function
+  End If
+  AddToken Unit, TOKEN_FLOAT, Position, ((Finish - Position) + 1), Line, ((Position - LineStart) + 1)
+  Position = (Finish + 1)
+  ScanDate = True
 End Function
 
 'Reads a string in double quotes; "" inside it stands for one quote. Returns False after an error.

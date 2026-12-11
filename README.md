@@ -41,7 +41,7 @@ The road ahead:
   program, byte for byte (only the link time differs), in about 27 seconds, and passes every test.
 
 - **Works today:** a real 64-bit program of a few KB, with no runtime DLL. What the compiler understands so far:
-  - **Numbers:** whole numbers, `Single` and `Double` (also in constants, `For`, `Select Case` and DLL calls), constants and `Enum`; all arithmetic, comparisons and logic; `^`, `Sqr`, `Sin`, `Log` and VB6's other math functions; `Int`, `Round` and the conversions (`CInt`, `CDbl`, `Val`, `Str` and the like); `Currency` (also in constants and DLL calls), with its functions (`CCur`, `Round` and the like).
+  - **Numbers:** whole numbers, `Single` and `Double` (also in constants, `For`, `Select Case` and DLL calls), constants and `Enum`; all arithmetic, comparisons and logic; `^`, `Sqr`, `Sin`, `Log` and VB6's other math functions; `Int`, `Round` and the conversions (`CInt`, `CDbl`, `Val`, `Str` and the like); `Currency` (also in constants and DLL calls), with its functions (`CCur`, `Round` and the like); `Date`, written and read as ISO text (`2026-12-11 14:30:05`) on every PC.
   - **Program flow:** `If`, `Select Case`, every kind of loop, `GoTo`, and VB6's run-time errors (`On Error`, `Err`, `Resume`).
   - **Procedures:** `Sub` and `Function` with `ByVal`, `ByRef`, `Optional` and named arguments; `Static` variables; programs of several modules; procedures in DLLs (`Declare`).
   - **Data:** strings and most of VB6's string functions, arrays (fixed and dynamic), and user-defined types (`Type`).
