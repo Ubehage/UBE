@@ -127,9 +127,15 @@ Private Function IntSingle(ByVal Number As Single) As Single
   IntSingle = IntDouble(Number)
 End Function
 
-'Returns a Date without its sign (Abs of a Date: a Date, VB6; -1.25 is 1.25, 1899-12-31 06:00:00).
+'Returns a Date without its sign (Abs of a Date: a Date, VB6; -1.25 is 1.25, 1899-12-31 06:00:00). One past
+'the last date is error 6, raised here so the caller's statement fails (a Date that is no date: a For counter
+'past the last one).
 Private Function AbsDate(ByVal Number As Date) As Date
-  AbsDate = AbsDouble(Number)
+  Dim Result As Double
+
+  Result = AbsDouble(Number)
+  If ((Result <= -657435) Or (Result >= 2958466)) Then Err.Raise 6
+  AbsDate = Result
 End Function
 
 'Returns the sign of a Date: -1, 0 or 1 (Sgn of a Date, an Integer).
@@ -137,15 +143,24 @@ Private Function SgnDate(ByVal Number As Date) As Integer
   SgnDate = SgnDouble(Number)
 End Function
 
-'Returns a Date without its fraction, cut toward 0 (Fix of a Date: a Date, VB6; -1.25 is -1).
+'Returns a Date without its fraction, cut toward 0 (Fix of a Date: a Date, VB6; -1.25 is -1). Error 6 for one
+'outside the dates, raised here (AbsDate).
 Private Function FixDate(ByVal Number As Date) As Date
-  FixDate = FixDouble(Number)
+  Dim Result As Double
+
+  Result = FixDouble(Number)
+  If ((Result <= -657435) Or (Result >= 2958466)) Then Err.Raise 6
+  FixDate = Result
 End Function
 
 'Returns the largest whole number not above a Date (Int of a Date: a Date, VB6; -1.25 is -2, which can be
-'before the first date: error 6).
+'before the first date: error 6, raised here: AbsDate).
 Private Function IntDate(ByVal Number As Date) As Date
-  IntDate = IntDouble(Number)
+  Dim Result As Double
+
+  Result = IntDouble(Number)
+  If ((Result <= -657435) Or (Result >= 2958466)) Then Err.Raise 6
+  IntDate = Result
 End Function
 
 'Returns a number as a Currency (VB6: CCur): a Single or Double is its exact value rounded half to even to 4

@@ -1276,9 +1276,15 @@ Private Function StringRoundDouble(ByVal Number As Double, Optional ByVal Decima
   End If
 End Function
 
-'Returns a Date rounded as a Double (Round of a Date: a Date, VB6).
+'Returns a Date rounded as a Double (Round of a Date: a Date, VB6). Its errors are raised here, so the caller's
+'statement fails: Decimals outside 0 to 22 error 5, a result outside the dates 6 (VB6 keeps that one).
 Private Function StringRoundDate(ByVal Number As Date, Optional ByVal Decimals As Long = 0) As Date
-  StringRoundDate = StringRoundDouble(Number, Decimals)
+  Dim Result As Double
+
+  If ((Decimals < 0) Or (Decimals > 22)) Then Err.Raise 5
+  Result = StringRoundDouble(Number, Decimals)
+  If ((Result <= -657435) Or (Result >= 2958466)) Then Err.Raise 6
+  StringRoundDate = Result
 End Function
 
 'Returns a Single rounded to Decimals places after the point (Round of a Single): StringRoundDouble's rules, with

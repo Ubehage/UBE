@@ -5396,6 +5396,16 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
           If ((Unit.Nodes(Node).Kind <> NODE_MULTIPLY) Or Not (IsFloatType(LeftNumeric) Or IsFloatType(RightNumeric))) Then Numeric = TYPE_CURRENCY
         End If
         If ((Unit.Nodes(Node).Kind = NODE_DIVIDE) And Not IsFloatType(Numeric)) Then Numeric = TYPE_DOUBLE
+        'With a Date as in a program (SetNumeric): + and - give a Date, but Date - Date a Double; * and / a
+        'Double. Worked out as Doubles (a Date is one); a Date result must be a date (IsConstantDateFine).
+        If ((LeftNumeric = TYPE_DATE) Or (RightNumeric = TYPE_DATE)) Then
+          Numeric = TYPE_DOUBLE
+          If (Unit.Nodes(Node).Kind = NODE_ADD) Then
+            Numeric = TYPE_DATE
+          ElseIf (Unit.Nodes(Node).Kind = NODE_SUBTRACT) Then
+            If Not ((LeftNumeric = TYPE_DATE) And (RightNumeric = TYPE_DATE)) Then Numeric = TYPE_DATE
+          End If
+        End If
       Case NODE_COMPARE
         Numeric = CombinedNumeric(LeftNumeric, RightNumeric)
         If (((LeftNumeric = TYPE_SINGLE) And (RightNumeric = TYPE_DOUBLE)) Or ((LeftNumeric = TYPE_DOUBLE) And (RightNumeric = TYPE_SINGLE))) Then Numeric = TYPE_SINGLE
@@ -5565,6 +5575,9 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
         Exit Function
     End Select
     Numerics(Node) = Numeric
+    If ((Numeric = TYPE_DATE) And (Unit.Nodes(Node).Kind <> NODE_FLOAT) And (Unit.Nodes(Node).Kind <> NODE_NAME)) Then
+      If Not IsConstantDateFine(Unit, Constant, Node, Values(Node)) Then Exit Function
+    End If
     Select Case Unit.Nodes(Node).Kind
       Case NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP
         'Of two Booleans a Boolean, as in a program (SetValueKind): & writes it as True or False.
@@ -5650,6 +5663,9 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
     Values(Top) = FloatFromDecimal(WholeToDecimal(Values(Top)), (TypeCode = TYPE_SINGLE))
   End If
   If IsFloatType(TypeCode) Then
+    If (TypeCode = TYPE_DATE) Then
+      If Not IsConstantDateFine(Unit, Constant, Top, Values(Top)) Then Exit Function
+    End If
     Unit.Nodes(Constant).Flags = TypeCode
     Unit.Nodes(Constant).Value = Values(Top)
     EvaluateConstant = True
@@ -5703,6 +5719,19 @@ Private Function ConstantFloat(Unit As SourceUnit, ByVal Constant As Long, ByVal
     Value = FloatFromDecimal(WholeToDecimal(Value), (Wanted = TYPE_SINGLE))
   End If
   ConstantFloat = True
+End Function
+
+'Checks that Value, a Date (a Double's bits, FloatBits) of a node of a constant's expression (Node) or the
+'constant's own, is a date: above -657435 (the year 100) and below 2958466 (after 9999-12-31), as a program
+'checks it (modEmit, EmitDateFits); VB6 refuses another (Overflow, measured 2026-12-11: Const A As Date =
+'3000000, Const A = #12/31/9999# + 1). Returns False after recording an error.
+Private Function IsConstantDateFine(Unit As SourceUnit, ByVal Constant As Long, ByVal Node As Long, ByVal Value As String) As Boolean
+  If ((FloatCompare(Value, FloatFromDecimal("-657435", False)) <= 0) Or (FloatCompare(Value, FloatFromDecimal("2958466", False)) >= 0)) Then
+    SetErrorAt Unit, ExpressionStart(Unit, Node), "The value of " & ConstantTitle(Unit, Constant) & " is no date: a Date is from 0100-01-01 to " & _
+      "9999-12-31 (VB6: Overflow)."
+    Exit Function
+  End If
+  IsConstantDateFine = True
 End Function
 
 'Makes Value, a Single or Double (its bits, FloatBits) of a node of a constant's expression (Node), a whole

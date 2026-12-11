@@ -375,11 +375,13 @@ Public Function NoneIsEmpty(Unit As SourceUnit) As Boolean
   NoneIsEmpty = True
 End Function
 
-'Adds a token to the unit.
+'Adds a token to the unit. A few empty tokens (Kind 0) always follow the last, so the parser may look a few
+'tokens ahead of any token without reading past the array (a file that ended in "F(1, ," with its tokens
+'filling the array exactly crashed so).
 Public Sub AddToken(Unit As SourceUnit, ByVal Kind As Long, ByVal Start As Long, ByVal Length As Long, ByVal Line As Long, ByVal Column As Long)
   If (Unit.TokenCount = 0) Then
     ReDim Unit.Tokens(0 To 256) As TokenInfo
-  ElseIf (Unit.TokenCount = UBound(Unit.Tokens)) Then
+  ElseIf ((Unit.TokenCount + 8) >= UBound(Unit.Tokens)) Then
     ReDim Preserve Unit.Tokens(0 To (Unit.TokenCount * 2&)) As TokenInfo
   End If
   Unit.TokenCount = (Unit.TokenCount + 1)

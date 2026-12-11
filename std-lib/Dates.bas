@@ -26,6 +26,7 @@ Public Function Year(ByVal D As Date) As Integer
   Dim CalendarMonth As Long
   Dim CalendarDay As Long
 
+  If DateIsOutside(D) Then Err.Raise 5
   DateParts D, Days, Seconds
   DateFromDay Days, CalendarYear, CalendarMonth, CalendarDay
   Year = CalendarYear
@@ -39,6 +40,7 @@ Public Function Month(ByVal D As Date) As Integer
   Dim CalendarMonth As Long
   Dim CalendarDay As Long
 
+  If DateIsOutside(D) Then Err.Raise 5
   DateParts D, Days, Seconds
   DateFromDay Days, CalendarYear, CalendarMonth, CalendarDay
   Month = CalendarMonth
@@ -52,6 +54,7 @@ Public Function Day(ByVal D As Date) As Integer
   Dim CalendarMonth As Long
   Dim CalendarDay As Long
 
+  If DateIsOutside(D) Then Err.Raise 5
   DateParts D, Days, Seconds
   DateFromDay Days, CalendarYear, CalendarMonth, CalendarDay
   Day = CalendarDay
@@ -62,6 +65,7 @@ Public Function Hour(ByVal D As Date) As Integer
   Dim Days As Long
   Dim Seconds As Long
 
+  If DateIsOutside(D) Then Err.Raise 5
   DateParts D, Days, Seconds
   Hour = (Seconds \ 3600)
 End Function
@@ -71,6 +75,7 @@ Public Function Minute(ByVal D As Date) As Integer
   Dim Days As Long
   Dim Seconds As Long
 
+  If DateIsOutside(D) Then Err.Raise 5
   DateParts D, Days, Seconds
   Minute = ((Seconds \ 60) Mod 60)
 End Function
@@ -80,6 +85,7 @@ Public Function Second(ByVal D As Date) As Integer
   Dim Days As Long
   Dim Seconds As Long
 
+  If DateIsOutside(D) Then Err.Raise 5
   DateParts D, Days, Seconds
   Second = (Seconds Mod 60)
 End Function
@@ -92,6 +98,7 @@ Public Function Weekday(ByVal D As Date, Optional ByVal FirstDayOfWeek As Long =
 
   If (FirstDayOfWeek = 0) Then FirstDayOfWeek = PlatformFirstDayOfWeek()
   If ((FirstDayOfWeek < 1) Or (FirstDayOfWeek > 7)) Then Err.Raise 5
+  If DateIsOutside(D) Then Err.Raise 5
   DateParts D, Days, Seconds
   Weekday = DateWeekday(Days, FirstDayOfWeek)
 End Function
@@ -248,6 +255,7 @@ Private Sub DateSetToday(ByVal D As Date)
   Dim Today As Long
   Dim Milliseconds As Long
 
+  If DateIsOutside(D) Then Err.Raise 5
   DateParts D, Days, Seconds
   DateClock Today, Milliseconds
   DateSetClockTo Days, Milliseconds
@@ -261,6 +269,7 @@ Private Sub DateSetClock(ByVal T As Date)
   Dim Today As Long
   Dim Milliseconds As Long
 
+  If DateIsOutside(T) Then Err.Raise 5
   DateParts T, Days, Seconds
   DateClock Today, Milliseconds
   DateSetClockTo Today, (Seconds * 1000)
@@ -385,6 +394,7 @@ Public Function DateAdd(ByVal Interval As String, ByVal Number As Double, ByVal 
 
   Kind = DateIntervalKind(Interval)
   If (Kind = 0) Then Err.Raise 5
+  If DateIsOutside(D) Then Err.Raise 5
   If ((Number >= 9.2233720368547758E+18) Or (Number <= -9.2233720368547758E+18)) Then Err.Raise 6
   Count = Fix(Number)
   If (Kind <= DATE_MONTH) Then
@@ -468,7 +478,9 @@ Public Function DateDiff(ByVal Interval As String, ByVal Date1 As Date, ByVal Da
   If (FirstDayOfWeek = 0) Then FirstDayOfWeek = PlatformFirstDayOfWeek()
   If ((FirstDayOfWeek < 1) Or (FirstDayOfWeek > 7)) Then Err.Raise 5
   If ((FirstWeekOfYear < 0) Or (FirstWeekOfYear > 3)) Then Err.Raise 5
+  If DateIsOutside(Date1) Then Err.Raise 5
   DateParts Date1, Days1, Seconds1
+  If DateIsOutside(Date2) Then Err.Raise 5
   DateParts Date2, Days2, Seconds2
   Select Case Kind
     Case DATE_YEAR, DATE_QUARTER, DATE_MONTH
@@ -519,6 +531,7 @@ Public Function DatePart(ByVal Interval As String, ByVal D As Date, Optional ByV
   If ((FirstDayOfWeek < 1) Or (FirstDayOfWeek > 7)) Then Err.Raise 5
   If (FirstWeekOfYear = 0) Then FirstWeekOfYear = PlatformFirstWeekOfYear()
   If ((FirstWeekOfYear < 1) Or (FirstWeekOfYear > 3)) Then Err.Raise 5
+  If DateIsOutside(D) Then Err.Raise 5
   DateParts D, Days, Seconds
   DateFromDay Days, CalendarYear, CalendarMonth, CalendarDay
   Select Case Kind
@@ -561,6 +574,7 @@ Private Function StringFromDate(ByVal Value As Double) As String
   Dim CalendarMonth As Long
   Dim CalendarDay As Long
 
+  If DateIsOutside(Value) Then Err.Raise 5
   DateParts Value, Days, Seconds
   If (Days = 0) Then
     StringFromDate = DateTimeText(Seconds)
@@ -660,7 +674,7 @@ End Function
 'its text come from here. Rounded as VB6 does (measured 2026-12-11, 105 random dates of 105): half a second is
 'added to the Double, away from zero, and the result cut to whole seconds, so a time a hair under a half that
 'this addition rounds up goes up. Day(0.999995) is 31 and Day(-1.99999999) is 30 (the next day, also before
-'1899-12-30).
+'1899-12-30). Value must be a date: each caller checks that first (DateIsOutside).
 Private Sub DateParts(ByVal Value As Double, ByRef Days As Long, ByRef Seconds As Long)
   Dim Rounded As Double
   Dim RoundedDays As Long
@@ -693,6 +707,14 @@ Private Sub DateParts(ByVal Value As Double, ByRef Days As Long, ByRef Seconds A
     End If
   End If
 End Sub
+
+'Tells whether a Date is outside the dates: at or below -657435 (before 0100-01-01) or at or above 2958466
+'(after 9999-12-31). A Date variable can hold one when a For counter steps past the last date (VB6 the same);
+'its parts, its text, DateAdd and DateDiff of it are then error 5 (VB6, measured 2026-12-11). Each Public
+'procedure raises that itself: an error inside a helper would only skip the helper's statement.
+Private Function DateIsOutside(ByVal Value As Double) As Boolean
+  DateIsOutside = ((Value <= -657435) Or (Value >= 2958466))
+End Function
 
 'Returns the kind of an interval of DateAdd, DateDiff and DatePart (DATE_YEAR to DATE_SECOND), in any case, or 0
 'for none.

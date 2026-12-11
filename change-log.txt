@@ -1,5 +1,14 @@
 UBE: list of changes, newest first.
 
+- **0.0.92** (2026-12-11): Dates in constants, `For`, `Select Case` and Optional parameters, checked against VB6:
+  - `Const Later = SomeDate + 1` is a Date, as in VB6 (it was a Double). A Date constant outside the dates
+    (`Const A As Date = 3000000`, `#12/31/9999# + 1`) is refused, as VB6 refuses it.
+  - A Date `For` counter can step past the last date, as in VB6; the text, parts, `DateAdd` and `DateDiff` of
+    such a value are then error 5, and `Int`, `Fix`, `Abs` and `Round` of it error 6 (they gave a wrong value).
+  - `Round(D, -1)` of a Date is error 5 and skips the statement (it gave 0).
+  - Fixed a crash: a file whose last line was cut off after a comma could make the compiler read past its list
+    of words (found by the never-crash test).
+
 - **0.0.91** (2026-12-11): a program can set the PC's date and time, as in VB6 (the owner's wish):
   - `Date = D` sets the date and keeps the time, `Time = T` sets the time and keeps the date; both take a Date
     or a String (read as a Date). A number is refused when the program is compiled (VB6: Type mismatch when it
