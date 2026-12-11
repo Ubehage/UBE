@@ -2,3 +2,4 @@ Module=Math; Math.bas
 Module=Strings; Strings.bas
 Module=Console; Console.bas
 Module=Dates; Dates.bas
+Module=Variants; Variants.bas

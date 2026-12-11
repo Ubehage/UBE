@@ -1,4 +1,2 @@
-# A module variable without a type is a Variant, not supported yet.
-compiler-exit = 1
-message = {source}(1,9): error:
-message = not supported yet
+# A module variable without a type is a Variant, as in VB6 (0.0.95; refused before).
+compiler-exit = 0

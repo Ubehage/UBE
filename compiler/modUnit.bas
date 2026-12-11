@@ -221,6 +221,29 @@ Public Const READ_COPIED As Long = 1
 Public Const CONVERT_TO_NUMBER As Long = 1
 Public Const CONVERT_TO_STRING As Long = 2
 Public Const CONVERT_BOOLEAN_TO_STRING As Long = 3
+'Size of an assignment or argument whose value (no Variant) is stored into a Variant: its Length is the VarType
+'it gets. An argument for a Variant parameter gets a Variant of the call's own (%v<node>), freed after the call.
+Public Const CONVERT_TO_VARIANT As Long = 4
+'Size of an argument whose Variant is passed as a copy of the call's own (%v<node>): to a ByVal Variant
+'parameter, or a Variant that is no variable or element.
+Public Const CONVERT_VARIANT_COPY As Long = 5
+'Length of a parameter declared ByVal As Variant: it is passed as the address of a copy the caller makes (its
+'Link is PARAMETER_BYREF, so the procedure uses it as it uses a ByRef one).
+Public Const PASSED_AS_COPY As Long = 1
+
+'What a Variant holds (its VarType, VB6's numbers; the Kind of the library's VariantData, std-lib\Variants.bas).
+Public Const VARIANT_EMPTY As Long = 0
+Public Const VARIANT_NULL As Long = 1
+Public Const VARIANT_INTEGER As Long = 2
+Public Const VARIANT_LONG As Long = 3
+Public Const VARIANT_SINGLE As Long = 4
+Public Const VARIANT_DOUBLE As Long = 5
+Public Const VARIANT_CURRENCY As Long = 6
+Public Const VARIANT_DATE As Long = 7
+Public Const VARIANT_STRING As Long = 8
+Public Const VARIANT_BOOLEAN As Long = 11
+Public Const VARIANT_BYTE As Long = 17
+Public Const VARIANT_LONGLONG As Long = 20
 
 'Link of a Dim that is a parameter of its procedure (other Dims have 0 or one of the values below). A procedure's parameters are its
 'Dim children with one of these Links, in order; the procedure's Flags is how many there are.
@@ -322,7 +345,8 @@ Public Type NodeInfo
   Size As Long         'a NODE_TYPE: its size in bytes, as laid out on 64-bit Windows (0 until the constant rounds
                        'lay it out, as its arrays may need constants of other modules); a NODE_LEN: the size it gives;
                        'an array's Dim: its bytes, once its bounds are worked out (0 before)
-  Length As Long       'a NODE_TYPE: the sum of its members' sizes (VB6's Len of a record, without padding)
+  Length As Long       'a NODE_TYPE: the sum of its members' sizes (VB6's Len of a record, without padding); an
+                       'assignment marked CONVERT_TO_VARIANT: the VarType its value gets
   Bounds As Long       'an array's Dim: its first NODE_BOUND (0 for a variable that is no array, DYNAMIC_BOUNDS for
                        'a dynamic one); a NODE_REDIM's new bounds
   Numeric As Long      'an expression node: the kind of number it gives (NUMERIC_SMALL above)

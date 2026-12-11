@@ -1,0 +1,4 @@
+# With of a Variant (0.0.95): VB6 needs an object in it; UBE has no objects yet.
+compiler-exit = 1
+message = {source}(4,8): error:
+message = With of a Variant is not supported yet

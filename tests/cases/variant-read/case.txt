@@ -1,0 +1,4 @@
+# Reading a Variant's value (0.0.95): not supported yet; the message says Variant, not the library's record.
+compiler-exit = 1
+message = {source}(5,7): error:
+message = V is a Variant; reading a Variant

@@ -1,0 +1,4 @@
+# An Optional Variant parameter (0.0.95): not supported yet.
+compiler-exit = 1
+message = {source}(2,21): error:
+message = An Optional Variant parameter is not supported yet.

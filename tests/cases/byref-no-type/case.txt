@@ -1,4 +1,2 @@
-# A ByRef parameter needs a type (Variant is not supported yet).
-compiler-exit = 1
-message = {source}(1,8): error:
-message = As and a type
+# A ByRef parameter without a type is a Variant, as in VB6 (0.0.95; refused before).
+compiler-exit = 0

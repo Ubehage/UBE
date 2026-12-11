@@ -1,0 +1,4 @@
+# A Variant has no members outside the library (0.0.95): it is no record to the program.
+compiler-exit = 1
+message = {source}(4,23): error:
+message = V is a Variant, not a record; it has no members.

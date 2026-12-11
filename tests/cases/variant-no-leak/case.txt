@@ -1,0 +1,5 @@
+# Variants free their Strings (0.0.95): stores, copies, elements, ByVal copies, passed values and Function
+# results, 3 million times within 32 MB.
+compiler-exit = 0
+program-exit = 0
+program-memory-limit = 32

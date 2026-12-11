@@ -1,4 +1,4 @@
-# Optional without As is a Variant in VB6 (Variant is not supported yet).
+# Optional without As is a Variant in VB6; an Optional Variant is not supported yet (0.0.95).
 compiler-exit = 1
 message = {source}(1,18): error:
-message = every parameter needs a type
+message = an Optional parameter without a type is a Variant

@@ -296,20 +296,23 @@ Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
     If Not TokenIs(Unit, Unit.Cursor, "as") Then
       If IsMain Then
         SetErrorAt Unit, Unit.Cursor, "Function Main must be declared As Long: its value is the program's exit code."
-      Else
-        SetErrorAt Unit, Unit.Cursor, "As and a type were expected here: a Function without a type is a Variant, which is not supported yet."
+        Exit Sub
       End If
-      Exit Sub
+      'Without a type its value is a Variant (VB6).
+      Result = AddNode(Unit, NODE_DIM, Unit.Nodes(Node).Extra, Node)
+      Unit.Nodes(Node).Link = Result
+      UseVariantType Unit, Result
+    Else
+      Call TakeToken(Unit)
+      If IsMain And Not TokenIs(Unit, Unit.Cursor, "long") Then
+        SetErrorAt Unit, Unit.Cursor, "Function Main must return a Long: its value is the program's exit code."
+        Exit Sub
+      End If
+      'The Function's value: a variable with its name, checked and stored like any other.
+      Result = AddNode(Unit, NODE_DIM, Unit.Nodes(Node).Extra, Node)
+      Unit.Nodes(Node).Link = Result
+      If Not ParseTypeName(Unit, Result) Then Exit Sub
     End If
-    Call TakeToken(Unit)
-    If IsMain And Not TokenIs(Unit, Unit.Cursor, "long") Then
-      SetErrorAt Unit, Unit.Cursor, "Function Main must return a Long: its value is the program's exit code."
-      Exit Sub
-    End If
-    'The Function's value: a variable with its name, checked and stored like any other.
-    Result = AddNode(Unit, NODE_DIM, Unit.Nodes(Node).Extra, Node)
-    Unit.Nodes(Node).Link = Result
-    If Not ParseTypeName(Unit, Result) Then Exit Sub
   End If
   If Not ExpectLineEnd(Unit) Then Exit Sub
 
@@ -421,7 +424,7 @@ Private Sub ParseDeclare(Unit As SourceUnit, ByVal StartToken As Long)
   End If
   If IsFunction Then
     If Not TokenIs(Unit, Unit.Cursor, "as") Then
-      SetErrorAt Unit, Unit.Cursor, "As and a type were expected here: a Function without a type is a Variant, which is not supported yet."
+      SetErrorAt Unit, Unit.Cursor, "As and a type were expected here: a Function without a type is a Variant, which a Declare cannot give yet."
       Exit Sub
     End If
     Call TakeToken(Unit)
@@ -670,12 +673,16 @@ Private Function ParseParameters(Unit As SourceUnit, ByVal Procedure As Long) As
       Unit.Nodes(Node).Bounds = DYNAMIC_BOUNDS
       Unit.Nodes(Node).Size = 8
     End If
-    If Not TokenIs(Unit, Unit.Cursor, "as") Then
-      SetErrorAt Unit, Unit.Cursor, "As and a type were expected here: every parameter needs a type (Variant is not supported yet)."
+    If TokenIs(Unit, Unit.Cursor, "as") Then
+      Call TakeToken(Unit)
+      If Not ParseTypeName(Unit, Node) Then Exit Function
+    ElseIf IsOptional Then
+      SetErrorAt Unit, Unit.Cursor, "As and a type were expected here: an Optional parameter without a type is a Variant, which is not supported " & _
+        "yet for an Optional one."
       Exit Function
+    Else
+      UseVariantType Unit, Node
     End If
-    Call TakeToken(Unit)
-    If Not ParseTypeName(Unit, Node) Then Exit Function
     If IsOptional Then
       'Its default: a constant named like it, not in the tree (Parent is the parameter); without a value
       'written, the checks give it 0, "" or False.
@@ -2106,12 +2113,12 @@ Private Sub ParseDim(Unit As SourceUnit, ByVal Procedure As Long, ByVal IsStatic
     If SymbolIs(Unit, Unit.Cursor, "(") Then
       If Not ParseBounds(Unit, Node, False) Then Exit Sub
     End If
-    If Not TokenIs(Unit, Unit.Cursor, "as") Then
-      SetErrorAt Unit, Unit.Cursor, "As and a type were expected here: every variable needs a type (Variant is not supported yet)."
-      Exit Sub
+    If TokenIs(Unit, Unit.Cursor, "as") Then
+      Call TakeToken(Unit)
+      If Not ParseTypeName(Unit, Node) Then Exit Sub
+    Else
+      UseVariantType Unit, Node
     End If
-    Call TakeToken(Unit)
-    If Not ParseTypeName(Unit, Node) Then Exit Sub
     If Not SymbolIs(Unit, Unit.Cursor, ",") Then Exit Do
     Call TakeToken(Unit)
   Loop
@@ -2267,6 +2274,15 @@ Private Function ParseBounds(Unit As SourceUnit, ByVal DimNode As Long, ByVal In
   Loop
   ParseBounds = True
 End Function
+
+'Gives a Dim, parameter or Function value written without a type (Node) the type Variant, as VB6 does: a
+'name token "Variant" made for it (AddNameToken), at the place of the token before the cursor.
+Private Sub UseVariantType(Unit As SourceUnit, ByVal Node As Long)
+  Dim Before As Long
+
+  Before = (Unit.Cursor - 1)
+  Unit.Nodes(Node).Extra = AddNameToken(Unit, "Variant", Unit.Tokens(Before).Line, Unit.Tokens(Before).Column)
+End Sub
 
 'Parses the type after As of a Dim, parameter or Function value: a name, or <module>.<name> for a Type of
 'another module (the dot touching both). The name's token goes into the Dim's Extra, the module's into its

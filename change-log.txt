@@ -1,5 +1,18 @@
 UBE: list of changes, newest first.
 
+- **0.0.95** (2026-12-11): the first part of `Variant`, kept as in VB6 (the owner's choice):
+  - `Dim V As Variant`, and a `Dim`, `Static`, `Function` or parameter written without a type, is a Variant.
+    It starts Empty.
+  - A Variant takes any value: a number, a Boolean, a String, a Date, a Currency, `Empty`, `Null` or another
+    Variant. It also takes the type that VB6 gives that value: `V = 5` is an Integer, `V = 40000` a Long.
+    A whole number beyond a Long is a LongLong, where VB6 makes a Double.
+  - `VarType`, `TypeName`, `IsEmpty` and `IsNull` tell what a Variant holds. Like every Variant parameter,
+    they take a value of any type: `VarType(I)`.
+  - Variant parameters work `ByRef` (the caller's Variant) and `ByVal` (a copy). Arrays of Variants, Public
+    Variants and Variants between modules work too.
+  - Not yet: reading a Variant's value (`L = V`, `Len(V)`, printing it), arithmetic and comparisons with
+    Variants, Optional Variants, a Variant in a `Type` or a `Declare`, and `IsNumeric`.
+
 - **0.0.94** (2026-12-11): Strings can be passed to Windows through a `Declare`, as Unicode (the owner's choice):
   - `ByVal Text As String` gives the DLL the address of the String's characters, so Windows' "W" functions
     work with every alphabet. A variable is passed as itself: the DLL can fill it as a buffer, as in VB6.

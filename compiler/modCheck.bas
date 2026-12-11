@@ -162,6 +162,7 @@ Private Function CopyDeclaration(Target As SourceUnit, Source As SourceUnit, ByV
   Target.Nodes(Copy).Origin = Node
   If (Source.Nodes(Node).Kind = NODE_DIM) Then
     Target.Nodes(Copy).Link = Source.Nodes(Node).Link
+    Target.Nodes(Copy).Length = Source.Nodes(Node).Length
     Target.Nodes(Copy).Extra = CopyToken(Target, Source, Source.Nodes(Node).Extra)
     If (Source.Nodes(Node).Flags = TYPE_RECORD) Then Target.Nodes(Copy).Record = RecordInTarget(Target, Source, Source.Nodes(Node).Record)
     If (Source.Nodes(Node).Bounds = DYNAMIC_BOUNDS) Then
@@ -1016,6 +1017,55 @@ Private Function FindModuleEnum(Unit As SourceUnit, ByVal Group As Long, ByVal T
   End If
 End Function
 
+'Returns the record type a Variant is (LANGUAGE.md: Variant is library code): the Private Type VariantData of the
+'library's module Variants, the unit's own in that module, else its copy (CopyTypes); 0 when there is none.
+Public Function FindVariantRecord(Unit As SourceUnit) As Long
+  Dim Group As Long
+  Dim Node As Long
+
+  If (Unit.FirstLibrary = 0) Then Exit Function
+  If ((Unit.Index >= Unit.FirstLibrary) And (FoldName(Unit.ModuleName) = "variants")) Then
+    Group = Unit.Root
+  Else
+    Group = Unit.Nodes(Unit.Root).FirstChild
+    Do While (Group <> 0)
+      If (Unit.Nodes(Group).Kind = NODE_FOREIGN) Then
+        If ((Unit.Nodes(Group).Flags >= Unit.FirstLibrary) And (Unit.Nodes(Group).Link = FOREIGN_PRIVATE)) Then
+          If TokenIs(Unit, Unit.Nodes(Group).Extra, "variants") Then Exit Do
+        End If
+      End If
+      Group = Unit.Nodes(Group).NextSibling
+    Loop
+    If (Group = 0) Then Exit Function
+  End If
+  Node = Unit.Nodes(Group).FirstChild
+  Do While (Node <> 0)
+    If (Unit.Nodes(Node).Kind = NODE_TYPE) Then
+      If TokenIs(Unit, Unit.Nodes(Node).Extra, "variantdata") Then
+        FindVariantRecord = Node
+        Exit Function
+      End If
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+End Function
+
+'Tells whether a record type (a NODE_TYPE or a copy) is the Variant (FindVariantRecord).
+Public Function IsVariantRecord(Unit As SourceUnit, ByVal TypeNode As Long) As Boolean
+  Dim VariantType As Long
+
+  If (TypeNode = 0) Then Exit Function
+  VariantType = FindVariantRecord(Unit)
+  If (VariantType = 0) Then Exit Function
+  IsVariantRecord = IsSameRecord(Unit, TypeNode, VariantType)
+End Function
+
+'Records that a Variant (Token) needs the library's module Variants.
+Private Sub ReportNoVariant(Unit As SourceUnit, ByVal Token As Long)
+  SetErrorAt Unit, Token, "A Variant needs the module Variants of UBE's library (with its Type VariantData), and the library has none or an " & _
+    "older one; or it is a member of a Type, which is not supported yet for a Variant."
+End Sub
+
 'Returns the user-defined type a Dim's type names (Token; Qualifier: the module's name written in front, or
 '0): the unit's own Type, else the Public Type of exactly one other module. Returns 0 after recording why
 'there is none.
@@ -1294,6 +1344,13 @@ Private Function WalkMembers(Unit As SourceUnit, Scope As NameScope, ByVal Base 
       SetErrorAt Unit, Part, TokenText(Unit, (Part - 2)) & " is " & TypeTitle(Unit.Nodes(Current).Flags, True) & ", not a record; it has no members."
       Exit Function
     End If
+    If IsVariantRecord(Unit, Unit.Nodes(Current).Record) Then
+      'Only the library's module Variants reads a Variant's parts.
+      If Not ((Unit.Index >= Unit.FirstLibrary) And (FoldName(Unit.ModuleName) = "variants")) Then
+        SetErrorAt Unit, Part, TokenText(Unit, (Part - 2)) & " is a Variant, not a record; it has no members."
+        Exit Function
+      End If
+    End If
     Found = LookUp(Scope.Fields, MemberKey(Unit, Unit.Nodes(Current).Record, Part))
     If (Found = 0) Then
       SetErrorAt Unit, Part, TokenText(Unit, Unit.Nodes(Unit.Nodes(Current).Record).Extra) & " has no member called " & TokenText(Unit, Part) & _
@@ -1327,7 +1384,11 @@ Private Function CheckRecordArgument(Unit As SourceUnit, ByVal Argument As Long,
     ReportRecordValue Unit, FirstToken(Unit, Top), ReferenceRecord(Unit, Top)
     Exit Function
   End If
-  Wanted = TokenText(Unit, Unit.Nodes(Parameter).Token) & " of " & TokenText(Unit, Unit.Nodes(Procedure).Extra) & " is a record (" & _
+  If IsVariantRecord(Unit, Unit.Nodes(Parameter).Record) Then
+    CheckRecordArgument = CheckVariantArgument(Unit, Argument)
+    Exit Function
+  End If
+  Wanted =TokenText(Unit, Unit.Nodes(Parameter).Token) & " of " & TokenText(Unit, Unit.Nodes(Procedure).Extra) & " is a record (" & _
     TokenText(Unit, Unit.Nodes(Unit.Nodes(Parameter).Record).Extra) & ")"
   If ((Unit.Nodes(Top).Kind <> NODE_NAME) And (Unit.Nodes(Top).Kind <> NODE_CALL) And (Unit.Nodes(Top).Kind <> NODE_MEMBER) And _
       (Unit.Nodes(Top).Kind <> NODE_INDEX)) Then
@@ -1350,6 +1411,54 @@ Private Function CheckRecordArgument(Unit As SourceUnit, ByVal Argument As Long,
     Unit.Nodes(Argument).Flags = ARGUMENT_BY_REFERENCE
   End If
   CheckRecordArgument = True
+End Function
+
+'Checks an argument for a Variant parameter (VB6 takes any value there): a Variant variable or element for a
+'ByRef parameter is passed itself, a Function's Variant as it is; anything else gets a Variant of the call's
+'own: a copy of a Variant (CONVERT_VARIANT_COPY; always for a ByVal parameter), or a number, Boolean or String
+'stored into it (CONVERT_TO_VARIANT, its VarType in Length). A record of another Type is refused. Returns
+'False after recording an error.
+Private Function CheckVariantArgument(Unit As SourceUnit, ByVal Argument As Long) As Boolean
+  Dim Parameter As Long
+  Dim Top As Long
+
+  Parameter = Unit.Nodes(Argument).Link
+  Top = Unit.Nodes(Argument).FirstChild
+  If (ReferenceType(Unit, Top) = TYPE_RECORD) Then
+    If Not IsVariantRecord(Unit, ReferenceRecord(Unit, Top)) Then
+      SetErrorAt Unit, Unit.Nodes(Argument).Token, "A record (" & TokenText(Unit, Unit.Nodes(ReferenceRecord(Unit, Top)).Extra) & _
+        ") cannot be passed as a Variant (VB6: Only user-defined types defined in public object modules can be coerced to or from a variant)."
+      Exit Function
+    End If
+    If (Unit.Nodes(Parameter).Length = PASSED_AS_COPY) Then
+      Unit.Nodes(Argument).Size = CONVERT_VARIANT_COPY
+    ElseIf (Unit.Nodes(Top).Kind = NODE_NAME) Then
+      If (Unit.Nodes(Unit.Nodes(Top).Link).Kind = NODE_DIM) Then Unit.Nodes(Argument).Flags = ARGUMENT_BY_REFERENCE
+    ElseIf IsElement(Unit, Top) Then
+      Unit.Nodes(Argument).Flags = ARGUMENT_BY_REFERENCE
+    End If
+  Else
+    Unit.Nodes(Argument).Size = CONVERT_TO_VARIANT
+    Unit.Nodes(Argument).Length = VariantKindOf(Unit, ExpressionFirst(Unit, Top), Top)
+    Select Case Unit.Nodes(Argument).Length
+      Case VARIANT_SINGLE, VARIANT_DOUBLE, VARIANT_CURRENCY, VARIANT_DATE
+        Unit.Nodes(Top).Wanted = Unit.Nodes(Top).Numeric
+    End Select
+  End If
+  CheckVariantArgument = True
+End Function
+
+'Returns the first node of a checked expression whose top node is Top: its children come before it, the
+'first child's first.
+Private Function ExpressionFirst(Unit As SourceUnit, ByVal Top As Long) As Long
+  Dim Node As Long
+
+  Node = Top
+  Do While (Unit.Nodes(Node).FirstChild <> 0)
+    If (Unit.Nodes(Node).FirstChild >= Node) Then Exit Do
+    Node = Unit.Nodes(Node).FirstChild
+  Loop
+  ExpressionFirst = Node
 End Function
 
 'Checks where an expression node whose value is a whole record stands (a name, a call of a Function that
@@ -1448,6 +1557,11 @@ End Function
 
 'Records that a record cannot be used as a value where Token (the first token of its name) stands.
 Private Sub ReportRecordValue(Unit As SourceUnit, ByVal Token As Long, ByVal TypeNode As Long)
+  If IsVariantRecord(Unit, TypeNode) Then
+    SetErrorAt Unit, Token, FirstName(Unit, Token) & " is a Variant; reading a Variant's value is not supported yet (so far a Variant takes " & _
+      "values and goes to VarType, TypeName, IsEmpty, IsNull and other Variants)."
+    Exit Sub
+  End If
   SetErrorAt Unit, Token, FirstName(Unit, Token) & " is a record (" & TokenText(Unit, Unit.Nodes(TypeNode).Extra) & _
     "); a record is no value: use its members (VB6: Type mismatch)."
 End Sub
@@ -1654,7 +1768,10 @@ Private Function CheckSignature(Unit As SourceUnit, ByVal Procedure As Long) As 
             'A record ByRef goes to Windows as its address, laid out as C lays it out (LANGUAGE.md, 64-bit and
             'native). Not yet: a Declare's record value, and a record with Strings or dynamic arrays (VB6
             'turns its Strings into ANSI copies for the call).
-            If (Node = Unit.Nodes(Procedure).Link) Then
+            If IsVariantRecord(Unit, Unit.Nodes(Node).Record) Then
+              SetErrorAt Unit, Unit.Nodes(Node).Extra, "A Variant in a Declare is not supported yet."
+              Exit Function
+            ElseIf (Node = Unit.Nodes(Procedure).Link) Then
               SetErrorAt Unit, Unit.Nodes(Node).Extra, "A Declare that gives a record is not supported."
               Exit Function
             ElseIf RecordNeedsRoutines(Unit, Unit.Nodes(Node).Record) Then
@@ -1663,8 +1780,13 @@ Private Function CheckSignature(Unit As SourceUnit, ByVal Procedure As Long) As 
             End If
           End If
           If (Unit.Nodes(Node).Link = PARAMETER_BYVAL) Then
-            SetErrorAt Unit, Unit.Nodes(Node).Token, TokenText(Unit, Unit.Nodes(Node).Token) & " is a record; a record can only be passed ByRef (VB6: User-defined type may not be passed ByVal)."
-            Exit Function
+            If Not IsVariantRecord(Unit, Unit.Nodes(Node).Record) Then
+              SetErrorAt Unit, Unit.Nodes(Node).Token, TokenText(Unit, Unit.Nodes(Node).Token) & " is a record; a record can only be passed ByRef (VB6: User-defined type may not be passed ByVal)."
+              Exit Function
+            End If
+            'A ByVal Variant: the address of a copy the caller makes.
+            Unit.Nodes(Node).Link = PARAMETER_BYREF
+            Unit.Nodes(Node).Length = PASSED_AS_COPY
           End If
         End If
         If (Unit.Nodes(Node).Member <> 0) Then
@@ -1685,6 +1807,10 @@ Private Function CheckOptional(Unit As SourceUnit, ByVal Parameter As Long) As B
   Dim DefaultValue As Long
 
   If (Unit.Nodes(Parameter).Flags = TYPE_RECORD) Then
+    If IsVariantRecord(Unit, Unit.Nodes(Parameter).Record) Then
+      SetErrorAt Unit, Unit.Nodes(Parameter).Extra, "An Optional Variant parameter is not supported yet."
+      Exit Function
+    End If
     SetErrorAt Unit, Unit.Nodes(Parameter).Extra, "A record parameter cannot be Optional (VB6: Invalid optional parameter type)."
     Exit Function
   End If
@@ -1713,6 +1839,22 @@ Private Function ResolveType(Unit As SourceUnit, ByVal Node As Long, ByVal TypeT
   If (TypeCode = TYPE_NONE) Then
     If TokenIs(Unit, TypeToken, "any") Then
       SetErrorAt Unit, TypeToken, "As Any is not supported yet."
+      Exit Function
+    End If
+    If ((Unit.Nodes(Node).Qualifier = 0) And TokenIs(Unit, TypeToken, "variant")) Then
+      'A Variant: the library's record VariantData (std-lib\Variants.bas), which programs cannot name.
+      Record = FindVariantRecord(Unit)
+      If (Record = 0) Then
+        ReportNoVariant Unit, TypeToken
+        Exit Function
+      End If
+      If (Unit.Nodes(Node).Kind = NODE_CONST) Then
+        SetErrorAt Unit, TypeToken, "A constant As Variant is not supported yet; leave As Variant out, and the constant gets the type of its value."
+        Exit Function
+      End If
+      Unit.Nodes(Node).Record = Record
+      Unit.Nodes(Node).Flags = TYPE_RECORD
+      ResolveType = True
       Exit Function
     End If
     'A user-defined type.
@@ -2353,6 +2495,10 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
       If Not IsStringNode(Unit, Value) Then CheckAssignment = MarkToString(Unit, Scope, Statement, Value)
       Exit Function
     ElseIf (TargetType = TYPE_RECORD) Then
+      If IsVariantRecord(Unit, ReferenceRecord(Unit, Statement)) Then
+        CheckAssignment = CheckVariantStore(Unit, Scope, Statement)
+        Exit Function
+      End If
       'A whole record: the value must be a record of the same Type (a name, a Function's record, members).
       Value = Unit.Nodes(Statement).Extra
       Scope.RecordValue = Value
@@ -2464,6 +2610,10 @@ End Function
 'Returns the name of the type of an array's elements (its Dim or member), for messages.
 Private Function ElementTitle(Unit As SourceUnit, ByVal Copied As Long) As String
   If (Unit.Nodes(Copied).Flags = TYPE_RECORD) Then
+    If IsVariantRecord(Unit, Unit.Nodes(Copied).Record) Then
+      ElementTitle = "Variant"
+      Exit Function
+    End If
     ElementTitle = TokenText(Unit, Unit.Nodes(Unit.Nodes(Copied).Record).Extra)
   Else
     ElementTitle = TypeTitle(Unit.Nodes(Copied).Flags, False)
@@ -2513,6 +2663,186 @@ Private Function CheckNumberStore(Unit As SourceUnit, ByVal Statement As Long, B
   CheckNumberStore = CheckLoneNumber(Unit, Value, TargetType)
 End Function
 
+'Checks <Variant> = <value> (Statement, its target checked): another Variant is copied as a record is; Empty
+'or Null alone makes it Empty or Null; any other value (a number, a Boolean, a String) is checked and the
+'statement is marked CONVERT_TO_VARIANT, with the VarType the value gets in its Length (VariantKindOf). A
+'record of another Type is refused. Returns False after recording an error.
+Private Function CheckVariantStore(Unit As SourceUnit, Scope As NameScope, ByVal Statement As Long) As Boolean
+  Dim First As Long
+  Dim Value As Long
+  Dim Word As Long
+  Dim Ok As Boolean
+
+  First = Unit.Nodes(Statement).Flags
+  Value = Unit.Nodes(Statement).Extra
+  Word = VARIANT_LONG
+  If IsEmptyOrNull(Unit, Scope, Value) Then
+    'Nothing to work out: the value node becomes a plain 0.
+    If TokenIs(Unit, Unit.Nodes(Value).Token, "null") Then Word = VARIANT_NULL Else Word = VARIANT_EMPTY
+    Unit.Nodes(Value).Kind = NODE_BOOLEAN
+    Unit.Nodes(Value).Flags = 0
+  ElseIf HasError(Unit) Then
+    Exit Function
+  End If
+  Scope.RecordValue = Value
+  Scope.StringValue = Value
+  Ok = CheckExpression(Unit, Scope, First, Value)
+  Scope.RecordValue = 0
+  Scope.StringValue = 0
+  If Not Ok Then Exit Function
+  CheckVariantStore = MarkVariantStore(Unit, Scope, Statement, Value, Word)
+End Function
+
+'Marks the store of a checked value (Value: its top node) into a Variant (Statement: an assignment to a
+'variable or an element) as CheckVariantStore says; Word is VARIANT_EMPTY or VARIANT_NULL when the value is
+'that word alone (made a plain 0), else VARIANT_LONG. Returns False after recording an error.
+Private Function MarkVariantStore(Unit As SourceUnit, Scope As NameScope, ByVal Statement As Long, ByVal Value As Long, ByVal Word As Long) As Boolean
+  If (Word <> VARIANT_LONG) Then
+    Unit.Nodes(Statement).Size = CONVERT_TO_VARIANT
+    Unit.Nodes(Statement).Length = Word
+  ElseIf (ReferenceType(Unit, Value) = TYPE_RECORD) Then
+    If Not IsVariantRecord(Unit, ReferenceRecord(Unit, Value)) Then
+      SetErrorAt Unit, ExpressionStart(Unit, Value), FirstName(Unit, FirstToken(Unit, Statement)) & " is a Variant; a record (" & _
+        TokenText(Unit, Unit.Nodes(ReferenceRecord(Unit, Value)).Extra) & ") cannot be stored in it (VB6: Only user-defined types defined in " & _
+        "public object modules can be coerced to or from a variant)."
+      Exit Function
+    End If
+  Else
+    Unit.Nodes(Statement).Size = CONVERT_TO_VARIANT
+    Unit.Nodes(Statement).Length = VariantKindOf(Unit, ExpressionFirst(Unit, Value), Value)
+    Select Case Unit.Nodes(Statement).Length
+      Case VARIANT_SINGLE, VARIANT_DOUBLE, VARIANT_CURRENCY, VARIANT_DATE
+        'Kept as it is, not rounded to a whole number.
+        Unit.Nodes(Value).Wanted = Unit.Nodes(Value).Numeric
+    End Select
+  End If
+  MarkVariantStore = RequireStrings(Unit, Scope, FirstToken(Unit, Statement))
+End Function
+
+'Records that Empty or Null (Node, made a plain 0) stands where no Variant takes it.
+Private Sub ReportEmptyOrNull(Unit As SourceUnit, ByVal Node As Long)
+  SetErrorAt Unit, Unit.Nodes(Node).Token, TokenText(Unit, Unit.Nodes(Node).Token) & " can only be stored into a Variant so far."
+End Sub
+
+'Tells whether an expression node is the word Empty or Null alone (not a name the program declared).
+Private Function IsEmptyOrNull(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long) As Boolean
+  Dim Token As Long
+
+  If (Unit.Nodes(Node).Kind <> NODE_NAME) Then Exit Function
+  If (Unit.Nodes(Node).Qualifier <> 0) Then Exit Function
+  Token = Unit.Nodes(Node).Token
+  If Not (TokenIs(Unit, Token, "empty") Or TokenIs(Unit, Token, "null")) Then Exit Function
+  If (FindVariable(Unit, Scope, Token) <> 0) Then Exit Function
+  If HasError(Unit) Then Exit Function
+  IsEmptyOrNull = True
+End Function
+
+'Returns the VarType a value (the checked expression First to Top, no Variant) gets in a Variant, as VB6 types
+'it (measured 2026-12-11): a String 8, a Single 4, a Double 5, a Currency 6, a Date 7, a Boolean 11 (True, False,
+'a comparison, Booleans joined by Not, And, Or, Xor, Eqv or Imp); a whole number the type of its operands, the
+'largest of them (Byte 17, Integer 2, Long 3, LongLong 20; a Boolean counts as an Integer, - of a Byte is an
+'Integer), a number written in the source the smallest of Integer, Long and LongLong that holds it. A whole value
+'that does not fit its type becomes the next larger one when it is stored (VB6 widens in a Variant too).
+Private Function VariantKindOf(Unit As SourceUnit, ByVal First As Long, ByVal Top As Long) As Long
+  Dim Kinds() As Long
+  Dim Node As Long
+  Dim LeftKind As Long
+  Dim RightKind As Long
+  Dim Kind As Long
+  Dim Found As Long
+  Dim Value As String
+  Dim TypeCode As Long
+
+  If IsStringNode(Unit, Top) Then
+    VariantKindOf = VARIANT_STRING
+    Exit Function
+  End If
+  Select Case Unit.Nodes(Top).Numeric
+    Case TYPE_SINGLE
+      VariantKindOf = VARIANT_SINGLE
+      Exit Function
+    Case TYPE_DOUBLE
+      VariantKindOf = VARIANT_DOUBLE
+      Exit Function
+    Case TYPE_CURRENCY
+      VariantKindOf = VARIANT_CURRENCY
+      Exit Function
+    Case TYPE_DATE
+      VariantKindOf = VARIANT_DATE
+      Exit Function
+  End Select
+  ReDim Kinds(First To Top) As Long
+  For Node = First To Top
+    LeftKind = VARIANT_LONG
+    RightKind = VARIANT_LONG
+    If ((Unit.Nodes(Node).FirstChild >= First) And (Unit.Nodes(Node).FirstChild < Node)) Then LeftKind = Kinds(Unit.Nodes(Node).FirstChild)
+    If ((Unit.Nodes(Node).LastChild >= First) And (Unit.Nodes(Node).LastChild < Node)) Then RightKind = Kinds(Unit.Nodes(Node).LastChild)
+    Kind = VARIANT_LONG
+    Select Case Unit.Nodes(Node).Kind
+      Case NODE_NUMBER
+        Call ReadNumber(TokenText(Unit, Unit.Nodes(Node).Extra), Value, TypeCode)
+        Kind = VariantKindOfType(TypeCode)
+      Case NODE_NAME, NODE_CALL, NODE_INDEX, NODE_MEMBER
+        If (Unit.Nodes(Node).Member <> 0) Then Found = Unit.Nodes(Node).Member Else Found = Unit.Nodes(Node).Link
+        If (Found <> 0) Then
+          If (Unit.Nodes(Found).Kind = NODE_CONST) Then
+            Kind = VariantKindOfType(Unit.Nodes(Found).Flags)
+          Else
+            Kind = VariantKindOfType(ReferenceType(Unit, Node))
+          End If
+        End If
+      Case NODE_BOOLEAN, NODE_WAS_ERROR, NODE_COMPARE
+        Kind = VARIANT_BOOLEAN
+      Case NODE_NOT
+        Kind = LeftKind
+      Case NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP
+        If ((LeftKind = VARIANT_BOOLEAN) And (RightKind = VARIANT_BOOLEAN)) Then
+          Kind = VARIANT_BOOLEAN
+        Else
+          Kind = LargerWholeKind(LeftKind, RightKind)
+        End If
+      Case NODE_NEGATE
+        Kind = LargerWholeKind(LeftKind, VARIANT_INTEGER)
+      Case NODE_ADD, NODE_SUBTRACT, NODE_MULTIPLY, NODE_INT_DIVIDE, NODE_MOD
+        Kind = LargerWholeKind(LeftKind, RightKind)
+    End Select
+    Kinds(Node) = Kind
+  Next Node
+  VariantKindOf = Kinds(Top)
+End Function
+
+'Returns the VarType of a whole number or Boolean of a type (TYPE_): Long for any other.
+Private Function VariantKindOfType(ByVal TypeCode As Long) As Long
+  Select Case TypeCode
+    Case TYPE_BYTE
+      VariantKindOfType = VARIANT_BYTE
+    Case TYPE_INTEGER
+      VariantKindOfType = VARIANT_INTEGER
+    Case TYPE_LONGLONG, TYPE_LONGPTR
+      VariantKindOfType = VARIANT_LONGLONG
+    Case TYPE_BOOLEAN
+      VariantKindOfType = VARIANT_BOOLEAN
+    Case Else
+      VariantKindOfType = VARIANT_LONG
+  End Select
+End Function
+
+'Returns the VarType of an operator on two whole numbers of these VarTypes (VariantKindOf): the larger, a
+'Boolean counted as an Integer; two Bytes stay a Byte.
+Private Function LargerWholeKind(ByVal LeftKind As Long, ByVal RightKind As Long) As Long
+  If (LeftKind = VARIANT_BOOLEAN) Then LeftKind = VARIANT_INTEGER
+  If (RightKind = VARIANT_BOOLEAN) Then RightKind = VARIANT_INTEGER
+  If ((LeftKind = VARIANT_LONGLONG) Or (RightKind = VARIANT_LONGLONG)) Then
+    LargerWholeKind = VARIANT_LONGLONG
+  ElseIf ((LeftKind = VARIANT_LONG) Or (RightKind = VARIANT_LONG)) Then
+    LargerWholeKind = VARIANT_LONG
+  ElseIf ((LeftKind = VARIANT_INTEGER) Or (RightKind = VARIANT_INTEGER)) Then
+    LargerWholeKind = VARIANT_INTEGER
+  Else
+    LargerWholeKind = VARIANT_BYTE
+  End If
+End Function
+
 'Checks <element> = <value>, where the element is an array's (A(I), or members of one: T(I).L): the
 'expression holds the indexes, the target (CheckTarget) and the value, in that order. A record element or
 'member takes only a record of its own Type. Links the statement to the array's Dim (and its Member).
@@ -2522,6 +2852,7 @@ Private Function CheckElementAssignment(Unit As SourceUnit, Scope As NameScope, 
   Dim Value As Long
   Dim Element As Long
   Dim Whole As Long
+  Dim Word As Long
   Dim Ok As Boolean
 
   Target = Unit.Nodes(Statement).Index
@@ -2533,6 +2864,15 @@ Private Function CheckElementAssignment(Unit As SourceUnit, Scope As NameScope, 
     If HasError(Unit) Then Exit Function
   End If
   Value = Unit.Nodes(Statement).Extra
+  'Empty or Null alone, for a Variant element (checked below): a plain 0 to work out.
+  Word = VARIANT_LONG
+  If IsEmptyOrNull(Unit, Scope, Value) Then
+    If TokenIs(Unit, Unit.Nodes(Value).Token, "null") Then Word = VARIANT_NULL Else Word = VARIANT_EMPTY
+    Unit.Nodes(Value).Kind = NODE_BOOLEAN
+    Unit.Nodes(Value).Flags = 0
+  ElseIf HasError(Unit) Then
+    Exit Function
+  End If
   'The value may be a whole record or a String here, and the target an element of a String array; whether
   'they go together is checked below.
   Scope.RecordValue = Value
@@ -2548,6 +2888,16 @@ Private Function CheckElementAssignment(Unit As SourceUnit, Scope As NameScope, 
   If (Unit.Nodes(Target).Kind = NODE_MEMBER) Then Element = Unit.Nodes(Target).FirstChild
   Unit.Nodes(Statement).Link = Unit.Nodes(Element).Link
   Unit.Nodes(Statement).Member = Unit.Nodes(Target).Member
+  If (ReferenceType(Unit, Statement) = TYPE_RECORD) Then
+    If IsVariantRecord(Unit, ReferenceRecord(Unit, Statement)) Then
+      CheckElementAssignment = MarkVariantStore(Unit, Scope, Statement, Value, Word)
+      Exit Function
+    End If
+  End If
+  If (Word <> VARIANT_LONG) Then
+    ReportEmptyOrNull Unit, Value
+    Exit Function
+  End If
   If (ReferenceType(Unit, Statement) <> TYPE_RECORD) Then
     'A whole array as the value (L(1) = A): the checks let it stand where a record may (Scope.RecordValue).
     If (Unit.Nodes(Value).Kind = NODE_NAME) Then
@@ -5086,6 +5436,8 @@ Private Function CheckStringUses(Unit As SourceUnit, Scope As NameScope, ByVal F
             'A String parameter of a procedure, or a ByVal number parameter that reads it (CheckArgumentKind).
             If (Unit.Nodes(User).Link <> 0) Then
               Allowed = ((Unit.Nodes(Unit.Nodes(User).Link).Flags = TYPE_STRING) Or (Unit.Nodes(User).Size = CONVERT_TO_NUMBER))
+              'A Variant parameter takes a String too (CheckVariantArgument).
+              If Not Allowed Then Allowed = IsVariantRecord(Unit, Unit.Nodes(Unit.Nodes(User).Link).Record)
             Else
               Allowed = False
             End If
@@ -5181,6 +5533,12 @@ Private Function CheckWith(Unit As SourceUnit, Scope As NameScope, ByVal WithNod
     ReportWithObject Unit, WithNode
     Exit Function
   End If
+  If IsVariantRecord(Unit, ReferenceRecord(Unit, Top)) Then
+    'VB6 takes a Variant that holds an object; UBE has no objects yet.
+    SetErrorAt Unit, (Unit.Nodes(WithNode).Token + 1), "With of a Variant is not supported yet: it needs an object in the Variant, and " & _
+      "objects are not supported yet."
+    Exit Function
+  End If
   Unit.Nodes(WithNode).Record = ReferenceRecord(Unit, Top)
   If (Unit.Nodes(Top).Kind = NODE_NAME) Then IsVariable = (Unit.Nodes(Unit.Nodes(Top).Link).Kind = NODE_DIM)
   If IsVariable Then
@@ -5273,6 +5631,13 @@ Private Function CheckLen(Unit As SourceUnit, ByVal Node As Long) As Boolean
     Exit Function
   End If
   TypeCode = ReferenceType(Unit, Argument)
+  If (TypeCode = TYPE_RECORD) Then
+    If IsVariantRecord(Unit, ReferenceRecord(Unit, Argument)) Then
+      'VB6 gives the length of its value as text; reading a Variant comes later.
+      SetErrorAt Unit, (Unit.Nodes(Node).Token + 2), TokenText(Unit, Unit.Nodes(Node).Token) & " of a Variant is not supported yet."
+      Exit Function
+    End If
+  End If
   If (TypeCode <> TYPE_RECORD) Then
     Unit.Nodes(Node).Size = (TypeBits(TypeCode) \ 8)
   ElseIf (Unit.Nodes(Node).Flags = 1) Then

@@ -1758,7 +1758,10 @@ Private Sub EmitStringArgumentsDone(Unit As SourceUnit, State As EmitState, ByVa
   Argument = Unit.Nodes(CallNode).FirstChild
   Do While (Argument <> 0)
     Parameter = Unit.Nodes(Argument).Link
-    If (Parameter <> 0) Then
+    If ((Unit.Nodes(Argument).Size = CONVERT_TO_VARIANT) Or (Unit.Nodes(Argument).Size = CONVERT_VARIANT_COPY)) Then
+      'The String of the call's own Variant (VariantArgumentPlace).
+      EmitReleaseTemp State, "%v" & CStr(Argument) & ".t"
+    ElseIf (Parameter <> 0) Then
       If ((Unit.Nodes(Parameter).Flags = TYPE_STRING) And (Unit.Nodes(Argument).Flags <> ARGUMENT_BY_REFERENCE) And (Unit.Nodes(Argument).Flags <> ARGUMENT_ARRAY)) Then
         If IsDeclareString(Unit, Argument) Then
           'A DLL frees nothing: a new String made for it is freed now; one that was there stays its owner's.
@@ -3885,7 +3888,14 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
   State.StoreTarget = 0
   Target = ReferenceAddress(Unit, State, Statement)
   Value = State.Values(Unit.Nodes(Statement).Extra)
-  If (TargetType = TYPE_RECORD) Then
+  If (Unit.Nodes(Statement).Size = CONVERT_TO_VARIANT) Then
+    'A number, Boolean or String (or Empty, Null) stored into a Variant.
+    EmitVariantStore Unit, State, Statement, Unit.Nodes(Statement).Extra, Target, False, Prefix
+    AddLine State, "  br label %" & Prefix & ".end"
+    EmitErrorExits State, Prefix, Prefix & ".end"
+    AddLine State, Prefix & ".end:"
+    Exit Sub
+  ElseIf (TargetType = TYPE_RECORD) Then
     'A whole record is copied byte for byte (it may be the same one), its Strings each (EmitRecordCopy).
     Target = StoreAddress(Unit, State, Statement, Target, Prefix)
     EmitRecordCopy Unit, State, ReferenceRecord(Unit, Statement), Target, Value, Prefix
@@ -3940,6 +3950,84 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
   EmitErrorExits State, Prefix, Prefix & ".end"
   AddLine State, Prefix & ".end:"
 End Sub
+
+'Writes the store of a value (Value: its top node, worked out; no Variant) into a Variant (Target: its address,
+'before StoreAddress; Holder: the statement marked CONVERT_TO_VARIANT, whose Length is the VarType the value
+'gets). A Variant is the library's VariantData (std-lib\Variants.bas): its Kind (the VarType, 2 bytes) at 0, its
+'Number at 8 (a whole number, a Boolean's -1 or 0, a Currency's 1/10000ths, a Single's, Double's or Date's bits
+'as a Double) and its Text at 16 (a String's, else 0). A whole number that does not fit its VarType gets the
+'next larger one (Byte, Integer, Long, LongLong; VB6 widens too); beyond a LongLong it is error 6. The String
+'the Variant had is freed once the new value is in.
+Private Sub EmitVariantStore(Unit As SourceUnit, State As EmitState, ByVal Holder As Long, ByVal Value As Long, ByVal Target As String, ByVal IsPlaced As Boolean, ByVal Prefix As String)
+  Dim Name As String
+  Dim Kind As Long
+  Dim KindValue As String
+  Dim Number As String
+  Dim Text As String
+  Dim Given As String
+
+  Kind = Unit.Nodes(Holder).Length
+  Given = State.Values(Value)
+  Name = NewTemp(State)
+  KindValue = CStr(Kind)
+  Number = "0"
+  Text = "0"
+  Select Case Kind
+    Case VARIANT_EMPTY, VARIANT_NULL
+      'Nothing but the kind.
+    Case VARIANT_STRING
+      Text = OwnedString(Unit, State, Holder, Value, Prefix)
+    Case VARIANT_SINGLE
+      AddLine State, "  " & Name & ".double = fpext float " & Given & " to double"
+      AddLine State, "  " & Name & ".bits = bitcast double " & Name & ".double to i64"
+      Number = Name & ".bits"
+    Case VARIANT_DOUBLE, VARIANT_DATE
+      AddLine State, "  " & Name & ".bits = bitcast double " & Given & " to i64"
+      Number = Name & ".bits"
+    Case VARIANT_CURRENCY
+      AddLine State, "  " & Name & ".bits = trunc i128 " & Given & " to i64"
+      Number = Name & ".bits"
+    Case VARIANT_BOOLEAN
+      AddLine State, "  " & Name & ".true = icmp ne i128 " & Given & ", 0"
+      AddLine State, "  " & Name & ".bits = select i1 " & Name & ".true, i64 -1, i64 0"
+      Number = Name & ".bits"
+    Case Else
+      AddLine State, "  " & Name & ".low = icmp sge i128 " & Given & ", " & TypeSmallest(TYPE_LONGLONG)
+      AddLine State, "  " & Name & ".high = icmp sle i128 " & Given & ", " & TypeLargest(TYPE_LONGLONG)
+      AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
+      AddLine State, "  br i1 " & Name & ".fits, label %" & Mid$(Name, 2) & ".ok, label %" & Prefix & ".overflow"
+      AddLine State, Mid$(Name, 2) & ".ok:"
+      AddLine State, "  " & Name & ".bits = trunc i128 " & Given & " to i64"
+      Number = Name & ".bits"
+      KindValue = CStr(VARIANT_LONGLONG)
+      If (Kind <> VARIANT_LONGLONG) Then
+        KindValue = EmitWiderKind(State, Name & ".l", Given, TYPE_LONG, VARIANT_LONG, KindValue)
+        If (Kind <> VARIANT_LONG) Then
+          KindValue = EmitWiderKind(State, Name & ".i", Given, TYPE_INTEGER, VARIANT_INTEGER, KindValue)
+          If (Kind = VARIANT_BYTE) Then KindValue = EmitWiderKind(State, Name & ".b", Given, TYPE_BYTE, VARIANT_BYTE, KindValue)
+        End If
+      End If
+  End Select
+  If Not IsPlaced Then Target = StoreAddress(Unit, State, Holder, Target, Prefix)
+  AddLine State, "  " & Name & ".textp = getelementptr i8, ptr " & Target & ", i64 16"
+  AddLine State, "  " & Name & ".old = load i64, ptr " & Name & ".textp"
+  AddLine State, "  store i16 " & KindValue & ", ptr " & Target
+  AddLine State, "  " & Name & ".numberp = getelementptr i8, ptr " & Target & ", i64 8"
+  AddLine State, "  store i64 " & Number & ", ptr " & Name & ".numberp"
+  AddLine State, "  store i64 " & Text & ", ptr " & Name & ".textp"
+  If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  EmitFree State, Name & ".old"
+End Sub
+
+'Returns the IR value of a Variant's kind (as i16) that is Kind when a whole number (Given, 128 bits) fits the
+'type TypeCode, else Otherwise (VariantStore). Name names the IR values it makes.
+Private Function EmitWiderKind(State As EmitState, ByVal Name As String, ByVal Given As String, ByVal TypeCode As Long, ByVal Kind As Long, ByVal Otherwise As String) As String
+  AddLine State, "  " & Name & ".low = icmp sge i128 " & Given & ", " & TypeSmallest(TypeCode)
+  AddLine State, "  " & Name & ".high = icmp sle i128 " & Given & ", " & TypeLargest(TypeCode)
+  AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
+  AddLine State, "  " & Name & ".kind = select i1 " & Name & ".fits, i16 " & CStr(Kind) & ", i16 " & Otherwise
+  EmitWiderKind = Name & ".kind"
+End Function
 
 'Works out the expression nodes First to Top in a loop (children come before their parent) and sets each
 'node's IR value. An overflow jumps to the statement's overflow exit, Prefix & ".overflow".
@@ -4253,6 +4341,18 @@ Private Sub EmitArgument(Unit As SourceUnit, State As EmitState, ByVal Node As L
   Dim TypeCode As Long
   Dim Copy As String
 
+  If ((Unit.Nodes(Node).Size = CONVERT_TO_VARIANT) Or (Unit.Nodes(Node).Size = CONVERT_VARIANT_COPY)) Then
+    'A Variant of the call's own: a copy of a Variant, or the value stored into it (freed after the call,
+    'EmitStringArgumentsDone).
+    Copy = VariantArgumentPlace(Unit, State, Node)
+    If (Unit.Nodes(Node).Size = CONVERT_VARIANT_COPY) Then
+      EmitRecordCopy Unit, State, Unit.Nodes(Unit.Nodes(Node).Link).Record, Copy, State.Values(Unit.Nodes(Node).FirstChild), Prefix
+    Else
+      EmitVariantStore Unit, State, Node, Unit.Nodes(Node).FirstChild, Copy, True, Prefix
+    End If
+    State.Values(Node) = "ptr " & Copy
+    Exit Sub
+  End If
   If (Unit.Nodes(Node).Flags = ARGUMENT_BY_REFERENCE) Then
     State.Values(Node) = "ptr " & ReferenceAddress(Unit, State, Unit.Nodes(Node).FirstChild)
     If LocksArray(Unit, Node) Then
@@ -4334,6 +4434,25 @@ Private Sub EmitArgument(Unit As SourceUnit, State As EmitState, ByVal Node As L
     State.Values(Node) = IRType(TypeCode) & " " & Name
   End If
 End Sub
+
+'Returns the place of the Variant an argument (Node) gets of its own (%v<node>, 24 bytes, empty at the start of
+'the procedure). The place of its String (%v<node>.t) is freed by the statement's error exits, and after the
+'call (EmitStringArgumentsDone).
+Private Function VariantArgumentPlace(Unit As SourceUnit, State As EmitState, ByVal Node As Long) As String
+  Dim Place As String
+
+  Place = "%v" & CStr(Node)
+  If (InStr(State.SlotsMade, " " & Place & " ") = 0) Then
+    State.SlotsMade = State.SlotsMade & Place & " "
+    State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Place & " = alloca [3 x i64], align 8" & vbLf & _
+      "  call void @llvm.memset.p0.i64(ptr " & Place & ", i8 0, i64 24, i1 false)" & vbLf & _
+      "  " & Place & ".t = getelementptr i8, ptr " & Place & ", i64 16"
+    AddFrame State, 32
+  End If
+  If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  State.TempSlots = State.TempSlots & " " & Place & ".t"
+  VariantArgumentPlace = Place
+End Function
 
 'Returns the place of the array passed to an array parameter (Argument: ARGUMENT_ARRAY), which holds the
 'address of its block: a dynamic array's variable (an array parameter's is the caller's place); for a fixed
