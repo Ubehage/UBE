@@ -2,7 +2,8 @@ Attribute VB_Name = "Platform"
 'What UBE's library needs from Windows, behind names every system's library has (std-lib\win-lib for
 'Windows; Linux and macOS get their own module of this name): memory from the process heap, and copying and
 'comparing memory through the system, not with Peek and Poke, so a program that uses neither does not get
-'their fault handling; and standard output and input (the console). Only Windows' library lists this module
+'their fault handling; and standard output and input (the console); and the user's settings for weeks
+'(the first day of the week, the first week of the year). Only Windows' library lists this module
 '(UBEWin.vbp).
 Option Explicit
 
@@ -47,6 +48,7 @@ Private Declare Function GetNumberOfConsoleInputEvents Lib "kernel32" (ByVal Han
 Private Declare Function ReadConsoleInputW Lib "kernel32" (ByVal Handle As LongPtr, ByVal Record As LongPtr, ByVal Count As Long, ByRef Done As Long) As Long
 Private Declare Function GetConsoleScreenBufferInfo Lib "kernel32" (ByVal Handle As LongPtr, ByVal Info As LongPtr) As Long
 Private Declare Function SetConsoleTextAttribute Lib "kernel32" (ByVal Handle As LongPtr, ByVal Attributes As Long) As Long
+Private Declare Function GetLocaleInfoW Lib "kernel32" (ByVal Locale As Long, ByVal Kind As Long, ByVal Data As LongPtr, ByVal Count As Long) As Long
 
 'The process heap, found at the first block asked for.
 Private Heap As LongPtr
@@ -216,3 +218,40 @@ End Sub
 Public Sub PlatformResetColors()
   If HasColors Then Call SetConsoleTextAttribute(OutputHandle, FirstColors)
 End Sub
+
+'Returns the PC's first day of the week as VB6 numbers it (1 Sunday to 7 Saturday; the user's setting,
+'LOCALE_IFIRSTDAYOFWEEK: 0 Monday to 6 Sunday). Sunday when Windows does not say.
+Public Function PlatformFirstDayOfWeek() As Long
+  Dim Digit As Long
+
+  Digit = PlatformLocaleDigit(&H100C&)
+  If ((Digit < 0) Or (Digit > 6)) Then
+    PlatformFirstDayOfWeek = 1
+  Else
+    PlatformFirstDayOfWeek = (((Digit + 1) Mod 7) + 1)
+  End If
+End Function
+
+'Returns the PC's first week of the year as VB6 numbers it (1 the week of January 1, 2 the first with four
+'days, 3 the first full week; LOCALE_IFIRSTWEEKOFYEAR: 0, 2 and 1). The week of January 1 when Windows does
+'not say.
+Public Function PlatformFirstWeekOfYear() As Long
+  Select Case PlatformLocaleDigit(&H100D&)
+    Case 1
+      PlatformFirstWeekOfYear = 3
+    Case 2
+      PlatformFirstWeekOfYear = 2
+    Case Else
+      PlatformFirstWeekOfYear = 1
+  End Select
+End Function
+
+'Returns the one-digit number of a setting of the user's locale (Kind: a LOCALE_ value), or -1.
+Private Function PlatformLocaleDigit(ByVal Kind As Long) As Long
+  Dim Text(0 To 7) As Integer
+
+  PlatformLocaleDigit = -1
+  If (GetLocaleInfoW(&H400&, Kind, VarPtr(Text(0)), 8) < 2) Then Exit Function
+  If ((Text(0) < 48) Or (Text(0) > 57)) Then Exit Function
+  PlatformLocaleDigit = (Text(0) - 48)
+End Function

@@ -1937,9 +1937,10 @@ Private Function IsBuiltIn(Unit As SourceUnit, Scope As NameScope, ByVal Token A
 End Function
 
 'Returns the constant a name stands for when it is one of UBE's built-in constants (VB6's vbCr, vbLf, vbCrLf,
-'vbNullChar, vbTab, vbBinaryCompare and vbTextCompare, measured 2026-12-10) and the program has nothing of that
-'name (its own names win, as in VB6), else 0. The module gets the constant, a NODE_CONST under no node, the
-'first time it uses it.
+'vbNullChar, vbTab, vbBinaryCompare and vbTextCompare, measured 2026-12-10; the days of the week vbSunday to
+'vbSaturday 1 to 7, vbUseSystem and vbUseSystemDayOfWeek 0, vbFirstJan1, vbFirstFourDays and vbFirstFullWeek 1
+'to 3, all Long, as VB6's) and the program has nothing of that name (its own names win, as in VB6), else 0.
+'The module gets the constant, a NODE_CONST under no node, the first time it uses it.
 Private Function FindBuiltInConstant(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long) As Long
   Dim Which As Long
   Dim Node As Long
@@ -1965,9 +1966,20 @@ Private Function FindBuiltInConstant(Unit As SourceUnit, Scope As NameScope, ByV
       Case BUILT_IN_VBBINARYCOMPARE
         Unit.Nodes(Node).Flags = TYPE_LONG
         Unit.Nodes(Node).Value = WholeFromDecimal("0", Overflow)
-      Case Else
+      Case BUILT_IN_VBTEXTCOMPARE
         Unit.Nodes(Node).Flags = TYPE_LONG
         Unit.Nodes(Node).Value = WholeFromDecimal("1", Overflow)
+      Case BUILT_IN_VBUSESYSTEM, BUILT_IN_VBUSESYSTEMDAYOFWEEK
+        Unit.Nodes(Node).Flags = TYPE_LONG
+        Unit.Nodes(Node).Value = WholeFromDecimal("0", Overflow)
+      Case Else
+        'vbSunday to vbSaturday, or vbFirstJan1 to vbFirstFullWeek.
+        Unit.Nodes(Node).Flags = TYPE_LONG
+        If (Which >= BUILT_IN_VBFIRSTJAN1) Then
+          Unit.Nodes(Node).Value = WholeFromDecimal(CStr((Which - BUILT_IN_VBFIRSTJAN1) + 1), Overflow)
+        Else
+          Unit.Nodes(Node).Value = WholeFromDecimal(CStr((Which - BUILT_IN_VBSUNDAY) + 1), Overflow)
+        End If
     End Select
     Unit.BuiltInConstants(Which) = Node
   End If
@@ -1991,6 +2003,30 @@ Private Function BuiltInConstantKind(ByVal Folded As String) As Long
       BuiltInConstantKind = BUILT_IN_VBBINARYCOMPARE
     Case "vbtextcompare"
       BuiltInConstantKind = BUILT_IN_VBTEXTCOMPARE
+    Case "vbusesystem"
+      BuiltInConstantKind = BUILT_IN_VBUSESYSTEM
+    Case "vbusesystemdayofweek"
+      BuiltInConstantKind = BUILT_IN_VBUSESYSTEMDAYOFWEEK
+    Case "vbsunday"
+      BuiltInConstantKind = BUILT_IN_VBSUNDAY
+    Case "vbmonday"
+      BuiltInConstantKind = (BUILT_IN_VBSUNDAY + 1)
+    Case "vbtuesday"
+      BuiltInConstantKind = (BUILT_IN_VBSUNDAY + 2)
+    Case "vbwednesday"
+      BuiltInConstantKind = (BUILT_IN_VBSUNDAY + 3)
+    Case "vbthursday"
+      BuiltInConstantKind = (BUILT_IN_VBSUNDAY + 4)
+    Case "vbfriday"
+      BuiltInConstantKind = (BUILT_IN_VBSUNDAY + 5)
+    Case "vbsaturday"
+      BuiltInConstantKind = (BUILT_IN_VBSUNDAY + 6)
+    Case "vbfirstjan1"
+      BuiltInConstantKind = BUILT_IN_VBFIRSTJAN1
+    Case "vbfirstfourdays"
+      BuiltInConstantKind = (BUILT_IN_VBFIRSTJAN1 + 1)
+    Case "vbfirstfullweek"
+      BuiltInConstantKind = (BUILT_IN_VBFIRSTJAN1 + 2)
   End Select
 End Function
 
@@ -2788,8 +2824,9 @@ End Function
 'type instead, which keeps the fraction and gives that type, as VB6 does (Sgn an Integer): AbsDouble and the
 'like in Math, StringRoundDouble and StringRoundSingle in Strings. The library's Str (in Strings) goes the same
 'way to StringStrDouble and StringStrSingle, with a Boolean to StringStrBoolean ("True", as VB6). A Currency
-'goes to AbsCurrency and the like in Math (RoundCurrency too), and Str of one to StringStrCurrency. Every other
-'call keeps Procedure. Returns 0 after recording that the library has no such version, or an error.
+'goes to AbsCurrency and the like in Math (RoundCurrency too), and Str of one to StringStrCurrency. A Date goes
+'to AbsDate, SgnDate, IntDate and FixDate in Math and StringRoundDate in Strings. Every other call keeps
+'Procedure. Returns 0 after recording that the library has no such version, or an error.
 Private Function FloatVersion(Unit As SourceUnit, ByVal CallNode As Long, ByVal Procedure As Long, Kinds() As Long) As Long
   Dim Name As String
   Dim Argument As Long
@@ -2835,6 +2872,9 @@ Private Function FloatVersion(Unit As SourceUnit, ByVal CallNode As Long, ByVal 
       Version = "Round"
     End If
     Version = Version & "Currency"
+  ElseIf ((Numeric = TYPE_DATE) And (Version <> "StringStr")) Then
+    'A Date stays a Date (VB6: Int(D) is a Date); Str takes it as the Double it is.
+    Version = Version & "Date"
   ElseIf Not IsFloatType(Numeric) Then
     Exit Function
   ElseIf (Numeric = TYPE_SINGLE) Then

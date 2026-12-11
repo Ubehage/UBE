@@ -127,6 +127,27 @@ Private Function IntSingle(ByVal Number As Single) As Single
   IntSingle = IntDouble(Number)
 End Function
 
+'Returns a Date without its sign (Abs of a Date: a Date, VB6; -1.25 is 1.25, 1899-12-31 06:00:00).
+Private Function AbsDate(ByVal Number As Date) As Date
+  AbsDate = AbsDouble(Number)
+End Function
+
+'Returns the sign of a Date: -1, 0 or 1 (Sgn of a Date, an Integer).
+Private Function SgnDate(ByVal Number As Date) As Integer
+  SgnDate = SgnDouble(Number)
+End Function
+
+'Returns a Date without its fraction, cut toward 0 (Fix of a Date: a Date, VB6; -1.25 is -1).
+Private Function FixDate(ByVal Number As Date) As Date
+  FixDate = FixDouble(Number)
+End Function
+
+'Returns the largest whole number not above a Date (Int of a Date: a Date, VB6; -1.25 is -2, which can be
+'before the first date: error 6).
+Private Function IntDate(ByVal Number As Date) As Date
+  IntDate = IntDouble(Number)
+End Function
+
 'Returns a number as a Currency (VB6: CCur): a Single or Double is its exact value rounded half to even to 4
 'places, a String is read as a Currency, True is -1; one too large is error 6 before the call.
 Public Function CCur(ByVal Number As Currency) As Currency

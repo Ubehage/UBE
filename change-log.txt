@@ -1,5 +1,16 @@
 UBE: list of changes, newest first.
 
+- **0.0.87** (2026-12-11): VB6's date functions, measured with VB6:
+  - `Year`, `Month`, `Day`, `Hour`, `Minute`, `Second` and `Weekday` (with `vbSunday` ... `vbSaturday`, and
+    `vbUseSystemDayOfWeek` for the PC's first day of the week). The time is rounded to whole seconds exactly as
+    VB6 rounds it (checked against VB6 on 100 random dates), so 23:59:59.6 is the next day.
+  - `DateSerial` and `TimeSerial`, with VB6's limits; a year is taken as written (`DateSerial(26, 1, 1)` is the
+    year 26, so error 5, where VB6 would make it 2026).
+  - `CDate`, `DateValue`, `TimeValue` and `IsDate` (reading ISO text), and `Int`, `Fix`, `Abs`, `Sgn` and `Round`
+    of a Date.
+  - The constants `vbUseSystem`, `vbFirstJan1`, `vbFirstFourDays` and `vbFirstFullWeek` for the coming
+    `DatePart`.
+
 - **0.0.86** (2026-12-11): the `Date` type, as in VB6 (measured), with its text the same on every PC:
   - Dates in a program as the VB6 IDE writes them (`#12/11/2026 2:30:05 PM#`), as ISO (`#2026-12-11 14:30:05#`)
     or as 24-hour times (`#14:30#`); a year of one or two digits, a month name or a day that does not exist is

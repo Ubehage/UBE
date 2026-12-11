@@ -1276,6 +1276,11 @@ Private Function StringRoundDouble(ByVal Number As Double, Optional ByVal Decima
   End If
 End Function
 
+'Returns a Date rounded as a Double (Round of a Date: a Date, VB6).
+Private Function StringRoundDate(ByVal Number As Date, Optional ByVal Decimals As Long = 0) As Date
+  StringRoundDate = StringRoundDouble(Number, Decimals)
+End Function
+
 'Returns a Single rounded to Decimals places after the point (Round of a Single): StringRoundDouble's rules, with
 'the 7 significant digits CStr shows of a Single.
 Private Function StringRoundSingle(ByVal Number As Single, Optional ByVal Decimals As Long = 0) As Single
