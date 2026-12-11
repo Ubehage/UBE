@@ -114,6 +114,41 @@ The repository's folders:
 - `media`: the logo and the icon.
 - `change-log.txt`: the list of changes.
 
+## A first program
+
+UBE already makes real console programs. Save this as `Hello.bas`:
+
+```vb
+Option Explicit
+
+Function Main() As Long
+  Dim Answer As String
+
+  WriteLine "Hello world!"
+  WriteText "Type a number: "
+  Answer = ReadLine()
+  WriteLine "You typed " & Answer & ". It is the exit code."
+  Main = Val(Answer)
+End Function
+```
+
+Compile it and run it:
+
+```
+ube Hello.bas Hello.exe
+Hello.exe
+```
+
+```
+Hello world!
+Type a number: 42
+You typed 42. It is the exit code.
+```
+
+`Hello.exe` is a native 64-bit program of about 40 KB that needs no runtime DLL. A program starts in
+`Sub Main()`, or in `Function Main() As Long`, whose value is the program's exit code: after the run above,
+`echo %ERRORLEVEL%` in the command prompt shows 42.
+
 ## Changes
 
 The list of changes is in `change-log.txt`, newest first.
