@@ -1,0 +1,4 @@
+# VB6 stores into the caller's variable (measured 2026-12-11); UBE does not yet.
+compiler-exit = 1
+message = {source}(2,3): error:
+message = Storing into an element of the ParamArray A is not supported yet

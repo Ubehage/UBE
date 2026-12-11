@@ -242,6 +242,10 @@ Public Const READ_VARIANT_TEXT As Long = 101       'an operand of &: a String, N
 'Length of a parameter declared ByVal As Variant: it is passed as the address of a copy the caller makes (its
 'Link is PARAMETER_BYREF, so the procedure uses it as it uses a ByRef one).
 Public Const PASSED_AS_COPY As Long = 1
+'Length of a ParamArray parameter (always the last, an array of Variants): the caller makes that array of the
+'arguments from there on, from 0 (VB6), each a NODE_ARGUMENT linked to it with Index = its call and Offset =
+'its place in the array (EmitCall). The procedure only reads its elements so far.
+Public Const PASSED_AS_ARGUMENTS As Long = 2
 
 'What a Variant holds (its VarType, VB6's numbers; the Kind of the library's VariantData, std-lib\Variants.bas).
 Public Const VARIANT_EMPTY As Long = 0

@@ -1,5 +1,16 @@
 UBE: list of changes, newest first.
 
+- **0.0.105** (2026-12-12): `ParamArray`, as in VB6.
+  - `Function Total(ParamArray Values() As Variant)` takes any number of arguments: `Total(1, 2.5, "3")`
+    is 6.5. They arrive as an array of Variants from 0 (also under `Option Base 1`); with none, `UBound`
+    is -1. Each element keeps its argument's type, and one left out between commas is missing
+    (`IsMissing` is True). Calls from other modules, without parentheses and with `Call` work too.
+  - As in VB6, a ParamArray is the last parameter, an array of Variant, never with `Optional`, `ByVal` or
+    `ByRef`; its arguments cannot be named; `ReDim`, `Erase`, storing another array into it and passing
+    it to an array parameter are refused.
+  - Not supported yet: storing into an element or passing an element `ByRef` to your own procedure (VB6
+    changes the caller's variable then), an array as an argument for a ParamArray, `IsMissing` of the whole
+    ParamArray, and a ParamArray in a `Declare`.
 - **0.0.104** (2026-12-11): Variant members of a `Type`, as in VB6.
   - `Type Item: Name As String: Value As Variant: End Type`: the member takes any value, and copying the
     record copies it. It works in nested records, arrays of records, arrays in a record, a Function's

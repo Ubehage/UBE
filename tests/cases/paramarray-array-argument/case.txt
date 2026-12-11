@@ -1,0 +1,4 @@
+# VB6 passes an array in a Variant (measured 2026-12-12); UBE does not yet (Variant part 5).
+compiler-exit = 1
+message = {source}(5,5): error:
+message = An array passed to a ParamArray is not supported yet.

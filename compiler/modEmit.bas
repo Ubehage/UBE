@@ -1695,13 +1695,15 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
     End If
   End If
   'The arguments: those written are worked out already; those left out at the end (made after the call by
-  'the checks, AddDefaultArguments; also of a Function called without parentheses) are worked out now.
+  'the checks, AddDefaultArguments; also of a Function called without parentheses) are worked out now. Those
+  'for a ParamArray are in the array the call makes (ParamArrayPlace), which is passed in their stead.
   Argument = Unit.Nodes(CallNode).FirstChild
   Do While (Argument <> 0)
     If (Argument > CallNode) Then EmitExpression Unit, State, Argument, Argument, Prefix
-    Arguments = Arguments & ", " & State.Values(Argument)
+    If Not IsParamArrayArgument(Unit, Argument) Then Arguments = Arguments & ", " & State.Values(Argument)
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
+  If TakesParamArray(Unit, Procedure) Then Arguments = Arguments & ", ptr " & ParamArrayPlace(Unit, State, CallNode)
   Name = NewTemp(State)
   IsMain = TokenIs(Unit, Unit.Nodes(Procedure).Extra, "main")
   If (IsNewString(Unit, CallNode) And (VariantReadType(Unit, CallNode) = 0)) Then
@@ -4584,8 +4586,8 @@ Private Sub EmitArgument(Unit As SourceUnit, State As EmitState, ByVal Node As L
 
   If ((Unit.Nodes(Node).Size = CONVERT_TO_VARIANT) Or (Unit.Nodes(Node).Size = CONVERT_VARIANT_COPY)) Then
     'A Variant of the call's own: a copy of a Variant, or the value stored into it (freed after the call,
-    'EmitStringArgumentsDone).
-    Copy = VariantArgumentPlace(Unit, State, Node)
+    'EmitStringArgumentsDone); for a ParamArray, its element of the array the call makes.
+    If IsParamArrayArgument(Unit, Node) Then Copy = ParamArrayElementPlace(Unit, State, Node) Else Copy = VariantArgumentPlace(Unit, State, Node)
     If (Unit.Nodes(Node).Size = CONVERT_VARIANT_COPY) Then
       EmitRecordCopy Unit, State, Unit.Nodes(Unit.Nodes(Node).Link).Record, Copy, State.Values(Unit.Nodes(Node).FirstChild), Prefix
     Else
@@ -4693,6 +4695,95 @@ Private Function VariantArgumentPlace(Unit As SourceUnit, State As EmitState, By
   If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
   State.TempSlots = State.TempSlots & " " & Place & ".t"
   VariantArgumentPlace = Place
+End Function
+
+'Tells whether a node is an argument for a ParamArray (its parameter's Length is PASSED_AS_ARGUMENTS).
+Private Function IsParamArrayArgument(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If (Unit.Nodes(Node).Kind <> NODE_ARGUMENT) Then Exit Function
+  If (Unit.Nodes(Node).Link = 0) Then Exit Function
+  IsParamArrayArgument = (Unit.Nodes(Unit.Nodes(Node).Link).Length = PASSED_AS_ARGUMENTS)
+End Function
+
+'Tells whether a procedure's last parameter is a ParamArray.
+Private Function TakesParamArray(Unit As SourceUnit, ByVal Procedure As Long) As Boolean
+  Dim Node As Long
+  Dim Last As Long
+
+  Node = Unit.Nodes(Procedure).FirstChild
+  Do While (Node <> 0)
+    If IsParameter(Unit, Node) Then Last = Node
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+  If (Last = 0) Then Exit Function
+  TakesParamArray = (Unit.Nodes(Last).Length = PASSED_AS_ARGUMENTS)
+End Function
+
+'Returns the place passed to a ParamArray by a call (CallNode): it holds the address of an array block the call
+'makes in the caller's frame (%pa<call>), as EmitArrayPlaceOf makes one for a fixed array: one dimension from 0
+'(VB6, also under Option Base 1), as many Variants as the call has arguments for it (none gives UBound -1),
+'flags 1 (its elements stay where they are). The elements (%pa<call>.e) are empty at the start of the
+'procedure; each argument is stored into its own (ParamArrayElementPlace) and its String freed after the call,
+'so the array is ready again for the next time the call runs.
+Private Function ParamArrayPlace(Unit As SourceUnit, State As EmitState, ByVal CallNode As Long) As String
+  Dim Block As String
+  Dim Count As Long
+  Dim Argument As Long
+  Dim Index As Long
+  Dim Item As String
+
+  Block = "%pa" & CStr(CallNode)
+  ParamArrayPlace = Block & ".place"
+  If (InStr(State.SlotsMade, " " & Block & " ") <> 0) Then Exit Function
+  State.SlotsMade = State.SlotsMade & Block & " "
+  Argument = Unit.Nodes(CallNode).FirstChild
+  Do While (Argument <> 0)
+    If IsParamArrayArgument(Unit, Argument) Then Count = (Count + 1)
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+  State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Block & " = alloca [8 x i64], align 16" & vbLf & _
+    "  " & Block & ".e = alloca [" & CStr(Count) & " x [3 x i64]], align 8" & vbLf & _
+    "  call void @llvm.memset.p0.i64(ptr " & Block & ".e, i8 0, i64 " & CStr(24 * Count) & ", i1 false)" & vbLf & _
+    "  " & Block & ".place = alloca ptr" & vbLf & _
+    "  store ptr " & Block & ", ptr " & Block & ".place"
+  AddFrame State, (64 + (24 * Count) + 16)
+  For Index = 0 To 7
+    Select Case Index
+      Case 0, 3
+        Item = "1"
+      Case 1, 7
+        Item = CStr(Count)
+      Case 2
+        Item = "24"
+      Case Else
+        Item = "0"
+    End Select
+    State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Block & ".i" & CStr(Index) & " = getelementptr i64, ptr " & Block & ", i64 " & CStr(Index)
+    If (Index = 4) Then
+      State.EntryAllocas = State.EntryAllocas & vbLf & "  store ptr " & Block & ".e, ptr " & Block & ".i4"
+    Else
+      State.EntryAllocas = State.EntryAllocas & vbLf & "  store i64 " & Item & ", ptr " & Block & ".i" & CStr(Index)
+    End If
+  Next Index
+End Function
+
+'Returns the place of the element an argument for a ParamArray (Node; Index = its call, Offset = its place in
+'the array) is stored into: a Variant of the call's array (ParamArrayPlace), with its String's place
+'(%v<node>.t) freed after the call and by the statement's error exits, as VariantArgumentPlace's.
+Private Function ParamArrayElementPlace(Unit As SourceUnit, State As EmitState, ByVal Node As Long) As String
+  Dim Block As String
+  Dim Place As String
+
+  Block = ParamArrayPlace(Unit, State, Unit.Nodes(Node).Index)
+  Block = Left$(Block, (Len(Block) - Len(".place")))
+  Place = "%v" & CStr(Node)
+  If (InStr(State.SlotsMade, " " & Place & " ") = 0) Then
+    State.SlotsMade = State.SlotsMade & Place & " "
+    State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Place & " = getelementptr i8, ptr " & Block & ".e, i64 " & CStr(24 * Unit.Nodes(Node).Offset) & vbLf & _
+      "  " & Place & ".t = getelementptr i8, ptr " & Place & ", i64 16"
+  End If
+  If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  State.TempSlots = State.TempSlots & " " & Place & ".t"
+  ParamArrayElementPlace = Place
 End Function
 
 'Returns the place of the array passed to an array parameter (Argument: ARGUMENT_ARRAY), which holds the

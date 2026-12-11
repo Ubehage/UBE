@@ -1437,7 +1437,7 @@ Private Function CheckRecordArgument(Unit As SourceUnit, ByVal Argument As Long,
     Exit Function
   End If
   If IsVariantRecord(Unit, Unit.Nodes(Parameter).Record) Then
-    CheckRecordArgument = CheckVariantArgument(Unit, Argument)
+    CheckRecordArgument = CheckVariantArgument(Unit, Argument, Procedure)
     Exit Function
   End If
   Wanted =TokenText(Unit, Unit.Nodes(Parameter).Token) & " of " & TokenText(Unit, Unit.Nodes(Procedure).Extra) & " is a record (" & _
@@ -1468,9 +1468,12 @@ End Function
 'Checks an argument for a Variant parameter (VB6 takes any value there): a Variant variable or element for a
 'ByRef parameter is passed itself, a Function's Variant as it is; anything else gets a Variant of the call's
 'own: a copy of a Variant (CONVERT_VARIANT_COPY; always for a ByVal parameter), or a number, Boolean or String
-'stored into it (CONVERT_TO_VARIANT, its VarType in Length). A record of another Type is refused. Returns
+'stored into it (CONVERT_TO_VARIANT, its VarType in Length). An argument for a ParamArray is always stored
+'into its element of the array the call makes (a copy: the callee only reads it so far). A record of another
+'Type is refused; so is an element of the procedure's own ParamArray passed ByRef itself to a procedure of the
+'program (Procedure), which could change it (VB6 changes the caller's variable then; not supported yet). Returns
 'False after recording an error.
-Private Function CheckVariantArgument(Unit As SourceUnit, ByVal Argument As Long) As Boolean
+Private Function CheckVariantArgument(Unit As SourceUnit, ByVal Argument As Long, ByVal Procedure As Long) As Boolean
   Dim Parameter As Long
   Dim Top As Long
 
@@ -1482,8 +1485,18 @@ Private Function CheckVariantArgument(Unit As SourceUnit, ByVal Argument As Long
         ") cannot be passed as a Variant (VB6: Only user-defined types defined in public object modules can be coerced to or from a variant)."
       Exit Function
     End If
-    If (Unit.Nodes(Parameter).Length = PASSED_AS_COPY) Then
+    If ((Unit.Nodes(Parameter).Length = PASSED_AS_COPY) Or (Unit.Nodes(Parameter).Length = PASSED_AS_ARGUMENTS)) Then
       Unit.Nodes(Argument).Size = CONVERT_VARIANT_COPY
+    ElseIf IsParamArrayElement(Unit, Top) Then
+      If (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token) Then
+        If Not IsLibraryProcedure(Unit, Procedure) Then
+          SetErrorAt Unit, Unit.Nodes(Top).Token, "Passing an element of the ParamArray " & TokenText(Unit, Unit.Nodes(Top).Token) & " ByRef is not supported yet; pass a copy of it in parentheses, as in (" & _
+            TokenText(Unit, Unit.Nodes(Top).Token) & "(0))."
+          Exit Function
+        End If
+      End If
+      'The library only reads it (IsMissing, VarType): passed itself.
+      Unit.Nodes(Argument).Flags = ARGUMENT_BY_REFERENCE
     ElseIf (Unit.Nodes(Top).Kind = NODE_NAME) Then
       If (Unit.Nodes(Unit.Nodes(Top).Link).Kind = NODE_DIM) Then Unit.Nodes(Argument).Flags = ARGUMENT_BY_REFERENCE
     ElseIf IsElement(Unit, Top) Then
@@ -1846,6 +1859,11 @@ Private Function CheckSignature(Unit As SourceUnit, ByVal Procedure As Long) As 
         If Not ResolveType(Unit, Node, Unit.Nodes(Node).Extra) Then Exit Function
         If (Unit.Nodes(Node).Bounds = DYNAMIC_BOUNDS) Then
           If (Unit.Nodes(Unit.Nodes(Procedure).LastChild).Kind = NODE_LIBRARY) Then
+            If IsParamArray(Unit, Node) Then
+              'VB6 takes one (measured 2026-12-12).
+              SetErrorAt Unit, Unit.Nodes(Node).Token, "A ParamArray in a Declare is not supported yet."
+              Exit Function
+            End If
             SetErrorAt Unit, Unit.Nodes(Node).Token, "Arrays in a Declare are not supported yet."
             Exit Function
           End If
@@ -1884,6 +1902,40 @@ Private Function CheckSignature(Unit As SourceUnit, ByVal Procedure As Long) As 
     Node = Unit.Nodes(Node).NextSibling
   Loop
   CheckSignature = True
+End Function
+
+'Tells whether a node is the Dim of a ParamArray parameter (PASSED_AS_ARGUMENTS).
+Private Function IsParamArray(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If (Node = 0) Then Exit Function
+  If (Unit.Nodes(Node).Kind <> NODE_DIM) Then Exit Function
+  If (Unit.Nodes(Node).Bounds <> DYNAMIC_BOUNDS) Then Exit Function
+  IsParamArray = ((Unit.Nodes(Node).Link = PARAMETER_BYREF) And (Unit.Nodes(Node).Length = PASSED_AS_ARGUMENTS))
+End Function
+
+'Tells whether an expression node is an element of a ParamArray (A(0)).
+Private Function IsParamArrayElement(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If (Unit.Nodes(Node).Kind <> NODE_INDEX) Then Exit Function
+  If (Unit.Nodes(Node).Member <> 0) Then Exit Function
+  IsParamArrayElement = IsParamArray(Unit, Unit.Nodes(Node).Link)
+End Function
+
+'Records that a ParamArray (Token: its name) is used as a whole where VB6 refuses it (Invalid ParamArray use,
+'measured 2026-12-12): ReDim, Erase, and storing another array into it.
+Private Sub ReportParamArrayChanged(Unit As SourceUnit, ByVal Token As Long)
+  SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a ParamArray: it cannot be given new bounds, erased, or given another array (VB6: Invalid ParamArray use)."
+End Sub
+
+'Tells whether a procedure's last parameter is a ParamArray.
+Private Function HasParamArray(Unit As SourceUnit, ByVal Procedure As Long) As Boolean
+  Dim Parameter As Long
+  Dim Last As Long
+
+  Parameter = NextParameter(Unit, Unit.Nodes(Procedure).FirstChild)
+  Do While (Parameter <> 0)
+    Last = Parameter
+    Parameter = NextParameter(Unit, Unit.Nodes(Parameter).NextSibling)
+  Loop
+  HasParamArray = IsParamArray(Unit, Last)
 End Function
 
 'Checks an Optional parameter (Parameter, its type resolved): a record cannot be Optional (VB6). Its default
@@ -2774,6 +2826,10 @@ Private Function CheckArrayAssignment(Unit As SourceUnit, Scope As NameScope, By
   Dim Ok As Boolean
 
   Token = Unit.Nodes(Statement).Token
+  If IsParamArray(Unit, Member) Then
+    ReportParamArrayChanged Unit, Token
+    Exit Function
+  End If
   If (Unit.Nodes(Member).Bounds = DYNAMIC_BOUNDS) Then
     Unit.Nodes(Statement).Link = Target
     Value = Unit.Nodes(Statement).Extra
@@ -3424,10 +3480,35 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
     If (Found = 0) Then Exit Function
   End If
   Unit.Nodes(CallNode).Link = Found
+  If HasParamArray(Unit, Found) Then
+    'VB6 refuses every named argument then (measured 2026-12-12).
+    Argument = Unit.Nodes(CallNode).FirstChild
+    Do While (Argument <> 0)
+      If (Unit.Nodes(Argument).Qualifier <> 0) Then
+        SetErrorAt Unit, Unit.Nodes(Argument).Qualifier, TokenText(Unit, Unit.Nodes(Found).Extra) & " has a ParamArray, so its arguments cannot be named " & _
+          "(VB6: Argument in ParamArray may not be named)."
+        Exit Function
+      End If
+      Argument = Unit.Nodes(Argument).NextSibling
+    Loop
+  End If
   Argument = Unit.Nodes(CallNode).FirstChild
   Parameter = NextParameter(Unit, Unit.Nodes(Found).FirstChild)
   Do While ((Argument <> 0) And (Parameter <> 0))
     If (Unit.Nodes(Argument).Qualifier <> 0) Then Exit Do
+    If IsParamArray(Unit, Parameter) Then
+      'This argument and all after it go into the array the call makes, in order from 0.
+      Offset = 0
+      Do While (Argument <> 0)
+        Unit.Nodes(Argument).Link = Parameter
+        Unit.Nodes(Argument).Index = CallNode
+        Unit.Nodes(Argument).Offset = Offset
+        Offset = (Offset + 1)
+        Argument = Unit.Nodes(Argument).NextSibling
+      Loop
+      Parameter = 0
+      Exit Do
+    End If
     Unit.Nodes(Argument).Link = Parameter
     If ((Unit.Nodes(Argument).FirstChild = 0) And (Unit.Nodes(Parameter).Member = 0)) Then
       'Left out for a parameter that is not Optional: reported at its place, before the count.
@@ -3449,6 +3530,9 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
     End If
     If Not ArrangeNamedArguments(Unit, CallNode, Found, Argument) Then Exit Function
     Parameter = 0
+  ElseIf IsParamArray(Unit, Parameter) Then
+    'No arguments for the ParamArray: an empty array.
+    Parameter = 0
   ElseIf (Parameter <> 0) Then
     'The arguments left out at the end: allowed when their parameters are all Optional.
     If (Unit.Nodes(Parameter).Member = 0) Then
@@ -3458,7 +3542,14 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
   End If
   Argument = Unit.Nodes(CallNode).FirstChild
   Do While (Argument <> 0)
-    If (Unit.Nodes(Argument).FirstChild = 0) Then
+    If IsParamArray(Unit, Unit.Nodes(Argument).Link) Then
+      If (Unit.Nodes(Argument).FirstChild = 0) Then
+        'Left out between commas: a missing value (VB6, as an Optional Variant without a default).
+        FillMissing Unit, Argument
+      ElseIf (Unit.Nodes(Argument).FirstChild < Argument) Then
+        If Not CheckVariantArgument(Unit, Argument, Found) Then Exit Function
+      End If
+    ElseIf (Unit.Nodes(Argument).FirstChild = 0) Then
       'Left out between commas: its parameter's default.
       If Not FillDefault(Unit, Argument, Found) Then Exit Function
     ElseIf (Unit.Nodes(Argument).FirstChild > Argument) Then
@@ -3521,13 +3612,36 @@ Private Function FillDefault(Unit As SourceUnit, ByVal Argument As Long, ByVal P
   FillDefault = True
 End Function
 
+'Gives an argument for a ParamArray that is left out between commas (Argument, no child) the missing value as
+'its child, made after it: VarType 10 (vbError) holding 448, as a left-out Optional Variant gets (FillDefault;
+'VB6, measured 2026-12-11). The 448 is a constant of its own, outside the tree like an Optional's default.
+Private Sub FillMissing(Unit As SourceUnit, ByVal Argument As Long)
+  Dim Missing As Long
+  Dim Name As Long
+  Dim Overflow As Boolean
+
+  Missing = AddNode(Unit, NODE_CONST, Unit.Nodes(Argument).Token, 0)
+  Unit.Nodes(Missing).Parent = Unit.Nodes(Argument).Link
+  Unit.Nodes(Missing).Flags = TYPE_LONG
+  Unit.Nodes(Missing).Value = WholeFromDecimal("448", Overflow)
+  Name = AddNode(Unit, NODE_NAME, Unit.Nodes(Argument).Token, 0)
+  Unit.Nodes(Name).Link = Missing
+  SetStoreWanted Unit, Name, TYPE_LONG
+  Unit.Nodes(Argument).Size = CONVERT_TO_VARIANT
+  Unit.Nodes(Argument).Length = VARIANT_ERROR
+  Unit.Nodes(Argument).FirstChild = Name
+  Unit.Nodes(Argument).LastChild = Name
+End Sub
+
 'Adds to a call (CallNode: a NODE_CALL, or a NODE_NAME of a Function called without parentheses) the
 'arguments it leaves out at the end, from Parameter on (all Optional; 0 for none): each a NODE_ARGUMENT
 'after the call, with a NODE_NAME of its parameter's default after it as its child (EmitCall works them out).
+'A ParamArray gets none: it is an empty array then (EmitCall).
 Private Sub AddDefaultArguments(Unit As SourceUnit, ByVal CallNode As Long, ByVal Parameter As Long)
   Dim Argument As Long
 
   Do While (Parameter <> 0)
+    If IsParamArray(Unit, Parameter) Then Exit Do
     Argument = AddNode(Unit, NODE_ARGUMENT, Unit.Nodes(CallNode).Token, 0)
     Unit.Nodes(Argument).Link = Parameter
     If (Unit.Nodes(CallNode).FirstChild = 0) Then
@@ -3700,13 +3814,14 @@ Private Function IsLibraryProcedure(Unit As SourceUnit, ByVal Procedure As Long)
   End If
 End Function
 
-'Returns how many parameters of a procedure are not Optional.
+'Returns how many parameters of a procedure are not Optional (a ParamArray takes none or more, so it does not
+'count).
 Private Function RequiredCount(Unit As SourceUnit, ByVal Procedure As Long) As Long
   Dim Parameter As Long
 
   Parameter = NextParameter(Unit, Unit.Nodes(Procedure).FirstChild)
   Do While (Parameter <> 0)
-    If (Unit.Nodes(Parameter).Member = 0) Then RequiredCount = (RequiredCount + 1)
+    If ((Unit.Nodes(Parameter).Member = 0) And Not IsParamArray(Unit, Parameter)) Then RequiredCount = (RequiredCount + 1)
     Parameter = NextParameter(Unit, Unit.Nodes(Parameter).NextSibling)
   Loop
 End Function
@@ -3960,7 +4075,10 @@ Private Sub ReportArgumentCount(Unit As SourceUnit, ByVal Token As Long, ByVal P
   Dim Required As Long
 
   Required = RequiredCount(Unit, Procedure)
-  If (Required < Unit.Nodes(Procedure).Flags) Then
+  If HasParamArray(Unit, Procedure) Then
+    'Too few for the parameters before its ParamArray.
+    If (Required = 1) Then Needed = "at least 1 argument" Else Needed = "at least " & CStr(Required) & " arguments"
+  ElseIf (Required < Unit.Nodes(Procedure).Flags) Then
     'Optional parameters: as few as the others, as many as all.
     Needed = CStr(Required) & " to " & CStr(Unit.Nodes(Procedure).Flags) & " arguments"
   Else
@@ -4055,6 +4173,11 @@ Private Function CheckIndex(Unit As SourceUnit, ByVal CallNode As Long, ByVal Va
 
   If (Member <> 0) Then DimNode = Member Else DimNode = Variable
   Token = Unit.Nodes(CallNode).Token
+  If ((Unit.Nodes(CallNode).Flags = CALL_TARGET) And IsParamArray(Unit, DimNode)) Then
+    'VB6 stores into the caller's variable (measured 2026-12-11); the array the call makes holds copies.
+    SetErrorAt Unit, Token, "Storing into an element of the ParamArray " & TokenText(Unit, Token) & " is not supported yet; its elements can be read."
+    Exit Function
+  End If
   Given = CountArguments(Unit, CallNode)
   Dynamic = (Unit.Nodes(DimNode).Bounds = DYNAMIC_BOUNDS)
   If Dynamic Then
@@ -4205,10 +4328,16 @@ Private Function IsArrayParameterArgument(Unit As SourceUnit, Scope As NameScope
   End If
   Parameter = NextParameter(Unit, Unit.Nodes(Found).FirstChild)
   Do While ((Position > 0) And (Parameter <> 0))
+    If IsParamArray(Unit, Parameter) Then Exit Do
     Position = (Position - 1)
     Parameter = NextParameter(Unit, Unit.Nodes(Parameter).NextSibling)
   Loop
   If (Parameter = 0) Then Exit Function
+  If IsParamArray(Unit, Parameter) Then
+    'VB6 puts the array into a Variant (measured 2026-12-12); UBE has no arrays in Variants yet.
+    SetErrorAt Unit, Unit.Nodes(Argument).Token, "An array passed to a ParamArray is not supported yet."
+    Exit Function
+  End If
   IsArrayParameterArgument = (Unit.Nodes(Parameter).Bounds = DYNAMIC_BOUNDS)
 End Function
 
@@ -4259,6 +4388,11 @@ Private Function CheckArrayArgument(Unit As SourceUnit, ByVal Argument As Long, 
   If (Variable = 0) Then
     SetErrorAt Unit, Unit.Nodes(Argument).Token, "Type mismatch: " & Wanted & "; only the name of such an array can be passed to it, as in " & _
       TokenText(Unit, Unit.Nodes(Procedure).Extra) & " A (VB6: Type mismatch: array or user-defined type expected)."
+    Exit Function
+  End If
+  If IsParamArray(Unit, Variable) Then
+    'The callee could ReDim or change it (VB6: Invalid ParamArray use, measured 2026-12-12).
+    SetErrorAt Unit, Unit.Nodes(Argument).Token, TokenText(Unit, Unit.Nodes(Top).Token) & " is a ParamArray; it cannot be passed to an array parameter (VB6: Invalid ParamArray use)."
     Exit Function
   End If
   If (Unit.Nodes(Variable).Flags <> Unit.Nodes(Parameter).Flags) Then
@@ -5257,6 +5391,10 @@ Private Function CheckReDim(Unit As SourceUnit, Scope As NameScope, ByVal Node A
   Token = Unit.Nodes(Node).Token
   Found = FindArrayStatement(Unit, Scope, Node, "ReDim")
   If (Found = 0) Then Exit Function
+  If IsParamArray(Unit, Found) Then
+    ReportParamArrayChanged Unit, Token
+    Exit Function
+  End If
   If (Unit.Nodes(Found).Bounds <> DYNAMIC_BOUNDS) Then
     SetErrorAt Unit, Token, TokenText(Unit, Token) & " has fixed bounds; only a dynamic array (Dim " & TokenText(Unit, Token) & "() As ...) " & _
       "can be given new ones (VB6: Array already dimensioned)."
@@ -5304,6 +5442,10 @@ Private Function CheckErase(Unit As SourceUnit, Scope As NameScope, ByVal Node A
 
   Found = FindArrayStatement(Unit, Scope, Node, "Erase")
   If (Found = 0) Then Exit Function
+  If IsParamArray(Unit, Found) Then
+    ReportParamArrayChanged Unit, Unit.Nodes(Node).Token
+    Exit Function
+  End If
   If (Unit.Nodes(Found).Flags = TYPE_STRING) Then
     If Not RequireStrings(Unit, Scope, Unit.Nodes(Node).Token) Then Exit Function
   End If

@@ -611,13 +611,16 @@ End Function
 'always is, and gets the caller's array (Bounds = DYNAMIC_BOUNDS). Each becomes a Dim of the procedure marked
 'as a parameter; the procedure's Flags counts them. An Optional one gets its default as a NODE_CONST of its
 'own (its Member; see there), its value's expression after it; every parameter after it must be Optional
-'too (VB6). The cursor is on the first parameter and ends on the ).
+'too (VB6). ParamArray <name>() [As Variant] is the last parameter, never with Optional ones, ByVal or ByRef
+'(VB6, measured 2026-12-12); its Dim gets Length = PASSED_AS_ARGUMENTS (the checks see that it is a Variant).
+'The cursor is on the first parameter and ends on the ).
 Private Function ParseParameters(Unit As SourceUnit, ByVal Procedure As Long) As Boolean
   Dim Node As Long
   Dim Token As Long
   Dim Passing As Long
   Dim IsOptional As Boolean
   Dim SeenOptional As Boolean
+  Dim IsArguments As Boolean
   Dim DefaultValue As Long
 
   Do
@@ -629,7 +632,19 @@ Private Function ParseParameters(Unit As SourceUnit, ByVal Procedure As Long) As
     End If
     Token = Unit.Cursor
     If TokenIs(Unit, Token, "paramarray") Then
-      SetErrorAt Unit, Token, "ParamArray is not supported yet."
+      If SeenOptional Then
+        SetErrorAt Unit, Token, "A ParamArray cannot follow Optional parameters (VB6: Can't have paramarrays with optional arguments)."
+        Exit Function
+      End If
+      IsArguments = True
+      Call TakeToken(Unit)
+      Token = Unit.Cursor
+      If (TokenIs(Unit, Token, "byval") Or TokenIs(Unit, Token, "byref")) Then
+        ReportParamArrayPassing Unit, Token
+        Exit Function
+      End If
+    ElseIf ((TokenIs(Unit, Token, "byval") Or TokenIs(Unit, Token, "byref")) And TokenIs(Unit, (Token + 1), "paramarray")) Then
+      ReportParamArrayPassing Unit, Token
       Exit Function
     End If
     If (SeenOptional And Not IsOptional) Then
@@ -654,6 +669,10 @@ Private Function ParseParameters(Unit As SourceUnit, ByVal Procedure As Long) As
     Node = AddNode(Unit, NODE_DIM, TakeToken(Unit), Procedure)
     Unit.Nodes(Node).Link = Passing
     Unit.Nodes(Procedure).Flags = (Unit.Nodes(Procedure).Flags + 1)
+    If (IsArguments And Not SymbolIs(Unit, Unit.Cursor, "(")) Then
+      ReportParamArrayType Unit, Unit.Nodes(Node).Token, Unit.Nodes(Node).Token
+      Exit Function
+    End If
     If SymbolIs(Unit, Unit.Cursor, "(") Then
       If IsOptional Then
         SetErrorAt Unit, Unit.Nodes(Node).Token, "An array parameter cannot be Optional (VB6: Optional argument must be Variant or intrinsic type " & _
@@ -680,6 +699,17 @@ Private Function ParseParameters(Unit As SourceUnit, ByVal Procedure As Long) As
       'No type: a Variant, also when Optional.
       UseVariantType Unit, Node
     End If
+    If IsArguments Then
+      If ((Unit.Nodes(Node).Qualifier <> 0) Or Not TokenIs(Unit, Unit.Nodes(Node).Extra, "variant")) Then
+        ReportParamArrayType Unit, Unit.Nodes(Node).Extra, Unit.Nodes(Node).Token
+        Exit Function
+      End If
+      Unit.Nodes(Node).Length = PASSED_AS_ARGUMENTS
+      If Not SymbolIs(Unit, Unit.Cursor, ")") Then
+        SetErrorAt Unit, Unit.Cursor, "A ParamArray must be the last parameter (VB6: Expected: ))."
+        Exit Function
+      End If
+    End If
     If IsOptional Then
       'Its default: a constant named like it, not in the tree (Parent is the parameter); without a value
       'written, the checks give it 0, "" or False.
@@ -702,6 +732,18 @@ Private Function ParseParameters(Unit As SourceUnit, ByVal Procedure As Long) As
   Loop
   ParseParameters = True
 End Function
+
+'Records that ByVal or ByRef (Token) is written with ParamArray, which is always ByRef (VB6: Expected: identifier).
+Private Sub ReportParamArrayPassing(Unit As SourceUnit, ByVal Token As Long)
+  SetErrorAt Unit, Token, "A ParamArray is always ByRef; leave out ByVal and ByRef (VB6: Expected: identifier)."
+End Sub
+
+'Records that a ParamArray (its name token, NameToken) is not written as an array of Variant; the message points
+'at Token.
+Private Sub ReportParamArrayType(Unit As SourceUnit, ByVal Token As Long, ByVal NameToken As Long)
+  SetErrorAt Unit, Token, "A ParamArray is an array of Variant: write " & TokenText(Unit, NameToken) & "() As Variant, or " & TokenText(Unit, NameToken) & _
+    "() (VB6: ParamArray must be declared as an array of Variant)."
+End Sub
 
 'Records that the innermost open block has no end (a procedure or the file ends first).
 Private Sub ReportOpenBlock(Unit As SourceUnit, Blocks As BlockStack)
