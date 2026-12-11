@@ -1704,7 +1704,7 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
   Loop
   Name = NewTemp(State)
   IsMain = TokenIs(Unit, Unit.Nodes(Procedure).Extra, "main")
-  If IsNewString(Unit, CallNode) Then
+  If (IsNewString(Unit, CallNode) And (VariantReadType(Unit, CallNode) = 0)) Then
     'The String it returns is new: it goes into a temporary slot (%c<node>), freed where it is used.
     If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
     AddTempSlot State, "%c" & CStr(CallNode)
@@ -1714,7 +1714,7 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
   If (Returns = "void") Then
     AddLine State, "  notail call void " & CalledName(Unit, State, Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
     EmitCall = Record
-  ElseIf IsNewString(Unit, CallNode) Then
+  ElseIf (IsNewString(Unit, CallNode) And (VariantReadType(Unit, CallNode) = 0)) Then
     'A String is the address of its characters (0 when the callee left by Err.Raise), not widened.
     AddLine State, "  " & Name & " = notail call i64 " & CalledName(Unit, State, Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
     AddLine State, "  store i64 " & Name & ", ptr %c" & CStr(CallNode)
@@ -4210,6 +4210,9 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
       Case NODE_NOT, NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP
         EmitLogic Unit, State, Node
     End Select
+    If (VariantReadType(Unit, Node) > 0) Then
+      If (Len(State.Values(Node)) > 0) Then EmitVariantRead Unit, State, Node, Prefix
+    End If
     'Made the kind of number its user needs (a node passed ByRef itself has no value).
     If (IsFloatType(Unit.Nodes(Node).Numeric) Or IsFloatType(Unit.Nodes(Node).Wanted) Or (Unit.Nodes(Node).Numeric = TYPE_CURRENCY) Or _
         (Unit.Nodes(Node).Wanted = TYPE_CURRENCY)) Then
@@ -4220,6 +4223,28 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
       End If
     End If
   Next Node
+End Sub
+
+'Writes the read of a Variant's value (Node: its name, element, members or Function call, whose value is the
+'Variant's address) as what the checks said (VariantReadType), through the library routine that converts it
+'(std-lib\Variants.bas, VariantReadRoutine). Its value becomes the routine's: a String in a temporary slot
+'(%c<node>, freed where it is used), any other widened as a loaded value is.
+Private Sub EmitVariantRead(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
+  Dim Procedure As Long
+  Dim Name As String
+
+  Procedure = FindLibraryProcedure(Unit, "variants", VariantReadRoutine(VariantReadType(Unit, Node)))
+  If IsNewString(Unit, Node) Then
+    If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+    AddTempSlot State, "%c" & CStr(Node)
+  End If
+  Name = EmitLibraryCall(Unit, State, "variants", VariantReadRoutine(VariantReadType(Unit, Node)), "ptr " & State.Values(Node), Prefix)
+  If IsNewString(Unit, Node) Then
+    AddLine State, "  store i64 " & Name & ", ptr %c" & CStr(Node)
+    State.Values(Node) = Name
+  Else
+    State.Values(Node) = Widened(State, Name, Unit.Nodes(Unit.Nodes(Procedure).Link).Flags)
+  End If
 End Sub
 
 'Tells whether the variable of a name node is passed ByRef itself, so it is not read: its argument is then

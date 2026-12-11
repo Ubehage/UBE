@@ -1,4 +1,4 @@
-# Len of a Variant (0.0.95): VB6 gives the length of its value as text; not supported yet (not the 24 bytes of its record).
-compiler-exit = 1
-message = {source}(4,25): error:
-message = Len of a Variant is not supported yet.
+# Len of a Variant is the length of its value as text (0.0.96).
+compiler-exit = 0
+program-exit = 0
+program-output = output.txt

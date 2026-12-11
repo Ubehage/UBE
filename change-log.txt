@@ -1,5 +1,18 @@
 UBE: list of changes, newest first.
 
+- **0.0.96** (2026-12-11): the second part of `Variant`: reading its value, converted as VB6 converts it.
+  - A Variant's value can be stored in a variable or an element of any type (`L = V`, `S = V`, `T(1) = A(2)`),
+    passed for a parameter of another type, joined with `&`, given to `Len`, printed, and used as the
+    condition of `If` and `Do`, and as the end of a `For`.
+  - `"12"` is read as the number 12; 2.5 becomes 2 in a Long (half to even); Empty is 0 or `""`. A value that
+    does not fit is error 6 (`I = V` with 40000), text that is no number error 13, and `Null` error 94
+    ("Invalid use of Null"); the variable then keeps its value. `Null & "x"` is `"x"`, and `Null` as a
+    condition counts as False, as in VB6.
+  - A `ByRef` parameter of another type takes a Variant only as a copy in parentheses, `F (V)`, as VB6 says
+    (ByRef argument type mismatch).
+  - Not yet: arithmetic and comparisons with Variants, Variants in string functions, `CStr` and `CLng`, and
+    `Len(Null)` (an error here; VB6 gives Null).
+
 - **0.0.95** (2026-12-11): the first part of `Variant`, kept as in VB6 (the owner's choice):
   - `Dim V As Variant`, and a `Dim`, `Static`, `Function` or parameter written without a type, is a Variant.
     It starts Empty.

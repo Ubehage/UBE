@@ -63,3 +63,213 @@ End Function
 Public Function IsNull(Value As Variant) As Boolean
   IsNull = (Value.Kind = 1)
 End Function
+
+'The routines below read a Variant's value as a typed value; the compiler calls them where a program reads
+'one (modEmit: EmitVariantRead). They convert as a store into that type does (a String is read as a number,
+'a number becomes text); Empty is 0, "" or False; Null is error 94 (VB6: Invalid use of Null). An error
+'leaves the routine (Err.Raise), so the program's statement that read the Variant fails as in VB6.
+
+'Returns a Variant's Single, Double or Date bits as a Double.
+Private Function VariantBits(Value As Variant) As Double
+  Dim D As Double
+
+  PokeLongLong VarPtr(D), Value.Number
+  VariantBits = D
+End Function
+
+'Returns a Variant's Currency (its 1/10000ths in Number).
+Private Function VariantCurrencyBits(Value As Variant) As Currency
+  Dim C As Currency
+
+  PokeLongLong VarPtr(C), Value.Number
+  VariantCurrencyBits = C
+End Function
+
+'Returns a Variant's value as a whole number (for a Byte, Integer, Long or LongLong; the store narrows it).
+Private Function VariantToWhole(Value As Variant) As LongLong
+  On Error GoTo Failed
+  Select Case Value.Kind
+    Case 0
+      VariantToWhole = 0
+    Case 1
+      Err.Raise 94
+    Case 2, 3, 11, 17, 20
+      VariantToWhole = Value.Number
+    Case 4, 5, 7
+      VariantToWhole = VariantBits(Value)
+    Case 6
+      VariantToWhole = VariantCurrencyBits(Value)
+    Case 8
+      VariantToWhole = Value.Text
+    Case Else
+      Err.Raise 13
+  End Select
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns a Variant's value as a Boolean.
+Private Function VariantToBoolean(Value As Variant) As Boolean
+  On Error GoTo Failed
+  Select Case Value.Kind
+    Case 0
+      VariantToBoolean = False
+    Case 1
+      Err.Raise 94
+    Case 2, 3, 11, 17, 20
+      VariantToBoolean = (Value.Number <> 0)
+    Case 4, 5, 7
+      VariantToBoolean = (VariantBits(Value) <> 0)
+    Case 6
+      VariantToBoolean = (Value.Number <> 0)
+    Case 8
+      VariantToBoolean = Value.Text
+    Case Else
+      Err.Raise 13
+  End Select
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Tells whether a Variant used as a condition (If, Do While and the like) is True: Null counts as False, as
+'in VB6.
+Private Function VariantIsTrue(Value As Variant) As Boolean
+  On Error GoTo Failed
+  If (Value.Kind = 1) Then Exit Function
+  VariantIsTrue = VariantToBoolean(Value)
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns a Variant's value as a Double.
+Private Function VariantToDouble(Value As Variant) As Double
+  On Error GoTo Failed
+  Select Case Value.Kind
+    Case 0
+      VariantToDouble = 0
+    Case 1
+      Err.Raise 94
+    Case 2, 3, 11, 17, 20
+      VariantToDouble = Value.Number
+    Case 4, 5, 7
+      VariantToDouble = VariantBits(Value)
+    Case 6
+      VariantToDouble = VariantCurrencyBits(Value)
+    Case 8
+      VariantToDouble = Value.Text
+    Case Else
+      Err.Raise 13
+  End Select
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns a Variant's value as a Single.
+Private Function VariantToSingle(Value As Variant) As Single
+  Dim S As Single
+
+  On Error GoTo Failed
+  If (Value.Kind = 8) Then
+    S = Value.Text
+  Else
+    S = VariantToDouble(Value)
+  End If
+  VariantToSingle = S
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns a Variant's value as a Currency.
+Private Function VariantToCurrency(Value As Variant) As Currency
+  On Error GoTo Failed
+  Select Case Value.Kind
+    Case 0
+      VariantToCurrency = 0
+    Case 1
+      Err.Raise 94
+    Case 2, 3, 11, 17, 20
+      VariantToCurrency = Value.Number
+    Case 4, 5, 7
+      VariantToCurrency = VariantBits(Value)
+    Case 6
+      VariantToCurrency = VariantCurrencyBits(Value)
+    Case 8
+      VariantToCurrency = Value.Text
+    Case Else
+      Err.Raise 13
+  End Select
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns a Variant's value as a Date.
+Private Function VariantToDate(Value As Variant) As Date
+  Dim T As Date
+
+  On Error GoTo Failed
+  Select Case Value.Kind
+    Case 1
+      Err.Raise 94
+    Case 7
+      PokeLongLong VarPtr(T), Value.Number
+    Case 8
+      T = Value.Text
+    Case Else
+      T = VariantToDouble(Value)
+  End Select
+  VariantToDate = T
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns a Variant's value as a String.
+Private Function VariantToString(Value As Variant) As String
+  Dim S As Single
+  Dim T As Date
+
+  On Error GoTo Failed
+  Select Case Value.Kind
+    Case 0
+      VariantToString = ""
+    Case 1
+      Err.Raise 94
+    Case 2, 3, 17, 20
+      VariantToString = Value.Number
+    Case 11
+      VariantToString = (Value.Number <> 0)
+    Case 4
+      S = VariantBits(Value)
+      VariantToString = S
+    Case 5
+      VariantToString = VariantBits(Value)
+    Case 6
+      VariantToString = VariantCurrencyBits(Value)
+    Case 7
+      PokeLongLong VarPtr(T), Value.Number
+      VariantToString = T
+    Case 8
+      VariantToString = Value.Text
+    Case Else
+      Err.Raise 13
+  End Select
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns a Variant's value as text for &: as VariantToString, but Null gives "" (VB6: Null & "x" is "x").
+Private Function VariantToText(Value As Variant) As String
+  On Error GoTo Failed
+  If (Value.Kind = 1) Then Exit Function
+  VariantToText = VariantToString(Value)
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function

@@ -1,0 +1,4 @@
+# A Variant in Left$ is refused for now, with the same message as other uses (0.0.96).
+compiler-exit = 1
+message = {source}(6,13): error:
+message = V is a Variant; using its value here is not supported yet

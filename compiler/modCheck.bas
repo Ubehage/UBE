@@ -43,6 +43,7 @@ Private Type NameScope
   ArrayValue As Long       'the expression node that may be a whole array: the value of an array's assignment
   StringTarget As Long     'the element of a String array an assignment stores into (A(1) = S), 0 for others
   TopKind As Long          'what the top node of the expression checked last gives (a VALUE_)
+  VariantRead As Long      'what a Variant that is the whole expression is read as (a TYPE_ or READ_VARIANT_), 0 for none
   HasStrings As Boolean    'the library's String routines are found (RequireStrings)
   Procedure As Long        'the procedure being checked
 End Type
@@ -1476,7 +1477,27 @@ Private Function CheckRecordUse(Unit As SourceUnit, Scope As NameScope, ByVal No
     If ((Unit.Nodes(Node).Flags = CALL_TARGET) Or (Unit.Nodes(Node).Index <> 0)) Then Exit Function
   End If
   If (Node < Top) Then
-    If ((Unit.Nodes(Node + 1).Kind = NODE_MEMBER) Or (Unit.Nodes(Node + 1).Kind = NODE_LEN)) Then
+    If (Unit.Nodes(Node + 1).Kind = NODE_MEMBER) Then
+      If (Unit.Nodes(Node + 1).FirstChild = Node) Then Exit Function
+    End If
+  End If
+  If IsVariantRecord(Unit, ReferenceRecord(Unit, Node)) Then
+    'A Variant's value is read: as what the whole expression needs (Scope.VariantRead), or as its user (& or
+    'a parameter) needs, worked out when that is checked (READ_VARIANT_PENDING).
+    If ((Node = Top) And (Scope.VariantRead <> 0)) Then
+      Unit.Nodes(Node).Length = Scope.VariantRead
+    ElseIf (Node < Top) Then
+      If (Unit.Nodes(Node + 1).Kind = NODE_LEN) Then
+        If (Unit.Nodes(Node + 1).FirstChild = Node) Then Unit.Nodes(Node).Length = TYPE_STRING
+      End If
+      If (Unit.Nodes(Node).Length = 0) Then Unit.Nodes(Node).Length = READ_VARIANT_PENDING
+    Else
+      Unit.Nodes(Node).Length = READ_VARIANT_PENDING
+    End If
+    Exit Function
+  End If
+  If (Node < Top) Then
+    If (Unit.Nodes(Node + 1).Kind = NODE_LEN) Then
       If (Unit.Nodes(Node + 1).FirstChild = Node) Then Exit Function
     End If
   End If
@@ -1555,11 +1576,16 @@ Private Function FirstName(Unit As SourceUnit, ByVal Token As Long) As String
   If SymbolIs(Unit, Token, ".") Then FirstName = ("." & TokenText(Unit, (Token + 1))) Else FirstName = TokenText(Unit, Token)
 End Function
 
+'Records that a Variant's value cannot be used where Token (the first token of its name) stands yet.
+Private Sub ReportVariantValue(Unit As SourceUnit, ByVal Token As Long)
+  SetErrorAt Unit, Token, FirstName(Unit, Token) & " is a Variant; using its value here is not supported yet (so far a Variant's value " & _
+    "can be stored, joined with &, passed, given to Len and used as a condition)."
+End Sub
+
 'Records that a record cannot be used as a value where Token (the first token of its name) stands.
 Private Sub ReportRecordValue(Unit As SourceUnit, ByVal Token As Long, ByVal TypeNode As Long)
   If IsVariantRecord(Unit, TypeNode) Then
-    SetErrorAt Unit, Token, FirstName(Unit, Token) & " is a Variant; reading a Variant's value is not supported yet (so far a Variant takes " & _
-      "values and goes to VarType, TypeName, IsEmpty, IsNull and other Variants)."
+    ReportVariantValue Unit, Token
     Exit Sub
   End If
   SetErrorAt Unit, Token, FirstName(Unit, Token) & " is a record (" & TokenText(Unit, Unit.Nodes(TypeNode).Extra) & _
@@ -2046,6 +2072,12 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
         If Not CheckSelectValue(Unit, Scope, Statement) Then Exit Function
       Case NODE_BRANCH, NODE_WHILE_TEST, NODE_UNTIL_TEST, NODE_FOR_VALUE
         If (Unit.Nodes(Statement).Flags <> 0) Then
+          'A Variant condition is read as VB6 reads it (Null counts as False); a For's value as the counter's type.
+          If (Unit.Nodes(Statement).Kind <> NODE_FOR_VALUE) Then
+            Scope.VariantRead = READ_VARIANT_CONDITION
+          Else
+            Scope.VariantRead = Unit.Nodes(Unit.Nodes(Unit.Nodes(Statement).Parent).Link).Flags
+          End If
           If Not CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
           'A condition is True for any value but 0 (VB6: If 0.4 Then is True); a For's value is of its counter's
           'type: a whole number, or a Single or Double for such a counter (VB6, measured 2026-12-10).
@@ -2489,6 +2521,7 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
       'A String takes a String; a number or a Boolean becomes one (any store converts, owner 2026-12-09).
       Value = Unit.Nodes(Statement).Extra
       Scope.StringValue = Value
+      Scope.VariantRead = TYPE_STRING
       CheckAssignment = CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Value)
       Scope.StringValue = 0
       If Not CheckAssignment Then Exit Function
@@ -2520,6 +2553,7 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
   End If
   'A number variable takes a String too: it is read as a number (any store converts, owner 2026-12-09).
   If (Target <> 0) Then Scope.StringValue = Unit.Nodes(Statement).Extra
+  Scope.VariantRead = TargetType
   Ok = CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra)
   Scope.StringValue = 0
   If Not Ok Then Exit Function
@@ -2625,7 +2659,7 @@ End Function
 'StringFromSingle for a Single or Double, StringFromCurrency for a Currency, which stays as it is: KeepAsText).
 'Returns False after recording an error.
 Private Function MarkToString(Unit As SourceUnit, Scope As NameScope, ByVal Statement As Long, ByVal Value As Long) As Boolean
-  If (ReferenceType(Unit, Value) = TYPE_RECORD) Then
+  If (ValueType(Unit, Value) = TYPE_RECORD) Then
     If (Unit.Nodes(Value).Kind = NODE_MEMBER) Then
       ReportRecordValue Unit, FirstToken(Unit, Unit.Nodes(Value).FirstChild), ReferenceRecord(Unit, Value)
     Else
@@ -2899,6 +2933,14 @@ Private Function CheckElementAssignment(Unit As SourceUnit, Scope As NameScope, 
     Exit Function
   End If
   If (ReferenceType(Unit, Statement) <> TYPE_RECORD) Then
+    'A Variant's value, read as the element's type.
+    If (ReferenceType(Unit, Value) = TYPE_RECORD) Then
+      If IsVariantRecord(Unit, ReferenceRecord(Unit, Value)) Then
+        Unit.Nodes(Value).Length = ReferenceType(Unit, Statement)
+        If Not SetNumeric(Unit, Value) Then Exit Function
+        If Not RequireVariantRead(Unit, Scope, Value) Then Exit Function
+      End If
+    End If
     'A whole array as the value (L(1) = A): the checks let it stand where a record may (Scope.RecordValue).
     If (Unit.Nodes(Value).Kind = NODE_NAME) Then
       If (Unit.Nodes(Value).Member <> 0) Then Whole = Unit.Nodes(Value).Member Else Whole = Unit.Nodes(Value).Link
@@ -2932,7 +2974,7 @@ Private Function CheckElementAssignment(Unit As SourceUnit, Scope As NameScope, 
       "); only a record of that Type can be stored in it (VB6: Type mismatch)."
     Exit Function
   End If
-  If (ReferenceType(Unit, Value) = TYPE_RECORD) Then
+  If (ValueType(Unit, Value) = TYPE_RECORD) Then
     If (Unit.Nodes(Value).Kind = NODE_MEMBER) Then
       ReportRecordValue Unit, FirstToken(Unit, Unit.Nodes(Value).FirstChild), ReferenceRecord(Unit, Value)
     Else
@@ -3430,6 +3472,12 @@ Private Function CheckArgumentKind(Unit As SourceUnit, Scope As NameScope, ByVal
   CheckArgumentKind = True
   Parameter = Unit.Nodes(Argument).Link
   Top = Unit.Nodes(Argument).FirstChild
+  If ((Unit.Nodes(Parameter).Flags <> TYPE_RECORD) And (ReferenceType(Unit, Top) = TYPE_RECORD)) Then
+    If IsVariantRecord(Unit, ReferenceRecord(Unit, Top)) Then
+      CheckArgumentKind = ReadVariantArgument(Unit, Argument, Procedure, Kinds)
+      Exit Function
+    End If
+  End If
   If ((Unit.Nodes(Parameter).Flags = TYPE_RECORD) Or (ReferenceType(Unit, Top) = TYPE_RECORD)) Then Exit Function
   'A String read as a number stays a String until the library reads it.
   If ((Unit.Nodes(Parameter).Bounds = 0) And (Kinds(Top) <> VALUE_STRING)) Then SetStoreWanted Unit, Top, Unit.Nodes(Parameter).Flags
@@ -3477,6 +3525,42 @@ Private Function CheckArgumentKind(Unit As SourceUnit, Scope As NameScope, ByVal
       "number can be passed for it (a ByVal parameter would read the String as a number)."
   End If
   CheckArgumentKind = False
+End Function
+
+'Checks a Variant passed to a parameter of another type (Argument; its expression, checked, is the Variant
+'alone): its value is read as the parameter's type (VB6 converts it the same way) and passed as a value. A
+'ByRef parameter takes it only in parentheses, (V), as a copy (VB6: ByRef argument type mismatch); an array
+'parameter not at all. Returns False after recording an error.
+Private Function ReadVariantArgument(Unit As SourceUnit, ByVal Argument As Long, ByVal Procedure As Long, Kinds() As Long) As Boolean
+  Dim Parameter As Long
+  Dim Top As Long
+  Dim TypeCode As Long
+  Dim Described As String
+
+  Parameter = Unit.Nodes(Argument).Link
+  Top = Unit.Nodes(Argument).FirstChild
+  TypeCode = Unit.Nodes(Parameter).Flags
+  Described = TokenText(Unit, Unit.Nodes(Parameter).Token) & " of " & TokenText(Unit, Unit.Nodes(Procedure).Extra)
+  If (Unit.Nodes(Parameter).Bounds <> 0) Then
+    SetErrorAt Unit, ExpressionStart(Unit, Top), Described & " is an array; a Variant cannot be passed for it (VB6: Type mismatch)."
+    Exit Function
+  End If
+  If (Unit.Nodes(Parameter).Link = PARAMETER_BYREF) Then
+    If (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token) Then
+      SetErrorAt Unit, ExpressionStart(Unit, Top), "ByRef argument type mismatch: " & Described & " is a ByRef " & TypeTitle(TypeCode, False) & _
+        ", and this is a Variant. Pass a copy of its value in parentheses: (" & TokenText(Unit, FirstToken(Unit, Top)) & ")."
+      Exit Function
+    End If
+  End If
+  Unit.Nodes(Top).Length = TypeCode
+  Unit.Nodes(Top).Numeric = NumericOfType(TypeCode)
+  If (TypeCode = TYPE_STRING) Then
+    Kinds(Top) = VALUE_STRING
+  Else
+    If (TypeCode = TYPE_BOOLEAN) Then Kinds(Top) = VALUE_BOOLEAN Else Kinds(Top) = VALUE_NUMBER
+    SetStoreWanted Unit, Top, TypeCode
+  End If
+  ReadVariantArgument = True
 End Function
 
 'Records that an array's element (CallNode) stands as a statement, where only a Sub or Function can. Returns
@@ -3550,6 +3634,8 @@ Private Function CheckByReference(Unit As SourceUnit, ByVal Argument As Long, By
     Exit Function
   End If
   CheckByReference = True
+  'A Variant read as the parameter's type is passed as a value (ReadVariantArgument).
+  If (VariantReadType(Unit, Top) <> 0) Then Exit Function
   If ((Unit.Nodes(Parameter).Flags = TYPE_RECORD) Or (ReferenceType(Unit, Top) = TYPE_RECORD)) Then
     CheckByReference = CheckRecordArgument(Unit, Argument, Procedure)
     Exit Function
@@ -4854,9 +4940,13 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
   Dim HasStrings As Boolean
   Dim Kinds() As Long
   Dim Which As Long
+  Dim Reading As Long
 
+  'What a Variant that is the whole expression is read as: only for the top node (CheckRecordUse).
+  Reading = Scope.VariantRead
   ReDim Kinds(First To Top) As Long
   For Node = First To Top
+    If (Node = Top) Then Scope.VariantRead = Reading Else Scope.VariantRead = 0
     If IsEmptyArrayArgument(Unit, Scope, Node, Top) Then
       'F A(): the whole array A, as F A (VB6).
       Unit.Nodes(Node).Kind = NODE_NAME
@@ -5039,12 +5129,35 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
     If Not SetNumeric(Unit, Node) Then Exit Function
     If (Kinds(Node) = VALUE_STRING) Then HasStrings = True
   Next Node
+  Scope.VariantRead = 0
+  'A Variant whose value is read where that is not supported yet (an operator but &).
+  For Node = First To Top
+    If (VariantReadType(Unit, Node) = READ_VARIANT_PENDING) Then
+      If Not ((Node = Top) And (Reading = READ_VARIANT_PENDING)) Then
+        ReportVariantValue Unit, FirstToken(Unit, Node)
+        Exit Function
+      End If
+    ElseIf (VariantReadType(Unit, Node) > 0) Then
+      If Not RequireVariantRead(Unit, Scope, Node) Then Exit Function
+    End If
+  Next Node
   Scope.TopKind = Kinds(Top)
   If HasStrings Then
     CheckExpression = CheckStringUses(Unit, Scope, First, Top, Kinds)
   Else
     CheckExpression = True
   End If
+End Function
+
+'Checks that UBE's library has the routine that reads a Variant's value as its node (Node) says
+'(VariantReadRoutine), and the routines Strings need, which it uses. Returns False after recording an error.
+Private Function RequireVariantRead(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long) As Boolean
+  If (FindLibraryProcedure(Unit, "variants", VariantReadRoutine(VariantReadType(Unit, Node))) = 0) Then
+    SetErrorAt Unit, FirstToken(Unit, Node), "UBE's library has no " & VariantReadRoutine(VariantReadType(Unit, Node)) & _
+      " in its module Variants (std-lib\Variants.bas), which reads a Variant's value; the library is damaged or too old."
+    Exit Function
+  End If
+  RequireVariantRead = RequireStrings(Unit, Scope, FirstToken(Unit, Node))
 End Function
 
 'Checks that UBE's library has the routines Strings need (std-lib\Strings.bas): StringCopy, StringFree,
@@ -5098,7 +5211,7 @@ Private Function SetValueKind(Unit As SourceUnit, ByVal Node As Long, Kinds() As
         End If
       End If
       If ((Unit.Nodes(Node).Link <> 0) Or (Unit.Nodes(Node).Member <> 0)) Then
-        TypeCode = ReferenceType(Unit, Node)
+        TypeCode = ValueType(Unit, Node)
         If (TypeCode = TYPE_STRING) Then
           Kinds(Node) = VALUE_STRING
         ElseIf (TypeCode = TYPE_BOOLEAN) Then
@@ -5112,6 +5225,9 @@ Private Function SetValueKind(Unit As SourceUnit, ByVal Node As Long, Kinds() As
     Case NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP
       If ((LeftKind = VALUE_BOOLEAN) And (RightKind = VALUE_BOOLEAN)) Then Kinds(Node) = VALUE_BOOLEAN
     Case NODE_CONCAT
+      'A Variant joined is read as text (Null as "", VB6).
+      If ReadAsText(Unit, Unit.Nodes(Node).FirstChild, Kinds) Then LeftKind = VALUE_STRING
+      If ReadAsText(Unit, Unit.Nodes(Node).LastChild, Kinds) Then RightKind = VALUE_STRING
       Kinds(Node) = VALUE_STRING
       Unit.Nodes(Node).Flags = (LeftKind + (RightKind * 4&))
     Case NODE_STRING_FUNCTION
@@ -5140,6 +5256,31 @@ Private Function SetValueKind(Unit As SourceUnit, ByVal Node As Long, Kinds() As
       Kinds(Node) = VALUE_BOOLEAN
   End Select
   SetValueKind = True
+End Function
+
+'Returns the type of the value a checked name, call, element or members gives: what a Variant is read as
+'(READ_VARIANT_TEXT a String, READ_VARIANT_CONDITION a Boolean), else the type it refers to (ReferenceType).
+Private Function ValueType(Unit As SourceUnit, ByVal Node As Long) As Long
+  Select Case VariantReadType(Unit, Node)
+    Case 0, READ_VARIANT_PENDING
+      ValueType = ReferenceType(Unit, Node)
+    Case READ_VARIANT_TEXT
+      ValueType = TYPE_STRING
+    Case READ_VARIANT_CONDITION
+      ValueType = TYPE_BOOLEAN
+    Case Else
+      ValueType = VariantReadType(Unit, Node)
+  End Select
+End Function
+
+'Makes a Variant whose value is read where its user was not checked yet (Node, READ_VARIANT_PENDING) an
+'operand of &: read as text, a String (Kinds). Tells whether it was one.
+Private Function ReadAsText(Unit As SourceUnit, ByVal Node As Long, Kinds() As Long) As Boolean
+  If (Node = 0) Then Exit Function
+  If (VariantReadType(Unit, Node) <> READ_VARIANT_PENDING) Then Exit Function
+  Unit.Nodes(Node).Length = READ_VARIANT_TEXT
+  Kinds(Node) = VALUE_STRING
+  ReadAsText = True
 End Function
 
 'Works out what kind of number a checked expression node gives (its Numeric: 0, NUMERIC_SMALL, TYPE_SINGLE,
@@ -5202,7 +5343,7 @@ Private Function SetNumeric(Unit As SourceUnit, ByVal Node As Long) As Boolean
           'A Single or Double constant's value is its bits (FloatBits), a whole number's a whole number.
           Numeric = NumericOfType(Unit.Nodes(Found).Flags)
         Else
-          Numeric = NumericOfType(ReferenceType(Unit, Node))
+          Numeric = NumericOfType(ValueType(Unit, Node))
         End If
       End If
     Case NODE_BOOLEAN, NODE_WAS_ERROR, NODE_COMPARE

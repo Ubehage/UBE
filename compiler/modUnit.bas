@@ -227,6 +227,11 @@ Public Const CONVERT_TO_VARIANT As Long = 4
 'Size of an argument whose Variant is passed as a copy of the call's own (%v<node>): to a ByVal Variant
 'parameter, or a Variant that is no variable or element.
 Public Const CONVERT_VARIANT_COPY As Long = 5
+'Length of an expression node (a name, call, element or members) that is a Variant whose value is read: the
+'type it is read as (a TYPE_: the library's VariantTo routine for it, std-lib\Variants.bas), or one of these.
+Public Const READ_VARIANT_PENDING As Long = -1     'its user is not checked yet (an argument, an operand of &)
+Public Const READ_VARIANT_CONDITION As Long = 100  'a condition: a Boolean, Null counts as False (VB6)
+Public Const READ_VARIANT_TEXT As Long = 101       'an operand of &: a String, Null counts as "" (VB6)
 'Length of a parameter declared ByVal As Variant: it is passed as the address of a copy the caller makes (its
 'Link is PARAMETER_BYREF, so the procedure uses it as it uses a ByRef one).
 Public Const PASSED_AS_COPY As Long = 1
@@ -652,6 +657,15 @@ End Function
 Public Function IsNewString(Unit As SourceUnit, ByVal Node As Long) As Boolean
   Dim Found As Long
 
+  Select Case VariantReadType(Unit, Node)
+    Case 0
+    Case TYPE_STRING, READ_VARIANT_TEXT
+      'A Variant read as a String: a new String (the library's VariantToString).
+      IsNewString = True
+      Exit Function
+    Case Else
+      Exit Function
+  End Select
   Select Case Unit.Nodes(Node).Kind
     Case NODE_CONCAT
       IsNewString = True
@@ -668,6 +682,40 @@ Public Function IsNewString(Unit As SourceUnit, ByVal Node As Long) As Boolean
       End If
     Case NODE_INDEX, NODE_MEMBER
       IsNewString = (Unit.Nodes(Node).Size = READ_COPIED)
+  End Select
+End Function
+
+'Returns what a checked expression node that is a Variant is read as (its Length: a TYPE_ or a READ_VARIANT_),
+'or 0 for any other node.
+Public Function VariantReadType(Unit As SourceUnit, ByVal Node As Long) As Long
+  Select Case Unit.Nodes(Node).Kind
+    Case NODE_NAME, NODE_CALL, NODE_INDEX, NODE_MEMBER
+      VariantReadType = Unit.Nodes(Node).Length
+  End Select
+End Function
+
+'Returns the library routine (in the module Variants, lower case) that reads a Variant's value as Reading (a
+'VariantReadType above 0).
+Public Function VariantReadRoutine(ByVal Reading As Long) As String
+  Select Case Reading
+    Case TYPE_STRING
+      VariantReadRoutine = "varianttostring"
+    Case READ_VARIANT_TEXT
+      VariantReadRoutine = "varianttotext"
+    Case READ_VARIANT_CONDITION
+      VariantReadRoutine = "variantistrue"
+    Case TYPE_BOOLEAN
+      VariantReadRoutine = "varianttoboolean"
+    Case TYPE_SINGLE
+      VariantReadRoutine = "varianttosingle"
+    Case TYPE_DOUBLE
+      VariantReadRoutine = "varianttodouble"
+    Case TYPE_CURRENCY
+      VariantReadRoutine = "varianttocurrency"
+    Case TYPE_DATE
+      VariantReadRoutine = "varianttodate"
+    Case Else
+      VariantReadRoutine = "varianttowhole"
   End Select
 End Function
 
