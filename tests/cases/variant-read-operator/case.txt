@@ -1,4 +1,4 @@
-# A Variant's value in + is refused for now, with what is supported (0.0.96).
+# A Variant compared is refused for now, with what is supported (0.0.97).
 compiler-exit = 1
-message = {source}(6,7): error:
+message = {source}(6,6): error:
 message = V is a Variant; using its value here is not supported yet

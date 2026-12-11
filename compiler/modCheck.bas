@@ -5124,6 +5124,12 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
         ElseIf Not CheckLen(Unit, Node) Then
           Exit Function
         End If
+      Case NODE_NEGATE, NODE_ADD, NODE_SUBTRACT, NODE_MULTIPLY, NODE_DIVIDE, NODE_INT_DIVIDE, NODE_MOD, NODE_POWER
+        'With a Variant operand, a Variant operation that gives a Variant (VB6).
+        If HasVariantOperand(Unit, Node) Then
+          If Not MakeVariantOperation(Unit, Scope, Node) Then Exit Function
+          If Not CheckRecordUse(Unit, Scope, Node, Top) Then Exit Function
+        End If
     End Select
     If Not SetValueKind(Unit, Node, Kinds) Then Exit Function
     If Not SetNumeric(Unit, Node) Then Exit Function
@@ -5134,7 +5140,12 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
   For Node = First To Top
     If (VariantReadType(Unit, Node) = READ_VARIANT_PENDING) Then
       If Not ((Node = Top) And (Reading = READ_VARIANT_PENDING)) Then
-        ReportVariantValue Unit, FirstToken(Unit, Node)
+        If (Unit.Nodes(Node).Kind = NODE_VARIANT_OPERATION) Then
+          SetErrorAt Unit, ExpressionStart(Unit, Node), "This " & TokenText(Unit, Unit.Nodes(Node).Token) & " has a Variant, so it gives a Variant; " & _
+            "using that here is not supported yet (so far it can be stored, joined with &, passed, given to Len and used as a condition)."
+        Else
+          ReportVariantValue Unit, FirstToken(Unit, Node)
+        End If
         Exit Function
       End If
     ElseIf (VariantReadType(Unit, Node) > 0) Then
@@ -5202,7 +5213,7 @@ Private Function SetValueKind(Unit As SourceUnit, ByVal Node As Long, Kinds() As
   Select Case Unit.Nodes(Node).Kind
     Case NODE_STRING
       Kinds(Node) = VALUE_STRING
-    Case NODE_NAME, NODE_CALL, NODE_INDEX, NODE_MEMBER
+    Case NODE_NAME, NODE_CALL, NODE_INDEX, NODE_MEMBER, NODE_VARIANT_OPERATION
       If (Unit.Nodes(Node).Kind = NODE_MEMBER) And (Unit.Nodes(Node).Member <> 0) Then
         'Members that end in an array (R(1).Names in R(1).Names(2)) give where it starts, for its element.
         If (Unit.Nodes(Unit.Nodes(Node).Member).Bounds <> 0) Then
@@ -5273,6 +5284,52 @@ Private Function ValueType(Unit As SourceUnit, ByVal Node As Long) As Long
   End Select
 End Function
 
+'Tells whether an operator (Node, checked operands) has a Variant operand whose value was not read yet.
+Private Function HasVariantOperand(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If ((Unit.Nodes(Node).FirstChild <> 0) And (Unit.Nodes(Node).FirstChild < Node)) Then
+    If (VariantReadType(Unit, Unit.Nodes(Node).FirstChild) = READ_VARIANT_PENDING) Then HasVariantOperand = True
+  End If
+  If ((Unit.Nodes(Node).LastChild <> 0) And (Unit.Nodes(Node).LastChild < Node)) Then
+    If (VariantReadType(Unit, Unit.Nodes(Node).LastChild) = READ_VARIANT_PENDING) Then HasVariantOperand = True
+  End If
+End Function
+
+'Makes an operator with a Variant operand (Node: + - * / \ Mod ^ or negation) a NODE_VARIANT_OPERATION: the
+'library's VariantArithmetic works it out as VB6 does, and it gives a Variant. A Variant operand is passed
+'itself; another gets a Variant of its own with the VarType VB6 gives it (VariantKindOf). Returns False after
+'recording an error.
+Private Function MakeVariantOperation(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long) As Boolean
+  Dim Procedure As Long
+
+  Procedure = FindLibraryProcedure(Unit, "variants", "variantarithmetic")
+  If (Procedure = 0) Then
+    SetErrorAt Unit, Unit.Nodes(Node).Token, "UBE's library has no VariantArithmetic in its module Variants (std-lib\Variants.bas), which works out " & _
+      "an operator with a Variant; the library is damaged or too old."
+    Exit Function
+  End If
+  Unit.Nodes(Node).Offset = VariantOperandKind(Unit, Unit.Nodes(Node).FirstChild)
+  If (Unit.Nodes(Node).Kind <> NODE_NEGATE) Then Unit.Nodes(Node).Index = VariantOperandKind(Unit, Unit.Nodes(Node).LastChild)
+  Unit.Nodes(Node).Extra = Unit.Nodes(Node).Kind
+  Unit.Nodes(Node).Kind = NODE_VARIANT_OPERATION
+  Unit.Nodes(Node).Link = Procedure
+  MakeVariantOperation = RequireStrings(Unit, Scope, Unit.Nodes(Node).Token)
+End Function
+
+'Returns the VarType an operand of a Variant operation (Operand, checked) gets in a Variant of its own, or 0
+'for a Variant, which is passed itself (its value is not read).
+Private Function VariantOperandKind(Unit As SourceUnit, ByVal Operand As Long) As Long
+  If (VariantReadType(Unit, Operand) = READ_VARIANT_PENDING) Then
+    Unit.Nodes(Operand).Length = 0
+    Exit Function
+  End If
+  VariantOperandKind = VariantKindOf(Unit, ExpressionFirst(Unit, Operand), Operand)
+  Select Case VariantOperandKind
+    Case VARIANT_SINGLE, VARIANT_DOUBLE, VARIANT_CURRENCY, VARIANT_DATE
+      'Kept as it is, not rounded to a whole number.
+      Unit.Nodes(Operand).Wanted = Unit.Nodes(Operand).Numeric
+  End Select
+End Function
+
 'Makes a Variant whose value is read where its user was not checked yet (Node, READ_VARIANT_PENDING) an
 'operand of &: read as text, a String (Kinds). Tells whether it was one.
 Private Function ReadAsText(Unit As SourceUnit, ByVal Node As Long, Kinds() As Long) As Boolean
@@ -5325,7 +5382,7 @@ Private Function SetNumeric(Unit As SourceUnit, ByVal Node As Long) As Boolean
     Case NODE_NUMBER
       Call ReadNumber(TokenText(Unit, Unit.Nodes(Node).Extra), Value, TypeCode)
       If (TypeCode = TYPE_INTEGER) Then Numeric = NUMERIC_SMALL
-    Case NODE_NAME, NODE_CALL, NODE_INDEX, NODE_MEMBER
+    Case NODE_NAME, NODE_CALL, NODE_INDEX, NODE_MEMBER, NODE_VARIANT_OPERATION
       'A whole array (passed, or for LBound) is no number; members that end in one give where it starts.
       If (Unit.Nodes(Node).Member <> 0) Then
         Found = Unit.Nodes(Node).Member
@@ -5512,6 +5569,10 @@ Private Function ExpressionStart(Unit As SourceUnit, ByVal Node As Long) As Long
     Select Case Unit.Nodes(Node).Kind
       Case NODE_ADD, NODE_SUBTRACT, NODE_MULTIPLY, NODE_DIVIDE, NODE_INT_DIVIDE, NODE_MOD, NODE_COMPARE, NODE_CONCAT, NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP, NODE_POWER
         Node = Unit.Nodes(Node).FirstChild
+      Case NODE_VARIANT_OPERATION
+        'As its operator did (negation starts at its sign).
+        If (Unit.Nodes(Node).Extra = NODE_NEGATE) Then Exit Do
+        Node = Unit.Nodes(Node).FirstChild
       Case Else
         Exit Do
     End Select
@@ -5565,7 +5626,8 @@ Private Function CheckStringUses(Unit As SourceUnit, Scope As NameScope, ByVal F
       User = Users(Node)
       If (User = 0) Then
         Allowed = ((Node = Scope.StringValue) Or (Node = Scope.StringTarget))
-      ElseIf ((Unit.Nodes(User).Kind = NODE_LEN) Or (Unit.Nodes(User).Kind = NODE_CONCAT)) Then
+      ElseIf ((Unit.Nodes(User).Kind = NODE_LEN) Or (Unit.Nodes(User).Kind = NODE_CONCAT) Or (Unit.Nodes(User).Kind = NODE_VARIANT_OPERATION)) Then
+        'A Variant operation takes a String in a Variant of its own.
         Allowed = True
       ElseIf (Unit.Nodes(User).Kind = NODE_COMPARE) Then
         Allowed = (Unit.Nodes(User).Size = 1)

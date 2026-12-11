@@ -1,5 +1,16 @@
 UBE: list of changes, newest first.
 
+- **0.0.97** (2026-12-11): arithmetic with Variants, as in VB6 (the owner's decision).
+  - `+ - * / \ Mod ^` and negation take Variants, and give a Variant whose type VB6's rules decide:
+    Integer + Integer is an Integer, Single + Long a Double, Date + 1 a Date, Date - Date a Double.
+  - A result that does not fit its type takes a larger one: `V = 32767: V + 1` is the Long 32768. A Long
+    becomes a LongLong (VB6 makes a Double), and only a LongLong that does not fit becomes a Double.
+  - `+` of two Strings joins them; a String with a number is read as a number and gives a Double (`"1" + 2`
+    is 3), error 13 when it is no number. `Null` in any of these gives `Null`; Empty counts as 0.
+  - Errors as VB6 with Variants: 6 for an overflow and for `/` by 0, 11 for `\` and `Mod` by 0.
+  - Fixed: reading a Variant (0.0.96) cleared `Err`. It now leaves `Err` as it is.
+  - Not yet: comparisons, `And`, `Or`, `Not`, `Xor` with Variants.
+
 - **0.0.96** (2026-12-11): the second part of `Variant`: reading its value, converted as VB6 converts it.
   - A Variant's value can be stored in a variable or an element of any type (`L = V`, `S = V`, `T(1) = A(2)`),
     passed for a parameter of another type, joined with `&`, given to `Len`, printed, and used as the

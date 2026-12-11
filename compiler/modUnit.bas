@@ -163,6 +163,11 @@ Public Const NODE_FLOAT As Long = 74      'a Single or Double number in an expre
 Public Const NODE_DIVIDE As Long = 75     'a / b: division with a fraction, a Double (a Single when both are Singles, or
                                           'a Single and a Byte, Integer or Boolean, as VB6)
 Public Const NODE_POWER As Long = 76      'a ^ b: always a Double (VB6), worked out by the library's Power (std-lib\Math.bas)
+Public Const NODE_VARIANT_OPERATION As Long = 77 'an operator with a Variant operand (made by the checks from its node):
+                                          'Extra = the operator's node kind, Link = the library's VariantArithmetic
+                                          '(so it gives a Variant as a call of it does), Offset and Index = the VarType
+                                          'its first and second operand get when it is no Variant (0 for a Variant);
+                                          'Length as for a Variant's name (VariantReadType)
 
 'Numeric of an expression node, set by the checks: what kind of number it gives. 0 is a whole number of type
 'Long or larger (as UBE works out every whole number: 128 bits wide); NUMERIC_SMALL a whole number of type Byte,
@@ -689,7 +694,7 @@ End Function
 'or 0 for any other node.
 Public Function VariantReadType(Unit As SourceUnit, ByVal Node As Long) As Long
   Select Case Unit.Nodes(Node).Kind
-    Case NODE_NAME, NODE_CALL, NODE_INDEX, NODE_MEMBER
+    Case NODE_NAME, NODE_CALL, NODE_INDEX, NODE_MEMBER, NODE_VARIANT_OPERATION
       VariantReadType = Unit.Nodes(Node).Length
   End Select
 End Function

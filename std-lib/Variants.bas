@@ -273,3 +273,230 @@ Private Function VariantToText(Value As Variant) As String
 Failed:
   Err.Raise Err.Number
 End Function
+
+'Returns the type a Variant's value counts as in arithmetic (VB6, measured 2026-12-11): Empty and a Boolean
+'as an Integer, a String as a Double (read as a number), any other as its own kind.
+Private Function VariantClass(ByVal Kind As Long) As Long
+  Select Case Kind
+    Case 0, 11
+      VariantClass = 2
+    Case 8
+      VariantClass = 5
+    Case Else
+      VariantClass = Kind
+  End Select
+End Function
+
+'Tells whether a kind (a VariantClass) is a whole number: Byte, Integer, Long or LongLong.
+Private Function IsWholeClass(ByVal Kind As Long) As Boolean
+  IsWholeClass = ((Kind = 17) Or (Kind = 2) Or (Kind = 3) Or (Kind = 20))
+End Function
+
+'Returns the larger of two whole-number kinds (Byte, Integer, Long, LongLong).
+Private Function LargerWhole(ByVal First As Long, ByVal Second As Long) As Long
+  If ((First = 20) Or (Second = 20)) Then
+    LargerWhole = 20
+  ElseIf ((First = 3) Or (Second = 3)) Then
+    LargerWhole = 3
+  ElseIf ((First = 2) Or (Second = 2)) Then
+    LargerWhole = 2
+  Else
+    LargerWhole = 17
+  End If
+End Function
+
+'Returns the result of an operator with a Variant operand (the compiler calls it for each; Operation: the
+'compiler's node kind, 8 negation, 9 +, 10 -, 11 *, 34 \, 35 Mod, 75 /, 76 ^), as VB6 works it out (measured
+'2026-12-11): Null with anything is Null; + of two Strings (or a String and Empty) joins them; a String is read
+'as a Double (error 13 when it is no number); Empty and Booleans count as Integers. The result takes the
+'larger type of the two: Byte, Integer, Long, LongLong, Single, Double, Currency (a Double for * or / with a
+'Single or Double), Date for + and - (Date - Date is a Double). A whole result that does not fit its type
+'takes the next larger one (Byte, Integer, Long, LongLong, then a Double; VB6 goes from Long to Double), a
+'Single one a Double; a Double or Currency that does not fit is error 6. / is a Double (a Single of Singles,
+'Bytes, Integers), and division by 0 error 6 (VB6 with Variants); \ and Mod are whole numbers (Long but for
+'Bytes and Integers, error 11 for 0); ^ is a Double.
+Private Function VariantArithmetic(ByVal Operation As Long, Left As Variant, Right As Variant) As Variant
+  Dim Zero As Variant
+  Dim LeftClass As Long
+  Dim RightClass As Long
+  Dim Result As Long
+  Dim A As LongLong
+  Dim B As LongLong
+  Dim W As LongLong
+  Dim D As Double
+  Dim DA As Double
+  Dim DB As Double
+  Dim C As Currency
+  Dim S As Single
+  Dim T As Date
+
+  On Error GoTo Failed
+  If (Operation = 8) Then
+    'Negation: 0 - the value, with 0 an Integer (VB6: -True is 1, -Byte an Integer, -"5" a Double).
+    Zero = 0
+    VariantArithmetic = VariantArithmetic(10, Zero, Left)
+    Exit Function
+  End If
+  If ((Left.Kind = 1) Or (Right.Kind = 1)) Then
+    VariantArithmetic = Null
+    Exit Function
+  End If
+  If (Operation = 9) Then
+    If (((Left.Kind = 8) Or (Left.Kind = 0)) And ((Right.Kind = 8) Or (Right.Kind = 0)) And ((Left.Kind = 8) Or (Right.Kind = 8))) Then
+      VariantArithmetic = VariantToString(Left) & VariantToString(Right)
+      Exit Function
+    End If
+  End If
+  LeftClass = VariantClass(Left.Kind)
+  RightClass = VariantClass(Right.Kind)
+  If ((Operation = 34) Or (Operation = 35)) Then
+    'Whole numbers, rounded half to even.
+    If (IsWholeClass(LeftClass) And IsWholeClass(RightClass)) Then Result = LargerWhole(LeftClass, RightClass) Else Result = 3
+    A = VariantToWhole(Left)
+    B = VariantToWhole(Right)
+    If (B = 0) Then Err.Raise 11
+    If (Operation = 34) Then
+      DA = A
+      DB = B
+      D = (DA / DB)
+      If ((D >= 9.2E+18) Or (D <= -9.2E+18)) Then
+        VariantArithmetic = D
+        Exit Function
+      End If
+      W = (A \ B)
+    Else
+      W = (A Mod B)
+    End If
+    VariantArithmetic = FitWhole(W, Result)
+    Exit Function
+  End If
+  DA = VariantToDouble(Left)
+  DB = VariantToDouble(Right)
+  If (Operation = 76) Then
+    D = (DA ^ DB)
+    VariantArithmetic = D
+    Exit Function
+  End If
+  If (Operation = 75) Then
+    If (DB = 0) Then Err.Raise 6
+    D = (DA / DB)
+    If (((LeftClass = 4) Or IsSmallClass(LeftClass)) And ((RightClass = 4) Or IsSmallClass(RightClass)) And ((LeftClass = 4) Or (RightClass = 4))) Then
+      S = D
+      VariantArithmetic = S
+    Else
+      VariantArithmetic = D
+    End If
+    Exit Function
+  End If
+  '+, - and *.
+  If ((LeftClass = 7) Or (RightClass = 7)) Then
+    D = Operate(Operation, DA, DB)
+    If ((Operation = 11) Or ((Operation = 10) And (LeftClass = 7) And (RightClass = 7))) Then
+      VariantArithmetic = D
+    Else
+      T = D
+      VariantArithmetic = T
+    End If
+  ElseIf ((LeftClass = 6) Or (RightClass = 6)) Then
+    If ((Operation = 11) And ((LeftClass = 4) Or (LeftClass = 5) Or (RightClass = 4) Or (RightClass = 5))) Then
+      D = (DA * DB)
+      VariantArithmetic = D
+    Else
+      C = OperateCurrency(Operation, VariantToCurrency(Left), VariantToCurrency(Right))
+      VariantArithmetic = C
+    End If
+  ElseIf ((LeftClass = 5) Or (RightClass = 5)) Then
+    D = Operate(Operation, DA, DB)
+    VariantArithmetic = D
+  ElseIf ((LeftClass = 4) Or (RightClass = 4)) Then
+    D = Operate(Operation, DA, DB)
+    If (((LeftClass = 4) Or IsSmallClass(LeftClass)) And ((RightClass = 4) Or IsSmallClass(RightClass)) And (D <= 3.40282346638529E+38) And (D >= -3.40282346638529E+38)) Then
+      S = D
+      VariantArithmetic = S
+    Else
+      VariantArithmetic = D
+    End If
+  ElseIf (IsWholeClass(LeftClass) And IsWholeClass(RightClass)) Then
+    D = Operate(Operation, DA, DB)
+    If ((D >= 9.2E+18) Or (D <= -9.2E+18)) Then
+      VariantArithmetic = D
+      Exit Function
+    End If
+    A = VariantToWhole(Left)
+    B = VariantToWhole(Right)
+    Select Case Operation
+      Case 9
+        W = (A + B)
+      Case 10
+        W = (A - B)
+      Case Else
+        W = (A * B)
+    End Select
+    VariantArithmetic = FitWhole(W, LargerWhole(LeftClass, RightClass))
+  Else
+    Err.Raise 13
+  End If
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Tells whether a kind (a VariantClass) is a Byte or an Integer: a Single with one stays a Single (VB6).
+Private Function IsSmallClass(ByVal Kind As Long) As Boolean
+  IsSmallClass = ((Kind = 17) Or (Kind = 2))
+End Function
+
+'Returns First + Second, First - Second or First * Second (Operation 9, 10 or 11) as Doubles (error 6 when it
+'does not fit).
+Private Function Operate(ByVal Operation As Long, ByVal First As Double, ByVal Second As Double) As Double
+  On Error GoTo Failed
+  Select Case Operation
+    Case 9
+      Operate = (First + Second)
+    Case 10
+      Operate = (First - Second)
+    Case Else
+      Operate = (First * Second)
+  End Select
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns First + Second, First - Second or First * Second (Operation 9, 10 or 11) as Currencies (error 6 when
+'it does not fit).
+Private Function OperateCurrency(ByVal Operation As Long, ByVal First As Currency, ByVal Second As Currency) As Currency
+  On Error GoTo Failed
+  Select Case Operation
+    Case 9
+      OperateCurrency = (First + Second)
+    Case 10
+      OperateCurrency = (First - Second)
+    Case Else
+      OperateCurrency = (First * Second)
+  End Select
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns a whole number as a Variant of the kind Wanted (Byte 17, Integer 2, Long 3 or LongLong 20), or of the
+'next larger kind that holds it.
+Private Function FitWhole(ByVal Number As LongLong, ByVal Wanted As Long) As Variant
+  Dim By As Byte
+  Dim I As Integer
+  Dim L As Long
+
+  If ((Wanted = 17) And (Number >= 0) And (Number <= 255)) Then
+    By = Number
+    FitWhole = By
+  ElseIf (((Wanted = 17) Or (Wanted = 2)) And (Number >= -32768) And (Number <= 32767)) Then
+    I = Number
+    FitWhole = I
+  ElseIf ((Wanted <> 20) And (Number >= (-2147483647 - 1)) And (Number <= 2147483647)) Then
+    L = Number
+    FitWhole = L
+  Else
+    FitWhole = Number
+  End If
+End Function

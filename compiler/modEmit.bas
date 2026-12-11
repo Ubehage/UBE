@@ -3391,6 +3391,29 @@ Private Sub EmitSetError(State As EmitState, ByVal Number As Long)
   AddLine State, "  store i8 0, ptr " & Flag & ".text"
 End Sub
 
+'Writes the save of the program's Err (its number, WasError's flag, whether it has a description of its own)
+'before a call of a library routine that uses On Error itself, which clears Err (the Variant routines,
+'std-lib\Variants.bas). Returns the name of the saved values, for EmitRestoreError after the call succeeded:
+'VB6's own conversions leave Err as it is. A failed call puts its own error in Err.
+Private Function EmitSaveError(State As EmitState) As String
+  Dim Name As String
+
+  Name = NewTemp(State)
+  AddLine State, "  " & Name & ".errnumber = load i32, ptr %ctx"
+  AddLine State, "  " & Name & ".errwasp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_WAS_ERROR)
+  AddLine State, "  " & Name & ".errwas = load i8, ptr " & Name & ".errwasp"
+  AddLine State, "  " & Name & ".errtextp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HAS_TEXT)
+  AddLine State, "  " & Name & ".errtext = load i8, ptr " & Name & ".errtextp"
+  EmitSaveError = Name
+End Function
+
+'Writes the restore of the program's Err that EmitSaveError saved (Name).
+Private Sub EmitRestoreError(State As EmitState, ByVal Name As String)
+  AddLine State, "  store i32 " & Name & ".errnumber, ptr %ctx"
+  AddLine State, "  store i8 " & Name & ".errwas, ptr " & Name & ".errwasp"
+  AddLine State, "  store i8 " & Name & ".errtext, ptr " & Name & ".errtextp"
+End Sub
+
 'Clears Err, WasError's flag and a description of the program's own (Err.Clear, On Error).
 Private Sub EmitClearError(State As EmitState)
   Dim Flag As String
@@ -3959,14 +3982,17 @@ End Sub
 'next larger one (Byte, Integer, Long, LongLong; VB6 widens too); beyond a LongLong it is error 6. The String
 'the Variant had is freed once the new value is in.
 Private Sub EmitVariantStore(Unit As SourceUnit, State As EmitState, ByVal Holder As Long, ByVal Value As Long, ByVal Target As String, ByVal IsPlaced As Boolean, ByVal Prefix As String)
+  EmitVariantStoreKind Unit, State, Holder, Unit.Nodes(Holder).Length, Value, Target, IsPlaced, Prefix
+End Sub
+
+'Writes the store of a value into a Variant as EmitVariantStore does, with the VarType it gets given (Kind).
+Private Sub EmitVariantStoreKind(Unit As SourceUnit, State As EmitState, ByVal Holder As Long, ByVal Kind As Long, ByVal Value As Long, ByVal Target As String, ByVal IsPlaced As Boolean, ByVal Prefix As String)
   Dim Name As String
-  Dim Kind As Long
   Dim KindValue As String
   Dim Number As String
   Dim Text As String
   Dim Given As String
 
-  Kind = Unit.Nodes(Holder).Length
   Given = State.Values(Value)
   Name = NewTemp(State)
   KindValue = CStr(Kind)
@@ -4209,6 +4235,8 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
         EmitStringFunction Unit, State, Node, Prefix
       Case NODE_NOT, NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP
         EmitLogic Unit, State, Node
+      Case NODE_VARIANT_OPERATION
+        EmitVariantOperation Unit, State, Node, Prefix
     End Select
     If (VariantReadType(Unit, Node) > 0) Then
       If (Len(State.Values(Node)) > 0) Then EmitVariantRead Unit, State, Node, Prefix
@@ -4225,6 +4253,64 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
   Next Node
 End Sub
 
+'Writes an operator with a Variant operand (NODE_VARIANT_OPERATION): a call of the library's VariantArithmetic
+'(std-lib\Variants.bas) with the operator and the two operands as Variants (negation: the one twice). A Variant
+'operand is passed itself; another is stored into a Variant of its own first (%v<operand>, its String freed
+'after the call). The result goes to a place of the node's own (%r<node>), as a Function's Variant does
+'(EmitCall); the node's value is its address.
+Private Sub EmitVariantOperation(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
+  Dim Procedure As Long
+  Dim TypeNode As Long
+  Dim Record As String
+  Dim Name As String
+  Dim LeftPlace As String
+  Dim RightPlace As String
+  Dim Saved As String
+
+  Procedure = Unit.Nodes(Node).Link
+  TypeNode = Unit.Nodes(Unit.Nodes(Procedure).Link).Record
+  Record = "%r" & CStr(Node)
+  If (InStr(State.SlotsMade, " " & Record & " ") = 0) Then
+    State.SlotsMade = State.SlotsMade & Record & " "
+    State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Record & " = alloca " & RecordIRType(Unit, TypeNode) & ", align 8" & vbLf & _
+      "  call void @llvm.memset.p0.i64(ptr " & Record & ", i8 0, i64 " & CStr(Unit.Nodes(TypeNode).Size) & ", i1 false)"
+    AddFrame State, Unit.Nodes(TypeNode).Size
+    If (InStr(State.ResultPlaces, " " & Record & ":") = 0) Then State.ResultPlaces = State.ResultPlaces & Record & ":" & CStr(TypeNode) & " "
+  End If
+  'Its String from before is freed now, the last as the procedure ends (EmitFreeStrings).
+  AddLine State, "  notail call void " & RecordRoutine(Unit, State, TypeNode, "free") & "(ptr %ctx, ptr " & Record & ")"
+  LeftPlace = VariantOperandPlace(Unit, State, Node, Unit.Nodes(Node).FirstChild, Unit.Nodes(Node).Offset, Prefix)
+  If (Unit.Nodes(Node).Extra = NODE_NEGATE) Then
+    RightPlace = LeftPlace
+  Else
+    RightPlace = VariantOperandPlace(Unit, State, Node, Unit.Nodes(Node).LastChild, Unit.Nodes(Node).Index, Prefix)
+  End If
+  Saved = EmitSaveError(State)
+  Name = NewTemp(State)
+  EmitStackCheck Unit, State, Procedure, Name, Prefix, LIBRARY_STACK
+  AddLine State, "  notail call void " & CalledName(Unit, State, Procedure, False) & "(ptr %ctx, ptr " & Record & ", " & IRType(TYPE_LONG) & " " & _
+    CStr(Unit.Nodes(Node).Extra) & ", ptr " & LeftPlace & ", ptr " & RightPlace & ")"
+  If (Unit.Nodes(Node).Offset <> 0) Then EmitReleaseTemp State, "%v" & CStr(Unit.Nodes(Node).FirstChild) & ".t"
+  If ((Unit.Nodes(Node).Extra <> NODE_NEGATE) And (Unit.Nodes(Node).Index <> 0)) Then EmitReleaseTemp State, "%v" & CStr(Unit.Nodes(Node).LastChild) & ".t"
+  EmitRaisedCheck State, Name, Prefix
+  EmitRestoreError State, Saved
+  State.Values(Node) = Record
+End Sub
+
+'Returns the address of the Variant an operand of a Variant operation (Node) is passed as: a Variant's own
+'(Kind 0), else one of its own that its value is stored into with the VarType Kind (VariantArgumentPlace).
+Private Function VariantOperandPlace(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Operand As Long, ByVal Kind As Long, ByVal Prefix As String) As String
+  Dim Place As String
+
+  If (Kind = 0) Then
+    VariantOperandPlace = State.Values(Operand)
+    Exit Function
+  End If
+  Place = VariantArgumentPlace(Unit, State, Operand)
+  EmitVariantStoreKind Unit, State, Node, Kind, Operand, Place, True, Prefix
+  VariantOperandPlace = Place
+End Function
+
 'Writes the read of a Variant's value (Node: its name, element, members or Function call, whose value is the
 'Variant's address) as what the checks said (VariantReadType), through the library routine that converts it
 '(std-lib\Variants.bas, VariantReadRoutine). Its value becomes the routine's: a String in a temporary slot
@@ -4232,13 +4318,16 @@ End Sub
 Private Sub EmitVariantRead(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
   Dim Procedure As Long
   Dim Name As String
+  Dim Saved As String
 
   Procedure = FindLibraryProcedure(Unit, "variants", VariantReadRoutine(VariantReadType(Unit, Node)))
   If IsNewString(Unit, Node) Then
     If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
     AddTempSlot State, "%c" & CStr(Node)
   End If
+  Saved = EmitSaveError(State)
   Name = EmitLibraryCall(Unit, State, "variants", VariantReadRoutine(VariantReadType(Unit, Node)), "ptr " & State.Values(Node), Prefix)
+  EmitRestoreError State, Saved
   If IsNewString(Unit, Node) Then
     AddLine State, "  store i64 " & Name & ", ptr %c" & CStr(Node)
     State.Values(Node) = Name
