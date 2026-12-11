@@ -1,4 +1,4 @@
 Const C = 2 ^ 3
 Sub Main()
-  WriteLine C & " " & (C / 3)
+  Console.WriteLine C & " " & (C / 3)
 End Sub

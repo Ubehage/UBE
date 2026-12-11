@@ -3,12 +3,12 @@ Sub Show(ByVal Label As String, ByVal High As Long, ByVal Low As Long)
   Dim D As Double
   PokeLong VarPtr(D), Low
   PokeLong VarPtr(D) + 4, High
-  WriteLine Label & "|" & CStr(D) & "|"
+  Console.WriteLine Label & "|" & CStr(D) & "|"
 End Sub
 Sub ShowS(ByVal Label As String, ByVal Bits As Long)
   Dim F As Single
   PokeLong VarPtr(F), Bits
-  WriteLine "S " & Label & "|" & CStr(F) & "|"
+  Console.WriteLine "S " & Label & "|" & CStr(F) & "|"
 End Sub
 Sub Main()
   Show "inf", &H7FF00000, 0

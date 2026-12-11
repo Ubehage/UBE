@@ -1,10 +1,10 @@
 Option Explicit
 Sub T(ByVal Label As String, ByVal S As String)
   If Err.Number <> 0 Then
-    WriteLine "Str " & Label & "|err " & Err.Number
+    Console.WriteLine "Str " & Label & "|err " & Err.Number
     Err.Clear
   Else
-    WriteLine "Str " & Label & "|[" & S & "]"
+    Console.WriteLine "Str " & Label & "|[" & S & "]"
   End If
 End Sub
 Sub Main()
@@ -28,5 +28,5 @@ Sub Main()
   S = "?": S = Str$(0.1 + 0.2): T "str 0.1+0.2", S
   D = -0.001: T "-0.001", Str$(D): F = -0.25: T "Sng -0.25", Str$(F): B = True: T "B var", Str(B): T "B expr", Str(1 = 2)
   L = -2147483647 - 1: T "Long min", Str(L): T "mixed", "x" & Str$(3) & Str(-4) & "y"
-  WriteLine "Len " & Len(Str$(5)) & " " & Len(Str(-5))
+  Console.WriteLine "Len " & Len(Str$(5)) & " " & Len(Str(-5))
 End Sub

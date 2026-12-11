@@ -3,7 +3,7 @@ Option Explicit
 Public Sub Keep()
   Static N As Long
   N = N + 1
-  WriteLine "Module2 " & N
+  Console.WriteLine "Module2 " & N
 End Sub
 Public Static Function Twice() As Long
   Dim K As Long

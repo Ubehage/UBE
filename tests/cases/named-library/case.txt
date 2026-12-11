@@ -1,4 +1,4 @@
 # A named argument of UBE's own Sub: its library's names are not VB6's, so they are refused for now.
 compiler-exit = 1
-message = {source}(7,13): error:
+message = {source}(7,21): error:
 message = A named argument (Text:=)

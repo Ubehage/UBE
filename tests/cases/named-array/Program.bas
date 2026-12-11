@@ -5,5 +5,5 @@ Sub S(ByVal X As Long, ByVal Y As Long)
 End Sub
 Sub Main()
   Dim Arr(3) As Long
-  WriteLine Arr(I:=1)
+  Console.WriteLine Arr(I:=1)
 End Sub

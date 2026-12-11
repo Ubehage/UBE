@@ -1448,7 +1448,11 @@ Private Function LookUpProcedure(Unit As SourceUnit, Scope As NameScope, ByVal T
   If (Found = 0) Then
     Found = FindForeign(Unit, Scope, Token)
     If (Found <> 0) Then
-      If Not IsProcedure(Unit, Found) Then Found = 0
+      If Not IsProcedure(Unit, Found) Then
+        Found = 0
+      ElseIf IsObjectProcedure(Unit, Found) Then
+        Found = 0
+      End If
     End If
   End If
   If ((Found = 0) And (Right$(Folded, 1) = "$") And Not HasError(Unit)) Then
@@ -1461,6 +1465,17 @@ Private Function LookUpProcedure(Unit As SourceUnit, Scope As NameScope, ByVal T
     End If
   End If
   LookUpProcedure = Found
+End Function
+
+'Tells whether a procedure (a copy from another module) belongs to one of the library's objects, so a program
+'reaches it only through the object's name: Console.WriteLine, never WriteLine alone (owner, 2026-12-11:
+'"Its methods cannot be reached without directly naming the object."). Console is such an object, made when
+'the program starts. The library's own modules still use the names alone.
+Private Function IsObjectProcedure(Unit As SourceUnit, ByVal Copy As Long) As Boolean
+  If (Unit.FirstLibrary = 0) Then Exit Function
+  If (Unit.Index >= Unit.FirstLibrary) Then Exit Function
+  If Not IsLibraryProcedure(Unit, Copy) Then Exit Function
+  IsObjectProcedure = (TokenFolded(Unit, Unit.Nodes(Unit.Nodes(Copy).Parent).Extra) = "console")
 End Function
 
 'Records why a name cannot be used when another module has it as Private, or when it is a module's name;

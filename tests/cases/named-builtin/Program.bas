@@ -4,5 +4,5 @@ End Function
 Sub S(ByVal X As Long, ByVal Y As Long)
 End Sub
 Sub Main()
-  WriteLine InStr(String1:="abc", String2:="c")
+  Console.WriteLine InStr(String1:="abc", String2:="c")
 End Sub

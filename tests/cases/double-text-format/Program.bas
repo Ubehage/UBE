@@ -1,9 +1,9 @@
 Option Explicit
 Sub P(ByVal Label As String, ByVal D As Double)
-  WriteLine Label & "|" & CStr(D) & "|"
+  Console.WriteLine Label & "|" & CStr(D) & "|"
 End Sub
 Sub PS(ByVal Label As String, ByVal F As Single)
-  WriteLine "S " & Label & "|" & CStr(F) & "|"
+  Console.WriteLine "S " & Label & "|" & CStr(F) & "|"
 End Sub
 Sub Main()
   Dim D As Double

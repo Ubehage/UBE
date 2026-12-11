@@ -6,13 +6,13 @@ Declare Function GdipDeleteMatrix Lib "gdiplus" (ByVal Matrix As LongPtr) As Lon
 Sub Main()
   Dim Token As LongPtr, Matrix As LongPtr, Start(0 To 3) As LongLong, F(0 To 5) As Single, I As Long, S As String
   Start(0) = 1
-  WriteLine "startup " & GdiplusStartup(Token, VarPtr(Start(0)), 0)
-  WriteLine "create " & GdipCreateMatrix2(1.5, 2.5, 3.5, 4.5, 5.5, 6.5, Matrix) & " " & (Matrix <> 0)
-  WriteLine "get " & GdipGetMatrixElements(Matrix, VarPtr(F(0)))
+  Console.WriteLine "startup " & GdiplusStartup(Token, VarPtr(Start(0)), 0)
+  Console.WriteLine "create " & GdipCreateMatrix2(1.5, 2.5, 3.5, 4.5, 5.5, 6.5, Matrix) & " " & (Matrix <> 0)
+  Console.WriteLine "get " & GdipGetMatrixElements(Matrix, VarPtr(F(0)))
   For I = 0 To 5
     S = S & " " & F(I)
   Next I
-  WriteLine "elements" & S
-  WriteLine "delete " & GdipDeleteMatrix(Matrix)
+  Console.WriteLine "elements" & S
+  Console.WriteLine "delete " & GdipDeleteMatrix(Matrix)
   GdiplusShutdown Token
 End Sub

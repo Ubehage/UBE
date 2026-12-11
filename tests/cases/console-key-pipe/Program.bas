@@ -1,15 +1,15 @@
 Function Main() As Long
   Dim K As String
   Dim T As String
-  K = ReadKey()
+  K = Console.ReadKey()
   T = K
   Do
-    K = InKey()
+    K = Console.InKey()
     If K = "" Then Exit Do
     T = T & "," & AscW(K) & "/" & Len(K)
   Loop
-  WriteLine T
+  Console.WriteLine T
   K = "kept"
-  K = ReadKey()
-  WriteLine Err.Number & " " & K
+  K = Console.ReadKey()
+  Console.WriteLine Err.Number & " " & K
 End Function

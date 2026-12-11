@@ -1,9 +1,9 @@
 Function Main() As Long
   Dim S As String
   Dim K As String
-  S = ReadLine()
-  K = InKey()
-  WriteLine "[" & S & "] [" & K & "]"
-  K = InKey()
+  S = Console.ReadLine()
+  K = Console.InKey()
+  Console.WriteLine "[" & S & "] [" & K & "]"
+  K = Console.InKey()
   If K = "" Then Main = 1
 End Function

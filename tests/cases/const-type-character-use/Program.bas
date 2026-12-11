@@ -1,4 +1,4 @@
 Const F! = 0.5
 Sub Main()
-  WriteLine F!
+  Console.WriteLine F!
 End Sub

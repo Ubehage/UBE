@@ -1,5 +1,5 @@
 Option Explicit
 Sub Main()
   Dim D As Double
-  WriteLine Str(D)
+  Console.WriteLine Str(D)
 End Sub

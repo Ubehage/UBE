@@ -5,15 +5,15 @@ Function Main() As Long
   Console.WriteText "a"
   Console.WriteText "b"
   Console.WriteLine ""
-  WriteLine "without the prefix"
+  Console.WriteLine "without the prefix"
   L = -45
-  WriteLine L
-  WriteLine L * 2 + 1
-  WriteText True
-  WriteLine (1 = 2)
+  Console.WriteLine L
+  Console.WriteLine L * 2 + 1
+  Console.WriteText True
+  Console.WriteLine (1 = 2)
   S = "joined"
-  WriteLine S & " " & L
-  WriteText ""
-  WriteLine 9223372036854775807
+  Console.WriteLine S & " " & L
+  Console.WriteText ""
+  Console.WriteLine 9223372036854775807
   Main = 3
 End Function

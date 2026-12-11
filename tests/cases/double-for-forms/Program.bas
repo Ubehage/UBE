@@ -22,26 +22,26 @@ End Function
 Sub Main()
   Dim D As Double, E As Double, F As Single, N As Long, Total As Double, Big As Double, Text As String
   CountBy D, N
-  WriteLine "byref " & N & " " & D
+  Console.WriteLine "byref " & N & " " & D
   N = 0
   For ModuleCounter = 3 To 1 Step -0.5
     N = N + 1
   Next ModuleCounter
-  WriteLine "module " & N & " " & ModuleCounter
-  WriteLine "static " & StaticRounds() & " " & StaticRounds()
+  Console.WriteLine "module " & N & " " & ModuleCounter
+  Console.WriteLine "static " & StaticRounds() & " " & StaticRounds()
   D = -2: N = 0
   GoTo Inside
   For D = 5 To 6
 Inside:
     N = N + 1
   Next D
-  WriteLine "goto into " & N & " " & D
+  Console.WriteLine "goto into " & N & " " & D
   On Error Resume Next
   Text = ""
   For D = 1 To 3
     Text = Text & " " & Fails(D)
   Next D
-  WriteLine "resume next" & Text & " " & D
+  Console.WriteLine "resume next" & Text & " " & D
   On Error GoTo 0
   Text = ""
   For D = 0.5 To 1.5
@@ -50,35 +50,35 @@ Inside:
     Next F
     If (D > 1) Then Exit For
   Next D
-  WriteLine "nested" & Text & " " & D & " " & F
+  Console.WriteLine "nested" & Text & " " & D & " " & F
   Total = 0
   For D = 1 To 10000000
     Total = Total + D
   Next D
-  WriteLine "ten million " & Total & " " & D
+  Console.WriteLine "ten million " & Total & " " & D
   On Error Resume Next
   F = 7: Big = 1E+39
   For F = 0 To Big
     N = N + 1
   Next F
-  WriteLine "end too large " & Err.Number & " " & F
+  Console.WriteLine "end too large " & Err.Number & " " & F
   Err.Clear
   For F = Big To 1
   Next F
-  WriteLine "start too large " & Err.Number & " " & F
+  Console.WriteLine "start too large " & Err.Number & " " & F
   Err.Clear
   For F = 1 To 2 Step Big
   Next F
-  WriteLine "step too large " & Err.Number & " " & F
+  Console.WriteLine "step too large " & Err.Number & " " & F
   On Error GoTo 0
   N = 0
   For E = 0 To 1 Step CSng(0.1)
     N = N + 1
   Next E
-  WriteLine "single step " & N & " " & E
+  Console.WriteLine "single step " & N & " " & E
   N = 0
   For F = 1 To 3
     N = N + 1
   Next F
-  WriteLine "whole bounds " & N & " " & F
+  Console.WriteLine "whole bounds " & N & " " & F
 End Sub

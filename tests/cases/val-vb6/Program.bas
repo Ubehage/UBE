@@ -12,9 +12,9 @@ Sub V(ByVal Label As String, ByVal S As String)
   D = -999
   D = Val(S)
   If Err.Number <> 0 Then
-    WriteLine "Val " & Label & "|err " & Err.Number & "|" & CStr(D)
+    Console.WriteLine "Val " & Label & "|err " & Err.Number & "|" & CStr(D)
   Else
-    WriteLine "Val " & Label & "|" & CStr(D) & "|" & Bits(D)
+    Console.WriteLine "Val " & Label & "|" & CStr(D) & "|" & Bits(D)
   End If
 End Sub
 Sub Main()

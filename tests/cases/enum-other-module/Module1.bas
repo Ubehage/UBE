@@ -11,6 +11,6 @@ Sub Main()
   X = PubB
   Y = Module2.PubE.PubA
   V.M = PubE.PubB
-  WriteLine PubA & " " & PubE.PubA & " " & Module2.PubA & " " & Module2.PubE.PubA
-  WriteLine X & " " & Y & " " & V.M & " " & Len(V)
+  Console.WriteLine PubA & " " & PubE.PubA & " " & Module2.PubA & " " & Module2.PubE.PubA
+  Console.WriteLine X & " " & Y & " " & V.M & " " & Len(V)
 End Sub

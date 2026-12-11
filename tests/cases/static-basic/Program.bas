@@ -8,13 +8,13 @@ Sub Count()
   Static N As Long, T As String
   Dim D As Long
   N = N + 1: T = T & "x": D = D + 1
-  WriteLine "Count " & N & " " & T & " " & D
+  Console.WriteLine "Count " & N & " " & T & " " & D
 End Sub
 Static Sub AllKept()
   Dim A As Long
   Dim B As String
   A = A + 1: B = B & "y"
-  WriteLine "AllKept " & A & " " & B
+  Console.WriteLine "AllKept " & A & " " & B
 End Sub
 Static Function Fn(ByVal P As Long) As Long
   Dim K As Long
@@ -41,35 +41,35 @@ Sub Arrays()
   R.X = R.X + 1: R.S = R.S & "r"
   RA(2).X = RA(2).X + 10
   SA(2) = SA(2) & "s"
-  WriteLine "Arrays " & A(1) & " " & UBound(D) & " " & D(1) & " " & D(UBound(D)) & " " & R.X & " " & R.S & " " & RA(2).X & " " & SA(2)
+  Console.WriteLine "Arrays " & A(1) & " " & UBound(D) & " " & D(1) & " " & D(UBound(D)) & " " & R.X & " " & R.S & " " & RA(2).X & " " & SA(2)
 End Sub
 Sub Recurse(ByVal Depth As Long)
   Static Seen As Long
   Seen = Seen + 1
   If Depth > 0 Then Recurse Depth - 1
-  WriteLine "Recurse " & Depth & " " & Seen
+  Console.WriteLine "Recurse " & Depth & " " & Seen
 End Sub
 Sub One()
   Static Total As Long
   Total = Total + 1
-  WriteLine "One " & Total
+  Console.WriteLine "One " & Total
 End Sub
 Sub Two()
   Static Total As Long
   Total = Total + 100
-  WriteLine "Two " & Total
+  Console.WriteLine "Two " & Total
 End Sub
 Sub ShadowIt()
   Static Shadow As Long
   Shadow = Shadow + 5
-  WriteLine "ShadowIt " & Shadow
+  Console.WriteLine "ShadowIt " & Shadow
 End Sub
 Sub InBlock(ByVal B As Boolean)
   If B Then
     Static Inner As Long
     Inner = Inner + 1
   End If
-  WriteLine "InBlock " & Inner
+  Console.WriteLine "InBlock " & Inner
 End Sub
 Sub Bump(ByRef V As Long)
   V = V + 1000
@@ -77,17 +77,17 @@ End Sub
 Sub ByRefStatic()
   Static V As Long
   Bump V
-  WriteLine "ByRefStatic " & V
+  Console.WriteLine "ByRefStatic " & V
 End Sub
 Private Static Sub PrivStatic()
   Dim Q As Long
   Q = Q + 1
-  WriteLine "PrivStatic " & Q
+  Console.WriteLine "PrivStatic " & Q
 End Sub
 Static Private Sub StaticPriv()
   Dim Q As Long
   Q = Q + 1
-  WriteLine "StaticPriv " & Q
+  Console.WriteLine "StaticPriv " & Q
 End Sub
 Public Static Function PubStatic() As String
   Dim W As String
@@ -98,7 +98,7 @@ Sub ForStatic()
   Static I As Long
   For I = I To I + 1
   Next I
-  WriteLine "ForStatic " & I
+  Console.WriteLine "ForStatic " & I
 End Sub
 Sub Main()
   Count
@@ -106,9 +106,9 @@ Sub Main()
   Count
   AllKept
   AllKept
-  WriteLine "Fn " & Fn(1) & " " & Fn(1) & " " & Fn(2)
-  WriteLine "Plain " & Plain & " " & Plain
-  WriteLine "RetS " & RetS & " " & RetS
+  Console.WriteLine "Fn " & Fn(1) & " " & Fn(1) & " " & Fn(2)
+  Console.WriteLine "Plain " & Plain & " " & Plain
+  Console.WriteLine "RetS " & RetS & " " & RetS
   Arrays
   Arrays
   Recurse 2
@@ -119,7 +119,7 @@ Sub Main()
   Shadow = 1
   ShadowIt
   ShadowIt
-  WriteLine "Shadow " & Shadow
+  Console.WriteLine "Shadow " & Shadow
   InBlock False
   InBlock True
   InBlock False
@@ -129,8 +129,8 @@ Sub Main()
   PrivStatic
   StaticPriv
   StaticPriv
-  WriteLine "PubStatic " & PubStatic & " " & PubStatic
+  Console.WriteLine "PubStatic " & PubStatic & " " & PubStatic
   ForStatic
   ForStatic
-  Static M As Long: M = M + 2: WriteLine "M " & M
+  Static M As Long: M = M + 2: Console.WriteLine "M " & M
 End Sub

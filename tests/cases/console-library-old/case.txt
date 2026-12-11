@@ -2,4 +2,4 @@
 compiler-exit = 1
 library = lib
 message = {source}(2,3): error:
-message = "WriteLine"
+message = There is no module called "Console".

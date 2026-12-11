@@ -7,5 +7,5 @@ End Enum
 
 Function Main() As Long
   Dim X As Long
-  WriteLine Dup
+  Console.WriteLine Dup
 End Function

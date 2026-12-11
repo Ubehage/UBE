@@ -7,6 +7,6 @@ End Function
 Public Sub Put(ByVal Count As Long, ByVal Text As String)
   Dim I As Long
   For I = 1 To Count
-    WriteLine Text
+    Console.WriteLine Text
   Next I
 End Sub

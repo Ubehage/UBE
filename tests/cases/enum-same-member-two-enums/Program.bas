@@ -9,5 +9,5 @@ End Enum
 Sub Main()
   Dim Solo As Long
   Solo = 77
-  WriteLine Solo & " " & E1.Solo & " " & E1.Dup & " " & E2.Dup
+  Console.WriteLine Solo & " " & E1.Solo & " " & E1.Dup & " " & E2.Dup
 End Sub

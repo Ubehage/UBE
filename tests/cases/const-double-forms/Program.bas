@@ -23,22 +23,22 @@ End Function
 
 Sub Main()
   Dim D As Double, F As Single, N As Long, Text As String
-  WriteLine "Half " & Half & " Third " & Third & " Steps " & Steps & " Big " & Big & " Tau " & Tau
-  WriteLine "Truth " & Truth & " Rounded " & Rounded & " PowerOfTwo " & PowerOfTwo & " Small " & Small & " Mask " & Mask
-  WriteLine "Table " & LBound(Table) & " To " & UBound(Table)
-  WriteLine "Enum " & SizeA & " " & SizeB & " " & SizeC
-  WriteLine "Scaled " & Scaled(10) & " " & Scaled(10, 2) & " " & Scaled(10, Shift:=0.5!)
+  Console.WriteLine "Half " & Half & " Third " & Third & " Steps " & Steps & " Big " & Big & " Tau " & Tau
+  Console.WriteLine "Truth " & Truth & " Rounded " & Rounded & " PowerOfTwo " & PowerOfTwo & " Small " & Small & " Mask " & Mask
+  Console.WriteLine "Table " & LBound(Table) & " To " & UBound(Table)
+  Console.WriteLine "Enum " & SizeA & " " & SizeB & " " & SizeC
+  Console.WriteLine "Scaled " & Scaled(10) & " " & Scaled(10, 2) & " " & Scaled(10, Shift:=0.5!)
   F = Third
-  WriteLine "Single " & (F = Third) & " " & (Third * 3)
+  Console.WriteLine "Single " & (F = Third) & " " & (Third * 3)
   For D = 0 To 1 Step Half
     Text = Text & " " & D
   Next D
-  WriteLine "For" & Text
+  Console.WriteLine "For" & Text
   Select Case 0.5
-    Case Half: WriteLine "Select Half"
-    Case Else: WriteLine "Select else"
+    Case Half: Console.WriteLine "Select Half"
+    Case Else: Console.WriteLine "Select else"
   End Select
   N = Half * 5
-  WriteLine "Long " & N & " Other " & OtherHalf & " " & (OtherHalf + Tau)
-  WriteLine "Negative " & (-Half) & " " & -Third
+  Console.WriteLine "Long " & N & " Other " & OtherHalf & " " & (OtherHalf + Tau)
+  Console.WriteLine "Negative " & (-Half) & " " & -Third
 End Sub

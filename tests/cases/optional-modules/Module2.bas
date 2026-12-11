@@ -6,5 +6,5 @@ Public Function Other(Optional A As Long = PC + 2, Optional B As Long = 3) As Lo
   Other = A * 100 + B
 End Function
 Public Sub Two(Optional S As String = PV)
-  WriteLine "Two " & S
+  Console.WriteLine "Two " & S
 End Sub

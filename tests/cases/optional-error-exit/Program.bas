@@ -9,8 +9,8 @@ Sub Main()
   For I = 1 To 1000
     R = F(1 \ Z)
   Next I
-  WriteLine Err.Number & " [" & R & "]"
+  Console.WriteLine Err.Number & " [" & R & "]"
   Err.Clear
   R = F(2)
-  WriteLine Err.Number & " [" & R & "]"
+  Console.WriteLine Err.Number & " [" & R & "]"
 End Sub

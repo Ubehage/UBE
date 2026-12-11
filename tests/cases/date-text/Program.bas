@@ -8,7 +8,7 @@ Sub R(ByVal S As String)
   Err.Clear
   D = S
   X = D
-  WriteLine "'" & S & "' " & X & " err " & Err.Number
+  Console.WriteLine "'" & S & "' " & X & " err " & Err.Number
 End Sub
 
 Sub Main()
@@ -20,8 +20,8 @@ Sub Main()
   R "0099-12-31": R "2026-12-11 14": R "-2026-12-11": R "2026-12-11 14:30:05 PM"
   'A Date passed to a String and a String passed to a Date.
   D = "2026-12-11 14:30:05"
-  WriteLine "D " & D & " CStr " & CStr(D) & " Len " & Len(CStr(D))
-  WriteLine "Twice " & Twice("2026-12-11")
+  Console.WriteLine "D " & D & " CStr " & CStr(D) & " Len " & Len(CStr(D))
+  Console.WriteLine "Twice " & Twice("2026-12-11")
 End Sub
 
 Function Twice(ByVal D As Date) As String

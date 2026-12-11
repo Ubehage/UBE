@@ -5,7 +5,7 @@ Function F(A As Long, Optional B As Long = 10, Optional ByVal C As String = "c")
   F = A & "," & B & "," & C
 End Function
 Sub S(ByVal X As Long, Optional ByVal Y As Long = 7)
-  WriteLine "S " & X & " " & Y
+  Console.WriteLine "S " & X & " " & Y
 End Sub
 Sub Twice(ByRef V As Long, ByVal W As Long)
   V = V * 2 + W
@@ -20,23 +20,23 @@ End Function
 Sub Main()
   Dim L As Long
   Dim T As String
-  WriteLine F(A:=1)
-  WriteLine F(1, C:="x")
-  WriteLine F(C:="y", A:=2)
-  WriteLine F(b:=3, a:=4)
-  WriteLine F(1, , C:="z")
-  WriteLine F(A :=5) & " " & F(A: =6)
+  Console.WriteLine F(A:=1)
+  Console.WriteLine F(1, C:="x")
+  Console.WriteLine F(C:="y", A:=2)
+  Console.WriteLine F(b:=3, a:=4)
+  Console.WriteLine F(1, , C:="z")
+  Console.WriteLine F(A :=5) & " " & F(A: =6)
   S X:=5
   S Y:=1, X:=2
   Call S(Y:=3, X:=4)
   L = 3
   Twice W:=1, V:=L
-  WriteLine "L " & L
+  Console.WriteLine "L " & L
   Order = ""
   T = Three(R:=Mark(3), P:=Mark(1), Q:=Mark(2))
-  WriteLine T & " order " & Order
+  Console.WriteLine T & " order " & Order
   Order = ""
   T = Three(Mark(1), R:=Mark(3), Q:=Mark(2))
-  WriteLine T & " order " & Order
-  WriteLine "Declare " & (GetModuleHandleW(lpModuleName:=0) <> 0)
+  Console.WriteLine T & " order " & Order
+  Console.WriteLine "Declare " & (GetModuleHandleW(lpModuleName:=0) <> 0)
 End Sub

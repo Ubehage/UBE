@@ -10,7 +10,7 @@ Type T
 End Type
 
 Sub S()
-  WriteLine "S"
+  Console.WriteLine "S"
 End Sub
 
 Sub Main()
@@ -18,12 +18,12 @@ Sub Main()
   E = 8
   F.A = 9
   S
-  WriteLine A & " " & E & " " & F.A & " " & B
+  Console.WriteLine A & " " & E & " " & F.A & " " & B
   Other
 End Sub
 
 Sub Other()
   Dim E As T
   E.A = 10
-  WriteLine E.A
+  Console.WriteLine E.A
 End Sub

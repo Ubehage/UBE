@@ -1,3 +1,3 @@
 Sub Main()
-  WriteLine Mid$("abc", , 2)
+  Console.WriteLine Mid$("abc", , 2)
 End Sub

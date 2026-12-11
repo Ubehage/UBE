@@ -4,5 +4,5 @@ End Function
 Sub S(ByVal X As Long, ByVal Y As Long)
 End Sub
 Sub Main()
-  WriteLine F(1:=3)
+  Console.WriteLine F(1:=3)
 End Sub

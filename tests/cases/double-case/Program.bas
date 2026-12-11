@@ -3,8 +3,8 @@ Sub Main()
   L = 2
   Select Case L
     Case 1, 2.5
-      WriteLine "2.5 is 2 for a Long"
+      Console.WriteLine "2.5 is 2 for a Long"
     Case Else
-      WriteLine "else"
+      Console.WriteLine "else"
   End Select
 End Sub

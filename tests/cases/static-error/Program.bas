@@ -7,7 +7,7 @@ Sub Fail()
   On Error Resume Next
   V = 300
   B = V
-  WriteLine "Fail " & N & " " & B & " " & Err.Number
+  Console.WriteLine "Fail " & N & " " & B & " " & Err.Number
 End Sub
 Sub Main()
   Fail

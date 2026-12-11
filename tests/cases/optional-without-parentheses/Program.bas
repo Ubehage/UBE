@@ -14,9 +14,9 @@ End Function
 Sub Main()
   Dim S As String
   S = Name1 & "|" & Name1() & "|" & Name1("q")
-  WriteLine S
+  Console.WriteLine S
   With GR
     .L = Twice
-    WriteLine .L & " " & Twice(Twice) & " " & Twice(Twice())
+    Console.WriteLine .L & " " & Twice(Twice) & " " & Twice(Twice())
   End With
 End Sub

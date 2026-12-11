@@ -6,12 +6,12 @@ Declare Function VarCyRound Lib "oleaut32" (ByVal Value As Currency, ByVal Place
 Declare Function VarCyCmp Lib "oleaut32" (ByVal Left As Currency, ByVal Right As Currency) As Long
 Sub Main()
   Dim C As Currency, X As Double, H As Long
-  H = VarCyMul(1.0001, 1.0001, C): WriteLine "mul " & H & " " & C
-  H = VarCyMul(-30370004.9997@, -30370004.9997@, C): WriteLine "mul big " & H & " " & C
-  H = VarCyAdd(922337203685477.5807@, -0.5807@, C): WriteLine "add " & H & " " & C
-  H = VarCyFromR8(1.23456, C): WriteLine "fromr8 " & H & " " & C
-  H = VarCyFromR8(-2.5, C): WriteLine "fromr8 " & H & " " & C
-  H = VarR8FromCy(0.0001@, X): WriteLine "r8 " & H & " " & X
-  H = VarCyRound(2.345@, 2, C): WriteLine "round " & H & " " & C
-  WriteLine "cmp " & VarCyCmp(1.5, 2) & " " & VarCyCmp(2, 2) & " " & VarCyCmp(-1, -2)
+  H = VarCyMul(1.0001, 1.0001, C): Console.WriteLine "mul " & H & " " & C
+  H = VarCyMul(-30370004.9997@, -30370004.9997@, C): Console.WriteLine "mul big " & H & " " & C
+  H = VarCyAdd(922337203685477.5807@, -0.5807@, C): Console.WriteLine "add " & H & " " & C
+  H = VarCyFromR8(1.23456, C): Console.WriteLine "fromr8 " & H & " " & C
+  H = VarCyFromR8(-2.5, C): Console.WriteLine "fromr8 " & H & " " & C
+  H = VarR8FromCy(0.0001@, X): Console.WriteLine "r8 " & H & " " & X
+  H = VarCyRound(2.345@, 2, C): Console.WriteLine "round " & H & " " & C
+  Console.WriteLine "cmp " & VarCyCmp(1.5, 2) & " " & VarCyCmp(2, 2) & " " & VarCyCmp(-1, -2)
 End Sub

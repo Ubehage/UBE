@@ -43,30 +43,30 @@ Function Main() As Long
   Dim C As Color
   Dim T As R
   Dim L As Long
-  WriteLine Red & " " & Green & " " & Blue & " " & Cyan & " " & Neg & " " & AfterNeg & " " & Big
-  WriteLine OA & " " & OB & " " & OC & " " & OD & " " & OE & " " & OF & " " & OG
-  WriteLine FC & " " & K
-  WriteLine Color.Blue & " " & Module1.Cyan & " " & Module1.Color.Neg & " " & Other.OB
+  Console.WriteLine Red & " " & Green & " " & Blue & " " & Cyan & " " & Neg & " " & AfterNeg & " " & Big
+  Console.WriteLine OA & " " & OB & " " & OC & " " & OD & " " & OE & " " & OF & " " & OG
+  Console.WriteLine FC & " " & K
+  Console.WriteLine Color.Blue & " " & Module1.Cyan & " " & Module1.Color.Neg & " " & Other.OB
   C = 99
-  WriteLine C
+  Console.WriteLine C
   C = Big
   C = C + 1
-  WriteLine Err.Number & " " & C
-  WriteLine Len(C) & " " & LenB(T) & " " & Len(T)
-  WriteLine Pick(Blue) & " " & Pick(1234)
+  Console.WriteLine Err.Number & " " & C
+  Console.WriteLine Len(C) & " " & LenB(T) & " " & Len(T)
+  Console.WriteLine Pick(Blue) & " " & Pick(1234)
   C = Blue
   TakeLong C
-  WriteLine C
+  Console.WriteLine C
   L = 5
   TakeColor L
-  WriteLine L
+  Console.WriteLine L
   T.E = Cyan
-  WriteLine T.E
+  Console.WriteLine T.E
   Select Case C
     Case Blue + 100
-      WriteLine "select ok"
+      Console.WriteLine "select ok"
     Case Else
-      WriteLine "select else"
+      Console.WriteLine "select else"
   End Select
-  WriteLine Blue Or Green
+  Console.WriteLine Blue Or Green
 End Function

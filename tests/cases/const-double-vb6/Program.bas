@@ -26,26 +26,26 @@ Private Function Bits(ByVal D As Double) As String
   Bits = Hex$(PeekLong(VarPtr(D) + 4)) & ":" & Hex$(PeekLong(VarPtr(D)))
 End Function
 Sub Main()
-  WriteLine "A " & A & " " & Bits(A)
-  WriteLine "B " & B & " " & Bits(B) & " =0.3 " & (B = 0.3)
-  WriteLine "C " & C & " " & Bits(C)
-  WriteLine "P " & P
-  WriteLine "L " & L & " L2 " & L2
-  WriteLine "S " & S & " =0.1 " & (S = 0.1) & " " & Bits(S)
-  WriteLine "SD " & SD & " " & Bits(SD)
-  WriteLine "F " & F & " H " & H
-  WriteLine "N " & N
-  WriteLine "T " & T & " " & Bits(T)
-  WriteLine "Q " & Q & " " & Bits(Q)
-  WriteLine "W " & W & " M " & M
-  WriteLine "Mixed " & Mixed & " IntDiv " & IntDiv
-  WriteLine "Big " & Big & " Cmp " & Cmp & " Neg " & Neg
-  WriteLine "SS " & SS
-  WriteLine "Tiny " & Tiny & " " & Bits(Tiny)
-  WriteLine "DD " & DD & " " & Bits(DD)
+  Console.WriteLine "A " & A & " " & Bits(A)
+  Console.WriteLine "B " & B & " " & Bits(B) & " =0.3 " & (B = 0.3)
+  Console.WriteLine "C " & C & " " & Bits(C)
+  Console.WriteLine "P " & P
+  Console.WriteLine "L " & L & " L2 " & L2
+  Console.WriteLine "S " & S & " =0.1 " & (S = 0.1) & " " & Bits(S)
+  Console.WriteLine "SD " & SD & " " & Bits(SD)
+  Console.WriteLine "F " & F & " H " & H
+  Console.WriteLine "N " & N
+  Console.WriteLine "T " & T & " " & Bits(T)
+  Console.WriteLine "Q " & Q & " " & Bits(Q)
+  Console.WriteLine "W " & W & " M " & M
+  Console.WriteLine "Mixed " & Mixed & " IntDiv " & IntDiv
+  Console.WriteLine "Big " & Big & " Cmp " & Cmp & " Neg " & Neg
+  Console.WriteLine "SS " & SS
+  Console.WriteLine "Tiny " & Tiny & " " & Bits(Tiny)
+  Console.WriteLine "DD " & DD & " " & Bits(DD)
   Dim X As Double
   X = 0.1: X = X + 0.2
-  WriteLine "run-time 0.1+0.2 " & Bits(X)
+  Console.WriteLine "run-time 0.1+0.2 " & Bits(X)
   X = 1E+308: X = X * 10 / 10
-  WriteLine "run-time R " & X
+  Console.WriteLine "run-time R " & X
 End Sub

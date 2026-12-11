@@ -26,10 +26,10 @@ Sub Main()
     D = S: F = S: S = D: S = F
     Bytes = S
     R.S = S: Q = R
-    WriteText S: WriteLine S
-    S = ReadLine(): B = AtEnd()
-    S = InKey(): S = ReadKey()
-    Color 14, 1: ResetColor
+    Console.WriteText S: Console.WriteLine S
+    S = Console.ReadLine(): B = Console.AtEnd()
+    S = Console.InKey(): S = Console.ReadKey()
+    Console.Color 14, 1: Console.ResetColor
   End If
-  WriteLine "done"
+  Console.WriteLine "done"
 End Sub

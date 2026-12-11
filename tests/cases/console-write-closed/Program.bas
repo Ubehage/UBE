@@ -1,7 +1,7 @@
 Function Main() As Long
   Dim I As Long
   For I = 1 To 1000
-    WriteLine "nobody reads this"
+    Console.WriteLine "nobody reads this"
   Next I
   Main = 7
 End Function

@@ -1,9 +1,9 @@
 Function Main() As Long
-  WriteText "a"
-  Color 14, 1
-  WriteLine "b"
-  ResetColor
-  Color 99, 0
-  WriteLine Err.Number
-  ResetColor
+  Console.WriteText "a"
+  Console.Color 14, 1
+  Console.WriteLine "b"
+  Console.ResetColor
+  Console.Color 99, 0
+  Console.WriteLine Err.Number
+  Console.ResetColor
 End Function

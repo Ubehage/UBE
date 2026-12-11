@@ -1,21 +1,21 @@
 Function Main() As Long
-  WriteText "a"
+  Console.WriteText "a"
   Console.Color 14, 1
-  WriteText "b"
-  Color 15, 0
-  WriteLine "c"
+  Console.WriteText "b"
+  Console.Color 15, 0
+  Console.WriteLine "c"
   Console.ResetColor
-  WriteLine "d"
-  Color 3, 2
+  Console.WriteLine "d"
+  Console.Color 3, 2
   Err.Clear
-  Color 16, 0
-  WriteLine Err.Number
+  Console.Color 16, 0
+  Console.WriteLine Err.Number
   Err.Clear
-  Color 1, -1
-  WriteLine Err.Number
-  Color 0, 15
-  WriteText "e"
-  ResetColor
-  WriteText "f"
+  Console.Color 1, -1
+  Console.WriteLine Err.Number
+  Console.Color 0, 15
+  Console.WriteText "e"
+  Console.ResetColor
+  Console.WriteText "f"
   Main = 1
 End Function

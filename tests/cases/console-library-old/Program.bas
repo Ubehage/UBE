@@ -1,3 +1,3 @@
 Function Main() As Long
-  WriteLine "x"
+  Console.WriteLine "x"
 End Function

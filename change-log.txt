@@ -1,5 +1,10 @@
 UBE: list of changes, newest first.
 
+- **0.0.89** (2026-12-11): the console's procedures are reached only through `Console` (the owner's rule: the
+  console is an object, made when a console program starts, and its methods are always named with it).
+  `Console.WriteLine "Hi"` works as before; `WriteLine "Hi"` alone is now a name the compiler does not know,
+  unless the program has a `WriteLine` of its own.
+
 - **0.0.88** (2026-12-11): `DateAdd`, `DateDiff` and `DatePart`, measured with VB6:
   - Every interval (`"yyyy"`, `"q"`, `"m"`, `"y"`, `"d"`, `"w"`, `"ww"`, `"h"`, `"n"`, `"s"`), the week settings
     (`vbMonday`, `vbFirstFourDays` and the like) and VB6's errors.

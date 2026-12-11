@@ -12,5 +12,5 @@ Sub Main()
     S = S + Small(12)
   Next I
   T = GetTickCount() - T
-  If (T < 1500) Then WriteLine "fast " & S Else WriteLine "slow " & S & " " & T & " ms"
+  If (T < 1500) Then Console.WriteLine "fast " & S Else Console.WriteLine "slow " & S & " " & T & " ms"
 End Sub

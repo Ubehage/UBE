@@ -4,11 +4,11 @@ Function Main() As Long
   Do While Not Console.AtEnd()
     S = Console.ReadLine()
     N = N + 1
-    WriteLine N & ":" & S & ":" & Len(S)
+    Console.WriteLine N & ":" & S & ":" & Len(S)
   Loop
   S = "kept"
   Err.Clear
-  S = ReadLine()
-  WriteLine Err.Number & " " & S
-  If AtEnd() Then Main = N
+  S = Console.ReadLine()
+  Console.WriteLine Err.Number & " " & S
+  If Console.AtEnd() Then Main = N
 End Function

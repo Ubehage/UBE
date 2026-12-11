@@ -10,7 +10,7 @@ Function T(ByVal X As Date) As String
 End Function
 
 Sub W(ByVal L As String)
-  WriteLine L & ": " & S & " err " & Err.Number
+  Console.WriteLine L & ": " & S & " err " & Err.Number
   S = "-"
   Err.Clear
 End Sub

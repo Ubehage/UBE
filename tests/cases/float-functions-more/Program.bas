@@ -1,19 +1,19 @@
 Option Explicit
 Sub E(ByVal Label As String, ByVal N As Long)
-  WriteLine Label & " err " & N
+  Console.WriteLine Label & " err " & N
 End Sub
 Sub Main()
   Dim D As Double, F As Single, L As Long, I As Integer
-  WriteLine Abs("-2.5") & " " & Int("-2.5") & " " & Fix("2.7") & " " & Round("2.345", 2) & " " & Sgn("-0.5")
-  WriteLine CInt("2.5") & " " & CDbl("0.1") * 3 & " " & CSng("0.1") / 3 & " " & CDbl(7) / 2
-  WriteLine Round(9.995, 2) & " " & Round(-0.004, 2) & " " & Round(1E-20, 2) & " " & Round(123456.789, 1)
-  WriteLine Round(1E-23, 22) & " " & Round(5E-23, 22) & " " & Round(0.1 + 0.2, 2) & " " & Round(-1.5) & " " & Round(-0.4)
+  Console.WriteLine Abs("-2.5") & " " & Int("-2.5") & " " & Fix("2.7") & " " & Round("2.345", 2) & " " & Sgn("-0.5")
+  Console.WriteLine CInt("2.5") & " " & CDbl("0.1") * 3 & " " & CSng("0.1") / 3 & " " & CDbl(7) / 2
+  Console.WriteLine Round(9.995, 2) & " " & Round(-0.004, 2) & " " & Round(1E-20, 2) & " " & Round(123456.789, 1)
+  Console.WriteLine Round(1E-23, 22) & " " & Round(5E-23, 22) & " " & Round(0.1 + 0.2, 2) & " " & Round(-1.5) & " " & Round(-0.4)
   F = 1.005
-  WriteLine Round(F, 2) & " " & Round(F) & " " & Int(F) & " " & Fix(-F) & " " & Abs(-F) & " " & Sgn(F)
+  Console.WriteLine Round(F, 2) & " " & Round(F) & " " & Int(F) & " " & Fix(-F) & " " & Abs(-F) & " " & Sgn(F)
   L = -7
-  WriteLine Round(L, 2) & " " & Int(L) & " " & Fix(L) & " " & Abs(L) & " " & Round(L)
+  Console.WriteLine Round(L, 2) & " " & Int(L) & " " & Fix(L) & " " & Abs(L) & " " & Round(L)
   D = 2.5
-  WriteLine Round(D) + Round(D * 3) & " " & Int(D) * Fix(-D) & " " & CInt(D) + CInt(-D) & " " & CInt(-32768) & " " & CInt(True)
+  Console.WriteLine Round(D) + Round(D * 3) & " " & Int(D) * Fix(-D) & " " & CInt(D) + CInt(-D) & " " & CInt(-32768) & " " & CInt(True)
   On Error Resume Next
   D = -99: D = Abs("abc"): E "Abs abc " & D, Err.Number: Err.Clear
   D = -99: D = Round("x", 1): E "Round x " & D, Err.Number: Err.Clear

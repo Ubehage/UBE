@@ -1,9 +1,9 @@
 Option Explicit
 Sub P(ByVal Label As String, ByVal D As Double)
-  WriteLine Label & "|" & CStr(D) & "|"
+  Console.WriteLine Label & "|" & CStr(D) & "|"
 End Sub
 Sub E(ByVal Label As String, ByVal N As Long)
-  WriteLine Label & "|err " & N & "|"
+  Console.WriteLine Label & "|err " & N & "|"
 End Sub
 Sub Main()
   Dim D As Double, F As Single, X As Double, I As Integer, L As Long, K As Long

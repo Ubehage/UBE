@@ -3,5 +3,5 @@ Enum E
 End Enum
 
 Sub Main()
-  WriteLine VarPtr(A)
+  Console.WriteLine VarPtr(A)
 End Sub

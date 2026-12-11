@@ -1,12 +1,12 @@
 Function Main() As Long
   Dim S As String
-  WriteText "Name: "
-  S = ReadLine()
-  WriteLine "Hello, " & S & " (" & Len(S) & ")"
-  S = ReadLine()
-  WriteLine "[" & S & "]"
-  If AtEnd() Then WriteLine "end"
+  Console.WriteText "Name: "
+  S = Console.ReadLine()
+  Console.WriteLine "Hello, " & S & " (" & Len(S) & ")"
+  S = Console.ReadLine()
+  Console.WriteLine "[" & S & "]"
+  If Console.AtEnd() Then Console.WriteLine "end"
   S = "kept"
-  S = ReadLine()
+  S = Console.ReadLine()
   Main = Err.Number
 End Function

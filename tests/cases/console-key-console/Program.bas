@@ -11,12 +11,12 @@ End Function
 Function Main() As Long
   Dim K As String
   K = Console.ReadKey()
-  WriteLine "read " & Show(K)
+  Console.WriteLine "read " & Show(K)
   Do
     K = Console.InKey()
     If K = "" Then Exit Do
-    WriteLine "key " & Show(K)
+    Console.WriteLine "key " & Show(K)
     Main = Main + 1
   Loop
-  WriteLine "none"
+  Console.WriteLine "none"
 End Function

@@ -3,6 +3,6 @@ Sub Main()
   D = 1
   Select Case D
     Case 1
-      WriteLine "one"
+      Console.WriteLine "one"
   End Select
 End Sub

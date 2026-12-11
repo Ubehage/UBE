@@ -29,9 +29,9 @@ Sub One(ByVal Which As Long, ByVal X As Double, ByVal Y As Double)
   End Select
   N = Err.Number
   If N <> 0 Then
-    WriteLine Which & " " & Bits(X) & Bits(Y) & "err " & N
+    Console.WriteLine Which & " " & Bits(X) & Bits(Y) & "err " & N
   Else
-    WriteLine Which & " " & Bits(X) & Bits(Y) & Bits(R)
+    Console.WriteLine Which & " " & Bits(X) & Bits(Y) & Bits(R)
   End If
 End Sub
 Sub Main()

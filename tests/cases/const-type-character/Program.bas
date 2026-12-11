@@ -8,9 +8,9 @@ Const X% = 7, Y& = X * 2, W$ = T & "d"
 Const Big% = (1 + 2), _
   Last$ = "z"
 Sub Main()
-  WriteLine A & " " & I & " " & S & " " & D & " " & T & " " & L & " " & Z
-  WriteLine CDbl(S) & " " & CDbl(B) & " " & E
-  WriteLine K & " " & Y & " " & W
-  WriteLine (S * 3) & " " & (D * 3)
-  WriteLine Big & " " & Last
+  Console.WriteLine A & " " & I & " " & S & " " & D & " " & T & " " & L & " " & Z
+  Console.WriteLine CDbl(S) & " " & CDbl(B) & " " & E
+  Console.WriteLine K & " " & Y & " " & W
+  Console.WriteLine (S * 3) & " " & (D * 3)
+  Console.WriteLine Big & " " & Last
 End Sub

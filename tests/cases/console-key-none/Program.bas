@@ -2,7 +2,7 @@ Function Main() As Long
   Dim K As String
   Dim I As Long
   For I = 1 To 1000
-    K = InKey()
+    K = Console.InKey()
     If K <> "" Then Main = 100
   Next I
   Main = Main + 1

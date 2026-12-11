@@ -403,7 +403,7 @@ Function H(ByVal D As Double) As String
   H = Right$("000000000000000" & Hex$(PeekLongLong(VarPtr(D))), 16)
 End Function
 Sub Show(ByVal A As Double, ByVal N As Long, ByVal K As Double, ByVal R As Double)
-  WriteLine H(A) & " " & N & " " & H(K) & " " & H(R)
+  Console.WriteLine H(A) & " " & N & " " & H(K) & " " & H(R)
 End Sub
 Sub Main()
   Dim A As Double, R As Double, K As Double

@@ -405,7 +405,7 @@ Sub Check(ByVal N As Long, ByVal K As Double, ByVal R As Double)
     Same = Same + 1
   Else
     Wrong = Wrong + 1
-    WriteLine "K" & N & " const " & K & " run " & R
+    Console.WriteLine "K" & N & " const " & K & " run " & R
   End If
 End Sub
 Sub CheckS(ByVal N As Long, ByVal K As Single, ByVal R As Single)
@@ -413,7 +413,7 @@ Sub CheckS(ByVal N As Long, ByVal K As Single, ByVal R As Single)
     Same = Same + 1
   Else
     Wrong = Wrong + 1
-    WriteLine "K" & N & " const " & K & " run " & R
+    Console.WriteLine "K" & N & " const " & K & " run " & R
   End If
 End Sub
 Sub Main()
@@ -818,5 +818,5 @@ Sub Main()
   DA = (-9.6495645582159096E-133#): DB = (-3.3633130593578477E-121#): D = DA * DB: DK = K398: Check 398, DK, D
   FA = (-1199.51843!): FB = 16613: F = FA * FB: FK = K399: CheckS 399, FK, F
   DA = (-7.3227690923936856E-94#): DB = (-5.8401233097658793E-72#): D = DA * DB: DK = K400: Check 400, DK, D
-  WriteLine "same " & Same & " wrong " & Wrong
+  Console.WriteLine "same " & Same & " wrong " & Wrong
 End Sub

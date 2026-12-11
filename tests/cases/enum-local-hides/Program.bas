@@ -5,12 +5,12 @@ End Enum
 
 Sub Main()
   Const A As Long = 9
-  WriteLine A & " " & E.A
+  Console.WriteLine A & " " & E.A
   Other
 End Sub
 
 Sub Other()
   Dim A As Long
   A = 12
-  WriteLine A & " " & E.A & " " & Module1.A
+  Console.WriteLine A & " " & E.A & " " & Module1.A
 End Sub

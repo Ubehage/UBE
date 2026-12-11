@@ -4,14 +4,14 @@ Sub RD(ByVal T As String)
   D = -99
   Err.Clear
   D = T
-  WriteLine "D<-[" & T & "]|" & CStr(D) & "|" & Err
+  Console.WriteLine "D<-[" & T & "]|" & CStr(D) & "|" & Err
 End Sub
 Sub RS(ByVal T As String)
   Dim F As Single
   F = -99
   Err.Clear
   F = T
-  WriteLine "F<-[" & T & "]|" & CStr(F) & "|" & Err
+  Console.WriteLine "F<-[" & T & "]|" & CStr(F) & "|" & Err
 End Sub
 Sub Main()
   Dim D As Double
@@ -65,23 +65,23 @@ Sub Main()
   RS "x"
   Err.Clear
   D = "9007199254740993"
-  WriteLine "2^53+1 " & CStr(D - 9007199254740992#)
+  Console.WriteLine "2^53+1 " & CStr(D - 9007199254740992#)
   D = "9007199254740995"
-  WriteLine "2^53+3 " & CStr(D - 9007199254740992#)
+  Console.WriteLine "2^53+3 " & CStr(D - 9007199254740992#)
   D = "9007199254740993.0000000000000000000000000000001"
-  WriteLine "2^53+1+ " & CStr(D - 9007199254740992#)
+  Console.WriteLine "2^53+1+ " & CStr(D - 9007199254740992#)
   D = "0.1"
   E = "0.2"
   D = D + E
-  WriteLine "0.1+0.2 " & CStr(D) & " " & (D = 0.3) & " " & (D = 0.1 + 0.2)
+  Console.WriteLine "0.1+0.2 " & CStr(D) & " " & (D = 0.3) & " " & (D = 0.1 + 0.2)
   F = "16777217"
-  WriteLine "F 2^24+1 " & CStr(F - 16777216)
+  Console.WriteLine "F 2^24+1 " & CStr(F - 16777216)
   F = "16777219"
-  WriteLine "F 2^24+3 " & CStr(F - 16777216)
+  Console.WriteLine "F 2^24+3 " & CStr(F - 16777216)
   F = "0.1"
-  WriteLine "F 0.1 = 0.1! " & (F = 0.1!)
+  Console.WriteLine "F 0.1 = 0.1! " & (F = 0.1!)
   D = "0." & String$(400, "0") & "1"
-  WriteLine "tiny " & CStr(D) & " " & Err
+  Console.WriteLine "tiny " & CStr(D) & " " & Err
   D = String$(5000, "9") & "E-4700"
-  WriteLine "many nines " & CStr(D) & " " & Err
+  Console.WriteLine "many nines " & CStr(D) & " " & Err
 End Sub

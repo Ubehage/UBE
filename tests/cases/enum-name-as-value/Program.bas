@@ -3,5 +3,5 @@ Enum E
 End Enum
 
 Sub Main()
-  WriteLine E
+  Console.WriteLine E
 End Sub

@@ -4,19 +4,19 @@ Sub S(ByVal X As Double)
   C = 7
   Err.Clear
   C = X
-  WriteLine CStr(C) & " " & Err
+  Console.WriteLine CStr(C) & " " & Err
 End Sub
 Sub M(ByVal A As Currency, ByVal B As Currency)
   Dim C As Currency
   C = 7
   Err.Clear
   C = A * B
-  WriteLine CStr(C) & " " & Err
+  Console.WriteLine CStr(C) & " " & Err
 End Sub
 Sub R(ByVal A As Currency)
   Dim L As LongLong
   L = A
-  WriteLine CStr(L)
+  Console.WriteLine CStr(L)
 End Sub
 Sub Main()
   S 0.010319531636619188

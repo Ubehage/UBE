@@ -17,7 +17,7 @@ Function H(ByVal D As Double) As String
 End Function
 
 Sub W(ByVal L As String)
-  WriteLine L & ": " & S & " err " & Err.Number
+  Console.WriteLine L & ": " & S & " err " & Err.Number
 End Sub
 
 Sub P0()

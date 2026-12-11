@@ -20203,5 +20203,5 @@ Sub Main()
   S = S + Big.M19700
   S = S + Big.M19800
   S = S + Big.M19900
-  WriteLine S & " " & M19999
+  Console.WriteLine S & " " & M19999
 End Sub

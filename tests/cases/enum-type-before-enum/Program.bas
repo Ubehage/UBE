@@ -8,5 +8,5 @@ End Enum
 Sub Main()
   Dim X As T
   X.M = A
-  WriteLine X.M & " " & Len(X)
+  Console.WriteLine X.M & " " & Len(X)
 End Sub

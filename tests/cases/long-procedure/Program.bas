@@ -1,2 +1,2 @@
-  WriteLine S
+  Console.WriteLine S
 End Sub

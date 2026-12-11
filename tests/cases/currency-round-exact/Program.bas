@@ -2,10 +2,10 @@ Option Explicit
 Sub T(ByVal A As Currency)
   Dim C As Currency
   Dim P As Long
-  C = 7: Err.Clear: C = Int(A): WriteLine CStr(C) & " " & Err
-  C = 7: Err.Clear: C = Fix(A): WriteLine CStr(C) & " " & Err
+  C = 7: Err.Clear: C = Int(A): Console.WriteLine CStr(C) & " " & Err
+  C = 7: Err.Clear: C = Fix(A): Console.WriteLine CStr(C) & " " & Err
   For P = 0 To 3
-    C = 7: Err.Clear: C = Round(A, P): WriteLine CStr(C) & " " & Err
+    C = 7: Err.Clear: C = Round(A, P): Console.WriteLine CStr(C) & " " & Err
   Next P
 End Sub
 Sub Main()

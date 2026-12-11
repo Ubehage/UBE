@@ -45,31 +45,31 @@ Enum E
 End Enum
 
 Sub Opt(Optional ByVal C As Currency = 2.5, Optional ByVal D As Currency = 1 / 3, Optional ByVal F As Currency = 2.5@)
-  WriteLine "Opt " & C & " " & D & " " & F & " " & (C + 0.00001)
+  Console.WriteLine "Opt " & C & " " & D & " " & F & " " & (C + 0.00001)
 End Sub
 
 Sub Main()
   Dim A(2.5@) As Long
   Dim B(3.5@) As Long
   Dim T(1.5@ To 4.5@) As Long
-  WriteLine "K1 " & K1 & " " & (K1 + 0.00001): WriteLine "K2 " & K2 & " " & (K2 + 0.00001): WriteLine "K3 " & K3 & " " & (K3 + 0.00001)
-  WriteLine "K4 " & K4 & " " & (K4 + 0.00001): WriteLine "K5 " & K5 & " " & (K5 + 0.00001): WriteLine "K6 " & K6 & " " & (K6 + 0.00001)
-  WriteLine "K7 " & K7 & " " & (K7 + 0.00001): WriteLine "K8 " & K8: WriteLine "K9 " & K9 & " " & (K9 + 0.00001): WriteLine "K10 " & K10 & " " & (K10 + 0.00001)
-  WriteLine "K11 " & K11 & " " & (K11 + 0.00001): WriteLine "K12 " & K12 & " " & (K12 + 0.00001): WriteLine "K13 " & K13: WriteLine "K14 " & K14 & " " & (K14 + 0.00001)
-  WriteLine "K17 " & K17 & " " & (K17 + 0.00001): WriteLine "K19 " & K19: WriteLine "K20 " & K20: WriteLine "K21 " & K21
-  WriteLine "K23 " & K23 & " " & (K23 + 0.00001): WriteLine "K24 " & K24: WriteLine "K25 " & K25 & " " & (K25 + 0.00001): WriteLine "K26 " & K26 & " " & (K26 + 0.00001)
-  WriteLine "K27 " & K27: WriteLine "K28 " & K28: WriteLine "K29 " & K29: WriteLine "K31 " & K31 & " " & (K31 + 0.00001): WriteLine "K32 " & K32 & " " & (K32 + 0.00001)
-  WriteLine "K33 " & K33: WriteLine "K34 " & K34 & " " & (K34 + 0.00001): WriteLine "K35 " & K35: WriteLine "K36 " & K36 & " " & (K36 + 0.00001)
-  WriteLine "K37 " & K37: WriteLine "K38 " & K38 & " " & (K38 + 0.00001): WriteLine "K39 " & K39 & " " & (K39 + 0.00001): WriteLine "K40 " & K40
-  WriteLine "K41 " & K41: WriteLine "K42 " & K42: WriteLine "K43 " & K43
-  WriteLine "E1 " & E1 & " E2 " & E2
-  WriteLine "A " & UBound(A) & " B " & UBound(B) & " T " & LBound(T) & " " & UBound(T)
+  Console.WriteLine "K1 " & K1 & " " & (K1 + 0.00001): Console.WriteLine "K2 " & K2 & " " & (K2 + 0.00001): Console.WriteLine "K3 " & K3 & " " & (K3 + 0.00001)
+  Console.WriteLine "K4 " & K4 & " " & (K4 + 0.00001): Console.WriteLine "K5 " & K5 & " " & (K5 + 0.00001): Console.WriteLine "K6 " & K6 & " " & (K6 + 0.00001)
+  Console.WriteLine "K7 " & K7 & " " & (K7 + 0.00001): Console.WriteLine "K8 " & K8: Console.WriteLine "K9 " & K9 & " " & (K9 + 0.00001): Console.WriteLine "K10 " & K10 & " " & (K10 + 0.00001)
+  Console.WriteLine "K11 " & K11 & " " & (K11 + 0.00001): Console.WriteLine "K12 " & K12 & " " & (K12 + 0.00001): Console.WriteLine "K13 " & K13: Console.WriteLine "K14 " & K14 & " " & (K14 + 0.00001)
+  Console.WriteLine "K17 " & K17 & " " & (K17 + 0.00001): Console.WriteLine "K19 " & K19: Console.WriteLine "K20 " & K20: Console.WriteLine "K21 " & K21
+  Console.WriteLine "K23 " & K23 & " " & (K23 + 0.00001): Console.WriteLine "K24 " & K24: Console.WriteLine "K25 " & K25 & " " & (K25 + 0.00001): Console.WriteLine "K26 " & K26 & " " & (K26 + 0.00001)
+  Console.WriteLine "K27 " & K27: Console.WriteLine "K28 " & K28: Console.WriteLine "K29 " & K29: Console.WriteLine "K31 " & K31 & " " & (K31 + 0.00001): Console.WriteLine "K32 " & K32 & " " & (K32 + 0.00001)
+  Console.WriteLine "K33 " & K33: Console.WriteLine "K34 " & K34 & " " & (K34 + 0.00001): Console.WriteLine "K35 " & K35: Console.WriteLine "K36 " & K36 & " " & (K36 + 0.00001)
+  Console.WriteLine "K37 " & K37: Console.WriteLine "K38 " & K38 & " " & (K38 + 0.00001): Console.WriteLine "K39 " & K39 & " " & (K39 + 0.00001): Console.WriteLine "K40 " & K40
+  Console.WriteLine "K41 " & K41: Console.WriteLine "K42 " & K42: Console.WriteLine "K43 " & K43
+  Console.WriteLine "E1 " & E1 & " E2 " & E2
+  Console.WriteLine "A " & UBound(A) & " B " & UBound(B) & " T " & LBound(T) & " " & UBound(T)
   Opt
   Opt 1.25@
   Select Case 2.5@
     Case K1
-      WriteLine "case K1"
+      Console.WriteLine "case K1"
     Case K3
-      WriteLine "case K3"
+      Console.WriteLine "case K3"
   End Select
 End Sub

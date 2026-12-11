@@ -3,7 +3,7 @@ Function Main() As Long
   Dim L As Long
   L = 300
   B = L
-  WriteLine Err.Number
-  WriteLine "after"
+  Console.WriteLine Err.Number
+  Console.WriteLine "after"
   Main = Err.Number
 End Function

@@ -2,5 +2,5 @@
 # what is missing, no crash.
 compiler-exit = 1
 library = lib
-message = {source}(4,17): error:
+message = {source}(4,25): error:
 message = Str of a Double needs StringStrDouble in the module Strings

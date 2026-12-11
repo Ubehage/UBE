@@ -1,6 +1,6 @@
 Option Explicit
 Sub Show(ByVal S As String)
-  WriteLine S
+  Console.WriteLine S
 End Sub
 Sub Main()
   Dim F As Single, D As Double
