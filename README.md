@@ -36,6 +36,24 @@ The road ahead:
 
 **Where UBE is today:** the compiler builds itself.
 
+### "Hello World!" in UBE
+```vb
+Option Explicit
+
+Function Main() As Long
+  Dim Answer As String
+
+  Console.WriteLine "Hello world!"
+  Console.WriteText "Type a number: "
+  Answer = Console.ReadLine()
+  Console.WriteLine "You typed " & Answer & ". It is the exit code."
+  Main = Val(Answer)
+End Function
+```
+  
+`Hello.exe` is a native 64-bit program of about 40 KB that needs no runtime DLL. A program starts in `Sub Main()`, or in `Function Main() As Long`, whose value is the program's exit code: after the run above, `echo %ERRORLEVEL%` in the command prompt shows 42.
+
+### Progress Log
 - **Milestone (2026-12-10, UBE 0.0.63): UBE compiles itself.** The seed, made by VB6, compiles UBE's own source into a native 64-bit `ube.exe`. That compiler compiles the same source again into the very same program, in about 27 seconds.
 
 - **Works today:** a real 64-bit program of a few KB, with no runtime DLL. What the compiler understands so far:
@@ -114,41 +132,6 @@ The repository's folders:
 - `media`: the logo and the icon.
 - `change-log.txt`: the list of changes.
 
-## A first program
-
-UBE already makes real console programs. Save this as `Hello.bas`:
-
-```vb
-Option Explicit
-
-Function Main() As Long
-  Dim Answer As String
-
-  Console.WriteLine "Hello world!"
-  Console.WriteText "Type a number: "
-  Answer = Console.ReadLine()
-  Console.WriteLine "You typed " & Answer & ". It is the exit code."
-  Main = Val(Answer)
-End Function
-```
-
-Compile it and run it:
-
-```
-ube Hello.bas Hello.exe
-Hello.exe
-```
-
-```
-Hello world!
-Type a number: 42
-You typed 42. It is the exit code.
-```
-
-`WriteLine`, `WriteText` and `ReadLine` come from `Console`, a module of UBE's standard library. `Hello.exe` is
-a native 64-bit program of about 40 KB that needs no runtime DLL. A program starts in
-`Sub Main()`, or in `Function Main() As Long`, whose value is the program's exit code: after the run above,
-`echo %ERRORLEVEL%` in the command prompt shows 42.
 
 ## Changes
 
