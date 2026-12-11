@@ -1,4 +1,4 @@
-# A Variant compared is refused for now, with what is supported (0.0.97).
+# A Variant in Select Case is refused for now, with what is supported (0.0.98).
 compiler-exit = 1
-message = {source}(6,6): error:
+message = {source}(6,15): error:
 message = V is a Variant; using its value here is not supported yet

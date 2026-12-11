@@ -1,7 +1,7 @@
-' A Variant operation in a comparison is not supported yet (0.0.97).
+' A Variant operation in a string function is not supported yet (0.0.98).
 Option Explicit
 Sub Main()
   Dim V
-  Dim L As Long
-  If (V + 1) > 1 Then L = 1
+  Dim S As String
+  S = Left$(V + 1, 1)
 End Sub

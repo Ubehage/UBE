@@ -1576,8 +1576,15 @@ Private Function FirstName(Unit As SourceUnit, ByVal Token As Long) As String
   If SymbolIs(Unit, Token, ".") Then FirstName = ("." & TokenText(Unit, (Token + 1))) Else FirstName = TokenText(Unit, Token)
 End Function
 
-'Records that a Variant's value cannot be used where Token (the first token of its name) stands yet.
+'Records that a Variant's value cannot be used where Token (the first token of its name, or the operator of a
+'Variant operation) stands yet.
 Private Sub ReportVariantValue(Unit As SourceUnit, ByVal Token As Long)
+  If (((Unit.Tokens(Token).Kind <> TOKEN_NAME) And Not SymbolIs(Unit, Token, ".")) Or TokenIs(Unit, Token, "not") Or TokenIs(Unit, Token, "and") Or _
+    TokenIs(Unit, Token, "or") Or TokenIs(Unit, Token, "xor") Or TokenIs(Unit, Token, "eqv") Or TokenIs(Unit, Token, "imp") Or TokenIs(Unit, Token, "mod")) Then
+    SetErrorAt Unit, Token, "This " & TokenText(Unit, Token) & " has a Variant, so it gives a Variant; using that here is not supported yet " & _
+      "(so far it can be stored, joined with &, passed, given to Len and used as a condition)."
+    Exit Sub
+  End If
   SetErrorAt Unit, Token, FirstName(Unit, Token) & " is a Variant; using its value here is not supported yet (so far a Variant's value " & _
     "can be stored, joined with &, passed, given to Len and used as a condition)."
 End Sub
@@ -5124,9 +5131,17 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
         ElseIf Not CheckLen(Unit, Node) Then
           Exit Function
         End If
-      Case NODE_NEGATE, NODE_ADD, NODE_SUBTRACT, NODE_MULTIPLY, NODE_DIVIDE, NODE_INT_DIVIDE, NODE_MOD, NODE_POWER
+      Case NODE_NEGATE, NODE_ADD, NODE_SUBTRACT, NODE_MULTIPLY, NODE_DIVIDE, NODE_INT_DIVIDE, NODE_MOD, NODE_POWER, NODE_COMPARE, _
+        NODE_NOT, NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP
         'With a Variant operand, a Variant operation that gives a Variant (VB6).
         If HasVariantOperand(Unit, Node) Then
+          If Not MakeVariantOperation(Unit, Scope, Node) Then Exit Function
+          If Not CheckRecordUse(Unit, Scope, Node, Top) Then Exit Function
+        End If
+      Case NODE_CONCAT
+        'Two Variants joined give a Variant: Null & Null is Null (VB6). With one, the Variant is read as text.
+        If (VariantReadType(Unit, Unit.Nodes(Node).FirstChild) = READ_VARIANT_PENDING) And _
+          (VariantReadType(Unit, Unit.Nodes(Node).LastChild) = READ_VARIANT_PENDING) Then
           If Not MakeVariantOperation(Unit, Scope, Node) Then Exit Function
           If Not CheckRecordUse(Unit, Scope, Node, Top) Then Exit Function
         End If
@@ -5294,7 +5309,8 @@ Private Function HasVariantOperand(Unit As SourceUnit, ByVal Node As Long) As Bo
   End If
 End Function
 
-'Makes an operator with a Variant operand (Node: + - * / \ Mod ^ or negation) a NODE_VARIANT_OPERATION: the
+'Makes an operator with a Variant operand (Node: + - * / \ Mod ^, negation, a comparison, Not, And, Or, Xor,
+'Eqv, Imp, or & of two Variants) a NODE_VARIANT_OPERATION: the
 'library's VariantArithmetic works it out as VB6 does, and it gives a Variant. A Variant operand is passed
 'itself; another gets a Variant of its own with the VarType VB6 gives it (VariantKindOf). Returns False after
 'recording an error.
@@ -5308,8 +5324,17 @@ Private Function MakeVariantOperation(Unit As SourceUnit, Scope As NameScope, By
     Exit Function
   End If
   Unit.Nodes(Node).Offset = VariantOperandKind(Unit, Unit.Nodes(Node).FirstChild)
-  If (Unit.Nodes(Node).Kind <> NODE_NEGATE) Then Unit.Nodes(Node).Index = VariantOperandKind(Unit, Unit.Nodes(Node).LastChild)
+  If ((Unit.Nodes(Node).Kind <> NODE_NEGATE) And (Unit.Nodes(Node).Kind <> NODE_NOT)) Then Unit.Nodes(Node).Index = VariantOperandKind(Unit, Unit.Nodes(Node).LastChild)
   Unit.Nodes(Node).Extra = Unit.Nodes(Node).Kind
+  If (Unit.Nodes(Node).Kind = NODE_COMPARE) Then
+    'The library's code for a comparison: 100 + the comparison, + 10 and + 20 for a typed first and second
+    'operand (VB6 compares a String and a number by which of them is a Variant, VariantCompare).
+    Unit.Nodes(Node).Extra = (100 + Unit.Nodes(Node).Flags)
+    If (Unit.Nodes(Node).Offset <> 0) Then Unit.Nodes(Node).Extra = (Unit.Nodes(Node).Extra + 10)
+    If (Unit.Nodes(Node).Index <> 0) Then Unit.Nodes(Node).Extra = (Unit.Nodes(Node).Extra + 20)
+  End If
+  'Its Flags mean nothing now (a comparison's are in Extra; CALL_TARGET must not be read there).
+  Unit.Nodes(Node).Flags = 0
   Unit.Nodes(Node).Kind = NODE_VARIANT_OPERATION
   Unit.Nodes(Node).Link = Procedure
   MakeVariantOperation = RequireStrings(Unit, Scope, Unit.Nodes(Node).Token)
@@ -5570,8 +5595,8 @@ Private Function ExpressionStart(Unit As SourceUnit, ByVal Node As Long) As Long
       Case NODE_ADD, NODE_SUBTRACT, NODE_MULTIPLY, NODE_DIVIDE, NODE_INT_DIVIDE, NODE_MOD, NODE_COMPARE, NODE_CONCAT, NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP, NODE_POWER
         Node = Unit.Nodes(Node).FirstChild
       Case NODE_VARIANT_OPERATION
-        'As its operator did (negation starts at its sign).
-        If (Unit.Nodes(Node).Extra = NODE_NEGATE) Then Exit Do
+        'As its operator did (negation and Not start at their own token).
+        If ((Unit.Nodes(Node).Extra = NODE_NEGATE) Or (Unit.Nodes(Node).Extra = NODE_NOT)) Then Exit Do
         Node = Unit.Nodes(Node).FirstChild
       Case Else
         Exit Do

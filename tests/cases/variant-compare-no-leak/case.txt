@@ -1,0 +1,4 @@
+# Variant comparisons and & of Variants free their Strings, 2 million times within 32 MB (0.0.98).
+compiler-exit = 0
+program-exit = 0
+program-memory-limit = 32

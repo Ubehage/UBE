@@ -1,4 +1,4 @@
-# A Variant operation compared is refused for now, named by its operator (0.0.97).
+# A Variant operation in Left$ is refused for now, named by its operator (0.0.98).
 compiler-exit = 1
-message = {source}(6,7): error:
+message = {source}(6,15): error:
 message = This + has a Variant, so it gives a Variant; using that here is not supported yet

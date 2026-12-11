@@ -331,6 +331,23 @@ Private Function VariantArithmetic(ByVal Operation As Long, Left As Variant, Rig
   Dim T As Date
 
   On Error GoTo Failed
+  If (Operation >= 100) Then
+    VariantArithmetic = VariantCompare(Operation, Left, Right)
+    Exit Function
+  End If
+  If ((Operation >= 15) And (Operation <= 20)) Then
+    VariantArithmetic = VariantLogic(Operation, Left, Right)
+    Exit Function
+  End If
+  If (Operation = 64) Then
+    '&: Null & Null is Null, else the two as text (Null as "").
+    If ((Left.Kind = 1) And (Right.Kind = 1)) Then
+      VariantArithmetic = Null
+    Else
+      VariantArithmetic = VariantToText(Left) & VariantToText(Right)
+    End If
+    Exit Function
+  End If
   If (Operation = 8) Then
     'Negation: 0 - the value, with 0 an Integer (VB6: -True is 1, -Byte an Integer, -"5" a Double).
     Zero = 0
@@ -439,6 +456,234 @@ Private Function VariantArithmetic(ByVal Operation As Long, Left As Variant, Rig
   Exit Function
 Failed:
   Err.Raise Err.Number
+End Function
+
+'Returns the result of a comparison with a Variant (VariantArithmetic; Operation: 100 + the comparison, 1 =,
+'2 <>, 3 <, 4 >, 5 <=, 6 >=, plus 10 when Left is a typed value and 20 when Right is one), as VB6 compares
+'(measured 2026-12-11): Null with anything is Null; Empty is "" against a String, else 0; two Strings compare
+'by their characters' codes; two numbers (Booleans and Dates too) by value; a String and a number compare as
+'text when the String is a typed value, as numbers when the number is a typed value and the String reads as
+'one, and otherwise the number is the smaller. A Boolean (True or False) or Null.
+Private Function VariantCompare(ByVal Operation As Long, Left As Variant, Right As Variant) As Variant
+  Dim Which As Long
+  Dim LeftKind As Long
+  Dim RightKind As Long
+  Dim Order As Long
+  Dim LeftText As String
+  Dim RightText As String
+  Dim DA As Double
+  Dim DB As Double
+
+  On Error GoTo Failed
+  Which = (Operation Mod 10)
+  If ((Left.Kind = 1) Or (Right.Kind = 1)) Then
+    VariantCompare = Null
+    Exit Function
+  End If
+  LeftKind = Left.Kind
+  RightKind = Right.Kind
+  'Empty: "" against a String, else 0 (an Integer).
+  If (LeftKind = 0) Then
+    If (RightKind = 8) Then LeftKind = 8 Else LeftKind = 2
+  End If
+  If (RightKind = 0) Then
+    If (LeftKind = 8) Then RightKind = 8 Else RightKind = 2
+  End If
+  If ((LeftKind = 8) And (RightKind = 8)) Then
+    Order = TextOrder(VariantToText(Left), VariantToText(Right))
+  ElseIf ((LeftKind <> 8) And (RightKind <> 8)) Then
+    Order = NumberOrder(Left, Right)
+  ElseIf ((((Operation \ 10) Mod 10) = 1) And (LeftKind = 8)) Or ((((Operation \ 10) Mod 10) = 2) And (RightKind = 8)) Then
+    'The String is a typed value: the number is compared as text.
+    Order = TextOrder(VariantToString(Left), VariantToString(Right))
+  ElseIf ((((Operation \ 10) Mod 10) = 1) And IsNumberText(VariantToText(Right))) Or ((((Operation \ 10) Mod 10) = 2) And IsNumberText(VariantToText(Left))) Then
+    'The number is a typed value and the String reads as one.
+    DA = VariantToDouble(Left)
+    DB = VariantToDouble(Right)
+    If (DA < DB) Then
+      Order = -1
+    ElseIf (DA > DB) Then
+      Order = 1
+    End If
+  ElseIf (LeftKind = 8) Then
+    Order = 1
+  Else
+    Order = -1
+  End If
+  Select Case Which
+    Case 1
+      VariantCompare = (Order = 0)
+    Case 2
+      VariantCompare = (Order <> 0)
+    Case 3
+      VariantCompare = (Order < 0)
+    Case 4
+      VariantCompare = (Order > 0)
+    Case 5
+      VariantCompare = (Order <= 0)
+    Case Else
+      VariantCompare = (Order >= 0)
+  End Select
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns -1, 0 or 1 as First is before, the same as or after Second, by their characters' codes.
+Private Function TextOrder(ByVal First As String, ByVal Second As String) As Long
+  If (First < Second) Then
+    TextOrder = -1
+  ElseIf (First > Second) Then
+    TextOrder = 1
+  End If
+End Function
+
+'Returns -1, 0 or 1 as the number in First is smaller than, equal to or larger than the one in Second: whole
+'numbers (and Booleans) exactly, a Currency with a whole number or a Currency as Currencies, else as Doubles.
+Private Function NumberOrder(First As Variant, Second As Variant) As Long
+  Dim A As LongLong
+  Dim B As LongLong
+  Dim CA As Currency
+  Dim CB As Currency
+  Dim DA As Double
+  Dim DB As Double
+  Dim FirstClass As Long
+  Dim SecondClass As Long
+
+  On Error GoTo Failed
+  FirstClass = VariantClass(First.Kind)
+  SecondClass = VariantClass(Second.Kind)
+  If (IsWholeClass(FirstClass) And IsWholeClass(SecondClass)) Then
+    A = VariantToWhole(First)
+    B = VariantToWhole(Second)
+    If (A < B) Then
+      NumberOrder = -1
+    ElseIf (A > B) Then
+      NumberOrder = 1
+    End If
+  ElseIf (((FirstClass = 6) Or IsWholeClass(FirstClass)) And ((SecondClass = 6) Or IsWholeClass(SecondClass))) Then
+    CA = VariantToCurrency(First)
+    CB = VariantToCurrency(Second)
+    If (CA < CB) Then
+      NumberOrder = -1
+    ElseIf (CA > CB) Then
+      NumberOrder = 1
+    End If
+  Else
+    DA = VariantToDouble(First)
+    DB = VariantToDouble(Second)
+    If (DA < DB) Then
+      NumberOrder = -1
+    ElseIf (DA > DB) Then
+      NumberOrder = 1
+    End If
+  End If
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Tells whether a String reads as a number (as a store into a Double reads it).
+Private Function IsNumberText(ByVal Text As String) As Boolean
+  Dim D As Double
+
+  On Error GoTo NoNumber
+  D = Text
+  IsNumberText = True
+  Exit Function
+NoNumber:
+End Function
+
+'Returns the result of Not, And, Or, Xor, Eqv or Imp with a Variant (VariantArithmetic; Operation: the
+'compiler's node kind, 15 to 20; Not gets its operand twice), as VB6 works it out (measured 2026-12-11): two
+'Booleans give a Boolean; otherwise the bits of whole numbers, of the larger type of the two (Empty and a
+'Boolean count as Integers, a Byte stays a Byte: Not 5 is 250; any other type as a Long, or a LongLong when
+'it does not fit one). With Null: Not Null, Xor and Eqv are Null; Null And 0 is 0 (False), Null Or -1 is -1
+'(True), Null Imp -1 is -1 and 0 Imp Null is -1; any other is Null.
+Private Function VariantLogic(ByVal Operation As Long, Left As Variant, Right As Variant) As Variant
+  Dim LeftClass As Long
+  Dim RightClass As Long
+  Dim Result As Long
+  Dim A As LongLong
+  Dim B As LongLong
+  Dim W As LongLong
+  Dim Truth As Boolean
+
+  On Error GoTo Failed
+  If ((Left.Kind = 1) Or (Right.Kind = 1)) Then
+    VariantLogic = Null
+    If ((Operation = 15) Or (Operation = 18) Or (Operation = 19)) Then Exit Function
+    If ((Left.Kind = 1) And (Right.Kind = 1)) Then Exit Function
+    If (Left.Kind = 1) Then
+      B = VariantToWhole(Right)
+      If (((Operation = 16) And (B = 0)) Or ((Operation = 17) And (B = -1)) Or ((Operation = 20) And (B = -1))) Then VariantLogic = Right
+    Else
+      A = VariantToWhole(Left)
+      If (((Operation = 16) And (A = 0)) Or ((Operation = 17) And (A = -1))) Then VariantLogic = Left
+      If ((Operation = 20) And (A = 0)) Then
+        If (Left.Kind = 11) Then
+          Truth = True
+          VariantLogic = Truth
+        Else
+          VariantLogic = FitWhole(-1, VariantLogicClass(VariantClass(Left.Kind)))
+        End If
+      End If
+    End If
+    Exit Function
+  End If
+  If ((Left.Kind = 11) And (Right.Kind = 11)) Then
+    Truth = LogicOf(Operation, (Left.Number <> 0), (Right.Number <> 0))
+    VariantLogic = Truth
+    Exit Function
+  End If
+  LeftClass = VariantLogicClass(VariantClass(Left.Kind))
+  RightClass = VariantLogicClass(VariantClass(Right.Kind))
+  Result = LargerWhole(LeftClass, RightClass)
+  A = VariantToWhole(Left)
+  B = VariantToWhole(Right)
+  Select Case Operation
+    Case 15
+      W = (Not A)
+    Case 16
+      W = (A And B)
+    Case 17
+      W = (A Or B)
+    Case 18
+      W = (A Xor B)
+    Case 19
+      W = (A Eqv B)
+    Case Else
+      W = (A Imp B)
+  End Select
+  If (Result = 17) Then W = (W And 255)
+  VariantLogic = FitWhole(W, Result)
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns the type a kind (a VariantClass) counts as in Not, And, Or and the like: a whole number as it is, any
+'other as a Long.
+Private Function VariantLogicClass(ByVal Kind As Long) As Long
+  If IsWholeClass(Kind) Then VariantLogicClass = Kind Else VariantLogicClass = 3
+End Function
+
+'Returns Not, And, Or, Xor, Eqv or Imp (Operation 15 to 20; Not of First) of two truth values.
+Private Function LogicOf(ByVal Operation As Long, ByVal First As Boolean, ByVal Second As Boolean) As Boolean
+  Select Case Operation
+    Case 15
+      LogicOf = Not First
+    Case 16
+      LogicOf = (First And Second)
+    Case 17
+      LogicOf = (First Or Second)
+    Case 18
+      LogicOf = (First Xor Second)
+    Case 19
+      LogicOf = (First Eqv Second)
+    Case Else
+      LogicOf = (First Imp Second)
+  End Select
 End Function
 
 'Tells whether a kind (a VariantClass) is a Byte or an Integer: a Single with one stays a Single (VB6).

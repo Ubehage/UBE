@@ -4280,7 +4280,7 @@ Private Sub EmitVariantOperation(Unit As SourceUnit, State As EmitState, ByVal N
   'Its String from before is freed now, the last as the procedure ends (EmitFreeStrings).
   AddLine State, "  notail call void " & RecordRoutine(Unit, State, TypeNode, "free") & "(ptr %ctx, ptr " & Record & ")"
   LeftPlace = VariantOperandPlace(Unit, State, Node, Unit.Nodes(Node).FirstChild, Unit.Nodes(Node).Offset, Prefix)
-  If (Unit.Nodes(Node).Extra = NODE_NEGATE) Then
+  If ((Unit.Nodes(Node).Extra = NODE_NEGATE) Or (Unit.Nodes(Node).Extra = NODE_NOT)) Then
     RightPlace = LeftPlace
   Else
     RightPlace = VariantOperandPlace(Unit, State, Node, Unit.Nodes(Node).LastChild, Unit.Nodes(Node).Index, Prefix)
@@ -4291,7 +4291,7 @@ Private Sub EmitVariantOperation(Unit As SourceUnit, State As EmitState, ByVal N
   AddLine State, "  notail call void " & CalledName(Unit, State, Procedure, False) & "(ptr %ctx, ptr " & Record & ", " & IRType(TYPE_LONG) & " " & _
     CStr(Unit.Nodes(Node).Extra) & ", ptr " & LeftPlace & ", ptr " & RightPlace & ")"
   If (Unit.Nodes(Node).Offset <> 0) Then EmitReleaseTemp State, "%v" & CStr(Unit.Nodes(Node).FirstChild) & ".t"
-  If ((Unit.Nodes(Node).Extra <> NODE_NEGATE) And (Unit.Nodes(Node).Index <> 0)) Then EmitReleaseTemp State, "%v" & CStr(Unit.Nodes(Node).LastChild) & ".t"
+  If (Unit.Nodes(Node).Index <> 0) Then EmitReleaseTemp State, "%v" & CStr(Unit.Nodes(Node).LastChild) & ".t"
   EmitRaisedCheck State, Name, Prefix
   EmitRestoreError State, Saved
   State.Values(Node) = Record

@@ -1,5 +1,15 @@
 UBE: list of changes, newest first.
 
+- **0.0.98** (2026-12-11): comparisons and logic with Variants, as in VB6.
+  - `= <> < > <= >=` with a Variant give a Variant Boolean, or `Null` when either side is Null (a condition
+    then counts as False). Two Strings compare by their characters, two numbers by value. A String and a
+    number compare as VB6 does: as text when the String is a typed one (`V < "9"` with V = 10 is True), as
+    numbers when the number is typed and the String reads as one, and otherwise the number is the smaller.
+  - `Not`, `And`, `Or`, `Xor`, `Eqv` and `Imp` with a Variant: Booleans give a Boolean, numbers their bits
+    (`Not` of the Byte 5 is 250). Null gives Null, but `Null And False` is False and `Null Or True` True.
+  - `&` of two Variants gives a Variant: `Null & Null` is Null.
+  - Not yet: Variants in `Select Case`, `CStr`, `CLng` and the string functions.
+
 - **0.0.97** (2026-12-11): arithmetic with Variants, as in VB6 (the owner's decision).
   - `+ - * / \ Mod ^` and negation take Variants, and give a Variant whose type VB6's rules decide:
     Integer + Integer is an Integer, Single + Long a Double, Date + 1 a Date, Date - Date a Double.
