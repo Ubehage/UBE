@@ -1,0 +1,4 @@
+# A Currency number in an array bound (a constant) comes with T19.6d.
+compiler-exit = 1
+message = {source}(2,9): error:
+message = not supported yet

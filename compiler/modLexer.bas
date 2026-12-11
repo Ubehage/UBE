@@ -204,8 +204,8 @@ End Function
 
 'Reads a number: decimal digits, or &H and hex digits, or &O and octal digits; then a type character
 '% (Integer), & (Long) or && (LongLong) may follow, with nothing between. Checks that its value fits
-'(modNumber). A decimal number with a point or an exponent, or ending in ! (Single) or # (Double), is a
-'TOKEN_FLOAT, checked by modFloat. Returns False after an error.
+'(modNumber). A decimal number with a point or an exponent, or ending in ! (Single), # (Double) or @ (Currency),
+'is a TOKEN_FLOAT, checked by modFloat. Returns False after an error.
 Private Function ScanNumber(Unit As SourceUnit, ByRef Position As Long, ByVal Line As Long, ByVal LineStart As Long) As Boolean
   Dim Start As Long
   Dim Code As Long
@@ -214,6 +214,7 @@ Private Function ScanNumber(Unit As SourceUnit, ByRef Position As Long, ByVal Li
   Dim DigitsEnd As Long
   Dim Problem As String
   Dim Value As String
+  Dim Written As String
   Dim TypeCode As Long
   Dim IsFloat As Boolean
 
@@ -242,24 +243,21 @@ Private Function ScanNumber(Unit As SourceUnit, ByRef Position As Long, ByVal Li
     DigitsEnd = Position
   End If
   If (IsFloat And (Position < Unit.TextLength)) Then
-    'Only ! (Single) or # (Double) may follow a number with a point or an exponent.
+    'Only ! (Single), # (Double) or @ (Currency) may follow a number with a point or an exponent (a ^ after a
+    'number is the operator, as in VB6: 2^3).
     Code = Unit.Text(Position)
     Select Case Code
-      Case 33&, 35&  ' ! #
+      Case 33&, 35&, 64&  ' ! # @
         Position = (Position + 1)
       Case 37&, 38&  ' % &
-        SetError Unit, "A number with a point or an exponent is no whole number; it can only end in ! (Single) or # (Double), not in " & _
+        SetError Unit, "A number with a point or an exponent is no whole number; it can only end in ! (Single), # (Double) or @ (Currency), not in " & _
           CodePointsToText(Unit.Text, Position, 1) & ".", Line, ((Start - LineStart) + 1)
-        Exit Function
-      Case 64&  ' @ (a ^ after a number is the operator, as in VB6: 2^3)
-        SetError Unit, "The type character @ (Currency) on numbers is not supported yet; only % (Integer), & (Long), && (LongLong), ! (Single) " & _
-          "and # (Double).", Line, ((Start - LineStart) + 1)
         Exit Function
     End Select
   ElseIf (Position < Unit.TextLength) Then
     Code = Unit.Text(Position)
     Select Case Code
-      Case 33&, 35&  ' ! #: a whole number written as a Single or a Double
+      Case 33&, 35&, 64&  ' ! # @: a whole number written as a Single, a Double or a Currency
         If (Base = 10) Then
           IsFloat = True
           Position = (Position + 1)
@@ -274,10 +272,6 @@ Private Function ScanNumber(Unit As SourceUnit, ByRef Position As Long, ByVal Li
         If (Position < Unit.TextLength) Then
           If (Unit.Text(Position) = 38&) Then Position = (Position + 1)
         End If
-      Case 64&  ' @ (a ^ after a number is the operator, as in VB6: 2^3)
-        SetError Unit, "The type character @ (Currency) on numbers is not supported yet; only % (Integer), & (Long), && (LongLong), ! (Single) " & _
-          "and # (Double).", Line, ((Start - LineStart) + 1)
-        Exit Function
     End Select
   End If
   If (Position < Unit.TextLength) Then
@@ -295,7 +289,12 @@ Private Function ScanNumber(Unit As SourceUnit, ByRef Position As Long, ByVal Li
     End If
   End If
   If IsFloat Then
-    Problem = FloatBits(CodePointsToText(Unit.Text, Start, (Position - Start)), Value)
+    Written = CodePointsToText(Unit.Text, Start, (Position - Start))
+    If IsCurrencyText(Written) Then
+      Problem = CurrencyValue(Written, Value)
+    Else
+      Problem = FloatBits(Written, Value)
+    End If
     If (Len(Problem) > 0) Then
       SetError Unit, Problem, Line, ((Start - LineStart) + 1)
       Exit Function

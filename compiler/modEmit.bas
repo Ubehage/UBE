@@ -312,9 +312,160 @@ Public Function EmitShared(ByVal UsesDivide As Boolean) As String
   AddLine State, "declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)"
   If UsesDivide Then EmitDivideRoutine State
   EmitArrayRoutines State
+  EmitCurrencyRoutines State
   ReDim Preserve State.Lines(0 To (State.Count - 1)) As String
   EmitShared = Join(State.Lines, vbLf) & vbLf
 End Function
+
+'Writes the routines of Currency (a whole number of 1/10000ths in an i64); LLVM drops those a program does not
+'call. They use only 64-bit division and 128-bit shifts and products, which need no C library:
+'@ube.currency.round(raw) gives the whole number nearest raw / 10000, halves to even (VB6: 2.5@ is 2 in a Long);
+'@ube.currency.multiply(a, b) the product of two Currencies, exact and then rounded half to even to 1/10000ths
+'(the 128-bit product of the sizes is divided by 10000 in four steps of 32 bits), and whether it is too large;
+'@ube.currency.fromdouble(d) the exact value of a Double (its mantissa and power of two from its bits) rounded
+'half to even to 1/10000ths, and whether it is too large (also infinity and not a number).
+Private Sub EmitCurrencyRoutines(State As EmitState)
+  Const RESULT As String = "{i64, i1}"
+  Dim Limb As Long
+
+  AddLine State, ""
+  AddLine State, "define internal i64 @ube.currency.round(i64 %raw) {"
+  AddLine State, "entry:"
+  AddLine State, "  %q = sdiv i64 %raw, 10000"
+  AddLine State, "  %r = srem i64 %raw, 10000"
+  AddLine State, "  %negative = icmp slt i64 %r, 0"
+  AddLine State, "  %r.minus = sub i64 0, %r"
+  AddLine State, "  %r.size = select i1 %negative, i64 %r.minus, i64 %r"
+  AddLine State, "  %twice = shl i64 %r.size, 1"
+  AddLine State, "  %above = icmp ugt i64 %twice, 10000"
+  AddLine State, "  %half = icmp eq i64 %twice, 10000"
+  AddLine State, "  %q.bit = and i64 %q, 1"
+  AddLine State, "  %q.odd = icmp ne i64 %q.bit, 0"
+  AddLine State, "  %tie = and i1 %half, %q.odd"
+  AddLine State, "  %up = or i1 %above, %tie"
+  AddLine State, "  %step = select i1 %negative, i64 -1, i64 1"
+  AddLine State, "  %q.next = add i64 %q, %step"
+  AddLine State, "  %rounded = select i1 %up, i64 %q.next, i64 %q"
+  AddLine State, "  ret i64 %rounded"
+  AddLine State, "}"
+
+  AddLine State, ""
+  AddLine State, "define internal " & RESULT & " @ube.currency.multiply(i128 %a, i128 %b) {"
+  AddLine State, "entry:"
+  AddLine State, "  %a.small = trunc i128 %a to i64"
+  AddLine State, "  %b.small = trunc i128 %b to i64"
+  AddLine State, "  %a.negative = icmp slt i64 %a.small, 0"
+  AddLine State, "  %b.negative = icmp slt i64 %b.small, 0"
+  AddLine State, "  %negative = xor i1 %a.negative, %b.negative"
+  AddLine State, "  %a.minus = sub i64 0, %a.small"
+  AddLine State, "  %b.minus = sub i64 0, %b.small"
+  'The sizes as unsigned numbers (the smallest i64's is 2^63) and their product, below 2^126.
+  AddLine State, "  %a.size = select i1 %a.negative, i64 %a.minus, i64 %a.small"
+  AddLine State, "  %b.size = select i1 %b.negative, i64 %b.minus, i64 %b.small"
+  AddLine State, "  %a.wide = zext i64 %a.size to i128"
+  AddLine State, "  %b.wide = zext i64 %b.size to i128"
+  AddLine State, "  %p = mul i128 %a.wide, %b.wide"
+  'Long division by 10000, from the highest 32 bits down; each step divides less than 10000 * 2^32.
+  AddLine State, "  %r4 = add i64 0, 0"
+  For Limb = 3 To 0 Step -1
+    AddLine State, "  %p" & CStr(Limb) & ".shifted = lshr i128 %p, " & CStr(Limb * 32)
+    AddLine State, "  %p" & CStr(Limb) & ".wide = and i128 %p" & CStr(Limb) & ".shifted, 4294967295"
+    AddLine State, "  %p" & CStr(Limb) & " = trunc i128 %p" & CStr(Limb) & ".wide to i64"
+    AddLine State, "  %c" & CStr(Limb) & ".high = shl i64 %r" & CStr(Limb + 1) & ", 32"
+    AddLine State, "  %c" & CStr(Limb) & " = or i64 %c" & CStr(Limb) & ".high, %p" & CStr(Limb)
+    AddLine State, "  %q" & CStr(Limb) & " = udiv i64 %c" & CStr(Limb) & ", 10000"
+    AddLine State, "  %r" & CStr(Limb) & " = urem i64 %c" & CStr(Limb) & ", 10000"
+    AddLine State, "  %q" & CStr(Limb) & ".wide = zext i64 %q" & CStr(Limb) & " to i128"
+    AddLine State, "  %q" & CStr(Limb) & ".placed = shl i128 %q" & CStr(Limb) & ".wide, " & CStr(Limb * 32)
+  Next Limb
+  AddLine State, "  %q.high = or i128 %q3.placed, %q2.placed"
+  AddLine State, "  %q.low = or i128 %q1.placed, %q0.placed"
+  AddLine State, "  %q = or i128 %q.high, %q.low"
+  AddLine State, "  %twice = shl i64 %r0, 1"
+  AddLine State, "  %above = icmp ugt i64 %twice, 10000"
+  AddLine State, "  %half = icmp eq i64 %twice, 10000"
+  AddLine State, "  %q.bit = and i128 %q, 1"
+  AddLine State, "  %q.odd = icmp ne i128 %q.bit, 0"
+  AddLine State, "  %tie = and i1 %half, %q.odd"
+  AddLine State, "  %up = or i1 %above, %tie"
+  AddLine State, "  %q.next = add i128 %q, 1"
+  AddLine State, "  %size = select i1 %up, i128 %q.next, i128 %q"
+  AddLine State, "  br label %sign"
+  EmitCurrencySign State, ""
+
+  AddLine State, ""
+  AddLine State, "define internal " & RESULT & " @ube.currency.fromdouble(double %d) {"
+  AddLine State, "entry:"
+  AddLine State, "  %bits = bitcast double %d to i64"
+  AddLine State, "  %negative = icmp slt i64 %bits, 0"
+  AddLine State, "  %field.shifted = lshr i64 %bits, 52"
+  AddLine State, "  %field = and i64 %field.shifted, 2047"
+  AddLine State, "  %fraction = and i64 %bits, 4503599627370495"
+  AddLine State, "  %special = icmp eq i64 %field, 2047"
+  AddLine State, "  br i1 %special, label %overflow, label %finite"
+  'value = mantissa * 2^power; in 1/10000ths: (mantissa * 10000) * 2^power, below 2^67 * 2^power.
+  AddLine State, "finite:"
+  AddLine State, "  %normal = icmp ne i64 %field, 0"
+  AddLine State, "  %hidden = select i1 %normal, i64 4503599627370496, i64 0"
+  AddLine State, "  %mantissa = or i64 %fraction, %hidden"
+  AddLine State, "  %field.used = select i1 %normal, i64 %field, i64 1"
+  AddLine State, "  %power = sub i64 %field.used, 1075"
+  AddLine State, "  %mantissa.wide = zext i64 %mantissa to i128"
+  AddLine State, "  %units = mul i128 %mantissa.wide, 10000"
+  AddLine State, "  %whole = icmp sge i64 %power, 0"
+  AddLine State, "  br i1 %whole, label %larger, label %smaller"
+  'Beyond 2^60 times it is far beyond a Currency (2^127 would not even fit).
+  AddLine State, "larger:"
+  AddLine State, "  %far = icmp sgt i64 %power, 60"
+  AddLine State, "  br i1 %far, label %overflow, label %shift.left"
+  AddLine State, "shift.left:"
+  AddLine State, "  %power.wide = zext i64 %power to i128"
+  AddLine State, "  %size.larger = shl i128 %units, %power.wide"
+  AddLine State, "  br label %sign"
+  'Shifted right by 68 or more, below 2^67 is less than half: 0.
+  AddLine State, "smaller:"
+  AddLine State, "  %drop = sub i64 0, %power"
+  AddLine State, "  %tiny = icmp uge i64 %drop, 68"
+  AddLine State, "  br i1 %tiny, label %sign, label %shift.right"
+  AddLine State, "shift.right:"
+  AddLine State, "  %drop.wide = zext i64 %drop to i128"
+  AddLine State, "  %kept = lshr i128 %units, %drop.wide"
+  AddLine State, "  %unit = shl i128 1, %drop.wide"
+  AddLine State, "  %mask = sub i128 %unit, 1"
+  AddLine State, "  %rest = and i128 %units, %mask"
+  AddLine State, "  %halfway = lshr i128 %unit, 1"
+  AddLine State, "  %above = icmp ugt i128 %rest, %halfway"
+  AddLine State, "  %half = icmp eq i128 %rest, %halfway"
+  AddLine State, "  %kept.bit = and i128 %kept, 1"
+  AddLine State, "  %kept.odd = icmp ne i128 %kept.bit, 0"
+  AddLine State, "  %tie = and i1 %half, %kept.odd"
+  AddLine State, "  %up = or i1 %above, %tie"
+  AddLine State, "  %kept.next = add i128 %kept, 1"
+  AddLine State, "  %size.smaller = select i1 %up, i128 %kept.next, i128 %kept"
+  AddLine State, "  br label %sign"
+  EmitCurrencySign State, "[ %size.larger, %shift.left ], [ 0, %smaller ], [ %size.smaller, %shift.right ]"
+End Sub
+
+'Writes the end of @ube.currency.multiply and @ube.currency.fromdouble: the block %sign takes the size of the
+'result (%size, an unsigned i128; a phi of Sources when they are not "") and %negative, and returns the signed
+'i64 with false, or 0 with true (the block %overflow) when it does not fit: up to 2^63 - 1, or 2^63 when negative.
+Private Sub EmitCurrencySign(State As EmitState, ByVal Sources As String)
+  AddLine State, "sign:"
+  If (Len(Sources) > 0) Then AddLine State, "  %size = phi i128 " & Sources
+  AddLine State, "  %limit = select i1 %negative, i128 9223372036854775808, i128 9223372036854775807"
+  AddLine State, "  %too.large = icmp ugt i128 %size, %limit"
+  AddLine State, "  br i1 %too.large, label %overflow, label %done"
+  AddLine State, "done:"
+  AddLine State, "  %size.small = trunc i128 %size to i64"
+  AddLine State, "  %size.minus = sub i64 0, %size.small"
+  AddLine State, "  %value = select i1 %negative, i64 %size.minus, i64 %size.small"
+  AddLine State, "  %done.1 = insertvalue {i64, i1} undef, i64 %value, 0"
+  AddLine State, "  %done.2 = insertvalue {i64, i1} %done.1, i1 false, 1"
+  AddLine State, "  ret {i64, i1} %done.2"
+  AddLine State, "overflow:"
+  AddLine State, "  ret {i64, i1} {i64 0, i1 true}"
+  AddLine State, "}"
+End Sub
 
 'Writes the routines of dynamic arrays; LLVM drops those a program does not call. A dynamic array's variable
 'holds the address of its block, or null while it has no elements. The block, from
@@ -1759,6 +1910,10 @@ Private Function EmitStringAsNumber(Unit As SourceUnit, State As EmitState, ByVa
   If (TypeCode = TYPE_BOOLEAN) Then
     Value = EmitStringCall(Unit, State, "stringtoboolean", "i64 " & State.Values(Node), Prefix)
     AddLine State, "  " & Value & ".wide = sext i32 " & Value & " to i128"
+  ElseIf (TypeCode = TYPE_CURRENCY) Then
+    'Its whole number of 1/10000ths.
+    Value = EmitStringCall(Unit, State, "stringtocurrency", "i64 " & State.Values(Node), Prefix)
+    AddLine State, "  " & Value & ".wide = sext i64 " & Value & " to i128"
   Else
     Value = EmitStringCall(Unit, State, "stringtowhole", "i64 " & State.Values(Node), Prefix)
     AddLine State, "  " & Value & ".wide = sext i64 " & Value & " to i128"
@@ -1767,11 +1922,22 @@ Private Function EmitStringAsNumber(Unit As SourceUnit, State As EmitState, ByVa
   EmitStringAsNumber = Value & ".wide"
 End Function
 
-'Returns a new String made of a Single or Double (Node: its expression node, worked out, kept as it is: the
-'checks set its Wanted to its Numeric): the library's StringFromSingle or StringFromDouble (VB6's CStr, always
-'with a point).
+'Tells whether a number node's value becomes text as it is (EmitFloatAsString): a Single, Double or Currency.
+Private Function IsKeptAsText(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  IsKeptAsText = (IsFloatType(Unit.Nodes(Node).Numeric) Or (Unit.Nodes(Node).Numeric = TYPE_CURRENCY))
+End Function
+
+'Returns a new String made of a Single, Double or Currency (Node: its expression node, worked out, kept as it
+'is: the checks set its Wanted to its Numeric): the library's StringFromSingle, StringFromDouble or
+'StringFromCurrency (VB6's CStr, always with a point).
 Private Function EmitFloatAsString(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String) As String
-  If (Unit.Nodes(Node).Numeric = TYPE_SINGLE) Then
+  Dim Name As String
+
+  If (Unit.Nodes(Node).Numeric = TYPE_CURRENCY) Then
+    Name = NewTemp(State)
+    AddLine State, "  " & Name & " = trunc i128 " & State.Values(Node) & " to i64"
+    EmitFloatAsString = EmitStringCall(Unit, State, "stringfromcurrency", "i64 " & Name, Prefix)
+  ElseIf (Unit.Nodes(Node).Numeric = TYPE_SINGLE) Then
     EmitFloatAsString = EmitStringCall(Unit, State, "stringfromsingle", "float " & State.Values(Node), Prefix)
   Else
     EmitFloatAsString = EmitStringCall(Unit, State, "stringfromdouble", "double " & State.Values(Node), Prefix)
@@ -1796,7 +1962,7 @@ Private Function EmitNumberAsString(Unit As SourceUnit, State As EmitState, ByVa
     AddLine State, "  " & Name & ".p = select i1 " & Name & ".true, ptr " & Name & ".t, ptr " & Name & ".f"
     AddLine State, "  " & Name & " = ptrtoint ptr " & Name & ".p to i64"
     Value = EmitStringCall(Unit, State, "stringcopy", "i64 " & Name, Prefix)
-  ElseIf IsFloatType(Unit.Nodes(Node).Numeric) Then
+  ElseIf IsKeptAsText(Unit, Node) Then
     Value = EmitFloatAsString(Unit, State, Node, Prefix)
   Else
     AddLine State, "  " & Name & ".low = icmp sge i128 " & State.Values(Node) & ", " & TypeSmallest(TYPE_LONGLONG)
@@ -1858,9 +2024,9 @@ Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Nod
     Exit Sub
   End If
   If (Unit.Nodes(Node).Extra = STRING_FUNCTION_CSTR) Then
-    'CStr of a Single or Double: its text (EmitFloatAsString).
+    'CStr of a Single, Double or Currency: its text (EmitFloatAsString).
     Argument = Unit.Nodes(Unit.Nodes(Node).FirstChild).FirstChild
-    If IsFloatType(Unit.Nodes(Argument).Numeric) Then
+    If IsKeptAsText(Unit, Argument) Then
       Slot = "%c" & CStr(Node)
       AddTempSlot State, Slot
       State.Values(Node) = EmitFloatAsString(Unit, State, Argument, Prefix)
@@ -2053,7 +2219,7 @@ Private Sub EmitConcat(Unit As SourceUnit, State As EmitState, ByVal Node As Lon
       AddLine State, "  " & Name & ".p = select i1 " & Name & ".true, ptr " & Name & ".t, ptr " & Name & ".f"
       AddLine State, "  " & Name & " = ptrtoint ptr " & Name & ".p to i64"
       Sides(Side) = Name
-    ElseIf IsFloatType(Unit.Nodes(Child).Numeric) Then
+    ElseIf IsKeptAsText(Unit, Child) Then
       AddTempSlot State, Slot
       Sides(Side) = EmitFloatAsString(Unit, State, Child, Prefix)
       AddLine State, "  store i64 " & Sides(Side) & ", ptr " & Slot
@@ -3755,8 +3921,13 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
       Case NODE_NUMBER
         State.Values(Node) = NumberValue(Unit, Node)
       Case NODE_FLOAT
-        'Its bits, as LLVM writes a Double (a Single's too: its value is exact in a Double).
-        Call FloatBits(TokenText(Unit, Unit.Nodes(Node).Token), Operation)
+        If IsCurrencyText(TokenText(Unit, Unit.Nodes(Node).Token)) Then
+          'A Currency: its whole number of 1/10000ths.
+          Call CurrencyValue(TokenText(Unit, Unit.Nodes(Node).Token), Operation)
+        Else
+          'Its bits, as LLVM writes a Double (a Single's too: its value is exact in a Double).
+          Call FloatBits(TokenText(Unit, Unit.Nodes(Node).Token), Operation)
+        End If
         State.Values(Node) = Operation
       Case NODE_NAME
         If (Unit.Nodes(Unit.Nodes(Node).Link).Kind = NODE_CONST) Then
@@ -3829,6 +4000,7 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
           State.Values(Node) = Operation
         Else
           EmitChecked State, Node, "ssub", "0", State.Values(Unit.Nodes(Node).FirstChild), Prefix
+          If (Unit.Nodes(Node).Numeric = TYPE_CURRENCY) Then EmitCurrencyFits State, State.Values(Node), Prefix
         End If
       Case NODE_DIVIDE
         EmitFloatDivide Unit, State, Node, Prefix
@@ -3845,8 +4017,11 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
         End Select
         If IsFloatType(Unit.Nodes(Node).Numeric) Then
           EmitFloatArithmetic Unit, State, Node, "f" & Mid$(Operation, 2), Prefix
+        ElseIf ((Unit.Nodes(Node).Numeric = TYPE_CURRENCY) And (Operation = "smul")) Then
+          EmitCurrencyMultiply Unit, State, Node, Prefix
         Else
           EmitChecked State, Node, Operation, State.Values(Unit.Nodes(Node).FirstChild), State.Values(Unit.Nodes(Node).LastChild), Prefix
+          If (Unit.Nodes(Node).Numeric = TYPE_CURRENCY) Then EmitCurrencyFits State, State.Values(Node), Prefix
         End If
       Case NODE_INT_DIVIDE, NODE_MOD
         EmitDivision Unit, State, Node, Prefix
@@ -3912,7 +4087,8 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
         EmitLogic Unit, State, Node
     End Select
     'Made the kind of number its user needs (a node passed ByRef itself has no value).
-    If (IsFloatType(Unit.Nodes(Node).Numeric) Or IsFloatType(Unit.Nodes(Node).Wanted)) Then
+    If (IsFloatType(Unit.Nodes(Node).Numeric) Or IsFloatType(Unit.Nodes(Node).Wanted) Or (Unit.Nodes(Node).Numeric = TYPE_CURRENCY) Or _
+        (Unit.Nodes(Node).Wanted = TYPE_CURRENCY)) Then
       If (Unit.Nodes(Node).Numeric <> Unit.Nodes(Node).Wanted) Then
         If (Len(State.Values(Node)) > 0) Then
           If Not IsPassedByReference(Unit, Node, Top) Then EmitConvert Unit, State, Node, Prefix
@@ -4672,7 +4848,9 @@ Private Sub EmitConvert(Unit As SourceUnit, State As EmitState, ByVal Node As Lo
   Wanted = Unit.Nodes(Node).Wanted
   Value = State.Values(Node)
   Name = NewTemp(State)
-  If Not IsFloatType(Numeric) Then
+  If ((Numeric = TYPE_CURRENCY) Or (Wanted = TYPE_CURRENCY)) Then
+    EmitCurrencyConvert State, Name, Value, Numeric, Wanted, Prefix
+  ElseIf Not IsFloatType(Numeric) Then
     AddLine State, "  " & Name & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TYPE_LONGLONG)
     AddLine State, "  " & Name & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TYPE_LONGLONG)
     AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
@@ -4709,6 +4887,80 @@ Private Sub EmitConvert(Unit As SourceUnit, State As EmitState, ByVal Node As Lo
     AddLine State, "  " & Name & ".whole = fptosi double " & Name & ".rounded to i64"
     AddLine State, "  " & Name & " = sext i64 " & Name & ".whole to i128"
   End If
+  State.Values(Node) = Name
+End Sub
+
+'Writes EmitConvert's conversions to and from a Currency (an i128 holding its whole number of 1/10000ths, which
+'always fits 64 bits), making Name of Value: a whole number becomes 10000 times itself (error 6 beyond
+'922337203685477); a Single or Double its exact value rounded half to even to 1/10000ths (error 6 when that does
+'not fit, also for infinity; VB6, measured 2026-12-11: 0.00015 is 0.0001, the Double just below the half); a
+'Currency becomes a whole number rounded half to even (2.5 is 2), a Double or Single its value divided by 10000
+'(exact up to 2^53/10000), or -1 or 0 for a Boolean.
+Private Sub EmitCurrencyConvert(State As EmitState, ByVal Name As String, ByVal Value As String, ByVal Numeric As Long, ByVal Wanted As Long, ByVal Prefix As String)
+  If (Wanted = TYPE_CURRENCY) Then
+    If IsFloatType(Numeric) Then
+      If (Numeric = TYPE_SINGLE) Then
+        AddLine State, "  " & Name & ".double = fpext float " & Value & " to double"
+        Value = Name & ".double"
+      End If
+      AddLine State, "  " & Name & ".pair = call {i64, i1} @ube.currency.fromdouble(double " & Value & ")"
+      AddLine State, "  " & Name & ".overflow = extractvalue {i64, i1} " & Name & ".pair, 1"
+      AddLine State, "  br i1 " & Name & ".overflow, label %" & Prefix & ".overflow, label %" & Mid$(Name, 2) & ".fine"
+      AddLine State, Mid$(Name, 2) & ".fine:"
+      AddLine State, "  " & Name & ".raw = extractvalue {i64, i1} " & Name & ".pair, 0"
+      AddLine State, "  " & Name & " = sext i64 " & Name & ".raw to i128"
+    Else
+      AddLine State, "  " & Name & ".low = icmp sge i128 " & Value & ", -922337203685477"
+      AddLine State, "  " & Name & ".high = icmp sle i128 " & Value & ", 922337203685477"
+      AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
+      AddLine State, "  br i1 " & Name & ".fits, label %" & Mid$(Name, 2) & ".convert, label %" & Prefix & ".overflow"
+      AddLine State, Mid$(Name, 2) & ".convert:"
+      AddLine State, "  " & Name & " = mul i128 " & Value & ", 10000"
+    End If
+    Exit Sub
+  End If
+  AddLine State, "  " & Name & ".raw = trunc i128 " & Value & " to i64"
+  If IsFloatType(Wanted) Then
+    AddLine State, "  " & Name & ".units = sitofp i64 " & Name & ".raw to double"
+    If (Wanted = TYPE_SINGLE) Then
+      AddLine State, "  " & Name & ".double = fdiv double " & Name & ".units, 10000.0"
+      AddLine State, "  " & Name & " = fptrunc double " & Name & ".double to float"
+    Else
+      AddLine State, "  " & Name & " = fdiv double " & Name & ".units, 10000.0"
+    End If
+  ElseIf (Wanted = TYPE_BOOLEAN) Then
+    AddLine State, "  " & Name & ".true = icmp ne i64 " & Name & ".raw, 0"
+    AddLine State, "  " & Name & " = select i1 " & Name & ".true, i128 -1, i128 0"
+  Else
+    AddLine State, "  " & Name & ".whole = call i64 @ube.currency.round(i64 " & Name & ".raw)"
+    AddLine State, "  " & Name & " = sext i64 " & Name & ".whole to i128"
+  End If
+End Sub
+
+'Checks that a Currency just worked out (Value, an i128) fits 64 bits; error 6 otherwise (jumps to the
+'statement's overflow exit).
+Private Sub EmitCurrencyFits(State As EmitState, ByVal Value As String, ByVal Prefix As String)
+  AddLine State, "  " & Value & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TYPE_CURRENCY)
+  AddLine State, "  " & Value & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TYPE_CURRENCY)
+  AddLine State, "  " & Value & ".fits = and i1 " & Value & ".low, " & Value & ".high"
+  AddLine State, "  br i1 " & Value & ".fits, label %" & Mid$(Value, 2) & ".currency, label %" & Prefix & ".overflow"
+  AddLine State, Mid$(Value, 2) & ".currency:"
+End Sub
+
+'Writes the product of two Currencies (each an i128 that fits 64 bits): @ube.currency.multiply works it out
+'exactly and rounds it half to even to 1/10000ths (VB6, measured 2026-12-11: 1.0001 * 1.0001 is 1.0002); one
+'too large is error 6.
+Private Sub EmitCurrencyMultiply(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
+  Dim Name As String
+
+  Name = NewTemp(State)
+  AddLine State, "  " & Name & ".pair = call {i64, i1} @ube.currency.multiply(i128 " & State.Values(Unit.Nodes(Node).FirstChild) & ", i128 " & _
+    State.Values(Unit.Nodes(Node).LastChild) & ")"
+  AddLine State, "  " & Name & ".overflow = extractvalue {i64, i1} " & Name & ".pair, 1"
+  AddLine State, "  br i1 " & Name & ".overflow, label %" & Prefix & ".overflow, label %" & Mid$(Name, 2) & ".fine"
+  AddLine State, Mid$(Name, 2) & ".fine:"
+  AddLine State, "  " & Name & ".raw = extractvalue {i64, i1} " & Name & ".pair, 0"
+  AddLine State, "  " & Name & " = sext i64 " & Name & ".raw to i128"
   State.Values(Node) = Name
 End Sub
 
@@ -4876,6 +5128,7 @@ Private Function EmitForStart(Unit As SourceUnit, State As EmitState, ByVal Loop
   Dim StartValue As String
   Dim EndValue As String
   Dim StepValue As String
+  Dim One As String
 
   Declaration = Unit.Nodes(LoopNode).Link
   StartNode = Unit.Nodes(LoopNode).FirstChild
@@ -4889,17 +5142,19 @@ Private Function EmitForStart(Unit As SourceUnit, State As EmitState, ByVal Loop
     Exit Function
   End If
   'The end and the step live in memory of the procedure, so a GoTo into the loop finds them: the last ones
-  'when the loop ran before (VB6, measured 2026-12-09), else end 0 and step 1 (VB6: whatever is in memory).
+  'when the loop ran before (VB6, measured 2026-12-09), else end 0 and step 1 (VB6: whatever is in memory). A
+  'Currency counter counts in 1/10000ths, so its step 1 is 10000.
+  If (Unit.Nodes(Declaration).Flags = TYPE_CURRENCY) Then One = "10000" Else One = "1"
   AddFrame State, 32
   State.EntryAllocas = State.EntryAllocas & vbLf & "  %" & Label & ".endp = alloca i128" & vbLf & "  store i128 0, ptr %" & Label & ".endp" & _
-    vbLf & "  %" & Label & ".stepp = alloca i128" & vbLf & "  store i128 1, ptr %" & Label & ".stepp"
+    vbLf & "  %" & Label & ".stepp = alloca i128" & vbLf & "  store i128 " & One & ", ptr %" & Label & ".stepp"
   StartValue = EmitValue(Unit, State, StartNode, Label & ".start", Label & ".end")
   EndValue = EmitValue(Unit, State, EndNode, Label & ".limit", Label & ".end")
   If (StepNode <> 0) Then
     StepValue = EmitValue(Unit, State, StepNode, Label & ".step", Label & ".end")
     EmitForStart = Unit.Nodes(StepNode).NextSibling
   Else
-    StepValue = "1"
+    StepValue = One
     EmitForStart = Unit.Nodes(EndNode).NextSibling
   End If
   EmitCheckFits State, EndValue, Unit.Nodes(Declaration).Flags, Label & ".limitfits", Label & ".end"

@@ -19,6 +19,74 @@ Public Function IsSingleText(ByVal Text As String) As Boolean
   IsSingleText = (Right$(Text, 1) = "!")
 End Function
 
+'Tells whether the text of a number token makes a Currency (it ends in @).
+Public Function IsCurrencyText(ByVal Text As String) As Boolean
+  IsCurrencyText = (Right$(Text, 1) = "@")
+End Function
+
+'Works out the value of a Currency number token's text (digits, an optional point and digits, an optional
+'exponent E or D with a sign, then @) in 1/10000ths, as decimal digits: the digits are rounded half to even at
+'the fourth place after the point (VB6, measured 2026-12-11: 1.00005@ is 1, 0.00015@ is 0.0002). Returns "" and
+'sets Raw, or a message when the number is too large for a Currency (VB6: Syntax error).
+Public Function CurrencyValue(ByVal Text As String, ByRef Raw As String) As String
+  Dim Digits As String
+  Dim Exponent As Long
+  Dim Kept As Long
+  Dim Dropped As String
+  Dim Up As Boolean
+  Dim Position As Long
+
+  CurrencyValue = "The number " & Text & " is too large for a Currency (922337203685477.5807 at most)."
+  If Not ReadFloatText(Text, Digits, Exponent) Then Exit Function
+  'In 1/10000ths: the digits times 10 ^ (Exponent + 4).
+  Exponent = (Exponent + 4)
+  If (Len(Digits) = 0) Then
+    Raw = "0"
+  ElseIf (Exponent >= 0) Then
+    If ((Len(Digits) + Exponent) > 19) Then Exit Function
+    Raw = Digits & String$(Exponent, "0")
+  Else
+    Kept = (Len(Digits) + Exponent)
+    If (Kept <= 0) Then
+      Raw = "0"
+    Else
+      Raw = Left$(Digits, Kept)
+    End If
+    If (Kept >= 0) Then
+      'Up when the digits dropped are more than half, or just half and the last digit kept is odd.
+      Dropped = Mid$(Digits, (Kept + 1))
+      If (Left$(Dropped, 1) > "5") Then
+        Up = True
+      ElseIf (Left$(Dropped, 1) = "5") Then
+        For Position = 2 To Len(Dropped)
+          If (Mid$(Dropped, Position, 1) <> "0") Then Up = True
+        Next Position
+        If ((InStr("13579", Right$(Raw, 1)) > 0)) Then Up = True
+      End If
+      If Up Then Raw = DigitsPlusOne(Raw)
+    End If
+  End If
+  If Not DecimalAtMost(Raw, "9223372036854775807") Then Exit Function
+  CurrencyValue = ""
+End Function
+
+'Returns decimal digits (no sign) plus 1.
+Private Function DigitsPlusOne(ByVal Digits As String) As String
+  Dim Position As Long
+  Dim Digit As Long
+
+  Position = Len(Digits)
+  Do While (Position > 0)
+    Digit = (AscW(Mid$(Digits, Position, 1)) - 48)
+    If (Digit < 9) Then
+      DigitsPlusOne = Left$(Digits, (Position - 1)) & ChrW$(49 + Digit) & String$((Len(Digits) - Position), "0")
+      Exit Function
+    End If
+    Position = (Position - 1)
+  Loop
+  DigitsPlusOne = "1" & String$(Len(Digits), "0")
+End Function
+
 'Works out the bits of a floating-point number token's text (digits, an optional point and digits, an optional
 'exponent E or D with a sign, an optional ! or #) as LLVM writes a Double constant: 0x and 16 hex digits (a
 'Single's value is written as the Double it is exactly). Returns "" and sets Bits, or a message when the

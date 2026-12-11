@@ -1,5 +1,18 @@
 UBE: list of changes, newest first.
 
+- **0.0.83** (2026-12-11): `Currency`, as in VB6 (measured), for variables, parameters (also `ByRef`,
+  `Optional` and named), Function values, arrays, records, `Static`, module variables, DLL calls, `For`
+  counters and `Select Case`:
+  - `@` numbers (`1.5@`), rounded half to even to 4 places; one too large is refused.
+  - `+`, `-` and `*` give a Currency (`*` with a `Single` or `Double` gives a `Double`, as in VB6); `/` and `^`
+    a `Double`; `\` and `Mod` a whole number; comparisons are done as Currency.
+  - A `Single` or `Double` stored in a Currency is its exact value rounded half to even; a product is the
+    exact product rounded half to even (VB6 is 0.0001 off for a few large ones). Too large is error 6, also
+    `-C` of the smallest Currency (VB6 gives no error there).
+  - Text: `&`, `CStr` and `Str` as VB6, always with a point; a String stored in a Currency is read as a number.
+  - Not yet: `CCur`, `Int`, `Fix`, `Abs`, `Sgn`, `Round` of a Currency, and Currency constants; each is refused
+    with a message.
+
 - **0.0.82** (2026-12-10): faster compiling of large programs, most of all by the 64-bit compiler:
   - A `Select Case` or `If` with thousands of branches: 3000 Cases took 6.9 s (64-bit compiler: over 10 s),
     now 1 s. The labels of the error exits, which are looked up to leave out the unused ones, were hashed

@@ -1900,8 +1900,9 @@ Private Function CheckSelectValue(Unit As SourceUnit, Scope As NameScope, ByVal 
     If IsStringNode(Unit, Top) Then Unit.Nodes(Node).Size = 1
     'A Single or Double stays one; each Case item is made its type, as a store would (VB6, measured
     '2026-12-10: Select Case of a Long 2 matches Case 2.4, of a Single 0.1 a Double 0.1). A whole number's
-    'items are rounded (half to even), as they are for any whole-number use.
-    If IsFloatType(Unit.Nodes(Top).Numeric) Then Unit.Nodes(Top).Wanted = Unit.Nodes(Top).Numeric
+    'items are rounded (half to even), as they are for any whole-number use. A Currency the same (VB6, measured
+    '2026-12-11: Select Case 2.5@ matches Case 2.5).
+    If (IsFloatType(Unit.Nodes(Top).Numeric) Or (Unit.Nodes(Top).Numeric = TYPE_CURRENCY)) Then Unit.Nodes(Top).Wanted = Unit.Nodes(Top).Numeric
   Else
     SelectNode = Unit.Nodes(Unit.Nodes(Node).Parent).Parent
     If (Unit.Nodes(SelectNode).Size = 1) Then
@@ -1915,7 +1916,9 @@ Private Function CheckSelectValue(Unit As SourceUnit, Scope As NameScope, ByVal 
         "program runs, LANGUAGE.md)."
       Exit Function
     End If
-    If IsFloatType(Unit.Nodes(Unit.Nodes(SelectNode).Extra).Numeric) Then Unit.Nodes(Top).Wanted = Unit.Nodes(Unit.Nodes(SelectNode).Extra).Numeric
+    If (IsFloatType(Unit.Nodes(Unit.Nodes(SelectNode).Extra).Numeric) Or (Unit.Nodes(Unit.Nodes(SelectNode).Extra).Numeric = TYPE_CURRENCY)) Then
+      Unit.Nodes(Top).Wanted = Unit.Nodes(Unit.Nodes(SelectNode).Extra).Numeric
+    End If
   End If
   CheckSelectValue = True
 End Function
@@ -2325,7 +2328,8 @@ End Function
 
 'Marks a store of a number or Boolean (Value, just checked: Scope.TopKind) into a String (Statement: an
 'assignment or an argument) as converting it, and checks the library has StringFromWhole (StringFromDouble and
-'StringFromSingle for a Single or Double, which stays as it is). Returns False after recording an error.
+'StringFromSingle for a Single or Double, StringFromCurrency for a Currency, which stays as it is: KeepAsText).
+'Returns False after recording an error.
 Private Function MarkToString(Unit As SourceUnit, Scope As NameScope, ByVal Statement As Long, ByVal Value As Long) As Boolean
   If (ReferenceType(Unit, Value) = TYPE_RECORD) Then
     If (Unit.Nodes(Value).Kind = NODE_MEMBER) Then
@@ -2336,10 +2340,7 @@ Private Function MarkToString(Unit As SourceUnit, Scope As NameScope, ByVal Stat
     Exit Function
   End If
   If Not RequireStrings(Unit, Scope, ExpressionStart(Unit, Value)) Then Exit Function
-  If IsFloatType(Unit.Nodes(Value).Numeric) Then
-    If Not RequireFloatText(Unit, ExpressionStart(Unit, Value)) Then Exit Function
-    Unit.Nodes(Value).Wanted = Unit.Nodes(Value).Numeric
-  End If
+  If Not KeepAsText(Unit, Value) Then Exit Function
   If (Scope.TopKind = VALUE_BOOLEAN) Then
     Unit.Nodes(Statement).Size = CONVERT_BOOLEAN_TO_STRING
   Else
@@ -2356,6 +2357,8 @@ Private Function CheckNumberStore(Unit As SourceUnit, ByVal Statement As Long, B
   If (Unit.Nodes(Statement).Size = CONVERT_TO_NUMBER) Then
     If IsFloatType(TargetType) Then
       If Not RequireFloatText(Unit, ExpressionStart(Unit, Value)) Then Exit Function
+    ElseIf (TargetType = TYPE_CURRENCY) Then
+      If Not RequireCurrencyText(Unit, ExpressionStart(Unit, Value)) Then Exit Function
     End If
     CheckNumberStore = True
     Exit Function
@@ -2670,8 +2673,9 @@ Private Function FillDefault(Unit As SourceUnit, ByVal Argument As Long, ByVal P
   End If
   Name = AddNode(Unit, NODE_NAME, Unit.Nodes(Argument).Token, 0)
   Unit.Nodes(Name).Link = Unit.Nodes(Parameter).Member
-  'Its value has the parameter's type: a Single's or Double's is already one (its bits, FloatBits).
-  If IsFloatType(Unit.Nodes(Parameter).Flags) Then Unit.Nodes(Name).Numeric = Unit.Nodes(Parameter).Flags
+  'Its value has the parameter's type: a Single's or Double's is already one (its bits, FloatBits), a Currency's
+  'is in 1/10000ths.
+  If (IsFloatType(Unit.Nodes(Parameter).Flags) Or (Unit.Nodes(Parameter).Flags = TYPE_CURRENCY)) Then Unit.Nodes(Name).Numeric = Unit.Nodes(Parameter).Flags
   SetStoreWanted Unit, Name, Unit.Nodes(Parameter).Flags
   Unit.Nodes(Argument).FirstChild = Name
   Unit.Nodes(Argument).LastChild = Name
@@ -2781,8 +2785,9 @@ End Function
 'Double as the first argument, or a String (VB6 reads it as a Double), the call goes to the version for that
 'type instead, which keeps the fraction and gives that type, as VB6 does (Sgn an Integer): AbsDouble and the
 'like in Math, StringRoundDouble and StringRoundSingle in Strings. The library's Str (in Strings) goes the same
-'way to StringStrDouble and StringStrSingle, and with a Boolean to StringStrBoolean ("True", as VB6). Every
-'other call keeps Procedure. Returns 0 after recording that the library has no such version.
+'way to StringStrDouble and StringStrSingle, with a Boolean to StringStrBoolean ("True", as VB6), and with a
+'Currency to StringStrCurrency; Abs, Sgn, Int, Fix and Round of a Currency are not supported yet. Every other
+'call keeps Procedure. Returns 0 after recording that the library has no such version, or an error.
 Private Function FloatVersion(Unit As SourceUnit, ByVal CallNode As Long, ByVal Procedure As Long, Kinds() As Long) As Long
   Dim Name As String
   Dim Argument As Long
@@ -2821,6 +2826,14 @@ Private Function FloatVersion(Unit As SourceUnit, ByVal CallNode As Long, ByVal 
   If ((Version = "StringStr") And (Kinds(Top) = VALUE_BOOLEAN)) Then
     Numeric = TYPE_BOOLEAN
     Version = Version & "Boolean"
+  ElseIf (Numeric = TYPE_CURRENCY) Then
+    'Str of a Currency is its own; the others keep a Currency's fraction in VB6 and come later.
+    If (Version <> "StringStr") Then
+      SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " of a Currency is not supported yet."
+      FloatVersion = 0
+      Exit Function
+    End If
+    Version = Version & "Currency"
   ElseIf Not IsFloatType(Numeric) Then
     Exit Function
   ElseIf (Numeric = TYPE_SINGLE) Then
@@ -2881,6 +2894,11 @@ Private Function CheckArgumentKind(Unit As SourceUnit, Scope As NameScope, ByVal
           CheckArgumentKind = False
           Exit Function
         End If
+      ElseIf (Unit.Nodes(Parameter).Flags = TYPE_CURRENCY) Then
+        If Not RequireCurrencyText(Unit, ExpressionStart(Unit, Top)) Then
+          CheckArgumentKind = False
+          Exit Function
+        End If
       End If
       Unit.Nodes(Argument).Size = CONVERT_TO_NUMBER
     Else
@@ -2888,13 +2906,10 @@ Private Function CheckArgumentKind(Unit As SourceUnit, Scope As NameScope, ByVal
         CheckArgumentKind = False
         Exit Function
       End If
-      If IsFloatType(Unit.Nodes(Top).Numeric) Then
-        'A Single or Double becomes text as it is.
-        If Not RequireFloatText(Unit, ExpressionStart(Unit, Top)) Then
-          CheckArgumentKind = False
-          Exit Function
-        End If
-        Unit.Nodes(Top).Wanted = Unit.Nodes(Top).Numeric
+      'A Single, Double or Currency becomes text as it is.
+      If Not KeepAsText(Unit, Top) Then
+        CheckArgumentKind = False
+        Exit Function
       End If
       If (Kinds(Top) = VALUE_BOOLEAN) Then Unit.Nodes(Argument).Size = CONVERT_BOOLEAN_TO_STRING Else Unit.Nodes(Argument).Size = CONVERT_TO_STRING
     End If
@@ -4574,14 +4589,16 @@ Private Function SetValueKind(Unit As SourceUnit, ByVal Node As Long, Kinds() As
   SetValueKind = True
 End Function
 
-'Works out what kind of number a checked expression node gives (its Numeric: 0, NUMERIC_SMALL, TYPE_SINGLE or
-'TYPE_DOUBLE, modUnit) from its children's, the way VB6 types its operators (measured 2026-12-10): a Double with
-'anything gives a Double; a Single with a Single, Byte, Integer or Boolean a Single, with a larger whole number a
-'Double; / of whole numbers a Double; \, Mod, Not, And, Or, Xor, Eqv and Imp whole numbers. Sets the Wanted of
-'the operands of + - * / and negation to the operator's own kind when that is a Single or Double, and of a
-'comparison's to the kind they are compared in (a Single and a Double as Singles, VB6). Every other operand keeps
-'Wanted 0: a Single or Double is rounded to a whole number (half to even), as VB6 does; but & and CStr turn it
-'into text as it is (StringFromDouble, StringFromSingle). Returns False after recording an error.
+'Works out what kind of number a checked expression node gives (its Numeric: 0, NUMERIC_SMALL, TYPE_SINGLE,
+'TYPE_DOUBLE or TYPE_CURRENCY, modUnit) from its children's, the way VB6 types its operators (measured 2026-12-10
+'and 11): a Currency with anything gives a Currency for + and -, and for * but with a Single or Double (a Double
+'then); a Double with anything else gives a Double; a Single with a Single, Byte, Integer or Boolean a Single,
+'with a larger whole number a Double; / a Double (a Single of two Singles); \, Mod, Not, And, Or, Xor, Eqv and
+'Imp whole numbers. Sets the Wanted of the operands of + - * / and negation to the operator's own kind when that
+'is a Single, Double or Currency, and of a comparison's to the kind they are compared in (a Single and a Double
+'as Singles, a Currency and any number as Currencies, VB6). Every other operand keeps Wanted 0: a Single, Double
+'or Currency is rounded to a whole number (half to even), as VB6 does; but & and CStr turn it into text as it is
+'(KeepAsText). Returns False after recording an error.
 Private Function SetNumeric(Unit As SourceUnit, ByVal Node As Long) As Boolean
   Dim LeftNode As Long
   Dim RightNode As Long
@@ -4602,7 +4619,13 @@ Private Function SetNumeric(Unit As SourceUnit, ByVal Node As Long) As Boolean
   End If
   Select Case Unit.Nodes(Node).Kind
     Case NODE_FLOAT
-      If IsSingleText(TokenText(Unit, Unit.Nodes(Node).Token)) Then Numeric = TYPE_SINGLE Else Numeric = TYPE_DOUBLE
+      If IsCurrencyText(TokenText(Unit, Unit.Nodes(Node).Token)) Then
+        Numeric = TYPE_CURRENCY
+      ElseIf IsSingleText(TokenText(Unit, Unit.Nodes(Node).Token)) Then
+        Numeric = TYPE_SINGLE
+      Else
+        Numeric = TYPE_DOUBLE
+      End If
     Case NODE_NUMBER
       Call ReadNumber(TokenText(Unit, Unit.Nodes(Node).Extra), Value, TypeCode)
       If (TypeCode = TYPE_INTEGER) Then Numeric = NUMERIC_SMALL
@@ -4632,18 +4655,28 @@ Private Function SetNumeric(Unit As SourceUnit, ByVal Node As Long) As Boolean
       If (Unit.Nodes(Node).Kind = NODE_COMPARE) Then
         TypeCode = CombinedNumeric(LeftNumeric, RightNumeric)
         If (((LeftNumeric = TYPE_SINGLE) And (RightNumeric = TYPE_DOUBLE)) Or ((LeftNumeric = TYPE_DOUBLE) And (RightNumeric = TYPE_SINGLE))) Then TypeCode = TYPE_SINGLE
-        If IsFloatType(TypeCode) Then
+        'A Currency with any number compares as Currencies (VB6, measured 2026-12-11: 0@ = 0.00001 is True).
+        If ((LeftNumeric = TYPE_CURRENCY) Or (RightNumeric = TYPE_CURRENCY)) Then TypeCode = TYPE_CURRENCY
+        If (IsFloatType(TypeCode) Or (TypeCode = TYPE_CURRENCY)) Then
           Unit.Nodes(LeftNode).Wanted = TypeCode
           Unit.Nodes(RightNode).Wanted = TypeCode
         End If
       End If
     Case NODE_NEGATE
       Numeric = LeftNumeric
-      If IsFloatType(Numeric) Then Unit.Nodes(LeftNode).Wanted = Numeric
+      If (IsFloatType(Numeric) Or (Numeric = TYPE_CURRENCY)) Then Unit.Nodes(LeftNode).Wanted = Numeric
     Case NODE_ADD, NODE_SUBTRACT, NODE_MULTIPLY, NODE_DIVIDE
       Numeric = CombinedNumeric(LeftNumeric, RightNumeric)
+      If ((LeftNumeric = TYPE_CURRENCY) Or (RightNumeric = TYPE_CURRENCY)) Then
+        'A Currency with any number gives a Currency for + and -, and for * but with a Single or Double (a
+        'Double then); / gives a Double (VB6, measured 2026-12-11).
+        Numeric = TYPE_CURRENCY
+        If (Unit.Nodes(Node).Kind = NODE_MULTIPLY) Then
+          If (IsFloatType(LeftNumeric) Or IsFloatType(RightNumeric)) Then Numeric = TYPE_DOUBLE
+        End If
+      End If
       If ((Unit.Nodes(Node).Kind = NODE_DIVIDE) And Not IsFloatType(Numeric)) Then Numeric = TYPE_DOUBLE
-      If IsFloatType(Numeric) Then
+      If (IsFloatType(Numeric) Or (Numeric = TYPE_CURRENCY)) Then
         Unit.Nodes(LeftNode).Wanted = Numeric
         Unit.Nodes(RightNode).Wanted = Numeric
       End If
@@ -4662,35 +4695,40 @@ Private Function SetNumeric(Unit As SourceUnit, ByVal Node As Long) As Boolean
     Case NODE_NOT
       If (LeftNumeric = NUMERIC_SMALL) Then Numeric = NUMERIC_SMALL
     Case NODE_CONCAT
-      If IsFloatType(LeftNumeric) Then
-        If Not RequireFloatText(Unit, ExpressionStart(Unit, LeftNode)) Then Exit Function
-        Unit.Nodes(LeftNode).Wanted = LeftNumeric
-      End If
-      If IsFloatType(RightNumeric) Then
-        If Not RequireFloatText(Unit, ExpressionStart(Unit, RightNode)) Then Exit Function
-        Unit.Nodes(RightNode).Wanted = RightNumeric
-      End If
+      If Not KeepAsText(Unit, LeftNode) Then Exit Function
+      If Not KeepAsText(Unit, RightNode) Then Exit Function
     Case NODE_STRING_FUNCTION
       If (Unit.Nodes(Node).Extra = STRING_FUNCTION_CSTR) Then
         Found = Unit.Nodes(Node).FirstChild
         If (Unit.Nodes(Found).Kind = NODE_ARGUMENT) Then Found = Unit.Nodes(Found).FirstChild
-        If IsFloatType(Unit.Nodes(Found).Numeric) Then
-          If Not RequireFloatText(Unit, ExpressionStart(Unit, Found)) Then Exit Function
-          Unit.Nodes(Found).Wanted = Unit.Nodes(Found).Numeric
-        End If
+        If Not KeepAsText(Unit, Found) Then Exit Function
       End If
   End Select
   Unit.Nodes(Node).Numeric = Numeric
   SetNumeric = True
 End Function
 
+'Keeps a Single, Double or Currency (the expression node Node) as it is where it becomes text (&, CStr, a store
+'into a String), instead of rounding it to a whole number, and checks the library has the routines for its
+'text. Returns False after recording an error.
+Private Function KeepAsText(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If IsFloatType(Unit.Nodes(Node).Numeric) Then
+    If Not RequireFloatText(Unit, ExpressionStart(Unit, Node)) Then Exit Function
+    Unit.Nodes(Node).Wanted = Unit.Nodes(Node).Numeric
+  ElseIf (Unit.Nodes(Node).Numeric = TYPE_CURRENCY) Then
+    If Not RequireCurrencyText(Unit, ExpressionStart(Unit, Node)) Then Exit Function
+    Unit.Nodes(Node).Wanted = TYPE_CURRENCY
+  End If
+  KeepAsText = True
+End Function
+
 'Returns the Numeric (modUnit) of a value of a type: NUMERIC_SMALL for Byte, Integer and Boolean, the type for
-'Single and Double, else 0.
+'Single, Double and Currency, else 0.
 Private Function NumericOfType(ByVal TypeCode As Long) As Long
   Select Case TypeCode
     Case TYPE_BYTE, TYPE_INTEGER, TYPE_BOOLEAN
       NumericOfType = NUMERIC_SMALL
-    Case TYPE_SINGLE, TYPE_DOUBLE
+    Case TYPE_SINGLE, TYPE_DOUBLE, TYPE_CURRENCY
       NumericOfType = TypeCode
   End Select
 End Function
@@ -4721,11 +4759,23 @@ Private Function RequireFloatText(Unit As SourceUnit, ByVal Token As Long) As Bo
   RequireFloatText = True
 End Function
 
+'Checks that UBE's library has the routines that turn a Currency into text and back (std-lib\Strings.bas):
+'StringFromCurrency and StringToCurrency. Token is where they are needed. Returns False after recording an
+'error.
+Private Function RequireCurrencyText(Unit As SourceUnit, ByVal Token As Long) As Boolean
+  If ((FindLibraryProcedure(Unit, "strings", "stringfromcurrency") = 0) Or (FindLibraryProcedure(Unit, "strings", "stringtocurrency") = 0)) Then
+    SetErrorAt Unit, Token, "Text of a Currency needs the module Strings of UBE's library (with StringFromCurrency and StringToCurrency), " & _
+      "and the library has none or an older one. Use the library that comes with this version of UBE."
+    Exit Function
+  End If
+  RequireCurrencyText = True
+End Function
+
 'Sets what the value of an expression (its top node, Top) is stored as (Wanted, modUnit) when it is stored into
-'a variable or parameter of a type: a Single or Double as that, a Boolean as -1 for anything but 0 (VB6); any
-'other type takes a whole number.
+'a variable or parameter of a type: a Single, Double or Currency as that, a Boolean as -1 for anything but 0
+'(VB6); any other type takes a whole number.
 Private Sub SetStoreWanted(Unit As SourceUnit, ByVal Top As Long, ByVal TypeCode As Long)
-  If (IsFloatType(TypeCode) Or (TypeCode = TYPE_BOOLEAN)) Then Unit.Nodes(Top).Wanted = TypeCode
+  If (IsFloatType(TypeCode) Or (TypeCode = TYPE_BOOLEAN) Or (TypeCode = TYPE_CURRENCY)) Then Unit.Nodes(Top).Wanted = TypeCode
 End Sub
 
 'Returns the first token of an expression: of its leftmost operand, for the operators written between two.
@@ -5159,6 +5209,10 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
         Call ReadNumber(TokenText(Unit, Unit.Nodes(Node).Extra), Text, Code)
         If (Code = TYPE_INTEGER) Then Numeric = NUMERIC_SMALL
       Case NODE_FLOAT
+        If IsCurrencyText(TokenText(Unit, Unit.Nodes(Node).Token)) Then
+          SetErrorAt Unit, Unit.Nodes(Node).Token, "A Currency number (with @) in " & ValueOwner(Unit, Constant, False) & " is not supported yet."
+          Exit Function
+        End If
         Text = FloatBits(TokenText(Unit, Unit.Nodes(Node).Token), Values(Node))
         If (Len(Text) > 0) Then
           SetErrorAt Unit, Unit.Nodes(Node).Token, Text
@@ -5294,6 +5348,11 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
     End If
   Next Node
   TypeCode = Unit.Nodes(Constant).Flags
+  If (TypeCode = TYPE_CURRENCY) Then
+    SetErrorAt Unit, ExpressionStart(Unit, Top), ConstantTitle(Unit, Constant) & " is a Currency; Currency constants and defaults of Optional Currency " & _
+      "parameters are not supported yet."
+    Exit Function
+  End If
   If (Kinds(Top) = VALUE_STRING) Then
     If (Unit.Nodes(Constant).Kind = NODE_BOUND) Then
       SetErrorAt Unit, ExpressionStart(Unit, Top), "An array's bound is a whole number; this is a String."
@@ -5801,8 +5860,10 @@ Private Function CheckLoneNumber(Unit As SourceUnit, ByVal Top As Long, ByVal Ta
   Dim Written As String
   Dim Kind As String
 
-  If ((TargetType = TYPE_BOOLEAN) Or IsFloatType(TargetType)) Then
-    'Every number fits in a Boolean: any value but 0 becomes True. Every whole number fits a Single or Double.
+  If ((TargetType = TYPE_BOOLEAN) Or IsFloatType(TargetType) Or (TargetType = TYPE_CURRENCY)) Then
+    'Every number fits in a Boolean: any value but 0 becomes True. Every whole number fits a Single or Double. A
+    'whole number too large for a Currency is error 6 when the program runs (VB6, measured 2026-12-11, for a
+    'Double; its limits in 1/10000ths would only mislead here).
     CheckLoneNumber = True
     Exit Function
   End If

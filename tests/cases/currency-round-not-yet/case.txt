@@ -1,0 +1,4 @@
+# Round of a Currency keeps its fraction in VB6; it comes with T19.6c and is refused until then.
+compiler-exit = 1
+message = {source}(4,
+message = Round of a Currency is not supported yet

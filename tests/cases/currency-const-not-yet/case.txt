@@ -1,0 +1,5 @@
+# Currency constants come with T19.6d; until then they are refused.
+compiler-exit = 1
+message = {source}(1,
+message = Currency
+message = not supported yet

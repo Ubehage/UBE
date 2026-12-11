@@ -638,6 +638,65 @@ Private Function StringToWhole(ByVal Text As LongPtr) As LongLong
   If (Fault <> 0) Then Err.Raise Fault
 End Function
 
+'Returns the Currency a String reads as (a String stored in a Currency), as its whole number of 1/10000ths, by
+'the rules of StringToWhole: its digits rounded half to even at the fourth place after the point (VB6, measured
+'2026-12-11: "0.00025" is 0.0002, "0.000250001" 0.0003). Beyond a Currency: error 6 (Overflow); anything else
+'StringToWhole refuses is error 13.
+Private Function StringToCurrency(ByVal Text As LongPtr) As LongLong
+  Dim Fault As Long
+
+  StringToCurrency = StringReadScaled(Text, 4, Fault)
+  If (Fault <> 0) Then Err.Raise Fault
+End Function
+
+'Returns a Currency (Units: its whole number of 1/10000ths) as a new String, as VB6's CStr writes it but always
+'with a point: the whole part, then the point and up to 4 digits without the zeros at the end ("-0.5",
+'"922337203685477.5807", "100"), and a minus sign before a number below 0.
+Private Function StringFromCurrency(ByVal Units As LongLong) As LongPtr
+  Dim Digits(0 To 20) As Integer
+  Dim Chars(0 To 22) As Integer
+  Dim Count As Long
+  Dim Places As Long
+  Dim Rest As LongLong
+  Dim Length As LongLong
+  Dim Text As LongPtr
+  Dim Index As Long
+
+  'The digits from the last; the remainder keeps the sign of Units, so the smallest needs no negation.
+  Rest = Units
+  Do
+    Digits(Count) = (48 + Abs(Rest Mod 10))
+    Rest = (Rest \ 10)
+    Count = (Count + 1)
+  Loop While ((Rest <> 0) Or (Count < 5))
+  'The places after the point: 4 without the zeros at the end.
+  Places = 4
+  Do While (Places > 0)
+    If (Digits(4 - Places) <> 48) Then Exit Do
+    Places = (Places - 1)
+  Loop
+  If (Units < 0) Then
+    Chars(0) = 45
+    Length = 1
+  End If
+  For Index = (Count - 1) To 4 Step -1
+    Chars(Length) = Digits(Index)
+    Length = (Length + 1)
+  Next Index
+  If (Places > 0) Then
+    Chars(Length) = 46
+    Length = (Length + 1)
+    For Index = 3 To (4 - Places) Step -1
+      Chars(Length) = Digits(Index)
+      Length = (Length + 1)
+    Next Index
+  End If
+  Text = StringMake(Length)
+  If (Text = 0) Then Err.Raise 7
+  Call PlatformCopy(Text, VarPtr(Chars(0)), (Length * 2))
+  StringFromCurrency = Text
+End Function
+
 'Returns the Boolean a String reads as, -1 (True) or 0 (False): "True" or "False" in any case, spaces or
 'tabs around, or a number (StringToWhole's rules), True when it is not 0 (VB6). Anything else is error 13.
 Private Function StringToBoolean(ByVal Text As LongPtr) As Long
@@ -712,10 +771,18 @@ End Function
 
 'Reads a String as a whole number (StringToWhole's rules). Returns the value, or sets Fault to 13 or 6.
 Private Function StringReadWhole(ByVal Text As LongPtr, ByRef Fault As Long) As LongLong
+  StringReadWhole = StringReadScaled(Text, 0, Fault)
+End Function
+
+'Reads a String by StringToWhole's rules as a whole number of 1/10^Scale ths (Scale 4: a Currency's 1/10000ths),
+'rounded half to even on its digits. Returns the value, or sets Fault to 13 or 6.
+Private Function StringReadScaled(ByVal Text As LongPtr, ByVal Scale As Long, ByRef Fault As Long) As LongLong
   Dim First As LongLong
   Dim Last As LongLong
   Dim Negative As Boolean
   Dim Unit As Long
+  Dim Value As LongLong
+  Dim Power As Long
 
   Fault = 13
   First = 0
@@ -733,9 +800,18 @@ Private Function StringReadWhole(ByVal Text As LongPtr, ByRef Fault As Long) As 
     If (First > Last) Then Exit Function
   End If
   If (StringUnitAt(Text, First) = 38) Then
-    StringReadWhole = StringReadBased(Text, First, Last, Negative, Fault)
+    Value = StringReadBased(Text, First, Last, Negative, Fault)
+    If (Fault <> 0) Then Exit Function
+    For Power = 1 To Scale
+      If ((Value > 922337203685477580) Or (Value < -922337203685477580)) Then
+        Fault = 6
+        Exit Function
+      End If
+      Value = (Value * 10)
+    Next Power
+    StringReadScaled = Value
   Else
-    StringReadWhole = StringReadDecimal(Text, First, Last, Negative, Fault)
+    StringReadScaled = StringReadDecimal(Text, First, Last, Negative, Scale, Fault)
   End If
 End Function
 
@@ -833,9 +909,10 @@ Private Function StringReadBased(ByVal Text As LongPtr, ByVal First As LongLong,
   StringReadBased = Value
 End Function
 
-'Reads decimal digits with "." and an exponent (First at the first digit or the point), rounded to even, with
-'the sign. Returns the value and sets Fault to 0, or leaves it 13 (no such number) or sets 6 (too large).
-Private Function StringReadDecimal(ByVal Text As LongPtr, ByVal First As LongLong, ByVal Last As LongLong, ByVal Negative As Boolean, ByRef Fault As Long) As LongLong
+'Reads decimal digits with "." and an exponent (First at the first digit or the point), times 10^Scale,
+'rounded to even, with the sign. Returns the value and sets Fault to 0, or leaves it 13 (no such number) or sets
+'6 (too large).
+Private Function StringReadDecimal(ByVal Text As LongPtr, ByVal First As LongLong, ByVal Last As LongLong, ByVal Negative As Boolean, ByVal Scale As Long, ByRef Fault As Long) As LongLong
   Dim IntStart As LongLong
   Dim IntCount As LongLong
   Dim FracStart As LongLong
@@ -894,7 +971,7 @@ Private Function StringReadDecimal(ByVal Text As LongPtr, ByVal First As LongLon
   End If
   'Place: how many of the digits (those before the point, then those after) come before the point now.
   Total = (IntCount + FracCount)
-  Place = (IntCount + Exponent)
+  Place = (IntCount + Exponent + Scale)
   Fault = 0
   Index = 0
   Do While (Index < Place)
@@ -1371,6 +1448,11 @@ End Function
 'Returns a Single as Str writes it (StringStrText).
 Private Function StringStrSingle(ByVal Number As Single) As String
   StringStrSingle = StringStrText(CStr(Number))
+End Function
+
+'Returns a Currency as Str writes it (StringStrText): " 1.5", "-.0001" (VB6, measured 2026-12-11).
+Private Function StringStrCurrency(ByVal Number As Currency) As String
+  StringStrCurrency = StringStrText(CStr(Number))
 End Function
 
 'Returns True or False as Str writes it: "True" or "False" (VB6).

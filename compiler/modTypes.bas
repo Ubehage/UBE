@@ -13,6 +13,8 @@ Public Const TYPE_RECORD As Long = 7      'a user-defined type; the Dim's Record
 Public Const TYPE_STRING As Long = 8      'a String: the address of its characters (64 bits), 0 when it is empty (std-lib\Strings.bas)
 Public Const TYPE_SINGLE As Long = 9      'a 32-bit IEEE floating-point number (VB6's Single)
 Public Const TYPE_DOUBLE As Long = 10     'a 64-bit IEEE floating-point number (VB6's Double)
+Public Const TYPE_CURRENCY As Long = 11   'VB6's Currency: a whole number of 1/10000ths in 64 bits (-922337203685477.5808 to
+                                          '922337203685477.5807); an expression gives it as that whole number (Numeric)
 
 'Returns the type a type name stands for (TYPE_NONE when UBE does not know it). FoldedName is lower case.
 Public Function TypeFromName(ByVal FoldedName As String) As Long
@@ -35,13 +37,15 @@ Public Function TypeFromName(ByVal FoldedName As String) As Long
       TypeFromName = TYPE_SINGLE
     Case "double"
       TypeFromName = TYPE_DOUBLE
+    Case "currency"
+      TypeFromName = TYPE_CURRENCY
   End Select
 End Function
 
 'Tells whether a name is a type of VB6 or UBE that is not supported yet. FoldedName is lower case.
 Public Function IsTypeNotSupportedYet(ByVal FoldedName As String) As Boolean
   Select Case FoldedName
-    Case "currency", "date", "variant", "object"
+    Case "date", "variant", "object"
       IsTypeNotSupportedYet = True
   End Select
 End Function
@@ -67,6 +71,8 @@ Public Function TypeTitle(ByVal TypeCode As Long, ByVal WithArticle As Boolean) 
       TypeTitle = "Single"
     Case TYPE_DOUBLE
       TypeTitle = "Double"
+    Case TYPE_CURRENCY
+      TypeTitle = "Currency"
   End Select
   If WithArticle Then
     If (TypeCode = TYPE_INTEGER) Then TypeTitle = "an " & TypeTitle Else TypeTitle = "a " & TypeTitle
@@ -82,7 +88,7 @@ Public Function TypeBits(ByVal TypeCode As Long) As Long
       TypeBits = 16
     Case TYPE_LONG
       TypeBits = 32
-    Case TYPE_LONGLONG, TYPE_LONGPTR, TYPE_STRING, TYPE_DOUBLE
+    Case TYPE_LONGLONG, TYPE_LONGPTR, TYPE_STRING, TYPE_DOUBLE, TYPE_CURRENCY
       TypeBits = 64
     Case TYPE_SINGLE
       TypeBits = 32
@@ -101,7 +107,7 @@ Public Function TypeIsSigned(ByVal TypeCode As Long) As Boolean
   TypeIsSigned = (TypeCode <> TYPE_BYTE)
 End Function
 
-'Returns the type's largest value as decimal text.
+'Returns the type's largest value as decimal text (a Currency's in 1/10000ths, as it is stored).
 Public Function TypeLargest(ByVal TypeCode As Long) As String
   Select Case TypeCode
     Case TYPE_BYTE
@@ -110,7 +116,7 @@ Public Function TypeLargest(ByVal TypeCode As Long) As String
       TypeLargest = "32767"
     Case TYPE_LONG
       TypeLargest = "2147483647"
-    Case TYPE_LONGLONG, TYPE_LONGPTR
+    Case TYPE_LONGLONG, TYPE_LONGPTR, TYPE_CURRENCY
       TypeLargest = "9223372036854775807"
     Case TYPE_BOOLEAN
       TypeLargest = "0"
@@ -126,7 +132,7 @@ Public Function TypeSmallestMagnitude(ByVal TypeCode As Long) As String
       TypeSmallestMagnitude = "32768"
     Case TYPE_LONG
       TypeSmallestMagnitude = "2147483648"
-    Case TYPE_LONGLONG, TYPE_LONGPTR
+    Case TYPE_LONGLONG, TYPE_LONGPTR, TYPE_CURRENCY
       TypeSmallestMagnitude = "9223372036854775808"
     Case TYPE_BOOLEAN
       TypeSmallestMagnitude = "1"

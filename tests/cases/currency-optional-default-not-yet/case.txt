@@ -1,0 +1,6 @@
+# The default of an Optional Currency parameter is a constant: T19.6d. Without a default it works
+# (currency-optional).
+compiler-exit = 1
+message = {source}(1,
+message = Currency
+message = not supported yet
