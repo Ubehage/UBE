@@ -2785,8 +2785,8 @@ End Function
 'Double as the first argument, or a String (VB6 reads it as a Double), the call goes to the version for that
 'type instead, which keeps the fraction and gives that type, as VB6 does (Sgn an Integer): AbsDouble and the
 'like in Math, StringRoundDouble and StringRoundSingle in Strings. The library's Str (in Strings) goes the same
-'way to StringStrDouble and StringStrSingle, with a Boolean to StringStrBoolean ("True", as VB6), and with a
-'Currency to StringStrCurrency; Abs, Sgn, Int, Fix and Round of a Currency are not supported yet. Every other
+'way to StringStrDouble and StringStrSingle, with a Boolean to StringStrBoolean ("True", as VB6). A Currency
+'goes to AbsCurrency and the like in Math (RoundCurrency too), and Str of one to StringStrCurrency. Every other
 'call keeps Procedure. Returns 0 after recording that the library has no such version, or an error.
 Private Function FloatVersion(Unit As SourceUnit, ByVal CallNode As Long, ByVal Procedure As Long, Kinds() As Long) As Long
   Dim Name As String
@@ -2827,11 +2827,10 @@ Private Function FloatVersion(Unit As SourceUnit, ByVal CallNode As Long, ByVal 
     Numeric = TYPE_BOOLEAN
     Version = Version & "Boolean"
   ElseIf (Numeric = TYPE_CURRENCY) Then
-    'Str of a Currency is its own; the others keep a Currency's fraction in VB6 and come later.
-    If (Version <> "StringStr") Then
-      SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " of a Currency is not supported yet."
-      FloatVersion = 0
-      Exit Function
+    'Round of a Currency works on its 1/10000ths, beside the others in Math.
+    If (Version = "StringRound") Then
+      Module = "Math"
+      Version = "Round"
     End If
     Version = Version & "Currency"
   ElseIf Not IsFloatType(Numeric) Then

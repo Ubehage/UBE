@@ -1,8 +1,9 @@
 Attribute VB_Name = "Math"
 'VB6's functions on numbers (VBA.Math, and CDbl, CSng and CInt of VBA.Conversion), as UBE library code. The
 'Public ones take whole numbers (LongLong); for a Single or Double the compiler calls the version for that type
-'instead (AbsDouble, AbsSingle and the like), which keeps the fraction and gives that type, as VB6 does. Round of
-'a Single or Double is in Strings (StringRoundDouble), beside the decimal digits it works on.
+'instead (AbsDouble, AbsSingle, AbsCurrency and the like), which keeps the fraction and gives that type, as VB6
+'does. Round of a Single or Double is in Strings (StringRoundDouble), beside the decimal digits it works on; of a
+'Currency here (RoundCurrency).
 Option Explicit
 
 'Returns a number without its sign (VB6: Abs). The smallest LongLong has no positive counterpart: error 6
@@ -124,6 +125,100 @@ End Function
 'Returns the largest whole number not above a Single (Int of a Single).
 Private Function IntSingle(ByVal Number As Single) As Single
   IntSingle = IntDouble(Number)
+End Function
+
+'Returns a number as a Currency (VB6: CCur): a Single or Double is its exact value rounded half to even to 4
+'places, a String is read as a Currency, True is -1; one too large is error 6 before the call.
+Public Function CCur(ByVal Number As Currency) As Currency
+  CCur = Number
+End Function
+
+'Returns a Currency without its sign (Abs of a Currency): the smallest has no positive counterpart, error 6,
+'raised so the caller's statement fails (as every error of these functions).
+Private Function AbsCurrency(ByVal Number As Currency) As Currency
+  If (MathUnits(Number) = (-9223372036854775807 - 1)) Then Err.Raise 6
+  If (Number < 0) Then AbsCurrency = -Number Else AbsCurrency = Number
+End Function
+
+'Returns the sign of a Currency: -1, 0 or 1 (Sgn of a Currency, an Integer).
+Private Function SgnCurrency(ByVal Number As Currency) As Integer
+  If (Number > 0) Then
+    SgnCurrency = 1
+  ElseIf (Number < 0) Then
+    SgnCurrency = -1
+  End If
+End Function
+
+'Returns a Currency without its fraction, cut toward 0 (Fix of a Currency: Fix(-1.9999) is -1).
+Private Function FixCurrency(ByVal Number As Currency) As Currency
+  Dim Units As LongLong
+
+  Units = MathUnits(Number)
+  FixCurrency = MathFromUnits(Units - (Units Mod 10000))
+End Function
+
+'Returns the largest whole number not above a Currency (Int of a Currency: Int(-1.5) is -2); below the smallest
+'Currency is error 6 (Int of -922337203685477.0001).
+Private Function IntCurrency(ByVal Number As Currency) As Currency
+  Dim Units As LongLong
+  Dim Rest As LongLong
+
+  Units = MathUnits(Number)
+  Rest = (Units Mod 10000)
+  If (Rest < 0) Then Rest = (Rest + 10000)
+  If ((Units - Rest) < (-9223372036854775807 - 1)) Then Err.Raise 6
+  IntCurrency = MathFromUnits(Units - Rest)
+End Function
+
+'Returns a Currency rounded to Decimals places after the point (Round of a Currency), halves to even on its exact
+'value, as VB6 does (Round(2.345, 2) is 2.34, Round(2.355, 2) 2.36). From 4 places up it is the number itself
+'(VB6: no upper limit, unlike a Double's 22); below 0 is error 5. Past the largest Currency is error 6.
+Private Function RoundCurrency(ByVal Number As Currency, Optional ByVal Decimals As Long = 0) As Currency
+  Dim Units As LongLong
+  Dim Steps As LongLong
+  Dim Rest As LongLong
+  Dim Whole As LongLong
+  Dim Change As LongLong
+
+  If (Decimals < 0) Then Err.Raise 5
+  If (Decimals >= 4) Then
+    RoundCurrency = Number
+    Exit Function
+  End If
+  Steps = 10
+  Do While (Decimals < 3)
+    Steps = (Steps * 10)
+    Decimals = (Decimals + 1)
+  Loop
+  Units = MathUnits(Number)
+  'Whole: Units cut toward 0 to whole steps; Rest: what is cut off; Change: the step away from 0 when Rest is
+  'more than half a step, or half a step and Whole an odd number of steps.
+  Rest = (Units Mod Steps)
+  Whole = (Units - Rest)
+  If (Rest > 0) Then Change = Steps Else Change = -Steps
+  If ((Rest * 2) = Change) Then
+    If (((Whole \ Steps) Mod 2) = 0) Then Change = 0
+  ElseIf (((Rest * 2) < Steps) And ((Rest * 2) > -Steps)) Then
+    Change = 0
+  End If
+  If (((Whole + Change) > 9223372036854775807) Or ((Whole + Change) < (-9223372036854775807 - 1))) Then Err.Raise 6
+  RoundCurrency = MathFromUnits(Whole + Change)
+End Function
+
+'Returns the 1/10000ths a Currency holds, as a whole number.
+Private Function MathUnits(ByVal Number As Currency) As LongLong
+  Dim Units As LongLong
+
+  Call PlatformCopy(VarPtr(Units), VarPtr(Number), 8)
+  MathUnits = Units
+End Function
+
+'Returns the Currency that holds these 1/10000ths.
+Private Function MathFromUnits(ByVal Units As LongLong) As Currency
+  Dim Number As Currency
+
+  Call PlatformCopy(VarPtr(Number), VarPtr(Units), 8)
+  MathFromUnits = Number
 End Function
 
 'Returns the square root of a number (VB6: Sqr, a Double): below 0 is error 5 (Invalid procedure call). The

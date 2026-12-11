@@ -1,5 +1,11 @@
 UBE: list of changes, newest first.
 
+- **0.0.84** (2026-12-11): the functions of `Currency`, as in VB6 (measured):
+  - `Int`, `Fix`, `Abs` and `Round` of a Currency give a Currency, `Sgn` an `Integer`. `Round` is half to even
+    on the exact value (`Round(2.345@, 2)` is 2.34); places from 4 up give the number itself.
+  - `CCur` turns any number or text into a Currency (text with a point on every PC).
+  - Past the limits (`Int` or `Abs` of the smallest Currency, rounding past the largest) is error 6.
+
 - **0.0.83** (2026-12-11): `Currency`, as in VB6 (measured), for variables, parameters (also `ByRef`,
   `Optional` and named), Function values, arrays, records, `Static`, module variables, DLL calls, `For`
   counters and `Select Case`:
