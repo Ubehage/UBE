@@ -1,0 +1,5 @@
+# Records ByRef in a Declare (0.0.93): passed as their address, laid out as C (padding before an 8-byte member):
+# a whole record, an array's element, a record inside a record, a member through With; RtlMoveMemory copies.
+compiler-exit = 0
+program-exit = 0
+program-output = output.txt

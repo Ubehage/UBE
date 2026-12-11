@@ -1651,9 +1651,18 @@ Private Function CheckSignature(Unit As SourceUnit, ByVal Procedure As Long) As 
         End If
         If (Unit.Nodes(Node).Flags = TYPE_RECORD) Then
           If (Unit.Nodes(Unit.Nodes(Procedure).LastChild).Kind = NODE_LIBRARY) Then
-            SetErrorAt Unit, Unit.Nodes(Node).Extra, "Records in a Declare are not supported yet."
-            Exit Function
-          ElseIf (Unit.Nodes(Node).Link = PARAMETER_BYVAL) Then
+            'A record ByRef goes to Windows as its address, laid out as C lays it out (LANGUAGE.md, 64-bit and
+            'native). Not yet: a Declare's record value, and a record with Strings or dynamic arrays (VB6
+            'turns its Strings into ANSI copies for the call).
+            If (Node = Unit.Nodes(Procedure).Link) Then
+              SetErrorAt Unit, Unit.Nodes(Node).Extra, "A Declare that gives a record is not supported."
+              Exit Function
+            ElseIf RecordNeedsRoutines(Unit, Unit.Nodes(Node).Record) Then
+              SetErrorAt Unit, Unit.Nodes(Node).Extra, "Records with Strings or dynamic arrays in a Declare are not supported yet."
+              Exit Function
+            End If
+          End If
+          If (Unit.Nodes(Node).Link = PARAMETER_BYVAL) Then
             SetErrorAt Unit, Unit.Nodes(Node).Token, TokenText(Unit, Unit.Nodes(Node).Token) & " is a record; a record can only be passed ByRef (VB6: User-defined type may not be passed ByVal)."
             Exit Function
           End If

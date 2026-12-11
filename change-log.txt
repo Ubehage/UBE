@@ -1,5 +1,11 @@
 UBE: list of changes, newest first.
 
+- **0.0.93** (2026-12-11): records can be passed to Windows through a `Declare` (ByRef, as their address):
+  - The records are laid out as Windows expects them on 64-bit; tested with `GetStartupInfoW` (STARTUPINFOW)
+    and `FileTimeToSystemTime` (SYSTEMTIME), and with records copied by `RtlMoveMemory` (a whole record, an
+    array's element, a record inside a record).
+  - Not yet: records with Strings or dynamic arrays in a `Declare`, and a `Declare` that gives a record.
+
 - **0.0.92** (2026-12-11): Dates in constants, `For`, `Select Case` and Optional parameters, checked against VB6:
   - `Const Later = SomeDate + 1` is a Date, as in VB6 (it was a Double). A Date constant outside the dates
     (`Const A As Date = 3000000`, `#12/31/9999# + 1`) is refused, as VB6 refuses it.

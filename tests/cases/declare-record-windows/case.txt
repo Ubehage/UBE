@@ -1,0 +1,6 @@
+# Windows fills records through a Declare (0.0.93): STARTUPINFOW (104 bytes, as C's on x64; the redirected
+# output's handles read back as GetStdHandle's) and SYSTEMTIME (FILETIME of one day: 1601-01-02, a Tuesday).
+# This is the test of the owner's 64-bit record layout decision (2026-12-11) with the API.
+compiler-exit = 0
+program-exit = 0
+program-output = output.txt

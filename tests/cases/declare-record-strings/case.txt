@@ -1,0 +1,3 @@
+# A record with a String in a Declare is not supported yet (VB6 passes ANSI copies of its Strings).
+compiler-exit = 1
+message = {source}(5,51): error: Records with Strings or dynamic arrays in a Declare are not supported yet.
