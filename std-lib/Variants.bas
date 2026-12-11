@@ -64,6 +64,33 @@ Public Function IsNull(Value As Variant) As Boolean
   IsNull = (Value.Kind = 1)
 End Function
 
+'Tells whether a Variant holds a number (VB6: IsNumeric, measured 2026-12-11): Empty, a number and a Boolean
+'do; Null and a Date do not; a String does when UBE reads it as one ("&H10", " 12 ", "1e5"; not "" or "12abc").
+'UBE reads text by its own rules, not the PC's (owner, 2026-12-11).
+Public Function IsNumeric(Value As Variant) As Boolean
+  Select Case Value.Kind
+    Case 1, 7
+      IsNumeric = False
+    Case 8
+      IsNumeric = StringIsNumber(Value.Text)
+    Case Else
+      IsNumeric = True
+  End Select
+End Function
+
+'Tells whether a Variant holds a Date (VB6: IsDate, measured 2026-12-11): a Date does, a String that reads as
+'one (ISO, as StringToDate reads it) too; a number, Empty and Null do not.
+Public Function IsDate(Value As Variant) As Boolean
+  Select Case Value.Kind
+    Case 7
+      IsDate = True
+    Case 8
+      IsDate = DateIsText(Value.Text)
+    Case Else
+      IsDate = False
+  End Select
+End Function
+
 'The routines below read a Variant's value as a typed value; the compiler calls them where a program reads
 'one (modEmit: EmitVariantRead). They convert as a store into that type does (a String is read as a number,
 'a number becomes text); Empty is 0, "" or False; Null is error 94 (VB6: Invalid use of Null). An error

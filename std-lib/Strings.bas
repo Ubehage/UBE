@@ -1422,6 +1422,14 @@ Private Function StringToDouble(ByVal Text As LongPtr) As Double
   If (Fault <> 0) Then Err.Raise Fault
 End Function
 
+'Tells whether a String reads as a number (StringToDouble's rules, without raising: Variants.bas, IsNumeric).
+Public Function StringIsNumber(ByVal Text As String) As Boolean
+  Dim Fault As Long
+
+  Call StringReadFloat(StrPtr(Text), 53, -1074, 1023, Fault)
+  StringIsNumber = (Fault = 0)
+End Function
+
 'Returns the Single a String reads as (StringToDouble's rules, rounded once, to a Single's 24 bits).
 Private Function StringToSingle(ByVal Text As LongPtr) As Single
   Dim Fault As Long

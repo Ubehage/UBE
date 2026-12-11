@@ -211,6 +211,8 @@ Public Const BUILT_IN_VBSUNDAY As Long = 10      'vbMonday to vbSaturday follow 
 Public Const BUILT_IN_VBFIRSTJAN1 As Long = 17   'vbFirstFourDays 18, vbFirstFullWeek 19
 Public Const BUILT_IN_VBUPPERCASE As Long = 20   'StrConv's: vbLowerCase 21, vbProperCase 22, vbWide 23, vbNarrow 24,
                                                  'vbKatakana 25, vbHiragana 26, vbUnicode 27, vbFromUnicode 28
+Public Const BUILT_IN_VBEMPTY As Long = 29       'VarType's: vbEmpty to vbDecimal (VarTypes 0 to 14) 29 to 43, vbByte 44,
+                                                 'vbLongLong 45, vbUserDefinedType 46, vbArray 47
 
 'What an expression node gives, as the checks work it out (for & and comparisons).
 Public Const VALUE_NUMBER As Long = 0
@@ -390,7 +392,7 @@ Public Type SourceUnit
   ErrorText As String     'the first error; "" while there is none
   ErrorLine As Long       '0 when the error names no place in the file
   ErrorColumn As Long
-  BuiltInConstants(1 To 28) As Long   'the NODE_CONST made for each built-in constant the module uses (BUILT_IN_), or 0
+  BuiltInConstants(1 To 47) As Long   'the NODE_CONST made for each built-in constant the module uses (BUILT_IN_), or 0
 End Type
 
 'Tells whether node 0 and token 0, which stand for "none", are still empty. Anything stored there is a fault

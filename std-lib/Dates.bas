@@ -158,12 +158,11 @@ Public Function TimeValue(ByVal Text As String) As Date
   TimeValue = (Seconds / 86400)
 End Function
 
-'Tells whether a String can be read as a Date (VB6: IsDate): ISO, as StringToDate reads it. A Date passed is
-'its text (True), a number too (False).
-Public Function IsDate(ByVal Text As String) As Boolean
+'Tells whether a String can be read as a Date: ISO, as StringToDate reads it (Variants.bas: IsDate).
+Public Function DateIsText(ByVal Text As String) As Boolean
   Dim Value As Double
 
-  IsDate = DateRead(StrPtr(Text), Value)
+  DateIsText = DateRead(StrPtr(Text), Value)
 End Function
 
 'Returns the PC's date and time now, to the whole second (VB6: Now).

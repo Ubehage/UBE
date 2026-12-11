@@ -1,5 +1,15 @@
 UBE: list of changes, newest first.
 
+- **0.0.102** (2026-12-11): `IsNumeric`, `IsDate` of Variants, and VarType's constants, as in VB6.
+  - `IsNumeric(V)`: Empty, numbers and Booleans are numeric; Null and Dates are not; a String is when UBE
+    reads it as a number (" 12 ", "&H10", "1e5"; not "" or "12abc"). Text is read by UBE's own rules, the
+    same on every PC, not by the PC's language settings (the owner's rule).
+  - `IsDate` now takes any value: a Date is True, a String when it reads as one, Null and numbers are False
+    (`IsDate(Null)` was error 94).
+  - `vbEmpty`, `vbNull`, `vbInteger` to `vbDecimal`, `vbByte`, `vbLongLong`, `vbUserDefinedType` and `vbArray`,
+    for comparing with `VarType`.
+  - Not yet: Null or Empty written directly as an argument (`IsNull(Null)`); store it in a Variant first.
+
 - **0.0.101** (2026-12-11): Variants read as whole numbers everywhere one is needed, as in VB6.
   - `ReDim A(V)` and `ReDim A(1 To V)`: "3" is 3, 2.5 is 2, Null is error 94, "x" error 13.
   - `UBound(A, V)` and `LBound(A, V)` take a Variant dimension.

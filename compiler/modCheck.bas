@@ -2254,7 +2254,7 @@ End Function
 'Returns the constant a name stands for when it is one of UBE's built-in constants (VB6's vbCr, vbLf, vbCrLf,
 'vbNullChar, vbTab, vbBinaryCompare and vbTextCompare, measured 2026-12-10; the days of the week vbSunday to
 'vbSaturday 1 to 7, vbUseSystem and vbUseSystemDayOfWeek 0, vbFirstJan1, vbFirstFourDays and vbFirstFullWeek 1
-'to 3, all Long, as VB6's) and the program has nothing of that name (its own names win, as in VB6), else 0.
+'to 3, VarType's vbEmpty to vbArray (VarTypeConstantValue), all Long, as VB6's) and the program has nothing of that name (its own names win, as in VB6), else 0.
 'The module gets the constant, a NODE_CONST under no node, the first time it uses it.
 Private Function FindBuiltInConstant(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long) As Long
   Dim Which As Long
@@ -2293,7 +2293,10 @@ Private Function FindBuiltInConstant(Unit As SourceUnit, Scope As NameScope, ByV
         'vbSunday to vbSaturday, vbFirstJan1 to vbFirstFullWeek, or StrConv's vbUpperCase to vbFromUnicode (1, 2,
         '3, then the powers of 2 from 4 to 128, as VB6's).
         Unit.Nodes(Node).Flags = TYPE_LONG
-        If (Which >= BUILT_IN_VBUPPERCASE) Then
+        If (Which >= BUILT_IN_VBEMPTY) Then
+          'VarType's values (VB6's VbVarType).
+          Unit.Nodes(Node).Value = WholeFromDecimal(VarTypeConstantValue(Which - BUILT_IN_VBEMPTY), Overflow)
+        ElseIf (Which >= BUILT_IN_VBUPPERCASE) Then
           If (Which <= (BUILT_IN_VBUPPERCASE + 2)) Then
             Unit.Nodes(Node).Value = WholeFromDecimal(CStr((Which - BUILT_IN_VBUPPERCASE) + 1), Overflow)
           Else
@@ -2312,6 +2315,23 @@ Private Function FindBuiltInConstant(Unit As SourceUnit, Scope As NameScope, ByV
     Unit.BuiltInConstants(Which) = Node
   End If
   FindBuiltInConstant = Unit.BuiltInConstants(Which)
+End Function
+
+'Returns the value (decimal) of VarType's constant at a place after vbEmpty's (Place: 0 for vbEmpty): vbEmpty
+'to vbDecimal 0 to 14, then vbByte 17, vbLongLong 20, vbUserDefinedType 36, vbArray 8192 (VB6's).
+Private Function VarTypeConstantValue(ByVal Place As Long) As String
+  Select Case Place
+    Case 15
+      VarTypeConstantValue = "17"
+    Case 16
+      VarTypeConstantValue = "20"
+    Case 17
+      VarTypeConstantValue = "36"
+    Case 18
+      VarTypeConstantValue = "8192"
+    Case Else
+      VarTypeConstantValue = CStr(Place)
+  End Select
 End Function
 
 'Returns which built-in constant a name (lower case) is, as a BUILT_IN_ value, or 0.
@@ -2373,6 +2393,44 @@ Private Function BuiltInConstantKind(ByVal Folded As String) As Long
       BuiltInConstantKind = (BUILT_IN_VBUPPERCASE + 7)
     Case "vbfromunicode"
       BuiltInConstantKind = (BUILT_IN_VBUPPERCASE + 8)
+    Case "vbempty"
+      BuiltInConstantKind = BUILT_IN_VBEMPTY
+    Case "vbnull"
+      BuiltInConstantKind = (BUILT_IN_VBEMPTY + 1)
+    Case "vbinteger"
+      BuiltInConstantKind = (BUILT_IN_VBEMPTY + 2)
+    Case "vblong"
+      BuiltInConstantKind = (BUILT_IN_VBEMPTY + 3)
+    Case "vbsingle"
+      BuiltInConstantKind = (BUILT_IN_VBEMPTY + 4)
+    Case "vbdouble"
+      BuiltInConstantKind = (BUILT_IN_VBEMPTY + 5)
+    Case "vbcurrency"
+      BuiltInConstantKind = (BUILT_IN_VBEMPTY + 6)
+    Case "vbdate"
+      BuiltInConstantKind = (BUILT_IN_VBEMPTY + 7)
+    Case "vbstring"
+      BuiltInConstantKind = (BUILT_IN_VBEMPTY + 8)
+    Case "vbobject"
+      BuiltInConstantKind = (BUILT_IN_VBEMPTY + 9)
+    Case "vberror"
+      BuiltInConstantKind = (BUILT_IN_VBEMPTY + 10)
+    Case "vbboolean"
+      BuiltInConstantKind = (BUILT_IN_VBEMPTY + 11)
+    Case "vbvariant"
+      BuiltInConstantKind = (BUILT_IN_VBEMPTY + 12)
+    Case "vbdataobject"
+      BuiltInConstantKind = (BUILT_IN_VBEMPTY + 13)
+    Case "vbdecimal"
+      BuiltInConstantKind = (BUILT_IN_VBEMPTY + 14)
+    Case "vbbyte"
+      BuiltInConstantKind = (BUILT_IN_VBEMPTY + 15)
+    Case "vblonglong"
+      BuiltInConstantKind = (BUILT_IN_VBEMPTY + 16)
+    Case "vbuserdefinedtype"
+      BuiltInConstantKind = (BUILT_IN_VBEMPTY + 17)
+    Case "vbarray"
+      BuiltInConstantKind = (BUILT_IN_VBEMPTY + 18)
   End Select
 End Function
 
