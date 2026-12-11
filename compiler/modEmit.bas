@@ -1760,7 +1760,12 @@ Private Sub EmitStringArgumentsDone(Unit As SourceUnit, State As EmitState, ByVa
     Parameter = Unit.Nodes(Argument).Link
     If (Parameter <> 0) Then
       If ((Unit.Nodes(Parameter).Flags = TYPE_STRING) And (Unit.Nodes(Argument).Flags <> ARGUMENT_BY_REFERENCE) And (Unit.Nodes(Argument).Flags <> ARGUMENT_ARRAY)) Then
-        If (Unit.Nodes(Parameter).Link = PARAMETER_BYREF) Then
+        If IsDeclareString(Unit, Argument) Then
+          'A DLL frees nothing: a new String made for it is freed now; one that was there stays its owner's.
+          If (IsNewString(Unit, Unit.Nodes(Argument).FirstChild) Or (Unit.Nodes(Argument).Size = CONVERT_TO_STRING) Or (Unit.Nodes(Argument).Size = CONVERT_BOOLEAN_TO_STRING)) Then
+            EmitReleaseTemp State, ArgumentSlot(Unit, Argument)
+          End If
+        ElseIf (Unit.Nodes(Parameter).Link = PARAMETER_BYREF) Then
           EmitReleaseTemp State, ArgumentSlot(Unit, Argument)
         Else
           AddLine State, "  store i64 0, ptr " & ArgumentSlot(Unit, Argument)
@@ -1770,6 +1775,21 @@ Private Sub EmitStringArgumentsDone(Unit As SourceUnit, State As EmitState, ByVa
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
 End Sub
+
+'Tells whether an argument (its NODE_ARGUMENT) is for a String parameter of a Declare: always ByVal there (the
+'checks refuse ByRef), passed as the address of the UTF-16 characters (the owner's decision, 2026-12-11).
+Private Function IsDeclareString(Unit As SourceUnit, ByVal Argument As Long) As Boolean
+  Dim Parameter As Long
+  Dim Procedure As Long
+
+  Parameter = Unit.Nodes(Argument).Link
+  If (Parameter = 0) Then Exit Function
+  If (Unit.Nodes(Parameter).Flags <> TYPE_STRING) Then Exit Function
+  Procedure = Unit.Nodes(Parameter).Parent
+  If (Procedure = 0) Then Exit Function
+  If (Unit.Nodes(Procedure).LastChild = 0) Then Exit Function
+  IsDeclareString = (Unit.Nodes(Unit.Nodes(Procedure).LastChild).Kind = NODE_LIBRARY)
+End Function
 
 'Returns the temporary slot that holds the String passed for a String parameter (Argument: its NODE_ARGUMENT,
 'not a variable passed ByRef itself): the slot of its expression's new String, or else the argument's own,
@@ -4255,6 +4275,18 @@ Private Sub EmitArgument(Unit As SourceUnit, State As EmitState, ByVal Node As L
     'A String of its own in a temporary slot (ArgumentSlot): a new String as it is, else a copy. A ByVal
     'parameter gets the String, a ByRef one the slot's address (EmitStringArgumentsDone).
     Copy = ArgumentSlot(Unit, Node)
+    If IsDeclareString(Unit, Node) Then
+      'A DLL gets a String that is already there (a variable, an element, a member) as it is, so it can
+      'write into its characters as in VB6 (a buffer); a new one is freed after the call
+      '(EmitStringArgumentsDone).
+      If ((Unit.Nodes(Node).Size = CONVERT_TO_STRING) Or (Unit.Nodes(Node).Size = CONVERT_BOOLEAN_TO_STRING)) Then
+        Value = EmitNumberAsString(Unit, State, Unit.Nodes(Node).FirstChild, (Unit.Nodes(Node).Size = CONVERT_BOOLEAN_TO_STRING), Copy, Prefix)
+      Else
+        Value = State.Values(Unit.Nodes(Node).FirstChild)
+      End If
+      State.Values(Node) = "i64 " & Value
+      Exit Sub
+    End If
     If ((Unit.Nodes(Node).Size = CONVERT_TO_STRING) Or (Unit.Nodes(Node).Size = CONVERT_BOOLEAN_TO_STRING)) Then
       'A number or a Boolean for a ByVal String becomes a new String (owner 2026-12-09).
       Value = EmitNumberAsString(Unit, State, Unit.Nodes(Node).FirstChild, (Unit.Nodes(Node).Size = CONVERT_BOOLEAN_TO_STRING), Copy, Prefix)

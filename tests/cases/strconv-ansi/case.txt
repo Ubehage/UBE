@@ -1,0 +1,6 @@
+# StrConv with vbFromUnicode and vbUnicode (0.0.94) for a DLL's "A" functions: lstrlenA, CharUpperA in place,
+# GetModuleFileNameA into a buffer; round trips with an odd and an even count of bytes; Windows' nearest
+# character as in VB6; the built-in constants; other conversions error 5 (not supported yet).
+compiler-exit = 0
+program-exit = 0
+program-output = output.txt

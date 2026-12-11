@@ -1,5 +1,13 @@
 UBE: list of changes, newest first.
 
+- **0.0.94** (2026-12-11): Strings can be passed to Windows through a `Declare`, as Unicode (the owner's choice):
+  - `ByVal Text As String` gives the DLL the address of the String's characters, so Windows' "W" functions
+    work with every alphabet. A variable is passed as itself: the DLL can fill it as a buffer, as in VB6.
+  - `StrConv(Text, vbFromUnicode)` makes the PC's ANSI text for an "A" function, and `StrConv(Text, vbUnicode)`
+    reads it back; the other conversions are not supported yet. VB6's constants `vbUpperCase` to
+    `vbFromUnicode` are known.
+  - Not yet: a `ByRef` String in a `Declare`, and a `Declare` that gives a String.
+
 - **0.0.93** (2026-12-11): records can be passed to Windows through a `Declare` (ByRef, as their address):
   - The records are laid out as Windows expects them on 64-bit; tested with `GetStartupInfoW` (STARTUPINFOW)
     and `FileTimeToSystemTime` (SYSTEMTIME), and with records copied by `RtlMoveMemory` (a whole record, an

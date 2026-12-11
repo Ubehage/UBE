@@ -53,6 +53,8 @@ Private Declare Function GetLocaleInfoW Lib "kernel32" (ByVal Locale As Long, By
 Private Declare Sub GetLocalTime Lib "kernel32" (ByVal Time As LongPtr)
 Private Declare Function SetLocalTime Lib "kernel32" (ByVal Time As LongPtr) As Long
 Private Declare Function GetLastError Lib "kernel32" () As Long
+Private Declare Function WideCharToMultiByte Lib "kernel32" (ByVal CodePage As Long, ByVal Flags As Long, ByVal Wide As LongPtr, ByVal WideCount As Long, ByVal Narrow As LongPtr, ByVal NarrowCount As Long, ByVal DefaultChar As LongPtr, ByVal UsedDefault As LongPtr) As Long
+Private Declare Function MultiByteToWideChar Lib "kernel32" (ByVal CodePage As Long, ByVal Flags As Long, ByVal Narrow As LongPtr, ByVal NarrowCount As Long, ByVal Wide As LongPtr, ByVal WideCount As Long) As Long
 
 'The process heap, found at the first block asked for.
 Private Heap As LongPtr
@@ -311,6 +313,20 @@ Public Function PlatformDayName(ByVal DayOfWeek As Long, ByVal Abbreviate As Boo
   Else
     PlatformDayName = PlatformLocaleText((&H2A& + (DayOfWeek - 1)))
   End If
+End Function
+
+'Writes Count UTF-16 characters (at Source) as bytes of the PC's ANSI code page at Target, at most Bytes of
+'them, and returns how many it wrote, 0 when it could not; with Target 0 and Bytes 0 it returns how many it
+'needs (StrConv with vbFromUnicode).
+Public Function PlatformToAnsi(ByVal Source As LongPtr, ByVal Count As Long, ByVal Target As LongPtr, ByVal Bytes As Long) As Long
+  PlatformToAnsi = WideCharToMultiByte(0, 0, Source, Count, Target, Bytes, 0, 0)
+End Function
+
+'Writes Bytes bytes of the PC's ANSI code page (at Source) as UTF-16 characters at Target, at most Count of
+'them, and returns how many it wrote, 0 when it could not; with Target 0 and Count 0 it returns how many it
+'needs (StrConv with vbUnicode).
+Public Function PlatformFromAnsi(ByVal Source As LongPtr, ByVal Bytes As Long, ByVal Target As LongPtr, ByVal Count As Long) As Long
+  PlatformFromAnsi = MultiByteToWideChar(0, 0, Source, Bytes, Target, Count)
 End Function
 
 'Returns a text setting of the user's locale (Kind: a LOCALE_ value), or "" when Windows has none.

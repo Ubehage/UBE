@@ -1446,6 +1446,46 @@ Public Function Val(ByVal Text As String) As Double
   Val = Value
 End Function
 
+'Returns a String converted (VB6: StrConv). vbFromUnicode (128): the text in the PC's ANSI code page, its bytes
+'packed two to a character, for a DLL's "A" function: Strings go to a DLL as Unicode, and only StrConv converts
+'(the owner's decision, 2026-12-11); a 0 byte is added when the count of bytes is odd, so they always end in a
+'0 (VB6's String can hold an odd count; LenB is one more then). vbUnicode (64): the other way, the String's
+'bytes read in the code page, a 0 byte at the very end left out as that padding. A character the code page
+'lacks becomes Windows' nearest one or "?" (on a Western PC Omega is "O", Zhe "?": VB6 the same, measured
+'2026-12-11). The other conversions (vbUpperCase and on) and a LocaleID are not
+'supported yet: error 5, as is any other number (VB6).
+Public Function StrConv(ByVal Text As String, ByVal Conversion As Long, Optional ByVal LocaleID As Long = 0) As String
+  Dim Count As Long
+  Dim Bytes As Long
+  Dim Last As Integer
+  Dim Result As String
+
+  If (LocaleID <> 0) Then Err.Raise 5
+  If ((Conversion <> 64) And (Conversion <> 128)) Then Err.Raise 5
+  If (Len(Text) = 0) Then Exit Function
+  If (Len(Text) > 1073741823) Then Err.Raise 7
+  Count = Len(Text)
+  If (Conversion = 128) Then
+    Bytes = PlatformToAnsi(StrPtr(Text), Count, 0, 0)
+    If (Bytes = 0) Then Err.Raise 5
+    Result = String$(((Bytes + 1) \ 2), 0)
+    If (Len(Result) <> ((Bytes + 1) \ 2)) Then Err.Raise 7
+    Call PlatformToAnsi(StrPtr(Text), Count, StrPtr(Result), Bytes)
+  Else
+    Bytes = (Count * 2)
+    'The last byte is the high one of the last character.
+    Call PlatformCopy(VarPtr(Last), ((StrPtr(Text) + Bytes) - 2), 2)
+    If ((Last And -256) = 0) Then Bytes = (Bytes - 1)
+    If (Bytes = 0) Then Exit Function
+    Count = PlatformFromAnsi(StrPtr(Text), Bytes, 0, 0)
+    If (Count = 0) Then Err.Raise 5
+    Result = String$(Count, 0)
+    If (Len(Result) <> Count) Then Err.Raise 7
+    Call PlatformFromAnsi(StrPtr(Text), Bytes, StrPtr(Result), Count)
+  End If
+  StrConv = Result
+End Function
+
 'Returns a whole number as Str writes it: a space before a number that is not below 0, else its minus sign.
 Public Function Str(ByVal Number As LongLong) As String
   If (Number >= 0) Then Str = " " & CStr(Number) Else Str = CStr(Number)

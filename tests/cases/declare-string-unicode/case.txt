@@ -1,0 +1,5 @@
+# Strings in a Declare (0.0.94), ByVal, as Unicode (the owner's decision, 2026-12-11): lstrlenW counts them,
+# CharUpperW changes the variable's own characters (Unicode letters too), GetModuleFileNameW fills a buffer.
+compiler-exit = 0
+program-exit = 0
+program-output = output.txt

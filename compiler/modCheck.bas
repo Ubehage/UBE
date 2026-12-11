@@ -1754,9 +1754,16 @@ Private Function IsStringAllowed(Unit As SourceUnit, ByVal Node As Long, ByVal T
   End If
   If (IsParameter(Unit, Node) Or IsValue) Then
     If (Unit.Nodes(Unit.Nodes(Parent).LastChild).Kind = NODE_LIBRARY) Then
-      SetErrorAt Unit, TypeToken, "Strings in a Declare are not supported yet (VB6 passes them to the DLL as ANSI text); pass the address of " & _
-        "the characters as a LongPtr instead."
-      Exit Function
+      'A ByVal String goes to the DLL as the address of its UTF-16 characters, which end in a 0 (the owner's
+      'decision, 2026-12-11: Unicode, not VB6's ANSI copy); an empty String as 0.
+      If IsValue Then
+        SetErrorAt Unit, TypeToken, "A Declare that gives a String is not supported yet; declare it As LongPtr (the address of the characters)."
+        Exit Function
+      ElseIf (Unit.Nodes(Node).Link <> PARAMETER_BYVAL) Then
+        SetErrorAt Unit, TypeToken, "A ByRef String in a Declare is not supported yet; declare it ByVal: the DLL then gets the address of " & _
+          "its characters (UTF-16, ending in a 0)."
+        Exit Function
+      End If
     End If
   End If
   IsStringAllowed = True
@@ -2011,6 +2018,8 @@ Private Function FindBuiltInConstant(Unit As SourceUnit, Scope As NameScope, ByV
   Dim Which As Long
   Dim Node As Long
   Dim Overflow As Boolean
+  Dim Power As Long
+  Dim Doubling As Long
 
   Which = BuiltInConstantKind(TokenFolded(Unit, Token))
   If (Which = 0) Then Exit Function
@@ -2039,9 +2048,20 @@ Private Function FindBuiltInConstant(Unit As SourceUnit, Scope As NameScope, ByV
         Unit.Nodes(Node).Flags = TYPE_LONG
         Unit.Nodes(Node).Value = WholeFromDecimal("0", Overflow)
       Case Else
-        'vbSunday to vbSaturday, or vbFirstJan1 to vbFirstFullWeek.
+        'vbSunday to vbSaturday, vbFirstJan1 to vbFirstFullWeek, or StrConv's vbUpperCase to vbFromUnicode (1, 2,
+        '3, then the powers of 2 from 4 to 128, as VB6's).
         Unit.Nodes(Node).Flags = TYPE_LONG
-        If (Which >= BUILT_IN_VBFIRSTJAN1) Then
+        If (Which >= BUILT_IN_VBUPPERCASE) Then
+          If (Which <= (BUILT_IN_VBUPPERCASE + 2)) Then
+            Unit.Nodes(Node).Value = WholeFromDecimal(CStr((Which - BUILT_IN_VBUPPERCASE) + 1), Overflow)
+          Else
+            Power = 4
+            For Doubling = (BUILT_IN_VBUPPERCASE + 4) To Which
+              Power = (Power * 2)
+            Next Doubling
+            Unit.Nodes(Node).Value = WholeFromDecimal(CStr(Power), Overflow)
+          End If
+        ElseIf (Which >= BUILT_IN_VBFIRSTJAN1) Then
           Unit.Nodes(Node).Value = WholeFromDecimal(CStr((Which - BUILT_IN_VBFIRSTJAN1) + 1), Overflow)
         Else
           Unit.Nodes(Node).Value = WholeFromDecimal(CStr((Which - BUILT_IN_VBSUNDAY) + 1), Overflow)
@@ -2093,6 +2113,24 @@ Private Function BuiltInConstantKind(ByVal Folded As String) As Long
       BuiltInConstantKind = (BUILT_IN_VBFIRSTJAN1 + 1)
     Case "vbfirstfullweek"
       BuiltInConstantKind = (BUILT_IN_VBFIRSTJAN1 + 2)
+    Case "vbuppercase"
+      BuiltInConstantKind = BUILT_IN_VBUPPERCASE
+    Case "vblowercase"
+      BuiltInConstantKind = (BUILT_IN_VBUPPERCASE + 1)
+    Case "vbpropercase"
+      BuiltInConstantKind = (BUILT_IN_VBUPPERCASE + 2)
+    Case "vbwide"
+      BuiltInConstantKind = (BUILT_IN_VBUPPERCASE + 3)
+    Case "vbnarrow"
+      BuiltInConstantKind = (BUILT_IN_VBUPPERCASE + 4)
+    Case "vbkatakana"
+      BuiltInConstantKind = (BUILT_IN_VBUPPERCASE + 5)
+    Case "vbhiragana"
+      BuiltInConstantKind = (BUILT_IN_VBUPPERCASE + 6)
+    Case "vbunicode"
+      BuiltInConstantKind = (BUILT_IN_VBUPPERCASE + 7)
+    Case "vbfromunicode"
+      BuiltInConstantKind = (BUILT_IN_VBUPPERCASE + 8)
   End Select
 End Function
 

@@ -1,0 +1,3 @@
+# A Declare that gives a String is not supported yet (0.0.94); As LongPtr gives the address.
+compiler-exit = 1
+message = {source}(2,63): error: A Declare that gives a String is not supported yet; declare it As LongPtr (the address of the characters).
