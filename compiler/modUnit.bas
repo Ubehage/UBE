@@ -257,6 +257,7 @@ Public Const VARIANT_ERROR As Long = 10   'an error value: a left-out Optional V
 Public Const VARIANT_BOOLEAN As Long = 11
 Public Const VARIANT_BYTE As Long = 17
 Public Const VARIANT_LONGLONG As Long = 20
+Public Const VARIANT_RECORD_PENDING As Long = -1   'the Record of a Type's Variant member until the Types are copied
 
 'Link of a Dim that is a parameter of its procedure (other Dims have 0 or one of the values below). A procedure's parameters are its
 'Dim children with one of these Links, in order; the procedure's Flags is how many there are.

@@ -134,6 +134,12 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
       If CanSee(Units(Index), Other) Then CopyTypes Units(Index), Units(Other)
     Next Other
   Next Index
+  For Index = 1 To Count
+    If Not ResolveVariantMembers(Units(Index)) Then
+      CompileProgram = Rejected(Units(Index))
+      Exit Function
+    End If
+  Next Index
 
   'What each module shows the others; then the one Main, among the program's modules.
   For Index = 1 To Count

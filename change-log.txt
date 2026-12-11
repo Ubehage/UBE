@@ -1,5 +1,11 @@
 UBE: list of changes, newest first.
 
+- **0.0.104** (2026-12-11): Variant members of a `Type`, as in VB6.
+  - `Type Item: Name As String: Value As Variant: End Type`: the member takes any value, and copying the
+    record copies it. It works in nested records, arrays of records, arrays in a record, a Function's
+    record, `With`, and in a Public Type used by another module.
+  - A Variant member counts 16 in `Len`, as in VB6.
+
 - **0.0.103** (2026-12-11): Optional Variant parameters, `IsMissing`, and `Null` and `Empty` as arguments,
   as in VB6.
   - `Optional X As Variant`, and `Optional X` without `As`, which is a Variant.

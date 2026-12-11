@@ -778,6 +778,8 @@ Private Function LayoutType(Unit As SourceUnit, Scope As NameScope, ByVal TypeNo
       Size = Unit.Nodes(Unit.Nodes(Member).Record).Size
       Alignment = Unit.Nodes(Unit.Nodes(Member).Record).Offset
       Length = Unit.Nodes(Unit.Nodes(Member).Record).Length
+      'A Variant counts 16 in Len, as VB6's VARIANT (measured 2026-12-11).
+      If IsVariantRecord(Unit, Unit.Nodes(Member).Record) Then Length = 16
     Else
       Size = (TypeBits(Unit.Nodes(Member).Flags) \ 8)
       Alignment = Size
@@ -857,6 +859,13 @@ Private Function ResolveMemberType(Unit As SourceUnit, Types As NameTable, ByVal
   If (Found <> 0) Then
     SetErrorAt Unit, TypeToken, "The Type " & TokenText(Unit, TypeToken) & " is declared below " & TokenText(Unit, Unit.Nodes(TypeNode).Extra) & _
       "; a member can only have a Type declared above it (VB6: Forward reference to user-defined type)."
+    Exit Function
+  End If
+  If ((Unit.Nodes(Member).Qualifier = 0) And TokenIs(Unit, TypeToken, "variant")) Then
+    'A Variant: the library's record, known once the Types are copied (ResolveVariantMembers).
+    Unit.Nodes(Member).Flags = TYPE_RECORD
+    Unit.Nodes(Member).Record = VARIANT_RECORD_PENDING
+    ResolveMemberType = True
     Exit Function
   End If
   If (TokenIs(Unit, TypeToken, "any") Or IsTypeNotSupportedYet(TokenFolded(Unit, TypeToken))) Then
@@ -1064,7 +1073,7 @@ End Function
 'Records that a Variant (Token) needs the library's module Variants.
 Private Sub ReportNoVariant(Unit As SourceUnit, ByVal Token As Long)
   SetErrorAt Unit, Token, "A Variant needs the module Variants of UBE's library (with its Type VariantData), and the library has none or an " & _
-    "older one; or it is a member of a Type, which is not supported yet for a Variant."
+    "older one."
 End Sub
 
 'Returns the user-defined type a Dim's type names (Token; Qualifier: the module's name written in front, or
@@ -1165,7 +1174,11 @@ Public Sub CopyTypes(Target As SourceUnit, Source As SourceUnit)
         Target.Nodes(MemberCopy).Extra = CopyToken(Target, Source, Source.Nodes(Member).Extra)
         Target.Nodes(MemberCopy).Flags = Source.Nodes(Member).Flags
         Target.Nodes(MemberCopy).Origin = Member
-        If (Source.Nodes(Member).Flags = TYPE_RECORD) Then
+        If (Source.Nodes(Member).Flags <> TYPE_RECORD) Then
+          'Not a record.
+        ElseIf (Source.Nodes(Member).Record = VARIANT_RECORD_PENDING) Then
+          Target.Nodes(MemberCopy).Record = VARIANT_RECORD_PENDING
+        Else
           Target.Nodes(MemberCopy).Record = RecordInTarget(Target, Source, Source.Nodes(Member).Record)
         End If
         If (Source.Nodes(Member).Bounds = DYNAMIC_BOUNDS) Then
@@ -1179,6 +1192,44 @@ Public Sub CopyTypes(Target As SourceUnit, Source As SourceUnit)
     Node = Source.Nodes(Node).NextSibling
   Loop
 End Sub
+
+'Gives each Variant member of the unit's Types and of its copies of other modules' Types (CheckTypes marked
+'them VARIANT_RECORD_PENDING) the unit's Variant record, after CopyTypes. Returns False after recording an
+'error.
+Public Function ResolveVariantMembers(Unit As SourceUnit) As Boolean
+  Dim Group As Long
+  Dim Node As Long
+  Dim Member As Long
+  Dim Record As Long
+
+  Group = Unit.Root
+  Do While (Group <> 0)
+    If ((Group = Unit.Root) Or (Unit.Nodes(Group).Kind = NODE_FOREIGN)) Then
+      Node = Unit.Nodes(Group).FirstChild
+      Do While (Node <> 0)
+        If (Unit.Nodes(Node).Kind = NODE_TYPE) Then
+          Member = Unit.Nodes(Node).FirstChild
+          Do While (Member <> 0)
+            If (Unit.Nodes(Member).Flags = TYPE_RECORD) Then
+              If (Unit.Nodes(Member).Record = VARIANT_RECORD_PENDING) Then
+                If (Record = 0) Then Record = FindVariantRecord(Unit)
+                If (Record = 0) Then
+                  ReportNoVariant Unit, Unit.Nodes(Member).Extra
+                  Exit Function
+                End If
+                Unit.Nodes(Member).Record = Record
+              End If
+            End If
+            Member = Unit.Nodes(Member).NextSibling
+          Loop
+        End If
+        Node = Unit.Nodes(Node).NextSibling
+      Loop
+    End If
+    If (Group = Unit.Root) Then Group = Unit.Nodes(Unit.Root).FirstChild Else Group = Unit.Nodes(Group).NextSibling
+  Loop
+  ResolveVariantMembers = True
+End Function
 
 'Returns Target's NODE_FOREIGN for Source's Public (or, with IsPrivate, Private) declarations, made the first
 'time it is needed.

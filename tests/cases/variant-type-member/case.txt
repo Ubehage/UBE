@@ -1,4 +1,4 @@
-# A Variant member of a Type (0.0.95): not supported yet.
-compiler-exit = 1
-message = {source}(3,8): error:
-message = member of a Type, which is not supported yet for a Variant
+# Variant members of a Type, as VB6 (0.0.104; refused before).
+compiler-exit = 0
+program-exit = 0
+program-output = output.txt
