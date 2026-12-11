@@ -2487,6 +2487,8 @@ Private Function CheckErrStatement(Unit As SourceUnit, Scope As NameScope, ByVal
     'The number's expression starts where the statement's does and ends below its NODE_ARGUMENT.
     Unit.Nodes(Statement).Kind = NODE_ERR_RAISE
     Unit.Nodes(Statement).Extra = Unit.Nodes(Argument).FirstChild
+    'A Variant is read as a Long (VB6, measured 2026-12-11: "1000" 1000, 5.5 6, Null error 94, Empty 0 so 5).
+    Scope.VariantRead = TYPE_LONG
     If Not CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
     If Not CheckLoneNumber(Unit, Unit.Nodes(Statement).Extra, TYPE_LONG) Then Exit Function
     If (Described <> 0) Then
@@ -4146,7 +4148,12 @@ Private Function CheckArrayBound(Unit As SourceUnit, ByVal CallNode As Long) As 
   End If
   If (Given = 2) Then
     Dimension = Unit.Nodes(Argument).NextSibling
-    If (ReferenceType(Unit, Unit.Nodes(Dimension).FirstChild) = TYPE_RECORD) Then
+    If IsUnreadVariant(Unit, Unit.Nodes(Dimension).FirstChild) Then
+      'A Variant: read as a whole number (VB6, measured 2026-12-11: "2" is 2, Null error 94).
+      Unit.Nodes(Unit.Nodes(Dimension).FirstChild).Length = TYPE_LONGLONG
+      Unit.Nodes(Unit.Nodes(Dimension).FirstChild).Numeric = NumericOfType(TYPE_LONGLONG)
+    End If
+    If (ValueType(Unit, Unit.Nodes(Dimension).FirstChild) = TYPE_RECORD) Then
       ReportRecordValue Unit, FirstToken(Unit, Unit.Nodes(Dimension).FirstChild), ReferenceRecord(Unit, Unit.Nodes(Dimension).FirstChild)
       Exit Function
     End If
@@ -4786,15 +4793,21 @@ Private Function CheckMemoryCall(Unit As SourceUnit, ByVal CallNode As Long, ByV
         If Not CheckStringVariable(Unit, Argument, Token) Then Exit Function
       End If
       Unit.Nodes(Argument).Flags = ARGUMENT_BY_REFERENCE
-    ElseIf (ReferenceType(Unit, Top) = TYPE_RECORD) Then
-      If (Unit.Nodes(Top).Kind = NODE_MEMBER) Then
-        ReportRecordValue Unit, FirstToken(Unit, Unit.Nodes(Top).FirstChild), ReferenceRecord(Unit, Top)
-      Else
-        ReportRecordValue Unit, FirstToken(Unit, Top), ReferenceRecord(Unit, Top)
+    Else
+      If IsUnreadVariant(Unit, Top) Then
+        'A Variant: the address read as a LongLong, the value as the type written (Null: error 94).
+        If (Argument = Unit.Nodes(CallNode).FirstChild) Then Unit.Nodes(Top).Length = TYPE_LONGLONG Else Unit.Nodes(Top).Length = TypeCode
+        Unit.Nodes(Top).Numeric = NumericOfType(Unit.Nodes(Top).Length)
       End If
-      Exit Function
-    ElseIf (Argument = Unit.Nodes(CallNode).FirstChild) Then
-      Unit.Nodes(Argument).Flags = ARGUMENT_ADDRESS
+      If (ValueType(Unit, Top) = TYPE_RECORD) Then
+        If (Unit.Nodes(Top).Kind = NODE_MEMBER) Then
+          ReportRecordValue Unit, FirstToken(Unit, Unit.Nodes(Top).FirstChild), ReferenceRecord(Unit, Top)
+        Else
+          ReportRecordValue Unit, FirstToken(Unit, Top), ReferenceRecord(Unit, Top)
+        End If
+        Exit Function
+      End If
+      If (Argument = Unit.Nodes(CallNode).FirstChild) Then Unit.Nodes(Argument).Flags = ARGUMENT_ADDRESS
     End If
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
@@ -5089,6 +5102,8 @@ Private Function CheckReDim(Unit As SourceUnit, Scope As NameScope, ByVal Node A
   Bound = Unit.Nodes(Node).Bounds
   Do While (Bound <> 0)
     If (Unit.Nodes(Bound).Extra <> 0) Then
+      'A Variant is read as a whole number (VB6, measured 2026-12-11: "3" 3, 2.5 2, Null error 94).
+      Scope.VariantRead = TYPE_LONGLONG
       If Not CheckExpression(Unit, Scope, (Bound + 1), Unit.Nodes(Bound).Extra) Then Exit Function
     End If
     Bound = Unit.Nodes(Bound).NextSibling

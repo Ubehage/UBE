@@ -1,4 +1,0 @@
-# A Variant operation as ReDim's bound is refused for now, named by its operator (0.0.100).
-compiler-exit = 1
-message = {source}(6,11): error:
-message = This + has a Variant, so it gives a Variant; using that here is not supported yet

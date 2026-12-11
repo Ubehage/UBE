@@ -1,4 +1,0 @@
-# A Variant as ReDim's bound is refused for now, with what is supported (0.0.100).
-compiler-exit = 1
-message = {source}(6,11): error:
-message = V is a Variant; using its value here is not supported yet

@@ -1,5 +1,12 @@
 UBE: list of changes, newest first.
 
+- **0.0.101** (2026-12-11): Variants read as whole numbers everywhere one is needed, as in VB6.
+  - `ReDim A(V)` and `ReDim A(1 To V)`: "3" is 3, 2.5 is 2, Null is error 94, "x" error 13.
+  - `UBound(A, V)` and `LBound(A, V)` take a Variant dimension.
+  - `Err.Raise V` reads the number as a Long: 5.5 raises 6, True raises -1, Empty is error 5.
+  - Peek and Poke take a Variant address, and Poke a Variant value, read as the type it writes (300 in
+    `PokeByte` is error 6).
+
 - **0.0.100** (2026-12-11): Variants in `Select Case` and the `Mid` statement, as in VB6.
   - `Select Case V` compares each `Case` with the Variant as `=`, `<` and `>` would: `Case 10` matches the
     String "10", a range or `Is` compares the same way, and Null matches no `Case` (also not `Case Null`).
