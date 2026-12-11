@@ -1,0 +1,3 @@
+# Time = ... would set the PC's clock in VB6; in UBE Time is the library's Function, so it cannot be set.
+compiler-exit = 1
+message = {source}(3,3): error: Time is a Function; its value can only be set inside it.

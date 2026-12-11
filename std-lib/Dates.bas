@@ -159,6 +159,96 @@ Public Function IsDate(ByVal Text As String) As Boolean
   IsDate = DateRead(StrPtr(Text), Value)
 End Function
 
+'Returns the PC's date and time now, to the whole second (VB6: Now).
+Public Function Now() As Date
+  Dim Days As Long
+  Dim Milliseconds As Long
+
+  DateClock Days, Milliseconds
+  Now = (Days + ((Milliseconds \ 1000) / 86400))
+End Function
+
+'Returns the PC's time now, to the whole second, on 1899-12-30 (VB6: Time).
+Public Function Time() As Date
+  Dim Days As Long
+  Dim Milliseconds As Long
+
+  DateClock Days, Milliseconds
+  Time = ((Milliseconds \ 1000) / 86400)
+End Function
+
+'Returns the seconds since midnight on the PC's clock, with their fraction (VB6: Timer).
+Public Function Timer() As Single
+  Dim Days As Long
+  Dim Milliseconds As Long
+
+  DateClock Days, Milliseconds
+  Timer = (Milliseconds / 1000)
+End Function
+
+'Returns the name of a month (1 to 12, else error 5) in the PC's language, or its short form (VB6: MonthName;
+'the owner chose the PC's language, 2026-12-11).
+Public Function MonthName(ByVal CalendarMonth As Long, Optional ByVal Abbreviate As Boolean = False) As String
+  If ((CalendarMonth < 1) Or (CalendarMonth > 12)) Then Err.Raise 5
+  MonthName = PlatformMonthName(CalendarMonth, Abbreviate)
+End Function
+
+'Returns the name of a day of the week in the PC's language, or its short form (VB6: WeekdayName). DayOfWeek
+'(1 to 7, else error 5) counts from FirstDayOfWeek: vbSunday (1) to vbSaturday (7), or the PC's first day of
+'the week (0, vbUseSystemDayOfWeek, without it); another is error 5.
+Public Function WeekdayName(ByVal DayOfWeek As Long, Optional ByVal Abbreviate As Boolean = False, Optional ByVal FirstDayOfWeek As Long = 0) As String
+  Dim Sunday1 As Long
+
+  If ((DayOfWeek < 1) Or (DayOfWeek > 7)) Then Err.Raise 5
+  If (FirstDayOfWeek = 0) Then FirstDayOfWeek = PlatformFirstDayOfWeek()
+  If ((FirstDayOfWeek < 1) Or (FirstDayOfWeek > 7)) Then Err.Raise 5
+  'The day as VB6 numbers it (1 Sunday), then as Platform does (1 Monday).
+  Sunday1 = ((((FirstDayOfWeek - 1) + (DayOfWeek - 1)) Mod 7) + 1)
+  WeekdayName = PlatformDayName((((Sunday1 + 5) Mod 7) + 1), Abbreviate)
+End Function
+
+'Returns the PC's date today (VB6: Date; the compiler calls it for Date, a keyword).
+Private Function DateToday() As Date
+  Dim Days As Long
+  Dim Milliseconds As Long
+
+  DateClock Days, Milliseconds
+  DateToday = Days
+End Function
+
+'Returns the PC's date today as "mm-dd-yyyy" (VB6: Date$, the same on every PC; the compiler calls it for
+'Date$).
+Private Function DateTodayText() As String
+  Dim Days As Long
+  Dim Milliseconds As Long
+  Dim CalendarYear As Long
+  Dim CalendarMonth As Long
+  Dim CalendarDay As Long
+
+  DateClock Days, Milliseconds
+  DateFromDay Days, CalendarYear, CalendarMonth, CalendarDay
+  DateTodayText = DateDigits(CalendarMonth, 2) & "-" & DateDigits(CalendarDay, 2) & "-" & DateDigits(CalendarYear, 4)
+End Function
+
+'Returns the PC's time now as "hh:mm:ss", 24 hours (VB6: Time$; the compiler calls it for Time$).
+Private Function DateClockText() As String
+  Dim Days As Long
+  Dim Milliseconds As Long
+
+  DateClock Days, Milliseconds
+  DateClockText = DateTimeText((Milliseconds \ 1000))
+End Function
+
+'Gives the PC's clock now: the day (days since 1899-12-30) and the milliseconds since midnight.
+Private Sub DateClock(ByRef Days As Long, ByRef Milliseconds As Long)
+  Dim CalendarYear As Long
+  Dim CalendarMonth As Long
+  Dim CalendarDay As Long
+
+  PlatformLocalTime CalendarYear, CalendarMonth, CalendarDay, Milliseconds
+  Days = DateDayNumber(CalendarYear, CalendarMonth, CalendarDay)
+End Sub
+
 'Returns a Date with Number intervals added (VB6: DateAdd). Interval, in any case: "yyyy" years, "q" quarters,
 '"m" months, "y", "d" or "w" days, "ww" weeks, "h" hours, "n" minutes, "s" seconds; another is error 5. Number is
 'cut to a whole number (1.5 is 1, -1.5 is -1); one beyond a LongLong is error 6 (VB6: beyond a Long, a 32-bit

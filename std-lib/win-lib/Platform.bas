@@ -2,8 +2,9 @@ Attribute VB_Name = "Platform"
 'What UBE's library needs from Windows, behind names every system's library has (std-lib\win-lib for
 'Windows; Linux and macOS get their own module of this name): memory from the process heap, and copying and
 'comparing memory through the system, not with Peek and Poke, so a program that uses neither does not get
-'their fault handling; and standard output and input (the console); and the user's settings for weeks
-'(the first day of the week, the first week of the year). Only Windows' library lists this module
+'their fault handling; and standard output and input (the console); and the PC's clock and settings for
+'dates (the first day of the week, the first week of the year, the names of months and days). Only Windows'
+'library lists this module
 '(UBEWin.vbp).
 Option Explicit
 
@@ -49,6 +50,7 @@ Private Declare Function ReadConsoleInputW Lib "kernel32" (ByVal Handle As LongP
 Private Declare Function GetConsoleScreenBufferInfo Lib "kernel32" (ByVal Handle As LongPtr, ByVal Info As LongPtr) As Long
 Private Declare Function SetConsoleTextAttribute Lib "kernel32" (ByVal Handle As LongPtr, ByVal Attributes As Long) As Long
 Private Declare Function GetLocaleInfoW Lib "kernel32" (ByVal Locale As Long, ByVal Kind As Long, ByVal Data As LongPtr, ByVal Count As Long) As Long
+Private Declare Sub GetLocalTime Lib "kernel32" (ByVal Time As LongPtr)
 
 'The process heap, found at the first block asked for.
 Private Heap As LongPtr
@@ -244,6 +246,52 @@ Public Function PlatformFirstWeekOfYear() As Long
     Case Else
       PlatformFirstWeekOfYear = 1
   End Select
+End Function
+
+'Gives the PC's local date and time now (GetLocalTime): the year, month and day, and the milliseconds since
+'midnight.
+Public Sub PlatformLocalTime(ByRef CalendarYear As Long, ByRef CalendarMonth As Long, ByRef CalendarDay As Long, ByRef Milliseconds As Long)
+  Dim Parts(0 To 7) As Integer
+
+  'SYSTEMTIME: year, month, day of the week, day, hour, minute, second, milliseconds.
+  GetLocalTime VarPtr(Parts(0))
+  CalendarYear = Parts(0)
+  CalendarMonth = Parts(1)
+  CalendarDay = Parts(3)
+  Milliseconds = ((((((Parts(4) * 60) + Parts(5)) * 60) + Parts(6)) * 1000) + Parts(7))
+End Sub
+
+'Returns the name of a month (1 to 12) in the PC's language, or its short form (LOCALE_SMONTHNAME1 and
+'LOCALE_SABBREVMONTHNAME1 on), as VB6's MonthName gives it.
+Public Function PlatformMonthName(ByVal CalendarMonth As Long, ByVal Abbreviate As Boolean) As String
+  If Abbreviate Then
+    PlatformMonthName = PlatformLocaleText((&H44& + (CalendarMonth - 1)))
+  Else
+    PlatformMonthName = PlatformLocaleText((&H38& + (CalendarMonth - 1)))
+  End If
+End Function
+
+'Returns the name of a day of the week (1 Monday to 7 Sunday) in the PC's language, or its short form
+'(LOCALE_SDAYNAME1 and LOCALE_SABBREVDAYNAME1 on), as VB6's WeekdayName gives it.
+Public Function PlatformDayName(ByVal DayOfWeek As Long, ByVal Abbreviate As Boolean) As String
+  If Abbreviate Then
+    PlatformDayName = PlatformLocaleText((&H31& + (DayOfWeek - 1)))
+  Else
+    PlatformDayName = PlatformLocaleText((&H2A& + (DayOfWeek - 1)))
+  End If
+End Function
+
+'Returns a text setting of the user's locale (Kind: a LOCALE_ value), or "" when Windows has none.
+Private Function PlatformLocaleText(ByVal Kind As Long) As String
+  Dim Text(0 To 127) As Integer
+  Dim Count As Long
+  Dim Position As Long
+
+  Count = GetLocaleInfoW(&H400&, Kind, VarPtr(Text(0)), 128)
+  'Count includes the 0 at the end.
+  For Position = 0 To (Count - 2)
+    PlatformLocaleText = PlatformLocaleText & ChrW$((Text(Position) And 65535))
+  Next
 End Function
 
 'Returns the one-digit number of a setting of the user's locale (Kind: a LOCALE_ value), or -1.

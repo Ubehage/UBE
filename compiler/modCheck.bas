@@ -565,6 +565,35 @@ Private Function IsBelowProgram(Unit As SourceUnit, ByVal Group As Long) As Bool
   IsBelowProgram = ((Unit.Index < Unit.FirstLibrary) And (Unit.Nodes(Group).Flags >= Unit.FirstLibrary))
 End Function
 
+'Adds to Scope the library's Private procedures that stand for VB6 names the library cannot declare (Group:
+'the copies of a library module's Private names, seen from the program): Date (a keyword) is
+'Dates.DateToday, Date$ Dates.DateTodayText and Time$ Dates.DateClockText (a String, where Time is a Date).
+'No program can declare those names, so they clash with none; the procedures' own names stay unseen.
+Private Sub AddLibraryAliases(Unit As SourceUnit, Scope As NameScope, ByVal Group As Long)
+  Dim Copy As Long
+  Dim Alias As String
+
+  If (TokenFolded(Unit, Unit.Nodes(Group).Extra) <> "dates") Then Exit Sub
+  Copy = Unit.Nodes(Group).FirstChild
+  Do While (Copy <> 0)
+    Alias = ""
+    Select Case TokenFolded(Unit, DeclarationName(Unit, Copy))
+      Case "datetoday"
+        Alias = "date"
+      Case "datetodaytext"
+        Alias = "date$"
+      Case "dateclocktext"
+        Alias = "time$"
+    End Select
+    If (Len(Alias) > 0) Then
+      If IsProcedure(Unit, Copy) Then
+        If (LookUp(Scope.Foreign, Alias) = 0) Then AddName Scope.Foreign, Alias, Copy
+      End If
+    End If
+    Copy = Unit.Nodes(Copy).NextSibling
+  Loop
+End Sub
+
 'Adds the names of another module's copies (a NODE_FOREIGN) to Scope. Below: the module is the library's and
 'the unit the program's, so a name or module name the program already has is left out, the library's Private
 'names are not mentioned, and no name of it is ambiguous with the program's.
@@ -577,7 +606,10 @@ Private Sub AddForeignNames(Unit As SourceUnit, Scope As NameScope, ByVal Group 
   ModuleFolded = TokenFolded(Unit, Unit.Nodes(Group).Extra)
   IsPrivate = (Unit.Nodes(Group).Link = FOREIGN_PRIVATE)
   If Below Then
-    If IsPrivate Then Exit Sub
+    If IsPrivate Then
+      AddLibraryAliases Unit, Scope, Group
+      Exit Sub
+    End If
     If (LookUp(Scope.Modules, ModuleFolded) <> 0) Then
       'A module of the program with that name wins; the library module's names are still found without it.
       ModuleFolded = ""

@@ -1,5 +1,10 @@
 UBE: list of changes, newest first.
 
+- **0.0.90** (2026-12-11): the PC's clock and names, as in VB6:
+  - `Now`, `Date`, `Time` and `Timer`, and `Date$` and `Time$` as text (`Date$` is mm-dd-yyyy on every PC, as in
+    VB6). `Date = ...`, which sets the PC's date in VB6, is refused: UBE programs do not set the clock.
+  - `MonthName` and `WeekdayName` in the PC's language, as VB6 gives them (the owner's choice).
+
 - **0.0.89** (2026-12-11): the console's procedures are reached only through `Console` (the owner's rule: the
   console is an object, made when a console program starts, and its methods are always named with it).
   `Console.WriteLine "Hi"` works as before; `WriteLine "Hi"` alone is now a name the compiler does not know,

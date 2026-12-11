@@ -2638,6 +2638,9 @@ Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
       ElseIf (TokenIs(Unit, Token, "string") And SymbolIs(Unit, (Token + 1), "(")) Then
         'VB6's String(n, S): a call (the checks make it UBE's string function), although String is a keyword.
         ParsePrimary = ParseCall(Unit, Token, Token, Depth)
+      ElseIf (TokenIs(Unit, Token, "date") And Not SymbolIs(Unit, (Token + 1), "(")) Then
+        'VB6's Date, today's date: a name (the checks make it the library's), although Date is a keyword.
+        ParsePrimary = AddNode(Unit, NODE_NAME, TakeToken(Unit), 0)
       ElseIf TokenIsKeyword(Unit, Token) Then
         SetErrorAt Unit, Token, "A value was expected here, not the keyword """ & TokenText(Unit, Token) & """."
       Else

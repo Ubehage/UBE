@@ -1,0 +1,3 @@
+# Date = ... would set the PC's date in VB6; UBE does not set the clock: Date is a keyword there.
+compiler-exit = 1
+message = {source}(3,3): error: "Date" is a keyword; it cannot be given a value.
