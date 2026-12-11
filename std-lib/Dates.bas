@@ -5,6 +5,18 @@ Attribute VB_Name = "Dates"
 'calls StringFromDate and StringToDate. The Public functions are VB6's, measured with VB6 (2026-12-11).
 Option Explicit
 
+'The intervals of DateAdd, DateDiff and DatePart (DateIntervalKind).
+Private Const DATE_YEAR As Long = 1
+Private Const DATE_QUARTER As Long = 2
+Private Const DATE_MONTH As Long = 3
+Private Const DATE_DAYOFYEAR As Long = 4
+Private Const DATE_DAY As Long = 5
+Private Const DATE_WEEKDAY As Long = 6
+Private Const DATE_WEEK As Long = 7
+Private Const DATE_HOUR As Long = 8
+Private Const DATE_MINUTE As Long = 9
+Private Const DATE_SECOND As Long = 10
+
 'Returns the year of a Date (VB6: Year): its time rounded to whole seconds first, as all parts of a Date are
 '(DateParts), so 2026-12-31 23:59:59.6 is in 2027.
 Public Function Year(ByVal D As Date) As Integer
@@ -145,6 +157,196 @@ Public Function IsDate(ByVal Text As String) As Boolean
   Dim Value As Double
 
   IsDate = DateRead(StrPtr(Text), Value)
+End Function
+
+'Returns a Date with Number intervals added (VB6: DateAdd). Interval, in any case: "yyyy" years, "q" quarters,
+'"m" months, "y", "d" or "w" days, "ww" weeks, "h" hours, "n" minutes, "s" seconds; another is error 5. Number is
+'cut to a whole number (1.5 is 1, -1.5 is -1); one beyond a LongLong is error 6 (VB6: beyond a Long, a 32-bit
+'limit). A result outside the dates is error 5. Years, quarters and months keep the time and the day of the
+'month, or the month's last day (Jan 31 + 1 month is Feb 28). The others add on a line of time, so before
+'1899-12-30 an hour later is an hour later; their result is VB6's to the last bit (measured 2026-12-11, 687
+'results): VB6 adds in the x87's 80-bit registers, and DateLinearAdd works that rounding out exactly.
+Public Function DateAdd(ByVal Interval As String, ByVal Number As Double, ByVal D As Date) As Date
+  Dim Kind As Long
+  Dim Count As LongLong
+  Dim Days As Long
+  Dim Seconds As Long
+  Dim CalendarYear As Long
+  Dim CalendarMonth As Long
+  Dim CalendarDay As Long
+  Dim Months As LongLong
+  Dim Last As Long
+  Dim Linear As Double
+  Dim Part As Double
+  Dim High As Double
+  Dim Low As Double
+
+  Kind = DateIntervalKind(Interval)
+  If (Kind = 0) Then Err.Raise 5
+  If ((Number >= 9.2233720368547758E+18) Or (Number <= -9.2233720368547758E+18)) Then Err.Raise 6
+  Count = Fix(Number)
+  If (Kind <= DATE_MONTH) Then
+    'No count of months that big can stay within the dates.
+    If ((Count > 120000) Or (Count < -120000)) Then Err.Raise 5
+    If (Kind = DATE_YEAR) Then Months = (Count * 12)
+    If (Kind = DATE_QUARTER) Then Months = (Count * 3)
+    If (Kind = DATE_MONTH) Then Months = Count
+    DateParts D, Days, Seconds
+    DateFromDay Days, CalendarYear, CalendarMonth, CalendarDay
+    Months = (((CalendarYear * 12) + (CalendarMonth - 1)) + Months)
+    If ((Months < 1200) Or (Months > 119999)) Then Err.Raise 5
+    CalendarYear = (Months \ 12)
+    CalendarMonth = ((Months Mod 12) + 1)
+    Last = DateMonthLength(CalendarYear, CalendarMonth)
+    If (CalendarDay > Last) Then CalendarDay = Last
+    Days = DateDayNumber(CalendarYear, CalendarMonth, CalendarDay)
+    If (Days < 0) Then
+      DateAdd = (Days - (Seconds / 86400))
+    Else
+      DateAdd = (Days + (Seconds / 86400))
+    End If
+    Exit Function
+  End If
+  'Days on the line of time: -1.25 (1899-12-29 06:00) is -0.75.
+  If (D < 0) Then
+    Linear = Fix(D)
+    Linear = ((Linear - D) + Linear)
+  Else
+    Linear = D
+  End If
+  If (Kind <= DATE_WEEK) Then
+    'Beyond 3615900 days (the dates' whole width) the result is outside them.
+    If ((Count > 3615900) Or (Count < -3615900)) Then Err.Raise 5
+    If (Kind = DATE_WEEK) Then Count = (Count * 7)
+    High = Count
+    Low = 0
+  Else
+    If ((Count > 312413760000) Or (Count < -312413760000)) Then Err.Raise 5
+    'VB6's steps: seconds to minutes to hours in Doubles, then hours to days in 80 bits.
+    Part = Count
+    If (Kind = DATE_SECOND) Then Part = ((Part * (1 / 60)) * (1 / 60))
+    If (Kind = DATE_MINUTE) Then Part = (Part * (1 / 60))
+    DateTwoProduct Part, (1 / 24), High, Low
+    DateRound64 High, Low, 0
+  End If
+  Linear = DateLinearAdd(Linear, High, Low)
+  If ((Linear < -657434) Or (Linear >= 2958466)) Then Err.Raise 5
+  If (Linear < 0) Then
+    Part = Int(Linear)
+    DateAdd = (Part - (Linear - Part))
+  Else
+    DateAdd = Linear
+  End If
+End Function
+
+'Returns the number of intervals between two Dates (VB6: DateDiff), negative when Date2 is the earlier, as a
+'LongLong (VB6: a Long, a Double when it does not fit). Interval as for DateAdd. Both times are rounded to whole
+'seconds first, as every part of a Date is. "yyyy", "q", "m": the calendar's years, quarters or months between
+'(Dec 31 to Jan 1 is 1 year); "y", "d": days between their days; "w": the days divided by 7, toward 0; "ww":
+'weeks between their weeks' first days, FirstDayOfWeek as for Weekday (1 Sunday without it). "h", "n", "s":
+'the hours, minutes or seconds between, counted on the line of time: corrected from VB6 (owner, 2026-12-11),
+'which is one off across 1899-12-30 and for a negative time on that day. FirstWeekOfYear (0 to 3) changes
+'nothing, as in VB6; another is error 5.
+Public Function DateDiff(ByVal Interval As String, ByVal Date1 As Date, ByVal Date2 As Date, Optional ByVal FirstDayOfWeek As Long = 1, Optional ByVal FirstWeekOfYear As Long = 1) As LongLong
+  Dim Kind As Long
+  Dim Days1 As Long
+  Dim Seconds1 As Long
+  Dim Days2 As Long
+  Dim Seconds2 As Long
+  Dim Year1 As Long
+  Dim Month1 As Long
+  Dim Year2 As Long
+  Dim Month2 As Long
+  Dim CalendarDay As Long
+  Dim Time1 As LongLong
+  Dim Time2 As LongLong
+
+  Kind = DateIntervalKind(Interval)
+  If (Kind = 0) Then Err.Raise 5
+  If (FirstDayOfWeek = 0) Then FirstDayOfWeek = PlatformFirstDayOfWeek()
+  If ((FirstDayOfWeek < 1) Or (FirstDayOfWeek > 7)) Then Err.Raise 5
+  If ((FirstWeekOfYear < 0) Or (FirstWeekOfYear > 3)) Then Err.Raise 5
+  DateParts Date1, Days1, Seconds1
+  DateParts Date2, Days2, Seconds2
+  Select Case Kind
+    Case DATE_YEAR, DATE_QUARTER, DATE_MONTH
+      DateFromDay Days1, Year1, Month1, CalendarDay
+      DateFromDay Days2, Year2, Month2, CalendarDay
+      If (Kind = DATE_YEAR) Then DateDiff = (Year2 - Year1)
+      If (Kind = DATE_QUARTER) Then DateDiff = (((Year2 * 4) + ((Month2 - 1) \ 3)) - ((Year1 * 4) + ((Month1 - 1) \ 3)))
+      If (Kind = DATE_MONTH) Then DateDiff = (((Year2 * 12) + Month2) - ((Year1 * 12) + Month1))
+    Case DATE_DAYOFYEAR, DATE_DAY
+      DateDiff = (Days2 - Days1)
+    Case DATE_WEEKDAY
+      DateDiff = ((Days2 - Days1) \ 7)
+    Case DATE_WEEK
+      Days1 = (Days1 - (DateWeekday(Days1, FirstDayOfWeek) - 1))
+      Days2 = (Days2 - (DateWeekday(Days2, FirstDayOfWeek) - 1))
+      DateDiff = ((Days2 - Days1) \ 7)
+    Case Else
+      Time1 = Days1
+      Time1 = ((Time1 * 86400) + Seconds1)
+      Time2 = Days2
+      Time2 = ((Time2 * 86400) + Seconds2)
+      If (Kind = DATE_HOUR) Then DateDiff = (DateFloorDivide(Time2, 3600) - DateFloorDivide(Time1, 3600))
+      If (Kind = DATE_MINUTE) Then DateDiff = (DateFloorDivide(Time2, 60) - DateFloorDivide(Time1, 60))
+      If (Kind = DATE_SECOND) Then DateDiff = (Time2 - Time1)
+  End Select
+End Function
+
+'Returns one part of a Date (VB6: DatePart). Interval as for DateAdd: "yyyy" the year, "q" the quarter (1 to 4),
+'"m" the month, "y" the day of the year, "d" the day of the month, "w" the day of the week (as Weekday), "ww"
+'the week of the year, "h", "n", "s" the hour, minute and second (the time rounded to whole seconds, as Second).
+'FirstDayOfWeek as for Weekday; FirstWeekOfYear: vbFirstJan1 (1, without it) week 1 holds January 1,
+'vbFirstFourDays (2) the first week with four days of the year (ISO with vbMonday), vbFirstFullWeek (3) the
+'first whole week, vbUseSystem (0) the PC's setting; another is error 5. A day before week 1 is in the year
+'before's last week. Corrected from VB6 (owner, 2026-12-11): with vbFirstFourDays a day in the next year's week
+'1 is week 1 (2003-12-29 with vbMonday is week 1; VB6 says 53).
+Public Function DatePart(ByVal Interval As String, ByVal D As Date, Optional ByVal FirstDayOfWeek As Long = 1, Optional ByVal FirstWeekOfYear As Long = 1) As Integer
+  Dim Kind As Long
+  Dim Days As Long
+  Dim Seconds As Long
+  Dim CalendarYear As Long
+  Dim CalendarMonth As Long
+  Dim CalendarDay As Long
+  Dim WeekStart As Long
+
+  Kind = DateIntervalKind(Interval)
+  If (Kind = 0) Then Err.Raise 5
+  If (FirstDayOfWeek = 0) Then FirstDayOfWeek = PlatformFirstDayOfWeek()
+  If ((FirstDayOfWeek < 1) Or (FirstDayOfWeek > 7)) Then Err.Raise 5
+  If (FirstWeekOfYear = 0) Then FirstWeekOfYear = PlatformFirstWeekOfYear()
+  If ((FirstWeekOfYear < 1) Or (FirstWeekOfYear > 3)) Then Err.Raise 5
+  DateParts D, Days, Seconds
+  DateFromDay Days, CalendarYear, CalendarMonth, CalendarDay
+  Select Case Kind
+    Case DATE_YEAR
+      DatePart = CalendarYear
+    Case DATE_QUARTER
+      DatePart = (((CalendarMonth - 1) \ 3) + 1)
+    Case DATE_MONTH
+      DatePart = CalendarMonth
+    Case DATE_DAYOFYEAR
+      DatePart = ((Days - DateDayNumber(CalendarYear, 1, 1)) + 1)
+    Case DATE_DAY
+      DatePart = CalendarDay
+    Case DATE_WEEKDAY
+      DatePart = DateWeekday(Days, FirstDayOfWeek)
+    Case DATE_WEEK
+      WeekStart = DateFirstWeekStart(CalendarYear, FirstDayOfWeek, FirstWeekOfYear)
+      If (Days < WeekStart) Then
+        WeekStart = DateFirstWeekStart((CalendarYear - 1), FirstDayOfWeek, FirstWeekOfYear)
+      ElseIf ((FirstWeekOfYear = 2) And (CalendarYear < 9999)) Then
+        If (Days >= DateFirstWeekStart((CalendarYear + 1), FirstDayOfWeek, FirstWeekOfYear)) Then WeekStart = Days
+      End If
+      DatePart = (((Days - WeekStart) \ 7) + 1)
+    Case DATE_HOUR
+      DatePart = (Seconds \ 3600)
+    Case DATE_MINUTE
+      DatePart = ((Seconds \ 60) Mod 60)
+    Case Else
+      DatePart = (Seconds Mod 60)
+  End Select
 End Function
 
 'Returns a Date as a new String, as VB6 writes it but in ISO: "2026-12-11 14:30:05", the date alone when the
@@ -288,6 +490,161 @@ Private Sub DateParts(ByVal Value As Double, ByRef Days As Long, ByRef Seconds A
       Seconds = 86399
     End If
   End If
+End Sub
+
+'Returns the kind of an interval of DateAdd, DateDiff and DatePart (DATE_YEAR to DATE_SECOND), in any case, or 0
+'for none.
+Private Function DateIntervalKind(ByVal Interval As String) As Long
+  Dim Text As String
+  Dim Position As Long
+  Dim Code As Long
+
+  For Position = 1 To Len(Interval)
+    Code = AscW(Mid$(Interval, Position, 1))
+    If ((Code >= 65) And (Code <= 90)) Then Code = (Code + 32)
+    Text = Text & ChrW$(Code)
+  Next
+  Select Case Text
+    Case "yyyy"
+      DateIntervalKind = DATE_YEAR
+    Case "q"
+      DateIntervalKind = DATE_QUARTER
+    Case "m"
+      DateIntervalKind = DATE_MONTH
+    Case "y"
+      DateIntervalKind = DATE_DAYOFYEAR
+    Case "d"
+      DateIntervalKind = DATE_DAY
+    Case "w"
+      DateIntervalKind = DATE_WEEKDAY
+    Case "ww"
+      DateIntervalKind = DATE_WEEK
+    Case "h"
+      DateIntervalKind = DATE_HOUR
+    Case "n"
+      DateIntervalKind = DATE_MINUTE
+    Case "s"
+      DateIntervalKind = DATE_SECOND
+  End Select
+End Function
+
+'Returns Number divided by Divisor (above 0), rounded down (-1 \ 3600 is -1, not 0).
+Private Function DateFloorDivide(ByVal Number As LongLong, ByVal Divisor As LongLong) As LongLong
+  DateFloorDivide = (Number \ Divisor)
+  If ((Number Mod Divisor) < 0) Then DateFloorDivide = (DateFloorDivide - 1)
+End Function
+
+'Returns the first day of week 1 of a year (days since 1899-12-30): FirstWeekOfYear 1, the week of January 1;
+'2, the first week with four days of the year; 3, the first whole week.
+Private Function DateFirstWeekStart(ByVal CalendarYear As Long, ByVal FirstDayOfWeek As Long, ByVal FirstWeekOfYear As Long) As Long
+  Dim January1 As Long
+  Dim Before As Long
+
+  January1 = DateDayNumber(CalendarYear, 1, 1)
+  Before = (DateWeekday(January1, FirstDayOfWeek) - 1)
+  DateFirstWeekStart = (January1 - Before)
+  If ((FirstWeekOfYear = 2) And (Before > 3)) Then DateFirstWeekStart = (DateFirstWeekStart + 7)
+  If ((FirstWeekOfYear = 3) And (Before > 0)) Then DateFirstWeekStart = (DateFirstWeekStart + 7)
+End Function
+
+'Returns a day number on the line of time (Linear) plus High + Low, rounded as VB6's x87 does it: to 64 bits
+'(its registers), then to a Double. The sum is kept exactly in Doubles first (no machine's 80-bit numbers are
+'needed, so it is the same on every system).
+Private Function DateLinearAdd(ByVal Linear As Double, ByVal High As Double, ByVal Low As Double) As Double
+  Dim Sum As Double
+  Dim Error1 As Double
+  Dim Error2 As Double
+  Dim Error3 As Double
+  Dim Rest As Double
+
+  DateTwoSum Linear, High, Sum, Error1
+  DateTwoSum Error1, Low, Error2, Error3
+  DateTwoSum Sum, Error2, High, Low
+  DateTwoSum Low, Error3, Low, Rest
+  DateRound64 High, Low, Rest
+  'After DateRound64 High is High + Low rounded to a Double.
+  DateLinearAdd = High
+End Function
+
+'Rounds the exact sum High + Low + Rest to 64 significant bits, halves to even, as the x87 does; High is that
+'sum rounded to a Double and Low, Rest the parts below (each below half the last bit of the one before). The
+'result is High + Low again, High being it rounded to a Double.
+Private Sub DateRound64(ByRef High As Double, ByRef Low As Double, ByVal Rest As Double)
+  Dim Size As Double
+  Dim Scale As Double
+  Dim Unit As Double
+  Dim Units As Double
+  Dim Below As Double
+  Dim Half As Double
+
+  If (High = 0) Then
+    High = (Low + Rest)
+    Low = 0
+    Exit Sub
+  End If
+  'Scale: the power of 2 at or below the sum, so the 64th bit is worth Scale / 2^63.
+  Size = High
+  If (Size < 0) Then Size = -Size
+  Scale = 1
+  If (Size >= 1) Then
+    Do While ((Scale * 2) <= Size)
+      Scale = (Scale * 2)
+    Loop
+  Else
+    Do While (Scale > Size)
+      Scale = (Scale / 2)
+    Loop
+  End If
+  If (Size = Scale) Then
+    If (Low <> 0) Then
+      If ((Low < 0) <> (High < 0)) Then Scale = (Scale / 2)
+    ElseIf (Rest <> 0) Then
+      If ((Rest < 0) <> (High < 0)) Then Scale = (Scale / 2)
+    End If
+  End If
+  Unit = (Scale / 9.2233720368547758E+18)
+  'High is a whole number of Units; Low is rounded to one.
+  Units = (Low / Unit)
+  Below = Int(Units)
+  Half = (Below + 0.5)
+  If (Units > Half) Then
+    Below = (Below + 1)
+  ElseIf (Units = Half) Then
+    If (Rest > 0) Then
+      Below = (Below + 1)
+    ElseIf (Rest = 0) Then
+      If ((Below - (2 * Int(Below / 2))) <> 0) Then Below = (Below + 1)
+    End If
+  End If
+  DateTwoSum High, (Below * Unit), High, Low
+End Sub
+
+'Adds two Doubles exactly: Sum is A + B rounded, Lost what the rounding left out (Knuth's two-sum).
+Private Sub DateTwoSum(ByVal A As Double, ByVal B As Double, ByRef Sum As Double, ByRef Lost As Double)
+  Dim Part As Double
+
+  Sum = (A + B)
+  Part = (Sum - A)
+  Lost = ((A - (Sum - Part)) + (B - Part))
+End Sub
+
+'Multiplies two Doubles exactly: Product is A * B rounded, Lost what the rounding left out (Dekker's product,
+'each number cut into two halves of 26 bits).
+Private Sub DateTwoProduct(ByVal A As Double, ByVal B As Double, ByRef Product As Double, ByRef Lost As Double)
+  Dim Spread As Double
+  Dim HighA As Double
+  Dim LowA As Double
+  Dim HighB As Double
+  Dim LowB As Double
+
+  Spread = (134217729 * A)
+  HighA = (Spread - (Spread - A))
+  LowA = (A - HighA)
+  Spread = (134217729 * B)
+  HighB = (Spread - (Spread - B))
+  LowB = (B - HighB)
+  Product = (A * B)
+  Lost = (((((HighA * HighB) - Product) + (HighA * LowB)) + (LowA * HighB)) + (LowA * LowB))
 End Sub
 
 'Returns the whole days of a Date, toward zero (-1.25 is -1: 1899-12-29).

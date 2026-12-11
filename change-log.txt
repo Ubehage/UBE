@@ -1,5 +1,16 @@
 UBE: list of changes, newest first.
 
+- **0.0.88** (2026-12-11): `DateAdd`, `DateDiff` and `DatePart`, measured with VB6:
+  - Every interval (`"yyyy"`, `"q"`, `"m"`, `"y"`, `"d"`, `"w"`, `"ww"`, `"h"`, `"n"`, `"s"`), the week settings
+    (`vbMonday`, `vbFirstFourDays` and the like) and VB6's errors.
+  - `DateAdd` gives VB6's result to the last bit (checked on 740 results): VB6 adds in the processor's 80-bit
+    registers, and UBE's library works that rounding out exactly with ordinary Doubles, so it is the same on
+    every system.
+  - Corrected for 64 bits: the number of intervals is a `LongLong` (`DateAdd("s", 3E+9, D)` works; VB6 gives
+    error 6), and `DateDiff` gives a `LongLong`.
+  - Two VB6 bugs corrected (the owner's choice): `DateDiff` in hours, minutes and seconds is right across
+    1899-12-30, and `DatePart("ww", ...)` with `vbFirstFourDays` gives ISO's week 1 for 2003-12-29 (VB6: 53).
+
 - **0.0.87** (2026-12-11): VB6's date functions, measured with VB6:
   - `Year`, `Month`, `Day`, `Hour`, `Minute`, `Second` and `Weekday` (with `vbSunday` ... `vbSaturday`, and
     `vbUseSystemDayOfWeek` for the PC's first day of the week). The time is rounded to whole seconds exactly as
