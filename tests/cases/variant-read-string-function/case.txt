@@ -1,4 +1,4 @@
-# A Variant in the Mid statement is refused for now, with the same message as other uses (0.0.99).
+# A Variant as PeekLong's address is refused for now, with the same message as other uses (0.0.100).
 compiler-exit = 1
-message = {source}(7,11): error:
+message = {source}(6,16): error:
 message = V is a Variant; using its value here is not supported yet

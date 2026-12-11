@@ -2888,6 +2888,8 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
           End If
           If (Unit.Nodes(Node).Size = 1) Then
             EmitSelectString Unit, State, Node, Label & ".value", LoopEnd
+          ElseIf (Unit.Nodes(Node).Size = 2) Then
+            EmitSelectVariant Unit, State, Node, Label & ".value", LoopEnd
           Else
             Value = EmitValue(Unit, State, Node, Label & ".value", LoopEnd)
             'Kept in memory: Resume Next may go to a Case item from outside the Select Case.
@@ -3026,6 +3028,16 @@ Private Function EmitCaseStart(Unit As SourceUnit, State As EmitState, ByVal Cas
       Else
         AddLine State, "  " & Test & " = icmp " & PredicateOf(Unit.Nodes(Item).Link) & " i32 " & Bound & ", 0"
       End If
+    ElseIf (Unit.Nodes(Unit.Nodes(CaseNode).Parent).Size = 2) Then
+      'A Variant: the library compares (EmitCaseVariant); only True matches, Null does not.
+      If (Unit.Nodes(Item).Kind = NODE_CASE_LOW) Then
+        Test = EmitCaseVariant(Unit, State, Item, COMPARE_GREATER_OR_EQUAL, ItemName, NoMatch)
+        AddLine State, "  br i1 " & Test & ", label %" & ItemName & ".high, label %" & NoMatch
+        AddLine State, ItemName & ".high:"
+        Test = EmitCaseVariant(Unit, State, Unit.Nodes(Item).NextSibling, COMPARE_LESS_OR_EQUAL, ItemName & ".h", NoMatch)
+      Else
+        Test = EmitCaseVariant(Unit, State, Item, Unit.Nodes(Item).Link, ItemName, NoMatch)
+      End If
     Else
       'Numbers: 128-bit whole numbers, or Singles or Doubles (the items are made the Select's type: modCheck).
       Kind = SelectKind(Unit, Unit.Nodes(CaseNode).Parent)
@@ -3080,6 +3092,84 @@ Private Sub EmitSelectString(Unit As SourceUnit, State As EmitState, ByVal Node 
   EmitErrorExits State, Prefix, ErrorLabel
   AddLine State, Prefix & ".ok:"
 End Sub
+
+'Works out the Variant of a Select Case on a Variant (Node: its NODE_SELECT; Size 2) as the statement whose
+'exits are named Prefix (an error goes to ErrorLabel) and keeps a copy of its own in the Select Case's slot
+'(SelectSlot, a Variant freed as the procedure ends), so the Case items compare with it as it was.
+Private Sub EmitSelectVariant(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String, ByVal ErrorLabel As String)
+  Dim TypeNode As Long
+
+  TypeNode = MakeVariantPlace(Unit, State, SelectSlot(Node))
+  EmitExpression Unit, State, Unit.Nodes(Node).Flags, Unit.Nodes(Node).Extra, Prefix
+  EmitRecordCopy Unit, State, TypeNode, SelectSlot(Node), State.Values(Unit.Nodes(Node).Extra), Prefix
+  AddLine State, "  br label %" & Prefix & ".ok"
+  EmitErrorExits State, Prefix, ErrorLabel
+  AddLine State, Prefix & ".ok:"
+End Sub
+
+'Works out a Case item of a Select Case on a Variant (Item: its node) as the statement whose exits are named
+'Prefix (an error goes to ErrorLabel: the next item), and compares the Select's Variant with it as Comparison
+'(a COMPARE_ value) through the library's VariantArithmetic, as VB6's = < > do (a typed item by VB6's rules
+'for a typed side, VariantCompare); the result is read as a condition (VariantIsTrue: Null is False). The item
+'is passed as a Variant: itself (Size 1), else one of its own with its VarType (Length). Returns the IR name
+'of the i1 that says whether it matches.
+Private Function EmitCaseVariant(Unit As SourceUnit, State As EmitState, ByVal Item As Long, ByVal Comparison As Long, ByVal Prefix As String, ByVal ErrorLabel As String) As String
+  Dim Top As Long
+  Dim Procedure As Long
+  Dim Record As String
+  Dim Place As String
+  Dim Operation As Long
+  Dim Saved As String
+  Dim Name As String
+  Dim Truth As String
+  Dim TypeNode As Long
+
+  Top = Unit.Nodes(Item).Extra
+  EmitExpression Unit, State, Unit.Nodes(Item).Flags, Top, Prefix
+  Operation = (100 + Comparison)
+  If (Unit.Nodes(Item).Size = 1) Then
+    Place = State.Values(Top)
+  Else
+    Place = VariantArgumentPlace(Unit, State, Top)
+    EmitVariantStoreKind Unit, State, Item, Unit.Nodes(Item).Length, Top, Place, True, Prefix
+    Operation = (Operation + 20)
+  End If
+  Procedure = FindLibraryProcedure(Unit, "variants", "variantarithmetic")
+  Record = "%r" & CStr(Item)
+  TypeNode = MakeVariantPlace(Unit, State, Record)
+  AddLine State, "  notail call void " & RecordRoutine(Unit, State, TypeNode, "free") & "(ptr %ctx, ptr " & Record & ")"
+  Saved = EmitSaveError(State)
+  Name = NewTemp(State)
+  EmitStackCheck Unit, State, Procedure, Name, Prefix, LIBRARY_STACK
+  AddLine State, "  notail call void " & CalledName(Unit, State, Procedure, False) & "(ptr %ctx, ptr " & Record & ", " & IRType(TYPE_LONG) & " " & _
+    CStr(Operation) & ", ptr " & SelectSlot(Unit.Nodes(Unit.Nodes(Item).Parent).Parent) & ", ptr " & Place & ")"
+  If (Unit.Nodes(Item).Size <> 1) Then EmitReleaseTemp State, Place & ".t"
+  EmitRaisedCheck State, Name, Prefix
+  Truth = EmitLibraryCall(Unit, State, "variants", "variantistrue", "ptr " & Record, Prefix)
+  EmitRestoreError State, Saved
+  Name = NewTemp(State)
+  AddLine State, "  " & Name & " = icmp ne " & ReturnType(Unit, FindLibraryProcedure(Unit, "variants", "variantistrue")) & " " & Truth & ", 0"
+  AddLine State, "  br label %" & Prefix & ".ok"
+  EmitErrorExits State, Prefix, ErrorLabel
+  AddLine State, Prefix & ".ok:"
+  EmitCaseVariant = Name
+End Function
+
+'Makes a Variant of a procedure's own (Record: its IR name; once), empty at its start and freed as it ends
+'(State.ResultPlaces, EmitFreeStrings). Returns the Variant's Type (the library's VariantData).
+Private Function MakeVariantPlace(Unit As SourceUnit, State As EmitState, ByVal Record As String) As Long
+  Dim TypeNode As Long
+
+  TypeNode = Unit.Nodes(Unit.Nodes(FindLibraryProcedure(Unit, "variants", "variantarithmetic")).Link).Record
+  If (InStr(State.SlotsMade, " " & Record & " ") = 0) Then
+    State.SlotsMade = State.SlotsMade & Record & " "
+    State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Record & " = alloca " & RecordIRType(Unit, TypeNode) & ", align 8" & vbLf & _
+      "  call void @llvm.memset.p0.i64(ptr " & Record & ", i8 0, i64 " & CStr(Unit.Nodes(TypeNode).Size) & ", i1 false)"
+    AddFrame State, Unit.Nodes(TypeNode).Size
+    If (InStr(State.ResultPlaces, " " & Record & ":") = 0) Then State.ResultPlaces = State.ResultPlaces & Record & ":" & CStr(TypeNode) & " "
+  End If
+  MakeVariantPlace = TypeNode
+End Function
 
 'Returns the IR name of the slot of a Select Case on Strings (Node: its NODE_SELECT) that holds its String,
 'made at the procedure's start (EmitProcedure).

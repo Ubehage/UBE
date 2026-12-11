@@ -1,8 +1,7 @@
-' A Variant as a number of the Mid statement is not supported yet (0.0.99).
+' A Variant as the address of PeekLong is not supported yet (0.0.100; the Mid statement before).
 Option Explicit
 Sub Main()
   Dim V
-  Dim S As String
-  S = "abc"
-  Mid$(S, V) = "x"
+  Dim L As Long
+  L = PeekLong(V)
 End Sub

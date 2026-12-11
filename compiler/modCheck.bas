@@ -1580,11 +1580,11 @@ Private Sub ReportVariantValue(Unit As SourceUnit, ByVal Token As Long)
   If (((Unit.Tokens(Token).Kind <> TOKEN_NAME) And Not SymbolIs(Unit, Token, ".")) Or TokenIs(Unit, Token, "not") Or TokenIs(Unit, Token, "and") Or _
     TokenIs(Unit, Token, "or") Or TokenIs(Unit, Token, "xor") Or TokenIs(Unit, Token, "eqv") Or TokenIs(Unit, Token, "imp") Or TokenIs(Unit, Token, "mod")) Then
     SetErrorAt Unit, Token, "This " & TokenText(Unit, Token) & " has a Variant, so it gives a Variant; using that here is not supported yet " & _
-      "(so far it can be stored, joined with &, passed, given to Len and used as a condition)."
+      "(so far it can be stored, passed, calculated with, compared, given to string functions and Select Case, and used as a condition)."
     Exit Sub
   End If
   SetErrorAt Unit, Token, FirstName(Unit, Token) & " is a Variant; using its value here is not supported yet (so far a Variant's value " & _
-    "can be stored, joined with &, passed, given to Len and used as a condition)."
+    "can be stored, passed, calculated with, compared, given to string functions and Select Case, and used as a condition)."
 End Sub
 
 'Records that a record cannot be used as a value where Token (the first token of its name) stands.
@@ -2133,7 +2133,9 @@ End Sub
 
 'Checks the value of a Select Case (Node: NODE_SELECT) or of one of its Case items. A Select Case on a String
 '(its Size set to 1) compares Strings: each item must be a String; on a number, each must be a number (VB6
-'would convert one into the other when the program runs, as for a comparison: refused, LANGUAGE.md).
+'would convert one into the other when the program runs, as for a comparison: refused, LANGUAGE.md); a Variant
+'Case is read as the Select's type. A Select Case on a Variant (Size 2) takes any Case, Null and Empty too:
+'each is marked as passed to the library's comparison (Size 1: a Variant itself; else Length: its VarType).
 'Returns False after recording an error.
 Private Function CheckSelectValue(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long) As Boolean
   Dim SelectNode As Long
@@ -2144,19 +2146,62 @@ Private Function CheckSelectValue(Unit As SourceUnit, Scope As NameScope, ByVal 
   If (Unit.Nodes(Node).Flags = 0) Then Exit Function
   CheckSelectValue = False
   Top = Unit.Nodes(Node).Extra
+  If (Unit.Nodes(Node).Kind = NODE_SELECT) Then
+    'A Variant stays one (a Select Case on a Variant, Size 2).
+    Scope.VariantRead = READ_VARIANT_PENDING
+  Else
+    SelectNode = Unit.Nodes(Unit.Nodes(Node).Parent).Parent
+    If (Unit.Nodes(SelectNode).Size = 2) Then
+      Scope.VariantRead = READ_VARIANT_PENDING
+      If IsEmptyOrNull(Unit, Scope, Top) Then
+        'Case Null or Case Empty: that Variant, as a plain 0 (VB6: Case Null matches nothing).
+        If TokenIs(Unit, Unit.Nodes(Top).Token, "null") Then Unit.Nodes(Node).Length = VARIANT_NULL Else Unit.Nodes(Node).Length = VARIANT_EMPTY
+        Unit.Nodes(Top).Kind = NODE_BOOLEAN
+        Unit.Nodes(Top).Flags = 0
+        CheckSelectValue = CheckExpression(Unit, Scope, Unit.Nodes(Node).Flags, Top)
+        Exit Function
+      ElseIf HasError(Unit) Then
+        Exit Function
+      End If
+    ElseIf (Unit.Nodes(SelectNode).Size = 1) Then
+      'A Variant Case of a typed Select Case is read as its type (VB6, measured 2026-12-11: Long 2 matches 2.4).
+      Scope.VariantRead = TYPE_STRING
+    Else
+      Scope.VariantRead = SelectReadType(Unit, Unit.Nodes(SelectNode).Extra)
+    End If
+  End If
   Scope.StringValue = Top
   Ok = CheckExpression(Unit, Scope, Unit.Nodes(Node).Flags, Top)
   Scope.StringValue = 0
   If Not Ok Then Exit Function
   If (Unit.Nodes(Node).Kind = NODE_SELECT) Then
+    If IsUnreadVariant(Unit, Top) Then
+      'Each Case is compared with the Variant as = < > would (EmitCaseVariant), so Null matches none.
+      Unit.Nodes(Node).Size = 2
+      Unit.Nodes(Top).Length = 0
+      If (FindLibraryProcedure(Unit, "variants", "variantistrue") = 0) Or (FindLibraryProcedure(Unit, "variants", "variantarithmetic") = 0) Then
+        SetErrorAt Unit, ExpressionStart(Unit, Top), "UBE's library has no VariantArithmetic or VariantIsTrue in its module Variants (std-lib\Variants.bas), " & _
+          "which compare a Variant; the library is damaged or too old."
+        Exit Function
+      End If
+      CheckSelectValue = RequireStrings(Unit, Scope, Unit.Nodes(Node).Token)
+      Exit Function
+    End If
     If IsStringNode(Unit, Top) Then Unit.Nodes(Node).Size = 1
     'A Single or Double stays one; each Case item is made its type, as a store would (VB6, measured
     '2026-12-10: Select Case of a Long 2 matches Case 2.4, of a Single 0.1 a Double 0.1). A whole number's
     'items are rounded (half to even), as they are for any whole-number use. A Currency the same (VB6, measured
     '2026-12-11: Select Case 2.5@ matches Case 2.5).
     If (IsFloatType(Unit.Nodes(Top).Numeric) Or (Unit.Nodes(Top).Numeric = TYPE_CURRENCY)) Then Unit.Nodes(Top).Wanted = Unit.Nodes(Top).Numeric
+  ElseIf (Unit.Nodes(SelectNode).Size = 2) Then
+    'Passed as a Variant: itself (Size 1), or one of its own with the VarType VB6 gives it (Length).
+    If IsUnreadVariant(Unit, Top) Then
+      Unit.Nodes(Node).Size = 1
+      Unit.Nodes(Top).Length = 0
+    Else
+      Unit.Nodes(Node).Length = VariantOperandKind(Unit, Top)
+    End If
   Else
-    SelectNode = Unit.Nodes(Unit.Nodes(Node).Parent).Parent
     If (Unit.Nodes(SelectNode).Size = 1) Then
       If Not IsStringNode(Unit, Top) Then
         SetErrorAt Unit, ExpressionStart(Unit, Top), "This Select Case compares Strings; this Case is a number (VB6 would compare them when the " & _
@@ -2173,6 +2218,24 @@ Private Function CheckSelectValue(Unit As SourceUnit, Scope As NameScope, ByVal 
     End If
   End If
   CheckSelectValue = True
+End Function
+
+'Returns the type a Variant Case of a Select Case on numbers (Top: the checked top node of its value) is read
+'as, the Select's own (VB6 converts the Case to it, measured 2026-12-11): a Single, Double, Currency or Date as
+'such; a variable, element, member or Function of a whole type or Boolean that type; any other a LongLong.
+Private Function SelectReadType(Unit As SourceUnit, ByVal Top As Long) As Long
+  SelectReadType = TYPE_LONGLONG
+  If (IsFloatType(Unit.Nodes(Top).Numeric) Or (Unit.Nodes(Top).Numeric = TYPE_CURRENCY) Or (Unit.Nodes(Top).Numeric = TYPE_DATE)) Then
+    SelectReadType = Unit.Nodes(Top).Numeric
+    Exit Function
+  End If
+  Select Case Unit.Nodes(Top).Kind
+    Case NODE_NAME, NODE_CALL, NODE_INDEX, NODE_MEMBER
+      Select Case ValueType(Unit, Top)
+        Case TYPE_BYTE, TYPE_INTEGER, TYPE_LONG, TYPE_BOOLEAN
+          SelectReadType = ValueType(Unit, Top)
+      End Select
+  End Select
 End Function
 
 'Tells whether a name token means one of UBE's own names (Name: "err" or "waserror"): it does when the
@@ -4501,6 +4564,8 @@ Private Function CheckMidStatement(Unit As SourceUnit, Scope As NameScope, ByVal
 
   Value = Unit.Nodes(Statement).Extra
   Scope.StringValue = Value
+  'A Variant is read as text (VB6, measured 2026-12-11: Null is error 94).
+  Scope.VariantRead = TYPE_STRING
   Ok = CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Value)
   Scope.StringValue = 0
   If Not Ok Then Exit Function
@@ -4553,7 +4618,13 @@ Private Function CheckMidTarget(Unit As SourceUnit, ByVal CallNode As Long, Kind
   Argument = Unit.Nodes(Argument).NextSibling
   Do While (Argument <> 0)
     Top = Unit.Nodes(Argument).FirstChild
-    If (ReferenceType(Unit, Top) = TYPE_RECORD) Then
+    If IsUnreadVariant(Unit, Top) Then
+      'A Variant: read as a number (VB6, measured 2026-12-11: "2" is 2, Null error 94, Empty error 5).
+      Unit.Nodes(Top).Length = TYPE_LONGLONG
+      Kinds(Top) = VALUE_NUMBER
+      Unit.Nodes(Top).Numeric = NumericOfType(TYPE_LONGLONG)
+    End If
+    If (ValueType(Unit, Top) = TYPE_RECORD) Then
       If (Unit.Nodes(Top).Kind = NODE_MEMBER) Then
         ReportRecordValue Unit, FirstToken(Unit, Unit.Nodes(Top).FirstChild), ReferenceRecord(Unit, Top)
       Else
@@ -5275,7 +5346,7 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
       If Not ((Node = Top) And (Reading = READ_VARIANT_PENDING)) Then
         If (Unit.Nodes(Node).Kind = NODE_VARIANT_OPERATION) Then
           SetErrorAt Unit, ExpressionStart(Unit, Node), "This " & TokenText(Unit, Unit.Nodes(Node).Token) & " has a Variant, so it gives a Variant; " & _
-            "using that here is not supported yet (so far it can be stored, joined with &, passed, given to Len and used as a condition)."
+            "using that here is not supported yet (so far it can be stored, passed, calculated with, compared, given to string functions and Select Case, and used as a condition)."
         Else
           ReportVariantValue Unit, FirstToken(Unit, Node)
         End If

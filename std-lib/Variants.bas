@@ -550,8 +550,20 @@ Private Function TextOrder(ByVal First As String, ByVal Second As String) As Lon
   End If
 End Function
 
+'Tells whether two numbers (their VariantClass and their values as Doubles) are compared as Singles: a Single
+'with a Single, Double or Currency, both within a Single's range (VB6; beyond it they compare as Doubles).
+Private Function IsSingleOrder(ByVal FirstClass As Long, ByVal SecondClass As Long, ByVal DA As Double, ByVal DB As Double) As Boolean
+  If Not ((FirstClass = 4) Or (SecondClass = 4)) Then Exit Function
+  If Not (((FirstClass = 4) Or (FirstClass = 5) Or (FirstClass = 6)) And ((SecondClass = 4) Or (SecondClass = 5) Or (SecondClass = 6))) Then Exit Function
+  If ((DA > 3.40282346638529E+38) Or (DA < -3.40282346638529E+38)) Then Exit Function
+  If ((DB > 3.40282346638529E+38) Or (DB < -3.40282346638529E+38)) Then Exit Function
+  IsSingleOrder = True
+End Function
+
 'Returns -1, 0 or 1 as the number in First is smaller than, equal to or larger than the one in Second: whole
-'numbers (and Booleans) exactly, a Currency with a whole number or a Currency as Currencies, else as Doubles.
+'numbers (and Booleans) exactly, a Currency with a whole number or a Currency as Currencies, a Single with a
+'Single, Double or Currency as Singles when both fit one (VB6, measured 2026-12-11: Single 5.4 = Double 5.4),
+'else as Doubles.
 Private Function NumberOrder(First As Variant, Second As Variant) As Long
   Dim A As LongLong
   Dim B As LongLong
@@ -559,6 +571,8 @@ Private Function NumberOrder(First As Variant, Second As Variant) As Long
   Dim CB As Currency
   Dim DA As Double
   Dim DB As Double
+  Dim SA As Single
+  Dim SB As Single
   Dim FirstClass As Long
   Dim SecondClass As Long
 
@@ -584,6 +598,12 @@ Private Function NumberOrder(First As Variant, Second As Variant) As Long
   Else
     DA = VariantToDouble(First)
     DB = VariantToDouble(Second)
+    If IsSingleOrder(FirstClass, SecondClass, DA, DB) Then
+      SA = DA
+      SB = DB
+      DA = SA
+      DB = SB
+    End If
     If (DA < DB) Then
       NumberOrder = -1
     ElseIf (DA > DB) Then

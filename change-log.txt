@@ -1,5 +1,16 @@
 UBE: list of changes, newest first.
 
+- **0.0.100** (2026-12-11): Variants in `Select Case` and the `Mid` statement, as in VB6.
+  - `Select Case V` compares each `Case` with the Variant as `=`, `<` and `>` would: `Case 10` matches the
+    String "10", a range or `Is` compares the same way, and Null matches no `Case` (also not `Case Null`).
+  - A Variant `Case` of a typed `Select Case` is read as the Select's type: `Select Case L` with the Long 2
+    matches a Variant holding 2.4; Null there is error 94, and that `Case` does not match.
+  - The `Mid` statement takes Variants: as the start and length they are read as numbers (Null is error 94),
+    as the value as text.
+  - Fixed: a Single compared with a Double or Currency in a Variant now compares as Singles, as VB6 does (the
+    Single 5.4 equals the Double 5.4).
+  - Not yet: Variants in `ReDim`'s bounds, `UBound`'s dimension, `Err.Raise`, Peek and Poke.
+
 - **0.0.99** (2026-12-11): Variants in the string functions, `CStr`, `CLng`, `Len` and array indexes, as in VB6.
   - `Mid`, `Left`, `Right`, `InStr`, `StrComp`, `String`, `Hex`, `AscW`, `ChrW`, `CStr` and `CLng` take
     Variants. Written without `$` they give a Variant, and Null for Null (`Left(Null, 1)` is Null); written
