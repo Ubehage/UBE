@@ -6,7 +6,8 @@ Attribute VB_Name = "Variants"
 Option Explicit
 
 'A Variant: 24 bytes, the size of Windows' VARIANT. Kind is its VarType (vbEmpty 0, vbNull 1, vbInteger 2,
-'vbLong 3, vbSingle 4, vbDouble 5, vbCurrency 6, vbDate 7, vbString 8, vbBoolean 11, vbByte 17, vbLongLong 20);
+'vbLong 3, vbSingle 4, vbDouble 5, vbCurrency 6, vbDate 7, vbString 8, vbError 10 (only a missing Optional
+'parameter: Number 448), vbBoolean 11, vbByte 17, vbLongLong 20);
 'Number holds a whole number, a Boolean (-1 or 0), a Currency's 1/10000ths, or a Single's, Double's or Date's
 'bits as a Double; Text holds a String's characters (else it is empty). The compiler writes these places
 'directly (modEmit: EmitVariantStore), so their order and types must stay as they are.
@@ -43,6 +44,8 @@ Public Function TypeName(Value As Variant) As String
       TypeName = "Date"
     Case 8
       TypeName = "String"
+    Case 10
+      TypeName = "Error"
     Case 11
       TypeName = "Boolean"
     Case 17
@@ -64,12 +67,19 @@ Public Function IsNull(Value As Variant) As Boolean
   IsNull = (Value.Kind = 1)
 End Function
 
+'Tells whether an Optional Variant parameter was left out (VB6: IsMissing, measured 2026-12-11): it then holds
+'an error value (VarType 10, vbError) of 448, which stays missing when copied or passed on. Any other value,
+'a typed one too, is not missing.
+Public Function IsMissing(Value As Variant) As Boolean
+  If (Value.Kind = 10) Then IsMissing = (Value.Number = 448)
+End Function
+
 'Tells whether a Variant holds a number (VB6: IsNumeric, measured 2026-12-11): Empty, a number and a Boolean
 'do; Null and a Date do not; a String does when UBE reads it as one ("&H10", " 12 ", "1e5"; not "" or "12abc").
 'UBE reads text by its own rules, not the PC's (owner, 2026-12-11).
 Public Function IsNumeric(Value As Variant) As Boolean
   Select Case Value.Kind
-    Case 1, 7
+    Case 1, 7, 10
       IsNumeric = False
     Case 8
       IsNumeric = StringIsNumber(Value.Text)
@@ -884,7 +894,12 @@ Private Function VariantFunction(ByVal Operation As Long, First As Variant, Seco
           End If
       End Select
     Case 8
-      VariantFunction = VariantToString(First)
+      If (First.Kind = 10) Then
+        'An error value: "Error" and its number (VB6: CStr of a missing Optional is "Error 448").
+        VariantFunction = "Error " & First.Number
+      Else
+        VariantFunction = VariantToString(First)
+      End If
     Case Else
       L = VariantToWhole(First)
       VariantFunction = L

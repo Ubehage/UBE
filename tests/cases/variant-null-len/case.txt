@@ -1,0 +1,3 @@
+# Len(Null) is refused for now (VB6 gives Null).
+compiler-exit = 1
+message = {source}(3,25): error: Null can only be stored into a Variant so far.

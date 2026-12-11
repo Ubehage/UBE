@@ -676,11 +676,8 @@ Private Function ParseParameters(Unit As SourceUnit, ByVal Procedure As Long) As
     If TokenIs(Unit, Unit.Cursor, "as") Then
       Call TakeToken(Unit)
       If Not ParseTypeName(Unit, Node) Then Exit Function
-    ElseIf IsOptional Then
-      SetErrorAt Unit, Unit.Cursor, "As and a type were expected here: an Optional parameter without a type is a Variant, which is not supported " & _
-        "yet for an Optional one."
-      Exit Function
     Else
+      'No type: a Variant, also when Optional.
       UseVariantType Unit, Node
     End If
     If IsOptional Then

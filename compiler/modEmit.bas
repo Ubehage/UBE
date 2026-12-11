@@ -4105,7 +4105,8 @@ Private Sub EmitVariantStoreKind(Unit As SourceUnit, State As EmitState, ByVal H
     Case VARIANT_DOUBLE, VARIANT_DATE
       AddLine State, "  " & Name & ".bits = bitcast double " & Given & " to i64"
       Number = Name & ".bits"
-    Case VARIANT_CURRENCY
+    Case VARIANT_CURRENCY, VARIANT_ERROR
+      'A Currency's 1/10000ths; an error value's number (448 for a left-out Optional Variant).
       AddLine State, "  " & Name & ".bits = trunc i128 " & Given & " to i64"
       Number = Name & ".bits"
     Case VARIANT_BOOLEAN

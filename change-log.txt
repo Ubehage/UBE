@@ -1,5 +1,16 @@
 UBE: list of changes, newest first.
 
+- **0.0.103** (2026-12-11): Optional Variant parameters, `IsMissing`, and `Null` and `Empty` as arguments,
+  as in VB6.
+  - `Optional X As Variant`, and `Optional X` without `As`, which is a Variant.
+  - Left out without a default, it is "missing": `IsMissing(X)` is True, `VarType` 10, `TypeName` "Error",
+    `CStr(X)` "Error 448"; using its value otherwise is error 13. Copied or passed on to another Optional
+    Variant, it stays missing.
+  - With a default (`Optional X = 5`), it holds that default and is not missing. A typed parameter is never
+    missing.
+  - `Null` and `Empty` can be written directly as an argument for a Variant parameter: `IsNull(Null)`,
+    `Show "x", Empty`. Anywhere else they are refused with a clear message (it said "not declared" before).
+
 - **0.0.102** (2026-12-11): `IsNumeric`, `IsDate` of Variants, and VarType's constants, as in VB6.
   - `IsNumeric(V)`: Empty, numbers and Booleans are numeric; Null and Dates are not; a String is when UBE
     reads it as a number (" 12 ", "&H10", "1e5"; not "" or "12abc"). Text is read by UBE's own rules, the

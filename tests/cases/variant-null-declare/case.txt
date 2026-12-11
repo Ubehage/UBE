@@ -1,0 +1,3 @@
+# Null passed to a Declare is refused.
+compiler-exit = 1
+message = {source}(4,34): error: Null can only be stored into a Variant so far.

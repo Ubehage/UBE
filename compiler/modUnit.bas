@@ -253,6 +253,7 @@ Public Const VARIANT_DOUBLE As Long = 5
 Public Const VARIANT_CURRENCY As Long = 6
 Public Const VARIANT_DATE As Long = 7
 Public Const VARIANT_STRING As Long = 8
+Public Const VARIANT_ERROR As Long = 10   'an error value: a left-out Optional Variant holds 448 (IsMissing)
 Public Const VARIANT_BOOLEAN As Long = 11
 Public Const VARIANT_BYTE As Long = 17
 Public Const VARIANT_LONGLONG As Long = 20

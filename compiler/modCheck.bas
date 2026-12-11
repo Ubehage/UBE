@@ -1440,7 +1440,12 @@ Private Function CheckVariantArgument(Unit As SourceUnit, ByVal Argument As Long
     End If
   Else
     Unit.Nodes(Argument).Size = CONVERT_TO_VARIANT
-    Unit.Nodes(Argument).Length = VariantKindOf(Unit, ExpressionFirst(Unit, Top), Top)
+    If ((Unit.Nodes(Top).Kind = NODE_BOOLEAN) And (Unit.Nodes(Top).Extra <> 0)) Then
+      'Null or Empty (CheckExpression).
+      Unit.Nodes(Argument).Length = (Unit.Nodes(Top).Extra - 1)
+    Else
+      Unit.Nodes(Argument).Length = VariantKindOf(Unit, ExpressionFirst(Unit, Top), Top)
+    End If
     Select Case Unit.Nodes(Argument).Length
       Case VARIANT_SINGLE, VARIANT_DOUBLE, VARIANT_CURRENCY, VARIANT_DATE
         Unit.Nodes(Top).Wanted = Unit.Nodes(Top).Numeric
@@ -1836,10 +1841,21 @@ End Function
 'error.
 Private Function CheckOptional(Unit As SourceUnit, ByVal Parameter As Long) As Boolean
   Dim DefaultValue As Long
+  Dim Overflow As Boolean
 
   If (Unit.Nodes(Parameter).Flags = TYPE_RECORD) Then
     If IsVariantRecord(Unit, Unit.Nodes(Parameter).Record) Then
-      SetErrorAt Unit, Unit.Nodes(Parameter).Extra, "An Optional Variant parameter is not supported yet."
+      'A Variant: its default has the type of its value, as a constant without a type; without one written, a
+      'left-out argument is "missing" (VB6: a Variant of VarType 10, vbError, holding 448; IsMissing): 448 as
+      'a Long here, made that Variant by FillDefault.
+      DefaultValue = Unit.Nodes(Parameter).Member
+      If (Unit.Nodes(DefaultValue).Extra = 0) Then
+        Unit.Nodes(DefaultValue).Flags = TYPE_LONG
+        Unit.Nodes(DefaultValue).Value = WholeFromDecimal("448", Overflow)
+      Else
+        Unit.Nodes(DefaultValue).Flags = TYPE_NONE
+      End If
+      CheckOptional = True
       Exit Function
     End If
     SetErrorAt Unit, Unit.Nodes(Parameter).Extra, "A record parameter cannot be Optional (VB6: Invalid optional parameter type)."
@@ -2899,6 +2915,39 @@ Private Function IsEmptyOrNull(Unit As SourceUnit, Scope As NameScope, ByVal Nod
   IsEmptyOrNull = True
 End Function
 
+'Checks that no argument of a call that takes no Variant (CallNode: UBE's string function) is Null or Empty
+'(IsEmptyOrNullArgument). Returns False after recording an error.
+Private Function CheckNoEmptyOrNull(Unit As SourceUnit, ByVal CallNode As Long) As Boolean
+  Dim Argument As Long
+  Dim Top As Long
+
+  Argument = Unit.Nodes(CallNode).FirstChild
+  Do While (Argument <> 0)
+    Top = Unit.Nodes(Argument).FirstChild
+    If (Top <> 0) Then
+      If ((Unit.Nodes(Top).Kind = NODE_BOOLEAN) And (Unit.Nodes(Top).Extra <> 0)) Then
+        ReportEmptyOrNull Unit, Top
+        Exit Function
+      End If
+    End If
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+  CheckNoEmptyOrNull = True
+End Function
+
+'Tells whether a name node not found among the program's names is Empty or Null standing alone as an
+'argument (the NODE_ARGUMENT right after it has it as its only child).
+Private Function IsEmptyOrNullArgument(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  Dim Token As Long
+
+  If (Unit.Nodes(Node).Qualifier <> 0) Then Exit Function
+  If (Node >= Unit.NodeCount) Then Exit Function
+  If (Unit.Nodes(Node + 1).Kind <> NODE_ARGUMENT) Then Exit Function
+  If (Unit.Nodes(Node + 1).FirstChild <> Node) Then Exit Function
+  Token = Unit.Nodes(Node).Token
+  IsEmptyOrNullArgument = (TokenIs(Unit, Token, "empty") Or TokenIs(Unit, Token, "null"))
+End Function
+
 'Returns the VarType a value (the checked expression First to Top, no Variant) gets in a Variant, as VB6 types
 'it (measured 2026-12-11): a String 8, a Single 4, a Double 5, a Currency 6, a Date 7, a Boolean 11 (True, False,
 'a comparison, Booleans joined by Not, And, Or, Xor, Eqv or Imp); a whole number the type of its operands, the
@@ -3379,6 +3428,7 @@ End Function
 Private Function FillDefault(Unit As SourceUnit, ByVal Argument As Long, ByVal Procedure As Long) As Boolean
   Dim Parameter As Long
   Dim Name As Long
+  Dim TypeCode As Long
 
   Parameter = Unit.Nodes(Argument).Link
   If (Unit.Nodes(Parameter).Member = 0) Then
@@ -3388,10 +3438,33 @@ Private Function FillDefault(Unit As SourceUnit, ByVal Argument As Long, ByVal P
   End If
   Name = AddNode(Unit, NODE_NAME, Unit.Nodes(Argument).Token, 0)
   Unit.Nodes(Name).Link = Unit.Nodes(Parameter).Member
+  If (Unit.Nodes(Parameter).Flags = TYPE_RECORD) Then
+    'An Optional Variant (CheckOptional): its default stored into a Variant of the call's own, of the type of
+    'the default's value, or "missing" (VarType 10 holding 448) when none was written.
+    TypeCode = Unit.Nodes(Unit.Nodes(Parameter).Member).Flags
+    Unit.Nodes(Argument).Size = CONVERT_TO_VARIANT
+    If (Unit.Nodes(Unit.Nodes(Parameter).Member).Extra = 0) Then
+      Unit.Nodes(Argument).Length = VARIANT_ERROR
+    ElseIf (TypeCode = TYPE_STRING) Then
+      Unit.Nodes(Argument).Length = VARIANT_STRING
+    ElseIf (TypeCode = TYPE_SINGLE) Then
+      Unit.Nodes(Argument).Length = VARIANT_SINGLE
+    ElseIf (TypeCode = TYPE_DOUBLE) Then
+      Unit.Nodes(Argument).Length = VARIANT_DOUBLE
+    ElseIf (TypeCode = TYPE_CURRENCY) Then
+      Unit.Nodes(Argument).Length = VARIANT_CURRENCY
+    ElseIf (TypeCode = TYPE_DATE) Then
+      Unit.Nodes(Argument).Length = VARIANT_DATE
+    Else
+      Unit.Nodes(Argument).Length = VariantKindOfType(TypeCode)
+    End If
+  Else
+    TypeCode = Unit.Nodes(Parameter).Flags
+  End If
   'Its value has the parameter's type: a Single's or Double's is already one (its bits, FloatBits), a Currency's
   'is in 1/10000ths.
-  If (IsFloatType(Unit.Nodes(Parameter).Flags) Or (Unit.Nodes(Parameter).Flags = TYPE_CURRENCY)) Then Unit.Nodes(Name).Numeric = Unit.Nodes(Parameter).Flags
-  SetStoreWanted Unit, Name, Unit.Nodes(Parameter).Flags
+  If (IsFloatType(TypeCode) Or (TypeCode = TYPE_CURRENCY)) Then Unit.Nodes(Name).Numeric = TypeCode
+  If ((Unit.Nodes(Parameter).Flags <> TYPE_RECORD) Or (TypeCode <> TYPE_STRING)) Then SetStoreWanted Unit, Name, TypeCode
   Unit.Nodes(Argument).FirstChild = Name
   Unit.Nodes(Argument).LastChild = Name
   FillDefault = True
@@ -5241,6 +5314,7 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
           Which = StringFunctionOf(Unit, Scope, Node)
           If (Which <> 0) Then
             If Not CheckNoneLeftOut(Unit, Node) Then Exit Function
+            If Not CheckNoEmptyOrNull(Unit, Node) Then Exit Function
             If Not CheckStringFunction(Unit, Node, Which, Kinds) Then Exit Function
             If (Unit.Nodes(Node).Kind = NODE_VARIANT_OPERATION) Then
               'Given a Variant, it gives one (MakeVariantFunction).
@@ -5316,10 +5390,22 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
               ElseIf (StringFunctionKind(TokenFolded(Unit, Token)) <> 0) Then
                 If Not HasError(Unit) Then ReportStringFunctionArguments Unit, Token, StringFunctionKind(TokenFolded(Unit, Token)), 0
                 Exit Function
+              ElseIf IsEmptyOrNullArgument(Unit, Node) Then
+                'Null or Empty alone as an argument: a plain 0, marked with its VarType + 1 in Extra, that only a
+                'Variant parameter takes (CheckVariantArgument; refused elsewhere below).
+                Unit.Nodes(Node).Kind = NODE_BOOLEAN
+                Unit.Nodes(Node).Flags = 0
+                If TokenIs(Unit, Token, "null") Then Unit.Nodes(Node).Extra = (VARIANT_NULL + 1) Else Unit.Nodes(Node).Extra = (VARIANT_EMPTY + 1)
               Else
                 If Not HasError(Unit) Then Found = FindBuiltInConstant(Unit, Scope, Token)
                 If (Found = 0) Then
-                  If Not HasError(Unit) Then Call FindName(Unit, Scope, Token)
+                  If HasError(Unit) Then
+                    'Reported.
+                  ElseIf ((Unit.Nodes(Node).Qualifier = 0) And (TokenIs(Unit, Token, "empty") Or TokenIs(Unit, Token, "null"))) Then
+                    ReportEmptyOrNull Unit, Node
+                  Else
+                    Call FindName(Unit, Scope, Token)
+                  End If
                   Exit Function
                 End If
               End If
@@ -5427,6 +5513,14 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
       End If
     ElseIf (VariantReadType(Unit, Node) > 0) Then
       If Not RequireVariantRead(Unit, Scope, Node) Then Exit Function
+    ElseIf (Unit.Nodes(Node).Kind = NODE_BOOLEAN) Then
+      If (Unit.Nodes(Node).Extra <> 0) Then
+        'Null or Empty as an argument that no Variant parameter took.
+        If (Unit.Nodes(Node + 1).Size <> CONVERT_TO_VARIANT) Then
+          ReportEmptyOrNull Unit, Node
+          Exit Function
+        End If
+      End If
     End If
   Next Node
   Scope.TopKind = Kinds(Top)
