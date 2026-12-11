@@ -1,0 +1,5 @@
+# A String for a Currency constant: VB6 reads it by the regional settings; UBE does not read text in constants yet.
+# VB6 (2026-12-11) accepts it: 15 on a da-DK PC.
+compiler-exit = 1
+message = {source}(2,
+message = VB6 would read it as a number; that is not supported yet

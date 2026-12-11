@@ -4147,7 +4147,7 @@ Private Function CheckDim(Unit As SourceUnit, Names As NameTable, ByVal Procedur
   End If
   If (Unit.Nodes(Node).Kind = NODE_CONST) Then
     'A constant's type is optional: As and its name follow the constant's name, or a type character is
-    'right after it (Const F! = 0.5; ParseConst refused @ and both).
+    'right after it (Const F! = 0.5, Const K@ = 1.5; ParseConst refused both).
     If TokenIs(Unit, (Unit.Nodes(Node).Token + 1), "as") Then
       If Not ResolveType(Unit, Node, (Unit.Nodes(Node).Token + 2)) Then Exit Function
     ElseIf (TypeCharacterType(Unit, (Unit.Nodes(Node).Token + 1)) > TYPE_NONE) Then
@@ -5136,19 +5136,34 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
       RightNumeric = Numerics(Unit.Nodes(Node).LastChild)
     End If
     Kinds(Node) = VALUE_NUMBER
-    'A Single or Double (its value: its bits, FloatBits) is rounded to a whole number for the operators that
-    'work on whole numbers, as in a program (2.5 is 2); & of one would need its text, not supported here yet.
+    'A Single, Double (its value: its bits, FloatBits) or Currency (its 1/10000ths) is rounded to a whole number
+    'for the operators that work on whole numbers, as in a program (2.5 is 2); & of a Currency joins its text,
+    'of a Single or Double would need its text, not supported here yet.
     Select Case Unit.Nodes(Node).Kind
       Case NODE_INT_DIVIDE, NODE_MOD, NODE_NOT, NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP
         If IsFloatType(LeftNumeric) Then
           If Not ConstantWhole(Unit, Constant, Unit.Nodes(Node).FirstChild, LeftValue) Then Exit Function
           LeftNumeric = 0
+        ElseIf (LeftNumeric = TYPE_CURRENCY) Then
+          LeftValue = CurrencyRounded(LeftValue)
+          LeftNumeric = 0
         End If
         If IsFloatType(RightNumeric) Then
           If Not ConstantWhole(Unit, Constant, Unit.Nodes(Node).LastChild, RightValue) Then Exit Function
           RightNumeric = 0
+        ElseIf (RightNumeric = TYPE_CURRENCY) Then
+          RightValue = CurrencyRounded(RightValue)
+          RightNumeric = 0
         End If
       Case NODE_CONCAT
+        If (LeftNumeric = TYPE_CURRENCY) Then
+          LeftValue = "$" & CurrencyText(LeftValue)
+          LeftKind = VALUE_STRING
+        End If
+        If (RightNumeric = TYPE_CURRENCY) Then
+          RightValue = "$" & CurrencyText(RightValue)
+          RightKind = VALUE_STRING
+        End If
         If (IsFloatType(LeftNumeric) Or IsFloatType(RightNumeric)) Then
           If IsFloatType(LeftNumeric) Then Wrong = Unit.Nodes(Node).FirstChild Else Wrong = Unit.Nodes(Node).LastChild
           SetErrorAt Unit, ExpressionStart(Unit, Wrong), "A Single or Double joined with & in " & ValueOwner(Unit, Constant, False) & _
@@ -5178,16 +5193,22 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
           Exit Function
       End Select
     End If
-    'The kind of number it gives (Numeric, as SetNumeric works it out for a program); a Single or Double
-    'operation works on its operands made that type.
+    'The kind of number it gives (Numeric, as SetNumeric works it out for a program); a Single, Double or
+    'Currency operation works on its operands made that type. With a Currency (VB6, measured 2026-12-11): + and -
+    'give a Currency, * too unless the other is a Single or Double (a Double), / a Double; comparisons are done
+    'as Currency.
     Numeric = 0
     Select Case Unit.Nodes(Node).Kind
       Case NODE_ADD, NODE_SUBTRACT, NODE_MULTIPLY, NODE_DIVIDE
         Numeric = CombinedNumeric(LeftNumeric, RightNumeric)
+        If ((LeftNumeric = TYPE_CURRENCY) Or (RightNumeric = TYPE_CURRENCY)) Then
+          If ((Unit.Nodes(Node).Kind <> NODE_MULTIPLY) Or Not (IsFloatType(LeftNumeric) Or IsFloatType(RightNumeric))) Then Numeric = TYPE_CURRENCY
+        End If
         If ((Unit.Nodes(Node).Kind = NODE_DIVIDE) And Not IsFloatType(Numeric)) Then Numeric = TYPE_DOUBLE
       Case NODE_COMPARE
         Numeric = CombinedNumeric(LeftNumeric, RightNumeric)
         If (((LeftNumeric = TYPE_SINGLE) And (RightNumeric = TYPE_DOUBLE)) Or ((LeftNumeric = TYPE_DOUBLE) And (RightNumeric = TYPE_SINGLE))) Then Numeric = TYPE_SINGLE
+        If ((LeftNumeric = TYPE_CURRENCY) Or (RightNumeric = TYPE_CURRENCY)) Then Numeric = TYPE_CURRENCY
       Case NODE_POWER
         Numeric = TYPE_DOUBLE
       Case NODE_NEGATE
@@ -5200,6 +5221,9 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
     If (IsFloatType(Numeric) And (LeftKind <> VALUE_STRING) And (Unit.Nodes(Node).Kind <> NODE_NEGATE)) Then
       If Not ConstantFloat(Unit, Constant, Unit.Nodes(Node).FirstChild, LeftValue, LeftNumeric, Numeric) Then Exit Function
       If Not ConstantFloat(Unit, Constant, Unit.Nodes(Node).LastChild, RightValue, RightNumeric, Numeric) Then Exit Function
+    ElseIf ((Numeric = TYPE_CURRENCY) And (Unit.Nodes(Node).Kind <> NODE_NEGATE)) Then
+      If Not ConstantCurrency(Unit, Constant, Unit.Nodes(Node).FirstChild, LeftValue, LeftNumeric) Then Exit Function
+      If Not ConstantCurrency(Unit, Constant, Unit.Nodes(Node).LastChild, RightValue, RightNumeric) Then Exit Function
     End If
     Select Case Unit.Nodes(Node).Kind
       Case NODE_NUMBER
@@ -5209,15 +5233,18 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
         If (Code = TYPE_INTEGER) Then Numeric = NUMERIC_SMALL
       Case NODE_FLOAT
         If IsCurrencyText(TokenText(Unit, Unit.Nodes(Node).Token)) Then
-          SetErrorAt Unit, Unit.Nodes(Node).Token, "A Currency number (with @) in " & ValueOwner(Unit, Constant, False) & " is not supported yet."
-          Exit Function
+          'Its 1/10000ths (the lexer checked that it fits).
+          Call CurrencyValue(TokenText(Unit, Unit.Nodes(Node).Token), Text)
+          Values(Node) = WholeFromDecimal(Text, Overflow)
+          Numeric = TYPE_CURRENCY
+        Else
+          Text = FloatBits(TokenText(Unit, Unit.Nodes(Node).Token), Values(Node))
+          If (Len(Text) > 0) Then
+            SetErrorAt Unit, Unit.Nodes(Node).Token, Text
+            Exit Function
+          End If
+          If IsSingleText(TokenText(Unit, Unit.Nodes(Node).Token)) Then Numeric = TYPE_SINGLE Else Numeric = TYPE_DOUBLE
         End If
-        Text = FloatBits(TokenText(Unit, Unit.Nodes(Node).Token), Values(Node))
-        If (Len(Text) > 0) Then
-          SetErrorAt Unit, Unit.Nodes(Node).Token, Text
-          Exit Function
-        End If
-        If IsSingleText(TokenText(Unit, Unit.Nodes(Node).Token)) Then Numeric = TYPE_SINGLE Else Numeric = TYPE_DOUBLE
       Case NODE_BOOLEAN
         Values(Node) = WholeFromBoolean(Unit.Nodes(Node).Flags <> 0)
         Kinds(Node) = VALUE_BOOLEAN
@@ -5270,6 +5297,8 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
       Case NODE_NEGATE
         If IsFloatType(Numeric) Then
           Values(Node) = FloatNegate(LeftValue)
+        ElseIf (Numeric = TYPE_CURRENCY) Then
+          If Not ConstantCurrencyStep(Unit, Constant, Node, "-", WholeZero(), LeftValue, Values(Node)) Then Exit Function
         Else
           Values(Node) = WholeNegate(LeftValue, Overflow)
         End If
@@ -5281,18 +5310,24 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
           If Not IsConstantLengthFine(Unit, Constant, Values(Node)) Then Exit Function
         ElseIf IsFloatType(Numeric) Then
           If Not ConstantFloatStep(Unit, Constant, Node, "+", LeftValue, RightValue, Numeric, Values(Node)) Then Exit Function
+        ElseIf (Numeric = TYPE_CURRENCY) Then
+          If Not ConstantCurrencyStep(Unit, Constant, Node, "+", LeftValue, RightValue, Values(Node)) Then Exit Function
         Else
           Values(Node) = WholeAdd(LeftValue, RightValue, Overflow)
         End If
       Case NODE_SUBTRACT
         If IsFloatType(Numeric) Then
           If Not ConstantFloatStep(Unit, Constant, Node, "-", LeftValue, RightValue, Numeric, Values(Node)) Then Exit Function
+        ElseIf (Numeric = TYPE_CURRENCY) Then
+          If Not ConstantCurrencyStep(Unit, Constant, Node, "-", LeftValue, RightValue, Values(Node)) Then Exit Function
         Else
           Values(Node) = WholeSubtract(LeftValue, RightValue, Overflow)
         End If
       Case NODE_MULTIPLY
         If IsFloatType(Numeric) Then
           If Not ConstantFloatStep(Unit, Constant, Node, "*", LeftValue, RightValue, Numeric, Values(Node)) Then Exit Function
+        ElseIf (Numeric = TYPE_CURRENCY) Then
+          If Not ConstantCurrencyStep(Unit, Constant, Node, "*", LeftValue, RightValue, Values(Node)) Then Exit Function
         Else
           Values(Node) = WholeMultiply(LeftValue, RightValue, Overflow)
         End If
@@ -5347,11 +5382,6 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
     End If
   Next Node
   TypeCode = Unit.Nodes(Constant).Flags
-  If (TypeCode = TYPE_CURRENCY) Then
-    SetErrorAt Unit, ExpressionStart(Unit, Top), ConstantTitle(Unit, Constant) & " is a Currency; Currency constants and defaults of Optional Currency " & _
-      "parameters are not supported yet."
-    Exit Function
-  End If
   If (Kinds(Top) = VALUE_STRING) Then
     If (Unit.Nodes(Constant).Kind = NODE_BOUND) Then
       SetErrorAt Unit, ExpressionStart(Unit, Top), "An array's bound is a whole number; this is a String."
@@ -5375,6 +5405,34 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
   ElseIf (TypeCode = TYPE_STRING) Then
     SetErrorAt Unit, ExpressionStart(Unit, Top), ConstantTitle(Unit, Constant) & " is a String constant; this is a number. VB6 would turn it " & _
       "into a String; that is not supported yet. Write it in quotes (""5"")."
+    Exit Function
+  End If
+  If (Numerics(Top) = TYPE_CURRENCY) Then
+    'A Currency (VB6, measured 2026-12-11): a constant without a type gets its type (Const K = 2.5@); a Single or
+    'Double constant takes it as a program would, a Boolean one as True unless it is 0, and any other (an array's
+    'bound and an Enum's member too) as a whole number rounded half to even (Const L As Long = 2.5@ is 2).
+    If ((TypeCode = TYPE_NONE) And (Unit.Nodes(Constant).Kind = NODE_CONST)) Then
+      If (Unit.Nodes(Constant).Record = 0) Then TypeCode = TYPE_CURRENCY
+    End If
+    If IsFloatType(TypeCode) Then
+      If Not ConstantFloat(Unit, Constant, Top, Values(Top), TYPE_CURRENCY, TypeCode) Then Exit Function
+      Numerics(Top) = TypeCode
+    ElseIf (TypeCode = TYPE_BOOLEAN) Then
+      Values(Top) = WholeFromBoolean(Not WholeIsZero(Values(Top)))
+      Numerics(Top) = 0
+    ElseIf (TypeCode <> TYPE_CURRENCY) Then
+      Values(Top) = CurrencyRounded(Values(Top))
+      Numerics(Top) = 0
+    End If
+  ElseIf (TypeCode = TYPE_CURRENCY) Then
+    'A whole number, Boolean, Single or Double for a Currency constant (or the default of such an Optional
+    'parameter): made one, as a program would (Const K As Currency = 1 / 3 is 0.3333).
+    If Not ConstantCurrency(Unit, Constant, Top, Values(Top), Numerics(Top)) Then Exit Function
+  End If
+  If (TypeCode = TYPE_CURRENCY) Then
+    Unit.Nodes(Constant).Flags = TypeCode
+    Unit.Nodes(Constant).Value = Values(Top)
+    EvaluateConstant = True
     Exit Function
   End If
   If IsFloatType(Numerics(Top)) Then
@@ -5428,12 +5486,16 @@ End Function
 
 'Makes Value, the value of a node of a constant's expression (Node) of the kind Numeric (modUnit), a Single or
 'Double (Wanted) as a program would: a whole number to the nearest one, a Double to the nearest Single (one too
-'large for a Single is refused, VB6: Overflow). Values of Singles and Doubles are their bits (FloatBits). Returns
-'False after recording an error.
+'large for a Single is refused, VB6: Overflow), a Currency as EmitCurrencyConvert does (its 1/10000ths made the
+'nearest Double, divided by 10000, then made a Single if wanted). Values of Singles and Doubles are their bits
+'(FloatBits). Returns False after recording an error.
 Private Function ConstantFloat(Unit As SourceUnit, ByVal Constant As Long, ByVal Node As Long, ByRef Value As String, ByVal Numeric As Long, ByVal Wanted As Long) As Boolean
   Dim Result As String
 
-  If IsFloatType(Numeric) Then
+  If (Numeric = TYPE_CURRENCY) Then
+    Call FloatArithmetic("/", FloatFromDecimal(WholeToDecimal(Value), False), FloatFromDecimal("10000", False), False, Result)
+    If (Wanted = TYPE_SINGLE) Then Call FloatToSingle(Result, Value) Else Value = Result
+  ElseIf IsFloatType(Numeric) Then
     If ((Wanted = TYPE_SINGLE) And (Numeric = TYPE_DOUBLE)) Then
       If Not FloatToSingle(Value, Result) Then
         SetErrorAt Unit, ExpressionStart(Unit, Node), "This is too large for a Single (about 3.4E+38 at most) in the value of " & _
@@ -5466,6 +5528,103 @@ Private Function ConstantWhole(Unit As SourceUnit, ByVal Constant As Long, ByVal
   End If
   Value = Result
   ConstantWhole = True
+End Function
+
+'Makes Value, the value of a node of a constant's expression (Node) of the kind Numeric (modUnit), a Currency
+'(its 1/10000ths) as a program would: a whole number or Boolean times 10000, a Single or Double its exact value
+'rounded half to even (FloatToCurrency). One too large for a Currency is refused (VB6: Overflow). Returns False
+'after recording an error.
+Private Function ConstantCurrency(Unit As SourceUnit, ByVal Constant As Long, ByVal Node As Long, ByRef Value As String, ByVal Numeric As Long) As Boolean
+  Dim Text As String
+  Dim Overflow As Boolean
+
+  If IsFloatType(Numeric) Then
+    If FloatToCurrency(Value, Text) Then Value = WholeFromDecimal(Text, Overflow) Else Overflow = True
+  ElseIf (Numeric <> TYPE_CURRENCY) Then
+    Value = WholeMultiply(Value, WholeFromDecimal("10000", Overflow), Overflow)
+  End If
+  If Not Overflow Then Overflow = Not WholeIsBetween(Value, TypeSmallest(TYPE_CURRENCY), TypeLargest(TYPE_CURRENCY))
+  If Overflow Then
+    SetErrorAt Unit, ExpressionStart(Unit, Node), "This is too large for a Currency (922337203685477.5807 at most) in the value of " & _
+      ConstantTitle(Unit, Constant) & " (VB6: Overflow)."
+    Exit Function
+  End If
+  ConstantCurrency = True
+End Function
+
+'Works out + - or * (Operation) of two Currencies (their 1/10000ths) in a constant's expression (Node: the
+'operator) as a program would, a product rounded half to even, and sets Result. A result too large for a Currency
+'is refused (VB6: Overflow; also the negation of the smallest, which a program makes error 6). Returns False
+'after recording an error.
+Private Function ConstantCurrencyStep(Unit As SourceUnit, ByVal Constant As Long, ByVal Node As Long, ByVal Operation As String, _
+    ByVal LeftValue As String, ByVal RightValue As String, ByRef Result As String) As Boolean
+  Dim Overflow As Boolean
+
+  Select Case Operation
+    Case "+"
+      Result = WholeAdd(LeftValue, RightValue, Overflow)
+    Case "-"
+      Result = WholeSubtract(LeftValue, RightValue, Overflow)
+    Case Else
+      Result = CurrencyRounded(WholeMultiply(LeftValue, RightValue, Overflow))
+  End Select
+  If Not Overflow Then Overflow = Not WholeIsBetween(Result, TypeSmallest(TYPE_CURRENCY), TypeLargest(TYPE_CURRENCY))
+  If Overflow Then
+    SetErrorAt Unit, Unit.Nodes(Node).Token, "The value of " & ConstantTitle(Unit, Constant) & " is too large for a Currency while it is worked " & _
+      "out (922337203685477.5807 at most; VB6: Overflow)."
+    Exit Function
+  End If
+  ConstantCurrencyStep = True
+End Function
+
+'Returns a whole number divided by 10000 and rounded half to even, as a program rounds a Currency (its
+'1/10000ths) to a whole number (2.5 is 2, 3.5 is 4) and a product of two to 1/10000ths.
+Private Function CurrencyRounded(ByVal Value As String) As String
+  Dim Quotient As String
+  Dim Remainder As String
+  Dim Failed As Boolean
+  Dim Overflow As Boolean
+  Dim Twice As String
+  Dim Comparison As Long
+
+  WholeDivide Value, WholeFromDecimal("10000", Overflow), Quotient, Remainder, Failed, Overflow
+  Twice = WholeAdd(Remainder, Remainder, Overflow)
+  If WholeIsNegative(Twice) Then Twice = WholeNegate(Twice, Overflow)
+  Comparison = WholeCompare(Twice, WholeFromDecimal("10000", Overflow))
+  If (Comparison = 0) Then
+    'Just half: away from the odd one.
+    If Not WholeIsZero(WholeBitwise(Quotient, WholeFromDecimal("1", Overflow), "and")) Then Comparison = 1
+  End If
+  If (Comparison > 0) Then
+    If WholeIsNegative(Remainder) Then
+      Quotient = WholeSubtract(Quotient, WholeFromDecimal("1", Overflow), Overflow)
+    Else
+      Quotient = WholeAdd(Quotient, WholeFromDecimal("1", Overflow), Overflow)
+    End If
+  End If
+  CurrencyRounded = Quotient
+End Function
+
+'Returns a Currency (its 1/10000ths) as text, as a program writes it: up to 4 places, no zeros at the end, a
+'point ("0.3333", "-2.5", "7").
+Private Function CurrencyText(ByVal Value As String) As String
+  Dim Digits As String
+  Dim Places As String
+  Dim Overflow As Boolean
+
+  If WholeIsNegative(Value) Then
+    Digits = WholeToDecimal(WholeNegate(Value, Overflow))
+  Else
+    Digits = WholeToDecimal(Value)
+  End If
+  If (Len(Digits) < 5) Then Digits = String$((5 - Len(Digits)), "0") & Digits
+  Places = Right$(Digits, 4)
+  Do While (Right$(Places, 1) = "0")
+    Places = Left$(Places, (Len(Places) - 1))
+  Loop
+  CurrencyText = Left$(Digits, (Len(Digits) - 4))
+  If (Len(Places) > 0) Then CurrencyText = CurrencyText & "." & Places
+  If WholeIsNegative(Value) Then CurrencyText = "-" & CurrencyText
 End Function
 
 'Works out a + - * / or ^ (Operation) of two Singles or Doubles (their bits, FloatBits; both of the kind Numeric,

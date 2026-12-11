@@ -1,5 +1,0 @@
-# A Currency number in a constant comes with T19.6d; until then it is refused.
-compiler-exit = 1
-message = {source}(1,11): error:
-message = Currency
-message = not supported yet

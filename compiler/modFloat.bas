@@ -523,6 +523,19 @@ End Function
 '2, 3.5 is 4), and sets Text to it as decimal text ("-" in front when it is below 0). Returns False when it has
 'more than 64 bits (it is far outside a LongLong).
 Public Function FloatToDecimal(ByVal A As String, ByRef Text As String) As Boolean
+  FloatToDecimal = FloatScaledToDecimal(A, 1, Text)
+End Function
+
+'Rounds a Single or Double (as FloatBits writes it) to a Currency as a program does: its exact value in
+'1/10000ths, rounded half to even (VB6: 0.00015 is 0.0001, that Double being just below the half), and sets Text
+'to that whole number as decimal text. Returns False when it has more than 64 bits (far outside a Currency).
+Public Function FloatToCurrency(ByVal A As String, ByRef Text As String) As Boolean
+  FloatToCurrency = FloatScaledToDecimal(A, 10000, Text)
+End Function
+
+'Rounds a Single or Double (as FloatBits writes it) times Factor half to even to a whole number, and sets Text to
+'it as decimal text. Returns False when it has more than 64 bits.
+Private Function FloatScaledToDecimal(ByVal A As String, ByVal Factor As Long, ByRef Text As String) As Boolean
   Dim Negative As Boolean
   Dim Mantissa As BigNumber
   Dim Power As Long
@@ -532,6 +545,7 @@ Public Function FloatToDecimal(ByVal A As String, ByRef Text As String) As Boole
   Dim Comparison As Long
 
   UnpackFloat A, Negative, Mantissa, Power
+  If (Factor <> 1) Then BigMultiplySmall Mantissa, Factor
   If (Power >= 0) Then
     If ((BitLength(Mantissa) + Power) > 64) Then Exit Function
     BigShiftLeft Mantissa, Power
@@ -546,7 +560,7 @@ Public Function FloatToDecimal(ByVal A As String, ByRef Text As String) As Boole
   End If
   Text = BigToDecimal(Mantissa)
   If (Negative And (Text <> "0")) Then Text = "-" & Text
-  FloatToDecimal = True
+  FloatScaledToDecimal = True
 End Function
 
 'Tells whether a Single or Double (as FloatBits writes it) is a whole number, and sets Text to it as decimal text

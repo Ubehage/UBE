@@ -711,8 +711,7 @@ Public Function TokenIsKeyword(Unit As SourceUnit, ByVal Token As Long) As Boole
 End Function
 
 'Returns the type a token gives as a type character right after a name (Const F! = 0.5): TYPE_INTEGER (%),
-'TYPE_LONG (&), TYPE_SINGLE (!), TYPE_DOUBLE (#), TYPE_STRING ($); -1 for @ (Currency, not supported yet);
-'TYPE_NONE when it is none.
+'TYPE_LONG (&), TYPE_SINGLE (!), TYPE_DOUBLE (#), TYPE_STRING ($), TYPE_CURRENCY (@); TYPE_NONE when it is none.
 Public Function TypeCharacterType(Unit As SourceUnit, ByVal Token As Long) As Long
   If (Token < 2) Then Exit Function
   If (Unit.Tokens(Token).Kind <> TOKEN_SYMBOL) Then Exit Function
@@ -730,7 +729,7 @@ Public Function TypeCharacterType(Unit As SourceUnit, ByVal Token As Long) As Lo
     Case 36&  ' $
       TypeCharacterType = TYPE_STRING
     Case 64&  ' @
-      TypeCharacterType = -1
+      TypeCharacterType = TYPE_CURRENCY
   End Select
 End Function
 
