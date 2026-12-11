@@ -1,0 +1,3 @@
+# A variable of the program's own named Time is set as any variable; the clock is not touched.
+compiler-exit = 0
+program-exit = 7

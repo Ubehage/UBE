@@ -51,6 +51,8 @@ Private Declare Function GetConsoleScreenBufferInfo Lib "kernel32" (ByVal Handle
 Private Declare Function SetConsoleTextAttribute Lib "kernel32" (ByVal Handle As LongPtr, ByVal Attributes As Long) As Long
 Private Declare Function GetLocaleInfoW Lib "kernel32" (ByVal Locale As Long, ByVal Kind As Long, ByVal Data As LongPtr, ByVal Count As Long) As Long
 Private Declare Sub GetLocalTime Lib "kernel32" (ByVal Time As LongPtr)
+Private Declare Function SetLocalTime Lib "kernel32" (ByVal Time As LongPtr) As Long
+Private Declare Function GetLastError Lib "kernel32" () As Long
 
 'The process heap, found at the first block asked for.
 Private Heap As LongPtr
@@ -260,6 +262,36 @@ Public Sub PlatformLocalTime(ByRef CalendarYear As Long, ByRef CalendarMonth As 
   CalendarDay = Parts(3)
   Milliseconds = ((((((Parts(4) * 60) + Parts(5)) * 60) + Parts(6)) * 1000) + Parts(7))
 End Sub
+
+'Sets the PC's local date and time (SetLocalTime): the year, month and day, and the milliseconds since
+'midnight. Returns 0 when it is set, 70 when the program may not set the clock (VB6: Permission denied; a
+'program without administrator's rights), 5 when Windows takes no such date (VB6: Invalid procedure call;
+'Windows' dates start in 1601).
+Public Function PlatformSetLocalTime(ByVal CalendarYear As Long, ByVal CalendarMonth As Long, ByVal CalendarDay As Long, ByVal Milliseconds As Long) As Long
+  Dim Parts(0 To 7) As Integer
+  Dim Problem As Long
+
+  If ((CalendarYear < 1601) Or (CalendarYear > 9999)) Then
+    PlatformSetLocalTime = 5
+    Exit Function
+  End If
+  'SYSTEMTIME: year, month, day of the week (not read), day, hour, minute, second, milliseconds.
+  Parts(0) = CalendarYear
+  Parts(1) = CalendarMonth
+  Parts(3) = CalendarDay
+  Parts(4) = (Milliseconds \ 3600000)
+  Parts(5) = ((Milliseconds \ 60000) Mod 60)
+  Parts(6) = ((Milliseconds \ 1000) Mod 60)
+  Parts(7) = (Milliseconds Mod 1000)
+  If (SetLocalTime(VarPtr(Parts(0))) <> 0) Then Exit Function
+  Problem = GetLastError()
+  'ERROR_PRIVILEGE_NOT_HELD (1314) or ERROR_ACCESS_DENIED (5): the program may not.
+  If ((Problem = 1314) Or (Problem = 5)) Then
+    PlatformSetLocalTime = 70
+  Else
+    PlatformSetLocalTime = 5
+  End If
+End Function
 
 'Returns the name of a month (1 to 12) in the PC's language, or its short form (LOCALE_SMONTHNAME1 and
 'LOCALE_SABBREVMONTHNAME1 on), as VB6's MonthName gives it.

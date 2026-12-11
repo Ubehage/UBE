@@ -567,8 +567,10 @@ End Function
 
 'Adds to Scope the library's Private procedures that stand for VB6 names the library cannot declare (Group:
 'the copies of a library module's Private names, seen from the program): Date (a keyword) is
-'Dates.DateToday, Date$ Dates.DateTodayText and Time$ Dates.DateClockText (a String, where Time is a Date).
-'No program can declare those names, so they clash with none; the procedures' own names stay unseen.
+'Dates.DateToday, Date$ Dates.DateTodayText and Time$ Dates.DateClockText (a String, where Time is a Date);
+'and the procedures that set the clock, under the name with = after it (Date = X is DateSetToday, Time = X
+'DateSetClock, Date$ = X DateSetTodayText, Time$ = X DateSetClockText; CheckClockSetting). No program can
+'declare those names, so they clash with none; the procedures' own names stay unseen.
 Private Sub AddLibraryAliases(Unit As SourceUnit, Scope As NameScope, ByVal Group As Long)
   Dim Copy As Long
   Dim Alias As String
@@ -584,6 +586,14 @@ Private Sub AddLibraryAliases(Unit As SourceUnit, Scope As NameScope, ByVal Grou
         Alias = "date$"
       Case "dateclocktext"
         Alias = "time$"
+      Case "datesettoday"
+        Alias = "date="
+      Case "datesetclock"
+        Alias = "time="
+      Case "datesettodaytext"
+        Alias = "date$="
+      Case "datesetclocktext"
+        Alias = "time$="
     End Select
     If (Len(Alias) > 0) Then
       If IsProcedure(Unit, Copy) Then
@@ -2262,6 +2272,10 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
       ElseIf IsBuiltIn(Unit, Scope, Token, "waserror") Then
         SetErrorAt Unit, Token, "WasError can only be read; it cannot be given a value. Err.Clear clears it."
         Exit Function
+      ElseIf (Unit.Nodes(Statement).Bounds <> 0) Then
+        'Date = X, Time = X, Date$ = X, Time$ = X: the PC's clock, when the name is the library's.
+        CheckAssignment = CheckClockSetting(Unit, Scope, Statement)
+        Exit Function
       Else
         If Not HasError(Unit) Then ReportNotVariable Unit, Scope, Token
         Exit Function
@@ -2620,6 +2634,50 @@ Private Sub ReportNotVariable(Unit As SourceUnit, Scope As NameScope, ByVal Toke
   End If
 End Sub
 
+'Checks Date = X, Time = X, Date$ = X or Time$ = X (Statement, a NODE_ASSIGNMENT whose name is no variable;
+'the parser reserved a call after the value, its Bounds): when the name is the library's (a Function Time of
+'the program's own wins, as any name of its own), the statement becomes a call of the library procedure that
+'sets the PC's clock (AddLibraryAliases), with the value as its argument. Date and Time take a Date or a
+'String (read as a Date); a number is refused, where VB6 gives error 13 (Type mismatch) when the program runs.
+'Returns False after recording an error.
+Private Function CheckClockSetting(Unit As SourceUnit, Scope As NameScope, ByVal Statement As Long) As Boolean
+  Dim Token As Long
+  Dim Found As Long
+  Dim Setter As Long
+  Dim CallNode As Long
+  Dim Argument As Long
+  Dim Top As Long
+
+  Token = Unit.Nodes(Statement).Token
+  Found = LookUpProcedure(Unit, Scope, Token)
+  If HasError(Unit) Then Exit Function
+  If (Found <> 0) Then
+    If IsLibraryProcedure(Unit, Found) Then Setter = LookUp(Scope.Foreign, TokenFolded(Unit, Token) & "=")
+  End If
+  If (Setter = 0) Then
+    ReportNotVariable Unit, Scope, Token
+    Exit Function
+  End If
+  CallNode = Unit.Nodes(Statement).Bounds
+  Argument = Unit.Nodes(CallNode).FirstChild
+  Unit.Nodes(Argument).Kind = NODE_ARGUMENT
+  Unit.Nodes(CallNode).Kind = NODE_CALL
+  Unit.Nodes(CallNode).Bounds = Setter
+  Unit.Nodes(Statement).Kind = NODE_CALL_STATEMENT
+  Unit.Nodes(Statement).Extra = CallNode
+  Unit.Nodes(Statement).Bounds = 0
+  If Not CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, CallNode) Then Exit Function
+  If (TokenIs(Unit, Token, "date") Or TokenIs(Unit, Token, "time")) Then
+    Top = Unit.Nodes(Argument).FirstChild
+    'A String is read as a Date (the argument's Size says so); any number but a Date is refused.
+    If ((Unit.Nodes(Argument).Size <> CONVERT_TO_NUMBER) And (Unit.Nodes(Top).Numeric <> TYPE_DATE)) Then
+      SetErrorAt Unit, ExpressionStart(Unit, Top), TokenText(Unit, Token) & " is set from a Date or a String, not a number (VB6: Type mismatch)."
+      Exit Function
+    End If
+  End If
+  CheckClockSetting = True
+End Function
+
 'Checks a call (NODE_CALL): the name is a procedure, not a variable (only the value of the Function the call
 'is in may share its name: with () or as a statement it calls the Function again); a Sub only as a
 'statement; as many arguments as parameters. Links the call to the procedure and each argument to its
@@ -2683,7 +2741,12 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
     End If
   End If
   If HasError(Unit) Then Exit Function
-  If (Unit.Nodes(CallNode).Qualifier = 0) Then Found = FindProcedure(Unit, Scope, Token)
+  If (Unit.Nodes(CallNode).Bounds <> 0) Then
+    'A setting of the clock (Date = X): CheckClockSetting found its library procedure.
+    Found = Unit.Nodes(CallNode).Bounds
+  ElseIf (Unit.Nodes(CallNode).Qualifier = 0) Then
+    Found = FindProcedure(Unit, Scope, Token)
+  End If
   If (Found = 0) Then Exit Function
   If ((Unit.Nodes(Found).Kind = NODE_SUB) And (Unit.Nodes(CallNode).Flags <> 1)) Then
     SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Sub; it has no value. Only a Function gives a value."

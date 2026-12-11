@@ -1,5 +1,14 @@
 UBE: list of changes, newest first.
 
+- **0.0.91** (2026-12-11): a program can set the PC's date and time, as in VB6 (the owner's wish):
+  - `Date = D` sets the date and keeps the time, `Time = T` sets the time and keeps the date; both take a Date
+    or a String (read as a Date). A number is refused when the program is compiled (VB6: Type mismatch when it
+    runs).
+  - `Date$ = "07-08-2034"` (month, day and year, with - or /) and `Time$ = "09:10:11"` (or `"9:10"`, 24 hours);
+    other text is error 5, as in VB6.
+  - Setting the clock needs administrator's rights: without them it is error 70 (Permission denied), as in
+    VB6. A variable or Function of the program's own named `Time` is not the clock.
+
 - **0.0.90** (2026-12-11): the PC's clock and names, as in VB6:
   - `Now`, `Date`, `Time` and `Timer`, and `Date$` and `Time$` as text (`Date$` is mm-dd-yyyy on every PC, as in
     VB6). `Date = ...`, which sets the PC's date in VB6, is refused: UBE programs do not set the clock.

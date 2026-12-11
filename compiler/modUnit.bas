@@ -59,7 +59,8 @@ Public Const NODE_MOD As Long = 35        'a Mod b: the remainder, with the sign
 Public Const NODE_CALL As Long = 36       'a call in an expression: Token = the name, Link = the procedure; its
                                           'children are its NODE_ARGUMENTs; Flags = 1 when it is a statement;
                                           'Extra = the NODE_MEMBER whose last member is the array when it is an
-                                          'element of an array in a record (T(1).V(2)), else 0
+                                          'element of an array in a record (T(1).V(2)), else 0; Bounds = the
+                                          'procedure when the checks chose it (Date = X sets the clock), else 0
 Public Const NODE_CALL_STATEMENT As Long = 37 'a call as a statement: Token = the name; its expression (ending in
                                           'its NODE_CALL) has its first node in Flags, its top node in Extra
 Public Const NODE_ARGUMENT As Long = 38   'one argument of a call, right after its expression (its child);

@@ -239,6 +239,118 @@ Private Function DateClockText() As String
   DateClockText = DateTimeText((Milliseconds \ 1000))
 End Function
 
+'Sets the PC's date to the day of a Date, keeping the time (VB6: Date = D; the compiler calls it for that).
+'Error 70 when the program may not set the clock (it needs administrator's rights), 5 for a day Windows does
+'not take (before 1601, or 9999-12-31).
+Private Sub DateSetToday(ByVal D As Date)
+  Dim Days As Long
+  Dim Seconds As Long
+  Dim Today As Long
+  Dim Milliseconds As Long
+
+  DateParts D, Days, Seconds
+  DateClock Today, Milliseconds
+  DateSetClockTo Days, Milliseconds
+End Sub
+
+'Sets the PC's time to the time of a Date (to the whole second), keeping the date (VB6: Time = T; the compiler
+'calls it for that). Errors as DateSetToday.
+Private Sub DateSetClock(ByVal T As Date)
+  Dim Days As Long
+  Dim Seconds As Long
+  Dim Today As Long
+  Dim Milliseconds As Long
+
+  DateParts T, Days, Seconds
+  DateClock Today, Milliseconds
+  DateSetClockTo Today, (Seconds * 1000)
+End Sub
+
+'Sets the PC's date from text as Date$ gives it (VB6: Date$ = "12-11-2026"; the compiler calls it for that):
+'month, day and year in that order, parted by - or /, the month and day with one or two digits, the year as
+'written (VB6 reads "7-8-36" as 1936 by a setting of the PC; here it is the year 36, which Windows does not
+'take). Other text, or a day that does not exist, is error 5 (VB6); errors of setting as DateSetToday.
+Private Sub DateSetTodayText(ByVal Text As String)
+  Dim Address As LongPtr
+  Dim Length As LongLong
+  Dim Position As LongLong
+  Dim Count As Long
+  Dim CalendarMonth As Long
+  Dim CalendarDay As Long
+  Dim CalendarYear As Long
+  Dim Separator As Long
+  Dim Today As Long
+  Dim Milliseconds As Long
+
+  Address = StrPtr(Text)
+  Length = Len(Text)
+  DateSkipSpaces Address, Length, Position
+  CalendarMonth = DateNumber(Address, Length, Position, Count)
+  If ((Count < 1) Or (Count > 2)) Then Err.Raise 5
+  Separator = DateCode(Address, Position, Length)
+  If ((Separator <> 45) And (Separator <> 47)) Then Err.Raise 5
+  Position = (Position + 1)
+  CalendarDay = DateNumber(Address, Length, Position, Count)
+  If ((Count < 1) Or (Count > 2)) Then Err.Raise 5
+  If (DateCode(Address, Position, Length) <> Separator) Then Err.Raise 5
+  Position = (Position + 1)
+  CalendarYear = DateNumber(Address, Length, Position, Count)
+  If ((Count < 1) Or (Count > 4)) Then Err.Raise 5
+  DateSkipSpaces Address, Length, Position
+  If (Position < Length) Then Err.Raise 5
+  If Not IsDateDay(CalendarYear, CalendarMonth, CalendarDay) Then Err.Raise 5
+  If (CalendarYear < 100) Then Err.Raise 5
+  DateClock Today, Milliseconds
+  DateSetClockTo DateDayNumber(CalendarYear, CalendarMonth, CalendarDay), Milliseconds
+End Sub
+
+'Sets the PC's time from text as Time$ gives it (VB6: Time$ = "14:30:05"; the compiler calls it for that):
+'hours (0 to 23, one or two digits), minutes and maybe seconds (two digits each), parted by colons. Other text
+'is error 5 (VB6: "9:10:11 PM" and "25:00:00" too); errors of setting as DateSetToday.
+Private Sub DateSetClockText(ByVal Text As String)
+  Dim Address As LongPtr
+  Dim Length As LongLong
+  Dim Position As LongLong
+  Dim Count As Long
+  Dim Hours As Long
+  Dim Minutes As Long
+  Dim Seconds As Long
+  Dim Today As Long
+  Dim Milliseconds As Long
+
+  Address = StrPtr(Text)
+  Length = Len(Text)
+  DateSkipSpaces Address, Length, Position
+  Hours = DateNumber(Address, Length, Position, Count)
+  If ((Count < 1) Or (Count > 2) Or (Hours > 23)) Then Err.Raise 5
+  If (DateCode(Address, Position, Length) <> 58) Then Err.Raise 5
+  Position = (Position + 1)
+  Minutes = DateNumber(Address, Length, Position, Count)
+  If ((Count <> 2) Or (Minutes > 59)) Then Err.Raise 5
+  If (DateCode(Address, Position, Length) = 58) Then
+    Position = (Position + 1)
+    Seconds = DateNumber(Address, Length, Position, Count)
+    If ((Count <> 2) Or (Seconds > 59)) Then Err.Raise 5
+  End If
+  DateSkipSpaces Address, Length, Position
+  If (Position < Length) Then Err.Raise 5
+  DateClock Today, Milliseconds
+  DateSetClockTo Today, (((((Hours * 60) + Minutes) * 60) + Seconds) * 1000)
+End Sub
+
+'Sets the PC's clock to a day (days since 1899-12-30) and the milliseconds since midnight; raises the error
+'Platform gives (70: the program may not; 5: Windows does not take the day).
+Private Sub DateSetClockTo(ByVal Days As Long, ByVal Milliseconds As Long)
+  Dim CalendarYear As Long
+  Dim CalendarMonth As Long
+  Dim CalendarDay As Long
+  Dim Problem As Long
+
+  DateFromDay Days, CalendarYear, CalendarMonth, CalendarDay
+  Problem = PlatformSetLocalTime(CalendarYear, CalendarMonth, CalendarDay, Milliseconds)
+  If (Problem <> 0) Then Err.Raise Problem
+End Sub
+
 'Gives the PC's clock now: the day (days since 1899-12-30) and the milliseconds since midnight.
 Private Sub DateClock(ByRef Days As Long, ByRef Milliseconds As Long)
   Dim CalendarYear As Long

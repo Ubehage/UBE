@@ -1638,7 +1638,7 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
     End If
   End If
   If ((Unit.Tokens(Token).Kind = TOKEN_NAME) And SymbolIs(Unit, (Member + 1), "=")) Then
-    If TokenIsKeyword(Unit, Token) Then
+    If (TokenIsKeyword(Unit, Token) And Not TokenIs(Unit, Token, "date")) Then
       SetErrorAt Unit, Token, """" & TokenText(Unit, Token) & """ is a keyword; it cannot be given a value."
       Exit Sub
     End If
@@ -1647,6 +1647,7 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
     Unit.Cursor = (Member + 2)
     Unit.Nodes(Node).Flags = (Unit.NodeCount + 1)
     Unit.Nodes(Node).Extra = ParseValue(Unit)
+    If ((Member = Token) And IsClockName(Unit, Token) And Not HasError(Unit)) Then ReserveClockCall Unit, Node
   ElseIf ((Unit.Tokens(Token).Kind = TOKEN_NAME) And Not TokenIsKeyword(Unit, Token)) Then
     'A call without Call: the name, then its arguments without parentheses (VB6).
     ParseCallStatement Unit, Container, False
@@ -1657,6 +1658,27 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
   Else
     SetErrorAt Unit, Token, "A statement was expected here."
   End If
+End Sub
+
+'Tells whether a token is Date, Time, Date$ or Time$: written before =, VB6 sets the PC's clock with them.
+Private Function IsClockName(Unit As SourceUnit, ByVal Token As Long) As Boolean
+  IsClockName = (TokenIs(Unit, Token, "date") Or TokenIs(Unit, Token, "time") Or TokenIs(Unit, Token, "date$") Or TokenIs(Unit, Token, "time$"))
+End Function
+
+'Adds, after the value of Date = <value> (and Time, Date$, Time$), the two nodes that make it a call of the
+'library procedure that sets the clock, as a call statement would have them (a NODE_ARGUMENT with the value,
+'then the NODE_CALL); NODE_UNUSED until the checks know that the name is not a variable of the program
+'(CheckClockSetting). The assignment's Bounds is the call.
+Private Sub ReserveClockCall(Unit As SourceUnit, ByVal Statement As Long)
+  Dim Argument As Long
+  Dim CallNode As Long
+
+  Argument = MakeNode(Unit, NODE_UNUSED, Unit.Nodes(Statement).Token, Unit.Nodes(Statement).Extra, 0)
+  CallNode = AddNode(Unit, NODE_UNUSED, Unit.Nodes(Statement).Token, 0)
+  Unit.Nodes(CallNode).Flags = 1
+  Unit.Nodes(CallNode).FirstChild = Argument
+  Unit.Nodes(CallNode).LastChild = Argument
+  Unit.Nodes(Statement).Bounds = CallNode
 End Sub
 
 'Parses <element> = <expression>, the value of an array's element (A(1, 2) = 5), maybe with members and
