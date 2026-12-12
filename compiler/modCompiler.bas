@@ -115,6 +115,14 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
     Exit Function
   End If
 
+  'What a class may declare (VB6's rules for class modules).
+  For Index = 1 To ModuleCount
+    If Not CheckClassRules(Units(Index)) Then
+      CompileProgram = Rejected(Units(Index))
+      Exit Function
+    End If
+  Next Index
+
   'The Enums of every module, which any module's Types and declarations may use as a type (Long).
   For Index = 1 To Count
     For Other = 1 To Count
@@ -141,9 +149,23 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
     End If
   Next Index
 
+  'The program's classes, which every module of the program (each class too) may use as a type. The library
+  'never sees the program's.
+  For Index = 1 To ModuleCount
+    For Other = 1 To ModuleCount
+      If Units(Other).IsClass Then CopyClass Units(Index), Units(Other)
+    Next Other
+  Next Index
+
   'What each module shows the others; then the one Main, among the program's modules.
   For Index = 1 To Count
     If Not CheckDeclarations(Units(Index)) Then
+      CompileProgram = Rejected(Units(Index))
+      Exit Function
+    End If
+  Next Index
+  For Index = 1 To ModuleCount
+    If Not CheckClassFields(Units(Index)) Then
       CompileProgram = Rejected(Units(Index))
       Exit Function
     End If
@@ -172,10 +194,11 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
     Exit Function
   End If
 
-  'Every module gets the declarations of the modules it sees, then its procedures are checked.
+  'Every module gets the declarations of the modules it sees, then its procedures are checked. A class's
+  'members are no names of their own elsewhere: they are reached through its objects.
   For Index = 1 To Count
     For Other = 1 To Count
-      If CanSee(Units(Index), Other) Then CopyDeclarations Units(Index), Units(Other)
+      If CanSee(Units(Index), Other) And Not Units(Other).IsClass Then CopyDeclarations Units(Index), Units(Other)
     Next Other
   Next Index
 
@@ -208,7 +231,7 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
       Exit Function
     End If
   Next Index
-  IRText = EmitShared(UsesDivide) & ModulesIR & vbLf & HostStartupIR(Units(MainUnit).Nodes(MainNode).Kind = NODE_FUNCTION, UsesMemory)
+  IRText = EmitShared(UsesDivide) & ModulesIR & vbLf & EmitProgramEnd(Units, (ModuleCount + 1)) & vbLf & HostStartupIR(Units(MainUnit).Nodes(MainNode).Kind = NODE_FUNCTION, UsesMemory)
   Result = HostMakeProgram(IRText, OutputPath, Problem)
   If (Result = EXIT_INTERNAL_ERROR) Then
     HostWriteError "Internal error in UBE: " & Problem
@@ -239,6 +262,7 @@ Private Function LoadModules(Units() As SourceUnit, ByVal First As Long, Modules
     Unit = ((First + Index) - 1)
     Units(Unit).Path = Modules(Index).Path
     Units(Unit).Index = Unit
+    Units(Unit).IsClass = Modules(Index).IsClass
     If (Len(List.Path) > 0) Then
       Problem = ModuleFileProblem(Modules(Index).Path)
       If (Len(Problem) > 0) Then
@@ -315,8 +339,10 @@ Private Function AttributeName(Unit As SourceUnit) As String
   Do While (Node <> 0)
     If (Unit.Nodes(Node).Kind = NODE_ATTRIBUTE) Then
       If (TokenIs(Unit, Unit.Nodes(Node).Extra, "vb_name") And (Unit.Nodes(Node).Flags <> 0)) Then
-        Text = TokenText(Unit, Unit.Nodes(Node).Flags)
-        If (Len(Text) >= 2) Then AttributeName = Mid$(Text, 2, (Len(Text) - 2))
+        If (Unit.Tokens(Unit.Nodes(Node).Flags).Kind = TOKEN_STRING) Then
+          Text = TokenText(Unit, Unit.Nodes(Node).Flags)
+          If (Len(Text) >= 2) Then AttributeName = Mid$(Text, 2, (Len(Text) - 2))
+        End If
         Exit Function
       End If
     End If

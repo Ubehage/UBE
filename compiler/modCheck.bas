@@ -2007,6 +2007,17 @@ Private Function ResolveType(Unit As SourceUnit, ByVal Node As Long, ByVal TypeT
       ResolveType = True
       Exit Function
     End If
+    'A class of the program: a reference to an object of it.
+    If (Unit.Nodes(Node).Qualifier = 0) Then
+      Record = FindClassNode(Unit, TypeToken)
+      If (Record <> 0) Then
+        If Not IsObjectAllowed(Unit, Node, TypeToken) Then Exit Function
+        Unit.Nodes(Node).Record = Record
+        Unit.Nodes(Node).Flags = TYPE_OBJECT
+        ResolveType = True
+        Exit Function
+      End If
+    End If
     'A user-defined type.
     Record = FindRecordType(Unit, Unit.Nodes(Node).Qualifier, TypeToken)
     If (Record = 0) Then Exit Function
@@ -2031,6 +2042,35 @@ Private Function ResolveType(Unit As SourceUnit, ByVal Node As Long, ByVal TypeT
   End If
   Unit.Nodes(Node).Flags = TypeCode
   ResolveType = True
+End Function
+
+'Tells whether an object variable (As <class>) may be declared here: a variable of a procedure or module so
+'far. Otherwise records why not.
+Private Function IsObjectAllowed(Unit As SourceUnit, ByVal Node As Long, ByVal TypeToken As Long) As Boolean
+  Dim Parent As Long
+
+  If (Unit.Nodes(Node).Kind = NODE_CONST) Then
+    SetErrorAt Unit, TypeToken, TokenText(Unit, TypeToken) & " is a class; a constant cannot hold an object (VB6: Expected: type name)."
+    Exit Function
+  End If
+  Parent = Unit.Nodes(Node).Parent
+  If (Unit.Nodes(Node).Bounds <> 0) Then
+    SetErrorAt Unit, TypeToken, "Arrays of objects are not supported yet."
+  ElseIf IsParameter(Unit, Node) Then
+    SetErrorAt Unit, TypeToken, "Object parameters are not supported yet."
+  ElseIf (Unit.Nodes(Node).Link = VARIABLE_STATIC) Then
+    SetErrorAt Unit, TypeToken, "Static object variables are not supported yet."
+  ElseIf (Parent <> 0) Then
+    If IsProcedure(Unit, Parent) Then
+      If (Unit.Nodes(Parent).Link = Node) Then
+        SetErrorAt Unit, TypeToken, "Functions that return an object are not supported yet."
+        Exit Function
+      End If
+    End If
+    IsObjectAllowed = True
+  Else
+    IsObjectAllowed = True
+  End If
 End Function
 
 'Tells whether a String may be declared here: anywhere (a variable, an array of them, a parameter, a
@@ -2152,6 +2192,8 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
         If Not CheckDim(Unit, Scope.Locals, Procedure, Statement) Then Exit Function
       Case NODE_ASSIGNMENT
         If Not CheckAssignment(Unit, Scope, Statement) Then Exit Function
+      Case NODE_SET
+        If Not CheckSet(Unit, Scope, Statement) Then Exit Function
       Case NODE_CALL_STATEMENT
         CallNode = Unit.Nodes(Statement).Extra
         If (Unit.Nodes(CallNode).Qualifier <> 0) Then
@@ -2686,6 +2728,216 @@ Private Function CheckErrStatement(Unit As SourceUnit, Scope As NameScope, ByVal
   CheckErrStatement = True
 End Function
 
+'Checks Set <target> = <value>: the target is an object variable the procedure can see; the value New of the
+'same class, Nothing, or an object variable of the same class (the class is the type, as in VB6). Links the
+'statement to the variable and a name in the value to its Dim. Returns False after recording an error.
+Private Function CheckSet(Unit As SourceUnit, Scope As NameScope, ByVal Statement As Long) As Boolean
+  Dim Token As Long
+  Dim Target As Long
+  Dim Value As Long
+  Dim Found As Long
+
+  Token = Unit.Nodes(Statement).Token
+  If (Unit.Nodes(Statement).Qualifier <> 0) Then
+    SetErrorAt Unit, Unit.Nodes(Statement).Qualifier, "Set of a member (" & TokenText(Unit, Unit.Nodes(Statement).Qualifier) & "." & TokenText(Unit, Token) & _
+      ") is not supported yet."
+    Exit Function
+  End If
+  Target = FindVariable(Unit, Scope, Token)
+  If (Target = 0) Then
+    If Not HasError(Unit) Then ReportNotVariable Unit, Scope, Token
+    Exit Function
+  End If
+  If Not IsObjectDim(Unit, Target) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is no object variable; Set stores an object, into a variable declared As <class> (VB6: Object required)."
+    Exit Function
+  End If
+  Unit.Nodes(Statement).Link = Target
+  Value = Unit.Nodes(Statement).Extra
+  If (Unit.Nodes(Statement).Flags <> Value) Then
+    SetErrorAt Unit, Unit.Nodes(Unit.Nodes(Statement).Flags).Token, "Set takes New <class>, Nothing or an object variable so far."
+    Exit Function
+  End If
+  Select Case Unit.Nodes(Value).Kind
+    Case NODE_NOTHING
+      'No object.
+    Case NODE_NEW
+      Found = FindClassNode(Unit, Unit.Nodes(Value).Extra)
+      If (Found = 0) Then
+        SetErrorAt Unit, Unit.Nodes(Value).Extra, "There is no class called """ & TokenText(Unit, Unit.Nodes(Value).Extra) & """; New makes an object of a class " & _
+          "of the program (Class= in its project)."
+        Exit Function
+      End If
+      Unit.Nodes(Value).Record = Found
+      If Not IsSameClass(Unit, Found, Unit.Nodes(Target).Record) Then
+        ReportOtherClass Unit, Unit.Nodes(Value).Extra, Found, Target
+        Exit Function
+      End If
+    Case NODE_NAME
+      If (Unit.Nodes(Value).Qualifier <> 0) Then
+        SetErrorAt Unit, Unit.Nodes(Value).Qualifier, "Set takes New <class>, Nothing or an object variable so far; a member (X.Y) is not supported yet."
+        Exit Function
+      End If
+      Found = FindVariable(Unit, Scope, Unit.Nodes(Value).Token)
+      If (Found = 0) Then
+        If Not HasError(Unit) Then ReportNotVariable Unit, Scope, Unit.Nodes(Value).Token
+        Exit Function
+      End If
+      If Not IsObjectDim(Unit, Found) Then
+        SetErrorAt Unit, Unit.Nodes(Value).Token, TokenText(Unit, Unit.Nodes(Value).Token) & " is no object; Set stores an object (VB6: Object required)."
+        Exit Function
+      End If
+      If Not IsSameClass(Unit, Unit.Nodes(Found).Record, Unit.Nodes(Target).Record) Then
+        ReportOtherClass Unit, Unit.Nodes(Value).Token, Unit.Nodes(Found).Record, Target
+        Exit Function
+      End If
+      Unit.Nodes(Value).Link = Found
+    Case Else
+      SetErrorAt Unit, Unit.Nodes(Value).Token, "Set takes New <class>, Nothing or an object variable so far."
+      Exit Function
+  End Select
+  CheckSet = True
+End Function
+
+'Tells whether a node is a variable (not an array) that holds a reference to an object.
+Private Function IsObjectDim(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If (Unit.Nodes(Node).Kind <> NODE_DIM) Then Exit Function
+  If (Unit.Nodes(Node).Bounds <> 0) Then Exit Function
+  IsObjectDim = (Unit.Nodes(Node).Flags = TYPE_OBJECT)
+End Function
+
+'Tells whether two NODE_CLASS nodes of a unit stand for the same class.
+Private Function IsSameClass(Unit As SourceUnit, ByVal First As Long, ByVal Second As Long) As Boolean
+  If ((First = 0) Or (Second = 0)) Then Exit Function
+  IsSameClass = (Unit.Nodes(First).Flags = Unit.Nodes(Second).Flags)
+End Function
+
+'Records that an object of the class Given (a NODE_CLASS; Token names it or the variable that holds it) cannot
+'be stored into Target, a variable of another class.
+Private Sub ReportOtherClass(Unit As SourceUnit, ByVal Token As Long, ByVal Given As Long, ByVal Target As Long)
+  SetErrorAt Unit, Token, TokenText(Unit, Token) & " is " & ClassTitle(Unit, Given) & "; " & TokenText(Unit, Unit.Nodes(Target).Token) & " holds " & _
+    ClassTitle(Unit, Unit.Nodes(Target).Record) & " (VB6: Type mismatch)."
+End Sub
+
+'Returns "a <class>" for a NODE_CLASS, for messages.
+Private Function ClassTitle(Unit As SourceUnit, ByVal ClassNode As Long) As String
+  ClassTitle = "a " & TokenText(Unit, Unit.Nodes(ClassNode).Extra)
+End Function
+
+'Records that an object variable (Token) is used as a value, which only Set takes so far.
+Private Sub ReportObjectValue(Unit As SourceUnit, ByVal Token As Long)
+  SetErrorAt Unit, Token, TokenText(Unit, Token) & " is an object variable; so far an object can only be stored with Set (Set Y = " & TokenText(Unit, Token) & ")."
+End Sub
+
+'Returns the NODE_CLASS of the unit that a token names (a class of the program, CopyClass), or 0.
+Private Function FindClassNode(Unit As SourceUnit, ByVal Token As Long) As Long
+  Dim Node As Long
+
+  Node = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Node <> 0)
+    If (Unit.Nodes(Node).Kind = NODE_CLASS) Then
+      If (StrComp(TokenFolded(Unit, Unit.Nodes(Node).Extra), TokenFolded(Unit, Token), vbBinaryCompare) = 0) Then
+        FindClassNode = Node
+        Exit Function
+      End If
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+End Function
+
+'Gives Target a NODE_CLASS for the class Source (a class of the program, Source may be Target itself), so
+'Target can declare variables of it (Dim X As Class1). Its members are copied later (CopyClassMembers).
+Public Sub CopyClass(Target As SourceUnit, Source As SourceUnit)
+  Dim Node As Long
+
+  Node = AddNode(Target, NODE_CLASS, 1, Target.Root)
+  Target.Nodes(Node).Flags = Source.Index
+  Target.Nodes(Node).Extra = AddNameToken(Target, Source.ModuleName, 0, 0)
+  Target.Nodes(Node).Origin = Source.Root
+End Sub
+
+'Checks what a class may declare (Unit.IsClass), as VB6 allows it in a class module: Class_Initialize and
+'Class_Terminate are Subs without parameters; no Public constant, array, Declare or Type (VB6: Constants,
+'fixed-length strings, arrays, user-defined types and Declare statements not allowed as Public members of
+'object modules); no Main. Returns False after recording an error.
+Public Function CheckClassRules(Unit As SourceUnit) As Boolean
+  Dim Node As Long
+  Dim Name As String
+
+  If Not Unit.IsClass Then
+    CheckClassRules = True
+    Exit Function
+  End If
+  Node = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Node <> 0)
+    If IsProcedure(Unit, Node) Then
+      Name = TokenFolded(Unit, Unit.Nodes(Node).Extra)
+      If ((Name = "class_initialize") Or (Name = "class_terminate")) Then
+        If ((Unit.Nodes(Node).Kind <> NODE_SUB) Or (Unit.Nodes(Node).Flags <> 0)) Then
+          SetErrorAt Unit, Unit.Nodes(Node).Extra, TokenText(Unit, Unit.Nodes(Node).Extra) & " is a Sub without parameters (VB6: Procedure declaration does not match description of event or procedure having the same name)."
+          Exit Function
+        End If
+      ElseIf (Name = "main") Then
+        SetErrorAt Unit, Unit.Nodes(Node).Extra, "A class cannot have the program's Main; Main belongs in a module (Module= in the project)."
+        Exit Function
+      End If
+      If (Unit.Nodes(Unit.Nodes(Node).LastChild).Kind = NODE_LIBRARY) And Not TokenIs(Unit, Unit.Nodes(Node).Token, "private") Then
+        SetErrorAt Unit, Unit.Nodes(Node).Token, "A Declare in a class must be Private (VB6: Declare statements not allowed as Public members of object modules)."
+        Exit Function
+      End If
+    ElseIf (Unit.Nodes(Node).Kind = NODE_CONST) And (Unit.Nodes(Node).Link = VARIABLE_PUBLIC) Then
+      SetErrorAt Unit, Unit.Nodes(Node).Token, "A constant in a class must be Private (VB6: Constants ... not allowed as Public members of object modules)."
+      Exit Function
+    ElseIf (Unit.Nodes(Node).Kind = NODE_DIM) And (Unit.Nodes(Node).Link = VARIABLE_PUBLIC) And (Unit.Nodes(Node).Bounds <> 0) Then
+      SetErrorAt Unit, Unit.Nodes(Node).Token, "An array in a class must be Private (VB6: Arrays ... not allowed as Public members of object modules)."
+      Exit Function
+    ElseIf (Unit.Nodes(Node).Kind = NODE_TYPE) And (Unit.Nodes(Node).Link = VARIABLE_PUBLIC) Then
+      SetErrorAt Unit, Unit.Nodes(Node).Extra, "A Type in a class must be Private (VB6: Cannot define a Public user-defined type within a private object module)."
+      Exit Function
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+  CheckClassRules = True
+End Function
+
+'Checks what an object of a class can hold so far (Unit.IsClass, after its types are known): its fields are
+'single variables, no arrays or records, and its procedures have no Static variables (in VB6 each object has
+'its own). Returns False after recording an error.
+Public Function CheckClassFields(Unit As SourceUnit) As Boolean
+  Dim Node As Long
+  Dim Statement As Long
+
+  If Not Unit.IsClass Then
+    CheckClassFields = True
+    Exit Function
+  End If
+  Node = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Node <> 0)
+    If (Unit.Nodes(Node).Kind = NODE_DIM) Then
+      If (Unit.Nodes(Node).Bounds <> 0) Then
+        SetErrorAt Unit, Unit.Nodes(Node).Token, "Arrays in a class are not supported yet."
+        Exit Function
+      ElseIf (Unit.Nodes(Node).Flags = TYPE_RECORD) Then
+        SetErrorAt Unit, Unit.Nodes(Node).Token, "Variables of a user-defined type in a class are not supported yet."
+        Exit Function
+      End If
+    ElseIf IsProcedure(Unit, Node) Then
+      Statement = Unit.Nodes(Node).FirstChild
+      Do While (Statement <> 0)
+        If (Unit.Nodes(Statement).Kind = NODE_DIM) Then
+          If (Unit.Nodes(Statement).Link = VARIABLE_STATIC) Then
+            SetErrorAt Unit, Unit.Nodes(Statement).Token, "Static variables in a class are not supported yet."
+            Exit Function
+          End If
+        End If
+        Statement = NextInSource(Unit, Statement, Node)
+      Loop
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+  CheckClassFields = True
+End Function
+
 'Checks <target> = <value>: the target is a variable the procedure can see (not a constant), or UBE's Err
 '(Err = n, Err.Number = n; the statement becomes a NODE_ERR_SET). Links the statement to the variable and
 'checks the value. Returns False after recording an error.
@@ -2760,6 +3012,11 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
     If (Unit.Nodes(Statement).Member <> 0) Then Member = Unit.Nodes(Statement).Member Else Member = Target
     If (Unit.Nodes(Member).Bounds <> 0) Then
       CheckAssignment = CheckArrayAssignment(Unit, Scope, Statement, Target, Member)
+      Exit Function
+    End If
+    If (Unit.Nodes(Member).Flags = TYPE_OBJECT) Then
+      SetErrorAt Unit, Token, TokenText(Unit, Token) & " is an object variable: it is given an object with Set (Set " & TokenText(Unit, Token) & _
+        " = <object>), as in VB6."
       Exit Function
     End If
     Unit.Nodes(Statement).Link = Target
@@ -5726,8 +5983,18 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
         End If
         Unit.Nodes(Node).Link = Found
         If (Found <> 0) Then
+          If (Unit.Nodes(Member).Kind = NODE_DIM) And (Unit.Nodes(Member).Flags = TYPE_OBJECT) Then
+            ReportObjectValue Unit, Token
+            Exit Function
+          End If
           If Not CheckRecordUse(Unit, Scope, Node, Top) Then Exit Function
         End If
+      Case NODE_NEW
+        SetErrorAt Unit, Unit.Nodes(Node).Token, "New gives a new object, which is stored with Set (Set X = New <class>); other uses of New are not supported yet."
+        Exit Function
+      Case NODE_NOTHING
+        SetErrorAt Unit, Unit.Nodes(Node).Token, "Nothing is stored with Set (Set X = Nothing); other uses of Nothing are not supported yet."
+        Exit Function
       Case NODE_MEMBER
         If Not CheckCallMembers(Unit, Scope, Node) Then Exit Function
         If ((Unit.Nodes(Unit.Nodes(Node).Member).Bounds <> 0) And (Unit.Nodes(Node).Index = 0)) Then

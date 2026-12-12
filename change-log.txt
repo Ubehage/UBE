@@ -1,5 +1,17 @@
 UBE: list of changes, newest first.
 
+- **0.0.112** (2026-12-12): Classes, the first part: a project lists them with `Class=<name>; <file>`.
+  - `Dim X As Class1`, `Set X = New Class1`, `Set X = Y` and `Set X = Nothing`; `Class_Initialize` and
+    `Class_Terminate` run, and a class's procedures use its fields (each object has its own).
+  - An object ends the moment its last reference goes, as in VB6: a procedure's object variables when it ends,
+    in the order declared (also when it is left by `Err.Raise`); the old object after the new one is made;
+    after `Main`, its variables first, then the modules' variables in the order declared.
+  - An error in `Class_Initialize` reaches the `Set`, and the variable keeps what it had; the new object
+    ends without `Class_Terminate`. An error in `Class_Terminate` stays there and never reaches the code
+    whose `Set` or `End Sub` ended the object.
+  - Not yet: members through an object (`X.Name`, `X.Run`), `Me`, `Is`, objects as parameters, as Function
+    results, in arrays and in a class's own `Static` variables; a class's array and record fields.
+
 - **0.0.111** (2026-12-12): `Console.InKey()` no longer waits when standard input is a pipe that is still open
   but has nothing in it yet; it gives "" at once, as it does on a console. What is in the pipe still comes
   key by key, and "" at its end.

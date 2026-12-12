@@ -1,0 +1,4 @@
+# A Static variable in a class's procedure (not supported yet: VB6 keeps one per object).
+source = Program.UBE
+compiler-exit = 1
+message = Static variables in a class are not supported yet.

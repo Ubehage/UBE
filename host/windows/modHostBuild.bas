@@ -37,9 +37,11 @@ Public Function HostStartupIR(ByVal MainIsFunction As Boolean, ByVal UsesMemory 
   Text = Text & "run:" & vbLf
   If MainIsFunction Then
     Text = Text & "  %code = call i32 " & IR_MAIN_NAME & "(ptr %ctx)" & vbLf
+    Text = Text & "  call void @ube.program.end(ptr %ctx)" & vbLf
     Text = Text & "  call void @ExitProcess(i32 %code)" & vbLf
   Else
     Text = Text & "  call void " & IR_MAIN_NAME & "(ptr %ctx)" & vbLf
+    Text = Text & "  call void @ube.program.end(ptr %ctx)" & vbLf
     Text = Text & "  call void @ExitProcess(i32 0)" & vbLf
   End If
   Text = Text & "  unreachable" & vbLf & "}" & vbLf

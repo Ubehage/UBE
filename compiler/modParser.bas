@@ -19,11 +19,58 @@ Public Sub ParseModule(Unit As SourceUnit)
 
   Unit.Cursor = 1
   Unit.Root = AddNode(Unit, NODE_MODULE, 1, 0)
+  SkipEmptyLines Unit
+  If TokenIs(Unit, Unit.Cursor, "version") Then
+    ParseClassHeader Unit
+    If HasError(Unit) Then Exit Sub
+  ElseIf Unit.IsClass Then
+    SetErrorAt Unit, Unit.Cursor, "A class file starts with VERSION 1.0 CLASS and its BEGIN ... END block, as VB6 writes it."
+    Exit Sub
+  End If
   Do
     SkipEmptyLines Unit
     If (Unit.Tokens(Unit.Cursor).Kind = TOKEN_END_OF_FILE) Then Exit Do
     ParseTopLevel Unit, AfterProcedure
     If HasError(Unit) Then Exit Sub
+  Loop
+End Sub
+
+'Parses the header VB6 writes at the top of a class file: VERSION 1.0 CLASS, then BEGIN, lines of settings
+'(MultiUse = -1 and the like, which do not change the program) and END. Only a class (Class= in a project) may
+'have it.
+Private Sub ParseClassHeader(Unit As SourceUnit)
+  If Not Unit.IsClass Then
+    SetErrorAt Unit, Unit.Cursor, "VERSION starts a class file; this is a module (Module= in a project, or a single .bas file). Name a class in a project with Class=<name>; <file>."
+    Exit Sub
+  End If
+  Call TakeToken(Unit)
+  If (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_FLOAT) Or Not TokenIs(Unit, (Unit.Cursor + 1), "class") Then
+    SetErrorAt Unit, Unit.Cursor, "A class file starts with VERSION 1.0 CLASS."
+    Exit Sub
+  End If
+  Unit.Cursor = (Unit.Cursor + 2)
+  If Not ExpectLineEnd(Unit) Then Exit Sub
+  SkipEmptyLines Unit
+  If Not TokenIs(Unit, Unit.Cursor, "begin") Then
+    SetErrorAt Unit, Unit.Cursor, "BEGIN was expected here: VB6 writes the class's settings between BEGIN and END after VERSION 1.0 CLASS."
+    Exit Sub
+  End If
+  Call TakeToken(Unit)
+  If Not ExpectLineEnd(Unit) Then Exit Sub
+  Do
+    SkipEmptyLines Unit
+    If (Unit.Tokens(Unit.Cursor).Kind = TOKEN_END_OF_FILE) Then
+      SetErrorAt Unit, Unit.Cursor, "The class's BEGIN has no END."
+      Exit Sub
+    End If
+    If TokenIs(Unit, Unit.Cursor, "end") And (Unit.Tokens(Unit.Cursor + 1).Kind <> TOKEN_SYMBOL) Then
+      Call TakeToken(Unit)
+      Call ExpectLineEnd(Unit)
+      Exit Sub
+    End If
+    Do While (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_END_OF_LINE) And (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_END_OF_FILE)
+      Unit.Cursor = (Unit.Cursor + 1)
+    Loop
   Loop
 End Sub
 
@@ -193,11 +240,15 @@ Private Sub ParseAttribute(Unit As SourceUnit)
     Exit Sub
   End If
   Call TakeToken(Unit)
-  If (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_STRING) Then
-    SetErrorAt Unit, Unit.Cursor, "The value of the attribute must be a string."
+  'A string, or as in a class file True, False or a whole number (VB_Exposed = False, VB_UserMemId = -1).
+  If SymbolIs(Unit, Unit.Cursor, "-") And (Unit.Tokens(Unit.Cursor + 1).Kind = TOKEN_NUMBER) Then Call TakeToken(Unit)
+  If (Unit.Tokens(Unit.Cursor).Kind = TOKEN_STRING) Or (Unit.Tokens(Unit.Cursor).Kind = TOKEN_NUMBER) Or _
+     TokenIs(Unit, Unit.Cursor, "true") Or TokenIs(Unit, Unit.Cursor, "false") Then
+    Unit.Nodes(Node).Flags = TakeToken(Unit)
+  Else
+    SetErrorAt Unit, Unit.Cursor, "The value of the attribute must be a string, True, False or a whole number."
     Exit Sub
   End If
-  Unit.Nodes(Node).Flags = TakeToken(Unit)
   Call ExpectLineEnd(Unit)
 End Sub
 
@@ -1665,6 +1716,10 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
     ParseDotStatement Unit, Container
     Exit Sub
   End If
+  If TokenIs(Unit, Unit.Cursor, "set") Then
+    ParseSet Unit, Container
+    Exit Sub
+  End If
   If (TokenIs(Unit, Unit.Cursor, "let") And (Unit.Tokens(Unit.Cursor + 1).Kind = TOKEN_NAME)) Then Call TakeToken(Unit)
   Token = Unit.Cursor
   Member = Token
@@ -1704,6 +1759,36 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
   Else
     SetErrorAt Unit, Token, "A statement was expected here."
   End If
+End Sub
+
+'Parses Set <name> = <object>, which stores a reference to an object (or Nothing); the name may have members
+'before it (X.Other). The node is a NODE_SET.
+Private Sub ParseSet(Unit As SourceUnit, ByVal Container As Long)
+  Dim Token As Long
+  Dim Member As Long
+  Dim Node As Long
+
+  Call TakeToken(Unit)
+  Token = Unit.Cursor
+  If ((Unit.Tokens(Token).Kind <> TOKEN_NAME) Or TokenIsKeyword(Unit, Token)) Then
+    SetErrorAt Unit, Token, "The name of an object variable was expected after Set."
+    Exit Sub
+  End If
+  Member = QualifiedEnd(Unit, Token)
+  If (Member = 0) Then Exit Sub
+  If SymbolIs(Unit, (Member + 1), "(") Then
+    SetErrorAt Unit, (Member + 1), "Set of an array's element is not supported yet."
+    Exit Sub
+  End If
+  If Not SymbolIs(Unit, (Member + 1), "=") Then
+    SetErrorAt Unit, (Member + 1), "= was expected here: Set <variable> = <object>."
+    Exit Sub
+  End If
+  Node = AddNode(Unit, NODE_SET, Member, Container)
+  If (Member <> Token) Then Unit.Nodes(Node).Qualifier = Token
+  Unit.Cursor = (Member + 2)
+  Unit.Nodes(Node).Flags = (Unit.NodeCount + 1)
+  Unit.Nodes(Node).Extra = ParseValue(Unit)
 End Sub
 
 'Tells whether a token is Date, Time, Date$ or Time$: written before =, VB6 sets the PC's clock with them.
@@ -2712,6 +2797,17 @@ Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
         ParsePrimary = ParseNot(Unit, (Depth + 1))
       ElseIf (TokenIs(Unit, Token, "len") Or TokenIs(Unit, Token, "lenb")) Then
         ParsePrimary = ParseLen(Unit, Depth)
+      ElseIf TokenIs(Unit, Token, "nothing") Then
+        ParsePrimary = AddNode(Unit, NODE_NOTHING, TakeToken(Unit), 0)
+      ElseIf TokenIs(Unit, Token, "new") Then
+        'New <class>: a new object (the checks find the class).
+        If ((Unit.Tokens(Token + 1).Kind <> TOKEN_NAME) Or TokenIsKeyword(Unit, (Token + 1))) Then
+          SetErrorAt Unit, (Token + 1), "The name of a class was expected after New."
+          Exit Function
+        End If
+        Node = AddNode(Unit, NODE_NEW, TakeToken(Unit), 0)
+        Unit.Nodes(Node).Extra = TakeToken(Unit)
+        ParsePrimary = Node
       ElseIf (TokenIs(Unit, Token, "string") And SymbolIs(Unit, (Token + 1), "(")) Then
         'VB6's String(n, S): a call (the checks make it UBE's string function), although String is a keyword.
         ParsePrimary = ParseCall(Unit, Token, Token, Depth)

@@ -32,6 +32,9 @@ Private Const ERROR_TYPE_MISMATCH As Long = 13       'an array stored into a fix
 '(EmitLargeArrays).
 Private Const LARGE_ARRAY As Long = 65536
 
+'The bytes of an object before its fields (EmitClassRoutines): its table, its count and its two links.
+Private Const OBJECT_HEADER As Long = 32
+
 'The stack a String routine of the library may need for its own calls, beyond its frame: a call of one needs
 'this much room above the stack limit (EmitStringCall), and freeing a String may go this far below the limit
 '(EmitFree). Far more than the routines and the system's routines behind them need, and a small part of the
@@ -170,10 +173,15 @@ Private Sub StartModule(Unit As SourceUnit, State As EmitState)
   ReDim State.ReferNodes(1 To 16) As Long
   State.RecordTypes = " "
   State.ArrayCopies = " "
-  'The module's variables, and the Static ones of its procedures, live as long as the program and start at 0.
+  'The module's variables, and the Static ones of its procedures, live as long as the program and start at 0;
+  'a class's variables are the fields of each of its objects instead.
+  If Unit.IsClass Then
+    LayoutClass Unit
+    EmitClassRoutines Unit, State
+  End If
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
-    If (Unit.Nodes(Node).Kind = NODE_DIM) Then
+    If ((Unit.Nodes(Node).Kind = NODE_DIM) And (Not Unit.IsClass)) Then
       EmitLastingVariable Unit, State, Node
     ElseIf ((Unit.Nodes(Node).Kind = NODE_SUB) Or (Unit.Nodes(Node).Kind = NODE_FUNCTION)) Then
       Statement = Unit.Nodes(Node).FirstChild
@@ -313,9 +321,236 @@ Public Function EmitShared(ByVal UsesDivide As Boolean) As String
   If UsesDivide Then EmitDivideRoutine State
   EmitArrayRoutines State
   EmitCurrencyRoutines State
+  EmitObjectRoutines State
   ReDim Preserve State.Lines(0 To (State.Count - 1)) As String
   EmitShared = Join(State.Lines, vbLf) & vbLf
 End Function
+
+'Writes the routines all classes share (EmitClassRoutines has the layout of an object). An object's class entry
+'(@m<c>.meta) holds its name (null so far), its size, its Class_Terminate (or null), the routine that empties its
+'fields and the constant of Class_Terminate's frame (or null).
+'@ube.obj.addref(object) gives it one more reference (nothing for Nothing).
+'@ube.obj.release(ctx, object) takes one away; when that was the last, the object leaves the list of objects and
+'ends (@ube.obj.end). An object whose last reference goes while the stack is nearly used up (a long chain of
+'objects that each hold the next) waits in a list of its own instead, and the outermost release ends it, so
+'ending objects never runs out of stack. After the program's end (@ube.obj.ending) it does nothing.
+'@ube.obj.end(ctx, object, terminate) runs its Class_Terminate when terminate is true (@ube.obj.terminate),
+'empties its fields and gives its memory back. The raising flag is kept aside meanwhile, so the library's
+'calls that free its Strings do not take a raise that is under way as theirs (an object ending as a procedure is
+'left by Err.Raise, or after its Class_Initialize raised one).
+'@ube.obj.terminate(ctx, object) runs Class_Terminate as UBE's silent rule says (owner, 2026-12-12): Err and the
+'raising flag are kept around it, so an error in it, or its Err.Raise, never reaches the code whose Set or End
+'Sub ended the object; when its frame does not fit the stack it does not run (its error 28 is silent too).
+'@ube.obj.link and @ube.obj.unlink put an object into and out of the list of objects (@ube.obj.head, newest
+'first).
+'@ube.obj.leftovers(ctx) ends the objects still there when the program ends, such as objects that hold each
+'other (owner, 2026-12-12: VB6 runs their Class_Terminate at the end too): each gets a reference that never
+'goes, so none ends twice, then each one's Class_Terminate runs, newest first (VB6, measured); then nothing
+'ends any more, and the system takes the memory back.
+Private Sub EmitObjectRoutines(State As EmitState)
+  AddLine State, "@ube.obj.head = internal global ptr null"
+  AddLine State, "@ube.obj.waiting = internal global ptr null"
+  AddLine State, "@ube.obj.depth = internal global i64 0"
+  AddLine State, "@ube.obj.ending = internal global i8 0"
+  AddLine State, ""
+  AddLine State, "define internal void @ube.obj.addref(i64 %object) nounwind {"
+  AddLine State, "entry:"
+  AddLine State, "  %none = icmp eq i64 %object, 0"
+  AddLine State, "  br i1 %none, label %done, label %add"
+  AddLine State, "add:"
+  AddLine State, "  %p = inttoptr i64 %object to ptr"
+  AddLine State, "  %countp = getelementptr i8, ptr %p, i64 8"
+  AddLine State, "  %old = atomicrmw add ptr %countp, i64 1 seq_cst"
+  AddLine State, "  br label %done"
+  AddLine State, "done:"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+  AddLine State, ""
+  AddLine State, "define internal void @ube.obj.link(ptr %p) nounwind {"
+  AddLine State, "entry:"
+  AddLine State, "  %head = load ptr, ptr @ube.obj.head"
+  AddLine State, "  %prevp = getelementptr i8, ptr %p, i64 16"
+  AddLine State, "  store ptr null, ptr %prevp"
+  AddLine State, "  %nextp = getelementptr i8, ptr %p, i64 24"
+  AddLine State, "  store ptr %head, ptr %nextp"
+  AddLine State, "  %empty = icmp eq ptr %head, null"
+  AddLine State, "  br i1 %empty, label %first, label %older"
+  AddLine State, "older:"
+  AddLine State, "  %headprevp = getelementptr i8, ptr %head, i64 16"
+  AddLine State, "  store ptr %p, ptr %headprevp"
+  AddLine State, "  br label %first"
+  AddLine State, "first:"
+  AddLine State, "  store ptr %p, ptr @ube.obj.head"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+  AddLine State, ""
+  AddLine State, "define internal void @ube.obj.unlink(ptr %p) nounwind {"
+  AddLine State, "entry:"
+  AddLine State, "  %prevp = getelementptr i8, ptr %p, i64 16"
+  AddLine State, "  %prev = load ptr, ptr %prevp"
+  AddLine State, "  %nextp = getelementptr i8, ptr %p, i64 24"
+  AddLine State, "  %next = load ptr, ptr %nextp"
+  AddLine State, "  %hasnext = icmp ne ptr %next, null"
+  AddLine State, "  br i1 %hasnext, label %fixnext, label %checkprev"
+  AddLine State, "fixnext:"
+  AddLine State, "  %nextprevp = getelementptr i8, ptr %next, i64 16"
+  AddLine State, "  store ptr %prev, ptr %nextprevp"
+  AddLine State, "  br label %checkprev"
+  AddLine State, "checkprev:"
+  AddLine State, "  %hasprev = icmp ne ptr %prev, null"
+  AddLine State, "  br i1 %hasprev, label %fixprev, label %fixhead"
+  AddLine State, "fixprev:"
+  AddLine State, "  %prevnextp = getelementptr i8, ptr %prev, i64 24"
+  AddLine State, "  store ptr %next, ptr %prevnextp"
+  AddLine State, "  ret void"
+  AddLine State, "fixhead:"
+  AddLine State, "  store ptr %next, ptr @ube.obj.head"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+  AddLine State, ""
+  AddLine State, "define internal void @ube.obj.terminate(ptr %ctx, ptr %p) {"
+  AddLine State, "entry:"
+  AddLine State, "  %vtable = load ptr, ptr %p"
+  AddLine State, "  %metap = getelementptr i8, ptr %vtable, i64 -8"
+  AddLine State, "  %meta = load ptr, ptr %metap"
+  AddLine State, "  %terminatep = getelementptr i8, ptr %meta, i64 16"
+  AddLine State, "  %terminate = load ptr, ptr %terminatep"
+  AddLine State, "  %none = icmp eq ptr %terminate, null"
+  AddLine State, "  br i1 %none, label %done, label %check"
+  AddLine State, "check:"
+  AddLine State, "  %framepp = getelementptr i8, ptr %meta, i64 32"
+  AddLine State, "  %framep = load ptr, ptr %framepp"
+  AddLine State, "  %frame = load i64, ptr %framep"
+  AddLine State, "  %sp = call ptr @llvm.frameaddress.p0(i32 0)"
+  AddLine State, "  %at = ptrtoint ptr %sp to i64"
+  AddLine State, "  %limitp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_STACK_LIMIT)
+  AddLine State, "  %limit = load i64, ptr %limitp"
+  AddLine State, "  %need = add i64 %limit, %frame"
+  AddLine State, "  %deep = icmp ult i64 %at, %need"
+  AddLine State, "  br i1 %deep, label %done, label %run"
+  AddLine State, "run:"
+  AddLine State, "  %number = load i32, ptr %ctx"
+  AddLine State, "  %wasp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_WAS_ERROR)
+  AddLine State, "  %was = load i8, ptr %wasp"
+  AddLine State, "  %raisingp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
+  AddLine State, "  %raising = load i8, ptr %raisingp"
+  AddLine State, "  %hastextp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HAS_TEXT)
+  AddLine State, "  %hastext = load i8, ptr %hastextp"
+  AddLine State, "  store i8 0, ptr %raisingp"
+  AddLine State, "  notail call void %terminate(ptr %ctx, ptr %p)"
+  AddLine State, "  store i32 %number, ptr %ctx"
+  AddLine State, "  store i8 %was, ptr %wasp"
+  AddLine State, "  store i8 %raising, ptr %raisingp"
+  AddLine State, "  store i8 %hastext, ptr %hastextp"
+  AddLine State, "  br label %done"
+  AddLine State, "done:"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+  AddLine State, ""
+  AddLine State, "define internal void @ube.obj.end(ptr %ctx, ptr %p, i1 %terminate) {"
+  AddLine State, "entry:"
+  AddLine State, "  %raisingp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
+  AddLine State, "  %raising = load i8, ptr %raisingp"
+  AddLine State, "  store i8 0, ptr %raisingp"
+  AddLine State, "  br i1 %terminate, label %run, label %fields"
+  AddLine State, "run:"
+  AddLine State, "  call void @ube.obj.terminate(ptr %ctx, ptr %p)"
+  AddLine State, "  br label %fields"
+  AddLine State, "fields:"
+  AddLine State, "  %vtable = load ptr, ptr %p"
+  AddLine State, "  %metap = getelementptr i8, ptr %vtable, i64 -8"
+  AddLine State, "  %meta = load ptr, ptr %metap"
+  AddLine State, "  %fieldsp = getelementptr i8, ptr %meta, i64 24"
+  AddLine State, "  %empty = load ptr, ptr %fieldsp"
+  AddLine State, "  call void %empty(ptr %ctx, ptr %p)"
+  AddLine State, "  call void @ube.heap.free(ptr %p)"
+  AddLine State, "  store i8 %raising, ptr %raisingp"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+  AddLine State, ""
+  AddLine State, "define internal void @ube.obj.release(ptr %ctx, i64 %object) {"
+  AddLine State, "entry:"
+  AddLine State, "  %none = icmp eq i64 %object, 0"
+  AddLine State, "  br i1 %none, label %done, label %count"
+  AddLine State, "count:"
+  AddLine State, "  %p = inttoptr i64 %object to ptr"
+  AddLine State, "  %countp = getelementptr i8, ptr %p, i64 8"
+  AddLine State, "  %old = atomicrmw sub ptr %countp, i64 1 seq_cst"
+  AddLine State, "  %last = icmp eq i64 %old, 1"
+  AddLine State, "  br i1 %last, label %ending, label %done"
+  AddLine State, "ending:"
+  AddLine State, "  %ended = load i8, ptr @ube.obj.ending"
+  AddLine State, "  %after = icmp ne i8 %ended, 0"
+  AddLine State, "  br i1 %after, label %done, label %unlink"
+  AddLine State, "unlink:"
+  AddLine State, "  call void @ube.obj.unlink(ptr %p)"
+  AddLine State, "  %sp = call ptr @llvm.frameaddress.p0(i32 0)"
+  AddLine State, "  %at = ptrtoint ptr %sp to i64"
+  AddLine State, "  %limitp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_STACK_LIMIT)
+  AddLine State, "  %limit = load i64, ptr %limitp"
+  AddLine State, "  %need = add i64 %limit, " & CStr(LIBRARY_STACK * 2)
+  AddLine State, "  %deep = icmp ult i64 %at, %need"
+  AddLine State, "  br i1 %deep, label %wait, label %now"
+  AddLine State, "wait:"
+  AddLine State, "  %waiting = load ptr, ptr @ube.obj.waiting"
+  AddLine State, "  %waitnextp = getelementptr i8, ptr %p, i64 24"
+  AddLine State, "  store ptr %waiting, ptr %waitnextp"
+  AddLine State, "  store ptr %p, ptr @ube.obj.waiting"
+  AddLine State, "  br label %done"
+  AddLine State, "now:"
+  AddLine State, "  %depth = load i64, ptr @ube.obj.depth"
+  AddLine State, "  %deeper = add i64 %depth, 1"
+  AddLine State, "  store i64 %deeper, ptr @ube.obj.depth"
+  AddLine State, "  call void @ube.obj.end(ptr %ctx, ptr %p, i1 true)"
+  AddLine State, "  store i64 %depth, ptr @ube.obj.depth"
+  AddLine State, "  %outermost = icmp eq i64 %depth, 0"
+  AddLine State, "  br i1 %outermost, label %drain, label %done"
+  AddLine State, "drain:"
+  AddLine State, "  %next = load ptr, ptr @ube.obj.waiting"
+  AddLine State, "  %empty = icmp eq ptr %next, null"
+  AddLine State, "  br i1 %empty, label %done, label %one"
+  AddLine State, "one:"
+  AddLine State, "  %nextnextp = getelementptr i8, ptr %next, i64 24"
+  AddLine State, "  %nextnext = load ptr, ptr %nextnextp"
+  AddLine State, "  store ptr %nextnext, ptr @ube.obj.waiting"
+  AddLine State, "  store i64 1, ptr @ube.obj.depth"
+  AddLine State, "  call void @ube.obj.end(ptr %ctx, ptr %next, i1 true)"
+  AddLine State, "  store i64 0, ptr @ube.obj.depth"
+  AddLine State, "  br label %drain"
+  AddLine State, "done:"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+  AddLine State, ""
+  AddLine State, "define internal void @ube.obj.leftovers(ptr %ctx) {"
+  AddLine State, "entry:"
+  AddLine State, "  %first = load ptr, ptr @ube.obj.head"
+  AddLine State, "  br label %hold"
+  AddLine State, "hold:"
+  AddLine State, "  %held = phi ptr [ %first, %entry ], [ %heldnext, %holdone ]"
+  AddLine State, "  %heldnone = icmp eq ptr %held, null"
+  AddLine State, "  br i1 %heldnone, label %start, label %holdone"
+  AddLine State, "holdone:"
+  AddLine State, "  %countp = getelementptr i8, ptr %held, i64 8"
+  AddLine State, "  %old = atomicrmw add ptr %countp, i64 4611686018427387904 seq_cst"
+  AddLine State, "  %heldnextp = getelementptr i8, ptr %held, i64 24"
+  AddLine State, "  %heldnext = load ptr, ptr %heldnextp"
+  AddLine State, "  br label %hold"
+  AddLine State, "start:"
+  AddLine State, "  br label %walk"
+  AddLine State, "walk:"
+  AddLine State, "  %q = phi ptr [ %first, %start ], [ %qnext, %walkone ]"
+  AddLine State, "  %qnone = icmp eq ptr %q, null"
+  AddLine State, "  br i1 %qnone, label %done, label %walkone"
+  AddLine State, "walkone:"
+  AddLine State, "  call void @ube.obj.terminate(ptr %ctx, ptr %q)"
+  AddLine State, "  %qnextp = getelementptr i8, ptr %q, i64 24"
+  AddLine State, "  %qnext = load ptr, ptr %qnextp"
+  AddLine State, "  br label %walk"
+  AddLine State, "done:"
+  AddLine State, "  store i8 1, ptr @ube.obj.ending"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+End Sub
 
 'Writes the routines of Currency (a whole number of 1/10000ths in an i64); LLVM drops those a program does not
 'call. They use only 64-bit division and 128-bit shifts and products, which need no C library:
@@ -840,9 +1075,11 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   End If
   If Not IsMain Then Linkage = "internal "
   Result = Unit.Nodes(Procedure).Link
+  'A procedure of a class works on one object (Me, %me), which comes first.
+  If IsClassProcedure(Unit, Procedure) Then Parameters = ", ptr %me"
   If (Result <> 0) Then
     'A Function that returns a record writes it where its caller says (IsRecordValue).
-    If IsRecordValue(Unit, Result) Then Parameters = ", ptr " & VariableName(Unit, Result)
+    If IsRecordValue(Unit, Result) Then Parameters = Parameters & ", ptr " & VariableName(Unit, Result)
   End If
   Statement = Unit.Nodes(Procedure).FirstChild
   Do While (Statement <> 0)
@@ -860,6 +1097,7 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   State.SlotsMade = " "
   State.ResultPlaces = " "
   AddLine State, ""
+  If IsClassProcedure(Unit, Procedure) Then EmitFieldPlaces Unit, State
   Statement = Unit.Nodes(Procedure).FirstChild
   Do While (Statement <> 0)
     If (Unit.Nodes(Statement).Kind = NODE_WITH) Then
@@ -933,6 +1171,7 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   'The arrays its Withs locked first, so its own can be given back; then Strings: those of a large String
   'array are in its memory.
   EmitWithUnlocks Unit, State, Procedure
+  EmitReleaseObjects Unit, State, Procedure, False
   EmitFreeStrings Unit, State, Procedure, False
   EmitFreeLargeArrays Unit, State, Procedure, 0
   EmitFreeDynamicArrays Unit, State, Procedure
@@ -946,6 +1185,7 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
     'Left by Err.Raise: Err keeps the raised number, also from inside the handler.
     AddLine State, "leave:"
     EmitWithUnlocks Unit, State, Procedure
+    EmitReleaseObjects Unit, State, Procedure, True
     EmitFreeStrings Unit, State, Procedure, True
     EmitFreeLargeArrays Unit, State, Procedure, 0
     EmitFreeDynamicArrays Unit, State, Procedure
@@ -1680,6 +1920,8 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
   Dim Record As String
   Dim TypeNode As Long
 
+  'A procedure of this class, called by another of its procedures: the same object (Me).
+  If IsClassProcedure(Unit, Procedure) Then Arguments = ", ptr %me"
   If (Unit.Nodes(Procedure).Kind = NODE_FUNCTION) Then
     If IsRecordValue(Unit, Unit.Nodes(Procedure).Link) Then
       'The record it returns goes to a place of this call's own (%r<node>), allocated once at the start.
@@ -1687,7 +1929,7 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
       TypeNode = Unit.Nodes(Unit.Nodes(Procedure).Link).Record
       State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Record & " = alloca " & RecordIRType(Unit, TypeNode) & ", align 8"
       AddFrame State, Unit.Nodes(TypeNode).Size
-      Arguments = ", ptr " & Record
+      Arguments = Arguments & ", ptr " & Record
       If RecordNeedsRoutines(Unit, TypeNode) Then
         'Its Strings are this procedure's: those of the call before are freed now, the last as it ends
         '(EmitFreeStrings); the place is empty at the start.
@@ -2898,6 +3140,9 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
       Select Case Unit.Nodes(Node).Kind
         Case NODE_ASSIGNMENT
           EmitAssignment Unit, State, Node, Label
+          Node = Unit.Nodes(Node).NextSibling
+        Case NODE_SET
+          EmitSet Unit, State, Node, Label
           Node = Unit.Nodes(Node).NextSibling
         Case NODE_IF
           State.Values(Node) = Label
@@ -5845,6 +6090,9 @@ Private Function VariableName(Unit As SourceUnit, ByVal Declaration As Long) As 
   Parent = Unit.Nodes(Declaration).Parent
   If ((Unit.Nodes(Declaration).Link = PARAMETER_BYREF) Or IsRecordValue(Unit, Declaration)) Then
     VariableName = "%a" & CStr(Declaration)
+  ElseIf ((Parent = Unit.Root) And Unit.IsClass) Then
+    'A field of a class: in the object, Me (EmitFieldPlaces).
+    VariableName = "%f" & CStr(Declaration)
   ElseIf ((Parent = Unit.Root) Or (Unit.Nodes(Parent).Kind = NODE_FOREIGN)) Then
     VariableName = "@" & ModulePrefix(Unit, Declaration) & ".g" & CStr(NumberInModule(Unit, Declaration))
   ElseIf (Unit.Nodes(Declaration).Link = VARIABLE_STATIC) Then
@@ -5852,6 +6100,241 @@ Private Function VariableName(Unit As SourceUnit, ByVal Declaration As Long) As 
   Else
     VariableName = "%v" & CStr(Declaration)
   End If
+End Function
+
+'Objects (LANGUAGE.md, T19.12). An object is a block from @ube.heap.allocate laid out as a COM object (owner,
+'2026-12-12: "COM-shaped now"): at 0 the address of its class's table (a COM vtable: QueryInterface, AddRef,
+'Release, reserved so far; the class's own entry, @m<c>.meta, is the word before it), at 8 its reference count
+'(i64), at 16 and 24 its neighbours in the list of all objects, the one made after it and the one made before
+'(for the program's end),
+'then its fields from OBJECT_HEADER on (LayoutClass). A variable holds its address as an i64, 0 for Nothing.
+'The routines that all classes share are in EmitShared (@ube.obj.*).
+
+'Tells whether a procedure belongs to a class (it gets the object, %me, after %ctx).
+Private Function IsClassProcedure(Unit As SourceUnit, ByVal Procedure As Long) As Boolean
+  If Not Unit.IsClass Then Exit Function
+  IsClassProcedure = (Unit.Nodes(Procedure).Parent = Unit.Root)
+End Function
+
+'Lays out the fields of a class (its module variables, Unit.IsClass) after the object's header, each at a
+'multiple of its own size: its offset in its Dim's Offset, the object's size in the root's Size.
+Private Sub LayoutClass(Unit As SourceUnit)
+  Dim Node As Long
+  Dim Size As Long
+  Dim Total As Long
+
+  Total = OBJECT_HEADER
+  Node = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Node <> 0)
+    If (Unit.Nodes(Node).Kind = NODE_DIM) Then
+      Size = (TypeBits(Unit.Nodes(Node).Flags) \ 8)
+      Total = (((Total + Size) - 1) \ Size) * Size
+      Unit.Nodes(Node).Offset = Total
+      Total = (Total + Size)
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+  Unit.Nodes(Unit.Root).Size = (((Total + 7) \ 8) * 8)
+End Sub
+
+'Writes the places of the fields of the object a class's procedure works on (%f<node>, in %me).
+Private Sub EmitFieldPlaces(Unit As SourceUnit, State As EmitState)
+  Dim Node As Long
+
+  Node = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Node <> 0)
+    If (Unit.Nodes(Node).Kind = NODE_DIM) Then
+      AddLine State, "  %f" & CStr(Node) & " = getelementptr i8, ptr %me, i64 " & CStr(Unit.Nodes(Node).Offset)
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+End Sub
+
+'Lets go of the objects a procedure's object variables hold as it ends, in the order they are declared (VB6,
+'measured 2026-12-12); an object whose last reference that was ends (@ube.obj.release). Leaving: left by
+'Err.Raise (release keeps Err and the raising flag).
+Private Sub EmitReleaseObjects(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long, ByVal Leaving As Boolean)
+  Dim Node As Long
+  Dim Temp As String
+
+  Node = Unit.Nodes(Procedure).FirstChild
+  Do While (Node <> 0)
+    If (Unit.Nodes(Node).Kind = NODE_DIM) Then
+      If ((Unit.Nodes(Node).Flags = TYPE_OBJECT) And (Unit.Nodes(Node).Bounds = 0) And (Unit.Nodes(Node).Link <> VARIABLE_STATIC) And _
+          (Unit.Nodes(Node).Link <> PARAMETER_BYREF) And (Unit.Nodes(Node).Link <> PARAMETER_BYVAL)) Then
+        Temp = NewTemp(State)
+        AddLine State, "  " & Temp & " = load i64, ptr " & VariableName(Unit, Node)
+        AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Temp & ")"
+      End If
+    End If
+    Node = NextInSource(Unit, Node, Procedure)
+  Loop
+End Sub
+
+'Writes Set <variable> = <object> (Statement: a NODE_SET, checked): the new reference first (New makes the
+'object, an object variable's object gets one more reference), then it is stored and the object the variable
+'had loses its reference, so it ends then when that was its last (VB6, measured: the new object is made
+'before the old one ends). New fails when the object's Class_Initialize raises an error: then the variable
+'keeps what it had.
+Private Sub EmitSet(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Prefix As String)
+  Dim Value As Long
+  Dim Name As String
+  Dim NewValue As String
+  Dim Target As String
+
+  Value = Unit.Nodes(Statement).Extra
+  Name = NewTemp(State)
+  Select Case Unit.Nodes(Value).Kind
+    Case NODE_NEW
+      AddLine State, "  " & Name & " = notail call i64 @m" & CStr(Unit.Nodes(Unit.Nodes(Value).Record).Flags) & ".new(ptr %ctx)"
+      EmitRaisedCheck State, Name, Prefix
+      NewValue = Name
+    Case NODE_NAME
+      AddLine State, "  " & Name & " = load i64, ptr " & VariableName(Unit, Unit.Nodes(Value).Link)
+      AddLine State, "  call void @ube.obj.addref(i64 " & Name & ")"
+      NewValue = Name
+    Case Else
+      NewValue = "0"
+  End Select
+  Target = VariableName(Unit, Unit.Nodes(Statement).Link)
+  AddLine State, "  " & Name & ".old = load i64, ptr " & Target
+  AddLine State, "  store i64 " & NewValue & ", ptr " & Target
+  AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Name & ".old)"
+  AddLine State, "  br label %" & Prefix & ".end"
+  EmitErrorExits State, Prefix, Prefix & ".end"
+  AddLine State, Prefix & ".end:"
+End Sub
+
+'Writes what a class needs besides its procedures (Unit.IsClass): its entry (@m<c>.meta: its name, size,
+'Class_Terminate or null, and the routine that empties its fields) and table (@m<c>.table, the entry's address
+'first, then the COM vtable the object points to), the routine that makes an object (@m<c>.new) and the one
+'that empties its fields (@m<c>.fields).
+Private Sub EmitClassRoutines(Unit As SourceUnit, State As EmitState)
+  Dim Prefix As String
+  Dim Node As Long
+  Dim Initialize As Long
+  Dim Terminate As String
+  Dim TerminateFrame As String
+  Dim Temp As String
+
+  Prefix = "@m" & CStr(Unit.Index)
+  Terminate = "null"
+  TerminateFrame = "null"
+  Node = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Node <> 0)
+    If ((Unit.Nodes(Node).Kind = NODE_SUB) Or (Unit.Nodes(Node).Kind = NODE_FUNCTION)) Then
+      If TokenIs(Unit, Unit.Nodes(Node).Extra, "class_initialize") Then Initialize = Node
+      If TokenIs(Unit, Unit.Nodes(Node).Extra, "class_terminate") Then
+        Terminate = ProcedureName(Unit, Node, False)
+        TerminateFrame = FrameName(Unit, Node)
+      End If
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+  AddLine State, ""
+  AddLine State, Prefix & ".meta = internal constant { ptr, i64, ptr, ptr, ptr } { ptr null, i64 " & CStr(Unit.Nodes(Unit.Root).Size) & ", ptr " & Terminate & _
+    ", ptr " & Prefix & ".fields, ptr " & TerminateFrame & " }"
+  AddLine State, Prefix & ".table = internal constant { ptr, ptr, ptr, ptr } { ptr " & Prefix & ".meta, ptr null, ptr null, ptr null }"
+  'New: the object, all 0, with one reference (the variable's), in the list; then its Class_Initialize. When
+  'that raises an error, or there is no memory or stack for it, the object is given back without its
+  'Class_Terminate (VB6, measured) and the error goes to the caller (0, with the raising flag).
+  AddLine State, ""
+  AddLine State, "define internal i64 " & Prefix & ".new(ptr %ctx) {"
+  AddLine State, "entry:"
+  AddLine State, "  %p = call ptr @ube.heap.allocate(i64 " & CStr(Unit.Nodes(Unit.Root).Size) & ")"
+  AddLine State, "  %none = icmp eq ptr %p, null"
+  AddLine State, "  br i1 %none, label %nomemory, label %made"
+  AddLine State, "nomemory:"
+  EmitCallFailure State, ERROR_OUT_OF_MEMORY
+  AddLine State, "  ret i64 0"
+  AddLine State, "made:"
+  AddLine State, "  %vtable = getelementptr i8, ptr " & Prefix & ".table, i64 8"
+  AddLine State, "  store ptr %vtable, ptr %p"
+  AddLine State, "  %countp = getelementptr i8, ptr %p, i64 8"
+  AddLine State, "  store i64 1, ptr %countp"
+  AddLine State, "  call void @ube.obj.link(ptr %p)"
+  If (Initialize <> 0) Then
+    AddLine State, "  %sp = call ptr @llvm.frameaddress.p0(i32 0)"
+    AddLine State, "  %at = ptrtoint ptr %sp to i64"
+    AddLine State, "  %limitp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_STACK_LIMIT)
+    AddLine State, "  %limit = load i64, ptr %limitp"
+    AddLine State, "  %frame = load i64, ptr " & FrameName(Unit, Initialize)
+    AddLine State, "  %need = add i64 %limit, %frame"
+    AddLine State, "  %deep = icmp ult i64 %at, %need"
+    AddLine State, "  br i1 %deep, label %stack, label %initialize"
+    AddLine State, "stack:"
+    EmitCallFailure State, ERROR_OUT_OF_STACK
+    AddLine State, "  br label %failed"
+    AddLine State, "initialize:"
+    AddLine State, "  notail call void " & ProcedureName(Unit, Initialize, False) & "(ptr %ctx, ptr %p)"
+    AddLine State, "  %raisingp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
+    AddLine State, "  %raising = load i8, ptr %raisingp"
+    AddLine State, "  %raised = icmp ne i8 %raising, 0"
+    AddLine State, "  br i1 %raised, label %failed, label %done"
+    AddLine State, "failed:"
+    AddLine State, "  call void @ube.obj.unlink(ptr %p)"
+    AddLine State, "  call void @ube.obj.end(ptr %ctx, ptr %p, i1 false)"
+    AddLine State, "  ret i64 0"
+    AddLine State, "done:"
+  End If
+  AddLine State, "  %value = ptrtoint ptr %p to i64"
+  AddLine State, "  ret i64 %value"
+  AddLine State, "}"
+  'Its fields: their Strings are given back, their objects lose a reference.
+  AddLine State, ""
+  AddLine State, "define internal void " & Prefix & ".fields(ptr %ctx, ptr %me) {"
+  AddLine State, "entry:"
+  EmitFieldPlaces Unit, State
+  Node = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Node <> 0)
+    If (Unit.Nodes(Node).Kind = NODE_DIM) Then
+      If (Unit.Nodes(Node).Flags = TYPE_STRING) Then
+        If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+        Temp = NewTemp(State)
+        AddLine State, "  " & Temp & " = load i64, ptr %f" & CStr(Node)
+        EmitFree State, Temp
+      ElseIf (Unit.Nodes(Node).Flags = TYPE_OBJECT) Then
+        Temp = NewTemp(State)
+        AddLine State, "  " & Temp & " = load i64, ptr %f" & CStr(Node)
+        AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Temp & ")"
+      End If
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+  AddLine State, "  ret void"
+  AddLine State, "}"
+End Sub
+
+'Returns the IR that ends the program's objects after Main (@ube.program.end, called by the start-up code):
+'the objects of the modules' variables, module by module, each in the order declared (VB6, measured: after
+'Main's own), then every object still left, such as objects that hold each other (@ube.obj.leftovers).
+Public Function EmitProgramEnd(Units() As SourceUnit, ByVal FirstLibrary As Long) As String
+  Dim Text As String
+  Dim Index As Long
+  Dim Node As Long
+  Dim Count As Long
+  Dim Name As String
+
+  Text = "define void @ube.program.end(ptr %ctx) {" & vbLf & "entry:" & vbLf
+  For Index = 1 To (FirstLibrary - 1)
+    If Not Units(Index).IsClass Then
+      Node = Units(Index).Nodes(Units(Index).Root).FirstChild
+      Do While (Node <> 0)
+        If (Units(Index).Nodes(Node).Kind = NODE_DIM) Then
+          If ((Units(Index).Nodes(Node).Flags = TYPE_OBJECT) And (Units(Index).Nodes(Node).Bounds = 0)) Then
+            Count = (Count + 1)
+            Name = "@m" & CStr(Index) & ".g" & CStr(Node)
+            Text = Text & "  %o" & CStr(Count) & " = load i64, ptr " & Name & vbLf
+            Text = Text & "  store i64 0, ptr " & Name & vbLf
+            Text = Text & "  call void @ube.obj.release(ptr %ctx, i64 %o" & CStr(Count) & ")" & vbLf
+          End If
+        End If
+        Node = Units(Index).Nodes(Node).NextSibling
+      Loop
+    End If
+  Next Index
+  Text = Text & "  call void @ube.obj.leftovers(ptr %ctx)" & vbLf & "  ret void" & vbLf & "}" & vbLf
+  EmitProgramEnd = Text
 End Function
 
 'Returns the IR type of an array: its elements in a row (Size bytes in all).

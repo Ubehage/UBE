@@ -17,6 +17,8 @@ Public Const TYPE_CURRENCY As Long = 11   'VB6's Currency: a whole number of 1/1
                                           '922337203685477.5807); an expression gives it as that whole number (Numeric)
 Public Const TYPE_DATE As Long = 12       'VB6's Date: a Double of days since 1899-12-30, the time its fraction (-657434.99... to
                                           '2958465.99..., 100-01-01 to 9999-12-31 23:59:59); stored and worked out as a Double
+Public Const TYPE_OBJECT As Long = 13     'a reference to an object of a class: its address (64 bits), 0 for Nothing; the Dim's
+                                          'Record names its NODE_CLASS
 
 'Returns the type a type name stands for (TYPE_NONE when UBE does not know it). FoldedName is lower case.
 Public Function TypeFromName(ByVal FoldedName As String) As Long
@@ -79,9 +81,11 @@ Public Function TypeTitle(ByVal TypeCode As Long, ByVal WithArticle As Boolean) 
       TypeTitle = "Currency"
     Case TYPE_DATE
       TypeTitle = "Date"
+    Case TYPE_OBJECT
+      TypeTitle = "object"
   End Select
   If WithArticle Then
-    If (TypeCode = TYPE_INTEGER) Then TypeTitle = "an " & TypeTitle Else TypeTitle = "a " & TypeTitle
+    If ((TypeCode = TYPE_INTEGER) Or (TypeCode = TYPE_OBJECT)) Then TypeTitle = "an " & TypeTitle Else TypeTitle = "a " & TypeTitle
   End If
 End Function
 
@@ -94,7 +98,7 @@ Public Function TypeBits(ByVal TypeCode As Long) As Long
       TypeBits = 16
     Case TYPE_LONG
       TypeBits = 32
-    Case TYPE_LONGLONG, TYPE_LONGPTR, TYPE_STRING, TYPE_DOUBLE, TYPE_CURRENCY, TYPE_DATE
+    Case TYPE_LONGLONG, TYPE_LONGPTR, TYPE_STRING, TYPE_DOUBLE, TYPE_CURRENCY, TYPE_DATE, TYPE_OBJECT
       TypeBits = 64
     Case TYPE_SINGLE
       TypeBits = 32

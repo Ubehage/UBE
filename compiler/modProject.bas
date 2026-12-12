@@ -9,11 +9,12 @@ Public Type ProjectModule
   Path As String       'the file as the project names it, joined to the project's folder
   Line As Long
   Column As Long       'where the file's name starts on its line
+  IsClass As Boolean   'a class module (Class=), not a module (Module=)
 End Type
 
 'Reads the lines of a decoded project file into Modules (from 1) and returns how many there are. Lines are
-'<key>=<value>; keys in any case. Module=<name>; <file> lines make the program; Type must be Exe and
-'Startup Sub Main; forms, classes and other parts are refused as not supported yet; other keys (Name,
+'<key>=<value>; keys in any case. Module=<name>; <file> and Class=<name>; <file> lines make the program; Type
+'must be Exe and Startup Sub Main; forms and other parts are refused as not supported yet; other keys (Name,
 'ExeName32, versions, Reference, ...) do not change the program and are skipped, and so is everything from
 'the first [section] on. Records an error in Project and returns 0 when the file cannot be used.
 Public Function ReadProject(Project As SourceUnit, Modules() As ProjectModule) As Long
@@ -103,18 +104,21 @@ Private Function ReadProjectLine(Project As SourceUnit, Modules() As ProjectModu
         Exit Function
       End If
     Case "module"
-      If Not ReadModuleLine(Project, Modules, Count, ValueStart, ValueEnd, Line, LineStart) Then Exit Function
-    Case "form", "class", "usercontrol", "propertypage", "userdocument", "designer", "object", "resfile32"
-      SetError Project, TrimmedText(Project, First, Equals) & " lines are not supported yet: UBE compiles only modules (Module=) so far.", _
+      If Not ReadModuleLine(Project, Modules, Count, ValueStart, ValueEnd, Line, LineStart, False) Then Exit Function
+    Case "class"
+      If Not ReadModuleLine(Project, Modules, Count, ValueStart, ValueEnd, Line, LineStart, True) Then Exit Function
+    Case "form", "usercontrol", "propertypage", "userdocument", "designer", "object", "resfile32"
+      SetError Project, TrimmedText(Project, First, Equals) & " lines are not supported yet: UBE compiles only modules (Module=) and classes (Class=) so far.", _
         Line, ((First - LineStart) + 1)
       Exit Function
   End Select
   ReadProjectLine = True
 End Function
 
-'Reads the value of a Module line, <name>; <file>, and adds the module. Returns False after an error.
+'Reads the value of a Module or Class line (IsClass), <name>; <file>, and adds the module. Returns False after
+'an error.
 Private Function ReadModuleLine(Project As SourceUnit, Modules() As ProjectModule, Count As Long, ByVal ValueStart As Long, _
-                                ByVal ValueEnd As Long, ByVal Line As Long, ByVal LineStart As Long) As Boolean
+                                ByVal ValueEnd As Long, ByVal Line As Long, ByVal LineStart As Long, ByVal IsClass As Boolean) As Boolean
   Dim Semicolon As Long
   Dim FileStart As Long
   Dim Name As String
@@ -131,7 +135,11 @@ Private Function ReadModuleLine(Project As SourceUnit, Modules() As ProjectModul
     File = CodePointsToText(Project.Text, FileStart, (ValueEnd - FileStart))
   End If
   If ((Len(Name) = 0) Or (Len(File) = 0)) Then
-    SetError Project, "A module line is Module=<name>; <file>, the module's name and its file.", Line, ((ValueStart - LineStart) + 1)
+    If IsClass Then
+      SetError Project, "A class line is Class=<name>; <file>, the class's name and its file.", Line, ((ValueStart - LineStart) + 1)
+    Else
+      SetError Project, "A module line is Module=<name>; <file>, the module's name and its file.", Line, ((ValueStart - LineStart) + 1)
+    End If
     Exit Function
   End If
   If (Count = 0) Then
@@ -144,6 +152,7 @@ Private Function ReadModuleLine(Project As SourceUnit, Modules() As ProjectModul
   Modules(Count).Path = JoinedPath(Project.Path, File)
   Modules(Count).Line = Line
   Modules(Count).Column = ((FileStart - LineStart) + 1)
+  Modules(Count).IsClass = IsClass
   ReadModuleLine = True
 End Function
 

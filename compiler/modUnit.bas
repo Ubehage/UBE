@@ -168,6 +168,14 @@ Public Const NODE_VARIANT_OPERATION As Long = 77 'an operator with a Variant ope
                                           '(so it gives a Variant as a call of it does), Offset and Index = the VarType
                                           'its first and second operand get when it is no Variant (0 for a Variant);
                                           'Length as for a Variant's name (VariantReadType)
+Public Const NODE_CLASS As Long = 78      'a class of the program as this unit knows it (CopyClass), under the root: Extra =
+                                          'a token with its name, Flags = its unit number; its children are copies of its
+                                          'Public members (procedures and fields), each with Origin = its node there
+Public Const NODE_SET As Long = 79        'Set <target> = <object>: as NODE_ASSIGNMENT (Token = the target's name, Link = its
+                                          'Dim, the value's first node in Flags and top node in Extra)
+Public Const NODE_NEW As Long = 80        'New <class> in an expression: Extra = the class's name token, Record = its
+                                          'NODE_CLASS (set by the checks)
+Public Const NODE_NOTHING As Long = 81    'Nothing in an expression: no object
 
 'Numeric of an expression node, set by the checks: what kind of number it gives. 0 is a whole number of type
 'Long or larger (as UBE works out every whole number: 128 bits wide); NUMERIC_SMALL a whole number of type Byte,
@@ -391,6 +399,7 @@ Public Type SourceUnit
   FirstLibrary As Long    'the number of the library's first module: the program's modules come before it, the
                           'library's from it on (0 until the library is read)
   ModuleName As String    'its Attribute VB_Name, else the name the project gives it
+  IsClass As Boolean      'a class module (a project's Class= line, a .cls file), not a module
   Text() As Long          'the source as code points (from 0), then the text of tokens made by AddNameToken
   TextLength As Long      'the source's length
   AddedText As Long       'how many code points AddNameToken put after the source
