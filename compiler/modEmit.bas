@@ -2086,12 +2086,12 @@ Private Sub EmitObjectPlace(Unit As SourceUnit, State As EmitState, ByVal Node A
 End Sub
 
 'Tells whether a procedure is one of the library's Variant versions of Fix, Int, Abs, Sgn, Round, Str, the
-'date functions and StrConv
+'date functions and StrConv, or TypeName (an object's class name is read through TextAt)
 '(std-lib\Variants.bas), which use On Error and so clear Err: the caller keeps the program's Err around them.
 Private Function KeepsError(Unit As SourceUnit, ByVal Procedure As Long) As Boolean
   Select Case TokenFolded(Unit, Unit.Nodes(Procedure).Extra)
     Case "variantfix", "variantint", "variantabs", "variantsgn", "variantround", "variantstr", "variantyear", "variantmonth", "variantday", _
-      "varianthour", "variantminute", "variantsecond", "variantweekday", "variantstrconv"
+      "varianthour", "variantminute", "variantsecond", "variantweekday", "variantstrconv", "typename"
       KeepsError = (FindLibraryProcedure(Unit, "variants", TokenFolded(Unit, Unit.Nodes(Procedure).Extra)) = Procedure)
   End Select
 End Function

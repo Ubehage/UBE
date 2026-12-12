@@ -1,5 +1,9 @@
 UBE: list of changes, newest first.
 
+- **0.0.122** (2026-12-12): `TypeName` keeps `Err`.
+  - `TypeName` of a Variant that holds an object cleared `Err` (fault since objects came). It keeps it now, as
+    in VB6.
+
 - **0.0.121** (2026-12-12): A variable passed to a ByRef Variant parameter is passed itself.
   - A variable of a type (a number, Boolean, String, Date or object; an element of an array or a member of a
     record too) passed to a ByRef Variant parameter is the variable itself, as in VB6: `Sub AddOne(V)` with
