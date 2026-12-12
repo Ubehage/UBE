@@ -1,5 +1,14 @@
 UBE: list of changes, newest first.
 
+- **0.0.128** (2026-12-12): predeclared objects.
+  - A class with `Attribute VB_PredeclaredId = True` in its file has an object under its own name, as in VB6:
+    `Kid.Name = "a"`, `Kid.Show`, `Set K = Kid`. It is made at its first use (also by `Kid Is Nothing`);
+    `Set Kid = Nothing` ends it and the next use makes a new one; `Set Kid = K` stores another. Inside the
+    class, `Me Is Kid` tells whether this is that object.
+  - A module's own variable of that name wins in that module; in other modules the object wins (VB6,
+    measured). A local `Dim Kid As Kid` hides it, as any local does.
+  - A class without it used as an object (`Other.Rename`) now gets a message that says it is a class.
+
 - **0.0.127** (2026-12-12): objects that only hold each other end while the program runs.
   - Two objects that hold each other (`Set A.Partner = B`, `Set B.Partner = A`), or one that holds itself,
     never reach a count of 0. VB6 keeps them until the program ends; UBE now finds them while it runs, so a

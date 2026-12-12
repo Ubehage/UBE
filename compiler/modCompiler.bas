@@ -115,6 +115,13 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
     Exit Function
   End If
 
+  'The objects of the classes that have one under their own name (VB_PredeclaredId), in hidden modules.
+  Index = AddPredeclaredObjects(Units, ModuleCount, Count)
+  If (Index <> 0) Then
+    CompileProgram = Rejected(Units(Index))
+    Exit Function
+  End If
+
   'The hidden procedures through which an object's members are found by name (late binding, modLate).
   Index = AddLateProcedures(Units, ModuleCount, Count)
   If (Index <> 0) Then
@@ -304,6 +311,89 @@ Private Function LoadModules(Units() As SourceUnit, ByVal First As Long, Modules
       End If
     Next Other
   Next Index
+End Function
+
+'Gives each class of the program with Attribute VB_PredeclaredId = True its object under the class's own name, as
+'VB6 does: a hidden module, after the program's modules, that holds Public <class> As New <class> (VB6, measured
+'2026-12-12: made at its first use, also by Is Nothing; Set <class> = Nothing ends it and the next use makes a
+'new one; Set <class> = K stores another). The library's units move up to make room; ModuleCount and Count
+'grow. Returns 0, or the number of a unit whose parse failed (its error is recorded).
+Private Function AddPredeclaredObjects(Units() As SourceUnit, ByRef ModuleCount As Long, ByRef Count As Long) As Long
+  Dim Classes() As Long
+  Dim Blank As SourceUnit
+  Dim Added As Long
+  Dim Index As Long
+  Dim Unit As Long
+  Dim Name As String
+  Dim Text As String
+
+  ReDim Classes(1 To ModuleCount) As Long
+  For Index = 1 To ModuleCount
+    If Units(Index).IsClass Then
+      If HasTrueAttribute(Units(Index), "vb_predeclaredid") Then
+        Added = (Added + 1)
+        Classes(Added) = Index
+      End If
+    End If
+  Next Index
+  If (Added = 0) Then Exit Function
+  ReDim Preserve Units(1 To (Count + Added)) As SourceUnit
+  For Index = Count To (ModuleCount + 1) Step -1
+    Units(Index + Added) = Units(Index)
+    Units(Index + Added).Index = (Index + Added)
+  Next Index
+  For Index = 1 To Added
+    Unit = (ModuleCount + Index)
+    Units(Unit) = Blank
+    Units(Unit).Path = Units(Classes(Index)).Path
+    Units(Unit).Index = Unit
+    Units(Unit).HoldsObject = True
+    Name = Units(Classes(Index)).ModuleName
+    Units(Unit).ModuleName = Name & " object"
+    Text = "Option Explicit" & vbCrLf & "Public " & Name & " As New " & Name & vbCrLf
+    ParseText Units(Unit), Text
+    If HasError(Units(Unit)) Then
+      AddPredeclaredObjects = Unit
+      Exit Function
+    End If
+  Next Index
+  ModuleCount = (ModuleCount + Added)
+  Count = (Count + Added)
+  For Index = 1 To Count
+    Units(Index).FirstLibrary = (ModuleCount + 1)
+  Next Index
+End Function
+
+'Gives an empty unit Text as its source, and scans and parses it.
+Private Sub ParseText(Unit As SourceUnit, ByVal Text As String)
+  Dim Points() As Long
+  Dim Length As Long
+  Dim Position As Long
+
+  Length = TextToCodePoints(Text, Points)
+  ReDim Unit.Text(0 To (Length - 1)) As Long
+  For Position = 0 To (Length - 1)
+    Unit.Text(Position) = Points(Position)
+  Next Position
+  Unit.TextLength = Length
+  ScanTokens Unit
+  If Not HasError(Unit) Then ParseModule Unit
+End Sub
+
+'Tells whether a module has Attribute <Folded name> = True.
+Private Function HasTrueAttribute(Unit As SourceUnit, ByVal Folded As String) As Boolean
+  Dim Node As Long
+
+  Node = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Node <> 0)
+    If (Unit.Nodes(Node).Kind = NODE_ATTRIBUTE) Then
+      If (TokenIs(Unit, Unit.Nodes(Node).Extra, Folded) And (Unit.Nodes(Node).Flags <> 0)) Then
+        HasTrueAttribute = TokenIs(Unit, Unit.Nodes(Node).Flags, "true")
+        Exit Function
+      End If
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
 End Function
 
 'Tells whether a unit sees the declarations of the unit numbered Other: every other module of the program

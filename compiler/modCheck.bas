@@ -251,6 +251,7 @@ Private Function AddForeignGroup(Target As SourceUnit, Source As SourceUnit) As 
   Group = AddNode(Target, NODE_FOREIGN, 1, Target.Root)
   Target.Nodes(Group).Flags = Source.Index
   Target.Nodes(Group).Extra = AddNameToken(Target, Source.ModuleName, 0, 0)
+  If Source.HoldsObject Then Target.Nodes(Group).Link = FOREIGN_OBJECT
   AddForeignGroup = Group
 End Function
 
@@ -656,6 +657,16 @@ Private Sub BuildScope(Unit As SourceUnit, Scope As NameScope)
   NewNameTable Scope.AmbiguousEnums
   NewNameTable Scope.Twins
   If (Len(Unit.ModuleName) > 0) Then AddName Scope.Modules, FoldName(Unit.ModuleName), Unit.Root
+  'The objects of predeclared classes first: their names win over other modules' (FOREIGN_OBJECT).
+  Node = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Node <> 0)
+    If (Unit.Nodes(Node).Kind = NODE_FOREIGN) Then
+      If (Unit.Nodes(Node).Link = FOREIGN_OBJECT) Then
+        If Not IsBelowProgram(Unit, Node) Then AddForeignNames Unit, Scope, Node, False
+      End If
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
     Select Case Unit.Nodes(Node).Kind
@@ -673,7 +684,9 @@ Private Sub BuildScope(Unit As SourceUnit, Scope As NameScope)
       Case NODE_TYPE
         AddFields Unit, Scope, Node
       Case NODE_FOREIGN
-        If Not IsBelowProgram(Unit, Node) Then AddForeignNames Unit, Scope, Node, False
+        If (Unit.Nodes(Node).Link <> FOREIGN_OBJECT) Then
+          If Not IsBelowProgram(Unit, Node) Then AddForeignNames Unit, Scope, Node, False
+        End If
     End Select
     Node = Unit.Nodes(Node).NextSibling
   Loop
@@ -791,7 +804,9 @@ Private Sub AddForeignNames(Unit As SourceUnit, Scope As NameScope, ByVal Group 
           AddName Scope.Foreign, Folded, Copy
         End If
       ElseIf Not Below Then
-        If (LookUp(Scope.Ambiguous, Folded) = 0) Then AddName Scope.Ambiguous, Folded, Copy
+        If (Unit.Nodes(Unit.Nodes(LookUp(Scope.Foreign, Folded)).Parent).Link <> FOREIGN_OBJECT) Then
+          If (LookUp(Scope.Ambiguous, Folded) = 0) Then AddName Scope.Ambiguous, Folded, Copy
+        End If
       End If
     End If
     Copy = Unit.Nodes(Copy).NextSibling
@@ -2141,6 +2156,11 @@ Private Function FindQualified(Unit As SourceUnit, Scope As NameScope, ByVal Qua
   End If
   Group = LookUp(Scope.Modules, TokenFolded(Unit, Qualifier))
   If (Group = 0) Then
+    If (FindClassNode(Unit, Qualifier) <> 0) Then
+      SetErrorAt Unit, Qualifier, TokenText(Unit, Qualifier) & " is a class, not an object: make one (Dim X As New " & TokenText(Unit, Qualifier) & _
+        "), or give the class Attribute VB_PredeclaredId = True for an object under its own name (VB6: Variable not defined)."
+      Exit Function
+    End If
     SetErrorAt Unit, Qualifier, "There is no module called """ & TokenText(Unit, Qualifier) & """."
     Exit Function
   End If

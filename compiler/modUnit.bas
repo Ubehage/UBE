@@ -325,6 +325,9 @@ Public Const RESUME_LABEL As Long = 2     'Resume <label>
 
 'Link of a NODE_FOREIGN that holds the Private declarations of its module (the other one holds the Public).
 Public Const FOREIGN_PRIVATE As Long = 1
+'Link of the NODE_FOREIGN of a predeclared class's object (SourceUnit.HoldsObject): its name wins over other
+'modules' Public names of that name (VB6, measured 2026-12-12), not over the module's own.
+Public Const FOREIGN_OBJECT As Long = 2
 
 'Flags of a NODE_ARGUMENT whose expression is only the name of a variable, passed to a ByRef parameter: the
 'variable itself is passed, not its value.
@@ -443,6 +446,7 @@ Public Type SourceUnit
                           'library's from it on (0 until the library is read)
   ModuleName As String    'its Attribute VB_Name, else the name the project gives it
   IsClass As Boolean      'a class module (a project's Class= line, a .cls file), not a module
+  HoldsObject As Boolean  'a hidden module that holds a predeclared class's object (modCompiler)
   Text() As Long          'the source as code points (from 0), then the text of tokens made by AddNameToken
   TextLength As Long      'the source's length
   AddedText As Long       'how many code points AddNameToken put after the source
