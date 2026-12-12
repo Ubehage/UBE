@@ -1708,7 +1708,7 @@ Private Function CheckRecordArgument(Unit As SourceUnit, ByVal Argument As Long,
 End Function
 
 'Checks an argument for a Variant parameter (VB6 takes any value there): a Variant variable or element for a
-'ByRef parameter is passed itself, a Function's Variant as it is; anything else gets a Variant of the call's
+'ByRef parameter is passed itself (not a field of an object), a Function's Variant as it is; anything else gets a Variant of the call's
 'own: a copy of a Variant (CONVERT_VARIANT_COPY; always for a ByVal parameter), or a number, Boolean or String
 'stored into it (CONVERT_TO_VARIANT, its VarType in Length). An argument for a ParamArray is always stored
 'into its element of the array the call makes (a copy: the callee only reads it so far). A record of another
@@ -1739,6 +1739,9 @@ Private Function CheckVariantArgument(Unit As SourceUnit, ByVal Argument As Long
       End If
       'The library only reads it (IsMissing, VarType): passed itself.
       Unit.Nodes(Argument).Flags = ARGUMENT_BY_REFERENCE
+    ElseIf IsClassMember(Unit, Unit.Nodes(Top).Member) Then
+      'A field of an object (X.Value, A(1).Value) is passed as a copy, as a property is (VB6, measured 2026-12-12).
+      Unit.Nodes(Argument).Size = CONVERT_VARIANT_COPY
     ElseIf (Unit.Nodes(Top).Kind = NODE_NAME) Then
       If (Unit.Nodes(Unit.Nodes(Top).Link).Kind = NODE_DIM) Then Unit.Nodes(Argument).Flags = ARGUMENT_BY_REFERENCE
     ElseIf IsElement(Unit, Top) Then
@@ -3643,38 +3646,79 @@ Public Function CheckClassRules(Unit As SourceUnit) As Boolean
   CheckClassRules = True
 End Function
 
-'Checks what an object of a class can hold so far (Unit.IsClass, after its types are known): its fields are
-'single variables, no arrays or records, and its procedures have no Static variables (in VB6 each object has
-'its own). Then lays the fields out (LayoutClass). Returns False after recording an error.
+'Checks what an object of a class can hold so far (Unit.IsClass, after its types are known): a variable of a
+'user-defined type is Private (a Variant may be Public), and its procedures have no Static variables (in VB6
+'each object has its own). Its fields are laid out once the sizes of arrays and records are known
+'(LayoutClasses). Returns False after recording an error.
 Public Function CheckClassFields(Unit As SourceUnit) As Boolean
   If Unit.IsClass Then
     CheckClassFields = CheckClassFieldTypes(Unit)
-    If CheckClassFields Then LayoutClass Unit
   Else
     CheckClassFields = True
   End If
 End Function
 
+'Lays out the fields of every class (LayoutClass), after the constants, array bounds and Types are worked out
+'(EvaluateAllConstants), and gives each copy of a Public field in another module (CopyClassMembers) its place.
+Public Sub LayoutClasses(Units() As SourceUnit, ByVal Count As Long)
+  Dim Index As Long
+  Dim Other As Long
+  Dim Group As Long
+  Dim Node As Long
+
+  For Index = 1 To Count
+    If Units(Index).IsClass Then LayoutClass Units(Index)
+  Next Index
+  For Index = 1 To Count
+    For Other = 1 To Count
+      If Units(Other).IsClass Then
+        Group = ClassNodeOf(Units(Index), Units(Other).Index)
+        If (Group <> 0) Then
+          Node = Units(Index).Nodes(Group).FirstChild
+          Do While (Node <> 0)
+            If (Units(Index).Nodes(Node).Kind = NODE_DIM) Then Units(Index).Nodes(Node).Offset = Units(Other).Nodes(Units(Index).Nodes(Node).Origin).Offset
+            Node = Units(Index).Nodes(Node).NextSibling
+          Loop
+        End If
+      End If
+    Next Other
+  Next Index
+End Sub
+
 'Lays out the fields of a class (its module variables) after the object's header (OBJECT_HEADER bytes: its
-'class's table, its count and two links, modEmit), each at a multiple of its own size: its offset in its Dim's
-'Offset, the object's size in the root's Size.
+'class's table, its count and two links, modEmit), each at a multiple of its alignment: a single value its
+'size, a record (also a Variant) its Type's, a fixed array its element's (it takes all its bytes), a dynamic
+'array 8 (the address of its block). Its offset goes in its Dim's Offset, the object's size in the root's Size.
 Private Sub LayoutClass(Unit As SourceUnit)
   Dim Node As Long
   Dim Size As Long
+  Dim Alignment As Long
   Dim Total As Long
 
   Total = OBJECT_HEADER
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
     If (Unit.Nodes(Node).Kind = NODE_DIM) Then
-      Size = (TypeBits(Unit.Nodes(Node).Flags) \ 8)
-      Total = (((Total + Size) - 1) \ Size) * Size
+      If (Unit.Nodes(Node).Flags = TYPE_RECORD) Then
+        Alignment = Unit.Nodes(Unit.Nodes(Node).Record).Offset
+        Size = Unit.Nodes(Unit.Nodes(Node).Record).Size
+      Else
+        Alignment = (TypeBits(Unit.Nodes(Node).Flags) \ 8)
+        Size = Alignment
+      End If
+      If (Unit.Nodes(Node).Bounds = DYNAMIC_BOUNDS) Then
+        Alignment = 8
+        Size = 8
+      ElseIf (Unit.Nodes(Node).Bounds <> 0) Then
+        Size = Unit.Nodes(Node).Size
+      End If
+      Total = RoundUp(Total, Alignment)
       Unit.Nodes(Node).Offset = Total
       Total = (Total + Size)
     End If
     Node = Unit.Nodes(Node).NextSibling
   Loop
-  Unit.Nodes(Unit.Root).Size = (((Total + 7) \ 8) * 8)
+  Unit.Nodes(Unit.Root).Size = RoundUp(Total, 8)
 End Sub
 
 'Checks the fields and Static variables of a class (CheckClassFields). Returns False after recording an error.
@@ -3685,12 +3729,11 @@ Private Function CheckClassFieldTypes(Unit As SourceUnit) As Boolean
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
     If (Unit.Nodes(Node).Kind = NODE_DIM) Then
-      If (Unit.Nodes(Node).Bounds <> 0) Then
-        SetErrorAt Unit, Unit.Nodes(Node).Token, "Arrays in a class are not supported yet."
-        Exit Function
-      ElseIf (Unit.Nodes(Node).Flags = TYPE_RECORD) Then
-        SetErrorAt Unit, Unit.Nodes(Node).Token, "Variables of a user-defined type in a class are not supported yet."
-        Exit Function
+      If ((Unit.Nodes(Node).Flags = TYPE_RECORD) And (Unit.Nodes(Node).Link = VARIABLE_PUBLIC)) Then
+        If Not IsVariantRecord(Unit, Unit.Nodes(Node).Record) Then
+          SetErrorAt Unit, Unit.Nodes(Node).Token, "A variable of a user-defined type in a class must be Private (VB6: Constants, fixed-length strings, arrays, user-defined types ... not allowed as Public members of object modules)."
+          Exit Function
+        End If
       End If
     ElseIf IsProcedure(Unit, Node) Then
       Statement = Unit.Nodes(Node).FirstChild
@@ -7374,7 +7417,10 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
           Exit Function
         End If
         If (Unit.Nodes(Node).Holder <> 0) Then
-          'Checked with its call.
+          'Checked with its call; a field of the object that is a Variant (A(1).Value) is read as one.
+          If ((Unit.Nodes(Node).Kind = NODE_MEMBER) And (Unit.Nodes(Node).Index = 0)) Then
+            If Not CheckRecordUse(Unit, Scope, Node, Top) Then Exit Function
+          End If
         ElseIf ((Unit.Nodes(Unit.Nodes(Node).Member).Bounds <> 0) And (Unit.Nodes(Node).Index = 0)) Then
           'A whole array after an element or a Function's record (T(1).V): only for LBound and UBound
           '(CheckArrayBound).

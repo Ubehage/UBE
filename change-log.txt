@@ -1,5 +1,16 @@
 UBE: list of changes, newest first.
 
+- **0.0.120** (2026-12-12): Arrays, records and Variants as fields of a class.
+  - A class's fields may be arrays (fixed and dynamic, of any type, also of objects and records), records and
+    Variants: `Private Items(1 To 3) As Long`, `Private Names() As String`, `Private P As Pair`,
+    `Public Value As Variant`. They work inside the class as a module's variables do (`ReDim Preserve`,
+    `Erase`, passing them ByRef), and a Public Variant field from outside (`X.Value = 5`, `A(1).Value * 2`,
+    `Set X.Value = Y`).
+  - As in VB6, `Class_Terminate` still sees the fields; then they end in the order they are declared, each
+    array's elements and record's members in their order.
+  - A Public Variant field passed ByRef is passed as a copy, as VB6 does.
+  - A Public array or record field in a class is refused, as VB6 refuses it.
+
 - **0.0.119** (2026-12-12): Objects in the middle of a name with dots.
   - A name with dots may go through any number of objects: `X.Other.Name`, `X.Kid.Kid.Name` (Property
     Gets), `R.First.Other.Name`, `A(1).Other.Name`, `Make().Kid.Name`, `Me.Other.Name`, and a Function or

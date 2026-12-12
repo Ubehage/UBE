@@ -213,6 +213,8 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
     CompileProgram = Rejected(Units(Index))
     Exit Function
   End If
+  'The places of the classes' fields, which may be arrays and records sized by those constants.
+  LayoutClasses Units, ModuleCount
   'The defaults of Optional parameters, which may use those constants.
   Index = EvaluateDefaults(Units, Count)
   If (Index <> 0) Then

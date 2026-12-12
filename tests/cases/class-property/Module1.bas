@@ -2,7 +2,6 @@ Attribute VB_Name = "Module1"
 Option Explicit
 
 Public Made As Long
-Public ThingStore As Variant
 Private mGlobal As Long
 
 Public Property Get Global1() As Long

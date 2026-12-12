@@ -6954,7 +6954,9 @@ Private Sub EmitClassRoutines(Unit As SourceUnit, State As EmitState)
   AddLine State, "  %value = ptrtoint ptr %p to i64"
   AddLine State, "  ret i64 %value"
   AddLine State, "}"
-  'Its fields: their Strings are given back, their objects lose a reference.
+  'Its fields, in the order they are declared (VB6, measured 2026-12-12): their Strings are given back, their
+  'objects lose a reference; an array's elements in their order, then a dynamic array's block; a record's
+  'members (also a Variant's) through its Type's free routine.
   AddLine State, ""
   AddLine State, "define internal void " & Prefix & ".fields(ptr %ctx, ptr %me) {"
   AddLine State, "entry:"
@@ -6962,7 +6964,14 @@ Private Sub EmitClassRoutines(Unit As SourceUnit, State As EmitState)
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
     If (Unit.Nodes(Node).Kind = NODE_DIM) Then
-      If (Unit.Nodes(Node).Flags = TYPE_STRING) Then
+      If (Unit.Nodes(Node).Bounds = DYNAMIC_BOUNDS) Then
+        If ElementsNeedRelease(Unit, Node) Then EmitReleaseDynamicElements Unit, State, Node, "%f" & CStr(Node)
+        AddLine State, "  call i32 @ube.array.erase(ptr %f" & CStr(Node) & ", ptr null)"
+      ElseIf (Unit.Nodes(Node).Bounds <> 0) Then
+        If ElementsNeedRelease(Unit, Node) Then EmitReleaseElements Unit, State, Node, "%f" & CStr(Node), "0", CStr(Unit.Nodes(Node).Size \ ElementBytes(Unit, Node)), False
+      ElseIf (Unit.Nodes(Node).Flags = TYPE_RECORD) Then
+        If RecordNeedsRoutines(Unit, Unit.Nodes(Node).Record) Then EmitFreeRecords Unit, State, Unit.Nodes(Node).Record, "%f" & CStr(Node), 1
+      ElseIf (Unit.Nodes(Node).Flags = TYPE_STRING) Then
         If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
         Temp = NewTemp(State)
         AddLine State, "  " & Temp & " = load i64, ptr %f" & CStr(Node)

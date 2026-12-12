@@ -2,8 +2,8 @@
 # (Pick(X).Count = Side(5)); a property passed ByRef is a copy (Get, no Let after); an error in Let leaves the
 # value; Let with an argument (Item(2) = 7); Exit Property; a Variant property with Let and Set; Name and
 # Me.Name inside the class; a module's property; Nothing.Name is error 91.
-# VB6's output, measured 2026-12-12 with a class that keeps its items in fields and its Variant in the module
-# (arrays and Variants in a class are not supported yet), and a Console module that writes a file.
+# VB6's output, measured 2026-12-12 (the class keeps its items in an array field and its Variant in a field),
+# with a Console module that writes a file.
 source = Program.UBE
 compiler-exit = 0
 program-exit = 0

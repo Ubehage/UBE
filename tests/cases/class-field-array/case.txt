@@ -1,4 +1,0 @@
-# An array field (not supported yet).
-source = Program.UBE
-compiler-exit = 1
-message = Arrays in a class are not supported yet.

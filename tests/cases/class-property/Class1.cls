@@ -16,9 +16,8 @@ Option Explicit
 Private mName As String
 Private mCount As Long
 Private mOther As Class1
-Private mItem1 As Long
-Private mItem2 As Long
-Private mItem3 As Long
+Private mItems(1 To 3) As Long
+Private mThing As Variant
 
 Private Sub Class_Initialize()
   Made = Made + 1
@@ -62,21 +61,11 @@ Public Property Set Other(ByVal Value As Class1)
 End Property
 
 Public Property Get Item(ByVal Index As Long) As Long
-  Select Case Index
-    Case 1: Item = mItem1
-    Case 2: Item = mItem2
-    Case 3: Item = mItem3
-    Case Else: Err.Raise 9
-  End Select
+  Item = mItems(Index)
 End Property
 
 Public Property Let Item(ByVal Index As Long, ByVal Value As Long)
-  Select Case Index
-    Case 1: mItem1 = Value
-    Case 2: mItem2 = Value
-    Case 3: mItem3 = Value
-    Case Else: Err.Raise 9
-  End Select
+  mItems(Index) = Value
 End Property
 
 Public Property Get Early() As Long
@@ -86,17 +75,17 @@ Public Property Get Early() As Long
 End Property
 
 Public Property Get Thing() As Variant
-  If IsObject(ThingStore) Then Set Thing = ThingStore Else Thing = ThingStore
+  If IsObject(mThing) Then Set Thing = mThing Else Thing = mThing
 End Property
 
 Public Property Let Thing(ByVal Value As Variant)
   Console.WriteLine "  let Thing"
-  ThingStore = Value
+  mThing = Value
 End Property
 
 Public Property Set Thing(ByVal Value As Variant)
   Console.WriteLine "  set Thing"
-  Set ThingStore = Value
+  Set mThing = Value
 End Property
 
 Public Sub Show()
