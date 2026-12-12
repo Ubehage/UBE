@@ -1,5 +1,17 @@
 UBE: list of changes, newest first.
 
+- **0.0.127** (2026-12-12): objects that only hold each other end while the program runs.
+  - Two objects that hold each other (`Set A.Partner = B`, `Set B.Partner = A`), or one that holds itself,
+    never reach a count of 0. VB6 keeps them until the program ends; UBE now finds them while it runs, so a
+    program that makes many of them no longer runs out of memory. They are found through object fields,
+    Variant fields, arrays of objects (fixed and dynamic) and records in a class.
+  - Their `Class_Terminate`s run (newest first), then their fields are emptied and their memory given back.
+    An object whose `Class_Terminate` stores `Me` somewhere keeps living, with all its fields empty, as after
+    `New`. Objects still in use (in a variable, an array, a Variant, a record, a `With`, a temporary) are
+    never touched.
+  - The search runs inside `New` when the number of living objects reaches 10000, then twice the number
+    left; what is left at the program's end ends as before (as in VB6).
+
 - **0.0.126** (2026-12-12): `With` on objects.
   - `With K ... End With` works on an object as on a record: `.Name = "a"`, `.Run`, `.Twice(2)`,
     `Set .Partner = New Kid`, `.Partner.Name`, `With .Partner` inside. Also `With New Kid`, `With MakeKid()`,

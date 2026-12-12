@@ -48,6 +48,16 @@ Private Const LIBRARY_STACK As Long = 65536
 'How deep objects may end inside objects that are ending (a field's object as its holder ends) before the next
 'ones wait for the outermost release (@ube.obj.release): a long chain uses little stack.
 Private Const OBJECT_NESTING As Long = 64
+'The cycle collector (@ube.gc.collect): it runs when a New finds this many objects alive or more, and next when
+'twice as many are alive as it left (so its work per object made stays small). While it runs, an object it
+'reached has this bit in its count (counts never come near it); the objects it frees are held by this many
+'references while their Terminates run, so none ends on its own meanwhile.
+Private Const COLLECT_START As Long = 10000
+Private Const COLLECT_MARK As String = "2305843009213693952"
+Private Const COLLECT_UNMARK As String = "-2305843009213693953"
+Private Const COLLECT_HOLD As String = "1099511627776"
+'Where a class's entry (@m<c>.meta) keeps the routine that shows the collector the objects its fields hold.
+Private Const META_VISIT As Long = 48
 
 'The thread's context (%ctx): the number of the last run-time error (i32, Err) at 0, WasError's flag (i8,
 '1 after an error until WasError reads it) at CONTEXT_WAS_ERROR, the raising flag (i8, 1 while a procedure
@@ -340,6 +350,7 @@ Public Function EmitShared(ByVal UsesDivide As Boolean) As String
   EmitArrayRoutines State
   EmitCurrencyRoutines State
   EmitObjectRoutines State
+  EmitCollectorRoutines State
   EmitLateRoutine State
   ReDim Preserve State.Lines(0 To (State.Count - 1)) As String
   EmitShared = Join(State.Lines, vbLf) & vbLf
@@ -371,6 +382,7 @@ Private Sub EmitObjectRoutines(State As EmitState)
   AddLine State, "@ube.obj.waiting = internal global ptr null"
   AddLine State, "@ube.obj.depth = internal global i64 0"
   AddLine State, "@ube.obj.ending = internal global i8 0"
+  AddLine State, "@ube.obj.live = internal global i64 0"
   AddLine State, ""
   AddLine State, "define internal void @ube.obj.addref(i64 %object) nounwind {"
   AddLine State, "entry:"
@@ -400,11 +412,17 @@ Private Sub EmitObjectRoutines(State As EmitState)
   AddLine State, "  br label %first"
   AddLine State, "first:"
   AddLine State, "  store ptr %p, ptr @ube.obj.head"
+  AddLine State, "  %live = load i64, ptr @ube.obj.live"
+  AddLine State, "  %more = add i64 %live, 1"
+  AddLine State, "  store i64 %more, ptr @ube.obj.live"
   AddLine State, "  ret void"
   AddLine State, "}"
   AddLine State, ""
   AddLine State, "define internal void @ube.obj.unlink(ptr %p) nounwind {"
   AddLine State, "entry:"
+  AddLine State, "  %live = load i64, ptr @ube.obj.live"
+  AddLine State, "  %fewer = sub i64 %live, 1"
+  AddLine State, "  store i64 %fewer, ptr @ube.obj.live"
   AddLine State, "  %prevp = getelementptr i8, ptr %p, i64 16"
   AddLine State, "  %prev = load ptr, ptr %prevp"
   AddLine State, "  %nextp = getelementptr i8, ptr %p, i64 24"
@@ -547,6 +565,8 @@ Private Sub EmitObjectRoutines(State As EmitState)
   AddLine State, ""
   AddLine State, "define internal void @ube.obj.leftovers(ptr %ctx) {"
   AddLine State, "entry:"
+  'No collecting any more: what is left ends here, as in VB6.
+  AddLine State, "  store i8 1, ptr @ube.gc.busy"
   AddLine State, "  %first = load ptr, ptr @ube.obj.head"
   AddLine State, "  br label %hold"
   AddLine State, "hold:"
@@ -572,6 +592,320 @@ Private Sub EmitObjectRoutines(State As EmitState)
   AddLine State, "  br label %walk"
   AddLine State, "done:"
   AddLine State, "  store i8 1, ptr @ube.obj.ending"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+End Sub
+
+'Writes the cycle collector (owner, 2026-12-12: "Collector + VB6 at end"): objects that only hold each other
+'(a cycle nothing else reaches) end while the program runs, not only at its end.
+'@ube.gc.child(object, mode) is what a class's visit routine (@m<c>.visit, META_VISIT) does with each object its
+'fields hold: mode 1 takes a reference away, 2 gives it back, 3 marks the object and puts it on the mark stack
+'(@ube.gc.push; without memory for the stack the collector frees nothing: @ube.gc.failed).
+'@ube.gc.visit(object, mode) calls the object's visit routine.
+'@ube.gc.collect(ctx), from a New when @ube.obj.live reaches @ube.gc.next: with the references the objects in
+'the list hold of each other taken away, an object whose count is still above 0 is held from outside (a
+'variable, a temporary, an object that is ending, a field the visit routines do not show: such an object is
+'kept, never freed too early); every object reached from those is marked; the references are given back. The
+'objects not marked are cycles nothing reaches: out of the list, held (COLLECT_HOLD), their Class_Terminates run
+'(newest first, as at the program's end), then their fields are emptied (their objects lose a reference), then
+'each is freed; one whose Terminate made it reachable again (stored Me) keeps living, emptied. It does nothing
+'while it runs already, or once the program is ending (@ube.obj.leftovers).
+Private Sub EmitCollectorRoutines(State As EmitState)
+  AddLine State, ""
+  AddLine State, "@ube.gc.busy = internal global i8 0"
+  AddLine State, "@ube.gc.failed = internal global i8 0"
+  AddLine State, "@ube.gc.next = internal global i64 " & CStr(COLLECT_START)
+  AddLine State, "@ube.gc.stack = internal global ptr null"
+  AddLine State, "@ube.gc.size = internal global i64 0"
+  AddLine State, "@ube.gc.top = internal global i64 0"
+  AddLine State, ""
+  AddLine State, "define internal void @ube.gc.push(ptr %p) {"
+  AddLine State, "entry:"
+  AddLine State, "  %top = load i64, ptr @ube.gc.top"
+  AddLine State, "  %size = load i64, ptr @ube.gc.size"
+  AddLine State, "  %full = icmp eq i64 %top, %size"
+  AddLine State, "  br i1 %full, label %grow, label %put"
+  AddLine State, "grow:"
+  AddLine State, "  %twice = shl i64 %size, 1"
+  AddLine State, "  %small = icmp ult i64 %twice, 1024"
+  AddLine State, "  %newsize = select i1 %small, i64 1024, i64 %twice"
+  AddLine State, "  %bytes = shl i64 %newsize, 3"
+  AddLine State, "  %new = call ptr @ube.heap.allocate(i64 %bytes)"
+  AddLine State, "  %nomemory = icmp eq ptr %new, null"
+  AddLine State, "  br i1 %nomemory, label %failed, label %move"
+  AddLine State, "failed:"
+  AddLine State, "  store i8 1, ptr @ube.gc.failed"
+  AddLine State, "  ret void"
+  AddLine State, "move:"
+  AddLine State, "  %old = load ptr, ptr @ube.gc.stack"
+  AddLine State, "  %hadold = icmp ne ptr %old, null"
+  AddLine State, "  br i1 %hadold, label %copy, label %stored"
+  AddLine State, "copy:"
+  AddLine State, "  %oldbytes = shl i64 %top, 3"
+  AddLine State, "  call void @llvm.memmove.p0.p0.i64(ptr %new, ptr %old, i64 %oldbytes, i1 false)"
+  AddLine State, "  call void @ube.heap.free(ptr %old)"
+  AddLine State, "  br label %stored"
+  AddLine State, "stored:"
+  AddLine State, "  store ptr %new, ptr @ube.gc.stack"
+  AddLine State, "  store i64 %newsize, ptr @ube.gc.size"
+  AddLine State, "  br label %put"
+  AddLine State, "put:"
+  AddLine State, "  %stack = load ptr, ptr @ube.gc.stack"
+  AddLine State, "  %slot = getelementptr ptr, ptr %stack, i64 %top"
+  AddLine State, "  store ptr %p, ptr %slot"
+  AddLine State, "  %next = add i64 %top, 1"
+  AddLine State, "  store i64 %next, ptr @ube.gc.top"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+  AddLine State, ""
+  AddLine State, "define internal void @ube.gc.child(i64 %object, i64 %mode) {"
+  AddLine State, "entry:"
+  AddLine State, "  %none = icmp eq i64 %object, 0"
+  AddLine State, "  br i1 %none, label %done, label %some"
+  AddLine State, "some:"
+  AddLine State, "  %p = inttoptr i64 %object to ptr"
+  AddLine State, "  %countp = getelementptr i8, ptr %p, i64 8"
+  AddLine State, "  %count = load i64, ptr %countp"
+  AddLine State, "  switch i64 %mode, label %mark [ i64 1, label %down i64 2, label %up ]"
+  AddLine State, "down:"
+  AddLine State, "  %less = sub i64 %count, 1"
+  AddLine State, "  store i64 %less, ptr %countp"
+  AddLine State, "  br label %done"
+  AddLine State, "up:"
+  AddLine State, "  %more = add i64 %count, 1"
+  AddLine State, "  store i64 %more, ptr %countp"
+  AddLine State, "  br label %done"
+  AddLine State, "mark:"
+  AddLine State, "  %bit = and i64 %count, " & COLLECT_MARK
+  AddLine State, "  %marked = icmp ne i64 %bit, 0"
+  AddLine State, "  br i1 %marked, label %done, label %reached"
+  AddLine State, "reached:"
+  AddLine State, "  %with = or i64 %count, " & COLLECT_MARK
+  AddLine State, "  store i64 %with, ptr %countp"
+  AddLine State, "  call void @ube.gc.push(ptr %p)"
+  AddLine State, "  br label %done"
+  AddLine State, "done:"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+  AddLine State, ""
+  AddLine State, "define internal void @ube.gc.visit(ptr %p, i64 %mode) {"
+  AddLine State, "entry:"
+  AddLine State, "  %vtable = load ptr, ptr %p"
+  AddLine State, "  %metap = getelementptr i8, ptr %vtable, i64 -8"
+  AddLine State, "  %meta = load ptr, ptr %metap"
+  AddLine State, "  %visitp = getelementptr i8, ptr %meta, i64 " & CStr(META_VISIT)
+  AddLine State, "  %visit = load ptr, ptr %visitp"
+  AddLine State, "  call void %visit(ptr %p, i64 %mode)"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+  EmitCollectRoutine State
+End Sub
+
+'Writes @ube.gc.collect (EmitCollectorRoutines).
+Private Sub EmitCollectRoutine(State As EmitState)
+  AddLine State, ""
+  AddLine State, "define internal void @ube.gc.collect(ptr %ctx) {"
+  AddLine State, "entry:"
+  AddLine State, "  %gheadp = alloca ptr"
+  AddLine State, "  %gtailp = alloca ptr"
+  AddLine State, "  store ptr null, ptr %gheadp"
+  AddLine State, "  store ptr null, ptr %gtailp"
+  AddLine State, "  %busy = load i8, ptr @ube.gc.busy"
+  AddLine State, "  %ended = load i8, ptr @ube.obj.ending"
+  AddLine State, "  %either = or i8 %busy, %ended"
+  AddLine State, "  %skip = icmp ne i8 %either, 0"
+  AddLine State, "  br i1 %skip, label %out, label %start"
+  AddLine State, "start:"
+  AddLine State, "  store i8 1, ptr @ube.gc.busy"
+  AddLine State, "  store i8 0, ptr @ube.gc.failed"
+  AddLine State, "  store i64 0, ptr @ube.gc.top"
+  AddLine State, "  %first = load ptr, ptr @ube.obj.head"
+  AddLine State, "  br label %down"
+  'Every reference an object in the list holds of another is taken away.
+  AddLine State, "down:"
+  AddLine State, "  %d = phi ptr [ %first, %start ], [ %dnext, %downone ]"
+  AddLine State, "  %dnone = icmp eq ptr %d, null"
+  AddLine State, "  br i1 %dnone, label %roots, label %downone"
+  AddLine State, "downone:"
+  AddLine State, "  call void @ube.gc.visit(ptr %d, i64 1)"
+  AddLine State, "  %dnextp = getelementptr i8, ptr %d, i64 24"
+  AddLine State, "  %dnext = load ptr, ptr %dnextp"
+  AddLine State, "  br label %down"
+  'An object still counted is held from outside: it and all it reaches are marked.
+  AddLine State, "roots:"
+  AddLine State, "  %r = phi ptr [ %first, %down ], [ %rnext, %rootnext ]"
+  AddLine State, "  %rnone = icmp eq ptr %r, null"
+  AddLine State, "  br i1 %rnone, label %up, label %rootone"
+  AddLine State, "rootone:"
+  AddLine State, "  %rcountp = getelementptr i8, ptr %r, i64 8"
+  AddLine State, "  %rcount = load i64, ptr %rcountp"
+  AddLine State, "  %rheld = icmp ne i64 %rcount, 0"
+  AddLine State, "  %rbit = and i64 %rcount, " & COLLECT_MARK
+  AddLine State, "  %rnew = icmp eq i64 %rbit, 0"
+  AddLine State, "  %rroot = and i1 %rheld, %rnew"
+  AddLine State, "  br i1 %rroot, label %rootmark, label %rootnext"
+  AddLine State, "rootmark:"
+  AddLine State, "  %rwith = or i64 %rcount, " & COLLECT_MARK
+  AddLine State, "  store i64 %rwith, ptr %rcountp"
+  AddLine State, "  call void @ube.gc.push(ptr %r)"
+  AddLine State, "  br label %drain"
+  AddLine State, "drain:"
+  AddLine State, "  %top = load i64, ptr @ube.gc.top"
+  AddLine State, "  %drained = icmp eq i64 %top, 0"
+  AddLine State, "  br i1 %drained, label %rootnext, label %pop"
+  AddLine State, "pop:"
+  AddLine State, "  %below = sub i64 %top, 1"
+  AddLine State, "  store i64 %below, ptr @ube.gc.top"
+  AddLine State, "  %stack = load ptr, ptr @ube.gc.stack"
+  AddLine State, "  %slot = getelementptr ptr, ptr %stack, i64 %below"
+  AddLine State, "  %o = load ptr, ptr %slot"
+  AddLine State, "  call void @ube.gc.visit(ptr %o, i64 3)"
+  AddLine State, "  br label %drain"
+  AddLine State, "rootnext:"
+  AddLine State, "  %rnextp = getelementptr i8, ptr %r, i64 24"
+  AddLine State, "  %rnext = load ptr, ptr %rnextp"
+  AddLine State, "  br label %roots"
+  'The references are given back.
+  AddLine State, "up:"
+  AddLine State, "  %u = phi ptr [ %first, %roots ], [ %unext, %upone ]"
+  AddLine State, "  %unone = icmp eq ptr %u, null"
+  AddLine State, "  br i1 %unone, label %sortstart, label %upone"
+  AddLine State, "upone:"
+  AddLine State, "  call void @ube.gc.visit(ptr %u, i64 2)"
+  AddLine State, "  %unextp = getelementptr i8, ptr %u, i64 24"
+  AddLine State, "  %unext = load ptr, ptr %unextp"
+  AddLine State, "  br label %up"
+  'The marked objects lose their mark; the others leave the list for the list of cycles, in the same order.
+  AddLine State, "sortstart:"
+  AddLine State, "  %failedflag = load i8, ptr @ube.gc.failed"
+  AddLine State, "  %keepall = icmp ne i8 %failedflag, 0"
+  AddLine State, "  br label %sort"
+  AddLine State, "sort:"
+  AddLine State, "  %s = phi ptr [ %first, %sortstart ], [ %snext, %sortkeep ], [ %snext, %gset ]"
+  AddLine State, "  %snone = icmp eq ptr %s, null"
+  AddLine State, "  br i1 %snone, label %ending, label %sortone"
+  AddLine State, "sortone:"
+  AddLine State, "  %snextp = getelementptr i8, ptr %s, i64 24"
+  AddLine State, "  %snext = load ptr, ptr %snextp"
+  AddLine State, "  %scountp = getelementptr i8, ptr %s, i64 8"
+  AddLine State, "  %scount = load i64, ptr %scountp"
+  AddLine State, "  %sbit = and i64 %scount, " & COLLECT_MARK
+  AddLine State, "  %smarked = icmp ne i64 %sbit, 0"
+  AddLine State, "  %skeep = or i1 %smarked, %keepall"
+  AddLine State, "  br i1 %skeep, label %sortkeep, label %sortcycle"
+  AddLine State, "sortkeep:"
+  AddLine State, "  %sclear = and i64 %scount, " & COLLECT_UNMARK
+  AddLine State, "  store i64 %sclear, ptr %scountp"
+  AddLine State, "  br label %sort"
+  AddLine State, "sortcycle:"
+  AddLine State, "  call void @ube.obj.unlink(ptr %s)"
+  AddLine State, "  store ptr null, ptr %snextp"
+  AddLine State, "  %gtail = load ptr, ptr %gtailp"
+  AddLine State, "  %gfirst = icmp eq ptr %gtail, null"
+  AddLine State, "  br i1 %gfirst, label %ghead, label %gappend"
+  AddLine State, "ghead:"
+  AddLine State, "  store ptr %s, ptr %gheadp"
+  AddLine State, "  br label %gset"
+  AddLine State, "gappend:"
+  AddLine State, "  %gtailnextp = getelementptr i8, ptr %gtail, i64 24"
+  AddLine State, "  store ptr %s, ptr %gtailnextp"
+  AddLine State, "  br label %gset"
+  AddLine State, "gset:"
+  AddLine State, "  store ptr %s, ptr %gtailp"
+  AddLine State, "  br label %sort"
+  'The cycles: held, then their Terminates, then their fields, then their memory.
+  AddLine State, "ending:"
+  AddLine State, "  %g0 = load ptr, ptr %gheadp"
+  AddLine State, "  %nocycles = icmp eq ptr %g0, null"
+  AddLine State, "  br i1 %nocycles, label %finish, label %hold"
+  AddLine State, "hold:"
+  AddLine State, "  %h = phi ptr [ %g0, %ending ], [ %hnext, %holdone ]"
+  AddLine State, "  %hnone = icmp eq ptr %h, null"
+  AddLine State, "  br i1 %hnone, label %terminates, label %holdone"
+  AddLine State, "holdone:"
+  AddLine State, "  %hcountp = getelementptr i8, ptr %h, i64 8"
+  AddLine State, "  %hcount = load i64, ptr %hcountp"
+  AddLine State, "  %hheld = add i64 %hcount, " & COLLECT_HOLD
+  AddLine State, "  store i64 %hheld, ptr %hcountp"
+  AddLine State, "  %hnextp = getelementptr i8, ptr %h, i64 24"
+  AddLine State, "  %hnext = load ptr, ptr %hnextp"
+  AddLine State, "  br label %hold"
+  AddLine State, "terminates:"
+  AddLine State, "  %raisingp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
+  AddLine State, "  %raising = load i8, ptr %raisingp"
+  AddLine State, "  store i8 0, ptr %raisingp"
+  AddLine State, "  br label %term"
+  AddLine State, "term:"
+  AddLine State, "  %t = phi ptr [ %g0, %terminates ], [ %tnext, %termone ]"
+  AddLine State, "  %tnone = icmp eq ptr %t, null"
+  AddLine State, "  br i1 %tnone, label %empty, label %termone"
+  AddLine State, "termone:"
+  AddLine State, "  call void @ube.obj.terminate(ptr %ctx, ptr %t)"
+  AddLine State, "  %tnextp = getelementptr i8, ptr %t, i64 24"
+  AddLine State, "  %tnext = load ptr, ptr %tnextp"
+  AddLine State, "  br label %term"
+  AddLine State, "empty:"
+  AddLine State, "  %e = phi ptr [ %g0, %term ], [ %enext, %emptyone ]"
+  AddLine State, "  %enone = icmp eq ptr %e, null"
+  AddLine State, "  br i1 %enone, label %free, label %emptyone"
+  AddLine State, "emptyone:"
+  AddLine State, "  %evtable = load ptr, ptr %e"
+  AddLine State, "  %emetap = getelementptr i8, ptr %evtable, i64 -8"
+  AddLine State, "  %emeta = load ptr, ptr %emetap"
+  AddLine State, "  %efieldsp = getelementptr i8, ptr %emeta, i64 24"
+  AddLine State, "  %efields = load ptr, ptr %efieldsp"
+  AddLine State, "  call void %efields(ptr %ctx, ptr %e)"
+  'All 0 again, as after New: one whose Terminate stored Me lives on, and its fields must not point to what was
+  'given back.
+  AddLine State, "  %esizep = getelementptr i8, ptr %emeta, i64 8"
+  AddLine State, "  %esize = load i64, ptr %esizep"
+  AddLine State, "  %efieldbytes = sub i64 %esize, " & CStr(OBJECT_HEADER)
+  AddLine State, "  %efieldstart = getelementptr i8, ptr %e, i64 " & CStr(OBJECT_HEADER)
+  AddLine State, "  call void @llvm.memset.p0.i64(ptr %efieldstart, i8 0, i64 %efieldbytes, i1 false)"
+  AddLine State, "  %enextp = getelementptr i8, ptr %e, i64 24"
+  AddLine State, "  %enext = load ptr, ptr %enextp"
+  AddLine State, "  br label %empty"
+  AddLine State, "free:"
+  AddLine State, "  %f = phi ptr [ %g0, %empty ], [ %fnext, %freed ], [ %fnext, %kept ]"
+  AddLine State, "  %fnone = icmp eq ptr %f, null"
+  AddLine State, "  br i1 %fnone, label %restore, label %freeone"
+  AddLine State, "freeone:"
+  AddLine State, "  %fnextp = getelementptr i8, ptr %f, i64 24"
+  AddLine State, "  %fnext = load ptr, ptr %fnextp"
+  AddLine State, "  %fcountp = getelementptr i8, ptr %f, i64 8"
+  AddLine State, "  %fcount = load i64, ptr %fcountp"
+  AddLine State, "  %fleft = sub i64 %fcount, " & COLLECT_HOLD
+  AddLine State, "  store i64 %fleft, ptr %fcountp"
+  AddLine State, "  %fgone = icmp eq i64 %fleft, 0"
+  AddLine State, "  br i1 %fgone, label %freed, label %kept"
+  AddLine State, "freed:"
+  AddLine State, "  call void @ube.heap.free(ptr %f)"
+  AddLine State, "  br label %free"
+  AddLine State, "kept:"
+  AddLine State, "  call void @ube.obj.link(ptr %f)"
+  AddLine State, "  br label %free"
+  AddLine State, "restore:"
+  AddLine State, "  store i8 %raising, ptr %raisingp"
+  AddLine State, "  br label %finish"
+  'The mark stack goes back; the next collection waits until twice as many objects are alive.
+  AddLine State, "finish:"
+  AddLine State, "  %oldstack = load ptr, ptr @ube.gc.stack"
+  AddLine State, "  %hadstack = icmp ne ptr %oldstack, null"
+  AddLine State, "  br i1 %hadstack, label %freestack, label %again"
+  AddLine State, "freestack:"
+  AddLine State, "  call void @ube.heap.free(ptr %oldstack)"
+  AddLine State, "  store ptr null, ptr @ube.gc.stack"
+  AddLine State, "  store i64 0, ptr @ube.gc.size"
+  AddLine State, "  br label %again"
+  AddLine State, "again:"
+  AddLine State, "  %live = load i64, ptr @ube.obj.live"
+  AddLine State, "  %twice = shl i64 %live, 1"
+  AddLine State, "  %low = icmp ult i64 %twice, " & CStr(COLLECT_START)
+  AddLine State, "  %nextat = select i1 %low, i64 " & CStr(COLLECT_START) & ", i64 %twice"
+  AddLine State, "  store i64 %nextat, ptr @ube.gc.next"
+  AddLine State, "  store i8 0, ptr @ube.gc.busy"
+  AddLine State, "  br label %out"
+  AddLine State, "out:"
   AddLine State, "  ret void"
   AddLine State, "}"
 End Sub
@@ -7649,8 +7983,8 @@ Private Sub EmitClassRoutines(Unit As SourceUnit, State As EmitState)
   'The class's name as a String's constant (its length, then its characters and a 0), for TypeName.
   AddLine State, Prefix & ".name = private unnamed_addr constant <{ i64, [" & CStr(Len(Unit.ModuleName) + 1) & " x i16] }> <{ i64 " & _
     CStr(Len(Unit.ModuleName)) & ", [" & CStr(Len(Unit.ModuleName) + 1) & " x i16] [" & NameCharacters(Unit.ModuleName) & "] }>, align 8"
-  AddLine State, Prefix & ".meta = internal constant { ptr, i64, ptr, ptr, ptr, ptr } { ptr getelementptr (i8, ptr " & Prefix & ".name, i64 8), i64 " & _
-    CStr(Unit.Nodes(Unit.Root).Size) & ", ptr " & Terminate & ", ptr " & Prefix & ".fields, ptr " & TerminateFrame & ", ptr " & Prefix & ".late }"
+  AddLine State, Prefix & ".meta = internal constant { ptr, i64, ptr, ptr, ptr, ptr, ptr } { ptr getelementptr (i8, ptr " & Prefix & ".name, i64 8), i64 " & _
+    CStr(Unit.Nodes(Unit.Root).Size) & ", ptr " & Terminate & ", ptr " & Prefix & ".fields, ptr " & TerminateFrame & ", ptr " & Prefix & ".late, ptr " & Prefix & ".visit }"
   EmitLateTable Unit, State
   AddLine State, Prefix & ".table = internal constant { ptr, ptr, ptr, ptr } { ptr " & Prefix & ".meta, ptr null, ptr null, ptr null }"
   'New: the object, all 0, with one reference (the variable's), in the list; then its Class_Initialize. When
@@ -7659,6 +7993,15 @@ Private Sub EmitClassRoutines(Unit As SourceUnit, State As EmitState)
   AddLine State, ""
   AddLine State, "define internal i64 " & Prefix & ".new(ptr %ctx) {"
   AddLine State, "entry:"
+  'A collection first, when as many objects are alive as @ube.gc.next says (EmitCollectorRoutines).
+  AddLine State, "  %live = load i64, ptr @ube.obj.live"
+  AddLine State, "  %due = load i64, ptr @ube.gc.next"
+  AddLine State, "  %collect = icmp uge i64 %live, %due"
+  AddLine State, "  br i1 %collect, label %collecting, label %allocate"
+  AddLine State, "collecting:"
+  AddLine State, "  call void @ube.gc.collect(ptr %ctx)"
+  AddLine State, "  br label %allocate"
+  AddLine State, "allocate:"
   AddLine State, "  %p = call ptr @ube.heap.allocate(i64 " & CStr(Unit.Nodes(Unit.Root).Size) & ")"
   AddLine State, "  %none = icmp eq ptr %p, null"
   AddLine State, "  br i1 %none, label %nomemory, label %made"
@@ -7730,6 +8073,139 @@ Private Sub EmitClassRoutines(Unit As SourceUnit, State As EmitState)
   Loop
   AddLine State, "  ret void"
   AddLine State, "}"
+  EmitVisitRoutine Unit, State
+End Sub
+
+'Writes a class's visit routine (@m<c>.visit(object, mode), EmitCollectorRoutines): every object its fields
+'hold, also in Variants, records and arrays (fixed and dynamic) of them, goes to @ube.gc.child with the mode.
+Private Sub EmitVisitRoutine(Unit As SourceUnit, State As EmitState)
+  Dim Node As Long
+
+  AddLine State, ""
+  AddLine State, "define internal void @m" & CStr(Unit.Index) & ".visit(ptr %me, i64 %mode) {"
+  AddLine State, "entry:"
+  Node = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Node <> 0)
+    If (Unit.Nodes(Node).Kind = NODE_DIM) Then
+      If CanHoldObject(Unit, Node, 0) Then
+        AddLine State, "  %f" & CStr(Node) & " = getelementptr i8, ptr %me, i64 " & CStr(Unit.Nodes(Node).Offset)
+        EmitVisitPlace Unit, State, Node, "%f" & CStr(Node), True
+      End If
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+  AddLine State, "  ret void"
+  AddLine State, "}"
+End Sub
+
+'Tells whether a field or a record's member (Member: its Dim) can hold an object: an object, a Variant, or a
+'record (or array) with one in it, Depth records down (a Type cannot hold itself; the search ends at 1000).
+Private Function CanHoldObject(Unit As SourceUnit, ByVal Member As Long, ByVal Depth As Long) As Boolean
+  Dim Inner As Long
+
+  If (Depth > 1000) Then Exit Function
+  If (Unit.Nodes(Member).Flags = TYPE_OBJECT) Then
+    CanHoldObject = True
+  ElseIf (Unit.Nodes(Member).Flags = TYPE_RECORD) Then
+    If IsVariantRecord(Unit, Unit.Nodes(Member).Record) Then
+      CanHoldObject = True
+      Exit Function
+    End If
+    Inner = Unit.Nodes(Unit.Nodes(Member).Record).FirstChild
+    Do While (Inner <> 0)
+      If (Unit.Nodes(Inner).Kind = NODE_DIM) Then
+        If CanHoldObject(Unit, Inner, (Depth + 1)) Then
+          CanHoldObject = True
+          Exit Function
+        End If
+      End If
+      Inner = Unit.Nodes(Inner).NextSibling
+    Loop
+  End If
+End Function
+
+'Writes the visit (EmitVisitRoutine) of what a field or member holds (Member: its Dim; Place: its address):
+'Whole, the field or member itself (all elements of an array, a dynamic one's from its block); else one element
+'or a plain field: its object, or the objects of its record.
+Private Sub EmitVisitPlace(Unit As SourceUnit, State As EmitState, ByVal Member As Long, ByVal Place As String, ByVal Whole As Boolean)
+  Dim Name As String
+  Dim Label As String
+  Dim Loop1 As String
+  Dim Element As String
+  Dim Stride As Long
+
+  If (Unit.Nodes(Member).Flags = TYPE_RECORD) Then Stride = Unit.Nodes(Unit.Nodes(Member).Record).Size Else Stride = 8
+  If (Whole And (Unit.Nodes(Member).Bounds = DYNAMIC_BOUNDS)) Then
+    'A dynamic array: its block (null before ReDim) has the number of elements at 8 and their address at 32.
+    Name = NewTemp(State)
+    Label = Mid$(Name, 2)
+    AddLine State, "  " & Name & ".block = load ptr, ptr " & Place
+    AddLine State, "  " & Name & ".has = icmp ne ptr " & Name & ".block, null"
+    AddLine State, "  br i1 " & Name & ".has, label %" & Label & ".count, label %" & Label & ".after"
+    AddLine State, Label & ".count:"
+    AddLine State, "  " & Name & ".totalp = getelementptr i8, ptr " & Name & ".block, i64 8"
+    AddLine State, "  " & Name & ".total = load i64, ptr " & Name & ".totalp"
+    AddLine State, "  " & Name & ".datap = getelementptr i8, ptr " & Name & ".block, i64 32"
+    AddLine State, "  " & Name & ".data = load ptr, ptr " & Name & ".datap"
+    AddLine State, "  " & Name & ".any = icmp ne i64 " & Name & ".total, 0"
+    AddLine State, "  br i1 " & Name & ".any, label %" & Label & ".elements, label %" & Label & ".after"
+    AddLine State, Label & ".elements:"
+    Loop1 = EmitLoopStart(State)
+    Element = NewTemp(State)
+    AddLine State, "  " & Element & ".at = mul i64 " & Loop1 & ".i, " & CStr(Stride)
+    AddLine State, "  " & Element & " = getelementptr i8, ptr " & Name & ".data, i64 " & Element & ".at"
+    EmitVisitPlace Unit, State, Member, Element, False
+    EmitLoopEnd State, Loop1, Name & ".total"
+    AddLine State, "  br label %" & Label & ".after"
+    AddLine State, Label & ".after:"
+  ElseIf (Whole And (Unit.Nodes(Member).Bounds <> 0)) Then
+    Loop1 = EmitLoopStart(State)
+    Element = NewTemp(State)
+    AddLine State, "  " & Element & ".at = mul i64 " & Loop1 & ".i, " & CStr(Stride)
+    AddLine State, "  " & Element & " = getelementptr i8, ptr " & Place & ", i64 " & Element & ".at"
+    EmitVisitPlace Unit, State, Member, Element, False
+    EmitLoopEnd State, Loop1, CStr(Unit.Nodes(Member).Size \ Stride)
+  ElseIf (Unit.Nodes(Member).Flags = TYPE_OBJECT) Then
+    Name = NewTemp(State)
+    AddLine State, "  " & Name & " = load i64, ptr " & Place
+    AddLine State, "  call void @ube.gc.child(i64 " & Name & ", i64 %mode)"
+  Else
+    EmitVisitRecord Unit, State, Unit.Nodes(Member).Record, Place
+  End If
+End Sub
+
+'Writes the visit of the objects a record (TypeNode) at Base holds: a Variant's object (VarType 9), or its
+'members' (EmitVisitPlace).
+Private Sub EmitVisitRecord(Unit As SourceUnit, State As EmitState, ByVal TypeNode As Long, ByVal Base As String)
+  Dim Member As Long
+  Dim Name As String
+  Dim Label As String
+
+  If IsVariantRecord(Unit, TypeNode) Then
+    Name = NewTemp(State)
+    Label = Mid$(Name, 2)
+    AddLine State, "  " & Name & ".kind = load i16, ptr " & Base
+    AddLine State, "  " & Name & ".isobject = icmp eq i16 " & Name & ".kind, " & CStr(VARIANT_OBJECT)
+    AddLine State, "  br i1 " & Name & ".isobject, label %" & Label & ".object, label %" & Label & ".done"
+    AddLine State, Label & ".object:"
+    AddLine State, "  " & Name & ".numberp = getelementptr i8, ptr " & Base & ", i64 8"
+    AddLine State, "  " & Name & ".o = load i64, ptr " & Name & ".numberp"
+    AddLine State, "  call void @ube.gc.child(i64 " & Name & ".o, i64 %mode)"
+    AddLine State, "  br label %" & Label & ".done"
+    AddLine State, Label & ".done:"
+    Exit Sub
+  End If
+  Member = Unit.Nodes(TypeNode).FirstChild
+  Do While (Member <> 0)
+    If (Unit.Nodes(Member).Kind = NODE_DIM) Then
+      If CanHoldObject(Unit, Member, 0) Then
+        Name = NewTemp(State)
+        AddLine State, "  " & Name & " = getelementptr i8, ptr " & Base & ", i64 " & CStr(Unit.Nodes(Member).Offset)
+        EmitVisitPlace Unit, State, Member, Name, True
+      End If
+    End If
+    Member = Unit.Nodes(Member).NextSibling
+  Loop
 End Sub
 
 'Returns the IR that ends the program's objects after Main and its own (@ube.program.end, called by the
