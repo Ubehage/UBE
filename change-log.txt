@@ -1,5 +1,17 @@
 UBE: list of changes, newest first.
 
+- **0.0.118** (2026-12-12): Property procedures.
+  - `Property Get`, `Property Let` and `Property Set`, in classes and in modules, Public or Private, with
+    arguments (`Property Let Item(ByVal Index As Long, ByVal Value As Long)`) and `Exit Property`.
+  - A property is read like a Function (`X.Name`, `Name`, `Me.Name`, `Module1.Total`) and given a value like
+    a variable: `X.Name = "a"` calls its Let, `Set X.Other = Y` its Set, `X.Item(2) = 7` with the argument
+    first, also inside its class (`Name = "a"`, `Me.Name = "a"`), from another module (`Total = 5`,
+    `Module2.Total = 5`), through an element (`A(1).Value = 5`) and through a Function's object
+    (`Make(1).Value = 2`). As in VB6, the object and the value are worked out before the Let runs, the Let
+    gets a copy of the value, and a property passed ByRef is a copy (no Let after the call).
+  - A Get and its Let or Set must go together (the same type, the same arguments before the value), a Set's
+    value is an object or a Variant, and a property without a Let cannot be given a value, as VB6 requires.
+  - Not yet: a member after a property without parentheses (`Holder.Value`; write `Holder().Value`).
 - **0.0.117** (2026-12-12): Objects in Variants.
   - A Variant may hold an object: `Set V = New Class1`, `Set V = X`, `Set V = Nothing`, also an element of a
     Variant array, a record's Variant member and a Function's Variant value. `VarType` gives 9, `TypeName` the

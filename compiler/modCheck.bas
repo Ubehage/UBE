@@ -63,7 +63,7 @@ Public Function CheckDeclarations(Unit As SourceUnit) As Boolean
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
     If IsProcedure(Unit, Node) Then
-      Folded = TokenFolded(Unit, Unit.Nodes(Node).Extra)
+      Folded = ProcedureKey(Unit, Node)
       Found = LookUp(Procedures, Folded)
       If (Found <> 0) Then
         SetErrorAt Unit, Unit.Nodes(Node).Token, TokenText(Unit, Unit.Nodes(Node).Extra) & " is already declared on line " & _
@@ -72,6 +72,15 @@ Public Function CheckDeclarations(Unit As SourceUnit) As Boolean
       End If
       AddName Procedures, Folded, Node
       If Not CheckSignature(Unit, Node) Then Exit Function
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+  Node = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Node <> 0)
+    If IsProcedure(Unit, Node) Then
+      If (Unit.Nodes(Node).Accessor > PROPERTY_GET) Then
+        If Not CheckPropertyStoreSignature(Unit, Procedures, Node) Then Exit Function
+      End If
     End If
     Node = Unit.Nodes(Node).NextSibling
   Loop
@@ -89,6 +98,102 @@ Public Function CheckDeclarations(Unit As SourceUnit) As Boolean
     Node = Unit.Nodes(Node).NextSibling
   Loop
   CheckDeclarations = True
+End Function
+
+'Checks a Property Let or Set (Procedure; Procedures: the unit's procedures by ProcedureKey): its last
+'parameter takes the value (for a Set an object or a Variant), and with a Property Get of the name it goes
+'together, as VB6 wants: the Get has the other parameters, of the same types, and gives the value's type. A
+'Sub or Function of the name is refused (VB6: Ambiguous name detected). Returns False after recording an error.
+Private Function CheckPropertyStoreSignature(Unit As SourceUnit, Procedures As NameTable, ByVal Procedure As Long) As Boolean
+  Const INCONSISTENT As String = " (VB6: Definitions of property procedures for the same property are inconsistent, or property procedure has " & _
+    "an optional parameter, a ParamArray, or an invalid Set final parameter)."
+  Dim Getter As Long
+  Dim Value As Long
+  Dim Node As Long
+  Dim Other As Long
+  Dim Name As String
+
+  Name = TokenText(Unit, Unit.Nodes(Procedure).Extra)
+  Node = Unit.Nodes(Procedure).FirstChild
+  Do While (Node <> 0)
+    If IsParameter(Unit, Node) Then
+      If IsParamArray(Unit, Node) Or (Unit.Nodes(Node).Member <> 0) Then
+        SetErrorAt Unit, Unit.Nodes(Node).Token, "A " & ProcedureKind(Unit, Procedure) & " takes no Optional parameter or ParamArray" & INCONSISTENT
+        Exit Function
+      End If
+      Value = Node
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+  If (Value = 0) Then
+    SetErrorAt Unit, Unit.Nodes(Procedure).Extra, "The " & ProcedureKind(Unit, Procedure) & " " & Name & " needs a parameter for the value it is given; " & _
+      "it is the last one" & INCONSISTENT
+    Exit Function
+  End If
+  If (Unit.Nodes(Procedure).Accessor = PROPERTY_SET) Then
+    If Not (IsObjectDim(Unit, Value) Or IsVariantDim(Unit, Value)) Then
+      SetErrorAt Unit, Unit.Nodes(Value).Token, "The value of a Property Set is an object: its last parameter is declared As <class> or As Variant" & INCONSISTENT
+      Exit Function
+    End If
+  End If
+  Getter = LookUp(Procedures, TokenFolded(Unit, Unit.Nodes(Procedure).Extra))
+  If (Getter = 0) Then
+    CheckPropertyStoreSignature = True
+    Exit Function
+  End If
+  If (Unit.Nodes(Getter).Accessor <> PROPERTY_GET) Then
+    SetErrorAt Unit, Unit.Nodes(Procedure).Extra, Name & " is already the name of the " & ProcedureKind(Unit, Getter) & " on line " & _
+      CStr(Unit.Tokens(Unit.Nodes(Getter).Token).Line) & " (VB6: Ambiguous name detected)."
+    Exit Function
+  End If
+  If Not IsSameDeclaredType(Unit, Unit.Nodes(Getter).Link, Value) Then
+    SetErrorAt Unit, Unit.Nodes(Value).Token, "The value of the " & ProcedureKind(Unit, Procedure) & " " & Name & " has another type than its Property Get gives" & INCONSISTENT
+    Exit Function
+  End If
+  'The other parameters, one for one.
+  Node = Unit.Nodes(Procedure).FirstChild
+  Other = Unit.Nodes(Getter).FirstChild
+  Do
+    Do While (Node <> 0)
+      If IsParameter(Unit, Node) Then Exit Do
+      Node = Unit.Nodes(Node).NextSibling
+    Loop
+    Do While (Other <> 0)
+      If IsParameter(Unit, Other) Then Exit Do
+      Other = Unit.Nodes(Other).NextSibling
+    Loop
+    If (Node = Value) Then
+      If (Other = 0) Then Exit Do
+      SetErrorAt Unit, Unit.Nodes(Other).Token, "The Property Get " & Name & " has more parameters than its " & ProcedureKind(Unit, Procedure) & " before the value" & INCONSISTENT
+      Exit Function
+    End If
+    If (Other = 0) Then
+      SetErrorAt Unit, Unit.Nodes(Node).Token, "The " & ProcedureKind(Unit, Procedure) & " " & Name & " has more parameters before the value than its Property Get" & INCONSISTENT
+      Exit Function
+    End If
+    If Not IsSameDeclaredType(Unit, Node, Other) Then
+      SetErrorAt Unit, Unit.Nodes(Node).Token, TokenText(Unit, Unit.Nodes(Node).Token) & " has another type than the Property Get's parameter " & _
+        TokenText(Unit, Unit.Nodes(Other).Token) & INCONSISTENT
+      Exit Function
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+    Other = Unit.Nodes(Other).NextSibling
+  Loop
+  CheckPropertyStoreSignature = True
+End Function
+
+'Tells whether two declarations (Dims: parameters or a Function's value) have the same type.
+Private Function IsSameDeclaredType(Unit As SourceUnit, ByVal First As Long, ByVal Second As Long) As Boolean
+  If (Unit.Nodes(First).Flags <> Unit.Nodes(Second).Flags) Then Exit Function
+  If ((Unit.Nodes(First).Bounds = 0) <> (Unit.Nodes(Second).Bounds = 0)) Then Exit Function
+  Select Case Unit.Nodes(First).Flags
+    Case TYPE_OBJECT
+      IsSameDeclaredType = IsSameClass(Unit, Unit.Nodes(First).Record, Unit.Nodes(Second).Record)
+    Case TYPE_RECORD
+      IsSameDeclaredType = (Unit.Nodes(First).Record = Unit.Nodes(Second).Record)
+    Case Else
+      IsSameDeclaredType = True
+  End Select
 End Function
 
 'Returns a unit's procedure called Main, or 0.
@@ -195,6 +300,7 @@ Private Function CopyDeclaration(Target As SourceUnit, Source As SourceUnit, ByV
     If (Source.Nodes(Node).Record <> 0) Then Target.Nodes(Copy).Record = EnumCopyOf(Target, Source, Source.Nodes(Node).Record)
   Else
     Target.Nodes(Copy).Extra = Target.Nodes(Copy).Token
+    Target.Nodes(Copy).Accessor = Source.Nodes(Node).Accessor
     Child = Source.Nodes(Node).FirstChild
     Do While (Child <> 0)
       If (IsParameter(Source, Child) Or (Child = Source.Nodes(Node).Link)) Then
@@ -226,6 +332,22 @@ Private Sub CopyBounds(Target As SourceUnit, Source As SourceUnit, ByVal Node As
     Bound = Source.Nodes(Bound).NextSibling
   Loop
 End Sub
+
+'Returns what a procedure's name is followed by in the tables of names: nothing for a Sub, a Function or a
+'Property Get, "=" for a Property Let and "=set" for a Property Set, so the three procedures of one property
+'have names of their own and a read of the name finds its Get.
+Private Function AccessorSuffix(ByVal Accessor As Long) As String
+  If (Accessor = PROPERTY_LET) Then
+    AccessorSuffix = "="
+  ElseIf (Accessor = PROPERTY_SET) Then
+    AccessorSuffix = "=set"
+  End If
+End Function
+
+'Returns the key of a procedure (a NODE_SUB or NODE_FUNCTION) in the tables of names (AccessorSuffix).
+Private Function ProcedureKey(Unit As SourceUnit, ByVal Node As Long) As String
+  ProcedureKey = TokenFolded(Unit, Unit.Nodes(Node).Extra) & AccessorSuffix(Unit.Nodes(Node).Accessor)
+End Function
 
 'Tells whether a node declares data: a variable (Dim) or a constant.
 Private Function IsDataDeclaration(Unit As SourceUnit, ByVal Node As Long) As Boolean
@@ -537,7 +659,7 @@ Private Sub BuildScope(Unit As SourceUnit, Scope As NameScope)
   Do While (Node <> 0)
     Select Case Unit.Nodes(Node).Kind
       Case NODE_SUB, NODE_FUNCTION
-        AddName Scope.Procedures, TokenFolded(Unit, Unit.Nodes(Node).Extra), Node
+        AddName Scope.Procedures, ProcedureKey(Unit, Node), Node
       Case NODE_DIM, NODE_CONST
         'Two Enums of the module may have a member of one name (CheckDim); alone it is ambiguous then (VB6).
         If (LookUp(Scope.Module, TokenFolded(Unit, Unit.Nodes(Node).Token)) <> 0) Then AddName Scope.Twins, TokenFolded(Unit, Unit.Nodes(Node).Token), Node
@@ -637,7 +759,7 @@ Private Sub AddForeignNames(Unit As SourceUnit, Scope As NameScope, ByVal Group 
   End If
   Copy = Unit.Nodes(Group).FirstChild
   Do While (Copy <> 0)
-    Folded = TokenFolded(Unit, DeclarationName(Unit, Copy))
+    Folded = TokenFolded(Unit, DeclarationName(Unit, Copy)) & AccessorSuffix(Unit.Nodes(Copy).Accessor)
     If (Unit.Nodes(Copy).Kind = NODE_CONST) Then
       'A member of an Enum is found with its Enum in front too (E.A).
       If (Unit.Nodes(Copy).Record <> 0) Then AddName Scope.Fields, MemberKey(Unit, Unit.Nodes(Copy).Record, Unit.Nodes(Copy).Token), Copy
@@ -1437,11 +1559,15 @@ Private Function IsMe(Unit As SourceUnit, ByVal Token As Long) As Boolean
   IsMe = TokenIs(Unit, Token, "me")
 End Function
 
-'Records that a member of an object that is a procedure (Token: its name) is given a value; only a field can be
-'(Property Let and Set are not supported yet).
+'Records that a member of an object that is a procedure (Token: its name) is given a value: only a field or a
+'property with a Let (or for Set, a Set) can be (CheckPropertyStore).
 Private Sub ReportMemberNoVariable(Unit As SourceUnit, ByVal Token As Long, ByVal Procedure As Long)
-  SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a " & ProcedureKind(Unit, Procedure) & ", not a field; it cannot be given a value " & _
-    "(Property procedures are not supported yet)."
+  If (Unit.Nodes(Procedure).Accessor = PROPERTY_GET) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a property without the procedure this store calls: a Property Let for " & TokenText(Unit, Token) & _
+      " = <value>, a Property Set for Set " & TokenText(Unit, Token) & " = <object> (VB6: Can't assign to read-only property)."
+  Else
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a " & ProcedureKind(Unit, Procedure) & ", not a field or a property; it cannot be given a value."
+  End If
 End Sub
 
 'Finds Me.<name> in a class: one of the class's own Public procedures or fields (VB6, measured 2026-12-12: Me
@@ -2238,9 +2364,18 @@ Private Function IsStringAllowed(Unit As SourceUnit, ByVal Node As Long, ByVal T
   IsStringAllowed = True
 End Function
 
-'Returns "Sub" or "Function", for messages.
+'Returns "Sub", "Function", "Property Get", "Property Let" or "Property Set", for messages.
 Private Function ProcedureKind(Unit As SourceUnit, ByVal Procedure As Long) As String
-  If (Unit.Nodes(Procedure).Kind = NODE_FUNCTION) Then ProcedureKind = "Function" Else ProcedureKind = "Sub"
+  Select Case Unit.Nodes(Procedure).Accessor
+    Case PROPERTY_GET
+      ProcedureKind = "Property Get"
+    Case PROPERTY_LET
+      ProcedureKind = "Property Let"
+    Case PROPERTY_SET
+      ProcedureKind = "Property Set"
+    Case Else
+      If (Unit.Nodes(Procedure).Kind = NODE_FUNCTION) Then ProcedureKind = "Function" Else ProcedureKind = "Sub"
+  End Select
 End Function
 
 'Returns the Dim of a variable the procedure can see (its own first, then the module's, then a Public one of
@@ -2878,7 +3013,13 @@ Private Function CheckSet(Unit As SourceUnit, Scope As NameScope, ByVal Statemen
   Dim Value As Long
   Dim Holds As Long
   Dim Offset As Long
+  Dim Handled As Boolean
 
+  If Not CheckPropertyStore(Unit, Scope, Statement, PROPERTY_SET, Handled) Then Exit Function
+  If Handled Then
+    CheckSet = True
+    Exit Function
+  End If
   If (Unit.Nodes(Statement).Index <> 0) Then
     CheckSet = CheckElementSet(Unit, Scope, Statement)
     Exit Function
@@ -3418,17 +3559,26 @@ Public Sub CopyClassMembers(Target As SourceUnit, Source As SourceUnit)
   Loop
 End Sub
 
-'Returns the copy under a NODE_CLASS of the member a token names (CopyClassMembers), or 0.
+'Returns the copy under a NODE_CLASS of the member a token names (CopyClassMembers), or 0: a variable, a
+'Sub, a Function or a Property Get, never a Property Let or Set (FindClassAccessor).
 Private Function FindClassMember(Unit As SourceUnit, ByVal ClassNode As Long, ByVal Token As Long) As Long
+  FindClassMember = FindClassAccessor(Unit, ClassNode, Token, 0)
+End Function
+
+'Returns the copy under a NODE_CLASS of the member a token names whose Accessor is the one given
+'(PROPERTY_LET, PROPERTY_SET; 0 or PROPERTY_GET for any other member), or 0.
+Private Function FindClassAccessor(Unit As SourceUnit, ByVal ClassNode As Long, ByVal Token As Long, ByVal Accessor As Long) As Long
   Dim Node As Long
   Dim Folded As String
 
   Folded = TokenFolded(Unit, Token)
   Node = Unit.Nodes(ClassNode).FirstChild
   Do While (Node <> 0)
-    If (StrComp(TokenFolded(Unit, DeclarationName(Unit, Node)), Folded, vbBinaryCompare) = 0) Then
-      FindClassMember = Node
-      Exit Function
+    If (StrComp(AccessorSuffix(Unit.Nodes(Node).Accessor), AccessorSuffix(Accessor), vbBinaryCompare) = 0) Then
+      If (StrComp(TokenFolded(Unit, DeclarationName(Unit, Node)), Folded, vbBinaryCompare) = 0) Then
+        FindClassAccessor = Node
+        Exit Function
+      End If
     End If
     Node = Unit.Nodes(Node).NextSibling
   Loop
@@ -3562,7 +3712,13 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
   Dim Offset As Long
   Dim Value As Long
   Dim Ok As Boolean
+  Dim Handled As Boolean
 
+  If Not CheckPropertyStore(Unit, Scope, Statement, PROPERTY_LET, Handled) Then Exit Function
+  If Handled Then
+    CheckAssignment = True
+    Exit Function
+  End If
   If (Unit.Nodes(Statement).Index <> 0) Then
     CheckAssignment = CheckElementAssignment(Unit, Scope, Statement)
     Exit Function
@@ -4241,6 +4397,8 @@ Private Sub ReportNotVariable(Unit As SourceUnit, Scope As NameScope, ByVal Toke
       End If
     End If
     Call FindName(Unit, Scope, Token)
+  ElseIf (Unit.Nodes(Found).Accessor = PROPERTY_GET) Then
+    ReportMemberNoVariable Unit, Token, Found
   ElseIf (Unit.Nodes(Found).Kind = NODE_FUNCTION) Then
     SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Function; its value can only be set inside it."
   ElseIf TokenIs(Unit, Token, "main") Then
@@ -4249,6 +4407,202 @@ Private Sub ReportNotVariable(Unit As SourceUnit, Scope As NameScope, ByVal Toke
     SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Sub; it has no value."
   End If
 End Sub
+
+'Checks a store through a property (Statement: an assignment, Accessor = PROPERTY_LET, or a Set,
+'PROPERTY_SET): X.Name = 5 for an object variable X, Name = 5 inside its class or module, Me.Name = 5,
+'Module1.Name = 5, and with arguments X.Item(2) = 7. When the target is such a property, the statement becomes
+'a call of its Let or Set (the call the parser reserved, ReserveStoreCall) with the target's arguments and
+'then the value, in that order, as VB6 calls it; Handled tells whether it did. Any other target is left to the
+'statement's own checks. Returns False after recording an error.
+Private Function CheckPropertyStore(Unit As SourceUnit, Scope As NameScope, ByVal Statement As Long, ByVal Accessor As Long, Handled As Boolean) As Boolean
+  Dim Target As Long
+  Dim Token As Long
+  Dim Found As Long
+  Dim Holder As Long
+  Dim CallNode As Long
+  Dim Argument As Long
+  Dim Value As Long
+
+  Handled = False
+  Holder = 0
+  CheckPropertyStore = True
+  CallNode = Unit.Nodes(Statement).Bounds
+  If (CallNode = 0) Then Exit Function
+  Target = Unit.Nodes(Statement).Index
+  If (Target <> 0) Then
+    Token = Unit.Nodes(Target).Token
+    If (Unit.Nodes(Target).Kind = NODE_MEMBER) Then
+      'Pick(X).Count = 5, A(1).Count = 5: one member after the object a Function or an array's element gives,
+      'which is worked out as a value first (the call stays in the expression; Holder).
+      If (Token <> Unit.Nodes(Target).Extra) Then Exit Function
+      Holder = Unit.Nodes(Target).FirstChild
+      Found = FindHeldPropertyStore(Unit, Scope, Holder, Token, Accessor)
+    Else
+      'Item(2) = 7, X.Item(2) = 7: a name with arguments, not after an object (Make().Item(2)) or in a With.
+      If (Unit.Nodes(Target).Kind <> NODE_CALL) Then Exit Function
+      If (Unit.Nodes(Target).Extra <> 0) Then Exit Function
+      If IsDotName(Unit, Target) Then Exit Function
+      Found = FindPropertyStore(Unit, Scope, Token, Unit.Nodes(Target).Qualifier, Accessor, Holder)
+    End If
+  Else
+    If IsDotName(Unit, Statement) Then Exit Function
+    Token = Unit.Nodes(Statement).Token
+    Found = FindPropertyStore(Unit, Scope, Token, Unit.Nodes(Statement).Qualifier, Accessor, Holder)
+  End If
+  If HasError(Unit) Then
+    CheckPropertyStore = False
+    Exit Function
+  End If
+  If (Found = 0) Then Exit Function
+  CheckPropertyStore = False
+  Value = Unit.Nodes(CallNode).FirstChild
+  Unit.Nodes(Value).Kind = NODE_ARGUMENT
+  Unit.Nodes(Value).Parent = CallNode
+  If (Target <> 0) Then
+    'The target's arguments go in front of the value; the target itself is no longer used (a NODE_MEMBER's
+    'object, its child, is read as a value: Holder).
+    If (Unit.Nodes(Target).Kind = NODE_MEMBER) Then
+      Unit.Nodes(Holder).Flags = 0
+      Unit.Nodes(Holder).Parent = 0
+      Argument = 0
+    Else
+      Argument = Unit.Nodes(Target).FirstChild
+    End If
+    If (Argument <> 0) Then
+      Unit.Nodes(Unit.Nodes(Target).LastChild).NextSibling = Value
+      Unit.Nodes(CallNode).FirstChild = Argument
+      Do While (Argument <> Value)
+        Unit.Nodes(Argument).Parent = CallNode
+        Argument = Unit.Nodes(Argument).NextSibling
+      Loop
+    End If
+    Unit.Nodes(Target).Kind = NODE_UNUSED
+    Unit.Nodes(Target).FirstChild = 0
+    Unit.Nodes(Target).LastChild = 0
+  End If
+  If Not CheckPropertyArguments(Unit, CallNode, Found, Token) Then Exit Function
+  Unit.Nodes(CallNode).Kind = NODE_CALL
+  Unit.Nodes(CallNode).Token = Token
+  Unit.Nodes(CallNode).Bounds = Found
+  Unit.Nodes(CallNode).Holder = Holder
+  Unit.Nodes(Statement).Kind = NODE_CALL_STATEMENT
+  Unit.Nodes(Statement).Extra = CallNode
+  Unit.Nodes(Statement).Index = 0
+  Unit.Nodes(Statement).Bounds = 0
+  If Not CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, CallNode) Then Exit Function
+  Handled = True
+  CheckPropertyStore = True
+End Function
+
+'Finds the Let or Set (Accessor: PROPERTY_LET or PROPERTY_SET) of the property a store names (Token, after
+'Qualifier if not 0): of the class of the object variable Qualifier (Holder = its Dim), of Me, of a module by
+'name, or without a qualifier one the procedure can see, unless a variable of that name hides it (in the
+'Property Get of a name, the name is its value). Returns 0 when the target is no such property, or after
+'recording an error.
+Private Function FindPropertyStore(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long, ByVal Qualifier As Long, ByVal Accessor As Long, Holder As Long) As Long
+  Dim Key As String
+  Dim Base As Long
+  Dim Module As Long
+  Dim Found As Long
+
+  Holder = 0
+  Key = TokenFolded(Unit, Token) & AccessorSuffix(Accessor)
+  If (Qualifier = 0) Then
+    If (FindVariable(Unit, Scope, Token) <> 0) Then Exit Function
+    If HasError(Unit) Then Exit Function
+    Found = LookUp(Scope.Procedures, Key)
+    If (Found = 0) Then Found = LookUp(Scope.Foreign, Key)
+  ElseIf IsMe(Unit, Qualifier) Then
+    'Me reaches only Public members (FindOwnMember).
+    Found = LookUp(Scope.Procedures, Key)
+    If (Found <> 0) Then
+      If TokenIs(Unit, Unit.Nodes(Found).Token, "private") Then Found = 0
+    End If
+  Else
+    Base = FindVariable(Unit, Scope, Qualifier)
+    If HasError(Unit) Then Exit Function
+    If (Base <> 0) Then
+      If Not IsObjectDim(Unit, Base) Then Exit Function
+      Found = FindClassAccessor(Unit, Unit.Nodes(Base).Record, Token, Accessor)
+      Holder = Base
+    Else
+      Module = LookUp(Scope.Modules, TokenFolded(Unit, Qualifier))
+      If (Module = Unit.Root) Then
+        Found = LookUp(Scope.Procedures, Key)
+      ElseIf (Module <> 0) Then
+        Found = LookUp(Scope.Members, TokenFolded(Unit, Qualifier) & "." & Key)
+      End If
+    End If
+  End If
+  If (Found = 0) Then Exit Function
+  'The library's names for setting the clock (Date=, AddLibraryAliases) are Subs of their own.
+  If (Unit.Nodes(Found).Accessor <> Accessor) Then Exit Function
+  FindPropertyStore = Found
+End Function
+
+'Checks that a store through a property (CallNode: its call, the value the last argument) gives its Let or Set
+'(Procedure) as many arguments as it has parameters before the value. Returns False after recording an error.
+Private Function CheckPropertyArguments(Unit As SourceUnit, ByVal CallNode As Long, ByVal Procedure As Long, ByVal Token As Long) As Boolean
+  Dim Node As Long
+  Dim Given As Long
+  Dim Wanted As Long
+
+  Node = Unit.Nodes(CallNode).FirstChild
+  Do While (Node <> 0)
+    Given = (Given + 1)
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+  Node = Unit.Nodes(Procedure).FirstChild
+  Do While (Node <> 0)
+    If IsParameter(Unit, Node) Then Wanted = (Wanted + 1)
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+  If (Given <> Wanted) Then
+    If (Wanted = 1) Then
+      SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a property without arguments; it is given a value as " & TokenText(Unit, Token) & " = <value>."
+    ElseIf (Wanted = 2) Then
+      SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a property with 1 argument before the value (" & TokenText(Unit, Token) & "(...) = <value>); " & _
+        CStr(Given - 1) & " are given here."
+    Else
+      SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a property with " & CStr(Wanted - 1) & " arguments before the value (" & TokenText(Unit, Token) & _
+        "(...) = <value>); " & CStr(Given - 1) & " are given here."
+    End If
+    Exit Function
+  End If
+  CheckPropertyArguments = True
+End Function
+
+'Finds the Let or Set (Accessor) of the property Token of the object that Inner gives, the node before a
+'member in a store (Pick(X).Count = 5, A(1).Count = 5): a NODE_CALL of a Function that returns an object, or
+'of an array of objects (its element). Returns 0 when it is no such property, or after recording an error.
+Private Function FindHeldPropertyStore(Unit As SourceUnit, Scope As NameScope, ByVal Inner As Long, ByVal Token As Long, ByVal Accessor As Long) As Long
+  Dim Found As Long
+  Dim ClassNode As Long
+
+  If (Unit.Nodes(Inner).Kind <> NODE_CALL) Then Exit Function
+  If (Unit.Nodes(Inner).Extra <> 0) Then Exit Function
+  If (Unit.Nodes(Inner).Qualifier <> 0) Then Exit Function
+  Found = FindVariable(Unit, Scope, Unit.Nodes(Inner).Token)
+  If HasError(Unit) Then Exit Function
+  If (Found <> 0) Then
+    If (Unit.Nodes(Found).Kind <> NODE_DIM) Then Exit Function
+    If (Unit.Nodes(Found).Bounds = 0) Then Exit Function
+    If (Unit.Nodes(Found).Flags <> TYPE_OBJECT) Then Exit Function
+    ClassNode = Unit.Nodes(Found).Record
+  Else
+    Found = LookUpProcedure(Unit, Scope, Unit.Nodes(Inner).Token)
+    If HasError(Unit) Then Exit Function
+    If (Found = 0) Then Exit Function
+    If (Unit.Nodes(Found).Kind <> NODE_FUNCTION) Then Exit Function
+    If Not IsObjectDim(Unit, Unit.Nodes(Found).Link) Then Exit Function
+    ClassNode = Unit.Nodes(Unit.Nodes(Found).Link).Record
+  End If
+  If (ClassNode = 0) Then Exit Function
+  Found = FindClassAccessor(Unit, ClassNode, Token, Accessor)
+  If (Found = 0) Then Exit Function
+  If (Unit.Nodes(Found).Accessor <> Accessor) Then Exit Function
+  FindHeldPropertyStore = Found
+End Function
 
 'Checks Date = X, Time = X, Date$ = X or Time$ = X (Statement, a NODE_ASSIGNMENT whose name is no variable;
 'the parser reserved a call after the value, its Bounds): when the name is the library's (a Function Time of
@@ -4310,7 +4664,12 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
   Dim ClassNode As Long
 
   Token = Unit.Nodes(CallNode).Token
-  If (Unit.Nodes(CallNode).Extra <> 0) Then
+  If (Unit.Nodes(CallNode).Bounds <> 0) Then
+    'A store through a property (CheckPropertyStore) or a setting of the clock (CheckClockSetting): the
+    'procedure is found already, and the object's variable is in Holder.
+    Found = Unit.Nodes(CallNode).Bounds
+    Resolved = True
+  ElseIf (Unit.Nodes(CallNode).Extra <> 0) Then
     If (Unit.Nodes(Unit.Nodes(CallNode).Extra).Holder <> 0) Then
       'A procedure of the object a call gives (Make().Twice(2)): called with that object.
       Unit.Nodes(CallNode).Holder = Unit.Nodes(Unit.Nodes(CallNode).Extra).Holder
@@ -4392,10 +4751,7 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
   End If
   If HasError(Unit) Then Exit Function
   If Resolved Then
-    'A procedure of an object: found above.
-  ElseIf (Unit.Nodes(CallNode).Bounds <> 0) Then
-    'A setting of the clock (Date = X): CheckClockSetting found its library procedure.
-    Found = Unit.Nodes(CallNode).Bounds
+    'Found above.
   ElseIf (Unit.Nodes(CallNode).Qualifier = 0) Then
     Found = FindProcedure(Unit, Scope, Token)
   End If

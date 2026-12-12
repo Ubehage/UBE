@@ -202,14 +202,14 @@ Private Sub ParseTopLevel(Unit As SourceUnit, ByRef AfterProcedure As Boolean)
 End Sub
 
 'Returns how many of the words Public, Private and Static (Public or Private once, Static once) come before
-'Sub or Function from Token on, or -1 when no Sub or Function follows them.
+'Sub, Function or Property Get, Let or Set from Token on, or -1 when none of them follows.
 Private Function ProcedureWords(Unit As SourceUnit, ByVal Token As Long) As Long
   Dim Count As Long
   Dim SeenScope As Boolean
   Dim SeenStatic As Boolean
 
   Do
-    If (TokenIs(Unit, (Token + Count), "sub") Or TokenIs(Unit, (Token + Count), "function")) Then
+    If (TokenIs(Unit, (Token + Count), "sub") Or TokenIs(Unit, (Token + Count), "function") Or IsPropertyStart(Unit, (Token + Count))) Then
       ProcedureWords = Count
       Exit Function
     ElseIf (TokenIs(Unit, (Token + Count), "static") And Not SeenStatic) Then
@@ -222,6 +222,12 @@ Private Function ProcedureWords(Unit As SourceUnit, ByVal Token As Long) As Long
     End If
     Count = (Count + 1)
   Loop
+End Function
+
+'Tells whether a token starts a Property procedure: Property followed by Get, Let or Set.
+Private Function IsPropertyStart(Unit As SourceUnit, ByVal Token As Long) As Boolean
+  If Not TokenIs(Unit, Token, "property") Then Exit Function
+  IsPropertyStart = (TokenIs(Unit, (Token + 1), "get") Or TokenIs(Unit, (Token + 1), "let") Or TokenIs(Unit, (Token + 1), "set"))
 End Function
 
 'Parses Attribute <name> = "<text>", the line VB6 writes at the top of a module. The node keeps the name's
@@ -296,9 +302,10 @@ Private Sub ParseOption(Unit As SourceUnit, ByVal AfterProcedure As Boolean)
   Call ExpectLineEnd(Unit)
 End Sub
 
-'Parses a Sub or Function (no parameters yet), its statements and its End. StartToken is its first token
-'(Public, Private, Sub or Function); the cursor is on Sub or Function. Main must be Sub Main() or Function
-'Main() As Long.
+'Parses a Sub, Function or Property procedure, its parameters, its statements and its End. StartToken is its
+'first token (Public, Private, Sub, Function or Property); the cursor is on Sub, Function or Property. A
+'Property Get is a Function, a Property Let or Set a Sub, with Accessor saying which (PROPERTY_GET, _LET,
+'_SET). Main must be Sub Main() or Function Main() As Long.
 Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
   Dim Node As Long
   Dim IsFunction As Boolean
@@ -307,16 +314,30 @@ Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
   Dim Title As String
   Dim Token As Long
   Dim Result As Long
+  Dim Accessor As Long
   Dim Blocks As BlockStack
 
-  IsFunction = TokenIs(Unit, Unit.Cursor, "function")
+  If TokenIs(Unit, Unit.Cursor, "property") Then
+    Call TakeToken(Unit)
+    If TokenIs(Unit, Unit.Cursor, "get") Then
+      Accessor = PROPERTY_GET
+      IsFunction = True
+    ElseIf TokenIs(Unit, Unit.Cursor, "let") Then
+      Accessor = PROPERTY_LET
+    Else
+      Accessor = PROPERTY_SET
+    End If
+    Kind = "Property"
+  Else
+    IsFunction = TokenIs(Unit, Unit.Cursor, "function")
+    If IsFunction Then Kind = "Function" Else Kind = "Sub"
+  End If
   If IsFunction Then
-    Kind = "Function"
     Node = AddNode(Unit, NODE_FUNCTION, StartToken, Unit.Root)
   Else
-    Kind = "Sub"
     Node = AddNode(Unit, NODE_SUB, StartToken, Unit.Root)
   End If
+  Unit.Nodes(Node).Accessor = Accessor
   Call TakeToken(Unit)
 
   If (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_NAME) Then
@@ -328,6 +349,10 @@ Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
     Exit Sub
   End If
   IsMain = TokenIs(Unit, Unit.Cursor, "main")
+  If (IsMain And (Accessor <> 0)) Then
+    SetErrorAt Unit, Unit.Cursor, "Main is a Sub or a Function, where the program starts; it cannot be a Property."
+    Exit Sub
+  End If
   Title = Kind & " " & TokenText(Unit, Unit.Cursor)
   Unit.Nodes(Node).Extra = TakeToken(Unit)
   If Not SymbolIs(Unit, Unit.Cursor, "(") Then
@@ -379,7 +404,7 @@ Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
         SetErrorAt Unit, StartToken, Title & " has no End " & Kind & "."
       End If
       Exit Sub
-    ElseIf (TokenIs(Unit, Token, "end") And (TokenIs(Unit, (Token + 1), "sub") Or TokenIs(Unit, (Token + 1), "function"))) Then
+    ElseIf (TokenIs(Unit, Token, "end") And (TokenIs(Unit, (Token + 1), "sub") Or TokenIs(Unit, (Token + 1), "function") Or TokenIs(Unit, (Token + 1), "property"))) Then
       If (Blocks.Count > 0) Then
         ReportOpenBlock Unit, Blocks
       ElseIf TokenIs(Unit, (Token + 1), FoldName(Kind)) Then
@@ -392,8 +417,8 @@ Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
     ElseIf (IsScopeWord(Unit, Token) And (TokenIs(Unit, (Token + 1), "const") Or TokenIs(Unit, (Token + 1), "dim") Or (TokenIs(Unit, (Token + 1), "static") And (ProcedureWords(Unit, Token) < 0)))) Then
       SetErrorAt Unit, Token, TokenText(Unit, Token) & " cannot be used inside a procedure: what a procedure declares is its own (VB6: Invalid attribute in Sub or Function)."
       Exit Sub
-    ElseIf (TokenIs(Unit, Token, "sub") Or TokenIs(Unit, Token, "function") Or TokenIs(Unit, Token, "public") Or TokenIs(Unit, Token, "private") Or _
-      (ProcedureWords(Unit, Token) > 0)) Then
+    ElseIf (TokenIs(Unit, Token, "sub") Or TokenIs(Unit, Token, "function") Or IsPropertyStart(Unit, Token) Or TokenIs(Unit, Token, "public") Or _
+      TokenIs(Unit, Token, "private") Or (ProcedureWords(Unit, Token) > 0)) Then
       SetErrorAt Unit, Token, "A procedure cannot be inside another one; End " & Kind & " is missing above this line."
       Exit Sub
     End If
@@ -1463,20 +1488,23 @@ Private Sub ParseExit(Unit As SourceUnit, ByVal Procedure As Long, Blocks As Blo
       SetErrorAt Unit, Token, "Exit For can only be inside a For loop."
       Exit Sub
     End If
-  ElseIf TokenIs(Unit, Unit.Cursor, "sub") Then
-    If (Unit.Nodes(Procedure).Kind <> NODE_SUB) Then
-      SetErrorAt Unit, Token, "Exit Sub can only be inside a Sub; this is a Function (Exit Function leaves it)."
+  ElseIf (TokenIs(Unit, Unit.Cursor, "sub") Or TokenIs(Unit, Unit.Cursor, "function") Or TokenIs(Unit, Unit.Cursor, "property")) Then
+    'Exit Sub, Exit Function or Exit Property: the one the procedure is.
+    If (Unit.Nodes(Procedure).Accessor <> 0) Then
+      Target = Procedure
+      If Not TokenIs(Unit, Unit.Cursor, "property") Then Target = 0
+    ElseIf (Unit.Nodes(Procedure).Kind = NODE_SUB) Then
+      If TokenIs(Unit, Unit.Cursor, "sub") Then Target = Procedure
+    ElseIf TokenIs(Unit, Unit.Cursor, "function") Then
+      Target = Procedure
+    End If
+    If (Target = 0) Then
+      SetErrorAt Unit, Token, "Exit " & TokenText(Unit, Unit.Cursor) & " cannot leave this procedure: it is a " & ProcedureWord(Unit, Procedure) & _
+        " (Exit " & ProcedureWord(Unit, Procedure) & " leaves it)."
       Exit Sub
     End If
-    Target = Procedure
-  ElseIf TokenIs(Unit, Unit.Cursor, "function") Then
-    If (Unit.Nodes(Procedure).Kind <> NODE_FUNCTION) Then
-      SetErrorAt Unit, Token, "Exit Function can only be inside a Function; this is a Sub (Exit Sub leaves it)."
-      Exit Sub
-    End If
-    Target = Procedure
   Else
-    SetErrorAt Unit, Unit.Cursor, "Do, For, Loop, Sub or Function was expected after Exit."
+    SetErrorAt Unit, Unit.Cursor, "Do, For, Loop, Sub, Function or Property was expected after Exit."
     Exit Sub
   End If
   Call TakeToken(Unit)
@@ -1484,6 +1512,17 @@ Private Sub ParseExit(Unit As SourceUnit, ByVal Procedure As Long, Blocks As Blo
   Unit.Nodes(Node).Link = Target
   CheckStatementEnd Unit, Blocks
 End Sub
+
+'Returns the word a procedure's kind is written with: Sub, Function or Property.
+Private Function ProcedureWord(Unit As SourceUnit, ByVal Procedure As Long) As String
+  If (Unit.Nodes(Procedure).Accessor <> 0) Then
+    ProcedureWord = "Property"
+  ElseIf (Unit.Nodes(Procedure).Kind = NODE_SUB) Then
+    ProcedureWord = "Sub"
+  Else
+    ProcedureWord = "Function"
+  End If
+End Function
 
 'Parses If <condition> Then. When the line ends after Then, it starts a block If that End If ends; anything
 'else after Then makes a one-line If, which ends with its line (VB6, measured: also "Then:").
@@ -1753,7 +1792,7 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
     Unit.Cursor = (Member + 2)
     Unit.Nodes(Node).Flags = (Unit.NodeCount + 1)
     Unit.Nodes(Node).Extra = ParseValue(Unit)
-    If ((Member = Token) And IsClockName(Unit, Token) And Not HasError(Unit)) Then ReserveClockCall Unit, Node
+    If Not HasError(Unit) Then ReserveStoreCall Unit, Node
   ElseIf StartsName(Unit, Token) Then
     'A call without Call: the name, then its arguments without parentheses (VB6).
     ParseCallStatement Unit, Container, False
@@ -1804,18 +1843,14 @@ Private Sub ParseSet(Unit As SourceUnit, ByVal Container As Long)
   Unit.Cursor = (Member + 2)
   Unit.Nodes(Node).Flags = (Unit.NodeCount + 1)
   Unit.Nodes(Node).Extra = ParseValue(Unit)
+  If Not HasError(Unit) Then ReserveStoreCall Unit, Node
 End Sub
 
-'Tells whether a token is Date, Time, Date$ or Time$: written before =, VB6 sets the PC's clock with them.
-Private Function IsClockName(Unit As SourceUnit, ByVal Token As Long) As Boolean
-  IsClockName = (TokenIs(Unit, Token, "date") Or TokenIs(Unit, Token, "time") Or TokenIs(Unit, Token, "date$") Or TokenIs(Unit, Token, "time$"))
-End Function
-
-'Adds, after the value of Date = <value> (and Time, Date$, Time$), the two nodes that make it a call of the
-'library procedure that sets the clock, as a call statement would have them (a NODE_ARGUMENT with the value,
-'then the NODE_CALL); NODE_UNUSED until the checks know that the name is not a variable of the program
-'(CheckClockSetting). The assignment's Bounds is the call.
-Private Sub ReserveClockCall(Unit As SourceUnit, ByVal Statement As Long)
+'Adds, after the value of a store (Statement: an assignment or a Set), the two nodes that make it a call, as a
+'call statement would have them (a NODE_ARGUMENT with the value, then the NODE_CALL): NODE_UNUSED until the
+'checks find that the target is a Property (its Let or Set is called: CheckPropertyStore) or the PC's clock
+'(Date = <value>, Time, Date$, Time$: CheckClockSetting). The statement's Bounds is the call.
+Private Sub ReserveStoreCall(Unit As SourceUnit, ByVal Statement As Long)
   Dim Argument As Long
   Dim CallNode As Long
 
@@ -1857,6 +1892,7 @@ Private Sub ParseElementAssignment(Unit As SourceUnit, ByVal Container As Long, 
   'The = after the target (ParseStatement found it).
   Call TakeToken(Unit)
   Unit.Nodes(Node).Extra = ParseValue(Unit)
+  If Not HasError(Unit) Then ReserveStoreCall Unit, Node
 End Sub
 
 'Returns the last token of a reference whose name ends at Last and is followed by parentheses: the ) of its

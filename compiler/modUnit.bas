@@ -60,7 +60,8 @@ Public Const NODE_CALL As Long = 36       'a call in an expression: Token = the 
                                           'children are its NODE_ARGUMENTs; Flags = 1 when it is a statement;
                                           'Extra = the NODE_MEMBER whose last member is the array when it is an
                                           'element of an array in a record (T(1).V(2)), else 0; Bounds = the
-                                          'procedure when the checks chose it (Date = X sets the clock), else 0
+                                          'procedure when the checks chose it (Date = X sets the clock, X.Name = 5 calls a
+                                          'Property Let), else 0
 Public Const NODE_CALL_STATEMENT As Long = 37 'a call as a statement: Token = the name; its expression (ending in
                                           'its NODE_CALL) has its first node in Flags, its top node in Extra
 Public Const NODE_ARGUMENT As Long = 38   'one argument of a call, right after its expression (its child);
@@ -260,6 +261,12 @@ Public Const READ_VARIANT_PENDING As Long = -1     'its user is not checked yet 
 Public Const READ_VARIANT_CONDITION As Long = 100  'a condition: a Boolean, Null counts as False (VB6)
 Public Const READ_VARIANT_TEXT As Long = 101       'an operand of &: a String, Null counts as "" (VB6)
 Public Const READ_VARIANT_OBJECT As Long = 102     'the value of a Set, an operand of Is, an argument for an object parameter: the object it holds, else error 424
+
+'What a Property procedure is (NodeInfo.Accessor): Get gives the value (a Function), Let stores a value, Set an object
+'(Subs whose last parameter is the value).
+Public Const PROPERTY_GET As Long = 1
+Public Const PROPERTY_LET As Long = 2
+Public Const PROPERTY_SET As Long = 3
 'Size of the first NODE_ARGUMENT of a NODE_MID_TARGET whose String is in a Variant: the Variant becomes its
 'text first (the library's VariantMakeText), then its characters change (EmitMidStatement).
 Public Const MID_TARGET_VARIANT As Long = 1
@@ -406,6 +413,7 @@ Public Type NodeInfo
                        'is the procedure's copy under the class's NODE_CLASS); 0 for any other call. A NODE_MEMBER
                        'after an object (Make().Twice, A(1).Name): that object's node; the call after it takes it,
                        'or the member is the object's field (Member = the field's copy)
+  Accessor As Long     'a Property procedure: PROPERTY_GET, PROPERTY_LET or PROPERTY_SET (0 for a Sub or Function)
 End Type
 
 'A source file and everything the compiler has found in it.
