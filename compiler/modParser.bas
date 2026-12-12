@@ -567,6 +567,11 @@ Private Sub ParseType(Unit As SourceUnit, ByVal StartToken As Long)
         Exit Sub
       End If
     End If
+    If TokenIs(Unit, (Unit.Cursor + 1), "new") Then
+      'As New <class>: its object is made where it is first used (VB6, measured 2026-12-12).
+      Unit.Nodes(Member).MadeAtUse = 1
+      Unit.Cursor = (Unit.Cursor + 1)
+    End If
     If (Unit.Tokens(Unit.Cursor + 1).Kind <> TOKEN_NAME) Then
       SetErrorAt Unit, (Unit.Cursor + 1), "The name of a type was expected here."
       Exit Sub
@@ -2403,6 +2408,11 @@ Private Sub ParseDim(Unit As SourceUnit, ByVal Procedure As Long, ByVal IsStatic
     End If
     If TokenIs(Unit, Unit.Cursor, "as") Then
       Call TakeToken(Unit)
+      If TokenIs(Unit, Unit.Cursor, "new") Then
+        'As New <class>: its object is made where it is first used (the checks make sure it is a class).
+        Call TakeToken(Unit)
+        Unit.Nodes(Node).MadeAtUse = 1
+      End If
       If Not ParseTypeName(Unit, Node) Then Exit Sub
     Else
       UseVariantType Unit, Node
@@ -2440,6 +2450,11 @@ Private Sub ParseReDim(Unit As SourceUnit, ByVal Container As Long)
     If Not ParseBounds(Unit, Node, False) Then Exit Sub
     If TokenIs(Unit, Unit.Cursor, "as") Then
       Call TakeToken(Unit)
+      If TokenIs(Unit, Unit.Cursor, "new") Then
+        'As New, as the array was declared (the checks compare them).
+        Call TakeToken(Unit)
+        Unit.Nodes(Node).MadeAtUse = 1
+      End If
       If (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_NAME) Then
         SetErrorAt Unit, Unit.Cursor, "A type was expected here, after As."
         Exit Sub
@@ -2580,6 +2595,12 @@ Private Function ParseTypeName(Unit As SourceUnit, ByVal Node As Long) As Boolea
 
   If (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_NAME) Then
     SetErrorAt Unit, Unit.Cursor, "The name of a type was expected here."
+    Exit Function
+  End If
+  If TokenIs(Unit, Unit.Cursor, "new") Then
+    'Dims take As New (ParseDim, ParseType); parameters and Function values do not.
+    SetErrorAt Unit, Unit.Cursor, "As New is for a variable, a field or a Type's member, whose object is made where it is first used; a parameter " & _
+      "or a Function's value is declared As <class> (VB6: Expected: type name)."
     Exit Function
   End If
   Last = QualifiedEnd(Unit, Unit.Cursor)
@@ -2985,6 +3006,8 @@ Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
         Node = AddNode(Unit, NODE_NEW, TakeToken(Unit), 0)
         Unit.Nodes(Node).Extra = TakeToken(Unit)
         ParsePrimary = Node
+      ElseIf TokenIs(Unit, Token, "typeof") Then
+        ParsePrimary = ParseTypeOf(Unit, Depth)
       ElseIf (TokenIs(Unit, Token, "string") And SymbolIs(Unit, (Token + 1), "(")) Then
         'VB6's String(n, S): a call (the checks make it UBE's string function), although String is a keyword.
         ParsePrimary = ParseCall(Unit, Token, Token, Depth)
@@ -3061,6 +3084,37 @@ Private Function ParseLen(Unit As SourceUnit, ByVal Depth As Long) As Long
   Unit.Nodes(Node).Extra = First
   If TokenIs(Unit, Token, "lenb") Then Unit.Nodes(Node).Flags = 1
   ParseLen = Node
+End Function
+
+'Parses TypeOf <object> Is <class>, the cursor on TypeOf, into a NODE_TYPEOF over the object's nodes. The object
+'is written as a reference: a name, members, an element, a call or Me; anything else, (X) too, is a syntax error
+'in VB6 (measured 2026-12-12). It binds as a value: TypeOf X Is C = True compares its result, Not TypeOf X Is C
+'turns it. Returns the node.
+Private Function ParseTypeOf(Unit As SourceUnit, ByVal Depth As Long) As Long
+  Dim TypeOfToken As Long
+  Dim Operand As Long
+  Dim Node As Long
+
+  TypeOfToken = TakeToken(Unit)
+  If Not (StartsName(Unit, Unit.Cursor) Or TokenIs(Unit, Unit.Cursor, "me") Or (SymbolIs(Unit, Unit.Cursor, ".") And (Unit.InnermostWith <> 0))) Then
+    SetErrorAt Unit, Unit.Cursor, "An object was expected after TypeOf: a variable, an element, members or a Function's value, as in TypeOf X Is Class1 " & _
+      "(VB6: Syntax error)."
+    Exit Function
+  End If
+  Operand = ParsePrimary(Unit, Depth)
+  If HasError(Unit) Then Exit Function
+  If Not TokenIs(Unit, Unit.Cursor, "is") Then
+    SetErrorAt Unit, Unit.Cursor, "Is and the name of a class were expected here, as in TypeOf X Is Class1."
+    Exit Function
+  End If
+  Call TakeToken(Unit)
+  If ((Unit.Tokens(Unit.Cursor).Kind <> TOKEN_NAME) Or (TokenIsKeyword(Unit, Unit.Cursor) And Not TokenIs(Unit, Unit.Cursor, "object"))) Then
+    SetErrorAt Unit, Unit.Cursor, "The name of a class (or Object) was expected after Is, as in TypeOf X Is Class1 (VB6: Syntax error)."
+    Exit Function
+  End If
+  Node = MakeNode(Unit, NODE_TYPEOF, TypeOfToken, Operand, 0)
+  Unit.Nodes(Node).Extra = TakeToken(Unit)
+  ParseTypeOf = Node
 End Function
 
 'Makes an operator node above the nodes of its operands (Second is 0 for one operand).

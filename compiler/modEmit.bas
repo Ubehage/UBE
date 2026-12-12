@@ -110,6 +110,8 @@ Private Type EmitState
   ArrayCopies As String  'the arrays (Dims or members) whose copy routine the module needs (ArrayCopyRoutine), each with a space after it (a space first)
   ResultPlaces As String 'each "%r<call>:<NODE_TYPE>" with a space after it (a space first)
   StoreTarget As Long    'the target of the assignment being written while its value is (EmitIndex), else 0
+  SetTarget As Long      'the target of the Set being written that is an element or a member (its Index), else 0: an
+                         'As New place gets its object made where it is used, but not where a Set stores into it
   'The error exits written (EmitErrorExits): each block's label and its lines, from ExitFirst up to before
   'ExitEnd. The ones nothing jumps to are left out at the end (DropUnusedExits).
   ExitLabels() As String
@@ -2069,9 +2071,12 @@ Private Sub EmitHeldObject(Unit As SourceUnit, State As EmitState, ByVal Holder 
     EmitRestoreError State, Saved
     AddLine State, "  " & Name & " = add i64 " & Found & ", 0"
   ElseIf (Unit.Nodes(Holder).Kind = NODE_DIM) Then
+    'As New makes the object of the variable (or record member) here.
+    EmitMadeAtUse Unit, State, ObjectPlaceDim(Unit, Holder, Offset), VariablePlace(Unit, State, Holder, Offset), 0, "", Prefix
     AddLine State, "  " & Name & " = load i64, ptr " & VariablePlace(Unit, State, Holder, Offset)
   ElseIf (Unit.Nodes(Holder).Flags = CALL_TARGET) Then
     'An element that is part of a store's target gives its place (B(2).Thing.Name = 1; EmitHeldFieldPlace).
+    EmitMadeAtUse Unit, State, ReferencePlaceDim(Unit, Holder), State.Values(Holder), LockedArray(Unit, Holder), "", Prefix
     AddLine State, "  " & Name & " = load i64, ptr " & State.Values(Holder)
   Else
     AddLine State, "  " & Name & " = add i64 " & State.Values(Holder) & ", 0"
@@ -2096,7 +2101,8 @@ Private Sub EmitObjectPlace(Unit As SourceUnit, State As EmitState, ByVal Node A
     If (Unit.Nodes(Node).Index <> 0) Then Exit Sub
   End If
   Name = NewTemp(State)
-  'The object's place: the variable, or a record's member (R.First.Name: Offset).
+  'The object's place: the variable, or a record's member (R.First.Name: Offset); As New makes its object.
+  EmitMadeAtUse Unit, State, ObjectPlaceDim(Unit, Unit.Nodes(Node).Link, Unit.Nodes(Node).Offset), VariablePlace(Unit, State, Unit.Nodes(Node).Link, Unit.Nodes(Node).Offset), 0, "", Prefix
   AddLine State, "  " & Name & ".object = load i64, ptr " & VariablePlace(Unit, State, Unit.Nodes(Node).Link, Unit.Nodes(Node).Offset)
   AddLine State, "  " & Name & ".none = icmp eq i64 " & Name & ".object, 0"
   AddLine State, "  br i1 " & Name & ".none, label %" & Prefix & ".unset, label %" & Mid$(Name, 2) & ".set"
@@ -4545,6 +4551,12 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
   End If
   TargetType = ReferenceType(Unit, Statement)
   EmitWithCheck Unit, State, Statement, Prefix
+  'A field of an As New variable's object (X.Name = F()): X's object is made before the value (VB6, measured
+  '2026-12-12).
+  If (IsClassMember(Unit, Unit.Nodes(Statement).Member) And (Unit.Nodes(Statement).Index = 0)) Then
+    EmitMadeAtUse Unit, State, ObjectPlaceDim(Unit, Unit.Nodes(Statement).Link, Unit.Nodes(Statement).Offset), _
+      VariablePlace(Unit, State, Unit.Nodes(Statement).Link, Unit.Nodes(Statement).Offset), 0, "", Prefix
+  End If
   State.StoreTarget = Unit.Nodes(Statement).Index
   EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Prefix
   State.StoreTarget = 0
@@ -4771,6 +4783,15 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
         ElseIf (Unit.Nodes(Unit.Nodes(Node).Link).Kind = NODE_DIM) Then
           EmitWithCheck Unit, State, Node, Prefix
           EmitObjectPlace Unit, State, Node, Prefix
+          'An As New object variable, field or member gets its object here, also when it is passed itself.
+          If ((ReferenceType(Unit, Node) = TYPE_OBJECT) And (Unit.Nodes(ReferencePlaceDim(Unit, Node)).Bounds = 0)) Then
+            'A field of another object (X.Inner): that object is kept while the field's object is made.
+            If IsClassMember(Unit, Unit.Nodes(Node).Member) Then
+              EmitMadeAtUse Unit, State, ReferencePlaceDim(Unit, Node), ReferenceAddress(Unit, State, Node), 0, State.Places(Node) & ".object", Prefix
+            Else
+              EmitMadeAtUse Unit, State, ReferencePlaceDim(Unit, Node), ReferenceAddress(Unit, State, Node), 0, "", Prefix
+            End If
+          End If
           If IsPassedByReference(Unit, Node, Top) Then
             'Its argument passes the address.
           ElseIf (ReferenceType(Unit, Node) = TYPE_RECORD) Then
@@ -4823,6 +4844,8 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
         AddLine State, "  " & Operation & ".same = icmp eq i64 " & State.Values(Unit.Nodes(Node).FirstChild) & ", " & State.Values(Unit.Nodes(Node).LastChild)
         AddLine State, "  " & Operation & " = select i1 " & Operation & ".same, i128 -1, i128 0"
         State.Values(Node) = Operation
+      Case NODE_TYPEOF
+        EmitTypeOf Unit, State, Node, Prefix
       Case NODE_ARGUMENT
         'An argument left out for an Optional parameter: its default's name, made after it (FillDefault).
         If (Unit.Nodes(Node).FirstChild > Node) Then EmitExpression Unit, State, Unit.Nodes(Node).FirstChild, Unit.Nodes(Node).FirstChild, Prefix
@@ -5069,7 +5092,7 @@ Private Sub EmitVariantRead(Unit As SourceUnit, State As EmitState, ByVal Node A
   If IsNewString(Unit, Node) Then
     AddLine State, "  store i64 " & Name & ", ptr %c" & CStr(Node)
     State.Values(Node) = Name
-  ElseIf (VariantReadType(Unit, Node) = READ_VARIANT_OBJECT) Then
+  ElseIf ((VariantReadType(Unit, Node) = READ_VARIANT_OBJECT) Or (VariantReadType(Unit, Node) = READ_VARIANT_TYPEOF)) Then
     'An object: an i64, as an object variable's.
     State.Values(Node) = Name
   Else
@@ -5782,6 +5805,8 @@ Private Sub EmitIndex(Unit As SourceUnit, State As EmitState, ByVal Node As Long
     Base = EmitFixedElement(Unit, State, Node, DimNode, Name, Prefix)
   End If
   AddLine State, "  " & Name & ".p = getelementptr " & ElementIRType(Unit, DimNode) & ", ptr " & Base & ", i64 " & Name & ".at"
+  'An element of an As New array gets its object here, but not where a Set stores into it.
+  If (Node <> State.SetTarget) Then EmitMadeAtUse Unit, State, DimNode, Name & ".p", LockedArray(Unit, Node), "", Prefix
   'A record's value is its address, as for a variable.
   If ((Unit.Nodes(Node).Flags = CALL_TARGET) Or (TypeCode = TYPE_RECORD) Or IsPassedByReference(Unit, Node, Top)) Then
     State.Values(Node) = Name & ".p"
@@ -6471,6 +6496,9 @@ End Function
 'fails the statement with error 91 (VB6: Object variable not set).
 Private Sub EmitRecordObjectFieldPlace(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Name As String, ByVal Prefix As String)
   AddLine State, "  " & Name & ".ref = getelementptr i8, ptr " & State.Values(Unit.Nodes(Node).FirstChild) & ", i64 " & CStr(Unit.Nodes(Node).Offset)
+  'An As New member of the record gets its object here.
+  EmitMadeAtUse Unit, State, RecordObjectMember(Unit, ValueRecord(Unit, Unit.Nodes(Node).FirstChild), Unit.Nodes(Node).Offset), Name & ".ref", _
+    LockedArray(Unit, Unit.Nodes(Node).FirstChild), "", Prefix
   AddLine State, "  " & Name & ".object = load i64, ptr " & Name & ".ref"
   AddLine State, "  " & Name & ".none = icmp eq i64 " & Name & ".object, 0"
   AddLine State, "  br i1 " & Name & ".none, label %" & Prefix & ".unset, label %" & Mid$(Name, 2) & ".set"
@@ -6487,6 +6515,15 @@ Private Sub EmitMemberValue(Unit As SourceUnit, State As EmitState, ByVal Node A
   Dim TypeCode As Long
 
   TypeCode = Unit.Nodes(Unit.Nodes(Node).Member).Flags
+  'An As New member or field gets its object here, but not where a Set stores into it.
+  If ((TypeCode = TYPE_OBJECT) And (Node <> State.SetTarget)) Then
+    If (IsHeldField(Unit, Node) Or IsRecordObjectField(Unit, Node)) Then
+      'A field of an object (Name.object): the object is kept while the field's object is made.
+      EmitMadeAtUse Unit, State, Unit.Nodes(Node).Member, Name & ".p", 0, Name & ".object", Prefix
+    Else
+      EmitMadeAtUse Unit, State, Unit.Nodes(Node).Member, Name & ".p", LockedArray(Unit, Node), "", Prefix
+    End If
+  End If
   If ((TypeCode = TYPE_RECORD) Or (Unit.Nodes(Unit.Nodes(Node).Member).Bounds <> 0) Or (Unit.Nodes(Node).Flags = CALL_TARGET) Or _
       IsPassedByReference(Unit, Node, Top)) Then
     State.Values(Node) = Name & ".p"
@@ -6532,6 +6569,7 @@ Private Sub EmitHeldFieldPlace(Unit As SourceUnit, State As EmitState, ByVal Nod
 
   Holder = Unit.Nodes(Node).Holder
   If (Unit.Nodes(Holder).Flags = CALL_TARGET) Then
+    EmitMadeAtUse Unit, State, ReferencePlaceDim(Unit, Holder), State.Values(Holder), LockedArray(Unit, Holder), "", Prefix
     AddLine State, "  " & Name & ".object = load i64, ptr " & State.Values(Holder)
   Else
     AddLine State, "  " & Name & ".object = add i64 " & State.Values(Holder) & ", 0"
@@ -6939,6 +6977,12 @@ Private Sub EmitSet(Unit As SourceUnit, State As EmitState, ByVal Statement As L
     Exit Sub
   End If
   Value = Unit.Nodes(Statement).Extra
+  'A field of an As New variable's object (Set X.Other = New C): X's object is made before the value (VB6,
+  'measured 2026-12-12).
+  If IsClassMember(Unit, Unit.Nodes(Statement).Member) Then
+    EmitMadeAtUse Unit, State, ObjectPlaceDim(Unit, Unit.Nodes(Statement).Link, Unit.Nodes(Statement).Offset), _
+      VariablePlace(Unit, State, Unit.Nodes(Statement).Link, Unit.Nodes(Statement).Offset), 0, "", Prefix
+  End If
   'The value: New's object or a Function's comes with the reference the variable takes; any other object
   'gets one more. A Variant's object must be of the variable's class.
   If IsOwnedObject(Unit, Value) Then State.OwnedTop = Value
@@ -6951,6 +6995,8 @@ Private Sub EmitSet(Unit As SourceUnit, State As EmitState, ByVal Statement As L
   'A field of an object (Set X.Other = ...): the object is found after the value is made, whose
   'Class_Initialize may have let go of it. When it is Nothing (error 91), the new reference is given back.
   If IsClassMember(Unit, Unit.Nodes(Statement).Member) Then
+    EmitMadeAtUse Unit, State, ObjectPlaceDim(Unit, Unit.Nodes(Statement).Link, Unit.Nodes(Statement).Offset), _
+      VariablePlace(Unit, State, Unit.Nodes(Statement).Link, Unit.Nodes(Statement).Offset), 0, "", Prefix
     AddLine State, "  " & Name & ".holder = load i64, ptr " & VariablePlace(Unit, State, Unit.Nodes(Statement).Link, Unit.Nodes(Statement).Offset)
     AddLine State, "  " & Name & ".none = icmp eq i64 " & Name & ".holder, 0"
     AddLine State, "  br i1 " & Name & ".none, label %" & Mid$(Name, 2) & ".unset, label %" & Mid$(Name, 2) & ".held"
@@ -6984,6 +7030,7 @@ Private Sub EmitElementSet(Unit As SourceUnit, State As EmitState, ByVal Stateme
 
   Value = Unit.Nodes(Statement).Extra
   If IsOwnedObject(Unit, Value) Then State.OwnedTop = Value
+  State.SetTarget = Unit.Nodes(Statement).Index
   EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Value, Prefix
   State.OwnedTop = 0
   NewValue = State.Values(Value)
@@ -6992,6 +7039,7 @@ Private Sub EmitElementSet(Unit As SourceUnit, State As EmitState, ByVal Stateme
   Slot = "%o" & CStr(Statement)
   EmitObjectTemp State, Slot, NewValue
   Target = StoreAddress(Unit, State, Statement, ReferenceAddress(Unit, State, Statement), Prefix)
+  State.SetTarget = 0
   Name = NewTemp(State)
   AddLine State, "  store i64 0, ptr " & Slot
   AddLine State, "  " & Name & ".old = load i64, ptr " & Target
@@ -7057,6 +7105,164 @@ Private Sub EmitVariantSet(Unit As SourceUnit, State As EmitState, ByVal Stateme
   AddLine State, "  br label %" & Prefix & ".end"
   EmitErrorExits State, Prefix, Prefix & ".end"
   AddLine State, Prefix & ".end:"
+End Sub
+
+'Writes the making of the object of an As New place (DimNode: the Dim that declares the place, a variable, field,
+'record member or array of objects; Address: the place) where it is used: while it holds Nothing, a new object
+'of its class is made and stored there (VB6: As New makes it where it is first used, and again after Set ... =
+'Nothing, measured 2026-12-12). Its Class_Initialize may fail the statement; then the place keeps Nothing (VB6).
+'Nothing for a place that is not As New. Class_Initialize runs any code, so the place must outlive it: when it is
+'in an element of a dynamic array (LockNode: that element, LockedArray; else 0) the array is locked meanwhile (a
+'ReDim or Erase of it is error 10, as for an element passed ByRef); when it is a field of an object (KeepObject:
+'that object, an i64; else "") the object gets a reference of its own to the statement's end (EmitObjectTemp).
+Private Sub EmitMadeAtUse(Unit As SourceUnit, State As EmitState, ByVal DimNode As Long, ByVal Address As String, ByVal LockNode As Long, _
+    ByVal KeepObject As String, ByVal Prefix As String)
+  Dim Name As String
+  Dim Label As String
+
+  If Not IsMadeAtUse(Unit, DimNode) Then Exit Sub
+  Name = NewTemp(State)
+  Label = Mid$(Name, 2)
+  AddLine State, "  " & Name & ".held = load i64, ptr " & Address
+  AddLine State, "  " & Name & ".none = icmp eq i64 " & Name & ".held, 0"
+  AddLine State, "  br i1 " & Name & ".none, label %" & Label & ".make, label %" & Label & ".made"
+  AddLine State, Label & ".make:"
+  If (Len(KeepObject) > 0) Then
+    AddLine State, "  call void @ube.obj.addref(i64 " & KeepObject & ")"
+    EmitObjectTemp State, Name & ".keep", KeepObject
+  End If
+  If (LockNode <> 0) Then
+    AddLine State, "  " & Name & ".block = load ptr, ptr " & ArrayPlace(Unit, State, LockNode)
+    EmitLock State, Name & ".lock", Name & ".block"
+  End If
+  AddLine State, "  " & Name & " = notail call i64 @m" & CStr(Unit.Nodes(Unit.Nodes(DimNode).Record).Flags) & ".new(ptr %ctx)"
+  EmitRaisedCheck State, Name, Prefix
+  If (LockNode <> 0) Then AddLine State, "  call void @ube.array.unlock(ptr " & Name & ".lock)"
+  AddLine State, "  store i64 " & Name & ", ptr " & Address
+  AddLine State, "  br label %" & Label & ".made"
+  AddLine State, Label & ".made:"
+End Sub
+
+'Tells whether a Dim (a variable, field, record member or array of objects; 0 or any other node: no) is declared
+'As New <class>, so its objects are made where they are used (EmitMadeAtUse).
+Private Function IsMadeAtUse(Unit As SourceUnit, ByVal DimNode As Long) As Boolean
+  If (DimNode = 0) Then Exit Function
+  If (Unit.Nodes(DimNode).Kind <> NODE_DIM) Then Exit Function
+  If (Unit.Nodes(DimNode).Flags <> TYPE_OBJECT) Then Exit Function
+  IsMadeAtUse = (Unit.Nodes(DimNode).MadeAtUse <> 0)
+End Function
+
+'Returns the Dim of the object place at Offset in a variable (DimNode): the variable itself when it is an object
+'(Offset 0), else the member of its record (of a record in it, and so on) that is an object at that place; 0 when
+'there is none.
+Private Function ObjectPlaceDim(Unit As SourceUnit, ByVal DimNode As Long, ByVal Offset As Long) As Long
+  If (Unit.Nodes(DimNode).Kind <> NODE_DIM) Then Exit Function
+  If (Unit.Nodes(DimNode).Flags = TYPE_OBJECT) Then
+    If ((Offset = 0) And (Unit.Nodes(DimNode).Bounds = 0)) Then ObjectPlaceDim = DimNode
+    Exit Function
+  End If
+  If ((Unit.Nodes(DimNode).Flags <> TYPE_RECORD) Or (Unit.Nodes(DimNode).Bounds <> 0)) Then Exit Function
+  ObjectPlaceDim = RecordObjectMember(Unit, Unit.Nodes(DimNode).Record, Offset)
+End Function
+
+'Returns the member of a record type (TypeNode) that is an object at Offset in the record, also one of a record
+'member (in its own record, and so on), or 0 when there is none.
+Private Function RecordObjectMember(Unit As SourceUnit, ByVal TypeNode As Long, ByVal Offset As Long) As Long
+  Dim Member As Long
+  Dim Found As Long
+
+  Do
+    If (TypeNode = 0) Then Exit Function
+    'The members are laid out in order: the last one that starts at or before Offset holds it.
+    Found = 0
+    Member = Unit.Nodes(TypeNode).FirstChild
+    Do While (Member <> 0)
+      If (Unit.Nodes(Member).Kind = NODE_DIM) Then
+        If (Unit.Nodes(Member).Offset <= Offset) Then Found = Member
+      End If
+      Member = Unit.Nodes(Member).NextSibling
+    Loop
+    If (Found = 0) Then Exit Function
+    If (Unit.Nodes(Found).Bounds <> 0) Then Exit Function
+    Offset = (Offset - Unit.Nodes(Found).Offset)
+    If (Unit.Nodes(Found).Flags = TYPE_OBJECT) Then
+      If (Offset = 0) Then RecordObjectMember = Found
+      Exit Function
+    End If
+    If (Unit.Nodes(Found).Flags <> TYPE_RECORD) Then Exit Function
+    TypeNode = Unit.Nodes(Found).Record
+  Loop
+End Function
+
+'Returns the record type (a NODE_TYPE) of the value of a checked element, members or call that gives a record
+'(the place a member after it is in), or 0.
+Private Function ValueRecord(Unit As SourceUnit, ByVal Node As Long) As Long
+  Select Case Unit.Nodes(Node).Kind
+    Case NODE_INDEX
+      ValueRecord = Unit.Nodes(ArrayOf(Unit, Node)).Record
+    Case NODE_MEMBER
+      If (Unit.Nodes(Node).Member <> 0) Then ValueRecord = Unit.Nodes(Unit.Nodes(Node).Member).Record
+    Case Else
+      ValueRecord = ReferenceRecord(Unit, Node)
+  End Select
+End Function
+
+'Returns the Dim that declares the place a checked reference (an element, members, or a name) reads an object
+'from: an element's array, a member's Dim or field copy, a name's member or variable; 0 for any other node.
+Private Function ReferencePlaceDim(Unit As SourceUnit, ByVal Node As Long) As Long
+  Select Case Unit.Nodes(Node).Kind
+    Case NODE_INDEX
+      ReferencePlaceDim = ArrayOf(Unit, Node)
+    Case NODE_CALL
+      'An element that is part of a store's target (CALL_TARGET).
+      If (Unit.Nodes(Node).Flags = CALL_TARGET) Then ReferencePlaceDim = ArrayOf(Unit, Node)
+    Case NODE_MEMBER
+      ReferencePlaceDim = Unit.Nodes(Node).Member
+    Case NODE_NAME
+      If (Unit.Nodes(Node).Member <> 0) Then ReferencePlaceDim = Unit.Nodes(Node).Member Else ReferencePlaceDim = Unit.Nodes(Node).Link
+  End Select
+End Function
+
+'Writes TypeOf <object> Is <class> (Node, its object worked out: an i64): True when the object's table is the
+'class's (@m<c>.table + 8), for Object when there is an object. Nothing fails the statement with error 91 (VB6,
+'measured 2026-12-12); a Variant's Nothing raised it already (VariantTypeOfObject), and its 0 is any other value,
+'which gives False.
+Private Sub EmitTypeOf(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
+  Dim Name As String
+  Dim Value As String
+  Dim Label As String
+  Dim ClassNode As Long
+
+  Value = State.Values(Unit.Nodes(Node).FirstChild)
+  ClassNode = Unit.Nodes(Node).Record
+  Name = NewTemp(State)
+  Label = Mid$(Name, 2)
+  AddLine State, "  br label %" & Label & ".test"
+  AddLine State, Label & ".test:"
+  AddLine State, "  " & Name & ".none = icmp eq i64 " & Value & ", 0"
+  If (VariantReadType(Unit, Unit.Nodes(Node).FirstChild) = READ_VARIANT_TYPEOF) Then
+    AddLine State, "  br i1 " & Name & ".none, label %" & Label & ".done, label %" & Label & ".some"
+  Else
+    AddLine State, "  br i1 " & Name & ".none, label %" & Prefix & ".unset, label %" & Label & ".some"
+  End If
+  AddLine State, Label & ".some:"
+  If (ClassNode = 0) Then
+    AddLine State, "  " & Name & ".same = add i1 1, 0"
+  Else
+    AddLine State, "  " & Name & ".object = inttoptr i64 " & Value & " to ptr"
+    AddLine State, "  " & Name & ".table = load ptr, ptr " & Name & ".object"
+    AddLine State, "  " & Name & ".class = getelementptr i8, ptr @m" & CStr(Unit.Nodes(ClassNode).Flags) & ".table, i64 8"
+    AddLine State, "  " & Name & ".same = icmp eq ptr " & Name & ".table, " & Name & ".class"
+  End If
+  AddLine State, "  br label %" & Label & ".done"
+  AddLine State, Label & ".done:"
+  If (VariantReadType(Unit, Unit.Nodes(Node).FirstChild) = READ_VARIANT_TYPEOF) Then
+    AddLine State, "  " & Name & ".is = phi i1 [ false, %" & Label & ".test ], [ " & Name & ".same, %" & Label & ".some ]"
+  Else
+    AddLine State, "  " & Name & ".is = add i1 " & Name & ".same, 0"
+  End If
+  AddLine State, "  " & Name & " = select i1 " & Name & ".is, i128 -1, i128 0"
+  State.Values(Node) = Name
 End Sub
 
 'Returns the NODE_CLASS of what a checked Set (Statement) stores into: its member's or field's class, else

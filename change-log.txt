@@ -1,5 +1,16 @@
 UBE: list of changes, newest first.
 
+- **0.0.125** (2026-12-12): `TypeOf` and `As New`.
+  - `TypeOf X Is Kid` is True when X's object is of the class Kid; `TypeOf X Is Object` for any object. It
+    works for a variable, an element, a Function's object, `Me` and a Variant (one that holds no object gives
+    False); Nothing is error 91, as in VB6. `Not TypeOf X Is Kid` and `TypeOf X Is Kid = True` read as in VB6.
+  - `Dim K As New Kid` makes the object where K is first used, not where it is declared, and again after
+    `Set K = Nothing` (VB6, measured): a call, a field, `Is`, `TypeName`, `TypeOf`, `Set P = K` and passing K
+    make it; `Set K = ...` does not. Also module variables, class fields, Type members and arrays (`Dim A(1
+    To 9) As New Kid`, `ReDim A(n) As New Kid`). A `Class_Initialize` that fails leaves Nothing.
+  - `ReDim` of an array of objects with `As <class>` was refused; it works now.
+  - Not yet: `Static` object variables (also `Static K As New Kid`).
+
 - **0.0.124** (2026-12-12): Late binding.
   - The members of an object `As Object`, and of the object a Variant holds, are found by name when the
     program runs: `O.Name = "a"`, `O.Run`, `O.Twice(21)`, `O.Item(2) = "two"`, `Set O.Partner = X`,

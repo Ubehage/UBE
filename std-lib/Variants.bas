@@ -109,6 +109,15 @@ Public Function VariantToObject(Value As Variant) As LongLong
   VariantToObject = Value.Number
 End Function
 
+'Reads a Variant as the object of TypeOf (TypeOf V Is Class1): the object it holds, not given a reference of its
+'own; Nothing raises error 91 (VB6: Object variable not set); any other value gives 0, and TypeOf is False
+'(VB6, measured 2026-12-12 with 5 and Empty).
+Public Function VariantTypeOfObject(Value As Variant) As LongLong
+  If (Value.Kind <> 9) Then Exit Function
+  If (Value.Number = 0) Then Err.Raise 91
+  VariantTypeOfObject = Value.Number
+End Function
+
 'Tells whether a Variant holds a number (VB6: IsNumeric, measured 2026-12-11): Empty, a number and a Boolean
 'do; Null, a Date and an object do not; a String does when UBE reads it as one ("&H10", " 12 ", "1e5"; not ""
 'or "12abc"). UBE reads text by its own rules, not the PC's (owner, 2026-12-11).

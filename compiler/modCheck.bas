@@ -270,6 +270,7 @@ Private Function CopyDeclaration(Target As SourceUnit, Source As SourceUnit, ByV
   If (Source.Nodes(Node).Kind = NODE_DIM) Then
     Target.Nodes(Copy).Link = Source.Nodes(Node).Link
     Target.Nodes(Copy).Length = Source.Nodes(Node).Length
+    Target.Nodes(Copy).MadeAtUse = Source.Nodes(Node).MadeAtUse
     Target.Nodes(Copy).Extra = CopyToken(Target, Source, Source.Nodes(Node).Extra)
     If (Source.Nodes(Node).Flags = TYPE_RECORD) Then Target.Nodes(Copy).Record = RecordInTarget(Target, Source, Source.Nodes(Node).Record)
     'An object variable: Target's own NODE_CLASS of its class; a class's field: its place in the object.
@@ -950,7 +951,8 @@ Private Function ResolveMemberType(Unit As SourceUnit, Types As NameTable, ByVal
   Dim Found As Long
 
   TypeToken = Unit.Nodes(Member).Extra
-  If (TypeFromName(TokenFolded(Unit, TypeToken)) <> TYPE_NONE) Then
+  If ((TypeFromName(TokenFolded(Unit, TypeToken)) <> TYPE_NONE) Or (Unit.Nodes(Member).MadeAtUse <> 0)) Then
+    'As New takes only a class (ResolveType makes sure).
     ResolveMemberType = ResolveType(Unit, Member, TypeToken)
     Exit Function
   End If
@@ -1306,6 +1308,7 @@ Public Sub CopyTypes(Target As SourceUnit, Source As SourceUnit)
         MemberCopy = AddNode(Target, NODE_DIM, CopyToken(Target, Source, Source.Nodes(Member).Token), Copy)
         Target.Nodes(MemberCopy).Extra = CopyToken(Target, Source, Source.Nodes(Member).Extra)
         Target.Nodes(MemberCopy).Flags = Source.Nodes(Member).Flags
+        Target.Nodes(MemberCopy).MadeAtUse = Source.Nodes(Member).MadeAtUse
         Target.Nodes(MemberCopy).Origin = Member
         If (Source.Nodes(Member).Flags = TYPE_OBJECT) Then
           'An object: Target's own NODE_CLASS of its class.
@@ -2326,6 +2329,15 @@ Private Function ResolveType(Unit As SourceUnit, ByVal Node As Long, ByVal TypeT
   Dim TypeCode As Long
   Dim Record As Long
 
+  If (Unit.Nodes(Node).MadeAtUse <> 0) Then
+    'As New makes an object of a class of the program (VB6, measured 2026-12-12: Syntax error for a number type
+    'or String, Invalid use of New keyword for Object, A module is not a valid type).
+    If (Unit.Nodes(Node).Qualifier = 0) Then Record = FindClassNode(Unit, TypeToken)
+    If (Record = 0) Then
+      SetErrorAt Unit, TypeToken, "As New makes an object of a class of the program (Class= in its project); " & TokenText(Unit, TypeToken) & " is no such class."
+      Exit Function
+    End If
+  End If
   If (Unit.Nodes(Node).Qualifier = 0) Then TypeCode = TypeFromName(TokenFolded(Unit, TypeToken))
   If (TypeCode = TYPE_NONE) Then
     If TokenIs(Unit, TypeToken, "any") Then
@@ -3339,7 +3351,7 @@ Private Function CheckObjectOperands(Unit As SourceUnit, ByVal Node As Long, Kin
 
   CheckObjectOperands = True
   Select Case Unit.Nodes(Node).Kind
-    Case NODE_IS, NODE_ARGUMENT
+    Case NODE_IS, NODE_ARGUMENT, NODE_TYPEOF
       Exit Function
     Case NODE_MEMBER
       If (Unit.Nodes(Node).Holder <> 0) Then Exit Function
@@ -3462,6 +3474,33 @@ Private Function CheckIs(Unit As SourceUnit, ByVal Node As Long, Kinds() As Long
     Exit Function
   End If
   CheckIs = True
+End Function
+
+'Checks TypeOf <object> Is <class> (Node: NODE_TYPEOF, its object checked): the object is an object (Nothing
+'fails it with error 91 when it runs, VB6) or a Variant, read for TypeOf (READ_VARIANT_TYPEOF: any other value
+'than an object makes it False, VB6); the class is one of the program's, or Object (any object; Record 0).
+'Returns False after recording an error.
+Private Function CheckTypeOf(Unit As SourceUnit, ByVal Node As Long, Kinds() As Long) As Boolean
+  Dim Operand As Long
+  Dim Found As Long
+
+  Operand = Unit.Nodes(Node).FirstChild
+  If IsUnreadVariant(Unit, Operand) Then
+    Unit.Nodes(Operand).Length = READ_VARIANT_TYPEOF
+  ElseIf (Kinds(Operand) <> VALUE_OBJECT) Then
+    SetErrorAt Unit, ExpressionStart(Unit, Operand), "TypeOf tells the class of an object (TypeOf X Is Class1); this is no object (VB6: Type mismatch)."
+    Exit Function
+  End If
+  If Not TokenIs(Unit, Unit.Nodes(Node).Extra, "object") Then
+    Found = FindClassNode(Unit, Unit.Nodes(Node).Extra)
+    If (Found = 0) Then
+      SetErrorAt Unit, Unit.Nodes(Node).Extra, "There is no class called """ & TokenText(Unit, Unit.Nodes(Node).Extra) & """; TypeOf ... Is names a class " & _
+        "of the program (Class= in its project) or Object."
+      Exit Function
+    End If
+    Unit.Nodes(Node).Record = Found
+  End If
+  CheckTypeOf = True
 End Function
 
 'Reads a checked expression node that is a Variant whose value is not read yet (IsUnreadVariant) as an object
@@ -7510,13 +7549,25 @@ Private Function CheckReDim(Unit As SourceUnit, Scope As NameScope, ByVal Node A
       If HasError(Unit) Then Exit Function
     End If
     If (TypeCode = TYPE_NONE) Then
-      Same = ((Unit.Nodes(Found).Flags = TYPE_RECORD) And (TokenFolded(Unit, Unit.Nodes(Node).Extra) = TokenFolded(Unit, Unit.Nodes(Found).Extra)))
+      'A record's Type, or an object's class (or Object), named as the array's.
+      Same = (((Unit.Nodes(Found).Flags = TYPE_RECORD) Or (Unit.Nodes(Found).Flags = TYPE_OBJECT)) And _
+        (TokenFolded(Unit, Unit.Nodes(Node).Extra) = TokenFolded(Unit, Unit.Nodes(Found).Extra)))
     Else
       Same = (TypeCode = Unit.Nodes(Found).Flags)
     End If
     If Not Same Then
       SetErrorAt Unit, Unit.Nodes(Node).Extra, "ReDim cannot change the type of " & TokenText(Unit, Token) & "'s elements: it is an array of " & _
         TypeTitle(Unit.Nodes(Found).Flags, False) & " (VB6: Can't change data types of array elements)."
+      Exit Function
+    End If
+  End If
+  If (Unit.Nodes(Node).MadeAtUse <> Unit.Nodes(Found).MadeAtUse) Then
+    'As New in ReDim as in the array's declaration, or not at all (VB6, measured 2026-12-12).
+    If (Unit.Nodes(Node).MadeAtUse <> 0) Then
+      SetErrorAt Unit, Unit.Nodes(Node).Extra, TokenText(Unit, Token) & " was not declared As New, so ReDim cannot make it so (VB6: Can't change data types of array elements)."
+      Exit Function
+    ElseIf (Unit.Nodes(Node).Extra <> 0) Then
+      SetErrorAt Unit, Unit.Nodes(Node).Extra, TokenText(Unit, Token) & " was declared As New; its ReDim says As New too, or leaves As out (VB6: Can't change data types of array elements)."
       Exit Function
     End If
   End If
@@ -7792,6 +7843,8 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
         End If
       Case NODE_IS
         If Not CheckIs(Unit, Node, Kinds) Then Exit Function
+      Case NODE_TYPEOF
+        If Not CheckTypeOf(Unit, Node, Kinds) Then Exit Function
       Case NODE_MEMBER
         If (Unit.Nodes(Node).Token = Unit.Nodes(Node).Extra) Then
           'A member of the object a Variant gives (Make("x").Thing.Name, A(1).Name for an array of Variants; late
@@ -7968,7 +8021,7 @@ Private Function SetValueKind(Unit As SourceUnit, ByVal Node As Long, Kinds() As
   Select Case Unit.Nodes(Node).Kind
     Case NODE_STRING
       Kinds(Node) = VALUE_STRING
-    Case NODE_IS
+    Case NODE_IS, NODE_TYPEOF
       Kinds(Node) = VALUE_BOOLEAN
     Case NODE_NAME, NODE_CALL, NODE_INDEX, NODE_MEMBER, NODE_VARIANT_OPERATION
       If (Unit.Nodes(Node).Kind = NODE_MEMBER) And (Unit.Nodes(Node).Member <> 0) Then
@@ -8036,7 +8089,7 @@ Private Function ValueType(Unit As SourceUnit, ByVal Node As Long) As Long
       ValueType = TYPE_STRING
     Case READ_VARIANT_CONDITION
       ValueType = TYPE_BOOLEAN
-    Case READ_VARIANT_OBJECT
+    Case READ_VARIANT_OBJECT, READ_VARIANT_TYPEOF
       ValueType = TYPE_OBJECT
     Case Else
       ValueType = VariantReadType(Unit, Node)
@@ -8180,7 +8233,7 @@ Private Function SetNumeric(Unit As SourceUnit, ByVal Node As Long) As Boolean
           Numeric = NumericOfType(ValueType(Unit, Node))
         End If
       End If
-    Case NODE_BOOLEAN, NODE_WAS_ERROR, NODE_COMPARE, NODE_IS
+    Case NODE_BOOLEAN, NODE_WAS_ERROR, NODE_COMPARE, NODE_IS, NODE_TYPEOF
       Numeric = NUMERIC_SMALL
       If (Unit.Nodes(Node).Kind = NODE_COMPARE) Then
         TypeCode = CombinedNumeric(LeftNumeric, RightNumeric)

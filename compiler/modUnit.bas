@@ -180,6 +180,9 @@ Public Const NODE_NEW As Long = 80        'New <class> in an expression: Extra =
 Public Const NODE_NOTHING As Long = 81    'Nothing in an expression: no object
 Public Const NODE_IS As Long = 82         'a Is b: True when two objects are the same object (or both Nothing)
 Public Const NODE_ME As Long = 83         'Me alone in a class's procedure: the object it runs for
+Public Const NODE_TYPEOF As Long = 84     'TypeOf <object> Is <class>: True when the object is of the class (of any, for
+                                          'Object); its child is the object's expression, Extra = the class's name token,
+                                          'Record = its NODE_CLASS (set by the checks; 0 for Object)
 
 'Numeric of an expression node, set by the checks: what kind of number it gives. 0 is a whole number of type
 'Long or larger (as UBE works out every whole number: 128 bits wide); NUMERIC_SMALL a whole number of type Byte,
@@ -261,6 +264,7 @@ Public Const READ_VARIANT_PENDING As Long = -1     'its user is not checked yet 
 Public Const READ_VARIANT_CONDITION As Long = 100  'a condition: a Boolean, Null counts as False (VB6)
 Public Const READ_VARIANT_TEXT As Long = 101       'an operand of &: a String, Null counts as "" (VB6)
 Public Const READ_VARIANT_OBJECT As Long = 102     'the value of a Set, an operand of Is, an argument for an object parameter: the object it holds, else error 424
+Public Const READ_VARIANT_TYPEOF As Long = 103     'the object of TypeOf: the object it holds (error 91 for Nothing), else 0 (TypeOf is False)
 
 'What a Property procedure is (NodeInfo.Accessor): Get gives the value (a Function), Let stores a value, Set an object
 '(Subs whose last parameter is the value).
@@ -421,6 +425,9 @@ Public Type NodeInfo
   HeldInVariant As Long 'a call through an object a variable holds (Holder = its Dim): 1 when that is a Variant (late
                        'binding, V.Name, R.V.Name: the object it holds is read, error 424 for none), else 0
   Accessor As Long     'a Property procedure: PROPERTY_GET, PROPERTY_LET or PROPERTY_SET (0 for a Sub or Function)
+  MadeAtUse As Long    'a Dim declared As New <class> (a variable, field, record member or array of objects): 1, and
+                       'its object is made where it is used while it holds Nothing (VB6: not where it is declared);
+                       'else 0
   Chain As Long        'a reference written with dots (X.Other.Name, Make().Kid.Name; its NODE_NAME, NODE_CALL, NODE_MEMBER
                        'or store): the first of the NODE_UNUSED nodes the parser reserved before it (their Holder is
                        'it), which the checks use when objects stand in the middle of it (LowerChain); else 0
@@ -799,6 +806,8 @@ Public Function VariantReadRoutine(ByVal Reading As Long) As String
       VariantReadRoutine = "variantistrue"
     Case READ_VARIANT_OBJECT
       VariantReadRoutine = "varianttoobject"
+    Case READ_VARIANT_TYPEOF
+      VariantReadRoutine = "varianttypeofobject"
     Case TYPE_BOOLEAN
       VariantReadRoutine = "varianttoboolean"
     Case TYPE_SINGLE
