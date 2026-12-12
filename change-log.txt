@@ -1,5 +1,22 @@
 UBE: list of changes, newest first.
 
+- **0.0.116** (2026-12-12): Objects in records.
+  - A Type's member may hold an object (`First As Class1`, also arrays of them): `Set R.First = ...`,
+    `R.First.Name`, `R.First.Run`, `R.First Is Nothing`, `Set R(1).First = ...`, `R(1).First.Name = "x"`,
+    `MakePair().First.Name`, records in records, records passed ByRef and given back by a Function.
+  - A record copy (`B = A`) shares the objects; the ones it replaces end after the copy, in the order of the
+    members. `Erase`, `ReDim` and the end of a procedure end the objects of its records in the order of the
+    elements and members, as in VB6.
+  - A Function's record in an expression (`MakePair("g").First.Name`) keeps its objects until that call is
+    made again or the procedure ends, as in VB6.
+  - At the end of a procedure its object variables and records end in the order they are declared. VB6 ends
+    the records first, the largest first, then the object variables.
+  - A procedure of an object can be called as a statement after an element or a call: `A(1).Run`,
+    `A(1).Rename "x", "!"`, `Make("t").Run`. Fixed: 0.0.115 refused these with "Nothing more was expected on
+    this line".
+  - Not yet: a procedure of an object in an element's or a Function's record (`R(1).First.Run`; store the
+    object first), objects in Variants, a member of a member.
+
 - **0.0.115** (2026-12-12): Arrays of objects.
   - `Dim A(1 To 3) As Class1` and `Dim D() As Class1`, in procedures and modules; `Set A(1) = ...`, `A(1) Is X`,
     `A(1).Run`, `A(1).Size`, and array parameters (`Sub Fill(A() As Class1)`).

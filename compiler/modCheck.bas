@@ -876,6 +876,13 @@ Private Function ResolveMemberType(Unit As SourceUnit, Types As NameTable, ByVal
     ResolveMemberType = ResolveType(Unit, Member, TypeToken)
     Exit Function
   End If
+  'A class of the program (CopyClass came first): the member holds a reference to an object of it.
+  If (Unit.Nodes(Member).Qualifier = 0) Then
+    If (FindClassNode(Unit, TypeToken) <> 0) Then
+      ResolveMemberType = ResolveType(Unit, Member, TypeToken)
+      Exit Function
+    End If
+  End If
   'The other modules' Types are not known yet here (CheckTypes comes before CopyTypes).
   SetErrorAt Unit, TypeToken, "There is no type called """ & TokenText(Unit, TypeToken) & """ in this module (a member whose type is a Type of another module is not supported yet)."
 End Function
@@ -1178,7 +1185,10 @@ Public Sub CopyTypes(Target As SourceUnit, Source As SourceUnit)
         Target.Nodes(MemberCopy).Extra = CopyToken(Target, Source, Source.Nodes(Member).Extra)
         Target.Nodes(MemberCopy).Flags = Source.Nodes(Member).Flags
         Target.Nodes(MemberCopy).Origin = Member
-        If (Source.Nodes(Member).Flags <> TYPE_RECORD) Then
+        If (Source.Nodes(Member).Flags = TYPE_OBJECT) Then
+          'An object: Target's own NODE_CLASS of its class.
+          Target.Nodes(MemberCopy).Record = ClassNodeOf(Target, Source.Nodes(Source.Nodes(Member).Record).Flags)
+        ElseIf (Source.Nodes(Member).Flags <> TYPE_RECORD) Then
           'Not a record.
         ElseIf (Source.Nodes(Member).Record = VARIANT_RECORD_PENDING) Then
           Target.Nodes(MemberCopy).Record = VARIANT_RECORD_PENDING
@@ -1511,6 +1521,13 @@ Private Function WalkMembers(Unit As SourceUnit, Scope As NameScope, ByVal Base 
       ReportArrayMembers Unit, Part, Current, (Part + 2)
       Exit Function
     End If
+    If (Unit.Nodes(Current).Flags = TYPE_OBJECT) Then
+      'A member of the object the record holds (R.First.Name): Member is its copy under the class's NODE_CLASS,
+      'Offset stays the object's place in the record.
+      Current = FindObjectMember(Unit, Current, Part, Last)
+      If (Current = 0) Then Exit Function
+      Exit Do
+    End If
     Part = (Part + 2)
   Loop
   Member = Current
@@ -1704,6 +1721,14 @@ Private Function CheckCallMembers(Unit As SourceUnit, Scope As NameScope, ByVal 
     Exit Function
   End If
   If Not WalkMembers(Unit, Scope, Value, Unit.Nodes(Node).Token, Unit.Nodes(Node).Extra, Member, Offset) Then Exit Function
+  If IsClassMember(Unit, Member) Then
+    'A field of the object a record member holds (R(1).First.Name): Offset is the object's place in the record.
+    If (Unit.Nodes(Member).Kind <> NODE_DIM) Then
+      SetErrorAt Unit, Unit.Nodes(Node).Extra, "A procedure of an object in an element's or a Function's record (" & TokenText(Unit, Unit.Nodes(Node).Extra) & _
+        ") cannot be called yet (not supported yet); store the object first (Set X = ...) and call X." & TokenText(Unit, Unit.Nodes(Node).Extra) & "."
+      Exit Function
+    End If
+  End If
   Unit.Nodes(Node).Member = Member
   Unit.Nodes(Node).Offset = Offset
   CheckCallMembers = True
@@ -1979,6 +2004,9 @@ Private Function CheckSignature(Unit As SourceUnit, ByVal Procedure As Long) As 
               Exit Function
             ElseIf (Node = Unit.Nodes(Procedure).Link) Then
               SetErrorAt Unit, Unit.Nodes(Node).Extra, "A Declare that gives a record is not supported."
+              Exit Function
+            ElseIf RecordHasObjects(Unit, Unit.Nodes(Node).Record) Then
+              SetErrorAt Unit, Unit.Nodes(Node).Extra, TokenText(Unit, Unit.Nodes(Node).Extra) & " holds objects of the program's classes; a DLL (Declare) cannot take or give them."
               Exit Function
             ElseIf RecordNeedsRoutines(Unit, Unit.Nodes(Node).Record) Then
               SetErrorAt Unit, Unit.Nodes(Node).Extra, "Records with Strings or dynamic arrays in a Declare are not supported yet."
@@ -2837,13 +2865,16 @@ End Function
 'Checks Set <target> = <value>: the target is an object variable the procedure can see; the value New of the
 'same class, Nothing, or an object variable of the same class (the class is the type, as in VB6). Links the
 'statement to the variable and a name in the value to its Dim. A field of an object (X.Other) is linked as a
-'record's member is: Link = the object variable, Member = the field's copy (FindSetPath). An element
-'(CheckElementSet) is linked as for an element assignment. Returns False after recording an error.
+'record's member is: Link = the object variable, Member = the field's copy (FindSetPath); a record's member
+'(R.First) as a record's member, Offset its place; a field of a record member's object (R.First.Other): Link =
+'the record, Member = the field's copy, Offset = the object's place. An element (CheckElementSet) is linked
+'as for an element assignment. Returns False after recording an error.
 Private Function CheckSet(Unit As SourceUnit, Scope As NameScope, ByVal Statement As Long) As Boolean
   Dim Token As Long
   Dim Target As Long
   Dim Value As Long
   Dim Holds As Long
+  Dim Offset As Long
 
   If (Unit.Nodes(Statement).Index <> 0) Then
     CheckSet = CheckElementSet(Unit, Scope, Statement)
@@ -2856,9 +2887,10 @@ Private Function CheckSet(Unit As SourceUnit, Scope As NameScope, ByVal Statemen
       SetErrorAt Unit, Unit.Nodes(Statement).Qualifier, "Set of a member in a With block is not supported yet."
       Exit Function
     End If
-    Target = FindSetPath(Unit, Scope, Unit.Nodes(Statement).Qualifier, Token, Holds)
+    Target = FindSetPath(Unit, Scope, Unit.Nodes(Statement).Qualifier, Token, Holds, Offset)
     If (Target = 0) Then Exit Function
     If (Holds <> Target) Then Unit.Nodes(Statement).Member = Holds
+    Unit.Nodes(Statement).Offset = Offset
   Else
     Target = FindVariable(Unit, Scope, Token)
     If (Target = 0) Then
@@ -2868,7 +2900,8 @@ Private Function CheckSet(Unit As SourceUnit, Scope As NameScope, ByVal Statemen
     Holds = Target
   End If
   If Not IsObjectDim(Unit, Holds) Then
-    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is no object variable; Set stores an object, into a variable declared As <class> (VB6: Object required)."
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is no object variable; Set stores an object, into a variable, field or record member declared " & _
+      "As <class> (VB6: Object required)."
     Exit Function
   End If
   Unit.Nodes(Statement).Link = Target
@@ -3161,22 +3194,23 @@ Private Function CheckObjectArgument(Unit As SourceUnit, ByVal Argument As Long,
 End Function
 
 'Finds a name with a dot that Set stores into or reads (First: its first token, Last: its name): a field of the
-'object a variable holds (X.Other: the variable is returned, the field's copy goes into Holds), or one of the
-'class's own fields (Me.Other: the field, returned and in Holds). Returns 0 after recording an error.
-Private Function FindSetPath(Unit As SourceUnit, Scope As NameScope, ByVal First As Long, ByVal Last As Long, ByRef Holds As Long) As Long
+'object a variable holds (X.Other: the variable is returned, the field's copy goes into Holds; R.First.Other:
+'the record, Offset the object's place in it), one of the class's own fields (Me.Other: the field, returned and
+'in Holds), or a member of a record (R.First: the record, the member in Holds, Offset its place). Returns 0
+'after recording an error.
+Private Function FindSetPath(Unit As SourceUnit, Scope As NameScope, ByVal First As Long, ByVal Last As Long, ByRef Holds As Long, ByRef Offset As Long) As Long
   Dim Found As Long
   Dim Member As Long
-  Dim Offset As Long
 
   Found = FindPath(Unit, Scope, First, Last, Member, Offset)
   If (Found = 0) Then Exit Function
-  If IsClassMember(Unit, Member) Then
+  If (Member <> 0) Then
     Holds = Member
-  ElseIf ((Member = 0) And IsMe(Unit, First)) Then
+  ElseIf IsMe(Unit, First) Then
     Holds = Found
   Else
-    SetErrorAt Unit, Last, TokenText(Unit, Last) & " is no object variable; Set stores an object, into a variable declared As <class> or an object's field " & _
-      "(VB6: Object required)."
+    SetErrorAt Unit, Last, TokenText(Unit, Last) & " is no object variable; Set stores an object, into a variable declared As <class>, an object's field " & _
+      "or a record's member (VB6: Object required)."
     Exit Function
   End If
   If (Unit.Nodes(Holds).Kind <> NODE_DIM) Then
@@ -3224,9 +3258,34 @@ Private Sub ReportObjectValue(Unit As SourceUnit, ByVal Node As Long)
   Dim Token As Long
 
   Token = ExpressionStart(Unit, Node)
+  If ((Unit.Nodes(Node).Kind = NODE_NAME) And (Unit.Nodes(Node).Qualifier = Token)) Then
+    'A name with dots (R.First): all of it.
+    SetErrorAt Unit, Token, WrittenName(Unit, Node) & " gives an object; an object can only be stored with Set (Set Y = ...), passed for an " & _
+      "object parameter, compared with Is, or used through its members (X.Name) (VB6: Type mismatch)."
+    Exit Sub
+  End If
   SetErrorAt Unit, Token, TokenText(Unit, Token) & " gives an object; an object can only be stored with Set (Set Y = ...), passed for an " & _
     "object parameter, compared with Is, or used through its members (X.Name) (VB6: Type mismatch)."
 End Sub
+
+'Returns a name as written, with the names before it and their dots (R.Inner.First), for messages: from the
+'node's Qualifier (when it has one) to its Token, every second token.
+Private Function WrittenName(Unit As SourceUnit, ByVal Node As Long) As String
+  Dim Part As Long
+  Dim Text As String
+
+  Part = Unit.Nodes(Node).Qualifier
+  If (Part = 0) Then
+    WrittenName = TokenText(Unit, Unit.Nodes(Node).Token)
+    Exit Function
+  End If
+  Text = TokenText(Unit, Part)
+  Do While (Part < Unit.Nodes(Node).Token)
+    Part = (Part + 2)
+    Text = Text & "." & TokenText(Unit, Part)
+  Loop
+  WrittenName = Text
+End Function
 
 'Returns the NODE_CLASS of the unit that a token names (a class of the program, CopyClass), or 0.
 Private Function FindClassNode(Unit As SourceUnit, ByVal Token As Long) As Long
@@ -3514,7 +3573,7 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
       Exit Function
     End If
     If (Unit.Nodes(Member).Flags = TYPE_OBJECT) Then
-      SetErrorAt Unit, Token, TokenText(Unit, Token) & " is an object variable: it is given an object with Set (Set " & TokenText(Unit, Token) & _
+      SetErrorAt Unit, Token, WrittenName(Unit, Statement) & " holds an object: it is given one with Set (Set " & WrittenName(Unit, Statement) & _
         " = <object>), as in VB6."
       Exit Function
     End If
@@ -4216,7 +4275,9 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
         SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a field of " & TokenText(Unit, Unit.Nodes(CallNode).Qualifier) & "'s object; it cannot be called."
         Exit Function
       End If
+      'Offset: the object's place in a record (R.First.Run), else 0.
       Unit.Nodes(CallNode).Holder = Found
+      Unit.Nodes(CallNode).Offset = Offset
       Found = Member
       Member = 0
     End If
@@ -4842,9 +4903,10 @@ Private Function CheckByReference(Unit As SourceUnit, ByVal Argument As Long, By
     Start = FirstToken(Unit, Top)
     If (Start <> Unit.Nodes(Argument).Token) Then Exit Function
     If (Unit.Nodes(Top).Kind = NODE_MEMBER) Then
-      'A field of the object an element holds goes as a copy, as a variable's field does (the object might
-      'end during the call).
+      'A field of the object an element holds, or a member of an element's record holds (R(1).First.Name),
+      'goes as a copy, as a variable's field does (the object might end during the call).
       If (Unit.Nodes(Top).Holder <> 0) Then Exit Function
+      If IsClassMember(Unit, Unit.Nodes(Top).Member) Then Exit Function
       Variable = Unit.Nodes(Top).Member
       Described = "the member " & TokenText(Unit, Unit.Nodes(Top).Extra)
     Else
@@ -6479,11 +6541,11 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
             If (Found = 0) Then Exit Function
             If IsClassMember(Unit, Member) Then
               If (Unit.Nodes(Member).Kind <> NODE_DIM) Then
-                'A Function of the object a variable holds, without parentheses (X.Self): called with it.
+                'A Function of the object a variable holds, without parentheses (X.Self): called with it
+                '(Offset: the object's place in a record, R.First.Self, else 0).
                 Unit.Nodes(Node).Holder = Found
                 Found = Member
                 Member = 0
-                Offset = 0
               End If
             End If
             Unit.Nodes(Node).Member = Member

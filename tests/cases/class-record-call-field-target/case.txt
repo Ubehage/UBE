@@ -1,0 +1,4 @@
+# A field of the object in a Function's record, given a value.
+source = Program.UBE
+compiler-exit = 1
+message = Module1.bas(14,3): error: MakePair is a Function; a call of it cannot be given a value (VB6: Function call on left-hand side of assignment must return Variant or Object).

@@ -328,6 +328,11 @@ Public Const MAX_DIMENSIONS As Long = 60
 '(ReDim). Its variable holds the address of its memory, or 0 before the first ReDim and after Erase.
 Public Const DYNAMIC_BOUNDS As Long = -1
 
+'What a record may hold that needs work as it is copied or ends (HoldsBelow), as bits.
+Private Const HOLDS_STRINGS As Long = 1
+Private Const HOLDS_ARRAYS As Long = 2
+Private Const HOLDS_OBJECTS As Long = 4
+
 'A procedure (NODE_SUB or NODE_FUNCTION) has its name token in Extra. A Function's first child is the Dim of
 'its value, a variable with the Function's name (VB6: reading the name inside the Function reads the value);
 'its Link is that Dim. NODE_EXIT links to the procedure for Exit Sub and Exit Function.
@@ -661,30 +666,43 @@ End Function
 'Tells whether a record (TypeNode: its NODE_TYPE) holds Strings: as members, arrays of them, or in records it
 'holds. Such a record is copied with copies of its Strings and frees them as it ends (modEmit).
 Public Function RecordHasStrings(Unit As SourceUnit, ByVal TypeNode As Long) As Boolean
-  RecordHasStrings = HasStringsBelow(Unit, TypeNode, 0, False)
+  RecordHasStrings = HoldsBelow(Unit, TypeNode, 0, HOLDS_STRINGS)
+End Function
+
+'Tells whether a record holds objects (references to objects of the program's classes): as members, arrays
+'of them (also dynamic), or in records it holds.
+Public Function RecordHasObjects(Unit As SourceUnit, ByVal TypeNode As Long) As Boolean
+  RecordHasObjects = HoldsBelow(Unit, TypeNode, 0, HOLDS_OBJECTS)
 End Function
 
 'Tells whether a record needs routines to give back and copy what it holds (RecordRoutine in modEmit):
-'Strings or dynamic arrays, in it or in records in it.
+'Strings, dynamic arrays or objects, in it or in records in it.
 Public Function RecordNeedsRoutines(Unit As SourceUnit, ByVal TypeNode As Long) As Boolean
-  RecordNeedsRoutines = HasStringsBelow(Unit, TypeNode, 0, True)
+  RecordNeedsRoutines = HoldsBelow(Unit, TypeNode, 0, ((HOLDS_STRINGS Or HOLDS_ARRAYS) Or HOLDS_OBJECTS))
 End Function
 
-'Tells whether a record holds Strings (with Arrays, or dynamic arrays), Depth records down (a Type that holds
-'itself, refused by the checks, ends the search at 1000).
-Private Function HasStringsBelow(Unit As SourceUnit, ByVal TypeNode As Long, ByVal Depth As Long, ByVal Arrays As Boolean) As Boolean
+'Tells whether a record holds any of Kinds (HOLDS_STRINGS: Strings; HOLDS_ARRAYS: dynamic arrays;
+'HOLDS_OBJECTS: objects), Depth records down (a Type that holds itself, refused by the checks, ends the search
+'at 1000).
+Private Function HoldsBelow(Unit As SourceUnit, ByVal TypeNode As Long, ByVal Depth As Long, ByVal Kinds As Long) As Boolean
   Dim Member As Long
 
   If ((TypeNode = 0) Or (Depth > 1000)) Then Exit Function
   Member = Unit.Nodes(TypeNode).FirstChild
   Do While (Member <> 0)
     If (Unit.Nodes(Member).Kind = NODE_DIM) Then
-      If ((Unit.Nodes(Member).Flags = TYPE_STRING) Or (Arrays And (Unit.Nodes(Member).Bounds = DYNAMIC_BOUNDS))) Then
-        HasStringsBelow = True
+      If ((Unit.Nodes(Member).Flags = TYPE_STRING) And ((Kinds And HOLDS_STRINGS) <> 0)) Then
+        HoldsBelow = True
+        Exit Function
+      ElseIf ((Unit.Nodes(Member).Flags = TYPE_OBJECT) And ((Kinds And HOLDS_OBJECTS) <> 0)) Then
+        HoldsBelow = True
+        Exit Function
+      ElseIf ((Unit.Nodes(Member).Bounds = DYNAMIC_BOUNDS) And ((Kinds And HOLDS_ARRAYS) <> 0)) Then
+        HoldsBelow = True
         Exit Function
       ElseIf (Unit.Nodes(Member).Flags = TYPE_RECORD) Then
-        If HasStringsBelow(Unit, Unit.Nodes(Member).Record, (Depth + 1), Arrays) Then
-          HasStringsBelow = True
+        If HoldsBelow(Unit, Unit.Nodes(Member).Record, (Depth + 1), Kinds) Then
+          HoldsBelow = True
           Exit Function
         End If
       End If

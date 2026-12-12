@@ -130,6 +130,14 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
     Next Other
   Next Index
 
+  'The program's classes, which every module of the program (each class too) may use as a type, also in its
+  'Types. The library never sees the program's.
+  For Index = 1 To ModuleCount
+    For Other = 1 To ModuleCount
+      If Units(Other).IsClass Then CopyClass Units(Index), Units(Other)
+    Next Other
+  Next Index
+
   'The user-defined types of every module, which any module's declarations may use.
   For Index = 1 To Count
     If Not CheckTypes(Units(Index)) Then
@@ -147,14 +155,6 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
       CompileProgram = Rejected(Units(Index))
       Exit Function
     End If
-  Next Index
-
-  'The program's classes, which every module of the program (each class too) may use as a type. The library
-  'never sees the program's.
-  For Index = 1 To ModuleCount
-    For Other = 1 To ModuleCount
-      If Units(Other).IsClass Then CopyClass Units(Index), Units(Other)
-    Next Other
   Next Index
 
   'What each module shows the others; then the one Main, among the program's modules.

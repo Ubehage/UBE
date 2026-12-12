@@ -1735,6 +1735,11 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
           ParseElementAssignment Unit, Container, Token, NODE_ASSIGNMENT
           Exit Sub
         End If
+        If (Unit.Tokens(Closing).Kind = TOKEN_NAME) Then
+          'A procedure of the object an element or a call gives (A(1).Run 5, Make().Run).
+          ParseHeldCallStatement Unit, Container, Token, Closing
+          Exit Sub
+        End If
       End If
     End If
   End If
@@ -2145,6 +2150,39 @@ Private Sub ParseCallStatement(Unit As SourceUnit, ByVal Container As Long, ByVa
   Unit.Nodes(CallNode).Flags = 1
   Unit.Nodes(CallNode).FirstChild = FirstArgument
   Unit.Nodes(CallNode).LastChild = LastArgument
+  Unit.Nodes(Statement).Extra = CallNode
+End Sub
+
+'Parses a call statement of a procedure after an element or a call (A(1).Run 5, Make().Run): First is the
+'statement's first token, Last the procedure's name, after which its arguments follow without parentheses.
+'What comes before the name is parsed as in a value (ParseCall), the name becoming a NODE_MEMBER over it; the
+'NODE_CALL after the arguments has that member as Extra (and the member's Index is the call), as ParseMembers
+'makes Make().Twice(2). The call becomes the statement's expression.
+Private Sub ParseHeldCallStatement(Unit As SourceUnit, ByVal Container As Long, ByVal First As Long, ByVal Last As Long)
+  Dim Statement As Long
+  Dim Target As Long
+  Dim CallNode As Long
+  Dim FirstArgument As Long
+  Dim LastArgument As Long
+
+  Statement = AddNode(Unit, NODE_CALL_STATEMENT, Last, Container)
+  Unit.Nodes(Statement).Flags = (Unit.NodeCount + 1)
+  Unit.Cursor = First
+  Target = ParseCall(Unit, First, QualifiedEnd(Unit, First), 0)
+  If HasError(Unit) Then Exit Sub
+  If (Unit.Nodes(Target).Kind <> NODE_MEMBER) Then
+    SetErrorAt Unit, Unit.Cursor, "Nothing more was expected on this line."
+    Exit Sub
+  End If
+  If Not IsStatementEnd(Unit, Unit.Cursor) Then
+    If Not ParseArguments(Unit, 0, False, True, FirstArgument, LastArgument) Then Exit Sub
+  End If
+  CallNode = AddNode(Unit, NODE_CALL, Last, 0)
+  Unit.Nodes(CallNode).Flags = 1
+  Unit.Nodes(CallNode).FirstChild = FirstArgument
+  Unit.Nodes(CallNode).LastChild = LastArgument
+  Unit.Nodes(CallNode).Extra = Target
+  Unit.Nodes(Target).Index = CallNode
   Unit.Nodes(Statement).Extra = CallNode
 End Sub
 

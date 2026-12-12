@@ -1,0 +1,4 @@
+# A procedure of the object in an element's record (not supported yet).
+source = Program.UBE
+compiler-exit = 1
+message = Module1.bas(11,14): error: A procedure of an object in an element's or a Function's record (Run) cannot be called yet (not supported yet); store the object first (Set X = ...) and call X.Run.
