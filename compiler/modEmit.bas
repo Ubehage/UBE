@@ -1310,13 +1310,13 @@ Private Function ArrayPlace(Unit As SourceUnit, State As EmitState, ByVal Node A
   End If
 End Function
 
-'Tells whether the elements of an array (DimNode) hold Strings or dynamic arrays: Strings, or records that
-'need routines (RecordNeedsRoutines).
-Private Function HoldsStrings(Unit As SourceUnit, ByVal DimNode As Long) As Boolean
-  If (Unit.Nodes(DimNode).Flags = TYPE_STRING) Then
-    HoldsStrings = True
+'Tells whether the elements of an array (DimNode) hold what must be given back with them: Strings, objects
+'(a reference each), or records that need routines (RecordNeedsRoutines: Strings or dynamic arrays in them).
+Private Function ElementsNeedRelease(Unit As SourceUnit, ByVal DimNode As Long) As Boolean
+  If ((Unit.Nodes(DimNode).Flags = TYPE_STRING) Or (Unit.Nodes(DimNode).Flags = TYPE_OBJECT)) Then
+    ElementsNeedRelease = True
   ElseIf (Unit.Nodes(DimNode).Flags = TYPE_RECORD) Then
-    HoldsStrings = RecordNeedsRoutines(Unit, Unit.Nodes(DimNode).Record)
+    ElementsNeedRelease = RecordNeedsRoutines(Unit, Unit.Nodes(DimNode).Record)
   End If
 End Function
 
@@ -2052,6 +2052,10 @@ Private Sub EmitObjectPlace(Unit As SourceUnit, State As EmitState, ByVal Node A
   Dim Name As String
 
   If Not IsClassMember(Unit, Unit.Nodes(Node).Member) Then Exit Sub
+  If ((Unit.Nodes(Node).Kind = NODE_ASSIGNMENT) Or (Unit.Nodes(Node).Kind = NODE_SET)) Then
+    'A field after an element (A(1).Name = 5): its place comes with the target's expression (EmitHeldField).
+    If (Unit.Nodes(Node).Index <> 0) Then Exit Sub
+  End If
   Name = NewTemp(State)
   AddLine State, "  " & Name & ".object = load i64, ptr " & VariableName(Unit, Unit.Nodes(Node).Link)
   AddLine State, "  " & Name & ".none = icmp eq i64 " & Name & ".object, 0"
@@ -2693,19 +2697,8 @@ Private Sub EmitFreeStrings(Unit As SourceUnit, State As EmitState, ByVal Proced
     If (Len(Slot) > 0) Then
       If (Len(Flag) = 0) Then Flag = StartFreeing(Unit, State, Leaving)
       If (Unit.Nodes(Node).Bounds = DYNAMIC_BOUNDS) Then
-        'A dynamic array: the Strings in its block, if it has one (the block goes back after, EmitFreeDynamicArrays).
-        Temp = NewTemp(State)
-        AddLine State, "  " & Temp & ".block = load ptr, ptr " & Slot
-        AddLine State, "  " & Temp & ".has = icmp ne ptr " & Temp & ".block, null"
-        AddLine State, "  br i1 " & Temp & ".has, label %" & Mid$(Temp, 2) & ".release, label %" & Mid$(Temp, 2) & ".after"
-        AddLine State, Mid$(Temp, 2) & ".release:"
-        AddLine State, "  " & Temp & ".totalp = getelementptr i8, ptr " & Temp & ".block, i64 8"
-        AddLine State, "  " & Temp & ".total = load i64, ptr " & Temp & ".totalp"
-        AddLine State, "  " & Temp & ".datap = getelementptr i8, ptr " & Temp & ".block, i64 32"
-        AddLine State, "  " & Temp & ".data = load ptr, ptr " & Temp & ".datap"
-        EmitReleaseElements Unit, State, TypeNode, Temp & ".data", "0", Temp & ".total", False
-        AddLine State, "  br label %" & Mid$(Temp, 2) & ".after"
-        AddLine State, Mid$(Temp, 2) & ".after:"
+        'A dynamic array: the Strings in its block (the block goes back after, EmitFreeDynamicArrays).
+        EmitReleaseDynamicElements Unit, State, Node, Slot
       ElseIf (TypeNode <> 0) Then
         If (Unit.Nodes(Node).Bounds <> 0) Then
           EmitFreeRecords Unit, State, TypeNode, Slot, (Unit.Nodes(Node).Size \ Unit.Nodes(TypeNode).Size)
@@ -2732,6 +2725,25 @@ Private Sub EmitFreeStrings(Unit As SourceUnit, State As EmitState, ByVal Proced
     EmitFreeRecords Unit, State, CLng(Mid$(Place, (InStr(Place, ":") + 1))), Left$(Place, (InStr(Place, ":") - 1)), 1
   Loop
   If (Leaving And (Len(Flag) > 0)) Then AddLine State, "  store i8 " & Flag & ", ptr " & Flag & ".p"
+End Sub
+
+'Gives back what the elements of a dynamic array of a procedure hold (DimNode: its Dim; Slot: its place) as the
+'procedure ends, when it has a block (EmitReleaseElements); the block goes back after (EmitFreeDynamicArrays).
+Private Sub EmitReleaseDynamicElements(Unit As SourceUnit, State As EmitState, ByVal DimNode As Long, ByVal Slot As String)
+  Dim Temp As String
+
+  Temp = NewTemp(State)
+  AddLine State, "  " & Temp & ".block = load ptr, ptr " & Slot
+  AddLine State, "  " & Temp & ".has = icmp ne ptr " & Temp & ".block, null"
+  AddLine State, "  br i1 " & Temp & ".has, label %" & Mid$(Temp, 2) & ".release, label %" & Mid$(Temp, 2) & ".after"
+  AddLine State, Mid$(Temp, 2) & ".release:"
+  AddLine State, "  " & Temp & ".totalp = getelementptr i8, ptr " & Temp & ".block, i64 8"
+  AddLine State, "  " & Temp & ".total = load i64, ptr " & Temp & ".totalp"
+  AddLine State, "  " & Temp & ".datap = getelementptr i8, ptr " & Temp & ".block, i64 32"
+  AddLine State, "  " & Temp & ".data = load ptr, ptr " & Temp & ".datap"
+  EmitReleaseElements Unit, State, DimNode, Temp & ".data", "0", Temp & ".total", False
+  AddLine State, "  br label %" & Mid$(Temp, 2) & ".after"
+  AddLine State, Mid$(Temp, 2) & ".after:"
 End Sub
 
 'Starts freeing a procedure's Strings as it ends (EmitFreeStrings): finds StringFree and, when the procedure
@@ -2969,7 +2981,7 @@ Private Sub EmitDynamicMemberWalk(Unit As SourceUnit, State As EmitState, ByVal 
     AddLine State, Label & ".release:"
     Block = Name & ".block"
   End If
-  If HoldsStrings(Unit, Member) Then
+  If ElementsNeedRelease(Unit, Member) Then
     'Each element: a String or a record (EmitStringOrRecord); a block has at least one.
     AddLine State, "  " & Name & ".totalp = getelementptr i8, ptr " & Block & ", i64 8"
     AddLine State, "  " & Name & ".total = load i64, ptr " & Name & ".totalp"
@@ -2987,7 +2999,8 @@ Private Sub EmitDynamicMemberWalk(Unit As SourceUnit, State As EmitState, ByVal 
   AddLine State, Label & ".done:"
 End Sub
 
-'Writes the work of a record routine on one String or one record (Member: its Dim; Place: its address).
+'Writes the work of a record or array routine on one String, object or record (Member: its Dim; Place: its
+'address).
 Private Sub EmitStringOrRecord(Unit As SourceUnit, State As EmitState, ByVal Member As Long, ByVal Place As String, ByVal IsCopy As Boolean)
   Dim Name As String
   Dim Label As String
@@ -2998,6 +3011,21 @@ Private Sub EmitStringOrRecord(Unit As SourceUnit, State As EmitState, ByVal Mem
   End If
   Name = NewTemp(State)
   Label = Mid$(Name, 2)
+  If (Unit.Nodes(Member).Flags = TYPE_OBJECT) Then
+    AddLine State, "  " & Name & ".o = load i64, ptr " & Place
+    If IsCopy Then
+      'The copy holds the same object: one more reference, which cannot fail.
+      AddLine State, "  call void @ube.obj.addref(i64 " & Name & ".o)"
+    Else
+      'One reference less, the place made Nothing first. Only a free routine frees (EmitRecordRoutines): it
+      'lowers the stack limit, which is the program's own again meanwhile, for a Class_Terminate that runs.
+      AddLine State, "  store i64 0, ptr " & Place
+      AddLine State, "  store i64 %limit, ptr %limitp"
+      AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Name & ".o)"
+      AddLine State, "  store i64 %lower, ptr %limitp"
+    End If
+    Exit Sub
+  End If
   If IsCopy Then
     AddLine State, "  " & Name & ".f = load i8, ptr %failed"
     AddLine State, "  " & Name & ".isf = icmp ne i8 " & Name & ".f, 0"
@@ -4053,7 +4081,7 @@ Private Sub EmitReDim(Unit As SourceUnit, State As EmitState, ByVal Statement As
   Loop
   If (Unit.Nodes(Statement).Flags = 1) Then Keeps = "true" Else Keeps = "false"
   Place = ArrayPlace(Unit, State, Statement)
-  If HoldsStrings(Unit, DimNode) Then
+  If ElementsNeedRelease(Unit, DimNode) Then
     'The old block comes back here, so its Strings are given back first.
     Old = "%" & Prefix & ".old"
     State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Old & " = alloca ptr"
@@ -4064,7 +4092,7 @@ Private Sub EmitReDim(Unit As SourceUnit, State As EmitState, ByVal Statement As
   End If
   AddLine State, "  %" & Prefix & ".result = call i32 @ube.array.redim(ptr " & Place & ", ptr " & Limits & ", i64 " & _
     CStr(Count \ 2) & ", i64 " & CStr(ElementBytes(Unit, DimNode)) & ", i1 " & Keeps & ", ptr " & Old & ")"
-  If (Old <> "null") Then EmitReleaseOld Unit, State, ElementRecord(Unit, DimNode), Old, Place, (Unit.Nodes(Statement).Flags = 1)
+  If (Old <> "null") Then EmitReleaseOld Unit, State, DimNode, Old, Place, (Unit.Nodes(Statement).Flags = 1)
   AddLine State, "  switch i32 %" & Prefix & ".result, label %" & Prefix & ".end [i32 7, label %" & Prefix & ".nomemory i32 9, label %" & _
     Prefix & ".bounds i32 10, label %" & Prefix & ".locked]"
   Slots = State.TempSlots
@@ -4131,16 +4159,16 @@ Private Sub EmitArraySet(Unit As SourceUnit, State As EmitState, ByVal Statement
   AddLine State, "  " & Name & ".isfixed = icmp ne i64 " & Name & ".flags, 0"
   AddLine State, "  br i1 " & Name & ".isfixed, label %" & Prefix & ".mismatch, label %" & Label & ".copy"
   AddLine State, Label & ".copy:"
-  'StringCopy is the deepest the copy calls.
-  If HoldsStrings(Unit, Source) Then EmitStackCheck Unit, State, FindLibraryProcedure(Unit, "strings", "stringcopy"), Name, Prefix, LIBRARY_STACK
+  'StringCopy is the deepest the copy calls (objects only get a reference more).
+  If (ElementsNeedRelease(Unit, Source) And (Unit.Nodes(Source).Flags <> TYPE_OBJECT)) Then EmitStackCheck Unit, State, FindLibraryProcedure(Unit, "strings", "stringcopy"), Name, Prefix, LIBRARY_STACK
   AddLine State, "  " & Name & ".from = load ptr, ptr " & From
   AddLine State, "  store ptr " & Name & ".from, ptr " & Slot
   AddLine State, "  notail call void " & ArrayCopyRoutine(Unit, State, Source) & "(ptr %ctx, ptr " & Slot & ")"
   AddLine State, "  " & Name & ".new = load ptr, ptr " & Slot
   AddLine State, "  store ptr " & Name & ".new, ptr " & Place
   'The old elements go (B = B too: the copy is made first).
-  If HoldsStrings(Unit, Target) Then
-    EmitReleaseOld Unit, State, ElementRecord(Unit, Target), Old, Place, False
+  If ElementsNeedRelease(Unit, Target) Then
+    EmitReleaseOld Unit, State, Target, Old, Place, False
   Else
     AddLine State, "  br i1 " & Name & ".has, label %" & Label & ".free, label %" & Label & ".after"
     AddLine State, Label & ".free:"
@@ -4241,7 +4269,7 @@ Private Sub EmitErase(Unit As SourceUnit, State As EmitState, ByVal Statement As
   EmitWithCheck Unit, State, Statement, Prefix
   Place = ArrayPlace(Unit, State, Statement)
   If (Unit.Nodes(DimNode).Bounds = DYNAMIC_BOUNDS) Then
-    If HoldsStrings(Unit, DimNode) Then
+    If ElementsNeedRelease(Unit, DimNode) Then
       Old = "%" & Prefix & ".old"
       State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Old & " = alloca ptr"
       AddFrame State, 16
@@ -4250,17 +4278,18 @@ Private Sub EmitErase(Unit As SourceUnit, State As EmitState, ByVal Statement As
       Old = "null"
     End If
     AddLine State, "  %" & Prefix & ".result = call i32 @ube.array.erase(ptr " & Place & ", ptr " & Old & ")"
-    If (Old <> "null") Then EmitReleaseOld Unit, State, ElementRecord(Unit, DimNode), Old, Place, False
+    If (Old <> "null") Then EmitReleaseOld Unit, State, DimNode, Old, Place, False
     AddLine State, "  %" & Prefix & ".failed = icmp ne i32 %" & Prefix & ".result, 0"
     AddLine State, "  br i1 %" & Prefix & ".failed, label %" & Prefix & ".locked, label %" & Prefix & ".end"
     AddLine State, Prefix & ".locked:"
     EmitSetError State, ERROR_LOCKED
     EmitErrorJump State, NewSite(State, Prefix & ".end"), Prefix & ".end"
   Else
-    If (Unit.Nodes(DimNode).Flags = TYPE_STRING) Then
-      'A fixed array of Strings: each is given back and made empty (VB6, measured 2026-12-09).
-      EmitReleaseElements Unit, State, 0, Place, "0", CStr(Unit.Nodes(DimNode).Size \ 8), True
-    ElseIf HoldsStrings(Unit, DimNode) Then
+    If ((Unit.Nodes(DimNode).Flags = TYPE_STRING) Or (Unit.Nodes(DimNode).Flags = TYPE_OBJECT)) Then
+      'A fixed array of Strings or objects: each is given back and made empty or Nothing, in order (VB6,
+      'measured 2026-12-09 and 2026-12-12).
+      EmitReleaseElements Unit, State, DimNode, Place, "0", CStr(Unit.Nodes(DimNode).Size \ 8), True
+    ElseIf ElementsNeedRelease(Unit, DimNode) Then
       'A fixed array of records with Strings: their Strings are given back, then every member is set to 0 (VB6,
       'measured 2026-12-09).
       EmitFreeRecords Unit, State, Unit.Nodes(DimNode).Record, Place, (Unit.Nodes(DimNode).Size \ ElementBytes(Unit, DimNode))
@@ -4274,12 +4303,12 @@ Private Sub EmitErase(Unit As SourceUnit, State As EmitState, ByVal Statement As
   AddLine State, Prefix & ".end:"
 End Sub
 
-'Gives back what ReDim or Erase of an array whose elements hold Strings left in the slot Old
-'(EmitArrayRoutines): the block it took from the array, or null. The Strings of its elements (Strings, or
-'records of the Type TypeNode) are given back: with Preserve only those beyond the elements the new block took
-'over, else all of them; then the block, unless it is a fixed array's (Erase: its elements are set to 0
-'instead). Place is the array's place.
-Private Sub EmitReleaseOld(Unit As SourceUnit, State As EmitState, ByVal TypeNode As Long, ByVal Old As String, ByVal Place As String, ByVal Keeps As Boolean)
+'Gives back what ReDim or Erase of an array (DimNode: its Dim) whose elements need it (ElementsNeedRelease)
+'left in the slot Old (EmitArrayRoutines): the block it took from the array, or null. What its elements hold
+'is given back (EmitReleaseElements; objects end in the order of their elements, VB6, measured 2026-12-12):
+'with Preserve only beyond the elements the new block took over, else all of it; then the block, unless it is
+'a fixed array's (Erase: its elements are set to 0 instead). Place is the array's place.
+Private Sub EmitReleaseOld(Unit As SourceUnit, State As EmitState, ByVal DimNode As Long, ByVal Old As String, ByVal Place As String, ByVal Keeps As Boolean)
   Dim Name As String
   Dim Label As String
   Dim Start As String
@@ -4305,7 +4334,7 @@ Private Sub EmitReleaseOld(Unit As SourceUnit, State As EmitState, ByVal TypeNod
   Else
     Start = "0"
   End If
-  EmitReleaseElements Unit, State, TypeNode, Name & ".data", Start, Name & ".total", False
+  EmitReleaseElements Unit, State, DimNode, Name & ".data", Start, Name & ".total", False
   AddLine State, "  " & Name & ".flagsp = getelementptr i8, ptr " & Name & ".block, i64 24"
   AddLine State, "  " & Name & ".flags = load i64, ptr " & Name & ".flagsp"
   AddLine State, "  " & Name & ".fixed = icmp ne i64 " & Name & ".flags, 0"
@@ -4322,15 +4351,18 @@ Private Sub EmitReleaseOld(Unit As SourceUnit, State As EmitState, ByVal TypeNod
   AddLine State, Label & ".after:"
 End Sub
 
-'Gives back the Strings of the elements Start to Count - 1 (i64 IR values) of the elements that start at Base,
-'in a loop: of Strings (TypeNode = 0), skipping the empty ones (EmitFree), with Clear each one made empty too;
-'of records of the Type TypeNode, through its free routine (RecordRoutine), which empties them. The library's
-'StringFree is found here when not yet known.
-Private Sub EmitReleaseElements(Unit As SourceUnit, State As EmitState, ByVal TypeNode As Long, ByVal Base As String, ByVal Start As String, ByVal Count As String, ByVal Clear As Boolean)
+'Gives back what the elements Start to Count - 1 (i64 IR values) of an array (DimNode: its Dim; ElementsNeedRelease)
+'hold, its elements starting at Base, in a loop, in order: of Strings, the characters, skipping the empty ones
+'(EmitFree), with Clear each one made empty too; of objects, a reference each, the element made Nothing first
+'(a Class_Terminate that runs sees it so); of records, through their Type's free routine (RecordRoutine), which
+'empties them. The library's StringFree is found here when not yet known.
+Private Sub EmitReleaseElements(Unit As SourceUnit, State As EmitState, ByVal DimNode As Long, ByVal Base As String, ByVal Start As String, ByVal Count As String, ByVal Clear As Boolean)
   Dim Name As String
   Dim Label As String
+  Dim TypeNode As Long
 
-  If (TypeNode = 0) Then
+  TypeNode = ElementRecord(Unit, DimNode)
+  If (Unit.Nodes(DimNode).Flags = TYPE_STRING) Then
     If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
   End If
   Name = NewTemp(State)
@@ -4352,8 +4384,13 @@ Private Sub EmitReleaseElements(Unit As SourceUnit, State As EmitState, ByVal Ty
     AddLine State, "  " & Name & ".set = icmp ne i64 " & Name & ".s, 0"
     AddLine State, "  br i1 " & Name & ".set, label %" & Label & ".free, label %" & Label & ".step"
     AddLine State, Label & ".free:"
-    EmitFree State, Name & ".s"
-    If Clear Then AddLine State, "  store i64 0, ptr " & Name & ".p"
+    If (Unit.Nodes(DimNode).Flags = TYPE_OBJECT) Then
+      AddLine State, "  store i64 0, ptr " & Name & ".p"
+      AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Name & ".s)"
+    Else
+      EmitFree State, Name & ".s"
+      If Clear Then AddLine State, "  store i64 0, ptr " & Name & ".p"
+    End If
     AddLine State, "  br label %" & Label & ".step"
   End If
   AddLine State, Label & ".step:"
@@ -4598,8 +4635,12 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
       Case NODE_CALL
         State.Values(Node) = EmitCall(Unit, State, Node, Unit.Nodes(Node).Link, Prefix)
       Case NODE_MEMBER
-        'A member after an object goes with the call after it (EmitCall).
-        If (Unit.Nodes(Node).Holder = 0) Then EmitCallMember Unit, State, Node, Top, Prefix
+        'A member after an object is a field of it, or goes with the call after it (EmitCall).
+        If (Unit.Nodes(Node).Holder = 0) Then
+          EmitCallMember Unit, State, Node, Top, Prefix
+        ElseIf IsHeldField(Unit, Node) Then
+          EmitHeldField Unit, State, Node, Top, Prefix
+        End If
       Case NODE_NEW
         'A new object of the class (its Class_Initialize may fail the statement); its reference is the Set's, or
         'a temporary's.
@@ -5392,6 +5433,11 @@ Private Sub EmitIndex(Unit As SourceUnit, State As EmitState, ByVal Node As Long
     Exit Sub
   End If
   AddLine State, "  " & Name & " = load " & IRType(TypeCode) & ", ptr " & Name & ".p"
+  If (TypeCode = TYPE_OBJECT) Then
+    'An object: its address (an i64), read without a reference of its own.
+    State.Values(Node) = Name
+    Exit Sub
+  End If
   State.Values(Node) = Widened(State, Name, TypeCode)
 End Sub
 
@@ -5421,10 +5467,11 @@ Private Function EmitStoredElement(Unit As SourceUnit, State As EmitState, ByVal
   EmitStoredElement = Name & ".p"
 End Function
 
-'Works out again, when the value is ready, where a target that lies in an element of a dynamic array is (Top:
-'its top node, a NODE_INDEX or NODE_MEMBER, all of it worked out before): from that element (EmitStoredElement)
-'through the members and elements of record arrays after it, as EmitCallMember and EmitIndex did. Returns
-'the address, or "" when no dynamic array's element is in it.
+'Works out again, when the value is ready, where a target that lies in an element of a dynamic array or in an
+'object is (Top: its top node, a NODE_INDEX or NODE_MEMBER, all of it worked out before but a field of an
+'object, EmitHeldField): from the innermost such part (an element, EmitStoredElement; a field, its object read
+'again, EmitHeldFieldPlace) through the members and elements of record arrays after it, as EmitCallMember and
+'EmitIndex did. Returns the address, or "" when neither is in it.
 Private Function RefindTarget(Unit As SourceUnit, State As EmitState, ByVal Top As Long, ByVal Prefix As String) As String
   Dim Part As Long
   Dim Found As Long
@@ -5442,6 +5489,7 @@ Private Function RefindTarget(Unit As SourceUnit, State As EmitState, ByVal Top 
       Chain = CStr(Part) & " " & Chain
       Part = Unit.Nodes(Part).Extra
     ElseIf (Unit.Nodes(Part).Kind = NODE_MEMBER) Then
+      If IsHeldField(Unit, Part) Then Found = Part
       Chain = CStr(Part) & " " & Chain
       Part = Unit.Nodes(Part).FirstChild
     Else
@@ -5455,9 +5503,14 @@ Private Function RefindTarget(Unit As SourceUnit, State As EmitState, ByVal Top 
     Finish = InStr(Start, Chain, " ")
     Part = CLng(Mid$(Chain, Start, (Finish - Start)))
     Start = (Finish + 1)
-    If (Part = Found) Then
+    If ((Part = Found) And (Unit.Nodes(Part).Kind = NODE_INDEX)) Then
       Started = True
       State.Values(Part) = EmitStoredElement(Unit, State, Part, Prefix)
+    ElseIf (((Part = Found) Or Started) And IsHeldField(Unit, Part)) Then
+      Started = True
+      Name = NewTemp(State)
+      EmitHeldFieldPlace Unit, State, Part, Name, Prefix
+      State.Values(Part) = Name & ".p"
     ElseIf Started Then
       Name = NewTemp(State)
       If (Unit.Nodes(Part).Kind = NODE_MEMBER) Then
@@ -6021,26 +6074,74 @@ End Sub
 'value is its address; any other is loaded and widened to 128 bits.
 Private Sub EmitCallMember(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Top As Long, ByVal Prefix As String)
   Dim Name As String
-  Dim TypeCode As Long
 
   Name = NewTemp(State)
   AddLine State, "  " & Name & ".p = getelementptr i8, ptr " & State.Values(Unit.Nodes(Node).FirstChild) & ", i64 " & CStr(Unit.Nodes(Node).Offset)
+  EmitMemberValue Unit, State, Node, Top, Name, Prefix
+End Sub
+
+'Gives a member (Node: a NODE_MEMBER whose Member is its Dim or field copy) whose place is Name.p its value in
+'State.Values: a record, an array (whose element follows), a target of an assignment and a member passed
+'itself (ByRef, VarPtr) give the place; a String the address of its characters, an object its address (i64s,
+'not widened, the object without a reference of its own); a number its value, widened.
+Private Sub EmitMemberValue(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Top As Long, ByVal Name As String, ByVal Prefix As String)
+  Dim TypeCode As Long
+
   TypeCode = Unit.Nodes(Unit.Nodes(Node).Member).Flags
-  'A record, an array (whose element follows), a target of an assignment and a member passed itself (ByRef,
-  'VarPtr) give the address.
   If ((TypeCode = TYPE_RECORD) Or (Unit.Nodes(Unit.Nodes(Node).Member).Bounds <> 0) Or (Unit.Nodes(Node).Flags = CALL_TARGET) Or _
       IsPassedByReference(Unit, Node, Top)) Then
     State.Values(Node) = Name & ".p"
     Exit Sub
   End If
-  If (TypeCode = TYPE_STRING) Then
-    'A String: the address of its characters (an i64), not widened.
+  If ((TypeCode = TYPE_STRING) Or (TypeCode = TYPE_OBJECT)) Then
     AddLine State, "  " & Name & " = load i64, ptr " & Name & ".p"
-    State.Values(Node) = EmitStringRead(Unit, State, Node, Name, Prefix)
+    If (TypeCode = TYPE_STRING) Then State.Values(Node) = EmitStringRead(Unit, State, Node, Name, Prefix) Else State.Values(Node) = Name
     Exit Sub
   End If
   AddLine State, "  " & Name & " = load " & IRType(TypeCode) & ", ptr " & Name & ".p"
   State.Values(Node) = Widened(State, Name, TypeCode)
+End Sub
+
+'Tells whether a node is a field of the object an expression gives (A(1).Name, Make().Name): a NODE_MEMBER
+'with a Holder whose Member is the field's copy (CheckHeldMember).
+Private Function IsHeldField(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If (Unit.Nodes(Node).Kind <> NODE_MEMBER) Then Exit Function
+  If ((Unit.Nodes(Node).Holder = 0) Or (Unit.Nodes(Node).Member = 0)) Then Exit Function
+  IsHeldField = (Unit.Nodes(Unit.Nodes(Node).Member).Kind = NODE_DIM)
+End Function
+
+'Writes a field of the object an expression gives (Node: IsHeldField) as a value (EmitMemberValue). As the
+'target of an assignment or Set it is found only when the value is ready (RefindTarget), as a variable's
+'field is (EmitObjectPlace): the value may let go of the object.
+Private Sub EmitHeldField(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Top As Long, ByVal Prefix As String)
+  Dim Name As String
+
+  If (Unit.Nodes(Node).Flags = CALL_TARGET) Then
+    State.Values(Node) = ""
+    Exit Sub
+  End If
+  Name = NewTemp(State)
+  EmitHeldFieldPlace Unit, State, Node, Name, Prefix
+  EmitMemberValue Unit, State, Node, Top, Name, Prefix
+End Sub
+
+'Writes the place of a field of the object an expression gives (Node: IsHeldField) as Name.p: the object is
+'the Holder's value, or read from its place when the Holder is part of an assignment's target; Nothing fails the
+'statement with error 91 (VB6: Object variable not set).
+Private Sub EmitHeldFieldPlace(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Name As String, ByVal Prefix As String)
+  Dim Holder As Long
+
+  Holder = Unit.Nodes(Node).Holder
+  If (Unit.Nodes(Holder).Flags = CALL_TARGET) Then
+    AddLine State, "  " & Name & ".object = load i64, ptr " & State.Values(Holder)
+  Else
+    AddLine State, "  " & Name & ".object = add i64 " & State.Values(Holder) & ", 0"
+  End If
+  AddLine State, "  " & Name & ".none = icmp eq i64 " & Name & ".object, 0"
+  AddLine State, "  br i1 " & Name & ".none, label %" & Prefix & ".unset, label %" & Mid$(Name, 2) & ".set"
+  AddLine State, Mid$(Name, 2) & ".set:"
+  AddLine State, "  " & Name & ".base = inttoptr i64 " & Name & ".object to ptr"
+  AddLine State, "  " & Name & ".p = getelementptr i8, ptr " & Name & ".base, i64 " & CStr(Unit.Nodes(Unit.Nodes(Node).Member).Offset)
 End Sub
 
 'Loads the variable of a Dim node, widened to 128 bits; returns the IR value.
@@ -6266,10 +6367,10 @@ Private Sub EmitFieldPlaces(Unit As SourceUnit, State As EmitState)
   Loop
 End Sub
 
-'Lets go of the objects a procedure's object variables and ByVal parameters hold as it ends, in the order they
-'are declared (VB6, measured 2026-12-12); an object whose last reference that was ends (@ube.obj.release). A
-'Function's object goes to its caller, unless it is Leaving: left by Err.Raise (release keeps Err and the
-'raising flag).
+'Lets go of the objects a procedure's object variables, arrays and ByVal parameters hold as it ends, in the
+'order they are declared, an array's in the order of its elements (VB6, measured 2026-12-12); an object whose
+'last reference that was ends (@ube.obj.release). A Function's object goes to its caller, unless it is Leaving:
+'left by Err.Raise (release keeps Err and the raising flag).
 Private Sub EmitReleaseObjects(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long, ByVal Leaving As Boolean)
   Dim Node As Long
   Dim Temp As String
@@ -6277,12 +6378,19 @@ Private Sub EmitReleaseObjects(Unit As SourceUnit, State As EmitState, ByVal Pro
   Node = Unit.Nodes(Procedure).FirstChild
   Do While (Node <> 0)
     If (Unit.Nodes(Node).Kind = NODE_DIM) Then
-      If ((Unit.Nodes(Node).Flags = TYPE_OBJECT) And (Unit.Nodes(Node).Bounds = 0) And (Unit.Nodes(Node).Link <> VARIABLE_STATIC) And _
+      If ((Unit.Nodes(Node).Flags = TYPE_OBJECT) And (Unit.Nodes(Node).Link <> VARIABLE_STATIC) And _
           (Unit.Nodes(Node).Link <> PARAMETER_BYREF) And (Leaving Or (Node <> Unit.Nodes(Procedure).Link))) Then
-        Temp = NewTemp(State)
-        AddLine State, "  " & Temp & " = load i64, ptr " & VariableName(Unit, Node)
-        AddLine State, "  store i64 0, ptr " & VariableName(Unit, Node)
-        AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Temp & ")"
+        If (Unit.Nodes(Node).Bounds = DYNAMIC_BOUNDS) Then
+          'Its block goes back after (EmitFreeDynamicArrays).
+          EmitReleaseDynamicElements Unit, State, Node, VariableName(Unit, Node)
+        ElseIf (Unit.Nodes(Node).Bounds <> 0) Then
+          EmitReleaseElements Unit, State, Node, VariableName(Unit, Node), "0", CStr(Unit.Nodes(Node).Size \ 8), True
+        Else
+          Temp = NewTemp(State)
+          AddLine State, "  " & Temp & " = load i64, ptr " & VariableName(Unit, Node)
+          AddLine State, "  store i64 0, ptr " & VariableName(Unit, Node)
+          AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Temp & ")"
+        End If
       End If
     End If
     Node = NextInSource(Unit, Node, Procedure)
@@ -6366,6 +6474,10 @@ Private Sub EmitSet(Unit As SourceUnit, State As EmitState, ByVal Statement As L
   Dim NewValue As String
   Dim Target As String
 
+  If (Unit.Nodes(Statement).Index <> 0) Then
+    EmitElementSet Unit, State, Statement, Prefix
+    Exit Sub
+  End If
   Value = Unit.Nodes(Statement).Extra
   'The value: New's object or a Function's comes with the reference the variable takes; any other object
   'gets one more.
@@ -6388,6 +6500,38 @@ Private Sub EmitSet(Unit As SourceUnit, State As EmitState, ByVal Statement As L
   End If
   EmitObjectPlace Unit, State, Statement, Prefix
   Target = NameAddress(Unit, State, Statement)
+  AddLine State, "  " & Name & ".old = load i64, ptr " & Target
+  AddLine State, "  store i64 " & NewValue & ", ptr " & Target
+  AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Name & ".old)"
+  AddLine State, "  br label %" & Prefix & ".end"
+  EmitErrorExits State, Prefix, Prefix & ".end"
+  AddLine State, Prefix & ".end:"
+End Sub
+
+'Writes Set <element> = <object> (Statement: a NODE_SET whose Index is the target, an element or a field after
+'one): the indexes and the element first, so an index outside the bounds is error 9 before the value is made
+'(VB6, measured 2026-12-12); then the value, with a reference of its own kept in the statement's slot
+'(%o<statement>, EmitObjectTemp) while the target is found again (RefindTarget: the value may have changed a
+'dynamic array, error 9, or let go of the field's object, error 91), so a failure gives it back; then the
+'target takes that reference and its old object loses one.
+Private Sub EmitElementSet(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Prefix As String)
+  Dim Value As Long
+  Dim Name As String
+  Dim NewValue As String
+  Dim Target As String
+  Dim Slot As String
+
+  Value = Unit.Nodes(Statement).Extra
+  If IsOwnedObject(Unit, Value) Then State.OwnedTop = Value
+  EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Value, Prefix
+  State.OwnedTop = 0
+  NewValue = State.Values(Value)
+  If Not IsOwnedObject(Unit, Value) Then AddLine State, "  call void @ube.obj.addref(i64 " & NewValue & ")"
+  Slot = "%o" & CStr(Statement)
+  EmitObjectTemp State, Slot, NewValue
+  Target = StoreAddress(Unit, State, Statement, ReferenceAddress(Unit, State, Statement), Prefix)
+  Name = NewTemp(State)
+  AddLine State, "  store i64 0, ptr " & Slot
   AddLine State, "  " & Name & ".old = load i64, ptr " & Target
   AddLine State, "  store i64 " & NewValue & ", ptr " & Target
   AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Name & ".old)"
@@ -6496,36 +6640,13 @@ Private Sub EmitClassRoutines(Unit As SourceUnit, State As EmitState)
   AddLine State, "}"
 End Sub
 
-'Returns the IR that ends the program's objects after Main (@ube.program.end, called by the start-up code):
-'the objects of the modules' variables, module by module, each in the order declared (VB6, measured: after
-'Main's own), then every object still left, such as objects that hold each other (@ube.obj.leftovers).
-Public Function EmitProgramEnd(Units() As SourceUnit, ByVal FirstLibrary As Long) As String
-  Dim Text As String
-  Dim Index As Long
-  Dim Node As Long
-  Dim Count As Long
-  Dim Name As String
-
-  Text = "define void @ube.program.end(ptr %ctx) {" & vbLf & "entry:" & vbLf
-  For Index = 1 To (FirstLibrary - 1)
-    If Not Units(Index).IsClass Then
-      Node = Units(Index).Nodes(Units(Index).Root).FirstChild
-      Do While (Node <> 0)
-        If (Units(Index).Nodes(Node).Kind = NODE_DIM) Then
-          If ((Units(Index).Nodes(Node).Flags = TYPE_OBJECT) And (Units(Index).Nodes(Node).Bounds = 0)) Then
-            Count = (Count + 1)
-            Name = "@m" & CStr(Index) & ".g" & CStr(Node)
-            Text = Text & "  %o" & CStr(Count) & " = load i64, ptr " & Name & vbLf
-            Text = Text & "  store i64 0, ptr " & Name & vbLf
-            Text = Text & "  call void @ube.obj.release(ptr %ctx, i64 %o" & CStr(Count) & ")" & vbLf
-          End If
-        End If
-        Node = Units(Index).Nodes(Node).NextSibling
-      Loop
-    End If
-  Next Index
-  Text = Text & "  call void @ube.obj.leftovers(ptr %ctx)" & vbLf & "  ret void" & vbLf & "}" & vbLf
-  EmitProgramEnd = Text
+'Returns the IR that ends the program's objects after Main and its own (@ube.program.end, called by the
+'start-up code): every object still there ends newest first, also one that another still holds, whatever
+'module variable or array holds it (VB6, measured 2026-12-12: an object made after the one holding it ends
+'before it), through @ube.obj.leftovers; that includes objects that hold each other.
+Public Function EmitProgramEnd() As String
+  EmitProgramEnd = "define void @ube.program.end(ptr %ctx) {" & vbLf & "entry:" & vbLf & "  call void @ube.obj.leftovers(ptr %ctx)" & vbLf & _
+    "  ret void" & vbLf & "}" & vbLf
 End Function
 
 'Returns the IR type of an array: its elements in a row (Size bytes in all).
@@ -6557,7 +6678,7 @@ Private Function ReferenceAddress(Unit As SourceUnit, State As EmitState, ByVal 
   If ((Unit.Nodes(Node).Kind = NODE_INDEX) Or (Unit.Nodes(Node).Kind = NODE_MEMBER)) Then
     ReferenceAddress = State.Values(Node)
     Exit Function
-  ElseIf (Unit.Nodes(Node).Kind = NODE_ASSIGNMENT) Then
+  ElseIf ((Unit.Nodes(Node).Kind = NODE_ASSIGNMENT) Or (Unit.Nodes(Node).Kind = NODE_SET)) Then
     If (Unit.Nodes(Node).Index <> 0) Then
       ReferenceAddress = State.Values(Unit.Nodes(Node).Index)
       Exit Function

@@ -6,5 +6,5 @@ End Function
 
 
 Sub Main()
-  Console.WriteLine Make().Name
+  Set Make().Other = Nothing
 End Sub

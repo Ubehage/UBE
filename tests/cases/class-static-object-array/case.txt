@@ -1,0 +1,4 @@
+# A Static array of objects (not supported yet).
+source = Program.UBE
+compiler-exit = 1
+message = Module1.bas(5,23): error: Static object variables are not supported yet.

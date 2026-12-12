@@ -1732,7 +1732,7 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
       If HasError(Unit) Then Exit Sub
       If (Closing <> 0) Then
         If SymbolIs(Unit, (Closing + 1), "=") Then
-          ParseElementAssignment Unit, Container, Token
+          ParseElementAssignment Unit, Container, Token, NODE_ASSIGNMENT
           Exit Sub
         End If
       End If
@@ -1762,11 +1762,13 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
 End Sub
 
 'Parses Set <name> = <object>, which stores a reference to an object (or Nothing); the name may have members
-'before it (X.Other). The node is a NODE_SET.
+'before it (X.Other). The node is a NODE_SET. An element (Set A(1) = X), maybe with members after it (Set
+'A(1).Other = X), is parsed as ParseElementAssignment parses one.
 Private Sub ParseSet(Unit As SourceUnit, ByVal Container As Long)
   Dim Token As Long
   Dim Member As Long
   Dim Node As Long
+  Dim Closing As Long
 
   Call TakeToken(Unit)
   Token = Unit.Cursor
@@ -1777,7 +1779,15 @@ Private Sub ParseSet(Unit As SourceUnit, ByVal Container As Long)
   Member = QualifiedEnd(Unit, Token)
   If (Member = 0) Then Exit Sub
   If SymbolIs(Unit, (Member + 1), "(") Then
-    SetErrorAt Unit, (Member + 1), "Set of an array's element is not supported yet."
+    Closing = ReferenceEnd(Unit, Member)
+    If HasError(Unit) Then Exit Sub
+    If (Closing <> 0) Then
+      If SymbolIs(Unit, (Closing + 1), "=") Then
+        ParseElementAssignment Unit, Container, Token, NODE_SET
+        Exit Sub
+      End If
+    End If
+    SetErrorAt Unit, (Member + 1), "= was expected after the element: Set <element> = <object>."
     Exit Sub
   End If
   If Not SymbolIs(Unit, (Member + 1), "=") Then
@@ -1817,13 +1827,14 @@ End Sub
 'the dot of a name inside a With). The target is parsed as in a value (ParseCall), before the value, so its
 'indexes are worked out first (VB6, measured); each call and member of it gets Flags = CALL_TARGET (the
 'checks make the calls NODE_INDEX). The assignment's expression starts at the target's first node; Index =
-'the target's top node.
-Private Sub ParseElementAssignment(Unit As SourceUnit, ByVal Container As Long, ByVal First As Long)
+'the target's top node. Kind: NODE_ASSIGNMENT, or NODE_SET for Set <element> = <object> (ParseSet, which has
+'taken Set).
+Private Sub ParseElementAssignment(Unit As SourceUnit, ByVal Container As Long, ByVal First As Long, ByVal Kind As Long)
   Dim Node As Long
   Dim Target As Long
   Dim Part As Long
 
-  Node = AddNode(Unit, NODE_ASSIGNMENT, First, Container)
+  Node = AddNode(Unit, Kind, First, Container)
   Unit.Nodes(Node).Flags = (Unit.NodeCount + 1)
   Unit.Cursor = First
   If SymbolIs(Unit, First, ".") Then
@@ -1898,7 +1909,7 @@ Private Sub ParseDotStatement(Unit As SourceUnit, ByVal Container As Long)
     If HasError(Unit) Then Exit Sub
     If (Closing <> 0) Then
       If SymbolIs(Unit, (Closing + 1), "=") Then
-        ParseElementAssignment Unit, Container, Dot
+        ParseElementAssignment Unit, Container, Dot, NODE_ASSIGNMENT
         Exit Sub
       End If
     End If

@@ -6,6 +6,7 @@ Attribute VB_Name = "Class1"
 Option Explicit
 
 Public Name As String
+Public Other As Class1
 
 Public Sub Run()
 End Sub

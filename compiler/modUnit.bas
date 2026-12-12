@@ -172,7 +172,8 @@ Public Const NODE_CLASS As Long = 78      'a class of the program as this unit k
                                           'a token with its name, Flags = its unit number; its children are copies of its
                                           'Public members (procedures and fields), each with Origin = its node there
 Public Const NODE_SET As Long = 79        'Set <target> = <object>: as NODE_ASSIGNMENT (Token = the target's name, Link = its
-                                          'Dim, the value's first node in Flags and top node in Extra)
+                                          'Dim, the value's first node in Flags and top node in Extra; an
+                                          'element or members of one: Index = the target's top node, as there)
 Public Const NODE_NEW As Long = 80        'New <class> in an expression: Extra = the class's name token, Record = its
                                           'NODE_CLASS (set by the checks)
 Public Const NODE_NOTHING As Long = 81    'Nothing in an expression: no object
@@ -391,12 +392,13 @@ Public Type NodeInfo
                        'a dynamic one); a NODE_REDIM's new bounds
   Numeric As Long      'an expression node: the kind of number it gives (NUMERIC_SMALL above)
   Wanted As Long       'an expression node: the kind of number its user needs (NUMERIC_SMALL above)
-  Index As Long        'an assignment to an array's element: the NODE_CALL (then NODE_INDEX) of its target, or the
-                       'NODE_MEMBER over it (T(1).L = 5), the top node of its target; a NODE_MEMBER: see there
+  Index As Long        'an assignment (or Set) to an array's element: the NODE_CALL (then NODE_INDEX) of its target,
+                       'or the NODE_MEMBER over it (T(1).L = 5), the top node of its target; a NODE_MEMBER: see there
   Holder As Long       'a call of an object's procedure (X.Run, Make().Twice(2)): what gives the object it is
                        'called with, the object variable's Dim or an expression node before the call (its Link
                        'is the procedure's copy under the class's NODE_CLASS); 0 for any other call. A NODE_MEMBER
-                       'after an object (Make().Twice): that object's node, the call after it takes it
+                       'after an object (Make().Twice, A(1).Name): that object's node; the call after it takes it,
+                       'or the member is the object's field (Member = the field's copy)
 End Type
 
 'A source file and everything the compiler has found in it.
