@@ -40,6 +40,9 @@ Public Const OBJECT_HEADER As Long = 32
 '(EmitFree). Far more than the routines and the system's routines behind them need, and a small part of the
 'spare kept below the limit (modHostBuild, 1 MB).
 Private Const LIBRARY_STACK As Long = 65536
+'How deep objects may end inside objects that are ending (a field's object as its holder ends) before the next
+'ones wait for the outermost release (@ube.obj.release): a long chain uses little stack.
+Private Const OBJECT_NESTING As Long = 64
 
 'The thread's context (%ctx): the number of the last run-time error (i32, Err) at 0, WasError's flag (i8,
 '1 after an error until WasError reads it) at CONTEXT_WAS_ERROR, the raising flag (i8, 1 while a procedure
@@ -88,6 +91,13 @@ Private Type EmitState
   LockSlots As String    'the lock slots of the expression being written (%lk<node>), each with a space before it
   SlotsMade As String    'every slot of the procedure, each between spaces
   FreeName As String     'the IR name of the library's StringFree, once known
+  'Temporary objects (a New or a Function's object in an expression, a copy passed ByRef): each lives in a slot
+  'of the procedure (%o<node>, an i64, 0 when empty) that holds one reference, given back when the next
+  'statement starts (VB6, measured 2026-12-12: a temporary ends after its statement), by the statement's error
+  'exits, before the slot is filled again, and as the procedure ends.
+  ObjectTemps As String  'the object slots of the statements written since the last let go (EmitObjectTempsDone), each with a space before it
+  ObjectSlots As String  'every object slot of the procedure, each with a space before it
+  OwnedTop As Long       'the value of the Set being written, whose new reference the variable takes (no slot), else 0
   'Records that hold Strings or dynamic arrays (RecordNeedsRoutines): the Types whose routines the module needs (RecordRoutine), and
   'the places of the procedure being written where a call puts the record its Function returns (EmitCall).
   RecordTypes As String  'their NODE_TYPEs, each with a space after it (a space first)
@@ -488,7 +498,13 @@ Private Sub EmitObjectRoutines(State As EmitState)
   AddLine State, "  %limitp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_STACK_LIMIT)
   AddLine State, "  %limit = load i64, ptr %limitp"
   AddLine State, "  %need = add i64 %limit, " & CStr(LIBRARY_STACK * 2)
-  AddLine State, "  %deep = icmp ult i64 %at, %need"
+  AddLine State, "  %low = icmp ult i64 %at, %need"
+  'Also when objects end inside objects ending more than OBJECT_NESTING deep: a program whose memory is
+  'limited (a job) may not get the stack pages a long chain would use (found 2026-12-12: a chain of 300000
+  'in 64 MB crashed).
+  AddLine State, "  %depth = load i64, ptr @ube.obj.depth"
+  AddLine State, "  %nested = icmp uge i64 %depth, " & CStr(OBJECT_NESTING)
+  AddLine State, "  %deep = or i1 %low, %nested"
   AddLine State, "  br i1 %deep, label %wait, label %now"
   AddLine State, "wait:"
   AddLine State, "  %waiting = load ptr, ptr @ube.obj.waiting"
@@ -497,7 +513,6 @@ Private Sub EmitObjectRoutines(State As EmitState)
   AddLine State, "  store ptr %p, ptr @ube.obj.waiting"
   AddLine State, "  br label %done"
   AddLine State, "now:"
-  AddLine State, "  %depth = load i64, ptr @ube.obj.depth"
   AddLine State, "  %deeper = add i64 %depth, 1"
   AddLine State, "  store i64 %deeper, ptr @ube.obj.depth"
   AddLine State, "  call void @ube.obj.end(ptr %ctx, ptr %p, i1 true)"
@@ -1095,6 +1110,9 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   State.LockSlots = ""
   State.SlotsMade = " "
   State.ResultPlaces = " "
+  State.ObjectTemps = ""
+  State.ObjectSlots = ""
+  State.OwnedTop = 0
   AddLine State, ""
   If IsClassProcedure(Unit, Procedure) Then EmitFieldPlaces Unit, State
   Statement = Unit.Nodes(Procedure).FirstChild
@@ -1153,6 +1171,14 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   Loop
   StartHandling Unit, State, Procedure
   EmitLargeArrays Unit, State, Procedure, IsMain
+  'A ByVal object parameter holds a reference of its own, given back as the procedure ends (EmitReleaseObjects).
+  Statement = Unit.Nodes(Procedure).FirstChild
+  Do While (Statement <> 0)
+    If ((Unit.Nodes(Statement).Kind = NODE_DIM) And (Unit.Nodes(Statement).Link = PARAMETER_BYVAL)) Then
+      If (Unit.Nodes(Statement).Flags = TYPE_OBJECT) Then AddLine State, "  call void @ube.obj.addref(i64 %a" & CStr(Statement) & ")"
+    End If
+    Statement = Unit.Nodes(Statement).NextSibling
+  Loop
   EmitStatements Unit, State, Procedure
   State.Lines(State.EntryLine) = State.EntryAllocas
   AddLine State, "  br label %return"
@@ -1170,6 +1196,7 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   'The arrays its Withs locked first, so its own can be given back; then Strings: those of a large String
   'array are in its memory.
   EmitWithUnlocks Unit, State, Procedure
+  EmitReleaseObjectSlots State, State.ObjectSlots
   EmitReleaseObjects Unit, State, Procedure, False
   EmitFreeStrings Unit, State, Procedure, False
   EmitFreeLargeArrays Unit, State, Procedure, 0
@@ -1184,14 +1211,15 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
     'Left by Err.Raise: Err keeps the raised number, also from inside the handler.
     AddLine State, "leave:"
     EmitWithUnlocks Unit, State, Procedure
+    EmitReleaseObjectSlots State, State.ObjectSlots
     EmitReleaseObjects Unit, State, Procedure, True
     EmitFreeStrings Unit, State, Procedure, True
     EmitFreeLargeArrays Unit, State, Procedure, 0
     EmitFreeDynamicArrays Unit, State, Procedure
     If (ReturnType(Unit, Procedure) = "void") Then
       AddLine State, "  ret void"
-    ElseIf (Unit.Nodes(Result).Flags = TYPE_STRING) Then
-      'Its String was freed above; the caller does not use the value.
+    ElseIf ((Unit.Nodes(Result).Flags = TYPE_STRING) Or (Unit.Nodes(Result).Flags = TYPE_OBJECT)) Then
+      'Its String was freed above, its object let go; the caller does not use the value.
       AddLine State, "  ret i64 0"
     Else
       AddLine State, "  %leave.result = load " & IRType(Unit.Nodes(Result).Flags) & ", ptr " & VariableName(Unit, Result)
@@ -1974,6 +2002,12 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
     AddLine State, "  " & Name & " = notail call i64 " & CalledName(Unit, State, Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
     AddLine State, "  store i64 " & Name & ", ptr %c" & CStr(CallNode)
     EmitCall = Name
+  ElseIf (Unit.Nodes(Unit.Nodes(Procedure).Link).Flags = TYPE_OBJECT) Then
+    'An object, with a reference that is the caller's now (0 when the callee left by Err.Raise): the Set's,
+    'or a temporary's.
+    AddLine State, "  " & Name & " = notail call i64 " & CalledName(Unit, State, Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
+    If (CallNode <> State.OwnedTop) Then EmitObjectTemp State, "%o" & CStr(CallNode), Name
+    EmitCall = Name
   Else
     AddLine State, "  " & Name & ".value = notail call " & Returns & " " & CalledName(Unit, State, Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
     EmitCall = Widened(State, Name & ".value", Unit.Nodes(Unit.Nodes(Procedure).Link).Flags)
@@ -1992,12 +2026,17 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
   If (Len(Saved) > 0) Then EmitRestoreError State, Saved
 End Function
 
-'Writes the load of the object a variable holds (Holder: its Dim) for a call of one of its procedures (Name:
-'the IR name it gets, Name.p its address): Nothing fails the statement with error 91 (VB6: Object variable not
-'set); else the object gets one more reference for the call (EmitCall takes it away after), so it cannot end
-'while its procedure runs, even when that procedure lets go of the variable's object.
+'Writes the object a call of one of its procedures is made with (Holder: the Dim of the variable that holds it,
+'read now, or the expression node that gave it, worked out before; Name: the IR name it gets, Name.p its
+'address): Nothing fails the statement with error 91 (VB6: Object variable not set); else the object gets one
+'more reference for the call (EmitCall takes it away after), so it cannot end while its procedure runs, even
+'when that procedure lets go of the variable's object.
 Private Sub EmitHeldObject(Unit As SourceUnit, State As EmitState, ByVal Holder As Long, ByVal Name As String, ByVal Prefix As String)
-  AddLine State, "  " & Name & " = load i64, ptr " & VariableName(Unit, Holder)
+  If (Unit.Nodes(Holder).Kind = NODE_DIM) Then
+    AddLine State, "  " & Name & " = load i64, ptr " & VariableName(Unit, Holder)
+  Else
+    AddLine State, "  " & Name & " = add i64 " & State.Values(Holder) & ", 0"
+  End If
   AddLine State, "  " & Name & ".none = icmp eq i64 " & Name & ", 0"
   AddLine State, "  br i1 " & Name & ".none, label %" & Prefix & ".unset, label %" & Mid$(Name, 2) & ".set"
   AddLine State, Mid$(Name, 2) & ".set:"
@@ -3125,6 +3164,8 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
   Do
     If (Node = 0) Then
       If (Container = Procedure) Then Exit Do
+      'The block's last statement is done: its temporary objects end.
+      EmitObjectTempsDone State
       If (Unit.Nodes(Container).Kind = NODE_LOOP) Then
         'The loop's statements are done: round again (a For adds its step first).
         Label = State.Values(Container)
@@ -3173,6 +3214,8 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
     Else
       Number = (Number + 1)
       Label = "s" & CStr(Number)
+      'The statement before is done: its temporary objects end (VB6, measured 2026-12-12).
+      EmitObjectTempsDone State
       AddLine State, "  br label %" & Label
       AddLine State, Label & ":"
       State.RetryLabel = Label
@@ -3574,10 +3617,15 @@ End Sub
 'caller places one of the labels next.
 Private Sub EmitCondition(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String, ByVal TrueLabel As String, ByVal FalseLabel As String, ByVal ErrorLabel As String)
   Dim Test As String
+  Dim Pending As String
 
   EmitExpression Unit, State, Unit.Nodes(Node).Flags, Unit.Nodes(Node).Extra, Prefix
   Test = NewTemp(State)
   AddLine State, "  " & Test & " = icmp ne i128 " & State.Values(Unit.Nodes(Node).Extra) & ", 0"
+  'The condition is worked out: its temporary objects end before either way goes on (and on its error exits).
+  Pending = State.ObjectTemps
+  EmitObjectTempsDone State
+  State.ObjectTemps = Pending
   AddLine State, "  br i1 " & Test & ", label %" & TrueLabel & ", label %" & FalseLabel
   EmitErrorExits State, Prefix, ErrorLabel
 End Sub
@@ -3592,6 +3640,7 @@ End Sub
 Private Sub EmitErrorExits(State As EmitState, ByVal Prefix As String, ByVal Target As String)
   Dim Site As Long
   Dim Slots As String
+  Dim Objects As String
   Dim Starts(0 To 7) As Long
   Dim Kinds(0 To 6) As String
   Dim Index As Long
@@ -3601,36 +3650,44 @@ Private Sub EmitErrorExits(State As EmitState, ByVal Prefix As String, ByVal Tar
   Slots = State.TempSlots & State.LockSlots
   State.TempSlots = ""
   State.LockSlots = ""
+  'Its temporary objects end too (the slots stay noted: the next statement lets go of what is left).
+  Objects = State.ObjectTemps
   Site = NewSite(State, Target)
   Starts(0) = State.Count
   AddLine State, Prefix & ".overflow:"
   EmitSetError State, ERROR_OVERFLOW
   EmitReleaseTemps State, Slots
+  EmitReleaseObjectSlots State, Objects
   EmitErrorJump State, Site, Target
   Starts(1) = State.Count
   AddLine State, Prefix & ".zero:"
   EmitSetError State, ERROR_DIVISION_BY_ZERO
   EmitReleaseTemps State, Slots
+  EmitReleaseObjectSlots State, Objects
   EmitErrorJump State, Site, Target
   Starts(2) = State.Count
   AddLine State, Prefix & ".stack:"
   EmitSetError State, ERROR_OUT_OF_STACK
   EmitReleaseTemps State, Slots
+  EmitReleaseObjectSlots State, Objects
   EmitErrorJump State, Site, Target
   Starts(3) = State.Count
   AddLine State, Prefix & ".unset:"
   EmitSetError State, ERROR_WITH_NOT_SET
   EmitReleaseTemps State, Slots
+  EmitReleaseObjectSlots State, Objects
   EmitErrorJump State, Site, Target
   Starts(4) = State.Count
   AddLine State, Prefix & ".memory:"
   EmitSetError State, ERROR_BAD_ADDRESS
   EmitReleaseTemps State, Slots
+  EmitReleaseObjectSlots State, Objects
   EmitErrorJump State, Site, Target
   Starts(5) = State.Count
   AddLine State, Prefix & ".bounds:"
   EmitSetError State, ERROR_SUBSCRIPT
   EmitReleaseTemps State, Slots
+  EmitReleaseObjectSlots State, Objects
   EmitErrorJump State, Site, Target
   'A callee left by Err.Raise: its number is in Err already; the raise ends here.
   Starts(6) = State.Count
@@ -3638,6 +3695,7 @@ Private Sub EmitErrorExits(State As EmitState, ByVal Prefix As String, ByVal Tar
   AddLine State, "  %" & Prefix & ".raisingp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
   AddLine State, "  store i8 0, ptr %" & Prefix & ".raisingp"
   EmitReleaseTemps State, Slots
+  EmitReleaseObjectSlots State, Objects
   EmitErrorJump State, Site, Target
   Starts(7) = State.Count
   Kinds(0) = ".overflow"
@@ -4526,6 +4584,11 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
             Operation = NewTemp(State)
             AddLine State, "  " & Operation & " = load i64, ptr " & ReferenceAddress(Unit, State, Node)
             State.Values(Node) = EmitStringRead(Unit, State, Node, Operation, Prefix)
+          ElseIf (ReferenceType(Unit, Node) = TYPE_OBJECT) Then
+            'An object: its address (an i64), read without a reference of its own.
+            Operation = NewTemp(State)
+            AddLine State, "  " & Operation & " = load i64, ptr " & ReferenceAddress(Unit, State, Node)
+            State.Values(Node) = Operation
           Else
             EmitLoad Unit, State, Node
           End If
@@ -4535,7 +4598,27 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
       Case NODE_CALL
         State.Values(Node) = EmitCall(Unit, State, Node, Unit.Nodes(Node).Link, Prefix)
       Case NODE_MEMBER
-        EmitCallMember Unit, State, Node, Top, Prefix
+        'A member after an object goes with the call after it (EmitCall).
+        If (Unit.Nodes(Node).Holder = 0) Then EmitCallMember Unit, State, Node, Top, Prefix
+      Case NODE_NEW
+        'A new object of the class (its Class_Initialize may fail the statement); its reference is the Set's, or
+        'a temporary's.
+        Operation = NewTemp(State)
+        AddLine State, "  " & Operation & " = notail call i64 @m" & CStr(Unit.Nodes(Unit.Nodes(Node).Record).Flags) & ".new(ptr %ctx)"
+        If (Node <> State.OwnedTop) Then EmitObjectTemp State, "%o" & CStr(Node), Operation
+        State.Values(Node) = Operation
+        EmitRaisedCheck State, Operation, Prefix
+      Case NODE_NOTHING
+        State.Values(Node) = "0"
+      Case NODE_ME
+        Operation = NewTemp(State)
+        AddLine State, "  " & Operation & " = ptrtoint ptr %me to i64"
+        State.Values(Node) = Operation
+      Case NODE_IS
+        Operation = NewTemp(State)
+        AddLine State, "  " & Operation & ".same = icmp eq i64 " & State.Values(Unit.Nodes(Node).FirstChild) & ", " & State.Values(Unit.Nodes(Node).LastChild)
+        AddLine State, "  " & Operation & " = select i1 " & Operation & ".same, i128 -1, i128 0"
+        State.Values(Node) = Operation
       Case NODE_ARGUMENT
         'An argument left out for an Optional parameter: its default's name, made after it (FillDefault).
         If (Unit.Nodes(Node).FirstChild > Node) Then EmitExpression Unit, State, Unit.Nodes(Node).FirstChild, Unit.Nodes(Node).FirstChild, Prefix
@@ -4972,6 +5055,18 @@ Private Sub EmitArgument(Unit As SourceUnit, State As EmitState, ByVal Node As L
   End If
   Value = State.Values(Unit.Nodes(Node).FirstChild)
   TypeCode = Unit.Nodes(Unit.Nodes(Node).Link).Flags
+  If (TypeCode = TYPE_OBJECT) Then
+    'An object: a ByVal parameter takes a reference of its own (EmitProcedure); a ByRef one gets the address of
+    'a copy with a reference of its own (a temporary, %o<node>), which the callee may change.
+    If (Unit.Nodes(Unit.Nodes(Node).Link).Link = PARAMETER_BYREF) Then
+      AddLine State, "  call void @ube.obj.addref(i64 " & Value & ")"
+      EmitObjectTemp State, "%o" & CStr(Node), Value
+      State.Values(Node) = "ptr %o" & CStr(Node)
+    Else
+      State.Values(Node) = "i64 " & Value
+    End If
+    Exit Sub
+  End If
   'A String for a ByVal number parameter is read as a number (owner 2026-12-09).
   If (Unit.Nodes(Node).Size = CONVERT_TO_NUMBER) Then Value = EmitStringAsNumber(Unit, State, Unit.Nodes(Node).FirstChild, TypeCode, Prefix)
   Name = NewTemp(State)
@@ -6171,9 +6266,10 @@ Private Sub EmitFieldPlaces(Unit As SourceUnit, State As EmitState)
   Loop
 End Sub
 
-'Lets go of the objects a procedure's object variables hold as it ends, in the order they are declared (VB6,
-'measured 2026-12-12); an object whose last reference that was ends (@ube.obj.release). Leaving: left by
-'Err.Raise (release keeps Err and the raising flag).
+'Lets go of the objects a procedure's object variables and ByVal parameters hold as it ends, in the order they
+'are declared (VB6, measured 2026-12-12); an object whose last reference that was ends (@ube.obj.release). A
+'Function's object goes to its caller, unless it is Leaving: left by Err.Raise (release keeps Err and the
+'raising flag).
 Private Sub EmitReleaseObjects(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long, ByVal Leaving As Boolean)
   Dim Node As Long
   Dim Temp As String
@@ -6182,15 +6278,82 @@ Private Sub EmitReleaseObjects(Unit As SourceUnit, State As EmitState, ByVal Pro
   Do While (Node <> 0)
     If (Unit.Nodes(Node).Kind = NODE_DIM) Then
       If ((Unit.Nodes(Node).Flags = TYPE_OBJECT) And (Unit.Nodes(Node).Bounds = 0) And (Unit.Nodes(Node).Link <> VARIABLE_STATIC) And _
-          (Unit.Nodes(Node).Link <> PARAMETER_BYREF) And (Unit.Nodes(Node).Link <> PARAMETER_BYVAL)) Then
+          (Unit.Nodes(Node).Link <> PARAMETER_BYREF) And (Leaving Or (Node <> Unit.Nodes(Procedure).Link))) Then
         Temp = NewTemp(State)
         AddLine State, "  " & Temp & " = load i64, ptr " & VariableName(Unit, Node)
+        AddLine State, "  store i64 0, ptr " & VariableName(Unit, Node)
         AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Temp & ")"
       End If
     End If
     Node = NextInSource(Unit, Node, Procedure)
   Loop
 End Sub
+
+'Gives back the temporary objects in the slots Slots (each with a space before it): each slot's object loses
+'its reference (none when it is 0) and the slot is emptied first, so nothing is given back twice.
+Private Sub EmitReleaseObjectSlots(State As EmitState, ByVal Slots As String)
+  Dim Start As Long
+  Dim Finish As Long
+  Dim Slot As String
+  Dim Temp As String
+
+  Start = 2
+  Do While (Start <= Len(Slots))
+    Finish = InStr(Start, Slots, " ")
+    If (Finish = 0) Then Finish = (Len(Slots) + 1)
+    Slot = Mid$(Slots, Start, (Finish - Start))
+    Temp = NewTemp(State)
+    AddLine State, "  " & Temp & " = load i64, ptr " & Slot
+    AddLine State, "  store i64 0, ptr " & Slot
+    AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Temp & ")"
+    Start = (Finish + 1)
+  Loop
+End Sub
+
+'Gives back the temporary objects of the statements written since the last time (State.ObjectTemps), where
+'the next statement starts or a block is left.
+Private Sub EmitObjectTempsDone(State As EmitState)
+  If (Len(State.ObjectTemps) = 0) Then Exit Sub
+  EmitReleaseObjectSlots State, State.ObjectTemps
+  State.ObjectTemps = ""
+End Sub
+
+'Puts a new reference (Value, an i64: an object or 0) into the temporary object slot of a node (%o<node>,
+'made once, empty at the procedure's start): what the slot had loses its reference first. The slot is noted
+'for the next EmitObjectTempsDone and the procedure's end.
+Private Sub EmitObjectTemp(State As EmitState, ByVal Slot As String, ByVal Value As String)
+  Dim Temp As String
+
+  If (InStr(State.SlotsMade, " " & Slot & " ") = 0) Then
+    State.SlotsMade = State.SlotsMade & Slot & " "
+    State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Slot & " = alloca i64" & vbLf & "  store i64 0, ptr " & Slot
+    AddFrame State, 16
+    State.ObjectSlots = State.ObjectSlots & " " & Slot
+  End If
+  If (InStr(State.ObjectTemps & " ", " " & Slot & " ") = 0) Then State.ObjectTemps = State.ObjectTemps & " " & Slot
+  Temp = NewTemp(State)
+  AddLine State, "  " & Temp & " = load i64, ptr " & Slot
+  AddLine State, "  store i64 " & Value & ", ptr " & Slot
+  AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Temp & ")"
+End Sub
+
+'Tells whether an expression node gives a new reference of its own (owned): New, or a call of a Function that
+'returns an object. Other objects (a variable's, a field's, Me, Nothing) are only read.
+Private Function IsOwnedObject(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  Dim Found As Long
+
+  Select Case Unit.Nodes(Node).Kind
+    Case NODE_NEW
+      IsOwnedObject = True
+    Case NODE_CALL, NODE_NAME
+      If (Unit.Nodes(Node).Member <> 0) Then Exit Function
+      Found = Unit.Nodes(Node).Link
+      If (Found = 0) Then Exit Function
+      If (Unit.Nodes(Found).Kind <> NODE_FUNCTION) Then Exit Function
+      If (Unit.Nodes(Found).Link = 0) Then Exit Function
+      IsOwnedObject = (Unit.Nodes(Unit.Nodes(Found).Link).Flags = TYPE_OBJECT)
+  End Select
+End Function
 
 'Writes Set <variable> = <object> (Statement: a NODE_SET, checked): the new reference first (New makes the
 'object, an object variable's object gets one more reference), then it is stored and the object the variable
@@ -6204,20 +6367,14 @@ Private Sub EmitSet(Unit As SourceUnit, State As EmitState, ByVal Statement As L
   Dim Target As String
 
   Value = Unit.Nodes(Statement).Extra
+  'The value: New's object or a Function's comes with the reference the variable takes; any other object
+  'gets one more.
+  If IsOwnedObject(Unit, Value) Then State.OwnedTop = Value
+  EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Value, Prefix
+  State.OwnedTop = 0
   Name = NewTemp(State)
-  Select Case Unit.Nodes(Value).Kind
-    Case NODE_NEW
-      AddLine State, "  " & Name & " = notail call i64 @m" & CStr(Unit.Nodes(Unit.Nodes(Value).Record).Flags) & ".new(ptr %ctx)"
-      EmitRaisedCheck State, Name, Prefix
-      NewValue = Name
-    Case NODE_NAME
-      EmitObjectPlace Unit, State, Value, Prefix
-      AddLine State, "  " & Name & " = load i64, ptr " & NameAddress(Unit, State, Value)
-      AddLine State, "  call void @ube.obj.addref(i64 " & Name & ")"
-      NewValue = Name
-    Case Else
-      NewValue = "0"
-  End Select
+  NewValue = State.Values(Value)
+  If Not IsOwnedObject(Unit, Value) Then AddLine State, "  call void @ube.obj.addref(i64 " & NewValue & ")"
   'A field of an object (Set X.Other = ...): the object is found after the value is made, whose
   'Class_Initialize may have let go of it. When it is Nothing (error 91), the new reference is given back.
   If IsClassMember(Unit, Unit.Nodes(Statement).Member) Then

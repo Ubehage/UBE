@@ -2556,7 +2556,8 @@ Private Function ParseNot(Unit As SourceUnit, ByVal Depth As Long) As Long
   ParseNot = Value
 End Function
 
-'Parses sums joined by comparisons (= <> < > <= >=), worked out left to right.
+'Parses sums joined by comparisons (= <> < > <= >=) and Is (the same object, VB6: as high as they), worked
+'out left to right.
 Private Function ParseComparison(Unit As SourceUnit, ByVal Depth As Long) As Long
   Dim LeftNode As Long
   Dim RightNode As Long
@@ -2567,14 +2568,21 @@ Private Function ParseComparison(Unit As SourceUnit, ByVal Depth As Long) As Lon
   If HasError(Unit) Then Exit Function
   Do
     Operator = Unit.Cursor
-    Comparison = ComparisonAt(Unit, Operator)
-    If (Comparison = 0) Then Exit Do
-    Call TakeToken(Unit)
-    If ((Comparison = COMPARE_NOT_EQUAL) Or (Comparison = COMPARE_LESS_OR_EQUAL) Or (Comparison = COMPARE_GREATER_OR_EQUAL)) Then Call TakeToken(Unit)
-    RightNode = ParseConcat(Unit, Depth)
-    If HasError(Unit) Then Exit Function
-    LeftNode = MakeNode(Unit, NODE_COMPARE, Operator, LeftNode, RightNode)
-    Unit.Nodes(LeftNode).Flags = Comparison
+    If TokenIs(Unit, Operator, "is") Then
+      Call TakeToken(Unit)
+      RightNode = ParseConcat(Unit, Depth)
+      If HasError(Unit) Then Exit Function
+      LeftNode = MakeNode(Unit, NODE_IS, Operator, LeftNode, RightNode)
+    Else
+      Comparison = ComparisonAt(Unit, Operator)
+      If (Comparison = 0) Then Exit Do
+      Call TakeToken(Unit)
+      If ((Comparison = COMPARE_NOT_EQUAL) Or (Comparison = COMPARE_LESS_OR_EQUAL) Or (Comparison = COMPARE_GREATER_OR_EQUAL)) Then Call TakeToken(Unit)
+      RightNode = ParseConcat(Unit, Depth)
+      If HasError(Unit) Then Exit Function
+      LeftNode = MakeNode(Unit, NODE_COMPARE, Operator, LeftNode, RightNode)
+      Unit.Nodes(LeftNode).Flags = Comparison
+    End If
   Loop
   ParseComparison = LeftNode
 End Function
@@ -2810,6 +2818,9 @@ Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
         ParsePrimary = ParseLen(Unit, Depth)
       ElseIf TokenIs(Unit, Token, "nothing") Then
         ParsePrimary = AddNode(Unit, NODE_NOTHING, TakeToken(Unit), 0)
+      ElseIf (TokenIs(Unit, Token, "me") And Not SymbolIs(Unit, (Token + 1), ".")) Then
+        'Me alone: the object (the checks allow it only in a class).
+        ParsePrimary = AddNode(Unit, NODE_ME, TakeToken(Unit), 0)
       ElseIf TokenIs(Unit, Token, "new") Then
         'New <class>: a new object (the checks find the class).
         If ((Unit.Tokens(Token + 1).Kind <> TOKEN_NAME) Or TokenIsKeyword(Unit, (Token + 1))) Then
@@ -2896,7 +2907,7 @@ End Function
 Private Function IsUnsupportedOperator(Unit As SourceUnit, ByVal Token As Long) As Boolean
   Dim Text As String
 
-  If (TokenIs(Unit, Token, "like") Or TokenIs(Unit, Token, "is")) Then
+  If TokenIs(Unit, Token, "like") Then
     Text = "The operator " & TokenText(Unit, Token) & " is not supported yet."
   Else
     Exit Function

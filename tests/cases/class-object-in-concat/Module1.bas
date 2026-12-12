@@ -3,6 +3,5 @@ Option Explicit
 
 Sub Main()
   Dim X As Class1
-  Dim N As Long
-  N = X.Size
+  Console.WriteLine "a" & X
 End Sub

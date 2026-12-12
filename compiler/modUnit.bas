@@ -176,6 +176,8 @@ Public Const NODE_SET As Long = 79        'Set <target> = <object>: as NODE_ASSI
 Public Const NODE_NEW As Long = 80        'New <class> in an expression: Extra = the class's name token, Record = its
                                           'NODE_CLASS (set by the checks)
 Public Const NODE_NOTHING As Long = 81    'Nothing in an expression: no object
+Public Const NODE_IS As Long = 82         'a Is b: True when two objects are the same object (or both Nothing)
+Public Const NODE_ME As Long = 83         'Me alone in a class's procedure: the object it runs for
 
 'Numeric of an expression node, set by the checks: what kind of number it gives. 0 is a whole number of type
 'Long or larger (as UBE works out every whole number: 128 bits wide); NUMERIC_SMALL a whole number of type Byte,
@@ -234,6 +236,7 @@ Public Const BUILT_IN_VBEMPTY As Long = 29       'VarType's: vbEmpty to vbDecima
 Public Const VALUE_NUMBER As Long = 0
 Public Const VALUE_STRING As Long = 1
 Public Const VALUE_BOOLEAN As Long = 2      'True or False: & writes "True" or "False" (VB6)
+Public Const VALUE_OBJECT As Long = 3       'an object (or Nothing): only Set, Is, an object parameter or a call through it takes one
 
 'Size of a String variable or element read in an expression (NODE_NAME, NODE_INDEX) that a call may change
 'before its value is used: it is read as a copy of its own, a new String (IsNewString; the checks' MarkCopiedRead).
@@ -390,8 +393,10 @@ Public Type NodeInfo
   Wanted As Long       'an expression node: the kind of number its user needs (NUMERIC_SMALL above)
   Index As Long        'an assignment to an array's element: the NODE_CALL (then NODE_INDEX) of its target, or the
                        'NODE_MEMBER over it (T(1).L = 5), the top node of its target; a NODE_MEMBER: see there
-  Holder As Long       'a call of an object's procedure (X.Run): the object variable it is called through (its
-                       'Link is the procedure's copy under the class's NODE_CLASS); 0 for any other call
+  Holder As Long       'a call of an object's procedure (X.Run, Make().Twice(2)): what gives the object it is
+                       'called with, the object variable's Dim or an expression node before the call (its Link
+                       'is the procedure's copy under the class's NODE_CLASS); 0 for any other call. A NODE_MEMBER
+                       'after an object (Make().Twice): that object's node, the call after it takes it
 End Type
 
 'A source file and everything the compiler has found in it.

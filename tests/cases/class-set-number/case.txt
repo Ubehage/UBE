@@ -1,4 +1,4 @@
 # Set of a value that is no object.
 source = Program.UBE
 compiler-exit = 1
-message = Set takes New <class>, Nothing or an object variable so far.
+message = Module1.bas(6,11): error: Set stores an object: New <class>, Nothing, an object variable or field, Me, or a Function that returns an object; this is no object (VB6: Object required).

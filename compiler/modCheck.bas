@@ -44,6 +44,7 @@ Private Type NameScope
   StringTarget As Long     'the element of a String array an assignment stores into (A(1) = S), 0 for others
   TopKind As Long          'what the top node of the expression checked last gives (a VALUE_)
   VariantRead As Long      'what a Variant that is the whole expression is read as (a TYPE_ or READ_VARIANT_), 0 for none
+  TakesObject As Boolean   'the whole expression may be an object: the value of a Set (CheckExpression clears it)
   HasStrings As Boolean    'the library's String routines are found (RequireStrings)
   Procedure As Long        'the procedure being checked
 End Type
@@ -1889,6 +1890,16 @@ Private Function FindQualified(Unit As SourceUnit, Scope As NameScope, ByVal Qua
   Found = LookUpProcedure(Unit, Scope, Qualifier)
   If HasError(Unit) Then Exit Function
   If (Found <> 0) Then
+    If (Unit.Nodes(Found).Kind = NODE_FUNCTION) Then
+      If (Unit.Nodes(Found).Link <> 0) Then
+        If (Unit.Nodes(Unit.Nodes(Found).Link).Flags = TYPE_OBJECT) Then
+          SetErrorAt Unit, Qualifier, TokenText(Unit, Qualifier) & " is a Function that gives an object; a member after it without the call's " & _
+            "parentheses is not supported yet: write " & TokenText(Unit, Qualifier) & "()." & TokenText(Unit, Token) & " for its Function, or store the object " & _
+            "first (Set X = " & TokenText(Unit, Qualifier) & "())."
+          Exit Function
+        End If
+      End If
+    End If
     SetErrorAt Unit, Qualifier, TokenText(Unit, Qualifier) & " is a " & ProcedureKind(Unit, Found) & " here, not a module, so no name can follow it after a dot."
     Exit Function
   End If
@@ -2138,8 +2149,8 @@ Private Function ResolveType(Unit As SourceUnit, ByVal Node As Long, ByVal TypeT
   ResolveType = True
 End Function
 
-'Tells whether an object variable (As <class>) may be declared here: a variable of a procedure or module so
-'far. Otherwise records why not.
+'Tells whether an object variable (As <class>) may be declared here: a variable of a procedure or module, a
+'parameter (not Optional) or a Function's value, not in a Declare. Otherwise records why not.
 Private Function IsObjectAllowed(Unit As SourceUnit, ByVal Node As Long, ByVal TypeToken As Long) As Boolean
   Dim Parent As Long
 
@@ -2150,15 +2161,21 @@ Private Function IsObjectAllowed(Unit As SourceUnit, ByVal Node As Long, ByVal T
   Parent = Unit.Nodes(Node).Parent
   If (Unit.Nodes(Node).Bounds <> 0) Then
     SetErrorAt Unit, TypeToken, "Arrays of objects are not supported yet."
-  ElseIf IsParameter(Unit, Node) Then
-    SetErrorAt Unit, TypeToken, "Object parameters are not supported yet."
   ElseIf (Unit.Nodes(Node).Link = VARIABLE_STATIC) Then
     SetErrorAt Unit, TypeToken, "Static object variables are not supported yet."
   ElseIf (Parent <> 0) Then
     If IsProcedure(Unit, Parent) Then
-      If (Unit.Nodes(Parent).Link = Node) Then
-        SetErrorAt Unit, TypeToken, "Functions that return an object are not supported yet."
-        Exit Function
+      If (IsParameter(Unit, Node) Or (Unit.Nodes(Parent).Link = Node)) Then
+        If (Unit.Nodes(Unit.Nodes(Parent).LastChild).Kind = NODE_LIBRARY) Then
+          SetErrorAt Unit, TypeToken, TokenText(Unit, TypeToken) & " is a class of the program; a DLL (Declare) cannot take or give its objects."
+          Exit Function
+        End If
+      End If
+      If IsParameter(Unit, Node) Then
+        If (Unit.Nodes(Node).Member <> 0) Then
+          SetErrorAt Unit, TypeToken, "Optional object parameters are not supported yet."
+          Exit Function
+        End If
       End If
     End If
     IsObjectAllowed = True
@@ -2833,7 +2850,6 @@ Private Function CheckSet(Unit As SourceUnit, Scope As NameScope, ByVal Statemen
   Dim Value As Long
   Dim Found As Long
   Dim Holds As Long
-  Dim ValueHolds As Long
 
   Token = Unit.Nodes(Statement).Token
   If (Unit.Nodes(Statement).Qualifier <> 0) Then
@@ -2858,56 +2874,223 @@ Private Function CheckSet(Unit As SourceUnit, Scope As NameScope, ByVal Statemen
     Exit Function
   End If
   Unit.Nodes(Statement).Link = Target
+  'The value: any expression that gives an object of the variable's class, or Nothing.
   Value = Unit.Nodes(Statement).Extra
-  If (Unit.Nodes(Statement).Flags <> Value) Then
-    SetErrorAt Unit, Unit.Nodes(Unit.Nodes(Statement).Flags).Token, "Set takes New <class>, Nothing or an object variable so far."
+  Scope.TakesObject = True
+  If Not CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Value) Then Exit Function
+  If (Scope.TopKind <> VALUE_OBJECT) Then
+    SetErrorAt Unit, ExpressionStart(Unit, Value), "Set stores an object: New <class>, Nothing, an object variable or field, Me, or a Function that " & _
+      "returns an object; this is no object (VB6: Object required)."
     Exit Function
   End If
-  Select Case Unit.Nodes(Value).Kind
-    Case NODE_NOTHING
-      'No object.
-    Case NODE_NEW
-      Found = FindClassNode(Unit, Unit.Nodes(Value).Extra)
-      If (Found = 0) Then
-        SetErrorAt Unit, Unit.Nodes(Value).Extra, "There is no class called """ & TokenText(Unit, Unit.Nodes(Value).Extra) & """; New makes an object of a class " & _
-          "of the program (Class= in its project)."
-        Exit Function
-      End If
-      Unit.Nodes(Value).Record = Found
-      If Not IsSameClass(Unit, Found, Unit.Nodes(Holds).Record) Then
+  Found = ObjectClass(Unit, Value)
+  If (Found <> 0) Then
+    If Not IsSameClass(Unit, Found, Unit.Nodes(Holds).Record) Then
+      'New's message names the class (Class2 is a Class2), any other the value's first name.
+      If (Unit.Nodes(Value).Kind = NODE_NEW) Then
         ReportOtherClass Unit, Unit.Nodes(Value).Extra, Found, Holds
-        Exit Function
-      End If
-    Case NODE_NAME
-      If IsDotName(Unit, Value) Then
-        SetErrorAt Unit, Unit.Nodes(Value).Qualifier, "Set from a member in a With block is not supported yet."
-        Exit Function
-      ElseIf (Unit.Nodes(Value).Qualifier <> 0) Then
-        Found = FindSetPath(Unit, Scope, Unit.Nodes(Value).Qualifier, Unit.Nodes(Value).Token, ValueHolds)
-        If (Found = 0) Then Exit Function
-        If (ValueHolds <> Found) Then Unit.Nodes(Value).Member = ValueHolds
       Else
-        Found = FindVariable(Unit, Scope, Unit.Nodes(Value).Token)
-        If (Found = 0) Then
-          If Not HasError(Unit) Then ReportNotVariable Unit, Scope, Unit.Nodes(Value).Token
-          Exit Function
-        End If
-        ValueHolds = Found
+        ReportOtherClass Unit, ExpressionStart(Unit, Value), Found, Holds
       End If
-      If Not IsObjectDim(Unit, ValueHolds) Then
-        SetErrorAt Unit, Unit.Nodes(Value).Token, TokenText(Unit, Unit.Nodes(Value).Token) & " is no object; Set stores an object (VB6: Object required)."
-        Exit Function
-      End If
-      If Not IsSameClass(Unit, Unit.Nodes(ValueHolds).Record, Unit.Nodes(Holds).Record) Then
-        ReportOtherClass Unit, Unit.Nodes(Value).Token, Unit.Nodes(ValueHolds).Record, Holds
-        Exit Function
-      End If
-      Unit.Nodes(Value).Link = Found
-    Case Else
-      SetErrorAt Unit, Unit.Nodes(Value).Token, "Set takes New <class>, Nothing or an object variable so far."
       Exit Function
-  End Select
+    End If
+  End If
   CheckSet = True
+End Function
+
+'Returns the NODE_CLASS of the object a checked expression node gives (VALUE_OBJECT): New's class, Me's, or the
+'class of the variable, field or Function value it reads; 0 for Nothing, which fits any class.
+Private Function ObjectClass(Unit As SourceUnit, ByVal Node As Long) As Long
+  Select Case Unit.Nodes(Node).Kind
+    Case NODE_NEW
+      ObjectClass = Unit.Nodes(Node).Record
+    Case NODE_ME
+      ObjectClass = ClassNodeOf(Unit, Unit.Index)
+    Case NODE_NOTHING
+      ObjectClass = 0
+    Case Else
+      ObjectClass = ReferenceRecord(Unit, Node)
+  End Select
+End Function
+
+'Tells whether a checked expression node gives an object: New, Nothing, Me, or a name, call or members whose
+'variable, field or Function value is declared As <class> (not an array of them).
+Private Function IsObjectValue(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  Dim Found As Long
+
+  Select Case Unit.Nodes(Node).Kind
+    Case NODE_NEW, NODE_NOTHING, NODE_ME
+      IsObjectValue = True
+    Case NODE_NAME, NODE_CALL
+      If (Unit.Nodes(Node).Flags = CALL_TARGET) And (Unit.Nodes(Node).Kind = NODE_CALL) Then Exit Function
+      If (Unit.Nodes(Node).Member <> 0) Then
+        Found = Unit.Nodes(Node).Member
+      Else
+        Found = Unit.Nodes(Node).Link
+        If (Found = 0) Then Exit Function
+        If ((Unit.Nodes(Found).Kind = NODE_SUB) Or (Unit.Nodes(Found).Kind = NODE_FUNCTION)) Then Found = Unit.Nodes(Found).Link
+      End If
+      If (Found = 0) Then Exit Function
+      If (Unit.Nodes(Found).Kind <> NODE_DIM) Then Exit Function
+      IsObjectValue = ((Unit.Nodes(Found).Flags = TYPE_OBJECT) And (Unit.Nodes(Found).Bounds = 0))
+  End Select
+End Function
+
+'Checks where the objects among a checked node's operands go (Node; its operands' Kinds are set): only Is, an
+'argument for an object parameter (its class is checked with the call, CheckObjectArgument) and a call
+'through the object (Make().Twice(2): a NODE_MEMBER with Holder) take one. Returns False after recording an
+'error.
+Private Function CheckObjectOperands(Unit As SourceUnit, ByVal Node As Long, Kinds() As Long) As Boolean
+  Dim Operand As Long
+  Dim Inner As Long
+  Dim Parameter As Long
+
+  CheckObjectOperands = True
+  Select Case Unit.Nodes(Node).Kind
+    Case NODE_IS, NODE_ARGUMENT
+      Exit Function
+    Case NODE_MEMBER
+      If (Unit.Nodes(Node).Holder <> 0) Then Exit Function
+  End Select
+  Operand = Unit.Nodes(Node).FirstChild
+  Do While ((Operand <> 0) And (Operand < Node))
+    If (Unit.Nodes(Operand).Kind = NODE_ARGUMENT) Then
+      'An argument: an object only for an object parameter (a built-in function's has none).
+      Inner = Unit.Nodes(Operand).FirstChild
+      If ((Inner <> 0) And (Inner < Operand)) Then
+        If (Kinds(Inner) = VALUE_OBJECT) Then
+          Parameter = Unit.Nodes(Operand).Link
+          If (Parameter <> 0) Then
+            If (Unit.Nodes(Parameter).Kind <> NODE_DIM) Then Parameter = 0
+          End If
+          If (Parameter = 0) Then
+            ReportObjectValue Unit, Inner
+            CheckObjectOperands = False
+            Exit Function
+          ElseIf (Unit.Nodes(Parameter).Flags <> TYPE_OBJECT) Then
+            ReportObjectValue Unit, Inner
+            CheckObjectOperands = False
+            Exit Function
+          End If
+        End If
+      End If
+    ElseIf (Kinds(Operand) = VALUE_OBJECT) Then
+      ReportObjectValue Unit, Operand
+      CheckObjectOperands = False
+      Exit Function
+    End If
+    If (Operand = Unit.Nodes(Node).LastChild) Then Exit Do
+    Operand = Unit.Nodes(Operand).NextSibling
+  Loop
+End Function
+
+'Checks a member without arguments after the object a call gives (Node: a NODE_MEMBER, Holder = that call;
+'Make().Size): it must be a Function of the object's class, which the node becomes a call of (NODE_CALL,
+'Link = the Function's copy, no arguments written; those left out are its defaults). Returns False after
+'recording an error.
+Private Function CheckHeldFunction(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  Dim ClassNode As Long
+  Dim Found As Long
+  Dim Token As Long
+
+  Token = Unit.Nodes(Node).Extra
+  ClassNode = ObjectClass(Unit, Unit.Nodes(Node).Holder)
+  If (ClassNode <> 0) Then Found = FindClassMember(Unit, ClassNode, Token)
+  If (Found = 0) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Unit.Nodes(ClassNode).Extra) & " has no Public member called " & TokenText(Unit, Token) & _
+      " (VB6: Method or data member not found)."
+    Exit Function
+  End If
+  If (Unit.Nodes(Found).Kind = NODE_DIM) Then
+    SetErrorAt Unit, Token, "A field of the object a Function gives is not supported yet; store the object first (Set X = " & _
+      TokenText(Unit, FirstToken(Unit, Unit.Nodes(Node).Holder)) & "(...)) and use X." & TokenText(Unit, Token) & "."
+    Exit Function
+  End If
+  If (Unit.Nodes(Found).Kind = NODE_SUB) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Sub; it has no value. Only a Function gives a value."
+    Exit Function
+  End If
+  If (RequiredCount(Unit, Found) > 0) Then
+    ReportArgumentCount Unit, Token, Found, 0
+    Exit Function
+  End If
+  Unit.Nodes(Node).Kind = NODE_CALL
+  Unit.Nodes(Node).Token = Token
+  Unit.Nodes(Node).Extra = 0
+  Unit.Nodes(Node).FirstChild = 0
+  Unit.Nodes(Node).LastChild = 0
+  Unit.Nodes(Node).Link = Found
+  If (Unit.Nodes(Found).Flags <> 0) Then AddDefaultArguments Unit, Node, NextParameter(Unit, Unit.Nodes(Found).FirstChild)
+  CheckHeldFunction = True
+End Function
+
+'Checks that no argument of a built-in function (CallNode: its NODE_CALL, the arguments checked) is an object:
+'none takes one. Returns False after recording an error.
+Private Function CheckNoObjectArgument(Unit As SourceUnit, ByVal CallNode As Long, Kinds() As Long) As Boolean
+  Dim Argument As Long
+  Dim Inner As Long
+
+  Argument = Unit.Nodes(CallNode).FirstChild
+  Do While (Argument <> 0)
+    Inner = Unit.Nodes(Argument).FirstChild
+    If ((Inner <> 0) And (Inner < Argument)) Then
+      If (Kinds(Inner) = VALUE_OBJECT) Then
+        ReportObjectValue Unit, Inner
+        Exit Function
+      End If
+    End If
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+  CheckNoObjectArgument = True
+End Function
+
+'Checks Is (Node: NODE_IS, its operands checked): both are objects, of the same class unless one is Nothing.
+'Returns False after recording an error.
+Private Function CheckIs(Unit As SourceUnit, ByVal Node As Long, Kinds() As Long) As Boolean
+  Dim LeftNode As Long
+  Dim RightNode As Long
+
+  LeftNode = Unit.Nodes(Node).FirstChild
+  RightNode = Unit.Nodes(Node).LastChild
+  If (Kinds(LeftNode) <> VALUE_OBJECT) Then
+    SetErrorAt Unit, ExpressionStart(Unit, LeftNode), "Is compares two objects (X Is Y, X Is Nothing); this is no object (VB6: Type mismatch)."
+    Exit Function
+  End If
+  If (Kinds(RightNode) <> VALUE_OBJECT) Then
+    SetErrorAt Unit, ExpressionStart(Unit, RightNode), "Is compares two objects (X Is Y, X Is Nothing); this is no object (VB6: Type mismatch)."
+    Exit Function
+  End If
+  CheckIs = True
+End Function
+
+'Checks an object passed for a parameter, or anything passed for an object parameter (Argument: its
+'expression checked): an object of the parameter's class, or Nothing, for an object parameter; never an
+'object for another. Returns False after recording an error.
+Private Function CheckObjectArgument(Unit As SourceUnit, ByVal Argument As Long, ByVal Procedure As Long, Kinds() As Long) As Boolean
+  Dim Parameter As Long
+  Dim Top As Long
+  Dim Found As Long
+
+  Parameter = Unit.Nodes(Argument).Link
+  Top = Unit.Nodes(Argument).FirstChild
+  If (Unit.Nodes(Parameter).Flags <> TYPE_OBJECT) Then
+    ReportObjectValue Unit, Top
+    Exit Function
+  End If
+  If (Kinds(Top) <> VALUE_OBJECT) Then
+    SetErrorAt Unit, ExpressionStart(Unit, Top), TokenText(Unit, Unit.Nodes(Parameter).Token) & " of " & TokenText(Unit, Unit.Nodes(Procedure).Extra) & _
+      " takes " & ClassTitle(Unit, Unit.Nodes(Parameter).Record) & "; this is no object (VB6: Type mismatch)."
+    Exit Function
+  End If
+  Found = ObjectClass(Unit, Top)
+  If (Found <> 0) Then
+    If Not IsSameClass(Unit, Found, Unit.Nodes(Parameter).Record) Then
+      SetErrorAt Unit, ExpressionStart(Unit, Top), "This is " & ClassTitle(Unit, Found) & "; " & TokenText(Unit, Unit.Nodes(Parameter).Token) & " of " & _
+        TokenText(Unit, Unit.Nodes(Procedure).Extra) & " takes " & ClassTitle(Unit, Unit.Nodes(Parameter).Record) & " (VB6: Type mismatch)."
+      Exit Function
+    End If
+  End If
+  CheckObjectArgument = True
 End Function
 
 'Finds a name with a dot that Set stores into or reads (First: its first token, Last: its name): a field of the
@@ -2961,9 +3144,14 @@ Private Function ClassTitle(Unit As SourceUnit, ByVal ClassNode As Long) As Stri
   ClassTitle = "a " & TokenText(Unit, Unit.Nodes(ClassNode).Extra)
 End Function
 
-'Records that an object variable (Token) is used as a value, which only Set takes so far.
-Private Sub ReportObjectValue(Unit As SourceUnit, ByVal Token As Long)
-  SetErrorAt Unit, Token, TokenText(Unit, Token) & " is an object variable; so far an object can only be stored with Set (Set Y = " & TokenText(Unit, Token) & ")."
+'Records that an object (Node: the expression node that gives it) stands where no object can: it can be stored
+'with Set, passed for an object parameter, compared with Is, or used through its members.
+Private Sub ReportObjectValue(Unit As SourceUnit, ByVal Node As Long)
+  Dim Token As Long
+
+  Token = ExpressionStart(Unit, Node)
+  SetErrorAt Unit, Token, TokenText(Unit, Token) & " gives an object; an object can only be stored with Set (Set Y = ...), passed for an " & _
+    "object parameter, compared with Is, or used through its members (X.Name) (VB6: Type mismatch)."
 End Sub
 
 'Returns the NODE_CLASS of the unit that a token names (a class of the program, CopyClass), or 0.
@@ -3907,9 +4095,31 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
   Dim Offset As Long
   Dim Argument As Long
   Dim Parameter As Long
+  Dim Resolved As Boolean
+  Dim ClassNode As Long
 
   Token = Unit.Nodes(CallNode).Token
-  If ((Unit.Nodes(CallNode).Extra <> 0) Or IsDotName(Unit, CallNode)) Then
+  If (Unit.Nodes(CallNode).Extra <> 0) Then
+    If (Unit.Nodes(Unit.Nodes(CallNode).Extra).Holder <> 0) Then
+      'A procedure of the object a call gives (Make().Twice(2)): called with that object.
+      Unit.Nodes(CallNode).Holder = Unit.Nodes(Unit.Nodes(CallNode).Extra).Holder
+      ClassNode = ObjectClass(Unit, Unit.Nodes(CallNode).Holder)
+      If (ClassNode <> 0) Then Found = FindClassMember(Unit, ClassNode, Token)
+      If (Found = 0) Then
+        SetErrorAt Unit, Token, TokenText(Unit, Unit.Nodes(ClassNode).Extra) & " has no Public member called " & TokenText(Unit, Token) & _
+          " (VB6: Method or data member not found)."
+        Exit Function
+      End If
+      If (Unit.Nodes(Found).Kind = NODE_DIM) Then
+        SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a field of the object; it cannot be called."
+        Exit Function
+      End If
+      Resolved = True
+    End If
+  End If
+  If Resolved Then
+    'Found above.
+  ElseIf ((Unit.Nodes(CallNode).Extra <> 0) Or IsDotName(Unit, CallNode)) Then
     If Not CheckNoneLeftOut(Unit, CallNode) Then Exit Function
     CheckCall = CheckMemberElement(Unit, Scope, CallNode)
     Exit Function
@@ -3968,7 +4178,9 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
     End If
   End If
   If HasError(Unit) Then Exit Function
-  If (Unit.Nodes(CallNode).Bounds <> 0) Then
+  If Resolved Then
+    'A procedure of an object: found above.
+  ElseIf (Unit.Nodes(CallNode).Bounds <> 0) Then
     'A setting of the clock (Date = X): CheckClockSetting found its library procedure.
     Found = Unit.Nodes(CallNode).Bounds
   ElseIf (Unit.Nodes(CallNode).Qualifier = 0) Then
@@ -4051,6 +4263,10 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
         'Left out between commas: a missing value (VB6, as an Optional Variant without a default).
         FillMissing Unit, Argument
       ElseIf (Unit.Nodes(Argument).FirstChild < Argument) Then
+        If (Kinds(Unit.Nodes(Argument).FirstChild) = VALUE_OBJECT) Then
+          ReportObjectValue Unit, Unit.Nodes(Argument).FirstChild
+          Exit Function
+        End If
         If Not CheckVariantArgument(Unit, Argument, Found) Then Exit Function
       End If
     ElseIf (Unit.Nodes(Argument).FirstChild = 0) Then
@@ -4362,6 +4578,10 @@ Private Function CheckArgumentKind(Unit As SourceUnit, Scope As NameScope, ByVal
   CheckArgumentKind = True
   Parameter = Unit.Nodes(Argument).Link
   Top = Unit.Nodes(Argument).FirstChild
+  If ((Unit.Nodes(Parameter).Flags = TYPE_OBJECT) Or (Kinds(Top) = VALUE_OBJECT)) Then
+    CheckArgumentKind = CheckObjectArgument(Unit, Argument, Procedure, Kinds)
+    Exit Function
+  End If
   If ((Unit.Nodes(Parameter).Flags <> TYPE_RECORD) And (ReferenceType(Unit, Top) = TYPE_RECORD)) Then
     If IsVariantRecord(Unit, ReferenceRecord(Unit, Top)) Then
       CheckArgumentKind = ReadVariantArgument(Unit, Argument, Procedure, Kinds)
@@ -6056,9 +6276,13 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
   Dim Kinds() As Long
   Dim Which As Long
   Dim Reading As Long
+  Dim TakesObject As Boolean
 
-  'What a Variant that is the whole expression is read as: only for the top node (CheckRecordUse).
+  'What a Variant that is the whole expression is read as: only for the top node (CheckRecordUse). Whether
+  'the whole expression may be an object (a Set's value).
   Reading = Scope.VariantRead
+  TakesObject = Scope.TakesObject
+  Scope.TakesObject = False
   ReDim Kinds(First To Top) As Long
   For Node = First To Top
     If (Node = Top) Then Scope.VariantRead = Reading Else Scope.VariantRead = 0
@@ -6097,6 +6321,7 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
           If (Which <> 0) Then
             If Not CheckNoneLeftOut(Unit, Node) Then Exit Function
             If Not CheckNoEmptyOrNull(Unit, Node) Then Exit Function
+            If Not CheckNoObjectArgument(Unit, Node, Kinds) Then Exit Function
             If Not CheckStringFunction(Unit, Node, Which, Kinds) Then Exit Function
             If (Unit.Nodes(Node).Kind = NODE_VARIANT_OPERATION) Then
               'Given a Variant, it gives one (MakeVariantFunction).
@@ -6120,6 +6345,7 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
           'Checked above.
         ElseIf (Kind <> 0) Then
           If Not CheckNoneLeftOut(Unit, Node) Then Exit Function
+          If Not CheckNoObjectArgument(Unit, Node, Kinds) Then Exit Function
           If Not CheckMemoryCall(Unit, Node, Kind, TypeCode) Then Exit Function
         Else
           If Not CheckCall(Unit, Scope, Node, Kinds) Then Exit Function
@@ -6151,9 +6377,11 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
             If (Found = 0) Then Exit Function
             If IsClassMember(Unit, Member) Then
               If (Unit.Nodes(Member).Kind <> NODE_DIM) Then
-                SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a " & ProcedureKind(Unit, Member) & " of an object; calling it without parentheses " & _
-                  "in an expression is not supported yet: write " & TokenText(Unit, Unit.Nodes(Node).Qualifier) & "." & TokenText(Unit, Token) & "()."
-                Exit Function
+                'A Function of the object a variable holds, without parentheses (X.Self): called with it.
+                Unit.Nodes(Node).Holder = Found
+                Found = Member
+                Member = 0
+                Offset = 0
               End If
             End If
             Unit.Nodes(Node).Member = Member
@@ -6239,21 +6467,41 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
         End If
         Unit.Nodes(Node).Link = Found
         If (Found <> 0) Then
-          If (Unit.Nodes(Member).Kind = NODE_DIM) And (Unit.Nodes(Member).Flags = TYPE_OBJECT) Then
-            ReportObjectValue Unit, Token
-            Exit Function
-          End If
           If Not CheckRecordUse(Unit, Scope, Node, Top) Then Exit Function
         End If
       Case NODE_NEW
-        SetErrorAt Unit, Unit.Nodes(Node).Token, "New gives a new object, which is stored with Set (Set X = New <class>); other uses of New are not supported yet."
-        Exit Function
-      Case NODE_NOTHING
-        SetErrorAt Unit, Unit.Nodes(Node).Token, "Nothing is stored with Set (Set X = Nothing); other uses of Nothing are not supported yet."
-        Exit Function
+        Found = FindClassNode(Unit, Unit.Nodes(Node).Extra)
+        If (Found = 0) Then
+          SetErrorAt Unit, Unit.Nodes(Node).Extra, "There is no class called """ & TokenText(Unit, Unit.Nodes(Node).Extra) & """; New makes an object of a class " & _
+            "of the program (Class= in its project)."
+          Exit Function
+        End If
+        Unit.Nodes(Node).Record = Found
+      Case NODE_ME
+        If Not Unit.IsClass Then
+          SetErrorAt Unit, Unit.Nodes(Node).Token, "Me is the object a class's procedure runs for; a module has none (VB6: Invalid use of Me keyword)."
+          Exit Function
+        End If
+      Case NODE_IS
+        If Not CheckIs(Unit, Node, Kinds) Then Exit Function
       Case NODE_MEMBER
-        If Not CheckCallMembers(Unit, Scope, Node) Then Exit Function
-        If ((Unit.Nodes(Unit.Nodes(Node).Member).Bounds <> 0) And (Unit.Nodes(Node).Index = 0)) Then
+        If (Kinds(Unit.Nodes(Node).FirstChild) = VALUE_OBJECT) Then
+          'A procedure of the object a call gives: with arguments (Make().Twice(2)) the call after the member
+          'takes the object (CheckCall); a Function without them (Make().Size) becomes that call itself.
+          If (Unit.Nodes(Node).Token <> Unit.Nodes(Node).Extra) Then
+            SetErrorAt Unit, (Unit.Nodes(Node).Token + 1), "A member of an object's member is not supported yet."
+            Exit Function
+          End If
+          Unit.Nodes(Node).Holder = Unit.Nodes(Node).FirstChild
+          If (Unit.Nodes(Node).Index = 0) Then
+            If Not CheckHeldFunction(Unit, Node) Then Exit Function
+          End If
+        ElseIf Not CheckCallMembers(Unit, Scope, Node) Then
+          Exit Function
+        End If
+        If (Unit.Nodes(Node).Holder <> 0) Then
+          'Checked with its call.
+        ElseIf ((Unit.Nodes(Unit.Nodes(Node).Member).Bounds <> 0) And (Unit.Nodes(Node).Index = 0)) Then
           'A whole array after an element or a Function's record (T(1).V): only for LBound and UBound
           '(CheckArrayBound).
           If Not IsArrayArgument(Unit, Scope, Node, Top) Then
@@ -6293,11 +6541,21 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
           If Not CheckRecordUse(Unit, Scope, Node, Top) Then Exit Function
         End If
     End Select
+    If HasError(Unit) Then Exit Function
+    If Not CheckObjectOperands(Unit, Node, Kinds) Then Exit Function
     If Not SetValueKind(Unit, Node, Kinds) Then Exit Function
     If Not SetNumeric(Unit, Node) Then Exit Function
     If (Kinds(Node) = VALUE_STRING) Then HasStrings = True
   Next Node
   Scope.VariantRead = 0
+  'An object as the whole expression: only a Set's value, or a call statement whose Function's object is
+  'not used.
+  If (Kinds(Top) = VALUE_OBJECT) And Not TakesObject Then
+    If Not (((Unit.Nodes(Top).Kind = NODE_CALL) Or (Unit.Nodes(Top).Kind = NODE_NAME)) And (Unit.Nodes(Top).Flags = 1)) Then
+      ReportObjectValue Unit, Top
+      Exit Function
+    End If
+  End If
   'A Variant whose value is read where that is not supported yet (an operator but &).
   For Node = First To Top
     If (VariantReadType(Unit, Node) = READ_VARIANT_PENDING) Then
@@ -6380,9 +6638,16 @@ Private Function SetValueKind(Unit As SourceUnit, ByVal Node As Long, Kinds() As
   If ((Unit.Nodes(Node).FirstChild <> 0) And (Unit.Nodes(Node).FirstChild < Node)) Then LeftKind = Kinds(Unit.Nodes(Node).FirstChild)
   If ((Unit.Nodes(Node).LastChild <> 0) And (Unit.Nodes(Node).LastChild < Node)) Then RightKind = Kinds(Unit.Nodes(Node).LastChild)
   Kinds(Node) = VALUE_NUMBER
+  If IsObjectValue(Unit, Node) Then
+    Kinds(Node) = VALUE_OBJECT
+    SetValueKind = True
+    Exit Function
+  End If
   Select Case Unit.Nodes(Node).Kind
     Case NODE_STRING
       Kinds(Node) = VALUE_STRING
+    Case NODE_IS
+      Kinds(Node) = VALUE_BOOLEAN
     Case NODE_NAME, NODE_CALL, NODE_INDEX, NODE_MEMBER, NODE_VARIANT_OPERATION
       If (Unit.Nodes(Node).Kind = NODE_MEMBER) And (Unit.Nodes(Node).Member <> 0) Then
         'Members that end in an array (R(1).Names in R(1).Names(2)) give where it starts, for its element.
@@ -6591,7 +6856,7 @@ Private Function SetNumeric(Unit As SourceUnit, ByVal Node As Long) As Boolean
           Numeric = NumericOfType(ValueType(Unit, Node))
         End If
       End If
-    Case NODE_BOOLEAN, NODE_WAS_ERROR, NODE_COMPARE
+    Case NODE_BOOLEAN, NODE_WAS_ERROR, NODE_COMPARE, NODE_IS
       Numeric = NUMERIC_SMALL
       If (Unit.Nodes(Node).Kind = NODE_COMPARE) Then
         TypeCode = CombinedNumeric(LeftNumeric, RightNumeric)
@@ -6755,7 +7020,8 @@ End Sub
 Private Function ExpressionStart(Unit As SourceUnit, ByVal Node As Long) As Long
   Do
     Select Case Unit.Nodes(Node).Kind
-      Case NODE_ADD, NODE_SUBTRACT, NODE_MULTIPLY, NODE_DIVIDE, NODE_INT_DIVIDE, NODE_MOD, NODE_COMPARE, NODE_CONCAT, NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP, NODE_POWER
+      Case NODE_ADD, NODE_SUBTRACT, NODE_MULTIPLY, NODE_DIVIDE, NODE_INT_DIVIDE, NODE_MOD, NODE_COMPARE, NODE_CONCAT, NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP, NODE_POWER, _
+        NODE_IS
         Node = Unit.Nodes(Node).FirstChild
       Case NODE_VARIANT_OPERATION
         'As its operator did (negation, Not, Len and the functions start at their own token).

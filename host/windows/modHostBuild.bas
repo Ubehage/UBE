@@ -7,6 +7,10 @@ Option Explicit
 'call may start from (for the frame of the call itself).
 Private Const STACK_SIZE As Long = 67108864     '64 MB
 Private Const STACK_SPARE As Long = 1048576     '1 MB
+'The part of the stack the system commits when the program starts: calls within it never need memory the
+'program may have used up by then (found 2026-12-12: objects that filled a job's 64 MB ended in a crash when
+'their release needed a new stack page).
+Private Const STACK_COMMIT As Long = 1048576    '1 MB
 
 'Returns the IR of the program's start: it makes the main thread's context (zeroed, with the stack limit
 'that calls check), calls Main with it and ends the process with Main's value (0 for Sub Main). The context
@@ -241,7 +245,7 @@ Private Function BuildInFolder(ByVal IRText As String, ByVal OutputPath As Strin
   If (BuildInFolder <> 0) Then Exit Function
   BuildInFolder = RunTool(ToolFolder & "clang.exe", "-c -O2 --target=x86_64-pc-windows-msvc -o " & Quote(TempFolder & "program.obj") & " " & Quote(TempFolder & "program.ll"), Problem)
   If (BuildInFolder <> 0) Then Exit Function
-  BuildInFolder = RunTool(ToolFolder & "lld-link.exe", "/NOLOGO /ENTRY:ube_start /SUBSYSTEM:CONSOLE /NODEFAULTLIB /STACK:" & CStr(STACK_SIZE) & " /OUT:" & Quote(OutputPath) & " " & _
+  BuildInFolder = RunTool(ToolFolder & "lld-link.exe", "/NOLOGO /ENTRY:ube_start /SUBSYSTEM:CONSOLE /NODEFAULTLIB /STACK:" & CStr(STACK_SIZE) & "," & CStr(STACK_COMMIT) & " /OUT:" & Quote(OutputPath) & " " & _
     Quote(TempFolder & "program.obj") & " " & Quote(TempFolder & "kernel32.lib"), Problem)
 End Function
 

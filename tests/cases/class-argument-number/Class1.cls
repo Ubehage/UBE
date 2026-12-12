@@ -6,13 +6,6 @@ Attribute VB_Name = "Class1"
 Option Explicit
 
 Public Name As String
-Private Secret As Long
 
 Public Sub Run()
 End Sub
-
-Private Sub Hidden()
-End Sub
-
-Public Function Size() As Long
-End Function

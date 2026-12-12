@@ -1,5 +1,20 @@
 UBE: list of changes, newest first.
 
+- **0.0.114** (2026-12-12): Classes, the third part: objects as values.
+  - `Is` (`X Is Y`, `X Is Nothing`), and `Me` alone inside a class (`Set Self = Me`, `X Is Me`).
+  - Object parameters: `ByVal X As Class1` holds a reference of its own; `ByRef` is the caller's variable, and
+    anything else (a field, `New`, a Function's object) goes as a copy, as in VB6.
+  - Functions that return an object (`Set Make = New Class1`), also called without parentheses (`X.Self`), and
+    a procedure of the object a call gives (`Make().Twice(2)`, `Make("e").Size`).
+  - A temporary object (`New` or a Function's object in an expression) ends after its statement, or before
+    the branch its If or loop condition picks, as in VB6; one that a call statement drops ends at once.
+  - An object can only be stored with `Set`, passed for an object parameter, compared with `Is` or used through
+    its members; anything else (`X = Y`, `"a" & X`, `Left$(X, 1)`) is refused with a message.
+  - Fixed: objects that filled a program's memory could end in a crash when they were let go (a release
+    needed stack the system could no longer give). Programs now get their first megabyte of stack at start.
+  - Not yet: `Make.Size` (a member after a Function without its parentheses: write `Make().Size`), a field of
+    the object a call gives, a member of a member, Optional object parameters, Property procedures.
+
 - **0.0.113** (2026-12-12): Classes, the second part: members through an object.
   - `X.Name` read and given a value, `X.Run 5`, `Y = X.Twice(3)`, `Set X.Other = Y`, also through a module's
     variable (`Module1.Kept.Name`); `Me.Name` and `Me.Run` inside a class, for its Public members (as in VB6).
