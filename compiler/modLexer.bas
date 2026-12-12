@@ -104,7 +104,7 @@ Public Sub ScanTokens(Unit As SourceUnit)
             End If
           End If
           AddToken Unit, TOKEN_NAME, Start, (Position - Start), Line, ((Start - LineStart) + 1)
-          If (AtLineStart And TokenIs(Unit, Unit.TokenCount, "rem")) Then
+          If ((AtLineStart Or IsAfterColon(Unit)) And TokenIs(Unit, Unit.TokenCount, "rem")) Then
             Unit.TokenCount = (Unit.TokenCount - 1)
             If Not SkipComment(Unit, Position, Line, LineStart) Then Exit Sub
           Else
@@ -130,6 +130,14 @@ Public Sub ScanTokens(Unit As SourceUnit)
   End If
   AddToken Unit, TOKEN_END_OF_FILE, Position, 0, Line, ((Position - LineStart) + 1)
 End Sub
+
+'Tells whether the token before the last one is the symbol : that separates statements on a line, so a Rem
+'there starts a comment, as at the start of a line (VB6, measured 2026-12-12: X = 1: Rem note).
+Private Function IsAfterColon(Unit As SourceUnit) As Boolean
+  If (Unit.TokenCount < 2) Then Exit Function
+  If (Unit.Tokens(Unit.TokenCount - 1).Kind <> TOKEN_SYMBOL) Then Exit Function
+  IsAfterColon = (Unit.Text(Unit.Tokens(Unit.TokenCount - 1).Start) = 58&)
+End Function
 
 'Skips a comment up to the line end, checking every character. A comment that ends in " _" goes on in the
 'next line, as in VB6 (measured 2026-12-10, also after Rem). Returns False after an error.
