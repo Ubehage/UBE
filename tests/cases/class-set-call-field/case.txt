@@ -1,4 +1,0 @@
-# Set of a field of the object a Function gives.
-source = Program.UBE
-compiler-exit = 1
-message = Module1.bas(9,7): error: A field of the object a Function gives cannot be given a value yet (not supported yet); store the object first (Set X = Make(...)) and give X's field the value.

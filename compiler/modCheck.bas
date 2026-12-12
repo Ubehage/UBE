@@ -1546,8 +1546,9 @@ Private Function FindObjectMember(Unit As SourceUnit, ByVal Base As Long, ByVal 
     Exit Function
   End If
   If (Part <> Last) Then
-    SetErrorAt Unit, (Part + 2), "A member of an object's member (" & TokenText(Unit, First) & "." & TokenText(Unit, Part) & "." & TokenText(Unit, (Part + 2)) & _
-      ") is not supported yet."
+    'Objects in the middle were made steps (LowerChain): this member gives none.
+    SetErrorAt Unit, (Part + 2), TokenText(Unit, First) & "." & TokenText(Unit, Part) & " is no object, so no name can follow it after a dot " & _
+      "(VB6: Invalid qualifier)."
     Exit Function
   End If
   FindObjectMember = Found
@@ -1579,7 +1580,7 @@ Private Function FindOwnMember(Unit As SourceUnit, Scope As NameScope, ByVal Fir
 
   Part = (First + 2)
   If (Part <> Last) Then
-    SetErrorAt Unit, (Part + 2), "A member of a member of Me (Me." & TokenText(Unit, Part) & "." & TokenText(Unit, (Part + 2)) & ") is not supported yet."
+    SetErrorAt Unit, (Part + 2), "Me." & TokenText(Unit, Part) & " is no object, so no name can follow it after a dot (VB6: Invalid qualifier)."
     Exit Function
   End If
   Found = LookUp(Scope.Module, TokenFolded(Unit, Part))
@@ -1787,8 +1788,9 @@ Private Function CheckRecordUse(Unit As SourceUnit, Scope As NameScope, ByVal No
     If ((Unit.Nodes(Node).Flags = CALL_TARGET) Or (Unit.Nodes(Node).Index <> 0)) Then Exit Function
   End If
   If (Node < Top) Then
-    If (Unit.Nodes(Node + 1).Kind = NODE_MEMBER) Then
-      If (Unit.Nodes(Node + 1).FirstChild = Node) Then Exit Function
+    'Members after it (Make(7).A), past the nodes reserved for them (ReserveChain).
+    If (Unit.Nodes(NodeAfter(Unit, Node)).Kind = NODE_MEMBER) Then
+      If (Unit.Nodes(NodeAfter(Unit, Node)).FirstChild = Node) Then Exit Function
     End If
   End If
   If IsVariantRecord(Unit, ReferenceRecord(Unit, Node)) Then
@@ -3015,6 +3017,7 @@ Private Function CheckSet(Unit As SourceUnit, Scope As NameScope, ByVal Statemen
   Dim Offset As Long
   Dim Handled As Boolean
 
+  If Not LowerChain(Unit, Scope, Statement) Then Exit Function
   If Not CheckPropertyStore(Unit, Scope, Statement, PROPERTY_SET, Handled) Then Exit Function
   If Handled Then
     CheckSet = True
@@ -3274,6 +3277,11 @@ Private Function CheckHeldMember(Unit As SourceUnit, ByVal Node As Long) As Bool
   If (Unit.Nodes(Found).Kind = NODE_DIM) Then
     Unit.Nodes(Node).Member = Found
     CheckHeldMember = True
+    Exit Function
+  End If
+  If (Unit.Nodes(Node).Flags = CALL_TARGET) Then
+    'A store into a procedure (a property's Let or Set is called by CheckPropertyStore).
+    ReportMemberNoVariable Unit, Token, Found
     Exit Function
   End If
   If (Unit.Nodes(Found).Kind = NODE_SUB) Then
@@ -3714,6 +3722,7 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
   Dim Ok As Boolean
   Dim Handled As Boolean
 
+  If Not LowerChain(Unit, Scope, Statement) Then Exit Function
   If Not CheckPropertyStore(Unit, Scope, Statement, PROPERTY_LET, Handled) Then Exit Function
   If Handled Then
     CheckAssignment = True
@@ -4432,9 +4441,16 @@ Private Function CheckPropertyStore(Unit As SourceUnit, Scope As NameScope, ByVa
   If (Target <> 0) Then
     Token = Unit.Nodes(Target).Token
     If (Unit.Nodes(Target).Kind = NODE_MEMBER) Then
-      'Pick(X).Count = 5, A(1).Count = 5: one member after the object a Function or an array's element gives,
-      'which is worked out as a value first (the call stays in the expression; Holder).
-      If (Token <> Unit.Nodes(Target).Extra) Then Exit Function
+      'Pick(X).Count = 5, A(1).Count = 5, X.Other.Count = 5: one member after the object an expression gives,
+      'which is worked out as a value first (Holder). Make().Kid.Count = 5 becomes such steps first.
+      If (Token <> Unit.Nodes(Target).Extra) Then
+        If Not LowerChain(Unit, Scope, Target) Then
+          CheckPropertyStore = False
+          Exit Function
+        End If
+        Token = Unit.Nodes(Target).Token
+        If (Token <> Unit.Nodes(Target).Extra) Then Exit Function
+      End If
       Holder = Unit.Nodes(Target).FirstChild
       Found = FindHeldPropertyStore(Unit, Scope, Holder, Token, Accessor)
     Else
@@ -4459,26 +4475,28 @@ Private Function CheckPropertyStore(Unit As SourceUnit, Scope As NameScope, ByVa
   Unit.Nodes(Value).Kind = NODE_ARGUMENT
   Unit.Nodes(Value).Parent = CallNode
   If (Target <> 0) Then
-    'The target's arguments go in front of the value; the target itself is no longer used (a NODE_MEMBER's
-    'object, its child, is read as a value: Holder).
     If (Unit.Nodes(Target).Kind = NODE_MEMBER) Then
+      'A member after an object: the object (its child, Holder) is read as a value, and the member goes with
+      'the call, as in Make().Twice(2), so the object is kept while the value is worked out (EmitKeepHolder).
       Unit.Nodes(Holder).Flags = 0
-      Unit.Nodes(Holder).Parent = 0
-      Argument = 0
+      Unit.Nodes(Target).Flags = 0
+      Unit.Nodes(Target).Index = CallNode
+      Unit.Nodes(CallNode).Extra = Target
     Else
+      'The target's arguments go in front of the value; the target itself is no longer used.
       Argument = Unit.Nodes(Target).FirstChild
+      If (Argument <> 0) Then
+        Unit.Nodes(Unit.Nodes(Target).LastChild).NextSibling = Value
+        Unit.Nodes(CallNode).FirstChild = Argument
+        Do While (Argument <> Value)
+          Unit.Nodes(Argument).Parent = CallNode
+          Argument = Unit.Nodes(Argument).NextSibling
+        Loop
+      End If
+      Unit.Nodes(Target).Kind = NODE_UNUSED
+      Unit.Nodes(Target).FirstChild = 0
+      Unit.Nodes(Target).LastChild = 0
     End If
-    If (Argument <> 0) Then
-      Unit.Nodes(Unit.Nodes(Target).LastChild).NextSibling = Value
-      Unit.Nodes(CallNode).FirstChild = Argument
-      Do While (Argument <> Value)
-        Unit.Nodes(Argument).Parent = CallNode
-        Argument = Unit.Nodes(Argument).NextSibling
-      Loop
-    End If
-    Unit.Nodes(Target).Kind = NODE_UNUSED
-    Unit.Nodes(Target).FirstChild = 0
-    Unit.Nodes(Target).LastChild = 0
   End If
   If Not CheckPropertyArguments(Unit, CallNode, Found, Token) Then Exit Function
   Unit.Nodes(CallNode).Kind = NODE_CALL
@@ -4572,6 +4590,279 @@ Private Function CheckPropertyArguments(Unit As SourceUnit, ByVal CallNode As Lo
   CheckPropertyArguments = True
 End Function
 
+'Makes a reference written with dots (Owner: a NODE_NAME, NODE_CALL, NODE_MEMBER after a call or element, or an
+'assignment or Set) into steps when objects stand in the middle of it, using the nodes the parser reserved
+'(ReserveChain): the first object (a variable or member, Me, or a Function or Property Get without arguments:
+'Holder.Value) becomes a node of its own, each name after it but the last a NODE_MEMBER over the one before
+'(X.Other.Name, X.Kid.Name, Make().Kid.Name), and the reference the last member over them; a call becomes one
+'after its member (X.Kid.Twice(2), as Make().Twice(2)); a store's target that member (Index). A reference
+'without such objects is left as it is. Returns False after recording an error.
+Private Function LowerChain(Unit As SourceUnit, Scope As NameScope, ByVal Owner As Long) As Boolean
+  Dim Chain As Long
+  Dim First As Long
+  Dim Last As Long
+  Dim BaseEnd As Long
+  Dim BaseKind As Long
+  Dim Place As Long
+  Dim Previous As Long
+  Dim Part As Long
+  Dim ClassNode As Long
+
+  LowerChain = True
+  Chain = Unit.Nodes(Owner).Chain
+  If (Chain = 0) Then Exit Function
+  Unit.Nodes(Owner).Chain = 0
+  If (Unit.Nodes(Owner).Kind = NODE_MEMBER) Then
+    LowerMemberRun Unit, Scope, Owner, Chain
+    LowerChain = Not HasError(Unit)
+    Exit Function
+  End If
+  First = Unit.Nodes(Owner).Qualifier
+  Last = Unit.Nodes(Owner).Token
+  If (First = 0) Then Exit Function
+  If SymbolIs(Unit, First, ".") Then Exit Function
+  If (Unit.Nodes(Owner).Kind = NODE_CALL) Then
+    If (Unit.Nodes(Owner).Extra <> 0) Then Exit Function
+  End If
+  ClassNode = FindChainBase(Unit, Scope, First, Last, BaseEnd, BaseKind)
+  If HasError(Unit) Then
+    LowerChain = False
+    Exit Function
+  End If
+  If ((BaseEnd = 0) Or (BaseEnd >= Last)) Then Exit Function
+  'A variable's object with one member after it (X.Name, R.First.Name) needs no steps.
+  If ((BaseKind <> NODE_CALL) And ((BaseEnd + 2) >= Last)) Then Exit Function
+  'Each member before the last gives an object; else the reference's own checks say what is wrong.
+  For Part = (BaseEnd + 2) To (Last - 2) Step 2
+    If (ClassNode = 0) Then Exit Function
+    ClassNode = MemberClass(Unit, FindClassMember(Unit, ClassNode, Part))
+  Next Part
+  If (ClassNode = 0) Then Exit Function
+  Place = Chain
+  Unit.Nodes(Place).Holder = 0
+  Unit.Nodes(Place).Kind = BaseKind
+  Unit.Nodes(Place).Token = BaseEnd
+  If (BaseEnd <> First) Then Unit.Nodes(Place).Qualifier = First
+  Previous = Place
+  For Part = (BaseEnd + 2) To (Last - 2) Step 2
+    Place = (Place + 1)
+    MakeChainStep Unit, Place, Part, Previous
+    Previous = Place
+  Next Part
+  If (Unit.Nodes(Owner).Kind = NODE_NAME) Then
+    Unit.Nodes(Owner).Kind = NODE_MEMBER
+    Unit.Nodes(Owner).Extra = Last
+    Unit.Nodes(Owner).Qualifier = 0
+    SetChildren Unit, Owner, Previous, 0
+    Exit Function
+  End If
+  Place = (Place + 1)
+  MakeChainStep Unit, Place, Last, Previous
+  Unit.Nodes(Owner).Qualifier = 0
+  If (Unit.Nodes(Owner).Kind = NODE_CALL) Then
+    Unit.Nodes(Place).Index = Owner
+    Unit.Nodes(Owner).Extra = Place
+  Else
+    Unit.Nodes(Place).Flags = CALL_TARGET
+    Unit.Nodes(Owner).Index = Place
+  End If
+End Function
+
+'Makes a reserved node (Place) the member Part (a name token) of the object Previous gives.
+Private Sub MakeChainStep(Unit As SourceUnit, ByVal Place As Long, ByVal Part As Long, ByVal Previous As Long)
+  Unit.Nodes(Place).Kind = NODE_MEMBER
+  Unit.Nodes(Place).Token = Part
+  Unit.Nodes(Place).Extra = Part
+  Unit.Nodes(Place).Holder = 0
+  Unit.Nodes(Place).Flags = 0
+  SetChildren Unit, Place, Previous, 0
+  Unit.Nodes(Previous).Parent = Place
+End Sub
+
+'Makes the members after a call or element (Owner: a NODE_MEMBER with more than one name, Make().Kid.Name) one
+'NODE_MEMBER each (in the nodes reserved from Chain on) when the call or element gives an object and each
+'member but the last gives one too: a field or a Function without arguments of the class. Members of a record
+'are left as they are.
+Private Sub LowerMemberRun(Unit As SourceUnit, Scope As NameScope, ByVal Owner As Long, ByVal Chain As Long)
+  Dim Inner As Long
+  Dim ClassNode As Long
+  Dim Part As Long
+  Dim Place As Long
+  Dim Previous As Long
+
+  Inner = Unit.Nodes(Owner).FirstChild
+  If IsObjectValue(Unit, Inner) Then ClassNode = ObjectClass(Unit, Inner) Else ClassNode = StaticObjectClass(Unit, Scope, Inner)
+  If HasError(Unit) Then Exit Sub
+  For Part = Unit.Nodes(Owner).Token To (Unit.Nodes(Owner).Extra - 2) Step 2
+    If (ClassNode = 0) Then Exit Sub
+    ClassNode = MemberClass(Unit, FindClassMember(Unit, ClassNode, Part))
+  Next Part
+  If (ClassNode = 0) Then Exit Sub
+  Previous = Inner
+  Place = Chain
+  For Part = Unit.Nodes(Owner).Token To (Unit.Nodes(Owner).Extra - 2) Step 2
+    MakeChainStep Unit, Place, Part, Previous
+    Previous = Place
+    Place = (Place + 1)
+  Next Part
+  Unit.Nodes(Owner).Token = Unit.Nodes(Owner).Extra
+  SetChildren Unit, Owner, Previous, 0
+End Sub
+
+'Returns the class (its NODE_CLASS) of the object a member of a class gives (Member: its copy, or 0): a field
+'declared As <class>, or a Function or Property Get that returns one; else 0.
+Private Function MemberClass(Unit As SourceUnit, ByVal Member As Long) As Long
+  If (Member = 0) Then Exit Function
+  If (Unit.Nodes(Member).Kind = NODE_FUNCTION) Then Member = Unit.Nodes(Member).Link
+  If (Member = 0) Then Exit Function
+  If IsObjectDim(Unit, Member) Then MemberClass = Unit.Nodes(Member).Record
+End Function
+
+'Finds where the first object stands in a reference written with dots (First to Last, the names every second
+'token), from the names alone: BaseEnd = the name that gives it, BaseKind = NODE_NAME (a variable, a record's
+'member or a module's variable: R.First), NODE_CALL (a Function or Property Get without arguments, maybe after
+'a module's name: Module2.Holder) or NODE_ME. Returns its class (a NODE_CLASS), or 0 with BaseEnd = 0 when
+'there is none; what is wrong with the reference is left to its own checks.
+Private Function FindChainBase(Unit As SourceUnit, Scope As NameScope, ByVal First As Long, ByVal Last As Long, ByRef BaseEnd As Long, ByRef BaseKind As Long) As Long
+  Dim Found As Long
+  Dim Group As Long
+  Dim Part As Long
+
+  BaseEnd = 0
+  BaseKind = 0
+  If TokenIs(Unit, First, "me") Then
+    If Not Unit.IsClass Then Exit Function
+    BaseEnd = First
+    BaseKind = NODE_ME
+    FindChainBase = ClassNodeOf(Unit, Unit.Index)
+    Exit Function
+  End If
+  Part = First
+  Found = FindVariable(Unit, Scope, First)
+  If HasError(Unit) Then Exit Function
+  If (Found = 0) Then
+    Found = LookUpProcedure(Unit, Scope, First)
+    If HasError(Unit) Then Exit Function
+    If (Found = 0) Then
+      'A module's name in front: Module2.Holder.Value.
+      Group = LookUp(Scope.Modules, TokenFolded(Unit, First))
+      If (Group = 0) Then Exit Function
+      Part = (First + 2)
+      If (Part > Last) Then Exit Function
+      If (Group = Unit.Root) Then
+        Found = LookUp(Scope.Module, TokenFolded(Unit, Part))
+        If (Found = 0) Then Found = LookUp(Scope.Procedures, TokenFolded(Unit, Part))
+      Else
+        Found = LookUp(Scope.Members, TokenFolded(Unit, First) & "." & TokenFolded(Unit, Part))
+      End If
+      If (Found = 0) Then Exit Function
+    End If
+  End If
+  Do
+    If IsProcedure(Unit, Found) Then
+      If (Unit.Nodes(Found).Kind <> NODE_FUNCTION) Then Exit Function
+      If (RequiredCount(Unit, Found) <> 0) Then Exit Function
+      If Not IsObjectDim(Unit, Unit.Nodes(Found).Link) Then Exit Function
+      BaseEnd = Part
+      BaseKind = NODE_CALL
+      FindChainBase = Unit.Nodes(Unit.Nodes(Found).Link).Record
+      Exit Function
+    End If
+    If (Unit.Nodes(Found).Kind <> NODE_DIM) Then Exit Function
+    If (Unit.Nodes(Found).Bounds <> 0) Then Exit Function
+    If IsObjectDim(Unit, Found) Then
+      BaseEnd = Part
+      BaseKind = NODE_NAME
+      FindChainBase = Unit.Nodes(Found).Record
+      Exit Function
+    End If
+    If (Unit.Nodes(Found).Flags <> TYPE_RECORD) Then Exit Function
+    If IsVariantRecord(Unit, Unit.Nodes(Found).Record) Then Exit Function
+    If (Part >= Last) Then Exit Function
+    Part = (Part + 2)
+    Found = LookUp(Scope.Fields, MemberKey(Unit, Unit.Nodes(Found).Record, Part))
+    If (Found = 0) Then Exit Function
+  Loop
+End Function
+
+'Returns the class (a NODE_CLASS) of the object an expression node gives, worked out from its names before it
+'is checked (a call of a Function, an element of an array of objects, a name or members written with dots,
+'Me), or 0 when that is not known so.
+Private Function StaticObjectClass(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long) As Long
+  Dim Found As Long
+  Dim Part As Long
+  Dim ClassNode As Long
+
+  Select Case Unit.Nodes(Node).Kind
+    Case NODE_ME
+      If Unit.IsClass Then StaticObjectClass = ClassNodeOf(Unit, Unit.Index)
+    Case NODE_NAME
+      If (Unit.Nodes(Node).Qualifier = 0) Then
+        Found = FindVariable(Unit, Scope, Unit.Nodes(Node).Token)
+        If (Found = 0) Then Exit Function
+        If IsObjectDim(Unit, Found) Then StaticObjectClass = Unit.Nodes(Found).Record
+      ElseIf Not SymbolIs(Unit, Unit.Nodes(Node).Qualifier, ".") Then
+        StaticObjectClass = StaticChainClass(Unit, Scope, Unit.Nodes(Node).Qualifier, Unit.Nodes(Node).Token)
+      End If
+    Case NODE_CALL
+      If (Unit.Nodes(Node).Extra <> 0) Then
+        ClassNode = StaticObjectClass(Unit, Scope, Unit.Nodes(Node).Extra)
+        If (ClassNode <> 0) Then StaticObjectClass = MemberClass(Unit, FindClassMember(Unit, ClassNode, Unit.Nodes(Node).Token))
+      ElseIf (Unit.Nodes(Node).Qualifier <> 0) Then
+        If Not SymbolIs(Unit, Unit.Nodes(Node).Qualifier, ".") Then StaticObjectClass = StaticChainClass(Unit, Scope, Unit.Nodes(Node).Qualifier, Unit.Nodes(Node).Token)
+      Else
+        Found = FindVariable(Unit, Scope, Unit.Nodes(Node).Token)
+        If HasError(Unit) Then Exit Function
+        If (Found <> 0) Then
+          If (Unit.Nodes(Found).Kind <> NODE_DIM) Then Exit Function
+          If (Unit.Nodes(Found).Bounds = 0) Then Exit Function
+          If (Unit.Nodes(Found).Flags = TYPE_OBJECT) Then StaticObjectClass = Unit.Nodes(Found).Record
+        Else
+          Found = LookUpProcedure(Unit, Scope, Unit.Nodes(Node).Token)
+          If (Found = 0) Then Exit Function
+          If (Unit.Nodes(Found).Kind <> NODE_FUNCTION) Then Exit Function
+          If IsObjectDim(Unit, Unit.Nodes(Found).Link) Then StaticObjectClass = Unit.Nodes(Unit.Nodes(Found).Link).Record
+        End If
+      End If
+    Case NODE_MEMBER
+      ClassNode = StaticObjectClass(Unit, Scope, Unit.Nodes(Node).FirstChild)
+      For Part = Unit.Nodes(Node).Token To Unit.Nodes(Node).Extra Step 2
+        If (ClassNode = 0) Then Exit Function
+        ClassNode = MemberClass(Unit, FindClassMember(Unit, ClassNode, Part))
+      Next Part
+      StaticObjectClass = ClassNode
+  End Select
+End Function
+
+'Returns the class of the object a reference written with dots gives (First to Last), from its names alone
+'(FindChainBase, then the members of each object), or 0.
+Private Function StaticChainClass(Unit As SourceUnit, Scope As NameScope, ByVal First As Long, ByVal Last As Long) As Long
+  Dim ClassNode As Long
+  Dim BaseEnd As Long
+  Dim BaseKind As Long
+  Dim Part As Long
+
+  ClassNode = FindChainBase(Unit, Scope, First, Last, BaseEnd, BaseKind)
+  If (BaseEnd = 0) Then Exit Function
+  For Part = (BaseEnd + 2) To Last Step 2
+    If (ClassNode = 0) Then Exit Function
+    ClassNode = MemberClass(Unit, FindClassMember(Unit, ClassNode, Part))
+  Next Part
+  StaticChainClass = ClassNode
+End Function
+
+'Tells whether a call in a store's target (Node: Flags = CALL_TARGET) gives the object whose member the store
+'goes into (Make().Name = "a", X.Kid().Name = "a"), rather than being an array's element (A(1).Name = "a").
+Private Function IsHeldTargetCall(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long) As Boolean
+  Dim Found As Long
+
+  If ((Unit.Nodes(Node).Qualifier = 0) And (Unit.Nodes(Node).Extra = 0)) Then
+    Found = FindVariable(Unit, Scope, Unit.Nodes(Node).Token)
+    If (Found <> 0) Then Exit Function
+  End If
+  IsHeldTargetCall = (StaticObjectClass(Unit, Scope, Node) <> 0)
+End Function
+
 'Finds the Let or Set (Accessor) of the property Token of the object that Inner gives, the node before a
 'member in a store (Pick(X).Count = 5, A(1).Count = 5): a NODE_CALL of a Function that returns an object, or
 'of an array of objects (its element). Returns 0 when it is no such property, or after recording an error.
@@ -4579,24 +4870,7 @@ Private Function FindHeldPropertyStore(Unit As SourceUnit, Scope As NameScope, B
   Dim Found As Long
   Dim ClassNode As Long
 
-  If (Unit.Nodes(Inner).Kind <> NODE_CALL) Then Exit Function
-  If (Unit.Nodes(Inner).Extra <> 0) Then Exit Function
-  If (Unit.Nodes(Inner).Qualifier <> 0) Then Exit Function
-  Found = FindVariable(Unit, Scope, Unit.Nodes(Inner).Token)
-  If HasError(Unit) Then Exit Function
-  If (Found <> 0) Then
-    If (Unit.Nodes(Found).Kind <> NODE_DIM) Then Exit Function
-    If (Unit.Nodes(Found).Bounds = 0) Then Exit Function
-    If (Unit.Nodes(Found).Flags <> TYPE_OBJECT) Then Exit Function
-    ClassNode = Unit.Nodes(Found).Record
-  Else
-    Found = LookUpProcedure(Unit, Scope, Unit.Nodes(Inner).Token)
-    If HasError(Unit) Then Exit Function
-    If (Found = 0) Then Exit Function
-    If (Unit.Nodes(Found).Kind <> NODE_FUNCTION) Then Exit Function
-    If Not IsObjectDim(Unit, Unit.Nodes(Found).Link) Then Exit Function
-    ClassNode = Unit.Nodes(Unit.Nodes(Found).Link).Record
-  End If
+  ClassNode = StaticObjectClass(Unit, Scope, Inner)
   If (ClassNode = 0) Then Exit Function
   Found = FindClassAccessor(Unit, ClassNode, Token, Accessor)
   If (Found = 0) Then Exit Function
@@ -6871,6 +7145,14 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
   ReDim Kinds(First To Top) As Long
   For Node = First To Top
     If (Node = Top) Then Scope.VariantRead = Reading Else Scope.VariantRead = 0
+    If (Unit.Nodes(Node).Kind = NODE_UNUSED) Then
+      'The first node reserved for a reference written with dots: its steps, when objects stand in it.
+      If (Unit.Nodes(Node).Holder <> 0) Then
+        If (Unit.Nodes(Unit.Nodes(Node).Holder).Chain = Node) Then
+          If Not LowerChain(Unit, Scope, Unit.Nodes(Node).Holder) Then Exit Function
+        End If
+      End If
+    End If
     If IsEmptyArrayArgument(Unit, Scope, Node, Top) Then
       'F A(): the whole array A, as F A (VB6).
       Unit.Nodes(Node).Kind = NODE_NAME
@@ -6881,6 +7163,11 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
         'UBE's VarPtr, Peek* and Poke*, LBound and UBound and string functions, unless the program has a name
         'of its own like that (which wins); an array's element as the target of an assignment.
         Kind = 0
+        If (Unit.Nodes(Node).Flags = CALL_TARGET) Then
+          'A call that gives the object whose field a store goes into (Make().Name = "a"): a value.
+          If IsHeldTargetCall(Unit, Scope, Node) Then Unit.Nodes(Node).Flags = 0
+          If HasError(Unit) Then Exit Function
+        End If
         If (Unit.Nodes(Node).Flags = CALL_TARGET) Then
           If Not CheckNoneLeftOut(Unit, Node) Then Exit Function
           Which = StringFunctionOf(Unit, Scope, Node)
@@ -7075,7 +7362,8 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
           'with the call after the member, which takes the object (CheckCall); a Function without them
           '(Make().Size) becomes that call itself, and a field (A(1).Name) stays a member (CheckHeldMember).
           If (Unit.Nodes(Node).Token <> Unit.Nodes(Node).Extra) Then
-            SetErrorAt Unit, (Unit.Nodes(Node).Token + 1), "A member of an object's member is not supported yet."
+            SetErrorAt Unit, (Unit.Nodes(Node).Token + 1), TokenText(Unit, Unit.Nodes(Node).Token) & " is no object, so no name can follow it after a dot " & _
+              "(VB6: Invalid qualifier)."
             Exit Function
           End If
           Unit.Nodes(Node).Holder = Unit.Nodes(Node).FirstChild
@@ -8227,6 +8515,8 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
         Values(Node) = WholeNot(WholeBitwise(LeftValue, RightValue, "xor"))
       Case NODE_IMP
         Values(Node) = WholeBitwise(WholeNot(LeftValue), RightValue, "or")
+      Case NODE_UNUSED
+        'Reserved for a reference written with dots (ReserveChain); a constant's has no objects.
       Case Else
         SetErrorAt Unit, Unit.Nodes(Node).Token, "This cannot be part of a constant's value yet."
         Exit Function

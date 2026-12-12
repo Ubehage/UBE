@@ -1791,6 +1791,7 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
     If (Member <> Token) Then Unit.Nodes(Node).Qualifier = Token
     Unit.Cursor = (Member + 2)
     Unit.Nodes(Node).Flags = (Unit.NodeCount + 1)
+    If (Member <> Token) Then ReserveChain Unit, Node, (DotCount(Token, Member) + 1)
     Unit.Nodes(Node).Extra = ParseValue(Unit)
     If Not HasError(Unit) Then ReserveStoreCall Unit, Node
   ElseIf StartsName(Unit, Token) Then
@@ -1842,9 +1843,29 @@ Private Sub ParseSet(Unit As SourceUnit, ByVal Container As Long)
   If (Member <> Token) Then Unit.Nodes(Node).Qualifier = Token
   Unit.Cursor = (Member + 2)
   Unit.Nodes(Node).Flags = (Unit.NodeCount + 1)
+  If (Member <> Token) Then ReserveChain Unit, Node, (DotCount(Token, Member) + 1)
   Unit.Nodes(Node).Extra = ParseValue(Unit)
   If Not HasError(Unit) Then ReserveStoreCall Unit, Node
 End Sub
+
+'Reserves Count nodes (NODE_UNUSED) for a reference written with dots (Owner): when objects stand in the middle
+'of it (X.Other.Name, Holder.Value), the checks make them its steps (LowerChain). They are added where the
+'steps are worked out: before the owner, its arguments or a store's value.
+Private Sub ReserveChain(Unit As SourceUnit, ByVal Owner As Long, ByVal Count As Long)
+  Dim Node As Long
+  Dim Index As Long
+
+  For Index = 1 To Count
+    Node = AddNode(Unit, NODE_UNUSED, Unit.Nodes(Owner).Token, 0)
+    Unit.Nodes(Node).Holder = Owner
+    If (Index = 1) Then Unit.Nodes(Owner).Chain = Node
+  Next Index
+End Sub
+
+'Returns how many names follow the first one in a reference written with dots from First to Last.
+Private Function DotCount(ByVal First As Long, ByVal Last As Long) As Long
+  DotCount = ((Last - First) \ 2)
+End Function
 
 'Adds, after the value of a store (Statement: an assignment or a Set), the two nodes that make it a call, as a
 'call statement would have them (a NODE_ARGUMENT with the value, then the NODE_CALL): NODE_UNUSED until the
@@ -1996,17 +2017,32 @@ Private Function ParseCall(Unit As SourceUnit, ByVal First As Long, ByVal Last A
   Dim Node As Long
   Dim FirstArgument As Long
   Dim LastArgument As Long
+  Dim Reserved As Long
+  Dim Index As Long
 
   If (Depth >= MAX_PARENTHESES) Then
     SetErrorAt Unit, (Last + 1), "Calls are nested too deeply (more than " & CStr(MAX_PARENTHESES) & " inside each other)."
     Exit Function
   End If
   Unit.Cursor = (Last + 2)
+  'Room for the steps of X.Kid.Item(2), worked out before the arguments (ReserveChain); the call is their owner.
+  If ((Last <> First) And Not SymbolIs(Unit, First, ".")) Then Reserved = (Unit.NodeCount + 1)
+  If (Reserved <> 0) Then
+    For Index = 0 To DotCount(First, Last)
+      Call AddNode(Unit, NODE_UNUSED, Last, 0)
+    Next Index
+  End If
   If Not ParseArguments(Unit, (Depth + 1), True, True, FirstArgument, LastArgument) Then Exit Function
   Node = AddNode(Unit, NODE_CALL, Last, 0)
   Unit.Nodes(Node).FirstChild = FirstArgument
   Unit.Nodes(Node).LastChild = LastArgument
   If (Last <> First) Then Unit.Nodes(Node).Qualifier = First
+  If (Reserved <> 0) Then
+    Unit.Nodes(Node).Chain = Reserved
+    For Index = Reserved To (Reserved + DotCount(First, Last))
+      Unit.Nodes(Index).Holder = Node
+    Next Index
+  End If
   If SymbolIs(Unit, First, ".") Then Unit.Nodes(Node).Origin = Unit.InnermostWith
   ParseCall = ParseMembers(Unit, Node, Depth)
 End Function
@@ -2021,13 +2057,29 @@ Private Function ParseMembers(Unit As SourceUnit, ByVal Node As Long, ByVal Dept
   Dim CallNode As Long
   Dim FirstArgument As Long
   Dim LastArgument As Long
+  Dim Reserved As Long
+  Dim Index As Long
 
   Do While SymbolIs(Unit, Unit.Cursor, ".")
     If StartsDotName(Unit, Unit.Cursor) Then Exit Do
     Last = QualifiedEnd(Unit, (Unit.Cursor - 1))
     If (Last = 0) Then Exit Function
+    'Room for the steps of Make().Kid.Name (ReserveChain), after the call they start from.
+    Reserved = 0
+    If (DotCount((Unit.Cursor + 1), Last) > 0) Then
+      Reserved = (Unit.NodeCount + 1)
+      For Index = 1 To DotCount((Unit.Cursor + 1), Last)
+        Call AddNode(Unit, NODE_UNUSED, Last, 0)
+      Next Index
+    End If
     Member = AddNode(Unit, NODE_MEMBER, (Unit.Cursor + 1), 0)
     Unit.Nodes(Member).Extra = Last
+    If (Reserved <> 0) Then
+      Unit.Nodes(Member).Chain = Reserved
+      For Index = Reserved To (Member - 1)
+        Unit.Nodes(Index).Holder = Member
+      Next Index
+    End If
     SetChildren Unit, Member, Node, 0
     Unit.Cursor = (Last + 1)
     Node = Member
@@ -2146,6 +2198,8 @@ Private Sub ParseCallStatement(Unit As SourceUnit, ByVal Container As Long, ByVa
   Dim FirstArgument As Long
   Dim LastArgument As Long
   Dim LeavesOut As Boolean
+  Dim Reserved As Long
+  Dim Index As Long
 
   NameToken = QualifiedEnd(Unit, Unit.Cursor)
   If (NameToken = 0) Then Exit Sub
@@ -2156,6 +2210,14 @@ Private Sub ParseCallStatement(Unit As SourceUnit, ByVal Container As Long, ByVa
   Statement = AddNode(Unit, NODE_CALL_STATEMENT, NameToken, Container)
   Unit.Cursor = (NameToken + 1)
   Unit.Nodes(Statement).Flags = (Unit.NodeCount + 1)
+  'Room for the steps of X.Kid.Run (ReserveChain), before the arguments; the call is their owner.
+  Reserved = 0
+  If (Qualifier <> 0) Then
+    Reserved = (Unit.NodeCount + 1)
+    For Index = 0 To DotCount(Qualifier, NameToken)
+      Call AddNode(Unit, NODE_UNUSED, NameToken, 0)
+    Next Index
+  End If
   If WithCall Then
     If SymbolIs(Unit, Unit.Cursor, "(") Then
       Call TakeToken(Unit)
@@ -2184,6 +2246,12 @@ Private Sub ParseCallStatement(Unit As SourceUnit, ByVal Container As Long, ByVa
   CallNode = AddNode(Unit, NODE_CALL, NameToken, 0)
   Unit.Nodes(CallNode).Qualifier = Qualifier
   Unit.Nodes(CallNode).Flags = 1
+  If (Reserved <> 0) Then
+    Unit.Nodes(CallNode).Chain = Reserved
+    For Index = Reserved To (Reserved + DotCount(Qualifier, NameToken))
+      Unit.Nodes(Index).Holder = CallNode
+    Next Index
+  End If
   Unit.Nodes(CallNode).FirstChild = FirstArgument
   Unit.Nodes(CallNode).LastChild = LastArgument
   Unit.Nodes(Statement).Extra = CallNode
@@ -2857,6 +2925,8 @@ Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
   Dim Token As Long
   Dim Node As Long
   Dim Member As Long
+  Dim Reserved As Long
+  Dim Index As Long
 
   Token = Unit.Cursor
   Select Case Unit.Tokens(Token).Kind
@@ -2933,8 +3003,22 @@ Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
           Exit Function
         End If
         Unit.Cursor = (Member + 1)
+        'Room for the steps of X.Other.Name (ReserveChain), right before it.
+        Reserved = 0
+        If (Member <> Token) Then
+          Reserved = (Unit.NodeCount + 1)
+          For Index = 1 To DotCount(Token, Member)
+            Call AddNode(Unit, NODE_UNUSED, Member, 0)
+          Next Index
+        End If
         Node = AddNode(Unit, NODE_NAME, Member, 0)
         If (Member <> Token) Then Unit.Nodes(Node).Qualifier = Token
+        If (Reserved <> 0) Then
+          Unit.Nodes(Node).Chain = Reserved
+          For Index = Reserved To (Node - 1)
+            Unit.Nodes(Index).Holder = Node
+          Next Index
+        End If
         ParsePrimary = Node
       End If
     Case TOKEN_END_OF_LINE, TOKEN_END_OF_FILE

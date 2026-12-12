@@ -414,6 +414,9 @@ Public Type NodeInfo
                        'after an object (Make().Twice, A(1).Name): that object's node; the call after it takes it,
                        'or the member is the object's field (Member = the field's copy)
   Accessor As Long     'a Property procedure: PROPERTY_GET, PROPERTY_LET or PROPERTY_SET (0 for a Sub or Function)
+  Chain As Long        'a reference written with dots (X.Other.Name, Make().Kid.Name; its NODE_NAME, NODE_CALL, NODE_MEMBER
+                       'or store): the first of the NODE_UNUSED nodes the parser reserved before it (their Holder is
+                       'it), which the checks use when objects stand in the middle of it (LowerChain); else 0
 End Type
 
 'A source file and everything the compiler has found in it.
@@ -502,6 +505,18 @@ Public Function AddNode(Unit As SourceUnit, ByVal Kind As Long, ByVal Token As L
     Unit.Nodes(Parent).LastChild = Unit.NodeCount
   End If
   AddNode = Unit.NodeCount
+End Function
+
+'Returns the node after Node in the order of the nodes, past the nodes still reserved for a reference written
+'with dots (NODE_UNUSED with a Holder, ReserveChain): what the parser made right after Node.
+Public Function NodeAfter(Unit As SourceUnit, ByVal Node As Long) As Long
+  Node = (Node + 1)
+  Do While (Node < Unit.NodeCount)
+    If (Unit.Nodes(Node).Kind <> NODE_UNUSED) Then Exit Do
+    If (Unit.Nodes(Node).Holder = 0) Then Exit Do
+    Node = (Node + 1)
+  Loop
+  NodeAfter = Node
 End Function
 
 'Gives a node that was made without a parent its children (Second is 0 for one child).

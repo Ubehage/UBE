@@ -1,5 +1,16 @@
 UBE: list of changes, newest first.
 
+- **0.0.119** (2026-12-12): Objects in the middle of a name with dots.
+  - A name with dots may go through any number of objects: `X.Other.Name`, `X.Kid.Kid.Name` (Property
+    Gets), `R.First.Other.Name`, `A(1).Other.Name`, `Make().Kid.Name`, `Me.Other.Name`, and a Function or
+    Property Get without parentheses: `Holder.Value`, `Module2.Top.Name`. They can be read, given a value
+    (`X.Other.Name = "a"`, `X.Kid.Value = 5`, `Set X.Other.Other = Y`), and called (`X.Other.Run`,
+    `X.Kid.Twice(2)`).
+  - A field of the object a Function gives can be given a value: `Make().Name = "a"`, `Set Make().Other = Y`.
+  - As in VB6, each object of such a name is kept until the statement ends, even when the value or an
+    argument lets go of it; Nothing in the middle is error 91.
+  - A name after a member that is no object is refused as VB6 refuses it (Invalid qualifier).
+
 - **0.0.118** (2026-12-12): Property procedures.
   - `Property Get`, `Property Let` and `Property Set`, in classes and in modules, Public or Private, with
     arguments (`Property Let Item(ByVal Index As Long, ByVal Value As Long)`) and `Exit Property`.
@@ -11,7 +22,6 @@ UBE: list of changes, newest first.
     gets a copy of the value, and a property passed ByRef is a copy (no Let after the call).
   - A Get and its Let or Set must go together (the same type, the same arguments before the value), a Set's
     value is an object or a Variant, and a property without a Let cannot be given a value, as VB6 requires.
-  - Not yet: a member after a property without parentheses (`Holder.Value`; write `Holder().Value`).
 - **0.0.117** (2026-12-12): Objects in Variants.
   - A Variant may hold an object: `Set V = New Class1`, `Set V = X`, `Set V = Nothing`, also an element of a
     Variant array, a record's Variant member and a Function's Variant value. `VarType` gives 9, `TypeName` the

@@ -4746,6 +4746,7 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
         State.Values(Node) = EmitCall(Unit, State, Node, Unit.Nodes(Node).Link, Prefix)
       Case NODE_MEMBER
         'A member after an object is a field of it, or goes with the call after it (EmitCall).
+        If (Unit.Nodes(Node).Holder <> 0) Then EmitKeepHolder Unit, State, Node
         If (Unit.Nodes(Node).Holder = 0) Then
           EmitCallMember Unit, State, Node, Top, Prefix
         ElseIf IsHeldField(Unit, Node) Then
@@ -5620,6 +5621,8 @@ Private Function RefindTarget(Unit As SourceUnit, State As EmitState, ByVal Top 
 
   Part = Top
   Do While (Part <> 0)
+    'The target's own parts; a field that gives the object before them (X.Other in X.Other.Name = 5) is a value.
+    If ((Unit.Nodes(Part).Kind = NODE_MEMBER) And (Unit.Nodes(Part).Holder <> 0) And (Unit.Nodes(Part).Flags <> CALL_TARGET)) Then Exit Do
     If (Unit.Nodes(Part).Kind = NODE_INDEX) Then
       If (Unit.Nodes(ArrayOf(Unit, Part)).Bounds = DYNAMIC_BOUNDS) Then Found = Part
       Chain = CStr(Part) & " " & Chain
@@ -6648,6 +6651,30 @@ Private Sub EmitObjectTemp(State As EmitState, ByVal Slot As String, ByVal Value
   AddLine State, "  " & Temp & " = load i64, ptr " & Slot
   AddLine State, "  store i64 " & Value & ", ptr " & Slot
   AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Temp & ")"
+End Sub
+
+'Keeps the object a member is reached through (Node: a NODE_MEMBER with a Holder) while what comes after it is
+'worked out, when the member is the target of a store (X.Other.Name = F()), a procedure called with arguments
+'(X.Other.Twice(F())) or an object a chain goes on from (X.Other.Other.Name): a reference of its own in the
+'member's temporary object slot, given back after the statement (EmitObjectTemp), as VB6 keeps each object of a
+'chain to the statement's end (measured 2026-12-12). An object of its own (a Function's), Me and an element
+'that is part of the target (worked out again later, RefindTarget) need none.
+Private Sub EmitKeepHolder(Unit As SourceUnit, State As EmitState, ByVal Node As Long)
+  Dim Holder As Long
+  Dim Member As Long
+
+  If ((Unit.Nodes(Node).Flags <> CALL_TARGET) And (Unit.Nodes(Node).Index = 0)) Then
+    Member = Unit.Nodes(Node).Member
+    If (Member = 0) Then Exit Sub
+    If (Unit.Nodes(Member).Kind <> NODE_DIM) Then Exit Sub
+    If ((Unit.Nodes(Member).Flags <> TYPE_OBJECT) Or (Unit.Nodes(Member).Bounds <> 0)) Then Exit Sub
+  End If
+  Holder = Unit.Nodes(Node).Holder
+  If (Unit.Nodes(Holder).Flags = CALL_TARGET) Then Exit Sub
+  If (Unit.Nodes(Holder).Kind = NODE_ME) Then Exit Sub
+  If IsOwnedObject(Unit, Holder) Then Exit Sub
+  AddLine State, "  call void @ube.obj.addref(i64 " & State.Values(Holder) & ")"
+  EmitObjectTemp State, "%o" & CStr(Node), State.Values(Holder)
 End Sub
 
 'Tells whether an expression node gives a new reference of its own (owned): New, or a call of a Function that
