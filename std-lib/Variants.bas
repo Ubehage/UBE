@@ -374,6 +374,163 @@ Failed:
   Err.Raise Err.Number
 End Function
 
+'The routines below serve a variable of a type (a number, Boolean, String or object) passed to a ByRef Variant
+'parameter: VB6 passes the variable itself (measured 2026-12-12). The call gets a Variant of its own that holds
+'the variable's value with its VarType, and the procedure a link to the variable: the address of what the
+'caller wrote (modEmit: EmitLinkedArgument), the variable's address, its VarType and, for an object, its class
+'(the address its objects' first place holds; 0 for none).
+
+'Puts the value of the variable a link (Link) points to into a Variant, with the variable's VarType: the call's
+'own Variant before the call, the parameter again after a store. What the Variant held is let go of (Old takes
+'it over and lets go of it as the routine ends); an object gets one more reference.
+Private Sub VariantLoadLinked(Value As Variant, ByVal Link As LongPtr)
+  Dim Old As Variant
+  Dim Target As LongPtr
+  Dim Kind As Long
+  Dim Number As LongLong
+  Dim S As Single
+  Dim D As Double
+
+  On Error GoTo Failed
+  Target = PeekLongPtr(Link)
+  Kind = PeekLongLong(Link + 8)
+  Call PlatformCopy(VarPtr(Old), VarPtr(Value), 24)
+  PokeLongLong VarPtr(Value), 0
+  PokeLongLong VarPtr(Value) + 8, 0
+  PokeLongLong VarPtr(Value) + 16, 0
+  Select Case Kind
+    Case 2, 11
+      Number = PeekInteger(Target)
+    Case 3
+      Number = PeekLong(Target)
+    Case 17
+      Number = PeekByte(Target)
+    Case 4
+      'A Single's bits as a Double's.
+      PokeLong VarPtr(S), PeekLong(Target)
+      D = S
+      Number = PeekLongLong(VarPtr(D))
+    Case 8
+      Value.Text = TextAt(PeekLongLong(Target))
+    Case 9
+      'The object's count of references is at 8 (modEmit: @ube.obj.addref).
+      Number = PeekLongLong(Target)
+      If (Number <> 0) Then PokeLongLong (Number + 8), (PeekLongLong(Number + 8) + 1)
+    Case Else
+      'LongLong, Double, Currency and Date: their 8 bytes.
+      Number = PeekLongLong(Target)
+  End Select
+  Value.Kind = Kind
+  Value.Number = Number
+  Exit Sub
+Failed:
+  Err.Raise Err.Number
+End Sub
+
+'Reads the variable a ByRef Variant parameter (Value) was given itself (Link) into it again, before the
+'procedure reads the parameter: the procedure may have changed the variable by its own name meanwhile (VB6
+'reads the variable). An object variable gets its new object only when the call returns, so its parameter
+'keeps what it holds.
+Private Sub VariantReadLinked(Value As Variant, ByVal Link As LongPtr)
+  On Error GoTo Failed
+  If (PeekLongLong(Link + 8) = 9) Then Exit Sub
+  VariantLoadLinked Value, Link
+  Exit Sub
+Failed:
+  Err.Raise Err.Number
+End Sub
+
+'Stores the value just stored into a ByRef Variant parameter (Value) into the variable of a type passed to it
+'itself (Link), converted as a store into that type converts it: Null is error 94, text that is no number
+'error 13, a value too large error 6, an object or Nothing error 13. Then the Variant holds the variable's
+'value with its VarType (7 from "7", 2 from 2.5; VB6). An object variable takes its new object only when the
+'call returns (VB6: its old object ends then; modEmit: EmitLinkedObjectsBack), so here the object is only
+'checked: it must be of the variable's class (else error 13: VB6 takes it, and fails later), and a value that is
+'no object is error 438 (91 when the variable holds Nothing; VB6). When a value does not fit, the Variant gets
+'the variable's value back before the error is raised: the variable keeps its value.
+Private Sub VariantStoreLinked(Value As Variant, ByVal Link As LongPtr)
+  Dim Target As LongPtr
+  Dim Kind As Long
+  Dim Failure As Long
+  Dim Small As Integer
+  Dim L As Long
+  Dim B As Byte
+  Dim S As Single
+  Dim D As Double
+  Dim C As Currency
+  Dim T As Date
+  Dim Text As String
+  Dim Old As LongLong
+
+  On Error GoTo Failed
+  Target = PeekLongPtr(Link)
+  Kind = PeekLongLong(Link + 8)
+  If (Kind = 9) Then
+    If (Value.Kind <> 9) Then
+      If (PeekLongLong(Target) = 0) Then Err.Raise 91
+      Err.Raise 438
+    End If
+    If ((Value.Number <> 0) And (PeekLongLong(Link + 16) <> 0)) Then
+      If (PeekLongLong(Value.Number) <> PeekLongLong(Link + 16)) Then Err.Raise 13
+    End If
+    Exit Sub
+  End If
+  If (Value.Kind = 9) Then Err.Raise 13
+  Select Case Kind
+    Case 2
+      Small = VariantToWhole(Value)
+      PokeInteger Target, Small
+    Case 3
+      L = VariantToWhole(Value)
+      PokeLong Target, L
+    Case 17
+      B = VariantToWhole(Value)
+      PokeByte Target, B
+    Case 11
+      If VariantToBoolean(Value) Then PokeInteger Target, -1 Else PokeInteger Target, 0
+    Case 4
+      S = VariantToSingle(Value)
+      PokeLong Target, PeekLong(VarPtr(S))
+    Case 5
+      D = VariantToDouble(Value)
+      PokeLongLong Target, PeekLongLong(VarPtr(D))
+    Case 6
+      C = VariantToCurrency(Value)
+      PokeLongLong Target, PeekLongLong(VarPtr(C))
+    Case 7
+      T = VariantToDate(Value)
+      PokeLongLong Target, PeekLongLong(VarPtr(T))
+    Case 8
+      'The variable takes Text's characters, and Text its old ones, freed as the routine ends.
+      Text = VariantToString(Value)
+      Old = PeekLongLong(Target)
+      PokeLongLong Target, PeekLongLong(VarPtr(Text))
+      PokeLongLong VarPtr(Text), Old
+    Case Else
+      PokeLongLong Target, VariantToWhole(Value)
+  End Select
+  VariantLoadLinked Value, Link
+  Exit Sub
+Failed:
+  Failure = Err.Number
+  VariantLoadLinked Value, Link
+  Err.Raise Failure
+End Sub
+
+'Makes a ByRef Variant parameter hold its value as text for the Mid statement, as VariantMakeText does. A
+'variable passed to it itself (Link: its link, 0 for none) that is no String is error 13, and nothing changes
+'(VB6, measured 2026-12-12: also for a Long whose text would still be a number). Returns the VarType it had.
+Private Function VariantMidLinked(Value As Variant, ByVal Link As LongPtr) As Long
+  On Error GoTo Failed
+  If (Link <> 0) Then
+    If (PeekLongLong(Link + 8) <> 8) Then Err.Raise 13
+  End If
+  VariantMidLinked = VariantMakeText(Value)
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
 'Returns the elements of a Variant array joined, Separator between every two (VB6: Join of a Variant array,
 'measured 2026-12-12): each as its text (VariantToString: Empty "", True "True"; Null is error 94). Place holds
 'the address of the array's block (0: never dimensioned, which gives ""); Separator is a String's address, as

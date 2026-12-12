@@ -328,6 +328,11 @@ Public Const ARGUMENT_BY_REFERENCE As Long = 1
 Public Const ARGUMENT_ADDRESS As Long = 2
 'Flags of a NODE_ARGUMENT passed to an array parameter (A() As Long): the name of an array, passed itself.
 Public Const ARGUMENT_ARRAY As Long = 3
+'Flags of a NODE_ARGUMENT that is a variable of a type (a number, Boolean, String or object; an element or a
+'member too) passed to a ByRef Variant parameter of the program's own procedure: VB6 passes the variable itself.
+'The call's own Variant (CONVERT_TO_VARIANT, the variable's VarType in Length) gets the variable's value, and the
+'procedure a link to the variable, through which a store into the Variant reaches it (EmitLinkedArgument).
+Public Const ARGUMENT_LINKED As Long = 4
 
 'Flags of the NODE_CALL that an assignment's target A(...) is parsed into (an array's element, once checked).
 Public Const CALL_TARGET As Long = 2

@@ -1100,7 +1100,11 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   End If
   Statement = Unit.Nodes(Procedure).FirstChild
   Do While (Statement <> 0)
-    If IsParameter(Unit, Statement) Then Parameters = Parameters & ", " & ParameterType(Unit, Statement) & " %a" & CStr(Statement)
+    If IsParameter(Unit, Statement) Then
+      Parameters = Parameters & ", " & ParameterType(Unit, Statement) & " %a" & CStr(Statement)
+      'A ByRef Variant parameter: the link to a variable passed itself, or null (EmitLinkedStore).
+      If IsLinkedParameter(Unit, Statement) Then Parameters = Parameters & ", ptr %k" & CStr(Statement)
+    End If
     Statement = Unit.Nodes(Statement).NextSibling
   Loop
   DefineLine = State.Count
@@ -1988,7 +1992,11 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
   Argument = Unit.Nodes(CallNode).FirstChild
   Do While (Argument <> 0)
     If (Argument > CallNode) Then EmitExpression Unit, State, Argument, Argument, Prefix
-    If Not IsParamArrayArgument(Unit, Argument) Then Arguments = Arguments & ", " & State.Values(Argument)
+    If Not IsParamArrayArgument(Unit, Argument) Then
+      Arguments = Arguments & ", " & State.Values(Argument)
+      'A ByRef Variant parameter of the program's own gets its link after it (ArgumentLink).
+      If IsLinkedParameter(Unit, Unit.Nodes(Argument).Link) Then Arguments = Arguments & ", ptr " & ArgumentLink(Unit, Argument)
+    End If
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
   If TakesParamArray(Unit, Procedure) Then Arguments = Arguments & ", ptr " & ParamArrayPlace(Unit, State, CallNode)
@@ -2028,6 +2036,7 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
       If LocksArray(Unit, Argument) Then AddLine State, "  call void @ube.array.unlock(ptr %lk" & CStr(Argument) & ")"
       Argument = Unit.Nodes(Argument).NextSibling
     Loop
+    EmitLinkedObjectsBack Unit, State, CallNode
     EmitStringArgumentsDone Unit, State, CallNode
   End If
   If (Len(Held) > 0) Then AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Held & ")"
@@ -2088,13 +2097,15 @@ Private Function KeepsError(Unit As SourceUnit, ByVal Procedure As Long) As Bool
 End Function
 
 'Tells whether an argument (NODE_ARGUMENT) of a call locks an array: an element of a dynamic array, or a member
-'of one, passed ByRef itself. The array is locked when the argument is worked out (EmitArgument) and unlocked when the call
+'of one, passed ByRef itself (also to a Variant, ARGUMENT_LINKED). The array is locked when the argument is
+'worked out (EmitArgument) and unlocked when the call
 'returns (EmitCall) or the statement fails (EmitErrorExits), so the element cannot be given back meanwhile.
 Private Function LocksArray(Unit As SourceUnit, ByVal Argument As Long) As Boolean
   Dim Element As Long
 
   If (Unit.Nodes(Argument).Kind <> NODE_ARGUMENT) Then Exit Function
-  If ((Unit.Nodes(Argument).Flags <> ARGUMENT_BY_REFERENCE) Or (Unit.Nodes(Argument).Link = 0)) Then Exit Function
+  If ((Unit.Nodes(Argument).Flags <> ARGUMENT_BY_REFERENCE) And (Unit.Nodes(Argument).Flags <> ARGUMENT_LINKED)) Then Exit Function
+  If (Unit.Nodes(Argument).Link = 0) Then Exit Function
   Element = Unit.Nodes(Argument).FirstChild
   If (Element = 0) Then Exit Function
   LocksArray = (LockedArray(Unit, Element) <> 0)
@@ -2209,7 +2220,12 @@ Private Function EmitLibraryCall(Unit As SourceUnit, State As EmitState, ByVal M
   Procedure = FindLibraryProcedure(Unit, ModuleName, Name)
   Temp = NewTemp(State)
   EmitStackCheck Unit, State, Procedure, Temp, Prefix, LIBRARY_STACK
-  AddLine State, "  " & Temp & " = notail call " & ReturnType(Unit, Procedure) & " " & CalledName(Unit, State, Procedure, False) & "(ptr %ctx, " & Arguments & ")"
+  If (ReturnType(Unit, Procedure) = "void") Then
+    'A Sub gives nothing (Temp still names the call's checks).
+    AddLine State, "  notail call void " & CalledName(Unit, State, Procedure, False) & "(ptr %ctx, " & Arguments & ")"
+  Else
+    AddLine State, "  " & Temp & " = notail call " & ReturnType(Unit, Procedure) & " " & CalledName(Unit, State, Procedure, False) & "(ptr %ctx, " & Arguments & ")"
+  End If
   EmitLibraryCall = Temp
   EmitRaisedCheck State, Temp, Prefix
 End Function
@@ -2519,6 +2535,8 @@ Private Sub EmitMidStatement(Unit As SourceUnit, State As EmitState, ByVal State
   Dim Place As String
   Dim Again As String
   Dim Saved As String
+  Dim Linked As Long
+  Dim VariantPlace As String
 
   If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
   EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Prefix
@@ -2542,10 +2560,18 @@ Private Sub EmitMidStatement(Unit As SourceUnit, State As EmitState, ByVal State
   If (Len(Again) > 0) Then Place = "ptr " & Again
   If (Unit.Nodes(Unit.Nodes(Target).FirstChild).Size = MID_TARGET_VARIANT) Then
     'A Variant becomes its text first (Null: error 94, unchanged; VB6), the routine keeping the program's Err;
-    'then its Text (at 16) is the String that changes.
+    'then its Text (at 16) is the String that changes. A ByRef Variant parameter that holds a variable passed
+    'itself must hold a String's (VariantMidLinked), which gets the changed text after (EmitLinkedStore).
+    Linked = LinkedTarget(Unit, Element)
     Saved = EmitSaveError(State)
-    Call EmitLibraryCall(Unit, State, "variants", "variantmaketext", Place, Prefix)
+    If (Linked <> 0) Then
+      AddLine State, "  " & Address & ".link = ptrtoint ptr %k" & CStr(Linked) & " to i64"
+      Call EmitLibraryCall(Unit, State, "variants", "variantmidlinked", Place & ", i64 " & Address & ".link", Prefix)
+    Else
+      Call EmitLibraryCall(Unit, State, "variants", "variantmaketext", Place, Prefix)
+    End If
     EmitRestoreError State, Saved
+    VariantPlace = Mid$(Place, 5)
     AddLine State, "  " & Address & ".text = getelementptr i8, " & Place & ", i64 16"
     Place = "ptr " & Address & ".text"
   End If
@@ -2553,6 +2579,7 @@ Private Sub EmitMidStatement(Unit As SourceUnit, State As EmitState, ByVal State
   Arguments = "i64 " & Address & Arguments
   Call EmitStringCall(Unit, State, "stringput", Arguments, Prefix)
   ReleaseNodeTemp Unit, State, Value
+  If (Linked <> 0) Then EmitLinkedStore Unit, State, Linked, VariantPlace, Prefix
   AddLine State, "  br label %" & Prefix & ".end"
   EmitErrorExits State, Prefix, Prefix & ".end"
   AddLine State, Prefix & ".end:"
@@ -4507,6 +4534,7 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
   If (Unit.Nodes(Statement).Size = CONVERT_TO_VARIANT) Then
     'A number, Boolean or String (or Empty, Null) stored into a Variant.
     EmitVariantStore Unit, State, Statement, Unit.Nodes(Statement).Extra, Target, False, Prefix
+    If (LinkedTarget(Unit, Statement) <> 0) Then EmitLinkedStore Unit, State, LinkedTarget(Unit, Statement), Target, Prefix
     AddLine State, "  br label %" & Prefix & ".end"
     EmitErrorExits State, Prefix, Prefix & ".end"
     AddLine State, Prefix & ".end:"
@@ -4517,6 +4545,7 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
     If IsVariantRecord(Unit, ReferenceRecord(Unit, Statement)) Then EmitRefuseObject State, Value, Prefix
     Target = StoreAddress(Unit, State, Statement, Target, Prefix)
     EmitRecordCopy Unit, State, ReferenceRecord(Unit, Statement), Target, Value, Prefix
+    If (LinkedTarget(Unit, Statement) <> 0) Then EmitLinkedStore Unit, State, LinkedTarget(Unit, Statement), Target, Prefix
     AddLine State, "  br label %" & Prefix & ".end"
     EmitErrorExits State, Prefix, Prefix & ".end"
     AddLine State, Prefix & ".end:"
@@ -4724,8 +4753,10 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
           If IsPassedByReference(Unit, Node, Top) Then
             'Its argument passes the address.
           ElseIf (ReferenceType(Unit, Node) = TYPE_RECORD) Then
-            'A whole record: its value is its address.
+            'A whole record: its value is its address. A ByRef Variant parameter reads the variable it may
+            'have been given itself first (EmitLinkedRead).
             State.Values(Node) = ReferenceAddress(Unit, State, Node)
+            If (LinkedTarget(Unit, Node) <> 0) Then EmitLinkedRead Unit, State, LinkedTarget(Unit, Node), State.Values(Node), Prefix
           ElseIf (ReferenceType(Unit, Node) = TYPE_STRING) Then
             'A String: the address of its characters (an i64), not widened.
             Operation = NewTemp(State)
@@ -5031,7 +5062,10 @@ Private Function IsPassedByReference(Unit As SourceUnit, ByVal Node As Long, ByV
   If (Node < Top) Then
     If (Unit.Nodes(Node + 1).Kind = NODE_ARGUMENT) Then
       If (Unit.Nodes(Node + 1).FirstChild = Node) Then
-        IsPassedByReference = ((Unit.Nodes(Node + 1).Flags = ARGUMENT_BY_REFERENCE) Or (Unit.Nodes(Node + 1).Flags = ARGUMENT_ARRAY))
+        Select Case Unit.Nodes(Node + 1).Flags
+          Case ARGUMENT_BY_REFERENCE, ARGUMENT_ARRAY, ARGUMENT_LINKED
+            IsPassedByReference = True
+        End Select
       End If
     End If
   End If
@@ -5144,6 +5178,10 @@ Private Sub EmitArgument(Unit As SourceUnit, State As EmitState, ByVal Node As L
   Dim TypeCode As Long
   Dim Copy As String
 
+  If (Unit.Nodes(Node).Flags = ARGUMENT_LINKED) Then
+    EmitLinkedArgument Unit, State, Node, Prefix
+    Exit Sub
+  End If
   If ((Unit.Nodes(Node).Size = CONVERT_TO_VARIANT) Or (Unit.Nodes(Node).Size = CONVERT_VARIANT_COPY)) Then
     'A Variant of the call's own: a copy of a Variant, or the value stored into it (freed after the call,
     'EmitStringArgumentsDone); for a ParamArray, its element of the array the call makes.
@@ -5158,6 +5196,11 @@ Private Sub EmitArgument(Unit As SourceUnit, State As EmitState, ByVal Node As L
   End If
   If (Unit.Nodes(Node).Flags = ARGUMENT_BY_REFERENCE) Then
     State.Values(Node) = "ptr " & ReferenceAddress(Unit, State, Unit.Nodes(Node).FirstChild)
+    'A ByRef Variant parameter passed on to the library (which reads it) reads its variable first; one passed
+    'on to the program's own procedure goes with its link (ArgumentLink), and that procedure reads it.
+    If (LinkedTarget(Unit, Unit.Nodes(Node).FirstChild) <> 0) Then
+      If Not IsLinkedParameter(Unit, Unit.Nodes(Node).Link) Then EmitLinkedRead Unit, State, LinkedTarget(Unit, Unit.Nodes(Node).FirstChild), Mid$(State.Values(Node), 5), Prefix
+    End If
     If LocksArray(Unit, Node) Then
       Name = NewTemp(State)
       AddLine State, "  " & Name & ".block = load ptr, ptr " & ArrayPlace(Unit, State, LockedArray(Unit, Unit.Nodes(Node).FirstChild))
@@ -5271,6 +5314,158 @@ Private Function VariantArgumentPlace(Unit As SourceUnit, State As EmitState, By
   State.VariantTemps = State.VariantTemps & " " & Place
   VariantArgumentPlace = Place
 End Function
+
+'Writes an argument that is a variable of a type passed itself to a ByRef Variant parameter (ARGUMENT_LINKED;
+'VB6): its link (%ln<node>, 24 bytes allocated once at the start: the variable's address, its VarType (Length)
+'and, for an object, its class's table as an object's first place holds it (@m<c>.table + 8, EmitClassCheck),
+'else null), then the call's own Variant (VariantArgumentPlace) gets the variable's value through the library's
+'VariantLoadLinked (std-lib\Variants.bas). The callee gets the link besides the Variant (CallArguments), and a
+'store into the Variant reaches the variable (EmitLinkedStore); an object goes back when the call returns
+'(EmitLinkedObjectsBack). An element of a dynamic array locks the array meanwhile (LocksArray).
+Private Sub EmitLinkedArgument(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
+  Dim Name As String
+  Dim Copy As String
+  Dim Link As String
+  Dim Top As Long
+  Dim ClassNode As Long
+  Dim ClassTable As String
+  Dim Saved As String
+
+  Top = Unit.Nodes(Node).FirstChild
+  Copy = VariantArgumentPlace(Unit, State, Node)
+  Link = "%ln" & CStr(Node)
+  If (InStr(State.SlotsMade, " " & Link & " ") = 0) Then
+    State.SlotsMade = State.SlotsMade & Link & " "
+    State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Link & " = alloca [3 x i64], align 8"
+    AddFrame State, 32
+  End If
+  Name = NewTemp(State)
+  AddLine State, "  store ptr " & ReferenceAddress(Unit, State, Top) & ", ptr " & Link
+  AddLine State, "  " & Name & ".kindp = getelementptr i8, ptr " & Link & ", i64 8"
+  AddLine State, "  store i64 " & CStr(Unit.Nodes(Node).Length) & ", ptr " & Name & ".kindp"
+  ClassTable = "null"
+  If (Unit.Nodes(Node).Length = VARIANT_OBJECT) Then
+    ClassNode = ReferenceRecord(Unit, Top)
+    If (ClassNode <> 0) Then
+      AddLine State, "  " & Name & ".class = getelementptr i8, ptr @m" & CStr(Unit.Nodes(ClassNode).Flags) & ".table, i64 8"
+      ClassTable = Name & ".class"
+    End If
+  End If
+  AddLine State, "  " & Name & ".classp = getelementptr i8, ptr " & Link & ", i64 16"
+  AddLine State, "  store ptr " & ClassTable & ", ptr " & Name & ".classp"
+  If LocksArray(Unit, Node) Then
+    AddLine State, "  " & Name & ".block = load ptr, ptr " & ArrayPlace(Unit, State, LockedArray(Unit, Top))
+    EmitLock State, "%lk" & CStr(Node), Name & ".block"
+  End If
+  AddLine State, "  " & Name & ".link = ptrtoint ptr " & Link & " to i64"
+  Saved = EmitSaveError(State)
+  Call EmitLibraryCall(Unit, State, "variants", "variantloadlinked", "ptr " & Copy & ", i64 " & Name & ".link", Prefix)
+  EmitRestoreError State, Saved
+  State.Values(Node) = "ptr " & Copy
+End Sub
+
+'Returns the link that goes with an argument for a ByRef Variant parameter of the program's own procedure
+'(IsLinkedParameter), as an IR value: its own for a variable passed itself (ARGUMENT_LINKED), the procedure's
+'own parameter's when that parameter is passed on itself (it may hold such a variable: the next procedure
+'reaches it too, VB6), else null.
+Private Function ArgumentLink(Unit As SourceUnit, ByVal Argument As Long) As String
+  Dim Top As Long
+
+  ArgumentLink = "null"
+  If (Unit.Nodes(Argument).Flags = ARGUMENT_LINKED) Then
+    ArgumentLink = "%ln" & CStr(Argument)
+  ElseIf (Unit.Nodes(Argument).Flags = ARGUMENT_BY_REFERENCE) Then
+    Top = Unit.Nodes(Argument).FirstChild
+    If (LinkedTarget(Unit, Top) <> 0) Then ArgumentLink = "%k" & CStr(Unit.Nodes(Top).Link)
+  End If
+End Function
+
+'Returns the parameter (its Dim) when a name, an assignment's or a Set's target (Node) is the whole of a ByRef
+'Variant parameter of the procedure being written that has a link (IsLinkedParameter), else 0.
+Private Function LinkedTarget(Unit As SourceUnit, ByVal Node As Long) As Long
+  Select Case Unit.Nodes(Node).Kind
+    Case NODE_ASSIGNMENT, NODE_SET
+      If (Unit.Nodes(Node).Index <> 0) Then Exit Function
+    Case NODE_NAME
+    Case Else
+      Exit Function
+  End Select
+  If ((Unit.Nodes(Node).Member <> 0) Or (Unit.Nodes(Node).Offset <> 0)) Then Exit Function
+  If IsLinkedParameter(Unit, Unit.Nodes(Node).Link) Then LinkedTarget = Unit.Nodes(Node).Link
+End Function
+
+'Writes what follows a store into a ByRef Variant parameter (Parameter: its Dim; Target: the Variant's address):
+'when its caller gave a link (%k<parameter> is not null), the library's VariantStoreLinked stores the value into
+'the variable passed itself, converted to its type; its errors (13, 6, 94) fail the statement, and the program's
+'Err is kept otherwise.
+Private Sub EmitLinkedStore(Unit As SourceUnit, State As EmitState, ByVal Parameter As Long, ByVal Target As String, ByVal Prefix As String)
+  Dim Name As String
+  Dim Saved As String
+
+  Name = NewTemp(State)
+  AddLine State, "  " & Name & ".linked = icmp ne ptr %k" & CStr(Parameter) & ", null"
+  AddLine State, "  br i1 " & Name & ".linked, label %" & Mid$(Name, 2) & ".link, label %" & Mid$(Name, 2) & ".stored"
+  AddLine State, Mid$(Name, 2) & ".link:"
+  AddLine State, "  " & Name & ".at = ptrtoint ptr %k" & CStr(Parameter) & " to i64"
+  Saved = EmitSaveError(State)
+  Call EmitLibraryCall(Unit, State, "variants", "variantstorelinked", "ptr " & Target & ", i64 " & Name & ".at", Prefix)
+  EmitRestoreError State, Saved
+  AddLine State, "  br label %" & Mid$(Name, 2) & ".stored"
+  AddLine State, Mid$(Name, 2) & ".stored:"
+End Sub
+
+'Writes what comes before a read of a ByRef Variant parameter (Parameter: its Dim; Target: the Variant's
+'address): when its caller gave a link, the library's VariantReadLinked reads the variable into it again (the
+'procedure may have changed the variable by its own name; VB6 reads the variable), keeping the program's Err.
+Private Sub EmitLinkedRead(Unit As SourceUnit, State As EmitState, ByVal Parameter As Long, ByVal Target As String, ByVal Prefix As String)
+  Dim Name As String
+  Dim Saved As String
+
+  Name = NewTemp(State)
+  AddLine State, "  " & Name & ".linked = icmp ne ptr %k" & CStr(Parameter) & ", null"
+  AddLine State, "  br i1 " & Name & ".linked, label %" & Mid$(Name, 2) & ".link, label %" & Mid$(Name, 2) & ".read"
+  AddLine State, Mid$(Name, 2) & ".link:"
+  AddLine State, "  " & Name & ".at = ptrtoint ptr %k" & CStr(Parameter) & " to i64"
+  Saved = EmitSaveError(State)
+  Call EmitLibraryCall(Unit, State, "variants", "variantreadlinked", "ptr " & Target & ", i64 " & Name & ".at", Prefix)
+  EmitRestoreError State, Saved
+  AddLine State, "  br label %" & Mid$(Name, 2) & ".read"
+  AddLine State, Mid$(Name, 2) & ".read:"
+End Sub
+
+'Writes what follows a call for its object variables passed themselves to Variant parameters (ARGUMENT_LINKED,
+'VarType 9): each takes the object its call's Variant holds then, which the store checked to be of its class
+'(VariantStoreLinked); its old object loses a reference, so it ends now when that was the last (VB6, measured
+'2026-12-12: the old object ends as the call returns, not at the Set).
+Private Sub EmitLinkedObjectsBack(Unit As SourceUnit, State As EmitState, ByVal CallNode As Long)
+  Dim Argument As Long
+  Dim Name As String
+  Dim Place As String
+
+  Argument = Unit.Nodes(CallNode).FirstChild
+  Do While (Argument <> 0)
+    If (Unit.Nodes(Argument).Kind = NODE_ARGUMENT) Then
+      If ((Unit.Nodes(Argument).Flags = ARGUMENT_LINKED) And (Unit.Nodes(Argument).Length = VARIANT_OBJECT)) Then
+        Name = NewTemp(State)
+        Place = "%v" & CStr(Argument)
+        AddLine State, "  " & Name & ".kind = load i16, ptr " & Place
+        AddLine State, "  " & Name & ".object = icmp eq i16 " & Name & ".kind, " & CStr(VARIANT_OBJECT)
+        AddLine State, "  br i1 " & Name & ".object, label %" & Mid$(Name, 2) & ".back, label %" & Mid$(Name, 2) & ".kept"
+        AddLine State, Mid$(Name, 2) & ".back:"
+        AddLine State, "  " & Name & ".numberp = getelementptr i8, ptr " & Place & ", i64 8"
+        AddLine State, "  " & Name & ".new = load i64, ptr " & Name & ".numberp"
+        AddLine State, "  " & Name & ".target = load ptr, ptr %ln" & CStr(Argument)
+        AddLine State, "  " & Name & ".old = load i64, ptr " & Name & ".target"
+        AddLine State, "  call void @ube.obj.addref(i64 " & Name & ".new)"
+        AddLine State, "  store i64 " & Name & ".new, ptr " & Name & ".target"
+        AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Name & ".old)"
+        AddLine State, "  br label %" & Mid$(Name, 2) & ".kept"
+        AddLine State, Mid$(Name, 2) & ".kept:"
+      End If
+    End If
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+End Sub
 
 'Lets go of the object a Variant of a call's own (Place: %v<node>) holds, after the call or on a statement's
 'error exit: when its Kind is 9 it is emptied first (Kind 0, Number 0), so nothing is given back twice; for any
@@ -6829,6 +7024,7 @@ Private Sub EmitVariantSet(Unit As SourceUnit, State As EmitState, ByVal Stateme
   Name = NewTemp(State)
   If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
   EmitVariantPut Unit, State, Name, Target, CStr(VARIANT_OBJECT), NewValue, "0"
+  If (LinkedTarget(Unit, Statement) <> 0) Then EmitLinkedStore Unit, State, LinkedTarget(Unit, Statement), Target, Prefix
   AddLine State, "  br label %" & Prefix & ".end"
   EmitErrorExits State, Prefix, Prefix & ".end"
   AddLine State, Prefix & ".end:"

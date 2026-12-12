@@ -1,5 +1,18 @@
 UBE: list of changes, newest first.
 
+- **0.0.121** (2026-12-12): A variable passed to a ByRef Variant parameter is passed itself.
+  - A variable of a type (a number, Boolean, String, Date or object; an element of an array or a member of a
+    record too) passed to a ByRef Variant parameter is the variable itself, as in VB6: `Sub AddOne(V)` with
+    `V = V + 1` changes the caller's `L`. Before, the procedure got a copy and the change was lost.
+  - The Variant has the variable's type (`VarType(V)` is 3 for a Long), and a value stored into it is
+    converted to that type at once: `V = "7"` makes the Long 7, `V = 2.5` makes it 2. A value that does not
+    fit is VB6's error (13, 6, 94; `Set` or `Mid` on a Long 13), and the variable keeps its value.
+  - The procedure may pass the parameter on, and the next procedure changes the variable too. A variable
+    the procedure changes by its own name is read through the parameter at once.
+  - An object variable gets the new object when the procedure returns; its old object ends then, as in
+    VB6. An object of another class is error 13 (VB6 takes it, and fails or crashes later).
+  - As in VB6, a field of an object, a variable in parentheses and a Property Let's value go as copies.
+
 - **0.0.120** (2026-12-12): Arrays, records and Variants as fields of a class.
   - A class's fields may be arrays (fixed and dynamic, of any type, also of objects and records), records and
     Variants: `Private Items(1 To 3) As Long`, `Private Names() As String`, `Private P As Pair`,

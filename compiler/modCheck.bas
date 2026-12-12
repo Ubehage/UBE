@@ -1710,7 +1710,8 @@ End Function
 'Checks an argument for a Variant parameter (VB6 takes any value there): a Variant variable or element for a
 'ByRef parameter is passed itself (not a field of an object), a Function's Variant as it is; anything else gets a Variant of the call's
 'own: a copy of a Variant (CONVERT_VARIANT_COPY; always for a ByVal parameter), or a number, Boolean or String
-'stored into it (CONVERT_TO_VARIANT, its VarType in Length). An argument for a ParamArray is always stored
+'stored into it (CONVERT_TO_VARIANT, its VarType in Length); such a variable for a ByRef parameter is passed
+'itself (ARGUMENT_LINKED, IsLinkedArgument). An argument for a ParamArray is always stored
 'into its element of the array the call makes (a copy: the callee only reads it so far). A record of another
 'Type is refused; so is an element of the procedure's own ParamArray passed ByRef itself to a procedure of the
 'program (Procedure), which could change it (VB6 changes the caller's variable then; not supported yet). Returns
@@ -1759,8 +1760,81 @@ Private Function CheckVariantArgument(Unit As SourceUnit, ByVal Argument As Long
       Case VARIANT_SINGLE, VARIANT_DOUBLE, VARIANT_CURRENCY, VARIANT_DATE
         Unit.Nodes(Top).Wanted = Unit.Nodes(Top).Numeric
     End Select
+    If IsLinkedArgument(Unit, Argument) Then
+      'The variable itself (its value is not read here: the library reads it into the call's Variant).
+      Unit.Nodes(Argument).Flags = ARGUMENT_LINKED
+      Unit.Nodes(Argument).Length = LinkedKind(ReferenceType(Unit, Top))
+    End If
   End If
   CheckVariantArgument = True
+End Function
+
+'Tells whether an argument that is no Variant, for a Variant parameter, is a variable passed itself
+'(ARGUMENT_LINKED; VB6, measured 2026-12-12): the parameter is ByRef (not ByVal, not a ParamArray) of one of
+'the program's own procedures (not the library's, which only reads it, nor a Declare's), and the argument is
+'only the name of a variable, an element of an array or a member of a record, of a type a Variant holds. A
+'field of an object goes as a copy, as for a typed parameter (CheckByReference); so do a variable in
+'parentheses and a Property Let's value (VB6).
+Private Function IsLinkedArgument(Unit As SourceUnit, ByVal Argument As Long) As Boolean
+  Dim Top As Long
+  Dim Variable As Long
+
+  Top = Unit.Nodes(Argument).FirstChild
+  If Not IsLinkedParameter(Unit, Unit.Nodes(Argument).Link) Then Exit Function
+  If (FirstToken(Unit, Top) <> Unit.Nodes(Argument).Token) Then Exit Function
+  If IsElement(Unit, Top) Then
+    If (Unit.Nodes(Top).Kind = NODE_MEMBER) Then
+      If (Unit.Nodes(Top).Holder <> 0) Then Exit Function
+      If IsClassMember(Unit, Unit.Nodes(Top).Member) Then Exit Function
+    End If
+  Else
+    If (Unit.Nodes(Top).Kind <> NODE_NAME) Then Exit Function
+    Variable = Unit.Nodes(Top).Link
+    If (Unit.Nodes(Variable).Kind <> NODE_DIM) Then Exit Function
+    If IsClassMember(Unit, Unit.Nodes(Top).Member) Then Exit Function
+    If (Unit.Nodes(Top).Member <> 0) Then Variable = Unit.Nodes(Top).Member
+    'A whole array is no value a Variant holds here.
+    If (Unit.Nodes(Variable).Bounds <> 0) Then Exit Function
+  End If
+  Select Case ReferenceType(Unit, Top)
+    Case TYPE_BYTE, TYPE_INTEGER, TYPE_LONG, TYPE_LONGLONG, TYPE_LONGPTR, TYPE_BOOLEAN, TYPE_SINGLE, TYPE_DOUBLE, TYPE_CURRENCY, TYPE_DATE, TYPE_STRING, TYPE_OBJECT
+      IsLinkedArgument = True
+  End Select
+End Function
+
+'Tells whether a parameter (its Dim) takes a variable of a type passed itself (IsLinkedArgument): a ByRef
+'Variant (not ByVal, not a ParamArray) of one of the program's own procedures. Such a parameter gets a link to
+'the variable besides its Variant (modEmit: EmitLinkedStore); the library's procedures only read theirs.
+Public Function IsLinkedParameter(Unit As SourceUnit, ByVal Parameter As Long) As Boolean
+  If (Parameter = 0) Then Exit Function
+  If (Unit.Nodes(Parameter).Kind <> NODE_DIM) Then Exit Function
+  If (Unit.Nodes(Parameter).Link <> PARAMETER_BYREF) Then Exit Function
+  If (Unit.Nodes(Parameter).Flags <> TYPE_RECORD) Then Exit Function
+  If (Unit.Nodes(Parameter).Bounds <> 0) Then Exit Function
+  If (Unit.Nodes(Parameter).Length <> 0) Then Exit Function
+  If Not IsVariantRecord(Unit, Unit.Nodes(Parameter).Record) Then Exit Function
+  If IsLibraryProcedure(Unit, Unit.Nodes(Parameter).Parent) Then Exit Function
+  IsLinkedParameter = True
+End Function
+
+'Returns the VarType a Variant gets for a variable of a type (TypeCode) passed to it itself (IsLinkedArgument).
+Private Function LinkedKind(ByVal TypeCode As Long) As Long
+  Select Case TypeCode
+    Case TYPE_STRING
+      LinkedKind = VARIANT_STRING
+    Case TYPE_OBJECT
+      LinkedKind = VARIANT_OBJECT
+    Case TYPE_SINGLE
+      LinkedKind = VARIANT_SINGLE
+    Case TYPE_DOUBLE
+      LinkedKind = VARIANT_DOUBLE
+    Case TYPE_CURRENCY
+      LinkedKind = VARIANT_CURRENCY
+    Case TYPE_DATE
+      LinkedKind = VARIANT_DATE
+    Case Else
+      LinkedKind = VariantKindOfType(TypeCode)
+  End Select
 End Function
 
 'Returns the first node of a checked expression whose top node is Top: its children come before it, the
@@ -2441,6 +2515,15 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
             'So are those of a record's Strings (also a parameter's or a Function's record: copied, freed).
             If RecordHasStrings(Unit, Unit.Nodes(Statement).Record) Then
               If Not RequireStrings(Unit, Scope, Unit.Nodes(Statement).Extra) Then Exit Function
+            End If
+            'A ByRef Variant parameter that may hold a variable passed itself (EmitLinkedStore).
+            If IsLinkedParameter(Unit, Statement) Then
+              If ((FindLibraryProcedure(Unit, "variants", "variantloadlinked") = 0) Or (FindLibraryProcedure(Unit, "variants", "variantstorelinked") = 0) Or _
+                  (FindLibraryProcedure(Unit, "variants", "variantreadlinked") = 0) Or (FindLibraryProcedure(Unit, "variants", "variantmidlinked") = 0)) Then
+                SetErrorAt Unit, Unit.Nodes(Statement).Token, "A ByRef Variant parameter needs VariantLoadLinked, VariantReadLinked, VariantStoreLinked and VariantMidLinked in the module " & _
+                  "Variants of UBE's library, and the library has none or an older one. Use the library that comes with this version of UBE."
+                Exit Function
+              End If
             End If
           End If
           If (Unit.Nodes(Statement).Bounds > 0) Then
@@ -5427,7 +5510,7 @@ Private Function FloatVersion(Unit As SourceUnit, ByVal CallNode As Long, ByVal 
 End Function
 
 'Tells whether a procedure (as seen from this unit) is UBE's own, a procedure of its library.
-Private Function IsLibraryProcedure(Unit As SourceUnit, ByVal Procedure As Long) As Boolean
+Public Function IsLibraryProcedure(Unit As SourceUnit, ByVal Procedure As Long) As Boolean
   If (Unit.FirstLibrary = 0) Then Exit Function
   If (Unit.Nodes(Unit.Nodes(Procedure).Parent).Kind = NODE_FOREIGN) Then
     IsLibraryProcedure = (Unit.Nodes(Unit.Nodes(Procedure).Parent).Flags >= Unit.FirstLibrary)
