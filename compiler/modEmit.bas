@@ -5196,6 +5196,14 @@ Private Sub EmitArgument(Unit As SourceUnit, State As EmitState, ByVal Node As L
   End If
   If (Unit.Nodes(Node).Flags = ARGUMENT_BY_REFERENCE) Then
     State.Values(Node) = "ptr " & ReferenceAddress(Unit, State, Unit.Nodes(Node).FirstChild)
+    'A variable As Object passed itself for a class: its object must be of that class (VB6, measured 2026-12-12).
+    If (Unit.Nodes(Unit.Nodes(Node).Link).Flags = TYPE_OBJECT) Then
+      If NeedsClassCheck(Unit, Unit.Nodes(Node).FirstChild, Unit.Nodes(Unit.Nodes(Node).Link).Record) Then
+        Name = NewTemp(State)
+        AddLine State, "  " & Name & " = load i64, " & State.Values(Node)
+        EmitClassCheck Unit, State, Name, Unit.Nodes(Unit.Nodes(Node).Link).Record, False, Prefix
+      End If
+    End If
     'A ByRef Variant parameter passed on to the library (which reads it) reads its variable first; one passed
     'on to the program's own procedure goes with its link (ArgumentLink), and that procedure reads it.
     If (LinkedTarget(Unit, Unit.Nodes(Node).FirstChild) <> 0) Then
@@ -5257,7 +5265,7 @@ Private Sub EmitArgument(Unit As SourceUnit, State As EmitState, ByVal Node As L
     'An object: a ByVal parameter takes a reference of its own (EmitProcedure); a ByRef one gets the address of
     'a copy with a reference of its own (a temporary, %o<node>), which the callee may change. A Variant's
     'object must be of the parameter's class.
-    If (VariantReadType(Unit, Unit.Nodes(Node).FirstChild) = READ_VARIANT_OBJECT) Then EmitClassCheck Unit, State, Value, Unit.Nodes(Unit.Nodes(Node).Link).Record, Prefix
+    If NeedsClassCheck(Unit, Unit.Nodes(Node).FirstChild, Unit.Nodes(Unit.Nodes(Node).Link).Record) Then EmitClassCheck Unit, State, Value, Unit.Nodes(Unit.Nodes(Node).Link).Record, False, Prefix
     If (Unit.Nodes(Unit.Nodes(Node).Link).Link = PARAMETER_BYREF) Then
       AddLine State, "  call void @ube.obj.addref(i64 " & Value & ")"
       EmitObjectTemp State, "%o" & CStr(Node), Value
@@ -6917,7 +6925,7 @@ Private Sub EmitSet(Unit As SourceUnit, State As EmitState, ByVal Statement As L
   State.OwnedTop = 0
   Name = NewTemp(State)
   NewValue = State.Values(Value)
-  If (VariantReadType(Unit, Value) = READ_VARIANT_OBJECT) Then EmitClassCheck Unit, State, NewValue, SetTargetClass(Unit, Statement), Prefix
+  If NeedsClassCheck(Unit, Value, SetTargetClass(Unit, Statement)) Then EmitClassCheck Unit, State, NewValue, SetTargetClass(Unit, Statement), IsOwnedObject(Unit, Value), Prefix
   If Not IsOwnedObject(Unit, Value) Then AddLine State, "  call void @ube.obj.addref(i64 " & NewValue & ")"
   'A field of an object (Set X.Other = ...): the object is found after the value is made, whose
   'Class_Initialize may have let go of it. When it is Nothing (error 91), the new reference is given back.
@@ -6958,7 +6966,7 @@ Private Sub EmitElementSet(Unit As SourceUnit, State As EmitState, ByVal Stateme
   EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Value, Prefix
   State.OwnedTop = 0
   NewValue = State.Values(Value)
-  If (VariantReadType(Unit, Value) = READ_VARIANT_OBJECT) Then EmitClassCheck Unit, State, NewValue, SetTargetClass(Unit, Statement), Prefix
+  If NeedsClassCheck(Unit, Value, SetTargetClass(Unit, Statement)) Then EmitClassCheck Unit, State, NewValue, SetTargetClass(Unit, Statement), IsOwnedObject(Unit, Value), Prefix
   If Not IsOwnedObject(Unit, Value) Then AddLine State, "  call void @ube.obj.addref(i64 " & NewValue & ")"
   Slot = "%o" & CStr(Statement)
   EmitObjectTemp State, Slot, NewValue
@@ -7040,10 +7048,12 @@ Private Function SetTargetClass(Unit As SourceUnit, ByVal Statement As Long) As 
   End If
 End Function
 
-'Writes the check that an object read from a Variant (Value, an i64: 0 for Nothing, which fits) is of the
-'class ClassNode (a NODE_CLASS): its table must be that class's (@m<c>.table + 8), else error 13 (VB6: Type
-'mismatch, measured 2026-12-12), raised as a callee's error, so the statement fails.
-Private Sub EmitClassCheck(Unit As SourceUnit, State As EmitState, ByVal Value As String, ByVal ClassNode As Long, ByVal Prefix As String)
+'Writes the check that an object whose class is not known before (NeedsClassCheck: a Variant's, or one As
+'Object; Value, an i64: 0 for Nothing, which fits) is of the class ClassNode (a NODE_CLASS): its table must be
+'that class's (@m<c>.table + 8), else error 13 (VB6: Type mismatch, measured 2026-12-12), raised as a callee's
+'error, so the statement fails. An object that comes with a reference of its own (Owned: New's or a Function's)
+'gives it back first, so it ends then when that was its last (VB6, measured).
+Private Sub EmitClassCheck(Unit As SourceUnit, State As EmitState, ByVal Value As String, ByVal ClassNode As Long, ByVal Owned As Boolean, ByVal Prefix As String)
   Dim Name As String
 
   Name = NewTemp(State)
@@ -7056,6 +7066,7 @@ Private Sub EmitClassCheck(Unit As SourceUnit, State As EmitState, ByVal Value A
   AddLine State, "  " & Name & ".same = icmp eq ptr " & Name & ".table, " & Name & ".class"
   AddLine State, "  br i1 " & Name & ".same, label %" & Mid$(Name, 2) & ".fits, label %" & Mid$(Name, 2) & ".wrong"
   AddLine State, Mid$(Name, 2) & ".wrong:"
+  If Owned Then AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Value & ")"
   EmitCallFailure State, ERROR_TYPE_MISMATCH
   AddLine State, "  br label %" & Prefix & ".raised"
   AddLine State, Mid$(Name, 2) & ".fits:"

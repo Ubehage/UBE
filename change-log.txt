@@ -1,5 +1,16 @@
 UBE: list of changes, newest first.
 
+- **0.0.123** (2026-12-12): `As Object`.
+  - A variable, parameter, Function, array, record member or field declared `As Object` holds an object of
+    any class (or Nothing): `Dim O As Object`, `Set O = New Kid`, `Set O = New Other`.
+  - Storing it into a variable of a class (`Set K = O`, also an element, a member, a field, a ByVal
+    parameter or a Function's object) checks its class when the program runs: another class is error 13, as
+    in VB6, and the target keeps its object.
+  - As in VB6 (measured): a variable `As Object` passed to a ByRef parameter of a class is passed itself after
+    that check; a variable of a class passed to a ByRef `As Object` goes as a copy, so it keeps its object.
+  - `Is`, `TypeName`, `VarType`, Variants and Nothing work as for objects of a class.
+  - Not yet: using the members of an object `As Object` (`O.Name`, late binding); that is the next step.
+
 - **0.0.122** (2026-12-12): `TypeName` keeps `Err`.
   - `TypeName` of a Variant that holds an object cleared `Err` (fault since objects came). It keeps it now, as
     in VB6.

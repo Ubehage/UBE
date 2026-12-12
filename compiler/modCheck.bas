@@ -273,7 +273,7 @@ Private Function CopyDeclaration(Target As SourceUnit, Source As SourceUnit, ByV
     Target.Nodes(Copy).Extra = CopyToken(Target, Source, Source.Nodes(Node).Extra)
     If (Source.Nodes(Node).Flags = TYPE_RECORD) Then Target.Nodes(Copy).Record = RecordInTarget(Target, Source, Source.Nodes(Node).Record)
     'An object variable: Target's own NODE_CLASS of its class; a class's field: its place in the object.
-    If (Source.Nodes(Node).Flags = TYPE_OBJECT) Then Target.Nodes(Copy).Record = ClassNodeOf(Target, Source.Nodes(Source.Nodes(Node).Record).Flags)
+    If (Source.Nodes(Node).Flags = TYPE_OBJECT) Then Target.Nodes(Copy).Record = ClassInTarget(Target, Source, Source.Nodes(Node).Record)
     If (Source.IsClass And (Source.Nodes(Node).Parent = Source.Root)) Then Target.Nodes(Copy).Offset = Source.Nodes(Node).Offset
     If (Source.Nodes(Node).Bounds = DYNAMIC_BOUNDS) Then
       'A dynamic array: the address of its memory.
@@ -998,9 +998,9 @@ Private Function ResolveMemberType(Unit As SourceUnit, Types As NameTable, ByVal
     ResolveMemberType = ResolveType(Unit, Member, TypeToken)
     Exit Function
   End If
-  'A class of the program (CopyClass came first): the member holds a reference to an object of it.
+  'A class of the program (CopyClass came first), or Object: the member holds a reference to an object of it.
   If (Unit.Nodes(Member).Qualifier = 0) Then
-    If (FindClassNode(Unit, TypeToken) <> 0) Then
+    If ((FindClassNode(Unit, TypeToken) <> 0) Or TokenIs(Unit, TypeToken, "object")) Then
       ResolveMemberType = ResolveType(Unit, Member, TypeToken)
       Exit Function
     End If
@@ -1309,7 +1309,7 @@ Public Sub CopyTypes(Target As SourceUnit, Source As SourceUnit)
         Target.Nodes(MemberCopy).Origin = Member
         If (Source.Nodes(Member).Flags = TYPE_OBJECT) Then
           'An object: Target's own NODE_CLASS of its class.
-          Target.Nodes(MemberCopy).Record = ClassNodeOf(Target, Source.Nodes(Source.Nodes(Member).Record).Flags)
+          Target.Nodes(MemberCopy).Record = ClassInTarget(Target, Source, Source.Nodes(Member).Record)
         ElseIf (Source.Nodes(Member).Flags <> TYPE_RECORD) Then
           'Not a record.
         ElseIf (Source.Nodes(Member).Record = VARIANT_RECORD_PENDING) Then
@@ -1541,8 +1541,7 @@ Private Function FindObjectMember(Unit As SourceUnit, ByVal Base As Long, ByVal 
   ClassNode = Unit.Nodes(Base).Record
   Found = FindClassMember(Unit, ClassNode, Part)
   If (Found = 0) Then
-    SetErrorAt Unit, Part, TokenText(Unit, Unit.Nodes(ClassNode).Extra) & " has no Public member called " & TokenText(Unit, Part) & _
-      " (VB6: Method or data member not found)."
+    ReportNoClassMember Unit, ClassNode, Part
     Exit Function
   End If
   If (Part <> Last) Then
@@ -1553,6 +1552,18 @@ Private Function FindObjectMember(Unit As SourceUnit, ByVal Base As Long, ByVal 
   End If
   FindObjectMember = Found
 End Function
+
+'Records that the class ClassNode (a NODE_CLASS; 0 for As Object, whose members are found when the program
+'runs) has no Public member that Token names.
+Private Sub ReportNoClassMember(Unit As SourceUnit, ByVal ClassNode As Long, ByVal Token As Long)
+  If (ClassNode = 0) Then
+    SetErrorAt Unit, Token, "Using the members of an object As Object (late binding, ." & TokenText(Unit, Token) & ") is not supported yet. Store the " & _
+      "object in a variable of its class first (Set X = <object>) and use X." & TokenText(Unit, Token) & "."
+    Exit Sub
+  End If
+  SetErrorAt Unit, Token, TokenText(Unit, Unit.Nodes(ClassNode).Extra) & " has no Public member called " & TokenText(Unit, Token) & _
+    " (VB6: Method or data member not found)."
+End Sub
 
 'Tells whether a token is Me in a class (Me.<name>, FindOwnMember).
 Private Function IsMe(Unit As SourceUnit, ByVal Token As Long) As Boolean
@@ -2344,6 +2355,14 @@ Private Function ResolveType(Unit As SourceUnit, ByVal Node As Long, ByVal TypeT
       ResolveType = True
       Exit Function
     End If
+    'Object: a reference to an object of any class (Record 0), whose class is checked when the program runs.
+    If ((Unit.Nodes(Node).Qualifier = 0) And TokenIs(Unit, TypeToken, "object")) Then
+      If Not IsObjectAllowed(Unit, Node, TypeToken) Then Exit Function
+      Unit.Nodes(Node).Record = 0
+      Unit.Nodes(Node).Flags = TYPE_OBJECT
+      ResolveType = True
+      Exit Function
+    End If
     'A class of the program: a reference to an object of it.
     If (Unit.Nodes(Node).Qualifier = 0) Then
       Record = FindClassNode(Unit, TypeToken)
@@ -2388,7 +2407,7 @@ Private Function IsObjectAllowed(Unit As SourceUnit, ByVal Node As Long, ByVal T
   Dim Parent As Long
 
   If (Unit.Nodes(Node).Kind = NODE_CONST) Then
-    SetErrorAt Unit, TypeToken, TokenText(Unit, TypeToken) & " is a class; a constant cannot hold an object (VB6: Expected: type name)."
+    SetErrorAt Unit, TypeToken, ObjectTypeTitle(Unit, TypeToken) & "; a constant cannot hold an object (VB6: Expected: type name)."
     Exit Function
   End If
   Parent = Unit.Nodes(Node).Parent
@@ -2398,7 +2417,7 @@ Private Function IsObjectAllowed(Unit As SourceUnit, ByVal Node As Long, ByVal T
     If IsProcedure(Unit, Parent) Then
       If (IsParameter(Unit, Node) Or (Unit.Nodes(Parent).Link = Node)) Then
         If (Unit.Nodes(Unit.Nodes(Parent).LastChild).Kind = NODE_LIBRARY) Then
-          SetErrorAt Unit, TypeToken, TokenText(Unit, TypeToken) & " is a class of the program; a DLL (Declare) cannot take or give its objects."
+          SetErrorAt Unit, TypeToken, ObjectTypeTitle(Unit, TypeToken) & " of the program; a DLL (Declare) cannot take or give its objects."
           Exit Function
         End If
       End If
@@ -2412,6 +2431,16 @@ Private Function IsObjectAllowed(Unit As SourceUnit, ByVal Node As Long, ByVal T
     IsObjectAllowed = True
   Else
     IsObjectAllowed = True
+  End If
+End Function
+
+'Returns what an object type's name (TypeToken: a class or Object) stands for, for messages: "<class> is a
+'class", "Object stands for an object".
+Private Function ObjectTypeTitle(Unit As SourceUnit, ByVal TypeToken As Long) As String
+  If TokenIs(Unit, TypeToken, "object") Then
+    ObjectTypeTitle = TokenText(Unit, TypeToken) & " stands for an object"
+  Else
+    ObjectTypeTitle = TokenText(Unit, TypeToken) & " is a class"
   End If
 End Function
 
@@ -3166,6 +3195,11 @@ Private Function CheckSetValue(Unit As SourceUnit, Scope As NameScope, ByVal Val
     CheckSetValue = True
     Exit Function
   End If
+  'As Object takes an object of any class.
+  If (Unit.Nodes(Holds).Record = 0) Then
+    CheckSetValue = True
+    Exit Function
+  End If
   Found = ObjectClass(Unit, Value)
   If (Found <> 0) Then
     If Not IsSameClass(Unit, Found, Unit.Nodes(Holds).Record) Then
@@ -3255,6 +3289,15 @@ Private Function ObjectClass(Unit As SourceUnit, ByVal Node As Long) As Long
     Case Else
       ObjectClass = ReferenceRecord(Unit, Node)
   End Select
+End Function
+
+'Tells whether the object a checked expression node gives (Value) must have its class checked when the program
+'runs before it is stored into or passed for an object of the class TargetClass (a NODE_CLASS; 0 for As Object,
+'which takes any): a Variant's object, or one As Object (its class is not known before).
+Public Function NeedsClassCheck(Unit As SourceUnit, ByVal Value As Long, ByVal TargetClass As Long) As Boolean
+  If (TargetClass = 0) Then Exit Function
+  If (Unit.Nodes(Value).Kind = NODE_NOTHING) Then Exit Function
+  NeedsClassCheck = (ObjectClass(Unit, Value) = 0)
 End Function
 
 'Tells whether a checked expression node gives an object: New, Nothing, Me, a name, call or members whose
@@ -3356,8 +3399,7 @@ Private Function CheckHeldMember(Unit As SourceUnit, ByVal Node As Long) As Bool
   ClassNode = ObjectClass(Unit, Unit.Nodes(Node).Holder)
   If (ClassNode <> 0) Then Found = FindClassMember(Unit, ClassNode, Token)
   If (Found = 0) Then
-    SetErrorAt Unit, Token, TokenText(Unit, Unit.Nodes(ClassNode).Extra) & " has no Public member called " & TokenText(Unit, Token) & _
-      " (VB6: Method or data member not found)."
+    ReportNoClassMember Unit, ClassNode, Token
     Exit Function
   End If
   If (Unit.Nodes(Found).Kind = NODE_DIM) Then
@@ -3465,7 +3507,7 @@ Private Function CheckObjectArgument(Unit As SourceUnit, ByVal Argument As Long,
     If (Unit.Nodes(Parameter).Link = PARAMETER_BYREF) Then
       If (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token) Then
         SetErrorAt Unit, ExpressionStart(Unit, Top), "ByRef argument type mismatch: " & TokenText(Unit, Unit.Nodes(Parameter).Token) & " of " & _
-          TokenText(Unit, Unit.Nodes(Procedure).Extra) & " is a ByRef " & TokenText(Unit, Unit.Nodes(Unit.Nodes(Parameter).Record).Extra) & _
+          TokenText(Unit, Unit.Nodes(Procedure).Extra) & " is a ByRef " & TokenText(Unit, Unit.Nodes(Parameter).Extra) & _
           ", and this is a Variant. Pass the object it holds in parentheses: (" & TokenText(Unit, FirstToken(Unit, Top)) & ")."
         Exit Function
       End If
@@ -3482,7 +3524,7 @@ Private Function CheckObjectArgument(Unit As SourceUnit, ByVal Argument As Long,
     Exit Function
   End If
   Found = ObjectClass(Unit, Top)
-  If (Found <> 0) Then
+  If ((Found <> 0) And (Unit.Nodes(Parameter).Record <> 0)) Then
     If Not IsSameClass(Unit, Found, Unit.Nodes(Parameter).Record) Then
       SetErrorAt Unit, ExpressionStart(Unit, Top), "This is " & ClassTitle(Unit, Found) & "; " & TokenText(Unit, Unit.Nodes(Parameter).Token) & " of " & _
         TokenText(Unit, Unit.Nodes(Procedure).Extra) & " takes " & ClassTitle(Unit, Unit.Nodes(Parameter).Record) & " (VB6: Type mismatch)."
@@ -3533,8 +3575,12 @@ Private Function IsObjectDim(Unit As SourceUnit, ByVal Node As Long) As Boolean
   IsObjectDim = (Unit.Nodes(Node).Flags = TYPE_OBJECT)
 End Function
 
-'Tells whether two NODE_CLASS nodes of a unit stand for the same class.
+'Tells whether two NODE_CLASS nodes of a unit stand for the same class; two 0s (As Object) are the same.
 Private Function IsSameClass(Unit As SourceUnit, ByVal First As Long, ByVal Second As Long) As Boolean
+  If ((First = 0) And (Second = 0)) Then
+    IsSameClass = True
+    Exit Function
+  End If
   If ((First = 0) Or (Second = 0)) Then Exit Function
   IsSameClass = (Unit.Nodes(First).Flags = Unit.Nodes(Second).Flags)
 End Function
@@ -3546,8 +3592,12 @@ Private Sub ReportOtherClass(Unit As SourceUnit, ByVal Token As Long, ByVal Give
     ClassTitle(Unit, Unit.Nodes(Target).Record) & " (VB6: Type mismatch)."
 End Sub
 
-'Returns "a <class>" for a NODE_CLASS, for messages.
+'Returns "a <class>" for a NODE_CLASS, "an object" for 0 (As Object), for messages.
 Private Function ClassTitle(Unit As SourceUnit, ByVal ClassNode As Long) As String
+  If (ClassNode = 0) Then
+    ClassTitle = "an object"
+    Exit Function
+  End If
   ClassTitle = "a " & TokenText(Unit, Unit.Nodes(ClassNode).Extra)
 End Function
 
@@ -3613,6 +3663,12 @@ Public Sub CopyClass(Target As SourceUnit, Source As SourceUnit)
   Target.Nodes(Node).Origin = Source.Root
 End Sub
 
+'Returns Target's NODE_CLASS of the class Source's NODE_CLASS ClassNode stands for, or 0 for 0 (As Object).
+Private Function ClassInTarget(Target As SourceUnit, Source As SourceUnit, ByVal ClassNode As Long) As Long
+  If (ClassNode = 0) Then Exit Function
+  ClassInTarget = ClassNodeOf(Target, Source.Nodes(ClassNode).Flags)
+End Function
+
 'Returns Target's NODE_CLASS of the class in the unit numbered ClassUnit (CopyClass), or 0.
 Private Function ClassNodeOf(Target As SourceUnit, ByVal ClassUnit As Long) As Long
   Dim Node As Long
@@ -3665,6 +3721,7 @@ Private Function FindClassAccessor(Unit As SourceUnit, ByVal ClassNode As Long, 
   Dim Node As Long
   Dim Folded As String
 
+  If (ClassNode = 0) Then Exit Function
   Folded = TokenFolded(Unit, Token)
   Node = Unit.Nodes(ClassNode).FirstChild
   Do While (Node <> 0)
@@ -4068,8 +4125,12 @@ End Function
 'Returns the name of the type of an array's elements (its Dim or member), for messages.
 Private Function ElementTitle(Unit As SourceUnit, ByVal Copied As Long) As String
   If (Unit.Nodes(Copied).Flags = TYPE_OBJECT) Then
-    'An object's class.
-    ElementTitle = TokenText(Unit, Unit.Nodes(Unit.Nodes(Copied).Record).Extra)
+    'An object's class, or Object.
+    If (Unit.Nodes(Copied).Record = 0) Then
+      ElementTitle = "Object"
+    Else
+      ElementTitle = TokenText(Unit, Unit.Nodes(Unit.Nodes(Copied).Record).Extra)
+    End If
   ElseIf (Unit.Nodes(Copied).Flags = TYPE_RECORD) Then
     If IsVariantRecord(Unit, Unit.Nodes(Copied).Record) Then
       ElementTitle = "Variant"
@@ -5076,8 +5137,7 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
       ClassNode = ObjectClass(Unit, Unit.Nodes(CallNode).Holder)
       If (ClassNode <> 0) Then Found = FindClassMember(Unit, ClassNode, Token)
       If (Found = 0) Then
-        SetErrorAt Unit, Token, TokenText(Unit, Unit.Nodes(ClassNode).Extra) & " has no Public member called " & TokenText(Unit, Token) & _
-          " (VB6: Method or data member not found)."
+        ReportNoClassMember Unit, ClassNode, Token
         Exit Function
       End If
       If (Unit.Nodes(Found).Kind = NODE_DIM) Then
@@ -5755,6 +5815,11 @@ Private Function CheckByReference(Unit As SourceUnit, ByVal Argument As Long, By
       ". Pass a variable of that type, or write " & Copy & " to pass a copy."
     CheckByReference = False
     Exit Function
+  End If
+  'An object variable of a class goes to a ByRef As Object as a copy, which may take any object; one As Object
+  'goes to a ByRef of a class itself, its object checked at the call (EmitArgument; VB6, measured 2026-12-12).
+  If (Unit.Nodes(Parameter).Flags = TYPE_OBJECT) Then
+    If ((Unit.Nodes(Parameter).Record = 0) And (Unit.Nodes(Variable).Record <> 0)) Then Exit Function
   End If
   Unit.Nodes(Argument).Flags = ARGUMENT_BY_REFERENCE
 End Function

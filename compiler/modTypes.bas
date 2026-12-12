@@ -18,7 +18,7 @@ Public Const TYPE_CURRENCY As Long = 11   'VB6's Currency: a whole number of 1/1
 Public Const TYPE_DATE As Long = 12       'VB6's Date: a Double of days since 1899-12-30, the time its fraction (-657434.99... to
                                           '2958465.99..., 100-01-01 to 9999-12-31 23:59:59); stored and worked out as a Double
 Public Const TYPE_OBJECT As Long = 13     'a reference to an object of a class: its address (64 bits), 0 for Nothing; the Dim's
-                                          'Record names its NODE_CLASS
+                                          'Record names its NODE_CLASS, or is 0 for As Object (any class)
 
 'Returns the type a type name stands for (TYPE_NONE when UBE does not know it). FoldedName is lower case.
 Public Function TypeFromName(ByVal FoldedName As String) As Long
@@ -51,7 +51,7 @@ End Function
 'Tells whether a name is a type of VB6 or UBE that is not supported yet. FoldedName is lower case.
 Public Function IsTypeNotSupportedYet(ByVal FoldedName As String) As Boolean
   Select Case FoldedName
-    Case "variant", "object"
+    Case "variant"
       IsTypeNotSupportedYet = True
   End Select
 End Function
