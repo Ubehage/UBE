@@ -1,9 +1,13 @@
 # Runs UBE's test cases and reports every failure, the total and how long the compiler took.
 #
 # Usage: powershell -NoProfile -File tests/run-tests.ps1 -Compiler <path to ube.exe> [-Cases <folder>] [-Only <name, may use * and ?>]
-#        [-NeverCrashSeed <n>]
+#        [-NeverCrashSeed <n>] [-Jobs <n>]
 # After the cases, the never-crash test feeds the compiler damaged input made from a fixed seed (default 1;
 # -1 skips it, and -Only skips it too). It counts as one more case.
+# -Jobs: how many copies of this script run at once, each taking every n-th case and every n-th damaged input
+# in a work folder of its own (-Shard and -Shards are what a copy gets); their results are added up. Default:
+# the PC's processors, at most 20 (owner, 2026-12-12: "You may use up to 20 processors at once during tests").
+# -Jobs 1 runs everything here, one after the other.
 #
 # Each case is a folder under tests/cases with a case.txt (UTF-8) of "key = value" lines; '#' starts a comment.
 #   source         = <file in the case folder> | none | empty | missing | folder | long-name   (default: Program.bas)
@@ -44,8 +48,64 @@ param(
     [Parameter(Mandatory = $true)][string]$Compiler,
     [string]$Cases = '',
     [string]$Only = '',
-    [int]$NeverCrashSeed = 1    # -1 skips the never-crash test; it always runs with the full set of cases
+    [int]$NeverCrashSeed = 1,   # -1 skips the never-crash test; it always runs with the full set of cases
+    [int]$Jobs = 0,             # 0: the PC's processors, at most 20
+    [int]$Shard = -1,           # set only for a copy started by -Jobs: which share it runs (0 to Shards - 1)
+    [int]$Shards = 1,
+    [switch]$TimedOnly          # with -Shard: only the cases with a time-limit of their own, and no never-crash test
 )
+if ($Shard -lt 0 -and $Jobs -le 0) { $Jobs = [Math]::Min(20, [Math]::Max(1, [int]$env:NUMBER_OF_PROCESSORS)) }
+if ($Shard -lt 0 -and $Jobs -gt 1) {
+    # Starts the copies, waits for all of them and adds up what they report (their SHARD line); their FAIL
+    # lines are passed on as they are.
+    $script = $MyInvocation.MyCommand.Path
+    $compilerPath = (Resolve-Path $Compiler).Path
+    $outputs = @(); $processes = @()
+    $wall = [Diagnostics.Stopwatch]::StartNew()
+    for ($i = 0; $i -lt $Jobs; $i++) {
+        $out = Join-Path ([IO.Path]::GetTempPath()) ('ube-tests-shard-' + [guid]::NewGuid().ToString('N') + '.txt')
+        $arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $script + '" -Compiler "' + $compilerPath + '" -NeverCrashSeed ' + $NeverCrashSeed + ' -Shard ' + $i + ' -Shards ' + $Jobs
+        if ($Cases -ne '') { $arguments += ' -Cases "' + (Resolve-Path $Cases).Path + '"' }
+        if ($Only -ne '') { $arguments += ' -Only "' + $Only + '"' }
+        $processes += Start-Process -FilePath 'powershell.exe' -ArgumentList $arguments -WindowStyle Hidden -RedirectStandardOutput $out -PassThru
+        $outputs += $out
+    }
+    foreach ($process in $processes) { $process.WaitForExit() }
+    # Then the speed tests (cases with a time-limit of their own), alone, so the others do not slow them.
+    $out = Join-Path ([IO.Path]::GetTempPath()) ('ube-tests-shard-' + [guid]::NewGuid().ToString('N') + '.txt')
+    $arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $script + '" -Compiler "' + $compilerPath + '" -NeverCrashSeed ' + $NeverCrashSeed + ' -Shard 0 -Shards 1 -TimedOnly'
+    if ($Cases -ne '') { $arguments += ' -Cases "' + (Resolve-Path $Cases).Path + '"' }
+    if ($Only -ne '') { $arguments += ' -Only "' + $Only + '"' }
+    $timedProcess = Start-Process -FilePath 'powershell.exe' -ArgumentList $arguments -WindowStyle Hidden -RedirectStandardOutput $out -PassThru
+    $timedProcess.WaitForExit()
+    $outputs += $out
+    $total = 0; $passed = 0; $compilerMs = 0; $slowest = ''; $slowestMs = -1
+    $crashCount = 0; $crashFailures = 0; $crashRan = $false; $missing = 0
+    foreach ($out in $outputs) {
+        $reported = $false
+        foreach ($line in [IO.File]::ReadAllLines($out)) {
+            if ($line -match '^SHARD (\d+) (\d+) (\d+) (-?\d+) (\d+) (\d+) (\d) (.*)$') {
+                $reported = $true
+                $total += [int]$Matches[1]; $passed += [int]$Matches[2]; $compilerMs += [long]$Matches[3]
+                if ([long]$Matches[4] -gt $slowestMs) { $slowestMs = [long]$Matches[4]; $slowest = $Matches[8] }
+                $crashCount += [int]$Matches[5]; $crashFailures += [int]$Matches[6]
+                if ($Matches[7] -eq '1') { $crashRan = $true }
+            } elseif ($line.Length -gt 0) {
+                Write-Output $line
+            }
+        }
+        if (-not $reported) { $missing++ }
+        Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue
+    }
+    if ($missing -gt 0) { Write-Output ("FAIL {0} of {1} copies of the test script reported nothing (they failed or were stopped)." -f $missing, $outputs.Count) }
+    if ($crashRan) {
+        Write-Output ("Never-crash test (seed {0}): {1} of {2} damaged inputs handled." -f $NeverCrashSeed, ($crashCount - $crashFailures), $crashCount)
+        $total++
+        if ($crashFailures -eq 0) { $passed++ }
+    }
+    Write-Output ("{0} of {1} cases passed. Compiler time: {2} ms in all, slowest {3} ({4} ms). {5} copies at once, then the speed tests alone; {6} s in all." -f $passed, $total, $compilerMs, $slowest, $slowestMs, $Jobs, [Math]::Round($wall.Elapsed.TotalSeconds))
+    if ($passed -eq $total -and $total -gt 0 -and $missing -eq 0) { exit 0 } else { exit 1 }
+}
 $neverCrashLine = ''
 $ErrorActionPreference = 'Stop'
 if ($Cases -eq '') { $Cases = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'cases' }
@@ -408,7 +468,11 @@ function Invoke-Case([string]$Folder) {
     }
 
     $arguments = (Get-Value $case 'arguments' '{source} {output}').Replace('{source}', '"' + $source + '"').Replace('{output}', '"' + $output + '"')
-    $limit = [int](Get-Value $case 'time-limit' '20000')
+    # Without a time-limit of its own the limit only catches a compiler that hangs; with copies running at once
+    # (-Jobs) every compile is slower, so it is 60 s there. Cases with one of their own run alone (-TimedOnly).
+    $defaultLimit = '20000'
+    if ($Shard -ge 0 -and -not $TimedOnly) { $defaultLimit = '60000' }
+    $limit = [int](Get-Value $case 'time-limit' $defaultLimit)
 
     # The compiler and its library: the shared copy, or one of the case's own.
     $libraryKind = Get-Value $case 'library' 'repository'
@@ -561,7 +625,11 @@ function Invoke-NeverCrash([int]$Seed) {
     $keep = Join-Path ([IO.Path]::GetTempPath()) 'ube-never-crash-failures'
     $dir = Join-Path $Work 'never-crash'
     New-Item -ItemType Directory $dir | Out-Null
+    $index = -1
     foreach ($item in (New-DamagedInputs $Seed)) {
+        # A copy started by -Jobs takes every Shards-th input (they are made the same in every copy).
+        $index++
+        if ($Shard -ge 0 -and ($index % $Shards) -ne $Shard) { continue }
         $count++
         $output = Join-Path $dir 'program.exe'
         if ($item.ContainsKey('Files')) {
@@ -604,9 +672,18 @@ $total = 0; $passed = 0; $compilerMs = 0; $slowest = ''; $slowestMs = -1
 $RepositoryLibrary = Join-Path (Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)) 'std-lib'
 try {
     $SharedCompiler = New-CompilerCopy (Join-Path $Work 'ube') 'repository' 'up' ''
+    $caseIndex = -1
     foreach ($folder in (Get-ChildItem -LiteralPath $Cases -Directory | Sort-Object Name)) {
         if ($Only -ne '' -and $folder.Name -notlike $Only) { continue }
         if (-not (Test-Path -LiteralPath (Join-Path $folder.FullName 'case.txt'))) { continue }
+        # A copy started by -Jobs takes every Shards-th case; the cases with a time-limit of their own (speed
+        # tests) are left to the copy that runs alone afterwards (-TimedOnly).
+        if ($Shard -ge 0) {
+            $timed = ([IO.File]::ReadAllText((Join-Path $folder.FullName 'case.txt')) -match '(?m)^\s*time-limit\s*=')
+            if ($timed -ne [bool]$TimedOnly) { continue }
+            $caseIndex++
+            if (($caseIndex % $Shards) -ne $Shard) { continue }
+        }
         $total++
         try {
             $result = Invoke-Case $folder.FullName
@@ -621,17 +698,27 @@ try {
             Write-Output ("FAIL {0}: {1}" -f $folder.Name, (($result.Reasons -join '; ') -replace "`r?`n", ' | '))
         }
     }
-    if ($Only -eq '' -and $NeverCrashSeed -ge 0) {
+    if ($Only -eq '' -and $NeverCrashSeed -ge 0 -and -not $TimedOnly) {
         $watch = [Diagnostics.Stopwatch]::StartNew()
         $crash = Invoke-NeverCrash $NeverCrashSeed
         foreach ($line in $crash.Messages) { Write-Output $line }
         $neverCrashLine = ("Never-crash test (seed {0}): {1} of {2} damaged inputs handled, {3} ms." -f $NeverCrashSeed, ($crash.Count - $crash.Failures), $crash.Count, $watch.ElapsedMilliseconds)
-        $total++
-        if ($crash.Failures -eq 0) { $passed++ }
+        if ($Shard -lt 0) {
+            $total++
+            if ($crash.Failures -eq 0) { $passed++ }
+        }
     }
 } finally {
     Get-ChildItem -LiteralPath $Work -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.IsReadOnly = $false }
     Remove-Item -LiteralPath $Work -Recurse -Force -ErrorAction SilentlyContinue
+}
+if ($Shard -ge 0) {
+    # A copy started by -Jobs: one line for the script that started it (cases, passed, compiler ms, slowest
+    # ms, damaged inputs, their failures, whether the never-crash test ran, the slowest case's name).
+    $crashRan = 0; $crashCount = 0; $crashFailures = 0
+    if ($neverCrashLine) { $crashRan = 1; $crashCount = $crash.Count; $crashFailures = $crash.Failures }
+    Write-Output ("SHARD {0} {1} {2} {3} {4} {5} {6} {7}" -f $total, $passed, $compilerMs, $slowestMs, $crashCount, $crashFailures, $crashRan, $slowest)
+    exit 0
 }
 if ($neverCrashLine) { Write-Output $neverCrashLine }
 Write-Output ("{0} of {1} cases passed. Compiler time: {2} ms in all, slowest {3} ({4} ms)." -f $passed, $total, $compilerMs, $slowest, $slowestMs)
