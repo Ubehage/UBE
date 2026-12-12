@@ -1,0 +1,4 @@
+# A program's own Trim and Space win over UBE's (0.0.107).
+compiler-exit = 0
+program-exit = 0
+program-output = output.txt

@@ -1,5 +1,12 @@
 UBE: list of changes, newest first.
 
+- **0.0.107** (2026-12-12): `UCase`, `LCase`, `Trim`, `LTrim`, `RTrim` and `Space`, as in VB6.
+  - Each works with and without `$`. `UCase` and `LCase` change letters of every alphabet the way VB6 does
+    on Windows (Latin, Greek, Cyrillic and more), the same on every PC whatever its language.
+  - `Trim`, `LTrim` and `RTrim` remove spaces only (also the wide space U+3000), not tabs, as in VB6.
+  - `Space(3)` gives three spaces; a negative count is error 5; 2.5 gives 2 spaces, as in VB6.
+  - Given a Variant, they use its text (`UCase(True)` is "TRUE"); Null gives Null, or error 94 with `$`
+    and always for `Space`.
 - **0.0.106** (2026-12-12): The Mid statement on a Variant, and Join of a Variant array, as in VB6.
   - `Mid(V, 2, 1) = "x"` works on a Variant variable, an element of a Variant array and a Variant member of
     a record: the Variant becomes its text first, so 12345 gives "1x345" and True "Xrue". Null is error 94

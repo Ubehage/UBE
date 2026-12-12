@@ -4536,6 +4536,18 @@ Private Function StringFunctionKind(ByVal Folded As String) As Long
       StringFunctionKind = STRING_FUNCTION_JOIN
     Case "hex", "hex$"
       StringFunctionKind = STRING_FUNCTION_HEX
+    Case "ucase", "ucase$"
+      StringFunctionKind = STRING_FUNCTION_UCASE
+    Case "lcase", "lcase$"
+      StringFunctionKind = STRING_FUNCTION_LCASE
+    Case "trim", "trim$"
+      StringFunctionKind = STRING_FUNCTION_TRIM
+    Case "ltrim", "ltrim$"
+      StringFunctionKind = STRING_FUNCTION_LTRIM
+    Case "rtrim", "rtrim$"
+      StringFunctionKind = STRING_FUNCTION_RTRIM
+    Case "space", "space$"
+      StringFunctionKind = STRING_FUNCTION_SPACE
   End Select
 End Function
 
@@ -4554,7 +4566,7 @@ End Function
 
 'Tells whether argument Position (1 is the first) of a string function is a String; the others are numbers.
 Private Function IsStringArgument(ByVal Which As Long, ByVal Position As Long) As Boolean
-  If ((Which = STRING_FUNCTION_CHRW) Or (Which = STRING_FUNCTION_CSTR) Or (Which = STRING_FUNCTION_HEX)) Then Exit Function
+  If ((Which = STRING_FUNCTION_CHRW) Or (Which = STRING_FUNCTION_CSTR) Or (Which = STRING_FUNCTION_HEX) Or (Which = STRING_FUNCTION_SPACE)) Then Exit Function
   If (Which = STRING_FUNCTION_STRING) Then
     IsStringArgument = (Position = 2)
   ElseIf (Which = STRING_FUNCTION_STRCOMP) Or (Which = STRING_FUNCTION_INSTR) Or (Which = STRING_FUNCTION_JOIN) Then
@@ -4596,7 +4608,8 @@ Private Function CheckStringFunction(Unit As SourceUnit, ByVal CallNode As Long,
   If HasVariantArgument(Unit, CallNode) Then
     Select Case Which
       Case STRING_FUNCTION_MID, STRING_FUNCTION_LEFT, STRING_FUNCTION_RIGHT, STRING_FUNCTION_INSTR, STRING_FUNCTION_INSTR_START, STRING_FUNCTION_STRCOMP, _
-        STRING_FUNCTION_STRING, STRING_FUNCTION_HEX, STRING_FUNCTION_CSTR, STRING_FUNCTION_CLNG
+        STRING_FUNCTION_STRING, STRING_FUNCTION_HEX, STRING_FUNCTION_CSTR, STRING_FUNCTION_CLNG, STRING_FUNCTION_UCASE, STRING_FUNCTION_LCASE, _
+        STRING_FUNCTION_TRIM, STRING_FUNCTION_LTRIM, STRING_FUNCTION_RTRIM, STRING_FUNCTION_SPACE
         CheckStringFunction = MakeVariantFunction(Unit, CallNode, Which, Given)
         Exit Function
     End Select
@@ -4710,12 +4723,12 @@ Private Function IsUnreadVariant(Unit As SourceUnit, ByVal Node As Long) As Bool
   End If
 End Function
 
-'Makes a call of Mid, Left, Right, InStr, StrComp, String, Hex, CStr or CLng (CallNode; Which: its
-'STRING_FUNCTION_ value; Given: its number of arguments) with a Variant argument a NODE_VARIANT_OPERATION that
-'calls the library's VariantFunction: every argument is passed as a Variant (a typed one in one of its own,
-'its VarType in its NODE_ARGUMENT's Length), and it gives a Variant, Null for Null where VB6 gives Null (only
-'without $; LANGUAGE.md). Extra = 1000 + VariantFunction's code: the function (1 to 9) + 10 * Given + 100 for
-'$. Returns False after recording an error.
+'Makes a call of Mid, Left, Right, InStr, StrComp, String, Hex, CStr, CLng, UCase, LCase, Trim, LTrim, RTrim
+'or Space (CallNode; Which: its STRING_FUNCTION_ value; Given: its number of arguments) with a Variant
+'argument a NODE_VARIANT_OPERATION that calls the library's VariantFunction: every argument is passed as a
+'Variant (a typed one in one of its own, its VarType in its NODE_ARGUMENT's Length), and it gives a Variant,
+'Null for Null where VB6 gives Null (only without $; LANGUAGE.md). Extra = 1000 + VariantFunction's code: the
+'function (1 to 15) + 100 * Given + 1000 for $. Returns False after recording an error.
 Private Function MakeVariantFunction(Unit As SourceUnit, ByVal CallNode As Long, ByVal Which As Long, ByVal Given As Long) As Boolean
   Dim Procedure As Long
   Dim Code As Long
@@ -4745,8 +4758,20 @@ Private Function MakeVariantFunction(Unit As SourceUnit, ByVal CallNode As Long,
       Code = 7
     Case STRING_FUNCTION_CSTR
       Code = 8
-    Case Else
+    Case STRING_FUNCTION_CLNG
       Code = 9
+    Case STRING_FUNCTION_UCASE
+      Code = 10
+    Case STRING_FUNCTION_LCASE
+      Code = 11
+    Case STRING_FUNCTION_TRIM
+      Code = 12
+    Case STRING_FUNCTION_LTRIM
+      Code = 13
+    Case STRING_FUNCTION_RTRIM
+      Code = 14
+    Case Else
+      Code = 15
   End Select
   Argument = Unit.Nodes(CallNode).FirstChild
   If (Which = STRING_FUNCTION_STRCOMP) And (Given = 3) Then
@@ -4759,8 +4784,8 @@ Private Function MakeVariantFunction(Unit As SourceUnit, ByVal CallNode As Long,
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
   Name = TokenText(Unit, Unit.Nodes(CallNode).Token)
-  Code = (Code + (Given * 10))
-  If (Mid$(Name, Len(Name), 1) = "$") Then Code = (Code + 100)
+  Code = (Code + (Given * 100))
+  If (Mid$(Name, Len(Name), 1) = "$") Then Code = (Code + 1000)
   Unit.Nodes(CallNode).Kind = NODE_VARIANT_OPERATION
   Unit.Nodes(CallNode).Extra = (1000 + Code)
   Unit.Nodes(CallNode).Link = Procedure
@@ -4839,12 +4864,13 @@ Private Function IsBinaryCompare(Unit As SourceUnit, ByVal Top As Long) As Boole
 End Function
 
 'Tells whether a string function takes Given arguments: Mid$, StrComp and InStr 2 or 3, Left$, Right$ and
-'String$ 2, AscW, ChrW$, CStr, CLng and Hex$ 1, Join 1 or 2.
+'String$ 2, AscW, ChrW$, CStr, CLng, Hex$, UCase$, LCase$, Trim$, LTrim$, RTrim$ and Space$ 1, Join 1 or 2.
 Private Function IsStringFunctionCount(ByVal Which As Long, ByVal Given As Long) As Boolean
   Select Case Which
     Case STRING_FUNCTION_MID, STRING_FUNCTION_STRCOMP, STRING_FUNCTION_INSTR
       IsStringFunctionCount = ((Given = 2) Or (Given = 3))
-    Case STRING_FUNCTION_ASCW, STRING_FUNCTION_CHRW, STRING_FUNCTION_CSTR, STRING_FUNCTION_CLNG, STRING_FUNCTION_HEX
+    Case STRING_FUNCTION_ASCW, STRING_FUNCTION_CHRW, STRING_FUNCTION_CSTR, STRING_FUNCTION_CLNG, STRING_FUNCTION_HEX, STRING_FUNCTION_UCASE, _
+      STRING_FUNCTION_LCASE, STRING_FUNCTION_TRIM, STRING_FUNCTION_LTRIM, STRING_FUNCTION_RTRIM, STRING_FUNCTION_SPACE
       IsStringFunctionCount = (Given = 1)
     Case STRING_FUNCTION_JOIN
       IsStringFunctionCount = ((Given = 1) Or (Given = 2))
@@ -4882,6 +4908,12 @@ Private Sub ReportStringFunctionArguments(Unit As SourceUnit, ByVal Token As Lon
       Needed = " takes 1 argument: the number or String it makes a Long, as in " & Name & "(S)"
     Case STRING_FUNCTION_HEX
       Needed = " takes 1 argument: the whole number whose hex digits it gives, as in " & Name & "(255)"
+    Case STRING_FUNCTION_UCASE, STRING_FUNCTION_LCASE
+      Needed = " takes 1 argument: the String it changes the case of, as in " & Name & "(S)"
+    Case STRING_FUNCTION_TRIM, STRING_FUNCTION_LTRIM, STRING_FUNCTION_RTRIM
+      Needed = " takes 1 argument: the String whose spaces it removes, as in " & Name & "(S)"
+    Case STRING_FUNCTION_SPACE
+      Needed = " takes 1 argument: how many spaces, as in " & Name & "(3)"
     Case STRING_FUNCTION_JOIN
       Needed = " takes 1 or 2 arguments: the name of a String array and, if wanted, the String to put between its elements (a space " & _
         "when it is left out), as in " & Name & "(A, "","")"

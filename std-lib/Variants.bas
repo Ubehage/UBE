@@ -905,8 +905,9 @@ Private Function FitWhole(ByVal Number As LongLong, ByVal Wanted As Long) As Var
 End Function
 
 'Returns the result of a string function given a Variant (the compiler calls it for each; Operation: the
-'function, 1 Mid, 2 Left, 3 Right, 4 InStr, 5 StrComp, 6 String, 7 Hex, 8 CStr, 9 CLng; plus 10 times how many
-'arguments were given; plus 100 when it was written with $). Every argument comes as a Variant (Third is
+'function, 1 Mid, 2 Left, 3 Right, 4 InStr, 5 StrComp, 6 String, 7 Hex, 8 CStr, 9 CLng, 10 UCase, 11 LCase,
+'12 Trim, 13 LTrim, 14 RTrim, 15 Space; plus 100 times how many arguments were given; plus 1000 when it was
+'written with $). Every argument comes as a Variant (Third is
 'Second again when there is none). As VB6 (measured 2026-12-11): Null where the function takes text gives
 'Null (written with $, error 94: VB6's $ functions give a String); Null where it takes a number is error 94,
 'and so is CStr or CLng of Null. Hex shows as many digits as the Variant's type has (Byte 2, Integer 4, Long 8,
@@ -924,8 +925,8 @@ Private Function VariantFunction(ByVal Operation As Long, First As Variant, Seco
   Dim L As Long
 
   On Error GoTo Failed
-  Code = (Operation Mod 10)
-  Given = ((Operation \ 10) Mod 10)
+  Code = (Operation Mod 100)
+  Given = ((Operation \ 100) Mod 10)
   Select Case Code
     Case 1, 2, 3
       If (First.Kind = 1) Then GoTo GivesNull
@@ -989,13 +990,32 @@ Private Function VariantFunction(ByVal Operation As Long, First As Variant, Seco
       Else
         VariantFunction = VariantToString(First)
       End If
-    Case Else
+    Case 9
       L = VariantToWhole(First)
       VariantFunction = L
+    Case 10 To 14
+      'UCase, LCase, Trim, LTrim, RTrim: of the Variant's text (VB6: UCase(True) is "TRUE").
+      If (First.Kind = 1) Then GoTo GivesNull
+      Text = VariantToString(First)
+      Select Case Code
+        Case 10
+          VariantFunction = UCase$(Text)
+        Case 11
+          VariantFunction = LCase$(Text)
+        Case 12
+          VariantFunction = Trim$(Text)
+        Case 13
+          VariantFunction = LTrim$(Text)
+        Case Else
+          VariantFunction = RTrim$(Text)
+      End Select
+    Case Else
+      'Space: Null is error 94, also without $ (VB6).
+      VariantFunction = Space$(VariantToWhole(First))
   End Select
   Exit Function
 GivesNull:
-  If (Operation >= 100) Then Err.Raise 94
+  If (Operation >= 1000) Then Err.Raise 94
   VariantFunction = Null
   Exit Function
 Failed:

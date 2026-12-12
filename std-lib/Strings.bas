@@ -230,6 +230,648 @@ Private Function StringFill(ByVal Count As LongLong, ByVal Unit As Integer) As L
   StringFill = Result
 End Function
 
+'Returns Text in upper case (VB6: UCase$), unit by unit as StringUpperUnit maps it. Without memory: error 7.
+Private Function StringUpperCase(ByVal Text As LongPtr) As LongPtr
+  StringUpperCase = StringCaseMap(Text, True)
+End Function
+
+'Returns Text in lower case (VB6: LCase$), unit by unit as StringLowerUnit maps it. Without memory: error 7.
+Private Function StringLowerCase(ByVal Text As LongPtr) As LongPtr
+  StringLowerCase = StringCaseMap(Text, False)
+End Function
+
+'Returns a copy of Text with each UTF-16 unit in upper case (Upper) or lower case. Without memory: error 7.
+Private Function StringCaseMap(ByVal Text As LongPtr, ByVal Upper As Boolean) As LongPtr
+  Dim Result As LongPtr
+  Dim Length As LongLong
+  Dim Index As LongLong
+  Dim Code As Long
+  Dim Mapped As Long
+  Dim Unit As Integer
+
+  If (Text = 0) Then Exit Function
+  Result = StringCopy(Text)
+  Length = StringLength(Result)
+  For Index = 0 To (Length - 1)
+    Code = StringUnitAt(Result, Index)
+    If Upper Then Mapped = StringUpperUnit(Code) Else Mapped = StringLowerUnit(Code)
+    If (Mapped <> Code) Then
+      If (Mapped > 32767) Then Mapped = (Mapped - 65536)
+      Unit = Mapped
+      Call PlatformCopy((Result + (Index * 2)), VarPtr(Unit), 2)
+    End If
+  Next Index
+  StringCaseMap = Result
+End Function
+
+'Returns the upper case of one UTF-16 unit (Code, 0 to 65535), or Code itself: the table VB6 uses on Windows
+'(UCase$ of every unit, measured 2026-12-12), the same on every PC whatever its language. One unit always
+'becomes one: a unit with no single upper case unit (as U+00DF, sharp s) stays.
+Private Function StringUpperUnit(ByVal Code As Long) As Long
+  StringUpperUnit = Code
+  If (Code < 97&) Then Exit Function
+  Select Case Code
+    Case &H61& To &H7A&
+      StringUpperUnit = (Code - 32&)
+    Case &HE0& To &HF6&
+      StringUpperUnit = (Code - 32&)
+    Case &HF8& To &HFE&
+      StringUpperUnit = (Code - 32&)
+    Case &HFF&
+      StringUpperUnit = (Code + 121&)
+    Case &H101& To &H12F&
+      If (((Code - &H101&) And 1&) = 0&) Then StringUpperUnit = (Code - 1&)
+    Case &H133& To &H137&
+      If (((Code - &H133&) And 1&) = 0&) Then StringUpperUnit = (Code - 1&)
+    Case &H13A& To &H148&
+      If (((Code - &H13A&) And 1&) = 0&) Then StringUpperUnit = (Code - 1&)
+    Case &H14B& To &H177&
+      If (((Code - &H14B&) And 1&) = 0&) Then StringUpperUnit = (Code - 1&)
+    Case &H17A& To &H17E&
+      If (((Code - &H17A&) And 1&) = 0&) Then StringUpperUnit = (Code - 1&)
+    Case &H180&
+      StringUpperUnit = (Code + 195&)
+    Case &H183& To &H185&
+      If (((Code - &H183&) And 1&) = 0&) Then StringUpperUnit = (Code - 1&)
+    Case &H188&
+      StringUpperUnit = (Code - 1&)
+    Case &H18C&
+      StringUpperUnit = (Code - 1&)
+    Case &H192&
+      StringUpperUnit = (Code - 1&)
+    Case &H195&
+      StringUpperUnit = (Code + 97&)
+    Case &H199&
+      StringUpperUnit = (Code - 1&)
+    Case &H19A&
+      StringUpperUnit = (Code + 163&)
+    Case &H19E&
+      StringUpperUnit = (Code + 130&)
+    Case &H1A1& To &H1A5&
+      If (((Code - &H1A1&) And 1&) = 0&) Then StringUpperUnit = (Code - 1&)
+    Case &H1A8&
+      StringUpperUnit = (Code - 1&)
+    Case &H1AD&
+      StringUpperUnit = (Code - 1&)
+    Case &H1B0&
+      StringUpperUnit = (Code - 1&)
+    Case &H1B4& To &H1B6&
+      If (((Code - &H1B4&) And 1&) = 0&) Then StringUpperUnit = (Code - 1&)
+    Case &H1B9&
+      StringUpperUnit = (Code - 1&)
+    Case &H1BD&
+      StringUpperUnit = (Code - 1&)
+    Case &H1BF&
+      StringUpperUnit = (Code + 56&)
+    Case &H1C6&
+      StringUpperUnit = (Code - 2&)
+    Case &H1C9&
+      StringUpperUnit = (Code - 2&)
+    Case &H1CC&
+      StringUpperUnit = (Code - 2&)
+    Case &H1CE& To &H1DC&
+      If (((Code - &H1CE&) And 1&) = 0&) Then StringUpperUnit = (Code - 1&)
+    Case &H1DD&
+      StringUpperUnit = (Code - 79&)
+    Case &H1DF& To &H1EF&
+      If (((Code - &H1DF&) And 1&) = 0&) Then StringUpperUnit = (Code - 1&)
+    Case &H1F3&
+      StringUpperUnit = (Code - 2&)
+    Case &H1F5&
+      StringUpperUnit = (Code - 1&)
+    Case &H1F9& To &H21F&
+      If (((Code - &H1F9&) And 1&) = 0&) Then StringUpperUnit = (Code - 1&)
+    Case &H223& To &H233&
+      If (((Code - &H223&) And 1&) = 0&) Then StringUpperUnit = (Code - 1&)
+    Case &H23C&
+      StringUpperUnit = (Code - 1&)
+    Case &H242&
+      StringUpperUnit = (Code - 1&)
+    Case &H247& To &H24F&
+      If (((Code - &H247&) And 1&) = 0&) Then StringUpperUnit = (Code - 1&)
+    Case &H250&
+      StringUpperUnit = (Code + 10783&)
+    Case &H251&
+      StringUpperUnit = (Code + 10780&)
+    Case &H253&
+      StringUpperUnit = (Code - 210&)
+    Case &H254&
+      StringUpperUnit = (Code - 206&)
+    Case &H256& To &H257&
+      StringUpperUnit = (Code - 205&)
+    Case &H259&
+      StringUpperUnit = (Code - 202&)
+    Case &H25B&
+      StringUpperUnit = (Code - 203&)
+    Case &H260&
+      StringUpperUnit = (Code - 205&)
+    Case &H263&
+      StringUpperUnit = (Code - 207&)
+    Case &H268&
+      StringUpperUnit = (Code - 209&)
+    Case &H269&
+      StringUpperUnit = (Code - 211&)
+    Case &H26B&
+      StringUpperUnit = (Code + 10743&)
+    Case &H26F&
+      StringUpperUnit = (Code - 211&)
+    Case &H271&
+      StringUpperUnit = (Code + 10749&)
+    Case &H272&
+      StringUpperUnit = (Code - 213&)
+    Case &H275&
+      StringUpperUnit = (Code - 214&)
+    Case &H27D&
+      StringUpperUnit = (Code + 10727&)
+    Case &H280&
+      StringUpperUnit = (Code - 218&)
+    Case &H283&
+      StringUpperUnit = (Code - 218&)
+    Case &H288&
+      StringUpperUnit = (Code - 218&)
+    Case &H289&
+      StringUpperUnit = (Code - 69&)
+    Case &H28A& To &H28B&
+      StringUpperUnit = (Code - 217&)
+    Case &H28C&
+      StringUpperUnit = (Code - 71&)
+    Case &H292&
+      StringUpperUnit = (Code - 219&)
+    Case &H371& To &H373&
+      If (((Code - &H371&) And 1&) = 0&) Then StringUpperUnit = (Code - 1&)
+    Case &H377&
+      StringUpperUnit = (Code - 1&)
+    Case &H37B& To &H37D&
+      StringUpperUnit = (Code + 130&)
+    Case &H3AC&
+      StringUpperUnit = (Code - 38&)
+    Case &H3AD& To &H3AF&
+      StringUpperUnit = (Code - 37&)
+    Case &H3B1& To &H3C1&
+      StringUpperUnit = (Code - 32&)
+    Case &H3C3& To &H3CB&
+      StringUpperUnit = (Code - 32&)
+    Case &H3CC&
+      StringUpperUnit = (Code - 64&)
+    Case &H3CD& To &H3CE&
+      StringUpperUnit = (Code - 63&)
+    Case &H3D7&
+      StringUpperUnit = (Code - 8&)
+    Case &H3D9& To &H3EF&
+      If (((Code - &H3D9&) And 1&) = 0&) Then StringUpperUnit = (Code - 1&)
+    Case &H3F2&
+      StringUpperUnit = (Code + 7&)
+    Case &H3F8&
+      StringUpperUnit = (Code - 1&)
+    Case &H3FB&
+      StringUpperUnit = (Code - 1&)
+    Case &H430& To &H44F&
+      StringUpperUnit = (Code - 32&)
+    Case &H450& To &H45F&
+      StringUpperUnit = (Code - 80&)
+    Case &H461& To &H481&
+      If (((Code - &H461&) And 1&) = 0&) Then StringUpperUnit = (Code - 1&)
+    Case &H48B& To &H4BF&
+      If (((Code - &H48B&) And 1&) = 0&) Then StringUpperUnit = (Code - 1&)
+    Case &H4C2& To &H4CE&
+      If (((Code - &H4C2&) And 1&) = 0&) Then StringUpperUnit = (Code - 1&)
+    Case &H4CF&
+      StringUpperUnit = (Code - 15&)
+    Case &H4D1& To &H523&
+      If (((Code - &H4D1&) And 1&) = 0&) Then StringUpperUnit = (Code - 1&)
+    Case &H561& To &H586&
+      StringUpperUnit = (Code - 48&)
+    Case &H1D79&
+      StringUpperUnit = (Code + 35332&)
+    Case &H1D7D&
+      StringUpperUnit = (Code + 3814&)
+    Case &H1E01& To &H1E95&
+      If (((Code - &H1E01&) And 1&) = 0&) Then StringUpperUnit = (Code - 1&)
+    Case &H1EA1& To &H1EFF&
+      If (((Code - &H1EA1&) And 1&) = 0&) Then StringUpperUnit = (Code - 1&)
+    Case &H1F00& To &H1F07&
+      StringUpperUnit = (Code + 8&)
+    Case &H1F10& To &H1F15&
+      StringUpperUnit = (Code + 8&)
+    Case &H1F20& To &H1F27&
+      StringUpperUnit = (Code + 8&)
+    Case &H1F30& To &H1F37&
+      StringUpperUnit = (Code + 8&)
+    Case &H1F40& To &H1F45&
+      StringUpperUnit = (Code + 8&)
+    Case &H1F51& To &H1F57&
+      If (((Code - &H1F51&) And 1&) = 0&) Then StringUpperUnit = (Code + 8&)
+    Case &H1F60& To &H1F67&
+      StringUpperUnit = (Code + 8&)
+    Case &H1F70& To &H1F71&
+      StringUpperUnit = (Code + 74&)
+    Case &H1F72& To &H1F75&
+      StringUpperUnit = (Code + 86&)
+    Case &H1F76& To &H1F77&
+      StringUpperUnit = (Code + 100&)
+    Case &H1F78& To &H1F79&
+      StringUpperUnit = (Code + 128&)
+    Case &H1F7A& To &H1F7B&
+      StringUpperUnit = (Code + 112&)
+    Case &H1F7C& To &H1F7D&
+      StringUpperUnit = (Code + 126&)
+    Case &H1F80& To &H1F87&
+      StringUpperUnit = (Code + 8&)
+    Case &H1F90& To &H1F97&
+      StringUpperUnit = (Code + 8&)
+    Case &H1FA0& To &H1FA7&
+      StringUpperUnit = (Code + 8&)
+    Case &H1FB0& To &H1FB1&
+      StringUpperUnit = (Code + 8&)
+    Case &H1FB3&
+      StringUpperUnit = (Code + 9&)
+    Case &H1FC3&
+      StringUpperUnit = (Code + 9&)
+    Case &H1FD0& To &H1FD1&
+      StringUpperUnit = (Code + 8&)
+    Case &H1FE0& To &H1FE1&
+      StringUpperUnit = (Code + 8&)
+    Case &H1FE5&
+      StringUpperUnit = (Code + 7&)
+    Case &H1FF3&
+      StringUpperUnit = (Code + 9&)
+    Case &H214E&
+      StringUpperUnit = (Code - 28&)
+    Case &H2170& To &H217F&
+      StringUpperUnit = (Code - 16&)
+    Case &H2184&
+      StringUpperUnit = (Code - 1&)
+    Case &H24D0& To &H24E9&
+      StringUpperUnit = (Code - 26&)
+    Case &H2C30& To &H2C5E&
+      StringUpperUnit = (Code - 48&)
+    Case &H2C61&
+      StringUpperUnit = (Code - 1&)
+    Case &H2C65&
+      StringUpperUnit = (Code - 10795&)
+    Case &H2C66&
+      StringUpperUnit = (Code - 10792&)
+    Case &H2C68& To &H2C6C&
+      If (((Code - &H2C68&) And 1&) = 0&) Then StringUpperUnit = (Code - 1&)
+    Case &H2C73&
+      StringUpperUnit = (Code - 1&)
+    Case &H2C76&
+      StringUpperUnit = (Code - 1&)
+    Case &H2C81& To &H2CE3&
+      If (((Code - &H2C81&) And 1&) = 0&) Then StringUpperUnit = (Code - 1&)
+    Case &H2D00& To &H2D25&
+      StringUpperUnit = (Code - 7264&)
+    Case &HA641& To &HA65F&
+      If (((Code - &HA641&) And 1&) = 0&) Then StringUpperUnit = (Code - 1&)
+    Case &HA663& To &HA66D&
+      If (((Code - &HA663&) And 1&) = 0&) Then StringUpperUnit = (Code - 1&)
+    Case &HA681& To &HA697&
+      If (((Code - &HA681&) And 1&) = 0&) Then StringUpperUnit = (Code - 1&)
+    Case &HA723& To &HA72F&
+      If (((Code - &HA723&) And 1&) = 0&) Then StringUpperUnit = (Code - 1&)
+    Case &HA733& To &HA76F&
+      If (((Code - &HA733&) And 1&) = 0&) Then StringUpperUnit = (Code - 1&)
+    Case &HA77A& To &HA77C&
+      If (((Code - &HA77A&) And 1&) = 0&) Then StringUpperUnit = (Code - 1&)
+    Case &HA77F& To &HA787&
+      If (((Code - &HA77F&) And 1&) = 0&) Then StringUpperUnit = (Code - 1&)
+    Case &HA78C&
+      StringUpperUnit = (Code - 1&)
+    Case &HFF41& To &HFF5A&
+      StringUpperUnit = (Code - 32&)
+  End Select
+End Function
+
+'Returns the lower case of one UTF-16 unit (Code, 0 to 65535), or Code itself: the table VB6 uses on Windows
+'(LCase$ of every unit, measured 2026-12-12), the same on every PC whatever its language (U+0130, capital I
+'with a dot, stays).
+Private Function StringLowerUnit(ByVal Code As Long) As Long
+  StringLowerUnit = Code
+  If (Code < 65&) Then Exit Function
+  Select Case Code
+    Case &H41& To &H5A&
+      StringLowerUnit = (Code + 32&)
+    Case &HC0& To &HD6&
+      StringLowerUnit = (Code + 32&)
+    Case &HD8& To &HDE&
+      StringLowerUnit = (Code + 32&)
+    Case &H100& To &H12E&
+      If (((Code - &H100&) And 1&) = 0&) Then StringLowerUnit = (Code + 1&)
+    Case &H132& To &H136&
+      If (((Code - &H132&) And 1&) = 0&) Then StringLowerUnit = (Code + 1&)
+    Case &H139& To &H147&
+      If (((Code - &H139&) And 1&) = 0&) Then StringLowerUnit = (Code + 1&)
+    Case &H14A& To &H176&
+      If (((Code - &H14A&) And 1&) = 0&) Then StringLowerUnit = (Code + 1&)
+    Case &H178&
+      StringLowerUnit = (Code - 121&)
+    Case &H179& To &H17D&
+      If (((Code - &H179&) And 1&) = 0&) Then StringLowerUnit = (Code + 1&)
+    Case &H181&
+      StringLowerUnit = (Code + 210&)
+    Case &H182& To &H184&
+      If (((Code - &H182&) And 1&) = 0&) Then StringLowerUnit = (Code + 1&)
+    Case &H186&
+      StringLowerUnit = (Code + 206&)
+    Case &H187&
+      StringLowerUnit = (Code + 1&)
+    Case &H189& To &H18A&
+      StringLowerUnit = (Code + 205&)
+    Case &H18B&
+      StringLowerUnit = (Code + 1&)
+    Case &H18E&
+      StringLowerUnit = (Code + 79&)
+    Case &H18F&
+      StringLowerUnit = (Code + 202&)
+    Case &H190&
+      StringLowerUnit = (Code + 203&)
+    Case &H191&
+      StringLowerUnit = (Code + 1&)
+    Case &H193&
+      StringLowerUnit = (Code + 205&)
+    Case &H194&
+      StringLowerUnit = (Code + 207&)
+    Case &H196&
+      StringLowerUnit = (Code + 211&)
+    Case &H197&
+      StringLowerUnit = (Code + 209&)
+    Case &H198&
+      StringLowerUnit = (Code + 1&)
+    Case &H19C&
+      StringLowerUnit = (Code + 211&)
+    Case &H19D&
+      StringLowerUnit = (Code + 213&)
+    Case &H19F&
+      StringLowerUnit = (Code + 214&)
+    Case &H1A0& To &H1A4&
+      If (((Code - &H1A0&) And 1&) = 0&) Then StringLowerUnit = (Code + 1&)
+    Case &H1A6&
+      StringLowerUnit = (Code + 218&)
+    Case &H1A7&
+      StringLowerUnit = (Code + 1&)
+    Case &H1A9&
+      StringLowerUnit = (Code + 218&)
+    Case &H1AC&
+      StringLowerUnit = (Code + 1&)
+    Case &H1AE&
+      StringLowerUnit = (Code + 218&)
+    Case &H1AF&
+      StringLowerUnit = (Code + 1&)
+    Case &H1B1& To &H1B2&
+      StringLowerUnit = (Code + 217&)
+    Case &H1B3& To &H1B5&
+      If (((Code - &H1B3&) And 1&) = 0&) Then StringLowerUnit = (Code + 1&)
+    Case &H1B7&
+      StringLowerUnit = (Code + 219&)
+    Case &H1B8&
+      StringLowerUnit = (Code + 1&)
+    Case &H1BC&
+      StringLowerUnit = (Code + 1&)
+    Case &H1C4&
+      StringLowerUnit = (Code + 2&)
+    Case &H1C7&
+      StringLowerUnit = (Code + 2&)
+    Case &H1CA&
+      StringLowerUnit = (Code + 2&)
+    Case &H1CD& To &H1DB&
+      If (((Code - &H1CD&) And 1&) = 0&) Then StringLowerUnit = (Code + 1&)
+    Case &H1DE& To &H1EE&
+      If (((Code - &H1DE&) And 1&) = 0&) Then StringLowerUnit = (Code + 1&)
+    Case &H1F1&
+      StringLowerUnit = (Code + 2&)
+    Case &H1F4&
+      StringLowerUnit = (Code + 1&)
+    Case &H1F6&
+      StringLowerUnit = (Code - 97&)
+    Case &H1F7&
+      StringLowerUnit = (Code - 56&)
+    Case &H1F8& To &H21E&
+      If (((Code - &H1F8&) And 1&) = 0&) Then StringLowerUnit = (Code + 1&)
+    Case &H220&
+      StringLowerUnit = (Code - 130&)
+    Case &H222& To &H232&
+      If (((Code - &H222&) And 1&) = 0&) Then StringLowerUnit = (Code + 1&)
+    Case &H23A&
+      StringLowerUnit = (Code + 10795&)
+    Case &H23B&
+      StringLowerUnit = (Code + 1&)
+    Case &H23D&
+      StringLowerUnit = (Code - 163&)
+    Case &H23E&
+      StringLowerUnit = (Code + 10792&)
+    Case &H241&
+      StringLowerUnit = (Code + 1&)
+    Case &H243&
+      StringLowerUnit = (Code - 195&)
+    Case &H244&
+      StringLowerUnit = (Code + 69&)
+    Case &H245&
+      StringLowerUnit = (Code + 71&)
+    Case &H246& To &H24E&
+      If (((Code - &H246&) And 1&) = 0&) Then StringLowerUnit = (Code + 1&)
+    Case &H370& To &H372&
+      If (((Code - &H370&) And 1&) = 0&) Then StringLowerUnit = (Code + 1&)
+    Case &H376&
+      StringLowerUnit = (Code + 1&)
+    Case &H386&
+      StringLowerUnit = (Code + 38&)
+    Case &H388& To &H38A&
+      StringLowerUnit = (Code + 37&)
+    Case &H38C&
+      StringLowerUnit = (Code + 64&)
+    Case &H38E& To &H38F&
+      StringLowerUnit = (Code + 63&)
+    Case &H391& To &H3A1&
+      StringLowerUnit = (Code + 32&)
+    Case &H3A3& To &H3AB&
+      StringLowerUnit = (Code + 32&)
+    Case &H3CF&
+      StringLowerUnit = (Code + 8&)
+    Case &H3D8& To &H3EE&
+      If (((Code - &H3D8&) And 1&) = 0&) Then StringLowerUnit = (Code + 1&)
+    Case &H3F7&
+      StringLowerUnit = (Code + 1&)
+    Case &H3F9&
+      StringLowerUnit = (Code - 7&)
+    Case &H3FA&
+      StringLowerUnit = (Code + 1&)
+    Case &H3FD& To &H3FF&
+      StringLowerUnit = (Code - 130&)
+    Case &H400& To &H40F&
+      StringLowerUnit = (Code + 80&)
+    Case &H410& To &H42F&
+      StringLowerUnit = (Code + 32&)
+    Case &H460& To &H480&
+      If (((Code - &H460&) And 1&) = 0&) Then StringLowerUnit = (Code + 1&)
+    Case &H48A& To &H4BE&
+      If (((Code - &H48A&) And 1&) = 0&) Then StringLowerUnit = (Code + 1&)
+    Case &H4C0&
+      StringLowerUnit = (Code + 15&)
+    Case &H4C1& To &H4CD&
+      If (((Code - &H4C1&) And 1&) = 0&) Then StringLowerUnit = (Code + 1&)
+    Case &H4D0& To &H522&
+      If (((Code - &H4D0&) And 1&) = 0&) Then StringLowerUnit = (Code + 1&)
+    Case &H531& To &H556&
+      StringLowerUnit = (Code + 48&)
+    Case &H10A0& To &H10C5&
+      StringLowerUnit = (Code + 7264&)
+    Case &H1E00& To &H1E94&
+      If (((Code - &H1E00&) And 1&) = 0&) Then StringLowerUnit = (Code + 1&)
+    Case &H1EA0& To &H1EFE&
+      If (((Code - &H1EA0&) And 1&) = 0&) Then StringLowerUnit = (Code + 1&)
+    Case &H1F08& To &H1F0F&
+      StringLowerUnit = (Code - 8&)
+    Case &H1F18& To &H1F1D&
+      StringLowerUnit = (Code - 8&)
+    Case &H1F28& To &H1F2F&
+      StringLowerUnit = (Code - 8&)
+    Case &H1F38& To &H1F3F&
+      StringLowerUnit = (Code - 8&)
+    Case &H1F48& To &H1F4D&
+      StringLowerUnit = (Code - 8&)
+    Case &H1F59& To &H1F5F&
+      If (((Code - &H1F59&) And 1&) = 0&) Then StringLowerUnit = (Code - 8&)
+    Case &H1F68& To &H1F6F&
+      StringLowerUnit = (Code - 8&)
+    Case &H1F88& To &H1F8F&
+      StringLowerUnit = (Code - 8&)
+    Case &H1F98& To &H1F9F&
+      StringLowerUnit = (Code - 8&)
+    Case &H1FA8& To &H1FAF&
+      StringLowerUnit = (Code - 8&)
+    Case &H1FB8& To &H1FB9&
+      StringLowerUnit = (Code - 8&)
+    Case &H1FBA& To &H1FBB&
+      StringLowerUnit = (Code - 74&)
+    Case &H1FBC&
+      StringLowerUnit = (Code - 9&)
+    Case &H1FC8& To &H1FCB&
+      StringLowerUnit = (Code - 86&)
+    Case &H1FCC&
+      StringLowerUnit = (Code - 9&)
+    Case &H1FD8& To &H1FD9&
+      StringLowerUnit = (Code - 8&)
+    Case &H1FDA& To &H1FDB&
+      StringLowerUnit = (Code - 100&)
+    Case &H1FE8& To &H1FE9&
+      StringLowerUnit = (Code - 8&)
+    Case &H1FEA& To &H1FEB&
+      StringLowerUnit = (Code - 112&)
+    Case &H1FEC&
+      StringLowerUnit = (Code - 7&)
+    Case &H1FF8& To &H1FF9&
+      StringLowerUnit = (Code - 128&)
+    Case &H1FFA& To &H1FFB&
+      StringLowerUnit = (Code - 126&)
+    Case &H1FFC&
+      StringLowerUnit = (Code - 9&)
+    Case &H2132&
+      StringLowerUnit = (Code + 28&)
+    Case &H2160& To &H216F&
+      StringLowerUnit = (Code + 16&)
+    Case &H2183&
+      StringLowerUnit = (Code + 1&)
+    Case &H24B6& To &H24CF&
+      StringLowerUnit = (Code + 26&)
+    Case &H2C00& To &H2C2E&
+      StringLowerUnit = (Code + 48&)
+    Case &H2C60&
+      StringLowerUnit = (Code + 1&)
+    Case &H2C62&
+      StringLowerUnit = (Code - 10743&)
+    Case &H2C63&
+      StringLowerUnit = (Code - 3814&)
+    Case &H2C64&
+      StringLowerUnit = (Code - 10727&)
+    Case &H2C67& To &H2C6B&
+      If (((Code - &H2C67&) And 1&) = 0&) Then StringLowerUnit = (Code + 1&)
+    Case &H2C6D&
+      StringLowerUnit = (Code - 10780&)
+    Case &H2C6E&
+      StringLowerUnit = (Code - 10749&)
+    Case &H2C6F&
+      StringLowerUnit = (Code - 10783&)
+    Case &H2C72&
+      StringLowerUnit = (Code + 1&)
+    Case &H2C75&
+      StringLowerUnit = (Code + 1&)
+    Case &H2C80& To &H2CE2&
+      If (((Code - &H2C80&) And 1&) = 0&) Then StringLowerUnit = (Code + 1&)
+    Case &HA640& To &HA65E&
+      If (((Code - &HA640&) And 1&) = 0&) Then StringLowerUnit = (Code + 1&)
+    Case &HA662& To &HA66C&
+      If (((Code - &HA662&) And 1&) = 0&) Then StringLowerUnit = (Code + 1&)
+    Case &HA680& To &HA696&
+      If (((Code - &HA680&) And 1&) = 0&) Then StringLowerUnit = (Code + 1&)
+    Case &HA722& To &HA72E&
+      If (((Code - &HA722&) And 1&) = 0&) Then StringLowerUnit = (Code + 1&)
+    Case &HA732& To &HA76E&
+      If (((Code - &HA732&) And 1&) = 0&) Then StringLowerUnit = (Code + 1&)
+    Case &HA779& To &HA77B&
+      If (((Code - &HA779&) And 1&) = 0&) Then StringLowerUnit = (Code + 1&)
+    Case &HA77D&
+      StringLowerUnit = (Code - 35332&)
+    Case &HA77E& To &HA786&
+      If (((Code - &HA77E&) And 1&) = 0&) Then StringLowerUnit = (Code + 1&)
+    Case &HA78B&
+      StringLowerUnit = (Code + 1&)
+    Case &HFF21& To &HFF3A&
+      StringLowerUnit = (Code + 32&)
+  End Select
+End Function
+
+'Returns Text without the spaces at both ends (VB6: Trim$): U+0020 and the ideographic space U+3000, not tabs
+'(VB6, measured 2026-12-12). Without memory: error 7.
+Private Function StringTrimSpaces(ByVal Text As LongPtr) As LongPtr
+  StringTrimSpaces = StringTrimEnds(Text, True, True)
+End Function
+
+'Returns Text without the spaces at its start (VB6: LTrim$; spaces as StringTrimSpaces). Without memory:
+'error 7.
+Private Function StringTrimSpacesStart(ByVal Text As LongPtr) As LongPtr
+  StringTrimSpacesStart = StringTrimEnds(Text, True, False)
+End Function
+
+'Returns Text without the spaces at its end (VB6: RTrim$; spaces as StringTrimSpaces). Without memory: error 7.
+Private Function StringTrimSpacesEnd(ByVal Text As LongPtr) As LongPtr
+  StringTrimSpacesEnd = StringTrimEnds(Text, False, True)
+End Function
+
+'Returns Text without the spaces (U+0020 and U+3000) at its start (AtStart) and its end (AtEnd). Without
+'memory: error 7.
+Private Function StringTrimEnds(ByVal Text As LongPtr, ByVal AtStart As Boolean, ByVal AtEnd As Boolean) As LongPtr
+  Dim First As LongLong
+  Dim Last As LongLong
+  Dim Code As Long
+
+  Last = (StringLength(Text) - 1)
+  If AtStart Then
+    Do While (First <= Last)
+      Code = StringUnitAt(Text, First)
+      If ((Code <> 32&) And (Code <> 12288&)) Then Exit Do
+      First = (First + 1)
+    Loop
+  End If
+  If AtEnd Then
+    Do While (Last >= First)
+      Code = StringUnitAt(Text, Last)
+      If ((Code <> 32&) And (Code <> 12288&)) Then Exit Do
+      Last = (Last - 1)
+    Loop
+  End If
+  If (Last < First) Then Exit Function
+  StringTrimEnds = StringPart(Text, First, ((Last - First) + 1))
+  If (StringTrimEnds = 0) Then Err.Raise 7
+End Function
+
+'Returns a String of Count spaces (VB6: Space$). A count below 0 is error 5 (VB6). Without memory: error 7.
+Private Function StringSpaces(ByVal Count As LongLong) As LongPtr
+  If (Count < 0) Then Err.Raise 5
+  If (Count = 0) Then Exit Function
+  StringSpaces = StringFill(Count, 32)
+  If (StringSpaces = 0) Then Err.Raise 7
+End Function
+
 'Puts the characters of Value into Text from its character Start (1 is the first) on, at most Length of them
 'and no more than Text has from there, so Text keeps its length (VB6: the Mid$ statement). Text's characters
 'are its variable's own, so they change where they are; Value may be part of Text (the copy handles that). A

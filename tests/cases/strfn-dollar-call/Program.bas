@@ -1,4 +1,4 @@
 Function Main() As Long
   Dim S As String
-  S = UCase$("a")
+  S = Oct$(8)
 End Function

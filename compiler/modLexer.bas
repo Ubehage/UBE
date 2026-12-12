@@ -98,7 +98,7 @@ Public Sub ScanTokens(Unit As SourceUnit)
                 Position = (Position + 1)
               ElseIf Not IsConstName Then
                 SetError Unit, "The type character $ on " & CodePointsToText(Unit.Text, Start, (Position - Start)) & " is not supported yet; " & _
-                  "only UBE's string functions take it: Mid$, Left$, Right$, ChrW$, String$, Hex$, Str$, Date$ and Time$.", Line, ((Start - LineStart) + 1)
+                  "only UBE's string functions take it: Mid$, Left$, Right$, ChrW$, String$, Hex$, Str$, UCase$, LCase$, Trim$, LTrim$, RTrim$, Space$, Date$ and Time$.", Line, ((Start - LineStart) + 1)
                 Exit Sub
               End If
             End If
@@ -530,7 +530,7 @@ End Function
 'and the library's (Str$ is the library's Str; Date$ and Time$ are the library's text of today and now).
 Private Function IsDollarName(ByVal Folded As String) As Boolean
   Select Case Folded
-    Case "mid", "left", "right", "chrw", "string", "hex", "str", "date", "time"
+    Case "mid", "left", "right", "chrw", "string", "hex", "str", "date", "time", "ucase", "lcase", "trim", "ltrim", "rtrim", "space"
       IsDollarName = True
   End Select
 End Function

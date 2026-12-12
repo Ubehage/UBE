@@ -1,3 +1,3 @@
 # Only UBE's names take the type character $ (Date$, Time$); Now$ is refused with the list.
 compiler-exit = 1
-message = {source}(4,7): error: The type character $ on Now is not supported yet; only UBE's string functions take it: Mid$, Left$, Right$, ChrW$, String$, Hex$, Str$, Date$ and Time$.
+message = {source}(4,7): error: The type character $ on Now is not supported yet; only UBE's string functions take it: Mid$, Left$, Right$, ChrW$, String$, Hex$, Str$, UCase$, LCase$, Trim$, LTrim$, RTrim$, Space$, Date$ and Time$.

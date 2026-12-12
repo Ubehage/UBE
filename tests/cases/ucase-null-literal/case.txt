@@ -1,0 +1,4 @@
+# UCase of the word Null is refused, as for the other string functions (0.0.107).
+compiler-exit = 1
+message = {source}(5,13): error:
+message = Null can only be stored into a Variant so far.

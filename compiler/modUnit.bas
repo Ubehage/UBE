@@ -198,6 +198,12 @@ Public Const STRING_FUNCTION_ERR_TEXT As Long = 16     'Err.Description: the tex
 Public Const STRING_FUNCTION_HEX As Long = 17          'Hex$ of a whole number
 Public Const STRING_FUNCTION_JOIN_VARIANT As Long = 18 'Join(A, Separator) of a Variant array (set by the checks)
 Public Const STRING_FUNCTION_JOIN_VARIANT_SPACED As Long = 19 'Join(A) of a Variant array (set by the checks)
+Public Const STRING_FUNCTION_UCASE As Long = 20         'UCase$(S)
+Public Const STRING_FUNCTION_LCASE As Long = 21         'LCase$(S)
+Public Const STRING_FUNCTION_TRIM As Long = 22          'Trim$(S): spaces at both ends
+Public Const STRING_FUNCTION_LTRIM As Long = 23         'LTrim$(S)
+Public Const STRING_FUNCTION_RTRIM As Long = 24         'RTrim$(S)
+Public Const STRING_FUNCTION_SPACE As Long = 25         'Space$(N)
 
 'UBE's built-in constants (VB6's): their places in SourceUnit.BuiltInConstants.
 Public Const BUILT_IN_VBCR As Long = 1
@@ -785,6 +791,18 @@ Public Function StringFunctionRoutine(ByVal Which As Long) As String
       StringFunctionRoutine = "StringErrorText"
     Case STRING_FUNCTION_HEX
       StringFunctionRoutine = "StringHex"
+    Case STRING_FUNCTION_UCASE
+      StringFunctionRoutine = "StringUpperCase"
+    Case STRING_FUNCTION_LCASE
+      StringFunctionRoutine = "StringLowerCase"
+    Case STRING_FUNCTION_TRIM
+      StringFunctionRoutine = "StringTrimSpaces"
+    Case STRING_FUNCTION_LTRIM
+      StringFunctionRoutine = "StringTrimSpacesStart"
+    Case STRING_FUNCTION_RTRIM
+      StringFunctionRoutine = "StringTrimSpacesEnd"
+    Case STRING_FUNCTION_SPACE
+      StringFunctionRoutine = "StringSpaces"
     Case Else
       StringFunctionRoutine = "StringRepeat"
   End Select

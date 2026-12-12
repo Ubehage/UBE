@@ -1,0 +1,4 @@
+# LCase gives a value; it is not a statement (0.0.107).
+compiler-exit = 1
+message = {source}(5,3): error:
+message = LCase gives a value; it cannot be a statement. Use its value, as in S = LCase(...).
