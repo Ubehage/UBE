@@ -19,6 +19,9 @@ Public Const IR_MAIN_NAME As String = "@""Main"""
 Private Const ERROR_OVERFLOW As Long = 6
 Private Const ERROR_DIVISION_BY_ZERO As Long = 11
 Private Const ERROR_OUT_OF_STACK As Long = 28
+
+'The IR type of an entry in a class's table of late binding (EmitLateTable).
+Private Const LATE_ENTRY_TYPE As String = "{ ptr, i64, i64, ptr, i64, i64, i64, i64 }"
 Private Const ERROR_WITH_NOT_SET As Long = 91         'a name with a dot in a With block that was entered by a jump
 Private Const ERROR_RESUME_WITHOUT_ERROR As Long = 20
 'A frame of this many bytes or more is never inlined into its callers (EmitProcedure).
@@ -228,6 +231,7 @@ Private Function FinishModule(Unit As SourceUnit, State As EmitState, ByRef Uses
   Dim First As Long
 
   First = State.Count
+  EmitLateCallers Unit, State
   EmitArrayCopyRoutines Unit, State
   EmitRecordRoutines Unit, State
   DropUnusedExits State, First
@@ -334,6 +338,7 @@ Public Function EmitShared(ByVal UsesDivide As Boolean) As String
   EmitArrayRoutines State
   EmitCurrencyRoutines State
   EmitObjectRoutines State
+  EmitLateRoutine State
   ReDim Preserve State.Lines(0 To (State.Count - 1)) As String
   EmitShared = Join(State.Lines, vbLf) & vbLf
 End Function
@@ -1901,7 +1906,10 @@ Private Function ModulePrefix(Unit As SourceUnit, ByVal Declaration As Long) As 
   Dim Parent As Long
 
   Parent = Unit.Nodes(Declaration).Parent
-  If ((Unit.Nodes(Parent).Kind = NODE_FOREIGN) Or (Unit.Nodes(Parent).Kind = NODE_CLASS)) Then
+  If IsLateGroup(Unit, Parent) Then
+    'A member reached by late binding: this module's own procedure that finds it (EmitLateCaller).
+    ModulePrefix = "m" & CStr(Unit.Index) & ".l"
+  ElseIf ((Unit.Nodes(Parent).Kind = NODE_FOREIGN) Or (Unit.Nodes(Parent).Kind = NODE_CLASS)) Then
     ModulePrefix = "m" & CStr(Unit.Nodes(Parent).Flags)
   Else
     ModulePrefix = "m" & CStr(Unit.Index)
@@ -2009,7 +2017,7 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
   End If
   If KeepsError(Unit, Procedure) Then Saved = EmitSaveError(State)
   EmitStackCheck Unit, State, Procedure, Name, Prefix, 0
-  If (Len(Held) > 0) Then EmitHeldObject Unit, State, Unit.Nodes(CallNode).Holder, Unit.Nodes(CallNode).Offset, Held, Prefix
+  If (Len(Held) > 0) Then EmitHeldObject Unit, State, Unit.Nodes(CallNode).Holder, Unit.Nodes(CallNode).Offset, (Unit.Nodes(CallNode).HeldInVariant <> 0), Held, Prefix
   Returns = ReturnType(Unit, Procedure)
   If (Returns = "void") Then
     AddLine State, "  notail call void " & CalledName(Unit, State, Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
@@ -2045,13 +2053,26 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
 End Function
 
 'Writes the object a call of one of its procedures is made with (Holder: the Dim of the variable that holds it,
-'read now, at Offset in it when it is a record, or the expression node that gave it, worked out before; Name:
+'read now, at Offset in it when it is a record, a Variant when InVariant (late binding: the object it holds, else
+'error 424), or the expression node that gave it, worked out before; Name:
 'the IR name it gets, Name.p its address): Nothing fails the statement with error 91 (VB6: Object variable not
 'set); else the object gets one more reference for the call (EmitCall takes it away after), so it cannot end
 'while its procedure runs, even when that procedure lets go of the variable's object.
-Private Sub EmitHeldObject(Unit As SourceUnit, State As EmitState, ByVal Holder As Long, ByVal Offset As Long, ByVal Name As String, ByVal Prefix As String)
-  If (Unit.Nodes(Holder).Kind = NODE_DIM) Then
+Private Sub EmitHeldObject(Unit As SourceUnit, State As EmitState, ByVal Holder As Long, ByVal Offset As Long, ByVal InVariant As Boolean, ByVal Name As String, ByVal Prefix As String)
+  Dim Saved As String
+  Dim Found As String
+
+  If InVariant Then
+    'A Variant (late binding, V.Name): the object it holds, else error 424 (VB6: Object required).
+    Saved = EmitSaveError(State)
+    Found = EmitLibraryCall(Unit, State, "variants", "varianttoobject", "ptr " & VariablePlace(Unit, State, Holder, Offset), Prefix)
+    EmitRestoreError State, Saved
+    AddLine State, "  " & Name & " = add i64 " & Found & ", 0"
+  ElseIf (Unit.Nodes(Holder).Kind = NODE_DIM) Then
     AddLine State, "  " & Name & " = load i64, ptr " & VariablePlace(Unit, State, Holder, Offset)
+  ElseIf (Unit.Nodes(Holder).Flags = CALL_TARGET) Then
+    'An element that is part of a store's target gives its place (B(2).Thing.Name = 1; EmitHeldFieldPlace).
+    AddLine State, "  " & Name & " = load i64, ptr " & State.Values(Holder)
   Else
     AddLine State, "  " & Name & " = add i64 " & State.Values(Holder) & ", 0"
   End If
@@ -7072,6 +7093,283 @@ Private Sub EmitClassCheck(Unit As SourceUnit, State As EmitState, ByVal Value A
   AddLine State, Mid$(Name, 2) & ".fits:"
 End Sub
 
+'Writes a class's table of late binding (@m<c>.late, the sixth field of its entry): for each Public member (its
+'folded name) and each way it can be reached (LATE_VALUE to LATE_SET; modLate: LateEntry) one entry of 64 bytes,
+'{ name (folded UTF-16), its length, the request, the stub that calls the member's hidden procedure (null when
+'it cannot be reached so), the error then, the fewest and most arguments, the error for more }, and an entry of
+'zeros at the end. Each stub (EmitLateStub) is written with it.
+Private Sub EmitLateTable(Unit As SourceUnit, State As EmitState)
+  Dim Names() As String
+  Dim Count As Long
+  Dim Index As Long
+  Dim Request As Long
+  Dim Wrapper As Long
+  Dim Failure As Long
+  Dim Required As Long
+  Dim Total As Long
+  Dim TooMany As Long
+  Dim Number As Long
+  Dim Entries As String
+  Dim Stub As String
+  Dim Prefix As String
+
+  Prefix = "@m" & CStr(Unit.Index)
+  Count = LateNames(Unit, Names)
+  For Index = 1 To Count
+    AddLine State, Prefix & ".late.n" & CStr(Index) & " = private unnamed_addr constant [" & CStr(Len(Names(Index)) + 1) & " x i16] [" & _
+      NameCharacters(Names(Index)) & "], align 2"
+    For Request = LATE_VALUE To LATE_SET
+      If LateEntry(Unit, Names(Index), Request, Wrapper, Failure, Required, Total, TooMany) Then
+        Number = (Number + 1)
+        If (Wrapper <> 0) Then
+          Stub = Prefix & ".late.s" & CStr(Number)
+          EmitLateStub Unit, State, Stub, Wrapper, Total
+          Stub = "ptr " & Stub
+        Else
+          Stub = "ptr null"
+        End If
+        Entries = Entries & LATE_ENTRY_TYPE & " { ptr " & Prefix & ".late.n" & CStr(Index) & ", i64 " & CStr(Len(Names(Index))) & ", i64 " & CStr(Request) & _
+          ", " & Stub & ", i64 " & CStr(Failure) & ", i64 " & CStr(Required) & ", i64 " & CStr(Total) & ", i64 " & CStr(TooMany) & " }, "
+      End If
+    Next Request
+  Next Index
+  AddLine State, Prefix & ".late = internal constant [" & CStr(Number + 1) & " x " & LATE_ENTRY_TYPE & "] [" & Entries & LATE_ENTRY_TYPE & " zeroinitializer]"
+End Sub
+
+'Writes the stub (Name) through which @ube.late.call reaches a class's hidden procedure of late binding (Wrapper,
+'modLate; Total: the most arguments it takes): it takes the arguments as pairs of a Variant's address and its
+'link ({a, k}, Count of them), gives the hidden procedure a Variant of zeros and no link for each left out at
+'the end, and calls it with the count after checking that its frame fits the stack (else error 28).
+Private Sub EmitLateStub(Unit As SourceUnit, State As EmitState, ByVal Name As String, ByVal Wrapper As Long, ByVal Total As Long)
+  Dim Position As Long
+  Dim Arguments As String
+  Dim Text As String
+  Dim Saved As String
+
+  AddLine State, ""
+  AddLine State, "define internal void " & Name & "(ptr %ctx, ptr %me, ptr %result, ptr %pairs, i64 %count) {"
+  AddLine State, "entry:"
+  If (Total > 0) Then
+    AddLine State, "  %blank = alloca [" & CStr(Total * 24) & " x i8], align 8"
+    AddLine State, "  call void @llvm.memset.p0.i64(ptr %blank, i8 0, i64 " & CStr(Total * 24) & ", i1 false)"
+    AddLine State, "  br label %arg1"
+  Else
+    AddLine State, "  br label %check"
+  End If
+  For Position = 1 To Total
+    Text = CStr(Position)
+    AddLine State, "arg" & Text & ":"
+    AddLine State, "  %has" & Text & " = icmp ugt i64 %count, " & CStr(Position - 1)
+    AddLine State, "  br i1 %has" & Text & ", label %given" & Text & ", label %missing" & Text
+    AddLine State, "given" & Text & ":"
+    AddLine State, "  %ap" & Text & " = getelementptr ptr, ptr %pairs, i64 " & CStr((Position - 1) * 2)
+    AddLine State, "  %ag" & Text & " = load ptr, ptr %ap" & Text
+    AddLine State, "  %kp" & Text & " = getelementptr ptr, ptr %pairs, i64 " & CStr(((Position - 1) * 2) + 1)
+    AddLine State, "  %kg" & Text & " = load ptr, ptr %kp" & Text
+    AddLine State, "  br label %got" & Text
+    AddLine State, "missing" & Text & ":"
+    AddLine State, "  %am" & Text & " = getelementptr i8, ptr %blank, i64 " & CStr((Position - 1) * 24)
+    AddLine State, "  br label %got" & Text
+    AddLine State, "got" & Text & ":"
+    AddLine State, "  %a" & Text & " = phi ptr [ %ag" & Text & ", %given" & Text & " ], [ %am" & Text & ", %missing" & Text & " ]"
+    AddLine State, "  %k" & Text & " = phi ptr [ %kg" & Text & ", %given" & Text & " ], [ null, %missing" & Text & " ]"
+    If (Position < Total) Then AddLine State, "  br label %arg" & CStr(Position + 1) Else AddLine State, "  br label %check"
+    Arguments = Arguments & ", ptr %a" & Text & ", ptr %k" & Text
+  Next Position
+  AddLine State, "check:"
+  AddLine State, "  %sp = call ptr @llvm.frameaddress.p0(i32 0)"
+  AddLine State, "  %at = ptrtoint ptr %sp to i64"
+  AddLine State, "  %limitp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_STACK_LIMIT)
+  AddLine State, "  %limit = load i64, ptr %limitp"
+  AddLine State, "  %frame = load i64, ptr " & FrameName(Unit, Wrapper)
+  AddLine State, "  %need = add i64 %limit, %frame"
+  AddLine State, "  %deep = icmp ult i64 %at, %need"
+  AddLine State, "  br i1 %deep, label %stack, label %call"
+  AddLine State, "stack:"
+  EmitCallFailure State, ERROR_OUT_OF_STACK
+  AddLine State, "  ret void"
+  AddLine State, "call:"
+  AddLine State, "  %given = trunc i64 %count to i32"
+  'The hidden procedure's On Error clears Err; the caller's is kept when the member succeeds and leaves no
+  'error of its own in Err, as with any call (VB6, measured 2026-12-12: a late call in the argument of Report
+  'kept the error before it). An error the member's statements left (UBE's silent rule) stays.
+  Saved = EmitSaveError(State)
+  AddLine State, "  notail call void " & ProcedureName(Unit, Wrapper, False) & "(ptr %ctx, ptr %me, ptr %result, i32 %given" & Arguments & ")"
+  AddLine State, "  %raisingp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
+  AddLine State, "  %raising = load i8, ptr %raisingp"
+  AddLine State, "  %raised = icmp ne i8 %raising, 0"
+  AddLine State, "  br i1 %raised, label %done, label %succeeded"
+  AddLine State, "succeeded:"
+  AddLine State, "  %left = load i32, ptr %ctx"
+  AddLine State, "  %clean = icmp eq i32 %left, 0"
+  AddLine State, "  br i1 %clean, label %restore, label %done"
+  AddLine State, "restore:"
+  EmitRestoreError State, Saved
+  AddLine State, "  ret void"
+  AddLine State, "done:"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+End Sub
+
+'Writes, for each member a module reaches by late binding (LateMember; its unit's LateGroup), the procedure its
+'calls go to (@m<u>.l.p<node>, with a frame constant as any procedure's): it takes the object (%me), for a
+'value or call the place of the Variant it gives, and each argument as a Variant's address and link, and asks
+'@ube.late.call to find the member by name in the object's class and call it. A Let or Set gives its Variant
+'(always Empty) to a place of its own.
+Private Sub EmitLateCallers(Unit As SourceUnit, State As EmitState)
+  Dim Group As Long
+  Dim Node As Long
+  Dim Parameter As Long
+  Dim Count As Long
+  Dim Parameters As String
+  Dim Name As String
+  Dim Folded As String
+  Dim Result As String
+
+  Group = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Group <> 0)
+    If IsLateGroup(Unit, Group) Then Exit Do
+    Group = Unit.Nodes(Group).NextSibling
+  Loop
+  If (Group = 0) Then Exit Sub
+  Node = Unit.Nodes(Group).FirstChild
+  Do While (Node <> 0)
+    Name = ProcedureName(Unit, Node, False)
+    Folded = TokenFolded(Unit, Unit.Nodes(Node).Extra)
+    Parameters = ""
+    Count = 0
+    Parameter = Unit.Nodes(Node).FirstChild
+    Do While (Parameter <> 0)
+      If IsParameter(Unit, Parameter) Then
+        Count = (Count + 1)
+        Parameters = Parameters & ", ptr %a" & CStr(Count) & ", ptr %k" & CStr(Count)
+      End If
+      Parameter = Unit.Nodes(Parameter).NextSibling
+    Loop
+    AddLine State, ""
+    If (Unit.Nodes(Node).Kind = NODE_FUNCTION) Then
+      AddLine State, "define internal void " & Name & "(ptr %ctx, ptr %me, ptr %result" & Parameters & ") {"
+      AddLine State, "entry:"
+      Result = "%result"
+    Else
+      AddLine State, "define internal void " & Name & "(ptr %ctx, ptr %me" & Parameters & ") {"
+      AddLine State, "entry:"
+      AddLine State, "  %empty = alloca [24 x i8], align 8"
+      AddLine State, "  call void @llvm.memset.p0.i64(ptr %empty, i8 0, i64 24, i1 false)"
+      Result = "%empty"
+    End If
+    If (Count > 0) Then
+      AddLine State, "  %pairs = alloca [" & CStr(Count * 2) & " x ptr], align 8"
+      For Parameter = 1 To Count
+        AddLine State, "  %ap" & CStr(Parameter) & " = getelementptr ptr, ptr %pairs, i64 " & CStr((Parameter - 1) * 2)
+        AddLine State, "  store ptr %a" & CStr(Parameter) & ", ptr %ap" & CStr(Parameter)
+        AddLine State, "  %kp" & CStr(Parameter) & " = getelementptr ptr, ptr %pairs, i64 " & CStr(((Parameter - 1) * 2) + 1)
+        AddLine State, "  store ptr %k" & CStr(Parameter) & ", ptr %kp" & CStr(Parameter)
+      Next Parameter
+    End If
+    AddLine State, "  %object = ptrtoint ptr %me to i64"
+    If (Count > 0) Then Parameters = "ptr %pairs" Else Parameters = "ptr null"
+    AddLine State, "  call void @ube.late.call(ptr %ctx, i64 %object, ptr " & Name & ".name, i64 " & CStr(Len(Folded)) & ", i64 " & CStr(LateRequest(Unit, Node)) & ", " & _
+      Parameters & ", i64 " & CStr(Count) & ", ptr " & Result & ")"
+    AddLine State, "  ret void"
+    AddLine State, "}"
+    AddLine State, Name & ".name = private unnamed_addr constant [" & CStr(Len(Folded) + 1) & " x i16] [" & NameCharacters(Folded) & "], align 2"
+    'Its own frame, @ube.late.call's and the stub's (with a Variant for each argument left out) are small.
+    AddLine State, FrameName(Unit, Node) & " = internal constant i64 1024"
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+End Sub
+
+'Writes @ube.late.call(ctx, object, name, length, request, pairs, count, result), which every call of late
+'binding goes through (EmitLateCallers): it looks the folded name and the request up in the table of the
+'object's class (EmitLateTable) and calls its stub with the arguments; else it fails as VB6 does (measured
+'2026-12-12): no such Public member 438, a member that cannot be reached so the entry's error (438, 450, 451),
+'fewer arguments than it needs 449, more than it takes the entry's (450, or 451 for a property or field). The
+'error is raised as a callee's, so the caller's statement fails.
+Private Sub EmitLateRoutine(State As EmitState)
+  AddLine State, ""
+  AddLine State, "define internal void @ube.late.call(ptr %ctx, i64 %object, ptr %name, i64 %len, i64 %request, ptr %pairs, i64 %count, ptr %result) {"
+  AddLine State, "start:"
+  AddLine State, "  %p = inttoptr i64 %object to ptr"
+  AddLine State, "  %vtable = load ptr, ptr %p"
+  AddLine State, "  %metap = getelementptr i8, ptr %vtable, i64 -8"
+  AddLine State, "  %meta = load ptr, ptr %metap"
+  AddLine State, "  %tablep = getelementptr i8, ptr %meta, i64 40"
+  AddLine State, "  %table = load ptr, ptr %tablep"
+  AddLine State, "  br label %next"
+  AddLine State, "next:"
+  AddLine State, "  %e = phi ptr [ %table, %start ], [ %following, %skip ]"
+  AddLine State, "  %ename = load ptr, ptr %e"
+  AddLine State, "  %end = icmp eq ptr %ename, null"
+  AddLine State, "  br i1 %end, label %missing, label %check"
+  AddLine State, "check:"
+  AddLine State, "  %elenp = getelementptr i8, ptr %e, i64 8"
+  AddLine State, "  %elen = load i64, ptr %elenp"
+  AddLine State, "  %ereqp = getelementptr i8, ptr %e, i64 16"
+  AddLine State, "  %ereq = load i64, ptr %ereqp"
+  AddLine State, "  %samelen = icmp eq i64 %elen, %len"
+  AddLine State, "  %samereq = icmp eq i64 %ereq, %request"
+  AddLine State, "  %both = and i1 %samelen, %samereq"
+  AddLine State, "  br i1 %both, label %compare, label %skip"
+  AddLine State, "compare:"
+  AddLine State, "  %i = phi i64 [ 0, %check ], [ %i1, %char ]"
+  AddLine State, "  %done = icmp eq i64 %i, %len"
+  AddLine State, "  br i1 %done, label %found, label %char"
+  AddLine State, "char:"
+  AddLine State, "  %acp = getelementptr i16, ptr %ename, i64 %i"
+  AddLine State, "  %ac = load i16, ptr %acp"
+  AddLine State, "  %bcp = getelementptr i16, ptr %name, i64 %i"
+  AddLine State, "  %bc = load i16, ptr %bcp"
+  AddLine State, "  %eq = icmp eq i16 %ac, %bc"
+  AddLine State, "  %i1 = add i64 %i, 1"
+  AddLine State, "  br i1 %eq, label %compare, label %skip"
+  AddLine State, "skip:"
+  AddLine State, "  %following = getelementptr i8, ptr %e, i64 64"
+  AddLine State, "  br label %next"
+  AddLine State, "found:"
+  AddLine State, "  %stubp = getelementptr i8, ptr %e, i64 24"
+  AddLine State, "  %stub = load ptr, ptr %stubp"
+  AddLine State, "  %nostub = icmp eq ptr %stub, null"
+  AddLine State, "  br i1 %nostub, label %refused, label %counts"
+  AddLine State, "refused:"
+  AddLine State, "  %errp = getelementptr i8, ptr %e, i64 32"
+  AddLine State, "  %err = load i64, ptr %errp"
+  AddLine State, "  br label %fail"
+  AddLine State, "counts:"
+  AddLine State, "  %reqdp = getelementptr i8, ptr %e, i64 40"
+  AddLine State, "  %reqd = load i64, ptr %reqdp"
+  AddLine State, "  %totp = getelementptr i8, ptr %e, i64 48"
+  AddLine State, "  %tot = load i64, ptr %totp"
+  AddLine State, "  %manyp = getelementptr i8, ptr %e, i64 56"
+  AddLine State, "  %many = load i64, ptr %manyp"
+  AddLine State, "  %few = icmp slt i64 %count, %reqd"
+  AddLine State, "  br i1 %few, label %toofew, label %checkmany"
+  AddLine State, "toofew:"
+  AddLine State, "  br label %fail"
+  AddLine State, "checkmany:"
+  AddLine State, "  %over = icmp sgt i64 %count, %tot"
+  AddLine State, "  br i1 %over, label %toomany, label %call"
+  AddLine State, "toomany:"
+  AddLine State, "  br label %fail"
+  AddLine State, "call:"
+  AddLine State, "  notail call void %stub(ptr %ctx, ptr %p, ptr %result, ptr %pairs, i64 %count)"
+  AddLine State, "  ret void"
+  AddLine State, "missing:"
+  AddLine State, "  br label %fail"
+  AddLine State, "fail:"
+  AddLine State, "  %number = phi i64 [ 438, %missing ], [ %err, %refused ], [ 449, %toofew ], [ %many, %toomany ]"
+  AddLine State, "  %number32 = trunc i64 %number to i32"
+  AddLine State, "  store i32 %number32, ptr %ctx"
+  AddLine State, "  %wasp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_WAS_ERROR)
+  AddLine State, "  store i8 1, ptr %wasp"
+  AddLine State, "  %textp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HAS_TEXT)
+  AddLine State, "  store i8 0, ptr %textp"
+  AddLine State, "  %raisingp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
+  AddLine State, "  store i8 1, ptr %raisingp"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+End Sub
+
 'Returns the characters of a name (a module's) as the elements of an IR array of i16 that ends in a 0.
 Private Function NameCharacters(ByVal Name As String) As String
   Dim Index As Long
@@ -7113,8 +7411,9 @@ Private Sub EmitClassRoutines(Unit As SourceUnit, State As EmitState)
   'The class's name as a String's constant (its length, then its characters and a 0), for TypeName.
   AddLine State, Prefix & ".name = private unnamed_addr constant <{ i64, [" & CStr(Len(Unit.ModuleName) + 1) & " x i16] }> <{ i64 " & _
     CStr(Len(Unit.ModuleName)) & ", [" & CStr(Len(Unit.ModuleName) + 1) & " x i16] [" & NameCharacters(Unit.ModuleName) & "] }>, align 8"
-  AddLine State, Prefix & ".meta = internal constant { ptr, i64, ptr, ptr, ptr } { ptr getelementptr (i8, ptr " & Prefix & ".name, i64 8), i64 " & _
-    CStr(Unit.Nodes(Unit.Root).Size) & ", ptr " & Terminate & ", ptr " & Prefix & ".fields, ptr " & TerminateFrame & " }"
+  AddLine State, Prefix & ".meta = internal constant { ptr, i64, ptr, ptr, ptr, ptr } { ptr getelementptr (i8, ptr " & Prefix & ".name, i64 8), i64 " & _
+    CStr(Unit.Nodes(Unit.Root).Size) & ", ptr " & Terminate & ", ptr " & Prefix & ".fields, ptr " & TerminateFrame & ", ptr " & Prefix & ".late }"
+  EmitLateTable Unit, State
   AddLine State, Prefix & ".table = internal constant { ptr, ptr, ptr, ptr } { ptr " & Prefix & ".meta, ptr null, ptr null, ptr null }"
   'New: the object, all 0, with one reference (the variable's), in the list; then its Class_Initialize. When
   'that raises an error, or there is no memory or stack for it, the object is given back without its

@@ -418,6 +418,8 @@ Public Type NodeInfo
                        'is the procedure's copy under the class's NODE_CLASS); 0 for any other call. A NODE_MEMBER
                        'after an object (Make().Twice, A(1).Name): that object's node; the call after it takes it,
                        'or the member is the object's field (Member = the field's copy)
+  HeldInVariant As Long 'a call through an object a variable holds (Holder = its Dim): 1 when that is a Variant (late
+                       'binding, V.Name, R.V.Name: the object it holds is read, error 424 for none), else 0
   Accessor As Long     'a Property procedure: PROPERTY_GET, PROPERTY_LET or PROPERTY_SET (0 for a Sub or Function)
   Chain As Long        'a reference written with dots (X.Other.Name, Make().Kid.Name; its NODE_NAME, NODE_CALL, NODE_MEMBER
                        'or store): the first of the NODE_UNUSED nodes the parser reserved before it (their Holder is
@@ -460,6 +462,7 @@ Public Function NoneIsEmpty(Unit As SourceUnit) As Boolean
     With Unit.Nodes(0)
       If ((.Kind Or .Token Or .Extra Or .Flags Or .Link Or .FirstChild Or .LastChild Or .NextSibling Or .Parent Or .Origin) <> 0) Then Exit Function
       If ((.Qualifier Or .Record Or .Member Or .Offset Or .Size Or .Length Or .Bounds Or .Index Or .Numeric Or .Wanted) <> 0) Then Exit Function
+      If (.HeldInVariant <> 0) Then Exit Function
       If (Len(.Value) > 0) Then Exit Function
     End With
   End If

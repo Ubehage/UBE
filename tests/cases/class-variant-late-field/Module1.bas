@@ -7,4 +7,5 @@ Sub Main()
   Dim V As Variant
   Set V = New Class1
   V.Name = "x"
+  Console.WriteLine "name " & V.Name
 End Sub

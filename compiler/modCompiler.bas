@@ -115,6 +115,13 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
     Exit Function
   End If
 
+  'The hidden procedures through which an object's members are found by name (late binding, modLate).
+  Index = AddLateProcedures(Units, ModuleCount, Count)
+  If (Index <> 0) Then
+    CompileProgram = Rejected(Units(Index))
+    Exit Function
+  End If
+
   'What a class may declare (VB6's rules for class modules).
   For Index = 1 To ModuleCount
     If Not CheckClassRules(Units(Index)) Then

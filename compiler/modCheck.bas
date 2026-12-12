@@ -1467,8 +1467,9 @@ Private Function FindPath(Unit As SourceUnit, Scope As NameScope, ByVal First As
   End If
   Part = (First + 2)
   If (Base <> 0) Then
-    If IsObjectDim(Unit, Base) Then
-      'A member of the variable's object: Member is its copy under the class's NODE_CLASS.
+    If (IsObjectDim(Unit, Base) Or IsLateVariant(Unit, Base)) Then
+      'A member of the variable's object: Member is its copy under the class's NODE_CLASS (a late member for an
+      'object As Object or a Variant's).
       Member = FindObjectMember(Unit, Base, First, Last)
       If (Member <> 0) Then FindPath = Base
       Exit Function
@@ -1513,7 +1514,7 @@ Private Function FindPath(Unit As SourceUnit, Scope As NameScope, ByVal First As
     End If
     Part = (Part + 2)
   End If
-  If IsObjectDim(Unit, Base) Then
+  If (IsObjectDim(Unit, Base) Or IsLateVariant(Unit, Base)) Then
     'A member of the object a module's variable holds (Module1.Kept.Name).
     Member = FindObjectMember(Unit, Base, (Part - 2), Last)
     If (Member <> 0) Then FindPath = Base
@@ -1530,15 +1531,16 @@ Private Function FindPath(Unit As SourceUnit, Scope As NameScope, ByVal First As
 End Function
 
 'Finds the member of an object variable's class (Base, the variable written First) that the token after the
-'dot names: its copy under the class's NODE_CLASS (CopyClassMembers). Returns 0 after recording why there is
-'none.
+'dot names: its copy under the class's NODE_CLASS (CopyClassMembers), or for an object As Object or a Variant
+'(Base) a late member read as a value (LateMember; a call or store finds its own after). Returns 0 after
+'recording why there is none.
 Private Function FindObjectMember(Unit As SourceUnit, ByVal Base As Long, ByVal First As Long, ByVal Last As Long) As Long
   Dim Part As Long
   Dim Found As Long
   Dim ClassNode As Long
 
   Part = (First + 2)
-  ClassNode = Unit.Nodes(Base).Record
+  If IsObjectDim(Unit, Base) Then ClassNode = MemberGroup(Unit, Unit.Nodes(Base).Record) Else ClassNode = LateGroup(Unit)
   Found = FindClassMember(Unit, ClassNode, Part)
   If (Found = 0) Then
     ReportNoClassMember Unit, ClassNode, Part
@@ -1553,14 +1555,8 @@ Private Function FindObjectMember(Unit As SourceUnit, ByVal Base As Long, ByVal 
   FindObjectMember = Found
 End Function
 
-'Records that the class ClassNode (a NODE_CLASS; 0 for As Object, whose members are found when the program
-'runs) has no Public member that Token names.
+'Records that the class ClassNode (a NODE_CLASS) has no Public member that Token names.
 Private Sub ReportNoClassMember(Unit As SourceUnit, ByVal ClassNode As Long, ByVal Token As Long)
-  If (ClassNode = 0) Then
-    SetErrorAt Unit, Token, "Using the members of an object As Object (late binding, ." & TokenText(Unit, Token) & ") is not supported yet. Store the " & _
-      "object in a variable of its class first (Set X = <object>) and use X." & TokenText(Unit, Token) & "."
-    Exit Sub
-  End If
   SetErrorAt Unit, Token, TokenText(Unit, Unit.Nodes(ClassNode).Extra) & " has no Public member called " & TokenText(Unit, Token) & _
     " (VB6: Method or data member not found)."
 End Sub
@@ -1639,15 +1635,12 @@ Private Function WalkMembers(Unit As SourceUnit, Scope As NameScope, ByVal Base 
       SetErrorAt Unit, Part, TokenText(Unit, (Part - 2)) & " is " & TypeTitle(Unit.Nodes(Current).Flags, True) & ", not a record; it has no members."
       Exit Function
     End If
-    If IsVariantRecord(Unit, Unit.Nodes(Current).Record) Then
-      'Only the library's module Variants reads a Variant's parts. The members of the object one holds (late
-      'binding) come later (T19.12 step 4).
-      If Not ((Unit.Index >= Unit.FirstLibrary) And (FoldName(Unit.ModuleName) = "variants")) Then
-        SetErrorAt Unit, Part, TokenText(Unit, (Part - 2)) & " is a Variant; using the members of an object it holds (late binding, " & _
-          TokenText(Unit, (Part - 2)) & "." & TokenText(Unit, Part) & ") is not supported yet. Store the object in a variable of its class first " & _
-          "(Set X = " & TokenText(Unit, (Part - 2)) & ") and use X." & TokenText(Unit, Part) & "."
-        Exit Function
-      End If
+    If IsLateVariant(Unit, Current) Then
+      'A member of the object a Variant holds (R.V.Name; late binding): Offset stays the Variant's place. Only
+      'the library's module Variants reads a Variant's own parts.
+      Current = FindObjectMember(Unit, Current, (Part - 2), Last)
+      If (Current = 0) Then Exit Function
+      Exit Do
     End If
     Found = LookUp(Scope.Fields, MemberKey(Unit, Unit.Nodes(Current).Record, Part))
     If (Found = 0) Then
@@ -3396,8 +3389,8 @@ Private Function CheckHeldMember(Unit As SourceUnit, ByVal Node As Long) As Bool
   Dim Token As Long
 
   Token = Unit.Nodes(Node).Extra
-  ClassNode = ObjectClass(Unit, Unit.Nodes(Node).Holder)
-  If (ClassNode <> 0) Then Found = FindClassMember(Unit, ClassNode, Token)
+  ClassNode = MemberGroup(Unit, ObjectClass(Unit, Unit.Nodes(Node).Holder))
+  Found = FindClassMember(Unit, ClassNode, Token)
   If (Found = 0) Then
     ReportNoClassMember Unit, ClassNode, Token
     Exit Function
@@ -3642,7 +3635,7 @@ Private Function FindClassNode(Unit As SourceUnit, ByVal Token As Long) As Long
 
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
-    If (Unit.Nodes(Node).Kind = NODE_CLASS) Then
+    If ((Unit.Nodes(Node).Kind = NODE_CLASS) And (Unit.Nodes(Node).Flags <> 0)) Then
       If (StrComp(TokenFolded(Unit, Unit.Nodes(Node).Extra), TokenFolded(Unit, Token), vbBinaryCompare) = 0) Then
         FindClassNode = Node
         Exit Function
@@ -3722,6 +3715,18 @@ Private Function FindClassAccessor(Unit As SourceUnit, ByVal ClassNode As Long, 
   Dim Folded As String
 
   If (ClassNode = 0) Then Exit Function
+  If IsLateGroup(Unit, ClassNode) Then
+    'An object whose class is known only when the program runs: a member found by name then; a store's Let or Set
+    'takes the value (CheckPropertyStore counts the arguments again).
+    If (Accessor = PROPERTY_LET) Then
+      FindClassAccessor = LateMember(Unit, Token, LATE_LET, 1)
+    ElseIf (Accessor = PROPERTY_SET) Then
+      FindClassAccessor = LateMember(Unit, Token, LATE_SET, 1)
+    Else
+      FindClassAccessor = LateMember(Unit, Token, LATE_VALUE, 0)
+    End If
+    Exit Function
+  End If
   Folded = TokenFolded(Unit, Token)
   Node = Unit.Nodes(ClassNode).FirstChild
   Do While (Node <> 0)
@@ -3733,6 +3738,161 @@ Private Function FindClassAccessor(Unit As SourceUnit, ByVal ClassNode As Long, 
     End If
     Node = Unit.Nodes(Node).NextSibling
   Loop
+End Function
+
+'Returns the unit's NODE_CLASS for the objects whose class is known only when the program runs (an object As
+'Object, a Variant's object): Flags 0 (no class module), made the first time. Its members are made as they are
+'used (LateMember).
+Public Function LateGroup(Unit As SourceUnit) As Long
+  Dim Node As Long
+
+  Node = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Node <> 0)
+    If IsLateGroup(Unit, Node) Then
+      LateGroup = Node
+      Exit Function
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+  Node = AddNode(Unit, NODE_CLASS, 1, Unit.Root)
+  Unit.Nodes(Node).Extra = AddNameToken(Unit, "Object", 0, 0)
+  LateGroup = Node
+End Function
+
+'Tells whether a node is the unit's NODE_CLASS of late binding (LateGroup).
+Public Function IsLateGroup(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If (Node = 0) Then Exit Function
+  If (Unit.Nodes(Node).Kind <> NODE_CLASS) Then Exit Function
+  IsLateGroup = (Unit.Nodes(Node).Flags = 0)
+End Function
+
+'Returns the NODE_CLASS whose members an object of the class ClassNode has: the class's, or for 0 (As Object)
+'the group of late binding.
+Private Function MemberGroup(Unit As SourceUnit, ByVal ClassNode As Long) As Long
+  If (ClassNode = 0) Then MemberGroup = LateGroup(Unit) Else MemberGroup = ClassNode
+End Function
+
+'Tells whether a node is a member reached by late binding (LateMember).
+Public Function IsLateMember(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If (Node = 0) Then Exit Function
+  IsLateMember = IsLateGroup(Unit, Unit.Nodes(Node).Parent)
+End Function
+
+'Returns how a late member (LateMember) reaches its object's member: LATE_VALUE, LATE_CALL, LATE_LET or LATE_SET.
+Public Function LateRequest(Unit As SourceUnit, ByVal Node As Long) As Long
+  LateRequest = CLng(Unit.Nodes(Node).Value)
+End Function
+
+'Returns the member, found by its name (Token) when the program runs, of an object whose class is not known
+'before (late binding), reached in the way Request says with Count arguments: a procedure under the unit's
+'LateGroup that takes each argument as a ByRef Variant (a variable passed itself is linked, so the member can
+'change it, as in VB6) and gives a Variant (LATE_VALUE, LATE_CALL; a Function), or that takes the value as its
+'last argument (LATE_LET, LATE_SET; a Property Let or Set). One node for each name, request and count
+'(modEmit writes the procedure: it passes the arguments on to the object's class, modLate).
+Public Function LateMember(Unit As SourceUnit, ByVal Token As Long, ByVal Request As Long, ByVal Count As Long) As Long
+  Dim Group As Long
+  Dim Node As Long
+  Dim Child As Long
+  Dim Index As Long
+  Dim Folded As String
+  Dim VariantRecord As Long
+
+  Group = LateGroup(Unit)
+  Folded = TokenFolded(Unit, Token)
+  Node = Unit.Nodes(Group).FirstChild
+  Do While (Node <> 0)
+    If ((Unit.Nodes(Node).Flags = Count) And (LateRequest(Unit, Node) = Request)) Then
+      If (StrComp(TokenFolded(Unit, Unit.Nodes(Node).Extra), Folded, vbBinaryCompare) = 0) Then
+        LateMember = Node
+        Exit Function
+      End If
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+  VariantRecord = FindVariantRecord(Unit)
+  If ((Request = LATE_LET) Or (Request = LATE_SET)) Then
+    Node = AddNode(Unit, NODE_SUB, Token, Group)
+    If (Request = LATE_LET) Then Unit.Nodes(Node).Accessor = PROPERTY_LET Else Unit.Nodes(Node).Accessor = PROPERTY_SET
+  Else
+    Node = AddNode(Unit, NODE_FUNCTION, Token, Group)
+  End If
+  Unit.Nodes(Node).Extra = Token
+  Unit.Nodes(Node).Flags = Count
+  Unit.Nodes(Node).Value = CStr(Request)
+  For Index = 1 To Count
+    Child = AddNode(Unit, NODE_DIM, AddNameToken(Unit, "Argument" & CStr(Index), 0, 0), Node)
+    Unit.Nodes(Child).Flags = TYPE_RECORD
+    Unit.Nodes(Child).Record = VariantRecord
+    Unit.Nodes(Child).Link = PARAMETER_BYREF
+    Unit.Nodes(Child).Extra = AddNameToken(Unit, "Variant", 0, 0)
+  Next Index
+  If (Unit.Nodes(Node).Kind = NODE_FUNCTION) Then
+    Child = AddNode(Unit, NODE_DIM, Token, Node)
+    Unit.Nodes(Child).Flags = TYPE_RECORD
+    Unit.Nodes(Child).Record = VariantRecord
+    Unit.Nodes(Child).Extra = AddNameToken(Unit, "Variant", 0, 0)
+    Unit.Nodes(Node).Link = Child
+  End If
+  LateMember = Node
+End Function
+
+'Returns the late member (LateMember) a call through an object As Object or a Variant (CallNode; Token: the
+'member's name) reaches: called as a statement, or read as a value, with as many arguments as it has. Returns
+'0 after recording that an argument is named or left out before others (not supported yet).
+Private Function LateCallMember(Unit As SourceUnit, ByVal CallNode As Long, ByVal Token As Long) As Long
+  Dim Request As Long
+
+  If Not CheckLateArguments(Unit, CallNode, Token) Then Exit Function
+  If (Unit.Nodes(CallNode).Flags = 1) Then Request = LATE_CALL Else Request = LATE_VALUE
+  LateCallMember = LateMember(Unit, Token, Request, CountArguments(Unit, CallNode))
+End Function
+
+'Checks the arguments of a call or store through an object As Object or a Variant (CallNode; Token: the
+'member's name): none named, none left out before others (not supported yet). Returns False after recording
+'an error.
+Private Function CheckLateArguments(Unit As SourceUnit, ByVal CallNode As Long, ByVal Token As Long) As Boolean
+  Dim Argument As Long
+
+  Argument = Unit.Nodes(CallNode).FirstChild
+  Do While (Argument <> 0)
+    If (Unit.Nodes(Argument).Qualifier <> 0) Then
+      SetErrorAt Unit, Unit.Nodes(Argument).Qualifier, "Named arguments in a call through an object As Object or a Variant (late binding, ." & TokenText(Unit, Token) & _
+        ") are not supported yet."
+      Exit Function
+    End If
+    If (Unit.Nodes(Argument).FirstChild = 0) Then
+      SetErrorAt Unit, Unit.Nodes(Argument).Token, "Leaving out an argument before others in a call through an object As Object or a Variant (late binding, ." & _
+        TokenText(Unit, Token) & ") is not supported yet."
+      Exit Function
+    End If
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+  CheckLateArguments = True
+End Function
+
+'Tells whether the object a call of a late member (LateMember) is made with is held in a Variant (V.Name,
+'R.V.Name, Module1.V.Name; not an object As Object): Found is the Dim FindPath returned for the call's name,
+'written from First to Last (the member).
+Private Function IsHeldInVariant(Unit As SourceUnit, Scope As NameScope, ByVal Found As Long, ByVal First As Long, ByVal Last As Long) As Boolean
+  Dim Member As Long
+  Dim Offset As Long
+  Dim Holder As Long
+
+  If ((Last - 2) = First) Then
+    IsHeldInVariant = IsVariantDim(Unit, Found)
+    Exit Function
+  End If
+  Holder = FindPath(Unit, Scope, First, (Last - 2), Member, Offset)
+  If (Member <> 0) Then Holder = Member
+  If (Holder = 0) Then Exit Function
+  IsHeldInVariant = IsVariantDim(Unit, Holder)
+End Function
+
+'Tells whether a node is a single Variant (not an array) whose object's members a program reaches by late
+'binding: any but the library's module Variants, which reads a Variant's own parts (Kind, Number, Text).
+Private Function IsLateVariant(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If Not IsVariantDim(Unit, Node) Then Exit Function
+  IsLateVariant = Not ((Unit.Index >= Unit.FirstLibrary) And (FoldName(Unit.ModuleName) = "variants"))
 End Function
 
 'Tells whether a node is a member of a class reached through an object (a copy under a NODE_CLASS).
@@ -4618,6 +4778,8 @@ Private Function CheckPropertyStore(Unit As SourceUnit, Scope As NameScope, ByVa
   Dim CallNode As Long
   Dim Argument As Long
   Dim Value As Long
+  Dim Offset As Long
+  Dim InVariant As Boolean
 
   Handled = False
   Holder = 0
@@ -4656,8 +4818,33 @@ Private Function CheckPropertyStore(Unit As SourceUnit, Scope As NameScope, ByVa
     CheckPropertyStore = False
     Exit Function
   End If
+  If (Found = 0) Then
+    'A member reached by late binding through more than one dot (R.V.Name = 1, Module1.Kept.Name = 1).
+    If (Target = 0) Then
+      Found = FindLatePathStore(Unit, Scope, Unit.Nodes(Statement).Qualifier, Token, Accessor, Holder, Offset, InVariant)
+    ElseIf (Unit.Nodes(Target).Kind = NODE_CALL) Then
+      Found = FindLatePathStore(Unit, Scope, Unit.Nodes(Target).Qualifier, Token, Accessor, Holder, Offset, InVariant)
+    End If
+    If HasError(Unit) Then
+      CheckPropertyStore = False
+      Exit Function
+    End If
+  ElseIf IsVariantDim(Unit, Holder) Then
+    InVariant = True
+  End If
   If (Found = 0) Then Exit Function
   CheckPropertyStore = False
+  If IsLateMember(Unit, Found) Then
+    'Late binding: the Let or Set with the target's arguments and the value; the object a Variant holds.
+    If InVariant Then Unit.Nodes(CallNode).HeldInVariant = 1
+    Unit.Nodes(CallNode).Offset = Offset
+    If (Target <> 0) Then
+      If (Unit.Nodes(Target).Kind = NODE_CALL) Then
+        If Not CheckLateArguments(Unit, Target, Token) Then Exit Function
+        Found = LateMember(Unit, Token, LateRequest(Unit, Found), (CountArguments(Unit, Target) + 1))
+      End If
+    End If
+  End If
   Value = Unit.Nodes(CallNode).FirstChild
   Unit.Nodes(Value).Kind = NODE_ARGUMENT
   Unit.Nodes(Value).Parent = CallNode
@@ -4727,8 +4914,14 @@ Private Function FindPropertyStore(Unit As SourceUnit, Scope As NameScope, ByVal
     Base = FindVariable(Unit, Scope, Qualifier)
     If HasError(Unit) Then Exit Function
     If (Base <> 0) Then
-      If Not IsObjectDim(Unit, Base) Then Exit Function
-      Found = FindClassAccessor(Unit, Unit.Nodes(Base).Record, Token, Accessor)
+      If IsObjectDim(Unit, Base) Then
+        Found = FindClassAccessor(Unit, MemberGroup(Unit, Unit.Nodes(Base).Record), Token, Accessor)
+      ElseIf IsLateVariant(Unit, Base) Then
+        'The object a Variant holds (V.Name = 1; late binding).
+        Found = FindClassAccessor(Unit, LateGroup(Unit), Token, Accessor)
+      Else
+        Exit Function
+      End If
       Holder = Base
     Else
       Module = LookUp(Scope.Modules, TokenFolded(Unit, Qualifier))
@@ -4743,6 +4936,26 @@ Private Function FindPropertyStore(Unit As SourceUnit, Scope As NameScope, ByVal
   'The library's names for setting the clock (Date=, AddLibraryAliases) are Subs of their own.
   If (Unit.Nodes(Found).Accessor <> Accessor) Then Exit Function
   FindPropertyStore = Found
+End Function
+
+'Finds the Let or Set (Accessor) of a member reached by late binding through a name with more than one dot
+'(Qualifier to Token: R.V.Name, R.O.Name, Module1.Kept.Name), the way a read finds it (FindPath): Holder = the
+'variable (a record, or the module's Variant or object), Offset = the place of the object or Variant in it,
+'InVariant whether that is a Variant. Returns 0 when the target is no such member (the store's own checks
+'follow), or after recording an error.
+Private Function FindLatePathStore(Unit As SourceUnit, Scope As NameScope, ByVal Qualifier As Long, ByVal Token As Long, ByVal Accessor As Long, Holder As Long, Offset As Long, InVariant As Boolean) As Long
+  Dim Base As Long
+  Dim Member As Long
+
+  If (Qualifier = 0) Then Exit Function
+  If ((Token - Qualifier) < 4) Then Exit Function
+  If IsMe(Unit, Qualifier) Then Exit Function
+  Base = FindPath(Unit, Scope, Qualifier, Token, Member, Offset)
+  If (Base = 0) Then Exit Function
+  If Not IsLateMember(Unit, Member) Then Exit Function
+  Holder = Base
+  InVariant = IsHeldInVariant(Unit, Scope, Base, Qualifier, Token)
+  FindLatePathStore = FindClassAccessor(Unit, LateGroup(Unit), Token, Accessor)
 End Function
 
 'Checks that a store through a property (CallNode: its call, the value the last argument) gives its Let or Set
@@ -4878,7 +5091,7 @@ Private Sub LowerMemberRun(Unit As SourceUnit, Scope As NameScope, ByVal Owner A
   Dim Previous As Long
 
   Inner = Unit.Nodes(Owner).FirstChild
-  If IsObjectValue(Unit, Inner) Then ClassNode = ObjectClass(Unit, Inner) Else ClassNode = StaticObjectClass(Unit, Scope, Inner)
+  If IsObjectValue(Unit, Inner) Then ClassNode = MemberGroup(Unit, ObjectClass(Unit, Inner)) Else ClassNode = StaticObjectClass(Unit, Scope, Inner)
   If HasError(Unit) Then Exit Sub
   For Part = Unit.Nodes(Owner).Token To (Unit.Nodes(Owner).Extra - 2) Step 2
     If (ClassNode = 0) Then Exit Sub
@@ -4902,7 +5115,18 @@ Private Function MemberClass(Unit As SourceUnit, ByVal Member As Long) As Long
   If (Member = 0) Then Exit Function
   If (Unit.Nodes(Member).Kind = NODE_FUNCTION) Then Member = Unit.Nodes(Member).Link
   If (Member = 0) Then Exit Function
-  If IsObjectDim(Unit, Member) Then MemberClass = Unit.Nodes(Member).Record
+  MemberClass = ObjectGroupOf(Unit, Member)
+End Function
+
+'Returns the NODE_CLASS whose members the object a Dim holds has (a variable, field or Function value): its
+'class's, or the group of late binding (LateGroup) for one As Object or a Variant; 0 for any other Dim.
+Private Function ObjectGroupOf(Unit As SourceUnit, ByVal Node As Long) As Long
+  If (Node = 0) Then Exit Function
+  If IsObjectDim(Unit, Node) Then
+    ObjectGroupOf = MemberGroup(Unit, Unit.Nodes(Node).Record)
+  ElseIf IsLateVariant(Unit, Node) Then
+    ObjectGroupOf = LateGroup(Unit)
+  End If
 End Function
 
 'Finds where the first object stands in a reference written with dots (First to Last, the names every second
@@ -4949,18 +5173,18 @@ Private Function FindChainBase(Unit As SourceUnit, Scope As NameScope, ByVal Fir
     If IsProcedure(Unit, Found) Then
       If (Unit.Nodes(Found).Kind <> NODE_FUNCTION) Then Exit Function
       If (RequiredCount(Unit, Found) <> 0) Then Exit Function
-      If Not IsObjectDim(Unit, Unit.Nodes(Found).Link) Then Exit Function
+      If (ObjectGroupOf(Unit, Unit.Nodes(Found).Link) = 0) Then Exit Function
       BaseEnd = Part
       BaseKind = NODE_CALL
-      FindChainBase = Unit.Nodes(Unit.Nodes(Found).Link).Record
+      FindChainBase = ObjectGroupOf(Unit, Unit.Nodes(Found).Link)
       Exit Function
     End If
     If (Unit.Nodes(Found).Kind <> NODE_DIM) Then Exit Function
     If (Unit.Nodes(Found).Bounds <> 0) Then Exit Function
-    If IsObjectDim(Unit, Found) Then
+    If (ObjectGroupOf(Unit, Found) <> 0) Then
       BaseEnd = Part
       BaseKind = NODE_NAME
-      FindChainBase = Unit.Nodes(Found).Record
+      FindChainBase = ObjectGroupOf(Unit, Found)
       Exit Function
     End If
     If (Unit.Nodes(Found).Flags <> TYPE_RECORD) Then Exit Function
@@ -4987,7 +5211,7 @@ Private Function StaticObjectClass(Unit As SourceUnit, Scope As NameScope, ByVal
       If (Unit.Nodes(Node).Qualifier = 0) Then
         Found = FindVariable(Unit, Scope, Unit.Nodes(Node).Token)
         If (Found = 0) Then Exit Function
-        If IsObjectDim(Unit, Found) Then StaticObjectClass = Unit.Nodes(Found).Record
+        If (Unit.Nodes(Found).Kind = NODE_DIM) Then StaticObjectClass = ObjectGroupOf(Unit, Found)
       ElseIf Not SymbolIs(Unit, Unit.Nodes(Node).Qualifier, ".") Then
         StaticObjectClass = StaticChainClass(Unit, Scope, Unit.Nodes(Node).Qualifier, Unit.Nodes(Node).Token)
       End If
@@ -5003,12 +5227,19 @@ Private Function StaticObjectClass(Unit As SourceUnit, Scope As NameScope, ByVal
         If (Found <> 0) Then
           If (Unit.Nodes(Found).Kind <> NODE_DIM) Then Exit Function
           If (Unit.Nodes(Found).Bounds = 0) Then Exit Function
-          If (Unit.Nodes(Found).Flags = TYPE_OBJECT) Then StaticObjectClass = Unit.Nodes(Found).Record
+          If (Unit.Nodes(Found).Flags = TYPE_OBJECT) Then
+            StaticObjectClass = MemberGroup(Unit, Unit.Nodes(Found).Record)
+          ElseIf (Unit.Nodes(Found).Flags = TYPE_RECORD) Then
+            'An element of an array of Variants: the object it holds (late binding, A(1).Name = 1).
+            If IsVariantRecord(Unit, Unit.Nodes(Found).Record) Then
+              If Not ((Unit.Index >= Unit.FirstLibrary) And (FoldName(Unit.ModuleName) = "variants")) Then StaticObjectClass = LateGroup(Unit)
+            End If
+          End If
         Else
           Found = LookUpProcedure(Unit, Scope, Unit.Nodes(Node).Token)
           If (Found = 0) Then Exit Function
           If (Unit.Nodes(Found).Kind <> NODE_FUNCTION) Then Exit Function
-          If IsObjectDim(Unit, Unit.Nodes(Found).Link) Then StaticObjectClass = Unit.Nodes(Unit.Nodes(Found).Link).Record
+          StaticObjectClass = ObjectGroupOf(Unit, Unit.Nodes(Found).Link)
         End If
       End If
     Case NODE_MEMBER
@@ -5134,8 +5365,13 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
     If (Unit.Nodes(Unit.Nodes(CallNode).Extra).Holder <> 0) Then
       'A procedure of the object a call gives (Make().Twice(2)): called with that object.
       Unit.Nodes(CallNode).Holder = Unit.Nodes(Unit.Nodes(CallNode).Extra).Holder
-      ClassNode = ObjectClass(Unit, Unit.Nodes(CallNode).Holder)
-      If (ClassNode <> 0) Then Found = FindClassMember(Unit, ClassNode, Token)
+      ClassNode = MemberGroup(Unit, ObjectClass(Unit, Unit.Nodes(CallNode).Holder))
+      If IsLateGroup(Unit, ClassNode) Then
+        Found = LateCallMember(Unit, CallNode, Token)
+        If (Found = 0) Then Exit Function
+      Else
+        Found = FindClassMember(Unit, ClassNode, Token)
+      End If
       If (Found = 0) Then
         ReportNoClassMember Unit, ClassNode, Token
         Exit Function
@@ -5167,6 +5403,12 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
       Unit.Nodes(CallNode).Offset = Offset
       Found = Member
       Member = 0
+      If IsLateMember(Unit, Found) Then
+        'Late binding: the member called with its arguments, as a statement or for its value.
+        If IsHeldInVariant(Unit, Scope, Unit.Nodes(CallNode).Holder, Unit.Nodes(CallNode).Qualifier, Token) Then Unit.Nodes(CallNode).HeldInVariant = 1
+        Found = LateCallMember(Unit, CallNode, Token)
+        If (Found = 0) Then Exit Function
+      End If
     End If
     If (Member <> 0) Then
       If (Unit.Nodes(Member).Bounds <> 0) Then
@@ -7443,6 +7685,9 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
                 'A Function of the object a variable holds, without parentheses (X.Self): called with it
                 '(Offset: the object's place in a record, R.First.Self, else 0).
                 Unit.Nodes(Node).Holder = Found
+                If IsLateMember(Unit, Member) Then
+                  If IsHeldInVariant(Unit, Scope, Found, Unit.Nodes(Node).Qualifier, Token) Then Unit.Nodes(Node).HeldInVariant = 1
+                End If
                 Found = Member
                 Member = 0
               End If
@@ -7548,6 +7793,11 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
       Case NODE_IS
         If Not CheckIs(Unit, Node, Kinds) Then Exit Function
       Case NODE_MEMBER
+        If (Unit.Nodes(Node).Token = Unit.Nodes(Node).Extra) Then
+          'A member of the object a Variant gives (Make("x").Thing.Name, A(1).Name for an array of Variants; late
+          'binding): the Variant is read as that object. Only the library's module Variants reads a Variant's parts.
+          If Not ((Unit.Index >= Unit.FirstLibrary) And (FoldName(Unit.ModuleName) = "variants")) Then ReadAsObject Unit, Unit.Nodes(Node).FirstChild, Kinds
+        End If
         If (Kinds(Unit.Nodes(Node).FirstChild) = VALUE_OBJECT) Then
           'A member of the object a call or an element gives: a procedure with arguments (Make().Twice(2)) goes
           'with the call after the member, which takes the object (CheckCall); a Function without them
@@ -7565,8 +7815,9 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
           Exit Function
         End If
         If (Unit.Nodes(Node).Holder <> 0) Then
-          'Checked with its call; a field of the object that is a Variant (A(1).Value) is read as one.
-          If ((Unit.Nodes(Node).Kind = NODE_MEMBER) And (Unit.Nodes(Node).Index = 0)) Then
+          'Checked with its call; a field of the object that is a Variant (A(1).Value) is read as one, and so is
+          'the Variant a Function without arguments gives (CheckHeldMember made it the call: X.Kid.Thing).
+          If (((Unit.Nodes(Node).Kind = NODE_MEMBER) Or (Unit.Nodes(Node).Kind = NODE_CALL)) And (Unit.Nodes(Node).Index = 0)) Then
             If Not CheckRecordUse(Unit, Scope, Node, Top) Then Exit Function
           End If
         ElseIf ((Unit.Nodes(Unit.Nodes(Node).Member).Bounds <> 0) And (Unit.Nodes(Node).Index = 0)) Then
@@ -7624,10 +7875,13 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
       Exit Function
     End If
   End If
-  'A Variant whose value is read where that is not supported yet (an operator but &).
+  'A Variant whose value is read where that is not supported yet (an operator but &). A call statement's
+  'Function value is not used (O.Twice 4, late binding).
   For Node = First To Top
     If (VariantReadType(Unit, Node) = READ_VARIANT_PENDING) Then
-      If Not ((Node = Top) And (Reading = READ_VARIANT_PENDING)) Then
+      If (Node = Top) And (Unit.Nodes(Top).Flags = 1) And ((Unit.Nodes(Top).Kind = NODE_CALL) Or (Unit.Nodes(Top).Kind = NODE_NAME)) Then
+        'Not read.
+      ElseIf Not ((Node = Top) And (Reading = READ_VARIANT_PENDING)) Then
         If (Unit.Nodes(Node).Kind = NODE_VARIANT_OPERATION) Then
           SetErrorAt Unit, ExpressionStart(Unit, Node), "This " & TokenText(Unit, Unit.Nodes(Node).Token) & " has a Variant, so it gives a Variant; " & _
             "using that here is not supported yet (so far it can be stored, passed, calculated with, compared, given to string functions and Select Case, and used as a condition)."

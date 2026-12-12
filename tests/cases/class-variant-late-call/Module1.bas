@@ -5,6 +5,8 @@ Public Made As Long
 
 Sub Main()
   Dim V As Variant
+  On Error Resume Next
   Set V = New Class1
   V.Run
+  Console.WriteLine "run err " & Err.Number
 End Sub

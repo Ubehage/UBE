@@ -1,5 +1,18 @@
 UBE: list of changes, newest first.
 
+- **0.0.124** (2026-12-12): Late binding.
+  - The members of an object `As Object`, and of the object a Variant holds, are found by name when the
+    program runs: `O.Name = "a"`, `O.Run`, `O.Twice(21)`, `O.Item(2) = "two"`, `Set O.Partner = X`,
+    `V.Name`, `O.Make("x").Twice(5)`; also through a record, an array element or a module's variable.
+  - Arguments are converted as in any call; Optional ones may be left out at the end; a variable passed
+    ByRef changes, one in parentheses does not; an error the member raises reaches the caller.
+  - VB6's errors, measured: 91 for Nothing, 424 for a Variant without an object, 438 for no such Public member,
+    449 for too few arguments, 450 or 451 for too many or a use the member has not (Let on a Function, Set on
+    a property without Set), 13 for a value that does not convert.
+  - Not yet: named arguments, an argument left out before others (refused when compiling); a member with a
+    ParamArray or an array parameter cannot be reached late yet (error 438).
+  - A call statement of a Function that gives a Variant is allowed now (its value is not used).
+
 - **0.0.123** (2026-12-12): `As Object`.
   - A variable, parameter, Function, array, record member or field declared `As Object` holds an object of
     any class (or Nothing): `Dim O As Object`, `Set O = New Kid`, `Set O = New Other`.
