@@ -1,5 +1,8 @@
 UBE: list of changes, newest first.
 
+- **0.0.109** (2026-12-12): Null in `Year`, `Month`, `Day`, `Hour`, `Minute`, `Second`, `Weekday` and `StrConv`.
+  - Fixed: given a Variant that holds Null they gave error 94; now they give Null, as in VB6. Other values
+    work as before.
 - **0.0.108** (2026-12-12): `Fix`, `Int`, `Abs`, `Sgn`, `Round` and `Str` of a Variant work as in VB6.
   - Fixed: they made a Variant's value a whole number first, so `V = 3.9: Fix(V)` gave 4 and `Sgn(V)` of 0.5
     gave 0. Now `Fix(V)` is 3, and the result keeps the Variant's type (a Single stays a Single, a Date a Date).

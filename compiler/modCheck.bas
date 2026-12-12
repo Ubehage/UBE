@@ -3742,7 +3742,8 @@ End Function
 'goes to AbsCurrency and the like in Math (RoundCurrency too), and Str of one to StringStrCurrency. A Date goes
 'to AbsDate, SgnDate, IntDate and FixDate in Math and StringRoundDate in Strings. A Variant goes to
 'VariantAbs, VariantSgn, VariantInt, VariantFix, VariantRound and VariantStr in Variants (since 0.0.108),
-'which give VB6's type and Null for Null. Every other call keeps Procedure. Returns 0 after recording that the
+'which give VB6's type and Null for Null; so do Year, Month, Day, Hour, Minute, Second, Weekday and StrConv
+'of a Variant, to VariantYear and the like (since 0.0.109; Null gives Null there). Every other call keeps Procedure. Returns 0 after recording that the
 'library has no such version, or an error.
 Private Function FloatVersion(Unit As SourceUnit, ByVal CallNode As Long, ByVal Procedure As Long, Kinds() As Long) As Long
   Dim Name As String
@@ -3769,6 +3770,11 @@ Private Function FloatVersion(Unit As SourceUnit, ByVal CallNode As Long, ByVal 
       Home = "strings"
       Module = "Strings"
       Version = "StringStr"
+    Case "year", "month", "day", "hour", "minute", "second", "weekday"
+      'Only a Variant has a version of its own (Module stays "").
+      Home = "dates"
+    Case "strconv"
+      Home = "strings"
     Case Else
       Exit Function
   End Select
@@ -3788,6 +3794,7 @@ Private Function FloatVersion(Unit As SourceUnit, ByVal CallNode As Long, ByVal 
     End If
     Exit Function
   End If
+  If (Len(Module) = 0) Then Exit Function
   If (Kinds(Top) = VALUE_STRING) Then Numeric = TYPE_DOUBLE Else Numeric = Unit.Nodes(Top).Numeric
   If ((Version = "StringStr") And (Kinds(Top) = VALUE_BOOLEAN)) Then
     Numeric = TYPE_BOOLEAN

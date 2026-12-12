@@ -1,0 +1,4 @@
+# Year, Month, Day, Hour, Minute, Second, Weekday and StrConv of a Variant give Null for Null, as VB6 (0.0.109; measured 2026-12-12).
+compiler-exit = 0
+program-exit = 0
+program-output = output.txt

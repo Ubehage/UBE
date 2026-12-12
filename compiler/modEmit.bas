@@ -1668,7 +1668,8 @@ End Function
 'program never crashes from calling too deep. The check reads the address of the caller's frame
 '(llvm.stacksave made LLVM's inlining very slow on long chains of calls; measured 2026-12-08), and calls are
 'notail, so LLVM cannot turn endless recursion into an endless loop. A call of the library's Variant version of
-'Fix, Int, Abs, Sgn, Round or Str (KeepsError) keeps the program's Err, as VB6's functions do.
+'Fix, Int, Abs, Sgn, Round, Str, Year, Month, Day, Hour, Minute, Second, Weekday or StrConv (KeepsError)
+'keeps the program's Err, as VB6's functions do.
 Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode As Long, ByVal Procedure As Long, ByVal Prefix As String) As String
   Dim Saved As String
   Dim Name As String
@@ -1741,11 +1742,13 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
   If (Len(Saved) > 0) Then EmitRestoreError State, Saved
 End Function
 
-'Tells whether a procedure is one of the library's Variant versions of Fix, Int, Abs, Sgn, Round and Str
+'Tells whether a procedure is one of the library's Variant versions of Fix, Int, Abs, Sgn, Round, Str, the
+'date functions and StrConv
 '(std-lib\Variants.bas), which use On Error and so clear Err: the caller keeps the program's Err around them.
 Private Function KeepsError(Unit As SourceUnit, ByVal Procedure As Long) As Boolean
   Select Case TokenFolded(Unit, Unit.Nodes(Procedure).Extra)
-    Case "variantfix", "variantint", "variantabs", "variantsgn", "variantround", "variantstr"
+    Case "variantfix", "variantint", "variantabs", "variantsgn", "variantround", "variantstr", "variantyear", "variantmonth", "variantday", _
+      "varianthour", "variantminute", "variantsecond", "variantweekday", "variantstrconv"
       KeepsError = (FindLibraryProcedure(Unit, "variants", TokenFolded(Unit, Unit.Nodes(Procedure).Extra)) = Procedure)
   End Select
 End Function

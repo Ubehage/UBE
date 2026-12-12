@@ -1104,6 +1104,115 @@ Failed:
   Err.Raise Err.Number
 End Function
 
+'Year, Month, Day, Hour, Minute, Second and Weekday, and StrConv, of a Variant (since 0.0.109; the compiler
+'calls these instead of the Dates and Strings functions when the argument is a Variant: modCheck's
+'FloatVersion): Null gives Null (VB6, measured 2026-12-12); any other value is read as a Date (or a String)
+'and goes to the typed function. They use On Error; the compiler keeps the program's Err (EmitCall).
+
+'Returns Year of a Variant: Null for Null, else Year of it read as a Date (an Integer).
+Private Function VariantYear(Value As Variant) As Variant
+  On Error GoTo Failed
+  If (Value.Kind = 1) Then
+    VariantYear = Null
+  Else
+    VariantYear = Year(VariantToDate(Value))
+  End If
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns Month of a Variant: Null for Null, else Month of it read as a Date (an Integer).
+Private Function VariantMonth(Value As Variant) As Variant
+  On Error GoTo Failed
+  If (Value.Kind = 1) Then
+    VariantMonth = Null
+  Else
+    VariantMonth = Month(VariantToDate(Value))
+  End If
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns Day of a Variant: Null for Null, else Day of it read as a Date (an Integer).
+Private Function VariantDay(Value As Variant) As Variant
+  On Error GoTo Failed
+  If (Value.Kind = 1) Then
+    VariantDay = Null
+  Else
+    VariantDay = Day(VariantToDate(Value))
+  End If
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns Hour of a Variant: Null for Null, else Hour of it read as a Date (an Integer).
+Private Function VariantHour(Value As Variant) As Variant
+  On Error GoTo Failed
+  If (Value.Kind = 1) Then
+    VariantHour = Null
+  Else
+    VariantHour = Hour(VariantToDate(Value))
+  End If
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns Minute of a Variant: Null for Null, else Minute of it read as a Date (an Integer).
+Private Function VariantMinute(Value As Variant) As Variant
+  On Error GoTo Failed
+  If (Value.Kind = 1) Then
+    VariantMinute = Null
+  Else
+    VariantMinute = Minute(VariantToDate(Value))
+  End If
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns Second of a Variant: Null for Null, else Second of it read as a Date (an Integer).
+Private Function VariantSecond(Value As Variant) As Variant
+  On Error GoTo Failed
+  If (Value.Kind = 1) Then
+    VariantSecond = Null
+  Else
+    VariantSecond = Second(VariantToDate(Value))
+  End If
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns Weekday of a Variant: Null for Null, else Weekday of it read as a Date (an Integer).
+Private Function VariantWeekday(Value As Variant, Optional ByVal FirstDayOfWeek As Long = 1) As Variant
+  On Error GoTo Failed
+  If (Value.Kind = 1) Then
+    VariantWeekday = Null
+  Else
+    VariantWeekday = Weekday(VariantToDate(Value), FirstDayOfWeek)
+  End If
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns StrConv of a Variant: Null for Null, else StrConv of its text (a String).
+Private Function VariantStrConv(Value As Variant, ByVal Conversion As Long, Optional ByVal LocaleID As Long = 0) As Variant
+  On Error GoTo Failed
+  If (Value.Kind = 1) Then
+    VariantStrConv = Null
+  Else
+    VariantStrConv = StrConv(VariantToString(Value), Conversion, LocaleID)
+  End If
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
 'Returns the result of a string function given a Variant (the compiler calls it for each; Operation: the
 'function, 1 Mid, 2 Left, 3 Right, 4 InStr, 5 StrComp, 6 String, 7 Hex, 8 CStr, 9 CLng, 10 UCase, 11 LCase,
 '12 Trim, 13 LTrim, 14 RTrim, 15 Space; plus 100 times how many arguments were given; plus 1000 when it was
