@@ -1,5 +1,12 @@
 UBE: list of changes, newest first.
 
+- **0.0.106** (2026-12-12): The Mid statement on a Variant, and Join of a Variant array, as in VB6.
+  - `Mid(V, 2, 1) = "x"` works on a Variant variable, an element of a Variant array and a Variant member of
+    a record: the Variant becomes its text first, so 12345 gives "1x345" and True "Xrue". Null is error 94
+    (the Variant stays Null); Empty becomes "" and then gives error 5.
+  - `Join(A, ", ")` joins a Variant array, each element as its text; a Null element is error 94, an Empty
+    one "".
+  - The messages for Join of an array of numbers or records now name the type and say what VB6 does.
 - **0.0.105** (2026-12-12): `ParamArray`, as in VB6.
   - `Function Total(ParamArray Values() As Variant)` takes any number of arguments: `Total(1, 2.5, "3")`
     is 6.5. They arrive as an array of Variants from 0 (also under `Option Base 1`); with none, `UBound`

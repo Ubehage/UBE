@@ -2049,6 +2049,7 @@ Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Nod
   Dim Slot As String
   Dim Result As String
   Dim Position As Long
+  Dim Saved As String
 
   If (Unit.Nodes(Node).Extra = STRING_FUNCTION_CLNG_NUMBER) Then
     State.Values(Node) = EmitLongCheck(State, State.Values(Unit.Nodes(Unit.Nodes(Node).FirstChild).FirstChild), Prefix)
@@ -2093,6 +2094,14 @@ Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Nod
     Result = EmitStringCall(Unit, State, FoldName(StringFunctionRoutine(Unit.Nodes(Node).Extra)), Arguments, Prefix)
     AddLine State, "  " & Result & ".wide = sext " & ReturnType(Unit, FindLibraryProcedure(Unit, "strings", FoldName(StringFunctionRoutine(Unit.Nodes(Node).Extra)))) & " " & Result & " to i128"
     State.Values(Node) = Result & ".wide"
+  ElseIf (StringFunctionModule(Unit.Nodes(Node).Extra) = "Variants") Then
+    'Join of a Variant array: the routine uses On Error, which clears Err; the program's Err is kept.
+    Slot = "%c" & CStr(Node)
+    AddTempSlot State, Slot
+    Saved = EmitSaveError(State)
+    State.Values(Node) = EmitLibraryCall(Unit, State, "variants", FoldName(StringFunctionRoutine(Unit.Nodes(Node).Extra)), Arguments, Prefix)
+    EmitRestoreError State, Saved
+    AddLine State, "  store i64 " & State.Values(Node) & ", ptr " & Slot
   Else
     Slot = "%c" & CStr(Node)
     AddTempSlot State, Slot
@@ -2158,6 +2167,7 @@ Private Sub EmitMidStatement(Unit As SourceUnit, State As EmitState, ByVal State
   Dim Element As Long
   Dim Place As String
   Dim Again As String
+  Dim Saved As String
 
   If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
   EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Prefix
@@ -2179,6 +2189,15 @@ Private Sub EmitMidStatement(Unit As SourceUnit, State As EmitState, ByVal State
   'the array.
   Again = RefindTarget(Unit, State, Element, Prefix)
   If (Len(Again) > 0) Then Place = "ptr " & Again
+  If (Unit.Nodes(Unit.Nodes(Target).FirstChild).Size = MID_TARGET_VARIANT) Then
+    'A Variant becomes its text first (Null: error 94, unchanged; VB6), the routine keeping the program's Err;
+    'then its Text (at 16) is the String that changes.
+    Saved = EmitSaveError(State)
+    Call EmitLibraryCall(Unit, State, "variants", "variantmaketext", Place, Prefix)
+    EmitRestoreError State, Saved
+    AddLine State, "  " & Address & ".text = getelementptr i8, " & Place & ", i64 16"
+    Place = "ptr " & Address & ".text"
+  End If
   AddLine State, "  " & Address & " = load i64, " & Place
   Arguments = "i64 " & Address & Arguments
   Call EmitStringCall(Unit, State, "stringput", Arguments, Prefix)

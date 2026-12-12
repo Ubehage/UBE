@@ -196,6 +196,8 @@ Public Const STRING_FUNCTION_JOIN As Long = 14         'Join(A, Separator) of a 
 Public Const STRING_FUNCTION_JOIN_SPACED As Long = 15  'Join(A): " " between the elements (set by the checks)
 Public Const STRING_FUNCTION_ERR_TEXT As Long = 16     'Err.Description: the text of Err.Number (no arguments)
 Public Const STRING_FUNCTION_HEX As Long = 17          'Hex$ of a whole number
+Public Const STRING_FUNCTION_JOIN_VARIANT As Long = 18 'Join(A, Separator) of a Variant array (set by the checks)
+Public Const STRING_FUNCTION_JOIN_VARIANT_SPACED As Long = 19 'Join(A) of a Variant array (set by the checks)
 
 'UBE's built-in constants (VB6's): their places in SourceUnit.BuiltInConstants.
 Public Const BUILT_IN_VBCR As Long = 1
@@ -239,6 +241,9 @@ Public Const CONVERT_VARIANT_COPY As Long = 5
 Public Const READ_VARIANT_PENDING As Long = -1     'its user is not checked yet (an argument, an operand of &)
 Public Const READ_VARIANT_CONDITION As Long = 100  'a condition: a Boolean, Null counts as False (VB6)
 Public Const READ_VARIANT_TEXT As Long = 101       'an operand of &: a String, Null counts as "" (VB6)
+'Size of the first NODE_ARGUMENT of a NODE_MID_TARGET whose String is in a Variant: the Variant becomes its
+'text first (the library's VariantMakeText), then its characters change (EmitMidStatement).
+Public Const MID_TARGET_VARIANT As Long = 1
 'Length of a parameter declared ByVal As Variant: it is passed as the address of a copy the caller makes (its
 'Link is PARAMETER_BYREF, so the procedure uses it as it uses a ByRef one).
 Public Const PASSED_AS_COPY As Long = 1
@@ -732,10 +737,24 @@ Public Function VariantReadRoutine(ByVal Reading As Long) As String
   End Select
 End Function
 
-'Returns the library routine (in the module Strings) that does a string function's work (Which: a
-'STRING_FUNCTION_ value), as it is written.
+'Returns the library module that holds a string function's routine (Which: a STRING_FUNCTION_ value), as it is
+'written: Strings, or Variants for Join of a Variant array.
+Public Function StringFunctionModule(ByVal Which As Long) As String
+  If ((Which = STRING_FUNCTION_JOIN_VARIANT) Or (Which = STRING_FUNCTION_JOIN_VARIANT_SPACED)) Then
+    StringFunctionModule = "Variants"
+  Else
+    StringFunctionModule = "Strings"
+  End If
+End Function
+
+'Returns the library routine (in the module StringFunctionModule names) that does a string function's work
+'(Which: a STRING_FUNCTION_ value), as it is written.
 Public Function StringFunctionRoutine(ByVal Which As Long) As String
   Select Case Which
+    Case STRING_FUNCTION_JOIN_VARIANT
+      StringFunctionRoutine = "VariantJoinArray"
+    Case STRING_FUNCTION_JOIN_VARIANT_SPACED
+      StringFunctionRoutine = "VariantJoinSpaced"
     Case STRING_FUNCTION_MID
       StringFunctionRoutine = "StringMid"
     Case STRING_FUNCTION_LEFT

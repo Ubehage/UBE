@@ -4579,6 +4579,7 @@ Private Function CheckStringFunction(Unit As SourceUnit, ByVal CallNode As Long,
   Dim Position As Long
   Dim Top As Long
   Dim Place As String
+  Dim IsVariantJoin As Boolean
 
   Token = Unit.Nodes(CallNode).Token
   Name = TokenText(Unit, Token)
@@ -4602,7 +4603,7 @@ Private Function CheckStringFunction(Unit As SourceUnit, ByVal CallNode As Long,
   End If
   Argument = Unit.Nodes(CallNode).FirstChild
   If (Which = STRING_FUNCTION_JOIN) Then
-    If Not CheckJoinArray(Unit, Argument, Name) Then Exit Function
+    If Not CheckJoinArray(Unit, Argument, Name, IsVariantJoin) Then Exit Function
     If (Given = 1) Then Which = STRING_FUNCTION_JOIN_SPACED
     Position = 1
     Argument = Unit.Nodes(Argument).NextSibling
@@ -4665,10 +4666,14 @@ Private Function CheckStringFunction(Unit As SourceUnit, ByVal CallNode As Long,
     End If
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
+  If IsVariantJoin Then
+    'Join of a Variant array: the library's Variants module does it (each element as its text).
+    If (Which = STRING_FUNCTION_JOIN) Then Which = STRING_FUNCTION_JOIN_VARIANT Else Which = STRING_FUNCTION_JOIN_VARIANT_SPACED
+  End If
   If (Which = STRING_FUNCTION_CLNG_NUMBER) Then
     'No routine: the emitter checks that the number fits a Long.
-  ElseIf (FindLibraryProcedure(Unit, "strings", FoldName(StringFunctionRoutine(Which))) = 0) Then
-    SetErrorAt Unit, Token, Name & " needs " & StringFunctionRoutine(Which) & " in the module Strings of UBE's library, and the library has none or " & _
+  ElseIf (FindLibraryProcedure(Unit, FoldName(StringFunctionModule(Which)), FoldName(StringFunctionRoutine(Which))) = 0) Then
+    SetErrorAt Unit, Token, Name & " needs " & StringFunctionRoutine(Which) & " in the module " & StringFunctionModule(Which) & " of UBE's library, and the library has none or " & _
       "an older one. Use the library that comes with this version of UBE."
     Exit Function
   End If
@@ -4765,11 +4770,12 @@ Private Function MakeVariantFunction(Unit As SourceUnit, ByVal CallNode As Long,
   MakeVariantFunction = True
 End Function
 
-'Checks Join's first argument (Argument, checked; Name: Join as written): only the name of a String array,
-'alone: a fixed or a dynamic one, also in a record or an array parameter. It is passed itself (ARGUMENT_ARRAY),
-'as to an array parameter. An array of numbers is not supported yet (VB6 would make its elements Strings).
-'Returns False after recording an error.
-Private Function CheckJoinArray(Unit As SourceUnit, ByVal Argument As Long, ByVal Name As String) As Boolean
+'Checks Join's first argument (Argument, checked; Name: Join as written): only the name of an array of Strings
+'or Variants (IsVariant tells which), alone: a fixed or a dynamic one, also in a record or an array parameter.
+'It is passed itself (ARGUMENT_ARRAY), as to an array parameter. An array of numbers is refused (VB6 compiles
+'it and gives error 5 when it runs, measured 2026-12-12); an array of records too (VB6 refuses it). Returns
+'False after recording an error.
+Private Function CheckJoinArray(Unit As SourceUnit, ByVal Argument As Long, ByVal Name As String, ByRef IsVariant As Boolean) As Boolean
   Dim Top As Long
   Dim Variable As Long
 
@@ -4790,12 +4796,20 @@ Private Function CheckJoinArray(Unit As SourceUnit, ByVal Argument As Long, ByVa
     End If
   End If
   If (Variable = 0) Then
-    SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " needs the name of a String array as its first argument, as in " & Name & "(A, "","")."
+    SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " needs the name of an array of Strings or Variants as its first argument, as in " & Name & "(A, "","")."
     Exit Function
   End If
-  If (Unit.Nodes(Variable).Flags <> TYPE_STRING) Then
-    SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " needs the name of a String array as its first argument; " & TokenText(Unit, Unit.Nodes(Top).Token) & _
-      " is an array of " & TypeTitle(Unit.Nodes(Variable).Flags, False) & " (VB6 would make its elements Strings; not supported yet)."
+  IsVariant = False
+  If (Unit.Nodes(Variable).Flags = TYPE_RECORD) Then
+    If Not IsVariantRecord(Unit, Unit.Nodes(Variable).Record) Then
+      SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " needs the name of an array of Strings or Variants as its first argument; " & TokenText(Unit, Unit.Nodes(Top).Token) & _
+        " is an array of " & TokenText(Unit, Unit.Nodes(Unit.Nodes(Variable).Record).Extra) & " (VB6: Only user-defined types defined in public object modules can be coerced to or from a variant)."
+      Exit Function
+    End If
+    IsVariant = True
+  ElseIf (Unit.Nodes(Variable).Flags <> TYPE_STRING) Then
+    SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " needs the name of an array of Strings or Variants as its first argument; " & TokenText(Unit, Unit.Nodes(Top).Token) & _
+      " is an array of " & TypeTitle(Unit.Nodes(Variable).Flags, False) & " (VB6: Invalid procedure call or argument, error 5, when the program runs)."
     Exit Function
   End If
   Unit.Nodes(Argument).Flags = ARGUMENT_ARRAY
@@ -4902,9 +4916,10 @@ Private Function CheckMidStatement(Unit As SourceUnit, Scope As NameScope, ByVal
 End Function
 
 'Checks the target of the Mid$ statement, Mid$(S, Start[, Length]) (its arguments' expressions are checked,
-'what they give in Kinds): 2 or 3 arguments; S is a String variable written alone, the one that changes
-'(VB6: Variable required); Start and Length are numbers; the library has StringPut. Makes the call a
-'NODE_MID_TARGET. Returns False after recording an error.
+'what they give in Kinds): 2 or 3 arguments; S is a String or Variant variable, element or member written
+'alone, the one that changes (VB6: Variable required; a Variant's argument gets Size MID_TARGET_VARIANT);
+'Start and Length are numbers; the library has StringPut. Makes the call a NODE_MID_TARGET. Returns False
+'after recording an error.
 Private Function CheckMidTarget(Unit As SourceUnit, ByVal CallNode As Long, Kinds() As Long) As Boolean
   Dim Token As Long
   Dim Name As String
@@ -4912,6 +4927,7 @@ Private Function CheckMidTarget(Unit As SourceUnit, ByVal CallNode As Long, Kind
   Dim Argument As Long
   Dim Top As Long
   Dim IsVariable As Boolean
+  Dim IsVariant As Boolean
 
   Token = Unit.Nodes(CallNode).Token
   Name = TokenText(Unit, Token)
@@ -4922,13 +4938,20 @@ Private Function CheckMidTarget(Unit As SourceUnit, ByVal CallNode As Long, Kind
   End If
   Argument = Unit.Nodes(CallNode).FirstChild
   Top = Unit.Nodes(Argument).FirstChild
+  IsVariant = IsUnreadVariant(Unit, Top)
   If ((Unit.Nodes(Top).Kind = NODE_NAME) And (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token)) Then
     If (Unit.Nodes(Top).Link <> 0) Then
-      If (Unit.Nodes(Unit.Nodes(Top).Link).Kind = NODE_DIM) Then IsVariable = (Kinds(Top) = VALUE_STRING)
+      If (Unit.Nodes(Unit.Nodes(Top).Link).Kind = NODE_DIM) Then IsVariable = ((Kinds(Top) = VALUE_STRING) Or IsVariant)
     End If
   ElseIf (((Unit.Nodes(Top).Kind = NODE_INDEX) Or (Unit.Nodes(Top).Kind = NODE_MEMBER)) And (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token)) Then
-    'An element of a String array, a member (VB6, measured 2026-12-09).
-    IsVariable = (Kinds(Top) = VALUE_STRING)
+    'An element of a String array, a member (VB6, measured 2026-12-09); of a Variant array or a Variant member
+    'too (VB6, measured 2026-12-12).
+    IsVariable = ((Kinds(Top) = VALUE_STRING) Or IsVariant)
+    If (IsVariant And IsParamArrayElement(Unit, Top)) Then
+      'VB6 changes the caller's variable (measured 2026-12-11); the array the call makes holds copies.
+      SetErrorAt Unit, Unit.Nodes(Top).Token, "Storing into an element of the ParamArray " & TokenText(Unit, Unit.Nodes(Top).Token) & " is not supported yet; its elements can be read."
+      Exit Function
+    End If
   End If
   If Not IsVariable Then
     SetErrorAt Unit, ExpressionStart(Unit, Top), "The " & Name & " statement needs a String variable as its first argument: the String whose " & _
@@ -4936,8 +4959,17 @@ Private Function CheckMidTarget(Unit As SourceUnit, ByVal CallNode As Long, Kind
     Exit Function
   End If
   'Its address is passed: the String is read after the other arguments, which may call a procedure that
-  'replaces it (EmitMidStatement).
+  'replaces it (EmitMidStatement). A Variant is not read: it becomes its text there (VB6, measured 2026-12-12).
   Unit.Nodes(Argument).Flags = ARGUMENT_BY_REFERENCE
+  If IsVariant Then
+    Unit.Nodes(Top).Length = 0
+    Unit.Nodes(Argument).Size = MID_TARGET_VARIANT
+    If (FindLibraryProcedure(Unit, "variants", "variantmaketext") = 0) Then
+      SetErrorAt Unit, Token, "The " & Name & " statement on a Variant needs VariantMakeText in the module Variants of UBE's library, and the library has none or an " & _
+        "older one. Use the library that comes with this version of UBE."
+      Exit Function
+    End If
+  End If
   Argument = Unit.Nodes(Argument).NextSibling
   Do While (Argument <> 0)
     Top = Unit.Nodes(Argument).FirstChild

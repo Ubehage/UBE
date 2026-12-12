@@ -1,0 +1,4 @@
+# The Mid statement stores into its first argument: not yet into a ParamArray element (0.0.106).
+compiler-exit = 1
+message = {source}(2,8): error:
+message = Storing into an element of the ParamArray A is not supported yet

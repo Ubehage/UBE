@@ -311,6 +311,95 @@ Failed:
   Err.Raise Err.Number
 End Function
 
+'Makes a Variant hold its value as text, for the Mid statement that changes its characters (VB6, measured
+'2026-12-12): 12345 becomes "12345", True "True", Empty ""; Null is error 94 and stays Null. Returns the VarType
+'it had.
+Private Function VariantMakeText(Value As Variant) As Long
+  Dim Text As String
+
+  On Error GoTo Failed
+  VariantMakeText = Value.Kind
+  If (Value.Kind = 8) Then Exit Function
+  Text = VariantToString(Value)
+  Value.Kind = 8
+  Value.Number = 0
+  Value.Text = Text
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns the elements of a Variant array joined, Separator between every two (VB6: Join of a Variant array,
+'measured 2026-12-12): each as its text (VariantToString: Empty "", True "True"; Null is error 94). Place holds
+'the address of the array's block (0: never dimensioned, which gives ""); Separator is a String's address, as
+'Strings' StringJoinArray takes it. More than one dimension is error 5, as for a String array.
+Private Function VariantJoinArray(ByVal Place As LongPtr, ByVal Separator As LongPtr) As String
+  On Error GoTo Failed
+  VariantJoinArray = VariantJoinWith(Place, TextAt(Separator))
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns the elements of a Variant array joined with a space between every two (VB6: Join without its
+'separator), as VariantJoinArray does.
+Private Function VariantJoinSpaced(ByVal Place As LongPtr) As String
+  On Error GoTo Failed
+  VariantJoinSpaced = VariantJoinWith(Place, " ")
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Does the work of VariantJoinArray: every element's text into a String array, joined by Join of Strings. An
+'element is read through Item, which borrows its bytes (its Text too) only until its text is made; the borrowed
+'Text is taken out of Item again before anything else can happen, also when making the text fails.
+Private Function VariantJoinWith(ByVal Place As LongPtr, ByVal Separator As String) As String
+  Dim Block As LongPtr
+  Dim Dimensions As LongLong
+  Dim Count As LongLong
+  Dim Elements As LongPtr
+  Dim Index As LongLong
+  Dim Item As Variant
+  Dim Texts() As String
+
+  On Error GoTo Failed
+  Call PlatformCopy(VarPtr(Block), Place, 8)
+  If (Block = 0) Then Exit Function
+  Call PlatformCopy(VarPtr(Dimensions), Block, 8)
+  If (Dimensions <> 1) Then Err.Raise 5
+  Call PlatformCopy(VarPtr(Count), (Block + 8), 8)
+  If (Count = 0) Then Exit Function
+  Call PlatformCopy(VarPtr(Elements), (Block + 32), 8)
+  ReDim Texts(0 To (Count - 1)) As String
+  For Index = 0 To (Count - 1)
+    Call PlatformCopy(VarPtr(Item), (Elements + (Index * 24)), 24)
+    Texts(Index) = VariantToString(Item)
+    PokeLongLong VarPtr(Item) + 16, 0
+  Next Index
+  VariantJoinWith = Join(Texts, Separator)
+  Exit Function
+Failed:
+  PokeLongLong VarPtr(Item) + 16, 0
+  Err.Raise Err.Number
+End Function
+
+'Returns a copy of the String whose characters are at Address (0 for ""), read through a Variant that borrows it
+'only for the copy (as VariantJoinWith borrows an element).
+Private Function TextAt(ByVal Address As LongPtr) As String
+  Dim Borrowed As Variant
+
+  On Error GoTo Failed
+  Borrowed.Kind = 8
+  PokeLongLong VarPtr(Borrowed) + 16, Address
+  TextAt = Borrowed.Text
+  PokeLongLong VarPtr(Borrowed) + 16, 0
+  Exit Function
+Failed:
+  PokeLongLong VarPtr(Borrowed) + 16, 0
+  Err.Raise Err.Number
+End Function
+
 'Returns the type a Variant's value counts as in arithmetic (VB6, measured 2026-12-11): Empty and a Boolean
 'as an Integer, a String as a Double (read as a number), any other as its own kind.
 Private Function VariantClass(ByVal Kind As Long) As Long
