@@ -3740,8 +3740,10 @@ End Function
 'like in Math, StringRoundDouble and StringRoundSingle in Strings. The library's Str (in Strings) goes the same
 'way to StringStrDouble and StringStrSingle, with a Boolean to StringStrBoolean ("True", as VB6). A Currency
 'goes to AbsCurrency and the like in Math (RoundCurrency too), and Str of one to StringStrCurrency. A Date goes
-'to AbsDate, SgnDate, IntDate and FixDate in Math and StringRoundDate in Strings. Every other call keeps
-'Procedure. Returns 0 after recording that the library has no such version, or an error.
+'to AbsDate, SgnDate, IntDate and FixDate in Math and StringRoundDate in Strings. A Variant goes to
+'VariantAbs, VariantSgn, VariantInt, VariantFix, VariantRound and VariantStr in Variants (since 0.0.108),
+'which give VB6's type and Null for Null. Every other call keeps Procedure. Returns 0 after recording that the
+'library has no such version, or an error.
 Private Function FloatVersion(Unit As SourceUnit, ByVal CallNode As Long, ByVal Procedure As Long, Kinds() As Long) As Long
   Dim Name As String
   Dim Argument As Long
@@ -3776,6 +3778,16 @@ Private Function FloatVersion(Unit As SourceUnit, ByVal CallNode As Long, ByVal 
   If (Unit.Nodes(Argument).Qualifier <> 0) Then Exit Function
   Top = Unit.Nodes(Argument).FirstChild
   If ((Top = 0) Or (Top > Argument)) Then Exit Function
+  If IsUnreadVariant(Unit, Top) Then
+    'A Variant: the Variants module's version keeps its type, Null gives Null (VariantFix and the like).
+    Version = "Variant" & Name
+    FloatVersion = FindLibraryProcedure(Unit, "variants", FoldName(Version))
+    If (FloatVersion = 0) Then
+      SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " of a Variant needs " & Version & " in the module Variants of UBE's library, and the library " & _
+        "has none or an older one. Use the library that comes with this version of UBE."
+    End If
+    Exit Function
+  End If
   If (Kinds(Top) = VALUE_STRING) Then Numeric = TYPE_DOUBLE Else Numeric = Unit.Nodes(Top).Numeric
   If ((Version = "StringStr") And (Kinds(Top) = VALUE_BOOLEAN)) Then
     Numeric = TYPE_BOOLEAN

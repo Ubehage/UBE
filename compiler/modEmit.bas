@@ -1667,8 +1667,10 @@ End Function
 'constant) does not fit above the stack limit, the call is not made and the statement fails with error 28 (VB6: Out of stack space), so a
 'program never crashes from calling too deep. The check reads the address of the caller's frame
 '(llvm.stacksave made LLVM's inlining very slow on long chains of calls; measured 2026-12-08), and calls are
-'notail, so LLVM cannot turn endless recursion into an endless loop.
+'notail, so LLVM cannot turn endless recursion into an endless loop. A call of the library's Variant version of
+'Fix, Int, Abs, Sgn, Round or Str (KeepsError) keeps the program's Err, as VB6's functions do.
 Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode As Long, ByVal Procedure As Long, ByVal Prefix As String) As String
+  Dim Saved As String
   Dim Name As String
   Dim IsMain As Boolean
   Dim Returns As String
@@ -1711,6 +1713,7 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
     If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
     AddTempSlot State, "%c" & CStr(CallNode)
   End If
+  If KeepsError(Unit, Procedure) Then Saved = EmitSaveError(State)
   EmitStackCheck Unit, State, Procedure, Name, Prefix, 0
   Returns = ReturnType(Unit, Procedure)
   If (Returns = "void") Then
@@ -1735,6 +1738,16 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
     EmitStringArgumentsDone Unit, State, CallNode
   End If
   EmitRaisedCheck State, Name, Prefix
+  If (Len(Saved) > 0) Then EmitRestoreError State, Saved
+End Function
+
+'Tells whether a procedure is one of the library's Variant versions of Fix, Int, Abs, Sgn, Round and Str
+'(std-lib\Variants.bas), which use On Error and so clear Err: the caller keeps the program's Err around them.
+Private Function KeepsError(Unit As SourceUnit, ByVal Procedure As Long) As Boolean
+  Select Case TokenFolded(Unit, Unit.Nodes(Procedure).Extra)
+    Case "variantfix", "variantint", "variantabs", "variantsgn", "variantround", "variantstr"
+      KeepsError = (FindLibraryProcedure(Unit, "variants", TokenFolded(Unit, Unit.Nodes(Procedure).Extra)) = Procedure)
+  End Select
 End Function
 
 'Tells whether an argument (NODE_ARGUMENT) of a call locks an array: an element of a dynamic array, or a member

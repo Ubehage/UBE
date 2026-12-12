@@ -1,5 +1,9 @@
 UBE: list of changes, newest first.
 
+- **0.0.108** (2026-12-12): `Fix`, `Int`, `Abs`, `Sgn`, `Round` and `Str` of a Variant work as in VB6.
+  - Fixed: they made a Variant's value a whole number first, so `V = 3.9: Fix(V)` gave 4 and `Sgn(V)` of 0.5
+    gave 0. Now `Fix(V)` is 3, and the result keeps the Variant's type (a Single stays a Single, a Date a Date).
+  - Null gives Null (`Sgn` of Null is error 94, as in VB6); a String that is no number is error 13.
 - **0.0.107** (2026-12-12): `UCase`, `LCase`, `Trim`, `LTrim`, `RTrim` and `Space`, as in VB6.
   - Each works with and without `$`. `UCase` and `LCase` change letters of every alphabet the way VB6 does
     on Windows (Latin, Greek, Cyrillic and more), the same on every PC whatever its language.

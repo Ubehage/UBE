@@ -904,6 +904,206 @@ Private Function FitWhole(ByVal Number As LongLong, ByVal Wanted As Long) As Var
   End If
 End Function
 
+'Fix, Int, Abs, Sgn, Round and Str of a Variant (the compiler calls these instead of Math's and Strings' when
+'the argument is a Variant: modCheck's FloatVersion), as VB6 (measured 2026-12-12): the result keeps the
+'Variant's type (a Byte stays a Byte, a Single a Single, a Date a Date), a Boolean or Empty gives an Integer, a
+'String is read as a Double; Null gives Null (Sgn: error 94); an error value is error 13. They use On Error;
+'the compiler keeps the program's Err around the call (modEmit's EmitCall).
+
+'Returns Fix of a Variant (VariantMath).
+Private Function VariantFix(Value As Variant) As Variant
+  On Error GoTo Failed
+  VariantFix = VariantMath(Value, 1, 0)
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns Int of a Variant (VariantMath).
+Private Function VariantInt(Value As Variant) As Variant
+  On Error GoTo Failed
+  VariantInt = VariantMath(Value, 2, 0)
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns Abs of a Variant (VariantMath): Integer -32768 gives the Long 32768 (VB6); the Long -2147483648 gives
+'a LongLong (VB6: a Double; UBE keeps a whole number whole in 64 bits).
+Private Function VariantAbs(Value As Variant) As Variant
+  On Error GoTo Failed
+  VariantAbs = VariantMath(Value, 3, 0)
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns Round of a Variant to Decimals places (VariantMath; the places' rules are the typed Round's).
+Private Function VariantRound(Value As Variant, Optional ByVal Decimals As Long = 0) As Variant
+  On Error GoTo Failed
+  VariantRound = VariantMath(Value, 4, Decimals)
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns Fix (Which 1), Int (2), Abs (3) or Round to Decimals places (4) of a Variant, in the type VB6 gives
+'(above). Each typed value goes to the typed function, so the rules are the same.
+Private Function VariantMath(Value As Variant, ByVal Which As Long, ByVal Decimals As Long) As Variant
+  Dim I As Integer
+  Dim B As Byte
+  Dim L As Long
+  Dim W As LongLong
+  Dim S As Single
+  Dim D As Double
+  Dim C As Currency
+  Dim T As Date
+
+  On Error GoTo Failed
+  Select Case Value.Kind
+    Case 1
+      VariantMath = Null
+    Case 0, 2, 11, 17, 3, 20
+      'Whole numbers: only Abs changes them; Round checks its places.
+      W = VariantToWhole(Value)
+      If (Which = 3) Then W = Abs(W)
+      If (Which = 4) Then W = Round(W, Decimals)
+      Select Case Value.Kind
+        Case 17
+          B = W
+          VariantMath = B
+        Case 3
+          If (W > 2147483647) Then
+            VariantMath = W
+          Else
+            L = W
+            VariantMath = L
+          End If
+        Case 20
+          VariantMath = W
+        Case Else
+          If (W > 32767) Then
+            L = W
+            VariantMath = L
+          Else
+            I = W
+            VariantMath = I
+          End If
+      End Select
+    Case 4
+      S = VariantToSingle(Value)
+      Select Case Which
+        Case 1
+          S = Fix(S)
+        Case 2
+          S = Int(S)
+        Case 3
+          S = Abs(S)
+        Case Else
+          S = Round(S, Decimals)
+      End Select
+      VariantMath = S
+    Case 5, 8
+      D = VariantToDouble(Value)
+      Select Case Which
+        Case 1
+          D = Fix(D)
+        Case 2
+          D = Int(D)
+        Case 3
+          D = Abs(D)
+        Case Else
+          D = Round(D, Decimals)
+      End Select
+      VariantMath = D
+    Case 6
+      C = VariantToCurrency(Value)
+      Select Case Which
+        Case 1
+          C = Fix(C)
+        Case 2
+          C = Int(C)
+        Case 3
+          C = Abs(C)
+        Case Else
+          C = Round(C, Decimals)
+      End Select
+      VariantMath = C
+    Case 7
+      T = VariantToDate(Value)
+      Select Case Which
+        Case 1
+          T = Fix(T)
+        Case 2
+          T = Int(T)
+        Case 3
+          T = Abs(T)
+        Case Else
+          T = Round(T, Decimals)
+      End Select
+      VariantMath = T
+    Case Else
+      Err.Raise 13
+  End Select
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns the sign of a Variant: -1, 0 or 1, an Integer (VB6: Sgn; Null is error 94, Empty 0).
+Private Function VariantSgn(Value As Variant) As Integer
+  On Error GoTo Failed
+  Select Case Value.Kind
+    Case 1
+      Err.Raise 94
+    Case 0, 2, 3, 11, 17, 20
+      VariantSgn = Sgn(VariantToWhole(Value))
+    Case 4, 5, 7, 8
+      VariantSgn = Sgn(VariantToDouble(Value))
+    Case 6
+      VariantSgn = Sgn(VariantToCurrency(Value))
+    Case Else
+      Err.Raise 13
+  End Select
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns Str of a Variant: a number as Str writes it (" 2", "-2.75"), a Boolean "True" or "False", Empty " 0",
+'a Date its text (VB6: Str of a Variant Date is its date text); Null gives Null.
+Private Function VariantStr(Value As Variant) As Variant
+  Dim S As Single
+  Dim C As Currency
+  Dim B As Boolean
+
+  On Error GoTo Failed
+  Select Case Value.Kind
+    Case 1
+      VariantStr = Null
+    Case 11
+      B = VariantToBoolean(Value)
+      VariantStr = Str(B)
+    Case 0, 2, 3, 17, 20
+      VariantStr = Str(VariantToWhole(Value))
+    Case 4
+      S = VariantToSingle(Value)
+      VariantStr = Str(S)
+    Case 5, 8
+      VariantStr = Str(VariantToDouble(Value))
+    Case 6
+      C = VariantToCurrency(Value)
+      VariantStr = Str(C)
+    Case 7
+      VariantStr = VariantToString(Value)
+    Case Else
+      Err.Raise 13
+  End Select
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
 'Returns the result of a string function given a Variant (the compiler calls it for each; Operation: the
 'function, 1 Mid, 2 Left, 3 Right, 4 InStr, 5 StrComp, 6 String, 7 Hex, 8 CStr, 9 CLng, 10 UCase, 11 LCase,
 '12 Trim, 13 LTrim, 14 RTrim, 15 Space; plus 100 times how many arguments were given; plus 1000 when it was
