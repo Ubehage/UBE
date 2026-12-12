@@ -26,6 +26,8 @@
 #   program-output = <file in the case folder with the made program's exact standard output>
 #   program-output-length = <number of bytes the made program's standard output must have>
 #   program-input  = <file in the case folder whose bytes are the made program's standard input>  (default: none)
+#   program-input-open = yes   the made program's standard input is a pipe that stays open (after program-input,
+#                    if given) until the program ends, so a read past what was written would wait
 #   program-output-closed = yes   the made program's standard output is a pipe whose reading end is closed
 #   program-console = yes   the made program runs on a console of its own that has no window (console-host.exe,
 #                    made by this script); program-output is then what that console shows: each line up to the
@@ -179,7 +181,7 @@ namespace UbeTests {
 
 # Runs a program hidden with a time limit. Returns exit code, standard output, standard error, time and
 # whether it was stopped. A stopped program is killed with everything it started.
-function Invoke-Hidden([string]$File, [string]$Arguments, [int]$LimitMs, [byte[]]$InputBytes = $null, [bool]$CloseOutput = $false) {
+function Invoke-Hidden([string]$File, [string]$Arguments, [int]$LimitMs, [byte[]]$InputBytes = $null, [bool]$CloseOutput = $false, [bool]$KeepInputOpen = $false) {
     $info = New-Object System.Diagnostics.ProcessStartInfo
     $info.FileName = $File
     $info.Arguments = $Arguments
@@ -205,8 +207,10 @@ function Invoke-Hidden([string]$File, [string]$Arguments, [int]$LimitMs, [byte[]
         # Written on its own task, so a program that writes before it reads cannot block it.
         $inTask = $process.StandardInput.BaseStream.WriteAsync($InputBytes, 0, $InputBytes.Length)
         try { $inTask.Wait($LimitMs) | Out-Null } catch { }
+        # Sent now, not when the pipe is closed, for a program whose input stays open (program-input-open).
+        try { $process.StandardInput.BaseStream.Flush() } catch { }
     }
-    try { $process.StandardInput.Close() } catch { }
+    if (-not $KeepInputOpen) { try { $process.StandardInput.Close() } catch { } }
     $errTask = $process.StandardError.ReadToEndAsync()
     $stopped = $false
     if (-not $process.WaitForExit($LimitMs)) {
@@ -216,6 +220,7 @@ function Invoke-Hidden([string]$File, [string]$Arguments, [int]$LimitMs, [byte[]
     }
     $process.WaitForExit()
     $watch.Stop()
+    if ($KeepInputOpen) { try { $process.StandardInput.Close() } catch { } }
     $code = $null
     if (-not $stopped) { $code = $process.ExitCode }
     $out = ''
@@ -530,7 +535,7 @@ function Invoke-Case([string]$Folder) {
                     if ($case['program-console-colors'] -eq 'yes') { $arguments += ' colors' }
                     $program = Invoke-Hidden (Get-ConsoleHost) $arguments 15000
                 } else {
-                    $program = Invoke-Hidden $output '' 10000 $inputBytes ($case['program-output-closed'] -eq 'yes')
+                    $program = Invoke-Hidden $output '' 10000 $inputBytes ($case['program-output-closed'] -eq 'yes') ($case['program-input-open'] -eq 'yes')
                 }
             }
             if ($program.Stopped) {

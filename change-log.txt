@@ -1,5 +1,8 @@
 UBE: list of changes, newest first.
 
+- **0.0.111** (2026-12-12): `Console.InKey()` no longer waits when standard input is a pipe that is still open
+  but has nothing in it yet; it gives "" at once, as it does on a console. What is in the pipe still comes
+  key by key, and "" at its end.
 - **0.0.110** (2026-12-12): `Rem` after a colon starts a comment, as in VB6 (`X = 1: Rem note`); it was refused.
 - **0.0.109** (2026-12-12): Null in `Year`, `Month`, `Day`, `Hour`, `Minute`, `Second`, `Weekday` and `StrConv`.
   - Fixed: given a Variant that holds Null they gave error 94; now they give Null, as in VB6. Other values

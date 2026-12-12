@@ -46,6 +46,8 @@ Private Declare Function WriteFile Lib "kernel32" (ByVal Handle As LongPtr, ByVa
 Private Declare Function ReadFile Lib "kernel32" (ByVal Handle As LongPtr, ByVal Buffer As LongPtr, ByVal Count As Long, ByRef Done As Long, ByVal Overlapped As LongPtr) As Long
 Private Declare Function ReadConsoleW Lib "kernel32" (ByVal Handle As LongPtr, ByVal Buffer As LongPtr, ByVal Count As Long, ByRef Done As Long, ByVal Control As LongPtr) As Long
 Private Declare Function GetNumberOfConsoleInputEvents Lib "kernel32" (ByVal Handle As LongPtr, ByRef Count As Long) As Long
+Private Declare Function GetFileType Lib "kernel32" (ByVal Handle As LongPtr) As Long
+Private Declare Function PeekNamedPipe Lib "kernel32" (ByVal Handle As LongPtr, ByVal Buffer As LongPtr, ByVal Size As Long, ByVal Done As LongPtr, ByRef Available As Long, ByVal Rest As LongPtr) As Long
 Private Declare Function ReadConsoleInputW Lib "kernel32" (ByVal Handle As LongPtr, ByVal Record As LongPtr, ByVal Count As Long, ByRef Done As Long) As Long
 Private Declare Function GetConsoleScreenBufferInfo Lib "kernel32" (ByVal Handle As LongPtr, ByVal Info As LongPtr) As Long
 Private Declare Function SetConsoleTextAttribute Lib "kernel32" (ByVal Handle As LongPtr, ByVal Attributes As Long) As Long
@@ -169,6 +171,17 @@ Public Function PlatformReadBytes(ByVal Address As LongPtr, ByVal Count As Long)
   If (ReadFile(InputHandle, Address, Count, Done, 0) = 0) Then Done = 0
   If (Done < 0) Then Done = 0
   PlatformReadBytes = Done
+End Function
+
+'Returns True when PlatformReadBytes would not wait: standard input is a pipe with bytes in it or whose
+'writing end is closed, or it is not a pipe (a file, or nothing). PlatformInputIsConsole must be False.
+Public Function PlatformBytesWaiting() As Boolean
+  Dim Available As Long
+
+  PlatformBytesWaiting = True
+  If (GetFileType(InputHandle) <> 3) Then Exit Function
+  If (PeekNamedPipe(InputHandle, 0, 0, 0, Available, 0) = 0) Then Exit Function
+  PlatformBytesWaiting = (Available > 0)
 End Function
 
 'Returns the next key pressed on the console (PlatformInputIsConsole must be True): its character (1 to

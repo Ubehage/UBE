@@ -324,7 +324,7 @@ End Function
 
 'Returns the last key pressed, or "" when none is waiting; it never waits (owner, 2026-12-09; QBasic's INKEY$).
 'A key without a character (an arrow, F1) is ChrW$(0) and its scan code, as in QBasic (up is ChrW$(0) & "H").
-'From a pipe or a file each character is a key, and "" is the end.
+'From a pipe or a file each character is a key, and "" is the end, or a pipe with nothing in it yet.
 Public Function InKey() As String
   Dim Ended As Boolean
 
@@ -359,6 +359,9 @@ Private Function ConsoleKey(ByVal Wait As Boolean, ByRef Ended As Boolean) As St
       ConsoleKey = ChrW$(Code)
     End If
     Exit Function
+  End If
+  If (InKind = 2) And (Not Wait) And (InPlace >= InCount) And (Not InEnded) Then
+    If Not PlatformBytesWaiting() Then Exit Function
   End If
   Code = ConsoleNextCode()
   If (Code < 0) Then
