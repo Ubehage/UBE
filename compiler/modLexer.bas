@@ -62,6 +62,10 @@ Public Sub ScanTokens(Unit As SourceUnit)
         If IsFractionStart(Unit, Position) Then
           If Not ScanNumber(Unit, Position, Line, LineStart) Then Exit Sub
         Else
+          'A dot that does not touch a name or ) before it starts a name inside a With block (.X): a hidden name
+          'of no characters goes before it, which stands for the With's object or record, so .X.Y is read as
+          'any name written with dots is.
+          If IsDetachedDot(Unit, Position) Then AddToken Unit, TOKEN_NAME, Position, 0, Line, ((Position - LineStart) + 1)
           AddToken Unit, TOKEN_SYMBOL, Position, 1, Line, ((Position - LineStart) + 1)
           Position = (Position + 1)
         End If
@@ -130,6 +134,26 @@ Public Sub ScanTokens(Unit As SourceUnit)
   End If
   AddToken Unit, TOKEN_END_OF_FILE, Position, 0, Line, ((Position - LineStart) + 1)
 End Sub
+
+'Tells whether the dot at Position stands apart from what comes before it: no name, ) or dot ends right before it
+'(VB6: .X inside a With block; Bump .X too, with a space).
+Private Function IsDetachedDot(Unit As SourceUnit, ByVal Position As Long) As Boolean
+  Dim Last As Long
+
+  IsDetachedDot = True
+  If (Unit.TokenCount = 0) Then Exit Function
+  Last = Unit.TokenCount
+  If ((Unit.Tokens(Last).Start + Unit.Tokens(Last).Length) <> Position) Then Exit Function
+  If (Unit.Tokens(Last).Kind = TOKEN_NAME) Then
+    IsDetachedDot = False
+  ElseIf (Unit.Tokens(Last).Kind = TOKEN_SYMBOL) Then
+    'A dot right after ) or after another dot (..X, a syntax error the parser reports) starts no name.
+    Select Case Unit.Text(Unit.Tokens(Last).Start)
+      Case 41&, 46&
+        IsDetachedDot = False
+    End Select
+  End If
+End Function
 
 'Tells whether the token before the last one is the symbol : that separates statements on a line, so a Rem
 'there starts a comment, as at the start of a line (VB6, measured 2026-12-12: X = 1: Rem note).

@@ -109,10 +109,10 @@ Public Const NODE_LEN As Long = 54        'Len(X) or LenB(X) (Flags = 1): its ch
                                           'size it gives, worked out by the checks (X is never worked out, as in VB6);
                                           'Size = -1 for a String variable, whose length is read when the program runs
 Public Const NODE_UNUSED As Long = 55     'a node of the X of Len(X), after the checks: the emitter skips it
-Public Const NODE_WITH As Long = 56       'With <record> ... End With: Flags and Extra = the record's first and top node; the
-                                          'first child is a Dim for a Function's record (Flags TYPE_NONE until the
-                                          'checks need it), the statements follow; Link, Member, Offset, Record as for
-                                          'a name of the record (set by the checks)
+Public Const NODE_WITH As Long = 56       'With <object or record> ... End With: Flags and Extra = the value's first and top
+                                          'node; the first child is the With's place, a Dim that the names inside
+                                          'starting with a dot read (CheckWith sets it up; Link: the place); the
+                                          'statements follow; Origin: the With around it (while parsing)
 'UBE's memory access, made from a NODE_CALL by the checks (Token = the name, Link = 0); its children are its
 'arguments, each a NODE_ARGUMENT right after its expression (Link = 0).
 Public Const NODE_VARPTR As Long = 57     'VarPtr(X): the address of a variable (its argument has Flags = ARGUMENT_BY_REFERENCE)
@@ -306,7 +306,8 @@ Public Const PARAMETER_BYREF As Long = 2   'is the caller's variable (or a copy 
 
 'Link of a module variable declared Public or Global: other modules see it. (Dim and Private: 0.)
 Public Const VARIABLE_PUBLIC As Long = 3
-'Link of a With's place (its first child) that holds the address of an array's element, not a copy of a record.
+'Link of a With's place (its first child) that holds the address of a record used itself (a variable, a member of
+'one, an array's element), not a copy.
 Public Const PLACE_ADDRESS As Long = 4
 'Link of a procedure's variable declared Static, or with Dim in a Static Sub or Function: it lives as long as
 'the program, like a module's variable, and keeps its value between calls; only its procedure sees it.
@@ -379,6 +380,7 @@ Public Type TokenInfo
   Length As Long    'number of code points
   Line As Long
   Column As Long
+  WithNode As Long  'of the hidden name before a detached dot (.X inside a With): its With block (the parser marks it)
 End Type
 
 'A node of the tree. Nodes are counted from 1; 0 means none (node 0 exists and stays empty, NoneIsEmpty).
@@ -394,8 +396,8 @@ Public Type NodeInfo
   NextSibling As Long
   Parent As Long       'the node it was added under (0 for expression nodes)
   Origin As Long       'in a copy under a NODE_FOREIGN: the node number in the module it comes from; in a
-                       'module's own NODE_CONST that waited: the constant it waited for; in a NODE_WITH
-                       'and a name that starts with a dot (.L, Qualifier = the dot): the With block it is inside of
+                       'module's own NODE_CONST that waited: the constant it waited for; in a NODE_WITH:
+                       'the With block it is inside of
   Qualifier As Long    'the first token of a name written with dots (Module2.S, X.L, N.A.L; Token is the last), or
                        '0; in a Dim of a Type of another module written Module2.TP, the module's name token
   Value As String      'a NODE_CONST's value (modWhole), once worked out; "" before
@@ -497,6 +499,7 @@ Public Sub AddToken(Unit As SourceUnit, ByVal Kind As Long, ByVal Start As Long,
     .Length = Length
     .Line = Line
     .Column = Column
+    .WithNode = 0
   End With
 End Sub
 

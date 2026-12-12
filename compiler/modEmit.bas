@@ -1146,10 +1146,8 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
       'Not a variable.
     ElseIf (Unit.Nodes(Statement).Link = VARIABLE_STATIC) Then
       'A Static variable: it lives in the module (EmitLastingVariable) and keeps its value.
-    ElseIf (Unit.Nodes(Statement).Flags = TYPE_NONE) Then
-      'A With's place for a Function's record, not needed by its With.
     ElseIf (Unit.Nodes(Statement).Link = PLACE_ADDRESS) Then
-      'A With's place for an array's element: its address (EmitWith).
+      'A With's place for a record that is used itself: its address (EmitWith).
       AddFrame State, 16
       AddLine State, "  " & VariableName(Unit, Statement) & " = alloca ptr"
       AddLine State, "  store ptr null, ptr " & VariableName(Unit, Statement)
@@ -3230,17 +3228,32 @@ Private Function IsLocalString(Unit As SourceUnit, ByVal Node As Long, ByVal Pro
   End If
 End Function
 
-'Writes a With statement whose block is Prefix: works its record out (a Function's record is copied into the
-'With's place) and marks the block as set. A run-time error leaves it unset, so its dots fail (VB6, measured).
+'Writes a With statement whose block is Prefix: sets up its place (CheckWith) and marks the block as set. An
+'object gets a reference of its own (New's and a Function's come with one), and the object the place had (none
+'unless a jump left the block) loses its reference; a record's address is stored (an array's element locks its
+'array until End With); a Function's record or a Variant is copied. A run-time error leaves the block unset, so
+'its dots fail (VB6, measured).
 Private Sub EmitWith(Unit As SourceUnit, State As EmitState, ByVal WithNode As Long, ByVal Prefix As String)
   Dim Place As Long
+  Dim Top As Long
   Dim Locked As Long
   Dim Name As String
 
-  EmitExpression Unit, State, Unit.Nodes(WithNode).Flags, Unit.Nodes(WithNode).Extra, Prefix
+  Top = Unit.Nodes(WithNode).Extra
   Place = Unit.Nodes(WithNode).FirstChild
-  If (Unit.Nodes(Place).Link = PLACE_ADDRESS) Then
-    AddLine State, "  store ptr " & State.Values(Unit.Nodes(WithNode).Extra) & ", ptr " & VariableName(Unit, Place)
+  If (Unit.Nodes(Place).Flags = TYPE_OBJECT) Then
+    If IsOwnedObject(Unit, Top) Then State.OwnedTop = Top
+  End If
+  EmitExpression Unit, State, Unit.Nodes(WithNode).Flags, Top, Prefix
+  State.OwnedTop = 0
+  If (Unit.Nodes(Place).Flags = TYPE_OBJECT) Then
+    If Not IsOwnedObject(Unit, Top) Then AddLine State, "  call void @ube.obj.addref(i64 " & State.Values(Top) & ")"
+    Name = NewTemp(State)
+    AddLine State, "  " & Name & ".old = load i64, ptr " & VariableName(Unit, Place)
+    AddLine State, "  store i64 " & State.Values(Top) & ", ptr " & VariableName(Unit, Place)
+    AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Name & ".old)"
+  ElseIf (Unit.Nodes(Place).Link = PLACE_ADDRESS) Then
+    AddLine State, "  store ptr " & State.Values(Top) & ", ptr " & VariableName(Unit, Place)
     Locked = WithLock(Unit, WithNode)
     If (Locked <> 0) Then
       'An element of a dynamic array: the array is locked until End With (a lock left by a jump out goes first).
@@ -3249,8 +3262,8 @@ Private Sub EmitWith(Unit As SourceUnit, State As EmitState, ByVal WithNode As L
       AddLine State, "  " & Name & ".block = load ptr, ptr " & ArrayPlace(Unit, State, Locked)
       EmitLock State, "%lkw" & CStr(WithNode), Name & ".block"
     End If
-  ElseIf (Unit.Nodes(WithNode).Link = Place) Then
-    EmitRecordCopy Unit, State, Unit.Nodes(Place).Record, VariableName(Unit, Place), State.Values(Unit.Nodes(WithNode).Extra), Prefix
+  Else
+    EmitRecordCopy Unit, State, Unit.Nodes(Place).Record, VariableName(Unit, Place), State.Values(Top), Prefix
   End If
   AddLine State, "  store i8 1, ptr %w" & CStr(WithNode)
   AddLine State, "  br label %" & Prefix & ".end"
@@ -3258,15 +3271,36 @@ Private Sub EmitWith(Unit As SourceUnit, State As EmitState, ByVal WithNode As L
   AddLine State, Prefix & ".end:"
 End Sub
 
-'Writes the check before a name that starts with a dot is used: its With block must be set, else the statement
-'whose exits are named Prefix fails with error 91 (VB6, measured: a With entered by a jump).
+'Writes End With (WithNode): the block is no longer set (VB6, measured: a jump back into it fails at the dots);
+'the array an element's With locked is unlocked; the place's object or copy is let go of, so an object that
+'only the With held ends here (VB6, measured: With New C ... End With).
+Private Sub EmitWithEnd(Unit As SourceUnit, State As EmitState, ByVal WithNode As Long)
+  Dim Place As Long
+  Dim Name As String
+
+  AddLine State, "  store i8 0, ptr %w" & CStr(WithNode)
+  If (WithLock(Unit, WithNode) <> 0) Then AddLine State, "  call void @ube.array.unlock(ptr %lkw" & CStr(WithNode) & ")"
+  Place = Unit.Nodes(WithNode).FirstChild
+  If (Unit.Nodes(Place).Flags = TYPE_OBJECT) Then
+    Name = NewTemp(State)
+    AddLine State, "  " & Name & ".old = load i64, ptr " & VariableName(Unit, Place)
+    AddLine State, "  store i64 0, ptr " & VariableName(Unit, Place)
+    AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Name & ".old)"
+  ElseIf ((Unit.Nodes(Place).Flags = TYPE_RECORD) And (Unit.Nodes(Place).Link <> PLACE_ADDRESS)) Then
+    If RecordNeedsRoutines(Unit, Unit.Nodes(Place).Record) Then EmitFreeRecords Unit, State, Unit.Nodes(Place).Record, VariableName(Unit, Place), 1
+  End If
+End Sub
+
+'Writes the check before a name that starts with a dot is used (Node: its first token the With's hidden name):
+'its With block must be set, else the statement whose exits are named Prefix fails with error 91 (VB6,
+'measured: a With entered by a jump).
 Private Sub EmitWithCheck(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
   Dim Name As String
 
   If (Unit.Nodes(Node).Qualifier = 0) Then Exit Sub
-  If Not SymbolIs(Unit, Unit.Nodes(Node).Qualifier, ".") Then Exit Sub
+  If (Unit.Tokens(Unit.Nodes(Node).Qualifier).Length <> 0) Then Exit Sub
   Name = NewTemp(State)
-  AddLine State, "  " & Name & " = load i8, ptr %w" & CStr(Unit.Nodes(Node).Origin)
+  AddLine State, "  " & Name & " = load i8, ptr %w" & CStr(Unit.Tokens(Unit.Nodes(Node).Qualifier).WithNode)
   AddLine State, "  " & Name & ".set = icmp ne i8 " & Name & ", 0"
   AddLine State, "  br i1 " & Name & ".set, label %" & Mid$(Name, 2) & ".with, label %" & Prefix & ".unset"
   AddLine State, Mid$(Name, 2) & ".with:"
@@ -3313,9 +3347,7 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
         Node = Unit.Nodes(Container).NextSibling
         Container = Unit.Nodes(Container).Parent
       ElseIf (Unit.Nodes(Container).Kind = NODE_WITH) Then
-        'End With: the block is no longer set (VB6, measured: a jump back into it fails at the dots).
-        AddLine State, "  store i8 0, ptr %w" & CStr(Container)
-        If (WithLock(Unit, Container) <> 0) Then AddLine State, "  call void @ube.array.unlock(ptr %lkw" & CStr(Container) & ")"
+        EmitWithEnd Unit, State, Container
         Node = Unit.Nodes(Container).NextSibling
         Container = Unit.Nodes(Container).Parent
       ElseIf (Unit.Nodes(Container).Kind = NODE_CASE) Then
@@ -7765,7 +7797,7 @@ Private Function VariablePlace(Unit As SourceUnit, State As EmitState, ByVal Dim
 
   Base = VariableName(Unit, DimNode)
   If (Unit.Nodes(DimNode).Link = PLACE_ADDRESS) Then
-    'The place of a With on an array's element holds the element's address.
+    'The place of a With on a record that is used itself holds the record's address.
     Name = NewTemp(State)
     AddLine State, "  " & Name & ".base = load ptr, ptr " & Base
     Base = Name & ".base"

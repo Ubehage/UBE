@@ -925,6 +925,7 @@ Private Sub ParseLine(Unit As SourceUnit, ByVal Procedure As Long, Blocks As Blo
       SetErrorAt Unit, Token, "A Case was expected here: nothing can come between Select Case and its first Case."
       Exit Sub
     Else
+      If Not MarkWithNames(Unit, Token) Then Exit Sub
       If TokenIs(Unit, Token, "if") Then
         ParseIf Unit, Procedure, Blocks
       ElseIf TokenIs(Unit, Token, "elseif") Then
@@ -960,6 +961,36 @@ Private Sub ParseLine(Unit As SourceUnit, ByVal Procedure As Long, Blocks As Blo
       If HasError(Unit) Then Exit Sub
     End If
   Loop
+End Sub
+
+'Marks the hidden names (.X, ScanTokens) of the statement that starts at Token, up to the next : or the line's
+'end, with the innermost open With block, before the statement is parsed: so With .A belongs to the With
+'around it. Outside a With block such a name is an error (VB6: Invalid or unqualified reference). Returns
+'False after recording an error.
+Private Function MarkWithNames(Unit As SourceUnit, ByVal Token As Long) As Boolean
+  Do
+    Select Case Unit.Tokens(Token).Kind
+      Case TOKEN_END_OF_LINE, TOKEN_END_OF_FILE
+        Exit Do
+      Case TOKEN_SYMBOL
+        If SymbolIs(Unit, Token, ":") Then Exit Do
+      Case TOKEN_NAME
+        If (Unit.Tokens(Token).Length = 0) Then
+          If (Unit.InnermostWith = 0) Then
+            ReportDotOutsideWith Unit, Token
+            Exit Function
+          End If
+          Unit.Tokens(Token).WithNode = Unit.InnermostWith
+        End If
+    End Select
+    Token = (Token + 1)
+  Loop
+  MarkWithNames = True
+End Function
+
+'Records that a name starting with a dot (Token: its hidden name) stands outside a With block.
+Private Sub ReportDotOutsideWith(Unit As SourceUnit, ByVal Token As Long)
+  SetErrorAt Unit, Token, "A name that starts with a dot (.L) can stand only inside a With block (VB6: Invalid or unqualified reference)."
 End Sub
 
 'Tells whether a line starts with a line label: a name and a colon (VB6, measured: even where the name is a
@@ -1341,7 +1372,7 @@ Private Sub ParseFor(Unit As SourceUnit, ByVal Procedure As Long, Blocks As Bloc
     SetErrorAt Unit, Counter, "For Each is not supported yet."
     Exit Sub
   End If
-  If SymbolIs(Unit, Counter, ".") Then
+  If (Unit.Tokens(Counter).Length = 0) Then
     'VB6 compiles it; as a member written in full (For X.L), not yet.
     SetErrorAt Unit, Counter, "A member of a With's record as the counter of a For is not supported yet."
     Exit Sub
@@ -1756,10 +1787,6 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
     ParseCallStatement Unit, Container, True
     Exit Sub
   End If
-  If SymbolIs(Unit, Unit.Cursor, ".") Then
-    ParseDotStatement Unit, Container
-    Exit Sub
-  End If
   If TokenIs(Unit, Unit.Cursor, "set") Then
     ParseSet Unit, Container
     Exit Sub
@@ -1903,11 +1930,7 @@ Private Sub ParseElementAssignment(Unit As SourceUnit, ByVal Container As Long, 
   Node = AddNode(Unit, Kind, First, Container)
   Unit.Nodes(Node).Flags = (Unit.NodeCount + 1)
   Unit.Cursor = First
-  If SymbolIs(Unit, First, ".") Then
-    Target = ParseDotName(Unit, 0)
-  Else
-    Target = ParseCall(Unit, First, QualifiedEnd(Unit, First), 0)
-  End If
+  Target = ParseCall(Unit, First, QualifiedEnd(Unit, First), 0)
   If HasError(Unit) Then Exit Sub
   Part = Target
   Do While (Part <> 0)
@@ -1932,7 +1955,6 @@ Private Function ReferenceEnd(Unit As SourceUnit, ByVal Last As Long) As Long
     If (Closing = 0) Then Exit Function
     Last = Closing
     If Not SymbolIs(Unit, (Last + 1), ".") Then Exit Do
-    If StartsDotName(Unit, (Last + 1)) Then Exit Do
     Last = QualifiedEnd(Unit, Last)
     If (Last = 0) Then Exit Function
   Loop
@@ -1959,64 +1981,8 @@ Private Function ClosingParenthesis(Unit As SourceUnit, ByVal Token As Long) As 
   Loop
 End Function
 
-'Parses a statement that starts with a dot inside a With block: .<member> = <expression>, or an element
-'of an array in its record (.V(2) = 5). A member cannot be called (VB6: Expected Sub, Function, or Property).
-Private Sub ParseDotStatement(Unit As SourceUnit, ByVal Container As Long)
-  Dim Dot As Long
-  Dim Member As Long
-  Dim Node As Long
-  Dim Closing As Long
-
-  Dot = Unit.Cursor
-  Member = DotNameEnd(Unit, Dot)
-  If (Member = 0) Then Exit Sub
-  If SymbolIs(Unit, (Member + 1), "(") Then
-    'An element of an array in the With's record (.V(2) = 5).
-    Closing = ReferenceEnd(Unit, Member)
-    If HasError(Unit) Then Exit Sub
-    If (Closing <> 0) Then
-      If SymbolIs(Unit, (Closing + 1), "=") Then
-        ParseElementAssignment Unit, Container, Dot, NODE_ASSIGNMENT
-        Exit Sub
-      End If
-    End If
-  End If
-  If Not SymbolIs(Unit, (Member + 1), "=") Then
-    SetErrorAt Unit, Member, "." & TokenText(Unit, (Dot + 1)) & " is a member of the With's record; it cannot be called (VB6: Expected Sub, Function, or Property)."
-    Exit Sub
-  End If
-  Node = AddNode(Unit, NODE_ASSIGNMENT, Member, Container)
-  Unit.Nodes(Node).Qualifier = Dot
-  Unit.Nodes(Node).Origin = Unit.InnermostWith
-  Unit.Cursor = (Member + 2)
-  Unit.Nodes(Node).Flags = (Unit.NodeCount + 1)
-  Unit.Nodes(Node).Extra = ParseValue(Unit)
-End Sub
-
-'Parses a name that starts with a dot (.L, .A.L), the cursor on the dot, into a NODE_NAME whose Qualifier is
-'the dot and whose Origin is the innermost With; followed by ( it is an element of an array in the With's
-'record (.V(2)), a NODE_CALL with that Qualifier and Origin (ParseCall). Returns the top node.
-Private Function ParseDotName(Unit As SourceUnit, ByVal Depth As Long) As Long
-  Dim Dot As Long
-  Dim Member As Long
-  Dim Node As Long
-
-  Dot = Unit.Cursor
-  Member = DotNameEnd(Unit, Dot)
-  If (Member = 0) Then Exit Function
-  If SymbolIs(Unit, (Member + 1), "(") Then
-    ParseDotName = ParseCall(Unit, Dot, Member, Depth)
-    Exit Function
-  End If
-  Node = AddNode(Unit, NODE_NAME, Member, 0)
-  Unit.Nodes(Node).Qualifier = Dot
-  Unit.Nodes(Node).Origin = Unit.InnermostWith
-  Unit.Cursor = (Member + 1)
-  ParseDotName = Node
-End Function
-
-'Parses a call or an array's element: the name First to Last (written with dots, or after a With's dot
-'when First is a dot), then its arguments in parentheses (the ( follows Last); the arguments come before the
+'Parses a call or an array's element: the name First to Last (maybe written with dots; First may be a
+'With's hidden name), then its arguments in parentheses (the ( follows Last); the arguments come before the
 'NODE_CALL. Members and further elements may follow (ParseMembers). Returns the top node.
 Private Function ParseCall(Unit As SourceUnit, ByVal First As Long, ByVal Last As Long, ByVal Depth As Long) As Long
   Dim Node As Long
@@ -2031,7 +1997,7 @@ Private Function ParseCall(Unit As SourceUnit, ByVal First As Long, ByVal Last A
   End If
   Unit.Cursor = (Last + 2)
   'Room for the steps of X.Kid.Item(2), worked out before the arguments (ReserveChain); the call is their owner.
-  If ((Last <> First) And Not SymbolIs(Unit, First, ".")) Then Reserved = (Unit.NodeCount + 1)
+  If (Last <> First) Then Reserved = (Unit.NodeCount + 1)
   If (Reserved <> 0) Then
     For Index = 0 To DotCount(First, Last)
       Call AddNode(Unit, NODE_UNUSED, Last, 0)
@@ -2048,8 +2014,7 @@ Private Function ParseCall(Unit As SourceUnit, ByVal First As Long, ByVal Last A
       Unit.Nodes(Index).Holder = Node
     Next Index
   End If
-  If SymbolIs(Unit, First, ".") Then Unit.Nodes(Node).Origin = Unit.InnermostWith
-  ParseCall = ParseMembers(Unit, Node, Depth)
+  ParseCall =ParseMembers(Unit, Node, Depth)
 End Function
 
 'Parses what may follow a call (Node): members of the record it gives (Make(7).A.L, T(1).L; the dots touch the
@@ -2066,7 +2031,6 @@ Private Function ParseMembers(Unit As SourceUnit, ByVal Node As Long, ByVal Dept
   Dim Index As Long
 
   Do While SymbolIs(Unit, Unit.Cursor, ".")
-    If StartsDotName(Unit, Unit.Cursor) Then Exit Do
     Last = QualifiedEnd(Unit, (Unit.Cursor - 1))
     If (Last = 0) Then Exit Function
     'Room for the steps of Make().Kid.Name (ReserveChain), after the call they start from.
@@ -2106,23 +2070,9 @@ Private Function ParseMembers(Unit As SourceUnit, ByVal Node As Long, ByVal Dept
   ParseMembers = Node
 End Function
 
-'Returns the last name token of a name that starts with the dot Dot, as QualifiedEnd does. Such a name is only
-'possible inside a With block; a space may follow the first dot (VB6, measured). Returns 0 after recording an
-'error.
-Private Function DotNameEnd(Unit As SourceUnit, ByVal Dot As Long) As Long
-  If (Unit.InnermostWith = 0) Then
-    SetErrorAt Unit, Dot, "A name that starts with a dot (.L) can stand only inside a With block (VB6: Invalid or unqualified reference)."
-    Exit Function
-  End If
-  If (Unit.Tokens(Dot + 1).Kind <> TOKEN_NAME) Then
-    SetErrorAt Unit, (Dot + 1), "A name was expected after the dot: a member of the With's record."
-    Exit Function
-  End If
-  DotNameEnd = QualifiedEnd(Unit, (Dot + 1))
-End Function
-
-'Parses With <record>, which starts a With block. Its first child is a place for a Function's record; the
-'record's own nodes come after it, so a dot in it (With .A) belongs to the With around this one.
+'Parses With <object or record>, which starts a With block. Its first child is the With's place, which the
+'names inside that start with a dot read (their hidden name, MarkWithNames); the value's own nodes come after
+'it, so a dot in it (With .A) belongs to the With around this one.
 Private Sub ParseWith(Unit As SourceUnit, ByVal Procedure As Long, Blocks As BlockStack)
   Dim WithNode As Long
 
@@ -2140,8 +2090,8 @@ End Sub
 'Returns the token of the name a reference ends in: the name token itself, or the last name of a reference
 'written with dots: <module>.<name>, <record>.<member>, Module2.N.A.L. The names are every second token
 'from the first; the checks find out what each is. As in VB6 (measured 2026-12-08), each dot touches both
-'names; a member may have the name of a keyword (VB6: Long As Long). Returns 0 after recording an error. The
-'cursor does not move.
+'names; a member may have the name of a keyword (VB6: Long As Long). A With's hidden name (.X) may have a space
+'after its dot (VB6, measured). Returns 0 after recording an error. The cursor does not move.
 Private Function QualifiedEnd(Unit As SourceUnit, ByVal Token As Long) As Long
   Dim Member As Long
   Dim Dot As Long
@@ -2149,13 +2099,18 @@ Private Function QualifiedEnd(Unit As SourceUnit, ByVal Token As Long) As Long
   Member = Token
   Do While SymbolIs(Unit, (Member + 1), ".")
     Dot = (Member + 1)
-    If StartsDotName(Unit, Dot) Then Exit Do
     If (Unit.Tokens(Dot + 1).Kind <> TOKEN_NAME) Then
-      SetErrorAt Unit, (Dot + 1), "A name was expected after the dot: a member of " & TokenText(Unit, Member) & _
-        ", or a Sub, Function or variable when " & TokenText(Unit, Member) & " is a module."
+      If (Unit.Tokens(Member).Length = 0) Then
+        SetErrorAt Unit, (Dot + 1), "A name was expected after the dot: a member of the With's object or record."
+      Else
+        SetErrorAt Unit, (Dot + 1), "A name was expected after the dot: a member of " & TokenText(Unit, Member) & _
+          ", or a Sub, Function or variable when " & TokenText(Unit, Member) & " is a module."
+      End If
       Exit Function
     End If
-    If ((Unit.Tokens(Dot).Start <> (Unit.Tokens(Member).Start + Unit.Tokens(Member).Length)) Or _
+    If (Unit.Tokens(Member).Length = 0) Then
+      'The With's hidden name and its dot.
+    ElseIf ((Unit.Tokens(Dot).Start <> (Unit.Tokens(Member).Start + Unit.Tokens(Member).Length)) Or _
         (Unit.Tokens(Dot + 1).Start <> (Unit.Tokens(Dot).Start + 1))) Then
       SetErrorAt Unit, Dot, "No spaces may stand around the . between two names: " & TokenText(Unit, Member) & ".<name>."
       Exit Function
@@ -2174,13 +2129,6 @@ Private Function StartsName(Unit As SourceUnit, ByVal Token As Long) As Boolean
   ElseIf TokenIs(Unit, Token, "me") Then
     StartsName = SymbolIs(Unit, (Token + 1), ".")
   End If
-End Function
-
-'Tells whether a dot starts a name of its own (Bump .L inside a With block): it does when a With block is
-'open and a space stands before it (VB6). Outside a With block such a dot is an error about the spaces.
-Private Function StartsDotName(Unit As SourceUnit, ByVal Dot As Long) As Boolean
-  If (Unit.InnermostWith = 0) Then Exit Function
-  StartsDotName = (Unit.Tokens(Dot).Start <> (Unit.Tokens(Dot - 1).Start + Unit.Tokens(Dot - 1).Length))
 End Function
 
 'Tells whether a statement ends at a token: the line ends, a colon follows, or Else (of a one-line If).
@@ -2482,24 +2430,15 @@ Private Sub ParseErase(Unit As SourceUnit, ByVal Container As Long)
 End Sub
 
 'Parses the name of an array of a ReDim or an Erase (Kind; Statement: its word), the cursor on its first
-'token: a name, maybe with a module's name or records before it (R.V), or a With's dot and members (.V; Origin
-'is the innermost With). Adds the node (Token: the last name; Qualifier: the first token, when there are
-'more). Returns it, or 0 after recording an error.
+'token: a name, maybe with a module's name or records before it (R.V), or a With's members (.V, after the
+'With's hidden name). Adds the node (Token: the last name; Qualifier: the first token, when there are more).
+'Returns it, or 0 after recording an error.
 Private Function ParseArrayName(Unit As SourceUnit, ByVal Kind As Long, ByVal Statement As String, ByVal Container As Long) As Long
   Dim Token As Long
   Dim Last As Long
   Dim Node As Long
 
   Token = Unit.Cursor
-  If SymbolIs(Unit, Token, ".") Then
-    Last = DotNameEnd(Unit, Token)
-    If (Last = 0) Then Exit Function
-    Node = AddNode(Unit, Kind, Last, Container)
-    Unit.Nodes(Node).Qualifier = Token
-    Unit.Nodes(Node).Origin = Unit.InnermostWith
-    ParseArrayName = Node
-    Exit Function
-  End If
   If ((Unit.Tokens(Token).Kind <> TOKEN_NAME) Or TokenIsKeyword(Unit, Token)) Then
     SetErrorAt Unit, Token, "The name of an array was expected here, after " & Statement & "."
     Exit Function
@@ -2973,8 +2912,6 @@ Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
         End If
         Call TakeToken(Unit)
         ParsePrimary = Node
-      ElseIf SymbolIs(Unit, Token, ".") Then
-        ParsePrimary = ParseDotName(Unit, Depth)
       Else
         SetErrorAt Unit, Token, "A value was expected here."
       End If
@@ -3096,7 +3033,7 @@ Private Function ParseTypeOf(Unit As SourceUnit, ByVal Depth As Long) As Long
   Dim Node As Long
 
   TypeOfToken = TakeToken(Unit)
-  If Not (StartsName(Unit, Unit.Cursor) Or TokenIs(Unit, Unit.Cursor, "me") Or (SymbolIs(Unit, Unit.Cursor, ".") And (Unit.InnermostWith <> 0))) Then
+  If Not (StartsName(Unit, Unit.Cursor) Or TokenIs(Unit, Unit.Cursor, "me")) Then
     SetErrorAt Unit, Unit.Cursor, "An object was expected after TypeOf: a variable, an element, members or a Function's value, as in TypeOf X Is Class1 " & _
       "(VB6: Syntax error)."
     Exit Function

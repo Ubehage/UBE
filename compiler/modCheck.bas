@@ -1973,15 +1973,15 @@ Private Function FirstToken(Unit As SourceUnit, ByVal Node As Long) As Long
 End Function
 
 'Returns the text of the first name of a reference that starts at Token: the name, or .<name> after a With's
-'dot.
+'hidden name.
 Private Function FirstName(Unit As SourceUnit, ByVal Token As Long) As String
-  If SymbolIs(Unit, Token, ".") Then FirstName = ("." & TokenText(Unit, (Token + 1))) Else FirstName = TokenText(Unit, Token)
+  If (Unit.Tokens(Token).Length = 0) Then FirstName = ("." & TokenText(Unit, (Token + 2))) Else FirstName = TokenText(Unit, Token)
 End Function
 
 'Records that a Variant's value cannot be used where Token (the first token of its name, or the operator of a
 'Variant operation) stands yet.
 Private Sub ReportVariantValue(Unit As SourceUnit, ByVal Token As Long)
-  If (((Unit.Tokens(Token).Kind <> TOKEN_NAME) And Not SymbolIs(Unit, Token, ".")) Or TokenIs(Unit, Token, "not") Or TokenIs(Unit, Token, "and") Or _
+  If ((Unit.Tokens(Token).Kind <> TOKEN_NAME) Or TokenIs(Unit, Token, "not") Or TokenIs(Unit, Token, "and") Or _
     TokenIs(Unit, Token, "or") Or TokenIs(Unit, Token, "xor") Or TokenIs(Unit, Token, "eqv") Or TokenIs(Unit, Token, "imp") Or TokenIs(Unit, Token, "mod")) Then
     SetErrorAt Unit, Token, "This " & TokenText(Unit, Token) & " has a Variant, so it gives a Variant; using that here is not supported yet " & _
       "(so far it can be stored, passed, calculated with, compared, given to string functions and Select Case, and used as a condition)."
@@ -2496,6 +2496,15 @@ End Function
 Private Function FindVariable(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long) As Long
   Dim Found As Long
 
+  If (Unit.Tokens(Token).Length = 0) Then
+    'A With's hidden name (.X): the With's place, which holds its object, record address or copy (CheckWith).
+    If (Unit.Tokens(Token).WithNode = 0) Then
+      SetErrorAt Unit, Token, "A name that starts with a dot (.L) can stand only inside a With block (VB6: Invalid or unqualified reference)."
+    Else
+      FindVariable = Unit.Nodes(Unit.Tokens(Token).WithNode).FirstChild
+    End If
+    Exit Function
+  End If
   Found = LookUp(Scope.Locals, TokenFolded(Unit, Token))
   If (Found = 0) Then
     Found = LookUp(Scope.Module, TokenFolded(Unit, Token))
@@ -3149,11 +3158,7 @@ Private Function CheckSet(Unit As SourceUnit, Scope As NameScope, ByVal Statemen
   End If
   Token = Unit.Nodes(Statement).Token
   If (Unit.Nodes(Statement).Qualifier <> 0) Then
-    'A field of an object (Set X.Other = Y) or of Me.
-    If IsDotName(Unit, Statement) Then
-      SetErrorAt Unit, Unit.Nodes(Statement).Qualifier, "Set of a member in a With block is not supported yet."
-      Exit Function
-    End If
+    'A field of an object (Set X.Other = Y, Set .Other = Y) or of Me.
     Target = FindSetPath(Unit, Scope, Unit.Nodes(Statement).Qualifier, Token, Holds, Offset)
     If (Target = 0) Then Exit Function
     If (Holds <> Target) Then Unit.Nodes(Statement).Member = Holds
@@ -4115,12 +4120,7 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
     Exit Function
   End If
   Token = Unit.Nodes(Statement).Token
-  If IsDotName(Unit, Statement) Then
-    Target = FindDotName(Unit, Scope, Statement, Member, Offset)
-    If (Target = 0) Then Exit Function
-    Unit.Nodes(Statement).Member = Member
-    Unit.Nodes(Statement).Offset = Offset
-  ElseIf (Unit.Nodes(Statement).Qualifier <> 0) Then
+  If (Unit.Nodes(Statement).Qualifier <> 0) Then
     If IsBuiltIn(Unit, Scope, Unit.Nodes(Statement).Qualifier, "err") Then
       If TokenIs(Unit, Token, "description") Then
         'A description of the program's own (owner, 2026-12-10: "allow for full customization").
@@ -4842,14 +4842,12 @@ Private Function CheckPropertyStore(Unit As SourceUnit, Scope As NameScope, ByVa
       Holder = Unit.Nodes(Target).FirstChild
       Found = FindHeldPropertyStore(Unit, Scope, Holder, Token, Accessor)
     Else
-      'Item(2) = 7, X.Item(2) = 7: a name with arguments, not after an object (Make().Item(2)) or in a With.
+      'Item(2) = 7, X.Item(2) = 7, .Item(2) = 7: a name with arguments, not after an object (Make().Item(2)).
       If (Unit.Nodes(Target).Kind <> NODE_CALL) Then Exit Function
       If (Unit.Nodes(Target).Extra <> 0) Then Exit Function
-      If IsDotName(Unit, Target) Then Exit Function
       Found = FindPropertyStore(Unit, Scope, Token, Unit.Nodes(Target).Qualifier, Accessor, Holder)
     End If
   Else
-    If IsDotName(Unit, Statement) Then Exit Function
     Token = Unit.Nodes(Statement).Token
     Found = FindPropertyStore(Unit, Scope, Token, Unit.Nodes(Statement).Qualifier, Accessor, Holder)
   End If
@@ -5424,7 +5422,7 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
   End If
   If Resolved Then
     'Found above.
-  ElseIf ((Unit.Nodes(CallNode).Extra <> 0) Or IsDotName(Unit, CallNode)) Then
+  ElseIf (Unit.Nodes(CallNode).Extra <> 0) Then
     If Not CheckNoneLeftOut(Unit, CallNode) Then Exit Function
     CheckCall = CheckMemberElement(Unit, Scope, CallNode)
     Exit Function
@@ -5994,9 +5992,8 @@ Private Function CheckNoStatement(Unit As SourceUnit, ByVal CallNode As Long) As
 End Function
 
 'Checks an element of an array in a record that is not reached by a plain name: after members of an element or
-'of a Function's record (T(1).V(2), Make(1).V(2); CallNode's Extra is the NODE_MEMBER, checked), or after a
-'With's dot (.V(2)). The array must be the last member; then the indexes are checked (CheckIndex). Returns
-'False after recording an error.
+'of a Function's record (T(1).V(2), Make(1).V(2); CallNode's Extra is the NODE_MEMBER, checked). The array
+'must be the last member; then the indexes are checked (CheckIndex). Returns False after recording an error.
 Private Function CheckMemberElement(Unit As SourceUnit, Scope As NameScope, ByVal CallNode As Long) As Boolean
   Dim Found As Long
   Dim Member As Long
@@ -6004,19 +6001,10 @@ Private Function CheckMemberElement(Unit As SourceUnit, Scope As NameScope, ByVa
   Dim Name As String
 
   Name = TokenText(Unit, Unit.Nodes(CallNode).Token)
-  If (Unit.Nodes(CallNode).Extra <> 0) Then
-    Member = Unit.Nodes(Unit.Nodes(CallNode).Extra).Member
-    If (Unit.Nodes(Member).Bounds = 0) Then
-      SetErrorAt Unit, Unit.Nodes(CallNode).Token, Name & " is a member of a record, not an array, so it has no elements (VB6: Expected array)."
-      Exit Function
-    End If
-  Else
-    Found = FindDotName(Unit, Scope, CallNode, Member, Offset)
-    If (Found = 0) Then Exit Function
-    If (Unit.Nodes(Member).Bounds = 0) Then
-      SetErrorAt Unit, Unit.Nodes(CallNode).Qualifier, "." & Name & " is a member of the With's record, not an array, so it has no elements (VB6: Expected array)."
-      Exit Function
-    End If
+  Member = Unit.Nodes(Unit.Nodes(CallNode).Extra).Member
+  If (Unit.Nodes(Member).Bounds = 0) Then
+    SetErrorAt Unit, Unit.Nodes(CallNode).Token, Name & " is a member of a record, not an array, so it has no elements (VB6: Expected array)."
+    Exit Function
   End If
   If Not CheckNoStatement(Unit, CallNode) Then Exit Function
   CheckMemberElement = CheckIndex(Unit, CallNode, Found, Member, Offset)
@@ -6173,7 +6161,7 @@ Private Function CheckTarget(Unit As SourceUnit, Scope As NameScope, ByVal CallN
 
   Token = Unit.Nodes(CallNode).Token
   Name = TokenText(Unit, Token)
-  If ((Unit.Nodes(CallNode).Extra <> 0) Or IsDotName(Unit, CallNode)) Then
+  If (Unit.Nodes(CallNode).Extra <> 0) Then
     CheckTarget = CheckMemberElement(Unit, Scope, CallNode)
     Exit Function
   ElseIf (Unit.Nodes(CallNode).Qualifier <> 0) Then
@@ -6371,7 +6359,7 @@ Private Function IsArrayParameterArgument(Unit As SourceUnit, Scope As NameScope
   If ((Last + 1) > Top) Then Exit Function
   CallNode = (Last + 1)
   If (Unit.Nodes(CallNode).Kind <> NODE_CALL) Then Exit Function
-  If ((Unit.Nodes(CallNode).Extra <> 0) Or IsDotName(Unit, CallNode)) Then Exit Function
+  If (Unit.Nodes(CallNode).Extra <> 0) Then Exit Function
   Item = Unit.Nodes(CallNode).FirstChild
   Do While ((Item <> 0) And (Item <> Argument))
     Position = (Position + 1)
@@ -6417,7 +6405,7 @@ Private Function IsEmptyArrayArgument(Unit As SourceUnit, Scope As NameScope, By
 
   If (Unit.Nodes(Node).Kind <> NODE_CALL) Then Exit Function
   If ((Unit.Nodes(Node).FirstChild <> 0) Or (Unit.Nodes(Node).Flags <> 0)) Then Exit Function
-  If ((Unit.Nodes(Node).Qualifier <> 0) Or (Unit.Nodes(Node).Extra <> 0) Or IsDotName(Unit, Node)) Then Exit Function
+  If ((Unit.Nodes(Node).Qualifier <> 0) Or (Unit.Nodes(Node).Extra <> 0)) Then Exit Function
   Found = FindVariable(Unit, Scope, Unit.Nodes(Node).Token)
   If (Found = 0) Then Exit Function
   If (Unit.Nodes(Found).Kind <> NODE_DIM) Then Exit Function
@@ -7473,7 +7461,7 @@ Private Function IsEnumTwin(Unit As SourceUnit, ByVal Found As Long, ByVal Node 
 End Function
 
 'Finds the array of a ReDim or Erase (Node: its Token is the name, Qualifier the first token before it: a
-'module's or a record's name, or a With's dot): returns its Dim (a Type's member for an array in a record) and
+'module's or a record's name, or a With's hidden name): returns its Dim (a Type's member for an array in a record) and
 'sets the node's Link to the variable (or With place), Member and Offset as for a name (ArrayOf), or returns 0
 'after recording an error. A ReDim with As of a name that is not declared would declare a new local array in
 'VB6 (measured 2026-12-09, also with Option Explicit): not supported yet.
@@ -7484,10 +7472,7 @@ Private Function FindArrayStatement(Unit As SourceUnit, Scope As NameScope, ByVa
   Dim Offset As Long
 
   Token = Unit.Nodes(Node).Token
-  If IsDotName(Unit, Node) Then
-    Found = FindDotName(Unit, Scope, Node, Member, Offset)
-    If (Found = 0) Then Exit Function
-  ElseIf (Unit.Nodes(Node).Qualifier <> 0) Then
+  If (Unit.Nodes(Node).Qualifier <> 0) Then
     Found = FindPath(Unit, Scope, Unit.Nodes(Node).Qualifier, Token, Member, Offset)
     If (Found = 0) Then Exit Function
   Else
@@ -7712,12 +7697,7 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
         'WasError (a program's own names win, as in VB6).
         Token = Unit.Nodes(Node).Token
         Found = 0
-        If IsDotName(Unit, Node) Then
-          Found = FindDotName(Unit, Scope, Node, Member, Offset)
-          If (Found = 0) Then Exit Function
-          Unit.Nodes(Node).Member = Member
-          Unit.Nodes(Node).Offset = Offset
-        ElseIf (Unit.Nodes(Node).Qualifier <> 0) Then
+        If (Unit.Nodes(Node).Qualifier <> 0) Then
           If IsBuiltIn(Unit, Scope, Unit.Nodes(Node).Qualifier, "err") Then
             If TokenIs(Unit, Token, "lastdllerror") Then
               Unit.Nodes(Node).Kind = NODE_LAST_DLL_ERROR
@@ -8542,11 +8522,14 @@ Private Sub ReportWholeArray(Unit As SourceUnit, ByVal Node As Long, ByVal DimNo
     FirstElement(Unit, DimNode, Token) & " (VB6: Type mismatch)."
 End Sub
 
-'Checks With <record> and finds where its record is, for the names inside that start with a dot: a variable
-'(or members of one, or of an outer With's record) is used itself, so the block sees later changes to it (VB6,
-'measured); a Function's record (also members after the call) is copied once into the With's place, its first
-'child. Sets the With's Link (the variable or the place), Offset, Member (the Dim whose record the dots walk)
-'and Record. Returns False after recording an error.
+'Checks With <object or record> and sets up its place (its first child, the With's Link), which the names
+'inside that start with a dot read through their hidden name (FindVariable): an object is held there, with a
+'reference of its own until End With (VB6, measured: Set K = Nothing inside does not end it; Nothing is no
+'error until a member is used, 91); a Variant is copied there (its object held; its members are found when
+'the program runs; a number or Empty is 424 at the member, VB6); a record that is a variable, a member of one
+'or an array's element is used itself, so the block sees later changes to it (VB6, measured): the place holds
+'its address (PLACE_ADDRESS); a Function's record (also members after the call) is copied there once. Returns
+'False after recording an error.
 Private Function CheckWith(Unit As SourceUnit, Scope As NameScope, ByVal WithNode As Long) As Boolean
   Dim Top As Long
   Dim Place As Long
@@ -8554,10 +8537,19 @@ Private Function CheckWith(Unit As SourceUnit, Scope As NameScope, ByVal WithNod
 
   Top = Unit.Nodes(WithNode).Extra
   Scope.RecordValue = Top
+  Scope.TakesObject = True
   CheckWith = CheckExpression(Unit, Scope, Unit.Nodes(WithNode).Flags, Top)
   Scope.RecordValue = 0
   If Not CheckWith Then Exit Function
   CheckWith = False
+  Place = Unit.Nodes(WithNode).FirstChild
+  Unit.Nodes(WithNode).Link = Place
+  If IsObjectValue(Unit, Top) Then
+    Unit.Nodes(Place).Flags = TYPE_OBJECT
+    Unit.Nodes(Place).Record = ObjectClass(Unit, Top)
+    CheckWith = True
+    Exit Function
+  End If
   If ((Unit.Nodes(Top).Kind <> NODE_NAME) And (Unit.Nodes(Top).Kind <> NODE_CALL) And (Unit.Nodes(Top).Kind <> NODE_MEMBER) And _
       (Unit.Nodes(Top).Kind <> NODE_INDEX)) Then
     ReportWithObject Unit, WithNode
@@ -8567,55 +8559,27 @@ Private Function CheckWith(Unit As SourceUnit, Scope As NameScope, ByVal WithNod
     ReportWithObject Unit, WithNode
     Exit Function
   End If
-  If IsVariantRecord(Unit, ReferenceRecord(Unit, Top)) Then
-    'VB6 takes a Variant that holds an object; UBE has no objects yet.
-    SetErrorAt Unit, (Unit.Nodes(WithNode).Token + 1), "With of a Variant is not supported yet: it needs an object in the Variant, and " & _
-      "objects are not supported yet."
-    Exit Function
-  End If
-  Unit.Nodes(WithNode).Record = ReferenceRecord(Unit, Top)
-  If (Unit.Nodes(Top).Kind = NODE_NAME) Then IsVariable = (Unit.Nodes(Unit.Nodes(Top).Link).Kind = NODE_DIM)
-  If IsVariable Then
-    Unit.Nodes(WithNode).Link = Unit.Nodes(Top).Link
-    Unit.Nodes(WithNode).Offset = Unit.Nodes(Top).Offset
-    If (Unit.Nodes(Top).Member <> 0) Then
-      Unit.Nodes(WithNode).Member = Unit.Nodes(Top).Member
-    Else
-      Unit.Nodes(WithNode).Member = Unit.Nodes(Top).Link
-    End If
+  Unit.Nodes(Place).Flags = TYPE_RECORD
+  Unit.Nodes(Place).Record = ReferenceRecord(Unit, Top)
+  If IsVariantRecord(Unit, Unit.Nodes(Place).Record) Then
+    'A Variant is copied.
   Else
-    Place = Unit.Nodes(WithNode).FirstChild
-    Unit.Nodes(Place).Flags = TYPE_RECORD
-    Unit.Nodes(Place).Record = Unit.Nodes(WithNode).Record
-    'An array's element is used itself: the place keeps its address, worked out once (VB6, measured).
-    If IsElement(Unit, Top) Then Unit.Nodes(Place).Link = PLACE_ADDRESS
-    Unit.Nodes(WithNode).Link = Place
-    Unit.Nodes(WithNode).Member = Place
+    If (Unit.Nodes(Top).Kind = NODE_NAME) Then IsVariable = (Unit.Nodes(Unit.Nodes(Top).Link).Kind = NODE_DIM)
+    If (IsVariable Or IsElement(Unit, Top)) Then Unit.Nodes(Place).Link = PLACE_ADDRESS
   End If
   CheckWith = True
 End Function
 
-'Records that a With's object is no record; the message points at the object.
+'Records that a With's value is no object or record; the message points at it.
 Private Sub ReportWithObject(Unit As SourceUnit, ByVal WithNode As Long)
-  SetErrorAt Unit, (Unit.Nodes(WithNode).Token + 1), "With needs a record here: a variable, a member or a Function's record of a Type " & _
-    "(VB6: With object must be user-defined type, Object, or Variant)."
+  SetErrorAt Unit, (Unit.Nodes(WithNode).Token + 1), "With needs an object or a record here: a variable, a member, an element or a Function's " & _
+    "value of a class, Object, Variant or Type (VB6: With object must be user-defined type, Object, or Variant)."
 End Sub
 
-'Tells whether a name or assignment target starts with a dot (.L inside a With block).
-Private Function IsDotName(Unit As SourceUnit, ByVal Node As Long) As Boolean
-  If (Unit.Nodes(Node).Qualifier <> 0) Then IsDotName = SymbolIs(Unit, Unit.Nodes(Node).Qualifier, ".")
-End Function
-
-'Finds a name that starts with a dot: the members after the dot, walked from the record of its With (Origin).
-'Sets Member and Offset (from the With's variable or place) and returns that variable or place, or 0 after
-'recording an error.
-Private Function FindDotName(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long, ByRef Member As Long, ByRef Offset As Long) As Long
-  Dim WithNode As Long
-
-  WithNode = Unit.Nodes(Node).Origin
-  Offset = Unit.Nodes(WithNode).Offset
-  If Not WalkMembers(Unit, Scope, Unit.Nodes(WithNode).Member, (Unit.Nodes(Node).Qualifier + 1), Unit.Nodes(Node).Token, Member, Offset) Then Exit Function
-  FindDotName = Unit.Nodes(WithNode).Link
+'Tells whether a name, call or assignment target starts with a dot (.L inside a With block): its first token is
+'the With's hidden name.
+Private Function IsWithName(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If (Unit.Nodes(Node).Qualifier <> 0) Then IsWithName = (Unit.Tokens(Unit.Nodes(Node).Qualifier).Length = 0)
 End Function
 
 'Checks Len(X) or LenB(X), X already checked, and works out its size (VB6, measured): X must be a variable, a
@@ -9494,9 +9458,9 @@ Private Function FindConstant(Unit As SourceUnit, Scope As NameScope, ByVal Cons
   Dim Found As Long
 
   Token = Unit.Nodes(Node).Token
-  If IsDotName(Unit, Node) Then
-    SetErrorAt Unit, Unit.Nodes(Node).Qualifier, "." & TokenText(Unit, (Unit.Nodes(Node).Qualifier + 1)) & _
-      " is a member of the With's record; " & ValueOwner(Unit, Constant, False) & " can only use numbers and other constants (VB6: Constant expression required)."
+  If IsWithName(Unit, Node) Then
+    SetErrorAt Unit, Unit.Nodes(Node).Qualifier, FirstName(Unit, Unit.Nodes(Node).Qualifier) & _
+      " is a member of the With's object or record; " & ValueOwner(Unit, Constant, False) & " can only use numbers and other constants (VB6: Constant expression required)."
     Exit Function
   ElseIf (Unit.Nodes(Node).Qualifier <> 0) Then
     Found = FindQualified(Unit, Scope, Unit.Nodes(Node).Qualifier, Token)

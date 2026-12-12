@@ -1,5 +1,17 @@
 UBE: list of changes, newest first.
 
+- **0.0.126** (2026-12-12): `With` on objects.
+  - `With K ... End With` works on an object as on a record: `.Name = "a"`, `.Run`, `.Twice(2)`,
+    `Set .Partner = New Kid`, `.Partner.Name`, `With .Partner` inside. Also `With New Kid`, `With MakeKid()`,
+    `With Me`, an element of an array of objects, an `As Object` and a Variant that holds an object (members
+    found when the program runs).
+  - As in VB6 (measured): the With keeps its object until `End With`, even after `Set K = Nothing` inside; the
+    object of `With New Kid` ends at `End With`; leaving the block by `Exit` or `GoTo` keeps the object until
+    the procedure ends. `With` on Nothing is no error until a member is used (91); a Variant without an object
+    gives 424 at the member.
+  - A name that starts with a dot is now read as the same name written in full would be, so everything that
+    works on `K.Partner` works on `.Partner` inside `With K`.
+
 - **0.0.125** (2026-12-12): `TypeOf` and `As New`.
   - `TypeOf X Is Kid` is True when X's object is of the class Kid; `TypeOf X Is Object` for any object. It
     works for a variable, an element, a Function's object, `Me` and a Variant (one that holds no object gives
