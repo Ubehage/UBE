@@ -70,6 +70,7 @@ Private Sub Locals()
 End Sub
 
 Sub Main()
+  Console.Show
   Dim O As Outer
   Dim A As Pair
   Dim B As Pair

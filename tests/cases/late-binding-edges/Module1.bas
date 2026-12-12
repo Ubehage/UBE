@@ -7,6 +7,7 @@ Private Sub Report(ByVal Label As String)
 End Sub
 
 Sub Main()
+  Console.Show
   Dim O As Object
   Dim P As Object
   Dim V As Variant

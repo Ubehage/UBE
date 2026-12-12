@@ -22,6 +22,7 @@ Function Scaled(ByVal X As Double, Optional ByVal Factor As Double = 0.25, Optio
 End Function
 
 Sub Main()
+  Console.Show
   Dim D As Double, F As Single, N As Long, Text As String
   Console.WriteLine "Half " & Half & " Third " & Third & " Steps " & Steps & " Big " & Big & " Tau " & Tau
   Console.WriteLine "Truth " & Truth & " Rounded " & Rounded & " PowerOfTwo " & PowerOfTwo & " Small " & Small & " Mask " & Mask

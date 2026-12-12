@@ -46,6 +46,7 @@ Private Sub P(ByVal Title As String, V As Variant)
   Console.WriteLine "Poke " & Title & ": B=" & B & " L=" & L & " PeekLong=" & PeekLong(Address) & " err=" & Err.Number
 End Sub
 Sub Main()
+  Console.Show
   Dim V As Variant
   V = "3": R "Str 3", V
   V = 2.5: R "Dbl 2.5", V

@@ -26,6 +26,7 @@ Private Function MakeObject() As Object
 End Function
 
 Sub Main()
+  Console.Show
   Dim O As Object
   Dim P As Object
   Dim K As Kid

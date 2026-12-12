@@ -67,6 +67,7 @@ Private Sub ErrorInWith()
 End Sub
 
 Sub Main()
+  Console.Show
   On Error Resume Next
   LeaveLoop
   LeaveByGoTo

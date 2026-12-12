@@ -3,6 +3,7 @@ Sub Show(ByVal S As String)
   Console.WriteLine S
 End Sub
 Sub Main()
+  Console.Show
   Dim F As Single, D As Double
   F = -2.5: D = -2.5
   Show CStr(Abs(F) / 3) & " " & CStr(Abs(D) / 3) & " " & CStr(Abs(Int(F)) / 7)

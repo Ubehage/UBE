@@ -21,6 +21,7 @@ Sub Show(ByVal S As String)
   Console.WriteLine "[" & S & "]"
 End Sub
 Sub Main()
+  Console.Show
   Dim D As Double
   Dim F As Single
   Dim L As Long

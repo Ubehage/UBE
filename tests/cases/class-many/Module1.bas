@@ -10,6 +10,7 @@ Private Sub One()
 End Sub
 
 Sub Main()
+  Console.Show
   Dim X As Class1
   Dim Y As Class1
   Dim I As Long

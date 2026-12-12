@@ -5,6 +5,7 @@ Private Function Trim(ByVal S As String) As String
 End Function
 
 Sub Main()
+  Console.Show
   Dim Space As Long
   Space = 7
   Console.WriteLine Trim(" x ")

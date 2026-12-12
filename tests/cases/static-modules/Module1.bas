@@ -6,6 +6,7 @@ Sub Keep()
   Console.WriteLine "Module1 " & N
 End Sub
 Sub Main()
+  Console.Show
   Module2.Keep
   Keep
   Module2.Keep

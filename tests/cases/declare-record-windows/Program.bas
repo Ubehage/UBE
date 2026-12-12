@@ -40,6 +40,7 @@ Private Declare Function GetStdHandle Lib "kernel32" (ByVal Which As Long) As Lo
 Private Declare Function FileTimeToSystemTime Lib "kernel32" (Time As Currency, Parts As SYSTEMTIME) As Long
 
 Function Main() As Long
+  Console.Show
   Dim Info As STARTUPINFOW
   Dim Parts As SYSTEMTIME
   Dim Stamp As Currency

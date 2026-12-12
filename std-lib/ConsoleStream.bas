@@ -1,6 +1,6 @@
-Attribute VB_Name = "Console"
-'Writing to and reading from the console (owner, 2026-12-09: a library module Console). Text goes to standard
-'output: to a console as it is (UTF-16, through Platform), to a pipe or a file as UTF-8 made here. It comes
+Attribute VB_Name = "ConsoleStream"
+'Standard output and standard input, for the Console class (Console.cls), whose objects all share them. Text
+'goes to standard output: to a console as it is (UTF-16, through Platform), to a pipe or a file as UTF-8 made here. It comes
 'from standard input in the same two ways (the UTF-8 read here).
 Option Explicit
 
@@ -18,19 +18,9 @@ Private InStarted As Boolean
 Private InBack As Long
 Private InHasBack As Boolean
 
-'Writes Text to standard output, without a line end.
-Public Sub WriteText(ByVal Text As String)
-  Call ConsoleWrite(Text, False)
-End Sub
-
-'Writes Text and a line end (CR LF on Windows) to standard output.
-Public Sub WriteLine(ByVal Text As String)
-  Call ConsoleWrite(Text, True)
-End Sub
-
 'Writes Text, and the system's line end when LineEnd is True. Output that cannot be written (a closed pipe,
 'no standard output) is dropped.
-Private Sub ConsoleWrite(ByRef Text As String, ByVal LineEnd As Boolean)
+Public Sub StreamWrite(ByRef Text As String, ByVal LineEnd As Boolean)
   Dim Ending As String
 
   If PlatformOutputIsConsole() Then
@@ -148,9 +138,9 @@ Private Sub ConsoleWriteUtf8(ByRef Text As String, ByVal LineEnd As Boolean)
 End Sub
 
 'Reads a line from standard input and returns it without its line end (LF, or CR LF; a CR without an LF after
-'it is part of the line). The last line may have no line end. Past the end of the input it is error 62 (VB6:
-'Input past end of file).
-Public Function ReadLine() As String
+'it is part of the line). The last line may have no line end. Past the end of the input Ended is True (the Console
+'raises error 62, VB6's Input past end of file).
+Public Function StreamReadLine(ByRef Ended As Boolean) As String
   Dim Units(0 To 4095) As Integer
   Dim Used As Long
   Dim Line As String
@@ -162,7 +152,10 @@ Public Function ReadLine() As String
 
   Do
     Code = ConsoleNextCode()
-    If (Code < 0) And (Not Got) Then Err.Raise 62
+    If (Code < 0) And (Not Got) Then
+      Ended = True
+      Exit Function
+    End If
     Finished = ((Code < 0) Or (Code = 10))
     If Not Finished Then
       Got = True
@@ -199,15 +192,15 @@ Public Function ReadLine() As String
       End If
     End If
   Loop Until Finished
-  ReadLine = Line
+  StreamReadLine = Line
 End Function
 
 'Returns True when standard input has nothing more to read. From a console it waits until a line is typed;
 'Ctrl+Z at the start of a line ends the input there.
-Public Function AtEnd() As Boolean
+Public Function StreamAtEnd() As Boolean
   If InHasBack Then Exit Function
   If (InPlace < InCount) Then Exit Function
-  AtEnd = Not ConsoleFill()
+  StreamAtEnd = Not ConsoleFill()
 End Function
 
 'Returns the next character of standard input (a code point; from a console a UTF-16 unit), or -1 at the end.
@@ -325,23 +318,18 @@ End Function
 'Returns the last key pressed, or "" when none is waiting; it never waits (owner, 2026-12-09; QBasic's INKEY$).
 'A key without a character (an arrow, F1) is ChrW$(0) and its scan code, as in QBasic (up is ChrW$(0) & "H").
 'From a pipe or a file each character is a key, and "" is the end, or a pipe with nothing in it yet.
-Public Function InKey() As String
+Public Function StreamInKey() As String
   Dim Ended As Boolean
 
-  InKey = ConsoleKey(False, Ended)
+  StreamInKey = ConsoleKey(False, Ended)
 End Function
 
-'Waits for a key and returns it, as InKey does. Past the end of the input it is error 62.
-Public Function ReadKey() As String
-  Dim Ended As Boolean
-  Dim Key As String
-
-  Key = ConsoleKey(True, Ended)
-  If Ended Then Err.Raise 62
-  ReadKey = Key
+'Waits for a key and returns it, as StreamInKey does. Past the end of the input Ended is True.
+Public Function StreamReadKey(ByRef Ended As Boolean) As String
+  StreamReadKey = ConsoleKey(True, Ended)
 End Function
 
-'Returns the next key (for InKey and ReadKey): from the console's keys, or the next character of a pipe, a
+'Returns the next key (for StreamInKey and StreamReadKey): from the console's keys, or the next character of a pipe, a
 'file or a console line read before. Ended is True when there is none and none can come.
 Private Function ConsoleKey(ByVal Wait As Boolean, ByRef Ended As Boolean) As String
   Dim Code As Long
@@ -378,12 +366,12 @@ End Function
 'for the background, each one of QBasic's 16 numbers: 0 black, 1 blue, 2 green, 3 cyan, 4 red, 5 magenta, 6
 'brown, 7 white, and 8 to 15 their bright forms (8 gray, 14 yellow, 15 bright white). Another number is
 'error 5. Output to a pipe or a file gets no colors.
-Public Sub Color(ByVal Fore As Long, ByVal Back As Long)
+Public Sub StreamColor(ByVal Fore As Long, ByVal Back As Long)
   If (Fore < 0) Or (Fore > 15) Or (Back < 0) Or (Back > 15) Then Err.Raise 5
   Call PlatformSetColors(Fore, Back)
 End Sub
 
-'Goes back to the colors the console had before the first Color.
-Public Sub ResetColor()
+'Goes back to the colors the console had before the first StreamColor.
+Public Sub StreamResetColor()
   Call PlatformResetColors
 End Sub

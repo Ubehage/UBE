@@ -7,6 +7,7 @@ Private Declare Function CharUpperW Lib "user32" (ByVal Text As String) As LongP
 Private Declare Function GetModuleFileNameW Lib "kernel32" (ByVal Module As LongPtr, ByVal Buffer As String, ByVal Size As Long) As Long
 
 Sub Main()
+  Console.Show
   Dim S As String
   Dim Buffer As String
   Dim N As Long

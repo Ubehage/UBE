@@ -5,6 +5,7 @@ Function Make(ByVal N As Long)
   If N > 0 Then Make = "text" & N Else Make = Null
 End Function
 Sub Main()
+  Console.Show
   Dim Arr(3)
   Dim Dyn() As Variant
   Dim K As Long

@@ -3,6 +3,7 @@ Sub E(ByVal Label As String, ByVal N As Long)
   Console.WriteLine Label & " err " & N
 End Sub
 Sub Main()
+  Console.Show
   Dim D As Double, F As Single, L As Long, I As Integer
   Console.WriteLine Abs("-2.5") & " " & Int("-2.5") & " " & Fix("2.7") & " " & Round("2.345", 2) & " " & Sgn("-0.5")
   Console.WriteLine CInt("2.5") & " " & CDbl("0.1") * 3 & " " & CSng("0.1") / 3 & " " & CDbl(7) / 2

@@ -35,6 +35,7 @@ Sub One(ByVal Which As Long, ByVal X As Double, ByVal Y As Double)
   End If
 End Sub
 Sub Main()
+  Console.Show
   Dim W As Long, I As Long, K As Long, J As Long, X As Double, Y As Double
   For W = 1 To 7
     For I = -3000 To 3000 Step 37

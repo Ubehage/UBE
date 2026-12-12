@@ -7,6 +7,7 @@ Sub Big()
   Console.WriteLine "Big " & A(20000) & " " & S(10000)
 End Sub
 Sub Main()
+  Console.Show
   Big
   Big
 End Sub

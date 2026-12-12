@@ -49,6 +49,7 @@ Sub Opt(Optional ByVal C As Currency = 2.5, Optional ByVal D As Currency = 1 / 3
 End Sub
 
 Sub Main()
+  Console.Show
   Dim A(2.5@) As Long
   Dim B(3.5@) As Long
   Dim T(1.5@ To 4.5@) As Long

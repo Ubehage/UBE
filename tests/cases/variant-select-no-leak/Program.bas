@@ -5,6 +5,7 @@ Private Function Named(ByVal K As Long) As Variant
   Named = "name " & K
 End Function
 Sub Main()
+  Console.Show
   Dim V
   Dim W
   Dim K As Long

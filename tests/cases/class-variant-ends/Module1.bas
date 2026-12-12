@@ -34,6 +34,7 @@ Private Sub Take(ByVal X As Class1)
 End Sub
 
 Function Main() As Long
+  Console.Show
   Dim V As Variant
   Dim W As Variant
   Dim X As Class1

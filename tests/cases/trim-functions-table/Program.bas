@@ -2,6 +2,7 @@
 ' program that did the same (measured 2026-12-12): only U+0020 and U+3000 are removed.
 Option Explicit
 Sub Main()
+  Console.Show
   Dim I As Long, S As String
   For I = 0 To 65535
     S = Trim$(ChrW$(I) & "a" & ChrW$(I))

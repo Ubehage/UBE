@@ -1,4 +1,5 @@
-# A named argument of UBE's own Sub: its library's names are not VB6's, so they are refused for now.
+# A named argument of a function of UBE's library: its names are not VB6's, so they are refused for now. (Until
+# 0.0.129 this was Console.WriteLine Text:=; Console is a class now, whose methods take named arguments.)
 compiler-exit = 1
-message = {source}(7,21): error:
-message = A named argument (Text:=)
+message = {source}(7,25): error:
+message = A named argument (Number:=)

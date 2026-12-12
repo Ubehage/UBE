@@ -7,6 +7,7 @@ Sub W(ByVal L As String)
 End Sub
 
 Sub Main()
+  Console.Show
   Dim M As Long
   Dim Ok As Boolean
   On Error Resume Next

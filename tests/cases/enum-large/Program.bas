@@ -20002,6 +20002,7 @@ Enum Big
 End Enum
 
 Sub Main()
+  Console.Show
   Dim S As LongLong
   S = S + Big.M0
   S = S + Big.M100

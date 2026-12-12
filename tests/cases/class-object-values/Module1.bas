@@ -34,6 +34,7 @@ Private Sub Rename(X As Class1)
 End Sub
 
 Sub Main()
+  Console.Show
   Dim X As Class1
   Dim Y As Class1
   Dim N As Long

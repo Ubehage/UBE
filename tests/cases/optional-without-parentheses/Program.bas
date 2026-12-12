@@ -12,6 +12,7 @@ Function Twice(Optional ByVal N As Long = 21) As Long
   Twice = N * 2
 End Function
 Sub Main()
+  Console.Show
   Dim S As String
   S = Name1 & "|" & Name1() & "|" & Name1("q")
   Console.WriteLine S

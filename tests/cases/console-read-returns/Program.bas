@@ -1,4 +1,5 @@
 Function Main() As Long
+  Console.Show
   Dim S As String
   S = Console.ReadLine()
   Console.WriteLine Len(S) & " " & AscW(Mid$(S, 2, 1))

@@ -9,6 +9,7 @@ Sub T(ByVal A As Currency)
   Next P
 End Sub
 Sub Main()
+  Console.Show
   T -1.005@
   T 0.006@
   T -966.2677@

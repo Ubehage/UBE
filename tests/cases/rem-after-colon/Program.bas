@@ -3,6 +3,7 @@
 ' space (X = 1:Rem), in a one-line If, and a comment that ends in " _" goes on in the next line.
 Option Explicit
 Sub Main()
+  Console.Show
   Dim X As Long
   X = 1: Rem a note
   Console.WriteLine "after a note: " & X

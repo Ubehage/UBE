@@ -9,6 +9,7 @@ Function AsText(ByVal C As Currency) As String
   AsText = C
 End Function
 Sub Main()
+  Console.Show
   Dim C As Currency, T As String, S(1 To 2) As String
   C = -0.5: Console.WriteLine "CStr -0.5 " & CStr(C)
   C = -1234567.891: Console.WriteLine "CStr " & CStr(C)

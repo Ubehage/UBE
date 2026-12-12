@@ -38,6 +38,7 @@ Private Function Make() As Class1
 End Function
 
 Sub Main()
+  Console.Show
   Dim X As Class1
   Dim Y As Class1
   Console.WriteLine "== cycle"

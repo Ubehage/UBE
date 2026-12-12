@@ -3,6 +3,7 @@ Function Milli(ByVal D As Double) As Long
   Milli = D * 1000
 End Function
 Sub Main()
+  Console.Show
   Dim D As Double, F As Single, L As Long, I As Integer, B As Byte, Z As Double
   D = 5
   Z = 0

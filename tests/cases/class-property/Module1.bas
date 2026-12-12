@@ -35,6 +35,7 @@ Private Function Side(ByVal N As Long) As Long
 End Function
 
 Sub Main()
+  Console.Show
   Dim X As Class1
   Dim Y As Class1
   Dim V As Variant

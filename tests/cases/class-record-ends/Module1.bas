@@ -82,6 +82,7 @@ Private Sub CallsFailing()
 End Sub
 
 Sub Main()
+  Console.Show
   Dim Local1 As Pair
   Console.WriteLine "== mixed"
   Mixed

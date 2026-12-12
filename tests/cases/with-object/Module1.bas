@@ -145,6 +145,7 @@ Private Sub WithMembers()
 End Sub
 
 Sub Main()
+  Console.Show
   On Error Resume Next
   Console.WriteLine "start"
   WithTests

@@ -36,6 +36,7 @@ Function Count(ByVal N As Long, Optional ByVal Total As Long) As Long
   End If
 End Function
 Sub Main()
+  Console.Show
   Dim L As Long
   Dim T As String
   Console.WriteLine F(1)

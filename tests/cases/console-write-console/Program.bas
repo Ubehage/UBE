@@ -1,4 +1,5 @@
 Function Main() As Long
+  Console.Show
   Console.WriteLine "Hello"
   Console.WriteText "a"
   Console.WriteText "b"

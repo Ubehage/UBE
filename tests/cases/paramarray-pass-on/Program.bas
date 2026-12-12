@@ -28,6 +28,7 @@ Private Sub Copies(ParamArray A())
   Console.WriteLine B(0) & " " & A(0)
 End Sub
 Sub Main()
+  Console.Show
   Dim V(2) As Variant
   V(1) = 2.5
   Outer Mk(1), V(1), "s"

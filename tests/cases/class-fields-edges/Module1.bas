@@ -13,6 +13,7 @@ Private Function Make(ByVal V As Variant) As Box
 End Function
 
 Sub Main()
+  Console.Show
   Dim B As Box
   Dim K As Kid
   Dim K2 As Kid

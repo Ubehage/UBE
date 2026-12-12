@@ -7,6 +7,7 @@ Enum E2
 End Enum
 
 Sub Main()
+  Console.Show
   Dim Solo As Long
   Solo = 77
   Console.WriteLine Solo & " " & E1.Solo & " " & E1.Dup & " " & E2.Dup

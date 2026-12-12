@@ -36,6 +36,7 @@ Private Sub Changed(Optional X As Variant)
   Console.WriteLine "Changed: IsMissing=" & IsMissing(X) & " X=" & X
 End Sub
 Sub Main()
+  Console.Show
   Dim V As Variant, N As Variant
   Show "missing"
   Show "given 7", 7

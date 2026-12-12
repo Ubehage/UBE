@@ -1,4 +1,5 @@
 Function Main() As Long
+  Console.Show
   Dim B As Byte
   Dim L As Long
   L = 300

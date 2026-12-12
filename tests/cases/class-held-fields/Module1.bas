@@ -40,6 +40,7 @@ Private Sub Clear(X As Class1)
 End Sub
 
 Sub Main()
+  Console.Show
   Console.WriteLine "== call field"
   Console.WriteLine Make("e").Name & " " & Make("f").Size
   Console.WriteLine "== element field"

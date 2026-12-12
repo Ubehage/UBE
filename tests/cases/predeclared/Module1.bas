@@ -4,6 +4,7 @@ Option Explicit
 Public Made As Long
 
 Sub Main()
+  Console.Show
   Dim K As Kid
   Console.WriteLine "start"
   Kid.Name = "a"

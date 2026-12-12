@@ -43,6 +43,7 @@ Option Explicit
 Function Main() As Long
   Dim Answer As String
 
+  Console.Show
   Console.WriteLine "Hello world!"
   Console.WriteText "Type a number: "
   Answer = Console.ReadLine()
@@ -51,7 +52,7 @@ Function Main() As Long
 End Function
 ```
   
-`Hello.exe` is a native 64-bit program of about 40 KB that needs no runtime DLL. A program starts in `Sub Main()`, or in `Function Main() As Long`, whose value is the program's exit code: after the run above, `echo %ERRORLEVEL%` in the command prompt shows 42.
+`Hello.exe` is a native 64-bit program of about 45 KB that needs no runtime DLL. A program starts in `Sub Main()`, or in `Function Main() As Long`, whose value is the program's exit code: after the run above, `echo %ERRORLEVEL%` in the command prompt shows 42.
 
 ### Progress Log
 - **Milestone (2026-12-10, UBE 0.0.63): UBE compiles itself.** The seed, made by VB6, compiles UBE's own source into a native 64-bit `ube.exe`. That compiler compiles the same source again into the very same program, in about 27 seconds.
@@ -62,7 +63,7 @@ End Function
   - **Procedures:** `Sub` and `Function` with `ByVal`, `ByRef`, `Optional` and named arguments; `Static` variables; programs of several modules; procedures in DLLs (`Declare`).
   - **Data:** strings and most of VB6's string functions, arrays (fixed and dynamic), and user-defined types (`Type`).
   - **Memory:** `VarPtr`, `PeekLong`, `PokeLong` and the like.
-  - **The console:** writing, reading lines and keys, and colors, in a console window or to and from files and other programs. Still to come: clearing the screen, moving the cursor, the window title.
+  - **The console:** an object, `Console`, used after `Console.Show`: writing, reading lines and keys, and colors, in a console window or to and from files and other programs. Still to come: clearing the screen, moving the cursor, the window title.
 - **Tested:** over 2100 test cases, and a test that feeds the compiler thousands of damaged files: it never crashes.
 - **Next:** `Date`, `Variant`, classes and objects; later an IDE, and Linux and macOS.
 

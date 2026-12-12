@@ -50,6 +50,7 @@ Private Sub PassOn(ParamArray P())
   Console.WriteLine "copy: " & LBound(B) & " to " & UBound(B) & " " & B(0)
 End Sub
 Sub Main()
+  Console.Show
   Dim X As Variant, L As Long, S As String, I As Long, B As Byte, C As Currency, D As Double, G As Single, N As Integer
   Show "none"
   Show "three", 1, "two", 3.5

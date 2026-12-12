@@ -3,6 +3,7 @@ Option Explicit
 'a run across midnight could fail once.
 
 Sub Main()
+  Console.Show
   Dim D As Date
   Dim T As Date
   Dim S As Single

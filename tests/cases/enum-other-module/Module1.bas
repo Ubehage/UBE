@@ -5,6 +5,7 @@ Type T
 End Type
 
 Sub Main()
+  Console.Show
   Dim X As PubE
   Dim Y As Module2.PubE
   Dim V As T

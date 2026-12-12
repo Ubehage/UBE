@@ -22,6 +22,7 @@ Function Third() As Double
   Third = 1 / 3
 End Function
 Sub Main()
+  Console.Show
   Dim D As Double, E As Double, F As Single, G As Single
   Dim L As Long, I As Integer, B As Byte, K As Boolean, T As String
   Dim A(1 To 3) As Double, DA() As Single, P As Pair

@@ -24,6 +24,7 @@ Private Function MakeDrop() As Class1
 End Function
 
 Sub Main()
+  Console.Show
   On Error Resume Next
   Set A(1) = Make("a")
   A(1).Name = Drop()

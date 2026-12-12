@@ -113,6 +113,7 @@ Private Sub Counted(V As Variant)
 End Sub
 
 Sub Main()
+  Console.Show
   Dim L As Long
   Dim I As Integer
   Dim S As String

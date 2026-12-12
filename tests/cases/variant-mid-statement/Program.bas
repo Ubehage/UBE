@@ -15,6 +15,7 @@ Private Sub T(ByVal Title As String, V As Variant, ByVal Which As Long)
   Console.WriteLine Title & ": " & S & " err=" & Err.Number
 End Sub
 Sub Main()
+  Console.Show
   Dim V As Variant
   Dim I As Integer
   V = "2": T "start Str 2", V, 1

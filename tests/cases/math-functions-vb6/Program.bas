@@ -7,6 +7,7 @@ Sub E(ByVal Label As String)
   Err.Clear
 End Sub
 Sub Main()
+  Console.Show
   Dim D As Double, F As Single, X As Double
   On Error Resume Next
   P "Sqr 2", Sqr(2): P "Sqr 0", Sqr(0): P "Sqr 1E-310", Sqr(1E-310): P "Sqr 1E308", Sqr(1E+308)

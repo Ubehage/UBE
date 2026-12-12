@@ -20,6 +20,7 @@ Function Fails(ByVal X As Double) As Double
 End Function
 
 Sub Main()
+  Console.Show
   Dim D As Double, E As Double, F As Single, N As Long, Total As Double, Big As Double, Text As String
   CountBy D, N
   Console.WriteLine "byref " & N & " " & D

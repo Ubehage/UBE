@@ -12,6 +12,7 @@ Private Sub Report(ByVal Title As String, ByVal V As Variant)
 End Sub
 
 Sub Main()
+  Console.Show
   Dim V As Variant, N As Integer
   On Error Resume Next
   V = Null

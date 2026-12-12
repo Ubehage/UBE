@@ -5,6 +5,7 @@ Declare Function VarR8FromCy Lib "oleaut32" (ByVal Value As Currency, ByRef Resu
 Declare Function VarCyRound Lib "oleaut32" (ByVal Value As Currency, ByVal Places As Long, ByRef Result As Currency) As Long
 Declare Function VarCyCmp Lib "oleaut32" (ByVal Left As Currency, ByVal Right As Currency) As Long
 Sub Main()
+  Console.Show
   Dim C As Currency, X As Double, H As Long
   H = VarCyMul(1.0001, 1.0001, C): Console.WriteLine "mul " & H & " " & C
   H = VarCyMul(-30370004.9997@, -30370004.9997@, C): Console.WriteLine "mul big " & H & " " & C

@@ -8,6 +8,7 @@ Function MarkD(ByVal Text As String, ByVal Value As Double) As Double
   MarkD = Value
 End Function
 Sub Main()
+  Console.Show
   Dim I As Long, D As Double
   For I = Mark("start", 1) To Mark("end", 3) Step Mark("step", 2)
     Console.WriteLine "I " & I

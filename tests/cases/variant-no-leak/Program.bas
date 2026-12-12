@@ -10,6 +10,7 @@ Function Kind(ByVal V As Variant) As Long
   Kind = Len(TypeName(V))
 End Function
 Sub Main()
+  Console.Show
   Dim V
   Dim W As Variant
   Dim Arr(7)

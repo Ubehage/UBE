@@ -1,4 +1,5 @@
 Function Main() As Long
+  Console.Show
   Dim S As String
   Dim Lines As Long
   Dim Total As LongLong

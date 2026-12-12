@@ -30,6 +30,7 @@ Failed:
 End Sub
 
 Sub Main()
+  Console.Show
   Dim K As Kid
   Dim Kids(1 To 2) As Kid
   Dim Thing As Other

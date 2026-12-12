@@ -16,6 +16,7 @@ Sub W(ByVal L As String)
 End Sub
 
 Sub Main()
+  Console.Show
   On Error Resume Next
   D = #12/11/2026 2:30:05 PM#
   N = -1.25

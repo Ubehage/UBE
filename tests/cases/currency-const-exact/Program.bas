@@ -613,6 +613,7 @@ Function Seventh(ByVal A As Currency) As Double
 End Function
 
 Sub Main()
+  Console.Show
   Console.WriteLine "P 1 " & P1 & " " & (P1 = Mul(1.4764@, 1602396626779.0137@))
   Console.WriteLine "P 2 " & P2 & " " & (P2 = Mul(-38857609880.5529@, 466.4235@))
   Console.WriteLine "P 3 " & P3 & " " & (P3 = Mul(-631.9094@, 0.0001@))

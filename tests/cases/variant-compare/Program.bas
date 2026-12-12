@@ -12,6 +12,7 @@ Sub Show(ByVal Title As String, V As Variant)
   Err.Clear
 End Sub
 Sub Main()
+  Console.Show
   Dim A, B, R, N, U
   Dim S As String
   Dim L As Long

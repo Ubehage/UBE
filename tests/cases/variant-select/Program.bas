@@ -113,6 +113,7 @@ Private Function SelK(V As Variant) As String
 End Function
 
 Sub Main()
+  Console.Show
   Dim V As Variant, W As Variant, X As Variant, Y As Variant
   Dim I As Integer, L As Long, D As Double, S As Single, C As Currency
   Console.WriteLine "== A: Case 10 / 9 To 11 / ""10"" / Is > 100 / ""9"" To ""11"" =="

@@ -10,6 +10,7 @@ Private Sub Bump(N As Long)
 End Sub
 
 Sub Main()
+  Console.Show
   Dim X As Class1
   Dim Y As Class1
   Console.WriteLine "== fields"

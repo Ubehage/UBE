@@ -5,6 +5,7 @@ Function Size(ByVal Text As String) As Long
   Size = Len(Text)
 End Function
 Sub Main()
+  Console.Show
   Dim V
   Dim W
   Dim S As String

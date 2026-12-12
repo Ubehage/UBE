@@ -3,6 +3,7 @@ Function Giga(ByVal D As Double) As Long
   Giga = D * 1000000000
 End Function
 Sub Main()
+  Console.Show
   Dim D As Double, E As Double, F As Single, G As Single
   D = .5
   E = 1 / 2

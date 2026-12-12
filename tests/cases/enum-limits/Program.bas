@@ -9,5 +9,6 @@ Enum E
 End Enum
 
 Sub Main()
+  Console.Show
   Console.WriteLine A & " " & B & " " & C & " " & D & " " & F & " " & G & " " & H
 End Sub

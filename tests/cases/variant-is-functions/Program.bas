@@ -8,6 +8,7 @@ Private Sub T(ByVal Title As String, V As Variant)
   Console.WriteLine Title & ": IsNumeric=" & IsNumeric(V) & " IsDate=" & IsDate(V) & " err=" & Err.Number
 End Sub
 Sub Main()
+  Console.Show
   Dim V As Variant, N As Variant, I As Integer, B As Byte, S As String, D As Date, C As Currency
   V = Empty: T "Empty", V
   V = Null: T "Null", V

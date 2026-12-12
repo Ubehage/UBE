@@ -21,6 +21,7 @@ Private Function MakeV(ByVal Name As String) As Variant
 End Function
 
 Sub Main()
+  Console.Show
   Dim R As Holder
   Dim A(1 To 2) As Variant
   Dim B(1 To 2) As Object

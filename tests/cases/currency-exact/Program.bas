@@ -19,6 +19,7 @@ Sub R(ByVal A As Currency)
   Console.WriteLine CStr(L)
 End Sub
 Sub Main()
+  Console.Show
   S 0.010319531636619188
   S 54696232891.833313
   S 6.1189346933614379

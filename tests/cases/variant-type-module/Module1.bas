@@ -9,6 +9,7 @@ End Type
 Public Shared As Item
 
 Sub Main()
+  Console.Show
   Dim Local(1 To 2) As Item
   Shared.Value = 41
   Module2.Bump Shared

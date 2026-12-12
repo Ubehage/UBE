@@ -14,6 +14,7 @@ Function Whole(ByVal L As Long) As Long
   Whole = L
 End Function
 Sub Main()
+  Console.Show
   Dim C As Currency, D As Currency, L As Long, I As Integer, F As Single, X As Double, B As Byte, K As Boolean
   Dim A(1 To 3) As Currency, DA() As Currency, R As Rec, N As Long
   C = 1.23456: Console.WriteLine "1.23456 " & C

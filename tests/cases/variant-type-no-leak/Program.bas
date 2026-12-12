@@ -10,6 +10,7 @@ Private Function Made(ByVal K As Long) As Item
   Made.Text = "t"
 End Function
 Sub Main()
+  Console.Show
   Dim A As Item
   Dim B As Item
   Dim List(1 To 3) As Item

@@ -2,6 +2,7 @@ Attribute VB_Name = "Module1"
 Option Explicit
 
 Sub Main()
+  Console.Show
   Dim O As Object
   Dim L As Long
 

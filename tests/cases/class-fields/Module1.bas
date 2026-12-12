@@ -7,6 +7,7 @@ Public Type Holder
 End Type
 
 Sub Main()
+  Console.Show
   Dim B As Bag
   Dim C As Bag
   Dim D As Bag

@@ -6,6 +6,7 @@ Function Small(ByVal N As Long) As Long
   Small = A(N)
 End Function
 Sub Main()
+  Console.Show
   Dim I As Long, S As Long, T As Long
   T = GetTickCount()
   For I = 1 To 1000000

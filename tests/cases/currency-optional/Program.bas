@@ -7,6 +7,7 @@ Function Acc(ByVal C As Currency) As Currency
   Acc = Total
 End Function
 Sub Main()
+  Console.Show
   Dim C As Currency, D As Currency, I As Long
   S
   S 1.5

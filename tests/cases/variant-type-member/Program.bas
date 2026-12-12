@@ -27,6 +27,7 @@ Private Function Make(ByVal N As Long) As Rec
   Make.V = "made" & N
 End Function
 Sub Main()
+  Console.Show
   Dim R As Rec, R2 As Rec, P As Plain, O As Outer, L(1 To 3) As Rec, I As Long
   Console.WriteLine "Len(R)=" & Len(R) & " LenB(R)=" & LenB(R) & " Len(P)=" & Len(P) & " Len(O)=" & Len(O)
   Show "fresh", R.V

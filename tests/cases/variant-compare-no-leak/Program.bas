@@ -1,6 +1,7 @@
 ' Variant comparisons, logic and & of Variants give back their Strings (0.0.98), 2 million times in 32 MB.
 Option Explicit
 Sub Main()
+  Console.Show
   Dim V
   Dim W
   Dim N

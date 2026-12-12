@@ -125,6 +125,7 @@ Private Sub Arrays()
 End Sub
 
 Sub Main()
+  Console.Show
   Dim H As Holder
   On Error Resume Next
   Console.WriteLine "start " & Made

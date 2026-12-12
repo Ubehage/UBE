@@ -18,6 +18,7 @@ Sub V(ByVal Label As String, ByVal S As String)
   End If
 End Sub
 Sub Main()
+  Console.Show
   V "123", "123": V "sp123", "  123": V "-12", "-12": V "+12", "+12": V "sp-sp12", " - 12": V "1 2 3", "1 2 3"
   V "12abc", "12abc": V "abc", "abc": V "empty", "": V "1.5", "1.5": V ".5", ".5": V "1.", "1.": V "-.5", "-.5"
   V "1e3", "1e3": V "1E+3", "1E+3": V "1e-3", "1e-3": V "1d3", "1d3": V "1D-2", "1D-2": V "1E", "1E": V "1E+", "1E+"

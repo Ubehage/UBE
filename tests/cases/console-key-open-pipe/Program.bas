@@ -1,4 +1,5 @@
 Function Main() As Long
+  Console.Show
   Dim K As String
   Dim T As String
   Dim I As Long

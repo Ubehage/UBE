@@ -1,0 +1,7 @@
+# A program that only writes a line stays small (15872 bytes in 0.0.129): the Console object must not bring the
+# late binding of its class nor what it does not use (its first build gave 73216 bytes).
+source = Program.bas
+compiler-exit = 0
+program-exit = 0
+program-output = expected.txt
+program-size-max = 20000

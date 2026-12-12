@@ -17,6 +17,7 @@ End Type
 Private Declare Sub CopyPair Lib "kernel32" Alias "RtlMoveMemory" (Target As Pair, Source As Pair, ByVal Length As LongPtr)
 
 Sub Main()
+  Console.Show
   Dim A As Pair
   Dim B As Pair
   Dim List(1 To 3) As Pair

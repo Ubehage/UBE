@@ -1,4 +1,5 @@
 Function Main() As Long
+  Console.Show
   Console.WriteLine "caf" & ChrW$(233)
   Console.WriteLine ChrW$(&H20AC) & " " & ChrW$(&H7FF) & ChrW$(&H800) & ChrW$(&HFFFF)
   Console.WriteLine ChrW$(&HD83D) & ChrW$(&HDE00)

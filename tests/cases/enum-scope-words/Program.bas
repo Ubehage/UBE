@@ -12,5 +12,6 @@ Global Enum G
 End Enum
 
 Sub Main()
+  Console.Show
   Console.WriteLine A & " " & B & " " & C & " " & D
 End Sub

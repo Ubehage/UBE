@@ -30,6 +30,7 @@ Private Function CutText() As String
 End Function
 
 Sub Main()
+  Console.Show
   Dim P As Pair
   Dim A(1 To 2) As Node
   Set X = Make("a")

@@ -24,6 +24,7 @@ Private Sub Chain(ByVal Count As Long)
 End Sub
 
 Sub Main()
+  Console.Show
   Chain 10
   Chain 100000
   Chain 1000000

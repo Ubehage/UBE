@@ -8,6 +8,7 @@ Sub Show(ByVal Title As String, ByVal C As Currency)
 End Sub
 
 Sub Main()
+  Console.Show
   Dim C As Currency
   Dim I As Integer
   Dim N As Long

@@ -7,6 +7,7 @@ Private Sub Show(ByVal Title As String, ByVal S As String)
 End Sub
 
 Sub Main()
+  Console.Show
   Dim A(2) As Variant, V As Variant, S As String, D() As Variant, E() As Variant, M() As Variant
   A(0) = "a": A(1) = 2: A(2) = 1.5
   S = "": S = Join(A, "-"): Show "variant array", S

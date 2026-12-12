@@ -101,6 +101,7 @@ Sub ForStatic()
   Console.WriteLine "ForStatic " & I
 End Sub
 Sub Main()
+  Console.Show
   Count
   Count
   Count

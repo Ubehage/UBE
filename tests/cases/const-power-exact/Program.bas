@@ -153,6 +153,7 @@ Function H(ByVal D As Double) As String
   H = Right$("000000000000000" & Hex$(PeekLongLong(VarPtr(D))), 16)
 End Function
 Sub Main()
+  Console.Show
   Console.WriteLine H(P1)
   Console.WriteLine H(P2)
   Console.WriteLine H(P3)

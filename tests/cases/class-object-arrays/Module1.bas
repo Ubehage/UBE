@@ -52,6 +52,7 @@ Private Sub Locals()
 End Sub
 
 Sub Main()
+  Console.Show
   Dim A(1 To 3) As Class1
   Dim D() As Class1
   Dim E() As Class1

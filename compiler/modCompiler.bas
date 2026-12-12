@@ -34,6 +34,7 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
   Dim LibraryPath As String
   Dim Looked As String
   Dim Result As Long
+  Dim Last As Long
 
   'Which modules make the program.
   If IsProjectPath(SourcePath) Then
@@ -115,22 +116,30 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
     Exit Function
   End If
 
-  'The objects of the classes that have one under their own name (VB_PredeclaredId), in hidden modules.
-  Index = AddPredeclaredObjects(Units, ModuleCount, Count)
+  'The objects of the classes that have one under their own name (VB_PredeclaredId), in hidden modules: the
+  'program's after the program's modules, the library's after the library's.
+  Index = AddPredeclaredObjects(Units, 1, ModuleCount, Count)
+  If (Index = 0) Then
+    Last = Count
+    Index = AddPredeclaredObjects(Units, (ModuleCount + 1), Last, Count)
+  End If
+  For Other = 1 To Count
+    Units(Other).FirstLibrary = (ModuleCount + 1)
+  Next Other
   If (Index <> 0) Then
     CompileProgram = Rejected(Units(Index))
     Exit Function
   End If
 
   'The hidden procedures through which an object's members are found by name (late binding, modLate).
-  Index = AddLateProcedures(Units, ModuleCount, Count)
+  Index = AddLateProcedures(Units, Count)
   If (Index <> 0) Then
     CompileProgram = Rejected(Units(Index))
     Exit Function
   End If
 
   'What a class may declare (VB6's rules for class modules).
-  For Index = 1 To ModuleCount
+  For Index = 1 To Count
     If Not CheckClassRules(Units(Index)) Then
       CompileProgram = Rejected(Units(Index))
       Exit Function
@@ -144,11 +153,12 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
     Next Other
   Next Index
 
-  'The program's classes, which every module of the program (each class too) may use as a type, also in its
-  'Types. The library never sees the program's.
-  For Index = 1 To ModuleCount
-    For Other = 1 To ModuleCount
-      If Units(Other).IsClass Then CopyClass Units(Index), Units(Other)
+  'The classes, which every module that sees them (each class too) may use as a type, also in its Types: the
+  'program's first, so one of the program's wins over the library's of that name; the library never sees the
+  'program's.
+  For Index = 1 To Count
+    For Other = 1 To Count
+      If Units(Other).IsClass And SeesClass(Units(Index), Other) Then CopyClass Units(Index), Units(Other)
     Next Other
   Next Index
 
@@ -178,7 +188,7 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
       Exit Function
     End If
   Next Index
-  For Index = 1 To ModuleCount
+  For Index = 1 To Count
     If Not CheckClassFields(Units(Index)) Then
       CompileProgram = Rejected(Units(Index))
       Exit Function
@@ -215,9 +225,9 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
       If CanSee(Units(Index), Other) And Not Units(Other).IsClass Then CopyDeclarations Units(Index), Units(Other)
     Next Other
   Next Index
-  For Index = 1 To ModuleCount
-    For Other = 1 To ModuleCount
-      If Units(Other).IsClass Then CopyClassMembers Units(Index), Units(Other)
+  For Index = 1 To Count
+    For Other = 1 To Count
+      If Units(Other).IsClass And SeesClass(Units(Index), Other) Then CopyClassMembers Units(Index), Units(Other)
     Next Other
   Next Index
 
@@ -228,7 +238,7 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
     Exit Function
   End If
   'The places of the classes' fields, which may be arrays and records sized by those constants.
-  LayoutClasses Units, ModuleCount
+  LayoutClasses Units, Count
   'The defaults of Optional parameters, which may use those constants.
   Index = EvaluateDefaults(Units, Count)
   If (Index <> 0) Then
@@ -313,12 +323,12 @@ Private Function LoadModules(Units() As SourceUnit, ByVal First As Long, Modules
   Next Index
 End Function
 
-'Gives each class of the program with Attribute VB_PredeclaredId = True its object under the class's own name, as
-'VB6 does: a hidden module, after the program's modules, that holds Public <class> As New <class> (VB6, measured
+'Gives each class among Units(First To Last) with Attribute VB_PredeclaredId = True its object under the class's
+'own name, as VB6 does: a hidden module, after Last, that holds Public <class> As New <class> (VB6, measured
 '2026-12-12: made at its first use, also by Is Nothing; Set <class> = Nothing ends it and the next use makes a
-'new one; Set <class> = K stores another). The library's units move up to make room; ModuleCount and Count
-'grow. Returns 0, or the number of a unit whose parse failed (its error is recorded).
-Private Function AddPredeclaredObjects(Units() As SourceUnit, ByRef ModuleCount As Long, ByRef Count As Long) As Long
+'new one; Set <class> = K stores another). The units after Last move up to make room; Last and Count grow (the
+'caller sets FirstLibrary again). Returns 0, or the number of a unit whose parse failed (its error is recorded).
+Private Function AddPredeclaredObjects(Units() As SourceUnit, ByVal First As Long, ByRef Last As Long, ByRef Count As Long) As Long
   Dim Classes() As Long
   Dim Blank As SourceUnit
   Dim Added As Long
@@ -327,28 +337,29 @@ Private Function AddPredeclaredObjects(Units() As SourceUnit, ByRef ModuleCount 
   Dim Name As String
   Dim Text As String
 
-  ReDim Classes(1 To ModuleCount) As Long
-  For Index = 1 To ModuleCount
+  If (Last < First) Then Exit Function
+  ReDim Classes(First To Last) As Long
+  For Index = First To Last
     If Units(Index).IsClass Then
       If HasTrueAttribute(Units(Index), "vb_predeclaredid") Then
+        Classes(First + Added) = Index
         Added = (Added + 1)
-        Classes(Added) = Index
       End If
     End If
   Next Index
   If (Added = 0) Then Exit Function
   ReDim Preserve Units(1 To (Count + Added)) As SourceUnit
-  For Index = Count To (ModuleCount + 1) Step -1
+  For Index = Count To (Last + 1) Step -1
     Units(Index + Added) = Units(Index)
     Units(Index + Added).Index = (Index + Added)
   Next Index
   For Index = 1 To Added
-    Unit = (ModuleCount + Index)
+    Unit = (Last + Index)
     Units(Unit) = Blank
-    Units(Unit).Path = Units(Classes(Index)).Path
+    Units(Unit).Path = Units(Classes((First + Index) - 1)).Path
     Units(Unit).Index = Unit
     Units(Unit).HoldsObject = True
-    Name = Units(Classes(Index)).ModuleName
+    Name = Units(Classes((First + Index) - 1)).ModuleName
     Units(Unit).ModuleName = Name & " object"
     Text = "Option Explicit" & vbCrLf & "Public " & Name & " As New " & Name & vbCrLf
     ParseText Units(Unit), Text
@@ -357,11 +368,14 @@ Private Function AddPredeclaredObjects(Units() As SourceUnit, ByRef ModuleCount 
       Exit Function
     End If
   Next Index
-  ModuleCount = (ModuleCount + Added)
+  Last = (Last + Added)
   Count = (Count + Added)
-  For Index = 1 To Count
-    Units(Index).FirstLibrary = (ModuleCount + 1)
-  Next Index
+End Function
+
+'Tells whether a unit sees the class in the unit numbered Other: the program sees its own classes and the
+'library's, the library only its own.
+Private Function SeesClass(Unit As SourceUnit, ByVal Other As Long) As Boolean
+  SeesClass = ((Unit.Index < Unit.FirstLibrary) Or (Other >= Unit.FirstLibrary))
 End Function
 
 'Gives an empty unit Text as its source, and scans and parses it.

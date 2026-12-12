@@ -1,4 +1,5 @@
 Function Main() As Long
+  Console.Show
   Dim S As String
   S = "kept"
   S = Console.ReadLine()

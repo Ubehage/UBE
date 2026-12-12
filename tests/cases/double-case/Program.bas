@@ -1,4 +1,5 @@
 Sub Main()
+  Console.Show
   Dim L As Long
   L = 2
   Select Case L

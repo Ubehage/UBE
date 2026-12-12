@@ -15,6 +15,7 @@ Sub W(ByVal L As String)
 End Sub
 
 Sub Main()
+  Console.Show
   Dim D As Date
   On Error Resume Next
   D = #12/11/2026 2:30:05 PM#

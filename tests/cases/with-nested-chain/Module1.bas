@@ -14,6 +14,7 @@ Private Type Table
 End Type
 
 Sub Main()
+  Console.Show
   Dim MyObject As Outer
   Dim R As Table
   Set MyObject = New Outer

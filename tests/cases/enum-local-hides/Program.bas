@@ -4,6 +4,7 @@ Enum E
 End Enum
 
 Sub Main()
+  Console.Show
   Const A As Long = 9
   Console.WriteLine A & " " & E.A
   Other

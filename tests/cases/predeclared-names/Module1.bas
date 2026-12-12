@@ -2,6 +2,7 @@ Attribute VB_Name = "Module1"
 Option Explicit
 
 Sub Main()
+  Console.Show
   Dim O As Other
   Dim X As Object
   Set O = New Other

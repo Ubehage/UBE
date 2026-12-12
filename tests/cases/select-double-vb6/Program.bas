@@ -3,6 +3,7 @@ Private Function Pick(ByVal What As String) As String
   Pick = What
 End Function
 Sub Main()
+  Console.Show
   Dim D As Double, F As Single, L As Long, I As Integer, R As String, LL As Long
   D = 0.1 + 0.2
   Select Case D

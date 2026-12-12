@@ -25,6 +25,7 @@
 #   program-exit   = <exit code the made program must give>; only when compiler-exit is 0
 #   program-output = <file in the case folder with the made program's exact standard output>
 #   program-output-length = <number of bytes the made program's standard output must have>
+#   program-size-max = <the most bytes the made program may have> (a program that grows without need)
 #   program-input  = <file in the case folder whose bytes are the made program's standard input>  (default: none)
 #   program-input-open = yes   the made program's standard input is a pipe that stays open (after program-input,
 #                    if given) until the program ends, so a read past what was written would wait
@@ -546,6 +547,10 @@ function Invoke-Case([string]$Folder) {
             if ($case.ContainsKey('program-imports')) {
                 $imports = Get-Imports $output
                 if ($imports -ne $case['program-imports']) { [void]$reasons.Add("the made program imports '$imports', expected '$($case['program-imports'])'") }
+            }
+            if ($case.ContainsKey('program-size-max')) {
+                $size = (Get-Item -LiteralPath $output).Length
+                if ($size -gt [long]$case['program-size-max']) { [void]$reasons.Add("the made program has $size bytes, at most $($case['program-size-max']) expected") }
             }
             if ($case.ContainsKey('program-output')) {
                 $expected = $Utf8.GetString([IO.File]::ReadAllBytes((Join-Path $Folder $case['program-output'])))

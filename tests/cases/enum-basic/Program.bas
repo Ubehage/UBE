@@ -40,6 +40,7 @@ Sub TakeColor(C As Color)
 End Sub
 
 Function Main() As Long
+  Console.Show
   Dim C As Color
   Dim T As R
   Dim L As Long

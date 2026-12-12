@@ -13,6 +13,7 @@ Private Sub Report(ByVal Title As String, ByVal V As Variant)
 End Sub
 
 Sub Main()
+  Console.Show
   Dim V As Variant, W As Variant, S As String, A(1) As Variant
   On Error Resume Next
   V = "Ab": W = UCase(V): Report "UCase V", W

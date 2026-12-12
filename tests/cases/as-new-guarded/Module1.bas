@@ -7,6 +7,7 @@ Public A() As New Kid
 Public G As Holder
 
 Sub Main()
+  Console.Show
   On Error Resume Next
   ReDim A(1 To 2)
   Mode = 1

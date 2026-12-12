@@ -39,6 +39,7 @@ Private Sub Try(ByVal Title As String, ByVal Which As Long, V As Variant)
 End Sub
 
 Sub Main()
+  Console.Show
   Dim V As Variant, I As Long, Names(1 To 7) As String, By As Byte, N As Integer, L As Long, S As Single, D As Double, C As Currency
   On Error Resume Next
   Names(1) = "Fix": Names(2) = "Int": Names(3) = "Abs": Names(4) = "Sgn": Names(5) = "Round": Names(6) = "Round1": Names(7) = "Str"

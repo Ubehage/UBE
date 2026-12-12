@@ -4,6 +4,7 @@ Option Explicit
 Public Made As Long
 
 Sub Main()
+  Console.Show
   Dim N As New Node
   On Error Resume Next
   N.Depth = 1

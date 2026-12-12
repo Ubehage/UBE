@@ -17,6 +17,7 @@ Sub Later(ByRef D As Date, ByVal Hours As Long)
 End Sub
 
 Sub Main()
+  Console.Show
   Dim D As Date, E As Date, X As Double, L As Long, C As Currency, I As Integer, F As Single, B As Boolean
   Dim S As String
   Dim A(2) As Date

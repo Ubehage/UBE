@@ -26,6 +26,7 @@ Private Function Bits(ByVal D As Double) As String
   Bits = Hex$(PeekLong(VarPtr(D) + 4)) & ":" & Hex$(PeekLong(VarPtr(D)))
 End Function
 Sub Main()
+  Console.Show
   Console.WriteLine "A " & A & " " & Bits(A)
   Console.WriteLine "B " & B & " " & Bits(B) & " =0.3 " & (B = 0.3)
   Console.WriteLine "C " & C & " " & Bits(C)

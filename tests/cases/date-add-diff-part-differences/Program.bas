@@ -14,6 +14,7 @@ Sub W(ByVal L As String)
 End Sub
 
 Sub Main()
+  Console.Show
   On Error Resume Next
   D = #12/11/2026 2:30:05 PM#
   S = "-": Err.Clear: S = T(DateAdd("s", 3000000000#, D)): W "DateAdd s 3e9 (VB6 error 6)"

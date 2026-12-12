@@ -14,6 +14,7 @@ Sub S()
 End Sub
 
 Sub Main()
+  Console.Show
   Dim F As T
   E = 8
   F.A = 9

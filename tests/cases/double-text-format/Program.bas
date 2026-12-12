@@ -6,6 +6,7 @@ Sub PS(ByVal Label As String, ByVal F As Single)
   Console.WriteLine "S " & Label & "|" & CStr(F) & "|"
 End Sub
 Sub Main()
+  Console.Show
   Dim D As Double
   Dim K As Long
   Dim X As Double

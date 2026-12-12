@@ -2,6 +2,7 @@
 ' did the same (measured 2026-12-12): every unit that changes, its upper and its lower case, and their lengths.
 Option Explicit
 Sub Main()
+  Console.Show
   Dim I As Long, U As Long, L As Long, S As String, N As Long
   For I = 0 To 65535
     S = UCase$(ChrW$(I)): U = AscW(S): N = Len(S)

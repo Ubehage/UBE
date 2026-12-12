@@ -1,4 +1,5 @@
 Function Main() As Long
+  Console.Show
   Dim S As String
   Dim K As String
   S = Console.ReadLine()

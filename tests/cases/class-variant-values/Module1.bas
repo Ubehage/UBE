@@ -9,6 +9,7 @@ Private Sub Report(ByVal Where As String)
 End Sub
 
 Sub Main()
+  Console.Show
   Dim V As Variant
   Dim N As Long
   Dim S As String

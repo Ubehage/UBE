@@ -17,6 +17,7 @@ Private Function Make(ByVal Name As String) As Class1
 End Function
 
 Sub Main()
+  Console.Show
   Set V3 = Make("v3")
   Set F2(0) = Make("f2")
   ReDim H1(0 To 1)

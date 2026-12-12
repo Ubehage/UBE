@@ -14,6 +14,7 @@ Sub RS(ByVal T As String)
   Console.WriteLine "F<-[" & T & "]|" & CStr(F) & "|" & Err
 End Sub
 Sub Main()
+  Console.Show
   Dim D As Double
   Dim F As Single
   Dim E As Double

@@ -4,6 +4,7 @@ Enum E
 End Enum
 
 Sub Main()
+  Console.Show
   Dim F(A) As E
   Dim V() As E
   ReDim V(2)

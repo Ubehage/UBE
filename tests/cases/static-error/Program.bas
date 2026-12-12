@@ -10,6 +10,7 @@ Sub Fail()
   Console.WriteLine "Fail " & N & " " & B & " " & Err.Number
 End Sub
 Sub Main()
+  Console.Show
   Fail
   Fail
 End Sub

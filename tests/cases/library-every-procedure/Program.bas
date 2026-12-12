@@ -3,6 +3,7 @@ Type Named
   S As String
 End Type
 Sub Main()
+  Console.Show
   Dim Never As Long
   Dim S As String, T As String, B As Boolean, L As Long, D As Double, F As Single
   Dim A(0 To 1) As String

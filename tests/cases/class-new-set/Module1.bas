@@ -28,6 +28,7 @@ Private Function RaisesToo() As String
 End Function
 
 Sub Main()
+  Console.Show
   Dim X As Class1
   Dim Y As Class1
   Console.WriteLine "== locals order"

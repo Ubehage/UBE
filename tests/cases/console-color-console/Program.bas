@@ -1,4 +1,5 @@
 Function Main() As Long
+  Console.Show
   Console.WriteText "a"
   Console.Color 14, 1
   Console.WriteText "b"

@@ -5,6 +5,7 @@ Sub WriteLine(ByVal N As Long)
 End Sub
 
 Function Main() As Long
+  Console.Show
   WriteLine 5
   WriteLine 6
   Console.WriteText "x"

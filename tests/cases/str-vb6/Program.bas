@@ -8,6 +8,7 @@ Sub T(ByVal Label As String, ByVal S As String)
   End If
 End Sub
 Sub Main()
+  Console.Show
   Dim D As Double, F As Single, Z As Double, S As String, I As Integer, L As Long, Y As Byte, B As Boolean, Q As LongLong
   On Error Resume Next
   T "0", Str$(0): T "5", Str$(5): T "-5", Str$(-5): T "1.5", Str$(1.5): T "-1.5", Str$(-1.5): T "0.1", Str$(0.1)

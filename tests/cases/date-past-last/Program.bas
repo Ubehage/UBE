@@ -39,6 +39,7 @@ Sub T(ByVal D As Date, ByVal P As String)
 End Sub
 
 Sub Main()
+  Console.Show
   Dim D As Date
   Dim N As Long
   For D = #12/30/9999# To #12/31/9999#

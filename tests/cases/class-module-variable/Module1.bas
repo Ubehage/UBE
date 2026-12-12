@@ -4,6 +4,7 @@ Option Explicit
 Public Kept As Class1
 
 Sub Main()
+  Console.Show
   Fill
   Console.WriteLine Kept.Name
   Console.WriteLine Module1.Kept.Greet("Main")

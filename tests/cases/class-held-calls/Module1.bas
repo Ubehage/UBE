@@ -17,6 +17,7 @@ Private Function Make(ByVal Name As String) As Class1
 End Function
 
 Sub Main()
+  Console.Show
   Dim A(1 To 2) As Class1
   Dim R As Pair
   Dim I As Long

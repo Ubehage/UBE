@@ -9,6 +9,7 @@ Function Show(ByVal K As String) As String
 End Function
 
 Function Main() As Long
+  Console.Show
   Dim K As String
   K = Console.ReadKey()
   Console.WriteLine "read " & Show(K)

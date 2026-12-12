@@ -18,6 +18,7 @@ Function Three(ByVal P As Long, ByVal Q As Long, ByVal R As Long) As String
   Three = P & Q & R
 End Function
 Sub Main()
+  Console.Show
   Dim L As Long
   Dim T As String
   Console.WriteLine F(A:=1)

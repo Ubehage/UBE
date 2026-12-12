@@ -4,6 +4,7 @@ Declare Function GdipCreateMatrix2 Lib "gdiplus" (ByVal M11 As Single, ByVal M12
 Declare Function GdipGetMatrixElements Lib "gdiplus" (ByVal Matrix As LongPtr, ByVal Elements As LongPtr) As Long
 Declare Function GdipDeleteMatrix Lib "gdiplus" (ByVal Matrix As LongPtr) As Long
 Sub Main()
+  Console.Show
   Dim Token As LongPtr, Matrix As LongPtr, Start(0 To 3) As LongLong, F(0 To 5) As Single, I As Long, S As String
   Start(0) = 1
   Console.WriteLine "startup " & GdiplusStartup(Token, VarPtr(Start(0)), 0)

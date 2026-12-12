@@ -26,14 +26,14 @@ Private Const NAME_LET As String = "UBE_LateLet_"
 Private Const NAME_SET As String = "UBE_LateSet_"
 Private Const NAME_STORE As String = "UBE_LateStore"
 
-'Adds the hidden procedures of late binding to every class of the program (Units(1 To ModuleCount); the
-'units up to Count are all parsed, for the names of their classes, Types and Enums) and parses each class
-'again with them. Returns 0, or the number of a unit whose new parse failed (its error is recorded).
-Public Function AddLateProcedures(Units() As SourceUnit, ByVal ModuleCount As Long, ByVal Count As Long) As Long
+'Adds the hidden procedures of late binding to every class, the program's and the library's (Units(1 To
+'Count), all parsed, for the names of their classes, Types and Enums) and parses each class again with them.
+'Returns 0, or the number of a unit whose new parse failed (its error is recorded).
+Public Function AddLateProcedures(Units() As SourceUnit, ByVal Count As Long) As Long
   Dim Index As Long
   Dim Text As String
 
-  For Index = 1 To ModuleCount
+  For Index = 1 To Count
     If Units(Index).IsClass Then
       Text = LateProcedures(Units, Count, Index)
       If (Len(Text) > 0) Then
@@ -131,7 +131,7 @@ Private Function IsHiddenName(ByVal Folded As String) As Boolean
 End Function
 
 'Returns what a Dim's declared type (Node: a parameter, a field or a Function's value, as parsed) is to a hidden
-'procedure: a class of the program or Object, a Variant, a number or String or Enum, or none of these (a
+'procedure: a class or Object, a Variant, a number or String or Enum, or none of these (a
 'record, an array, a type named with its module).
 Private Function LateTypeKind(Units() As SourceUnit, ByVal Count As Long, Unit As SourceUnit, ByVal Node As Long) As Long
   Dim Folded As String
@@ -152,7 +152,7 @@ Private Function LateTypeKind(Units() As SourceUnit, ByVal Count As Long, Unit A
     Exit Function
   End If
   For Index = 1 To Count
-    If (Units(Index).IsClass And (Index < Units(Index).FirstLibrary)) Then
+    If Units(Index).IsClass Then
       If (FoldName(Units(Index).ModuleName) = Folded) Then
         LateTypeKind = KIND_OBJECT
         Exit Function

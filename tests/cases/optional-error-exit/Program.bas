@@ -2,6 +2,7 @@ Function F(ByVal A As Long, Optional ByVal S As String = "default", Optional T A
   F = A & S & T
 End Function
 Sub Main()
+  Console.Show
   Dim Z As Long
   Dim R As String
   Dim I As Long

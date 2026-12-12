@@ -11,6 +11,7 @@ Sub ShowS(ByVal Label As String, ByVal Bits As Long)
   Console.WriteLine "S " & Label & "|" & CStr(F) & "|"
 End Sub
 Sub Main()
+  Console.Show
   Show "inf", &H7FF00000, 0
   Show "-inf", &HFFF00000, 0
   Show "qnan", &H7FF80000, 0

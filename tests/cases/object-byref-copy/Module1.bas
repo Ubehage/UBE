@@ -7,6 +7,7 @@ Private Sub SetNew(O As Object)
 End Sub
 
 Sub Main()
+  Console.Show
   Dim K As Kid
   Set K = New Kid
   K.Name = "k"

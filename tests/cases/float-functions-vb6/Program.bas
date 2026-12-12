@@ -6,6 +6,7 @@ Sub E(ByVal Label As String, ByVal N As Long)
   Console.WriteLine Label & "|err " & N & "|"
 End Sub
 Sub Main()
+  Console.Show
   Dim D As Double, F As Single, X As Double, I As Integer, L As Long, K As Long
   P "Int 2.5", Int(2.5): P "Int -2.5", Int(-2.5): P "Int -0.5", Int(-0.5): P "Int 1E20", Int(1E+20): P "Int -1E-300", Int(-1E-300)
   P "Fix 2.5", Fix(2.5): P "Fix -2.5", Fix(-2.5): P "Fix -0.5", Fix(-0.5): P "Fix 1E300", Fix(1E+300)

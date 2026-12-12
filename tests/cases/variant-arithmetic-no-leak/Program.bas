@@ -5,6 +5,7 @@ Function Twice(ByVal V As Variant) As Variant
   Twice = V + V
 End Function
 Sub Main()
+  Console.Show
   Dim V
   Dim W
   Dim R

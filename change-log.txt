@@ -1,5 +1,18 @@
 UBE: list of changes, newest first.
 
+- **0.0.129** (2026-12-12): the console is an object.
+  - `Console` is now an object of the library's class `Console`, always there under its own name, and it must
+    be shown before use: `Console.Show`, then `Console.WriteLine "Hi"`. Before `Show`, and after
+    `Console.Close`, each of its members is error 91 (silent, as every run-time error: the statement is
+    skipped). Every console program needs `Console.Show` now.
+  - More console objects: `Dim C As New Console`, `Set X = New Console` (also `As Object`); each needs its
+    own `Show`. Its methods take named arguments (`Console.WriteLine Text:="Hi"`).
+  - The library can hold classes; a program's own class of the same name wins over the library's.
+  - A class's table of late binding and its hidden procedures are written only when the program calls
+    something late (`As Object`, a Variant's object): a program with a class of its own and no late call
+    went from 31 KB to 2 KB; a console "hello" is 16 KB.
+  - The test script has a new option, `program-size-max`.
+
 - **0.0.128** (2026-12-12): predeclared objects.
   - A class with `Attribute VB_PredeclaredId = True` in its file has an object under its own name, as in VB6:
     `Kid.Name = "a"`, `Kid.Show`, `Set K = Kid`. It is made at its first use (also by `Kid Is Nothing`);

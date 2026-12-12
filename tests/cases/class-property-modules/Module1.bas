@@ -2,6 +2,7 @@ Attribute VB_Name = "Module1"
 Option Explicit
 
 Sub Main()
+  Console.Show
   Dim C As Counter
   Dim A(1 To 3) As Counter
   Dim I As Long

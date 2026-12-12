@@ -12,6 +12,7 @@ Private Function Twice(ByVal S As String) As String
 End Function
 
 Sub Main()
+  Console.Show
   Dim S As String, T As String, N As Long, D As Double, A(1) As String
   On Error Resume Next
   S = "Hello, World 123"

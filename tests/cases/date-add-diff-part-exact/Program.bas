@@ -1101,6 +1101,7 @@ Sub P10()
 End Sub
 
 Sub Main()
+  Console.Show
   P0
   P1
   P2

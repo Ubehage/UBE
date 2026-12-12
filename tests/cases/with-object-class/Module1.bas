@@ -2,6 +2,7 @@ Attribute VB_Name = "Module1"
 Option Explicit
 
 Sub Main()
+  Console.Show
   Dim B As Box
   Dim Count As Long
   Set B = New Box

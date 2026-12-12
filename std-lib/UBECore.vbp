@@ -1,5 +1,6 @@
 Module=Math; Math.bas
 Module=Strings; Strings.bas
-Module=Console; Console.bas
+Module=ConsoleStream; ConsoleStream.bas
+Class=Console; Console.cls
 Module=Dates; Dates.bas
 Module=Variants; Variants.bas

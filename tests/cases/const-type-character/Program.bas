@@ -8,6 +8,7 @@ Const X% = 7, Y& = X * 2, W$ = T & "d"
 Const Big% = (1 + 2), _
   Last$ = "z"
 Sub Main()
+  Console.Show
   Console.WriteLine A & " " & I & " " & S & " " & D & " " & T & " " & L & " " & Z
   Console.WriteLine CDbl(S) & " " & CDbl(B) & " " & E
   Console.WriteLine K & " " & Y & " " & W

@@ -49,6 +49,7 @@ Sub SN(ByVal N As Double)
 End Sub
 
 Sub Main()
+  Console.Show
   Dim D As Date
   Dim N As Long
   Dim X As Double

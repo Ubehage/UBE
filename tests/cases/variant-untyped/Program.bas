@@ -14,6 +14,7 @@ Function G(ByVal X As Variant) As Variant
   G = X
 End Function
 Sub Main()
+  Console.Show
   Dim A, B As Long
   Static C
   Dim R

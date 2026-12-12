@@ -27,6 +27,7 @@ Sub RaiseHalf()
   Err.Raise 5.5
 End Sub
 Sub Main()
+  Console.Show
   Dim D As Double, F As Single, L As Long, I As Integer, H As Holder, A(0 To 3) As Long, S As String
   Console.WriteLine "optional " & Milli(Scaled(1.5)) & " " & Milli(Scaled(1.5, 0.5)) & " " & Milli(Scaled(1, Small:=0.25)) & " " & Milli(Scaled(2, , 1))
   Console.WriteLine "boolean " & Truth(0.4) & Truth(0) & Truth(-0.001) & Truth(D)

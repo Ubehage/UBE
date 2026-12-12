@@ -417,6 +417,7 @@ Sub CheckS(ByVal N As Long, ByVal K As Single, ByVal R As Single)
   End If
 End Sub
 Sub Main()
+  Console.Show
   Dim DA As Double, DB As Double, D As Double, DK As Double, FA As Single, FB As Single, F As Single, FK As Single
   DA = 4.3673413690703371E-32#: DB = (-9.2493415741711324E-46#): D = DA + DB: DK = K1: Check 1, DK, D
   DA = (-7.079183926541311E+34#): DB = (-3.5122810763920907E-123#): D = DA * DB: DK = K2: Check 2, DK, D

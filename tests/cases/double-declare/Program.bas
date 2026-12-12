@@ -8,6 +8,7 @@ Declare Function Atan2F Lib "msvcrt" Alias "atan2f" (ByVal Y As Single, ByVal X 
 Declare Function Fma Lib "ucrtbase" Alias "fma" (ByVal A As Double, ByVal B As Double, ByVal C As Double) As Double
 Declare Function VarR8Round Lib "oleaut32" (ByVal Value As Double, ByVal Places As Long, ByRef Result As Double) As Long
 Sub Main()
+  Console.Show
   Dim W As Double, E As Long, L As Long, D As Double, F As Single
   Console.WriteLine "sqrt " & Sqrt(2) & " " & Sqrt(16&)
   Console.WriteLine "pow " & Pow(2, 0.5) & " " & Pow(2, 10)

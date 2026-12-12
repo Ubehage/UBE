@@ -1,4 +1,5 @@
 Function Main() As Long
+  Console.Show
   Dim S As String
   Dim N As Long
   Do While Not Console.AtEnd()

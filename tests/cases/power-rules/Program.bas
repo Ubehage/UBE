@@ -1,5 +1,6 @@
 Option Explicit
 Sub Main()
+  Console.Show
   Dim I As Integer, L As Long, D As Double, F As Single
   Console.WriteLine "a " & 2 ^ -1 ^ 2
   Console.WriteLine "b " & -2 ^ -2

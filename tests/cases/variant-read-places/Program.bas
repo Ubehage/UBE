@@ -16,6 +16,7 @@ Sub Bump(N As Long)
   Console.WriteLine "Bump " & N
 End Sub
 Sub Main()
+  Console.Show
   Dim A(1 To 3) As Variant
   Dim D() As Variant
   Dim L(1 To 3) As Long

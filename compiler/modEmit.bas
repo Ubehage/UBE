@@ -85,6 +85,8 @@ Private Type EmitState
   Places() As String     'per node: the address of a field of an object that a name or target uses (EmitObjectPlace)
   Temp As Long           'the last number used for a %t name
   UsesDivide As Boolean  'a \ or Mod was written, so @ube.divide is added after the procedure
+  ClassWritten As Boolean 'a class's tables and routines are written (EmitClassRoutines)
+  LateBinding As Boolean  'the program calls members late somewhere, so classes get their tables of late binding
   UsesMemory As Boolean  'a Peek or Poke was written, so the host adds its memory routines (modHostBuild)
   FrameBytes As Long     'the bytes of the allocas of the procedure being written (AddFrame)
   EntryLine As Long      'the line kept free at the start of the procedure being written, for EntryAllocas
@@ -152,20 +154,24 @@ Public Function EmitProgram(Units() As SourceUnit, ByVal Count As Long, ByVal Fi
   Dim Node As Long
   Dim Target As Long
   Dim Found As Boolean
+  Dim Late As Boolean
 
   ReDim States(1 To Count) As EmitState
   ReDim Scanned(1 To Count) As Long
+  'Without a call of late binding anywhere, no class needs its table of late binding nor the hidden procedures
+  'it names (modLate), and a program stays small.
   For Index = 1 To Count
+    If HasLateCalls(Units(Index)) Then Late = True
+  Next Index
+  For Index = 1 To Count
+    States(Index).LateBinding = Late
     StartModule Units(Index), States(Index)
   Next Index
   For Index = 1 To (FirstLibrary - 1)
-    Node = Units(Index).Nodes(Units(Index).Root).FirstChild
-    Do While (Node <> 0)
-      EmitModuleProcedure Units(Index), States(Index), Node
-      Node = Units(Index).Nodes(Node).NextSibling
-    Loop
+    EmitAllProcedures Units(Index), States(Index)
   Next Index
-  'The procedures called, each written once, until a round finds none new.
+  'The procedures called, each written once, until a round finds none new. A class of the library is written
+  'whole (its tables and all its procedures, which the tables name) once anything uses it (ReferClass).
   Do
     Found = False
     For Index = 1 To Count
@@ -174,6 +180,11 @@ Public Function EmitProgram(Units() As SourceUnit, ByVal Count As Long, ByVal Fi
         Target = States(Index).ReferUnits(Scanned(Index))
         Node = States(Index).ReferNodes(Scanned(Index))
         If ((Target >= 1) And (Target <= Count)) Then
+          If (Units(Target).IsClass And Not States(Target).ClassWritten) Then
+            EmitClassRoutines Units(Target), States(Target)
+            EmitAllProcedures Units(Target), States(Target)
+            Found = True
+          End If
           If ((Node >= 1) And (Node <= Units(Target).NodeCount)) Then
             If Not States(Target).Emitted(Node) Then
               EmitModuleProcedure Units(Target), States(Target), Node
@@ -188,6 +199,18 @@ Public Function EmitProgram(Units() As SourceUnit, ByVal Count As Long, ByVal Fi
     EmitProgram = EmitProgram & FinishModule(Units(Index), States(Index), UsesDivide, UsesMemory)
   Next Index
 End Function
+
+'Writes every procedure of a module (those written already are left); a class's hidden procedures of late
+'binding only when the program calls members late (State.LateBinding).
+Private Sub EmitAllProcedures(Unit As SourceUnit, State As EmitState)
+  Dim Node As Long
+
+  Node = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Node <> 0)
+    If State.LateBinding Or Not IsLateHelper(Unit, Node) Then EmitModuleProcedure Unit, State, Node
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+End Sub
 
 'Starts the IR of one module (State): its variables and the Static ones of its procedures, which live as long
 'as the program and start at 0, and its strings in quotes. Its procedures follow (EmitModuleProcedure).
@@ -205,7 +228,10 @@ Private Sub StartModule(Unit As SourceUnit, State As EmitState)
   State.ArrayCopies = " "
   'The module's variables, and the Static ones of its procedures, live as long as the program and start at 0;
   'a class's variables are the fields of each of its objects instead.
-  If Unit.IsClass Then EmitClassRoutines Unit, State
+  'A class of the library waits until something uses it (EmitProgram, ReferClass).
+  If Unit.IsClass Then
+    If ((Unit.FirstLibrary = 0) Or (Unit.Index < Unit.FirstLibrary)) Then EmitClassRoutines Unit, State
+  End If
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
     If ((Unit.Nodes(Node).Kind = NODE_DIM) And (Not Unit.IsClass)) Then
@@ -2215,6 +2241,23 @@ Private Sub Refer(Unit As SourceUnit, State As EmitState, ByVal Procedure As Lon
   State.ReferCount = (State.ReferCount + 1)
   State.ReferUnits(State.ReferCount) = Target
   State.ReferNodes(State.ReferCount) = Node
+End Sub
+
+'Notes that the IR being written uses the class in the unit numbered ClassUnit (its New, its table), so a class
+'of the library is written (EmitProgram): its number with node 0, once.
+Private Sub ReferClass(State As EmitState, ByVal ClassUnit As Long)
+  Dim Index As Long
+
+  For Index = 1 To State.ReferCount
+    If ((State.ReferNodes(Index) = 0) And (State.ReferUnits(Index) = ClassUnit)) Then Exit Sub
+  Next Index
+  If (State.ReferCount = UBound(State.ReferUnits)) Then
+    ReDim Preserve State.ReferUnits(1 To (State.ReferCount * 2)) As Long
+    ReDim Preserve State.ReferNodes(1 To (State.ReferCount * 2)) As Long
+  End If
+  State.ReferCount = (State.ReferCount + 1)
+  State.ReferUnits(State.ReferCount) = ClassUnit
+  State.ReferNodes(State.ReferCount) = 0
 End Sub
 
 'Notes the library's StringCopy and StringFree as used (Refer): the routines of records and arrays, written at
@@ -5195,6 +5238,7 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
         'A new object of the class (its Class_Initialize may fail the statement); its reference is the Set's, or
         'a temporary's.
         Operation = NewTemp(State)
+        ReferClass State, Unit.Nodes(Unit.Nodes(Node).Record).Flags
         AddLine State, "  " & Operation & " = notail call i64 @m" & CStr(Unit.Nodes(Unit.Nodes(Node).Record).Flags) & ".new(ptr %ctx)"
         If (Node <> State.OwnedTop) Then EmitObjectTemp State, "%o" & CStr(Node), Operation
         State.Values(Node) = Operation
@@ -5765,6 +5809,7 @@ Private Sub EmitLinkedArgument(Unit As SourceUnit, State As EmitState, ByVal Nod
   If (Unit.Nodes(Node).Length = VARIANT_OBJECT) Then
     ClassNode = ReferenceRecord(Unit, Top)
     If (ClassNode <> 0) Then
+      ReferClass State, Unit.Nodes(ClassNode).Flags
       AddLine State, "  " & Name & ".class = getelementptr i8, ptr @m" & CStr(Unit.Nodes(ClassNode).Flags) & ".table, i64 8"
       ClassTable = Name & ".class"
     End If
@@ -7501,6 +7546,7 @@ Private Sub EmitMadeAtUse(Unit As SourceUnit, State As EmitState, ByVal DimNode 
     AddLine State, "  " & Name & ".block = load ptr, ptr " & ArrayPlace(Unit, State, LockNode)
     EmitLock State, Name & ".lock", Name & ".block"
   End If
+  ReferClass State, Unit.Nodes(Unit.Nodes(DimNode).Record).Flags
   AddLine State, "  " & Name & " = notail call i64 @m" & CStr(Unit.Nodes(Unit.Nodes(DimNode).Record).Flags) & ".new(ptr %ctx)"
   EmitRaisedCheck State, Name, Prefix
   If (LockNode <> 0) Then AddLine State, "  call void @ube.array.unlock(ptr " & Name & ".lock)"
@@ -7616,6 +7662,7 @@ Private Sub EmitTypeOf(Unit As SourceUnit, State As EmitState, ByVal Node As Lon
     AddLine State, "  " & Name & ".same = add i1 1, 0"
   Else
     AddLine State, "  " & Name & ".object = inttoptr i64 " & Value & " to ptr"
+    ReferClass State, Unit.Nodes(ClassNode).Flags
     AddLine State, "  " & Name & ".table = load ptr, ptr " & Name & ".object"
     AddLine State, "  " & Name & ".class = getelementptr i8, ptr @m" & CStr(Unit.Nodes(ClassNode).Flags) & ".table, i64 8"
     AddLine State, "  " & Name & ".same = icmp eq ptr " & Name & ".table, " & Name & ".class"
@@ -7654,6 +7701,7 @@ Private Sub EmitClassCheck(Unit As SourceUnit, State As EmitState, ByVal Value A
   AddLine State, "  br i1 " & Name & ".none, label %" & Mid$(Name, 2) & ".fits, label %" & Mid$(Name, 2) & ".some"
   AddLine State, Mid$(Name, 2) & ".some:"
   AddLine State, "  " & Name & ".object = inttoptr i64 " & Value & " to ptr"
+  ReferClass State, Unit.Nodes(ClassNode).Flags
   AddLine State, "  " & Name & ".table = load ptr, ptr " & Name & ".object"
   AddLine State, "  " & Name & ".class = getelementptr i8, ptr @m" & CStr(Unit.Nodes(ClassNode).Flags) & ".table, i64 8"
   AddLine State, "  " & Name & ".same = icmp eq ptr " & Name & ".table, " & Name & ".class"
@@ -7707,6 +7755,27 @@ Private Sub EmitLateTable(Unit As SourceUnit, State As EmitState)
   Next Index
   AddLine State, Prefix & ".late = internal constant [" & CStr(Number + 1) & " x " & LATE_ENTRY_TYPE & "] [" & Entries & LATE_ENTRY_TYPE & " zeroinitializer]"
 End Sub
+
+'Tells whether a unit calls members late (it has hidden procedures of late binding for its calls: EmitLateCallers).
+Private Function HasLateCalls(Unit As SourceUnit) As Boolean
+  Dim Group As Long
+
+  Group = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Group <> 0)
+    If IsLateGroup(Unit, Group) Then
+      HasLateCalls = (Unit.Nodes(Group).FirstChild <> 0)
+      Exit Function
+    End If
+    Group = Unit.Nodes(Group).NextSibling
+  Loop
+End Function
+
+'Tells whether a procedure of a class is one of its hidden procedures of late binding (modLate: UBE_Late...).
+Private Function IsLateHelper(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If Not Unit.IsClass Then Exit Function
+  If ((Unit.Nodes(Node).Kind <> NODE_SUB) And (Unit.Nodes(Node).Kind <> NODE_FUNCTION)) Then Exit Function
+  IsLateHelper = (Left$(TokenFolded(Unit, Unit.Nodes(Node).Extra), 8) = "ube_late")
+End Function
 
 'Writes the stub (Name) through which @ube.late.call reaches a class's hidden procedure of late binding (Wrapper,
 'modLate; Total: the most arguments it takes): it takes the arguments as pairs of a Variant's address and its
@@ -7965,6 +8034,7 @@ Private Sub EmitClassRoutines(Unit As SourceUnit, State As EmitState)
   Dim TerminateFrame As String
   Dim Temp As String
 
+  State.ClassWritten = True
   Prefix = "@m" & CStr(Unit.Index)
   Terminate = "null"
   TerminateFrame = "null"
@@ -7985,7 +8055,11 @@ Private Sub EmitClassRoutines(Unit As SourceUnit, State As EmitState)
     CStr(Len(Unit.ModuleName)) & ", [" & CStr(Len(Unit.ModuleName) + 1) & " x i16] [" & NameCharacters(Unit.ModuleName) & "] }>, align 8"
   AddLine State, Prefix & ".meta = internal constant { ptr, i64, ptr, ptr, ptr, ptr, ptr } { ptr getelementptr (i8, ptr " & Prefix & ".name, i64 8), i64 " & _
     CStr(Unit.Nodes(Unit.Root).Size) & ", ptr " & Terminate & ", ptr " & Prefix & ".fields, ptr " & TerminateFrame & ", ptr " & Prefix & ".late, ptr " & Prefix & ".visit }"
-  EmitLateTable Unit, State
+  If State.LateBinding Then
+    EmitLateTable Unit, State
+  Else
+    AddLine State, Prefix & ".late = internal constant [1 x " & LATE_ENTRY_TYPE & "] [" & LATE_ENTRY_TYPE & " zeroinitializer]"
+  End If
   AddLine State, Prefix & ".table = internal constant { ptr, ptr, ptr, ptr } { ptr " & Prefix & ".meta, ptr null, ptr null, ptr null }"
   'New: the object, all 0, with one reference (the variable's), in the list; then its Class_Initialize. When
   'that raises an error, or there is no memory or stack for it, the object is given back without its

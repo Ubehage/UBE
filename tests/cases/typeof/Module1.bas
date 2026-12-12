@@ -14,6 +14,7 @@ Private Function MakeKid() As Kid
 End Function
 
 Sub Main()
+  Console.Show
   Dim K As Kid
   Dim O As Object
   Dim V As Variant

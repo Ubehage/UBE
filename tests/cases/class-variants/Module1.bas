@@ -54,6 +54,7 @@ Private Sub Locals()
 End Sub
 
 Sub Main()
+  Console.Show
   Dim V As Variant
   Dim W As Variant
   Dim X As Class1

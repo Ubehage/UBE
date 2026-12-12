@@ -7,6 +7,7 @@ Sub Show(ByVal Label As String, V As Variant)
   Console.WriteLine Label & ": " & VarType(V) & " " & TypeName(V) & " " & IsEmpty(V) & " " & IsNull(V)
 End Sub
 Sub Main()
+  Console.Show
   Dim V As Variant
   Dim W As Variant
   Dim B As Byte

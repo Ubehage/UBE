@@ -406,6 +406,7 @@ Sub Show(ByVal A As Double, ByVal N As Long, ByVal K As Double, ByVal R As Doubl
   Console.WriteLine H(A) & " " & N & " " & H(K) & " " & H(R)
 End Sub
 Sub Main()
+  Console.Show
   Dim A As Double, R As Double, K As Double
   A = 2.7032533729997998E-05#: R = A ^ ((-20)): K = P1: Show A, -20, K, R
   A = (-19.0#): R = A ^ ((-12)): K = P2: Show A, -12, K, R

@@ -1,0 +1,85 @@
+VERSION 1.0 CLASS
+BEGIN
+  MultiUse = -1
+END
+Attribute VB_Name = "Console"
+Attribute VB_GlobalNameSpace = False
+Attribute VB_Creatable = True
+Attribute VB_PredeclaredId = True
+Attribute VB_Exposed = False
+'The console as an object (owner, 2026-12-12: "Console can be used without initializing and without assigning it
+'a variable. Console is always available directly. Dim x As Object / Set x = New Console also works."). Console
+'is the object under the class's own name (VB_PredeclaredId); New Console makes more. An object is used only
+'after its Show (owner: "Error until Show"; error 91 before it, and after Close). All objects share standard
+'output and input (ConsoleStream).
+Option Explicit
+
+Private Shown As Boolean
+
+'Makes the console ready for this object.
+Public Sub Show()
+  Shown = True
+End Sub
+
+'Ends this object's use of the console, until the next Show.
+Public Sub Close()
+  Shown = False
+End Sub
+
+'Writes Text to standard output, without a line end.
+Public Sub WriteText(ByVal Text As String)
+  If Not Shown Then Err.Raise 91
+  Call StreamWrite(Text, False)
+End Sub
+
+'Writes Text and a line end (CR LF on Windows) to standard output.
+Public Sub WriteLine(ByVal Text As String)
+  If Not Shown Then Err.Raise 91
+  Call StreamWrite(Text, True)
+End Sub
+
+'Reads a line from standard input, without its line end; past the end of the input it is error 62.
+Public Function ReadLine() As String
+  Dim Ended As Boolean
+  Dim Line As String
+
+  If Not Shown Then Err.Raise 91
+  Line = StreamReadLine(Ended)
+  If Ended Then Err.Raise 62
+  ReadLine = Line
+End Function
+
+'Returns True when standard input has nothing more to read; from a console it waits for a line.
+Public Function AtEnd() As Boolean
+  If Not Shown Then Err.Raise 91
+  AtEnd = StreamAtEnd()
+End Function
+
+'Returns the last key pressed, or "" when none is waiting; it never waits.
+Public Function InKey() As String
+  If Not Shown Then Err.Raise 91
+  InKey = StreamInKey()
+End Function
+
+'Waits for a key and returns it; past the end of the input it is error 62.
+Public Function ReadKey() As String
+  Dim Ended As Boolean
+  Dim Key As String
+
+  If Not Shown Then Err.Raise 91
+  Key = StreamReadKey(Ended)
+  If Ended Then Err.Raise 62
+  ReadKey = Key
+End Function
+
+'Sets the colors of the text written from now on, with QBasic's 16 numbers (0 to 15; another is error 5).
+Public Sub Color(ByVal Fore As Long, ByVal Back As Long)
+  If Not Shown Then Err.Raise 91
+  Call StreamColor(Fore, Back)
+End Sub
+
+'Goes back to the colors the console had before the first Color.
+Public Sub ResetColor()
+  If Not Shown Then Err.Raise 91
+  Call StreamResetColor
+End Sub
