@@ -1,5 +1,17 @@
 UBE: list of changes, newest first.
 
+- **0.0.130** (2026-12-13): console or windowed programs.
+  - A project with `Console=Yes` makes a console program: started from a command prompt it uses that window,
+    started on its own it gets a console window from Windows. Every other program, and a single `.bas` file,
+    is windowed (`Console=No` says so too; any other value is an error that names the two).
+  - In a windowed program, `Console.Show` opens a console window of its own when the program has none and
+    was given no output; `Console.Close`, or the end of the last shown console object, closes it again, and
+    the next `Show` opens a new one. Output given to the program (a file, a pipe) is used and no window
+    opens. Measured in the VM UBE Build W11.
+  - The compiler is itself a console program (`Console=Yes` in `bootstrap/UBE64.vbp`).
+  - The test script has a new option, `program-subsystem` (console or windows, read from the program's
+    header); the cases that use the console from a project now say `Console=Yes`.
+
 - **0.0.129** (2026-12-12): the console is an object.
   - `Console` is now an object of the library's class `Console`, always there under its own name, and it must
     be shown before use: `Console.Show`, then `Console.WriteLine "Hi"`. Before `Show`, and after

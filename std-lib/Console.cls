@@ -16,14 +16,25 @@ Option Explicit
 
 Private Shown As Boolean
 
-'Makes the console ready for this object.
+'Makes the console ready for this object; in a windowed program (no Console=Yes) started on its own, the first
+'shown object opens a console window.
 Public Sub Show()
+  If Shown Then Exit Sub
   Shown = True
+  Call StreamOpen
 End Sub
 
-'Ends this object's use of the console, until the next Show.
+'Ends this object's use of the console, until the next Show; after the last shown object, a console window
+'opened for them closes.
 Public Sub Close()
+  If Not Shown Then Exit Sub
   Shown = False
+  Call StreamClose
+End Sub
+
+'An object that ends is closed (owner, 2026-12-12: Set c = Nothing "Will automatically close if the user forgot").
+Private Sub Class_Terminate()
+  Close
 End Sub
 
 'Writes Text to standard output, without a line end.

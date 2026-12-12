@@ -447,6 +447,7 @@ Public Type SourceUnit
   ModuleName As String    'its Attribute VB_Name, else the name the project gives it
   IsClass As Boolean      'a class module (a project's Class= line, a .cls file), not a module
   HoldsObject As Boolean  'a hidden module that holds a predeclared class's object (modCompiler)
+  IsConsole As Boolean    'a project with Console=Yes: a console program (modProject)
   Text() As Long          'the source as code points (from 0), then the text of tokens made by AddNameToken
   TextLength As Long      'the source's length
   AddedText As Long       'how many code points AddNameToken put after the source

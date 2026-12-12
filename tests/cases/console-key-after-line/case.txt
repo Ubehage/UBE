@@ -4,3 +4,5 @@ program-exit = 1
 program-console = yes
 program-input = input.txt
 program-output = expected.txt
+# A console program (Console=Yes, since 0.0.130): it runs in a console of its own, or with no window at all.
+source = Program.UBE

@@ -263,7 +263,7 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
     End If
   Next Index
   IRText = EmitShared(UsesDivide) & ModulesIR & vbLf & EmitProgramEnd() & vbLf & HostStartupIR(Units(MainUnit).Nodes(MainNode).Kind = NODE_FUNCTION, UsesMemory)
-  Result = HostMakeProgram(IRText, OutputPath, Problem)
+  Result = HostMakeProgram(IRText, OutputPath, Project.IsConsole, Problem)
   If (Result = EXIT_INTERNAL_ERROR) Then
     HostWriteError "Internal error in UBE: " & Problem
   ElseIf (Result <> 0) Then

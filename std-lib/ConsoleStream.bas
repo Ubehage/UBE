@@ -18,6 +18,34 @@ Private InStarted As Boolean
 Private InBack As Long
 Private InHasBack As Boolean
 
+'How many Console objects are shown (StreamOpen), and whether the console window was opened for them.
+Private ShownCount As Long
+Private Opened As Boolean
+
+'A Console object is shown: the first makes sure there is a console (PlatformOpenConsole), which in a windowed
+'program started on its own opens a window.
+Public Sub StreamOpen()
+  If (ShownCount = 0) Then Opened = PlatformOpenConsole()
+  ShownCount = (ShownCount + 1)
+End Sub
+
+'A Console object is closed (or ends): after the last, a window opened for them closes, and what was read from
+'it is forgotten.
+Public Sub StreamClose()
+  If (ShownCount = 0) Then Exit Sub
+  ShownCount = (ShownCount - 1)
+  If ((ShownCount = 0) And Opened) Then
+    Call PlatformCloseConsole
+    Opened = False
+    InCount = 0
+    InPlace = 0
+    InKind = 0
+    InEnded = False
+    InStarted = False
+    InHasBack = False
+  End If
+End Sub
+
 'Writes Text, and the system's line end when LineEnd is True. Output that cannot be written (a closed pipe,
 'no standard output) is dropped.
 Public Sub StreamWrite(ByRef Text As String, ByVal LineEnd As Boolean)

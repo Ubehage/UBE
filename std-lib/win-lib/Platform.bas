@@ -55,6 +55,10 @@ Private Declare Function GetLocaleInfoW Lib "kernel32" (ByVal Locale As Long, By
 Private Declare Sub GetLocalTime Lib "kernel32" (ByVal Time As LongPtr)
 Private Declare Function SetLocalTime Lib "kernel32" (ByVal Time As LongPtr) As Long
 Private Declare Function GetLastError Lib "kernel32" () As Long
+Private Declare Function GetConsoleWindow Lib "kernel32" () As LongPtr
+Private Declare Function AllocConsole Lib "kernel32" () As Long
+Private Declare Function FreeConsole Lib "kernel32" () As Long
+Private Declare Function SetStdHandle Lib "kernel32" (ByVal Which As Long, ByVal Handle As LongPtr) As Long
 Private Declare Function WideCharToMultiByte Lib "kernel32" (ByVal CodePage As Long, ByVal Flags As Long, ByVal Wide As LongPtr, ByVal WideCount As Long, ByVal Narrow As LongPtr, ByVal NarrowCount As Long, ByVal DefaultChar As LongPtr, ByVal UsedDefault As LongPtr) As Long
 Private Declare Function MultiByteToWideChar Lib "kernel32" (ByVal CodePage As Long, ByVal Flags As Long, ByVal Narrow As LongPtr, ByVal NarrowCount As Long, ByVal Wide As LongPtr, ByVal WideCount As Long) As Long
 
@@ -94,6 +98,37 @@ End Sub
 Public Function PlatformCompare(ByVal First As LongPtr, ByVal Second As LongPtr, ByVal Length As LongPtr) As LongPtr
   PlatformCompare = RtlCompareMemory(First, Second, Length)
 End Function
+
+'Makes sure the program has somewhere to write and read (Console.Show; owner, 2026-12-13): the console it was
+'started in, or standard output given to it (a pipe, a file); else, as in a windowed program started on its own,
+'a console window of its own. Returns True when it opened one.
+Public Function PlatformOpenConsole() As Boolean
+  Dim Handle As LongPtr
+
+  If (GetConsoleWindow() <> 0) Then Exit Function
+  Handle = GetStdHandle(-11)
+  If ((Handle <> 0) And (Handle <> -1)) Then Exit Function
+  If (AllocConsole() = 0) Then Exit Function
+  PlatformForgetConsole
+  PlatformOpenConsole = True
+End Function
+
+'Closes the console window that PlatformOpenConsole opened. The standard handles still name it afterwards, so
+'they are cleared: the next PlatformOpenConsole opens a window again (measured in a VM, 2026-12-13).
+Public Sub PlatformCloseConsole()
+  Call FreeConsole
+  Call SetStdHandle(-10, 0)
+  Call SetStdHandle(-11, 0)
+  Call SetStdHandle(-12, 0)
+  PlatformForgetConsole
+End Sub
+
+'Forgets the standard handles and colors found so far: they belong to a console that came or went.
+Private Sub PlatformForgetConsole()
+  OutputKind = 0
+  InputKind = 0
+  HasColors = False
+End Sub
 
 'Returns True when standard output is a console, which takes UTF-16 text (PlatformWriteConsole); otherwise it
 'is a pipe or a file, which takes bytes (PlatformWriteBytes).

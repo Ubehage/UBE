@@ -26,6 +26,7 @@
 #   program-output = <file in the case folder with the made program's exact standard output>
 #   program-output-length = <number of bytes the made program's standard output must have>
 #   program-size-max = <the most bytes the made program may have> (a program that grows without need)
+#   program-subsystem = console | windows   the kind of program the made program is (its PE header)
 #   program-input  = <file in the case folder whose bytes are the made program's standard input>  (default: none)
 #   program-input-open = yes   the made program's standard input is a pipe that stays open (after program-input,
 #                    if given) until the program ends, so a read past what was written would wait
@@ -33,11 +34,13 @@
 #   program-console = yes   the made program runs on a console of its own that has no window (console-host.exe,
 #                    made by this script); program-output is then what that console shows: each line up to the
 #                    cursor without its trailing spaces, ending in LF. program-input is typed into the console.
+#                    The program must be a console program (a project with Console=Yes).
 #   program-console-colors = yes   with program-console: the output also shows the colors, as {XX} (console-host.exe)
 #   program-imports = <the made program's imports: "dll!function, ...">; "" for none
 #   program-memory-limit = <MB>  the made program runs in a job that lets it commit at most this much memory,
 #                    so running out of memory can be tested without touching the PC's own; its output is not
-#                    read then (program-output cannot be used with it)
+#                    read then (program-output cannot be used with it). It gets no standard handles: a windowed
+#                    program (no Console=Yes) that shows the console would open a console window.
 #   time-limit     = <milliseconds the compiler may take>                              (default: 20000)
 #   library        = repository | none | <folder in the case folder>                  (default: repository)
 #                    the library the compiler finds: the repository's std-lib folder, none at all, or the
@@ -547,6 +550,12 @@ function Invoke-Case([string]$Folder) {
             if ($case.ContainsKey('program-imports')) {
                 $imports = Get-Imports $output
                 if ($imports -ne $case['program-imports']) { [void]$reasons.Add("the made program imports '$imports', expected '$($case['program-imports'])'") }
+            }
+            if ($case.ContainsKey('program-subsystem')) {
+                $bytes = [IO.File]::ReadAllBytes($output)
+                $subsystem = [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 0x3c) + 0x5c)
+                $kind = switch ($subsystem) { 2 { 'windows' } 3 { 'console' } default { "$subsystem" } }
+                if ($kind -ne $case['program-subsystem']) { [void]$reasons.Add("the made program is a $kind program, expected $($case['program-subsystem'])") }
             }
             if ($case.ContainsKey('program-size-max')) {
                 $size = (Get-Item -LiteralPath $output).Length

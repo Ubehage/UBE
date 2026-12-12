@@ -1,4 +1,5 @@
 Type=Exe
+Console=Yes
 Module=modMain; ..\compiler\modMain.bas
 Module=modHost; ..\host\windows\modHost64.bas
 Module=modText; ..\compiler\modText.bas
@@ -27,7 +28,7 @@ HelpContextID="0"
 CompatibleMode="0"
 MajorVer=0
 MinorVer=0
-RevisionVer=129
+RevisionVer=130
 AutoIncrementVer=0
 ServerSupportFiles=0
 VersionCompanyName="Ubehage"

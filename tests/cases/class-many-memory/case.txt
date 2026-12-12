@@ -4,3 +4,4 @@ source = Program.UBE
 compiler-exit = 0
 program-exit = 0
 program-memory-limit = 64
+# A console program (Console=Yes, since 0.0.130): it runs with no window at all.
