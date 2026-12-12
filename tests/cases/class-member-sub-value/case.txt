@@ -1,0 +1,4 @@
+# A Sub of an object given a value (Property procedures not supported yet).
+source = Program.UBE
+compiler-exit = 1
+message = Run is a Sub, not a field; it cannot be given a value

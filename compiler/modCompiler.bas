@@ -201,6 +201,11 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
       If CanSee(Units(Index), Other) And Not Units(Other).IsClass Then CopyDeclarations Units(Index), Units(Other)
     Next Other
   Next Index
+  For Index = 1 To ModuleCount
+    For Other = 1 To ModuleCount
+      If Units(Other).IsClass Then CopyClassMembers Units(Index), Units(Other)
+    Next Other
+  Next Index
 
   'The values of the modules' constants (they may use each other's).
   Index = EvaluateAllConstants(Units, Count)

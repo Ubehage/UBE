@@ -33,7 +33,7 @@ Private Const ERROR_TYPE_MISMATCH As Long = 13       'an array stored into a fix
 Private Const LARGE_ARRAY As Long = 65536
 
 'The bytes of an object before its fields (EmitClassRoutines): its table, its count and its two links.
-Private Const OBJECT_HEADER As Long = 32
+Public Const OBJECT_HEADER As Long = 32
 
 'The stack a String routine of the library may need for its own calls, beyond its frame: a call of one needs
 'this much room above the stack limit (EmitStringCall), and freeing a String may go this far below the limit
@@ -64,6 +64,7 @@ Private Type EmitState
   Lines() As String
   Count As Long
   Values() As String     'per node: the IR value of an expression node (a constant or %name)
+  Places() As String     'per node: the address of a field of an object that a name or target uses (EmitObjectPlace)
   Temp As Long           'the last number used for a %t name
   UsesDivide As Boolean  'a \ or Mod was written, so @ube.divide is added after the procedure
   UsesMemory As Boolean  'a Peek or Poke was written, so the host adds its memory routines (modHostBuild)
@@ -168,6 +169,7 @@ Private Sub StartModule(Unit As SourceUnit, State As EmitState)
 
   ReDim State.Lines(0 To 63) As String
   ReDim State.Values(0 To Unit.NodeCount) As String
+  ReDim State.Places(0 To Unit.NodeCount) As String
   ReDim State.Emitted(0 To Unit.NodeCount) As Boolean
   ReDim State.ReferUnits(1 To 16) As Long
   ReDim State.ReferNodes(1 To 16) As Long
@@ -175,10 +177,7 @@ Private Sub StartModule(Unit As SourceUnit, State As EmitState)
   State.ArrayCopies = " "
   'The module's variables, and the Static ones of its procedures, live as long as the program and start at 0;
   'a class's variables are the fields of each of its objects instead.
-  If Unit.IsClass Then
-    LayoutClass Unit
-    EmitClassRoutines Unit, State
-  End If
+  If Unit.IsClass Then EmitClassRoutines Unit, State
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
     If ((Unit.Nodes(Node).Kind = NODE_DIM) And (Not Unit.IsClass)) Then
@@ -1829,7 +1828,7 @@ Private Sub Refer(Unit As SourceUnit, State As EmitState, ByVal Procedure As Lon
 
   If (Procedure = 0) Then Exit Sub
   Parent = Unit.Nodes(Procedure).Parent
-  If (Unit.Nodes(Parent).Kind = NODE_FOREIGN) Then Target = Unit.Nodes(Parent).Flags Else Target = Unit.Index
+  If ((Unit.Nodes(Parent).Kind = NODE_FOREIGN) Or (Unit.Nodes(Parent).Kind = NODE_CLASS)) Then Target = Unit.Nodes(Parent).Flags Else Target = Unit.Index
   Node = NumberInModule(Unit, Procedure)
   For Index = 1 To State.ReferCount
     If ((State.ReferNodes(Index) = Node) And (State.ReferUnits(Index) = Target)) Then Exit Sub
@@ -1866,7 +1865,7 @@ Private Function ModulePrefix(Unit As SourceUnit, ByVal Declaration As Long) As 
   Dim Parent As Long
 
   Parent = Unit.Nodes(Declaration).Parent
-  If (Unit.Nodes(Parent).Kind = NODE_FOREIGN) Then
+  If ((Unit.Nodes(Parent).Kind = NODE_FOREIGN) Or (Unit.Nodes(Parent).Kind = NODE_CLASS)) Then
     ModulePrefix = "m" & CStr(Unit.Nodes(Parent).Flags)
   Else
     ModulePrefix = "m" & CStr(Unit.Index)
@@ -1919,9 +1918,16 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
   Dim Argument As Long
   Dim Record As String
   Dim TypeNode As Long
+  Dim Held As String
 
-  'A procedure of this class, called by another of its procedures: the same object (Me).
-  If IsClassProcedure(Unit, Procedure) Then Arguments = ", ptr %me"
+  If (Unit.Nodes(CallNode).Holder <> 0) Then
+    'A procedure of the object a variable holds (X.Run): that object, loaded after the stack check (EmitHeldObject).
+    Held = NewTemp(State)
+    Arguments = ", ptr " & Held & ".p"
+  ElseIf IsClassProcedure(Unit, Procedure) Then
+    'A procedure of this class, called by another of its procedures: the same object (Me).
+    Arguments = ", ptr %me"
+  End If
   If (Unit.Nodes(Procedure).Kind = NODE_FUNCTION) Then
     If IsRecordValue(Unit, Unit.Nodes(Procedure).Link) Then
       'The record it returns goes to a place of this call's own (%r<node>), allocated once at the start.
@@ -1958,6 +1964,7 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
   End If
   If KeepsError(Unit, Procedure) Then Saved = EmitSaveError(State)
   EmitStackCheck Unit, State, Procedure, Name, Prefix, 0
+  If (Len(Held) > 0) Then EmitHeldObject Unit, State, Unit.Nodes(CallNode).Holder, Held, Prefix
   Returns = ReturnType(Unit, Procedure)
   If (Returns = "void") Then
     AddLine State, "  notail call void " & CalledName(Unit, State, Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
@@ -1980,9 +1987,41 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
     Loop
     EmitStringArgumentsDone Unit, State, CallNode
   End If
+  If (Len(Held) > 0) Then AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Held & ")"
   EmitRaisedCheck State, Name, Prefix
   If (Len(Saved) > 0) Then EmitRestoreError State, Saved
 End Function
+
+'Writes the load of the object a variable holds (Holder: its Dim) for a call of one of its procedures (Name:
+'the IR name it gets, Name.p its address): Nothing fails the statement with error 91 (VB6: Object variable not
+'set); else the object gets one more reference for the call (EmitCall takes it away after), so it cannot end
+'while its procedure runs, even when that procedure lets go of the variable's object.
+Private Sub EmitHeldObject(Unit As SourceUnit, State As EmitState, ByVal Holder As Long, ByVal Name As String, ByVal Prefix As String)
+  AddLine State, "  " & Name & " = load i64, ptr " & VariableName(Unit, Holder)
+  AddLine State, "  " & Name & ".none = icmp eq i64 " & Name & ", 0"
+  AddLine State, "  br i1 " & Name & ".none, label %" & Prefix & ".unset, label %" & Mid$(Name, 2) & ".set"
+  AddLine State, Mid$(Name, 2) & ".set:"
+  AddLine State, "  call void @ube.obj.addref(i64 " & Name & ")"
+  AddLine State, "  " & Name & ".p = inttoptr i64 " & Name & " to ptr"
+End Sub
+
+'Writes the place of a member of an object (Node: a name or assignment target whose Member is a field's copy
+'under a NODE_CLASS, Link the variable that holds the object) into State.Places, for NameAddress: the
+'object's address moved by the field's Offset. Nothing fails the statement with error 91 (VB6: Object
+'variable not set). Nothing for any other node.
+Private Sub EmitObjectPlace(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
+  Dim Name As String
+
+  If Not IsClassMember(Unit, Unit.Nodes(Node).Member) Then Exit Sub
+  Name = NewTemp(State)
+  AddLine State, "  " & Name & ".object = load i64, ptr " & VariableName(Unit, Unit.Nodes(Node).Link)
+  AddLine State, "  " & Name & ".none = icmp eq i64 " & Name & ".object, 0"
+  AddLine State, "  br i1 " & Name & ".none, label %" & Prefix & ".unset, label %" & Mid$(Name, 2) & ".set"
+  AddLine State, Mid$(Name, 2) & ".set:"
+  AddLine State, "  " & Name & ".p = inttoptr i64 " & Name & ".object to ptr"
+  AddLine State, "  " & Name & " = getelementptr i8, ptr " & Name & ".p, i64 " & CStr(Unit.Nodes(Unit.Nodes(Node).Member).Offset)
+  State.Places(Node) = Name
+End Sub
 
 'Tells whether a procedure is one of the library's Variant versions of Fix, Int, Abs, Sgn, Round, Str, the
 'date functions and StrConv
@@ -4286,6 +4325,8 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
   State.StoreTarget = Unit.Nodes(Statement).Index
   EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Prefix
   State.StoreTarget = 0
+  'A field of an object: its place after the value, which may have let go of the object (EmitObjectPlace).
+  EmitObjectPlace Unit, State, Statement, Prefix
   Target = ReferenceAddress(Unit, State, Statement)
   Value = State.Values(Unit.Nodes(Statement).Extra)
   If (Unit.Nodes(Statement).Size = CONVERT_TO_VARIANT) Then
@@ -4474,6 +4515,7 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
           End If
         ElseIf (Unit.Nodes(Unit.Nodes(Node).Link).Kind = NODE_DIM) Then
           EmitWithCheck Unit, State, Node, Prefix
+          EmitObjectPlace Unit, State, Node, Prefix
           If IsPassedByReference(Unit, Node, Top) Then
             'Its argument passes the address.
           ElseIf (ReferenceType(Unit, Node) = TYPE_RECORD) Then
@@ -6107,7 +6149,7 @@ End Function
 'Release, reserved so far; the class's own entry, @m<c>.meta, is the word before it), at 8 its reference count
 '(i64), at 16 and 24 its neighbours in the list of all objects, the one made after it and the one made before
 '(for the program's end),
-'then its fields from OBJECT_HEADER on (LayoutClass). A variable holds its address as an i64, 0 for Nothing.
+'then its fields from OBJECT_HEADER on (modCheck's LayoutClass). A variable holds its address as an i64, 0 for Nothing.
 'The routines that all classes share are in EmitShared (@ube.obj.*).
 
 'Tells whether a procedure belongs to a class (it gets the object, %me, after %ctx).
@@ -6115,27 +6157,6 @@ Private Function IsClassProcedure(Unit As SourceUnit, ByVal Procedure As Long) A
   If Not Unit.IsClass Then Exit Function
   IsClassProcedure = (Unit.Nodes(Procedure).Parent = Unit.Root)
 End Function
-
-'Lays out the fields of a class (its module variables, Unit.IsClass) after the object's header, each at a
-'multiple of its own size: its offset in its Dim's Offset, the object's size in the root's Size.
-Private Sub LayoutClass(Unit As SourceUnit)
-  Dim Node As Long
-  Dim Size As Long
-  Dim Total As Long
-
-  Total = OBJECT_HEADER
-  Node = Unit.Nodes(Unit.Root).FirstChild
-  Do While (Node <> 0)
-    If (Unit.Nodes(Node).Kind = NODE_DIM) Then
-      Size = (TypeBits(Unit.Nodes(Node).Flags) \ 8)
-      Total = (((Total + Size) - 1) \ Size) * Size
-      Unit.Nodes(Node).Offset = Total
-      Total = (Total + Size)
-    End If
-    Node = Unit.Nodes(Node).NextSibling
-  Loop
-  Unit.Nodes(Unit.Root).Size = (((Total + 7) \ 8) * 8)
-End Sub
 
 'Writes the places of the fields of the object a class's procedure works on (%f<node>, in %me).
 Private Sub EmitFieldPlaces(Unit As SourceUnit, State As EmitState)
@@ -6190,13 +6211,26 @@ Private Sub EmitSet(Unit As SourceUnit, State As EmitState, ByVal Statement As L
       EmitRaisedCheck State, Name, Prefix
       NewValue = Name
     Case NODE_NAME
-      AddLine State, "  " & Name & " = load i64, ptr " & VariableName(Unit, Unit.Nodes(Value).Link)
+      EmitObjectPlace Unit, State, Value, Prefix
+      AddLine State, "  " & Name & " = load i64, ptr " & NameAddress(Unit, State, Value)
       AddLine State, "  call void @ube.obj.addref(i64 " & Name & ")"
       NewValue = Name
     Case Else
       NewValue = "0"
   End Select
-  Target = VariableName(Unit, Unit.Nodes(Statement).Link)
+  'A field of an object (Set X.Other = ...): the object is found after the value is made, whose
+  'Class_Initialize may have let go of it. When it is Nothing (error 91), the new reference is given back.
+  If IsClassMember(Unit, Unit.Nodes(Statement).Member) Then
+    AddLine State, "  " & Name & ".holder = load i64, ptr " & VariableName(Unit, Unit.Nodes(Statement).Link)
+    AddLine State, "  " & Name & ".none = icmp eq i64 " & Name & ".holder, 0"
+    AddLine State, "  br i1 " & Name & ".none, label %" & Mid$(Name, 2) & ".unset, label %" & Mid$(Name, 2) & ".held"
+    AddLine State, Mid$(Name, 2) & ".unset:"
+    AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & NewValue & ")"
+    AddLine State, "  br label %" & Prefix & ".unset"
+    AddLine State, Mid$(Name, 2) & ".held:"
+  End If
+  EmitObjectPlace Unit, State, Statement, Prefix
+  Target = NameAddress(Unit, State, Statement)
   AddLine State, "  " & Name & ".old = load i64, ptr " & Target
   AddLine State, "  store i64 " & NewValue & ", ptr " & Target
   AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Name & ".old)"
@@ -6381,6 +6415,11 @@ Private Function NameAddress(Unit As SourceUnit, State As EmitState, ByVal Node 
   Dim Name As String
   Dim Base As String
 
+  If IsClassMember(Unit, Unit.Nodes(Node).Member) Then
+    'A field of an object: its place was worked out where the statement reads or stores it (EmitObjectPlace).
+    NameAddress = State.Places(Node)
+    Exit Function
+  End If
   Base = VariableName(Unit, Unit.Nodes(Node).Link)
   If (Unit.Nodes(Unit.Nodes(Node).Link).Link = PLACE_ADDRESS) Then
     'The place of a With on an array's element holds the element's address.

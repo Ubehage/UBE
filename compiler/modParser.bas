@@ -1723,7 +1723,7 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
   If (TokenIs(Unit, Unit.Cursor, "let") And (Unit.Tokens(Unit.Cursor + 1).Kind = TOKEN_NAME)) Then Call TakeToken(Unit)
   Token = Unit.Cursor
   Member = Token
-  If ((Unit.Tokens(Token).Kind = TOKEN_NAME) And Not TokenIsKeyword(Unit, Token)) Then
+  If StartsName(Unit, Token) Then
     Member = QualifiedEnd(Unit, Token)
     If (Member = 0) Then Exit Sub
     If SymbolIs(Unit, (Member + 1), "(") Then
@@ -1739,7 +1739,7 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
     End If
   End If
   If ((Unit.Tokens(Token).Kind = TOKEN_NAME) And SymbolIs(Unit, (Member + 1), "=")) Then
-    If (TokenIsKeyword(Unit, Token) And Not TokenIs(Unit, Token, "date")) Then
+    If (TokenIsKeyword(Unit, Token) And Not TokenIs(Unit, Token, "date") And Not ((Member <> Token) And StartsName(Unit, Token))) Then
       SetErrorAt Unit, Token, """" & TokenText(Unit, Token) & """ is a keyword; it cannot be given a value."
       Exit Sub
     End If
@@ -1749,7 +1749,7 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
     Unit.Nodes(Node).Flags = (Unit.NodeCount + 1)
     Unit.Nodes(Node).Extra = ParseValue(Unit)
     If ((Member = Token) And IsClockName(Unit, Token) And Not HasError(Unit)) Then ReserveClockCall Unit, Node
-  ElseIf ((Unit.Tokens(Token).Kind = TOKEN_NAME) And Not TokenIsKeyword(Unit, Token)) Then
+  ElseIf StartsName(Unit, Token) Then
     'A call without Call: the name, then its arguments without parentheses (VB6).
     ParseCallStatement Unit, Container, False
   ElseIf (TokenIs(Unit, Token, "len") Or TokenIs(Unit, Token, "lenb")) Then
@@ -1770,7 +1770,7 @@ Private Sub ParseSet(Unit As SourceUnit, ByVal Container As Long)
 
   Call TakeToken(Unit)
   Token = Unit.Cursor
-  If ((Unit.Tokens(Token).Kind <> TOKEN_NAME) Or TokenIsKeyword(Unit, Token)) Then
+  If Not StartsName(Unit, Token) Then
     SetErrorAt Unit, Token, "The name of an object variable was expected after Set."
     Exit Sub
   End If
@@ -2054,6 +2054,17 @@ Private Function QualifiedEnd(Unit As SourceUnit, ByVal Token As Long) As Long
     Member = (Dot + 1)
   Loop
   QualifiedEnd = Member
+End Function
+
+'Tells whether a token starts a name: a name that is no keyword, or Me with a dot after it (Me.Count, in a
+'class; the checks find what it means).
+Private Function StartsName(Unit As SourceUnit, ByVal Token As Long) As Boolean
+  If (Unit.Tokens(Token).Kind <> TOKEN_NAME) Then Exit Function
+  If Not TokenIsKeyword(Unit, Token) Then
+    StartsName = True
+  ElseIf TokenIs(Unit, Token, "me") Then
+    StartsName = SymbolIs(Unit, (Token + 1), ".")
+  End If
 End Function
 
 'Tells whether a dot starts a name of its own (Bump .L inside a With block): it does when a With block is
@@ -2814,7 +2825,7 @@ Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
       ElseIf (TokenIs(Unit, Token, "date") And Not SymbolIs(Unit, (Token + 1), "(")) Then
         'VB6's Date, today's date: a name (the checks make it the library's), although Date is a keyword.
         ParsePrimary = AddNode(Unit, NODE_NAME, TakeToken(Unit), 0)
-      ElseIf TokenIsKeyword(Unit, Token) Then
+      ElseIf Not StartsName(Unit, Token) Then
         SetErrorAt Unit, Token, "A value was expected here, not the keyword """ & TokenText(Unit, Token) & """."
       Else
         'A name, maybe with a module's name in front (Module2.S); the checks find out what it is.

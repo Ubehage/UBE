@@ -1,5 +1,16 @@
 UBE: list of changes, newest first.
 
+- **0.0.113** (2026-12-12): Classes, the second part: members through an object.
+  - `X.Name` read and given a value, `X.Run 5`, `Y = X.Twice(3)`, `Set X.Other = Y`, also through a module's
+    variable (`Module1.Kept.Name`); `Me.Name` and `Me.Run` inside a class, for its Public members (as in VB6).
+  - A member of Nothing is error 91. `Set X.Other = New Class1` when X is Nothing makes the new object, then
+    gives error 91 and ends it again, as VB6 does.
+  - An object stays while one of its procedures runs, even when that procedure lets go of it, as in VB6.
+  - A field passed to a ByRef parameter goes as a copy, as in VB6.
+  - Objects that hold each other in a long chain end one after the other, never running out of stack.
+  - Not yet: a member of a member (`X.Other.Name`), a Function without parentheses (`X.Size`), `Me` alone,
+    `Is`, objects as parameters and Function results, Property procedures.
+
 - **0.0.112** (2026-12-12): Classes, the first part: a project lists them with `Class=<name>; <file>`.
   - `Dim X As Class1`, `Set X = New Class1`, `Set X = Y` and `Set X = Nothing`; `Class_Initialize` and
     `Class_Terminate` run, and a class's procedures use its fields (each object has its own).

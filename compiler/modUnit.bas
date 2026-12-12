@@ -390,6 +390,8 @@ Public Type NodeInfo
   Wanted As Long       'an expression node: the kind of number its user needs (NUMERIC_SMALL above)
   Index As Long        'an assignment to an array's element: the NODE_CALL (then NODE_INDEX) of its target, or the
                        'NODE_MEMBER over it (T(1).L = 5), the top node of its target; a NODE_MEMBER: see there
+  Holder As Long       'a call of an object's procedure (X.Run): the object variable it is called through (its
+                       'Link is the procedure's copy under the class's NODE_CLASS); 0 for any other call
 End Type
 
 'A source file and everything the compiler has found in it.
