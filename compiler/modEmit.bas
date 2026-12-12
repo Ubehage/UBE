@@ -27,7 +27,9 @@ Private Const ERROR_BAD_ADDRESS As Long = 5          'a Peek or Poke where there
 Private Const ERROR_SUBSCRIPT As Long = 9            'an index outside an array's bounds, or a dimension it does not have
 Private Const ERROR_OUT_OF_MEMORY As Long = 7        'no memory for a procedure's large array
 Private Const ERROR_LOCKED As Long = 10              'ReDim or Erase of an array whose element is passed ByRef (VB6: This array is fixed or temporarily locked)
-Private Const ERROR_TYPE_MISMATCH As Long = 13       'an array stored into a fixed array passed to an array parameter (VB6)
+Private Const ERROR_TYPE_MISMATCH As Long = 13       'an array stored into a fixed array passed to an array parameter (VB6); an object of another class from a Variant
+Private Const ERROR_NO_SUCH_MEMBER As Long = 438     'a Variant's object copied without Set (VB6: Object doesn't support this property or method)
+Private Const ERROR_NOTHING As Long = 91             'a Variant's Nothing copied without Set (VB6: Object variable not set)
 'A local array of more than this many bytes takes its memory from the system at each call, not from the stack
 '(EmitLargeArrays).
 Private Const LARGE_ARRAY As Long = 65536
@@ -88,6 +90,7 @@ Private Type EmitState
   'Temporary Strings (made by &): each lives in a slot of the procedure (an i64, 0 when empty), freed as soon
   'as its value is used, or by the error exits of its statement when the statement fails before that.
   TempSlots As String    'the slots of the expression being written, each with a space before it
+  VariantTemps As String 'the Variants of its arguments (%v<node>), each with a space before it: their objects end on its error exits
   LockSlots As String    'the lock slots of the expression being written (%lk<node>), each with a space before it
   SlotsMade As String    'every slot of the procedure, each between spaces
   FreeName As String     'the IR name of the library's StringFree, once known
@@ -336,7 +339,7 @@ Public Function EmitShared(ByVal UsesDivide As Boolean) As String
 End Function
 
 'Writes the routines all classes share (EmitClassRoutines has the layout of an object). An object's class entry
-'(@m<c>.meta) holds its name (null so far), its size, its Class_Terminate (or null), the routine that empties its
+'(@m<c>.meta) holds its name (a String's characters, for TypeName), its size, its Class_Terminate (or null), the routine that empties its
 'fields and the constant of Class_Terminate's frame (or null).
 '@ube.obj.addref(object) gives it one more reference (nothing for Nothing).
 '@ube.obj.release(ctx, object) takes one away; when that was the last, the object leaves the list of objects and
@@ -1107,6 +1110,7 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   State.EntryAllocas = ""
   State.FrameBytes = 0
   State.TempSlots = ""
+  State.VariantTemps = ""
   State.LockSlots = ""
   State.SlotsMade = " "
   State.ResultPlaces = " "
@@ -1970,6 +1974,11 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
         State.EntryAllocas = State.EntryAllocas & vbLf & "  call void @llvm.memset.p0.i64(ptr " & Record & ", i8 0, i64 " & CStr(Unit.Nodes(TypeNode).Size) & ", i1 false)"
         If (InStr(State.ResultPlaces, " " & Record & ":") = 0) Then State.ResultPlaces = State.ResultPlaces & Record & ":" & CStr(TypeNode) & " "
         AddLine State, "  notail call void " & RecordRoutine(Unit, State, TypeNode, "free") & "(ptr %ctx, ptr " & Record & ")"
+        'A Variant's object ends with the statement, as a temporary object does (VB6, measured 2026-12-12:
+        'TypeName(MakeV()) ends it then): noted with a "v" (EmitReleaseObjectSlots).
+        If IsVariantRecord(Unit, TypeNode) Then
+          If (InStr(State.ObjectTemps & " ", " v" & Record & " ") = 0) Then State.ObjectTemps = State.ObjectTemps & " v" & Record
+        End If
       End If
     End If
   End If
@@ -2104,6 +2113,7 @@ Private Sub EmitStringArgumentsDone(Unit As SourceUnit, State As EmitState, ByVa
     If ((Unit.Nodes(Argument).Size = CONVERT_TO_VARIANT) Or (Unit.Nodes(Argument).Size = CONVERT_VARIANT_COPY)) Then
       'The String of the call's own Variant (VariantArgumentPlace).
       EmitReleaseTemp State, "%v" & CStr(Argument) & ".t"
+      EmitReleaseVariantObject State, "%v" & CStr(Argument)
     ElseIf (Parameter <> 0) Then
       If ((Unit.Nodes(Parameter).Flags = TYPE_STRING) And (Unit.Nodes(Argument).Flags <> ARGUMENT_BY_REFERENCE) And (Unit.Nodes(Argument).Flags <> ARGUMENT_ARRAY)) Then
         If IsDeclareString(Unit, Argument) Then
@@ -2909,6 +2919,7 @@ Private Sub EmitRecordWalk(Unit As SourceUnit, State As EmitState, ByVal TypeNod
   Dim Stride As Long
   Dim Holds As Boolean
 
+  If IsVariantRecord(Unit, TypeNode) Then EmitVariantObjectWalk State, Base, IsCopy
   Member = Unit.Nodes(TypeNode).FirstChild
   Do While (Member <> 0)
     Holds = False
@@ -2943,6 +2954,35 @@ Private Sub EmitRecordWalk(Unit As SourceUnit, State As EmitState, ByVal TypeNod
     End If
     Member = Unit.Nodes(Member).NextSibling
   Loop
+End Sub
+
+'Writes, inside a record routine (EmitRecordWalk), the work on the object a Variant at Base may hold (Kind 9,
+'its address in Number; std-lib\Variants.bas): a copy gets one more reference to it (which cannot fail); a free
+'makes the Variant Empty, then lets go of the reference (with the program's own stack limit meanwhile, for a
+'Class_Terminate that runs, as EmitStringOrRecord does).
+Private Sub EmitVariantObjectWalk(State As EmitState, ByVal Base As String, ByVal IsCopy As Boolean)
+  Dim Name As String
+  Dim Label As String
+
+  Name = NewTemp(State)
+  Label = Mid$(Name, 2)
+  AddLine State, "  " & Name & ".kind = load i16, ptr " & Base
+  AddLine State, "  " & Name & ".isobject = icmp eq i16 " & Name & ".kind, " & CStr(VARIANT_OBJECT)
+  AddLine State, "  br i1 " & Name & ".isobject, label %" & Label & ".object, label %" & Label & ".done"
+  AddLine State, Label & ".object:"
+  AddLine State, "  " & Name & ".numberp = getelementptr i8, ptr " & Base & ", i64 8"
+  AddLine State, "  " & Name & ".o = load i64, ptr " & Name & ".numberp"
+  If IsCopy Then
+    AddLine State, "  call void @ube.obj.addref(i64 " & Name & ".o)"
+  Else
+    AddLine State, "  store i16 0, ptr " & Base
+    AddLine State, "  store i64 0, ptr " & Name & ".numberp"
+    AddLine State, "  store i64 %limit, ptr %limitp"
+    AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Name & ".o)"
+    AddLine State, "  store i64 %lower, ptr %limitp"
+  End If
+  AddLine State, "  br label %" & Label & ".done"
+  AddLine State, Label & ".done:"
 End Sub
 
 'Writes, inside a record routine (EmitRecordWalk), the work on a dynamic array in the record (Member: its Dim;
@@ -3500,12 +3540,15 @@ End Sub
 
 'Works out the Variant of a Select Case on a Variant (Node: its NODE_SELECT; Size 2) as the statement whose
 'exits are named Prefix (an error goes to ErrorLabel) and keeps a copy of its own in the Select Case's slot
-'(SelectSlot, a Variant freed as the procedure ends), so the Case items compare with it as it was.
+'(SelectSlot, a Variant freed as the procedure ends), so the Case items compare with it as it was. A Variant
+'that holds an object has no value to compare: error 438, or 91 for Nothing (VB6: 438, measured 2026-12-12;
+'Resume Next goes on in its Case Else then, as the error exit does here).
 Private Sub EmitSelectVariant(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String, ByVal ErrorLabel As String)
   Dim TypeNode As Long
 
   TypeNode = MakeVariantPlace(Unit, State, SelectSlot(Node))
   EmitExpression Unit, State, Unit.Nodes(Node).Flags, Unit.Nodes(Node).Extra, Prefix
+  EmitRefuseObject State, State.Values(Unit.Nodes(Node).Extra), Prefix
   EmitRecordCopy Unit, State, TypeNode, SelectSlot(Node), State.Values(Unit.Nodes(Node).Extra), Prefix
   AddLine State, "  br label %" & Prefix & ".ok"
   EmitErrorExits State, Prefix, ErrorLabel
@@ -3682,6 +3725,7 @@ Private Sub EmitErrorExits(State As EmitState, ByVal Prefix As String, ByVal Tar
   Dim Site As Long
   Dim Slots As String
   Dim Objects As String
+  Dim Variants As String
   Dim Starts(0 To 7) As Long
   Dim Kinds(0 To 6) As String
   Dim Index As Long
@@ -3691,6 +3735,8 @@ Private Sub EmitErrorExits(State As EmitState, ByVal Prefix As String, ByVal Tar
   Slots = State.TempSlots & State.LockSlots
   State.TempSlots = ""
   State.LockSlots = ""
+  Variants = State.VariantTemps
+  State.VariantTemps = ""
   'Its temporary objects end too (the slots stay noted: the next statement lets go of what is left).
   Objects = State.ObjectTemps
   Site = NewSite(State, Target)
@@ -3698,36 +3744,42 @@ Private Sub EmitErrorExits(State As EmitState, ByVal Prefix As String, ByVal Tar
   AddLine State, Prefix & ".overflow:"
   EmitSetError State, ERROR_OVERFLOW
   EmitReleaseTemps State, Slots
+  EmitReleaseVariantObjects State, Variants
   EmitReleaseObjectSlots State, Objects
   EmitErrorJump State, Site, Target
   Starts(1) = State.Count
   AddLine State, Prefix & ".zero:"
   EmitSetError State, ERROR_DIVISION_BY_ZERO
   EmitReleaseTemps State, Slots
+  EmitReleaseVariantObjects State, Variants
   EmitReleaseObjectSlots State, Objects
   EmitErrorJump State, Site, Target
   Starts(2) = State.Count
   AddLine State, Prefix & ".stack:"
   EmitSetError State, ERROR_OUT_OF_STACK
   EmitReleaseTemps State, Slots
+  EmitReleaseVariantObjects State, Variants
   EmitReleaseObjectSlots State, Objects
   EmitErrorJump State, Site, Target
   Starts(3) = State.Count
   AddLine State, Prefix & ".unset:"
   EmitSetError State, ERROR_WITH_NOT_SET
   EmitReleaseTemps State, Slots
+  EmitReleaseVariantObjects State, Variants
   EmitReleaseObjectSlots State, Objects
   EmitErrorJump State, Site, Target
   Starts(4) = State.Count
   AddLine State, Prefix & ".memory:"
   EmitSetError State, ERROR_BAD_ADDRESS
   EmitReleaseTemps State, Slots
+  EmitReleaseVariantObjects State, Variants
   EmitReleaseObjectSlots State, Objects
   EmitErrorJump State, Site, Target
   Starts(5) = State.Count
   AddLine State, Prefix & ".bounds:"
   EmitSetError State, ERROR_SUBSCRIPT
   EmitReleaseTemps State, Slots
+  EmitReleaseVariantObjects State, Variants
   EmitReleaseObjectSlots State, Objects
   EmitErrorJump State, Site, Target
   'A callee left by Err.Raise: its number is in Err already; the raise ends here.
@@ -3736,6 +3788,7 @@ Private Sub EmitErrorExits(State As EmitState, ByVal Prefix As String, ByVal Tar
   AddLine State, "  %" & Prefix & ".raisingp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
   AddLine State, "  store i8 0, ptr %" & Prefix & ".raisingp"
   EmitReleaseTemps State, Slots
+  EmitReleaseVariantObjects State, Variants
   EmitReleaseObjectSlots State, Objects
   EmitErrorJump State, Site, Target
   Starts(7) = State.Count
@@ -3749,6 +3802,20 @@ Private Sub EmitErrorExits(State As EmitState, ByVal Prefix As String, ByVal Tar
   For Index = 0 To 6
     AddExit State, Prefix & Kinds(Index), Starts(Index), Starts(Index + 1)
   Next Index
+End Sub
+
+'Lets go of the objects the Variants of calls' own hold (Places: " %v5 %v9 ...") on an error exit.
+Private Sub EmitReleaseVariantObjects(State As EmitState, ByVal Places As String)
+  Dim Start As Long
+  Dim Finish As Long
+
+  Start = 2
+  Do While (Start <= Len(Places))
+    Finish = InStr(Start, Places, " ")
+    If (Finish = 0) Then Finish = (Len(Places) + 1)
+    EmitReleaseVariantObject State, Mid$(Places, Start, (Finish - Start))
+    Start = (Finish + 1)
+  Loop
 End Sub
 
 'Notes an error exit's block: its label and its lines, from First up to before Finish.
@@ -4445,7 +4512,9 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
     AddLine State, Prefix & ".end:"
     Exit Sub
   ElseIf (TargetType = TYPE_RECORD) Then
-    'A whole record is copied byte for byte (it may be the same one), its Strings each (EmitRecordCopy).
+    'A whole record is copied byte for byte (it may be the same one), its Strings each (EmitRecordCopy). A
+    'Variant that holds an object has no value to copy without Set (VB6: error 438, measured 2026-12-12).
+    If IsVariantRecord(Unit, ReferenceRecord(Unit, Statement)) Then EmitRefuseObject State, Value, Prefix
     Target = StoreAddress(Unit, State, Statement, Target, Prefix)
     EmitRecordCopy Unit, State, ReferenceRecord(Unit, Statement), Target, Value, Prefix
     AddLine State, "  br label %" & Prefix & ".end"
@@ -4527,6 +4596,10 @@ Private Sub EmitVariantStoreKind(Unit As SourceUnit, State As EmitState, ByVal H
   Select Case Kind
     Case VARIANT_EMPTY, VARIANT_NULL
       'Nothing but the kind.
+    Case VARIANT_OBJECT
+      'An object (0 for Nothing) with a reference of its own.
+      AddLine State, "  call void @ube.obj.addref(i64 " & Given & ")"
+      Number = Given
     Case VARIANT_STRING
       Text = OwnedString(Unit, State, Holder, Value, Prefix)
     Case VARIANT_SINGLE
@@ -4562,14 +4635,38 @@ Private Sub EmitVariantStoreKind(Unit As SourceUnit, State As EmitState, ByVal H
       End If
   End Select
   If Not IsPlaced Then Target = StoreAddress(Unit, State, Holder, Target, Prefix)
+  EmitVariantPut Unit, State, Name, Target, KindValue, Number, Text
+End Sub
+
+'Puts a new value into a Variant (Target: its address; Name names the IR values): its kind (KindValue, an
+'i16), Number and Text (i64 values, taken over as they are); then the String it had is freed and the object it
+'had loses its reference.
+Private Sub EmitVariantPut(Unit As SourceUnit, State As EmitState, ByVal Name As String, ByVal Target As String, ByVal KindValue As String, ByVal Number As String, ByVal Text As String)
   AddLine State, "  " & Name & ".textp = getelementptr i8, ptr " & Target & ", i64 16"
   AddLine State, "  " & Name & ".old = load i64, ptr " & Name & ".textp"
-  AddLine State, "  store i16 " & KindValue & ", ptr " & Target
   AddLine State, "  " & Name & ".numberp = getelementptr i8, ptr " & Target & ", i64 8"
+  EmitVariantOldObject State, Name, Target
+  AddLine State, "  store i16 " & KindValue & ", ptr " & Target
   AddLine State, "  store i64 " & Number & ", ptr " & Name & ".numberp"
   AddLine State, "  store i64 " & Text & ", ptr " & Name & ".textp"
   If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
   EmitFree State, Name & ".old"
+  EmitVariantOldObjectDone State, Name
+End Sub
+
+'Reads, before a store into a Variant (Target; Name.numberp its Number's address), the object it holds (Kind
+'9): Name.oldobject, else 0 (EmitVariantOldObjectDone lets go of it once the new value is in).
+Private Sub EmitVariantOldObject(State As EmitState, ByVal Name As String, ByVal Target As String)
+  AddLine State, "  " & Name & ".oldkind = load i16, ptr " & Target
+  AddLine State, "  " & Name & ".oldnumber = load i64, ptr " & Name & ".numberp"
+  AddLine State, "  " & Name & ".wasobject = icmp eq i16 " & Name & ".oldkind, " & CStr(VARIANT_OBJECT)
+  AddLine State, "  " & Name & ".oldobject = select i1 " & Name & ".wasobject, i64 " & Name & ".oldnumber, i64 0"
+End Sub
+
+'Lets go of the object a Variant held before a store (EmitVariantOldObject; nothing for 0): it ends now when
+'that was its last reference (VB6, measured 2026-12-12: V = 5 ends the object V held).
+Private Sub EmitVariantOldObjectDone(State As EmitState, ByVal Name As String)
+  AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Name & ".oldobject)"
 End Sub
 
 'Returns the IR value of a Variant's kind (as i16) that is Kind when a whole number (Given, 128 bits) fits the
@@ -4919,6 +5016,9 @@ Private Sub EmitVariantRead(Unit As SourceUnit, State As EmitState, ByVal Node A
   If IsNewString(Unit, Node) Then
     AddLine State, "  store i64 " & Name & ", ptr %c" & CStr(Node)
     State.Values(Node) = Name
+  ElseIf (VariantReadType(Unit, Node) = READ_VARIANT_OBJECT) Then
+    'An object: an i64, as an object variable's.
+    State.Values(Node) = Name
   Else
     State.Values(Node) = Widened(State, Name, Unit.Nodes(Unit.Nodes(Procedure).Link).Flags)
   End If
@@ -5111,7 +5211,9 @@ Private Sub EmitArgument(Unit As SourceUnit, State As EmitState, ByVal Node As L
   TypeCode = Unit.Nodes(Unit.Nodes(Node).Link).Flags
   If (TypeCode = TYPE_OBJECT) Then
     'An object: a ByVal parameter takes a reference of its own (EmitProcedure); a ByRef one gets the address of
-    'a copy with a reference of its own (a temporary, %o<node>), which the callee may change.
+    'a copy with a reference of its own (a temporary, %o<node>), which the callee may change. A Variant's
+    'object must be of the parameter's class.
+    If (VariantReadType(Unit, Unit.Nodes(Node).FirstChild) = READ_VARIANT_OBJECT) Then EmitClassCheck Unit, State, Value, Unit.Nodes(Unit.Nodes(Node).Link).Record, Prefix
     If (Unit.Nodes(Unit.Nodes(Node).Link).Link = PARAMETER_BYREF) Then
       AddLine State, "  call void @ube.obj.addref(i64 " & Value & ")"
       EmitObjectTemp State, "%o" & CStr(Node), Value
@@ -5165,8 +5267,28 @@ Private Function VariantArgumentPlace(Unit As SourceUnit, State As EmitState, By
   End If
   If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
   State.TempSlots = State.TempSlots & " " & Place & ".t"
+  State.VariantTemps = State.VariantTemps & " " & Place
   VariantArgumentPlace = Place
 End Function
+
+'Lets go of the object a Variant of a call's own (Place: %v<node>) holds, after the call or on a statement's
+'error exit: when its Kind is 9 it is emptied first (Kind 0, Number 0), so nothing is given back twice; for any
+'other kind nothing changes (an object of 0 is given back as nothing).
+Private Sub EmitReleaseVariantObject(State As EmitState, ByVal Place As String)
+  Dim Name As String
+
+  Name = NewTemp(State)
+  AddLine State, "  " & Name & ".kind = load i16, ptr " & Place
+  AddLine State, "  " & Name & ".numberp = getelementptr i8, ptr " & Place & ", i64 8"
+  AddLine State, "  " & Name & ".number = load i64, ptr " & Name & ".numberp"
+  AddLine State, "  " & Name & ".isobject = icmp eq i16 " & Name & ".kind, " & CStr(VARIANT_OBJECT)
+  AddLine State, "  " & Name & ".object = select i1 " & Name & ".isobject, i64 " & Name & ".number, i64 0"
+  AddLine State, "  " & Name & ".newkind = select i1 " & Name & ".isobject, i16 0, i16 " & Name & ".kind"
+  AddLine State, "  " & Name & ".newnumber = select i1 " & Name & ".isobject, i64 0, i64 " & Name & ".number"
+  AddLine State, "  store i16 " & Name & ".newkind, ptr " & Place
+  AddLine State, "  store i64 " & Name & ".newnumber, ptr " & Name & ".numberp"
+  AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Name & ".object)"
+End Sub
 
 'Tells whether a node is an argument for a ParamArray (its parameter's Length is PASSED_AS_ARGUMENTS).
 Private Function IsParamArrayArgument(Unit As SourceUnit, ByVal Node As Long) As Boolean
@@ -5254,6 +5376,7 @@ Private Function ParamArrayElementPlace(Unit As SourceUnit, State As EmitState, 
   End If
   If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
   State.TempSlots = State.TempSlots & " " & Place & ".t"
+  State.VariantTemps = State.VariantTemps & " " & Place
   ParamArrayElementPlace = Place
 End Function
 
@@ -6475,7 +6598,8 @@ Private Sub EmitReleaseObjects(Unit As SourceUnit, State As EmitState, ByVal Pro
 End Sub
 
 'Gives back the temporary objects in the slots Slots (each with a space before it): each slot's object loses
-'its reference (none when it is 0) and the slot is emptied first, so nothing is given back twice.
+'its reference (none when it is 0) and the slot is emptied first, so nothing is given back twice. A slot
+'written with a "v" first is the Variant a Function returned (%r<call>): the object it holds, if any.
 Private Sub EmitReleaseObjectSlots(State As EmitState, ByVal Slots As String)
   Dim Start As Long
   Dim Finish As Long
@@ -6487,10 +6611,14 @@ Private Sub EmitReleaseObjectSlots(State As EmitState, ByVal Slots As String)
     Finish = InStr(Start, Slots, " ")
     If (Finish = 0) Then Finish = (Len(Slots) + 1)
     Slot = Mid$(Slots, Start, (Finish - Start))
-    Temp = NewTemp(State)
-    AddLine State, "  " & Temp & " = load i64, ptr " & Slot
-    AddLine State, "  store i64 0, ptr " & Slot
-    AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Temp & ")"
+    If (Left$(Slot, 1) = "v") Then
+      EmitReleaseVariantObject State, Mid$(Slot, 2)
+    Else
+      Temp = NewTemp(State)
+      AddLine State, "  " & Temp & " = load i64, ptr " & Slot
+      AddLine State, "  store i64 0, ptr " & Slot
+      AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Temp & ")"
+    End If
     Start = (Finish + 1)
   Loop
 End Sub
@@ -6551,18 +6679,23 @@ Private Sub EmitSet(Unit As SourceUnit, State As EmitState, ByVal Statement As L
   Dim NewValue As String
   Dim Target As String
 
+  If (Unit.Nodes(Statement).Size = CONVERT_TO_VARIANT) Then
+    EmitVariantSet Unit, State, Statement, Prefix
+    Exit Sub
+  End If
   If (Unit.Nodes(Statement).Index <> 0) Then
     EmitElementSet Unit, State, Statement, Prefix
     Exit Sub
   End If
   Value = Unit.Nodes(Statement).Extra
   'The value: New's object or a Function's comes with the reference the variable takes; any other object
-  'gets one more.
+  'gets one more. A Variant's object must be of the variable's class.
   If IsOwnedObject(Unit, Value) Then State.OwnedTop = Value
   EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Value, Prefix
   State.OwnedTop = 0
   Name = NewTemp(State)
   NewValue = State.Values(Value)
+  If (VariantReadType(Unit, Value) = READ_VARIANT_OBJECT) Then EmitClassCheck Unit, State, NewValue, SetTargetClass(Unit, Statement), Prefix
   If Not IsOwnedObject(Unit, Value) Then AddLine State, "  call void @ube.obj.addref(i64 " & NewValue & ")"
   'A field of an object (Set X.Other = ...): the object is found after the value is made, whose
   'Class_Initialize may have let go of it. When it is Nothing (error 91), the new reference is given back.
@@ -6603,6 +6736,7 @@ Private Sub EmitElementSet(Unit As SourceUnit, State As EmitState, ByVal Stateme
   EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Value, Prefix
   State.OwnedTop = 0
   NewValue = State.Values(Value)
+  If (VariantReadType(Unit, Value) = READ_VARIANT_OBJECT) Then EmitClassCheck Unit, State, NewValue, SetTargetClass(Unit, Statement), Prefix
   If Not IsOwnedObject(Unit, Value) Then AddLine State, "  call void @ube.obj.addref(i64 " & NewValue & ")"
   Slot = "%o" & CStr(Statement)
   EmitObjectTemp State, Slot, NewValue
@@ -6617,10 +6751,108 @@ Private Sub EmitElementSet(Unit As SourceUnit, State As EmitState, ByVal Stateme
   AddLine State, Prefix & ".end:"
 End Sub
 
-'Writes what a class needs besides its procedures (Unit.IsClass): its entry (@m<c>.meta: its name, size,
-'Class_Terminate or null, and the routine that empties its fields) and table (@m<c>.table, the entry's address
-'first, then the COM vtable the object points to), the routine that makes an object (@m<c>.new) and the one
-'that empties its fields (@m<c>.fields).
+'Writes the check that a Variant (Place: its address) whose value is copied without Set holds no object: an
+'object is error 438 (VB6: Object doesn't support this property or method; the program's classes have no
+'default member), Nothing error 91 (VB6: Object variable not set; both measured 2026-12-12), raised as a
+'callee's error, so the statement fails.
+Private Sub EmitRefuseObject(State As EmitState, ByVal Place As String, ByVal Prefix As String)
+  Dim Name As String
+
+  Name = NewTemp(State)
+  AddLine State, "  " & Name & ".kind = load i16, ptr " & Place
+  AddLine State, "  " & Name & ".object = icmp eq i16 " & Name & ".kind, " & CStr(VARIANT_OBJECT)
+  AddLine State, "  br i1 " & Name & ".object, label %" & Mid$(Name, 2) & ".refused, label %" & Mid$(Name, 2) & ".value"
+  AddLine State, Mid$(Name, 2) & ".refused:"
+  AddLine State, "  " & Name & ".numberp = getelementptr i8, ptr " & Place & ", i64 8"
+  AddLine State, "  " & Name & ".number = load i64, ptr " & Name & ".numberp"
+  AddLine State, "  " & Name & ".nothing = icmp eq i64 " & Name & ".number, 0"
+  AddLine State, "  br i1 " & Name & ".nothing, label %" & Mid$(Name, 2) & ".unset, label %" & Mid$(Name, 2) & ".held"
+  AddLine State, Mid$(Name, 2) & ".unset:"
+  EmitCallFailure State, ERROR_NOTHING
+  AddLine State, "  br label %" & Prefix & ".raised"
+  AddLine State, Mid$(Name, 2) & ".held:"
+  EmitCallFailure State, ERROR_NO_SUCH_MEMBER
+  AddLine State, "  br label %" & Prefix & ".raised"
+  AddLine State, Mid$(Name, 2) & ".value:"
+End Sub
+
+'Writes Set <Variant> = <object> (Statement: a NODE_SET marked CONVERT_TO_VARIANT; the target a variable, an
+'element, a record's member or a Function's value): the value with a reference of its own, kept in the
+'statement's slot (%o<statement>) while the target is found (a failure gives it back), then the Variant takes
+'it: VarType 9, its Number the object (0 for Nothing, which stays VarType 9, as in VB6); the String or object it
+'had is let go of.
+Private Sub EmitVariantSet(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Prefix As String)
+  Dim Value As Long
+  Dim Name As String
+  Dim NewValue As String
+  Dim Target As String
+  Dim Slot As String
+
+  Value = Unit.Nodes(Statement).Extra
+  If IsOwnedObject(Unit, Value) Then State.OwnedTop = Value
+  EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Value, Prefix
+  State.OwnedTop = 0
+  NewValue = State.Values(Value)
+  If Not IsOwnedObject(Unit, Value) Then AddLine State, "  call void @ube.obj.addref(i64 " & NewValue & ")"
+  Slot = "%o" & CStr(Statement)
+  EmitObjectTemp State, Slot, NewValue
+  EmitObjectPlace Unit, State, Statement, Prefix
+  Target = StoreAddress(Unit, State, Statement, ReferenceAddress(Unit, State, Statement), Prefix)
+  AddLine State, "  store i64 0, ptr " & Slot
+  Name = NewTemp(State)
+  If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  EmitVariantPut Unit, State, Name, Target, CStr(VARIANT_OBJECT), NewValue, "0"
+  AddLine State, "  br label %" & Prefix & ".end"
+  EmitErrorExits State, Prefix, Prefix & ".end"
+  AddLine State, Prefix & ".end:"
+End Sub
+
+'Returns the NODE_CLASS of what a checked Set (Statement) stores into: its member's or field's class, else
+'its variable's or array's.
+Private Function SetTargetClass(Unit As SourceUnit, ByVal Statement As Long) As Long
+  If (Unit.Nodes(Statement).Member <> 0) Then
+    SetTargetClass = Unit.Nodes(Unit.Nodes(Statement).Member).Record
+  Else
+    SetTargetClass = Unit.Nodes(Unit.Nodes(Statement).Link).Record
+  End If
+End Function
+
+'Writes the check that an object read from a Variant (Value, an i64: 0 for Nothing, which fits) is of the
+'class ClassNode (a NODE_CLASS): its table must be that class's (@m<c>.table + 8), else error 13 (VB6: Type
+'mismatch, measured 2026-12-12), raised as a callee's error, so the statement fails.
+Private Sub EmitClassCheck(Unit As SourceUnit, State As EmitState, ByVal Value As String, ByVal ClassNode As Long, ByVal Prefix As String)
+  Dim Name As String
+
+  Name = NewTemp(State)
+  AddLine State, "  " & Name & ".none = icmp eq i64 " & Value & ", 0"
+  AddLine State, "  br i1 " & Name & ".none, label %" & Mid$(Name, 2) & ".fits, label %" & Mid$(Name, 2) & ".some"
+  AddLine State, Mid$(Name, 2) & ".some:"
+  AddLine State, "  " & Name & ".object = inttoptr i64 " & Value & " to ptr"
+  AddLine State, "  " & Name & ".table = load ptr, ptr " & Name & ".object"
+  AddLine State, "  " & Name & ".class = getelementptr i8, ptr @m" & CStr(Unit.Nodes(ClassNode).Flags) & ".table, i64 8"
+  AddLine State, "  " & Name & ".same = icmp eq ptr " & Name & ".table, " & Name & ".class"
+  AddLine State, "  br i1 " & Name & ".same, label %" & Mid$(Name, 2) & ".fits, label %" & Mid$(Name, 2) & ".wrong"
+  AddLine State, Mid$(Name, 2) & ".wrong:"
+  EmitCallFailure State, ERROR_TYPE_MISMATCH
+  AddLine State, "  br label %" & Prefix & ".raised"
+  AddLine State, Mid$(Name, 2) & ".fits:"
+End Sub
+
+'Returns the characters of a name (a module's) as the elements of an IR array of i16 that ends in a 0.
+Private Function NameCharacters(ByVal Name As String) As String
+  Dim Index As Long
+  Dim Text As String
+
+  For Index = 1 To Len(Name)
+    Text = Text & "i16 " & CStr(AscW(Mid$(Name, Index, 1)) And 65535) & ", "
+  Next Index
+  NameCharacters = Text & "i16 0"
+End Function
+
+'Writes what a class needs besides its procedures (Unit.IsClass): its entry (@m<c>.meta: its name (a String's
+'characters, @m<c>.name), size, Class_Terminate or null, and the routine that empties its fields) and table
+'(@m<c>.table, the entry's address first, then the COM vtable the object points to), the routine that makes an
+'object (@m<c>.new) and the one that empties its fields (@m<c>.fields).
 Private Sub EmitClassRoutines(Unit As SourceUnit, State As EmitState)
   Dim Prefix As String
   Dim Node As Long
@@ -6644,8 +6876,11 @@ Private Sub EmitClassRoutines(Unit As SourceUnit, State As EmitState)
     Node = Unit.Nodes(Node).NextSibling
   Loop
   AddLine State, ""
-  AddLine State, Prefix & ".meta = internal constant { ptr, i64, ptr, ptr, ptr } { ptr null, i64 " & CStr(Unit.Nodes(Unit.Root).Size) & ", ptr " & Terminate & _
-    ", ptr " & Prefix & ".fields, ptr " & TerminateFrame & " }"
+  'The class's name as a String's constant (its length, then its characters and a 0), for TypeName.
+  AddLine State, Prefix & ".name = private unnamed_addr constant <{ i64, [" & CStr(Len(Unit.ModuleName) + 1) & " x i16] }> <{ i64 " & _
+    CStr(Len(Unit.ModuleName)) & ", [" & CStr(Len(Unit.ModuleName) + 1) & " x i16] [" & NameCharacters(Unit.ModuleName) & "] }>, align 8"
+  AddLine State, Prefix & ".meta = internal constant { ptr, i64, ptr, ptr, ptr } { ptr getelementptr (i8, ptr " & Prefix & ".name, i64 8), i64 " & _
+    CStr(Unit.Nodes(Unit.Root).Size) & ", ptr " & Terminate & ", ptr " & Prefix & ".fields, ptr " & TerminateFrame & " }"
   AddLine State, Prefix & ".table = internal constant { ptr, ptr, ptr, ptr } { ptr " & Prefix & ".meta, ptr null, ptr null, ptr null }"
   'New: the object, all 0, with one reference (the variable's), in the list; then its Class_Initialize. When
   'that raises an error, or there is no memory or stack for it, the object is given back without its

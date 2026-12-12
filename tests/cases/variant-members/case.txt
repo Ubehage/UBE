@@ -1,4 +1,5 @@
-# A Variant has no members outside the library (0.0.95): it is no record to the program.
+# A Variant has no members outside the library (0.0.95): it is no record to the program. The members of an
+# object it holds (late binding) are not supported yet (0.0.117).
 compiler-exit = 1
 message = {source}(4,23): error:
-message = V is a Variant, not a record; it has no members.
+message = V is a Variant; using the members of an object it holds (late binding, V.Kind) is not supported yet. Store the object in a variable of its class first (Set X = V) and use X.Kind.

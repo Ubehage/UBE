@@ -259,6 +259,7 @@ Public Const CONVERT_VARIANT_COPY As Long = 5
 Public Const READ_VARIANT_PENDING As Long = -1     'its user is not checked yet (an argument, an operand of &)
 Public Const READ_VARIANT_CONDITION As Long = 100  'a condition: a Boolean, Null counts as False (VB6)
 Public Const READ_VARIANT_TEXT As Long = 101       'an operand of &: a String, Null counts as "" (VB6)
+Public Const READ_VARIANT_OBJECT As Long = 102     'the value of a Set, an operand of Is, an argument for an object parameter: the object it holds, else error 424
 'Size of the first NODE_ARGUMENT of a NODE_MID_TARGET whose String is in a Variant: the Variant becomes its
 'text first (the library's VariantMakeText), then its characters change (EmitMidStatement).
 Public Const MID_TARGET_VARIANT As Long = 1
@@ -280,6 +281,7 @@ Public Const VARIANT_DOUBLE As Long = 5
 Public Const VARIANT_CURRENCY As Long = 6
 Public Const VARIANT_DATE As Long = 7
 Public Const VARIANT_STRING As Long = 8
+Public Const VARIANT_OBJECT As Long = 9    'an object (Number: its address, 0 for Nothing), with a reference of its own
 Public Const VARIANT_ERROR As Long = 10   'an error value: a left-out Optional Variant holds 448 (IsMissing)
 Public Const VARIANT_BOOLEAN As Long = 11
 Public Const VARIANT_BYTE As Long = 17
@@ -764,6 +766,8 @@ Public Function VariantReadRoutine(ByVal Reading As Long) As String
       VariantReadRoutine = "varianttotext"
     Case READ_VARIANT_CONDITION
       VariantReadRoutine = "variantistrue"
+    Case READ_VARIANT_OBJECT
+      VariantReadRoutine = "varianttoobject"
     Case TYPE_BOOLEAN
       VariantReadRoutine = "varianttoboolean"
     Case TYPE_SINGLE

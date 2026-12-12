@@ -6,11 +6,13 @@ Attribute VB_Name = "Variants"
 Option Explicit
 
 'A Variant: 24 bytes, the size of Windows' VARIANT. Kind is its VarType (vbEmpty 0, vbNull 1, vbInteger 2,
-'vbLong 3, vbSingle 4, vbDouble 5, vbCurrency 6, vbDate 7, vbString 8, vbError 10 (only a missing Optional
-'parameter: Number 448), vbBoolean 11, vbByte 17, vbLongLong 20);
-'Number holds a whole number, a Boolean (-1 or 0), a Currency's 1/10000ths, or a Single's, Double's or Date's
-'bits as a Double; Text holds a String's characters (else it is empty). The compiler writes these places
-'directly (modEmit: EmitVariantStore), so their order and types must stay as they are.
+'vbLong 3, vbSingle 4, vbDouble 5, vbCurrency 6, vbDate 7, vbString 8, vbObject 9, vbError 10 (only a missing
+'Optional parameter: Number 448), vbBoolean 11, vbByte 17, vbLongLong 20);
+'Number holds a whole number, a Boolean (-1 or 0), a Currency's 1/10000ths, a Single's, Double's or Date's
+'bits as a Double, or an object's address (0 for Nothing; the Variant holds a reference to it); Text holds a
+'String's characters (else it is empty). The compiler writes these places directly (modEmit:
+'EmitVariantStore) and copies and frees an object's reference (EmitRecordWalk), so their order and types must
+'stay as they are.
 Private Type VariantData
   Kind As Integer
   Number As LongLong
@@ -23,8 +25,19 @@ Public Function VarType(Value As Variant) As Integer
 End Function
 
 'Returns the name of what a Variant holds (VB6: TypeName): "Empty", "Null", "Integer", "Long", "Single",
-'"Double", "Currency", "Date", "String", "Boolean", "Byte" or "LongLong".
+'"Double", "Currency", "Date", "String", "Boolean", "Byte" or "LongLong"; for an object its class's name, or
+'"Nothing" (VB6, measured 2026-12-12).
 Public Function TypeName(Value As Variant) As String
+  If (Value.Kind = 9) Then
+    If (Value.Number = 0) Then
+      TypeName = "Nothing"
+    Else
+      'The object's first place points into its class's table, whose place before holds the class's entry,
+      'whose first place holds the class's name (modEmit: EmitClassRoutines).
+      TypeName = TextAt(PeekLongLong(PeekLongLong(PeekLongLong(Value.Number) - 8)))
+    End If
+    Exit Function
+  End If
   Select Case Value.Kind
     Case 0
       TypeName = "Empty"
@@ -74,12 +87,34 @@ Public Function IsMissing(Value As Variant) As Boolean
   If (Value.Kind = 10) Then IsMissing = (Value.Number = 448)
 End Function
 
+'Tells whether a Variant holds an object, also Nothing (VB6: IsObject, measured 2026-12-12).
+Public Function IsObject(Value As Variant) As Boolean
+  IsObject = (Value.Kind = 9)
+End Function
+
+'Raises an error when a Variant holds an object, whose value is asked for: 438 for an object (VB6: Object
+'doesn't support this property or method, measured 2026-12-12: the program's classes have no default member),
+'91 for Nothing (VB6: Object variable not set, measured for most uses; VB6 gives 13 for & and +).
+Private Sub RefuseObject(Value As Variant)
+  If (Value.Kind <> 9) Then Exit Sub
+  If (Value.Number = 0) Then Err.Raise 91
+  Err.Raise 438
+End Sub
+
+'Reads a Variant as an object, where Set, Is or an object parameter takes it: the object it holds (0 for
+'Nothing), not given a reference of its own; any other value raises error 424 (VB6: Object required, measured
+'2026-12-12 with 5 and Empty).
+Public Function VariantToObject(Value As Variant) As LongLong
+  If (Value.Kind <> 9) Then Err.Raise 424
+  VariantToObject = Value.Number
+End Function
+
 'Tells whether a Variant holds a number (VB6: IsNumeric, measured 2026-12-11): Empty, a number and a Boolean
-'do; Null and a Date do not; a String does when UBE reads it as one ("&H10", " 12 ", "1e5"; not "" or "12abc").
-'UBE reads text by its own rules, not the PC's (owner, 2026-12-11).
+'do; Null, a Date and an object do not; a String does when UBE reads it as one ("&H10", " 12 ", "1e5"; not ""
+'or "12abc"). UBE reads text by its own rules, not the PC's (owner, 2026-12-11).
 Public Function IsNumeric(Value As Variant) As Boolean
   Select Case Value.Kind
-    Case 1, 7, 10
+    Case 1, 7, 9, 10
       IsNumeric = False
     Case 8
       IsNumeric = StringIsNumber(Value.Text)
@@ -138,6 +173,8 @@ Private Function VariantToWhole(Value As Variant) As LongLong
       VariantToWhole = VariantCurrencyBits(Value)
     Case 8
       VariantToWhole = Value.Text
+    Case 9
+      RefuseObject Value
     Case Else
       Err.Raise 13
   End Select
@@ -162,6 +199,8 @@ Private Function VariantToBoolean(Value As Variant) As Boolean
       VariantToBoolean = (Value.Number <> 0)
     Case 8
       VariantToBoolean = Value.Text
+    Case 9
+      RefuseObject Value
     Case Else
       Err.Raise 13
   End Select
@@ -197,6 +236,8 @@ Private Function VariantToDouble(Value As Variant) As Double
       VariantToDouble = VariantCurrencyBits(Value)
     Case 8
       VariantToDouble = Value.Text
+    Case 9
+      RefuseObject Value
     Case Else
       Err.Raise 13
   End Select
@@ -237,6 +278,8 @@ Private Function VariantToCurrency(Value As Variant) As Currency
       VariantToCurrency = VariantCurrencyBits(Value)
     Case 8
       VariantToCurrency = Value.Text
+    Case 9
+      RefuseObject Value
     Case Else
       Err.Raise 13
   End Select
@@ -293,6 +336,8 @@ Private Function VariantToString(Value As Variant) As String
       VariantToString = T
     Case 8
       VariantToString = Value.Text
+    Case 9
+      RefuseObject Value
     Case Else
       Err.Raise 13
   End Select
@@ -458,6 +503,8 @@ Private Function VariantArithmetic(ByVal Operation As Long, Left As Variant, Rig
   Dim L As Long
 
   On Error GoTo Failed
+  RefuseObject Left
+  RefuseObject Right
   If (Operation >= 100) Then
     VariantArithmetic = VariantCompare(Operation, Left, Right)
     Exit Function
@@ -613,6 +660,8 @@ Private Function VariantCompare(ByVal Operation As Long, Left As Variant, Right 
   Dim DB As Double
 
   On Error GoTo Failed
+  RefuseObject Left
+  RefuseObject Right
   Which = (Operation Mod 10)
   If ((Left.Kind = 1) Or (Right.Kind = 1)) Then
     VariantCompare = Null
@@ -768,6 +817,8 @@ Private Function VariantLogic(ByVal Operation As Long, Left As Variant, Right As
   Dim Truth As Boolean
 
   On Error GoTo Failed
+  RefuseObject Left
+  RefuseObject Right
   If ((Left.Kind = 1) Or (Right.Kind = 1)) Then
     VariantLogic = Null
     If ((Operation = 15) Or (Operation = 18) Or (Operation = 19)) Then Exit Function
@@ -1042,6 +1093,8 @@ Private Function VariantMath(Value As Variant, ByVal Which As Long, ByVal Decima
           T = Round(T, Decimals)
       End Select
       VariantMath = T
+    Case 9
+      RefuseObject Value
     Case Else
       Err.Raise 13
   End Select
@@ -1062,6 +1115,8 @@ Private Function VariantSgn(Value As Variant) As Integer
       VariantSgn = Sgn(VariantToDouble(Value))
     Case 6
       VariantSgn = Sgn(VariantToCurrency(Value))
+    Case 9
+      RefuseObject Value
     Case Else
       Err.Raise 13
   End Select
@@ -1096,6 +1151,8 @@ Private Function VariantStr(Value As Variant) As Variant
       VariantStr = Str(C)
     Case 7
       VariantStr = VariantToString(Value)
+    Case 9
+      RefuseObject Value
     Case Else
       Err.Raise 13
   End Select

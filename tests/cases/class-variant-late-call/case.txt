@@ -1,0 +1,4 @@
+# A procedure of the object a Variant holds (late binding) is not supported yet (0.0.117).
+source = Program.UBE
+compiler-exit = 1
+message = Module1.bas(9,5): error: V is a Variant; using the members of an object it holds (late binding, V.Run) is not supported yet. Store the object in a variable of its class first (Set X = V) and use X.Run.

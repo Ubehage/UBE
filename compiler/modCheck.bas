@@ -1502,9 +1502,12 @@ Private Function WalkMembers(Unit As SourceUnit, Scope As NameScope, ByVal Base 
       Exit Function
     End If
     If IsVariantRecord(Unit, Unit.Nodes(Current).Record) Then
-      'Only the library's module Variants reads a Variant's parts.
+      'Only the library's module Variants reads a Variant's parts. The members of the object one holds (late
+      'binding) come later (T19.12 step 4).
       If Not ((Unit.Index >= Unit.FirstLibrary) And (FoldName(Unit.ModuleName) = "variants")) Then
-        SetErrorAt Unit, Part, TokenText(Unit, (Part - 2)) & " is a Variant, not a record; it has no members."
+        SetErrorAt Unit, Part, TokenText(Unit, (Part - 2)) & " is a Variant; using the members of an object it holds (late binding, " & _
+          TokenText(Unit, (Part - 2)) & "." & TokenText(Unit, Part) & ") is not supported yet. Store the object in a variable of its class first " & _
+          "(Set X = " & TokenText(Unit, (Part - 2)) & ") and use X." & TokenText(Unit, Part) & "."
         Exit Function
       End If
     End If
@@ -2899,27 +2902,38 @@ Private Function CheckSet(Unit As SourceUnit, Scope As NameScope, ByVal Statemen
     End If
     Holds = Target
   End If
-  If Not IsObjectDim(Unit, Holds) Then
+  If IsVariantDim(Unit, Holds) Then
+    'A Variant takes any object (VarType 9).
+    Unit.Nodes(Statement).Size = CONVERT_TO_VARIANT
+    Unit.Nodes(Statement).Length = VARIANT_OBJECT
+  ElseIf Not IsObjectDim(Unit, Holds) Then
     SetErrorAt Unit, Token, TokenText(Unit, Token) & " is no object variable; Set stores an object, into a variable, field or record member declared " & _
-      "As <class> (VB6: Object required)."
+      "As <class> or As Variant (VB6: Object required)."
     Exit Function
   End If
   Unit.Nodes(Statement).Link = Target
-  'The value: any expression that gives an object of the variable's class, or Nothing.
+  'The value: any expression that gives an object of the variable's class, or Nothing; a Variant gives the
+  'object it holds.
   Value = Unit.Nodes(Statement).Extra
   Scope.TakesObject = True
+  Scope.VariantRead = READ_VARIANT_OBJECT
   If Not CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Value) Then Exit Function
   CheckSet = CheckSetValue(Unit, Scope, Value, Holds)
 End Function
 
 'Checks the value of a Set (Value: its top node, checked; Holds: the Dim or field copy whose class the target
-'holds): an object of that class, or Nothing. Returns False after recording an error.
+'holds, or a Variant's, which takes any): an object of that class, or Nothing. A Variant read as an object
+'has its class checked when the program runs. Returns False after recording an error.
 Private Function CheckSetValue(Unit As SourceUnit, Scope As NameScope, ByVal Value As Long, ByVal Holds As Long) As Boolean
   Dim Found As Long
 
   If (Scope.TopKind <> VALUE_OBJECT) Then
-    SetErrorAt Unit, ExpressionStart(Unit, Value), "Set stores an object: New <class>, Nothing, an object variable, element or field, Me, or a Function " & _
-      "that returns an object; this is no object (VB6: Object required)."
+    SetErrorAt Unit, ExpressionStart(Unit, Value), "Set stores an object: New <class>, Nothing, an object variable, element or field, Me, a Function " & _
+      "that returns an object, or a Variant that holds one; this is no object (VB6: Object required)."
+    Exit Function
+  End If
+  If (Unit.Nodes(Holds).Flags = TYPE_RECORD) Then
+    CheckSetValue = True
     Exit Function
   End If
   Found = ObjectClass(Unit, Value)
@@ -2951,6 +2965,7 @@ Private Function CheckElementSet(Unit As SourceUnit, Scope As NameScope, ByVal S
   Value = Unit.Nodes(Statement).Extra
   'The target may be a String field here (Set A(1).Name = X); that it holds no object is reported below.
   Scope.TakesObject = True
+  Scope.VariantRead = READ_VARIANT_OBJECT
   Scope.StringTarget = Unit.Nodes(Statement).Index
   Ok = CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Value)
   Scope.StringTarget = 0
@@ -2964,11 +2979,17 @@ Private Function CheckElementSet(Unit As SourceUnit, Scope As NameScope, ByVal S
     Holds = ArrayOf(Unit, Target)
   End If
   If (Holds <> 0) Then
-    If Not IsObjectValue(Unit, Target) Then Holds = 0
+    If ((Unit.Nodes(Holds).Flags = TYPE_RECORD) And IsVariantRecord(Unit, Unit.Nodes(Holds).Record)) Then
+      'An element or member that is a Variant takes any object (VarType 9).
+      Unit.Nodes(Statement).Size = CONVERT_TO_VARIANT
+      Unit.Nodes(Statement).Length = VARIANT_OBJECT
+    ElseIf Not IsObjectValue(Unit, Target) Then
+      Holds = 0
+    End If
   End If
   If (Holds = 0) Then
     SetErrorAt Unit, FirstToken(Unit, Target), "This is no element or field that holds an object; Set stores an object, into a variable, an element of an " & _
-      "array or a field declared As <class> (VB6: Object required)."
+      "array or a field declared As <class> or As Variant (VB6: Object required)."
     Exit Function
   End If
   Unit.Nodes(Statement).Link = Unit.Nodes(Element).Link
@@ -2990,8 +3011,10 @@ Private Sub ReportSetNeeded(Unit As SourceUnit, ByVal Target As Long)
 End Sub
 
 'Returns the NODE_CLASS of the object a checked expression node gives (VALUE_OBJECT): New's class, Me's, or the
-'class of the variable, field or Function value it reads; 0 for Nothing, which fits any class.
+'class of the variable, field or Function value it reads; 0 for Nothing, which fits any class, and for a Variant
+'read as an object, whose class is checked when the program runs.
 Private Function ObjectClass(Unit As SourceUnit, ByVal Node As Long) As Long
+  If (VariantReadType(Unit, Node) = READ_VARIANT_OBJECT) Then Exit Function
   Select Case Unit.Nodes(Node).Kind
     Case NODE_NEW
       ObjectClass = Unit.Nodes(Node).Record
@@ -3006,10 +3029,14 @@ End Function
 
 'Tells whether a checked expression node gives an object: New, Nothing, Me, a name, call or members whose
 'variable, field or Function value is declared As <class> (not an array of them), or an element of an array
-'of objects.
+'of objects, or a Variant read as an object (READ_VARIANT_OBJECT).
 Private Function IsObjectValue(Unit As SourceUnit, ByVal Node As Long) As Boolean
   Dim Found As Long
 
+  If (VariantReadType(Unit, Node) = READ_VARIANT_OBJECT) Then
+    IsObjectValue = True
+    Exit Function
+  End If
   Select Case Unit.Nodes(Node).Kind
     Case NODE_NEW, NODE_NOTHING, NODE_ME
       IsObjectValue = True
@@ -3066,6 +3093,8 @@ Private Function CheckObjectOperands(Unit As SourceUnit, ByVal Node As Long, Kin
             ReportObjectValue Unit, Inner
             CheckObjectOperands = False
             Exit Function
+          ElseIf (Unit.Nodes(Operand).Size = CONVERT_TO_VARIANT) Then
+            'Stored into a Variant of the call's own (CheckVariantArgument).
           ElseIf (Unit.Nodes(Parameter).Flags <> TYPE_OBJECT) Then
             ReportObjectValue Unit, Inner
             CheckObjectOperands = False
@@ -3144,14 +3173,16 @@ Private Function CheckNoObjectArgument(Unit As SourceUnit, ByVal CallNode As Lon
   CheckNoObjectArgument = True
 End Function
 
-'Checks Is (Node: NODE_IS, its operands checked): both are objects, of the same class unless one is Nothing.
-'Returns False after recording an error.
+'Checks Is (Node: NODE_IS, its operands checked): both are objects; a Variant is read as the object it holds
+'(error 424 when it holds none, VB6). Returns False after recording an error.
 Private Function CheckIs(Unit As SourceUnit, ByVal Node As Long, Kinds() As Long) As Boolean
   Dim LeftNode As Long
   Dim RightNode As Long
 
   LeftNode = Unit.Nodes(Node).FirstChild
   RightNode = Unit.Nodes(Node).LastChild
+  ReadAsObject Unit, LeftNode, Kinds
+  ReadAsObject Unit, RightNode, Kinds
   If (Kinds(LeftNode) <> VALUE_OBJECT) Then
     SetErrorAt Unit, ExpressionStart(Unit, LeftNode), "Is compares two objects (X Is Y, X Is Nothing); this is no object (VB6: Type mismatch)."
     Exit Function
@@ -3163,9 +3194,27 @@ Private Function CheckIs(Unit As SourceUnit, ByVal Node As Long, Kinds() As Long
   CheckIs = True
 End Function
 
+'Reads a checked expression node that is a Variant whose value is not read yet (IsUnreadVariant) as an object
+'(READ_VARIANT_OBJECT): what it gives becomes VALUE_OBJECT in Kinds. Any other node stays as it is.
+Private Sub ReadAsObject(Unit As SourceUnit, ByVal Node As Long, Kinds() As Long)
+  If Not IsUnreadVariant(Unit, Node) Then Exit Sub
+  Unit.Nodes(Node).Length = READ_VARIANT_OBJECT
+  Kinds(Node) = VALUE_OBJECT
+End Sub
+
+'Tells whether a node is a variable, member, element or Function value of a single Variant (not an array).
+Private Function IsVariantDim(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If (Unit.Nodes(Node).Kind <> NODE_DIM) Then Exit Function
+  If (Unit.Nodes(Node).Bounds <> 0) Then Exit Function
+  If (Unit.Nodes(Node).Flags <> TYPE_RECORD) Then Exit Function
+  IsVariantDim = IsVariantRecord(Unit, Unit.Nodes(Node).Record)
+End Function
+
 'Checks an object passed for a parameter, or anything passed for an object parameter (Argument: its
-'expression checked): an object of the parameter's class, or Nothing, for an object parameter; never an
-'object for another. Returns False after recording an error.
+'expression checked): an object of the parameter's class, or Nothing, for an object parameter, or a Variant
+'read as the object it holds (its class checked when the program runs; a ByRef parameter takes it only in
+'parentheses, as for any type); an object for a Variant parameter is stored into a Variant of the call's own
+'(CheckVariantArgument, VarType 9); never an object for another. Returns False after recording an error.
 Private Function CheckObjectArgument(Unit As SourceUnit, ByVal Argument As Long, ByVal Procedure As Long, Kinds() As Long) As Boolean
   Dim Parameter As Long
   Dim Top As Long
@@ -3173,6 +3222,21 @@ Private Function CheckObjectArgument(Unit As SourceUnit, ByVal Argument As Long,
 
   Parameter = Unit.Nodes(Argument).Link
   Top = Unit.Nodes(Argument).FirstChild
+  If IsVariantDim(Unit, Parameter) Then
+    CheckObjectArgument = True
+    Exit Function
+  End If
+  If ((Unit.Nodes(Parameter).Flags = TYPE_OBJECT) And IsUnreadVariant(Unit, Top)) Then
+    If (Unit.Nodes(Parameter).Link = PARAMETER_BYREF) Then
+      If (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token) Then
+        SetErrorAt Unit, ExpressionStart(Unit, Top), "ByRef argument type mismatch: " & TokenText(Unit, Unit.Nodes(Parameter).Token) & " of " & _
+          TokenText(Unit, Unit.Nodes(Procedure).Extra) & " is a ByRef " & TokenText(Unit, Unit.Nodes(Unit.Nodes(Parameter).Record).Extra) & _
+          ", and this is a Variant. Pass the object it holds in parentheses: (" & TokenText(Unit, FirstToken(Unit, Top)) & ")."
+        Exit Function
+      End If
+    End If
+    ReadAsObject Unit, Top, Kinds
+  End If
   If (Unit.Nodes(Parameter).Flags <> TYPE_OBJECT) Then
     ReportObjectValue Unit, Top
     Exit Function
@@ -3896,6 +3960,10 @@ Private Function VariantKindOf(Unit As SourceUnit, ByVal First As Long, ByVal To
     VariantKindOf = VARIANT_STRING
     Exit Function
   End If
+  If IsObjectValue(Unit, Top) Then
+    VariantKindOf = VARIANT_OBJECT
+    Exit Function
+  End If
   Select Case Unit.Nodes(Top).Numeric
     Case TYPE_SINGLE
       VariantKindOf = VARIANT_SINGLE
@@ -4408,10 +4476,7 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
         'Left out between commas: a missing value (VB6, as an Optional Variant without a default).
         FillMissing Unit, Argument
       ElseIf (Unit.Nodes(Argument).FirstChild < Argument) Then
-        If (Kinds(Unit.Nodes(Argument).FirstChild) = VALUE_OBJECT) Then
-          ReportObjectValue Unit, Unit.Nodes(Argument).FirstChild
-          Exit Function
-        End If
+        'An object too (VarType 9, CheckVariantArgument).
         If Not CheckVariantArgument(Unit, Argument, Found) Then Exit Function
       End If
     ElseIf (Unit.Nodes(Argument).FirstChild = 0) Then
@@ -6879,6 +6944,8 @@ Private Function ValueType(Unit As SourceUnit, ByVal Node As Long) As Long
       ValueType = TYPE_STRING
     Case READ_VARIANT_CONDITION
       ValueType = TYPE_BOOLEAN
+    Case READ_VARIANT_OBJECT
+      ValueType = TYPE_OBJECT
     Case Else
       ValueType = VariantReadType(Unit, Node)
   End Select
