@@ -9,10 +9,6 @@ native 64-bit programs through LLVM.
 
 <p align="center"><sub><em>Dreamed up by an idiot. Brought to life with AI.</em></sub></p>
 
-## A fresh start
-
-UBE is being built from scratch, after a period of valuable experimenting.
-
 ## Vision
 
 UBE keeps the readable syntax and direct workflow that made classic Basic easy to learn and productive to
@@ -21,12 +17,9 @@ library. In the words of its creator: *"Close to C, with Basic's friendliness."*
 
 The road ahead:
 
-- **The compiler builds itself.** UBE is written in the part of VB6 it understands itself. VB6 builds it
-  the first time (the *seed*); after that, UBE compiles its own source into a native 64-bit program.
-- **Full VB6 syntax, plus UBE's additions**: `LongLong` and `LongPtr`, threads (`CallNew`, `SyncLock`),
-  types that contain themselves, extensible native types and inline assembly.
-- **A minimal compiler core.** Strings, arrays, objects, `Variant`, `Currency`, `Date` and VB6's functions
-  are library code written in UBE. Programs need no runtime DLL.
+- **The compiler builds itself.** UBE is written in the part of VB6 it understands itself. VB6 builds it the first time (the *seed*); after that, UBE compiles its own source into a native 64-bit program. :heavy_check_mark:
+- **Full VB6 syntax, plus UBE's additions**: `LongLong` and `LongPtr`, threads (`CallNew`, `SyncLock`), types that contain themselves, extensible native types and inline assembly. :construction:
+- **A minimal compiler core.** Strings, arrays, objects, `Variant`, `Currency`, `Date` and VB6's functions are library code written in UBE. Programs need no runtime DLL. :construction:
 - **An IDE** with the simplicity of the VB6 environment.
 - **Linux and macOS**, through the self-built compiler.
 
@@ -52,7 +45,7 @@ Function Main() As Long
 End Function
 ```
   
-`Hello.exe` is a native 64-bit program of about 45 KB that needs no runtime DLL. A program starts in `Sub Main()`, or in `Function Main() As Long`, whose value is the program's exit code: after the run above, `echo %ERRORLEVEL%` in the command prompt shows 42.
+`Hello.exe` is a native 64-bit program of about 45 KB that needs no runtime DLL. A program starts in `Sub Main()`, or in `Function Main() As Long`, whose value is the program's exit code: after the run above, `echo %ERRORLEVEL%` in the command prompt shows the number that was typed.
 
 ### What UBE can do today
 
