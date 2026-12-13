@@ -1,5 +1,9 @@
 UBE: list of changes, newest first.
 
+- **0.0.156** (2026-12-13): Named arguments for `Err.Raise`.
+  - `Err.Raise Description:="text", Number:=1000`, with VB6's names (Number, Source, Description, HelpFile,
+    HelpContext); worked out in the parameters' order, as VB6 does: the number, then the description.
+
 - **0.0.155** (2026-12-13): Named arguments for VB6's library functions.
   - `Mid(Start:=2, String:=S)`, `Format(1.5, Format:="0.00")`, `Split(Expression:=S, Limit:=2)` and the like
     work as in VB6, with VB6's parameter names, for every function VB6 takes them for.

@@ -1,4 +1,8 @@
-# Err.Raise Number:= (VB6 takes it; not supported yet).
-compiler-exit = 1
-message = {source}(7,13): error:
-message = Named arguments of Err.Raise
+# Err.Raise with named arguments (VB6's names Number, Source, Description, HelpFile, HelpContext; since 0.0.156):
+# VB6's output (measured 2026-12-13), the arguments worked out in the parameters' order as in VB6 ("ba"),
+# except the last line: VB6 works out the description too before the overflow (error 6) of the number ("ba"),
+# UBE stops at the number ("b"), as it does for Err.Raise without names.
+source = Program.UBE
+compiler-exit = 0
+program-exit = 0
+program-output = output.txt

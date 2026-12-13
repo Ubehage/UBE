@@ -3850,28 +3850,58 @@ Private Function CheckErrDescription(Unit As SourceUnit, ByVal Node As Long) As 
   CheckErrDescription = True
 End Function
 
-'Checks a call statement of UBE's Err (Err.Clear, Err.Raise <number>[, , <description>]) and turns it into its
-'statement. Returns False after recording an error.
+'Checks a call statement of UBE's Err (Err.Clear, Err.Raise <number>[, , <description>], its arguments also
+'named as in VB6) and turns it into its statement. Returns False after recording an error.
 Private Function CheckErrStatement(Unit As SourceUnit, Scope As NameScope, ByVal Statement As Long) As Boolean
   Dim CallNode As Long
   Dim Token As Long
   Dim Argument As Long
   Dim Source As Long
   Dim Described As Long
+  Dim Names As String
+  Dim Position As Long
+  Dim Place As Long
+  Dim Previous As Long
+  Dim Slots(1 To 5) As Long
+  Dim Starts(1 To 5) As Long
 
   CallNode = Unit.Nodes(Statement).Extra
   Token = Unit.Nodes(CallNode).Token
   If TokenIs(Unit, Token, "raise") Then
+    'Each argument's place, in order or by VB6's names (Err.Raise Description:="x", Number:=5), and where its
+    'expression starts: where the statement's does, or after the argument written before it. VB6 works named
+    'arguments out in the parameters' order (measured 2026-12-13), and so does Err.Raise in UBE: the number,
+    'then the description.
+    Names = " Number Source? Description? HelpFile? HelpContext? "
     Argument = Unit.Nodes(CallNode).FirstChild
     Do While (Argument <> 0)
+      Position = (Position + 1)
       If (Unit.Nodes(Argument).Qualifier <> 0) Then
-        SetErrorAt Unit, Unit.Nodes(Argument).Qualifier, "Named arguments of Err.Raise (" & TokenText(Unit, Unit.Nodes(Argument).Qualifier) & _
-          ":=) are not supported yet; give them in order, as in Err.Raise 1000, , ""text""."
+        Place = ParameterNamePlace(Names, TokenText(Unit, Unit.Nodes(Argument).Qualifier))
+        If (Place = 0) Then
+          SetErrorAt Unit, Unit.Nodes(Argument).Qualifier, "Err.Raise has no parameter called " & TokenText(Unit, Unit.Nodes(Argument).Qualifier) & _
+            "; its parameters are " & ParameterNameList(Names) & " (VB6: Named argument not found)."
+          Exit Function
+        End If
+      Else
+        Place = Position
+        If (Place > 5) Then
+          SetErrorAt Unit, Token, "Err.Raise takes at most 5 arguments (" & ParameterNameList(Names) & ") (VB6: Wrong number of arguments or " & _
+            "invalid property assignment)."
+          Exit Function
+        End If
+      End If
+      If (Slots(Place) <> 0) Then
+        SetErrorAt Unit, Unit.Nodes(Argument).Qualifier, "The argument for " & ParameterTitle(Names, Place) & " of Err.Raise is given twice " & _
+          "(VB6: Named argument already specified)."
         Exit Function
       End If
+      Slots(Place) = Argument
+      If (Previous = 0) Then Starts(Place) = Unit.Nodes(Statement).Flags Else Starts(Place) = (Previous + 1)
+      Previous = Argument
       Argument = Unit.Nodes(Argument).NextSibling
     Loop
-    Argument = Unit.Nodes(CallNode).FirstChild
+    Argument = Slots(1)
     If (Argument <> 0) Then
       If (Unit.Nodes(Argument).FirstChild = 0) Then Argument = 0
     End If
@@ -3879,33 +3909,34 @@ Private Function CheckErrStatement(Unit As SourceUnit, Scope As NameScope, ByVal
       SetErrorAt Unit, Token, "Err.Raise needs the number of the error (VB6: Argument not optional)."
       Exit Function
     End If
-    Source = Unit.Nodes(Argument).NextSibling
+    Source = Slots(2)
     If (Source <> 0) Then
       If (Unit.Nodes(Source).FirstChild <> 0) Then
         SetErrorAt Unit, Token, "Err.Source is not supported yet, so Err.Raise takes no source; leave it out, as in Err.Raise 5, , ""text""."
         Exit Function
       End If
-      Described = Unit.Nodes(Source).NextSibling
-      If (Described <> 0) Then
-        If (Unit.Nodes(Described).NextSibling <> 0) Then
-          SetErrorAt Unit, Token, "Err.Raise with a help file or a help context is not supported; give the number and a description."
-          Exit Function
-        End If
-        If (Unit.Nodes(Described).FirstChild = 0) Then Described = 0
-      End If
     End If
-    'The number's expression starts where the statement's does and ends below its NODE_ARGUMENT.
+    If ((Slots(4) <> 0) Or (Slots(5) <> 0)) Then
+      SetErrorAt Unit, Token, "Err.Raise with a help file or a help context is not supported; give the number and a description."
+      Exit Function
+    End If
+    Described = Slots(3)
+    If (Described <> 0) Then
+      If (Unit.Nodes(Described).FirstChild = 0) Then Described = 0
+    End If
+    'The number's expression starts at Starts(1) and ends below its NODE_ARGUMENT.
     Unit.Nodes(Statement).Kind = NODE_ERR_RAISE
+    Unit.Nodes(Statement).Flags = Starts(1)
     Unit.Nodes(Statement).Extra = Unit.Nodes(Argument).FirstChild
     'A Variant is read as a Long (VB6, measured 2026-12-11: "1000" 1000, 5.5 6, Null error 94, Empty 0 so 5).
     Scope.VariantRead = TYPE_LONG
     If Not CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
     If Not CheckLoneNumber(Unit, Unit.Nodes(Statement).Extra, TYPE_LONG) Then Exit Function
     If (Described <> 0) Then
-      'The description's expression starts after the source's NODE_ARGUMENT (left out) and ends below its own.
-      Unit.Nodes(Statement).Member = (Source + 1)
+      'The description's expression starts at Starts(3) and ends below its own NODE_ARGUMENT.
+      Unit.Nodes(Statement).Member = Starts(3)
       Unit.Nodes(Statement).Offset = Described
-      If Not CheckErrText(Unit, Scope, Described, (Source + 1), Unit.Nodes(Described).FirstChild) Then Exit Function
+      If Not CheckErrText(Unit, Scope, Described, Starts(3), Unit.Nodes(Described).FirstChild) Then Exit Function
     End If
     CheckErrStatement = True
     Exit Function
