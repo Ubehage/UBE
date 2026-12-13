@@ -568,7 +568,7 @@ End Sub
 
 'Returns a new name token in Target with the text and place of a token of Source.
 Private Function CopyToken(Target As SourceUnit, Source As SourceUnit, ByVal Token As Long) As Long
-  CopyToken = AddNameToken(Target, TokenText(Source, Token), Source.Tokens(Token).Line, Source.Tokens(Token).Column)
+  CopyToken = CopyNameToken(Target, Source, Token)
 End Function
 
 'Checks a unit's procedures, after CopyDeclarations has given it the other modules' names. Returns False
@@ -9229,12 +9229,15 @@ End Function
 'Checks that a number of an expression that ends at Top fits in a LongLong; the largest negative one only
 'right after a minus sign. Returns False after recording an error.
 Private Function CheckNumber(Unit As SourceUnit, ByVal Node As Long, ByVal Top As Long) As Boolean
+  CheckNumber = CheckNumberValue(Unit, Node, Top, NumberValue(Unit, Node))
+End Function
+
+'CheckNumber for a number whose value (decimal text, NumberValue) is already known.
+Private Function CheckNumberValue(Unit As SourceUnit, ByVal Node As Long, ByVal Top As Long, ByVal Value As String) As Boolean
   Dim Negated As Boolean
-  Dim Value As String
 
   If (Node < Top) Then Negated = ((Unit.Nodes(Node + 1).Kind = NODE_NEGATE) And (Unit.Nodes(Node + 1).FirstChild = Node))
   'Hex, octal and numbers with a type character were checked when read; a negative one is hex or octal.
-  Value = NumberValue(Unit, Node)
   If (Left$(Value, 1) <> "-") Then
     If Not DigitsFit(Value, Negated, LONGLONG_LARGEST, LONGLONG_SMALLEST_MAGNITUDE) Then
       SetErrorAt Unit, Unit.Nodes(Node).Token, "The number " & Shortened(Value) & _
@@ -9242,7 +9245,7 @@ Private Function CheckNumber(Unit As SourceUnit, ByVal Node As Long, ByVal Top A
       Exit Function
     End If
   End If
-  CheckNumber = True
+  CheckNumberValue = True
 End Function
 
 'Works out a constant's value (NODE_CONST) from its expression as a program would (128 bits, VB6's
@@ -9415,9 +9418,9 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
     End If
     Select Case Unit.Nodes(Node).Kind
       Case NODE_NUMBER
-        If Not CheckNumber(Unit, Node, Top) Then Exit Function
-        Values(Node) = WholeFromDecimal(NumberValue(Unit, Node), Overflow)
         Call ReadNumber(TokenText(Unit, Unit.Nodes(Node).Extra), Text, Code)
+        If Not CheckNumberValue(Unit, Node, Top, Text) Then Exit Function
+        Values(Node) = WholeFromDecimal(Text, Overflow)
         If (Code = TYPE_INTEGER) Then Numeric = NUMERIC_SMALL
       Case NODE_FLOAT
         If IsCurrencyText(TokenText(Unit, Unit.Nodes(Node).Token)) Then

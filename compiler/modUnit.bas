@@ -691,6 +691,35 @@ Public Function AddNameToken(Unit As SourceUnit, ByVal Text As String, ByVal Lin
   AddNameToken = Unit.TokenCount
 End Function
 
+'AddNameToken for the text of a token of another unit (Source), copied as code points, with its line and
+'column there; its folded text too when Source has it already (TokenFolded). Returns the new token. A
+'program that uses the Windows API copies hundreds of thousands of names this way.
+Public Function CopyNameToken(Target As SourceUnit, Source As SourceUnit, ByVal Token As Long) As Long
+  Dim Start As Long
+  Dim Count As Long
+  Dim From As Long
+  Dim Index As Long
+
+  Start = (Target.TextLength + Target.AddedText)
+  Count = Source.Tokens(Token).Length
+  From = Source.Tokens(Token).Start
+  If (Count > 0) Then
+    If ((Start + Count) > Target.TextRoom) Then
+      Target.TextRoom = ((Start + Count) + (Target.AddedText + Count) + 1024)
+      ReDim Preserve Target.Text(0 To (Target.TextRoom - 1)) As Long
+    End If
+    For Index = 0 To (Count - 1)
+      Target.Text(Start + Index) = Source.Text(From + Index)
+    Next Index
+    Target.AddedText = (Target.AddedText + Count)
+  End If
+  AddToken Target, TOKEN_NAME, Start, Count, Source.Tokens(Token).Line, Source.Tokens(Token).Column
+  CopyNameToken = Target.TokenCount
+  If ((Token <= Source.FoldedRoom) And (Target.TokenCount <= Target.FoldedRoom)) Then
+    Target.FoldedNames(Target.TokenCount) = Source.FoldedNames(Token)
+  End If
+End Function
+
 'Tells whether a node is a parameter (ByVal or ByRef) of its procedure.
 Public Function IsParameter(Unit As SourceUnit, ByVal Node As Long) As Boolean
   If (Unit.Nodes(Node).Kind = NODE_DIM) Then

@@ -1,5 +1,10 @@
 UBE: list of changes, newest first.
 
+- **0.0.142** (2026-12-13): compiling large programs faster.
+  - Constant values are worked out with far less work per number, and the names other modules give a module
+    are copied without being made text first. The Windows API declarations' Media.DirectShow: 9.4 s before,
+    5.8 s now; 10,000 constants: 1.5 s before, 1.0 s now.
+
 - **0.0.141** (2026-12-13): compiling large programs faster.
   - The names of a module are read once and kept, instead of each time they are looked up. The Windows API
     declarations' Media.DirectShow: 10.4 s before, 9.4 s now.

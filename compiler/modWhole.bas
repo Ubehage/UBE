@@ -13,26 +13,45 @@ Public Function WholeFromDecimal(ByVal Text As String, ByRef Overflow As Boolean
   Dim Index As Long
   Dim Position As Long
   Dim Carry As Long
+  Dim Factor As Long
+  Dim Chunk As Long
+  Dim Used As Long
+  Dim Bytes(0 To 15) As Long
   Dim Result As String
 
   If (Left$(Text, 1) = "-") Then
     Negative = True
     Text = Mid$(Text, 2)
   End If
-  Result = WholeZero()
-  'The magnitude, read without a sign.
-  For Index = 1 To Len(Text)
-    Carry = (AscW(Mid$(Text, Index, 1)) - 48&)
-    For Position = 0 To (WHOLE_BYTES - 1)
-      Carry = ((ByteAt(Result, Position) * 10&) + Carry)
-      SetByte Result, Position, (Carry And 255&)
+  'The magnitude, read without a sign, up to four digits at a time into bytes held as Longs (Used: how many
+  'bytes are not 0 yet), made the value's text at the end: a constant's value is worked out once per number,
+  'and the Windows API has tens of thousands of them.
+  Index = 1
+  Do While (Index <= Len(Text))
+    Chunk = 0
+    Factor = 1
+    Do While ((Index <= Len(Text)) And (Factor < 10000&))
+      Chunk = ((Chunk * 10&) + (AscW(Mid$(Text, Index, 1)) - 48&))
+      Factor = (Factor * 10&)
+      Index = (Index + 1)
+    Loop
+    Carry = Chunk
+    Position = 0
+    Do While ((Position < Used) Or ((Carry <> 0) And (Position < WHOLE_BYTES)))
+      Carry = ((Bytes(Position) * Factor) + Carry)
+      Bytes(Position) = (Carry And 255&)
       Carry = (Carry \ 256&)
-    Next Position
+      Position = (Position + 1)
+    Loop
     If (Carry <> 0) Then
       Overflow = True
       Exit Function
     End If
-  Next Index
+    Used = Position
+  Loop
+  For Position = 0 To (WHOLE_BYTES - 1)
+    Result = Result & ChrW$(Bytes(Position))
+  Next Position
   If WholeIsNegative(Result) Then
     'At least 2^127: only -2^127 fits, and its bytes are already those of the result.
     If Not (Negative And (Result = SmallestValue())) Then Overflow = True
@@ -273,8 +292,8 @@ Private Function WholeMagnitude(ByVal A As String) As String
   If WholeIsNegative(A) Then WholeMagnitude = WholeNegate(A, Ignored) Else WholeMagnitude = A
 End Function
 
-'Returns byte Index (0 to 15) of a value.
-Private Function ByteAt(ByVal Value As String, ByVal Index As Long) As Long
+'Returns byte Index (0 to 15) of a value (read where it is, not copied).
+Private Function ByteAt(ByRef Value As String, ByVal Index As Long) As Long
   ByteAt = AscW(Mid$(Value, (Index + 1), 1))
 End Function
 
