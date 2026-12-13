@@ -65,6 +65,8 @@ Sub Main()
   A = Split("", ","): Show "2a", A
   A = Split("", ""): Show "2c", A
   A = Split("abc", ""): Show "2d", A
+  A = Split(vbNullString, ","): Show "2e", A
+  A = Split("a b", vbNullString): Show "2f", A
   Try "2g", "", ",", 0
   Try "2h", "abc", "", 0
   Try "2i", "abc", "", 2

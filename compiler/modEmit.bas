@@ -5935,11 +5935,16 @@ Private Sub EmitExpressionPart(Unit As SourceUnit, State As EmitState, ByVal Fir
         AddLine State, "  " & Operation & ".wide = sext i64 " & Operation & " to i128"
         State.Values(Node) = Operation & ".wide"
       Case NODE_STRPTR
-        'The String variable holds the address of its characters (0 when it is empty).
-        Operation = NewTemp(State)
-        AddLine State, "  " & Operation & " = load i64, " & State.Values(Unit.Nodes(Node).FirstChild)
-        AddLine State, "  " & Operation & ".wide = sext i64 " & Operation & " to i128"
-        State.Values(Node) = Operation & ".wide"
+        'The String variable holds the address of its characters (0 when it is empty). An argument passed as a
+        'value is vbNullString (the checks allow no other): 0, as in VB6.
+        If (Unit.Nodes(Unit.Nodes(Node).FirstChild).Flags <> ARGUMENT_BY_REFERENCE) Then
+          State.Values(Node) = "0"
+        Else
+          Operation = NewTemp(State)
+          AddLine State, "  " & Operation & " = load i64, " & State.Values(Unit.Nodes(Node).FirstChild)
+          AddLine State, "  " & Operation & ".wide = sext i64 " & Operation & " to i128"
+          State.Values(Node) = Operation & ".wide"
+        End If
       Case NODE_PEEK, NODE_POKE
         EmitMemoryAccess Unit, State, Node, Prefix
       Case NODE_INDEX

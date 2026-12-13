@@ -252,6 +252,12 @@ Public Const BUILT_IN_VBUPPERCASE As Long = 20   'StrConv's: vbLowerCase 21, vbP
                                                  'vbKatakana 25, vbHiragana 26, vbUnicode 27, vbFromUnicode 28
 Public Const BUILT_IN_VBEMPTY As Long = 29       'VarType's: vbEmpty to vbDecimal (VarTypes 0 to 14) 29 to 43, vbByte 44,
                                                  'vbLongLong 45, vbUserDefinedType 46, vbArray 47
+Public Const BUILT_IN_VBNEWLINE As Long = 48
+Public Const BUILT_IN_VBBACK As Long = 49
+Public Const BUILT_IN_VBFORMFEED As Long = 50
+Public Const BUILT_IN_VBVERTICALTAB As Long = 51
+Public Const BUILT_IN_VBNULLSTRING As Long = 52
+Public Const BUILT_IN_VBOBJECTERROR As Long = 53
 
 'What an expression node gives, as the checks work it out (for & and comparisons).
 Public Const VALUE_NUMBER As Long = 0
@@ -488,7 +494,7 @@ Public Type SourceUnit
   ErrorText As String     'the first error; "" while there is none
   ErrorLine As Long       '0 when the error names no place in the file
   ErrorColumn As Long
-  BuiltInConstants(1 To 47) As Long   'the NODE_CONST made for each built-in constant the module uses (BUILT_IN_), or 0
+  BuiltInConstants(1 To 53) As Long   'the NODE_CONST made for each built-in constant the module uses (BUILT_IN_), or 0
 End Type
 
 'Tells whether node 0 and token 0, which stand for "none", are still empty. Anything stored there is a fault

@@ -1,5 +1,9 @@
 UBE: list of changes, newest first.
 
+- **0.0.154** (2026-12-13): The rest of VB6's constants.
+  - `vbNewLine`, `vbBack`, `vbFormFeed`, `vbVerticalTab`, `vbObjectError` and `vbNullString`, as in VB6.
+  - `vbNullString` is UBE's empty String, a null pointer: `StrPtr(vbNullString)` is 0, as in VB6.
+
 - **0.0.153** (2026-12-13): `Format` and `Format$`.
   - Follows the PC's regional settings, as VB6: `Format(1234.5, "#,##0.00")` is "1.234,50" on a Danish PC and
     "1,234.50" on a US one; month and day names are in the PC's language.

@@ -3265,7 +3265,8 @@ Private Function IsBuiltIn(Unit As SourceUnit, Scope As NameScope, ByVal Token A
 End Function
 
 'Returns the constant a name stands for when it is one of UBE's built-in constants (VB6's vbCr, vbLf, vbCrLf,
-'vbNullChar, vbTab, vbBinaryCompare and vbTextCompare, measured 2026-12-10; the days of the week vbSunday to
+'vbNullChar, vbTab, vbBinaryCompare and vbTextCompare, measured 2026-12-10; vbNewLine, vbBack, vbFormFeed,
+'vbVerticalTab, vbNullString (the empty String, a null pointer as VB6's) and vbObjectError, measured 2026-12-13; the days of the week vbSunday to
 'vbSaturday 1 to 7, vbUseSystem and vbUseSystemDayOfWeek 0, vbFirstJan1, vbFirstFourDays and vbFirstFullWeek 1
 'to 3, VarType's vbEmpty to vbArray (VarTypeConstantValue), all Long, as VB6's) and the program has nothing of that name (its own names win, as in VB6), else 0.
 'The module gets the constant, a NODE_CONST under no node, the first time it uses it.
@@ -3293,6 +3294,19 @@ Private Function FindBuiltInConstant(Unit As SourceUnit, Scope As NameScope, ByV
         Unit.Nodes(Node).Value = "$" & ChrW$(0)
       Case BUILT_IN_VBTAB
         Unit.Nodes(Node).Value = "$" & ChrW$(9)
+      Case BUILT_IN_VBNEWLINE
+        Unit.Nodes(Node).Value = "$" & ChrW$(13) & ChrW$(10)
+      Case BUILT_IN_VBBACK
+        Unit.Nodes(Node).Value = "$" & ChrW$(8)
+      Case BUILT_IN_VBFORMFEED
+        Unit.Nodes(Node).Value = "$" & ChrW$(12)
+      Case BUILT_IN_VBVERTICALTAB
+        Unit.Nodes(Node).Value = "$" & ChrW$(11)
+      Case BUILT_IN_VBNULLSTRING
+        Unit.Nodes(Node).Value = "$"
+      Case BUILT_IN_VBOBJECTERROR
+        Unit.Nodes(Node).Flags = TYPE_LONG
+        Unit.Nodes(Node).Value = WholeFromDecimal("-2147221504", Overflow)
       Case BUILT_IN_VBBINARYCOMPARE
         Unit.Nodes(Node).Flags = TYPE_LONG
         Unit.Nodes(Node).Value = WholeFromDecimal("0", Overflow)
@@ -3360,6 +3374,18 @@ Private Function BuiltInConstantKind(ByVal Folded As String) As Long
       BuiltInConstantKind = BUILT_IN_VBNULLCHAR
     Case "vbtab"
       BuiltInConstantKind = BUILT_IN_VBTAB
+    Case "vbnewline"
+      BuiltInConstantKind = BUILT_IN_VBNEWLINE
+    Case "vbback"
+      BuiltInConstantKind = BUILT_IN_VBBACK
+    Case "vbformfeed"
+      BuiltInConstantKind = BUILT_IN_VBFORMFEED
+    Case "vbverticaltab"
+      BuiltInConstantKind = BUILT_IN_VBVERTICALTAB
+    Case "vbnullstring"
+      BuiltInConstantKind = BUILT_IN_VBNULLSTRING
+    Case "vbobjecterror"
+      BuiltInConstantKind = BUILT_IN_VBOBJECTERROR
     Case "vbbinarycompare"
       BuiltInConstantKind = BUILT_IN_VBBINARYCOMPARE
     Case "vbtextcompare"
@@ -8100,11 +8126,15 @@ Private Function CheckMemoryCall(Unit As SourceUnit, ByVal CallNode As Long, ByV
   Do While (Argument <> 0)
     Top = Unit.Nodes(Argument).FirstChild
     If ((Kind = NODE_VARPTR) Or (Kind = NODE_STRPTR)) Then
-      If Not CheckAddressable(Unit, Argument, Token) Then Exit Function
-      If (Kind = NODE_STRPTR) Then
-        If Not CheckStringVariable(Unit, Argument, Token) Then Exit Function
+      If ((Kind = NODE_STRPTR) And IsNullStringConstant(Unit, Top)) Then
+        'StrPtr(vbNullString) is 0, as in VB6 (the argument stays a value, which the emitter reads as 0).
+      Else
+        If Not CheckAddressable(Unit, Argument, Token) Then Exit Function
+        If (Kind = NODE_STRPTR) Then
+          If Not CheckStringVariable(Unit, Argument, Token) Then Exit Function
+        End If
+        Unit.Nodes(Argument).Flags = ARGUMENT_BY_REFERENCE
       End If
-      Unit.Nodes(Argument).Flags = ARGUMENT_BY_REFERENCE
     Else
       If IsUnreadVariant(Unit, Top) Then
         'A Variant: the address read as a LongLong, the value as the type written (Null: error 94).
@@ -8128,6 +8158,14 @@ Private Function CheckMemoryCall(Unit As SourceUnit, ByVal CallNode As Long, ByV
   Unit.Nodes(CallNode).Link = 0
   Unit.Nodes(CallNode).Extra = TypeCode
   CheckMemoryCall = True
+End Function
+
+'Tells whether an expression node is the built-in constant vbNullString alone (a name found as it).
+Private Function IsNullStringConstant(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If (Node = 0) Then Exit Function
+  If (Unit.Nodes(Node).Kind <> NODE_NAME) Then Exit Function
+  If (Unit.BuiltInConstants(BUILT_IN_VBNULLSTRING) = 0) Then Exit Function
+  IsNullStringConstant = (Unit.Nodes(Node).Link = Unit.BuiltInConstants(BUILT_IN_VBNULLSTRING))
 End Function
 
 'Checks that the argument of VarPtr or StrPtr (its name is CallToken) is a variable or a member of one, written alone (not in parentheses, which
