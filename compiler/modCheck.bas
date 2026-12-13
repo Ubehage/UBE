@@ -3126,8 +3126,7 @@ Private Function CheckNoneLeftOut(Unit As SourceUnit, ByVal CallNode As Long) As
       Exit Function
     End If
     If (Unit.Nodes(Argument).FirstChild = 0) Then
-      SetErrorAt Unit, Unit.Nodes(Argument).Token, "An argument can be left out only for an Optional parameter of a Sub or Function; give every " & _
-        "argument of " & TokenText(Unit, Unit.Nodes(CallNode).Token) & " (VB6: Argument not optional, or Syntax error for an array)."
+      ReportLeftOut Unit, Argument, CallNode
       Exit Function
     End If
     Argument = Unit.Nodes(Argument).NextSibling
@@ -3135,13 +3134,327 @@ Private Function CheckNoneLeftOut(Unit As SourceUnit, ByVal CallNode As Long) As
   CheckNoneLeftOut = True
 End Function
 
+'Checks a call of one of UBE's string functions (CallNode; Which: its STRING_FUNCTION_ value) as
+'CheckNoneLeftOut does, except that InStrRev's Start and Replace's Start and Count may be left out, as in VB6
+'(InStrRev(S, P, , vbBinaryCompare), or a named Compare); the emitter gives them VB6's defaults. Returns False
+'after recording an error.
+Private Function CheckStringLeftOut(Unit As SourceUnit, ByVal CallNode As Long, ByVal Which As Long) As Boolean
+  Dim Argument As Long
+  Dim Position As Long
+
+  Argument = Unit.Nodes(CallNode).FirstChild
+  Do While (Argument <> 0)
+    Position = (Position + 1)
+    If (Unit.Nodes(Argument).Qualifier <> 0) Then
+      ReportNamedArgument Unit, Argument, CallNode
+      Exit Function
+    End If
+    If (Unit.Nodes(Argument).FirstChild = 0) Then
+      If (Which = STRING_FUNCTION_INSTRREV) And (Position = 3) Then
+        'Start: -1.
+      ElseIf (Which = STRING_FUNCTION_REPLACE) And ((Position = 4) Or (Position = 5)) Then
+        'Start: 1; Count: -1.
+      Else
+        ReportLeftOut Unit, Argument, CallNode
+        Exit Function
+      End If
+    End If
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+  CheckStringLeftOut = True
+End Function
+
+'Records that an argument (Argument, of CallNode) is left out where no parameter can be left out.
+Private Sub ReportLeftOut(Unit As SourceUnit, ByVal Argument As Long, ByVal CallNode As Long)
+  SetErrorAt Unit, Unit.Nodes(Argument).Token, "An argument can be left out only for an Optional parameter of a Sub or Function; give every " & _
+    "argument of " & TokenText(Unit, Unit.Nodes(CallNode).Token) & " (VB6: Argument not optional, or Syntax error for an array)."
+End Sub
+
 'Records that a named argument (Argument, Qualifier: its name) is given where only a Sub or Function of the
-'program or a Declare takes one (CallNode: the call).
+'program, a Declare or one of VB6's library functions takes one (CallNode: the call): an array's element,
+'UBE's own functions (ChrA, Peek and the like) and the library's procedures that are not VB6's.
 Private Sub ReportNamedArgument(Unit As SourceUnit, ByVal Argument As Long, ByVal CallNode As Long)
   SetErrorAt Unit, Unit.Nodes(Argument).Qualifier, "A named argument (" & TokenText(Unit, Unit.Nodes(Argument).Qualifier) & ":=) can be given only to a Sub or " & _
-    "Function of the program or a Declare so far, not to " & TokenText(Unit, Unit.Nodes(CallNode).Token) & "; give the arguments in order " & _
+    "Function of the program, a Declare or one of VB6's library functions, not to " & TokenText(Unit, Unit.Nodes(CallNode).Token) & "; give the arguments in order " & _
     "(VB6: Named arguments not allowed for an array; UBE's own functions do not take them yet)."
 End Sub
+
+'Puts the arguments of a call of one of VB6's library functions that names them (Mid(Start:=2, String:=S),
+'Format(1.5, Format:="0.00")) in their parameters' places by VB6's names (VB6ParameterNames), so the checks
+'after it see the call as if written in order: a parameter left out before a given one gets an argument left
+'out, and the names are dropped. The arguments are still worked out in the order they are written, as for
+'the program's own procedures (owner, 2026-12-10; VB6 works them out in the parameters' order, measured
+'2026-12-13). A program's own name wins; a call through a module's name or a call's value is left as it is.
+'Returns False after recording an error (VB6's: Named argument not found, already specified, Argument not
+'optional, and Syntax error for the functions VB6 parses itself).
+Private Function ArrangeLibraryArguments(Unit As SourceUnit, Scope As NameScope, ByVal CallNode As Long) As Boolean
+  Dim Token As Long
+  Dim Folded As String
+  Dim Names As String
+  Dim Found As Long
+  Dim Argument As Long
+  Dim Named As Long
+  Dim Count As Long
+  Dim Position As Long
+  Dim Last As Long
+  Dim Previous As Long
+  Dim Slots() As Long
+
+  ArrangeLibraryArguments = True
+  If (Unit.Nodes(CallNode).Qualifier <> 0) Then Exit Function
+  If (Unit.Nodes(CallNode).Extra <> 0) Then Exit Function
+  If (Unit.Nodes(CallNode).Bounds <> 0) Then Exit Function
+  Argument = Unit.Nodes(CallNode).FirstChild
+  Do While (Argument <> 0)
+    If (Unit.Nodes(Argument).Qualifier <> 0) Then
+      Named = Argument
+      Exit Do
+    End If
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+  If (Named = 0) Then Exit Function
+  Token = Unit.Nodes(CallNode).Token
+  Folded = TokenFolded(Unit, Token)
+  If (Right$(Folded, 1) = "$") Then Folded = Left$(Folded, (Len(Folded) - 1))
+  Names = VB6ParameterNames(Folded)
+  If (Len(Names) = 0) Then Exit Function
+  'The program's own variable, procedure or module of that name wins.
+  ArrangeLibraryArguments = False
+  If (FindVariable(Unit, Scope, Token) <> 0) Then
+    ArrangeLibraryArguments = True
+    Exit Function
+  End If
+  If HasError(Unit) Then Exit Function
+  Found = LookUpProcedure(Unit, Scope, Token)
+  If HasError(Unit) Then Exit Function
+  If (Found <> 0) Then
+    If Not IsLibraryProcedure(Unit, Found) Then
+      ArrangeLibraryArguments = True
+      Exit Function
+    End If
+  End If
+  If (LookUp(Scope.Modules, TokenFolded(Unit, Token)) <> 0) Then
+    ArrangeLibraryArguments = True
+    Exit Function
+  End If
+  If (Names = "-") Then
+    SetErrorAt Unit, Unit.Nodes(Named).Qualifier, TokenText(Unit, Token) & " takes its arguments only in order; VB6 does not let them be named (VB6: " & _
+      "Syntax error). Write them in order, as in " & TokenText(Unit, Token) & "(X)."
+    Exit Function
+  End If
+  Count = ParameterNameCount(Names)
+  If (CountArguments(Unit, CallNode) > Count) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " takes at most " & CStr(Count) & " arguments (" & ParameterNameList(Names) & "); " & _
+      CStr(CountArguments(Unit, CallNode)) & " are given here (VB6: Wrong number of arguments or invalid property assignment)."
+    Exit Function
+  End If
+  ReDim Slots(1 To Count) As Long
+  Argument = Unit.Nodes(CallNode).FirstChild
+  Do While (Argument <> Named)
+    Position = (Position + 1)
+    Slots(Position) = Argument
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+  Do While (Argument <> 0)
+    Position = ParameterNamePlace(Names, TokenText(Unit, Unit.Nodes(Argument).Qualifier))
+    If (Position = 0) Then
+      SetErrorAt Unit, Unit.Nodes(Argument).Qualifier, TokenText(Unit, Token) & " has no parameter called " & TokenText(Unit, Unit.Nodes(Argument).Qualifier) & _
+        "; its parameters are " & ParameterNameList(Names) & " (VB6: Named argument not found)."
+      Exit Function
+    End If
+    If (Slots(Position) <> 0) Then
+      SetErrorAt Unit, Unit.Nodes(Argument).Qualifier, "The argument for " & ParameterTitle(Names, Position) & " of " & TokenText(Unit, Token) & _
+        " is given twice (VB6: Named argument already specified)."
+      Exit Function
+    End If
+    Slots(Position) = Argument
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+  'Every parameter that is not Optional must have its argument (VB6: Argument not optional).
+  For Position = 1 To Count
+    If ((Slots(Position) = 0) And (Right$(ParameterNameAt(Names, Position), 1) <> "?")) Then
+      SetErrorAt Unit, Unit.Nodes(Named).Qualifier, TokenText(Unit, Token) & " needs an argument for " & ParameterTitle(Names, Position) & _
+        ", which is not Optional (VB6: Argument not optional)."
+      Exit Function
+    End If
+    If (Slots(Position) <> 0) Then Last = Position
+  Next Position
+  'The arguments in the parameters' order, an argument left out where none is given before the last.
+  For Position = 1 To Last
+    If (Slots(Position) = 0) Then Slots(Position) = AddNode(Unit, NODE_ARGUMENT, Unit.Nodes(Named).Qualifier, 0)
+    Unit.Nodes(Slots(Position)).Qualifier = 0
+    Unit.Nodes(Slots(Position)).NextSibling = 0
+    If (Previous = 0) Then Unit.Nodes(CallNode).FirstChild = Slots(Position) Else Unit.Nodes(Previous).NextSibling = Slots(Position)
+    Previous = Slots(Position)
+  Next Position
+  Unit.Nodes(CallNode).LastChild = Previous
+  ArrangeLibraryArguments = True
+End Function
+
+'Returns how many parameters a list of VB6ParameterNames has.
+Private Function ParameterNameCount(ByVal Names As String) As Long
+  Dim Position As Long
+
+  For Position = 2 To Len(Names)
+    If (Mid$(Names, Position, 1) = " ") Then ParameterNameCount = (ParameterNameCount + 1)
+  Next Position
+End Function
+
+'Returns the names of a list of VB6ParameterNames as text: "String, Start, Length".
+Private Function ParameterNameList(ByVal Names As String) As String
+  Dim Place As Long
+
+  For Place = 1 To ParameterNameCount(Names)
+    If (Place > 1) Then ParameterNameList = ParameterNameList & ", "
+    ParameterNameList = ParameterNameList & ParameterTitle(Names, Place)
+  Next Place
+End Function
+
+'Returns the name of parameter Place (1 is the first) of a list of VB6ParameterNames, without its ?.
+Private Function ParameterTitle(ByVal Names As String, ByVal Place As Long) As String
+  ParameterTitle = ParameterNameAt(Names, Place)
+  If (Right$(ParameterTitle, 1) = "?") Then ParameterTitle = Left$(ParameterTitle, (Len(ParameterTitle) - 1))
+End Function
+
+'Returns parameter Place (1 is the first) of a list of VB6ParameterNames, with its ? when it is Optional.
+Private Function ParameterNameAt(ByVal Names As String, ByVal Place As Long) As String
+  Dim Start As Long
+  Dim Index As Long
+
+  Start = 2
+  For Index = 2 To Place
+    Start = (InStr(Start, Names, " ") + 1)
+  Next Index
+  ParameterNameAt = Mid$(Names, Start, (InStr(Start, Names, " ") - Start))
+End Function
+
+'Returns the place (1 is the first) of the parameter called Name (any case) in a list of VB6ParameterNames,
+'or 0 when it has none of that name.
+Private Function ParameterNamePlace(ByVal Names As String, ByVal Name As String) As Long
+  Dim Place As Long
+  Dim Count As Long
+  Dim Wanted As String
+
+  Wanted = LCase$(Name)
+  Count = ParameterNameCount(Names)
+  For Place = 1 To Count
+    If (LCase$(ParameterTitle(Names, Place)) = Wanted) Then
+      ParameterNamePlace = Place
+      Exit Function
+    End If
+  Next Place
+End Function
+
+'Returns the parameters of one of VB6's library functions (Folded: its name in lower case, without $) as VB6's
+'type library names them (msvbvm60.dll, read 2026-12-13), each with a space before and after, an Optional one
+'ending in ?: " String Start Length? " for Mid. "-" for those whose arguments VB6 never lets be named (it
+'parses them itself: Syntax error, measured 2026-12-13), "" for any other name. Every function here took
+'named arguments in VB6 (measured 2026-12-13), also the ones UBE does not have yet.
+Private Function VB6ParameterNames(ByVal Folded As String) As String
+  Select Case Folded
+    Case "getallsettings"
+      VB6ParameterNames = " AppName Section "
+    Case "getsetting"
+      VB6ParameterNames = " AppName Section Key Default? "
+    Case "savesetting"
+      VB6ParameterNames = " AppName Section Key Setting "
+    Case "deletesetting"
+      VB6ParameterNames = " AppName Section? Key? "
+    Case "ismissing"
+      VB6ParameterNames = " ArgName "
+    Case "chr", "chrb", "chrw"
+      VB6ParameterNames = " CharCode "
+    Case "createobject"
+      VB6ParameterNames = " Class ServerName? "
+    Case "qbcolor"
+      VB6ParameterNames = " Color "
+    Case "macid"
+      VB6ParameterNames = " Constant "
+    Case "datevalue", "day", "month", "year"
+      VB6ParameterNames = " Date "
+    Case "weekday"
+      VB6ParameterNames = " Date FirstDayOfWeek? "
+    Case "error"
+      VB6ParameterNames = " ErrorNumber? "
+    Case "cvdate", "environ", "isdate", "isempty", "iserror", "isnull", "isnumeric", "isobject", "strreverse"
+      VB6ParameterNames = " Expression "
+    Case "split"
+      VB6ParameterNames = " Expression Delimiter? Limit? Compare? "
+    Case "replace"
+      VB6ParameterNames = " Expression Find Replace Start? Count? Compare? "
+    Case "format"
+      VB6ParameterNames = " Expression Format? FirstDayOfWeek? FirstWeekOfYear? "
+    Case "formatdatetime"
+      VB6ParameterNames = " Expression NamedFormat? "
+    Case "formatcurrency", "formatnumber", "formatpercent"
+      VB6ParameterNames = " Expression NumDigitsAfterDecimal? IncludeLeadingDigit? UseParensForNegativeNumbers? GroupDigits? "
+    Case "iif"
+      VB6ParameterNames = " Expression TruePart FalsePart "
+    Case "cdec"
+      VB6ParameterNames = " Expression pvar "
+    Case "timeserial"
+      VB6ParameterNames = " Hour Minute Second "
+    Case "datepart"
+      VB6ParameterNames = " Interval Date FirstDayOfWeek? FirstWeekOfYear? "
+    Case "datediff"
+      VB6ParameterNames = " Interval Date1 Date2 FirstDayOfWeek? FirstWeekOfYear? "
+    Case "dateadd"
+      VB6ParameterNames = " Interval Number Date "
+    Case "monthname"
+      VB6ParameterNames = " Month Abbreviate? "
+    Case "atn", "cos", "exp", "hex", "log", "oct", "sin", "space", "sqr", "str", "tan"
+      VB6ParameterNames = " Number "
+    Case "string"
+      VB6ParameterNames = " Number Character "
+    Case "round"
+      VB6ParameterNames = " Number NumDigitsAfterDecimal? "
+    Case "partition"
+      VB6ParameterNames = " Number Start Stop Interval "
+    Case "randomize", "rnd"
+      VB6ParameterNames = " Number? "
+    Case "shell"
+      VB6ParameterNames = " PathName WindowStyle? "
+    Case "getobject"
+      VB6ParameterNames = " PathName? Class? "
+    Case "msgbox"
+      VB6ParameterNames = " Prompt Buttons? Title? HelpFile? Context? "
+    Case "inputbox"
+      VB6ParameterNames = " Prompt Title? Default? XPos? YPos? HelpFile? Context? "
+    Case "rgb"
+      VB6ParameterNames = " Red Green Blue "
+    Case "macscript"
+      VB6ParameterNames = " Script "
+    Case "join"
+      VB6ParameterNames = " SourceArray Delimiter? "
+    Case "filter"
+      VB6ParameterNames = " SourceArray Match Include? Compare? "
+    Case "asc", "ascb", "ascw", "lcase", "ltrim", "rtrim", "trim", "ucase", "val"
+      VB6ParameterNames = " String "
+    Case "strconv"
+      VB6ParameterNames = " String Conversion LocaleID? "
+    Case "left", "leftb", "right", "rightb"
+      VB6ParameterNames = " String Length "
+    Case "mid", "midb"
+      VB6ParameterNames = " String Start Length? "
+    Case "sendkeys"
+      VB6ParameterNames = " String Wait? "
+    Case "instrrev"
+      VB6ParameterNames = " StringCheck StringMatch Start? Compare? "
+    Case "hour", "minute", "second", "timevalue"
+      VB6ParameterNames = " Time "
+    Case "appactivate"
+      VB6ParameterNames = " Title Wait? "
+    Case "isarray", "typename", "vartype"
+      VB6ParameterNames = " VarName "
+    Case "weekdayname"
+      VB6ParameterNames = " Weekday Abbreviate? FirstDayOfWeek? "
+    Case "dateserial"
+      VB6ParameterNames = " Year Month Day "
+    Case "abs", "cbool", "cbyte", "ccur", "cdate", "cdbl", "cint", "clng", "csng", "cstr", "cvar", "cverr", _
+         "fix", "instr", "instrb", "int", "len", "lenb", "sgn", "strcomp"
+      VB6ParameterNames = "-"
+  End Select
+End Function
 
 
 'Checks the value of a Select Case (Node: NODE_SELECT) or of one of its Case items. A Select Case on a String
@@ -7089,6 +7402,13 @@ Private Function IsArrayArgument(Unit As SourceUnit, Scope As NameScope, ByVal N
   Loop
   If ((Last + 1) > Top) Then Exit Function
   If (Unit.Nodes(Last + 1).Kind <> NODE_CALL) Then Exit Function
+  If (Unit.Nodes(Argument).Qualifier <> 0) Then
+    'Named: only Join's SourceArray (Join(Delimiter:="-", SourceArray:=A)), which ArrangeLibraryArguments puts
+    'first when the call is checked.
+    If Not TokenIs(Unit, Unit.Nodes(Argument).Qualifier, "sourcearray") Then Exit Function
+    IsArrayArgument = (StringFunctionOf(Unit, Scope, (Last + 1)) = STRING_FUNCTION_JOIN)
+    Exit Function
+  End If
   If (Unit.Nodes(Last + 1).FirstChild <> Argument) Then Exit Function
   If IsArrayBoundCall(Unit, Scope, (Last + 1)) Then
     IsArrayArgument = True
@@ -7491,55 +7811,58 @@ Private Function CheckStringFunction(Unit As SourceUnit, ByVal CallNode As Long,
   Do While (Argument <> 0)
     Position = (Position + 1)
     Top = Unit.Nodes(Argument).FirstChild
-    Select Case Position
-      Case 1
-        Place = " as its first argument"
-      Case 2
-        Place = " as its second argument"
-      Case Else
-        Place = " as its " & OrdinalWord(Position) & " argument"
-    End Select
-    If IsUnreadVariant(Unit, Top) Then
-      'A Variant for AscW, ChrW, Join's separator, StrReverse, InStrRev or Replace: read as the String or number
-      'it takes (Null: error 94, as VB6 gives for these).
-      If IsStringArgument(Which, Position) Then
-        Unit.Nodes(Top).Length = TYPE_STRING
-        Kinds(Top) = VALUE_STRING
-      Else
-        Unit.Nodes(Top).Length = TYPE_LONGLONG
-        Kinds(Top) = VALUE_NUMBER
+    'An argument left out (CheckStringLeftOut) gets VB6's default from the emitter.
+    If (Top <> 0) Then
+      Select Case Position
+        Case 1
+          Place = " as its first argument"
+        Case 2
+          Place = " as its second argument"
+        Case Else
+          Place = " as its " & OrdinalWord(Position) & " argument"
+      End Select
+      If IsUnreadVariant(Unit, Top) Then
+        'A Variant for AscW, ChrW, Join's separator, StrReverse, InStrRev or Replace: read as the String or number
+        'it takes (Null: error 94, as VB6 gives for these).
+        If IsStringArgument(Which, Position) Then
+          Unit.Nodes(Top).Length = TYPE_STRING
+          Kinds(Top) = VALUE_STRING
+        Else
+          Unit.Nodes(Top).Length = TYPE_LONGLONG
+          Kinds(Top) = VALUE_NUMBER
+        End If
+        Unit.Nodes(Top).Numeric = NumericOfType(Unit.Nodes(Top).Length)
       End If
-      Unit.Nodes(Top).Numeric = NumericOfType(Unit.Nodes(Top).Length)
-    End If
-    If (ValueType(Unit, Top) = TYPE_RECORD) Then
-      If (Unit.Nodes(Top).Kind = NODE_MEMBER) Then
-        ReportRecordValue Unit, FirstToken(Unit, Unit.Nodes(Top).FirstChild), ReferenceRecord(Unit, Top)
-      Else
-        ReportRecordValue Unit, FirstToken(Unit, Top), ReferenceRecord(Unit, Top)
-      End If
-      Exit Function
-    End If
-    If (Position = CompareArgument(Which)) Then
-      If Not IsBinaryCompare(Unit, Top, Name, Position) Then Exit Function
-    ElseIf (Which = STRING_FUNCTION_CLNG) Then
-      'A String is read as a number when the program runs; a number or a Boolean is only checked.
-      If (Kinds(Top) <> VALUE_STRING) Then Which = STRING_FUNCTION_CLNG_NUMBER
-    ElseIf ((Which = STRING_FUNCTION_CSTR) And (Kinds(Top) <> VALUE_NUMBER)) Then
-      'CStr of a String is a copy of it; of a Boolean "True" or "False" (VB6).
-      If (Kinds(Top) = VALUE_STRING) Then Which = STRING_FUNCTION_CSTR_STRING Else Which = STRING_FUNCTION_CSTR_BOOLEAN
-    ElseIf ((Which = STRING_FUNCTION_STRING) And (Position = 2) And (Kinds(Top) <> VALUE_STRING)) Then
-      'String$ with a character code (a Unicode character 0 to 65535, owner 2026-12-09).
-      Which = STRING_FUNCTION_STRING_CODE
-    ElseIf IsStringArgument(Which, Position) Then
-      If (Kinds(Top) <> VALUE_STRING) Then
-        SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " needs a String" & Place & "; this is a number (VB6 would turn it into a String when " & _
-          "the program runs, LANGUAGE.md). Make it a String with &, as in (N & """")."
+      If (ValueType(Unit, Top) = TYPE_RECORD) Then
+        If (Unit.Nodes(Top).Kind = NODE_MEMBER) Then
+          ReportRecordValue Unit, FirstToken(Unit, Unit.Nodes(Top).FirstChild), ReferenceRecord(Unit, Top)
+        Else
+          ReportRecordValue Unit, FirstToken(Unit, Top), ReferenceRecord(Unit, Top)
+        End If
         Exit Function
       End If
-    ElseIf (Kinds(Top) = VALUE_STRING) Then
-      SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " needs a number" & Place & "; this is a String (VB6 would read it as a number when " & _
-        "the program runs, LANGUAGE.md)."
-      Exit Function
+      If (Position = CompareArgument(Which)) Then
+        If Not IsBinaryCompare(Unit, Top, Name, Position) Then Exit Function
+      ElseIf (Which = STRING_FUNCTION_CLNG) Then
+        'A String is read as a number when the program runs; a number or a Boolean is only checked.
+        If (Kinds(Top) <> VALUE_STRING) Then Which = STRING_FUNCTION_CLNG_NUMBER
+      ElseIf ((Which = STRING_FUNCTION_CSTR) And (Kinds(Top) <> VALUE_NUMBER)) Then
+        'CStr of a String is a copy of it; of a Boolean "True" or "False" (VB6).
+        If (Kinds(Top) = VALUE_STRING) Then Which = STRING_FUNCTION_CSTR_STRING Else Which = STRING_FUNCTION_CSTR_BOOLEAN
+      ElseIf ((Which = STRING_FUNCTION_STRING) And (Position = 2) And (Kinds(Top) <> VALUE_STRING)) Then
+        'String$ with a character code (a Unicode character 0 to 65535, owner 2026-12-09).
+        Which = STRING_FUNCTION_STRING_CODE
+      ElseIf IsStringArgument(Which, Position) Then
+        If (Kinds(Top) <> VALUE_STRING) Then
+          SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " needs a String" & Place & "; this is a number (VB6 would turn it into a String when " & _
+            "the program runs, LANGUAGE.md). Make it a String with &, as in (N & """")."
+          Exit Function
+        End If
+      ElseIf (Kinds(Top) = VALUE_STRING) Then
+        SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " needs a number" & Place & "; this is a String (VB6 would read it as a number when " & _
+          "the program runs, LANGUAGE.md)."
+        Exit Function
+      End If
     End If
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
@@ -8567,6 +8890,10 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
           If IsHeldTargetCall(Unit, Scope, Node) Then Unit.Nodes(Node).Flags = 0
           If HasError(Unit) Then Exit Function
         End If
+        If (Unit.Nodes(Node).Flags <> CALL_TARGET) Then
+          'Named arguments of VB6's library functions, put in their places.
+          If Not ArrangeLibraryArguments(Unit, Scope, Node) Then Exit Function
+        End If
         If (Unit.Nodes(Node).Flags = CALL_TARGET) Then
           If Not CheckNoneLeftOut(Unit, Node) Then Exit Function
           Which = StringFunctionOf(Unit, Scope, Node)
@@ -8590,7 +8917,7 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
           If HasError(Unit) Then Exit Function
           Which = StringFunctionOf(Unit, Scope, Node)
           If (Which <> 0) Then
-            If Not CheckNoneLeftOut(Unit, Node) Then Exit Function
+            If Not CheckStringLeftOut(Unit, Node, Which) Then Exit Function
             If Not CheckNoEmptyOrNull(Unit, Node) Then Exit Function
             If Not CheckNoObjectArgument(Unit, Node, Kinds) Then Exit Function
             If Not CheckStringFunction(Unit, Node, Which, Kinds) Then Exit Function

@@ -3165,7 +3165,11 @@ Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Nod
     If ((Unit.Nodes(Node).Extra = STRING_FUNCTION_REPLACE) And (Position = 6)) Then Exit Do
     Value = State.Values(Unit.Nodes(Argument).FirstChild)
     If (Len(Arguments) > 0) Then Arguments = Arguments & ", "
-    If (Unit.Nodes(Argument).Flags = ARGUMENT_ARRAY) Then
+    If (Unit.Nodes(Argument).FirstChild = 0) Then
+      'Left out (the checks' CheckStringLeftOut): VB6's default, Replace's Start 1, else -1 (InStrRev's Start,
+      'Replace's Count).
+      If ((Unit.Nodes(Node).Extra = STRING_FUNCTION_REPLACE) And (Position = 4)) Then Arguments = Arguments & "i64 1" Else Arguments = Arguments & "i64 -1"
+    ElseIf (Unit.Nodes(Argument).Flags = ARGUMENT_ARRAY) Then
       'Join's array: the address of its place (EmitMemoryArgument).
       Arguments = Arguments & "i64 " & State.Values(Argument)
     ElseIf IsStringValue(Unit, Unit.Nodes(Argument).FirstChild) Then

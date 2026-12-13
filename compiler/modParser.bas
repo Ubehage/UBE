@@ -3230,6 +3230,11 @@ Private Function ParseLen(Unit As SourceUnit, ByVal Depth As Long) As Long
     Exit Function
   End If
   Call TakeToken(Unit)
+  If ((Unit.Tokens(Unit.Cursor).Kind = TOKEN_NAME) And SymbolIs(Unit, (Unit.Cursor + 1), ":") And SymbolIs(Unit, (Unit.Cursor + 2), "=")) Then
+    SetErrorAt Unit, Unit.Cursor, TokenText(Unit, Token) & " takes its argument only in order; VB6 does not let it be named (VB6: Syntax error). " & _
+      "Write " & TokenText(Unit, Token) & "(X)."
+    Exit Function
+  End If
   First = (Unit.NodeCount + 1)
   Argument = ParseExpression(Unit, (Depth + 1))
   If HasError(Unit) Then Exit Function

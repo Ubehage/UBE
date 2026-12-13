@@ -1,5 +1,13 @@
 UBE: list of changes, newest first.
 
+- **0.0.155** (2026-12-13): Named arguments for VB6's library functions.
+  - `Mid(Start:=2, String:=S)`, `Format(1.5, Format:="0.00")`, `Split(Expression:=S, Limit:=2)` and the like
+    work as in VB6, with VB6's parameter names, for every function VB6 takes them for.
+  - VB6's errors: a name that is no parameter, one given twice, a missing argument, too many arguments; the
+    functions whose arguments VB6 never lets be named (`CStr`, `CLng`, `Abs`, `Len`, `InStr`, ...) say so.
+  - `InStrRev`'s Start and `Replace`'s Start and Count can be left out with a comma, as in VB6.
+  - As for the program's own procedures, the arguments are worked out in the order they are written.
+
 - **0.0.154** (2026-12-13): The rest of VB6's constants.
   - `vbNewLine`, `vbBack`, `vbFormFeed`, `vbVerticalTab`, `vbObjectError` and `vbNullString`, as in VB6.
   - `vbNullString` is UBE's empty String, a null pointer: `StrPtr(vbNullString)` is 0, as in VB6.
