@@ -1,0 +1,4 @@
+# X& = 3 (VB6 takes it for a Long X, measured 2026-12-13) is not supported yet; before: "A value was expected here".
+compiler-exit = 1
+message = {source}(6,4): error:
+message = The type character & on X is not supported yet

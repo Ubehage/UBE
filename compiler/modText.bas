@@ -156,6 +156,34 @@ Public Function IsKeyword(ByVal Folded As String) As Boolean
   End Select
 End Function
 
+'Tells whether a lower-case word is the name of a procedure of VB6's library (VBA's modules Conversion,
+'DateTime, FileSystem, Financial, Information, Interaction, Math and Strings, read from VB6's type library in
+'msvbvm60.dll, 2026-12-12), a constant of its module Constants, or one of its statements Close, Load and
+'Unload. A name UBE does not find is
+'reported with this as not supported yet, instead of as unknown; one UBE has is found before it is asked.
+Public Function IsVB6LibraryName(ByVal Folded As String) As Boolean
+  Select Case Folded
+    Case "hex", "oct", "str", "val", "cstr", "cbyte", "cbool", "ccur", "cdate", "cvdate", "cint", "clng", "csng", _
+         "cdbl", "cvar", "cverr", "error", "fix", "int", "cdec", "date", "dateserial", "datevalue", "day", "hour", _
+         "minute", "month", "now", "second", "time", "timer", "timeserial", "timevalue", "weekday", "year", _
+         "dateadd", "datediff", "datepart", "calendar", "chdir", "chdrive", "eof", "fileattr", "filecopy", _
+         "filedatetime", "filelen", "getattr", "kill", "loc", "lof", "mkdir", "reset", "rmdir", "seek", "setattr", _
+         "curdir", "freefile", "dir", "sln", "syd", "ddb", "ipmt", "ppmt", "pmt", "pv", "fv", "nper", "rate", "irr", _
+         "mirr", "npv", "erl", "err", "imestatus", "isarray", "isdate", "isempty", "iserror", "ismissing", "isnull", _
+         "isnumeric", "isobject", "typename", "vartype", "qbcolor", "rgb", "appactivate", "beep", "createobject", _
+         "doevents", "getobject", "inputbox", "msgbox", "sendkeys", "shell", "partition", "choose", "environ", _
+         "switch", "command", "iif", "getsetting", "savesetting", "deletesetting", "getallsettings", "callbyname", _
+         "abs", "atn", "cos", "exp", "log", "randomize", "rnd", "sin", "sqr", "tan", "sgn", "round", "asc", "chr", _
+         "lcase", "mid", "midb", "instr", "instrb", "left", "leftb", "ltrim", "rightb", "right", "rtrim", "space", _
+         "strconv", "string", "trim", "ucase", "strcomp", "format", "len", "lenb", "ascb", "chrb", "ascw", "chrw", _
+         "formatdatetime", "formatnumber", "formatpercent", "formatcurrency", "weekdayname", "monthname", "replace", _
+         "strreverse", "join", "filter", "instrrev", "split", "array", "inputb", "input", "width", "varptr", "strptr", _
+         "objptr", "close", "load", "unload", "vbobjecterror", "vbnullstring", "vbnullchar", "vbcrlf", "vbnewline", _
+         "vbcr", "vblf", "vbback", "vbformfeed", "vbtab", "vbverticaltab"
+      IsVB6LibraryName = True
+  End Select
+End Function
+
 'Returns a code point written as U+XXXX (at least four hex digits).
 Public Function CodePointName(ByVal Code As Long) As String
   Dim Digits As String

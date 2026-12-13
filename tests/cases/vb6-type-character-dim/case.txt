@@ -1,0 +1,4 @@
+# A type character on a variable's name (Dim A%) is not supported yet; before: "The character % cannot be used here".
+compiler-exit = 1
+message = {source}(6,8): error:
+message = The type character % on A is not supported yet

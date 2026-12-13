@@ -1,0 +1,4 @@
+# Open ... For ... As # (files) is not supported yet; before: "Nothing more was expected on this line".
+compiler-exit = 1
+message = {source}(6,3): error:
+message = Open (a statement for files) is not supported yet.

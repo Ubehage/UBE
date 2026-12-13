@@ -90,7 +90,7 @@ Public Sub ScanTokens(Unit As SourceUnit)
           IsConstName = False
           If (Position < Unit.TextLength) Then
             Select Case Unit.Text(Position)
-              Case 33&, 36&, 37&, 64&  ' ! $ % @
+              Case 33&, 35&, 36&, 37&, 38&, 64&  ' ! # $ % & @
                 IsConstName = IsConstNamePosition(Unit)
             End Select
           End If
@@ -121,6 +121,10 @@ Public Sub ScanTokens(Unit As SourceUnit)
                   AddToken Unit, TOKEN_SYMBOL, Position, 1, Line, ((Position - LineStart) + 1)
                   Position = (Position + 1)
               End Select
+            ElseIf IsTypeCharacterAfterName(Unit, Position) Then
+              SetError Unit, "The type character " & CodePointsToText(Unit.Text, Position, 1) & " on " & CodePointsToText(Unit.Text, Start, (Position - Start)) & _
+                " is not supported yet; write the name without it, and give a variable its type with As (Dim A As Integer).", Line, ((Position - LineStart) + 1)
+              Exit Sub
             End If
           End If
         Else
@@ -430,6 +434,33 @@ Private Function ScanFraction(Unit As SourceUnit, ByRef Position As Long, ByVal 
     End Select
   End If
   ScanFraction = True
+End Function
+
+'Tells whether the character at Position, right after a name that is no constant's, is a type character
+'(A%, A!, A@, A& = 3, Dim A#), which UBE does not take on such names yet. & and # count only when the name
+'ends there (a space, =, a comma, ), : or the line's end follows), so A&B stays what it was; ! only when no
+'name follows (Rs!Field is another thing).
+Private Function IsTypeCharacterAfterName(Unit As SourceUnit, ByVal Position As Long) As Boolean
+  Dim After As Long
+
+  If (Position >= Unit.TextLength) Then Exit Function
+  After = -1
+  If ((Position + 1) < Unit.TextLength) Then After = Unit.Text(Position + 1)
+  Select Case Unit.Text(Position)
+    Case 37&, 64&  ' % @
+      IsTypeCharacterAfterName = True
+    Case 33&  ' !
+      If (After < 0) Then
+        IsTypeCharacterAfterName = True
+      Else
+        IsTypeCharacterAfterName = Not IsNameStart(After)
+      End If
+    Case 35&, 38&  ' # &
+      Select Case After
+        Case -1, 9&, 10&, 13&, 32&, 41&, 44&, 58&, 61&  ' end, tab, LF, CR, space, ) , : =
+          IsTypeCharacterAfterName = True
+      End Select
+  End Select
 End Function
 
 'Tells whether the next token is a constant's name: the last one is Const, or a comma of a Const statement

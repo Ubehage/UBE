@@ -1,0 +1,4 @@
+# Print # (files) is not supported yet; before, the message was "A value was expected here".
+compiler-exit = 1
+message = {source}(6,3): error:
+message = Print # (a statement for files) is not supported yet.

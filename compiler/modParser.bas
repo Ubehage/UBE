@@ -1816,6 +1816,7 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
     ParseSet Unit, Container
     Exit Sub
   End If
+  If IsUnsupportedStatement(Unit, Unit.Cursor) Then Exit Sub
   If (TokenIs(Unit, Unit.Cursor, "let") And (Unit.Tokens(Unit.Cursor + 1).Kind = TOKEN_NAME)) Then Call TakeToken(Unit)
   Token = Unit.Cursor
   Member = Token
@@ -2193,6 +2194,85 @@ Private Function StartsName(Unit As SourceUnit, ByVal Token As Long) As Boolean
   ElseIf TokenIs(Unit, Token, "me") Then
     StartsName = SymbolIs(Unit, (Token + 1), ".")
   End If
+End Function
+
+'Tells whether the statement at Token is one of VB6's that UBE does not have yet, recording that it is not
+'supported yet: the file statements (Print #, Put #, Seek #, Lock #, Unlock #, Write #, Input #, Close #,
+'Width #, Line Input #, Open ... For/As, Name ... As) and the drawing methods of a form (Line (...), PSet
+'(...), Circle (...), Print; VB6 in a module: Method not valid without suitable object, measured 2026-12-13).
+'These words are no keywords (Line and Name are names in many programs), so only these shapes are taken.
+Private Function IsUnsupportedStatement(Unit As SourceUnit, ByVal Token As Long) As Boolean
+  Dim Word As String
+  Dim Other As Long
+
+  If (Unit.Tokens(Token).Kind <> TOKEN_NAME) Then Exit Function
+  Word = FoldName(TokenText(Unit, Token))
+  Select Case Word
+    Case "print", "put", "seek", "lock", "unlock", "write", "input", "close", "width"
+      If SymbolIs(Unit, (Token + 1), "#") Then
+        SetErrorAt Unit, Token, TokenText(Unit, Token) & " # (a statement for files) is not supported yet."
+        IsUnsupportedStatement = True
+        Exit Function
+      End If
+    Case "line"
+      If (TokenIs(Unit, (Token + 1), "input") And SymbolIs(Unit, (Token + 2), "#")) Then
+        SetErrorAt Unit, Token, "Line Input # (a statement for files) is not supported yet."
+        IsUnsupportedStatement = True
+        Exit Function
+      End If
+    Case "open", "name"
+      'Open <file> For <mode> As #<n>; Name <old> As <new>: a For or As in the statement.
+      If (SymbolIs(Unit, (Token + 1), "=") Or SymbolIs(Unit, (Token + 1), ".") Or SymbolIs(Unit, (Token + 1), "(")) Then Exit Function
+      Other = (Token + 1)
+      Do While Not IsStatementEnd(Unit, Other)
+        If (TokenIs(Unit, Other, "for") Or TokenIs(Unit, Other, "as")) Then
+          If (Word = "open") Then
+            SetErrorAt Unit, Token, "Open (a statement for files) is not supported yet."
+          Else
+            SetErrorAt Unit, Token, "Name ... As (renaming a file) is not supported yet."
+          End If
+          IsUnsupportedStatement = True
+          Exit Function
+        End If
+        Other = (Other + 1)
+      Loop
+  End Select
+  Select Case Word
+    Case "line", "pset", "circle", "print"
+      If (Word = "print") Then
+        If (SymbolIs(Unit, (Token + 1), "=") Or SymbolIs(Unit, (Token + 1), ".")) Then Exit Function
+      Else
+        'Line (0, 0)-(9, 9), PSet (1, 1), Circle (1, 1), 5; not a store into the program's array (Line(2) = 5).
+        If Not SymbolIs(Unit, (Token + 1), "(") Then Exit Function
+        Other = ClosingParenthesis(Unit, (Token + 1))
+        If (Other = 0) Then Exit Function
+        If (SymbolIs(Unit, (Other + 1), "=") Or SymbolIs(Unit, (Other + 1), ".") Or SymbolIs(Unit, (Other + 1), "(")) Then Exit Function
+        If IsStatementEnd(Unit, (Other + 1)) Then
+          '(1, 1) alone: a point, as no call takes its arguments in parentheses without Call.
+          If Not HasOuterComma(Unit, (Token + 1), Other) Then Exit Function
+        End If
+      End If
+      SetErrorAt Unit, Token, TokenText(Unit, Token) & " draws on a form or a picture box, which UBE does not have yet (VB6 in a module: Method not valid " & _
+        "without suitable object); Console.WriteLine writes text."
+      IsUnsupportedStatement = True
+  End Select
+End Function
+
+'Tells whether a comma stands directly inside the parentheses from Opening to Closing (not in inner ones).
+Private Function HasOuterComma(Unit As SourceUnit, ByVal Opening As Long, ByVal Closing As Long) As Boolean
+  Dim Token As Long
+  Dim Depth As Long
+
+  For Token = (Opening + 1) To (Closing - 1)
+    If SymbolIs(Unit, Token, "(") Then
+      Depth = (Depth + 1)
+    ElseIf SymbolIs(Unit, Token, ")") Then
+      Depth = (Depth - 1)
+    ElseIf (SymbolIs(Unit, Token, ",") And (Depth = 0)) Then
+      HasOuterComma = True
+      Exit Function
+    End If
+  Next Token
 End Function
 
 'Tells whether a statement ends at a token: the line ends, a colon follows, or Else (of a one-line If).
@@ -3084,6 +3164,9 @@ Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
         ParsePrimary = Node
       ElseIf TokenIs(Unit, Token, "typeof") Then
         ParsePrimary = ParseTypeOf(Unit, Depth)
+      ElseIf (TokenIs(Unit, Token, "addressof") And (Unit.Tokens(Token + 1).Kind = TOKEN_NAME)) Then
+        'VB6's AddressOf <procedure>, for a Declare's callback.
+        SetErrorAt Unit, Token, "AddressOf is not supported yet."
       ElseIf (TokenIs(Unit, Token, "string") And SymbolIs(Unit, (Token + 1), "(")) Then
         'VB6's String(n, S): a call (the checks make it UBE's string function), although String is a keyword.
         ParsePrimary = ParseCall(Unit, Token, Token, Depth)

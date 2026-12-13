@@ -1,0 +1,4 @@
+# vbNullString, a constant of VB6's library, is reported as part of VB6, not as an undeclared name.
+compiler-exit = 1
+message = {source}(3,7): error:
+message = "vbNullString" is part of VB6 but not supported by UBE yet.

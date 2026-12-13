@@ -1,5 +1,17 @@
 UBE: list of changes, newest first.
 
+- **0.0.152** (2026-12-13): Clearer messages for VB6 words UBE does not have yet.
+  - The file statements (`Open ... For ... As #1`, `Print #`, `Write #`, `Input #`, `Line Input #`, `Put #`,
+    `Seek #`, `Lock #`, `Unlock #`, `Close #`, `Width #`, `Name ... As`) say they are not supported yet, instead
+    of "A value was expected here" and the like. `Line` and `Name` stay usable as names.
+  - `Line (0, 0)-(9, 9)`, `PSet (1, 1)`, `Circle (...)` and `Print` say they draw on a form, which UBE does not
+    have yet (VB6 in a module: Method not valid without suitable object).
+  - Any other procedure or constant of VB6's library that UBE lacks (`Kill`, `Reset`, `Close`, `MkDir`,
+    `vbNullString`, ...) is "part of VB6 but not supported by UBE yet", not unknown; `Debug.Print` and
+    `Debug.Assert` the same. A program's own procedure of such a name still wins.
+  - A type character on a variable's name (`Dim A%`, `X& = 3`) and `AddressOf` say they are not supported yet.
+  - A module named like one of VB6's words (`Left.bas`) that hides it: the message says so.
+
 - **0.0.151** (2026-12-13): Storing into an element of the array a Function gives.
   - `Numbers()(1) = 5`, `Words(N)(I) = "x"`, `Set Items()(1) = It`, `Mid$(Words()(0), 2) = "ab"`, as in VB6:
     the value goes into that array, which goes at the end of the statement (an object stored there ends then,

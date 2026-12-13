@@ -1,0 +1,4 @@
+# AddressOf is not supported yet; before: ", or ) was expected here".
+compiler-exit = 1
+message = {source}(6,12): error:
+message = AddressOf is not supported yet.

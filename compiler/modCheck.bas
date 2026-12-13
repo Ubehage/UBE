@@ -2505,8 +2505,15 @@ Private Function ReportHidden(Unit As SourceUnit, Scope As NameScope, ByVal Toke
     ReportPrivateCopy Unit, Token, Found
     ReportHidden = True
   ElseIf (LookUp(Scope.Modules, TokenFolded(Unit, Token)) <> 0) Then
-    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a module; write " & TokenText(Unit, Token) & _
-      ".<name> to use a name in it (VB6: Expected variable or procedure, not module)."
+    If (IsVB6LibraryName(TokenFolded(Unit, Token)) Or (BuiltInConstantKind(TokenFolded(Unit, Token)) <> 0)) Then
+      'A module named like one of VB6's own (Left.bas with Attribute VB_Name = "Left") hides it (VB6 too,
+      'measured 2026-12-13).
+      SetErrorAt Unit, Token, TokenText(Unit, Token) & " is the name of a module of the program here (its Attribute VB_Name, or the name its project gives it), which hides VB6's " & _
+        TokenText(Unit, Token) & "; give the module another name (VB6: Expected variable or procedure, not module)."
+    Else
+      SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a module; write " & TokenText(Unit, Token) & _
+        ".<name> to use a name in it (VB6: Expected variable or procedure, not module)."
+    End If
     ReportHidden = True
   End If
 End Function
@@ -2572,7 +2579,12 @@ Private Function FindQualified(Unit As SourceUnit, Scope As NameScope, ByVal Qua
         "), or give the class Attribute VB_PredeclaredId = True for an object under its own name (VB6: Variable not defined)."
       Exit Function
     End If
-    SetErrorAt Unit, Qualifier, "There is no module called """ & TokenText(Unit, Qualifier) & """."
+    If TokenIs(Unit, Qualifier, "debug") Then
+      'VB6's Debug object (Debug.Print, Debug.Assert) writes to the IDE's Immediate window.
+      SetErrorAt Unit, Qualifier, "Debug." & TokenText(Unit, Token) & " is part of VB6 but not supported by UBE yet; Console.WriteLine writes text."
+    Else
+      SetErrorAt Unit, Qualifier, "There is no module called """ & TokenText(Unit, Qualifier) & """."
+    End If
     Exit Function
   End If
   If (Group = Unit.Root) Then
@@ -8207,7 +8219,13 @@ End Sub
 Private Function FindProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long) As Long
   FindProcedure = LookUpProcedure(Unit, Scope, Token)
   If (FindProcedure = 0) Then
-    If Not ReportHidden(Unit, Scope, Token) Then SetErrorAt Unit, Token, "There is no Sub or Function called """ & TokenText(Unit, Token) & """."
+    If ReportHidden(Unit, Scope, Token) Then
+      'Recorded.
+    ElseIf IsVB6LibraryName(FoldName(TokenText(Unit, Token))) Then
+      SetErrorAt Unit, Token, """" & TokenText(Unit, Token) & """ is part of VB6 but not supported by UBE yet."
+    Else
+      SetErrorAt Unit, Token, "There is no Sub or Function called """ & TokenText(Unit, Token) & """."
+    End If
   End If
 End Function
 
@@ -10485,7 +10503,11 @@ Private Function FindName(Unit As SourceUnit, Scope As NameScope, ByVal Token As
     If (FindEnum(Unit, Scope, Token) <> 0) Then
       SetErrorAt Unit, Token, TokenText(Unit, Token) & " is an Enum, not a value; write one of its members, as " & TokenText(Unit, Token) & ".<member> " & _
         "(VB6: Type mismatch)."
-    ElseIf Not HasError(Unit) Then
+    ElseIf HasError(Unit) Then
+      'Recorded.
+    ElseIf IsVB6LibraryName(FoldName(TokenText(Unit, Token))) Then
+      SetErrorAt Unit, Token, """" & TokenText(Unit, Token) & """ is part of VB6 but not supported by UBE yet."
+    Else
       SetErrorAt Unit, Token, """" & TokenText(Unit, Token) & """ is not declared. Declare it with Dim before it is used."
     End If
   End If
