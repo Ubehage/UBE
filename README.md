@@ -109,12 +109,32 @@ automated tests and Ube's requirements; project ownership and design authority r
 
 ## Building
 
-Building UBE needs only VB6: open `bootstrap\UBE.vbp` and make it. That gives `ube.exe`, the *seed*, which
-will one day compile UBE's own source. Making programs with it needs [LLVM](https://llvm.org) (clang and
-lld) in `C:\Program Files\LLVM`, and UBE's standard library, the `std-lib` folder, which every program is
-compiled with: UBE looks for it in its own folder and one folder up, so `ube.exe` made in `bootstrap`
-finds it as it is. To use `ube.exe` somewhere else, copy the `std-lib` folder next to it. That is also how a
-release of UBE is laid out: the programs (`ube.exe`, later the IDE) in the UBE folder, `std-lib` beside them.
+UBE is built in two steps. You need VB6 and [LLVM](https://llvm.org) (clang and lld, installed in
+`C:\Program Files\LLVM`).
+
+1. **The seed.** Open `bootstrap\UBE.vbp` in VB6 and make it. That gives `bootstrap\ube.exe`, a 32-bit
+   compiler built from UBE's own source by VB6.
+2. **UBE.** The seed compiles the same source again, with the 64-bit Windows host, into a native 64-bit
+   compiler:
+
+   ```
+   bootstrap\ube.exe bootstrap\UBE64.vbp ube.exe
+   ```
+
+That `ube.exe` is UBE: it compiles itself into the same program again, and it is the compiler to use (it is
+faster than the seed). The seed is only needed again to start over from VB6.
+
+```
+powershell -NoProfile -File tests\self-build.ps1 -Compiler bootstrap\ube.exe
+```
+
+does step 2 and two more rounds of UBE compiling itself, and checks that all three compilers are the same
+program.
+
+Every program is compiled with UBE's standard library, the `std-lib` folder. UBE looks for it in its own
+folder and one folder up, so both `ube.exe` in the UBE folder and the seed in `bootstrap` find it as it is.
+To use `ube.exe` somewhere else, copy `std-lib` next to it. That is also how a release of UBE is laid out:
+the programs (`ube.exe`, later the IDE) in the UBE folder, `std-lib` beside them.
 
 ```
 ube Program.bas Program.exe
@@ -124,30 +144,22 @@ ube Program.UBE Program.exe
 A program of several modules is a project file, `.UBE`, in the form of VB6's `.vbp` (a `.vbp` works too):
 its `Module=<name>; <file>` lines name the modules.
 
-The seed then builds the 64-bit compiler from UBE's own source, `bootstrap\UBE64.vbp` (the same modules,
-with the 64-bit Windows host):
-
-```
-bootstrap\ube.exe bootstrap\UBE64.vbp ube.exe
-```
-
-That `ube.exe`, in the UBE folder beside `std-lib`, is a native 64-bit program and builds itself the same
-way. `tests\self-build.ps1 -Compiler bootstrap\ube.exe` does all of it and checks that the compiler built
-by the seed and the one built by itself are the same program.
-
 The repository's folders:
 
 - `bootstrap`: the VB6 project that builds the seed (`UBE.vbp`), and the project UBE builds itself from
+  (`UBE64.vbp`). Both list the same compiler modules; only the host differs.
 - `compiler`: the compiler itself, the part that works the same on every system.
-- `host\windows`: the small part that talks to Windows (files, console, running LLVM): `modHost.bas` for
+- `host\windows`: the small part that talks to Windows (command line, console, files) and runs LLVM:
+  `modHost.bas` for the seed, `modHost64.bas` for UBE, and `modHostBuild.bas`, which turns a program into an
+  EXE. Another system gets its own folder.
 - `std-lib`: UBE's standard library, written in UBE and compiled into every program; what a program does
   not use is left out of it. `UBECore.vbp` lists the modules that are the same on every system, so the
   library is easy to open and edit (VB6 itself cannot run it). What is tied to one system is in its own
-  folder: `win-lib` for Windows (listed in `win-lib\UBEWin.vbp`), later `lin-lib` and `mac-lib`.
-- `tests`: every test case and the script that runs them (`tests\run-tests.ps1`), and the self-build check
+  folder: `std-lib\win-lib` for Windows (listed in `UBEWin.vbp`), later `lin-lib` and `mac-lib`.
+- `tests`: every test case and the script that runs them, then feeds the compiler damaged files
+  (`tests\run-tests.ps1`), and the self-build check (`tests\self-build.ps1`).
 - `media`: the logo and the icon.
 - `change-log.txt`: the list of changes.
-
 
 ## Changes
 
