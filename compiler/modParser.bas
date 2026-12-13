@@ -2173,6 +2173,7 @@ Private Sub ParseCallStatement(Unit As SourceUnit, ByVal Container As Long, ByVa
   'anywhere else.
   LeavesOut = True
   Statement = AddNode(Unit, NODE_CALL_STATEMENT, NameToken, Container)
+  If WithCall Then Unit.Nodes(Statement).Length = 1
   Unit.Cursor = (NameToken + 1)
   Unit.Nodes(Statement).Flags = (Unit.NodeCount + 1)
   'Room for the steps of X.Kid.Run (ReserveChain), before the arguments; the call is their owner.

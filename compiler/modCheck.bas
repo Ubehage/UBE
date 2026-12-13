@@ -2612,6 +2612,14 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
         ElseIf IsBuiltIn(Unit, Scope, Unit.Nodes(CallNode).Token, "waserror") Then
           SetErrorAt Unit, Unit.Nodes(CallNode).Token, "WasError is a value (True once per error), not a statement; use it as in If WasError Then."
           Exit Function
+        ElseIf (Unit.Nodes(Statement).Length <> 1) Then
+          'Mid S, 1 without Call (VB6: Syntax error, measured 2026-12-13); Call Mid(S, 1) is a statement.
+          If (StringFunctionOf(Unit, Scope, CallNode) = STRING_FUNCTION_MID) Then
+            SetErrorAt Unit, Unit.Nodes(CallNode).Token, TokenText(Unit, Unit.Nodes(CallNode).Token) & " without Call cannot be a statement (VB6: Syntax " & _
+              "error). Change characters with " & TokenText(Unit, Unit.Nodes(CallNode).Token) & "(S, Start) = ..., or use its value, as in T = " & _
+              TokenText(Unit, Unit.Nodes(CallNode).Token) & "(S, Start)."
+            Exit Function
+          End If
         End If
         If HasError(Unit) Then Exit Function
         If (Unit.Nodes(Statement).Kind = NODE_CALL_STATEMENT) Then
@@ -5583,6 +5591,9 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
     Exit Function
   End If
   If IsLibraryProcedure(Unit, Found) Then
+    If (Unit.Nodes(CallNode).Flags = 1) Then
+      If Not CheckLibraryStatement(Unit, Token, Found) Then Exit Function
+    End If
     Found = FloatVersion(Unit, CallNode, Found, Kinds)
     If (Found = 0) Then Exit Function
   End If
@@ -5839,6 +5850,25 @@ Private Function ArrangeNamedArguments(Unit As SourceUnit, ByVal CallNode As Lon
   Unit.Nodes(CallNode).FirstChild = Ordered(1)
   Unit.Nodes(CallNode).LastChild = Ordered(Count)
   ArrangeNamedArguments = True
+End Function
+
+'Tells whether a call statement (Token: its name) of a library procedure (Procedure) may stand: VB6's intrinsic
+'conversions and Abs, Sgn, Int, Fix cannot (Syntax error), nor Now, Time and Timer (Invalid use of property;
+'VB6 measured 2026-12-13, with and without Call; owner: "I think UBE should keep the same rule"). Returns False
+'after recording an error.
+Private Function CheckLibraryStatement(Unit As SourceUnit, ByVal Token As Long, ByVal Procedure As Long) As Boolean
+  Dim Name As String
+
+  Name = TokenText(Unit, Unit.Nodes(Procedure).Extra)
+  Select Case FoldName(Name)
+    Case "cbool", "cbyte", "ccur", "cdate", "cdbl", "cint", "csng", "cvar", "clnglng", "abs", "sgn", "int", "fix"
+      SetErrorAt Unit, Token, Name & " gives a value; it cannot be a statement (VB6: Syntax error). Use its value, as in X = " & Name & "(...)."
+      Exit Function
+    Case "now", "time", "timer"
+      SetErrorAt Unit, Token, Name & " gives a value; it cannot be a statement (VB6: Invalid use of property). Use its value, as in X = " & Name & "."
+      Exit Function
+  End Select
+  CheckLibraryStatement = True
 End Function
 
 'Returns the procedure a call (CallNode; its arguments checked, what they give in Kinds) of a procedure of the
@@ -6768,8 +6798,13 @@ Private Function CheckStringFunction(Unit As SourceUnit, ByVal CallNode As Long,
   Token = Unit.Nodes(CallNode).Token
   Name = TokenText(Unit, Token)
   If (Unit.Nodes(CallNode).Flags = 1) Then
-    SetErrorAt Unit, Token, Name & " gives a value; it cannot be a statement. Use its value, as in S = " & Name & "(...)."
-    Exit Function
+    'As a statement its value is thrown away (VB6, measured 2026-12-13; owner: "Allow them, like VB6"), except
+    'for VB6's intrinsic CStr, CLng and String (Syntax error there too, also with Call).
+    Select Case Which
+      Case STRING_FUNCTION_CSTR, STRING_FUNCTION_CLNG, STRING_FUNCTION_STRING
+        SetErrorAt Unit, Token, Name & " gives a value; it cannot be a statement (VB6: Syntax error). Use its value, as in X = " & Name & "(...)."
+        Exit Function
+    End Select
   End If
   Given = CountArguments(Unit, CallNode)
   If Not IsStringFunctionCount(Which, Given) Then
@@ -6962,7 +6997,8 @@ Private Function MakeVariantFunction(Unit As SourceUnit, ByVal CallNode As Long,
   Unit.Nodes(CallNode).Kind = NODE_VARIANT_OPERATION
   Unit.Nodes(CallNode).Extra = (1000 + Code)
   Unit.Nodes(CallNode).Link = Procedure
-  Unit.Nodes(CallNode).Flags = 0
+  'A statement keeps its 1: its Variant is not read (CheckExpression; UCase V as a statement, VB6).
+  If (Unit.Nodes(CallNode).Flags <> 1) Then Unit.Nodes(CallNode).Flags = 0
   Unit.Nodes(CallNode).Offset = 0
   Unit.Nodes(CallNode).Index = 0
   MakeVariantFunction = True
@@ -7378,7 +7414,9 @@ Private Function CheckMemoryCall(Unit As SourceUnit, ByVal CallNode As Long, ByV
     End If
     Wanted = 2
   Else
-    If (Unit.Nodes(CallNode).Flags = 1) Then
+    'VarPtr L and StrPtr S as statements throw the address away, as in VB6 (owner, 2026-12-13: "Allow them, like
+    'VB6"); a Peek, UBE's own, is refused (2026-12-09: an obvious mistake).
+    If ((Unit.Nodes(CallNode).Flags = 1) And (Kind = NODE_PEEK)) Then
       SetErrorAt Unit, Token, TokenText(Unit, Token) & " gives a value; it cannot be a statement. Use its value, as in X = " & TokenText(Unit, Token) & "(...)."
       Exit Function
     End If
@@ -8070,10 +8108,11 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
     End If
   End If
   'A Variant whose value is read where that is not supported yet (an operator but &). A call statement's
-  'Function value is not used (O.Twice 4, late binding).
+  'Function value is not used (O.Twice 4, late binding), nor a string function's given a Variant (UCase V).
   For Node = First To Top
     If (VariantReadType(Unit, Node) = READ_VARIANT_PENDING) Then
-      If (Node = Top) And (Unit.Nodes(Top).Flags = 1) And ((Unit.Nodes(Top).Kind = NODE_CALL) Or (Unit.Nodes(Top).Kind = NODE_NAME)) Then
+      If (Node = Top) And (Unit.Nodes(Top).Flags = 1) And ((Unit.Nodes(Top).Kind = NODE_CALL) Or (Unit.Nodes(Top).Kind = NODE_NAME) Or _
+          (Unit.Nodes(Top).Kind = NODE_VARIANT_OPERATION)) Then
         'Not read.
       ElseIf Not ((Node = Top) And (Reading = READ_VARIANT_PENDING)) Then
         If (Unit.Nodes(Node).Kind = NODE_VARIANT_OPERATION) Then

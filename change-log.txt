@@ -1,5 +1,19 @@
 UBE: list of changes, newest first.
 
+- **0.0.139** (2026-12-13): built-in functions as statements, as in VB6.
+  - VB6's intrinsic functions cannot stand as a statement, with or without `Call` (VB6: Syntax error; the
+    owner's rule): `CBool`, `CByte`, `CCur`, `CDate`, `CDbl`, `CInt`, `CLng`, `CLngLng`, `CSng`, `CStr`, `CVar`,
+    `Abs`, `Sgn`, `Int`, `Fix`, `Len`, `LenB`, `String`, `LBound` and `UBound`; `Now`, `Time` and `Timer` neither
+    (VB6: Invalid use of property). `CDbl 5` and `Call Abs(-1)` compiled until now; they are refused.
+  - VB6's other built-in functions may stand as a statement, their value thrown away (the owner's choice:
+    "Allow them, like VB6"): `UCase S`, `Replace S, "a", "b"`, `Left S, 1`, `Chr 65`, `InStr S, "b"`,
+    `VarPtr L`, `Call Mid(S, 2)`, also given a Variant. UBE refused many of these until now. An error in
+    them is raised as in any statement (`Chr -1`: error 5). `Mid S, 1` without `Call` stays refused (VB6:
+    Syntax error). UBE's own Peeks stay refused as statements.
+  - New cases builtin-statements (VB6's output), builtin-statements-no-leak and five refusals; seven cases
+    that expected the old refusals were removed (asca-, lcase-, replace-, strcomp-, strptr-, varptr- and
+    varptr-call-statement); strfn-statement has the new message.
+
 - **0.0.138** (2026-12-13): CBool, CByte, CLngLng and CVar; True into a Byte is 255.
   - New: `CBool`, `CByte`, `CLngLng` and `CVar`, as VB6 (measured). They convert as storing into that type does:
     `CBool("false")` is False, `CByte(2.5)` 2, `CByte(256)` error 6, `CBool("yes")` error 13, Null error 94

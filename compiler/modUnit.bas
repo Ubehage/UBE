@@ -63,7 +63,8 @@ Public Const NODE_CALL As Long = 36       'a call in an expression: Token = the 
                                           'procedure when the checks chose it (Date = X sets the clock, X.Name = 5 calls a
                                           'Property Let), else 0
 Public Const NODE_CALL_STATEMENT As Long = 37 'a call as a statement: Token = the name; its expression (ending in
-                                          'its NODE_CALL) has its first node in Flags, its top node in Extra
+                                          'its NODE_CALL) has its first node in Flags, its top node in Extra;
+                                          'Length = 1 when it is written with Call
 Public Const NODE_ARGUMENT As Long = 38   'one argument of a call, right after its expression (its child);
                                           'Link = the parameter it is passed to; Flags = ARGUMENT_BY_REFERENCE
                                           'when the variable itself is passed. One left out for an Optional
