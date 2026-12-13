@@ -1,5 +1,15 @@
 UBE: list of changes, newest first.
 
+- **0.0.149** (2026-12-13): The array a Function gives, used where it is made.
+  - An element of it (`Numbers()(1)`, `Numbers(4)(1, 2)`, `Items()(2).Name`, a Sub or Function of that object, a
+    store into its field), `UBound(Numbers())`, `LBound(Numbers, 2)`, `Join(Words(), ",")`, and the call passed
+    to an array parameter (`Sum(Numbers(4))`, `Twice(Twice(B))`). As in VB6, the array goes back at the end of
+    its statement, also when the statement fails, so objects only it holds end there.
+  - Refused as in VB6: an element of it passed ByRef (in parentheses, a copy, it works), an element of an array
+    of records, and `Numbers()(1)` alone as a statement. `Numbers()()` is refused (VB6: error 9 when it runs).
+  - Not yet: `Numbers()(1) = X` (VB6 stores into the array, which then goes).
+  - `With Items()(2)` keeps the element's object until `End With`; VB6 keeps nothing and the block fails.
+
 - **0.0.148** (2026-12-13): Functions that return an array.
   - `Function Numbers() As Long()` (any element type: numbers, Strings, records, Variants, objects; also a
     `Property Get` and a class's Function): inside, the Function's array is given elements with

@@ -765,9 +765,16 @@ Public Function ArrayCallValue(Unit As SourceUnit, ByVal Node As Long) As Long
   If (Unit.Nodes(Found).Bounds <> 0) Then ArrayCallValue = Found
 End Function
 
-'Returns the Dim of the array of an element (NODE_INDEX): its Member for an array in a record, else its Link.
+'Returns the Dim of the array of an element (NODE_INDEX): its Member for an array in a record or in what a
+'Function gives (F()(2)), else its Link; of a call of a Function that returns an array, the Function's value.
 Public Function ArrayOf(Unit As SourceUnit, ByVal Node As Long) As Long
-  If (Unit.Nodes(Node).Member <> 0) Then ArrayOf = Unit.Nodes(Node).Member Else ArrayOf = Unit.Nodes(Node).Link
+  If (ArrayCallValue(Unit, Node) <> 0) Then
+    ArrayOf = ArrayCallValue(Unit, Node)
+  ElseIf (Unit.Nodes(Node).Member <> 0) Then
+    ArrayOf = Unit.Nodes(Node).Member
+  Else
+    ArrayOf = Unit.Nodes(Node).Link
+  End If
 End Function
 
 'Returns the NODE_TYPE of what a checked name or assignment target refers to, when that is a record; else 0.

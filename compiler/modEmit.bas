@@ -120,6 +120,7 @@ Private Type EmitState
   'the places of the procedure being written where a call puts the record its Function returns (EmitCall).
   RecordTypes As String  'their NODE_TYPEs, each with a space after it (a space first)
   ArrayCopies As String  'the arrays (Dims or members) whose copy routine the module needs (ArrayCopyRoutine), each with a space after it (a space first)
+  ArrayTemps As String   'the Functions' values (Dims) whose arrays wait in temporary slots: each one's release routine (ArrayTempRoutine), each with a space after it (a space first)
   ResultPlaces As String 'each "%r<call>:<NODE_TYPE>" with a space after it (a space first)
   LargePlaces As String  'those of them over LARGE_ARRAY bytes, from the system (EmitLargePlaces): "%r<call>:<bytes>", the same way
   LargeLine As Long      'the line kept free after the large arrays for them (EmitLargeArrays), 0 outside a procedure
@@ -228,6 +229,7 @@ Private Sub StartModule(Unit As SourceUnit, State As EmitState)
   ReDim State.ReferNodes(1 To 16) As Long
   State.RecordTypes = " "
   State.ArrayCopies = " "
+  State.ArrayTemps = " "
   'The module's variables, and the Static ones of its procedures, live as long as the program and start at 0;
   'a class's variables and the Static ones of its procedures are the fields of each of its objects instead.
   'A class of the library waits until something uses it (EmitProgram, ReferClass).
@@ -273,6 +275,8 @@ Private Function FinishModule(Unit As SourceUnit, State As EmitState, ByRef Uses
   First = State.Count
   EmitLateCallers Unit, State
   EmitArrayCopyRoutines Unit, State
+  'Before the records' routines: the release of an array of records notes its Type's (RecordRoutine).
+  EmitArrayTempRoutines Unit, State
   EmitRecordRoutines Unit, State
   DropUnusedExits State, First
   If State.UsesDivide Then UsesDivide = True
@@ -1890,6 +1894,11 @@ End Sub
 'in the variable or With place (NameAddress). A ReDim's or Erase's array that an element gives (Index: the
 'reference, X(2).Arr, worked out by EmitHeldArray) is where the reference's value says.
 Private Function ArrayPlace(Unit As SourceUnit, State As EmitState, ByVal Node As Long) As String
+  If (ArrayCallValue(Unit, Node) <> 0) Then
+    'The array a Function gave: the call's value is its temporary slot (EmitArrayTemp).
+    ArrayPlace = State.Values(Node)
+    Exit Function
+  End If
   If (Unit.Nodes(Node).Kind = NODE_INDEX) Then
     If (Unit.Nodes(Node).Extra <> 0) Then
       ArrayPlace = State.Values(Unit.Nodes(Node).Extra)
@@ -4050,12 +4059,9 @@ End Sub
 'Writes a call statement whose block is Label: its arguments, then the call; any value of a Function is not
 'used (a String Function's String is freed). A run-time error in an argument skips the call.
 Private Sub EmitCallStatement(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Label As String)
+  'A Function's array that is not used goes back with the statement, as a temporary (EmitArrayTemp).
   EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Label
   ReleaseNodeTemp Unit, State, Unit.Nodes(Statement).Extra
-  'A Function's array that is not used goes back, with what its elements hold.
-  If (ArrayCallValue(Unit, Unit.Nodes(Statement).Extra) <> 0) Then
-    EmitReleaseBlock Unit, State, ArrayCallValue(Unit, Unit.Nodes(Statement).Extra), State.Values(Unit.Nodes(Statement).Extra)
-  End If
   AddLine State, "  br label %" & Label & ".end"
   EmitErrorExits State, Label, Label & ".end"
   AddLine State, Label & ".end:"
@@ -5146,7 +5152,10 @@ Private Sub EmitArrayTake(Unit As SourceUnit, State As EmitState, ByVal Statemen
   State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Old & " = alloca ptr" & vbLf & "  " & Slot & " = alloca ptr"
   AddFrame State, 16
   AddFrame State, 16
-  AddLine State, "  store ptr " & State.Values(Value) & ", ptr " & Slot
+  'The block leaves the call's temporary slot (EmitArrayTemp): it is the target's now, or goes back below.
+  AddLine State, "  " & Name & ".given = load ptr, ptr " & State.Values(Value)
+  AddLine State, "  store ptr null, ptr " & State.Values(Value)
+  AddLine State, "  store ptr " & Name & ".given, ptr " & Slot
   AddLine State, "  " & Name & ".old = load ptr, ptr " & Place
   AddLine State, "  store ptr " & Name & ".old, ptr " & Old
   AddLine State, "  " & Name & ".has = icmp ne ptr " & Name & ".old, null"
@@ -5162,7 +5171,7 @@ Private Sub EmitArrayTake(Unit As SourceUnit, State As EmitState, ByVal Statemen
   AddLine State, "  " & Name & ".isfixed = icmp ne i64 " & Name & ".flags, 0"
   AddLine State, "  br i1 " & Name & ".isfixed, label %" & Prefix & ".takemismatch, label %" & Label & ".take"
   AddLine State, Label & ".take:"
-  AddLine State, "  store ptr " & State.Values(Value) & ", ptr " & Place
+  AddLine State, "  store ptr " & Name & ".given, ptr " & Place
   'The old elements go.
   If ElementsNeedRelease(Unit, Target) Then
     EmitReleaseOld Unit, State, Target, Old, Place, False
@@ -5187,18 +5196,6 @@ Private Sub EmitArrayTake(Unit As SourceUnit, State As EmitState, ByVal Statemen
   EmitErrorJump State, NewSite(State, Prefix & ".end"), Prefix & ".end"
   EmitErrorExits State, Prefix, Prefix & ".end"
   AddLine State, Prefix & ".end:"
-End Sub
-
-'Gives back a dynamic array's block that no variable holds (Value: its IR ptr, null for none; DimNode: the Dim
-'of an array of its type), with what its elements hold: the unused array of a Function, for one.
-Private Sub EmitReleaseBlock(Unit As SourceUnit, State As EmitState, ByVal DimNode As Long, ByVal Value As String)
-  Dim Slot As String
-
-  Slot = NewTemp(State) & ".block"
-  State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Slot & " = alloca ptr"
-  AddFrame State, 16
-  AddLine State, "  store ptr " & Value & ", ptr " & Slot
-  EmitReleaseBlockAt Unit, State, DimNode, Slot
 End Sub
 
 'Gives back the dynamic array's block in the slot Slot (null for none; DimNode: the Dim of an array of its
@@ -5258,6 +5255,64 @@ Private Sub EmitArrayCopyRoutines(Unit As SourceUnit, State As EmitState)
     AddLine State, "  ret void"
     AddLine State, "}"
   Loop
+End Sub
+
+'Returns the IR name of the release routine of the arrays a Function gives (Value: the Function's value, its
+'Dim) and notes it, so the routine is written after the module's procedures (EmitArrayTempRoutines); the
+'library routines it may call are noted now (ReferStringRoutines).
+Private Function ArrayTempRoutine(Unit As SourceUnit, State As EmitState, ByVal Value As Long) As String
+  If (InStr(State.ArrayTemps, " " & CStr(Value) & " ") = 0) Then
+    State.ArrayTemps = State.ArrayTemps & CStr(Value) & " "
+    ReferStringRoutines Unit, State
+  End If
+  ArrayTempRoutine = "@m" & CStr(Unit.Index) & ".a" & CStr(Value) & ".release"
+End Function
+
+'Writes the release routines of the arrays that wait in temporary slots (ArrayTempRoutine), each (ptr %ctx,
+'ptr <slot>): the slot's block, if any, goes back with what its elements hold (EmitReleaseBlockAt), and the
+'slot is emptied.
+Private Sub EmitArrayTempRoutines(Unit As SourceUnit, State As EmitState)
+  Dim Start As Long
+  Dim Finish As Long
+  Dim Value As Long
+
+  Start = 2
+  Do While (Start <= Len(State.ArrayTemps))
+    Finish = InStr(Start, State.ArrayTemps, " ")
+    If (Finish = 0) Then Exit Do
+    Value = CLng(Mid$(State.ArrayTemps, Start, (Finish - Start)))
+    Start = (Finish + 1)
+    AddLine State, ""
+    AddLine State, "define internal void " & ArrayTempRoutine(Unit, State, Value) & "(ptr %ctx, ptr %slot) {"
+    AddLine State, "entry:"
+    EmitReleaseBlockAt Unit, State, Value, "%slot"
+    AddLine State, "  ret void"
+    AddLine State, "}"
+  Loop
+End Sub
+
+'Puts the array a call of a Function that returns one gave (Node: the call, its value the block's address, null
+'for none) into the call's temporary slot (%a<node>, made once, empty at the procedure's start), whose address
+'becomes the call's value: the place of the array that its element, LBound, UBound, an array parameter or
+'A = F() (which empties the slot) reads. What the slot had goes back first. The slot is noted as a temporary
+'object ("a<routine>=<slot>", EmitReleaseObjectSlots): it goes back with the statement, on its error exits and
+'as the procedure ends (VB6, measured 2026-12-13: Items()(2).Name ends the objects before the next line).
+Private Sub EmitArrayTemp(Unit As SourceUnit, State As EmitState, ByVal Node As Long)
+  Dim Slot As String
+  Dim Noted As String
+
+  Slot = "%a" & CStr(Node)
+  Noted = "a" & ArrayTempRoutine(Unit, State, ArrayCallValue(Unit, Node)) & "=" & Slot
+  If (InStr(State.SlotsMade, " " & Slot & " ") = 0) Then
+    State.SlotsMade = State.SlotsMade & Slot & " "
+    State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Slot & " = alloca ptr" & vbLf & "  store ptr null, ptr " & Slot
+    AddFrame State, 16
+    State.ObjectSlots = State.ObjectSlots & " " & Noted
+  End If
+  If (InStr(State.ObjectTemps & " ", " " & Noted & " ") = 0) Then State.ObjectTemps = State.ObjectTemps & " " & Noted
+  AddLine State, "  call void " & ArrayTempRoutine(Unit, State, ArrayCallValue(Unit, Node)) & "(ptr %ctx, ptr " & Slot & ")"
+  AddLine State, "  store ptr " & State.Values(Node) & ", ptr " & Slot
+  State.Values(Node) = Slot
 End Sub
 
 'Writes <dynamic Byte array> = <String> (NODE_BYTES_SET) as the statement whose block is Prefix: the String is
@@ -5713,9 +5768,11 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
           End If
         Else
           State.Values(Node) = EmitCall(Unit, State, Node, Unit.Nodes(Node).Link, Prefix)
+          If (ArrayCallValue(Unit, Node) <> 0) Then EmitArrayTemp Unit, State, Node
         End If
       Case NODE_CALL
         State.Values(Node) = EmitCall(Unit, State, Node, Unit.Nodes(Node).Link, Prefix)
+        If (ArrayCallValue(Unit, Node) <> 0) Then EmitArrayTemp Unit, State, Node
       Case NODE_MEMBER
         'A member after an object is a field of it, or goes with the call after it (EmitCall).
         If (Unit.Nodes(Node).Holder <> 0) Then EmitKeepHolder Unit, State, Node
@@ -6992,10 +7049,13 @@ Private Sub EmitDynamicBound(Unit As SourceUnit, State As EmitState, ByVal Node 
   Dim Place As String
   Dim Top As Long
 
-  'The array's place: its variable's, or in a record (CheckArrayBound's Index: a name, or a member worked out).
+  'The array's place: its variable's, or in a record (CheckArrayBound's Index: a name, or a member worked out),
+  'or the temporary slot of the call of a Function that gave it (worked out).
   Top = Unit.Nodes(Node).Index
   If (Top = 0) Then
     Place = VariableName(Unit, DimNode)
+  ElseIf (ArrayCallValue(Unit, Top) <> 0) Then
+    Place = State.Values(Top)
   ElseIf (Unit.Nodes(Top).Kind = NODE_MEMBER) Then
     Place = State.Values(Top)
   Else
@@ -7827,6 +7887,9 @@ Private Sub EmitReleaseObjectSlots(State As EmitState, ByVal Slots As String)
     Slot = Mid$(Slots, Start, (Finish - Start))
     If (Left$(Slot, 1) = "v") Then
       EmitReleaseVariantObject State, Mid$(Slot, 2)
+    ElseIf (Left$(Slot, 1) = "a") Then
+      'A Function's array (EmitArrayTemp): "a<release routine>=<slot>".
+      AddLine State, "  call void " & Mid$(Slot, 2, (InStr(Slot, "=") - 2)) & "(ptr %ctx, ptr " & Mid$(Slot, (InStr(Slot, "=") + 1)) & ")"
     Else
       Temp = NewTemp(State)
       AddLine State, "  " & Temp & " = load i64, ptr " & Slot

@@ -1,0 +1,5 @@
+# F()(1) = 5: VB6 compiles it and stores into the array the call gives, which then goes (measured 2026-12-13);
+# not supported yet.
+compiler-exit = 1
+message = {source}(8,3): error:
+message = Storing into an element of the array Numbers gives is not supported yet

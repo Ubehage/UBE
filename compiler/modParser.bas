@@ -1836,6 +1836,12 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
           ParseHeldCallStatement Unit, Container, Token, Closing
           Exit Sub
         End If
+        If SymbolIs(Unit, (ClosingParenthesis(Unit, (Member + 1)) + 1), "(") Then
+          'An element of the array a call gives, alone (F()(2)).
+          SetErrorAt Unit, (ClosingParenthesis(Unit, (Member + 1)) + 1), "An element of the array " & TokenText(Unit, Member) & _
+            " gives is a value, not a statement (VB6: Syntax error)."
+          Exit Sub
+        End If
       End If
     End If
   End If
@@ -1960,7 +1966,16 @@ Private Sub ParseElementAssignment(Unit As SourceUnit, ByVal Container As Long, 
   Part = Target
   Do While (Part <> 0)
     Unit.Nodes(Part).Flags = CALL_TARGET
-    If (Unit.Nodes(Part).Kind = NODE_MEMBER) Then Part = Unit.Nodes(Part).FirstChild Else Part = Unit.Nodes(Part).Extra
+    If (Unit.Nodes(Part).Kind = NODE_MEMBER) Then
+      Part = Unit.Nodes(Part).FirstChild
+    ElseIf (Unit.Nodes(Part).Extra = 0) Then
+      Exit Do
+    ElseIf (Unit.Nodes(Unit.Nodes(Part).Extra).Kind = NODE_CALL) Then
+      'An element of the array a call gives (Items()(1).Name = "a"): the call is a value.
+      Exit Do
+    Else
+      Part = Unit.Nodes(Part).Extra
+    End If
   Loop
   Unit.Nodes(Node).Index = Target
   'The = after the target (ParseStatement found it).
@@ -1970,8 +1985,8 @@ Private Sub ParseElementAssignment(Unit As SourceUnit, ByVal Container As Long, 
 End Sub
 
 'Returns the last token of a reference whose name ends at Last and is followed by parentheses: the ) of its
-'last element, or the last name of members after it (T(1).A(2).L). Returns 0 when a ( is not closed on the
-'line, or after recording an error.
+'last element, or the last name of members after it (T(1).A(2).L), also of an element of the array a call
+'gives (F()(2)). Returns 0 when a ( is not closed on the line, or after recording an error.
 Private Function ReferenceEnd(Unit As SourceUnit, ByVal Last As Long) As Long
   Dim Closing As Long
 
@@ -1979,9 +1994,12 @@ Private Function ReferenceEnd(Unit As SourceUnit, ByVal Last As Long) As Long
     Closing = ClosingParenthesis(Unit, (Last + 1))
     If (Closing = 0) Then Exit Function
     Last = Closing
-    If Not SymbolIs(Unit, (Last + 1), ".") Then Exit Do
-    Last = QualifiedEnd(Unit, Last)
-    If (Last = 0) Then Exit Function
+    If SymbolIs(Unit, (Last + 1), ".") Then
+      Last = QualifiedEnd(Unit, Last)
+      If (Last = 0) Then Exit Function
+    ElseIf Not SymbolIs(Unit, (Last + 1), "(") Then
+      Exit Do
+    End If
   Loop
   ReferenceEnd = Last
 End Function
@@ -2045,7 +2063,8 @@ End Function
 'Parses what may follow a call (Node): members of the record it gives (Make(7).A.L, T(1).L; the dots touch the
 'names, as in a name), each run of them a NODE_MEMBER over what comes before it; and when an array ends such
 'a run, its element (T(1).V(2)): a NODE_CALL whose Extra is that NODE_MEMBER (and the member's Index the
-'call). Returns the top node.
+'call). An element of the array a call gives (F()(2), F(4)(1, 2), Items()(2).Name; VB6, measured 2026-12-13)
+'is a NODE_CALL whose Extra is that call (the checks find out whether it gives an array). Returns the top node.
 Private Function ParseMembers(Unit As SourceUnit, ByVal Node As Long, ByVal Depth As Long) As Long
   Dim Last As Long
   Dim Member As Long
@@ -2055,7 +2074,24 @@ Private Function ParseMembers(Unit As SourceUnit, ByVal Node As Long, ByVal Dept
   Dim Reserved As Long
   Dim Index As Long
 
-  Do While SymbolIs(Unit, Unit.Cursor, ".")
+  Do
+    Do While (SymbolIs(Unit, Unit.Cursor, "(") And (Unit.Nodes(Node).Kind = NODE_CALL) And (Unit.ReferenceStop = 0))
+      If (Depth >= MAX_PARENTHESES) Then
+        SetErrorAt Unit, Unit.Cursor, "Calls are nested too deeply (more than " & CStr(MAX_PARENTHESES) & " inside each other)."
+        Exit Function
+      End If
+      'Its token is the ( (no name, so it is never taken for a built-in one).
+      Last = TakeToken(Unit)
+      FirstArgument = 0
+      LastArgument = 0
+      If Not ParseArguments(Unit, (Depth + 1), True, True, FirstArgument, LastArgument) Then Exit Function
+      CallNode = AddNode(Unit, NODE_CALL, Last, 0)
+      Unit.Nodes(CallNode).FirstChild = FirstArgument
+      Unit.Nodes(CallNode).LastChild = LastArgument
+      Unit.Nodes(CallNode).Extra = Node
+      Node = CallNode
+    Loop
+    If Not SymbolIs(Unit, Unit.Cursor, ".") Then Exit Do
     Last = QualifiedEnd(Unit, (Unit.Cursor - 1))
     If (Last = 0) Then Exit Function
     'Room for the steps of Make().Kid.Name (ReserveChain), after the call they start from.

@@ -2291,15 +2291,33 @@ Private Function CheckRecordUse(Unit As SourceUnit, Scope As NameScope, ByVal No
 End Function
 
 'Checks where a call of a Function that returns an array (Node; ArrayCallValue) stands: the whole value of
-'A = F() (Scope.ArrayValue), or a call statement, whose value is given back unused. Returns False after
+'A = F() (Scope.ArrayValue), a call statement, whose value is given back unused, before an element of it
+'(F()(2): a NODE_CALL whose Extra is the call comes after it), or alone as the first argument of LBound,
+'UBound or Join, or as an argument for an array parameter (VB6, measured 2026-12-13). Returns False after
 'recording an error.
 Private Function CheckArrayCallUse(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long, ByVal Top As Long) As Boolean
   Dim Value As Long
   Dim Name As String
+  Dim After As Long
 
   CheckArrayCallUse = True
   If (Node = Scope.ArrayValue) Then Exit Function
   If ((Node = Top) And (Unit.Nodes(Node).Flags = 1)) Then Exit Function
+  For After = (Node + 1) To Top
+    If (Unit.Nodes(After).Kind = NODE_CALL) Then
+      If (Unit.Nodes(After).Extra = Node) Then Exit Function
+    End If
+  Next After
+  If IsArrayArgument(Unit, Scope, Node, Top) Then Exit Function
+  If HasError(Unit) Then
+    CheckArrayCallUse = False
+    Exit Function
+  End If
+  If IsArrayParameterArgument(Unit, Scope, Node, Top) Then Exit Function
+  If HasError(Unit) Then
+    CheckArrayCallUse = False
+    Exit Function
+  End If
   Value = ArrayCallValue(Unit, Node)
   Name = TokenText(Unit, Unit.Nodes(Node).Token)
   If (Node = Scope.VariantValue) Then
@@ -5800,6 +5818,11 @@ Private Function StaticObjectClass(Unit As SourceUnit, Scope As NameScope, ByVal
       End If
     Case NODE_CALL
       If (Unit.Nodes(Node).Extra <> 0) Then
+        If (Unit.Nodes(Unit.Nodes(Node).Extra).Kind <> NODE_MEMBER) Then
+          'An element of the array a call gives (Items()(2)): the class of the call's elements.
+          StaticObjectClass = StaticObjectClass(Unit, Scope, Unit.Nodes(Node).Extra)
+          Exit Function
+        End If
         ClassNode = StaticObjectClass(Unit, Scope, Unit.Nodes(Node).Extra)
         If (ClassNode <> 0) Then StaticObjectClass = MemberClass(Unit, FindClassMember(Unit, ClassNode, Unit.Nodes(Node).Token))
       ElseIf (Unit.Nodes(Node).Qualifier <> 0) Then
@@ -5939,6 +5962,13 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
   Dim ClassNode As Long
 
   Token = Unit.Nodes(CallNode).Token
+  If (Unit.Nodes(CallNode).Extra <> 0) Then
+    If (Unit.Nodes(Unit.Nodes(CallNode).Extra).Kind <> NODE_MEMBER) Then
+      'An element of the array a call gives (F()(2)).
+      CheckCall = CheckCallElement(Unit, CallNode)
+      Exit Function
+    End If
+  End If
   If (Unit.Nodes(CallNode).Bounds <> 0) Then
     'A store through a property (CheckPropertyStore) or a setting of the clock (CheckClockSetting): the
     'procedure is found already, and the object's variable is in Holder.
@@ -6588,6 +6618,72 @@ Private Function CheckMemberElement(Unit As SourceUnit, Scope As NameScope, ByVa
   CheckMemberElement = CheckIndex(Unit, CallNode, Found, Member, Offset)
 End Function
 
+'Checks an element of the array a call gives (F()(2), Numbers(4)(1), Items()(2).Name; CallNode's Extra is the
+'call, checked; CallNode's token is its ( ): the call must be of a Function that returns an array
+'(ArrayCallValue), and every index given, none named. The indexes are checked as a dynamic array's
+'(CheckIndex): CallNode becomes a NODE_INDEX whose Member is the Function's value (Link 0), and its array's
+'place is the call's value (modEmit: the call's temporary slot). Returns False after recording an error.
+Private Function CheckCallElement(Unit As SourceUnit, ByVal CallNode As Long) As Boolean
+  Dim Inner As Long
+  Dim Value As Long
+  Dim Argument As Long
+  Dim After As Long
+  Dim Stored As Boolean
+  Dim Name As String
+
+  Inner = Unit.Nodes(CallNode).Extra
+  Name = TokenText(Unit, Unit.Nodes(Inner).Token)
+  If (Name = "(") Then Name = TokenText(Unit, FirstToken(Unit, Inner))
+  Value = ArrayCallValue(Unit, Inner)
+  If (Value = 0) Then
+    SetErrorAt Unit, Unit.Nodes(CallNode).Token, Name & "(...) gives no array, so it has no elements to choose with (...) after it (VB6: Type mismatch)."
+    Exit Function
+  End If
+  If (Unit.Nodes(CallNode).Flags = 1) Then
+    SetErrorAt Unit, FirstToken(Unit, CallNode), "An element of the array " & Name & " gives is a value, not a statement (VB6: Syntax error)."
+    Exit Function
+  End If
+  If (Unit.Nodes(CallNode).Flags = CALL_TARGET) Then
+    'Part of a store's target: only the object it holds may be stored into (Items()(1).Name = "a": the members
+    'come after it, past the nodes kept for their steps).
+    After = (CallNode + 1)
+    Do While (Unit.Nodes(After).Kind = NODE_UNUSED)
+      After = (After + 1)
+    Loop
+    Stored = True
+    If (Unit.Nodes(After).Kind = NODE_MEMBER) Then Stored = (Unit.Nodes(After).FirstChild <> CallNode)
+    If Stored Then
+      'VB6 stores into the array the call gives, which then goes (measured 2026-12-13): nothing is kept.
+      SetErrorAt Unit, FirstToken(Unit, CallNode), "Storing into an element of the array " & Name & " gives is not supported yet (VB6 stores into that array, " & _
+        "which goes at the end of the statement, so the value is lost); store the array first (A = " & Name & "()) and store into A."
+      Exit Function
+    End If
+  End If
+  If ((Unit.Nodes(Value).Flags = TYPE_RECORD) And (Not IsVariantRecord(Unit, Unit.Nodes(Value).Record))) Then
+    SetErrorAt Unit, Unit.Nodes(CallNode).Token, Name & " gives an array of records; an element of it cannot be used where it is made (VB6: Only user-defined " & _
+      "types defined in public object modules can be coerced to or from a variant or passed to late-bound functions); store the array first, as in A = " & Name & "()."
+    Exit Function
+  End If
+  If (Unit.Nodes(CallNode).FirstChild = 0) Then
+    SetErrorAt Unit, Unit.Nodes(CallNode).Token, Name & " gives an array; an element needs its index here, as in " & Name & "()(0) (VB6: error 9, Subscript " & _
+      "out of range, when it runs)."
+    Exit Function
+  End If
+  Argument = Unit.Nodes(CallNode).FirstChild
+  Do While (Argument <> 0)
+    If (Unit.Nodes(Argument).Qualifier <> 0) Then
+      SetErrorAt Unit, Unit.Nodes(Argument).Token, "An element of the array " & Name & " gives has indexes, not named arguments (VB6: Named arguments not allowed)."
+      Exit Function
+    End If
+    If (Unit.Nodes(Argument).FirstChild = 0) Then
+      SetErrorAt Unit, Unit.Nodes(Argument).Token, "An element of the array " & Name & " gives needs every index; none can be left out."
+      Exit Function
+    End If
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+  CheckCallElement = CheckIndex(Unit, CallNode, 0, Value, 0)
+End Function
+
 'Returns the first parameter from Node on among a procedure's children, or 0.
 Private Function NextParameter(Unit As SourceUnit, ByVal Node As Long) As Long
   Do While (Node <> 0)
@@ -6630,6 +6726,16 @@ Private Function CheckByReference(Unit As SourceUnit, ByVal Argument As Long, By
     'An array's element, or a member of one.
     Start = FirstToken(Unit, Top)
     If (Start <> Unit.Nodes(Argument).Token) Then Exit Function
+    If (Unit.Nodes(Top).Kind = NODE_INDEX) Then
+      If (ArrayCallValue(Unit, Unit.Nodes(Top).Extra) <> 0) Then
+        'An element of the array a call gives (VB6, measured 2026-12-13).
+        SetErrorAt Unit, Start, "ByRef argument type mismatch: an element of the array " & TokenText(Unit, Start) & " gives cannot be passed to the ByRef " & _
+          TokenText(Unit, Unit.Nodes(Parameter).Token) & " of " & TokenText(Unit, Unit.Nodes(Procedure).Extra) & "; write it in parentheses to pass a copy (VB6: ByRef " & _
+          "argument type mismatch)."
+        CheckByReference = False
+        Exit Function
+      End If
+    End If
     If (Unit.Nodes(Top).Kind = NODE_MEMBER) Then
       'A field of the object an element holds, or a member of an element's record holds (R(1).First.Name),
       'goes as a copy, as a variable's field does (the object might end during the call).
@@ -6740,7 +6846,12 @@ Private Function CheckTarget(Unit As SourceUnit, Scope As NameScope, ByVal CallN
   Token = Unit.Nodes(CallNode).Token
   Name = TokenText(Unit, Token)
   If (Unit.Nodes(CallNode).Extra <> 0) Then
-    CheckTarget = CheckMemberElement(Unit, Scope, CallNode)
+    If (Unit.Nodes(Unit.Nodes(CallNode).Extra).Kind <> NODE_MEMBER) Then
+      'An element of the array a call gives (Items()(1).Name = "a").
+      CheckTarget = CheckCallElement(Unit, CallNode)
+    Else
+      CheckTarget = CheckMemberElement(Unit, Scope, CallNode)
+    End If
     Exit Function
   ElseIf (Unit.Nodes(CallNode).Qualifier <> 0) Then
     Found = FindPath(Unit, Scope, Unit.Nodes(CallNode).Qualifier, Token, Member, Offset)
@@ -7011,7 +7122,11 @@ Private Function CheckArrayArgument(Unit As SourceUnit, ByVal Argument As Long, 
   Top = Unit.Nodes(Argument).FirstChild
   Wanted = TokenText(Unit, Unit.Nodes(Parameter).Token) & " of " & TokenText(Unit, Unit.Nodes(Procedure).Extra) & " is an array of " & _
     ElementTitle(Unit, Parameter)
-  If (Unit.Nodes(Top).Kind = NODE_NAME) Then
+  If ((ArrayCallValue(Unit, Top) <> 0) And (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token)) Then
+    'The array a Function gives (Sum(Numbers(4)); VB6, measured 2026-12-13): the callee gets its temporary
+    'slot, which goes back after the statement.
+    Variable = ArrayCallValue(Unit, Top)
+  ElseIf (Unit.Nodes(Top).Kind = NODE_NAME) Then
     If (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token) Then
       If (Unit.Nodes(Top).Member <> 0) Then
         'An array in a record (R.V).
@@ -7095,7 +7210,10 @@ Private Function CheckArrayBound(Unit As SourceUnit, ByVal CallNode As Long) As 
   End If
   Argument = Unit.Nodes(CallNode).FirstChild
   Top = Unit.Nodes(Argument).FirstChild
-  If ((Unit.Nodes(Top).Kind = NODE_NAME) And (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token)) Then
+  If ((ArrayCallValue(Unit, Top) <> 0) And (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token)) Then
+    'The array a Function gives (UBound(F()), LBound(F, 2)).
+    DimNode = ArrayCallValue(Unit, Top)
+  ElseIf ((Unit.Nodes(Top).Kind = NODE_NAME) And (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token)) Then
     'An array, also one in a record (R.V).
     DimNode = Unit.Nodes(Top).Link
     If (DimNode <> 0) Then
@@ -7143,12 +7261,15 @@ Private Function CheckArrayBound(Unit As SourceUnit, ByVal CallNode As Long) As 
   Unit.Nodes(CallNode).Link = 0
   If TokenIs(Unit, Token, "ubound") Then Unit.Nodes(CallNode).Flags = 1 Else Unit.Nodes(CallNode).Flags = 0
   'A dynamic array in a record is found when the program runs: Index is its name (its place: modEmit's
-  'NameAddress) or its member after an element (worked out, its value is the place).
+  'NameAddress) or its member after an element (worked out, its value is the place); the call of a Function
+  'that gives the array likewise (its value is its temporary slot).
   Unit.Nodes(CallNode).Index = 0
-  If (Unit.Nodes(DimNode).Bounds = DYNAMIC_BOUNDS) Then
+  If (ArrayCallValue(Unit, Top) <> 0) Then
+    Unit.Nodes(CallNode).Index = Top
+  ElseIf (Unit.Nodes(DimNode).Bounds = DYNAMIC_BOUNDS) Then
     If ((Unit.Nodes(Top).Kind = NODE_MEMBER) Or (Unit.Nodes(Top).Member <> 0)) Then Unit.Nodes(CallNode).Index = Top
   End If
-  If (Unit.Nodes(Top).Kind <> NODE_MEMBER) Then Unit.Nodes(Top).Kind = NODE_UNUSED
+  If ((Unit.Nodes(Top).Kind <> NODE_MEMBER) And (ArrayCallValue(Unit, Top) = 0)) Then Unit.Nodes(Top).Kind = NODE_UNUSED
   Unit.Nodes(Argument).Kind = NODE_UNUSED
   CheckArrayBound = True
 End Function
@@ -7509,7 +7630,10 @@ Private Function CheckJoinArray(Unit As SourceUnit, ByVal Argument As Long, ByVa
   Dim Variable As Long
 
   Top = Unit.Nodes(Argument).FirstChild
-  If (Unit.Nodes(Top).Kind = NODE_NAME) Then
+  If ((ArrayCallValue(Unit, Top) <> 0) And (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token)) Then
+    'The array a Function gives (Join(Words(), ","), Join(Words); VB6, measured 2026-12-13).
+    Variable = ArrayCallValue(Unit, Top)
+  ElseIf (Unit.Nodes(Top).Kind = NODE_NAME) Then
     If (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token) Then
       If (Unit.Nodes(Top).Member <> 0) Then
         'An array in a record (R.V).
