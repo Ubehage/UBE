@@ -2421,9 +2421,7 @@ Private Function IsObjectAllowed(Unit As SourceUnit, ByVal Node As Long, ByVal T
     Exit Function
   End If
   Parent = Unit.Nodes(Node).Parent
-  If (Unit.Nodes(Node).Link = VARIABLE_STATIC) Then
-    SetErrorAt Unit, TypeToken, "Static object variables are not supported yet."
-  ElseIf (Parent <> 0) Then
+  If (Parent <> 0) Then
     If IsProcedure(Unit, Parent) Then
       If (IsParameter(Unit, Node) Or (Unit.Nodes(Parent).Link = Node)) Then
         If (Unit.Nodes(Unit.Nodes(Parent).LastChild).Kind = NODE_LIBRARY) Then
@@ -3996,8 +3994,8 @@ Public Function CheckClassRules(Unit As SourceUnit) As Boolean
 End Function
 
 'Checks what an object of a class can hold so far (Unit.IsClass, after its types are known): a variable of a
-'user-defined type is Private (a Variant may be Public), and its procedures have no Static variables (in VB6
-'each object has its own). Its fields are laid out once the sizes of arrays and records are known
+'user-defined type is Private (a Variant may be Public). Its fields, and the Static variables of its
+'procedures (each object has its own, as in VB6), are laid out once the sizes of arrays and records are known
 '(LayoutClasses). Returns False after recording an error.
 Public Function CheckClassFields(Unit As SourceUnit) As Boolean
   If Unit.IsClass Then
@@ -4016,7 +4014,7 @@ Public Sub LayoutClasses(Units() As SourceUnit, ByVal Count As Long)
   Dim Node As Long
 
   For Index = 1 To Count
-    If Units(Index).IsClass Then LayoutClass Units(Index)
+    If Units(Index).IsClass Then LayoutClass Units(Index), False
   Next Index
   For Index = 1 To Count
     For Other = 1 To Count
@@ -4034,20 +4032,37 @@ Public Sub LayoutClasses(Units() As SourceUnit, ByVal Count As Long)
   Next Index
 End Sub
 
-'Lays out the fields of a class (its module variables) after the object's header (OBJECT_HEADER bytes: its
-'class's table, its count and two links, modEmit), each at a multiple of its alignment: a single value its
-'size, a record (also a Variant) its Type's, a fixed array its element's (it takes all its bytes), a dynamic
-'array 8 (the address of its block). Its offset goes in its Dim's Offset, the object's size in the root's Size.
-Private Sub LayoutClass(Unit As SourceUnit)
+'Lays out the Static variables of every class's procedures after its fields (LayoutClass), once the procedures
+'are checked and the types of their variables are known (CheckModule). Each object has its own (VB6).
+Public Sub LayoutClassStatics(Units() As SourceUnit, ByVal Count As Long)
+  Dim Index As Long
+
+  For Index = 1 To Count
+    If Units(Index).IsClass Then LayoutClass Units(Index), True
+  Next Index
+End Sub
+
+'Lays out the fields of a class (its module variables; with Statics, the Static variables of its procedures
+'after them: NextClassField) after the object's header (OBJECT_HEADER bytes: its class's table, its count and
+'two links, modEmit), each at a multiple of its alignment: a single value its size, a record (also a Variant)
+'its Type's, a fixed array its element's (it takes all its bytes), a dynamic array 8 (the address of its block).
+'Its offset goes in its Dim's Offset, the object's size in the root's Size.
+Private Sub LayoutClass(Unit As SourceUnit, ByVal Statics As Boolean)
   Dim Node As Long
   Dim Size As Long
   Dim Alignment As Long
   Dim Total As Long
+  Dim IsStatic As Boolean
 
-  Total = OBJECT_HEADER
-  Node = Unit.Nodes(Unit.Root).FirstChild
+  If Statics Then
+    Total = Unit.Nodes(Unit.Root).Size
+  Else
+    Total = OBJECT_HEADER
+  End If
+  Node = NextClassField(Unit, 0)
   Do While (Node <> 0)
-    If (Unit.Nodes(Node).Kind = NODE_DIM) Then
+    IsStatic = (Unit.Nodes(Node).Parent <> Unit.Root)
+    If (IsStatic = Statics) Then
       If (Unit.Nodes(Node).Flags = TYPE_RECORD) Then
         Alignment = Unit.Nodes(Unit.Nodes(Node).Record).Offset
         Size = Unit.Nodes(Unit.Nodes(Node).Record).Size
@@ -4065,15 +4080,14 @@ Private Sub LayoutClass(Unit As SourceUnit)
       Unit.Nodes(Node).Offset = Total
       Total = (Total + Size)
     End If
-    Node = Unit.Nodes(Node).NextSibling
+    Node = NextClassField(Unit, Node)
   Loop
   Unit.Nodes(Unit.Root).Size = RoundUp(Total, 8)
 End Sub
 
-'Checks the fields and Static variables of a class (CheckClassFields). Returns False after recording an error.
+'Checks the fields of a class (CheckClassFields). Returns False after recording an error.
 Private Function CheckClassFieldTypes(Unit As SourceUnit) As Boolean
   Dim Node As Long
-  Dim Statement As Long
 
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
@@ -4084,17 +4098,6 @@ Private Function CheckClassFieldTypes(Unit As SourceUnit) As Boolean
           Exit Function
         End If
       End If
-    ElseIf IsProcedure(Unit, Node) Then
-      Statement = Unit.Nodes(Node).FirstChild
-      Do While (Statement <> 0)
-        If (Unit.Nodes(Statement).Kind = NODE_DIM) Then
-          If (Unit.Nodes(Statement).Link = VARIABLE_STATIC) Then
-            SetErrorAt Unit, Unit.Nodes(Statement).Token, "Static variables in a class are not supported yet."
-            Exit Function
-          End If
-        End If
-        Statement = NextInSource(Unit, Statement, Node)
-      Loop
     End If
     Node = Unit.Nodes(Node).NextSibling
   Loop

@@ -252,6 +252,8 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
       Exit Function
     End If
   Next Index
+  'The places of the Static variables of the classes' procedures, now that their types are known.
+  LayoutClassStatics Units, Count
 
   'The IR: every procedure of the program, and of the library those it calls (EmitProgram).
   ModulesIR = EmitProgram(Units, Count, (ModuleCount + 1), UsesDivide, UsesMemory)

@@ -1,5 +1,15 @@
 UBE: list of changes, newest first.
 
+- **0.0.131** (2026-12-13): Static in classes, and Static objects.
+  - A Static variable in a class's procedure (also every `Dim` of a Static Sub or Function, and one in a
+    Property) is kept per object, as in VB6: two objects count on their own. When the object ends, its
+    Class_Terminate runs, then its fields end, then its Statics in the order of the source (VB6, measured).
+  - Static object variables work: `Static X As <class>`, `As Object`, `As New` and arrays of them, in modules
+    and classes. In a module they end at the program's end with the other objects that are left.
+  - An object that holds itself through a Static (`Set Self = Me`) is a cycle the collector finds.
+  - The cases that expected "not supported yet" for these are gone; new cases class-static (VB6's output) and
+    class-static-memory (two million objects in 64 MB).
+
 - **0.0.130** (2026-12-13): console or windowed programs.
   - A project with `Console=Yes` makes a console program: started from a command prompt it uses that window,
     started on its own it gets a console window from Windows. Every other program, and a single `.bas` file,

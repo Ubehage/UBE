@@ -569,6 +569,63 @@ Public Function NextInSource(Unit As SourceUnit, ByVal Node As Long, ByVal Proce
   Loop
 End Function
 
+'Returns the field of a class's objects after Node (0: the first one; 0 after the last): the class's variables
+'(the module's Dims) in their order, then the Static variables of its procedures in the order of the source, as
+'VB6 keeps one of each per object and ends them in that order (measured 2026-12-13).
+Public Function NextClassField(Unit As SourceUnit, ByVal Node As Long) As Long
+  Dim Item As Long
+  Dim Procedure As Long
+
+  If (Node = 0) Then
+    Item = Unit.Nodes(Unit.Root).FirstChild
+  ElseIf (Unit.Nodes(Node).Parent = Unit.Root) Then
+    Item = Unit.Nodes(Node).NextSibling
+  Else
+    'A Static variable: the next one in its procedure, or in the procedures after it.
+    Procedure = Node
+    Do While (Unit.Nodes(Procedure).Parent <> Unit.Root)
+      Procedure = Unit.Nodes(Procedure).Parent
+    Loop
+    NextClassField = NextStaticVariable(Unit, Procedure, Node)
+    Exit Function
+  End If
+  Do While (Item <> 0)
+    If (Unit.Nodes(Item).Kind = NODE_DIM) Then
+      NextClassField = Item
+      Exit Function
+    End If
+    Item = Unit.Nodes(Item).NextSibling
+  Loop
+  NextClassField = NextStaticVariable(Unit, Unit.Nodes(Unit.Root).FirstChild, 0)
+End Function
+
+'Returns the Static variable after Node (0: from the start) in Procedure, else the first one of the procedures
+'after it among the module's nodes; 0 when there is none.
+Private Function NextStaticVariable(Unit As SourceUnit, ByVal Procedure As Long, ByVal Node As Long) As Long
+  Dim Statement As Long
+
+  Do While (Procedure <> 0)
+    If ((Unit.Nodes(Procedure).Kind = NODE_SUB) Or (Unit.Nodes(Procedure).Kind = NODE_FUNCTION)) Then
+      If (Node = 0) Then
+        Statement = Unit.Nodes(Procedure).FirstChild
+      Else
+        Statement = NextInSource(Unit, Node, Procedure)
+      End If
+      Do While (Statement <> 0)
+        If (Unit.Nodes(Statement).Kind = NODE_DIM) Then
+          If (Unit.Nodes(Statement).Link = VARIABLE_STATIC) Then
+            NextStaticVariable = Statement
+            Exit Function
+          End If
+        End If
+        Statement = NextInSource(Unit, Statement, Procedure)
+      Loop
+    End If
+    Node = 0
+    Procedure = Unit.Nodes(Procedure).NextSibling
+  Loop
+End Function
+
 'Adds a name token whose text is not in the source (a name copied from another module): its text goes after
 'the source. Line and Column say where it is in its own file. Returns the token.
 Public Function AddNameToken(Unit As SourceUnit, ByVal Text As String, ByVal Line As Long, ByVal Column As Long) As Long

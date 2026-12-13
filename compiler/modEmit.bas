@@ -227,7 +227,7 @@ Private Sub StartModule(Unit As SourceUnit, State As EmitState)
   State.RecordTypes = " "
   State.ArrayCopies = " "
   'The module's variables, and the Static ones of its procedures, live as long as the program and start at 0;
-  'a class's variables are the fields of each of its objects instead.
+  'a class's variables and the Static ones of its procedures are the fields of each of its objects instead.
   'A class of the library waits until something uses it (EmitProgram, ReferClass).
   If Unit.IsClass Then
     If ((Unit.FirstLibrary = 0) Or (Unit.Index < Unit.FirstLibrary)) Then EmitClassRoutines Unit, State
@@ -236,7 +236,7 @@ Private Sub StartModule(Unit As SourceUnit, State As EmitState)
   Do While (Node <> 0)
     If ((Unit.Nodes(Node).Kind = NODE_DIM) And (Not Unit.IsClass)) Then
       EmitLastingVariable Unit, State, Node
-    ElseIf ((Unit.Nodes(Node).Kind = NODE_SUB) Or (Unit.Nodes(Node).Kind = NODE_FUNCTION)) Then
+    ElseIf (((Unit.Nodes(Node).Kind = NODE_SUB) Or (Unit.Nodes(Node).Kind = NODE_FUNCTION)) And (Not Unit.IsClass)) Then
       Statement = Unit.Nodes(Node).FirstChild
       Do While (Statement <> 0)
         If (Unit.Nodes(Statement).Kind = NODE_DIM) Then
@@ -1505,7 +1505,8 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
     ElseIf (Unit.Nodes(Statement).Kind <> NODE_DIM) Then
       'Not a variable.
     ElseIf (Unit.Nodes(Statement).Link = VARIABLE_STATIC) Then
-      'A Static variable: it lives in the module (EmitLastingVariable) and keeps its value.
+      'A Static variable: it lives in the module (EmitLastingVariable), or in the object in a class (a field,
+      'EmitFieldPlaces), and keeps its value.
     ElseIf (Unit.Nodes(Statement).Link = PLACE_ADDRESS) Then
       'A With's place for a record that is used itself: its address (EmitWith).
       AddFrame State, 16
@@ -7169,15 +7170,16 @@ End Sub
 
 'Returns the IR name of a variable's memory, made from the number of its Dim node, so any name works: %v for
 'a variable of a procedure, @m<unit>.g for one of a module (this one or another), @m<unit>.k for a Static one
-'of a procedure, %a for a ByRef parameter (the address passed to it).
+'of a procedure, %f for a field of a class (a Static one of its procedures too), %a for a ByRef parameter (the
+'address passed to it).
 Private Function VariableName(Unit As SourceUnit, ByVal Declaration As Long) As String
   Dim Parent As Long
 
   Parent = Unit.Nodes(Declaration).Parent
   If ((Unit.Nodes(Declaration).Link = PARAMETER_BYREF) Or IsRecordValue(Unit, Declaration)) Then
     VariableName = "%a" & CStr(Declaration)
-  ElseIf ((Parent = Unit.Root) And Unit.IsClass) Then
-    'A field of a class: in the object, Me (EmitFieldPlaces).
+  ElseIf (Unit.IsClass And ((Parent = Unit.Root) Or (Unit.Nodes(Declaration).Link = VARIABLE_STATIC))) Then
+    'A field of a class, or a Static variable of its procedures: in the object, Me (EmitFieldPlaces).
     VariableName = "%f" & CStr(Declaration)
   ElseIf ((Parent = Unit.Root) Or (Unit.Nodes(Parent).Kind = NODE_FOREIGN)) Then
     VariableName = "@" & ModulePrefix(Unit, Declaration) & ".g" & CStr(NumberInModule(Unit, Declaration))
@@ -7202,16 +7204,15 @@ Private Function IsClassProcedure(Unit As SourceUnit, ByVal Procedure As Long) A
   IsClassProcedure = (Unit.Nodes(Procedure).Parent = Unit.Root)
 End Function
 
-'Writes the places of the fields of the object a class's procedure works on (%f<node>, in %me).
+'Writes the places of the fields of the object a class's procedure works on (%f<node>, in %me), the Static
+'variables of its procedures too (NextClassField).
 Private Sub EmitFieldPlaces(Unit As SourceUnit, State As EmitState)
   Dim Node As Long
 
-  Node = Unit.Nodes(Unit.Root).FirstChild
+  Node = NextClassField(Unit, 0)
   Do While (Node <> 0)
-    If (Unit.Nodes(Node).Kind = NODE_DIM) Then
-      AddLine State, "  %f" & CStr(Node) & " = getelementptr i8, ptr %me, i64 " & CStr(Unit.Nodes(Node).Offset)
-    End If
-    Node = Unit.Nodes(Node).NextSibling
+    AddLine State, "  %f" & CStr(Node) & " = getelementptr i8, ptr %me, i64 " & CStr(Unit.Nodes(Node).Offset)
+    Node = NextClassField(Unit, Node)
   Loop
 End Sub
 
@@ -8115,35 +8116,34 @@ Private Sub EmitClassRoutines(Unit As SourceUnit, State As EmitState)
   AddLine State, "  %value = ptrtoint ptr %p to i64"
   AddLine State, "  ret i64 %value"
   AddLine State, "}"
-  'Its fields, in the order they are declared (VB6, measured 2026-12-12): their Strings are given back, their
-  'objects lose a reference; an array's elements in their order, then a dynamic array's block; a record's
-  'members (also a Variant's) through its Type's free routine.
+  'Its fields, in the order they are declared, then the Static variables of its procedures in the order of the
+  'source (VB6, measured 2026-12-12 and 2026-12-13): their Strings are given back, their objects lose a
+  'reference; an array's elements in their order, then a dynamic array's block; a record's members (also a
+  'Variant's) through its Type's free routine.
   AddLine State, ""
   AddLine State, "define internal void " & Prefix & ".fields(ptr %ctx, ptr %me) {"
   AddLine State, "entry:"
   EmitFieldPlaces Unit, State
-  Node = Unit.Nodes(Unit.Root).FirstChild
+  Node = NextClassField(Unit, 0)
   Do While (Node <> 0)
-    If (Unit.Nodes(Node).Kind = NODE_DIM) Then
-      If (Unit.Nodes(Node).Bounds = DYNAMIC_BOUNDS) Then
-        If ElementsNeedRelease(Unit, Node) Then EmitReleaseDynamicElements Unit, State, Node, "%f" & CStr(Node)
-        AddLine State, "  call i32 @ube.array.erase(ptr %f" & CStr(Node) & ", ptr null)"
-      ElseIf (Unit.Nodes(Node).Bounds <> 0) Then
-        If ElementsNeedRelease(Unit, Node) Then EmitReleaseElements Unit, State, Node, "%f" & CStr(Node), "0", CStr(Unit.Nodes(Node).Size \ ElementBytes(Unit, Node)), False
-      ElseIf (Unit.Nodes(Node).Flags = TYPE_RECORD) Then
-        If RecordNeedsRoutines(Unit, Unit.Nodes(Node).Record) Then EmitFreeRecords Unit, State, Unit.Nodes(Node).Record, "%f" & CStr(Node), 1
-      ElseIf (Unit.Nodes(Node).Flags = TYPE_STRING) Then
-        If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
-        Temp = NewTemp(State)
-        AddLine State, "  " & Temp & " = load i64, ptr %f" & CStr(Node)
-        EmitFree State, Temp
-      ElseIf (Unit.Nodes(Node).Flags = TYPE_OBJECT) Then
-        Temp = NewTemp(State)
-        AddLine State, "  " & Temp & " = load i64, ptr %f" & CStr(Node)
-        AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Temp & ")"
-      End If
+    If (Unit.Nodes(Node).Bounds = DYNAMIC_BOUNDS) Then
+      If ElementsNeedRelease(Unit, Node) Then EmitReleaseDynamicElements Unit, State, Node, "%f" & CStr(Node)
+      AddLine State, "  call i32 @ube.array.erase(ptr %f" & CStr(Node) & ", ptr null)"
+    ElseIf (Unit.Nodes(Node).Bounds <> 0) Then
+      If ElementsNeedRelease(Unit, Node) Then EmitReleaseElements Unit, State, Node, "%f" & CStr(Node), "0", CStr(Unit.Nodes(Node).Size \ ElementBytes(Unit, Node)), False
+    ElseIf (Unit.Nodes(Node).Flags = TYPE_RECORD) Then
+      If RecordNeedsRoutines(Unit, Unit.Nodes(Node).Record) Then EmitFreeRecords Unit, State, Unit.Nodes(Node).Record, "%f" & CStr(Node), 1
+    ElseIf (Unit.Nodes(Node).Flags = TYPE_STRING) Then
+      If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+      Temp = NewTemp(State)
+      AddLine State, "  " & Temp & " = load i64, ptr %f" & CStr(Node)
+      EmitFree State, Temp
+    ElseIf (Unit.Nodes(Node).Flags = TYPE_OBJECT) Then
+      Temp = NewTemp(State)
+      AddLine State, "  " & Temp & " = load i64, ptr %f" & CStr(Node)
+      AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Temp & ")"
     End If
-    Node = Unit.Nodes(Node).NextSibling
+    Node = NextClassField(Unit, Node)
   Loop
   AddLine State, "  ret void"
   AddLine State, "}"
@@ -8151,22 +8151,21 @@ Private Sub EmitClassRoutines(Unit As SourceUnit, State As EmitState)
 End Sub
 
 'Writes a class's visit routine (@m<c>.visit(object, mode), EmitCollectorRoutines): every object its fields
-'hold, also in Variants, records and arrays (fixed and dynamic) of them, goes to @ube.gc.child with the mode.
+'hold (the Static variables of its procedures too), also in Variants, records and arrays (fixed and dynamic) of
+'them, goes to @ube.gc.child with the mode.
 Private Sub EmitVisitRoutine(Unit As SourceUnit, State As EmitState)
   Dim Node As Long
 
   AddLine State, ""
   AddLine State, "define internal void @m" & CStr(Unit.Index) & ".visit(ptr %me, i64 %mode) {"
   AddLine State, "entry:"
-  Node = Unit.Nodes(Unit.Root).FirstChild
+  Node = NextClassField(Unit, 0)
   Do While (Node <> 0)
-    If (Unit.Nodes(Node).Kind = NODE_DIM) Then
-      If CanHoldObject(Unit, Node, 0) Then
-        AddLine State, "  %f" & CStr(Node) & " = getelementptr i8, ptr %me, i64 " & CStr(Unit.Nodes(Node).Offset)
-        EmitVisitPlace Unit, State, Node, "%f" & CStr(Node), True
-      End If
+    If CanHoldObject(Unit, Node, 0) Then
+      AddLine State, "  %f" & CStr(Node) & " = getelementptr i8, ptr %me, i64 " & CStr(Unit.Nodes(Node).Offset)
+      EmitVisitPlace Unit, State, Node, "%f" & CStr(Node), True
     End If
-    Node = Unit.Nodes(Node).NextSibling
+    Node = NextClassField(Unit, Node)
   Loop
   AddLine State, "  ret void"
   AddLine State, "}"
