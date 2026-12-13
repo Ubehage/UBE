@@ -1,4 +1,4 @@
-# CStr of a Boolean is not supported yet (VB6 gives "True" or "False").
-compiler-exit = 1
-message = {source}(2,19): error:
-message = not supported yet
+# CStr of a Boolean is "True" or "False", also on a PC in another language (VB6; since 0.0.147, refused before).
+compiler-exit = 0
+no-message = yes
+program-exit = 1

@@ -1,0 +1,4 @@
+# Oct of a String is refused (VB6 would read it as a number when the program runs), as for Hex.
+compiler-exit = 1
+message = {source}(3,11): error:
+message = Oct needs a number as its first argument; this is a String

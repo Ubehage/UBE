@@ -229,6 +229,9 @@ Public Const STRING_FUNCTION_REPLACE As Long = 28       'Replace$(Text, Find, Wi
 Public Const STRING_FUNCTION_CHR As Long = 29           'Chr$(N): a Unicode character, 0 to 65535 (owner)
 Public Const STRING_FUNCTION_CHRA As Long = 30          'ChrA$(N): the character of the byte N in the PC's code page
 Public Const STRING_FUNCTION_ASCA As Long = 31          'AscA(S): the byte of S's first character in the PC's code page
+Public Const STRING_FUNCTION_OCT As Long = 32           'Oct$(N): the octal digits of a whole number
+Public Const STRING_FUNCTION_CSTR_STRING As Long = 33   'CStr of a String: a copy of it (set by the checks)
+Public Const STRING_FUNCTION_CSTR_BOOLEAN As Long = 34  'CStr of a Boolean: "True" or "False" (set by the checks)
 
 'UBE's built-in constants (VB6's): their places in SourceUnit.BuiltInConstants.
 Public Const BUILT_IN_VBCR As Long = 1
@@ -1008,6 +1011,12 @@ Public Function StringFunctionRoutine(ByVal Which As Long) As String
       StringFunctionRoutine = "StringErrorText"
     Case STRING_FUNCTION_HEX
       StringFunctionRoutine = "StringHex"
+    Case STRING_FUNCTION_OCT
+      StringFunctionRoutine = "StringOct"
+    Case STRING_FUNCTION_CSTR_STRING
+      StringFunctionRoutine = "StringCopy"
+    Case STRING_FUNCTION_CSTR_BOOLEAN
+      StringFunctionRoutine = "StringFromBoolean"
     Case STRING_FUNCTION_UCASE
       StringFunctionRoutine = "StringUpperCase"
     Case STRING_FUNCTION_LCASE

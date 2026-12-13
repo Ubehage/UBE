@@ -61,6 +61,9 @@ Private Declare Function FreeConsole Lib "kernel32" () As Long
 Private Declare Function SetStdHandle Lib "kernel32" (ByVal Which As Long, ByVal Handle As LongPtr) As Long
 Private Declare Function WideCharToMultiByte Lib "kernel32" (ByVal CodePage As Long, ByVal Flags As Long, ByVal Wide As LongPtr, ByVal WideCount As Long, ByVal Narrow As LongPtr, ByVal NarrowCount As Long, ByVal DefaultChar As LongPtr, ByVal UsedDefault As LongPtr) As Long
 Private Declare Function MultiByteToWideChar Lib "kernel32" (ByVal CodePage As Long, ByVal Flags As Long, ByVal Narrow As LongPtr, ByVal NarrowCount As Long, ByVal Wide As LongPtr, ByVal WideCount As Long) As Long
+Private Declare Function GetEnvironmentStringsW Lib "kernel32" () As LongPtr
+Private Declare Function FreeEnvironmentStringsW Lib "kernel32" (ByVal Block As LongPtr) As Long
+Private Declare Function GetCommandLineW Lib "kernel32" () As LongPtr
 
 'The process heap, found at the first block asked for.
 Private Heap As LongPtr
@@ -375,6 +378,45 @@ End Function
 'needs (StrConv with vbUnicode).
 Public Function PlatformFromAnsi(ByVal Source As LongPtr, ByVal Bytes As Long, ByVal Target As LongPtr, ByVal Count As Long) As Long
   PlatformFromAnsi = MultiByteToWideChar(0, 0, Source, Bytes, Target, Count)
+End Function
+
+'Returns the program's environment as Windows keeps it: each variable as "NAME=value" followed by ChrW$(0),
+'in Windows' order, Windows' own hidden ones ("=C:=C:\...") included; "" when Windows gives none.
+Public Function PlatformEnvironment() As String
+  Dim Block As LongPtr
+  Dim Count As LongLong
+  Dim Text As String
+
+  Block = GetEnvironmentStringsW()
+  If (Block = 0) Then Exit Function
+  'The block ends with an empty variable: two 0 characters in a row.
+  Do Until ((PeekInteger(Block + (Count * 2)) = 0) And (PeekInteger(Block + ((Count + 1) * 2)) = 0))
+    Count = (Count + 1)
+  Loop
+  If (Count > 0) Then
+    Text = String$((Count + 1), 0)
+    Call PlatformCopy(StrPtr(Text), Block, ((Count + 1) * 2))
+  End If
+  Call FreeEnvironmentStringsW(Block)
+  PlatformEnvironment = Text
+End Function
+
+'Returns the program's command line as Windows gives it, the program's own name first.
+Public Function PlatformCommandLine() As String
+  Dim Address As LongPtr
+  Dim Count As LongLong
+  Dim Text As String
+
+  Address = GetCommandLineW()
+  If (Address = 0) Then Exit Function
+  Do Until (PeekInteger(Address + (Count * 2)) = 0)
+    Count = (Count + 1)
+  Loop
+  If (Count > 0) Then
+    Text = String$(Count, 0)
+    Call PlatformCopy(StrPtr(Text), Address, (Count * 2))
+  End If
+  PlatformCommandLine = Text
 End Function
 
 'Returns a text setting of the user's locale (Kind: a LOCALE_ value), or "" when Windows has none.

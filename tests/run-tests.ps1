@@ -31,6 +31,7 @@
 #   program-input-open = yes   the made program's standard input is a pipe that stays open (after program-input,
 #                    if given) until the program ends, so a read past what was written would wait
 #   program-output-closed = yes   the made program's standard output is a pipe whose reading end is closed
+#   program-arguments = <text after the program's quoted path on its command line>    (default: none)
 #   program-console = yes   the made program runs on a console of its own that has no window (console-host.exe,
 #                    made by this script); program-output is then what that console shows: each line up to the
 #                    cursor without its trailing spaces, ending in LF. program-input is typed into the console.
@@ -539,7 +540,7 @@ function Invoke-Case([string]$Folder) {
                     if ($case['program-console-colors'] -eq 'yes') { $arguments += ' colors' }
                     $program = Invoke-Hidden (Get-ConsoleHost) $arguments 15000
                 } else {
-                    $program = Invoke-Hidden $output '' 10000 $inputBytes ($case['program-output-closed'] -eq 'yes') ($case['program-input-open'] -eq 'yes')
+                    $program = Invoke-Hidden $output ([string]$case['program-arguments']) 10000 $inputBytes ($case['program-output-closed'] -eq 'yes') ($case['program-input-open'] -eq 'yes')
                 }
             }
             if ($program.Stopped) {

@@ -1,4 +1,4 @@
-# CStr of a String is not supported yet (VB6 gives the same String).
-compiler-exit = 1
-message = {source}(2,19): error:
-message = not supported yet
+# CStr of a String gives the same String, a copy of its own (VB6; since 0.0.147, refused before).
+compiler-exit = 0
+no-message = yes
+program-exit = 1

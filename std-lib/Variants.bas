@@ -1463,11 +1463,11 @@ End Function
 
 'Returns the result of a string function given a Variant (the compiler calls it for each; Operation: the
 'function, 1 Mid, 2 Left, 3 Right, 4 InStr, 5 StrComp, 6 String, 7 Hex, 8 CStr, 9 CLng, 10 UCase, 11 LCase,
-'12 Trim, 13 LTrim, 14 RTrim, 15 Space; plus 100 times how many arguments were given; plus 1000 when it was
+'12 Trim, 13 LTrim, 14 RTrim, 15 Space, 16 Oct; plus 100 times how many arguments were given; plus 1000 when it was
 'written with $). Every argument comes as a Variant (Third is
 'Second again when there is none). As VB6 (measured 2026-12-11): Null where the function takes text gives
 'Null (written with $, error 94: VB6's $ functions give a String); Null where it takes a number is error 94,
-'and so is CStr or CLng of Null. Hex shows as many digits as the Variant's type has (Byte 2, Integer 4, Long 8,
+'and so is CStr or CLng of Null. Hex and Oct show as many digits as the Variant's type has (Byte 2, Integer 4, Long 8,
 'LongLong 16); a Single, Double, Currency, Date or String as a Long, or a LongLong when it does not fit one.
 Private Function VariantFunction(ByVal Operation As Long, First As Variant, Second As Variant, Third As Variant) As Variant
   Dim Code As Long
@@ -1520,24 +1520,25 @@ Private Function VariantFunction(ByVal Operation As Long, First As Variant, Seco
       Else
         VariantFunction = String$(Count, VariantToWhole(Second))
       End If
-    Case 7
+    Case 7, 16
+      'Hex (7) and Oct (16): as many digits as the Variant's type has.
       If (First.Kind = 1) Then GoTo GivesNull
       W = VariantToWhole(First)
       Select Case First.Kind
         Case 17
           By = W
-          VariantFunction = Hex$(By)
+          If (Code = 7) Then VariantFunction = Hex$(By) Else VariantFunction = Oct$(By)
         Case 0, 2, 11
           I = W
-          VariantFunction = Hex$(I)
+          If (Code = 7) Then VariantFunction = Hex$(I) Else VariantFunction = Oct$(I)
         Case 20
-          VariantFunction = Hex$(W)
+          If (Code = 7) Then VariantFunction = Hex$(W) Else VariantFunction = Oct$(W)
         Case Else
           If ((W >= (-2147483647 - 1)) And (W <= 2147483647)) Then
             L = W
-            VariantFunction = Hex$(L)
+            If (Code = 7) Then VariantFunction = Hex$(L) Else VariantFunction = Oct$(L)
           Else
-            VariantFunction = Hex$(W)
+            If (Code = 7) Then VariantFunction = Hex$(W) Else VariantFunction = Oct$(W)
           End If
       End Select
     Case 8

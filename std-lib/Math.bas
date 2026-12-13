@@ -6,6 +6,47 @@ Attribute VB_Name = "Math"
 'Currency here (RoundCurrency).
 Option Explicit
 
+'Rnd's seed (24 bits) Xor 327680, VB6's first seed, so that it starts as 0.
+Private RandomState As LongLong
+
+'Returns the next of VB6's random numbers, 0 or more and below 1 (VB6: Rnd, measured 2026-12-13: the same
+'numbers in the same order): the seed becomes (seed * &H43FD43FD + &HC39EC3) And &HFFFFFF, and the number is
+'seed / 2^24. Before that a negative Number sets the seed from its bits as a Single (Rnd(-1) always gives the
+'same number); 0 gives the last number again. Null: error 94, text that is no number error 13.
+Public Function Rnd(Optional ByVal Number As Single = 1) As Single
+  Dim Seed As LongLong
+  Dim Bits As LongLong
+
+  Seed = (RandomState Xor 327680)
+  If (Number < 0) Then
+    Bits = (PeekLong(VarPtr(Number)) And 4294967295)
+    Seed = ((Bits + (Bits \ 16777216)) And 16777215)
+  End If
+  If (Number <> 0) Then Seed = (((Seed * 1140671485) + 12820163) And 16777215)
+  RandomState = (Seed Xor 327680)
+  Rnd = (Seed / 16777216)
+End Function
+
+'Gives Rnd a new start from a number (VB6: Randomize, measured 2026-12-13): the high 32 bits of Number as a
+'Double, their two halves Xor-ed, become bits 8 to 23 of the seed. Without a number the seconds of Timer are
+'used. Null: error 94, text that is no number error 13.
+Public Sub Randomize(Optional ByVal Number As Variant)
+  Dim Value As Double
+  Dim High As LongLong
+  Dim Seed As LongLong
+
+  On Error GoTo Failed
+  If IsMissing(Number) Then Value = Timer() Else Value = Number
+  High = (PeekLong(VarPtr(Value) + 4) And 4294967295)
+  High = (((High \ 65536) Xor High) And 65535)
+  Seed = (RandomState Xor 327680)
+  Seed = ((Seed And 255) Or (High * 256))
+  RandomState = (Seed Xor 327680)
+  Exit Sub
+Failed:
+  Err.Raise Err.Number
+End Sub
+
 'Returns a number without its sign (VB6: Abs). The smallest LongLong has no positive counterpart: error 6
 '(Overflow), raised so the caller's statement fails.
 Public Function Abs(ByVal Number As LongLong) As LongLong

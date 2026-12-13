@@ -1530,11 +1530,25 @@ End Function
 'number shows Bits bits (8, 16, 32 or 64) in two's complement: its declared type's, or 64 for a number written
 'or calculated (owner, 2026-12-10). Without memory: error 7.
 Private Function StringHex(ByVal Number As LongLong, ByVal Bits As LongLong) As LongPtr
-  Dim Digits(0 To 15) As Integer
-  Dim Units(0 To 15) As Integer
+  StringHex = StringDigitsInBase(Number, Bits, 16)
+End Function
+
+'Returns the octal digits of a whole number (VB6: Oct$), as StringHex does the hex digits: a negative number
+'shows Bits bits in two's complement (Oct$ of an Integer -1 is "177777", of a LongLong -1 22 digits).
+Private Function StringOct(ByVal Number As LongLong, ByVal Bits As LongLong) As LongPtr
+  StringOct = StringDigitsInBase(Number, Bits, 8)
+End Function
+
+'Returns the digits of a whole number in Base (8 or 16), for StringHex and StringOct: upper case, without
+'leading zeros ("0" for 0); a negative number shows Bits bits (8, 16, 32 or 64) in two's complement. Without
+'memory: error 7.
+Private Function StringDigitsInBase(ByVal Number As LongLong, ByVal Bits As LongLong, ByVal Base As Long) As LongPtr
+  Dim Digits(0 To 21) As Integer
+  Dim Units(0 To 21) As Integer
   Dim Count As Long
   Dim Rest As LongLong
   Dim Power As LongLong
+  Dim Carry As LongLong
   Dim Digit As Long
   Dim Text As LongPtr
   Dim Index As Long
@@ -1547,13 +1561,14 @@ Private Function StringHex(ByVal Number As LongLong, ByVal Bits As LongLong) As 
     Next Index
     Rest = (Rest + Power)
   End If
-  'Four bits at a time from the right; a negative rest is moved on as if it had no sign (2^60 is 2^64 / 16).
+  'One digit at a time from the right; a negative rest is moved on as if it had no sign (2^64 / Base).
+  If (Base = 16) Then Carry = 1152921504606846976 Else Carry = 2305843009213693952
   Do
-    Digit = (Rest And 15)
+    Digit = (Rest And (Base - 1))
     If (Digit < 10) Then Digits(Count) = (48 + Digit) Else Digits(Count) = (55 + Digit)
     Count = (Count + 1)
-    Rest = ((Rest - Digit) \ 16)
-    If (Rest < 0) Then Rest = (Rest + 1152921504606846976)
+    Rest = ((Rest - Digit) \ Base)
+    If (Rest < 0) Then Rest = (Rest + Carry)
     If (Rest = 0) Then Exit Do
   Loop
   For Index = 0 To (Count - 1)
@@ -1562,7 +1577,7 @@ Private Function StringHex(ByVal Number As LongLong, ByVal Bits As LongLong) As 
   Text = StringMake(Count)
   If (Text = 0) Then Err.Raise 7
   Call PlatformCopy(Text, VarPtr(Units(0)), (Count * 2))
-  StringHex = Text
+  StringDigitsInBase = Text
 End Function
 
 'Returns the standard text of an error number (VB6's texts, measured 2026-12-10 for 1 to 65535): "" for 0,
@@ -2650,6 +2665,14 @@ End Function
 'Returns a Currency as Str writes it (StringStrText): " 1.5", "-.0001" (VB6, measured 2026-12-11).
 Private Function StringStrCurrency(ByVal Number As Currency) As String
   StringStrCurrency = StringStrText(CStr(Number))
+End Function
+
+'Returns a Boolean as CStr writes it, "True" for any value but 0, else "False" (VB6), as a new String.
+Private Function StringFromBoolean(ByVal Value As LongLong) As LongPtr
+  Dim Text As String
+
+  If (Value <> 0) Then Text = "True" Else Text = "False"
+  StringFromBoolean = StringCopy(StrPtr(Text))
 End Function
 
 'Returns True or False as Str writes it: "True" or "False" (VB6).

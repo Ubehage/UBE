@@ -2567,6 +2567,9 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
   Dim Record As String
   Dim TypeNode As Long
   Dim Held As String
+  Dim Kept As String
+  Dim KeptStart As Long
+  Dim KeptEnd As Long
 
   If (Unit.Nodes(CallNode).Holder <> 0) Then
     'A procedure of the object a variable holds (X.Run): that object, loaded after the stack check (EmitHeldObject).
@@ -2646,6 +2649,15 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
     AddLine State, "  " & Name & ".value = notail call " & Returns & " " & CalledName(Unit, State, Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
     EmitCall = Widened(State, Name & ".value", Unit.Nodes(Unit.Nodes(Procedure).Link).Flags)
   End If
+  'What follows the call before its raise check (freeing its arguments' Strings, unlocking arrays, letting go
+  'of objects) calls the library, whose own raise checks would take a raised error for theirs and clear it:
+  'the raising flag is kept aside meanwhile and put back before the check. Not written when nothing follows.
+  Kept = NewTemp(State)
+  KeptStart = State.Count
+  AddLine State, "  " & Kept & ".p = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
+  AddLine State, "  " & Kept & " = load i8, ptr " & Kept & ".p"
+  AddLine State, "  store i8 0, ptr " & Kept & ".p"
+  KeptEnd = State.Count
   If ((Unit.Nodes(CallNode).Kind = NODE_CALL) Or (Unit.Nodes(CallNode).FirstChild <> 0)) Then
     'The arrays whose elements it got are unlocked, also when it left by Err.Raise.
     Argument = Unit.Nodes(CallNode).FirstChild
@@ -2657,6 +2669,13 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
     EmitStringArgumentsDone Unit, State, CallNode
   End If
   If (Len(Held) > 0) Then AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Held & ")"
+  If (State.Count = KeptEnd) Then
+    State.Count = KeptStart
+  Else
+    AddLine State, "  " & Kept & ".now = load i8, ptr " & Kept & ".p"
+    AddLine State, "  " & Kept & ".both = or i8 " & Kept & ", " & Kept & ".now"
+    AddLine State, "  store i8 " & Kept & ".both, ptr " & Kept & ".p"
+  End If
   EmitRaisedCheck State, Name, Prefix
   If (Len(Saved) > 0) Then EmitRestoreError State, Saved
 End Function
@@ -3041,7 +3060,7 @@ End Sub
 'String goes into a temporary slot (%c<node>); a number (AscW, StrComp, InStr, CLng) is widened. StrComp's
 'third argument (vbBinaryCompare, checked) is left out, as InStrRev's fourth and Replace's sixth; InStr
 'without a start gets 1, InStrRev without one -1, Replace without a start 1 and without a count -1. CLng of a number calls
-'nothing: the number must fit a Long (else error 6). Err.Description is EmitErrText's. Hex$ gets the bits
+'nothing: the number must fit a Long (else error 6). Err.Description is EmitErrText's. Hex$ and Oct$ get the bits
 'a negative number shows (HexBits). Join gets the place of its array (the address of the
 'place that holds the address of the array's block). The arguments' temporary Strings are freed then.
 Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
@@ -3108,7 +3127,7 @@ Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Nod
   If ((Unit.Nodes(Node).Extra = STRING_FUNCTION_INSTRREV) And (Position = 2)) Then Arguments = Arguments & ", i64 -1"
   If ((Unit.Nodes(Node).Extra = STRING_FUNCTION_REPLACE) And (Position = 3)) Then Arguments = Arguments & ", i64 1"
   If ((Unit.Nodes(Node).Extra = STRING_FUNCTION_REPLACE) And (Position <= 4)) Then Arguments = Arguments & ", i64 -1"
-  If (Unit.Nodes(Node).Extra = STRING_FUNCTION_HEX) Then Arguments = Arguments & ", i64 " & CStr(HexBits(Unit, Unit.Nodes(Unit.Nodes(Node).FirstChild).FirstChild))
+  If ((Unit.Nodes(Node).Extra = STRING_FUNCTION_HEX) Or (Unit.Nodes(Node).Extra = STRING_FUNCTION_OCT)) Then Arguments = Arguments & ", i64 " & CStr(HexBits(Unit, Unit.Nodes(Unit.Nodes(Node).FirstChild).FirstChild))
   If StringFunctionGivesNumber(Unit.Nodes(Node).Extra) Then
     Result = EmitStringCall(Unit, State, FoldName(StringFunctionRoutine(Unit.Nodes(Node).Extra)), Arguments, Prefix)
     AddLine State, "  " & Result & ".wide = sext " & ReturnType(Unit, FindLibraryProcedure(Unit, "strings", FoldName(StringFunctionRoutine(Unit.Nodes(Node).Extra)))) & " " & Result & " to i128"
@@ -3187,7 +3206,7 @@ Private Sub EmitCharacterCode(Unit As SourceUnit, State As EmitState, ByVal Node
   State.Values(Node) = Code
 End Sub
 
-'Returns how many bits Hex$ shows of a negative number (Node: its argument's top node, checked): its declared
+'Returns how many bits Hex$ and Oct$ show of a negative number (Node: its argument's top node, checked): its declared
 'type's for a variable, an element, a member or a Function's value (VB6), else 64, a LongLong's, also for a
 'constant (owner, 2026-12-10, LANGUAGE.md).
 Private Function HexBits(Unit As SourceUnit, ByVal Node As Long) As Long

@@ -7139,6 +7139,8 @@ Private Function StringFunctionKind(ByVal Folded As String) As Long
       StringFunctionKind = STRING_FUNCTION_JOIN
     Case "hex", "hex$"
       StringFunctionKind = STRING_FUNCTION_HEX
+    Case "oct", "oct$"
+      StringFunctionKind = STRING_FUNCTION_OCT
     Case "ucase", "ucase$"
       StringFunctionKind = STRING_FUNCTION_UCASE
     Case "lcase", "lcase$"
@@ -7182,7 +7184,7 @@ End Function
 'Tells whether argument Position (1 is the first) of a string function is a String; the others are numbers.
 Private Function IsStringArgument(ByVal Which As Long, ByVal Position As Long) As Boolean
   Select Case Which
-    Case STRING_FUNCTION_CHRW, STRING_FUNCTION_CHR, STRING_FUNCTION_CHRA, STRING_FUNCTION_CSTR, STRING_FUNCTION_HEX, STRING_FUNCTION_SPACE
+    Case STRING_FUNCTION_CHRW, STRING_FUNCTION_CHR, STRING_FUNCTION_CHRA, STRING_FUNCTION_CSTR, STRING_FUNCTION_HEX, STRING_FUNCTION_OCT, STRING_FUNCTION_SPACE
       Exit Function
   End Select
   If (Which = STRING_FUNCTION_STRING) Then
@@ -7234,7 +7236,7 @@ Private Function CheckStringFunction(Unit As SourceUnit, ByVal CallNode As Long,
     Select Case Which
       Case STRING_FUNCTION_MID, STRING_FUNCTION_LEFT, STRING_FUNCTION_RIGHT, STRING_FUNCTION_INSTR, STRING_FUNCTION_INSTR_START, STRING_FUNCTION_STRCOMP, _
         STRING_FUNCTION_STRING, STRING_FUNCTION_HEX, STRING_FUNCTION_CSTR, STRING_FUNCTION_CLNG, STRING_FUNCTION_UCASE, STRING_FUNCTION_LCASE, _
-        STRING_FUNCTION_TRIM, STRING_FUNCTION_LTRIM, STRING_FUNCTION_RTRIM, STRING_FUNCTION_SPACE
+        STRING_FUNCTION_TRIM, STRING_FUNCTION_LTRIM, STRING_FUNCTION_RTRIM, STRING_FUNCTION_SPACE, STRING_FUNCTION_OCT
         CheckStringFunction = MakeVariantFunction(Unit, CallNode, Which, Given)
         Exit Function
     End Select
@@ -7283,12 +7285,8 @@ Private Function CheckStringFunction(Unit As SourceUnit, ByVal CallNode As Long,
       'A String is read as a number when the program runs; a number or a Boolean is only checked.
       If (Kinds(Top) <> VALUE_STRING) Then Which = STRING_FUNCTION_CLNG_NUMBER
     ElseIf ((Which = STRING_FUNCTION_CSTR) And (Kinds(Top) <> VALUE_NUMBER)) Then
-      If (Kinds(Top) = VALUE_STRING) Then
-        SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " of a String is not supported yet (VB6 gives the same String); use the String itself."
-      Else
-        SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " of a Boolean is not supported yet (VB6 gives ""True"" or ""False""); join it with & instead, as in (B & """")."
-      End If
-      Exit Function
+      'CStr of a String is a copy of it; of a Boolean "True" or "False" (VB6).
+      If (Kinds(Top) = VALUE_STRING) Then Which = STRING_FUNCTION_CSTR_STRING Else Which = STRING_FUNCTION_CSTR_BOOLEAN
     ElseIf ((Which = STRING_FUNCTION_STRING) And (Position = 2) And (Kinds(Top) <> VALUE_STRING)) Then
       'String$ with a character code (a Unicode character 0 to 65535, owner 2026-12-09).
       Which = STRING_FUNCTION_STRING_CODE
@@ -7374,12 +7372,12 @@ Private Function IsUnreadVariant(Unit As SourceUnit, ByVal Node As Long) As Bool
   End If
 End Function
 
-'Makes a call of Mid, Left, Right, InStr, StrComp, String, Hex, CStr, CLng, UCase, LCase, Trim, LTrim, RTrim
-'or Space (CallNode; Which: its STRING_FUNCTION_ value; Given: its number of arguments) with a Variant
+'Makes a call of Mid, Left, Right, InStr, StrComp, String, Hex, CStr, CLng, UCase, LCase, Trim, LTrim, RTrim,
+'Space or Oct (CallNode; Which: its STRING_FUNCTION_ value; Given: its number of arguments) with a Variant
 'argument a NODE_VARIANT_OPERATION that calls the library's VariantFunction: every argument is passed as a
 'Variant (a typed one in one of its own, its VarType in its NODE_ARGUMENT's Length), and it gives a Variant,
 'Null for Null where VB6 gives Null (only without $; LANGUAGE.md). Extra = 1000 + VariantFunction's code: the
-'function (1 to 15) + 100 * Given + 1000 for $. Returns False after recording an error.
+'function (1 to 16) + 100 * Given + 1000 for $. Returns False after recording an error.
 Private Function MakeVariantFunction(Unit As SourceUnit, ByVal CallNode As Long, ByVal Which As Long, ByVal Given As Long) As Boolean
   Dim Procedure As Long
   Dim Code As Long
@@ -7421,6 +7419,8 @@ Private Function MakeVariantFunction(Unit As SourceUnit, ByVal CallNode As Long,
       Code = 13
     Case STRING_FUNCTION_RTRIM
       Code = 14
+    Case STRING_FUNCTION_OCT
+      Code = 16
     Case Else
       Code = 15
   End Select
@@ -7548,7 +7548,7 @@ Private Function OrdinalWord(ByVal Position As Long) As String
 End Function
 
 'Tells whether a string function takes Given arguments: Mid$, StrComp and InStr 2 or 3, Left$, Right$ and
-'String$ 2, AscW, ChrW$, CStr, CLng, Hex$, UCase$, LCase$, Trim$, LTrim$, RTrim$, Space$ and StrReverse$ 1, Join 1 or 2,
+'String$ 2, AscW, ChrW$, CStr, CLng, Hex$, Oct$, UCase$, LCase$, Trim$, LTrim$, RTrim$, Space$ and StrReverse$ 1, Join 1 or 2,
 'InStrRev 2 to 4, Replace$ 3 to 6.
 Private Function IsStringFunctionCount(ByVal Which As Long, ByVal Given As Long) As Boolean
   Select Case Which
@@ -7556,7 +7556,7 @@ Private Function IsStringFunctionCount(ByVal Which As Long, ByVal Given As Long)
       IsStringFunctionCount = ((Given = 2) Or (Given = 3))
     Case STRING_FUNCTION_ASCW, STRING_FUNCTION_CHRW, STRING_FUNCTION_CSTR, STRING_FUNCTION_CLNG, STRING_FUNCTION_HEX, STRING_FUNCTION_UCASE, _
       STRING_FUNCTION_LCASE, STRING_FUNCTION_TRIM, STRING_FUNCTION_LTRIM, STRING_FUNCTION_RTRIM, STRING_FUNCTION_SPACE, STRING_FUNCTION_STRREVERSE, _
-      STRING_FUNCTION_CHR, STRING_FUNCTION_CHRA, STRING_FUNCTION_ASCA
+      STRING_FUNCTION_CHR, STRING_FUNCTION_CHRA, STRING_FUNCTION_ASCA, STRING_FUNCTION_OCT
       IsStringFunctionCount = (Given = 1)
     Case STRING_FUNCTION_JOIN
       IsStringFunctionCount = ((Given = 1) Or (Given = 2))
@@ -7598,6 +7598,8 @@ Private Sub ReportStringFunctionArguments(Unit As SourceUnit, ByVal Token As Lon
       Needed = " takes 1 argument: the number or String it makes a Long, as in " & Name & "(S)"
     Case STRING_FUNCTION_HEX
       Needed = " takes 1 argument: the whole number whose hex digits it gives, as in " & Name & "(255)"
+    Case STRING_FUNCTION_OCT
+      Needed = " takes 1 argument: the whole number whose octal digits it gives, as in " & Name & "(8)"
     Case STRING_FUNCTION_UCASE, STRING_FUNCTION_LCASE
       Needed = " takes 1 argument: the String it changes the case of, as in " & Name & "(S)"
     Case STRING_FUNCTION_TRIM, STRING_FUNCTION_LTRIM, STRING_FUNCTION_RTRIM

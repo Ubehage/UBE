@@ -1,5 +1,19 @@
 UBE: list of changes, newest first.
 
+- **0.0.147** (2026-12-13): Oct, IIf, Rnd, Randomize, Environ, Command; CStr of Strings and Booleans.
+  - `Oct` and `Oct$` work as `Hex` does, in base 8: `Oct$(8)` is "10", an Integer -1 "177777".
+  - `IIf(Condition, A, B)` as in VB6: both parts are worked out first, the value keeps its part's type,
+    objects included; Null as the condition counts as False.
+  - `Rnd` and `Randomize` give the same numbers as VB6, in the same order; `Rnd(0)` repeats the last number,
+    `Rnd` of a negative number starts over from it, `Randomize` alone starts from the clock.
+  - `Environ("PATH")` gives an environment variable's value, `Environ(1)` the first variable as
+    "NAME=value". Unlike VB6 there is no limit at 255, and the text is Unicode.
+  - `Command` gives what the program was started with after its own name.
+  - `CStr` of a String gives the String, of a Boolean "True" or "False"; both were refused before.
+  - Fixed: when a Function left by Err.Raise and its call had something to clean up afterwards (a Variant
+    made for an argument, a ByRef String given an expression, an element of a dynamic array passed ByRef),
+    the caller's statement went on with 0 instead of failing. It now fails, as in VB6.
+
 - **0.0.146** (2026-12-13): records over 64 KB.
   - A record may be up to 2 GB, as an array; VB6 refuses one over 64 KB (Fixed or static data can't be larger
     than 64K), a 32-bit limit, and so did UBE ("not supported yet"). A record of 2 GB or more says "With M,
