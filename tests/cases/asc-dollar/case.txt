@@ -1,0 +1,4 @@
+# VB6 has no Asc$: the type character $ on it is refused. (0.0.136)
+source = Program.UBE
+compiler-exit = 1
+message = Module1.bas(6,7): error: The type character $ on Asc is not supported yet; only UBE's string functions take it: Mid$, Left$, Right$, Chr$, ChrW$, ChrA$, String$, Hex$, Str$, UCase$, LCase$, Trim$, LTrim$, RTrim$, Space$, StrReverse$, Replace$, Date$ and Time$.

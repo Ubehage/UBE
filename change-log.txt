@@ -1,5 +1,19 @@
 UBE: list of changes, newest first.
 
+- **0.0.136** (2026-12-13): Chr and Asc, and the new ChrA and AscA.
+  - `Chr(N)` and `Chr$(N)` give the Unicode character N, 0 to 65535, the same on every PC (the owner's
+    choice): `Chr(128)` is U+0080 and `Chr(256)` is U+0100, where VB6 reads 128 to 255 through the PC's code page
+    and gives error 5 from 256. `Asc(S)` gives the Unicode code of S's first character, as `AscW`: 0 to 65535,
+    a Long (`Asc(ChrW(8364))`, the euro sign, is 8364; VB6 gives 128).
+  - New, UBE's own: `ChrA(N)` / `ChrA$(N)` and `AscA(S)` work as VB6's `Chr` and `Asc`, through the PC's code
+    page: `ChrA(128)` is the euro sign and `AscA` of it 128 on a Western PC. ChrA takes 0 to 255; AscA gives the
+    closest character the code page has, as VB6 does (`AscA(ChrW(257))` is 97, "a"), and 63 ("?") when there is none.
+  - Otherwise as VB6, measured: a number outside the range is error 5, a half rounds to even (`Chr(65.5)` is
+    "B"), Null in a Variant is error 94, an empty String is error 5 for Asc and AscA, and a Variant is read
+    as the number or text they take.
+  - New cases chr-asc (VB6's output with the owner's Unicode choice), chra-asca (VB6's Chr and Asc on this
+    PC, code page 1252), chr-asc-no-leak, own-chra-wins and five refusals.
+
 - **0.0.135** (2026-12-13): StrReverse, InStrRev and Replace.
   - `StrReverse(S)` and `StrReverse$(S)` turn a String around, character by character.
   - `InStrRev(S, Find[, Start[, vbBinaryCompare]])` gives where Find is last found, searching back from Start

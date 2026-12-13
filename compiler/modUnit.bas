@@ -222,6 +222,9 @@ Public Const STRING_FUNCTION_SPACE As Long = 25         'Space$(N)
 Public Const STRING_FUNCTION_STRREVERSE As Long = 26    'StrReverse$(S)
 Public Const STRING_FUNCTION_INSTRREV As Long = 27      'InStrRev(Text, Part[, Start[, vbBinaryCompare]])
 Public Const STRING_FUNCTION_REPLACE As Long = 28       'Replace$(Text, Find, With[, Start[, Count[, vbBinaryCompare]]])
+Public Const STRING_FUNCTION_CHR As Long = 29           'Chr$(N): a Unicode character, 0 to 65535 (owner)
+Public Const STRING_FUNCTION_CHRA As Long = 30          'ChrA$(N): the character of the byte N in the PC's code page
+Public Const STRING_FUNCTION_ASCA As Long = 31          'AscA(S): the byte of S's first character in the PC's code page
 
 'UBE's built-in constants (VB6's): their places in SourceUnit.BuiltInConstants.
 Public Const BUILT_IN_VBCR As Long = 1
@@ -957,15 +960,22 @@ Public Function StringFunctionRoutine(ByVal Which As Long) As String
       StringFunctionRoutine = "StringFindLast"
     Case STRING_FUNCTION_REPLACE
       StringFunctionRoutine = "StringReplace"
+    Case STRING_FUNCTION_CHR
+      StringFunctionRoutine = "StringChr"
+    Case STRING_FUNCTION_CHRA
+      StringFunctionRoutine = "StringChrA"
+    Case STRING_FUNCTION_ASCA
+      StringFunctionRoutine = "StringAscA"
     Case Else
       StringFunctionRoutine = "StringRepeat"
   End Select
 End Function
 
-'Tells whether a string function (Which: a STRING_FUNCTION_ value) gives a number: AscW, StrComp, InStr, InStrRev and CLng.
+'Tells whether a string function (Which: a STRING_FUNCTION_ value) gives a number: AscW (and Asc), AscA, StrComp, InStr, InStrRev and
+'CLng.
 Public Function StringFunctionGivesNumber(ByVal Which As Long) As Boolean
   Select Case Which
-    Case STRING_FUNCTION_ASCW, STRING_FUNCTION_STRCOMP, STRING_FUNCTION_INSTR, STRING_FUNCTION_INSTR_START, STRING_FUNCTION_INSTRREV, STRING_FUNCTION_CLNG, STRING_FUNCTION_CLNG_NUMBER
+    Case STRING_FUNCTION_ASCW, STRING_FUNCTION_ASCA, STRING_FUNCTION_STRCOMP, STRING_FUNCTION_INSTR, STRING_FUNCTION_INSTR_START, STRING_FUNCTION_INSTRREV, STRING_FUNCTION_CLNG, STRING_FUNCTION_CLNG_NUMBER
       StringFunctionGivesNumber = True
   End Select
 End Function

@@ -183,6 +183,43 @@ Private Function StringChrW(ByVal Code As LongLong) As LongPtr
   StringChrW = Text
 End Function
 
+'Returns a String of the one Unicode character whose code is Code, 0 to 65535, the same on every PC (Chr$;
+'owner, 2026-12-13: "I choose Unicode."; VB6 reads 128 to 255 through the PC's code page). Anything else is
+'error 5 (VB6 for -1 and 256). Without memory: error 7.
+Private Function StringChr(ByVal Code As LongLong) As LongPtr
+  If ((Code < 0) Or (Code > 65535)) Then Err.Raise 5
+  StringChr = StringChrW(Code)
+End Function
+
+'Returns a String of the character that the byte Code, 0 to 255, is in the PC's code page (ChrA$, UBE's own:
+'VB6's Chr; owner, 2026-12-13: "Then let's make ChrA for classic 0-255 ASCII." and "The PC's code page"). A
+'byte the code page has no character for gives "?". Anything outside 0 to 255 is error 5. Without memory:
+'error 7.
+Private Function StringChrA(ByVal Code As LongLong) As LongPtr
+  Dim Narrow As Long
+  Dim Unit As Long
+
+  If ((Code < 0) Or (Code > 255)) Then Err.Raise 5
+  Narrow = Code
+  If (PlatformFromAnsi(VarPtr(Narrow), 1, VarPtr(Unit), 1) <> 1) Then Unit = 63
+  StringChrA = StringChrW(Unit And 65535)
+End Function
+
+'Returns the byte that the first character of Text is in the PC's code page, 0 to 255 (AscA, UBE's own: VB6's
+'Asc; owner, 2026-12-13). The system's closest character is taken where the code page has no such one, as VB6
+'does ("a" for U+0101 on a Western PC); one it cannot write as one byte gives 63, "?". An empty String is
+'error 5 (VB6).
+Private Function StringAscA(ByVal Text As LongPtr) As Long
+  Dim Narrow As Long
+
+  If (Text = 0) Then Err.Raise 5
+  If (PlatformToAnsi(Text, 1, VarPtr(Narrow), 4) = 1) Then
+    StringAscA = (Narrow And 255)
+  Else
+    StringAscA = 63
+  End If
+End Function
+
 'Returns a String of Count times the first character of Text (VB6: String$ with a String). A count below 0
 'or an empty Text is error 5 (VB6). Without memory: error 7.
 Private Function StringRepeat(ByVal Count As LongLong, ByVal Text As LongPtr) As LongPtr

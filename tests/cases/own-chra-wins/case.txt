@@ -1,0 +1,4 @@
+# A program's own ChrA and a variable named AscA win over UBE's (0.0.136).
+compiler-exit = 0
+program-exit = 0
+program-output = output.txt

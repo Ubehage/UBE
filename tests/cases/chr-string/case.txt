@@ -1,0 +1,4 @@
+# Chr of a String is refused (VB6 reads "65" as a number when the program runs). (0.0.136)
+source = Program.UBE
+compiler-exit = 1
+message = Module1.bas(6,11): error: Chr needs a number as its first argument; this is a String (VB6 would read it as a number when the program runs, LANGUAGE.md).

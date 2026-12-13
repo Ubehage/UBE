@@ -6673,7 +6673,7 @@ Private Function StringFunctionKind(ByVal Folded As String) As Long
       StringFunctionKind = STRING_FUNCTION_LEFT
     Case "right", "right$"
       StringFunctionKind = STRING_FUNCTION_RIGHT
-    Case "ascw"
+    Case "ascw", "asc"
       StringFunctionKind = STRING_FUNCTION_ASCW
     Case "chrw", "chrw$"
       StringFunctionKind = STRING_FUNCTION_CHRW
@@ -6709,6 +6709,12 @@ Private Function StringFunctionKind(ByVal Folded As String) As Long
       StringFunctionKind = STRING_FUNCTION_INSTRREV
     Case "replace", "replace$"
       StringFunctionKind = STRING_FUNCTION_REPLACE
+    Case "chr", "chr$"
+      StringFunctionKind = STRING_FUNCTION_CHR
+    Case "chra", "chra$"
+      StringFunctionKind = STRING_FUNCTION_CHRA
+    Case "asca"
+      StringFunctionKind = STRING_FUNCTION_ASCA
   End Select
 End Function
 
@@ -6727,7 +6733,10 @@ End Function
 
 'Tells whether argument Position (1 is the first) of a string function is a String; the others are numbers.
 Private Function IsStringArgument(ByVal Which As Long, ByVal Position As Long) As Boolean
-  If ((Which = STRING_FUNCTION_CHRW) Or (Which = STRING_FUNCTION_CSTR) Or (Which = STRING_FUNCTION_HEX) Or (Which = STRING_FUNCTION_SPACE)) Then Exit Function
+  Select Case Which
+    Case STRING_FUNCTION_CHRW, STRING_FUNCTION_CHR, STRING_FUNCTION_CHRA, STRING_FUNCTION_CSTR, STRING_FUNCTION_HEX, STRING_FUNCTION_SPACE
+      Exit Function
+  End Select
   If (Which = STRING_FUNCTION_STRING) Then
     IsStringArgument = (Position = 2)
   ElseIf (Which = STRING_FUNCTION_STRCOMP) Or (Which = STRING_FUNCTION_INSTR) Or (Which = STRING_FUNCTION_JOIN) Or (Which = STRING_FUNCTION_INSTRREV) Then
@@ -7067,7 +7076,8 @@ Private Function IsStringFunctionCount(ByVal Which As Long, ByVal Given As Long)
     Case STRING_FUNCTION_MID, STRING_FUNCTION_STRCOMP, STRING_FUNCTION_INSTR
       IsStringFunctionCount = ((Given = 2) Or (Given = 3))
     Case STRING_FUNCTION_ASCW, STRING_FUNCTION_CHRW, STRING_FUNCTION_CSTR, STRING_FUNCTION_CLNG, STRING_FUNCTION_HEX, STRING_FUNCTION_UCASE, _
-      STRING_FUNCTION_LCASE, STRING_FUNCTION_TRIM, STRING_FUNCTION_LTRIM, STRING_FUNCTION_RTRIM, STRING_FUNCTION_SPACE, STRING_FUNCTION_STRREVERSE
+      STRING_FUNCTION_LCASE, STRING_FUNCTION_TRIM, STRING_FUNCTION_LTRIM, STRING_FUNCTION_RTRIM, STRING_FUNCTION_SPACE, STRING_FUNCTION_STRREVERSE, _
+      STRING_FUNCTION_CHR, STRING_FUNCTION_CHRA, STRING_FUNCTION_ASCA
       IsStringFunctionCount = (Given = 1)
     Case STRING_FUNCTION_JOIN
       IsStringFunctionCount = ((Given = 1) Or (Given = 2))
@@ -7118,6 +7128,12 @@ Private Sub ReportStringFunctionArguments(Unit As SourceUnit, ByVal Token As Lon
     Case STRING_FUNCTION_JOIN
       Needed = " takes 1 or 2 arguments: the name of a String array and, if wanted, the String to put between its elements (a space " & _
         "when it is left out), as in " & Name & "(A, "","")"
+    Case STRING_FUNCTION_CHR
+      Needed = " takes 1 argument: the code of the Unicode character it gives (0 to 65535), as in " & Name & "(65)"
+    Case STRING_FUNCTION_CHRA
+      Needed = " takes 1 argument: the byte (0 to 255) whose character in the PC's code page it gives, as in " & Name & "(128)"
+    Case STRING_FUNCTION_ASCA
+      Needed = " takes 1 argument: the String whose first character's byte in the PC's code page it gives, as in " & Name & "(S)"
     Case STRING_FUNCTION_STRREVERSE
       Needed = " takes 1 argument: the String it turns around, as in " & Name & "(S)"
     Case STRING_FUNCTION_INSTRREV

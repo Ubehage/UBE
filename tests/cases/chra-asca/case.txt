@@ -1,0 +1,4 @@
+# ChrA and AscA through the PC's code page, as VB6's Chr and Asc (0.0.136); passes on code page 1252 only.
+compiler-exit = 0
+program-exit = 0
+program-output = output.txt
