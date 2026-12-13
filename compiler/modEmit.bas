@@ -5516,6 +5516,16 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
           If Not IsPassedByReference(Unit, Node, Top) Then EmitConvert Unit, State, Node, Prefix
         End If
       End If
+    ElseIf (Unit.Nodes(Node).Wanted = WANTED_BYTE_OF_BOOLEAN) Then
+      'A Boolean stored into a Byte: 255 for any value but 0 (VB6).
+      If (Len(State.Values(Node)) > 0) Then
+        If Not IsPassedByReference(Unit, Node, Top) Then
+          Operation = NewTemp(State)
+          AddLine State, "  " & Operation & ".set = icmp ne i128 " & State.Values(Node) & ", 0"
+          AddLine State, "  " & Operation & " = select i1 " & Operation & ".set, i128 255, i128 0"
+          State.Values(Node) = Operation
+        End If
+      End If
     End If
   Next Node
 End Sub

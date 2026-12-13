@@ -1,5 +1,5 @@
 Attribute VB_Name = "Math"
-'VB6's functions on numbers (VBA.Math, and CDbl, CSng and CInt of VBA.Conversion), as UBE library code. The
+'VB6's functions on numbers (VBA.Math, and CDbl, CSng, CInt, CBool, CByte and CLngLng of VBA.Conversion), as UBE library code. The
 'Public ones take whole numbers (LongLong); for a Single or Double the compiler calls the version for that type
 'instead (AbsDouble, AbsSingle, AbsCurrency and the like), which keeps the fraction and gives that type, as VB6
 'does. Round of a Single or Double is in Strings (StringRoundDouble), beside the decimal digits it works on; of a
@@ -61,6 +61,24 @@ End Function
 Public Function CInt(ByVal Number As Double) As Integer
   If Not ((Number >= -32768.5) And (Number < 32767.5)) Then Err.Raise 6
   CInt = Number
+End Function
+
+'Returns a value as a Boolean (VB6: CBool): True for any number but 0, text read as storing it does ("True",
+'"False", a number; else error 13), Null error 94. The conversion is the parameter's store.
+Public Function CBool(ByVal Value As Boolean) As Boolean
+  CBool = Value
+End Function
+
+'Returns a value as a Byte (VB6: CByte): a fraction rounded half to even, True 255 (VB6), text read as a number;
+'one outside 0 to 255 is error 6, Null error 94. The conversion is the parameter's store.
+Public Function CByte(ByVal Value As Byte) As Byte
+  CByte = Value
+End Function
+
+'Returns a value as a LongLong (64-bit VBA: CLngLng; VB6 has none): a fraction rounded half to even, text read
+'as a number; one outside a LongLong is error 6, Null error 94. The conversion is the parameter's store.
+Public Function CLngLng(ByVal Value As LongLong) As LongLong
+  CLngLng = Value
 End Function
 
 'Returns a Double without its sign (Abs of a Double).

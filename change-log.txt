@@ -1,5 +1,19 @@
 UBE: list of changes, newest first.
 
+- **0.0.138** (2026-12-13): CBool, CByte, CLngLng and CVar; True into a Byte is 255.
+  - New: `CBool`, `CByte`, `CLngLng` and `CVar`, as VB6 (measured). They convert as storing into that type does:
+    `CBool("false")` is False, `CByte(2.5)` 2, `CByte(256)` error 6, `CBool("yes")` error 13, Null error 94
+    (`CVar(Null)` stays Null). `CLngLng` (VB6 has none) covers the whole 64-bit range. `CVar` of an object
+    gives a Variant holding it.
+  - Changed: a Boolean stored into a Byte gives 255 for True, as VB6 does (the owner's choice): `B = True`,
+    `B = (1 < 2)`, `CByte(True)`, a Variant's True, a ByVal parameter, a Const. Until now it was error 6. The
+    number -1 is still error 6.
+  - Kept as UBE has it (the owner's choice): spaces around "True" or "False" in text are allowed
+    (`CBool(" True ")` is True; VB6 gives error 13). Text uses a point on every PC (`CByte("2.5")` is 2).
+  - New cases conversion-functions (VB6's output with those choices), boolean-into-byte and
+    boolean-into-byte-places (VB6's output), clnglng, cvar-object (VB6's output), conversion-no-leak,
+    own-cbool-wins and five refusals; logic-true-into-byte now expects 255.
+
 - **0.0.137** (2026-12-13): ChrA and AscA always use Windows-1252.
   - `ChrA` and `AscA` now use the Windows-1252 table (the one ascii-code.com shows) on every PC, whatever its
     language: `ChrA(128)` is the euro sign everywhere. In 0.0.136 they followed the PC's code page, as VB6.

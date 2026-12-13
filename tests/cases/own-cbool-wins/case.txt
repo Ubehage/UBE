@@ -1,0 +1,4 @@
+# A program's own CBool and a variable named CVar win over UBE's (0.0.138).
+compiler-exit = 0
+program-exit = 0
+program-output = output.txt

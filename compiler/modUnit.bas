@@ -189,9 +189,11 @@ Public Const NODE_TYPEOF As Long = 84     'TypeOf <object> Is <class>: True when
 'Integer or Boolean (a Single with one stays a Single, VB6); TYPE_SINGLE and TYPE_DOUBLE a floating-point
 'number. Wanted is what its user needs: 0 a whole number (a Single or Double is rounded half to even, error 6
 'when it does not fit 128 bits), TYPE_SINGLE or TYPE_DOUBLE that number (a whole number is converted), or
-'TYPE_BOOLEAN a whole number that is -1 for any value but 0 (If D Then, a Boolean = D). The emitter converts
+'TYPE_BOOLEAN a whole number that is -1 for any value but 0 (If D Then, a Boolean = D), or WANTED_BYTE_OF_BOOLEAN
+'a Boolean stored into a Byte: 255 for any value but 0 (VB6, measured; owner 2026-12-13). The emitter converts
 'every node's value from its Numeric to its Wanted right after working it out.
 Public Const NUMERIC_SMALL As Long = 1
+Public Const WANTED_BYTE_OF_BOOLEAN As Long = -1
 
 'Extra of NODE_STRING_FUNCTION: which function.
 Public Const STRING_FUNCTION_MID As Long = 1
@@ -881,6 +883,8 @@ Public Function VariantReadRoutine(ByVal Reading As Long) As String
       VariantReadRoutine = "varianttypeofobject"
     Case TYPE_BOOLEAN
       VariantReadRoutine = "varianttoboolean"
+    Case TYPE_BYTE
+      VariantReadRoutine = "varianttobyte"
     Case TYPE_SINGLE
       VariantReadRoutine = "varianttosingle"
     Case TYPE_DOUBLE

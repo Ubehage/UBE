@@ -2656,7 +2656,7 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
           If (Unit.Nodes(Statement).Kind <> NODE_FOR_VALUE) Then
             Unit.Nodes(Unit.Nodes(Statement).Extra).Wanted = TYPE_BOOLEAN
           Else
-            SetStoreWanted Unit, Unit.Nodes(Statement).Extra, Unit.Nodes(Unit.Nodes(Unit.Nodes(Statement).Parent).Link).Flags
+            SetStoreWanted Unit, Unit.Nodes(Statement).Extra, Unit.Nodes(Unit.Nodes(Unit.Nodes(Statement).Parent).Link).Flags, Scope.TopKind
           End If
         End If
     End Select
@@ -4241,11 +4241,11 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
   If (Target <> 0) Then
     If (Scope.TopKind = VALUE_STRING) Then
       Unit.Nodes(Statement).Size = CONVERT_TO_NUMBER
-      CheckAssignment = CheckNumberStore(Unit, Statement, Unit.Nodes(Statement).Extra, TargetType)
+      CheckAssignment = CheckNumberStore(Unit, Statement, Unit.Nodes(Statement).Extra, TargetType, Scope.TopKind)
       Exit Function
     End If
   End If
-  CheckAssignment = CheckNumberStore(Unit, Statement, Unit.Nodes(Statement).Extra, TargetType)
+  CheckAssignment = CheckNumberStore(Unit, Statement, Unit.Nodes(Statement).Extra, TargetType, Scope.TopKind)
 End Function
 
 'Checks <array> = <value> (Statement; Target: its variable, Member: the array's Dim or member). A dynamic array
@@ -4375,8 +4375,8 @@ End Function
 'Checks the store of a number (the expression whose top node is Value, checked) into a number variable or element
 'of type TargetType by an assignment (Statement): a lone number that cannot fit is refused (CheckLoneNumber), a
 'String read as a Single or Double needs StringToDouble and StringToSingle; sets what the value is stored as
-'(SetStoreWanted). Returns False after recording an error.
-Private Function CheckNumberStore(Unit As SourceUnit, ByVal Statement As Long, ByVal Value As Long, ByVal TargetType As Long) As Boolean
+'(SetStoreWanted; Kind: the value's VALUE_). Returns False after recording an error.
+Private Function CheckNumberStore(Unit As SourceUnit, ByVal Statement As Long, ByVal Value As Long, ByVal TargetType As Long, ByVal Kind As Long) As Boolean
   If (Unit.Nodes(Statement).Size = CONVERT_TO_NUMBER) Then
     If (TargetType = TYPE_DATE) Then
       If Not RequireDateText(Unit, ExpressionStart(Unit, Value)) Then Exit Function
@@ -4388,7 +4388,7 @@ Private Function CheckNumberStore(Unit As SourceUnit, ByVal Statement As Long, B
     CheckNumberStore = True
     Exit Function
   End If
-  SetStoreWanted Unit, Value, TargetType
+  SetStoreWanted Unit, Value, TargetType, Kind
   CheckNumberStore = CheckLoneNumber(Unit, Value, TargetType)
 End Function
 
@@ -4721,10 +4721,10 @@ Private Function CheckElementAssignment(Unit As SourceUnit, Scope As NameScope, 
   If IsStringNode(Unit, Value) Then
     'A String stored in a number element is read as a number (any store converts, owner 2026-12-09).
     Unit.Nodes(Statement).Size = CONVERT_TO_NUMBER
-    CheckElementAssignment = CheckNumberStore(Unit, Statement, Value, ReferenceType(Unit, Statement))
+    CheckElementAssignment = CheckNumberStore(Unit, Statement, Value, ReferenceType(Unit, Statement), Scope.TopKind)
     Exit Function
   End If
-  CheckElementAssignment = CheckNumberStore(Unit, Statement, Value, ReferenceType(Unit, Statement))
+  CheckElementAssignment = CheckNumberStore(Unit, Statement, Value, ReferenceType(Unit, Statement), Scope.TopKind)
 End Function
 
 'Puts the line labels of a procedure into Scope.Labels, so a GoTo may jump forward. Labels have names of
@@ -5714,7 +5714,7 @@ Private Function FillDefault(Unit As SourceUnit, ByVal Argument As Long, ByVal P
   'Its value has the parameter's type: a Single's or Double's is already one (its bits, FloatBits), a Currency's
   'is in 1/10000ths.
   If (IsFloatType(TypeCode) Or (TypeCode = TYPE_CURRENCY)) Then Unit.Nodes(Name).Numeric = TypeCode
-  If ((Unit.Nodes(Parameter).Flags <> TYPE_RECORD) Or (TypeCode <> TYPE_STRING)) Then SetStoreWanted Unit, Name, TypeCode
+  If ((Unit.Nodes(Parameter).Flags <> TYPE_RECORD) Or (TypeCode <> TYPE_STRING)) Then SetStoreWanted Unit, Name, TypeCode, VALUE_NUMBER
   Unit.Nodes(Argument).FirstChild = Name
   Unit.Nodes(Argument).LastChild = Name
   FillDefault = True
@@ -5734,7 +5734,7 @@ Private Sub FillMissing(Unit As SourceUnit, ByVal Argument As Long)
   Unit.Nodes(Missing).Value = WholeFromDecimal("448", Overflow)
   Name = AddNode(Unit, NODE_NAME, Unit.Nodes(Argument).Token, 0)
   Unit.Nodes(Name).Link = Missing
-  SetStoreWanted Unit, Name, TYPE_LONG
+  SetStoreWanted Unit, Name, TYPE_LONG, VALUE_NUMBER
   Unit.Nodes(Argument).Size = CONVERT_TO_VARIANT
   Unit.Nodes(Argument).Length = VARIANT_ERROR
   Unit.Nodes(Argument).FirstChild = Name
@@ -5980,7 +5980,7 @@ Private Function CheckArgumentKind(Unit As SourceUnit, Scope As NameScope, ByVal
   End If
   If ((Unit.Nodes(Parameter).Flags = TYPE_RECORD) Or (ReferenceType(Unit, Top) = TYPE_RECORD)) Then Exit Function
   'A String read as a number stays a String until the library reads it.
-  If ((Unit.Nodes(Parameter).Bounds = 0) And (Kinds(Top) <> VALUE_STRING)) Then SetStoreWanted Unit, Top, Unit.Nodes(Parameter).Flags
+  If ((Unit.Nodes(Parameter).Bounds = 0) And (Kinds(Top) <> VALUE_STRING)) Then SetStoreWanted Unit, Top, Unit.Nodes(Parameter).Flags, Kinds(Top)
   IsString = (Kinds(Top) = VALUE_STRING)
   If ((Unit.Nodes(Parameter).Flags = TYPE_STRING) = IsString) Then Exit Function
   If (Unit.Nodes(Parameter).Link <> PARAMETER_BYREF) Then
@@ -6058,7 +6058,7 @@ Private Function ReadVariantArgument(Unit As SourceUnit, ByVal Argument As Long,
     Kinds(Top) = VALUE_STRING
   Else
     If (TypeCode = TYPE_BOOLEAN) Then Kinds(Top) = VALUE_BOOLEAN Else Kinds(Top) = VALUE_NUMBER
-    SetStoreWanted Unit, Top, TypeCode
+    SetStoreWanted Unit, Top, TypeCode, VALUE_NUMBER
   End If
   ReadVariantArgument = True
 End Function
@@ -8527,11 +8527,16 @@ Private Function RequireCurrencyText(Unit As SourceUnit, ByVal Token As Long) As
   RequireCurrencyText = True
 End Function
 
-'Sets what the value of an expression (its top node, Top) is stored as (Wanted, modUnit) when it is stored into
-'a variable or parameter of a type: a Single, Double or Currency as that, a Boolean as -1 for anything but 0
-'(VB6); any other type takes a whole number.
-Private Sub SetStoreWanted(Unit As SourceUnit, ByVal Top As Long, ByVal TypeCode As Long)
-  If (IsFloatType(TypeCode) Or (TypeCode = TYPE_BOOLEAN) Or (TypeCode = TYPE_CURRENCY)) Then Unit.Nodes(Top).Wanted = TypeCode
+'Sets what the value of an expression (its top node, Top; Kind: its VALUE_) is stored as (Wanted, modUnit) when
+'it is stored into a variable or parameter of a type: a Single, Double or Currency as that, a Boolean as -1 for
+'anything but 0 (VB6); a Boolean value into a Byte as 255 for True (VB6, measured; owner, 2026-12-13: "255, like
+'VB6"); any other type takes a whole number.
+Private Sub SetStoreWanted(Unit As SourceUnit, ByVal Top As Long, ByVal TypeCode As Long, ByVal Kind As Long)
+  If (IsFloatType(TypeCode) Or (TypeCode = TYPE_BOOLEAN) Or (TypeCode = TYPE_CURRENCY)) Then
+    Unit.Nodes(Top).Wanted = TypeCode
+  ElseIf ((TypeCode = TYPE_BYTE) And (Kind = VALUE_BOOLEAN)) Then
+    Unit.Nodes(Top).Wanted = WANTED_BYTE_OF_BOOLEAN
+  End If
 End Sub
 
 'Returns the first token of an expression: of its leftmost operand, for the operators written between two.
@@ -9257,6 +9262,9 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
   End If
   If (TypeCode = TYPE_BOOLEAN) Then
     Values(Top) = WholeFromBoolean(Not WholeIsZero(Values(Top)))
+  ElseIf ((TypeCode = TYPE_BYTE) And (Kinds(Top) = VALUE_BOOLEAN)) Then
+    'A Boolean into a Byte: True is 255, as a program stores it (VB6, measured 2026-12-13: Const K As Byte = True).
+    If WholeIsZero(Values(Top)) Then Values(Top) = WholeFromDecimal("0", Overflow) Else Values(Top) = WholeFromDecimal("255", Overflow)
   ElseIf Not WholeIsBetween(Values(Top), TypeSmallest(TypeCode), TypeLargest(TypeCode)) Then
     SetErrorAt Unit, Unit.Nodes(Constant).Token, "The value of " & ConstantTitle(Unit, Constant) & ", " & _
       Shortened(WholeToDecimal(Values(Top))) & ", does not fit in " & TypeTitle(TypeCode, True) & " (" & TypeSmallest(TypeCode) & _
@@ -9819,6 +9827,11 @@ Private Function CheckLoneNumber(Unit As SourceUnit, ByVal Top As Long, ByVal Ta
     'Every number fits in a Boolean: any value but 0 becomes True. Every whole number fits a Single or Double. A
     'whole number too large for a Currency is error 6 when the program runs (VB6, measured 2026-12-11, for a
     'Double; its limits in 1/10000ths would only mislead here).
+    CheckLoneNumber = True
+    Exit Function
+  End If
+  If (Unit.Nodes(Top).Wanted = WANTED_BYTE_OF_BOOLEAN) Then
+    'A Boolean constant into a Byte: True is 255 (SetStoreWanted).
     CheckLoneNumber = True
     Exit Function
   End If

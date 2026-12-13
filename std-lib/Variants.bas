@@ -92,6 +92,17 @@ Public Function IsObject(Value As Variant) As Boolean
   IsObject = (Value.Kind = 9)
 End Function
 
+'Returns a value as a Variant (VB6: CVar): it keeps its type (CVar(1) an Integer, CVar(1.5) a Double), Null
+'and Empty stay, an object stays the object (VarType 9; VB6, measured 2026-12-13). The conversion is the
+'parameter's store.
+Public Function CVar(ByVal Value As Variant) As Variant
+  If IsObject(Value) Then
+    Set CVar = Value
+  Else
+    CVar = Value
+  End If
+End Function
+
 'Raises an error when a Variant holds an object, whose value is asked for: 438 for an object (VB6: Object
 'doesn't support this property or method, measured 2026-12-12: the program's classes have no default member),
 '91 for Nothing (VB6: Object variable not set, measured for most uses; VB6 gives 13 for & and +).
@@ -187,6 +198,20 @@ Private Function VariantToWhole(Value As Variant) As LongLong
     Case Else
       Err.Raise 13
   End Select
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns a Variant's value as a whole number for a Byte (the store narrows it): a Boolean's True is 255, as in
+'VB6 (owner, 2026-12-13: "255, like VB6"); any other value as VariantToWhole gives it.
+Private Function VariantToByte(Value As Variant) As LongLong
+  On Error GoTo Failed
+  If (Value.Kind = 11) Then
+    If (Value.Number <> 0) Then VariantToByte = 255
+  Else
+    VariantToByte = VariantToWhole(Value)
+  End If
   Exit Function
 Failed:
   Err.Raise Err.Number
