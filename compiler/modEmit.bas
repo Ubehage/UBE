@@ -1701,8 +1701,12 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   EmitFreeStrings Unit, State, Procedure, False
   EmitFreeLargeArrays Unit, State, Procedure, 0
   EmitFreeLargePlaces State, ""
-  EmitFreeDynamicArrays Unit, State, Procedure
-  If (ReturnType(Unit, Procedure) <> "void") Then
+  EmitFreeDynamicArrays Unit, State, Procedure, False
+  If (ReturnType(Unit, Procedure) = "ptr") Then
+    'Its array goes to the caller, elements and all.
+    AddLine State, "  %result = load ptr, ptr " & VariableName(Unit, Result)
+    AddLine State, "  ret ptr %result"
+  ElseIf (ReturnType(Unit, Procedure) <> "void") Then
     AddLine State, "  %result = load " & IRType(Unit.Nodes(Result).Flags) & ", ptr " & VariableName(Unit, Result)
     AddLine State, "  ret " & IRType(Unit.Nodes(Result).Flags) & " %result"
   Else
@@ -1717,9 +1721,12 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
     EmitFreeStrings Unit, State, Procedure, True
     EmitFreeLargeArrays Unit, State, Procedure, 0
     EmitFreeLargePlaces State, ""
-    EmitFreeDynamicArrays Unit, State, Procedure
+    EmitFreeDynamicArrays Unit, State, Procedure, True
     If (ReturnType(Unit, Procedure) = "void") Then
       AddLine State, "  ret void"
+    ElseIf (ReturnType(Unit, Procedure) = "ptr") Then
+      'Its array was given back above; the caller does not use the value.
+      AddLine State, "  ret ptr null"
     ElseIf ((Unit.Nodes(Result).Flags = TYPE_STRING) Or (Unit.Nodes(Result).Flags = TYPE_OBJECT)) Then
       'Its String was freed above, its object let go; the caller does not use the value.
       AddLine State, "  ret i64 0"
@@ -1889,7 +1896,7 @@ Private Function ArrayPlace(Unit As SourceUnit, State As EmitState, ByVal Node A
       Exit Function
     End If
   ElseIf ((Unit.Nodes(Node).Kind = NODE_REDIM) Or (Unit.Nodes(Node).Kind = NODE_ERASE) Or (Unit.Nodes(Node).Kind = NODE_ARRAY_SET) Or _
-      (Unit.Nodes(Node).Kind = NODE_BYTES_SET)) Then
+      (Unit.Nodes(Node).Kind = NODE_BYTES_SET) Or (Unit.Nodes(Node).Kind = NODE_ARRAY_TAKE)) Then
     'Also the target of T(1).V = A (Index: the target's top, a NODE_MEMBER, ParseElementAssignment).
     If (Unit.Nodes(Node).Index <> 0) Then
       If (Unit.Nodes(Unit.Nodes(Node).Index).Kind = NODE_MEMBER) Then
@@ -1983,16 +1990,27 @@ Private Function LockedArray(Unit As SourceUnit, ByVal Node As Long) As Long
   Loop
 End Function
 
-'Gives back the elements of a procedure's dynamic arrays, when it ends (@ube.array.erase).
-Private Sub EmitFreeDynamicArrays(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long)
+'Gives back the blocks of a procedure's dynamic arrays, when it ends (@ube.array.erase; what their elements
+'hold went back before). A Function's array goes to its caller, unless it is left by Err.Raise (Leaving).
+Private Sub EmitFreeDynamicArrays(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long, ByVal Leaving As Boolean)
   Dim Node As Long
 
   Node = Unit.Nodes(Procedure).FirstChild
   Do While (Node <> 0)
-    If IsDynamicArray(Unit, Node) Then AddLine State, "  call i32 @ube.array.erase(ptr " & VariableName(Unit, Node) & ", ptr null)"
+    If IsDynamicArray(Unit, Node) Then
+      If (Leaving Or Not IsArrayValue(Unit, Node)) Then AddLine State, "  call i32 @ube.array.erase(ptr " & VariableName(Unit, Node) & ", ptr null)"
+    End If
     Node = NextInSource(Unit, Node, Procedure)
   Loop
 End Sub
+
+'Tells whether a node of a procedure is its Function's array, which goes to the caller as the procedure ends
+'(not Leaving by Err.Raise): what its elements hold is not given back then.
+Private Function IsKeptArray(Unit As SourceUnit, ByVal Node As Long, ByVal Leaving As Boolean) As Boolean
+  If Leaving Then Exit Function
+  If (Unit.Nodes(Node).Kind <> NODE_DIM) Then Exit Function
+  IsKeptArray = IsArrayValue(Unit, Node)
+End Function
 
 'Returns the IR name of the constant that holds a procedure's frame size in bytes.
 Private Function FrameName(Unit As SourceUnit, ByVal Procedure As Long) As String
@@ -2531,17 +2549,31 @@ Private Function IsRecordValue(Unit As SourceUnit, ByVal Declaration As Long) As
   Dim Parent As Long
 
   If (Unit.Nodes(Declaration).Flags <> TYPE_RECORD) Then Exit Function
+  If (Unit.Nodes(Declaration).Bounds <> 0) Then Exit Function
   Parent = Unit.Nodes(Declaration).Parent
   If (Unit.Nodes(Parent).Kind = NODE_FUNCTION) Then IsRecordValue = (Unit.Nodes(Parent).Link = Declaration)
 End Function
 
+'Tells whether a Dim is the value of a Function that returns an array (As <type>()): a dynamic array of the
+'Function's own, whose block it returns (a ptr; null for none). The caller takes it (EmitArrayTake) or gives it
+'back (ArrayCallSlot).
+Private Function IsArrayValue(Unit As SourceUnit, ByVal Declaration As Long) As Boolean
+  Dim Parent As Long
+
+  If (Unit.Nodes(Declaration).Bounds = 0) Then Exit Function
+  Parent = Unit.Nodes(Declaration).Parent
+  If (Unit.Nodes(Parent).Kind = NODE_FUNCTION) Then IsArrayValue = (Unit.Nodes(Parent).Link = Declaration)
+End Function
+
 'Returns the IR type a procedure returns: void for a Sub and for a Function that returns a record (it writes
-'it where its caller says), else the type of its value.
+'it where its caller says), ptr for one that returns an array (its block), else the type of its value.
 Private Function ReturnType(Unit As SourceUnit, ByVal Procedure As Long) As String
   If (Unit.Nodes(Procedure).Kind <> NODE_FUNCTION) Then
     ReturnType = "void"
   ElseIf IsRecordValue(Unit, Unit.Nodes(Procedure).Link) Then
     ReturnType = "void"
+  ElseIf IsArrayValue(Unit, Unit.Nodes(Procedure).Link) Then
+    ReturnType = "ptr"
   Else
     ReturnType = IRType(Unit.Nodes(Unit.Nodes(Procedure).Link).Flags)
   End If
@@ -2634,6 +2666,10 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
   If (Returns = "void") Then
     AddLine State, "  notail call void " & CalledName(Unit, State, Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
     EmitCall = Record
+  ElseIf (Returns = "ptr") Then
+    'An array: the block it gives (null for none, and when the callee left by Err.Raise), the caller's now.
+    AddLine State, "  " & Name & " = notail call ptr " & CalledName(Unit, State, Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
+    EmitCall = Name
   ElseIf (IsNewString(Unit, CallNode) And (VariantReadType(Unit, CallNode) = 0)) Then
     'A String is the address of its characters (0 when the callee left by Err.Raise), not widened.
     AddLine State, "  " & Name & " = notail call i64 " & CalledName(Unit, State, Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
@@ -3451,7 +3487,9 @@ Private Sub EmitFreeStrings(Unit As SourceUnit, State As EmitState, ByVal Proced
   Do While (Node <> 0)
     Slot = ""
     TypeNode = 0
-    If IsLocalString(Unit, Node, Procedure, Leaving) Then
+    If IsKeptArray(Unit, Node, Leaving) Then
+      'The Function's array goes to the caller with its Strings.
+    ElseIf IsLocalString(Unit, Node, Procedure, Leaving) Then
       Slot = VariableName(Unit, Node)
     ElseIf IsStringSelect(Unit, Node) Then
       'The copy a Select Case on Strings keeps (EmitSelectString).
@@ -4014,6 +4052,10 @@ End Sub
 Private Sub EmitCallStatement(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Label As String)
   EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Label
   ReleaseNodeTemp Unit, State, Unit.Nodes(Statement).Extra
+  'A Function's array that is not used goes back, with what its elements hold.
+  If (ArrayCallValue(Unit, Unit.Nodes(Statement).Extra) <> 0) Then
+    EmitReleaseBlock Unit, State, ArrayCallValue(Unit, Unit.Nodes(Statement).Extra), State.Values(Unit.Nodes(Statement).Extra)
+  End If
   AddLine State, "  br label %" & Label & ".end"
   EmitErrorExits State, Label, Label & ".end"
   AddLine State, Label & ".end:"
@@ -4177,6 +4219,9 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
           Node = Unit.Nodes(Node).NextSibling
         Case NODE_ARRAY_SET
           EmitArraySet Unit, State, Node, Label
+          Node = Unit.Nodes(Node).NextSibling
+        Case NODE_ARRAY_TAKE
+          EmitArrayTake Unit, State, Node, Label
           Node = Unit.Nodes(Node).NextSibling
         Case NODE_ERR_CLEAR
           'Only Err.Clear clears LastDllError too (VB6, measured 2026-12-09).
@@ -5062,6 +5107,120 @@ Private Sub EmitArraySet(Unit As SourceUnit, State As EmitState, ByVal Statement
   EmitErrorJump State, NewSite(State, Prefix & ".end"), Prefix & ".end"
   EmitErrorExits State, Prefix, Prefix & ".end"
   AddLine State, Prefix & ".end:"
+End Sub
+
+'Writes <dynamic array> = <call of a Function that returns an array> (NODE_ARRAY_TAKE) as the statement whose
+'block is Prefix: the call is made, then the target takes the block it gives (no copy) and its old elements
+'are given back. A call that fails (Err.Raise) leaves the target as it was (VB6, measured 2026-12-13). The
+'target locked (an element passed ByRef): error 10; a fixed array's block (passed to the array parameter that
+'is the target): error 13; the block the call gave goes back then.
+Private Sub EmitArrayTake(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Prefix As String)
+  Dim First As Long
+  Dim Value As Long
+  Dim Target As Long
+  Dim Place As String
+  Dim Name As String
+  Dim Label As String
+  Dim Old As String
+  Dim Slot As String
+  Dim Slots As String
+
+  Value = Unit.Nodes(Statement).Extra
+  Target = ArrayOf(Unit, Statement)
+  EmitWithCheck Unit, State, Statement, Prefix
+  'A target in a record that an element gives (T(1).V = F()) is worked out first; its value is the array's
+  'place (ArrayPlace).
+  First = Unit.Nodes(Statement).Flags
+  If (Unit.Nodes(Statement).Index <> 0) Then
+    If (Unit.Nodes(Unit.Nodes(Statement).Index).Kind = NODE_MEMBER) Then
+      EmitExpression Unit, State, First, Unit.Nodes(Statement).Index, Prefix
+      First = (Unit.Nodes(Statement).Index + 1)
+    End If
+  End If
+  EmitExpression Unit, State, First, Value, Prefix
+  Place = ArrayPlace(Unit, State, Statement)
+  Name = NewTemp(State)
+  Label = Mid$(Name, 2)
+  Old = "%" & Prefix & ".old"
+  Slot = "%" & Prefix & ".new"
+  State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Old & " = alloca ptr" & vbLf & "  " & Slot & " = alloca ptr"
+  AddFrame State, 16
+  AddFrame State, 16
+  AddLine State, "  store ptr " & State.Values(Value) & ", ptr " & Slot
+  AddLine State, "  " & Name & ".old = load ptr, ptr " & Place
+  AddLine State, "  store ptr " & Name & ".old, ptr " & Old
+  AddLine State, "  " & Name & ".has = icmp ne ptr " & Name & ".old, null"
+  AddLine State, "  br i1 " & Name & ".has, label %" & Label & ".guard, label %" & Label & ".take"
+  AddLine State, Label & ".guard:"
+  AddLine State, "  " & Name & ".locksp = getelementptr i8, ptr " & Name & ".old, i64 40"
+  AddLine State, "  " & Name & ".locks = load i64, ptr " & Name & ".locksp"
+  AddLine State, "  " & Name & ".locked = icmp ne i64 " & Name & ".locks, 0"
+  AddLine State, "  br i1 " & Name & ".locked, label %" & Prefix & ".takelocked, label %" & Label & ".fixed"
+  AddLine State, Label & ".fixed:"
+  AddLine State, "  " & Name & ".flagsp = getelementptr i8, ptr " & Name & ".old, i64 24"
+  AddLine State, "  " & Name & ".flags = load i64, ptr " & Name & ".flagsp"
+  AddLine State, "  " & Name & ".isfixed = icmp ne i64 " & Name & ".flags, 0"
+  AddLine State, "  br i1 " & Name & ".isfixed, label %" & Prefix & ".takemismatch, label %" & Label & ".take"
+  AddLine State, Label & ".take:"
+  AddLine State, "  store ptr " & State.Values(Value) & ", ptr " & Place
+  'The old elements go.
+  If ElementsNeedRelease(Unit, Target) Then
+    EmitReleaseOld Unit, State, Target, Old, Place, False
+  Else
+    AddLine State, "  br i1 " & Name & ".has, label %" & Label & ".free, label %" & Label & ".after"
+    AddLine State, Label & ".free:"
+    AddLine State, "  call void @ube.heap.free(ptr " & Name & ".old)"
+    AddLine State, "  br label %" & Label & ".after"
+    AddLine State, Label & ".after:"
+  End If
+  AddLine State, "  br label %" & Prefix & ".end"
+  Slots = State.TempSlots
+  AddLine State, Prefix & ".takelocked:"
+  EmitSetError State, ERROR_LOCKED
+  EmitReleaseBlockAt Unit, State, Target, Slot
+  EmitReleaseTemps State, Slots
+  EmitErrorJump State, NewSite(State, Prefix & ".end"), Prefix & ".end"
+  AddLine State, Prefix & ".takemismatch:"
+  EmitSetError State, ERROR_TYPE_MISMATCH
+  EmitReleaseBlockAt Unit, State, Target, Slot
+  EmitReleaseTemps State, Slots
+  EmitErrorJump State, NewSite(State, Prefix & ".end"), Prefix & ".end"
+  EmitErrorExits State, Prefix, Prefix & ".end"
+  AddLine State, Prefix & ".end:"
+End Sub
+
+'Gives back a dynamic array's block that no variable holds (Value: its IR ptr, null for none; DimNode: the Dim
+'of an array of its type), with what its elements hold: the unused array of a Function, for one.
+Private Sub EmitReleaseBlock(Unit As SourceUnit, State As EmitState, ByVal DimNode As Long, ByVal Value As String)
+  Dim Slot As String
+
+  Slot = NewTemp(State) & ".block"
+  State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Slot & " = alloca ptr"
+  AddFrame State, 16
+  AddLine State, "  store ptr " & Value & ", ptr " & Slot
+  EmitReleaseBlockAt Unit, State, DimNode, Slot
+End Sub
+
+'Gives back the dynamic array's block in the slot Slot (null for none; DimNode: the Dim of an array of its
+'type), with what its elements hold (EmitReleaseOld), and empties the slot.
+Private Sub EmitReleaseBlockAt(Unit As SourceUnit, State As EmitState, ByVal DimNode As Long, ByVal Slot As String)
+  Dim Name As String
+  Dim Label As String
+
+  If ElementsNeedRelease(Unit, DimNode) Then
+    EmitReleaseOld Unit, State, DimNode, Slot, "", False
+  Else
+    Name = NewTemp(State)
+    Label = Mid$(Name, 2)
+    AddLine State, "  " & Name & ".block = load ptr, ptr " & Slot
+    AddLine State, "  " & Name & ".has = icmp ne ptr " & Name & ".block, null"
+    AddLine State, "  br i1 " & Name & ".has, label %" & Label & ".free, label %" & Label & ".after"
+    AddLine State, Label & ".free:"
+    AddLine State, "  call void @ube.heap.free(ptr " & Name & ".block)"
+    AddLine State, "  br label %" & Label & ".after"
+    AddLine State, Label & ".after:"
+  End If
+  AddLine State, "  store ptr null, ptr " & Slot
 End Sub
 
 'Returns the IR name of the copy routine of an array (Copied: its Dim or member) and notes the array, so the
@@ -7623,7 +7782,9 @@ Private Sub EmitReleaseObjects(Unit As SourceUnit, State As EmitState, ByVal Pro
   Node = Unit.Nodes(Procedure).FirstChild
   Do While (Node <> 0)
     TypeNode = 0
-    If (Unit.Nodes(Node).Kind = NODE_DIM) Then TypeNode = LocalRecordType(Unit, Node)
+    If (Unit.Nodes(Node).Kind = NODE_DIM) Then
+      If Not IsKeptArray(Unit, Node, Leaving) Then TypeNode = LocalRecordType(Unit, Node)
+    End If
     If (TypeNode <> 0) Then
       If RecordHasObjects(Unit, TypeNode) Then
         If (Len(Flag) = 0) Then Flag = StartFreeing(Unit, State, Leaving)

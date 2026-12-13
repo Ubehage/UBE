@@ -388,6 +388,21 @@ Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
       Result = AddNode(Unit, NODE_DIM, Unit.Nodes(Node).Extra, Node)
       Unit.Nodes(Node).Link = Result
       If Not ParseTypeName(Unit, Result) Then Exit Sub
+      If SymbolIs(Unit, Unit.Cursor, "(") Then
+        'As <type>(): the value is a dynamic array, which the caller gets (VB6).
+        If IsMain Then
+          SetErrorAt Unit, Unit.Cursor, "Function Main must return a Long: its value is the program's exit code."
+          Exit Sub
+        End If
+        If Not SymbolIs(Unit, (Unit.Cursor + 1), ")") Then
+          SetErrorAt Unit, (Unit.Cursor + 1), "A Function's array has no bounds: write As " & TokenText(Unit, Unit.Nodes(Result).Extra) & "() (VB6: Expected: ))."
+          Exit Sub
+        End If
+        Unit.Cursor = (Unit.Cursor + 2)
+        Unit.Nodes(Result).Bounds = DYNAMIC_BOUNDS
+        Unit.Nodes(Result).Size = 8
+        If (Unit.FirstArray = 0) Then Unit.FirstArray = Unit.Nodes(Result).Token
+      End If
     End If
   End If
   If Not ExpectLineEnd(Unit) Then Exit Sub
@@ -511,6 +526,11 @@ Private Sub ParseDeclare(Unit As SourceUnit, ByVal StartToken As Long)
     Result = AddNode(Unit, NODE_DIM, Unit.Nodes(Node).Extra, Node)
     Unit.Nodes(Result).Extra = TakeToken(Unit)
     Unit.Nodes(Node).Link = Result
+    If SymbolIs(Unit, Unit.Cursor, "(") Then
+      'VB6 takes As Long() in a Declare, but no DLL gives UBE's arrays.
+      SetErrorAt Unit, Unit.Cursor, "A procedure in a DLL cannot give an array; declare it As LongPtr and read the memory it gives with Peek."
+      Exit Sub
+    End If
   End If
   If Not ExpectLineEnd(Unit) Then Exit Sub
   Result = AddNode(Unit, NODE_LIBRARY, LibraryToken, Node)

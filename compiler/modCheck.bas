@@ -41,6 +41,7 @@ Private Type NameScope
   RecordValue As Long      'the expression node that may be a whole record: the value of a record's assignment
   StringValue As Long      'the expression node that may be a String: the value of a String's assignment
   ArrayValue As Long       'the expression node that may be a whole array: the value of an array's assignment
+  VariantValue As Long     'the expression node stored into a Variant (CheckVariantStore), for messages
   StringTarget As Long     'the element of a String array an assignment stores into (A(1) = S), 0 for others
   ArrayTarget As Long      'the target of an assignment that may be a whole array in a record an element gives (T(1).V = A)
   TopKind As Long          'what the top node of the expression checked last gives (a VALUE_)
@@ -2287,6 +2288,28 @@ Private Function CheckRecordUse(Unit As SourceUnit, Scope As NameScope, ByVal No
     ReportRecordValue Unit, FirstToken(Unit, Node), ReferenceRecord(Unit, Node)
   End If
   CheckRecordUse = False
+End Function
+
+'Checks where a call of a Function that returns an array (Node; ArrayCallValue) stands: the whole value of
+'A = F() (Scope.ArrayValue), or a call statement, whose value is given back unused. Returns False after
+'recording an error.
+Private Function CheckArrayCallUse(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long, ByVal Top As Long) As Boolean
+  Dim Value As Long
+  Dim Name As String
+
+  CheckArrayCallUse = True
+  If (Node = Scope.ArrayValue) Then Exit Function
+  If ((Node = Top) And (Unit.Nodes(Node).Flags = 1)) Then Exit Function
+  Value = ArrayCallValue(Unit, Node)
+  Name = TokenText(Unit, Unit.Nodes(Node).Token)
+  If (Node = Scope.VariantValue) Then
+    SetErrorAt Unit, FirstToken(Unit, Node), "A Variant that holds an array is not supported yet (VB6: V = " & Name & "() gives one); store " & Name & _
+      "'s array in a dynamic array of " & ElementTitle(Unit, Value) & ", as in A = " & Name & "()."
+  Else
+    SetErrorAt Unit, FirstToken(Unit, Node), Name & " gives an array of " & ElementTitle(Unit, Value) & "; it can be stored only in a dynamic array of " & _
+      ElementTitle(Unit, Value) & ", as in A = " & Name & "() (VB6: Type mismatch)."
+  End If
+  CheckArrayCallUse = False
 End Function
 
 'Checks the members after a call (Make(7).A.L): the Function returns a record that has them. Sets the
@@ -4662,6 +4685,20 @@ Private Function FinishArraySet(Unit As SourceUnit, Scope As NameScope, ByVal St
   Dim Source As Long
 
   If (Unit.Nodes(Member).Bounds = DYNAMIC_BOUNDS) Then
+    Source = ArrayCallValue(Unit, Value)
+    If (Source <> 0) Then
+      'A call of a Function that returns an array: the array takes the block it gives (VB6, measured
+      '2026-12-13: A keeps its elements when the call fails).
+      If Not IsSameElement(Unit, Source, Member) Then
+        SetErrorAt Unit, FirstToken(Unit, Statement), TokenText(Unit, Token) & " is an array of " & ElementTitle(Unit, Member) & "; only an array of " & _
+          ElementTitle(Unit, Member) & " can be stored in it; " & TokenText(Unit, Unit.Nodes(Value).Token) & " gives an array of " & _
+          ElementTitle(Unit, Source) & " (VB6: Can't assign to array)."
+        Exit Function
+      End If
+      Unit.Nodes(Statement).Kind = NODE_ARRAY_TAKE
+      FinishArraySet = True
+      Exit Function
+    End If
     Source = WholeArrayOf(Unit, Value)
     If (Source <> 0) Then
       If Not IsSameElement(Unit, Source, Member) Then
@@ -4685,6 +4722,11 @@ Private Function FinishArraySet(Unit As SourceUnit, Scope As NameScope, ByVal St
       If Not RequireStrings(Unit, Scope, FirstToken(Unit, Statement)) Then Exit Function
       Unit.Nodes(Statement).Kind = NODE_BYTES_SET
       FinishArraySet = True
+      Exit Function
+    End If
+    If IsFunctionValue(Unit, Member) Then
+      SetErrorAt Unit, FirstToken(Unit, Statement), TokenText(Unit, Token) & " gives an array; its value is given with ReDim " & TokenText(Unit, Token) & _
+        "(...) or a whole array, as in " & TokenText(Unit, Token) & " = A (VB6: Can't assign to array)."
       Exit Function
     End If
   End If
@@ -4810,9 +4852,11 @@ Private Function CheckVariantStore(Unit As SourceUnit, Scope As NameScope, ByVal
   End If
   Scope.RecordValue = Value
   Scope.StringValue = Value
+  Scope.VariantValue = Value
   Ok = CheckExpression(Unit, Scope, First, Value)
   Scope.RecordValue = 0
   Scope.StringValue = 0
+  Scope.VariantValue = 0
   If Not Ok Then Exit Function
   CheckVariantStore = MarkVariantStore(Unit, Scope, Statement, Value, Word)
 End Function
@@ -5973,7 +6017,9 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
       End If
       Exit Function
     ElseIf (Unit.Nodes(Found).Kind = NODE_DIM) Then
-      If (Unit.Nodes(Found).Bounds <> 0) Then
+      If ((Unit.Nodes(Found).Bounds <> 0) And IsFunctionValue(Unit, Found)) Then
+        'Inside a Function that returns an array, F(...) calls it (VB6, measured 2026-12-13).
+      ElseIf (Unit.Nodes(Found).Bounds <> 0) Then
         'An array's element.
         If Not CheckNoStatement(Unit, CallNode) Then Exit Function
         If Not CheckNoneLeftOut(Unit, CallNode) Then Exit Function
@@ -6721,6 +6767,12 @@ Private Function CheckTarget(Unit As SourceUnit, Scope As NameScope, ByVal CallN
   End If
   Select Case Unit.Nodes(Found).Kind
     Case NODE_DIM
+      If ((Unit.Nodes(Found).Bounds <> 0) And IsFunctionValue(Unit, Found)) Then
+        'Inside a Function that returns an array, F(1) = X is a call of F (VB6, measured 2026-12-13).
+        SetErrorAt Unit, Token, Name & "(...) = ... would call " & Name & ": the elements of a Function's array cannot be set one by one; fill an array of its own " & _
+          "and store it with " & Name & " = <array> (VB6: Function call on left-hand side of assignment must return Variant or Object)."
+        Exit Function
+      End If
       If (Unit.Nodes(Found).Bounds <> 0) Then
         CheckTarget = CheckIndex(Unit, CallNode, Found, 0, 0)
         Exit Function
@@ -8359,7 +8411,11 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
           If Not CheckMemoryCall(Unit, Node, Kind, TypeCode) Then Exit Function
         Else
           If Not CheckCall(Unit, Scope, Node, Kinds) Then Exit Function
-          If Not CheckRecordUse(Unit, Scope, Node, Top) Then Exit Function
+          If (ArrayCallValue(Unit, Node) <> 0) Then
+            If Not CheckArrayCallUse(Unit, Scope, Node, Top) Then Exit Function
+          ElseIf Not CheckRecordUse(Unit, Scope, Node, Top) Then
+            Exit Function
+          End If
         End If
       Case NODE_NAME
         'A variable, or else a Function called without () and without arguments, or else UBE's Err or
@@ -8474,8 +8530,12 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
           End If
         End If
         Unit.Nodes(Node).Link = Found
-        If (Found <> 0) Then
-          If Not CheckRecordUse(Unit, Scope, Node, Top) Then Exit Function
+        If (Found = 0) Then
+          'UBE's Err or WasError.
+        ElseIf (ArrayCallValue(Unit, Node) <> 0) Then
+          If Not CheckArrayCallUse(Unit, Scope, Node, Top) Then Exit Function
+        ElseIf Not CheckRecordUse(Unit, Scope, Node, Top) Then
+          Exit Function
         End If
       Case NODE_NEW
         Found = FindClassNode(Unit, Unit.Nodes(Node).Extra)
@@ -8670,6 +8730,11 @@ Private Function SetValueKind(Unit As SourceUnit, ByVal Node As Long, Kinds() As
   If ((Unit.Nodes(Node).FirstChild <> 0) And (Unit.Nodes(Node).FirstChild < Node)) Then LeftKind = Kinds(Unit.Nodes(Node).FirstChild)
   If ((Unit.Nodes(Node).LastChild <> 0) And (Unit.Nodes(Node).LastChild < Node)) Then RightKind = Kinds(Unit.Nodes(Node).LastChild)
   Kinds(Node) = VALUE_NUMBER
+  'A Function's array is no value of its elements' type (CheckArrayCallUse says where it may stand).
+  If (ArrayCallValue(Unit, Node) <> 0) Then
+    SetValueKind = True
+    Exit Function
+  End If
   If IsObjectValue(Unit, Node) Then
     Kinds(Node) = VALUE_OBJECT
     SetValueKind = True
@@ -8883,6 +8948,8 @@ Private Function SetNumeric(Unit As SourceUnit, ByVal Node As Long) As Boolean
       If (Found <> 0) Then
         If ((Unit.Nodes(Found).Kind = NODE_DIM) And (Unit.Nodes(Found).Bounds <> 0) And (Unit.Nodes(Node).Kind <> NODE_INDEX)) Then
           'No number.
+        ElseIf (ArrayCallValue(Unit, Node) <> 0) Then
+          'A Function's array: no number either.
         ElseIf (Unit.Nodes(Found).Kind = NODE_CONST) Then
           'A Single or Double constant's value is its bits (FloatBits), a whole number's a whole number.
           Numeric = NumericOfType(Unit.Nodes(Found).Flags)

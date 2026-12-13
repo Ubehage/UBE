@@ -185,6 +185,9 @@ Public Const NODE_ME As Long = 83         'Me alone in a class's procedure: the 
 Public Const NODE_TYPEOF As Long = 84     'TypeOf <object> Is <class>: True when the object is of the class (of any, for
                                           'Object); its child is the object's expression, Extra = the class's name token,
                                           'Record = its NODE_CLASS (set by the checks; 0 for Object)
+Public Const NODE_ARRAY_TAKE As Long = 85 '<dynamic array> = <call of a Function that returns an array>, made from a
+                                          'NODE_ASSIGNMENT by the checks (its target and value as there): the array
+                                          'takes the block the call gives
 
 'Numeric of an expression node, set by the checks: what kind of number it gives. 0 is a whole number of type
 'Long or larger (as UBE works out every whole number: 128 bits wide); NUMERIC_SMALL a whole number of type Byte,
@@ -747,6 +750,21 @@ Public Function ReferenceType(Unit As SourceUnit, ByVal Node As Long) As Long
   If (Found <> 0) Then ReferenceType = Unit.Nodes(Found).Flags
 End Function
 
+'Returns the value (its Dim) of the Function that a checked call (a NODE_CALL, or a NODE_NAME linked to the
+'Function) makes, when that Function returns an array (As <type>()); else 0.
+Public Function ArrayCallValue(Unit As SourceUnit, ByVal Node As Long) As Long
+  Dim Found As Long
+
+  If ((Unit.Nodes(Node).Kind <> NODE_CALL) And (Unit.Nodes(Node).Kind <> NODE_NAME)) Then Exit Function
+  If (Unit.Nodes(Node).Member <> 0) Then Exit Function
+  Found = Unit.Nodes(Node).Link
+  If (Found = 0) Then Exit Function
+  If (Unit.Nodes(Found).Kind <> NODE_FUNCTION) Then Exit Function
+  Found = Unit.Nodes(Found).Link
+  If (Found = 0) Then Exit Function
+  If (Unit.Nodes(Found).Bounds <> 0) Then ArrayCallValue = Found
+End Function
+
 'Returns the Dim of the array of an element (NODE_INDEX): its Member for an array in a record, else its Link.
 Public Function ArrayOf(Unit As SourceUnit, ByVal Node As Long) As Long
   If (Unit.Nodes(Node).Member <> 0) Then ArrayOf = Unit.Nodes(Node).Member Else ArrayOf = Unit.Nodes(Node).Link
@@ -913,7 +931,10 @@ Public Function IsNewString(Unit As SourceUnit, ByVal Node As Long) As Boolean
       Found = Unit.Nodes(Node).Link
       If (Found <> 0) Then
         If (Unit.Nodes(Found).Kind = NODE_FUNCTION) Then
-          If ((Unit.Nodes(Found).Link <> 0) And (Unit.Nodes(Node).Member = 0)) Then IsNewString = (Unit.Nodes(Unit.Nodes(Found).Link).Flags = TYPE_STRING)
+          'A Function's array of Strings is no String (ArrayCallValue).
+          If ((Unit.Nodes(Found).Link <> 0) And (Unit.Nodes(Node).Member = 0)) Then
+            If (Unit.Nodes(Unit.Nodes(Found).Link).Bounds = 0) Then IsNewString = (Unit.Nodes(Unit.Nodes(Found).Link).Flags = TYPE_STRING)
+          End If
         ElseIf (Unit.Nodes(Found).Kind = NODE_DIM) Then
           IsNewString = (Unit.Nodes(Node).Size = READ_COPIED)
         End If

@@ -1,5 +1,15 @@
 UBE: list of changes, newest first.
 
+- **0.0.148** (2026-12-13): Functions that return an array.
+  - `Function Numbers() As Long()` (any element type: numbers, Strings, records, Variants, objects; also a
+    `Property Get` and a class's Function): inside, the Function's array is given elements with
+    `ReDim Numbers(...)`, `ReDim Preserve`, `Erase` or a whole array (`Numbers = T`), and read with `UBound`
+    and `LBound`. The caller stores it: `A = Numbers()`, `A = Numbers`, also into a record's member. Called
+    as a statement, its array is given back. As in VB6, when the Function fails the target keeps its
+    elements, and `Numbers(1) = X` inside it is refused (VB6 reads it as a call).
+  - Not yet: `Numbers()(1)`, `UBound(Numbers())` and passing the call to an array parameter; a Variant that
+    holds an array. A `Declare` cannot give an array.
+
 - **0.0.147** (2026-12-13): Oct, IIf, Rnd, Randomize, Environ, Command; CStr of Strings and Booleans.
   - `Oct` and `Oct$` work as `Hex` does, in base 8: `Oct$(8)` is "10", an Integer -1 "177777".
   - `IIf(Condition, A, B)` as in VB6: both parts are worked out first, the value keeps its part's type,
