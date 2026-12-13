@@ -600,13 +600,13 @@ Private Function VariantJoinWith(ByVal Place As LongPtr, ByVal Separator As Stri
   Dim Texts() As String
 
   On Error GoTo Failed
-  Call PlatformCopy(VarPtr(Block), Place, 8)
+  Block = PeekLongPtr(Place)
   If (Block = 0) Then Exit Function
-  Call PlatformCopy(VarPtr(Dimensions), Block, 8)
+  Dimensions = PeekLongLong(Block)
   If (Dimensions <> 1) Then Err.Raise 5
-  Call PlatformCopy(VarPtr(Count), (Block + 8), 8)
+  Count = PeekLongLong(Block + 8)
   If (Count = 0) Then Exit Function
-  Call PlatformCopy(VarPtr(Elements), (Block + 32), 8)
+  Elements = PeekLongPtr(Block + 32)
   ReDim Texts(0 To (Count - 1)) As String
   For Index = 0 To (Count - 1)
     Call PlatformCopy(VarPtr(Item), (Elements + (Index * 24)), 24)

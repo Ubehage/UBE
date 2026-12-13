@@ -20,10 +20,10 @@ Private Function StringCopy(ByVal Text As LongPtr) As LongPtr
   Dim Block As LongPtr
 
   If (Text = 0) Then Exit Function
-  Call PlatformCopy(VarPtr(Length), (Text - 8), 8)
+  Length = PeekLongLong(Text - 8)
   Block = PlatformAllocate(((Length * 2) + 10))
   If (Block = 0) Then Err.Raise 7
-  Call PlatformCopy(Block, VarPtr(Length), 8)
+  PokeLongLong Block, Length
   Call PlatformCopy((Block + 8), Text, ((Length * 2) + 2))
   StringCopy = (Block + 8)
 End Function
@@ -35,11 +35,8 @@ End Sub
 
 'Returns the number of characters of a String (VB6: Len).
 Private Function StringLength(ByVal Text As LongPtr) As LongLong
-  Dim Length As LongLong
-
   If (Text = 0) Then Exit Function
-  Call PlatformCopy(VarPtr(Length), (Text - 8), 8)
-  StringLength = Length
+  StringLength = PeekLongLong(Text - 8)
 End Function
 
 'Returns a new String of Length characters (not 0), still to be filled in (its 0 at the end is written), or
@@ -48,13 +45,12 @@ End Function
 'there is.
 Private Function StringMake(ByVal Length As LongLong) As LongPtr
   Dim Block As LongPtr
-  Dim Zero As Integer
 
   If (Length > 4611686018427387000) Then Exit Function
   Block = PlatformAllocate(((Length * 2) + 10))
   If (Block = 0) Then Exit Function
-  Call PlatformCopy(Block, VarPtr(Length), 8)
-  Call PlatformCopy((Block + 8 + (Length * 2)), VarPtr(Zero), 2)
+  PokeLongLong Block, Length
+  PokeInteger (Block + 8 + (Length * 2)), 0
   StringMake = (Block + 8)
 End Function
 
@@ -161,11 +157,16 @@ End Function
 'Returns the code of the first character of Text, 0 to 65535 (VB6: AscW, which gives -32768 to 32767; owner,
 '2026-12-09). An empty String is error 5 (VB6).
 Private Function StringAscW(ByVal Text As LongPtr) As Long
-  Dim Unit As Integer
-
   If (Text = 0) Then Err.Raise 5
-  Call PlatformCopy(VarPtr(Unit), Text, 2)
-  StringAscW = (Unit And 65535)
+  StringAscW = (PeekInteger(Text) And 65535)
+End Function
+
+'Returns the code of the character at Start (1 is the first) of Text, 0 to 65535, without making a String of
+'it: the compiler calls it for AscW(Mid$(Text, Start)) and AscW(Mid$(Text, Start, N)) with N a number of 1 or
+'more. A start below 1 or past the end is error 5, as Mid$ and AscW give then (VB6).
+Private Function StringAscWAt(ByVal Text As LongPtr, ByVal Start As LongLong) As Long
+  If ((Start < 1) Or (Start > StringLength(Text))) Then Err.Raise 5
+  StringAscWAt = (PeekInteger(Text + ((Start - 1) * 2)) And 65535)
 End Function
 
 'Returns a String of the one character whose code is Code (VB6: ChrW$): -32768 to 65535, where -1 is the
@@ -179,7 +180,7 @@ Private Function StringChrW(ByVal Code As LongLong) As LongPtr
   Unit = Code
   Text = StringMake(1)
   If (Text = 0) Then Err.Raise 7
-  Call PlatformCopy(Text, VarPtr(Unit), 2)
+  PokeInteger Text, Unit
   StringChrW = Text
 End Function
 
@@ -570,12 +571,9 @@ End Function
 'Returns a String of Count times the first character of Text (VB6: String$ with a String). A count below 0
 'or an empty Text is error 5 (VB6). Without memory: error 7.
 Private Function StringRepeat(ByVal Count As LongLong, ByVal Text As LongPtr) As LongPtr
-  Dim Unit As Integer
-
   If ((Count < 0) Or (Text = 0)) Then Err.Raise 5
   If (Count = 0) Then Exit Function
-  Call PlatformCopy(VarPtr(Unit), Text, 2)
-  StringRepeat = StringFill(Count, Unit)
+  StringRepeat = StringFill(Count, PeekInteger(Text))
   If (StringRepeat = 0) Then Err.Raise 7
 End Function
 
@@ -602,7 +600,7 @@ Private Function StringFill(ByVal Count As LongLong, ByVal Unit As Integer) As L
 
   Result = StringMake(Count)
   If (Result = 0) Then Exit Function
-  Call PlatformCopy(Result, VarPtr(Unit), 2)
+  PokeInteger Result, Unit
   'The characters made so far are copied after themselves, so it takes few copies.
   Done = 1
   Do While (Done < Count)
@@ -631,7 +629,6 @@ Private Function StringCaseMap(ByVal Text As LongPtr, ByVal Upper As Boolean) As
   Dim Index As LongLong
   Dim Code As Long
   Dim Mapped As Long
-  Dim Unit As Integer
 
   If (Text = 0) Then Exit Function
   Result = StringCopy(Text)
@@ -641,8 +638,7 @@ Private Function StringCaseMap(ByVal Text As LongPtr, ByVal Upper As Boolean) As
     If Upper Then Mapped = StringUpperUnit(Code) Else Mapped = StringLowerUnit(Code)
     If (Mapped <> Code) Then
       If (Mapped > 32767) Then Mapped = (Mapped - 65536)
-      Unit = Mapped
-      Call PlatformCopy((Result + (Index * 2)), VarPtr(Unit), 2)
+      PokeInteger (Result + (Index * 2)), Mapped
     End If
   Next Index
   StringCaseMap = Result
@@ -1273,6 +1269,16 @@ Private Function StringPut(ByVal Text As LongPtr, ByVal Start As LongLong, ByVal
   If (Count > 0) Then Call PlatformCopy((Text + ((Start - 1) * 2)), Value, (Count * 2))
 End Function
 
+'Does what StringPut does with a String of the one character whose code is Code (-32768 to 65535, checked by
+'the compiler as for ChrW$), without making that String: the compiler calls it for Mid$(Text, Start[, Length])
+'= ChrW$(Code). The same errors: 5 for a start below 1 or past the end, or a length below 0. Returns 0.
+Private Function StringPutUnit(ByVal Text As LongPtr, ByVal Start As LongLong, ByVal Length As LongLong, ByVal Code As LongLong) As Long
+  If ((Start < 1) Or (Start > StringLength(Text)) Or (Length < 0)) Then Err.Raise 5
+  If (Length = 0) Then Exit Function
+  If (Code > 32767) Then Code = (Code - 65536)
+  PokeInteger (Text + ((Start - 1) * 2)), Code
+End Function
+
 'Compares two Strings unit by unit (VB6's binary comparison): -1 when First comes before Second, 0 when they
 'are equal, 1 when it comes after. A String that is the start of a longer one comes before it.
 Private Function StringCompare(ByVal First As LongPtr, ByVal Second As LongPtr) As Long
@@ -1280,22 +1286,28 @@ Private Function StringCompare(ByVal First As LongPtr, ByVal Second As LongPtr) 
   Dim SecondLength As LongLong
   Dim Shorter As LongLong
   Dim Index As LongLong
-  Dim UnitA As Integer
-  Dim UnitB As Integer
+  Dim UnitA As Long
+  Dim UnitB As Long
 
   FirstLength = StringLength(First)
   SecondLength = StringLength(Second)
   If (FirstLength < SecondLength) Then Shorter = FirstLength Else Shorter = SecondLength
-  If (Shorter > 0) Then
-    'The first unit that differs: the system counts the bytes that are the same.
-    Index = (PlatformCompare(First, Second, (Shorter * 2)) \ 2)
-    If (Index < Shorter) Then
-      Call PlatformCopy(VarPtr(UnitA), (First + (Index * 2)), 2)
-      Call PlatformCopy(VarPtr(UnitB), (Second + (Index * 2)), 2)
-      If ((UnitA And 65535) < (UnitB And 65535)) Then StringCompare = -1 Else StringCompare = 1
+  'The first unit that differs: in a long String the system counts the bytes that are the same; else four
+  'units at a time while they are the same; then one by one.
+  If (Shorter >= 64) Then Index = ((PlatformCompare(First, Second, (Shorter * 2)) \ 2) And -4)
+  Do While ((Index + 4) <= Shorter)
+    If (PeekLongLong(First + (Index * 2)) <> PeekLongLong(Second + (Index * 2))) Then Exit Do
+    Index = (Index + 4)
+  Loop
+  Do While (Index < Shorter)
+    UnitA = (PeekInteger(First + (Index * 2)) And 65535)
+    UnitB = (PeekInteger(Second + (Index * 2)) And 65535)
+    If (UnitA <> UnitB) Then
+      If (UnitA < UnitB) Then StringCompare = -1 Else StringCompare = 1
       Exit Function
     End If
-  End If
+    Index = (Index + 1)
+  Loop
   If (FirstLength < SecondLength) Then
     StringCompare = -1
   ElseIf (FirstLength > SecondLength) Then
@@ -1382,7 +1394,7 @@ Private Function StringReverse(ByVal Text As LongPtr) As LongPtr
   Result = StringMake(Length)
   If (Result = 0) Then Err.Raise 7
   For Index = 0 To (Length - 1)
-    Call PlatformCopy((Result + (((Length - 1) - Index) * 2)), (Text + (Index * 2)), 2)
+    PokeInteger (Result + (((Length - 1) - Index) * 2)), PeekInteger(Text + (Index * 2))
   Next Index
   StringReverse = Result
 End Function
@@ -1477,20 +1489,20 @@ Private Function StringJoinElements(ByVal Place As LongPtr, ByVal Separator As L
   Dim Text As LongPtr
   Dim Position As LongLong
 
-  Call PlatformCopy(VarPtr(Block), Place, 8)
+  Block = PeekLongPtr(Place)
   If (Block = 0) Then Exit Function
-  Call PlatformCopy(VarPtr(Dimensions), Block, 8)
+  Dimensions = PeekLongLong(Block)
   If (Dimensions <> 1) Then
     Fault = 5
     Exit Function
   End If
-  Call PlatformCopy(VarPtr(Count), (Block + 8), 8)
+  Count = PeekLongLong(Block + 8)
   If (Count = 0) Then Exit Function
-  Call PlatformCopy(VarPtr(Elements), (Block + 32), 8)
+  Elements = PeekLongPtr(Block + 32)
   SeparatorLength = StringLength(Separator)
   Length = (SeparatorLength * (Count - 1))
   For Index = 0 To (Count - 1)
-    Call PlatformCopy(VarPtr(Item), (Elements + (Index * 8)), 8)
+    Item = PeekLongPtr(Elements + (Index * 8))
     Length = (Length + StringLength(Item))
   Next Index
   If (Length = 0) Then Exit Function
@@ -1504,7 +1516,7 @@ Private Function StringJoinElements(ByVal Place As LongPtr, ByVal Separator As L
       Call PlatformCopy((Text + (Position * 2)), Separator, (SeparatorLength * 2))
       Position = (Position + SeparatorLength)
     End If
-    Call PlatformCopy(VarPtr(Item), (Elements + (Index * 8)), 8)
+    Item = PeekLongPtr(Elements + (Index * 8))
     ItemLength = StringLength(Item)
     If (ItemLength > 0) Then
       Call PlatformCopy((Text + (Position * 2)), Item, (ItemLength * 2))
@@ -1870,10 +1882,7 @@ End Function
 
 'Returns the UTF-16 unit at Index (0 is the first) of Text, 0 to 65535.
 Private Function StringUnitAt(ByVal Text As LongPtr, ByVal Index As LongLong) As Long
-  Dim Unit As Integer
-
-  Call PlatformCopy(VarPtr(Unit), (Text + (Index * 2)), 2)
-  StringUnitAt = (Unit And 65535)
+  StringUnitAt = (PeekInteger(Text + (Index * 2)) And 65535)
 End Function
 
 'Moves First and Last (the range of characters to read) past the spaces and tabs at both ends.
@@ -2817,10 +2826,8 @@ End Function
 
 'Writes one character (Unit) at Index of the String Clean.
 Private Sub StringValPut(ByVal Clean As LongPtr, ByVal Index As LongLong, ByVal Unit As Long)
-  Dim Value As Integer
-
-  Value = Unit
-  Call PlatformCopy((Clean + (Index * 2)), VarPtr(Value), 2)
+  If (Unit > 32767) Then Unit = (Unit - 65536)
+  PokeInteger (Clean + (Index * 2)), Unit
 End Sub
 
 'Returns the place of the first character from Index on that is not a space, tab, line feed or carriage
@@ -2839,10 +2846,8 @@ End Function
 'Reads the first Count characters of the String Clean (made for more) as a String stored in a Double
 '(StringReadFloat): its length becomes Count, with the 0 after them. Returns the value, or sets Fault.
 Private Function StringValRead(ByVal Clean As LongPtr, ByVal Count As LongLong, ByRef Fault As Long) As Double
-  Dim Zero As Integer
-
-  Call PlatformCopy((Clean - 8), VarPtr(Count), 8)
-  Call PlatformCopy((Clean + (Count * 2)), VarPtr(Zero), 2)
+  PokeLongLong (Clean - 8), Count
+  PokeInteger (Clean + (Count * 2)), 0
   StringValRead = StringReadFloat(Clean, 53, -1074, 1023, Fault)
 End Function
 

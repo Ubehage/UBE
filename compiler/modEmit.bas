@@ -2961,7 +2961,19 @@ Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Nod
     State.Values(Node) = EmitLongCheck(State, State.Values(Unit.Nodes(Unit.Nodes(Node).FirstChild).FirstChild), Prefix)
     Exit Sub
   End If
+  'A Mid$ whose one character AscW reads makes no String: the AscW reads it (EmitCharacterRead).
+  If IsCharacterRead(Unit, Node) Then Exit Sub
+  If IsCharacterWrite(Unit, Node) Then
+    EmitCharacterCode Unit, State, Node, Prefix
+    Exit Sub
+  End If
   If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  If (Unit.Nodes(Node).Extra = STRING_FUNCTION_ASCW) Then
+    If IsCharacterRead(Unit, Unit.Nodes(Unit.Nodes(Node).FirstChild).FirstChild) Then
+      EmitCharacterRead Unit, State, Node, Prefix
+      Exit Sub
+    End If
+  End If
   If (Unit.Nodes(Node).Extra = STRING_FUNCTION_ERR_TEXT) Then
     EmitErrText Unit, State, Node, Prefix
     Exit Sub
@@ -3025,6 +3037,58 @@ Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Nod
     ReleaseNodeTemp Unit, State, Unit.Nodes(Argument).FirstChild
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
+End Sub
+
+'Tells whether a node is a Mid$ that only gives AscW its first character (the checks set its Link to the AscW,
+'MarkCharacterRead). Its String is not made then: the AscW reads the character (EmitCharacterRead).
+Private Function IsCharacterRead(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If (Unit.Nodes(Node).Kind <> NODE_STRING_FUNCTION) Then Exit Function
+  If (Unit.Nodes(Node).Extra <> STRING_FUNCTION_MID) Then Exit Function
+  IsCharacterRead = (Unit.Nodes(Node).Link <> 0)
+End Function
+
+'Writes AscW (Node) of a Mid$ that IsCharacterRead: the library's StringAscWAt reads the character of the
+'Mid$'s String at its start, with VB6's error 5 when the start is below 1 or past the end. The Mid$'s
+'arguments' temporary Strings are freed then.
+Private Sub EmitCharacterRead(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
+  Dim Part As Long
+  Dim Text As Long
+  Dim Start As Long
+  Dim Result As String
+
+  Part = Unit.Nodes(Unit.Nodes(Node).FirstChild).FirstChild
+  Text = Unit.Nodes(Unit.Nodes(Part).FirstChild).FirstChild
+  Start = Unit.Nodes(Unit.Nodes(Unit.Nodes(Part).FirstChild).NextSibling).FirstChild
+  Result = EmitStringCall(Unit, State, "stringascwat", "i64 " & State.Values(Text) & ", i64 " & EmitLongLongValue(State, State.Values(Start), Prefix), Prefix)
+  AddLine State, "  " & Result & ".wide = sext " & ReturnType(Unit, FindLibraryProcedure(Unit, "strings", "stringascwat")) & " " & Result & " to i128"
+  State.Values(Node) = Result & ".wide"
+  ReleaseNodeTemp Unit, State, Text
+  ReleaseNodeTemp Unit, State, Start
+End Sub
+
+'Tells whether a node is a ChrW$ whose character the Mid$ statement writes (Mid$(S, Start[, Length]) =
+'ChrW$(Code); the checks set its Link to the statement, CheckMidStatement). Its String is not made then: the
+'statement writes the character (EmitMidStatement).
+Private Function IsCharacterWrite(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If (Unit.Nodes(Node).Kind <> NODE_STRING_FUNCTION) Then Exit Function
+  If (Unit.Nodes(Node).Extra <> STRING_FUNCTION_CHRW) Then Exit Function
+  IsCharacterWrite = (Unit.Nodes(Node).Link <> 0)
+End Function
+
+'Writes a ChrW$ that IsCharacterWrite where ChrW$ would be worked out: its code must fit a LongLong (else error
+'6) and be -32768 to 65535 (else error 5), as for ChrW$ (StringChrW). Its value is the code as an i64.
+Private Sub EmitCharacterCode(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
+  Dim Code As String
+  Dim Name As String
+
+  Code = EmitLongLongValue(State, State.Values(Unit.Nodes(Unit.Nodes(Node).FirstChild).FirstChild), Prefix)
+  Name = NewTemp(State)
+  AddLine State, "  " & Name & ".low = icmp slt i64 " & Code & ", -32768"
+  AddLine State, "  " & Name & ".high = icmp sgt i64 " & Code & ", 65535"
+  AddLine State, "  " & Name & ".bad = or i1 " & Name & ".low, " & Name & ".high"
+  AddLine State, "  br i1 " & Name & ".bad, label %" & Prefix & ".memory, label " & Name & ".code"
+  AddLine State, Mid$(Name, 2) & ".code:"
+  State.Values(Node) = Code
 End Sub
 
 'Returns how many bits Hex$ shows of a negative number (Node: its argument's top node, checked): its declared
@@ -3121,8 +3185,13 @@ Private Sub EmitMidStatement(Unit As SourceUnit, State As EmitState, ByVal State
   End If
   AddLine State, "  " & Address & " = load i64, " & Place
   Arguments = "i64 " & Address & Arguments
-  Call EmitStringCall(Unit, State, "stringput", Arguments, Prefix)
-  ReleaseNodeTemp Unit, State, Value
+  If IsCharacterWrite(Unit, Value) Then
+    'The value is ChrW$'s code (EmitCharacterCode): the character is written without a String of its own.
+    Call EmitStringCall(Unit, State, "stringputunit", Arguments, Prefix)
+  Else
+    Call EmitStringCall(Unit, State, "stringput", Arguments, Prefix)
+    ReleaseNodeTemp Unit, State, Value
+  End If
   If (Linked <> 0) Then EmitLinkedStore Unit, State, Linked, VariantPlace, Prefix
   AddLine State, "  br label %" & Prefix & ".end"
   EmitErrorExits State, Prefix, Prefix & ".end"
@@ -6307,10 +6376,16 @@ Private Sub EmitMemoryAccess(Unit As SourceUnit, State As EmitState, ByVal Node 
   Dim Value As String
   Dim Widen As String
 
-  State.UsesMemory = True
   TypeCode = Unit.Nodes(Node).Extra
   Bits = CStr(TypeBits(TypeCode))
   Name = NewTemp(State)
+  If (Unit.FirstLibrary <> 0) Then
+    If (Unit.Index >= Unit.FirstLibrary) Then
+      EmitLibraryMemoryAccess Unit, State, Node, Name, Prefix
+      Exit Sub
+    End If
+  End If
+  State.UsesMemory = True
   Ok = "%m" & CStr(Node)
   State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Ok & " = alloca i8"
   AddFrame State, 16
@@ -6340,6 +6415,36 @@ Private Sub EmitMemoryAccess(Unit As SourceUnit, State As EmitState, ByVal Node 
     AddLine State, "  " & Name & ".value = trunc i64 " & Name & " to i" & Bits
     AddLine State, "  " & Name & ".wide = " & Widen & " i" & Bits & " " & Name & ".value to i128"
   End If
+  State.Values(Node) = Name & ".wide"
+End Sub
+
+'Writes a Peek or Poke of UBE's library (its own code, which reads and writes only its own Strings and
+'arrays) as a plain load or store, without the fault handling of EmitMemoryAccess: as fast as the system's
+'memory routines the library called before, and a program that uses no Peek or Poke itself needs no fault
+'handler. A Poke's value must still fit its type (else error 6).
+Private Sub EmitLibraryMemoryAccess(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Name As String, ByVal Prefix As String)
+  Dim TypeCode As Long
+  Dim Bits As String
+  Dim Value As String
+  Dim Widen As String
+
+  TypeCode = Unit.Nodes(Node).Extra
+  Bits = CStr(TypeBits(TypeCode))
+  AddLine State, "  " & Name & ".p = inttoptr i64 " & State.Values(Unit.Nodes(Node).FirstChild) & " to ptr"
+  If (Unit.Nodes(Node).Kind = NODE_POKE) Then
+    Value = State.Values(Unit.Nodes(Node).LastChild)
+    AddLine State, "  " & Name & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TypeCode)
+    AddLine State, "  " & Name & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TypeCode)
+    AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
+    AddLine State, "  br i1 " & Name & ".fits, label %" & Mid$(Name, 2) & ".write, label %" & Prefix & ".overflow"
+    AddLine State, Mid$(Name, 2) & ".write:"
+    AddLine State, "  " & Name & ".value = trunc i128 " & Value & " to i" & Bits
+    AddLine State, "  store i" & Bits & " " & Name & ".value, ptr " & Name & ".p, align 1"
+    Exit Sub
+  End If
+  AddLine State, "  " & Name & ".value = load i" & Bits & ", ptr " & Name & ".p, align 1"
+  If TypeIsSigned(TypeCode) Then Widen = "sext" Else Widen = "zext"
+  AddLine State, "  " & Name & ".wide = " & Widen & " i" & Bits & " " & Name & ".value to i128"
   State.Values(Node) = Name & ".wide"
 End Sub
 

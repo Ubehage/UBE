@@ -612,7 +612,7 @@ Private Function DateRead(ByVal Text As LongPtr, ByRef Value As Double) As Boole
   Dim Fraction As Double
 
   If (Text = 0) Then Exit Function
-  Call PlatformCopy(VarPtr(Length), (Text - 8), 8)
+  Length = PeekLongLong(Text - 8)
   'Spaces at the end are left out; Position walks the text (0 is the first character).
   Do While (Length > 0)
     If (DateCode(Text, (Length - 1), Length) <> 32) Then Exit Do
@@ -962,11 +962,8 @@ End Function
 
 'Returns the character (UTF-16 code unit) of a String at Position (0 is the first), or 0 at or past Length.
 Private Function DateCode(ByVal Text As LongPtr, ByVal Position As LongLong, ByVal Length As LongLong) As Long
-  Dim Code As Integer
-
   If (Position >= Length) Then Exit Function
-  Call PlatformCopy(VarPtr(Code), (Text + (Position * 2)), 2)
-  DateCode = (Code And 65535)
+  DateCode = (PeekInteger(Text + (Position * 2)) And 65535)
 End Function
 
 'Moves Position past the spaces of a String (Length characters).

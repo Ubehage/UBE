@@ -7321,8 +7321,33 @@ Private Function CheckStringFunction(Unit As SourceUnit, ByVal CallNode As Long,
   Unit.Nodes(CallNode).Kind = NODE_STRING_FUNCTION
   Unit.Nodes(CallNode).Extra = Which
   Unit.Nodes(CallNode).Link = 0
+  If (Which = STRING_FUNCTION_ASCW) Then MarkCharacterRead Unit, CallNode
   CheckStringFunction = True
 End Function
+
+'Marks the Mid$ that is the argument of an AscW (CallNode) when the AscW only reads its first character:
+'AscW(Mid$(S, I)), or AscW(Mid$(S, I, N)) with N a number of 1 or more written as it is. The Mid$'s Link is
+'then the AscW, and no String is made for it: the library's StringAscWAt reads the character in S (EmitCharacterRead),
+'with the same error 5 when I is below 1 or past the end. Not when the library has no StringAscWAt.
+Private Sub MarkCharacterRead(Unit As SourceUnit, ByVal CallNode As Long)
+  Dim Part As Long
+  Dim Length As Long
+  Dim Value As String
+
+  Part = Unit.Nodes(Unit.Nodes(CallNode).FirstChild).FirstChild
+  If (Unit.Nodes(Part).Kind <> NODE_STRING_FUNCTION) Then Exit Sub
+  If (Unit.Nodes(Part).Extra <> STRING_FUNCTION_MID) Then Exit Sub
+  If (CountArguments(Unit, Part) = 3) Then
+    Length = Unit.Nodes(Unit.Nodes(Unit.Nodes(Unit.Nodes(Part).FirstChild).NextSibling).NextSibling).FirstChild
+    If (Unit.Nodes(Length).Kind <> NODE_NUMBER) Then Exit Sub
+    Value = NumberValue(Unit, Length)
+    If ((Left$(Value, 1) = "-") Or (Value = "0")) Then Exit Sub
+  ElseIf (CountArguments(Unit, Part) <> 2) Then
+    Exit Sub
+  End If
+  If (FindLibraryProcedure(Unit, "strings", "stringascwat") = 0) Then Exit Sub
+  Unit.Nodes(Part).Link = CallNode
+End Sub
 
 'Tells whether a call (CallNode, its arguments checked) has an argument that is a Variant whose value was
 'not read yet.
@@ -7624,6 +7649,13 @@ Private Function CheckMidStatement(Unit As SourceUnit, Scope As NameScope, ByVal
       " statement needs a String to put in; this is a number (VB6 would make it a String when the program runs, LANGUAGE.md). " & _
       "Make it a String with &, as in (N & """")."
     Exit Function
+  End If
+  'Mid$(S, Start[, Length]) = ChrW$(Code) makes no String for the ChrW$: the library's StringPutUnit writes the
+  'character in S (EmitCharacterWrite). The ChrW$'s Link is then the statement. Not when the library has none.
+  If (Unit.Nodes(Value).Kind = NODE_STRING_FUNCTION) Then
+    If (Unit.Nodes(Value).Extra = STRING_FUNCTION_CHRW) Then
+      If (FindLibraryProcedure(Unit, "strings", "stringputunit") <> 0) Then Unit.Nodes(Value).Link = Statement
+    End If
   End If
   CheckMidStatement = True
 End Function

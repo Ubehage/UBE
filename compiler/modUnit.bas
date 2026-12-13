@@ -138,7 +138,8 @@ Public Const NODE_CONCAT As Long = 64     'a & b, or a + b of two Strings (made 
                                           'a string comparison is a NODE_COMPARE with Size = 1
 Public Const NODE_STRING_FUNCTION As Long = 65 'Mid$, Left$, Right$, AscW, ChrW$ or String$ (also without $), made
                                           'from a NODE_CALL by the checks: Extra = one of the STRING_FUNCTION_
-                                          'values, Link = 0; its children are its arguments, each a NODE_ARGUMENT
+                                          'values, Link = 0 (a Mid$ that only gives AscW its first character: that
+                                          'AscW, MarkCharacterRead); its children are its arguments, each a NODE_ARGUMENT
                                           'right after its expression (Link = 0); gives a new String (AscW a number)
 Public Const NODE_MID_TARGET As Long = 66 'the target of the Mid$ statement, Mid$(S, Start[, Length]) = Value, made from
                                           'the assignment's NODE_CALL by the checks (Link = 0): its arguments as for
