@@ -5126,26 +5126,52 @@ End Sub
 
 'Makes the members after a call or element (Owner: a NODE_MEMBER with more than one name, Make().Kid.Name) one
 'NODE_MEMBER each (in the nodes reserved from Chain on) when the call or element gives an object and each
-'member but the last gives one too: a field or a Function without arguments of the class. Members of a record
-'are left as they are.
+'member but the last gives one too: a field or a Function without arguments of the class. When it gives a record
+'instead (R(1).First.Run, MakePair().First.Twice(2)), the record's members up to the first object are one step
+'(R(1).First) and the members after it are lowered the same way. Members of a record alone are left as they are.
 Private Sub LowerMemberRun(Unit As SourceUnit, Scope As NameScope, ByVal Owner As Long, ByVal Chain As Long)
   Dim Inner As Long
   Dim ClassNode As Long
   Dim Part As Long
   Dim Place As Long
   Dim Previous As Long
+  Dim RecordEnd As Long
+  Dim Member As Long
 
   Inner = Unit.Nodes(Owner).FirstChild
   If IsObjectValue(Unit, Inner) Then ClassNode = MemberGroup(Unit, ObjectClass(Unit, Inner)) Else ClassNode = StaticObjectClass(Unit, Scope, Inner)
   If HasError(Unit) Then Exit Sub
-  For Part = Unit.Nodes(Owner).Token To (Unit.Nodes(Owner).Extra - 2) Step 2
+  If (ClassNode = 0) Then
+    ClassNode = RecordObjectClass(Unit, Scope, Inner, Unit.Nodes(Owner).Token, Unit.Nodes(Owner).Extra, RecordEnd)
+    If HasError(Unit) Then Exit Sub
+    If (ClassNode = 0) Then Exit Sub
+  Else
+    RecordEnd = (Unit.Nodes(Owner).Token - 2)
+  End If
+  For Part = (RecordEnd + 2) To (Unit.Nodes(Owner).Extra - 2) Step 2
     If (ClassNode = 0) Then Exit Sub
     ClassNode = MemberClass(Unit, FindClassMember(Unit, ClassNode, Part))
   Next Part
   If (ClassNode = 0) Then Exit Sub
+  If ((RecordEnd >= Unit.Nodes(Owner).Token) And ((RecordEnd + 2) = Unit.Nodes(Owner).Extra)) Then
+    'A field of the record's object (R(1).First.Name) stays a walk through the record (CheckCallMembers), which
+    'reads the object only where it is used: a store into it reads it after the value (VB6: the value may let
+    'go of it, class-record-ends).
+    Member = FindClassMember(Unit, ClassNode, Unit.Nodes(Owner).Extra)
+    If (Member <> 0) Then
+      If (Unit.Nodes(Member).Kind = NODE_DIM) Then Exit Sub
+    End If
+  End If
   Previous = Inner
   Place = Chain
-  For Part = Unit.Nodes(Owner).Token To (Unit.Nodes(Owner).Extra - 2) Step 2
+  If (RecordEnd >= Unit.Nodes(Owner).Token) Then
+    'The record's members up to the object: one member run over the call or element (R(1).First).
+    MakeChainStep Unit, Place, RecordEnd, Previous
+    Unit.Nodes(Place).Token = Unit.Nodes(Owner).Token
+    Previous = Place
+    Place = (Place + 1)
+  End If
+  For Part = (RecordEnd + 2) To (Unit.Nodes(Owner).Extra - 2) Step 2
     MakeChainStep Unit, Place, Part, Previous
     Previous = Place
     Place = (Place + 1)
@@ -5153,6 +5179,55 @@ Private Sub LowerMemberRun(Unit As SourceUnit, Scope As NameScope, ByVal Owner A
   Unit.Nodes(Owner).Token = Unit.Nodes(Owner).Extra
   SetChildren Unit, Owner, Previous, 0
 End Sub
+
+'For the members First to Last after a call or element that gives a record (Inner: an element of an array of
+'records, or a call of a Function that returns one), finds the first member that holds an object of a class,
+'through records inside records: RecordEnd = its name, and returns its class (a NODE_CLASS). Returns 0 when
+'there is none before Last, or when Inner gives no record that is known from the names alone.
+Private Function RecordObjectClass(Unit As SourceUnit, Scope As NameScope, ByVal Inner As Long, ByVal First As Long, ByVal Last As Long, ByRef RecordEnd As Long) As Long
+  Dim Found As Long
+  Dim TypeNode As Long
+  Dim Part As Long
+
+  RecordEnd = 0
+  If (Unit.Nodes(Inner).Kind = NODE_INDEX) Then
+    Found = ArrayOf(Unit, Inner)
+  ElseIf (Unit.Nodes(Inner).Kind = NODE_CALL) Then
+    If ((Unit.Nodes(Inner).Extra <> 0) Or (Unit.Nodes(Inner).Qualifier <> 0)) Then Exit Function
+    Found = FindVariable(Unit, Scope, Unit.Nodes(Inner).Token)
+    If HasError(Unit) Then Exit Function
+    If (Found = 0) Then
+      Found = LookUpProcedure(Unit, Scope, Unit.Nodes(Inner).Token)
+      If HasError(Unit) Then Exit Function
+      If (Found = 0) Then Exit Function
+      If (Unit.Nodes(Found).Kind <> NODE_FUNCTION) Then Exit Function
+      Found = Unit.Nodes(Found).Link
+    ElseIf (Unit.Nodes(Found).Kind <> NODE_DIM) Then
+      Exit Function
+    ElseIf (Unit.Nodes(Found).Bounds = 0) Then
+      Exit Function
+    End If
+  Else
+    Exit Function
+  End If
+  If (Found = 0) Then Exit Function
+  If (Unit.Nodes(Found).Flags <> TYPE_RECORD) Then Exit Function
+  TypeNode = Unit.Nodes(Found).Record
+  For Part = First To (Last - 2) Step 2
+    If IsVariantRecord(Unit, TypeNode) Then Exit Function
+    Found = LookUp(Scope.Fields, MemberKey(Unit, TypeNode, Part))
+    If (Found = 0) Then Exit Function
+    If (ObjectGroupOf(Unit, Found) <> 0) Then
+      If (Unit.Nodes(Found).Bounds <> 0) Then Exit Function
+      RecordEnd = Part
+      RecordObjectClass = ObjectGroupOf(Unit, Found)
+      Exit Function
+    End If
+    If (Unit.Nodes(Found).Flags <> TYPE_RECORD) Then Exit Function
+    If (Unit.Nodes(Found).Bounds <> 0) Then Exit Function
+    TypeNode = Unit.Nodes(Found).Record
+  Next Part
+End Function
 
 'Returns the class (its NODE_CLASS) of the object a member of a class gives (Member: its copy, or 0): a field
 'declared As <class>, or a Function or Property Get that returns one; else 0.

@@ -1,5 +1,18 @@
 UBE: list of changes, newest first.
 
+- **0.0.132** (2026-12-13): calls through objects in records, and Call with an element's object.
+  - A procedure of an object that a record holds can be called where the record is an array's element or a
+    Function's value: `R(1).First.Run`, `R(1).First.Twice(4)`, `R(1).First.Other.Run`, `O(2).Inner.Second.Run`,
+    `MakePair("x").First.Run` (until now "not supported yet"). A store two objects deep
+    (`R(2).First.Other.Name = ...`) works too.
+  - `Call` takes the procedure of an element's or a Function's object: `Call A(1).Run`, `Call A(1).Twice(6)`,
+    `Call Make("m").Run`, `Call R(1).First.Run` (until now a syntax error).
+  - Measured in VB6 and done the same: the object stays while its own procedure lets go of the element that
+    held it; a store two objects deep takes the objects before the value; a store into a field of the record's
+    object (`R(1).First.Name = f()`) takes the object after the value.
+  - New cases class-record-calls (VB6's output) and five for wrong input; class-record-element-call (the old
+    refusal) is gone.
+
 - **0.0.131** (2026-12-13): Static in classes, and Static objects.
   - A Static variable in a class's procedure (also every `Dim` of a Static Sub or Function, and one in a
     Property) is kept per object, as in VB6: two objects count on their own. When the object ends, its

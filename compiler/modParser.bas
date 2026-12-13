@@ -1784,6 +1784,18 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
       SetErrorAt Unit, Token, "The name of a Sub or Function was expected after Call."
       Exit Sub
     End If
+    Member = QualifiedEnd(Unit, Token)
+    If (Member = 0) Then Exit Sub
+    If SymbolIs(Unit, (Member + 1), "(") Then
+      Closing = ClosingParenthesis(Unit, (Member + 1))
+      If (Closing <> 0) Then
+        If SymbolIs(Unit, (Closing + 1), ".") Then
+          'A procedure of the object an element or a call gives (Call A(1).Run, Call Make().Twice(2)).
+          ParseCalledHeldCall Unit, Container, Token
+          Exit Sub
+        End If
+      End If
+    End If
     ParseCallStatement Unit, Container, True
     Exit Sub
   End If
@@ -2240,6 +2252,39 @@ Private Sub ParseHeldCallStatement(Unit As SourceUnit, ByVal Container As Long, 
   Unit.Nodes(CallNode).LastChild = LastArgument
   Unit.Nodes(CallNode).Extra = Target
   Unit.Nodes(Target).Index = CallNode
+  Unit.Nodes(Statement).Extra = CallNode
+End Sub
+
+'Parses Call with a procedure of the object an element or a call gives (Call A(1).Run, Call A(1).Twice(3),
+'Call Make().Kid.Run): First is the token after Call. The whole reference is parsed as in a value (ParseCall):
+'a member without arguments becomes a NODE_CALL over it, as ParseHeldCallStatement makes it; one with its
+'arguments in parentheses is that call already. The call becomes the statement's expression.
+Private Sub ParseCalledHeldCall(Unit As SourceUnit, ByVal Container As Long, ByVal First As Long)
+  Dim Statement As Long
+  Dim Target As Long
+  Dim CallNode As Long
+
+  Statement = AddNode(Unit, NODE_CALL_STATEMENT, First, Container)
+  Unit.Nodes(Statement).Flags = (Unit.NodeCount + 1)
+  Unit.Cursor = First
+  Target = ParseCall(Unit, First, QualifiedEnd(Unit, First), 0)
+  If HasError(Unit) Then Exit Sub
+  If (Unit.Nodes(Target).Kind = NODE_MEMBER) Then
+    CallNode = AddNode(Unit, NODE_CALL, Unit.Nodes(Target).Extra, 0)
+    Unit.Nodes(CallNode).Extra = Target
+    Unit.Nodes(Target).Index = CallNode
+  ElseIf (Unit.Nodes(Target).Kind = NODE_CALL) And (Unit.Nodes(Target).Extra <> 0) Then
+    CallNode = Target
+  Else
+    SetErrorAt Unit, First, "After Call, a Sub or Function was expected, not an element of an array."
+    Exit Sub
+  End If
+  If Not IsStatementEnd(Unit, Unit.Cursor) Then
+    SetErrorAt Unit, Unit.Cursor, "After Call, the arguments are written in parentheses: Call " & TokenText(Unit, First) & "(...)." & _
+      TokenText(Unit, Unit.Nodes(CallNode).Token) & "(...)."
+    Exit Sub
+  End If
+  Unit.Nodes(CallNode).Flags = 1
   Unit.Nodes(Statement).Extra = CallNode
 End Sub
 

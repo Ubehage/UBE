@@ -2,11 +2,13 @@ Attribute VB_Name = "Module1"
 Option Explicit
 
 Private Type Pair
-  First As Class1
-  N As Long
+  First As Kid
+  Count As Long
+  V(1 To 3) As Long
 End Type
 
 Sub Main()
   Dim R(1 To 2) As Pair
-  R(1).First.Run
+  Dim A(1 To 2) As Kid
+  R(1).Count.Run
 End Sub
