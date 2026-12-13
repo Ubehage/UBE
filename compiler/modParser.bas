@@ -312,10 +312,8 @@ Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
   Dim IsMain As Boolean
   Dim Kind As String
   Dim Title As String
-  Dim Token As Long
   Dim Result As Long
   Dim Accessor As Long
-  Dim Blocks As BlockStack
 
   If TokenIs(Unit, Unit.Cursor, "property") Then
     Call TakeToken(Unit)
@@ -406,6 +404,89 @@ Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
     End If
   End If
   If Not ExpectLineEnd(Unit) Then Exit Sub
+
+  If IsReadWhenNeeded(Unit) Then
+    'A library module's statements are read when the program first needs the procedure (ReadLibraryBody).
+    SkipStatements Unit, Node, StartToken, Title, Kind
+  Else
+    ParseStatements Unit, Node, StartToken, Title, Kind
+  End If
+End Sub
+
+'Tells whether the statements of a unit's procedures are read only when the program needs them: in the
+'library's modules (not its classes, which are written whole once used), so a program pays only for the part
+'of the library it uses, however large the library grows (owner, 2026-12-14).
+Private Function IsReadWhenNeeded(Unit As SourceUnit) As Boolean
+  If (Unit.FirstLibrary <= 0) Then Exit Function
+  If (Unit.Index < Unit.FirstLibrary) Then Exit Function
+  If (Unit.IsClass Or Unit.HoldsObject) Then Exit Function
+  IsReadWhenNeeded = True
+End Function
+
+'Moves past a procedure's statements without reading them (IsReadWhenNeeded): to the line after its End Sub,
+'End Function or End Property, which comes first at the start of a line, as ParseStatements finds it; or to a
+'line that starts another procedure, where ParseStatements would stop with an error (it gives that error when
+'the statements are read). Notes where they start in the procedure's node (Body; negative in a Static
+'procedure). A procedure without its End is refused now, as when its statements are read.
+Private Sub SkipStatements(Unit As SourceUnit, ByVal Node As Long, ByVal StartToken As Long, ByVal Title As String, ByVal Kind As String)
+  Dim Token As Long
+
+  If (Unit.InStaticProcedure <> 0) Then Unit.Nodes(Node).Body = -Unit.Cursor Else Unit.Nodes(Node).Body = Unit.Cursor
+  Do
+    SkipEmptyLines Unit
+    Token = Unit.Cursor
+    If (Unit.Tokens(Token).Kind = TOKEN_END_OF_FILE) Then
+      SetErrorAt Unit, StartToken, Title & " has no End " & Kind & "."
+      Exit Sub
+    ElseIf (TokenIs(Unit, Token, "end") And (TokenIs(Unit, (Token + 1), "sub") Or TokenIs(Unit, (Token + 1), "function") Or TokenIs(Unit, (Token + 1), "property"))) Then
+      Unit.Cursor = (Token + 2)
+      Call ExpectLineEnd(Unit)
+      Exit Sub
+    ElseIf (TokenIs(Unit, Token, "sub") Or TokenIs(Unit, Token, "function") Or IsPropertyStart(Unit, Token) Or (ProcedureWords(Unit, Token) > 0)) Then
+      Exit Sub
+    End If
+    Do While ((Unit.Tokens(Unit.Cursor).Kind <> TOKEN_END_OF_LINE) And (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_END_OF_FILE))
+      Unit.Cursor = (Unit.Cursor + 1)
+    Loop
+  Loop
+End Sub
+
+'Reads the statements of a library procedure that SkipStatements moved past (its Body), when the program first
+'needs it: as ParseProcedure would have, with the module's state as it was there (a Static procedure's Dims are
+'Static). Does nothing when they are read already. Returns False after recording an error in the unit.
+Public Function ReadLibraryBody(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  Dim Kind As String
+  Dim Start As Long
+
+  ReadLibraryBody = True
+  Start = Unit.Nodes(Node).Body
+  If (Start = 0) Then Exit Function
+  Unit.Nodes(Node).Body = 0
+  If (Start < 0) Then
+    Unit.InStaticProcedure = 1
+    Start = -Start
+  Else
+    Unit.InStaticProcedure = 0
+  End If
+  If (Unit.Nodes(Node).Accessor <> 0) Then
+    Kind = "Property"
+  ElseIf (Unit.Nodes(Node).Kind = NODE_FUNCTION) Then
+    Kind = "Function"
+  Else
+    Kind = "Sub"
+  End If
+  Unit.Cursor = Start
+  ParseStatements Unit, Node, Unit.Nodes(Node).Token, Kind & " " & TokenText(Unit, Unit.Nodes(Node).Extra), Kind
+  Unit.InStaticProcedure = 0
+  ReadLibraryBody = Not HasError(Unit)
+End Function
+
+'Parses a procedure's statements and its End (ParseProcedure), from the cursor on the line after its first
+'line. Node is the procedure's node, StartToken its first token; Title ("Sub Twice") and Kind ("Sub",
+'"Function" or "Property") are for messages.
+Private Sub ParseStatements(Unit As SourceUnit, ByVal Node As Long, ByVal StartToken As Long, ByVal Title As String, ByVal Kind As String)
+  Dim Token As Long
+  Dim Blocks As BlockStack
 
   ReDim Blocks.Nodes(1 To 16) As Long
   Unit.InnermostWith = 0

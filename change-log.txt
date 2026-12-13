@@ -1,5 +1,12 @@
 UBE: list of changes, newest first.
 
+- **0.0.158** (2026-12-14): The library costs a program only what it uses.
+  - A library procedure is read and checked only when a program first uses it, and each module gets copies
+    of only the names it writes (the library modules the compiler calls itself keep all of theirs). A
+    one-line program: the compiler's own part 230 ms before, 85 ms now; 500 ms and 380 ms in all,
+    with LLVM.
+  - A damaged library procedure is reported when a program uses it.
+
 - **0.0.157** (2026-12-13): `IsArray`.
   - `IsArray(A)` is True for a whole array (fixed or dynamic, also before `ReDim`, a ParamArray, an array in a
     record, the array a Function gives), False for an element and any other value, as in VB6; `VarName:=`

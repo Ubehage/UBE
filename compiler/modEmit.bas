@@ -140,7 +140,16 @@ Private Type EmitState
   ReferUnits() As Long
   ReferNodes() As Long
   ReferCount As Long
+  'The strings in quotes written (EmitStringConstants): up to which node, the String constants written (by
+  'node), and whether the texts of a Boolean are.
+  StringsUpTo As Long
+  StringsDone() As Boolean
+  BooleanTexts As Boolean
 End Type
+
+'The unit where reading or checking a library procedure's statements (ReadLibraryProcedure) recorded an error,
+'else 0: EmitProgram then stops, and the caller reports it (EmitFailedUnit).
+Private FailedUnit As Long
 
 'Returns the LLVM IR of the program's modules and the library's (Units(1 To Count); the library's from
 'FirstLibrary): each module's variables, strings and procedures. Every procedure of the program's modules is
@@ -160,6 +169,7 @@ Public Function EmitProgram(Units() As SourceUnit, ByVal Count As Long, ByVal Fi
   Dim Found As Boolean
   Dim Late As Boolean
 
+  FailedUnit = 0
   ReDim States(1 To Count) As EmitState
   ReDim Scanned(1 To Count) As Long
   'Without a call of late binding anywhere, no class needs its table of late binding nor the hidden procedures
@@ -192,6 +202,7 @@ Public Function EmitProgram(Units() As SourceUnit, ByVal Count As Long, ByVal Fi
           If ((Node >= 1) And (Node <= Units(Target).NodeCount)) Then
             If Not States(Target).Emitted(Node) Then
               EmitModuleProcedure Units(Target), States(Target), Node
+              If (FailedUnit <> 0) Then Exit Function
               Found = True
             End If
           End If
@@ -261,12 +272,57 @@ Private Sub EmitModuleProcedure(Unit As SourceUnit, State As EmitState, ByVal No
 
   If ((Unit.Nodes(Node).Kind <> NODE_SUB) And (Unit.Nodes(Node).Kind <> NODE_FUNCTION)) Then Exit Sub
   If State.Emitted(Node) Then Exit Sub
+  If (Unit.Nodes(Node).Body <> 0) Then
+    If Not ReadLibraryProcedure(Unit, State, Node) Then Exit Sub
+  End If
   State.Emitted(Node) = True
   AddLine State, ""
   First = State.Count
   EmitProcedure Unit, State, Node, TokenIs(Unit, Unit.Nodes(Node).Extra, "main")
   DropUnusedExits State, First
 End Sub
+
+'Reads and checks the statements of a library procedure (Node) that waited until the program needs it (modCheck:
+'CheckLibraryBody), now that the IR calls it, and writes what StartModule writes for a module's procedures:
+'its Static variables and its strings in quotes. The unit gets new nodes, so the State's lists grow with it.
+'Returns False after noting the unit in FailedUnit (its error is recorded there).
+Private Function ReadLibraryProcedure(Unit As SourceUnit, State As EmitState, ByVal Node As Long) As Boolean
+  Dim Statement As Long
+
+  If Not CheckLibraryBody(Unit, Node) Then
+    FailedUnit = Unit.Index
+    Exit Function
+  End If
+  If (HasLateCalls(Unit) And Not State.LateBinding) Then
+    'Late binding decides what every class writes before any procedure is (EmitProgram); the library's
+    'modules do not call members late.
+    SetErrorAt Unit, Unit.Nodes(Node).Extra, "Internal error in UBE: " & TokenText(Unit, Unit.Nodes(Node).Extra) & " of the library calls a member late, which a library module cannot do."
+    FailedUnit = Unit.Index
+    Exit Function
+  End If
+  If (UBound(State.Emitted) < Unit.NodeCount) Then
+    ReDim Preserve State.Values(0 To Unit.NodeCount) As String
+    ReDim Preserve State.Places(0 To Unit.NodeCount) As String
+    ReDim Preserve State.Emitted(0 To Unit.NodeCount) As Boolean
+  End If
+  If Not Unit.IsClass Then
+    Statement = Unit.Nodes(Node).FirstChild
+    Do While (Statement <> 0)
+      If (Unit.Nodes(Statement).Kind = NODE_DIM) Then
+        If (Unit.Nodes(Statement).Link = VARIABLE_STATIC) Then EmitLastingVariable Unit, State, Statement
+      End If
+      Statement = NextInSource(Unit, Statement, Node)
+    Loop
+  End If
+  EmitStringConstants Unit, State
+  ReadLibraryProcedure = True
+End Function
+
+'Returns the unit where reading or checking a library procedure's statements failed while EmitProgram wrote
+'the IR (its error is recorded there), else 0.
+Public Function EmitFailedUnit() As Long
+  EmitFailedUnit = FailedUnit
+End Function
 
 'Ends the IR of one module: the copy routines of the arrays and records its procedures used. Returns all of
 'its IR, and sets UsesDivide and UsesMemory when it needs those routines.
@@ -304,7 +360,8 @@ End Sub
 
 'Writes the module's strings in quotes, each as a constant laid out like a String's memory (std-lib\Strings.bas):
 'the number of its UTF-16 characters (i64), then the characters and a 0. A String's value is the address of
-'the characters (@m<unit>.s<node>, 8 bytes in); the empty string has none (0).
+'the characters (@m<unit>.s<node>, 8 bytes in); the empty string has none (0). Each node is looked at once:
+'those the unit got since the last time (the statements of a library procedure read when needed) are next.
 Private Sub EmitStringConstants(Unit As SourceUnit, State As EmitState)
   Dim Node As Long
   Dim Units() As Long
@@ -314,11 +371,14 @@ Private Sub EmitStringConstants(Unit As SourceUnit, State As EmitState)
   Dim HasConcat As Boolean
 
   Dim Constant As Long
-  Dim Done() As Boolean
   Dim Value As String
 
-  ReDim Done(0 To Unit.NodeCount) As Boolean
-  For Node = 1 To Unit.NodeCount
+  If (State.StringsUpTo = 0) Then
+    ReDim State.StringsDone(0 To Unit.NodeCount) As Boolean
+  ElseIf (UBound(State.StringsDone) < Unit.NodeCount) Then
+    ReDim Preserve State.StringsDone(0 To Unit.NodeCount) As Boolean
+  End If
+  For Node = (State.StringsUpTo + 1) To Unit.NodeCount
     If (Unit.Nodes(Node).Kind = NODE_CONCAT) Then HasConcat = True
     If ((Unit.Nodes(Node).Kind = NODE_ASSIGNMENT) Or (Unit.Nodes(Node).Kind = NODE_ARGUMENT)) And (Unit.Nodes(Node).Size = CONVERT_BOOLEAN_TO_STRING) Then HasConcat = True
     Count = 0
@@ -329,8 +389,8 @@ Private Sub EmitStringConstants(Unit As SourceUnit, State As EmitState)
       'A String constant used here: its characters (after the "$" of its value), once for the constant.
       Constant = Unit.Nodes(Node).Link
       If (Constant <> 0) Then
-        If (Unit.Nodes(Constant).Kind = NODE_CONST) And (Unit.Nodes(Constant).Flags = TYPE_STRING) And (Not Done(Constant)) Then
-          Done(Constant) = True
+        If (Unit.Nodes(Constant).Kind = NODE_CONST) And (Unit.Nodes(Constant).Flags = TYPE_STRING) And (Not State.StringsDone(Constant)) Then
+          State.StringsDone(Constant) = True
           Value = Unit.Nodes(Constant).Value
           Count = (Len(Value) - 1)
           If (Count > 0) Then
@@ -352,7 +412,9 @@ Private Sub EmitStringConstants(Unit As SourceUnit, State As EmitState)
         CStr(Count) & ", [" & CStr(Count + 1) & " x i16] [" & Join(Parts, ", ") & "] }>, align 8"
     End If
   Next Node
-  If HasConcat Then
+  State.StringsUpTo = Unit.NodeCount
+  If (HasConcat And Not State.BooleanTexts) Then
+    State.BooleanTexts = True
     'What & writes for a Boolean (BooleanStringName).
     AddLine State, BooleanStringName(Unit, True) & " = private unnamed_addr constant <{ i64, [5 x i16] }> <{ i64 4, [5 x i16] [i16 84, i16 114, i16 117, i16 101, i16 0] }>, align 8"
     AddLine State, BooleanStringName(Unit, False) & " = private unnamed_addr constant <{ i64, [6 x i16] }> <{ i64 5, [6 x i16] [i16 70, i16 97, i16 108, i16 115, i16 101, i16 0] }>, align 8"

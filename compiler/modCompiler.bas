@@ -276,8 +276,14 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
   'The places of the Static variables of the classes' procedures, now that their types are known.
   LayoutClassStatics Units, Count
 
-  'The IR: every procedure of the program, and of the library those it calls (EmitProgram).
+  'The IR: every procedure of the program, and of the library those it calls (EmitProgram), whose statements
+  'are read and checked then.
   ModulesIR = EmitProgram(Units, Count, (ModuleCount + 1), UsesDivide, UsesMemory)
+  Index = EmitFailedUnit()
+  If (Index <> 0) Then
+    CompileProgram = Rejected(Units(Index))
+    Exit Function
+  End If
   For Index = 1 To Count
     If Not NoneIsEmpty(Units(Index)) Then
       HostWriteError "Internal error in UBE: something was stored into node 0 of " & Units(Index).ModuleName & "."

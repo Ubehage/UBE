@@ -459,6 +459,9 @@ Public Type NodeInfo
   Chain As Long        'a reference written with dots (X.Other.Name, Make().Kid.Name; its NODE_NAME, NODE_CALL, NODE_MEMBER
                        'or store): the first of the NODE_UNUSED nodes the parser reserved before it (their Holder is
                        'it), which the checks use when objects stand in the middle of it (LowerChain); else 0
+  Body As Long         'a procedure of a library module whose statements are not read yet (modParser: they are
+                       'read when the program first needs the procedure, ReadLibraryBody): the token they start
+                       'at, negative for a Static procedure; 0 once they are read, and for every other node
 End Type
 
 'A source file and everything the compiler has found in it.
@@ -504,7 +507,7 @@ Public Function NoneIsEmpty(Unit As SourceUnit) As Boolean
     With Unit.Nodes(0)
       If ((.Kind Or .Token Or .Extra Or .Flags Or .Link Or .FirstChild Or .LastChild Or .NextSibling Or .Parent Or .Origin) <> 0) Then Exit Function
       If ((.Qualifier Or .Record Or .Member Or .Offset Or .Size Or .Length Or .Bounds Or .Index Or .Numeric Or .Wanted) <> 0) Then Exit Function
-      If (.HeldInVariant <> 0) Then Exit Function
+      If ((.HeldInVariant Or .Body) <> 0) Then Exit Function
       If (Len(.Value) > 0) Then Exit Function
     End With
   End If

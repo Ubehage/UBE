@@ -60,11 +60,22 @@ Private Type DeclarationList
   Count As Long
 End Type
 
-'By unit number, for the program's modules (CollectUsedNames): the names each one writes, and its declarations.
-'CopyDeclarations copies a declaration of one of them into another only when that one writes its name: nothing
-'can use a name it does not write, and a module of the Windows API declarations has tens of thousands.
-Private UsedNames() As NameTable
+'The names a module writes, as a set of their hashes (HashOf of the folded name): bit (Hash And USED_NAME_MASK).
+'Two names may share a bit; then a declaration is copied that the module does not need, which does no harm.
+Private Type NameBits
+  Bits() As Long
+End Type
+Private Const USED_NAME_MASK As Long = 262143
+Private BitValues(0 To 31) As Long
+
+'By unit number (CollectUsedNames): the names each one writes, and its declarations. CopyDeclarations copies a
+'declaration into a module only when that module writes its name (NamesFiltered): nothing can use a name it
+'does not write, and a module of the Windows API declarations has tens of thousands; the library's modules
+'too, so a program does not pay for the library's size (owner, 2026-12-14). Not from the library's modules
+'that the compiler calls itself by name (FindLibraryProcedure, IsCalledByCompiler).
+Private UsedNames() As NameBits
 Private Declarations() As DeclarationList
+Private NamesFiltered() As Boolean
 Private UsedNamesCount As Long
 
 'The scope of each unit (Units(1 To ScopesCount)), built once all copies are made (EvaluateAllConstants) and used
@@ -257,10 +268,10 @@ Public Sub CopyDeclarations(Target As SourceUnit, Source As SourceUnit)
   PublicGroup = ForeignGroup(Target, Source, False)
   PrivateGroup = ForeignGroup(Target, Source, True)
   If ((Source.Index <= UsedNamesCount) And (Target.Index <= UsedNamesCount)) Then
-    'Two modules of the program: only what Target writes the name of (CollectUsedNames).
-    If (Declarations(Source.Index).Count > 0) Then
+    'Only what Target writes the name of (CollectUsedNames).
+    If ((Declarations(Source.Index).Count > 0) And NamesFiltered(Target.Index) And Not IsCalledByCompiler(Source)) Then
       For Index = 1 To Declarations(Source.Index).Count
-        If (LookUpHashed(UsedNames(Target.Index), Declarations(Source.Index).Folded(Index), Declarations(Source.Index).Hashes(Index)) <> 0) Then
+        If WritesName(Target.Index, Declarations(Source.Index).Hashes(Index)) Then
           CopyOneDeclaration Target, Source, Declarations(Source.Index).Nodes(Index), PublicGroup, PrivateGroup
         End If
       Next Index
@@ -273,6 +284,17 @@ Public Sub CopyDeclarations(Target As SourceUnit, Source As SourceUnit)
     Node = Source.Nodes(Node).NextSibling
   Loop
 End Sub
+
+'Tells whether a unit is one of the library's modules whose procedures the compiler calls itself by name
+'(FindLibraryProcedure: Strings, Variants, Math and Dates), so every module gets all of their declarations.
+Private Function IsCalledByCompiler(Unit As SourceUnit) As Boolean
+  If (Unit.FirstLibrary <= 0) Then Exit Function
+  If (Unit.Index < Unit.FirstLibrary) Then Exit Function
+  Select Case FoldName(Unit.ModuleName)
+    Case "strings", "variants", "math", "dates"
+      IsCalledByCompiler = True
+  End Select
+End Function
 
 'Copies a node under Source's root into Target (CopyDeclarations) when it is a procedure or module variable or
 'constant: under PublicGroup when it is Public, else under PrivateGroup.
@@ -293,15 +315,14 @@ Private Sub CopyOneDeclaration(Target As SourceUnit, Source As SourceUnit, ByVal
   End If
 End Sub
 
-'Works out, before any module gets copies of another's names, which names each module of the program writes
-'(its name tokens, folded) and the list of its declarations with their folded names (CopyDeclarations). Classes
-'and the hidden modules of predeclared objects keep every declaration copied. Units(1 To Count).
+'Works out, before any module gets copies of another's names, which names each module writes (its name
+'tokens, folded) and the list of its declarations with their folded names (CopyDeclarations): each module of
+'the program, and the library's modules except its classes and the hidden modules of predeclared objects, which
+'get every declaration copied. Units(1 To Count).
 Public Sub CollectUsedNames(Units() As SourceUnit, ByVal Count As Long)
   Dim Index As Long
   Dim Token As Long
   Dim Node As Long
-  Dim Folded As String
-  Dim Hash As Long
 
   UsedNamesCount = 0
   ScopesCount = 0
@@ -325,27 +346,75 @@ Public Sub CollectUsedNames(Units() As SourceUnit, ByVal Count As Long)
     Loop
   Next Index
   CopyIndexCount = Count
-  UsedNamesCount = (Units(1).FirstLibrary - 1)
-  If (UsedNamesCount > Count) Then UsedNamesCount = Count
-  If (UsedNamesCount < 1) Then
-    UsedNamesCount = 0
-    Exit Sub
-  End If
-  ReDim UsedNames(1 To UsedNamesCount) As NameTable
+  BitValues(0) = 1
+  For Index = 1 To 30
+    BitValues(Index) = (BitValues(Index - 1) * 2&)
+  Next Index
+  BitValues(31) = (-2147483647 - 1)
+  UsedNamesCount = Count
+  ReDim UsedNames(1 To UsedNamesCount) As NameBits
   ReDim Declarations(1 To UsedNamesCount) As DeclarationList
+  ReDim NamesFiltered(1 To UsedNamesCount) As Boolean
   For Index = 1 To UsedNamesCount
-    NewNameTable UsedNames(Index)
-    For Token = 1 To Units(Index).TokenCount
-      If (Units(Index).Tokens(Token).Kind = TOKEN_NAME) Then
-        Folded = TokenFolded(Units(Index), Token)
-        Hash = HashOf(Folded)
-        If (LookUpHashed(UsedNames(Index), Folded, Hash) = 0) Then AddName UsedNames(Index), Folded, 1
-      End If
-    Next Token
+    If ((Index < Units(Index).FirstLibrary) Or (Units(Index).FirstLibrary <= 0)) Then
+      NamesFiltered(Index) = True
+    Else
+      NamesFiltered(Index) = Not (Units(Index).IsClass Or Units(Index).HoldsObject)
+    End If
+    If NamesFiltered(Index) Then
+      ReDim UsedNames(Index).Bits(0 To (USED_NAME_MASK \ 32)) As Long
+      For Token = 1 To Units(Index).TokenCount
+        If (Units(Index).Tokens(Token).Kind = TOKEN_NAME) Then NoteWrittenName Units(Index), Token
+      Next Token
+    End If
     Declarations(Index).Count = 0
     If Not (Units(Index).IsClass Or Units(Index).HoldsObject) Then ListDeclarations Units(Index), Declarations(Index)
   Next Index
 End Sub
+
+'Notes a name token of a unit in its set of names written (UsedNames): the hash of its folded text (HashOf of
+'TokenFolded), worked out from its code points without making a String, as there are a hundred thousand of
+'them in the library. A name that ends in $ counts without it too (Format$ is the library's Format).
+Private Sub NoteWrittenName(Unit As SourceUnit, ByVal Token As Long)
+  Dim Position As Long
+  Dim Code As Long
+  Dim Hash As Long
+  Dim Before As Long
+
+  Hash = 5381
+  Before = Hash
+  For Position = Unit.Tokens(Token).Start To ((Unit.Tokens(Token).Start + Unit.Tokens(Token).Length) - 1)
+    Code = Unit.Text(Position)
+    If ((Code < 0) Or (Code > 65535)) Then
+      'Two UTF-16 units in a String: HashOf counts those.
+      Hash = HashOf(TokenFolded(Unit, Token))
+      Before = Hash
+      Code = 0
+      Exit For
+    End If
+    If ((Code >= 65) And (Code <= 90)) Then Code = (Code + 32)
+    Before = Hash
+    Hash = (((Hash * 31&) + Code) Mod 16777213)
+  Next Position
+  AddWrittenName Unit.Index, Hash
+  If (Code = 36) Then AddWrittenName Unit.Index, Before
+End Sub
+
+'Adds a hash to the set of names a unit (Index) writes (UsedNames).
+Private Sub AddWrittenName(ByVal Index As Long, ByVal Hash As Long)
+  Dim Bit As Long
+
+  Bit = (Hash And USED_NAME_MASK)
+  UsedNames(Index).Bits(Bit \ 32) = (UsedNames(Index).Bits(Bit \ 32) Or BitValues(Bit And 31))
+End Sub
+
+'Tells whether a unit (Index) writes a name with this hash (or one that shares its bit, UsedNames).
+Private Function WritesName(ByVal Index As Long, ByVal Hash As Long) As Boolean
+  Dim Bit As Long
+
+  Bit = (Hash And USED_NAME_MASK)
+  WritesName = ((UsedNames(Index).Bits(Bit \ 32) And BitValues(Bit And 31)) <> 0)
+End Function
 
 'Fills List with the unit's declarations (procedures, variables, constants) in order, with their folded names
 'and hashes (CollectUsedNames).
@@ -587,18 +656,40 @@ Public Function CheckModule(Unit As SourceUnit) As Boolean
   End If
 End Function
 
-'Checks each procedure of a unit (CheckModule) with the unit's Scope. Returns False after recording an error.
+'Checks each procedure of a unit (CheckModule) with the unit's Scope; a library procedure whose statements are
+'not read yet waits until the program needs it (CheckLibraryBody). Returns False after recording an error.
 Private Function CheckProcedures(Unit As SourceUnit, Scope As NameScope) As Boolean
   Dim Node As Long
 
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
     If IsProcedure(Unit, Node) Then
-      If Not CheckProcedure(Unit, Scope, Node) Then Exit Function
+      If (Unit.Nodes(Node).Body = 0) Then
+        If Not CheckProcedure(Unit, Scope, Node) Then Exit Function
+      End If
     End If
     Node = Unit.Nodes(Node).NextSibling
   Loop
   CheckProcedures = True
+End Function
+
+'Reads and checks the statements of a library procedure (Node, in Unit) that waited until the program needs
+'it (modParser: ReadLibraryBody), when the IR first calls it (modEmit), with the unit's scope as CheckModule
+'had it; nothing when they are read already. Returns False after recording an error in the unit.
+Public Function CheckLibraryBody(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  Dim Scope As NameScope
+
+  If (Unit.Nodes(Node).Body = 0) Then
+    CheckLibraryBody = True
+    Exit Function
+  End If
+  If Not ReadLibraryBody(Unit, Node) Then Exit Function
+  If ((Unit.Index >= 1) And (Unit.Index <= ScopesCount)) Then
+    CheckLibraryBody = CheckProcedure(Unit, Scopes(Unit.Index), Node)
+  Else
+    BuildScope Unit, Scope
+    CheckLibraryBody = CheckProcedure(Unit, Scope, Node)
+  End If
 End Function
 
 'Works out the values of the module constants of all units (Units(1 To Count)), after CopyDeclarations. A
