@@ -3,9 +3,8 @@ Attribute VB_Name = "Platform"
 'Windows; Linux and macOS get their own module of this name): memory from the process heap, and copying and
 'comparing memory through the system, not with Peek and Poke, so a program that uses neither does not get
 'their fault handling; and standard output and input (the console); and the PC's clock and settings for
-'dates (the first day of the week, the first week of the year, the names of months and days). Only Windows'
-'library lists this module
-'(UBEWin.vbp).
+'dates (the first day of the week, the first week of the year, the names of months and days); and the regional
+'settings Format follows. Only Windows' library lists this module (UBEWin.vbp).
 Option Explicit
 
 'One event of the console's input (INPUT_RECORD), as a key event (KEY_EVENT_RECORD); EventType 1 is a key.
@@ -64,6 +63,8 @@ Private Declare Function MultiByteToWideChar Lib "kernel32" (ByVal CodePage As L
 Private Declare Function GetEnvironmentStringsW Lib "kernel32" () As LongPtr
 Private Declare Function FreeEnvironmentStringsW Lib "kernel32" (ByVal Block As LongPtr) As Long
 Private Declare Function GetCommandLineW Lib "kernel32" () As LongPtr
+Private Declare Function VarFormat Lib "oleaut32" (ByVal Value As LongPtr, ByVal Style As LongPtr, ByVal FirstDay As Long, ByVal FirstWeek As Long, ByVal Flags As Long, ByRef Result As LongPtr) As Long
+Private Declare Sub SysFreeString Lib "oleaut32" (ByVal Text As LongPtr)
 
 'The process heap, found at the first block asked for.
 Private Heap As LongPtr
@@ -417,6 +418,96 @@ Public Function PlatformCommandLine() As String
     Call PlatformCopy(StrPtr(Text), Address, (Count * 2))
   End If
   PlatformCommandLine = Text
+End Function
+
+'Returns one of the PC's regional settings that Format follows (Formatting), as text; Which is UBE's own number,
+'the same on every system: 1 the decimal separator, 2 the thousands separator, 3 the grouping of digits ("3;0":
+'groups of three), 4 the currency symbol, 5 and 6 the currency's decimal and thousands separators, 7 its grouping,
+'8 its count of decimals, 9 and 10 the order of a positive and a negative amount (Windows' ICURRENCY 0 to 3 and
+'INEGCURR 0 to 15), 11 the date separator, 12 the time separator, 13 the short date, 14 the long date and 15 the
+'long time (Windows' patterns: d M y H h m s t and 'text'), 16 and 17 the morning and evening designators (AM,
+'PM), and 18 to 23 the words of Format's "Yes/No", "True/False" and "On/Off" (Yes, No, True, False, On, Off) in
+'the PC's language, as VB6 writes them (Windows' OLE Automation has them: "Ja" and "Nej" on a Danish PC).
+Public Function PlatformRegionalText(ByVal Which As Long) As String
+  Select Case Which
+    Case 1
+      PlatformRegionalText = PlatformLocaleText(&HE&)
+    Case 2
+      PlatformRegionalText = PlatformLocaleText(&HF&)
+    Case 3
+      PlatformRegionalText = PlatformLocaleText(&H10&)
+    Case 4
+      PlatformRegionalText = PlatformLocaleText(&H14&)
+    Case 5
+      PlatformRegionalText = PlatformLocaleText(&H16&)
+    Case 6
+      PlatformRegionalText = PlatformLocaleText(&H17&)
+    Case 7
+      PlatformRegionalText = PlatformLocaleText(&H18&)
+    Case 8
+      PlatformRegionalText = PlatformLocaleText(&H19&)
+    Case 9
+      PlatformRegionalText = PlatformLocaleText(&H1B&)
+    Case 10
+      PlatformRegionalText = PlatformLocaleText(&H1C&)
+    Case 11
+      PlatformRegionalText = PlatformLocaleText(&H1D&)
+    Case 12
+      PlatformRegionalText = PlatformLocaleText(&H1E&)
+    Case 13
+      PlatformRegionalText = PlatformLocaleText(&H1F&)
+    Case 14
+      PlatformRegionalText = PlatformLocaleText(&H20&)
+    Case 15
+      PlatformRegionalText = PlatformLocaleText(&H1003&)
+    Case 16
+      PlatformRegionalText = PlatformLocaleText(&H28&)
+    Case 17
+      PlatformRegionalText = PlatformLocaleText(&H29&)
+    Case 18
+      PlatformRegionalText = PlatformTruthWord("Yes/No", True, "Yes")
+    Case 19
+      PlatformRegionalText = PlatformTruthWord("Yes/No", False, "No")
+    Case 20
+      PlatformRegionalText = PlatformTruthWord("True/False", True, "True")
+    Case 21
+      PlatformRegionalText = PlatformTruthWord("True/False", False, "False")
+    Case 22
+      PlatformRegionalText = PlatformTruthWord("On/Off", True, "On")
+    Case 23
+      PlatformRegionalText = PlatformTruthWord("On/Off", False, "Off")
+  End Select
+End Function
+
+'Returns the word OLE Automation writes for a Boolean with one of its named formats (Style: "Yes/No",
+'"True/False" or "On/Off"; VarFormat with the user's language), or Fallback when it gives none.
+Private Function PlatformTruthWord(ByVal Style As String, ByVal Value As Boolean, ByVal Fallback As String) As String
+  Dim Data(0 To 2) As LongLong
+  Dim Units(0 To 15) As Integer
+  Dim Result As LongPtr
+  Dim Count As Long
+  Dim Unit As Integer
+  Dim Index As Long
+
+  For Index = 1 To Len(Style)
+    Units(Index - 1) = AscW(Mid$(Style, Index, 1))
+  Next Index
+  'A VARIANT: VT_BOOL (11), then its 16 bits (VARIANT_TRUE is all ones).
+  Data(0) = 11
+  If Value Then Data(1) = 65535
+  If (VarFormat(VarPtr(Data(0)), VarPtr(Units(0)), 1, 1, 0, Result) <> 0) Then Result = 0
+  If (Result = 0) Then
+    PlatformTruthWord = Fallback
+    Exit Function
+  End If
+  'A BSTR: its length in bytes is the Long before its characters.
+  Call PlatformCopy(VarPtr(Count), (Result - 4), 4)
+  For Index = 0 To ((Count \ 2) - 1)
+    Call PlatformCopy(VarPtr(Unit), (Result + (Index * 2)), 2)
+    PlatformTruthWord = PlatformTruthWord & ChrW$((Unit And 65535))
+  Next Index
+  SysFreeString Result
+  If (Len(PlatformTruthWord) = 0) Then PlatformTruthWord = Fallback
 End Function
 
 'Returns a text setting of the user's locale (Kind: a LOCALE_ value), or "" when Windows has none.

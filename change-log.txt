@@ -1,5 +1,15 @@
 UBE: list of changes, newest first.
 
+- **0.0.153** (2026-12-13): `Format` and `Format$`.
+  - Follows the PC's regional settings, as VB6: `Format(1234.5, "#,##0.00")` is "1.234,50" on a Danish PC and
+    "1,234.50" on a US one; month and day names are in the PC's language.
+  - The named formats (General Number, Currency, Fixed, Standard, Percent, Scientific, Yes/No, True/False,
+    On/Off, General Date, Long/Medium/Short Date, Long/Medium/Short Time), number formats with up to four
+    sections, text formats (`@ & < > !`) and date formats (`d` to `yyyy`, `w`, `ww`, `q`, `y`, `h n s`,
+    `AM/PM`, `A/P`, `AMPM`, `c`, `ddddd`, `dddddd`, `ttttt`), with FirstDayOfWeek and FirstWeekOfYear.
+  - Differences from VB6: text is read as a date only in ISO form; week 53 is corrected as in `DatePart`;
+    results are not cut at 255 characters; an array is refused when compiling; no Decimal.
+
 - **0.0.152** (2026-12-13): Clearer messages for VB6 words UBE does not have yet.
   - The file statements (`Open ... For ... As #1`, `Print #`, `Write #`, `Input #`, `Line Input #`, `Put #`,
     `Seek #`, `Lock #`, `Unlock #`, `Close #`, `Width #`, `Name ... As`) say they are not supported yet, instead

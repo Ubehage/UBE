@@ -590,11 +590,11 @@ Private Function PastLineEnd(Unit As SourceUnit, ByVal Position As Long) As Long
 End Function
 
 'Tells whether a name (in lower case) may end in the type character $: UBE's string functions that have it,
-'and the library's (Str$, Environ$ and Command$ are the library's Str, Environ and Command; Date$ and Time$
-'are the library's text of today and now).
+'and the library's (Str$, Environ$, Command$ and Format$ are the library's Str, Environ, Command and Format;
+'Date$ and Time$ are the library's text of today and now).
 Private Function IsDollarName(ByVal Folded As String) As Boolean
   Select Case Folded
-    Case "mid", "left", "right", "chrw", "string", "hex", "str", "date", "time", "ucase", "lcase", "trim", "ltrim", "rtrim", "space", "strreverse", "replace", "chr", "chra", "oct", "environ", "command"
+    Case "mid", "left", "right", "chrw", "string", "hex", "str", "date", "time", "ucase", "lcase", "trim", "ltrim", "rtrim", "space", "strreverse", "replace", "chr", "chra", "oct", "environ", "command", "format"
       IsDollarName = True
   End Select
 End Function

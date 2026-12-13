@@ -165,6 +165,22 @@ Public Function DateIsText(ByVal Text As String) As Boolean
   DateIsText = DateRead(StrPtr(Text), Value)
 End Function
 
+'Gives the parts of a Date that Format writes (Formatting): the days since 1899-12-30 and the seconds of the
+'time, rounded as every part of a Date is (DateParts), and the year, month and day. Returns False, and gives
+'nothing, for a value outside the dates (Format then raises VB6's error 6).
+Public Function DateFields(ByVal Value As Double, ByRef Days As Long, ByRef Seconds As Long, ByRef CalendarYear As Long, ByRef CalendarMonth As Long, ByRef CalendarDay As Long) As Boolean
+  If DateIsOutside(Value) Then Exit Function
+  DateParts Value, Days, Seconds
+  DateFromDay Days, CalendarYear, CalendarMonth, CalendarDay
+  DateFields = True
+End Function
+
+'Reads a String as a Date as storing it in a Date does (StringToDate): returns True and sets Value, or False when
+'it is no date (Format).
+Public Function DateTextValue(ByVal Text As String, ByRef Value As Double) As Boolean
+  DateTextValue = DateRead(StrPtr(Text), Value)
+End Function
+
 'Returns the PC's date and time now, to the whole second (VB6: Now).
 Public Function Now() As Date
   Dim Days As Long
