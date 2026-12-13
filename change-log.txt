@@ -1,5 +1,10 @@
 UBE: list of changes, newest first.
 
+- **0.0.157** (2026-12-13): `IsArray`.
+  - `IsArray(A)` is True for a whole array (fixed or dynamic, also before `ReDim`, a ParamArray, an array in a
+    record, the array a Function gives), False for an element and any other value, as in VB6; `VarName:=`
+    names its argument. An array of records or a record is refused, as VB6 refuses it.
+
 - **0.0.156** (2026-12-13): Named arguments for `Err.Raise`.
   - `Err.Raise Description:="text", Number:=1000`, with VB6's names (Number, Source, Description, HelpFile,
     HelpContext); worked out in the parameters' order, as VB6 does: the number, then the description.

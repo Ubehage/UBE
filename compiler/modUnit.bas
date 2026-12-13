@@ -129,8 +129,8 @@ Public Const NODE_INDEX As Long = 61      'an element of an array, made from a N
                                           'gives it (T(1).V(2); Link = 0, Member = V's Dim); its children are the
                                           'indexes, each a NODE_ARGUMENT (Link = 0); Flags = CALL_TARGET when a value
                                           'is stored into it
-Public Const NODE_ARRAY_BOUND As Long = 62 'LBound(A[, n]) or UBound(A[, n]), made from a NODE_CALL by the checks: Extra =
-                                          'the array's Dim, Flags = 1 for UBound; the array's name and its argument are
+Public Const NODE_ARRAY_BOUND As Long = 62 'LBound(A[, n]), UBound(A[, n]) or IsArray(A), made from a NODE_CALL by the checks: Extra =
+                                          'the array's Dim, Flags = 1 for UBound, 2 for IsArray (True); the array's name and its argument are
                                           'NODE_UNUSED, the dimension (if given) is the last child
 Public Const NODE_STRING As Long = 63     'a string in quotes in an expression: Token = the string
 Public Const NODE_CONCAT As Long = 64     'a & b, or a + b of two Strings (made by the checks): a new String; Flags = the

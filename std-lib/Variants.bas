@@ -87,6 +87,14 @@ Public Function IsMissing(Value As Variant) As Boolean
   If (Value.Kind = 10) Then IsMissing = (Value.Number = 448)
 End Function
 
+'Tells whether a Variant holds an array (VB6: IsArray): its VarType has vbArray (8192) in it. IsArray of an
+'array itself is True when the program is compiled (the compiler's checks), so only values come here; a
+'Variant does not hold an array in UBE yet, so this is False for now, as VB6's for every value that is no
+'array (measured 2026-12-13).
+Public Function IsArray(Value As Variant) As Boolean
+  IsArray = ((Value.Kind And 8192) <> 0)
+End Function
+
 'Tells whether a Variant holds an object, also Nothing (VB6: IsObject, measured 2026-12-12).
 Public Function IsObject(Value As Variant) As Boolean
   IsObject = (Value.Kind = 9)

@@ -7233,7 +7233,7 @@ Private Sub EmitDynamicBound(Unit As SourceUnit, State As EmitState, ByVal Node 
   End If
 End Sub
 
-'Writes LBound or UBound (NODE_ARRAY_BOUND): the bound is known when the program is compiled; with a dimension
+'Writes LBound, UBound or IsArray (NODE_ARRAY_BOUND): the bound is known when the program is compiled; with a dimension
 'worked out when it runs, that dimension's bound is chosen, and a dimension the array does not have is error 9
 '(Prefix.bounds).
 Private Sub EmitArrayBound(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
@@ -7244,6 +7244,11 @@ Private Sub EmitArrayBound(Unit As SourceUnit, State As EmitState, ByVal Node As
   Dim Wanted As String
   Dim Result As String
 
+  If (Unit.Nodes(Node).Flags = 2) Then
+    'IsArray of a whole array: True (the array a Function gives is worked out before, as its argument).
+    State.Values(Node) = "-1"
+    Exit Sub
+  End If
   DimNode = Unit.Nodes(Node).Extra
   If (Unit.Nodes(DimNode).Bounds = DYNAMIC_BOUNDS) Then
     EmitDynamicBound Unit, State, Node, DimNode, Prefix

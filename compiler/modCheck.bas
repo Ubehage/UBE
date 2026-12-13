@@ -5412,6 +5412,9 @@ Private Function VariantKindOf(Unit As SourceUnit, ByVal First As Long, ByVal To
         End If
       Case NODE_BOOLEAN, NODE_WAS_ERROR, NODE_COMPARE
         Kind = VARIANT_BOOLEAN
+      Case NODE_ARRAY_BOUND
+        'IsArray of a whole array is a Boolean.
+        If (Unit.Nodes(Node).Flags = 2) Then Kind = VARIANT_BOOLEAN
       Case NODE_NOT
         Kind = LeftKind
       Case NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP
@@ -7419,7 +7422,7 @@ Private Function IsArrayBoundCall(Unit As SourceUnit, Scope As NameScope, ByVal 
 End Function
 
 'Tells whether the name of an array (Node, in an expression that ends at Top) is alone the first argument of
-'LBound, UBound or Join, where a whole array may stand. The call comes right after its last argument.
+'LBound, UBound, IsArray or Join, where a whole array may stand. The call comes right after its last argument.
 Private Function IsArrayArgument(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long, ByVal Top As Long) As Boolean
   Dim Argument As Long
   Dim Last As Long
@@ -7436,12 +7439,19 @@ Private Function IsArrayArgument(Unit As SourceUnit, Scope As NameScope, ByVal N
   If (Unit.Nodes(Argument).Qualifier <> 0) Then
     'Named: only Join's SourceArray (Join(Delimiter:="-", SourceArray:=A)), which ArrangeLibraryArguments puts
     'first when the call is checked.
+    If TokenIs(Unit, Unit.Nodes(Argument).Qualifier, "varname") Then
+      'IsArray(VarName:=A).
+      IsArrayArgument = IsArrayTestCall(Unit, Scope, (Last + 1))
+      Exit Function
+    End If
     If Not TokenIs(Unit, Unit.Nodes(Argument).Qualifier, "sourcearray") Then Exit Function
     IsArrayArgument = (StringFunctionOf(Unit, Scope, (Last + 1)) = STRING_FUNCTION_JOIN)
     Exit Function
   End If
   If (Unit.Nodes(Last + 1).FirstChild <> Argument) Then Exit Function
   If IsArrayBoundCall(Unit, Scope, (Last + 1)) Then
+    IsArrayArgument = True
+  ElseIf IsArrayTestCall(Unit, Scope, (Last + 1)) Then
     IsArrayArgument = True
   ElseIf Not HasError(Unit) Then
     IsArrayArgument = (StringFunctionOf(Unit, Scope, (Last + 1)) = STRING_FUNCTION_JOIN)
@@ -7601,10 +7611,10 @@ Private Function CheckArrayArgument(Unit As SourceUnit, ByVal Argument As Long, 
   CheckArrayArgument = True
 End Function
 
-'Checks LBound(A[, n]) or UBound(A[, n]) (its arguments checked): a value, not a statement; A is the name of
-'an array, alone; n is a dimension A has, when n is a constant. Makes the call a NODE_ARRAY_BOUND (Extra = A's
-'Dim, Flags = 1 for UBound); A's name and its argument become NODE_UNUSED. Returns False after recording an
-'error.
+'Checks LBound(A[, n]), UBound(A[, n]) or IsArray(A) (its arguments checked): a value, not a statement (IsArray
+'may be one); A is the name of an array, alone; n is a dimension A has, when n is a constant. Makes the call a
+'NODE_ARRAY_BOUND (Extra = A's Dim, Flags = 1 for UBound, 2 for IsArray, which is True); A's name and its
+'argument become NODE_UNUSED. Returns False after recording an error.
 Private Function CheckArrayBound(Unit As SourceUnit, ByVal CallNode As Long) As Boolean
   Dim Token As Long
   Dim Name As String
@@ -7617,7 +7627,8 @@ Private Function CheckArrayBound(Unit As SourceUnit, ByVal CallNode As Long) As 
 
   Token = Unit.Nodes(CallNode).Token
   Name = TokenText(Unit, Token)
-  If (Unit.Nodes(CallNode).Flags = 1) Then
+  'IsArray may be a statement, which does nothing (VB6, measured 2026-12-13: IsArray D).
+  If ((Unit.Nodes(CallNode).Flags = 1) And Not TokenIs(Unit, Token, "isarray")) Then
     SetErrorAt Unit, Token, Name & " gives a value; it cannot be a statement. Use its value, as in X = " & Name & "(A)."
     Exit Function
   End If
@@ -7626,29 +7637,15 @@ Private Function CheckArrayBound(Unit As SourceUnit, ByVal CallNode As Long) As 
     ReportBoundArguments Unit, Token, Given
     Exit Function
   End If
-  Argument = Unit.Nodes(CallNode).FirstChild
-  Top = Unit.Nodes(Argument).FirstChild
-  If ((ArrayCallValue(Unit, Top) <> 0) And (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token)) Then
-    'The array a Function gives (UBound(F()), LBound(F, 2)).
-    DimNode = ArrayCallValue(Unit, Top)
-  ElseIf ((Unit.Nodes(Top).Kind = NODE_NAME) And (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token)) Then
-    'An array, also one in a record (R.V).
-    DimNode = Unit.Nodes(Top).Link
-    If (DimNode <> 0) Then
-      If (Unit.Nodes(DimNode).Kind <> NODE_DIM) Then DimNode = 0
-    End If
-    If (DimNode <> 0) Then
-      If (Unit.Nodes(Top).Member <> 0) Then DimNode = Unit.Nodes(Top).Member
-    End If
-    If (DimNode <> 0) Then
-      If (Unit.Nodes(DimNode).Bounds = 0) Then DimNode = 0
-    End If
-  ElseIf (Unit.Nodes(Top).Kind = NODE_MEMBER) Then
-    'An array in a record after an element or a Function's record (A(1).V).
-    If (Unit.Nodes(Top).Member <> 0) Then
-      If (Unit.Nodes(Unit.Nodes(Top).Member).Bounds <> 0) Then DimNode = Unit.Nodes(Top).Member
+  If TokenIs(Unit, Token, "isarray") Then
+    If (Given <> 1) Then
+      SetErrorAt Unit, Token, Name & " takes one argument, as in " & Name & "(A); " & CStr(Given) & " are given here (VB6: Wrong number of arguments or invalid property assignment)."
+      Exit Function
     End If
   End If
+  Argument = Unit.Nodes(CallNode).FirstChild
+  Top = Unit.Nodes(Argument).FirstChild
+  DimNode = ArgumentArrayOf(Unit, Argument)
   If (DimNode = 0) Then
     SetErrorAt Unit, Unit.Nodes(Argument).Token, Name & " needs an array: the name of one, alone, as in " & Name & "(A) (VB6: Expected array)."
     Exit Function
@@ -7677,7 +7674,19 @@ Private Function CheckArrayBound(Unit As SourceUnit, ByVal CallNode As Long) As 
   Unit.Nodes(CallNode).Kind = NODE_ARRAY_BOUND
   Unit.Nodes(CallNode).Extra = DimNode
   Unit.Nodes(CallNode).Link = 0
-  If TokenIs(Unit, Token, "ubound") Then Unit.Nodes(CallNode).Flags = 1 Else Unit.Nodes(CallNode).Flags = 0
+  If TokenIs(Unit, Token, "ubound") Then
+    Unit.Nodes(CallNode).Flags = 1
+  ElseIf TokenIs(Unit, Token, "isarray") Then
+    If (Unit.Nodes(DimNode).Flags = TYPE_RECORD) Then
+      If Not IsVariantRecord(Unit, Unit.Nodes(DimNode).Record) Then
+        ReportRecordIsArray Unit, Token
+        Exit Function
+      End If
+    End If
+    Unit.Nodes(CallNode).Flags = 2
+  Else
+    Unit.Nodes(CallNode).Flags = 0
+  End If
   'A dynamic array in a record is found when the program runs: Index is its name (its place: modEmit's
   'NameAddress) or its member after an element (worked out, its value is the place); the call of a Function
   'that gives the array likewise (its value is its temporary slot).
@@ -7691,6 +7700,74 @@ Private Function CheckArrayBound(Unit As SourceUnit, ByVal CallNode As Long) As 
   Unit.Nodes(Argument).Kind = NODE_UNUSED
   CheckArrayBound = True
 End Function
+
+'Returns the Dim of the whole array an argument (Argument, a NODE_ARGUMENT) is, alone: the name of an array,
+'also one in a record (R.V) or a ParamArray, an array in a record after an element or a Function's record
+'(A(1).V), or the array a Function gives (F()); else 0.
+Private Function ArgumentArrayOf(Unit As SourceUnit, ByVal Argument As Long) As Long
+  Dim Top As Long
+  Dim DimNode As Long
+
+  Top = Unit.Nodes(Argument).FirstChild
+  If (Top = 0) Then Exit Function
+  If ((ArrayCallValue(Unit, Top) <> 0) And (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token)) Then
+    'The array a Function gives (UBound(F()), LBound(F, 2)).
+    DimNode = ArrayCallValue(Unit, Top)
+  ElseIf ((Unit.Nodes(Top).Kind = NODE_NAME) And (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token)) Then
+    'An array, also one in a record (R.V).
+    DimNode = Unit.Nodes(Top).Link
+    If (DimNode <> 0) Then
+      If (Unit.Nodes(DimNode).Kind <> NODE_DIM) Then DimNode = 0
+    End If
+    If (DimNode <> 0) Then
+      If (Unit.Nodes(Top).Member <> 0) Then DimNode = Unit.Nodes(Top).Member
+    End If
+    If (DimNode <> 0) Then
+      If (Unit.Nodes(DimNode).Bounds = 0) Then DimNode = 0
+    End If
+  ElseIf (Unit.Nodes(Top).Kind = NODE_MEMBER) Then
+    'An array in a record after an element or a Function's record (A(1).V).
+    If (Unit.Nodes(Top).Member <> 0) Then
+      If (Unit.Nodes(Unit.Nodes(Top).Member).Bounds <> 0) Then DimNode = Unit.Nodes(Top).Member
+    End If
+  End If
+  ArgumentArrayOf = DimNode
+End Function
+
+'Tells whether a call means VB6's IsArray: the name is IsArray (not after a dot) and the program has no
+'variable, procedure or module of that name, which would win. The library's IsArray (for a Variant) is VB6's
+'too. An ambiguous name of the program is recorded.
+Private Function IsArrayTestCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNode As Long) As Boolean
+  Dim Token As Long
+  Dim Found As Long
+
+  If (Unit.Nodes(CallNode).Qualifier <> 0) Then Exit Function
+  Token = Unit.Nodes(CallNode).Token
+  If Not TokenIs(Unit, Token, "isarray") Then Exit Function
+  If (FindVariable(Unit, Scope, Token) <> 0) Then Exit Function
+  If HasError(Unit) Then Exit Function
+  Found = LookUpProcedure(Unit, Scope, Token)
+  If HasError(Unit) Then Exit Function
+  If (Found <> 0) Then
+    If Not IsLibraryProcedure(Unit, Found) Then Exit Function
+  End If
+  If (LookUp(Scope.Modules, TokenFolded(Unit, Token)) <> 0) Then Exit Function
+  IsArrayTestCall = True
+End Function
+
+'Tells whether a call is VB6's IsArray of a whole array (IsArray(A), IsArray(F())), which is True when the
+'program is compiled (CheckArrayBound); IsArray of any other value is the library's, for a Variant.
+Private Function IsWholeArrayTest(Unit As SourceUnit, Scope As NameScope, ByVal CallNode As Long) As Boolean
+  If Not IsArrayTestCall(Unit, Scope, CallNode) Then Exit Function
+  If (Unit.Nodes(CallNode).FirstChild = 0) Then Exit Function
+  IsWholeArrayTest = (ArgumentArrayOf(Unit, Unit.Nodes(CallNode).FirstChild) <> 0)
+End Function
+
+'Records that IsArray was given a record or an array of records, which VB6 refuses.
+Private Sub ReportRecordIsArray(Unit As SourceUnit, ByVal Token As Long)
+  SetErrorAt Unit, Token, TokenText(Unit, Token) & " cannot take a record (a Type) or an array of records (VB6: Only user-defined types " & _
+    "defined in public object modules can be coerced to or from a variant or passed to late-bound functions)."
+End Sub
 
 'Records that LBound or UBound was given another number of arguments than 1 or 2.
 Private Sub ReportBoundArguments(Unit As SourceUnit, ByVal Token As Long, ByVal Given As Long)
@@ -8940,7 +9017,7 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
             Exit Function
           End If
           Kind = -1
-        ElseIf IsArrayBoundCall(Unit, Scope, Node) Then
+        ElseIf (IsArrayBoundCall(Unit, Scope, Node) Or IsWholeArrayTest(Unit, Scope, Node)) Then
           If Not CheckNoneLeftOut(Unit, Node) Then Exit Function
           If Not CheckArrayBound(Unit, Node) Then Exit Function
           Kind = -1
@@ -9330,6 +9407,9 @@ Private Function SetValueKind(Unit As SourceUnit, ByVal Node As Long, Kinds() As
       End If
     Case NODE_BOOLEAN, NODE_WAS_ERROR
       Kinds(Node) = VALUE_BOOLEAN
+    Case NODE_ARRAY_BOUND
+      'IsArray of a whole array.
+      If (Unit.Nodes(Node).Flags = 2) Then Kinds(Node) = VALUE_BOOLEAN
     Case NODE_NOT
       If (LeftKind = VALUE_BOOLEAN) Then Kinds(Node) = VALUE_BOOLEAN
     Case NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP
@@ -9524,6 +9604,9 @@ Private Function SetNumeric(Unit As SourceUnit, ByVal Node As Long) As Boolean
           Numeric = NumericOfType(ValueType(Unit, Node))
         End If
       End If
+    Case NODE_ARRAY_BOUND
+      'IsArray of a whole array: a Boolean.
+      If (Unit.Nodes(Node).Flags = 2) Then Numeric = NUMERIC_SMALL
     Case NODE_BOOLEAN, NODE_WAS_ERROR, NODE_COMPARE, NODE_IS, NODE_TYPEOF
       Numeric = NUMERIC_SMALL
       If (Unit.Nodes(Node).Kind = NODE_COMPARE) Then
