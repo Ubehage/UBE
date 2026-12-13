@@ -474,6 +474,7 @@ Public Type SourceUnit
   Cursor As Long          'the parser's current token
   InnermostWith As Long   'the parser's innermost open With block (0 outside one), for names that start with a dot
   InStaticProcedure As Long 'the parser: 1 inside a Static Sub or Function (its Dims are Static), else 0
+  ReferenceStop As Long   'the parser: the name of an array whose ( is a ReDim's bounds, not its element (ReDim X(2).A(5)), else 0
   ArrayBase As Long       'the lower bound of the module's arrays where they leave it out: 0, or 1 after Option Base 1
   BaseToken As Long       'the token of the module's Option Base (0 while there is none)
   FirstArray As Long      'the name token of the module's first array, a Type's member included (0 while there is none)

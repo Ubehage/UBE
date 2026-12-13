@@ -2057,12 +2057,15 @@ Private Function ParseMembers(Unit As SourceUnit, ByVal Node As Long, ByVal Dept
     SetChildren Unit, Member, Node, 0
     Unit.Cursor = (Last + 1)
     Node = Member
-    If SymbolIs(Unit, Unit.Cursor, "(") Then
+    If (SymbolIs(Unit, Unit.Cursor, "(") And (Last <> Unit.ReferenceStop)) Then
       If (Depth >= MAX_PARENTHESES) Then
         SetErrorAt Unit, Unit.Cursor, "Calls are nested too deeply (more than " & CStr(MAX_PARENTHESES) & " inside each other)."
         Exit Function
       End If
       Call TakeToken(Unit)
+      'Each element's own list (ParseArguments adds to the one it is given: T(1).A(2).B(3) has three).
+      FirstArgument = 0
+      LastArgument = 0
       If Not ParseArguments(Unit, (Depth + 1), True, True, FirstArgument, LastArgument) Then Exit Function
       CallNode = AddNode(Unit, NODE_CALL, Last, 0)
       Unit.Nodes(CallNode).FirstChild = FirstArgument
@@ -2463,6 +2466,11 @@ Private Sub ParseErase(Unit As SourceUnit, ByVal Container As Long)
     Node = ParseArrayName(Unit, NODE_ERASE, "Erase", Container)
     If (Node = 0) Then Exit Sub
     Unit.Cursor = (Unit.Nodes(Node).Token + 1)
+    If SymbolIs(Unit, Unit.Cursor, "(") Then
+      SetErrorAt Unit, Unit.Cursor, "Erase needs the name of an array, not one of its elements: Erase " & TokenText(Unit, Unit.Nodes(Node).Token) & _
+        " (VB6: Expected array)."
+      Exit Sub
+    End If
     If Not SymbolIs(Unit, Unit.Cursor, ",") Then Exit Do
     Call TakeToken(Unit)
   Loop
@@ -2471,11 +2479,16 @@ End Sub
 'Parses the name of an array of a ReDim or an Erase (Kind; Statement: its word), the cursor on its first
 'token: a name, maybe with a module's name or records before it (R.V), or a With's members (.V, after the
 'With's hidden name). Adds the node (Token: the last name; Qualifier: the first token, when there are more).
-'Returns it, or 0 after recording an error.
+'An array in a record that an element gives (X(2).Arr, O(1).Items(3).Arr, .Items(1).Arr; VB6, measured
+'2026-12-13) is parsed as in a value (ParseCall), right after the node, which gets its top (a NODE_MEMBER) as
+'Index; a ReDim's bounds after it stay for ParseReDim (ReferenceStop). Returns the node, or 0 after recording
+'an error.
 Private Function ParseArrayName(Unit As SourceUnit, ByVal Kind As Long, ByVal Statement As String, ByVal Container As Long) As Long
   Dim Token As Long
   Dim Last As Long
+  Dim Held As Long
   Dim Node As Long
+  Dim Top As Long
 
   Token = Unit.Cursor
   If ((Unit.Tokens(Token).Kind <> TOKEN_NAME) Or TokenIsKeyword(Unit, Token)) Then
@@ -2484,9 +2497,40 @@ Private Function ParseArrayName(Unit As SourceUnit, ByVal Kind As Long, ByVal St
   End If
   Last = QualifiedEnd(Unit, Token)
   If (Last = 0) Then Exit Function
-  Node = AddNode(Unit, Kind, Last, Container)
-  If (Last <> Token) Then Unit.Nodes(Node).Qualifier = Token
+  Held = HeldArrayEnd(Unit, Last)
+  If HasError(Unit) Then Exit Function
+  If (Held = 0) Then
+    Node = AddNode(Unit, Kind, Last, Container)
+    If (Last <> Token) Then Unit.Nodes(Node).Qualifier = Token
+    ParseArrayName = Node
+    Exit Function
+  End If
+  Node = AddNode(Unit, Kind, Held, Container)
+  Unit.ReferenceStop = Held
+  Top = ParseCall(Unit, Token, Last, 0)
+  Unit.ReferenceStop = 0
+  If HasError(Unit) Then Exit Function
+  Unit.Nodes(Node).Index = Top
   ParseArrayName = Node
+End Function
+
+'Returns the last name of a reference to an array in a record that an element gives (X(2).Arr: Arr), where
+'Last is the end of its first name (X); 0 when no element with a member after it follows Last, or after
+'recording an error. The cursor does not move.
+Private Function HeldArrayEnd(Unit As SourceUnit, ByVal Last As Long) As Long
+  Dim Closing As Long
+
+  Do While SymbolIs(Unit, (Last + 1), "(")
+    Closing = ClosingParenthesis(Unit, (Last + 1))
+    If (Closing = 0) Then Exit Do
+    If Not SymbolIs(Unit, (Closing + 1), ".") Then Exit Do
+    Last = QualifiedEnd(Unit, Closing)
+    If (Last = 0) Then
+      HeldArrayEnd = 0
+      Exit Function
+    End If
+    HeldArrayEnd = Last
+  Loop
 End Function
 
 'Parses an array's bounds after its name, the cursor at the (: ([<lower> To] <upper>, ...). Each dimension

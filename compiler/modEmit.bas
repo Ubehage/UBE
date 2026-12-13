@@ -1789,13 +1789,28 @@ End Sub
 'Returns the address of the place that holds an array's block, for an element of it (Node: a NODE_INDEX) or
 'a reference to it (a ReDim, an Erase, a name): its variable's (VariableName), or, for an array in a record,
 'where it is in the record: after an element or a Function's record (Extra: that member, worked out), else
-'in the variable or With place (NameAddress).
+'in the variable or With place (NameAddress). A ReDim's or Erase's array that an element gives (Index: the
+'reference, X(2).Arr, worked out by EmitHeldArray) is where the reference's value says.
 Private Function ArrayPlace(Unit As SourceUnit, State As EmitState, ByVal Node As Long) As String
   If (Unit.Nodes(Node).Kind = NODE_INDEX) Then
     If (Unit.Nodes(Node).Extra <> 0) Then
       ArrayPlace = State.Values(Unit.Nodes(Node).Extra)
       Exit Function
     End If
+  ElseIf ((Unit.Nodes(Node).Kind = NODE_REDIM) Or (Unit.Nodes(Node).Kind = NODE_ERASE) Or (Unit.Nodes(Node).Kind = NODE_ARRAY_SET) Or _
+      (Unit.Nodes(Node).Kind = NODE_BYTES_SET)) Then
+    'Also the target of T(1).V = A (Index: the target's top, a NODE_MEMBER, ParseElementAssignment).
+    If (Unit.Nodes(Node).Index <> 0) Then
+      If (Unit.Nodes(Unit.Nodes(Node).Index).Kind = NODE_MEMBER) Then
+        ArrayPlace = State.Values(Unit.Nodes(Node).Index)
+        Exit Function
+      End If
+    End If
+  ElseIf (Unit.Nodes(Node).Kind = NODE_MEMBER) Then
+    'An array in a record that an element or a Function gives (T(1).V): the member's value is its place
+    '(EmitMemberValue).
+    ArrayPlace = State.Values(Node)
+    Exit Function
   End If
   If (Unit.Nodes(Node).Member <> 0) Then
     ArrayPlace = NameAddress(Unit, State, Node)
@@ -4684,6 +4699,14 @@ Private Sub EmitErrSet(Unit As SourceUnit, State As EmitState, ByVal Statement A
   AddLine State, Prefix & ".end:"
 End Sub
 
+'Works out the reference to the array of a ReDim or Erase (Statement) that an element gives (its Index, X(2).Arr:
+'the nodes after the statement's), before its bounds, as VB6 does (measured 2026-12-13: an index outside is
+'error 9, a Function in it is called once); its value is the array's place (ArrayPlace). Nothing for another.
+Private Sub EmitHeldArray(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Prefix As String)
+  If (Unit.Nodes(Statement).Index = 0) Then Exit Sub
+  EmitExpression Unit, State, (Statement + 1), Unit.Nodes(Statement).Index, Prefix
+End Sub
+
 'Writes one array of a ReDim as the statement whose block is Prefix: works out its bounds (each must fit a
 'LongLong, else error 6) into the statement's limits, then @ube.array.redim gives the array its new elements
 '(EmitArrayRoutines), or the statement ends with error 9 or 7.
@@ -4701,6 +4724,7 @@ Private Sub EmitReDim(Unit As SourceUnit, State As EmitState, ByVal Statement As
 
   DimNode = ArrayOf(Unit, Statement)
   EmitWithCheck Unit, State, Statement, Prefix
+  EmitHeldArray Unit, State, Statement, Prefix
   Bound = Unit.Nodes(Statement).Bounds
   Do While (Bound <> 0)
     Count = (Count + 1)
@@ -4769,6 +4793,7 @@ End Sub
 'array parameter that is the target): error 13 (VB6). Without memory: error 7, and the target keeps what
 'was copied (the Strings that failed are empty).
 Private Sub EmitArraySet(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Prefix As String)
+  Dim First As Long
   Dim Value As Long
   Dim Target As Long
   Dim Source As Long
@@ -4785,6 +4810,16 @@ Private Sub EmitArraySet(Unit As SourceUnit, State As EmitState, ByVal Statement
   Source = ArrayOf(Unit, Value)
   EmitWithCheck Unit, State, Statement, Prefix
   EmitWithCheck Unit, State, Value, Prefix
+  'A target or value in a record that an element gives (T(1).V = A, A = T(1).V) is worked out first, the
+  'target before the value (its nodes come first); its value is the array's place (ArrayPlace).
+  First = Unit.Nodes(Statement).Flags
+  If (Unit.Nodes(Statement).Index <> 0) Then
+    If (Unit.Nodes(Unit.Nodes(Statement).Index).Kind = NODE_MEMBER) Then
+      EmitExpression Unit, State, First, Unit.Nodes(Statement).Index, Prefix
+      First = (Unit.Nodes(Statement).Index + 1)
+    End If
+  End If
+  If (Unit.Nodes(Value).Kind = NODE_MEMBER) Then EmitExpression Unit, State, First, Value, Prefix
   If (Unit.Nodes(Source).Bounds = DYNAMIC_BOUNDS) Then
     From = ArrayPlace(Unit, State, Value)
   Else
@@ -4921,6 +4956,7 @@ Private Sub EmitErase(Unit As SourceUnit, State As EmitState, ByVal Statement As
 
   DimNode = ArrayOf(Unit, Statement)
   EmitWithCheck Unit, State, Statement, Prefix
+  EmitHeldArray Unit, State, Statement, Prefix
   Place = ArrayPlace(Unit, State, Statement)
   If (Unit.Nodes(DimNode).Bounds = DYNAMIC_BOUNDS) Then
     If ElementsNeedRelease(Unit, DimNode) Then

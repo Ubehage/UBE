@@ -42,6 +42,7 @@ Private Type NameScope
   StringValue As Long      'the expression node that may be a String: the value of a String's assignment
   ArrayValue As Long       'the expression node that may be a whole array: the value of an array's assignment
   StringTarget As Long     'the element of a String array an assignment stores into (A(1) = S), 0 for others
+  ArrayTarget As Long      'the target of an assignment that may be a whole array in a record an element gives (T(1).V = A)
   TopKind As Long          'what the top node of the expression checked last gives (a VALUE_)
   VariantRead As Long      'what a Variant that is the whole expression is read as (a TYPE_ or READ_VARIANT_), 0 for none
   TakesObject As Boolean   'the whole expression may be an object: the value of a Set (CheckExpression clears it)
@@ -4636,7 +4637,6 @@ End Function
 Private Function CheckArrayAssignment(Unit As SourceUnit, Scope As NameScope, ByVal Statement As Long, ByVal Target As Long, ByVal Member As Long) As Boolean
   Dim Value As Long
   Dim Token As Long
-  Dim Source As Long
   Dim Ok As Boolean
 
   Token = Unit.Nodes(Statement).Token
@@ -4644,15 +4644,26 @@ Private Function CheckArrayAssignment(Unit As SourceUnit, Scope As NameScope, By
     ReportParamArrayChanged Unit, Token
     Exit Function
   End If
+  Value = Unit.Nodes(Statement).Extra
   If (Unit.Nodes(Member).Bounds = DYNAMIC_BOUNDS) Then
     Unit.Nodes(Statement).Link = Target
-    Value = Unit.Nodes(Statement).Extra
     Scope.StringValue = Value
     Scope.ArrayValue = Value
     Ok = CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Value)
     Scope.StringValue = 0
     Scope.ArrayValue = 0
     If Not Ok Then Exit Function
+  End If
+  CheckArrayAssignment = FinishArraySet(Unit, Scope, Statement, Token, Member, Value)
+End Function
+
+'Finishes the check of <array> = <value> (Statement; Token: the array's name; Member: its Dim or member; Value:
+'the value's top node, checked when the array is dynamic) as CheckArrayAssignment says; the statement becomes a
+'NODE_ARRAY_SET or NODE_BYTES_SET. Returns False after recording an error.
+Private Function FinishArraySet(Unit As SourceUnit, Scope As NameScope, ByVal Statement As Long, ByVal Token As Long, ByVal Member As Long, ByVal Value As Long) As Boolean
+  Dim Source As Long
+
+  If (Unit.Nodes(Member).Bounds = DYNAMIC_BOUNDS) Then
     Source = WholeArrayOf(Unit, Value)
     If (Source <> 0) Then
       If Not IsSameElement(Unit, Source, Member) Then
@@ -4669,13 +4680,13 @@ Private Function CheckArrayAssignment(Unit As SourceUnit, Scope As NameScope, By
         End If
       End If
       Unit.Nodes(Statement).Kind = NODE_ARRAY_SET
-      CheckArrayAssignment = True
+      FinishArraySet = True
       Exit Function
     End If
     If ((Unit.Nodes(Member).Flags = TYPE_BYTE) And IsStringNode(Unit, Value)) Then
       If Not RequireStrings(Unit, Scope, FirstToken(Unit, Statement)) Then Exit Function
       Unit.Nodes(Statement).Kind = NODE_BYTES_SET
-      CheckArrayAssignment = True
+      FinishArraySet = True
       Exit Function
     End If
   End If
@@ -4684,8 +4695,14 @@ Private Function CheckArrayAssignment(Unit As SourceUnit, Scope As NameScope, By
 End Function
 
 'Returns the array (its Dim, or its member in a record) that a checked expression node (Top) names as a whole,
-'or 0 when it is no whole array.
+'or 0 when it is no whole array: a name, or members whose last one is an array (T(1).V).
 Private Function WholeArrayOf(Unit As SourceUnit, ByVal Top As Long) As Long
+  If (Unit.Nodes(Top).Kind = NODE_MEMBER) Then
+    If ((Unit.Nodes(Top).Holder = 0) And (Unit.Nodes(Top).Index = 0) And (Unit.Nodes(Top).Member <> 0)) Then
+      If (Unit.Nodes(Unit.Nodes(Top).Member).Bounds <> 0) Then WholeArrayOf = Unit.Nodes(Top).Member
+    End If
+    Exit Function
+  End If
   If (Unit.Nodes(Top).Kind <> NODE_NAME) Then Exit Function
   If (Unit.Nodes(Top).Member <> 0) Then
     If (Unit.Nodes(Unit.Nodes(Top).Member).Bounds <> 0) Then WholeArrayOf = Unit.Nodes(Top).Member
@@ -5024,16 +5041,40 @@ Private Function CheckElementAssignment(Unit As SourceUnit, Scope As NameScope, 
   Scope.RecordValue = Value
   Scope.StringValue = Value
   Scope.StringTarget = Target
+  'The target may be a whole array in a record (T(1).V = A), and so may the value (VB6, measured 2026-12-13).
+  Scope.ArrayTarget = Target
+  Scope.ArrayValue = Value
   Ok = CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Value)
   Scope.RecordValue = 0
   Scope.StringValue = 0
   Scope.StringTarget = 0
+  Scope.ArrayTarget = 0
+  Scope.ArrayValue = 0
   If Not Ok Then Exit Function
   Target = Unit.Nodes(Statement).Index
   Element = Target
   If (Unit.Nodes(Target).Kind = NODE_MEMBER) Then Element = Unit.Nodes(Target).FirstChild
   Unit.Nodes(Statement).Link = Unit.Nodes(Element).Link
   Unit.Nodes(Statement).Member = Unit.Nodes(Target).Member
+  If (Unit.Nodes(Target).Kind = NODE_MEMBER) Then
+    If ((Unit.Nodes(Target).Holder = 0) And (Unit.Nodes(Target).Member <> 0)) Then
+      If (Unit.Nodes(Unit.Nodes(Target).Member).Bounds <> 0) Then
+        'A whole array in a record an element gives: as <array> = <value> (FinishArraySet).
+        Unit.Nodes(Statement).Link = 0
+        CheckElementAssignment = FinishArraySet(Unit, Scope, Statement, Unit.Nodes(Target).Extra, Unit.Nodes(Target).Member, Value)
+        Exit Function
+      End If
+    End If
+  End If
+  'A whole array in a record, or of records, as the value of anything else (L(1) = T(2).V, R(1) = A): refused
+  'as CheckExpression refuses them without Scope.ArrayValue; another whole array is refused below.
+  Whole = WholeArrayOf(Unit, Value)
+  If (Whole <> 0) Then
+    If ((Unit.Nodes(Value).Kind = NODE_MEMBER) Or (Unit.Nodes(Whole).Flags = TYPE_RECORD)) Then
+      ReportWholeArray Unit, Value, Whole
+      Exit Function
+    End If
+  End If
   If (ReferenceType(Unit, Statement) = TYPE_OBJECT) Then
     ReportSetNeeded Unit, Target
     Exit Function
@@ -6934,6 +6975,13 @@ Private Function CheckArrayArgument(Unit As SourceUnit, ByVal Argument As Long, 
         End If
       End If
     End If
+  ElseIf (Unit.Nodes(Top).Kind = NODE_MEMBER) Then
+    'An array in a record that an element or a Function gives (T(1).V; VB6, measured 2026-12-13).
+    If ((Unit.Nodes(Top).Holder = 0) And (Unit.Nodes(Top).Index = 0) And (Unit.Nodes(Top).Member <> 0)) Then
+      If (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token) Then
+        If (Unit.Nodes(Unit.Nodes(Top).Member).Bounds <> 0) Then Variable = Unit.Nodes(Top).Member
+      End If
+    End If
   End If
   If (Variable = 0) Then
     SetErrorAt Unit, Unit.Nodes(Argument).Token, "Type mismatch: " & Wanted & "; only the name of such an array can be passed to it, as in " & _
@@ -8035,15 +8083,33 @@ End Function
 'module's or a record's name, or a With's hidden name): returns its Dim (a Type's member for an array in a record) and
 'sets the node's Link to the variable (or With place), Member and Offset as for a name (ArrayOf), or returns 0
 'after recording an error. A ReDim with As of a name that is not declared would declare a new local array in
-'VB6 (measured 2026-12-09, also with Option Explicit): not supported yet.
+'VB6 (measured 2026-12-09, also with Option Explicit): not supported yet. An array in a record that an element
+'gives (Index: the reference's top, X(2).Arr) is checked as a value is, from the node after Node, the whole array
+'allowed there; Member is then its Dim, Link 0.
 Private Function FindArrayStatement(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long, ByVal Statement As String) As Long
   Dim Token As Long
   Dim Found As Long
   Dim Member As Long
   Dim Offset As Long
+  Dim Held As Long
+  Dim Ok As Boolean
 
   Token = Unit.Nodes(Node).Token
-  If (Unit.Nodes(Node).Qualifier <> 0) Then
+  Held = Unit.Nodes(Node).Index
+  If (Held <> 0) Then
+    Scope.ArrayValue = Held
+    Ok = CheckExpression(Unit, Scope, (Node + 1), Held)
+    Scope.ArrayValue = 0
+    If Not Ok Then Exit Function
+    If (Unit.Nodes(Held).Kind = NODE_MEMBER) Then
+      If (Unit.Nodes(Held).Holder = 0) Then Member = Unit.Nodes(Held).Member
+    End If
+    If (Member = 0) Then
+      SetErrorAt Unit, Token, TokenText(Unit, Token) & " is not an array; " & Statement & " needs the name of an array (VB6: Expected array)."
+      Exit Function
+    End If
+    Found = Member
+  ElseIf (Unit.Nodes(Node).Qualifier <> 0) Then
     Found = FindPath(Unit, Scope, Unit.Nodes(Node).Qualifier, Token, Member, Offset)
     If (Found = 0) Then Exit Function
   Else
@@ -8059,7 +8125,7 @@ Private Function FindArrayStatement(Unit As SourceUnit, Scope As NameScope, ByVa
       Exit Function
     End If
   End If
-  Unit.Nodes(Node).Link = Found
+  If (Held = 0) Then Unit.Nodes(Node).Link = Found
   Unit.Nodes(Node).Member = Member
   Unit.Nodes(Node).Offset = Offset
   If (Member <> 0) Then Found = Member
@@ -8426,8 +8492,15 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
           End If
         ElseIf ((Unit.Nodes(Unit.Nodes(Node).Member).Bounds <> 0) And (Unit.Nodes(Node).Index = 0)) Then
           'A whole array after an element or a Function's record (T(1).V): only for LBound and UBound
-          '(CheckArrayBound).
-          If Not IsArrayArgument(Unit, Scope, Node, Top) Then
+          '(CheckArrayBound), as the array of a ReDim or Erase or the value of B = T(1).V (Scope.ArrayValue), and
+          'passed to an array parameter (CheckArrayArgument; VB6, measured 2026-12-13).
+          If ((Node = Scope.ArrayValue) Or (Node = Scope.ArrayTarget)) Then
+            'The ReDim's, Erase's or assignment's array.
+          ElseIf IsArrayParameterArgument(Unit, Scope, Node, Top) Then
+            'Passed to an array parameter.
+          ElseIf HasError(Unit) Then
+            Exit Function
+          ElseIf Not IsArrayArgument(Unit, Scope, Node, Top) Then
             If Not HasError(Unit) Then ReportWholeArray Unit, Node, Unit.Nodes(Node).Member
             Exit Function
           End If
