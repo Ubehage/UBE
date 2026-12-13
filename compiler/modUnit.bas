@@ -219,6 +219,9 @@ Public Const STRING_FUNCTION_TRIM As Long = 22          'Trim$(S): spaces at bot
 Public Const STRING_FUNCTION_LTRIM As Long = 23         'LTrim$(S)
 Public Const STRING_FUNCTION_RTRIM As Long = 24         'RTrim$(S)
 Public Const STRING_FUNCTION_SPACE As Long = 25         'Space$(N)
+Public Const STRING_FUNCTION_STRREVERSE As Long = 26    'StrReverse$(S)
+Public Const STRING_FUNCTION_INSTRREV As Long = 27      'InStrRev(Text, Part[, Start[, vbBinaryCompare]])
+Public Const STRING_FUNCTION_REPLACE As Long = 28       'Replace$(Text, Find, With[, Start[, Count[, vbBinaryCompare]]])
 
 'UBE's built-in constants (VB6's): their places in SourceUnit.BuiltInConstants.
 Public Const BUILT_IN_VBCR As Long = 1
@@ -948,15 +951,21 @@ Public Function StringFunctionRoutine(ByVal Which As Long) As String
       StringFunctionRoutine = "StringTrimSpacesEnd"
     Case STRING_FUNCTION_SPACE
       StringFunctionRoutine = "StringSpaces"
+    Case STRING_FUNCTION_STRREVERSE
+      StringFunctionRoutine = "StringReverse"
+    Case STRING_FUNCTION_INSTRREV
+      StringFunctionRoutine = "StringFindLast"
+    Case STRING_FUNCTION_REPLACE
+      StringFunctionRoutine = "StringReplace"
     Case Else
       StringFunctionRoutine = "StringRepeat"
   End Select
 End Function
 
-'Tells whether a string function (Which: a STRING_FUNCTION_ value) gives a number: AscW, StrComp, InStr and CLng.
+'Tells whether a string function (Which: a STRING_FUNCTION_ value) gives a number: AscW, StrComp, InStr, InStrRev and CLng.
 Public Function StringFunctionGivesNumber(ByVal Which As Long) As Boolean
   Select Case Which
-    Case STRING_FUNCTION_ASCW, STRING_FUNCTION_STRCOMP, STRING_FUNCTION_INSTR, STRING_FUNCTION_INSTR_START, STRING_FUNCTION_CLNG, STRING_FUNCTION_CLNG_NUMBER
+    Case STRING_FUNCTION_ASCW, STRING_FUNCTION_STRCOMP, STRING_FUNCTION_INSTR, STRING_FUNCTION_INSTR_START, STRING_FUNCTION_INSTRREV, STRING_FUNCTION_CLNG, STRING_FUNCTION_CLNG_NUMBER
       StringFunctionGivesNumber = True
   End Select
 End Function

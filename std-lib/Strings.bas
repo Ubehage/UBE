@@ -953,6 +953,109 @@ Private Function StringFind(ByVal Start As LongLong, ByVal Text As LongPtr, ByVa
   Next Index
 End Function
 
+'Returns where Part is last found in Text, ending at or before character Start (1 is the first; -1 is the
+'last), or 0 (VB6: InStrRev, a binary comparison; measured 2026-12-13). A start of 0 or below -1 is error 5,
+'also for an empty Text. A start past the end gives 0. An empty Part is found at Start, but nowhere in an
+'empty Text (VB6).
+Private Function StringFindLast(ByVal Text As LongPtr, ByVal Part As LongPtr, ByVal Start As LongLong) As LongLong
+  Dim TextLength As LongLong
+  Dim PartLength As LongLong
+  Dim Index As LongLong
+  Dim First As Long
+
+  If ((Start = 0) Or (Start < -1)) Then Err.Raise 5
+  TextLength = StringLength(Text)
+  If (TextLength = 0) Then Exit Function
+  If (Start = -1) Then Start = TextLength
+  If (Start > TextLength) Then Exit Function
+  PartLength = StringLength(Part)
+  If (PartLength = 0) Then
+    StringFindLast = Start
+    Exit Function
+  End If
+  If (PartLength > Start) Then Exit Function
+  'Where the first character matches, the system compares the rest.
+  First = StringUnitAt(Part, 0)
+  For Index = (Start - PartLength) To 0 Step -1
+    If (StringUnitAt(Text, Index) = First) Then
+      If (PlatformCompare((Text + (Index * 2)), Part, (PartLength * 2)) = (PartLength * 2)) Then
+        StringFindLast = (Index + 1)
+        Exit Function
+      End If
+    End If
+  Next Index
+End Function
+
+'Returns the characters of Text in the opposite order, UTF-16 unit by unit (VB6: StrReverse$, which turns a
+'surrogate pair around too; measured 2026-12-13). Without memory: error 7.
+Private Function StringReverse(ByVal Text As LongPtr) As LongPtr
+  Dim Length As LongLong
+  Dim Result As LongPtr
+  Dim Index As LongLong
+
+  Length = StringLength(Text)
+  If (Length = 0) Then Exit Function
+  Result = StringMake(Length)
+  If (Result = 0) Then Err.Raise 7
+  For Index = 0 To (Length - 1)
+    Call PlatformCopy((Result + (((Length - 1) - Index) * 2)), (Text + (Index * 2)), 2)
+  Next Index
+  StringReverse = Result
+End Function
+
+'Returns Text from character Start on (1 is the first), with Find replaced by Value at most Count times (-1:
+'every time), from left to right without overlaps (VB6: Replace$, a binary comparison; measured 2026-12-13). A
+'start below 1 or a count below -1 is error 5, also for an empty Text; a start past the end gives "". An empty
+'Find or a count of 0 changes nothing. Without memory: error 7.
+Private Function StringReplace(ByVal Text As LongPtr, ByVal Find As LongPtr, ByVal Value As LongPtr, ByVal Start As LongLong, ByVal Count As LongLong) As LongPtr
+  Dim Total As LongLong
+  Dim FindLength As LongLong
+  Dim ValueLength As LongLong
+  Dim Found As LongLong
+  Dim Matches As LongLong
+  Dim Length As LongLong
+  Dim Result As LongPtr
+  Dim Place As LongLong
+  Dim Written As LongLong
+  Dim Done As LongLong
+
+  If ((Start < 1) Or (Count < -1)) Then Err.Raise 5
+  Total = StringLength(Text)
+  If (Start > Total) Then Exit Function
+  FindLength = StringLength(Find)
+  ValueLength = StringLength(Value)
+  'First count the matches, so the result is made once.
+  If ((FindLength > 0) And (Count <> 0)) Then
+    Found = StringFind(Start, Text, Find)
+    Do While (Found <> 0)
+      Matches = (Matches + 1)
+      If (Matches = Count) Then Exit Do
+      Found = StringFind((Found + FindLength), Text, Find)
+    Loop
+  End If
+  Length = (((Total - Start) + 1) + (Matches * (ValueLength - FindLength)))
+  If (Length = 0) Then Exit Function
+  Result = StringMake(Length)
+  If (Result = 0) Then Err.Raise 7
+  'Place: the next character of Text to copy (1 is the first); Written: the characters of Result so far.
+  Place = Start
+  Do While (Done < Matches)
+    Found = StringFind(Place, Text, Find)
+    If (Found > Place) Then
+      Call PlatformCopy((Result + (Written * 2)), (Text + ((Place - 1) * 2)), ((Found - Place) * 2))
+      Written = (Written + (Found - Place))
+    End If
+    If (ValueLength > 0) Then
+      Call PlatformCopy((Result + (Written * 2)), Value, (ValueLength * 2))
+      Written = (Written + ValueLength)
+    End If
+    Place = (Found + FindLength)
+    Done = (Done + 1)
+  Loop
+  If (Place <= Total) Then Call PlatformCopy((Result + (Written * 2)), (Text + ((Place - 1) * 2)), (((Total - Place) + 1) * 2))
+  StringReplace = Result
+End Function
+
 'Returns the elements of a String array joined, Separator between every two (VB6: Join). Place holds the
 'address of the array's block (0: a dynamic array without elements, which gives "" as in VB6). An array of
 'more than one dimension is error 5 (VB6, measured 2026-12-10). Without memory: error 7.

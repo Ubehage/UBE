@@ -1,5 +1,19 @@
 UBE: list of changes, newest first.
 
+- **0.0.135** (2026-12-13): StrReverse, InStrRev and Replace.
+  - `StrReverse(S)` and `StrReverse$(S)` turn a String around, character by character.
+  - `InStrRev(S, Find[, Start[, vbBinaryCompare]])` gives where Find is last found, searching back from Start
+    (-1, the default, is the end).
+  - `Replace(S, Find, With[, Start[, Count[, vbBinaryCompare]]])` and `Replace$` give S from Start on with
+    Find replaced at most Count times (-1, the default, is every time).
+  - They behave as VB6 in every edge measured: a start of 0 is error 5, a start past the end gives 0 or "",
+    an empty Find, Null in a Variant is error 94. A Variant is read as text, or as a number where a number is
+    taken. A number where a String is taken is refused, as for the other string functions, and so is a
+    comparison other than vbBinaryCompare written as a constant (as for StrComp).
+  - Fixed: `StrComp(V, "a", vbBinaryCompare)` with a Variant was refused, though the constant is allowed there.
+  - New cases string-reverse-replace (VB6's output, with Strings of 2 million characters), replace-no-leak,
+    own-replace-wins, strcomp-variant-binary and nine refusals.
+
 - **0.0.134** (2026-12-13): a clearer message for a record's member used as a statement.
   - `R(1).First`, `R(1).First 5` or `Call R(1).Count` as a statement (a member of an element's record, not a
     procedure) now says "First is a member of a record in R; it cannot be called.", as `P.First` already did.

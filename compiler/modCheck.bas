@@ -6703,6 +6703,12 @@ Private Function StringFunctionKind(ByVal Folded As String) As Long
       StringFunctionKind = STRING_FUNCTION_RTRIM
     Case "space", "space$"
       StringFunctionKind = STRING_FUNCTION_SPACE
+    Case "strreverse", "strreverse$"
+      StringFunctionKind = STRING_FUNCTION_STRREVERSE
+    Case "instrrev"
+      StringFunctionKind = STRING_FUNCTION_INSTRREV
+    Case "replace", "replace$"
+      StringFunctionKind = STRING_FUNCTION_REPLACE
   End Select
 End Function
 
@@ -6724,8 +6730,10 @@ Private Function IsStringArgument(ByVal Which As Long, ByVal Position As Long) A
   If ((Which = STRING_FUNCTION_CHRW) Or (Which = STRING_FUNCTION_CSTR) Or (Which = STRING_FUNCTION_HEX) Or (Which = STRING_FUNCTION_SPACE)) Then Exit Function
   If (Which = STRING_FUNCTION_STRING) Then
     IsStringArgument = (Position = 2)
-  ElseIf (Which = STRING_FUNCTION_STRCOMP) Or (Which = STRING_FUNCTION_INSTR) Or (Which = STRING_FUNCTION_JOIN) Then
+  ElseIf (Which = STRING_FUNCTION_STRCOMP) Or (Which = STRING_FUNCTION_INSTR) Or (Which = STRING_FUNCTION_JOIN) Or (Which = STRING_FUNCTION_INSTRREV) Then
     IsStringArgument = (Position <= 2)
+  ElseIf (Which = STRING_FUNCTION_REPLACE) Then
+    IsStringArgument = (Position <= 3)
   ElseIf (Which = STRING_FUNCTION_INSTR_START) Then
     IsStringArgument = (Position >= 2)
   Else
@@ -6785,10 +6793,11 @@ Private Function CheckStringFunction(Unit As SourceUnit, ByVal CallNode As Long,
       Case 2
         Place = " as its second argument"
       Case Else
-        Place = " as its third argument"
+        Place = " as its " & OrdinalWord(Position) & " argument"
     End Select
     If IsUnreadVariant(Unit, Top) Then
-      'A Variant for AscW, ChrW or Join's separator: read as the String or number it takes (Null: error 94).
+      'A Variant for AscW, ChrW, Join's separator, StrReverse, InStrRev or Replace: read as the String or number
+      'it takes (Null: error 94, as VB6 gives for these).
       If IsStringArgument(Which, Position) Then
         Unit.Nodes(Top).Length = TYPE_STRING
         Kinds(Top) = VALUE_STRING
@@ -6806,8 +6815,8 @@ Private Function CheckStringFunction(Unit As SourceUnit, ByVal CallNode As Long,
       End If
       Exit Function
     End If
-    If ((Which = STRING_FUNCTION_STRCOMP) And (Position = 3)) Then
-      If Not IsBinaryCompare(Unit, Top) Then Exit Function
+    If (Position = CompareArgument(Which)) Then
+      If Not IsBinaryCompare(Unit, Top, Name, Position) Then Exit Function
     ElseIf (Which = STRING_FUNCTION_CLNG) Then
       'A String is read as a number when the program runs; a number or a Boolean is only checked.
       If (Kinds(Top) <> VALUE_STRING) Then Which = STRING_FUNCTION_CLNG_NUMBER
@@ -6931,7 +6940,7 @@ Private Function MakeVariantFunction(Unit As SourceUnit, ByVal CallNode As Long,
   Argument = Unit.Nodes(CallNode).FirstChild
   If (Which = STRING_FUNCTION_STRCOMP) And (Given = 3) Then
     'Only vbBinaryCompare, as for Strings; it is not passed.
-    If Not IsBinaryCompare(Unit, Unit.Nodes(Unit.Nodes(Argument).NextSibling).NextSibling) Then Exit Function
+    If Not IsBinaryCompare(Unit, Unit.Nodes(Unit.Nodes(Unit.Nodes(Argument).NextSibling).NextSibling).FirstChild, TokenText(Unit, Unit.Nodes(CallNode).Token), 3) Then Exit Function
     Given = 2
   End If
   Do While (Argument <> 0)
@@ -6996,10 +7005,11 @@ Private Function CheckJoinArray(Unit As SourceUnit, ByVal Argument As Long, ByVa
   CheckJoinArray = True
 End Function
 
-'Tells whether StrComp's third argument (Top, checked) is vbBinaryCompare: a constant 0. Otherwise records why
-'it is not supported yet: vbTextCompare (1) compares by the PC's regional settings, a variable may hold any
-'value, and VB6 gives error 5 for most others (measured 2026-12-10).
-Private Function IsBinaryCompare(Unit As SourceUnit, ByVal Top As Long) As Boolean
+'Tells whether the comparison argument of StrComp, InStrRev or Replace (Top, checked; Name: the function as
+'written; Position: which argument it is) is vbBinaryCompare: a constant 0. Otherwise records why it is not
+'supported yet: vbTextCompare (1) compares by the PC's regional settings, a variable may hold any value, and
+'VB6 gives error 5 for some others (measured 2026-12-10).
+Private Function IsBinaryCompare(Unit As SourceUnit, ByVal Top As Long, ByVal Name As String, ByVal Position As Long) As Boolean
   Dim Value As String
 
   Value = ConstantOf(Unit, Top)
@@ -7009,26 +7019,62 @@ Private Function IsBinaryCompare(Unit As SourceUnit, ByVal Top As Long) As Boole
       Exit Function
     End If
     If (WholeToDecimal(Value) = "1") Then
-      SetErrorAt Unit, ExpressionStart(Unit, Top), "StrComp with vbTextCompare (1) is not supported yet: it compares by the regional settings of the PC. " & _
+      SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " with vbTextCompare (1) is not supported yet: it compares by the regional settings of the PC. " & _
         "Use vbBinaryCompare (0), which compares the characters' codes."
       Exit Function
     End If
   End If
-  SetErrorAt Unit, ExpressionStart(Unit, Top), "StrComp's third argument can only be vbBinaryCompare (0), written as a constant; anything else is " & _
-    "not supported yet (VB6 also takes vbTextCompare, and gives error 5 for most other values)."
+  SetErrorAt Unit, ExpressionStart(Unit, Top), Name & "'s " & OrdinalWord(Position) & " argument can only be vbBinaryCompare (0), written as a constant; " & _
+    "anything else is not supported yet (VB6 also takes vbTextCompare)."
+End Function
+
+'Returns which argument of a string function (Which: a STRING_FUNCTION_ value) is its comparison, which only
+'vbBinaryCompare may be: StrComp's third, InStrRev's fourth, Replace's sixth; 0 for the others.
+Private Function CompareArgument(ByVal Which As Long) As Long
+  Select Case Which
+    Case STRING_FUNCTION_STRCOMP
+      CompareArgument = 3
+    Case STRING_FUNCTION_INSTRREV
+      CompareArgument = 4
+    Case STRING_FUNCTION_REPLACE
+      CompareArgument = 6
+  End Select
+End Function
+
+'Returns the word for an argument's position (1 to 6), as in "its third argument".
+Private Function OrdinalWord(ByVal Position As Long) As String
+  Select Case Position
+    Case 1
+      OrdinalWord = "first"
+    Case 2
+      OrdinalWord = "second"
+    Case 3
+      OrdinalWord = "third"
+    Case 4
+      OrdinalWord = "fourth"
+    Case 5
+      OrdinalWord = "fifth"
+    Case Else
+      OrdinalWord = "sixth"
+  End Select
 End Function
 
 'Tells whether a string function takes Given arguments: Mid$, StrComp and InStr 2 or 3, Left$, Right$ and
-'String$ 2, AscW, ChrW$, CStr, CLng, Hex$, UCase$, LCase$, Trim$, LTrim$, RTrim$ and Space$ 1, Join 1 or 2.
+'String$ 2, AscW, ChrW$, CStr, CLng, Hex$, UCase$, LCase$, Trim$, LTrim$, RTrim$, Space$ and StrReverse$ 1, Join 1 or 2,
+'InStrRev 2 to 4, Replace$ 3 to 6.
 Private Function IsStringFunctionCount(ByVal Which As Long, ByVal Given As Long) As Boolean
   Select Case Which
     Case STRING_FUNCTION_MID, STRING_FUNCTION_STRCOMP, STRING_FUNCTION_INSTR
       IsStringFunctionCount = ((Given = 2) Or (Given = 3))
     Case STRING_FUNCTION_ASCW, STRING_FUNCTION_CHRW, STRING_FUNCTION_CSTR, STRING_FUNCTION_CLNG, STRING_FUNCTION_HEX, STRING_FUNCTION_UCASE, _
-      STRING_FUNCTION_LCASE, STRING_FUNCTION_TRIM, STRING_FUNCTION_LTRIM, STRING_FUNCTION_RTRIM, STRING_FUNCTION_SPACE
+      STRING_FUNCTION_LCASE, STRING_FUNCTION_TRIM, STRING_FUNCTION_LTRIM, STRING_FUNCTION_RTRIM, STRING_FUNCTION_SPACE, STRING_FUNCTION_STRREVERSE
       IsStringFunctionCount = (Given = 1)
     Case STRING_FUNCTION_JOIN
       IsStringFunctionCount = ((Given = 1) Or (Given = 2))
+    Case STRING_FUNCTION_INSTRREV
+      IsStringFunctionCount = ((Given >= 2) And (Given <= 4))
+    Case STRING_FUNCTION_REPLACE
+      IsStringFunctionCount = ((Given >= 3) And (Given <= 6))
     Case Else
       IsStringFunctionCount = (Given = 2)
   End Select
@@ -7072,6 +7118,14 @@ Private Sub ReportStringFunctionArguments(Unit As SourceUnit, ByVal Token As Lon
     Case STRING_FUNCTION_JOIN
       Needed = " takes 1 or 2 arguments: the name of a String array and, if wanted, the String to put between its elements (a space " & _
         "when it is left out), as in " & Name & "(A, "","")"
+    Case STRING_FUNCTION_STRREVERSE
+      Needed = " takes 1 argument: the String it turns around, as in " & Name & "(S)"
+    Case STRING_FUNCTION_INSTRREV
+      Needed = " takes 2 to 4 arguments: the String to search, the String to find, if wanted where to search back from (1 is the first " & _
+        "character, -1 the last) and vbBinaryCompare, as in " & Name & "(S, ""x"") or " & Name & "(S, ""x"", 5)"
+    Case STRING_FUNCTION_REPLACE
+      Needed = " takes 3 to 6 arguments: the String, the String to find, the String to put in its place, if wanted where to start (1 is " & _
+        "the first character), how many times (-1 is every time) and vbBinaryCompare, as in " & Name & "(S, ""a"", ""b"")"
     Case Else
       Needed = " takes 2 arguments: how many characters, and the String whose first character it repeats, as in " & Name & "(3, ""a"")"
   End Select

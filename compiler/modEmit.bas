@@ -2928,7 +2928,8 @@ End Sub
 '(std-lib\Strings.bas) gets the Strings as they are and the numbers as LongLongs (one that does not fit is
 'error 6; Mid$ without a length gets the largest LongLong), and raises the function's errors itself. The new
 'String goes into a temporary slot (%c<node>); a number (AscW, StrComp, InStr, CLng) is widened. StrComp's
-'third argument (vbBinaryCompare, checked) is left out; InStr without a start gets 1. CLng of a number calls
+'third argument (vbBinaryCompare, checked) is left out, as InStrRev's fourth and Replace's sixth; InStr
+'without a start gets 1, InStrRev without one -1, Replace without a start 1 and without a count -1. CLng of a number calls
 'nothing: the number must fit a Long (else error 6). Err.Description is EmitErrText's. Hex$ gets the bits
 'a negative number shows (HexBits). Join gets the place of its array (the address of the
 'place that holds the address of the array's block). The arguments' temporary Strings are freed then.
@@ -2966,6 +2967,8 @@ Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Nod
   Do While (Argument <> 0)
     Position = (Position + 1)
     If ((Unit.Nodes(Node).Extra = STRING_FUNCTION_STRCOMP) And (Position = 3)) Then Exit Do
+    If ((Unit.Nodes(Node).Extra = STRING_FUNCTION_INSTRREV) And (Position = 4)) Then Exit Do
+    If ((Unit.Nodes(Node).Extra = STRING_FUNCTION_REPLACE) And (Position = 6)) Then Exit Do
     Value = State.Values(Unit.Nodes(Argument).FirstChild)
     If (Len(Arguments) > 0) Then Arguments = Arguments & ", "
     If (Unit.Nodes(Argument).Flags = ARGUMENT_ARRAY) Then
@@ -2979,6 +2982,9 @@ Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Nod
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
   If ((Unit.Nodes(Node).Extra = STRING_FUNCTION_MID) And (CountChildren(Unit, Node) = 2)) Then Arguments = Arguments & ", i64 " & TypeLargest(TYPE_LONGLONG)
+  If ((Unit.Nodes(Node).Extra = STRING_FUNCTION_INSTRREV) And (Position = 2)) Then Arguments = Arguments & ", i64 -1"
+  If ((Unit.Nodes(Node).Extra = STRING_FUNCTION_REPLACE) And (Position = 3)) Then Arguments = Arguments & ", i64 1"
+  If ((Unit.Nodes(Node).Extra = STRING_FUNCTION_REPLACE) And (Position <= 4)) Then Arguments = Arguments & ", i64 -1"
   If (Unit.Nodes(Node).Extra = STRING_FUNCTION_HEX) Then Arguments = Arguments & ", i64 " & CStr(HexBits(Unit, Unit.Nodes(Unit.Nodes(Node).FirstChild).FirstChild))
   If StringFunctionGivesNumber(Unit.Nodes(Node).Extra) Then
     Result = EmitStringCall(Unit, State, FoldName(StringFunctionRoutine(Unit.Nodes(Node).Extra)), Arguments, Prefix)

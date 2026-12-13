@@ -1,0 +1,4 @@
+# A program's own Replace and a variable named StrReverse win over UBE's (0.0.135).
+compiler-exit = 0
+program-exit = 0
+program-output = output.txt

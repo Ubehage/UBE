@@ -1,0 +1,4 @@
+# InStrRev needs a String to find; a number is refused (VB6 turns it into a String when the program runs). (0.0.135)
+source = Program.UBE
+compiler-exit = 1
+message = Module1.bas(6,23): error: InStrRev needs a String as its second argument; this is a number (VB6 would turn it into a String when the program runs, LANGUAGE.md). Make it a String with &, as in (N & "").
