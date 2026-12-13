@@ -1,5 +1,13 @@
 UBE: list of changes, newest first.
 
+- **0.0.134** (2026-12-13): a clearer message for a record's member used as a statement.
+  - `R(1).First`, `R(1).First 5` or `Call R(1).Count` as a statement (a member of an element's record, not a
+    procedure) now says "First is a member of a record in R; it cannot be called.", as `P.First` already did.
+    Until now it said the member "has no elements", which was misleading. An index after such a member
+    (`X = R(1).Count(2)`) keeps that message, where it is right. VB6 compiles `R(1).First` and calls the
+    object's default member when the program runs; UBE's classes have none (measured).
+  - New cases class-record-member-statement, call-record-member, class-record-member-index.
+
 - **0.0.133** (2026-12-13): a failed Class_Initialize that stored Me.
   - When Class_Initialize stores `Me` somewhere (a variable, an array element, another object's field, its own
     field) and then fails, New gives the error and Nothing as before, but the object now lives on where it was

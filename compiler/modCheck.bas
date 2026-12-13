@@ -6086,7 +6086,15 @@ Private Function CheckMemberElement(Unit As SourceUnit, Scope As NameScope, ByVa
   Name = TokenText(Unit, Unit.Nodes(CallNode).Token)
   Member = Unit.Nodes(Unit.Nodes(CallNode).Extra).Member
   If (Unit.Nodes(Member).Bounds = 0) Then
-    SetErrorAt Unit, Unit.Nodes(CallNode).Token, Name & " is a member of a record, not an array, so it has no elements (VB6: Expected array)."
+    If (Unit.Nodes(CallNode).Flags = 1) Then
+      'A statement of the member (R(1).First, Call R(1).Count, R(1).First 5): nothing is called. VB6 refuses one that
+      'holds a value (Expected Sub, Function, or Property) and calls an object's default member when the
+      'program runs, which UBE's classes have none of (measured 2026-12-13).
+      SetErrorAt Unit, Unit.Nodes(CallNode).Token, Name & " is a member of a record in " & TokenText(Unit, FirstToken(Unit, Unit.Nodes(CallNode).Extra)) & _
+        "; it cannot be called."
+    Else
+      SetErrorAt Unit, Unit.Nodes(CallNode).Token, Name & " is a member of a record, not an array, so it has no elements (VB6: Expected array)."
+    End If
     Exit Function
   End If
   If Not CheckNoStatement(Unit, CallNode) Then Exit Function
