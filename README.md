@@ -54,18 +54,33 @@ End Function
   
 `Hello.exe` is a native 64-bit program of about 45 KB that needs no runtime DLL. A program starts in `Sub Main()`, or in `Function Main() As Long`, whose value is the program's exit code: after the run above, `echo %ERRORLEVEL%` in the command prompt shows 42.
 
-### Progress Log
-- **Milestone (2026-12-10, UBE 0.0.63): UBE compiles itself.** The seed, made by VB6, compiles UBE's own source into a native 64-bit `ube.exe`. That compiler compiles the same source again into the very same program, in about 27 seconds.
+### What UBE can do today
 
-- **Works today:** a real 64-bit program of a few KB, with no runtime DLL. What the compiler understands so far:
-  - **Numbers:** whole numbers, `Single` and `Double` (also in constants, `For`, `Select Case` and DLL calls), constants and `Enum`; all arithmetic, comparisons and logic; `^`, `Sqr`, `Sin`, `Log` and VB6's other math functions; `Int`, `Round` and the conversions (`CInt`, `CDbl`, `Val`, `Str` and the like); `Currency` (also in constants and DLL calls), with its functions (`CCur`, `Round` and the like); `Date`, written and read as ISO text (`2026-12-11 14:30:05`) on every PC, with `Year`, `DateSerial`, `DateAdd`, `DateDiff`, `DatePart`, `Now` and VB6's other date functions.
-  - **Program flow:** `If`, `Select Case`, every kind of loop, `GoTo`, and VB6's run-time errors (`On Error`, `Err`, `Resume`).
-  - **Procedures:** `Sub` and `Function` with `ByVal`, `ByRef`, `Optional` and named arguments; `Static` variables; programs of several modules; procedures in DLLs (`Declare`).
-  - **Data:** strings and most of VB6's string functions, arrays (fixed and dynamic), and user-defined types (`Type`).
-  - **Memory:** `VarPtr`, `PeekLong`, `PokeLong` and the like.
-  - **The console:** an object, `Console`, used after `Console.Show`: writing, reading lines and keys, and colors, in a console window or to and from files and other programs. Still to come: clearing the screen, moving the cursor, the window title.
-- **Tested:** over 2100 test cases, and a test that feeds the compiler thousands of damaged files: it never crashes.
-- **Next:** `Date`, `Variant`, classes and objects; later an IDE, and Linux and macOS.
+**UBE compiles itself.** VB6 builds UBE the first time. From then on, UBE turns its own source code into a
+native 64-bit compiler, and that compiler rebuilds itself into exactly the same program.
+
+The programs UBE makes are real 64-bit Windows programs, often just a few KB, and they need no runtime DLL.
+In them you can use:
+
+- **Numbers of every kind:** whole numbers, decimals, `Currency` and dates, with all the arithmetic and
+  VB6's math, conversion and date functions.
+- **Text:** strings and most of VB6's string functions.
+- **Collections of data:** arrays, both fixed and resizable, and your own types (`Type`).
+- **Variants**, which hold any kind of value, just as in VB6.
+- **Classes and objects:** your own classes with properties and methods, and `As Object`. Memory is cleaned
+  up for you, even when objects refer to each other.
+- **Program flow:** `If`, `Select Case`, every kind of loop, and VB6's error handling (`On Error`).
+- **Subs and Functions,** programs made of several modules, and calls into Windows DLLs.
+- **A console** for writing text, reading input and keys, and using colors.
+
+**Tested:** almost 2,500 test cases, plus a test that feeds the compiler thousands of damaged files. It
+never crashes.
+
+### What's next
+
+- UBE's own additions to the language, such as threads.
+- An IDE, as simple to use as VB6's.
+- Linux and macOS.
 
 ## Frequently Asked Questions
 
