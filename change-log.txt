@@ -1,5 +1,12 @@
 UBE: list of changes, newest first.
 
+- **0.0.151** (2026-12-13): Storing into an element of the array a Function gives.
+  - `Numbers()(1) = 5`, `Words(N)(I) = "x"`, `Set Items()(1) = It`, `Mid$(Words()(0), 2) = "ab"`, as in VB6:
+    the value goes into that array, which goes at the end of the statement (an object stored there ends then,
+    unless something else holds it). The order is VB6's: the indexes, the value, then the call; then the
+    indexes are converted and the element found (error 9), then the value is converted (error 13).
+  - A record element stays refused, as in VB6 (`Pairs()(1) = P`, `Pairs()(1).A = 5`).
+
 - **0.0.150** (2026-12-13): Split.
   - `A = Split(Text)`, `Split(Text, ",")`, `Split(Text, "<>", 3)`, also used where it is made
     (`Split(Text)(2)`, `UBound(Split(Text))`, `Join(Split(Text, ","), "|")`). As in VB6: the delimiter is one

@@ -6671,8 +6671,6 @@ Private Function CheckCallElement(Unit As SourceUnit, ByVal CallNode As Long) As
   Dim Inner As Long
   Dim Value As Long
   Dim Argument As Long
-  Dim After As Long
-  Dim Stored As Boolean
   Dim Name As String
 
   Inner = Unit.Nodes(CallNode).Extra
@@ -6687,22 +6685,9 @@ Private Function CheckCallElement(Unit As SourceUnit, ByVal CallNode As Long) As
     SetErrorAt Unit, FirstToken(Unit, CallNode), "An element of the array " & Name & " gives is a value, not a statement (VB6: Syntax error)."
     Exit Function
   End If
-  If (Unit.Nodes(CallNode).Flags = CALL_TARGET) Then
-    'Part of a store's target: only the object it holds may be stored into (Items()(1).Name = "a": the members
-    'come after it, past the nodes kept for their steps).
-    After = (CallNode + 1)
-    Do While (Unit.Nodes(After).Kind = NODE_UNUSED)
-      After = (After + 1)
-    Loop
-    Stored = True
-    If (Unit.Nodes(After).Kind = NODE_MEMBER) Then Stored = (Unit.Nodes(After).FirstChild <> CallNode)
-    If Stored Then
-      'VB6 stores into the array the call gives, which then goes (measured 2026-12-13): nothing is kept.
-      SetErrorAt Unit, FirstToken(Unit, CallNode), "Storing into an element of the array " & Name & " gives is not supported yet (VB6 stores into that array, " & _
-        "which goes at the end of the statement, so the value is lost); store the array first (A = " & Name & "()) and store into A."
-      Exit Function
-    End If
-  End If
+  'Part of a store's target (F()(1) = X, Set Items()(1) = Y, Items()(1).Name = "a"): VB6 stores into the
+  'array the call gives, which goes at the end of the statement (measured 2026-12-13; the owner: "if it is
+  'supported in VB6 then it should be in UBE too").
   If ((Unit.Nodes(Value).Flags = TYPE_RECORD) And (Not IsVariantRecord(Unit, Unit.Nodes(Value).Record))) Then
     SetErrorAt Unit, Unit.Nodes(CallNode).Token, Name & " gives an array of records; an element of it cannot be used where it is made (VB6: Only user-defined " & _
       "types defined in public object modules can be coerced to or from a variant or passed to late-bound functions); store the array first, as in A = " & Name & "()."

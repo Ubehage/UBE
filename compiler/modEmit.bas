@@ -125,6 +125,7 @@ Private Type EmitState
   LargePlaces As String  'those of them over LARGE_ARRAY bytes, from the system (EmitLargePlaces): "%r<call>:<bytes>", the same way
   LargeLine As Long      'the line kept free after the large arrays for them (EmitLargeArrays), 0 outside a procedure
   StoreTarget As Long    'the target of the assignment being written while its value is (EmitIndex), else 0
+  HeldNodes As String    'nodes whose conversion waits (" 12 15 ", EmitStoreExpression), else ""
   SetTarget As Long      'the target of the Set being written that is an element or a member (its Index), else 0: an
                          'As New place gets its object made where it is used, but not where a Set stores into it
   'The error exits written (EmitErrorExits): each block's label and its lines, from ExitFirst up to before
@@ -3295,6 +3296,36 @@ Private Function IsStringValue(Unit As SourceUnit, ByVal Node As Long) As Boolea
   End Select
 End Function
 
+'Writes the nodes of a Mid$ statement (Statement: Flags its first node, Index its NODE_MID_TARGET, Extra its
+'value's top) as EmitExpression does. Where the String is an element of the array a call gives
+'(Mid$(F(N)(I), Start) = X), VB6 works out the indexes, calls F, works out the value, finds the element (error
+'9), then works out Start and Length (measured 2026-12-13), so the nodes go in that order.
+Private Sub EmitMidExpression(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Prefix As String)
+  Dim First As Long
+  Dim Target As Long
+  Dim Value As Long
+  Dim Element As Long
+  Dim Inner As Long
+
+  First = Unit.Nodes(Statement).Flags
+  Target = Unit.Nodes(Statement).Index
+  Value = Unit.Nodes(Statement).Extra
+  Element = Unit.Nodes(Unit.Nodes(Target).FirstChild).FirstChild
+  If (Unit.Nodes(Element).Kind = NODE_INDEX) Then
+    If (Unit.Nodes(Element).Extra <> 0) Then
+      If (ArrayCallValue(Unit, Unit.Nodes(Element).Extra) <> 0) Then Inner = Unit.Nodes(Element).Extra
+    End If
+  End If
+  If ((Inner < First) Or (Element > Target) Or (Target > Value)) Then
+    EmitExpression Unit, State, First, Value, Prefix
+    Exit Sub
+  End If
+  EmitExpressionPart Unit, State, (Inner + 1), (Element - 1), Value, Prefix
+  EmitExpressionPart Unit, State, First, Inner, Value, Prefix
+  EmitExpressionPart Unit, State, (Target + 1), Value, Value, Prefix
+  EmitExpressionPart Unit, State, Element, Target, Value, Prefix
+End Sub
+
 'Writes the Mid$ statement, Mid$(S, Start[, Length]) = Value, as the statement whose block is Prefix: the
 'library's StringPut changes S's characters where they are (a String's characters are its own: storing one
 'always copies) and raises VB6's errors itself. Start and Length must fit a LongLong (else error 6); Length
@@ -3313,9 +3344,9 @@ Private Sub EmitMidStatement(Unit As SourceUnit, State As EmitState, ByVal State
   Dim VariantPlace As String
 
   If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
-  EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Prefix
   Target = Unit.Nodes(Statement).Index
   Value = Unit.Nodes(Statement).Extra
+  EmitMidExpression Unit, State, Statement, Prefix
   Argument = Unit.Nodes(Unit.Nodes(Target).FirstChild).NextSibling
   Do While (Argument <> 0)
     Arguments = Arguments & ", i64 " & EmitLongLongValue(State, State.Values(Unit.Nodes(Argument).FirstChild), Prefix)
@@ -5527,7 +5558,7 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
       VariablePlace(Unit, State, Unit.Nodes(Statement).Link, Unit.Nodes(Statement).Offset), 0, "", Prefix
   End If
   State.StoreTarget = Unit.Nodes(Statement).Index
-  EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Prefix
+  Call EmitStoreExpression(Unit, State, Statement, False, Prefix)
   State.StoreTarget = 0
   'A field of an object: its place after the value, which may have let go of the object (EmitObjectPlace).
   EmitObjectPlace Unit, State, Statement, Prefix
@@ -5713,10 +5744,82 @@ End Function
 'Works out the expression nodes First to Top in a loop (children come before their parent) and sets each
 'node's IR value. An overflow jumps to the statement's overflow exit, Prefix & ".overflow".
 Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First As Long, ByVal Top As Long, ByVal Prefix As String)
+  EmitExpressionPart Unit, State, First, Top, Top, Prefix
+End Sub
+
+'Writes the nodes of a store (Statement: an assignment or a Set; Flags: its first node, Index: its target,
+'Extra: its value's top) as EmitExpression does. Where the target is an element of the array a call gives
+'(F(N)(I) = X), VB6 works out the indexes, then the value, then calls F, then converts the indexes and finds
+'the element (error 9), then converts the value (error 13 after error 9; measured 2026-12-13), so the nodes
+'go in that order (the call's own nodes come first in the statement), their conversions held back
+'(HeldNodes). With LeaveTarget the element is left for the caller (EmitStoredTarget), which keeps a Set's
+'object in its slot first; returns that target then, else 0.
+Private Function EmitStoreExpression(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal LeaveTarget As Boolean, ByVal Prefix As String) As Long
+  Dim First As Long
+  Dim Target As Long
+  Dim Value As Long
+  Dim Inner As Long
+  Dim Index As Long
+
+  First = Unit.Nodes(Statement).Flags
+  Target = Unit.Nodes(Statement).Index
+  Value = Unit.Nodes(Statement).Extra
+  If (Target <> 0) Then
+    If (Unit.Nodes(Target).Kind = NODE_INDEX) Then
+      If (Unit.Nodes(Target).Extra <> 0) Then
+        If (ArrayCallValue(Unit, Unit.Nodes(Target).Extra) <> 0) Then Inner = Unit.Nodes(Target).Extra
+      End If
+    End If
+  End If
+  If ((Inner < First) Or (Target > Value)) Then
+    EmitExpression Unit, State, First, Value, Prefix
+    Exit Function
+  End If
+  'The indexes are arguments (NODE_ARGUMENT) whose child is the index's top.
+  State.HeldNodes = " " & CStr(Value) & " "
+  Index = Unit.Nodes(Target).FirstChild
+  Do While (Index <> 0)
+    State.HeldNodes = State.HeldNodes & CStr(Unit.Nodes(Index).FirstChild) & " "
+    Index = Unit.Nodes(Index).NextSibling
+  Loop
+  EmitExpressionPart Unit, State, (Inner + 1), (Target - 1), Value, Prefix
+  EmitExpressionPart Unit, State, (Target + 1), Value, Value, Prefix
+  State.HeldNodes = ""
+  EmitExpressionPart Unit, State, First, Inner, Value, Prefix
+  'Each index converted, and its argument given the converted value again.
+  Index = Unit.Nodes(Target).FirstChild
+  Do While (Index <> 0)
+    EmitNodeConversion Unit, State, Unit.Nodes(Index).FirstChild, Value, Prefix
+    EmitExpressionPart Unit, State, Index, Index, Value, Prefix
+    Index = Unit.Nodes(Index).NextSibling
+  Loop
+  If LeaveTarget Then
+    EmitNodeConversion Unit, State, Value, Value, Prefix
+    EmitStoreExpression = Target
+    Exit Function
+  End If
+  EmitStoredTarget Unit, State, Target, Value, Prefix
+  EmitNodeConversion Unit, State, Value, Value, Prefix
+End Function
+
+'Finds the element of the array a call gives that a store's value goes into (Target: the NODE_INDEX, its
+'indexes and the call worked out; Top: the value's top): error 9 when an index is outside the bounds.
+Private Sub EmitStoredTarget(Unit As SourceUnit, State As EmitState, ByVal Target As Long, ByVal Top As Long, ByVal Prefix As String)
+  Dim Saved As Long
+
+  'Found now, not when the value is stored (EmitIndex): the array is the call's, which the value cannot change.
+  Saved = State.StoreTarget
+  State.StoreTarget = 0
+  EmitExpressionPart Unit, State, Target, Target, Top, Prefix
+  State.StoreTarget = Saved
+End Sub
+
+'Works out the expression nodes First to Last of an expression whose top node is Top, as EmitExpression.
+Private Sub EmitExpressionPart(Unit As SourceUnit, State As EmitState, ByVal First As Long, ByVal Last As Long, ByVal Top As Long, ByVal Prefix As String)
   Dim Node As Long
   Dim Operation As String
 
-  For Node = First To Top
+  For Node = First To Last
     Select Case Unit.Nodes(Node).Kind
       Case NODE_NUMBER
         State.Values(Node) = NumberValue(Unit, Node)
@@ -5940,29 +6043,41 @@ Private Sub EmitExpression(Unit As SourceUnit, State As EmitState, ByVal First A
       Case NODE_VARIANT_OPERATION
         EmitVariantOperation Unit, State, Node, Prefix
     End Select
-    If (VariantReadType(Unit, Node) > 0) Then
-      If (Len(State.Values(Node)) > 0) Then EmitVariantRead Unit, State, Node, Prefix
-    End If
-    'Made the kind of number its user needs (a node passed ByRef itself has no value).
-    If (IsFloatType(Unit.Nodes(Node).Numeric) Or IsFloatType(Unit.Nodes(Node).Wanted) Or (Unit.Nodes(Node).Numeric = TYPE_CURRENCY) Or _
-        (Unit.Nodes(Node).Wanted = TYPE_CURRENCY)) Then
-      If (Unit.Nodes(Node).Numeric <> Unit.Nodes(Node).Wanted) Then
-        If (Len(State.Values(Node)) > 0) Then
-          If Not IsPassedByReference(Unit, Node, Top) Then EmitConvert Unit, State, Node, Prefix
-        End If
-      End If
-    ElseIf (Unit.Nodes(Node).Wanted = WANTED_BYTE_OF_BOOLEAN) Then
-      'A Boolean stored into a Byte: 255 for any value but 0 (VB6).
-      If (Len(State.Values(Node)) > 0) Then
-        If Not IsPassedByReference(Unit, Node, Top) Then
-          Operation = NewTemp(State)
-          AddLine State, "  " & Operation & ".set = icmp ne i128 " & State.Values(Node) & ", 0"
-          AddLine State, "  " & Operation & " = select i1 " & Operation & ".set, i128 255, i128 0"
-          State.Values(Node) = Operation
-        End If
-      End If
+    If (Len(State.HeldNodes) = 0) Then
+      EmitNodeConversion Unit, State, Node, Top, Prefix
+    ElseIf (InStr(State.HeldNodes, " " & CStr(Node) & " ") = 0) Then
+      EmitNodeConversion Unit, State, Node, Top, Prefix
     End If
   Next Node
+End Sub
+
+'Makes a node's value (worked out) the kind its user needs: a Variant read as its type (error 13 when it does
+'not convert), a number of the kind wanted, a Boolean stored into a Byte as 255 (a node passed ByRef itself has
+'no value; Top: the expression's top node).
+Private Sub EmitNodeConversion(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Top As Long, ByVal Prefix As String)
+  Dim Operation As String
+
+  If (VariantReadType(Unit, Node) > 0) Then
+    If (Len(State.Values(Node)) > 0) Then EmitVariantRead Unit, State, Node, Prefix
+  End If
+  If (IsFloatType(Unit.Nodes(Node).Numeric) Or IsFloatType(Unit.Nodes(Node).Wanted) Or (Unit.Nodes(Node).Numeric = TYPE_CURRENCY) Or _
+      (Unit.Nodes(Node).Wanted = TYPE_CURRENCY)) Then
+    If (Unit.Nodes(Node).Numeric <> Unit.Nodes(Node).Wanted) Then
+      If (Len(State.Values(Node)) > 0) Then
+        If Not IsPassedByReference(Unit, Node, Top) Then EmitConvert Unit, State, Node, Prefix
+      End If
+    End If
+  ElseIf (Unit.Nodes(Node).Wanted = WANTED_BYTE_OF_BOOLEAN) Then
+    'A Boolean stored into a Byte: 255 for any value but 0 (VB6).
+    If (Len(State.Values(Node)) > 0) Then
+      If Not IsPassedByReference(Unit, Node, Top) Then
+        Operation = NewTemp(State)
+        AddLine State, "  " & Operation & ".set = icmp ne i128 " & State.Values(Node) & ", 0"
+        AddLine State, "  " & Operation & " = select i1 " & Operation & ".set, i128 255, i128 0"
+        State.Values(Node) = Operation
+      End If
+    End If
+  End If
 End Sub
 
 'Writes an operator with a Variant operand (NODE_VARIANT_OPERATION): a call of the library's VariantArithmetic
@@ -8044,7 +8159,8 @@ End Sub
 
 'Writes Set <element> = <object> (Statement: a NODE_SET whose Index is the target, an element or a field after
 'one): the indexes and the element first, so an index outside the bounds is error 9 before the value is made
-'(VB6, measured 2026-12-12); then the value, with a reference of its own kept in the statement's slot
+'(VB6, measured 2026-12-12; an element of the array a call gives is found after the value and the call,
+'EmitStoreExpression); then the value, with a reference of its own kept in the statement's slot
 '(%o<statement>, EmitObjectTemp) while the target is found again (RefindTarget: the value may have changed a
 'dynamic array, error 9, or let go of the field's object, error 91), so a failure gives it back; then the
 'target takes that reference and its old object loses one.
@@ -8054,17 +8170,20 @@ Private Sub EmitElementSet(Unit As SourceUnit, State As EmitState, ByVal Stateme
   Dim NewValue As String
   Dim Target As String
   Dim Slot As String
+  Dim Left As Long
 
   Value = Unit.Nodes(Statement).Extra
   If IsOwnedObject(Unit, Value) Then State.OwnedTop = Value
   State.SetTarget = Unit.Nodes(Statement).Index
-  EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Value, Prefix
+  Left = EmitStoreExpression(Unit, State, Statement, True, Prefix)
   State.OwnedTop = 0
   NewValue = State.Values(Value)
   If NeedsClassCheck(Unit, Value, SetTargetClass(Unit, Statement)) Then EmitClassCheck Unit, State, NewValue, SetTargetClass(Unit, Statement), IsOwnedObject(Unit, Value), Prefix
   If Not IsOwnedObject(Unit, Value) Then AddLine State, "  call void @ube.obj.addref(i64 " & NewValue & ")"
   Slot = "%o" & CStr(Statement)
   EmitObjectTemp State, Slot, NewValue
+  'An element of the array a call gives is found now (EmitStoreExpression), its failure giving the object back.
+  If (Left <> 0) Then EmitStoredTarget Unit, State, Left, Value, Prefix
   Target = StoreAddress(Unit, State, Statement, ReferenceAddress(Unit, State, Statement), Prefix)
   State.SetTarget = 0
   Name = NewTemp(State)
@@ -8113,15 +8232,18 @@ Private Sub EmitVariantSet(Unit As SourceUnit, State As EmitState, ByVal Stateme
   Dim NewValue As String
   Dim Target As String
   Dim Slot As String
+  Dim Left As Long
 
   Value = Unit.Nodes(Statement).Extra
   If IsOwnedObject(Unit, Value) Then State.OwnedTop = Value
-  EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Value, Prefix
+  Left = EmitStoreExpression(Unit, State, Statement, True, Prefix)
   State.OwnedTop = 0
   NewValue = State.Values(Value)
   If Not IsOwnedObject(Unit, Value) Then AddLine State, "  call void @ube.obj.addref(i64 " & NewValue & ")"
   Slot = "%o" & CStr(Statement)
   EmitObjectTemp State, Slot, NewValue
+  'An element of the array a call gives is found now (EmitStoreExpression), its failure giving the object back.
+  If (Left <> 0) Then EmitStoredTarget Unit, State, Left, Value, Prefix
   EmitObjectPlace Unit, State, Statement, Prefix
   Target = StoreAddress(Unit, State, Statement, ReferenceAddress(Unit, State, Statement), Prefix)
   AddLine State, "  store i64 0, ptr " & Slot
