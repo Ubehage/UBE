@@ -49,6 +49,35 @@ Private Type NameScope
   Procedure As Long        'the procedure being checked
 End Type
 
+'The declarations (procedures, variables, constants) of a module of the program, in order, with their folded
+'names and those names' hashes, worked out once (CollectUsedNames) for CopyDeclarations.
+Private Type DeclarationList
+  Nodes() As Long
+  Folded() As String
+  Hashes() As Long
+  Count As Long
+End Type
+
+'By unit number, for the program's modules (CollectUsedNames): the names each one writes, and its declarations.
+'CopyDeclarations copies a declaration of one of them into another only when that one writes its name: nothing
+'can use a name it does not write, and a module of the Windows API declarations has tens of thousands.
+Private UsedNames() As NameTable
+Private Declarations() As DeclarationList
+Private UsedNamesCount As Long
+
+'The scope of each unit (Units(1 To ScopesCount)), built once all copies are made (EvaluateAllConstants) and used
+'for its constants, its Optional defaults and its procedures (EvaluateDefaults, CheckModule).
+Private Scopes() As NameScope
+Private ScopesCount As Long
+
+'By unit number (1 To CopyIndexCount): its copies of other modules' Types and Enums by CopyKey (the module and
+'node they come from), so RecordInTarget and EnumCopyOf find one without looking through them all.
+Private CopyIndex() As NameTable
+Private CopyIndexCount As Long
+'By unit number too: its own Types and Enums and its copies of other modules' by TypeNameKey (the root or the
+'NODE_FOREIGN they are under, and their folded name), the first of a name only (FindOwnType, FindTypeIn).
+Private TypeNames() As NameTable
+
 'Checks what other modules may see of a unit: its procedures have names of their own and known types, and
 'so do its module variables. Returns False after recording an error in the unit.
 Public Function CheckDeclarations(Unit As SourceUnit) As Boolean
@@ -221,25 +250,127 @@ Public Sub CopyDeclarations(Target As SourceUnit, Source As SourceUnit)
   Dim PrivateGroup As Long
   Dim Node As Long
   Dim IsPublic As Boolean
+  Dim Index As Long
 
   PublicGroup = ForeignGroup(Target, Source, False)
   PrivateGroup = ForeignGroup(Target, Source, True)
+  If ((Source.Index <= UsedNamesCount) And (Target.Index <= UsedNamesCount)) Then
+    'Two modules of the program: only what Target writes the name of (CollectUsedNames).
+    If (Declarations(Source.Index).Count > 0) Then
+      For Index = 1 To Declarations(Source.Index).Count
+        If (LookUpHashed(UsedNames(Target.Index), Declarations(Source.Index).Folded(Index), Declarations(Source.Index).Hashes(Index)) <> 0) Then
+          CopyOneDeclaration Target, Source, Declarations(Source.Index).Nodes(Index), PublicGroup, PrivateGroup
+        End If
+      Next Index
+      Exit Sub
+    End If
+  End If
   Node = Source.Nodes(Source.Root).FirstChild
   Do While (Node <> 0)
-    IsPublic = False
-    If IsProcedure(Source, Node) Then
-      IsPublic = Not TokenIs(Source, Source.Nodes(Node).Token, "private")
-    ElseIf IsDataDeclaration(Source, Node) Then
-      IsPublic = (Source.Nodes(Node).Link = VARIABLE_PUBLIC)
-    End If
-    If (IsProcedure(Source, Node) Or IsDataDeclaration(Source, Node)) Then
-      If IsPublic Then
-        Call CopyDeclaration(Target, Source, Node, PublicGroup)
-      Else
-        Call CopyDeclaration(Target, Source, Node, PrivateGroup)
-      End If
-    End If
+    CopyOneDeclaration Target, Source, Node, PublicGroup, PrivateGroup
     Node = Source.Nodes(Node).NextSibling
+  Loop
+End Sub
+
+'Copies a node under Source's root into Target (CopyDeclarations) when it is a procedure or module variable or
+'constant: under PublicGroup when it is Public, else under PrivateGroup.
+Private Sub CopyOneDeclaration(Target As SourceUnit, Source As SourceUnit, ByVal Node As Long, ByVal PublicGroup As Long, ByVal PrivateGroup As Long)
+  Dim IsPublic As Boolean
+
+  If IsProcedure(Source, Node) Then
+    IsPublic = Not TokenIs(Source, Source.Nodes(Node).Token, "private")
+  ElseIf IsDataDeclaration(Source, Node) Then
+    IsPublic = (Source.Nodes(Node).Link = VARIABLE_PUBLIC)
+  Else
+    Exit Sub
+  End If
+  If IsPublic Then
+    Call CopyDeclaration(Target, Source, Node, PublicGroup)
+  Else
+    Call CopyDeclaration(Target, Source, Node, PrivateGroup)
+  End If
+End Sub
+
+'Works out, before any module gets copies of another's names, which names each module of the program writes
+'(its name tokens, folded) and the list of its declarations with their folded names (CopyDeclarations). Classes
+'and the hidden modules of predeclared objects keep every declaration copied. Units(1 To Count).
+Public Sub CollectUsedNames(Units() As SourceUnit, ByVal Count As Long)
+  Dim Index As Long
+  Dim Token As Long
+  Dim Node As Long
+  Dim Folded As String
+  Dim Hash As Long
+
+  UsedNamesCount = 0
+  ScopesCount = 0
+  CopyIndexCount = 0
+  If (Count < 1) Then Exit Sub
+  'Where each unit's own nodes end (FirstAddedNode), and the index of the copies it gets (RecordInTarget).
+  ReDim CopyIndex(1 To Count) As NameTable
+  ReDim TypeNames(1 To Count) As NameTable
+  CopyIndexCount = Count
+  For Index = 1 To Count
+    Units(Index).OwnLast = Units(Index).Nodes(Units(Index).Root).LastChild
+    NewNameTable CopyIndex(Index)
+    NewNameTable TypeNames(Index)
+    Node = Units(Index).Nodes(Units(Index).Root).FirstChild
+    Do While (Node <> 0)
+      If ((Units(Index).Nodes(Node).Kind = NODE_TYPE) Or (Units(Index).Nodes(Node).Kind = NODE_ENUM)) Then
+        AddTypeName Units(Index), Units(Index).Root, Node
+      End If
+      Node = Units(Index).Nodes(Node).NextSibling
+    Loop
+  Next Index
+  CopyIndexCount = Count
+  UsedNamesCount = (Units(1).FirstLibrary - 1)
+  If (UsedNamesCount > Count) Then UsedNamesCount = Count
+  If (UsedNamesCount < 1) Then
+    UsedNamesCount = 0
+    Exit Sub
+  End If
+  ReDim UsedNames(1 To UsedNamesCount) As NameTable
+  ReDim Declarations(1 To UsedNamesCount) As DeclarationList
+  For Index = 1 To UsedNamesCount
+    NewNameTable UsedNames(Index)
+    For Token = 1 To Units(Index).TokenCount
+      If (Units(Index).Tokens(Token).Kind = TOKEN_NAME) Then
+        Folded = TokenFolded(Units(Index), Token)
+        Hash = HashOf(Folded)
+        If (LookUpHashed(UsedNames(Index), Folded, Hash) = 0) Then AddName UsedNames(Index), Folded, 1
+      End If
+    Next Token
+    Declarations(Index).Count = 0
+    If Not (Units(Index).IsClass Or Units(Index).HoldsObject) Then ListDeclarations Units(Index), Declarations(Index)
+  Next Index
+End Sub
+
+'Fills List with the unit's declarations (procedures, variables, constants) in order, with their folded names
+'and hashes (CollectUsedNames).
+Private Sub ListDeclarations(Unit As SourceUnit, List As DeclarationList)
+  Dim Node As Long
+  Dim Last As Long
+  Dim Folded As String
+
+  List.Count = 0
+  ReDim List.Nodes(1 To 16) As Long
+  ReDim List.Folded(1 To 16) As String
+  ReDim List.Hashes(1 To 16) As Long
+  Node = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Node <> 0)
+    If (IsProcedure(Unit, Node) Or IsDataDeclaration(Unit, Node)) Then
+      Last = (List.Count + 1)
+      If (Last > UBound(List.Nodes)) Then
+        ReDim Preserve List.Nodes(1 To (Last * 2)) As Long
+        ReDim Preserve List.Folded(1 To (Last * 2)) As String
+        ReDim Preserve List.Hashes(1 To (Last * 2)) As Long
+      End If
+      Folded = TokenFolded(Unit, DeclarationName(Unit, Node))
+      List.Nodes(Last) = Node
+      List.Folded(Last) = Folded
+      List.Hashes(Last) = HashOf(Folded)
+      List.Count = Last
+    End If
+    Node = Unit.Nodes(Node).NextSibling
   Loop
 End Sub
 
@@ -369,7 +500,7 @@ Private Function CopyConstantValues(Target As SourceUnit, Source As SourceUnit) 
   Dim Copy As Long
   Dim Bound As Long
 
-  Group = Target.Nodes(Target.Root).FirstChild
+  Group = FirstAddedNode(Target)
   Do While (Group <> 0)
     If (Target.Nodes(Group).Kind = NODE_FOREIGN) Then
       If (Target.Nodes(Group).Flags = Source.Index) Then
@@ -444,9 +575,19 @@ End Function
 'is checked, so procedures may be written in any order.
 Public Function CheckModule(Unit As SourceUnit) As Boolean
   Dim Scope As NameScope
+
+  If ((Unit.Index >= 1) And (Unit.Index <= ScopesCount)) Then
+    CheckModule = CheckProcedures(Unit, Scopes(Unit.Index))
+  Else
+    BuildScope Unit, Scope
+    CheckModule = CheckProcedures(Unit, Scope)
+  End If
+End Function
+
+'Checks each procedure of a unit (CheckModule) with the unit's Scope. Returns False after recording an error.
+Private Function CheckProcedures(Unit As SourceUnit, Scope As NameScope) As Boolean
   Dim Node As Long
 
-  BuildScope Unit, Scope
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
     If IsProcedure(Unit, Node) Then
@@ -454,7 +595,7 @@ Public Function CheckModule(Unit As SourceUnit) As Boolean
     End If
     Node = Unit.Nodes(Node).NextSibling
   Loop
-  CheckModule = True
+  CheckProcedures = True
 End Function
 
 'Works out the values of the module constants of all units (Units(1 To Count)), after CopyDeclarations. A
@@ -464,17 +605,19 @@ End Function
 'same way. When a round works out and copies nothing new, the rest depend on themselves. Each step of a
 'round writes only its own unit. Returns 0, or the unit where an error was recorded.
 Public Function EvaluateAllConstants(Units() As SourceUnit, ByVal Count As Long) As Long
-  Dim Scopes() As NameScope
   Dim Index As Long
   Dim Other As Long
   Dim Waiting As Long
   Dim Copied As Long
   Dim Done As Long
 
+  'Each unit's scope, kept for its Optional defaults and procedures (EvaluateDefaults, CheckModule): no names
+  'are added after this.
   ReDim Scopes(1 To Count) As NameScope
   For Index = 1 To Count
     BuildScope Units(Index), Scopes(Index)
   Next Index
+  ScopesCount = Count
   Do
     Waiting = 0
     Done = 0
@@ -515,9 +658,11 @@ Public Function EvaluateDefaults(Units() As SourceUnit, ByVal Count As Long) As 
   Dim Parameter As Long
   Dim DefaultValue As Long
   Dim Source As Long
+  Dim Evaluated As Boolean
 
   For Index = 1 To Count
-    BuildScope Units(Index), Scope
+    'The unit's scope from EvaluateAllConstants (Scopes), else one of its own.
+    If (Index > ScopesCount) Then BuildScope Units(Index), Scope
     Node = Units(Index).Nodes(Units(Index).Root).FirstChild
     Do While (Node <> 0)
       If IsProcedure(Units(Index), Node) Then
@@ -526,7 +671,12 @@ Public Function EvaluateDefaults(Units() As SourceUnit, ByVal Count As Long) As 
           DefaultValue = Units(Index).Nodes(Parameter).Member
           If (DefaultValue <> 0) Then
             If (Len(Units(Index).Nodes(DefaultValue).Value) = 0) Then
-              If Not EvaluateConstant(Units(Index), Scope, DefaultValue) Then
+              If (Index <= ScopesCount) Then
+                Evaluated = EvaluateConstant(Units(Index), Scopes(Index), DefaultValue)
+              Else
+                Evaluated = EvaluateConstant(Units(Index), Scope, DefaultValue)
+              End If
+              If Not Evaluated Then
                 EvaluateDefaults = Index
                 Exit Function
               End If
@@ -546,7 +696,7 @@ Public Function EvaluateDefaults(Units() As SourceUnit, ByVal Count As Long) As 
   Next Index
   'The copies: under each NODE_FOREIGN (and NODE_CLASS), the procedures of the unit numbered by its Flags.
   For Index = 1 To Count
-    Group = Units(Index).Nodes(Units(Index).Root).FirstChild
+    Group = FirstAddedNode(Units(Index))
     Do While (Group <> 0)
       If ((Units(Index).Nodes(Group).Kind = NODE_FOREIGN) Or (Units(Index).Nodes(Group).Kind = NODE_CLASS)) Then
         Source = Units(Index).Nodes(Group).Flags
@@ -658,7 +808,7 @@ Private Sub BuildScope(Unit As SourceUnit, Scope As NameScope)
   NewNameTable Scope.Twins
   If (Len(Unit.ModuleName) > 0) Then AddName Scope.Modules, FoldName(Unit.ModuleName), Unit.Root
   'The objects of predeclared classes first: their names win over other modules' (FOREIGN_OBJECT).
-  Node = Unit.Nodes(Unit.Root).FirstChild
+  Node = FirstAddedNode(Unit)
   Do While (Node <> 0)
     If (Unit.Nodes(Node).Kind = NODE_FOREIGN) Then
       If (Unit.Nodes(Node).Link = FOREIGN_OBJECT) Then
@@ -691,7 +841,7 @@ Private Sub BuildScope(Unit As SourceUnit, Scope As NameScope)
     Node = Unit.Nodes(Node).NextSibling
   Loop
   'The library's names, after all of the program's: a program's name always wins (LANGUAGE.md).
-  Node = Unit.Nodes(Unit.Root).FirstChild
+  Node = FirstAddedNode(Unit)
   Do While (Node <> 0)
     If (Unit.Nodes(Node).Kind = NODE_FOREIGN) Then
       If IsBelowProgram(Unit, Node) Then AddForeignNames Unit, Scope, Node, True
@@ -831,9 +981,9 @@ End Function
 
 'Checks the unit's own user-defined types in the order of the source, before any module's declarations (a
 'variable or parameter may have the Type of another module): names of their own, and members with names of
-'their own and known types (whole numbers, or a Type of this module declared above, as in VB6). Their layout
-'waits for the constant rounds (LayoutType), as the bounds of an array in a Type may use constants of other
-'modules. Returns False after recording an error.
+'their own and known types (whole numbers, or a Type of this module declared above, as in VB6; another
+'module's Types follow, ResolveForeignMembers). Their layout waits for the constant rounds (LayoutType), as
+'the bounds of an array in a Type may use constants of other modules. Returns False after recording an error.
 Public Function CheckTypes(Unit As SourceUnit) As Boolean
   Dim Types As NameTable
   Dim Members As NameTable
@@ -960,12 +1110,23 @@ Private Function LayoutType(Unit As SourceUnit, Scope As NameScope, ByVal TypeNo
 End Function
 
 'Finds the type of a member of the Type TypeNode: a whole-number type, or a Type of this module declared
-'above it (Types holds those). Returns False after recording an error.
+'above it (Types holds those); any other name (and Module2.TP) is marked FOREIGN_RECORD_PENDING, a Type of
+'another module found once the Types are copied (ResolveForeignMembers). Returns False after recording an
+'error.
 Private Function ResolveMemberType(Unit As SourceUnit, Types As NameTable, ByVal TypeNode As Long, ByVal Member As Long) As Boolean
   Dim TypeToken As Long
   Dim Found As Long
 
   TypeToken = Unit.Nodes(Member).Extra
+  If (Unit.Nodes(Member).Qualifier <> 0) Then
+    If (StrComp(TokenFolded(Unit, Unit.Nodes(Member).Qualifier), FoldName(Unit.ModuleName), vbBinaryCompare) <> 0) Then
+      'Module2.TP: a Type (or Enum) of another module, known once the Types are copied (ResolveForeignMembers).
+      Unit.Nodes(Member).Flags = TYPE_RECORD
+      Unit.Nodes(Member).Record = FOREIGN_RECORD_PENDING
+      ResolveMemberType = True
+      Exit Function
+    End If
+  End If
   If ((TypeFromName(TokenFolded(Unit, TypeToken)) <> TYPE_NONE) Or (Unit.Nodes(Member).MadeAtUse <> 0)) Then
     'As New takes only a class (ResolveType makes sure).
     ResolveMemberType = ResolveType(Unit, Member, TypeToken)
@@ -1022,14 +1183,21 @@ Private Function ResolveMemberType(Unit As SourceUnit, Types As NameTable, ByVal
       Exit Function
     End If
   End If
-  'The other modules' Types are not known yet here (CheckTypes comes before CopyTypes).
-  SetErrorAt Unit, TypeToken, "There is no type called """ & TokenText(Unit, TypeToken) & """ in this module (a member whose type is a Type of another module is not supported yet)."
+  'The other modules' Types are not known yet here (CheckTypes comes before CopyTypes): a Public Type of
+  'another module, found once they are copied (ResolveForeignMembers, which also tells when there is none).
+  Unit.Nodes(Member).Flags = TYPE_RECORD
+  Unit.Nodes(Member).Record = FOREIGN_RECORD_PENDING
+  ResolveMemberType = True
 End Function
 
 'Returns the unit's own Type or Enum that a token names, or 0.
 Private Function FindOwnType(Unit As SourceUnit, ByVal Token As Long) As Long
   Dim Node As Long
 
+  If ((Unit.Index >= 1) And (Unit.Index <= CopyIndexCount)) Then
+    FindOwnType = LookUp(TypeNames(Unit.Index), TypeNameKey(Unit.Root, TokenFolded(Unit, Token)))
+    Exit Function
+  End If
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
     If ((Unit.Nodes(Node).Kind = NODE_TYPE) Or (Unit.Nodes(Node).Kind = NODE_ENUM)) Then
@@ -1046,6 +1214,10 @@ End Function
 Private Function FindTypeIn(Unit As SourceUnit, ByVal Group As Long, ByVal Token As Long) As Long
   Dim Copy As Long
 
+  If ((Unit.Index >= 1) And (Unit.Index <= CopyIndexCount)) Then
+    FindTypeIn = LookUp(TypeNames(Unit.Index), TypeNameKey(Group, TokenFolded(Unit, Token)))
+    Exit Function
+  End If
   Copy = Unit.Nodes(Group).FirstChild
   Do While (Copy <> 0)
     If ((Unit.Nodes(Copy).Kind = NODE_TYPE) Or (Unit.Nodes(Copy).Kind = NODE_ENUM)) Then
@@ -1068,7 +1240,7 @@ Private Function HasForeignEnum(Unit As SourceUnit, ByVal Token As Long) As Bool
   Dim Group As Long
   Dim Found As Long
 
-  Group = Unit.Nodes(Unit.Root).FirstChild
+  Group = FirstAddedNode(Unit)
   Do While (Group <> 0)
     If (Unit.Nodes(Group).Kind = NODE_FOREIGN) Then
       Found = FindTypeIn(Unit, Group, Token)
@@ -1099,9 +1271,37 @@ Public Sub CopyEnums(Target As SourceUnit, Source As SourceUnit)
       Target.Nodes(Copy).Extra = Target.Nodes(Copy).Token
       Target.Nodes(Copy).Link = Source.Nodes(Node).Link
       Target.Nodes(Copy).Origin = Node
+      AddCopyIndex Target, Source.Index, Node, Copy
+      AddTypeName Target, Target.Nodes(Copy).Parent, Copy
     End If
     Node = Source.Nodes(Node).NextSibling
   Loop
+End Sub
+
+'Returns the key of a Type or Enum in CopyIndex: the unit it is declared in and its node there.
+Private Function CopyKey(ByVal Home As Long, ByVal HomeNode As Long) As String
+  CopyKey = CStr(Home) & ":" & CStr(HomeNode)
+End Function
+
+'Notes in CopyIndex that Copy is Target's copy of the Type or Enum HomeNode of the unit Home.
+Private Sub AddCopyIndex(Target As SourceUnit, ByVal Home As Long, ByVal HomeNode As Long, ByVal Copy As Long)
+  If ((Target.Index < 1) Or (Target.Index > CopyIndexCount)) Then Exit Sub
+  AddName CopyIndex(Target.Index), CopyKey(Home, HomeNode), Copy
+End Sub
+
+'Returns the key of a Type's or Enum's name in TypeNames: the root or NODE_FOREIGN it is under, and the name.
+Private Function TypeNameKey(ByVal Group As Long, ByVal Folded As String) As String
+  TypeNameKey = CStr(Group) & ":" & Folded
+End Function
+
+'Notes in TypeNames the Type or Enum Node of the unit (its own, or a copy) under Group, unless one of that name
+'is there already.
+Private Sub AddTypeName(Unit As SourceUnit, ByVal Group As Long, ByVal Node As Long)
+  Dim Key As String
+
+  If ((Unit.Index < 1) Or (Unit.Index > CopyIndexCount)) Then Exit Sub
+  Key = TypeNameKey(Group, TokenFolded(Unit, Unit.Nodes(Node).Extra))
+  If (LookUp(TypeNames(Unit.Index), Key) = 0) Then AddName TypeNames(Unit.Index), Key, Node
 End Sub
 
 'Returns Target's copy of the Enum EnumNode of the module Source (CopyEnums), or 0.
@@ -1109,7 +1309,11 @@ Private Function EnumCopyOf(Target As SourceUnit, Source As SourceUnit, ByVal En
   Dim Group As Long
   Dim Copy As Long
 
-  Group = Target.Nodes(Target.Root).FirstChild
+  If ((Target.Index >= 1) And (Target.Index <= CopyIndexCount)) Then
+    EnumCopyOf = LookUp(CopyIndex(Target.Index), CopyKey(Source.Index, EnumNode))
+    Exit Function
+  End If
+  Group = FirstAddedNode(Target)
   Do While (Group <> 0)
     If (Target.Nodes(Group).Kind = NODE_FOREIGN) Then
       If (Target.Nodes(Group).Flags = Source.Index) Then
@@ -1187,7 +1391,7 @@ Public Function FindVariantRecord(Unit As SourceUnit) As Long
   If ((Unit.Index >= Unit.FirstLibrary) And (FoldName(Unit.ModuleName) = "variants")) Then
     Group = Unit.Root
   Else
-    Group = Unit.Nodes(Unit.Root).FirstChild
+    Group = FirstAddedNode(Unit)
     Do While (Group <> 0)
       If (Unit.Nodes(Group).Kind = NODE_FOREIGN) Then
         If ((Unit.Nodes(Group).Flags >= Unit.FirstLibrary) And (Unit.Nodes(Group).Link = FOREIGN_PRIVATE)) Then
@@ -1253,7 +1457,7 @@ Private Function FindRecordType(Unit As SourceUnit, ByVal Qualifier As Long, ByV
   'module's name in front, when no module of the program has that name).
   For Pass = 1 To 2
     If ((Found <> 0) Or IsProgramModule) Then Exit For
-    Group = Unit.Nodes(Unit.Root).FirstChild
+    Group = FirstAddedNode(Unit)
     Do While (Group <> 0)
       Other = 0
       If (Unit.Nodes(Group).Kind = NODE_FOREIGN) Then
@@ -1318,6 +1522,8 @@ Public Sub CopyTypes(Target As SourceUnit, Source As SourceUnit)
       Target.Nodes(Copy).Extra = Target.Nodes(Copy).Token
       Target.Nodes(Copy).Link = Source.Nodes(Node).Link
       Target.Nodes(Copy).Origin = Node
+      AddCopyIndex Target, Source.Index, Node, Copy
+      AddTypeName Target, Group, Copy
       Member = Source.Nodes(Node).FirstChild
       Do While (Member <> 0)
         MemberCopy = AddNode(Target, NODE_DIM, CopyToken(Target, Source, Source.Nodes(Member).Token), Copy)
@@ -1330,8 +1536,9 @@ Public Sub CopyTypes(Target As SourceUnit, Source As SourceUnit)
           Target.Nodes(MemberCopy).Record = ClassInTarget(Target, Source, Source.Nodes(Member).Record)
         ElseIf (Source.Nodes(Member).Flags <> TYPE_RECORD) Then
           'Not a record.
-        ElseIf (Source.Nodes(Member).Record = VARIANT_RECORD_PENDING) Then
-          Target.Nodes(MemberCopy).Record = VARIANT_RECORD_PENDING
+        ElseIf ((Source.Nodes(Member).Record = VARIANT_RECORD_PENDING) Or (Source.Nodes(Member).Record = FOREIGN_RECORD_PENDING)) Then
+          'Known later: the Variant (ResolveVariantMembers), another module's Type (ResolveForeignCopies).
+          Target.Nodes(MemberCopy).Record = Source.Nodes(Member).Record
         Else
           Target.Nodes(MemberCopy).Record = RecordInTarget(Target, Source, Source.Nodes(Member).Record)
         End If
@@ -1380,9 +1587,166 @@ Public Function ResolveVariantMembers(Unit As SourceUnit) As Boolean
         Node = Unit.Nodes(Node).NextSibling
       Loop
     End If
-    If (Group = Unit.Root) Then Group = Unit.Nodes(Unit.Root).FirstChild Else Group = Unit.Nodes(Group).NextSibling
+    If (Group = Unit.Root) Then Group = FirstAddedNode(Unit) Else Group = Unit.Nodes(Group).NextSibling
   Loop
   ResolveVariantMembers = True
+End Function
+
+'Gives each member of the unit's own Types whose type is a Type (or Enum) of another module (ResolveMemberType
+'marked it FOREIGN_RECORD_PENDING) that Type's copy in this unit, after CopyTypes: a Public one of the
+'program's other modules, else of the library (FindRecordType, which also tells when there is none, when it
+'is Private and when two modules have one). An Enum makes the member a Long. Returns False after recording an
+'error.
+Public Function ResolveForeignMembers(Unit As SourceUnit) As Boolean
+  Dim Node As Long
+  Dim Member As Long
+  Dim Found As Long
+
+  Node = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Node <> 0)
+    If (Unit.Nodes(Node).Kind = NODE_TYPE) Then
+      Member = Unit.Nodes(Node).FirstChild
+      Do While (Member <> 0)
+        If (Unit.Nodes(Member).Flags = TYPE_RECORD) Then
+          If (Unit.Nodes(Member).Record = FOREIGN_RECORD_PENDING) Then
+            Found = FindRecordType(Unit, Unit.Nodes(Member).Qualifier, Unit.Nodes(Member).Extra)
+            If (Found = 0) Then Exit Function
+            If (Unit.Nodes(Found).Kind = NODE_ENUM) Then
+              Unit.Nodes(Member).Flags = TYPE_LONG
+              Unit.Nodes(Member).Record = 0
+            Else
+              Unit.Nodes(Member).Record = Found
+            End If
+          End If
+        End If
+        Member = Unit.Nodes(Member).NextSibling
+      Loop
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+  ResolveForeignMembers = True
+End Function
+
+'Gives the members of Target's copies of Source's Types that waited for another module's Type (CopyTypes kept
+'FOREIGN_RECORD_PENDING) the type their origin got (ResolveForeignMembers): Target's own Type, or Target's
+'copy of it.
+Public Sub ResolveForeignCopies(Target As SourceUnit, Source As SourceUnit)
+  Dim Group As Long
+  Dim Copy As Long
+  Dim Member As Long
+  Dim Origin As Long
+
+  Group = FirstAddedNode(Target)
+  Do While (Group <> 0)
+    If (Target.Nodes(Group).Kind = NODE_FOREIGN) Then
+      If (Target.Nodes(Group).Flags = Source.Index) Then
+        Copy = Target.Nodes(Group).FirstChild
+        Do While (Copy <> 0)
+          If (Target.Nodes(Copy).Kind = NODE_TYPE) Then
+            Member = Target.Nodes(Copy).FirstChild
+            Do While (Member <> 0)
+              If (Target.Nodes(Member).Record = FOREIGN_RECORD_PENDING) Then
+                Origin = Target.Nodes(Member).Origin
+                Target.Nodes(Member).Flags = Source.Nodes(Origin).Flags
+                If (Source.Nodes(Origin).Flags = TYPE_RECORD) Then
+                  Target.Nodes(Member).Record = RecordInTarget(Target, Source, Source.Nodes(Origin).Record)
+                Else
+                  Target.Nodes(Member).Record = 0
+                End If
+              End If
+              Member = Target.Nodes(Member).NextSibling
+            Loop
+          End If
+          Copy = Target.Nodes(Copy).NextSibling
+        Loop
+      End If
+    End If
+    Group = Target.Nodes(Group).NextSibling
+  Loop
+End Sub
+
+'Finds a record that would contain itself through the Types of other modules (inside one module a member can
+'only have a Type declared above it, CheckTypes), after ResolveForeignMembers. Each Type of each unit is walked
+'once (WalkRecord). Returns 0, or the unit where an error was recorded.
+Public Function CheckRecordCycles(Units() As SourceUnit, ByVal Count As Long) As Long
+  Dim Done As NameTable
+  Dim PathHomes() As Long
+  Dim PathNodes() As Long
+  Dim Index As Long
+  Dim Node As Long
+
+  NewNameTable Done
+  ReDim PathHomes(1 To 64) As Long
+  ReDim PathNodes(1 To 64) As Long
+  For Index = 1 To Count
+    Node = Units(Index).Nodes(Units(Index).Root).FirstChild
+    Do While (Node <> 0)
+      If (Units(Index).Nodes(Node).Kind = NODE_TYPE) Then
+        CheckRecordCycles = WalkRecord(Units, Index, Node, Done, PathHomes, PathNodes, 0)
+        If (CheckRecordCycles <> 0) Then Exit Function
+      End If
+      Node = Units(Index).Nodes(Node).NextSibling
+    Loop
+  Next Index
+End Function
+
+'Walks the Type Node of Units(Home) and the Types of its record members, in their own modules, unless walked
+'before (Done holds "<unit>:<node>" of those). PathHomes and PathNodes (1 To Depth) hold the Types that
+'contain this one. Returns 0, or the unit where an error was recorded: a member whose Type is on that path.
+Private Function WalkRecord(Units() As SourceUnit, ByVal Home As Long, ByVal Node As Long, Done As NameTable, PathHomes() As Long, PathNodes() As Long, _
+    ByVal Depth As Long) As Long
+  Dim Key As String
+  Dim Member As Long
+  Dim Record As Long
+  Dim RecordHome As Long
+  Dim Index As Long
+  Dim Chain As String
+
+  Key = CStr(Home) & ":" & CStr(Node)
+  If (LookUp(Done, Key) <> 0) Then Exit Function
+  Depth = (Depth + 1)
+  If (Depth > UBound(PathHomes)) Then
+    ReDim Preserve PathHomes(1 To (Depth * 2)) As Long
+    ReDim Preserve PathNodes(1 To (Depth * 2)) As Long
+  End If
+  PathHomes(Depth) = Home
+  PathNodes(Depth) = Node
+  Member = Units(Home).Nodes(Node).FirstChild
+  Do While (Member <> 0)
+    If (Units(Home).Nodes(Member).Flags = TYPE_RECORD) Then
+      Record = Units(Home).Nodes(Member).Record
+      If (Record > 0) Then
+        RecordHome = Home
+        If (Units(Home).Nodes(Units(Home).Nodes(Record).Parent).Kind = NODE_FOREIGN) Then
+          RecordHome = Units(Home).Nodes(Units(Home).Nodes(Record).Parent).Flags
+          Record = Units(Home).Nodes(Record).Origin
+        End If
+        For Index = 1 To Depth
+          If ((PathHomes(Index) = RecordHome) And (PathNodes(Index) = Record)) Then
+            'Not a rule of UBE's own but VB6's: such a record would never end.
+            Chain = RecordTitle(Units(RecordHome), Record)
+            Do While (Index < Depth)
+              Index = (Index + 1)
+              Chain = Chain & " holds " & RecordTitle(Units(PathHomes(Index)), PathNodes(Index)) & ", which"
+            Loop
+            SetErrorAt Units(Home), Units(Home).Nodes(Member).Extra, "A Type cannot contain itself: " & Chain & " holds " & RecordTitle(Units(RecordHome), Record) & _
+              " again, without end (VB6: Circular dependencies between modules)."
+            WalkRecord = Home
+            Exit Function
+          End If
+        Next Index
+        WalkRecord = WalkRecord(Units, RecordHome, Record, Done, PathHomes, PathNodes, Depth)
+        If (WalkRecord <> 0) Then Exit Function
+      End If
+    End If
+    Member = Units(Home).Nodes(Member).NextSibling
+  Loop
+  AddName Done, Key, 1
+End Function
+
+'Returns "<module>.<name>" of a unit's own Type, for messages.
+Private Function RecordTitle(Unit As SourceUnit, ByVal TypeNode As Long) As String
+  RecordTitle = Unit.ModuleName & "." & TokenText(Unit, Unit.Nodes(TypeNode).Extra)
 End Function
 
 'Returns Target's NODE_FOREIGN for Source's Public (or, with IsPrivate, Private) declarations, made the first
@@ -1390,7 +1754,7 @@ End Function
 Private Function ForeignGroup(Target As SourceUnit, Source As SourceUnit, ByVal IsPrivate As Boolean) As Long
   Dim Group As Long
 
-  Group = Target.Nodes(Target.Root).FirstChild
+  Group = FirstAddedNode(Target)
   Do While (Group <> 0)
     If (Target.Nodes(Group).Kind = NODE_FOREIGN) Then
       If ((Target.Nodes(Group).Flags = Source.Index) And ((Target.Nodes(Group).Link = FOREIGN_PRIVATE) = IsPrivate)) Then
@@ -1424,7 +1788,14 @@ Private Function RecordInTarget(Target As SourceUnit, Source As SourceUnit, ByVa
     RecordInTarget = HomeNode
     Exit Function
   End If
-  Group = Target.Nodes(Target.Root).FirstChild
+  If ((Target.Index >= 1) And (Target.Index <= CopyIndexCount)) Then
+    RecordInTarget = LookUp(CopyIndex(Target.Index), CopyKey(Home, HomeNode))
+    If (RecordInTarget <> 0) Then
+      If (Target.Nodes(RecordInTarget).Kind <> NODE_TYPE) Then RecordInTarget = 0
+    End If
+    Exit Function
+  End If
+  Group = FirstAddedNode(Target)
   Do While (Group <> 0)
     If (Target.Nodes(Group).Kind = NODE_FOREIGN) Then
       If (Target.Nodes(Group).Flags = Home) Then
@@ -3688,7 +4059,7 @@ End Function
 Private Function FindClassNode(Unit As SourceUnit, ByVal Token As Long) As Long
   Dim Node As Long
 
-  Node = Unit.Nodes(Unit.Root).FirstChild
+  Node = FirstAddedNode(Unit)
   Do While (Node <> 0)
     If ((Unit.Nodes(Node).Kind = NODE_CLASS) And (Unit.Nodes(Node).Flags <> 0)) Then
       If (StrComp(TokenFolded(Unit, Unit.Nodes(Node).Extra), TokenFolded(Unit, Token), vbBinaryCompare) = 0) Then
@@ -3721,7 +4092,7 @@ End Function
 Private Function ClassNodeOf(Target As SourceUnit, ByVal ClassUnit As Long) As Long
   Dim Node As Long
 
-  Node = Target.Nodes(Target.Root).FirstChild
+  Node = FirstAddedNode(Target)
   Do While (Node <> 0)
     If (Target.Nodes(Node).Kind = NODE_CLASS) Then
       If (Target.Nodes(Node).Flags = ClassUnit) Then
@@ -3801,7 +4172,7 @@ End Function
 Public Function LateGroup(Unit As SourceUnit) As Long
   Dim Node As Long
 
-  Node = Unit.Nodes(Unit.Root).FirstChild
+  Node = FirstAddedNode(Unit)
   Do While (Node <> 0)
     If IsLateGroup(Unit, Node) Then
       LateGroup = Node
@@ -9801,12 +10172,17 @@ End Sub
 
 'Returns the node stored for a folded name, or 0.
 Private Function LookUp(Names As NameTable, ByVal Folded As String) As Long
+  LookUp = LookUpHashed(Names, Folded, HashOf(Folded))
+End Function
+
+'Returns the node stored for a folded name whose hash (HashOf) is known, or 0.
+Private Function LookUpHashed(Names As NameTable, ByVal Folded As String, ByVal Hash As Long) As Long
   Dim Slot As Long
 
-  Slot = (HashOf(Folded) And (Names.Size - 1))
+  Slot = (Hash And (Names.Size - 1))
   Do While (Len(Names.Keys(Slot)) > 0)
     If (StrComp(Names.Keys(Slot), Folded, vbBinaryCompare) = 0) Then
-      LookUp = Names.Nodes(Slot)
+      LookUpHashed = Names.Nodes(Slot)
       Exit Function
     End If
     Slot = ((Slot + 1) And (Names.Size - 1))
@@ -9840,14 +10216,16 @@ Private Sub AddName(Names As NameTable, ByVal Folded As String, ByVal Node As Lo
   Names.Count = (Names.Count + 1)
 End Sub
 
-'Returns a hash of a text (kept below 2^24, so no overflow).
+'Returns a hash of a text, below 2^24, so nothing overflows. Every character counts in every bit: the
+'remainder by a prime keeps them all (cutting off the high bits instead kept only the last few characters,
+'and names with the same ending, as thousands in the Windows API declarations have, all met in one slot).
 Private Function HashOf(ByVal Text As String) As Long
   Dim Index As Long
   Dim Hash As Long
 
   Hash = 5381
   For Index = 1 To Len(Text)
-    Hash = ((((Hash * 33&) Xor (AscW(Mid$(Text, Index, 1)) And &HFFFF&))) And &HFFFFFF)
+    Hash = (((Hash * 31&) + (AscW(Mid$(Text, Index, 1)) And &HFFFF&)) Mod 16777213)
   Next Index
   HashOf = Hash
 End Function

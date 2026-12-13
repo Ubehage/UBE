@@ -572,16 +572,9 @@ Private Sub ParseType(Unit As SourceUnit, ByVal StartToken As Long)
       Unit.Nodes(Member).MadeAtUse = 1
       Unit.Cursor = (Unit.Cursor + 1)
     End If
-    If (Unit.Tokens(Unit.Cursor + 1).Kind <> TOKEN_NAME) Then
-      SetErrorAt Unit, (Unit.Cursor + 1), "The name of a type was expected here."
-      Exit Sub
-    End If
-    Unit.Nodes(Member).Extra = (Unit.Cursor + 1)
-    Unit.Cursor = (Unit.Cursor + 2)
-    If SymbolIs(Unit, Unit.Cursor, ".") Then
-      SetErrorAt Unit, Unit.Nodes(Member).Extra, "A member whose type is a Type of another module is not supported yet."
-      Exit Sub
-    End If
+    'The type: a name, or <module>.<name> for a Public Type of another module.
+    Unit.Cursor = (Unit.Cursor + 1)
+    If Not ParseTypeName(Unit, Member) Then Exit Sub
     If ((Unit.Tokens(Unit.Cursor).Kind <> TOKEN_END_OF_LINE) And (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_END_OF_FILE)) Then
       ReportInsideType Unit, Unit.Cursor
       Exit Sub

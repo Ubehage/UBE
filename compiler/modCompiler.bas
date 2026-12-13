@@ -146,6 +146,9 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
     End If
   Next Index
 
+  'The names each module of the program writes, before any copy adds others (CopyDeclarations).
+  CollectUsedNames Units, Count
+
   'The Enums of every module, which any module's Types and declarations may use as a type (Long).
   For Index = 1 To Count
     For Other = 1 To Count
@@ -174,6 +177,24 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
       If CanSee(Units(Index), Other) Then CopyTypes Units(Index), Units(Other)
     Next Other
   Next Index
+  'Members whose type is a Type of another module, now that every module has a copy of it; then the copies
+  'of those members; then no record may contain itself through them.
+  For Index = 1 To Count
+    If Not ResolveForeignMembers(Units(Index)) Then
+      CompileProgram = Rejected(Units(Index))
+      Exit Function
+    End If
+  Next Index
+  For Index = 1 To Count
+    For Other = 1 To Count
+      If CanSee(Units(Index), Other) Then ResolveForeignCopies Units(Index), Units(Other)
+    Next Other
+  Next Index
+  Index = CheckRecordCycles(Units, Count)
+  If (Index <> 0) Then
+    CompileProgram = Rejected(Units(Index))
+    Exit Function
+  End If
   For Index = 1 To Count
     If Not ResolveVariantMembers(Units(Index)) Then
       CompileProgram = Rejected(Units(Index))

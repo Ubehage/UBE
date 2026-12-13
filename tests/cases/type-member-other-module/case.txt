@@ -1,4 +1,7 @@
-# A member whose type is a Type of another module is not supported yet.
+# T22 (0.0.140): members whose type is a Public Type of another module: plain, an array of them, Module2.TP,
+# in a class's Private Type, with a String, a dynamic array and a Variant inside; copied whole, passed ByRef.
+# Measured in VB6: the same values; Len 149 36 and 38 there, as UBE counts a String member 8 (LANGUAGE.md).
 source = Program.UBE
-compiler-exit = 1
-message = not supported yet
+compiler-exit = 0
+program-exit = 0
+program-output = output.txt

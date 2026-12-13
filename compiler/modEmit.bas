@@ -7897,7 +7897,7 @@ End Sub
 Private Function HasLateCalls(Unit As SourceUnit) As Boolean
   Dim Group As Long
 
-  Group = Unit.Nodes(Unit.Root).FirstChild
+  Group = FirstAddedNode(Unit)
   Do While (Group <> 0)
     If IsLateGroup(Unit, Group) Then
       HasLateCalls = (Unit.Nodes(Group).FirstChild <> 0)
@@ -8004,7 +8004,7 @@ Private Sub EmitLateCallers(Unit As SourceUnit, State As EmitState)
   Dim Folded As String
   Dim Result As String
 
-  Group = Unit.Nodes(Unit.Root).FirstChild
+  Group = FirstAddedNode(Unit)
   Do While (Group <> 0)
     If IsLateGroup(Unit, Group) Then Exit Do
     Group = Unit.Nodes(Group).NextSibling

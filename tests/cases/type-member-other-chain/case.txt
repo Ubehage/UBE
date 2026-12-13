@@ -1,0 +1,5 @@
+# T22: Module2's Type holds a Type of Module1, used in Module1 (VB6: 6 4, measured).
+source = Program.UBE
+compiler-exit = 0
+program-exit = 0
+program-output = output.txt

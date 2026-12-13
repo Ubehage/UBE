@@ -307,6 +307,7 @@ Public Const VARIANT_BOOLEAN As Long = 11
 Public Const VARIANT_BYTE As Long = 17
 Public Const VARIANT_LONGLONG As Long = 20
 Public Const VARIANT_RECORD_PENDING As Long = -1   'the Record of a Type's Variant member until the Types are copied
+Public Const FOREIGN_RECORD_PENDING As Long = -2   'the Record of a Type's member whose type is another module's, until the Types are copied
 
 'Link of a Dim that is a parameter of its procedure (other Dims have 0 or one of the values below). A procedure's parameters are its
 'Dim children with one of these Links, in order; the procedure's Flags is how many there are.
@@ -466,6 +467,8 @@ Public Type SourceUnit
   Nodes() As NodeInfo
   NodeCount As Long
   Root As Long            'the module's node
+  OwnLast As Long         'the last of its own nodes under Root, set before other modules' copies come after them
+                          '(modCheck: CollectUsedNames); 0 before, or when it has none (FirstAddedNode)
   Cursor As Long          'the parser's current token
   InnermostWith As Long   'the parser's innermost open With block (0 outside one), for names that start with a dot
   InStaticProcedure As Long 'the parser: 1 inside a Static Sub or Function (its Dims are Static), else 0
@@ -537,6 +540,17 @@ Public Function AddNode(Unit As SourceUnit, ByVal Kind As Long, ByVal Token As L
     Unit.Nodes(Parent).LastChild = Unit.NodeCount
   End If
   AddNode = Unit.NodeCount
+End Function
+
+'Returns the first node under a unit's root that the checks added after its own (a NODE_FOREIGN or NODE_CLASS),
+'or 0: a loop that looks only for those starts here, past the module's own declarations, which may be tens of
+'thousands. Before OwnLast is set it is the root's first child.
+Public Function FirstAddedNode(Unit As SourceUnit) As Long
+  If (Unit.OwnLast = 0) Then
+    FirstAddedNode = Unit.Nodes(Unit.Root).FirstChild
+  Else
+    FirstAddedNode = Unit.Nodes(Unit.OwnLast).NextSibling
+  End If
 End Function
 
 'Returns the node after Node in the order of the nodes, past the nodes still reserved for a reference written
@@ -728,7 +742,7 @@ Public Function FindLibraryProcedure(Unit As SourceUnit, ByVal ModuleName As Str
     Loop
     Exit Function
   End If
-  Group = Unit.Nodes(Unit.Root).FirstChild
+  Group = FirstAddedNode(Unit)
   Do While (Group <> 0)
     If (Unit.Nodes(Group).Kind = NODE_FOREIGN) Then
       If ((Unit.Nodes(Group).Flags >= Unit.FirstLibrary) And (Unit.FirstLibrary > 0)) Then

@@ -1,5 +1,16 @@
 UBE: list of changes, newest first.
 
+- **0.0.140** (2026-12-13): records across modules; large programs compile much faster.
+  - A Type's member may have a Public Type of another module: `P As TP` or `P As Module2.TP` (it was "not
+    supported yet"). Refused as in VB6: another module's Private Type, a name two other modules make Public
+    (unless the module is named), the module's own Type of that name declared below, and a record that would
+    hold itself through other modules (the message names the path). VB6 also refuses two modules whose
+    declarations use each other's types when no record holds itself; UBE allows that, as it did for
+    variables and parameters.
+  - Compiling: a module now gets only the names of other modules it writes, its names are gathered once, and
+    looking up another module's Types no longer walks the module's own declarations. The Windows API
+    declarations' System.Threading with its 9 modules: 28.3 s before, 5.5 s now.
+
 - **0.0.139** (2026-12-13): built-in functions as statements, as in VB6.
   - VB6's intrinsic functions cannot stand as a statement, with or without `Call` (VB6: Syntax error; the
     owner's rule): `CBool`, `CByte`, `CCur`, `CDate`, `CDbl`, `CInt`, `CLng`, `CLngLng`, `CSng`, `CStr`, `CVar`,
