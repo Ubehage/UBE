@@ -5,7 +5,7 @@ Option Explicit
 
 Private Const LONGLONG_LARGEST As String = "9223372036854775807"
 Private Const LONGLONG_SMALLEST_MAGNITUDE As String = "9223372036854775808"
-Private Const MAX_RECORD_SIZE As Long = 65536    'the most bytes a record may have (VB6: 64K)
+Private Const MAX_RECORD_SIZE As Long = 2147483632  'the most bytes a record may have: 2 GB less 16 (VB6: 64K)
 Private Const MAX_CONSTANT_STRING As Long = 1048576   'the most characters a String constant may have
 'What a String can do so far, for messages.
 Private Const STRING_USES As String = "so far a String can be stored in a String (S = ""text"", S = T & ""x""), measured (Len), joined (&), " & _
@@ -1089,18 +1089,16 @@ Private Function LayoutType(Unit As SourceUnit, Scope As NameScope, ByVal TypeNo
       Length = ((Unit.Nodes(Member).Size \ Size) * Length)
       Size = Unit.Nodes(Member).Size
     End If
-    If (Size <= MAX_RECORD_SIZE) Then
-      Unit.Nodes(Member).Offset = RoundUp(Total, Alignment)
-      Total = (Unit.Nodes(Member).Offset + Size)
-    End If
-    If ((Size > MAX_RECORD_SIZE) Or (Total > MAX_RECORD_SIZE)) Then
-      'Not a rule of the language but a gap (LANGUAGE.md): a record on the stack must never be able to
-      'crash a program. VB6 stops a little below 64 KB (measured), so every record it accepts fits; sizes
-      'never overflow.
+    'Total never passes MAX_RECORD_SIZE, a multiple of 16, so rounding it up fits a Long, and so does the
+    'record's own size at the end.
+    Unit.Nodes(Member).Offset = RoundUp(Total, Alignment)
+    If (Size > (MAX_RECORD_SIZE - Unit.Nodes(Member).Offset)) Then
+      'VB6 stops at 64 KB, a 32-bit limit (owner, 2026-12-09); UBE at 2 GB, as for an array (EvaluateBounds).
       SetErrorAt Unit, Unit.Nodes(Member).Token, "With " & TokenText(Unit, Unit.Nodes(Member).Token) & ", " & TokenText(Unit, Unit.Nodes(TypeNode).Extra) & _
-        " is larger than 64 KB (65536 bytes); larger records are not supported yet (VB6: Fixed or static data can't be larger than 64K)."
+        " would have more than 2 GB; a record that large is not supported yet."
       Exit Function
     End If
+    Total = (Unit.Nodes(Member).Offset + Size)
     Lengths = (Lengths + Length)
     If (Alignment > Largest) Then Largest = Alignment
     Member = Unit.Nodes(Member).NextSibling

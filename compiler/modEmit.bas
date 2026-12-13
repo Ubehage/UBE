@@ -121,6 +121,8 @@ Private Type EmitState
   RecordTypes As String  'their NODE_TYPEs, each with a space after it (a space first)
   ArrayCopies As String  'the arrays (Dims or members) whose copy routine the module needs (ArrayCopyRoutine), each with a space after it (a space first)
   ResultPlaces As String 'each "%r<call>:<NODE_TYPE>" with a space after it (a space first)
+  LargePlaces As String  'those of them over LARGE_ARRAY bytes, from the system (EmitLargePlaces): "%r<call>:<bytes>", the same way
+  LargeLine As Long      'the line kept free after the large arrays for them (EmitLargeArrays), 0 outside a procedure
   StoreTarget As Long    'the target of the assignment being written while its value is (EmitIndex), else 0
   SetTarget As Long      'the target of the Set being written that is an element or a member (its Index), else 0: an
                          'As New place gets its object made where it is used, but not where a Set stores into it
@@ -1605,6 +1607,8 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   State.LockSlots = ""
   State.SlotsMade = " "
   State.ResultPlaces = " "
+  State.LargePlaces = " "
+  State.LargeLine = 0
   State.ObjectTemps = ""
   State.ObjectSlots = ""
   State.OwnedTop = 0
@@ -1639,8 +1643,8 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
       AddLine State, "  store ptr null, ptr " & VariableName(Unit, Statement)
     ElseIf (Unit.Nodes(Statement).Bounds = DYNAMIC_BOUNDS) Then
       'An array parameter: the place of the caller's array (%a<node>, EmitArrayPlace).
-    ElseIf IsLargeArray(Unit, Statement) Then
-      'A large array: its memory is taken after the variables (EmitLargeArrays).
+    ElseIf IsLargeLocal(Unit, Statement) Then
+      'A large array or record: its memory is taken after the variables, all 0 (EmitLargeArrays).
     ElseIf (Unit.Nodes(Statement).Bounds <> 0) Then
       'An array: its elements side by side, all 0 at each call.
       AddFrame State, Unit.Nodes(Statement).Size
@@ -1674,6 +1678,8 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
     Statement = Unit.Nodes(Statement).NextSibling
   Loop
   EmitStatements Unit, State, Procedure
+  If (State.LargeLine <> 0) Then State.Lines(State.LargeLine) = LargePlacesText(Unit, State, Procedure, IsMain)
+  State.LargeLine = 0
   State.Lines(State.EntryLine) = State.EntryAllocas
   AddLine State, "  br label %return"
   AddLine State, "return:"
@@ -1694,6 +1700,7 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   EmitReleaseObjects Unit, State, Procedure, False
   EmitFreeStrings Unit, State, Procedure, False
   EmitFreeLargeArrays Unit, State, Procedure, 0
+  EmitFreeLargePlaces State, ""
   EmitFreeDynamicArrays Unit, State, Procedure
   If (ReturnType(Unit, Procedure) <> "void") Then
     AddLine State, "  %result = load " & IRType(Unit.Nodes(Result).Flags) & ", ptr " & VariableName(Unit, Result)
@@ -1709,6 +1716,7 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
     EmitReleaseObjects Unit, State, Procedure, True
     EmitFreeStrings Unit, State, Procedure, True
     EmitFreeLargeArrays Unit, State, Procedure, 0
+    EmitFreeLargePlaces State, ""
     EmitFreeDynamicArrays Unit, State, Procedure
     If (ReturnType(Unit, Procedure) = "void") Then
       AddLine State, "  ret void"
@@ -1729,13 +1737,26 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   If (State.FrameBytes >= LARGE_FRAME) Then State.Lines(DefineLine) = Left$(State.Lines(DefineLine), Len(State.Lines(DefineLine)) - 2) & " noinline {"
 End Sub
 
-'Tells whether a node of a procedure is a large array: a local array of more than LARGE_ARRAY bytes, whose
-'memory comes from the system at each call instead of from the stack (EmitLargeArrays).
-Private Function IsLargeArray(Unit As SourceUnit, ByVal Node As Long) As Boolean
+'Tells whether a node of a procedure is a large local: an array or a record of more than LARGE_ARRAY bytes,
+'whose memory comes from the system at each call instead of from the stack (EmitLargeArrays). Not a
+'parameter, nor a Function's record (the caller's place).
+Private Function IsLargeLocal(Unit As SourceUnit, ByVal Node As Long) As Boolean
   If (Unit.Nodes(Node).Kind <> NODE_DIM) Then Exit Function
   If ((Unit.Nodes(Node).Flags = TYPE_NONE) Or (Unit.Nodes(Node).Link = PLACE_ADDRESS) Or (Unit.Nodes(Node).Link = VARIABLE_STATIC)) Then Exit Function
-  If (Unit.Nodes(Node).Bounds = 0) Then Exit Function
-  IsLargeArray = (Unit.Nodes(Node).Size > LARGE_ARRAY)
+  If (Unit.Nodes(Node).Bounds = 0) Then
+    If (Unit.Nodes(Node).Flags <> TYPE_RECORD) Then Exit Function
+    If IsParameter(Unit, Node) Then Exit Function
+    If IsRecordValue(Unit, Node) Then Exit Function
+    IsLargeLocal = (Unit.Nodes(Unit.Nodes(Node).Record).Size > LARGE_ARRAY)
+    Exit Function
+  End If
+  If (Unit.Nodes(Node).Bounds = DYNAMIC_BOUNDS) Then Exit Function
+  IsLargeLocal = (Unit.Nodes(Node).Size > LARGE_ARRAY)
+End Function
+
+'Returns the bytes of a large local (IsLargeLocal): an array's, or a record's.
+Private Function LargeLocalSize(Unit As SourceUnit, ByVal Node As Long) As Long
+  If (Unit.Nodes(Node).Bounds = 0) Then LargeLocalSize = Unit.Nodes(Unit.Nodes(Node).Record).Size Else LargeLocalSize = Unit.Nodes(Node).Size
 End Function
 
 'Takes the memory of a procedure's large arrays from the system, one after the other at the start of each
@@ -1753,10 +1774,10 @@ Private Sub EmitLargeArrays(Unit As SourceUnit, State As EmitState, ByVal Proced
   Returns = ReturnType(Unit, Procedure)
   Node = Unit.Nodes(Procedure).FirstChild
   Do While (Node <> 0)
-    If IsLargeArray(Unit, Node) Then
+    If IsLargeLocal(Unit, Node) Then
       Name = VariableName(Unit, Node)
       Label = "large" & CStr(Node)
-      AddLine State, "  " & Name & " = call ptr @ube.heap.allocate(i64 " & CStr(Unit.Nodes(Node).Size) & ")"
+      AddLine State, "  " & Name & " = call ptr @ube.heap.allocate(i64 " & CStr(LargeLocalSize(Unit, Node)) & ")"
       AddLine State, "  %" & Label & ".taken = icmp ne ptr " & Name & ", null"
       AddLine State, "  br i1 %" & Label & ".taken, label %" & Label & ".next, label %" & Label & ".none"
       AddLine State, Label & ".none:"
@@ -1772,6 +1793,76 @@ Private Sub EmitLargeArrays(Unit As SourceUnit, State As EmitState, ByVal Proced
     End If
     Node = NextInSource(Unit, Node, Procedure)
   Loop
+  'The large records Functions return to this procedure's calls are found as its statements are written: a
+  'line is kept for them (LargePlacesText).
+  State.LargeLine = State.Count
+  AddLine State, ""
+End Sub
+
+'Returns the IR that takes the memory of a procedure's large call places (State.LargePlaces: the record a
+'Function returns, over LARGE_ARRAY bytes) from the system, all 0, one after the other after its large arrays,
+'as EmitLargeArrays does: without memory, what was taken is given back and the call fails with error 7 (Main:
+'the program ends with 7). "" when there are none.
+Private Function LargePlacesText(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long, ByVal IsMain As Boolean) As String
+  Dim Start As Long
+  Dim Finish As Long
+  Dim Item As String
+  Dim Place As String
+  Dim Text As String
+  Dim First As Long
+  Dim Index As Long
+  Dim Returns As String
+
+  Returns = ReturnType(Unit, Procedure)
+  Start = 2
+  Do While (Start <= Len(State.LargePlaces))
+    Finish = InStr(Start, State.LargePlaces, " ")
+    Item = Mid$(State.LargePlaces, Start, (Finish - Start))
+    Place = Left$(Item, (InStr(Item, ":") - 1))
+    Text = Text & "  " & Place & " = call ptr @ube.heap.allocate(i64 " & Mid$(Item, (InStr(Item, ":") + 1)) & ")" & vbLf
+    Text = Text & "  " & Place & ".taken = icmp ne ptr " & Place & ", null" & vbLf
+    Text = Text & "  br i1 " & Place & ".taken, label " & Place & ".next, label " & Place & ".none" & vbLf
+    Text = Text & Mid$(Place, 2) & ".none:" & vbLf
+    'What was taken before it goes back: the large arrays, the places before this one.
+    First = State.Count
+    EmitFreeLargeArrays Unit, State, Procedure, 0
+    EmitFreeLargePlaces State, Place
+    If IsMain Then
+      AddLine State, "  call void @ube.exit(i32 " & CStr(ERROR_OUT_OF_MEMORY) & ")"
+      AddLine State, "  unreachable"
+    Else
+      EmitCallFailure State, ERROR_OUT_OF_MEMORY
+      If (Returns = "void") Then AddLine State, "  ret void" Else AddLine State, "  ret " & Returns & " zeroinitializer"
+    End If
+    'The lines just written are taken back out: they go into the kept line instead.
+    For Index = First To (State.Count - 1)
+      Text = Text & State.Lines(Index) & vbLf
+    Next Index
+    State.Count = First
+    Text = Text & Mid$(Place, 2) & ".next:"
+    Start = (Finish + 1)
+    If (Start <= Len(State.LargePlaces)) Then Text = Text & vbLf
+  Loop
+  LargePlacesText = Text
+End Function
+
+'Gives back the memory of the procedure's large call places (State.LargePlaces), all of them, or with Before
+'set (a place's IR name) only those that come before that one.
+Private Sub EmitFreeLargePlaces(State As EmitState, ByVal Before As String)
+  Dim Start As Long
+  Dim Finish As Long
+  Dim Item As String
+  Dim Place As String
+
+  Start = 2
+  Do While (Start <= Len(State.LargePlaces))
+    Finish = InStr(Start, State.LargePlaces, " ")
+    Item = Mid$(State.LargePlaces, Start, (Finish - Start))
+    Place = Left$(Item, (InStr(Item, ":") - 1))
+    If (Place = Before) Then Exit Do
+    AddLine State, "  call void @ube.heap.free(ptr " & Place & ")"
+    Start = (Finish + 1)
+  Loop
 End Sub
 
 'Gives back the memory of a procedure's large arrays (the host's @ube.heap.free), all of them, or with Before
@@ -1781,7 +1872,7 @@ Private Sub EmitFreeLargeArrays(Unit As SourceUnit, State As EmitState, ByVal Pr
 
   Node = Unit.Nodes(Procedure).FirstChild
   Do While ((Node <> 0) And (Node <> Before))
-    If IsLargeArray(Unit, Node) Then AddLine State, "  call void @ube.heap.free(ptr " & VariableName(Unit, Node) & ")"
+    If IsLargeLocal(Unit, Node) Then AddLine State, "  call void @ube.heap.free(ptr " & VariableName(Unit, Node) & ")"
     Node = NextInSource(Unit, Node, Procedure)
   Loop
 End Sub
@@ -2490,13 +2581,18 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
       'The record it returns goes to a place of this call's own (%r<node>), allocated once at the start.
       Record = "%r" & CStr(CallNode)
       TypeNode = Unit.Nodes(Unit.Nodes(Procedure).Link).Record
-      State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Record & " = alloca " & RecordIRType(Unit, TypeNode) & ", align 8"
-      AddFrame State, Unit.Nodes(TypeNode).Size
+      If ((Unit.Nodes(TypeNode).Size > LARGE_ARRAY) And (State.LargeLine <> 0)) Then
+        'A large one from the system, all 0, at the procedure's start (LargePlacesText).
+        If (InStr(State.LargePlaces, " " & Record & ":") = 0) Then State.LargePlaces = State.LargePlaces & Record & ":" & CStr(Unit.Nodes(TypeNode).Size) & " "
+      Else
+        State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Record & " = alloca " & RecordIRType(Unit, TypeNode) & ", align 8"
+        AddFrame State, Unit.Nodes(TypeNode).Size
+        If RecordNeedsRoutines(Unit, TypeNode) Then State.EntryAllocas = State.EntryAllocas & vbLf & "  call void @llvm.memset.p0.i64(ptr " & Record & ", i8 0, i64 " & CStr(Unit.Nodes(TypeNode).Size) & ", i1 false)"
+      End If
       Arguments = Arguments & ", ptr " & Record
       If RecordNeedsRoutines(Unit, TypeNode) Then
         'Its Strings are this procedure's: those of the call before are freed now, the last as it ends
         '(EmitFreeStrings); the place is empty at the start.
-        State.EntryAllocas = State.EntryAllocas & vbLf & "  call void @llvm.memset.p0.i64(ptr " & Record & ", i8 0, i64 " & CStr(Unit.Nodes(TypeNode).Size) & ", i1 false)"
         If (InStr(State.ResultPlaces, " " & Record & ":") = 0) Then State.ResultPlaces = State.ResultPlaces & Record & ":" & CStr(TypeNode) & " "
         AddLine State, "  notail call void " & RecordRoutine(Unit, State, TypeNode, "free") & "(ptr %ctx, ptr " & Record & ")"
         'A Variant's object ends with the statement, as a temporary object does (VB6, measured 2026-12-12:

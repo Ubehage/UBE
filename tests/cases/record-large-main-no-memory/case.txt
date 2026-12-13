@@ -1,0 +1,5 @@
+# T26: Main with a local record of 1.2 GB, without the memory (64 MB): the program ends at once with exit code 7
+# (Out of memory), as for a large local array.
+compiler-exit = 0
+program-exit = 7
+program-memory-limit = 64

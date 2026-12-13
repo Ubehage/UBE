@@ -1,5 +1,16 @@
 UBE: list of changes, newest first.
 
+- **0.0.146** (2026-12-13): records over 64 KB.
+  - A record may be up to 2 GB, as an array; VB6 refuses one over 64 KB (Fixed or static data can't be larger
+    than 64K), a 32-bit limit, and so did UBE ("not supported yet"). A record of 2 GB or more says "With M,
+    T would have more than 2 GB; a record that large is not supported yet." at the member that crosses it.
+  - A local record over 64 KB, and the place a Function's record over 64 KB is given into, take their
+    memory from the system at each call, as large local arrays do, and give it back on every way out. Without
+    memory the call fails with error 7 (Out of memory) in the caller; for `Main` the program ends with exit
+    code 7. They never take the stack, so deep calls with them never crash the program.
+  - The Windows API declarations' Devices.Display, Graphics.Printing, Storage.Nvme and
+    System.Diagnostics.Debug.Extensions compile now.
+
 - **0.0.145** (2026-12-13): faster Strings; the 64-bit compiler now compiles faster than the VB6-built one.
   - The library reads and writes characters and lengths of Strings itself instead of through a Windows
     memory routine, and compares short Strings itself. Comparing Strings and Select Case on Strings are about
