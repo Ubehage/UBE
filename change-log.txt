@@ -1,5 +1,14 @@
 UBE: list of changes, newest first.
 
+- **0.0.133** (2026-12-13): a failed Class_Initialize that stored Me.
+  - When Class_Initialize stores `Me` somewhere (a variable, an array element, another object's field, its own
+    field) and then fails, New gives the error and Nothing as before, but the object now lives on where it was
+    stored, as in VB6, and it never runs its Class_Terminate: not when it is let go, not when the collector
+    frees it (it held itself) and not at the program's end (VB6, measured). Until now UBE freed it while it
+    was still held, which could crash the program (a test crashed with heap corruption).
+  - New cases class-init-fails-kept (VB6's output) and class-init-fails-many (100000 kept and let go, 1000 at
+    once, 100000 ordinary objects that still end, 300000 that hold themselves, in 64 MB).
+
 - **0.0.132** (2026-12-13): calls through objects in records, and Call with an element's object.
   - A procedure of an object that a record holds can be called where the record is an array's element or a
     Function's value: `R(1).First.Run`, `R(1).First.Twice(4)`, `R(1).First.Other.Run`, `O(2).Inner.Second.Run`,
