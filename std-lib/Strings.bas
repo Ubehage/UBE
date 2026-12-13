@@ -1526,6 +1526,54 @@ Private Function StringJoinElements(ByVal Place As LongPtr, ByVal Separator As L
   StringJoinElements = Text
 End Function
 
+'Returns Expression cut at every Delimiter into an array of Strings from 0, the delimiters left out (VB6:
+'Split, measured 2026-12-13). Without a delimiter it is one space. The text is searched from the left, a
+'found delimiter skipped whole, so n delimiters give n + 1 parts, empty ones included. Limit caps the count
+'of parts, the last one holding the rest of the text unchanged; -1 is no limit. An empty Expression and a
+'Limit of 0 give an array without elements (LBound 0, UBound -1), but an empty Delimiter always gives one
+'part, the whole text. The lower bound is 0 also under Option Base 1 (VB6). Limit below -1 or a Compare other
+'than vbBinaryCompare: error 5, checked before the delimiter is read (a Null delimiter is error 94 after it).
+Public Function Split(ByVal Expression As String, Optional ByVal Delimiter As Variant, Optional ByVal Limit As Long = -1, Optional ByVal Compare As Long = 0) As String()
+  Dim Separator As String
+  Dim Length As Long
+  Dim Count As Long
+  Dim Found As Long
+
+  If ((Limit < -1) Or (Compare <> 0)) Then Err.Raise 5
+  If IsMissing(Delimiter) Then Separator = " " Else Separator = Delimiter
+  Length = Len(Separator)
+  If (Length = 0) Then
+    Count = 1
+  ElseIf ((Len(Expression) = 0) Or (Limit = 0)) Then
+    Count = 0
+  Else
+    Count = 1
+    Found = InStr(1, Expression, Separator)
+    Do While ((Found <> 0) And (Count <> Limit))
+      Count = (Count + 1)
+      Found = InStr((Found + Length), Expression, Separator)
+    Loop
+  End If
+  ReDim Split(0 To (Count - 1))
+  If (Count > 0) Then Call StringSplitFill(Split, Expression, Separator, Count)
+End Function
+
+'Fills Parts (0 to Count - 1) with the pieces of Text between the first Count - 1 Separators, the last piece
+'holding the rest of Text (Split).
+Private Sub StringSplitFill(Parts() As String, ByVal Text As String, ByVal Separator As String, ByVal Count As Long)
+  Dim Index As Long
+  Dim Start As Long
+  Dim Found As Long
+
+  Start = 1
+  For Index = 0 To (Count - 2)
+    Found = InStr(Start, Text, Separator)
+    Parts(Index) = Mid$(Text, Start, (Found - Start))
+    Start = (Found + Len(Separator))
+  Next Index
+  Parts(Count - 1) = Mid$(Text, Start)
+End Sub
+
 'Returns the hex digits of a whole number (VB6: Hex$), upper case, without leading zeros ("0" for 0). A negative
 'number shows Bits bits (8, 16, 32 or 64) in two's complement: its declared type's, or 64 for a number written
 'or calculated (owner, 2026-12-10). Without memory: error 7.

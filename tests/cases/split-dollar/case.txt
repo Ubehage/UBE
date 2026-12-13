@@ -1,0 +1,4 @@
+# Split$: VB6 has no Split$ (Type-declaration character does not match declared data type).
+compiler-exit = 1
+message = {source}(7,7): error:
+message = The type character $ on Split is not supported yet

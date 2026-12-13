@@ -2313,13 +2313,20 @@ Private Function CheckArrayCallUse(Unit As SourceUnit, Scope As NameScope, ByVal
     CheckArrayCallUse = False
     Exit Function
   End If
-  If IsArrayParameterArgument(Unit, Scope, Node, Top) Then Exit Function
+  Name = TokenText(Unit, Unit.Nodes(Node).Token)
+  If IsArrayParameterArgument(Unit, Scope, Node, Top) Then
+    'VB6's Split gives a Variant that holds the array, which an array parameter does not take.
+    If Not IsLibrarySplit(Unit, Unit.Nodes(Node).Link) Then Exit Function
+    SetErrorAt Unit, FirstToken(Unit, Node), Name & " cannot be passed to an array parameter (VB6: Type mismatch: array or user-defined type expected); " & _
+      "store its array in a dynamic array of Strings first, as in A = " & Name & "(...), and pass that."
+    CheckArrayCallUse = False
+    Exit Function
+  End If
   If HasError(Unit) Then
     CheckArrayCallUse = False
     Exit Function
   End If
   Value = ArrayCallValue(Unit, Node)
-  Name = TokenText(Unit, Unit.Nodes(Node).Token)
   If (Node = Scope.VariantValue) Then
     SetErrorAt Unit, FirstToken(Unit, Node), "A Variant that holds an array is not supported yet (VB6: V = " & Name & "() gives one); store " & Name & _
       "'s array in a dynamic array of " & ElementTitle(Unit, Value) & ", as in A = " & Name & "()."
@@ -2328,6 +2335,13 @@ Private Function CheckArrayCallUse(Unit As SourceUnit, Scope As NameScope, ByVal
       ElementTitle(Unit, Value) & ", as in A = " & Name & "() (VB6: Type mismatch)."
   End If
   CheckArrayCallUse = False
+End Function
+
+'Tells whether a procedure (Procedure: a NODE_SUB or NODE_FUNCTION, or 0) is the library's Split.
+Private Function IsLibrarySplit(Unit As SourceUnit, ByVal Procedure As Long) As Boolean
+  If (Procedure = 0) Then Exit Function
+  If Not TokenIs(Unit, Unit.Nodes(Procedure).Extra, "split") Then Exit Function
+  IsLibrarySplit = (Procedure = FindLibraryProcedure(Unit, "strings", "split"))
 End Function
 
 'Checks the members after a call (Make(7).A.L): the Function returns a record that has them. Sets the
@@ -6167,7 +6181,37 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
   AddDefaultArguments Unit, CallNode, Parameter
+  If IsLibraryProcedure(Unit, Found) Then
+    If Not CheckLibraryCompare(Unit, CallNode, Found) Then Exit Function
+  End If
   CheckCall = True
+End Function
+
+'Checks the Compare argument of a call (CallNode, its arguments linked) of the library's Split (Procedure):
+'only vbBinaryCompare, as for StrComp (IsBinaryCompare). Every other procedure passes. Returns False after
+'recording an error.
+Private Function CheckLibraryCompare(Unit As SourceUnit, ByVal CallNode As Long, ByVal Procedure As Long) As Boolean
+  Dim Parameter As Long
+  Dim Argument As Long
+  Dim Position As Long
+
+  CheckLibraryCompare = True
+  If Not IsLibrarySplit(Unit, Procedure) Then Exit Function
+  'The fourth parameter is Compare.
+  Parameter = NextParameter(Unit, Unit.Nodes(Procedure).FirstChild)
+  For Position = 2 To 4
+    If (Parameter = 0) Then Exit Function
+    Parameter = NextParameter(Unit, Unit.Nodes(Parameter).NextSibling)
+  Next Position
+  If (Parameter = 0) Then Exit Function
+  Argument = Unit.Nodes(CallNode).FirstChild
+  Do While (Argument <> 0)
+    If ((Unit.Nodes(Argument).Link = Parameter) And (Unit.Nodes(Argument).FirstChild <> 0) And (Unit.Nodes(Argument).FirstChild < Argument)) Then
+      CheckLibraryCompare = IsBinaryCompare(Unit, Unit.Nodes(Argument).FirstChild, TokenText(Unit, Unit.Nodes(CallNode).Token), 4)
+      Exit Function
+    End If
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
 End Function
 
 'Gives an argument left out between commas (Argument, linked to its parameter, no child) a NODE_NAME of its

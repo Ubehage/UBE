@@ -1,0 +1,4 @@
+# Split with vbTextCompare: not supported yet (VB6 compares by the PC's regional settings), as for StrComp.
+compiler-exit = 1
+message = {source}(7,29): error:
+message = Split with vbTextCompare (1) is not supported yet

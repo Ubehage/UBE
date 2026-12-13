@@ -1,5 +1,16 @@
 UBE: list of changes, newest first.
 
+- **0.0.150** (2026-12-13): Split.
+  - `A = Split(Text)`, `Split(Text, ",")`, `Split(Text, "<>", 3)`, also used where it is made
+    (`Split(Text)(2)`, `UBound(Split(Text))`, `Join(Split(Text, ","), "|")`). As in VB6: the delimiter is one
+    space when left out, every delimiter makes a new part (empty ones too), Limit caps the count of parts and
+    the last one keeps the rest of the text, the array always starts at 0 (also under `Option Base 1`), and an
+    empty text or a Limit of 0 gives an array without elements (`UBound` -1), but an empty delimiter gives the
+    whole text as one part. Error 5 for a Limit below -1, error 94 for Null. 1,000,001 parts in about 0.3 s.
+  - Refused as in VB6: Split passed straight to an array parameter (store it in an array first), `Split$`.
+  - Not yet: a Compare other than `vbBinaryCompare` (as for StrComp), named arguments to Split, and Split in
+    a Variant.
+
 - **0.0.149** (2026-12-13): The array a Function gives, used where it is made.
   - An element of it (`Numbers()(1)`, `Numbers(4)(1, 2)`, `Items()(2).Name`, a Sub or Function of that object, a
     store into its field), `UBound(Numbers())`, `LBound(Numbers, 2)`, `Join(Words(), ",")`, and the call passed

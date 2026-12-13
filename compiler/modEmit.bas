@@ -1221,9 +1221,10 @@ End Sub
 'index running fastest (VB6, measured). While an element is passed ByRef the array is locked, so the element
 'stays where it is: ReDim and Erase return 10 (VB6, measured 2026-12-09). ReDim of a fixed array returns 10
 'too; Erase sets its elements to 0.
-'i32 @ube.array.redim(ptr place, ptr limits, i64 dims, i64 size, i1 preserve, ptr old) gives the array at place the
-'bounds in limits (lower and upper of each dimension, i64s) and returns 0, 9 (an upper bound below its lower
-'bound; with Preserve also another number of dimensions, or another bound than the last upper one) or 7 (no
+'i32 @ube.array.redim(ptr place, ptr limits, i64 dims, i64 size, i1 preserve, ptr old, i1 empty) gives the array at
+'place the bounds in limits (lower and upper of each dimension, i64s) and returns 0, 9 (an upper bound below its
+'lower bound, unless empty is set and it is one below: a dimension without elements, which only UBE's library
+'may make, as VB6's own Split does, EmitReDim; with Preserve also another number of dimensions, or another bound than the last upper one) or 7 (no
 'memory, also for more than 2^48 bytes). Without Preserve the old elements are given back first, so a failure
 'leaves none; with Preserve a failure keeps them, and success copies as many as both have (VB6, measured
 '2026-12-09). i32 @ube.array.erase(ptr place, ptr old) gives an array's elements back (0) unless it is locked
@@ -1233,7 +1234,7 @@ End Sub
 'Then @ube.array.lock(ptr slot, ptr block) locks a block and keeps it in a slot; @ube.array.unlock(ptr slot)
 'unlocks the block in a slot, if any, and empties it.
 Private Sub EmitArrayRoutines(State As EmitState)
-  AddLine State, "define internal i32 @ube.array.redim(ptr %place, ptr %limits, i64 %dims, i64 %size, i1 %preserve, ptr %oldout) nounwind {"
+  AddLine State, "define internal i32 @ube.array.redim(ptr %place, ptr %limits, i64 %dims, i64 %size, i1 %preserve, ptr %oldout, i1 %empty) nounwind {"
   AddLine State, "entry:"
   AddLine State, "  %i = alloca i64"
   AddLine State, "  %total = alloca i128"
@@ -1314,13 +1315,18 @@ Private Sub EmitArrayRoutines(State As EmitState)
   AddLine State, "  %nlow = load i64, ptr %nlowp"
   AddLine State, "  %nupp = getelementptr i64, ptr %nlowp, i64 1"
   AddLine State, "  %nup = load i64, ptr %nupp"
-  AddLine State, "  %nempty = icmp slt i64 %nup, %nlow"
-  AddLine State, "  br i1 %nempty, label %bad, label %countmul"
-  AddLine State, "countmul:"
   AddLine State, "  %nloww = sext i64 %nlow to i128"
   AddLine State, "  %nupw = sext i64 %nup to i128"
   AddLine State, "  %ndiff = sub i128 %nupw, %nloww"
   AddLine State, "  %ncount = add i128 %ndiff, 1"
+  'An upper bound below the lower one is error 9; one just below it (no elements) only with %empty.
+  AddLine State, "  %nbelow = icmp slt i128 %ncount, 0"
+  AddLine State, "  %nnone = icmp eq i128 %ncount, 0"
+  AddLine State, "  %nrefused = xor i1 %empty, true"
+  AddLine State, "  %nnonebad = and i1 %nnone, %nrefused"
+  AddLine State, "  %nbad = or i1 %nbelow, %nnonebad"
+  AddLine State, "  br i1 %nbad, label %bad, label %countmul"
+  AddLine State, "countmul:"
   AddLine State, "  %nt = load i128, ptr %total"
   AddLine State, "  %nprod = mul i128 %nt, %ncount"
   AddLine State, "  store i128 %nprod, ptr %total"
@@ -3837,17 +3843,22 @@ Private Sub EmitDynamicMemberWalk(Unit As SourceUnit, State As EmitState, ByVal 
     Block = Name & ".block"
   End If
   If ElementsNeedRelease(Unit, Member) Then
-    'Each element: a String or a record (EmitStringOrRecord); a block has at least one.
+    'Each element: a String or a record (EmitStringOrRecord); a block of UBE's library may have none (Split).
     AddLine State, "  " & Name & ".totalp = getelementptr i8, ptr " & Block & ", i64 8"
     AddLine State, "  " & Name & ".total = load i64, ptr " & Name & ".totalp"
     AddLine State, "  " & Name & ".datap = getelementptr i8, ptr " & Block & ", i64 32"
     AddLine State, "  " & Name & ".data = load ptr, ptr " & Name & ".datap"
+    AddLine State, "  " & Name & ".any = icmp ne i64 " & Name & ".total, 0"
+    AddLine State, "  br i1 " & Name & ".any, label %" & Label & ".elements, label %" & Label & ".walked"
+    AddLine State, Label & ".elements:"
     Loop1 = EmitLoopStart(State)
     Element = NewTemp(State)
     AddLine State, "  " & Element & ".at = mul i64 " & Loop1 & ".i, " & CStr(ElementBytes(Unit, Member))
     AddLine State, "  " & Element & " = getelementptr i8, ptr " & Name & ".data, i64 " & Element & ".at"
     EmitStringOrRecord Unit, State, Member, Element, IsCopy
     EmitLoopEnd State, Loop1, Name & ".total"
+    AddLine State, "  br label %" & Label & ".walked"
+    AddLine State, Label & ".walked:"
   End If
   If Not IsCopy Then AddLine State, "  call void @ube.heap.free(ptr " & Name & ".block)"
   AddLine State, "  br label %" & Label & ".done"
@@ -4956,6 +4967,7 @@ Private Sub EmitReDim(Unit As SourceUnit, State As EmitState, ByVal Statement As
   Dim Slots As String
   Dim Old As String
   Dim Place As String
+  Dim AllowsNone As String
 
   DimNode = ArrayOf(Unit, Statement)
   EmitWithCheck Unit, State, Statement, Prefix
@@ -5003,8 +5015,11 @@ Private Sub EmitReDim(Unit As SourceUnit, State As EmitState, ByVal Statement As
   Else
     Old = "null"
   End If
+  'UBE's library may make an array without elements (ReDim A(0 To -1)), as VB6's Split gives one; a program's
+  'ReDim gives error 9 there, as in VB6.
+  If ((Unit.FirstLibrary <> 0) And (Unit.Index >= Unit.FirstLibrary)) Then AllowsNone = "true" Else AllowsNone = "false"
   AddLine State, "  %" & Prefix & ".result = call i32 @ube.array.redim(ptr " & Place & ", ptr " & Limits & ", i64 " & _
-    CStr(Count \ 2) & ", i64 " & CStr(ElementBytes(Unit, DimNode)) & ", i1 " & Keeps & ", ptr " & Old & ")"
+    CStr(Count \ 2) & ", i64 " & CStr(ElementBytes(Unit, DimNode)) & ", i1 " & Keeps & ", ptr " & Old & ", i1 " & AllowsNone & ")"
   If (Old <> "null") Then EmitReleaseOld Unit, State, DimNode, Old, Place, (Unit.Nodes(Statement).Flags = 1)
   AddLine State, "  switch i32 %" & Prefix & ".result, label %" & Prefix & ".end [i32 7, label %" & Prefix & ".nomemory i32 9, label %" & _
     Prefix & ".bounds i32 10, label %" & Prefix & ".locked]"
