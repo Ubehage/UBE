@@ -1,6 +1,6 @@
-' ChrA and AscA (0.0.136, UBE's own; owner 2026-12-13): VB6's Chr and Asc, through the PC's code page. The
-' expected output is what VB6's Chr and Asc gave on this PC (code page 1252, measured 2026-12-13), so this
-' case passes on a PC with code page 1252 only.
+' ChrA and AscA (UBE's own; owner 2026-12-13): VB6's Chr and Asc, in Windows-1252 on every PC (0.0.137; the
+' PC's code page in 0.0.136). The expected output is what VB6's Chr and Asc gave on a PC with code page 1252
+' (measured 2026-12-13).
 Option Explicit
 
 Private Sub Show(ByVal Title As String, ByVal Value As String)

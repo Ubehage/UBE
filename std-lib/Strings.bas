@@ -191,33 +191,380 @@ Private Function StringChr(ByVal Code As LongLong) As LongPtr
   StringChr = StringChrW(Code)
 End Function
 
-'Returns a String of the character that the byte Code, 0 to 255, is in the PC's code page (ChrA$, UBE's own:
-'VB6's Chr; owner, 2026-12-13: "Then let's make ChrA for classic 0-255 ASCII." and "The PC's code page"). A
-'byte the code page has no character for gives "?". Anything outside 0 to 255 is error 5. Without memory:
+'Returns a String of the character that the byte Code, 0 to 255, is in Windows-1252 (ChrA$, UBE's own: VB6's
+'Chr on a Western PC; owner, 2026-12-13: "Then let's make ChrA for classic 0-255 ASCII." and "Always
+'Windows-1252"): 128 is the euro sign on every PC. Anything outside 0 to 255 is error 5. Without memory:
 'error 7.
 Private Function StringChrA(ByVal Code As LongLong) As LongPtr
-  Dim Narrow As Long
-  Dim Unit As Long
-
   If ((Code < 0) Or (Code > 255)) Then Err.Raise 5
-  Narrow = Code
-  If (PlatformFromAnsi(VarPtr(Narrow), 1, VarPtr(Unit), 1) <> 1) Then Unit = 63
-  StringChrA = StringChrW(Unit And 65535)
+  StringChrA = StringChrW(StringAnsiUnit(Code))
 End Function
 
-'Returns the byte that the first character of Text is in the PC's code page, 0 to 255 (AscA, UBE's own: VB6's
-'Asc; owner, 2026-12-13). The system's closest character is taken where the code page has no such one, as VB6
-'does ("a" for U+0101 on a Western PC); one it cannot write as one byte gives 63, "?". An empty String is
-'error 5 (VB6).
+'Returns the byte, 0 to 255, that the first character of Text is in Windows-1252 (AscA, UBE's own: VB6's Asc
+'on a Western PC; owner, 2026-12-13): the closest character where 1252 has no such one, as VB6 ("a" for
+'U+0101), else 63, "?" (StringAnsiByte). An empty String is error 5 (VB6).
 Private Function StringAscA(ByVal Text As LongPtr) As Long
-  Dim Narrow As Long
-
   If (Text = 0) Then Err.Raise 5
-  If (PlatformToAnsi(Text, 1, VarPtr(Narrow), 4) = 1) Then
-    StringAscA = (Narrow And 255)
-  Else
-    StringAscA = 63
-  End If
+  StringAscA = StringAnsiByte(StringUnitAt(Text, 0))
+End Function
+
+'Returns the byte, 0 to 255, that the UTF-16 unit Code is in Windows-1252, the table of ascii-code.com and of
+'Western PCs (AscA; owner, 2026-12-13: "Always Windows-1252"), or 63 ("?") when it has none. Characters
+'1252 does not have take the closest one, as VB6's Asc does (U+0101 is "a"). Generated from VB6's Asc of
+'all 65536 units on a PC with code page 1252 (measured 2026-12-13).
+Private Function StringAnsiByte(ByVal Code As Long) As Long
+  Select Case Code
+    Case 0 To 127, 129, 141, 143, 144, 157, 160 To 255
+      StringAnsiByte = Code
+    Case 8192 To 8198, 8200 To 8202, 12288
+      StringAnsiByte = 32
+    Case 451, 65281
+      StringAnsiByte = 33
+    Case 698, 782, 8223, 8243, 8246, 65282
+      StringAnsiByte = 34
+    Case 65283
+      StringAnsiByte = 35
+    Case 65284
+      StringAnsiByte = 36
+    Case 1642, 65285
+      StringAnsiByte = 37
+    Case 65286
+      StringAnsiByte = 38
+    Case 697, 700, 712, 8219, 8242, 65287
+      StringAnsiByte = 39
+    Case 8992, 65288
+      StringAnsiByte = 40
+    Case 8993, 65289
+      StringAnsiByte = 41
+    Case 8727, 65290
+      StringAnsiByte = 42
+    Case 9484, 9488, 9492, 9496, 9500, 9532, 9554 To 9565, 9578 To 9580, 65291
+      StringAnsiByte = 43
+    Case 65292
+      StringAnsiByte = 44
+    Case 8208 To 8210, 8213, 8722, 9472, 9516, 9524, 9552, 9572 To 9577, 65293
+      StringAnsiByte = 45
+    Case 65294
+      StringAnsiByte = 46
+    Case 8260, 8725, 65295
+      StringAnsiByte = 47
+    Case 8320, 65296
+      StringAnsiByte = 48
+    Case 8321, 65297
+      StringAnsiByte = 49
+    Case 8322, 65298
+      StringAnsiByte = 50
+    Case 8323, 65299
+      StringAnsiByte = 51
+    Case 8308, 8324, 65300
+      StringAnsiByte = 52
+    Case 8309, 8325, 65301
+      StringAnsiByte = 53
+    Case 8310, 8326, 65302
+      StringAnsiByte = 54
+    Case 8311, 8327, 65303
+      StringAnsiByte = 55
+    Case 8312, 8328, 8734, 65304
+      StringAnsiByte = 56
+    Case 8329, 65305
+      StringAnsiByte = 57
+    Case 1417, 8758, 65306
+      StringAnsiByte = 58
+    Case 894, 65307
+      StringAnsiByte = 59
+    Case 9001, 12296, 65308
+      StringAnsiByte = 60
+    Case 8215, 8801, 8804, 8805, 65309
+      StringAnsiByte = 61
+    Case 9002, 12297, 65310
+      StringAnsiByte = 62
+    Case 65312
+      StringAnsiByte = 64
+    Case 256, 258, 260, 461, 478, 65313
+      StringAnsiByte = 65
+    Case 8492, 65314
+      StringAnsiByte = 66
+    Case 262, 264, 266, 268, 8450, 8493, 65315
+      StringAnsiByte = 67
+    Case 270, 65316
+      StringAnsiByte = 68
+    Case 274, 276, 278, 280, 282, 8455, 8496, 65317
+      StringAnsiByte = 69
+    Case 934, 8497, 65318
+      StringAnsiByte = 70
+    Case 284, 286, 288, 290, 484, 486, 915, 65319
+      StringAnsiByte = 71
+    Case 292, 294, 8459 To 8461, 65320
+      StringAnsiByte = 72
+    Case 296, 298, 300, 302, 304, 407, 463, 8464, 8465, 65321
+      StringAnsiByte = 73
+    Case 308, 65322
+      StringAnsiByte = 74
+    Case 310, 488, 8490, 65323
+      StringAnsiByte = 75
+    Case 313, 315, 317, 321, 8466, 65324
+      StringAnsiByte = 76
+    Case 8499, 65325
+      StringAnsiByte = 77
+    Case 323, 325, 327, 8469, 65326
+      StringAnsiByte = 78
+    Case 332, 334, 336, 415, 416, 465, 490, 492, 937, 65327
+      StringAnsiByte = 79
+    Case 8359, 8472, 8473, 65328
+      StringAnsiByte = 80
+    Case 8474, 65329
+      StringAnsiByte = 81
+    Case 340, 342, 344, 8475 To 8477, 65330
+      StringAnsiByte = 82
+    Case 346, 348, 350, 931, 65331
+      StringAnsiByte = 83
+    Case 354, 356, 358, 430, 920, 65332
+      StringAnsiByte = 84
+    Case 360, 362, 364, 366, 368, 370, 431, 467, 469, 471, 473, 475, 65333
+      StringAnsiByte = 85
+    Case 65334
+      StringAnsiByte = 86
+    Case 372, 65335
+      StringAnsiByte = 87
+    Case 65336
+      StringAnsiByte = 88
+    Case 374, 65337
+      StringAnsiByte = 89
+    Case 377, 379, 8484, 8488, 65338
+      StringAnsiByte = 90
+    Case 12314, 65339
+      StringAnsiByte = 91
+    Case 8726, 65340
+      StringAnsiByte = 92
+    Case 12315, 65341
+      StringAnsiByte = 93
+    Case 708, 770, 8963, 65342
+      StringAnsiByte = 94
+    Case 717, 817, 818, 9604, 65343
+      StringAnsiByte = 95
+    Case 715, 768, 8245, 65344
+      StringAnsiByte = 96
+    Case 257, 259, 261, 462, 479, 945, 65345
+      StringAnsiByte = 97
+    Case 384, 65346
+      StringAnsiByte = 98
+    Case 263, 265, 267, 269, 65347
+      StringAnsiByte = 99
+    Case 271, 273, 948, 65348
+      StringAnsiByte = 100
+    Case 275, 277, 279, 281, 283, 949, 8494, 8495, 65349
+      StringAnsiByte = 101
+    Case 966, 65350
+      StringAnsiByte = 102
+    Case 285, 287, 289, 291, 485, 487, 609, 8458, 65351
+      StringAnsiByte = 103
+    Case 293, 295, 1211, 8462, 65352
+      StringAnsiByte = 104
+    Case 297, 299, 301, 303, 305, 464, 65353
+      StringAnsiByte = 105
+    Case 309, 496, 65354
+      StringAnsiByte = 106
+    Case 311, 489, 65355
+      StringAnsiByte = 107
+    Case 314, 316, 318, 322, 410, 8467, 65356
+      StringAnsiByte = 108
+    Case 65357
+      StringAnsiByte = 109
+    Case 324, 326, 328, 8319, 8745, 65358
+      StringAnsiByte = 110
+    Case 333, 335, 337, 417, 466, 491, 493, 8500, 65359
+      StringAnsiByte = 111
+    Case 960, 65360
+      StringAnsiByte = 112
+    Case 65361
+      StringAnsiByte = 113
+    Case 341, 343, 345, 65362
+      StringAnsiByte = 114
+    Case 347, 349, 351, 963, 65363
+      StringAnsiByte = 115
+    Case 355, 357, 359, 427, 964, 65364
+      StringAnsiByte = 116
+    Case 361, 363, 365, 367, 369, 371, 432, 468, 470, 472, 474, 476, 65365
+      StringAnsiByte = 117
+    Case 8730, 65366
+      StringAnsiByte = 118
+    Case 373, 65367
+      StringAnsiByte = 119
+    Case 65368
+      StringAnsiByte = 120
+    Case 375, 65369
+      StringAnsiByte = 121
+    Case 378, 380, 438, 65370
+      StringAnsiByte = 122
+    Case 65371
+      StringAnsiByte = 123
+    Case 448, 8739, 10072, 65372
+      StringAnsiByte = 124
+    Case 65373
+      StringAnsiByte = 125
+    Case 771, 8764, 65374
+      StringAnsiByte = 126
+    Case 8364
+      StringAnsiByte = 128
+    Case 8218
+      StringAnsiByte = 130
+    Case 401, 402
+      StringAnsiByte = 131
+    Case 8222
+      StringAnsiByte = 132
+    Case 8230
+      StringAnsiByte = 133
+    Case 8224
+      StringAnsiByte = 134
+    Case 8225
+      StringAnsiByte = 135
+    Case 710
+      StringAnsiByte = 136
+    Case 8240
+      StringAnsiByte = 137
+    Case 352
+      StringAnsiByte = 138
+    Case 8249
+      StringAnsiByte = 139
+    Case 338
+      StringAnsiByte = 140
+    Case 381
+      StringAnsiByte = 142
+    Case 8216
+      StringAnsiByte = 145
+    Case 8217
+      StringAnsiByte = 146
+    Case 8220
+      StringAnsiByte = 147
+    Case 8221
+      StringAnsiByte = 148
+    Case 8226
+      StringAnsiByte = 149
+    Case 8211
+      StringAnsiByte = 150
+    Case 8212
+      StringAnsiByte = 151
+    Case 732, 8776
+      StringAnsiByte = 152
+    Case 8482
+      StringAnsiByte = 153
+    Case 353
+      StringAnsiByte = 154
+    Case 8250
+      StringAnsiByte = 155
+    Case 339
+      StringAnsiByte = 156
+    Case 382
+      StringAnsiByte = 158
+    Case 376
+      StringAnsiByte = 159
+    Case 8199, 8239
+      StringAnsiByte = 160
+    Case 8353
+      StringAnsiByte = 162
+    Case 8356
+      StringAnsiByte = 163
+    Case 9788
+      StringAnsiByte = 164
+    Case 8962, 9474, 9508, 9553, 9566 To 9571, 9608, 9612, 9616 To 9619, 9632
+      StringAnsiByte = 166
+    Case 776
+      StringAnsiByte = 168
+    Case 8810, 12298
+      StringAnsiByte = 171
+    Case 8976
+      StringAnsiByte = 172
+    Case 713, 772, 773, 9600
+      StringAnsiByte = 175
+    Case 730, 778, 8304, 8728
+      StringAnsiByte = 176
+    Case 8723
+      StringAnsiByte = 177
+    Case 714, 769
+      StringAnsiByte = 180
+    Case 956
+      StringAnsiByte = 181
+    Case 8228, 8729, 8901, 12539
+      StringAnsiByte = 183
+    Case 807
+      StringAnsiByte = 184
+    Case 8811, 12299
+      StringAnsiByte = 187
+    Case 8491
+      StringAnsiByte = 197
+    Case 272, 393
+      StringAnsiByte = 208
+    Case 8709
+      StringAnsiByte = 216
+    Case 946
+      StringAnsiByte = 223
+    Case Else
+      StringAnsiByte = 63
+  End Select
+End Function
+
+'Returns the UTF-16 unit of the byte Code, 0 to 255, in Windows-1252 (ChrA): 128 to 159 hold the euro sign,
+'quotes, dashes and a few letters; the other bytes are the Unicode characters of the same code (VB6's Chr on
+'a PC with code page 1252, measured 2026-12-13).
+Private Function StringAnsiUnit(ByVal Code As Long) As Long
+  Select Case Code
+    Case 128
+      StringAnsiUnit = 8364
+    Case 130
+      StringAnsiUnit = 8218
+    Case 131
+      StringAnsiUnit = 402
+    Case 132
+      StringAnsiUnit = 8222
+    Case 133
+      StringAnsiUnit = 8230
+    Case 134
+      StringAnsiUnit = 8224
+    Case 135
+      StringAnsiUnit = 8225
+    Case 136
+      StringAnsiUnit = 710
+    Case 137
+      StringAnsiUnit = 8240
+    Case 138
+      StringAnsiUnit = 352
+    Case 139
+      StringAnsiUnit = 8249
+    Case 140
+      StringAnsiUnit = 338
+    Case 142
+      StringAnsiUnit = 381
+    Case 145
+      StringAnsiUnit = 8216
+    Case 146
+      StringAnsiUnit = 8217
+    Case 147
+      StringAnsiUnit = 8220
+    Case 148
+      StringAnsiUnit = 8221
+    Case 149
+      StringAnsiUnit = 8226
+    Case 150
+      StringAnsiUnit = 8211
+    Case 151
+      StringAnsiUnit = 8212
+    Case 152
+      StringAnsiUnit = 732
+    Case 153
+      StringAnsiUnit = 8482
+    Case 154
+      StringAnsiUnit = 353
+    Case 155
+      StringAnsiUnit = 8250
+    Case 156
+      StringAnsiUnit = 339
+    Case 158
+      StringAnsiUnit = 382
+    Case 159
+      StringAnsiUnit = 376
+    Case Else
+      StringAnsiUnit = Code
+  End Select
 End Function
 
 'Returns a String of Count times the first character of Text (VB6: String$ with a String). A count below 0

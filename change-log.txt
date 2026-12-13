@@ -1,5 +1,12 @@
 UBE: list of changes, newest first.
 
+- **0.0.137** (2026-12-13): ChrA and AscA always use Windows-1252.
+  - `ChrA` and `AscA` now use the Windows-1252 table (the one ascii-code.com shows) on every PC, whatever its
+    language: `ChrA(128)` is the euro sign everywhere. In 0.0.136 they followed the PC's code page, as VB6.
+    AscA still takes the closest character where 1252 has none (U+0101 gives 97, "a") and 63 ("?") otherwise:
+    the table is VB6's Asc of all 65536 characters, measured on a PC with code page 1252.
+  - New case asca-table (AscA of every character and ChrA of every byte against VB6's output).
+
 - **0.0.136** (2026-12-13): Chr and Asc, and the new ChrA and AscA.
   - `Chr(N)` and `Chr$(N)` give the Unicode character N, 0 to 65535, the same on every PC (the owner's
     choice): `Chr(128)` is U+0080 and `Chr(256)` is U+0100, where VB6 reads 128 to 255 through the PC's code page
