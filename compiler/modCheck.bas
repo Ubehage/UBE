@@ -10220,20 +10220,6 @@ Private Sub AddName(Names As NameTable, ByVal Folded As String, ByVal Node As Lo
   Names.Count = (Names.Count + 1)
 End Sub
 
-'Returns a hash of a text, below 2^24, so nothing overflows. Every character counts in every bit: the
-'remainder by a prime keeps them all (cutting off the high bits instead kept only the last few characters,
-'and names with the same ending, as thousands in the Windows API declarations have, all met in one slot).
-Private Function HashOf(ByVal Text As String) As Long
-  Dim Index As Long
-  Dim Hash As Long
-
-  Hash = 5381
-  For Index = 1 To Len(Text)
-    Hash = (((Hash * 31&) + (AscW(Mid$(Text, Index, 1)) And &HFFFF&)) Mod 16777213)
-  Next Index
-  HashOf = Hash
-End Function
-
 'Checks a number or constant standing alone (with or without a minus sign) that is stored in a TargetType:
 'when it cannot fit, that is known now and refused. Returns False after recording an error.
 Private Function CheckLoneNumber(Unit As SourceUnit, ByVal Top As Long, ByVal TargetType As Long) As Boolean

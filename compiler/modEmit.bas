@@ -4453,7 +4453,7 @@ Private Sub DropUnusedExits(State As EmitState, ByVal First As Long)
   ReDim Exits(0 To (Size - 1)) As Long
   ReDim Used(0 To (State.ExitCount - 1)) As Boolean
   For Index = 0 To (State.ExitCount - 1)
-    Slot = (LabelHash(State.ExitLabels(Index)) And (Size - 1))
+    Slot = (HashOf(State.ExitLabels(Index)) And (Size - 1))
     Do While (Len(Keys(Slot)) > 0)
       Slot = ((Slot + 1) And (Size - 1))
     Loop
@@ -4468,7 +4468,7 @@ Private Sub DropUnusedExits(State As EmitState, ByVal First As Long)
       Position = (Position + 7)
       Finish = LabelEnd(State.Lines(Line), Position)
       Label = Mid$(State.Lines(Line), Position, (Finish - Position))
-      Slot = (LabelHash(Label) And (Size - 1))
+      Slot = (HashOf(Label) And (Size - 1))
       Do While (Len(Keys(Slot)) > 0)
         If (StrComp(Keys(Slot), Label, vbBinaryCompare) = 0) Then Used(Exits(Slot)) = True
         Slot = ((Slot + 1) And (Size - 1))
@@ -4513,22 +4513,6 @@ Private Function LabelEnd(ByVal Text As String, ByVal Position As Long) As Long
   If ((Found > 0) And (Found < LabelEnd)) Then LabelEnd = Found
   Found = InStr(Position, Text, vbLf)
   If ((Found > 0) And (Found < LabelEnd)) Then LabelEnd = Found
-End Function
-
-'Returns a hash of a label from its length and all its characters (the labels of a Select Case's or an If's
-'parts all start with the statement's label: s5.c12.i13, so its first part alone made one long chain). Kept
-'below 2^24, so no overflow.
-Private Function LabelHash(ByVal Label As String) As Long
-  Dim Index As Long
-  Dim Code As Long
-  Dim Hash As Long
-
-  Hash = Len(Label)
-  For Index = 1 To Len(Label)
-    Code = AscW(Mid$(Label, Index, 1))
-    Hash = ((((Hash * 33&) Xor (Code And &HFFFF&))) And &HFFFFFF)
-  Next Index
-  LabelHash = Hash
 End Function
 
 'Frees the temporary Strings in a list of slots (" %c5 %c9.l ..."), and unlocks the arrays of lock slots

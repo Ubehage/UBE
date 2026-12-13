@@ -1,5 +1,10 @@
 UBE: list of changes, newest first.
 
+- **0.0.143** (2026-12-13): one hash for all of the compiler's tables.
+  - The table of a procedure's error exits used a hash that kept only the last few characters of a label;
+    it now uses the one the name tables use since 0.0.140, in which every character counts. The programs
+    made are the same.
+
 - **0.0.142** (2026-12-13): compiling large programs faster.
   - Constant values are worked out with far less work per number, and the names other modules give a module
     are copied without being made text first. The Windows API declarations' Media.DirectShow: 9.4 s before,

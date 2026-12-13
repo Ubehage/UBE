@@ -126,6 +126,21 @@ Public Function FoldName(ByVal Text As String) As String
   FoldName = Text
 End Function
 
+'Returns a hash of a text, below 2^24, so nothing overflows, for the compiler's tables of names and labels.
+'Every character counts in every bit: the remainder by a prime keeps them all (cutting off the high bits
+'instead kept only the last few characters, and names with the same ending, as thousands in the Windows API
+'declarations have, all met in one slot).
+Public Function HashOf(ByVal Text As String) As Long
+  Dim Index As Long
+  Dim Hash As Long
+
+  Hash = 5381
+  For Index = 1 To Len(Text)
+    Hash = (((Hash * 31&) + (AscW(Mid$(Text, Index, 1)) And &HFFFF&)) Mod 16777213)
+  Next Index
+  HashOf = Hash
+End Function
+
 'Tells whether a lower-case word is a keyword of VB6 or UBE, which cannot be used as a name.
 Public Function IsKeyword(ByVal Folded As String) As Boolean
   Select Case Folded
