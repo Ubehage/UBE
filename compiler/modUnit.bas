@@ -464,6 +464,8 @@ Public Type SourceUnit
   TextRoom As Long        'how many code points Text has room for after AddNameToken grew it (0 before)
   Tokens() As TokenInfo
   TokenCount As Long
+  FoldedNames() As String 'each token's text folded (TokenFolded), "" until asked for; from StartFoldedNames on
+  FoldedRoom As Long      'how many tokens FoldedNames has room for (0: no cache yet)
   Nodes() As NodeInfo
   NodeCount As Long
   Root As Long            'the module's node
@@ -518,6 +520,20 @@ Public Sub AddToken(Unit As SourceUnit, ByVal Kind As Long, ByVal Start As Long,
     .Column = Column
     .WithNode = 0
   End With
+  'Room in the cache of folded names, once there is one (StartFoldedNames), for the tokens added since.
+  If (Unit.FoldedRoom > 0) Then
+    If (Unit.TokenCount > Unit.FoldedRoom) Then
+      Unit.FoldedRoom = (Unit.TokenCount * 2&)
+      ReDim Preserve Unit.FoldedNames(0 To Unit.FoldedRoom) As String
+    End If
+  End If
+End Sub
+
+'Starts the unit's cache of folded names (TokenFolded) once its source is parsed for the last time: from then
+'on each name token is folded once, also the tokens of other modules' names added later (AddNameToken).
+Public Sub StartFoldedNames(Unit As SourceUnit)
+  Unit.FoldedRoom = (Unit.TokenCount + 256)
+  ReDim Unit.FoldedNames(0 To Unit.FoldedRoom) As String
 End Sub
 
 'Adds a node as the last child of Parent (none when Parent is 0) and returns its number.
@@ -1016,7 +1032,13 @@ End Function
 
 'Returns a token's text with A-Z made lower case, for comparing names.
 Public Function TokenFolded(Unit As SourceUnit, ByVal Token As Long) As String
-  TokenFolded = FoldName(TokenText(Unit, Token))
+  If ((Token > 0) And (Token <= Unit.FoldedRoom)) Then
+    'Folding costs a pass over the characters; a name is looked up many times (StartFoldedNames).
+    If (Len(Unit.FoldedNames(Token)) = 0) Then Unit.FoldedNames(Token) = FoldName(TokenText(Unit, Token))
+    TokenFolded = Unit.FoldedNames(Token)
+  Else
+    TokenFolded = FoldName(TokenText(Unit, Token))
+  End If
 End Function
 
 'Tells whether a token is a keyword (a word that cannot be a name).

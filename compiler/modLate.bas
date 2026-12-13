@@ -62,6 +62,7 @@ Private Sub ParseWithText(Unit As SourceUnit, ByVal Text As String)
   Unit.AddedText = 0
   Unit.TextRoom = 0
   Unit.TokenCount = 0
+  Unit.FoldedRoom = 0   'no folded names of the old tokens (StartFoldedNames)
   Unit.NodeCount = 0
   Unit.Root = 0
   Unit.Cursor = 0

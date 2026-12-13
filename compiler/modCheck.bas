@@ -310,6 +310,7 @@ Public Sub CollectUsedNames(Units() As SourceUnit, ByVal Count As Long)
   ReDim TypeNames(1 To Count) As NameTable
   CopyIndexCount = Count
   For Index = 1 To Count
+    StartFoldedNames Units(Index)
     Units(Index).OwnLast = Units(Index).Nodes(Units(Index).Root).LastChild
     NewNameTable CopyIndex(Index)
     NewNameTable TypeNames(Index)

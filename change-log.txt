@@ -1,5 +1,9 @@
 UBE: list of changes, newest first.
 
+- **0.0.141** (2026-12-13): compiling large programs faster.
+  - The names of a module are read once and kept, instead of each time they are looked up. The Windows API
+    declarations' Media.DirectShow: 10.4 s before, 9.4 s now.
+
 - **0.0.140** (2026-12-13): records across modules; large programs compile much faster.
   - A Type's member may have a Public Type of another module: `P As TP` or `P As Module2.TP` (it was "not
     supported yet"). Refused as in VB6: another module's Private Type, a name two other modules make Public
