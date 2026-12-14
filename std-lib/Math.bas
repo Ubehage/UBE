@@ -122,6 +122,12 @@ Public Function CLngLng(ByVal Value As LongLong) As LongLong
   CLngLng = Value
 End Function
 
+'Returns a value as a Long128 (UBE's own): a fraction rounded half to even, text read as a number; one outside a
+'Long128 is error 6, Null error 94. The conversion is the parameter's store.
+Public Function CLng128(ByVal Value As Long128) As Long128
+  CLng128 = Value
+End Function
+
 'Returns a Double without its sign (Abs of a Double).
 Private Function AbsDouble(ByVal Number As Double) As Double
   If (Number < 0) Then AbsDouble = -Number Else AbsDouble = Number

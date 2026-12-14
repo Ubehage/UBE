@@ -5324,6 +5324,8 @@ Private Function CheckNumberStore(Unit As SourceUnit, ByVal Statement As Long, B
       If Not RequireFloatText(Unit, ExpressionStart(Unit, Value)) Then Exit Function
     ElseIf (TargetType = TYPE_CURRENCY) Then
       If Not RequireCurrencyText(Unit, ExpressionStart(Unit, Value)) Then Exit Function
+    ElseIf (TargetType = TYPE_LONG128) Then
+      If Not RequireLong128Text(Unit, ExpressionStart(Unit, Value)) Then Exit Function
     End If
     CheckNumberStore = True
     Exit Function
@@ -6882,7 +6884,8 @@ End Function
 'type instead, which keeps the fraction and gives that type, as VB6 does (Sgn an Integer): AbsDouble and the
 'like in Math, StringRoundDouble and StringRoundSingle in Strings. The library's Str (in Strings) goes the same
 'way to StringStrDouble and StringStrSingle, with a Boolean to StringStrBoolean ("True", as VB6). A Currency
-'goes to AbsCurrency and the like in Math (RoundCurrency too), and Str of one to StringStrCurrency. A Date goes
+'goes to AbsCurrency and the like in Math (RoundCurrency too), and Str of one to StringStrCurrency; Str of a
+'Long128 goes to StringStrLong128. A Date goes
 'to AbsDate, SgnDate, IntDate and FixDate in Math and StringRoundDate in Strings. A Variant goes to
 'VariantAbs, VariantSgn, VariantInt, VariantFix, VariantRound and VariantStr in Variants (since 0.0.108),
 'which give VB6's type and Null for Null; so do Year, Month, Day, Hour, Minute, Second, Weekday and StrConv
@@ -6949,6 +6952,8 @@ Private Function FloatVersion(Unit As SourceUnit, ByVal CallNode As Long, ByVal 
       Version = "Round"
     End If
     Version = Version & "Currency"
+  ElseIf ((Numeric = TYPE_LONG128) And (Version = "StringStr")) Then
+    Version = Version & "Long128"
   ElseIf ((Numeric = TYPE_DATE) And (Version <> "StringStr")) Then
     'A Date stays a Date (VB6: Int(D) is a Date); Str takes it as the Double it is.
     Version = Version & "Date"
@@ -7032,6 +7037,11 @@ Private Function CheckArgumentKind(Unit As SourceUnit, Scope As NameScope, ByVal
         End If
       ElseIf (Unit.Nodes(Parameter).Flags = TYPE_CURRENCY) Then
         If Not RequireCurrencyText(Unit, ExpressionStart(Unit, Top)) Then
+          CheckArgumentKind = False
+          Exit Function
+        End If
+      ElseIf (Unit.Nodes(Parameter).Flags = TYPE_LONG128) Then
+        If Not RequireLong128Text(Unit, ExpressionStart(Unit, Top)) Then
           CheckArgumentKind = False
           Exit Function
         End If
@@ -9770,7 +9780,7 @@ Private Function SetNumeric(Unit As SourceUnit, ByVal Node As Long) As Boolean
   SetNumeric = True
 End Function
 
-'Keeps a Single, Double or Currency (the expression node Node) as it is where it becomes text (&, CStr, a store
+'Keeps a Single, Double, Currency or Long128 (the expression node Node) as it is where it becomes text (&, CStr, a store
 'into a String), instead of rounding it to a whole number, and checks the library has the routines for its
 'text. Returns False after recording an error.
 Private Function KeepAsText(Unit As SourceUnit, ByVal Node As Long) As Boolean
@@ -9783,6 +9793,9 @@ Private Function KeepAsText(Unit As SourceUnit, ByVal Node As Long) As Boolean
   ElseIf (Unit.Nodes(Node).Numeric = TYPE_CURRENCY) Then
     If Not RequireCurrencyText(Unit, ExpressionStart(Unit, Node)) Then Exit Function
     Unit.Nodes(Node).Wanted = TYPE_CURRENCY
+  ElseIf (Unit.Nodes(Node).Numeric = TYPE_LONG128) Then
+    If Not RequireLong128Text(Unit, ExpressionStart(Unit, Node)) Then Exit Function
+    Unit.Nodes(Node).Wanted = TYPE_LONG128
   End If
   KeepAsText = True
 End Function
@@ -9858,6 +9871,17 @@ Private Function RequireCurrencyText(Unit As SourceUnit, ByVal Token As Long) As
     Exit Function
   End If
   RequireCurrencyText = True
+End Function
+
+'Checks that UBE's library has the routines that turn a Long128 into text and back (std-lib\Strings.bas):
+'StringFromLong128 and StringToLong128. Token is where they are needed. Returns False after recording an error.
+Private Function RequireLong128Text(Unit As SourceUnit, ByVal Token As Long) As Boolean
+  If ((FindLibraryProcedure(Unit, "strings", "stringfromlong128") = 0) Or (FindLibraryProcedure(Unit, "strings", "stringtolong128") = 0)) Then
+    SetErrorAt Unit, Token, "Text of a Long128 needs the module Strings of UBE's library (with StringFromLong128 and StringToLong128), " & _
+      "and the library has none or an older one. Use the library that comes with this version of UBE."
+    Exit Function
+  End If
+  RequireLong128Text = True
 End Function
 
 'Sets what the value of an expression (its top node, Top; Kind: its VALUE_) is stored as (Wanted, modUnit) when

@@ -187,6 +187,48 @@ Private Function StringFromWhole(ByVal Number As LongLong) As LongPtr
   StringFromWhole = Text
 End Function
 
+'Returns a Long128 as a new String in decimal, with a minus sign when it is negative (& and CStr of one). One
+'that fits a LongLong is StringFromWhole's; a larger one is cut into parts of 18 digits by two divisions at
+'most, and each part is written as a LongLong (with its zeros inside the number).
+Private Function StringFromLong128(ByVal Number As Long128) As LongPtr
+  Dim Digits(0 To 39) As Integer
+  Dim Units(0 To 40) As Integer
+  Dim Count As Long
+  Dim Rest As Long128
+  Dim Part As LongLong
+  Dim Place As Long
+  Dim Length As LongLong
+  Dim Text As LongPtr
+  Dim Index As Long
+
+  If ((Number >= (-9223372036854775807 - 1)) And (Number <= 9223372036854775807)) Then
+    StringFromLong128 = StringFromWhole(Number)
+    Exit Function
+  End If
+  'The remainders keep the sign of Number, so the smallest Long128 needs no negation.
+  Rest = Number
+  Do
+    Part = (Rest Mod 1000000000000000000)
+    Rest = (Rest \ 1000000000000000000)
+    For Place = 1 To 18
+      Digits(Count) = (48 + Abs(Part Mod 10))
+      Part = (Part \ 10)
+      Count = (Count + 1)
+      If ((Rest = 0) And (Part = 0)) Then Exit For
+    Next Place
+  Loop While (Rest <> 0)
+  Length = Count
+  If (Number < 0) Then Length = (Length + 1)
+  If (Number < 0) Then Units(0) = 45
+  For Index = 0 To (Count - 1)
+    Units(Length - 1 - Index) = Digits(Index)
+  Next Index
+  Text = StringMake(Length)
+  If (Text = 0) Then Err.Raise 7
+  Call PlatformCopy(Text, VarPtr(Units(0)), (Length * 2))
+  StringFromLong128 = Text
+End Function
+
 'Returns a new String of Count characters (not 0) of Text from its character Start (0 is the first), which
 'are there; 0 without memory for it (the caller raises error 7, as for StringMake).
 Private Function StringPart(ByVal Text As LongPtr, ByVal Start As LongLong, ByVal Count As LongLong) As LongPtr
@@ -1940,15 +1982,27 @@ Private Function StringToWhole(ByVal Text As LongPtr) As LongLong
   If (Fault <> 0) Then Err.Raise Fault
 End Function
 
+'Returns the Long128 a String reads as (a String stored in a Long128, CLng128 of one), by the rules of
+'StringToWhole; beyond a Long128 error 6 (Overflow).
+Private Function StringToLong128(ByVal Text As LongPtr) As Long128
+  Dim Fault As Long
+
+  StringToLong128 = StringReadScaled(Text, 0, Fault)
+  If (Fault <> 0) Then Err.Raise Fault
+End Function
+
 'Returns the Currency a String reads as (a String stored in a Currency), as its whole number of 1/10000ths, by
 'the rules of StringToWhole: its digits rounded half to even at the fourth place after the point (VB6, measured
 '2026-12-11: "0.00025" is 0.0002, "0.000250001" 0.0003). Beyond a Currency: error 6 (Overflow); anything else
 'StringToWhole refuses is error 13.
 Private Function StringToCurrency(ByVal Text As LongPtr) As LongLong
   Dim Fault As Long
+  Dim Units As Long128
 
-  StringToCurrency = StringReadScaled(Text, 4, Fault)
+  Units = StringReadScaled(Text, 4, Fault)
   If (Fault <> 0) Then Err.Raise Fault
+  If ((Units < (-9223372036854775807 - 1)) Or (Units > 9223372036854775807)) Then Err.Raise 6
+  StringToCurrency = Units
 End Function
 
 'Returns a Currency (Units: its whole number of 1/10000ths) as a new String, as VB6's CStr writes it but always
@@ -2068,14 +2122,24 @@ Private Function StringDigit(ByVal Unit As Long) As Long
   If ((Unit >= 48) And (Unit <= 57)) Then StringDigit = (Unit - 48) Else StringDigit = -1
 End Function
 
-'Reads a String as a whole number (StringToWhole's rules). Returns the value, or sets Fault to 13 or 6.
+'Reads a String as a whole number (StringToWhole's rules). Returns the value, or sets Fault to 13 or 6 (beyond a
+'LongLong).
 Private Function StringReadWhole(ByVal Text As LongPtr, ByRef Fault As Long) As LongLong
-  StringReadWhole = StringReadScaled(Text, 0, Fault)
+  Dim Value As Long128
+
+  Value = StringReadScaled(Text, 0, Fault)
+  If (Fault <> 0) Then Exit Function
+  If ((Value < (-9223372036854775807 - 1)) Or (Value > 9223372036854775807)) Then
+    Fault = 6
+    Exit Function
+  End If
+  StringReadWhole = Value
 End Function
 
 'Reads a String by StringToWhole's rules as a whole number of 1/10^Scale ths (Scale 4: a Currency's 1/10000ths),
-'rounded half to even on its digits. Returns the value, or sets Fault to 13 or 6.
-Private Function StringReadScaled(ByVal Text As LongPtr, ByVal Scale As Long, ByRef Fault As Long) As LongLong
+'rounded half to even on its digits, in 128 bits (the caller checks its own range). Returns the value, or sets
+'Fault to 13 or 6 (beyond a Long128; &H and &O numbers beyond 64 bits).
+Private Function StringReadScaled(ByVal Text As LongPtr, ByVal Scale As Long, ByRef Fault As Long) As Long128
   Dim First As LongLong
   Dim Last As LongLong
   Dim Negative As Boolean
@@ -2209,9 +2273,10 @@ Private Function StringReadBased(ByVal Text As LongPtr, ByVal First As LongLong,
 End Function
 
 'Reads decimal digits with "." and an exponent (First at the first digit or the point), times 10^Scale,
-'rounded to even, with the sign. Returns the value and sets Fault to 0, or leaves it 13 (no such number) or sets
-'6 (too large).
-Private Function StringReadDecimal(ByVal Text As LongPtr, ByVal First As LongLong, ByVal Last As LongLong, ByVal Negative As Boolean, ByVal Scale As Long, ByRef Fault As Long) As LongLong
+'rounded to even, with the sign, in 128 bits. Returns the value and sets Fault to 0, or leaves it 13 (no such
+'number) or sets 6 (beyond a Long128). Before a digit is added the value is compared with a tenth of the
+'limit, so nothing overflows on the way.
+Private Function StringReadDecimal(ByVal Text As LongPtr, ByVal First As LongLong, ByVal Last As LongLong, ByVal Negative As Boolean, ByVal Scale As Long, ByRef Fault As Long) As Long128
   Dim IntStart As LongLong
   Dim IntCount As LongLong
   Dim FracStart As LongLong
@@ -2224,7 +2289,7 @@ Private Function StringReadDecimal(ByVal Text As LongPtr, ByVal First As LongLon
   Dim Place As LongLong
   Dim Total As LongLong
   Dim Index As LongLong
-  Dim Value As LongLong
+  Dim Value As Long128
   Dim RoundDigit As Long
   Dim RestNonZero As Boolean
   Dim Up As Boolean
@@ -2277,13 +2342,13 @@ Private Function StringReadDecimal(ByVal Text As LongPtr, ByVal First As LongLon
     If (Index < Total) Then Digit = StringDigitAt(Text, IntStart, IntCount, FracStart, Index) Else Digit = 0
     If ((Index >= Total) And (Value = 0)) Then Exit Do
     If Negative Then
-      If (Value < ((-9223372036854775807 - 1 + Digit) \ 10)) Then
+      If ((Value < -17014118346046923173168730371588410572) Or ((Value = -17014118346046923173168730371588410572) And (Digit > 8))) Then
         Fault = 6
         Exit Function
       End If
       Value = ((Value * 10) - Digit)
     Else
-      If (Value > ((9223372036854775807 - Digit) \ 10)) Then
+      If ((Value > 17014118346046923173168730371588410572) Or ((Value = 17014118346046923173168730371588410572) And (Digit > 7))) Then
         Fault = 6
         Exit Function
       End If
@@ -2303,17 +2368,17 @@ Private Function StringReadDecimal(ByVal Text As LongPtr, ByVal First As LongLon
     If (RoundDigit > 5) Then
       Up = True
     ElseIf (RoundDigit = 5) Then
-      Up = (RestNonZero Or ((Value Mod 2) <> 0))
+      Up = (RestNonZero Or ((Value And 1) <> 0))
     End If
     If Up Then
       If Negative Then
-        If (Value = (-9223372036854775807 - 1)) Then
+        If (Value = (-170141183460469231731687303715884105727 - 1)) Then
           Fault = 6
           Exit Function
         End If
         Value = (Value - 1)
       Else
-        If (Value = 9223372036854775807) Then
+        If (Value = 170141183460469231731687303715884105727) Then
           Fault = 6
           Exit Function
         End If
@@ -3026,6 +3091,11 @@ End Function
 'Returns a whole number as Str writes it: a space before a number that is not below 0, else its minus sign.
 Public Function Str(ByVal Number As LongLong) As String
   If (Number >= 0) Then Str = " " & CStr(Number) Else Str = CStr(Number)
+End Function
+
+'Returns a Long128 as Str writes it, as Str does a whole number.
+Private Function StringStrLong128(ByVal Number As Long128) As String
+  If (Number >= 0) Then StringStrLong128 = " " & CStr(Number) Else StringStrLong128 = CStr(Number)
 End Function
 
 'Returns a Double as Str writes it (StringStrText).

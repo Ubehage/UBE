@@ -1,5 +1,15 @@
 UBE: list of changes, newest first.
 
+- **0.0.171** (2026-12-14): `Long128` as text, and `CLng128`.
+  - A `Long128` becomes text in full: `CStr`, `&`, `Str`, a store into a `String` and a `String` parameter
+    (until now one beyond 64 bits was error 6).
+  - Text becomes a `Long128` in full: a `String` stored into one, and `CLng128`, its conversion function (like
+    `CLngLng`), which also takes a `Single` or `Double` (rounded half to even). The rules are those of every
+    whole number read from text; beyond a `Long128` is error 6. `&H` and `&O` text still stops at 64 bits.
+  - The library reads every whole number from text in 128 bits now and then checks the target's range, so one
+    reader serves all types; reading a `LongLong` from text measured the same speed within 3%.
+  - 2 new tests. Self-build: 19.0 s (the 0.0.170 compiler takes the same time on the same source today).
+
 - **0.0.170** (2026-12-14): `Long128`, a whole number of 128 bits (UBE's own; the first part).
   - `Dim X As Long128` holds whole numbers from -170141183460469231731687303715884105728 to
     170141183460469231731687303715884105727. Arithmetic with a `Long128` on either side is done in 128 bits,

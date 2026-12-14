@@ -3732,7 +3732,7 @@ End Function
 'Returns a number stored into a variable of type TypeCode from a String (Node: the String's expression node,
 'worked out; CONVERT_TO_NUMBER): the library reads it (StringToWhole, StringToBoolean for a Boolean, which raise
 'error 13 or 6), its temporary String is freed, and the value is widened to 128 bits for the store's own range
-'check. A Single, Double or Date is read as one (StringToSingle, StringToDouble, Dates.StringToDate) and stays a
+'check (StringToLong128 gives a Long128's 128 bits). A Single, Double or Date is read as one (StringToSingle, StringToDouble, Dates.StringToDate) and stays a
 'float or double.
 Private Function EmitStringAsNumber(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal TypeCode As Long, ByVal Prefix As String) As String
   Dim Value As String
@@ -3757,6 +3757,11 @@ Private Function EmitStringAsNumber(Unit As SourceUnit, State As EmitState, ByVa
     'Its whole number of 1/10000ths.
     Value = EmitStringCall(Unit, State, "stringtocurrency", "i64 " & State.Values(Node), Prefix)
     AddLine State, "  " & Value & ".wide = sext i64 " & Value & " to i128"
+  ElseIf (TypeCode = TYPE_LONG128) Then
+    Value = EmitStringCall(Unit, State, "stringtolong128", "i64 " & State.Values(Node), Prefix)
+    ReleaseNodeTemp Unit, State, Node
+    EmitStringAsNumber = Value
+    Exit Function
   Else
     Value = EmitStringCall(Unit, State, "stringtowhole", "i64 " & State.Values(Node), Prefix)
     AddLine State, "  " & Value & ".wide = sext i64 " & Value & " to i128"
@@ -3765,18 +3770,22 @@ Private Function EmitStringAsNumber(Unit As SourceUnit, State As EmitState, ByVa
   EmitStringAsNumber = Value & ".wide"
 End Function
 
-'Tells whether a number node's value becomes text as it is (EmitFloatAsString): a Single, Double or Currency.
+'Tells whether a number node's value becomes text as it is (EmitFloatAsString): a Single, Double, Currency or
+'Long128.
 Private Function IsKeptAsText(Unit As SourceUnit, ByVal Node As Long) As Boolean
-  IsKeptAsText = (IsFloatType(Unit.Nodes(Node).Numeric) Or (Unit.Nodes(Node).Numeric = TYPE_CURRENCY))
+  IsKeptAsText = (IsFloatType(Unit.Nodes(Node).Numeric) Or (Unit.Nodes(Node).Numeric = TYPE_CURRENCY) Or (Unit.Nodes(Node).Numeric = TYPE_LONG128))
 End Function
 
-'Returns a new String made of a Single, Double or Currency (Node: its expression node, worked out, kept as it
-'is: the checks set its Wanted to its Numeric): the library's StringFromSingle, StringFromDouble or
-'StringFromCurrency (VB6's CStr, always with a point), or Dates.StringFromDate (an ISO date, LANGUAGE.md).
+'Returns a new String made of a Single, Double, Currency or Long128 (Node: its expression node, worked out, kept
+'as it is: the checks set its Wanted to its Numeric): the library's StringFromSingle, StringFromDouble,
+'StringFromCurrency (VB6's CStr, always with a point) or StringFromLong128, or Dates.StringFromDate (an ISO
+'date, LANGUAGE.md).
 Private Function EmitFloatAsString(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String) As String
   Dim Name As String
 
-  If (Unit.Nodes(Node).Numeric = TYPE_CURRENCY) Then
+  If (Unit.Nodes(Node).Numeric = TYPE_LONG128) Then
+    EmitFloatAsString = EmitStringCall(Unit, State, "stringfromlong128", "i128 " & State.Values(Node), Prefix)
+  ElseIf (Unit.Nodes(Node).Numeric = TYPE_CURRENCY) Then
     Name = NewTemp(State)
     AddLine State, "  " & Name & " = trunc i128 " & State.Values(Node) & " to i64"
     EmitFloatAsString = EmitStringCall(Unit, State, "stringfromcurrency", "i64 " & Name, Prefix)
