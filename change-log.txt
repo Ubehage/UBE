@@ -1,5 +1,10 @@
 UBE: list of changes, newest first.
 
+- **0.0.175** (2026-12-14): an array of objects taken from a `Variant` into an array of a class (`L = V`) must hold
+  objects of that class (or Nothing); another class is error 13 and `L` keeps its elements. 0.0.174 copied them, and
+  a call through `L` then used another class's object as its own (VB6 does that too, measured: it reads garbage);
+  that could crash.
+
 - **0.0.174** (2026-12-14): arrays in a `Variant`.
   - A `Variant` takes a whole array (`V = A`, `V = F()`, `V = Split(...)`) as a copy of its own: `VarType`
     8192 plus the elements' type (`Long()` 8195, `Variant()` 8204), `TypeName` "Long()", `IsArray` True. An

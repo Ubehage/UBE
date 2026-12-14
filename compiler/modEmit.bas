@@ -6146,6 +6146,7 @@ Private Sub EmitArraySet(Unit As SourceUnit, State As EmitState, ByVal Statement
     AddLine State, Mid$(Name, 2) & ".same:"
     From = Name & ".from"
     AddLine State, "  " & From & " = getelementptr i8, ptr " & State.Values(Value) & ", i64 8"
+    If ((Unit.Nodes(Target).Flags = TYPE_OBJECT) And (Unit.Nodes(Target).Record <> 0)) Then EmitElementsClassCheck Unit, State, From, Unit.Nodes(Target).Record, Prefix
   ElseIf (Unit.Nodes(Source).Bounds = DYNAMIC_BOUNDS) Then
     If (Unit.Nodes(Value).Kind = NODE_MEMBER) Then EmitExpression Unit, State, First, Value, Prefix
     From = ArrayPlace(Unit, State, Value)
@@ -6206,6 +6207,47 @@ Private Sub EmitArraySet(Unit As SourceUnit, State As EmitState, ByVal Statement
   EmitErrorJump State, NewSite(State, Prefix & ".end"), Prefix & ".end"
   EmitErrorExits State, Prefix, Prefix & ".end"
   AddLine State, Prefix & ".end:"
+End Sub
+
+'Writes the check that every object in an array of objects (Place: where the address of its block is, null for
+'none) is of the class ClassNode (a NODE_CLASS) or Nothing, before the array is copied into an array of that
+'class (L = V, where V holds an Object() array made from another class's array). Another class is error 13
+'(Prefix.mismatch), so nothing is copied. VB6 copies it and then reads a Bar's memory as a Foo's (measured
+'2026-12-14: garbage); in UBE that could crash, so UBE refuses it.
+Private Sub EmitElementsClassCheck(Unit As SourceUnit, State As EmitState, ByVal Place As String, ByVal ClassNode As Long, ByVal Prefix As String)
+  Dim Name As String
+  Dim Label As String
+
+  Name = NewTemp(State)
+  Label = Mid$(Name, 2)
+  ReferClass State, Unit.Nodes(ClassNode).Flags
+  AddLine State, "  " & Name & ".block = load ptr, ptr " & Place
+  AddLine State, "  " & Name & ".none = icmp eq ptr " & Name & ".block, null"
+  AddLine State, "  br i1 " & Name & ".none, label %" & Label & ".done, label %" & Label & ".start"
+  AddLine State, Label & ".start:"
+  AddLine State, "  " & Name & ".countp = getelementptr i8, ptr " & Name & ".block, i64 8"
+  AddLine State, "  " & Name & ".count = load i64, ptr " & Name & ".countp"
+  AddLine State, "  " & Name & ".itemsp = getelementptr i8, ptr " & Name & ".block, i64 32"
+  AddLine State, "  " & Name & ".items = load ptr, ptr " & Name & ".itemsp"
+  AddLine State, "  " & Name & ".class = getelementptr i8, ptr @m" & CStr(Unit.Nodes(ClassNode).Flags) & ".table, i64 8"
+  AddLine State, "  br label %" & Label & ".test"
+  AddLine State, Label & ".test:"
+  AddLine State, "  " & Name & ".i = phi i64 [ 0, %" & Label & ".start ], [ " & Name & ".next, %" & Label & ".step ]"
+  AddLine State, "  " & Name & ".more = icmp ult i64 " & Name & ".i, " & Name & ".count"
+  AddLine State, "  br i1 " & Name & ".more, label %" & Label & ".look, label %" & Label & ".done"
+  AddLine State, Label & ".look:"
+  AddLine State, "  " & Name & ".p = getelementptr i64, ptr " & Name & ".items, i64 " & Name & ".i"
+  AddLine State, "  " & Name & ".object = load ptr, ptr " & Name & ".p"
+  AddLine State, "  " & Name & ".nothing = icmp eq ptr " & Name & ".object, null"
+  AddLine State, "  br i1 " & Name & ".nothing, label %" & Label & ".step, label %" & Label & ".some"
+  AddLine State, Label & ".some:"
+  AddLine State, "  " & Name & ".table = load ptr, ptr " & Name & ".object"
+  AddLine State, "  " & Name & ".same = icmp eq ptr " & Name & ".table, " & Name & ".class"
+  AddLine State, "  br i1 " & Name & ".same, label %" & Label & ".step, label %" & Prefix & ".mismatch"
+  AddLine State, Label & ".step:"
+  AddLine State, "  " & Name & ".next = add i64 " & Name & ".i, 1"
+  AddLine State, "  br label %" & Label & ".test"
+  AddLine State, Label & ".done:"
 End Sub
 
 'Writes <dynamic array> = <call of a Function that returns an array> (NODE_ARRAY_TAKE) as the statement whose
