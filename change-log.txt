@@ -1,5 +1,16 @@
 UBE: list of changes, newest first.
 
+- **0.0.161** (2026-12-14): Format about three times faster again.
+  - Format reads a number format's section into its parts once and keeps them for the next call with it, and
+    writes the result into one buffer that becomes a String at the end, instead of joining many small Strings
+    (one "#,##0.00" call made 49 Strings). A date format's section is kept too and its numbers are written as
+    digits. A Double's digits are read straight from the number, not from its text. 100,000 calls:
+    "#,##0.00" 234 ms in 0.0.160, 78 ms now (VB6: 62 ms); "yyyy-mm-dd hh:nn:ss" 125 ms, 62 ms now (VB6: 31 ms).
+    CStr of a Double takes its digits apart a little faster. The results are the same. A new test,
+    format-cache, checks formats that change from call to call against VB6; format-speed's limit is now 1 s.
+  - Found by measuring (two investigations, 2026-12-14): the same Format code compiled by VB6 runs 4.5 times
+    slower than compiled by UBE; UBE's String operations are cheaper than VB6's, its Format did more of them.
+
 - **0.0.160** (2026-12-14): Format is several times faster.
   - Format reads a format it was given just before only once, reads the characters of a format without
     making a String of each, and builds numbers from whole runs of digits. 100,000 calls: a date format

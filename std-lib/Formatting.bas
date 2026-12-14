@@ -65,6 +65,55 @@ Private OffWord As String
 Private ChosenStyle As String
 Private Choice As Long
 
+'A Chr(0), which ends a format (Format).
+Private NulText As String
+
+'The last date format and what FormatDateValue reads from it each time: its first section and whether that has
+'an AM/PM part.
+Private DateCacheReady As Boolean
+Private DateCacheStyle As String
+Private DateCacheSection As String
+Private DateCacheTwelve As Boolean
+
+'The last number section FormatNumberSection was given (CacheSection), read into its parts (FormatParseSection):
+'the parts and their literal texts, their count, where the point and the exponent are, the counts of whole,
+'decimal and exponent places, whether it groups thousands, how far % and dividing commas move the point, the
+'length of its literal texts and its count of %.
+Private CacheSection As String
+Private CacheReady As Boolean
+Private CacheParts() As Long
+Private CacheTexts() As String
+Private CacheCount As Long
+Private CacheHasExponent As Boolean
+Private CachePointAt As Long
+Private CacheExponentAt As Long
+Private CacheWholeCount As Long
+Private CacheDecimalCount As Long
+Private CachePowerCount As Long
+Private CacheGrouping As Boolean
+Private CacheShift As Long
+Private CacheTextLength As Long
+Private CachePercentCount As Long
+
+'The PC's grouping of thousands (GroupSizes) as numbers, read once (FormatLoad): GroupList(0) is the group
+'nearest the point; a 0 repeats the one before it.
+Private GroupList(0 To 63) As Long
+Private GroupListCount As Long
+
+'The result of a number or date section as it is written: OutLength character codes in OutBuffer (OutCapacity
+'of them fit), made a String once at the end (FormatOutString).
+Private OutBuffer() As Integer
+Private OutCapacity As Long
+Private OutLength As Long
+
+'FormatNumberSection's work: the number's digits (DigitList(1) the first) and for each part what it writes
+'(PlaceShown, PlaceFrom), kept so they are not made again for every call.
+Private DigitList() As Long
+Private DigitCapacity As Long
+Private PlaceShown() As Long
+Private PlaceFrom() As Long
+Private PlaceCapacity As Long
+
 'Returns a value as text by a format (VB6: Format and Format$, which are the same here: the result is always a
 'String in VB6 too). Without a format (or an empty one) a number is written as CStr writes it but with the PC's
 'decimal separator, a Date by the PC's short date and long time, a Boolean "True" or "False", text that is a
@@ -89,16 +138,15 @@ Public Function Format(Expression As Variant, Optional ByVal Style As Variant, O
       Text = FormatPlain(Style, False, Fault)
       If (Fault <> 0) Then Err.Raise Fault
     End If
-    Found = InStr(1, Text, ChrW$(0))
+    Found = InStr(1, Text, NulText)
     If (Found > 0) Then Text = Left$(Text, (Found - 1))
   End If
   If (Len(Text) = 0) Then
-    Text = FormatPlain(Expression, False, Fault)
+    Format = FormatPlain(Expression, False, Fault)
   Else
-    Text = FormatStyled(Expression, Text, FirstDayOfWeek, FirstWeekOfYear, Fault)
+    Format = FormatStyled(Expression, Text, FirstDayOfWeek, FirstWeekOfYear, Fault)
   End If
   If (Fault <> 0) Then Err.Raise Fault
-  Format = Text
 End Function
 
 'Reads the PC's regional settings (Platform) into this module's variables.
@@ -131,6 +179,8 @@ Private Sub FormatLoad()
   FalseWord = PlatformRegionalText(21)
   OnWord = PlatformRegionalText(22)
   OffWord = PlatformRegionalText(23)
+  NulText = ChrW$(0)
+  FormatLoadGroups
   Loaded = True
 End Sub
 
@@ -230,7 +280,7 @@ Private Function FormatObjectFault(Value As Variant) As Long
 End Function
 
 'Returns a value as text by a format that is not empty: a named format, else the format's own characters.
-Private Function FormatStyled(Value As Variant, ByVal Style As String, ByVal FirstDayOfWeek As Long, ByVal FirstWeekOfYear As Long, ByRef Fault As Long) As String
+Private Function FormatStyled(Value As Variant, Style As String, ByVal FirstDayOfWeek As Long, ByVal FirstWeekOfYear As Long, ByRef Fault As Long) As String
   If ((Choice = 0) Or (Style <> ChosenStyle)) Then
     Choice = FormatChoice(Style)
     ChosenStyle = Style
@@ -378,7 +428,7 @@ End Function
 
 'Splits a format into its sections at each ";" outside quotes and not after \ or *: Sections(0) to (Count - 1),
 'at most four (VB6 does not use more).
-Private Sub FormatSections(ByVal Style As String, Sections() As String, ByRef Count As Long)
+Private Sub FormatSections(Style As String, Sections() As String, ByRef Count As Long)
   Dim Position As Long
   Dim Length As Long
   Dim Start As Long
@@ -431,7 +481,7 @@ Private Function FormatDigits(Value As Variant, ByRef Digits As String, ByRef Po
       FormatDigitsOfText CStr(Small), Digits, Point, Negative
     Case 5, 7
       Number = Value
-      FormatDigitsOfText CStr(Number), Digits, Point, Negative
+      If Not StringDoubleDigits(Number, Digits, Point, Negative) Then FormatDigitsOfText CStr(Number), Digits, Point, Negative
     Case 6
       Money = Value
       FormatDigitsOfText CStr(Money), Digits, Point, Negative
@@ -460,7 +510,7 @@ Private Function FormatDigits(Value As Variant, ByRef Digits As String, ByRef Po
 End Function
 
 'Reads a number's text as CStr writes it ("-1234.5", "1.5E-07") into its digits, point and sign (FormatDigits).
-Private Sub FormatDigitsOfText(ByVal Text As String, ByRef Digits As String, ByRef Point As Long, ByRef Negative As Boolean)
+Private Sub FormatDigitsOfText(Text As String, ByRef Digits As String, ByRef Point As Long, ByRef Negative As Boolean)
   Dim Position As Long
   Dim Length As Long
   Dim Code As Long
@@ -770,7 +820,7 @@ End Function
 '2026-12-13: the 2nd section is for negative numbers without the minus, the 3rd for zero, the 4th for Null and
 'Empty (without it they give ""); an empty 2nd or 3rd section is the 1st, an empty 1st gives "". Text that is
 'no number is returned as it is.
-Private Function FormatNumberValue(Value As Variant, ByVal Style As String, ByRef Fault As Long) As String
+Private Function FormatNumberValue(Value As Variant, Style As String, ByRef Fault As Long) As String
   Dim Digits As String
   Dim Point As Long
   Dim Negative As Boolean
@@ -805,18 +855,20 @@ Private Function FormatNumberValue(Value As Variant, ByVal Style As String, ByRe
     End If
   End If
   If (Len(Sections(Index)) = 0) Then Exit Function
-  Text = FormatNumberSection(Sections(Index), Digits, Point, Zero, Bare)
+  FormatNumberValue = FormatNumberSection(Sections(Index), Digits, Point, Zero, Bare)
   If (Zero And (Len(Digits) > 0)) Then
     Index = 0
     If (Count >= 3) Then
       If (Len(Sections(2)) > 0) Then Index = 2
     End If
     Minus = False
-    If (Len(Sections(Index)) = 0) Then Exit Function
-    Text = FormatNumberSection(Sections(Index), "", 0, Zero, Bare)
+    If (Len(Sections(Index)) = 0) Then
+      FormatNumberValue = ""
+      Exit Function
+    End If
+    FormatNumberValue = FormatNumberSection(Sections(Index), "", 0, Zero, Bare)
   End If
-  If (Minus And Not Bare) Then Text = "-" & Text
-  FormatNumberValue = Text
+  If (Minus And Not Bare) Then FormatNumberValue = "-" & FormatNumberValue
 End Function
 
 'Returns a number (its digits and point, without sign) by one section of a number format; Zero tells whether it
@@ -831,9 +883,251 @@ End Function
 '("[Red]0" is 0); any other character is a literal. The whole digits fill the whole-number places from the right, the first place takes those left over,
 'so literals between places stay where they are ("0-0-0" on 1234567 is 12345-6-7); decimal # places at the end
 'drop their zeros.
-Private Function FormatNumberSection(ByVal Section As String, ByVal Digits As String, ByVal Point As Long, ByRef Zero As Boolean, ByRef Bare As Boolean) As String
-  Dim Parts() As Long
-  Dim Texts() As String
+Private Function FormatNumberSection(Section As String, Digits As String, ByVal Point As Long, ByRef Zero As Boolean, ByRef Bare As Boolean) As String
+  Dim Count As Long
+  Dim Index As Long
+  Dim Length As Long
+  Dim Keep As Long
+  Dim Up As Boolean
+  Dim Place As Long
+  Dim Last As Long
+  Dim Total As Long
+  Dim Code As Long
+  Dim WholeCount As Long
+  Dim DecimalCount As Long
+  Dim PointAt As Long
+  Dim Bound As Long
+  Dim Inner As Long
+
+  Zero = False
+  If Not CacheReady Then
+    FormatParseSection Section
+  ElseIf (Section <> CacheSection) Then
+    FormatParseSection Section
+  End If
+  Count = CacheCount
+  Bare = (Count = 0)
+  Length = Len(Digits)
+  If (Length > 0) Then Point = (Point + CacheShift)
+  If CacheHasExponent Then
+    FormatNumberSection = FormatNumberSectionPower(Digits, Point)
+    Exit Function
+  End If
+  WholeCount = CacheWholeCount
+  DecimalCount = CacheDecimalCount
+  PointAt = CachePointAt
+  If ((Length + 2) > DigitCapacity) Then
+    DigitCapacity = (Length + 34)
+    ReDim DigitList(0 To DigitCapacity)
+  End If
+  For Index = 1 To Length
+    DigitList(Index) = (AscW(Mid$(Digits, Index, 1)) - 48)
+  Next Index
+  'Rounded to the decimal places (FormatRound), on the digits.
+  If (((WholeCount + DecimalCount) > 0) And (Length > 0)) Then
+    Keep = (Point + DecimalCount)
+    If (Keep < Length) Then
+      If (Keep < 0) Then
+        Length = 0
+        Point = 0
+      Else
+        Up = (DigitList(Keep + 1) >= 5)
+        Length = Keep
+        If Up Then
+          Index = Keep
+          Do While (Index >= 1)
+            If (DigitList(Index) <> 9) Then Exit Do
+            Index = (Index - 1)
+          Loop
+          If (Index = 0) Then
+            DigitList(1) = 1
+            Length = 1
+            Point = (Point + 1)
+          Else
+            DigitList(Index) = (DigitList(Index) + 1)
+            Length = Index
+          End If
+        End If
+        Do While (Length > 0)
+          If (DigitList(Length) <> 0) Then Exit Do
+          Length = (Length - 1)
+        Loop
+        If (Length = 0) Then Point = 0
+      End If
+    End If
+    Zero = (Length = 0)
+  End If
+  'The whole digits (FormatWholeDigits): Last of them, zeros past the digits.
+  Last = 0
+  If (Point > 0) Then Last = Point
+  If ((Count + 1) > PlaceCapacity) Then
+    PlaceCapacity = (Count + 33)
+    ReDim PlaceShown(0 To PlaceCapacity)
+    ReDim PlaceFrom(0 To PlaceCapacity)
+  End If
+  'Whole places from the right: PlaceShown how many digits, PlaceFrom the first (0: a "0" of a 0 place).
+  Place = 0
+  For Index = (PointAt - 1) To 0 Step -1
+    Select Case CacheParts(Index)
+      Case PART_ZERO, PART_DIGIT
+        Place = (Place + 1)
+        If (Place <= Last) Then
+          PlaceFrom(Index) = ((Last - Place) + 1)
+          PlaceShown(Index) = 1
+        ElseIf (CacheParts(Index) = PART_ZERO) Then
+          PlaceFrom(Index) = 0
+          PlaceShown(Index) = 1
+        Else
+          PlaceShown(Index) = 0
+        End If
+        If ((Place = WholeCount) And (Last > WholeCount)) Then
+          PlaceFrom(Index) = 1
+          PlaceShown(Index) = ((Last - WholeCount) + 1)
+        End If
+        Total = (Total + PlaceShown(Index))
+    End Select
+  Next Index
+  If ((WholeCount = 0) And (DecimalCount > 0)) Then Total = Last
+  'Decimal places: PlaceFrom the digit.
+  Place = 0
+  For Index = (PointAt + 1) To (Count - 1)
+    Select Case CacheParts(Index)
+      Case PART_ZERO, PART_DIGIT
+        Place = (Place + 1)
+        Keep = (Point + Place)
+        PlaceShown(Index) = 1
+        If ((Keep < 1) Or (Keep > Length)) Then PlaceFrom(Index) = 0 Else PlaceFrom(Index) = DigitList(Keep)
+    End Select
+  Next Index
+  'Decimal # places at the end drop their zeros (FormatDropZeros).
+  For Index = (Count - 1) To (PointAt + 1) Step -1
+    If (CacheParts(Index) = PART_DIGIT) Then
+      If (PlaceFrom(Index) <> 0) Then Exit For
+      PlaceShown(Index) = 0
+    ElseIf (CacheParts(Index) = PART_ZERO) Then
+      Exit For
+    End If
+  Next Index
+  'Room for every character it can write: the texts, % signs, the point, decimals, whole digits with separators.
+  Bound = ((((CacheTextLength + CachePercentCount) + Len(DecimalMark)) + DecimalCount) + (((Last + WholeCount) + 1) * (1 + Len(GroupMark))) + 8)
+  If (Bound > OutCapacity) Then
+    OutCapacity = (Bound + 64)
+    ReDim OutBuffer(0 To OutCapacity)
+  End If
+  OutLength = 0
+  For Index = 0 To (Count - 1)
+    Select Case CacheParts(Index)
+      Case PART_TEXT
+        FormatOut CacheTexts(Index)
+      Case PART_ZERO, PART_DIGIT
+        If (Index < PointAt) Then
+          For Inner = 0 To (PlaceShown(Index) - 1)
+            If (PlaceFrom(Index) = 0) Then
+              Code = 48
+            ElseIf ((PlaceFrom(Index) + Inner) <= Length) Then
+              Code = (48 + DigitList(PlaceFrom(Index) + Inner))
+            Else
+              Code = 48
+            End If
+            OutBuffer(OutLength) = Code
+            OutLength = (OutLength + 1)
+            Total = (Total - 1)
+            If CacheGrouping Then
+              If (Total > 0) Then
+                If FormatGroupMarkAt(Total) Then FormatOut GroupMark
+              End If
+            End If
+          Next Inner
+        ElseIf (PlaceShown(Index) > 0) Then
+          OutBuffer(OutLength) = (48 + PlaceFrom(Index))
+          OutLength = (OutLength + 1)
+        End If
+      Case PART_POINT
+        If (WholeCount = 0) Then
+          For Inner = 1 To Last
+            If (Inner <= Length) Then Code = (48 + DigitList(Inner)) Else Code = 48
+            OutBuffer(OutLength) = Code
+            OutLength = (OutLength + 1)
+            Total = (Total - 1)
+            If CacheGrouping Then
+              If (Total > 0) Then
+                If FormatGroupMarkAt(Total) Then FormatOut GroupMark
+              End If
+            End If
+          Next Inner
+        End If
+        FormatOut DecimalMark
+      Case PART_PERCENT
+        OutBuffer(OutLength) = 37
+        OutLength = (OutLength + 1)
+    End Select
+  Next Index
+  FormatNumberSection = FormatOutString()
+End Function
+
+'Writes a text's characters into OutBuffer.
+Private Sub FormatOut(Text As String)
+  Dim Index As Long
+  Dim Code As Long
+
+  FormatOutRoom Len(Text)
+  For Index = 1 To Len(Text)
+    Code = AscW(Mid$(Text, Index, 1))
+    If (Code > 32767) Then Code = (Code - 65536)
+    OutBuffer(OutLength) = Code
+    OutLength = (OutLength + 1)
+  Next Index
+End Sub
+
+'Reads the PC's grouping (GroupSizes, as FormatGroupAt reads it) into GroupList.
+Private Sub FormatLoadGroups()
+  Dim Position As Long
+  Dim Length As Long
+  Dim Code As Long
+  Dim Size As Long
+
+  Length = Len(GroupSizes)
+  Position = 1
+  GroupListCount = 0
+  Do While ((Position <= Length) And (GroupListCount < 64))
+    Size = 0
+    Do While (Position <= Length)
+      Code = AscW(Mid$(GroupSizes, Position, 1))
+      If ((Code < 48) Or (Code > 57)) Then Exit Do
+      Size = ((Size * 10) + (Code - 48))
+      Position = (Position + 1)
+    Loop
+    Position = (Position + 1)
+    GroupList(GroupListCount) = Size
+    GroupListCount = (GroupListCount + 1)
+  Loop
+End Sub
+
+'Tells whether the PC's thousands separator goes before the last Count whole digits (FormatGroupAt, on GroupList).
+Private Function FormatGroupMarkAt(ByVal Count As Long) As Boolean
+  Dim Size As Long
+  Dim Total As Long
+  Dim Last As Long
+  Dim Index As Long
+
+  For Index = 0 To (GroupListCount - 1)
+    Size = GroupList(Index)
+    If (Size = 0) Then
+      If (Last > 0) Then FormatGroupMarkAt = ((Count > Total) And (((Count - Total) Mod Last) = 0))
+      Exit Function
+    End If
+    Total = (Total + Size)
+    Last = Size
+    If (Count = Total) Then
+      FormatGroupMarkAt = True
+      Exit Function
+    End If
+    If (Count < Total) Then Exit Function
+  Next Index
+End Function
+
+'Reads a number section into its parts, kept for the next call with it (CacheSection and the rest).
+Private Sub FormatParseSection(Section As String)
   Dim Count As Long
   Dim Length As Long
   Dim Position As Long
@@ -842,27 +1136,19 @@ Private Function FormatNumberSection(ByVal Section As String, ByVal Digits As St
   Dim HasPoint As Boolean
   Dim HasExponent As Boolean
   Dim Seen As Boolean
-  Dim PointAt As Long
-  Dim ExponentAt As Long
-  Dim WholeCount As Long
-  Dim DecimalCount As Long
-  Dim PowerCount As Long
-  Dim Grouping As Boolean
-  Dim Later As Boolean
-  Dim Whole As String
-  Dim Power As Long
-  Dim Place As Long
-  Dim Shown() As String
-  Dim Total As Long
-  Dim Last As Long
-  Dim Result As String
   Dim Before As Long
+  Dim Later As Boolean
 
-  Zero = False
   Length = Len(Section)
-  ReDim Parts(0 To (Length + 1))
-  ReDim Texts(0 To (Length + 1))
-  ReDim Shown(0 To (Length + 1))
+  ReDim CacheParts(0 To (Length + 1))
+  ReDim CacheTexts(0 To (Length + 1))
+  CacheWholeCount = 0
+  CacheDecimalCount = 0
+  CachePowerCount = 0
+  CacheGrouping = False
+  CacheShift = 0
+  CacheTextLength = 0
+  CachePercentCount = 0
   Position = 1
   Do While (Position <= Length)
     Code = AscW(Mid$(Section, Position, 1))
@@ -870,22 +1156,22 @@ Private Function FormatNumberSection(ByVal Section As String, ByVal Digits As St
       Case 34
         Index = InStr((Position + 1), Section, """")
         If (Index = 0) Then Index = (Length + 1)
-        Parts(Count) = PART_TEXT
-        Texts(Count) = Mid$(Section, (Position + 1), ((Index - Position) - 1))
+        CacheParts(Count) = PART_TEXT
+        CacheTexts(Count) = Mid$(Section, (Position + 1), ((Index - Position) - 1))
         Count = (Count + 1)
         Position = Index
       Case 92
         If (Position < Length) Then
-          Parts(Count) = PART_TEXT
-          Texts(Count) = Mid$(Section, (Position + 1), 1)
+          CacheParts(Count) = PART_TEXT
+          CacheTexts(Count) = Mid$(Section, (Position + 1), 1)
           Count = (Count + 1)
         End If
         Position = (Position + 1)
       Case 91
         Index = InStr((Position + 1), Section, "]")
         If (Index = 0) Then
-          Parts(Count) = PART_TEXT
-          Texts(Count) = Mid$(Section, Position, 1)
+          CacheParts(Count) = PART_TEXT
+          CacheTexts(Count) = Mid$(Section, Position, 1)
           Count = (Count + 1)
         Else
           Position = Index
@@ -894,233 +1180,182 @@ Private Function FormatNumberSection(ByVal Section As String, ByVal Digits As St
         Position = (Position + 1)
       Case 48, 35
         If HasExponent Then
-          Parts(Count) = PART_POWER
+          CacheParts(Count) = PART_POWER
         ElseIf (Code = 48) Then
-          Parts(Count) = PART_ZERO
+          CacheParts(Count) = PART_ZERO
         Else
-          Parts(Count) = PART_DIGIT
+          CacheParts(Count) = PART_DIGIT
         End If
         Count = (Count + 1)
         Seen = True
       Case 46
         If (HasPoint Or HasExponent) Then
-          Parts(Count) = PART_TEXT
-          Texts(Count) = "."
+          CacheParts(Count) = PART_TEXT
+          CacheTexts(Count) = "."
         Else
-          Parts(Count) = PART_POINT
+          CacheParts(Count) = PART_POINT
           HasPoint = True
         End If
         Count = (Count + 1)
       Case 44
         If Not (HasPoint Or HasExponent) Then
           If Seen Then
-            Parts(Count) = PART_COMMA
+            CacheParts(Count) = PART_COMMA
           Else
-            Parts(Count) = PART_TEXT
-            Texts(Count) = ","
+            CacheParts(Count) = PART_TEXT
+            CacheTexts(Count) = ","
           End If
           Count = (Count + 1)
         End If
       Case 37
         If Seen Then
-          Parts(Count) = PART_PERCENT
+          CacheParts(Count) = PART_PERCENT
         Else
-          Parts(Count) = PART_TEXT
-          Texts(Count) = "%"
+          CacheParts(Count) = PART_TEXT
+          CacheTexts(Count) = "%"
         End If
         Count = (Count + 1)
       Case 69, 101
         Before = 0
         If (Position > 1) Then Before = AscW(Mid$(Section, (Position - 1), 1))
         If (Not HasExponent And ((Mid$(Section, (Position + 1), 1) = "+") Or (Mid$(Section, (Position + 1), 1) = "-"))) Then
-          Parts(Count) = PART_EXPONENT
-          Texts(Count) = Mid$(Section, Position, 2)
+          CacheParts(Count) = PART_EXPONENT
+          CacheTexts(Count) = Mid$(Section, Position, 2)
           Count = (Count + 1)
           HasExponent = True
           Position = (Position + 1)
         ElseIf ((Position = Length) And ((Before = 48) Or (Before = 35))) Then
           'An E at the end after a digit place vanishes (VB6: "0E" on 1 is 1).
         Else
-          Parts(Count) = PART_TEXT
-          Texts(Count) = Mid$(Section, Position, 1)
+          CacheParts(Count) = PART_TEXT
+          CacheTexts(Count) = Mid$(Section, Position, 1)
           Count = (Count + 1)
         End If
       Case Else
-        Parts(Count) = PART_TEXT
-        Texts(Count) = Mid$(Section, Position, 1)
+        CacheParts(Count) = PART_TEXT
+        CacheTexts(Count) = Mid$(Section, Position, 1)
         Count = (Count + 1)
     End Select
     Position = (Position + 1)
   Loop
-  Bare = (Count = 0)
-  'Count the places; a , with a whole-number place after it groups, else it divides by 1000.
-  PointAt = Count
-  ExponentAt = Count
+  CacheCount = Count
+  CacheHasExponent = HasExponent
+  CachePointAt = Count
+  CacheExponentAt = Count
   For Index = (Count - 1) To 0 Step -1
-    If (Parts(Index) = PART_EXPONENT) Then ExponentAt = Index
-    If ((Parts(Index) = PART_POINT) Or (Parts(Index) = PART_EXPONENT)) Then PointAt = Index
+    If (CacheParts(Index) = PART_EXPONENT) Then CacheExponentAt = Index
+    If ((CacheParts(Index) = PART_POINT) Or (CacheParts(Index) = PART_EXPONENT)) Then CachePointAt = Index
   Next Index
   For Index = (Count - 1) To 0 Step -1
-    Select Case Parts(Index)
+    Select Case CacheParts(Index)
       Case PART_ZERO, PART_DIGIT
-        If (Index < PointAt) Then
-          WholeCount = (WholeCount + 1)
+        If (Index < CachePointAt) Then
+          CacheWholeCount = (CacheWholeCount + 1)
           Later = True
         Else
-          DecimalCount = (DecimalCount + 1)
+          CacheDecimalCount = (CacheDecimalCount + 1)
         End If
       Case PART_POWER
-        PowerCount = (PowerCount + 1)
+        CachePowerCount = (CachePowerCount + 1)
       Case PART_PERCENT
-        If (Len(Digits) > 0) Then Point = (Point + 2)
+        CacheShift = (CacheShift + 2)
+        CachePercentCount = (CachePercentCount + 1)
       Case PART_COMMA
         If Later Then
-          Grouping = True
-        ElseIf (Len(Digits) > 0) Then
-          Point = (Point - 3)
-        End If
-    End Select
-  Next Index
-  If HasExponent Then
-    'The exponent makes the whole-number places hold exactly that many digits.
-    If (Len(Digits) > 0) Then
-      Power = (Point - WholeCount)
-      Point = WholeCount
-      FormatRound Digits, Point, DecimalCount
-      If (Point > WholeCount) Then
-        Power = (Power + 1)
-        Point = WholeCount
-      End If
-    End If
-    Place = 0
-    For Index = 0 To (Count - 1)
-      Select Case Parts(Index)
-        Case PART_ZERO, PART_DIGIT
-          Place = (Place + 1)
-          Shown(Index) = FormatDigitAt(Digits, Place)
-      End Select
-    Next Index
-    FormatDropZeros Parts, Shown, ExponentAt, PointAt
-    'The exponent's digits fill its places from the right as whole digits do (VB6: "0E+0E+0" on 1 is 1E+0E+0);
-    'without places they follow the E.
-    Whole = CStr(Abs(Power))
-    Do While (Len(Whole) < PowerCount)
-      Whole = "0" & Whole
-    Loop
-    Place = 0
-    For Index = (Count - 1) To 0 Step -1
-      If (Parts(Index) = PART_POWER) Then
-        Place = (Place + 1)
-        If (Place = PowerCount) Then
-          Shown(Index) = Left$(Whole, ((Len(Whole) - Place) + 1))
+          CacheGrouping = True
         Else
-          Shown(Index) = Mid$(Whole, ((Len(Whole) - Place) + 1), 1)
+          CacheShift = (CacheShift - 3)
         End If
-      End If
-    Next Index
-    For Index = 0 To (Count - 1)
-      Select Case Parts(Index)
-        Case PART_TEXT
-          Result = Result & Texts(Index)
-        Case PART_ZERO, PART_DIGIT
-          Result = Result & Shown(Index)
-        Case PART_POINT
-          Result = Result & DecimalMark
-        Case PART_PERCENT
-          Result = Result & "%"
-        Case PART_EXPONENT
-          Result = Result & Left$(Texts(Index), 1)
-          If (Power < 0) Then
-            Result = Result & "-"
-          ElseIf (Right$(Texts(Index), 1) = "+") Then
-            Result = Result & "+"
-          End If
-          If (PowerCount = 0) Then Result = Result & Whole
-        Case PART_POWER
-          Result = Result & Shown(Index)
-      End Select
-    Next Index
-    FormatNumberSection = Result
-    Exit Function
-  End If
-  If ((WholeCount + DecimalCount) > 0) Then
-    If (Len(Digits) > 0) Then
-      FormatRound Digits, Point, DecimalCount
-      Zero = (Len(Digits) = 0)
-    End If
-  End If
-  'The whole digits fill the whole-number places from the right; the first takes the rest.
-  Whole = FormatWholeDigits(Digits, Point)
-  Last = Len(Whole)
-  Place = 0
-  For Index = (PointAt - 1) To 0 Step -1
-    Select Case Parts(Index)
-      Case PART_ZERO, PART_DIGIT
-        Place = (Place + 1)
-        If (Place <= Last) Then
-          Shown(Index) = Mid$(Whole, ((Last - Place) + 1), 1)
-        ElseIf (Parts(Index) = PART_ZERO) Then
-          Shown(Index) = "0"
-        End If
-        If ((Place = WholeCount) And (Last > WholeCount)) Then Shown(Index) = Left$(Whole, (Last - WholeCount)) & Shown(Index)
-        Total = (Total + Len(Shown(Index)))
-    End Select
-  Next Index
-  If ((WholeCount = 0) And (DecimalCount > 0)) Then Total = Last
-  Place = 0
-  For Index = (PointAt + 1) To (Count - 1)
-    Select Case Parts(Index)
-      Case PART_ZERO, PART_DIGIT
-        Place = (Place + 1)
-        Shown(Index) = FormatDigitAt(Digits, (Point + Place))
-    End Select
-  Next Index
-  FormatDropZeros Parts, Shown, Count, PointAt
-  For Index = 0 To (Count - 1)
-    Select Case Parts(Index)
       Case PART_TEXT
-        Result = Result & Texts(Index)
+        CacheTextLength = (CacheTextLength + Len(CacheTexts(Index)))
+    End Select
+  Next Index
+  CacheSection = Section
+  CacheReady = True
+End Sub
+
+'Returns a number by a number section with an exponent (FormatNumberSection), on its parts read before; Point is
+'already moved by % and dividing commas.
+Private Function FormatNumberSectionPower(ByVal Digits As String, ByVal Point As Long) As String
+  Dim Count As Long
+  Dim Index As Long
+  Dim ExponentAt As Long
+  Dim PointAt As Long
+  Dim WholeCount As Long
+  Dim DecimalCount As Long
+  Dim PowerCount As Long
+  Dim Whole As String
+  Dim Power As Long
+  Dim Place As Long
+  Dim Shown() As String
+  Dim Result As String
+
+  Count = CacheCount
+  ExponentAt = CacheExponentAt
+  PointAt = CachePointAt
+  WholeCount = CacheWholeCount
+  DecimalCount = CacheDecimalCount
+  PowerCount = CachePowerCount
+  ReDim Shown(0 To (Count + 1))
+  'The exponent makes the whole-number places hold exactly that many digits.
+  If (Len(Digits) > 0) Then
+    Power = (Point - WholeCount)
+    Point = WholeCount
+    FormatRound Digits, Point, DecimalCount
+    If (Point > WholeCount) Then
+      Power = (Power + 1)
+      Point = WholeCount
+    End If
+  End If
+  Place = 0
+  For Index = 0 To (Count - 1)
+    Select Case CacheParts(Index)
       Case PART_ZERO, PART_DIGIT
-        If (Index < PointAt) Then
-          Result = Result & FormatGroupDigits(Shown(Index), Total, Grouping)
-        Else
-          Result = Result & Shown(Index)
-        End If
+        Place = (Place + 1)
+        Shown(Index) = FormatDigitAt(Digits, Place)
+    End Select
+  Next Index
+  FormatDropZeros CacheParts, Shown, ExponentAt, PointAt
+  'The exponent's digits fill its places from the right as whole digits do (VB6: "0E+0E+0" on 1 is 1E+0E+0);
+  'without places they follow the E.
+  Whole = CStr(Abs(Power))
+  Do While (Len(Whole) < PowerCount)
+    Whole = "0" & Whole
+  Loop
+  Place = 0
+  For Index = (Count - 1) To 0 Step -1
+    If (CacheParts(Index) = PART_POWER) Then
+      Place = (Place + 1)
+      If (Place = PowerCount) Then
+        Shown(Index) = Left$(Whole, ((Len(Whole) - Place) + 1))
+      Else
+        Shown(Index) = Mid$(Whole, ((Len(Whole) - Place) + 1), 1)
+      End If
+    End If
+  Next Index
+  For Index = 0 To (Count - 1)
+    Select Case CacheParts(Index)
+      Case PART_TEXT
+        Result = Result & CacheTexts(Index)
+      Case PART_ZERO, PART_DIGIT
+        Result = Result & Shown(Index)
       Case PART_POINT
-        If (WholeCount = 0) Then Result = Result & FormatGroupDigits(Whole, Total, Grouping)
         Result = Result & DecimalMark
       Case PART_PERCENT
         Result = Result & "%"
+      Case PART_EXPONENT
+        Result = Result & Left$(CacheTexts(Index), 1)
+        If (Power < 0) Then
+          Result = Result & "-"
+        ElseIf (Right$(CacheTexts(Index), 1) = "+") Then
+          Result = Result & "+"
+        End If
+        If (PowerCount = 0) Then Result = Result & Whole
+      Case PART_POWER
+        Result = Result & Shown(Index)
     End Select
   Next Index
-  FormatNumberSection = Result
-End Function
-
-'Returns whole digits as they are written, with the PC's thousands separators when Grouping (Remaining: how many
-'whole digits are still to be written, these included; it goes down by their count).
-Private Function FormatGroupDigits(Digits As String, ByRef Remaining As Long, ByVal Grouping As Boolean) As String
-  Dim Index As Long
-  Dim Length As Long
-  Dim Start As Long
-
-  Length = Len(Digits)
-  If Not Grouping Then
-    FormatGroupDigits = Digits
-    Remaining = (Remaining - Length)
-    Exit Function
-  End If
-  'The digits up to each separator at once.
-  Start = 1
-  For Index = 1 To Length
-    Remaining = (Remaining - 1)
-    If (Remaining > 0) Then
-      If FormatGroupAt(GroupSizes, Remaining) Then
-        FormatGroupDigits = FormatGroupDigits & Mid$(Digits, Start, ((Index - Start) + 1)) & GroupMark
-        Start = (Index + 1)
-      End If
-    End If
-  Next Index
-  If (Start <= Length) Then FormatGroupDigits = FormatGroupDigits & Mid$(Digits, Start)
+  FormatNumberSectionPower = Result
 End Function
 
 'Leaves out the zeros of decimal # places at the end (Shown: what each place writes; the decimal places are the
@@ -1239,7 +1474,7 @@ End Function
 'Returns a value by a text format: a number, Boolean or Date is first written as without a format. The 1st
 'section is for text that is not empty (an empty 1st section returns the text as it is), the 2nd for "", Null
 'and Empty (without it they give "").
-Private Function FormatTextValue(Value As Variant, ByVal Style As String, ByRef Fault As Long) As String
+Private Function FormatTextValue(Value As Variant, Style As String, ByRef Fault As Long) As String
   Dim Text As String
   Dim Sections(0 To 3) As String
   Dim Count As Long
@@ -1343,7 +1578,7 @@ End Function
 'Returns a value by a date format: a Date, a number as the Date it is, text that is a number or a date; other
 'text is returned as it is; Empty and Null give "". Only the 1st section is used (VB6). A value outside the
 'dates is error 6.
-Private Function FormatDateValue(Value As Variant, ByVal Style As String, ByVal FirstDayOfWeek As Long, ByVal FirstWeekOfYear As Long, ByRef Fault As Long) As String
+Private Function FormatDateValue(Value As Variant, Style As String, ByVal FirstDayOfWeek As Long, ByVal FirstWeekOfYear As Long, ByRef Fault As Long) As String
   Dim Number As Double
   Dim Text As String
   Dim Sections(0 To 3) As String
@@ -1369,8 +1604,15 @@ Private Function FormatDateValue(Value As Variant, ByVal Style As String, ByVal 
       Fault = 13
       Exit Function
   End Select
-  FormatSections Style, Sections, Count
-  FormatDateValue = FormatDateSection(Sections(0), Number, FirstDayOfWeek, FirstWeekOfYear, Fault)
+  'The first section and whether it has AM/PM, kept for the next call with this format.
+  If ((Not DateCacheReady) Or (Style <> DateCacheStyle)) Then
+    FormatSections Style, Sections, Count
+    DateCacheSection = Sections(0)
+    DateCacheTwelve = FormatHasAmPm(DateCacheSection)
+    DateCacheStyle = Style
+    DateCacheReady = True
+  End If
+  FormatDateValue = FormatDateSection(DateCacheSection, Number, FirstDayOfWeek, FirstWeekOfYear, Fault)
 End Function
 
 'Returns a Date as without a format (VB6: the PC's short date and long time; the date alone at midnight, the
@@ -1511,7 +1753,7 @@ End Function
 'written in lower case) and AMPM (the PC's designators) make the hours count to 12; / the PC's date separator,
 ': its time separator; longer runs split from the left (ddddddd is dddddd and d); "text" and \x literals, *x
 'vanishes, any other character is a literal.
-Private Function FormatDateSection(ByVal Section As String, ByVal Number As Double, ByVal FirstDayOfWeek As Long, ByVal FirstWeekOfYear As Long, ByRef Fault As Long) As String
+Private Function FormatDateSection(Section As String, ByVal Number As Double, ByVal FirstDayOfWeek As Long, ByVal FirstWeekOfYear As Long, ByRef Fault As Long) As String
   Dim Days As Long
   Dim Seconds As Long
   Dim CalendarYear As Long
@@ -1526,7 +1768,6 @@ Private Function FormatDateSection(ByVal Section As String, ByVal Number As Doub
   Dim Found As Long
   Dim Previous As Long
   Dim Hour As Long
-  Dim Result As String
   Dim Moment As Date
 
   If Not DateFields(Number, Days, Seconds, CalendarYear, CalendarMonth, CalendarDay) Then
@@ -1536,7 +1777,9 @@ Private Function FormatDateSection(ByVal Section As String, ByVal Number As Doub
   Moment = Number
   Hour = (Seconds \ 3600)
   Length = Len(Section)
-  Twelve = FormatHasAmPm(Section)
+  Twelve = DateCacheTwelve
+  'The result is written into OutBuffer (numbers as digits) and made a String once.
+  OutLength = 0
   Position = 1
   Do While (Position <= Length)
     'The character's code, a letter in lower case (only letters A to Z mean something here).
@@ -1548,111 +1791,165 @@ Private Function FormatDateSection(ByVal Section As String, ByVal Number As Doub
       Case 34   '"
         Found = InStr((Position + 1), Section, """")
         If (Found = 0) Then Found = (Length + 1)
-        Result = Result & Mid$(Section, (Position + 1), ((Found - Position) - 1))
+        FormatOutPart Section, (Position + 1), ((Found - Position) - 1)
         Run = ((Found - Position) + 1)
       Case 92   '\
-        Result = Result & Mid$(Section, (Position + 1), 1)
+        FormatOutPart Section, (Position + 1), 1
         Run = 2
       Case 42   '*
         Run = 2
       Case 47   '/
-        Result = Result & DateMark
+        FormatOut DateMark
         Run = 1
       Case 58   ':
-        Result = Result & TimeMark
+        FormatOut TimeMark
         Run = 1
       Case 99   'c
-        Result = Result & FormatDateGeneralText(Days, Seconds, CalendarYear, CalendarMonth, CalendarDay)
+        FormatOut FormatDateGeneralText(Days, Seconds, CalendarYear, CalendarMonth, CalendarDay)
         Run = 1
         Previous = Folded
       Case 100   'd
         If (Run > 6) Then Run = 6
         Select Case Run
           Case 1, 2
-            Result = Result & FormatPadded(CalendarDay, Run)
+            FormatOutNumber CalendarDay, Run
           Case 3, 4
-            Result = Result & FormatDayName(Days, (Run = 3))
+            FormatOut FormatDayName(Days, (Run = 3))
           Case 5
-            Result = Result & FormatWindowsDate(ShortDatePattern, Days, Seconds, CalendarYear, CalendarMonth, CalendarDay)
+            FormatOut FormatWindowsDate(ShortDatePattern, Days, Seconds, CalendarYear, CalendarMonth, CalendarDay)
           Case 6
-            Result = Result & FormatWindowsDate(LongDatePattern, Days, Seconds, CalendarYear, CalendarMonth, CalendarDay)
+            FormatOut FormatWindowsDate(LongDatePattern, Days, Seconds, CalendarYear, CalendarMonth, CalendarDay)
         End Select
         Previous = Folded
       Case 119   'w
         If (Run > 2) Then Run = 2
         If (Run = 1) Then
-          Result = Result & CStr(DatePart("w", Moment, FirstDayOfWeek, FirstWeekOfYear))
+          FormatOutNumber DatePart("w", Moment, FirstDayOfWeek, FirstWeekOfYear), 1
         Else
-          Result = Result & CStr(DatePart("ww", Moment, FirstDayOfWeek, FirstWeekOfYear))
+          FormatOutNumber DatePart("ww", Moment, FirstDayOfWeek, FirstWeekOfYear), 1
         End If
         Previous = Folded
       Case 109   'm
         If (Run > 4) Then Run = 4
         If ((Run <= 2) And (Previous = 104)) Then
-          Result = Result & FormatPadded(((Seconds \ 60) Mod 60), Run)
+          FormatOutNumber ((Seconds \ 60) Mod 60), Run
         ElseIf (Run <= 2) Then
-          Result = Result & FormatPadded(CalendarMonth, Run)
+          FormatOutNumber CalendarMonth, Run
         Else
-          Result = Result & PlatformMonthName(CalendarMonth, (Run = 3))
+          FormatOut PlatformMonthName(CalendarMonth, (Run = 3))
         End If
         Previous = Folded
       Case 113   'q
         Run = 1
-        Result = Result & CStr((((CalendarMonth - 1) \ 3) + 1))
+        FormatOutNumber (((CalendarMonth - 1) \ 3) + 1), 1
         Previous = Folded
       Case 121   'y
         If (Run >= 4) Then
           Run = 4
-          Result = Result & FormatPadded(CalendarYear, 4)
+          FormatOutNumber CalendarYear, 4
         ElseIf (Run >= 2) Then
           Run = 2
-          Result = Result & FormatPadded((CalendarYear Mod 100), 2)
+          FormatOutNumber (CalendarYear Mod 100), 2
         Else
-          Result = Result & CStr(DatePart("y", Moment, FirstDayOfWeek, FirstWeekOfYear))
+          FormatOutNumber DatePart("y", Moment, FirstDayOfWeek, FirstWeekOfYear), 1
         End If
         Previous = Folded
       Case 104   'h
         If (Run > 2) Then Run = 2
         If Twelve Then
-          Result = Result & FormatPadded(FormatTwelve(Hour), Run)
+          FormatOutNumber FormatTwelve(Hour), Run
         Else
-          Result = Result & FormatPadded(Hour, Run)
+          FormatOutNumber Hour, Run
         End If
         Previous = Folded
       Case 110   'n
         If (Run > 2) Then Run = 2
-        Result = Result & FormatPadded(((Seconds \ 60) Mod 60), Run)
+        FormatOutNumber ((Seconds \ 60) Mod 60), Run
         Previous = Folded
       Case 115   's
         If (Run > 2) Then Run = 2
-        Result = Result & FormatPadded((Seconds Mod 60), Run)
+        FormatOutNumber (Seconds Mod 60), Run
         Previous = Folded
       Case 116   't
         If (Run >= 5) Then
           Run = 5
-          Result = Result & FormatWindowsDate(LongTimePattern, Days, Seconds, CalendarYear, CalendarMonth, CalendarDay)
+          FormatOut FormatWindowsDate(LongTimePattern, Days, Seconds, CalendarYear, CalendarMonth, CalendarDay)
           Previous = Folded
         Else
           Run = 1
-          Result = Result & Mid$(Section, Position, 1)
+          FormatOutPart Section, Position, 1
         End If
       Case 97   'a
         Run = FormatAmPmLength(Section, Position)
         If (Run = 0) Then
           Run = 1
-          Result = Result & Mid$(Section, Position, 1)
+          FormatOutPart Section, Position, 1
         Else
-          Result = Result & FormatAmPmText(Mid$(Section, Position, Run), Hour)
+          FormatOut FormatAmPmText(Mid$(Section, Position, Run), Hour)
           Previous = Folded
         End If
       Case Else
         Run = 1
-        Result = Result & Mid$(Section, Position, 1)
+        FormatOutPart Section, Position, 1
     End Select
     Position = (Position + Run)
   Loop
-  FormatDateSection = Result
+  FormatDateSection = FormatOutString()
 End Function
+
+'Makes room in OutBuffer for Count more characters.
+Private Sub FormatOutRoom(ByVal Count As Long)
+  If ((OutLength + Count) > OutCapacity) Then
+    OutCapacity = ((OutLength + Count) + 64)
+    ReDim Preserve OutBuffer(0 To OutCapacity)
+  End If
+End Sub
+
+'Writes Count characters of Text from Start into OutBuffer.
+Private Sub FormatOutPart(Text As String, ByVal Start As Long, ByVal Count As Long)
+  Dim Index As Long
+  Dim Code As Long
+
+  If ((Start + Count) > (Len(Text) + 1)) Then Count = ((Len(Text) + 1) - Start)
+  If (Count <= 0) Then Exit Sub
+  FormatOutRoom Count
+  For Index = Start To ((Start + Count) - 1)
+    Code = AscW(Mid$(Text, Index, 1))
+    If (Code > 32767) Then Code = (Code - 65536)
+    OutBuffer(OutLength) = Code
+    OutLength = (OutLength + 1)
+  Next Index
+End Sub
+
+'Returns what was written into OutBuffer as a String ("" for nothing).
+Private Function FormatOutString() As String
+  If (OutLength > 0) Then
+    FormatOutString = String$(OutLength, 0)
+    Call PlatformCopy(StrPtr(FormatOutString), VarPtr(OutBuffer(0)), (OutLength * 2))
+  End If
+End Function
+
+'Writes a whole number (0 or more) into OutBuffer with zeros in front up to Count digits (FormatPadded).
+Private Sub FormatOutNumber(ByVal Number As Long, ByVal Count As Long)
+  Dim Units(0 To 15) As Long
+  Dim Used As Long
+
+  Do
+    Units(Used) = (48 + (Number Mod 10))
+    Number = (Number \ 10)
+    Used = (Used + 1)
+  Loop While (Number > 0)
+  Do While (Used < Count)
+    Units(Used) = 48
+    Used = (Used + 1)
+  Loop
+  FormatOutRoom Used
+  Do While (Used > 0)
+    Used = (Used - 1)
+    OutBuffer(OutLength) = Units(Used)
+    OutLength = (OutLength + 1)
+  Loop
+End Sub
 
 'Returns how many times a character (Folded: its code, a letter A to Z in lower case) stands in a row at
 'Position, a letter in either case.

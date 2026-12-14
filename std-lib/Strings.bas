@@ -2391,6 +2391,35 @@ End Function
 'Significand gets the digits as a whole number without the zeros at the end, Used how many digits it has, and
 'Exponent the power of ten of the first. The exact value is worked out in decimal: the 53 bits times 2^Power,
 'or times 5^-Power with the point moved, in limbs of 9 digits, so no digit is guessed.
+'Gives a Double's significant digits as CStr writes them (15; without zeros at either end, "" for zero), its
+'point (the value is 0.Digits times 10 ^ Point) and its sign, without writing it as text (Format). Returns False
+'for an infinity or NaN, which have no digits.
+Public Function StringDoubleDigits(ByVal Number As Double, ByRef Digits As String, ByRef Point As Long, ByRef Negative As Boolean) As Boolean
+  Dim Bits As LongLong
+  Dim Field As LongLong
+  Dim Mantissa As LongLong
+  Dim Significand As LongLong
+  Dim Used As Long
+  Dim Exponent As Long
+
+  Call PlatformCopy(VarPtr(Bits), VarPtr(Number), 8)
+  Negative = (Bits < 0)
+  Bits = (Bits And 9223372036854775807)
+  Field = (Bits \ 4503599627370496)
+  Mantissa = (Bits And 4503599627370495)
+  If (Field = 2047) Then Exit Function
+  StringDoubleDigits = True
+  If ((Field = 0) And (Mantissa = 0)) Then
+    Digits = ""
+    Point = 0
+    Negative = False
+    Exit Function
+  End If
+  Call StringFloatDigits(Field, Mantissa, 15, Significand, Used, Exponent)
+  Digits = CStr(Significand)
+  Point = (Exponent + 1)
+End Function
+
 Private Sub StringFloatDigits(ByVal Field As LongLong, ByVal Mantissa As LongLong, ByVal Precision As Long, ByRef Significand As LongLong, ByRef Used As Long, ByRef Exponent As Long)
   Dim Power As Long
   Dim Limbs(0 To 89) As LongLong
@@ -2407,6 +2436,8 @@ Private Sub StringFloatDigits(ByVal Field As LongLong, ByVal Mantissa As LongLon
   Dim Total As Long
   Dim Digits(0 To 16) As Long
   Dim Position As Long
+  Dim Width As Long
+  Dim Place As Long
 
   If (Field = 0) Then
     Power = -1074
@@ -2465,14 +2496,21 @@ Private Sub StringFloatDigits(ByVal Field As LongLong, ByVal Mantissa As LongLon
   Exponent = ((Total - 1) + Point)
   Used = (Precision + 1)
   If (Used > Total) Then Used = Total
-  For Index = 0 To (Used - 1)
-    If (Index < TopDigits) Then
-      Digits(Index) = ((Limbs(Count - 1) \ Tens(TopDigits - 1 - Index)) Mod 10)
-    Else
-      Position = (Index - TopDigits)
-      Digits(Index) = ((Limbs(Count - 2 - (Position \ 9)) \ Tens(8 - (Position Mod 9))) Mod 10)
-    End If
-  Next Index
+  'Each limb's digits taken from the right, by 10 (a division by a constant is a multiplication): the highest
+  'limb has TopDigits of them, every other 9; only the first Used are kept.
+  Index = 0
+  Position = (Count - 1)
+  Width = TopDigits
+  Do While (Index < Used)
+    Value = Limbs(Position)
+    For Place = (Width - 1) To 0 Step -1
+      If ((Index + Place) <= 16) Then Digits(Index + Place) = (Value Mod 10)
+      Value = (Value \ 10)
+    Next Place
+    Index = (Index + Width)
+    Position = (Position - 1)
+    Width = 9
+  Loop
   'Rounded to Precision digits, a 5 up (away from zero, VB6); all nines become 1 and a power of ten more.
   If (Used > Precision) Then
     Used = Precision

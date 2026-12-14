@@ -1,6 +1,6 @@
 Attribute VB_Name = "Module1"
 'Format is fast: 50,000 calls each of ten formats (numbers, sections, dates, named formats, text) take well under
-'1.5 s; each format's last result is written.
+'1 s; each format's last result is written.
 Option Explicit
 
 Private Declare Function GetTickCount Lib "kernel32" () As Long
@@ -38,7 +38,7 @@ Sub Main()
   Measure Moment, "Long Date", Total
   Measure "abc", "@@@@@@", Total
   Ticks = (GetTickCount() - Ticks)
-  If (Ticks < 1500) Then
+  If (Ticks < 1000) Then
     Console.WriteLine "fast: " & CStr(Total)
   Else
     Console.WriteLine "slow: " & CStr(Total) & " in " & CStr(Ticks) & " ms"
