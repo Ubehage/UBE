@@ -3,8 +3,6 @@ Attribute VB_Name = "modCheck"
 'before it is used, and values that fit where they are stored. Links every name to its Dim or procedure.
 Option Explicit
 
-Private Const LONGLONG_LARGEST As String = "9223372036854775807"
-Private Const LONGLONG_SMALLEST_MAGNITUDE As String = "9223372036854775808"
 Private Const MAX_RECORD_SIZE As Long = 2147483632  'the most bytes a record may have: 2 GB less 16 (VB6: 64K)
 Private Const MAX_CONSTANT_STRING As Long = 1048576   'the most characters a String constant may have
 'What a String can do so far, for messages.
@@ -9672,6 +9670,7 @@ Private Function SetNumeric(Unit As SourceUnit, ByVal Node As Long) As Boolean
     Case NODE_NUMBER
       Call ReadNumber(TokenText(Unit, Unit.Nodes(Node).Extra), Value, TypeCode)
       If (TypeCode = TYPE_INTEGER) Then Numeric = NUMERIC_SMALL
+      If (TypeCode = TYPE_LONG128) Then Numeric = TYPE_LONG128
     Case NODE_NAME, NODE_CALL, NODE_INDEX, NODE_MEMBER, NODE_VARIANT_OPERATION
       'A whole array (passed, or for LBound) is no number; members that end in one give where it starts.
       If (Unit.Nodes(Node).Member <> 0) Then
@@ -9754,9 +9753,9 @@ Private Function SetNumeric(Unit As SourceUnit, ByVal Node As Long) As Boolean
       Unit.Nodes(LeftNode).Wanted = TYPE_DOUBLE
       Unit.Nodes(RightNode).Wanted = TYPE_DOUBLE
     Case NODE_INT_DIVIDE, NODE_MOD, NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP
-      If ((LeftNumeric = NUMERIC_SMALL) And (RightNumeric = NUMERIC_SMALL)) Then Numeric = NUMERIC_SMALL
+      Numeric = WholeNumeric(LeftNumeric, RightNumeric)
     Case NODE_NOT
-      If (LeftNumeric = NUMERIC_SMALL) Then Numeric = NUMERIC_SMALL
+      Numeric = WholeNumeric(LeftNumeric, LeftNumeric)
     Case NODE_CONCAT
       If Not KeepAsText(Unit, LeftNode) Then Exit Function
       If Not KeepAsText(Unit, RightNode) Then Exit Function
@@ -9789,14 +9788,24 @@ Private Function KeepAsText(Unit As SourceUnit, ByVal Node As Long) As Boolean
 End Function
 
 'Returns the Numeric (modUnit) of a value of a type: NUMERIC_SMALL for Byte, Integer and Boolean, the type for
-'Single, Double and Currency, else 0.
+'Single, Double, Currency and Long128, else 0.
 Private Function NumericOfType(ByVal TypeCode As Long) As Long
   Select Case TypeCode
     Case TYPE_BYTE, TYPE_INTEGER, TYPE_BOOLEAN
       NumericOfType = NUMERIC_SMALL
-    Case TYPE_SINGLE, TYPE_DOUBLE, TYPE_CURRENCY, TYPE_DATE
+    Case TYPE_SINGLE, TYPE_DOUBLE, TYPE_CURRENCY, TYPE_DATE, TYPE_LONG128
       NumericOfType = TypeCode
   End Select
+End Function
+
+'Returns the Numeric (modUnit) of \, Mod, Not, And, Or, Xor, Eqv or Imp of whole numbers of these Numerics: a
+'Long128 when one is (worked out in 128 bits), NUMERIC_SMALL when both are, else 0.
+Private Function WholeNumeric(ByVal LeftNumeric As Long, ByVal RightNumeric As Long) As Long
+  If ((LeftNumeric = TYPE_LONG128) Or (RightNumeric = TYPE_LONG128)) Then
+    WholeNumeric = TYPE_LONG128
+  ElseIf ((LeftNumeric = NUMERIC_SMALL) And (RightNumeric = NUMERIC_SMALL)) Then
+    WholeNumeric = NUMERIC_SMALL
+  End If
 End Function
 
 'Returns the Numeric (modUnit) of + - * of two operands of these Numerics (VB6), a Date counted as a Double
@@ -9810,8 +9819,8 @@ Private Function CombinedNumeric(ByVal LeftNumeric As Long, ByVal RightNumeric A
     If ((RightNumeric = TYPE_SINGLE) Or (RightNumeric = NUMERIC_SMALL)) Then CombinedNumeric = TYPE_SINGLE Else CombinedNumeric = TYPE_DOUBLE
   ElseIf (RightNumeric = TYPE_SINGLE) Then
     If (LeftNumeric = NUMERIC_SMALL) Then CombinedNumeric = TYPE_SINGLE Else CombinedNumeric = TYPE_DOUBLE
-  ElseIf ((LeftNumeric = NUMERIC_SMALL) And (RightNumeric = NUMERIC_SMALL)) Then
-    CombinedNumeric = NUMERIC_SMALL
+  Else
+    CombinedNumeric = WholeNumeric(LeftNumeric, RightNumeric)
   End If
 End Function
 
@@ -9856,7 +9865,7 @@ End Function
 'anything but 0 (VB6); a Boolean value into a Byte as 255 for True (VB6, measured; owner, 2026-12-13: "255, like
 'VB6"); any other type takes a whole number.
 Private Sub SetStoreWanted(Unit As SourceUnit, ByVal Top As Long, ByVal TypeCode As Long, ByVal Kind As Long)
-  If (IsFloatType(TypeCode) Or (TypeCode = TYPE_BOOLEAN) Or (TypeCode = TYPE_CURRENCY)) Then
+  If (IsFloatType(TypeCode) Or (TypeCode = TYPE_BOOLEAN) Or (TypeCode = TYPE_CURRENCY) Or (TypeCode = TYPE_LONG128)) Then
     Unit.Nodes(Top).Wanted = TypeCode
   ElseIf ((TypeCode = TYPE_BYTE) And (Kind = VALUE_BOOLEAN)) Then
     Unit.Nodes(Top).Wanted = WANTED_BYTE_OF_BOOLEAN
@@ -10139,7 +10148,7 @@ Private Function CheckLen(Unit As SourceUnit, ByVal Node As Long) As Boolean
   CheckLen = True
 End Function
 
-'Checks that a number of an expression that ends at Top fits in a LongLong; the largest negative one only
+'Checks that a number of an expression that ends at Top fits in a Long128; the largest negative one only
 'right after a minus sign. Returns False after recording an error.
 Private Function CheckNumber(Unit As SourceUnit, ByVal Node As Long, ByVal Top As Long) As Boolean
   CheckNumber = CheckNumberValue(Unit, Node, Top, NumberValue(Unit, Node))
@@ -10152,9 +10161,9 @@ Private Function CheckNumberValue(Unit As SourceUnit, ByVal Node As Long, ByVal 
   If (Node < Top) Then Negated = ((Unit.Nodes(Node + 1).Kind = NODE_NEGATE) And (Unit.Nodes(Node + 1).FirstChild = Node))
   'Hex, octal and numbers with a type character were checked when read; a negative one is hex or octal.
   If (Left$(Value, 1) <> "-") Then
-    If Not DigitsFit(Value, Negated, LONGLONG_LARGEST, LONGLONG_SMALLEST_MAGNITUDE) Then
-      SetErrorAt Unit, Unit.Nodes(Node).Token, "The number " & Shortened(Value) & _
-        " is too large: whole numbers go from -9223372036854775808 to 9223372036854775807."
+    If Not DigitsFit(Value, Negated, TypeLargest(TYPE_LONG128), TypeSmallestMagnitude(TYPE_LONG128)) Then
+      SetErrorAt Unit, Unit.Nodes(Node).Token, "The number " & Shortened(Value) & " is too large: whole numbers go from " & _
+        TypeSmallest(TYPE_LONG128) & " to " & TypeLargest(TYPE_LONG128) & " (a Long128)."
       Exit Function
     End If
   End If
@@ -10318,9 +10327,9 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
       Case NODE_NEGATE
         Numeric = LeftNumeric
       Case NODE_INT_DIVIDE, NODE_MOD, NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP
-        If ((LeftNumeric = NUMERIC_SMALL) And (RightNumeric = NUMERIC_SMALL)) Then Numeric = NUMERIC_SMALL
+        Numeric = WholeNumeric(LeftNumeric, RightNumeric)
       Case NODE_NOT
-        If (LeftNumeric = NUMERIC_SMALL) Then Numeric = NUMERIC_SMALL
+        Numeric = WholeNumeric(LeftNumeric, LeftNumeric)
     End Select
     If (IsFloatType(Numeric) And (LeftKind <> VALUE_STRING) And (Unit.Nodes(Node).Kind <> NODE_NEGATE)) Then
       If Not ConstantFloat(Unit, Constant, Unit.Nodes(Node).FirstChild, LeftValue, LeftNumeric, Numeric) Then Exit Function
@@ -10335,6 +10344,7 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
         If Not CheckNumberValue(Unit, Node, Top, Text) Then Exit Function
         Values(Node) = WholeFromDecimal(Text, Overflow)
         If (Code = TYPE_INTEGER) Then Numeric = NUMERIC_SMALL
+        If (Code = TYPE_LONG128) Then Numeric = TYPE_LONG128
       Case NODE_FLOAT
         If IsCurrencyText(TokenText(Unit, Unit.Nodes(Node).Token)) Then
           'Its 1/10000ths (the lexer checked that it fits).
@@ -10489,16 +10499,16 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
         If ((LeftKind = VALUE_BOOLEAN) And (RightKind = VALUE_BOOLEAN)) Then Kinds(Node) = VALUE_BOOLEAN
     End Select
     'A whole number fits 64 bits on the way too, as in a program (owner, 2026-12-14: "accept 64bit as the
-    'limit").
+    'limit"); a Long128's 128 bits (modWhole's own limit).
     Select Case Unit.Nodes(Node).Kind
       Case NODE_NEGATE, NODE_ADD, NODE_SUBTRACT, NODE_MULTIPLY, NODE_INT_DIVIDE
-        If ((Kinds(Node) <> VALUE_STRING) And (Not IsFloatType(Numeric)) And (Numeric <> TYPE_CURRENCY)) Then
+        If ((Kinds(Node) <> VALUE_STRING) And (Not IsFloatType(Numeric)) And (Numeric <> TYPE_CURRENCY) And (Numeric <> TYPE_LONG128)) Then
           If Not WholeIsBetween(Values(Node), TypeSmallest(TYPE_LONGLONG), TypeLargest(TYPE_LONGLONG)) Then Overflow = True
         End If
     End Select
     If Overflow Then
       SetErrorAt Unit, Unit.Nodes(Node).Token, "The value of " & ConstantTitle(Unit, Constant) & _
-        " is too large: it goes beyond 64 bits while it is worked out (VB6: Overflow)."
+        " is too large: it goes beyond 64 bits (128 with a Long128) while it is worked out (VB6: Overflow)."
       Exit Function
     End If
   Next Node
@@ -10591,8 +10601,10 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
       TypeCode = TYPE_INTEGER
     ElseIf WholeIsBetween(Values(Top), TypeSmallest(TYPE_LONG), TypeLargest(TYPE_LONG)) Then
       TypeCode = TYPE_LONG
-    Else
+    ElseIf WholeIsBetween(Values(Top), TypeSmallest(TYPE_LONGLONG), TypeLargest(TYPE_LONGLONG)) Then
       TypeCode = TYPE_LONGLONG
+    Else
+      TypeCode = TYPE_LONG128
     End If
   End If
   If (TypeCode = TYPE_BOOLEAN) Then

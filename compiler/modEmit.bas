@@ -508,6 +508,9 @@ Public Function EmitShared(ByVal UsesDivide As Boolean) As String
   AddLine State, "declare {i64, i1} @llvm.sadd.with.overflow.i64(i64, i64)"
   AddLine State, "declare {i64, i1} @llvm.ssub.with.overflow.i64(i64, i64)"
   AddLine State, "declare {i64, i1} @llvm.smul.with.overflow.i64(i64, i64)"
+  AddLine State, "declare {i128, i1} @llvm.sadd.with.overflow.i128(i128, i128)"
+  AddLine State, "declare {i128, i1} @llvm.ssub.with.overflow.i128(i128, i128)"
+  AddLine State, "declare {i128, i1} @llvm.smul.with.overflow.i128(i128, i128)"
   AddLine State, "declare ptr @llvm.frameaddress.p0(i32)"
   AddLine State, "declare double @llvm.fabs.f64(double)"
   AddLine State, "declare double @llvm.sqrt.f64(double)"
@@ -516,15 +519,86 @@ Public Function EmitShared(ByVal UsesDivide As Boolean) As String
   AddLine State, "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)"
   AddLine State, "declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)"
   EmitStringFreeRoutine State
-  If UsesDivide Then EmitDivideRoutine State
+  If UsesDivide Then
+    EmitDivideRoutine State
+    EmitDivide128Routine State
+  End If
   EmitArrayRoutines State
   EmitCurrencyRoutines State
+  EmitLong128Routines State
   EmitObjectRoutines State
   EmitCollectorRoutines State
   EmitLateRoutine State
   ReDim Preserve State.Lines(0 To (State.Count - 1)) As String
   EmitShared = Join(State.Lines, vbLf) & vbLf
 End Function
+
+'Writes the conversions between a Long128 and a Double, without the C library calls LLVM would make of them.
+'@ube.long128.todouble(v): a value that fits 64 bits converts with the processor; a larger one keeps its top 64
+'bits with a 1 in the lowest when any bit below them is 1 (so the one rounding to 53 bits is the exact value's,
+'half to even), converted and multiplied by 2 to the bits dropped (exact). @ube.long128.fromdouble(d): d is a
+'whole Double from -2^127 to below 2^127 (EmitConvert rounds and checks it); below 2^63 the processor converts
+'it, above it is its 53 bits shifted into place, with its sign.
+Private Sub EmitLong128Routines(State As EmitState)
+  AddLine State, ""
+  AddLine State, "declare i128 @llvm.ctlz.i128(i128, i1)"
+  AddLine State, "define internal double @ube.long128.todouble(i128 %v) {"
+  AddLine State, "entry:"
+  AddLine State, "  %small = trunc i128 %v to i64"
+  AddLine State, "  %back = sext i64 %small to i128"
+  AddLine State, "  %fits = icmp eq i128 %back, %v"
+  AddLine State, "  br i1 %fits, label %direct, label %large"
+  AddLine State, "direct:"
+  AddLine State, "  %direct.value = sitofp i64 %small to double"
+  AddLine State, "  ret double %direct.value"
+  AddLine State, "large:"
+  AddLine State, "  %negative = icmp slt i128 %v, 0"
+  AddLine State, "  %minus = sub i128 0, %v"
+  AddLine State, "  %size = select i1 %negative, i128 %minus, i128 %v"
+  AddLine State, "  %zeros = call i128 @llvm.ctlz.i128(i128 %size, i1 true)"
+  AddLine State, "  %dropped = sub i128 64, %zeros"
+  AddLine State, "  %top.wide = lshr i128 %size, %dropped"
+  AddLine State, "  %top = trunc i128 %top.wide to i64"
+  AddLine State, "  %unit = shl i128 1, %dropped"
+  AddLine State, "  %mask = sub i128 %unit, 1"
+  AddLine State, "  %rest = and i128 %size, %mask"
+  AddLine State, "  %sticky = icmp ne i128 %rest, 0"
+  AddLine State, "  %sticky.bit = zext i1 %sticky to i64"
+  AddLine State, "  %kept = or i64 %top, %sticky.bit"
+  AddLine State, "  %kept.value = uitofp i64 %kept to double"
+  AddLine State, "  %dropped.small = trunc i128 %dropped to i64"
+  AddLine State, "  %scale.exponent = add i64 %dropped.small, 1023"
+  AddLine State, "  %scale.bits = shl i64 %scale.exponent, 52"
+  AddLine State, "  %scale = bitcast i64 %scale.bits to double"
+  AddLine State, "  %large.size = fmul double %kept.value, %scale"
+  AddLine State, "  %large.minus = fneg double %large.size"
+  AddLine State, "  %large.value = select i1 %negative, double %large.minus, double %large.size"
+  AddLine State, "  ret double %large.value"
+  AddLine State, "}"
+  AddLine State, "define internal i128 @ube.long128.fromdouble(double %d) {"
+  AddLine State, "entry:"
+  AddLine State, "  %bits = bitcast double %d to i64"
+  AddLine State, "  %negative = icmp slt i64 %bits, 0"
+  AddLine State, "  %exponent.raw = lshr i64 %bits, 52"
+  AddLine State, "  %exponent = and i64 %exponent.raw, 2047"
+  AddLine State, "  %small = icmp ult i64 %exponent, 1086"
+  AddLine State, "  br i1 %small, label %direct, label %large"
+  AddLine State, "direct:"
+  AddLine State, "  %direct.whole = fptosi double %d to i64"
+  AddLine State, "  %direct.value = sext i64 %direct.whole to i128"
+  AddLine State, "  ret i128 %direct.value"
+  AddLine State, "large:"
+  AddLine State, "  %fraction = and i64 %bits, 4503599627370495"
+  AddLine State, "  %digits = or i64 %fraction, 4503599627370496"
+  AddLine State, "  %shift = sub i64 %exponent, 1075"
+  AddLine State, "  %digits.wide = zext i64 %digits to i128"
+  AddLine State, "  %shift.wide = zext i64 %shift to i128"
+  AddLine State, "  %size = shl i128 %digits.wide, %shift.wide"
+  AddLine State, "  %minus = sub i128 0, %size"
+  AddLine State, "  %large.value = select i1 %negative, i128 %minus, i128 %size"
+  AddLine State, "  ret i128 %large.value"
+  AddLine State, "}"
+End Sub
 
 'Writes @ube.string.free(ctx, text, free): StringFree (free) for a String, nothing for 0. Only its test of 0 is
 'inlined where it is called (most Strings freed are 0, and the call alone cost more than the freeing); the call
@@ -3222,7 +3296,7 @@ Private Function CallsMayRaise(State As EmitState, ByVal First As Long, ByVal Fi
         Callee = Mid$(State.Lines(Line), (InStrRev(State.Lines(Line), "ptr @") + 4))
         Callee = Left$(Callee, (InStr(Callee & ")", ")") - 1))
         If (InStr(Frees, " " & Callee & ".frame ") = 0) Then Frees = Frees & Callee & ".frame "
-      ElseIf ((Left$(Callee, 11) = "@ube.array.") Or (Callee = "@ube.divide") Or (Left$(Callee, 10) = "@ube.heap.") Or (Left$(Callee, 13) = "@ube.library.") Or (Callee = "@ube.obj.addref") Or (Callee = "@ube.obj.release")) Then
+      ElseIf ((Left$(Callee, 11) = "@ube.array.") Or (Callee = "@ube.divide") Or (Callee = "@ube.divide128") Or(Left$(Callee, 10) = "@ube.heap.") Or (Left$(Callee, 13) = "@ube.library.") Or (Callee = "@ube.obj.addref") Or (Callee = "@ube.obj.release")) Then
         'Never sets it, or puts it back as it was.
       ElseIf IsProcedureName(Callee) Then
         If AfterCall Then
@@ -6289,7 +6363,7 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
     AddLine State, "  " & Fits & " = and i1 " & Fits & ".low, " & Fits & ".high"
     AddLine State, "  br i1 " & Fits & ", label %" & Prefix & ".store, label %" & Prefix & ".overflow"
     AddLine State, Prefix & ".store:"
-    AddLine State, "  " & Fits & ".value = trunc i128 " & Value & " to " & IRType(TargetType)
+    EmitNarrow State, Fits & ".value", Value, TargetType
   End If
   Target = StoreAddress(Unit, State, Statement, Target, Prefix)
   AddLine State, "  store " & IRType(TargetType) & " " & Fits & ".value, ptr " & Target
@@ -6629,7 +6703,7 @@ Private Sub EmitExpressionPart(Unit As SourceUnit, State As EmitState, ByVal Fir
           If (Len(Operation) > 0) Then
             State.Values(Node) = Operation
           Else
-            EmitChecked State, Node, "ssub", "0", State.Values(Unit.Nodes(Node).FirstChild), Prefix
+            EmitChecked State, Node, "ssub", "0", State.Values(Unit.Nodes(Node).FirstChild), (Unit.Nodes(Node).Numeric = TYPE_LONG128), Prefix
             If (Unit.Nodes(Node).Numeric = TYPE_CURRENCY) Then EmitCurrencyFits State, State.Values(Node), Prefix
           End If
         End If
@@ -6652,7 +6726,7 @@ Private Sub EmitExpressionPart(Unit As SourceUnit, State As EmitState, ByVal Fir
         ElseIf ((Unit.Nodes(Node).Numeric = TYPE_CURRENCY) And (Operation = "smul")) Then
           EmitCurrencyMultiply Unit, State, Node, Prefix
         Else
-          EmitChecked State, Node, Operation, State.Values(Unit.Nodes(Node).FirstChild), State.Values(Unit.Nodes(Node).LastChild), Prefix
+          EmitChecked State, Node, Operation, State.Values(Unit.Nodes(Node).FirstChild), State.Values(Unit.Nodes(Node).LastChild), (Unit.Nodes(Node).Numeric = TYPE_LONG128), Prefix
           If (Unit.Nodes(Node).Numeric = TYPE_CURRENCY) Then EmitCurrencyFits State, State.Values(Node), Prefix
         End If
       Case NODE_INT_DIVIDE, NODE_MOD
@@ -6973,20 +7047,24 @@ Private Sub EmitLogic(Unit As SourceUnit, State As EmitState, ByVal Node As Long
 End Sub
 
 'Returns the value of a minus sign before a whole number written in the source, as one constant: so
-'-9223372036854775808 is the smallest LongLong though its number alone does not fit 64 bits. Returns "" when
+'-9223372036854775808 is the smallest LongLong though its number alone does not fit 64 bits (it is a Long128),
+'and -170141183460469231731687303715884105728 the smallest Long128. Returns "" when
 'the negated node is no such number or its negation does not fit 64 bits (-&H8000000000000000, error 6 when
 'the program runs).
 Private Function NegatedNumber(Unit As SourceUnit, State As EmitState, ByVal Node As Long) As String
   Dim Value As String
+  Dim Limit As Long
 
   If (Unit.Nodes(Unit.Nodes(Node).FirstChild).Kind <> NODE_NUMBER) Then Exit Function
   If (Unit.Nodes(Node).Numeric = TYPE_CURRENCY) Then Exit Function
   Value = State.Values(Unit.Nodes(Node).FirstChild)
+  'A Long128 number (one beyond the largest LongLong) up to a Long128's limits, any other a LongLong's.
+  If (Unit.Nodes(Node).Numeric = TYPE_LONG128) Then Limit = TYPE_LONG128 Else Limit = TYPE_LONGLONG
   If (Value = "0") Then
     NegatedNumber = "0"
   ElseIf (Left$(Value, 1) = "-") Then
-    If DecimalAtMost(Mid$(Value, 2), TypeLargest(TYPE_LONGLONG)) Then NegatedNumber = Mid$(Value, 2)
-  ElseIf DecimalAtMost(Value, TypeSmallestMagnitude(TYPE_LONGLONG)) Then
+    If DecimalAtMost(Mid$(Value, 2), TypeLargest(Limit)) Then NegatedNumber = Mid$(Value, 2)
+  ElseIf DecimalAtMost(Value, TypeSmallestMagnitude(Limit)) Then
     NegatedNumber = "-" & Value
   End If
 End Function
@@ -6994,11 +7072,21 @@ End Function
 'Writes one whole-number operation (sadd, ssub or smul) with an overflow check and sets the node's IR value to
 'its result. Whole numbers fit 64 bits on the way too (owner, 2026-12-14: "accept 64bit as the limit"), so the
 'operation is done in 64 bits and a result beyond them is error 6 (the statement's overflow exit). The values
-'are i128 that fit 64 bits, and so is the result.
-Private Sub EmitChecked(State As EmitState, ByVal Node As Long, ByVal Operation As String, ByVal LeftValue As String, ByVal RightValue As String, ByVal Prefix As String)
+'are i128 that fit 64 bits, and so is the result. With a Long128 (Wide; owner, 2026-12-14: "we introduce a new
+'128bit integer") the operation is done in 128 bits, error 6 beyond them.
+Private Sub EmitChecked(State As EmitState, ByVal Node As Long, ByVal Operation As String, ByVal LeftValue As String, ByVal RightValue As String, ByVal Wide As Boolean, ByVal Prefix As String)
   Dim Name As String
 
   Name = NewTemp(State)
+  If Wide Then
+    AddLine State, "  " & Name & ".pair = call {i128, i1} @llvm." & Operation & ".with.overflow.i128(i128 " & LeftValue & ", i128 " & RightValue & ")"
+    AddLine State, "  " & Name & " = extractvalue {i128, i1} " & Name & ".pair, 0"
+    AddLine State, "  " & Name & ".overflow = extractvalue {i128, i1} " & Name & ".pair, 1"
+    AddLine State, "  br i1 " & Name & ".overflow, label %" & Prefix & ".overflow, label %" & Mid$(Name, 2) & ".fine"
+    AddLine State, Mid$(Name, 2) & ".fine:"
+    State.Values(Node) = Name
+    Exit Sub
+  End If
   AddLine State, "  " & Name & ".left = trunc i128 " & LeftValue & " to i64"
   AddLine State, "  " & Name & ".right = trunc i128 " & RightValue & " to i64"
   AddLine State, "  " & Name & ".pair = call {i64, i1} @llvm." & Operation & ".with.overflow.i64(i64 " & Name & ".left, i64 " & Name & ".right)"
@@ -7133,7 +7221,7 @@ Private Sub EmitArgument(Unit As SourceUnit, State As EmitState, ByVal Node As L
     AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
     AddLine State, "  br i1 " & Name & ".fits, label %" & Mid$(Name, 2) & ".pass, label %" & Prefix & ".overflow"
     AddLine State, Mid$(Name, 2) & ".pass:"
-    AddLine State, "  " & Name & " = trunc i128 " & Value & " to " & IRType(TypeCode)
+    EmitNarrow State, Name, Value, TypeCode
   End If
   If (Unit.Nodes(Unit.Nodes(Node).Link).Link = PARAMETER_BYREF) Then
     Copy = "%c" & CStr(Node)
@@ -7980,9 +8068,6 @@ Private Sub EmitArrayBound(Unit As SourceUnit, State As EmitState, ByVal Node As
   State.Values(Node) = Result
 End Sub
 
-'Writes a \ or Mod: division by 0 jumps to the statement's exit Prefix.zero (error 11), a quotient that does
-'not fit 64 bits to Prefix.overflow (error 6). The work is done by UBE's own routine @ube.divide, so no
-'C library is needed. Sets the node's IR value to the quotient (\) or the remainder (Mod).
 'Writes + - or * of Singles or Doubles (Operation: fadd, fsub or fmul; the node's Numeric says which type).
 'A result too large for its type is error 6 (VB6).
 Private Sub EmitFloatArithmetic(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Operation As String, ByVal Prefix As String)
@@ -8048,8 +8133,9 @@ End Sub
 '(Wanted, modUnit), and makes that its value. A whole number becomes a Single or Double through 64 bits (error 6
 'when it does not fit a LongLong); a Single becomes a Double; a Double becomes a Single (error 6 when it is too
 'large for one; VB6 stores infinity); a Single or Double becomes -1 or 0 for a Boolean (0 only for 0), or a
-'whole number rounded half to even, as VB6 rounds (error 6 when that does not fit a LongLong). No 128-bit
-'conversion is used: LLVM makes those calls of a C library, which programs do not have. Rounding adds and takes
+'whole number rounded half to even, as VB6 rounds (error 6 when that does not fit a LongLong). A Long128 converts
+'both ways through @ube.long128.todouble and .fromdouble (error 6 beyond a Long128), never through LLVM's 128-bit
+'conversions: LLVM makes those calls of a C library, which programs do not have. Rounding adds and takes
 'away 2^52, which the processor rounds half to even (roundeven is a library call on older processors too). A Date
 'converts as the Double it is; a value becomes a Date as a Double, and error 6 when that is not a date.
 Private Sub EmitConvert(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
@@ -8071,6 +8157,13 @@ Private Sub EmitConvert(Unit As SourceUnit, State As EmitState, ByVal Node As Lo
     Name = Value
   ElseIf ((Numeric = TYPE_CURRENCY) Or (Target = TYPE_CURRENCY)) Then
     EmitCurrencyConvert State, Name, Value, Numeric, Target, Prefix
+  ElseIf (Numeric = TYPE_LONG128) Then
+    If (Target = TYPE_SINGLE) Then
+      AddLine State, "  " & Name & ".double = call double @ube.long128.todouble(i128 " & Value & ")"
+      AddLine State, "  " & Name & " = fptrunc double " & Name & ".double to float"
+    Else
+      AddLine State, "  " & Name & " = call double @ube.long128.todouble(i128 " & Value & ")"
+    End If
   ElseIf Not IsFloatType(Numeric) Then
     AddLine State, "  " & Name & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TYPE_LONGLONG)
     AddLine State, "  " & Name & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TYPE_LONGLONG)
@@ -8099,14 +8192,24 @@ Private Sub EmitConvert(Unit As SourceUnit, State As EmitState, ByVal Node As Lo
     AddLine State, "  " & Name & ".even = fsub double " & Name & ".up, 0x4330000000000000"
     AddLine State, "  " & Name & ".signed = call double @llvm.copysign.f64(double " & Name & ".even, double " & Value & ")"
     AddLine State, "  " & Name & ".rounded = select i1 " & Name & ".large, double " & Value & ", double " & Name & ".signed"
-    'From -2^63 to below 2^63 (not a number fails both).
-    AddLine State, "  " & Name & ".low = fcmp oge double " & Name & ".rounded, 0xC3E0000000000000"
-    AddLine State, "  " & Name & ".high = fcmp olt double " & Name & ".rounded, 0x43E0000000000000"
+    If (Target = TYPE_LONG128) Then
+      'From -2^127 to below 2^127 (not a number fails both).
+      AddLine State, "  " & Name & ".low = fcmp oge double " & Name & ".rounded, 0xC7E0000000000000"
+      AddLine State, "  " & Name & ".high = fcmp olt double " & Name & ".rounded, 0x47E0000000000000"
+    Else
+      'From -2^63 to below 2^63 (not a number fails both).
+      AddLine State, "  " & Name & ".low = fcmp oge double " & Name & ".rounded, 0xC3E0000000000000"
+      AddLine State, "  " & Name & ".high = fcmp olt double " & Name & ".rounded, 0x43E0000000000000"
+    End If
     AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
     AddLine State, "  br i1 " & Name & ".fits, label %" & Mid$(Name, 2) & ".convert, label %" & Prefix & ".overflow"
     AddLine State, Mid$(Name, 2) & ".convert:"
-    AddLine State, "  " & Name & ".whole = fptosi double " & Name & ".rounded to i64"
-    AddLine State, "  " & Name & " = sext i64 " & Name & ".whole to i128"
+    If (Target = TYPE_LONG128) Then
+      AddLine State, "  " & Name & " = call i128 @ube.long128.fromdouble(double " & Name & ".rounded)"
+    Else
+      AddLine State, "  " & Name & ".whole = fptosi double " & Name & ".rounded to i64"
+      AddLine State, "  " & Name & " = sext i64 " & Name & ".whole to i128"
+    End If
   End If
   If (Wanted = TYPE_DATE) Then EmitDateFits State, Name, Prefix
   State.Values(Node) = Name
@@ -8199,9 +8302,14 @@ Private Sub EmitCurrencyMultiply(Unit As SourceUnit, State As EmitState, ByVal N
   State.Values(Node) = Name
 End Sub
 
+'Writes a \ or Mod: division by 0 jumps to the statement's exit Prefix.zero (error 11), a quotient that does
+'not fit 64 bits (128 for a Long128) to Prefix.overflow (error 6). The work is done by UBE's own routines
+'@ube.divide and @ube.divide128, so no C library is needed. Sets the node's IR value to the quotient (\) or
+'the remainder (Mod).
 Private Sub EmitDivision(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
   Dim Name As String
   Dim Divisor As String
+  Dim Routine As String
 
   State.UsesDivide = True
   Name = NewTemp(State)
@@ -8209,7 +8317,8 @@ Private Sub EmitDivision(Unit As SourceUnit, State As EmitState, ByVal Node As L
   AddLine State, "  " & Name & ".byzero = icmp eq i128 " & Divisor & ", 0"
   AddLine State, "  br i1 " & Name & ".byzero, label %" & Prefix & ".zero, label %" & Mid$(Name, 2) & ".divide"
   AddLine State, Mid$(Name, 2) & ".divide:"
-  AddLine State, "  " & Name & ".all = call {i128, i128, i1} @ube.divide(i128 " & State.Values(Unit.Nodes(Node).FirstChild) & ", i128 " & Divisor & ")"
+  If (Unit.Nodes(Node).Numeric = TYPE_LONG128) Then Routine = "@ube.divide128" Else Routine = "@ube.divide"
+  AddLine State, "  " & Name & ".all = call {i128, i128, i1} " & Routine & "(i128 " & State.Values(Unit.Nodes(Node).FirstChild) & ", i128 " & Divisor & ")"
   If (Unit.Nodes(Node).Kind = NODE_MOD) Then
     'The remainder always fits, also for the smallest value Mod -1 (0).
     AddLine State, "  " & Name & " = extractvalue {i128, i128, i1} " & Name & ".all, 1"
@@ -8254,6 +8363,83 @@ Private Sub EmitDivideRoutine(State As EmitState)
   AddLine State, "  %all.2 = insertvalue " & RESULT & " %all.1, i128 %r.wide, 1"
   AddLine State, "  %all.3 = insertvalue " & RESULT & " %all.2, i1 false, 2"
   AddLine State, "  ret " & RESULT & " %all.3"
+  AddLine State, "}"
+End Sub
+
+'Writes @ube.divide128(a, b), the \ and Mod of a Long128: a \ b (cut toward 0), a Mod b (with the sign of a)
+'and whether the quotient overflows (only the smallest Long128 \ -1). b is never 0. Values that fit 64 bits use
+'the processor's division; larger ones a long division of 128 steps on the sizes, signed afterwards (LLVM's own
+'128-bit division is a call of a C library, which programs do not have).
+Private Sub EmitDivide128Routine(State As EmitState)
+  Const RESULT As String = "{i128, i128, i1}"
+
+  AddLine State, ""
+  AddLine State, "define internal " & RESULT & " @ube.divide128(i128 %a, i128 %b) {"
+  AddLine State, "entry:"
+  AddLine State, "  %byminusone = icmp eq i128 %b, -1"
+  AddLine State, "  br i1 %byminusone, label %negate, label %choose"
+  AddLine State, "negate:"
+  AddLine State, "  %negated = call {i128, i1} @llvm.ssub.with.overflow.i128(i128 0, i128 %a)"
+  AddLine State, "  %negated.value = extractvalue {i128, i1} %negated, 0"
+  AddLine State, "  %negated.overflow = extractvalue {i128, i1} %negated, 1"
+  AddLine State, "  %negated.1 = insertvalue " & RESULT & " undef, i128 %negated.value, 0"
+  AddLine State, "  %negated.2 = insertvalue " & RESULT & " %negated.1, i128 0, 1"
+  AddLine State, "  %negated.3 = insertvalue " & RESULT & " %negated.2, i1 %negated.overflow, 2"
+  AddLine State, "  ret " & RESULT & " %negated.3"
+  AddLine State, "choose:"
+  AddLine State, "  %a.small = trunc i128 %a to i64"
+  AddLine State, "  %a.back = sext i64 %a.small to i128"
+  AddLine State, "  %a.fits = icmp eq i128 %a.back, %a"
+  AddLine State, "  %b.small = trunc i128 %b to i64"
+  AddLine State, "  %b.back = sext i64 %b.small to i128"
+  AddLine State, "  %b.fits = icmp eq i128 %b.back, %b"
+  AddLine State, "  %both.fit = and i1 %a.fits, %b.fits"
+  AddLine State, "  br i1 %both.fit, label %fast, label %slow"
+  AddLine State, "fast:"
+  AddLine State, "  %fast.q = sdiv i64 %a.small, %b.small"
+  AddLine State, "  %fast.r = srem i64 %a.small, %b.small"
+  AddLine State, "  %fast.qw = sext i64 %fast.q to i128"
+  AddLine State, "  %fast.rw = sext i64 %fast.r to i128"
+  AddLine State, "  %fast.1 = insertvalue " & RESULT & " undef, i128 %fast.qw, 0"
+  AddLine State, "  %fast.2 = insertvalue " & RESULT & " %fast.1, i128 %fast.rw, 1"
+  AddLine State, "  %fast.3 = insertvalue " & RESULT & " %fast.2, i1 false, 2"
+  AddLine State, "  ret " & RESULT & " %fast.3"
+  AddLine State, "slow:"
+  AddLine State, "  %a.negative = icmp slt i128 %a, 0"
+  AddLine State, "  %b.negative = icmp slt i128 %b, 0"
+  AddLine State, "  %a.minus = sub i128 0, %a"
+  AddLine State, "  %b.minus = sub i128 0, %b"
+  AddLine State, "  %a.size = select i1 %a.negative, i128 %a.minus, i128 %a"
+  AddLine State, "  %b.size = select i1 %b.negative, i128 %b.minus, i128 %b"
+  AddLine State, "  br label %step"
+  AddLine State, "step:"
+  AddLine State, "  %bit = phi i32 [127, %slow], [%bit.next, %step]"
+  AddLine State, "  %q = phi i128 [0, %slow], [%q.next, %step]"
+  AddLine State, "  %r = phi i128 [0, %slow], [%r.next, %step]"
+  AddLine State, "  %bit.wide = zext i32 %bit to i128"
+  AddLine State, "  %a.shifted = lshr i128 %a.size, %bit.wide"
+  AddLine State, "  %a.bit = and i128 %a.shifted, 1"
+  AddLine State, "  %r.shifted = shl i128 %r, 1"
+  AddLine State, "  %r.with = or i128 %r.shifted, %a.bit"
+  AddLine State, "  %r.enough = icmp uge i128 %r.with, %b.size"
+  AddLine State, "  %r.less = sub i128 %r.with, %b.size"
+  AddLine State, "  %r.next = select i1 %r.enough, i128 %r.less, i128 %r.with"
+  AddLine State, "  %q.one = zext i1 %r.enough to i128"
+  AddLine State, "  %q.bit = shl i128 %q.one, %bit.wide"
+  AddLine State, "  %q.next = or i128 %q, %q.bit"
+  AddLine State, "  %bit.next = sub i32 %bit, 1"
+  AddLine State, "  %bit.done = icmp eq i32 %bit, 0"
+  AddLine State, "  br i1 %bit.done, label %signs, label %step"
+  AddLine State, "signs:"
+  AddLine State, "  %q.flip = xor i1 %a.negative, %b.negative"
+  AddLine State, "  %q.minus = sub i128 0, %q.next"
+  AddLine State, "  %q.signed = select i1 %q.flip, i128 %q.minus, i128 %q.next"
+  AddLine State, "  %r.minus = sub i128 0, %r.next"
+  AddLine State, "  %r.signed = select i1 %a.negative, i128 %r.minus, i128 %r.next"
+  AddLine State, "  %slow.1 = insertvalue " & RESULT & " undef, i128 %q.signed, 0"
+  AddLine State, "  %slow.2 = insertvalue " & RESULT & " %slow.1, i128 %r.signed, 1"
+  AddLine State, "  %slow.3 = insertvalue " & RESULT & " %slow.2, i1 false, 2"
+  AddLine State, "  ret " & RESULT & " %slow.3"
   AddLine State, "}"
 End Sub
 
@@ -8527,7 +8713,16 @@ Private Sub EmitForNext(Unit As SourceUnit, State As EmitState, ByVal LoopNode A
     Exit Sub
   End If
   AddLine State, "  %" & Label & ".nextstep = load i128, ptr %" & Label & ".stepp"
-  AddLine State, "  %" & Label & ".next = add i128 " & Counter & ", %" & Label & ".nextstep"
+  If (Unit.Nodes(Unit.Nodes(LoopNode).Link).Flags = TYPE_LONG128) Then
+    'A Long128 fills the 128 bits, so the overflow of the add itself is error 6 (EmitStore's overflow exit).
+    AddLine State, "  %" & Label & ".nextpair = call {i128, i1} @llvm.sadd.with.overflow.i128(i128 " & Counter & ", i128 %" & Label & ".nextstep)"
+    AddLine State, "  %" & Label & ".next = extractvalue {i128, i1} %" & Label & ".nextpair, 0"
+    AddLine State, "  %" & Label & ".nextover = extractvalue {i128, i1} %" & Label & ".nextpair, 1"
+    AddLine State, "  br i1 %" & Label & ".nextover, label %" & Label & ".count.overflow, label %" & Label & ".nextfine"
+    AddLine State, Label & ".nextfine:"
+  Else
+    AddLine State, "  %" & Label & ".next = add i128 " & Counter & ", %" & Label & ".nextstep"
+  End If
   EmitStore Unit, State, "%" & Label & ".next", Unit.Nodes(LoopNode).Link, Label & ".count", Label & ".end"
   AddLine State, "  br label %" & Label & ".head"
 End Sub
@@ -8549,7 +8744,7 @@ Private Sub EmitStore(Unit As SourceUnit, State As EmitState, ByVal Value As Str
 
   TypeCode = Unit.Nodes(Declaration).Flags
   EmitCheckFits State, Value, TypeCode, Prefix, ErrorLabel
-  AddLine State, "  %" & Prefix & ".value = trunc i128 " & Value & " to " & IRType(TypeCode)
+  EmitNarrow State, "%" & Prefix & ".value", Value, TypeCode
   AddLine State, "  store " & IRType(TypeCode) & " %" & Prefix & ".value, ptr " & VariableName(Unit, Declaration)
 End Sub
 
@@ -9798,9 +9993,9 @@ Private Function ZeroOf(ByVal TypeCode As Long) As String
 End Function
 
 'Returns a value of a type just loaded (Name) as an expression gives it: a whole number widened to 128 bits
-'(Byte has no sign), a Single or Double as it is.
+'(Byte has no sign), a Long128, Single or Double as it is.
 Private Function Widened(State As EmitState, ByVal Name As String, ByVal TypeCode As Long) As String
-  If IsFloatType(TypeCode) Then
+  If (IsFloatType(TypeCode) Or (TypeCode = TYPE_LONG128)) Then
     Widened = Name
     Exit Function
   End If
@@ -9811,6 +10006,16 @@ Private Function Widened(State As EmitState, ByVal Name As String, ByVal TypeCod
   End If
   Widened = Name & ".wide"
 End Function
+
+'Writes Name, a 128-bit value (Value, already checked to fit) made the IR type of a whole-number type: cut
+'to its size, or the same for a Long128 (LLVM has no trunc to the same size).
+Private Sub EmitNarrow(State As EmitState, ByVal Name As String, ByVal Value As String, ByVal TypeCode As Long)
+  If (TypeCode = TYPE_LONG128) Then
+    AddLine State, "  " & Name & " = bitcast i128 " & Value & " to i128"
+  Else
+    AddLine State, "  " & Name & " = trunc i128 " & Value & " to " & IRType(TypeCode)
+  End If
+End Sub
 
 'Returns a new %t name for an IR value.
 Private Function NewTemp(State As EmitState) As String

@@ -17,7 +17,8 @@ Private Const LARGEST_64_BITS As String = "18446744073709551615"
 'with a sign: up to 16 bits they are an Integer (&HFFFF = -1), up to 32 bits a Long (&HFFFFFFFF = -1), and
 'a type character sets the size (&HFFFF& = 65535); UBE goes on to 64 bits, a LongLong, where VB6 stops.
 'A decimal number without a type character is not checked against a range here: after a minus sign it may
-'be one beyond the largest LongLong.
+'be one beyond the largest Long128. One too large for a LongLong is a Long128 (UBE), also
+'9223372036854775808, whose negation is the smallest LongLong.
 Public Function ReadNumber(ByVal Text As String, ByRef Value As String, ByRef TypeCode As Long) As String
   Dim Body As String
   Dim Suffix As Long
@@ -43,8 +44,10 @@ Public Function ReadNumber(ByVal Text As String, ByRef Value As String, ByRef Ty
         TypeCode = TYPE_INTEGER
       ElseIf DecimalAtMost(Value, TypeLargest(TYPE_LONG)) Then
         TypeCode = TYPE_LONG
-      Else
+      ElseIf DecimalAtMost(Value, TypeLargest(TYPE_LONGLONG)) Then
         TypeCode = TYPE_LONGLONG
+      Else
+        TypeCode = TYPE_LONG128
       End If
     ElseIf Not DecimalAtMost(Value, TypeLargest(Suffix)) Then
       ReadNumber = TooLargeForSuffix(Text, Suffix)

@@ -19,6 +19,7 @@ Public Const TYPE_DATE As Long = 12       'VB6's Date: a Double of days since 18
                                           '2958465.99..., 100-01-01 to 9999-12-31 23:59:59); stored and worked out as a Double
 Public Const TYPE_OBJECT As Long = 13     'a reference to an object of a class: its address (64 bits), 0 for Nothing; the Dim's
                                           'Record names its NODE_CLASS, or is 0 for As Object (any class)
+Public Const TYPE_LONG128 As Long = 14    'a whole number of 128 bits (UBE's own); arithmetic with one is done in 128 bits
 
 'Returns the type a type name stands for (TYPE_NONE when UBE does not know it). FoldedName is lower case.
 Public Function TypeFromName(ByVal FoldedName As String) As Long
@@ -31,6 +32,8 @@ Public Function TypeFromName(ByVal FoldedName As String) As Long
       TypeFromName = TYPE_LONG
     Case "longlong"
       TypeFromName = TYPE_LONGLONG
+    Case "long128"
+      TypeFromName = TYPE_LONG128
     Case "boolean"
       TypeFromName = TYPE_BOOLEAN
     Case "longptr"
@@ -67,6 +70,8 @@ Public Function TypeTitle(ByVal TypeCode As Long, ByVal WithArticle As Boolean) 
       TypeTitle = "Long"
     Case TYPE_LONGLONG
       TypeTitle = "LongLong"
+    Case TYPE_LONG128
+      TypeTitle = "Long128"
     Case TYPE_LONGPTR
       TypeTitle = "LongPtr"
     Case TYPE_BOOLEAN
@@ -102,6 +107,8 @@ Public Function TypeBits(ByVal TypeCode As Long) As Long
       TypeBits = 64
     Case TYPE_SINGLE
       TypeBits = 32
+    Case TYPE_LONG128
+      TypeBits = 128
     Case TYPE_BOOLEAN
       TypeBits = 16
   End Select
@@ -128,6 +135,8 @@ Public Function TypeLargest(ByVal TypeCode As Long) As String
       TypeLargest = "2147483647"
     Case TYPE_LONGLONG, TYPE_LONGPTR, TYPE_CURRENCY
       TypeLargest = "9223372036854775807"
+    Case TYPE_LONG128
+      TypeLargest = "170141183460469231731687303715884105727"
     Case TYPE_BOOLEAN
       TypeLargest = "0"
   End Select
@@ -144,6 +153,8 @@ Public Function TypeSmallestMagnitude(ByVal TypeCode As Long) As String
       TypeSmallestMagnitude = "2147483648"
     Case TYPE_LONGLONG, TYPE_LONGPTR, TYPE_CURRENCY
       TypeSmallestMagnitude = "9223372036854775808"
+    Case TYPE_LONG128
+      TypeSmallestMagnitude = "170141183460469231731687303715884105728"
     Case TYPE_BOOLEAN
       TypeSmallestMagnitude = "1"
   End Select

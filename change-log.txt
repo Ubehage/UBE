@@ -1,5 +1,18 @@
 UBE: list of changes, newest first.
 
+- **0.0.170** (2026-12-14): `Long128`, a whole number of 128 bits (UBE's own; the first part).
+  - `Dim X As Long128` holds whole numbers from -170141183460469231731687303715884105728 to
+    170141183460469231731687303715884105727. Arithmetic with a `Long128` on either side is done in 128 bits,
+    with error 6 when a result does not fit; everything else stays 64 bits, so a program without one pays
+    nothing for it. `LongLong * LongLong` stays 64 bits even when stored into a `Long128`.
+  - A number too large for a `LongLong` is a `Long128` (9223372036854775808 included); only one beyond a
+    `Long128` is too large. Constants, procedures' parameters and results, `For` loops, `\` and `Mod`, and
+    conversions to and from `Single` and `Double` work with it.
+  - Not yet: a `Long128` beyond 64 bits as text (`&`, `CStr`, printing) or in a `Variant` is error 6 for now;
+    arrays, records, `Declare` and `Currency` with one are untested.
+  - 9 new tests; 4 tests that expected a number beyond 64 bits to be too large were changed to the new limit.
+    Self-build: 18.0 s (the compiler's source grew).
+
 - **0.0.169** (2026-12-14): whole numbers fit 64 bits between steps too.
   - A whole-number result between steps that does not fit 64 bits is now error 6, like storing one: `(A * 2) \ 4`
     with `A` the largest `LongLong` fails at the `*`. Until now such a result went on in 128 bits. The owner chose
