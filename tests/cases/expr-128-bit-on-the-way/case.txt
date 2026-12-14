@@ -1,3 +1,0 @@
-# A value on the way that needs more than 64 bits.
-compiler-exit = 0
-program-exit = 42

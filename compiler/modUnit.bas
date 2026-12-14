@@ -190,10 +190,10 @@ Public Const NODE_ARRAY_TAKE As Long = 85 '<dynamic array> = <call of a Function
                                           'takes the block the call gives
 
 'Numeric of an expression node, set by the checks: what kind of number it gives. 0 is a whole number of type
-'Long or larger (as UBE works out every whole number: 128 bits wide); NUMERIC_SMALL a whole number of type Byte,
+'Long or larger (UBE works out every whole number in 64 bits); NUMERIC_SMALL a whole number of type Byte,
 'Integer or Boolean (a Single with one stays a Single, VB6); TYPE_SINGLE and TYPE_DOUBLE a floating-point
 'number. Wanted is what its user needs: 0 a whole number (a Single or Double is rounded half to even, error 6
-'when it does not fit 128 bits), TYPE_SINGLE or TYPE_DOUBLE that number (a whole number is converted), or
+'when it does not fit 64 bits), TYPE_SINGLE or TYPE_DOUBLE that number (a whole number is converted), or
 'TYPE_BOOLEAN a whole number that is -1 for any value but 0 (If D Then, a Boolean = D), or WANTED_BYTE_OF_BOOLEAN
 'a Boolean stored into a Byte: 255 for any value but 0 (VB6, measured; owner 2026-12-13). The emitter converts
 'every node's value from its Numeric to its Wanted right after working it out.

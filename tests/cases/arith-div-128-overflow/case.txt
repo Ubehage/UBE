@@ -1,3 +1,0 @@
-# The smallest 128-bit value divided by -1 does not fit 128 bits: error 6.
-compiler-exit = 0
-program-exit = 4

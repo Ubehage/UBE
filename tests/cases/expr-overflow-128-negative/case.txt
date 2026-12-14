@@ -1,3 +1,0 @@
-# A negative result beyond 128 bits is abandoned.
-compiler-exit = 0
-program-exit = 8

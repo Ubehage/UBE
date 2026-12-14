@@ -261,7 +261,7 @@ Private Function IntCurrency(ByVal Number As Currency) As Currency
   Units = MathUnits(Number)
   Rest = (Units Mod 10000)
   If (Rest < 0) Then Rest = (Rest + 10000)
-  If ((Units - Rest) < (-9223372036854775807 - 1)) Then Err.Raise 6
+  If (Units < ((-9223372036854775807 - 1) + Rest)) Then Err.Raise 6
   IntCurrency = MathFromUnits(Units - Rest)
 End Function
 
@@ -296,7 +296,12 @@ Private Function RoundCurrency(ByVal Number As Currency, Optional ByVal Decimals
   ElseIf (((Rest * 2) < Steps) And ((Rest * 2) > -Steps)) Then
     Change = 0
   End If
-  If (((Whole + Change) > 9223372036854775807) Or ((Whole + Change) < (-9223372036854775807 - 1))) Then Err.Raise 6
+  'Each side worked out so it fits 64 bits (whole numbers do not go beyond them on the way either).
+  If (Change > 0) Then
+    If (Whole > (9223372036854775807 - Change)) Then Err.Raise 6
+  ElseIf (Change < 0) Then
+    If (Whole < ((-9223372036854775807 - 1) - Change)) Then Err.Raise 6
+  End If
   RoundCurrency = MathFromUnits(Whole + Change)
 End Function
 

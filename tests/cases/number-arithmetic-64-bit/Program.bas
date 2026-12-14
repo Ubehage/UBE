@@ -21,7 +21,7 @@ Function Main() As Long
   If Not ((&HFFFF& * &HFFFF&) = (4294836225)) Then
     If Main = 100 Then Main = 7
   End If
-  If Not ((-&H8000000000000000) = (9223372036854775807 + 1)) Then
+  If Not ((-&H8000000000000001) = (9223372036854775807)) Then
     If Main = 100 Then Main = 8
   End If
 End Function

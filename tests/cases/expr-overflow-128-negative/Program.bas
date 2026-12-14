@@ -1,4 +1,0 @@
-Function Main() As Long
-  Main = 8
-  Main = -9223372036854775807 * 9223372036854775807 * 9223372036854775807 * 2
-End Function

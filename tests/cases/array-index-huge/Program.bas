@@ -5,7 +5,7 @@ Function Main() As Long
   If Err = 9 Then Main = 1
   Err.Clear
   A(Q * 2 - Q * 2 + 4) = 1
-  If Err = 9 Then Main = Main + 2
+  If Err = 6 Then Main = Main + 2
   Err.Clear
   A(-Q - 1) = 1
   If Err = 9 Then Main = Main + 4

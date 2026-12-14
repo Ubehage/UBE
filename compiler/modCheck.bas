@@ -10161,7 +10161,7 @@ Private Function CheckNumberValue(Unit As SourceUnit, ByVal Node As Long, ByVal 
   CheckNumberValue = True
 End Function
 
-'Works out a constant's value (NODE_CONST) from its expression as a program would (128 bits, VB6's
+'Works out a constant's value (NODE_CONST) from its expression as a program would (64 bits, VB6's
 'operators) and checks that it fits the constant's type; a constant without a type gets the type of its value,
 'as in VB6. Its expression may use numbers, True, False, strings in quotes and constants: those above it in
 'its procedure or module, and Public ones of other modules. Strings may be joined (&, also with numbers and
@@ -10488,9 +10488,17 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
         'Of two Booleans a Boolean, as in a program (SetValueKind): & writes it as True or False.
         If ((LeftKind = VALUE_BOOLEAN) And (RightKind = VALUE_BOOLEAN)) Then Kinds(Node) = VALUE_BOOLEAN
     End Select
+    'A whole number fits 64 bits on the way too, as in a program (owner, 2026-12-14: "accept 64bit as the
+    'limit").
+    Select Case Unit.Nodes(Node).Kind
+      Case NODE_NEGATE, NODE_ADD, NODE_SUBTRACT, NODE_MULTIPLY, NODE_INT_DIVIDE
+        If ((Kinds(Node) <> VALUE_STRING) And (Not IsFloatType(Numeric)) And (Numeric <> TYPE_CURRENCY)) Then
+          If Not WholeIsBetween(Values(Node), TypeSmallest(TYPE_LONGLONG), TypeLargest(TYPE_LONGLONG)) Then Overflow = True
+        End If
+    End Select
     If Overflow Then
       SetErrorAt Unit, Unit.Nodes(Node).Token, "The value of " & ConstantTitle(Unit, Constant) & _
-        " is too large: it goes beyond 128 bits while it is worked out (VB6: Overflow)."
+        " is too large: it goes beyond 64 bits while it is worked out (VB6: Overflow)."
       Exit Function
     End If
   Next Node

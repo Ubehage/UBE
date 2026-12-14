@@ -1,5 +1,28 @@
 UBE: list of changes, newest first.
 
+- **0.0.169** (2026-12-14): whole numbers fit 64 bits between steps too.
+  - A whole-number result between steps that does not fit 64 bits is now error 6, like storing one: `(A * 2) \ 4`
+    with `A` the largest `LongLong` fails at the `*`. Until now such a result went on in 128 bits. The owner chose
+    the 64-bit limit after a measurement; a 128-bit type of its own, `Long128`, is to come for work that needs it.
+  - `+`, `-` and `*` are done in 64 bits with the processor's overflow flag, and `\` and `Mod` with its 64-bit
+    division (the long division for values beyond 64 bits is gone). The smallest `LongLong` negated or `\ -1`
+    is error 6; its `Mod -1` is 0.
+  - Constants follow the same rule: a step beyond 64 bits is an error when compiling.
+  - A minus sign before a whole number is one constant, so `-9223372036854775808` stays the smallest `LongLong`
+    (its number alone does not fit 64 bits); `-&H8000000000000000` is still error 6.
+  - Library: Int and Round of a Currency checked their range with a step beyond 64 bits; they now check it
+    within 64 bits, so Int and Round of the smallest or largest Currency are still error 6.
+  - Format: a number 55.3 -> 50.3 ms, a date 43.0 -> 35.3 ms (VB6: 58.5 and 36.2), each the mean of 10 builds
+    with the code placed differently, since this PC's speed depends on where code lies by up to 14%.
+    Self-build 18.2 -> 17.2 s.
+  - Tests: new whole-steps-64-bit and negate-hex-smallest; the 128-bit cases became 64-bit ones
+    (arith-div-64-overflow, arith-div-64-smallest, const-beyond-64-bits, expr-overflow-64,
+    expr-overflow-64-negative); cases of values beyond 64 bits removed, as such values no longer occur
+    (arith-div-big, arith-div-big-by-big, arith-div-big-negative, arith-div-by-big, arith-mod-big,
+    arith-mod-big-negative, select-big-values, logic-big-values, if-big-condition, logic-boolean-huge,
+    expr-128-bit-on-the-way); const-64-bit, number-arithmetic-64-bit, const-untyped-too-large, array-index-huge
+    and array-bounds-at-limits adjusted to stay within 64 bits or expect error 6.
+
 - **0.0.168** (2026-12-14): no check after a call of a procedure that never leaves an error raised.
   - After a call, the raising flag (set when the callee left by Err.Raise) is checked only when the callee, or a
     procedure called after it before the check, may return with it set: one that sets it itself (Err.Raise, a

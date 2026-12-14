@@ -1,3 +1,0 @@
-# A condition beyond 64 bits is True.
-compiler-exit = 0
-program-exit = 1

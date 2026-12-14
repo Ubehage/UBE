@@ -1,5 +1,5 @@
 Const BIG = 3000000000 * 4
-Const HALF = 9223372036854775807 * 4 \ 8
+Const HALF = (9223372036854775807 \ 8) * 4
 Const MAXLL As LongLong = &H7FFFFFFFFFFFFFFF
 Const SMALL = 32767 + 1
 Const MINLL = -9223372036854775807 - 1
@@ -9,7 +9,7 @@ Function Main() As Long
   If Not ((BIG) = (12000000000)) Then
     If Main = 100 Then Main = 1
   End If
-  If Not ((HALF) = (4611686018427387903)) Then
+  If Not ((HALF) = (4611686018427387900)) Then
     If Main = 100 Then Main = 2
   End If
   If Not ((MAXLL) = (9223372036854775807)) Then

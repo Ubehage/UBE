@@ -1,4 +1,0 @@
-# A value beyond 128 bits while it is worked out.
-compiler-exit = 1
-message = {source}(1,53): error:
-message = too large
