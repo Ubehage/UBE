@@ -177,6 +177,19 @@ Private Type EmitState
   EdgeRooms() As Long
   EdgeNames() As String
   EdgeCount As Long
+  'The raising flag (RaiseFlags): whether the IR written since the procedure started sets it (Err.Raise,
+  'EmitCallFailure); for each procedure noted in Depth*, whether it may return with the flag set without the
+  'calls below (DepthRaises) and the .frame names of the procedures it calls without a check after them
+  'that matter (DepthFrees: StringFree, " @a.frame @b.frame "). Each check after a call that depends on
+  'its callees (once per caller and callees, as " [<callees>]=<name> " in RaiseKeys): the callees and the IR
+  'name of its i1 constant (true: the check is made).
+  SetsRaising As Boolean
+  DepthRaises() As Boolean
+  DepthFrees() As String
+  RaiseKeys As String
+  RaiseCallees() As String
+  RaiseNames() As String
+  RaiseCount As Long
 End Type
 
 'The unit where reading or checking a library procedure's statements (ReadLibraryProcedure) recorded an error,
@@ -280,6 +293,10 @@ Private Sub StartModule(Unit As SourceUnit, State As EmitState)
   ReDim State.EdgeCallees(1 To 16) As String
   ReDim State.EdgeRooms(1 To 16) As Long
   ReDim State.EdgeNames(1 To 16) As String
+  ReDim State.DepthRaises(1 To 16) As Boolean
+  ReDim State.DepthFrees(1 To 16) As String
+  ReDim State.RaiseCallees(1 To 16) As String
+  ReDim State.RaiseNames(1 To 16) As String
   State.RecordTypes = " "
   State.ArrayCopies = " "
   State.ArrayTemps = " "
@@ -311,6 +328,7 @@ End Sub
 Private Sub EmitModuleProcedure(Unit As SourceUnit, State As EmitState, ByVal Node As Long)
   Dim First As Long
   Dim Depths As Long
+  Dim Frees As String
 
   If ((Unit.Nodes(Node).Kind <> NODE_SUB) And (Unit.Nodes(Node).Kind <> NODE_FUNCTION)) Then Exit Sub
   If State.Emitted(Node) Then Exit Sub
@@ -321,9 +339,15 @@ Private Sub EmitModuleProcedure(Unit As SourceUnit, State As EmitState, ByVal No
   AddLine State, ""
   First = State.Count
   Depths = State.DepthCount
+  State.SetsRaising = False
   EmitProcedure Unit, State, Node, TokenIs(Unit, Unit.Nodes(Node).Extra, "main")
   DropUnusedExits State, First
-  If (State.DepthCount > Depths) Then State.DepthSlack(State.DepthCount) = StackSlack(State.Count - First)
+  If (State.DepthCount > Depths) Then
+    State.DepthSlack(State.DepthCount) = StackSlack(State.Count - First)
+    Frees = " "
+    State.DepthRaises(State.DepthCount) = (State.SetsRaising Or CallsMayRaise(State, First, State.Count, False, Frees))
+    State.DepthFrees(State.DepthCount) = Frees
+  End If
   If ((State.Count - First) > LARGE_BODY) Then
     If ((Left$(State.Lines(First), 16) = "define internal ") And (Right$(State.Lines(First), 2) = " {") And (InStr(State.Lines(First), " noinline {") = 0)) Then
       State.Lines(First) = Left$(State.Lines(First), Len(State.Lines(First)) - 2) & " noinline {"
@@ -1746,6 +1770,7 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   State.Procedure = Procedure
   State.ProcedureFrame = FrameName(Unit, Procedure)
   State.EdgeKeys = " "
+  State.RaiseKeys = " "
   If Not IsMain Then Linkage = "internal "
   Result = Unit.Nodes(Procedure).Link
   'A procedure of a class works on one object (Me, %me), which comes first.
@@ -2345,6 +2370,7 @@ Private Sub EmitCallFailure(State As EmitState, ByVal Number As Long)
   Flag = NewTemp(State)
   AddLine State, "  " & Flag & " = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
   AddLine State, "  store i8 1, ptr " & Flag
+  State.SetsRaising = True
 End Sub
 
 'Returns the characters of a token as the elements of an IR array that ends in a 0, and their count in Count
@@ -2588,6 +2614,7 @@ Private Sub EmitErrRaise(Unit As SourceUnit, State As EmitState, ByVal Statement
   AddLine State, "  store i8 1, ptr " & Name & ".raisingp"
   AddLine State, "  br label %leave"
   State.UsesLeave = True
+  State.SetsRaising = True
   EmitErrorExits State, Prefix, Prefix & ".end"
   AddLine State, Prefix & ".end:"
 End Sub
@@ -2776,6 +2803,8 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
   Dim Kept As String
   Dim KeptStart As Long
   Dim KeptEnd As Long
+  Dim CallLine As Long
+  Dim Callees As String
 
   If (Unit.Nodes(CallNode).Holder <> 0) Then
     'A procedure of the object a variable holds (X.Run): that object, loaded after the stack check (EmitHeldObject).
@@ -2841,6 +2870,7 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
   EmitStackCheck Unit, State, Procedure, Name, Prefix, 0
   If (Len(Held) > 0) Then EmitHeldObject Unit, State, Unit.Nodes(CallNode).Holder, Unit.Nodes(CallNode).Offset, (Unit.Nodes(CallNode).HeldInVariant <> 0), Held, Prefix
   Returns = ReturnType(Unit, Procedure)
+  CallLine = State.Count
   If (Returns = "void") Then
     AddLine State, "  notail call void " & CalledName(Unit, State, Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
     EmitCall = Record
@@ -2883,14 +2913,19 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
     EmitStringArgumentsDone Unit, State, CallNode
   End If
   If (Len(Held) > 0) Then AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Held & ")"
+  'The check is made when the callee, or a procedure called after it, may have set the flag; any other routine
+  'there that may set it keeps the check (CallsMayRaise).
+  Callees = " " & FrameName(Unit, Procedure) & " "
+  If CallsMayRaise(State, (CallLine + 1), KeptStart, True, Callees) Then Callees = ""
   If (State.Count = KeptEnd) Then
     State.Count = KeptStart
   Else
+    If CallsMayRaise(State, KeptEnd, State.Count, True, Callees) Then Callees = ""
     AddLine State, "  " & Kept & ".now = load i8, ptr " & Kept & ".p"
     AddLine State, "  " & Kept & ".both = or i8 " & Kept & ", " & Kept & ".now"
     AddLine State, "  store i8 " & Kept & ".both, ptr " & Kept & ".p"
   End If
-  EmitRaisedCheck State, Name, Prefix
+  EmitRaisedCheck State, Name, Prefix, Callees
   If (Len(Saved) > 0) Then EmitRestoreError State, Saved
 End Function
 
@@ -3115,6 +3150,31 @@ Private Function StackEdge(Unit As SourceUnit, State As EmitState, ByVal Procedu
   State.EdgeKeys = State.EdgeKeys & Mid$(Key, 2) & StackEdge & " "
 End Function
 
+'Returns the IR name of the i1 constant that says whether the procedure being written checks the raising flag
+'after a call where only Callees (" @a.frame @b.frame ") may have set it (StackDepths writes it: true when one
+'of them may leave it set), noting it the first time.
+Private Function RaiseEdge(State As EmitState, ByVal Callees As String) As String
+  Dim Key As String
+  Dim Position As Long
+
+  Key = "[" & Trim$(Callees) & "]="
+  Position = InStr(State.RaiseKeys, Key)
+  If (Position > 0) Then
+    Position = (Position + Len(Key))
+    RaiseEdge = Mid$(State.RaiseKeys, Position, (InStr(Position, State.RaiseKeys, " ") - Position))
+    Exit Function
+  End If
+  If (State.RaiseCount = UBound(State.RaiseNames)) Then
+    ReDim Preserve State.RaiseCallees(1 To (State.RaiseCount * 2)) As String
+    ReDim Preserve State.RaiseNames(1 To (State.RaiseCount * 2)) As String
+  End If
+  State.RaiseCount = (State.RaiseCount + 1)
+  State.RaiseCallees(State.RaiseCount) = Callees
+  RaiseEdge = Left$(State.ProcedureFrame, (Len(State.ProcedureFrame) - 6)) & ".r" & CStr(State.RaiseCount)
+  State.RaiseNames(State.RaiseCount) = RaiseEdge
+  State.RaiseKeys = State.RaiseKeys & Key & RaiseEdge & " "
+End Function
+
 'Notes a procedure written (Name: its .frame's IR name, Own: its allocas' bytes) for StackDepths: Writes 1 when
 'StackDepths writes its .frame, 2 also @ube.main.frame (Main), 0 when the constant is written already.
 Private Sub AddDepth(State As EmitState, ByVal Name As String, ByVal Own As Long, ByVal Writes As Long)
@@ -3123,13 +3183,82 @@ Private Sub AddDepth(State As EmitState, ByVal Name As String, ByVal Own As Long
     ReDim Preserve State.DepthOwn(1 To (State.DepthCount * 2)) As Long
     ReDim Preserve State.DepthSlack(1 To (State.DepthCount * 2)) As Long
     ReDim Preserve State.DepthWrite(1 To (State.DepthCount * 2)) As Long
+    ReDim Preserve State.DepthRaises(1 To (State.DepthCount * 2)) As Boolean
+    ReDim Preserve State.DepthFrees(1 To (State.DepthCount * 2)) As String
   End If
   State.DepthCount = (State.DepthCount + 1)
   State.DepthNames(State.DepthCount) = Name
   State.DepthOwn(State.DepthCount) = Own
   State.DepthSlack(State.DepthCount) = StackSlack(0)
   State.DepthWrite(State.DepthCount) = Writes
+  'Until EmitModuleProcedure has looked at its IR, it may leave the flag set.
+  State.DepthRaises(State.DepthCount) = True
+  State.DepthFrees(State.DepthCount) = " "
 End Sub
+
+'Tells whether a call in the IR lines First to Finish - 1 may leave the raising flag set, apart from the
+'procedures they call, whose .frame names go into Frees (" @a.frame "): StringFree, which @ube.string.free calls
+'with no check after it, and, when AfterCall (the lines between a call and its check, EmitCall), every
+'procedure called; elsewhere a check follows every call of a procedure. LLVM's own routines, and those of UBE's
+'that never set the flag or put it back as it was (arrays, division, memory, DLLs, an object's count, its
+'release with its Class_Terminate), do not; every other call may (a record's routines, New, a call through an
+'address).
+Private Function CallsMayRaise(State As EmitState, ByVal First As Long, ByVal Finish As Long, ByVal AfterCall As Boolean, ByRef Frees As String) As Boolean
+  Dim Line As Long
+  Dim Position As Long
+  Dim Paren As Long
+  Dim Callee As String
+
+  For Line = First To (Finish - 1)
+    Position = InStr(State.Lines(Line), "call ")
+    Do While (Position > 0)
+      Paren = InStr(Position, State.Lines(Line), "(")
+      If (Paren = 0) Then Exit Do
+      Callee = Mid$(State.Lines(Line), (Position + 5), (Paren - Position - 5))
+      Callee = Mid$(Callee, (InStrRev(Callee, " ") + 1))
+      If (Left$(Callee, 6) = "@llvm.") Then
+        'LLVM's own: never.
+      ElseIf (Callee = "@ube.string.free") Then
+        Callee = Mid$(State.Lines(Line), (InStrRev(State.Lines(Line), "ptr @") + 4))
+        Callee = Left$(Callee, (InStr(Callee & ")", ")") - 1))
+        If (InStr(Frees, " " & Callee & ".frame ") = 0) Then Frees = Frees & Callee & ".frame "
+      ElseIf ((Left$(Callee, 11) = "@ube.array.") Or (Callee = "@ube.divide") Or (Left$(Callee, 10) = "@ube.heap.") Or (Left$(Callee, 13) = "@ube.library.") Or (Callee = "@ube.obj.addref") Or (Callee = "@ube.obj.release")) Then
+        'Never sets it, or puts it back as it was.
+      ElseIf IsProcedureName(Callee) Then
+        If AfterCall Then
+          If (InStr(Frees, " " & Callee & ".frame ") = 0) Then Frees = Frees & Callee & ".frame "
+        End If
+      Else
+        CallsMayRaise = True
+        Exit Function
+      End If
+      Position = InStr(Paren, State.Lines(Line), "call ")
+    Loop
+  Next Line
+End Function
+
+'Tells whether an IR name is a procedure's (ProcedureName: @m<unit>.p<node>, or a late caller's @m<unit>.l.p<node>).
+Private Function IsProcedureName(ByVal Name As String) As Boolean
+  Dim Position As Long
+
+  If (Left$(Name, 2) <> "@m") Then Exit Function
+  Position = 3
+  If Not IsDigitsAt(Name, Position) Then Exit Function
+  If (Mid$(Name, Position, 3) = ".l.") Then Position = (Position + 2)
+  If (Mid$(Name, Position, 2) <> ".p") Then Exit Function
+  Position = (Position + 2)
+  If Not IsDigitsAt(Name, Position) Then Exit Function
+  IsProcedureName = (Position > Len(Name))
+End Function
+
+'Tells whether one or more digits start at Position in Text, and moves Position past them.
+Private Function IsDigitsAt(ByVal Text As String, ByRef Position As Long) As Boolean
+  Do While (Position <= Len(Text))
+    If ((Mid$(Text, Position, 1) < "0") Or (Mid$(Text, Position, 1) > "9")) Then Exit Do
+    Position = (Position + 1)
+    IsDigitsAt = True
+  Loop
+End Function
 
 'Returns the bytes LLVM may add to the allocas of a procedure of Lines lines of IR (saved registers, spills,
 'the return address and the room for its calls' arguments), which UBE's count of its frame leaves out.
@@ -3183,6 +3312,9 @@ Private Sub StackDepths(States() As EmitState, ByVal Count As Long)
   Dim Callee As Long
   Dim Cost As Long
   Dim Position As Long
+  Dim Raises() As Boolean
+  Dim Frees() As String
+  Dim Changed As Boolean
 
   For Index = 1 To Count
     Total = (Total + States(Index).DepthCount)
@@ -3335,6 +3467,29 @@ Private Sub StackDepths(States() As EmitState, ByVal Count As Long)
       Loop
     End If
   Next Start
+  'Which procedures may return with the raising flag set: those that may themselves, and those that call one
+  'that may without a check after it (DepthFrees), until nothing changes; a procedure not noted may.
+  ReDim Raises(1 To Total) As Boolean
+  ReDim Frees(1 To Total) As String
+  Member = 0
+  For Index = 1 To Count
+    For Item = 1 To States(Index).DepthCount
+      Member = (Member + 1)
+      Raises(Member) = States(Index).DepthRaises(Item)
+      Frees(Member) = States(Index).DepthFrees(Item)
+    Next Item
+  Next Index
+  Do
+    Changed = False
+    For Member = 1 To Total
+      If Not Raises(Member) Then
+        If AnyRaises(Names, Keys, Size, Raises, Frees(Member)) Then
+          Raises(Member) = True
+          Changed = True
+        End If
+      End If
+    Next Member
+  Loop While Changed
   'The constants, each in the module of its procedure.
   Total = 0
   Edge = 0
@@ -3352,8 +3507,41 @@ Private Sub StackDepths(States() As EmitState, ByVal Count As Long)
         AddLine States(Index), States(Index).EdgeNames(Item) & " = internal constant i1 false"
       End If
     Next Item
+    For Item = 1 To States(Index).RaiseCount
+      If AnyRaises(Names, Keys, Size, Raises, States(Index).RaiseCallees(Item)) Then
+        AddLine States(Index), States(Index).RaiseNames(Item) & " = internal constant i1 true"
+      Else
+        AddLine States(Index), States(Index).RaiseNames(Item) & " = internal constant i1 false"
+      End If
+    Next Item
   Next Index
 End Sub
+
+'Tells whether one of the procedures in List (" @a.frame @b.frame ", StackDepths' names) may return with the
+'raising flag set (Raises), or is not in the table.
+Private Function AnyRaises(Names() As String, Keys() As Long, ByVal Size As Long, Raises() As Boolean, ByVal List As String) As Boolean
+  Dim Start As Long
+  Dim Finish As Long
+  Dim Member As Long
+
+  Start = 2
+  Do While (Start <= Len(List))
+    Finish = InStr(Start, List, " ")
+    If (Finish = 0) Then Finish = (Len(List) + 1)
+    If (Finish > Start) Then
+      Member = DepthNumber(Names, Keys, Size, Mid$(List, Start, (Finish - Start)))
+      If (Member = 0) Then
+        AnyRaises = True
+        Exit Function
+      End If
+      If Raises(Member) Then
+        AnyRaises = True
+        Exit Function
+      End If
+    End If
+    Start = (Finish + 1)
+  Loop
+End Function
 
 'Returns the number of the procedure whose .frame is named Name in StackDepths' table, else 0.
 Private Function DepthNumber(Names() As String, Keys() As Long, ByVal Size As Long, ByVal Name As String) As Long
@@ -3370,11 +3558,20 @@ Private Function DepthNumber(Names() As String, Keys() As Long, ByVal Size As Lo
 End Function
 
 'Writes the check after a call (Name: the call's %t name): a callee that left by Err.Raise makes the
-'statement fail here (Prefix.raised). Leaves the block after the call open.
-Private Sub EmitRaisedCheck(State As EmitState, ByVal Name As String, ByVal Prefix As String)
+'statement fail here (Prefix.raised). Callees (" @a.frame @b.frame ", from a procedure being written): the
+'.frame names of the procedures that alone may have set the flag since the last check; the check is made only
+'when one of them may (its constant, RaiseEdge), and LLVM leaves out the others. Leaves the block after the
+'call open.
+Private Sub EmitRaisedCheck(State As EmitState, ByVal Name As String, ByVal Prefix As String, ByVal Callees As String)
   AddLine State, "  " & Name & ".raisingp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
   AddLine State, "  " & Name & ".raising = load i8, ptr " & Name & ".raisingp"
-  AddLine State, "  " & Name & ".raised = icmp ne i8 " & Name & ".raising, 0"
+  If ((State.Procedure <> 0) And (Len(Callees) > 0)) Then
+    AddLine State, "  " & Name & ".set = icmp ne i8 " & Name & ".raising, 0"
+    AddLine State, "  " & Name & ".may = load i1, ptr " & RaiseEdge(State, Callees)
+    AddLine State, "  " & Name & ".raised = and i1 " & Name & ".may, " & Name & ".set"
+  Else
+    AddLine State, "  " & Name & ".raised = icmp ne i8 " & Name & ".raising, 0"
+  End If
   AddLine State, "  br i1 " & Name & ".raised, label %" & Prefix & ".raised, label %" & Mid$(Name, 2) & ".back"
   AddLine State, Mid$(Name, 2) & ".back:"
 End Sub
@@ -3406,7 +3603,7 @@ Private Function EmitLibraryCall(Unit As SourceUnit, State As EmitState, ByVal M
     AddLine State, "  " & Temp & " = notail call " & ReturnType(Unit, Procedure) & " " & CalledName(Unit, State, Procedure, False) & "(ptr %ctx, " & Arguments & ")"
   End If
   EmitLibraryCall = Temp
-  EmitRaisedCheck State, Temp, Prefix
+  EmitRaisedCheck State, Temp, Prefix, " " & FrameName(Unit, Procedure) & " "
 End Function
 
 'Makes a slot for a temporary String (Name: %c<node>, maybe with .l or .r), empty at the procedure's start,
@@ -4454,7 +4651,7 @@ Private Sub EmitRecordCopy(Unit As SourceUnit, State As EmitState, ByVal TypeNod
   AddLine State, "  notail call void " & RecordRoutine(Unit, State, TypeNode, "copy") & "(ptr %ctx, ptr " & Target & ")"
   AddLine State, "  br label %" & Label & ".kept"
   AddLine State, Label & ".kept:"
-  EmitRaisedCheck State, Name, Prefix
+  EmitRaisedCheck State, Name, Prefix, ""
 End Sub
 
 'Writes the freeing of the Strings of a record or an array of records (TypeNode) at Base, Count records of its
@@ -4944,7 +5141,7 @@ Private Function EmitCaseVariant(Unit As SourceUnit, State As EmitState, ByVal I
   AddLine State, "  notail call void " & CalledName(Unit, State, Procedure, False) & "(ptr %ctx, ptr " & Record & ", " & IRType(TYPE_LONG) & " " & _
     CStr(Operation) & ", ptr " & SelectSlot(Unit.Nodes(Unit.Nodes(Item).Parent).Parent) & ", ptr " & Place & ")"
   If (Unit.Nodes(Item).Size <> 1) Then EmitReleaseTemp State, Place & ".t"
-  EmitRaisedCheck State, Name, Prefix
+  EmitRaisedCheck State, Name, Prefix, ""
   Truth = EmitLibraryCall(Unit, State, "variants", "variantistrue", "ptr " & Record, Prefix)
   EmitRestoreError State, Saved
   Name = NewTemp(State)
@@ -5616,7 +5813,7 @@ Private Sub EmitArraySet(Unit As SourceUnit, State As EmitState, ByVal Statement
     AddLine State, "  br label %" & Label & ".after"
     AddLine State, Label & ".after:"
   End If
-  EmitRaisedCheck State, Name, Prefix
+  EmitRaisedCheck State, Name, Prefix, ""
   AddLine State, "  br label %" & Prefix & ".end"
   Slots = State.TempSlots
   AddLine State, Prefix & ".locked:"
@@ -6377,7 +6574,7 @@ Private Sub EmitExpressionPart(Unit As SourceUnit, State As EmitState, ByVal Fir
         AddLine State, "  " & Operation & " = notail call i64 @m" & CStr(Unit.Nodes(Unit.Nodes(Node).Record).Flags) & ".new(ptr %ctx)"
         If (Node <> State.OwnedTop) Then EmitObjectTemp State, "%o" & CStr(Node), Operation
         State.Values(Node) = Operation
-        EmitRaisedCheck State, Operation, Prefix
+        EmitRaisedCheck State, Operation, Prefix, ""
       Case NODE_NOTHING
         State.Values(Node) = "0"
       Case NODE_ME
@@ -6625,7 +6822,7 @@ Private Sub EmitVariantOperation(Unit As SourceUnit, State As EmitState, ByVal N
     If (Unit.Nodes(Node).Offset <> 0) Then EmitReleaseTemp State, "%v" & CStr(Unit.Nodes(Node).FirstChild) & ".t"
     If (Unit.Nodes(Node).Index <> 0) Then EmitReleaseTemp State, "%v" & CStr(Unit.Nodes(Node).LastChild) & ".t"
   End If
-  EmitRaisedCheck State, Name, Prefix
+  EmitRaisedCheck State, Name, Prefix, ""
   EmitRestoreError State, Saved
   State.Values(Node) = Record
 End Sub
@@ -7801,7 +7998,7 @@ Private Sub EmitPower(Unit As SourceUnit, State As EmitState, ByVal Node As Long
   EmitStackCheck Unit, State, Procedure, Temp, Prefix, LIBRARY_STACK
   AddLine State, "  " & Temp & " = notail call double " & CalledName(Unit, State, Procedure, False) & "(ptr %ctx, double " & _
     State.Values(Unit.Nodes(Node).FirstChild) & ", double " & State.Values(Unit.Nodes(Node).LastChild) & ")"
-  EmitRaisedCheck State, Temp, Prefix
+  EmitRaisedCheck State, Temp, Prefix, ""
   State.Values(Node) = Temp
 End Sub
 
@@ -8773,7 +8970,7 @@ Private Sub EmitMadeAtUse(Unit As SourceUnit, State As EmitState, ByVal DimNode 
   End If
   ReferClass State, Unit.Nodes(Unit.Nodes(DimNode).Record).Flags
   AddLine State, "  " & Name & " = notail call i64 @m" & CStr(Unit.Nodes(Unit.Nodes(DimNode).Record).Flags) & ".new(ptr %ctx)"
-  EmitRaisedCheck State, Name, Prefix
+  EmitRaisedCheck State, Name, Prefix, ""
   If (LockNode <> 0) Then AddLine State, "  call void @ube.array.unlock(ptr " & Name & ".lock)"
   AddLine State, "  store i64 " & Name & ", ptr " & Address
   AddLine State, "  br label %" & Label & ".made"

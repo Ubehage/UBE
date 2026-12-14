@@ -1,5 +1,15 @@
 UBE: list of changes, newest first.
 
+- **0.0.168** (2026-12-14): no check after a call of a procedure that never leaves an error raised.
+  - After a call, the raising flag (set when the callee left by Err.Raise) is checked only when the callee, or a
+    procedure called after it before the check, may return with it set: one that sets it itself (Err.Raise, a
+    DLL that is missing, a large array without memory), calls a routine of UBE's that may (New, a record's
+    copy, a call through an address), or calls one that may without a check after it; worked out for the whole
+    program after all procedures are written. A run-time error without a handler only fails its statement
+    (UBE's rule), so most procedures never return with it set. Format 100,000 times, best of 200 runs: a number
+    57.4 to 54.2 ms (VB6 58.5), a date 44.0 to 41.9 ms (VB6 36.2). New case raise-through-layers: every way an
+    error is raised, under a layer that raises nothing itself and straight into a handler, gives what 0.0.167
+    gave.
 - **0.0.167** (2026-12-14): a dynamic array's bounds are checked in 64 bits.
   - An index of a dynamic array is checked with 64-bit compares (it fits 64 bits, is not below the first index,
     and its distance from it is below the count) instead of 128-bit ones; the same errors as before. Format
