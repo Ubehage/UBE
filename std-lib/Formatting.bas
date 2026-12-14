@@ -207,6 +207,7 @@ End Function
 'or 0 and a Date its number). Text that is a number is written as that number, text that is a date as that date.
 Private Function FormatPlain(Value As Variant, ByVal General As Boolean, ByRef Fault As Long) As String
   Dim Whole As LongLong
+  Dim Wide As Long128
   Dim Small As Single
   Dim Number As Double
   Dim Money As Currency
@@ -218,6 +219,9 @@ Private Function FormatPlain(Value As Variant, ByVal General As Boolean, ByRef F
     Case 2, 3, 17, 20
       Whole = Value
       FormatPlain = CStr(Whole)
+    Case 128
+      Wide = Value
+      FormatPlain = CStr(Wide)
     Case 4
       Small = Value
       FormatPlain = FormatMarked(CStr(Small))
@@ -465,6 +469,7 @@ End Sub
 'regional settings (FormatReadNumber), or as a date.
 Private Function FormatDigits(Value As Variant, ByRef Digits As String, ByRef Point As Long, ByRef Negative As Boolean, ByRef Text As String, ByRef Fault As Long) As Long
   Dim Whole As LongLong
+  Dim Wide As Long128
   Dim Small As Single
   Dim Number As Double
   Dim Money As Currency
@@ -476,6 +481,9 @@ Private Function FormatDigits(Value As Variant, ByRef Digits As String, ByRef Po
     Case 2, 3, 17, 20
       Whole = Value
       FormatDigitsOfText CStr(Whole), Digits, Point, Negative
+    Case 128
+      Wide = Value
+      FormatDigitsOfText CStr(Wide), Digits, Point, Negative
     Case 4
       Small = Value
       FormatDigitsOfText CStr(Small), Digits, Point, Negative
@@ -1587,7 +1595,7 @@ Private Function FormatDateValue(Value As Variant, Style As String, ByVal FirstD
   Select Case VarType(Value)
     Case 0, 1
       Exit Function
-    Case 2, 3, 4, 5, 6, 7, 11, 17, 20
+    Case 2, 3, 4, 5, 6, 7, 11, 17, 20, 128
       Number = Value
     Case 8
       Text = Value

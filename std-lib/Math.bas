@@ -128,6 +128,43 @@ Public Function CLng128(ByVal Value As Long128) As Long128
   CLng128 = Value
 End Function
 
+'Returns a Long128 without its sign (Abs of a Long128). The smallest has no positive counterpart: error 6.
+Private Function AbsLong128(ByVal Number As Long128) As Long128
+  If (Number >= 0) Then
+    AbsLong128 = Number
+  ElseIf (Number = (-170141183460469231731687303715884105727 - 1)) Then
+    Err.Raise 6
+  Else
+    AbsLong128 = -Number
+  End If
+End Function
+
+'Returns the sign of a Long128: -1, 0 or 1 (an Integer, as Sgn of any number).
+Private Function SgnLong128(ByVal Number As Long128) As Integer
+  If (Number > 0) Then
+    SgnLong128 = 1
+  ElseIf (Number < 0) Then
+    SgnLong128 = -1
+  End If
+End Function
+
+'Returns the whole part of a Long128: the number itself (Int of a Long128).
+Private Function IntLong128(ByVal Number As Long128) As Long128
+  IntLong128 = Number
+End Function
+
+'Returns the whole part of a Long128: the number itself (Fix of a Long128).
+Private Function FixLong128(ByVal Number As Long128) As Long128
+  FixLong128 = Number
+End Function
+
+'Returns a Long128 rounded to Decimals places: the number itself; Decimals below 0 or above 22 is error 5, as
+'Round of any whole number.
+Private Function RoundLong128(ByVal Number As Long128, Optional ByVal Decimals As Long = 0) As Long128
+  If ((Decimals < 0) Or (Decimals > 22)) Then Err.Raise 5
+  RoundLong128 = Number
+End Function
+
 'Returns a Double without its sign (Abs of a Double).
 Private Function AbsDouble(ByVal Number As Double) As Double
   If (Number < 0) Then AbsDouble = -Number Else AbsDouble = Number

@@ -1,5 +1,18 @@
 UBE: list of changes, newest first.
 
+- **0.0.172** (2026-12-14): `Long128` in a `Variant`.
+  - A `Variant` holds a `Long128` in full: `VarType` 128 (the new constant `vbLong128`), `TypeName` "Long128".
+    It is copied, passed (`ByVal` and `ByRef`), returned, kept in arrays and read back into any type.
+  - Arithmetic on `Variant`s gives a `Long128` when one operand is one (with a `Single` or `Double` a `Double`,
+    with a `Currency` a `Currency`); a result beyond a `Long128` becomes a `Double`. Comparisons, `And`/`Or`,
+    `Abs`, `Sgn`, `Int`, `Fix`, `Round`, `Str`, `CStr`, `Format` and the `Mid` statement take one.
+  - A `ByRef` `Variant` argument passed from a `Long128` variable now changes that variable, as for every
+    other type (it was a copy).
+  - The library reads a `Long128` from a `Variant` without taking the `Variant`'s address: taking it made
+    LLVM assume every caller's `Variant`s could change behind its back, and `Variant` code measured 8% slower.
+    Now within 2% of 0.0.171, which is within the noise between program layouts.
+  - 7 new tests. Self-build: 19.0 s.
+
 - **0.0.171** (2026-12-14): `Long128` as text, and `CLng128`.
   - A `Long128` becomes text in full: `CStr`, `&`, `Str`, a store into a `String` and a `String` parameter
     (until now one beyond 64 bits was error 6).

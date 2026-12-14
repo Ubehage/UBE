@@ -7,12 +7,15 @@ Option Explicit
 
 'A Variant: 24 bytes, the size of Windows' VARIANT. Kind is its VarType (vbEmpty 0, vbNull 1, vbInteger 2,
 'vbLong 3, vbSingle 4, vbDouble 5, vbCurrency 6, vbDate 7, vbString 8, vbObject 9, vbError 10 (only a missing
-'Optional parameter: Number 448), vbBoolean 11, vbByte 17, vbLongLong 20);
+'Optional parameter: Number 448), vbBoolean 11, vbByte 17, vbLongLong 20, and UBE's vbLong128 128);
 'Number holds a whole number, a Boolean (-1 or 0), a Currency's 1/10000ths, a Single's, Double's or Date's
 'bits as a Double, or an object's address (0 for Nothing; the Variant holds a reference to it); Text holds a
-'String's characters (else it is empty). The compiler writes these places directly (modEmit:
-'EmitVariantStore) and copies and frees an object's reference (EmitRecordWalk), so their order and types must
-'stay as they are.
+'String's characters (else it is empty). A Long128 fills both: its low 64 bits in Number, its high 64 bits
+'where Text is (as Windows' VARIANT holds a 16-byte Decimal), so Text is no String then: the compiler's copy
+'and free look at Kind first (modEmit: EmitRecordWalk, EmitVariantPut, EmitReleaseTemp), and code here that
+'gives Text a String clears that place first when Kind is 128. The compiler writes these places directly
+'(modEmit: EmitVariantStore) and copies and frees an object's reference (EmitRecordWalk), so their order and
+'types must stay as they are.
 Private Type VariantData
   Kind As Integer
   Number As LongLong
@@ -65,6 +68,8 @@ Public Function TypeName(Value As Variant) As String
       TypeName = "Byte"
     Case 20
       TypeName = "LongLong"
+    Case 128
+      TypeName = "Long128"
     Case Else
       TypeName = "Unknown"
   End Select
@@ -185,7 +190,49 @@ Private Function VariantCurrencyBits(Value As Variant) As Currency
   VariantCurrencyBits = C
 End Function
 
-'Returns a Variant's value as a whole number (for a Byte, Integer, Long or LongLong; the store narrows it).
+'Returns the Long128 a Variant of Kind 128 holds: its low 64 bits in Number, its high 64 bits where Text is.
+'StrPtr reads the high bits without taking the Variant's address: an address taken (VarPtr) tells LLVM the
+'Variant may change behind the caller's back, which made every caller of the Variant routines slower.
+Private Function VariantLong128Bits(Value As Variant) As Long128
+  Dim Wide As Long128
+  Dim Low As Long128
+
+  Wide = ((CLng128(StrPtr(Value.Text)) * 4294967296) * 4294967296)
+  Low = Value.Number
+  If (Low < 0) Then Low = (((Low + 9223372036854775807) + 9223372036854775807) + 2)
+  VariantLong128Bits = (Wide + Low)
+End Function
+
+'Returns a Variant's value as a Long128 (as VariantToWhole, in 128 bits).
+Private Function VariantToLong128(Value As Variant) As Long128
+  On Error GoTo Failed
+  Select Case Value.Kind
+    Case 0
+      VariantToLong128 = 0
+    Case 1
+      Err.Raise 94
+    Case 2, 3, 11, 17, 20
+      VariantToLong128 = Value.Number
+    Case 128
+      VariantToLong128 = VariantLong128Bits(Value)
+    Case 4, 5, 7
+      VariantToLong128 = VariantBits(Value)
+    Case 6
+      VariantToLong128 = VariantCurrencyBits(Value)
+    Case 8
+      VariantToLong128 = Value.Text
+    Case 9
+      RefuseObject Value
+    Case Else
+      Err.Raise 13
+  End Select
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns a Variant's value as a whole number (for a Byte, Integer, Long or LongLong; the store narrows it). A
+'Long128 beyond a LongLong is error 6.
 Private Function VariantToWhole(Value As Variant) As LongLong
   On Error GoTo Failed
   Select Case Value.Kind
@@ -195,6 +242,8 @@ Private Function VariantToWhole(Value As Variant) As LongLong
       Err.Raise 94
     Case 2, 3, 11, 17, 20
       VariantToWhole = Value.Number
+    Case 128
+      VariantToWhole = VariantLong128Bits(Value)
     Case 4, 5, 7
       VariantToWhole = VariantBits(Value)
     Case 6
@@ -235,6 +284,8 @@ Private Function VariantToBoolean(Value As Variant) As Boolean
       Err.Raise 94
     Case 2, 3, 11, 17, 20
       VariantToBoolean = (Value.Number <> 0)
+    Case 128
+      VariantToBoolean = (VariantLong128Bits(Value) <> 0)
     Case 4, 5, 7
       VariantToBoolean = (VariantBits(Value) <> 0)
     Case 6
@@ -272,6 +323,8 @@ Private Function VariantToDouble(Value As Variant) As Double
       Err.Raise 94
     Case 2, 3, 11, 17, 20
       VariantToDouble = Value.Number
+    Case 128
+      VariantToDouble = VariantLong128Bits(Value)
     Case 4, 5, 7
       VariantToDouble = VariantBits(Value)
     Case 6
@@ -314,6 +367,8 @@ Private Function VariantToCurrency(Value As Variant) As Currency
       Err.Raise 94
     Case 2, 3, 11, 17, 20
       VariantToCurrency = Value.Number
+    Case 128
+      VariantToCurrency = VariantLong128Bits(Value)
     Case 4, 5, 7
       VariantToCurrency = VariantBits(Value)
     Case 6
@@ -364,6 +419,8 @@ Private Function VariantToString(Value As Variant) As String
       Err.Raise 94
     Case 2, 3, 17, 20
       VariantToString = Value.Number
+    Case 128
+      VariantToString = VariantLong128Bits(Value)
     Case 11
       VariantToString = (Value.Number <> 0)
     Case 4
@@ -408,6 +465,9 @@ Private Function VariantMakeText(Value As Variant) As Long
   VariantMakeText = Value.Kind
   If (Value.Kind = 8) Then Exit Function
   Text = VariantToString(Value)
+  'A Long128's high bits are where Text goes: no String to free. Storing a whole value leaves them unfreed
+  'and puts 0 there (VarPtr would tell LLVM the Variant may change behind the caller's back).
+  If (Value.Kind = 128) Then Value = 0
   Value.Kind = 8
   Value.Number = 0
   Value.Text = Text
@@ -432,6 +492,7 @@ Private Sub VariantLoadLinked(Value As Variant, ByVal Link As LongPtr)
   Dim Number As LongLong
   Dim S As Single
   Dim D As Double
+  Dim Wide As Long128
 
   On Error GoTo Failed
   Target = PeekLongPtr(Link)
@@ -458,12 +519,16 @@ Private Sub VariantLoadLinked(Value As Variant, ByVal Link As LongPtr)
       'The object's count of references is at 8 (modEmit: @ube.obj.addref).
       Number = PeekLongLong(Target)
       If (Number <> 0) Then PokeLongLong (Number + 8), (PeekLongLong(Number + 8) + 1)
+    Case 128
+      'A Long128's 16 bytes, put in after its kind.
+      Call PlatformCopy(VarPtr(Wide), Target, 16)
     Case Else
       'LongLong, Double, Currency and Date: their 8 bytes.
       Number = PeekLongLong(Target)
   End Select
   Value.Kind = Kind
   Value.Number = Number
+  If (Kind = 128) Then Call PlatformCopy((VarPtr(Value) + 8), VarPtr(Wide), 16)
   Exit Sub
 Failed:
   Err.Raise Err.Number
@@ -503,6 +568,7 @@ Private Sub VariantStoreLinked(Value As Variant, ByVal Link As LongPtr)
   Dim T As Date
   Dim Text As String
   Dim Old As LongLong
+  Dim Wide As Long128
 
   On Error GoTo Failed
   Target = PeekLongPtr(Link)
@@ -548,6 +614,9 @@ Private Sub VariantStoreLinked(Value As Variant, ByVal Link As LongPtr)
       Old = PeekLongLong(Target)
       PokeLongLong Target, PeekLongLong(VarPtr(Text))
       PokeLongLong VarPtr(Text), Old
+    Case 128
+      Wide = VariantToLong128(Value)
+      Call PlatformCopy(Target, VarPtr(Wide), 16)
     Case Else
       PokeLongLong Target, VariantToWhole(Value)
   End Select
@@ -657,14 +726,16 @@ Private Function VariantClass(ByVal Kind As Long) As Long
   End Select
 End Function
 
-'Tells whether a kind (a VariantClass) is a whole number: Byte, Integer, Long or LongLong.
+'Tells whether a kind (a VariantClass) is a whole number: Byte, Integer, Long, LongLong or Long128.
 Private Function IsWholeClass(ByVal Kind As Long) As Boolean
-  IsWholeClass = ((Kind = 17) Or (Kind = 2) Or (Kind = 3) Or (Kind = 20))
+  IsWholeClass = ((Kind = 17) Or (Kind = 2) Or (Kind = 3) Or (Kind = 20) Or (Kind = 128))
 End Function
 
-'Returns the larger of two whole-number kinds (Byte, Integer, Long, LongLong).
+'Returns the larger of two whole-number kinds (Byte, Integer, Long, LongLong, Long128).
 Private Function LargerWhole(ByVal First As Long, ByVal Second As Long) As Long
-  If ((First = 20) Or (Second = 20)) Then
+  If ((First = 128) Or (Second = 128)) Then
+    LargerWhole = 128
+  ElseIf ((First = 20) Or (Second = 20)) Then
     LargerWhole = 20
   ElseIf ((First = 3) Or (Second = 3)) Then
     LargerWhole = 3
@@ -749,6 +820,10 @@ Private Function VariantArithmeticAll(ByVal Operation As Long, Left As Variant, 
   Dim S As Single
   Dim T As Date
   Dim L As Long
+  Dim WA As Long128
+  Dim WB As Long128
+  Dim Wide As Long128
+  Dim Overflow As Boolean
 
   On Error GoTo Failed
   RefuseObject Left
@@ -802,6 +877,20 @@ Private Function VariantArithmeticAll(ByVal Operation As Long, Left As Variant, 
   If ((Operation = 34) Or (Operation = 35)) Then
     'Whole numbers, rounded half to even.
     If (IsWholeClass(LeftClass) And IsWholeClass(RightClass)) Then Result = LargerWhole(LeftClass, RightClass) Else Result = 3
+    If ((LeftClass = 128) Or (RightClass = 128)) Then
+      'With a Long128: a Long128 (the smallest \ -1, which does not fit one, a Double).
+      WA = VariantToLong128(Left)
+      WB = VariantToLong128(Right)
+      If (WB = 0) Then Err.Raise 11
+      Wide = OperateLong128(Operation, WA, WB, Overflow)
+      If Overflow Then
+        D = WA
+        VariantArithmeticAll = -D
+      Else
+        VariantArithmeticAll = Wide
+      End If
+      Exit Function
+    End If
     A = VariantToWhole(Left)
     B = VariantToWhole(Right)
     If (B = 0) Then Err.Raise 11
@@ -867,6 +956,17 @@ Private Function VariantArithmeticAll(ByVal Operation As Long, Left As Variant, 
       VariantArithmeticAll = D
     End If
   ElseIf (IsWholeClass(LeftClass) And IsWholeClass(RightClass)) Then
+    If ((LeftClass = 128) Or (RightClass = 128)) Then
+      'With a Long128: a Long128, or a Double when the result does not fit one.
+      Wide = OperateLong128(Operation, VariantToLong128(Left), VariantToLong128(Right), Overflow)
+      If Overflow Then
+        D = Operate(Operation, DA, DB)
+        VariantArithmeticAll = D
+      Else
+        VariantArithmeticAll = Wide
+      End If
+      Exit Function
+    End If
     D = Operate(Operation, DA, DB)
     If ((D >= 9.2E+18) Or (D <= -9.2E+18)) Then
       VariantArithmeticAll = D
@@ -984,7 +1084,8 @@ Private Function IsSingleOrder(ByVal FirstClass As Long, ByVal SecondClass As Lo
 End Function
 
 'Returns -1, 0 or 1 as the number in First is smaller than, equal to or larger than the one in Second: whole
-'numbers (and Booleans) exactly, a Currency with a whole number or a Currency as Currencies, a Single with a
+'numbers (and Booleans) exactly, a Currency with a whole number or a Currency as Currencies (with a Long128 as
+'Doubles, which a Long128 always fits, where a Currency may not), a Single with a
 'Single, Double or Currency as Singles when both fit one (VB6, measured 2026-12-11: Single 5.4 = Double 5.4),
 'else as Doubles.
 Private Function NumberOrder(First As Variant, Second As Variant) As Long
@@ -998,11 +1099,22 @@ Private Function NumberOrder(First As Variant, Second As Variant) As Long
   Dim SB As Single
   Dim FirstClass As Long
   Dim SecondClass As Long
+  Dim WA As Long128
+  Dim WB As Long128
 
   On Error GoTo Failed
   FirstClass = VariantClass(First.Kind)
   SecondClass = VariantClass(Second.Kind)
-  If (IsWholeClass(FirstClass) And IsWholeClass(SecondClass)) Then
+  If (IsWholeClass(FirstClass) And IsWholeClass(SecondClass) And ((FirstClass = 128) Or (SecondClass = 128))) Then
+    'With a Long128: exactly, in 128 bits.
+    WA = VariantToLong128(First)
+    WB = VariantToLong128(Second)
+    If (WA < WB) Then
+      NumberOrder = -1
+    ElseIf (WA > WB) Then
+      NumberOrder = 1
+    End If
+  ElseIf (IsWholeClass(FirstClass) And IsWholeClass(SecondClass)) Then
     A = VariantToWhole(First)
     B = VariantToWhole(Second)
     If (A < B) Then
@@ -1010,7 +1122,7 @@ Private Function NumberOrder(First As Variant, Second As Variant) As Long
     ElseIf (A > B) Then
       NumberOrder = 1
     End If
-  ElseIf (((FirstClass = 6) Or IsWholeClass(FirstClass)) And ((SecondClass = 6) Or IsWholeClass(SecondClass))) Then
+  ElseIf (((FirstClass = 6) Or IsWholeClass(FirstClass)) And ((SecondClass = 6) Or IsWholeClass(SecondClass)) And (FirstClass <> 128) And (SecondClass <> 128)) Then
     CA = VariantToCurrency(First)
     CB = VariantToCurrency(Second)
     If (CA < CB) Then
@@ -1063,6 +1175,9 @@ Private Function VariantLogic(ByVal Operation As Long, Left As Variant, Right As
   Dim B As LongLong
   Dim W As LongLong
   Dim Truth As Boolean
+  Dim WA As Long128
+  Dim WB As Long128
+  Dim Wide As Long128
 
   On Error GoTo Failed
   RefuseObject Left
@@ -1071,13 +1186,14 @@ Private Function VariantLogic(ByVal Operation As Long, Left As Variant, Right As
     VariantLogic = Null
     If ((Operation = 15) Or (Operation = 18) Or (Operation = 19)) Then Exit Function
     If ((Left.Kind = 1) And (Right.Kind = 1)) Then Exit Function
+    'The other value in 128 bits, so a Long128 is read in full.
     If (Left.Kind = 1) Then
-      B = VariantToWhole(Right)
-      If (((Operation = 16) And (B = 0)) Or ((Operation = 17) And (B = -1)) Or ((Operation = 20) And (B = -1))) Then VariantLogic = Right
+      WB = VariantToLong128(Right)
+      If (((Operation = 16) And (WB = 0)) Or ((Operation = 17) And (WB = -1)) Or ((Operation = 20) And (WB = -1))) Then VariantLogic = Right
     Else
-      A = VariantToWhole(Left)
-      If (((Operation = 16) And (A = 0)) Or ((Operation = 17) And (A = -1))) Then VariantLogic = Left
-      If ((Operation = 20) And (A = 0)) Then
+      WA = VariantToLong128(Left)
+      If (((Operation = 16) And (WA = 0)) Or ((Operation = 17) And (WA = -1))) Then VariantLogic = Left
+      If ((Operation = 20) And (WA = 0)) Then
         If (Left.Kind = 11) Then
           Truth = True
           VariantLogic = Truth
@@ -1096,6 +1212,27 @@ Private Function VariantLogic(ByVal Operation As Long, Left As Variant, Right As
   LeftClass = VariantLogicClass(VariantClass(Left.Kind))
   RightClass = VariantLogicClass(VariantClass(Right.Kind))
   Result = LargerWhole(LeftClass, RightClass)
+  If (Result = 128) Then
+    'With a Long128: its 128 bits.
+    WA = VariantToLong128(Left)
+    WB = VariantToLong128(Right)
+    Select Case Operation
+      Case 15
+        Wide = (Not WA)
+      Case 16
+        Wide = (WA And WB)
+      Case 17
+        Wide = (WA Or WB)
+      Case 18
+        Wide = (WA Xor WB)
+      Case 19
+        Wide = (WA Eqv WB)
+      Case Else
+        Wide = (WA Imp WB)
+    End Select
+    VariantLogic = Wide
+    Exit Function
+  End If
   A = VariantToWhole(Left)
   B = VariantToWhole(Right)
   Select Case Operation
@@ -1182,14 +1319,41 @@ Failed:
   Err.Raise Err.Number
 End Function
 
-'Returns a whole number as a Variant of the kind Wanted (Byte 17, Integer 2, Long 3 or LongLong 20), or of the
-'next larger kind that holds it.
+'Returns First + Second, First - Second, First * Second, First \ Second or First Mod Second (Operation 9, 10,
+'11, 34 or 35; Second is not 0 for the last two) as Long128s; Overflow is set, and 0 returned, when the result
+'does not fit one.
+Private Function OperateLong128(ByVal Operation As Long, ByVal First As Long128, ByVal Second As Long128, ByRef Overflow As Boolean) As Long128
+  On Error GoTo TooLarge
+  Select Case Operation
+    Case 9
+      OperateLong128 = (First + Second)
+    Case 10
+      OperateLong128 = (First - Second)
+    Case 34
+      OperateLong128 = (First \ Second)
+    Case 35
+      OperateLong128 = (First Mod Second)
+    Case Else
+      OperateLong128 = (First * Second)
+  End Select
+  Exit Function
+TooLarge:
+  Overflow = True
+  Err.Clear
+End Function
+
+'Returns a whole number as a Variant of the kind Wanted (Byte 17, Integer 2, Long 3, LongLong 20 or Long128
+'128), or of the next larger kind that holds it.
 Private Function FitWhole(ByVal Number As LongLong, ByVal Wanted As Long) As Variant
   Dim By As Byte
   Dim I As Integer
   Dim L As Long
+  Dim Wide As Long128
 
-  If ((Wanted = 17) And (Number >= 0) And (Number <= 255)) Then
+  If (Wanted = 128) Then
+    Wide = Number
+    FitWhole = Wide
+  ElseIf ((Wanted = 17) And (Number >= 0) And (Number <= 255)) Then
     By = Number
     FitWhole = By
   ElseIf (((Wanted = 17) Or (Wanted = 2)) And (Number >= -32768) And (Number <= 32767)) Then
@@ -1257,11 +1421,18 @@ Private Function VariantMath(Value As Variant, ByVal Which As Long, ByVal Decima
   Dim D As Double
   Dim C As Currency
   Dim T As Date
+  Dim Wide As Long128
 
   On Error GoTo Failed
   Select Case Value.Kind
     Case 1
       VariantMath = Null
+    Case 128
+      'A Long128 stays one: only Abs changes it; Round checks its places.
+      Wide = VariantLong128Bits(Value)
+      If (Which = 3) Then Wide = Abs(Wide)
+      If (Which = 4) Then Wide = Round(Wide, Decimals)
+      VariantMath = Wide
     Case 0, 2, 11, 17, 3, 20
       'Whole numbers: only Abs changes them; Round checks its places.
       W = VariantToWhole(Value)
@@ -1359,6 +1530,8 @@ Private Function VariantSgn(Value As Variant) As Integer
       Err.Raise 94
     Case 0, 2, 3, 11, 17, 20
       VariantSgn = Sgn(VariantToWhole(Value))
+    Case 128
+      VariantSgn = Sgn(VariantLong128Bits(Value))
     Case 4, 5, 7, 8
       VariantSgn = Sgn(VariantToDouble(Value))
     Case 6
@@ -1389,6 +1562,8 @@ Private Function VariantStr(Value As Variant) As Variant
       VariantStr = Str(B)
     Case 0, 2, 3, 17, 20
       VariantStr = Str(VariantToWhole(Value))
+    Case 128
+      VariantStr = Str(VariantLong128Bits(Value))
     Case 4
       S = VariantToSingle(Value)
       VariantStr = Str(S)

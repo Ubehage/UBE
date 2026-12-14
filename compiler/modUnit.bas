@@ -258,6 +258,7 @@ Public Const BUILT_IN_VBFORMFEED As Long = 50
 Public Const BUILT_IN_VBVERTICALTAB As Long = 51
 Public Const BUILT_IN_VBNULLSTRING As Long = 52
 Public Const BUILT_IN_VBOBJECTERROR As Long = 53
+Public Const BUILT_IN_VBLONG128 As Long = 54     'VarType's vbLong128 (128, UBE's own)
 
 'What an expression node gives, as the checks work it out (for & and comparisons).
 Public Const VALUE_NUMBER As Long = 0
@@ -319,6 +320,7 @@ Public Const VARIANT_ERROR As Long = 10   'an error value: a left-out Optional V
 Public Const VARIANT_BOOLEAN As Long = 11
 Public Const VARIANT_BYTE As Long = 17
 Public Const VARIANT_LONGLONG As Long = 20
+Public Const VARIANT_LONG128 As Long = 128  'a Long128 (UBE's own): its low 64 bits in Number, its high 64 bits where Text is
 Public Const VARIANT_RECORD_PENDING As Long = -1   'the Record of a Type's Variant member until the Types are copied
 Public Const FOREIGN_RECORD_PENDING As Long = -2   'the Record of a Type's member whose type is another module's, until the Types are copied
 
@@ -497,7 +499,7 @@ Public Type SourceUnit
   ErrorText As String     'the first error; "" while there is none
   ErrorLine As Long       '0 when the error names no place in the file
   ErrorColumn As Long
-  BuiltInConstants(1 To 53) As Long   'the NODE_CONST made for each built-in constant the module uses (BUILT_IN_), or 0
+  BuiltInConstants(1 To 54) As Long   'the NODE_CONST made for each built-in constant the module uses (BUILT_IN_), or 0
 End Type
 
 'Tells whether node 0 and token 0, which stand for "none", are still empty. Anything stored there is a fault
@@ -995,6 +997,8 @@ Public Function VariantReadRoutine(ByVal Reading As Long) As String
       VariantReadRoutine = "varianttocurrency"
     Case TYPE_DATE
       VariantReadRoutine = "varianttodate"
+    Case TYPE_LONG128
+      VariantReadRoutine = "varianttolong128"
     Case Else
       VariantReadRoutine = "varianttowhole"
   End Select

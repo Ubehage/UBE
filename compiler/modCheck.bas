@@ -2280,7 +2280,7 @@ Private Function IsLinkedArgument(Unit As SourceUnit, ByVal Argument As Long) As
     If (Unit.Nodes(Variable).Bounds <> 0) Then Exit Function
   End If
   Select Case ReferenceType(Unit, Top)
-    Case TYPE_BYTE, TYPE_INTEGER, TYPE_LONG, TYPE_LONGLONG, TYPE_LONGPTR, TYPE_BOOLEAN, TYPE_SINGLE, TYPE_DOUBLE, TYPE_CURRENCY, TYPE_DATE, TYPE_STRING, TYPE_OBJECT
+    Case TYPE_BYTE, TYPE_INTEGER, TYPE_LONG, TYPE_LONGLONG, TYPE_LONGPTR, TYPE_LONG128, TYPE_BOOLEAN, TYPE_SINGLE, TYPE_DOUBLE, TYPE_CURRENCY, TYPE_DATE, TYPE_STRING, TYPE_OBJECT
       IsLinkedArgument = True
   End Select
 End Function
@@ -3718,6 +3718,10 @@ Private Function FindBuiltInConstant(Unit As SourceUnit, Scope As NameScope, ByV
       Case BUILT_IN_VBUSESYSTEM, BUILT_IN_VBUSESYSTEMDAYOFWEEK
         Unit.Nodes(Node).Flags = TYPE_LONG
         Unit.Nodes(Node).Value = WholeFromDecimal("0", Overflow)
+      Case BUILT_IN_VBLONG128
+        'VarType of a Long128 (UBE's own).
+        Unit.Nodes(Node).Flags = TYPE_LONG
+        Unit.Nodes(Node).Value = WholeFromDecimal(CStr(VARIANT_LONG128), Overflow)
       Case Else
         'vbSunday to vbSaturday, vbFirstJan1 to vbFirstFullWeek, or StrConv's vbUpperCase to vbFromUnicode (1, 2,
         '3, then the powers of 2 from 4 to 128, as VB6's).
@@ -3872,6 +3876,8 @@ Private Function BuiltInConstantKind(ByVal Folded As String) As Long
       BuiltInConstantKind = (BUILT_IN_VBEMPTY + 17)
     Case "vbarray"
       BuiltInConstantKind = (BUILT_IN_VBEMPTY + 18)
+    Case "vblong128"
+      BuiltInConstantKind = BUILT_IN_VBLONG128
   End Select
 End Function
 
@@ -5446,7 +5452,7 @@ End Function
 'Returns the VarType a value (the checked expression First to Top, no Variant) gets in a Variant, as VB6 types
 'it (measured 2026-12-11): a String 8, a Single 4, a Double 5, a Currency 6, a Date 7, a Boolean 11 (True, False,
 'a comparison, Booleans joined by Not, And, Or, Xor, Eqv or Imp); a whole number the type of its operands, the
-'largest of them (Byte 17, Integer 2, Long 3, LongLong 20; a Boolean counts as an Integer, - of a Byte is an
+'largest of them (Byte 17, Integer 2, Long 3, LongLong 20, Long128 128; a Boolean counts as an Integer, - of a Byte is an
 'Integer), a number written in the source the smallest of Integer, Long and LongLong that holds it. A whole value
 'that does not fit its type becomes the next larger one when it is stored (VB6 widens in a Variant too).
 Private Function VariantKindOf(Unit As SourceUnit, ByVal First As Long, ByVal Top As Long) As Long
@@ -5479,6 +5485,9 @@ Private Function VariantKindOf(Unit As SourceUnit, ByVal First As Long, ByVal To
       Exit Function
     Case TYPE_DATE
       VariantKindOf = VARIANT_DATE
+      Exit Function
+    Case TYPE_LONG128
+      VariantKindOf = VARIANT_LONG128
       Exit Function
   End Select
   ReDim Kinds(First To Top) As Long
@@ -5533,6 +5542,8 @@ Private Function VariantKindOfType(ByVal TypeCode As Long) As Long
       VariantKindOfType = VARIANT_INTEGER
     Case TYPE_LONGLONG, TYPE_LONGPTR
       VariantKindOfType = VARIANT_LONGLONG
+    Case TYPE_LONG128
+      VariantKindOfType = VARIANT_LONG128
     Case TYPE_BOOLEAN
       VariantKindOfType = VARIANT_BOOLEAN
     Case Else
@@ -5545,7 +5556,9 @@ End Function
 Private Function LargerWholeKind(ByVal LeftKind As Long, ByVal RightKind As Long) As Long
   If (LeftKind = VARIANT_BOOLEAN) Then LeftKind = VARIANT_INTEGER
   If (RightKind = VARIANT_BOOLEAN) Then RightKind = VARIANT_INTEGER
-  If ((LeftKind = VARIANT_LONGLONG) Or (RightKind = VARIANT_LONGLONG)) Then
+  If ((LeftKind = VARIANT_LONG128) Or (RightKind = VARIANT_LONG128)) Then
+    LargerWholeKind = VARIANT_LONG128
+  ElseIf ((LeftKind = VARIANT_LONGLONG) Or (RightKind = VARIANT_LONGLONG)) Then
     LargerWholeKind = VARIANT_LONGLONG
   ElseIf ((LeftKind = VARIANT_LONG) Or (RightKind = VARIANT_LONG)) Then
     LargerWholeKind = VARIANT_LONG
@@ -6884,8 +6897,8 @@ End Function
 'type instead, which keeps the fraction and gives that type, as VB6 does (Sgn an Integer): AbsDouble and the
 'like in Math, StringRoundDouble and StringRoundSingle in Strings. The library's Str (in Strings) goes the same
 'way to StringStrDouble and StringStrSingle, with a Boolean to StringStrBoolean ("True", as VB6). A Currency
-'goes to AbsCurrency and the like in Math (RoundCurrency too), and Str of one to StringStrCurrency; Str of a
-'Long128 goes to StringStrLong128. A Date goes
+'goes to AbsCurrency and the like in Math (RoundCurrency too), and Str of one to StringStrCurrency; a
+'Long128 goes to AbsLong128 and the like in Math (RoundLong128 too), and Str of one to StringStrLong128. A Date goes
 'to AbsDate, SgnDate, IntDate and FixDate in Math and StringRoundDate in Strings. A Variant goes to
 'VariantAbs, VariantSgn, VariantInt, VariantFix, VariantRound and VariantStr in Variants (since 0.0.108),
 'which give VB6's type and Null for Null; so do Year, Month, Day, Hour, Minute, Second, Weekday and StrConv
@@ -6952,7 +6965,12 @@ Private Function FloatVersion(Unit As SourceUnit, ByVal CallNode As Long, ByVal 
       Version = "Round"
     End If
     Version = Version & "Currency"
-  ElseIf ((Numeric = TYPE_LONG128) And (Version = "StringStr")) Then
+  ElseIf (Numeric = TYPE_LONG128) Then
+    'Round of a Long128 is beside the others in Math.
+    If (Version = "StringRound") Then
+      Module = "Math"
+      Version = "Round"
+    End If
     Version = Version & "Long128"
   ElseIf ((Numeric = TYPE_DATE) And (Version <> "StringStr")) Then
     'A Date stays a Date (VB6: Int(D) is a Date); Str takes it as the Double it is.

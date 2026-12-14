@@ -3692,12 +3692,22 @@ Private Sub AddTempSlot(State As EmitState, ByVal Name As String)
 End Sub
 
 'Frees the temporary String in a slot (none when it is 0) and empties the slot, without the checks of a
-'statement (EmitFree).
+'statement (EmitFree). The Text of a call's own Variant (%v<node>.t) is freed only when the Variant holds no
+'Long128, whose high bits are there (VARIANT_LONG128); those stay.
 Private Sub EmitReleaseTemp(State As EmitState, ByVal Name As String)
   Dim Temp As String
 
   Temp = NewTemp(State)
   AddLine State, "  " & Temp & " = load i64, ptr " & Name
+  If ((Left$(Name, 2) = "%v") And (Right$(Name, 2) = ".t")) Then
+    AddLine State, "  " & Temp & ".kind = load i16, ptr " & Left$(Name, (Len(Name) - 2))
+    AddLine State, "  " & Temp & ".wide = icmp eq i16 " & Temp & ".kind, " & CStr(VARIANT_LONG128)
+    AddLine State, "  " & Temp & ".text = select i1 " & Temp & ".wide, i64 0, i64 " & Temp
+    AddLine State, "  " & Temp & ".kept = select i1 " & Temp & ".wide, i64 " & Temp & ", i64 0"
+    EmitFree State, Temp & ".text"
+    AddLine State, "  store i64 " & Temp & ".kept, ptr " & Name
+    Exit Sub
+  End If
   EmitFree State, Temp
   AddLine State, "  store i64 0, ptr " & Name
 End Sub
@@ -4499,7 +4509,9 @@ End Sub
 
 'Writes, inside a record routine (EmitRecordRoutines), the work on every String of a record (TypeNode) at
 'Base: its String members, the elements of its String arrays, and those of the records and arrays of records
-'it holds, one after the other in loops. IsCopy: copy each (EmitStringCopyInPlace), else free it.
+'it holds, one after the other in loops. IsCopy: copy each (EmitStringCopyInPlace), else free it. A Variant that
+'holds a Long128 has its high bits where Text is, no String (VARIANT_LONG128): a copy keeps them as they are,
+'a free makes the Variant Empty.
 Private Sub EmitRecordWalk(Unit As SourceUnit, State As EmitState, ByVal TypeNode As Long, ByVal Base As String, ByVal IsCopy As Boolean)
   Dim Member As Long
   Dim Place As String
@@ -4507,8 +4519,25 @@ Private Sub EmitRecordWalk(Unit As SourceUnit, State As EmitState, ByVal TypeNod
   Dim Loop1 As String
   Dim Stride As Long
   Dim Holds As Boolean
+  Dim Wide As String
 
-  If IsVariantRecord(Unit, TypeNode) Then EmitVariantObjectWalk State, Base, IsCopy
+  If IsVariantRecord(Unit, TypeNode) Then
+    EmitVariantObjectWalk State, Base, IsCopy
+    Wide = NewTemp(State)
+    AddLine State, "  " & Wide & ".kind = load i16, ptr " & Base
+    AddLine State, "  " & Wide & ".wide = icmp eq i16 " & Wide & ".kind, " & CStr(VARIANT_LONG128)
+    AddLine State, "  br i1 " & Wide & ".wide, label %" & Mid$(Wide, 2) & ".long128, label %" & Mid$(Wide, 2) & ".text"
+    AddLine State, Mid$(Wide, 2) & ".long128:"
+    If Not IsCopy Then
+      AddLine State, "  " & Wide & ".numberp = getelementptr i8, ptr " & Base & ", i64 8"
+      AddLine State, "  " & Wide & ".textp = getelementptr i8, ptr " & Base & ", i64 16"
+      AddLine State, "  store i16 0, ptr " & Base
+      AddLine State, "  store i64 0, ptr " & Wide & ".numberp"
+      AddLine State, "  store i64 0, ptr " & Wide & ".textp"
+    End If
+    AddLine State, "  br label %" & Mid$(Wide, 2) & ".done"
+    AddLine State, Mid$(Wide, 2) & ".text:"
+  End If
   Member = Unit.Nodes(TypeNode).FirstChild
   Do While (Member <> 0)
     Holds = False
@@ -4543,6 +4572,10 @@ Private Sub EmitRecordWalk(Unit As SourceUnit, State As EmitState, ByVal TypeNod
     End If
     Member = Unit.Nodes(Member).NextSibling
   Loop
+  If (Len(Wide) > 0) Then
+    AddLine State, "  br label %" & Mid$(Wide, 2) & ".done"
+    AddLine State, Mid$(Wide, 2) & ".done:"
+  End If
 End Sub
 
 'Writes, inside a record routine (EmitRecordWalk), the work on the object a Variant at Base may hold (Kind 9,
@@ -6429,6 +6462,13 @@ Private Sub EmitVariantStoreKind(Unit As SourceUnit, State As EmitState, ByVal H
       AddLine State, "  " & Name & ".true = icmp ne i128 " & Given & ", 0"
       AddLine State, "  " & Name & ".bits = select i1 " & Name & ".true, i64 -1, i64 0"
       Number = Name & ".bits"
+    Case VARIANT_LONG128
+      'Its low 64 bits in Number, its high 64 bits where a String's Text is.
+      AddLine State, "  " & Name & ".bits = trunc i128 " & Given & " to i64"
+      AddLine State, "  " & Name & ".top = lshr i128 " & Given & ", 64"
+      AddLine State, "  " & Name & ".highbits = trunc i128 " & Name & ".top to i64"
+      Number = Name & ".bits"
+      Text = Name & ".highbits"
     Case Else
       AddLine State, "  " & Name & ".low = icmp sge i128 " & Given & ", " & TypeSmallest(TYPE_LONGLONG)
       AddLine State, "  " & Name & ".high = icmp sle i128 " & Given & ", " & TypeLargest(TYPE_LONGLONG)
@@ -6452,12 +6492,14 @@ End Sub
 
 'Puts a new value into a Variant (Target: its address; Name names the IR values): its kind (KindValue, an
 'i16), Number and Text (i64 values, taken over as they are); then the String it had is freed and the object it
-'had loses its reference.
+'had loses its reference. A Long128's high bits where Text is are no String (VARIANT_LONG128): not freed.
 Private Sub EmitVariantPut(Unit As SourceUnit, State As EmitState, ByVal Name As String, ByVal Target As String, ByVal KindValue As String, ByVal Number As String, ByVal Text As String)
   AddLine State, "  " & Name & ".textp = getelementptr i8, ptr " & Target & ", i64 16"
-  AddLine State, "  " & Name & ".old = load i64, ptr " & Name & ".textp"
+  AddLine State, "  " & Name & ".oldtext = load i64, ptr " & Name & ".textp"
   AddLine State, "  " & Name & ".numberp = getelementptr i8, ptr " & Target & ", i64 8"
   EmitVariantOldObject State, Name, Target
+  AddLine State, "  " & Name & ".waswide = icmp eq i16 " & Name & ".oldkind, " & CStr(VARIANT_LONG128)
+  AddLine State, "  " & Name & ".old = select i1 " & Name & ".waswide, i64 0, i64 " & Name & ".oldtext"
   AddLine State, "  store i16 " & KindValue & ", ptr " & Target
   AddLine State, "  store i64 " & Number & ", ptr " & Name & ".numberp"
   AddLine State, "  store i64 " & Text & ", ptr " & Name & ".textp"
