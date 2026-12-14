@@ -278,10 +278,12 @@ Private Function HeaderText(ByVal Name As String, ByVal Total As Long) As String
 End Function
 
 'Returns the last lines of a hidden procedure: its value (an object with Set), and its error handler, which
-'gives the error to the caller (a conversion's, a count's, the member's own Err.Raise).
+'gives the error to the caller (a conversion's, a count's, the member's own Err.Raise). Err.Raise of Err's own
+'number keeps its description (modEmit: EmitKeepErrText) and calls nothing, so it works at the stack's limit
+'too; with Err.Description it lost error 28 there (reading the description needed stack; 0.0.164).
 Private Function FooterText(ByVal Name As String) As String
   FooterText = "  If IsObject(UBE_R) Then Set " & Name & " = UBE_R Else " & Name & " = UBE_R" & vbCrLf & "  Exit Function" & vbCrLf & _
-    "UBE_Failed:" & vbCrLf & "  Err.Raise Err.Number, , Err.Description" & vbCrLf & "End Function" & vbCrLf
+    "UBE_Failed:" & vbCrLf & "  Err.Raise Err.Number" & vbCrLf & "End Function" & vbCrLf
 End Function
 
 'Lists the parameters of a procedure (Node) in Parameters(1 To Total), with how many are not Optional
