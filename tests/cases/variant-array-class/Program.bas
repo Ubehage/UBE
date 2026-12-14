@@ -31,4 +31,10 @@ Sub Main()
   L = V
   Console.WriteLine "3 " & Err.Number & " " & UBound(L) & " " & L(1).Count & " " & TypeName(L(0)) & " " & TypeName(L(2))
   Err.Clear
+  'A Bar set into the Foo() a Variant holds (0.0.176): its last element.
+  Set V(2) = New Bar
+  Console.WriteLine "4 " & Err.Number & " " & TypeName(V(2))
+  L = V
+  Console.WriteLine "5 " & Err.Number & " " & L(1).Count & " " & TypeName(L(2))
+  Err.Clear
 End Sub

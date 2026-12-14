@@ -6667,6 +6667,11 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
       EmitMidStatement Unit, State, Statement, Prefix
       Exit Sub
     End If
+    If (Unit.Nodes(Unit.Nodes(Statement).Index).Kind = NODE_VARIANT_OPERATION) Then
+      'An element of the array a Variant holds (V(1) = 5).
+      EmitVariantItemSet Unit, State, Statement, False, Prefix
+      Exit Sub
+    End If
   End If
   TargetType = ReferenceType(Unit, Statement)
   EmitWithCheck Unit, State, Statement, Prefix
@@ -7295,6 +7300,12 @@ Private Sub EmitVariantOperation(Unit As SourceUnit, State As EmitState, ByVal N
   Dim Count As Long
   Dim Operation As Long
 
+  If ((Unit.Nodes(Node).Extra = VARIANT_ITEM_STORE) Or (Unit.Nodes(Node).Extra = VARIANT_ITEM_PLACE)) Then
+    'A store's target or a step on its way (V(1)(2) = 5): its indexes now, before the value (VB6); the element
+    'is found once the value is worked out (EmitVariantItemSet). Its value is the list of indexes.
+    State.Values(Node) = EmitVariantItemIndexes(Unit, State, Node, Count, Prefix)
+    Exit Sub
+  End If
   Procedure = Unit.Nodes(Node).Link
   TypeNode = Unit.Nodes(Unit.Nodes(Procedure).Link).Record
   Record = "%r" & CStr(Node)
@@ -7366,18 +7377,152 @@ Private Sub EmitVariantItem(Unit As SourceUnit, State As EmitState, ByVal Node A
   Dim Source As Long
   Dim Place As String
   Dim List As String
-  Dim Argument As Long
   Dim Count As Long
   Dim Name As String
-  Dim Part As String
   Dim Saved As String
 
   Source = Unit.Nodes(Node).Holder
   If (Unit.Nodes(Source).Kind = NODE_DIM) Then
-    Place = VariablePlace(Unit, State, Source, 0)
+    'The Variant variable, or a record's Variant member at Offset in it (R.V(1)).
+    Place = VariablePlace(Unit, State, Source, Unit.Nodes(Node).Offset)
   Else
     Place = State.Values(Source)
   End If
+  List = EmitVariantItemIndexes(Unit, State, Node, Count, Prefix)
+  Name = NewTemp(State)
+  Saved = EmitSaveError(State)
+  EmitStackCheck Unit, State, Unit.Nodes(Node).Link, Name, Prefix, LIBRARY_STACK
+  AddLine State, "  notail call void " & CalledName(Unit, State, Unit.Nodes(Node).Link, False) & "(ptr %ctx, ptr " & Record & ", ptr " & Place & ", i64 " & _
+    List & ", " & IRType(TYPE_LONG) & " " & CStr(Count) & ")"
+  EmitRaisedCheck State, Name, Prefix, ""
+  EmitRestoreError State, Saved
+End Sub
+
+'Writes a store into an element of the array a Variant holds (Statement: an assignment or a Set whose target,
+'Index, is a NODE_VARIANT_OPERATION with Extra VARIANT_ITEM_STORE; IsSet for a Set) as the statement whose block
+'is Prefix, in VB6's order (measured 2026-12-14): the indexes (their lists, EmitVariantOperation), then the value,
+'then the element. The value goes as a Variant: a Variant itself, any other in a Variant of the statement's own
+'(%v<statement>, VariantArgumentPlace; a Set's object with a reference of its own). The Variant that holds the
+'array is found after the value, which may have changed it: its variable, an element of a typed array found
+'again (RefindTarget), or the value of the node that gives it; each element on the way (V(1) in V(1)(2) = 5)
+'gives its own Variant (VariantItemPlace). The library's VariantItemStore then checks the bounds and stores the
+'value converted to the element's type (std-lib\Variants.bas). The statement's own Variant is emptied after it.
+Private Sub EmitVariantItemSet(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal IsSet As Boolean, ByVal Prefix As String)
+  Dim Target As Long
+  Dim Value As Long
+  Dim Source As Long
+  Dim Chain As String
+  Dim ChainStep As Long
+  Dim Start As Long
+  Dim Finish As Long
+  Dim Count As Long
+  Dim Argument As Long
+  Dim Base As String
+  Dim Item As String
+  Dim Own As String
+  Dim NewValue As String
+  Dim Name As String
+  Dim Saved As String
+  Dim SetFlag As Long
+  Dim Owned As Boolean
+
+  Target = Unit.Nodes(Statement).Index
+  Value = Unit.Nodes(Statement).Extra
+  EmitWithCheck Unit, State, Statement, Prefix
+  If IsSet Then
+    Owned = IsOwnedObject(Unit, Value)
+    If Owned Then State.OwnedTop = Value
+  End If
+  EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Value, Prefix
+  State.OwnedTop = 0
+  If (Unit.Nodes(Statement).Size = CONVERT_TO_VARIANT) Then
+    Own = VariantArgumentPlace(Unit, State, Statement)
+    Item = Own
+    If IsSet Then
+      'The object, with a reference of its own that the Variant gives back after the store.
+      NewValue = State.Values(Value)
+      If Not Owned Then AddLine State, "  call void @ube.obj.addref(i64 " & NewValue & ")"
+      Name = NewTemp(State)
+      AddLine State, "  " & Name & ".numberp = getelementptr i8, ptr " & Own & ", i64 8"
+      AddLine State, "  store i16 " & CStr(VARIANT_OBJECT) & ", ptr " & Own
+      AddLine State, "  store i64 " & NewValue & ", ptr " & Name & ".numberp"
+    Else
+      EmitVariantStoreKind Unit, State, Statement, Unit.Nodes(Statement).Length, Value, Own, True, Prefix
+    End If
+  Else
+    'A Variant: passed itself (the library copies it).
+    Item = State.Values(Value)
+  End If
+  'The Variant whose array holds the element, after the elements of Variants on the way (innermost first).
+  ChainStep = Target
+  Source = Unit.Nodes(Target).Holder
+  Do While (Unit.Nodes(Source).Kind = NODE_VARIANT_OPERATION)
+    If (Unit.Nodes(Source).Extra <> VARIANT_ITEM_PLACE) Then Exit Do
+    Chain = CStr(Source) & " " & Chain
+    ChainStep = Source
+    Source = Unit.Nodes(Source).Holder
+  Loop
+  If (Unit.Nodes(Source).Kind = NODE_DIM) Then
+    'The variable, or a record's Variant member at the Offset of the step after it (R.V(1) = 5).
+    Base = VariablePlace(Unit, State, Source, Unit.Nodes(ChainStep).Offset)
+  Else
+    If ((Unit.Nodes(Source).Kind = NODE_INDEX) Or (Unit.Nodes(Source).Kind = NODE_MEMBER)) Then Base = RefindTarget(Unit, State, Source, Prefix)
+    If (Len(Base) = 0) Then Base = State.Values(Source)
+  End If
+  Saved = EmitSaveError(State)
+  Start = 1
+  Do While (Start <= Len(Chain))
+    Finish = InStr(Start, Chain, " ")
+    ChainStep = CLng(Mid$(Chain, Start, (Finish - Start)))
+    Count = 0
+    Argument = Unit.Nodes(ChainStep).FirstChild
+    Do While (Argument <> 0)
+      Count = (Count + 1)
+      Argument = Unit.Nodes(Argument).NextSibling
+    Loop
+    Name = NewTemp(State)
+    EmitStackCheck Unit, State, Unit.Nodes(ChainStep).Link, Name, Prefix, LIBRARY_STACK
+    AddLine State, "  " & Name & ".element = notail call i64 " & CalledName(Unit, State, Unit.Nodes(ChainStep).Link, False) & "(ptr %ctx, ptr " & Base & ", i64 " & _
+      State.Values(ChainStep) & ", " & IRType(TYPE_LONG) & " " & CStr(Count) & ")"
+    EmitRaisedCheck State, Name, Prefix, ""
+    AddLine State, "  " & Name & ".holder = inttoptr i64 " & Name & ".element to ptr"
+    Base = Name & ".holder"
+    Start = (Finish + 1)
+  Loop
+  Count = 0
+  Argument = Unit.Nodes(Target).FirstChild
+  Do While (Argument <> 0)
+    Count = (Count + 1)
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+  Name = NewTemp(State)
+  EmitStackCheck Unit, State, Unit.Nodes(Target).Link, Name, Prefix, LIBRARY_STACK
+  If IsSet Then SetFlag = 1
+  AddLine State, "  notail call void " & CalledName(Unit, State, Unit.Nodes(Target).Link, False) & "(ptr %ctx, ptr " & Base & ", i64 " & _
+    State.Values(Target) & ", " & IRType(TYPE_LONG) & " " & CStr(Count) & ", ptr " & Item & ", " & IRType(TYPE_LONG) & " " & CStr(SetFlag) & ")"
+  If (Len(Own) > 0) Then
+    'The statement's own Variant is emptied: its object or array let go of, its String freed.
+    EmitReleaseVariantObject State, Own
+    EmitReleaseTemp State, Own & ".t"
+  End If
+  EmitRaisedCheck State, Name, Prefix, ""
+  EmitRestoreError State, Saved
+  AddLine State, "  br label %" & Prefix & ".end"
+  EmitErrorExits State, Prefix, Prefix & ".end"
+  AddLine State, Prefix & ".end:"
+End Sub
+
+'Writes the indexes of an element of the array a Variant holds (Node: a NODE_VARIANT_OPERATION whose Extra is
+'VARIANT_ITEM, VARIANT_ITEM_STORE or VARIANT_ITEM_PLACE, its indexes worked out) into a list of LongLongs of its
+'own (%ix<node>, the first index first; one beyond 64 bits is error 9, Prefix.bounds, as for a typed array).
+'Returns the list's address as an i64; Count becomes the number of indexes.
+Private Function EmitVariantItemIndexes(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByRef Count As Long, ByVal Prefix As String) As String
+  Dim List As String
+  Dim Argument As Long
+  Dim Name As String
+  Dim Part As String
+
+  Count = 0
   Argument = Unit.Nodes(Node).FirstChild
   Do While (Argument <> 0)
     Count = (Count + 1)
@@ -7405,13 +7550,8 @@ Private Sub EmitVariantItem(Unit As SourceUnit, State As EmitState, ByVal Node A
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
   AddLine State, "  " & Name & ".list = ptrtoint ptr " & List & " to i64"
-  Saved = EmitSaveError(State)
-  EmitStackCheck Unit, State, Unit.Nodes(Node).Link, Name, Prefix, LIBRARY_STACK
-  AddLine State, "  notail call void " & CalledName(Unit, State, Unit.Nodes(Node).Link, False) & "(ptr %ctx, ptr " & Record & ", ptr " & Place & ", i64 " & _
-    Name & ".list, " & IRType(TYPE_LONG) & " " & CStr(Count) & ")"
-  EmitRaisedCheck State, Name, Prefix, ""
-  EmitRestoreError State, Saved
-End Sub
+  EmitVariantItemIndexes = Name & ".list"
+End Function
 
 'Returns the address of the Variant an operand of a Variant operation (Node) is passed as: a Variant's own
 '(Kind 0), else one of its own that its value is stored into with the VarType Kind (VariantArgumentPlace).
@@ -9490,6 +9630,13 @@ Private Sub EmitSet(Unit As SourceUnit, State As EmitState, ByVal Statement As L
   Dim NewValue As String
   Dim Target As String
 
+  If (Unit.Nodes(Statement).Index <> 0) Then
+    If (Unit.Nodes(Unit.Nodes(Statement).Index).Kind = NODE_VARIANT_OPERATION) Then
+      'An element of the array a Variant holds (Set V(0) = X).
+      EmitVariantItemSet Unit, State, Statement, True, Prefix
+      Exit Sub
+    End If
+  End If
   If (Unit.Nodes(Statement).Size = CONVERT_TO_VARIANT) Then
     EmitVariantSet Unit, State, Statement, Prefix
     Exit Sub

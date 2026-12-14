@@ -624,7 +624,8 @@ Private Sub VariantStoreLinked(Value As Variant, ByVal Link As LongPtr)
       L = VariantToWhole(Value)
       PokeLong Target, L
     Case 17
-      B = VariantToWhole(Value)
+      'True is 255 in a Byte (VB6).
+      B = VariantToByte(Value)
       PokeByte Target, B
     Case 11
       If VariantToBoolean(Value) Then PokeInteger Target, -1 Else PokeInteger Target, 0
@@ -1794,13 +1795,6 @@ End Function
 'array's block (modEmit: EmitArrayRoutines), the first index fastest; an object or Variant element is borrowed
 'into Item for the copy only.
 Private Function VariantItem(Value As Variant, ByVal Indexes As LongPtr, ByVal Count As Long) As Variant
-  Dim Block As LongLong
-  Dim Dimension As LongLong
-  Dim Index As LongLong
-  Dim Lower As LongLong
-  Dim Number As LongLong
-  Dim At As LongLong
-  Dim Stride As LongLong
   Dim Address As LongPtr
   Dim Item As Variant
   Dim By As Byte
@@ -1815,21 +1809,7 @@ Private Function VariantItem(Value As Variant, ByVal Indexes As LongPtr, ByVal C
   Dim B As Boolean
 
   On Error GoTo Failed
-  If (Value.Kind < 8192) Then Err.Raise 13
-  Block = Value.Number
-  If (Block = 0) Then Err.Raise 9
-  If (PeekLongLong(Block) <> Count) Then Err.Raise 9
-  Stride = 1
-  For Dimension = 0 To (Count - 1)
-    Index = PeekLongLong(Indexes + (Dimension * 8))
-    Lower = PeekLongLong((Block + 48) + (Dimension * 16))
-    Number = PeekLongLong((Block + 56) + (Dimension * 16))
-    If (Index < Lower) Then Err.Raise 9
-    If ((Index - Lower) >= Number) Then Err.Raise 9
-    At = (At + ((Index - Lower) * Stride))
-    Stride = (Stride * Number)
-  Next Dimension
-  Address = (PeekLongPtr(Block + 32) + (At * PeekLongLong(Block + 16)))
+  Address = VariantElementAddress(Value, Indexes, Count)
   Select Case (Value.Kind - 8192)
     Case 2
       I = PeekInteger(Address)
@@ -1889,6 +1869,169 @@ Failed:
   PokeLongLong VarPtr(Item) + 16, 0
   Err.Raise Err.Number
 End Function
+
+'Returns the address of the element of the array a Variant holds at Count indexes (Indexes: the address of Count
+'LongLongs, the first dimension's first), as VariantItem finds it: error 13 when the Variant holds no array; 9
+'when it has no elements, other dimensions than indexes, or an index outside its dimension (VB6, measured
+'2026-12-14).
+Private Function VariantElementAddress(Value As Variant, ByVal Indexes As LongPtr, ByVal Count As Long) As LongPtr
+  Dim Block As LongLong
+  Dim Dimension As LongLong
+  Dim Index As LongLong
+  Dim Lower As LongLong
+  Dim Number As LongLong
+  Dim At As LongLong
+  Dim Stride As LongLong
+
+  On Error GoTo Failed
+  If (Value.Kind < 8192) Then Err.Raise 13
+  Block = Value.Number
+  If (Block = 0) Then Err.Raise 9
+  If (PeekLongLong(Block) <> Count) Then Err.Raise 9
+  Stride = 1
+  For Dimension = 0 To (Count - 1)
+    Index = PeekLongLong(Indexes + (Dimension * 8))
+    Lower = PeekLongLong((Block + 48) + (Dimension * 16))
+    Number = PeekLongLong((Block + 56) + (Dimension * 16))
+    If (Index < Lower) Then Err.Raise 9
+    If ((Index - Lower) >= Number) Then Err.Raise 9
+    At = (At + ((Index - Lower) * Stride))
+    Stride = (Stride * Number)
+  Next Dimension
+  VariantElementAddress = (PeekLongPtr(Block + 32) + (At * PeekLongLong(Block + 16)))
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns the address of the Variant that is an element of the Variant array a Variant holds (Indexes, Count as
+'VariantItem's), for a store into the array that element holds in turn (V(1)(2) = 5 changes V's element itself;
+'VB6, measured 2026-12-14). Error 13 when the Variant holds no array of Variants, 9 as VariantElementAddress.
+Private Function VariantItemPlace(Value As Variant, ByVal Indexes As LongPtr, ByVal Count As Long) As LongPtr
+  On Error GoTo Failed
+  If (Value.Kind <> 8204) Then Err.Raise 13
+  VariantItemPlace = VariantElementAddress(Value, Indexes, Count)
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Stores a value (Item) into the element of the array a Variant holds (Indexes, Count as VariantItem's), as VB6
+'does (measured 2026-12-14): converted to the element's type as a store into a variable of that type converts it
+'(into a Long "8" is 8, "x" error 13, 3E9 error 6, 2.5 is 2; into a String 12 is "12"; Null error 94 but into a
+'Variant), a Variant element takes the value with its own type (an array too, copied). Bounds are checked
+'first, so the program's value was worked out before (V(9) = F() calls F, then error 9). IsSet (Set V(0) = X):
+'the value is an object, for an element of an Object or Variant array (another is error 13). Without Set, an
+'object element is error 91 (Nothing) or 438, and an object value too. On an error the element keeps its value,
+'but for a copy that ran out of memory: then it holds what was copied (as any Variant store, error 7 after it).
+'An object or Variant element is worked on in Element, which borrows its bytes (Borrowed: 9 the object, 12 the
+'whole Variant) and always puts them back, also on an error: they are the array's.
+Private Sub VariantItemStore(Value As Variant, ByVal Indexes As LongPtr, ByVal Count As Long, Item As Variant, ByVal IsSet As Long)
+  Dim Address As LongPtr
+  Dim Element As Variant
+  Dim Borrowed As Long
+  Dim Failure As Long
+  Dim Small As Integer
+  Dim L As Long
+  Dim B As Byte
+  Dim S As Single
+  Dim D As Double
+  Dim C As Currency
+  Dim T As Date
+  Dim Text As String
+  Dim Old As LongLong
+  Dim Wide As Long128
+
+  On Error GoTo Failed
+  Address = VariantElementAddress(Value, Indexes, Count)
+  If (IsSet <> 0) Then
+    Select Case (Value.Kind - 8192)
+      Case 9
+        'Element borrows the object the element holds; Set gives it back and takes the new one.
+        Element.Kind = 9
+        PokeLongLong VarPtr(Element) + 8, PeekLongLong(Address)
+        Borrowed = 9
+        Set Element = Item
+      Case 12
+        Call PlatformCopy(VarPtr(Element), Address, 24)
+        Borrowed = 12
+        Set Element = Item
+      Case Else
+        Err.Raise 13
+    End Select
+    GiveBack Element, Address, Borrowed
+    Exit Sub
+  End If
+  If ((Value.Kind - 8192) = 9) Then
+    If (PeekLongLong(Address) = 0) Then Err.Raise 91
+    Err.Raise 438
+  End If
+  If (Item.Kind = 9) Then RefuseNoValue Item
+  Select Case (Value.Kind - 8192)
+    Case 2
+      Small = VariantToWhole(Item)
+      PokeInteger Address, Small
+    Case 3
+      L = VariantToWhole(Item)
+      PokeLong Address, L
+    Case 17
+      B = VariantToByte(Item)
+      PokeByte Address, B
+    Case 11
+      If VariantToBoolean(Item) Then PokeInteger Address, -1 Else PokeInteger Address, 0
+    Case 4
+      S = VariantToSingle(Item)
+      PokeLong Address, PeekLong(VarPtr(S))
+    Case 5
+      D = VariantToDouble(Item)
+      PokeLongLong Address, PeekLongLong(VarPtr(D))
+    Case 6
+      C = VariantToCurrency(Item)
+      PokeLongLong Address, PeekLongLong(VarPtr(C))
+    Case 7
+      T = VariantToDate(Item)
+      PokeLongLong Address, PeekLongLong(VarPtr(T))
+    Case 8
+      'The element takes Text's characters, and Text its old ones, freed as the routine ends.
+      Text = VariantToString(Item)
+      Old = PeekLongLong(Address)
+      PokeLongLong Address, PeekLongLong(VarPtr(Text))
+      PokeLongLong VarPtr(Text), Old
+    Case 12
+      'Element borrows the element's bytes; the copy gives back what it held.
+      Call PlatformCopy(VarPtr(Element), Address, 24)
+      Borrowed = 12
+      Element = Item
+      GiveBack Element, Address, Borrowed
+    Case 20
+      PokeLongLong Address, VariantToWhole(Item)
+    Case 128
+      Wide = VariantToLong128(Item)
+      Call PlatformCopy(Address, VarPtr(Wide), 16)
+    Case Else
+      Err.Raise 13
+  End Select
+  Exit Sub
+Failed:
+  Failure = Err.Number
+  GiveBack Element, Address, Borrowed
+  Err.Raise Failure
+End Sub
+
+'Puts the bytes a Variant (Element) borrowed from an element back into it (Address; Borrowed: 9 an object
+'element's object, 12 a whole Variant element, 0 nothing borrowed), and empties Element without freeing what
+'it holds: that is the element's. Borrowed becomes 0, so the bytes go back once.
+Private Sub GiveBack(Element As Variant, ByVal Address As LongPtr, Borrowed As Long)
+  If (Borrowed = 9) Then
+    PokeLongLong Address, PeekLongLong(VarPtr(Element) + 8)
+  ElseIf (Borrowed = 12) Then
+    Call PlatformCopy(Address, VarPtr(Element), 24)
+  End If
+  Borrowed = 0
+  PokeLongLong VarPtr(Element), 0
+  PokeLongLong VarPtr(Element) + 8, 0
+  PokeLongLong VarPtr(Element) + 16, 0
+End Sub
 
 'Returns the result of a string function given a Variant (the compiler calls it for each; Operation: the
 'function, 1 Mid, 2 Left, 3 Right, 4 InStr, 5 StrComp, 6 String, 7 Hex, 8 CStr, 9 CLng, 10 UCase, 11 LCase,

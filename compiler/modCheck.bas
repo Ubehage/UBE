@@ -4179,6 +4179,20 @@ Private Function CheckElementSet(Unit As SourceUnit, Scope As NameScope, ByVal S
   Scope.StringTarget = 0
   If Not Ok Then Exit Function
   Target = Unit.Nodes(Statement).Index
+  If (Unit.Nodes(Target).Kind = NODE_VARIANT_OPERATION) Then
+    'An element of the array a Variant holds (Set V(0) = X): any object; the library checks the element takes
+    'one (an Object or Variant array; else error 13, VB6).
+    If (Scope.TopKind <> VALUE_OBJECT) Then
+      SetErrorAt Unit, ExpressionStart(Unit, Value), "Set stores an object: New <class>, Nothing, an object variable, element or field, Me, a Function " & _
+        "that returns an object, or a Variant that holds one; this is no object (VB6: Object required)."
+      Exit Function
+    End If
+    Unit.Nodes(Statement).Link = 0
+    Unit.Nodes(Statement).Size = CONVERT_TO_VARIANT
+    Unit.Nodes(Statement).Length = VARIANT_OBJECT
+    CheckElementSet = True
+    Exit Function
+  End If
   If (Unit.Nodes(Target).Kind = NODE_MEMBER) Then
     Element = Unit.Nodes(Target).FirstChild
     Holds = Unit.Nodes(Target).Member
@@ -5701,6 +5715,13 @@ Private Function CheckElementAssignment(Unit As SourceUnit, Scope As NameScope, 
   Scope.ArrayValue = 0
   If Not Ok Then Exit Function
   Target = Unit.Nodes(Statement).Index
+  If (Unit.Nodes(Target).Kind = NODE_VARIANT_OPERATION) Then
+    'An element of the array a Variant holds (V(1) = 5): the value goes as a Variant (MarkVariantStore), the
+    'library converts it to the element's type (VariantItemStore).
+    Unit.Nodes(Statement).Link = 0
+    CheckElementAssignment = MarkVariantStore(Unit, Scope, Statement, Value, Word)
+    Exit Function
+  End If
   Element = Target
   If (Unit.Nodes(Target).Kind = NODE_MEMBER) Then Element = Unit.Nodes(Target).FirstChild
   Unit.Nodes(Statement).Link = Unit.Nodes(Element).Link
@@ -6468,10 +6489,34 @@ End Function
 'goes into (Make().Name = "a", X.Kid().Name = "a"), rather than being an array's element (A(1).Name = "a").
 Private Function IsHeldTargetCall(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long) As Boolean
   Dim Found As Long
+  Dim Member As Long
+  Dim Offset As Long
+  Dim BaseEnd As Long
+  Dim BaseKind As Long
 
   If ((Unit.Nodes(Node).Qualifier = 0) And (Unit.Nodes(Node).Extra = 0)) Then
     Found = FindVariable(Unit, Scope, Unit.Nodes(Node).Token)
     If (Found <> 0) Then Exit Function
+  ElseIf ((Unit.Nodes(Node).Qualifier <> 0) And (Unit.Nodes(Node).Extra = 0)) Then
+    If Not SymbolIs(Unit, Unit.Nodes(Node).Qualifier, ".") Then
+      'A Variant the names reach (R.V(2) = 5, Module2.V(1) = 5): an element of the array it holds, not the
+      'object a late call gives.
+      Call FindChainBase(Unit, Scope, Unit.Nodes(Node).Qualifier, Unit.Nodes(Node).Token, BaseEnd, BaseKind)
+      If HasError(Unit) Then Exit Function
+      If ((BaseEnd = Unit.Nodes(Node).Token) And (BaseKind = NODE_NAME)) Then
+        Found = FindPath(Unit, Scope, Unit.Nodes(Node).Qualifier, Unit.Nodes(Node).Token, Member, Offset)
+        If HasError(Unit) Then Exit Function
+        If (Member <> 0) Then Found = Member
+        If (Found <> 0) Then
+          If IsVariantDim(Unit, Found) Then Exit Function
+        End If
+      End If
+    End If
+  ElseIf (Unit.Nodes(Node).Extra <> 0) Then
+    If (Unit.Nodes(Unit.Nodes(Node).Extra).Kind <> NODE_MEMBER) Then
+      'An element of the array the Variant a call gives holds (Gives()(1) = 5; the call is checked).
+      If IsUnreadVariant(Unit, Unit.Nodes(Node).Extra) Then Exit Function
+    End If
   End If
   IsHeldTargetCall = (StaticObjectClass(Unit, Scope, Node) <> 0)
 End Function
@@ -6618,6 +6663,12 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
         If Not CheckNoStatement(Unit, CallNode) Then Exit Function
         If Not CheckNoneLeftOut(Unit, CallNode) Then Exit Function
         CheckCall = CheckIndex(Unit, CallNode, Found, Member, Offset)
+        Exit Function
+      End If
+      If (IsVariantDim(Unit, Member) And (Unit.Nodes(CallNode).Flags <> 1)) Then
+        'An element of the array a record's Variant holds (R.V(1)): the Variant is at Offset in the variable.
+        CheckCall = MakeVariantItem(Unit, CallNode, Found)
+        Unit.Nodes(CallNode).Offset = Offset
         Exit Function
       End If
       SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a member of the record " & TokenText(Unit, Unit.Nodes(CallNode).Qualifier) & "; it cannot be called."
@@ -7256,6 +7307,11 @@ Private Function CheckMemberElement(Unit As SourceUnit, Scope As NameScope, ByVa
   Name = TokenText(Unit, Unit.Nodes(CallNode).Token)
   Member = Unit.Nodes(Unit.Nodes(CallNode).Extra).Member
   If (Unit.Nodes(Member).Bounds = 0) Then
+    If (IsVariantDim(Unit, Member) And (Unit.Nodes(CallNode).Flags <> 1)) Then
+      'An element of the array a record's Variant holds (T(1).V(0)): the member's node gives the Variant.
+      CheckMemberElement = MakeVariantItem(Unit, CallNode, Unit.Nodes(CallNode).Extra)
+      Exit Function
+    End If
     If (Unit.Nodes(CallNode).Flags = 1) Then
       'A statement of the member (R(1).First, Call R(1).Count, R(1).First 5): nothing is called. VB6 refuses one that
       'holds a value (Expected Sub, Function, or Property) and calls an object's default member when the
@@ -7504,6 +7560,12 @@ Private Function CheckTarget(Unit As SourceUnit, Scope As NameScope, ByVal CallN
         CheckTarget = CheckIndex(Unit, CallNode, Found, Member, Offset)
         Exit Function
       End If
+      If IsVariantDim(Unit, Member) Then
+        'An element of the array a record's Variant holds (R.V(1) = 5).
+        CheckTarget = MakeVariantItem(Unit, CallNode, Found)
+        Unit.Nodes(CallNode).Offset = Offset
+        Exit Function
+      End If
       SetErrorAt Unit, Token, Name & " is a member of a record; a member is no array, so it has no elements (VB6: Expected array)."
       Exit Function
     End If
@@ -7531,8 +7593,12 @@ Private Function CheckTarget(Unit As SourceUnit, Scope As NameScope, ByVal CallN
         CheckTarget = CheckIndex(Unit, CallNode, Found, 0, 0)
         Exit Function
       End If
-      If IsVariantDim(Unit, Found) Then
-        SetErrorAt Unit, Token, "Storing into an element of the array a Variant holds is not supported yet; its elements can be read."
+      If (IsVariantDim(Unit, Found) And IsFunctionValue(Unit, Found)) Then
+        SetErrorAt Unit, Token, Name & "(...) = ... inside " & Name & " would call " & Name & "; fill a Variant of its own and give " & Name & _
+          " that Variant (" & Name & " = V)."
+      ElseIf IsVariantDim(Unit, Found) Then
+        'An element of the array a Variant holds (VB6: V(1) = 5).
+        CheckTarget = MakeVariantItem(Unit, CallNode, Found)
       Else
         SetErrorAt Unit, Token, Name & " is no array: it is a variable, so it has no elements."
       End If
@@ -8404,25 +8470,32 @@ End Function
 'element of the array V holds, as a Variant of its type (VB6, measured 2026-12-14; error 13 when V holds no
 'array, 9 for an index outside its bounds or another number of them). Extra = VARIANT_ITEM, Holder = Source.
 'Each index is a whole number (a Variant one read as a LongLong), none a record or a String, left out or named.
-'A store into it is not supported yet. Returns False after recording an error.
+'As the target of a store (CALL_TARGET: V(1) = 5, Set V(0) = X, V(1)(2) = 5) it calls VariantItemStore instead
+'(Extra = VARIANT_ITEM_STORE), and the elements of Variants on its way give their own Variant (MarkVariantPlaces).
+'Returns False after recording an error.
 Private Function MakeVariantItem(Unit As SourceUnit, ByVal CallNode As Long, ByVal Source As Long) As Boolean
   Dim Procedure As Long
   Dim Argument As Long
   Dim Top As Long
   Dim Token As Long
+  Dim IsStore As Boolean
+  Dim Routine As String
 
   Token = Unit.Nodes(CallNode).Token
-  If (Unit.Nodes(CallNode).Flags = CALL_TARGET) Then
-    SetErrorAt Unit, Token, "Storing into an element of the array a Variant holds is not supported yet; its elements can be read."
-    Exit Function
-  End If
+  IsStore = (Unit.Nodes(CallNode).Flags = CALL_TARGET)
   If (Unit.Nodes(CallNode).Flags = 1) Then
     SetErrorAt Unit, Token, "An element of the array a Variant holds is a value, not a statement (VB6: Syntax error)."
     Exit Function
   End If
-  Procedure = FindLibraryProcedure(Unit, "variants", "variantitem")
+  If IsStore Then
+    Routine = "VariantItemStore"
+    Procedure = FindLibraryProcedure(Unit, "variants", "variantitemstore")
+  Else
+    Routine = "VariantItem"
+    Procedure = FindLibraryProcedure(Unit, "variants", "variantitem")
+  End If
   If (Procedure = 0) Then
-    SetErrorAt Unit, Token, "UBE's library has no VariantItem in its module Variants (std-lib\Variants.bas), which reads an element of the array a " & _
+    SetErrorAt Unit, Token, "UBE's library has no " & Routine & " in its module Variants (std-lib\Variants.bas), which works on an element of the array a " & _
       "Variant holds; the library is damaged or too old."
     Exit Function
   End If
@@ -8460,8 +8533,11 @@ Private Function MakeVariantItem(Unit As SourceUnit, ByVal CallNode As Long, ByV
   Loop
   'The Variant itself is passed, not its value.
   If (Unit.Nodes(Source).Kind <> NODE_DIM) Then Unit.Nodes(Source).Length = 0
+  If IsStore Then
+    If Not MarkVariantPlaces(Unit, CallNode, Source) Then Exit Function
+  End If
   Unit.Nodes(CallNode).Kind = NODE_VARIANT_OPERATION
-  Unit.Nodes(CallNode).Extra = VARIANT_ITEM
+  If IsStore Then Unit.Nodes(CallNode).Extra = VARIANT_ITEM_STORE Else Unit.Nodes(CallNode).Extra = VARIANT_ITEM
   Unit.Nodes(CallNode).Link = Procedure
   Unit.Nodes(CallNode).Holder = Source
   Unit.Nodes(CallNode).Flags = 0
@@ -8469,6 +8545,40 @@ Private Function MakeVariantItem(Unit As SourceUnit, ByVal CallNode As Long, ByV
   Unit.Nodes(CallNode).Offset = 0
   Unit.Nodes(CallNode).Index = 0
   MakeVariantItem = True
+End Function
+
+'Makes the elements of Variants a store into an element goes through (Source: what gives the Variant whose array
+'the store's target CallNode is in; V(1) in V(1)(2) = 5, and V(1)(2) in V(1)(2)(3) = 5) give their own Variant
+'(VARIANT_ITEM_PLACE, the library's VariantItemPlace), so the store changes it in place (VB6, measured
+'2026-12-14). A ParamArray's element at the start is refused: VB6 passes the caller's own Variants there (the
+'caller's array changes, measured 2026-12-14), UBE copies so far. Returns False after recording an error.
+Private Function MarkVariantPlaces(Unit As SourceUnit, ByVal CallNode As Long, ByVal Source As Long) As Boolean
+  Dim Node As Long
+  Dim Place As Long
+
+  Node = Source
+  Do While (Unit.Nodes(Node).Kind = NODE_VARIANT_OPERATION)
+    If (Unit.Nodes(Node).Extra <> VARIANT_ITEM) Then Exit Do
+    If (Place = 0) Then
+      Place = FindLibraryProcedure(Unit, "variants", "variantitemplace")
+      If (Place = 0) Then
+        SetErrorAt Unit, Unit.Nodes(CallNode).Token, "UBE's library has no VariantItemPlace in its module Variants (std-lib\Variants.bas), which finds " & _
+          "an element of the array a Variant holds; the library is damaged or too old."
+        Exit Function
+      End If
+    End If
+    Unit.Nodes(Node).Extra = VARIANT_ITEM_PLACE
+    Unit.Nodes(Node).Link = Place
+    Node = Unit.Nodes(Node).Holder
+  Loop
+  If (Unit.Nodes(Node).Kind = NODE_INDEX) Then
+    If IsParamArray(Unit, ArrayOf(Unit, Node)) Then
+      SetErrorAt Unit, FirstToken(Unit, Node), "Storing into the array an element of the ParamArray " & TokenText(Unit, FirstToken(Unit, Node)) & _
+        " holds is not supported yet; its elements can be read."
+      Exit Function
+    End If
+  End If
+  MarkVariantPlaces = True
 End Function
 
 'Makes a call (CallNode; Procedure: the library's VariantFunction; Code: its function; Given: its number of

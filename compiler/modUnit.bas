@@ -174,6 +174,10 @@ Public Const NODE_VARIANT_OPERATION As Long = 77 'an operator with a Variant ope
 Public Const VARIANT_ITEM As Long = 3000 'Extra of a NODE_VARIANT_OPERATION that reads an element of the array a Variant holds
                                           '(V(1, 2), V(0)(1)): Link = the library's VariantItem, Holder = the Variant's Dim
                                           'or the node that gives it, its children the indexes (MakeVariantItem)
+Public Const VARIANT_ITEM_STORE As Long = 3001 'Extra of the same node as the target of a store (V(1) = 5, Set V(0) = X):
+                                          'Link = the library's VariantItemStore, the rest as VARIANT_ITEM's
+Public Const VARIANT_ITEM_PLACE As Long = 3002 'Extra of the same node on a store's way to its element (V(1) in V(1)(2) = 5):
+                                          'Link = the library's VariantItemPlace, which gives the element's own Variant
 Public Const NODE_CLASS As Long = 78      'a class of the program as this unit knows it (CopyClass), under the root: Extra =
                                           'a token with its name, Flags = its unit number; its children are copies of its
                                           'Public members (procedures and fields), each with Origin = its node there
