@@ -2741,6 +2741,14 @@ Private Function CheckSignature(Unit As SourceUnit, ByVal Procedure As Long) As 
             Exit Function
           End If
         End If
+        If ((Unit.Nodes(Node).Flags = TYPE_LONG128) And (Node = Unit.Nodes(Procedure).Link)) Then
+          If (Unit.Nodes(Unit.Nodes(Procedure).LastChild).Kind = NODE_LIBRARY) Then
+            'Windows x64 has no rule for giving back 128 bits (Microsoft's C has no such type), so no DLL can be
+            'relied on to give one; a parameter (ByRef) can.
+            SetErrorAt Unit, Unit.Nodes(Node).Extra, "A Declare that gives a Long128 is not supported: Windows has no rule for giving one back; let the DLL write it to a ByRef Long128 parameter."
+            Exit Function
+          End If
+        End If
         If (Unit.Nodes(Node).Flags = TYPE_RECORD) Then
           If (Unit.Nodes(Unit.Nodes(Procedure).LastChild).Kind = NODE_LIBRARY) Then
             'A record ByRef goes to Windows as its address, laid out as C lays it out (LANGUAGE.md, 64-bit and
@@ -8077,6 +8085,13 @@ Private Function CheckStringFunction(Unit As SourceUnit, ByVal CallNode As Long,
       ElseIf ((Which = STRING_FUNCTION_STRING) And (Position = 2) And (Kinds(Top) <> VALUE_STRING)) Then
         'String$ with a character code (a Unicode character 0 to 65535, owner 2026-12-09).
         Which = STRING_FUNCTION_STRING_CODE
+      ElseIf (((Which = STRING_FUNCTION_HEX) Or (Which = STRING_FUNCTION_OCT)) And (Unit.Nodes(Top).Numeric = TYPE_LONG128)) Then
+        'Hex$ and Oct$ of a Long128: all its digits (the emitter calls StringHexLong128 or StringOctLong128).
+        If ((FindLibraryProcedure(Unit, "strings", "stringhexlong128") = 0) Or (FindLibraryProcedure(Unit, "strings", "stringoctlong128") = 0)) Then
+          SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " of a Long128 needs StringHexLong128 and StringOctLong128 in the module Strings of UBE's library, and the library " & _
+            "has none or an older one. Use the library that comes with this version of UBE."
+          Exit Function
+        End If
       ElseIf IsStringArgument(Which, Position) Then
         If (Kinds(Top) <> VALUE_STRING) Then
           SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " needs a String" & Place & "; this is a number (VB6 would turn it into a String when " & _

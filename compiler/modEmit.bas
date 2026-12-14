@@ -2304,7 +2304,8 @@ End Sub
 'nothing else. The DLL is loaded and the procedure found at the first call, as in VB6, and its address is
 'kept (@<name>.address). When either is missing, the call fails like Err.Raise 53 or 453, so the caller's
 'statement is abandoned; the next call tries again. Every whole number goes to the DLL widened to 64 bits
-'(Byte without a sign, True as -1, as VB6 does), a ByRef parameter as its address. Afterwards the system's
+'(Byte without a sign, True as -1, as VB6 does) but a Long128 (the address of a copy, as Windows passes any
+'value wider than 8 bytes), a ByRef parameter as its address. Afterwards the system's
 'last error is kept for Err.LastDllError (not after a Declare of the library), and the value is cut to the
 'Function's type.
 Private Sub EmitLibraryProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long)
@@ -2358,6 +2359,10 @@ Private Sub EmitLibraryProcedure(Unit As SourceUnit, State As EmitState, ByVal P
       ElseIf IsFloatType(TypeCode) Then
         'A Single or Double goes as itself: Windows x64 passes it in a floating-point register.
         Arguments = Arguments & ", " & IRType(TypeCode) & " %a" & CStr(Node)
+      ElseIf (TypeCode = TYPE_LONG128) Then
+        'A Long128 goes as Windows x64 passes any value wider than 8 bytes: as the address of a copy (made
+        'below; LLVM itself would pass an i128 in two registers).
+        Arguments = Arguments & ", ptr %w" & CStr(Node)
       ElseIf (TypeBits(TypeCode) = 64) Then
         Arguments = Arguments & ", i64 %a" & CStr(Node)
       Else
@@ -2372,7 +2377,10 @@ Private Sub EmitLibraryProcedure(Unit As SourceUnit, State As EmitState, ByVal P
   Do While (Node <> 0)
     If IsParameter(Unit, Node) Then
       TypeCode = Unit.Nodes(Node).Flags
-      If ((Unit.Nodes(Node).Link <> PARAMETER_BYREF) And (TypeBits(TypeCode) <> 64) And Not IsFloatType(TypeCode)) Then
+      If ((Unit.Nodes(Node).Link <> PARAMETER_BYREF) And (TypeCode = TYPE_LONG128)) Then
+        AddLine State, "  %w" & CStr(Node) & " = alloca i128, align 16"
+        AddLine State, "  store i128 %a" & CStr(Node) & ", ptr %w" & CStr(Node)
+      ElseIf ((Unit.Nodes(Node).Link <> PARAMETER_BYREF) And (TypeBits(TypeCode) <> 64) And Not IsFloatType(TypeCode)) Then
         If TypeIsSigned(TypeCode) Then Value = "sext" Else Value = "zext"
         AddLine State, "  %w" & CStr(Node) & " = " & Value & " " & IRType(TypeCode) & " %a" & CStr(Node) & " to i64"
       End If
@@ -3908,6 +3916,18 @@ Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Nod
       Slot = "%c" & CStr(Node)
       AddTempSlot State, Slot
       State.Values(Node) = EmitFloatAsString(Unit, State, Argument, Prefix)
+      AddLine State, "  store i64 " & State.Values(Node) & ", ptr " & Slot
+      Exit Sub
+    End If
+  End If
+  If ((Unit.Nodes(Node).Extra = STRING_FUNCTION_HEX) Or (Unit.Nodes(Node).Extra = STRING_FUNCTION_OCT)) Then
+    'Hex$ and Oct$ of a Long128: the library's own routines take all 128 bits (a negative one shows 128).
+    Argument = Unit.Nodes(Unit.Nodes(Node).FirstChild).FirstChild
+    If (Unit.Nodes(Argument).Numeric = TYPE_LONG128) Then
+      Slot = "%c" & CStr(Node)
+      AddTempSlot State, Slot
+      If (Unit.Nodes(Node).Extra = STRING_FUNCTION_HEX) Then Value = "stringhexlong128" Else Value = "stringoctlong128"
+      State.Values(Node) = EmitStringCall(Unit, State, Value, "i128 " & State.Values(Argument), Prefix)
       AddLine State, "  store i64 " & State.Values(Node) & ", ptr " & Slot
       Exit Sub
     End If

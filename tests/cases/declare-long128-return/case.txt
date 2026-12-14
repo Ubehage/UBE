@@ -1,0 +1,5 @@
+# A Declare that gives a Long128: Windows has no rule for returning 128 bits, so it is refused; a ByRef
+# parameter can carry one back.
+compiler-exit = 1
+message = {source}(1,75): error:
+message = Long128

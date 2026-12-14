@@ -1,5 +1,16 @@
 UBE: list of changes, newest first.
 
+- **0.0.173** (2026-12-14): `Long128` everywhere: arrays, records, `Declare`, `Hex` and `Oct`.
+  - Arrays of `Long128` (fixed, dynamic, `ReDim Preserve`, `Erase`, array parameters), records with `Long128`
+    members and `Currency` with `Long128` are now tested; they already worked. In a record a `Long128` sits at
+    a multiple of 16 bytes and the record's size is a multiple of 16, as C lays out a 128-bit number.
+  - A `Declare` takes a `Long128` `ByRef` (its address) or `ByVal` (the address of a copy, as Windows passes
+    any value wider than 8 bytes); `ByVal` made the compiler fail until now. A `Declare` that gives a
+    `Long128` is refused with a message: Windows has no rule for giving one back.
+  - `Hex` and `Oct` of a `Long128` show all its digits; a negative one shows its 128 bits (32 hex digits), as
+    `Hex` of every type shows that type's bits. Until now one beyond 64 bits was error 6. A `Variant` too.
+  - 6 new tests. Self-build: 19.0 s.
+
 - **0.0.172** (2026-12-14): `Long128` in a `Variant`.
   - A `Variant` holds a `Long128` in full: `VarType` 128 (the new constant `vbLong128`), `TypeName` "Long128".
     It is copied, passed (`ByVal` and `ByRef`), returned, kept in arrays and read back into any type.

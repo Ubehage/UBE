@@ -1712,6 +1712,7 @@ Private Function VariantFunction(ByVal Operation As Long, First As Variant, Seco
   Dim By As Byte
   Dim I As Integer
   Dim L As Long
+  Dim Wide As Long128
 
   On Error GoTo Failed
   Code = (Operation Mod 100)
@@ -1755,6 +1756,12 @@ Private Function VariantFunction(ByVal Operation As Long, First As Variant, Seco
     Case 7, 16
       'Hex (7) and Oct (16): as many digits as the Variant's type has.
       If (First.Kind = 1) Then GoTo GivesNull
+      If (First.Kind = 128) Then
+        'A Long128: all its digits (a negative one shows 128 bits).
+        Wide = VariantToLong128(First)
+        If (Code = 7) Then VariantFunction = Hex$(Wide) Else VariantFunction = Oct$(Wide)
+        Exit Function
+      End If
       W = VariantToWhole(First)
       Select Case First.Kind
         Case 17

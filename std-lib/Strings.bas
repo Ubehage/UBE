@@ -1768,6 +1768,49 @@ Private Function StringDigitsInBase(ByVal Number As LongLong, ByVal Bits As Long
   StringDigitsInBase = Text
 End Function
 
+'Returns the hex digits of a Long128 (Hex$ of one), as StringHex does: a negative one shows its 128 bits in
+'two's complement (32 digits). Without memory: error 7.
+Private Function StringHexLong128(ByVal Number As Long128) As LongPtr
+  StringHexLong128 = StringDigitsInBaseLong128(Number, 16)
+End Function
+
+'Returns the octal digits of a Long128 (Oct$ of one): a negative one shows its 128 bits (43 digits).
+Private Function StringOctLong128(ByVal Number As Long128) As LongPtr
+  StringOctLong128 = StringDigitsInBaseLong128(Number, 8)
+End Function
+
+'Returns the digits of a Long128 in Base (8 or 16), as StringDigitsInBase does in 64 bits; a negative number
+'shows 128 bits in two's complement. Without memory: error 7.
+Private Function StringDigitsInBaseLong128(ByVal Number As Long128, ByVal Base As Long) As LongPtr
+  Dim Digits(0 To 42) As Integer
+  Dim Units(0 To 42) As Integer
+  Dim Count As Long
+  Dim Rest As Long128
+  Dim Carry As Long128
+  Dim Digit As Long
+  Dim Text As LongPtr
+  Dim Index As Long
+
+  Rest = Number
+  'One digit at a time from the right; a negative rest is moved on as if it had no sign (2^128 / Base).
+  If (Base = 16) Then Carry = 21267647932558653966460912964485513216 Else Carry = 42535295865117307932921825928971026432
+  Do
+    Digit = (Rest And (Base - 1))
+    If (Digit < 10) Then Digits(Count) = (48 + Digit) Else Digits(Count) = (55 + Digit)
+    Count = (Count + 1)
+    Rest = ((Rest - Digit) \ Base)
+    If (Rest < 0) Then Rest = (Rest + Carry)
+    If (Rest = 0) Then Exit Do
+  Loop
+  For Index = 0 To (Count - 1)
+    Units(Count - 1 - Index) = Digits(Index)
+  Next Index
+  Text = StringMake(Count)
+  If (Text = 0) Then Err.Raise 7
+  Call PlatformCopy(Text, VarPtr(Units(0)), (Count * 2))
+  StringDigitsInBaseLong128 = Text
+End Function
+
 'Returns the standard text of an error number (VB6's texts, measured 2026-12-10 for 1 to 65535): "" for 0,
 '"Automation error" below 0, "Application-defined or object-defined error" for a number without a text of its
 'own (Err.Description; owner, 2026-12-10: the text matches the number).
