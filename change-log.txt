@@ -1,5 +1,11 @@
 UBE: list of changes, newest first.
 
+- **0.0.167** (2026-12-14): a dynamic array's bounds are checked in 64 bits.
+  - An index of a dynamic array is checked with 64-bit compares (it fits 64 bits, is not below the first index,
+    and its distance from it is below the count) instead of 128-bit ones; the same errors as before. Format
+    100,000 times, best of 120 runs: a number 59.5 to 58.0 ms (VB6 58.5), a date 45.5 to 44.4 ms. New case
+    dyn-bounds-edges: dynamic arrays at both ends of LongLong, also indexes whose distance from the first
+    wraps around 64 bits.
 - **0.0.166** (2026-12-14): one stack check covers a procedure's whole depth (owner, 2026-12-14).
   - A call of a procedure that is in no cycle of calls with its caller no longer checks the stack itself: the
     check before a call now makes sure the callee and every call below it that has no check of its own fit

@@ -7625,13 +7625,20 @@ Private Function EmitDynamicElement(Unit As SourceUnit, State As EmitState, ByVa
     AddLine State, "  " & Part & ".first = load i64, ptr " & Part & ".lowp"
     AddLine State, "  " & Part & ".countp = getelementptr i8, ptr " & Name & ".block, i64 " & CStr(56 + (16 * Dimension))
     AddLine State, "  " & Part & ".count = load i64, ptr " & Part & ".countp"
-    AddLine State, "  " & Part & ".firstw = sext i64 " & Part & ".first to i128"
     AddLine State, "  " & Part & ".countw = zext i64 " & Part & ".count to i128"
-    'Below the lower bound is a very large number without a sign, so one compare checks both ends.
-    AddLine State, "  " & Part & ".from = sub i128 " & State.Values(Argument) & ", " & Part & ".firstw"
-    AddLine State, "  " & Part & ".in = icmp ult i128 " & Part & ".from, " & Part & ".countw"
+    'In 64 bits (cheaper than 128): the index fits them, is not below the first, and its distance from the first
+    'is below the count (compared without a sign).
+    AddLine State, "  " & Part & ".index = trunc i128 " & State.Values(Argument) & " to i64"
+    AddLine State, "  " & Part & ".back = sext i64 " & Part & ".index to i128"
+    AddLine State, "  " & Part & ".fits = icmp eq i128 " & Part & ".back, " & State.Values(Argument)
+    AddLine State, "  " & Part & ".above = icmp sge i64 " & Part & ".index, " & Part & ".first"
+    AddLine State, "  " & Part & ".off = sub i64 " & Part & ".index, " & Part & ".first"
+    AddLine State, "  " & Part & ".below = icmp ult i64 " & Part & ".off, " & Part & ".count"
+    AddLine State, "  " & Part & ".inside = and i1 " & Part & ".above, " & Part & ".below"
+    AddLine State, "  " & Part & ".in = and i1 " & Part & ".fits, " & Part & ".inside"
     AddLine State, "  br i1 " & Part & ".in, label %" & Mid$(Part, 2) & ".ok, label %" & Prefix & ".bounds"
     AddLine State, Mid$(Part, 2) & ".ok:"
+    AddLine State, "  " & Part & ".from = zext i64 " & Part & ".off to i128"
     AddLine State, "  " & Part & ".part = mul i128 " & Part & ".from, " & Stride
     AddLine State, "  " & Part & ".sum = add i128 " & Sum & ", " & Part & ".part"
     AddLine State, "  " & Part & ".stride = mul i128 " & Stride & ", " & Part & ".countw"
