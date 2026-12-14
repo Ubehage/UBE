@@ -1,5 +1,11 @@
 UBE: list of changes, newest first.
 
+- **0.0.159** (2026-12-14): Short Strings are faster.
+  - The memory of a short String (under 64 characters) that is given back is kept and used again, instead of
+    being asked from Windows each time. Work with many short Strings takes about half the time: Format with a
+    date format 1080 ms before, 640 ms now for 100,000 calls; three million short joins 0.55 s, 0.29 s now.
+    At most about 150 KB is kept. A new test, string-reuse, checks that every String keeps its own text.
+
 - **0.0.158** (2026-12-14): The library costs a program only what it uses.
   - A library procedure is read and checked only when a program first uses it, and each module gets copies
     of only the names it writes (the library modules the compiler calls itself keep all of theirs). A

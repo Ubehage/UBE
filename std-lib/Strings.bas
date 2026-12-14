@@ -14,6 +14,15 @@ Private Type StringBig
   Count As Long
 End Type
 
+'Blocks of short Strings given back, kept to be used again (a block from the system costs more than the work
+'of most String routines): for each length below REUSE_LENGTHS up to REUSE_DEPTH blocks, FreeBlocks(Length *
+'REUSE_DEPTH + n) for n below FreeCounts(Length). A block is never smaller than its length says (a String is
+'only ever shortened in place), so it serves that length again. At most about 150 KB is kept.
+Private Const REUSE_LENGTHS As Long = 64
+Private Const REUSE_DEPTH As Long = 32
+Private FreeBlocks(0 To 2047) As LongPtr
+Private FreeCounts(0 To 63) As Long
+
 'Returns a new copy of a String (an empty one stays 0). Without memory for it: error 7 (Out of memory).
 Private Function StringCopy(ByVal Text As LongPtr) As LongPtr
   Dim Length As LongLong
@@ -21,17 +30,48 @@ Private Function StringCopy(ByVal Text As LongPtr) As LongPtr
 
   If (Text = 0) Then Exit Function
   Length = PeekLongLong(Text - 8)
-  Block = PlatformAllocate(((Length * 2) + 10))
+  Block = StringBlock(Length)
   If (Block = 0) Then Err.Raise 7
   PokeLongLong Block, Length
   Call PlatformCopy((Block + 8), Text, ((Length * 2) + 2))
   StringCopy = (Block + 8)
 End Function
 
-'Gives back the memory of a String made by StringCopy (0 is nothing to free).
+'Gives back the memory of a String made by StringCopy or StringMake (0 is nothing to free): a short one is kept
+'for StringBlock.
 Private Sub StringFree(ByVal Text As LongPtr)
-  If (Text <> 0) Then Call PlatformFree(Text - 8)
+  Dim Length As LongLong
+  Dim Count As Long
+
+  If (Text = 0) Then Exit Sub
+  Length = PeekLongLong(Text - 8)
+  If (Length < REUSE_LENGTHS) Then
+    Count = FreeCounts(Length)
+    If (Count < REUSE_DEPTH) Then
+      FreeBlocks(((Length * REUSE_DEPTH) + Count)) = (Text - 8)
+      FreeCounts(Length) = (Count + 1)
+      Exit Sub
+    End If
+  End If
+  Call PlatformFree(Text - 8)
 End Sub
+
+'Returns a block for a String of Length characters (with its length in front and the 0 after them): one kept
+'by StringFree, else a new one from the system; 0 when there is no memory for it.
+Private Function StringBlock(ByVal Length As LongLong) As LongPtr
+  Dim Count As Long
+
+  If (Length < REUSE_LENGTHS) Then
+    Count = FreeCounts(Length)
+    If (Count > 0) Then
+      Count = (Count - 1)
+      FreeCounts(Length) = Count
+      StringBlock = FreeBlocks(((Length * REUSE_DEPTH) + Count))
+      Exit Function
+    End If
+  End If
+  StringBlock = PlatformAllocate(((Length * 2) + 10))
+End Function
 
 'Returns the number of characters of a String (VB6: Len).
 Private Function StringLength(ByVal Text As LongPtr) As LongLong
@@ -47,7 +87,7 @@ Private Function StringMake(ByVal Length As LongLong) As LongPtr
   Dim Block As LongPtr
 
   If (Length > 4611686018427387000) Then Exit Function
-  Block = PlatformAllocate(((Length * 2) + 10))
+  Block = StringBlock(Length)
   If (Block = 0) Then Exit Function
   PokeLongLong Block, Length
   PokeInteger (Block + 8 + (Length * 2)), 0
