@@ -3,6 +3,8 @@ Attribute VB_Name = "Module1"
 'other lengths are made, changed, shortened (Val) and freed around it; many short Strings in a row stay fast.
 Option Explicit
 
+Private Declare Function GetTickCount Lib "kernel32" () As Long
+
 'Returns the text that slot Index holds in round Round.
 Private Function Expected(ByVal Index As Long, ByVal Round As Long) As String
   Dim Length As Long
@@ -19,6 +21,7 @@ Sub Main()
   Dim Total As Double
   Dim Text As String
   Dim Number As Double
+  Dim Ticks As Long
 
   Console.Show
   For Round = 0 To 49
@@ -39,9 +42,15 @@ Sub Main()
   Console.WriteLine "wrong: " & CStr(Wrong)
   Console.WriteLine "sum of Val: " & CStr(Total)
   Total = 0
+  Ticks = GetTickCount()
   For Index = 1 To 3000000
     Text = Left$("abcdefgh", ((Index Mod 8) + 1)) & CStr((Index Mod 100))
     Total = (Total + Len(Text))
   Next Index
-  Console.WriteLine "short strings: " & CStr(Total)
+  Ticks = (GetTickCount() - Ticks)
+  If (Ticks < 400) Then
+    Console.WriteLine "short strings, fast: " & CStr(Total)
+  Else
+    Console.WriteLine "short strings, slow: " & CStr(Total) & " in " & CStr(Ticks) & " ms"
+  End If
 End Sub

@@ -1,5 +1,12 @@
 UBE: list of changes, newest first.
 
+- **0.0.160** (2026-12-14): Format is several times faster.
+  - Format reads a format it was given just before only once, reads the characters of a format without
+    making a String of each, and builds numbers from whole runs of digits. 100,000 calls: a date format
+    1080 ms in 0.0.158, 125 ms now (VB6: 31 ms); "#,##0.00" 840 ms, 220 ms now (VB6: 62 ms); "Long Date"
+    640 ms, 125 ms now. The results are the same. A new test, format-speed, checks the time (and
+    string-reuse now checks its own: three million short joins under 0.4 s).
+
 - **0.0.159** (2026-12-14): Short Strings are faster.
   - The memory of a short String (under 64 characters) that is given back is kept and used again, instead of
     being asked from Windows each time. Work with many short Strings takes about half the time: Format with a

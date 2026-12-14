@@ -17,6 +17,9 @@ Private Const KIND_NUMBER As Long = 1
 Private Const KIND_TEXT As Long = 2
 Private Const KIND_DATE As Long = 3
 
+'The count of named formats ("General Number" to "Short Time"; FormatChoice).
+Private Const NAMED_FORMATS As Long = 16
+
 'What a value is to Format (FormatDigits): nothing to write (Empty, Null), a number, or text that is no number.
 Private Const VALUE_NONE As Long = 0
 Private Const VALUE_NUMBER As Long = 1
@@ -57,6 +60,10 @@ Private TrueWord As String
 Private FalseWord As String
 Private OnWord As String
 Private OffWord As String
+
+'The last format FormatStyled was given and what it is (FormatChoice), so a format used again is not read again.
+Private ChosenStyle As String
+Private Choice As Long
 
 'Returns a value as text by a format (VB6: Format and Format$, which are the same here: the result is always a
 'String in VB6 too). Without a format (or an empty one) a number is written as CStr writes it but with the PC's
@@ -224,48 +231,90 @@ End Function
 
 'Returns a value as text by a format that is not empty: a named format, else the format's own characters.
 Private Function FormatStyled(Value As Variant, ByVal Style As String, ByVal FirstDayOfWeek As Long, ByVal FirstWeekOfYear As Long, ByRef Fault As Long) As String
+  If ((Choice = 0) Or (Style <> ChosenStyle)) Then
+    Choice = FormatChoice(Style)
+    ChosenStyle = Style
+  End If
+  Select Case Choice
+    Case 1   'General Number
+      FormatStyled = FormatPlain(Value, True, Fault)
+    Case 2   'Currency
+      FormatStyled = FormatMoney(Value, Fault)
+    Case 3   'Fixed
+      FormatStyled = FormatNumberValue(Value, "0.00", Fault)
+    Case 4   'Standard
+      FormatStyled = FormatNumberValue(Value, "#,##0.00", Fault)
+    Case 5   'Percent
+      FormatStyled = FormatNumberValue(Value, "0.00%", Fault)
+    Case 6   'Scientific
+      FormatStyled = FormatNumberValue(Value, "0.00E+00", Fault)
+    Case 7   'Yes/No
+      FormatStyled = FormatTruth(Value, YesWord, NoWord, Fault)
+    Case 8   'True/False
+      FormatStyled = FormatTruth(Value, TrueWord, FalseWord, Fault)
+    Case 9   'On/Off
+      FormatStyled = FormatTruth(Value, OnWord, OffWord, Fault)
+    Case 10   'General Date
+      FormatStyled = FormatDateValue(Value, "c", FirstDayOfWeek, FirstWeekOfYear, Fault)
+    Case 11   'Long Date
+      FormatStyled = FormatDateValue(Value, "dddddd", FirstDayOfWeek, FirstWeekOfYear, Fault)
+    Case 12   'Medium Date
+      FormatStyled = FormatDateValue(Value, "dd-mmm-yy", FirstDayOfWeek, FirstWeekOfYear, Fault)
+    Case 13   'Short Date
+      FormatStyled = FormatDateValue(Value, "ddddd", FirstDayOfWeek, FirstWeekOfYear, Fault)
+    Case 14   'Long Time
+      FormatStyled = FormatDateValue(Value, "ttttt", FirstDayOfWeek, FirstWeekOfYear, Fault)
+    Case 15   'Medium Time
+      FormatStyled = FormatDateValue(Value, "hh:nn AMPM", FirstDayOfWeek, FirstWeekOfYear, Fault)
+    Case 16   'Short Time
+      FormatStyled = FormatDateValue(Value, "hh:nn", FirstDayOfWeek, FirstWeekOfYear, Fault)
+    Case (NAMED_FORMATS + KIND_TEXT)
+      FormatStyled = FormatTextValue(Value, Style, Fault)
+    Case (NAMED_FORMATS + KIND_DATE)
+      FormatStyled = FormatDateValue(Value, Style, FirstDayOfWeek, FirstWeekOfYear, Fault)
+    Case Else
+      FormatStyled = FormatNumberValue(Value, Style, Fault)
+  End Select
+End Function
+
+'Returns what a format that is not empty is: 1 to NAMED_FORMATS a named format, in the order of FormatStyled's
+'cases (either case), else NAMED_FORMATS and its kind (FormatKind).
+Private Function FormatChoice(Style As String) As Long
   Select Case LCase$(Style)
     Case "general number"
-      FormatStyled = FormatPlain(Value, True, Fault)
+      FormatChoice = 1
     Case "currency"
-      FormatStyled = FormatMoney(Value, Fault)
+      FormatChoice = 2
     Case "fixed"
-      FormatStyled = FormatNumberValue(Value, "0.00", Fault)
+      FormatChoice = 3
     Case "standard"
-      FormatStyled = FormatNumberValue(Value, "#,##0.00", Fault)
+      FormatChoice = 4
     Case "percent"
-      FormatStyled = FormatNumberValue(Value, "0.00%", Fault)
+      FormatChoice = 5
     Case "scientific"
-      FormatStyled = FormatNumberValue(Value, "0.00E+00", Fault)
+      FormatChoice = 6
     Case "yes/no"
-      FormatStyled = FormatTruth(Value, YesWord, NoWord, Fault)
+      FormatChoice = 7
     Case "true/false"
-      FormatStyled = FormatTruth(Value, TrueWord, FalseWord, Fault)
+      FormatChoice = 8
     Case "on/off"
-      FormatStyled = FormatTruth(Value, OnWord, OffWord, Fault)
+      FormatChoice = 9
     Case "general date"
-      FormatStyled = FormatDateValue(Value, "c", FirstDayOfWeek, FirstWeekOfYear, Fault)
+      FormatChoice = 10
     Case "long date"
-      FormatStyled = FormatDateValue(Value, "dddddd", FirstDayOfWeek, FirstWeekOfYear, Fault)
+      FormatChoice = 11
     Case "medium date"
-      FormatStyled = FormatDateValue(Value, "dd-mmm-yy", FirstDayOfWeek, FirstWeekOfYear, Fault)
+      FormatChoice = 12
     Case "short date"
-      FormatStyled = FormatDateValue(Value, "ddddd", FirstDayOfWeek, FirstWeekOfYear, Fault)
+      FormatChoice = 13
     Case "long time"
-      FormatStyled = FormatDateValue(Value, "ttttt", FirstDayOfWeek, FirstWeekOfYear, Fault)
+      FormatChoice = 14
     Case "medium time"
-      FormatStyled = FormatDateValue(Value, "hh:nn AMPM", FirstDayOfWeek, FirstWeekOfYear, Fault)
+      FormatChoice = 15
     Case "short time"
-      FormatStyled = FormatDateValue(Value, "hh:nn", FirstDayOfWeek, FirstWeekOfYear, Fault)
+      FormatChoice = 16
     Case Else
-      Select Case FormatKind(Style)
-        Case KIND_TEXT
-          FormatStyled = FormatTextValue(Value, Style, Fault)
-        Case KIND_DATE
-          FormatStyled = FormatDateValue(Value, Style, FirstDayOfWeek, FirstWeekOfYear, Fault)
-        Case Else
-          FormatStyled = FormatNumberValue(Value, Style, Fault)
-      End Select
+      FormatChoice = (NAMED_FORMATS + FormatKind(Style))
   End Select
 End Function
 
@@ -317,7 +366,7 @@ End Function
 
 'Returns how many characters an AM/PM part of a date format has at Position (AM/PM 5, AMPM 4, A/P 3, in either
 'case), 0 when there is none.
-Private Function FormatAmPmLength(ByVal Style As String, ByVal Position As Long) As Long
+Private Function FormatAmPmLength(Style As String, ByVal Position As Long) As Long
   If (LCase$(Mid$(Style, Position, 5)) = "am/pm") Then
     FormatAmPmLength = 5
   ElseIf (LCase$(Mid$(Style, Position, 4)) = "ampm") Then
@@ -417,53 +466,69 @@ Private Sub FormatDigitsOfText(ByVal Text As String, ByRef Digits As String, ByR
   Dim Code As Long
   Dim Power As Long
   Dim PowerNegative As Boolean
-  Dim SeenPoint As Boolean
+  Dim Start As Long
+  Dim Before As Long
+  Dim Zeros As Long
+  Dim Last As Long
 
-  Digits = ""
   Point = 0
   Negative = False
   Length = Len(Text)
-  Position = 1
+  Start = 1
   If (Left$(Text, 1) = "-") Then
     Negative = True
-    Position = 2
+    Start = 2
   End If
+  'The digits up to an exponent, without the point (Before: how many stand before it).
+  Before = -1
+  Position = Start
   Do While (Position <= Length)
     Code = AscW(Mid$(Text, Position, 1))
-    If ((Code >= 48) And (Code <= 57)) Then
-      If ((Code = 48) And (Len(Digits) = 0)) Then
-        'A zero in front: after the point it moves the first digit right.
-        If SeenPoint Then Point = (Point - 1)
-      Else
-        Digits = Digits & ChrW$(Code)
-        If Not SeenPoint Then Point = (Point + 1)
-      End If
-    ElseIf (Code = 46) Then
-      SeenPoint = True
+    If (Code = 46) Then
+      Before = (Position - Start)
     ElseIf ((Code = 69) Or (Code = 101)) Then
-      Position = (Position + 1)
-      If (Mid$(Text, Position, 1) = "-") Then
-        PowerNegative = True
-        Position = (Position + 1)
-      ElseIf (Mid$(Text, Position, 1) = "+") Then
-        Position = (Position + 1)
-      End If
-      Do While (Position <= Length)
-        Power = ((Power * 10) + (AscW(Mid$(Text, Position, 1)) - 48))
-        Position = (Position + 1)
-      Loop
-      If PowerNegative Then Power = -Power
+      Exit Do
     End If
     Position = (Position + 1)
   Loop
-  Do While (Right$(Digits, 1) = "0")
-    Digits = Left$(Digits, (Len(Digits) - 1))
+  Digits = Mid$(Text, Start, (Position - Start))
+  If (Before < 0) Then
+    Before = Len(Digits)
+  Else
+    Digits = Replace(Digits, ".", "")
+  End If
+  If (Position <= Length) Then
+    Position = (Position + 1)
+    If (Mid$(Text, Position, 1) = "-") Then
+      PowerNegative = True
+      Position = (Position + 1)
+    ElseIf (Mid$(Text, Position, 1) = "+") Then
+      Position = (Position + 1)
+    End If
+    Do While (Position <= Length)
+      Power = ((Power * 10) + (AscW(Mid$(Text, Position, 1)) - 48))
+      Position = (Position + 1)
+    Loop
+    If PowerNegative Then Power = -Power
+  End If
+  'Zeros in front move the first digit right; zeros at the end are left out.
+  Length = Len(Digits)
+  Do While (Zeros < Length)
+    If (AscW(Mid$(Digits, (Zeros + 1), 1)) <> 48) Then Exit Do
+    Zeros = (Zeros + 1)
   Loop
-  If (Len(Digits) = 0) Then
+  Last = Length
+  Do While (Last > Zeros)
+    If (AscW(Mid$(Digits, Last, 1)) <> 48) Then Exit Do
+    Last = (Last - 1)
+  Loop
+  If (Last = Zeros) Then
+    Digits = ""
     Point = 0
     Negative = False
   Else
-    Point = (Point + Power)
+    If ((Zeros > 0) Or (Last < Length)) Then Digits = Mid$(Digits, (Zeros + 1), (Last - Zeros))
+    Point = ((Before - Zeros) + Power)
   End If
 End Sub
 
@@ -632,7 +697,7 @@ Private Sub FormatRound(ByRef Digits As String, ByRef Point As Long, ByVal Decim
 End Sub
 
 'Returns the digit at a place of a number's digits (1 the first), "0" outside them.
-Private Function FormatDigitAt(ByVal Digits As String, ByVal Place As Long) As String
+Private Function FormatDigitAt(Digits As String, ByVal Place As Long) As String
   If ((Place < 1) Or (Place > Len(Digits))) Then
     FormatDigitAt = "0"
   Else
@@ -643,7 +708,7 @@ End Function
 'Tells whether a thousands separator goes before the last Count digits of a whole number, by a grouping as
 'Windows writes it: sizes from the right split by ";", a 0 at the end repeating the last ("3;0" every three
 'digits, "3;2;0" three, then every two, "3" only the first three).
-Private Function FormatGroupAt(ByVal Sizes As String, ByVal Count As Long) As Boolean
+Private Function FormatGroupAt(Sizes As String, ByVal Count As Long) As Boolean
   Dim Position As Long
   Dim Length As Long
   Dim Code As Long
@@ -691,12 +756,13 @@ Private Function FormatGrouped(ByVal Whole As String, ByVal Mark As String, ByVa
 End Function
 
 'Returns the whole part of a number's digits ("" for less than 1).
-Private Function FormatWholeDigits(ByVal Digits As String, ByVal Point As Long) As String
-  Dim Place As Long
-
-  For Place = 1 To Point
-    FormatWholeDigits = FormatWholeDigits & FormatDigitAt(Digits, Place)
-  Next Place
+Private Function FormatWholeDigits(Digits As String, ByVal Point As Long) As String
+  If (Point <= 0) Then Exit Function
+  If (Point <= Len(Digits)) Then
+    FormatWholeDigits = Left$(Digits, Point)
+  Else
+    FormatWholeDigits = Digits & String$((Point - Len(Digits)), "0")
+  End If
 End Function
 
 'Returns a value by a number format (its own characters): the section for its sign, rounded by that section;
@@ -790,8 +856,7 @@ Private Function FormatNumberSection(ByVal Section As String, ByVal Digits As St
   Dim Total As Long
   Dim Last As Long
   Dim Result As String
-  Dim Character As String
-  Dim Before As String
+  Dim Before As Long
 
   Zero = False
   Length = Len(Section)
@@ -800,8 +865,7 @@ Private Function FormatNumberSection(ByVal Section As String, ByVal Digits As St
   ReDim Shown(0 To (Length + 1))
   Position = 1
   Do While (Position <= Length)
-    Character = Mid$(Section, Position, 1)
-    Code = AscW(Character)
+    Code = AscW(Mid$(Section, Position, 1))
     Select Case Code
       Case 34
         Index = InStr((Position + 1), Section, """")
@@ -821,7 +885,7 @@ Private Function FormatNumberSection(ByVal Section As String, ByVal Digits As St
         Index = InStr((Position + 1), Section, "]")
         If (Index = 0) Then
           Parts(Count) = PART_TEXT
-          Texts(Count) = Character
+          Texts(Count) = Mid$(Section, Position, 1)
           Count = (Count + 1)
         Else
           Position = Index
@@ -866,24 +930,24 @@ Private Function FormatNumberSection(ByVal Section As String, ByVal Digits As St
         End If
         Count = (Count + 1)
       Case 69, 101
-        Before = ""
-        If (Position > 1) Then Before = Mid$(Section, (Position - 1), 1)
+        Before = 0
+        If (Position > 1) Then Before = AscW(Mid$(Section, (Position - 1), 1))
         If (Not HasExponent And ((Mid$(Section, (Position + 1), 1) = "+") Or (Mid$(Section, (Position + 1), 1) = "-"))) Then
           Parts(Count) = PART_EXPONENT
           Texts(Count) = Mid$(Section, Position, 2)
           Count = (Count + 1)
           HasExponent = True
           Position = (Position + 1)
-        ElseIf ((Position = Length) And ((Before = "0") Or (Before = "#"))) Then
+        ElseIf ((Position = Length) And ((Before = 48) Or (Before = 35))) Then
           'An E at the end after a digit place vanishes (VB6: "0E" on 1 is 1).
         Else
           Parts(Count) = PART_TEXT
-          Texts(Count) = Character
+          Texts(Count) = Mid$(Section, Position, 1)
           Count = (Count + 1)
         End If
       Case Else
         Parts(Count) = PART_TEXT
-        Texts(Count) = Character
+        Texts(Count) = Mid$(Section, Position, 1)
         Count = (Count + 1)
     End Select
     Position = (Position + 1)
@@ -1034,16 +1098,29 @@ End Function
 
 'Returns whole digits as they are written, with the PC's thousands separators when Grouping (Remaining: how many
 'whole digits are still to be written, these included; it goes down by their count).
-Private Function FormatGroupDigits(ByVal Digits As String, ByRef Remaining As Long, ByVal Grouping As Boolean) As String
+Private Function FormatGroupDigits(Digits As String, ByRef Remaining As Long, ByVal Grouping As Boolean) As String
   Dim Index As Long
+  Dim Length As Long
+  Dim Start As Long
 
-  For Index = 1 To Len(Digits)
-    FormatGroupDigits = FormatGroupDigits & Mid$(Digits, Index, 1)
+  Length = Len(Digits)
+  If Not Grouping Then
+    FormatGroupDigits = Digits
+    Remaining = (Remaining - Length)
+    Exit Function
+  End If
+  'The digits up to each separator at once.
+  Start = 1
+  For Index = 1 To Length
     Remaining = (Remaining - 1)
-    If (Grouping And (Remaining > 0)) Then
-      If FormatGroupAt(GroupSizes, Remaining) Then FormatGroupDigits = FormatGroupDigits & GroupMark
+    If (Remaining > 0) Then
+      If FormatGroupAt(GroupSizes, Remaining) Then
+        FormatGroupDigits = FormatGroupDigits & Mid$(Digits, Start, ((Index - Start) + 1)) & GroupMark
+        Start = (Index + 1)
+      End If
     End If
   Next Index
+  If (Start <= Length) Then FormatGroupDigits = FormatGroupDigits & Mid$(Digits, Start)
 End Function
 
 'Leaves out the zeros of decimal # places at the end (Shown: what each place writes; the decimal places are the
@@ -1325,10 +1402,11 @@ End Function
 'the day, ddd dddd its name; M MM the month, MMM MMMM its name; y yy the year in two digits, yyy and more in
 'four; g the era (left out); H HH the hour, h hh in 12 hours; m mm the minute; s ss the second; t tt the AM/PM
 'designator (t its first character); 'text' a literal ('' a quote); any other character is a literal.
-Private Function FormatWindowsDate(ByVal Pattern As String, ByVal Days As Long, ByVal Seconds As Long, ByVal CalendarYear As Long, ByVal CalendarMonth As Long, ByVal CalendarDay As Long) As String
+Private Function FormatWindowsDate(Pattern As String, ByVal Days As Long, ByVal Seconds As Long, ByVal CalendarYear As Long, ByVal CalendarMonth As Long, ByVal CalendarDay As Long) As String
   Dim Length As Long
   Dim Position As Long
-  Dim Character As String
+  Dim Code As Long
+  Dim Mark As String
   Dim Run As Long
   Dim Found As Long
   Dim Hour As Long
@@ -1338,26 +1416,26 @@ Private Function FormatWindowsDate(ByVal Pattern As String, ByVal Days As Long, 
   Length = Len(Pattern)
   Position = 1
   Do While (Position <= Length)
-    Character = Mid$(Pattern, Position, 1)
+    Code = AscW(Mid$(Pattern, Position, 1))
     Run = 1
     Do While ((Position + Run) <= Length)
-      If (Mid$(Pattern, (Position + Run), 1) <> Character) Then Exit Do
+      If (AscW(Mid$(Pattern, (Position + Run), 1)) <> Code) Then Exit Do
       Run = (Run + 1)
     Loop
-    Select Case Character
-      Case "d"
+    Select Case Code
+      Case 100   'd
         If (Run <= 2) Then
           Result = Result & FormatPadded(CalendarDay, Run)
         Else
           Result = Result & FormatDayName(Days, (Run = 3))
         End If
-      Case "M"
+      Case 77   'M
         If (Run <= 2) Then
           Result = Result & FormatPadded(CalendarMonth, Run)
         Else
           Result = Result & PlatformMonthName(CalendarMonth, (Run = 3))
         End If
-      Case "y"
+      Case 121   'y
         If (Run = 1) Then
           Result = Result & CStr((CalendarYear Mod 100))
         ElseIf (Run = 2) Then
@@ -1365,24 +1443,24 @@ Private Function FormatWindowsDate(ByVal Pattern As String, ByVal Days As Long, 
         Else
           Result = Result & FormatPadded(CalendarYear, 4)
         End If
-      Case "g"
-      Case "H"
+      Case 103   'g
+      Case 72   'H
         Result = Result & FormatPadded(Hour, Run)
-      Case "h"
+      Case 104   'h
         Result = Result & FormatPadded(FormatTwelve(Hour), Run)
-      Case "m"
+      Case 109   'm
         Result = Result & FormatPadded(((Seconds \ 60) Mod 60), Run)
-      Case "s"
+      Case 115   's
         Result = Result & FormatPadded((Seconds Mod 60), Run)
-      Case "t"
-        If (Hour < 12) Then Character = MorningMark Else Character = EveningMark
-        If (Run = 1) Then Character = Left$(Character, 1)
-        Result = Result & Character
-      Case "'"
+      Case 116   't
+        If (Hour < 12) Then Mark = MorningMark Else Mark = EveningMark
+        If (Run = 1) Then Mark = Left$(Mark, 1)
+        Result = Result & Mark
+      Case 39   ''
         Run = 1
         Found = (Position + 1)
         Do While (Found <= Length)
-          If (Mid$(Pattern, Found, 1) = "'") Then
+          If (AscW(Mid$(Pattern, Found, 1)) = 39) Then
             If (Mid$(Pattern, (Found + 1), 1) <> "'") Then Exit Do
             Result = Result & "'"
             Found = (Found + 2)
@@ -1393,7 +1471,7 @@ Private Function FormatWindowsDate(ByVal Pattern As String, ByVal Days As Long, 
         Loop
         Run = ((Found - Position) + 1)
       Case Else
-        Result = Result & String$(Run, Character)
+        Result = Result & Mid$(Pattern, Position, Run)
     End Select
     Position = (Position + Run)
   Loop
@@ -1442,11 +1520,11 @@ Private Function FormatDateSection(ByVal Section As String, ByVal Number As Doub
   Dim Twelve As Boolean
   Dim Length As Long
   Dim Position As Long
-  Dim Character As String
-  Dim Folded As String
+  Dim Code As Long
+  Dim Folded As Long
   Dim Run As Long
   Dim Found As Long
-  Dim Previous As String
+  Dim Previous As Long
   Dim Hour As Long
   Dim Result As String
   Dim Moment As Date
@@ -1458,34 +1536,36 @@ Private Function FormatDateSection(ByVal Section As String, ByVal Number As Doub
   Moment = Number
   Hour = (Seconds \ 3600)
   Length = Len(Section)
-  If (InStr(1, LCase$(Section), "a") > 0) Then Twelve = FormatHasAmPm(Section)
+  Twelve = FormatHasAmPm(Section)
   Position = 1
   Do While (Position <= Length)
-    Character = Mid$(Section, Position, 1)
-    Folded = LCase$(Character)
+    'The character's code, a letter in lower case (only letters A to Z mean something here).
+    Code = AscW(Mid$(Section, Position, 1))
+    Folded = Code
+    If ((Code >= 65) And (Code <= 90)) Then Folded = (Code + 32)
     Run = FormatRunLength(Section, Position, Folded)
     Select Case Folded
-      Case """"
+      Case 34   '"
         Found = InStr((Position + 1), Section, """")
         If (Found = 0) Then Found = (Length + 1)
         Result = Result & Mid$(Section, (Position + 1), ((Found - Position) - 1))
         Run = ((Found - Position) + 1)
-      Case "\"
+      Case 92   '\
         Result = Result & Mid$(Section, (Position + 1), 1)
         Run = 2
-      Case "*"
+      Case 42   '*
         Run = 2
-      Case "/"
+      Case 47   '/
         Result = Result & DateMark
         Run = 1
-      Case ":"
+      Case 58   ':
         Result = Result & TimeMark
         Run = 1
-      Case "c"
+      Case 99   'c
         Result = Result & FormatDateGeneralText(Days, Seconds, CalendarYear, CalendarMonth, CalendarDay)
         Run = 1
         Previous = Folded
-      Case "d"
+      Case 100   'd
         If (Run > 6) Then Run = 6
         Select Case Run
           Case 1, 2
@@ -1498,7 +1578,7 @@ Private Function FormatDateSection(ByVal Section As String, ByVal Number As Doub
             Result = Result & FormatWindowsDate(LongDatePattern, Days, Seconds, CalendarYear, CalendarMonth, CalendarDay)
         End Select
         Previous = Folded
-      Case "w"
+      Case 119   'w
         If (Run > 2) Then Run = 2
         If (Run = 1) Then
           Result = Result & CStr(DatePart("w", Moment, FirstDayOfWeek, FirstWeekOfYear))
@@ -1506,9 +1586,9 @@ Private Function FormatDateSection(ByVal Section As String, ByVal Number As Doub
           Result = Result & CStr(DatePart("ww", Moment, FirstDayOfWeek, FirstWeekOfYear))
         End If
         Previous = Folded
-      Case "m"
+      Case 109   'm
         If (Run > 4) Then Run = 4
-        If ((Run <= 2) And (Previous = "h")) Then
+        If ((Run <= 2) And (Previous = 104)) Then
           Result = Result & FormatPadded(((Seconds \ 60) Mod 60), Run)
         ElseIf (Run <= 2) Then
           Result = Result & FormatPadded(CalendarMonth, Run)
@@ -1516,11 +1596,11 @@ Private Function FormatDateSection(ByVal Section As String, ByVal Number As Doub
           Result = Result & PlatformMonthName(CalendarMonth, (Run = 3))
         End If
         Previous = Folded
-      Case "q"
+      Case 113   'q
         Run = 1
         Result = Result & CStr((((CalendarMonth - 1) \ 3) + 1))
         Previous = Folded
-      Case "y"
+      Case 121   'y
         If (Run >= 4) Then
           Run = 4
           Result = Result & FormatPadded(CalendarYear, 4)
@@ -1531,7 +1611,7 @@ Private Function FormatDateSection(ByVal Section As String, ByVal Number As Doub
           Result = Result & CStr(DatePart("y", Moment, FirstDayOfWeek, FirstWeekOfYear))
         End If
         Previous = Folded
-      Case "h"
+      Case 104   'h
         If (Run > 2) Then Run = 2
         If Twelve Then
           Result = Result & FormatPadded(FormatTwelve(Hour), Run)
@@ -1539,53 +1619,60 @@ Private Function FormatDateSection(ByVal Section As String, ByVal Number As Doub
           Result = Result & FormatPadded(Hour, Run)
         End If
         Previous = Folded
-      Case "n"
+      Case 110   'n
         If (Run > 2) Then Run = 2
         Result = Result & FormatPadded(((Seconds \ 60) Mod 60), Run)
         Previous = Folded
-      Case "s"
+      Case 115   's
         If (Run > 2) Then Run = 2
         Result = Result & FormatPadded((Seconds Mod 60), Run)
         Previous = Folded
-      Case "t"
+      Case 116   't
         If (Run >= 5) Then
           Run = 5
           Result = Result & FormatWindowsDate(LongTimePattern, Days, Seconds, CalendarYear, CalendarMonth, CalendarDay)
           Previous = Folded
         Else
           Run = 1
-          Result = Result & Character
+          Result = Result & Mid$(Section, Position, 1)
         End If
-      Case "a"
+      Case 97   'a
         Run = FormatAmPmLength(Section, Position)
         If (Run = 0) Then
           Run = 1
-          Result = Result & Character
+          Result = Result & Mid$(Section, Position, 1)
         Else
           Result = Result & FormatAmPmText(Mid$(Section, Position, Run), Hour)
           Previous = Folded
         End If
       Case Else
         Run = 1
-        Result = Result & Character
+        Result = Result & Mid$(Section, Position, 1)
     End Select
     Position = (Position + Run)
   Loop
   FormatDateSection = Result
 End Function
 
-'Returns how many times a character (Folded: in lower case) stands in a row at Position, either case.
-Private Function FormatRunLength(ByVal Section As String, ByVal Position As Long, ByVal Folded As String) As Long
+'Returns how many times a character (Folded: its code, a letter A to Z in lower case) stands in a row at
+'Position, a letter in either case.
+Private Function FormatRunLength(Section As String, ByVal Position As Long, ByVal Folded As Long) As Long
+  Dim Length As Long
+  Dim Code As Long
+
+  Length = Len(Section)
   FormatRunLength = 1
-  Do While (LCase$(Mid$(Section, (Position + FormatRunLength), 1)) = Folded)
-    If ((Position + FormatRunLength) > Len(Section)) Then Exit Do
+  Do While ((Position + FormatRunLength) <= Length)
+    Code = AscW(Mid$(Section, (Position + FormatRunLength), 1))
+    If ((Code >= 65) And (Code <= 90)) Then Code = (Code + 32)
+    If (Code <> Folded) Then Exit Do
     FormatRunLength = (FormatRunLength + 1)
   Loop
 End Function
 
 'Tells whether a date format's section has an AM/PM part (outside quotes and not after \ or *), which makes its
 'hours count to 12, also when it comes after them.
-Private Function FormatHasAmPm(ByVal Section As String) As Boolean
+Private Function FormatHasAmPm(Section As String) As Boolean
   Dim Position As Long
   Dim Length As Long
   Dim Code As Long
