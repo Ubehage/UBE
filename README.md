@@ -7,13 +7,11 @@ native 64-bit programs through LLVM.
   <img src="media/logo.png" alt="UBE: Ube's Basic Experiment. Visual Basic, but out of the Kindergarten." width="900">
 </p>
 
-<p align="center"><sub><em>Dreamed up by an idiot. Brought to life with AI.</em></sub></p>
+<p align="center"><sub><em>Dreamed up by an idiot. Made real with AI.</em></sub></p>
 
 ## Vision
 
-UBE keeps the readable syntax and direct workflow that made classic Basic easy to learn and productive to
-use, and leaves its historical limits behind: fully 64-bit, native threads, managed memory and a portable
-library. In the words of its creator: *"Close to C, with Basic's friendliness."*
+UBE keeps the readable syntax and direct workflow that made classic Basic easy to learn and productive to use, and leaves its historical limits behind: fully 64-bit, native threads, managed memory and a portable library.
 
 The road ahead:
 
