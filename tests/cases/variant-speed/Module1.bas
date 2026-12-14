@@ -52,7 +52,7 @@ Sub Main()
     Check = ((Check + Len(T) + W) And 1048575)
   Next I
   Ticks = (GetTickCount() - Ticks)
-  If (Ticks < 1000) Then
+  If (Ticks < 450) Then
     Console.WriteLine "fast: " & CStr(Check)
   Else
     Console.WriteLine "slow: " & CStr(Check) & " in " & CStr(Ticks) & " ms"

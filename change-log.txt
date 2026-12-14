@@ -1,5 +1,16 @@
 UBE: list of changes, newest first.
 
+- **0.0.165** (2026-12-14): Variant arithmetic as fast as VB6's.
+  - Freeing a String that is none (0) costs nothing now: the test of 0 is made where it is freed, and only a
+    real String calls StringFree (most Strings freed are 0, and each call saved registers before its own
+    test). The same for releasing an object that is none. variant-speed's 3,000,000 rounds, median of 10
+    pinned runs: 0.50 s in 0.0.162, 0.47 s in 0.0.163, 0.28 s now (VB6: 0.29 s); its limit is now 0.45 s.
+  - Compiling takes as long as before for the compiler itself, about 14% longer for a program with very many
+    Strings (date-functions-exact); with the call of StringFree inlined too it took 20% longer, no faster.
+  - Found by measuring (an investigation, 2026-12-14): about 41 calls a round of StringFree and of the object
+    release with 0. Held back from 0.0.163 until 0.0.164, because it made late-binding-deep show that error
+    28 could be lost.
+
 - **0.0.164** (2026-12-14): Error 28 (out of stack) is no longer lost in a late-bound call.
   - When the stack ran out in the hidden procedure that passes a late-bound call's arguments (not in the
     member itself), its error handler needed stack to read Err.Description, failed too, and the call ended

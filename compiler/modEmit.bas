@@ -450,6 +450,7 @@ Public Function EmitShared(ByVal UsesDivide As Boolean) As String
   AddLine State, "declare double @llvm.copysign.f64(double, double)"
   AddLine State, "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)"
   AddLine State, "declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)"
+  EmitStringFreeRoutine State
   If UsesDivide Then EmitDivideRoutine State
   EmitArrayRoutines State
   EmitCurrencyRoutines State
@@ -459,6 +460,35 @@ Public Function EmitShared(ByVal UsesDivide As Boolean) As String
   ReDim Preserve State.Lines(0 To (State.Count - 1)) As String
   EmitShared = Join(State.Lines, vbLf) & vbLf
 End Function
+
+'Writes @ube.string.free(ctx, text, free): StringFree (free) for a String, nothing for 0. Only its test of 0 is
+'inlined where it is called (most Strings freed are 0, and the call alone cost more than the freeing); the call
+'of StringFree, with the stack limit lowered by LIBRARY_STACK bytes and put back, is @ube.string.free.some, not
+'inlined: inlined too, it made LLVM take 20% longer on a large program and 7% on the compiler, with no gain in
+'speed (measured 2026-12-14; this way 0% on the compiler, 14% on that program).
+Private Sub EmitStringFreeRoutine(State As EmitState)
+  AddLine State, "define internal void @ube.string.free(ptr %ctx, i64 %text, ptr %free) alwaysinline {"
+  AddLine State, "entry:"
+  AddLine State, "  %none = icmp eq i64 %text, 0"
+  AddLine State, "  br i1 %none, label %done, label %some"
+  AddLine State, "some:"
+  AddLine State, "  call void @ube.string.free.some(ptr %ctx, i64 %text, ptr %free)"
+  AddLine State, "  br label %done"
+  AddLine State, "done:"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+  AddLine State, ""
+  AddLine State, "define internal void @ube.string.free.some(ptr %ctx, i64 %text, ptr %free) noinline {"
+  AddLine State, "entry:"
+  AddLine State, "  %limitp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_STACK_LIMIT)
+  AddLine State, "  %limit = load i64, ptr %limitp"
+  AddLine State, "  %lower = sub i64 %limit, " & CStr(LIBRARY_STACK)
+  AddLine State, "  store i64 %lower, ptr %limitp"
+  AddLine State, "  notail call void %free(ptr %ctx, i64 %text)"
+  AddLine State, "  store i64 %limit, ptr %limitp"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+End Sub
 
 'Writes the routines all classes share (EmitClassRoutines has the layout of an object). An object's class entry
 '(@m<c>.meta) holds its name (a String's characters, for TypeName), its size, its Class_Terminate (or null), the routine that empties its
@@ -728,7 +758,18 @@ Private Sub EmitObjectRoutines(State As EmitState)
   AddLine State, "  ret void"
   AddLine State, "}"
   AddLine State, ""
-  AddLine State, "define internal void @ube.obj.release(ptr %ctx, i64 %object) {"
+  AddLine State, "define internal void @ube.obj.release(ptr %ctx, i64 %object) alwaysinline {"
+  AddLine State, "entry:"
+  AddLine State, "  %none = icmp eq i64 %object, 0"
+  AddLine State, "  br i1 %none, label %done, label %some"
+  AddLine State, "some:"
+  AddLine State, "  call void @ube.obj.release.some(ptr %ctx, i64 %object)"
+  AddLine State, "  br label %done"
+  AddLine State, "done:"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+  AddLine State, ""
+  AddLine State, "define internal void @ube.obj.release.some(ptr %ctx, i64 %object) {"
   AddLine State, "entry:"
   AddLine State, "  %none = icmp eq i64 %object, 0"
   AddLine State, "  br i1 %none, label %done, label %count"
@@ -3062,15 +3103,7 @@ End Sub
 'for the call the limit is lowered by LIBRARY_STACK bytes, into the spare kept below it (modHostBuild), and then
 'put back.
 Private Sub EmitFree(State As EmitState, ByVal Value As String)
-  Dim Name As String
-
-  Name = NewTemp(State)
-  AddLine State, "  " & Name & ".limitp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_STACK_LIMIT)
-  AddLine State, "  " & Name & ".limit = load i64, ptr " & Name & ".limitp"
-  AddLine State, "  " & Name & ".lower = sub i64 " & Name & ".limit, " & CStr(LIBRARY_STACK)
-  AddLine State, "  store i64 " & Name & ".lower, ptr " & Name & ".limitp"
-  AddLine State, "  notail call void " & State.FreeName & "(ptr %ctx, i64 " & Value & ")"
-  AddLine State, "  store i64 " & Name & ".limit, ptr " & Name & ".limitp"
+  AddLine State, "  notail call void @ube.string.free(ptr %ctx, i64 " & Value & ", ptr " & State.FreeName & ")"
 End Sub
 
 'Returns the value of a String variable or element that is read (Node; Loaded: the i64 read from it): as it
