@@ -1,5 +1,18 @@
 UBE: list of changes, newest first.
 
+- **0.0.166** (2026-12-14): one stack check covers a procedure's whole depth (owner, 2026-12-14).
+  - A call of a procedure that is in no cycle of calls with its caller no longer checks the stack itself: the
+    check before a call now makes sure the callee and every call below it that has no check of its own fit
+    (its .frame holds that depth, worked out for the whole program after all procedures are written). Calls
+    in a cycle keep their checks, so endless recursion still fails with error 28, never a crash; so does a
+    call whose depth would be more than 1 MB. A program at the stack's limit may fail with error 28 up to 1 MB
+    earlier, at the call that keeps its check. For each level the depth counts what LLVM adds to UBE's own
+    count of a frame (1024 bytes and one for each 4 lines of IR; measured with clang -fstack-usage on every
+    test program and the compiler: at most 296 and 456 bytes more). Format 100,000 times, best of 120 runs:
+    a number 66.6 ms (was) to 59.1 ms (VB6 58.5), a date 58.6 to 45.0 ms (VB6 36.2). The compiler builds
+    itself in 18.5 s (22.3 s) and is 1.91 MB (2.69 MB).
+  - New cases stack-chain-frames and stack-chain-long: a recursion whose every level calls a chain of 100
+    procedures with 16 KB frames, or 400 with 4 KB frames, ends with error 28.
 - **0.0.165** (2026-12-14): Variant arithmetic as fast as VB6's.
   - Freeing a String that is none (0) costs nothing now: the test of 0 is made where it is freed, and only a
     real String calls StringFree (most Strings freed are 0, and each call saved registers before its own

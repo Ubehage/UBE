@@ -48,6 +48,16 @@ Public Const OBJECT_HEADER As Long = 32
 '(EmitFree). Far more than the routines and the system's routines behind them need, and a small part of the
 'spare kept below the limit (modHostBuild, 1 MB).
 Private Const LIBRARY_STACK As Long = 65536
+'A call whose callee is in no cycle of calls with its caller is not checked when the depth it adds (the
+'callee's .frame, its room and StackSlack) is at most this many bytes: the caller's own check covers it, so a
+'program may fail with error 28 this much earlier than the stack's end (owner, 2026-12-14; StackDepths).
+Private Const STACK_COVERED As Long = 1048576
+'The bytes LLVM may add to a procedure's allocas (StackSlack): this many, and one for each this many lines of
+'its IR. Measured 2026-12-14 (clang -fstack-usage, -O2): LLVM's frames were at most 296 bytes more than UBE
+'counted in 12326 procedures of 1674 test programs, 456 in the compiler (with procedures inlined into it), and
+'never more in large procedures.
+Private Const STACK_SLACK As Long = 1024
+Private Const STACK_SLACK_LINES As Long = 4
 'How deep objects may end inside objects that are ending (a field's object as its holder ends) before the next
 'ones wait for the outermost release (@ube.obj.release): a long chain uses little stack.
 Private Const OBJECT_NESTING As Long = 64
@@ -148,6 +158,25 @@ Private Type EmitState
   StringsUpTo As Long
   StringsDone() As Boolean
   BooleanTexts As Boolean
+  'The stack checks of calls (StackDepths): the procedure being written (its node, 0 outside one) and its
+  'frame's IR name; each call it checks once per callee and room, as " <callee frame>:<room>=<edge> ".
+  Procedure As Long
+  ProcedureFrame As String
+  EdgeKeys As String
+  'Each procedure written, by the IR name of its .frame: the bytes of its own allocas, the bytes LLVM may add
+  'to them (StackSlack), and whether StackDepths writes the constant (1, 2 for Main) or it is written (0).
+  DepthNames() As String
+  DepthOwn() As Long
+  DepthSlack() As Long
+  DepthWrite() As Long
+  DepthCount As Long
+  'Each call checked in a procedure (once per callee and room): the caller's and the callee's .frame names,
+  'the room, and the IR name of its i1 constant (true: the check is made).
+  EdgeCallers() As String
+  EdgeCallees() As String
+  EdgeRooms() As Long
+  EdgeNames() As String
+  EdgeCount As Long
 End Type
 
 'The unit where reading or checking a library procedure's statements (ReadLibraryProcedure) recorded an error,
@@ -213,6 +242,7 @@ Public Function EmitProgram(Units() As SourceUnit, ByVal Count As Long, ByVal Fi
       Loop
     Next Index
   Loop While Found
+  StackDepths States, Count
   For Index = 1 To Count
     EmitProgram = EmitProgram & FinishModule(Units(Index), States(Index), UsesDivide, UsesMemory)
   Next Index
@@ -242,6 +272,14 @@ Private Sub StartModule(Unit As SourceUnit, State As EmitState)
   ReDim State.Emitted(0 To Unit.NodeCount) As Boolean
   ReDim State.ReferUnits(1 To 16) As Long
   ReDim State.ReferNodes(1 To 16) As Long
+  ReDim State.DepthNames(1 To 16) As String
+  ReDim State.DepthOwn(1 To 16) As Long
+  ReDim State.DepthSlack(1 To 16) As Long
+  ReDim State.DepthWrite(1 To 16) As Long
+  ReDim State.EdgeCallers(1 To 16) As String
+  ReDim State.EdgeCallees(1 To 16) As String
+  ReDim State.EdgeRooms(1 To 16) As Long
+  ReDim State.EdgeNames(1 To 16) As String
   State.RecordTypes = " "
   State.ArrayCopies = " "
   State.ArrayTemps = " "
@@ -272,6 +310,7 @@ End Sub
 'Writes one procedure of a module (Node; nothing for a node that is no procedure or is written already).
 Private Sub EmitModuleProcedure(Unit As SourceUnit, State As EmitState, ByVal Node As Long)
   Dim First As Long
+  Dim Depths As Long
 
   If ((Unit.Nodes(Node).Kind <> NODE_SUB) And (Unit.Nodes(Node).Kind <> NODE_FUNCTION)) Then Exit Sub
   If State.Emitted(Node) Then Exit Sub
@@ -281,8 +320,10 @@ Private Sub EmitModuleProcedure(Unit As SourceUnit, State As EmitState, ByVal No
   State.Emitted(Node) = True
   AddLine State, ""
   First = State.Count
+  Depths = State.DepthCount
   EmitProcedure Unit, State, Node, TokenIs(Unit, Unit.Nodes(Node).Extra, "main")
   DropUnusedExits State, First
+  If (State.DepthCount > Depths) Then State.DepthSlack(State.DepthCount) = StackSlack(State.Count - First)
   If ((State.Count - First) > LARGE_BODY) Then
     If ((Left$(State.Lines(First), 16) = "define internal ") And (Right$(State.Lines(First), 2) = " {") And (InStr(State.Lines(First), " noinline {") = 0)) Then
       State.Lines(First) = Left$(State.Lines(First), Len(State.Lines(First)) - 2) & " noinline {"
@@ -1702,6 +1743,9 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
     EmitLibraryProcedure Unit, State, Procedure
     Exit Sub
   End If
+  State.Procedure = Procedure
+  State.ProcedureFrame = FrameName(Unit, Procedure)
+  State.EdgeKeys = " "
   If Not IsMain Then Linkage = "internal "
   Result = Unit.Nodes(Procedure).Link
   'A procedure of a class works on one object (Me, %me), which comes first.
@@ -1860,10 +1904,11 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   End If
   If State.HasHandler Then EmitHandling State
   AddLine State, "}"
-  'Its frame's size, for the stack check of its callers (EmitCall). A large frame is never inlined, so no
-  'caller's frame grows beyond what its own callers checked for.
-  AddLine State, FrameName(Unit, Procedure) & " = internal constant i64 " & CStr(State.FrameBytes)
-  If IsMain Then AddLine State, "@ube.main.frame = constant i64 " & CStr(State.FrameBytes)
+  State.Procedure = 0
+  'Its frame's size, for the stack check of its callers (EmitCall): with the depth of the calls it makes
+  'unchecked, written by StackDepths. A large frame is never inlined, so no caller's frame grows beyond what
+  'its own callers checked for.
+  If IsMain Then AddDepth State, FrameName(Unit, Procedure), State.FrameBytes, 2 Else AddDepth State, FrameName(Unit, Procedure), State.FrameBytes, 1
   If (State.FrameBytes >= LARGE_FRAME) Then State.Lines(DefineLine) = Left$(State.Lines(DefineLine), Len(State.Lines(DefineLine)) - 2) & " noinline {"
 End Sub
 
@@ -2288,6 +2333,7 @@ Private Sub EmitLibraryProcedure(Unit As SourceUnit, State As EmitState, ByVal P
   AddLine State, "}"
   'Its own frame is small; what the DLL uses is its own concern (the spare kept below the stack limit).
   AddLine State, FrameName(Unit, Procedure) & " = internal constant i64 64"
+  AddDepth State, FrameName(Unit, Procedure), 64, 0
 End Sub
 
 'Writes the failure of a call before it starts (a DLL procedure's first call, a large array without memory):
@@ -3014,8 +3060,9 @@ Private Function ArgumentSlot(Unit As SourceUnit, ByVal Argument As Long) As Str
 End Function
 
 'Writes the stack check before a call of Procedure (Name: the call's %t name, Prefix: the statement's exits):
-'when the callee's frame, and Room bytes more, do not fit above the stack limit, the statement fails with
-'error 28. Leaves the block of the call open.
+'when the callee's frame (its .frame: with the depth of the calls it makes unchecked), and Room bytes more, do
+'not fit above the stack limit, the statement fails with error 28. In a procedure, the check is made only when
+'the call's constant (StackEdge) says so; LLVM leaves out the others. Leaves the block of the call open.
 Private Sub EmitStackCheck(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long, ByVal Name As String, ByVal Prefix As String, ByVal Room As Long)
   AddLine State, "  " & Name & ".sp = call ptr @llvm.frameaddress.p0(i32 0)"
   AddLine State, "  " & Name & ".at = ptrtoint ptr " & Name & ".sp to i64"
@@ -3030,9 +3077,297 @@ Private Sub EmitStackCheck(Unit As SourceUnit, State As EmitState, ByVal Procedu
     AddLine State, "  " & Name & ".need = add i64 " & Name & ".limit, " & Name & ".frame"
   End If
   AddLine State, "  " & Name & ".deep = icmp ult i64 " & Name & ".at, " & Name & ".need"
-  AddLine State, "  br i1 " & Name & ".deep, label %" & Prefix & ".stack, label %" & Mid$(Name, 2) & ".call"
+  If (State.Procedure <> 0) Then
+    AddLine State, "  " & Name & ".made = load i1, ptr " & StackEdge(Unit, State, Procedure, Room)
+    AddLine State, "  " & Name & ".fails = and i1 " & Name & ".made, " & Name & ".deep"
+    AddLine State, "  br i1 " & Name & ".fails, label %" & Prefix & ".stack, label %" & Mid$(Name, 2) & ".call"
+  Else
+    AddLine State, "  br i1 " & Name & ".deep, label %" & Prefix & ".stack, label %" & Mid$(Name, 2) & ".call"
+  End If
   AddLine State, Mid$(Name, 2) & ".call:"
 End Sub
+
+'Returns the IR name of the i1 constant that says whether the procedure being written checks the stack before
+'its calls of Procedure with Room (StackDepths writes it), noting the call the first time.
+Private Function StackEdge(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long, ByVal Room As Long) As String
+  Dim Key As String
+  Dim Position As Long
+
+  Key = " " & FrameName(Unit, Procedure) & ":" & CStr(Room) & "="
+  Position = InStr(State.EdgeKeys, Key)
+  If (Position > 0) Then
+    Position = (Position + Len(Key))
+    StackEdge = Mid$(State.EdgeKeys, Position, (InStr(Position, State.EdgeKeys, " ") - Position))
+    Exit Function
+  End If
+  If (State.EdgeCount = UBound(State.EdgeNames)) Then
+    ReDim Preserve State.EdgeCallers(1 To (State.EdgeCount * 2)) As String
+    ReDim Preserve State.EdgeCallees(1 To (State.EdgeCount * 2)) As String
+    ReDim Preserve State.EdgeRooms(1 To (State.EdgeCount * 2)) As Long
+    ReDim Preserve State.EdgeNames(1 To (State.EdgeCount * 2)) As String
+  End If
+  State.EdgeCount = (State.EdgeCount + 1)
+  State.EdgeCallers(State.EdgeCount) = State.ProcedureFrame
+  State.EdgeCallees(State.EdgeCount) = FrameName(Unit, Procedure)
+  State.EdgeRooms(State.EdgeCount) = Room
+  StackEdge = Left$(State.ProcedureFrame, (Len(State.ProcedureFrame) - 6)) & ".k" & CStr(State.EdgeCount)
+  State.EdgeNames(State.EdgeCount) = StackEdge
+  State.EdgeKeys = State.EdgeKeys & Mid$(Key, 2) & StackEdge & " "
+End Function
+
+'Notes a procedure written (Name: its .frame's IR name, Own: its allocas' bytes) for StackDepths: Writes 1 when
+'StackDepths writes its .frame, 2 also @ube.main.frame (Main), 0 when the constant is written already.
+Private Sub AddDepth(State As EmitState, ByVal Name As String, ByVal Own As Long, ByVal Writes As Long)
+  If (State.DepthCount = UBound(State.DepthNames)) Then
+    ReDim Preserve State.DepthNames(1 To (State.DepthCount * 2)) As String
+    ReDim Preserve State.DepthOwn(1 To (State.DepthCount * 2)) As Long
+    ReDim Preserve State.DepthSlack(1 To (State.DepthCount * 2)) As Long
+    ReDim Preserve State.DepthWrite(1 To (State.DepthCount * 2)) As Long
+  End If
+  State.DepthCount = (State.DepthCount + 1)
+  State.DepthNames(State.DepthCount) = Name
+  State.DepthOwn(State.DepthCount) = Own
+  State.DepthSlack(State.DepthCount) = StackSlack(0)
+  State.DepthWrite(State.DepthCount) = Writes
+End Sub
+
+'Returns the bytes LLVM may add to the allocas of a procedure of Lines lines of IR (saved registers, spills,
+'the return address and the room for its calls' arguments), which UBE's count of its frame leaves out.
+Private Function StackSlack(ByVal Lines As Long) As Long
+  If (Lines > STACK_COVERED) Then Lines = STACK_COVERED
+  StackSlack = (STACK_SLACK + (Lines \ STACK_SLACK_LINES))
+End Function
+
+'Works out each procedure's .frame and which calls check the stack (owner, 2026-12-14: one check may cover a
+'procedure's whole depth), and writes their constants into the modules' IR. The calls noted (StackEdge) make
+'a graph; its strongly connected parts (Tarjan's method, without recursion) are the cycles of calls. Each
+'part is done after all those it calls, and a procedure's .frame is its own allocas plus the deepest of its
+'calls that go unchecked: a call of a procedure outside its part whose depth (the room, the callee's
+'StackSlack and .frame) is at most STACK_COVERED. Every other call keeps its check, so every cycle has one,
+'and a check covers all the calls below it that have none. StringFree is called without a check, in the spare
+'below the limit (EmitFree), so its calls go unchecked only up to LIBRARY_STACK. A call of a procedure not
+'noted here keeps its check.
+Private Sub StackDepths(States() As EmitState, ByVal Count As Long)
+  Dim Names() As String
+  Dim Own() As Long
+  Dim Slack() As Long
+  Dim Limit() As Long
+  Dim Depth() As Long
+  Dim Part() As Long
+  Dim Number() As Long
+  Dim Low() As Long
+  Dim OnStack() As Boolean
+  Dim Stack() As Long
+  Dim CallNode() As Long
+  Dim CallNext() As Long
+  Dim Keys() As Long
+  Dim Callers() As Long
+  Dim Callees() As Long
+  Dim Rooms() As Long
+  Dim Made() As Boolean
+  Dim First() As Long
+  Dim Order() As Long
+  Dim Total As Long
+  Dim Edges As Long
+  Dim Size As Long
+  Dim Index As Long
+  Dim Item As Long
+  Dim Edge As Long
+  Dim Counter As Long
+  Dim Parts As Long
+  Dim Top As Long
+  Dim Bottom As Long
+  Dim CallTop As Long
+  Dim Start As Long
+  Dim Member As Long
+  Dim Callee As Long
+  Dim Cost As Long
+  Dim Position As Long
+
+  For Index = 1 To Count
+    Total = (Total + States(Index).DepthCount)
+    Edges = (Edges + States(Index).EdgeCount)
+  Next Index
+  If (Total = 0) Then Exit Sub
+  'The procedures, numbered from 1 in the modules' order, in a table by name (open addressing, at most half full).
+  ReDim Names(1 To Total) As String
+  ReDim Own(1 To Total) As Long
+  ReDim Slack(1 To Total) As Long
+  ReDim Limit(1 To Total) As Long
+  Size = 64
+  Do While (Size < (Total * 2&))
+    Size = (Size * 2&)
+  Loop
+  ReDim Keys(0 To (Size - 1)) As Long
+  Total = 0
+  For Index = 1 To Count
+    For Item = 1 To States(Index).DepthCount
+      Total = (Total + 1)
+      Names(Total) = States(Index).DepthNames(Item)
+      Own(Total) = States(Index).DepthOwn(Item)
+      Slack(Total) = States(Index).DepthSlack(Item)
+      Limit(Total) = STACK_COVERED
+      Start = (HashOf(Names(Total)) And (Size - 1))
+      Do While (Keys(Start) <> 0)
+        Start = ((Start + 1) And (Size - 1))
+      Loop
+      Keys(Start) = Total
+    Next Item
+  Next Index
+  For Index = 1 To Count
+    If (Len(States(Index).FreeName) > 0) Then
+      Member = DepthNumber(Names, Keys, Size, States(Index).FreeName & ".frame")
+      If (Member <> 0) Then Limit(Member) = LIBRARY_STACK
+    End If
+  Next Index
+  'The calls, by caller (First(p) to First(p + 1) - 1 in Order); a callee not noted is 0.
+  ReDim Callers(1 To (Edges + 1)) As Long
+  ReDim Callees(1 To (Edges + 1)) As Long
+  ReDim Rooms(1 To (Edges + 1)) As Long
+  ReDim Made(1 To (Edges + 1)) As Boolean
+  ReDim First(1 To (Total + 1)) As Long
+  ReDim Order(1 To (Edges + 1)) As Long
+  Edge = 0
+  For Index = 1 To Count
+    For Item = 1 To States(Index).EdgeCount
+      Edge = (Edge + 1)
+      Callers(Edge) = DepthNumber(Names, Keys, Size, States(Index).EdgeCallers(Item))
+      Callees(Edge) = DepthNumber(Names, Keys, Size, States(Index).EdgeCallees(Item))
+      Rooms(Edge) = States(Index).EdgeRooms(Item)
+      Made(Edge) = True
+      If (Callers(Edge) <> 0) Then First(Callers(Edge)) = (First(Callers(Edge)) + 1)
+    Next Item
+  Next Index
+  'First(p) counts p's calls; it becomes where they start, then each call is placed.
+  Start = 1
+  For Member = 1 To Total
+    Item = First(Member)
+    First(Member) = Start
+    Start = (Start + Item)
+  Next Member
+  First(Total + 1) = Start
+  ReDim CallNext(1 To (Total + 1)) As Long
+  For Member = 1 To Total
+    CallNext(Member) = First(Member)
+  Next Member
+  For Edge = 1 To Edges
+    If (Callers(Edge) <> 0) Then
+      Order(CallNext(Callers(Edge))) = Edge
+      CallNext(Callers(Edge)) = (CallNext(Callers(Edge)) + 1)
+    End If
+  Next Edge
+  'Tarjan's method: a part is complete when its first procedure is done, after every part it calls.
+  ReDim Depth(1 To Total) As Long
+  ReDim Part(1 To Total) As Long
+  ReDim Number(1 To Total) As Long
+  ReDim Low(1 To Total) As Long
+  ReDim OnStack(1 To Total) As Boolean
+  ReDim Stack(1 To Total) As Long
+  ReDim CallNode(1 To Total) As Long
+  ReDim CallNext(1 To Total) As Long
+  For Start = 1 To Total
+    If (Number(Start) = 0) Then
+      Counter = (Counter + 1)
+      Number(Start) = Counter
+      Low(Start) = Counter
+      Top = (Top + 1)
+      Stack(Top) = Start
+      OnStack(Start) = True
+      CallTop = 1
+      CallNode(1) = Start
+      CallNext(1) = First(Start)
+      Do While (CallTop > 0)
+        Member = CallNode(CallTop)
+        If (CallNext(CallTop) < First(Member + 1)) Then
+          Callee = Callees(Order(CallNext(CallTop)))
+          CallNext(CallTop) = (CallNext(CallTop) + 1)
+          If (Callee <> 0) Then
+            If (Number(Callee) = 0) Then
+              Counter = (Counter + 1)
+              Number(Callee) = Counter
+              Low(Callee) = Counter
+              Top = (Top + 1)
+              Stack(Top) = Callee
+              OnStack(Callee) = True
+              CallTop = (CallTop + 1)
+              CallNode(CallTop) = Callee
+              CallNext(CallTop) = First(Callee)
+            ElseIf OnStack(Callee) Then
+              If (Number(Callee) < Low(Member)) Then Low(Member) = Number(Callee)
+            End If
+          End If
+        Else
+          If (Low(Member) = Number(Member)) Then
+            'A part: the procedures on the stack down to Member.
+            Parts = (Parts + 1)
+            Bottom = Top
+            Do While (Stack(Bottom) <> Member)
+              Bottom = (Bottom - 1)
+            Loop
+            For Item = Bottom To Top
+              Part(Stack(Item)) = Parts
+              OnStack(Stack(Item)) = False
+            Next Item
+            For Item = Bottom To Top
+              Index = Stack(Item)
+              Depth(Index) = Own(Index)
+              For Position = First(Index) To (First(Index + 1) - 1)
+                Edge = Order(Position)
+                Callee = Callees(Edge)
+                If (Callee <> 0) Then
+                  If (Part(Callee) <> Parts) Then
+                    Cost = (Rooms(Edge) + Slack(Callee) + Depth(Callee))
+                    If (Cost <= Limit(Index)) Then
+                      Made(Edge) = False
+                      If ((Own(Index) + Cost) > Depth(Index)) Then Depth(Index) = (Own(Index) + Cost)
+                    End If
+                  End If
+                End If
+              Next Position
+            Next Item
+            Top = (Bottom - 1)
+          End If
+          CallTop = (CallTop - 1)
+          If (CallTop > 0) Then
+            If (Low(Member) < Low(CallNode(CallTop))) Then Low(CallNode(CallTop)) = Low(Member)
+          End If
+        End If
+      Loop
+    End If
+  Next Start
+  'The constants, each in the module of its procedure.
+  Total = 0
+  Edge = 0
+  For Index = 1 To Count
+    For Item = 1 To States(Index).DepthCount
+      Total = (Total + 1)
+      If (States(Index).DepthWrite(Item) > 0) Then AddLine States(Index), Names(Total) & " = internal constant i64 " & CStr(Depth(Total))
+      If (States(Index).DepthWrite(Item) = 2) Then AddLine States(Index), "@ube.main.frame = constant i64 " & CStr(Depth(Total))
+    Next Item
+    For Item = 1 To States(Index).EdgeCount
+      Edge = (Edge + 1)
+      If Made(Edge) Then
+        AddLine States(Index), States(Index).EdgeNames(Item) & " = internal constant i1 true"
+      Else
+        AddLine States(Index), States(Index).EdgeNames(Item) & " = internal constant i1 false"
+      End If
+    Next Item
+  Next Index
+End Sub
+
+'Returns the number of the procedure whose .frame is named Name in StackDepths' table, else 0.
+Private Function DepthNumber(Names() As String, Keys() As Long, ByVal Size As Long, ByVal Name As String) As Long
+  Dim Slot As Long
+
+  Slot = (HashOf(Name) And (Size - 1))
+  Do While (Keys(Slot) <> 0)
+    If (StrComp(Names(Keys(Slot)), Name, vbBinaryCompare) = 0) Then
+      DepthNumber = Keys(Slot)
+      Exit Function
+    End If
+    Slot = ((Slot + 1) And (Size - 1))
+  Loop
+End Function
 
 'Writes the check after a call (Name: the call's %t name): a callee that left by Err.Raise makes the
 'statement fail here (Prefix.raised). Leaves the block after the call open.
@@ -8799,6 +9134,7 @@ Private Sub EmitLateCallers(Unit As SourceUnit, State As EmitState)
     AddLine State, "}"
     AddLine State, Name & ".name = private unnamed_addr constant [" & CStr(Len(Folded) + 1) & " x i16] [" & NameCharacters(Folded) & "], align 2"
     'Its own frame, @ube.late.call's and the stub's (with a Variant for each argument left out) are small.
+    'Written after StackDepths, so its callers keep their checks.
     AddLine State, FrameName(Unit, Node) & " = internal constant i64 1024"
     Node = Unit.Nodes(Node).NextSibling
   Loop

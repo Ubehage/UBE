@@ -1,0 +1,6 @@
+# A recursion whose every level calls a chain of 400 procedures with 4 KB frames (never inlined, so the frames
+# really stack) and no cycle (1.6 MB): the checks left cover the chain with what LLVM adds to each frame
+# (StackSlack), so it ends with error 28 (VB6: Out of stack space), never a crash (0.0.166). VB6 itself crashes on
+# endless recursion, so this is UBE's rule.
+compiler-exit = 0
+program-exit = 28
