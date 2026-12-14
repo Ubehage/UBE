@@ -23,6 +23,18 @@ Private Const REUSE_DEPTH As Long = 32
 Private FreeBlocks(0 To 2047) As LongPtr
 Private FreeCounts(0 To 63) As Long
 
+'Blocks of longer Strings given back (REUSE_LENGTHS to below STEP_LIMIT characters), kept by steps of
+'STEP_CHARACTERS: a String of Length characters is in step Length \ STEP_CHARACTERS, and its block is made with
+'room for the longest String of its step (StepBlock), so a kept block serves every length of its step, and one
+'shortened in place a lower step. Up to STEP_DEPTH blocks a step, StepBlocks(Step * STEP_DEPTH + n) for n below
+'StepCounts(Step); at most about 270 KB is kept. Without them a String grown a character at a time asked the
+'system for each new length (measured 2026-12-14).
+Private Const STEP_CHARACTERS As Long = 64
+Private Const STEP_LIMIT As Long = 2048
+Private Const STEP_DEPTH As Long = 4
+Private StepBlocks(0 To 127) As LongPtr
+Private StepCounts(0 To 31) As Long
+
 'Returns a new copy of a String (an empty one stays 0). Without memory for it: error 7 (Out of memory).
 Private Function StringCopy(ByVal Text As LongPtr) As LongPtr
   Dim Length As LongLong
@@ -37,11 +49,12 @@ Private Function StringCopy(ByVal Text As LongPtr) As LongPtr
   StringCopy = (Block + 8)
 End Function
 
-'Gives back the memory of a String made by StringCopy or StringMake (0 is nothing to free): a short one is kept
-'for StringBlock.
+'Gives back the memory of a String made by StringCopy or StringMake (0 is nothing to free): one below
+'STEP_LIMIT characters is kept for StringBlock.
 Private Sub StringFree(ByVal Text As LongPtr)
   Dim Length As LongLong
   Dim Count As Long
+  Dim Place As Long
 
   If (Text = 0) Then Exit Sub
   Length = PeekLongLong(Text - 8)
@@ -50,6 +63,14 @@ Private Sub StringFree(ByVal Text As LongPtr)
     If (Count < REUSE_DEPTH) Then
       FreeBlocks(((Length * REUSE_DEPTH) + Count)) = (Text - 8)
       FreeCounts(Length) = (Count + 1)
+      Exit Sub
+    End If
+  ElseIf (Length < STEP_LIMIT) Then
+    Place = (Length \ STEP_CHARACTERS)
+    Count = StepCounts(Place)
+    If (Count < STEP_DEPTH) Then
+      StepBlocks(((Place * STEP_DEPTH) + Count)) = (Text - 8)
+      StepCounts(Place) = (Count + 1)
       Exit Sub
     End If
   End If
@@ -69,8 +90,26 @@ Private Function StringBlock(ByVal Length As LongLong) As LongPtr
       StringBlock = FreeBlocks(((Length * REUSE_DEPTH) + Count))
       Exit Function
     End If
+  ElseIf (Length < STEP_LIMIT) Then
+    StringBlock = StepBlock(Length \ STEP_CHARACTERS)
+    Exit Function
   End If
   StringBlock = PlatformAllocate(((Length * 2) + 10))
+End Function
+
+'Returns a block for a String of a step (StringBlock): one kept by StringFree, else a new one from the system
+'with room for the step's longest String; 0 when there is no memory for it.
+Private Function StepBlock(ByVal Place As Long) As LongPtr
+  Dim Count As Long
+
+  Count = StepCounts(Place)
+  If (Count > 0) Then
+    Count = (Count - 1)
+    StepCounts(Place) = Count
+    StepBlock = StepBlocks(((Place * STEP_DEPTH) + Count))
+    Exit Function
+  End If
+  StepBlock = PlatformAllocate((((((Place + 1) * STEP_CHARACTERS) - 1) * 2) + 10))
 End Function
 
 'Returns the number of characters of a String (VB6: Len).
@@ -690,6 +729,11 @@ End Function
 Private Function StringUpperUnit(ByVal Code As Long) As Long
   StringUpperUnit = Code
   If (Code < 97&) Then Exit Function
+  'Below 128 only a to z change (the long list below is for the rest).
+  If (Code < 128&) Then
+    If (Code <= 122&) Then StringUpperUnit = (Code - 32&)
+    Exit Function
+  End If
   Select Case Code
     Case &H61& To &H7A&
       StringUpperUnit = (Code - 32&)
@@ -968,6 +1012,12 @@ End Function
 Private Function StringLowerUnit(ByVal Code As Long) As Long
   StringLowerUnit = Code
   If (Code < 65&) Then Exit Function
+  'Below 128 only A to Z change (the long list below is for the rest; measured: a lower-case letter ran
+  'through all of it, 2026-12-14).
+  If (Code < 128&) Then
+    If (Code <= 90&) Then StringLowerUnit = (Code + 32&)
+    Exit Function
+  End If
   Select Case Code
     Case &H41& To &H5A&
       StringLowerUnit = (Code + 32&)

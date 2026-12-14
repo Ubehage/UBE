@@ -685,7 +685,56 @@ End Function
 'Single one a Double; a Double or Currency that does not fit is error 6. / is a Double (a Single of Singles,
 'Bytes, Integers), and division by 0 error 6 (VB6 with Variants); \ and Mod are whole numbers (Long but for
 'Bytes and Integers, error 11 for 0); ^ is a Double.
+'The common cases are worked out here, without the many Variants of VariantArithmeticAll (which gives the
+'same results): + - * And Or Xor of two Longs whose result fits a Long, and Len of a String (0.0.162; measured
+'2026-12-14: 3,000,000 rounds of + - * And Or Xor Len took 1.7 s, VB6 0.28 s).
 Private Function VariantArithmetic(ByVal Operation As Long, Left As Variant, Right As Variant) As Variant
+  Dim W As LongLong
+  Dim L As Long
+  Dim Text As LongLong
+
+  On Error GoTo Failed
+  If (Left.Kind = 3) Then
+    If (Right.Kind = 3) Then
+      Select Case Operation
+        Case 9
+          W = (Left.Number + Right.Number)
+        Case 10
+          W = (Left.Number - Right.Number)
+        Case 11
+          W = (Left.Number * Right.Number)
+        Case 16
+          W = (Left.Number And Right.Number)
+        Case 17
+          W = (Left.Number Or Right.Number)
+        Case 18
+          W = (Left.Number Xor Right.Number)
+        Case Else
+          GoTo Other
+      End Select
+      If ((W >= (-2147483647 - 1)) And (W <= 2147483647)) Then
+        L = W
+        VariantArithmetic = L
+        Exit Function
+      End If
+    End If
+  ElseIf (Left.Kind = 8) Then
+    If (Operation = 54) Then
+      Text = PeekLongLong(VarPtr(Left) + 16)
+      If (Text <> 0) Then L = PeekLongLong(Text - 8)
+      VariantArithmetic = L
+      Exit Function
+    End If
+  End If
+Other:
+  VariantArithmetic = VariantArithmeticAll(Operation, Left, Right)
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Does the work of VariantArithmetic for every case.
+Private Function VariantArithmeticAll(ByVal Operation As Long, Left As Variant, Right As Variant) As Variant
   Dim Zero As Variant
   Dim LeftClass As Long
   Dim RightClass As Long
@@ -705,46 +754,46 @@ Private Function VariantArithmetic(ByVal Operation As Long, Left As Variant, Rig
   RefuseObject Left
   RefuseObject Right
   If (Operation >= 100) Then
-    VariantArithmetic = VariantCompare(Operation, Left, Right)
+    VariantArithmeticAll = VariantCompare(Operation, Left, Right)
     Exit Function
   End If
   If ((Operation = 54) Or (Operation = 55)) Then
     'Len (54) and LenB (55): of the value as text, a Long; Null for Null (VB6).
     If (Left.Kind = 1) Then
-      VariantArithmetic = Null
+      VariantArithmeticAll = Null
     Else
       L = Len(VariantToText(Left))
       If (Operation = 55) Then L = (L * 2)
-      VariantArithmetic = L
+      VariantArithmeticAll = L
     End If
     Exit Function
   End If
   If ((Operation >= 15) And (Operation <= 20)) Then
-    VariantArithmetic = VariantLogic(Operation, Left, Right)
+    VariantArithmeticAll = VariantLogic(Operation, Left, Right)
     Exit Function
   End If
   If (Operation = 64) Then
     '&: Null & Null is Null, else the two as text (Null as "").
     If ((Left.Kind = 1) And (Right.Kind = 1)) Then
-      VariantArithmetic = Null
+      VariantArithmeticAll = Null
     Else
-      VariantArithmetic = VariantToText(Left) & VariantToText(Right)
+      VariantArithmeticAll = VariantToText(Left) & VariantToText(Right)
     End If
     Exit Function
   End If
   If (Operation = 8) Then
     'Negation: 0 - the value, with 0 an Integer (VB6: -True is 1, -Byte an Integer, -"5" a Double).
     Zero = 0
-    VariantArithmetic = VariantArithmetic(10, Zero, Left)
+    VariantArithmeticAll = VariantArithmetic(10, Zero, Left)
     Exit Function
   End If
   If ((Left.Kind = 1) Or (Right.Kind = 1)) Then
-    VariantArithmetic = Null
+    VariantArithmeticAll = Null
     Exit Function
   End If
   If (Operation = 9) Then
     If (((Left.Kind = 8) Or (Left.Kind = 0)) And ((Right.Kind = 8) Or (Right.Kind = 0)) And ((Left.Kind = 8) Or (Right.Kind = 8))) Then
-      VariantArithmetic = VariantToString(Left) & VariantToString(Right)
+      VariantArithmeticAll = VariantToString(Left) & VariantToString(Right)
       Exit Function
     End If
   End If
@@ -761,21 +810,21 @@ Private Function VariantArithmetic(ByVal Operation As Long, Left As Variant, Rig
       DB = B
       D = (DA / DB)
       If ((D >= 9.2E+18) Or (D <= -9.2E+18)) Then
-        VariantArithmetic = D
+        VariantArithmeticAll = D
         Exit Function
       End If
       W = (A \ B)
     Else
       W = (A Mod B)
     End If
-    VariantArithmetic = FitWhole(W, Result)
+    VariantArithmeticAll = FitWhole(W, Result)
     Exit Function
   End If
   DA = VariantToDouble(Left)
   DB = VariantToDouble(Right)
   If (Operation = 76) Then
     D = (DA ^ DB)
-    VariantArithmetic = D
+    VariantArithmeticAll = D
     Exit Function
   End If
   If (Operation = 75) Then
@@ -783,9 +832,9 @@ Private Function VariantArithmetic(ByVal Operation As Long, Left As Variant, Rig
     D = (DA / DB)
     If (((LeftClass = 4) Or IsSmallClass(LeftClass)) And ((RightClass = 4) Or IsSmallClass(RightClass)) And ((LeftClass = 4) Or (RightClass = 4))) Then
       S = D
-      VariantArithmetic = S
+      VariantArithmeticAll = S
     Else
-      VariantArithmetic = D
+      VariantArithmeticAll = D
     End If
     Exit Function
   End If
@@ -793,34 +842,34 @@ Private Function VariantArithmetic(ByVal Operation As Long, Left As Variant, Rig
   If ((LeftClass = 7) Or (RightClass = 7)) Then
     D = Operate(Operation, DA, DB)
     If ((Operation = 11) Or ((Operation = 10) And (LeftClass = 7) And (RightClass = 7))) Then
-      VariantArithmetic = D
+      VariantArithmeticAll = D
     Else
       T = D
-      VariantArithmetic = T
+      VariantArithmeticAll = T
     End If
   ElseIf ((LeftClass = 6) Or (RightClass = 6)) Then
     If ((Operation = 11) And ((LeftClass = 4) Or (LeftClass = 5) Or (RightClass = 4) Or (RightClass = 5))) Then
       D = (DA * DB)
-      VariantArithmetic = D
+      VariantArithmeticAll = D
     Else
       C = OperateCurrency(Operation, VariantToCurrency(Left), VariantToCurrency(Right))
-      VariantArithmetic = C
+      VariantArithmeticAll = C
     End If
   ElseIf ((LeftClass = 5) Or (RightClass = 5)) Then
     D = Operate(Operation, DA, DB)
-    VariantArithmetic = D
+    VariantArithmeticAll = D
   ElseIf ((LeftClass = 4) Or (RightClass = 4)) Then
     D = Operate(Operation, DA, DB)
     If (((LeftClass = 4) Or IsSmallClass(LeftClass)) And ((RightClass = 4) Or IsSmallClass(RightClass)) And (D <= 3.40282346638529E+38) And (D >= -3.40282346638529E+38)) Then
       S = D
-      VariantArithmetic = S
+      VariantArithmeticAll = S
     Else
-      VariantArithmetic = D
+      VariantArithmeticAll = D
     End If
   ElseIf (IsWholeClass(LeftClass) And IsWholeClass(RightClass)) Then
     D = Operate(Operation, DA, DB)
     If ((D >= 9.2E+18) Or (D <= -9.2E+18)) Then
-      VariantArithmetic = D
+      VariantArithmeticAll = D
       Exit Function
     End If
     A = VariantToWhole(Left)
@@ -833,7 +882,7 @@ Private Function VariantArithmetic(ByVal Operation As Long, Left As Variant, Rig
       Case Else
         W = (A * B)
     End Select
-    VariantArithmetic = FitWhole(W, LargerWhole(LeftClass, RightClass))
+    VariantArithmeticAll = FitWhole(W, LargerWhole(LeftClass, RightClass))
   Else
     Err.Raise 13
   End If
