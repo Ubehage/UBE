@@ -1811,6 +1811,18 @@ Private Function StringDigitsInBaseLong128(ByVal Number As Long128, ByVal Base A
   StringDigitsInBaseLong128 = Text
 End Function
 
+'VB6's Error(n) and Error$(n) (AddLibraryAliases; Error alone is Err.Description): the text of error n, read as
+'a whole number where it is called (error 13, 94 or 6 there, as in VB6): "" for 0, "Application-defined or
+'object-defined error" below 0, error 6 above 65535 or outside a Long (VB6, measured 2026-12-14).
+Private Function StringErrorOf(ByVal Number As LongLong) As String
+  If ((Number > 65535) Or (Number < (-2147483647 - 1))) Then Err.Raise 6
+  If (Number < 0) Then
+    StringErrorOf = "Application-defined or object-defined error"
+  ElseIf (Number > 0) Then
+    StringErrorOf = StringErrorText(Number)
+  End If
+End Function
+
 'Returns the standard text of an error number (VB6's texts, measured 2026-12-10 for 1 to 65535): "" for 0,
 '"Automation error" below 0, "Application-defined or object-defined error" for a number without a text of its
 'own (Err.Description; owner, 2026-12-10: the text matches the number).

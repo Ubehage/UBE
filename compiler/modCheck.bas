@@ -953,17 +953,22 @@ End Function
 'the copies of a library module's Private names, seen from the program): Date (a keyword) is
 'Dates.DateToday, Date$ Dates.DateTodayText and Time$ Dates.DateClockText (a String, where Time is a Date);
 'and the procedures that set the clock, under the name with = after it (Date = X is DateSetToday, Time = X
-'DateSetClock, Date$ = X DateSetTodayText, Time$ = X DateSetClockText; CheckClockSetting). No program can
-'declare those names, so they clash with none; the procedures' own names stay unseen.
+'DateSetClock, Date$ = X DateSetTodayText, Time$ = X DateSetClockText; CheckClockSetting); Error(n) and
+'Error$(n) are Strings.StringErrorOf (Error alone is Err.Description). No program can declare those names, so
+'they clash with none; the procedures' own names stay unseen.
 Private Sub AddLibraryAliases(Unit As SourceUnit, Scope As NameScope, ByVal Group As Long)
   Dim Copy As Long
   Dim Alias As String
+  Dim ModuleFolded As String
 
-  If (TokenFolded(Unit, Unit.Nodes(Group).Extra) <> "dates") Then Exit Sub
+  ModuleFolded = TokenFolded(Unit, Unit.Nodes(Group).Extra)
+  If ((ModuleFolded <> "dates") And (ModuleFolded <> "strings")) Then Exit Sub
   Copy = Unit.Nodes(Group).FirstChild
   Do While (Copy <> 0)
     Alias = ""
     Select Case TokenFolded(Unit, DeclarationName(Unit, Copy))
+      Case "stringerrorof"
+        Alias = "error"
       Case "datetoday"
         Alias = "date"
       Case "datetodaytext"
@@ -982,6 +987,9 @@ Private Sub AddLibraryAliases(Unit As SourceUnit, Scope As NameScope, ByVal Grou
     If (Len(Alias) > 0) Then
       If IsProcedure(Unit, Copy) Then
         If (LookUp(Scope.Foreign, Alias) = 0) Then AddName Scope.Foreign, Alias, Copy
+        If (Alias = "error") Then
+          If (LookUp(Scope.Foreign, "error$") = 0) Then AddName Scope.Foreign, "error$", Copy
+        End If
       End If
     End If
     Copy = Unit.Nodes(Copy).NextSibling
@@ -9573,7 +9581,11 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
         'WasError (a program's own names win, as in VB6).
         Token = Unit.Nodes(Node).Token
         Found = 0
-        If (Unit.Nodes(Node).Qualifier <> 0) Then
+        If ((Unit.Nodes(Node).Qualifier = 0) And (TokenIs(Unit, Token, "error") Or TokenIs(Unit, Token, "error$"))) Then
+          'VB6's Error alone: the text of the current error, as Err.Description (owner, 2026-12-14). No program can
+          'have the name (a keyword); Error(n) is the library's (AddLibraryAliases).
+          If Not CheckErrDescription(Unit, Node) Then Exit Function
+        ElseIf (Unit.Nodes(Node).Qualifier <> 0) Then
           If IsBuiltIn(Unit, Scope, Unit.Nodes(Node).Qualifier, "err") Then
             If TokenIs(Unit, Token, "lastdllerror") Then
               Unit.Nodes(Node).Kind = NODE_LAST_DLL_ERROR

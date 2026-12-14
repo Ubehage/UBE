@@ -3260,6 +3260,18 @@ Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
       ElseIf (TokenIs(Unit, Token, "string") And SymbolIs(Unit, (Token + 1), "(")) Then
         'VB6's String(n, S): a call (the checks make it UBE's string function), although String is a keyword.
         ParsePrimary = ParseCall(Unit, Token, Token, Depth)
+      ElseIf (TokenIs(Unit, Token, "error") Or TokenIs(Unit, Token, "error$")) Then
+        'VB6's Error (also Error() and Error$), the text of the current error, and Error(n), the text of error n:
+        'a name or a call (the checks make them Err.Description and the library's), although Error is a keyword.
+        If (SymbolIs(Unit, (Token + 1), "(") And SymbolIs(Unit, (Token + 2), ")")) Then
+          ParsePrimary = AddNode(Unit, NODE_NAME, TakeToken(Unit), 0)
+          Call TakeToken(Unit)
+          Call TakeToken(Unit)
+        ElseIf SymbolIs(Unit, (Token + 1), "(") Then
+          ParsePrimary = ParseCall(Unit, Token, Token, Depth)
+        Else
+          ParsePrimary = AddNode(Unit, NODE_NAME, TakeToken(Unit), 0)
+        End If
       ElseIf (TokenIs(Unit, Token, "date") And Not SymbolIs(Unit, (Token + 1), "(")) Then
         'VB6's Date, today's date: a name (the checks make it the library's), although Date is a keyword.
         ParsePrimary = AddNode(Unit, NODE_NAME, TakeToken(Unit), 0)

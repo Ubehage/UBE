@@ -1,5 +1,11 @@
 UBE: list of changes, newest first.
 
+- **0.0.179** (2026-12-14): VB6's `Error` function. `Error`, `Error()` and `Error$` give the text of the current
+  error, the same as `Err.Description` (also a text of the program's own); `Error(n)` and `Error$(n)` give VB6's
+  text for error n: "" for 0, "Application-defined or object-defined error" for a negative number or one
+  without a text, error 6 above 65535. n is read as a whole number as VB6 reads it (half to even; error 13, 94 or
+  6). `Error(Empty)` is refused so far (Empty goes only into a Variant). `Error` stays a keyword.
+
 - **0.0.178** (2026-12-14): `Lib` and `Property` can be names, as in VB6: variables, arrays, parameters, record
   members, Subs, and a declared Function (`Declare Function Lib Lib "kernel32" ...`). A statement that starts
   with `Property` can only give it a value (`Property = 5`, `Property.L = 5`); `Property 7` and
