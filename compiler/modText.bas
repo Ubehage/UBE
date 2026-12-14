@@ -150,7 +150,7 @@ Public Function IsKeyword(ByVal Folded As String) As Boolean
          "implements", "in", "integer", "intrinsic", "is", "len", "lenb", "let", "lib", "like", "long", "longlong", "longptr", _
          "loop", "lset", "me", "mod", "native", "new", "next", "not", "nothing", "on", "option", "optional", "or", _
          "paramarray", "preserve", "private", "property", "public", "raiseevent", "redim", "rem", "resume", _
-         "return", "rset", "select", "set", "single", "static", "step", "stop", "string", "sub", "synclock", _
+         "return", "rset", "select", "set", "single", "static", "stop", "string", "sub", "synclock", _
          "then", "to", "true", "type", "typeof", "until", "variant", "wend", "while", "with", "withevents", "xor"
       IsKeyword = True
   End Select

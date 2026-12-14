@@ -1,5 +1,9 @@
 UBE: list of changes, newest first.
 
+- **0.0.177** (2026-12-14): `Step` can be a name, as in VB6: a variable (also a For's counter, or its start, end
+  or step value: `For I = Step To 9 Step Step`), an array, a constant, a parameter, a member of a record or an
+  Enum, a class's field, a Sub or a Function. Until now UBE refused it as a keyword.
+
 - **0.0.176** (2026-12-14): storing into the array a `Variant` holds.
   - `V(1) = 5`, `Set V(0) = X` and `V(1)(2) = 5` change the element in place, as in VB6: the value is converted
     to the element's type (`Long()`, `String()`, `Byte()`, ...; a `Variant()` takes any value), with error 13
