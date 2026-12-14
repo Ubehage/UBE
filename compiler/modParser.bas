@@ -1897,6 +1897,15 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
     ParseSet Unit, Container
     Exit Sub
   End If
+  If TokenIs(Unit, Unit.Cursor, "property") Then
+    'Property is a name (VB6), but a statement that starts with it only gives it a value (Property = 5,
+    'Property.L = 5); Property 7 and Property(1) = 5 are VB6 syntax errors (measured 2026-12-14).
+    If Not (SymbolIs(Unit, (Unit.Cursor + 1), "=") Or SymbolIs(Unit, (Unit.Cursor + 1), ".")) Then
+      SetErrorAt Unit, Unit.Cursor, "A statement that starts with Property can only give it a value (Property = ..., Property.Member = ...); " & _
+        "call a Sub named Property with Call Property(...) (VB6: Syntax error)."
+      Exit Sub
+    End If
+  End If
   If IsUnsupportedStatement(Unit, Unit.Cursor) Then Exit Sub
   If (TokenIs(Unit, Unit.Cursor, "let") And (Unit.Tokens(Unit.Cursor + 1).Kind = TOKEN_NAME)) Then Call TakeToken(Unit)
   Token = Unit.Cursor

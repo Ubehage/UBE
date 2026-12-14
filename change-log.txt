@@ -1,5 +1,11 @@
 UBE: list of changes, newest first.
 
+- **0.0.178** (2026-12-14): `Lib` and `Property` can be names, as in VB6: variables, arrays, parameters, record
+  members, Subs, and a declared Function (`Declare Function Lib Lib "kernel32" ...`). A statement that starts
+  with `Property` can only give it a value (`Property = 5`, `Property.L = 5`); `Property 7` and
+  `Property(1) = 5` are refused, as VB6 refuses them (call such a Sub with `Call Property(7)`). `Error` stays a
+  keyword.
+
 - **0.0.177** (2026-12-14): `Step` can be a name, as in VB6: a variable (also a For's counter, or its start, end
   or step value: `For I = Step To 9 Step Step`), an array, a constant, a parameter, a member of a record or an
   Enum, a class's field, a Sub or a Function. Until now UBE refused it as a keyword.
