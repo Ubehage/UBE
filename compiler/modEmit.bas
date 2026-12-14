@@ -26,6 +26,9 @@ Private Const ERROR_WITH_NOT_SET As Long = 91         'a name with a dot in a Wi
 Private Const ERROR_RESUME_WITHOUT_ERROR As Long = 20
 'A frame of this many bytes or more is never inlined into its callers (EmitProcedure).
 Private Const LARGE_FRAME As Long = 4096
+'A procedure of more than this many lines of IR is not inlined: inlined, its whole frame and saved registers
+'would weigh on the caller's common path (VariantArithmeticAll in VariantArithmetic, 2026-12-14).
+Private Const LARGE_BODY As Long = 2000
 Private Const ERROR_BAD_ADDRESS As Long = 5          'a Peek or Poke where there is no memory, or none that may be written
 Private Const ERROR_SUBSCRIPT As Long = 9            'an index outside an array's bounds, or a dimension it does not have
 Private Const ERROR_OUT_OF_MEMORY As Long = 7        'no memory for a procedure's large array
@@ -280,6 +283,11 @@ Private Sub EmitModuleProcedure(Unit As SourceUnit, State As EmitState, ByVal No
   First = State.Count
   EmitProcedure Unit, State, Node, TokenIs(Unit, Unit.Nodes(Node).Extra, "main")
   DropUnusedExits State, First
+  If ((State.Count - First) > LARGE_BODY) Then
+    If ((Left$(State.Lines(First), 16) = "define internal ") And (Right$(State.Lines(First), 2) = " {") And (InStr(State.Lines(First), " noinline {") = 0)) Then
+      State.Lines(First) = Left$(State.Lines(First), Len(State.Lines(First)) - 2) & " noinline {"
+    End If
+  End If
 End Sub
 
 'Reads and checks the statements of a library procedure (Node) that waited until the program needs it (modCheck:
