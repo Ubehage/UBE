@@ -1,5 +1,0 @@
-# Format of an array: refused when compiled, as an array given to any Variant parameter (VB6 compiles it and
-# raises error 13 when it runs, measured 2026-12-13).
-compiler-exit = 1
-message = {source}(8,14): error:
-message = A is an array; use one of its elements, as in A(0) (VB6: Type mismatch).

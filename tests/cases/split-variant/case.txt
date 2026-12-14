@@ -1,4 +1,0 @@
-# Split stored in a Variant: VB6 makes a Variant that holds a String array; UBE has no such Variant yet.
-compiler-exit = 1
-message = {source}(7,7): error:
-message = A Variant that holds an array is not supported yet (VB6: V = Split() gives one)

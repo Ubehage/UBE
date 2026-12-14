@@ -2202,9 +2202,20 @@ End Function
 Private Function CheckVariantArgument(Unit As SourceUnit, ByVal Argument As Long, ByVal Procedure As Long) As Boolean
   Dim Parameter As Long
   Dim Top As Long
+  Dim Kind As Long
 
   Parameter = Unit.Nodes(Argument).Link
   Top = Unit.Nodes(Argument).FirstChild
+  'A whole array, or the array a Function gives: a Variant of the call's own holds a copy of it, or that array
+  '(VB6 passes a ByRef one so the callee can change the array's elements: not supported yet, LANGUAGE.md).
+  Kind = VariantArrayKind(Unit, Top)
+  If (Kind < 0) Then Exit Function
+  If (Kind > 0) Then
+    Unit.Nodes(Argument).Size = CONVERT_TO_VARIANT
+    Unit.Nodes(Argument).Length = Kind
+    CheckVariantArgument = True
+    Exit Function
+  End If
   If (ReferenceType(Unit, Top) = TYPE_RECORD) Then
     If Not IsVariantRecord(Unit, ReferenceRecord(Unit, Top)) Then
       SetErrorAt Unit, Unit.Nodes(Argument).Token, "A record (" & TokenText(Unit, Unit.Nodes(ReferenceRecord(Unit, Top)).Extra) & _
@@ -2403,6 +2414,12 @@ Private Function CheckArrayCallUse(Unit As SourceUnit, Scope As NameScope, ByVal
     Exit Function
   End If
   Name = TokenText(Unit, Unit.Nodes(Node).Token)
+  'Passed to a Variant parameter or a ParamArray: held in a Variant (CheckVariantArgument).
+  If IsVariantParameterArgument(Unit, Scope, Node, Top) Then Exit Function
+  If HasError(Unit) Then
+    CheckArrayCallUse = False
+    Exit Function
+  End If
   If IsArrayParameterArgument(Unit, Scope, Node, Top) Then
     'VB6's Split gives a Variant that holds the array, which an array parameter does not take.
     If Not IsLibrarySplit(Unit, Unit.Nodes(Node).Link) Then Exit Function
@@ -2416,13 +2433,8 @@ Private Function CheckArrayCallUse(Unit As SourceUnit, Scope As NameScope, ByVal
     Exit Function
   End If
   Value = ArrayCallValue(Unit, Node)
-  If (Node = Scope.VariantValue) Then
-    SetErrorAt Unit, FirstToken(Unit, Node), "A Variant that holds an array is not supported yet (VB6: V = " & Name & "() gives one); store " & Name & _
-      "'s array in a dynamic array of " & ElementTitle(Unit, Value) & ", as in A = " & Name & "()."
-  Else
-    SetErrorAt Unit, FirstToken(Unit, Node), Name & " gives an array of " & ElementTitle(Unit, Value) & "; it can be stored only in a dynamic array of " & _
-      ElementTitle(Unit, Value) & ", as in A = " & Name & "() (VB6: Type mismatch)."
-  End If
+  SetErrorAt Unit, FirstToken(Unit, Node), Name & " gives an array of " & ElementTitle(Unit, Value) & "; it can be stored only in a dynamic array of " & _
+    ElementTitle(Unit, Value) & " or a Variant, as in A = " & Name & "() (VB6: Type mismatch)."
   CheckArrayCallUse = False
 End Function
 
@@ -5235,6 +5247,16 @@ Private Function FinishArraySet(Unit As SourceUnit, Scope As NameScope, ByVal St
       FinishArraySet = True
       Exit Function
     End If
+    If IsUnreadVariant(Unit, Value) Then
+      'A Variant (L = V, L = Array(1, 2)): a copy of the array it holds, when that has the same type (VB6,
+      'measured 2026-12-14: else error 13 and L is kept). Size: the VarType it must have.
+      Unit.Nodes(Statement).Size = ArrayVarType(Unit, Member, FirstToken(Unit, Statement))
+      If (Unit.Nodes(Statement).Size < 0) Then Exit Function
+      If Not RequireStrings(Unit, Scope, FirstToken(Unit, Statement)) Then Exit Function
+      Unit.Nodes(Statement).Kind = NODE_ARRAY_SET
+      FinishArraySet = True
+      Exit Function
+    End If
     If ((Unit.Nodes(Member).Flags = TYPE_BYTE) And IsStringNode(Unit, Value)) Then
       If Not RequireStrings(Unit, Scope, FirstToken(Unit, Statement)) Then Exit Function
       Unit.Nodes(Statement).Kind = NODE_BYTES_SET
@@ -5372,10 +5394,13 @@ Private Function CheckVariantStore(Unit As SourceUnit, Scope As NameScope, ByVal
   Scope.RecordValue = Value
   Scope.StringValue = Value
   Scope.VariantValue = Value
+  'A whole array, or the array a Function gives, too (MarkVariantStore).
+  Scope.ArrayValue = Value
   Ok = CheckExpression(Unit, Scope, First, Value)
   Scope.RecordValue = 0
   Scope.StringValue = 0
   Scope.VariantValue = 0
+  Scope.ArrayValue = 0
   If Not Ok Then Exit Function
   CheckVariantStore = MarkVariantStore(Unit, Scope, Statement, Value, Word)
 End Function
@@ -5384,7 +5409,15 @@ End Function
 'variable or an element) as CheckVariantStore says; Word is VARIANT_EMPTY or VARIANT_NULL when the value is
 'that word alone (made a plain 0), else VARIANT_LONG. Returns False after recording an error.
 Private Function MarkVariantStore(Unit As SourceUnit, Scope As NameScope, ByVal Statement As Long, ByVal Value As Long, ByVal Word As Long) As Boolean
-  If (Word <> VARIANT_LONG) Then
+  Dim Kind As Long
+
+  If (Word = VARIANT_LONG) Then Kind = VariantArrayKind(Unit, Value)
+  If (Kind < 0) Then Exit Function
+  If (Kind > 0) Then
+    'A whole array, or the array a Function gives: the Variant holds a copy of its own, or that array.
+    Unit.Nodes(Statement).Size = CONVERT_TO_VARIANT
+    Unit.Nodes(Statement).Length = Kind
+  ElseIf (Word <> VARIANT_LONG) Then
     Unit.Nodes(Statement).Size = CONVERT_TO_VARIANT
     Unit.Nodes(Statement).Length = Word
   ElseIf (ReferenceType(Unit, Value) = TYPE_RECORD) Then
@@ -5404,6 +5437,51 @@ Private Function MarkVariantStore(Unit As SourceUnit, Scope As NameScope, ByVal 
     End Select
   End If
   MarkVariantStore = RequireStrings(Unit, Scope, FirstToken(Unit, Statement))
+End Function
+
+'Returns the VarType a Variant gets from a value (Top: its top node, checked) that is a whole array or the
+'array a Function call gives (VB6, measured 2026-12-14: V = A is a copy of A, of its type): VARIANT_ARRAY plus
+'the VarType of its elements (a Variant array's VARIANT_VARIANT). 0 when it is no array; -1 after recording
+'that it is an array of records (VB6: Only user-defined types defined in public object modules can be coerced
+'to or from a variant).
+Private Function VariantArrayKind(Unit As SourceUnit, ByVal Top As Long) As Long
+  Dim Source As Long
+
+  Source = ArrayCallValue(Unit, Top)
+  If (Source = 0) Then Source = WholeArrayOf(Unit, Top)
+  If (Source = 0) Then Exit Function
+  VariantArrayKind = ArrayVarType(Unit, Source, ExpressionStart(Unit, Top))
+End Function
+
+'Returns the VarType of an array (Source: its Dim, member or Function) in a Variant: VARIANT_ARRAY plus the
+'VarType of its elements (a Variant array's VARIANT_VARIANT). -1 after recording at Token that it is an array of
+'records (VB6: Only user-defined types defined in public object modules can be coerced to or from a variant).
+Private Function ArrayVarType(Unit As SourceUnit, ByVal Source As Long, ByVal Token As Long) As Long
+  Select Case Unit.Nodes(Source).Flags
+    Case TYPE_STRING
+      ArrayVarType = VARIANT_STRING
+    Case TYPE_OBJECT
+      ArrayVarType = VARIANT_OBJECT
+    Case TYPE_SINGLE
+      ArrayVarType = VARIANT_SINGLE
+    Case TYPE_DOUBLE
+      ArrayVarType = VARIANT_DOUBLE
+    Case TYPE_CURRENCY
+      ArrayVarType = VARIANT_CURRENCY
+    Case TYPE_DATE
+      ArrayVarType = VARIANT_DATE
+    Case TYPE_RECORD
+      If Not IsVariantRecord(Unit, Unit.Nodes(Source).Record) Then
+        SetErrorAt Unit, Token, "An array of records (" & TokenText(Unit, Unit.Nodes(Unit.Nodes(Source).Record).Extra) & _
+          ") cannot be stored in a Variant or taken from one (VB6: Only user-defined types defined in public object modules can be coerced to or from a variant)."
+        ArrayVarType = -1
+        Exit Function
+      End If
+      ArrayVarType = VARIANT_VARIANT
+    Case Else
+      ArrayVarType = VariantKindOfType(Unit.Nodes(Source).Flags)
+  End Select
+  ArrayVarType = (ArrayVarType + VARIANT_ARRAY)
 End Function
 
 'Records that Empty or Null (Node, made a plain 0) stands where no Variant takes it.
@@ -6567,6 +6645,11 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
         CheckCall = CheckIndex(Unit, CallNode, Found, 0, 0)
         Exit Function
       End If
+      If (IsVariantDim(Unit, Found) And (Not IsFunctionValue(Unit, Found)) And (Unit.Nodes(CallNode).Flags <> 1)) Then
+        'An element of the array a Variant holds (VB6: V(1)).
+        CheckCall = MakeVariantItem(Unit, CallNode, Found)
+        Exit Function
+      End If
       If Not IsFunctionValue(Unit, Found) Then
         If (Unit.Nodes(CallNode).Flags = 1) Then
           SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a variable; it cannot be called."
@@ -6593,6 +6676,8 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
       If Not CheckLibraryStatement(Unit, Token, Found) Then Exit Function
     End If
     Found = FloatVersion(Unit, CallNode, Found, Kinds)
+    If (Found = 0) Then Exit Function
+    Found = BaseVersion(Unit, CallNode, Found)
     If (Found = 0) Then Exit Function
   End If
   Unit.Nodes(CallNode).Link = Found
@@ -6997,6 +7082,20 @@ Private Function FloatVersion(Unit As SourceUnit, ByVal CallNode As Long, ByVal 
   End If
 End Function
 
+'Returns the version of the library's Array for the calling module's Option Base (VB6, measured 2026-12-14):
+'Array itself from 0, ArrayFromOne in a module with Option Base 1. Any other procedure is returned as it is;
+'0 after recording that the library has no ArrayFromOne.
+Private Function BaseVersion(Unit As SourceUnit, ByVal CallNode As Long, ByVal Procedure As Long) As Long
+  BaseVersion = Procedure
+  If (Unit.ArrayBase <> 1) Then Exit Function
+  If (Procedure <> FindLibraryProcedure(Unit, "variants", "array")) Then Exit Function
+  BaseVersion = FindLibraryProcedure(Unit, "variants", "arrayfromone")
+  If (BaseVersion = 0) Then
+    SetErrorAt Unit, Unit.Nodes(CallNode).Token, "Array after Option Base 1 needs ArrayFromOne in the module Variants of UBE's library, and the library " & _
+      "has none or an older one. Use the library that comes with this version of UBE."
+  End If
+End Function
+
 'Tells whether a procedure (as seen from this unit) is UBE's own, a procedure of its library.
 Public Function IsLibraryProcedure(Unit As SourceUnit, ByVal Procedure As Long) As Boolean
   If (Unit.FirstLibrary = 0) Then Exit Function
@@ -7188,6 +7287,11 @@ Private Function CheckCallElement(Unit As SourceUnit, ByVal CallNode As Long) As
   If (Name = "(") Then Name = TokenText(Unit, FirstToken(Unit, Inner))
   Value = ArrayCallValue(Unit, Inner)
   If (Value = 0) Then
+    If IsUnreadVariant(Unit, Inner) Then
+      'A Variant (V(0)(1), F()(1), A(1)(2)): an element of the array it holds.
+      CheckCallElement = MakeVariantItem(Unit, CallNode, Inner)
+      Exit Function
+    End If
     SetErrorAt Unit, Unit.Nodes(CallNode).Token, Name & "(...) gives no array, so it has no elements to choose with (...) after it (VB6: Type mismatch)."
     Exit Function
   End If
@@ -7427,7 +7531,11 @@ Private Function CheckTarget(Unit As SourceUnit, Scope As NameScope, ByVal CallN
         CheckTarget = CheckIndex(Unit, CallNode, Found, 0, 0)
         Exit Function
       End If
-      SetErrorAt Unit, Token, Name & " is no array: it is a variable, so it has no elements."
+      If IsVariantDim(Unit, Found) Then
+        SetErrorAt Unit, Token, "Storing into an element of the array a Variant holds is not supported yet; its elements can be read."
+      Else
+        SetErrorAt Unit, Token, Name & " is no array: it is a variable, so it has no elements."
+      End If
     Case NODE_CONST
       ReportConstantChanged Unit, Token
     Case NODE_FUNCTION
@@ -7587,6 +7695,33 @@ End Function
 'argument of a call of a procedure whose parameter there is an array (A() As Long), where a whole array may
 'stand. The procedure may have its module's name before it (Module2.Fill A).
 Private Function IsArrayParameterArgument(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long, ByVal Top As Long) As Boolean
+  Dim Parameter As Long
+
+  Parameter = ArgumentParameter(Unit, Scope, Node, Top)
+  If (Parameter = 0) Then Exit Function
+  If IsParamArray(Unit, Parameter) Then Exit Function
+  IsArrayParameterArgument = (Unit.Nodes(Parameter).Bounds = DYNAMIC_BOUNDS)
+End Function
+
+'Tells whether a whole array or a call that gives one (Node, in an expression that ends at Top) is alone an
+'argument for a Variant parameter or a ParamArray, which takes it in a Variant (VB6, measured 2026-12-12 and 14;
+'CheckVariantArgument).
+Private Function IsVariantParameterArgument(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long, ByVal Top As Long) As Boolean
+  Dim Parameter As Long
+
+  Parameter = ArgumentParameter(Unit, Scope, Node, Top)
+  If (Parameter = 0) Then Exit Function
+  If IsParamArray(Unit, Parameter) Then
+    IsVariantParameterArgument = True
+  ElseIf ((Unit.Nodes(Parameter).Bounds = 0) And (Unit.Nodes(Parameter).Flags = TYPE_RECORD)) Then
+    IsVariantParameterArgument = IsVariantRecord(Unit, Unit.Nodes(Parameter).Record)
+  End If
+End Function
+
+'Returns the parameter that a name or call (Node, in an expression that ends at Top), alone and without
+'parentheses around it, is an argument for, in a call of a procedure of the program or the library (its
+'module's name may be before it, Module2.Fill A); 0 when it is no such argument.
+Private Function ArgumentParameter(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long, ByVal Top As Long) As Long
   Dim Argument As Long
   Dim Last As Long
   Dim CallNode As Long
@@ -7637,13 +7772,7 @@ Private Function IsArrayParameterArgument(Unit As SourceUnit, Scope As NameScope
     Position = (Position - 1)
     Parameter = NextParameter(Unit, Unit.Nodes(Parameter).NextSibling)
   Loop
-  If (Parameter = 0) Then Exit Function
-  If IsParamArray(Unit, Parameter) Then
-    'VB6 puts the array into a Variant (measured 2026-12-12); UBE has no arrays in Variants yet.
-    SetErrorAt Unit, Unit.Nodes(Argument).Token, "An array passed to a ParamArray is not supported yet."
-    Exit Function
-  End If
-  IsArrayParameterArgument = (Unit.Nodes(Parameter).Bounds = DYNAMIC_BOUNDS)
+  ArgumentParameter = Parameter
 End Function
 
 'Tells whether a call without arguments (A()) names an array and stands where IsArrayParameterArgument allows
@@ -7771,6 +7900,13 @@ Private Function CheckArrayBound(Unit As SourceUnit, ByVal CallNode As Long) As 
   Argument = Unit.Nodes(CallNode).FirstChild
   Top = Unit.Nodes(Argument).FirstChild
   DimNode = ArgumentArrayOf(Unit, Argument)
+  If ((DimNode = 0) And (Not TokenIs(Unit, Token, "isarray"))) Then
+    If IsUnreadVariant(Unit, Top) Then
+      'The array a Variant holds, when the program runs.
+      CheckArrayBound = MakeVariantBound(Unit, CallNode, Given)
+      Exit Function
+    End If
+  End If
   If (DimNode = 0) Then
     SetErrorAt Unit, Unit.Nodes(Argument).Token, Name & " needs an array: the name of one, alone, as in " & Name & "(A) (VB6: Expected array)."
     Exit Function
@@ -8036,6 +8172,14 @@ Private Function CheckStringFunction(Unit As SourceUnit, ByVal CallNode As Long,
   End If
   Argument = Unit.Nodes(CallNode).FirstChild
   If (Which = STRING_FUNCTION_JOIN) Then
+    If (Unit.Nodes(Argument).FirstChild <> 0) Then
+      If (IsUnreadVariant(Unit, Unit.Nodes(Argument).FirstChild) And (WholeArrayOf(Unit, Unit.Nodes(Argument).FirstChild) = 0) And _
+          (ArrayCallValue(Unit, Unit.Nodes(Argument).FirstChild) = 0)) Then
+        'Join(V): the array the Variant holds, when the program runs (MakeVariantFunction, code 19).
+        CheckStringFunction = MakeVariantFunction(Unit, CallNode, Which, Given)
+        Exit Function
+      End If
+    End If
     If Not CheckJoinArray(Unit, Argument, Name, IsVariantJoin) Then Exit Function
     If (Given = 1) Then Which = STRING_FUNCTION_JOIN_SPACED
     Position = 1
@@ -8185,7 +8329,6 @@ Private Function MakeVariantFunction(Unit As SourceUnit, ByVal CallNode As Long,
   Dim Procedure As Long
   Dim Code As Long
   Dim Argument As Long
-  Dim Name As String
 
   Procedure = FindLibraryProcedure(Unit, "variants", "variantfunction")
   If (Procedure = 0) Then
@@ -8224,6 +8367,8 @@ Private Function MakeVariantFunction(Unit As SourceUnit, ByVal CallNode As Long,
       Code = 14
     Case STRING_FUNCTION_OCT
       Code = 16
+    Case STRING_FUNCTION_JOIN
+      Code = 19
     Case Else
       Code = 15
   End Select
@@ -8233,6 +8378,106 @@ Private Function MakeVariantFunction(Unit As SourceUnit, ByVal CallNode As Long,
     If Not IsBinaryCompare(Unit, Unit.Nodes(Unit.Nodes(Unit.Nodes(Argument).NextSibling).NextSibling).FirstChild, TokenText(Unit, Unit.Nodes(CallNode).Token), 3) Then Exit Function
     Given = 2
   End If
+  MakeVariantFunction = MarkVariantFunction(Unit, CallNode, Procedure, Code, Given)
+End Function
+
+'Makes LBound(V[, n]) or UBound(V[, n]) of a Variant (CallNode, its arguments checked; Given: how many) a call of
+'the library's VariantFunction (17 LBound, 18 UBound; MarkVariantFunction): the bound of the array the Variant
+'holds, when the program runs (error 13 when it holds none, 9 for a dimension it has not; VB6, measured
+'2026-12-14). Returns False after recording an error.
+Private Function MakeVariantBound(Unit As SourceUnit, ByVal CallNode As Long, ByVal Given As Long) As Boolean
+  Dim Procedure As Long
+  Dim Code As Long
+
+  Procedure = FindLibraryProcedure(Unit, "variants", "variantfunction")
+  If (Procedure = 0) Then
+    SetErrorAt Unit, Unit.Nodes(CallNode).Token, "UBE's library has no VariantFunction in its module Variants (std-lib\Variants.bas), which works out " & _
+      TokenText(Unit, Unit.Nodes(CallNode).Token) & " of a Variant; the library is damaged or too old."
+    Exit Function
+  End If
+  If TokenIs(Unit, Unit.Nodes(CallNode).Token, "ubound") Then Code = 18 Else Code = 17
+  MakeVariantBound = MarkVariantFunction(Unit, CallNode, Procedure, Code, Given)
+End Function
+
+'Makes V(i[, j ...]) (CallNode, its indexes checked), where V is a Variant (Source: its Dim, or the checked node
+'that gives it: V(0)(1), F()(1), A(1)(2)), a NODE_VARIANT_OPERATION that calls the library's VariantItem: the
+'element of the array V holds, as a Variant of its type (VB6, measured 2026-12-14; error 13 when V holds no
+'array, 9 for an index outside its bounds or another number of them). Extra = VARIANT_ITEM, Holder = Source.
+'Each index is a whole number (a Variant one read as a LongLong), none a record or a String, left out or named.
+'A store into it is not supported yet. Returns False after recording an error.
+Private Function MakeVariantItem(Unit As SourceUnit, ByVal CallNode As Long, ByVal Source As Long) As Boolean
+  Dim Procedure As Long
+  Dim Argument As Long
+  Dim Top As Long
+  Dim Token As Long
+
+  Token = Unit.Nodes(CallNode).Token
+  If (Unit.Nodes(CallNode).Flags = CALL_TARGET) Then
+    SetErrorAt Unit, Token, "Storing into an element of the array a Variant holds is not supported yet; its elements can be read."
+    Exit Function
+  End If
+  If (Unit.Nodes(CallNode).Flags = 1) Then
+    SetErrorAt Unit, Token, "An element of the array a Variant holds is a value, not a statement (VB6: Syntax error)."
+    Exit Function
+  End If
+  Procedure = FindLibraryProcedure(Unit, "variants", "variantitem")
+  If (Procedure = 0) Then
+    SetErrorAt Unit, Token, "UBE's library has no VariantItem in its module Variants (std-lib\Variants.bas), which reads an element of the array a " & _
+      "Variant holds; the library is damaged or too old."
+    Exit Function
+  End If
+  If (Unit.Nodes(CallNode).FirstChild = 0) Then
+    SetErrorAt Unit, Token, "An element of the array a Variant holds needs its index here, as in V(0) (VB6: error 9, Subscript out of range, when it runs)."
+    Exit Function
+  End If
+  If (CountArguments(Unit, CallNode) > MAX_DIMENSIONS) Then
+    SetErrorAt Unit, Token, "An array can have at most " & CStr(MAX_DIMENSIONS) & " dimensions; " & CStr(CountArguments(Unit, CallNode)) & " indexes are given here."
+    Exit Function
+  End If
+  Argument = Unit.Nodes(CallNode).FirstChild
+  Do While (Argument <> 0)
+    If (Unit.Nodes(Argument).Qualifier <> 0) Then
+      SetErrorAt Unit, Unit.Nodes(Argument).Token, "An element of the array a Variant holds has indexes, not named arguments (VB6: Named arguments not allowed)."
+      Exit Function
+    End If
+    Top = Unit.Nodes(Argument).FirstChild
+    If (Top = 0) Then
+      SetErrorAt Unit, Unit.Nodes(Argument).Token, "An element of the array a Variant holds needs every index; none can be left out."
+      Exit Function
+    End If
+    If IsUnreadVariant(Unit, Top) Then
+      'A Variant index: its value read as a whole number (VB6), as for a typed array (CheckIndex).
+      Unit.Nodes(Top).Length = TYPE_LONGLONG
+      Unit.Nodes(Top).Numeric = NumericOfType(TYPE_LONGLONG)
+    ElseIf (ValueType(Unit, Top) = TYPE_RECORD) Then
+      ReportRecordValue Unit, FirstToken(Unit, Top), ReferenceRecord(Unit, Top)
+      Exit Function
+    ElseIf IsStringNode(Unit, Top) Then
+      SetErrorAt Unit, ExpressionStart(Unit, Top), "A String as an index is not supported yet; give a number."
+      Exit Function
+    End If
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+  'The Variant itself is passed, not its value.
+  If (Unit.Nodes(Source).Kind <> NODE_DIM) Then Unit.Nodes(Source).Length = 0
+  Unit.Nodes(CallNode).Kind = NODE_VARIANT_OPERATION
+  Unit.Nodes(CallNode).Extra = VARIANT_ITEM
+  Unit.Nodes(CallNode).Link = Procedure
+  Unit.Nodes(CallNode).Holder = Source
+  Unit.Nodes(CallNode).Flags = 0
+  Unit.Nodes(CallNode).Member = 0
+  Unit.Nodes(CallNode).Offset = 0
+  Unit.Nodes(CallNode).Index = 0
+  MakeVariantItem = True
+End Function
+
+'Makes a call (CallNode; Procedure: the library's VariantFunction; Code: its function; Given: its number of
+'arguments) a NODE_VARIANT_OPERATION that calls VariantFunction, as MakeVariantFunction says. Returns True.
+Private Function MarkVariantFunction(Unit As SourceUnit, ByVal CallNode As Long, ByVal Procedure As Long, ByVal Code As Long, ByVal Given As Long) As Boolean
+  Dim Argument As Long
+  Dim Name As String
+
+  Argument = Unit.Nodes(CallNode).FirstChild
   Do While (Argument <> 0)
     Unit.Nodes(Argument).Length = VariantOperandKind(Unit, Unit.Nodes(Argument).FirstChild)
     Argument = Unit.Nodes(Argument).NextSibling
@@ -8247,7 +8492,7 @@ Private Function MakeVariantFunction(Unit As SourceUnit, ByVal CallNode As Long,
   If (Unit.Nodes(CallNode).Flags <> 1) Then Unit.Nodes(CallNode).Flags = 0
   Unit.Nodes(CallNode).Offset = 0
   Unit.Nodes(CallNode).Index = 0
-  MakeVariantFunction = True
+  MarkVariantFunction = True
 End Function
 
 'Checks Join's first argument (Argument, checked; Name: Join as written): only the name of an array of Strings
@@ -9066,10 +9311,25 @@ Private Function CheckReDim(Unit As SourceUnit, Scope As NameScope, ByVal Node A
 End Function
 
 'Checks one array of an Erase (Node: NODE_ERASE): any array (a fixed one is set to 0 or "", a dynamic one
-'given back). Sets Link to the array's Dim. Returns False after recording an error.
+'given back), or a Variant variable (Size ERASE_VARIANT: the array it holds is given back and its VarType stays,
+'VB6, measured 2026-12-14; error 13 and the value kept when it holds none). Sets Link to the array's Dim.
+'Returns False after recording an error.
 Private Function CheckErase(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long) As Boolean
   Dim Found As Long
 
+  If ((Unit.Nodes(Node).Index = 0) And (Unit.Nodes(Node).Qualifier = 0)) Then
+    Found = FindVariable(Unit, Scope, Unit.Nodes(Node).Token)
+    If HasError(Unit) Then Exit Function
+    If (Found <> 0) Then
+      If IsVariantDim(Unit, Found) Then
+        Unit.Nodes(Node).Link = Found
+        Unit.Nodes(Node).Size = ERASE_VARIANT
+        If Not RequireStrings(Unit, Scope, Unit.Nodes(Node).Token) Then Exit Function
+        CheckErase = True
+        Exit Function
+      End If
+    End If
+  End If
   Found = FindArrayStatement(Unit, Scope, Node, "Erase")
   If (Found = 0) Then Exit Function
   If IsParamArray(Unit, Found) Then
@@ -9152,6 +9412,11 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
         ElseIf (IsArrayBoundCall(Unit, Scope, Node) Or IsWholeArrayTest(Unit, Scope, Node)) Then
           If Not CheckNoneLeftOut(Unit, Node) Then Exit Function
           If Not CheckArrayBound(Unit, Node) Then Exit Function
+          If (Unit.Nodes(Node).Kind = NODE_VARIANT_OPERATION) Then
+            'Of a Variant, it gives one (MakeVariantBound).
+            If Not RequireStrings(Unit, Scope, Unit.Nodes(Node).Token) Then Exit Function
+            If Not CheckRecordUse(Unit, Scope, Node, Top) Then Exit Function
+          End If
           Kind = -1
         Else
           If HasError(Unit) Then Exit Function
@@ -9280,6 +9545,8 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
               'The value of B = A (CheckArrayAssignment).
             ElseIf IsArrayArgument(Unit, Scope, Node, Top) Then
               'LBound or UBound.
+            ElseIf IsVariantParameterArgument(Unit, Scope, Node, Top) Then
+              'Passed to a Variant parameter or a ParamArray: held in a Variant (CheckVariantArgument).
             ElseIf IsArrayParameterArgument(Unit, Scope, Node, Top) Then
               'Passed to an array parameter (CheckArrayArgument).
             ElseIf HasError(Unit) Then
@@ -9364,6 +9631,8 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
           'passed to an array parameter (CheckArrayArgument; VB6, measured 2026-12-13).
           If ((Node = Scope.ArrayValue) Or (Node = Scope.ArrayTarget)) Then
             'The ReDim's, Erase's or assignment's array.
+          ElseIf IsVariantParameterArgument(Unit, Scope, Node, Top) Then
+            'Passed to a Variant parameter or a ParamArray: held in a Variant (CheckVariantArgument).
           ElseIf IsArrayParameterArgument(Unit, Scope, Node, Top) Then
             'Passed to an array parameter.
           ElseIf HasError(Unit) Then

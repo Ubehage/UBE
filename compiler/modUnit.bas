@@ -171,6 +171,9 @@ Public Const NODE_VARIANT_OPERATION As Long = 77 'an operator with a Variant ope
                                           '(so it gives a Variant as a call of it does), Offset and Index = the VarType
                                           'its first and second operand get when it is no Variant (0 for a Variant);
                                           'Length as for a Variant's name (VariantReadType)
+Public Const VARIANT_ITEM As Long = 3000 'Extra of a NODE_VARIANT_OPERATION that reads an element of the array a Variant holds
+                                          '(V(1, 2), V(0)(1)): Link = the library's VariantItem, Holder = the Variant's Dim
+                                          'or the node that gives it, its children the indexes (MakeVariantItem)
 Public Const NODE_CLASS As Long = 78      'a class of the program as this unit knows it (CopyClass), under the root: Extra =
                                           'a token with its name, Flags = its unit number; its children are copies of its
                                           'Public members (procedures and fields), each with Origin = its node there
@@ -318,9 +321,14 @@ Public Const VARIANT_STRING As Long = 8
 Public Const VARIANT_OBJECT As Long = 9    'an object (Number: its address, 0 for Nothing), with a reference of its own
 Public Const VARIANT_ERROR As Long = 10   'an error value: a left-out Optional Variant holds 448 (IsMissing)
 Public Const VARIANT_BOOLEAN As Long = 11
+Public Const VARIANT_VARIANT As Long = 12  'only as an array's elements (VARIANT_ARRAY + 12): Variants of 24 bytes
 Public Const VARIANT_BYTE As Long = 17
 Public Const VARIANT_LONGLONG As Long = 20
 Public Const VARIANT_LONG128 As Long = 128  'a Long128 (UBE's own): its low 64 bits in Number, its high 64 bits where Text is
+Public Const VARIANT_ARRAY As Long = 8192  'plus its elements' VarType: an array of its own (Number: the address of its
+                                           'block, as a dynamic array's, or 0 for none; Text 0), copied with the Variant
+Public Const ERASE_VARIANT As Long = 1     'Size of a NODE_ERASE of a Variant variable (Erase V): its array is given back,
+                                           'its VarType kept; error 13 when it holds no array (CheckErase)
 Public Const VARIANT_RECORD_PENDING As Long = -1   'the Record of a Type's Variant member until the Types are copied
 Public Const FOREIGN_RECORD_PENDING As Long = -2   'the Record of a Type's member whose type is another module's, until the Types are copied
 

@@ -11,7 +11,9 @@ Option Explicit
 'Number holds a whole number, a Boolean (-1 or 0), a Currency's 1/10000ths, a Single's, Double's or Date's
 'bits as a Double, or an object's address (0 for Nothing; the Variant holds a reference to it); Text holds a
 'String's characters (else it is empty). A Long128 fills both: its low 64 bits in Number, its high 64 bits
-'where Text is (as Windows' VARIANT holds a 16-byte Decimal), so Text is no String then: the compiler's copy
+'where Text is (as Windows' VARIANT holds a 16-byte Decimal), so Text is no String then. An array (vbArray 8192 plus
+'its elements' VarType, 12 for Variants) has the address of its block in Number (as a dynamic array's place, 0 for
+'none) and Text 0; the compiler copies and frees it (modEmit: EmitVariantArrayRoutines). The compiler's copy
 'and free look at Kind first (modEmit: EmitRecordWalk, EmitVariantPut, EmitReleaseTemp), and code here that
 'gives Text a String clears that place first when Kind is 128. The compiler writes these places directly
 '(modEmit: EmitVariantStore) and copies and frees an object's reference (EmitRecordWalk), so their order and
@@ -29,7 +31,8 @@ End Function
 
 'Returns the name of what a Variant holds (VB6: TypeName): "Empty", "Null", "Integer", "Long", "Single",
 '"Double", "Currency", "Date", "String", "Boolean", "Byte" or "LongLong"; for an object its class's name, or
-'"Nothing" (VB6, measured 2026-12-12).
+'"Nothing" (VB6, measured 2026-12-12); for an array its elements' name and "()", as "Long()" or "Variant()"
+'(VB6, measured 2026-12-14; an array of objects is "Object()", whatever their class).
 Public Function TypeName(Value As Variant) As String
   If (Value.Kind = 9) Then
     If (Value.Number = 0) Then
@@ -39,39 +42,50 @@ Public Function TypeName(Value As Variant) As String
       'whose first place holds the class's name (modEmit: EmitClassRoutines).
       TypeName = TextAt(PeekLongLong(PeekLongLong(PeekLongLong(Value.Number) - 8)))
     End If
-    Exit Function
+  ElseIf (Value.Kind >= 8192) Then
+    TypeName = KindName(Value.Kind - 8192) & "()"
+  Else
+    TypeName = KindName(Value.Kind)
   End If
-  Select Case Value.Kind
+End Function
+
+'Returns the name of a VarType (TypeName), "Object" for an object and "Variant" for an array's Variants.
+Private Function KindName(ByVal Kind As Long) As String
+  Select Case Kind
     Case 0
-      TypeName = "Empty"
+      KindName = "Empty"
     Case 1
-      TypeName = "Null"
+      KindName = "Null"
     Case 2
-      TypeName = "Integer"
+      KindName = "Integer"
     Case 3
-      TypeName = "Long"
+      KindName = "Long"
     Case 4
-      TypeName = "Single"
+      KindName = "Single"
     Case 5
-      TypeName = "Double"
+      KindName = "Double"
     Case 6
-      TypeName = "Currency"
+      KindName = "Currency"
     Case 7
-      TypeName = "Date"
+      KindName = "Date"
     Case 8
-      TypeName = "String"
+      KindName = "String"
+    Case 9
+      KindName = "Object"
     Case 10
-      TypeName = "Error"
+      KindName = "Error"
     Case 11
-      TypeName = "Boolean"
+      KindName = "Boolean"
+    Case 12
+      KindName = "Variant"
     Case 17
-      TypeName = "Byte"
+      KindName = "Byte"
     Case 20
-      TypeName = "LongLong"
+      KindName = "LongLong"
     Case 128
-      TypeName = "Long128"
+      KindName = "Long128"
     Case Else
-      TypeName = "Unknown"
+      KindName = "Unknown"
   End Select
 End Function
 
@@ -93,9 +107,7 @@ Public Function IsMissing(Value As Variant) As Boolean
 End Function
 
 'Tells whether a Variant holds an array (VB6: IsArray): its VarType has vbArray (8192) in it. IsArray of an
-'array itself is True when the program is compiled (the compiler's checks), so only values come here; a
-'Variant does not hold an array in UBE yet, so this is False for now, as VB6's for every value that is no
-'array (measured 2026-12-13).
+'array itself is True when the program is compiled (the compiler's checks), so only values come here.
 Public Function IsArray(Value As Variant) As Boolean
   IsArray = ((Value.Kind And 8192) <> 0)
 End Function
@@ -116,10 +128,28 @@ Public Function CVar(ByVal Value As Variant) As Variant
   End If
 End Function
 
-'Raises an error when a Variant holds an object, whose value is asked for: 438 for an object (VB6: Object
-'doesn't support this property or method, measured 2026-12-12: the program's classes have no default member),
-'91 for Nothing (VB6: Object variable not set, measured for most uses; VB6 gives 13 for & and +).
-Private Sub RefuseObject(Value As Variant)
+'Returns its values as an array of Variants in a Variant (VB6: Array, measured 2026-12-14): VarType 8204, from
+'0, so Array() has no elements (UBound -1). A module with Option Base 1 gets ArrayFromOne instead.
+Public Function Array(ParamArray Items() As Variant) As Variant
+  Array = Items
+End Function
+
+'Array in a module with Option Base 1 (VB6: Array follows the calling module's Option Base, measured
+'2026-12-14): the same array, from 1; Array() then has UBound 0.
+Public Function ArrayFromOne(ParamArray Items() As Variant) As Variant
+  Dim Result As Variant
+
+  Result = Items
+  If (Result.Number <> 0) Then PokeLongLong (Result.Number + 48), 1
+  ArrayFromOne = Result
+End Function
+
+'Raises an error when a Variant holds an object or an array, whose value is asked for: 438 for an object (VB6:
+'Object doesn't support this property or method, measured 2026-12-12: the program's classes have no default
+'member), 91 for Nothing (VB6: Object variable not set, measured for most uses; VB6 gives 13 for & and +), 13 for
+'an array (VB6: Type mismatch, measured 2026-12-14: V + 1, V = V).
+Private Sub RefuseNoValue(Value As Variant)
+  If (Value.Kind >= 8192) Then Err.Raise 13
   If (Value.Kind <> 9) Then Exit Sub
   If (Value.Number = 0) Then Err.Raise 91
   Err.Raise 438
@@ -146,6 +176,8 @@ End Function
 'do; Null, a Date and an object do not; a String does when UBE reads it as one ("&H10", " 12 ", "1e5"; not ""
 'or "12abc"). UBE reads text by its own rules, not the PC's (owner, 2026-12-11).
 Public Function IsNumeric(Value As Variant) As Boolean
+  'An array is no number (VB6, measured 2026-12-14).
+  If (Value.Kind >= 8192) Then Exit Function
   Select Case Value.Kind
     Case 1, 7, 9, 10
       IsNumeric = False
@@ -222,7 +254,7 @@ Private Function VariantToLong128(Value As Variant) As Long128
     Case 8
       VariantToLong128 = Value.Text
     Case 9
-      RefuseObject Value
+      RefuseNoValue Value
     Case Else
       Err.Raise 13
   End Select
@@ -251,7 +283,7 @@ Private Function VariantToWhole(Value As Variant) As LongLong
     Case 8
       VariantToWhole = Value.Text
     Case 9
-      RefuseObject Value
+      RefuseNoValue Value
     Case Else
       Err.Raise 13
   End Select
@@ -293,7 +325,7 @@ Private Function VariantToBoolean(Value As Variant) As Boolean
     Case 8
       VariantToBoolean = Value.Text
     Case 9
-      RefuseObject Value
+      RefuseNoValue Value
     Case Else
       Err.Raise 13
   End Select
@@ -332,7 +364,7 @@ Private Function VariantToDouble(Value As Variant) As Double
     Case 8
       VariantToDouble = Value.Text
     Case 9
-      RefuseObject Value
+      RefuseNoValue Value
     Case Else
       Err.Raise 13
   End Select
@@ -376,7 +408,7 @@ Private Function VariantToCurrency(Value As Variant) As Currency
     Case 8
       VariantToCurrency = Value.Text
     Case 9
-      RefuseObject Value
+      RefuseNoValue Value
     Case Else
       Err.Raise 13
   End Select
@@ -436,7 +468,7 @@ Private Function VariantToString(Value As Variant) As String
     Case 8
       VariantToString = Value.Text
     Case 9
-      RefuseObject Value
+      RefuseNoValue Value
     Case Else
       Err.Raise 13
   End Select
@@ -666,7 +698,8 @@ End Function
 
 'Does the work of VariantJoinArray: every element's text into a String array, joined by Join of Strings. An
 'element is read through Item, which borrows its bytes (its Text too) only until its text is made; the borrowed
-'Text is taken out of Item again before anything else can happen, also when making the text fails.
+'bytes are taken out of Item again before anything else can happen, also when making the text fails (an object
+'or array in it is the element's, never given back through Item).
 Private Function VariantJoinWith(ByVal Place As LongPtr, ByVal Separator As String) As String
   Dim Block As LongPtr
   Dim Dimensions As LongLong
@@ -688,12 +721,51 @@ Private Function VariantJoinWith(ByVal Place As LongPtr, ByVal Separator As Stri
   For Index = 0 To (Count - 1)
     Call PlatformCopy(VarPtr(Item), (Elements + (Index * 24)), 24)
     Texts(Index) = VariantToString(Item)
+    PokeLongLong VarPtr(Item), 0
+    PokeLongLong VarPtr(Item) + 8, 0
     PokeLongLong VarPtr(Item) + 16, 0
   Next Index
   VariantJoinWith = Join(Texts, Separator)
   Exit Function
 Failed:
+  PokeLongLong VarPtr(Item), 0
+  PokeLongLong VarPtr(Item) + 8, 0
   PokeLongLong VarPtr(Item) + 16, 0
+  Err.Raise Err.Number
+End Function
+
+'Returns the elements of the array a Variant holds joined, Separator between every two (VB6: Join(V), measured
+'2026-12-14): an array of Strings or of Variants (each as its text, VariantJoinWith); an array of anything else
+'is error 5, a Variant without an array error 13. An array without elements gives "".
+Private Function VariantJoinHeld(Value As Variant, ByVal Separator As String) As String
+  Dim Block As LongPtr
+  Dim Dimensions As LongLong
+  Dim Count As LongLong
+  Dim Elements As LongPtr
+  Dim Index As LongLong
+  Dim Texts() As String
+
+  On Error GoTo Failed
+  If (Value.Kind < 8192) Then Err.Raise 13
+  Block = Value.Number
+  If (Value.Kind = 8204) Then
+    VariantJoinHeld = VariantJoinWith(VarPtr(Block), Separator)
+    Exit Function
+  End If
+  If (Value.Kind <> 8200) Then Err.Raise 5
+  If (Block = 0) Then Exit Function
+  Dimensions = PeekLongLong(Block)
+  If (Dimensions <> 1) Then Err.Raise 5
+  Count = PeekLongLong(Block + 8)
+  If (Count = 0) Then Exit Function
+  Elements = PeekLongPtr(Block + 32)
+  ReDim Texts(0 To (Count - 1)) As String
+  For Index = 0 To (Count - 1)
+    Texts(Index) = TextAt(PeekLongPtr(Elements + (Index * 8)))
+  Next Index
+  VariantJoinHeld = Join(Texts, Separator)
+  Exit Function
+Failed:
   Err.Raise Err.Number
 End Function
 
@@ -826,8 +898,8 @@ Private Function VariantArithmeticAll(ByVal Operation As Long, Left As Variant, 
   Dim Overflow As Boolean
 
   On Error GoTo Failed
-  RefuseObject Left
-  RefuseObject Right
+  RefuseNoValue Left
+  RefuseNoValue Right
   If (Operation >= 100) Then
     VariantArithmeticAll = VariantCompare(Operation, Left, Right)
     Exit Function
@@ -1008,8 +1080,8 @@ Private Function VariantCompare(ByVal Operation As Long, Left As Variant, Right 
   Dim DB As Double
 
   On Error GoTo Failed
-  RefuseObject Left
-  RefuseObject Right
+  RefuseNoValue Left
+  RefuseNoValue Right
   Which = (Operation Mod 10)
   If ((Left.Kind = 1) Or (Right.Kind = 1)) Then
     VariantCompare = Null
@@ -1180,8 +1252,8 @@ Private Function VariantLogic(ByVal Operation As Long, Left As Variant, Right As
   Dim Wide As Long128
 
   On Error GoTo Failed
-  RefuseObject Left
-  RefuseObject Right
+  RefuseNoValue Left
+  RefuseNoValue Right
   If ((Left.Kind = 1) Or (Right.Kind = 1)) Then
     VariantLogic = Null
     If ((Operation = 15) Or (Operation = 18) Or (Operation = 19)) Then Exit Function
@@ -1513,7 +1585,7 @@ Private Function VariantMath(Value As Variant, ByVal Which As Long, ByVal Decima
       End Select
       VariantMath = T
     Case 9
-      RefuseObject Value
+      RefuseNoValue Value
     Case Else
       Err.Raise 13
   End Select
@@ -1537,7 +1609,7 @@ Private Function VariantSgn(Value As Variant) As Integer
     Case 6
       VariantSgn = Sgn(VariantToCurrency(Value))
     Case 9
-      RefuseObject Value
+      RefuseNoValue Value
     Case Else
       Err.Raise 13
   End Select
@@ -1575,7 +1647,7 @@ Private Function VariantStr(Value As Variant) As Variant
     Case 7
       VariantStr = VariantToString(Value)
     Case 9
-      RefuseObject Value
+      RefuseNoValue Value
     Case Else
       Err.Raise 13
   End Select
@@ -1693,9 +1765,134 @@ Failed:
   Err.Raise Err.Number
 End Function
 
+'Returns the bound of a dimension (from 1) of the array a Variant holds (VB6: LBound and UBound, measured
+'2026-12-14): the lower one, or with Upper the upper one. Error 13 when it holds no array; 9 when it has no
+'elements (after Erase) or not that dimension. The block's header: its number of dimensions at 0, then from 48
+'each dimension's lower bound and number of elements (modEmit: EmitArrayRoutines).
+Private Function VariantBound(Value As Variant, ByVal Dimension As LongLong, ByVal Upper As Boolean) As LongLong
+  Dim Block As LongLong
+  Dim Place As LongLong
+
+  On Error GoTo Failed
+  If (Value.Kind < 8192) Then Err.Raise 13
+  Block = Value.Number
+  If (Block = 0) Then Err.Raise 9
+  If ((Dimension < 1) Or (Dimension > PeekLongLong(Block))) Then Err.Raise 9
+  Place = ((Block + 48) + ((Dimension - 1) * 16))
+  VariantBound = PeekLongLong(Place)
+  If Upper Then VariantBound = ((VariantBound + PeekLongLong(Place + 8)) - 1)
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns the element of the array a Variant holds at Count indexes (Indexes: the address of Count LongLongs, the
+'first dimension's first; VB6: V(1, 2), measured 2026-12-14) as a Variant of the element's type: a copy of its
+'String, its object (another reference), a copy of a Variant element (its array copied too). Error 13 when the
+'Variant holds no array; 9 when it has no elements, other dimensions than indexes, or an index outside its
+'dimension. The compiler calls it for an element read (modEmit: EmitVariantItem). An element is read from the
+'array's block (modEmit: EmitArrayRoutines), the first index fastest; an object or Variant element is borrowed
+'into Item for the copy only.
+Private Function VariantItem(Value As Variant, ByVal Indexes As LongPtr, ByVal Count As Long) As Variant
+  Dim Block As LongLong
+  Dim Dimension As LongLong
+  Dim Index As LongLong
+  Dim Lower As LongLong
+  Dim Number As LongLong
+  Dim At As LongLong
+  Dim Stride As LongLong
+  Dim Address As LongPtr
+  Dim Item As Variant
+  Dim By As Byte
+  Dim I As Integer
+  Dim L As Long
+  Dim W As LongLong
+  Dim Wide As Long128
+  Dim Sg As Single
+  Dim D As Double
+  Dim C As Currency
+  Dim T As Date
+  Dim B As Boolean
+
+  On Error GoTo Failed
+  If (Value.Kind < 8192) Then Err.Raise 13
+  Block = Value.Number
+  If (Block = 0) Then Err.Raise 9
+  If (PeekLongLong(Block) <> Count) Then Err.Raise 9
+  Stride = 1
+  For Dimension = 0 To (Count - 1)
+    Index = PeekLongLong(Indexes + (Dimension * 8))
+    Lower = PeekLongLong((Block + 48) + (Dimension * 16))
+    Number = PeekLongLong((Block + 56) + (Dimension * 16))
+    If (Index < Lower) Then Err.Raise 9
+    If ((Index - Lower) >= Number) Then Err.Raise 9
+    At = (At + ((Index - Lower) * Stride))
+    Stride = (Stride * Number)
+  Next Dimension
+  Address = (PeekLongPtr(Block + 32) + (At * PeekLongLong(Block + 16)))
+  Select Case (Value.Kind - 8192)
+    Case 2
+      I = PeekInteger(Address)
+      VariantItem = I
+    Case 3
+      L = PeekLong(Address)
+      VariantItem = L
+    Case 4
+      Call PlatformCopy(VarPtr(Sg), Address, 4)
+      VariantItem = Sg
+    Case 5
+      Call PlatformCopy(VarPtr(D), Address, 8)
+      VariantItem = D
+    Case 6
+      Call PlatformCopy(VarPtr(C), Address, 8)
+      VariantItem = C
+    Case 7
+      Call PlatformCopy(VarPtr(T), Address, 8)
+      VariantItem = T
+    Case 8
+      VariantItem = TextAt(PeekLongPtr(Address))
+    Case 9
+      Item.Kind = 9
+      PokeLongLong VarPtr(Item) + 8, PeekLongLong(Address)
+      Set VariantItem = Item
+      PokeLongLong VarPtr(Item), 0
+      PokeLongLong VarPtr(Item) + 8, 0
+    Case 11
+      B = (PeekInteger(Address) <> 0)
+      VariantItem = B
+    Case 12
+      Call PlatformCopy(VarPtr(Item), Address, 24)
+      If (Item.Kind = 9) Then
+        Set VariantItem = Item
+      Else
+        VariantItem = Item
+      End If
+      PokeLongLong VarPtr(Item), 0
+      PokeLongLong VarPtr(Item) + 8, 0
+      PokeLongLong VarPtr(Item) + 16, 0
+    Case 17
+      By = PeekByte(Address)
+      VariantItem = By
+    Case 20
+      W = PeekLongLong(Address)
+      VariantItem = W
+    Case 128
+      Call PlatformCopy(VarPtr(Wide), Address, 16)
+      VariantItem = Wide
+    Case Else
+      Err.Raise 13
+  End Select
+  Exit Function
+Failed:
+  PokeLongLong VarPtr(Item), 0
+  PokeLongLong VarPtr(Item) + 8, 0
+  PokeLongLong VarPtr(Item) + 16, 0
+  Err.Raise Err.Number
+End Function
+
 'Returns the result of a string function given a Variant (the compiler calls it for each; Operation: the
 'function, 1 Mid, 2 Left, 3 Right, 4 InStr, 5 StrComp, 6 String, 7 Hex, 8 CStr, 9 CLng, 10 UCase, 11 LCase,
-'12 Trim, 13 LTrim, 14 RTrim, 15 Space, 16 Oct; plus 100 times how many arguments were given; plus 1000 when it was
+'12 Trim, 13 LTrim, 14 RTrim, 15 Space, 16 Oct, 17 LBound, 18 UBound; plus 100 times how many arguments were given; plus 1000 when it was
 'written with $). Every argument comes as a Variant (Third is
 'Second again when there is none). As VB6 (measured 2026-12-11): Null where the function takes text gives
 'Null (written with $, error 94: VB6's $ functions give a String); Null where it takes a number is error 94,
@@ -1806,6 +2003,24 @@ Private Function VariantFunction(ByVal Operation As Long, First As Variant, Seco
         Case Else
           VariantFunction = RTrim$(Text)
       End Select
+    Case 17, 18
+      'LBound (17) and UBound (18) of the array a Variant holds: a Long, a LongLong when it does not fit one.
+      Start = 1
+      If (Given = 2) Then Start = VariantToWhole(Second)
+      W = VariantBound(First, Start, (Code = 18))
+      If ((W >= (-2147483647 - 1)) And (W <= 2147483647)) Then
+        L = W
+        VariantFunction = L
+      Else
+        VariantFunction = W
+      End If
+    Case 19
+      'Join of the array a Variant holds, its separator a space when left out.
+      If (Given = 2) Then
+        VariantFunction = VariantJoinHeld(First, VariantToString(Second))
+      Else
+        VariantFunction = VariantJoinHeld(First, " ")
+      End If
     Case Else
       'Space: Null is error 94, also without $ (VB6).
       VariantFunction = Space$(VariantToWhole(First))

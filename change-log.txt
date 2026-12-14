@@ -1,5 +1,24 @@
 UBE: list of changes, newest first.
 
+- **0.0.174** (2026-12-14): arrays in a `Variant`.
+  - A `Variant` takes a whole array (`V = A`, `V = F()`, `V = Split(...)`) as a copy of its own: `VarType`
+    8192 plus the elements' type (`Long()` 8195, `Variant()` 8204), `TypeName` "Long()", `IsArray` True. An
+    array passed to a `Variant` parameter or a `ParamArray` goes in the same way. An array of records is
+    refused, as VB6 refuses it.
+  - `LBound(V)`, `UBound(V)` (also of a dimension) and the elements, `V(1)`, `V(1, 2)`, `V(0)(1)`, are read
+    as VB6 reads them: an element keeps its type; no array is error 13, a wrong index error 9.
+  - `Array(...)` gives a `Variant` array, from 1 in a module with `Option Base 1`, as in VB6.
+  - `Erase V` gives the array's elements back and keeps its `VarType`; a `Variant` without an array is
+    error 13. `L = V` copies the array back into a dynamic array of the same type (else error 13, `L`
+    kept), so `X() As Variant` takes `Array(...)`. `Join(V)` joins an array of `String`s or `Variant`s.
+  - An array is no value: `+`, `&`, `=`, `CStr`, `Format` and the like give error 13, as in VB6. `Format(A)`
+    of an array now compiles and gives error 13 when it runs, as VB6 does (it was a compile error).
+  - Fixed: `V = A` of a fixed array compiled and stored a `Long`. `Join` of a `Variant` array could release
+    an object element it had only borrowed.
+  - Not yet: storing into an element (`V(1) = 5`), `ReDim V(...)`, a `String` as an index, `Join(V, Null)`.
+    A `ByRef` `Variant` parameter that gets an array gets a copy of it (VB6 passes the array itself).
+  - 12 new tests; 4 that expected the old refusals were removed. Self-build: 17.4 s.
+
 - **0.0.173** (2026-12-14): `Long128` everywhere: arrays, records, `Declare`, `Hex` and `Oct`.
   - Arrays of `Long128` (fixed, dynamic, `ReDim Preserve`, `Erase`, array parameters), records with `Long128`
     members and `Currency` with `Long128` are now tested; they already worked. In a record a `Long128` sits at

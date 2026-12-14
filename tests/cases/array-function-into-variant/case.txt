@@ -1,4 +1,0 @@
-# A Variant that holds an array is not supported yet (VB6, measured 2026-12-13: V = F() gives VarType 8195).
-compiler-exit = 1
-message = {source}(5,7): error:
-message = A Variant that holds an array is not supported yet
