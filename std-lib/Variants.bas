@@ -1013,7 +1013,8 @@ End Function
 
 'Returns the elements of the array a Variant holds joined, Separator between every two (VB6: Join(V), measured
 '2026-12-14): an array of Strings or of Variants (each as its text, VariantJoinWith); an array of anything else
-'is error 5, a Variant without an array error 13. An array without elements gives "".
+'is error 5, a Variant without an array error 13. An array without elements gives "", also one of another type
+'(never dimensioned or erased: VB6, measured 2026-12-15; error 5 before 0.0.189).
 Private Function VariantJoinHeld(Value As Variant, ByVal Separator As String) As String
   Dim Block As LongPtr
   Dim Dimensions As LongLong
@@ -1025,12 +1026,12 @@ Private Function VariantJoinHeld(Value As Variant, ByVal Separator As String) As
   On Error GoTo Failed
   If (Value.Kind < 8192) Then Err.Raise 13
   Block = HeldBlock(Value)
+  If (Block = 0) Then Exit Function
   If (HeldKind(Value) = 8204) Then
     VariantJoinHeld = VariantJoinWith(VarPtr(Block), Separator)
     Exit Function
   End If
   If (HeldKind(Value) <> 8200) Then Err.Raise 5
-  If (Block = 0) Then Exit Function
   Dimensions = PeekLongLong(Block)
   If (Dimensions <> 1) Then Err.Raise 5
   Count = PeekLongLong(Block + 8)
