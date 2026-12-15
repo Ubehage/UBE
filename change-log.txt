@@ -1,5 +1,12 @@
 UBE: list of changes, newest first.
 
+- **0.0.191** (2026-12-15): With on an element of a Variant's array.
+  - `With V(0) ... End With`, where V holds an array of objects, now works: the dots inside use the element's
+    object (late binding), also for a Variant in a record, a module, an array of records, a nested array, a
+    Function's value or a ByRef parameter. The element keeps its object; VB6 leaves it Empty, which UBE does
+    not copy.
+  - A With on a Variant whose value fails (`With A(5)` out of bounds, a Function that raises an error) now
+    gives error 91 at the dots inside, as VB6. It was 424.
 - **0.0.190** (2026-12-15): members of an object in an element of a Variant's array, as VB6.
   - `V(0).X = 5`, where V holds an array of objects, now stores into the object's member (late binding), also
     through more names (`V(0).Inner.X = 13`) and for a Variant in a record, a module, an array of records, a

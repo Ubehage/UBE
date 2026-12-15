@@ -10880,6 +10880,16 @@ Private Function CheckWith(Unit As SourceUnit, Scope As NameScope, ByVal WithNod
     CheckWith = True
     Exit Function
   End If
+  If (Unit.Nodes(Top).Kind = NODE_VARIANT_OPERATION) Then
+    If IsCheckedLateVariant(Unit, Top) Then
+      'An element of the array a Variant holds (V(0)) is read into the place, a Variant of its own: V(0) keeps
+      'its value (owner, 2026-12-15; VB6 empties V(0) when the With starts).
+      Unit.Nodes(Place).Flags = TYPE_RECORD
+      Unit.Nodes(Place).Record = FindVariantRecord(Unit)
+      CheckWith = True
+      Exit Function
+    End If
+  End If
   If ((Unit.Nodes(Top).Kind <> NODE_NAME) And (Unit.Nodes(Top).Kind <> NODE_CALL) And (Unit.Nodes(Top).Kind <> NODE_MEMBER) And _
       (Unit.Nodes(Top).Kind <> NODE_INDEX)) Then
     ReportWithObject Unit, WithNode

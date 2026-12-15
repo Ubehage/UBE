@@ -3690,7 +3690,15 @@ Private Sub EmitHeldObject(Unit As SourceUnit, State As EmitState, ByVal Holder 
   Dim Found As String
 
   If InVariant Then
-    'A Variant (late binding, V.Name): the object it holds, else error 424 (VB6: Object required).
+    'A Variant (late binding, V.Name): the object it holds, else error 424 (VB6: Object required). A With's
+    'Variant (.Name) is first checked to be set: a With whose value failed is error 91 at the dots (VB6,
+    'measured 2026-12-15), not the 424 of the Empty its place holds.
+    If IsWithPlace(Unit, Holder) Then
+      AddLine State, "  " & Name & ".w = load i8, ptr %w" & CStr(Unit.Nodes(Holder).Parent)
+      AddLine State, "  " & Name & ".wset = icmp ne i8 " & Name & ".w, 0"
+      AddLine State, "  br i1 " & Name & ".wset, label %" & Mid$(Name, 2) & ".with, label %" & Prefix & ".unset"
+      AddLine State, Mid$(Name, 2) & ".with:"
+    End If
     Saved = EmitSaveError(State)
     Found = EmitLibraryCall(Unit, State, "variants", "varianttoobject", "ptr " & VariablePlace(Unit, State, Holder, Offset), Prefix)
     EmitRestoreError State, Saved
@@ -5616,16 +5624,37 @@ Private Sub EmitWithEnd(Unit As SourceUnit, State As EmitState, ByVal WithNode A
   End If
 End Sub
 
-'Writes the check before a name that starts with a dot is used (Node: its first token the With's hidden name):
-'its With block must be set, else the statement whose exits are named Prefix fails with error 91 (VB6,
-'measured: a With entered by a jump).
+'Tells whether a node is the place of a With (its first child, a NODE_DIM; CheckWith).
+Private Function IsWithPlace(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  Dim WithNode As Long
+
+  If (Unit.Nodes(Node).Kind <> NODE_DIM) Then Exit Function
+  WithNode = Unit.Nodes(Node).Parent
+  If (WithNode = 0) Then Exit Function
+  If (Unit.Nodes(WithNode).Kind <> NODE_WITH) Then Exit Function
+  IsWithPlace = (Unit.Nodes(WithNode).FirstChild = Node)
+End Function
+
+'Writes the check before a name that starts with a dot is used (Node: its first token the With's hidden name,
+'or a name that is the With's place itself: a Variant's, read as the object of .Inner.X): its With block must
+'be set, else the statement whose exits are named Prefix fails with error 91 (VB6, measured: a With entered
+'by a jump, or whose value failed, 2026-12-15).
 Private Sub EmitWithCheck(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
   Dim Name As String
+  Dim WithNode As Long
 
-  If (Unit.Nodes(Node).Qualifier = 0) Then Exit Sub
-  If (Unit.Tokens(Unit.Nodes(Node).Qualifier).Length <> 0) Then Exit Sub
+  If (Unit.Nodes(Node).Qualifier <> 0) Then
+    If (Unit.Tokens(Unit.Nodes(Node).Qualifier).Length <> 0) Then Exit Sub
+    WithNode = Unit.Tokens(Unit.Nodes(Node).Qualifier).WithNode
+  ElseIf (Unit.Nodes(Node).Kind = NODE_NAME) Then
+    If (Unit.Nodes(Node).Link = 0) Then Exit Sub
+    If Not IsWithPlace(Unit, Unit.Nodes(Node).Link) Then Exit Sub
+    WithNode = Unit.Nodes(Unit.Nodes(Node).Link).Parent
+  Else
+    Exit Sub
+  End If
   Name = NewTemp(State)
-  AddLine State, "  " & Name & " = load i8, ptr %w" & CStr(Unit.Tokens(Unit.Nodes(Node).Qualifier).WithNode)
+  AddLine State, "  " & Name & " = load i8, ptr %w" & CStr(WithNode)
   AddLine State, "  " & Name & ".set = icmp ne i8 " & Name & ", 0"
   AddLine State, "  br i1 " & Name & ".set, label %" & Mid$(Name, 2) & ".with, label %" & Prefix & ".unset"
   AddLine State, Mid$(Name, 2) & ".with:"
