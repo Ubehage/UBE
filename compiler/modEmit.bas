@@ -7846,7 +7846,10 @@ Private Sub EmitVariantItem(Unit As SourceUnit, State As EmitState, ByVal Node A
   Dim Saved As String
 
   Source = Unit.Nodes(Node).Holder
-  If (Unit.Nodes(Source).Kind = NODE_DIM) Then
+  If (Unit.Nodes(Node).Bounds <> 0) Then
+    'An object's Variant field (X.V(1), Make().V(1)).
+    Place = EmitFieldVariantPlace(Unit, State, Node, Prefix)
+  ElseIf (Unit.Nodes(Source).Kind = NODE_DIM) Then
     'The Variant variable, or a record's Variant member at Offset in it (R.V(1)).
     Place = VariablePlace(Unit, State, Source, Unit.Nodes(Node).Offset)
   Else
@@ -7861,6 +7864,22 @@ Private Sub EmitVariantItem(Unit As SourceUnit, State As EmitState, ByVal Node A
   EmitRaisedCheck State, Name, Prefix, ""
   EmitRestoreError State, Saved
 End Sub
+
+'Writes the place of the Variant field of an object whose array an element is in (Node: a NODE_VARIANT_OPERATION
+'whose Holder is the variable that holds the object, at Offset in it, or the node that gives it, and whose Bounds
+'is the field; X.V(1), Make().V(1)), when it is needed: after the indexes, and for a store after the value
+'(VB6's order, measured 2026-12-15; EmitHeldObject). Nothing is error 91 (an As New variable gets its object
+'first). The object gets a reference of its own until the statement ends (EmitObjectTemp), so it stays while
+'the library works on its field. Returns the address.
+Private Function EmitFieldVariantPlace(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String) As String
+  Dim Name As String
+
+  Name = NewTemp(State)
+  EmitHeldObject Unit, State, Unit.Nodes(Node).Holder, Unit.Nodes(Node).Offset, False, Name & ".object", Prefix
+  EmitObjectTemp State, "%o" & CStr(Node), Name & ".object"
+  AddLine State, "  " & Name & ".p = getelementptr i8, ptr " & Name & ".object.p, i64 " & CStr(Unit.Nodes(Unit.Nodes(Node).Bounds).Offset)
+  EmitFieldVariantPlace = Name & ".p"
+End Function
 
 'Writes a store into an element of the array a Variant holds (Statement: an assignment or a Set whose target,
 'Index, is a NODE_VARIANT_OPERATION with Extra VARIANT_ITEM_STORE; IsSet for a Set) as the statement whose block
@@ -7926,7 +7945,11 @@ Private Sub EmitVariantItemSet(Unit As SourceUnit, State As EmitState, ByVal Sta
     ChainStep = Source
     Source = Unit.Nodes(Source).Holder
   Loop
-  If (Unit.Nodes(Source).Kind = NODE_DIM) Then
+  If (Unit.Nodes(ChainStep).Bounds <> 0) Then
+    'The Variant field of the object a variable holds or a node gives (X.V(1) = 5, Make().V(1) = 5), read now:
+    'the value may have let go of the object.
+    Base = EmitFieldVariantPlace(Unit, State, ChainStep, Prefix)
+  ElseIf (Unit.Nodes(Source).Kind = NODE_DIM) Then
     'The variable, or a record's Variant member at the Offset of the step after it (R.V(1) = 5).
     Base = VariablePlace(Unit, State, Source, Unit.Nodes(ChainStep).Offset)
   Else

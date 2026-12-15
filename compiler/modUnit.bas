@@ -463,7 +463,9 @@ Public Type NodeInfo
   Length As Long       'a NODE_TYPE: the sum of its members' sizes (VB6's Len of a record, without padding); an
                        'assignment marked CONVERT_TO_VARIANT: the VarType its value gets
   Bounds As Long       'an array's Dim: its first NODE_BOUND (0 for a variable that is no array, DYNAMIC_BOUNDS for
-                       'a dynamic one); a NODE_REDIM's new bounds
+                       'a dynamic one); a NODE_REDIM's new bounds; an element of the array an object's Variant field
+                       'holds (X.V(1), Make().V(1): a NODE_VARIANT_OPERATION whose Holder is X's Dim or the node that gives the
+                       'object): the field's copy
   Numeric As Long      'an expression node: the kind of number it gives (NUMERIC_SMALL above)
   Wanted As Long       'an expression node: the kind of number its user needs (NUMERIC_SMALL above)
   Index As Long        'an assignment (or Set) to an array's element: the NODE_CALL (then NODE_INDEX) of its target,

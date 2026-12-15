@@ -1,5 +1,18 @@
 UBE: list of changes, newest first.
 
+- **0.0.185** (2026-12-15): an element of the array an object's Variant field holds: `X.V(1)`, `.V(1)` in
+  `With X`, `Make().V(1)` and `H(1).V(1)`, where V is a `Public V As Variant` of the object's class. Until now
+  they were refused (as a field called, or for `H(1).V(1)` as a member of a record).
+  - Read as VB6 reads it: the element's type, error 13 when V holds no array, 9 outside its bounds, 91 when
+    the variable holds Nothing. The indexes are worked out before the object is read (VB6).
+  - `X.V(1) = 9`, `Set X.V(0) = New Thing` and `X.V(0)(1) = 7` store into the field's array, converted to
+    the element's type. Difference from VB6, the owner's choice: VB6 compiles such a store and then loses it
+    (it changes a copy); UBE stores it.
+  - Passed ByRef (`Bump X.V(1)`) it is a copy, as any field of an object (VB6).
+  - The object is held for the statement, so the store stays safe when the statement lets go of it.
+  - Not yet: `Mid(X.V(0), 2, 1) = "Z"`, as for any element of a Variant's array (`Mid(W(0), 2, 1)`).
+  - Tests: object-variant-element, -no-leak, -called.
+
 - **0.0.184** (2026-12-15): a ParamArray's elements are the caller's variables, as in VB6. Until now a store
   into `P(0)` was refused; now it reaches the variable that was passed.
   - `P(0) = x` converts to the variable's type at once (13, 6, 94 as for a store into it; the variable keeps

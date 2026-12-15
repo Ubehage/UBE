@@ -2231,7 +2231,8 @@ Private Function CheckVariantArgument(Unit As SourceUnit, ByVal Argument As Long
     If (Unit.Nodes(Top).Extra = VARIANT_ITEM) Then
       If TakesLinks(Unit, Parameter) Then
         If (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token) Then
-          If (Unit.Nodes(Unit.Nodes(Top).Holder).Kind = NODE_DIM) Then
+          'Not one of an object's Variant field (X.V(1), Bounds): a field of an object is passed as a copy.
+          If ((Unit.Nodes(Unit.Nodes(Top).Holder).Kind = NODE_DIM) And (Unit.Nodes(Top).Bounds = 0)) Then
             Unit.Nodes(Top).Extra = VARIANT_ITEM_LINK
             Unit.Nodes(Argument).Flags = ARGUMENT_LINKED
             Unit.Nodes(Argument).Size = CONVERT_TO_VARIANT
@@ -6593,6 +6594,7 @@ Private Function IsHeldTargetCall(Unit As SourceUnit, Scope As NameScope, ByVal 
   Dim Offset As Long
   Dim BaseEnd As Long
   Dim BaseKind As Long
+  Dim ClassNode As Long
 
   If ((Unit.Nodes(Node).Qualifier = 0) And (Unit.Nodes(Node).Extra = 0)) Then
     Found = FindVariable(Unit, Scope, Unit.Nodes(Node).Token)
@@ -6601,8 +6603,19 @@ Private Function IsHeldTargetCall(Unit As SourceUnit, Scope As NameScope, ByVal 
     If Not SymbolIs(Unit, Unit.Nodes(Node).Qualifier, ".") Then
       'A Variant the names reach (R.V(2) = 5, Module2.V(1) = 5): an element of the array it holds, not the
       'object a late call gives.
-      Call FindChainBase(Unit, Scope, Unit.Nodes(Node).Qualifier, Unit.Nodes(Node).Token, BaseEnd, BaseKind)
+      ClassNode = FindChainBase(Unit, Scope, Unit.Nodes(Node).Qualifier, Unit.Nodes(Node).Token, BaseEnd, BaseKind)
       If HasError(Unit) Then Exit Function
+      If ((BaseEnd = (Unit.Nodes(Node).Token - 2)) And (BaseKind = NODE_NAME) And (ClassNode <> 0)) Then
+        'A Variant field of the object a variable holds (X.V(1) = 5): an element of the array it holds (CheckCall).
+        If Not IsLateGroup(Unit, ClassNode) Then
+          Member = FindClassMember(Unit, ClassNode, Unit.Nodes(Node).Token)
+          If (Member <> 0) Then
+            If (Unit.Nodes(Member).Kind = NODE_DIM) Then
+              If (IsVariantDim(Unit, Member) And (Unit.Nodes(Member).Bounds = 0)) Then Exit Function
+            End If
+          End If
+        End If
+      End If
       If ((BaseEnd = Unit.Nodes(Node).Token) And (BaseKind = NODE_NAME)) Then
         Found = FindPath(Unit, Scope, Unit.Nodes(Node).Qualifier, Unit.Nodes(Node).Token, Member, Offset)
         If HasError(Unit) Then Exit Function
@@ -6616,6 +6629,9 @@ Private Function IsHeldTargetCall(Unit As SourceUnit, Scope As NameScope, ByVal 
     If (Unit.Nodes(Unit.Nodes(Node).Extra).Kind <> NODE_MEMBER) Then
       'An element of the array the Variant a call gives holds (Gives()(1) = 5; the call is checked).
       If IsUnreadVariant(Unit, Unit.Nodes(Node).Extra) Then Exit Function
+    ElseIf (HeldVariantField(Unit, Node) <> 0) Then
+      'A Variant field of the object a call or an element gives (Make().V(1) = 5): an element of its array.
+      Exit Function
     End If
   End If
   IsHeldTargetCall = (StaticObjectClass(Unit, Scope, Node) <> 0)
@@ -6724,6 +6740,11 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
         Exit Function
       End If
       If (Unit.Nodes(Found).Kind = NODE_DIM) Then
+        If (IsVariantDim(Unit, Found) And (Unit.Nodes(Found).Bounds = 0) And (Unit.Nodes(CallNode).Flags <> 1) And (Not IsLateGroup(Unit, ClassNode))) Then
+          'An element of the array the Variant field of the object a call or an element gives holds (Make().V(1)).
+          CheckCall = MakeFieldVariantItem(Unit, CallNode, Unit.Nodes(CallNode).Holder, 0, Found)
+          Exit Function
+        End If
         SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a field of the object; it cannot be called."
         Exit Function
       End If
@@ -6742,6 +6763,13 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
     If IsClassMember(Unit, Member) Then
       'A procedure of the object a variable holds (X.Run, X.Twice(3)): called with that object.
       If (Unit.Nodes(Member).Kind = NODE_DIM) Then
+        If (IsVariantDim(Unit, Member) And (Unit.Nodes(Member).Bounds = 0) And (Unit.Nodes(CallNode).Flags <> 1)) Then
+          'An element of the array an object's Variant field holds (X.V(1)), read or stored there (owner, 2026-12-15:
+          'VB6 loses such a store): the variable holding the object (at Offset in it) is the Holder, the Variant
+          'field in Bounds; the object is read when the field's place is needed (modEmit: EmitFieldVariantPlace).
+          CheckCall = MakeFieldVariantItem(Unit, CallNode, Found, Offset, Member)
+          Exit Function
+        End If
         SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a field of " & TokenText(Unit, Unit.Nodes(CallNode).Qualifier) & "'s object; it cannot be called."
         Exit Function
       End If
@@ -7648,6 +7676,15 @@ Private Function CheckTarget(Unit As SourceUnit, Scope As NameScope, ByVal CallN
     If (Unit.Nodes(Unit.Nodes(CallNode).Extra).Kind <> NODE_MEMBER) Then
       'An element of the array a call gives (Items()(1).Name = "a").
       CheckTarget = CheckCallElement(Unit, CallNode)
+    ElseIf (Unit.Nodes(Unit.Nodes(CallNode).Extra).Holder <> 0) Then
+      'An element of the array the Variant field of the object a call or an element gives holds (Make().V(1) = 5;
+      'IsHeldTargetCall lets only such a field through).
+      Found = HeldVariantField(Unit, CallNode)
+      If (Found = 0) Then
+        If Not HasError(Unit) Then SetErrorAt Unit, Token, Name & " is no Variant field of the object; it has no elements to store into."
+        Exit Function
+      End If
+      CheckTarget = MakeFieldVariantItem(Unit, CallNode, Unit.Nodes(Unit.Nodes(CallNode).Extra).Holder, 0, Found)
     Else
       CheckTarget = CheckMemberElement(Unit, Scope, CallNode)
     End If
@@ -7656,6 +7693,15 @@ Private Function CheckTarget(Unit As SourceUnit, Scope As NameScope, ByVal CallN
     Found = FindPath(Unit, Scope, Unit.Nodes(CallNode).Qualifier, Token, Member, Offset)
     If (Found = 0) Then Exit Function
     If (Member <> 0) Then
+      If IsClassMember(Unit, Member) Then
+        If (Unit.Nodes(Member).Kind = NODE_DIM) Then
+          If (IsVariantDim(Unit, Member) And (Unit.Nodes(Member).Bounds = 0)) Then
+            'An element of the array an object's Variant field holds (X.V(1) = 5), as in CheckCall.
+            CheckTarget = MakeFieldVariantItem(Unit, CallNode, Found, Offset, Member)
+            Exit Function
+          End If
+        End If
+      End If
       If (Unit.Nodes(Member).Bounds <> 0) Then
         CheckTarget = CheckIndex(Unit, CallNode, Found, Member, Offset)
         Exit Function
@@ -8558,6 +8604,37 @@ Private Function MakeVariantBound(Unit As SourceUnit, ByVal CallNode As Long, By
   End If
   If TokenIs(Unit, Unit.Nodes(CallNode).Token, "ubound") Then Code = 18 Else Code = 17
   MakeVariantBound = MarkVariantFunction(Unit, CallNode, Procedure, Code, Given)
+End Function
+
+'Makes X.V(i[, j ...]) (CallNode, its indexes checked), where V (Field) is a Variant field of the object that
+'Holder gives (the Dim of the variable that holds it, at Offset in it, or the checked node that gives it), an
+'element of the array V holds (MakeVariantItem, Holder its Source; Bounds = Field). The object is read when the
+'field's place is needed (modEmit: EmitFieldVariantPlace). Owner, 2026-12-15: a store goes into the field (VB6
+'loses it). Returns False after recording an error.
+Private Function MakeFieldVariantItem(Unit As SourceUnit, ByVal CallNode As Long, ByVal Holder As Long, ByVal Offset As Long, ByVal Field As Long) As Boolean
+  If Not MakeVariantItem(Unit, CallNode, Holder) Then Exit Function
+  Unit.Nodes(CallNode).Offset = Offset
+  Unit.Nodes(CallNode).Bounds = Field
+  MakeFieldVariantItem = True
+End Function
+
+'Returns the Variant field (its Dim, no array) of an early-bound class that CallNode's name is, when CallNode
+'follows the object a call or an element gives (its Extra a NODE_MEMBER whose Holder is that node, checked:
+'Make().V(1), A(1).V(1)); else 0.
+Private Function HeldVariantField(Unit As SourceUnit, ByVal CallNode As Long) As Long
+  Dim ClassNode As Long
+  Dim Found As Long
+
+  If (Unit.Nodes(CallNode).Extra = 0) Then Exit Function
+  If (Unit.Nodes(Unit.Nodes(CallNode).Extra).Kind <> NODE_MEMBER) Then Exit Function
+  If (Unit.Nodes(Unit.Nodes(CallNode).Extra).Holder = 0) Then Exit Function
+  ClassNode = MemberGroup(Unit, ObjectClass(Unit, Unit.Nodes(Unit.Nodes(CallNode).Extra).Holder))
+  If (ClassNode = 0) Then Exit Function
+  If IsLateGroup(Unit, ClassNode) Then Exit Function
+  Found = FindClassMember(Unit, ClassNode, Unit.Nodes(CallNode).Token)
+  If (Found = 0) Then Exit Function
+  If (Unit.Nodes(Found).Kind <> NODE_DIM) Then Exit Function
+  If (IsVariantDim(Unit, Found) And (Unit.Nodes(Found).Bounds = 0)) Then HeldVariantField = Found
 End Function
 
 'Makes V(i[, j ...]) (CallNode, its indexes checked), where V is a Variant (Source: its Dim, or the checked node
