@@ -220,8 +220,13 @@ function Invoke-Hidden([string]$File, [string]$Arguments, [int]$LimitMs, [byte[]
     $stopped = $false
     if (-not $process.WaitForExit($LimitMs)) {
         $stopped = $true
+        # taskkill's messages (a child process already gone, or one it could not end) must not stop this
+        # script: with 'Stop' they became an exception, and the case was reported as "the test itself failed"
+        # instead of as stopped after its time limit (found 2026-12-14, proven 2026-12-15).
+        $ErrorActionPreference = 'Continue'
         & taskkill.exe /T /F /PID $process.Id 2>&1 | Out-Null
-        $process.WaitForExit(5000) | Out-Null
+        $ErrorActionPreference = 'Stop'
+        if (-not $process.WaitForExit(5000)) { try { $process.Kill() } catch { } }
     }
     $process.WaitForExit()
     $watch.Stop()
