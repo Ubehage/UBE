@@ -1,5 +1,0 @@
-# A store into the array a ParamArray element holds (A(0)(1) = 5) is refused (0.0.176): VB6's ParamArray elements
-# are the caller's own (measured 2026-12-14: the caller's array changes), UBE's are copies so far.
-compiler-exit = 1
-message = {source}(2,3): error:
-message = Storing into the array an element of the ParamArray A holds is not supported yet

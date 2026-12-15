@@ -1,5 +1,22 @@
 UBE: list of changes, newest first.
 
+- **0.0.184** (2026-12-15): a ParamArray's elements are the caller's variables, as in VB6. Until now a store
+  into `P(0)` was refused; now it reaches the variable that was passed.
+  - `P(0) = x` converts to the variable's type at once (13, 6, 94 as for a store into it; the variable keeps
+    its value then), and reads of `P(0)` see the variable as it is now, also after the procedure changed it by
+    its own name. `W = P` and passing P whole read the variables too.
+  - This works for variables of any type, elements of arrays, a record's members, Strings, objects
+    (`Set P(0) = New Thing`), Variants (one holding an array: `P(0)(1) = 5` changes it), whole arrays
+    (`P(0)(1) = 9`, `P(0) = T`), and an element of the array a Variant holds (`Fill V(2)`).
+  - `P(0)` passed on to a ByRef Variant parameter or to another ParamArray still reaches the variable; so does a
+    ByRef Variant parameter passed on to a ParamArray. `Mid(P(0), 2, 1) = "x"` changes a String or Variant, and
+    leaves any other variable as it was (VB6: no error).
+  - `(L)`, `L + 0` and a field of an object pass a copy, as in VB6.
+  - Differences from VB6: an array whose element is passed to a ParamArray is locked during the call (`ReDim`,
+    `Erase` or a new value for it is error 10), as for a ByRef parameter; VB6 lets them through and then writes
+    into memory it gave back. An object of the wrong class stored through `Set P(0)` is error 13 at the `Set`;
+    VB6 takes it and fails when the call returns.
+
 - **0.0.183** (2026-12-15): `Option Console` makes a program of a single .bas file a console program, as
   `Console=Yes` does for a project: started from cmd or PowerShell it writes and reads there. It goes with the
   other Option lines, before the first procedure, once. In a module of a project it is refused (use

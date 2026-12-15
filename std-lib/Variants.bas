@@ -551,6 +551,11 @@ Private Sub VariantLoadLinked(Value As Variant, ByVal Link As LongPtr)
   PokeLongLong VarPtr(Value), 0
   PokeLongLong VarPtr(Value) + 8, 0
   PokeLongLong VarPtr(Value) + 16, 0
+  If ((Kind = 16396) Or (Kind = 16393)) Then
+    'A Variant passed itself to a ParamArray (VariantLoadHeld).
+    VariantLoadHeld Value, Target
+    Exit Sub
+  End If
   If (Kind >= 8192) Then
     'A caller's array passed itself: the Variant holds its place (VB6's VT_BYREF), owning nothing.
     PokeLongLong VarPtr(Value), (Kind + 16384)
@@ -598,6 +603,11 @@ Private Sub VariantReadLinked(Value As Variant, ByVal Link As LongPtr)
   On Error GoTo Failed
   'An object variable keeps its object until the call returns; an array's place is read at every use.
   If (PeekLongLong(Link + 8) = 9) Then Exit Sub
+  If (PeekLongLong(Link + 8) = 16393) Then Exit Sub
+  If (PeekLongLong(Link + 8) = 16396) Then
+    VariantLoadLinked Value, Link
+    Exit Sub
+  End If
   If (PeekLongLong(Link + 8) >= 8192) Then Exit Sub
   If (PeekLongLong(Link + 8) = 12) Then Exit Sub
   VariantLoadLinked Value, Link
@@ -634,6 +644,10 @@ Private Sub VariantStoreLinked(Value As Variant, ByVal Link As LongPtr)
   Kind = PeekLongLong(Link + 8)
   'The element of a Variant array passed itself is the parameter itself (VariantItemLink).
   If (Kind = 12) Then Exit Sub
+  If ((Kind = 16396) Or (Kind = 16393)) Then
+    VariantStoreHeld Value, Target, Link
+    Exit Sub
+  End If
   If (Kind >= 8192) Then
     VariantStoreLinkedArray Value, Target, Kind
     Exit Sub
@@ -775,13 +789,167 @@ End Function
 Private Function VariantMidLinked(Value As Variant, ByVal Link As LongPtr) As Long
   On Error GoTo Failed
   If (Link <> 0) Then
-    If ((PeekLongLong(Link + 8) <> 8) And (PeekLongLong(Link + 8) <> 12)) Then Err.Raise 13
+    If ((PeekLongLong(Link + 8) <> 8) And (PeekLongLong(Link + 8) <> 12) And (PeekLongLong(Link + 8) <> 16396)) Then Err.Raise 13
   End If
   VariantMidLinked = VariantMakeText(Value)
   Exit Function
 Failed:
   Err.Raise Err.Number
 End Function
+
+'The routines below serve a ParamArray of the program's own: its elements are the variables its caller passes
+'themselves (VB6, measured 2026-12-15). Each element is a Variant of the array the call makes, with a link in the
+'array's table (modEmit: ParamArrayPlace, EmitLinkedArgument) as a ByRef Variant parameter has: to a variable of a
+'type as above, or (VarType 16396, VB6's VT_BYREF + VT_VARIANT) to a Variant passed itself, or (16393) to the
+'Variant that holds what an object variable passed itself gets when its call returns (VariantPassLink).
+
+'Fills an element (Value, empty) from the Variant it is linked to (Target): an array the Variant holds is reached
+'through the Variant's place (VB6's VT_BYREF, owning nothing; HeldBlock), so a store into an element of it changes
+'the Variant's array; anything else is copied (a String's characters, an object's reference).
+Private Sub VariantLoadHeld(Value As Variant, ByVal Target As LongPtr)
+  Dim Kind As Long
+  Dim Number As LongLong
+
+  On Error GoTo Failed
+  Kind = PeekInteger(Target)
+  If (Kind >= 16384) Then
+    'Already a place (a caller's array passed itself), which owns nothing.
+    Call PlatformCopy(VarPtr(Value), Target, 24)
+    Exit Sub
+  End If
+  If (Kind >= 8192) Then
+    PokeLongLong VarPtr(Value), (Kind + 16384)
+    PokeLongLong VarPtr(Value) + 8, (Target + 8)
+    Exit Sub
+  End If
+  Number = PeekLongLong(Target + 8)
+  PokeLongLong VarPtr(Value) + 8, Number
+  If (Kind = 8) Then
+    Value.Kind = 8
+    Value.Text = TextAt(PeekLongLong(Target + 16))
+    Exit Sub
+  End If
+  'A Long128's high 64 bits are where Text is.
+  If (Kind = 128) Then PokeLongLong VarPtr(Value) + 16, PeekLongLong(Target + 16)
+  'The object's count of references is at 8 (modEmit: @ube.obj.addref).
+  If ((Kind = 9) And (Number <> 0)) Then PokeLongLong (Number + 8), (PeekLongLong(Number + 8) + 1)
+  PokeLongLong VarPtr(Value), Kind
+  Exit Sub
+Failed:
+  Err.Raise Err.Number
+End Sub
+
+'Stores the value just stored into an element (Value) into the Variant it is linked to (Target; Link: the link).
+'An element that still reaches the Variant's array (VariantLoadHeld) changed it already. Otherwise the Variant
+'takes the value, and the element gets it again as VariantLoadHeld gives it. A Variant whose array is locked
+'(an element of it is passed itself) keeps it: error 10, as a store into it (modEmit: EmitVariantPut). For an
+'object variable (16393) the value must be an object of its class, as VariantStoreLinked checks one (13, 91, 438).
+Private Sub VariantStoreHeld(Value As Variant, ByVal Target As LongPtr, ByVal Link As LongPtr)
+  Dim Old As Variant
+  Dim Kind As Long
+  Dim Block As LongLong
+
+  On Error GoTo Failed
+  If (PeekLongLong(Link + 8) = 16393) Then
+    If (Value.Kind <> 9) Then
+      If (PeekLongLong(Target + 8) = 0) Then Err.Raise 91
+      Err.Raise 438
+    End If
+    If ((Value.Number <> 0) And (PeekLongLong(Link + 16) <> 0)) Then
+      If (PeekLongLong(Value.Number) <> PeekLongLong(Link + 16)) Then Err.Raise 13
+    End If
+  End If
+  Kind = PeekInteger(Target)
+  If (Value.Kind >= 16384) Then
+    If (Value.Number = (Target + 8)) Then Exit Sub
+    If ((Value.Kind = Kind) And (Value.Number = PeekLongLong(Target + 8))) Then Exit Sub
+    'No element holds another array's place (EmitRecordCopy copies such an array).
+    Err.Raise 5
+  End If
+  If ((Kind >= 8192) And (Kind < 16384)) Then
+    Block = PeekLongLong(Target + 8)
+    If (Block <> 0) Then
+      If (PeekLongLong(Block + 40) <> 0) Then Err.Raise 10
+    End If
+  End If
+  'The Variant takes the value; Old takes what it held and lets go of it as the routine ends.
+  Call PlatformCopy(VarPtr(Old), Target, 24)
+  Call PlatformCopy(Target, VarPtr(Value), 24)
+  PokeLongLong VarPtr(Value), 0
+  PokeLongLong VarPtr(Value) + 8, 0
+  PokeLongLong VarPtr(Value) + 16, 0
+  VariantLoadHeld Value, Target
+  Exit Sub
+Failed:
+  Err.Raise Err.Number
+End Sub
+
+'Returns the link an element gets for a Variant passed to a ParamArray that may have a link of its own (Existing,
+'0 for none: Own, the link to the Variant itself, its VarType 16396): a variable of a type, a Variant or an array is
+'reached through Existing, so the store goes on into it. A Variant element of an array (12) is the Variant
+'itself: Own. An object variable (9) gets its object when its call returns, from the Variant that holds it: Own,
+'as 16393 with the variable's class; one reached so already (16393) through Existing.
+Private Function VariantPassLink(ByVal Existing As LongPtr, ByVal Own As LongPtr) As LongPtr
+  Dim Kind As Long
+
+  On Error GoTo Failed
+  VariantPassLink = Own
+  If (Existing = 0) Then Exit Function
+  Kind = PeekLongLong(Existing + 8)
+  VariantPassLink = Existing
+  If (Kind = 12) Then
+    VariantPassLink = Own
+  ElseIf (Kind = 9) Then
+    PokeLongLong Own + 8, 16393
+    PokeLongLong Own + 16, PeekLongLong(Existing + 16)
+    VariantPassLink = Own
+  End If
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Passes an element of the array a Variant holds to a ParamArray, as VariantItemLink passes it to a ByRef Variant
+'parameter: Copy (the element of the array the call makes) holds its value, linked to it. A Variant element is
+'linked as a Variant passed itself (16396). Returns Copy's address.
+Private Function VariantItemHeld(Value As Variant, ByVal Indexes As LongPtr, ByVal Count As Long, Copy As Variant, ByVal Link As LongPtr, ByVal Slot As LongPtr) As LongPtr
+  On Error GoTo Failed
+  Call VariantItemLink(Value, Indexes, Count, Copy, Link, Slot)
+  If (PeekLongLong(Link + 8) = 12) Then
+    PokeLongLong Link + 8, 16396
+    VariantLoadLinked Copy, Link
+  End If
+  VariantItemHeld = VarPtr(Copy)
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Makes an element of a ParamArray (Value; Link: its link, 0 for none) hold its value as text for the Mid
+'statement, as VariantMakeText does, whatever its variable is (VB6, measured 2026-12-15: no error for a Long).
+'Returns the VarType it had.
+Private Function VariantMidHeld(Value As Variant, ByVal Link As LongPtr) As Long
+  On Error GoTo Failed
+  VariantMidHeld = VariantMakeText(Value)
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Ends the Mid statement on an element of a ParamArray (Value; Link: its link): a String or Variant variable gets
+'the changed text (VariantStoreLinked); any other keeps its value, and the element holds it again (VB6, measured
+'2026-12-15).
+Private Sub VariantMidDone(Value As Variant, ByVal Link As LongPtr)
+  On Error GoTo Failed
+  If ((PeekLongLong(Link + 8) = 8) Or (PeekLongLong(Link + 8) = 16396)) Then
+    VariantStoreLinked Value, Link
+  Else
+    VariantLoadLinked Value, Link
+  End If
+  Exit Sub
+Failed:
+  Err.Raise Err.Number
+End Sub
 
 'Returns the elements of a Variant array joined, Separator between every two (VB6: Join of a Variant array,
 'measured 2026-12-12): each as its text (VariantToString: Empty "", True "True"; Null is error 94). Place holds

@@ -182,6 +182,8 @@ Public Const VARIANT_ITEM_LINK As Long = 3003 'Extra of the same node passed its
                                           'Bump V(2); VB6): its value is the list of indexes, the argument (ARGUMENT_LINKED,
                                           'Length LINKED_ITEM) gets the element through the library's VariantItemLink
 Public Const LINKED_ITEM As Long = 12      'Length of such an argument: the element's VarType is known only when it runs
+Public Const LINKED_VARIANT As Long = 16396 'Length of an argument (ARGUMENT_LINKED) that is a Variant passed itself to a
+                                          'ParamArray: VB6's VT_BYREF + VT_VARIANT; the element links to it (Variants.bas)
 Public Const NODE_CLASS As Long = 78      'a class of the program as this unit knows it (CopyClass), under the root: Extra =
                                           'a token with its name, Flags = its unit number; its children are copies of its
                                           'Public members (procedures and fields), each with Origin = its node there

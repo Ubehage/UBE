@@ -2202,11 +2202,11 @@ End Function
 'ByRef parameter is passed itself (not a field of an object), a Function's Variant as it is; anything else gets a Variant of the call's
 'own: a copy of a Variant (CONVERT_VARIANT_COPY; always for a ByVal parameter), or a number, Boolean or String
 'stored into it (CONVERT_TO_VARIANT, its VarType in Length); such a variable for a ByRef parameter is passed
-'itself (ARGUMENT_LINKED, IsLinkedArgument). An argument for a ParamArray is always stored
-'into its element of the array the call makes (a copy: the callee only reads it so far). A record of another
-'Type is refused; so is an element of the procedure's own ParamArray passed ByRef itself to a procedure of the
-'program (Procedure), which could change it (VB6 changes the caller's variable then; not supported yet). Returns
-'False after recording an error.
+'itself (ARGUMENT_LINKED, IsLinkedArgument). An argument for a ParamArray is stored into its element of the
+'array the call makes; for the program's own ParamArray a variable (a Variant too, IsLinkedVariant) is linked
+'to its element, as for a ByRef parameter (VB6, measured 2026-12-15). An element of the procedure's own
+'ParamArray is passed ByRef itself, with its link. A record of another Type is refused. Returns False after
+'recording an error.
 Private Function CheckVariantArgument(Unit As SourceUnit, ByVal Argument As Long, ByVal Procedure As Long) As Boolean
   Dim Parameter As Long
   Dim Top As Long
@@ -2229,7 +2229,7 @@ Private Function CheckVariantArgument(Unit As SourceUnit, ByVal Argument As Long
   'while the array is locked (VB6, measured 2026-12-15): ARGUMENT_LINKED, its VarType known only when it runs.
   If (Unit.Nodes(Top).Kind = NODE_VARIANT_OPERATION) Then
     If (Unit.Nodes(Top).Extra = VARIANT_ITEM) Then
-      If IsLinkedParameter(Unit, Parameter) Then
+      If TakesLinks(Unit, Parameter) Then
         If (FirstToken(Unit, Top) = Unit.Nodes(Argument).Token) Then
           If (Unit.Nodes(Unit.Nodes(Top).Holder).Kind = NODE_DIM) Then
             Unit.Nodes(Top).Extra = VARIANT_ITEM_LINK
@@ -2249,18 +2249,19 @@ Private Function CheckVariantArgument(Unit As SourceUnit, ByVal Argument As Long
         ") cannot be passed as a Variant (VB6: Only user-defined types defined in public object modules can be coerced to or from a variant)."
       Exit Function
     End If
-    If ((Unit.Nodes(Parameter).Length = PASSED_AS_COPY) Or (Unit.Nodes(Parameter).Length = PASSED_AS_ARGUMENTS)) Then
+    If IsLinkedVariant(Unit, Argument) Then
+      'A Variant passed itself to a ParamArray: its element is a copy linked to it (VB6's VT_BYREF).
+      Unit.Nodes(Argument).Flags = ARGUMENT_LINKED
+      Unit.Nodes(Argument).Size = CONVERT_TO_VARIANT
+      Unit.Nodes(Argument).Length = LINKED_VARIANT
+    ElseIf ((Unit.Nodes(Parameter).Length = PASSED_AS_COPY) Or (Unit.Nodes(Parameter).Length = PASSED_AS_ARGUMENTS)) Then
       Unit.Nodes(Argument).Size = CONVERT_VARIANT_COPY
     ElseIf (FirstToken(Unit, Top) <> Unit.Nodes(Argument).Token) Then
       'In parentheses, (V): a copy of its value (VB6, measured 2026-12-14).
       Unit.Nodes(Argument).Size = CONVERT_VARIANT_COPY
     ElseIf IsParamArrayElement(Unit, Top) Then
-      If Not IsLibraryProcedure(Unit, Procedure) Then
-        SetErrorAt Unit, Unit.Nodes(Top).Token, "Passing an element of the ParamArray " & TokenText(Unit, Unit.Nodes(Top).Token) & " ByRef is not supported yet; pass a copy of it in parentheses, as in (" & _
-          TokenText(Unit, Unit.Nodes(Top).Token) & "(0))."
-        Exit Function
-      End If
-      'The library only reads it (IsMissing, VarType): passed itself.
+      'Passed itself, to the library (which only reads it: IsMissing, VarType) or with its link to a procedure of
+      'the program (VB6, measured 2026-12-15: a store there reaches the caller's variable; modEmit ArgumentLink).
       Unit.Nodes(Argument).Flags = ARGUMENT_BY_REFERENCE
     ElseIf IsClassMember(Unit, Unit.Nodes(Top).Member) Then
       'A field of an object (X.Value, A(1).Value) is passed as a copy, as a property is (VB6, measured 2026-12-12).
@@ -2292,7 +2293,7 @@ Private Function CheckVariantArgument(Unit As SourceUnit, ByVal Argument As Long
 End Function
 
 'Tells whether an argument that is no Variant, for a Variant parameter, is a variable passed itself
-'(ARGUMENT_LINKED; VB6, measured 2026-12-12): the parameter is ByRef (not ByVal, not a ParamArray) of one of
+'(ARGUMENT_LINKED; VB6, measured 2026-12-12): the parameter is ByRef (not ByVal) or a ParamArray, of one of
 'the program's own procedures (not the library's, which only reads it, nor a Declare's), and the argument is
 'only the name of a variable, an element of an array or a member of a record, of a type a Variant holds. A
 'field of an object goes as a copy, as for a typed parameter (CheckByReference); so do a variable in
@@ -2302,7 +2303,7 @@ Private Function IsLinkedArgument(Unit As SourceUnit, ByVal Argument As Long) As
   Dim Variable As Long
 
   Top = Unit.Nodes(Argument).FirstChild
-  If Not IsLinkedParameter(Unit, Unit.Nodes(Argument).Link) Then Exit Function
+  If Not TakesLinks(Unit, Unit.Nodes(Argument).Link) Then Exit Function
   If (FirstToken(Unit, Top) <> Unit.Nodes(Argument).Token) Then Exit Function
   If IsElement(Unit, Top) Then
     If (Unit.Nodes(Top).Kind = NODE_MEMBER) Then
@@ -2324,6 +2325,29 @@ Private Function IsLinkedArgument(Unit As SourceUnit, ByVal Argument As Long) As
   End Select
 End Function
 
+'Tells whether a Variant argument for a ParamArray of the program's own (IsLinkedParamArray) is a Variant passed
+'itself (ARGUMENT_LINKED, Length LINKED_VARIANT; VB6, measured 2026-12-15): the name of a Variant variable or
+'parameter, an element of a Variant array (of this procedure's ParamArray too) or a member of a record, not in
+'parentheses and not a field of an object (a copy, as for a typed variable).
+Private Function IsLinkedVariant(Unit As SourceUnit, ByVal Argument As Long) As Boolean
+  Dim Top As Long
+
+  Top = Unit.Nodes(Argument).FirstChild
+  If Not IsLinkedParamArray(Unit, Unit.Nodes(Argument).Link) Then Exit Function
+  If (FirstToken(Unit, Top) <> Unit.Nodes(Argument).Token) Then Exit Function
+  If IsElement(Unit, Top) Then
+    If (Unit.Nodes(Top).Kind = NODE_MEMBER) Then
+      If (Unit.Nodes(Top).Holder <> 0) Then Exit Function
+      If IsClassMember(Unit, Unit.Nodes(Top).Member) Then Exit Function
+    End If
+  Else
+    If (Unit.Nodes(Top).Kind <> NODE_NAME) Then Exit Function
+    If (Unit.Nodes(Unit.Nodes(Top).Link).Kind <> NODE_DIM) Then Exit Function
+    If IsClassMember(Unit, Unit.Nodes(Top).Member) Then Exit Function
+  End If
+  IsLinkedVariant = True
+End Function
+
 'Tells whether an argument that is a whole array, for a Variant parameter, is the array passed itself
 '(ARGUMENT_LINKED, its VarType VARIANT_ARRAY plus the elements' in Length; VB6, measured 2026-12-14): the
 'parameter takes a variable passed itself (IsLinkedParameter), and the argument is only the name of an array
@@ -2335,7 +2359,7 @@ Private Function IsLinkedArray(Unit As SourceUnit, ByVal Argument As Long) As Bo
   Dim Variable As Long
 
   Top = Unit.Nodes(Argument).FirstChild
-  If Not IsLinkedParameter(Unit, Unit.Nodes(Argument).Link) Then Exit Function
+  If Not TakesLinks(Unit, Unit.Nodes(Argument).Link) Then Exit Function
   If (FirstToken(Unit, Top) <> Unit.Nodes(Argument).Token) Then Exit Function
   If (Unit.Nodes(Top).Kind <> NODE_NAME) Then Exit Function
   Variable = Unit.Nodes(Top).Link
@@ -2359,6 +2383,22 @@ Public Function IsLinkedParameter(Unit As SourceUnit, ByVal Parameter As Long) A
   If Not IsVariantRecord(Unit, Unit.Nodes(Parameter).Record) Then Exit Function
   If IsLibraryProcedure(Unit, Unit.Nodes(Parameter).Parent) Then Exit Function
   IsLinkedParameter = True
+End Function
+
+'Tells whether a parameter (its Dim) is a ParamArray of one of the program's own procedures: its elements are
+'the variables its caller passes themselves (VB6, measured 2026-12-15), each element with a link to its variable
+'(modEmit: EmitLinkedArgument, ParamArrayPlace). The library's ParamArrays (Array) only read theirs.
+Public Function IsLinkedParamArray(Unit As SourceUnit, ByVal Parameter As Long) As Boolean
+  If (Parameter = 0) Then Exit Function
+  If Not IsParamArray(Unit, Parameter) Then Exit Function
+  If IsLibraryProcedure(Unit, Unit.Nodes(Parameter).Parent) Then Exit Function
+  IsLinkedParamArray = True
+End Function
+
+'Tells whether an argument for a parameter (its Dim) may be a variable passed itself: a ByRef Variant parameter
+'of the program's own (IsLinkedParameter) or its ParamArray (IsLinkedParamArray).
+Private Function TakesLinks(Unit As SourceUnit, ByVal Parameter As Long) As Boolean
+  TakesLinks = (IsLinkedParameter(Unit, Parameter) Or IsLinkedParamArray(Unit, Parameter))
 End Function
 
 'Returns the VarType a Variant gets for a variable of a type (TypeCode) passed to it itself (IsLinkedArgument).
@@ -3165,6 +3205,16 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
                   (FindLibraryProcedure(Unit, "variants", "variantreadlinked") = 0) Or (FindLibraryProcedure(Unit, "variants", "variantmidlinked") = 0)) Then
                 SetErrorAt Unit, Unit.Nodes(Statement).Token, "A ByRef Variant parameter needs VariantLoadLinked, VariantReadLinked, VariantStoreLinked and VariantMidLinked in the module " & _
                   "Variants of UBE's library, and the library has none or an older one. Use the library that comes with this version of UBE."
+                Exit Function
+              End If
+            ElseIf IsLinkedParamArray(Unit, Statement) Then
+              'A ParamArray whose elements may be variables passed themselves (EmitLinkedArgument).
+              If ((FindLibraryProcedure(Unit, "variants", "variantloadlinked") = 0) Or (FindLibraryProcedure(Unit, "variants", "variantstorelinked") = 0) Or _
+                  (FindLibraryProcedure(Unit, "variants", "variantreadlinked") = 0) Or (FindLibraryProcedure(Unit, "variants", "variantmidlinked") = 0) Or _
+                  (FindLibraryProcedure(Unit, "variants", "variantpasslink") = 0) Or (FindLibraryProcedure(Unit, "variants", "variantitemheld") = 0) Or _
+                  (FindLibraryProcedure(Unit, "variants", "variantmidheld") = 0) Or (FindLibraryProcedure(Unit, "variants", "variantmiddone") = 0)) Then
+                SetErrorAt Unit, Unit.Nodes(Statement).Token, "A ParamArray needs VariantLoadLinked, VariantReadLinked, VariantStoreLinked, VariantMidLinked, VariantPassLink, VariantItemHeld, " & _
+                  "VariantMidHeld and VariantMidDone in the module Variants of UBE's library, and the library has none or an older one. Use the library that comes with this version of UBE."
                 Exit Function
               End If
             End If
@@ -7688,11 +7738,6 @@ Private Function CheckIndex(Unit As SourceUnit, ByVal CallNode As Long, ByVal Va
 
   If (Member <> 0) Then DimNode = Member Else DimNode = Variable
   Token = Unit.Nodes(CallNode).Token
-  If ((Unit.Nodes(CallNode).Flags = CALL_TARGET) And IsParamArray(Unit, DimNode)) Then
-    'VB6 stores into the caller's variable (measured 2026-12-11); the array the call makes holds copies.
-    SetErrorAt Unit, Token, "Storing into an element of the ParamArray " & TokenText(Unit, Token) & " is not supported yet; its elements can be read."
-    Exit Function
-  End If
   Given = CountArguments(Unit, CallNode)
   Dynamic = (Unit.Nodes(DimNode).Bounds = DYNAMIC_BOUNDS)
   If Dynamic Then
@@ -8621,13 +8666,6 @@ Private Function MarkVariantPlaces(Unit As SourceUnit, ByVal CallNode As Long, B
     Unit.Nodes(Node).Link = Place
     Node = Unit.Nodes(Node).Holder
   Loop
-  If (Unit.Nodes(Node).Kind = NODE_INDEX) Then
-    If IsParamArray(Unit, ArrayOf(Unit, Node)) Then
-      SetErrorAt Unit, FirstToken(Unit, Node), "Storing into the array an element of the ParamArray " & TokenText(Unit, FirstToken(Unit, Node)) & _
-        " holds is not supported yet; its elements can be read."
-      Exit Function
-    End If
-  End If
   MarkVariantPlaces = True
 End Function
 
@@ -8903,11 +8941,6 @@ Private Function CheckMidTarget(Unit As SourceUnit, ByVal CallNode As Long, Kind
     'An element of a String array, a member (VB6, measured 2026-12-09); of a Variant array or a Variant member
     'too (VB6, measured 2026-12-12).
     IsVariable = ((Kinds(Top) = VALUE_STRING) Or IsVariant)
-    If (IsVariant And IsParamArrayElement(Unit, Top)) Then
-      'VB6 changes the caller's variable (measured 2026-12-11); the array the call makes holds copies.
-      SetErrorAt Unit, Unit.Nodes(Top).Token, "Storing into an element of the ParamArray " & TokenText(Unit, Unit.Nodes(Top).Token) & " is not supported yet; its elements can be read."
-      Exit Function
-    End If
   End If
   If Not IsVariable Then
     SetErrorAt Unit, ExpressionStart(Unit, Top), "The " & Name & " statement needs a String variable as its first argument: the String whose " & _
