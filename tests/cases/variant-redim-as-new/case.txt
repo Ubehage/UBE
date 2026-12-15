@@ -1,3 +1,5 @@
-# ReDim V(2) As New <class> of a Variant is not supported yet (VB6 allows it) (0.0.180).
-compiler-exit = 1
-message = ReDim ... As New of a Variant is not supported yet
+# ReDim V(2) As New <class> of a Variant gives an array of Nothing, as VB6 does (0.0.186; refused before).
+source = Program.UBE
+compiler-exit = 0
+program-exit = 0
+program-output = output.txt

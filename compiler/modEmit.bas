@@ -6375,6 +6375,15 @@ Private Sub EmitHeldArray(Unit As SourceUnit, State As EmitState, ByVal Statemen
   EmitExpression Unit, State, (Statement + 1), Unit.Nodes(Statement).Index, Prefix
 End Sub
 
+'Finds again, after a ReDim's bounds (Statement), the element its array is in (EmitHeldArray; RefindTarget), from
+'the indexes worked out before: a bound may have erased or given new bounds to the array of that element (VB6,
+'measured 2026-12-15: ReDim H(2).A(F()) where F erases H or ReDims it smaller is error 9; larger, the array
+'goes into the new H(2)). Nothing for another ReDim.
+Private Sub RefindHeldArray(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Prefix As String)
+  If (Unit.Nodes(Statement).Index = 0) Then Exit Sub
+  Call RefindTarget(Unit, State, Unit.Nodes(Statement).Index, Prefix)
+End Sub
+
 'Writes one array of a ReDim as the statement whose block is Prefix: works out its bounds (each must fit a
 'LongLong, else error 6) into the statement's limits, then @ube.array.redim gives the array its new elements
 '(EmitArrayRoutines), or the statement ends with error 9 or 7.
@@ -6396,6 +6405,7 @@ Private Sub EmitReDim(Unit As SourceUnit, State As EmitState, ByVal Statement As
   EmitWithCheck Unit, State, Statement, Prefix
   EmitHeldArray Unit, State, Statement, Prefix
   Count = EmitReDimLimits(Unit, State, Statement, Prefix)
+  RefindHeldArray Unit, State, Statement, Prefix
   Limits = "%" & Prefix & ".limits"
   If (Unit.Nodes(Statement).Flags = 1) Then Keeps = "true" Else Keeps = "false"
   Place = ArrayPlace(Unit, State, Statement)
@@ -6485,9 +6495,16 @@ Private Sub EmitReDimVariant(Unit As SourceUnit, State As EmitState, ByVal State
   Dim Slots As String
 
   EmitWithCheck Unit, State, Statement, Prefix
+  EmitHeldArray Unit, State, Statement, Prefix
   Count = CStr(EmitReDimLimits(Unit, State, Statement, Prefix) \ 2)
+  RefindHeldArray Unit, State, Statement, Prefix
   If (Unit.Nodes(Statement).Flags = 1) Then Keeps = "true" Else Keeps = "false"
-  Place = VariablePlace(Unit, State, Unit.Nodes(Statement).Link, Unit.Nodes(Statement).Offset)
+  If (Unit.Nodes(Statement).Index <> 0) Then
+    'The Variant in a record an element gives (ReDim H(2).V(3)): where the reference's value says.
+    Place = State.Values(Unit.Nodes(Statement).Index)
+  Else
+    Place = VariablePlace(Unit, State, Unit.Nodes(Statement).Link, Unit.Nodes(Statement).Offset)
+  End If
   If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
   AddLine State, "  %" & Prefix & ".result = call i32 @ube.vararray.redim(ptr %ctx, ptr " & Place & ", ptr %" & Prefix & ".limits, i64 " & Count & _
     ", i1 " & Keeps & ", i16 " & CStr(Unit.Nodes(Statement).Size - VARIANT_ARRAY) & ", ptr " & State.FreeName & ")"

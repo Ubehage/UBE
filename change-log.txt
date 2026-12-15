@@ -1,5 +1,18 @@
 UBE: list of changes, newest first.
 
+- **0.0.186** (2026-12-15): two more kinds of ReDim of a Variant, as VB6, and a fault fixed.
+  - `ReDim H(2).V(3)`: the Variant in an element of an array of records (also Preserve, As <type>, With).
+    It was refused.
+  - `ReDim V(2) As New Thing`: as `As Thing`, an Object() whose elements are Nothing; New makes no object
+    (VB6). It was refused. `As New` of something that is no class is refused (VB6: Invalid use of New
+    keyword).
+  - Fixed: `ReDim H(2).A(F())` where F erases H, or gives it other bounds, wrote into the memory H had given
+    back. The element is now found after the bounds, as in VB6: error 9 when H no longer has it, and in a
+    larger H the array goes into the new element.
+  - Not changed: a String as a bound stays refused (only a store converts a String, the owner's rule).
+  - Tests: variant-redim-as-new, -as-new-not-class, -record-element, -record-element-no-leak (the first and
+    third were refusals), redim-element-refind.
+
 - **0.0.185** (2026-12-15): an element of the array an object's Variant field holds: `X.V(1)`, `.V(1)` in
   `With X`, `Make().V(1)` and `H(1).V(1)`, where V is a `Public V As Variant` of the object's class. Until now
   they were refused (as a field called, or for `H(1).V(1)` as a member of a record).

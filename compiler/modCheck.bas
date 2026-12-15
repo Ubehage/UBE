@@ -9592,9 +9592,11 @@ End Function
 'Checks ReDim of a Variant (Node: NODE_REDIM; Found: the Variant's Dim, a variable or a record's member; VB6,
 'measured 2026-12-14): it gives the Variant an array of its own, of the type after As, else of the elements of
 'the array it holds, else of Variants (Size = VARIANT_ARRAY plus the VarType after As, or VARIANT_ARRAY alone).
-'Refused: the value of the Function the ReDim is in (VB6: Invalid ReDim), As New, a type no Variant's array
-'holds (a record's, String * n: VB6 compile errors), and a Variant in a record an element gives (X(2).V). The
-'bounds are checked as for an array (CheckReDim). Returns False after recording an error.
+'As New <class> is As <class>: the elements are Nothing (VB6). A Variant in a record an element gives (H(2).V,
+'Index: the reference, FindArrayStatement) is ReDimmed where the reference says. Refused: the value of the
+'Function the ReDim is in (VB6: Invalid ReDim), As New without a class, a type no Variant's array holds (a
+'record's, String * n: VB6 compile errors). The bounds are checked as for an array (CheckReDim). Returns False
+'after recording an error.
 Private Function CheckVariantReDim(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long, ByVal Found As Long) As Boolean
   Dim Token As Long
   Dim Named As Long
@@ -9603,12 +9605,7 @@ Private Function CheckVariantReDim(Unit As SourceUnit, Scope As NameScope, ByVal
   Dim Wanted As Long
 
   Token = Unit.Nodes(Node).Token
-  If (Unit.Nodes(Node).Index <> 0) Then
-    SetErrorAt Unit, Token, "ReDim of a Variant in a record that an element gives (" & TokenText(Unit, Token) & ") is not supported yet; " & _
-      "ReDim a Variant variable and store it there."
-    Exit Function
-  End If
-  If ((Unit.Nodes(Node).Qualifier = 0) And IsFunctionValue(Unit, Found)) Then
+  If ((Unit.Nodes(Node).Qualifier = 0) And (Unit.Nodes(Node).Index = 0) And IsFunctionValue(Unit, Found)) Then
     SetErrorAt Unit, Token, "ReDim cannot give the value of the Function " & TokenText(Unit, Token) & " an array; ReDim a Variant of its own and give " & _
       TokenText(Unit, Token) & " that Variant (VB6: Invalid ReDim)."
     Exit Function
@@ -9616,8 +9613,18 @@ Private Function CheckVariantReDim(Unit As SourceUnit, Scope As NameScope, ByVal
   Named = Unit.Nodes(Node).Extra
   If (Named <> 0) Then
     If (Unit.Nodes(Node).MadeAtUse <> 0) Then
-      SetErrorAt Unit, Named, "ReDim ... As New of a Variant is not supported yet; ReDim it As " & TokenText(Unit, Named) & " and Set each element."
-      Exit Function
+      'As New <class>: an array of the class's objects, each Nothing, as As <class> gives (VB6, measured
+      'on 2026-12-15: VarType 8201, TypeName of an element "Nothing", W(1).Count = 5 is error 91).
+      If (FindClassNode(Unit, Named) = 0) Then
+        If HasError(Unit) Then Exit Function
+        If ((TypeFromName(TokenFolded(Unit, Named)) <> TYPE_NONE) Or TokenIs(Unit, Named, "object") Or TokenIs(Unit, Named, "variant") Or _
+            (FindEnum(Unit, Scope, Named) <> 0)) Then
+          SetErrorAt Unit, Named, "As New needs a class; " & TokenText(Unit, Named) & " is none (VB6: Invalid use of New keyword)."
+        ElseIf Not HasError(Unit) Then
+          SetErrorAt Unit, Named, "There is no class called """ & TokenText(Unit, Named) & """."
+        End If
+        Exit Function
+      End If
     End If
     TypeCode = TypeFromName(TokenFolded(Unit, Named))
     Select Case TypeCode
