@@ -12,7 +12,7 @@ Public Sub ScanTokens(Unit As SourceUnit)
   Dim AtLineStart As Boolean
   Dim Code As Long
   Dim Start As Long
-  Dim IsConstName As Boolean
+  Dim TypeCode As Long
 
   Line = 1
   AtLineStart = True
@@ -87,24 +87,18 @@ Public Sub ScanTokens(Unit As SourceUnit)
             If IsInvisible(Unit.Text(Position)) Then Exit Do
             Position = (Position + 1)
           Loop
-          IsConstName = False
-          If (Position < Unit.TextLength) Then
-            Select Case Unit.Text(Position)
-              Case 33&, 35&, 36&, 37&, 38&, 64&  ' ! # $ % & @
-                IsConstName = IsConstNamePosition(Unit)
-            End Select
-          End If
+          'A type character right after the name (A%, F$, Const F! = 0.5) gives its type; it is not part of the
+          'name, and the token keeps it (TypeCharacter). $ is part of the name of UBE's string functions (Mid$).
+          TypeCode = TYPE_NONE
           If (Position < Unit.TextLength) Then
             If (Unit.Text(Position) = 36&) Then
-              '$ right after a name: part of it for UBE's string functions, a constant's type character (below),
-              'not supported yet on other names.
               If IsDollarName(FoldName(CodePointsToText(Unit.Text, Start, (Position - Start)))) Then
                 Position = (Position + 1)
-              ElseIf Not IsConstName Then
-                SetError Unit, "The type character $ on " & CodePointsToText(Unit.Text, Start, (Position - Start)) & " is not supported yet; " & _
-                  "only UBE's string functions take it: Mid$, Left$, Right$, Chr$, ChrW$, ChrA$, String$, Hex$, Oct$, Str$, UCase$, LCase$, Trim$, LTrim$, RTrim$, Space$, StrReverse$, Replace$, Environ$, Command$, Date$ and Time$.", Line, ((Start - LineStart) + 1)
-                Exit Sub
+              Else
+                TypeCode = TYPE_STRING
               End If
+            ElseIf IsTypeCharacterAfterName(Unit, Position) Then
+              TypeCode = TypeOfCharacter(Unit.Text(Position))
             End If
           End If
           AddToken Unit, TOKEN_NAME, Start, (Position - Start), Line, ((Start - LineStart) + 1)
@@ -113,18 +107,10 @@ Public Sub ScanTokens(Unit As SourceUnit)
             If Not SkipComment(Unit, Position, Line, LineStart) Then Exit Sub
           Else
             AtLineStart = False
-            'A type character right after a constant's name (Const F! = 0.5) is a symbol of its own, which
-            'ParseConst reads; & and # are symbols anyway.
-            If (IsConstName And (Position < Unit.TextLength)) Then
-              Select Case Unit.Text(Position)
-                Case 33&, 36&, 37&, 64&  ' ! $ % @
-                  AddToken Unit, TOKEN_SYMBOL, Position, 1, Line, ((Position - LineStart) + 1)
-                  Position = (Position + 1)
-              End Select
-            ElseIf IsTypeCharacterAfterName(Unit, Position) Then
-              SetError Unit, "The type character " & CodePointsToText(Unit.Text, Position, 1) & " on " & CodePointsToText(Unit.Text, Start, (Position - Start)) & _
-                " is not supported yet; write the name without it, and give a variable its type with As (Dim A As Integer).", Line, ((Position - LineStart) + 1)
-              Exit Sub
+            If (TypeCode <> TYPE_NONE) Then
+              'On a keyword VB6 takes it and ignores it (Dim% A, If% X Then, Len%("x"); measured 2026-12-15).
+              If Not IsKeyword(FoldName(CodePointsToText(Unit.Text, Start, (Position - Start)))) Then Unit.Tokens(Unit.TokenCount).TypeCharacter = TypeCode
+              Position = (Position + 1)
             End If
           End If
         Else
@@ -436,10 +422,9 @@ Private Function ScanFraction(Unit As SourceUnit, ByRef Position As Long, ByVal 
   ScanFraction = True
 End Function
 
-'Tells whether the character at Position, right after a name that is no constant's, is a type character
-'(A%, A!, A@, A& = 3, Dim A#), which UBE does not take on such names yet. & and # count only when the name
-'ends there (a space, =, a comma, ), : or the line's end follows), so A&B stays what it was; ! only when no
-'name follows (Rs!Field is another thing).
+'Tells whether the character at Position, right after a name, is a type character other than $ (A%, A!, A@,
+'A& = 3, Dim A#, A&(1)). & and # count only when the name ends there (a space, =, a comma, ( or ), : or the
+'line's end follows), so A&B stays what it was; ! only when no name follows (Rs!Field is another thing).
 Private Function IsTypeCharacterAfterName(Unit As SourceUnit, ByVal Position As Long) As Boolean
   Dim After As Long
 
@@ -457,38 +442,28 @@ Private Function IsTypeCharacterAfterName(Unit As SourceUnit, ByVal Position As 
       End If
     Case 35&, 38&  ' # &
       Select Case After
-        Case -1, 9&, 10&, 13&, 32&, 41&, 44&, 58&, 61&  ' end, tab, LF, CR, space, ) , : =
+        Case -1, 9&, 10&, 13&, 32&, 40&, 41&, 44&, 58&, 61&  ' end, tab, LF, CR, space, ( ) , : =
           IsTypeCharacterAfterName = True
       End Select
   End Select
 End Function
 
-'Tells whether the next token is a constant's name: the last one is Const, or a comma of a Const statement
-'outside parentheses (Const A = 1, B! = 2).
-Private Function IsConstNamePosition(Unit As SourceUnit) As Boolean
-  Dim Index As Long
-  Dim Depth As Long
-
-  Index = Unit.TokenCount
-  If (Index = 0) Then Exit Function
-  If TokenIs(Unit, Index, "const") Then
-    IsConstNamePosition = True
-    Exit Function
-  End If
-  If Not SymbolIs(Unit, Index, ",") Then Exit Function
-  Do While (Index > 1)
-    Index = (Index - 1)
-    If (Unit.Tokens(Index).Kind = TOKEN_END_OF_LINE) Then Exit Function
-    If SymbolIs(Unit, Index, ":") Then Exit Function
-    If SymbolIs(Unit, Index, ")") Then
-      Depth = (Depth + 1)
-    ElseIf SymbolIs(Unit, Index, "(") Then
-      Depth = (Depth - 1)
-    ElseIf ((Depth = 0) And TokenIs(Unit, Index, "const")) Then
-      IsConstNamePosition = True
-      Exit Function
-    End If
-  Loop
+'Returns the type a type character gives (% Integer, & Long, ! Single, # Double, @ Currency, $ String).
+Private Function TypeOfCharacter(ByVal Code As Long) As Long
+  Select Case Code
+    Case 37&  ' %
+      TypeOfCharacter = TYPE_INTEGER
+    Case 38&  ' &
+      TypeOfCharacter = TYPE_LONG
+    Case 33&  ' !
+      TypeOfCharacter = TYPE_SINGLE
+    Case 35&  ' #
+      TypeOfCharacter = TYPE_DOUBLE
+    Case 36&  ' $
+      TypeOfCharacter = TYPE_STRING
+    Case 64&  ' @
+      TypeOfCharacter = TYPE_CURRENCY
+  End Select
 End Function
 
 'Tells whether a code point is a type character VB6 knows on numbers: % & ! # @.

@@ -528,11 +528,17 @@ function Invoke-Case([string]$Folder) {
             'running'   = Join-Path $temp ('ube-' + $PID + '-0-1')
             'otherform' = Join-Path $temp ('ube-' + $ended.Id + '-zz-1')
         }
-        foreach ($path in $leftovers.Values) {
-            New-Item -ItemType Directory $path -Force | Out-Null
-            [IO.File]::WriteAllText((Join-Path $path 'program.ll'), 'left')
+        # Each is made whole under a name no compiler removes, then renamed into place in one step: the compilers
+        # of the other copies of this script, running at the same time, remove a folder of an ended process the
+        # moment its name appears (one did between making 'ended' and writing into it, 2026-12-15).
+        foreach ($key in $leftovers.Keys) {
+            $staging = Join-Path $temp ('ubestage-' + [Guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory $staging -Force | Out-Null
+            [IO.File]::WriteAllText((Join-Path $staging 'program.ll'), 'left')
+            if ($key -eq 'inner') { New-Item -ItemType Directory (Join-Path $staging 'folder') -Force | Out-Null }
+            if (Test-Path -LiteralPath $leftovers[$key]) { Remove-Item -LiteralPath $leftovers[$key] -Recurse -Force }
+            [IO.Directory]::Move($staging, $leftovers[$key])
         }
-        New-Item -ItemType Directory (Join-Path $leftovers['inner'] 'folder') -Force | Out-Null
     }
 
     $lock = $null

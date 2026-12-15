@@ -440,6 +440,8 @@ Public Type TokenInfo
   Line As Long
   Column As Long
   WithNode As Long  'of the hidden name before a detached dot (.X inside a With): its With block (the parser marks it)
+  TypeCharacter As Long 'a name written with a type character right after it (A%, F$): the TYPE_ code it gives; made
+                        'negative once the checks found that it fits what the name stands for (TypeCharacterType)
 End Type
 
 'A node of the tree. Nodes are counted from 1; 0 means none (node 0 exists and stays empty, NoneIsEmpty).
@@ -573,6 +575,7 @@ Public Sub AddToken(Unit As SourceUnit, ByVal Kind As Long, ByVal Start As Long,
     .Line = Line
     .Column = Column
     .WithNode = 0
+    .TypeCharacter = 0
   End With
   'Room in the cache of folded names, once there is one (StartFoldedNames), for the tokens added since.
   If (Unit.FoldedRoom > 0) Then
@@ -1162,26 +1165,39 @@ Public Function TokenIsKeyword(Unit As SourceUnit, ByVal Token As Long) As Boole
   If (Unit.Tokens(Token).Kind = TOKEN_NAME) Then TokenIsKeyword = IsKeyword(TokenFolded(Unit, Token))
 End Function
 
-'Returns the type a token gives as a type character right after a name (Const F! = 0.5): TYPE_INTEGER (%),
-'TYPE_LONG (&), TYPE_SINGLE (!), TYPE_DOUBLE (#), TYPE_STRING ($), TYPE_CURRENCY (@); TYPE_NONE when it is none.
+'Returns the type that the type character on a name token gives (A%, F$, Const F! = 0.5): TYPE_INTEGER (%),
+'TYPE_LONG (&), TYPE_SINGLE (!), TYPE_DOUBLE (#), TYPE_STRING ($), TYPE_CURRENCY (@); TYPE_NONE when it has none.
 Public Function TypeCharacterType(Unit As SourceUnit, ByVal Token As Long) As Long
-  If (Token < 2) Then Exit Function
-  If (Unit.Tokens(Token).Kind <> TOKEN_SYMBOL) Then Exit Function
-  If (Unit.Tokens(Token - 1).Kind <> TOKEN_NAME) Then Exit Function
-  If (Unit.Tokens(Token).Start <> (Unit.Tokens(Token - 1).Start + Unit.Tokens(Token - 1).Length)) Then Exit Function
-  Select Case Unit.Text(Unit.Tokens(Token).Start)
-    Case 37&  ' %
-      TypeCharacterType = TYPE_INTEGER
-    Case 38&  ' &
-      TypeCharacterType = TYPE_LONG
-    Case 33&  ' !
-      TypeCharacterType = TYPE_SINGLE
-    Case 35&  ' #
-      TypeCharacterType = TYPE_DOUBLE
-    Case 36&  ' $
-      TypeCharacterType = TYPE_STRING
-    Case 64&  ' @
-      TypeCharacterType = TYPE_CURRENCY
+  If ((Token < 1) Or (Token > Unit.TokenCount)) Then Exit Function
+  TypeCharacterType = Abs(Unit.Tokens(Token).TypeCharacter)
+End Function
+
+'Marks the type character on a name token as fitting what the name stands for; the checks refuse every one
+'left unmarked (CheckTypeCharacters).
+Public Sub ConfirmTypeCharacter(Unit As SourceUnit, ByVal Token As Long)
+  Unit.Tokens(Token).TypeCharacter = -Abs(Unit.Tokens(Token).TypeCharacter)
+End Sub
+
+'Returns a name token as written, with its type character (A%, F$).
+Public Function TokenTextWithCharacter(Unit As SourceUnit, ByVal Token As Long) As String
+  TokenTextWithCharacter = TokenText(Unit, Token) & TypeCharacterText(TypeCharacterType(Unit, Token))
+End Function
+
+'Returns the type character of a type (TYPE_INTEGER: %), or "" for a type without one.
+Public Function TypeCharacterText(ByVal TypeCode As Long) As String
+  Select Case TypeCode
+    Case TYPE_INTEGER
+      TypeCharacterText = "%"
+    Case TYPE_LONG
+      TypeCharacterText = "&"
+    Case TYPE_SINGLE
+      TypeCharacterText = "!"
+    Case TYPE_DOUBLE
+      TypeCharacterText = "#"
+    Case TYPE_STRING
+      TypeCharacterText = "$"
+    Case TYPE_CURRENCY
+      TypeCharacterText = "@"
   End Select
 End Function
 

@@ -1,4 +1,4 @@
-# A constant used with its type character (F!): VB6 allows it, UBE not yet (only the name: F).
-compiler-exit = 1
-message = {source}(3,22): error:
-message = The type character ! on F is not supported yet; write the name without it
+# A constant used with its type character (F!), as VB6 allows (unsupported before 0.0.197; T34). VB6 prints 0,5 Single.
+compiler-exit = 0
+program-exit = 0
+program-output = output.txt

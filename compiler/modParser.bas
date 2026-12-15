@@ -372,6 +372,11 @@ Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
     Exit Sub
   End If
   Title = Kind & " " & TokenText(Unit, Unit.Cursor)
+  If ((Kind = "Sub") And (TypeCharacterType(Unit, Unit.Cursor) <> TYPE_NONE)) Then
+    SetErrorAt Unit, Unit.Cursor, "A Sub gives no value, so its name takes no type character: write " & TokenText(Unit, Unit.Cursor) & _
+      " (VB6: Expected: Identifier without type suffix)."
+    Exit Sub
+  End If
   Unit.Nodes(Node).Extra = TakeToken(Unit)
   If Not SymbolIs(Unit, Unit.Cursor, "(") Then
     SetErrorAt Unit, Unit.Cursor, "( was expected after the name of the " & Kind & "."
@@ -388,15 +393,16 @@ Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
   Call TakeToken(Unit)
   If IsFunction Then
     If Not TokenIs(Unit, Unit.Cursor, "as") Then
-      If IsMain Then
+      If (IsMain And (TypeCharacterType(Unit, Unit.Nodes(Node).Extra) <> TYPE_LONG)) Then
         SetErrorAt Unit, Unit.Cursor, "Function Main must be declared As Long: its value is the program's exit code."
         Exit Sub
       End If
-      'Without a type its value is a Variant (VB6).
+      'Without a type its value is a Variant (VB6), or of the type of its name's type character (Function F$()).
       Result = AddNode(Unit, NODE_DIM, Unit.Nodes(Node).Extra, Node)
       Unit.Nodes(Node).Link = Result
-      UseVariantType Unit, Result
+      UseDefaultType Unit, Result, Unit.Nodes(Node).Extra
     Else
+      If RefuseTypeAndAs(Unit, Unit.Nodes(Node).Extra) Then Exit Sub
       Call TakeToken(Unit)
       If IsMain And Not TokenIs(Unit, Unit.Cursor, "long") Then
         SetErrorAt Unit, Unit.Cursor, "Function Main must return a Long: its value is the program's exit code."
@@ -581,6 +587,11 @@ Private Sub ParseDeclare(Unit As SourceUnit, ByVal StartToken As Long)
     SetErrorAt Unit, Unit.Cursor, "Main cannot come from a DLL: the program starts in a Main of its own."
     Exit Sub
   End If
+  If (Not IsFunction And (TypeCharacterType(Unit, Unit.Cursor) <> TYPE_NONE)) Then
+    SetErrorAt Unit, Unit.Cursor, "A Sub gives no value, so its name takes no type character: write " & TokenText(Unit, Unit.Cursor) & _
+      " (VB6: Expected: Identifier without type suffix)."
+    Exit Sub
+  End If
   EntryToken = TakeToken(Unit)
   Unit.Nodes(Node).Extra = EntryToken
   If TokenIs(Unit, Unit.Cursor, "cdecl") Then Call TakeToken(Unit)
@@ -614,11 +625,17 @@ Private Sub ParseDeclare(Unit As SourceUnit, ByVal StartToken As Long)
     End If
     Call TakeToken(Unit)
   End If
-  If IsFunction Then
+  If (IsFunction And Not TokenIs(Unit, Unit.Cursor, "as") And (TypeCharacterType(Unit, Unit.Nodes(Node).Extra) <> TYPE_NONE)) Then
+    'Its type from the type character on its name (Declare Function GetTickCount& Lib "kernel32" ()).
+    Result = AddNode(Unit, NODE_DIM, Unit.Nodes(Node).Extra, Node)
+    UseDefaultType Unit, Result, Unit.Nodes(Node).Extra
+    Unit.Nodes(Node).Link = Result
+  ElseIf IsFunction Then
     If Not TokenIs(Unit, Unit.Cursor, "as") Then
       SetErrorAt Unit, Unit.Cursor, "As and a type were expected here: a Function without a type is a Variant, which a Declare cannot give yet."
       Exit Sub
     End If
+    If RefuseTypeAndAs(Unit, Unit.Nodes(Node).Extra) Then Exit Sub
     Call TakeToken(Unit)
     If (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_NAME) Then
       SetErrorAt Unit, Unit.Cursor, "The name of a type was expected here."
@@ -676,6 +693,12 @@ Private Sub ParseType(Unit As SourceUnit, ByVal StartToken As Long)
     End If
     If Not (TokenIs(Unit, (Token + 1), "as") Or SymbolIs(Unit, (Token + 1), "(")) Then
       ReportInsideType Unit, Token
+      Exit Sub
+    End If
+    If (TypeCharacterType(Unit, Token) <> TYPE_NONE) Then
+      'VB6 takes no type character on a member (X% As Integer, X%: Statement invalid inside Type block).
+      SetErrorAt Unit, Token, "A member of a Type takes no type character; write " & TokenText(Unit, Token) & " As " & TypeTitle(TypeCharacterType(Unit, Token), False) & _
+        " (VB6: Statement invalid inside Type block)."
       Exit Sub
     End If
     Member = AddNode(Unit, NODE_DIM, Token, Node)
@@ -750,6 +773,17 @@ Private Sub ParseEnum(Unit As SourceUnit, ByVal StartToken As Long)
     If TokenIsKeyword(Unit, Token) Then
       SetErrorAt Unit, Token, """" & TokenText(Unit, Token) & """ is a keyword; it cannot be the name of a member of an Enum (VB6: Invalid inside Enum)."
       Exit Sub
+    End If
+    If (TypeCharacterType(Unit, Unit.Cursor) <> TYPE_NONE) Then
+      'A member is always a Long. VB6 ignores any other type character on a member without a value (A%), but
+      'refuses one on a member with a value (A% = 1: Type-declaration character does not match declared data
+      'type; measured 2026-12-15).
+      If ((TypeCharacterType(Unit, Unit.Cursor) <> TYPE_LONG) And SymbolIs(Unit, (Unit.Cursor + 1), "=")) Then
+        SetErrorAt Unit, Unit.Cursor, "A member of an Enum is always a Long; write " & TokenText(Unit, Unit.Cursor) & " without the type character, or with & " & _
+          "(VB6: Type-declaration character does not match declared data type)."
+        Exit Sub
+      End If
+      ConfirmTypeCharacter Unit, Unit.Cursor
     End If
     Member = AddNode(Unit, NODE_CONST, TakeToken(Unit), Unit.Root)
     Unit.Nodes(Member).Link = Unit.Nodes(Node).Link
@@ -888,11 +922,12 @@ Private Function ParseParameters(Unit As SourceUnit, ByVal Procedure As Long) As
       Unit.Nodes(Node).Size = 8
     End If
     If TokenIs(Unit, Unit.Cursor, "as") Then
+      If RefuseTypeAndAs(Unit, Unit.Nodes(Node).Token) Then Exit Function
       Call TakeToken(Unit)
       If Not ParseTypeName(Unit, Node) Then Exit Function
     Else
-      'No type: a Variant, also when Optional.
-      UseVariantType Unit, Node
+      'No type: a Variant, also when Optional; or the type of its name's type character (P$).
+      UseDefaultType Unit, Node, Unit.Nodes(Node).Token
     End If
     If IsArguments Then
       If ((Unit.Nodes(Node).Qualifier <> 0) Or Not TokenIs(Unit, Unit.Nodes(Node).Extra, "variant")) Then
@@ -1578,6 +1613,18 @@ Private Sub ParseNext(Unit As SourceUnit, Blocks As BlockStack)
       If (StrComp(FoldName(Written), FoldName(Counted), vbBinaryCompare) <> 0) Then
         SetErrorAt Unit, Unit.Cursor, "This Next names """ & Written & """, but the For it ends counts """ & Counted & """."
         Exit Sub
+      End If
+      If (TypeCharacterType(Unit, Member) <> TYPE_NONE) Then
+        'A type character on Next's counter (Next I%) goes onto the For's, which the checks hold against the
+        'counter's type (modCheck: CheckTypeCharacters); For I% ... Next I& is refused here.
+        If (TypeCharacterType(Unit, Unit.Nodes(LoopNode).Extra) = TYPE_NONE) Then
+          Unit.Tokens(Unit.Nodes(LoopNode).Extra).TypeCharacter = TypeCharacterType(Unit, Member)
+        ElseIf (TypeCharacterType(Unit, Unit.Nodes(LoopNode).Extra) <> TypeCharacterType(Unit, Member)) Then
+          SetErrorAt Unit, Member, "This Next names " & TokenTextWithCharacter(Unit, Member) & ", but the For it ends counts " & _
+            TokenTextWithCharacter(Unit, Unit.Nodes(LoopNode).Extra) & "; write the same type character on both, or none on Next."
+          Exit Sub
+        End If
+        ConfirmTypeCharacter Unit, Member
       End If
       Unit.Cursor = (Member + 1)
     End If
@@ -2986,6 +3033,7 @@ Private Sub ParseDim(Unit As SourceUnit, ByVal Procedure As Long, ByVal IsStatic
       If Not ParseBounds(Unit, Node, False) Then Exit Sub
     End If
     If TokenIs(Unit, Unit.Cursor, "as") Then
+      If RefuseTypeAndAs(Unit, Unit.Nodes(Node).Token) Then Exit Sub
       Call TakeToken(Unit)
       If TokenIs(Unit, Unit.Cursor, "new") Then
         'As New <class>: its object is made where it is first used (the checks make sure it is a class).
@@ -2994,7 +3042,7 @@ Private Sub ParseDim(Unit As SourceUnit, ByVal Procedure As Long, ByVal IsStatic
       End If
       If Not ParseTypeName(Unit, Node) Then Exit Sub
     Else
-      UseVariantType Unit, Node
+      UseDefaultType Unit, Node, Unit.Nodes(Node).Token
     End If
     If Not SymbolIs(Unit, Unit.Cursor, ",") Then Exit Do
     Call TakeToken(Unit)
@@ -3189,14 +3237,31 @@ Private Function ParseBounds(Unit As SourceUnit, ByVal DimNode As Long, ByVal In
   ParseBounds = True
 End Function
 
-'Gives a Dim, parameter or Function value written without a type (Node) the type Variant, as VB6 does: a
-'name token "Variant" made for it (AddNameToken), at the place of the token before the cursor.
-Private Sub UseVariantType(Unit As SourceUnit, ByVal Node As Long)
+'Gives a Dim, parameter or Function value written without As and a type (Node) its type, as VB6 does: the
+'type of the type character on its name (NameToken: Dim A%, P$, Function F!()), else Variant. A name token
+'of the type is made for it (AddNameToken), at the place of the token before the cursor.
+Private Sub UseDefaultType(Unit As SourceUnit, ByVal Node As Long, ByVal NameToken As Long)
   Dim Before As Long
+  Dim Title As String
 
   Before = (Unit.Cursor - 1)
-  Unit.Nodes(Node).Extra = AddNameToken(Unit, "Variant", Unit.Tokens(Before).Line, Unit.Tokens(Before).Column)
+  If (TypeCharacterType(Unit, NameToken) <> TYPE_NONE) Then
+    Title = TypeTitle(TypeCharacterType(Unit, NameToken), False)
+    ConfirmTypeCharacter Unit, NameToken
+  Else
+    Title = "Variant"
+  End If
+  Unit.Nodes(Node).Extra = AddNameToken(Unit, Title, Unit.Tokens(Before).Line, Unit.Tokens(Before).Column)
 End Sub
+
+'Refuses As (at the cursor) after a name that has a type character (Dim A% As Integer), as VB6 does; returns
+'True after recording the error.
+Private Function RefuseTypeAndAs(Unit As SourceUnit, ByVal NameToken As Long) As Boolean
+  If (TypeCharacterType(Unit, NameToken) = TYPE_NONE) Then Exit Function
+  SetErrorAt Unit, Unit.Cursor, TokenTextWithCharacter(Unit, NameToken) & " already has a type from its type character; write either the type " & _
+    "character or As and a type, not both (VB6: Expected: end of statement)."
+  RefuseTypeAndAs = True
+End Function
 
 'Parses the type after As of a Dim, parameter or Function value: a name, or <module>.<name> for a Type of
 'another module (the dot touching both). The name's token goes into the Dim's Extra, the module's into its
@@ -3244,12 +3309,12 @@ Private Sub ParseConst(Unit As SourceUnit, ByVal Container As Long, ByVal Visibi
     End If
     Node = AddNode(Unit, NODE_CONST, TakeToken(Unit), Container)
     Unit.Nodes(Node).Link = Visibility
-    If (TypeCharacterType(Unit, Unit.Cursor) <> TYPE_NONE) Then
+    If (TypeCharacterType(Unit, Unit.Nodes(Node).Token) <> TYPE_NONE) Then
       'A type character gives the type (modCheck: CheckDim); As as well is refused (owner, 2026-12-10).
-      Call TakeToken(Unit)
+      ConfirmTypeCharacter Unit, Unit.Nodes(Node).Token
       If TokenIs(Unit, Unit.Cursor, "as") Then
-        SetErrorAt Unit, Unit.Cursor, TokenText(Unit, (Unit.Cursor - 2)) & TokenText(Unit, (Unit.Cursor - 1)) & " already has a type from its type " & _
-          "character; write either the type character or As and a type, not both."
+        SetErrorAt Unit, Unit.Cursor, TokenTextWithCharacter(Unit, Unit.Nodes(Node).Token) & " already has a type from its type character; write " & _
+          "either the type character or As and a type, not both (VB6: Expected: =)."
         Exit Sub
       End If
     ElseIf TokenIs(Unit, Unit.Cursor, "as") Then

@@ -1,5 +1,18 @@
 UBE: list of changes, newest first.
 
+- **0.0.197** (2026-12-15): type characters on every name, as in VB6.
+  - `Dim A%`, `Dim Arr%(3)`, a parameter `P$`, `Function F$()`, `Property Get P$()` and
+    `Declare Function GetTickCount& Lib ...` take their type from the character (`%` Integer, `&` Long,
+    `!` Single, `#` Double, `@` Currency, `$` String). They were refused as "not supported yet".
+  - A name may be written with the character of its type wherever it is used: `A%`, `T.X%`, `Module1.N%`,
+    `F$()`, a constant `F!`, `For I% ... Next I%`. A character that does not match the type is refused, as in
+    VB6 (`A%` on a Long, `V$` on a Variant).
+  - A character and `As` together are refused (`Dim A% As Integer`), as are characters on a Sub's name or a
+    Type's member, as in VB6.
+  - Where VB6 takes a character and ignores it, UBE does too: on a keyword (`Dim% A`), a Sub (`S%`), a label
+    (`L&:`), an Enum member without a value, and built-in procedures (`Len%`, `Abs%`). `$` on a built-in that
+    gives no String is refused, as in VB6 (`Asc$`, `Split$`). `Dim A$` and `Input$` no longer say "not
+    supported yet" for the `$` (Input itself is not supported yet).
 - **0.0.196** (2026-12-15): three places where UBE took what VB6 refuses, or read it differently.
   - `Option Explicit` after the first procedure is refused, as VB6 does; it was accepted.
   - A module with two `Attribute VB_Name` lines is named by the last one, as in VB6; UBE used the first.

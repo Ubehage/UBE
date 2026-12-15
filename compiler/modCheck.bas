@@ -650,12 +650,144 @@ Public Function CheckModule(Unit As SourceUnit) As Boolean
   Dim Scope As NameScope
 
   If ((Unit.Index >= 1) And (Unit.Index <= ScopesCount)) Then
-    CheckModule = CheckProcedures(Unit, Scopes(Unit.Index))
+    If Not CheckProcedures(Unit, Scopes(Unit.Index)) Then Exit Function
   Else
     BuildScope Unit, Scope
-    CheckModule = CheckProcedures(Unit, Scope)
+    If Not CheckProcedures(Unit, Scope) Then Exit Function
   End If
+  CheckModule = CheckTypeCharacters(Unit)
 End Function
+
+'Checks the type characters written on names (A%, F$; VB6), after the checks have found what each name stands
+'for. On the program's own variable, constant, record member, Function or For counter it must be the character
+'of its type (Dim A As Integer: A% fits, A& does not; VB6: Type-declaration character does not match declared
+'data type); a declaration that took its type from one has marked it already (modParser: UseDefaultType).
+'Elsewhere VB6 takes it and ignores it, and so does UBE (owner, 2026-12-10, for constants: "UBE should accept
+'those too. But refuse double typing."; 2026-12-15: "UBE should accept those suffix-characters."): on a Sub
+'(S%), a label (L&:), a keyword (Dim% A: the lexer drops it), the language's procedures and the library's
+'(Len%, Abs%). Only $ on one of those that gives no String is refused (Asc$, Now$), as VB6 does. Returns False
+'after recording an error.
+Private Function CheckTypeCharacters(Unit As SourceUnit) As Boolean
+  Dim Node As Long
+  Dim Token As Long
+  Dim Found As Long
+  Dim Has As Long
+  Dim Wanted As Long
+  Dim IsCompared As Boolean
+
+  For Node = 1 To Unit.NodeCount
+    Token = Unit.Nodes(Node).Token
+    'A For's counter is its Extra (its Next's type character is on it too: modParser, ParseNext).
+    If (Unit.Nodes(Node).Kind = NODE_LOOP) Then
+      If (Unit.Nodes(Node).Flags = LOOP_FOR) Then Token = Unit.Nodes(Node).Extra
+    End If
+    If ((Token >= 1) And (Token <= Unit.TokenCount)) Then
+      If (Unit.Tokens(Token).TypeCharacter > 0) Then
+        'Has: the type it must be the character of; Wanted when it is taken without comparing. A node that
+        'stands for nothing (Link 0) is no use of a name: a call statement (its NODE_CALL decides), the rest of
+        'a name the checks rewrote (NODE_UNUSED); only a name or call of the language itself is held to $.
+        Wanted = TypeCharacterType(Unit, Token)
+        Has = Wanted
+        IsCompared = False
+        Select Case Unit.Nodes(Node).Kind
+          Case NODE_STRING_FUNCTION, NODE_LEN, NODE_ARRAY_BOUND, NODE_VARPTR, NODE_STRPTR, NODE_PEEK, NODE_POKE, NODE_ERR, NODE_WAS_ERROR, NODE_LAST_DLL_ERROR
+            'The compiler's own built-ins: those that give a String keep $ in their name (Mid$), so $ on one of
+            'these is on one that gives a number (Asc$, InStrRev$; VB6: Type-declaration character does not match
+            'declared data type).
+            If (Wanted = TYPE_STRING) Then Has = TYPE_NONE
+          Case NODE_LOOP
+            Found = Unit.Nodes(Node).Link
+            If ((Found > 0) And (Found <= Unit.NodeCount)) Then
+              If IsOwnDeclaration(Unit, Found) Then
+                Has = Unit.Nodes(Found).Flags
+                IsCompared = True
+              End If
+            End If
+          Case NODE_NAME, NODE_CALL, NODE_INDEX, NODE_ASSIGNMENT, NODE_SET, NODE_REDIM, NODE_ERASE, NODE_UNUSED, _
+            NODE_ARRAY_SET, NODE_BYTES_SET, NODE_ARRAY_TAKE
+            Found = Unit.Nodes(Node).Link
+            If ((Found < 0) Or (Found > Unit.NodeCount)) Then Found = 0
+            If (Found <> 0) Then
+              Select Case Unit.Nodes(Found).Kind
+                Case NODE_DIM, NODE_CONST, NODE_FUNCTION, NODE_SUB
+                Case Else
+                  Found = 0
+              End Select
+            End If
+            If (Unit.Nodes(Node).Member <> 0) Then
+              Has = ReferenceType(Unit, Node)
+              IsCompared = True
+            ElseIf (Found = 0) Then
+              'One of the language's own procedures or names (Len%, Now$).
+              If ((Wanted = TYPE_STRING) And ((Unit.Nodes(Node).Kind = NODE_NAME) Or (Unit.Nodes(Node).Kind = NODE_CALL))) Then Has = TYPE_NONE
+            ElseIf (Unit.Nodes(Found).Kind = NODE_SUB) Then
+              'A Sub (S%): VB6 ignores it.
+            ElseIf IsOwnDeclaration(Unit, Found) Then
+              Has = ReferenceType(Unit, Node)
+              IsCompared = True
+            ElseIf (Wanted = TYPE_STRING) Then
+              'The library's: $ only on one that gives a String, not an array of them (Split$: VB6 has none).
+              If ((ReferenceType(Unit, Node) <> TYPE_STRING) Or (ArrayCallValue(Unit, Node) <> 0)) Then Has = TYPE_NONE
+            End If
+        End Select
+        If (Has <> Wanted) Then
+          ReportTypeCharacter Unit, Token, Has
+          Exit Function
+        End If
+        'Marked only once compared with a declaration: another node of the same token is checked as well.
+        If IsCompared Then ConfirmTypeCharacter Unit, Token
+      End If
+    End If
+  Next Node
+  CheckTypeCharacters = True
+End Function
+
+'Tells whether a declaration (a Dim, constant or Function the checks found for a name) is the program's own:
+'not the library's (in a library module, or copied from one: FirstLibrary) and not one of the language's
+'constants (vbCrLf: under no node).
+Private Function IsOwnDeclaration(Unit As SourceUnit, ByVal Found As Long) As Boolean
+  Dim Node As Long
+
+  If ((Unit.FirstLibrary > 0) And (Unit.Index >= Unit.FirstLibrary)) Then Exit Function
+  Node = Found
+  Do While (Node <> 0)
+    If (Node = Unit.Root) Then
+      IsOwnDeclaration = True
+      Exit Function
+    End If
+    If (Unit.Nodes(Node).Kind = NODE_FOREIGN) Then
+      IsOwnDeclaration = ((Unit.FirstLibrary <= 0) Or (Unit.Nodes(Node).Flags < Unit.FirstLibrary))
+      Exit Function
+    End If
+    Node = Unit.Nodes(Node).Parent
+  Loop
+End Function
+'Records the error for a type character on a name (Token) that does not fit: Has is the type of what the name
+'stands for, or TYPE_NONE for one of the language's procedures that gives no String, under $.
+Private Sub ReportTypeCharacter(Unit As SourceUnit, ByVal Token As Long, ByVal Has As Long)
+  Dim Name As String
+  Dim Wanted As Long
+  Dim Text As String
+
+  Name = TokenText(Unit, Token)
+  Wanted = TypeCharacterType(Unit, Token)
+  Select Case Has
+    Case TYPE_BYTE, TYPE_INTEGER, TYPE_LONG, TYPE_LONGLONG, TYPE_LONG128, TYPE_LONGPTR, TYPE_BOOLEAN, TYPE_STRING, TYPE_SINGLE, TYPE_DOUBLE, TYPE_CURRENCY, TYPE_DATE
+      Text = Name & " is " & TypeTitle(Has, True) & ", and " & TypeCharacterText(Wanted) & " is the type character of " & TypeTitle(Wanted, True) & "; write " & Name
+      If (Len(TypeCharacterText(Has)) > 0) Then Text = Text & " or " & Name & TypeCharacterText(Has)
+      Text = Text & " (VB6: Type-declaration character does not match declared data type)."
+    Case TYPE_NONE
+      Text = Name & " gives no String, so it takes no " & TypeCharacterText(Wanted) & "; write " & Name & " without it."
+      If (Wanted = TYPE_STRING) Then
+        Text = Text & " Of the built-in functions, these take $: Mid$, Left$, Right$, Chr$, ChrW$, ChrA$, String$, Hex$, Oct$, Str$, UCase$, LCase$, " & _
+          "Trim$, LTrim$, RTrim$, Space$, StrReverse$, Replace$, Environ$, Command$, Format$, Error$, Date$ and Time$."
+      End If
+    Case Else
+      Text = Name & " is not " & TypeTitle(Wanted, True) & ", so it takes no " & TypeCharacterText(Wanted) & "; write " & Name & _
+        " (VB6: Type-declaration character does not match declared data type)."
+  End Select
+  SetErrorAt Unit, Token, Text
+End Sub
 
 'Checks each procedure of a unit (CheckModule) with the unit's Scope; a library procedure whose statements are
 'not read yet waits until the program needs it (CheckLibraryBody). Returns False after recording an error.
@@ -9639,8 +9771,8 @@ Private Function CheckDim(Unit As SourceUnit, Names As NameTable, ByVal Procedur
     'right after it (Const F! = 0.5, Const K@ = 1.5; ParseConst refused both).
     If TokenIs(Unit, (Unit.Nodes(Node).Token + 1), "as") Then
       If Not ResolveType(Unit, Node, (Unit.Nodes(Node).Token + 2)) Then Exit Function
-    ElseIf (TypeCharacterType(Unit, (Unit.Nodes(Node).Token + 1)) > TYPE_NONE) Then
-      Unit.Nodes(Node).Flags = TypeCharacterType(Unit, (Unit.Nodes(Node).Token + 1))
+    ElseIf (TypeCharacterType(Unit, Unit.Nodes(Node).Token) > TYPE_NONE) Then
+      Unit.Nodes(Node).Flags = TypeCharacterType(Unit, Unit.Nodes(Node).Token)
     End If
   ElseIf Not ResolveType(Unit, Node, Unit.Nodes(Node).Extra) Then
     Exit Function

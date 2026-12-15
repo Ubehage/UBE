@@ -1,4 +1,3 @@
-# A type character on a variable's name (Dim A%) is not supported yet; before: "The character % cannot be used here".
-compiler-exit = 1
-message = {source}(6,8): error:
-message = The type character % on A is not supported yet
+# A type character on a variable's name (Dim A%) gives its type, as in VB6 (unsupported before 0.0.197; T34).
+compiler-exit = 0
+program-exit = 0

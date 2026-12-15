@@ -1,4 +1,5 @@
 Const F! = 0.5
 Sub Main()
-  Console.WriteLine F!
+  Console.Show
+  Console.WriteLine F! & " " & TypeName(F!)
 End Sub
