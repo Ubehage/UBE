@@ -1,5 +1,10 @@
 UBE: list of changes, newest first.
 
+- **0.0.198** (2026-12-15): `&&` (LongLong) on names, as on numbers.
+  - `Dim A&&`, `Const C&& = 5`, a parameter `P&&` and `Function F&&()` are LongLongs, and a LongLong may be
+    written with `&&` where it is used (`A&& = 5`, `For I&& = 1 To 2 ... Next I&&`). `&&` on a name of
+    another type is refused, as the other type characters are. Before, `Dim A&&` gave "Nothing more was
+    expected on this line".
 - **0.0.197** (2026-12-15): type characters on every name, as in VB6.
   - `Dim A%`, `Dim Arr%(3)`, a parameter `P$`, `Function F$()`, `Property Get P$()` and
     `Declare Function GetTickCount& Lib ...` take their type from the character (`%` Integer, `&` Long,

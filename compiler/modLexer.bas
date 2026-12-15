@@ -13,6 +13,7 @@ Public Sub ScanTokens(Unit As SourceUnit)
   Dim Code As Long
   Dim Start As Long
   Dim TypeCode As Long
+  Dim CharacterLength As Long
 
   Line = 1
   AtLineStart = True
@@ -89,7 +90,9 @@ Public Sub ScanTokens(Unit As SourceUnit)
           Loop
           'A type character right after the name (A%, F$, Const F! = 0.5) gives its type; it is not part of the
           'name, and the token keeps it (TypeCharacter). $ is part of the name of UBE's string functions (Mid$).
+          '&& is UBE's for a LongLong (A&&), as on numbers (5&&), where the name ends after it as after &.
           TypeCode = TYPE_NONE
+          CharacterLength = 1
           If (Position < Unit.TextLength) Then
             If (Unit.Text(Position) = 36&) Then
               If IsDollarName(FoldName(CodePointsToText(Unit.Text, Start, (Position - Start)))) Then
@@ -99,6 +102,9 @@ Public Sub ScanTokens(Unit As SourceUnit)
               End If
             ElseIf IsTypeCharacterAfterName(Unit, Position) Then
               TypeCode = TypeOfCharacter(Unit.Text(Position))
+            ElseIf IsLongLongAfterName(Unit, Position) Then
+              TypeCode = TYPE_LONGLONG
+              CharacterLength = 2
             End If
           End If
           AddToken Unit, TOKEN_NAME, Start, (Position - Start), Line, ((Start - LineStart) + 1)
@@ -110,7 +116,7 @@ Public Sub ScanTokens(Unit As SourceUnit)
             If (TypeCode <> TYPE_NONE) Then
               'On a keyword VB6 takes it and ignores it (Dim% A, If% X Then, Len%("x"); measured 2026-12-15).
               If Not IsKeyword(FoldName(CodePointsToText(Unit.Text, Start, (Position - Start)))) Then Unit.Tokens(Unit.TokenCount).TypeCharacter = TypeCode
-              Position = (Position + 1)
+              Position = (Position + CharacterLength)
             End If
           End If
         Else
@@ -446,6 +452,14 @@ Private Function IsTypeCharacterAfterName(Unit As SourceUnit, ByVal Position As 
           IsTypeCharacterAfterName = True
       End Select
   End Select
+End Function
+
+'Tells whether the characters at Position, right after a name, are UBE's type character && (A&& = 5, Dim A&&):
+'&& where the name ends after it (as IsTypeCharacterAfterName for &).
+Private Function IsLongLongAfterName(Unit As SourceUnit, ByVal Position As Long) As Boolean
+  If ((Position + 1) >= Unit.TextLength) Then Exit Function
+  If ((Unit.Text(Position) <> 38&) Or (Unit.Text(Position + 1) <> 38&)) Then Exit Function
+  IsLongLongAfterName = IsTypeCharacterAfterName(Unit, (Position + 1))
 End Function
 
 'Returns the type a type character gives (% Integer, & Long, ! Single, # Double, @ Currency, $ String).

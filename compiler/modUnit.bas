@@ -1166,7 +1166,7 @@ Public Function TokenIsKeyword(Unit As SourceUnit, ByVal Token As Long) As Boole
 End Function
 
 'Returns the type that the type character on a name token gives (A%, F$, Const F! = 0.5): TYPE_INTEGER (%),
-'TYPE_LONG (&), TYPE_SINGLE (!), TYPE_DOUBLE (#), TYPE_STRING ($), TYPE_CURRENCY (@); TYPE_NONE when it has none.
+'TYPE_LONG (&), TYPE_LONGLONG (&&), TYPE_SINGLE (!), TYPE_DOUBLE (#), TYPE_STRING ($), TYPE_CURRENCY (@); TYPE_NONE when it has none.
 Public Function TypeCharacterType(Unit As SourceUnit, ByVal Token As Long) As Long
   If ((Token < 1) Or (Token > Unit.TokenCount)) Then Exit Function
   TypeCharacterType = Abs(Unit.Tokens(Token).TypeCharacter)
@@ -1190,6 +1190,8 @@ Public Function TypeCharacterText(ByVal TypeCode As Long) As String
       TypeCharacterText = "%"
     Case TYPE_LONG
       TypeCharacterText = "&"
+    Case TYPE_LONGLONG
+      TypeCharacterText = "&&"
     Case TYPE_SINGLE
       TypeCharacterText = "!"
     Case TYPE_DOUBLE
