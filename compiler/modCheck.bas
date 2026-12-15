@@ -7,9 +7,9 @@ Private Const MAX_RECORD_SIZE As Long = 2147483632  'the most bytes a record may
 Private Const MAX_CONSTANT_STRING As Long = 1048576   'the most characters a String constant may have
 'What a String can do so far, for messages.
 'Why a String is refused where it stands (the owner's rule of 2026-12-09, LANGUAGE.md "Strings"): it becomes a
-'number only when it is stored.
-Private Const STRING_USES As String = "a String becomes a number only when it is stored in a number variable (N = S; LANGUAGE.md, " & _
-  "Strings). VB6 would read it as a number here when the program runs."
+'number only when it is stored. The text names no document: users do not have LANGUAGE.md.
+Private Const STRING_USES As String = "a String becomes a number only when it is stored in a number variable (N = S). VB6 " & _
+  "would read it as a number here when the program runs."
 
 'The variables a procedure has declared so far, found by name: an open-addressing hash table.
 Private Type NameTable
