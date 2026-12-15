@@ -514,6 +514,7 @@ Public Type SourceUnit
   ReferenceStop As Long   'the parser: the name of an array whose ( is a ReDim's bounds, not its element (ReDim X(2).A(5)), else 0
   ArrayBase As Long       'the lower bound of the module's arrays where they leave it out: 0, or 1 after Option Base 1
   BaseToken As Long       'the token of the module's Option Base (0 while there is none)
+  ConsoleToken As Long    'the token of the module's Option Console (0 while there is none; modCompiler checks where)
   FirstArray As Long      'the name token of the module's first array, a Type's member included (0 while there is none)
   ErrorText As String     'the first error; "" while there is none
   ErrorLine As Long       '0 when the error names no place in the file

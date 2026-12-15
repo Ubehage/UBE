@@ -116,6 +116,19 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
     Exit Function
   End If
 
+  'Option Console (owner, 2026-12-15): makes a program of a single .bas file a console program; in a project
+  '(the library is one) Console=Yes does that, and Option Console is refused.
+  For Index = 1 To Count
+    If (Units(Index).ConsoleToken <> 0) Then
+      If (IsProjectPath(SourcePath) Or (Index > ModuleCount)) Then
+        SetErrorAt Units(Index), Units(Index).ConsoleToken, "Option Console works only in a program of a single .bas file; in a project, Console=Yes in the project file makes a console program."
+        CompileProgram = Rejected(Units(Index))
+        Exit Function
+      End If
+      Project.IsConsole = True
+    End If
+  Next Index
+
   'The objects of the classes that have one under their own name (VB_PredeclaredId), in hidden modules: the
   'program's after the program's modules, the library's after the library's.
   Index = AddPredeclaredObjects(Units, 1, ModuleCount, Count)

@@ -258,7 +258,7 @@ Private Sub ParseAttribute(Unit As SourceUnit)
   Call ExpectLineEnd(Unit)
 End Sub
 
-'Parses Option Explicit, which is always on in UBE, and Option Base 0 or 1: the lower bound of the module's
+'Parses Option Explicit, which is always on in UBE, Option Console (UBE's own), and Option Base 0 or 1: the lower bound of the module's
 'arrays where they leave it out, but not of the arrays in a Type (VB6, measured 2026-12-09). Option Base comes
 'once, before the module's first array and its first procedure. AfterProcedure tells whether a procedure came
 'before.
@@ -293,8 +293,24 @@ Private Sub ParseOption(Unit As SourceUnit, ByVal AfterProcedure As Boolean)
     SetErrorAt Unit, Unit.Cursor, "Option Base can only be 0 or 1 (VB6: Expected: 0 or 1)."
     Exit Sub
   End If
+  'Option Console (owner, 2026-12-15): a single .bas file is made a console program (modCompiler, which refuses
+  'it in a project); once, before the first procedure, as VB6 has Option Base.
+  If TokenIs(Unit, Unit.Cursor, "console") Then
+    If AfterProcedure Then
+      SetErrorAt Unit, Token, "Option Console must come before the first Sub or Function; only comments may come after them."
+      Exit Sub
+    End If
+    If (Unit.ConsoleToken <> 0) Then
+      SetErrorAt Unit, Token, "This module already has an Option Console, on line " & CStr(Unit.Tokens(Unit.ConsoleToken).Line) & " (VB6: Duplicate Option statement)."
+      Exit Sub
+    End If
+    Unit.ConsoleToken = Token
+    Call TakeToken(Unit)
+    Call ExpectLineEnd(Unit)
+    Exit Sub
+  End If
   If Not TokenIs(Unit, Unit.Cursor, "explicit") Then
-    SetErrorAt Unit, Unit.Cursor, "Only Option Explicit and Option Base are supported yet."
+    SetErrorAt Unit, Unit.Cursor, "Only Option Explicit, Option Base and Option Console are supported yet."
     Exit Sub
   End If
   Call TakeToken(Unit)

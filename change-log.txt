@@ -1,5 +1,10 @@
 UBE: list of changes, newest first.
 
+- **0.0.183** (2026-12-15): `Option Console` makes a program of a single .bas file a console program, as
+  `Console=Yes` does for a project: started from cmd or PowerShell it writes and reads there. It goes with the
+  other Option lines, before the first procedure, once. In a module of a project it is refused (use
+  `Console=Yes`). Without it a single .bas file is still a windowed program, as before.
+
 - **0.0.182** (2026-12-15): a Variant keeps its value while one of its elements is passed ByRef, as in VB6:
   with `Touch V(2)` running, `V = 5`, `V = Empty`, `Set V = Nothing`, `V = Array(...)`, `V = W` or a store
   through another ByRef parameter is error 10, and V's array stays as it was. Until now the value was stored
