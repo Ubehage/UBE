@@ -6,8 +6,10 @@ Option Explicit
 Private Const MAX_RECORD_SIZE As Long = 2147483632  'the most bytes a record may have: 2 GB less 16 (VB6: 64K)
 Private Const MAX_CONSTANT_STRING As Long = 1048576   'the most characters a String constant may have
 'What a String can do so far, for messages.
-Private Const STRING_USES As String = "so far a String can be stored in a String (S = ""text"", S = T & ""x""), measured (Len), joined (&), " & _
-  "compared with another String, and passed to VarPtr."
+'Why a String is refused where it stands (the owner's rule of 2026-12-09, LANGUAGE.md "Strings"): it becomes a
+'number only when it is stored.
+Private Const STRING_USES As String = "a String becomes a number only when it is stored in a number variable (N = S; LANGUAGE.md, " & _
+  "Strings). VB6 would read it as a number here when the program runs."
 
 'The variables a procedure has declared so far, found by name: an open-addressing hash table.
 Private Type NameTable
@@ -5599,9 +5601,15 @@ Private Function ArrayVarType(Unit As SourceUnit, ByVal Source As Long, ByVal To
   ArrayVarType = (ArrayVarType + VARIANT_ARRAY)
 End Function
 
-'Records that Empty or Null (Node, made a plain 0) stands where no Variant takes it.
+'Records that Empty or Null (Node, made a plain 0) stands where no Variant takes it. Null is refused for good there:
+'VB6 fails on it when the program runs (owner, 2026-12-15, LANGUAGE.md); Empty is a gap (VB6 reads it as 0 or "").
 Private Sub ReportEmptyOrNull(Unit As SourceUnit, ByVal Node As Long)
-  SetErrorAt Unit, Unit.Nodes(Node).Token, TokenText(Unit, Unit.Nodes(Node).Token) & " can only be stored into a Variant so far."
+  If TokenIs(Unit, Unit.Nodes(Node).Token, "null") Then
+    SetErrorAt Unit, Unit.Nodes(Node).Token, "Null can only be stored into a Variant or passed for a Variant parameter; written anywhere else " & _
+      "it is refused (where VB6 needs a value of another type, it fails there with Invalid use of Null, error 94)."
+  Else
+    SetErrorAt Unit, Unit.Nodes(Node).Token, TokenText(Unit, Unit.Nodes(Node).Token) & " can only be stored into a Variant so far."
+  End If
 End Sub
 
 'Tells whether an expression node is the word Empty or Null alone (not a name the program declared).
@@ -8794,7 +8802,7 @@ Private Function MakeVariantItem(Unit As SourceUnit, ByVal CallNode As Long, ByV
       ReportRecordValue Unit, FirstToken(Unit, Top), ReferenceRecord(Unit, Top)
       Exit Function
     ElseIf IsStringNode(Unit, Top) Then
-      SetErrorAt Unit, ExpressionStart(Unit, Top), "A String as an index is not supported yet; give a number."
+      SetErrorAt Unit, ExpressionStart(Unit, Top), "A String as an index is refused: " & STRING_USES
       Exit Function
     End If
     Argument = Unit.Nodes(Argument).NextSibling
@@ -10793,11 +10801,11 @@ Private Function CheckStringUses(Unit As SourceUnit, Scope As NameScope, ByVal F
       End If
       If Not Allowed Then
         If (Unit.Nodes(Node).Kind = NODE_STRING) Then
-          SetErrorAt Unit, Unit.Nodes(Node).Token, "Using a string in quotes here is not supported yet; " & STRING_USES
+          SetErrorAt Unit, Unit.Nodes(Node).Token, "A string in quotes is refused here: " & STRING_USES
         ElseIf (Unit.Nodes(Node).Kind = NODE_NAME) Then
-          SetErrorAt Unit, FirstToken(Unit, Node), TokenText(Unit, Unit.Nodes(Node).Token) & " is a String; using a String here is not supported yet; " & STRING_USES
+          SetErrorAt Unit, FirstToken(Unit, Node), TokenText(Unit, Unit.Nodes(Node).Token) & " is a String, refused here: " & STRING_USES
         Else
-          SetErrorAt Unit, ExpressionStart(Unit, Node), "This gives a String; using a String here is not supported yet; " & STRING_USES
+          SetErrorAt Unit, ExpressionStart(Unit, Node), "This gives a String, refused here: " & STRING_USES
         End If
         Exit Function
       End If
