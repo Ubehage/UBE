@@ -126,6 +126,12 @@ Private Type EmitState
   VariantTemps As String 'the Variants of its arguments (%v<node>), each with a space before it: their objects end on its error exits
   LockSlots As String    'the lock slots of the expression being written (%lk<node>), each with a space before it
   SlotsMade As String    'every slot of the procedure, each between spaces
+  'A temporary String's slot is emptied at the start of the statement that uses it, not in the entry block: a
+  'store in the entry block made LLVM's mem2reg cost time in proportion to the whole procedure for each slot, so
+  'a long procedure compiled in time growing with the square of its length (measured 2026-12-15, T34 b3).
+  StatementLine As Long     'the label line of the statement being written (0: none, then the entry block)
+  StatementInits As String  'the stores that empty its slots, written into that line when the next statement starts
+  SlotStatements As String  'each temporary slot with the line where it is emptied (<slot>@<line>, 0 for the entry block), between spaces
   FreeName As String     'the IR name of the library's StringFree, once known
   'Temporary objects (a New or a Function's object in an expression, a copy passed ByRef): each lives in a slot
   'of the procedure (%o<node>, an i64, 0 when empty) that holds one reference, given back when the next
@@ -334,6 +340,7 @@ Private Sub EmitModuleProcedure(Unit As SourceUnit, State As EmitState, ByVal No
   Dim First As Long
   Dim Depths As Long
   Dim Frees As String
+  Dim Lines As Long
 
   If ((Unit.Nodes(Node).Kind <> NODE_SUB) And (Unit.Nodes(Node).Kind <> NODE_FUNCTION)) Then Exit Sub
   If State.Emitted(Node) Then Exit Sub
@@ -347,13 +354,16 @@ Private Sub EmitModuleProcedure(Unit As SourceUnit, State As EmitState, ByVal No
   State.SetsRaising = False
   EmitProcedure Unit, State, Node, TokenIs(Unit, Unit.Nodes(Node).Extra, "main")
   DropUnusedExits State, First
+  'The size of its IR as it was before an error exit called @ube.seterror (one line for five: SetErrorCalls),
+  'which is what StackSlack and LARGE_BODY were measured with.
+  Lines = ((State.Count - First) + (4 * SetErrorCalls(State, First)))
   If (State.DepthCount > Depths) Then
-    State.DepthSlack(State.DepthCount) = StackSlack(State.Count - First)
+    State.DepthSlack(State.DepthCount) = StackSlack(Lines)
     Frees = " "
     State.DepthRaises(State.DepthCount) = (State.SetsRaising Or CallsMayRaise(State, First, State.Count, False, Frees))
     State.DepthFrees(State.DepthCount) = Frees
   End If
-  If ((State.Count - First) > LARGE_BODY) Then
+  If (Lines > LARGE_BODY) Then
     If ((Left$(State.Lines(First), 16) = "define internal ") And (Right$(State.Lines(First), 2) = " {") And (InStr(State.Lines(First), " noinline {") = 0)) Then
       State.Lines(First) = Left$(State.Lines(First), Len(State.Lines(First)) - 2) & " noinline {"
     End If
@@ -524,6 +534,7 @@ Public Function EmitShared(ByVal UsesDivide As Boolean) As String
   AddLine State, "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)"
   AddLine State, "declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)"
   EmitStringFreeRoutine State
+  EmitSetErrorRoutine State
   If UsesDivide Then
     EmitDivideRoutine State
     EmitDivide128Routine State
@@ -2515,6 +2526,9 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   State.VariantTemps = ""
   State.LockSlots = ""
   State.SlotsMade = " "
+  State.StatementLine = 0
+  State.StatementInits = ""
+  State.SlotStatements = " "
   State.ResultPlaces = " "
   State.LargePlaces = " "
   State.LargeLine = 0
@@ -2587,6 +2601,7 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
     Statement = Unit.Nodes(Statement).NextSibling
   Loop
   EmitStatements Unit, State, Procedure
+  FlushStatementInits State
   If (State.LargeLine <> 0) Then State.Lines(State.LargeLine) = LargePlacesText(Unit, State, Procedure, IsMain)
   State.LargeLine = 0
   State.Lines(State.EntryLine) = State.EntryAllocas
@@ -3957,8 +3972,8 @@ Private Function CallsMayRaise(State As EmitState, ByVal First As Long, ByVal Fi
         Callee = Mid$(State.Lines(Line), (InStrRev(State.Lines(Line), "ptr @") + 4))
         Callee = Left$(Callee, (InStr(Callee & ")", ")") - 1))
         If (InStr(Frees, " " & Callee & ".frame ") = 0) Then Frees = Frees & Callee & ".frame "
-      ElseIf ((Left$(Callee, 11) = "@ube.array.") Or (Callee = "@ube.divide") Or (Callee = "@ube.divide128") Or(Left$(Callee, 10) = "@ube.heap.") Or (Left$(Callee, 13) = "@ube.library.") Or (Callee = "@ube.obj.addref") Or (Callee = "@ube.obj.release")) Then
-        'Never sets it, or puts it back as it was.
+      ElseIf ((Left$(Callee, 11) = "@ube.array.") Or (Callee = "@ube.divide") Or (Callee = "@ube.divide128") Or(Left$(Callee, 10) = "@ube.heap.") Or (Left$(Callee, 13) = "@ube.library.") Or (Callee = "@ube.obj.addref") Or (Callee = "@ube.obj.release") Or (Callee = "@ube.seterror")) Then
+        'Never sets it, or puts it back as it was (@ube.seterror sets Err, not the raising flag).
       ElseIf IsProcedureName(Callee) Then
         If AfterCall Then
           If (InStr(Frees, " " & Callee & ".frame ") = 0) Then Frees = Frees & Callee & ".frame "
@@ -4341,15 +4356,48 @@ Private Function EmitLibraryCall(Unit As SourceUnit, State As EmitState, ByVal M
   EmitRaisedCheck State, Temp, Prefix, " " & FrameName(Unit, Procedure) & " "
 End Function
 
-'Makes a slot for a temporary String (Name: %c<node>, maybe with .l or .r), empty at the procedure's start,
-'and adds it to the slots of the expression being written (freed by its error exits).
+'Makes a slot for a temporary String (Name: %c<node>, maybe with .l or .r), and adds it to the slots of the
+'expression being written (freed by its error exits). Its alloca is in the entry block; it is emptied at the
+'start of the statement being written (StatementLine), or in the entry block outside a statement. A slot is
+'empty again after every use and every error exit, so emptying it where its statement starts changes nothing
+'but LLVM's time. A slot used again from another statement is emptied in the entry block too, as before.
 Private Sub AddTempSlot(State As EmitState, ByVal Name As String)
   If (InStr(State.SlotsMade, " " & Name & " ") = 0) Then
     State.SlotsMade = State.SlotsMade & Name & " "
-    State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Name & " = alloca i64" & vbLf & "  store i64 0, ptr " & Name
+    State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Name & " = alloca i64"
     AddFrame State, 16
+    If (State.StatementLine <> 0) Then
+      If (Len(State.StatementInits) > 0) Then State.StatementInits = State.StatementInits & vbLf
+      State.StatementInits = State.StatementInits & "  store i64 0, ptr " & Name
+    Else
+      State.EntryAllocas = State.EntryAllocas & vbLf & "  store i64 0, ptr " & Name
+    End If
+    State.SlotStatements = State.SlotStatements & Name & "@" & CStr(State.StatementLine) & " "
+  ElseIf (InStr(State.SlotStatements, " " & Name & "@" & CStr(State.StatementLine) & " ") = 0) Then
+    If (InStr(State.SlotStatements, " " & Name & "@0 ") = 0) Then
+      State.EntryAllocas = State.EntryAllocas & vbLf & "  store i64 0, ptr " & Name
+      State.SlotStatements = State.SlotStatements & Name & "@0 "
+    End If
   End If
   State.TempSlots = State.TempSlots & " " & Name
+End Sub
+
+'Notes the label line of the statement that starts (the last line written), for the stores that empty its
+'temporary slots (AddTempSlot); the statement before gets its stores first. They go into the label's own line,
+'so the count of lines, which StackSlack reads, stays as it was.
+Private Sub StartStatementInits(State As EmitState)
+  FlushStatementInits State
+  State.StatementLine = (State.Count - 1)
+End Sub
+
+'Writes the stores that empty the slots of the statement just written after its label, and ends the
+'statement: slots made after this, outside a statement, are emptied in the entry block.
+Private Sub FlushStatementInits(State As EmitState)
+  If ((State.StatementLine <> 0) And (Len(State.StatementInits) > 0)) Then
+    State.Lines(State.StatementLine) = State.Lines(State.StatementLine) & vbLf & State.StatementInits
+  End If
+  State.StatementLine = 0
+  State.StatementInits = ""
 End Sub
 
 'Frees the temporary String in a slot (none when it is 0) and empties the slot, without the checks of a
@@ -5687,6 +5735,9 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
   Node = Unit.Nodes(Procedure).FirstChild
   Do
     If (Node = 0) Then
+      'What follows (a loop's next round, the next branch's or Case's test, an End With) is no statement of
+      'its own: its slots are emptied in the entry block.
+      FlushStatementInits State
       If (Container = Procedure) Then Exit Do
       'The block's last statement is done: its temporary objects end.
       EmitObjectTempsDone State
@@ -5740,6 +5791,7 @@ Private Sub EmitStatements(Unit As SourceUnit, State As EmitState, ByVal Procedu
       EmitObjectTempsDone State
       AddLine State, "  br label %" & Label
       AddLine State, Label & ":"
+      StartStatementInits State
       State.RetryLabel = Label
       Select Case Unit.Nodes(Node).Kind
         Case NODE_ASSIGNMENT
@@ -6391,17 +6443,37 @@ Private Sub EmitReleaseTemps(State As EmitState, ByVal Slots As String)
   Loop
 End Sub
 
-'Writes a run-time error: its number goes into the context (Err), and WasError's flag is set. A description
-'of the program's own ends: the error has its standard text.
+'Writes a run-time error: its number goes into the context (Err), and WasError's flag is set; a description
+'of the program's own ends, so the error has its standard text. It is a call of @ube.seterror (EmitShared), not
+'the stores themselves: with the stores in every error exit, LLVM's DSE walked from each of them once a chain
+'of procedures was inlined into one, and stack-chain-long took 27 s (measured 2026-12-15, T34 b3).
 Private Sub EmitSetError(State As EmitState, ByVal Number As Long)
-  Dim Flag As String
+  AddLine State, "  call void @ube.seterror(ptr %ctx, i32 " & CStr(Number) & ")"
+End Sub
 
-  Flag = NewTemp(State)
-  AddLine State, "  store i32 " & CStr(Number) & ", ptr %ctx"
-  AddLine State, "  " & Flag & " = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_WAS_ERROR)
-  AddLine State, "  store i8 1, ptr " & Flag
-  AddLine State, "  " & Flag & ".text = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HAS_TEXT)
-  AddLine State, "  store i8 0, ptr " & Flag & ".text"
+'Returns how many calls of @ube.seterror the lines from First on have (EmitSetError writes one line where it
+'wrote five before).
+Private Function SetErrorCalls(State As EmitState, ByVal First As Long) As Long
+  Dim Line As Long
+
+  For Line = First To (State.Count - 1)
+    If (InStr(State.Lines(Line), "@ube.seterror(") > 0) Then SetErrorCalls = (SetErrorCalls + 1)
+  Next Line
+End Function
+
+'Writes @ube.seterror(ctx, number) for EmitSetError: Err's number, WasError's flag set, no description of the
+'program's own. Never inlined, and cold: it is called only on the way to an error.
+Private Sub EmitSetErrorRoutine(State As EmitState)
+  AddLine State, ""
+  AddLine State, "define internal void @ube.seterror(ptr %ctx, i32 %number) noinline cold nounwind {"
+  AddLine State, "entry:"
+  AddLine State, "  store i32 %number, ptr %ctx"
+  AddLine State, "  %flag = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_WAS_ERROR)
+  AddLine State, "  store i8 1, ptr %flag"
+  AddLine State, "  %text = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HAS_TEXT)
+  AddLine State, "  store i8 0, ptr %text"
+  AddLine State, "  ret void"
+  AddLine State, "}"
 End Sub
 
 'Writes the save of the program's Err (its number, WasError's flag, whether it has a description of its own)

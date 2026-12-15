@@ -1,5 +1,12 @@
 UBE: list of changes, newest first.
 
+- **0.0.201** (2026-12-16): long procedures and long chains of procedures compile much faster.
+  - A procedure with many Strings made in its statements took time growing with the square of its length in
+    LLVM: 2000 such statements took 35 s, now 7 to 12 s. Each String's temporary place is now emptied where its
+    statement starts instead of at the procedure's start.
+  - A run-time error is now set by one shared routine instead of three writes in every place an error can
+    happen. A chain of 400 procedures (stack-chain-long) took 23 s, now 8 s.
+  - New case long-procedure-strings; stack-chain-long now has a time limit.
 - **0.0.200** (2026-12-16): the compiler built by VB6 (the seed) no longer crashes now and then on a program
   with a class that uses itself (a variable of its own type, or Me).
   - It was built with VB6's "Assume No Aliasing", and it passes such a class to itself twice while it copies
