@@ -44,6 +44,8 @@
 #                    so running out of memory can be tested without touching the PC's own; its output is not
 #                    read then (program-output cannot be used with it). It gets no standard handles: a windowed
 #                    program (no Console=Yes) that shows the console would open a console window.
+#   temp-leftovers = yes   work folders that stopped compilers left in the system's temporary folder are planted
+#                    first: the compiler must remove the one of an ended process and keep the others
 #   time-limit     = <milliseconds the compiler may take>                              (default: 20000)
 #   library        = repository | none | <folder in the case folder>                  (default: repository)
 #                    the library the compiler finds: the repository's std-lib folder, none at all, or the
@@ -63,6 +65,16 @@ param(
     [int]$Shards = 1,
     [switch]$TimedOnly          # with -Shard: only the cases with a time-limit of their own, and no never-crash test
 )
+# Removes what copies of this script that were stopped left in the system's temporary folder (their work folders
+# and result files carry their process's number): only those whose process has ended.
+function Remove-LeftTestFiles {
+    foreach ($item in (Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Filter 'ube-tests-*' -ErrorAction SilentlyContinue)) {
+        if ($item.Name -notmatch '^ube-tests-(shard-)?(\d+)-[0-9a-f]{32}(\.txt)?$') { continue }
+        if (Get-Process -Id ([int]$Matches[2]) -ErrorAction SilentlyContinue) { continue }
+        Remove-Item -LiteralPath $item.FullName -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+if ($Shard -lt 0) { Remove-LeftTestFiles }
 if ($Shard -lt 0 -and $Jobs -le 0) { $Jobs = [Math]::Min(20, [Math]::Max(1, [int]$env:NUMBER_OF_PROCESSORS)) }
 if ($Shard -lt 0 -and $Jobs -gt 1) {
     # Starts the copies, waits for all of them and adds up what they report (their SHARD line); their FAIL
@@ -72,7 +84,7 @@ if ($Shard -lt 0 -and $Jobs -gt 1) {
     $outputs = @(); $processes = @()
     $wall = [Diagnostics.Stopwatch]::StartNew()
     for ($i = 0; $i -lt $Jobs; $i++) {
-        $out = Join-Path ([IO.Path]::GetTempPath()) ('ube-tests-shard-' + [guid]::NewGuid().ToString('N') + '.txt')
+        $out = Join-Path ([IO.Path]::GetTempPath()) ('ube-tests-shard-' + $PID + '-' + [guid]::NewGuid().ToString('N') + '.txt')
         $arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $script + '" -Compiler "' + $compilerPath + '" -NeverCrashSeed ' + $NeverCrashSeed + ' -Shard ' + $i + ' -Shards ' + $Jobs
         if ($Cases -ne '') { $arguments += ' -Cases "' + (Resolve-Path $Cases).Path + '"' }
         if ($Only -ne '') { $arguments += ' -Only "' + $Only + '"' }
@@ -81,7 +93,7 @@ if ($Shard -lt 0 -and $Jobs -gt 1) {
     }
     foreach ($process in $processes) { $process.WaitForExit() }
     # Then the speed tests (cases with a time-limit of their own), alone, so the others do not slow them.
-    $out = Join-Path ([IO.Path]::GetTempPath()) ('ube-tests-shard-' + [guid]::NewGuid().ToString('N') + '.txt')
+    $out = Join-Path ([IO.Path]::GetTempPath()) ('ube-tests-shard-' + $PID + '-' + [guid]::NewGuid().ToString('N') + '.txt')
     $arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $script + '" -Compiler "' + $compilerPath + '" -NeverCrashSeed ' + $NeverCrashSeed + ' -Shard 0 -Shards 1 -TimedOnly'
     if ($Cases -ne '') { $arguments += ' -Cases "' + (Resolve-Path $Cases).Path + '"' }
     if ($Only -ne '') { $arguments += ' -Only "' + $Only + '"' }
@@ -120,7 +132,7 @@ $ErrorActionPreference = 'Stop'
 if ($Cases -eq '') { $Cases = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'cases' }
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
 $Compiler = (Resolve-Path $Compiler).Path
-$Work = Join-Path ([IO.Path]::GetTempPath()) ('ube-tests-' + [guid]::NewGuid().ToString('N'))
+$Work = Join-Path ([IO.Path]::GetTempPath()) ('ube-tests-' + $PID + '-' + [guid]::NewGuid().ToString('N'))
 
 # A program that crashes must never open a window on the desktop: Windows Error Reporting's box is turned off
 # for this script (SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX), and every program it starts inherits that.
@@ -501,9 +513,40 @@ function Invoke-Case([string]$Folder) {
         $compilerCopy = New-CompilerCopy (Join-Path $dir 'ube') $libraryKind $libraryPlace $Folder
     }
 
+    # Work folders a stopped compiler left in the system's temporary folder (temp-leftovers): one of a process
+    # that has ended (its handle is kept open, so Windows cannot give its number to another process meanwhile),
+    # one of the same with a folder inside (not the compiler's: kept), one of this script's own running process,
+    # and one whose name is not the compiler's form (both kept).
+    $leftovers = $null
+    if ((Get-Value $case 'temp-leftovers' 'no') -eq 'yes') {
+        $ended = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c exit' -WindowStyle Hidden -PassThru
+        $ended.WaitForExit()
+        $temp = [IO.Path]::GetTempPath()
+        $leftovers = [ordered]@{
+            'ended'     = Join-Path $temp ('ube-' + $ended.Id + '-0-1')
+            'inner'     = Join-Path $temp ('ube-' + $ended.Id + '-0-2')
+            'running'   = Join-Path $temp ('ube-' + $PID + '-0-1')
+            'otherform' = Join-Path $temp ('ube-' + $ended.Id + '-zz-1')
+        }
+        foreach ($path in $leftovers.Values) {
+            New-Item -ItemType Directory $path -Force | Out-Null
+            [IO.File]::WriteAllText((Join-Path $path 'program.ll'), 'left')
+        }
+        New-Item -ItemType Directory (Join-Path $leftovers['inner'] 'folder') -Force | Out-Null
+    }
+
     $lock = $null
     if ((Get-Value $case 'lock-source' 'no') -eq 'yes') { $lock = [IO.File]::Open($source, 'Open', 'ReadWrite', 'None') }
     try { $run = Invoke-Hidden $compilerCopy $arguments $limit } finally { if ($lock) { $lock.Close() } }
+
+    if ($leftovers) {
+        if (Test-Path -LiteralPath $leftovers['ended']) { [void]$reasons.Add('the work folder of a compiler that ended was left in the temporary folder') }
+        foreach ($kept in @('inner', 'running', 'otherform')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $leftovers[$kept] 'program.ll'))) { [void]$reasons.Add("the temporary folder's $kept folder was removed; it must be kept") }
+        }
+        foreach ($path in $leftovers.Values) { Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction SilentlyContinue }
+        $ended.Dispose()
+    }
 
     # The compiler's result.
     if ($run.Stopped) {

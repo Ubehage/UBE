@@ -91,6 +91,10 @@ Private Declare Function CreateProcessW Lib "kernel32" (ByVal lpApplicationName 
 Private Declare Function WaitForSingleObject Lib "kernel32" (ByVal hHandle As LongPtr, ByVal dwMilliseconds As Long) As Long
 Private Declare Function GetExitCodeProcess Lib "kernel32" (ByVal hProcess As LongPtr, ByRef lpExitCode As Long) As Long
 Private Declare Function GetModuleFileNameW Lib "kernel32" (ByVal hModule As LongPtr, ByVal lpFilename As LongPtr, ByVal nSize As Long) As Long
+Private Declare Function OpenProcess Lib "kernel32" (ByVal dwDesiredAccess As Long, ByVal bInheritHandle As Long, ByVal dwProcessId As Long) As LongPtr
+Private Declare Function FindFirstFileW Lib "kernel32" (ByVal lpFileName As LongPtr, ByVal lpFindFileData As LongPtr) As LongPtr
+Private Declare Function FindNextFileW Lib "kernel32" (ByVal hFindFile As LongPtr, ByVal lpFindFileData As LongPtr) As Long
+Private Declare Function FindClose Lib "kernel32" (ByVal hFindFile As LongPtr) As Long
 
 'The library's project file (the list of its portable modules), from a folder the compiler looks in.
 Private Const LIBRARY_PROJECT As String = "std-lib\UBECore.vbp"
@@ -108,6 +112,12 @@ Private Const CREATE_NO_WINDOW As Long = &H8000000
 Private Const INFINITE As Long = -1
 Private Const ERROR_FILE_TOO_LARGE As Long = 223
 Private Const READ_CHUNK As Long = 65536
+Private Const SYNCHRONIZE As Long = &H100000
+Private Const WAIT_OBJECT_0 As Long = 0
+Private Const ERROR_INVALID_PARAMETER As Long = 87
+'WIN32_FIND_DATAW: its size, and where the file's name starts in it (the attributes are at 0).
+Private Const FIND_DATA_BYTES As Long = 592
+Private Const FIND_NAME_OFFSET As Long = 44
 
 
 'Fills Arguments (from 0) with the command-line arguments after the program's name; returns their number.
@@ -336,6 +346,7 @@ Public Function HostNewTempFolder() As String
   Length = GetTempPathW(Len(Buffer), StrPtr(Buffer))
   If ((Length <= 0) Or (Length > Len(Buffer))) Then Exit Function
   Buffer = Left$(Buffer, Length)
+  RemoveLeftFolders Buffer
   For Attempt = 1 To 100
     Path = Buffer & "ube-" & CStr(GetCurrentProcessId()) & "-" & Hex$(GetTickCount()) & "-" & CStr(Attempt)
     If (CreateDirectoryW(StrPtr(Path), 0) <> 0) Then
@@ -344,6 +355,133 @@ Public Function HostNewTempFolder() As String
     End If
   Next Attempt
 End Function
+
+'Removes the work folders that stopped compilers left in Temp (the temporary folder, ending in \): a compiler
+'that is stopped, by the user or a time limit, cannot remove its own. Only folders named as HostNewTempFolder
+'names them, ube-<process>-<hex>-<n>, whose process has ended, and only when they hold files alone.
+Private Sub RemoveLeftFolders(ByVal Temp As String)
+  Dim Data() As Byte
+  Dim Search As LongPtr
+  Dim Found As String
+  Dim Pattern As String
+
+  ReDim Data(0 To (FIND_DATA_BYTES - 1)) As Byte
+  Pattern = Temp & "ube-*"
+  Search = FindFirstFileW(StrPtr(Pattern), VarPtr(Data(0)))
+  If (Search = INVALID_HANDLE_VALUE) Then Exit Sub
+  Do
+    If ((FoundAttributes(Data) And FILE_ATTRIBUTE_DIRECTORY) <> 0) Then
+      Found = FoundName(Data)
+      If IsLeftFolder(Found) Then RemoveLeftFolder Temp & Found
+    End If
+    If (FindNextFileW(Search, VarPtr(Data(0))) = 0) Then Exit Do
+  Loop
+  Call FindClose(Search)
+End Sub
+
+'Returns the attributes of the file FindFirstFileW or FindNextFileW found (Data holds its WIN32_FIND_DATAW).
+Private Function FoundAttributes(Data() As Byte) As Long
+  Dim Attributes As Long
+
+  Call CopyMemory(VarPtr(Attributes), VarPtr(Data(0)), 4&)
+  FoundAttributes = Attributes
+End Function
+
+'Returns the name of the file FindFirstFileW or FindNextFileW found (Data holds its WIN32_FIND_DATAW).
+Private Function FoundName(Data() As Byte) As String
+  Dim Length As Long
+  Dim Text As String
+
+  Length = lstrlenW(VarPtr(Data(FIND_NAME_OFFSET)))
+  If (Length <= 0) Then Exit Function
+  Text = String$(Length, 0)
+  Call CopyMemory(StrPtr(Text), VarPtr(Data(FIND_NAME_OFFSET)), (Length * 2&))
+  FoundName = Text
+End Function
+
+'Tells whether Found is the name of a compiler's work folder (ube-<process>-<hex>-<n>, as HostNewTempFolder
+'makes it) whose process has ended.
+Private Function IsLeftFolder(ByVal Found As String) As Boolean
+  Dim Position As Long
+  Dim Process As Long
+
+  If (Left$(Found, 4) <> "ube-") Then Exit Function
+  Position = 5
+  If Not SkipDigits(Found, Position, False, 9) Then Exit Function
+  Process = CLng(Mid$(Found, 5, (Position - 5)))
+  If (Mid$(Found, Position, 1) <> "-") Then Exit Function
+  Position = (Position + 1)
+  If Not SkipDigits(Found, Position, True, 8) Then Exit Function
+  If (Mid$(Found, Position, 1) <> "-") Then Exit Function
+  Position = (Position + 1)
+  If Not SkipDigits(Found, Position, False, 3) Then Exit Function
+  If (Position <= Len(Found)) Then Exit Function
+  If (Process = GetCurrentProcessId()) Then Exit Function
+  IsLeftFolder = Not IsProcessRunning(Process)
+End Function
+
+'Moves Position past the digits (hexadecimal ones too when IsHex) of Text that start there; tells whether there
+'were 1 to Most of them.
+Private Function SkipDigits(ByVal Text As String, ByRef Position As Long, ByVal IsHex As Boolean, ByVal Most As Long) As Boolean
+  Dim Start As Long
+  Dim Code As Long
+
+  Start = Position
+  Do While (Position <= Len(Text))
+    Code = Asc(Mid$(Text, Position, 1))
+    If Not (((Code >= 48) And (Code <= 57)) Or (IsHex And (Code >= 65) And (Code <= 70))) Then Exit Do
+    Position = (Position + 1)
+  Loop
+  SkipDigits = ((Position > Start) And ((Position - Start) <= Most))
+End Function
+
+'Tells whether the process with the number Process is running. One Windows cannot open for lack of rights
+'counts as running; only a number no process has, or a process that has ended, is not.
+Private Function IsProcessRunning(ByVal Process As Long) As Boolean
+  Dim Handle As LongPtr
+
+  Handle = OpenProcess(SYNCHRONIZE, 0&, Process)
+  If (Handle = 0) Then
+    IsProcessRunning = (Err.LastDllError <> ERROR_INVALID_PARAMETER)
+    Exit Function
+  End If
+  IsProcessRunning = (WaitForSingleObject(Handle, 0&) <> WAIT_OBJECT_0)
+  Call CloseHandle(Handle)
+End Function
+
+'Removes the folder Path with the files in it; one with a folder inside is not a compiler's and is kept, and
+'so is one whose files cannot be deleted.
+Private Sub RemoveLeftFolder(ByVal Path As String)
+  Dim Data() As Byte
+  Dim Search As LongPtr
+  Dim Found As String
+  Dim Pass As Long
+  Dim Pattern As String
+  Dim File As String
+
+  ReDim Data(0 To (FIND_DATA_BYTES - 1)) As Byte
+  Pattern = Path & "\*"
+  'First look for a folder inside, then delete the files.
+  For Pass = 1 To 2
+    Search = FindFirstFileW(StrPtr(Pattern), VarPtr(Data(0)))
+    If (Search = INVALID_HANDLE_VALUE) Then Exit Sub
+    Do
+      Found = FoundName(Data)
+      If ((FoundAttributes(Data) And FILE_ATTRIBUTE_DIRECTORY) <> 0) Then
+        If ((Found <> ".") And (Found <> "..")) Then
+          Call FindClose(Search)
+          Exit Sub
+        End If
+      ElseIf (Pass = 2) Then
+        File = Path & "\" & Found
+        Call DeleteFileW(StrPtr(File))
+      End If
+      If (FindNextFileW(Search, VarPtr(Data(0))) = 0) Then Exit Do
+    Loop
+    Call FindClose(Search)
+  Next Pass
+  Call RemoveDirectoryW(StrPtr(Path))
+End Sub
 
 'Removes an empty folder.
 Public Sub HostRemoveFolder(ByVal Path As String)

@@ -1,5 +1,11 @@
 UBE: list of changes, newest first.
 
+- **0.0.195** (2026-12-15): no more work folders left behind in the temporary folder.
+  - A compiler that is stopped (Ctrl+C, a time limit) could not remove its work folder (`ube-<number>-...`
+    in the system's temporary folder), and they piled up: 1710 on the PC UBE is built on. Each compile now
+    first removes the ones whose compiler has ended. A folder of a compiler that is still running, or one
+    with a folder inside, is never touched.
+  - The test script does the same with what a stopped test run leaves.
 - **0.0.194** (2026-12-15): text files, the first part of VB6's file statements.
   - `Open <path> For Input|Output|Append [Access ...] [Lock ...] As [#]n`, `Close` (one, several or all),
     `Print #` (`;`, `,`, `Spc`, `Tab`, `Tab(n)`, zones of 14 as in VB6), `Line Input #` into a String or a
