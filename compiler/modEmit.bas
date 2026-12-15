@@ -4675,10 +4675,15 @@ Private Sub EmitMidStatement(Unit As SourceUnit, State As EmitState, ByVal State
   Address = NewTemp(State)
   Element = Unit.Nodes(Unit.Nodes(Target).FirstChild).FirstChild
   Place = State.Values(Unit.Nodes(Target).FirstChild)
-  'An element of a dynamic array (or a member of one) is found again: the value may have given new bounds to
-  'the array.
-  Again = RefindTarget(Unit, State, Element, Prefix)
-  If (Len(Again) > 0) Then Place = "ptr " & Again
+  If (Unit.Nodes(Element).Kind = NODE_VARIANT_OPERATION) Then
+    'An element of the array a Variant holds (VARIANT_ITEM_TEXT): its String, found now (EmitVariantItemText).
+    Place = "ptr " & EmitVariantItemText(Unit, State, Element, Prefix)
+  Else
+    'An element of a dynamic array (or a member of one) is found again: the value may have given new bounds to
+    'the array.
+    Again = RefindTarget(Unit, State, Element, Prefix)
+    If (Len(Again) > 0) Then Place = "ptr " & Again
+  End If
   If (Unit.Nodes(Unit.Nodes(Target).FirstChild).Size = MID_TARGET_VARIANT) Then
     'A Variant becomes its text first (Null: error 94, unchanged; VB6), the routine keeping the program's Err;
     'then its Text (at 16) is the String that changes. A ByRef Variant parameter that holds a variable passed
@@ -4723,6 +4728,34 @@ Private Sub EmitMidStatement(Unit As SourceUnit, State As EmitState, ByVal State
   EmitErrorExits State, Prefix, Prefix & ".end"
   AddLine State, Prefix & ".end:"
 End Sub
+
+'Writes the finding of the String the Mid statement changes in an element of the array a Variant holds
+'(Element: a NODE_VARIANT_OPERATION with Extra VARIANT_ITEM_TEXT, its indexes worked out), after the other
+'arguments and the value (VB6's order): the Variant (EmitVariantItemHolder), then the library's VariantItemText,
+'which makes a Variant element text (VB6) and raises 13, 9 or 94 (the program's Err kept otherwise). Returns
+'the String's address.
+Private Function EmitVariantItemText(Unit As SourceUnit, State As EmitState, ByVal Element As Long, ByVal Prefix As String) As String
+  Dim Base As String
+  Dim Saved As String
+  Dim Name As String
+  Dim Count As Long
+  Dim Argument As Long
+
+  Base = EmitVariantItemHolder(Unit, State, Element, Saved, Prefix)
+  Argument = Unit.Nodes(Element).FirstChild
+  Do While (Argument <> 0)
+    Count = (Count + 1)
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+  Name = NewTemp(State)
+  EmitStackCheck Unit, State, Unit.Nodes(Element).Link, Name, Prefix, LIBRARY_STACK
+  AddLine State, "  " & Name & ".text = notail call i64 " & CalledName(Unit, State, Unit.Nodes(Element).Link, False) & "(ptr %ctx, ptr " & Base & ", i64 " & _
+    State.Values(Element) & ", " & IRType(TYPE_LONG) & " " & CStr(Count) & ")"
+  EmitRaisedCheck State, Name, Prefix, ""
+  EmitRestoreError State, Saved
+  AddLine State, "  " & Name & ".p = inttoptr i64 " & Name & ".text to ptr"
+  EmitVariantItemText = Name & ".p"
+End Function
 
 'Writes the check that a 128-bit value fits a LongLong (else the statement fails with error 6, its overflow
 'exit) and returns the IR name of the value as an i64.
@@ -7781,7 +7814,8 @@ Private Sub EmitVariantOperation(Unit As SourceUnit, State As EmitState, ByVal N
   Dim Count As Long
   Dim Operation As Long
 
-  If ((Unit.Nodes(Node).Extra = VARIANT_ITEM_STORE) Or (Unit.Nodes(Node).Extra = VARIANT_ITEM_PLACE) Or (Unit.Nodes(Node).Extra = VARIANT_ITEM_LINK)) Then
+  If ((Unit.Nodes(Node).Extra = VARIANT_ITEM_STORE) Or (Unit.Nodes(Node).Extra = VARIANT_ITEM_PLACE) Or (Unit.Nodes(Node).Extra = VARIANT_ITEM_LINK) Or _
+      (Unit.Nodes(Node).Extra = VARIANT_ITEM_TEXT)) Then
     'A store's target or a step on its way (V(1)(2) = 5): its indexes now, before the value (VB6); the element
     'is found once the value is worked out (EmitVariantItemSet). Its value is the list of indexes.
     State.Values(Node) = EmitVariantItemIndexes(Unit, State, Node, Count, Prefix)
@@ -7910,11 +7944,6 @@ End Function
 Private Sub EmitVariantItemSet(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal IsSet As Boolean, ByVal Prefix As String)
   Dim Target As Long
   Dim Value As Long
-  Dim Source As Long
-  Dim Chain As String
-  Dim ChainStep As Long
-  Dim Start As Long
-  Dim Finish As Long
   Dim Count As Long
   Dim Argument As Long
   Dim Base As String
@@ -7953,6 +7982,47 @@ Private Sub EmitVariantItemSet(Unit As SourceUnit, State As EmitState, ByVal Sta
     'A Variant: passed itself (the library copies it).
     Item = State.Values(Value)
   End If
+  Base = EmitVariantItemHolder(Unit, State, Target, Saved, Prefix)
+  Count = 0
+  Argument = Unit.Nodes(Target).FirstChild
+  Do While (Argument <> 0)
+    Count = (Count + 1)
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+  Name = NewTemp(State)
+  EmitStackCheck Unit, State, Unit.Nodes(Target).Link, Name, Prefix, LIBRARY_STACK
+  If IsSet Then SetFlag = 1
+  AddLine State, "  notail call void " & CalledName(Unit, State, Unit.Nodes(Target).Link, False) & "(ptr %ctx, ptr " & Base & ", i64 " & _
+    State.Values(Target) & ", " & IRType(TYPE_LONG) & " " & CStr(Count) & ", ptr " & Item & ", " & IRType(TYPE_LONG) & " " & CStr(SetFlag) & ")"
+  If (Len(Own) > 0) Then
+    'The statement's own Variant is emptied: its object or array let go of, its String freed.
+    EmitReleaseVariantObject State, Own
+    EmitReleaseTemp State, Own & ".t"
+  End If
+  EmitRaisedCheck State, Name, Prefix, ""
+  EmitRestoreError State, Saved
+  AddLine State, "  br label %" & Prefix & ".end"
+  EmitErrorExits State, Prefix, Prefix & ".end"
+  AddLine State, Prefix & ".end:"
+End Sub
+
+'Writes the finding of the Variant whose array holds the element a store or the Mid statement changes (Target:
+'a NODE_VARIANT_OPERATION, its indexes worked out), when the value is ready: its variable, a record's Variant
+'member, the Variant field of an object (EmitFieldVariantPlace), an element of a typed array found again
+'(RefindTarget) or the value of the node that gives it; then each element of a Variant on the way (V(1) in
+'V(1)(2) = 5) gives its own Variant (VariantItemPlace), innermost first. Saved gets the program's Err, saved
+'before the library is called (EmitSaveError; the caller restores it). Returns the Variant's address.
+Private Function EmitVariantItemHolder(Unit As SourceUnit, State As EmitState, ByVal Target As Long, Saved As String, ByVal Prefix As String) As String
+  Dim Source As Long
+  Dim Chain As String
+  Dim ChainStep As Long
+  Dim Start As Long
+  Dim Finish As Long
+  Dim Count As Long
+  Dim Argument As Long
+  Dim Base As String
+  Dim Name As String
+
   'The Variant whose array holds the element, after the elements of Variants on the way (innermost first).
   ChainStep = Target
   Source = Unit.Nodes(Target).Holder
@@ -7993,28 +8063,8 @@ Private Sub EmitVariantItemSet(Unit As SourceUnit, State As EmitState, ByVal Sta
     Base = Name & ".holder"
     Start = (Finish + 1)
   Loop
-  Count = 0
-  Argument = Unit.Nodes(Target).FirstChild
-  Do While (Argument <> 0)
-    Count = (Count + 1)
-    Argument = Unit.Nodes(Argument).NextSibling
-  Loop
-  Name = NewTemp(State)
-  EmitStackCheck Unit, State, Unit.Nodes(Target).Link, Name, Prefix, LIBRARY_STACK
-  If IsSet Then SetFlag = 1
-  AddLine State, "  notail call void " & CalledName(Unit, State, Unit.Nodes(Target).Link, False) & "(ptr %ctx, ptr " & Base & ", i64 " & _
-    State.Values(Target) & ", " & IRType(TYPE_LONG) & " " & CStr(Count) & ", ptr " & Item & ", " & IRType(TYPE_LONG) & " " & CStr(SetFlag) & ")"
-  If (Len(Own) > 0) Then
-    'The statement's own Variant is emptied: its object or array let go of, its String freed.
-    EmitReleaseVariantObject State, Own
-    EmitReleaseTemp State, Own & ".t"
-  End If
-  EmitRaisedCheck State, Name, Prefix, ""
-  EmitRestoreError State, Saved
-  AddLine State, "  br label %" & Prefix & ".end"
-  EmitErrorExits State, Prefix, Prefix & ".end"
-  AddLine State, Prefix & ".end:"
-End Sub
+  EmitVariantItemHolder = Base
+End Function
 
 'Writes the indexes of an element of the array a Variant holds (Node: a NODE_VARIANT_OPERATION whose Extra is
 'VARIANT_ITEM, VARIANT_ITEM_STORE or VARIANT_ITEM_PLACE, its indexes worked out) into a list of LongLongs of its

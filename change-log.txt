@@ -1,5 +1,10 @@
 UBE: list of changes, newest first.
 
+- **0.0.187** (2026-12-15): the Mid statement on an element of the array a Variant holds, as VB6.
+  - `Mid(W(0), 2, 1) = "Z"`: a String element changes; a Variant element becomes its text first (5 becomes
+    "7" after `Mid(W(1), 1, 1) = "7"`, Null is error 94); an element of a Long() is error 13. Also nested
+    (`W(1)(0)`), in a typed array's element, `.V(0)` in With, a ParamArray's element, and an object's Variant
+    field (`X.V(0)`, which UBE changes and VB6 does not). It was refused as Variable required.
 - **0.0.186** (2026-12-15): two more kinds of ReDim of a Variant, as VB6, and a fault fixed.
   - `ReDim H(2).V(3)`: the Variant in an element of an array of records (also Preserve, As <type>, With).
     It was refused.

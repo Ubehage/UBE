@@ -2192,6 +2192,39 @@ Failed:
   Err.Raise Err.Number
 End Function
 
+'Returns the address of the String that the Mid statement changes in the element of the array a Variant holds
+'(Indexes, Count as VariantItem's), as VB6 does (measured 2026-12-15): of a String array the element itself; of
+'a Variant array the element, made text first (VariantMakeText: 5 becomes "5", Null is error 94 and stays);
+'of any other array error 13. Errors 13 and 9 as VariantElementAddress. A Variant element is worked on in
+'Element, which borrows its bytes and always puts them back (GiveBack).
+Private Function VariantItemText(Value As Variant, ByVal Indexes As LongPtr, ByVal Count As Long) As LongPtr
+  Dim Address As LongPtr
+  Dim Element As Variant
+  Dim Borrowed As Long
+  Dim Failure As Long
+
+  On Error GoTo Failed
+  Address = VariantElementAddress(Value, Indexes, Count)
+  Select Case (HeldKind(Value) - 8192)
+    Case 8
+      VariantItemText = Address
+    Case 12
+      Call PlatformCopy(VarPtr(Element), Address, 24)
+      Borrowed = 12
+      Call VariantMakeText(Element)
+      GiveBack Element, Address, Borrowed
+      'A Variant's Text is at 16.
+      VariantItemText = (Address + 16)
+    Case Else
+      Err.Raise 13
+  End Select
+  Exit Function
+Failed:
+  Failure = Err.Number
+  GiveBack Element, Address, Borrowed
+  Err.Raise Failure
+End Function
+
 'Stores a value (Item) into the element of the array a Variant holds (Indexes, Count as VariantItem's), as VB6
 'does (measured 2026-12-14): converted to the element's type as a store into a variable of that type converts it
 '(into a Long "8" is 8, "x" error 13, 3E9 error 6, 2.5 is 2; into a String 12 is "12"; Null error 94 but into a

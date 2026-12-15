@@ -181,6 +181,9 @@ Public Const VARIANT_ITEM_PLACE As Long = 3002 'Extra of the same node on a stor
 Public Const VARIANT_ITEM_LINK As Long = 3003 'Extra of the same node passed itself to a ByRef Variant parameter (V(2) in
                                           'Bump V(2); VB6): its value is the list of indexes, the argument (ARGUMENT_LINKED,
                                           'Length LINKED_ITEM) gets the element through the library's VariantItemLink
+Public Const VARIANT_ITEM_TEXT As Long = 3004 'Extra of the same node as the String the Mid statement changes (Mid(V(1),
+                                          '2, 1) = "x"): its value is the list of indexes; the library's VariantItemText
+                                          '(Link) gives the address of the element's String (CheckMidTarget)
 Public Const LINKED_ITEM As Long = 12      'Length of such an argument: the element's VarType is known only when it runs
 Public Const LINKED_VARIANT As Long = 16396 'Length of an argument (ARGUMENT_LINKED) that is a Variant passed itself to a
                                           'ParamArray: VB6's VT_BYREF + VT_VARIANT; the element links to it (Variants.bas)

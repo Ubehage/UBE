@@ -8719,6 +8719,39 @@ Private Function MakeVariantItem(Unit As SourceUnit, ByVal CallNode As Long, ByV
   MakeVariantItem = True
 End Function
 
+'Returns the first token of an element of the array a Variant holds (Node: a NODE_VARIANT_OPERATION), through
+'the elements and members that give its Variant (W of W(0)(1), H of H(1).V(0), X of X.V(0)).
+Private Function ItemStart(Unit As SourceUnit, ByVal Node As Long) As Long
+  Do While (Unit.Nodes(Node).Kind = NODE_VARIANT_OPERATION)
+    If (Unit.Nodes(Node).Holder = 0) Then Exit Do
+    If (Unit.Nodes(Unit.Nodes(Node).Holder).Kind = NODE_DIM) Then Exit Do
+    Node = Unit.Nodes(Node).Holder
+  Loop
+  ItemStart = FirstToken(Unit, Node)
+End Function
+
+'Makes an element of the array a Variant holds (Item: a NODE_VARIANT_OPERATION with Extra VARIANT_ITEM, written
+'alone as the first argument of the Mid statement) the String that statement changes where it is: Extra
+'VARIANT_ITEM_TEXT, Link the library's VariantItemText (VB6, measured 2026-12-15: an element of a Variant() is
+'made text, 5 becomes "5", of a String() it is changed, of another array error 13; X.V(0) changes the field, the
+'owner's "Store it"). It is not read; the elements of Variants on its way give their own (MarkVariantPlaces).
+'Returns False after recording an error.
+Private Function MakeMidItem(Unit As SourceUnit, ByVal Item As Long) As Boolean
+  Dim Procedure As Long
+
+  Procedure = FindLibraryProcedure(Unit, "variants", "variantitemtext")
+  If (Procedure = 0) Then
+    SetErrorAt Unit, Unit.Nodes(Item).Token, "The Mid statement on an element of the array a Variant holds needs VariantItemText in the module Variants of " & _
+      "UBE's library, and the library has none or an older one. Use the library that comes with this version of UBE."
+    Exit Function
+  End If
+  If Not MarkVariantPlaces(Unit, Item, Unit.Nodes(Item).Holder) Then Exit Function
+  Unit.Nodes(Item).Extra = VARIANT_ITEM_TEXT
+  Unit.Nodes(Item).Link = Procedure
+  Unit.Nodes(Item).Length = 0
+  MakeMidItem = True
+End Function
+
 'Makes the elements of Variants a store into an element goes through (Source: what gives the Variant whose array
 'the store's target CallNode is in; V(1) in V(1)(2) = 5, and V(1)(2) in V(1)(2)(3) = 5) give their own Variant
 '(VARIANT_ITEM_PLACE, the library's VariantItemPlace), so the store changes it in place (VB6, measured
@@ -8988,7 +9021,8 @@ End Function
 
 'Checks the target of the Mid$ statement, Mid$(S, Start[, Length]) (its arguments' expressions are checked,
 'what they give in Kinds): 2 or 3 arguments; S is a String or Variant variable, element or member written
-'alone, the one that changes (VB6: Variable required; a Variant's argument gets Size MID_TARGET_VARIANT);
+'alone, the one that changes (VB6: Variable required; a Variant's argument gets Size MID_TARGET_VARIANT), or an
+'element of the array a Variant holds written alone (MakeMidItem);
 'Start and Length are numbers; the library has StringPut. Makes the call a NODE_MID_TARGET. Returns False
 'after recording an error.
 Private Function CheckMidTarget(Unit As SourceUnit, ByVal CallNode As Long, Kinds() As Long) As Boolean
@@ -8999,6 +9033,7 @@ Private Function CheckMidTarget(Unit As SourceUnit, ByVal CallNode As Long, Kind
   Dim Top As Long
   Dim IsVariable As Boolean
   Dim IsVariant As Boolean
+  Dim IsItem As Boolean
 
   Token = Unit.Nodes(CallNode).Token
   Name = TokenText(Unit, Token)
@@ -9018,6 +9053,11 @@ Private Function CheckMidTarget(Unit As SourceUnit, ByVal CallNode As Long, Kind
     'An element of a String array, a member (VB6, measured 2026-12-09); of a Variant array or a Variant member
     'too (VB6, measured 2026-12-12).
     IsVariable = ((Kinds(Top) = VALUE_STRING) Or IsVariant)
+  ElseIf ((Unit.Nodes(Top).Kind = NODE_VARIANT_OPERATION) And (ItemStart(Unit, Top) = Unit.Nodes(Argument).Token)) Then
+    'An element of the array a Variant holds (Mid(W(0), 2, 1) = "Z", X.V(0), W(0)(1)): changed where it is
+    '(MakeMidItem).
+    IsItem = (Unit.Nodes(Top).Extra = VARIANT_ITEM)
+    IsVariable = IsItem
   End If
   If Not IsVariable Then
     SetErrorAt Unit, ExpressionStart(Unit, Top), "The " & Name & " statement needs a String variable as its first argument: the String whose " & _
@@ -9026,8 +9066,12 @@ Private Function CheckMidTarget(Unit As SourceUnit, ByVal CallNode As Long, Kind
   End If
   'Its address is passed: the String is read after the other arguments, which may call a procedure that
   'replaces it (EmitMidStatement). A Variant is not read: it becomes its text there (VB6, measured 2026-12-12).
-  Unit.Nodes(Argument).Flags = ARGUMENT_BY_REFERENCE
-  If IsVariant Then
+  If IsItem Then
+    If Not MakeMidItem(Unit, Top) Then Exit Function
+  Else
+    Unit.Nodes(Argument).Flags = ARGUMENT_BY_REFERENCE
+  End If
+  If (IsVariant And (Not IsItem)) Then
     Unit.Nodes(Top).Length = 0
     Unit.Nodes(Argument).Size = MID_TARGET_VARIANT
     If (FindLibraryProcedure(Unit, "variants", "variantmaketext") = 0) Then
