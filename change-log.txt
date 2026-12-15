@@ -1,5 +1,11 @@
 UBE: list of changes, newest first.
 
+- **0.0.200** (2026-12-16): the compiler built by VB6 (the seed) no longer crashes now and then on a program
+  with a class that uses itself (a variable of its own type, or Me).
+  - It was built with VB6's "Assume No Aliasing", and it passes such a class to itself twice while it copies
+    the class's members. A copy could then read memory that had just been given back: rarely, it ended without
+    a word and without making the program. Shown with Windows' page heap, where it crashed every time; built
+    without that option, it does not.
 - **0.0.199** (2026-12-15): the check that nothing was stored in the empty node 0 now covers every field
   of a node and of a token, and also runs when a module is refused. Such a store now always ends the
   compiler with "Internal error in UBE" (exit code 3), instead of possibly leading to a wrong message.
