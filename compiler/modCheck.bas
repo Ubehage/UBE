@@ -6331,7 +6331,15 @@ Private Sub LowerMemberRun(Unit As SourceUnit, Scope As NameScope, ByVal Owner A
   Dim Member As Long
 
   Inner = Unit.Nodes(Owner).FirstChild
-  If IsObjectValue(Unit, Inner) Then ClassNode = MemberGroup(Unit, ObjectClass(Unit, Inner)) Else ClassNode = StaticObjectClass(Unit, Scope, Inner)
+  If IsObjectValue(Unit, Inner) Then
+    ClassNode = MemberGroup(Unit, ObjectClass(Unit, Inner))
+  ElseIf IsCheckedLateVariant(Unit, Inner) Then
+    'A checked Variant element (A(0).Inner.X, V(0).Inner.X read: the steps come after the element): the object
+    'it holds (late binding).
+    ClassNode = LateGroup(Unit)
+  Else
+    ClassNode = StaticObjectClass(Unit, Scope, Inner)
+  End If
   If HasError(Unit) Then Exit Sub
   If (ClassNode = 0) Then
     ClassNode = RecordObjectClass(Unit, Scope, Inner, Unit.Nodes(Owner).Token, Unit.Nodes(Owner).Extra, RecordEnd)
@@ -6354,6 +6362,11 @@ Private Sub LowerMemberRun(Unit As SourceUnit, Scope As NameScope, ByVal Owner A
       If (Unit.Nodes(Member).Kind = NODE_DIM) Then Exit Sub
     End If
   End If
+  If ((RecordEnd < Unit.Nodes(Owner).Token) And (Unit.Nodes(Inner).Kind = NODE_CALL) And (Unit.Nodes(Inner).Flags = CALL_TARGET)) Then
+    'In a store's target, the call or element gives the object the members go through (V(0).Inner.X = 13,
+    'A(1)(0).Inner.X = 8): it is read, not stored into, as CheckPropertyStore reads the one before a single member.
+    Unit.Nodes(Inner).Flags = 0
+  End If
   Previous = Inner
   Place = Chain
   If (RecordEnd >= Unit.Nodes(Owner).Token) Then
@@ -6371,6 +6384,15 @@ Private Sub LowerMemberRun(Unit As SourceUnit, Scope As NameScope, ByVal Owner A
   Unit.Nodes(Owner).Token = Unit.Nodes(Owner).Extra
   SetChildren Unit, Owner, Previous, 0
 End Sub
+
+'Tells whether Node is a checked Variant element whose value is not read yet, outside the library's module
+'Variants: an element of an array of Variants (A(0): a NODE_INDEX) or of the array a Variant holds (V(0),
+'A(0)(1), F()(0): a NODE_VARIANT_OPERATION). Its members are late-bound.
+Private Function IsCheckedLateVariant(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If ((Unit.Nodes(Node).Kind <> NODE_VARIANT_OPERATION) And (Unit.Nodes(Node).Kind <> NODE_INDEX)) Then Exit Function
+  If ((Unit.Index >= Unit.FirstLibrary) And (FoldName(Unit.ModuleName) = "variants")) Then Exit Function
+  IsCheckedLateVariant = IsUnreadVariant(Unit, Node)
+End Function
 
 'For the members First to Last after a call or element that gives a record (Inner: an element of an array of
 'records, or a call of a Function that returns one), finds the first member that holds an object of a class,
@@ -6535,15 +6557,31 @@ Private Function StaticObjectClass(Unit As SourceUnit, Scope As NameScope, ByVal
           Exit Function
         End If
         ClassNode = StaticObjectClass(Unit, Scope, Unit.Nodes(Node).Extra)
-        If (ClassNode <> 0) Then StaticObjectClass = MemberClass(Unit, FindClassMember(Unit, ClassNode, Unit.Nodes(Node).Token))
+        If (ClassNode <> 0) Then
+          StaticObjectClass = MemberClass(Unit, FindClassMember(Unit, ClassNode, Unit.Nodes(Node).Token))
+        Else
+          'An element of the array a record element's Variant holds (H(1).V(0).Name = 1).
+          StaticObjectClass = RecordElementVariantClass(Unit, Scope, Unit.Nodes(Node).Extra, Unit.Nodes(Node).Token)
+        End If
       ElseIf (Unit.Nodes(Node).Qualifier <> 0) Then
-        If Not SymbolIs(Unit, Unit.Nodes(Node).Qualifier, ".") Then StaticObjectClass = StaticChainClass(Unit, Scope, Unit.Nodes(Node).Qualifier, Unit.Nodes(Node).Token)
+        If Not SymbolIs(Unit, Unit.Nodes(Node).Qualifier, ".") Then
+          StaticObjectClass = StaticChainClass(Unit, Scope, Unit.Nodes(Node).Qualifier, Unit.Nodes(Node).Token)
+          If HasError(Unit) Then Exit Function
+          If (StaticObjectClass = 0) Then StaticObjectClass = QualifiedVariantClass(Unit, Scope, Node)
+        End If
       Else
         Found = FindVariable(Unit, Scope, Unit.Nodes(Node).Token)
         If HasError(Unit) Then Exit Function
         If (Found <> 0) Then
           If (Unit.Nodes(Found).Kind <> NODE_DIM) Then Exit Function
-          If (Unit.Nodes(Found).Bounds = 0) Then Exit Function
+          If (Unit.Nodes(Found).Bounds = 0) Then
+            'An element of the array a Variant holds: the object it holds (late binding, V(0).Name = 1; VB6,
+            'measured 2026-12-15). Not inside a Function of that name, where V(0) calls it.
+            If (IsVariantDim(Unit, Found) And (Not IsFunctionValue(Unit, Found))) Then
+              If Not ((Unit.Index >= Unit.FirstLibrary) And (FoldName(Unit.ModuleName) = "variants")) Then StaticObjectClass = LateGroup(Unit)
+            End If
+            Exit Function
+          End If
           If (Unit.Nodes(Found).Flags = TYPE_OBJECT) Then
             StaticObjectClass = MemberGroup(Unit, Unit.Nodes(Found).Record)
           ElseIf (Unit.Nodes(Found).Flags = TYPE_RECORD) Then
@@ -6567,6 +6605,64 @@ Private Function StaticObjectClass(Unit As SourceUnit, Scope As NameScope, ByVal
       Next Part
       StaticObjectClass = ClassNode
   End Select
+End Function
+
+'Returns the group of late binding (LateGroup) when Last, the last name of Owner (a NODE_MEMBER not checked yet,
+'over an element of an array of records, whose names end with the call's own: H(1).V in H(1).V(0), H(1).R.V in
+'H(1).R.V(0)), is a single Variant of those records, reached from the names alone; else 0.
+Private Function RecordElementVariantClass(Unit As SourceUnit, Scope As NameScope, ByVal Owner As Long, ByVal Last As Long) As Long
+  Dim Inner As Long
+  Dim Found As Long
+  Dim Record As Long
+  Dim Part As Long
+
+  If (Unit.Nodes(Owner).Kind <> NODE_MEMBER) Then Exit Function
+  If (Unit.Nodes(Owner).Extra <> Last) Then Exit Function
+  If ((Unit.Index >= Unit.FirstLibrary) And (FoldName(Unit.ModuleName) = "variants")) Then Exit Function
+  Inner = Unit.Nodes(Owner).FirstChild
+  If (Unit.Nodes(Inner).Kind <> NODE_CALL) Then Exit Function
+  If ((Unit.Nodes(Inner).Qualifier <> 0) Or (Unit.Nodes(Inner).Extra <> 0)) Then Exit Function
+  Found = FindVariable(Unit, Scope, Unit.Nodes(Inner).Token)
+  If HasError(Unit) Then Exit Function
+  If (Found = 0) Then Exit Function
+  If (Unit.Nodes(Found).Kind <> NODE_DIM) Then Exit Function
+  If (Unit.Nodes(Found).Bounds = 0) Then Exit Function
+  If (Unit.Nodes(Found).Flags <> TYPE_RECORD) Then Exit Function
+  Record = Unit.Nodes(Found).Record
+  'Each name before Last: a member of the record before it that is a record itself.
+  For Part = Unit.Nodes(Owner).Token To (Last - 2) Step 2
+    If IsVariantRecord(Unit, Record) Then Exit Function
+    Found = LookUp(Scope.Fields, MemberKey(Unit, Record, Part))
+    If (Found = 0) Then Exit Function
+    If (Unit.Nodes(Found).Bounds <> 0) Then Exit Function
+    If (Unit.Nodes(Found).Flags <> TYPE_RECORD) Then Exit Function
+    Record = Unit.Nodes(Found).Record
+  Next Part
+  If IsVariantRecord(Unit, Record) Then Exit Function
+  Found = LookUp(Scope.Fields, MemberKey(Unit, Record, Last))
+  If (Found = 0) Then Exit Function
+  If IsVariantDim(Unit, Found) Then RecordElementVariantClass = LateGroup(Unit)
+End Function
+
+'Returns the group of late binding (LateGroup) when Node, a call written with dots before its name (R.V(0),
+'Module1.G(0), H(1).V(0) is not one: its Extra), is an element of the array a single Variant holds that the
+'names reach (a record's member or a module's variable), as IsHeldTargetCall finds it; else 0.
+Private Function QualifiedVariantClass(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long) As Long
+  Dim Found As Long
+  Dim Member As Long
+  Dim Offset As Long
+  Dim BaseEnd As Long
+  Dim BaseKind As Long
+
+  If ((Unit.Index >= Unit.FirstLibrary) And (FoldName(Unit.ModuleName) = "variants")) Then Exit Function
+  Call FindChainBase(Unit, Scope, Unit.Nodes(Node).Qualifier, Unit.Nodes(Node).Token, BaseEnd, BaseKind)
+  If HasError(Unit) Then Exit Function
+  If ((BaseEnd <> Unit.Nodes(Node).Token) Or (BaseKind <> NODE_NAME)) Then Exit Function
+  Found = FindPath(Unit, Scope, Unit.Nodes(Node).Qualifier, Unit.Nodes(Node).Token, Member, Offset)
+  If HasError(Unit) Then Exit Function
+  If (Member <> 0) Then Found = Member
+  If (Found = 0) Then Exit Function
+  If IsVariantDim(Unit, Found) Then QualifiedVariantClass = LateGroup(Unit)
 End Function
 
 'Returns the class of the object a reference written with dots gives (First to Last), from its names alone

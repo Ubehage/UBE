@@ -1,5 +1,11 @@
 UBE: list of changes, newest first.
 
+- **0.0.190** (2026-12-15): members of an object in an element of a Variant's array, as VB6.
+  - `V(0).X = 5`, where V holds an array of objects, now stores into the object's member (late binding), also
+    through more names (`V(0).Inner.X = 13`) and for a Variant in a record, a module, an array of records, a
+    nested array or a Function's value. Reading through more than one name (`A(0).Inner.X`) works too.
+  - A compiler fault fixed: `A(0).Inner.X = 13`, with A an array of Variants, stopped the compiler with an
+    internal error.
 - **0.0.189** (2026-12-15): Join of an array without elements through a Variant gives "", as VB6.
   - `Dim E() As Integer` passed to a Variant P, then `Join(P)`: "" with no error (also any other type, and an
     erased array). It was error 5, which stays for such an array with elements.
