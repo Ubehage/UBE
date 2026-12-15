@@ -1,5 +1,11 @@
 UBE: list of changes, newest first.
 
+- **0.0.196** (2026-12-15): three places where UBE took what VB6 refuses, or read it differently.
+  - `Option Explicit` after the first procedure is refused, as VB6 does; it was accepted.
+  - A module with two `Attribute VB_Name` lines is named by the last one, as in VB6; UBE used the first.
+  - In a constant's value, a name after a constant or a variable (`Const C = Module2.X.Y`) is refused, as
+    VB6 does; UBE skipped the middle name and read `Module2.Y`. `Module2.E.A` (a module's Enum's member)
+    still works.
 - **0.0.195** (2026-12-15): no more work folders left behind in the temporary folder.
   - A compiler that is stopped (Ctrl+C, a time limit) could not remove its work folder (`ube-<number>-...`
     in the system's temporary folder), and they piled up: 1710 on the PC UBE is built on. Each compile now

@@ -260,8 +260,8 @@ End Sub
 
 'Parses Option Explicit, which is always on in UBE, Option Console (UBE's own), and Option Base 0 or 1: the lower bound of the module's
 'arrays where they leave it out, but not of the arrays in a Type (VB6, measured 2026-12-09). Option Base comes
-'once, before the module's first array and its first procedure. AfterProcedure tells whether a procedure came
-'before.
+'once, before the module's first array and its first procedure. Every Option comes before the first procedure
+'(VB6: Only comments may appear after End Sub ...); AfterProcedure tells whether a procedure came before.
 Private Sub ParseOption(Unit As SourceUnit, ByVal AfterProcedure As Boolean)
   Dim Token As Long
 
@@ -311,6 +311,10 @@ Private Sub ParseOption(Unit As SourceUnit, ByVal AfterProcedure As Boolean)
   End If
   If Not TokenIs(Unit, Unit.Cursor, "explicit") Then
     SetErrorAt Unit, Unit.Cursor, "Only Option Explicit, Option Base and Option Console are supported yet."
+    Exit Sub
+  End If
+  If AfterProcedure Then
+    SetErrorAt Unit, Token, "Option Explicit must come before the first Sub or Function; only comments may come after them."
     Exit Sub
   End If
   Call TakeToken(Unit)

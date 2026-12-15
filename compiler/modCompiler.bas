@@ -490,7 +490,8 @@ Private Function ModuleFileProblem(ByVal Path As String) As String
   End Select
 End Function
 
-'Returns the module's Attribute VB_Name (VB6: it wins over the project's name, measured 2026-12-08), or "".
+'Returns the module's Attribute VB_Name (VB6: it wins over the project's name, measured 2026-12-08), or "". Of
+'two or more, the last counts (VB6, measured 2026-12-15).
 Private Function AttributeName(Unit As SourceUnit) As String
   Dim Node As Long
   Dim Text As String
@@ -503,7 +504,6 @@ Private Function AttributeName(Unit As SourceUnit) As String
           Text = TokenText(Unit, Unit.Nodes(Node).Flags)
           If (Len(Text) >= 2) Then AttributeName = Mid$(Text, 2, (Len(Text) - 2))
         End If
-        Exit Function
       End If
     End If
     Node = Unit.Nodes(Node).NextSibling

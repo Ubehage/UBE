@@ -11888,6 +11888,8 @@ End Function
 Private Function FindConstant(Unit As SourceUnit, Scope As NameScope, ByVal Constant As Long, ByVal Node As Long) As Long
   Dim Token As Long
   Dim Found As Long
+  Dim Member As Long
+  Dim Offset As Long
 
   Token = Unit.Nodes(Node).Token
   If IsWithName(Unit, Node) Then
@@ -11895,8 +11897,15 @@ Private Function FindConstant(Unit As SourceUnit, Scope As NameScope, ByVal Cons
       " is a member of the With's object or record; " & ValueOwner(Unit, Constant, False) & " can only use numbers and other constants (VB6: Constant expression required)."
     Exit Function
   ElseIf (Unit.Nodes(Node).Qualifier <> 0) Then
-    Found = FindQualified(Unit, Scope, Unit.Nodes(Node).Qualifier, Token)
+    'Every name of the path counts (Module2.X, E.A, Module2.E.A; Module2.X.Y is refused: VB6, measured
+    '2026-12-15); a record's member is a variable's part.
+    Found = FindPath(Unit, Scope, Unit.Nodes(Node).Qualifier, Token, Member, Offset)
     If (Found = 0) Then Exit Function
+    If (Member <> 0) Then
+      SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a member of a variable; " & ValueOwner(Unit, Constant, False) & _
+        " can only use numbers and other constants (VB6: Constant expression required)."
+      Exit Function
+    End If
   Else
     Found = FindVariable(Unit, Scope, Token)
     If (Found = 0) Then
