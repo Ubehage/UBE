@@ -1,0 +1,3 @@
+# ReDim V(2) As New <class> of a Variant is not supported yet (VB6 allows it) (0.0.180).
+compiler-exit = 1
+message = ReDim ... As New of a Variant is not supported yet

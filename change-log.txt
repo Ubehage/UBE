@@ -1,5 +1,13 @@
 UBE: list of changes, newest first.
 
+- **0.0.180** (2026-12-15): `ReDim` of a Variant, as in VB6: `ReDim V(2)` gives it a Variant() (an array it
+  holds keeps its type), `ReDim V(1 To 3, 2) As Long` sets the type (any of VB6's and UBE's types, Variant,
+  Object or a class), also for a Variant in a record, a ByRef or Static one. `ReDim Preserve V(...)` keeps the
+  elements, needs an array of that type in V (else error 13), and may change the last dimension, its lower
+  bound too. A range without elements (`ReDim V(3 To 1)`) is error 9 and V keeps its value (VB6 gives 7 and
+  empties V; the owner chose 9). Every error leaves V as it was. Not yet: `As New`, the Variant in an element of
+  an array of records (`ReDim H(2).V(3)`).
+
 - **0.0.179** (2026-12-14): VB6's `Error` function. `Error`, `Error()` and `Error$` give the text of the current
   error, the same as `Err.Description` (also a text of the program's own); `Error(n)` and `Error$(n)` give VB6's
   text for error n: "" for 0, "Application-defined or object-defined error" for a negative number or one

@@ -642,6 +642,12 @@ End Sub
 'so nothing is shared or lost. @ube.vararray.copy(ctx, variant, copy, failed) gives its array a copy of its own
 '(@ube.array.clone, the elements copied in turn). Without memory the array has no block (no elements), failed
 'is set and error 7 raised; a String that fails is left empty (its raise stays), as in a record's copy.
+'@ube.vararray.redim(ctx, variant, limits, dims, preserve, want, free) is ReDim of a Variant (EmitReDimVariant): 0,
+'or 7, 9, 10 or 13 with the Variant as it was. Without Preserve it makes a new array (want: the elements' VarType
+'after As, 0 for the old array's, or Variant), then lets go of what the Variant held; with Preserve the Variant
+'must hold an array of that type, and the last dimension may get another lower bound. @ube.vararray.size(element)
+'gives an element's bytes, @ube.vararray.trim(ctx, block, from, element, free) gives back an old block with what
+'its elements from that one on still hold.
 Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "define internal void @ube.vararray.drop(ptr %ctx, i64 %block, i16 %kind, ptr %free) alwaysinline {"
   AddLine State, "entry:"
@@ -836,6 +842,156 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "  %vp = getelementptr i8, ptr %data, i64 %vat"
   AddLine State, "  call void @ube.variant.dup(ptr %ctx, ptr %vp, ptr %copy, ptr %failed)"
   AddLine State, "  br label %loop"
+  AddLine State, "done:"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+  AddLine State, ""
+  AddLine State, "define internal i64 @ube.vararray.size(i16 %element) alwaysinline {"
+  AddLine State, "entry:"
+  AddLine State, "  switch i16 %element, label %eight [ i16 " & CStr(VARIANT_BYTE) & ", label %one i16 " & CStr(VARIANT_INTEGER) & ", label %two i16 " & CStr(VARIANT_BOOLEAN) & ", label %two i16 " & _
+    CStr(VARIANT_LONG) & ", label %four i16 " & CStr(VARIANT_SINGLE) & ", label %four i16 " & CStr(VARIANT_VARIANT) & ", label %variant i16 " & CStr(VARIANT_LONG128) & ", label %wide ]"
+  AddLine State, "one:"
+  AddLine State, "  ret i64 1"
+  AddLine State, "two:"
+  AddLine State, "  ret i64 2"
+  AddLine State, "four:"
+  AddLine State, "  ret i64 4"
+  AddLine State, "variant:"
+  AddLine State, "  ret i64 24"
+  AddLine State, "wide:"
+  AddLine State, "  ret i64 16"
+  AddLine State, "eight:"
+  AddLine State, "  ret i64 8"
+  AddLine State, "}"
+  AddLine State, ""
+  AddLine State, "define internal i32 @ube.vararray.redim(ptr %ctx, ptr %v, ptr %limits, i64 %dims, i1 %preserve, i16 %want, ptr %free) {"
+  AddLine State, "entry:"
+  AddLine State, "  %tmp = alloca ptr"
+  AddLine State, "  %oldout = alloca ptr"
+  AddLine State, "  store ptr null, ptr %tmp"
+  AddLine State, "  store ptr null, ptr %oldout"
+  AddLine State, "  %kind = load i16, ptr %v"
+  AddLine State, "  %isarray = icmp uge i16 %kind, " & CStr(VARIANT_ARRAY)
+  AddLine State, "  %own = and i16 %kind, " & CStr(VARIANT_ARRAY - 1)
+  AddLine State, "  %wanted = icmp ne i16 %want, 0"
+  AddLine State, "  %blockp = getelementptr i8, ptr %v, i64 8"
+  AddLine State, "  %block = load ptr, ptr %blockp"
+  AddLine State, "  br i1 %preserve, label %keep, label %fresh"
+  'Preserve: only an array, of the same type; its last dimension may get another lower bound, so the old block
+  'is given the new one first (the elements keep their places), and gets the old one back when it fails.
+  AddLine State, "keep:"
+  AddLine State, "  br i1 %isarray, label %keeptype, label %mismatch"
+  AddLine State, "keeptype:"
+  AddLine State, "  %other = icmp ne i16 %want, %own"
+  AddLine State, "  %clash = and i1 %wanted, %other"
+  AddLine State, "  br i1 %clash, label %mismatch, label %keepsize"
+  AddLine State, "keepsize:"
+  AddLine State, "  %ksize = call i64 @ube.vararray.size(i16 %own)"
+  AddLine State, "  %hasblock = icmp ne ptr %block, null"
+  AddLine State, "  br i1 %hasblock, label %keepold, label %keepnew"
+  AddLine State, "keepnew:"
+  AddLine State, "  %rn = call i32 @ube.array.redim(ptr %blockp, ptr %limits, i64 %dims, i64 %ksize, i1 false, ptr null, i1 false)"
+  AddLine State, "  ret i32 %rn"
+  AddLine State, "keepold:"
+  AddLine State, "  %olddims = load i64, ptr %block"
+  AddLine State, "  %samedims = icmp eq i64 %olddims, %dims"
+  AddLine State, "  br i1 %samedims, label %shift, label %bad"
+  AddLine State, "shift:"
+  AddLine State, "  %lastdim = sub i64 %dims, 1"
+  AddLine State, "  %lastoff = mul i64 %lastdim, 16"
+  AddLine State, "  %lastoff2 = add i64 %lastoff, 48"
+  AddLine State, "  %oldlowp = getelementptr i8, ptr %block, i64 %lastoff2"
+  AddLine State, "  %oldlow = load i64, ptr %oldlowp"
+  AddLine State, "  %pair = mul i64 %lastdim, 2"
+  AddLine State, "  %newlowp = getelementptr i64, ptr %limits, i64 %pair"
+  AddLine State, "  %newlow = load i64, ptr %newlowp"
+  AddLine State, "  store i64 %newlow, ptr %oldlowp"
+  AddLine State, "  %rk = call i32 @ube.array.redim(ptr %blockp, ptr %limits, i64 %dims, i64 %ksize, i1 true, ptr %oldout, i1 false)"
+  AddLine State, "  %kept = icmp eq i32 %rk, 0"
+  AddLine State, "  br i1 %kept, label %trim, label %restore"
+  AddLine State, "restore:"
+  AddLine State, "  store i64 %oldlow, ptr %oldlowp"
+  AddLine State, "  ret i32 %rk"
+  AddLine State, "trim:"
+  AddLine State, "  %old = load ptr, ptr %oldout"
+  AddLine State, "  %newblock = load ptr, ptr %blockp"
+  AddLine State, "  %newtotalp = getelementptr i8, ptr %newblock, i64 8"
+  AddLine State, "  %newtotal = load i64, ptr %newtotalp"
+  AddLine State, "  call void @ube.vararray.trim(ptr %ctx, ptr %old, i64 %newtotal, i16 %own, ptr %free)"
+  AddLine State, "  ret i32 0"
+  'Without Preserve: the new array is made first, so a failure leaves the Variant as it was.
+  AddLine State, "fresh:"
+  AddLine State, "  %ownelement = select i1 %isarray, i16 %own, i16 " & CStr(VARIANT_VARIANT)
+  AddLine State, "  %element = select i1 %wanted, i16 %want, i16 %ownelement"
+  AddLine State, "  %fsize = call i64 @ube.vararray.size(i16 %element)"
+  AddLine State, "  %oldset = icmp ne ptr %block, null"
+  AddLine State, "  %oldarray = and i1 %isarray, %oldset"
+  AddLine State, "  br i1 %oldarray, label %guard, label %make"
+  AddLine State, "guard:"
+  AddLine State, "  %locksp = getelementptr i8, ptr %block, i64 40"
+  AddLine State, "  %locks = load i64, ptr %locksp"
+  AddLine State, "  %locked = icmp ne i64 %locks, 0"
+  AddLine State, "  br i1 %locked, label %busy, label %make"
+  AddLine State, "make:"
+  AddLine State, "  %rf = call i32 @ube.array.redim(ptr %tmp, ptr %limits, i64 %dims, i64 %fsize, i1 false, ptr null, i1 false)"
+  AddLine State, "  %made = icmp eq i32 %rf, 0"
+  AddLine State, "  br i1 %made, label %give, label %failed"
+  AddLine State, "failed:"
+  AddLine State, "  ret i32 %rf"
+  AddLine State, "give:"
+  AddLine State, "  call void @ube.variant.clear(ptr %ctx, ptr %v, ptr %free)"
+  AddLine State, "  %new = load ptr, ptr %tmp"
+  AddLine State, "  %newkind = or i16 %element, " & CStr(VARIANT_ARRAY)
+  AddLine State, "  store i16 %newkind, ptr %v"
+  AddLine State, "  store ptr %new, ptr %blockp"
+  AddLine State, "  ret i32 0"
+  AddLine State, "mismatch:"
+  AddLine State, "  ret i32 13"
+  AddLine State, "bad:"
+  AddLine State, "  ret i32 9"
+  AddLine State, "busy:"
+  AddLine State, "  ret i32 10"
+  AddLine State, "}"
+  AddLine State, ""
+  AddLine State, "define internal void @ube.vararray.trim(ptr %ctx, ptr %block, i64 %from, i16 %element, ptr %free) noinline cold {"
+  AddLine State, "entry:"
+  AddLine State, "  %i = alloca i64"
+  AddLine State, "  store i64 %from, ptr %i"
+  AddLine State, "  %set = icmp ne ptr %block, null"
+  AddLine State, "  br i1 %set, label %start, label %done"
+  AddLine State, "start:"
+  AddLine State, "  %totalp = getelementptr i8, ptr %block, i64 8"
+  AddLine State, "  %total = load i64, ptr %totalp"
+  AddLine State, "  %datap = getelementptr i8, ptr %block, i64 32"
+  AddLine State, "  %data = load ptr, ptr %datap"
+  AddLine State, "  switch i16 %element, label %give [ i16 " & CStr(VARIANT_STRING) & ", label %loop i16 " & CStr(VARIANT_OBJECT) & ", label %loop i16 " & CStr(VARIANT_VARIANT) & ", label %loop ]"
+  AddLine State, "loop:"
+  AddLine State, "  %at = load i64, ptr %i"
+  AddLine State, "  %more = icmp ult i64 %at, %total"
+  AddLine State, "  br i1 %more, label %body, label %give"
+  AddLine State, "body:"
+  AddLine State, "  %next = add i64 %at, 1"
+  AddLine State, "  store i64 %next, ptr %i"
+  AddLine State, "  switch i16 %element, label %give [ i16 " & CStr(VARIANT_STRING) & ", label %string i16 " & CStr(VARIANT_OBJECT) & ", label %object i16 " & CStr(VARIANT_VARIANT) & ", label %variant ]"
+  AddLine State, "string:"
+  AddLine State, "  %sp = getelementptr i64, ptr %data, i64 %at"
+  AddLine State, "  %s = load i64, ptr %sp"
+  AddLine State, "  call void @ube.string.free(ptr %ctx, i64 %s, ptr %free)"
+  AddLine State, "  br label %loop"
+  AddLine State, "object:"
+  AddLine State, "  %op = getelementptr i64, ptr %data, i64 %at"
+  AddLine State, "  %o = load i64, ptr %op"
+  AddLine State, "  store i64 0, ptr %op"
+  AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 %o)"
+  AddLine State, "  br label %loop"
+  AddLine State, "variant:"
+  AddLine State, "  %vat = mul i64 %at, 24"
+  AddLine State, "  %vp = getelementptr i8, ptr %data, i64 %vat"
+  AddLine State, "  call void @ube.variant.clear(ptr %ctx, ptr %vp, ptr %free)"
+  AddLine State, "  br label %loop"
+  AddLine State, "give:"
+  AddLine State, "  call void @ube.heap.free(ptr %block)"
+  AddLine State, "  br label %done"
   AddLine State, "done:"
   AddLine State, "  ret void"
   AddLine State, "}"
@@ -6020,10 +6176,7 @@ End Sub
 '(EmitArrayRoutines), or the statement ends with error 9 or 7.
 Private Sub EmitReDim(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Prefix As String)
   Dim DimNode As Long
-  Dim Bound As Long
   Dim Count As Long
-  Dim Value As String
-  Dim Name As String
   Dim Limits As String
   Dim Keeps As String
   Dim Slots As String
@@ -6031,9 +6184,56 @@ Private Sub EmitReDim(Unit As SourceUnit, State As EmitState, ByVal Statement As
   Dim Place As String
   Dim AllowsNone As String
 
+  If (Unit.Nodes(Statement).Size >= VARIANT_ARRAY) Then
+    EmitReDimVariant Unit, State, Statement, Prefix
+    Exit Sub
+  End If
   DimNode = ArrayOf(Unit, Statement)
   EmitWithCheck Unit, State, Statement, Prefix
   EmitHeldArray Unit, State, Statement, Prefix
+  Count = EmitReDimLimits(Unit, State, Statement, Prefix)
+  Limits = "%" & Prefix & ".limits"
+  If (Unit.Nodes(Statement).Flags = 1) Then Keeps = "true" Else Keeps = "false"
+  Place = ArrayPlace(Unit, State, Statement)
+  If ElementsNeedRelease(Unit, DimNode) Then
+    'The old block comes back here, so its Strings are given back first.
+    Old = "%" & Prefix & ".old"
+    State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Old & " = alloca ptr"
+    AddFrame State, 16
+    AddLine State, "  store ptr null, ptr " & Old
+  Else
+    Old = "null"
+  End If
+  'UBE's library may make an array without elements (ReDim A(0 To -1)), as VB6's Split gives one; a program's
+  'ReDim gives error 9 there, as in VB6.
+  If ((Unit.FirstLibrary <> 0) And (Unit.Index >= Unit.FirstLibrary)) Then AllowsNone = "true" Else AllowsNone = "false"
+  AddLine State, "  %" & Prefix & ".result = call i32 @ube.array.redim(ptr " & Place & ", ptr " & Limits & ", i64 " & _
+    CStr(Count \ 2) & ", i64 " & CStr(ElementBytes(Unit, DimNode)) & ", i1 " & Keeps & ", ptr " & Old & ", i1 " & AllowsNone & ")"
+  If (Old <> "null") Then EmitReleaseOld Unit, State, DimNode, Old, Place, (Unit.Nodes(Statement).Flags = 1)
+  AddLine State, "  switch i32 %" & Prefix & ".result, label %" & Prefix & ".end [i32 7, label %" & Prefix & ".nomemory i32 9, label %" & _
+    Prefix & ".bounds i32 10, label %" & Prefix & ".locked]"
+  Slots = State.TempSlots
+  AddLine State, Prefix & ".nomemory:"
+  EmitSetError State, ERROR_OUT_OF_MEMORY
+  EmitReleaseTemps State, Slots
+  EmitErrorJump State, NewSite(State, Prefix & ".end"), Prefix & ".end"
+  AddLine State, Prefix & ".locked:"
+  EmitSetError State, ERROR_LOCKED
+  EmitReleaseTemps State, Slots
+  EmitErrorJump State, NewSite(State, Prefix & ".end"), Prefix & ".end"
+  EmitErrorExits State, Prefix, Prefix & ".end"
+  AddLine State, Prefix & ".end:"
+End Sub
+
+'Works out the bounds of a ReDim (Statement) into its limits (%Prefix.limits: the lower and upper bound of each
+'dimension, i64s): each must fit a LongLong, else error 6 (Prefix.overflow). Returns how many there are.
+Private Function EmitReDimLimits(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Prefix As String) As Long
+  Dim Bound As Long
+  Dim Count As Long
+  Dim Value As String
+  Dim Name As String
+  Dim Limits As String
+
   Bound = Unit.Nodes(Statement).Bounds
   Do While (Bound <> 0)
     Count = (Count + 1)
@@ -6066,25 +6266,29 @@ Private Sub EmitReDim(Unit As SourceUnit, State As EmitState, ByVal Statement As
     Count = (Count + 1)
     Bound = Unit.Nodes(Bound).NextSibling
   Loop
+  EmitReDimLimits = Count
+End Function
+
+'Writes ReDim of a Variant (Statement: its NODE_REDIM, Size VARIANT_ARRAY plus the VarType after As, if any) as
+'the statement whose block is Prefix: the bounds are worked out (EmitReDimLimits), then @ube.vararray.redim
+'(EmitVariantArrayRoutines) gives the Variant its array, or the statement ends with error 7, 9, 10 or 13 and
+'the Variant keeps its value (VB6, measured 2026-12-14; 9 for an upper bound below the lower one, where VB6
+'gives 7 and empties it: owner, 2026-12-14).
+Private Sub EmitReDimVariant(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Prefix As String)
+  Dim Count As String
+  Dim Keeps As String
+  Dim Place As String
+  Dim Slots As String
+
+  EmitWithCheck Unit, State, Statement, Prefix
+  Count = CStr(EmitReDimLimits(Unit, State, Statement, Prefix) \ 2)
   If (Unit.Nodes(Statement).Flags = 1) Then Keeps = "true" Else Keeps = "false"
-  Place = ArrayPlace(Unit, State, Statement)
-  If ElementsNeedRelease(Unit, DimNode) Then
-    'The old block comes back here, so its Strings are given back first.
-    Old = "%" & Prefix & ".old"
-    State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Old & " = alloca ptr"
-    AddFrame State, 16
-    AddLine State, "  store ptr null, ptr " & Old
-  Else
-    Old = "null"
-  End If
-  'UBE's library may make an array without elements (ReDim A(0 To -1)), as VB6's Split gives one; a program's
-  'ReDim gives error 9 there, as in VB6.
-  If ((Unit.FirstLibrary <> 0) And (Unit.Index >= Unit.FirstLibrary)) Then AllowsNone = "true" Else AllowsNone = "false"
-  AddLine State, "  %" & Prefix & ".result = call i32 @ube.array.redim(ptr " & Place & ", ptr " & Limits & ", i64 " & _
-    CStr(Count \ 2) & ", i64 " & CStr(ElementBytes(Unit, DimNode)) & ", i1 " & Keeps & ", ptr " & Old & ", i1 " & AllowsNone & ")"
-  If (Old <> "null") Then EmitReleaseOld Unit, State, DimNode, Old, Place, (Unit.Nodes(Statement).Flags = 1)
+  Place = VariablePlace(Unit, State, Unit.Nodes(Statement).Link, Unit.Nodes(Statement).Offset)
+  If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  AddLine State, "  %" & Prefix & ".result = call i32 @ube.vararray.redim(ptr %ctx, ptr " & Place & ", ptr %" & Prefix & ".limits, i64 " & Count & _
+    ", i1 " & Keeps & ", i16 " & CStr(Unit.Nodes(Statement).Size - VARIANT_ARRAY) & ", ptr " & State.FreeName & ")"
   AddLine State, "  switch i32 %" & Prefix & ".result, label %" & Prefix & ".end [i32 7, label %" & Prefix & ".nomemory i32 9, label %" & _
-    Prefix & ".bounds i32 10, label %" & Prefix & ".locked]"
+    Prefix & ".bounds i32 10, label %" & Prefix & ".locked i32 13, label %" & Prefix & ".mismatch]"
   Slots = State.TempSlots
   AddLine State, Prefix & ".nomemory:"
   EmitSetError State, ERROR_OUT_OF_MEMORY
@@ -6092,6 +6296,10 @@ Private Sub EmitReDim(Unit As SourceUnit, State As EmitState, ByVal Statement As
   EmitErrorJump State, NewSite(State, Prefix & ".end"), Prefix & ".end"
   AddLine State, Prefix & ".locked:"
   EmitSetError State, ERROR_LOCKED
+  EmitReleaseTemps State, Slots
+  EmitErrorJump State, NewSite(State, Prefix & ".end"), Prefix & ".end"
+  AddLine State, Prefix & ".mismatch:"
+  EmitSetError State, ERROR_TYPE_MISMATCH
   EmitReleaseTemps State, Slots
   EmitErrorJump State, NewSite(State, Prefix & ".end"), Prefix & ".end"
   EmitErrorExits State, Prefix, Prefix & ".end"

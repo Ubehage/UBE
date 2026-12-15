@@ -1,0 +1,4 @@
+# ReDim of the Variant in an element of an array of records (ReDim H(2).V(3)) is not supported yet; VB6 takes it
+# (measured 2026-12-15) (0.0.180).
+compiler-exit = 1
+message = Program.bas(7,14): error: ReDim of a Variant in a record that an element gives (V) is not supported yet

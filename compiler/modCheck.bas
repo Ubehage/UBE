@@ -9353,6 +9353,11 @@ Private Function FindArrayStatement(Unit As SourceUnit, Scope As NameScope, ByVa
     Exit Function
   End If
   If (Unit.Nodes(Found).Bounds = 0) Then
+    If ((Statement = "ReDim") And IsVariantDim(Unit, Found)) Then
+      'A Variant: ReDim gives it an array of its own (CheckVariantReDim).
+      FindArrayStatement = Found
+      Exit Function
+    End If
     SetErrorAt Unit, Token, TokenText(Unit, Token) & " is not an array; " & Statement & " needs the name of an array (VB6: Expected array)."
     Exit Function
   End If
@@ -9372,6 +9377,10 @@ Private Function CheckReDim(Unit As SourceUnit, Scope As NameScope, ByVal Node A
   Token = Unit.Nodes(Node).Token
   Found = FindArrayStatement(Unit, Scope, Node, "ReDim")
   If (Found = 0) Then Exit Function
+  If (Unit.Nodes(Found).Bounds = 0) Then
+    CheckReDim = CheckVariantReDim(Unit, Scope, Node, Found)
+    Exit Function
+  End If
   If IsParamArray(Unit, Found) Then
     ReportParamArrayChanged Unit, Token
     Exit Function
@@ -9426,6 +9435,81 @@ Private Function CheckReDim(Unit As SourceUnit, Scope As NameScope, ByVal Node A
     If Not RequireStrings(Unit, Scope, Token) Then Exit Function
   End If
   CheckReDim = True
+End Function
+
+'Checks ReDim of a Variant (Node: NODE_REDIM; Found: the Variant's Dim, a variable or a record's member; VB6,
+'measured 2026-12-14): it gives the Variant an array of its own, of the type after As, else of the elements of
+'the array it holds, else of Variants (Size = VARIANT_ARRAY plus the VarType after As, or VARIANT_ARRAY alone).
+'Refused: the value of the Function the ReDim is in (VB6: Invalid ReDim), As New, a type no Variant's array
+'holds (a record's, String * n: VB6 compile errors), and a Variant in a record an element gives (X(2).V). The
+'bounds are checked as for an array (CheckReDim). Returns False after recording an error.
+Private Function CheckVariantReDim(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long, ByVal Found As Long) As Boolean
+  Dim Token As Long
+  Dim Named As Long
+  Dim Bound As Long
+  Dim TypeCode As Long
+  Dim Wanted As Long
+
+  Token = Unit.Nodes(Node).Token
+  If (Unit.Nodes(Node).Index <> 0) Then
+    SetErrorAt Unit, Token, "ReDim of a Variant in a record that an element gives (" & TokenText(Unit, Token) & ") is not supported yet; " & _
+      "ReDim a Variant variable and store it there."
+    Exit Function
+  End If
+  If ((Unit.Nodes(Node).Qualifier = 0) And IsFunctionValue(Unit, Found)) Then
+    SetErrorAt Unit, Token, "ReDim cannot give the value of the Function " & TokenText(Unit, Token) & " an array; ReDim a Variant of its own and give " & _
+      TokenText(Unit, Token) & " that Variant (VB6: Invalid ReDim)."
+    Exit Function
+  End If
+  Named = Unit.Nodes(Node).Extra
+  If (Named <> 0) Then
+    If (Unit.Nodes(Node).MadeAtUse <> 0) Then
+      SetErrorAt Unit, Named, "ReDim ... As New of a Variant is not supported yet; ReDim it As " & TokenText(Unit, Named) & " and Set each element."
+      Exit Function
+    End If
+    TypeCode = TypeFromName(TokenFolded(Unit, Named))
+    Select Case TypeCode
+      Case TYPE_STRING
+        Wanted = VARIANT_STRING
+      Case TYPE_SINGLE
+        Wanted = VARIANT_SINGLE
+      Case TYPE_DOUBLE
+        Wanted = VARIANT_DOUBLE
+      Case TYPE_CURRENCY
+        Wanted = VARIANT_CURRENCY
+      Case TYPE_DATE
+        Wanted = VARIANT_DATE
+      Case TYPE_NONE
+        If TokenIs(Unit, Named, "variant") Then
+          Wanted = VARIANT_VARIANT
+        ElseIf (TokenIs(Unit, Named, "object") Or (FindClassNode(Unit, Named) <> 0)) Then
+          Wanted = VARIANT_OBJECT
+        ElseIf (FindEnum(Unit, Scope, Named) <> 0) Then
+          Wanted = VARIANT_LONG
+        Else
+          If Not HasError(Unit) Then
+            SetErrorAt Unit, Named, TokenText(Unit, Named) & " is no type that the array a Variant holds can have: give a type of VB6 or UBE, Variant, " & _
+              "Object or a class (an array of records cannot be held in a Variant)."
+          End If
+          Exit Function
+        End If
+      Case Else
+        Wanted = VariantKindOfType(TypeCode)
+    End Select
+  End If
+  Bound = Unit.Nodes(Node).Bounds
+  Do While (Bound <> 0)
+    If (Unit.Nodes(Bound).Extra <> 0) Then
+      'A Variant is read as a whole number (VB6, measured 2026-12-11: "3" 3, 2.5 2, Null error 94).
+      Scope.VariantRead = TYPE_LONGLONG
+      If Not CheckExpression(Unit, Scope, (Bound + 1), Unit.Nodes(Bound).Extra) Then Exit Function
+    End If
+    Bound = Unit.Nodes(Bound).NextSibling
+  Loop
+  'What the Variant held is given back, its Strings by the library's StringFree.
+  If Not RequireStrings(Unit, Scope, Token) Then Exit Function
+  Unit.Nodes(Node).Size = (VARIANT_ARRAY + Wanted)
+  CheckVariantReDim = True
 End Function
 
 'Checks one array of an Erase (Node: NODE_ERASE): any array (a fixed one is set to 0 or "", a dynamic one
