@@ -1,4 +1,4 @@
-# Print # (files) is not supported yet; before, the message was "A value was expected here".
+# Write # (files) is not supported yet; Print # is (T33 part 1).
 compiler-exit = 1
 message = {source}(6,3): error:
-message = Print # (a statement for files) is not supported yet.
+message = Write # (a statement for files) is not supported yet.

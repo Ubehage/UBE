@@ -1,4 +1,4 @@
-# Line Input # (files) is not supported yet; Line itself stays a name (vb6-words-as-names).
+# Input # (files) is not supported yet; Line Input # is (T33 part 1).
 compiler-exit = 1
 message = {source}(6,3): error:
-message = Line Input # (a statement for files) is not supported yet.
+message = Input # (a statement for files) is not supported yet.

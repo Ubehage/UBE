@@ -286,12 +286,13 @@ Public Sub CopyDeclarations(Target As SourceUnit, Source As SourceUnit)
 End Sub
 
 'Tells whether a unit is one of the library's modules whose procedures the compiler calls itself by name
-'(FindLibraryProcedure: Strings, Variants, Math and Dates), so every module gets all of their declarations.
+'(FindLibraryProcedure: Strings, Variants, Math, Dates and Files), so every module gets all of their
+'declarations.
 Private Function IsCalledByCompiler(Unit As SourceUnit) As Boolean
   If (Unit.FirstLibrary <= 0) Then Exit Function
   If (Unit.Index < Unit.FirstLibrary) Then Exit Function
   Select Case FoldName(Unit.ModuleName)
-    Case "strings", "variants", "math", "dates"
+    Case "strings", "variants", "math", "dates", "files"
       IsCalledByCompiler = True
   End Select
 End Function
@@ -3183,6 +3184,7 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
   Dim Statement As Long
   Dim CallNode As Long
   Dim Ok As Boolean
+  Dim IsLineInput As Boolean
 
   NewNameTable Scope.Locals
   Scope.Procedure = Procedure
@@ -3247,7 +3249,11 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
         End If
         If Not CheckDim(Unit, Scope.Locals, Procedure, Statement) Then Exit Function
       Case NODE_ASSIGNMENT
+        IsLineInput = IsLineInputStore(Unit, Statement)
         If Not CheckAssignment(Unit, Scope, Statement) Then Exit Function
+        If IsLineInput Then
+          If Not CheckLineInputTarget(Unit, Statement) Then Exit Function
+        End If
       Case NODE_SET
         If Not CheckSet(Unit, Scope, Statement) Then Exit Function
       Case NODE_CALL_STATEMENT
@@ -5152,6 +5158,41 @@ Private Function CheckClassFieldTypes(Unit As SourceUnit) As Boolean
   CheckClassFieldTypes = True
 End Function
 
+'Tells whether a store (a NODE_ASSIGNMENT not checked yet) is a Line Input # statement: its value is the call
+'of the library's FileLineInput that modParser's ParseLineInput made.
+Private Function IsLineInputStore(Unit As SourceUnit, ByVal Statement As Long) As Boolean
+  Dim Value As Long
+
+  Value = Unit.Nodes(Statement).Extra
+  If (Value = 0) Then Exit Function
+  If (Unit.Nodes(Value).Kind <> NODE_CALL) Then Exit Function
+  IsLineInputStore = (Unit.Nodes(Value).Bounds = -FILE_LINE_INPUT)
+End Function
+
+'Checks the target of a Line Input # statement (Statement, checked as a store): a String or a Variant, as VB6
+'wants (else it refuses the program: Type mismatch, measured 2026-12-15); a Property's Let takes the line as
+'any store gives it a String. Returns False after recording an error.
+Private Function CheckLineInputTarget(Unit As SourceUnit, ByVal Statement As Long) As Boolean
+  Dim Target As Long
+  Dim TargetType As Long
+
+  If (Unit.Nodes(Statement).Kind = NODE_CALL_STATEMENT) Then
+    CheckLineInputTarget = True
+    Exit Function
+  End If
+  If (Unit.Nodes(Statement).Index <> 0) Then Target = Unit.Nodes(Statement).Index Else Target = Statement
+  TargetType = ReferenceType(Unit, Target)
+  If (TargetType = TYPE_STRING) Then
+    CheckLineInputTarget = True
+  ElseIf (TargetType = TYPE_RECORD) Then
+    CheckLineInputTarget = IsVariantRecord(Unit, ReferenceRecord(Unit, Target))
+  End If
+  If Not CheckLineInputTarget Then
+    SetErrorAt Unit, FirstToken(Unit, Statement), "Line Input # reads a line of text into a String or a Variant, not into this variable's type " & _
+      "(VB6: Type mismatch)."
+  End If
+End Function
+
 'Checks <target> = <value>: the target is a variable the procedure can see (not a constant), or UBE's Err
 '(Err = n, Err.Number = n; the statement becomes a NODE_ERR_SET). Links the statement to the variable and
 'checks the value. Returns False after recording an error.
@@ -5708,7 +5749,7 @@ Private Function VariantKindOf(Unit As SourceUnit, ByVal First As Long, ByVal To
     Kind = VARIANT_LONG
     Select Case Unit.Nodes(Node).Kind
       Case NODE_NUMBER
-        Call ReadNumber(TokenText(Unit, Unit.Nodes(Node).Extra), Value, TypeCode)
+        Call ReadNumber(NumberText(Unit, Node), Value, TypeCode)
         Kind = VariantKindOfType(TypeCode)
       Case NODE_NAME, NODE_CALL, NODE_INDEX, NODE_MEMBER
         If (Unit.Nodes(Node).Member <> 0) Then Found = Unit.Nodes(Node).Member Else Found = Unit.Nodes(Node).Link
@@ -6800,6 +6841,22 @@ Private Function CheckClockSetting(Unit As SourceUnit, Scope As NameScope, ByVal
   CheckClockSetting = True
 End Function
 
+'Returns the procedure of the library's module Files that a file statement's call stands for (Which:
+'FILE_OPEN, FILE_CLOSE, FILE_PRINT or FILE_LINE_INPUT; modParser's ParseFileStatement), or 0 when the library
+'has none.
+Private Function FileProcedure(Unit As SourceUnit, ByVal Which As Long) As Long
+  Select Case Which
+    Case FILE_OPEN
+      FileProcedure = FindLibraryProcedure(Unit, "files", "fileopen")
+    Case FILE_CLOSE
+      FileProcedure = FindLibraryProcedure(Unit, "files", "fileclose")
+    Case FILE_PRINT
+      FileProcedure = FindLibraryProcedure(Unit, "files", "fileprint")
+    Case FILE_LINE_INPUT
+      FileProcedure = FindLibraryProcedure(Unit, "files", "filelineinput")
+  End Select
+End Function
+
 'Checks a call (NODE_CALL): the name is a procedure, not a variable (only the value of the Function the call
 'is in may share its name: with () or as a statement it calls the Function again); a Sub only as a
 'statement; as many arguments as parameters. Links the call to the procedure and each argument to its
@@ -6823,9 +6880,19 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
       Exit Function
     End If
   End If
+  If (Unit.Nodes(CallNode).Bounds < 0) Then
+    'A file statement's call (modParser's ParseFileStatement): its procedure is the library's, in Files.
+    Found = FileProcedure(Unit, -Unit.Nodes(CallNode).Bounds)
+    If (Found = 0) Then
+      SetErrorAt Unit, Token, "A statement for files needs the module Files of UBE's library, and the library has none or an older one. " & _
+        "Use the library that comes with this version of UBE."
+      Exit Function
+    End If
+    Unit.Nodes(CallNode).Bounds = Found
+  End If
   If (Unit.Nodes(CallNode).Bounds <> 0) Then
-    'A store through a property (CheckPropertyStore) or a setting of the clock (CheckClockSetting): the
-    'procedure is found already, and the object's variable is in Holder.
+    'A store through a property (CheckPropertyStore), a setting of the clock (CheckClockSetting) or a file
+    'statement: the procedure is found already, and the object's variable is in Holder.
     Found = Unit.Nodes(CallNode).Bounds
     Resolved = True
   ElseIf (Unit.Nodes(CallNode).Extra <> 0) Then
@@ -10493,7 +10560,7 @@ Private Function SetNumeric(Unit As SourceUnit, ByVal Node As Long) As Boolean
         Numeric = TYPE_DOUBLE
       End If
     Case NODE_NUMBER
-      Call ReadNumber(TokenText(Unit, Unit.Nodes(Node).Extra), Value, TypeCode)
+      Call ReadNumber(NumberText(Unit, Node), Value, TypeCode)
       If (TypeCode = TYPE_INTEGER) Then Numeric = NUMERIC_SMALL
       If (TypeCode = TYPE_LONG128) Then Numeric = TYPE_LONG128
     Case NODE_NAME, NODE_CALL, NODE_INDEX, NODE_MEMBER, NODE_VARIANT_OPERATION
@@ -11189,7 +11256,7 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
     End If
     Select Case Unit.Nodes(Node).Kind
       Case NODE_NUMBER
-        Call ReadNumber(TokenText(Unit, Unit.Nodes(Node).Extra), Text, Code)
+        Call ReadNumber(NumberText(Unit, Node), Text, Code)
         If Not CheckNumberValue(Unit, Node, Top, Text) Then Exit Function
         Values(Node) = WholeFromDecimal(Text, Overflow)
         If (Code = TYPE_INTEGER) Then Numeric = NUMERIC_SMALL
@@ -12035,7 +12102,7 @@ Private Function CheckLoneNumber(Unit As SourceUnit, ByVal Top As Long, ByVal Ta
   End If
   If (Unit.Nodes(Number).Kind = NODE_NUMBER) Then
     Value = NumberValue(Unit, Number)
-    Written = TokenText(Unit, Unit.Nodes(Number).Extra)
+    Written = NumberText(Unit, Number)
     Kind = "The number "
   ElseIf (Unit.Nodes(Number).Kind = NODE_NAME) Then
     If (Unit.Nodes(Unit.Nodes(Number).Link).Kind <> NODE_CONST) Then

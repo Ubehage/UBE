@@ -25,6 +25,8 @@
 #   program-exit   = <exit code the made program must give>; only when compiler-exit is 0
 #   program-output = <file in the case folder with the made program's exact standard output>
 #   program-output-length = <number of bytes the made program's standard output must have>
+#   program-file   = <file the made program writes> <file in the case folder with its exact bytes>; may be given
+#                    more than once. The made program runs in the case's own work folder.
 #   program-size-max = <the most bytes the made program may have> (a program that grows without need)
 #   program-subsystem = console | windows   the kind of program the made program is (its PE header)
 #   program-input  = <file in the case folder whose bytes are the made program's standard input>  (default: none)
@@ -169,7 +171,7 @@ namespace UbeTests {
         startup.cb = Marshal.SizeOf(startup);
         ProcessInfo info;
         // CREATE_SUSPENDED | CREATE_NO_WINDOW
-        if (!CreateProcessW(path, "\"" + path + "\"", IntPtr.Zero, IntPtr.Zero, false, 0x4 | 0x08000000, IntPtr.Zero, null, ref startup, out info)) throw new Exception("CreateProcess failed: " + Marshal.GetLastWin32Error());
+        if (!CreateProcessW(path, "\"" + path + "\"", IntPtr.Zero, IntPtr.Zero, false, 0x4 | 0x08000000, IntPtr.Zero, System.IO.Path.GetDirectoryName(path), ref startup, out info)) throw new Exception("CreateProcess failed: " + Marshal.GetLastWin32Error());
         try {
           if (!AssignProcessToJobObject(job, info.process)) { TerminateProcess(info.process, 1); throw new Exception("AssignProcessToJobObject failed: " + Marshal.GetLastWin32Error()); }
           ResumeThread(info.thread);
@@ -186,10 +188,11 @@ namespace UbeTests {
 
 # Runs a program hidden with a time limit. Returns exit code, standard output, standard error, time and
 # whether it was stopped. A stopped program is killed with everything it started.
-function Invoke-Hidden([string]$File, [string]$Arguments, [int]$LimitMs, [byte[]]$InputBytes = $null, [bool]$CloseOutput = $false, [bool]$KeepInputOpen = $false) {
+function Invoke-Hidden([string]$File, [string]$Arguments, [int]$LimitMs, [byte[]]$InputBytes = $null, [bool]$CloseOutput = $false, [bool]$KeepInputOpen = $false, [string]$WorkingDirectory = '') {
     $info = New-Object System.Diagnostics.ProcessStartInfo
     $info.FileName = $File
     $info.Arguments = $Arguments
+    if ($WorkingDirectory -ne '') { $info.WorkingDirectory = $WorkingDirectory }
     $info.UseShellExecute = $false
     $info.CreateNoWindow = $true
     $info.RedirectStandardInput = $true
@@ -380,7 +383,7 @@ function Get-Imports([string]$Program) {
 
 # Reads case.txt into a hashtable; 'message' collects every value.
 function Read-Case([string]$Path) {
-    $case = @{ 'message' = @() }
+    $case = @{ 'message' = @(); 'program-file' = @() }
     foreach ($line in [IO.File]::ReadAllLines($Path, $Utf8)) {
         $text = $line.Trim()
         if ($text -eq '' -or $text.StartsWith('#')) { continue }
@@ -388,7 +391,7 @@ function Read-Case([string]$Path) {
         if ($at -lt 1) { throw "case.txt: no '=' in line: $text" }
         $key = $text.Substring(0, $at).Trim().ToLowerInvariant()
         $value = $text.Substring($at + 1).Trim()
-        if ($key -eq 'message') { $case['message'] += $value } else { $case[$key] = $value }
+        if ($key -eq 'message' -or $key -eq 'program-file') { $case[$key] += $value } else { $case[$key] = $value }
     }
     return $case
 }
@@ -543,9 +546,9 @@ function Invoke-Case([string]$Folder) {
                     $arguments = '"' + $output + '"'
                     if ($case.ContainsKey('program-input')) { $arguments += ' "' + (Join-Path $Folder $case['program-input']) + '"' } else { $arguments += ' -' }
                     if ($case['program-console-colors'] -eq 'yes') { $arguments += ' colors' }
-                    $program = Invoke-Hidden (Get-ConsoleHost) $arguments 15000
+                    $program = Invoke-Hidden (Get-ConsoleHost) $arguments 15000 $null $false $false $dir
                 } else {
-                    $program = Invoke-Hidden $output ([string]$case['program-arguments']) 10000 $inputBytes ($case['program-output-closed'] -eq 'yes') ($case['program-input-open'] -eq 'yes')
+                    $program = Invoke-Hidden $output ([string]$case['program-arguments']) 10000 $inputBytes ($case['program-output-closed'] -eq 'yes') ($case['program-input-open'] -eq 'yes') $dir
                 }
             }
             if ($program.Stopped) {
@@ -574,6 +577,21 @@ function Invoke-Case([string]$Folder) {
                 if ($program.OutLength -ne [long]$case['program-output-length']) { [void]$reasons.Add("the made program wrote $($program.OutLength) bytes, expected $($case['program-output-length'])") }
             } elseif ($program.Out.Length -gt 0) {
                 [void]$reasons.Add("the made program wrote output: '$($program.Out.Trim())'")
+            }
+            foreach ($spec in $case['program-file']) {
+                # "<file the program writes> <file in the case folder>": the two must hold the same bytes.
+                $parts = $spec.Split(' ', 2)
+                if ($parts.Count -ne 2) { throw "case.txt: program-file needs two file names: $spec" }
+                $written = Join-Path $dir $parts[0]
+                if (-not (Test-Path -LiteralPath $written)) {
+                    [void]$reasons.Add("the made program wrote no file $($parts[0])")
+                } else {
+                    $got = [IO.File]::ReadAllBytes($written)
+                    $want = [IO.File]::ReadAllBytes((Join-Path $Folder $parts[1].Trim()))
+                    if ([Convert]::ToBase64String($got) -ne [Convert]::ToBase64String($want)) {
+                        [void]$reasons.Add("the file $($parts[0]) the made program wrote differs from $($parts[1].Trim()) ($($got.Length) bytes, expected $($want.Length))")
+                    }
+                }
             }
         }
     }

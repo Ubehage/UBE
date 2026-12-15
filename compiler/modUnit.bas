@@ -393,6 +393,13 @@ Public Const ARGUMENT_LINKED As Long = 4
 
 'Flags of the NODE_CALL that an assignment's target A(...) is parsed into (an array's element, once checked).
 Public Const CALL_TARGET As Long = 2
+'The procedures of the library's module Files that a file statement becomes (modParser: ParseFileStatement);
+'the parser gives the statement's NODE_CALL minus one of these as Bounds, and the checks find the procedure
+'(CheckCall, FileProcedure).
+Public Const FILE_OPEN As Long = 1
+Public Const FILE_CLOSE As Long = 2
+Public Const FILE_PRINT As Long = 3
+Public Const FILE_LINE_INPUT As Long = 4
 'The most dimensions an array may have (VB6: 60).
 Public Const MAX_DIMENSIONS As Long = 60
 'Bounds of the Dim of a dynamic array (Dim A() As Long): an array whose bounds are set when the program runs
@@ -440,7 +447,7 @@ Public Type NodeInfo
   Kind As Long
   Token As Long        'the token where the node starts; messages about the node point here
   Extra As Long        'per kind: the name token of a procedure or attribute, the top node of an assignment's
-                       'expression, the token of a number
+                       'expression, the token of a number (0 for one the compiler made: NumberText)
   Flags As Long        'per kind: the first node of an assignment's expression, the type of a Dim
   Link As Long         'the Dim a name or an assignment's target refers to (0 for Main), set by the checks
   FirstChild As Long
@@ -452,7 +459,8 @@ Public Type NodeInfo
                        'the With block it is inside of
   Qualifier As Long    'the first token of a name written with dots (Module2.S, X.L, N.A.L; Token is the last), or
                        '0; in a Dim of a Type of another module written Module2.TP, the module's name token
-  Value As String      'a NODE_CONST's value (modWhole), once worked out; "" before
+  Value As String      'a NODE_CONST's value (modWhole), once worked out; "" before; a NODE_NUMBER the compiler made:
+                       'its digits (NumberText)
   Record As Long       'the NODE_TYPE of a Dim (variable, parameter, member, Function value) whose type is a
                        'record, and of a name or assignment target whose member path ends in a record
   Member As Long       'a name or assignment target with a member path: the Dim of the member it ends in; an

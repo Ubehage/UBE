@@ -92,8 +92,18 @@ Public Function NumberValue(Unit As SourceUnit, ByVal Node As Long) As String
   Dim Value As String
   Dim TypeCode As Long
 
-  Call ReadNumber(TokenText(Unit, Unit.Nodes(Node).Extra), Value, TypeCode)
+  Call ReadNumber(NumberText(Unit, Node), Value, TypeCode)
   NumberValue = Value
+End Function
+
+'Returns a number node's text as written: its token's, or for one the compiler made (Extra 0: a file
+'statement's codes, modParser's MakeNumber) the digits in its Value.
+Public Function NumberText(Unit As SourceUnit, ByVal Node As Long) As String
+  If (Unit.Nodes(Node).Extra = 0) Then
+    NumberText = Unit.Nodes(Node).Value
+  Else
+    NumberText = TokenText(Unit, Unit.Nodes(Node).Extra)
+  End If
 End Function
 
 'Tells whether decimal digits without leading zeros are at most a limit, by comparing them as text.

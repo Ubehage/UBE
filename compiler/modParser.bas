@@ -1922,6 +1922,7 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
       Exit Sub
     End If
   End If
+  If ParseFileStatement(Unit, Container) Then Exit Sub
   If IsUnsupportedStatement(Unit, Unit.Cursor) Then Exit Sub
   If (TokenIs(Unit, Unit.Cursor, "let") And (Unit.Tokens(Unit.Cursor + 1).Kind = TOKEN_NAME)) Then Call TakeToken(Unit)
   Token = Unit.Cursor
@@ -1935,7 +1936,7 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
       If HasError(Unit) Then Exit Sub
       If (Closing <> 0) Then
         If SymbolIs(Unit, (Closing + 1), "=") Then
-          ParseElementAssignment Unit, Container, Token, NODE_ASSIGNMENT
+          ParseElementAssignment Unit, Container, Token, NODE_ASSIGNMENT, 0
           Exit Sub
         End If
         If (Unit.Tokens(Closing).Kind = TOKEN_NAME) Then
@@ -1998,7 +1999,7 @@ Private Sub ParseSet(Unit As SourceUnit, ByVal Container As Long)
     If HasError(Unit) Then Exit Sub
     If (Closing <> 0) Then
       If SymbolIs(Unit, (Closing + 1), "=") Then
-        ParseElementAssignment Unit, Container, Token, NODE_SET
+        ParseElementAssignment Unit, Container, Token, NODE_SET, 0
         Exit Sub
       End If
     End If
@@ -2059,8 +2060,9 @@ End Sub
 'indexes are worked out first (VB6, measured); each call and member of it gets Flags = CALL_TARGET (the
 'checks make the calls NODE_INDEX). The assignment's expression starts at the target's first node; Index =
 'the target's top node. Kind: NODE_ASSIGNMENT, or NODE_SET for Set <element> = <object> (ParseSet, which has
-'taken Set).
-Private Sub ParseElementAssignment(Unit As SourceUnit, ByVal Container As Long, ByVal First As Long, ByVal Kind As Long)
+'taken Set). LineToken: 0, or the Line of Line Input #<number>, <element> (ParseLineInput), whose value is the
+'call LineInputValue makes, with no = after the target.
+Private Sub ParseElementAssignment(Unit As SourceUnit, ByVal Container As Long, ByVal First As Long, ByVal Kind As Long, ByVal LineToken As Long)
   Dim Node As Long
   Dim Target As Long
   Dim Part As Long
@@ -2085,9 +2087,13 @@ Private Sub ParseElementAssignment(Unit As SourceUnit, ByVal Container As Long, 
     End If
   Loop
   Unit.Nodes(Node).Index = Target
-  'The = after the target (ParseStatement found it).
-  Call TakeToken(Unit)
-  Unit.Nodes(Node).Extra = ParseValue(Unit)
+  If (LineToken <> 0) Then
+    Unit.Nodes(Node).Extra = LineInputValue(Unit, LineToken, Unit.Cursor)
+  Else
+    'The = after the target (ParseStatement found it).
+    Call TakeToken(Unit)
+    Unit.Nodes(Node).Extra = ParseValue(Unit)
+  End If
   If Not HasError(Unit) Then ReserveStoreCall Unit, Node
 End Sub
 
@@ -2303,10 +2309,11 @@ Private Function StartsName(Unit As SourceUnit, ByVal Token As Long) As Boolean
 End Function
 
 'Tells whether the statement at Token is one of VB6's that UBE does not have yet, recording that it is not
-'supported yet: the file statements (Print #, Put #, Seek #, Lock #, Unlock #, Write #, Input #, Close #,
-'Width #, Line Input #, Open ... For/As, Name ... As) and the drawing methods of a form (Line (...), PSet
-'(...), Circle (...), Print; VB6 in a module: Method not valid without suitable object, measured 2026-12-13).
-'These words are no keywords (Line and Name are names in many programs), so only these shapes are taken.
+'supported yet: the file statements UBE does not have yet (Put #, Seek #, Lock #, Unlock #, Write #, Input #,
+'Width #, Name ... As; ParseFileStatement takes the others) and the drawing methods of a form (Line (...),
+'PSet (...), Circle (...), Print; VB6 in a module: Method not valid without suitable object, measured
+'2026-12-13). These words are no keywords (Line and Name are names in many programs), so only these shapes
+'are taken.
 Private Function IsUnsupportedStatement(Unit As SourceUnit, ByVal Token As Long) As Boolean
   Dim Word As String
   Dim Other As Long
@@ -2314,29 +2321,19 @@ Private Function IsUnsupportedStatement(Unit As SourceUnit, ByVal Token As Long)
   If (Unit.Tokens(Token).Kind <> TOKEN_NAME) Then Exit Function
   Word = FoldName(TokenText(Unit, Token))
   Select Case Word
-    Case "print", "put", "seek", "lock", "unlock", "write", "input", "close", "width"
+    Case "put", "seek", "lock", "unlock", "write", "input", "width"
       If SymbolIs(Unit, (Token + 1), "#") Then
         SetErrorAt Unit, Token, TokenText(Unit, Token) & " # (a statement for files) is not supported yet."
         IsUnsupportedStatement = True
         Exit Function
       End If
-    Case "line"
-      If (TokenIs(Unit, (Token + 1), "input") And SymbolIs(Unit, (Token + 2), "#")) Then
-        SetErrorAt Unit, Token, "Line Input # (a statement for files) is not supported yet."
-        IsUnsupportedStatement = True
-        Exit Function
-      End If
-    Case "open", "name"
-      'Open <file> For <mode> As #<n>; Name <old> As <new>: a For or As in the statement.
+    Case "name"
+      'Name <old> As <new>: a For or As in the statement.
       If (SymbolIs(Unit, (Token + 1), "=") Or SymbolIs(Unit, (Token + 1), ".") Or SymbolIs(Unit, (Token + 1), "(")) Then Exit Function
       Other = (Token + 1)
       Do While Not IsStatementEnd(Unit, Other)
         If (TokenIs(Unit, Other, "for") Or TokenIs(Unit, Other, "as")) Then
-          If (Word = "open") Then
-            SetErrorAt Unit, Token, "Open (a statement for files) is not supported yet."
-          Else
-            SetErrorAt Unit, Token, "Name ... As (renaming a file) is not supported yet."
-          End If
+          SetErrorAt Unit, Token, "Name ... As (renaming a file) is not supported yet."
           IsUnsupportedStatement = True
           Exit Function
         End If
@@ -2362,6 +2359,352 @@ Private Function IsUnsupportedStatement(Unit As SourceUnit, ByVal Token As Long)
         "without suitable object); Console.WriteLine writes text."
       IsUnsupportedStatement = True
   End Select
+End Function
+
+'Parses a statement for files that UBE has and returns True when the statement at the cursor is one (also
+'when it records an error in it): Open ... For Input|Output|Append ... As ..., Close, Print # and Line Input #.
+'Each becomes a call of a procedure of the library's module Files (FileOpen, FileClose, FilePrint,
+'FileLineInput), whose NODE_CALL has minus its FILE_ number as Bounds; the checks find the procedure there
+'(CheckCall). Open, Close and Print are VB6's keywords (measured 2026-12-15), so Close at the start of a
+'statement always closes files, as in VB6: a procedure of the program named Close is called with Call Close.
+'Line is a name, Line Input # a statement.
+Private Function ParseFileStatement(Unit As SourceUnit, ByVal Container As Long) As Boolean
+  Dim Token As Long
+  Dim Other As Long
+
+  Token = Unit.Cursor
+  If (Unit.Tokens(Token).Kind <> TOKEN_NAME) Then Exit Function
+  Select Case FoldName(TokenText(Unit, Token))
+    Case "open"
+      'Open <file> For <mode> As #<n>: a For or As in the statement; not a store into a variable named Open.
+      If (SymbolIs(Unit, (Token + 1), "=") Or SymbolIs(Unit, (Token + 1), ".")) Then Exit Function
+      Other = (Token + 1)
+      Do
+        If IsStatementEnd(Unit, Other) Then Exit Function
+        If (TokenIs(Unit, Other, "for") Or TokenIs(Unit, Other, "as")) Then Exit Do
+        Other = (Other + 1)
+      Loop
+      ParseOpen Unit, Container
+    Case "close"
+      'Not a store into a variable or element named Close (Close = 1, Close(1) = 1, Close.X = 1).
+      If (SymbolIs(Unit, (Token + 1), "=") Or SymbolIs(Unit, (Token + 1), ".")) Then Exit Function
+      If SymbolIs(Unit, (Token + 1), "(") Then
+        Other = ClosingParenthesis(Unit, (Token + 1))
+        If (Other <> 0) Then
+          If (SymbolIs(Unit, (Other + 1), "=") Or SymbolIs(Unit, (Other + 1), ".") Or SymbolIs(Unit, (Other + 1), "(")) Then Exit Function
+        End If
+      End If
+      ParseClose Unit, Container
+    Case "print"
+      If Not SymbolIs(Unit, (Token + 1), "#") Then Exit Function
+      ParsePrintFile Unit, Container
+    Case "line"
+      If Not (TokenIs(Unit, (Token + 1), "input") And SymbolIs(Unit, (Token + 2), "#")) Then Exit Function
+      ParseLineInput Unit, Container
+    Case Else
+      Exit Function
+  End Select
+  ParseFileStatement = True
+End Function
+
+'Parses Open <path> For <mode> [Access <access>] [<lock>] As [#]<number> into a call FileOpen(<path>, <mode>,
+'<share>, <number>) (ParseFileStatement): mode 1 Input, 2 Output, 3 Append; share 0 with no lock written, 1
+'Shared, 2 Lock Read, 3 Lock Write, 4 Lock Read Write. Access must fit the mode, as VB6 wants (Input: Read;
+'Output: Write; Append: Write or Read Write; any other is VB6's Syntax error, measured 2026-12-15). Binary and
+'Random files and Len = are not supported yet.
+Private Sub ParseOpen(Unit As SourceUnit, ByVal Container As Long)
+  Dim OpenToken As Long
+  Dim Statement As Long
+  Dim FirstArgument As Long
+  Dim LastArgument As Long
+  Dim Mode As Long
+  Dim Share As Long
+  Dim Word As Long
+  Dim Fits As Boolean
+
+  OpenToken = TakeToken(Unit)
+  Statement = AddNode(Unit, NODE_CALL_STATEMENT, OpenToken, Container)
+  Unit.Nodes(Statement).Flags = (Unit.NodeCount + 1)
+  If Not AddFileArgument(Unit, FirstArgument, LastArgument) Then Exit Sub
+  If Not TokenIs(Unit, Unit.Cursor, "for") Then
+    SetErrorAt Unit, Unit.Cursor, "For was expected here: Open <file> For Input|Output|Append As #<number>."
+    Exit Sub
+  End If
+  Call TakeToken(Unit)
+  Word = Unit.Cursor
+  If TokenIs(Unit, Word, "input") Then
+    Mode = 1
+  ElseIf TokenIs(Unit, Word, "output") Then
+    Mode = 2
+  ElseIf TokenIs(Unit, Word, "append") Then
+    Mode = 3
+  ElseIf (TokenIs(Unit, Word, "binary") Or TokenIs(Unit, Word, "random")) Then
+    SetErrorAt Unit, Word, "Open For " & TokenText(Unit, Word) & " is not supported yet; For Input, Output and Append are."
+    Exit Sub
+  Else
+    SetErrorAt Unit, Word, "Input, Output or Append was expected after For."
+    Exit Sub
+  End If
+  Call TakeToken(Unit)
+  If TokenIs(Unit, Unit.Cursor, "access") Then
+    Word = TakeToken(Unit)
+    If TokenIs(Unit, Unit.Cursor, "read") Then
+      Call TakeToken(Unit)
+      If TokenIs(Unit, Unit.Cursor, "write") Then
+        Call TakeToken(Unit)
+        Fits = (Mode = 3)
+      Else
+        Fits = (Mode = 1)
+      End If
+    ElseIf TokenIs(Unit, Unit.Cursor, "write") Then
+      Call TakeToken(Unit)
+      Fits = (Mode <> 1)
+    Else
+      SetErrorAt Unit, Unit.Cursor, "Read, Write or Read Write was expected after Access."
+      Exit Sub
+    End If
+    If Not Fits Then
+      SetErrorAt Unit, Word, "This Access does not fit the mode: Input takes Access Read, Output Access Write, Append Access Write or " & _
+        "Access Read Write (VB6: Syntax error)."
+      Exit Sub
+    End If
+  End If
+  If TokenIs(Unit, Unit.Cursor, "shared") Then
+    Call TakeToken(Unit)
+    Share = 1
+  ElseIf TokenIs(Unit, Unit.Cursor, "lock") Then
+    Call TakeToken(Unit)
+    If TokenIs(Unit, Unit.Cursor, "read") Then
+      Call TakeToken(Unit)
+      Share = 2
+      If TokenIs(Unit, Unit.Cursor, "write") Then
+        Call TakeToken(Unit)
+        Share = 4
+      End If
+    ElseIf TokenIs(Unit, Unit.Cursor, "write") Then
+      Call TakeToken(Unit)
+      Share = 3
+    Else
+      SetErrorAt Unit, Unit.Cursor, "Read, Write or Read Write was expected after Lock."
+      Exit Sub
+    End If
+  End If
+  If Not TokenIs(Unit, Unit.Cursor, "as") Then
+    SetErrorAt Unit, Unit.Cursor, "As was expected here: Open <file> For <mode> As #<number>."
+    Exit Sub
+  End If
+  Call TakeToken(Unit)
+  AddCodeArgument Unit, OpenToken, Mode, FirstArgument, LastArgument
+  AddCodeArgument Unit, OpenToken, Share, FirstArgument, LastArgument
+  If SymbolIs(Unit, Unit.Cursor, "#") Then Call TakeToken(Unit)
+  If Not AddFileArgument(Unit, FirstArgument, LastArgument) Then Exit Sub
+  If TokenIs(Unit, Unit.Cursor, "len") Then
+    SetErrorAt Unit, Unit.Cursor, "Len = (the length of a record or buffer) in Open is not supported yet."
+    Exit Sub
+  End If
+  Unit.Nodes(Statement).Extra = AddFileCall(Unit, OpenToken, FILE_OPEN, True, FirstArgument, LastArgument)
+End Sub
+
+'Parses Close [[#]<number>[, [#]<number>]...] into a call FileClose(<number>, ...) (ParseFileStatement).
+Private Sub ParseClose(Unit As SourceUnit, ByVal Container As Long)
+  Dim CloseToken As Long
+  Dim Statement As Long
+  Dim FirstArgument As Long
+  Dim LastArgument As Long
+
+  CloseToken = TakeToken(Unit)
+  Statement = AddNode(Unit, NODE_CALL_STATEMENT, CloseToken, Container)
+  Unit.Nodes(Statement).Flags = (Unit.NodeCount + 1)
+  If Not IsStatementEnd(Unit, Unit.Cursor) Then
+    Do
+      If SymbolIs(Unit, Unit.Cursor, "#") Then Call TakeToken(Unit)
+      If Not AddFileArgument(Unit, FirstArgument, LastArgument) Then Exit Sub
+      If Not SymbolIs(Unit, Unit.Cursor, ",") Then Exit Do
+      Call TakeToken(Unit)
+    Loop
+  End If
+  Unit.Nodes(Statement).Extra = AddFileCall(Unit, CloseToken, FILE_CLOSE, True, FirstArgument, LastArgument)
+End Sub
+
+'Parses Print #<number>[, <items>] into a call FilePrint(<number>, <codes and values>) (ParseFileStatement; the
+'library's FilePrint says what each code does): a value is 1 and the value, Spc(<count>) 2 and the count,
+'Tab(<column>) 3 and the column, Tab alone or a comma 4; a semicolon, or nothing between two items, adds
+'nothing; 5, the line end, comes last unless the list ends in a semicolon or a comma (VB6, measured
+'2026-12-15).
+Private Sub ParsePrintFile(Unit As SourceUnit, ByVal Container As Long)
+  Dim PrintToken As Long
+  Dim Statement As Long
+  Dim FirstArgument As Long
+  Dim LastArgument As Long
+  Dim Word As Long
+  Dim Ends As Boolean
+
+  PrintToken = TakeToken(Unit)
+  'The #.
+  Call TakeToken(Unit)
+  Statement = AddNode(Unit, NODE_CALL_STATEMENT, PrintToken, Container)
+  Unit.Nodes(Statement).Flags = (Unit.NodeCount + 1)
+  If Not AddFileArgument(Unit, FirstArgument, LastArgument) Then Exit Sub
+  Ends = True
+  If SymbolIs(Unit, Unit.Cursor, ",") Then
+    Call TakeToken(Unit)
+    Do While Not IsStatementEnd(Unit, Unit.Cursor)
+      Ends = True
+      If SymbolIs(Unit, Unit.Cursor, ",") Then
+        AddCodeArgument Unit, Unit.Cursor, 4, FirstArgument, LastArgument
+        Call TakeToken(Unit)
+        Ends = False
+      ElseIf SymbolIs(Unit, Unit.Cursor, ";") Then
+        Call TakeToken(Unit)
+        Ends = False
+      ElseIf ((TokenIs(Unit, Unit.Cursor, "spc") Or TokenIs(Unit, Unit.Cursor, "tab")) And SymbolIs(Unit, (Unit.Cursor + 1), "(")) Then
+        Word = TakeToken(Unit)
+        Call TakeToken(Unit)
+        If TokenIs(Unit, Word, "spc") Then
+          AddCodeArgument Unit, Word, 2, FirstArgument, LastArgument
+        Else
+          AddCodeArgument Unit, Word, 3, FirstArgument, LastArgument
+        End If
+        If Not AddFileArgument(Unit, FirstArgument, LastArgument) Then Exit Sub
+        If Not SymbolIs(Unit, Unit.Cursor, ")") Then
+          SetErrorAt Unit, Unit.Cursor, "A ) was expected here: " & TokenText(Unit, Word) & "(<number>)."
+          Exit Sub
+        End If
+        Call TakeToken(Unit)
+      ElseIf TokenIs(Unit, Unit.Cursor, "tab") Then
+        AddCodeArgument Unit, Unit.Cursor, 4, FirstArgument, LastArgument
+        Call TakeToken(Unit)
+      Else
+        AddCodeArgument Unit, Unit.Cursor, 1, FirstArgument, LastArgument
+        If Not AddFileArgument(Unit, FirstArgument, LastArgument) Then Exit Sub
+      End If
+    Loop
+  ElseIf Not IsStatementEnd(Unit, Unit.Cursor) Then
+    SetErrorAt Unit, Unit.Cursor, "A comma was expected after the file's number: Print #<number>, <values>."
+    Exit Sub
+  End If
+  If Ends Then AddCodeArgument Unit, PrintToken, 5, FirstArgument, LastArgument
+  Unit.Nodes(Statement).Extra = AddFileCall(Unit, PrintToken, FILE_PRINT, True, FirstArgument, LastArgument)
+End Sub
+
+'Parses Line Input #<number>, <target> into the store <target> = FileLineInput(<number>) (ParseFileStatement),
+'as a store with = is parsed: the target is a variable, maybe with members (R.S, .S in a With), or an element
+'(A(1), T(1).S). The checks want a String or a Variant there (VB6: Type mismatch).
+Private Sub ParseLineInput(Unit As SourceUnit, ByVal Container As Long)
+  Dim LineToken As Long
+  Dim Token As Long
+  Dim Member As Long
+  Dim Closing As Long
+  Dim Node As Long
+
+  LineToken = Unit.Cursor
+  'The target: after the comma that ends the file's number.
+  Token = ListCommaAfter(Unit, (LineToken + 3))
+  If (Token = 0) Then
+    SetErrorAt Unit, (LineToken + 3), "Line Input # reads into a variable: Line Input #<number>, <variable>."
+    Exit Sub
+  End If
+  Token = (Token + 1)
+  If Not StartsName(Unit, Token) Then
+    SetErrorAt Unit, Token, "A String or Variant variable was expected here: Line Input #<number>, <variable>."
+    Exit Sub
+  End If
+  Member = QualifiedEnd(Unit, Token)
+  If (Member = 0) Then Exit Sub
+  If SymbolIs(Unit, (Member + 1), "(") Then
+    Closing = ReferenceEnd(Unit, Member)
+    If HasError(Unit) Then Exit Sub
+    If (Closing = 0) Then
+      SetErrorAt Unit, (Member + 1), "A ) is missing here."
+      Exit Sub
+    End If
+    ParseElementAssignment Unit, Container, Token, NODE_ASSIGNMENT, LineToken
+    Exit Sub
+  End If
+  Node = AddNode(Unit, NODE_ASSIGNMENT, Member, Container)
+  If (Member <> Token) Then Unit.Nodes(Node).Qualifier = Token
+  Unit.Nodes(Node).Flags = (Unit.NodeCount + 1)
+  If (Member <> Token) Then ReserveChain Unit, Node, (DotCount(Token, Member) + 1)
+  Unit.Nodes(Node).Extra = LineInputValue(Unit, LineToken, (Member + 1))
+  If Not HasError(Unit) Then ReserveStoreCall Unit, Node
+End Sub
+
+'Adds the value of a Line Input # statement that starts at LineToken: the call FileLineInput(<number>), its
+'number parsed after Line Input #; the cursor then goes to AfterTarget, after the statement's target (parsed
+'already). Returns the NODE_CALL (0 after recording an error).
+Private Function LineInputValue(Unit As SourceUnit, ByVal LineToken As Long, ByVal AfterTarget As Long) As Long
+  Dim FirstArgument As Long
+  Dim LastArgument As Long
+
+  Unit.Cursor = (LineToken + 3)
+  If Not AddFileArgument(Unit, FirstArgument, LastArgument) Then Exit Function
+  If Not SymbolIs(Unit, Unit.Cursor, ",") Then
+    SetErrorAt Unit, Unit.Cursor, "A comma was expected after the file's number: Line Input #<number>, <variable>."
+    Exit Function
+  End If
+  LineInputValue = AddFileCall(Unit, LineToken, FILE_LINE_INPUT, False, FirstArgument, LastArgument)
+  Unit.Cursor = AfterTarget
+End Function
+
+'Returns the first comma from Token on that stands outside parentheses, before the statement ends; 0 for none.
+Private Function ListCommaAfter(Unit As SourceUnit, ByVal Token As Long) As Long
+  Dim Depth As Long
+
+  Do While Not IsStatementEnd(Unit, Token)
+    If SymbolIs(Unit, Token, "(") Then
+      Depth = (Depth + 1)
+    ElseIf SymbolIs(Unit, Token, ")") Then
+      Depth = (Depth - 1)
+    ElseIf (SymbolIs(Unit, Token, ",") And (Depth = 0)) Then
+      ListCommaAfter = Token
+      Exit Function
+    End If
+    Token = (Token + 1)
+  Loop
+End Function
+
+'Parses an argument of a file statement at the cursor (its expression, then a NODE_ARGUMENT above it) and adds
+'it to the list First to Last. Returns False after recording an error.
+Private Function AddFileArgument(Unit As SourceUnit, ByRef FirstArgument As Long, ByRef LastArgument As Long) As Boolean
+  Dim StartToken As Long
+  Dim Top As Long
+
+  StartToken = Unit.Cursor
+  Top = ParseExpression(Unit, 0)
+  If HasError(Unit) Then Exit Function
+  If IsUnsupportedOperator(Unit, Unit.Cursor) Then Exit Function
+  AddArgumentNode Unit, MakeNode(Unit, NODE_ARGUMENT, StartToken, Top, 0), FirstArgument, LastArgument
+  AddFileArgument = True
+End Function
+
+'Adds an argument that the compiler makes, the whole number Code (0 or more) at Token, to the list First to
+'Last: a NODE_NUMBER without a token of its own (NumberText), then a NODE_ARGUMENT above it.
+Private Sub AddCodeArgument(Unit As SourceUnit, ByVal Token As Long, ByVal Code As Long, ByRef FirstArgument As Long, ByRef LastArgument As Long)
+  Dim Node As Long
+
+  Node = AddNode(Unit, NODE_NUMBER, Token, 0)
+  Unit.Nodes(Node).Value = CStr(Code)
+  AddArgumentNode Unit, MakeNode(Unit, NODE_ARGUMENT, Token, Node, 0), FirstArgument, LastArgument
+End Sub
+
+'Adds a NODE_ARGUMENT at the end of the list First to Last.
+Private Sub AddArgumentNode(Unit As SourceUnit, ByVal Argument As Long, ByRef FirstArgument As Long, ByRef LastArgument As Long)
+  If (FirstArgument = 0) Then FirstArgument = Argument Else Unit.Nodes(LastArgument).NextSibling = Argument
+  LastArgument = Argument
+End Sub
+
+'Adds the NODE_CALL of a file statement at Token, with the arguments First to Last, for the library's procedure
+'Which (FILE_OPEN ...; Bounds is minus it until the checks find the procedure). IsStatement: the statement's
+'call (Flags 1), not a value. Returns the call.
+Private Function AddFileCall(Unit As SourceUnit, ByVal Token As Long, ByVal Which As Long, ByVal IsStatement As Boolean, ByVal FirstArgument As Long, ByVal LastArgument As Long) As Long
+  Dim CallNode As Long
+
+  CallNode = AddNode(Unit, NODE_CALL, Token, 0)
+  If IsStatement Then Unit.Nodes(CallNode).Flags = 1
+  Unit.Nodes(CallNode).FirstChild = FirstArgument
+  Unit.Nodes(CallNode).LastChild = LastArgument
+  Unit.Nodes(CallNode).Bounds = -Which
+  AddFileCall = CallNode
 End Function
 
 'Tells whether a comma stands directly inside the parentheses from Opening to Closing (not in inner ones).

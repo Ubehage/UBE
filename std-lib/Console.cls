@@ -34,7 +34,7 @@ End Sub
 
 'An object that ends is closed (owner, 2026-12-12: Set c = Nothing "Will automatically close if the user forgot").
 Private Sub Class_Terminate()
-  Close
+  Call Close
 End Sub
 
 'Writes Text to standard output, without a line end.

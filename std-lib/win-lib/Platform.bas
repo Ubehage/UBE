@@ -4,7 +4,8 @@ Attribute VB_Name = "Platform"
 'comparing memory through the system, not with Peek and Poke, so a program that uses neither does not get
 'their fault handling; and standard output and input (the console); and the PC's clock and settings for
 'dates (the first day of the week, the first week of the year, the names of months and days); and the regional
-'settings Format follows. Only Windows' library lists this module (UBEWin.vbp).
+'settings Format follows; and files (opening, reading, writing, their size). Only Windows' library lists this
+'module (UBEWin.vbp).
 Option Explicit
 
 'One event of the console's input (INPUT_RECORD), as a key event (KEY_EVENT_RECORD); EventType 1 is a key.
@@ -65,6 +66,11 @@ Private Declare Function FreeEnvironmentStringsW Lib "kernel32" (ByVal Block As 
 Private Declare Function GetCommandLineW Lib "kernel32" () As LongPtr
 Private Declare Function VarFormat Lib "oleaut32" (ByVal Value As LongPtr, ByVal Style As LongPtr, ByVal FirstDay As Long, ByVal FirstWeek As Long, ByVal Flags As Long, ByRef Result As LongPtr) As Long
 Private Declare Sub SysFreeString Lib "oleaut32" (ByVal Text As LongPtr)
+Private Declare Function CreateFileW Lib "kernel32" (ByVal Name As LongPtr, ByVal Access As Long, ByVal Sharing As Long, ByVal Security As LongPtr, ByVal Disposition As Long, ByVal Flags As Long, ByVal Template As LongPtr) As LongPtr
+Private Declare Function SetFilePointerEx Lib "kernel32" (ByVal Handle As LongPtr, ByVal Distance As LongLong, ByVal NewPlace As LongPtr, ByVal Method As Long) As Long
+Private Declare Function GetFileSizeEx Lib "kernel32" (ByVal Handle As LongPtr, ByVal Size As LongPtr) As Long
+Private Declare Function CloseHandle Lib "kernel32" (ByVal Handle As LongPtr) As Long
+Private Declare Function GetFullPathNameW Lib "kernel32" (ByVal Name As LongPtr, ByVal Count As Long, ByVal Buffer As LongPtr, ByVal FilePart As LongPtr) As Long
 
 'The process heap, found at the first block asked for.
 Private Heap As LongPtr
@@ -380,6 +386,145 @@ End Function
 Public Function PlatformFromAnsi(ByVal Source As LongPtr, ByVal Bytes As Long, ByVal Target As LongPtr, ByVal Count As Long) As Long
   PlatformFromAnsi = MultiByteToWideChar(0, 0, Source, Bytes, Target, Count)
 End Function
+
+'Opens the file at Path for Files (FileOpen); Kind 1 reads it (it must be there), 2 makes it anew or empties
+'it for writing, 3 writes after its end (made when missing). Share 0 lets other openers read only what is
+'written (Output, Append) or read and write (Input); 1 lets them do anything (Shared), 2 lets them write only
+'(Lock Read), 3 read only (Lock Write), 4 nothing (Lock Read Write). Returns the file's handle, or 0 with
+'Problem the VB6 error: 53 not found, 76 path not found, 75 access denied or a folder, 70 open elsewhere in a
+'way that excludes this (VB6: Permission denied, measured 2026-12-15), 52 a bad name, 61 disk full, 75 anything
+'else.
+Public Function PlatformFileOpen(ByRef Path As String, ByVal Kind As Long, ByVal Share As Long, ByRef Problem As Long) As LongPtr
+  Dim Access As Long
+  Dim Disposition As Long
+  Dim Sharing As Long
+  Dim Handle As LongPtr
+  Dim Moved As LongLong
+  Dim Text As String
+
+  Problem = 0
+  Text = Path & ChrW$(0)
+  Select Case Kind
+    Case 1
+      Access = &H80000000
+      Disposition = 3
+      Sharing = 3
+    Case 2
+      Access = &H40000000
+      Disposition = 2
+      Sharing = 1
+    Case Else
+      Access = &H40000000
+      Disposition = 4
+      Sharing = 1
+  End Select
+  Select Case Share
+    Case 1
+      Sharing = 3
+    Case 2
+      Sharing = 2
+    Case 3
+      Sharing = 1
+    Case 4
+      Sharing = 0
+  End Select
+  Handle = CreateFileW(StrPtr(Text), Access, Sharing, 0, Disposition, &H80, 0)
+  If (Handle = -1) Then
+    Select Case GetLastError()
+      Case 2
+        Problem = 53
+      Case 3, 161
+        Problem = 76
+      Case 32, 33
+        Problem = 70
+      Case 123
+        Problem = 52
+      Case 39, 112
+        Problem = 61
+      Case Else
+        Problem = 75
+    End Select
+    Exit Function
+  End If
+  If (Kind = 3) Then Call SetFilePointerEx(Handle, 0, VarPtr(Moved), 2)
+  PlatformFileOpen = Handle
+End Function
+
+'Writes Count bytes from Address to a file opened by PlatformFileOpen; returns 0, or the VB6 error: 61 when
+'the disk is full, 57 for any other failure (Device I/O error).
+Public Function PlatformFileWrite(ByVal Handle As LongPtr, ByVal Address As LongPtr, ByVal Count As LongLong) As Long
+  Dim Piece As Long
+  Dim Written As Long
+
+  Do While (Count > 0)
+    If (Count > 1048576) Then Piece = 1048576 Else Piece = Count
+    If (WriteFile(Handle, Address, Piece, Written, 0) = 0) Then
+      Select Case GetLastError()
+        Case 39, 112
+          PlatformFileWrite = 61
+        Case Else
+          PlatformFileWrite = 57
+      End Select
+      Exit Function
+    End If
+    If (Written <= 0) Then
+      PlatformFileWrite = 57
+      Exit Function
+    End If
+    Address = (Address + Written)
+    Count = (Count - Written)
+  Loop
+End Function
+
+'Reads at most Count bytes from a file opened by PlatformFileOpen to Address; returns how many it read, 0 at
+'the end of the file, -1 when reading failed.
+Public Function PlatformFileRead(ByVal Handle As LongPtr, ByVal Address As LongPtr, ByVal Count As Long) As Long
+  Dim Done As Long
+
+  If (ReadFile(Handle, Address, Count, Done, 0) = 0) Then
+    PlatformFileRead = -1
+    Exit Function
+  End If
+  If (Done < 0) Then Done = 0
+  PlatformFileRead = Done
+End Function
+
+'Returns the size in bytes of a file opened by PlatformFileOpen (0 when it cannot be found out).
+Public Function PlatformFileSize(ByVal Handle As LongPtr) As LongLong
+  Dim Size As LongLong
+
+  If (GetFileSizeEx(Handle, VarPtr(Size)) = 0) Then Size = 0
+  PlatformFileSize = Size
+End Function
+
+'Moves the place a file opened by PlatformFileOpen is read or written at to Offset bytes from its start.
+Public Sub PlatformFileSeek(ByVal Handle As LongPtr, ByVal Offset As LongLong)
+  Dim Moved As LongLong
+
+  Call SetFilePointerEx(Handle, Offset, VarPtr(Moved), 0)
+End Sub
+
+'Returns the full path of Path as PlatformFileOpen would open it (from the current folder), "" when it cannot be
+'found out; Files compares the files of two Opens by it.
+Public Function PlatformFullPath(ByRef Path As String) As String
+  Dim Text As String
+  Dim Result As String
+  Dim Count As Long
+
+  Text = Path & ChrW$(0)
+  Count = GetFullPathNameW(StrPtr(Text), 0, 0, 0)
+  If (Count <= 0) Then Exit Function
+  Result = String$(Count, 0)
+  Count = GetFullPathNameW(StrPtr(Text), Count, StrPtr(Result), 0)
+  If (Count <= 0) Then Exit Function
+  If (Count > Len(Result)) Then Exit Function
+  PlatformFullPath = Left$(Result, Count)
+End Function
+
+'Closes a file opened by PlatformFileOpen.
+Public Sub PlatformFileClose(ByVal Handle As LongPtr)
+  Call CloseHandle(Handle)
+End Sub
 
 'Returns the program's environment as Windows keeps it: each variable as "NAME=value" followed by ChrW$(0),
 'in Windows' order, Windows' own hidden ones ("=C:=C:\...") included; "" when Windows gives none.

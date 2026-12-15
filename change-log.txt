@@ -1,5 +1,20 @@
 UBE: list of changes, newest first.
 
+- **0.0.194** (2026-12-15): text files, the first part of VB6's file statements.
+  - `Open <path> For Input|Output|Append [Access ...] [Lock ...] As [#]n`, `Close` (one, several or all),
+    `Print #` (`;`, `,`, `Spc`, `Tab`, `Tab(n)`, zones of 14 as in VB6), `Line Input #` into a String or a
+    Variant, `EOF`, `LOF`, `Loc` and `FreeFile`, with VB6's errors (52, 53, 54, 55, 62, 67, 70, 75, 76).
+  - Text is written as UTF-8 without a byte-order mark. A file is read as UTF-8 when it starts with the
+    UTF-8 mark or is all valid UTF-8, otherwise in the PC's code page. CR LF, LF and CR each end a line;
+    Ctrl-Z and NUL are ordinary characters. Numbers and dates are written as `CStr` writes them, not by the
+    PC's regional settings.
+  - `Close` at the start of a statement is now the file statement, as in VB6. A Sub of the program's own
+    named Close is called with `Call Close`.
+  - Not yet: Binary and Random files, `Len =`, `Write #`, `Input #`, `Input`, `Get`, `Put`, `Seek`, `Lock`,
+    `Unlock`, `Width #` and `Reset` give a message that they are not supported yet.
+  - Writing has no buffer yet, so writing many short lines takes about four times as long as in VB6.
+    Reading is as fast as VB6.
+  - The tests run each made program in its own case folder, and can compare a file it wrote byte for byte.
 - **0.0.193** (2026-12-15): the String message of 0.0.192 no longer points to a document users do not have.
 - **0.0.192** (2026-12-15): clearer messages for a String or Null where they are refused for good.
   - A String where a number is needed (an index, `*`, `Mod`, `Not`, a condition, a bound, a `For` start) is

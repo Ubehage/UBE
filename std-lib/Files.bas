@@ -1,0 +1,536 @@
+Attribute VB_Name = "Files"
+'VB6's files (VBA.FileSystem), as UBE library code: the file numbers 1 to 512 that Open gives a file, and what
+'the file statements do with them. The compiler makes each file statement one call of a procedure here (Open
+'FileOpen, Close FileClose, Print # FilePrint, Line Input # FileLineInput); EOF, LOF, Loc and FreeFile are
+'VB6's own names. Text is written as UTF-8 and read as UTF-8 or the PC's code page (owner, 2026-12-15). What is
+'tied to the system comes from Platform.
+Option Explicit
+
+'One file number: its file's handle (0 when the number is free), how it was opened (1 Input, 2 Output, 3
+'Append), the column Print # writes at next (from 1), and for reading: whether the text is UTF-8, the bytes
+'read ahead (Ahead, Count of them, Place the next one), the bytes taken so far, and whether the file is used up;
+'for writing, the bytes written since it was opened. FullPath: the file's full path (PlatformFullPath).
+Private Type FileNumber
+  Handle As LongPtr
+  Mode As Long
+  FullPath As String
+  Column As LongLong
+  IsUtf8 As Boolean
+  Ahead() As Byte
+  Count As Long
+  Place As Long
+  Taken As LongLong
+  Ended As Boolean
+  Written As LongLong
+End Type
+
+'VB6 takes 512 too, although FreeFile never gives it (measured 2026-12-15).
+Private Const LAST_NUMBER As Long = 512
+Private Const AHEAD_BYTES As Long = 65536
+Private Const ZONE_WIDTH As Long = 14
+
+Private Numbers(1 To 512) As FileNumber
+
+'Open <Path> For <Mode> [Access ...] [Lock ...] As #<Number> (Mode 1 Input, 2 Output, 3 Append; Share as
+'PlatformFileOpen takes it). Errors as VB6's (measured 2026-12-15): a number outside 1 to 512 52, one in use
+'55, an empty path 75, a file this program has open already when either Open writes 55 (VB6: File already
+'open; two Opens for Input are no error), else the system's (53 not found, 76 no such folder, 75 a folder or no
+'access, 70 open elsewhere in a way that excludes this, 52 a bad name).
+Public Sub FileOpen(ByVal Path As String, ByVal Mode As Long, ByVal Share As Long, ByVal Number As Long)
+  Dim Handle As LongPtr
+  Dim Problem As Long
+  Dim FullPath As String
+
+  If ((Number < 1) Or (Number > LAST_NUMBER)) Then Err.Raise 52
+  If (Numbers(Number).Handle <> 0) Then Err.Raise 55
+  If (Len(Path) = 0) Then Err.Raise 75
+  FullPath = PlatformFullPath(Path)
+  If IsOpenAlready(FullPath, Mode) Then Err.Raise 55
+  Handle = PlatformFileOpen(Path, Mode, Share, Problem)
+  If (Handle = 0) Then Err.Raise Problem
+  Numbers(Number).Handle = Handle
+  Numbers(Number).Mode = Mode
+  Numbers(Number).FullPath = FullPath
+  Numbers(Number).Column = 1
+  Numbers(Number).Count = 0
+  Numbers(Number).Place = 0
+  Numbers(Number).Taken = 0
+  Numbers(Number).Written = 0
+  Numbers(Number).Ended = False
+  Numbers(Number).IsUtf8 = False
+  If (Mode = 1) Then
+    ReDim Numbers(Number).Ahead(0 To (AHEAD_BYTES - 1)) As Byte
+    Numbers(Number).IsUtf8 = IsUtf8File(Number)
+  End If
+End Sub
+
+'Tells whether a number is open on the file FullPath (compared as text, in any case; "" is no file) where it or
+'an Open with Mode (1 Input, 2 Output, 3 Append) writes (FileOpen).
+Private Function IsOpenAlready(ByRef FullPath As String, ByVal Mode As Long) As Boolean
+  Dim Number As Long
+  Dim Folded As String
+
+  If (Len(FullPath) = 0) Then Exit Function
+  Folded = LCase$(FullPath)
+  For Number = 1 To LAST_NUMBER
+    If (Numbers(Number).Handle <> 0) Then
+      If ((Mode <> 1) Or (Numbers(Number).Mode <> 1)) Then
+        If (LCase$(Numbers(Number).FullPath) = Folded) Then
+          IsOpenAlready = True
+          Exit Function
+        End If
+      End If
+    End If
+  Next Number
+End Function
+
+'Close [#n, ...]: closes the numbers given, or every open one when none is given. A number that is not open, 0
+'too, is no error; one below 0 or over 512 is 52 (VB6, measured 2026-12-15; VB6 gives 6 for one past an
+'Integer).
+Public Sub FileClose(ParamArray Given() As Variant)
+  Dim Index As Long
+  Dim Number As Long
+
+  If (UBound(Given) < LBound(Given)) Then
+    For Number = 1 To LAST_NUMBER
+      If (Numbers(Number).Handle <> 0) Then CloseNumber Number
+    Next Number
+    Exit Sub
+  End If
+  For Index = LBound(Given) To UBound(Given)
+    Number = Given(Index)
+    If ((Number < 0) Or (Number > LAST_NUMBER)) Then Err.Raise 52
+    If (Number > 0) Then
+      If (Numbers(Number).Handle <> 0) Then CloseNumber Number
+    End If
+  Next Index
+End Sub
+
+'Closes an open number and frees it.
+Private Sub CloseNumber(ByVal Number As Long)
+  Call PlatformFileClose(Numbers(Number).Handle)
+  Numbers(Number).Handle = 0
+  Numbers(Number).Mode = 0
+  Numbers(Number).FullPath = ""
+  Erase Numbers(Number).Ahead
+End Sub
+
+'Tells whether Number is an open file's; when it is not, the Public procedures raise 52 (VB6: Bad file name or
+'number). Every raise is in a Public procedure itself: in UBE a raise goes up one level only, so one in a helper
+'would only skip a statement here.
+Private Function IsOpenNumber(ByVal Number As Long) As Boolean
+  If ((Number < 1) Or (Number > LAST_NUMBER)) Then Exit Function
+  IsOpenNumber = (Numbers(Number).Handle <> 0)
+End Function
+
+'Print #<Number>, <items>: Items holds codes, each followed by what it needs: 1 and a value (written as VB6
+'writes it: a number with a space after it, and one before it when it is not negative; a Date its text and a
+'space; True or False; Empty nothing; Null "Null"), 2 and a count (Spc), 3 and a column (Tab(n)), 4 alone (a
+'comma, or Tab: the next zone of 14 columns), 5 alone (the line end). The whole text goes to the file at once,
+'after every item is worked out. A file opened for Input raises 54 (VB6: Bad file mode).
+Public Sub FilePrint(ByVal Number As Long, ParamArray Items() As Variant)
+  Dim Text As String
+  Dim Part As String
+  Dim Index As Long
+  Dim Column As LongLong
+  Dim Count As LongLong
+  Dim Target As LongLong
+  Dim Problem As Long
+
+  If Not IsOpenNumber(Number) Then Err.Raise 52
+  If (Numbers(Number).Mode = 1) Then Err.Raise 54
+  Column = Numbers(Number).Column
+  Index = LBound(Items)
+  Do While (Index <= UBound(Items))
+    Select Case Items(Index)
+      Case 1
+        Index = (Index + 1)
+        Part = PrintText(Items(Index))
+        Text = Text & Part
+        Column = (Column + Len(Part))
+      Case 2
+        Index = (Index + 1)
+        Count = Items(Index)
+        If (Count > 0) Then
+          Text = Text & Space$(Count)
+          Column = (Column + Count)
+        End If
+      Case 3
+        Index = (Index + 1)
+        Target = Items(Index)
+        If (Target < 1) Then Target = 1
+        If (Column > Target) Then
+          Text = Text & PlatformLineEnd()
+          Column = 1
+        End If
+        If (Target > Column) Then
+          Text = Text & Space$(Target - Column)
+          Column = Target
+        End If
+      Case 4
+        Target = ((((Column - 1) \ ZONE_WIDTH) + 1) * ZONE_WIDTH) + 1
+        Text = Text & Space$(Target - Column)
+        Column = Target
+      Case 5
+        Text = Text & PlatformLineEnd()
+        Column = 1
+    End Select
+    Index = (Index + 1)
+  Loop
+  Problem = WriteText(Number, Text)
+  If (Problem <> 0) Then Err.Raise Problem
+  Numbers(Number).Column = Column
+End Sub
+
+'Returns the text Print # writes for a value (FilePrint).
+Private Function PrintText(ByRef Value As Variant) As String
+  Select Case VarType(Value)
+    Case 0
+      PrintText = ""
+    Case 1
+      PrintText = "Null"
+    Case 7
+      PrintText = CStr(Value) & " "
+    Case 2, 3, 4, 5, 6, 14, 17, 20
+      If (Value < 0) Then PrintText = CStr(Value) & " " Else PrintText = " " & CStr(Value) & " "
+    Case Else
+      PrintText = CStr(Value)
+  End Select
+End Function
+
+'Writes Text to an open number's file as UTF-8 (a surrogate without its other half as U+FFFD, the replacement
+'character), in pieces of at most 4096 characters. Returns 0, or the VB6 error when writing failed
+'(PlatformFileWrite).
+Private Function WriteText(ByVal Number As Long, ByRef Text As String) As Long
+  Dim Units(0 To 4096) As Integer
+  Dim Bytes(0 To 16399) As Byte
+  Dim Total As LongLong
+  Dim Done As LongLong
+  Dim Count As Long
+  Dim Index As Long
+  Dim Used As Long
+  Dim Unit As Long
+  Dim Following As Long
+  Dim Code As Long
+  Dim Problem As Long
+
+  Total = Len(Text)
+  Do While (Done < Total)
+    Count = 4096
+    If ((Total - Done) < Count) Then Count = (Total - Done)
+    'One unit more when there is one, so a surrogate pair across the pieces' edge is seen whole.
+    If ((Total - Done) > Count) Then
+      Call PlatformCopy(VarPtr(Units(0)), (StrPtr(Text) + (Done * 2)), ((Count + 1) * 2))
+    Else
+      Call PlatformCopy(VarPtr(Units(0)), (StrPtr(Text) + (Done * 2)), (Count * 2))
+      Units(Count) = 0
+    End If
+    Used = 0
+    Index = 0
+    Do While (Index < Count)
+      Unit = (Units(Index) And &HFFFF&)
+      Code = Unit
+      If ((Unit >= &HD800&) And (Unit <= &HDBFF&)) Then
+        Code = &HFFFD&
+        Following = (Units(Index + 1) And &HFFFF&)
+        If ((Following >= &HDC00&) And (Following <= &HDFFF&)) Then
+          Code = (&H10000 + ((Unit - &HD800&) * 1024) + (Following - &HDC00&))
+          Index = (Index + 1)
+        End If
+      ElseIf ((Unit >= &HDC00&) And (Unit <= &HDFFF&)) Then
+        Code = &HFFFD&
+      End If
+      If (Code < &H80&) Then
+        Bytes(Used) = Code
+        Used = (Used + 1)
+      ElseIf (Code < &H800&) Then
+        Bytes(Used) = (&HC0& Or (Code \ 64))
+        Bytes(Used + 1) = (&H80& Or (Code And 63))
+        Used = (Used + 2)
+      ElseIf (Code < &H10000) Then
+        Bytes(Used) = (&HE0& Or (Code \ 4096))
+        Bytes(Used + 1) = (&H80& Or ((Code \ 64) And 63))
+        Bytes(Used + 2) = (&H80& Or (Code And 63))
+        Used = (Used + 3)
+      Else
+        Bytes(Used) = (&HF0& Or (Code \ 262144))
+        Bytes(Used + 1) = (&H80& Or ((Code \ 4096) And 63))
+        Bytes(Used + 2) = (&H80& Or ((Code \ 64) And 63))
+        Bytes(Used + 3) = (&H80& Or (Code And 63))
+        Used = (Used + 4)
+      End If
+      Index = (Index + 1)
+    Loop
+    Problem = PlatformFileWrite(Numbers(Number).Handle, VarPtr(Bytes(0)), Used)
+    If (Problem <> 0) Then
+      WriteText = Problem
+      Exit Function
+    End If
+    Numbers(Number).Written = (Numbers(Number).Written + Used)
+    Done = (Done + Index)
+  Loop
+End Function
+
+'Tells whether the file of a number just opened for Input is UTF-8 text: it starts with the UTF-8 mark (which
+'is then skipped), or all of it is UTF-8 (strictly: no sequence too long for its character, no surrogate, nothing
+'past U+10FFFF). Else it is in the PC's code page. The file is read through once and then from its start again.
+Private Function IsUtf8File(ByVal Number As Long) As Boolean
+  Dim Count As Long
+  Dim Index As Long
+  Dim Needed As Long
+  Dim Value As Long
+  Dim IsFirst As Boolean
+  Dim Low As Long
+  Dim High As Long
+
+  IsFirst = True
+  IsUtf8File = True
+  Do
+    Count = PlatformFileRead(Numbers(Number).Handle, VarPtr(Numbers(Number).Ahead(0)), AHEAD_BYTES)
+    If (Count <= 0) Then Exit Do
+    If IsFirst Then
+      IsFirst = False
+      If (Count >= 3) Then
+        If ((Numbers(Number).Ahead(0) = &HEF) And (Numbers(Number).Ahead(1) = &HBB) And (Numbers(Number).Ahead(2) = &HBF)) Then
+          Call PlatformFileSeek(Numbers(Number).Handle, 3)
+          Numbers(Number).Taken = 3
+          Exit Function
+        End If
+      End If
+    End If
+    For Index = 0 To (Count - 1)
+      Value = Numbers(Number).Ahead(Index)
+      If (Needed > 0) Then
+        'A continuation byte, from Low to High (narrower after E0, ED, F0 and F4).
+        If ((Value < Low) Or (Value > High)) Then
+          IsUtf8File = False
+          Exit Do
+        End If
+        Needed = (Needed - 1)
+        Low = &H80&
+        High = &HBF&
+      ElseIf (Value >= &H80&) Then
+        Low = &H80&
+        High = &HBF&
+        If ((Value >= &HC2&) And (Value <= &HDF&)) Then
+          Needed = 1
+        ElseIf ((Value >= &HE0&) And (Value <= &HEF&)) Then
+          Needed = 2
+          If (Value = &HE0&) Then Low = &HA0&
+          If (Value = &HED&) Then High = &H9F&
+        ElseIf ((Value >= &HF0&) And (Value <= &HF4&)) Then
+          Needed = 3
+          If (Value = &HF0&) Then Low = &H90&
+          If (Value = &HF4&) Then High = &H8F&
+        Else
+          IsUtf8File = False
+          Exit Do
+        End If
+      End If
+    Next Index
+  Loop
+  If (Needed > 0) Then IsUtf8File = False
+  Call PlatformFileSeek(Numbers(Number).Handle, 0)
+End Function
+
+'Returns the next byte of an Input number's file, -1 at its end, or -2 when reading failed (for which the
+'Public procedures raise 57, VB6's Device I/O error).
+Private Function NextByte(ByVal Number As Long) As Long
+  If (Numbers(Number).Place >= Numbers(Number).Count) Then
+    If Numbers(Number).Ended Then
+      NextByte = -1
+      Exit Function
+    End If
+    Numbers(Number).Count = PlatformFileRead(Numbers(Number).Handle, VarPtr(Numbers(Number).Ahead(0)), AHEAD_BYTES)
+    Numbers(Number).Place = 0
+    If (Numbers(Number).Count < 0) Then
+      Numbers(Number).Count = 0
+      NextByte = -2
+      Exit Function
+    End If
+    If (Numbers(Number).Count = 0) Then
+      Numbers(Number).Ended = True
+      NextByte = -1
+      Exit Function
+    End If
+  End If
+  NextByte = Numbers(Number).Ahead(Numbers(Number).Place)
+  Numbers(Number).Place = (Numbers(Number).Place + 1)
+  Numbers(Number).Taken = (Numbers(Number).Taken + 1)
+End Function
+
+'Returns the next byte of an Input number's file without taking it, or as NextByte -1 or -2.
+Private Function PeekByte(ByVal Number As Long) As Long
+  Dim Value As Long
+
+  Value = NextByte(Number)
+  If (Value >= 0) Then
+    Numbers(Number).Place = (Numbers(Number).Place - 1)
+    Numbers(Number).Taken = (Numbers(Number).Taken - 1)
+  End If
+  PeekByte = Value
+End Function
+
+'Line Input #<Number>, <Target> (the compiler stores what this gives in Target): the next line of an Input
+'number's file, without its line end (CR LF, LF or CR; owner, 2026-12-15), as UTF-8 or the PC's code page
+'(IsUtf8File); Ctrl-Z and NUL are characters as any other (owner, 2026-12-15). Past the end, error 62 (VB6:
+'Input past end of file); another mode 54 (VB6: Bad file mode).
+Public Function FileLineInput(ByVal Number As Long) As String
+  Dim Bytes() As Byte
+  Dim Used As Long
+  Dim Value As Long
+
+  If Not IsOpenNumber(Number) Then Err.Raise 52
+  If (Numbers(Number).Mode <> 1) Then Err.Raise 54
+  Value = NextByte(Number)
+  If (Value = -2) Then Err.Raise 57
+  If (Value < 0) Then Err.Raise 62
+  ReDim Bytes(0 To 255) As Byte
+  Do While (Value >= 0)
+    If (Value = 13) Then
+      If (PeekByte(Number) = 10) Then Call NextByte(Number)
+      Exit Do
+    End If
+    If (Value = 10) Then Exit Do
+    If (Used > UBound(Bytes)) Then ReDim Preserve Bytes(0 To ((UBound(Bytes) * 2) + 1)) As Byte
+    Bytes(Used) = Value
+    Used = (Used + 1)
+    Value = NextByte(Number)
+  Loop
+  If (Value = -2) Then Err.Raise 57
+  If (Used > 0) Then FileLineInput = BytesToText(Numbers(Number).IsUtf8, Bytes, Used)
+End Function
+
+'Returns Used bytes (more than 0) of a line read from a file as text: UTF-8 (each byte of a broken sequence, and
+'a sequence too long for its character, becomes U+FFFD) or, when IsUtf8 is False, the PC's code page.
+Private Function BytesToText(ByVal IsUtf8 As Boolean, ByRef Bytes() As Byte, ByVal Used As Long) As String
+  Dim Units() As Integer
+  Dim Text As String
+  Dim Count As Long
+  Dim Index As Long
+  Dim Value As Long
+  Dim Code As Long
+  Dim Needed As Long
+  Dim Least As Long
+  Dim Start As Long
+
+  If Not IsUtf8 Then
+    Count = PlatformFromAnsi(VarPtr(Bytes(0)), Used, 0, 0)
+    If (Count <= 0) Then Exit Function
+    Text = String$(Count, 0)
+    Call PlatformFromAnsi(VarPtr(Bytes(0)), Used, StrPtr(Text), Count)
+    BytesToText = Text
+    Exit Function
+  End If
+  ReDim Units(0 To Used) As Integer
+  Do While (Index < Used)
+    Start = Index
+    Value = Bytes(Index)
+    Index = (Index + 1)
+    Needed = 0
+    Least = 0
+    If (Value < &H80&) Then
+      Code = Value
+    ElseIf ((Value >= &HC2&) And (Value <= &HDF&)) Then
+      Code = (Value And &H1F&)
+      Needed = 1
+      Least = &H80&
+    ElseIf ((Value >= &HE0&) And (Value <= &HEF&)) Then
+      Code = (Value And &HF&)
+      Needed = 2
+      Least = &H800&
+    ElseIf ((Value >= &HF0&) And (Value <= &HF4&)) Then
+      Code = (Value And 7)
+      Needed = 3
+      Least = &H10000
+    Else
+      Code = &HFFFD&
+    End If
+    Do While (Needed > 0)
+      If (Index >= Used) Then Exit Do
+      If ((Bytes(Index) And &HC0&) <> &H80&) Then Exit Do
+      Code = ((Code * 64) Or (Bytes(Index) And 63))
+      Index = (Index + 1)
+      Needed = (Needed - 1)
+    Loop
+    If (Needed > 0) Then
+      'A broken sequence: its first byte gives U+FFFD and the bytes after it are read again.
+      Code = &HFFFD&
+      Index = (Start + 1)
+    ElseIf ((Code < Least) Or ((Code >= &HD800&) And (Code <= &HDFFF&)) Or (Code > &H10FFFF)) Then
+      Code = &HFFFD&
+    End If
+    If (Code >= &H10000) Then
+      Code = (Code - &H10000)
+      Units(Count) = ((&HD800& + (Code \ 1024)) - 65536)
+      Units(Count + 1) = ((&HDC00& + (Code And 1023)) - 65536)
+      Count = (Count + 2)
+    ElseIf (Code >= 32768) Then
+      Units(Count) = (Code - 65536)
+      Count = (Count + 1)
+    Else
+      Units(Count) = Code
+      Count = (Count + 1)
+    End If
+  Loop
+  Text = String$(Count, 0)
+  Call PlatformCopy(StrPtr(Text), VarPtr(Units(0)), (Count * 2))
+  BytesToText = Text
+End Function
+
+'EOF(<Number>): True when an Input number's file has nothing more to read.
+Public Function EOF(ByVal Number As Long) As Boolean
+  Dim Value As Long
+
+  If Not IsOpenNumber(Number) Then Err.Raise 52
+  If (Numbers(Number).Mode <> 1) Then
+    EOF = True
+    Exit Function
+  End If
+  Value = PeekByte(Number)
+  If (Value = -2) Then Err.Raise 57
+  EOF = (Value < 0)
+End Function
+
+'LOF(<Number>): the size of an open number's file in bytes.
+Public Function LOF(ByVal Number As Long) As LongLong
+  If Not IsOpenNumber(Number) Then Err.Raise 52
+  LOF = PlatformFileSize(Numbers(Number).Handle)
+End Function
+
+'Loc(<Number>), as VB6 gives it for sequential files (measured 2026-12-15): for an Input number the bytes read
+'so far divided by 128, rounded up, and at least 1; for an Output or Append one the bytes written since it was
+'opened divided by 128, rounded down.
+Public Function Loc(ByVal Number As Long) As LongLong
+  If Not IsOpenNumber(Number) Then Err.Raise 52
+  If (Numbers(Number).Mode = 1) Then
+    Loc = ((Numbers(Number).Taken + 127) \ 128)
+    If (Loc < 1) Then Loc = 1
+  Else
+    Loc = (Numbers(Number).Written \ 128)
+  End If
+End Function
+
+'FreeFile[(Range)]: the lowest free number, 1 to 255 (Range 0, or none) or 256 to 511 (any other Range, VB6,
+'measured 2026-12-15); none free raises 67 (VB6: Too many files).
+Public Function FreeFile(Optional ByVal Range As Variant) As Integer
+  Dim First As Long
+  Dim Last As Long
+  Dim Number As Long
+
+  First = 1
+  Last = 255
+  If Not IsMissing(Range) Then
+    If (Range <> 0) Then
+      First = 256
+      Last = 511
+    End If
+  End If
+  For Number = First To Last
+    If (Numbers(Number).Handle = 0) Then
+      FreeFile = Number
+      Exit Function
+    End If
+  Next Number
+  Err.Raise 67
+End Function
