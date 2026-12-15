@@ -26,7 +26,25 @@ End Type
 
 'Returns what a Variant holds, as a number (VB6: VarType): vbEmpty, vbNull, vbInteger and so on.
 Public Function VarType(Value As Variant) As Integer
-  VarType = Value.Kind
+  VarType = HeldKind(Value)
+End Function
+
+'Returns a Variant's VarType without VB6's VT_BYREF (16384), which the call's Variant of an array variable passed
+'itself to a ByRef Variant parameter has (modEmit: EmitLinkedArgument): its Number is then the address of the
+'array's place, not of its block (HeldBlock).
+Private Function HeldKind(Value As Variant) As Long
+  HeldKind = Value.Kind
+  If (HeldKind >= 16384) Then HeldKind = (HeldKind - 16384)
+End Function
+
+'Returns the address of the block of the array a Variant holds (0 for none): its Number, or for a caller's array
+'passed itself (HeldKind) the block its place holds now.
+Private Function HeldBlock(Value As Variant) As LongLong
+  If (Value.Kind >= 16384) Then
+    HeldBlock = PeekLongLong(Value.Number)
+  Else
+    HeldBlock = Value.Number
+  End If
 End Function
 
 'Returns the name of what a Variant holds (VB6: TypeName): "Empty", "Null", "Integer", "Long", "Single",
@@ -43,7 +61,7 @@ Public Function TypeName(Value As Variant) As String
       TypeName = TextAt(PeekLongLong(PeekLongLong(PeekLongLong(Value.Number) - 8)))
     End If
   ElseIf (Value.Kind >= 8192) Then
-    TypeName = KindName(Value.Kind - 8192) & "()"
+    TypeName = KindName(HeldKind(Value) - 8192) & "()"
   Else
     TypeName = KindName(Value.Kind)
   End If
@@ -533,6 +551,12 @@ Private Sub VariantLoadLinked(Value As Variant, ByVal Link As LongPtr)
   PokeLongLong VarPtr(Value), 0
   PokeLongLong VarPtr(Value) + 8, 0
   PokeLongLong VarPtr(Value) + 16, 0
+  If (Kind >= 8192) Then
+    'A caller's array passed itself: the Variant holds its place (VB6's VT_BYREF), owning nothing.
+    PokeLongLong VarPtr(Value), (Kind + 16384)
+    PokeLongLong VarPtr(Value) + 8, Target
+    Exit Sub
+  End If
   Select Case Kind
     Case 2, 11
       Number = PeekInteger(Target)
@@ -572,7 +596,10 @@ End Sub
 'keeps what it holds.
 Private Sub VariantReadLinked(Value As Variant, ByVal Link As LongPtr)
   On Error GoTo Failed
+  'An object variable keeps its object until the call returns; an array's place is read at every use.
   If (PeekLongLong(Link + 8) = 9) Then Exit Sub
+  If (PeekLongLong(Link + 8) >= 8192) Then Exit Sub
+  If (PeekLongLong(Link + 8) = 12) Then Exit Sub
   VariantLoadLinked Value, Link
   Exit Sub
 Failed:
@@ -605,6 +632,12 @@ Private Sub VariantStoreLinked(Value As Variant, ByVal Link As LongPtr)
   On Error GoTo Failed
   Target = PeekLongPtr(Link)
   Kind = PeekLongLong(Link + 8)
+  'The element of a Variant array passed itself is the parameter itself (VariantItemLink).
+  If (Kind = 12) Then Exit Sub
+  If (Kind >= 8192) Then
+    VariantStoreLinkedArray Value, Target, Kind
+    Exit Sub
+  End If
   If (Kind = 9) Then
     If (Value.Kind <> 9) Then
       If (PeekLongLong(Target) = 0) Then Err.Raise 91
@@ -661,13 +694,88 @@ Failed:
   Err.Raise Failure
 End Sub
 
+'Stores the value just stored into a ByRef Variant parameter (Value) into the array variable of a type passed
+'to it itself (Place: the array's place; Kind: its VarType, VARIANT_ARRAY plus its elements'), as VB6 does
+'(measured 2026-12-14): an array of the same type takes the array's place (a copy, as the store made it), its
+'old elements given back; a fixed array is error 10 and keeps its elements (owner, 2026-12-14; VB6 sets them to
+'0), as is a locked one; an object or Nothing (Set) is error 13; any other value, an array of another type
+'too, error 458. Then the Variant holds the array's place again (VB6's VT_BYREF), and what was stored and not
+'taken is given back. A Variant that still holds the place (an element was stored) is left as it is.
+Private Sub VariantStoreLinkedArray(Value As Variant, ByVal Place As LongPtr, ByVal Kind As Long)
+  Dim Old As Variant
+  Dim Block As LongLong
+  Dim Failure As Long
+
+  On Error GoTo Failed
+  If (Value.Kind = (Kind + 16384)) Then Exit Sub
+  If (Value.Kind = Kind) Then
+    Block = PeekLongLong(Place)
+    If (Block <> 0) Then
+      If (PeekLongLong(Block + 24) <> 0) Then Failure = 10
+      If (PeekLongLong(Block + 40) <> 0) Then Failure = 10
+    End If
+    If (Failure = 0) Then
+      'The array takes the new block; Old takes the old one and gives it back as the routine ends.
+      PokeLongLong VarPtr(Old), Kind
+      PokeLongLong VarPtr(Old) + 8, Block
+      PokeLongLong Place, Value.Number
+      PokeLongLong VarPtr(Value) + 8, 0
+    End If
+  ElseIf (Value.Kind = 9) Then
+    Failure = 13
+  Else
+    Failure = 458
+  End If
+  'What was stored and not taken goes with Old.
+  If (Failure <> 0) Then Call PlatformCopy(VarPtr(Old), VarPtr(Value), 24)
+  PokeLongLong VarPtr(Value), (Kind + 16384)
+  PokeLongLong VarPtr(Value) + 8, Place
+  PokeLongLong VarPtr(Value) + 16, 0
+  If (Failure <> 0) Then Err.Raise Failure
+  Exit Sub
+Failed:
+  Err.Raise Err.Number
+End Sub
+
+'Passes an element of the array a Variant holds (Indexes, Count as VariantItem's) itself to a ByRef Variant
+'parameter (VB6, measured 2026-12-15): the array is locked meanwhile (its block goes into Slot, and the caller
+'unlocks it when the call returns: modEmit EmitLinkedObjectsBack), so it cannot be given back or changed while
+'the element is passed. Returns the address the parameter gets: a Variant element's own (its link's VarType 12:
+'nothing to read or store through it), or Copy holding a typed element's value, with Link pointing to the
+'element (its address, its VarType; VariantLoadLinked), so a store into the parameter reaches the element,
+'converted to its type. Errors 13 and 9 as VariantItem's.
+Private Function VariantItemLink(Value As Variant, ByVal Indexes As LongPtr, ByVal Count As Long, Copy As Variant, ByVal Link As LongPtr, ByVal Slot As LongPtr) As LongPtr
+  Dim Address As LongPtr
+  Dim Block As LongLong
+  Dim Kind As Long
+
+  On Error GoTo Failed
+  Address = VariantElementAddress(Value, Indexes, Count)
+  Block = HeldBlock(Value)
+  PokeLongLong Slot, Block
+  PokeLongLong (Block + 40), (PeekLongLong(Block + 40) + 1)
+  Kind = (HeldKind(Value) - 8192)
+  PokeLongLong Link, Address
+  PokeLongLong Link + 8, Kind
+  PokeLongLong Link + 16, 0
+  If (Kind = 12) Then
+    VariantItemLink = Address
+  Else
+    VariantLoadLinked Copy, Link
+    VariantItemLink = VarPtr(Copy)
+  End If
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
 'Makes a ByRef Variant parameter hold its value as text for the Mid statement, as VariantMakeText does. A
 'variable passed to it itself (Link: its link, 0 for none) that is no String is error 13, and nothing changes
 '(VB6, measured 2026-12-12: also for a Long whose text would still be a number). Returns the VarType it had.
 Private Function VariantMidLinked(Value As Variant, ByVal Link As LongPtr) As Long
   On Error GoTo Failed
   If (Link <> 0) Then
-    If (PeekLongLong(Link + 8) <> 8) Then Err.Raise 13
+    If ((PeekLongLong(Link + 8) <> 8) And (PeekLongLong(Link + 8) <> 12)) Then Err.Raise 13
   End If
   VariantMidLinked = VariantMakeText(Value)
   Exit Function
@@ -748,12 +856,12 @@ Private Function VariantJoinHeld(Value As Variant, ByVal Separator As String) As
 
   On Error GoTo Failed
   If (Value.Kind < 8192) Then Err.Raise 13
-  Block = Value.Number
-  If (Value.Kind = 8204) Then
+  Block = HeldBlock(Value)
+  If (HeldKind(Value) = 8204) Then
     VariantJoinHeld = VariantJoinWith(VarPtr(Block), Separator)
     Exit Function
   End If
-  If (Value.Kind <> 8200) Then Err.Raise 5
+  If (HeldKind(Value) <> 8200) Then Err.Raise 5
   If (Block = 0) Then Exit Function
   Dimensions = PeekLongLong(Block)
   If (Dimensions <> 1) Then Err.Raise 5
@@ -1776,7 +1884,7 @@ Private Function VariantBound(Value As Variant, ByVal Dimension As LongLong, ByV
 
   On Error GoTo Failed
   If (Value.Kind < 8192) Then Err.Raise 13
-  Block = Value.Number
+  Block = HeldBlock(Value)
   If (Block = 0) Then Err.Raise 9
   If ((Dimension < 1) Or (Dimension > PeekLongLong(Block))) Then Err.Raise 9
   Place = ((Block + 48) + ((Dimension - 1) * 16))
@@ -1810,7 +1918,7 @@ Private Function VariantItem(Value As Variant, ByVal Indexes As LongPtr, ByVal C
 
   On Error GoTo Failed
   Address = VariantElementAddress(Value, Indexes, Count)
-  Select Case (Value.Kind - 8192)
+  Select Case (HeldKind(Value) - 8192)
     Case 2
       I = PeekInteger(Address)
       VariantItem = I
@@ -1885,7 +1993,7 @@ Private Function VariantElementAddress(Value As Variant, ByVal Indexes As LongPt
 
   On Error GoTo Failed
   If (Value.Kind < 8192) Then Err.Raise 13
-  Block = Value.Number
+  Block = HeldBlock(Value)
   If (Block = 0) Then Err.Raise 9
   If (PeekLongLong(Block) <> Count) Then Err.Raise 9
   Stride = 1
@@ -1909,7 +2017,7 @@ End Function
 'VB6, measured 2026-12-14). Error 13 when the Variant holds no array of Variants, 9 as VariantElementAddress.
 Private Function VariantItemPlace(Value As Variant, ByVal Indexes As LongPtr, ByVal Count As Long) As LongPtr
   On Error GoTo Failed
-  If (Value.Kind <> 8204) Then Err.Raise 13
+  If (HeldKind(Value) <> 8204) Then Err.Raise 13
   VariantItemPlace = VariantElementAddress(Value, Indexes, Count)
   Exit Function
 Failed:
@@ -1945,7 +2053,7 @@ Private Sub VariantItemStore(Value As Variant, ByVal Indexes As LongPtr, ByVal C
   On Error GoTo Failed
   Address = VariantElementAddress(Value, Indexes, Count)
   If (IsSet <> 0) Then
-    Select Case (Value.Kind - 8192)
+    Select Case (HeldKind(Value) - 8192)
       Case 9
         'Element borrows the object the element holds; Set gives it back and takes the new one.
         Element.Kind = 9
@@ -1962,12 +2070,12 @@ Private Sub VariantItemStore(Value As Variant, ByVal Indexes As LongPtr, ByVal C
     GiveBack Element, Address, Borrowed
     Exit Sub
   End If
-  If ((Value.Kind - 8192) = 9) Then
+  If ((HeldKind(Value) - 8192) = 9) Then
     If (PeekLongLong(Address) = 0) Then Err.Raise 91
     Err.Raise 438
   End If
   If (Item.Kind = 9) Then RefuseNoValue Item
-  Select Case (Value.Kind - 8192)
+  Select Case (HeldKind(Value) - 8192)
     Case 2
       Small = VariantToWhole(Item)
       PokeInteger Address, Small

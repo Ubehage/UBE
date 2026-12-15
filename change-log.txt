@@ -1,5 +1,20 @@
 UBE: list of changes, newest first.
 
+- **0.0.181** (2026-12-15): arrays and their elements passed ByRef to a `Variant` parameter, as in VB6.
+  - An array passed itself (`Sub Grow(P As Variant)` called as `Grow D` for `Dim D() As Long`, a fixed array,
+    a record's or a module's array) is the caller's array: `P(1) = x` converts to its type (error 13, 9),
+    `ReDim Preserve P(...)`, `ReDim P(...)` and `Erase P` work on it, `P = T` replaces a dynamic one with an
+    array of the same type (458 for another type, a String or Empty; 13 for `Set P = Nothing`), and it can be
+    passed on. VarType, TypeName, IsArray, LBound, UBound and Join see it as the array. `Erase` clears a fixed
+    array's elements; growing a fixed array or giving it a new array is error 10, and it keeps its elements
+    (VB6 copies a new array into it; the owner chose error 10).
+  - An element of the array a Variant holds (`Bump V(2)`) is passed itself: what the procedure stores goes
+    into the element, converted to its type; an element holding an array can be grown. While it is passed,
+    `ReDim`, `ReDim Preserve` and `Erase` of that Variant are error 10, as in VB6.
+  - A Variant in parentheses (`Grow (V)`) passes a copy, as in VB6.
+  - Not yet: `V = 5` (or another value) given to that Variant while one of its elements is passed is stored
+    (VB6: error 10); writing through a ParamArray's elements is still refused.
+
 - **0.0.180** (2026-12-15): `ReDim` of a Variant, as in VB6: `ReDim V(2)` gives it a Variant() (an array it
   holds keeps its type), `ReDim V(1 To 3, 2) As Long` sets the type (any of VB6's and UBE's types, Variant,
   Object or a class), also for a Variant in a record, a ByRef or Static one. `ReDim Preserve V(...)` keeps the

@@ -178,6 +178,10 @@ Public Const VARIANT_ITEM_STORE As Long = 3001 'Extra of the same node as the ta
                                           'Link = the library's VariantItemStore, the rest as VARIANT_ITEM's
 Public Const VARIANT_ITEM_PLACE As Long = 3002 'Extra of the same node on a store's way to its element (V(1) in V(1)(2) = 5):
                                           'Link = the library's VariantItemPlace, which gives the element's own Variant
+Public Const VARIANT_ITEM_LINK As Long = 3003 'Extra of the same node passed itself to a ByRef Variant parameter (V(2) in
+                                          'Bump V(2); VB6): its value is the list of indexes, the argument (ARGUMENT_LINKED,
+                                          'Length LINKED_ITEM) gets the element through the library's VariantItemLink
+Public Const LINKED_ITEM As Long = 12      'Length of such an argument: the element's VarType is known only when it runs
 Public Const NODE_CLASS As Long = 78      'a class of the program as this unit knows it (CopyClass), under the root: Extra =
                                           'a token with its name, Flags = its unit number; its children are copies of its
                                           'Public members (procedures and fields), each with Origin = its node there
@@ -331,6 +335,9 @@ Public Const VARIANT_LONGLONG As Long = 20
 Public Const VARIANT_LONG128 As Long = 128  'a Long128 (UBE's own): its low 64 bits in Number, its high 64 bits where Text is
 Public Const VARIANT_ARRAY As Long = 8192  'plus its elements' VarType: an array of its own (Number: the address of its
                                            'block, as a dynamic array's, or 0 for none; Text 0), copied with the Variant
+Public Const VARIANT_BYREF As Long = 16384 'added to an array's VarType: the array of a variable passed itself to a ByRef Variant
+                                           'parameter (VB6's VT_BYREF; Number: the address of the array's place, so the
+                                           'Variant owns nothing; EmitLinkedArgument)
 Public Const ERASE_VARIANT As Long = 1     'Size of a NODE_ERASE of a Variant variable (Erase V): its array is given back,
                                            'its VarType kept; error 13 when it holds no array (CheckErase)
 Public Const VARIANT_RECORD_PENDING As Long = -1   'the Record of a Type's Variant member until the Types are copied

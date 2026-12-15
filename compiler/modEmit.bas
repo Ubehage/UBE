@@ -652,7 +652,9 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "define internal void @ube.vararray.drop(ptr %ctx, i64 %block, i16 %kind, ptr %free) alwaysinline {"
   AddLine State, "entry:"
   AddLine State, "  %none = icmp eq i64 %block, 0"
-  AddLine State, "  br i1 %none, label %done, label %some"
+  AddLine State, "  %byref = icmp uge i16 %kind, " & CStr(VARIANT_BYREF)
+  AddLine State, "  %skip = or i1 %none, %byref"
+  AddLine State, "  br i1 %skip, label %done, label %some"
   AddLine State, "some:"
   AddLine State, "  call void @ube.vararray.release(ptr %ctx, i64 %block, i16 %kind, ptr %free)"
   AddLine State, "  br label %done"
@@ -665,6 +667,19 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "  %i = alloca i64"
   AddLine State, "  store i64 0, ptr %i"
   AddLine State, "  %block = inttoptr i64 %bits to ptr"
+  'A locked array (an element passed itself, EmitLinkedArgument) stays until it is unlocked: its flags keep its
+  'kind plus 65536, and @ube.vararray.unlock gives it back then.
+  AddLine State, "  %locksp = getelementptr i8, ptr %block, i64 40"
+  AddLine State, "  %locks = load i64, ptr %locksp"
+  AddLine State, "  %locked = icmp ne i64 %locks, 0"
+  AddLine State, "  br i1 %locked, label %later, label %now"
+  AddLine State, "later:"
+  AddLine State, "  %kindwide = zext i16 %kind to i64"
+  AddLine State, "  %mark = add i64 %kindwide, 65536"
+  AddLine State, "  %flagsp = getelementptr i8, ptr %block, i64 24"
+  AddLine State, "  store i64 %mark, ptr %flagsp"
+  AddLine State, "  ret void"
+  AddLine State, "now:"
   AddLine State, "  %totalp = getelementptr i8, ptr %block, i64 8"
   AddLine State, "  %total = load i64, ptr %totalp"
   AddLine State, "  %datap = getelementptr i8, ptr %block, i64 32"
@@ -700,6 +715,34 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "  br label %loop"
   AddLine State, "give:"
   AddLine State, "  call void @ube.heap.free(ptr %block)"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+  AddLine State, ""
+  AddLine State, "define internal void @ube.vararray.unlock(ptr %ctx, ptr %slot, ptr %free) {"
+  AddLine State, "entry:"
+  AddLine State, "  %block = load ptr, ptr %slot"
+  AddLine State, "  %set = icmp ne ptr %block, null"
+  AddLine State, "  br i1 %set, label %unlock, label %done"
+  AddLine State, "unlock:"
+  AddLine State, "  store ptr null, ptr %slot"
+  AddLine State, "  %locksp = getelementptr i8, ptr %block, i64 40"
+  AddLine State, "  %locks = load i64, ptr %locksp"
+  AddLine State, "  %fewer = sub i64 %locks, 1"
+  AddLine State, "  store i64 %fewer, ptr %locksp"
+  AddLine State, "  %free0 = icmp eq i64 %fewer, 0"
+  AddLine State, "  %flagsp = getelementptr i8, ptr %block, i64 24"
+  AddLine State, "  %flags = load i64, ptr %flagsp"
+  AddLine State, "  %dropped = icmp uge i64 %flags, 65536"
+  AddLine State, "  %give = and i1 %free0, %dropped"
+  AddLine State, "  br i1 %give, label %release, label %done"
+  AddLine State, "release:"
+  AddLine State, "  store i64 0, ptr %flagsp"
+  AddLine State, "  %kindwide = sub i64 %flags, 65536"
+  AddLine State, "  %kind = trunc i64 %kindwide to i16"
+  AddLine State, "  %bits = ptrtoint ptr %block to i64"
+  AddLine State, "  call void @ube.vararray.release(ptr %ctx, i64 %bits, i16 %kind, ptr %free)"
+  AddLine State, "  br label %done"
+  AddLine State, "done:"
   AddLine State, "  ret void"
   AddLine State, "}"
   AddLine State, ""
@@ -765,6 +808,18 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "  %isarray = icmp uge i16 %kind, " & CStr(VARIANT_ARRAY)
   AddLine State, "  br i1 %isarray, label %array, label %done"
   AddLine State, "array:"
+  'A copy of a caller's array passed itself (VARIANT_BYREF) is a copy of the array its place holds.
+  AddLine State, "  %byref = icmp uge i16 %kind, " & CStr(VARIANT_BYREF)
+  AddLine State, "  br i1 %byref, label %deref, label %own"
+  AddLine State, "deref:"
+  AddLine State, "  %placebits = load i64, ptr %numberp"
+  AddLine State, "  %place = inttoptr i64 %placebits to ptr"
+  AddLine State, "  %held = load i64, ptr %place"
+  AddLine State, "  store i64 %held, ptr %numberp"
+  AddLine State, "  %plain = sub i16 %kind, " & CStr(VARIANT_BYREF)
+  AddLine State, "  store i16 %plain, ptr %v"
+  AddLine State, "  br label %own"
+  AddLine State, "own:"
   AddLine State, "  call void @ube.vararray.copy(ptr %ctx, ptr %v, ptr %copy, ptr %failed)"
   AddLine State, "  br label %done"
   AddLine State, "done:"
@@ -868,6 +923,8 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "entry:"
   AddLine State, "  %tmp = alloca ptr"
   AddLine State, "  %oldout = alloca ptr"
+  AddLine State, "  %lshifted = alloca ptr"
+  AddLine State, "  %lsaved = alloca i64"
   AddLine State, "  store ptr null, ptr %tmp"
   AddLine State, "  store ptr null, ptr %oldout"
   AddLine State, "  %kind = load i16, ptr %v"
@@ -876,6 +933,66 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "  %wanted = icmp ne i16 %want, 0"
   AddLine State, "  %blockp = getelementptr i8, ptr %v, i64 8"
   AddLine State, "  %block = load ptr, ptr %blockp"
+  AddLine State, "  %isbyref = icmp uge i16 %kind, " & CStr(VARIANT_BYREF)
+  AddLine State, "  br i1 %isbyref, label %linked, label %plain"
+  'A caller's array passed itself (VARIANT_BYREF): ReDim works on its place as on the array itself (a fixed or
+  'locked one is error 10), and its type stays (another after As is error 13).
+  AddLine State, "linked:"
+  AddLine State, "  %lplace = load ptr, ptr %blockp"
+  AddLine State, "  %lkind = sub i16 %kind, " & CStr(VARIANT_BYREF)
+  AddLine State, "  %lown = and i16 %lkind, " & CStr(VARIANT_ARRAY - 1)
+  AddLine State, "  %lother = icmp ne i16 %want, %lown"
+  AddLine State, "  %lclash = and i1 %wanted, %lother"
+  AddLine State, "  br i1 %lclash, label %mismatch, label %lsized"
+  AddLine State, "lsized:"
+  AddLine State, "  %lsize = call i64 @ube.vararray.size(i16 %lown)"
+  'Preserve may change the last dimension's lower bound here too (VB6, measured 2026-12-14: through a Variant,
+  'not on the array itself), as for a Variant's own array (keepold below).
+  AddLine State, "  store ptr null, ptr %lshifted"
+  AddLine State, "  %lblock = load ptr, ptr %lplace"
+  AddLine State, "  %lhas = icmp ne ptr %lblock, null"
+  AddLine State, "  %lkeeps = and i1 %preserve, %lhas"
+  AddLine State, "  br i1 %lkeeps, label %lcheckdims, label %lcall"
+  AddLine State, "lcheckdims:"
+  AddLine State, "  %lolddims = load i64, ptr %lblock"
+  AddLine State, "  %lsamedims = icmp eq i64 %lolddims, %dims"
+  AddLine State, "  br i1 %lsamedims, label %lshift, label %lcall"
+  AddLine State, "lshift:"
+  AddLine State, "  %llastdim = sub i64 %dims, 1"
+  AddLine State, "  %llastoff = mul i64 %llastdim, 16"
+  AddLine State, "  %llastoff2 = add i64 %llastoff, 48"
+  AddLine State, "  %loldlowp = getelementptr i8, ptr %lblock, i64 %llastoff2"
+  AddLine State, "  %loldlow = load i64, ptr %loldlowp"
+  AddLine State, "  store i64 %loldlow, ptr %lsaved"
+  AddLine State, "  store ptr %loldlowp, ptr %lshifted"
+  AddLine State, "  %lpair = mul i64 %llastdim, 2"
+  AddLine State, "  %lnewlowp = getelementptr i64, ptr %limits, i64 %lpair"
+  AddLine State, "  %lnewlow = load i64, ptr %lnewlowp"
+  AddLine State, "  store i64 %lnewlow, ptr %loldlowp"
+  AddLine State, "  br label %lcall"
+  AddLine State, "lcall:"
+  AddLine State, "  %lr = call i32 @ube.array.redim(ptr %lplace, ptr %limits, i64 %dims, i64 %lsize, i1 %preserve, ptr %oldout, i1 false)"
+  AddLine State, "  %ldone = icmp eq i32 %lr, 0"
+  AddLine State, "  br i1 %ldone, label %ltrim, label %lfailed"
+  AddLine State, "lfailed:"
+  AddLine State, "  %lback = load ptr, ptr %lshifted"
+  AddLine State, "  %lwasshifted = icmp ne ptr %lback, null"
+  AddLine State, "  br i1 %lwasshifted, label %lrestore, label %lgiveup"
+  AddLine State, "lrestore:"
+  AddLine State, "  %lsavedlow = load i64, ptr %lsaved"
+  AddLine State, "  store i64 %lsavedlow, ptr %lback"
+  AddLine State, "  br label %lgiveup"
+  AddLine State, "lgiveup:"
+  AddLine State, "  ret i32 %lr"
+  AddLine State, "ltrim:"
+  AddLine State, "  %lold = load ptr, ptr %oldout"
+  AddLine State, "  %lnew = load ptr, ptr %lplace"
+  AddLine State, "  %lnewtotalp = getelementptr i8, ptr %lnew, i64 8"
+  AddLine State, "  %lnewtotal = load i64, ptr %lnewtotalp"
+  AddLine State, "  %lfrom = select i1 %preserve, i64 %lnewtotal, i64 0"
+  AddLine State, "  call void @ube.vararray.trim(ptr %ctx, ptr %lold, i64 %lfrom, i16 %lown, ptr %free, i1 false)"
+  AddLine State, "  ret i32 0"
+  AddLine State, "plain:"
   AddLine State, "  br i1 %preserve, label %keep, label %fresh"
   'Preserve: only an array, of the same type; its last dimension may get another lower bound, so the old block
   'is given the new one first (the elements keep their places), and gets the old one back when it fails.
@@ -917,7 +1034,7 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "  %newblock = load ptr, ptr %blockp"
   AddLine State, "  %newtotalp = getelementptr i8, ptr %newblock, i64 8"
   AddLine State, "  %newtotal = load i64, ptr %newtotalp"
-  AddLine State, "  call void @ube.vararray.trim(ptr %ctx, ptr %old, i64 %newtotal, i16 %own, ptr %free)"
+  AddLine State, "  call void @ube.vararray.trim(ptr %ctx, ptr %old, i64 %newtotal, i16 %own, ptr %free, i1 false)"
   AddLine State, "  ret i32 0"
   'Without Preserve: the new array is made first, so a failure leaves the Variant as it was.
   AddLine State, "fresh:"
@@ -953,7 +1070,7 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "  ret i32 10"
   AddLine State, "}"
   AddLine State, ""
-  AddLine State, "define internal void @ube.vararray.trim(ptr %ctx, ptr %block, i64 %from, i16 %element, ptr %free) noinline cold {"
+  AddLine State, "define internal void @ube.vararray.trim(ptr %ctx, ptr %block, i64 %from, i16 %element, ptr %free, i1 %keep) noinline cold {"
   AddLine State, "entry:"
   AddLine State, "  %i = alloca i64"
   AddLine State, "  store i64 %from, ptr %i"
@@ -990,10 +1107,42 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "  call void @ube.variant.clear(ptr %ctx, ptr %vp, ptr %free)"
   AddLine State, "  br label %loop"
   AddLine State, "give:"
+  AddLine State, "  br i1 %keep, label %clean, label %release"
+  'A fixed array's block stays, its elements set to 0 (Erase).
+  AddLine State, "clean:"
+  AddLine State, "  %sizep = getelementptr i8, ptr %block, i64 16"
+  AddLine State, "  %size = load i64, ptr %sizep"
+  AddLine State, "  %bytes = mul i64 %total, %size"
+  AddLine State, "  call void @llvm.memset.p0.i64(ptr %data, i8 0, i64 %bytes, i1 false)"
+  AddLine State, "  br label %done"
+  AddLine State, "release:"
   AddLine State, "  call void @ube.heap.free(ptr %block)"
   AddLine State, "  br label %done"
   AddLine State, "done:"
   AddLine State, "  ret void"
+  AddLine State, "}"
+  AddLine State, ""
+  AddLine State, "define internal i32 @ube.vararray.eraselinked(ptr %ctx, ptr %place, i16 %element, ptr %free) {"
+  AddLine State, "entry:"
+  AddLine State, "  %oldout = alloca ptr"
+  AddLine State, "  store ptr null, ptr %oldout"
+  AddLine State, "  %r = call i32 @ube.array.erase(ptr %place, ptr %oldout)"
+  AddLine State, "  %erased = icmp eq i32 %r, 0"
+  AddLine State, "  br i1 %erased, label %which, label %failed"
+  AddLine State, "failed:"
+  AddLine State, "  ret i32 %r"
+  AddLine State, "which:"
+  AddLine State, "  %old = load ptr, ptr %oldout"
+  AddLine State, "  %set = icmp ne ptr %old, null"
+  AddLine State, "  br i1 %set, label %release, label %done"
+  AddLine State, "release:"
+  AddLine State, "  %flagsp = getelementptr i8, ptr %old, i64 24"
+  AddLine State, "  %flags = load i64, ptr %flagsp"
+  AddLine State, "  %fixed = icmp ne i64 %flags, 0"
+  AddLine State, "  call void @ube.vararray.trim(ptr %ctx, ptr %old, i64 0, i16 %element, ptr %free, i1 %fixed)"
+  AddLine State, "  br label %done"
+  AddLine State, "done:"
+  AddLine State, "  ret i32 0"
   AddLine State, "}"
 End Sub
 
@@ -6006,6 +6155,9 @@ Private Sub EmitReleaseTemps(State As EmitState, ByVal Slots As String)
     If (Finish = 0) Then Finish = (Len(Slots) + 1)
     If (Mid$(Slots, Start, 3) = "%lk") Then
       AddLine State, "  call void @ube.array.unlock(ptr " & Mid$(Slots, Start, (Finish - Start)) & ")"
+    ElseIf (Mid$(Slots, Start, 3) = "%lv") Then
+      'The array a Variant holds, locked for an element passed itself (EmitLinkedArgument).
+      AddLine State, "  call void @ube.vararray.unlock(ptr %ctx, ptr " & Mid$(Slots, Start, (Finish - Start)) & ", ptr " & State.FreeName & ")"
     Else
       EmitReleaseTemp State, Mid$(Slots, Start, (Finish - Start))
     End If
@@ -6349,11 +6501,17 @@ Private Sub EmitArraySet(Unit As SourceUnit, State As EmitState, ByVal Statement
     EmitExpression Unit, State, First, Value, Prefix
     Name = NewTemp(State)
     AddLine State, "  " & Name & ".kind = load i16, ptr " & State.Values(Value)
-    AddLine State, "  " & Name & ".matches = icmp eq i16 " & Name & ".kind, " & CStr(Unit.Nodes(Statement).Size)
+    'A caller's array passed itself (VARIANT_BYREF): its place is at the Variant's Number.
+    AddLine State, "  " & Name & ".byref = icmp eq i16 " & Name & ".kind, " & CStr(Unit.Nodes(Statement).Size + VARIANT_BYREF)
+    AddLine State, "  " & Name & ".own = icmp eq i16 " & Name & ".kind, " & CStr(Unit.Nodes(Statement).Size)
+    AddLine State, "  " & Name & ".matches = or i1 " & Name & ".own, " & Name & ".byref"
     AddLine State, "  br i1 " & Name & ".matches, label %" & Mid$(Name, 2) & ".same, label %" & Prefix & ".mismatch"
     AddLine State, Mid$(Name, 2) & ".same:"
     From = Name & ".from"
-    AddLine State, "  " & From & " = getelementptr i8, ptr " & State.Values(Value) & ", i64 8"
+    AddLine State, "  " & Name & ".numberp = getelementptr i8, ptr " & State.Values(Value) & ", i64 8"
+    AddLine State, "  " & Name & ".placebits = load i64, ptr " & Name & ".numberp"
+    AddLine State, "  " & Name & ".linked = inttoptr i64 " & Name & ".placebits to ptr"
+    AddLine State, "  " & From & " = select i1 " & Name & ".byref, ptr " & Name & ".linked, ptr " & Name & ".numberp"
     If ((Unit.Nodes(Target).Flags = TYPE_OBJECT) And (Unit.Nodes(Target).Record <> 0)) Then EmitElementsClassCheck Unit, State, From, Unit.Nodes(Target).Record, Prefix
   ElseIf (Unit.Nodes(Source).Bounds = DYNAMIC_BOUNDS) Then
     If (Unit.Nodes(Value).Kind = NODE_MEMBER) Then EmitExpression Unit, State, First, Value, Prefix
@@ -6754,11 +6912,35 @@ Private Sub EmitEraseVariant(Unit As SourceUnit, State As EmitState, ByVal State
   AddLine State, Mid$(Name, 2) & ".array:"
   AddLine State, "  " & Name & ".numberp = getelementptr i8, ptr " & Place & ", i64 8"
   AddLine State, "  " & Name & ".block = load i64, ptr " & Name & ".numberp"
+  'A caller's array passed itself (VARIANT_BYREF) is erased as the array itself: a dynamic one gives its
+  'elements back, a fixed one's are set to 0 (VB6, measured 2026-12-14); a locked one is error 10.
+  AddLine State, "  " & Name & ".byref = icmp uge i16 " & Name & ".kind, " & CStr(VARIANT_BYREF)
+  AddLine State, "  br i1 " & Name & ".byref, label %" & Mid$(Name, 2) & ".linked, label %" & Mid$(Name, 2) & ".own"
+  AddLine State, Mid$(Name, 2) & ".linked:"
+  AddLine State, "  " & Name & ".place = inttoptr i64 " & Name & ".block to ptr"
+  AddLine State, "  " & Name & ".element = and i16 " & Name & ".kind, " & CStr(VARIANT_ARRAY - 1)
+  AddLine State, "  " & Name & ".result = call i32 @ube.vararray.eraselinked(ptr %ctx, ptr " & Name & ".place, i16 " & Name & ".element, ptr " & State.FreeName & ")"
+  AddLine State, "  " & Name & ".erased = icmp eq i32 " & Name & ".result, 0"
+  AddLine State, "  br i1 " & Name & ".erased, label %" & Prefix & ".end, label %" & Prefix & ".locked"
+  AddLine State, Mid$(Name, 2) & ".own:"
+  'Locked (an element passed itself, EmitLinkedArgument): error 10 and the array kept (VB6, measured 2026-12-15).
+  AddLine State, "  " & Name & ".has = icmp ne i64 " & Name & ".block, 0"
+  AddLine State, "  br i1 " & Name & ".has, label %" & Mid$(Name, 2) & ".guard, label %" & Mid$(Name, 2) & ".free"
+  AddLine State, Mid$(Name, 2) & ".guard:"
+  AddLine State, "  " & Name & ".blockp = inttoptr i64 " & Name & ".block to ptr"
+  AddLine State, "  " & Name & ".locksp = getelementptr i8, ptr " & Name & ".blockp, i64 40"
+  AddLine State, "  " & Name & ".locks = load i64, ptr " & Name & ".locksp"
+  AddLine State, "  " & Name & ".inuse = icmp ne i64 " & Name & ".locks, 0"
+  AddLine State, "  br i1 " & Name & ".inuse, label %" & Prefix & ".locked, label %" & Mid$(Name, 2) & ".free"
+  AddLine State, Mid$(Name, 2) & ".free:"
   AddLine State, "  store i64 0, ptr " & Name & ".numberp"
   AddLine State, "  call void @ube.vararray.drop(ptr %ctx, i64 " & Name & ".block, i16 " & Name & ".kind, ptr " & State.FreeName & ")"
   AddLine State, "  br label %" & Prefix & ".end"
   AddLine State, Prefix & ".notarray:"
   EmitSetError State, ERROR_TYPE_MISMATCH
+  EmitErrorJump State, NewSite(State, Prefix & ".end"), Prefix & ".end"
+  AddLine State, Prefix & ".locked:"
+  EmitSetError State, ERROR_LOCKED
   EmitErrorJump State, NewSite(State, Prefix & ".end"), Prefix & ".end"
   EmitErrorExits State, Prefix, Prefix & ".end"
   AddLine State, Prefix & ".end:"
@@ -7508,7 +7690,7 @@ Private Sub EmitVariantOperation(Unit As SourceUnit, State As EmitState, ByVal N
   Dim Count As Long
   Dim Operation As Long
 
-  If ((Unit.Nodes(Node).Extra = VARIANT_ITEM_STORE) Or (Unit.Nodes(Node).Extra = VARIANT_ITEM_PLACE)) Then
+  If ((Unit.Nodes(Node).Extra = VARIANT_ITEM_STORE) Or (Unit.Nodes(Node).Extra = VARIANT_ITEM_PLACE) Or (Unit.Nodes(Node).Extra = VARIANT_ITEM_LINK)) Then
     'A store's target or a step on its way (V(1)(2) = 5): its indexes now, before the value (VB6); the element
     'is found once the value is worked out (EmitVariantItemSet). Its value is the list of indexes.
     State.Values(Node) = EmitVariantItemIndexes(Unit, State, Node, Count, Prefix)
@@ -8116,6 +8298,10 @@ End Function
 'VariantLoadLinked (std-lib\Variants.bas). The callee gets the link besides the Variant (CallArguments), and a
 'store into the Variant reaches the variable (EmitLinkedStore); an object goes back when the call returns
 '(EmitLinkedObjectsBack). An element of a dynamic array locks the array meanwhile (LocksArray).
+'A typed array (Length VARIANT_ARRAY + its type) is passed by reference, as VB6's VT_BYREF: the Variant's kind
+'gets VARIANT_BYREF and its Number the address of the array's place (a fixed array's block is made in the
+'frame, EmitArrayPlaceOf). An element of a Variant's array (Length LINKED_ITEM) goes through the library's
+'VariantItemLink, which locks that array until @ube.vararray.unlock (slot %lv<node>) and gives the element.
 Private Sub EmitLinkedArgument(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
   Dim Name As String
   Dim Copy As String
@@ -8124,6 +8310,8 @@ Private Sub EmitLinkedArgument(Unit As SourceUnit, State As EmitState, ByVal Nod
   Dim ClassNode As Long
   Dim ClassTable As String
   Dim Saved As String
+  Dim Slot As String
+  Dim Count As Long
 
   Top = Unit.Nodes(Node).FirstChild
   Copy = VariantArgumentPlace(Unit, State, Node)
@@ -8134,6 +8322,54 @@ Private Sub EmitLinkedArgument(Unit As SourceUnit, State As EmitState, ByVal Nod
     AddFrame State, 32
   End If
   Name = NewTemp(State)
+  If (Unit.Nodes(Node).Length = LINKED_ITEM) Then
+    'An element of the array a Variant variable holds (VARIANT_ITEM_LINK, its indexes worked out): the library's
+    'VariantItemLink locks the array (its block in %lv<node>, unlocked after the call, EmitLinkedItemsDone) and
+    'gives the address the parameter gets: a Variant element's own, or the call's Variant holding a typed
+    'element's value, with the link to the element.
+    Slot = "%lv" & CStr(Node)
+    If (InStr(State.SlotsMade, " " & Slot & " ") = 0) Then
+      State.SlotsMade = State.SlotsMade & Slot & " "
+      State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Slot & " = alloca ptr" & vbLf & "  store ptr null, ptr " & Slot
+      AddFrame State, 16
+    End If
+    If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+    State.LockSlots = State.LockSlots & " " & Slot
+    Count = 0
+    ClassNode = Unit.Nodes(Top).FirstChild
+    Do While (ClassNode <> 0)
+      Count = (Count + 1)
+      ClassNode = Unit.Nodes(ClassNode).NextSibling
+    Loop
+    AddLine State, "  " & Name & ".link = ptrtoint ptr " & Link & " to i64"
+    AddLine State, "  " & Name & ".slot = ptrtoint ptr " & Slot & " to i64"
+    Saved = EmitSaveError(State)
+    ClassTable = EmitLibraryCall(Unit, State, "variants", "variantitemlink", "ptr " & VariablePlace(Unit, State, Unit.Nodes(Top).Holder, Unit.Nodes(Top).Offset) & _
+      ", i64 " & State.Values(Top) & ", " & IRType(TYPE_LONG) & " " & CStr(Count) & ", ptr " & Copy & ", i64 " & Name & ".link, i64 " & Name & ".slot", Prefix)
+    EmitRestoreError State, Saved
+    AddLine State, "  " & Name & ".at = inttoptr i64 " & ClassTable & " to ptr"
+    State.Values(Node) = "ptr " & Name & ".at"
+    Exit Sub
+  End If
+  If (Unit.Nodes(Node).Length >= VARIANT_ARRAY) Then
+    'A whole array: the link and the Variant hold its place (a fixed array's is a block made for the call,
+    'EmitArrayPlaceOf), and the Variant owns nothing (VARIANT_BYREF): the callee works on the array itself.
+    If (Unit.Nodes(ArrayOf(Unit, Top)).Bounds = DYNAMIC_BOUNDS) Then
+      Saved = ArrayPlace(Unit, State, Top)
+    Else
+      Saved = EmitArrayPlaceOf(Unit, State, Top, Node)
+    End If
+    AddLine State, "  store ptr " & Saved & ", ptr " & Link
+    AddLine State, "  " & Name & ".kindp = getelementptr i8, ptr " & Link & ", i64 8"
+    AddLine State, "  store i64 " & CStr(Unit.Nodes(Node).Length) & ", ptr " & Name & ".kindp"
+    AddLine State, "  " & Name & ".classp = getelementptr i8, ptr " & Link & ", i64 16"
+    AddLine State, "  store ptr null, ptr " & Name & ".classp"
+    AddLine State, "  store i16 " & CStr(Unit.Nodes(Node).Length + VARIANT_BYREF) & ", ptr " & Copy
+    AddLine State, "  " & Name & ".numberp = getelementptr i8, ptr " & Copy & ", i64 8"
+    AddLine State, "  store ptr " & Saved & ", ptr " & Name & ".numberp"
+    State.Values(Node) = "ptr " & Copy
+    Exit Sub
+  End If
   AddLine State, "  store ptr " & ReferenceAddress(Unit, State, Top) & ", ptr " & Link
   AddLine State, "  " & Name & ".kindp = getelementptr i8, ptr " & Link & ", i64 8"
   AddLine State, "  store i64 " & CStr(Unit.Nodes(Node).Length) & ", ptr " & Name & ".kindp"
@@ -8256,6 +8492,30 @@ Private Sub EmitLinkedObjectsBack(Unit As SourceUnit, State As EmitState, ByVal 
         AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Name & ".old)"
         AddLine State, "  br label %" & Mid$(Name, 2) & ".kept"
         AddLine State, Mid$(Name, 2) & ".kept:"
+      ElseIf ((Unit.Nodes(Argument).Flags = ARGUMENT_LINKED) And (Unit.Nodes(Argument).Length = LINKED_ITEM)) Then
+        'An element of the array a Variant holds (EmitLinkedArgument): an object element (its link's VarType 9)
+        'takes the object the call's Variant holds, as an object variable does; then the array is unlocked,
+        'and given back now when it was let go of meanwhile (@ube.vararray.unlock).
+        Name = NewTemp(State)
+        Place = "%v" & CStr(Argument)
+        AddLine State, "  " & Name & ".kindp = getelementptr i8, ptr %ln" & CStr(Argument) & ", i64 8"
+        AddLine State, "  " & Name & ".linkkind = load i64, ptr " & Name & ".kindp"
+        AddLine State, "  " & Name & ".kind = load i16, ptr " & Place
+        AddLine State, "  " & Name & ".isobject = icmp eq i64 " & Name & ".linkkind, " & CStr(VARIANT_OBJECT)
+        AddLine State, "  " & Name & ".holds = icmp eq i16 " & Name & ".kind, " & CStr(VARIANT_OBJECT)
+        AddLine State, "  " & Name & ".object = and i1 " & Name & ".isobject, " & Name & ".holds"
+        AddLine State, "  br i1 " & Name & ".object, label %" & Mid$(Name, 2) & ".back, label %" & Mid$(Name, 2) & ".kept"
+        AddLine State, Mid$(Name, 2) & ".back:"
+        AddLine State, "  " & Name & ".numberp = getelementptr i8, ptr " & Place & ", i64 8"
+        AddLine State, "  " & Name & ".new = load i64, ptr " & Name & ".numberp"
+        AddLine State, "  " & Name & ".target = load ptr, ptr %ln" & CStr(Argument)
+        AddLine State, "  " & Name & ".old = load i64, ptr " & Name & ".target"
+        AddLine State, "  call void @ube.obj.addref(i64 " & Name & ".new)"
+        AddLine State, "  store i64 " & Name & ".new, ptr " & Name & ".target"
+        AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Name & ".old)"
+        AddLine State, "  br label %" & Mid$(Name, 2) & ".kept"
+        AddLine State, Mid$(Name, 2) & ".kept:"
+        AddLine State, "  call void @ube.vararray.unlock(ptr %ctx, ptr %lv" & CStr(Argument) & ", ptr " & State.FreeName & ")"
       End If
     End If
     Argument = Unit.Nodes(Argument).NextSibling
