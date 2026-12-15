@@ -1,5 +1,10 @@
 UBE: list of changes, newest first.
 
+- **0.0.188** (2026-12-15): a crash fixed: arrays nested deep inside Variants.
+  - Freeing or copying arrays nested more than about 10000 levels deep in a Variant (each an element of the one
+    around it) crashed when the program's stack was nearly full, for example in the deepest call after error 28.
+    Now a nest of any depth is freed and copied anywhere without a crash; a copy that runs out of memory gives
+    error 7 as before. VB6 crashes there too.
 - **0.0.187** (2026-12-15): the Mid statement on an element of the array a Variant holds, as VB6.
   - `Mid(W(0), 2, 1) = "Z"`: a String element changes; a Variant element becomes its text first (5 becomes
     "7" after `Mid(W(1), 1, 1) = "7"`, Null is error 94); an element of a Long() is error 13. Also nested

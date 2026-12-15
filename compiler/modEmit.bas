@@ -61,6 +61,11 @@ Private Const STACK_SLACK_LINES As Long = 4
 'How deep objects may end inside objects that are ending (a field's object as its holder ends) before the next
 'ones wait for the outermost release (@ube.obj.release): a long chain uses little stack.
 Private Const OBJECT_NESTING As Long = 64
+'How deep the arrays Variants hold may be freed or copied inside each other (an array in an element of an array)
+'before the deeper ones wait for the outermost free or copy (@ube.vararray.release, @ube.vararray.copy): a nest
+'of any depth then uses little stack. Before 0.0.188 each level used stack, and a deep nest freed or copied with
+'the stack nearly full crashed (proven 2026-12-15: about 112 bytes a level below the stack limit).
+Private Const ARRAY_NESTING As Long = 64
 'The cycle collector (@ube.gc.collect): it runs when a New finds this many objects alive or more, and next when
 'twice as many are alive as it left (so its work per object made stays small). While it runs, an object it
 'reached has this bit in its count (counts never come near it); the objects it frees are held by this many
@@ -635,13 +640,21 @@ End Sub
 'copy are the library's StringFree and StringCopy, passed in. LLVM drops those a program does not call.
 '@ube.vararray.drop(ctx, block, kind, free) gives back a block (nothing for 0) with what its elements hold
 '(@ube.vararray.release, not inlined): Strings, objects, and Variants (@ube.variant.clear, so arrays in arrays).
+'Arrays in arrays more than ARRAY_NESTING deep wait in a list (@ube.vararray.freewaiting, linked through the
+'block's first i64, its kind in its flags) that the outermost release gives back (@ube.vararray.release.one
+'does one block), so freeing a nest of any depth uses little stack.
 '@ube.variant.clear(ctx, variant, free) makes a Variant Empty and lets go of what it held: its String (not a
 'Long128's high bits), its object, its array.
 '@ube.variant.dup(ctx, variant, copy, failed) gives a Variant whose bytes were copied from another a String,
 'reference or array of its own; when failed is set already (a copy before it failed) it is made Empty instead,
 'so nothing is shared or lost. @ube.vararray.copy(ctx, variant, copy, failed) gives its array a copy of its own
-'(@ube.array.clone, the elements copied in turn). Without memory the array has no block (no elements), failed
-'is set and error 7 raised; a String that fails is left empty (its raise stays), as in a record's copy.
+'(@ube.array.clone, the elements copied in turn, @ube.vararray.copy.one). Without memory the array has no block
+'(no elements), failed is set and error 7 raised; a String that fails is left empty (its raise stays), as in a
+'record's copy. Arrays in arrays more than ARRAY_NESTING deep wait in a list (@ube.vararray.copywaiting: the
+'Variants whose array is still the original's, linked through their Text, which an array's Variant leaves 0)
+'that the outermost copy works through; one waiting when failed is set is made Empty, as @ube.variant.dup does.
+'@ube.vararray.copy is noinline: inlined, it made the frames of procedures that store an array in a Variant larger
+'(a recursion storing Array() reached 152429 levels instead of 164623 before error 28, measured 2026-12-15).
 '@ube.vararray.redim(ctx, variant, limits, dims, preserve, want, free) is ReDim of a Variant (EmitReDimVariant): 0,
 'or 7, 9, 10 or 13 with the Variant as it was. Without Preserve it makes a new array (want: the elements' VarType
 'after As, 0 for the old array's, or Variant), then lets go of what the Variant held; with Preserve the Variant
@@ -662,7 +675,56 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "  ret void"
   AddLine State, "}"
   AddLine State, ""
+  AddLine State, "@ube.vararray.freedepth = internal global i64 0"
+  AddLine State, "@ube.vararray.freewaiting = internal global ptr null"
+  AddLine State, ""
   AddLine State, "define internal void @ube.vararray.release(ptr %ctx, i64 %bits, i16 %kind, ptr %free) noinline cold {"
+  AddLine State, "entry:"
+  AddLine State, "  %block = inttoptr i64 %bits to ptr"
+  AddLine State, "  %locksp = getelementptr i8, ptr %block, i64 40"
+  AddLine State, "  %locks = load i64, ptr %locksp"
+  AddLine State, "  %unlocked = icmp eq i64 %locks, 0"
+  AddLine State, "  %depth = load i64, ptr @ube.vararray.freedepth"
+  AddLine State, "  %nested = icmp uge i64 %depth, " & CStr(ARRAY_NESTING)
+  AddLine State, "  %later = and i1 %unlocked, %nested"
+  AddLine State, "  br i1 %later, label %wait, label %now"
+  'Too deep: it waits for the outermost release (a locked block is only marked, which needs no stack).
+  AddLine State, "wait:"
+  AddLine State, "  %waiting = load ptr, ptr @ube.vararray.freewaiting"
+  AddLine State, "  store ptr %waiting, ptr %block"
+  AddLine State, "  %kindwide = zext i16 %kind to i64"
+  AddLine State, "  %flagsp = getelementptr i8, ptr %block, i64 24"
+  AddLine State, "  store i64 %kindwide, ptr %flagsp"
+  AddLine State, "  store ptr %block, ptr @ube.vararray.freewaiting"
+  AddLine State, "  ret void"
+  AddLine State, "now:"
+  AddLine State, "  %deeper = add i64 %depth, 1"
+  AddLine State, "  store i64 %deeper, ptr @ube.vararray.freedepth"
+  AddLine State, "  call void @ube.vararray.release.one(ptr %ctx, i64 %bits, i16 %kind, ptr %free)"
+  AddLine State, "  store i64 %depth, ptr @ube.vararray.freedepth"
+  AddLine State, "  %outermost = icmp eq i64 %depth, 0"
+  AddLine State, "  br i1 %outermost, label %drain, label %done"
+  AddLine State, "drain:"
+  AddLine State, "  %next = load ptr, ptr @ube.vararray.freewaiting"
+  AddLine State, "  %empty = icmp eq ptr %next, null"
+  AddLine State, "  br i1 %empty, label %done, label %one"
+  AddLine State, "one:"
+  AddLine State, "  %nextnext = load ptr, ptr %next"
+  AddLine State, "  store ptr %nextnext, ptr @ube.vararray.freewaiting"
+  AddLine State, "  %nflagsp = getelementptr i8, ptr %next, i64 24"
+  AddLine State, "  %nkindwide = load i64, ptr %nflagsp"
+  AddLine State, "  store i64 0, ptr %nflagsp"
+  AddLine State, "  %nkind = trunc i64 %nkindwide to i16"
+  AddLine State, "  %nbits = ptrtoint ptr %next to i64"
+  AddLine State, "  store i64 1, ptr @ube.vararray.freedepth"
+  AddLine State, "  call void @ube.vararray.release.one(ptr %ctx, i64 %nbits, i16 %nkind, ptr %free)"
+  AddLine State, "  store i64 0, ptr @ube.vararray.freedepth"
+  AddLine State, "  br label %drain"
+  AddLine State, "done:"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+  AddLine State, ""
+  AddLine State, "define internal void @ube.vararray.release.one(ptr %ctx, i64 %bits, i16 %kind, ptr %free) noinline cold {"
   AddLine State, "entry:"
   AddLine State, "  %i = alloca i64"
   AddLine State, "  store i64 0, ptr %i"
@@ -840,7 +902,57 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "  ret void"
   AddLine State, "}"
   AddLine State, ""
-  AddLine State, "define internal void @ube.vararray.copy(ptr %ctx, ptr %v, ptr %copy, ptr %failed) {"
+  AddLine State, "@ube.vararray.copydepth = internal global i64 0"
+  AddLine State, "@ube.vararray.copywaiting = internal global ptr null"
+  AddLine State, ""
+  AddLine State, "define internal void @ube.vararray.copy(ptr %ctx, ptr %v, ptr %copy, ptr %failed) noinline {"
+  AddLine State, "entry:"
+  AddLine State, "  %depth = load i64, ptr @ube.vararray.copydepth"
+  AddLine State, "  %nested = icmp uge i64 %depth, " & CStr(ARRAY_NESTING)
+  AddLine State, "  br i1 %nested, label %wait, label %now"
+  AddLine State, "wait:"
+  AddLine State, "  %waiting = load ptr, ptr @ube.vararray.copywaiting"
+  AddLine State, "  %waitingbits = ptrtoint ptr %waiting to i64"
+  AddLine State, "  %textp = getelementptr i8, ptr %v, i64 16"
+  AddLine State, "  store i64 %waitingbits, ptr %textp"
+  AddLine State, "  store ptr %v, ptr @ube.vararray.copywaiting"
+  AddLine State, "  ret void"
+  AddLine State, "now:"
+  AddLine State, "  %deeper = add i64 %depth, 1"
+  AddLine State, "  store i64 %deeper, ptr @ube.vararray.copydepth"
+  AddLine State, "  call void @ube.vararray.copy.one(ptr %ctx, ptr %v, ptr %copy, ptr %failed)"
+  AddLine State, "  store i64 %depth, ptr @ube.vararray.copydepth"
+  AddLine State, "  %outermost = icmp eq i64 %depth, 0"
+  AddLine State, "  br i1 %outermost, label %drain, label %done"
+  AddLine State, "drain:"
+  AddLine State, "  %next = load ptr, ptr @ube.vararray.copywaiting"
+  AddLine State, "  %none = icmp eq ptr %next, null"
+  AddLine State, "  br i1 %none, label %done, label %one"
+  AddLine State, "one:"
+  AddLine State, "  %ntextp = getelementptr i8, ptr %next, i64 16"
+  AddLine State, "  %nextnextbits = load i64, ptr %ntextp"
+  AddLine State, "  %nextnext = inttoptr i64 %nextnextbits to ptr"
+  AddLine State, "  store ptr %nextnext, ptr @ube.vararray.copywaiting"
+  AddLine State, "  store i64 0, ptr %ntextp"
+  AddLine State, "  %f = load i8, ptr %failed"
+  AddLine State, "  %isf = icmp ne i8 %f, 0"
+  AddLine State, "  br i1 %isf, label %blank, label %again"
+  'A copy that failed before: this one still holds the original's array, so it becomes Empty.
+  AddLine State, "blank:"
+  AddLine State, "  store i16 0, ptr %next"
+  AddLine State, "  %nnumberp = getelementptr i8, ptr %next, i64 8"
+  AddLine State, "  store i64 0, ptr %nnumberp"
+  AddLine State, "  br label %drain"
+  AddLine State, "again:"
+  AddLine State, "  store i64 1, ptr @ube.vararray.copydepth"
+  AddLine State, "  call void @ube.vararray.copy.one(ptr %ctx, ptr %next, ptr %copy, ptr %failed)"
+  AddLine State, "  store i64 0, ptr @ube.vararray.copydepth"
+  AddLine State, "  br label %drain"
+  AddLine State, "done:"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+  AddLine State, ""
+  AddLine State, "define internal void @ube.vararray.copy.one(ptr %ctx, ptr %v, ptr %copy, ptr %failed) {"
   AddLine State, "entry:"
   AddLine State, "  %i = alloca i64"
   AddLine State, "  store i64 0, ptr %i"

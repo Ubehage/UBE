@@ -1,0 +1,4 @@
+# A deep copy of nested arrays that runs out of memory part way: error 7, no crash, no leak (0.0.188).
+compiler-exit = 0
+program-exit = 0
+program-memory-limit = 16
