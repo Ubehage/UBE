@@ -768,6 +768,20 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "  ret void"
   AddLine State, "}"
   AddLine State, ""
+  'Gives back a value made for a Variant that did not take it (EmitVariantPut: its array is locked): its kind,
+  'Number and Text as a Variant would hold them, let go of as @ube.variant.clear lets go of a Variant's.
+  AddLine State, "define internal void @ube.variant.discard(ptr %ctx, i16 %kind, i64 %number, i64 %text, ptr %free) noinline cold {"
+  AddLine State, "entry:"
+  AddLine State, "  %v = alloca [3 x i64], align 8"
+  AddLine State, "  store i16 %kind, ptr %v"
+  AddLine State, "  %numberp = getelementptr i8, ptr %v, i64 8"
+  AddLine State, "  store i64 %number, ptr %numberp"
+  AddLine State, "  %textp = getelementptr i8, ptr %v, i64 16"
+  AddLine State, "  store i64 %text, ptr %textp"
+  AddLine State, "  call void @ube.variant.clear(ptr %ctx, ptr %v, ptr %free)"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+  AddLine State, ""
   AddLine State, "define internal void @ube.variant.dup(ptr %ctx, ptr %v, ptr %copy, ptr %failed) noinline cold {"
   AddLine State, "entry:"
   AddLine State, "  %kind = load i16, ptr %v"
@@ -5315,6 +5329,28 @@ Private Sub EmitRecordCopy(Unit As SourceUnit, State As EmitState, ByVal TypeNod
   AddLine State, "  " & Name & ".same = icmp eq ptr " & Target & ", " & Value
   AddLine State, "  br i1 " & Name & ".same, label %" & Label & ".kept, label %" & Label & ".copy"
   AddLine State, Label & ".copy:"
+  'A Variant whose own array is locked keeps its value: error 10 (as EmitVariantPut).
+  If IsVariantRecord(Unit, TypeNode) Then
+    AddLine State, "  " & Name & ".oldkind = load i16, ptr " & Target
+    AddLine State, "  " & Name & ".numberp = getelementptr i8, ptr " & Target & ", i64 8"
+    AddLine State, "  " & Name & ".oldnumber = load i64, ptr " & Name & ".numberp"
+    AddLine State, "  " & Name & ".heldarray = icmp uge i16 " & Name & ".oldkind, " & CStr(VARIANT_ARRAY)
+    AddLine State, "  " & Name & ".ownarray = icmp ult i16 " & Name & ".oldkind, " & CStr(VARIANT_BYREF)
+    AddLine State, "  " & Name & ".ownheld = and i1 " & Name & ".heldarray, " & Name & ".ownarray"
+    AddLine State, "  " & Name & ".hasblock = icmp ne i64 " & Name & ".oldnumber, 0"
+    AddLine State, "  " & Name & ".guarded = and i1 " & Name & ".ownheld, " & Name & ".hasblock"
+    AddLine State, "  br i1 " & Name & ".guarded, label %" & Label & ".guard, label %" & Label & ".free"
+    AddLine State, Label & ".guard:"
+    AddLine State, "  " & Name & ".blockp = inttoptr i64 " & Name & ".oldnumber to ptr"
+    AddLine State, "  " & Name & ".locksp = getelementptr i8, ptr " & Name & ".blockp, i64 40"
+    AddLine State, "  " & Name & ".locks = load i64, ptr " & Name & ".locksp"
+    AddLine State, "  " & Name & ".inuse = icmp ne i64 " & Name & ".locks, 0"
+    AddLine State, "  br i1 " & Name & ".inuse, label %" & Label & ".refused, label %" & Label & ".free"
+    AddLine State, Label & ".refused:"
+    EmitSetError State, ERROR_LOCKED
+    AddLine State, "  br label %" & Prefix & ".raised"
+    AddLine State, Label & ".free:"
+  End If
   AddLine State, "  notail call void " & RecordRoutine(Unit, State, TypeNode, "free") & "(ptr %ctx, ptr " & Target & ")"
   AddLine State, "  call void @llvm.memmove.p0.p0.i64(ptr " & Target & ", ptr " & Value & ", i64 " & CStr(Unit.Nodes(TypeNode).Size) & ", i1 false)"
   AddLine State, "  notail call void " & RecordRoutine(Unit, State, TypeNode, "copy") & "(ptr %ctx, ptr " & Target & ")"
@@ -7222,7 +7258,7 @@ Private Sub EmitVariantStoreKind(Unit As SourceUnit, State As EmitState, ByVal H
       End If
   End Select
   If Not IsPlaced Then Target = StoreAddress(Unit, State, Holder, Target, Prefix)
-  EmitVariantPut Unit, State, Name, Target, KindValue, Number, Text
+  EmitVariantPut Unit, State, Name, Target, KindValue, Number, Text, Prefix
 End Sub
 
 'Writes the store of an array into a Variant (Kind: VARIANT_ARRAY plus its elements' VarType; Value: a whole
@@ -7272,18 +7308,38 @@ Private Sub EmitVariantArrayStore(Unit As SourceUnit, State As EmitState, ByVal 
   End If
   If Not IsPlaced Then Target = StoreAddress(Unit, State, Holder, Target, Prefix)
   If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
-  EmitVariantPut Unit, State, Name, Target, CStr(Kind), Number, "0"
+  EmitVariantPut Unit, State, Name, Target, CStr(Kind), Number, "0", Prefix
   If (Len(Copy) > 0) Then EmitRaisedCheck State, Name & "r", Prefix, ""
 End Sub
 
 'Puts a new value into a Variant (Target: its address; Name names the IR values): its kind (KindValue, an
 'i16), Number and Text (i64 values, taken over as they are); then the String it had is freed and the object it
 'had loses its reference. A Long128's high bits where Text is are no String (VARIANT_LONG128): not freed.
-Private Sub EmitVariantPut(Unit As SourceUnit, State As EmitState, ByVal Name As String, ByVal Target As String, ByVal KindValue As String, ByVal Number As String, ByVal Text As String)
+'A Variant whose own array is locked (one of its elements passed itself, EmitLinkedArgument) keeps its value:
+'error 10, the new value given back, and the statement ends (Prefix.raised; VB6, measured 2026-12-15).
+Private Sub EmitVariantPut(Unit As SourceUnit, State As EmitState, ByVal Name As String, ByVal Target As String, ByVal KindValue As String, ByVal Number As String, ByVal Text As String, ByVal Prefix As String)
   AddLine State, "  " & Name & ".textp = getelementptr i8, ptr " & Target & ", i64 16"
   AddLine State, "  " & Name & ".oldtext = load i64, ptr " & Name & ".textp"
   AddLine State, "  " & Name & ".numberp = getelementptr i8, ptr " & Target & ", i64 8"
   EmitVariantOldObject State, Name, Target
+  If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  AddLine State, "  " & Name & ".heldarray = icmp uge i16 " & Name & ".oldkind, " & CStr(VARIANT_ARRAY)
+  AddLine State, "  " & Name & ".ownarray = icmp ult i16 " & Name & ".oldkind, " & CStr(VARIANT_BYREF)
+  AddLine State, "  " & Name & ".ownheld = and i1 " & Name & ".heldarray, " & Name & ".ownarray"
+  AddLine State, "  " & Name & ".hasblock = icmp ne i64 " & Name & ".oldnumber, 0"
+  AddLine State, "  " & Name & ".guarded = and i1 " & Name & ".ownheld, " & Name & ".hasblock"
+  AddLine State, "  br i1 " & Name & ".guarded, label %" & Mid$(Name, 2) & ".guard, label %" & Mid$(Name, 2) & ".put"
+  AddLine State, Mid$(Name, 2) & ".guard:"
+  AddLine State, "  " & Name & ".blockp = inttoptr i64 " & Name & ".oldnumber to ptr"
+  AddLine State, "  " & Name & ".locksp = getelementptr i8, ptr " & Name & ".blockp, i64 40"
+  AddLine State, "  " & Name & ".locks = load i64, ptr " & Name & ".locksp"
+  AddLine State, "  " & Name & ".inuse = icmp ne i64 " & Name & ".locks, 0"
+  AddLine State, "  br i1 " & Name & ".inuse, label %" & Mid$(Name, 2) & ".refused, label %" & Mid$(Name, 2) & ".put"
+  AddLine State, Mid$(Name, 2) & ".refused:"
+  AddLine State, "  call void @ube.variant.discard(ptr %ctx, i16 " & KindValue & ", i64 " & Number & ", i64 " & Text & ", ptr " & State.FreeName & ")"
+  EmitSetError State, ERROR_LOCKED
+  AddLine State, "  br label %" & Prefix & ".raised"
+  AddLine State, Mid$(Name, 2) & ".put:"
   AddLine State, "  " & Name & ".waswide = icmp eq i16 " & Name & ".oldkind, " & CStr(VARIANT_LONG128)
   AddLine State, "  " & Name & ".old = select i1 " & Name & ".waswide, i64 0, i64 " & Name & ".oldtext"
   AddLine State, "  store i16 " & KindValue & ", ptr " & Target
@@ -10244,7 +10300,7 @@ Private Sub EmitVariantSet(Unit As SourceUnit, State As EmitState, ByVal Stateme
   AddLine State, "  store i64 0, ptr " & Slot
   Name = NewTemp(State)
   If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
-  EmitVariantPut Unit, State, Name, Target, CStr(VARIANT_OBJECT), NewValue, "0"
+  EmitVariantPut Unit, State, Name, Target, CStr(VARIANT_OBJECT), NewValue, "0", Prefix
   If (LinkedTarget(Unit, Statement) <> 0) Then EmitLinkedStore Unit, State, LinkedTarget(Unit, Statement), Target, Prefix
   AddLine State, "  br label %" & Prefix & ".end"
   EmitErrorExits State, Prefix, Prefix & ".end"

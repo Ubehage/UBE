@@ -1,9 +1,12 @@
 ' Arrays passed themselves to ByRef Variant parameters (0.0.181) leave nothing behind: a String() replaced,
 ' grown, erased and refused (458, 10), elements of a Variant's arrays stored through (Strings, objects, a Variant
-' holding an array), and a Variant let go of while its element is passed, 100000 times within 8 MB. The refused
-' ones are in Refused; an error anywhere else (7: no memory) is the exit code.
+' holding an array), and new values for a Variant while its element is passed (error 10, 0.0.182: a String, an
+' object, arrays and a Variant given back), 100000 times within 8 MB. The refused ones are in Refused and Drop;
+' an error anywhere else (7: no memory) is the exit code.
 Option Explicit
 Dim V As Variant
+Dim R As Variant
+Dim Wrong As Long
 Function Main() As Long
   Dim I As Long
   Dim F(1 To 3) As String
@@ -29,6 +32,7 @@ Function Main() As Long
     Drop V(0)
     V = Empty: W = Empty
     If (Err.Number <> 0) Then Main = Err.Number: Exit Function
+    If (Wrong <> 0) Then Main = Wrong: Exit Function
   Next I
 End Function
 Sub Replace(P As Variant)
@@ -58,6 +62,26 @@ Sub SetObject(P As Variant)
   Set P = New Thing
 End Sub
 Sub Drop(P As Variant)
-  V = 5
+  Dim T(1 To 3) As String
+  On Error Resume Next
+  T(2) = String$(9, "t")
+  R = Array(String$(11, "r"), 1)
+  V = String$(20, "h")
+  Refusal
+  Set V = New Thing
+  Refusal
+  V = T
+  Refusal
+  V = Array(String$(10, "a"), 2)
+  Refusal
+  V = R
+  Refusal
+  R = Empty
   P = String$(12, "h")
+End Sub
+'Each new value for V is refused while V(0) is passed: anything but error 10 (0: stored; 7: no memory) is kept
+'in Wrong, which Main returns.
+Sub Refusal()
+  If (Err.Number <> 10) Then Wrong = (1000 + Err.Number)
+  Err.Clear
 End Sub
