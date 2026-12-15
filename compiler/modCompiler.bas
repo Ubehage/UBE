@@ -527,8 +527,15 @@ Private Function FileTitle(ByVal Path As String) As String
 End Function
 
 'Writes a unit's error and returns the exit code: a rejected source, or for a module of the library one that
-'cannot run (the library is part of UBE, not of the program).
+'cannot run (the library is part of UBE, not of the program). When something was stored into node 0 of the unit
+'(NoneIsEmpty), the error may be a result of that: an internal error is reported after it.
 Private Function Rejected(Unit As SourceUnit) As Long
+  If Not NoneIsEmpty(Unit) Then
+    HostWriteError ErrorMessage(Unit)
+    HostWriteError "Internal error in UBE: something was stored into node 0 of " & Unit.ModuleName & "; the message above may be wrong."
+    Rejected = EXIT_INTERNAL_ERROR
+    Exit Function
+  End If
   If (Unit.FirstLibrary > 0) Then
     If (Unit.Index >= Unit.FirstLibrary) Then
       Rejected = LibraryRejected(Unit)

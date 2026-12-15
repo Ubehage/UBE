@@ -1,5 +1,8 @@
 UBE: list of changes, newest first.
 
+- **0.0.199** (2026-12-15): the check that nothing was stored in the empty node 0 now covers every field
+  of a node and of a token, and also runs when a module is refused. Such a store now always ends the
+  compiler with "Internal error in UBE" (exit code 3), instead of possibly leading to a wrong message.
 - **0.0.198** (2026-12-15): `&&` (LongLong) on names, as on numbers.
   - `Dim A&&`, `Const C&& = 5`, a parameter `P&&` and `Function F&&()` are LongLongs, and a LongLong may be
     written with `&&` where it is used (`A&& = 5`, `For I&& = 1 To 2 ... Next I&&`). `&&` on a name of

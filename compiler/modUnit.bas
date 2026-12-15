@@ -539,20 +539,21 @@ Public Type SourceUnit
   BuiltInConstants(1 To 54) As Long   'the NODE_CONST made for each built-in constant the module uses (BUILT_IN_), or 0
 End Type
 
-'Tells whether node 0 and token 0, which stand for "none", are still empty. Anything stored there is a fault
-'in UBE: it would mislead every later read of "no node".
+'Tells whether node 0 and token 0, which stand for "none", are still empty (every field). Anything stored there
+'is a fault in UBE: it would mislead every later read of "no node". A new field of NodeInfo or TokenInfo goes
+'here too.
 Public Function NoneIsEmpty(Unit As SourceUnit) As Boolean
   If (Unit.NodeCount > 0) Then
     With Unit.Nodes(0)
       If ((.Kind Or .Token Or .Extra Or .Flags Or .Link Or .FirstChild Or .LastChild Or .NextSibling Or .Parent Or .Origin) <> 0) Then Exit Function
       If ((.Qualifier Or .Record Or .Member Or .Offset Or .Size Or .Length Or .Bounds Or .Index Or .Numeric Or .Wanted) <> 0) Then Exit Function
-      If ((.HeldInVariant Or .Body) <> 0) Then Exit Function
+      If ((.Holder Or .HeldInVariant Or .Accessor Or .MadeAtUse Or .Chain Or .Body) <> 0) Then Exit Function
       If (Len(.Value) > 0) Then Exit Function
     End With
   End If
   If (Unit.TokenCount > 0) Then
     With Unit.Tokens(0)
-      If ((.Kind Or .Start Or .Length Or .Line Or .Column) <> 0) Then Exit Function
+      If ((.Kind Or .Start Or .Length Or .Line Or .Column Or .WithNode Or .TypeCharacter) <> 0) Then Exit Function
     End With
   End If
   NoneIsEmpty = True
