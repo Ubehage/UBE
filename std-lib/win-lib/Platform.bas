@@ -727,17 +727,20 @@ Private Function PlatformTruthWord(ByVal Style As String, ByVal Value As Boolean
   If (Len(PlatformTruthWord) = 0) Then PlatformTruthWord = Fallback
 End Function
 
-'Returns a text setting of the user's locale (Kind: a LOCALE_ value), or "" when Windows has none.
+'Returns a text setting of the user's locale (Kind: a LOCALE_ value), or "" when Windows has none or there is no
+'memory for it (never a part of it).
 Private Function PlatformLocaleText(ByVal Kind As Long) As String
   Dim Text(0 To 127) As Integer
   Dim Count As Long
-  Dim Position As Long
+  Dim Result As String
 
   Count = GetLocaleInfoW(&H400&, Kind, VarPtr(Text(0)), 128)
   'Count includes the 0 at the end.
-  For Position = 0 To (Count - 2)
-    PlatformLocaleText = PlatformLocaleText & ChrW$((Text(Position) And 65535))
-  Next
+  If (Count < 2) Then Exit Function
+  Result = String$((Count - 1), 0)
+  If (Len(Result) <> (Count - 1)) Then Exit Function
+  PlatformCopy StrPtr(Result), VarPtr(Text(0)), ((Count - 1) * 2)
+  PlatformLocaleText = Result
 End Function
 
 'Returns the one-digit number of a setting of the user's locale (Kind: a LOCALE_ value), or -1.

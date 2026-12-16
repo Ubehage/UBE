@@ -159,7 +159,7 @@ Public Function TimeValue(ByVal Text As String) As Date
 End Function
 
 'Tells whether a String can be read as a Date: ISO, as StringToDate reads it (Variants.bas: IsDate).
-Public Function DateIsText(ByVal Text As String) As Boolean
+Public Function DateIsText(ByRef Text As String) As Boolean
   Dim Value As Double
 
   DateIsText = DateRead(StrPtr(Text), Value)
@@ -177,7 +177,7 @@ End Function
 
 'Reads a String as a Date as storing it in a Date does (StringToDate): returns True and sets Value, or False when
 'it is no date (Format).
-Public Function DateTextValue(ByVal Text As String, ByRef Value As Double) As Boolean
+Public Function DateTextValue(ByRef Text As String, ByRef Value As Double) As Boolean
   DateTextValue = DateRead(StrPtr(Text), Value)
 End Function
 
@@ -209,15 +209,16 @@ Public Function Timer() As Single
 End Function
 
 'Returns the name of a month (1 to 12, else error 5) in the PC's language, or its short form (VB6: MonthName;
-'the owner chose the PC's language, 2026-12-11).
+'the owner chose the PC's language, 2026-12-11). Without memory: error 7 (Platform gives "", never a cut name).
 Public Function MonthName(ByVal CalendarMonth As Long, Optional ByVal Abbreviate As Boolean = False) As String
   If ((CalendarMonth < 1) Or (CalendarMonth > 12)) Then Err.Raise 5
   MonthName = PlatformMonthName(CalendarMonth, Abbreviate)
+  If (Len(MonthName) = 0) Then Err.Raise 7
 End Function
 
 'Returns the name of a day of the week in the PC's language, or its short form (VB6: WeekdayName). DayOfWeek
 '(1 to 7, else error 5) counts from FirstDayOfWeek: vbSunday (1) to vbSaturday (7), or the PC's first day of
-'the week (0, vbUseSystemDayOfWeek, without it); another is error 5.
+'the week (0, vbUseSystemDayOfWeek, without it); another is error 5. Without memory: error 7.
 Public Function WeekdayName(ByVal DayOfWeek As Long, Optional ByVal Abbreviate As Boolean = False, Optional ByVal FirstDayOfWeek As Long = 0) As String
   Dim Sunday1 As Long
 
@@ -227,6 +228,7 @@ Public Function WeekdayName(ByVal DayOfWeek As Long, Optional ByVal Abbreviate A
   'The day as VB6 numbers it (1 Sunday), then as Platform does (1 Monday).
   Sunday1 = ((((FirstDayOfWeek - 1) + (DayOfWeek - 1)) Mod 7) + 1)
   WeekdayName = PlatformDayName((((Sunday1 + 5) Mod 7) + 1), Abbreviate)
+  If (Len(WeekdayName) = 0) Then Err.Raise 7
 End Function
 
 'Returns the PC's date today (VB6: Date; the compiler calls it for Date, a keyword).
@@ -239,7 +241,7 @@ Private Function DateToday() As Date
 End Function
 
 'Returns the PC's date today as "mm-dd-yyyy" (VB6: Date$, the same on every PC; the compiler calls it for
-'Date$).
+'Date$). Without memory: error 7.
 Private Function DateTodayText() As String
   Dim Days As Long
   Dim Milliseconds As Long
@@ -250,15 +252,18 @@ Private Function DateTodayText() As String
   DateClock Days, Milliseconds
   DateFromDay Days, CalendarYear, CalendarMonth, CalendarDay
   DateTodayText = DateDigits(CalendarMonth, 2) & "-" & DateDigits(CalendarDay, 2) & "-" & DateDigits(CalendarYear, 4)
+  If (Len(DateTodayText) <> 10) Then Err.Raise 7
 End Function
 
-'Returns the PC's time now as "hh:mm:ss", 24 hours (VB6: Time$; the compiler calls it for Time$).
+'Returns the PC's time now as "hh:mm:ss", 24 hours (VB6: Time$; the compiler calls it for Time$). Without
+'memory: error 7.
 Private Function DateClockText() As String
   Dim Days As Long
   Dim Milliseconds As Long
 
   DateClock Days, Milliseconds
   DateClockText = DateTimeText((Milliseconds \ 1000))
+  If (Len(DateClockText) <> 8) Then Err.Raise 7
 End Function
 
 'Sets the PC's date to the day of a Date, keeping the time (VB6: Date = D; the compiler calls it for that).
@@ -269,11 +274,13 @@ Private Sub DateSetToday(ByVal D As Date)
   Dim Seconds As Long
   Dim Today As Long
   Dim Milliseconds As Long
+  Dim Problem As Long
 
   If DateIsOutside(D) Then Err.Raise 5
   DateParts D, Days, Seconds
   DateClock Today, Milliseconds
-  DateSetClockTo Days, Milliseconds
+  Problem = DateSetClockTo(Days, Milliseconds)
+  If (Problem <> 0) Then Err.Raise Problem
 End Sub
 
 'Sets the PC's time to the time of a Date (to the whole second), keeping the date (VB6: Time = T; the compiler
@@ -283,11 +290,13 @@ Private Sub DateSetClock(ByVal T As Date)
   Dim Seconds As Long
   Dim Today As Long
   Dim Milliseconds As Long
+  Dim Problem As Long
 
   If DateIsOutside(T) Then Err.Raise 5
   DateParts T, Days, Seconds
   DateClock Today, Milliseconds
-  DateSetClockTo Today, (Seconds * 1000)
+  Problem = DateSetClockTo(Today, (Seconds * 1000))
+  If (Problem <> 0) Then Err.Raise Problem
 End Sub
 
 'Sets the PC's date from text as Date$ gives it (VB6: Date$ = "12-11-2026"; the compiler calls it for that):
@@ -305,6 +314,7 @@ Private Sub DateSetTodayText(ByVal Text As String)
   Dim Separator As Long
   Dim Today As Long
   Dim Milliseconds As Long
+  Dim Problem As Long
 
   Address = StrPtr(Text)
   Length = Len(Text)
@@ -325,7 +335,8 @@ Private Sub DateSetTodayText(ByVal Text As String)
   If Not IsDateDay(CalendarYear, CalendarMonth, CalendarDay) Then Err.Raise 5
   If (CalendarYear < 100) Then Err.Raise 5
   DateClock Today, Milliseconds
-  DateSetClockTo DateDayNumber(CalendarYear, CalendarMonth, CalendarDay), Milliseconds
+  Problem = DateSetClockTo(DateDayNumber(CalendarYear, CalendarMonth, CalendarDay), Milliseconds)
+  If (Problem <> 0) Then Err.Raise Problem
 End Sub
 
 'Sets the PC's time from text as Time$ gives it (VB6: Time$ = "14:30:05"; the compiler calls it for that):
@@ -341,6 +352,7 @@ Private Sub DateSetClockText(ByVal Text As String)
   Dim Seconds As Long
   Dim Today As Long
   Dim Milliseconds As Long
+  Dim Problem As Long
 
   Address = StrPtr(Text)
   Length = Len(Text)
@@ -359,21 +371,20 @@ Private Sub DateSetClockText(ByVal Text As String)
   DateSkipSpaces Address, Length, Position
   If (Position < Length) Then Err.Raise 5
   DateClock Today, Milliseconds
-  DateSetClockTo Today, (((((Hours * 60) + Minutes) * 60) + Seconds) * 1000)
+  Problem = DateSetClockTo(Today, (((((Hours * 60) + Minutes) * 60) + Seconds) * 1000))
+  If (Problem <> 0) Then Err.Raise Problem
 End Sub
 
-'Sets the PC's clock to a day (days since 1899-12-30) and the milliseconds since midnight; raises the error
-'Platform gives (70: the program may not; 5: Windows does not take the day).
-Private Sub DateSetClockTo(ByVal Days As Long, ByVal Milliseconds As Long)
+'Sets the PC's clock to a day (days since 1899-12-30) and the milliseconds since midnight; returns 0, or the
+'error Platform gives (70: the program may not; 5: the system does not take the day), for the caller to raise.
+Private Function DateSetClockTo(ByVal Days As Long, ByVal Milliseconds As Long) As Long
   Dim CalendarYear As Long
   Dim CalendarMonth As Long
   Dim CalendarDay As Long
-  Dim Problem As Long
 
   DateFromDay Days, CalendarYear, CalendarMonth, CalendarDay
-  Problem = PlatformSetLocalTime(CalendarYear, CalendarMonth, CalendarDay, Milliseconds)
-  If (Problem <> 0) Then Err.Raise Problem
-End Sub
+  DateSetClockTo = PlatformSetLocalTime(CalendarYear, CalendarMonth, CalendarDay, Milliseconds)
+End Function
 
 'Gives the PC's clock now: the day (days since 1899-12-30) and the milliseconds since midnight.
 Private Sub DateClock(ByRef Days As Long, ByRef Milliseconds As Long)
@@ -581,7 +592,8 @@ End Function
 
 'Returns a Date as a new String, as VB6 writes it but in ISO: "2026-12-11 14:30:05", the date alone when the
 'time is 0, the time alone ("14:30:05") on 1899-12-30. The time is rounded to whole seconds, halves up, and a
-'whole day of it moves to the next day, but not past 9999-12-31 (VB6, measured 2026-12-11).
+'whole day of it moves to the next day, but not past 9999-12-31 (VB6, measured 2026-12-11). Without memory:
+'error 7.
 Private Function StringFromDate(ByVal Value As Double) As String
   Dim Days As Long
   Dim Seconds As Long
@@ -593,11 +605,16 @@ Private Function StringFromDate(ByVal Value As Double) As String
   DateParts Value, Days, Seconds
   If (Days = 0) Then
     StringFromDate = DateTimeText(Seconds)
+    If (Len(StringFromDate) <> 8) Then Err.Raise 7
     Exit Function
   End If
   DateFromDay Days, CalendarYear, CalendarMonth, CalendarDay
   StringFromDate = DateDigits(CalendarYear, 4) & "-" & DateDigits(CalendarMonth, 2) & "-" & DateDigits(CalendarDay, 2)
-  If (Seconds > 0) Then StringFromDate = StringFromDate & " " & DateTimeText(Seconds)
+  If (Len(StringFromDate) <> 10) Then Err.Raise 7
+  If (Seconds > 0) Then
+    StringFromDate = StringFromDate & " " & DateTimeText(Seconds)
+    If (Len(StringFromDate) <> 19) Then Err.Raise 7
+  End If
 End Function
 
 'Returns a String read as a Date (VB6: storing a String in a Date, CDate): an ISO date ("2026-12-11", the month
@@ -732,39 +749,46 @@ Private Function DateIsOutside(ByVal Value As Double) As Boolean
 End Function
 
 'Returns the kind of an interval of DateAdd, DateDiff and DatePart (DATE_YEAR to DATE_SECOND), in any case, or 0
-'for none.
-Private Function DateIntervalKind(ByVal Interval As String) As Long
-  Dim Text As String
-  Dim Position As Long
-  Dim Code As Long
+'for none. Reads the characters where they are, so it needs no memory.
+Private Function DateIntervalKind(ByRef Interval As String) As Long
+  Dim Address As LongPtr
+  Dim Length As LongLong
+  Dim First As Long
 
-  For Position = 1 To Len(Interval)
-    Code = AscW(Mid$(Interval, Position, 1))
-    If ((Code >= 65) And (Code <= 90)) Then Code = (Code + 32)
-    Text = Text & ChrW$(Code)
-  Next
-  Select Case Text
-    Case "yyyy"
-      DateIntervalKind = DATE_YEAR
-    Case "q"
-      DateIntervalKind = DATE_QUARTER
-    Case "m"
-      DateIntervalKind = DATE_MONTH
-    Case "y"
-      DateIntervalKind = DATE_DAYOFYEAR
-    Case "d"
-      DateIntervalKind = DATE_DAY
-    Case "w"
-      DateIntervalKind = DATE_WEEKDAY
-    Case "ww"
-      DateIntervalKind = DATE_WEEK
-    Case "h"
-      DateIntervalKind = DATE_HOUR
-    Case "n"
-      DateIntervalKind = DATE_MINUTE
-    Case "s"
-      DateIntervalKind = DATE_SECOND
+  Address = StrPtr(Interval)
+  Length = Len(Interval)
+  First = DateLowerCode(Address, 0, Length)
+  Select Case Length
+    Case 1
+      Select Case First
+        Case 113
+          DateIntervalKind = DATE_QUARTER
+        Case 109
+          DateIntervalKind = DATE_MONTH
+        Case 121
+          DateIntervalKind = DATE_DAYOFYEAR
+        Case 100
+          DateIntervalKind = DATE_DAY
+        Case 119
+          DateIntervalKind = DATE_WEEKDAY
+        Case 104
+          DateIntervalKind = DATE_HOUR
+        Case 110
+          DateIntervalKind = DATE_MINUTE
+        Case 115
+          DateIntervalKind = DATE_SECOND
+      End Select
+    Case 2
+      If ((First = 119) And (DateLowerCode(Address, 1, Length) = 119)) Then DateIntervalKind = DATE_WEEK
+    Case 4
+      If ((First = 121) And (DateLowerCode(Address, 1, Length) = 121) And (DateLowerCode(Address, 2, Length) = 121) And (DateLowerCode(Address, 3, Length) = 121)) Then DateIntervalKind = DATE_YEAR
   End Select
+End Function
+
+'Returns the character of a String at Position as DateCode does, with A to Z as a to z.
+Private Function DateLowerCode(ByVal Text As LongPtr, ByVal Position As LongLong, ByVal Length As LongLong) As Long
+  DateLowerCode = DateCode(Text, Position, Length)
+  If ((DateLowerCode >= 65) And (DateLowerCode <= 90)) Then DateLowerCode = (DateLowerCode + 32)
 End Function
 
 'Returns Number divided by Divisor (above 0), rounded down (-1 \ 3600 is -1, not 0).
@@ -909,12 +933,10 @@ Private Function DateTimeText(ByVal Seconds As Long) As String
   DateTimeText = DateDigits((Seconds \ 3600), 2) & ":" & DateDigits(((Seconds \ 60) Mod 60), 2) & ":" & DateDigits((Seconds Mod 60), 2)
 End Function
 
-'Returns a number (0 or more) with zeros before it to make Count digits.
+'Returns a number (0 or more, at most Count digits) with zeros before it to make Count digits, or "" without
+'memory (the callers check the length).
 Private Function DateDigits(ByVal Number As Long, ByVal Count As Long) As String
-  DateDigits = CStr(Number)
-  Do While (Len(DateDigits) < Count)
-    DateDigits = "0" & DateDigits
-  Loop
+  DateDigits = Right$(String$(Count, "0") & CStr(Number), Count)
 End Function
 
 'Works out the year, month and day of the month of a day (days since 1899-12-30, from year 100 to 9999).

@@ -1,5 +1,14 @@
 UBE: list of changes, newest first.
 
+- **0.0.223** (2026-12-17): The date functions pass their errors up (T38, fourth part: Dates).
+  - With the memory full, `Date$`, `Time$`, the text of a Date (`CStr`, `&`), `MonthName` and `WeekdayName`
+    fail with error 7. Before, they gave "", a date with digits missing or part of a name, and `Date$` could
+    loop for as long as the memory stayed full.
+  - Setting the clock (`Date =`, `Time =`, `Date$ =`, `Time$ =`) fails with the system's error (70 without the
+    right to, 5 for a day the system does not take). Before, the error only set Err and the statement went on.
+  - `DateAdd`, `DateDiff` and `DatePart` read their interval without making a String.
+  - Self-build 20.4 s.
+
 - **0.0.222** (2026-12-17): The String functions pass their errors up (T38, third part: Strings).
   - With the memory full, `Chr$`, `ChrA$`, `UCase$`, `LCase$`, `Trim$`, `LTrim$`, `RTrim$`, `Hex$`, `Oct$`,
     `Error$`, `Err.Description`, `StrConv`, `CStr` of a Double, Single, Boolean or Long128, `Str` of every
