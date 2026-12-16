@@ -114,15 +114,39 @@ Public Function TextToCodePoints(ByVal Text As String, CodePoints() As Long) As 
   TextToCodePoints = Count
 End Function
 
-'Returns a name with A-Z made lower case, for comparing names; nothing else changes (no regional settings).
+'Returns a name with its letters folded to one case, for comparing names: A-Z to a-z, and beyond ASCII by
+'Unicode's simple case folding (modUnicode; with U+00C6 and U+00E6 first, Able and able are one name, as in
+'VB6), the same on every PC (no
+'regional settings). A folded character keeps its length (a pair of surrogates folds to a pair).
 Public Function FoldName(ByVal Text As String) As String
   Dim Index As Long
   Dim Code As Long
+  Dim NextCode As Long
+  Dim Folded As Long
 
-  For Index = 1 To Len(Text)
-    Code = AscW(Mid$(Text, Index, 1))
-    If ((Code >= 65) And (Code <= 90)) Then Mid$(Text, Index, 1) = ChrW$(Code + 32)
-  Next Index
+  Index = 1
+  Do While (Index <= Len(Text))
+    Code = (AscW(Mid$(Text, Index, 1)) And &HFFFF&)
+    If ((Code >= 65) And (Code <= 90)) Then
+      Mid$(Text, Index, 1) = ChrW$(Code + 32)
+    ElseIf (Code >= 128) Then
+      If ((Code >= &HD800&) And (Code <= &HDBFF&) And (Index < Len(Text))) Then
+        NextCode = (AscW(Mid$(Text, (Index + 1), 1)) And &HFFFF&)
+        If ((NextCode >= &HDC00&) And (NextCode <= &HDFFF&)) Then
+          Folded = FoldCode(&H10000 + ((Code - &HD800&) * &H400&) + (NextCode - &HDC00&))
+          If (Folded >= &H10000) Then
+            Folded = (Folded - &H10000)
+            Mid$(Text, Index, 2) = ChrW$(&HD800& + (Folded \ &H400&)) & ChrW$(&HDC00& + (Folded And &H3FF&))
+          End If
+          Index = (Index + 1)
+        End If
+      Else
+        Folded = FoldCode(Code)
+        If (Folded <> Code) Then Mid$(Text, Index, 1) = ChrW$(Folded)
+      End If
+    End If
+    Index = (Index + 1)
+  Loop
   FoldName = Text
 End Function
 

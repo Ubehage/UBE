@@ -3,7 +3,7 @@ Attribute VB_Name = "modMain"
 'Portable: everything that talks to the operating system is in modHost.
 Option Explicit
 
-Public Const UBE_VERSION As String = "0.0.206"   'keep equal to MajorVer/MinorVer/RevisionVer in UBE.vbp
+Public Const UBE_VERSION As String = "0.0.207"   'keep equal to MajorVer/MinorVer/RevisionVer in UBE.vbp
 
 'Exit codes of ube.exe.
 Public Const EXIT_COMPILED As Long = 0         'the program was made
@@ -20,6 +20,7 @@ Sub Main()
   Dim FaultText As String
 
   On Error GoTo InternalError
+  LoadUnicodeTables
   ArgumentCount = HostGetArguments(Arguments)
   ExitCode = Compile(Arguments, ArgumentCount)
   HostExit ExitCode

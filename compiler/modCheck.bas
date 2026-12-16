@@ -3780,10 +3780,10 @@ Private Function ParameterNamePlace(ByVal Names As String, ByVal Name As String)
   Dim Count As Long
   Dim Wanted As String
 
-  Wanted = LCase$(Name)
+  Wanted = FoldName(Name)
   Count = ParameterNameCount(Names)
   For Place = 1 To Count
-    If (LCase$(ParameterTitle(Names, Place)) = Wanted) Then
+    If (FoldName(ParameterTitle(Names, Place)) = Wanted) Then
       ParameterNamePlace = Place
       Exit Function
     End If

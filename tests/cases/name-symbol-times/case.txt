@@ -1,0 +1,4 @@
+# A name holds letters of any alphabet only (LANGUAGE.md): the multiplication sign U+00D7, which VB6 takes in a name is refused with a message. UBE
+# 0.0.206 took any character beyond ASCII in a name (T34 a11).
+compiler-exit = 1
+message = is not a letter

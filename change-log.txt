@@ -1,5 +1,13 @@
 UBE: list of changes, newest first.
 
+- **0.0.207** (2026-12-16): names in every alphabet.
+  - Names are compared without case in every alphabet, as VB6 does with its code page: Dim U+00C6ble and a later
+    U+00E6ble are one variable, and so are Greek, Cyrillic, Armenian and other letters in their two cases. Until now
+    only A to Z were. The tables are Unicode 16.0, built into the compiler, the same on every PC.
+  - A name holds letters of any alphabet, the digits 0 to 9, _, and accents or vowel signs after a letter. Other
+    characters beyond ASCII (a multiplication sign, a copyright sign, curly quotes, another script's digits) are
+    refused with a message saying so; until now any of them could be part of a name. VB6 takes them.
+
 - **0.0.206** (2026-12-16): ReDim Preserve grows an array where it is.
   - ReDim Preserve that keeps or adds elements resizes the array's memory where it can, with the new elements
     empty, instead of copying every element into new memory each time. Adding one element at a time to an array
