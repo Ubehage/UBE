@@ -1,3 +1,6 @@
 Sub Main()
-  Console.WriteLine “text”
+  Console.Show
+  Dim “text” As String
+  “text” = "curly"
+  Console.WriteLine “TEXT”
 End Sub

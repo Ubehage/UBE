@@ -130,19 +130,8 @@ Public Sub ScanTokens(Unit As SourceUnit)
               Position = (Position + CharacterLength)
             End If
           End If
-        ElseIf (Code < 128&) Then
-          SetError Unit, "The character " & CodePointsToText(Unit.Text, Position, 1) & " (" & CodePointName(Code) & ") cannot be used here.", Line, ((Position - LineStart) + 1)
-          Exit Sub
-        ElseIf (UnicodeClass(Code) = UNICODE_MARK) Then
-          SetError Unit, "The character " & CodePointsToText(Unit.Text, Position, 1) & " (" & CodePointName(Code) & ") is a mark (an accent or vowel sign): " & _
-            "in a name it may follow a letter, but it cannot start a name or stand alone.", Line, ((Position - LineStart) + 1)
-          Exit Sub
         Else
-          'VB6 takes any character beyond ASCII in a name (measured 2026-12-16: all 128 of the code page); UBE only
-          'letters (LANGUAGE.md, "Names and source text").
-          SetError Unit, "The character " & CodePointsToText(Unit.Text, Position, 1) & " (" & CodePointName(Code) & ") is not a letter, so it cannot be " & _
-            "part of a name and cannot be used here: a name holds letters of any alphabet, the digits 0 to 9 and _ " & _
-            "(VB6 also takes other characters beyond ASCII).", Line, ((Position - LineStart) + 1)
+          SetError Unit, "The character " & CodePointsToText(Unit.Text, Position, 1) & " (" & CodePointName(Code) & ") cannot be used here.", Line, ((Position - LineStart) + 1)
           Exit Sub
         End If
     End Select
@@ -631,22 +620,14 @@ Private Function IsDollarName(ByVal Folded As String) As Boolean
   End Select
 End Function
 
-'Tells whether a code point can start a name: a letter of any alphabet (A-Z, a-z, and beyond ASCII Unicode's
-'letters, modUnicode).
+'Tells whether a code point can start a name: a letter A-Z or a-z, or any character beyond ASCII, as in VB6
+'(measured 2026-12-16: all 128 of the code page, symbols such as U+00D7 and U+00A9 included). Invisible characters
+'and special spaces are refused before a name is read (IsInvisible).
 Private Function IsNameStart(ByVal Code As Long) As Boolean
-  If (Code < 128&) Then
-    IsNameStart = (((Code >= 65&) And (Code <= 90&)) Or ((Code >= 97&) And (Code <= 122&)))
-  Else
-    IsNameStart = (UnicodeClass(Code) = UNICODE_LETTER)
-  End If
+  IsNameStart = (((Code >= 65&) And (Code <= 90&)) Or ((Code >= 97&) And (Code <= 122&)) Or (Code >= 128&))
 End Function
 
-'Tells whether a code point can be part of a name: a letter, a digit 0-9, _, or a mark (an accent or vowel sign
-'written after a letter, as Devanagari needs; Unicode's Mn and Mc).
+'Tells whether a code point can be part of a name: what can start one, a digit or _.
 Private Function IsNamePart(ByVal Code As Long) As Boolean
-  If (Code < 128&) Then
-    IsNamePart = (((Code >= 65&) And (Code <= 90&)) Or ((Code >= 97&) And (Code <= 122&)) Or ((Code >= 48&) And (Code <= 57&)) Or (Code = 95&))
-  Else
-    IsNamePart = (UnicodeClass(Code) <> UNICODE_OTHER)
-  End If
+  IsNamePart = (IsNameStart(Code) Or ((Code >= 48&) And (Code <= 57&)) Or (Code = 95&))
 End Function

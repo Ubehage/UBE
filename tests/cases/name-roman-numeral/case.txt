@@ -1,4 +1,5 @@
-# A name holds letters of any alphabet only (LANGUAGE.md): the Roman numeral twelve U+216B (a number, not a letter) is refused with a message. UBE
-# 0.0.206 took any character beyond ASCII in a name (T34 a11).
-compiler-exit = 1
-message = is not a letter
+# Any character beyond ASCII may start a name, as in VB6: the Roman numeral twelve U+216B, which folds like a
+# letter, so its small form U+217B is the same name. UBE 0.0.207 refused characters that are not letters (T34 a11).
+compiler-exit = 0
+program-exit = 0
+program-output = expected.txt

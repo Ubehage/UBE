@@ -1,5 +1,11 @@
 UBE: list of changes, newest first.
 
+- **0.0.208** (2026-12-16): any character beyond ASCII in a name, as in VB6.
+  - A name may again hold any character beyond ASCII, at its start and inside it, as VB6 does with every character
+    of its code page (measured): a multiplication sign, a copyright sign, curly quotes, superscript digits, another
+    script's digits, accents. 0.0.207 refused those that are not letters. Invisible characters and special spaces
+    stay refused everywhere, as before. Names are still compared without case in every alphabet.
+
 - **0.0.207** (2026-12-16): names in every alphabet.
   - Names are compared without case in every alphabet, as VB6 does with its code page: Dim U+00C6ble and a later
     U+00E6ble are one variable, and so are Greek, Cyrillic, Armenian and other letters in their two cases. Until now

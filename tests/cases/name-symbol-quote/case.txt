@@ -1,4 +1,5 @@
-# A name holds letters of any alphabet only (LANGUAGE.md): a curly quote U+201C instead of a straight one is refused with a message. UBE
-# 0.0.206 took any character beyond ASCII in a name (T34 a11).
-compiler-exit = 1
-message = is not a letter
+# VB6 takes any character beyond ASCII in a name (measured 2026-12-16), so UBE does: curly quotes U+201C and
+# U+201D are part of a name, not quotes. UBE 0.0.207 refused characters that are not letters (T34 a11).
+compiler-exit = 0
+program-exit = 0
+program-output = expected.txt
