@@ -5,18 +5,18 @@ Option Explicit
 
 Private Declare Function GetTickCount Lib "kernel32" () As Long
 
-'Returns the text that slot Index holds in round Round.
-Private Function Expected(ByVal Index As Long, ByVal Round As Long) As String
+'Returns the text that slot Index holds in round Pass.
+Private Function Expected(ByVal Index As Long, ByVal Pass As Long) As String
   Dim Length As Long
 
-  Length = (((Index * 7) + (Round * 13)) Mod 90)
-  Expected = String$(Length, ChrW$(65 + ((Index + Round) Mod 26))) & CStr(Index)
+  Length = (((Index * 7) + (Pass * 13)) Mod 90)
+  Expected = String$(Length, ChrW$(65 + ((Index + Pass) Mod 26))) & CStr(Index)
 End Function
 
 Sub Main()
   Dim Texts(0 To 199) As String
   Dim Index As Long
-  Dim Round As Long
+  Dim Pass As Long
   Dim Wrong As Long
   Dim Total As Double
   Dim Text As String
@@ -24,21 +24,21 @@ Sub Main()
   Dim Ticks As Long
 
   Console.Show
-  For Round = 0 To 49
+  For Pass = 0 To 49
     For Index = 0 To 199
-      If (((Index + Round) Mod 3) <> 0) Then Texts(Index) = Expected(Index, Round)
-      If (((Index + Round) Mod 5) = 0) Then Texts(Index) = ""
+      If (((Index + Pass) Mod 3) <> 0) Then Texts(Index) = Expected(Index, Pass)
+      If (((Index + Pass) Mod 5) = 0) Then Texts(Index) = ""
       Number = Val("  " & CStr(Index) & ".5 rest of the text")
       Total = (Total + Number)
     Next Index
     For Index = 0 To 199
-      If (((Index + Round) Mod 5) = 0) Then
+      If (((Index + Pass) Mod 5) = 0) Then
         If (Len(Texts(Index)) <> 0) Then Wrong = (Wrong + 1)
-      ElseIf (((Index + Round) Mod 3) <> 0) Then
-        If (Texts(Index) <> Expected(Index, Round)) Then Wrong = (Wrong + 1)
+      ElseIf (((Index + Pass) Mod 3) <> 0) Then
+        If (Texts(Index) <> Expected(Index, Pass)) Then Wrong = (Wrong + 1)
       End If
     Next Index
-  Next Round
+  Next Pass
   Console.WriteLine "wrong: " & CStr(Wrong)
   Console.WriteLine "sum of Val: " & CStr(Total)
   Total = 0

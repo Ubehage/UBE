@@ -1,4 +1,0 @@
-# A module variable may have the name of another module's Sub (VB6: compiles).
-source = Program.UBE
-compiler-exit = 0
-program-exit = 4

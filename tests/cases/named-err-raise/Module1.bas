@@ -1,15 +1,15 @@
 Attribute VB_Name = "Module1"
 Option Explicit
 
-Private Log As String
+Private Trail As String
 
 Private Function T(ByVal Tag As String, ByVal Value As Variant) As Variant
-  Log = Log & Tag
+  Trail = Trail & Tag
   T = Value
 End Function
 
 Private Function TS(ByVal Tag As String, ByVal Value As String) As String
-  Log = Log & Tag
+  Trail = Trail & Tag
   TS = Value
 End Function
 
@@ -33,8 +33,8 @@ Sub Main()
   On Error Resume Next
   Console.Show
   RaiseNamed
-  Console.WriteLine "named " & Log & " " & CStr(Err.Number) & " " & Err.Description
-  Log = "": Err.Clear
+  Console.WriteLine "named " & Trail & " " & CStr(Err.Number) & " " & Err.Description
+  Trail = "": Err.Clear
   RaiseNumberOnly
   Console.WriteLine "number " & CStr(Err.Number) & " " & Err.Description
   Err.Clear
@@ -42,5 +42,5 @@ Sub Main()
   Console.WriteLine "mixed " & CStr(Err.Number) & " " & Err.Description
   Err.Clear
   RaiseOverflow
-  Console.WriteLine "overflow " & Log & " " & CStr(Err.Number)
+  Console.WriteLine "overflow " & Trail & " " & CStr(Err.Number)
 End Sub

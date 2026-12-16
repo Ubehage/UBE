@@ -1,5 +1,20 @@
 UBE: list of changes, newest first.
 
+- **0.0.203** (2026-12-16): names that VB6 reserves, and names of functions.
+  - The language's statements and keywords cannot name anything of a program, as in VB6: Open, Close, Print,
+    Input, Write, Put, Seek, Lock, Unlock, Empty, Null, Spc, Tab, Shared, Any, Attribute, AddressOf, CDecl,
+    Decimal and the Def- words (Dim Open, Sub Close, Const Empty...). Each message gives VB6's. A Type's members
+    may still have such names, as in VB6. Circle, PSet and Scale (methods of objects) can be names.
+  - Only a Function or Sub may have the name of a function: a variable, constant, parameter, Enum or Enum member
+    named like one of the language's functions (Left, Year, Hex, UBound, Err...), the library's, or a Sub or
+    Function of the program, is refused. A program's own Function or Sub of such a name still wins. A Type may
+    have a function's name, as in VB6, and so may a Declare's parameters.
+  - & right after a name is its type character, as in VB6: A&B and A&"x" are refused with a message that says
+    to write a space; A&&B is A& & B.
+  - A statement cannot start with Name( (VB6's statement that renames a file); Let Name(1) = 5 works.
+  - Close: at the start of a line is the Close statement, not a label.
+  - Names in the library and the compiler that broke the new rule were renamed (Second, Hour, Left, Width...).
+
 - **0.0.202** (2026-12-16): clearer messages where the old ones misled.
   - Messages no longer point to a document users do not have: + or a comparison of a String and a number, a
     Select Case, a built-in function or the Mid statement given a String where a number belongs or the other way.

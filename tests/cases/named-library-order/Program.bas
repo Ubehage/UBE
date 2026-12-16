@@ -1,13 +1,13 @@
-Private Log As String
+Private Trail As String
 
 Private Function T(ByVal Tag As String, ByVal Value As Variant) As Variant
-  Log = Log & Tag
+  Trail = Trail & Tag
   T = Value
 End Function
 
 Private Sub Show(ByVal Name As String, ByVal Result As Variant)
-  Console.WriteLine Name & " " & Log & " -> " & CStr(Result)
-  Log = ""
+  Console.WriteLine Name & " " & Trail & " -> " & CStr(Result)
+  Trail = ""
 End Sub
 
 Sub Main()

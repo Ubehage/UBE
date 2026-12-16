@@ -1,3 +1,0 @@
-# VB6: a variable called Err hides UBE's Err.
-compiler-exit = 0
-program-exit = 5

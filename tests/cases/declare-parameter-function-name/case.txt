@@ -1,0 +1,3 @@
+# A Declare's parameter may have the name of a function (T34 a7; owner, 2026-12-16: Declare parameters exempt).
+compiler-exit = 0
+program-exit = 5

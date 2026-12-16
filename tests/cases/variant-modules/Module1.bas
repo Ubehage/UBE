@@ -4,9 +4,9 @@ Sub Main()
   Console.Show
   Dim V
   V = Twice(21)
-  Console.WriteLine TypeName(V) & " " & TypeName(Shared)
+  Console.WriteLine TypeName(V) & " " & TypeName(Common)
   Fill V
   Console.WriteLine TypeName(V)
-  Shared = V
-  Console.WriteLine TypeName(Shared)
+  Common = V
+  Console.WriteLine TypeName(Common)
 End Sub

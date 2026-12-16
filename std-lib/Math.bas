@@ -629,7 +629,7 @@ End Function
 Private Sub MathLog(ByVal Number As Double, ByRef High As Double, ByRef Low As Double)
   Dim Bits As LongLong
   Dim Field As Long
-  Dim Power As Long
+  Dim Exponent As Long
   Dim Scaled As Double
   Dim Part As Double
   Dim BottomHigh As Double
@@ -652,13 +652,13 @@ Private Sub MathLog(ByVal Number As Double, ByRef High As Double, ByRef Low As D
   If (Field = 0) Then
     Bits = MathBits(Number * 18014398509481984#)
     Field = (Bits \ 4503599627370496)
-    Power = -54
+    Exponent = -54
   End If
-  Power = (Power + (Field - 1023))
+  Exponent = (Exponent + (Field - 1023))
   Scaled = MathFromBits((Bits And 4503599627370495) + 4607182418800017408)
   If (Scaled > 1.4142135623730951) Then
     Scaled = (Scaled * 0.5)
-    Power = (Power + 1)
+    Exponent = (Exponent + 1)
   End If
   Part = (Scaled - 1)
   'log(1 + f) = 2s + 2s^3/3 + 2s^5/5 + ...: 2s and 2s^3/3 with twice the digits, the rest as Doubles.
@@ -673,7 +673,7 @@ Private Sub MathLog(ByVal Number As Double, ByRef High As Double, ByRef Low As D
     (Square * (0.095238095238095233 + (Square * (0.086956521739130432 + (Square * (0.080000000000000002 + (Square * 0.07407407407407407))))))))))))))))))))))
   Call MathAddDouble(SHigh + SHigh, SLow + SLow, TermHigh, TermLow, SumHigh, SumLow)
   Call MathAddDouble(SumHigh, SumLow, (CubeHigh * Square) * Series, 0, SumHigh, SumLow)
-  Call MathAddDouble(Power * 0.69314718055920821, Power * 7.3710025651677989E-13, SumHigh, SumLow, High, Low)
+  Call MathAddDouble(Exponent * 0.69314718055920821, Exponent * 7.3710025651677989E-13, SumHigh, SumLow, High, Low)
 End Sub
 
 'Works out Sin (Which 1), Cos (2) or Tan (3) of a number below 2^63 (checked by the caller). The angle is brought to
@@ -733,7 +733,7 @@ End Function
 Private Sub MathReduce(ByVal Size As Double, ByRef Quarter As Long, ByRef High As Double, ByRef Low As Double)
   Dim Bits As LongLong
   Dim Mantissa As LongLong
-  Dim Power As Long
+  Dim Exponent As Long
   Dim MantissaHigh As LongLong
   Dim MantissaLow As LongLong
   Dim Limbs(0 To 15) As LongLong
@@ -743,7 +743,7 @@ Private Sub MathReduce(ByVal Size As Double, ByRef Quarter As Long, ByRef High A
   Dim Point As Long
   Dim Up As Boolean
   Dim Piece As LongLong
-  Dim Width As Long
+  Dim Span As Long
   Dim Value As Double
   Dim Sum As Double
   Dim Rest As Double
@@ -752,7 +752,7 @@ Private Sub MathReduce(ByVal Size As Double, ByRef Quarter As Long, ByRef High A
 
   Bits = MathBits(Size)
   Mantissa = ((Bits And 4503599627370495) + 4503599627370496)
-  Power = ((Bits \ 4503599627370496) - 1075)
+  Exponent = ((Bits \ 4503599627370496) - 1075)
   MantissaHigh = (Mantissa \ 16777216)
   MantissaLow = (Mantissa And 16777215)
   For Index = 1 To 12
@@ -766,15 +766,15 @@ Private Sub MathReduce(ByVal Size As Double, ByRef Quarter As Long, ByRef High A
     Limbs(Index + 1) = (Limbs(Index + 1) + Carry)
   Next Index
   'The bits from Point up are the whole quarter turns; the two lowest count, the one below rounds.
-  Point = (288 - Power)
+  Point = (288 - Exponent)
   Quarter = CLng((Limbs(Point \ 24) \ MathPowerWhole(Point Mod 24)) And 1)
   Quarter = (Quarter + (2 * CLng((Limbs((Point + 1) \ 24) \ MathPowerWhole((Point + 1) Mod 24)) And 1)))
   Up = (((Limbs((Point - 1) \ 24) \ MathPowerWhole((Point - 1) Mod 24)) And 1) = 1)
   'The fraction below Point (from 1, less the fraction, when rounded up), with twice the digits.
   For Index = ((Point - 1) \ 24) To 0 Step -1
-    If (Index = ((Point - 1) \ 24)) Then Width = (Point - (24 * Index)) Else Width = 24
-    Piece = (Limbs(Index) And (MathPowerWhole(Width) - 1))
-    If Up Then Piece = ((MathPowerWhole(Width) - 1) - Piece)
+    If (Index = ((Point - 1) \ 24)) Then Span = (Point - (24 * Index)) Else Span = 24
+    Piece = (Limbs(Index) And (MathPowerWhole(Span) - 1))
+    If Up Then Piece = ((MathPowerWhole(Span) - 1) - Piece)
     Value = (Piece * MathTwo((24 * Index) - Point))
     Call MathSum(FractionHigh, Value, Sum, Rest)
     FractionHigh = Sum
@@ -874,19 +874,19 @@ Private Function MathTwoOverPi(ByVal Index As Long) As LongLong
   End Select
 End Function
 
-'Returns 2^Power as a whole number (Power 0 to 24).
-Private Function MathPowerWhole(ByVal Power As Long) As LongLong
+'Returns 2^Exponent as a whole number (Exponent 0 to 24).
+Private Function MathPowerWhole(ByVal Exponent As Long) As LongLong
   Dim Index As Long
 
   MathPowerWhole = 1
-  For Index = 1 To Power
+  For Index = 1 To Exponent
     MathPowerWhole = (MathPowerWhole * 2)
   Next Index
 End Function
 
-'Returns 2^Power as a Double (Power from -1022 to 1023), made from its bits.
-Private Function MathTwo(ByVal Power As Long) As Double
-  MathTwo = MathFromBits((Power + 1023) * 4503599627370496)
+'Returns 2^Exponent as a Double (Exponent from -1022 to 1023), made from its bits.
+Private Function MathTwo(ByVal Exponent As Long) As Double
+  MathTwo = MathFromBits((Exponent + 1023) * 4503599627370496)
 End Function
 
 'Returns the 64 bits of a Double.

@@ -15,15 +15,15 @@ End Sub
 Function G(Optional N As Long = -1) As Long
   G = N
 End Function
-Function H(Optional S As String) As Long
-  H = Len(S)
+Function H(Optional Txt As String) As Long
+  H = Len(Txt)
 End Function
-Function J(Optional S As String = "a" & "b", Optional T As Boolean = True, Optional E As Color = Color.Green, Optional ByVal Q As Long = &HFF) As String
-  J = S & T & E & Q
+Function J(Optional Txt As String = "a" & "b", Optional T As Boolean = True, Optional E As Color = Color.Green, Optional ByVal Q As Long = &HFF) As String
+  J = Txt & T & E & Q
 End Function
-Sub BR(Optional ByRef S As String = "def")
-  Console.WriteLine "BR " & S
-  S = S & "!"
+Sub BR(Optional ByRef Txt As String = "def")
+  Console.WriteLine "BR " & Txt
+  Txt = Txt & "!"
 End Sub
 Function B5(Optional B As Boolean = 5, Optional E As Color = 99) As String
   B5 = B & " " & E

@@ -1082,14 +1082,14 @@ Private Function IsWholeClass(ByVal Kind As Long) As Boolean
 End Function
 
 'Returns the larger of two whole-number kinds (Byte, Integer, Long, LongLong, Long128).
-Private Function LargerWhole(ByVal First As Long, ByVal Second As Long) As Long
-  If ((First = 128) Or (Second = 128)) Then
+Private Function LargerWhole(ByVal First As Long, ByVal Other As Long) As Long
+  If ((First = 128) Or (Other = 128)) Then
     LargerWhole = 128
-  ElseIf ((First = 20) Or (Second = 20)) Then
+  ElseIf ((First = 20) Or (Other = 20)) Then
     LargerWhole = 20
-  ElseIf ((First = 3) Or (Second = 3)) Then
+  ElseIf ((First = 3) Or (Other = 3)) Then
     LargerWhole = 3
-  ElseIf ((First = 2) Or (Second = 2)) Then
+  ElseIf ((First = 2) Or (Other = 2)) Then
     LargerWhole = 2
   Else
     LargerWhole = 17
@@ -1109,27 +1109,27 @@ End Function
 'The common cases are worked out here, without the many Variants of VariantArithmeticAll (which gives the
 'same results): + - * And Or Xor of two Longs whose result fits a Long, and Len of a String (0.0.162; measured
 '2026-12-14: 3,000,000 rounds of + - * And Or Xor Len took 1.7 s, VB6 0.28 s).
-Private Function VariantArithmetic(ByVal Operation As Long, Left As Variant, Right As Variant) As Variant
+Private Function VariantArithmetic(ByVal Operation As Long, LeftValue As Variant, RightValue As Variant) As Variant
   Dim W As LongLong
   Dim L As Long
   Dim Text As LongLong
 
   On Error GoTo Failed
-  If (Left.Kind = 3) Then
-    If (Right.Kind = 3) Then
+  If (LeftValue.Kind = 3) Then
+    If (RightValue.Kind = 3) Then
       Select Case Operation
         Case 9
-          W = (Left.Number + Right.Number)
+          W = (LeftValue.Number + RightValue.Number)
         Case 10
-          W = (Left.Number - Right.Number)
+          W = (LeftValue.Number - RightValue.Number)
         Case 11
-          W = (Left.Number * Right.Number)
+          W = (LeftValue.Number * RightValue.Number)
         Case 16
-          W = (Left.Number And Right.Number)
+          W = (LeftValue.Number And RightValue.Number)
         Case 17
-          W = (Left.Number Or Right.Number)
+          W = (LeftValue.Number Or RightValue.Number)
         Case 18
-          W = (Left.Number Xor Right.Number)
+          W = (LeftValue.Number Xor RightValue.Number)
         Case Else
           GoTo Other
       End Select
@@ -1139,23 +1139,23 @@ Private Function VariantArithmetic(ByVal Operation As Long, Left As Variant, Rig
         Exit Function
       End If
     End If
-  ElseIf (Left.Kind = 8) Then
+  ElseIf (LeftValue.Kind = 8) Then
     If (Operation = 54) Then
-      Text = PeekLongLong(VarPtr(Left) + 16)
+      Text = PeekLongLong(VarPtr(LeftValue) + 16)
       If (Text <> 0) Then L = PeekLongLong(Text - 8)
       VariantArithmetic = L
       Exit Function
     End If
   End If
 Other:
-  VariantArithmetic = VariantArithmeticAll(Operation, Left, Right)
+  VariantArithmetic = VariantArithmeticAll(Operation, LeftValue, RightValue)
   Exit Function
 Failed:
   Err.Raise Err.Number
 End Function
 
 'Does the work of VariantArithmetic for every case.
-Private Function VariantArithmeticAll(ByVal Operation As Long, Left As Variant, Right As Variant) As Variant
+Private Function VariantArithmeticAll(ByVal Operation As Long, LeftValue As Variant, RightValue As Variant) As Variant
   Dim Zero As Variant
   Dim LeftClass As Long
   Dim RightClass As Long
@@ -1176,61 +1176,61 @@ Private Function VariantArithmeticAll(ByVal Operation As Long, Left As Variant, 
   Dim Overflow As Boolean
 
   On Error GoTo Failed
-  RefuseNoValue Left
-  RefuseNoValue Right
+  RefuseNoValue LeftValue
+  RefuseNoValue RightValue
   If (Operation >= 100) Then
-    VariantArithmeticAll = VariantCompare(Operation, Left, Right)
+    VariantArithmeticAll = VariantCompare(Operation, LeftValue, RightValue)
     Exit Function
   End If
   If ((Operation = 54) Or (Operation = 55)) Then
     'Len (54) and LenB (55): of the value as text, a Long; Null for Null (VB6).
-    If (Left.Kind = 1) Then
+    If (LeftValue.Kind = 1) Then
       VariantArithmeticAll = Null
     Else
-      L = Len(VariantToText(Left))
+      L = Len(VariantToText(LeftValue))
       If (Operation = 55) Then L = (L * 2)
       VariantArithmeticAll = L
     End If
     Exit Function
   End If
   If ((Operation >= 15) And (Operation <= 20)) Then
-    VariantArithmeticAll = VariantLogic(Operation, Left, Right)
+    VariantArithmeticAll = VariantLogic(Operation, LeftValue, RightValue)
     Exit Function
   End If
   If (Operation = 64) Then
     '&: Null & Null is Null, else the two as text (Null as "").
-    If ((Left.Kind = 1) And (Right.Kind = 1)) Then
+    If ((LeftValue.Kind = 1) And (RightValue.Kind = 1)) Then
       VariantArithmeticAll = Null
     Else
-      VariantArithmeticAll = VariantToText(Left) & VariantToText(Right)
+      VariantArithmeticAll = VariantToText(LeftValue) & VariantToText(RightValue)
     End If
     Exit Function
   End If
   If (Operation = 8) Then
     'Negation: 0 - the value, with 0 an Integer (VB6: -True is 1, -Byte an Integer, -"5" a Double).
     Zero = 0
-    VariantArithmeticAll = VariantArithmetic(10, Zero, Left)
+    VariantArithmeticAll = VariantArithmetic(10, Zero, LeftValue)
     Exit Function
   End If
-  If ((Left.Kind = 1) Or (Right.Kind = 1)) Then
+  If ((LeftValue.Kind = 1) Or (RightValue.Kind = 1)) Then
     VariantArithmeticAll = Null
     Exit Function
   End If
   If (Operation = 9) Then
-    If (((Left.Kind = 8) Or (Left.Kind = 0)) And ((Right.Kind = 8) Or (Right.Kind = 0)) And ((Left.Kind = 8) Or (Right.Kind = 8))) Then
-      VariantArithmeticAll = VariantToString(Left) & VariantToString(Right)
+    If (((LeftValue.Kind = 8) Or (LeftValue.Kind = 0)) And ((RightValue.Kind = 8) Or (RightValue.Kind = 0)) And ((LeftValue.Kind = 8) Or (RightValue.Kind = 8))) Then
+      VariantArithmeticAll = VariantToString(LeftValue) & VariantToString(RightValue)
       Exit Function
     End If
   End If
-  LeftClass = VariantClass(Left.Kind)
-  RightClass = VariantClass(Right.Kind)
+  LeftClass = VariantClass(LeftValue.Kind)
+  RightClass = VariantClass(RightValue.Kind)
   If ((Operation = 34) Or (Operation = 35)) Then
     'Whole numbers, rounded half to even.
     If (IsWholeClass(LeftClass) And IsWholeClass(RightClass)) Then Result = LargerWhole(LeftClass, RightClass) Else Result = 3
     If ((LeftClass = 128) Or (RightClass = 128)) Then
       'With a Long128: a Long128 (the smallest \ -1, which does not fit one, a Double).
-      WA = VariantToLong128(Left)
-      WB = VariantToLong128(Right)
+      WA = VariantToLong128(LeftValue)
+      WB = VariantToLong128(RightValue)
       If (WB = 0) Then Err.Raise 11
       Wide = OperateLong128(Operation, WA, WB, Overflow)
       If Overflow Then
@@ -1241,8 +1241,8 @@ Private Function VariantArithmeticAll(ByVal Operation As Long, Left As Variant, 
       End If
       Exit Function
     End If
-    A = VariantToWhole(Left)
-    B = VariantToWhole(Right)
+    A = VariantToWhole(LeftValue)
+    B = VariantToWhole(RightValue)
     If (B = 0) Then Err.Raise 11
     If (Operation = 34) Then
       DA = A
@@ -1259,8 +1259,8 @@ Private Function VariantArithmeticAll(ByVal Operation As Long, Left As Variant, 
     VariantArithmeticAll = FitWhole(W, Result)
     Exit Function
   End If
-  DA = VariantToDouble(Left)
-  DB = VariantToDouble(Right)
+  DA = VariantToDouble(LeftValue)
+  DB = VariantToDouble(RightValue)
   If (Operation = 76) Then
     D = (DA ^ DB)
     VariantArithmeticAll = D
@@ -1291,7 +1291,7 @@ Private Function VariantArithmeticAll(ByVal Operation As Long, Left As Variant, 
       D = (DA * DB)
       VariantArithmeticAll = D
     Else
-      C = OperateCurrency(Operation, VariantToCurrency(Left), VariantToCurrency(Right))
+      C = OperateCurrency(Operation, VariantToCurrency(LeftValue), VariantToCurrency(RightValue))
       VariantArithmeticAll = C
     End If
   ElseIf ((LeftClass = 5) Or (RightClass = 5)) Then
@@ -1308,7 +1308,7 @@ Private Function VariantArithmeticAll(ByVal Operation As Long, Left As Variant, 
   ElseIf (IsWholeClass(LeftClass) And IsWholeClass(RightClass)) Then
     If ((LeftClass = 128) Or (RightClass = 128)) Then
       'With a Long128: a Long128, or a Double when the result does not fit one.
-      Wide = OperateLong128(Operation, VariantToLong128(Left), VariantToLong128(Right), Overflow)
+      Wide = OperateLong128(Operation, VariantToLong128(LeftValue), VariantToLong128(RightValue), Overflow)
       If Overflow Then
         D = Operate(Operation, DA, DB)
         VariantArithmeticAll = D
@@ -1322,8 +1322,8 @@ Private Function VariantArithmeticAll(ByVal Operation As Long, Left As Variant, 
       VariantArithmeticAll = D
       Exit Function
     End If
-    A = VariantToWhole(Left)
-    B = VariantToWhole(Right)
+    A = VariantToWhole(LeftValue)
+    B = VariantToWhole(RightValue)
     Select Case Operation
       Case 9
         W = (A + B)
@@ -1342,12 +1342,12 @@ Failed:
 End Function
 
 'Returns the result of a comparison with a Variant (VariantArithmetic; Operation: 100 + the comparison, 1 =,
-'2 <>, 3 <, 4 >, 5 <=, 6 >=, plus 10 when Left is a typed value and 20 when Right is one), as VB6 compares
+'2 <>, 3 <, 4 >, 5 <=, 6 >=, plus 10 when LeftValue is a typed value and 20 when RightValue is one), as VB6 compares
 '(measured 2026-12-11): Null with anything is Null; Empty is "" against a String, else 0; two Strings compare
 'by their characters' codes; two numbers (Booleans and Dates too) by value; a String and a number compare as
 'text when the String is a typed value, as numbers when the number is a typed value and the String reads as
 'one, and otherwise the number is the smaller. A Boolean (True or False) or Null.
-Private Function VariantCompare(ByVal Operation As Long, Left As Variant, Right As Variant) As Variant
+Private Function VariantCompare(ByVal Operation As Long, LeftValue As Variant, RightValue As Variant) As Variant
   Dim Which As Long
   Dim LeftKind As Long
   Dim RightKind As Long
@@ -1358,15 +1358,15 @@ Private Function VariantCompare(ByVal Operation As Long, Left As Variant, Right 
   Dim DB As Double
 
   On Error GoTo Failed
-  RefuseNoValue Left
-  RefuseNoValue Right
+  RefuseNoValue LeftValue
+  RefuseNoValue RightValue
   Which = (Operation Mod 10)
-  If ((Left.Kind = 1) Or (Right.Kind = 1)) Then
+  If ((LeftValue.Kind = 1) Or (RightValue.Kind = 1)) Then
     VariantCompare = Null
     Exit Function
   End If
-  LeftKind = Left.Kind
-  RightKind = Right.Kind
+  LeftKind = LeftValue.Kind
+  RightKind = RightValue.Kind
   'Empty: "" against a String, else 0 (an Integer).
   If (LeftKind = 0) Then
     If (RightKind = 8) Then LeftKind = 8 Else LeftKind = 2
@@ -1375,16 +1375,16 @@ Private Function VariantCompare(ByVal Operation As Long, Left As Variant, Right 
     If (LeftKind = 8) Then RightKind = 8 Else RightKind = 2
   End If
   If ((LeftKind = 8) And (RightKind = 8)) Then
-    Order = TextOrder(VariantToText(Left), VariantToText(Right))
+    Order = TextOrder(VariantToText(LeftValue), VariantToText(RightValue))
   ElseIf ((LeftKind <> 8) And (RightKind <> 8)) Then
-    Order = NumberOrder(Left, Right)
+    Order = NumberOrder(LeftValue, RightValue)
   ElseIf ((((Operation \ 10) Mod 10) = 1) And (LeftKind = 8)) Or ((((Operation \ 10) Mod 10) = 2) And (RightKind = 8)) Then
     'The String is a typed value: the number is compared as text.
-    Order = TextOrder(VariantToString(Left), VariantToString(Right))
-  ElseIf ((((Operation \ 10) Mod 10) = 1) And IsNumberText(VariantToText(Right))) Or ((((Operation \ 10) Mod 10) = 2) And IsNumberText(VariantToText(Left))) Then
+    Order = TextOrder(VariantToString(LeftValue), VariantToString(RightValue))
+  ElseIf ((((Operation \ 10) Mod 10) = 1) And IsNumberText(VariantToText(RightValue))) Or ((((Operation \ 10) Mod 10) = 2) And IsNumberText(VariantToText(LeftValue))) Then
     'The number is a typed value and the String reads as one.
-    DA = VariantToDouble(Left)
-    DB = VariantToDouble(Right)
+    DA = VariantToDouble(LeftValue)
+    DB = VariantToDouble(RightValue)
     If (DA < DB) Then
       Order = -1
     ElseIf (DA > DB) Then
@@ -1414,11 +1414,11 @@ Failed:
   Err.Raise Err.Number
 End Function
 
-'Returns -1, 0 or 1 as First is before, the same as or after Second, by their characters' codes.
-Private Function TextOrder(ByVal First As String, ByVal Second As String) As Long
-  If (First < Second) Then
+'Returns -1, 0 or 1 as First is before, the same as or after Other, by their characters' codes.
+Private Function TextOrder(ByVal First As String, ByVal Other As String) As Long
+  If (First < Other) Then
     TextOrder = -1
-  ElseIf (First > Second) Then
+  ElseIf (First > Other) Then
     TextOrder = 1
   End If
 End Function
@@ -1433,12 +1433,12 @@ Private Function IsSingleOrder(ByVal FirstClass As Long, ByVal SecondClass As Lo
   IsSingleOrder = True
 End Function
 
-'Returns -1, 0 or 1 as the number in First is smaller than, equal to or larger than the one in Second: whole
+'Returns -1, 0 or 1 as the number in First is smaller than, equal to or larger than the one in Other: whole
 'numbers (and Booleans) exactly, a Currency with a whole number or a Currency as Currencies (with a Long128 as
 'Doubles, which a Long128 always fits, where a Currency may not), a Single with a
 'Single, Double or Currency as Singles when both fit one (VB6, measured 2026-12-11: Single 5.4 = Double 5.4),
 'else as Doubles.
-Private Function NumberOrder(First As Variant, Second As Variant) As Long
+Private Function NumberOrder(First As Variant, Other As Variant) As Long
   Dim A As LongLong
   Dim B As LongLong
   Dim CA As Currency
@@ -1454,11 +1454,11 @@ Private Function NumberOrder(First As Variant, Second As Variant) As Long
 
   On Error GoTo Failed
   FirstClass = VariantClass(First.Kind)
-  SecondClass = VariantClass(Second.Kind)
+  SecondClass = VariantClass(Other.Kind)
   If (IsWholeClass(FirstClass) And IsWholeClass(SecondClass) And ((FirstClass = 128) Or (SecondClass = 128))) Then
     'With a Long128: exactly, in 128 bits.
     WA = VariantToLong128(First)
-    WB = VariantToLong128(Second)
+    WB = VariantToLong128(Other)
     If (WA < WB) Then
       NumberOrder = -1
     ElseIf (WA > WB) Then
@@ -1466,7 +1466,7 @@ Private Function NumberOrder(First As Variant, Second As Variant) As Long
     End If
   ElseIf (IsWholeClass(FirstClass) And IsWholeClass(SecondClass)) Then
     A = VariantToWhole(First)
-    B = VariantToWhole(Second)
+    B = VariantToWhole(Other)
     If (A < B) Then
       NumberOrder = -1
     ElseIf (A > B) Then
@@ -1474,7 +1474,7 @@ Private Function NumberOrder(First As Variant, Second As Variant) As Long
     End If
   ElseIf (((FirstClass = 6) Or IsWholeClass(FirstClass)) And ((SecondClass = 6) Or IsWholeClass(SecondClass)) And (FirstClass <> 128) And (SecondClass <> 128)) Then
     CA = VariantToCurrency(First)
-    CB = VariantToCurrency(Second)
+    CB = VariantToCurrency(Other)
     If (CA < CB) Then
       NumberOrder = -1
     ElseIf (CA > CB) Then
@@ -1482,7 +1482,7 @@ Private Function NumberOrder(First As Variant, Second As Variant) As Long
     End If
   Else
     DA = VariantToDouble(First)
-    DB = VariantToDouble(Second)
+    DB = VariantToDouble(Other)
     If IsSingleOrder(FirstClass, SecondClass, DA, DB) Then
       SA = DA
       SB = DB
@@ -1517,7 +1517,7 @@ End Function
 'Boolean count as Integers, a Byte stays a Byte: Not 5 is 250; any other type as a Long, or a LongLong when
 'it does not fit one). With Null: Not Null, Xor and Eqv are Null; Null And 0 is 0 (False), Null Or -1 is -1
 '(True), Null Imp -1 is -1 and 0 Imp Null is -1; any other is Null.
-Private Function VariantLogic(ByVal Operation As Long, Left As Variant, Right As Variant) As Variant
+Private Function VariantLogic(ByVal Operation As Long, LeftValue As Variant, RightValue As Variant) As Variant
   Dim LeftClass As Long
   Dim RightClass As Long
   Dim Result As Long
@@ -1530,42 +1530,42 @@ Private Function VariantLogic(ByVal Operation As Long, Left As Variant, Right As
   Dim Wide As Long128
 
   On Error GoTo Failed
-  RefuseNoValue Left
-  RefuseNoValue Right
-  If ((Left.Kind = 1) Or (Right.Kind = 1)) Then
+  RefuseNoValue LeftValue
+  RefuseNoValue RightValue
+  If ((LeftValue.Kind = 1) Or (RightValue.Kind = 1)) Then
     VariantLogic = Null
     If ((Operation = 15) Or (Operation = 18) Or (Operation = 19)) Then Exit Function
-    If ((Left.Kind = 1) And (Right.Kind = 1)) Then Exit Function
+    If ((LeftValue.Kind = 1) And (RightValue.Kind = 1)) Then Exit Function
     'The other value in 128 bits, so a Long128 is read in full.
-    If (Left.Kind = 1) Then
-      WB = VariantToLong128(Right)
-      If (((Operation = 16) And (WB = 0)) Or ((Operation = 17) And (WB = -1)) Or ((Operation = 20) And (WB = -1))) Then VariantLogic = Right
+    If (LeftValue.Kind = 1) Then
+      WB = VariantToLong128(RightValue)
+      If (((Operation = 16) And (WB = 0)) Or ((Operation = 17) And (WB = -1)) Or ((Operation = 20) And (WB = -1))) Then VariantLogic = RightValue
     Else
-      WA = VariantToLong128(Left)
-      If (((Operation = 16) And (WA = 0)) Or ((Operation = 17) And (WA = -1))) Then VariantLogic = Left
+      WA = VariantToLong128(LeftValue)
+      If (((Operation = 16) And (WA = 0)) Or ((Operation = 17) And (WA = -1))) Then VariantLogic = LeftValue
       If ((Operation = 20) And (WA = 0)) Then
-        If (Left.Kind = 11) Then
+        If (LeftValue.Kind = 11) Then
           Truth = True
           VariantLogic = Truth
         Else
-          VariantLogic = FitWhole(-1, VariantLogicClass(VariantClass(Left.Kind)))
+          VariantLogic = FitWhole(-1, VariantLogicClass(VariantClass(LeftValue.Kind)))
         End If
       End If
     End If
     Exit Function
   End If
-  If ((Left.Kind = 11) And (Right.Kind = 11)) Then
-    Truth = LogicOf(Operation, (Left.Number <> 0), (Right.Number <> 0))
+  If ((LeftValue.Kind = 11) And (RightValue.Kind = 11)) Then
+    Truth = LogicOf(Operation, (LeftValue.Number <> 0), (RightValue.Number <> 0))
     VariantLogic = Truth
     Exit Function
   End If
-  LeftClass = VariantLogicClass(VariantClass(Left.Kind))
-  RightClass = VariantLogicClass(VariantClass(Right.Kind))
+  LeftClass = VariantLogicClass(VariantClass(LeftValue.Kind))
+  RightClass = VariantLogicClass(VariantClass(RightValue.Kind))
   Result = LargerWhole(LeftClass, RightClass)
   If (Result = 128) Then
     'With a Long128: its 128 bits.
-    WA = VariantToLong128(Left)
-    WB = VariantToLong128(Right)
+    WA = VariantToLong128(LeftValue)
+    WB = VariantToLong128(RightValue)
     Select Case Operation
       Case 15
         Wide = (Not WA)
@@ -1583,8 +1583,8 @@ Private Function VariantLogic(ByVal Operation As Long, Left As Variant, Right As
     VariantLogic = Wide
     Exit Function
   End If
-  A = VariantToWhole(Left)
-  B = VariantToWhole(Right)
+  A = VariantToWhole(LeftValue)
+  B = VariantToWhole(RightValue)
   Select Case Operation
     Case 15
       W = (Not A)
@@ -1613,20 +1613,20 @@ Private Function VariantLogicClass(ByVal Kind As Long) As Long
 End Function
 
 'Returns Not, And, Or, Xor, Eqv or Imp (Operation 15 to 20; Not of First) of two truth values.
-Private Function LogicOf(ByVal Operation As Long, ByVal First As Boolean, ByVal Second As Boolean) As Boolean
+Private Function LogicOf(ByVal Operation As Long, ByVal First As Boolean, ByVal Other As Boolean) As Boolean
   Select Case Operation
     Case 15
       LogicOf = Not First
     Case 16
-      LogicOf = (First And Second)
+      LogicOf = (First And Other)
     Case 17
-      LogicOf = (First Or Second)
+      LogicOf = (First Or Other)
     Case 18
-      LogicOf = (First Xor Second)
+      LogicOf = (First Xor Other)
     Case 19
-      LogicOf = (First Eqv Second)
+      LogicOf = (First Eqv Other)
     Case Else
-      LogicOf = (First Imp Second)
+      LogicOf = (First Imp Other)
   End Select
 End Function
 
@@ -1635,56 +1635,56 @@ Private Function IsSmallClass(ByVal Kind As Long) As Boolean
   IsSmallClass = ((Kind = 17) Or (Kind = 2))
 End Function
 
-'Returns First + Second, First - Second or First * Second (Operation 9, 10 or 11) as Doubles (error 6 when it
+'Returns First + Other, First - Other or First * Other (Operation 9, 10 or 11) as Doubles (error 6 when it
 'does not fit).
-Private Function Operate(ByVal Operation As Long, ByVal First As Double, ByVal Second As Double) As Double
+Private Function Operate(ByVal Operation As Long, ByVal First As Double, ByVal Other As Double) As Double
   On Error GoTo Failed
   Select Case Operation
     Case 9
-      Operate = (First + Second)
+      Operate = (First + Other)
     Case 10
-      Operate = (First - Second)
+      Operate = (First - Other)
     Case Else
-      Operate = (First * Second)
+      Operate = (First * Other)
   End Select
   Exit Function
 Failed:
   Err.Raise Err.Number
 End Function
 
-'Returns First + Second, First - Second or First * Second (Operation 9, 10 or 11) as Currencies (error 6 when
+'Returns First + Other, First - Other or First * Other (Operation 9, 10 or 11) as Currencies (error 6 when
 'it does not fit).
-Private Function OperateCurrency(ByVal Operation As Long, ByVal First As Currency, ByVal Second As Currency) As Currency
+Private Function OperateCurrency(ByVal Operation As Long, ByVal First As Currency, ByVal Other As Currency) As Currency
   On Error GoTo Failed
   Select Case Operation
     Case 9
-      OperateCurrency = (First + Second)
+      OperateCurrency = (First + Other)
     Case 10
-      OperateCurrency = (First - Second)
+      OperateCurrency = (First - Other)
     Case Else
-      OperateCurrency = (First * Second)
+      OperateCurrency = (First * Other)
   End Select
   Exit Function
 Failed:
   Err.Raise Err.Number
 End Function
 
-'Returns First + Second, First - Second, First * Second, First \ Second or First Mod Second (Operation 9, 10,
-'11, 34 or 35; Second is not 0 for the last two) as Long128s; Overflow is set, and 0 returned, when the result
+'Returns First + Other, First - Other, First * Other, First \ Other or First Mod Other (Operation 9, 10,
+'11, 34 or 35; Other is not 0 for the last two) as Long128s; Overflow is set, and 0 returned, when the result
 'does not fit one.
-Private Function OperateLong128(ByVal Operation As Long, ByVal First As Long128, ByVal Second As Long128, ByRef Overflow As Boolean) As Long128
+Private Function OperateLong128(ByVal Operation As Long, ByVal First As Long128, ByVal Other As Long128, ByRef Overflow As Boolean) As Long128
   On Error GoTo TooLarge
   Select Case Operation
     Case 9
-      OperateLong128 = (First + Second)
+      OperateLong128 = (First + Other)
     Case 10
-      OperateLong128 = (First - Second)
+      OperateLong128 = (First - Other)
     Case 34
-      OperateLong128 = (First \ Second)
+      OperateLong128 = (First \ Other)
     Case 35
-      OperateLong128 = (First Mod Second)
+      OperateLong128 = (First Mod Other)
     Case Else
-      OperateLong128 = (First * Second)
+      OperateLong128 = (First * Other)
   End Select
   Exit Function
 TooLarge:
@@ -2347,11 +2347,11 @@ End Sub
 'function, 1 Mid, 2 Left, 3 Right, 4 InStr, 5 StrComp, 6 String, 7 Hex, 8 CStr, 9 CLng, 10 UCase, 11 LCase,
 '12 Trim, 13 LTrim, 14 RTrim, 15 Space, 16 Oct, 17 LBound, 18 UBound; plus 100 times how many arguments were given; plus 1000 when it was
 'written with $). Every argument comes as a Variant (Third is
-'Second again when there is none). As VB6 (measured 2026-12-11): Null where the function takes text gives
+'Other again when there is none). As VB6 (measured 2026-12-11): Null where the function takes text gives
 'Null (written with $, error 94: VB6's $ functions give a String); Null where it takes a number is error 94,
 'and so is CStr or CLng of Null. Hex and Oct show as many digits as the Variant's type has (Byte 2, Integer 4, Long 8,
 'LongLong 16); a Single, Double, Currency, Date or String as a Long, or a LongLong when it does not fit one.
-Private Function VariantFunction(ByVal Operation As Long, First As Variant, Second As Variant, Third As Variant) As Variant
+Private Function VariantFunction(ByVal Operation As Long, First As Variant, Other As Variant, Third As Variant) As Variant
   Dim Code As Long
   Dim Given As Long
   Dim Text As String
@@ -2371,7 +2371,7 @@ Private Function VariantFunction(ByVal Operation As Long, First As Variant, Seco
     Case 1, 2, 3
       If (First.Kind = 1) Then GoTo GivesNull
       Text = VariantToString(First)
-      Start = VariantToWhole(Second)
+      Start = VariantToWhole(Other)
       If (Code = 2) Then
         VariantFunction = Left$(Text, Start)
       ElseIf (Code = 3) Then
@@ -2384,24 +2384,24 @@ Private Function VariantFunction(ByVal Operation As Long, First As Variant, Seco
     Case 4
       If (Given = 3) Then
         Start = VariantToWhole(First)
-        If ((Second.Kind = 1) Or (Third.Kind = 1)) Then GoTo GivesNull
-        L = InStr(Start, VariantToString(Second), VariantToString(Third))
+        If ((Other.Kind = 1) Or (Third.Kind = 1)) Then GoTo GivesNull
+        L = InStr(Start, VariantToString(Other), VariantToString(Third))
       Else
-        If ((First.Kind = 1) Or (Second.Kind = 1)) Then GoTo GivesNull
-        L = InStr(VariantToString(First), VariantToString(Second))
+        If ((First.Kind = 1) Or (Other.Kind = 1)) Then GoTo GivesNull
+        L = InStr(VariantToString(First), VariantToString(Other))
       End If
       VariantFunction = L
     Case 5
-      If ((First.Kind = 1) Or (Second.Kind = 1)) Then GoTo GivesNull
-      I = StrComp(VariantToString(First), VariantToString(Second))
+      If ((First.Kind = 1) Or (Other.Kind = 1)) Then GoTo GivesNull
+      I = StrComp(VariantToString(First), VariantToString(Other))
       VariantFunction = I
     Case 6
       Count = VariantToWhole(First)
-      If (Second.Kind = 1) Then GoTo GivesNull
-      If (Second.Kind = 8) Then
-        VariantFunction = String$(Count, VariantToString(Second))
+      If (Other.Kind = 1) Then GoTo GivesNull
+      If (Other.Kind = 8) Then
+        VariantFunction = String$(Count, VariantToString(Other))
       Else
-        VariantFunction = String$(Count, VariantToWhole(Second))
+        VariantFunction = String$(Count, VariantToWhole(Other))
       End If
     Case 7, 16
       'Hex (7) and Oct (16): as many digits as the Variant's type has.
@@ -2459,7 +2459,7 @@ Private Function VariantFunction(ByVal Operation As Long, First As Variant, Seco
     Case 17, 18
       'LBound (17) and UBound (18) of the array a Variant holds: a Long, a LongLong when it does not fit one.
       Start = 1
-      If (Given = 2) Then Start = VariantToWhole(Second)
+      If (Given = 2) Then Start = VariantToWhole(Other)
       W = VariantBound(First, Start, (Code = 18))
       If ((W >= (-2147483647 - 1)) And (W <= 2147483647)) Then
         L = W
@@ -2470,7 +2470,7 @@ Private Function VariantFunction(ByVal Operation As Long, First As Variant, Seco
     Case 19
       'Join of the array a Variant holds, its separator a space when left out.
       If (Given = 2) Then
-        VariantFunction = VariantJoinHeld(First, VariantToString(Second))
+        VariantFunction = VariantJoinHeld(First, VariantToString(Other))
       Else
         VariantFunction = VariantJoinHeld(First, " ")
       End If

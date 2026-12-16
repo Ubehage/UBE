@@ -7,7 +7,7 @@ Option Explicit
 Sub Main()
   Dim Styles(0 To 13) As String
   Dim Values(0 To 7) As Variant
-  Dim Round As Long
+  Dim Pass As Long
   Dim Index As Long
   Dim Item As Long
   Dim Line As String
@@ -35,7 +35,7 @@ Sub Main()
   Values(5) = -0.004
   Values(6) = DateSerial(2026, 12, 14) + TimeSerial(13, 45, 30)
   Values(7) = DateSerial(1999, 1, 2) + TimeSerial(0, 5, 9)
-  For Round = 1 To 2
+  For Pass = 1 To 2
     For Index = 0 To 13
       Line = Styles(Index) & ":"
       For Item = 0 To 7
@@ -50,5 +50,5 @@ Sub Main()
       Next Index
       Console.WriteLine Line
     Next Item
-  Next Round
+  Next Pass
 End Sub

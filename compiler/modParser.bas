@@ -381,6 +381,7 @@ Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
     SetErrorAt Unit, Unit.Cursor, """" & TokenText(Unit, Unit.Cursor) & """ is a keyword; it cannot be the name of a " & Kind & "."
     Exit Sub
   End If
+  If RefuseReservedWord(Unit, Unit.Cursor, Kind, "Syntax error") Then Exit Sub
   IsMain = TokenIs(Unit, Unit.Cursor, "main")
   If (IsMain And (Accessor <> 0)) Then
     SetErrorAt Unit, Unit.Cursor, "Main is a Sub or a Function, where the program starts; it cannot be a Property."
@@ -602,6 +603,7 @@ Private Sub ParseDeclare(Unit As SourceUnit, ByVal StartToken As Long)
     SetErrorAt Unit, Unit.Cursor, """" & TokenText(Unit, Unit.Cursor) & """ is a keyword; it cannot be the name of a " & Kind & "."
     Exit Sub
   End If
+  If RefuseReservedWord(Unit, Unit.Cursor, Kind, "Expected: identifier") Then Exit Sub
   If TokenIs(Unit, Unit.Cursor, "main") Then
     SetErrorAt Unit, Unit.Cursor, "Main cannot come from a DLL: the program starts in a Main of its own."
     Exit Sub
@@ -691,6 +693,7 @@ Private Sub ParseType(Unit As SourceUnit, ByVal StartToken As Long)
     SetErrorAt Unit, Unit.Cursor, "The name of the Type was expected here."
     Exit Sub
   End If
+  If RefuseReservedWord(Unit, Unit.Cursor, "Type", "Expected: identifier") Then Exit Sub
   Node = AddNode(Unit, NODE_TYPE, StartToken, Unit.Root)
   Unit.Nodes(Node).Extra = TakeToken(Unit)
   If Not TokenIs(Unit, StartToken, "private") Then Unit.Nodes(Node).Link = VARIABLE_PUBLIC
@@ -771,6 +774,7 @@ Private Sub ParseEnum(Unit As SourceUnit, ByVal StartToken As Long)
     SetErrorAt Unit, Unit.Cursor, "The name of the Enum was expected here (VB6: Expected: identifier)."
     Exit Sub
   End If
+  If RefuseReservedWord(Unit, Unit.Cursor, "Enum", "Expected: identifier") Then Exit Sub
   Node = AddNode(Unit, NODE_ENUM, StartToken, Unit.Root)
   Unit.Nodes(Node).Extra = TakeToken(Unit)
   If Not TokenIs(Unit, StartToken, "private") Then Unit.Nodes(Node).Link = VARIABLE_PUBLIC
@@ -798,6 +802,7 @@ Private Sub ParseEnum(Unit As SourceUnit, ByVal StartToken As Long)
       SetErrorAt Unit, Token, """" & TokenText(Unit, Token) & """ is a keyword; it cannot be the name of a member of an Enum (VB6: Invalid inside Enum)."
       Exit Sub
     End If
+    If RefuseReservedWord(Unit, Token, "member of an Enum", "Expected: identifier") Then Exit Sub
     If (TypeCharacterType(Unit, Unit.Cursor) <> TYPE_NONE) Then
       'A member is always a Long. VB6 ignores any other type character on a member without a value (A%), but
       'refuses one on a member with a value (A% = 1: Type-declaration character does not match declared data
@@ -919,6 +924,7 @@ Private Function ParseParameters(Unit As SourceUnit, ByVal Procedure As Long) As
       SetErrorAt Unit, Unit.Cursor, "The name of the parameter was expected here."
       Exit Function
     End If
+    If RefuseReservedWord(Unit, Unit.Cursor, "parameter", "Syntax error") Then Exit Function
     Node = AddNode(Unit, NODE_DIM, TakeToken(Unit), Procedure)
     Unit.Nodes(Node).Link = Passing
     Unit.Nodes(Procedure).Flags = (Unit.Nodes(Procedure).Flags + 1)
@@ -1167,11 +1173,12 @@ Private Sub ReportDotOutsideWith(Unit As SourceUnit, ByVal Token As Long)
 End Sub
 
 'Tells whether a line starts with a line label: a name and a colon (VB6, measured: even where the name is a
-'Sub, so Bump: Bump calls it once), or a line number.
+'Sub, so Bump: Bump calls it once), or a line number. A reserved word is the statement (Close: X = 1 closes
+'the files; VB6 reads Print: and Open: as the statements, measured 2026-12-16).
 Private Function IsLabelStart(Unit As SourceUnit, ByVal Token As Long) As Boolean
   If (Unit.Tokens(Token).Kind = TOKEN_NUMBER) Then
     IsLabelStart = True
-  ElseIf ((Unit.Tokens(Token).Kind = TOKEN_NAME) And Not TokenIsKeyword(Unit, Token)) Then
+  ElseIf ((Unit.Tokens(Token).Kind = TOKEN_NAME) And Not TokenIsKeyword(Unit, Token) And Not IsReservedWord(TokenFolded(Unit, Token))) Then
     IsLabelStart = SymbolIs(Unit, (Token + 1), ":")
   End If
 End Function
@@ -1987,6 +1994,13 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
         "call a Sub named Property with Call Property(...) (VB6: Syntax error)."
       Exit Sub
     End If
+  End If
+  If (TokenIs(Unit, Unit.Cursor, "name") And SymbolIs(Unit, (Unit.Cursor + 1), "(")) Then
+    'Name starts VB6's statement that renames a file, so Name(1) = 5 is a syntax error there, although an array
+    'may be named Name and Name = 5 is taken (measured 2026-12-16).
+    SetErrorAt Unit, Unit.Cursor, "A statement cannot start with Name( (Name starts the statement that renames a file); " & _
+      "give an element of an array named Name a value with Let Name(...) = ... (VB6: Syntax error)."
+    Exit Sub
   End If
   If ParseFileStatement(Unit, Container) Then Exit Sub
   If IsUnsupportedStatement(Unit, Unit.Cursor) Then Exit Sub
@@ -3045,6 +3059,11 @@ Private Sub ParseDim(Unit As SourceUnit, ByVal Procedure As Long, ByVal IsStatic
       SetErrorAt Unit, Unit.Cursor, """" & TokenText(Unit, Unit.Cursor) & """ is a keyword; it cannot be the name of a variable."
       Exit Sub
     End If
+    If (Procedure = Unit.Root) Then
+      If RefuseReservedWord(Unit, Unit.Cursor, "variable", "Expected: identifier") Then Exit Sub
+    ElseIf RefuseReservedWord(Unit, Unit.Cursor, "variable", "Syntax error") Then
+      Exit Sub
+    End If
     Node = AddNode(Unit, NODE_DIM, TakeToken(Unit), Procedure)
     If (IsStatic Or (Unit.InStaticProcedure <> 0)) Then Unit.Nodes(Node).Link = VARIABLE_STATIC
     If SymbolIs(Unit, Unit.Cursor, "(") Then
@@ -3151,6 +3170,7 @@ Private Function ParseArrayName(Unit As SourceUnit, ByVal Kind As Long, ByVal St
     SetErrorAt Unit, Token, "The name of an array was expected here, after " & Statement & "."
     Exit Function
   End If
+  If RefuseReservedWord(Unit, Token, "variable", "Syntax error") Then Exit Function
   Last = QualifiedEnd(Unit, Token)
   If (Last = 0) Then Exit Function
   Held = HeldArrayEnd(Unit, Last)
@@ -3320,6 +3340,19 @@ Private Function RefuseFixedLengthString(Unit As SourceUnit, ByVal Node As Long)
   RefuseFixedLengthString = True
 End Function
 
+'Records an error and returns True when a name the program gives its own thing (Kind: "variable", "Sub") is one
+'of the language's reserved words (IsReservedWord: Open, Print, CLng), as VB6 refuses it (its message is
+'VB6Message). The library's modules may use them: the library gives some of these names (Abs, Array).
+Private Function RefuseReservedWord(Unit As SourceUnit, ByVal Token As Long, ByVal Kind As String, ByVal VB6Message As String) As Boolean
+  If (Unit.Tokens(Token).Kind <> TOKEN_NAME) Then Exit Function
+  If Not IsReservedWord(TokenFolded(Unit, Token)) Then Exit Function
+  If ((Unit.FirstLibrary > 0) And (Unit.Index >= Unit.FirstLibrary)) Then Exit Function
+  If (InStr(1, "AEIOU", UCase$(Left$(Kind, 1))) > 0) Then Kind = "an " & Kind Else Kind = "a " & Kind
+  SetErrorAt Unit, Token, """" & TokenText(Unit, Token) & """ is a reserved word of the language; it cannot be the name of " & _
+    Kind & " (VB6: " & VB6Message & ")."
+  RefuseReservedWord = True
+End Function
+
 'Parses Const <name> [As <type>] = <expression> [, ...]; the cursor is on Const. Each constant becomes a
 'NODE_CONST of Container with Link = Visibility, its value's nodes right after it. The values and types are
 'checked later (modCheck).
@@ -3334,6 +3367,11 @@ Private Sub ParseConst(Unit As SourceUnit, ByVal Container As Long, ByVal Visibi
     End If
     If TokenIsKeyword(Unit, Unit.Cursor) Then
       SetErrorAt Unit, Unit.Cursor, """" & TokenText(Unit, Unit.Cursor) & """ is a keyword; it cannot be the name of a constant."
+      Exit Sub
+    End If
+    If (Container = Unit.Root) Then
+      If RefuseReservedWord(Unit, Unit.Cursor, "constant", "Expected: identifier") Then Exit Sub
+    ElseIf RefuseReservedWord(Unit, Unit.Cursor, "constant", "Syntax error") Then
       Exit Sub
     End If
     Node = AddNode(Unit, NODE_CONST, TakeToken(Unit), Container)
@@ -3840,12 +3878,12 @@ Private Function ParseTypeOf(Unit As SourceUnit, ByVal Depth As Long) As Long
   ParseTypeOf = Node
 End Function
 
-'Makes an operator node above the nodes of its operands (Second is 0 for one operand).
-Private Function MakeNode(Unit As SourceUnit, ByVal Kind As Long, ByVal Token As Long, ByVal First As Long, ByVal Second As Long) As Long
+'Makes an operator node above the nodes of its operands (Other is 0 for one operand).
+Private Function MakeNode(Unit As SourceUnit, ByVal Kind As Long, ByVal Token As Long, ByVal First As Long, ByVal Other As Long) As Long
   Dim Node As Long
 
   Node = AddNode(Unit, Kind, Token, 0)
-  SetChildren Unit, Node, First, Second
+  SetChildren Unit, Node, First, Other
   MakeNode = Node
 End Function
 

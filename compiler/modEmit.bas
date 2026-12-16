@@ -10763,12 +10763,12 @@ Private Sub EmitElementSet(Unit As SourceUnit, State As EmitState, ByVal Stateme
   Dim NewValue As String
   Dim Target As String
   Dim Slot As String
-  Dim Left As Long
+  Dim Stored As Long
 
   Value = Unit.Nodes(Statement).Extra
   If IsOwnedObject(Unit, Value) Then State.OwnedTop = Value
   State.SetTarget = Unit.Nodes(Statement).Index
-  Left = EmitStoreExpression(Unit, State, Statement, True, Prefix)
+  Stored = EmitStoreExpression(Unit, State, Statement, True, Prefix)
   State.OwnedTop = 0
   NewValue = State.Values(Value)
   If NeedsClassCheck(Unit, Value, SetTargetClass(Unit, Statement)) Then EmitClassCheck Unit, State, NewValue, SetTargetClass(Unit, Statement), IsOwnedObject(Unit, Value), Prefix
@@ -10776,7 +10776,7 @@ Private Sub EmitElementSet(Unit As SourceUnit, State As EmitState, ByVal Stateme
   Slot = "%o" & CStr(Statement)
   EmitObjectTemp State, Slot, NewValue
   'An element of the array a call gives is found now (EmitStoreExpression), its failure giving the object back.
-  If (Left <> 0) Then EmitStoredTarget Unit, State, Left, Value, Prefix
+  If (Stored <> 0) Then EmitStoredTarget Unit, State, Stored, Value, Prefix
   Target = StoreAddress(Unit, State, Statement, ReferenceAddress(Unit, State, Statement), Prefix)
   State.SetTarget = 0
   Name = NewTemp(State)
@@ -10825,18 +10825,18 @@ Private Sub EmitVariantSet(Unit As SourceUnit, State As EmitState, ByVal Stateme
   Dim NewValue As String
   Dim Target As String
   Dim Slot As String
-  Dim Left As Long
+  Dim Stored As Long
 
   Value = Unit.Nodes(Statement).Extra
   If IsOwnedObject(Unit, Value) Then State.OwnedTop = Value
-  Left = EmitStoreExpression(Unit, State, Statement, True, Prefix)
+  Stored = EmitStoreExpression(Unit, State, Statement, True, Prefix)
   State.OwnedTop = 0
   NewValue = State.Values(Value)
   If Not IsOwnedObject(Unit, Value) Then AddLine State, "  call void @ube.obj.addref(i64 " & NewValue & ")"
   Slot = "%o" & CStr(Statement)
   EmitObjectTemp State, Slot, NewValue
   'An element of the array a call gives is found now (EmitStoreExpression), its failure giving the object back.
-  If (Left <> 0) Then EmitStoredTarget Unit, State, Left, Value, Prefix
+  If (Stored <> 0) Then EmitStoredTarget Unit, State, Stored, Value, Prefix
   EmitObjectPlace Unit, State, Statement, Prefix
   Target = StoreAddress(Unit, State, Statement, ReferenceAddress(Unit, State, Statement), Prefix)
   AddLine State, "  store i64 0, ptr " & Slot

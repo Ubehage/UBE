@@ -31,24 +31,24 @@ Private Function Commit() As LongPtr
 End Function
 
 Function Main() As Long
-  Dim Round As Long
+  Dim Pass As Long
   Dim Before As Long
   Dim After As Long
   Dim Start As LongPtr
   Dim L As String
 
   Call GetProcessHandleCount(GetCurrentProcess(), Before)
-  For Round = 1 To 200
+  For Pass = 1 To 200
     Open "leak.txt" For Output As #1
-    Print #1, String$(100, "x"); Round
+    Print #1, String$(100, "x"); Pass
     Close #1
-  Next Round
-  For Round = 1 To 5000
+  Next Pass
+  For Pass = 1 To 5000
     Open "leak.txt" For Input As #1
     Line Input #1, L
     Close #1
-    If (Round = 1) Then Start = Commit()
-  Next Round
+    If (Pass = 1) Then Start = Commit()
+  Next Pass
   Call GetProcessHandleCount(GetCurrentProcess(), After)
   If (After <> Before) Then
     Main = 1

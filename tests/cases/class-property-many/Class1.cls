@@ -33,6 +33,6 @@ Public Property Set NextOne(ByVal Item As Class1)
   Set mNext = Item
 End Property
 
-Public Property Let Cell(ByVal Row As Long, ByVal Column As Long, ByVal Value As Long)
-  If (Row = Column) Then mValue = (mValue + Value)
+Public Property Let Cell(ByVal Row As Long, ByVal Column As Long, ByVal Amount As Long)
+  If (Row = Column) Then mValue = (mValue + Amount)
 End Property

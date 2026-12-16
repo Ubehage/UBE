@@ -100,11 +100,22 @@ Public Sub ScanTokens(Unit As SourceUnit)
               Else
                 TypeCode = TYPE_STRING
               End If
-            ElseIf IsTypeCharacterAfterName(Unit, Position) Then
-              TypeCode = TypeOfCharacter(Unit.Text(Position))
             ElseIf IsLongLongAfterName(Unit, Position) Then
               TypeCode = TYPE_LONGLONG
               CharacterLength = 2
+            ElseIf IsTypeCharacterAfterName(Unit, Position) Then
+              TypeCode = TypeOfCharacter(Unit.Text(Position))
+              If ((Unit.Text(Position) = 38&) And Not EndsNameAt(Unit, (Position + 1))) Then
+                If IsKeyword(FoldName(CodePointsToText(Unit.Text, Start, (Position - Start)))) Then
+                  'X And&HFF: on a keyword the & starts what follows, as before.
+                  TypeCode = TYPE_NONE
+                ElseIf StartsValueAt(Unit, (Position + 1)) Then
+                  SetError Unit, CodePointsToText(Unit.Text, Start, (Position - Start)) & "& is " & CodePointsToText(Unit.Text, Start, (Position - Start)) & _
+                    " with the type character & (a Long), so nothing can follow it directly; to join texts, write a space before &, " & _
+                    "as in A & B (VB6: Syntax error).", Line, ((Position - LineStart) + 2)
+                  Exit Sub
+                End If
+              End If
             End If
           End If
           AddToken Unit, TOKEN_NAME, Start, (Position - Start), Line, ((Start - LineStart) + 1)
@@ -429,8 +440,10 @@ Private Function ScanFraction(Unit As SourceUnit, ByRef Position As Long, ByVal 
 End Function
 
 'Tells whether the character at Position, right after a name, is a type character other than $ (A%, A!, A@,
-'A& = 3, Dim A#, A&(1)). & and # count only when the name ends there (a space, =, a comma, ( or ), : or the
-'line's end follows), so A&B stays what it was; ! only when no name follows (Rs!Field is another thing).
+'A& = 3, Dim A#, A&(1)). & always counts, as in VB6, where A&B, A&"x" and A& B are syntax errors and A&&B is
+'A& & B (measured 2026-12-16; UBE's && is found before this, where the name ends after it). # counts only when
+'the name ends there (a space, =, a comma, ( or ), : or the line's end follows); ! only when no name follows
+'(Rs!Field is another thing).
 Private Function IsTypeCharacterAfterName(Unit As SourceUnit, ByVal Position As Long) As Boolean
   Dim After As Long
 
@@ -438,7 +451,7 @@ Private Function IsTypeCharacterAfterName(Unit As SourceUnit, ByVal Position As 
   After = -1
   If ((Position + 1) < Unit.TextLength) Then After = Unit.Text(Position + 1)
   Select Case Unit.Text(Position)
-    Case 37&, 64&  ' % @
+    Case 37&, 64&, 38&  ' % @ &
       IsTypeCharacterAfterName = True
     Case 33&  ' !
       If (After < 0) Then
@@ -446,20 +459,39 @@ Private Function IsTypeCharacterAfterName(Unit As SourceUnit, ByVal Position As 
       Else
         IsTypeCharacterAfterName = Not IsNameStart(After)
       End If
-    Case 35&, 38&  ' # &
-      Select Case After
-        Case -1, 9&, 10&, 13&, 32&, 40&, 41&, 44&, 58&, 61&  ' end, tab, LF, CR, space, ( ) , : =
-          IsTypeCharacterAfterName = True
-      End Select
+    Case 35&  ' #
+      IsTypeCharacterAfterName = EndsNameAt(Unit, (Position + 1))
   End Select
 End Function
 
 'Tells whether the characters at Position, right after a name, are UBE's type character && (A&& = 5, Dim A&&):
-'&& where the name ends after it (as IsTypeCharacterAfterName for &).
+'&& where the name ends after it (as IsTypeCharacterAfterName for #); A&&B is A& & B.
 Private Function IsLongLongAfterName(Unit As SourceUnit, ByVal Position As Long) As Boolean
   If ((Position + 1) >= Unit.TextLength) Then Exit Function
   If ((Unit.Text(Position) <> 38&) Or (Unit.Text(Position + 1) <> 38&)) Then Exit Function
-  IsLongLongAfterName = IsTypeCharacterAfterName(Unit, (Position + 1))
+  IsLongLongAfterName = EndsNameAt(Unit, (Position + 2))
+End Function
+
+'Tells whether the character at Position starts a value: a name, a digit or a String's quote.
+Private Function StartsValueAt(Unit As SourceUnit, ByVal Position As Long) As Boolean
+  Dim Code As Long
+
+  If (Position >= Unit.TextLength) Then Exit Function
+  Code = Unit.Text(Position)
+  StartsValueAt = (IsNameStart(Code) Or ((Code >= 48&) And (Code <= 57&)) Or (Code = 34&))
+End Function
+
+'Tells whether the character at Position ends a name with a type character before it: the text's end, a tab,
+'a line end, a space, ( or ), a comma, : or =.
+Private Function EndsNameAt(Unit As SourceUnit, ByVal Position As Long) As Boolean
+  If (Position >= Unit.TextLength) Then
+    EndsNameAt = True
+    Exit Function
+  End If
+  Select Case Unit.Text(Position)
+    Case 9&, 10&, 13&, 32&, 40&, 41&, 44&, 58&, 61&  ' tab, LF, CR, space, ( ) , : =
+      EndsNameAt = True
+  End Select
 End Function
 
 'Returns the type a type character gives (% Integer, & Long, ! Single, # Double, @ Currency, $ String).

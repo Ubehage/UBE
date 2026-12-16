@@ -225,14 +225,14 @@ Private Function CheckPropertyStoreSignature(Unit As SourceUnit, Procedures As N
 End Function
 
 'Tells whether two declarations (Dims: parameters or a Function's value) have the same type.
-Private Function IsSameDeclaredType(Unit As SourceUnit, ByVal First As Long, ByVal Second As Long) As Boolean
-  If (Unit.Nodes(First).Flags <> Unit.Nodes(Second).Flags) Then Exit Function
-  If ((Unit.Nodes(First).Bounds = 0) <> (Unit.Nodes(Second).Bounds = 0)) Then Exit Function
+Private Function IsSameDeclaredType(Unit As SourceUnit, ByVal First As Long, ByVal Other As Long) As Boolean
+  If (Unit.Nodes(First).Flags <> Unit.Nodes(Other).Flags) Then Exit Function
+  If ((Unit.Nodes(First).Bounds = 0) <> (Unit.Nodes(Other).Bounds = 0)) Then Exit Function
   Select Case Unit.Nodes(First).Flags
     Case TYPE_OBJECT
-      IsSameDeclaredType = IsSameClass(Unit, Unit.Nodes(First).Record, Unit.Nodes(Second).Record)
+      IsSameDeclaredType = IsSameClass(Unit, Unit.Nodes(First).Record, Unit.Nodes(Other).Record)
     Case TYPE_RECORD
-      IsSameDeclaredType = (Unit.Nodes(First).Record = Unit.Nodes(Second).Record)
+      IsSameDeclaredType = (Unit.Nodes(First).Record = Unit.Nodes(Other).Record)
     Case Else
       IsSameDeclaredType = True
   End Select
@@ -790,10 +790,19 @@ Private Sub ReportTypeCharacter(Unit As SourceUnit, ByVal Token As Long, ByVal H
 End Sub
 
 'Checks each procedure of a unit (CheckModule) with the unit's Scope; a library procedure whose statements are
-'not read yet waits until the program needs it (CheckLibraryBody). Returns False after recording an error.
+'not read yet waits until the program needs it (CheckLibraryBody). First the module's variables, constants and
+'Enums do not have a function's name (CheckFunctionName). Returns False after recording an error.
 Private Function CheckProcedures(Unit As SourceUnit, Scope As NameScope) As Boolean
   Dim Node As Long
 
+  Node = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Node <> 0)
+    Select Case Unit.Nodes(Node).Kind
+      Case NODE_DIM, NODE_CONST, NODE_ENUM
+        If Not CheckFunctionName(Unit, Scope, 0, Node) Then Exit Function
+    End Select
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
     If IsProcedure(Unit, Node) Then
@@ -1570,13 +1579,13 @@ End Function
 'module), or 0; records an error when two other modules have a Public Enum of that name.
 Private Function FindEnum(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long) As Long
   Dim Folded As String
-  Dim Second As Long
+  Dim Other As Long
 
   Folded = TokenFolded(Unit, Token)
-  Second = LookUp(Scope.AmbiguousEnums, Folded)
-  If (Second <> 0) Then
+  Other = LookUp(Scope.AmbiguousEnums, Folded)
+  If (Other <> 0) Then
     SetErrorAt Unit, Token, "Ambiguous name: " & TokenText(Unit, Token) & " is a Public Enum in " & ModuleOf(Unit, LookUp(Scope.Enums, Folded)) & _
-      " and in " & ModuleOf(Unit, Second) & "; write the module's name in front (" & ModuleOf(Unit, Second) & "." & TokenText(Unit, Token) & ")."
+      " and in " & ModuleOf(Unit, Other) & "; write the module's name in front (" & ModuleOf(Unit, Other) & "." & TokenText(Unit, Token) & ")."
     Exit Function
   End If
   FindEnum = LookUp(Scope.Enums, Folded)
@@ -2776,13 +2785,13 @@ End Sub
 'modules make Public is ambiguous: that is recorded as an error and 0 returned.
 Private Function FindForeign(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long) As Long
   Dim Folded As String
-  Dim Second As Long
+  Dim Other As Long
 
   Folded = TokenFolded(Unit, Token)
-  Second = LookUp(Scope.Ambiguous, Folded)
-  If (Second <> 0) Then
+  Other = LookUp(Scope.Ambiguous, Folded)
+  If (Other <> 0) Then
     SetErrorAt Unit, Token, "Ambiguous name: " & TokenText(Unit, Token) & " is Public in " & ModuleOf(Unit, LookUp(Scope.Foreign, Folded)) & _
-      " and in " & ModuleOf(Unit, Second) & ", so this module cannot tell which one is meant (VB6: Ambiguous name detected)."
+      " and in " & ModuleOf(Unit, Other) & ", so this module cannot tell which one is meant (VB6: Ambiguous name detected)."
     Exit Function
   End If
   FindForeign = LookUp(Scope.Foreign, Folded)
@@ -3331,6 +3340,7 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
         'A With's place for a Function's record has no name (CheckWith).
         If (Unit.Nodes(Unit.Nodes(Statement).Parent).Kind <> NODE_WITH) Then
           If Not CheckDim(Unit, Scope.Locals, Procedure, Statement) Then Exit Function
+          If Not CheckFunctionName(Unit, Scope, Procedure, Statement) Then Exit Function
           If (Unit.Nodes(Statement).Flags = TYPE_STRING) Then
             'Its characters are given back when the procedure ends.
             If Not RequireStrings(Unit, Scope, Unit.Nodes(Statement).Extra) Then Exit Function
@@ -3383,6 +3393,7 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
           Exit Function
         End If
         If Not CheckDim(Unit, Scope.Locals, Procedure, Statement) Then Exit Function
+        If Not CheckFunctionName(Unit, Scope, Procedure, Statement) Then Exit Function
       Case NODE_ASSIGNMENT
         IsLineInput = IsLineInputStore(Unit, Statement)
         If Not CheckAssignment(Unit, Scope, Statement) Then Exit Function
@@ -4806,13 +4817,13 @@ Private Function IsObjectDim(Unit As SourceUnit, ByVal Node As Long) As Boolean
 End Function
 
 'Tells whether two NODE_CLASS nodes of a unit stand for the same class; two 0s (As Object) are the same.
-Private Function IsSameClass(Unit As SourceUnit, ByVal First As Long, ByVal Second As Long) As Boolean
-  If ((First = 0) And (Second = 0)) Then
+Private Function IsSameClass(Unit As SourceUnit, ByVal First As Long, ByVal Other As Long) As Boolean
+  If ((First = 0) And (Other = 0)) Then
     IsSameClass = True
     Exit Function
   End If
-  If ((First = 0) Or (Second = 0)) Then Exit Function
-  IsSameClass = (Unit.Nodes(First).Flags = Unit.Nodes(Second).Flags)
+  If ((First = 0) Or (Other = 0)) Then Exit Function
+  IsSameClass = (Unit.Nodes(First).Flags = Unit.Nodes(Other).Flags)
 End Function
 
 'Records that an object of the class Given (a NODE_CLASS; Token names it or the variable that holds it) cannot
@@ -5599,12 +5610,12 @@ End Function
 
 'Tells whether the elements of two arrays (their Dims or members) have the same type: the same records or
 'classes too.
-Private Function IsSameElement(Unit As SourceUnit, ByVal First As Long, ByVal Second As Long) As Boolean
-  If (Unit.Nodes(First).Flags <> Unit.Nodes(Second).Flags) Then Exit Function
+Private Function IsSameElement(Unit As SourceUnit, ByVal First As Long, ByVal Other As Long) As Boolean
+  If (Unit.Nodes(First).Flags <> Unit.Nodes(Other).Flags) Then Exit Function
   If (Unit.Nodes(First).Flags = TYPE_RECORD) Then
-    IsSameElement = IsSameRecord(Unit, Unit.Nodes(First).Record, Unit.Nodes(Second).Record)
+    IsSameElement = IsSameRecord(Unit, Unit.Nodes(First).Record, Unit.Nodes(Other).Record)
   ElseIf (Unit.Nodes(First).Flags = TYPE_OBJECT) Then
-    IsSameElement = IsSameClass(Unit, Unit.Nodes(First).Record, Unit.Nodes(Second).Record)
+    IsSameElement = IsSameClass(Unit, Unit.Nodes(First).Record, Unit.Nodes(Other).Record)
   Else
     IsSameElement = True
   End If
@@ -9795,6 +9806,63 @@ Private Function CheckCounter(Unit As SourceUnit, Scope As NameScope, ByVal Loop
   CheckCounter = True
 End Function
 
+'Checks that a variable, parameter, constant, Enum member or Enum (Node; Procedure: the procedure it is in, 0
+'for one of the module) does not have the name of a function: one of the language's (IsLanguageFunction) or a
+'Sub or Function this module can call, its own or another module's or the library's. Only a function may have
+'a function's name (owner, 2026-12-16: "I don't want variables or constants or others to use the same name as
+'a function. That will get messy and confusing very quickly."; for every function anywhere). A Function's own
+'value is its name. A Declare's parameters are not held to it, and a Type may have a function's name (owner,
+'the same day): neither stands where a value does. Returns False after recording an error.
+Private Function CheckFunctionName(Unit As SourceUnit, Scope As NameScope, ByVal Procedure As Long, ByVal Node As Long) As Boolean
+  Dim Token As Long
+  Dim Folded As String
+  Dim Found As Long
+  Dim Kind As String
+  Dim Where As String
+
+  CheckFunctionName = True
+  If (Unit.Nodes(Node).Kind = NODE_TYPE) Then Exit Function
+  If (Procedure <> 0) Then
+    If (Node = Unit.Nodes(Procedure).Link) Then Exit Function
+    If (Unit.Nodes(Procedure).LastChild <> 0) Then
+      If (Unit.Nodes(Unit.Nodes(Procedure).LastChild).Kind = NODE_LIBRARY) Then Exit Function
+    End If
+  End If
+  CheckFunctionName = False
+  Select Case Unit.Nodes(Node).Kind
+    Case NODE_ENUM
+      Token = Unit.Nodes(Node).Extra
+      Kind = "an Enum"
+    Case NODE_CONST
+      Token = Unit.Nodes(Node).Token
+      If (Unit.Nodes(Node).Record <> 0) Then Kind = "a member of an Enum" Else Kind = "a constant"
+    Case Else
+      Token = Unit.Nodes(Node).Token
+      If IsParameter(Unit, Node) Then Kind = "a parameter" Else Kind = "a variable"
+  End Select
+  Folded = TokenFolded(Unit, Token)
+  If IsLanguageFunction(Folded) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is the name of one of the language's functions; " & Kind & _
+      " cannot have a function's name (only a Sub or Function of the program's own can). Give it another name."
+    Exit Function
+  End If
+  Found = LookUp(Scope.Procedures, Folded)
+  If (Found <> 0) Then
+    Where = " on line " & CStr(Unit.Tokens(Unit.Nodes(Found).Token).Line)
+  Else
+    Found = LookUp(Scope.Foreign, Folded)
+    If (Found <> 0) Then
+      If IsProcedure(Unit, Found) Then Where = " in " & ModuleOf(Unit, Found) Else Found = 0
+    End If
+  End If
+  If (Found <> 0) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is the name of the " & ProcedureKind(Unit, Found) & Where & "; " & Kind & _
+      " cannot have a function's name. Give it another name."
+    Exit Function
+  End If
+  CheckFunctionName = True
+End Function
+
 'Checks one variable of a Dim, the value of a Function, or a constant: its name is new in Names and its type
 'is known; then adds it to Names. Procedure is the procedure it is in (0 for one of the module).
 Private Function CheckDim(Unit As SourceUnit, Names As NameTable, ByVal Procedure As Long, ByVal Node As Long) As Boolean
@@ -11981,10 +12049,10 @@ End Function
 
 'Returns the order of two String values of constants (-1, 0 or 1), by UTF-16 character, as a program
 'compares them (binary).
-Private Function StringOrder(ByVal First As String, ByVal Second As String) As Long
-  If (First = Second) Then
+Private Function StringOrder(ByVal First As String, ByVal Other As String) As Long
+  If (First = Other) Then
     StringOrder = 0
-  ElseIf (First < Second) Then
+  ElseIf (First < Other) Then
     StringOrder = -1
   Else
     StringOrder = 1

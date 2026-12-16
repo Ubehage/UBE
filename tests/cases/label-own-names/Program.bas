@@ -1,5 +1,5 @@
 Dim Total As Long
-Sub L()
+Sub Bump()
   GoTo L
   Total = 100
 L:
@@ -13,6 +13,6 @@ L:
   V = L + 5
 End Function
 Function Main() As Long
-  L
+  Bump
   Main = V + Total
 End Function

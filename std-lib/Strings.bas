@@ -141,19 +141,19 @@ Private Function StringMake(ByVal Length As LongLong) As LongPtr
   StringMake = (Block + 8)
 End Function
 
-'Returns a new String of two joined (VB6: First & Second).
-Private Function StringJoin(ByVal First As LongPtr, ByVal Second As LongPtr) As LongPtr
+'Returns a new String of two joined (VB6: First & Other).
+Private Function StringJoin(ByVal First As LongPtr, ByVal Other As LongPtr) As LongPtr
   Dim FirstLength As LongLong
   Dim SecondLength As LongLong
   Dim Text As LongPtr
 
   FirstLength = StringLength(First)
-  SecondLength = StringLength(Second)
+  SecondLength = StringLength(Other)
   If ((FirstLength + SecondLength) = 0) Then Exit Function
   Text = StringMake(FirstLength + SecondLength)
   If (Text = 0) Then Err.Raise 7
   If (FirstLength > 0) Then Call PlatformCopy(Text, First, (FirstLength * 2))
-  If (SecondLength > 0) Then Call PlatformCopy((Text + (FirstLength * 2)), Second, (SecondLength * 2))
+  If (SecondLength > 0) Then Call PlatformCopy((Text + (FirstLength * 2)), Other, (SecondLength * 2))
   StringJoin = Text
 End Function
 
@@ -1419,9 +1419,9 @@ Private Function StringPutUnit(ByVal Text As LongPtr, ByVal Start As LongLong, B
   PokeInteger (Text + ((Start - 1) * 2)), Code
 End Function
 
-'Compares two Strings unit by unit (VB6's binary comparison): -1 when First comes before Second, 0 when they
+'Compares two Strings unit by unit (VB6's binary comparison): -1 when First comes before Other, 0 when they
 'are equal, 1 when it comes after. A String that is the start of a longer one comes before it.
-Private Function StringCompare(ByVal First As LongPtr, ByVal Second As LongPtr) As Long
+Private Function StringCompare(ByVal First As LongPtr, ByVal Other As LongPtr) As Long
   Dim FirstLength As LongLong
   Dim SecondLength As LongLong
   Dim Shorter As LongLong
@@ -1430,18 +1430,18 @@ Private Function StringCompare(ByVal First As LongPtr, ByVal Second As LongPtr) 
   Dim UnitB As Long
 
   FirstLength = StringLength(First)
-  SecondLength = StringLength(Second)
+  SecondLength = StringLength(Other)
   If (FirstLength < SecondLength) Then Shorter = FirstLength Else Shorter = SecondLength
   'The first unit that differs: in a long String the system counts the bytes that are the same; else four
   'units at a time while they are the same; then one by one.
-  If (Shorter >= 64) Then Index = ((PlatformCompare(First, Second, (Shorter * 2)) \ 2) And -4)
+  If (Shorter >= 64) Then Index = ((PlatformCompare(First, Other, (Shorter * 2)) \ 2) And -4)
   Do While ((Index + 4) <= Shorter)
-    If (PeekLongLong(First + (Index * 2)) <> PeekLongLong(Second + (Index * 2))) Then Exit Do
+    If (PeekLongLong(First + (Index * 2)) <> PeekLongLong(Other + (Index * 2))) Then Exit Do
     Index = (Index + 4)
   Loop
   Do While (Index < Shorter)
     UnitA = (PeekInteger(First + (Index * 2)) And 65535)
-    UnitB = (PeekInteger(Second + (Index * 2)) And 65535)
+    UnitB = (PeekInteger(Other + (Index * 2)) And 65535)
     If (UnitA <> UnitB) Then
       If (UnitA < UnitB) Then StringCompare = -1 Else StringCompare = 1
       Exit Function
@@ -1605,12 +1605,12 @@ End Function
 'Returns the elements of a String array joined with a space between every two (VB6: Join without its
 'separator). The space is a String of this routine's own: its length, then the character and the 0 after it.
 Private Function StringJoinSpaced(ByVal Place As LongPtr) As LongPtr
-  Dim Space(0 To 1) As LongLong
+  Dim Spaces(0 To 1) As LongLong
   Dim Fault As Long
 
-  Space(0) = 1
-  Space(1) = 32
-  StringJoinSpaced = StringJoinElements(Place, VarPtr(Space(1)), Fault)
+  Spaces(0) = 1
+  Spaces(1) = 32
+  StringJoinSpaced = StringJoinElements(Place, VarPtr(Spaces(1)), Fault)
   If (Fault <> 0) Then Err.Raise Fault
 End Function
 
@@ -2609,20 +2609,20 @@ Private Sub StringFloatDigits(ByVal Field As LongLong, ByVal Mantissa As LongLon
 End Sub
 
 'Gives the product of two Doubles exactly, as High + Low (Dekker's product, no fused multiply-add).
-Private Sub StringTwoProduct(ByVal First As Double, ByVal Second As Double, ByRef High As Double, ByRef Low As Double)
+Private Sub StringTwoProduct(ByVal First As Double, ByVal Other As Double, ByRef High As Double, ByRef Low As Double)
   Dim Big As Double
   Dim FirstHigh As Double
   Dim FirstLow As Double
   Dim SecondHigh As Double
   Dim SecondLow As Double
 
-  High = (First * Second)
+  High = (First * Other)
   Big = (134217729# * First)
   FirstHigh = (Big - (Big - First))
   FirstLow = (First - FirstHigh)
-  Big = (134217729# * Second)
-  SecondHigh = (Big - (Big - Second))
-  SecondLow = (Second - SecondHigh)
+  Big = (134217729# * Other)
+  SecondHigh = (Big - (Big - Other))
+  SecondLow = (Other - SecondHigh)
   Low = (((((FirstHigh * SecondHigh) - High) + (FirstHigh * SecondLow)) + (FirstLow * SecondHigh)) + (FirstLow * SecondLow))
 End Sub
 
@@ -2806,7 +2806,7 @@ Private Sub StringFloatDigitsExact(ByVal Field As LongLong, ByVal Mantissa As Lo
   Dim Total As Long
   Dim Digits(0 To 16) As Long
   Dim Position As Long
-  Dim Width As Long
+  Dim Span As Long
   Dim Place As Long
 
   If (Field = 0) Then
@@ -2870,16 +2870,16 @@ Private Sub StringFloatDigitsExact(ByVal Field As LongLong, ByVal Mantissa As Lo
   'limb has TopDigits of them, every other 9; only the first Used are kept.
   Index = 0
   Position = (Count - 1)
-  Width = TopDigits
+  Span = TopDigits
   Do While (Index < Used)
     Value = Limbs(Position)
-    For Place = (Width - 1) To 0 Step -1
+    For Place = (Span - 1) To 0 Step -1
       If ((Index + Place) <= 16) Then Digits(Index + Place) = (Value Mod 10)
       Value = (Value \ 10)
     Next Place
-    Index = (Index + Width)
+    Index = (Index + Span)
     Position = (Position - 1)
-    Width = 9
+    Span = 9
   Loop
   'Rounded to Precision digits, a 5 up (away from zero, VB6); all nines become 1 and a power of ten more.
   If (Used > Precision) Then

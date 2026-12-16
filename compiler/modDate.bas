@@ -25,7 +25,7 @@ Public Function DateLiteralValue(ByVal Text As String, ByRef Bits As String) As 
   Dim MinuteText As String
   Dim SecondText As String
   Dim Days As Long
-  Dim Hour As Long
+  Dim HourValue As Long
   Dim Rest As String
   Dim HasDate As Boolean
 
@@ -106,25 +106,25 @@ Public Function DateLiteralValue(ByVal Text As String, ByRef Bits As String) As 
     Do While (Right$(Rest, 1) = " ")
       Rest = Left$(Rest, (Len(Rest) - 1))
     Loop
-    Hour = DigitsValue(HourText)
+    HourValue = DigitsValue(HourText)
     If (Len(Rest) = 0) Then
-      If (Hour > 23) Then Hour = -1
+      If (HourValue > 23) Then HourValue = -1
     ElseIf ((Rest = "am") Or (Rest = "pm")) Then
-      If ((Hour < 1) Or (Hour > 12)) Then
-        Hour = -1
-      ElseIf (Hour = 12) Then
-        If (Rest = "am") Then Hour = 0
+      If ((HourValue < 1) Or (HourValue > 12)) Then
+        HourValue = -1
+      ElseIf (HourValue = 12) Then
+        If (Rest = "am") Then HourValue = 0
       ElseIf (Rest = "pm") Then
-        Hour = (Hour + 12)
+        HourValue = (HourValue + 12)
       End If
     Else
       Exit Function
     End If
-    If ((Hour < 0) Or (DigitsValue(MinuteText) > 59) Or (DigitsValue(SecondText) > 59)) Then
+    If ((HourValue < 0) Or (DigitsValue(MinuteText) > 59) Or (DigitsValue(SecondText) > 59)) Then
       DateLiteralValue = "The time in " & Text & " does not exist."
       Exit Function
     End If
-    Bits = DateBits(Days, (((Hour * 3600) + (DigitsValue(MinuteText) * 60)) + DigitsValue(SecondText)))
+    Bits = DateBits(Days, (((HourValue * 3600) + (DigitsValue(MinuteText) * 60)) + DigitsValue(SecondText)))
   Else
     If (Position <= Len(Inner)) Then Exit Function
     Bits = DateBits(Days, 0)
@@ -148,35 +148,35 @@ Public Function DateBits(ByVal Days As Long, ByVal Seconds As Long) As String
 End Function
 
 'Returns the number of days from 1899-12-30 to a day of the Gregorian calendar (year 100 to 9999).
-Public Function DayNumber(ByVal Year As Long, ByVal Month As Long, ByVal Day As Long) As Long
+Public Function DayNumber(ByVal YearValue As Long, ByVal MonthValue As Long, ByVal DayValue As Long) As Long
   Dim Shifted As Long
   Dim DayOfYear As Long
 
   'Years counted from March, so the leap day is the last day of the year (days from 0000-03-01).
-  Shifted = Year
-  If (Month <= 2) Then Shifted = (Shifted - 1)
-  If (Month > 2) Then
-    DayOfYear = ((((153 * (Month - 3)) + 2) \ 5) + (Day - 1))
+  Shifted = YearValue
+  If (MonthValue <= 2) Then Shifted = (Shifted - 1)
+  If (MonthValue > 2) Then
+    DayOfYear = ((((153 * (MonthValue - 3)) + 2) \ 5) + (DayValue - 1))
   Else
-    DayOfYear = ((((153 * (Month + 9)) + 2) \ 5) + (Day - 1))
+    DayOfYear = ((((153 * (MonthValue + 9)) + 2) \ 5) + (DayValue - 1))
   End If
   DayNumber = (((((Shifted * 365) + (Shifted \ 4)) - (Shifted \ 100)) + (Shifted \ 400)) + DayOfYear) - 693899
 End Function
 
 'Tells whether a day exists in a month of a year of the Gregorian calendar.
-Private Function IsDayOfMonth(ByVal Year As Long, ByVal Month As Long, ByVal Day As Long) As Boolean
+Private Function IsDayOfMonth(ByVal YearValue As Long, ByVal MonthValue As Long, ByVal DayValue As Long) As Boolean
   Dim Last As Long
 
-  If ((Month < 1) Or (Month > 12) Or (Day < 1)) Then Exit Function
-  Select Case Month
+  If ((MonthValue < 1) Or (MonthValue > 12) Or (DayValue < 1)) Then Exit Function
+  Select Case MonthValue
     Case 4, 6, 9, 11
       Last = 30
     Case 2
-      If ((((Year Mod 4) = 0) And ((Year Mod 100) <> 0)) Or ((Year Mod 400) = 0)) Then Last = 29 Else Last = 28
+      If ((((YearValue Mod 4) = 0) And ((YearValue Mod 100) <> 0)) Or ((YearValue Mod 400) = 0)) Then Last = 29 Else Last = 28
     Case Else
       Last = 31
   End Select
-  IsDayOfMonth = (Day <= Last)
+  IsDayOfMonth = (DayValue <= Last)
 End Function
 
 'Returns the digits of Text from Position on (and moves Position past them).

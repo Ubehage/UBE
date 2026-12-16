@@ -1659,10 +1659,10 @@ Private Function FormatWindowsDate(Pattern As String, ByVal Days As Long, ByVal 
   Dim Mark As String
   Dim Run As Long
   Dim Found As Long
-  Dim Hour As Long
+  Dim HourValue As Long
   Dim Result As String
 
-  Hour = (Seconds \ 3600)
+  HourValue = (Seconds \ 3600)
   Length = Len(Pattern)
   Position = 1
   Do While (Position <= Length)
@@ -1695,15 +1695,15 @@ Private Function FormatWindowsDate(Pattern As String, ByVal Days As Long, ByVal 
         End If
       Case 103   'g
       Case 72   'H
-        Result = Result & FormatPadded(Hour, Run)
+        Result = Result & FormatPadded(HourValue, Run)
       Case 104   'h
-        Result = Result & FormatPadded(FormatTwelve(Hour), Run)
+        Result = Result & FormatPadded(FormatTwelve(HourValue), Run)
       Case 109   'm
         Result = Result & FormatPadded(((Seconds \ 60) Mod 60), Run)
       Case 115   's
         Result = Result & FormatPadded((Seconds Mod 60), Run)
       Case 116   't
-        If (Hour < 12) Then Mark = MorningMark Else Mark = EveningMark
+        If (HourValue < 12) Then Mark = MorningMark Else Mark = EveningMark
         If (Run = 1) Then Mark = Left$(Mark, 1)
         Result = Result & Mark
       Case 39   ''
@@ -1737,8 +1737,8 @@ Private Function FormatPadded(ByVal Number As Long, ByVal Count As Long) As Stri
 End Function
 
 'Returns an hour of the day (0 to 23) on a 12-hour clock (1 to 12).
-Private Function FormatTwelve(ByVal Hour As Long) As Long
-  FormatTwelve = (Hour Mod 12)
+Private Function FormatTwelve(ByVal HourValue As Long) As Long
+  FormatTwelve = (HourValue Mod 12)
   If (FormatTwelve = 0) Then FormatTwelve = 12
 End Function
 
@@ -1775,7 +1775,7 @@ Private Function FormatDateSection(Section As String, ByVal Number As Double, By
   Dim Run As Long
   Dim Found As Long
   Dim Previous As Long
-  Dim Hour As Long
+  Dim HourValue As Long
   Dim Moment As Date
 
   If Not DateFields(Number, Days, Seconds, CalendarYear, CalendarMonth, CalendarDay) Then
@@ -1783,7 +1783,7 @@ Private Function FormatDateSection(Section As String, ByVal Number As Double, By
     Exit Function
   End If
   Moment = Number
-  Hour = (Seconds \ 3600)
+  HourValue = (Seconds \ 3600)
   Length = Len(Section)
   Twelve = DateCacheTwelve
   'The result is written into OutBuffer (numbers as digits) and made a String once.
@@ -1865,9 +1865,9 @@ Private Function FormatDateSection(Section As String, ByVal Number As Double, By
       Case 104   'h
         If (Run > 2) Then Run = 2
         If Twelve Then
-          FormatOutNumber FormatTwelve(Hour), Run
+          FormatOutNumber FormatTwelve(HourValue), Run
         Else
-          FormatOutNumber Hour, Run
+          FormatOutNumber HourValue, Run
         End If
         Previous = Folded
       Case 110   'n
@@ -1893,7 +1893,7 @@ Private Function FormatDateSection(Section As String, ByVal Number As Double, By
           Run = 1
           FormatOutPart Section, Position, 1
         Else
-          FormatOut FormatAmPmText(Mid$(Section, Position, Run), Hour)
+          FormatOut FormatAmPmText(Mid$(Section, Position, Run), HourValue)
           Previous = Folded
         End If
       Case Else
@@ -2003,15 +2003,15 @@ End Function
 
 'Returns what an AM/PM part writes for an hour (0 to 23): AM/PM "AM" or "PM", A/P "A" or "P", in lower case when
 'the part is written all in lower case (VB6: "Am/pM" writes "AM"); AMPM the PC's designators.
-Private Function FormatAmPmText(ByVal Part As String, ByVal Hour As Long) As String
+Private Function FormatAmPmText(ByVal Part As String, ByVal HourValue As Long) As String
   Select Case Len(Part)
     Case 4
-      If (Hour < 12) Then FormatAmPmText = MorningMark Else FormatAmPmText = EveningMark
+      If (HourValue < 12) Then FormatAmPmText = MorningMark Else FormatAmPmText = EveningMark
       Exit Function
     Case 5
-      If (Hour < 12) Then FormatAmPmText = "AM" Else FormatAmPmText = "PM"
+      If (HourValue < 12) Then FormatAmPmText = "AM" Else FormatAmPmText = "PM"
     Case Else
-      If (Hour < 12) Then FormatAmPmText = "A" Else FormatAmPmText = "P"
+      If (HourValue < 12) Then FormatAmPmText = "A" Else FormatAmPmText = "P"
   End Select
   If (Part = LCase$(Part)) Then FormatAmPmText = LCase$(FormatAmPmText)
 End Function

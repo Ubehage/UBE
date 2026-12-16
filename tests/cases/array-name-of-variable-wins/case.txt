@@ -1,3 +1,0 @@
-# A variable named LBound wins over the built-in one.
-compiler-exit = 0
-program-exit = 6

@@ -38,7 +38,7 @@ Private Declare Function GetProcessHeap Lib "kernel32" () As LongPtr
 Private Declare Function HeapAlloc Lib "kernel32" (ByVal Heap As LongPtr, ByVal Flags As Long, ByVal Bytes As LongPtr) As LongPtr
 Private Declare Function HeapFree Lib "kernel32" (ByVal Heap As LongPtr, ByVal Flags As Long, ByVal Address As LongPtr) As Long
 Private Declare Sub RtlMoveMemory Lib "kernel32" (ByVal Destination As LongPtr, ByVal Source As LongPtr, ByVal Length As LongPtr)
-Private Declare Function RtlCompareMemory Lib "ntdll" (ByVal First As LongPtr, ByVal Second As LongPtr, ByVal Length As LongPtr) As LongPtr
+Private Declare Function RtlCompareMemory Lib "ntdll" (ByVal First As LongPtr, ByVal Other As LongPtr, ByVal Length As LongPtr) As LongPtr
 Private Declare Function GetStdHandle Lib "kernel32" (ByVal Which As Long) As LongPtr
 Private Declare Function GetConsoleMode Lib "kernel32" (ByVal Handle As LongPtr, ByRef Mode As Long) As Long
 Private Declare Function WriteConsoleW Lib "kernel32" (ByVal Handle As LongPtr, ByVal Buffer As LongPtr, ByVal Count As Long, ByRef Written As Long, ByVal Reserved As LongPtr) As Long
@@ -52,8 +52,8 @@ Private Declare Function ReadConsoleInputW Lib "kernel32" (ByVal Handle As LongP
 Private Declare Function GetConsoleScreenBufferInfo Lib "kernel32" (ByVal Handle As LongPtr, ByVal Info As LongPtr) As Long
 Private Declare Function SetConsoleTextAttribute Lib "kernel32" (ByVal Handle As LongPtr, ByVal Attributes As Long) As Long
 Private Declare Function GetLocaleInfoW Lib "kernel32" (ByVal Locale As Long, ByVal Kind As Long, ByVal Data As LongPtr, ByVal Count As Long) As Long
-Private Declare Sub GetLocalTime Lib "kernel32" (ByVal Time As LongPtr)
-Private Declare Function SetLocalTime Lib "kernel32" (ByVal Time As LongPtr) As Long
+Private Declare Sub GetLocalTime Lib "kernel32" (ByVal Place As LongPtr)
+Private Declare Function SetLocalTime Lib "kernel32" (ByVal Place As LongPtr) As Long
 Private Declare Function GetLastError Lib "kernel32" () As Long
 Private Declare Function GetConsoleWindow Lib "kernel32" () As LongPtr
 Private Declare Function AllocConsole Lib "kernel32" () As Long
@@ -104,9 +104,9 @@ Public Sub PlatformCopy(ByVal Destination As LongPtr, ByVal Source As LongPtr, B
   Call RtlMoveMemory(Destination, Source, Length)
 End Sub
 
-'Returns how many bytes at the start of First and Second (Length bytes each) are the same.
-Public Function PlatformCompare(ByVal First As LongPtr, ByVal Second As LongPtr, ByVal Length As LongPtr) As LongPtr
-  PlatformCompare = RtlCompareMemory(First, Second, Length)
+'Returns how many bytes at the start of First and Other (Length bytes each) are the same.
+Public Function PlatformCompare(ByVal First As LongPtr, ByVal Other As LongPtr, ByVal Length As LongPtr) As LongPtr
+  PlatformCompare = RtlCompareMemory(First, Other, Length)
 End Function
 
 'Makes sure the program has somewhere to write and read (Console.Show; owner, 2026-12-13): the console it was

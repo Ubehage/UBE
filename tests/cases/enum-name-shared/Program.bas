@@ -9,7 +9,7 @@ Type T
   A As Long
 End Type
 
-Sub S()
+Sub Say()
   Console.WriteLine "S"
 End Sub
 
@@ -18,7 +18,7 @@ Sub Main()
   Dim F As T
   E = 8
   F.A = 9
-  S
+  Say
   Console.WriteLine A & " " & E & " " & F.A & " " & B
   Other
 End Sub

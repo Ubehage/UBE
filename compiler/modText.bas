@@ -156,6 +156,21 @@ Public Function IsKeyword(ByVal Folded As String) As Boolean
   End Select
 End Function
 
+'Tells whether a lower-case word is one of VB6's reserved words that is not a keyword of IsKeyword: a statement
+'or keyword of the language (Open, Print, Close, DefInt, Empty). VB6 refuses them as names (measured
+'2026-12-16), so a program cannot name anything of its own so (the library may: its Console has a Close). The
+'language's functions VB6 refuses as names (Abs, CLng, UBound) are not among them: a program's own Function or
+'Sub may have their names (the checks keep other names off every function's name); the methods of objects
+'(Circle, PSet, Scale) neither (owner, 2026-12-16).
+Public Function IsReservedWord(ByVal Folded As String) As Boolean
+  Select Case Folded
+    Case "addressof", "any", "attribute", "cdecl", "close", "decimal", "defbool", "defbyte", "defcur", "defdate", _
+         "defdbl", "defdec", "defint", "deflng", "defobj", "defsng", "defstr", "defvar", "empty", "input", "lock", _
+         "null", "open", "print", "put", "seek", "shared", "spc", "tab", "unlock", "write"
+      IsReservedWord = True
+  End Select
+End Function
+
 'Tells whether a lower-case word is the name of a procedure of VB6's library (VBA's modules Conversion,
 'DateTime, FileSystem, Financial, Information, Interaction, Math and Strings, read from VB6's type library in
 'msvbvm60.dll, 2026-12-12), a constant of its module Constants, or one of its statements Close, Load and
@@ -181,6 +196,21 @@ Public Function IsVB6LibraryName(ByVal Folded As String) As Boolean
          "objptr", "close", "load", "unload", "vbobjecterror", "vbnullstring", "vbnullchar", "vbcrlf", "vbnewline", _
          "vbcr", "vblf", "vbback", "vbformfeed", "vbtab", "vbverticaltab"
       IsVB6LibraryName = True
+  End Select
+End Function
+
+'Tells whether a lower-case word is the name of one of the language's own procedures: VB6's (IsVB6LibraryName,
+'without its constants vbCrLf and the like) or UBE's built-ins (LBound, UBound, the Peeks and Pokes, AscA, ChrA,
+'CLng128, CLngLng, WasError, LastDllError). Only a Function or Sub may have such a name (owner, 2026-12-16:
+'"I don't want variables or constants or others to use the same name as a function.").
+Public Function IsLanguageFunction(ByVal Folded As String) As Boolean
+  Select Case Folded
+    Case "lbound", "ubound", "asca", "chra", "clng128", "clnglng", "waserror", "lastdllerror", "peekbyte", _
+         "peekinteger", "peeklong", "peeklonglong", "peeklongptr", "pokebyte", "pokeinteger", "pokelong", _
+         "pokelonglong", "pokelongptr"
+      IsLanguageFunction = True
+    Case Else
+      If (Left$(Folded, 2) <> "vb") Then IsLanguageFunction = IsVB6LibraryName(Folded)
   End Select
 End Function
 

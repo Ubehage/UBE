@@ -639,14 +639,14 @@ Public Function NodeAfter(Unit As SourceUnit, ByVal Node As Long) As Long
   NodeAfter = Node
 End Function
 
-'Gives a node that was made without a parent its children (Second is 0 for one child).
-Public Sub SetChildren(Unit As SourceUnit, ByVal Node As Long, ByVal First As Long, ByVal Second As Long)
+'Gives a node that was made without a parent its children (Other is 0 for one child).
+Public Sub SetChildren(Unit As SourceUnit, ByVal Node As Long, ByVal First As Long, ByVal Other As Long)
   Unit.Nodes(Node).FirstChild = First
-  If (Second = 0) Then
+  If (Other = 0) Then
     Unit.Nodes(Node).LastChild = First
   Else
-    Unit.Nodes(First).NextSibling = Second
-    Unit.Nodes(Node).LastChild = Second
+    Unit.Nodes(First).NextSibling = Other
+    Unit.Nodes(Node).LastChild = Other
   End If
 End Sub
 

@@ -104,29 +104,29 @@ Public Function Weekday(ByVal D As Date, Optional ByVal FirstDayOfWeek As Long =
 End Function
 
 'Returns the Date of a day (VB6: DateSerial): months over 12 or below 1 are counted into the year first, then
-'Day - 1 days are added to the first of that month (DateSerial(2026, 13, 0) is 2026-12-31). The year is taken
+'DayValue - 1 days are added to the first of that month (DateSerial(2026, 13, 0) is 2026-12-31). The year is taken
 'as written (owner, 2026-12-11; VB6 reads 0 to 99 by a setting of the PC): a year below 100 or above 9999 after
 'the months, or a day outside the dates, is error 5.
-Public Function DateSerial(ByVal Year As Integer, ByVal Month As Integer, ByVal Day As Integer) As Date
+Public Function DateSerial(ByVal YearValue As Integer, ByVal MonthValue As Integer, ByVal DayValue As Integer) As Date
   Dim Months As Long
   Dim CalendarYear As Long
   Dim CalendarMonth As Long
   Dim Days As Long
 
-  Months = ((Year * 12) + (Month - 1))
+  Months = ((YearValue * 12) + (MonthValue - 1))
   CalendarYear = (Months \ 12)
   If ((Months Mod 12) < 0) Then CalendarYear = (CalendarYear - 1)
   CalendarMonth = ((Months - (CalendarYear * 12)) + 1)
   If ((CalendarYear < 100) Or (CalendarYear > 9999)) Then Err.Raise 5
-  Days = (DateDayNumber(CalendarYear, CalendarMonth, 1) + (Day - 1))
+  Days = (DateDayNumber(CalendarYear, CalendarMonth, 1) + (DayValue - 1))
   If ((Days < -657434) Or (Days > 2958465)) Then Err.Raise 5
   DateSerial = Days
 End Function
 
 'Returns the Date of a time (VB6: TimeSerial): all its seconds divided by 86400, so it may be over a day or
 'below 0 (TimeSerial(-1, 0, 0) is -0.04166..., as in VB6).
-Public Function TimeSerial(ByVal Hour As Integer, ByVal Minute As Integer, ByVal Second As Integer) As Date
-  TimeSerial = ((((Hour * 3600) + (Minute * 60)) + Second) / 86400)
+Public Function TimeSerial(ByVal HourValue As Integer, ByVal MinuteValue As Integer, ByVal SecondValue As Integer) As Date
+  TimeSerial = ((((HourValue * 3600) + (MinuteValue * 60)) + SecondValue) / 86400)
 End Function
 
 'Returns a value as a Date (VB6: CDate): a number as it is (error 6 outside the dates), a String read as ISO

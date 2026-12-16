@@ -87,7 +87,7 @@ Private Sub ConsoleWriteUtf8(ByRef Text As String, ByVal LineEnd As Boolean)
   Dim Which As Long
   Dim Code As Long
   Dim First As Long
-  Dim Second As Long
+  Dim Other As Long
   Dim Used As Long
 
   For Part = 1 To 2
@@ -109,7 +109,7 @@ Private Sub ConsoleWriteUtf8(ByRef Text As String, ByVal LineEnd As Boolean)
         Unit = (Units(Index) And &HFFFF&)
         'At most two characters come of one unit: a lone high surrogate before it, and the unit itself.
         First = -1
-        Second = -1
+        Other = -1
         If (High <> 0) And (Unit >= &HDC00&) And (Unit <= &HDFFF&) Then
           First = (&H10000 + ((High - &HD800&) * 1024) + (Unit - &HDC00&))
           High = 0
@@ -119,13 +119,13 @@ Private Sub ConsoleWriteUtf8(ByRef Text As String, ByVal LineEnd As Boolean)
           If (Unit >= &HD800&) And (Unit <= &HDBFF&) Then
             High = Unit
           ElseIf (Unit >= &HDC00&) And (Unit <= &HDFFF&) Then
-            Second = &HFFFD&
+            Other = &HFFFD&
           Else
-            Second = Unit
+            Other = Unit
           End If
         End If
         For Which = 1 To 2
-          If (Which = 1) Then Code = First Else Code = Second
+          If (Which = 1) Then Code = First Else Code = Other
           If (Code >= 0) Then
             If (Code < &H80&) Then
               Bytes(Used) = Code

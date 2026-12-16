@@ -53,16 +53,16 @@ End Sub
 
 Private Sub Row(ByVal F As String)
   Dim V As Variant
-  Dim N As Variant
+  Dim NullValue As Variant
   Dim S As String
 
-  N = Null
+  NullValue = Null
   S = "D """ & F & """"
   S = S & " | ab " & FV("ab", F)
   S = S & " | abcdefg " & FV("abcdefg", F)
   S = S & " | empty-str " & FV("", F)
   S = S & " | 123 " & FV(123, F)
-  S = S & " | Null " & FV(N, F)
+  S = S & " | Null " & FV(NullValue, F)
   S = S & " | Empty " & FV(V, F)
   S = S & " | AbC dE " & FV("AbC dE", F)
   S = S & " | -1.5 " & FV(CDbl(-1.5), F)

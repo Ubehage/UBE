@@ -5,7 +5,7 @@ END
 Attribute VB_Name = "Thing"
 Option Explicit
 
-Public Count As Long
+Public Tally As Long
 
 Public Sub SetIt(ParamArray P())
   P(0) = 42

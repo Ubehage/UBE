@@ -46,7 +46,7 @@ End Function
 Sub Main()
   Dim A As Big
   Dim B As Big
-  Dim Round As Long
+  Dim Pass As Long
   Dim Total As Double
 
   Console.Show
@@ -57,8 +57,8 @@ Sub Main()
   Console.WriteLine "copy " & CStr(B.Head) & " " & B.Name & " " & CStr(B.Values(5)) & " " & CStr(B.Values(COUNT)) & " " & CStr(B.Tail)
   Console.WriteLine "sum " & CStr(Sum(B))
   Console.WriteLine "depth " & CStr(Depth(1)) & " " & CStr(Calls)
-  For Round = 1 To 2000
+  For Pass = 1 To 2000
     Total = Depth(39)
-  Next Round
+  Next Pass
   Console.WriteLine "rounds " & CStr(Total) & " " & CStr(Calls)
 End Sub
