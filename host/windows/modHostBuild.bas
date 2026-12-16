@@ -203,10 +203,11 @@ Private Function HeapIR() As String
   HeapIR = Text
 End Function
 
-'Makes the program OutputPath from its IR: a console program (IsConsole: it uses the console it is started in,
+'Makes the program OutputPath from its IR, the texts in IRParts one after the other (never joined into one String:
+'HostWriteTextParts): a console program (IsConsole: it uses the console it is started in,
 'or Windows gives it one) or a windowed one (no console until it opens one). Returns 0, or EXIT_CANNOT_RUN or
 'EXIT_INTERNAL_ERROR with the reason in Problem. Its temporary files are always removed.
-Public Function HostMakeProgram(ByVal IRText As String, ByVal OutputPath As String, ByVal IsConsole As Boolean, ByRef Problem As String) As Long
+Public Function HostMakeProgram(IRParts() As String, ByVal OutputPath As String, ByVal IsConsole As Boolean, ByRef Problem As String) As Long
   Dim ToolFolder As String
   Dim TempFolder As String
 
@@ -222,7 +223,7 @@ Public Function HostMakeProgram(ByVal IRText As String, ByVal OutputPath As Stri
     HostMakeProgram = EXIT_CANNOT_RUN
     Exit Function
   End If
-  HostMakeProgram = BuildInFolder(IRText, OutputPath, IsConsole, ToolFolder, TempFolder, Problem)
+  HostMakeProgram = BuildInFolder(IRParts, OutputPath, IsConsole, ToolFolder, TempFolder, Problem)
   HostDeleteFile TempFolder & "program.ll"
   HostDeleteFile TempFolder & "program.obj"
   HostDeleteFile TempFolder & "kernel32.def"
@@ -231,11 +232,11 @@ Public Function HostMakeProgram(ByVal IRText As String, ByVal OutputPath As Stri
 End Function
 
 'Runs the LLVM tools in TempFolder. Returns 0, or an exit code with the reason in Problem.
-Private Function BuildInFolder(ByVal IRText As String, ByVal OutputPath As String, ByVal IsConsole As Boolean, ByVal ToolFolder As String, ByVal TempFolder As String, ByRef Problem As String) As Long
+Private Function BuildInFolder(IRParts() As String, ByVal OutputPath As String, ByVal IsConsole As Boolean, ByVal ToolFolder As String, ByVal TempFolder As String, ByRef Problem As String) As Long
   Dim ErrorCode As Long
   Dim Subsystem As String
 
-  ErrorCode = HostWriteTextFile(TempFolder & "program.ll", IRText)
+  ErrorCode = HostWriteTextParts(TempFolder & "program.ll", IRParts)
   If (ErrorCode = 0) Then ErrorCode = HostWriteTextFile(TempFolder & "kernel32.def", "LIBRARY kernel32.dll" & vbLf & "EXPORTS" & vbLf & "ExitProcess" & vbLf & _
     "LoadLibraryW" & vbLf & "GetProcAddress" & vbLf & "GetLastError" & vbLf & "AddVectoredExceptionHandler" & vbLf & "GetProcessHeap" & vbLf & "HeapAlloc" & vbLf & "HeapFree" & vbLf)
   If (ErrorCode <> 0) Then

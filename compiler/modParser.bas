@@ -201,6 +201,21 @@ Private Sub ParseTopLevel(Unit As SourceUnit, ByRef AfterProcedure As Boolean)
   End If
 End Sub
 
+'Records an error and returns True when Token, inside a procedure, starts what belongs at the top of a module:
+'a Declare, a Type or an Enum (VB6: Invalid inside procedure).
+Private Function RefuseModuleOnly(Unit As SourceUnit, ByVal Token As Long) As Boolean
+  If TokenIs(Unit, Token, "declare") Then
+    SetErrorAt Unit, Token, "A Declare cannot be inside a procedure; it belongs before the first Sub or Function of the module."
+  ElseIf TokenIs(Unit, Token, "type") Then
+    SetErrorAt Unit, Token, "A Type cannot be inside a procedure; it belongs before the first Sub or Function of the module (VB6: Invalid inside procedure)."
+  ElseIf TokenIs(Unit, Token, "enum") Then
+    SetErrorAt Unit, Token, "An Enum cannot be inside a procedure; it belongs before the first Sub or Function of the module (VB6: Invalid inside procedure)."
+  Else
+    Exit Function
+  End If
+  RefuseModuleOnly = True
+End Function
+
 'Returns how many of the words Public, Private and Static (Public or Private once, Static once) come before
 'Sub, Function or Property Get, Let or Set from Token on, or -1 when none of them follows.
 Private Function ProcedureWords(Unit As SourceUnit, ByVal Token As Long) As Long
@@ -536,8 +551,12 @@ Private Sub ParseStatements(Unit As SourceUnit, ByVal Node As Long, ByVal StartT
         SetErrorAt Unit, Token, "This End does not match " & Title & "; End " & Kind & " was expected."
       End If
       Exit Sub
-    ElseIf (IsScopeWord(Unit, Token) And (TokenIs(Unit, (Token + 1), "const") Or TokenIs(Unit, (Token + 1), "dim") Or (TokenIs(Unit, (Token + 1), "static") And (ProcedureWords(Unit, Token) < 0)))) Then
-      SetErrorAt Unit, Token, TokenText(Unit, Token) & " cannot be used inside a procedure: what a procedure declares is its own (VB6: Invalid attribute in Sub or Function)."
+    ElseIf (IsScopeWord(Unit, Token) And (ProcedureWords(Unit, Token) < 0)) Then
+      'Public, Private or Global in front of what is not a procedure: a Declare, Type or Enum belongs at the
+      'module's top, anything else is a declaration of the procedure's own (VB6, measured 2026-12-16).
+      If Not RefuseModuleOnly(Unit, (Token + 1)) Then
+        SetErrorAt Unit, Token, TokenText(Unit, Token) & " cannot be used inside a procedure: what a procedure declares is its own (VB6: Invalid attribute in Sub or Function)."
+      End If
       Exit Sub
     ElseIf (TokenIs(Unit, Token, "sub") Or TokenIs(Unit, Token, "function") Or IsPropertyStart(Unit, Token) Or TokenIs(Unit, Token, "public") Or _
       TokenIs(Unit, Token, "private") Or (ProcedureWords(Unit, Token) > 0)) Then
@@ -613,6 +632,10 @@ Private Sub ParseDeclare(Unit As SourceUnit, ByVal StartToken As Long)
     End If
     AliasToken = TakeToken(Unit)
     EntryToken = AliasToken
+  End If
+  If TokenIs(Unit, Unit.Cursor, "cdecl") Then
+    SetErrorAt Unit, Unit.Cursor, "CDecl comes before Lib, as in Declare Function F CDecl Lib ""x.dll"" () As Long (VB6: Expected: end of statement)."
+    Exit Sub
   End If
   If Not IsAsciiToken(Unit, EntryToken) Then
     SetErrorAt Unit, EntryToken, "The name of a procedure in a DLL can only have ASCII characters; give the name it has in the DLL with Alias."
@@ -719,6 +742,7 @@ Private Sub ParseType(Unit As SourceUnit, ByVal StartToken As Long)
     'The type: a name, or <module>.<name> for a Public Type of another module.
     Unit.Cursor = (Unit.Cursor + 1)
     If Not ParseTypeName(Unit, Member) Then Exit Sub
+    If RefuseFixedLengthString(Unit, Member) Then Exit Sub
     If ((Unit.Tokens(Unit.Cursor).Kind <> TOKEN_END_OF_LINE) And (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_END_OF_FILE)) Then
       ReportInsideType Unit, Unit.Cursor
       Exit Sub
@@ -1914,18 +1938,7 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
     SetErrorAt Unit, Unit.Cursor, "This Then has no If before it."
     Exit Sub
   End If
-  If TokenIs(Unit, Unit.Cursor, "declare") Then
-    SetErrorAt Unit, Unit.Cursor, "A Declare cannot be inside a procedure; it belongs before the first Sub or Function of the module."
-    Exit Sub
-  End If
-  If TokenIs(Unit, Unit.Cursor, "type") Then
-    SetErrorAt Unit, Unit.Cursor, "A Type cannot be inside a procedure; it belongs before the first Sub or Function of the module (VB6: Invalid inside procedure)."
-    Exit Sub
-  End If
-  If TokenIs(Unit, Unit.Cursor, "enum") Then
-    SetErrorAt Unit, Unit.Cursor, "An Enum cannot be inside a procedure; it belongs before the first Sub or Function of the module (VB6: Invalid inside procedure)."
-    Exit Sub
-  End If
+  If RefuseModuleOnly(Unit, Unit.Cursor) Then Exit Sub
   If TokenIs(Unit, Unit.Cursor, "goto") Then
     ParseGoTo Unit, Container
     Exit Sub
@@ -1941,7 +1954,9 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
   If TokenIs(Unit, Unit.Cursor, "call") Then
     Call TakeToken(Unit)
     Token = Unit.Cursor
-    If ((Unit.Tokens(Token).Kind <> TOKEN_NAME) Or TokenIsKeyword(Unit, Token)) Then
+    If (TokenIs(Unit, Token, "error") And SymbolIs(Unit, (Token + 1), "(")) Then
+      'Call Error(n): the library's Error(n), its text thrown away, as VB6 takes it (measured 2026-12-16).
+    ElseIf ((Unit.Tokens(Token).Kind <> TOKEN_NAME) Or TokenIsKeyword(Unit, Token)) Then
       SetErrorAt Unit, Token, "The name of a Sub or Function was expected after Call."
       Exit Sub
     End If
@@ -2021,6 +2036,9 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
     ParseCallStatement Unit, Container, False
   ElseIf (TokenIs(Unit, Token, "len") Or TokenIs(Unit, Token, "lenb")) Then
     SetErrorAt Unit, Token, TokenText(Unit, Token) & " gives a value; it cannot be a statement or be set (VB6: Syntax error)."
+  ElseIf TokenIs(Unit, Token, "date") Then
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " gives a value; it cannot be a statement (VB6: Invalid use of property). Use its value, as in X = " & _
+      TokenText(Unit, Token) & "."
   ElseIf (Unit.Tokens(Token).Kind = TOKEN_NAME) Then
     SetErrorAt Unit, Token, """" & TokenText(Unit, Token) & """ is not supported yet."
   Else
@@ -3041,6 +3059,7 @@ Private Sub ParseDim(Unit As SourceUnit, ByVal Procedure As Long, ByVal IsStatic
         Unit.Nodes(Node).MadeAtUse = 1
       End If
       If Not ParseTypeName(Unit, Node) Then Exit Sub
+      If RefuseFixedLengthString(Unit, Node) Then Exit Sub
     Else
       UseDefaultType Unit, Node, Unit.Nodes(Node).Token
     End If
@@ -3289,6 +3308,16 @@ Private Function ParseTypeName(Unit As SourceUnit, ByVal Node As Long) As Boolea
   Unit.Nodes(Node).Extra = Last
   Unit.Cursor = (Last + 1)
   ParseTypeName = True
+End Function
+
+'Records an error and returns True when a Dim's or Type member's type (just parsed into Node) is String followed
+'by *: a fixed-length String, which VB6 has there and UBE not yet.
+Private Function RefuseFixedLengthString(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If (Unit.Nodes(Node).Qualifier <> 0) Then Exit Function
+  If Not TokenIs(Unit, Unit.Nodes(Node).Extra, "string") Then Exit Function
+  If Not SymbolIs(Unit, Unit.Cursor, "*") Then Exit Function
+  SetErrorAt Unit, Unit.Cursor, "A fixed-length String (String * 10) is not supported yet."
+  RefuseFixedLengthString = True
 End Function
 
 'Parses Const <name> [As <type>] = <expression> [, ...]; the cursor is on Const. Each constant becomes a

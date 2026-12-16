@@ -317,6 +317,43 @@ Public Function HostWriteTextFile(ByVal Path As String, ByVal Text As String) As
   HostWriteTextFile = HostWriteFile(Path, Bytes, Count)
 End Function
 
+'Writes the texts in Parts, one after the other, to a file as UTF-8, replacing it, without joining them into one
+'String: a long program's IR is pieces of tens of MB, and each joined copy costs that much again of the 32-bit
+'seed's 2 GB (a program of 2000 Functions failed with "Out of string space", 2026-12-16). Each piece is converted
+'straight into its place in the bytes. Returns 0 or the system's error code.
+Public Function HostWriteTextParts(ByVal Path As String, Parts() As String) As Long
+  Dim Bytes() As Byte
+  Dim Count As Long
+  Dim Index As Long
+  Dim Size As Long
+  Dim Offset As Long
+
+  For Index = LBound(Parts) To UBound(Parts)
+    If (Len(Parts(Index)) > 0) Then
+      Size = WideCharToMultiByte(CP_UTF8, 0&, StrPtr(Parts(Index)), Len(Parts(Index)), 0&, 0&, 0&, 0&)
+      If (Size <= 0) Then
+        HostWriteTextParts = Err.LastDllError
+        Exit Function
+      End If
+      Count = (Count + Size)
+    End If
+  Next Index
+  If (Count > 0) Then
+    ReDim Bytes(0 To (Count - 1)) As Byte
+    For Index = LBound(Parts) To UBound(Parts)
+      If (Len(Parts(Index)) > 0) Then
+        Size = WideCharToMultiByte(CP_UTF8, 0&, StrPtr(Parts(Index)), Len(Parts(Index)), VarPtr(Bytes(Offset)), (Count - Offset), 0&, 0&)
+        If (Size <= 0) Then
+          HostWriteTextParts = Err.LastDllError
+          Exit Function
+        End If
+        Offset = (Offset + Size)
+      End If
+    Next Index
+  End If
+  HostWriteTextParts = HostWriteFile(Path, Bytes, Offset)
+End Function
+
 'Converts bytes in the machine's code page into text.
 Public Function HostCodePageToText(Bytes() As Byte, ByVal Count As Long) As String
   Dim Length As Long

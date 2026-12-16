@@ -1725,7 +1725,9 @@ Private Function FindRecordType(Unit As SourceUnit, ByVal Qualifier As Long, ByV
     Loop
   Next Pass
   If (Found = 0) Then
-    If (Qualifier <> 0) Then
+    If ReportVB6ClassNotSupportedYet(Unit, Qualifier, Token) Then
+      'Recorded.
+    ElseIf (Qualifier <> 0) Then
       SetErrorAt Unit, Token, "There is no Public Type """ & TokenText(Unit, Token) & """ in a module called " & TokenText(Unit, Qualifier) & "."
     ElseIf IsTypeNotSupportedYet(TokenFolded(Unit, Token)) Then
       SetErrorAt Unit, Token, "The type " & TokenText(Unit, Token) & " is not supported yet."
@@ -3112,6 +3114,7 @@ Private Function ResolveType(Unit As SourceUnit, ByVal Node As Long, ByVal TypeT
     'or String, Invalid use of New keyword for Object, A module is not a valid type).
     If (Unit.Nodes(Node).Qualifier = 0) Then Record = FindClassNode(Unit, TypeToken)
     If (Record = 0) Then
+      If ReportVB6ClassNotSupportedYet(Unit, Unit.Nodes(Node).Qualifier, TypeToken) Then Exit Function
       SetErrorAt Unit, TypeToken, "As New makes an object of a class of the program (Class= in its project); " & TokenText(Unit, TypeToken) & " is no such class."
       Exit Function
     End If
@@ -3881,12 +3884,12 @@ Private Function CheckSelectValue(Unit As SourceUnit, Scope As NameScope, ByVal 
     If (Unit.Nodes(SelectNode).Size = 1) Then
       If Not IsStringNode(Unit, Top) Then
         SetErrorAt Unit, ExpressionStart(Unit, Top), "This Select Case compares Strings; this Case is a number (VB6 would compare them when the " & _
-          "program runs, LANGUAGE.md). Write it as a String (""5"")."
+          "program runs). Write it as a String (""5"")."
         Exit Function
       End If
     ElseIf IsStringNode(Unit, Top) Then
       SetErrorAt Unit, ExpressionStart(Unit, Top), "This Select Case compares numbers; this Case is a String (VB6 would compare them when the " & _
-        "program runs, LANGUAGE.md)."
+        "program runs)."
       Exit Function
     End If
     If (IsFloatType(Unit.Nodes(Unit.Nodes(SelectNode).Extra).Numeric) Or (Unit.Nodes(Unit.Nodes(SelectNode).Extra).Numeric = TYPE_CURRENCY)) Then
@@ -4688,6 +4691,7 @@ Private Function CheckTypeOf(Unit As SourceUnit, ByVal Node As Long, Kinds() As 
   If Not TokenIs(Unit, Unit.Nodes(Node).Extra, "object") Then
     Found = FindClassNode(Unit, Unit.Nodes(Node).Extra)
     If (Found = 0) Then
+      If ReportVB6ClassNotSupportedYet(Unit, 0, Unit.Nodes(Node).Extra) Then Exit Function
       SetErrorAt Unit, Unit.Nodes(Node).Extra, "There is no class called """ & TokenText(Unit, Unit.Nodes(Node).Extra) & """; TypeOf ... Is names a class " & _
         "of the program (Class= in its project) or Object."
       Exit Function
@@ -4876,6 +4880,17 @@ Private Function FindClassNode(Unit As SourceUnit, ByVal Token As Long) As Long
     End If
     Node = Unit.Nodes(Node).NextSibling
   Loop
+End Function
+
+'Records "not supported yet" and returns True when a type's name that the program does not have is a class VB6
+'has built in: Collection, also as VBA.Collection (Qualifier is the token in front of it, or 0).
+Private Function ReportVB6ClassNotSupportedYet(Unit As SourceUnit, ByVal Qualifier As Long, ByVal Token As Long) As Boolean
+  If Not TokenIs(Unit, Token, "collection") Then Exit Function
+  If (Qualifier <> 0) Then
+    If Not TokenIs(Unit, Qualifier, "vba") Then Exit Function
+  End If
+  SetErrorAt Unit, Token, "VB6's Collection is not supported yet."
+  ReportVB6ClassNotSupportedYet = True
 End Function
 
 'Gives Target a NODE_CLASS for the class Source (a class of the program, Source may be Target itself), so
@@ -7449,17 +7464,20 @@ End Function
 
 'Tells whether a call statement (Token: its name) of a library procedure (Procedure) may stand: VB6's intrinsic
 'conversions and Abs, Sgn, Int, Fix cannot (Syntax error), nor Now, Time and Timer (Invalid use of property;
-'VB6 measured 2026-12-13, with and without Call; owner: "I think UBE should keep the same rule"). Returns False
-'after recording an error.
+'VB6 measured 2026-12-13, with and without Call; owner: "I think UBE should keep the same rule"); since
+'2026-12-16 also Array (Syntax error), Date$ and Time$ (Invalid use of property; VB6 measured that day; Call
+'Date$() is a Syntax error there) and UBE's CLng128 with the other conversions. The library's procedure has its
+'own name (DateTodayText for Date$, AddLibraryAliases); the message names what the program wrote. Returns
+'False after recording an error.
 Private Function CheckLibraryStatement(Unit As SourceUnit, ByVal Token As Long, ByVal Procedure As Long) As Boolean
   Dim Name As String
 
-  Name = TokenText(Unit, Unit.Nodes(Procedure).Extra)
-  Select Case FoldName(Name)
-    Case "cbool", "cbyte", "ccur", "cdate", "cdbl", "cint", "csng", "cvar", "clnglng", "abs", "sgn", "int", "fix"
+  Name = TokenText(Unit, Token)
+  Select Case TokenFolded(Unit, Unit.Nodes(Procedure).Extra)
+    Case "cbool", "cbyte", "ccur", "cdate", "cdbl", "cint", "csng", "cvar", "clnglng", "clng128", "abs", "sgn", "int", "fix", "array"
       SetErrorAt Unit, Token, Name & " gives a value; it cannot be a statement (VB6: Syntax error). Use its value, as in X = " & Name & "(...)."
       Exit Function
-    Case "now", "time", "timer"
+    Case "now", "time", "timer", "datetodaytext", "dateclocktext"
       SetErrorAt Unit, Token, Name & " gives a value; it cannot be a statement (VB6: Invalid use of property). Use its value, as in X = " & Name & "."
       Exit Function
   End Select
@@ -8228,19 +8246,11 @@ Private Function IsVariantParameterArgument(Unit As SourceUnit, Scope As NameSco
   End If
 End Function
 
-'Returns the parameter that a name or call (Node, in an expression that ends at Top), alone and without
-'parentheses around it, is an argument for, in a call of a procedure of the program or the library (its
-'module's name may be before it, Module2.Fill A); 0 when it is no such argument.
-Private Function ArgumentParameter(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long, ByVal Top As Long) As Long
+'Returns the call (a NODE_CALL) that a name or call (Node, in an expression that ends at Top) is alone and
+'without parentheses around it an argument of, or 0.
+Private Function ArgumentCall(Unit As SourceUnit, ByVal Node As Long, ByVal Top As Long) As Long
   Dim Argument As Long
   Dim Last As Long
-  Dim CallNode As Long
-  Dim Position As Long
-  Dim Item As Long
-  Dim Found As Long
-  Dim Parameter As Long
-  Dim Member As Long
-  Dim Offset As Long
 
   If Not IsWholeArgument(Unit, Node, Top) Then Exit Function
   Argument = (Node + 1)
@@ -8250,9 +8260,52 @@ Private Function ArgumentParameter(Unit As SourceUnit, Scope As NameScope, ByVal
     Last = Unit.Nodes(Last).NextSibling
   Loop
   If ((Last + 1) > Top) Then Exit Function
-  CallNode = (Last + 1)
-  If (Unit.Nodes(CallNode).Kind <> NODE_CALL) Then Exit Function
-  If (Unit.Nodes(CallNode).Extra <> 0) Then Exit Function
+  If (Unit.Nodes(Last + 1).Kind <> NODE_CALL) Then Exit Function
+  If (Unit.Nodes(Last + 1).Extra <> 0) Then Exit Function
+  ArgumentCall = (Last + 1)
+End Function
+
+'Records that a call a whole array is an argument of (CallNode, or 0) names nothing the program, the language or
+'the library has, and returns True then: the name is what is wrong, not the array (V = Filter(A, "a") before UBE
+'has Filter said "A is an array"). Asks what the call's own check asks, in its order (the array-bound tests, the
+'string functions, the memory functions, a variable, a procedure), so a known name keeps the array's message.
+Private Function ReportUnknownCallee(Unit As SourceUnit, Scope As NameScope, ByVal CallNode As Long) As Boolean
+  Dim Token As Long
+  Dim TypeCode As Long
+
+  If (CallNode = 0) Then Exit Function
+  If (Unit.Nodes(CallNode).Qualifier <> 0) Then Exit Function
+  If (Unit.Nodes(CallNode).Flags = CALL_TARGET) Then Exit Function
+  Token = Unit.Nodes(CallNode).Token
+  If (IsArrayBoundCall(Unit, Scope, CallNode) Or IsWholeArrayTest(Unit, Scope, CallNode)) Then Exit Function
+  If HasError(Unit) Then Exit Function
+  If (StringFunctionOf(Unit, Scope, CallNode) <> 0) Then Exit Function
+  If HasError(Unit) Then Exit Function
+  If (MemoryKind(Unit, Token, TypeCode) <> 0) Then Exit Function
+  If (FindVariable(Unit, Scope, Token) <> 0) Then Exit Function
+  If HasError(Unit) Then Exit Function
+  If (LookUpProcedure(Unit, Scope, Token) <> 0) Then Exit Function
+  If HasError(Unit) Then Exit Function
+  Call FindProcedure(Unit, Scope, Token)
+  ReportUnknownCallee = HasError(Unit)
+End Function
+
+'Returns the parameter that a name or call (Node, in an expression that ends at Top), alone and without
+'parentheses around it, is an argument for, in a call of a procedure of the program or the library (its
+'module's name may be before it, Module2.Fill A); 0 when it is no such argument.
+Private Function ArgumentParameter(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long, ByVal Top As Long) As Long
+  Dim Argument As Long
+  Dim CallNode As Long
+  Dim Position As Long
+  Dim Item As Long
+  Dim Found As Long
+  Dim Parameter As Long
+  Dim Member As Long
+  Dim Offset As Long
+
+  CallNode = ArgumentCall(Unit, Node, Top)
+  If (CallNode = 0) Then Exit Function
+  Argument = (Node + 1)
   Item = Unit.Nodes(CallNode).FirstChild
   Do While ((Item <> 0) And (Item <> Argument))
     Position = (Position + 1)
@@ -8749,12 +8802,12 @@ Private Function CheckStringFunction(Unit As SourceUnit, ByVal CallNode As Long,
       ElseIf IsStringArgument(Which, Position) Then
         If (Kinds(Top) <> VALUE_STRING) Then
           SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " needs a String" & Place & "; this is a number (VB6 would turn it into a String when " & _
-            "the program runs, LANGUAGE.md). Make it a String with &, as in (N & """")."
+            "the program runs). Make it a String with &, as in (N & """")."
           Exit Function
         End If
       ElseIf (Kinds(Top) = VALUE_STRING) Then
         SetErrorAt Unit, ExpressionStart(Unit, Top), Name & " needs a number" & Place & "; this is a String (VB6 would read it as a number when " & _
-          "the program runs, LANGUAGE.md)."
+          "the program runs)."
         Exit Function
       End If
     End If
@@ -9308,7 +9361,7 @@ Private Function CheckMidStatement(Unit As SourceUnit, Scope As NameScope, ByVal
   If Not Ok Then Exit Function
   If Not IsStringNode(Unit, Value) Then
     SetErrorAt Unit, ExpressionStart(Unit, Value), "The " & TokenText(Unit, Unit.Nodes(Unit.Nodes(Statement).Index).Token) & _
-      " statement needs a String to put in; this is a number (VB6 would make it a String when the program runs, LANGUAGE.md). " & _
+      " statement needs a String to put in; this is a number (VB6 would make it a String when the program runs). " & _
       "Make it a String with &, as in (N & """")."
     Exit Function
   End If
@@ -9402,7 +9455,7 @@ Private Function CheckMidTarget(Unit As SourceUnit, ByVal CallNode As Long, Kind
     End If
     If (Kinds(Top) = VALUE_STRING) Then
       SetErrorAt Unit, ExpressionStart(Unit, Top), "The " & Name & " statement needs a number for where to start and how many characters; this is " & _
-        "a String (VB6 would read it as a number when the program runs, LANGUAGE.md)."
+        "a String (VB6 would read it as a number when the program runs)."
       Exit Function
     End If
     Argument = Unit.Nodes(Argument).NextSibling
@@ -9967,6 +10020,8 @@ Private Function CheckVariantReDim(Unit As SourceUnit, Scope As NameScope, ByVal
         If ((TypeFromName(TokenFolded(Unit, Named)) <> TYPE_NONE) Or TokenIs(Unit, Named, "object") Or TokenIs(Unit, Named, "variant") Or _
             (FindEnum(Unit, Scope, Named) <> 0)) Then
           SetErrorAt Unit, Named, "As New needs a class; " & TokenText(Unit, Named) & " is none (VB6: Invalid use of New keyword)."
+        ElseIf ReportVB6ClassNotSupportedYet(Unit, Unit.Nodes(Node).Qualifier, Named) Then
+          'Recorded.
         ElseIf Not HasError(Unit) Then
           SetErrorAt Unit, Named, "There is no class called """ & TokenText(Unit, Named) & """."
         End If
@@ -10263,6 +10318,9 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
               'Passed to an array parameter (CheckArrayArgument).
             ElseIf HasError(Unit) Then
               Exit Function
+            ElseIf ReportUnknownCallee(Unit, Scope, ArgumentCall(Unit, Node, Top)) Then
+              'The call's name is what is wrong.
+              Exit Function
             Else
               If Not HasError(Unit) Then ReportWholeArray Unit, Node, Member
               Exit Function
@@ -10295,6 +10353,7 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
       Case NODE_NEW
         Found = FindClassNode(Unit, Unit.Nodes(Node).Extra)
         If (Found = 0) Then
+          If ReportVB6ClassNotSupportedYet(Unit, 0, Unit.Nodes(Node).Extra) Then Exit Function
           SetErrorAt Unit, Unit.Nodes(Node).Extra, "There is no class called """ & TokenText(Unit, Unit.Nodes(Node).Extra) & """; New makes an object of a class " & _
             "of the program (Class= in its project)."
           Exit Function
@@ -10544,7 +10603,7 @@ Private Function SetValueKind(Unit As SourceUnit, ByVal Node As Long, Kinds() As
       ElseIf ((LeftKind = VALUE_STRING) Or (RightKind = VALUE_STRING)) Then
         If (LeftKind = VALUE_STRING) Then Wrong = Unit.Nodes(Node).FirstChild Else Wrong = Unit.Nodes(Node).LastChild
         SetErrorAt Unit, ExpressionStart(Unit, Wrong), "+ of a String and a number is refused (VB6 would read the String as a number when " & _
-          "the program runs, LANGUAGE.md). Join them with & (""1"" & 5 is ""15"")."
+          "the program runs). Join them with & (""1"" & 5 is ""15"")."
         Exit Function
       End If
     Case NODE_COMPARE
@@ -10553,7 +10612,7 @@ Private Function SetValueKind(Unit As SourceUnit, ByVal Node As Long, Kinds() As
       ElseIf ((LeftKind = VALUE_STRING) Or (RightKind = VALUE_STRING)) Then
         If (LeftKind = VALUE_STRING) Then Wrong = Unit.Nodes(Node).FirstChild Else Wrong = Unit.Nodes(Node).LastChild
         SetErrorAt Unit, ExpressionStart(Unit, Wrong), "Comparing a String with a number is refused (VB6 would read the String as a number " & _
-          "when the program runs, LANGUAGE.md). Compare it with a String (S = ""5"", or S = (N & """"))."
+          "when the program runs). Compare it with a String (S = ""5"", or S = (N & """"))."
         Exit Function
       End If
       Kinds(Node) = VALUE_BOOLEAN

@@ -1,0 +1,3 @@
+# A Select Case on a number refuses a String Case; the message names no document users do not have.
+compiler-exit = 1
+message = {source}(4,10): error: This Select Case compares numbers; this Case is a String (VB6 would compare them when the program runs).

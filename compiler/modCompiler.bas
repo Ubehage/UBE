@@ -28,8 +28,7 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
   Dim Node As Long
   Dim UsesDivide As Boolean
   Dim UsesMemory As Boolean
-  Dim ModulesIR As String
-  Dim IRText As String
+  Dim IRParts() As String
   Dim Problem As String
   Dim LibraryPath As String
   Dim Looked As String
@@ -291,7 +290,10 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
 
   'The IR: every procedure of the program, and of the library those it calls (EmitProgram), whose statements
   'are read and checked then.
-  ModulesIR = EmitProgram(Units, Count, (ModuleCount + 1), UsesDivide, UsesMemory)
+  'The IR stays in four pieces, never joined: each joined copy of a long program's IR costs as much again (the
+  '32-bit seed ran out of its 2 GB with 2000 Functions, 2026-12-16; HostWriteTextParts writes them).
+  ReDim IRParts(1 To 4) As String
+  IRParts(2) = EmitProgram(Units, Count, (ModuleCount + 1), UsesDivide, UsesMemory)
   Index = EmitFailedUnit()
   If (Index <> 0) Then
     CompileProgram = Rejected(Units(Index))
@@ -304,8 +306,10 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
       Exit Function
     End If
   Next Index
-  IRText = EmitShared(UsesDivide) & ModulesIR & vbLf & EmitProgramEnd() & vbLf & HostStartupIR(Units(MainUnit).Nodes(MainNode).Kind = NODE_FUNCTION, UsesMemory)
-  Result = HostMakeProgram(IRText, OutputPath, Project.IsConsole, Problem)
+  IRParts(1) = EmitShared(UsesDivide)
+  IRParts(3) = vbLf & EmitProgramEnd() & vbLf
+  IRParts(4) = HostStartupIR(Units(MainUnit).Nodes(MainNode).Kind = NODE_FUNCTION, UsesMemory)
+  Result = HostMakeProgram(IRParts, OutputPath, Project.IsConsole, Problem)
   If (Result = EXIT_INTERNAL_ERROR) Then
     HostWriteError "Internal error in UBE: " & Problem
   ElseIf (Result <> 0) Then

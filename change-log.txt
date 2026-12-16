@@ -1,5 +1,25 @@
 UBE: list of changes, newest first.
 
+- **0.0.202** (2026-12-16): clearer messages where the old ones misled.
+  - Messages no longer point to a document users do not have: + or a comparison of a String and a number, a
+    Select Case, a built-in function or the Mid statement given a String where a number belongs or the other way.
+  - Public, Private or Global in front of a variable inside a procedure is refused as VB6 refuses it ("Invalid
+    attribute in Sub or Function"), instead of "not supported yet" or "End Sub is missing"; a Type, Enum or
+    Declare with Public or Private inside a procedure gets the same message as without.
+  - CDecl after Lib in a Declare says it belongs before Lib.
+  - A fixed-length String (String * 10) and VB6's Collection say "not supported yet". A class of the program
+    named Collection is used as before.
+  - A whole array given to a function UBE does not have (Filter(A, "a"), or a name nobody has) names the function,
+    not the array.
+  - Built-in functions as statements, as VB6 (measured): Array, Date$ and Time$ are refused, as is CLng128 with the
+    other conversions; Date alone says what VB6 says; Call Error(5) is taken, as Call Error$(5) was.
+  - \ and Mod by a number written out (X Mod 7) divide in place instead of calling UBE's divide routine, so LLVM
+    works out values through them early: a procedure of 2000 such blocks compiles in about a third of the time,
+    and one of 4000, where clang itself crashed ("Internal error ... clang.exe failed"), now compiles.
+  - A large program no longer makes the VB6-built compiler run out of memory ("Internal error 14 in UBE: Out of
+    string space" from about 2000 Functions): the program's LLVM text is written in pieces instead of being
+    joined and copied. 3000 Functions now compile with room to spare.
+
 - **0.0.201** (2026-12-16): long procedures and long chains of procedures compile much faster.
   - A procedure with many Strings made in its statements took time growing with the square of its length in
     LLVM: 2000 such statements took 35 s, now 7 to 12 s. Each String's temporary place is now emptied where its

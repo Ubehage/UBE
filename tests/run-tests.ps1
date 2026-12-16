@@ -14,6 +14,7 @@
 #                    A project (.UBE or .vbp) brings every other file of the case folder with it.
 #   source-name    = <name the source gets when it is copied for the run>                 (default: its own name)
 #   source-prefix  = <file in the case folder> put in front of the source, source-prefix-repeat times
+#   source-prefix-numbered = yes   {n} in each copy of the prefix becomes the copy's number (1, 2, ...)
 #   source-head    = <file in the case folder> put in front of the repeated prefix, once (a long procedure:
 #                    its first lines as the head, a statement as the prefix, its end as the source)
 #   lock-source    = yes     another process holds the source open while the compiler runs
@@ -473,7 +474,16 @@ function Invoke-Case([string]$Folder) {
             $head = [IO.File]::ReadAllBytes((Join-Path $Folder $case['source-head']))
             $stream.Write($head, 0, $head.Length)
         }
-        for ($i = 0; $i -lt $repeat; $i++) { $stream.Write($prefix, 0, $prefix.Length) }
+        if ((Get-Value $case 'source-prefix-numbered' 'no') -eq 'yes') {
+            # Each copy with {n} replaced by its number (1, 2, ...), so the copies can declare names of their own.
+            $prefixText = [Text.Encoding]::UTF8.GetString($prefix)
+            for ($i = 0; $i -lt $repeat; $i++) {
+                $copy = [Text.Encoding]::UTF8.GetBytes($prefixText.Replace('{n}', [string]($i + 1)))
+                $stream.Write($copy, 0, $copy.Length)
+            }
+        } else {
+            for ($i = 0; $i -lt $repeat; $i++) { $stream.Write($prefix, 0, $prefix.Length) }
+        }
         $body = [IO.File]::ReadAllBytes($source)
         $stream.Write($body, 0, $body.Length)
         $stream.Close()
