@@ -507,6 +507,7 @@ Private Function CopyDeclaration(Target As SourceUnit, Source As SourceUnit, ByV
   Else
     Target.Nodes(Copy).Extra = Target.Nodes(Copy).Token
     Target.Nodes(Copy).Accessor = Source.Nodes(Node).Accessor
+    Target.Nodes(Copy).NeedsArgument = Source.Nodes(Node).NeedsArgument
     Child = Source.Nodes(Node).FirstChild
     Do While (Child <> 0)
       If (IsParameter(Source, Child) Or (Child = Source.Nodes(Node).Link)) Then
@@ -4729,6 +4730,7 @@ Private Function CheckHeldMember(Unit As SourceUnit, ByVal Node As Long) As Bool
   Unit.Nodes(Node).LastChild = 0
   Unit.Nodes(Node).Link = Found
   If (Unit.Nodes(Found).Flags <> 0) Then AddDefaultArguments Unit, Node, NextParameter(Unit, Unit.Nodes(Found).FirstChild)
+  If Not CheckArgumentGiven(Unit, Node, Found) Then Exit Function
   CheckHeldMember = True
 End Function
 
@@ -7360,6 +7362,7 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
   AddDefaultArguments Unit, CallNode, Parameter
+  If Not CheckArgumentGiven(Unit, CallNode, Found) Then Exit Function
   If IsLibraryProcedure(Unit, Found) Then
     If Not CheckLibraryCompare(Unit, CallNode, Found) Then Exit Function
   End If
@@ -7391,6 +7394,32 @@ Private Function CheckLibraryCompare(Unit As SourceUnit, ByVal CallNode As Long,
     End If
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
+End Function
+
+'Records an error when a call (CallNode, its arguments linked and the left-out ones given their defaults) of a
+'procedure that needs at least one argument (Procedure, NeedsArgument: Attribute <name>.UBE_ArgumentNeeded)
+'gives none of its own: each one it has is a default, made after it. Returns False then (owner, 2026-12-16).
+Private Function CheckArgumentGiven(Unit As SourceUnit, ByVal CallNode As Long, ByVal Procedure As Long) As Boolean
+  Dim Argument As Long
+  Dim Parameter As Long
+  Dim Names As String
+
+  CheckArgumentGiven = True
+  If (Unit.Nodes(Procedure).NeedsArgument = 0) Then Exit Function
+  Argument = Unit.Nodes(CallNode).FirstChild
+  Do While (Argument <> 0)
+    If ((Unit.Nodes(Argument).FirstChild <> 0) And (Unit.Nodes(Argument).FirstChild < Argument)) Then Exit Function
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+  Parameter = NextParameter(Unit, Unit.Nodes(Procedure).FirstChild)
+  Do While (Parameter <> 0)
+    If (Len(Names) > 0) Then Names = (Names & ", ")
+    Names = (Names & TokenText(Unit, Unit.Nodes(Parameter).Token))
+    Parameter = NextParameter(Unit, Unit.Nodes(Parameter).NextSibling)
+  Loop
+  SetErrorAt Unit, Unit.Nodes(CallNode).Token, TokenText(Unit, Unit.Nodes(Procedure).Extra) & " needs at least one of its arguments (" & Names & _
+    "): it is marked Attribute " & TokenText(Unit, Unit.Nodes(Procedure).Extra) & ".UBE_ArgumentNeeded = True."
+  CheckArgumentGiven = False
 End Function
 
 'Gives an argument left out between commas (Argument, linked to its parameter, no child) a NODE_NAME of its
@@ -10497,6 +10526,7 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
               Exit Function
             End If
             If (Unit.Nodes(Node).FirstChild = 0) Then AddDefaultArguments Unit, Node, NextParameter(Unit, Unit.Nodes(Found).FirstChild)
+            If Not CheckArgumentGiven(Unit, Node, Found) Then Exit Function
           End If
         End If
         Unit.Nodes(Node).Link = Found

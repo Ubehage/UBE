@@ -446,6 +446,7 @@ Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
     End If
   End If
   If Not ExpectLineEnd(Unit) Then Exit Sub
+  If Not ParseProcedureAttributes(Unit, Node, Title) Then Exit Sub
 
   If IsReadWhenNeeded(Unit) Then
     'A library module's statements are read when the program first needs the procedure (ReadLibraryBody).
@@ -454,6 +455,70 @@ Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
     ParseStatements Unit, Node, StartToken, Title, Kind
   End If
 End Sub
+
+'Parses the Attribute lines right after a procedure's first line (Node; Title "Sub Paint" for messages), where
+'VB6 writes a procedure's attributes: Attribute Paint.VB_Description = "...". VB6's own are accepted and change
+'nothing (VB6 ignores an attribute it does not know, measured 2026-12-16). UBE's own: UBE_ArgumentNeeded = True
+'marks a procedure that needs at least one of its arguments (NeedsArgument; owner, 2026-12-16, for Console.Color:
+'"if both are omitted, it is a syntax error. At least one parameter must be set."); it names the procedure it
+'stands in. Returns False after recording an error.
+Private Function ParseProcedureAttributes(Unit As SourceUnit, ByVal Node As Long, ByVal Title As String) As Boolean
+  Dim Name As Long
+  Dim Key As Long
+  Dim Value As Long
+
+  Do
+    SkipEmptyLines Unit
+    If Not TokenIs(Unit, Unit.Cursor, "attribute") Then Exit Do
+    Call TakeToken(Unit)
+    If (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_NAME) Then
+      SetErrorAt Unit, Unit.Cursor, "The name of the procedure was expected here: Attribute " & TokenText(Unit, Unit.Nodes(Node).Extra) & ".<name> = <value>."
+      Exit Function
+    End If
+    Name = TakeToken(Unit)
+    If Not SymbolIs(Unit, Unit.Cursor, ".") Then
+      SetErrorAt Unit, Unit.Cursor, ". was expected here: Attribute " & TokenText(Unit, Unit.Nodes(Node).Extra) & ".<name> = <value>."
+      Exit Function
+    End If
+    Call TakeToken(Unit)
+    If (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_NAME) Then
+      SetErrorAt Unit, Unit.Cursor, "The name of the attribute is missing."
+      Exit Function
+    End If
+    Key = TakeToken(Unit)
+    If Not SymbolIs(Unit, Unit.Cursor, "=") Then
+      SetErrorAt Unit, Unit.Cursor, "= was expected here."
+      Exit Function
+    End If
+    Call TakeToken(Unit)
+    If SymbolIs(Unit, Unit.Cursor, "-") And (Unit.Tokens(Unit.Cursor + 1).Kind = TOKEN_NUMBER) Then Call TakeToken(Unit)
+    If (Unit.Tokens(Unit.Cursor).Kind = TOKEN_STRING) Or (Unit.Tokens(Unit.Cursor).Kind = TOKEN_NUMBER) Or _
+       TokenIs(Unit, Unit.Cursor, "true") Or TokenIs(Unit, Unit.Cursor, "false") Then
+      Value = TakeToken(Unit)
+    Else
+      SetErrorAt Unit, Unit.Cursor, "The value of the attribute must be a string, True, False or a whole number."
+      Exit Function
+    End If
+    If (Left$(TokenFolded(Unit, Key), 4) = "ube_") Then
+      If (TokenFolded(Unit, Name) <> TokenFolded(Unit, Unit.Nodes(Node).Extra)) Then
+        SetErrorAt Unit, Name, "This Attribute names " & TokenText(Unit, Name) & ", but it stands in " & Title & "; UBE's own attributes name the procedure they stand in."
+        Exit Function
+      End If
+      If (TokenFolded(Unit, Key) <> "ube_argumentneeded") Then
+        SetErrorAt Unit, Key, "UBE has no procedure attribute called " & TokenText(Unit, Key) & "; it has UBE_ArgumentNeeded."
+        Exit Function
+      End If
+      If TokenIs(Unit, Value, "true") Then
+        Unit.Nodes(Node).NeedsArgument = 1
+      ElseIf Not TokenIs(Unit, Value, "false") Then
+        SetErrorAt Unit, Value, "UBE_ArgumentNeeded is True or False."
+        Exit Function
+      End If
+    End If
+    If Not ExpectLineEnd(Unit) Then Exit Function
+  Loop
+  ParseProcedureAttributes = True
+End Function
 
 'Tells whether the statements of a unit's procedures are read only when the program needs them: in the
 'library's modules (not its classes, which are written whole once used), so a program pays only for the part

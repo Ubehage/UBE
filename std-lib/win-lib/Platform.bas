@@ -41,6 +41,7 @@ Private Declare Sub RtlMoveMemory Lib "kernel32" (ByVal Destination As LongPtr, 
 Private Declare Function RtlCompareMemory Lib "ntdll" (ByVal First As LongPtr, ByVal Other As LongPtr, ByVal Length As LongPtr) As LongPtr
 Private Declare Function GetStdHandle Lib "kernel32" (ByVal Which As Long) As LongPtr
 Private Declare Function GetConsoleMode Lib "kernel32" (ByVal Handle As LongPtr, ByRef Mode As Long) As Long
+Private Declare Function SetConsoleMode Lib "kernel32" (ByVal Handle As LongPtr, ByVal Mode As Long) As Long
 Private Declare Function WriteConsoleW Lib "kernel32" (ByVal Handle As LongPtr, ByVal Buffer As LongPtr, ByVal Count As Long, ByRef Written As Long, ByVal Reserved As LongPtr) As Long
 Private Declare Function WriteFile Lib "kernel32" (ByVal Handle As LongPtr, ByVal Buffer As LongPtr, ByVal Count As Long, ByRef Written As Long, ByVal Overlapped As LongPtr) As Long
 Private Declare Function ReadFile Lib "kernel32" (ByVal Handle As LongPtr, ByVal Buffer As LongPtr, ByVal Count As Long, ByRef Done As Long, ByVal Overlapped As LongPtr) As Long
@@ -87,6 +88,12 @@ Private InputKind As Long
 'The console's colors before the first PlatformSetColors (HasColors: they were read).
 Private FirstColors As Long
 Private HasColors As Boolean
+
+'Whether the console takes ANSI's sequences, for RGB colors (ENABLE_VIRTUAL_TERMINAL_PROCESSING, Windows 10 and
+'later): 0 not asked yet, 1 switched on by PlatformShowsRGB (FirstMode: the console's mode before), 2 it cannot,
+'3 it was on already.
+Private Sequences As Long
+Private FirstMode As Long
 
 'Returns the address of a new block of Bytes bytes, or 0 when there is no memory for it.
 Public Function PlatformAllocate(ByVal Bytes As LongPtr) As LongPtr
@@ -138,6 +145,7 @@ Private Sub PlatformForgetConsole()
   OutputKind = 0
   InputKind = 0
   HasColors = False
+  Sequences = 0
 End Sub
 
 'Returns True when names of files and of environment variables are the same in upper and lower case (Files,
@@ -270,10 +278,46 @@ Public Function PlatformReadKey(ByVal Wait As Boolean) As Long
   Loop
 End Function
 
-'Sets the colors of the text written to the console from now on: Fore and Back are QBasic's numbers (0 to
-'15), which are the console's own (1 blue, 2 green, 4 red, 8 bright). To a pipe or a file nothing happens.
+'Gives the console's colors now (ConsoleStream): QBasic's numbers (0 to 15), which are the console's own; 7 and
+'0 when the console does not say.
+Public Sub PlatformCurrentColors(ByRef Fore As Long, ByRef Back As Long)
+  Dim Screen As ConsoleScreen
+
+  Fore = 7
+  Back = 0
+  If Not PlatformOutputIsConsole() Then Exit Sub
+  If (GetConsoleScreenBufferInfo(OutputHandle, VarPtr(Screen)) = 0) Then Exit Sub
+  Fore = (Screen.Attributes And 15)
+  Back = ((Screen.Attributes \ 16) And 15)
+End Sub
+
+'Returns True when the console shows RGB colors: it takes ANSI's sequences (Windows 10 and later), switched on
+'here at the first ask; PlatformResetColors switches it off again.
+Public Function PlatformShowsRGB() As Boolean
+  Dim Mode As Long
+
+  If Not PlatformOutputIsConsole() Then Exit Function
+  If (Sequences = 0) Then
+    Sequences = 2
+    If (GetConsoleMode(OutputHandle, Mode) <> 0) Then
+      If ((Mode And 4) <> 0) Then
+        Sequences = 3
+      ElseIf (SetConsoleMode(OutputHandle, (Mode Or 4)) <> 0) Then
+        FirstMode = Mode
+        Sequences = 1
+      End If
+    End If
+  End If
+  PlatformShowsRGB = ((Sequences = 1) Or (Sequences = 3))
+End Function
+
+'Sets the colors of the text written to the console from now on, as ConsoleStream keeps them: QBasic's numbers
+'(0 to 15), which are the console's own (1 blue, 2 green, 4 red, 8 bright), set as its attributes; an RGB value
+'(ConsoleStream's COLOR_RGB plus it, only after PlatformShowsRGB) as ANSI's sequence. To a pipe or a file nothing
+'happens.
 Public Sub PlatformSetColors(ByVal Fore As Long, ByVal Back As Long)
   Dim Screen As ConsoleScreen
+  Dim Text As String
 
   If Not PlatformOutputIsConsole() Then Exit Sub
   If Not HasColors Then
@@ -281,12 +325,22 @@ Public Sub PlatformSetColors(ByVal Fore As Long, ByVal Back As Long)
     FirstColors = (Screen.Attributes And &HFFFF&)
     HasColors = True
   End If
-  Call SetConsoleTextAttribute(OutputHandle, (Fore + (Back * 16)))
+  If ((Fore >= 0) And (Fore <= 15) And (Back >= 0) And (Back <= 15)) Then
+    Call SetConsoleTextAttribute(OutputHandle, (Fore + (Back * 16)))
+  Else
+    Text = StreamColorSequence(Fore, Back)
+    PlatformWriteConsole StrPtr(Text), Len(Text)
+  End If
 End Sub
 
-'Gives the console back the colors it had before the first PlatformSetColors.
+'Gives the console back the colors it had before the first PlatformSetColors, and its mode before
+'PlatformShowsRGB switched ANSI's sequences on.
 Public Sub PlatformResetColors()
   If HasColors Then Call SetConsoleTextAttribute(OutputHandle, FirstColors)
+  If (Sequences = 1) Then
+    Call SetConsoleMode(OutputHandle, FirstMode)
+    Sequences = 0
+  End If
 End Sub
 
 'Returns the PC's first day of the week as VB6 numbers it (1 Sunday to 7 Saturday; the user's setting,

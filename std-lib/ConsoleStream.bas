@@ -22,10 +22,23 @@ Private InHasBack As Boolean
 Private ShownCount As Long
 Private Opened As Boolean
 
+'The colors of the text written from now on (StreamColor): -1 the terminal's own (Linux does not say which),
+'QBasic's 0 to 15, or COLOR_RGB plus an RGB value. Read from the system (PlatformCurrentColors) at the first
+'color, and again after StreamResetColor or when the console came anew (ColorsKnown False).
+Private ForeNow As Long
+Private BackNow As Long
+Private ColorsKnown As Boolean
+
+'Marks a color that is an RGB value, for PlatformSetColors (bit 24, above every RGB value).
+Private Const COLOR_RGB As Long = &H1000000
+
 'A Console object is shown: the first makes sure there is a console (PlatformOpenConsole), which in a windowed
 'program started on its own opens a window.
 Public Sub StreamOpen()
-  If (ShownCount = 0) Then Opened = PlatformOpenConsole()
+  If (ShownCount = 0) Then
+    Opened = PlatformOpenConsole()
+    ColorsKnown = False
+  End If
   ShownCount = (ShownCount + 1)
 End Sub
 
@@ -392,14 +405,120 @@ End Function
 
 'Sets the colors of the text written from now on (owner, 2026-12-09; QBasic's COLOR): Fore for the text, Back
 'for the background, each one of QBasic's 16 numbers: 0 black, 1 blue, 2 green, 3 cyan, 4 red, 5 magenta, 6
-'brown, 7 white, and 8 to 15 their bright forms (8 gray, 14 yellow, 15 bright white). Another number is
-'error 5. Output to a pipe or a file gets no colors.
-Public Sub StreamColor(ByVal Fore As Long, ByVal Back As Long)
-  If (Fore < 0) Or (Fore > 15) Or (Back < 0) Or (Back > 15) Then Err.Raise 5
-  Call PlatformSetColors(Fore, Back)
+'brown, 7 white, and 8 to 15 their bright forms (8 gray, 14 yellow, 15 bright white); with IsRGB an RGB value
+'(0 to &HFFFFFF; ColorRGB, owner, 2026-12-16), or the nearest of the 16 where the console or terminal shows no
+'RGB colors (PlatformShowsRGB). A color left out (IsMissing) stays as it is now (owner, 2026-12-16); both left
+'out is error 449, VB6's Argument not optional (the compiler refuses such a call where it sees it). Each is
+'taken as a Long parameter takes it (rounded half to even; text error 13, Null 94); one out of range is error 5,
+'and nothing changes. Output to a pipe or a file gets no colors.
+Public Sub StreamColor(ByVal Fore As Variant, ByVal Back As Variant, ByVal IsRGB As Boolean)
+  Dim HasFore As Boolean
+  Dim HasBack As Boolean
+  Dim NewFore As Long
+  Dim NewBack As Long
+
+  On Error GoTo Failed
+  HasFore = Not IsMissing(Fore)
+  HasBack = Not IsMissing(Back)
+  If Not (HasFore Or HasBack) Then Err.Raise 449
+  If HasFore Then NewFore = ColorInRange(Fore, IsRGB)
+  If HasBack Then NewBack = ColorInRange(Back, IsRGB)
+  If Not PlatformOutputIsConsole() Then Exit Sub
+  If Not ColorsKnown Then
+    Call PlatformCurrentColors(ForeNow, BackNow)
+    ColorsKnown = True
+  End If
+  If HasFore Then ForeNow = ShownColor(NewFore, IsRGB)
+  If HasBack Then BackNow = ShownColor(NewBack, IsRGB)
+  Call PlatformSetColors(ForeNow, BackNow)
+  Exit Sub
+Failed:
+  Err.Raise Err.Number
 End Sub
+
+'Returns a color given to StreamColor as a Long: 0 to 15, or 0 to &HFFFFFF with IsRGB; another is error 5.
+Private Function ColorInRange(ByVal Color As Variant, ByVal IsRGB As Boolean) As Long
+  Dim Value As Long
+
+  On Error GoTo Failed
+  Value = Color
+  If (Value < 0) Then Err.Raise 5
+  If IsRGB Then
+    If (Value > &HFFFFFF) Then Err.Raise 5
+  ElseIf (Value > 15) Then
+    Err.Raise 5
+  End If
+  ColorInRange = Value
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns a color as PlatformSetColors takes it (ForeNow): QBasic's number as it is; an RGB value (IsRGB) as
+'COLOR_RGB plus it, or the nearest of QBasic's 16 where the console or terminal shows no RGB colors.
+Private Function ShownColor(ByVal Value As Long, ByVal IsRGB As Boolean) As Long
+  If Not IsRGB Then
+    ShownColor = Value
+  ElseIf PlatformShowsRGB() Then
+    ShownColor = (COLOR_RGB Or Value)
+  Else
+    ShownColor = NearestColor(Value)
+  End If
+End Function
+
+'Returns the one of QBasic's 16 colors (as QBColor gives their RGB values) nearest to an RGB value: the least sum
+'of the squares of the differences in red, green and blue; the lower number of two as near.
+Private Function NearestColor(ByVal Value As Long) As Long
+  Dim Index As Long
+  Dim Distance As Long
+  Dim Shortest As Long
+
+  Shortest = -1
+  For Index = 0 To 15
+    Distance = ColorDistance(Value, QBColor(Index))
+    If ((Shortest < 0) Or (Distance < Shortest)) Then
+      Shortest = Distance
+      NearestColor = Index
+    End If
+  Next Index
+End Function
+
+'Returns the sum of the squares of the differences in red, green and blue of two RGB values.
+Private Function ColorDistance(ByVal First As Long, ByVal Other As Long) As Long
+  Dim Red As Long
+  Dim Green As Long
+  Dim Blue As Long
+
+  Red = ((First And &HFF&) - (Other And &HFF&))
+  Green = (((First \ &H100&) And &HFF&) - ((Other \ &H100&) And &HFF&))
+  Blue = (((First \ &H10000) And &HFF&) - ((Other \ &H10000) And &HFF&))
+  ColorDistance = ((Red * Red) + (Green * Green) + (Blue * Blue))
+End Function
+
+'Returns ANSI's SGR sequence (Esc [ ... m) that sets the colors Fore and Back as StreamColor keeps them: -1 the
+'terminal's own (39, 49), QBasic's 0 to 15 (30 to 37 or 90 to 97, 40 to 47 or 100 to 107: ANSI's colors are 1
+'red, 2 green, 4 blue, QBasic's 1 blue, 2 green, 4 red), COLOR_RGB plus an RGB value (38;2;r;g;b, 48;2;r;g;b).
+Public Function StreamColorSequence(ByVal Fore As Long, ByVal Back As Long) As String
+  StreamColorSequence = ChrW$(27) & "[" & SequencePart(Fore, 30, 90, 38) & ";" & SequencePart(Back, 40, 100, 48) & "m"
+End Function
+
+'Returns the part of StreamColorSequence for one color: Dark plus ANSI's color for 0 to 7, Bright plus it for 8 to
+'15, Dark plus 9 for the terminal's own, Full;2;r;g;b for an RGB value.
+Private Function SequencePart(ByVal Color As Long, ByVal Dark As Long, ByVal Bright As Long, ByVal Full As Long) As String
+  Dim Index As Long
+
+  If (Color < 0) Then
+    SequencePart = CStr(Dark + 9)
+  ElseIf (Color >= COLOR_RGB) Then
+    SequencePart = CStr(Full) & ";2;" & CStr(Color And &HFF&) & ";" & CStr((Color \ &H100&) And &HFF&) & ";" & CStr((Color \ &H10000) And &HFF&)
+  Else
+    Index = (((Color And 1) * 4) + (Color And 2) + ((Color And 4) \ 4))
+    If ((Color And 8) <> 0) Then SequencePart = CStr(Bright + Index) Else SequencePart = CStr(Dark + Index)
+  End If
+End Function
 
 'Goes back to the colors the console had before the first StreamColor.
 Public Sub StreamResetColor()
   Call PlatformResetColors
+  ColorsKnown = False
 End Sub

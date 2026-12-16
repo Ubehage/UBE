@@ -83,10 +83,22 @@ Public Function ReadKey() As String
   ReadKey = Key
 End Function
 
-'Sets the colors of the text written from now on, with QBasic's 16 numbers (0 to 15; another is error 5).
-Public Sub Color(ByVal Fore As Long, ByVal Back As Long)
+'Sets the colors of the text written from now on, with QBasic's 16 numbers (0 to 15; another is error 5): Fore
+'for the text, Back for the background. Either may be left out, and that color stays as it is; not both
+'(owner, 2026-12-16).
+Public Sub Color(Optional ByVal Fore As Variant, Optional ByVal Back As Variant)
+Attribute Color.UBE_ArgumentNeeded = True
   If Not Shown Then Err.Raise 91
-  Call StreamColor(Fore, Back)
+  Call StreamColor(Fore, Back, False)
+End Sub
+
+'Sets the colors of the text written from now on as RGB values (RGB(255, 128, 0), QBColor(14): 0 to &HFFFFFF;
+'another is error 5); either may be left out, as for Color. A console or terminal that shows only 16 colors
+'gets the nearest of them (owner, 2026-12-16).
+Public Sub ColorRGB(Optional ByVal Fore As Variant, Optional ByVal Back As Variant)
+Attribute ColorRGB.UBE_ArgumentNeeded = True
+  If Not Shown Then Err.Raise 91
+  Call StreamColor(Fore, Back, True)
 End Sub
 
 'Goes back to the colors the console had before the first Color.

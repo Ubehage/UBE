@@ -500,6 +500,8 @@ Public Type NodeInfo
   Body As Long         'a procedure of a library module whose statements are not read yet (modParser: they are
                        'read when the program first needs the procedure, ReadLibraryBody): the token they start
                        'at, negative for a Static procedure; 0 once they are read, and for every other node
+  NeedsArgument As Long 'a procedure marked Attribute <name>.UBE_ArgumentNeeded = True (modParser): 1, and a call
+                       'must give at least one of its arguments (modCheck: CheckArgumentGiven); else 0
 End Type
 
 'A source file and everything the compiler has found in it.
@@ -549,7 +551,7 @@ Public Function NoneIsEmpty(Unit As SourceUnit) As Boolean
     With Unit.Nodes(0)
       If ((.Kind Or .Token Or .Extra Or .Flags Or .Link Or .FirstChild Or .LastChild Or .NextSibling Or .Parent Or .Origin) <> 0) Then Exit Function
       If ((.Qualifier Or .Record Or .Member Or .Offset Or .Size Or .Length Or .Bounds Or .Index Or .Numeric Or .Wanted) <> 0) Then Exit Function
-      If ((.Holder Or .HeldInVariant Or .Accessor Or .MadeAtUse Or .Chain Or .Body) <> 0) Then Exit Function
+      If ((.Holder Or .HeldInVariant Or .Accessor Or .MadeAtUse Or .Chain Or .Body Or .NeedsArgument) <> 0) Then Exit Function
       If (Len(.Value) > 0) Then Exit Function
     End With
   End If

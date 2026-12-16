@@ -1,6 +1,7 @@
 Attribute VB_Name = "Interaction"
 'VB6's functions on the program and its surroundings (VBA.Interaction): IIf, Environ and Command, as UBE
-'library code. What they read from the system comes from Platform.
+'library code, and the colors RGB and QBColor (VB6 has them in VBA.Information). What they read from the system
+'comes from Platform.
 Option Explicit
 
 'Returns TruePart when Expression is True, else FalsePart (VB6: IIf, measured 2026-12-13): both parts are
@@ -112,4 +113,57 @@ Public Function Command() As String
     Position = (Position + 1)
   Loop
   Command = Mid$(Text, Position)
+End Function
+
+'Returns the RGB value of a color (VB6: RGB, measured 2026-12-16): Red + Green * 256 + Blue * 65536. Each is
+'taken as an Integer parameter takes it (rounded half to even; outside Integer error 6, text that is no number
+'13, Null 94); above 255 it counts as 255, below 0 is error 5.
+Public Function RGB(ByVal Red As Integer, ByVal Green As Integer, ByVal Blue As Integer) As Long
+  If ((Red < 0) Or (Green < 0) Or (Blue < 0)) Then Err.Raise 5
+  If (Red > 255) Then Red = 255
+  If (Green > 255) Then Green = 255
+  If (Blue > 255) Then Blue = 255
+  RGB = (CLng(Red) + (CLng(Green) * 256) + (CLng(Blue) * 65536))
+End Function
+
+'Returns the RGB value of one of QBasic's 16 colors (VB6: QBColor, measured 2026-12-16): 0 black, 1 blue, 2
+'green, 3 cyan, 4 red, 5 magenta, 6 brown, 7 white (&HC0C0C0), 8 gray (&H808080), and 9 to 15 the bright forms
+'of 1 to 7 (15 &HFFFFFF). Color is taken as an Integer parameter takes it; outside 0 to 15 is error 5.
+Public Function QBColor(ByVal Color As Integer) As Long
+  Select Case Color
+    Case 0
+      QBColor = &H0&
+    Case 1
+      QBColor = &H800000
+    Case 2
+      QBColor = &H8000&
+    Case 3
+      QBColor = &H808000
+    Case 4
+      QBColor = &H80&
+    Case 5
+      QBColor = &H800080
+    Case 6
+      QBColor = &H8080&
+    Case 7
+      QBColor = &HC0C0C0
+    Case 8
+      QBColor = &H808080
+    Case 9
+      QBColor = &HFF0000
+    Case 10
+      QBColor = &HFF00&
+    Case 11
+      QBColor = &HFFFF00
+    Case 12
+      QBColor = &HFF&
+    Case 13
+      QBColor = &HFF00FF
+    Case 14
+      QBColor = &HFFFF&
+    Case 15
+      QBColor = &HFFFFFF
+    Case Else
+      Err.Raise 5
+  End Select
 End Function

@@ -176,7 +176,8 @@ End Function
 'type gets a variable of that type, given the argument's value before the call and back after it, so a
 'variable passed itself changes (its Variant is linked to it, modCheck: IsLinkedParameter); a ByRef Variant
 'parameter gets the argument itself. "" when a parameter cannot be reached late (a ParamArray, an array, a
-'record).
+'record). A procedure that needs at least one argument (NeedsArgument) called with none is error 449 (VB6:
+'Argument not optional), as the compiler refuses that call where it sees it.
 Private Function ReadText(Units() As SourceUnit, ByVal Count As Long, ByVal Index As Long, ByVal Node As Long, ByVal Name As String) As String
   Dim Parameters() As Long
   Dim Total As Long
@@ -191,7 +192,9 @@ Private Function ReadText(Units() As SourceUnit, ByVal Count As Long, ByVal Inde
   Text = Text & "  On Error GoTo UBE_Failed" & vbCrLf & "  Select Case UBE_Count" & vbCrLf
   For Given = Required To Total
     Text = Text & "    Case " & CStr(Given) & vbCrLf & LoadsText(Units, Count, Index, Parameters, Given)
-    If (Units(Index).Nodes(Node).Kind = NODE_SUB) Then
+    If ((Given = 0) And (Units(Index).Nodes(Node).NeedsArgument <> 0)) Then
+      Text = Text & "      Err.Raise 449" & vbCrLf
+    ElseIf (Units(Index).Nodes(Node).Kind = NODE_SUB) Then
       If (Given = 0) Then
         Text = Text & "      " & Member & vbCrLf
       Else

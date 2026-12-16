@@ -1,5 +1,15 @@
 UBE: list of changes, newest first.
 
+- **0.0.214** (2026-12-16): RGB colors in the console.
+  - New: `Console.ColorRGB Fore, Back` sets the text and background colors as RGB values, on Windows (10 and
+    later) and in Linux terminals that show them; elsewhere the nearest of the 16 colors.
+  - `Console.Color` and `Console.ColorRGB`: either color may be left out (`Console.Color 14`,
+    `Console.Color , 1`), and that color stays as it is. Leaving out both is refused by the compiler.
+  - New: VB6's `RGB` and `QBColor`.
+  - New: `Attribute <name>.UBE_ArgumentNeeded = True` right after a procedure's first line: a call must give at
+    least one of its arguments. VB6's own procedure attributes are accepted there and change nothing.
+  - Self-build 20.7 s.
+
 - **0.0.213** (2026-12-16): UBE runs on Linux and builds itself there.
   - New: host\linux\modHost64.bas, the compiler's host for Linux (command line, terminal, files, the temporary
     folder, running clang and ld.lld) through the system's C library, and bootstrap\UBELinux.vbp. UBE on

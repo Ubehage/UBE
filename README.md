@@ -63,7 +63,7 @@ In them you can use:
   up for you, even when objects refer to each other.
 - **Program flow:** `If`, `Select Case`, every kind of loop, and VB6's error handling (`On Error`).
 - **Subs and Functions,** programs made of several modules, and calls into Windows DLLs.
-- **A console** for writing text, reading input and keys, and using colors.
+- **A console** for writing text, reading input and keys, and using colors (QBasic's 16, or any RGB color).
 
 **Tested:** almost 2,500 test cases, plus a test that feeds the compiler thousands of damaged files. It
 never crashes.

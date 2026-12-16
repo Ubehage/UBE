@@ -582,31 +582,32 @@ Private Sub PlatformCompactInput()
   InStart = 0
 End Sub
 
-'Sets the colors of the text written to the terminal from now on: Fore and Back are QBasic's numbers (0 to 15),
-'which are Windows' console's (1 blue, 2 green, 4 red, 8 bright), written as ANSI's SGR sequence (Esc [ 30 to 37
-'or 90 to 97 ; 40 to 47 or 100 to 107 m; ANSI's colors are 1 red, 2 green, 4 blue). To a pipe or a file nothing
-'happens.
+'Gives the terminal's colors now (ConsoleStream): -1 and -1, its own, as a terminal does not say which they are.
+Public Sub PlatformCurrentColors(ByRef Fore As Long, ByRef Back As Long)
+  Fore = -1
+  Back = -1
+End Sub
+
+'Returns True when the terminal shows RGB colors: it says so in COLORTERM (truecolor or 24bit), as terminals
+'that can do it set; others, and Linux's own text console, show 16.
+Public Function PlatformShowsRGB() As Boolean
+  Dim Said As String
+
+  Said = LCase$(Environ("COLORTERM"))
+  PlatformShowsRGB = ((Said = "truecolor") Or (Said = "24bit"))
+End Function
+
+'Sets the colors of the text written to the terminal from now on, as ConsoleStream keeps them (-1 the terminal's
+'own, QBasic's 0 to 15, or an RGB value), written as ANSI's SGR sequence (StreamColorSequence). To a pipe or a
+'file nothing happens.
 Public Sub PlatformSetColors(ByVal Fore As Long, ByVal Back As Long)
   Dim Text As String
 
   If Not PlatformOutputIsConsole() Then Exit Sub
-  Text = ChrW$(27) & "[" & CStr(PlatformAnsiColor(Fore, 30, 90)) & ";" & CStr(PlatformAnsiColor(Back, 40, 100)) & "m"
+  Text = StreamColorSequence(Fore, Back)
   Call PlatformWriteConsole(StrPtr(Text), Len(Text))
   HasColors = True
 End Sub
-
-'Returns ANSI's number for one of the console's colors (0 to 15): Dark plus its color for 0 to 7, Bright plus
-'it for 8 to 15.
-Private Function PlatformAnsiColor(ByVal Color As Long, ByVal Dark As Long, ByVal Bright As Long) As Long
-  Dim Index As Long
-
-  Index = (((Color And 1) * 4) + (Color And 2) + ((Color And 4) \ 4))
-  If ((Color And 8) <> 0) Then
-    PlatformAnsiColor = (Bright + Index)
-  Else
-    PlatformAnsiColor = (Dark + Index)
-  End If
-End Function
 
 'Gives the terminal back its own colors (Esc [ 0 m), when PlatformSetColors changed them.
 Public Sub PlatformResetColors()
