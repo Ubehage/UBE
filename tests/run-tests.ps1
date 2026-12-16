@@ -17,7 +17,9 @@
 #   source-prefix-numbered = yes   {n} in each copy of the prefix becomes the copy's number (1, 2, ...)
 #   source-head    = <file in the case folder> put in front of the repeated prefix, once (a long procedure:
 #                    its first lines as the head, a statement as the prefix, its end as the source)
+#   source-size    = <bytes> the copied source is made that long (zeros after it; quick, nothing is written)
 #   lock-source    = yes     another process holds the source open while the compiler runs
+#   lock-library   = <file in the library, as std-lib\<path>>   held open (no sharing) while the compiler runs
 #   output         = new | existing | readonly | folder | missing-folder                (default: new)
 #   arguments      = <command line>; {source} and {output} become the quoted paths     (default: {source} {output})
 #   compiler-exit  = <exit code the compiler must give>
@@ -53,9 +55,10 @@
 #                    case's own folder (it must hold a UBECore.vbp, and win-lib\UBEWin.vbp)
 #   library-place  = up | next      where the library is: one folder up from the compiler, or in its own folder
 #                    (default: up, as in the repository)
-#   llvm           = system | no-program   the LLVM the compiler finds: the PC's, or stand-ins for clang,
+#   llvm           = system | no-program | none   the LLVM the compiler finds: the PC's, or stand-ins for clang,
 #                    lld-link and llvm-dlltool that report success and make nothing (made by this script; the
-#                    compiler finds them through ProgramW6432, set for that compile only)   (default: system)
+#                    compiler finds them through ProgramW6432, set for that compile only), or none (ProgramW6432
+#                    is an empty folder for that compile)   (default: system)
 # The compiler runs as a copy in the script's work folder, so the library it finds is the one the case asks for.
 # The compiler's messages go to standard error; standard output must stay empty. A program made for a
 # case is run hidden. Exit code of this script: 0 when every case passed, 1 otherwise.
@@ -511,6 +514,11 @@ function Invoke-Case([string]$Folder) {
         # not the compiler's time.
         [void][IO.File]::ReadAllBytes($source)
     }
+    if ($case.ContainsKey('source-size')) {
+        $stream = [IO.File]::Open($source, 'Open', 'ReadWrite')
+        $stream.SetLength([long]$case['source-size'])
+        $stream.Close()
+    }
 
     # The output.
     $outputKind = Get-Value $case 'output' 'new'
@@ -537,8 +545,15 @@ function Invoke-Case([string]$Folder) {
     $libraryPlace = Get-Value $case 'library-place' 'up'
     if ($libraryPlace -ne 'up' -and $libraryPlace -ne 'next') { throw "case.txt: unknown library-place '$libraryPlace'" }
     $compilerCopy = $SharedCompiler
-    if ($libraryKind -ne 'repository' -or $libraryPlace -ne 'up') {
+    if ($libraryKind -ne 'repository' -or $libraryPlace -ne 'up' -or $case.ContainsKey('lock-library')) {
         $compilerCopy = New-CompilerCopy (Join-Path $dir 'ube') $libraryKind $libraryPlace $Folder
+    }
+    $lockedLibrary = $null
+    if ($case.ContainsKey('lock-library')) {
+        $libraryRoot = Join-Path $dir 'ube'
+        if ($libraryPlace -eq 'next') { $libraryRoot = Join-Path $libraryRoot 'bin' }
+        $lockedLibrary = Join-Path (Join-Path $libraryRoot 'std-lib') $case['lock-library']
+        if (-not (Test-Path -LiteralPath $lockedLibrary -PathType Leaf)) { throw "case.txt: no library file '$lockedLibrary'" }
     }
 
     # Work folders a stopped compiler left in the system's temporary folder (temp-leftovers): one of a process
@@ -574,10 +589,15 @@ function Invoke-Case([string]$Folder) {
     if ($llvmKind -eq 'no-program') {
         $keptW6432 = $env:ProgramW6432
         $standIns = Get-NoProgramLlvm
+    } elseif ($llvmKind -eq 'none') {
+        $keptW6432 = $env:ProgramW6432
+        $standIns = Join-Path $Work 'no-llvm'
+        New-Item -ItemType Directory $standIns -Force | Out-Null
     } elseif ($llvmKind -ne 'system') { throw "case.txt: unknown llvm '$llvmKind'" }
 
     $lock = $null
     if ((Get-Value $case 'lock-source' 'no') -eq 'yes') { $lock = [IO.File]::Open($source, 'Open', 'ReadWrite', 'None') }
+    if ($lockedLibrary) { $lock = [IO.File]::Open($lockedLibrary, 'Open', 'ReadWrite', 'None') }
     try {
         if ($null -ne $keptW6432) { $env:ProgramW6432 = $standIns }
         $run = Invoke-Hidden $compilerCopy $arguments $limit

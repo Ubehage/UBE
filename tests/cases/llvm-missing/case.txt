@@ -1,0 +1,5 @@
+# Without LLVM the compiler says where it looked and what it needs (T0.3: written then, never run until 0.0.215).
+llvm = none
+compiler-exit = 2
+message = LLVM was not found in
+message = UBE needs LLVM (clang, lld-link and llvm-dlltool) to make programs.

@@ -5640,7 +5640,7 @@ Private Function FinishArraySet(Unit As SourceUnit, Scope As NameScope, ByVal St
       If Not IsSameElement(Unit, Source, Member) Then
         SetErrorAt Unit, FirstToken(Unit, Statement), TokenText(Unit, Token) & " is an array of " & ElementTitle(Unit, Member) & "; only an array of " & _
           ElementTitle(Unit, Member) & " can be stored in it; " & TokenText(Unit, Unit.Nodes(Value).Token) & " is an array of " & _
-          ElementTitle(Unit, Source) & " (VB6: Type mismatch)."
+          ElementTitle(Unit, Source) & ArrayCopyNote(Unit, Member)
         Exit Function
       End If
       If (Unit.Nodes(Member).Flags = TYPE_STRING) Then
@@ -5709,6 +5709,17 @@ Private Function IsSameElement(Unit As SourceUnit, ByVal First As Long, ByVal Ot
     IsSameElement = IsSameClass(Unit, Unit.Nodes(First).Record, Unit.Nodes(Other).Record)
   Else
     IsSameElement = True
+  End If
+End Function
+
+'Ends the message for B = A with arrays of different element types (Member: B's Dim or member). VB6 (measured
+'2026-12-16) refuses it ("Can't assign to array") for numbers, Strings and classes; with records of different
+'Types it compiles it, and the program crashes.
+Private Function ArrayCopyNote(Unit As SourceUnit, ByVal Member As Long) As String
+  If (Unit.Nodes(Member).Flags = TYPE_RECORD) Then
+    ArrayCopyNote = " (VB6 compiles it, and the program crashes when it runs)."
+  Else
+    ArrayCopyNote = " (VB6: Can't assign to array)."
   End If
 End Function
 
@@ -8579,6 +8590,10 @@ Private Function CheckArrayBound(Unit As SourceUnit, ByVal CallNode As Long) As 
     Exit Function
   End If
   Given = CountArguments(Unit, CallNode)
+  If ((Given = 0) And TokenIs(Unit, Token, "isarray")) Then
+    SetErrorAt Unit, Token, Name & " needs the value it tests, as in " & Name & "(A) (VB6: Argument not optional)."
+    Exit Function
+  End If
   If ((Given < 1) Or (Given > 2)) Then
     ReportBoundArguments Unit, Token, Given
     Exit Function
@@ -8709,10 +8724,14 @@ Private Function IsArrayTestCall(Unit As SourceUnit, Scope As NameScope, ByVal C
 End Function
 
 'Tells whether a call is VB6's IsArray of a whole array (IsArray(A), IsArray(F())), which is True when the
-'program is compiled (CheckArrayBound); IsArray of any other value is the library's, for a Variant.
+'program is compiled (CheckArrayBound); IsArray of any other value is the library's, for a Variant. IsArray()
+'without an argument counts too, so CheckArrayBound reports it as VB6 does (Argument not optional).
 Private Function IsWholeArrayTest(Unit As SourceUnit, Scope As NameScope, ByVal CallNode As Long) As Boolean
   If Not IsArrayTestCall(Unit, Scope, CallNode) Then Exit Function
-  If (Unit.Nodes(CallNode).FirstChild = 0) Then Exit Function
+  If (Unit.Nodes(CallNode).FirstChild = 0) Then
+    IsWholeArrayTest = True
+    Exit Function
+  End If
   IsWholeArrayTest = (ArgumentArrayOf(Unit, Unit.Nodes(CallNode).FirstChild) <> 0)
 End Function
 
@@ -8730,7 +8749,7 @@ Private Sub ReportBoundArguments(Unit As SourceUnit, ByVal Token As Long, ByVal 
   Name = TokenText(Unit, Token)
   If (Given = 1) Then Place = "1 is given here" Else Place = CStr(Given) & " are given here"
   SetErrorAt Unit, Token, Name & " takes 1 or 2 arguments: the array, and the number of one of its dimensions if wanted, as in " & _
-    Name & "(A) or " & Name & "(M, 2); " & Place & "."
+    Name & "(A) or " & Name & "(M, 2); " & Place & " (VB6: Syntax error)."
 End Sub
 
 'Returns which of UBE's string functions a name (lower case) is, as a STRING_FUNCTION_ value, or 0.

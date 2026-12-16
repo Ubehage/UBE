@@ -16,8 +16,8 @@
 # linux-program-exit, linux-program-output, linux-program-memory-limit, ...; linux-message of all messages), or
 # "linux = skip <reason>" leaves it out on Linux. run-tests.ps1 does not read these keys.
 # Left out on Linux, and counted: program-console (console-host.exe), program-imports and program-subsystem
-# (a Windows program's header), lock-source (Linux has no enforced locks), llvm = no-program (the Linux compiler
-# finds LLVM in /usr/bin only). The never-crash test is not here yet.
+# (a Windows program's header), lock-source and lock-library (Linux has no enforced locks), llvm other than system
+# (the Linux compiler finds LLVM in /usr/bin only). The never-crash test is not here yet.
 # Exit code: 0 when no case failed.
 set -u
 compiler=''
@@ -78,6 +78,7 @@ run_case() {
   [ -n "${cfg[program-imports]+x}" ] && skip='program-imports (a Windows program header)'
   [ -n "${cfg[program-subsystem]+x}" ] && skip='program-subsystem (a Windows program header)'
   [ "$(get lock-source no)" = yes ] && skip='lock-source (Linux has no enforced locks)'
+  [ -n "$(get lock-library '')" ] && skip='lock-library (Linux has no enforced locks)'
   [ "$(get llvm system)" != system ] && skip='llvm (the Linux compiler finds LLVM in /usr/bin only)'
   if [ -n "$skip" ]; then echo "SKIP $name: $skip" > "$result"; return; fi
   # linux-<key> takes the place of <key> (linux-message of every message).
@@ -125,12 +126,13 @@ run_case() {
       if [ "$(get source-prefix-numbered no)" = yes ]; then
         for ((i = 1; i <= repeat; i++)); do sed "s/{n}/$i/g" "$folder/${cfg[source-prefix]}"; done
       else
-        for ((i = 1; i <= repeat; i++)); do cat "$folder/${cfg[source-prefix]}"; done
+        perl -e 'open(my $f, "<:raw", $ARGV[0]) or die; local $/; my $t = <$f>; binmode STDOUT; print $t x $ARGV[1]' "$folder/${cfg[source-prefix]}" "$repeat"
       fi
       cat "$source"
     } > "$source.tmp"
     mv "$source.tmp" "$source"
   fi
+  [ -n "${cfg[source-size]+x}" ] && truncate -s "${cfg[source-size]}" "$source"
 
   # The output.
   local output_kind output keep

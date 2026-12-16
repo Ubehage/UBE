@@ -1,5 +1,16 @@
 UBE: list of changes, newest first.
 
+- **0.0.215** (2026-12-16): messages as VB6 gives them.
+  - `B = A` with arrays of different element types ends "(VB6: Can't assign to array)", as VB6 says, not "Type
+    mismatch"; with arrays of records of different Types it says that VB6 compiles it and the program crashes.
+  - `IsArray()` without its argument says that IsArray needs the value it tests (VB6: Argument not optional),
+    instead of LBound's message; LBound and UBound with the wrong number of arguments add VB6's "Syntax error".
+  - Tests: new keys `llvm = none`, `lock-library` and `source-size` in tests\run-tests.ps1; new cases for a
+    missing LLVM, a locked or damaged library list, a missing library module, a library module with Option
+    Console, a source over 1 GB, a 100,000-term expression, a 100,004-byte record passed to a DLL, Long128's
+    functions, For with a Byte counter from True, and Environ and Command not leaking.
+  - Self-build 20.3 s.
+
 - **0.0.214** (2026-12-16): RGB colors in the console.
   - New: `Console.ColorRGB Fore, Back` sets the text and background colors as RGB values, on Windows (10 and
     later) and in Linux terminals that show them; elsewhere the nearest of the 16 colors.
