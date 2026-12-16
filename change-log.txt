@@ -1,5 +1,15 @@
 UBE: list of changes, newest first.
 
+- **0.0.204** (2026-12-16): modules named like VB6's functions.
+  - A module named like one of VB6's functions hides it in every form, as in VB6: Left$ in a module named Left,
+    and the library's Format, Now, Hex$ and the like, are refused there too (they were taken).
+  - VB6 compiles some functions itself, and a module of their name hides nothing: Len, LenB, LBound, UBound,
+    InStr, InStrB, StrComp, Sgn, Abs, Fix, Int and the conversions CStr, CInt, CLng, CDbl, CBool, CByte, CCur,
+    CDate, CSng, CVar and CVErr work in such a program (CStr was refused). All 183 names measured in VB6.
+  - The message says where the module's name comes from: its file's name (a single source file such as
+    Left.bas), its Attribute VB_Name, or the project's Module= line, and what to change. Err.Number in a module
+    named Err says that the module hides Err.
+
 - **0.0.203** (2026-12-16): names that VB6 reserves, and names of functions.
   - The language's statements and keywords cannot name anything of a program, as in VB6: Open, Close, Print,
     Input, Write, Put, Seek, Lock, Unlock, Empty, Null, Spc, Tab, Shared, Any, Attribute, AddressOf, CDecl,

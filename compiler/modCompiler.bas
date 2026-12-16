@@ -357,7 +357,11 @@ Private Function LoadModules(Units() As SourceUnit, ByVal First As Long, Modules
       Exit Function
     End If
     Units(Unit).ModuleName = AttributeName(Units(Unit))
-    If (Len(Units(Unit).ModuleName) = 0) Then Units(Unit).ModuleName = Modules(Index).Name
+    Units(Unit).ModuleNamedBy = "attribute"
+    If (Len(Units(Unit).ModuleName) = 0) Then
+      Units(Unit).ModuleName = Modules(Index).Name
+      If (Len(List.Path) = 0) Then Units(Unit).ModuleNamedBy = "file" Else Units(Unit).ModuleNamedBy = "project"
+    End If
     For Other = 1 To (Index - 1)
       If (FoldName(Units((First + Other) - 1).ModuleName) = FoldName(Units(Unit).ModuleName)) Then
         SetError List, "There is already a module called " & Units(Unit).ModuleName & " (line " & CStr(Modules(Other).Line) & _

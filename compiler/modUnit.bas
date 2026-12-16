@@ -509,6 +509,8 @@ Public Type SourceUnit
   FirstLibrary As Long    'the number of the library's first module: the program's modules come before it, the
                           'library's from it on (0 until the library is read)
   ModuleName As String    'its Attribute VB_Name, else the name the project gives it
+  ModuleNamedBy As String 'where ModuleName comes from: "attribute", "project", or "file" (a source file given alone,
+                          'named after its file; modCompiler LoadModules)
   IsClass As Boolean      'a class module (a project's Class= line, a .cls file), not a module
   HoldsObject As Boolean  'a hidden module that holds a predeclared class's object (modCompiler)
   IsConsole As Boolean    'a project with Console=Yes: a console program (modProject)

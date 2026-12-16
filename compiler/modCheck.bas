@@ -2830,6 +2830,13 @@ Private Function LookUpProcedure(Unit As SourceUnit, Scope As NameScope, ByVal T
       End If
     End If
   End If
+  'A module of the program named like the library's procedure hides it, as it hides VB6's (Format in a module
+  'named Format; HidingModule).
+  If (Found <> 0) Then
+    If IsLibraryProcedure(Unit, Found) Then
+      If (HidingModule(Unit, Scope, Token) <> 0) Then Found = 0
+    End If
+  End If
   LookUpProcedure = Found
 End Function
 
@@ -2842,18 +2849,85 @@ Private Function ReportHidden(Unit As SourceUnit, Scope As NameScope, ByVal Toke
   If (Found <> 0) Then
     ReportPrivateCopy Unit, Token, Found
     ReportHidden = True
+  ElseIf (HidingModule(Unit, Scope, Token) <> 0) Then
+    ReportHidingModule Unit, Token, HidingModule(Unit, Scope, Token)
+    ReportHidden = True
   ElseIf (LookUp(Scope.Modules, TokenFolded(Unit, Token)) <> 0) Then
     If (IsVB6LibraryName(TokenFolded(Unit, Token)) Or (BuiltInConstantKind(TokenFolded(Unit, Token)) <> 0)) Then
-      'A module named like one of VB6's own (Left.bas with Attribute VB_Name = "Left") hides it (VB6 too,
-      'measured 2026-12-13).
-      SetErrorAt Unit, Token, TokenText(Unit, Token) & " is the name of a module of the program here (its Attribute VB_Name, or the name its project gives it), which hides VB6's " & _
-        TokenText(Unit, Token) & "; give the module another name (VB6: Expected variable or procedure, not module)."
+      'One of the names VB6 compiles itself (IsNeverHiddenByModule) that UBE did not find otherwise.
+      SetErrorAt Unit, Token, TokenText(Unit, Token) & " is the name of a module of the program here; give the module another name (VB6: Expected variable or procedure, not module)."
     Else
       SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a module; write " & TokenText(Unit, Token) & _
         ".<name> to use a name in it (VB6: Expected variable or procedure, not module)."
     End If
     ReportHidden = True
   End If
+End Function
+
+'Returns the module of the program that hides one of VB6's names a token writes (Left, Left$, Format, vbSunday),
+'or 0. Where a program has a module of such a name, VB6 takes the name for the module and refuses it ("Expected
+'variable or procedure, not module"; measured 2026-12-13 and 2026-12-16), with or without the type character $,
+'except for the names it compiles itself (IsNeverHiddenByModule). A Sub or Function of the program's own of the
+'name still wins (LookUpProcedure looks there first).
+Private Function HidingModule(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long) As Long
+  Dim Bare As String
+
+  'The library's own modules see none of the program's.
+  If (Unit.FirstLibrary > 0) Then
+    If (Unit.Index >= Unit.FirstLibrary) Then Exit Function
+  End If
+  Bare = TokenFolded(Unit, Token)
+  If (Right$(Bare, 1) = "$") Then Bare = Left$(Bare, (Len(Bare) - 1))
+  If Not (IsVB6LibraryName(Bare) Or (BuiltInConstantKind(Bare) <> 0)) Then Exit Function
+  If IsNeverHiddenByModule(Bare) Then Exit Function
+  HidingModule = LookUp(Scope.Modules, Bare)
+End Function
+
+'Tells whether VB6 compiles a name (lower case, without $) itself, so that a module of that name does not hide it
+'(measured 2026-12-16 for each of VB6's functions UBE has: Len("abc") works in a module named Len, and so do the
+'others here; every other one is refused there).
+Private Function IsNeverHiddenByModule(ByVal Bare As String) As Boolean
+  Select Case Bare
+    Case "len", "lenb", "lbound", "ubound", "instr", "instrb", "strcomp", "sgn", "abs", "fix", "int", "cstr", "cint", "clng", _
+         "cdbl", "cbool", "cbyte", "ccur", "cdate", "csng", "cvar", "cverr", "close"
+      IsNeverHiddenByModule = True
+  End Select
+End Function
+
+'Records that a module of the program (Group; Unit.Root for this one) hides one of VB6's names (Token), saying
+'where the module's name comes from and what to change.
+Private Sub ReportHidingModule(Unit As SourceUnit, ByVal Token As Long, ByVal Group As Long)
+  Dim Written As String
+  Dim Change As String
+
+  Written = TokenText(Unit, Token)
+  If (Group = Unit.Root) Then
+    Select Case Unit.ModuleNamedBy
+      Case "file"
+        Change = "This module is named " & Unit.ModuleName & " after its file, " & FileNameOfPath(Unit.Path) & " (it has no Attribute VB_Name), so it hides VB6's " & _
+          Written & " here; rename the file, or give the module another name with Attribute VB_Name = ""..."" as its first line"
+      Case "project"
+        Change = "This module is named " & Unit.ModuleName & " by its Module= line in the project, so it hides VB6's " & Written & _
+          " here; give it another name there"
+      Case Else
+        Change = "This module is named " & Unit.ModuleName & " by its Attribute VB_Name, so it hides VB6's " & Written & _
+          " here; give it another name there"
+    End Select
+  Else
+    Change = "The program's module " & TokenText(Unit, Unit.Nodes(Group).Extra) & " hides VB6's " & Written & _
+      " here; give that module another name (in its Attribute VB_Name, or in the project's Module= line when it has none)"
+  End If
+  SetErrorAt Unit, Token, Change & " (VB6: Expected variable or procedure, not module)."
+End Sub
+
+'Returns a path's last part: the file's name with its extension.
+Private Function FileNameOfPath(ByVal Path As String) As String
+  Dim Index As Long
+
+  For Index = Len(Path) To 1 Step -1
+    If ((Mid$(Path, Index, 1) = "\") Or (Mid$(Path, Index, 1) = "/")) Then Exit For
+  Next Index
+  FileNameOfPath = Mid$(Path, (Index + 1))
 End Function
 
 'Records that a token names a Private declaration of another module (Copy is its copy).
@@ -2939,6 +3013,13 @@ Private Function FindQualified(Unit As SourceUnit, Scope As NameScope, ByVal Qua
     End If
   End If
   If (Found = 0) Then
+    If (HidingModule(Unit, Scope, Qualifier) <> 0) Then
+      'Err.Number in a module named Err: the module hides VB6's Err (VB6 says the same, measured 2026-12-16).
+      SetErrorAt Unit, Token, "The module " & TokenText(Unit, Qualifier) & " has no Sub, Function or module variable called """ & TokenText(Unit, Token) & _
+        """: here " & TokenText(Unit, Qualifier) & " is the program's module, which hides VB6's " & TokenText(Unit, Qualifier) & _
+        "; give the module another name (VB6: Method or data member not found)."
+      Exit Function
+    End If
     SetErrorAt Unit, Token, TokenText(Unit, Qualifier) & " has no Sub, Function or module variable called """ & TokenText(Unit, Token) & _
       """ (VB6: Method or data member not found)."
     Exit Function
@@ -3932,12 +4013,20 @@ End Function
 'program has no variable, constant, procedure or module of that name, which would win (VB6: Dim Err As Long
 'hides Err, measured 2026-12-09). An ambiguous name of the program is recorded.
 Private Function IsBuiltIn(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long, ByVal Name As String) As Boolean
+  Dim Bare As String
+
   If Not TokenIs(Unit, Token, Name) Then Exit Function
   If (FindVariable(Unit, Scope, Token) <> 0) Then Exit Function
   If HasError(Unit) Then Exit Function
   If (LookUpProcedure(Unit, Scope, Token) <> 0) Then Exit Function
   If HasError(Unit) Then Exit Function
-  If (LookUp(Scope.Modules, TokenFolded(Unit, Token)) <> 0) Then Exit Function
+  'A module of the name hides it, with or without $ (Left$ in a module named Left), unless VB6 compiles the
+  'name itself (HidingModule).
+  Bare = TokenFolded(Unit, Token)
+  If (Right$(Bare, 1) = "$") Then Bare = Left$(Bare, (Len(Bare) - 1))
+  If (LookUp(Scope.Modules, Bare) <> 0) Then
+    If Not IsNeverHiddenByModule(Bare) Then Exit Function
+  End If
   IsBuiltIn = True
 End Function
 

@@ -3,4 +3,4 @@
 source = Program.UBE
 compiler-exit = 1
 message = Module1.bas(6,21): error:
-message = Left is the name of a module of the program here (its Attribute VB_Name, or the name its project gives it), which hides VB6's Left
+message = The program's module Left hides VB6's Left here; give that module another name
