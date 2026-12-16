@@ -1,5 +1,16 @@
 UBE: list of changes, newest first.
 
+- **0.0.221** (2026-12-16): Recording `LastError` costs less (T39).
+  - 0.0.220 made programs up to 15% bigger: it recorded `LastError` with a call of its own in every error exit,
+    and the compiler took those calls for ones that may raise, so it kept a check after every call it could
+    leave out before. Now the record goes with storing the error (one call, as before), and the exit after a
+    call records only when the callee may be the library's (the program's own procedures record an
+    `Err.Raise` where it is raised). The compiler itself is 2.6% bigger than without `LastError`.
+  - Recording calls nothing: a text of its own that `LastError` lets go of waits until Err next lets go of
+    one, and is freed then.
+  - `LastError` gives the same as in 0.0.220.
+  - Self-build 20.5 s.
+
 - **0.0.220** (2026-12-16): `LastError`, the last run-time error that reached the program (T39).
   - `LastError.Number` (also `LastError` alone) and `LastError.Description` give the number and description of
     the last run-time error that reached the program: one in its own code, or one a library call passed up to

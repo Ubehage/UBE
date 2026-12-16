@@ -92,7 +92,8 @@ Private Const META_STRING_COPY As Long = 64
 '(EmitKeepErrText). LastError (T39, LANGUAGE.md): its number (i32) at CONTEXT_LAST_NUMBER, whether it has a
 'description of the program's own (i8) at CONTEXT_LAST_HAS_TEXT, that text (i64, 0 for none) at
 'CONTEXT_LAST_TEXT, whether the text is LastError's own (i8, else it is Err's) at CONTEXT_LAST_OWNS_TEXT, and
-'the library's StringFree, to free a text of its own with, at CONTEXT_LAST_FREE (EmitLastErrorRoutines). The
+'a text of its own that a newer error replaced, waiting to be freed (i64, 0 for none), at CONTEXT_LAST_WAITING
+'(EmitLastErrorRoutines). The
 'context is 64 bytes, all 0 at the start (modTargetWindows, modTargetLinux).
 Public Const CONTEXT_WAS_ERROR As Long = 4
 Public Const CONTEXT_RAISING As Long = 5
@@ -104,7 +105,7 @@ Public Const CONTEXT_LAST_NUMBER As Long = 36
 Public Const CONTEXT_LAST_HAS_TEXT As Long = 40
 Public Const CONTEXT_LAST_OWNS_TEXT As Long = 41
 Public Const CONTEXT_LAST_TEXT As Long = 48
-Public Const CONTEXT_LAST_FREE As Long = 56
+Public Const CONTEXT_LAST_WAITING As Long = 56
 
 'Errors of a procedure in a DLL (Declare), when it is called the first time (VB6, measured 2026-12-09).
 Private Const ERROR_FILE_NOT_FOUND As Long = 53     'the DLL is not there
@@ -216,9 +217,13 @@ Private Type EmitState
   RaiseCallees() As String
   RaiseNames() As String
   RaiseCount As Long
-  'Whether the module is the program's own, whose errors LastError records (EmitErrorJump); the library's
-  'are not.
+  'Whether the module is the program's own, whose errors LastError records (EmitSetError, Err.Raise, the
+  'raised exit); the library's are not. FirstLibrary: the first library module's number (0: none), for
+  'CalleesRecorded. Unrecorded: the prefixes (" a b ") of the statements whose raised exit must record, as a
+  'callee may be the library's (EmitRaisedCheck); EmitErrorExits takes its own out.
   RecordsErrors As Boolean
+  FirstLibrary As Long
+  Unrecorded As String
 End Type
 
 'The unit where reading or checking a library procedure's statements (ReadLibraryProcedure) recorded an error,
@@ -327,6 +332,8 @@ Private Sub StartModule(Unit As SourceUnit, State As EmitState)
   ReDim State.RaiseCallees(1 To 16) As String
   ReDim State.RaiseNames(1 To 16) As String
   State.RecordsErrors = ((Unit.FirstLibrary = 0) Or (Unit.Index < Unit.FirstLibrary))
+  State.FirstLibrary = Unit.FirstLibrary
+  State.Unrecorded = " "
   State.RecordTypes = " "
   State.ArrayCopies = " "
   State.ArrayTemps = " "
@@ -374,8 +381,8 @@ Private Sub EmitModuleProcedure(Unit As SourceUnit, State As EmitState, ByVal No
   EmitProcedure Unit, State, Node, TokenIs(Unit, Unit.Nodes(Node).Extra, "main")
   DropUnusedExits State, First
   'The size of its IR as it was before an error exit called @ube.seterror (one line for five: SetErrorCalls)
-  'and before LastError was recorded there (a line of its own: RecordCalls), which is what StackSlack and
-  'LARGE_BODY were measured with.
+  'and before LastError was recorded (Err.Raise's line of its own and the raised exit's one line for two:
+  'RecordCalls), which is what StackSlack and LARGE_BODY were measured with.
   Lines = ((State.Count - First) + (4 * SetErrorCalls(State, First)) - RecordCalls(State, First))
   If (State.DepthCount > Depths) Then
     State.DepthSlack(State.DepthCount) = StackSlack(Lines)
@@ -3375,9 +3382,9 @@ End Function
 
 'Writes the jump after a run-time error was stored: to Target, where UBE goes on without a handler; in a
 'procedure with a handler through eh.catch, with the site's number Site (from AddSite) in eh.last. In the
-'program's own modules the error reached the program: LastError takes it first (@ube.lasterror.record).
+'program's own modules LastError took the error already, where it was stored (EmitSetError, the raised exit,
+'Err.Raise).
 Private Sub EmitErrorJump(State As EmitState, ByVal Site As Long, ByVal Target As String)
-  If State.RecordsErrors Then AddLine State, "  call void @ube.lasterror.record(ptr %ctx)"
   If State.HasHandler Then
     AddLine State, "  store i32 " & CStr(Site) & ", ptr %eh.last"
     AddLine State, "  br label %eh.catch"
@@ -3434,6 +3441,9 @@ Private Sub EmitErrRaise(Unit As SourceUnit, State As EmitState, ByVal Statement
   AddLine State, "  store i32 " & Name & ".number, ptr %ctx"
   AddLine State, "  " & Name & ".flag = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_WAS_ERROR)
   AddLine State, "  store i8 1, ptr " & Name & ".flag"
+  'LastError takes it here, also when the procedure is left: a caller that is not the program's
+  '(Class_Terminate's) never checks it.
+  If State.RecordsErrors Then AddLine State, "  call void @ube.lasterror.record(ptr %ctx)"
   If State.HasHandler Then
     AddLine State, "  " & Name & ".h = load i32, ptr %eh.handler"
     AddLine State, "  " & Name & ".b = load i8, ptr %eh.busy"
@@ -3447,8 +3457,6 @@ Private Sub EmitErrRaise(Unit As SourceUnit, State As EmitState, ByVal Statement
     AddLine State, "  br label %" & Prefix & ".leave"
   End If
   AddLine State, Prefix & ".leave:"
-  'LastError takes it here already: a caller that is not the program's (Class_Terminate's) never checks it.
-  If State.RecordsErrors Then AddLine State, "  call void @ube.lasterror.record(ptr %ctx)"
   AddLine State, "  " & Name & ".raisingp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
   AddLine State, "  store i8 1, ptr " & Name & ".raisingp"
   AddLine State, "  br label %leave"
@@ -4038,8 +4046,10 @@ End Sub
 'with no check after it, and, when AfterCall (the lines between a call and its check, EmitCall), every
 'procedure called; elsewhere a check follows every call of a procedure. LLVM's own routines, and those of UBE's
 'that never set the flag or put it back as it was (arrays, division, memory, DLLs, an object's count, its
-'release with its Class_Terminate), do not; every other call may (a record's routines, New, a call through an
-'address).
+'release with its Class_Terminate, Err and LastError's: they were missing from this list in 0.0.220, which
+'kept a check after every call and made the compiler 15% bigger), do not; every other call may (a record's
+'routines, New, a call through an address). @ube.errtext.drop frees with the StringFree it is given, as
+'@ube.string.free does.
 Private Function CallsMayRaise(State As EmitState, ByVal First As Long, ByVal Finish As Long, ByVal AfterCall As Boolean, ByRef Frees As String) As Boolean
   Dim Line As Long
   Dim Position As Long
@@ -4055,12 +4065,13 @@ Private Function CallsMayRaise(State As EmitState, ByVal First As Long, ByVal Fi
       Callee = Mid$(Callee, (InStrRev(Callee, " ") + 1))
       If (Left$(Callee, 6) = "@llvm.") Then
         'LLVM's own: never.
-      ElseIf (Callee = "@ube.string.free") Then
+      ElseIf ((Callee = "@ube.string.free") Or (Callee = "@ube.errtext.drop")) Then
         Callee = Mid$(State.Lines(Line), (InStrRev(State.Lines(Line), "ptr @") + 4))
         Callee = Left$(Callee, (InStr(Callee & ")", ")") - 1))
         If (InStr(Frees, " " & Callee & ".frame ") = 0) Then Frees = Frees & Callee & ".frame "
-      ElseIf ((Left$(Callee, 11) = "@ube.array.") Or (Callee = "@ube.divide") Or (Callee = "@ube.divide128") Or(Left$(Callee, 10) = "@ube.heap.") Or (Left$(Callee, 13) = "@ube.library.") Or (Callee = "@ube.obj.addref") Or (Callee = "@ube.obj.release") Or (Callee = "@ube.seterror")) Then
-        'Never sets it, or puts it back as it was (@ube.seterror sets Err, not the raising flag).
+      ElseIf ((Left$(Callee, 11) = "@ube.array.") Or (Callee = "@ube.divide") Or (Callee = "@ube.divide128") Or(Left$(Callee, 10) = "@ube.heap.") Or (Left$(Callee, 13) = "@ube.library.") Or (Callee = "@ube.obj.addref") Or (Callee = "@ube.obj.release") Or (Left$(Callee, 13) = "@ube.seterror") Or (Callee = "@ube.lasterror.record") Or (Callee = "@ube.raised.record")) Then
+        'Never sets it, or puts it back as it was (@ube.seterror and @ube.seterror.record set Err, not the
+        'raising flag; @ube.lasterror.record copies Err; @ube.raised.record clears the flag).
       ElseIf IsProcedureName(Callee) Then
         If AfterCall Then
           If (InStr(Frees, " " & Callee & ".frame ") = 0) Then Frees = Frees & Callee & ".frame "
@@ -4411,7 +4422,46 @@ Private Sub EmitRaisedCheck(State As EmitState, ByVal Name As String, ByVal Pref
   End If
   AddLine State, "  br i1 " & Name & ".raised, label %" & Prefix & ".raised, label %" & Mid$(Name, 2) & ".back"
   AddLine State, Mid$(Name, 2) & ".back:"
+  If State.RecordsErrors Then
+    If Not CalleesRecorded(State, Callees) Then
+      If (InStr(State.Unrecorded, " " & Prefix & " ") = 0) Then State.Unrecorded = State.Unrecorded & Prefix & " "
+    End If
+  End If
 End Sub
+
+'Tells whether LastError has taken every error that the callees of a raised check (Callees: " @a.frame ... ",
+'from EmitRaisedCheck; "" when any routine may have raised) can raise: only the program's own procedures
+'(@m<unit>.p<node>.frame with unit before the library's), which record an Err.Raise where it is raised. A
+'library procedure, a late caller (@m<unit>.l.p...: it may reach the library's classes) or an unknown routine
+'raises errors that LastError takes in the raised exit.
+Private Function CalleesRecorded(State As EmitState, ByVal Callees As String) As Boolean
+  Dim Position As Long
+  Dim Module As Long
+  Dim Digits As Long
+
+  Position = 1
+  Do
+    Do While (Mid$(Callees, Position, 1) = " ")
+      Position = (Position + 1)
+    Loop
+    If (Position > Len(Callees)) Then Exit Do
+    If (Mid$(Callees, Position, 2) <> "@m") Then Exit Function
+    Position = (Position + 2)
+    Module = 0
+    Digits = 0
+    Do While ((Mid$(Callees, Position, 1) >= "0") And (Mid$(Callees, Position, 1) <= "9"))
+      Module = ((Module * 10) + (Asc(Mid$(Callees, Position, 1)) - 48))
+      Digits = (Digits + 1)
+      Position = (Position + 1)
+    Loop
+    If (Digits = 0) Then Exit Function
+    If (Mid$(Callees, Position, 2) <> ".p") Then Exit Function
+    If ((State.FirstLibrary > 0) And (Module >= State.FirstLibrary)) Then Exit Function
+    CalleesRecorded = True
+    Position = InStr(Position, Callees, " ")
+    If (Position = 0) Then Exit Do
+  Loop
+End Function
 
 'Writes a call of one of the library's String routines (Name: lower case, such as "stringcopy",
 'std-lib\Strings.bas) as part of the statement whose exits are named Prefix, with the stack check and the
@@ -6367,11 +6417,19 @@ Private Sub EmitErrorExits(State As EmitState, ByVal Prefix As String, ByVal Tar
   EmitReleaseVariantObjects State, Variants
   EmitReleaseObjectSlots State, Objects
   EmitErrorJump State, Site, Target
-  'A callee left by Err.Raise: its number is in Err already; the raise ends here.
+  'A callee left by Err.Raise: its number is in Err already; the raise ends here. In the program's own modules,
+  'when a callee may be the library's (Unrecorded), one call ends it and LastError takes it: the library's error
+  'reaches the program here. The program's own procedures recorded theirs where they raised it; recording in
+  'every raised exit made the compiler 2.7% bigger (measured 2026-12-16).
   Starts(6) = State.Count
   AddLine State, Prefix & ".raised:"
-  AddLine State, "  %" & Prefix & ".raisingp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
-  AddLine State, "  store i8 0, ptr %" & Prefix & ".raisingp"
+  If (InStr(State.Unrecorded, " " & Prefix & " ") > 0) Then
+    State.Unrecorded = Replace(State.Unrecorded, " " & Prefix & " ", " ")
+    AddLine State, "  call void @ube.raised.record(ptr %ctx)"
+  Else
+    AddLine State, "  %" & Prefix & ".raisingp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
+    AddLine State, "  store i8 0, ptr %" & Prefix & ".raisingp"
+  End If
   EmitReleaseTemps State, Slots
   EmitReleaseVariantObjects State, Variants
   EmitReleaseObjectSlots State, Objects
@@ -6535,36 +6593,48 @@ End Sub
 'Writes a run-time error: its number goes into the context (Err), and WasError's flag is set; a description
 'of the program's own ends, so the error has its standard text. It is a call of @ube.seterror (EmitShared), not
 'the stores themselves: with the stores in every error exit, LLVM's DSE walked from each of them once a chain
-'of procedures was inlined into one, and stack-chain-long took 27 s (measured 2026-12-15, T34 b3).
+'of procedures was inlined into one, and stack-chain-long took 27 s (measured 2026-12-15, T34 b3). In the
+'program's own modules it is @ube.seterror.record, which LastError takes the error in too: a call of its own
+'in every error exit made the compiler 15% bigger (2026-12-16, T39).
 Private Sub EmitSetError(State As EmitState, ByVal Number As Long)
-  AddLine State, "  call void @ube.seterror(ptr %ctx, i32 " & CStr(Number) & ")"
+  If State.RecordsErrors Then
+    AddLine State, "  call void @ube.seterror.record(ptr %ctx, i32 " & CStr(Number) & ")"
+  Else
+    AddLine State, "  call void @ube.seterror(ptr %ctx, i32 " & CStr(Number) & ")"
+  End If
 End Sub
 
-'Returns how many calls of @ube.seterror the lines from First on have (EmitSetError writes one line where it
-'wrote five before).
+'Returns how many calls of @ube.seterror or @ube.seterror.record the lines from First on have (EmitSetError
+'writes one line where it wrote five before).
 Private Function SetErrorCalls(State As EmitState, ByVal First As Long) As Long
   Dim Line As Long
 
   For Line = First To (State.Count - 1)
-    If (InStr(State.Lines(Line), "@ube.seterror(") > 0) Then SetErrorCalls = (SetErrorCalls + 1)
+    If (InStr(State.Lines(Line), "@ube.seterror") > 0) Then SetErrorCalls = (SetErrorCalls + 1)
   Next Line
 End Function
 
-'Returns how many times the lines from First on record LastError (EmitErrorJump).
+'Returns the lines from First on that recording LastError added: Err.Raise's call of @ube.lasterror.record is
+'a line of its own; the raised exit's @ube.raised.record is one line for two, so it counts -1.
 Private Function RecordCalls(State As EmitState, ByVal First As Long) As Long
   Dim Line As Long
 
   For Line = First To (State.Count - 1)
     If (InStr(State.Lines(Line), "@ube.lasterror.record(") > 0) Then RecordCalls = (RecordCalls + 1)
+    If (InStr(State.Lines(Line), "@ube.raised.record(") > 0) Then RecordCalls = (RecordCalls - 1)
   Next Line
 End Function
 
 'Writes LastError's routines (T39, LANGUAGE.md). Err owns its description; LastError points at it, and owns a
 'text only when Err let go of it (CONTEXT_LAST_OWNS_TEXT), so nothing is ever copied and recording cannot fail.
 '@ube.lasterror.record(ctx), on the way to every error of the program's own (never inlined, cold): LastError
-'takes Err's number and description, and frees the text it had when that was its own. @ube.errtext.drop(ctx,
-'text, free) is how Err lets go of a description (a new one stored, or what Class_Terminate leaves): when it is
-'LastError's, LastError keeps it as its own, with StringFree (free) to free it later; else it is freed.
+'takes Err's number and description; the text it had, when that was its own, waits to be freed
+'(CONTEXT_LAST_WAITING). It calls nothing: a call of StringFree there (through a pointer, which LLVM knows
+'nothing of) made every error exit look as if it could change any memory, and the compiler 5% bigger
+'(measured 2026-12-16). @ube.errtext.drop(ctx, text, free) is how Err lets go of a description (a new one
+'stored, or what Class_Terminate leaves): it frees the waiting text with StringFree (free) first; then, when
+'the text is LastError's, LastError keeps it as its own, else it is freed. LastError takes a text as its own
+'only here, so at most one text ever waits.
 Private Sub EmitLastErrorRoutines(State As EmitState)
   AddLine State, ""
   AddLine State, "define internal void @ube.lasterror.record(ptr %ctx) noinline cold nounwind {"
@@ -6590,18 +6660,19 @@ Private Sub EmitLastErrorRoutines(State As EmitState)
   AddLine State, "  %owned = icmp ne i8 %owns, 0"
   AddLine State, "  %other = icmp ne i64 %old, %new"
   AddLine State, "  %drop = and i1 %owned, %other"
-  AddLine State, "  br i1 %drop, label %release, label %done"
-  AddLine State, "release:"
-  AddLine State, "  %freep = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_LAST_FREE)
-  AddLine State, "  %free = load ptr, ptr %freep"
-  AddLine State, "  call void @ube.string.free(ptr %ctx, i64 %old, ptr %free)"
-  AddLine State, "  br label %done"
-  AddLine State, "done:"
+  AddLine State, "  %waitp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_LAST_WAITING)
+  AddLine State, "  %waiting = load i64, ptr %waitp"
+  AddLine State, "  %wait = select i1 %drop, i64 %old, i64 %waiting"
+  AddLine State, "  store i64 %wait, ptr %waitp"
   AddLine State, "  ret void"
   AddLine State, "}"
   AddLine State, ""
   AddLine State, "define internal void @ube.errtext.drop(ptr %ctx, i64 %text, ptr %free) {"
   AddLine State, "entry:"
+  AddLine State, "  %waitp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_LAST_WAITING)
+  AddLine State, "  %waiting = load i64, ptr %waitp"
+  AddLine State, "  store i64 0, ptr %waitp"
+  AddLine State, "  call void @ube.string.free(ptr %ctx, i64 %waiting, ptr %free)"
   AddLine State, "  %lasttextp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_LAST_TEXT)
   AddLine State, "  %last = load i64, ptr %lasttextp"
   AddLine State, "  %same = icmp eq i64 %text, %last"
@@ -6611,11 +6682,26 @@ Private Sub EmitLastErrorRoutines(State As EmitState)
   AddLine State, "keep:"
   AddLine State, "  %ownsp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_LAST_OWNS_TEXT)
   AddLine State, "  store i8 1, ptr %ownsp"
-  AddLine State, "  %freep = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_LAST_FREE)
-  AddLine State, "  store ptr %free, ptr %freep"
   AddLine State, "  ret void"
   AddLine State, "let:"
   AddLine State, "  call void @ube.string.free(ptr %ctx, i64 %text, ptr %free)"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+  'EmitSetError's in the program's own modules: the error stored, then taken by LastError.
+  AddLine State, ""
+  AddLine State, "define internal void @ube.seterror.record(ptr %ctx, i32 %number) noinline cold nounwind {"
+  AddLine State, "entry:"
+  AddLine State, "  call void @ube.seterror(ptr %ctx, i32 %number)"
+  AddLine State, "  call void @ube.lasterror.record(ptr %ctx)"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+  'The raised exit's in the program's own modules: the raise ends, and LastError takes the error.
+  AddLine State, ""
+  AddLine State, "define internal void @ube.raised.record(ptr %ctx) noinline cold nounwind {"
+  AddLine State, "entry:"
+  AddLine State, "  %raisingp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
+  AddLine State, "  store i8 0, ptr %raisingp"
+  AddLine State, "  call void @ube.lasterror.record(ptr %ctx)"
   AddLine State, "  ret void"
   AddLine State, "}"
 End Sub
