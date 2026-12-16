@@ -1,5 +1,11 @@
 UBE: list of changes, newest first.
 
+- **0.0.216** (2026-12-16): Class_Terminate keeps Err.Description to itself.
+  - An error in Class_Terminate stays there (UBE's rule); now Err.Description does too: Terminate sees the
+    caller's description, and what it leaves there is freed and the caller's put back. Before, a description
+    set or raised in Class_Terminate replaced the caller's.
+  - Self-build 20.8 s.
+
 - **0.0.215** (2026-12-16): messages as VB6 gives them.
   - `B = A` with arrays of different element types ends "(VB6: Can't assign to array)", as VB6 says, not "Type
     mismatch"; with arrays of records of different Types it says that VB6 compiles it and the program crashes.

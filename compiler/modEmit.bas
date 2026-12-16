@@ -78,6 +78,10 @@ Private Const COLLECT_UNMARK As String = "-2305843009213693953"
 Private Const COLLECT_HOLD As String = "1099511627776"
 'Where a class's entry (@m<c>.meta) keeps the routine that shows the collector the objects its fields hold.
 Private Const META_VISIT As Long = 48
+'Where a class's entry keeps the library's StringFree and StringCopy when the class has a Class_Terminate (else
+'null), for @ube.obj.terminate, which gives Class_Terminate a copy of Err's description and frees what it leaves.
+Private Const META_STRING_FREE As Long = 56
+Private Const META_STRING_COPY As Long = 64
 
 'The thread's context (%ctx): the number of the last run-time error (i32, Err) at 0, WasError's flag (i8,
 '1 after an error until WasError reads it) at CONTEXT_WAS_ERROR, the raising flag (i8, 1 while a procedure
@@ -1287,7 +1291,8 @@ End Sub
 
 'Writes the routines all classes share (EmitClassRoutines has the layout of an object). An object's class entry
 '(@m<c>.meta) holds its name (a String's characters, for TypeName), its size, its Class_Terminate (or null), the routine that empties its
-'fields and the constant of Class_Terminate's frame (or null).
+'fields, the constant of Class_Terminate's frame (or null), its late-binding table, its visit routine and the
+'library's StringFree and StringCopy (or null, without a Class_Terminate).
 '@ube.obj.addref(object) gives it one more reference (nothing for Nothing).
 '@ube.obj.release(ctx, object) takes one away; when that was the last, the object leaves the list of objects and
 'ends (@ube.obj.end). An object whose last reference goes while the stack is nearly used up (a long chain of
@@ -1299,7 +1304,9 @@ End Sub
 'left by Err.Raise, or after its Class_Initialize raised one).
 '@ube.obj.terminate(ctx, object) runs Class_Terminate as UBE's silent rule says (owner, 2026-12-12): Err and the
 'raising flag are kept around it, so an error in it, or its Err.Raise, never reaches the code whose Set or End
-'Sub ended the object; when its frame does not fit the stack it does not run (its error 28 is silent too).
+'Sub ended the object; Err.Description too: Class_Terminate gets a copy of the caller's (StringCopy, from the
+'class entry; without memory for it, none), what it holds at the end is freed and the caller's put back. When
+'its frame does not fit the stack it does not run (its error 28 is silent too).
 '@ube.obj.link and @ube.obj.unlink put an object into and out of the list of objects (@ube.obj.head, newest
 'first).
 '@ube.obj.leftovers(ctx) ends the objects still there when the program ends, such as objects that hold each
@@ -1520,12 +1527,49 @@ Private Sub EmitObjectRoutines(State As EmitState)
   AddLine State, "  %raising = load i8, ptr %raisingp"
   AddLine State, "  %hastextp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HAS_TEXT)
   AddLine State, "  %hastext = load i8, ptr %hastextp"
+  AddLine State, "  %textp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_TEXT)
+  AddLine State, "  %text = load i64, ptr %textp"
+  AddLine State, "  %freep = getelementptr i8, ptr %meta, i64 " & CStr(META_STRING_FREE)
+  AddLine State, "  %free = load ptr, ptr %freep"
+  AddLine State, "  %canfree = icmp ne ptr %free, null"
+  AddLine State, "  br i1 %canfree, label %owntext, label %call"
+  'Its own copy of the caller's description, made as @ube.string.free.some calls StringFree; StringCopy's error
+  '7 (no memory) is undone, and Class_Terminate then sees no description of the program's own.
+  AddLine State, "owntext:"
+  AddLine State, "  %hasany = icmp ne i8 %hastext, 0"
+  AddLine State, "  %textany = icmp ne i64 %text, 0"
+  AddLine State, "  %needcopy = and i1 %hasany, %textany"
+  AddLine State, "  br i1 %needcopy, label %copytext, label %starttext"
+  AddLine State, "copytext:"
+  AddLine State, "  %copyp = getelementptr i8, ptr %meta, i64 " & CStr(META_STRING_COPY)
+  AddLine State, "  %copy = load ptr, ptr %copyp"
+  AddLine State, "  %copylimit = load i64, ptr %limitp"
+  AddLine State, "  %copylower = sub i64 %copylimit, " & CStr(LIBRARY_STACK)
+  AddLine State, "  store i64 %copylower, ptr %limitp"
+  AddLine State, "  %copied = notail call i64 %copy(ptr %ctx, i64 %text)"
+  AddLine State, "  store i64 %copylimit, ptr %limitp"
+  AddLine State, "  %copyok = icmp ne i64 %copied, 0"
+  AddLine State, "  %inhastext = select i1 %copyok, i8 %hastext, i8 0"
+  AddLine State, "  store i32 %number, ptr %ctx"
+  AddLine State, "  store i8 %was, ptr %wasp"
+  AddLine State, "  store i8 %inhastext, ptr %hastextp"
+  AddLine State, "  br label %starttext"
+  AddLine State, "starttext:"
+  AddLine State, "  %intext = phi i64 [ 0, %owntext ], [ %copied, %copytext ]"
+  AddLine State, "  store i64 %intext, ptr %textp"
+  AddLine State, "  br label %call"
+  AddLine State, "call:"
   AddLine State, "  store i8 0, ptr %raisingp"
   AddLine State, "  notail call void %terminate(ptr %ctx, ptr %p)"
   AddLine State, "  store i32 %number, ptr %ctx"
   AddLine State, "  store i8 %was, ptr %wasp"
   AddLine State, "  store i8 %raising, ptr %raisingp"
   AddLine State, "  store i8 %hastext, ptr %hastextp"
+  AddLine State, "  br i1 %canfree, label %restoretext, label %done"
+  AddLine State, "restoretext:"
+  AddLine State, "  %lefttext = load i64, ptr %textp"
+  AddLine State, "  store i64 %text, ptr %textp"
+  AddLine State, "  call void @ube.string.free(ptr %ctx, i64 %lefttext, ptr %free)"
   AddLine State, "  br label %done"
   AddLine State, "done:"
   AddLine State, "  ret void"
@@ -11415,12 +11459,16 @@ Private Sub EmitClassRoutines(Unit As SourceUnit, State As EmitState)
   Dim Initialize As Long
   Dim Terminate As String
   Dim TerminateFrame As String
+  Dim TerminateFree As String
+  Dim TerminateCopy As String
   Dim Temp As String
 
   State.ClassWritten = True
   Prefix = "@m" & CStr(Unit.Index)
   Terminate = "null"
   TerminateFrame = "null"
+  TerminateFree = "null"
+  TerminateCopy = "null"
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
     If ((Unit.Nodes(Node).Kind = NODE_SUB) Or (Unit.Nodes(Node).Kind = NODE_FUNCTION)) Then
@@ -11428,6 +11476,10 @@ Private Sub EmitClassRoutines(Unit As SourceUnit, State As EmitState)
       If TokenIs(Unit, Unit.Nodes(Node).Extra, "class_terminate") Then
         Terminate = ProcedureName(Unit, Node, False)
         TerminateFrame = FrameName(Unit, Node)
+        If ((FindLibraryProcedure(Unit, "strings", "stringfree") <> 0) And (FindLibraryProcedure(Unit, "strings", "stringcopy") <> 0)) Then
+          TerminateFree = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+          TerminateCopy = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringcopy"), False)
+        End If
       End If
     End If
     Node = Unit.Nodes(Node).NextSibling
@@ -11436,8 +11488,9 @@ Private Sub EmitClassRoutines(Unit As SourceUnit, State As EmitState)
   'The class's name as a String's constant (its length, then its characters and a 0), for TypeName.
   AddLine State, Prefix & ".name = private unnamed_addr constant <{ i64, [" & CStr(Len(Unit.ModuleName) + 1) & " x i16] }> <{ i64 " & _
     CStr(Len(Unit.ModuleName)) & ", [" & CStr(Len(Unit.ModuleName) + 1) & " x i16] [" & NameCharacters(Unit.ModuleName) & "] }>, align 8"
-  AddLine State, Prefix & ".meta = internal constant { ptr, i64, ptr, ptr, ptr, ptr, ptr } { ptr getelementptr (i8, ptr " & Prefix & ".name, i64 8), i64 " & _
-    CStr(Unit.Nodes(Unit.Root).Size) & ", ptr " & Terminate & ", ptr " & Prefix & ".fields, ptr " & TerminateFrame & ", ptr " & Prefix & ".late, ptr " & Prefix & ".visit }"
+  AddLine State, Prefix & ".meta = internal constant { ptr, i64, ptr, ptr, ptr, ptr, ptr, ptr, ptr } { ptr getelementptr (i8, ptr " & Prefix & ".name, i64 8), i64 " & _
+    CStr(Unit.Nodes(Unit.Root).Size) & ", ptr " & Terminate & ", ptr " & Prefix & ".fields, ptr " & TerminateFrame & ", ptr " & Prefix & ".late, ptr " & _
+    Prefix & ".visit, ptr " & TerminateFree & ", ptr " & TerminateCopy & " }"
   If State.LateBinding Then
     EmitLateTable Unit, State
   Else
