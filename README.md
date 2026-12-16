@@ -76,21 +76,23 @@ never crashes.
 ## Frequently Asked Questions
 
 - **Is UBE an attempt to create Visual Basic 7?**<br>
-  No. twinBASIC carries the Visual Basic legacy forward, with a strong focus on compatibility with existing
-  VB6 code. UBE is a different experiment: *what if we took a language designed for beginners and kept
-  extending it until it could do virtually anything?*
+  No.  
+  UBE is an experiment: *what if a language designed for beginners kept growing until it could do virtually anything?*  
+  If you are looking for a true successor to VB6, twinBASIC carries that legacy forward.
 - **Will UBE compile existing VB6 projects?**<br>
-  Valid VB6 code is meant to compile. UBE keeps VB6's syntax but deliberately reconsiders some of what
-  happens underneath, so certain VB6 quirks behave differently. Two examples: whole-number arithmetic is
-  done in 64 bits, so a large result does not overflow halfway; and run-time errors never stop the program
-  or show a message. The failing statement is skipped, and `Err` and `WasError` tell what happened.
-  *If exact VB6 behavior is a requirement, twinBASIC is likely the better choice for you.*
+  Valid VB6 code is meant to compile. UBE keeps VB6's syntax but deliberately rethinks some of what happens underneath, so
+  certain VB6 quirks behave differently.  
+  Two examples: whole-number arithmetic is done in 64 bits, so a
+  large result does not overflow halfway;  
+  and a run-time error never stops the program or shows a message. The failing statement is skipped, and `Err` and `WasError` tell what happened.  
+  *If your code depends on exact VB6 behavior, twinBASIC is likely the better choice.*
 - **Is UBE for beginners or experienced programmers?**<br>
-  Both. A beginner should be able to write a simple program without first understanding memory management
-  or compiler architecture. An experienced developer should be able to reach those capabilities when
-  needed. Complexity is available, not mandatory.
+  Both. A beginner can write a simple program without first learning about memory management or how compilers work. An experienced developer can reach for those things when needed. The complexity is
+  there if you want it, never forced on you.
 - **Is UBE meant to replace Visual Basic, twinBASIC or other languages?**<br>
-  No. UBE is being developed just because I want to.
+  It isn't meant to replace anything. UBE is a personal project with no company, no deadlines and nothing
+  to sell. It exists because I wanted to find out how far the friendliness of Basic can be taken, and
+  because building it is fun. If UBE turns out to be useful to you too, that makes me very happy.
 
 ## How UBE is being built
 
