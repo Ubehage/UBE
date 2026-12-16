@@ -1,5 +1,13 @@
 UBE: list of changes, newest first.
 
+- **0.0.209** (2026-12-16): whole numbers carried in 64 bits; long procedures compile much faster.
+  - The compiler carried every whole number as a 128-bit value between operations, and worked it out in 64 bits.
+    Measured (T34 b6): that made LLVM's optimizer about four times slower on long procedures. Whole numbers are
+    now carried in 64 bits, and only a Long128 in 128. No program means anything else.
+  - 2000 If blocks on a value not known when compiling: 15.6 s to 6.1 s (new case long-procedure-unknown, limit
+    12 s). New case long128-mixed-carry: Long128s mixed with smaller whole numbers in For, \, Mod, * and stores.
+  - Self-build 19.1 s (19.3 s before).
+
 - **0.0.208** (2026-12-16): any character beyond ASCII in a name, as in VB6.
   - A name may again hold any character beyond ASCII, at its start and inside it, as VB6 does with every character
     of its code page (measured): a multiplication sign, a copyright sign, curly quotes, superscript digits, another

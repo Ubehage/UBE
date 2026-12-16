@@ -11,7 +11,7 @@ Attribute VB_Name = "modEmit"
 'bytes 0, or null leaving it as it was, i64 @ube.heap.size(ptr), the size a block was last given (0 when unknown),
 'and @ube.exit(i32 code), which ends the program.
 'Every procedure gets the thread's context as its hidden first parameter (%ctx). Whole numbers are carried
-'as i128 and worked out in 64 bits with overflow checks. Each statement has its own exit: a run-time error stores its number
+'as i64 (a Long128 as i128; CarryOf) and worked out with overflow checks. Each statement has its own exit: a run-time error stores its number
 'in the context and jumps there, so the statement is abandoned and the next one runs.
 Option Explicit
 
@@ -3349,16 +3349,15 @@ End Sub
 Private Sub EmitErrRaise(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Prefix As String)
   Dim Value As String
   Dim Name As String
+  Dim Carry As String
 
   EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Prefix
   Value = State.Values(Unit.Nodes(Statement).Extra)
+  Carry = CarryOf(Unit, Unit.Nodes(Statement).Extra)
   Name = NewTemp(State)
-  AddLine State, "  " & Name & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TYPE_LONG)
-  AddLine State, "  " & Name & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TYPE_LONG)
-  AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
-  AddLine State, "  br i1 " & Name & ".fits, label %" & Prefix & ".raise, label %" & Prefix & ".overflow"
+  AddLine State, "  br i1 " & EmitFitsTest(State, Name, Value, Carry, TYPE_LONG) & ", label %" & Prefix & ".raise, label %" & Prefix & ".overflow"
   AddLine State, Prefix & ".raise:"
-  AddLine State, "  " & Name & ".value = trunc i128 " & Value & " to i32"
+  EmitCutTo State, Name & ".value", Value, Carry, 32
   AddLine State, "  " & Name & ".zero = icmp eq i32 " & Name & ".value, 0"
   AddLine State, "  " & Name & ".big = icmp sgt i32 " & Name & ".value, 65535"
   AddLine State, "  " & Name & ".bad = or i1 " & Name & ".zero, " & Name & ".big"
@@ -4485,9 +4484,9 @@ End Function
 
 'Returns a number stored into a variable of type TypeCode from a String (Node: the String's expression node,
 'worked out; CONVERT_TO_NUMBER): the library reads it (StringToWhole, StringToBoolean for a Boolean, which raise
-'error 13 or 6), its temporary String is freed, and the value is widened to 128 bits for the store's own range
-'check (StringToLong128 gives a Long128's 128 bits). A Single, Double or Date is read as one (StringToSingle, StringToDouble, Dates.StringToDate) and stays a
-'float or double.
+'error 13 or 6), its temporary String is freed, and the value is carried as TypeCode's whole numbers are
+'(CarryOfType: 64 bits, StringToLong128 a Long128's 128 bits) for the store's own range check. A Single, Double or
+'Date is read as one (StringToSingle, StringToDouble, Dates.StringToDate) and stays a float or double.
 Private Function EmitStringAsNumber(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal TypeCode As Long, ByVal Prefix As String) As String
   Dim Value As String
 
@@ -4506,22 +4505,18 @@ Private Function EmitStringAsNumber(Unit As SourceUnit, State As EmitState, ByVa
   End If
   If (TypeCode = TYPE_BOOLEAN) Then
     Value = EmitStringCall(Unit, State, "stringtoboolean", "i64 " & State.Values(Node), Prefix)
-    AddLine State, "  " & Value & ".wide = sext i32 " & Value & " to i128"
+    AddLine State, "  " & Value & ".wide = sext i32 " & Value & " to i64"
+    Value = Value & ".wide"
   ElseIf (TypeCode = TYPE_CURRENCY) Then
     'Its whole number of 1/10000ths.
     Value = EmitStringCall(Unit, State, "stringtocurrency", "i64 " & State.Values(Node), Prefix)
-    AddLine State, "  " & Value & ".wide = sext i64 " & Value & " to i128"
   ElseIf (TypeCode = TYPE_LONG128) Then
     Value = EmitStringCall(Unit, State, "stringtolong128", "i64 " & State.Values(Node), Prefix)
-    ReleaseNodeTemp Unit, State, Node
-    EmitStringAsNumber = Value
-    Exit Function
   Else
     Value = EmitStringCall(Unit, State, "stringtowhole", "i64 " & State.Values(Node), Prefix)
-    AddLine State, "  " & Value & ".wide = sext i64 " & Value & " to i128"
   End If
   ReleaseNodeTemp Unit, State, Node
-  EmitStringAsNumber = Value & ".wide"
+  EmitStringAsNumber = Value
 End Function
 
 'Tells whether a number node's value becomes text as it is (EmitFloatAsString): a Single, Double, Currency or
@@ -4540,9 +4535,7 @@ Private Function EmitFloatAsString(Unit As SourceUnit, State As EmitState, ByVal
   If (Unit.Nodes(Node).Numeric = TYPE_LONG128) Then
     EmitFloatAsString = EmitStringCall(Unit, State, "stringfromlong128", "i128 " & State.Values(Node), Prefix)
   ElseIf (Unit.Nodes(Node).Numeric = TYPE_CURRENCY) Then
-    Name = NewTemp(State)
-    AddLine State, "  " & Name & " = trunc i128 " & State.Values(Node) & " to i64"
-    EmitFloatAsString = EmitStringCall(Unit, State, "stringfromcurrency", "i64 " & Name, Prefix)
+    EmitFloatAsString = EmitStringCall(Unit, State, "stringfromcurrency", "i64 " & State.Values(Node), Prefix)
   ElseIf (Unit.Nodes(Node).Numeric = TYPE_SINGLE) Then
     EmitFloatAsString = EmitStringCall(Unit, State, "stringfromsingle", "float " & State.Values(Node), Prefix)
   ElseIf (Unit.Nodes(Node).Numeric = TYPE_DATE) Then
@@ -4566,19 +4559,16 @@ Private Function EmitNumberAsString(Unit As SourceUnit, State As EmitState, ByVa
   If IsBoolean Then
     AddLine State, "  " & Name & ".t = getelementptr i8, ptr " & BooleanStringName(Unit, True) & ", i64 8"
     AddLine State, "  " & Name & ".f = getelementptr i8, ptr " & BooleanStringName(Unit, False) & ", i64 8"
-    AddLine State, "  " & Name & ".true = icmp ne i128 " & State.Values(Node) & ", 0"
+    AddLine State, "  " & Name & ".true = icmp ne " & CarryOf(Unit, Node) & " " & State.Values(Node) & ", 0"
     AddLine State, "  " & Name & ".p = select i1 " & Name & ".true, ptr " & Name & ".t, ptr " & Name & ".f"
     AddLine State, "  " & Name & " = ptrtoint ptr " & Name & ".p to i64"
     Value = EmitStringCall(Unit, State, "stringcopy", "i64 " & Name, Prefix)
   ElseIf IsKeptAsText(Unit, Node) Then
     Value = EmitFloatAsString(Unit, State, Node, Prefix)
   Else
-    AddLine State, "  " & Name & ".low = icmp sge i128 " & State.Values(Node) & ", " & TypeSmallest(TYPE_LONGLONG)
-    AddLine State, "  " & Name & ".high = icmp sle i128 " & State.Values(Node) & ", " & TypeLargest(TYPE_LONGLONG)
-    AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
-    AddLine State, "  br i1 " & Name & ".fits, label %" & Mid$(Name, 2) & ".ok, label %" & Prefix & ".overflow"
+    AddLine State, "  br i1 " & EmitFitsTest(State, Name, State.Values(Node), CarryOf(Unit, Node), TYPE_LONGLONG) & ", label %" & Mid$(Name, 2) & ".ok, label %" & Prefix & ".overflow"
     AddLine State, Mid$(Name, 2) & ".ok:"
-    AddLine State, "  " & Name & ".n = trunc i128 " & State.Values(Node) & " to i64"
+    EmitCutTo State, Name & ".n", State.Values(Node), CarryOf(Unit, Node), 64
     Value = EmitStringCall(Unit, State, "stringfromwhole", "i64 " & Name & ".n", Prefix)
   End If
   AddLine State, "  store i64 " & Value & ", ptr " & Slot
@@ -4625,7 +4615,7 @@ Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Nod
   Dim Saved As String
 
   If (Unit.Nodes(Node).Extra = STRING_FUNCTION_CLNG_NUMBER) Then
-    State.Values(Node) = EmitLongCheck(State, State.Values(Unit.Nodes(Unit.Nodes(Node).FirstChild).FirstChild), Prefix)
+    State.Values(Node) = EmitLongCheck(Unit, State, Unit.Nodes(Unit.Nodes(Node).FirstChild).FirstChild, Prefix)
     Exit Sub
   End If
   'A Mid$ whose one character AscW reads makes no String: the AscW reads it (EmitCharacterRead).
@@ -4687,7 +4677,7 @@ Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Nod
     ElseIf IsStringValue(Unit, Unit.Nodes(Argument).FirstChild) Then
       Arguments = Arguments & "i64 " & Value
     Else
-      Arguments = Arguments & "i64 " & EmitLongLongValue(State, Value, Prefix)
+      Arguments = Arguments & "i64 " & EmitLongLongValue(Unit, State, Unit.Nodes(Argument).FirstChild, Prefix)
     End If
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
@@ -4698,8 +4688,7 @@ Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Nod
   If ((Unit.Nodes(Node).Extra = STRING_FUNCTION_HEX) Or (Unit.Nodes(Node).Extra = STRING_FUNCTION_OCT)) Then Arguments = Arguments & ", i64 " & CStr(HexBits(Unit, Unit.Nodes(Unit.Nodes(Node).FirstChild).FirstChild))
   If StringFunctionGivesNumber(Unit.Nodes(Node).Extra) Then
     Result = EmitStringCall(Unit, State, FoldName(StringFunctionRoutine(Unit.Nodes(Node).Extra)), Arguments, Prefix)
-    AddLine State, "  " & Result & ".wide = sext " & ReturnType(Unit, FindLibraryProcedure(Unit, "strings", FoldName(StringFunctionRoutine(Unit.Nodes(Node).Extra)))) & " " & Result & " to i128"
-    State.Values(Node) = Result & ".wide"
+    State.Values(Node) = WidenedResult(State, Result, ReturnType(Unit, FindLibraryProcedure(Unit, "strings", FoldName(StringFunctionRoutine(Unit.Nodes(Node).Extra)))))
   ElseIf (StringFunctionModule(Unit.Nodes(Node).Extra) = "Variants") Then
     'Join of a Variant array: the routine uses On Error, which clears Err; the program's Err is kept.
     Slot = "%c" & CStr(Node)
@@ -4742,9 +4731,8 @@ Private Sub EmitCharacterRead(Unit As SourceUnit, State As EmitState, ByVal Node
   Part = Unit.Nodes(Unit.Nodes(Node).FirstChild).FirstChild
   Text = Unit.Nodes(Unit.Nodes(Part).FirstChild).FirstChild
   Start = Unit.Nodes(Unit.Nodes(Unit.Nodes(Part).FirstChild).NextSibling).FirstChild
-  Result = EmitStringCall(Unit, State, "stringascwat", "i64 " & State.Values(Text) & ", i64 " & EmitLongLongValue(State, State.Values(Start), Prefix), Prefix)
-  AddLine State, "  " & Result & ".wide = sext " & ReturnType(Unit, FindLibraryProcedure(Unit, "strings", "stringascwat")) & " " & Result & " to i128"
-  State.Values(Node) = Result & ".wide"
+  Result = EmitStringCall(Unit, State, "stringascwat", "i64 " & State.Values(Text) & ", i64 " & EmitLongLongValue(Unit, State, Start, Prefix), Prefix)
+  State.Values(Node) = WidenedResult(State, Result, ReturnType(Unit, FindLibraryProcedure(Unit, "strings", "stringascwat")))
   ReleaseNodeTemp Unit, State, Text
   ReleaseNodeTemp Unit, State, Start
 End Sub
@@ -4764,7 +4752,7 @@ Private Sub EmitCharacterCode(Unit As SourceUnit, State As EmitState, ByVal Node
   Dim Code As String
   Dim Name As String
 
-  Code = EmitLongLongValue(State, State.Values(Unit.Nodes(Unit.Nodes(Node).FirstChild).FirstChild), Prefix)
+  Code = EmitLongLongValue(Unit, State, Unit.Nodes(Unit.Nodes(Node).FirstChild).FirstChild, Prefix)
   Name = NewTemp(State)
   AddLine State, "  " & Name & ".low = icmp slt i64 " & Code & ", -32768"
   AddLine State, "  " & Name & ".high = icmp sgt i64 " & Code & ", 65535"
@@ -4868,7 +4856,7 @@ Private Sub EmitMidStatement(Unit As SourceUnit, State As EmitState, ByVal State
   EmitMidExpression Unit, State, Statement, Prefix
   Argument = Unit.Nodes(Unit.Nodes(Target).FirstChild).NextSibling
   Do While (Argument <> 0)
-    Arguments = Arguments & ", i64 " & EmitLongLongValue(State, State.Values(Unit.Nodes(Argument).FirstChild), Prefix)
+    Arguments = Arguments & ", i64 " & EmitLongLongValue(Unit, State, Unit.Nodes(Argument).FirstChild, Prefix)
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
   If (CountChildren(Unit, Target) = 2) Then Arguments = Arguments & ", i64 " & TypeLargest(TYPE_LONGLONG)
@@ -4960,33 +4948,36 @@ Private Function EmitVariantItemText(Unit As SourceUnit, State As EmitState, ByV
   EmitVariantItemText = Name & ".p"
 End Function
 
-'Writes the check that a 128-bit value fits a LongLong (else the statement fails with error 6, its overflow
-'exit) and returns the IR name of the value as an i64.
-Private Function EmitLongLongValue(State As EmitState, ByVal Value As String, ByVal Prefix As String) As String
+'Returns the IR name of a node's whole number as an i64: one carried in 64 bits as it is, a Long128 checked to
+'fit a LongLong first (else the statement fails with error 6, its overflow exit).
+Private Function EmitLongLongValue(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String) As String
   Dim Name As String
 
+  If (CarryOf(Unit, Node) = "i64") Then
+    EmitLongLongValue = State.Values(Node)
+    Exit Function
+  End If
   Name = NewTemp(State)
-  AddLine State, "  " & Name & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TYPE_LONGLONG)
-  AddLine State, "  " & Name & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TYPE_LONGLONG)
-  AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
-  AddLine State, "  br i1 " & Name & ".fits, label %" & Mid$(Name, 2) & ".ok, label %" & Prefix & ".overflow"
+  AddLine State, "  br i1 " & EmitFitsTest(State, Name, State.Values(Node), "i128", TYPE_LONGLONG) & ", label %" & Mid$(Name, 2) & ".ok, label %" & Prefix & ".overflow"
   AddLine State, Mid$(Name, 2) & ".ok:"
-  AddLine State, "  " & Name & " = trunc i128 " & Value & " to i64"
+  AddLine State, "  " & Name & " = trunc i128 " & State.Values(Node) & " to i64"
   EmitLongLongValue = Name
 End Function
 
-'Writes the check that a 128-bit value fits a Long (else the statement fails with error 6, its overflow exit)
-'and returns the value, which stays a 128-bit one.
-Private Function EmitLongCheck(State As EmitState, ByVal Value As String, ByVal Prefix As String) As String
+'Writes the check that a node's whole number fits a Long (else the statement fails with error 6, its overflow
+'exit) and returns it carried in 64 bits.
+Private Function EmitLongCheck(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String) As String
   Dim Name As String
 
   Name = NewTemp(State)
-  AddLine State, "  " & Name & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TYPE_LONG)
-  AddLine State, "  " & Name & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TYPE_LONG)
-  AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
-  AddLine State, "  br i1 " & Name & ".fits, label %" & Mid$(Name, 2) & ".ok, label %" & Prefix & ".overflow"
+  AddLine State, "  br i1 " & EmitFitsTest(State, Name, State.Values(Node), CarryOf(Unit, Node), TYPE_LONG) & ", label %" & Mid$(Name, 2) & ".ok, label %" & Prefix & ".overflow"
   AddLine State, Mid$(Name, 2) & ".ok:"
-  EmitLongCheck = Value
+  If (CarryOf(Unit, Node) = "i64") Then
+    EmitLongCheck = State.Values(Node)
+  Else
+    EmitCutTo State, Name, State.Values(Node), "i128", 64
+    EmitLongCheck = Name
+  End If
 End Function
 
 'Returns how many children a node has.
@@ -5028,7 +5019,7 @@ Private Sub EmitConcat(Unit As SourceUnit, State As EmitState, ByVal Node As Lon
     ElseIf (Kind = VALUE_BOOLEAN) Then
       AddLine State, "  " & Name & ".t = getelementptr i8, ptr " & BooleanStringName(Unit, True) & ", i64 8"
       AddLine State, "  " & Name & ".f = getelementptr i8, ptr " & BooleanStringName(Unit, False) & ", i64 8"
-      AddLine State, "  " & Name & ".true = icmp ne i128 " & State.Values(Child) & ", 0"
+      AddLine State, "  " & Name & ".true = icmp ne " & CarryOf(Unit, Child) & " " & State.Values(Child) & ", 0"
       AddLine State, "  " & Name & ".p = select i1 " & Name & ".true, ptr " & Name & ".t, ptr " & Name & ".f"
       AddLine State, "  " & Name & " = ptrtoint ptr " & Name & ".p to i64"
       Sides(Side) = Name
@@ -5037,14 +5028,8 @@ Private Sub EmitConcat(Unit As SourceUnit, State As EmitState, ByVal Node As Lon
       Sides(Side) = EmitFloatAsString(Unit, State, Child, Prefix)
       AddLine State, "  store i64 " & Sides(Side) & ", ptr " & Slot
     Else
-      AddLine State, "  " & Name & ".low = icmp sge i128 " & State.Values(Child) & ", " & TypeSmallest(TYPE_LONGLONG)
-      AddLine State, "  " & Name & ".high = icmp sle i128 " & State.Values(Child) & ", " & TypeLargest(TYPE_LONGLONG)
-      AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
-      AddLine State, "  br i1 " & Name & ".fits, label %" & Mid$(Name, 2) & ".ok, label %" & Prefix & ".overflow"
-      AddLine State, Mid$(Name, 2) & ".ok:"
-      AddLine State, "  " & Name & ".n = trunc i128 " & State.Values(Child) & " to i64"
       AddTempSlot State, Slot
-      Sides(Side) = EmitStringCall(Unit, State, "stringfromwhole", "i64 " & Name & ".n", Prefix)
+      Sides(Side) = EmitStringCall(Unit, State, "stringfromwhole", "i64 " & EmitLongLongValue(Unit, State, Child, Prefix), Prefix)
       AddLine State, "  store i64 " & Sides(Side) & ", ptr " & Slot
     End If
   Next Side
@@ -5070,7 +5055,7 @@ Private Sub EmitStringCompare(Unit As SourceUnit, State As EmitState, ByVal Node
   ReleaseNodeTemp Unit, State, Unit.Nodes(Node).FirstChild
   ReleaseNodeTemp Unit, State, Unit.Nodes(Node).LastChild
   AddLine State, "  " & Order & ".is = icmp " & PredicateOf(Unit.Nodes(Node).Flags) & " i32 " & Order & ", 0"
-  AddLine State, "  " & Order & ".wide = sext i1 " & Order & ".is to i128"
+  AddLine State, "  " & Order & ".wide = sext i1 " & Order & ".is to " & OwnCarry(Unit, Node)
   State.Values(Node) = Order & ".wide"
 End Sub
 
@@ -6015,21 +6000,20 @@ Private Function EmitCaseStart(Unit As SourceUnit, State As EmitState, ByVal Cas
         Test = EmitCaseVariant(Unit, State, Item, Unit.Nodes(Item).Link, ItemName, NoMatch)
       End If
     Else
-      'Numbers: 128-bit whole numbers, or Singles or Doubles (the items are made the Select's type: modCheck).
+      'Numbers: whole numbers (CarryOf), or Singles or Doubles (the items are made the Select's type: modCheck).
       Kind = SelectKind(Unit, Unit.Nodes(CaseNode).Parent)
-      If (Kind = "i128") Then Compare = "icmp " Else Compare = "fcmp "
       AddLine State, "  " & Value & " = load " & Kind & ", ptr %" & Label & ".selected"
       Bound = EmitValue(Unit, State, Item, ItemName, NoMatch)
       Test = NewTemp(State)
       If (Unit.Nodes(Item).Kind = NODE_CASE_LOW) Then
-        AddLine State, "  " & Test & " = " & Compare & CasePredicate(Kind, COMPARE_GREATER_OR_EQUAL) & " " & Kind & " " & Value & ", " & Bound
+        EmitCaseTest Unit, State, Test, Kind, Value, Item, Bound, COMPARE_GREATER_OR_EQUAL
         AddLine State, "  br i1 " & Test & ", label %" & ItemName & ".high, label %" & NoMatch
         AddLine State, ItemName & ".high:"
         Bound = EmitValue(Unit, State, Unit.Nodes(Item).NextSibling, ItemName & ".h", NoMatch)
         Test = NewTemp(State)
-        AddLine State, "  " & Test & " = " & Compare & CasePredicate(Kind, COMPARE_LESS_OR_EQUAL) & " " & Kind & " " & Value & ", " & Bound
+        EmitCaseTest Unit, State, Test, Kind, Value, Unit.Nodes(Item).NextSibling, Bound, COMPARE_LESS_OR_EQUAL
       Else
-        AddLine State, "  " & Test & " = " & Compare & CasePredicate(Kind, Unit.Nodes(Item).Link) & " " & Kind & " " & Value & ", " & Bound
+        EmitCaseTest Unit, State, Test, Kind, Value, Item, Bound, Unit.Nodes(Item).Link
       End If
     End If
     AddLine State, "  br i1 " & Test & ", label %" & Name & ".then, label %" & NoMatch
@@ -6179,18 +6163,35 @@ Private Function EmitCaseOrder(Unit As SourceUnit, State As EmitState, ByVal Ite
 End Function
 
 'Returns the IR type a Select Case on numbers (Node: its NODE_SELECT) keeps its value in: float or double for
-'a Single or Double, else i128.
+'a Single or Double, else the carry of its whole number (CarryOf).
 Private Function SelectKind(Unit As SourceUnit, ByVal Node As Long) As String
   If IsFloatType(Unit.Nodes(Unit.Nodes(Node).Extra).Numeric) Then
     SelectKind = IRType(Unit.Nodes(Unit.Nodes(Node).Extra).Numeric)
   Else
-    SelectKind = "i128"
+    SelectKind = CarryOf(Unit, Unit.Nodes(Node).Extra)
   End If
 End Function
 
+'Writes the comparison (Test, an i1) of a Select Case's value (Value, kept as Kind) with a Case item's bound
+'(Item: its node, worked out; Bound: its value) as Comparison (a COMPARE_ value). Whole numbers are compared in the
+'wider of their two carries.
+Private Sub EmitCaseTest(Unit As SourceUnit, State As EmitState, ByVal Test As String, ByVal Kind As String, ByVal Value As String, ByVal Item As Long, ByVal Bound As String, ByVal Comparison As Long)
+  Dim Common As String
+
+  If (Left$(Kind, 1) <> "i") Then
+    AddLine State, "  " & Test & " = fcmp " & FloatPredicateOf(Comparison) & " " & Kind & " " & Value & ", " & Bound
+    Exit Sub
+  End If
+  Common = Kind
+  If (CarryBits(CarryOf(Unit, Unit.Nodes(Item).Extra)) > CarryBits(Common)) Then Common = CarryOf(Unit, Unit.Nodes(Item).Extra)
+  Value = CarriedAs(State, Value, Kind, Common)
+  Bound = CarriedAs(State, Bound, CarryOf(Unit, Unit.Nodes(Item).Extra), Common)
+  AddLine State, "  " & Test & " = icmp " & PredicateOf(Comparison) & " " & Common & " " & Value & ", " & Bound
+End Sub
+
 'Returns the LLVM predicate of a COMPARE_ value for a Select Case kept as Kind (SelectKind).
 Private Function CasePredicate(ByVal Kind As String, ByVal Comparison As Long) As String
-  If (Kind = "i128") Then
+  If (Left$(Kind, 1) = "i") Then
     CasePredicate = PredicateOf(Comparison)
   Else
     CasePredicate = FloatPredicateOf(Comparison)
@@ -6236,7 +6237,7 @@ Private Sub EmitCondition(Unit As SourceUnit, State As EmitState, ByVal Node As 
 
   EmitExpression Unit, State, Unit.Nodes(Node).Flags, Unit.Nodes(Node).Extra, Prefix
   Test = NewTemp(State)
-  AddLine State, "  " & Test & " = icmp ne i128 " & State.Values(Unit.Nodes(Node).Extra) & ", 0"
+  AddLine State, "  " & Test & " = icmp ne " & CarryOf(Unit, Unit.Nodes(Node).Extra) & " " & State.Values(Unit.Nodes(Node).Extra) & ", 0"
   'The condition is worked out: its temporary objects end before either way goes on (and on its error exits).
   Pending = State.ObjectTemps
   EmitObjectTempsDone State
@@ -6630,12 +6631,9 @@ Private Sub EmitErrSet(Unit As SourceUnit, State As EmitState, ByVal Statement A
   EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Prefix
   Value = State.Values(Unit.Nodes(Statement).Extra)
   Name = NewTemp(State)
-  AddLine State, "  " & Name & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TYPE_LONG)
-  AddLine State, "  " & Name & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TYPE_LONG)
-  AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
-  AddLine State, "  br i1 " & Name & ".fits, label %" & Prefix & ".store, label %" & Prefix & ".overflow"
+  AddLine State, "  br i1 " & EmitFitsTest(State, Name, Value, CarryOf(Unit, Unit.Nodes(Statement).Extra), TYPE_LONG) & ", label %" & Prefix & ".store, label %" & Prefix & ".overflow"
   AddLine State, Prefix & ".store:"
-  AddLine State, "  " & Name & ".value = trunc i128 " & Value & " to i32"
+  EmitCutTo State, Name & ".value", Value, CarryOf(Unit, Unit.Nodes(Statement).Extra), 32
   EmitKeepErrText State, Name & ".value"
   AddLine State, "  store i32 " & Name & ".value, ptr %ctx"
   AddLine State, "  " & Name & ".flagp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_WAS_ERROR)
@@ -6728,6 +6726,7 @@ Private Function EmitReDimLimits(Unit As SourceUnit, State As EmitState, ByVal S
   Dim Value As String
   Dim Name As String
   Dim Limits As String
+  Dim Carry As String
 
   Bound = Unit.Nodes(Statement).Bounds
   Do While (Bound <> 0)
@@ -6741,13 +6740,12 @@ Private Function EmitReDimLimits(Unit As SourceUnit, State As EmitState, ByVal S
   Bound = Unit.Nodes(Statement).Bounds
   Do While (Bound <> 0)
     Name = "%" & Prefix & ".b" & CStr(Count)
+    Carry = "i64"
     If (Unit.Nodes(Bound).Extra <> 0) Then
       EmitExpression Unit, State, (Bound + 1), Unit.Nodes(Bound).Extra, Prefix
       Value = State.Values(Unit.Nodes(Bound).Extra)
-      AddLine State, "  " & Name & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TYPE_LONGLONG)
-      AddLine State, "  " & Name & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TYPE_LONGLONG)
-      AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
-      AddLine State, "  br i1 " & Name & ".fits, label %" & Mid$(Name, 2) & ".in, label %" & Prefix & ".overflow"
+      Carry = CarryOf(Unit, Unit.Nodes(Bound).Extra)
+      AddLine State, "  br i1 " & EmitFitsTest(State, Name, Value, Carry, TYPE_LONGLONG) & ", label %" & Mid$(Name, 2) & ".in, label %" & Prefix & ".overflow"
       AddLine State, Mid$(Name, 2) & ".in:"
     ElseIf (Len(Unit.Nodes(Bound).Value) > 0) Then
       'A lower bound left out: 0, or 1 after Option Base 1.
@@ -6755,7 +6753,7 @@ Private Function EmitReDimLimits(Unit As SourceUnit, State As EmitState, ByVal S
     Else
       Value = "0"
     End If
-    AddLine State, "  " & Name & " = trunc i128 " & Value & " to i64"
+    EmitCutTo State, Name, Value, Carry, 64
     AddLine State, "  " & Name & ".p = getelementptr i64, ptr " & Limits & ", i64 " & CStr(Count)
     AddLine State, "  store i64 " & Name & ", ptr " & Name & ".p"
     Count = (Count + 1)
@@ -7401,6 +7399,7 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
   Dim Fits As String
   Dim TargetType As Long
   Dim Target As String
+  Dim Carry As String
 
   If (Unit.Nodes(Statement).Index <> 0) Then
     If (Unit.Nodes(Unit.Nodes(Statement).Index).Kind = NODE_MID_TARGET) Then
@@ -7476,17 +7475,16 @@ Private Sub EmitAssignment(Unit As SourceUnit, State As EmitState, ByVal Stateme
     Exit Sub
   End If
   Fits = NewTemp(State)
+  'The value's carry (CarryOf): a String read as a number is carried as the target's type is.
+  If (Unit.Nodes(Statement).Size = CONVERT_TO_NUMBER) Then Carry = CarryOfType(TargetType) Else Carry = CarryOf(Unit, Unit.Nodes(Statement).Extra)
   If (TargetType = TYPE_BOOLEAN) Then
     'Any value but 0 becomes True (-1), as in VB6 (measured); nothing can overflow.
-    AddLine State, "  " & Fits & ".true = icmp ne i128 " & Value & ", 0"
+    AddLine State, "  " & Fits & ".true = icmp ne " & Carry & " " & Value & ", 0"
     AddLine State, "  " & Fits & ".value = select i1 " & Fits & ".true, i16 -1, i16 0"
   Else
-    AddLine State, "  " & Fits & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TargetType)
-    AddLine State, "  " & Fits & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TargetType)
-    AddLine State, "  " & Fits & " = and i1 " & Fits & ".low, " & Fits & ".high"
-    AddLine State, "  br i1 " & Fits & ", label %" & Prefix & ".store, label %" & Prefix & ".overflow"
+    AddLine State, "  br i1 " & EmitFitsTest(State, Fits, Value, Carry, TargetType) & ", label %" & Prefix & ".store, label %" & Prefix & ".overflow"
     AddLine State, Prefix & ".store:"
-    EmitNarrow State, Fits & ".value", Value, TargetType
+    EmitNarrow State, Fits & ".value", Value, Carry, TargetType
   End If
   Target = StoreAddress(Unit, State, Statement, Target, Prefix)
   AddLine State, "  store " & IRType(TargetType) & " " & Fits & ".value, ptr " & Target
@@ -7541,33 +7539,31 @@ Private Sub EmitVariantStoreKind(Unit As SourceUnit, State As EmitState, ByVal H
       Number = Name & ".bits"
     Case VARIANT_CURRENCY, VARIANT_ERROR
       'A Currency's 1/10000ths; an error value's number (448 for a left-out Optional Variant).
-      AddLine State, "  " & Name & ".bits = trunc i128 " & Given & " to i64"
+      EmitCutTo State, Name & ".bits", Given, CarryOf(Unit, Value), 64
       Number = Name & ".bits"
     Case VARIANT_BOOLEAN
-      AddLine State, "  " & Name & ".true = icmp ne i128 " & Given & ", 0"
+      AddLine State, "  " & Name & ".true = icmp ne " & CarryOf(Unit, Value) & " " & Given & ", 0"
       AddLine State, "  " & Name & ".bits = select i1 " & Name & ".true, i64 -1, i64 0"
       Number = Name & ".bits"
     Case VARIANT_LONG128
       'Its low 64 bits in Number, its high 64 bits where a String's Text is.
+      Given = CarriedAs(State, Given, CarryOf(Unit, Value), "i128")
       AddLine State, "  " & Name & ".bits = trunc i128 " & Given & " to i64"
       AddLine State, "  " & Name & ".top = lshr i128 " & Given & ", 64"
       AddLine State, "  " & Name & ".highbits = trunc i128 " & Name & ".top to i64"
       Number = Name & ".bits"
       Text = Name & ".highbits"
     Case Else
-      AddLine State, "  " & Name & ".low = icmp sge i128 " & Given & ", " & TypeSmallest(TYPE_LONGLONG)
-      AddLine State, "  " & Name & ".high = icmp sle i128 " & Given & ", " & TypeLargest(TYPE_LONGLONG)
-      AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
-      AddLine State, "  br i1 " & Name & ".fits, label %" & Mid$(Name, 2) & ".ok, label %" & Prefix & ".overflow"
+      AddLine State, "  br i1 " & EmitFitsTest(State, Name, Given, CarryOf(Unit, Value), TYPE_LONGLONG) & ", label %" & Mid$(Name, 2) & ".ok, label %" & Prefix & ".overflow"
       AddLine State, Mid$(Name, 2) & ".ok:"
-      AddLine State, "  " & Name & ".bits = trunc i128 " & Given & " to i64"
+      EmitCutTo State, Name & ".bits", Given, CarryOf(Unit, Value), 64
       Number = Name & ".bits"
       KindValue = CStr(VARIANT_LONGLONG)
       If (Kind <> VARIANT_LONGLONG) Then
-        KindValue = EmitWiderKind(State, Name & ".l", Given, TYPE_LONG, VARIANT_LONG, KindValue)
+        KindValue = EmitWiderKind(State, Name & ".l", Number, TYPE_LONG, VARIANT_LONG, KindValue)
         If (Kind <> VARIANT_LONG) Then
-          KindValue = EmitWiderKind(State, Name & ".i", Given, TYPE_INTEGER, VARIANT_INTEGER, KindValue)
-          If (Kind = VARIANT_BYTE) Then KindValue = EmitWiderKind(State, Name & ".b", Given, TYPE_BYTE, VARIANT_BYTE, KindValue)
+          KindValue = EmitWiderKind(State, Name & ".i", Number, TYPE_INTEGER, VARIANT_INTEGER, KindValue)
+          If (Kind = VARIANT_BYTE) Then KindValue = EmitWiderKind(State, Name & ".b", Number, TYPE_BYTE, VARIANT_BYTE, KindValue)
         End If
       End If
   End Select
@@ -7685,11 +7681,11 @@ Private Sub EmitVariantOldObjectDone(State As EmitState, ByVal Name As String)
   AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Name & ".oldobject)"
 End Sub
 
-'Returns the IR value of a Variant's kind (as i16) that is Kind when a whole number (Given, 128 bits) fits the
+'Returns the IR value of a Variant's kind (as i16) that is Kind when a whole number (Given, an i64) fits the
 'type TypeCode, else Otherwise (VariantStore). Name names the IR values it makes.
 Private Function EmitWiderKind(State As EmitState, ByVal Name As String, ByVal Given As String, ByVal TypeCode As Long, ByVal Kind As Long, ByVal Otherwise As String) As String
-  AddLine State, "  " & Name & ".low = icmp sge i128 " & Given & ", " & TypeSmallest(TypeCode)
-  AddLine State, "  " & Name & ".high = icmp sle i128 " & Given & ", " & TypeLargest(TypeCode)
+  AddLine State, "  " & Name & ".low = icmp sge i64 " & Given & ", " & TypeSmallest(TypeCode)
+  AddLine State, "  " & Name & ".high = icmp sle i64 " & Given & ", " & TypeLargest(TypeCode)
   AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
   AddLine State, "  " & Name & ".kind = select i1 " & Name & ".fits, i16 " & CStr(Kind) & ", i16 " & Otherwise
   EmitWiderKind = Name & ".kind"
@@ -7871,7 +7867,7 @@ Private Sub EmitExpressionPart(Unit As SourceUnit, State As EmitState, ByVal Fir
       Case NODE_IS
         Operation = NewTemp(State)
         AddLine State, "  " & Operation & ".same = icmp eq i64 " & State.Values(Unit.Nodes(Node).FirstChild) & ", " & State.Values(Unit.Nodes(Node).LastChild)
-        AddLine State, "  " & Operation & " = select i1 " & Operation & ".same, i128 -1, i128 0"
+        AddLine State, "  " & Operation & " = select i1 " & Operation & ".same, i64 -1, i64 0"
         State.Values(Node) = Operation
       Case NODE_TYPEOF
         EmitTypeOf Unit, State, Node, Prefix
@@ -7886,8 +7882,7 @@ Private Sub EmitExpressionPart(Unit As SourceUnit, State As EmitState, ByVal Fir
       Case NODE_VARPTR
         Operation = NewTemp(State)
         AddLine State, "  " & Operation & " = ptrtoint " & State.Values(Unit.Nodes(Node).FirstChild) & " to i64"
-        AddLine State, "  " & Operation & ".wide = sext i64 " & Operation & " to i128"
-        State.Values(Node) = Operation & ".wide"
+        State.Values(Node) = Operation
       Case NODE_STRPTR
         'The String variable holds the address of its characters (0 when it is empty). An argument passed as a
         'value is vbNullString (the checks allow no other): 0, as in VB6.
@@ -7896,8 +7891,7 @@ Private Sub EmitExpressionPart(Unit As SourceUnit, State As EmitState, ByVal Fir
         Else
           Operation = NewTemp(State)
           AddLine State, "  " & Operation & " = load i64, " & State.Values(Unit.Nodes(Node).FirstChild)
-          AddLine State, "  " & Operation & ".wide = sext i64 " & Operation & " to i128"
-          State.Values(Node) = Operation & ".wide"
+          State.Values(Node) = Operation
         End If
       Case NODE_PEEK, NODE_POKE
         EmitMemoryAccess Unit, State, Node, Prefix
@@ -7916,7 +7910,7 @@ Private Sub EmitExpressionPart(Unit As SourceUnit, State As EmitState, ByVal Fir
           If (Len(Operation) > 0) Then
             State.Values(Node) = Operation
           Else
-            EmitChecked State, Node, "ssub", "0", State.Values(Unit.Nodes(Node).FirstChild), (Unit.Nodes(Node).Numeric = TYPE_LONG128), Prefix
+            EmitChecked State, Node, "ssub", "0", ValueAs(Unit, State, Unit.Nodes(Node).FirstChild, OwnCarry(Unit, Node)), (Unit.Nodes(Node).Numeric = TYPE_LONG128), Prefix
             If (Unit.Nodes(Node).Numeric = TYPE_CURRENCY) Then EmitCurrencyFits State, State.Values(Node), Prefix
           End If
         End If
@@ -7939,7 +7933,8 @@ Private Sub EmitExpressionPart(Unit As SourceUnit, State As EmitState, ByVal Fir
         ElseIf ((Unit.Nodes(Node).Numeric = TYPE_CURRENCY) And (Operation = "smul")) Then
           EmitCurrencyMultiply Unit, State, Node, Prefix
         Else
-          EmitChecked State, Node, Operation, State.Values(Unit.Nodes(Node).FirstChild), State.Values(Unit.Nodes(Node).LastChild), (Unit.Nodes(Node).Numeric = TYPE_LONG128), Prefix
+          EmitChecked State, Node, Operation, ValueAs(Unit, State, Unit.Nodes(Node).FirstChild, OwnCarry(Unit, Node)), _
+            ValueAs(Unit, State, Unit.Nodes(Node).LastChild, OwnCarry(Unit, Node)), (Unit.Nodes(Node).Numeric = TYPE_LONG128), Prefix
           If (Unit.Nodes(Node).Numeric = TYPE_CURRENCY) Then EmitCurrencyFits State, State.Values(Node), Prefix
         End If
       Case NODE_INT_DIVIDE, NODE_MOD
@@ -7966,8 +7961,7 @@ Private Sub EmitExpressionPart(Unit As SourceUnit, State As EmitState, ByVal Fir
             AddLine State, "  " & Operation & ".bytes = shl i64 " & Operation & ", 1"
             Operation = Operation & ".bytes"
           End If
-          AddLine State, "  " & Operation & ".wide = sext i64 " & Operation & " to i128"
-          State.Values(Node) = Operation & ".wide"
+          State.Values(Node) = Operation
         Else
           'Worked out by the checks; its variable's nodes are NODE_UNUSED and write nothing.
           State.Values(Node) = CStr(Unit.Nodes(Node).Size)
@@ -7975,13 +7969,13 @@ Private Sub EmitExpressionPart(Unit As SourceUnit, State As EmitState, ByVal Fir
       Case NODE_ERR
         Operation = NewTemp(State)
         AddLine State, "  " & Operation & " = load i32, ptr %ctx"
-        AddLine State, "  " & Operation & ".wide = sext i32 " & Operation & " to i128"
+        AddLine State, "  " & Operation & ".wide = sext i32 " & Operation & " to i64"
         State.Values(Node) = Operation & ".wide"
       Case NODE_LAST_DLL_ERROR
         Operation = NewTemp(State)
         AddLine State, "  " & Operation & ".p = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_LAST_DLL_ERROR)
         AddLine State, "  " & Operation & " = load i32, ptr " & Operation & ".p"
-        AddLine State, "  " & Operation & ".wide = sext i32 " & Operation & " to i128"
+        AddLine State, "  " & Operation & ".wide = sext i32 " & Operation & " to i64"
         State.Values(Node) = Operation & ".wide"
       Case NODE_WAS_ERROR
         'True (-1) once per error: reading it clears the flag.
@@ -7990,7 +7984,7 @@ Private Sub EmitExpressionPart(Unit As SourceUnit, State As EmitState, ByVal Fir
         AddLine State, "  " & Operation & " = load i8, ptr " & Operation & ".p"
         AddLine State, "  store i8 0, ptr " & Operation & ".p"
         AddLine State, "  " & Operation & ".set = icmp ne i8 " & Operation & ", 0"
-        AddLine State, "  " & Operation & ".value = select i1 " & Operation & ".set, i128 -1, i128 0"
+        AddLine State, "  " & Operation & ".value = select i1 " & Operation & ".set, i64 -1, i64 0"
         State.Values(Node) = Operation & ".value"
       Case NODE_COMPARE
         If (Unit.Nodes(Node).Size = 1) Then
@@ -8036,10 +8030,15 @@ Private Sub EmitNodeConversion(Unit As SourceUnit, State As EmitState, ByVal Nod
     If (Len(State.Values(Node)) > 0) Then
       If Not IsPassedByReference(Unit, Node, Top) Then
         Operation = NewTemp(State)
-        AddLine State, "  " & Operation & ".set = icmp ne i128 " & State.Values(Node) & ", 0"
-        AddLine State, "  " & Operation & " = select i1 " & Operation & ".set, i128 255, i128 0"
+        AddLine State, "  " & Operation & ".set = icmp ne " & OwnCarry(Unit, Node) & " " & State.Values(Node) & ", 0"
+        AddLine State, "  " & Operation & " = select i1 " & Operation & ".set, i64 255, i64 0"
         State.Values(Node) = Operation
       End If
+    End If
+  ElseIf ((Unit.Nodes(Node).Wanted = TYPE_LONG128) And (Unit.Nodes(Node).Numeric <> TYPE_LONG128)) Then
+    'A whole number a Long128 is wanted of: its 64 bits sign-extended (CarryOf).
+    If (Len(State.Values(Node)) > 0) Then
+      If Not IsPassedByReference(Unit, Node, Top) Then State.Values(Node) = CarriedAs(State, State.Values(Node), "i64", "i128")
     End If
   End If
 End Sub
@@ -8341,11 +8340,9 @@ Private Function EmitVariantItemIndexes(Unit As SourceUnit, State As EmitState, 
   Argument = Unit.Nodes(Node).FirstChild
   Do While (Argument <> 0)
     Part = Name & ".i" & CStr(Count)
-    AddLine State, "  " & Part & ".value = trunc i128 " & State.Values(Argument) & " to i64"
-    AddLine State, "  " & Part & ".back = sext i64 " & Part & ".value to i128"
-    AddLine State, "  " & Part & ".fits = icmp eq i128 " & Part & ".back, " & State.Values(Argument)
-    AddLine State, "  br i1 " & Part & ".fits, label %" & Mid$(Part, 2) & ".ok, label %" & Prefix & ".bounds"
+    AddLine State, "  br i1 " & EmitFitsTest(State, Part, State.Values(Argument), CarryOf(Unit, Argument), TYPE_LONGLONG) & ", label %" & Mid$(Part, 2) & ".ok, label %" & Prefix & ".bounds"
     AddLine State, Mid$(Part, 2) & ".ok:"
+    EmitCutTo State, Part & ".value", State.Values(Argument), CarryOf(Unit, Argument), 64
     AddLine State, "  " & Part & ".p = getelementptr i64, ptr " & List & ", i64 " & CStr(Count)
     AddLine State, "  store i64 " & Part & ".value, ptr " & Part & ".p"
     Count = (Count + 1)
@@ -8415,18 +8412,23 @@ End Function
 'Writes a comparison; its value is True (-1) or False (0), as in VB6.
 Private Sub EmitCompare(Unit As SourceUnit, State As EmitState, ByVal Node As Long)
   Dim Name As String
+  Dim Common As String
 
   Name = NewTemp(State)
   If IsFloatType(Unit.Nodes(Unit.Nodes(Node).FirstChild).Wanted) Then
     'Singles or Doubles (SetNumeric): never NaN, so ordered predicates.
     AddLine State, "  " & Name & " = fcmp " & FloatPredicateOf(Unit.Nodes(Node).Flags) & " " & IRType(Unit.Nodes(Unit.Nodes(Node).FirstChild).Wanted) & " " & _
       State.Values(Unit.Nodes(Node).FirstChild) & ", " & State.Values(Unit.Nodes(Node).LastChild)
-    AddLine State, "  " & Name & ".wide = sext i1 " & Name & " to i128"
+    AddLine State, "  " & Name & ".wide = sext i1 " & Name & " to " & OwnCarry(Unit, Node)
     State.Values(Node) = Name & ".wide"
     Exit Sub
   End If
-  AddLine State, "  " & Name & " = icmp " & PredicateOf(Unit.Nodes(Node).Flags) & " i128 " & State.Values(Unit.Nodes(Node).FirstChild) & ", " & State.Values(Unit.Nodes(Node).LastChild)
-  AddLine State, "  " & Name & ".wide = sext i1 " & Name & " to i128"
+  'Whole numbers in the wider of the two carries.
+  Common = CarryOf(Unit, Unit.Nodes(Node).FirstChild)
+  If (CarryBits(CarryOf(Unit, Unit.Nodes(Node).LastChild)) > CarryBits(Common)) Then Common = CarryOf(Unit, Unit.Nodes(Node).LastChild)
+  AddLine State, "  " & Name & " = icmp " & PredicateOf(Unit.Nodes(Node).Flags) & " " & Common & " " & ValueAs(Unit, State, Unit.Nodes(Node).FirstChild, Common) & ", " & _
+    ValueAs(Unit, State, Unit.Nodes(Node).LastChild, Common)
+  AddLine State, "  " & Name & ".wide = sext i1 " & Name & " to " & OwnCarry(Unit, Node)
   State.Values(Node) = Name & ".wide"
 End Sub
 
@@ -8472,25 +8474,27 @@ Private Sub EmitLogic(Unit As SourceUnit, State As EmitState, ByVal Node As Long
   Dim Name As String
   Dim LeftValue As String
   Dim RightValue As String
+  Dim Carry As String
 
+  Carry = OwnCarry(Unit, Node)
+  LeftValue = ValueAs(Unit, State, Unit.Nodes(Node).FirstChild, Carry)
+  If (Unit.Nodes(Node).Kind <> NODE_NOT) Then RightValue = ValueAs(Unit, State, Unit.Nodes(Node).LastChild, Carry)
   Name = NewTemp(State)
-  LeftValue = State.Values(Unit.Nodes(Node).FirstChild)
-  RightValue = State.Values(Unit.Nodes(Node).LastChild)
   Select Case Unit.Nodes(Node).Kind
     Case NODE_NOT
-      AddLine State, "  " & Name & " = xor i128 " & LeftValue & ", -1"
+      AddLine State, "  " & Name & " = xor " & Carry & " " & LeftValue & ", -1"
     Case NODE_AND
-      AddLine State, "  " & Name & " = and i128 " & LeftValue & ", " & RightValue
+      AddLine State, "  " & Name & " = and " & Carry & " " & LeftValue & ", " & RightValue
     Case NODE_OR
-      AddLine State, "  " & Name & " = or i128 " & LeftValue & ", " & RightValue
+      AddLine State, "  " & Name & " = or " & Carry & " " & LeftValue & ", " & RightValue
     Case NODE_XOR
-      AddLine State, "  " & Name & " = xor i128 " & LeftValue & ", " & RightValue
+      AddLine State, "  " & Name & " = xor " & Carry & " " & LeftValue & ", " & RightValue
     Case NODE_EQV
-      AddLine State, "  " & Name & ".different = xor i128 " & LeftValue & ", " & RightValue
-      AddLine State, "  " & Name & " = xor i128 " & Name & ".different, -1"
+      AddLine State, "  " & Name & ".different = xor " & Carry & " " & LeftValue & ", " & RightValue
+      AddLine State, "  " & Name & " = xor " & Carry & " " & Name & ".different, -1"
     Case NODE_IMP
-      AddLine State, "  " & Name & ".not = xor i128 " & LeftValue & ", -1"
-      AddLine State, "  " & Name & " = or i128 " & Name & ".not, " & RightValue
+      AddLine State, "  " & Name & ".not = xor " & Carry & " " & LeftValue & ", -1"
+      AddLine State, "  " & Name & " = or " & Carry & " " & Name & ".not, " & RightValue
   End Select
   State.Values(Node) = Name
 End Sub
@@ -8521,8 +8525,8 @@ End Function
 'Writes one whole-number operation (sadd, ssub or smul) with an overflow check and sets the node's IR value to
 'its result. Whole numbers fit 64 bits on the way too (owner, 2026-12-14: "accept 64bit as the limit"), so the
 'operation is done in 64 bits and a result beyond them is error 6 (the statement's overflow exit). The values
-'are i128 that fit 64 bits, and so is the result. With a Long128 (Wide; owner, 2026-12-14: "we introduce a new
-'128bit integer") the operation is done in 128 bits, error 6 beyond them.
+'are i64, and so is the result (CarryOf). With a Long128 (Wide; owner, 2026-12-14: "we introduce a new 128bit
+'integer") they are i128 and the operation is done in 128 bits, error 6 beyond them.
 Private Sub EmitChecked(State As EmitState, ByVal Node As Long, ByVal Operation As String, ByVal LeftValue As String, ByVal RightValue As String, ByVal Wide As Boolean, ByVal Prefix As String)
   Dim Name As String
 
@@ -8536,14 +8540,11 @@ Private Sub EmitChecked(State As EmitState, ByVal Node As Long, ByVal Operation 
     State.Values(Node) = Name
     Exit Sub
   End If
-  AddLine State, "  " & Name & ".left = trunc i128 " & LeftValue & " to i64"
-  AddLine State, "  " & Name & ".right = trunc i128 " & RightValue & " to i64"
-  AddLine State, "  " & Name & ".pair = call {i64, i1} @llvm." & Operation & ".with.overflow.i64(i64 " & Name & ".left, i64 " & Name & ".right)"
-  AddLine State, "  " & Name & ".narrow = extractvalue {i64, i1} " & Name & ".pair, 0"
+  AddLine State, "  " & Name & ".pair = call {i64, i1} @llvm." & Operation & ".with.overflow.i64(i64 " & LeftValue & ", i64 " & RightValue & ")"
+  AddLine State, "  " & Name & " = extractvalue {i64, i1} " & Name & ".pair, 0"
   AddLine State, "  " & Name & ".overflow = extractvalue {i64, i1} " & Name & ".pair, 1"
   AddLine State, "  br i1 " & Name & ".overflow, label %" & Prefix & ".overflow, label %" & Mid$(Name, 2) & ".fine"
   AddLine State, Mid$(Name, 2) & ".fine:"
-  AddLine State, "  " & Name & " = sext i64 " & Name & ".narrow to i128"
   State.Values(Node) = Name
 End Sub
 
@@ -8557,6 +8558,7 @@ Private Sub EmitArgument(Unit As SourceUnit, State As EmitState, ByVal Node As L
   Dim Value As String
   Dim TypeCode As Long
   Dim Copy As String
+  Dim Carry As String
 
   If (Unit.Nodes(Node).Flags = ARGUMENT_LINKED) Then
     EmitLinkedArgument Unit, State, Node, Prefix
@@ -8662,21 +8664,24 @@ Private Sub EmitArgument(Unit As SourceUnit, State As EmitState, ByVal Node As L
     Exit Sub
   End If
   'A String for a ByVal number parameter is read as a number (owner 2026-12-09).
-  If (Unit.Nodes(Node).Size = CONVERT_TO_NUMBER) Then Value = EmitStringAsNumber(Unit, State, Unit.Nodes(Node).FirstChild, TypeCode, Prefix)
+  'The value's carry (CarryOf): a String read as a number is carried as the parameter's type is.
+  If (Unit.Nodes(Node).Size = CONVERT_TO_NUMBER) Then
+    Value = EmitStringAsNumber(Unit, State, Unit.Nodes(Node).FirstChild, TypeCode, Prefix)
+    Carry = CarryOfType(TypeCode)
+  Else
+    Carry = CarryOf(Unit, Unit.Nodes(Node).FirstChild)
+  End If
   Name = NewTemp(State)
   If IsFloatType(TypeCode) Then
     'A Single or Double: the value is one already (its Wanted, EmitConvert).
     Name = Value
   ElseIf (TypeCode = TYPE_BOOLEAN) Then
-    AddLine State, "  " & Name & ".true = icmp ne i128 " & Value & ", 0"
+    AddLine State, "  " & Name & ".true = icmp ne " & Carry & " " & Value & ", 0"
     AddLine State, "  " & Name & " = select i1 " & Name & ".true, i16 -1, i16 0"
   Else
-    AddLine State, "  " & Name & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TypeCode)
-    AddLine State, "  " & Name & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TypeCode)
-    AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
-    AddLine State, "  br i1 " & Name & ".fits, label %" & Mid$(Name, 2) & ".pass, label %" & Prefix & ".overflow"
+    AddLine State, "  br i1 " & EmitFitsTest(State, Name, Value, Carry, TypeCode) & ", label %" & Mid$(Name, 2) & ".pass, label %" & Prefix & ".overflow"
     AddLine State, Mid$(Name, 2) & ".pass:"
-    EmitNarrow State, Name, Value, TypeCode
+    EmitNarrow State, Name, Value, Carry, TypeCode
   End If
   If (Unit.Nodes(Unit.Nodes(Node).Link).Link = PARAMETER_BYREF) Then
     Copy = "%c" & CStr(Node)
@@ -9311,12 +9316,9 @@ Private Sub EmitMemoryArgument(Unit As SourceUnit, State As EmitState, ByVal Nod
       State.Values(Node) = "ptr " & ReferenceAddress(Unit, State, Unit.Nodes(Node).FirstChild)
     Case ARGUMENT_ADDRESS
       Name = NewTemp(State)
-      AddLine State, "  " & Name & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TYPE_LONGPTR)
-      AddLine State, "  " & Name & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TYPE_LONGPTR)
-      AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
-      AddLine State, "  br i1 " & Name & ".fits, label %" & Mid$(Name, 2) & ".pass, label %" & Prefix & ".overflow"
+      AddLine State, "  br i1 " & EmitFitsTest(State, Name, Value, CarryOf(Unit, Unit.Nodes(Node).FirstChild), TYPE_LONGPTR) & ", label %" & Mid$(Name, 2) & ".pass, label %" & Prefix & ".overflow"
       AddLine State, Mid$(Name, 2) & ".pass:"
-      AddLine State, "  " & Name & " = trunc i128 " & Value & " to i64"
+      EmitCutTo State, Name, Value, CarryOf(Unit, Unit.Nodes(Node).FirstChild), 64
       State.Values(Node) = Name
     Case ARGUMENT_ARRAY
       'Join's array: the address of the place that holds its block's address, as an i64 (EmitArrayPlace).
@@ -9339,6 +9341,7 @@ Private Sub EmitMemoryAccess(Unit As SourceUnit, State As EmitState, ByVal Node 
   Dim Bits As String
   Dim Value As String
   Dim Widen As String
+  Dim Carry As String
 
   TypeCode = Unit.Nodes(Node).Extra
   Bits = CStr(TypeBits(TypeCode))
@@ -9355,12 +9358,10 @@ Private Sub EmitMemoryAccess(Unit As SourceUnit, State As EmitState, ByVal Node 
   AddFrame State, 16
   If (Unit.Nodes(Node).Kind = NODE_POKE) Then
     Value = State.Values(Unit.Nodes(Node).LastChild)
-    AddLine State, "  " & Name & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TypeCode)
-    AddLine State, "  " & Name & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TypeCode)
-    AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
-    AddLine State, "  br i1 " & Name & ".fits, label %" & Mid$(Name, 2) & ".write, label %" & Prefix & ".overflow"
+    Carry = CarryOf(Unit, Unit.Nodes(Unit.Nodes(Node).LastChild).FirstChild)
+    AddLine State, "  br i1 " & EmitFitsTest(State, Name, Value, Carry, TypeCode) & ", label %" & Mid$(Name, 2) & ".write, label %" & Prefix & ".overflow"
     AddLine State, Mid$(Name, 2) & ".write:"
-    AddLine State, "  " & Name & ".value = trunc i128 " & Value & " to i64"
+    EmitCutTo State, Name & ".value", Value, Carry, 64
     AddLine State, "  store i8 1, ptr " & Ok
     AddLine State, "  " & Name & " = call i64 @ube.memory.write" & Bits & "(i64 " & State.Values(Unit.Nodes(Node).FirstChild) & ", i64 " & Name & ".value, ptr " & Ok & ")"
   Else
@@ -9374,12 +9375,12 @@ Private Sub EmitMemoryAccess(Unit As SourceUnit, State As EmitState, ByVal Node 
   If (Unit.Nodes(Node).Kind = NODE_POKE) Then Exit Sub
   If TypeIsSigned(TypeCode) Then Widen = "sext" Else Widen = "zext"
   If (TypeBits(TypeCode) = 64) Then
-    AddLine State, "  " & Name & ".wide = sext i64 " & Name & " to i128"
+    State.Values(Node) = Name
   Else
     AddLine State, "  " & Name & ".value = trunc i64 " & Name & " to i" & Bits
-    AddLine State, "  " & Name & ".wide = " & Widen & " i" & Bits & " " & Name & ".value to i128"
+    AddLine State, "  " & Name & ".wide = " & Widen & " i" & Bits & " " & Name & ".value to i64"
+    State.Values(Node) = Name & ".wide"
   End If
-  State.Values(Node) = Name & ".wide"
 End Sub
 
 'Writes a Peek or Poke of UBE's library (its own code, which reads and writes only its own Strings and
@@ -9390,26 +9391,22 @@ Private Sub EmitLibraryMemoryAccess(Unit As SourceUnit, State As EmitState, ByVa
   Dim TypeCode As Long
   Dim Bits As String
   Dim Value As String
-  Dim Widen As String
+  Dim Carry As String
 
   TypeCode = Unit.Nodes(Node).Extra
   Bits = CStr(TypeBits(TypeCode))
   AddLine State, "  " & Name & ".p = inttoptr i64 " & State.Values(Unit.Nodes(Node).FirstChild) & " to ptr"
   If (Unit.Nodes(Node).Kind = NODE_POKE) Then
     Value = State.Values(Unit.Nodes(Node).LastChild)
-    AddLine State, "  " & Name & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TypeCode)
-    AddLine State, "  " & Name & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TypeCode)
-    AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
-    AddLine State, "  br i1 " & Name & ".fits, label %" & Mid$(Name, 2) & ".write, label %" & Prefix & ".overflow"
+    Carry = CarryOf(Unit, Unit.Nodes(Unit.Nodes(Node).LastChild).FirstChild)
+    AddLine State, "  br i1 " & EmitFitsTest(State, Name, Value, Carry, TypeCode) & ", label %" & Mid$(Name, 2) & ".write, label %" & Prefix & ".overflow"
     AddLine State, Mid$(Name, 2) & ".write:"
-    AddLine State, "  " & Name & ".value = trunc i128 " & Value & " to i" & Bits
+    EmitCutTo State, Name & ".value", Value, Carry, TypeBits(TypeCode)
     AddLine State, "  store i" & Bits & " " & Name & ".value, ptr " & Name & ".p, align 1"
     Exit Sub
   End If
   AddLine State, "  " & Name & ".value = load i" & Bits & ", ptr " & Name & ".p, align 1"
-  If TypeIsSigned(TypeCode) Then Widen = "sext" Else Widen = "zext"
-  AddLine State, "  " & Name & ".wide = " & Widen & " i" & Bits & " " & Name & ".value to i128"
-  State.Values(Node) = Name & ".wide"
+  State.Values(Node) = Widened(State, Name & ".value", TypeCode)
 End Sub
 
 'Writes an array's element (NODE_INDEX; its indexes worked out just before, Top: the top node of the
@@ -9585,6 +9582,7 @@ Private Function EmitFixedElement(Unit As SourceUnit, State As EmitState, ByVal 
   Dim Part As String
   Dim LowerValue As String
   Dim Overflow As Boolean
+  Dim Carry As String
 
   Stride = WholeFromDecimal("1", Overflow)
   Sum = "0"
@@ -9595,21 +9593,23 @@ Private Function EmitFixedElement(Unit As SourceUnit, State As EmitState, ByVal 
     Upper = Unit.Nodes(Lower).NextSibling
     Part = Name & ".d" & CStr(Dimension)
     LowerValue = WholeToDecimal(Unit.Nodes(Lower).Value)
-    AddLine State, "  " & Part & ".low = icmp sge i128 " & State.Values(Argument) & ", " & LowerValue
-    AddLine State, "  " & Part & ".high = icmp sle i128 " & State.Values(Argument) & ", " & WholeToDecimal(Unit.Nodes(Upper).Value)
+    Carry = CarryOf(Unit, Argument)
+    AddLine State, "  " & Part & ".low = icmp sge " & Carry & " " & State.Values(Argument) & ", " & LowerValue
+    AddLine State, "  " & Part & ".high = icmp sle " & Carry & " " & State.Values(Argument) & ", " & WholeToDecimal(Unit.Nodes(Upper).Value)
     AddLine State, "  " & Part & ".in = and i1 " & Part & ".low, " & Part & ".high"
     AddLine State, "  br i1 " & Part & ".in, label %" & Mid$(Part, 2) & ".ok, label %" & Prefix & ".bounds"
     AddLine State, Mid$(Part, 2) & ".ok:"
-    'Inside the bounds, every step stays far below 2^63 (an array has at most 2 GB).
-    AddLine State, "  " & Part & ".from = sub i128 " & State.Values(Argument) & ", " & LowerValue
-    AddLine State, "  " & Part & ".part = mul i128 " & Part & ".from, " & WholeToDecimal(Stride)
-    AddLine State, "  " & Part & ".sum = add i128 " & Sum & ", " & Part & ".part"
+    'Inside the bounds, every step stays far below 2^63 (an array has at most 2 GB): worked out in 64 bits.
+    EmitCutTo State, Part & ".index", State.Values(Argument), Carry, 64
+    AddLine State, "  " & Part & ".from = sub i64 " & Part & ".index, " & LowerValue
+    AddLine State, "  " & Part & ".part = mul i64 " & Part & ".from, " & WholeToDecimal(Stride)
+    AddLine State, "  " & Part & ".sum = add i64 " & Sum & ", " & Part & ".part"
     Sum = Part & ".sum"
     Stride = WholeMultiply(Stride, WholeSubtract(WholeSubtract(Unit.Nodes(Upper).Value, Unit.Nodes(Lower).Value, Overflow), WholeFromBoolean(True), Overflow), Overflow)
     Argument = Unit.Nodes(Argument).NextSibling
     Lower = Unit.Nodes(Upper).NextSibling
   Loop
-  AddLine State, "  " & Name & ".at = trunc i128 " & Sum & " to i64"
+  EmitCutTo State, Name & ".at", Sum, "i64", 64
   'Where the array starts: its variable; in a record, its place in the variable, or in the record that
   'members of an element or of a Function's record give (worked out already).
   If (Unit.Nodes(Node).Extra <> 0) Then
@@ -9655,12 +9655,16 @@ Private Function EmitDynamicElement(Unit As SourceUnit, State As EmitState, ByVa
     AddLine State, "  " & Part & ".first = load i64, ptr " & Part & ".lowp"
     AddLine State, "  " & Part & ".countp = getelementptr i8, ptr " & Name & ".block, i64 " & CStr(56 + (16 * Dimension))
     AddLine State, "  " & Part & ".count = load i64, ptr " & Part & ".countp"
-    AddLine State, "  " & Part & ".countw = zext i64 " & Part & ".count to i128"
-    'In 64 bits (cheaper than 128): the index fits them, is not below the first, and its distance from the first
-    'is below the count (compared without a sign).
-    AddLine State, "  " & Part & ".index = trunc i128 " & State.Values(Argument) & " to i64"
-    AddLine State, "  " & Part & ".back = sext i64 " & Part & ".index to i128"
-    AddLine State, "  " & Part & ".fits = icmp eq i128 " & Part & ".back, " & State.Values(Argument)
+    'In 64 bits: the index fits them (a Long128 is checked), is not below the first, and its distance from the
+    'first is below the count (compared without a sign).
+    If (CarryOf(Unit, Argument) = "i128") Then
+      AddLine State, "  " & Part & ".index = trunc i128 " & State.Values(Argument) & " to i64"
+      AddLine State, "  " & Part & ".back = sext i64 " & Part & ".index to i128"
+      AddLine State, "  " & Part & ".fits = icmp eq i128 " & Part & ".back, " & State.Values(Argument)
+    Else
+      AddLine State, "  " & Part & ".index = bitcast i64 " & State.Values(Argument) & " to i64"
+      AddLine State, "  " & Part & ".fits = icmp eq i1 true, true"
+    End If
     AddLine State, "  " & Part & ".above = icmp sge i64 " & Part & ".index, " & Part & ".first"
     AddLine State, "  " & Part & ".off = sub i64 " & Part & ".index, " & Part & ".first"
     AddLine State, "  " & Part & ".below = icmp ult i64 " & Part & ".off, " & Part & ".count"
@@ -9668,16 +9672,16 @@ Private Function EmitDynamicElement(Unit As SourceUnit, State As EmitState, ByVa
     AddLine State, "  " & Part & ".in = and i1 " & Part & ".fits, " & Part & ".inside"
     AddLine State, "  br i1 " & Part & ".in, label %" & Mid$(Part, 2) & ".ok, label %" & Prefix & ".bounds"
     AddLine State, Mid$(Part, 2) & ".ok:"
-    AddLine State, "  " & Part & ".from = zext i64 " & Part & ".off to i128"
-    AddLine State, "  " & Part & ".part = mul i128 " & Part & ".from, " & Stride
-    AddLine State, "  " & Part & ".sum = add i128 " & Sum & ", " & Part & ".part"
-    AddLine State, "  " & Part & ".stride = mul i128 " & Stride & ", " & Part & ".countw"
+    'Inside the bounds the element's number and the strides stay below an array's size: 64 bits.
+    AddLine State, "  " & Part & ".part = mul i64 " & Part & ".off, " & Stride
+    AddLine State, "  " & Part & ".sum = add i64 " & Sum & ", " & Part & ".part"
+    AddLine State, "  " & Part & ".stride = mul i64 " & Stride & ", " & Part & ".count"
     Sum = Part & ".sum"
     Stride = Part & ".stride"
     Dimension = (Dimension + 1)
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
-  AddLine State, "  " & Name & ".at = trunc i128 " & Sum & " to i64"
+  EmitCutTo State, Name & ".at", Sum, "i64", 64
   AddLine State, "  " & Name & ".datap = getelementptr i8, ptr " & Name & ".block, i64 32"
   AddLine State, "  " & Name & ".data = load ptr, ptr " & Name & ".datap"
   EmitDynamicElement = Name & ".data"
@@ -9690,6 +9694,7 @@ Private Sub EmitDynamicBound(Unit As SourceUnit, State As EmitState, ByVal Node 
   Dim Wanted As String
   Dim Place As String
   Dim Top As Long
+  Dim Carry As String
 
   'The array's place: its variable's, or in a record (CheckArrayBound's Index: a name, or a member worked out),
   'or the temporary slot of the call of a Function that gave it (worked out).
@@ -9705,34 +9710,38 @@ Private Sub EmitDynamicBound(Unit As SourceUnit, State As EmitState, ByVal Node 
     Place = NameAddress(Unit, State, Top)
   End If
   Name = NewTemp(State)
-  If (Unit.Nodes(Node).LastChild = Unit.Nodes(Node).FirstChild) Then Wanted = "1" Else Wanted = State.Values(Unit.Nodes(Node).LastChild)
+  Carry = "i64"
+  If (Unit.Nodes(Node).LastChild = Unit.Nodes(Node).FirstChild) Then
+    Wanted = "1"
+  Else
+    Wanted = State.Values(Unit.Nodes(Node).LastChild)
+    Carry = CarryOf(Unit, Unit.Nodes(Node).LastChild)
+  End If
   AddLine State, "  " & Name & ".block = load ptr, ptr " & Place
   AddLine State, "  " & Name & ".set = icmp ne ptr " & Name & ".block, null"
   AddLine State, "  br i1 " & Name & ".set, label %" & Mid$(Name, 2) & ".isset, label %" & Prefix & ".bounds"
   AddLine State, Mid$(Name, 2) & ".isset:"
   AddLine State, "  " & Name & ".dims = load i64, ptr " & Name & ".block"
-  AddLine State, "  " & Name & ".dimsw = zext i64 " & Name & ".dims to i128"
-  AddLine State, "  " & Name & ".low = icmp sge i128 " & Wanted & ", 1"
-  AddLine State, "  " & Name & ".high = icmp sle i128 " & Wanted & ", " & Name & ".dimsw"
+  AddLine State, "  " & Name & ".low = icmp sge " & Carry & " " & Wanted & ", 1"
+  AddLine State, "  " & Name & ".high = icmp sle " & Carry & " " & Wanted & ", " & CarriedAs(State, Name & ".dims", "i64", Carry)
   AddLine State, "  " & Name & ".in = and i1 " & Name & ".low, " & Name & ".high"
   AddLine State, "  br i1 " & Name & ".in, label %" & Mid$(Name, 2) & ".ok, label %" & Prefix & ".bounds"
   AddLine State, Mid$(Name, 2) & ".ok:"
   'Dimension d's lower bound is at 48 + 16 * (d - 1), its number of elements 8 bytes on.
-  AddLine State, "  " & Name & ".at = trunc i128 " & Wanted & " to i64"
+  EmitCutTo State, Name & ".at", Wanted, Carry, 64
   AddLine State, "  " & Name & ".off = mul i64 " & Name & ".at, 16"
   AddLine State, "  " & Name & ".off2 = add i64 " & Name & ".off, 32"
   AddLine State, "  " & Name & ".lowp = getelementptr i8, ptr " & Name & ".block, i64 " & Name & ".off2"
   AddLine State, "  " & Name & ".first = load i64, ptr " & Name & ".lowp"
-  AddLine State, "  " & Name & ".firstw = sext i64 " & Name & ".first to i128"
   If (Unit.Nodes(Node).Flags = 1) Then
+    'The last element's index fits 64 bits (it was given as one); the sum may wrap on the way, the result not.
     AddLine State, "  " & Name & ".countp = getelementptr i8, ptr " & Name & ".lowp, i64 8"
     AddLine State, "  " & Name & ".count = load i64, ptr " & Name & ".countp"
-    AddLine State, "  " & Name & ".countw = zext i64 " & Name & ".count to i128"
-    AddLine State, "  " & Name & ".end = add i128 " & Name & ".firstw, " & Name & ".countw"
-    AddLine State, "  " & Name & ".last = sub i128 " & Name & ".end, 1"
+    AddLine State, "  " & Name & ".end = add i64 " & Name & ".first, " & Name & ".count"
+    AddLine State, "  " & Name & ".last = sub i64 " & Name & ".end, 1"
     State.Values(Node) = Name & ".last"
   Else
-    State.Values(Node) = Name & ".firstw"
+    State.Values(Node) = Name & ".first"
   End If
 End Sub
 
@@ -9746,6 +9755,7 @@ Private Sub EmitArrayBound(Unit As SourceUnit, State As EmitState, ByVal Node As
   Dim Dimension As Long
   Dim Wanted As String
   Dim Result As String
+  Dim Carry As String
 
   If (Unit.Nodes(Node).Flags = 2) Then
     'IsArray of a whole array: True (the array a Function gives is worked out before, as its argument).
@@ -9765,18 +9775,19 @@ Private Sub EmitArrayBound(Unit As SourceUnit, State As EmitState, ByVal Node As
   End If
   Name = NewTemp(State)
   Wanted = State.Values(Unit.Nodes(Node).LastChild)
+  Carry = CarryOf(Unit, Unit.Nodes(Node).LastChild)
   Result = "0"
   Do While (Bound <> 0)
     Dimension = (Dimension + 1)
-    AddLine State, "  " & Name & ".is" & CStr(Dimension) & " = icmp eq i128 " & Wanted & ", " & CStr(Dimension)
-    AddLine State, "  " & Name & ".v" & CStr(Dimension) & " = select i1 " & Name & ".is" & CStr(Dimension) & ", i128 " & _
-      WholeToDecimal(Unit.Nodes(Bound).Value) & ", i128 " & Result
+    AddLine State, "  " & Name & ".is" & CStr(Dimension) & " = icmp eq " & Carry & " " & Wanted & ", " & CStr(Dimension)
+    AddLine State, "  " & Name & ".v" & CStr(Dimension) & " = select i1 " & Name & ".is" & CStr(Dimension) & ", i64 " & _
+      WholeToDecimal(Unit.Nodes(Bound).Value) & ", i64 " & Result
     Result = Name & ".v" & CStr(Dimension)
     Bound = Unit.Nodes(Bound).NextSibling
     If (Bound <> 0) Then Bound = Unit.Nodes(Bound).NextSibling
   Loop
-  AddLine State, "  " & Name & ".low = icmp sge i128 " & Wanted & ", 1"
-  AddLine State, "  " & Name & ".high = icmp sle i128 " & Wanted & ", " & CStr(Dimension)
+  AddLine State, "  " & Name & ".low = icmp sge " & Carry & " " & Wanted & ", 1"
+  AddLine State, "  " & Name & ".high = icmp sle " & Carry & " " & Wanted & ", " & CStr(Dimension)
   AddLine State, "  " & Name & ".in = and i1 " & Name & ".low, " & Name & ".high"
   AddLine State, "  br i1 " & Name & ".in, label %" & Mid$(Name, 2) & ".ok, label %" & Prefix & ".bounds"
   AddLine State, Mid$(Name, 2) & ".ok:"
@@ -9871,7 +9882,7 @@ Private Sub EmitConvert(Unit As SourceUnit, State As EmitState, ByVal Node As Lo
   If (Numeric = Target) Then
     Name = Value
   ElseIf ((Numeric = TYPE_CURRENCY) Or (Target = TYPE_CURRENCY)) Then
-    EmitCurrencyConvert State, Name, Value, Numeric, Target, Prefix
+    EmitCurrencyConvert State, Name, Value, OwnCarry(Unit, Node), Numeric, Target, Prefix
   ElseIf (Numeric = TYPE_LONG128) Then
     If (Target = TYPE_SINGLE) Then
       AddLine State, "  " & Name & ".double = call double @ube.long128.todouble(i128 " & Value & ")"
@@ -9880,13 +9891,8 @@ Private Sub EmitConvert(Unit As SourceUnit, State As EmitState, ByVal Node As Lo
       AddLine State, "  " & Name & " = call double @ube.long128.todouble(i128 " & Value & ")"
     End If
   ElseIf Not IsFloatType(Numeric) Then
-    AddLine State, "  " & Name & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TYPE_LONGLONG)
-    AddLine State, "  " & Name & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TYPE_LONGLONG)
-    AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
-    AddLine State, "  br i1 " & Name & ".fits, label %" & Mid$(Name, 2) & ".convert, label %" & Prefix & ".overflow"
-    AddLine State, Mid$(Name, 2) & ".convert:"
-    AddLine State, "  " & Name & ".whole = trunc i128 " & Value & " to i64"
-    AddLine State, "  " & Name & " = sitofp i64 " & Name & ".whole to " & IRType(Target)
+    'A whole number other than a Long128: carried in 64 bits, so it fits a LongLong.
+    AddLine State, "  " & Name & " = sitofp i64 " & Value & " to " & IRType(Target)
   ElseIf (Target = TYPE_DOUBLE) Then
     AddLine State, "  " & Name & " = fpext float " & Value & " to double"
   ElseIf (Target = TYPE_SINGLE) Then
@@ -9894,7 +9900,7 @@ Private Sub EmitConvert(Unit As SourceUnit, State As EmitState, ByVal Node As Lo
     EmitFiniteCheck State, Name, "float", Prefix
   ElseIf (Target = TYPE_BOOLEAN) Then
     AddLine State, "  " & Name & ".true = fcmp une " & IRType(Numeric) & " " & Value & ", 0.0"
-    AddLine State, "  " & Name & " = select i1 " & Name & ".true, i128 -1, i128 0"
+    AddLine State, "  " & Name & " = select i1 " & Name & ".true, i64 -1, i64 0"
   Else
     If (Numeric = TYPE_SINGLE) Then
       AddLine State, "  " & Name & ".double = fpext float " & Value & " to double"
@@ -9922,21 +9928,20 @@ Private Sub EmitConvert(Unit As SourceUnit, State As EmitState, ByVal Node As Lo
     If (Target = TYPE_LONG128) Then
       AddLine State, "  " & Name & " = call i128 @ube.long128.fromdouble(double " & Name & ".rounded)"
     Else
-      AddLine State, "  " & Name & ".whole = fptosi double " & Name & ".rounded to i64"
-      AddLine State, "  " & Name & " = sext i64 " & Name & ".whole to i128"
+      AddLine State, "  " & Name & " = fptosi double " & Name & ".rounded to i64"
     End If
   End If
   If (Wanted = TYPE_DATE) Then EmitDateFits State, Name, Prefix
   State.Values(Node) = Name
 End Sub
 
-'Writes EmitConvert's conversions to and from a Currency (an i128 holding its whole number of 1/10000ths, which
-'always fits 64 bits), making Name of Value: a whole number becomes 10000 times itself (error 6 beyond
+'Writes EmitConvert's conversions to and from a Currency (an i64 holding its whole number of 1/10000ths), making
+'Name of Value (a whole number carried as Carry): a whole number becomes 10000 times itself (error 6 beyond
 '922337203685477); a Single or Double its exact value rounded half to even to 1/10000ths (error 6 when that does
 'not fit, also for infinity; VB6, measured 2026-12-11: 0.00015 is 0.0001, the Double just below the half); a
-'Currency becomes a whole number rounded half to even (2.5 is 2), a Double or Single its value divided by 10000
-'(exact up to 2^53/10000), or -1 or 0 for a Boolean.
-Private Sub EmitCurrencyConvert(State As EmitState, ByVal Name As String, ByVal Value As String, ByVal Numeric As Long, ByVal Wanted As Long, ByVal Prefix As String)
+'Currency becomes a whole number rounded half to even (2.5 is 2; a Long128 sign-extended), a Double or Single
+'its value divided by 10000 (exact up to 2^53/10000), or -1 or 0 for a Boolean.
+Private Sub EmitCurrencyConvert(State As EmitState, ByVal Name As String, ByVal Value As String, ByVal Carry As String, ByVal Numeric As Long, ByVal Wanted As Long, ByVal Prefix As String)
   If (Wanted = TYPE_CURRENCY) Then
     If IsFloatType(Numeric) Then
       If (Numeric = TYPE_SINGLE) Then
@@ -9947,19 +9952,19 @@ Private Sub EmitCurrencyConvert(State As EmitState, ByVal Name As String, ByVal 
       AddLine State, "  " & Name & ".overflow = extractvalue {i64, i1} " & Name & ".pair, 1"
       AddLine State, "  br i1 " & Name & ".overflow, label %" & Prefix & ".overflow, label %" & Mid$(Name, 2) & ".fine"
       AddLine State, Mid$(Name, 2) & ".fine:"
-      AddLine State, "  " & Name & ".raw = extractvalue {i64, i1} " & Name & ".pair, 0"
-      AddLine State, "  " & Name & " = sext i64 " & Name & ".raw to i128"
+      AddLine State, "  " & Name & " = extractvalue {i64, i1} " & Name & ".pair, 0"
     Else
-      AddLine State, "  " & Name & ".low = icmp sge i128 " & Value & ", -922337203685477"
-      AddLine State, "  " & Name & ".high = icmp sle i128 " & Value & ", 922337203685477"
+      AddLine State, "  " & Name & ".low = icmp sge " & Carry & " " & Value & ", -922337203685477"
+      AddLine State, "  " & Name & ".high = icmp sle " & Carry & " " & Value & ", 922337203685477"
       AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
       AddLine State, "  br i1 " & Name & ".fits, label %" & Mid$(Name, 2) & ".convert, label %" & Prefix & ".overflow"
       AddLine State, Mid$(Name, 2) & ".convert:"
-      AddLine State, "  " & Name & " = mul i128 " & Value & ", 10000"
+      EmitCutTo State, Name & ".whole", Value, Carry, 64
+      AddLine State, "  " & Name & " = mul i64 " & Name & ".whole, 10000"
     End If
     Exit Sub
   End If
-  AddLine State, "  " & Name & ".raw = trunc i128 " & Value & " to i64"
+  AddLine State, "  " & Name & ".raw = bitcast i64 " & Value & " to i64"
   If IsFloatType(Wanted) Then
     AddLine State, "  " & Name & ".units = sitofp i64 " & Name & ".raw to double"
     If (Wanted = TYPE_SINGLE) Then
@@ -9970,20 +9975,19 @@ Private Sub EmitCurrencyConvert(State As EmitState, ByVal Name As String, ByVal 
     End If
   ElseIf (Wanted = TYPE_BOOLEAN) Then
     AddLine State, "  " & Name & ".true = icmp ne i64 " & Name & ".raw, 0"
-    AddLine State, "  " & Name & " = select i1 " & Name & ".true, i128 -1, i128 0"
-  Else
+    AddLine State, "  " & Name & " = select i1 " & Name & ".true, i64 -1, i64 0"
+  ElseIf (Wanted = TYPE_LONG128) Then
     AddLine State, "  " & Name & ".whole = call i64 @ube.currency.round(i64 " & Name & ".raw)"
     AddLine State, "  " & Name & " = sext i64 " & Name & ".whole to i128"
+  Else
+    AddLine State, "  " & Name & " = call i64 @ube.currency.round(i64 " & Name & ".raw)"
   End If
 End Sub
 
-'Checks that a Currency just worked out (Value, an i128) fits 64 bits; error 6 otherwise (jumps to the
-'statement's overflow exit).
+'Checks that a Currency just worked out (Value, an i64) fits a Currency; error 6 otherwise (jumps to the
+'statement's overflow exit). Its 64 bits are a Currency's range, so the test is true (EmitFitsTest).
 Private Sub EmitCurrencyFits(State As EmitState, ByVal Value As String, ByVal Prefix As String)
-  AddLine State, "  " & Value & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TYPE_CURRENCY)
-  AddLine State, "  " & Value & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TYPE_CURRENCY)
-  AddLine State, "  " & Value & ".fits = and i1 " & Value & ".low, " & Value & ".high"
-  AddLine State, "  br i1 " & Value & ".fits, label %" & Mid$(Value, 2) & ".currency, label %" & Prefix & ".overflow"
+  AddLine State, "  br i1 " & EmitFitsTest(State, Value, Value, "i64", TYPE_CURRENCY) & ", label %" & Mid$(Value, 2) & ".currency, label %" & Prefix & ".overflow"
   AddLine State, Mid$(Value, 2) & ".currency:"
 End Sub
 
@@ -10000,20 +10004,22 @@ Private Sub EmitDateFits(State As EmitState, ByVal Value As String, ByVal Prefix
   AddLine State, Mid$(Name, 2) & ".date:"
 End Sub
 
-'Writes the product of two Currencies (each an i128 that fits 64 bits): @ube.currency.multiply works it out
-'exactly and rounds it half to even to 1/10000ths (VB6, measured 2026-12-11: 1.0001 * 1.0001 is 1.0002); one
-'too large is error 6.
+'Writes the product of two Currencies (each an i64): @ube.currency.multiply works it out exactly (in 128 bits)
+'and rounds it half to even to 1/10000ths (VB6, measured 2026-12-11: 1.0001 * 1.0001 is 1.0002); one too large is
+'error 6.
 Private Sub EmitCurrencyMultiply(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
   Dim Name As String
+  Dim LeftValue As String
+  Dim RightValue As String
 
+  LeftValue = ValueAs(Unit, State, Unit.Nodes(Node).FirstChild, "i128")
+  RightValue = ValueAs(Unit, State, Unit.Nodes(Node).LastChild, "i128")
   Name = NewTemp(State)
-  AddLine State, "  " & Name & ".pair = call {i64, i1} @ube.currency.multiply(i128 " & State.Values(Unit.Nodes(Node).FirstChild) & ", i128 " & _
-    State.Values(Unit.Nodes(Node).LastChild) & ")"
+  AddLine State, "  " & Name & ".pair = call {i64, i1} @ube.currency.multiply(i128 " & LeftValue & ", i128 " & RightValue & ")"
   AddLine State, "  " & Name & ".overflow = extractvalue {i64, i1} " & Name & ".pair, 1"
   AddLine State, "  br i1 " & Name & ".overflow, label %" & Prefix & ".overflow, label %" & Mid$(Name, 2) & ".fine"
   AddLine State, Mid$(Name, 2) & ".fine:"
-  AddLine State, "  " & Name & ".raw = extractvalue {i64, i1} " & Name & ".pair, 0"
-  AddLine State, "  " & Name & " = sext i64 " & Name & ".raw to i128"
+  AddLine State, "  " & Name & " = extractvalue {i64, i1} " & Name & ".pair, 0"
   State.Values(Node) = Name
 End Sub
 
@@ -10026,35 +10032,39 @@ End Sub
 '(\) or the remainder (Mod).
 Private Sub EmitDivision(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
   Dim Name As String
+  Dim Dividend As String
   Dim Divisor As String
   Dim Routine As String
+  Dim Carry As String
+  Dim Result As String
 
+  Carry = OwnCarry(Unit, Node)
+  Result = "{" & Carry & ", " & Carry & ", i1}"
   Name = NewTemp(State)
-  Divisor = State.Values(Unit.Nodes(Node).LastChild)
-  AddLine State, "  " & Name & ".byzero = icmp eq i128 " & Divisor & ", 0"
+  Dividend = ValueAs(Unit, State, Unit.Nodes(Node).FirstChild, Carry)
+  Divisor = ValueAs(Unit, State, Unit.Nodes(Node).LastChild, Carry)
+  AddLine State, "  " & Name & ".byzero = icmp eq " & Carry & " " & Divisor & ", 0"
   AddLine State, "  br i1 " & Name & ".byzero, label %" & Prefix & ".zero, label %" & Mid$(Name, 2) & ".divide"
   AddLine State, Mid$(Name, 2) & ".divide:"
-  If ((Unit.Nodes(Node).Numeric <> TYPE_LONG128) And IsPlainDivisor(Divisor)) Then
+  If ((Carry = "i64") And IsPlainDivisor(Divisor)) Then
     'Neither 0 nor -1: the quotient always fits, so there is no overflow to check.
-    AddLine State, "  " & Name & ".small = trunc i128 " & State.Values(Unit.Nodes(Node).FirstChild) & " to i64"
     If (Unit.Nodes(Node).Kind = NODE_MOD) Then
-      AddLine State, "  " & Name & ".result = srem i64 " & Name & ".small, " & Divisor
+      AddLine State, "  " & Name & " = srem i64 " & Dividend & ", " & Divisor
     Else
-      AddLine State, "  " & Name & ".result = sdiv i64 " & Name & ".small, " & Divisor
+      AddLine State, "  " & Name & " = sdiv i64 " & Dividend & ", " & Divisor
     End If
-    AddLine State, "  " & Name & " = sext i64 " & Name & ".result to i128"
     State.Values(Node) = Name
     Exit Sub
   End If
   State.UsesDivide = True
-  If (Unit.Nodes(Node).Numeric = TYPE_LONG128) Then Routine = "@ube.divide128" Else Routine = "@ube.divide"
-  AddLine State, "  " & Name & ".all = call {i128, i128, i1} " & Routine & "(i128 " & State.Values(Unit.Nodes(Node).FirstChild) & ", i128 " & Divisor & ")"
+  If (Carry = "i128") Then Routine = "@ube.divide128" Else Routine = "@ube.divide"
+  AddLine State, "  " & Name & ".all = call " & Result & " " & Routine & "(" & Carry & " " & Dividend & ", " & Carry & " " & Divisor & ")"
   If (Unit.Nodes(Node).Kind = NODE_MOD) Then
     'The remainder always fits, also for the smallest value Mod -1 (0).
-    AddLine State, "  " & Name & " = extractvalue {i128, i128, i1} " & Name & ".all, 1"
+    AddLine State, "  " & Name & " = extractvalue " & Result & " " & Name & ".all, 1"
   Else
-    AddLine State, "  " & Name & " = extractvalue {i128, i128, i1} " & Name & ".all, 0"
-    AddLine State, "  " & Name & ".overflow = extractvalue {i128, i128, i1} " & Name & ".all, 2"
+    AddLine State, "  " & Name & " = extractvalue " & Result & " " & Name & ".all, 0"
+    AddLine State, "  " & Name & ".overflow = extractvalue " & Result & " " & Name & ".all, 2"
     AddLine State, "  br i1 " & Name & ".overflow, label %" & Prefix & ".overflow, label %" & Mid$(Name, 2) & ".fine"
     AddLine State, Mid$(Name, 2) & ".fine:"
   End If
@@ -10086,34 +10096,29 @@ End Function
 
 'Writes @ube.divide(a, b), which returns a \ b (cut toward 0), a Mod b (with the sign of a) and whether the
 'quotient overflows: only the smallest LongLong \ -1, as whole numbers fit 64 bits on the way too (owner,
-'2026-12-14: "accept 64bit as the limit"). b is never 0. The values are i128 that fit 64 bits; the work is
-'the processor's 64-bit division.
+'2026-12-14: "accept 64bit as the limit"). b is never 0. The values are i64; the work is the processor's 64-bit
+'division.
 Private Sub EmitDivideRoutine(State As EmitState)
-  Const RESULT As String = "{i128, i128, i1}"
+  Const RESULT As String = "{i64, i64, i1}"
 
   AddLine State, ""
-  AddLine State, "define internal " & RESULT & " @ube.divide(i128 %a, i128 %b) {"
+  AddLine State, "define internal " & RESULT & " @ube.divide(i64 %a, i64 %b) {"
   AddLine State, "entry:"
-  AddLine State, "  %a.small = trunc i128 %a to i64"
-  AddLine State, "  %b.small = trunc i128 %b to i64"
-  AddLine State, "  %byminusone = icmp eq i64 %b.small, -1"
+  AddLine State, "  %byminusone = icmp eq i64 %b, -1"
   AddLine State, "  br i1 %byminusone, label %negate, label %divide"
   AddLine State, "negate:"
-  AddLine State, "  %negated = call {i64, i1} @llvm.ssub.with.overflow.i64(i64 0, i64 %a.small)"
+  AddLine State, "  %negated = call {i64, i1} @llvm.ssub.with.overflow.i64(i64 0, i64 %a)"
   AddLine State, "  %negated.value = extractvalue {i64, i1} %negated, 0"
   AddLine State, "  %negated.overflow = extractvalue {i64, i1} %negated, 1"
-  AddLine State, "  %negated.wide = sext i64 %negated.value to i128"
-  AddLine State, "  %negated.1 = insertvalue " & RESULT & " undef, i128 %negated.wide, 0"
-  AddLine State, "  %negated.2 = insertvalue " & RESULT & " %negated.1, i128 0, 1"
+  AddLine State, "  %negated.1 = insertvalue " & RESULT & " undef, i64 %negated.value, 0"
+  AddLine State, "  %negated.2 = insertvalue " & RESULT & " %negated.1, i64 0, 1"
   AddLine State, "  %negated.3 = insertvalue " & RESULT & " %negated.2, i1 %negated.overflow, 2"
   AddLine State, "  ret " & RESULT & " %negated.3"
   AddLine State, "divide:"
-  AddLine State, "  %q = sdiv i64 %a.small, %b.small"
-  AddLine State, "  %r = srem i64 %a.small, %b.small"
-  AddLine State, "  %q.wide = sext i64 %q to i128"
-  AddLine State, "  %r.wide = sext i64 %r to i128"
-  AddLine State, "  %all.1 = insertvalue " & RESULT & " undef, i128 %q.wide, 0"
-  AddLine State, "  %all.2 = insertvalue " & RESULT & " %all.1, i128 %r.wide, 1"
+  AddLine State, "  %q = sdiv i64 %a, %b"
+  AddLine State, "  %r = srem i64 %a, %b"
+  AddLine State, "  %all.1 = insertvalue " & RESULT & " undef, i64 %q, 0"
+  AddLine State, "  %all.2 = insertvalue " & RESULT & " %all.1, i64 %r, 1"
   AddLine State, "  %all.3 = insertvalue " & RESULT & " %all.2, i1 false, 2"
   AddLine State, "  ret " & RESULT & " %all.3"
   AddLine State, "}"
@@ -10354,6 +10359,7 @@ Private Function EmitForStart(Unit As SourceUnit, State As EmitState, ByVal Loop
   Dim EndValue As String
   Dim StepValue As String
   Dim One As String
+  Dim Carry As String
 
   Declaration = Unit.Nodes(LoopNode).Link
   StartNode = Unit.Nodes(LoopNode).FirstChild
@@ -10368,11 +10374,13 @@ Private Function EmitForStart(Unit As SourceUnit, State As EmitState, ByVal Loop
   End If
   'The end and the step live in memory of the procedure, so a GoTo into the loop finds them: the last ones
   'when the loop ran before (VB6, measured 2026-12-09), else end 0 and step 1 (VB6: whatever is in memory). A
-  'Currency counter counts in 1/10000ths, so its step 1 is 10000.
+  'Currency counter counts in 1/10000ths, so its step 1 is 10000. They are kept in the counter's carry
+  '(CarryOfType), each checked to fit the counter's type first.
   If (Unit.Nodes(Declaration).Flags = TYPE_CURRENCY) Then One = "10000" Else One = "1"
+  Carry = CarryOfType(Unit.Nodes(Declaration).Flags)
   AddFrame State, 32
-  State.EntryAllocas = State.EntryAllocas & vbLf & "  %" & Label & ".endp = alloca i128" & vbLf & "  store i128 0, ptr %" & Label & ".endp" & _
-    vbLf & "  %" & Label & ".stepp = alloca i128" & vbLf & "  store i128 " & One & ", ptr %" & Label & ".stepp"
+  State.EntryAllocas = State.EntryAllocas & vbLf & "  %" & Label & ".endp = alloca " & Carry & vbLf & "  store " & Carry & " 0, ptr %" & Label & ".endp" & _
+    vbLf & "  %" & Label & ".stepp = alloca " & Carry & vbLf & "  store " & Carry & " " & One & ", ptr %" & Label & ".stepp"
   StartValue = EmitValue(Unit, State, StartNode, Label & ".start", Label & ".end")
   EndValue = EmitValue(Unit, State, EndNode, Label & ".limit", Label & ".end")
   If (StepNode <> 0) Then
@@ -10382,19 +10390,19 @@ Private Function EmitForStart(Unit As SourceUnit, State As EmitState, ByVal Loop
     StepValue = One
     EmitForStart = Unit.Nodes(EndNode).NextSibling
   End If
-  EmitCheckFits State, EndValue, Unit.Nodes(Declaration).Flags, Label & ".limitfits", Label & ".end"
-  If (StepNode <> 0) Then EmitCheckFits State, StepValue, Unit.Nodes(Declaration).Flags, Label & ".stepfits", Label & ".end"
-  EmitStore Unit, State, StartValue, Declaration, Label & ".first", Label & ".end"
-  AddLine State, "  store i128 " & EndValue & ", ptr %" & Label & ".endp"
-  AddLine State, "  store i128 " & StepValue & ", ptr %" & Label & ".stepp"
+  EndValue = EmitCheckFits(State, EndValue, CarryOf(Unit, Unit.Nodes(EndNode).Extra), Carry, Unit.Nodes(Declaration).Flags, Label & ".limitfits", Label & ".end")
+  If (StepNode <> 0) Then StepValue = EmitCheckFits(State, StepValue, CarryOf(Unit, Unit.Nodes(StepNode).Extra), Carry, Unit.Nodes(Declaration).Flags, Label & ".stepfits", Label & ".end")
+  EmitStore Unit, State, StartValue, CarryOf(Unit, Unit.Nodes(StartNode).Extra), Declaration, Label & ".first", Label & ".end"
+  AddLine State, "  store " & Carry & " " & EndValue & ", ptr %" & Label & ".endp"
+  AddLine State, "  store " & Carry & " " & StepValue & ", ptr %" & Label & ".stepp"
   AddLine State, "  br label %" & Label & ".head"
   AddLine State, Label & ".head:"
   Counter = LoadVariable(Unit, State, Declaration)
-  AddLine State, "  %" & Label & ".limitv = load i128, ptr %" & Label & ".endp"
-  AddLine State, "  %" & Label & ".stepv = load i128, ptr %" & Label & ".stepp"
-  AddLine State, "  %" & Label & ".up = icmp sge i128 %" & Label & ".stepv, 0"
-  AddLine State, "  %" & Label & ".below = icmp sle i128 " & Counter & ", %" & Label & ".limitv"
-  AddLine State, "  %" & Label & ".above = icmp sge i128 " & Counter & ", %" & Label & ".limitv"
+  AddLine State, "  %" & Label & ".limitv = load " & Carry & ", ptr %" & Label & ".endp"
+  AddLine State, "  %" & Label & ".stepv = load " & Carry & ", ptr %" & Label & ".stepp"
+  AddLine State, "  %" & Label & ".up = icmp sge " & Carry & " %" & Label & ".stepv, 0"
+  AddLine State, "  %" & Label & ".below = icmp sle " & Carry & " " & Counter & ", %" & Label & ".limitv"
+  AddLine State, "  %" & Label & ".above = icmp sge " & Carry & " " & Counter & ", %" & Label & ".limitv"
   AddLine State, "  %" & Label & ".go = select i1 %" & Label & ".up, i1 %" & Label & ".below, i1 %" & Label & ".above"
   AddLine State, "  br i1 %" & Label & ".go, label %" & Label & ".body, label %" & Label & ".end"
   AddLine State, Label & ".body:"
@@ -10448,6 +10456,7 @@ End Function
 Private Sub EmitForNext(Unit As SourceUnit, State As EmitState, ByVal LoopNode As Long, ByVal Label As String)
   Dim Counter As String
   Dim Kind As String
+  Dim Carry As String
 
   AddLine State, "  br label %" & Label & ".nextstart"
   AddLine State, Label & ".nextstart:"
@@ -10465,18 +10474,20 @@ Private Sub EmitForNext(Unit As SourceUnit, State As EmitState, ByVal LoopNode A
     EmitErrorJump State, NewSite(State, Label & ".end"), Label & ".end"
     Exit Sub
   End If
-  AddLine State, "  %" & Label & ".nextstep = load i128, ptr %" & Label & ".stepp"
-  If (Unit.Nodes(Unit.Nodes(LoopNode).Link).Flags = TYPE_LONG128) Then
-    'A Long128 fills the 128 bits, so the overflow of the add itself is error 6 (EmitStore's overflow exit).
-    AddLine State, "  %" & Label & ".nextpair = call {i128, i1} @llvm.sadd.with.overflow.i128(i128 " & Counter & ", i128 %" & Label & ".nextstep)"
-    AddLine State, "  %" & Label & ".next = extractvalue {i128, i1} %" & Label & ".nextpair, 0"
-    AddLine State, "  %" & Label & ".nextover = extractvalue {i128, i1} %" & Label & ".nextpair, 1"
+  Carry = CarryOfType(Unit.Nodes(Unit.Nodes(LoopNode).Link).Flags)
+  AddLine State, "  %" & Label & ".nextstep = load " & Carry & ", ptr %" & Label & ".stepp"
+  If (CarryBits(Carry) = TypeBits(Unit.Nodes(Unit.Nodes(LoopNode).Link).Flags)) Then
+    'A LongLong, Currency or Long128 fills its carry, so the overflow of the add itself is error 6 (EmitStore's
+    'overflow exit); a narrower counter and step cannot overflow it.
+    AddLine State, "  %" & Label & ".nextpair = call {" & Carry & ", i1} @llvm.sadd.with.overflow." & Carry & "(" & Carry & " " & Counter & ", " & Carry & " %" & Label & ".nextstep)"
+    AddLine State, "  %" & Label & ".next = extractvalue {" & Carry & ", i1} %" & Label & ".nextpair, 0"
+    AddLine State, "  %" & Label & ".nextover = extractvalue {" & Carry & ", i1} %" & Label & ".nextpair, 1"
     AddLine State, "  br i1 %" & Label & ".nextover, label %" & Label & ".count.overflow, label %" & Label & ".nextfine"
     AddLine State, Label & ".nextfine:"
   Else
-    AddLine State, "  %" & Label & ".next = add i128 " & Counter & ", %" & Label & ".nextstep"
+    AddLine State, "  %" & Label & ".next = add " & Carry & " " & Counter & ", %" & Label & ".nextstep"
   End If
-  EmitStore Unit, State, "%" & Label & ".next", Unit.Nodes(LoopNode).Link, Label & ".count", Label & ".end"
+  EmitStore Unit, State, "%" & Label & ".next", Carry, Unit.Nodes(LoopNode).Link, Label & ".count", Label & ".end"
   AddLine State, "  br label %" & Label & ".head"
 End Sub
 
@@ -10490,29 +10501,34 @@ Private Function EmitValue(Unit As SourceUnit, State As EmitState, ByVal Node As
   AddLine State, Prefix & ".ok:"
 End Function
 
-'Stores a 128-bit value in the variable of a Dim node when it fits the variable's type; otherwise stores
-'error 6 and jumps to ErrorLabel. Prefix names its blocks. Leaves the block after the store open.
-Private Sub EmitStore(Unit As SourceUnit, State As EmitState, ByVal Value As String, ByVal Declaration As Long, ByVal Prefix As String, ByVal ErrorLabel As String)
+'Stores a whole number (Value, carried as Carry) in the variable of a Dim node when it fits the variable's type;
+'otherwise stores error 6 and jumps to ErrorLabel. Prefix names its blocks. Leaves the block after the store
+'open.
+Private Sub EmitStore(Unit As SourceUnit, State As EmitState, ByVal Value As String, ByVal Carry As String, ByVal Declaration As Long, ByVal Prefix As String, ByVal ErrorLabel As String)
   Dim TypeCode As Long
 
   TypeCode = Unit.Nodes(Declaration).Flags
-  EmitCheckFits State, Value, TypeCode, Prefix, ErrorLabel
-  EmitNarrow State, "%" & Prefix & ".value", Value, TypeCode
+  Value = EmitCheckFits(State, Value, Carry, Carry, TypeCode, Prefix, ErrorLabel)
+  EmitNarrow State, "%" & Prefix & ".value", Value, Carry, TypeCode
   AddLine State, "  store " & IRType(TypeCode) & " %" & Prefix & ".value, ptr " & VariableName(Unit, Declaration)
 End Sub
 
-'Goes on when a 128-bit value fits a type; otherwise stores error 6 and jumps to ErrorLabel. Prefix names
-'its blocks. Leaves the block where it fits open.
-Private Sub EmitCheckFits(State As EmitState, ByVal Value As String, ByVal TypeCode As Long, ByVal Prefix As String, ByVal ErrorLabel As String)
-  AddLine State, "  %" & Prefix & ".low = icmp sge i128 " & Value & ", " & TypeSmallest(TypeCode)
-  AddLine State, "  %" & Prefix & ".high = icmp sle i128 " & Value & ", " & TypeLargest(TypeCode)
-  AddLine State, "  %" & Prefix & ".fits = and i1 %" & Prefix & ".low, %" & Prefix & ".high"
-  AddLine State, "  br i1 %" & Prefix & ".fits, label %" & Prefix & ".store, label %" & Prefix & ".overflow"
+'Goes on when a whole number (Value, carried as From) fits a type; otherwise stores error 6 and jumps to
+'ErrorLabel. Prefix names its blocks. Leaves the block where it fits open and returns the value carried as Carry
+'(EmitCutTo).
+Private Function EmitCheckFits(State As EmitState, ByVal Value As String, ByVal From As String, ByVal Carry As String, ByVal TypeCode As Long, ByVal Prefix As String, ByVal ErrorLabel As String) As String
+  AddLine State, "  br i1 " & EmitFitsTest(State, "%" & Prefix, Value, From, TypeCode) & ", label %" & Prefix & ".store, label %" & Prefix & ".overflow"
   AddLine State, Prefix & ".overflow:"
   EmitSetError State, ERROR_OVERFLOW
   EmitErrorJump State, NewSite(State, ErrorLabel), ErrorLabel
   AddLine State, Prefix & ".store:"
-End Sub
+  If (From = Carry) Then
+    EmitCheckFits = Value
+  Else
+    EmitCutTo State, "%" & Prefix & ".carried", Value, From, CarryBits(Carry)
+    EmitCheckFits = "%" & Prefix & ".carried"
+  End If
+End Function
 
 'Returns the IR name of a variable's memory, made from the number of its Dim node, so any name works: %v for
 'a variable of a procedure, @m<unit>.g for one of a module (this one or another), @m<unit>.k for a Static one
@@ -11040,7 +11056,7 @@ Private Sub EmitTypeOf(Unit As SourceUnit, State As EmitState, ByVal Node As Lon
   Else
     AddLine State, "  " & Name & ".is = add i1 " & Name & ".same, 0"
   End If
-  AddLine State, "  " & Name & " = select i1 " & Name & ".is, i128 -1, i128 0"
+  AddLine State, "  " & Name & " = select i1 " & Name & ".is, i64 -1, i64 0"
   State.Values(Node) = Name
 End Sub
 
@@ -11752,29 +11768,114 @@ Private Function ZeroOf(ByVal TypeCode As Long) As String
   If IsFloatType(TypeCode) Then ZeroOf = "0.0" Else ZeroOf = "0"
 End Function
 
-'Returns a value of a type just loaded (Name) as an expression gives it: a whole number widened to 128 bits
-'(Byte has no sign), a Long128, Single or Double as it is.
+'Returns a value of a type just loaded (Name) as an expression gives it: a whole number carried in 64 bits (Byte
+'has no sign), a Long128, Single or Double as it is (CarryOf).
 Private Function Widened(State As EmitState, ByVal Name As String, ByVal TypeCode As Long) As String
-  If (IsFloatType(TypeCode) Or (TypeCode = TYPE_LONG128)) Then
+  If (IsFloatType(TypeCode) Or (TypeCode = TYPE_LONG128) Or (TypeBits(TypeCode) = 64)) Then
     Widened = Name
     Exit Function
   End If
   If TypeIsSigned(TypeCode) Then
-    AddLine State, "  " & Name & ".wide = sext " & IRType(TypeCode) & " " & Name & " to i128"
+    AddLine State, "  " & Name & ".wide = sext " & IRType(TypeCode) & " " & Name & " to i64"
   Else
-    AddLine State, "  " & Name & ".wide = zext " & IRType(TypeCode) & " " & Name & " to i128"
+    AddLine State, "  " & Name & ".wide = zext " & IRType(TypeCode) & " " & Name & " to i64"
   End If
   Widened = Name & ".wide"
 End Function
 
-'Writes Name, a 128-bit value (Value, already checked to fit) made the IR type of a whole-number type: cut
-'to its size, or the same for a Long128 (LLVM has no trunc to the same size).
-Private Sub EmitNarrow(State As EmitState, ByVal Name As String, ByVal Value As String, ByVal TypeCode As Long)
-  If (TypeCode = TYPE_LONG128) Then
-    AddLine State, "  " & Name & " = bitcast i128 " & Value & " to i128"
-  Else
-    AddLine State, "  " & Name & " = trunc i128 " & Value & " to " & IRType(TypeCode)
+'Returns a whole number a routine gave (Name, of the IR type Given: i64 or narrower, signed) carried in 64 bits.
+Private Function WidenedResult(State As EmitState, ByVal Name As String, ByVal Given As String) As String
+  If (Given = "i64") Then
+    WidenedResult = Name
+    Exit Function
   End If
+  AddLine State, "  " & Name & ".wide = sext " & Given & " " & Name & " to i64"
+  WidenedResult = Name & ".wide"
+End Function
+
+'Returns the IR type the whole number of an expression node is carried in once EmitNodeConversion has made it
+'the kind its user wants: i128 for a Long128 (the Wanted it is converted to, else its Numeric), else i64. Until
+'0.0.208 every whole number was carried in 128 bits, which made LLVM's InstCombine about four times slower (T34
+'b6, measured 2026-12-16).
+Private Function CarryOf(Unit As SourceUnit, ByVal Node As Long) As String
+  Dim Numeric As Long
+  Dim Wanted As Long
+
+  Numeric = Unit.Nodes(Node).Numeric
+  Wanted = Unit.Nodes(Node).Wanted
+  CarryOf = "i64"
+  If ((IsFloatType(Numeric) Or IsFloatType(Wanted) Or (Numeric = TYPE_CURRENCY) Or (Wanted = TYPE_CURRENCY)) And (Numeric <> Wanted)) Then
+    'Converted (EmitConvert): to what is wanted, a whole number when nothing is.
+    If (Wanted = TYPE_LONG128) Then CarryOf = "i128"
+  ElseIf (Wanted = TYPE_LONG128) Or ((Wanted <> WANTED_BYTE_OF_BOOLEAN) And (Numeric = TYPE_LONG128)) Then
+    CarryOf = "i128"
+  End If
+End Function
+
+'Returns the IR type an expression node makes its whole number in, before EmitNodeConversion makes it the kind its
+'user wants (CarryOf): i128 for a Long128 (its Numeric), else i64.
+Private Function OwnCarry(Unit As SourceUnit, ByVal Node As Long) As String
+  If (Unit.Nodes(Node).Numeric = TYPE_LONG128) Then OwnCarry = "i128" Else OwnCarry = "i64"
+End Function
+
+'Returns the IR type a whole number of a type is carried in: i128 for a Long128, else i64.
+Private Function CarryOfType(ByVal TypeCode As Long) As String
+  If (TypeCode = TYPE_LONG128) Then CarryOfType = "i128" Else CarryOfType = "i64"
+End Function
+
+'Returns the number of bits of a carry (i64 or i128).
+Private Function CarryBits(ByVal Carry As String) As Long
+  CarryBits = CLng(Mid$(Carry, 2))
+End Function
+
+'Returns a node's whole number carried as Carry: an i64 sign-extended to i128 when Carry is i128 and the node's
+'own is not. Never narrows: a node carried in 128 bits is checked by its user before it is cut (EmitFitsTest).
+Private Function ValueAs(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Carry As String) As String
+  ValueAs = CarriedAs(State, State.Values(Node), CarryOf(Unit, Node), Carry)
+End Function
+
+'Returns a whole number (Value, carried as From) carried as Carry: sign-extended from i64 to i128, or the same.
+Private Function CarriedAs(State As EmitState, ByVal Value As String, ByVal From As String, ByVal Carry As String) As String
+  Dim Name As String
+
+  If ((From = Carry) Or (CarryBits(From) > CarryBits(Carry))) Then
+    CarriedAs = Value
+    Exit Function
+  End If
+  Name = NewTemp(State)
+  AddLine State, "  " & Name & " = sext " & From & " " & Value & " to " & Carry
+  CarriedAs = Name
+End Function
+
+'Writes the test whether a whole number (Value, carried as Carry) fits a whole-number type and returns the IR i1
+'of it: Name.fits, or true when every value of the carry fits the type.
+Private Function EmitFitsTest(State As EmitState, ByVal Name As String, ByVal Value As String, ByVal Carry As String, ByVal TypeCode As Long) As String
+  If (CarryBits(Carry) <= TypeBits(TypeCode)) Then
+    EmitFitsTest = "true"
+    Exit Function
+  End If
+  AddLine State, "  " & Name & ".low = icmp sge " & Carry & " " & Value & ", " & TypeSmallest(TypeCode)
+  AddLine State, "  " & Name & ".high = icmp sle " & Carry & " " & Value & ", " & TypeLargest(TypeCode)
+  AddLine State, "  " & Name & ".fits = and i1 " & Name & ".low, " & Name & ".high"
+  EmitFitsTest = Name & ".fits"
+End Function
+
+'Writes Name, a whole number (Value, carried as Carry, already checked to fit) made Bits bits: cut, sign-extended
+'(an i64 for a Long128), or the same (LLVM has no trunc to the same size).
+Private Sub EmitCutTo(State As EmitState, ByVal Name As String, ByVal Value As String, ByVal Carry As String, ByVal Bits As Long)
+  If (CarryBits(Carry) = Bits) Then
+    AddLine State, "  " & Name & " = bitcast " & Carry & " " & Value & " to " & Carry
+  ElseIf (CarryBits(Carry) < Bits) Then
+    AddLine State, "  " & Name & " = sext " & Carry & " " & Value & " to i" & CStr(Bits)
+  Else
+    AddLine State, "  " & Name & " = trunc " & Carry & " " & Value & " to i" & CStr(Bits)
+  End If
+End Sub
+
+'Writes Name, a whole number (Value, carried as Carry, already checked to fit) made the IR type of a
+'whole-number type (EmitCutTo).
+Private Sub EmitNarrow(State As EmitState, ByVal Name As String, ByVal Value As String, ByVal Carry As String, ByVal TypeCode As Long)
+  EmitCutTo State, Name, Value, Carry, TypeBits(TypeCode)
 End Sub
 
 'Returns a new %t name for an IR value.
