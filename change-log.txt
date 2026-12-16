@@ -1,5 +1,17 @@
 UBE: list of changes, newest first.
 
+- **0.0.220** (2026-12-16): `LastError`, the last run-time error that reached the program (T39).
+  - `LastError.Number` (also `LastError` alone) and `LastError.Description` give the number and description of
+    the last run-time error that reached the program: one in its own code, or one a library call passed up to
+    it. VB6 has none (owner's decision).
+  - Only a new error changes it: `On Error`, `Err.Clear`, `Resume`, `Err.Number =`, `Err.Description =` and a
+    call that succeeds leave it. An error the library deals with inside (such as `IsNumeric`'s) never shows.
+    Errors in a handler and in `Class_Terminate` do. Before the first error it is 0 and "".
+  - It is read-only: `LastError.Number = 5`, `LastError.Clear` and `LastError.Raise` are compile errors. A
+    variable or procedure of the program's own may still be called `LastError`.
+  - Its description shares Err's text and is never copied, so recording an error cannot fail.
+  - Self-build 21.2 s.
+
 - **0.0.219** (2026-12-16): Err after library calls follows one rule (T38, second part).
   - A library procedure the program calls that uses a handler (`On Error`) clears Err, as the program's own
     procedures do, also when it succeeds (owner: a program reads Err before it calls the next

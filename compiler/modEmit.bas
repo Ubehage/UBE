@@ -89,13 +89,22 @@ Private Const META_STRING_COPY As Long = 64
 'address a call may start from (i64), set by the start-up code (modBuild), and at CONTEXT_LAST_DLL_ERROR
 'the error the last call of a DLL procedure left (i32, Err.LastDllError); at CONTEXT_ERR_TEXT a description of
 'the program's own (a String, i64), which Err.Description gives while the i8 at CONTEXT_ERR_HAS_TEXT is 1
-'(EmitKeepErrText).
+'(EmitKeepErrText). LastError (T39, LANGUAGE.md): its number (i32) at CONTEXT_LAST_NUMBER, whether it has a
+'description of the program's own (i8) at CONTEXT_LAST_HAS_TEXT, that text (i64, 0 for none) at
+'CONTEXT_LAST_TEXT, whether the text is LastError's own (i8, else it is Err's) at CONTEXT_LAST_OWNS_TEXT, and
+'the library's StringFree, to free a text of its own with, at CONTEXT_LAST_FREE (EmitLastErrorRoutines). The
+'context is 64 bytes, all 0 at the start (modTargetWindows, modTargetLinux).
 Public Const CONTEXT_WAS_ERROR As Long = 4
 Public Const CONTEXT_RAISING As Long = 5
 Public Const CONTEXT_STACK_LIMIT As Long = 8
 Public Const CONTEXT_LAST_DLL_ERROR As Long = 16
 Public Const CONTEXT_ERR_TEXT As Long = 24
 Public Const CONTEXT_ERR_HAS_TEXT As Long = 32
+Public Const CONTEXT_LAST_NUMBER As Long = 36
+Public Const CONTEXT_LAST_HAS_TEXT As Long = 40
+Public Const CONTEXT_LAST_OWNS_TEXT As Long = 41
+Public Const CONTEXT_LAST_TEXT As Long = 48
+Public Const CONTEXT_LAST_FREE As Long = 56
 
 'Errors of a procedure in a DLL (Declare), when it is called the first time (VB6, measured 2026-12-09).
 Private Const ERROR_FILE_NOT_FOUND As Long = 53     'the DLL is not there
@@ -207,6 +216,9 @@ Private Type EmitState
   RaiseCallees() As String
   RaiseNames() As String
   RaiseCount As Long
+  'Whether the module is the program's own, whose errors LastError records (EmitErrorJump); the library's
+  'are not.
+  RecordsErrors As Boolean
 End Type
 
 'The unit where reading or checking a library procedure's statements (ReadLibraryProcedure) recorded an error,
@@ -314,6 +326,7 @@ Private Sub StartModule(Unit As SourceUnit, State As EmitState)
   ReDim State.DepthFrees(1 To 16) As String
   ReDim State.RaiseCallees(1 To 16) As String
   ReDim State.RaiseNames(1 To 16) As String
+  State.RecordsErrors = ((Unit.FirstLibrary = 0) Or (Unit.Index < Unit.FirstLibrary))
   State.RecordTypes = " "
   State.ArrayCopies = " "
   State.ArrayTemps = " "
@@ -360,9 +373,10 @@ Private Sub EmitModuleProcedure(Unit As SourceUnit, State As EmitState, ByVal No
   State.SetsRaising = False
   EmitProcedure Unit, State, Node, TokenIs(Unit, Unit.Nodes(Node).Extra, "main")
   DropUnusedExits State, First
-  'The size of its IR as it was before an error exit called @ube.seterror (one line for five: SetErrorCalls),
-  'which is what StackSlack and LARGE_BODY were measured with.
-  Lines = ((State.Count - First) + (4 * SetErrorCalls(State, First)))
+  'The size of its IR as it was before an error exit called @ube.seterror (one line for five: SetErrorCalls)
+  'and before LastError was recorded there (a line of its own: RecordCalls), which is what StackSlack and
+  'LARGE_BODY were measured with.
+  Lines = ((State.Count - First) + (4 * SetErrorCalls(State, First)) - RecordCalls(State, First))
   If (State.DepthCount > Depths) Then
     State.DepthSlack(State.DepthCount) = StackSlack(Lines)
     Frees = " "
@@ -541,6 +555,7 @@ Public Function EmitShared(ByVal UsesDivide As Boolean) As String
   AddLine State, "declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)"
   EmitStringFreeRoutine State
   EmitSetErrorRoutine State
+  EmitLastErrorRoutines State
   If UsesDivide Then
     EmitDivideRoutine State
     EmitDivide128Routine State
@@ -1569,7 +1584,8 @@ Private Sub EmitObjectRoutines(State As EmitState)
   AddLine State, "restoretext:"
   AddLine State, "  %lefttext = load i64, ptr %textp"
   AddLine State, "  store i64 %text, ptr %textp"
-  AddLine State, "  call void @ube.string.free(ptr %ctx, i64 %lefttext, ptr %free)"
+  'What it leaves may be LastError's, which then keeps it (@ube.errtext.drop).
+  AddLine State, "  call void @ube.errtext.drop(ptr %ctx, i64 %lefttext, ptr %free)"
   AddLine State, "  br label %done"
   AddLine State, "done:"
   AddLine State, "  ret void"
@@ -3358,8 +3374,10 @@ Private Function AddSite(State As EmitState, ByVal Target As String) As Long
 End Function
 
 'Writes the jump after a run-time error was stored: to Target, where UBE goes on without a handler; in a
-'procedure with a handler through eh.catch, with the site's number Site (from AddSite) in eh.last.
+'procedure with a handler through eh.catch, with the site's number Site (from AddSite) in eh.last. In the
+'program's own modules the error reached the program: LastError takes it first (@ube.lasterror.record).
 Private Sub EmitErrorJump(State As EmitState, ByVal Site As Long, ByVal Target As String)
+  If State.RecordsErrors Then AddLine State, "  call void @ube.lasterror.record(ptr %ctx)"
   If State.HasHandler Then
     AddLine State, "  store i32 " & CStr(Site) & ", ptr %eh.last"
     AddLine State, "  br label %eh.catch"
@@ -3429,6 +3447,8 @@ Private Sub EmitErrRaise(Unit As SourceUnit, State As EmitState, ByVal Statement
     AddLine State, "  br label %" & Prefix & ".leave"
   End If
   AddLine State, Prefix & ".leave:"
+  'LastError takes it here already: a caller that is not the program's (Class_Terminate's) never checks it.
+  If State.RecordsErrors Then AddLine State, "  call void @ube.lasterror.record(ptr %ctx)"
   AddLine State, "  " & Name & ".raisingp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
   AddLine State, "  store i8 1, ptr " & Name & ".raisingp"
   AddLine State, "  br label %leave"
@@ -4664,7 +4684,7 @@ Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Nod
       Exit Sub
     End If
   End If
-  If (Unit.Nodes(Node).Extra = STRING_FUNCTION_ERR_TEXT) Then
+  If ((Unit.Nodes(Node).Extra = STRING_FUNCTION_ERR_TEXT) Or (Unit.Nodes(Node).Extra = STRING_FUNCTION_LAST_ERROR_TEXT)) Then
     EmitErrText Unit, State, Node, Prefix
     Exit Sub
   End If
@@ -6530,6 +6550,76 @@ Private Function SetErrorCalls(State As EmitState, ByVal First As Long) As Long
   Next Line
 End Function
 
+'Returns how many times the lines from First on record LastError (EmitErrorJump).
+Private Function RecordCalls(State As EmitState, ByVal First As Long) As Long
+  Dim Line As Long
+
+  For Line = First To (State.Count - 1)
+    If (InStr(State.Lines(Line), "@ube.lasterror.record(") > 0) Then RecordCalls = (RecordCalls + 1)
+  Next Line
+End Function
+
+'Writes LastError's routines (T39, LANGUAGE.md). Err owns its description; LastError points at it, and owns a
+'text only when Err let go of it (CONTEXT_LAST_OWNS_TEXT), so nothing is ever copied and recording cannot fail.
+'@ube.lasterror.record(ctx), on the way to every error of the program's own (never inlined, cold): LastError
+'takes Err's number and description, and frees the text it had when that was its own. @ube.errtext.drop(ctx,
+'text, free) is how Err lets go of a description (a new one stored, or what Class_Terminate leaves): when it is
+'LastError's, LastError keeps it as its own, with StringFree (free) to free it later; else it is freed.
+Private Sub EmitLastErrorRoutines(State As EmitState)
+  AddLine State, ""
+  AddLine State, "define internal void @ube.lasterror.record(ptr %ctx) noinline cold nounwind {"
+  AddLine State, "entry:"
+  AddLine State, "  %number = load i32, ptr %ctx"
+  AddLine State, "  %numberp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_LAST_NUMBER)
+  AddLine State, "  store i32 %number, ptr %numberp"
+  AddLine State, "  %hasp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HAS_TEXT)
+  AddLine State, "  %has = load i8, ptr %hasp"
+  AddLine State, "  %own = icmp ne i8 %has, 0"
+  AddLine State, "  %textp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_TEXT)
+  AddLine State, "  %text = load i64, ptr %textp"
+  AddLine State, "  %new = select i1 %own, i64 %text, i64 0"
+  AddLine State, "  %lasthas = zext i1 %own to i8"
+  AddLine State, "  %lasthasp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_LAST_HAS_TEXT)
+  AddLine State, "  store i8 %lasthas, ptr %lasthasp"
+  AddLine State, "  %lasttextp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_LAST_TEXT)
+  AddLine State, "  %old = load i64, ptr %lasttextp"
+  AddLine State, "  %ownsp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_LAST_OWNS_TEXT)
+  AddLine State, "  %owns = load i8, ptr %ownsp"
+  AddLine State, "  store i64 %new, ptr %lasttextp"
+  AddLine State, "  store i8 0, ptr %ownsp"
+  AddLine State, "  %owned = icmp ne i8 %owns, 0"
+  AddLine State, "  %other = icmp ne i64 %old, %new"
+  AddLine State, "  %drop = and i1 %owned, %other"
+  AddLine State, "  br i1 %drop, label %release, label %done"
+  AddLine State, "release:"
+  AddLine State, "  %freep = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_LAST_FREE)
+  AddLine State, "  %free = load ptr, ptr %freep"
+  AddLine State, "  call void @ube.string.free(ptr %ctx, i64 %old, ptr %free)"
+  AddLine State, "  br label %done"
+  AddLine State, "done:"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+  AddLine State, ""
+  AddLine State, "define internal void @ube.errtext.drop(ptr %ctx, i64 %text, ptr %free) {"
+  AddLine State, "entry:"
+  AddLine State, "  %lasttextp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_LAST_TEXT)
+  AddLine State, "  %last = load i64, ptr %lasttextp"
+  AddLine State, "  %same = icmp eq i64 %text, %last"
+  AddLine State, "  %some = icmp ne i64 %text, 0"
+  AddLine State, "  %take = and i1 %same, %some"
+  AddLine State, "  br i1 %take, label %keep, label %let"
+  AddLine State, "keep:"
+  AddLine State, "  %ownsp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_LAST_OWNS_TEXT)
+  AddLine State, "  store i8 1, ptr %ownsp"
+  AddLine State, "  %freep = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_LAST_FREE)
+  AddLine State, "  store ptr %free, ptr %freep"
+  AddLine State, "  ret void"
+  AddLine State, "let:"
+  AddLine State, "  call void @ube.string.free(ptr %ctx, i64 %text, ptr %free)"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+End Sub
+
 'Writes @ube.seterror(ctx, number) for EmitSetError: Err's number, WasError's flag set, no description of the
 'program's own. Never inlined, and cold: it is called only on the way to an error.
 Private Sub EmitSetErrorRoutine(State As EmitState)
@@ -6609,7 +6699,8 @@ Private Sub EmitErrTextStore(Unit As SourceUnit, State As EmitState, ByVal Holde
   AddLine State, "  store i64 " & Text & ", ptr " & Name & ".textp"
   AddLine State, "  " & Name & ".hasp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HAS_TEXT)
   AddLine State, "  store i8 1, ptr " & Name & ".hasp"
-  EmitFree State, Name & ".old"
+  'The text before may be LastError's, which then keeps it (@ube.errtext.drop).
+  AddLine State, "  notail call void @ube.errtext.drop(ptr %ctx, i64 " & Name & ".old, ptr " & State.FreeName & ")"
 End Sub
 
 'Writes Err.Description = <value> (NODE_ERR_TEXT_SET) as the statement whose block is Prefix.
@@ -6623,27 +6714,41 @@ End Sub
 
 'Writes Err.Description as a value (Node: its NODE_STRING_FUNCTION): a copy of the program's own description
 'while there is one (CONTEXT_ERR_HAS_TEXT), else the standard text of Err's number (the library's
-'StringErrorText). The new String goes into the node's temporary slot (%c<node>).
+'StringErrorText). The new String goes into the node's temporary slot (%c<node>). LastError.Description
+'(STRING_FUNCTION_LAST_ERROR_TEXT) is the same, from LastError's places in the context.
 Private Sub EmitErrText(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
   Dim Name As String
   Dim Own As String
   Dim Standard As String
   Dim Slot As String
+  Dim HasPlace As Long
+  Dim TextPlace As Long
+  Dim NumberPlace As Long
 
+  If (Unit.Nodes(Node).Extra = STRING_FUNCTION_LAST_ERROR_TEXT) Then
+    HasPlace = CONTEXT_LAST_HAS_TEXT
+    TextPlace = CONTEXT_LAST_TEXT
+    NumberPlace = CONTEXT_LAST_NUMBER
+  Else
+    HasPlace = CONTEXT_ERR_HAS_TEXT
+    TextPlace = CONTEXT_ERR_TEXT
+    NumberPlace = 0
+  End If
   Slot = "%c" & CStr(Node)
   AddTempSlot State, Slot
   Name = NewTemp(State)
-  AddLine State, "  " & Name & ".hasp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HAS_TEXT)
+  AddLine State, "  " & Name & ".hasp = getelementptr i8, ptr %ctx, i64 " & CStr(HasPlace)
   AddLine State, "  " & Name & ".has = load i8, ptr " & Name & ".hasp"
   AddLine State, "  " & Name & ".own = icmp ne i8 " & Name & ".has, 0"
   AddLine State, "  br i1 " & Name & ".own, label %" & Mid$(Name, 2) & ".mine, label %" & Mid$(Name, 2) & ".standard"
   AddLine State, Mid$(Name, 2) & ".mine:"
-  AddLine State, "  " & Name & ".textp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_TEXT)
+  AddLine State, "  " & Name & ".textp = getelementptr i8, ptr %ctx, i64 " & CStr(TextPlace)
   AddLine State, "  " & Name & ".text = load i64, ptr " & Name & ".textp"
   Own = EmitStringCall(Unit, State, "stringcopy", "i64 " & Name & ".text", Prefix)
   AddLine State, "  br label %" & Mid$(Name, 2) & ".done"
   AddLine State, Mid$(Name, 2) & ".standard:"
-  AddLine State, "  " & Name & ".number = load i32, ptr %ctx"
+  AddLine State, "  " & Name & ".numberp = getelementptr i8, ptr %ctx, i64 " & CStr(NumberPlace)
+  AddLine State, "  " & Name & ".number = load i32, ptr " & Name & ".numberp"
   AddLine State, "  " & Name & ".wide = sext i32 " & Name & ".number to i64"
   Standard = EmitStringCall(Unit, State, "stringerrortext", "i64 " & Name & ".wide", Prefix)
   AddLine State, "  br label %" & Mid$(Name, 2) & ".done"
@@ -8002,6 +8107,12 @@ Private Sub EmitExpressionPart(Unit As SourceUnit, State As EmitState, ByVal Fir
       Case NODE_ERR
         Operation = NewTemp(State)
         AddLine State, "  " & Operation & " = load i32, ptr %ctx"
+        AddLine State, "  " & Operation & ".wide = sext i32 " & Operation & " to i64"
+        State.Values(Node) = Operation & ".wide"
+      Case NODE_LAST_ERROR
+        Operation = NewTemp(State)
+        AddLine State, "  " & Operation & ".p = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_LAST_NUMBER)
+        AddLine State, "  " & Operation & " = load i32, ptr " & Operation & ".p"
         AddLine State, "  " & Operation & ".wide = sext i32 " & Operation & " to i64"
         State.Values(Node) = Operation & ".wide"
       Case NODE_LAST_DLL_ERROR

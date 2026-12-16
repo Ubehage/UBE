@@ -691,7 +691,7 @@ Private Function CheckTypeCharacters(Unit As SourceUnit) As Boolean
         Has = Wanted
         IsCompared = False
         Select Case Unit.Nodes(Node).Kind
-          Case NODE_STRING_FUNCTION, NODE_LEN, NODE_ARRAY_BOUND, NODE_VARPTR, NODE_STRPTR, NODE_PEEK, NODE_POKE, NODE_ERR, NODE_WAS_ERROR, NODE_LAST_DLL_ERROR
+          Case NODE_STRING_FUNCTION, NODE_LEN, NODE_ARRAY_BOUND, NODE_VARPTR, NODE_STRPTR, NODE_PEEK, NODE_POKE, NODE_ERR, NODE_WAS_ERROR, NODE_LAST_DLL_ERROR, NODE_LAST_ERROR
             'The compiler's own built-ins: those that give a String keep $ in their name (Mid$), so $ on one of
             'these is on one that gives a number (Asc$, InStrRev$; VB6: Type-declaration character does not match
             'declared data type).
@@ -3489,9 +3489,16 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
         If (Unit.Nodes(CallNode).Qualifier <> 0) Then
           If IsBuiltIn(Unit, Scope, Unit.Nodes(CallNode).Qualifier, "err") Then
             If Not CheckErrStatement(Unit, Scope, Statement) Then Exit Function
+          ElseIf IsBuiltIn(Unit, Scope, Unit.Nodes(CallNode).Qualifier, "lasterror") Then
+            'LastError.Clear, LastError.Raise: nothing can change it (owner, 2026-12-16).
+            ReportLastErrorReadOnly Unit, Unit.Nodes(CallNode).Qualifier
+            Exit Function
           End If
         ElseIf IsBuiltIn(Unit, Scope, Unit.Nodes(CallNode).Token, "err") Then
           SetErrorAt Unit, Unit.Nodes(CallNode).Token, "Err is a value, not a statement; write Err.Clear to clear it or Err = <value> to set it."
+          Exit Function
+        ElseIf IsBuiltIn(Unit, Scope, Unit.Nodes(CallNode).Token, "lasterror") Then
+          SetErrorAt Unit, Unit.Nodes(CallNode).Token, "LastError is a value, not a statement; read LastError.Number or LastError.Description."
           Exit Function
         ElseIf IsBuiltIn(Unit, Scope, Unit.Nodes(CallNode).Token, "waserror") Then
           SetErrorAt Unit, Unit.Nodes(CallNode).Token, "WasError is a value (True once per error), not a statement; use it as in If WasError Then."
@@ -4010,7 +4017,7 @@ Private Function SelectReadType(Unit As SourceUnit, ByVal Top As Long) As Long
   End Select
 End Function
 
-'Tells whether a name token means one of UBE's own names (Name: "err" or "waserror"): it does when the
+'Tells whether a name token means one of UBE's own names (Name: "err", "waserror" or "lasterror"): it does when the
 'program has no variable, constant, procedure or module of that name, which would win (VB6: Dim Err As Long
 'hides Err, measured 2026-12-09). An ambiguous name of the program is recorded.
 Private Function IsBuiltIn(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long, ByVal Name As String) As Boolean
@@ -4311,6 +4318,26 @@ Private Function CheckErrDescription(Unit As SourceUnit, ByVal Node As Long) As 
   Unit.Nodes(Node).Link = 0
   CheckErrDescription = True
 End Function
+
+'Checks LastError.Description as a value (Node: its name): as Err.Description (CheckErrDescription), the
+'description of the program's own LastError has, else the standard text of its number (T39).
+Private Function CheckLastErrorDescription(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If (FindLibraryProcedure(Unit, "strings", "stringerrortext") = 0) Then
+    SetErrorAt Unit, Unit.Nodes(Node).Token, "LastError.Description needs StringErrorText in the module Strings of UBE's library, and the library " & _
+      "has none or an older one. Use the library that comes with this version of UBE."
+    Exit Function
+  End If
+  Unit.Nodes(Node).Kind = NODE_STRING_FUNCTION
+  Unit.Nodes(Node).Extra = STRING_FUNCTION_LAST_ERROR_TEXT
+  Unit.Nodes(Node).Link = 0
+  CheckLastErrorDescription = True
+End Function
+
+'Records that LastError cannot be changed (Token: the name LastError in the statement that would change it):
+'only a run-time error that reaches the program does (owner, 2026-12-16).
+Private Sub ReportLastErrorReadOnly(Unit As SourceUnit, ByVal Token As Long)
+  SetErrorAt Unit, Token, "LastError is read-only: it changes only when a run-time error reaches the program."
+End Sub
 
 'Checks a call statement of UBE's Err (Err.Clear, Err.Raise <number>[, , <description>], its arguments also
 'named as in VB6) and turns it into its statement. Returns False after recording an error.
@@ -5478,6 +5505,9 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
       End If
       If Not IsErrMember(Unit, Token, "number", "assignment") Then Exit Function
       Unit.Nodes(Statement).Kind = NODE_ERR_SET
+    ElseIf IsBuiltIn(Unit, Scope, Unit.Nodes(Statement).Qualifier, "lasterror") Then
+      ReportLastErrorReadOnly Unit, Unit.Nodes(Statement).Qualifier
+      Exit Function
     Else
       If HasError(Unit) Then Exit Function
       Target = FindPath(Unit, Scope, Unit.Nodes(Statement).Qualifier, Token, Member, Offset)
@@ -5508,6 +5538,9 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
         Unit.Nodes(Statement).Kind = NODE_ERR_SET
       ElseIf IsBuiltIn(Unit, Scope, Token, "waserror") Then
         SetErrorAt Unit, Token, "WasError can only be read; it cannot be given a value. Err.Clear clears it."
+        Exit Function
+      ElseIf IsBuiltIn(Unit, Scope, Token, "lasterror") Then
+        ReportLastErrorReadOnly Unit, Token
         Exit Function
       ElseIf (Unit.Nodes(Statement).Bounds <> 0) Then
         'Date = X, Time = X, Date$ = X, Time$ = X: the PC's clock, when the name is the library's.
@@ -10447,6 +10480,18 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
               If Not IsErrMember(Unit, Token, "number", "value") Then Exit Function
               Unit.Nodes(Node).Kind = NODE_ERR
             End If
+          ElseIf IsBuiltIn(Unit, Scope, Unit.Nodes(Node).Qualifier, "lasterror") Then
+            If TokenIs(Unit, Token, "number") Then
+              Unit.Nodes(Node).Kind = NODE_LAST_ERROR
+            ElseIf TokenIs(Unit, Token, "description") Then
+              If Not CheckLastErrorDescription(Unit, Node) Then Exit Function
+            ElseIf (TokenIs(Unit, Token, "clear") Or TokenIs(Unit, Token, "raise")) Then
+              ReportLastErrorReadOnly Unit, Unit.Nodes(Node).Qualifier
+              Exit Function
+            Else
+              SetErrorAt Unit, Token, "LastError has no member called " & TokenText(Unit, Token) & "; it has Number and Description."
+              Exit Function
+            End If
           Else
             If HasError(Unit) Then Exit Function
             Found = FindPath(Unit, Scope, Unit.Nodes(Node).Qualifier, Token, Member, Offset)
@@ -10474,6 +10519,8 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
             If (Found = 0) Then
               If IsBuiltIn(Unit, Scope, Token, "err") Then
                 Unit.Nodes(Node).Kind = NODE_ERR
+              ElseIf IsBuiltIn(Unit, Scope, Token, "lasterror") Then
+                Unit.Nodes(Node).Kind = NODE_LAST_ERROR
               ElseIf IsBuiltIn(Unit, Scope, Token, "waserror") Then
                 Unit.Nodes(Node).Kind = NODE_WAS_ERROR
               ElseIf (MemoryKind(Unit, Token, TypeCode) <> 0) Then

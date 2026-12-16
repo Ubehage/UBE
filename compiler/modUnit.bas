@@ -204,6 +204,8 @@ Public Const NODE_TYPEOF As Long = 84     'TypeOf <object> Is <class>: True when
 Public Const NODE_ARRAY_TAKE As Long = 85 '<dynamic array> = <call of a Function that returns an array>, made from a
                                           'NODE_ASSIGNMENT by the checks (its target and value as there): the array
                                           'takes the block the call gives
+Public Const NODE_LAST_ERROR As Long = 86 'LastError or LastError.Number in an expression: the number of the last
+                                          'run-time error that reached the program (T39)
 
 'Numeric of an expression node, set by the checks: what kind of number it gives. 0 is a whole number of type
 'Long or larger (UBE works out every whole number in 64 bits); NUMERIC_SMALL a whole number of type Byte,
@@ -251,6 +253,7 @@ Public Const STRING_FUNCTION_ASCA As Long = 31          'AscA(S): the byte of S'
 Public Const STRING_FUNCTION_OCT As Long = 32           'Oct$(N): the octal digits of a whole number
 Public Const STRING_FUNCTION_CSTR_STRING As Long = 33   'CStr of a String: a copy of it (set by the checks)
 Public Const STRING_FUNCTION_CSTR_BOOLEAN As Long = 34  'CStr of a Boolean: "True" or "False" (set by the checks)
+Public Const STRING_FUNCTION_LAST_ERROR_TEXT As Long = 35 'LastError.Description: as Err.Description, of LastError (T39)
 
 'UBE's built-in constants (VB6's): their places in SourceUnit.BuiltInConstants.
 Public Const BUILT_IN_VBCR As Long = 1
@@ -1091,7 +1094,7 @@ Public Function StringFunctionRoutine(ByVal Which As Long) As String
       StringFunctionRoutine = "StringJoinArray"
     Case STRING_FUNCTION_JOIN_SPACED
       StringFunctionRoutine = "StringJoinSpaced"
-    Case STRING_FUNCTION_ERR_TEXT
+    Case STRING_FUNCTION_ERR_TEXT, STRING_FUNCTION_LAST_ERROR_TEXT
       StringFunctionRoutine = "StringErrorText"
     Case STRING_FUNCTION_HEX
       StringFunctionRoutine = "StringHex"
