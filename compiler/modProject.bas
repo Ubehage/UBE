@@ -204,11 +204,12 @@ Private Function Unquoted(ByVal Value As String) As String
 End Function
 
 'Returns the path of a file the project names: as it is when it is absolute, otherwise in the project's
-'folder (it may go up with ..\).
+'folder (it may go up with ..\). The host reads it as its system does (HostProjectPath: \ is / on Linux).
 Private Function JoinedPath(ByVal ProjectPath As String, ByVal File As String) As String
   Dim Index As Long
   Dim Folder As String
 
+  File = HostProjectPath(File)
   If ((Left$(File, 1) = "\") Or (Left$(File, 1) = "/") Or (Mid$(File, 2, 1) = ":")) Then
     JoinedPath = File
     Exit Function

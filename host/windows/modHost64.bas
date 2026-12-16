@@ -630,6 +630,11 @@ Public Function HostPlatformLibrary(ByVal LibraryPath As String, ByVal Folder As
   HostPlatformLibrary = ParentFolder(LibraryPath) & Folder & "\" & ProjectFile
 End Function
 
+'Returns a path a project file names as this system reads it: on Windows as it is (\ and / both work).
+Public Function HostProjectPath(ByVal Path As String) As String
+  HostProjectPath = Path
+End Function
+
 'Returns the name of the system the compiler runs on: a program is made for it unless the command line names
 'another (modBuild's TargetOfName).
 Public Function HostDefaultTarget() As String

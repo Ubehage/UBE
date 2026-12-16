@@ -138,15 +138,32 @@ ube Program.UBE Program.exe
 A program of several modules is a project file, `.UBE`, in the form of VB6's `.vbp` (a `.vbp` works too):
 its `Module=<name>; <file>` lines name the modules.
 
+**UBE on Linux.** UBE on Windows makes the Linux compiler (`-target linux` makes a program for Linux):
+
+```
+ube.exe bootstrap\UBELinux.vbp ube -target linux
+```
+
+Copy that `ube` and the repository to Linux, with `std-lib` beside it or one folder up. It needs LLVM's
+`clang` and `ld.lld` in `/usr/bin` (on Debian, Ubuntu or Mint: `sudo apt install clang lld`). There it builds
+itself the same way, and makes programs for Linux:
+
+```
+./ube bootstrap/UBELinux.vbp ube2
+./ube Program.bas Program
+```
+
 The repository's folders:
 
 - `bootstrap`: the VB6 project that builds the seed (`UBE.vbp`), and the project UBE builds itself from
-  (`UBE64.vbp`). Both list the same compiler modules; only the host differs.
+  (`UBE64.vbp`), and the one for UBE on Linux (`UBELinux.vbp`). All list the same compiler modules; only the
+  host differs.
 - `compiler`: the compiler itself, the part that works the same on every system.
 - `compiler`'s `modBuild.bas`, `modTargetWindows.bas` and `modTargetLinux.bas` turn a program into one for the
   system it is made for (`-target windows` or `-target linux`), whichever system UBE runs on.
 - `host\windows`: the small part that talks to Windows (command line, console, files, running LLVM):
-  `modHost.bas` for the seed, `modHost64.bas` for UBE. Another system gets its own folder.
+  `modHost.bas` for the seed, `modHost64.bas` for UBE. `host\linux\modHost64.bas` is the same for Linux,
+  through the system's C library.
 - `std-lib`: UBE's standard library, written in UBE and compiled into every program; what a program does
   not use is left out of it. `UBECore.vbp` lists the modules that are the same on every system, so the
   library is easy to open and edit (VB6 itself cannot run it). What is tied to one system is in its own
@@ -154,7 +171,8 @@ The repository's folders:
   later `mac-lib`.
 - `tests`: every test case and the script that runs them, then feeds the compiler damaged files
   (`tests\run-tests.ps1`), the self-build check (`tests\self-build.ps1`), and the script that runs the cases'
-  programs made for Linux in a Linux VM (`tests\cross-linux.ps1`).
+  programs made for Linux in a Linux VM (`tests\cross-linux.ps1`); on Linux, `tests/run-tests.sh` runs the cases
+  with UBE on Linux.
 - `media`: the logo and the icon.
 - `change-log.txt`: the list of changes.
 

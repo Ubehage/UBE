@@ -1,5 +1,19 @@
 UBE: list of changes, newest first.
 
+- **0.0.213** (2026-12-16): UBE runs on Linux and builds itself there.
+  - New: host\linux\modHost64.bas, the compiler's host for Linux (command line, terminal, files, the temporary
+    folder, running clang and ld.lld) through the system's C library, and bootstrap\UBELinux.vbp. UBE on
+    Windows makes the Linux compiler with `-target linux`; on Linux it builds itself (stages 1 to 3 the same
+    program, about 41 s in a 4-processor VM).
+  - New: tests/run-tests.sh runs the cases on Linux with UBE on Linux. A case says where Linux differs with
+    `linux-<key>` lines, or `linux = skip <reason>`. Of 2924 cases, 2853 pass or differ only as LANGUAGE.md
+    "Linux" says; 22 are left out (what Linux does not have, such as a Windows program's header); 49 call
+    Windows DLLs or need Linux's own texts, as with tests\cross-linux.ps1.
+  - A project file's `\` in paths counts as `/` on Linux, so the same project files work on both systems.
+  - Programs for Linux: a program that runs out of memory now does so as on Windows (LLVM had removed memory
+    nothing read), and they are linked without their symbol table (smaller).
+  - Self-build 20.8 s.
+
 - **0.0.212** (2026-12-16): UBE makes programs for Linux (`-target linux`), made on Windows.
   - New: std-lib\lin-lib, the Linux part of the library (UBELin.vbp, Platform.bas): memory, the terminal and
     pipes in UTF-8, keys, colours, files, the clock, the environment, the command line and the regional

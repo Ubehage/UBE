@@ -2,3 +2,5 @@
 compiler-exit = 2
 library = lib
 message = UBEWin.vbp
+# On Linux the platform part is lin-lib/UBELin.vbp.
+linux-message = UBELin.vbp

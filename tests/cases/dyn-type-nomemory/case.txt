@@ -3,3 +3,4 @@
 compiler-exit = 0
 program-exit = 790
 program-memory-limit = 64
+linux-program-memory-limit = 48

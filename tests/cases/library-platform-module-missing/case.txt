@@ -3,3 +3,6 @@ compiler-exit = 2
 library = lib
 message = UBEWin.vbp(1,
 message = does not exist
+# On Linux the same, in lin-lib/UBELin.vbp.
+linux-message = UBELin.vbp(1,
+linux-message = does not exist

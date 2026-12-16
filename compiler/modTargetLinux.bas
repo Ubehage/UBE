@@ -261,7 +261,9 @@ End Function
 'Returns the IR of the routines for arrays' memory (modEmit), from the C library's calloc, realloc and free. Each
 'block starts with 16 bytes that hold the size it was last given (@ube.heap.size gives it, as Windows' HeapSize
 'does); the program gets the address after them. New bytes are 0, also those a block grows by. Then @ube.exit,
-'which ends the program.
+'which ends the program. The C library's calls are nobuiltin: LLVM knows calloc and free by name and would leave
+'out a block nothing reads, so a program that runs out of memory on Windows would not on Linux (found with
+'array-heap-out-of-memory-main, 2026-12-16).
 Private Function LinuxHeapIR() As String
   Dim Text As String
 
@@ -274,7 +276,7 @@ Private Function LinuxHeapIR() As String
   Text = Text & "  br i1 %huge, label %none, label %take" & vbLf
   Text = Text & "take:" & vbLf
   Text = Text & "  %total = add i64 %bytes, 16" & vbLf
-  Text = Text & "  %block = call ptr @calloc(i64 1, i64 %total)" & vbLf
+  Text = Text & "  %block = call ptr @calloc(i64 1, i64 %total) nobuiltin" & vbLf
   Text = Text & "  %failed = icmp eq ptr %block, null" & vbLf
   Text = Text & "  br i1 %failed, label %none, label %given" & vbLf
   Text = Text & "given:" & vbLf
@@ -296,7 +298,7 @@ Private Function LinuxHeapIR() As String
   Text = Text & "  %block = getelementptr i8, ptr %memory, i64 -16" & vbLf
   Text = Text & "  %old = load i64, ptr %block" & vbLf
   Text = Text & "  %total = add i64 %bytes, 16" & vbLf
-  Text = Text & "  %moved = call ptr @realloc(ptr %block, i64 %total)" & vbLf
+  Text = Text & "  %moved = call ptr @realloc(ptr %block, i64 %total) nobuiltin" & vbLf
   Text = Text & "  %failed = icmp eq ptr %moved, null" & vbLf
   Text = Text & "  br i1 %failed, label %none, label %done" & vbLf
   Text = Text & "done:" & vbLf
@@ -325,7 +327,7 @@ Private Function LinuxHeapIR() As String
   Text = Text & "  br i1 %empty, label %done, label %give" & vbLf
   Text = Text & "give:" & vbLf
   Text = Text & "  %block = getelementptr i8, ptr %memory, i64 -16" & vbLf
-  Text = Text & "  call void @free(ptr %block)" & vbLf
+  Text = Text & "  call void @free(ptr %block) nobuiltin" & vbLf
   Text = Text & "  br label %done" & vbLf
   Text = Text & "done:" & vbLf & "  ret void" & vbLf & "}" & vbLf & vbLf
   Text = Text & "define internal void @ube.exit(i32 %code) noreturn nounwind {" & vbLf & "entry:" & vbLf
@@ -356,7 +358,8 @@ Private Function LibcStandIn() As String
 End Function
 
 'Makes the program OutputPath in TempFolder with LLVM's tools in ToolFolder (modBuild): the program's object,
-'the stand-in libc.so.6 (LibcStandIn), and the link with Linux's loader as the program's interpreter. Returns 0,
+'the stand-in libc.so.6 (LibcStandIn), and the link with Linux's loader as the program's interpreter and no symbol
+'table (-s: a Windows EXE has none either). Returns 0,
 'or an exit code with the reason in Problem.
 Public Function LinuxBuild(IRParts() As String, ByVal OutputPath As String, ByVal ToolFolder As String, ByVal TempFolder As String, ByRef Problem As String) As Long
   LinuxBuild = WriteBuildFile(TempFolder, "program.ll", "", IRParts, Problem)
@@ -369,7 +372,7 @@ Public Function LinuxBuild(IRParts() As String, ByVal OutputPath As String, ByVa
   If (LinuxBuild <> 0) Then Exit Function
   LinuxBuild = RunTool(ToolFolder, "ld.lld", "-shared -soname libc.so.6 -o " & QuotedPath(TempFolder & "libc.so.6") & " " & QuotedPath(TempFolder & "libc.o"), Problem)
   If (LinuxBuild <> 0) Then Exit Function
-  LinuxBuild = RunTool(ToolFolder, "ld.lld", "-e _start --dynamic-linker=/lib64/ld-linux-x86-64.so.2 -z noexecstack -o " & QuotedPath(TempFolder & "program") & " " & _
+  LinuxBuild = RunTool(ToolFolder, "ld.lld", "-s -e _start --dynamic-linker=/lib64/ld-linux-x86-64.so.2 -z noexecstack -o " & QuotedPath(TempFolder & "program") & " " & _
     QuotedPath(TempFolder & "program.o") & " " & QuotedPath(TempFolder & "libc.so.6"), Problem)
   If (LinuxBuild <> 0) Then Exit Function
   LinuxBuild = PlaceProgram(ToolFolder, "ld.lld", TempFolder, "program", OutputPath, Problem)
