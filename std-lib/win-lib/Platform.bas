@@ -140,6 +140,12 @@ Private Sub PlatformForgetConsole()
   HasColors = False
 End Sub
 
+'Returns True when names of files and of environment variables are the same in upper and lower case (Files,
+'Environ): on Windows they are.
+Public Function PlatformNamesFoldCase() As Boolean
+  PlatformNamesFoldCase = True
+End Function
+
 'Returns True when standard output is a console, which takes UTF-16 text (PlatformWriteConsole); otherwise it
 'is a pipe or a file, which takes bytes (PlatformWriteBytes).
 Public Function PlatformOutputIsConsole() As Boolean

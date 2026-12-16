@@ -1,5 +1,17 @@
 UBE: list of changes, newest first.
 
+- **0.0.212** (2026-12-16): UBE makes programs for Linux (`-target linux`), made on Windows.
+  - New: std-lib\lin-lib, the Linux part of the library (UBELin.vbp, Platform.bas): memory, the terminal and
+    pipes in UTF-8, keys, colours, files, the clock, the environment, the command line and the regional
+    settings, all through the system's C library. LANGUAGE.md "Linux" says what differs from Windows.
+  - New: tests\cross-linux.ps1 compiles every case that runs its program with `-target linux` and runs them in
+    a Linux VM. 1529 cases: 1480 give Windows' result or differ only as LANGUAGE.md "Linux" says they should
+    (an exit code in 8 bits, LF line ends); the rest call Windows DLLs, use Windows' own Danish texts, or
+    need what Linux gives differently (listed in WORKPLAN T36).
+  - Upper and lower case in file names (Open's "already open" check) and in Environ's names follow the system:
+    they count on Linux. Windows is unchanged.
+  - Self-build 19.3 s.
+
 - **0.0.211** (2026-12-16): the first step towards programs for Linux (T36 part 2).
   - The part that makes the program from its IR is split by the system the program is for (its target), not
     the system UBE runs on: modBuild for both, modTargetWindows and modTargetLinux. A new option chooses it:

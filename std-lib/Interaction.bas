@@ -29,7 +29,8 @@ Failed:
 End Function
 
 'Returns an environment variable of the program (VB6: Environ, measured 2026-12-13). Given a String: the value
-'of the variable of that name, its case and the spaces around it not counted, "" when there is none; an empty
+'of the variable of that name, the spaces around it not counted, nor its case where the system does not count
+'it (PlatformNamesFoldCase: Windows; Linux does), "" when there is none; an empty
 'name is error 5. Given a number (rounded half to even): that variable as "NAME=value", 1 the first, in the
 'order Windows keeps them, its hidden ones (names that start with =) left out; "" past the last; 0 or below
 'error 5 (VB6 also gives error 5 above 255, UBE has no such limit). Null: error 94. The text is Unicode (VB6:
@@ -42,12 +43,16 @@ Public Function Environ(ByVal Expression As Variant) As String
   Dim Count As LongLong
   Dim Start As LongLong
   Dim Finish As LongLong
+  Dim Head As String
+  Dim Fold As Boolean
 
   On Error GoTo Failed
   If (VarType(Expression) = 8) Then
     Name = Trim$(Expression)
     If (Len(Name) = 0) Then Err.Raise 5
-    Name = (UCase$(Name) & "=")
+    Fold = PlatformNamesFoldCase()
+    If Fold Then Name = UCase$(Name)
+    Name = (Name & "=")
   Else
     Wanted = Expression
     If (Wanted < 1) Then Err.Raise 5
@@ -61,7 +66,8 @@ Public Function Environ(ByVal Expression As Variant) As String
     Start = (Finish + 1)
     If (Left$(Entry, 1) <> "=") Then
       If (Len(Name) > 0) Then
-        If (UCase$(Left$(Entry, Len(Name))) = Name) Then
+        If Fold Then Head = UCase$(Left$(Entry, Len(Name))) Else Head = Left$(Entry, Len(Name))
+        If (Head = Name) Then
           Environ = Mid$(Entry, (Len(Name) + 1))
           Exit Function
         End If

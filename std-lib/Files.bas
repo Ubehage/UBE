@@ -64,18 +64,23 @@ Public Sub FileOpen(ByVal Path As String, ByVal Mode As Long, ByVal Share As Lon
   End If
 End Sub
 
-'Tells whether a number is open on the file FullPath (compared as text, in any case; "" is no file) where it or
+'Tells whether a number is open on the file FullPath (compared as text, in any case where the system's names are
+'(PlatformNamesFoldCase); "" is no file) where it or
 'an Open with Mode (1 Input, 2 Output, 3 Append) writes (FileOpen).
 Private Function IsOpenAlready(ByRef FullPath As String, ByVal Mode As Long) As Boolean
   Dim Number As Long
   Dim Folded As String
+  Dim Other As String
+  Dim Fold As Boolean
 
   If (Len(FullPath) = 0) Then Exit Function
-  Folded = LCase$(FullPath)
+  Fold = PlatformNamesFoldCase()
+  If Fold Then Folded = LCase$(FullPath) Else Folded = FullPath
   For Number = 1 To LAST_NUMBER
     If (Numbers(Number).Handle <> 0) Then
       If ((Mode <> 1) Or (Numbers(Number).Mode <> 1)) Then
-        If (LCase$(Numbers(Number).FullPath) = Folded) Then
+        If Fold Then Other = LCase$(Numbers(Number).FullPath) Else Other = Numbers(Number).FullPath
+        If (Other = Folded) Then
           IsOpenAlready = True
           Exit Function
         End If

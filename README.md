@@ -150,9 +150,11 @@ The repository's folders:
 - `std-lib`: UBE's standard library, written in UBE and compiled into every program; what a program does
   not use is left out of it. `UBECore.vbp` lists the modules that are the same on every system, so the
   library is easy to open and edit (VB6 itself cannot run it). What is tied to one system is in its own
-  folder: `std-lib\win-lib` for Windows (listed in `UBEWin.vbp`), later `lin-lib` and `mac-lib`.
+  folder: `std-lib\win-lib` for Windows (listed in `UBEWin.vbp`), `std-lib\lin-lib` for Linux (`UBELin.vbp`),
+  later `mac-lib`.
 - `tests`: every test case and the script that runs them, then feeds the compiler damaged files
-  (`tests\run-tests.ps1`), and the self-build check (`tests\self-build.ps1`).
+  (`tests\run-tests.ps1`), the self-build check (`tests\self-build.ps1`), and the script that runs the cases'
+  programs made for Linux in a Linux VM (`tests\cross-linux.ps1`).
 - `media`: the logo and the icon.
 - `change-log.txt`: the list of changes.
 

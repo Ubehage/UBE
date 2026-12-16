@@ -1,0 +1,1986 @@
+Attribute VB_Name = "Platform"
+'What UBE's library needs from Linux, behind names every system's library has (std-lib/lin-lib for Linux; the
+'same names as std-lib\win-lib's Platform for Windows): memory, copying and comparing it; standard output and
+'input (the terminal, a pipe or a file); the PC's clock and settings for dates (the first day of the week, the
+'first week of the year, the names of months and days); the regional settings Format follows; files (opening,
+'reading, writing, their size); the environment and the command line. It talks to the system's C library
+'(glibc, libc.so.6) through Declare. Linux's text is UTF-8: a String never goes to libc as it is (a Declare
+'passes UTF-16); this module converts it to UTF-8 bytes ending in a 0 itself, and the UTF-8 libc gives back to
+'Strings (broken UTF-8 as U+FFFD). Only Linux's library lists this module (UBELin.vbp).
+Option Explicit
+
+Private Declare Function LibcMalloc Lib "libc.so.6" Alias "malloc" (ByVal Bytes As LongPtr) As LongPtr
+Private Declare Sub LibcFree Lib "libc.so.6" Alias "free" (ByVal Address As LongPtr)
+Private Declare Function LibcMemMove Lib "libc.so.6" Alias "memmove" (ByVal Destination As LongPtr, ByVal Source As LongPtr, ByVal Length As LongPtr) As LongPtr
+Private Declare Function LibcIsATTY Lib "libc.so.6" Alias "isatty" (ByVal Fd As Long) As Long
+Private Declare Function LibcWrite Lib "libc.so.6" Alias "write" (ByVal Fd As Long, ByVal Buffer As LongPtr, ByVal Count As LongPtr) As LongPtr
+Private Declare Function LibcRead Lib "libc.so.6" Alias "read" (ByVal Fd As Long, ByVal Buffer As LongPtr, ByVal Count As LongPtr) As LongPtr
+Private Declare Function LibcPoll Lib "libc.so.6" Alias "poll" (ByVal Watched As LongPtr, ByVal Count As LongPtr, ByVal Timeout As Long) As Long
+Private Declare Function LibcTcGetAttr Lib "libc.so.6" Alias "tcgetattr" (ByVal Fd As Long, ByVal Settings As LongPtr) As Long
+Private Declare Function LibcTcSetAttr Lib "libc.so.6" Alias "tcsetattr" (ByVal Fd As Long, ByVal Action As Long, ByVal Settings As LongPtr) As Long
+Private Declare Function LibcSignal Lib "libc.so.6" Alias "signal" (ByVal Number As Long, ByVal Handler As LongPtr) As LongPtr
+'open is variadic in C (int open(const char *, int, ...)): the mode is read only with O_CREAT. It is always
+'called here with exactly its three arguments, which the x86-64 calling convention passes as for a fixed one.
+Private Declare Function LibcOpen Lib "libc.so.6" Alias "open" (ByVal Path As LongPtr, ByVal Flags As Long, ByVal Mode As Long) As Long
+Private Declare Function LibcClose Lib "libc.so.6" Alias "close" (ByVal Fd As Long) As Long
+Private Declare Function LibcSeek Lib "libc.so.6" Alias "lseek" (ByVal Fd As Long, ByVal Offset As LongLong, ByVal Whence As Long) As LongLong
+Private Declare Function LibcAccess Lib "libc.so.6" Alias "access" (ByVal Path As LongPtr, ByVal Mode As Long) As Long
+Private Declare Function LibcGetCwd Lib "libc.so.6" Alias "getcwd" (ByVal Buffer As LongPtr, ByVal Size As LongPtr) As LongPtr
+Private Declare Function LibcClockGetTime Lib "libc.so.6" Alias "clock_gettime" (ByVal Clock As Long, ByVal Place As LongPtr) As Long
+Private Declare Function LibcClockSetTime Lib "libc.so.6" Alias "clock_settime" (ByVal Clock As Long, ByVal Place As LongPtr) As Long
+Private Declare Function LibcLocalTime Lib "libc.so.6" Alias "localtime_r" (ByVal Seconds As LongPtr, ByVal Parts As LongPtr) As LongPtr
+Private Declare Function LibcMakeTime Lib "libc.so.6" Alias "mktime" (ByVal Parts As LongPtr) As LongLong
+Private Declare Function LibcNewLocale Lib "libc.so.6" Alias "newlocale" (ByVal Categories As Long, ByVal LocaleName As LongPtr, ByVal Model As LongPtr) As LongPtr
+Private Declare Function LibcLangInfo Lib "libc.so.6" Alias "nl_langinfo_l" (ByVal Item As Long, ByVal Settings As LongPtr) As LongPtr
+Private Declare Function LibcStrFTime Lib "libc.so.6" Alias "strftime_l" (ByVal Buffer As LongPtr, ByVal Size As LongPtr, ByVal Style As LongPtr, ByVal Parts As LongPtr, ByVal Settings As LongPtr) As LongPtr
+Private Declare Function LibcErrnoPlace Lib "libc.so.6" Alias "__errno_location" () As LongPtr
+
+'errno values (PlatformErrno after a libc call) on Linux.
+Private Const ERRNO_EPERM As Long = 1
+Private Const ERRNO_ENOENT As Long = 2
+Private Const ERRNO_EINTR As Long = 4
+Private Const ERRNO_ENOTDIR As Long = 20
+Private Const ERRNO_ETXTBSY As Long = 26
+Private Const ERRNO_ENOSPC As Long = 28
+Private Const ERRNO_ERANGE As Long = 34
+Private Const ERRNO_ENAMETOOLONG As Long = 36
+Private Const ERRNO_EDQUOT As Long = 122
+
+'open's flags on x86-64 Linux: O_WRONLY 1, O_CREAT &H40, O_TRUNC &H200, O_DIRECTORY &H10000, O_CLOEXEC &H80000
+'(O_RDONLY is 0); the mode of a new file is 438 (octal 666, less the umask).
+Private Const OPEN_WRITE As Long = 1
+Private Const OPEN_CREATE As Long = &H40&
+Private Const OPEN_TRUNCATE As Long = &H200&
+Private Const OPEN_DIRECTORY As Long = &H10000
+Private Const OPEN_NO_INHERIT As Long = &H80000
+Private Const OPEN_MODE As Long = 438
+
+'Items of nl_langinfo_l (glibc's langinfo.h: the category in the high half, LC_NUMERIC 1, LC_TIME 2,
+'LC_MONETARY 4; the index in the low half).
+Private Const ITEM_DECIMAL_POINT As Long = &H10000
+Private Const ITEM_THOUSANDS_SEP As Long = &H10001
+Private Const ITEM_GROUPING As Long = &H10002
+Private Const ITEM_ABDAY_1 As Long = &H20000
+Private Const ITEM_DAY_1 As Long = &H20007
+Private Const ITEM_ABMON_1 As Long = &H2000E
+Private Const ITEM_MON_1 As Long = &H2001A
+Private Const ITEM_AM_STR As Long = &H20026
+Private Const ITEM_PM_STR As Long = &H20027
+Private Const ITEM_D_FMT As Long = &H20029
+Private Const ITEM_T_FMT As Long = &H2002A
+Private Const ITEM_T_FMT_AMPM As Long = &H2002B
+Private Const ITEM_WEEK_1STDAY As Long = &H20066
+Private Const ITEM_WEEK_1STWEEK As Long = &H20067
+Private Const ITEM_FIRST_WEEKDAY As Long = &H20068
+Private Const ITEM_CURRENCY_SYMBOL As Long = &H40001
+Private Const ITEM_MON_DECIMAL_POINT As Long = &H40002
+Private Const ITEM_MON_THOUSANDS_SEP As Long = &H40003
+Private Const ITEM_MON_GROUPING As Long = &H40004
+Private Const ITEM_FRAC_DIGITS As Long = &H40008
+Private Const ITEM_P_CS_PRECEDES As Long = &H40009
+Private Const ITEM_P_SEP_BY_SPACE As Long = &H4000A
+Private Const ITEM_N_CS_PRECEDES As Long = &H4000B
+Private Const ITEM_N_SEP_BY_SPACE As Long = &H4000C
+Private Const ITEM_P_SIGN_POSN As Long = &H4000D
+Private Const ITEM_N_SIGN_POSN As Long = &H4000E
+
+'Bytes of standard input read and not used yet (by PlatformReadConsole, PlatformReadKey or PlatformReadBytes):
+'InBuffer(InStart) to InBuffer(InEnd - 1). A character split between two reads waits here for its rest.
+Private InBuffer(0 To 16383) As Byte
+Private InStart As Long
+Private InEnd As Long
+
+'The second half (a low surrogate) of a key above U+FFFF, for the next PlatformReadKey; 0 when none.
+Private KeyLow As Long
+
+'The terminal's settings (struct termios, 60 bytes on x86-64 glibc) as they were, and as PlatformReadKey sets
+'them while it reads a key.
+Private TermSaved(0 To 63) As Byte
+Private TermRaw(0 To 63) As Byte
+
+'What standard output and input are (0 not looked at yet, 1 a terminal, 2 a pipe, a file or nothing).
+Private OutputKind As Long
+Private InputKind As Long
+
+'True once a writer to a closed pipe is no longer ended by SIGPIPE (PlatformQuietPipe).
+Private PipeQuiet As Boolean
+
+'True after PlatformSetColors wrote colors to the terminal.
+Private HasColors As Boolean
+
+'The user's locale (LC_NUMERIC, LC_TIME and LC_MONETARY from LANG, LC_ALL and LC_*), made at the first use
+'(LocaleTried); 0 when not even the "C" locale could be made.
+Private Locale As LongPtr
+Private LocaleTried As Boolean
+
+'Returns errno, the error of the last libc call that failed. Read here, through __errno_location: the library's
+'own Declare calls leave Err.LastDllError as the program left it (modEmit), so it never holds their error.
+Private Function PlatformErrno() As Long
+  PlatformErrno = PeekLong(LibcErrnoPlace())
+End Function
+
+'Returns the address of a new block of Bytes bytes, or 0 when there is no memory for it (malloc).
+Public Function PlatformAllocate(ByVal Bytes As LongPtr) As LongPtr
+  If (Bytes < 0) Then Exit Function
+  PlatformAllocate = LibcMalloc(Bytes)
+End Function
+
+'Gives back a block made by PlatformAllocate (0 is nothing to give back).
+Public Sub PlatformFree(ByVal Address As LongPtr)
+  If (Address <> 0) Then LibcFree Address
+End Sub
+
+'Copies Length bytes from Source to Destination; the two may overlap (memmove).
+Public Sub PlatformCopy(ByVal Destination As LongPtr, ByVal Source As LongPtr, ByVal Length As LongPtr)
+  If (Length <= 0) Then Exit Sub
+  Call LibcMemMove(Destination, Source, Length)
+End Sub
+
+'Returns how many bytes at the start of First and Other (Length bytes each) are the same (as Windows'
+'RtlCompareMemory): eight bytes at a time while they are equal, then byte by byte.
+Public Function PlatformCompare(ByVal First As LongPtr, ByVal Other As LongPtr, ByVal Length As LongPtr) As LongPtr
+  Dim Done As LongPtr
+
+  Do While ((Length - Done) >= 8)
+    If (PeekLongLong(First + Done) <> PeekLongLong(Other + Done)) Then Exit Do
+    Done = (Done + 8)
+  Loop
+  Do While (Done < Length)
+    If (PeekByte(First + Done) <> PeekByte(Other + Done)) Then Exit Do
+    Done = (Done + 1)
+  Loop
+  PlatformCompare = Done
+End Function
+
+'Makes sure the program has somewhere to write and read (Console.Show). A Linux program has no console window
+'to open: it writes to the terminal it was started in, or to the pipe or file given to it, so nothing is
+'opened and it returns False (as Windows' does when the program already has its console).
+Public Function PlatformOpenConsole() As Boolean
+  PlatformOpenConsole = False
+End Function
+
+'Closes what PlatformOpenConsole opened: nothing on Linux.
+Public Sub PlatformCloseConsole()
+End Sub
+
+'Returns True when names of files and of environment variables are the same in upper and lower case (Files,
+'Environ): on Linux they differ (LANGUAGE.md "Linux").
+Public Function PlatformNamesFoldCase() As Boolean
+  PlatformNamesFoldCase = False
+End Function
+
+'Returns True when standard output is a terminal (isatty), which PlatformWriteConsole writes UTF-16 text to;
+'otherwise it is a pipe or a file, which takes bytes (PlatformWriteBytes).
+Public Function PlatformOutputIsConsole() As Boolean
+  If (OutputKind = 0) Then
+    If (LibcIsATTY(1) <> 0) Then OutputKind = 1 Else OutputKind = 2
+  End If
+  PlatformOutputIsConsole = (OutputKind = 1)
+End Function
+
+'Writes Count UTF-16 units from Address to the terminal, as UTF-8 (a surrogate pair is one character, a
+'surrogate without its other half U+FFFD). What it does not take is dropped.
+Public Sub PlatformWriteConsole(ByVal Address As LongPtr, ByVal Count As LongLong)
+  Dim Bytes(0 To 12299) As Byte
+  Dim High As Long
+  Dim Piece As LongLong
+  Dim Used As LongLong
+
+  Do While (Count > 0)
+    If (Count > 4096) Then Piece = 4096 Else Piece = Count
+    Used = PlatformUtf8OfUnits(Address, Piece, Bytes, 0, High)
+    If ((Piece = Count) And (High <> 0)) Then
+      Used = PlatformPutUtf8(Bytes, Used, &HFFFD&)
+      High = 0
+    End If
+    Call PlatformWriteBytes(VarPtr(Bytes(0)), Used)
+    Address = (Address + (Piece * 2))
+    Count = (Count - Piece)
+  Loop
+End Sub
+
+'Writes Count bytes from Address to standard output (write to 1, again after a signal broke in). What it does
+'not take (a closed pipe, no output) is dropped.
+Public Sub PlatformWriteBytes(ByVal Address As LongPtr, ByVal Count As LongLong)
+  Dim Piece As LongLong
+  Dim Written As LongPtr
+
+  PlatformQuietPipe
+  Do While (Count > 0)
+    If (Count > 1048576) Then Piece = 1048576 Else Piece = Count
+    Written = LibcWrite(1, Address, Piece)
+    If (Written < 0) Then
+      If (PlatformErrno() <> ERRNO_EINTR) Then Exit Do
+    ElseIf (Written = 0) Then
+      Exit Do
+    Else
+      Address = (Address + Written)
+      Count = (Count - Written)
+    End If
+  Loop
+End Sub
+
+'Makes a write to a pipe whose reader has gone fail instead of ending the program (SIGPIPE, 13, ignored: SIG_IGN
+'is 1), so such output is dropped as on Windows. Done once, at the first write.
+Private Sub PlatformQuietPipe()
+  If PipeQuiet Then Exit Sub
+  Call LibcSignal(13, 1)
+  PipeQuiet = True
+End Sub
+
+'Returns the system's line end: LF.
+Public Function PlatformLineEnd() As String
+  PlatformLineEnd = ChrW$(10)
+End Function
+
+'Returns True when standard input is a terminal (isatty), which PlatformReadConsole and PlatformReadKey read;
+'otherwise it is a pipe, a file or nothing, which gives bytes (PlatformReadBytes).
+Public Function PlatformInputIsConsole() As Boolean
+  If (InputKind = 0) Then
+    If (LibcIsATTY(0) <> 0) Then InputKind = 1 Else InputKind = 2
+  End If
+  PlatformInputIsConsole = (InputKind = 1)
+End Function
+
+'Reads at most Count UTF-16 units from the terminal to Address, waiting for a line; returns how many were read,
+'0 when nothing can be read any more: Ctrl+D at the start of a line (read gives 0), as Ctrl+Z ends the input on
+'Windows. The terminal gives UTF-8: a character whose bytes did not all come yet waits for its rest; one cut
+'off by the end of the input is U+FFFD.
+Public Function PlatformReadConsole(ByVal Address As LongPtr, ByVal Count As Long) As Long
+  Dim Units As LongLong
+  Dim Used As LongLong
+  Dim Got As LongPtr
+
+  If (Count <= 0) Then Exit Function
+  Do
+    If (InEnd > InStart) Then
+      Units = PlatformUnitsOfUtf8(VarPtr(InBuffer(InStart)), (InEnd - InStart), Address, Count, True, Used)
+      If (Units > 0) Then
+        PlatformTakeInput Used
+        PlatformReadConsole = Units
+        Exit Function
+      End If
+    End If
+    PlatformCompactInput
+    Got = PlatformReadInput(VarPtr(InBuffer(InEnd)), (16384 - InEnd))
+    If (Got <= 0) Then
+      If (InEnd > InStart) Then
+        Units = PlatformUnitsOfUtf8(VarPtr(InBuffer(InStart)), (InEnd - InStart), Address, Count, False, Used)
+        PlatformTakeInput Used
+        PlatformReadConsole = Units
+      End If
+      Exit Function
+    End If
+    InEnd = (InEnd + Got)
+  Loop
+End Function
+
+'Reads at most Count bytes from standard input to Address (bytes read before and not used yet first); returns
+'how many were read, 0 at the end of the input (also of a closed pipe, or with no input at all).
+Public Function PlatformReadBytes(ByVal Address As LongPtr, ByVal Count As Long) As Long
+  Dim Held As Long
+  Dim Got As LongPtr
+
+  If (Count <= 0) Then Exit Function
+  Held = (InEnd - InStart)
+  If (Held > 0) Then
+    If (Held > Count) Then Held = Count
+    Call PlatformCopy(Address, VarPtr(InBuffer(InStart)), Held)
+    PlatformTakeInput Held
+    PlatformReadBytes = Held
+    Exit Function
+  End If
+  Got = PlatformReadInput(Address, Count)
+  If (Got < 0) Then Got = 0
+  PlatformReadBytes = Got
+End Function
+
+'Returns True when PlatformReadBytes would not wait: bytes are held, or standard input has bytes, is at its end
+'(a closed pipe) or is a file (poll); also when poll fails, as Windows' returns True when it cannot tell.
+Public Function PlatformBytesWaiting() As Boolean
+  PlatformBytesWaiting = True
+  If (InEnd > InStart) Then Exit Function
+  PlatformBytesWaiting = (PlatformPoll(0) <> 0)
+End Function
+
+'Returns the next key pressed on the terminal (PlatformInputIsConsole must be True), as Windows' version gives
+'it: its character (1 to 65535; a character above U+FFFF is its two surrogates, one at each call), or &H10000
+'plus the PC scan code of a key without one (an arrow, F1). The terminal is set to give each key at once and not
+'to show it (termios: no ICANON, ECHO, IEXTEN, ICRNL or IXON), and set back before it returns. Backspace is 8,
+'Enter 13. The escape sequences of arrows, Home, End, Page Up and Down, Insert, Delete and F1 to F12 become
+'their scan codes; Esc with nothing after it within 50 ms is Esc (27). Without Wait it returns -1 at once when no
+'key is waiting; it also returns -1 when the terminal cannot be read.
+Public Function PlatformReadKey(ByVal Wait As Boolean) As Long
+  Dim Code As Long
+  Dim Key As Long
+
+  PlatformReadKey = -1
+  If (KeyLow <> 0) Then
+    PlatformReadKey = KeyLow
+    KeyLow = 0
+    Exit Function
+  End If
+  If Not PlatformRawTerminal() Then Exit Function
+  Do
+    If Wait Then Code = PlatformKeyByte(-1) Else Code = PlatformKeyByte(0)
+    If (Code < 0) Then Exit Do
+    Key = PlatformKeyOf(Code)
+    If (Key > 0) Then
+      PlatformReadKey = Key
+      Exit Do
+    End If
+  Loop
+  PlatformRestoreTerminal
+End Function
+
+'Sets the terminal to give each key as it is pressed, without showing it (TermRaw), after keeping its settings
+'(TermSaved). struct termios on x86-64 glibc: c_iflag at 0, c_lflag at 12 (each 32 bits), c_cc at 17 (VTIME
+'index 5, VMIN index 6). Cleared: ICRNL (256) and IXON (1024) of c_iflag, so Enter is 13 and Ctrl+S and Ctrl+Q
+'are keys; ICANON (2), ECHO (8) and IEXTEN (32768) of c_lflag. ISIG stays: Ctrl+C ends the program, as on
+'Windows. Returns False when standard input is no terminal.
+Private Function PlatformRawTerminal() As Boolean
+  Dim Flags As Long
+
+  If (LibcTcGetAttr(0, VarPtr(TermSaved(0))) <> 0) Then Exit Function
+  Call PlatformCopy(VarPtr(TermRaw(0)), VarPtr(TermSaved(0)), 64)
+  Flags = PeekLong(VarPtr(TermRaw(0)))
+  PokeLong VarPtr(TermRaw(0)), (Flags And (Not (256 Or 1024)))
+  Flags = PeekLong(VarPtr(TermRaw(12)))
+  PokeLong VarPtr(TermRaw(12)), (Flags And (Not (2 Or 8 Or 32768)))
+  TermRaw(17 + 5) = 0
+  TermRaw(17 + 6) = 1
+  'TCSANOW (0): at once, keeping what was typed already.
+  If (LibcTcSetAttr(0, 0, VarPtr(TermRaw(0))) <> 0) Then Exit Function
+  PlatformRawTerminal = True
+End Function
+
+'Gives the terminal back the settings PlatformRawTerminal kept.
+Private Sub PlatformRestoreTerminal()
+  Call LibcTcSetAttr(0, 0, VarPtr(TermSaved(0)))
+End Sub
+
+'Returns the key that starts with the byte First (PlatformReadKey), reading the bytes that belong to it; 0 for a
+'sequence that is passed over.
+Private Function PlatformKeyOf(ByVal First As Long) As Long
+  If (First = 27) Then
+    PlatformKeyOf = PlatformEscapeKey()
+  ElseIf (First = 127) Then
+    'Backspace: the terminal sends DEL, Windows gives 8.
+    PlatformKeyOf = 8
+  ElseIf (First = 0) Then
+    'Ctrl+Space (NUL): Windows gives no character, so its scan code (57).
+    PlatformKeyOf = (&H10000 + 57)
+  ElseIf (First < &H80&) Then
+    PlatformKeyOf = First
+  Else
+    PlatformKeyOf = PlatformUtf8Key(First)
+  End If
+End Function
+
+'Reads the rest of a key that starts with Esc (27) and returns it as PlatformReadKey does: the escape sequences
+'(Esc [ or Esc O, numbers and ; then a final byte) of the arrows, Home, End, Page Up, Page Down, Insert, Delete
+'and F1 to F12 as &H10000 + the PC scan code (Shift, Ctrl and Alt do not change it, as on Windows), Shift+Tab as
+'Tab (9). Esc alone (nothing more within 50 ms) or before another key is Esc (that key comes next). A sequence it
+'does not know returns 0 (passed over).
+Private Function PlatformEscapeKey() As Long
+  Dim Intro As Long
+  Dim Code As Long
+  Dim Number As Long
+  Dim NumberDone As Boolean
+  Dim Length As Long
+  Dim Scan As Long
+
+  PlatformEscapeKey = 27
+  Intro = PlatformKeyByte(50)
+  If (Intro < 0) Then Exit Function
+  If ((Intro <> 91) And (Intro <> 79)) Then
+    InStart = (InStart - 1)
+    Exit Function
+  End If
+  PlatformEscapeKey = 0
+  Do
+    Code = PlatformKeyByte(50)
+    If (Code < 0) Then Exit Function
+    Length = (Length + 1)
+    If ((Intro = 91) And (Code = 91) And (Length = 1)) Then
+      'The Linux console's F1 to F5: Esc [ [ A to E.
+      Code = PlatformKeyByte(50)
+      If ((Code >= 65) And (Code <= 69)) Then PlatformEscapeKey = (&H10000 + (59 + (Code - 65)))
+      Exit Function
+    End If
+    If ((Code >= 48) And (Code <= 57)) Then
+      If ((Not NumberDone) And (Number < 1000)) Then Number = ((Number * 10) + (Code - 48))
+    ElseIf (Code = 59) Then
+      NumberDone = True
+    ElseIf ((Code >= 64) And (Code <= 126)) Then
+      Exit Do
+    End If
+    If (Length > 16) Then Exit Function
+  Loop
+  Select Case Code
+    Case 65
+      Scan = 72
+    Case 66
+      Scan = 80
+    Case 67
+      Scan = 77
+    Case 68
+      Scan = 75
+    Case 72
+      Scan = 71
+    Case 70
+      Scan = 79
+    Case 80 To 83
+      'P Q R S: F1 to F4.
+      Scan = (59 + (Code - 80))
+    Case 90
+      'Z: Shift+Tab.
+      PlatformEscapeKey = 9
+    Case 126
+      'Esc [ n ~ (Home 1 or 7, Insert 2, Delete 3, End 4 or 8, Page Up 5, Page Down 6, F1 to F5 11 to 15, F6
+      'to F10 17 to 21, F11 23, F12 24).
+      Select Case Number
+        Case 1, 7
+          Scan = 71
+        Case 2
+          Scan = 82
+        Case 3
+          Scan = 83
+        Case 4, 8
+          Scan = 79
+        Case 5
+          Scan = 73
+        Case 6
+          Scan = 81
+        Case 11 To 15
+          Scan = (59 + (Number - 11))
+        Case 17 To 21
+          Scan = (64 + (Number - 17))
+        Case 23
+          Scan = 87
+        Case 24
+          Scan = 88
+      End Select
+  End Select
+  If (Scan > 0) Then PlatformEscapeKey = (&H10000 + Scan)
+End Function
+
+'Reads the rest of a key whose first byte First is 128 or more (a UTF-8 character) and returns its UTF-16 unit:
+'for a character above U+FFFF its high surrogate, the low one kept for the next PlatformReadKey (KeyLow). Broken
+'UTF-8 is U+FFFD (a byte that is not a follower is read again as the next key).
+Private Function PlatformUtf8Key(ByVal First As Long) As Long
+  Dim Need As Long
+  Dim Least As Long
+  Dim Code As Long
+  Dim Index As Long
+  Dim Follow As Long
+
+  If ((First >= &HC2&) And (First <= &HDF&)) Then
+    Code = (First And &H1F&)
+    Need = 1
+    Least = &H80&
+  ElseIf ((First >= &HE0&) And (First <= &HEF&)) Then
+    Code = (First And &HF&)
+    Need = 2
+    Least = &H800&
+  ElseIf ((First >= &HF0&) And (First <= &HF4&)) Then
+    Code = (First And 7)
+    Need = 3
+    Least = &H10000
+  Else
+    Code = &HFFFD&
+  End If
+  For Index = 1 To Need
+    Follow = PlatformKeyByte(50)
+    If (Follow < 0) Then
+      Code = &HFFFD&
+      Least = 0
+      Exit For
+    End If
+    If ((Follow And &HC0&) <> &H80&) Then
+      InStart = (InStart - 1)
+      Code = &HFFFD&
+      Least = 0
+      Exit For
+    End If
+    Code = ((Code * 64) Or (Follow And 63))
+  Next Index
+  If ((Code < Least) Or ((Code >= &HD800&) And (Code <= &HDFFF&)) Or (Code > &H10FFFF)) Then Code = &HFFFD&
+  If (Code >= &H10000) Then
+    KeyLow = (&HDC00& + ((Code - &H10000) And 1023))
+    Code = (&HD800& + ((Code - &H10000) \ 1024))
+  End If
+  PlatformUtf8Key = Code
+End Function
+
+'Returns the next byte of standard input for a key: a held one first, else read. Timeout: -1 waits as long as
+'it takes, otherwise the milliseconds to wait for one (poll). Returns -1 when none came in time, -2 at the end of
+'the input or when it cannot be read. Right after a byte is returned, InStart - 1 gives it back.
+Private Function PlatformKeyByte(ByVal Timeout As Long) As Long
+  Dim Got As LongPtr
+
+  If (InEnd > InStart) Then
+    PlatformKeyByte = InBuffer(InStart)
+    InStart = (InStart + 1)
+    Exit Function
+  End If
+  InStart = 0
+  InEnd = 0
+  If (Timeout >= 0) Then
+    If (PlatformPoll(Timeout) <= 0) Then
+      PlatformKeyByte = -1
+      Exit Function
+    End If
+  End If
+  Got = PlatformReadInput(VarPtr(InBuffer(0)), 16384)
+  If (Got <= 0) Then
+    PlatformKeyByte = -2
+    Exit Function
+  End If
+  InEnd = Got
+  PlatformKeyByte = InBuffer(0)
+  InStart = 1
+End Function
+
+'Waits at most Timeout milliseconds (0: not at all) for standard input to have something to read (poll on one
+'struct pollfd: fd 0, events POLLIN (1), revents 0). Returns poll's result: above 0 ready, 0 not, -1 failed.
+Private Function PlatformPoll(ByVal Timeout As Long) As Long
+  Dim Watched(0 To 1) As Long
+
+  Watched(0) = 0
+  Watched(1) = 1
+  PlatformPoll = LibcPoll(VarPtr(Watched(0)), 1, Timeout)
+End Function
+
+'Reads at most Size bytes from standard input to Address (read on 0, again after a signal broke in); returns
+'how many, 0 at the end, -1 when it failed.
+Private Function PlatformReadInput(ByVal Address As LongPtr, ByVal Size As LongPtr) As LongPtr
+  Dim Got As LongPtr
+
+  Do
+    Got = LibcRead(0, Address, Size)
+    If (Got >= 0) Then Exit Do
+    If (PlatformErrno() <> ERRNO_EINTR) Then Exit Do
+  Loop
+  PlatformReadInput = Got
+End Function
+
+'Marks Count held bytes of standard input as used.
+Private Sub PlatformTakeInput(ByVal Count As LongLong)
+  InStart = (InStart + Count)
+  If (InStart >= InEnd) Then
+    InStart = 0
+    InEnd = 0
+  End If
+End Sub
+
+'Moves the held bytes of standard input to the start of InBuffer, to make room after them.
+Private Sub PlatformCompactInput()
+  If (InStart = 0) Then Exit Sub
+  If (InEnd > InStart) Then Call PlatformCopy(VarPtr(InBuffer(0)), VarPtr(InBuffer(InStart)), (InEnd - InStart))
+  InEnd = (InEnd - InStart)
+  InStart = 0
+End Sub
+
+'Sets the colors of the text written to the terminal from now on: Fore and Back are QBasic's numbers (0 to 15),
+'which are Windows' console's (1 blue, 2 green, 4 red, 8 bright), written as ANSI's SGR sequence (Esc [ 30 to 37
+'or 90 to 97 ; 40 to 47 or 100 to 107 m; ANSI's colors are 1 red, 2 green, 4 blue). To a pipe or a file nothing
+'happens.
+Public Sub PlatformSetColors(ByVal Fore As Long, ByVal Back As Long)
+  Dim Text As String
+
+  If Not PlatformOutputIsConsole() Then Exit Sub
+  Text = ChrW$(27) & "[" & CStr(PlatformAnsiColor(Fore, 30, 90)) & ";" & CStr(PlatformAnsiColor(Back, 40, 100)) & "m"
+  Call PlatformWriteConsole(StrPtr(Text), Len(Text))
+  HasColors = True
+End Sub
+
+'Returns ANSI's number for one of the console's colors (0 to 15): Dark plus its color for 0 to 7, Bright plus
+'it for 8 to 15.
+Private Function PlatformAnsiColor(ByVal Color As Long, ByVal Dark As Long, ByVal Bright As Long) As Long
+  Dim Index As Long
+
+  Index = (((Color And 1) * 4) + (Color And 2) + ((Color And 4) \ 4))
+  If ((Color And 8) <> 0) Then
+    PlatformAnsiColor = (Bright + Index)
+  Else
+    PlatformAnsiColor = (Dark + Index)
+  End If
+End Function
+
+'Gives the terminal back its own colors (Esc [ 0 m), when PlatformSetColors changed them.
+Public Sub PlatformResetColors()
+  Dim Text As String
+
+  If Not HasColors Then Exit Sub
+  If Not PlatformOutputIsConsole() Then Exit Sub
+  Text = ChrW$(27) & "[0m"
+  Call PlatformWriteConsole(StrPtr(Text), Len(Text))
+End Sub
+
+'Returns the first day of the week of the user's locale as VB6 numbers it (1 Sunday to 7 Saturday). glibc gives
+'it as _NL_TIME_FIRST_WEEKDAY (1 the first day of _NL_TIME_WEEK_1STDAY's week, a date: 19971130 a Sunday,
+'19971201 a Monday). Monday (as ISO) when Linux does not say.
+Public Function PlatformFirstDayOfWeek() As Long
+  Dim First As Long
+  Dim Origin As LongLong
+
+  PlatformFirstDayOfWeek = 2
+  If (PlatformLocale() = 0) Then Exit Function
+  First = PlatformLocaleByte(ITEM_FIRST_WEEKDAY)
+  If ((First < 1) Or (First > 7)) Then Exit Function
+  'A number, not an address: the low 32 bits of what nl_langinfo_l returns.
+  Origin = (LibcLangInfo(ITEM_WEEK_1STDAY, Locale) And 4294967295)
+  If (Origin = 19971201) Then
+    PlatformFirstDayOfWeek = ((First Mod 7) + 1)
+  Else
+    PlatformFirstDayOfWeek = First
+  End If
+End Function
+
+'Returns the first week of the year of the user's locale as VB6 numbers it (1 the week of January 1, 2 the first
+'with four days, 3 the first full week), from glibc's _NL_TIME_WEEK_1STWEEK (the days the first week has at
+'least: 1, 4 or 7). The first four-day week (as ISO) when Linux does not say.
+Public Function PlatformFirstWeekOfYear() As Long
+  Select Case PlatformLocaleByte(ITEM_WEEK_1STWEEK)
+    Case 1
+      PlatformFirstWeekOfYear = 1
+    Case 7
+      PlatformFirstWeekOfYear = 3
+    Case Else
+      PlatformFirstWeekOfYear = 2
+  End Select
+End Function
+
+'Gives the PC's local date and time now (clock_gettime of CLOCK_REALTIME, then localtime_r): the year, month and
+'day, and the milliseconds since midnight. When the clock cannot be read: 1970-01-01, midnight.
+Public Sub PlatformLocalTime(ByRef CalendarYear As Long, ByRef CalendarMonth As Long, ByRef CalendarDay As Long, ByRef Milliseconds As Long)
+  Dim Spec(0 To 1) As LongLong
+  Dim Parts(0 To 15) As Long
+  Dim Seconds As Long
+
+  CalendarYear = 1970
+  CalendarMonth = 1
+  CalendarDay = 1
+  Milliseconds = 0
+  'struct timespec: tv_sec, tv_nsec (64 bits each).
+  If (LibcClockGetTime(0, VarPtr(Spec(0))) <> 0) Then Exit Sub
+  'struct tm (56 bytes): tm_sec, tm_min, tm_hour, tm_mday, tm_mon (0 to 11), tm_year (since 1900), ... (ints).
+  If (LibcLocalTime(VarPtr(Spec(0)), VarPtr(Parts(0))) = 0) Then Exit Sub
+  CalendarYear = (Parts(5) + 1900)
+  CalendarMonth = (Parts(4) + 1)
+  CalendarDay = Parts(3)
+  Seconds = Parts(0)
+  'A leap second (60) counts as the last one of the minute.
+  If (Seconds > 59) Then Seconds = 59
+  Milliseconds = ((((((Parts(2) * 60) + Parts(1)) * 60) + Seconds) * 1000) + (Spec(1) \ 1000000))
+End Sub
+
+'Sets the PC's local date and time (mktime, then clock_settime of CLOCK_REALTIME): the year, month and day, and
+'the milliseconds since midnight. Returns 0 when it is set, 70 when the program may not set the clock (EPERM: VB6's
+'Permission denied; a program without root's rights), 5 when the date is not taken (VB6: Invalid procedure call;
+'as Windows', the years 1601 to 9999 only).
+Public Function PlatformSetLocalTime(ByVal CalendarYear As Long, ByVal CalendarMonth As Long, ByVal CalendarDay As Long, ByVal Milliseconds As Long) As Long
+  Dim Spec(0 To 1) As LongLong
+  Dim Parts(0 To 15) As Long
+  Dim Seconds As LongLong
+
+  PlatformSetLocalTime = 5
+  If ((CalendarYear < 1601) Or (CalendarYear > 9999)) Then Exit Function
+  If ((Milliseconds < 0) Or (Milliseconds >= 86400000)) Then Exit Function
+  'struct tm: tm_sec, tm_min, tm_hour, tm_mday, tm_mon (0 to 11), tm_year (since 1900), tm_wday, tm_yday, tm_isdst
+  '(-1: mktime finds out whether summer time is on).
+  Parts(0) = ((Milliseconds \ 1000) Mod 60)
+  Parts(1) = ((Milliseconds \ 60000) Mod 60)
+  Parts(2) = (Milliseconds \ 3600000)
+  Parts(3) = CalendarDay
+  Parts(4) = (CalendarMonth - 1)
+  Parts(5) = (CalendarYear - 1900)
+  Parts(8) = -1
+  Seconds = LibcMakeTime(VarPtr(Parts(0)))
+  If (Seconds = -1) Then Exit Function
+  'mktime moves a day that does not exist (February 30) into the next month: Windows refuses it.
+  If ((Parts(3) <> CalendarDay) Or (Parts(4) <> (CalendarMonth - 1)) Or (Parts(5) <> (CalendarYear - 1900))) Then Exit Function
+  Spec(0) = Seconds
+  Spec(1) = ((Milliseconds Mod 1000) * 1000000)
+  If (LibcClockSetTime(0, VarPtr(Spec(0))) = 0) Then
+    PlatformSetLocalTime = 0
+  ElseIf (PlatformErrno() = ERRNO_EPERM) Then
+    PlatformSetLocalTime = 70
+  End If
+End Function
+
+'Returns the name of a month (1 to 12) in the user's language, or its short form, as VB6's MonthName gives it:
+'the form that stands alone (strftime's %OB and %Ob, glibc's alternative names, which differ from %B in
+'languages that inflect, such as Russian); MON_1 and ABMON_1 on when strftime does not know %OB (glibc before
+'2.27). "" for another number.
+Public Function PlatformMonthName(ByVal CalendarMonth As Long, ByVal Abbreviate As Boolean) As String
+  Dim Text As String
+
+  If ((CalendarMonth < 1) Or (CalendarMonth > 12)) Then Exit Function
+  If Abbreviate Then
+    Text = PlatformMonthText("%Ob", CalendarMonth)
+    If ((Len(Text) = 0) Or (Left$(Text, 1) = "%")) Then Text = PlatformLocaleText((ITEM_ABMON_1 + (CalendarMonth - 1)))
+  Else
+    Text = PlatformMonthText("%OB", CalendarMonth)
+    If ((Len(Text) = 0) Or (Left$(Text, 1) = "%")) Then Text = PlatformLocaleText((ITEM_MON_1 + (CalendarMonth - 1)))
+  End If
+  PlatformMonthName = Text
+End Function
+
+'Returns what strftime_l writes by Style for a day in the month CalendarMonth (1 to 12) in the user's locale, or
+'"" when it writes nothing.
+Private Function PlatformMonthText(ByVal Style As String, ByVal CalendarMonth As Long) As String
+  Dim Parts(0 To 15) As Long
+  Dim Buffer(0 To 255) As Byte
+  Dim Pattern() As Byte
+  Dim Count As LongPtr
+
+  If (PlatformLocale() = 0) Then Exit Function
+  If Not PlatformCText(Style, Pattern) Then Exit Function
+  'struct tm: the 1st (tm_mday) of the month (tm_mon, 0 to 11) in 2000 (tm_year 100).
+  Parts(3) = 1
+  Parts(4) = (CalendarMonth - 1)
+  Parts(5) = 100
+  Count = LibcStrFTime(VarPtr(Buffer(0)), 256, VarPtr(Pattern(0)), VarPtr(Parts(0)), Locale)
+  If ((Count <= 0) Or (Count > 255)) Then Exit Function
+  PlatformMonthText = PlatformTextOfBytes(VarPtr(Buffer(0)), Count)
+End Function
+
+'Returns the name of a day of the week (1 Monday to 7 Sunday) in the user's language, or its short form
+'(nl_langinfo's DAY_1 and ABDAY_1 on, which start with Sunday), as VB6's WeekdayName gives it. "" for another
+'number.
+Public Function PlatformDayName(ByVal DayOfWeek As Long, ByVal Abbreviate As Boolean) As String
+  If ((DayOfWeek < 1) Or (DayOfWeek > 7)) Then Exit Function
+  If Abbreviate Then
+    PlatformDayName = PlatformLocaleText((ITEM_ABDAY_1 + (DayOfWeek Mod 7)))
+  Else
+    PlatformDayName = PlatformLocaleText((ITEM_DAY_1 + (DayOfWeek Mod 7)))
+  End If
+End Function
+
+'Writes Count UTF-16 characters (at Source) as bytes of the PC's ANSI code page at Target, at most Bytes of
+'them, and returns how many it wrote, 0 when it could not; with Bytes 0 it returns how many it needs (StrConv
+'with vbFromUnicode). Linux's code page is Windows-1252 (owner, 2026-12-16): one byte for each unit, the
+'closest character or "?" where 1252 has none, as Windows' WideCharToMultiByte gives them (PlatformAnsiByte).
+Public Function PlatformToAnsi(ByVal Source As LongPtr, ByVal Count As Long, ByVal Target As LongPtr, ByVal Bytes As Long) As Long
+  Dim Index As Long
+
+  If (Count <= 0) Then Exit Function
+  If (Bytes = 0) Then
+    PlatformToAnsi = Count
+    Exit Function
+  End If
+  If ((Target = 0) Or (Bytes < Count)) Then Exit Function
+  For Index = 0 To (Count - 1)
+    PokeByte (Target + Index), PlatformAnsiByte((PeekInteger(Source + (Index * 2)) And &HFFFF&))
+  Next Index
+  PlatformToAnsi = Count
+End Function
+
+'Writes Bytes bytes of the PC's ANSI code page (at Source) as UTF-16 characters at Target, at most Count of
+'them, and returns how many it wrote, 0 when it could not; with Count 0 it returns how many it needs (StrConv
+'with vbUnicode). Linux's code page is Windows-1252 (owner, 2026-12-16): one character for each byte
+'(PlatformAnsiUnit).
+Public Function PlatformFromAnsi(ByVal Source As LongPtr, ByVal Bytes As Long, ByVal Target As LongPtr, ByVal Count As Long) As Long
+  Dim Index As Long
+
+  If (Bytes <= 0) Then Exit Function
+  If (Count = 0) Then
+    PlatformFromAnsi = Bytes
+    Exit Function
+  End If
+  If ((Target = 0) Or (Count < Bytes)) Then Exit Function
+  For Index = 0 To (Bytes - 1)
+    PlatformPutUnit Target, Index, PlatformAnsiUnit(PeekByte(Source + Index))
+  Next Index
+  PlatformFromAnsi = Bytes
+End Function
+
+'Opens the file at Path for Files (FileOpen, open); Kind 1 reads it (it must be there), 2 makes it anew or
+'empties it for writing, 3 writes after its end (made when missing). Share (Windows' sharing and Lock) is not
+'used: Linux enforces no such locks, so they never fail (owner, 2026-12-16). Returns the file's handle (its
+'descriptor + 1, so that descriptor 0 is not taken for "none"), or 0 with Problem the VB6 error: 53 not found,
+'76 path not found, 75 access denied, a folder or a read-only disk, 70 a program that runs is the file, 52 a bad
+'name (too long, or holding ChrW$(0)), 61 disk full, 75 anything else.
+Public Function PlatformFileOpen(ByRef Path As String, ByVal Kind As Long, ByVal Share As Long, ByRef Problem As Long) As LongPtr
+  Dim CPath() As Byte
+  Dim Flags As Long
+  Dim Fd As Long
+  Dim Folder As Long
+  Dim Failure As Long
+
+  Problem = 0
+  If Not PlatformCText(Path, CPath) Then
+    Problem = 52
+    Exit Function
+  End If
+  Select Case Kind
+    Case 1
+      Flags = OPEN_NO_INHERIT
+    Case 2
+      Flags = (OPEN_NO_INHERIT Or OPEN_WRITE Or OPEN_CREATE Or OPEN_TRUNCATE)
+    Case Else
+      Flags = (OPEN_NO_INHERIT Or OPEN_WRITE Or OPEN_CREATE)
+  End Select
+  Fd = LibcOpen(VarPtr(CPath(0)), Flags, OPEN_MODE)
+  If (Fd < 0) Then
+    Failure = PlatformErrno()
+    Select Case Failure
+      Case ERRNO_ENOENT
+        If PlatformFolderExists(Path) Then Problem = 53 Else Problem = 76
+      Case ERRNO_ENOTDIR
+        Problem = 76
+      Case ERRNO_ETXTBSY
+        Problem = 70
+      Case ERRNO_ENAMETOOLONG
+        Problem = 52
+      Case ERRNO_ENOSPC, ERRNO_EDQUOT
+        Problem = 61
+      Case Else
+        'EACCES, EISDIR, EROFS, EPERM and the rest.
+        Problem = 75
+    End Select
+    Exit Function
+  End If
+  If (Kind = 1) Then
+    'Linux opens a folder for reading; Windows refuses it (access denied, 75).
+    Folder = LibcOpen(VarPtr(CPath(0)), (OPEN_NO_INHERIT Or OPEN_DIRECTORY), 0)
+    If (Folder >= 0) Then
+      Call LibcClose(Folder)
+      Call LibcClose(Fd)
+      Problem = 75
+      Exit Function
+    End If
+  ElseIf (Kind = 3) Then
+    Call LibcSeek(Fd, 0, 2)
+  End If
+  PlatformFileOpen = (Fd + 1)
+End Function
+
+'Tells whether the folder Path is in exists (access with F_OK): the text before its last "/", "/" for a path
+'right under it, the current folder for a path without "/".
+Private Function PlatformFolderExists(ByRef Path As String) As Boolean
+  Dim Position As Long
+  Dim Last As Long
+  Dim Folder As String
+  Dim CFolder() As Byte
+
+  For Position = 1 To Len(Path)
+    If (AscW(Mid$(Path, Position, 1)) = 47) Then Last = Position
+  Next Position
+  If (Last = 0) Then
+    PlatformFolderExists = True
+    Exit Function
+  End If
+  If (Last = 1) Then Folder = "/" Else Folder = Left$(Path, (Last - 1))
+  If Not PlatformCText(Folder, CFolder) Then Exit Function
+  PlatformFolderExists = (LibcAccess(VarPtr(CFolder(0)), 0) = 0)
+End Function
+
+'Writes Count bytes from Address to a file opened by PlatformFileOpen; returns 0, or the VB6 error: 61 when
+'the disk is full (ENOSPC, EDQUOT), 57 for any other failure (Device I/O error).
+Public Function PlatformFileWrite(ByVal Handle As LongPtr, ByVal Address As LongPtr, ByVal Count As LongLong) As Long
+  Dim Piece As LongLong
+  Dim Written As LongPtr
+  Dim Failure As Long
+
+  PlatformQuietPipe
+  Do While (Count > 0)
+    If (Count > 1048576) Then Piece = 1048576 Else Piece = Count
+    Written = LibcWrite((Handle - 1), Address, Piece)
+    If (Written < 0) Then
+      Failure = PlatformErrno()
+      If (Failure <> ERRNO_EINTR) Then
+        If ((Failure = ERRNO_ENOSPC) Or (Failure = ERRNO_EDQUOT)) Then
+          PlatformFileWrite = 61
+        Else
+          PlatformFileWrite = 57
+        End If
+        Exit Function
+      End If
+    ElseIf (Written = 0) Then
+      PlatformFileWrite = 57
+      Exit Function
+    Else
+      Address = (Address + Written)
+      Count = (Count - Written)
+    End If
+  Loop
+End Function
+
+'Reads at most Count bytes from a file opened by PlatformFileOpen to Address; returns how many it read, 0 at
+'the end of the file, -1 when reading failed.
+Public Function PlatformFileRead(ByVal Handle As LongPtr, ByVal Address As LongPtr, ByVal Count As Long) As Long
+  Dim Got As LongPtr
+
+  If (Count <= 0) Then Exit Function
+  Do
+    Got = LibcRead((Handle - 1), Address, Count)
+    If (Got >= 0) Then Exit Do
+    If (PlatformErrno() <> ERRNO_EINTR) Then
+      PlatformFileRead = -1
+      Exit Function
+    End If
+  Loop
+  PlatformFileRead = Got
+End Function
+
+'Returns the size in bytes of a file opened by PlatformFileOpen (0 when it cannot be found out): lseek to its
+'end (SEEK_END 2) and back to where it was (SEEK_CUR 1, SEEK_SET 0).
+Public Function PlatformFileSize(ByVal Handle As LongPtr) As LongLong
+  Dim Here As LongLong
+  Dim Size As LongLong
+
+  Here = LibcSeek((Handle - 1), 0, 1)
+  If (Here < 0) Then Exit Function
+  Size = LibcSeek((Handle - 1), 0, 2)
+  Call LibcSeek((Handle - 1), Here, 0)
+  If (Size < 0) Then Size = 0
+  PlatformFileSize = Size
+End Function
+
+'Moves the place a file opened by PlatformFileOpen is read or written at to Offset bytes from its start.
+Public Sub PlatformFileSeek(ByVal Handle As LongPtr, ByVal Offset As LongLong)
+  Call LibcSeek((Handle - 1), Offset, 0)
+End Sub
+
+'Returns the full path of Path as PlatformFileOpen would open it, "" when it cannot be found out; Files
+'compares the files of two Opens by it. A path not starting with "/" is from the current folder (getcwd). "."
+'parts and repeated "/" are left out and ".." takes the part before it away, by the text alone: symbolic links
+'are not followed.
+Public Function PlatformFullPath(ByRef Path As String) As String
+  Dim Whole As String
+  Dim Parts() As String
+  Dim Count As Long
+  Dim Position As Long
+  Dim Finish As Long
+  Dim Part As String
+  Dim Result As String
+  Dim Index As Long
+
+  If (Len(Path) = 0) Then Exit Function
+  If (InStr(1, Path, ChrW$(0)) > 0) Then Exit Function
+  If (Left$(Path, 1) = "/") Then
+    Whole = Path
+  Else
+    Whole = PlatformCurrentFolder()
+    If (Len(Whole) = 0) Then Exit Function
+    Whole = Whole & "/" & Path
+  End If
+  ReDim Parts(0 To 15) As String
+  Position = 1
+  Do While (Position <= Len(Whole))
+    Finish = InStr(Position, Whole, "/")
+    If (Finish = 0) Then Finish = (Len(Whole) + 1)
+    Part = Mid$(Whole, Position, (Finish - Position))
+    Position = (Finish + 1)
+    If (Part = "..") Then
+      If (Count > 0) Then Count = (Count - 1)
+    ElseIf ((Len(Part) > 0) And (Part <> ".")) Then
+      If (Count > UBound(Parts)) Then ReDim Preserve Parts(0 To ((UBound(Parts) * 2) + 1)) As String
+      Parts(Count) = Part
+      Count = (Count + 1)
+    End If
+  Loop
+  If (Count = 0) Then
+    Result = "/"
+  Else
+    For Index = 0 To (Count - 1)
+      Result = Result & "/" & Parts(Index)
+    Next Index
+  End If
+  PlatformFullPath = Result
+End Function
+
+'Returns the current folder (getcwd, with a larger buffer while it does not fit: ERANGE), "" when it cannot be
+'found out.
+Private Function PlatformCurrentFolder() As String
+  Dim Buffer() As Byte
+  Dim Size As Long
+
+  Size = 4096
+  Do While (Size <= 1048576)
+    ReDim Buffer(0 To (Size - 1)) As Byte
+    If (LibcGetCwd(VarPtr(Buffer(0)), Size) <> 0) Then
+      PlatformCurrentFolder = PlatformTextOfC(VarPtr(Buffer(0)))
+      Exit Function
+    End If
+    If (PlatformErrno() <> ERRNO_ERANGE) Then Exit Function
+    Size = (Size * 2)
+  Loop
+End Function
+
+'Closes a file opened by PlatformFileOpen.
+Public Sub PlatformFileClose(ByVal Handle As LongPtr)
+  Call LibcClose((Handle - 1))
+End Sub
+
+'Returns the program's environment as Linux gave it at the start (/proc/self/environ): each variable as
+'"NAME=value" followed by ChrW$(0), in Linux's order, as Windows' version gives it; "" when it cannot be read.
+'Names keep their case: on Linux PATH and Path are two variables.
+Public Function PlatformEnvironment() As String
+  Dim Bytes() As Byte
+  Dim Size As LongLong
+
+  Size = PlatformReadWholeFile("/proc/self/environ", Bytes)
+  If (Size <= 0) Then Exit Function
+  PlatformEnvironment = PlatformTextOfBytes(VarPtr(Bytes(0)), Size)
+End Function
+
+'Returns the program's command line in Windows' form, the program's own name first (/proc/self/cmdline: the
+'arguments, each ending in a 0 byte): the arguments joined with spaces, one that holds a space or a tab in double
+'quotes (owner, 2026-12-16). "" when it cannot be read.
+Public Function PlatformCommandLine() As String
+  Dim Bytes() As Byte
+  Dim Size As LongLong
+  Dim Start As LongLong
+  Dim Index As LongLong
+  Dim Argument As String
+  Dim Result As String
+  Dim Ends As Boolean
+
+  Size = PlatformReadWholeFile("/proc/self/cmdline", Bytes)
+  If (Size <= 0) Then Exit Function
+  For Index = 0 To Size
+    'An argument ends at its 0 byte, or at the end when the last has none.
+    If (Index = Size) Then
+      Ends = (Start < Size)
+    Else
+      Ends = (Bytes(Index) = 0)
+    End If
+    If Ends Then
+      Argument = PlatformTextOfBytes(VarPtr(Bytes(Start)), (Index - Start))
+      If ((InStr(1, Argument, " ") > 0) Or (InStr(1, Argument, ChrW$(9)) > 0)) Then Argument = """" & Argument & """"
+      If (Start > 0) Then Result = Result & " "
+      Result = Result & Argument
+      Start = (Index + 1)
+    End If
+  Next Index
+  PlatformCommandLine = Result
+End Function
+
+'Reads the whole file at Path into Bytes (from Bytes(0)) and returns how many bytes it holds, 0 when it cannot
+'be read. Made for files of /proc, whose size is not known before they are read.
+Private Function PlatformReadWholeFile(ByVal Path As String, Bytes() As Byte) As LongLong
+  Dim CPath() As Byte
+  Dim Fd As Long
+  Dim Size As LongLong
+  Dim Got As LongPtr
+
+  If Not PlatformCText(Path, CPath) Then Exit Function
+  Fd = LibcOpen(VarPtr(CPath(0)), OPEN_NO_INHERIT, 0)
+  If (Fd < 0) Then Exit Function
+  ReDim Bytes(0 To 65535) As Byte
+  Do
+    If (Size > UBound(Bytes)) Then ReDim Preserve Bytes(0 To ((UBound(Bytes) * 2) + 1)) As Byte
+    Got = LibcRead(Fd, VarPtr(Bytes(Size)), ((UBound(Bytes) + 1) - Size))
+    If (Got < 0) Then
+      If (PlatformErrno() <> ERRNO_EINTR) Then Exit Do
+    ElseIf (Got = 0) Then
+      Exit Do
+    Else
+      Size = (Size + Got)
+    End If
+  Loop
+  Call LibcClose(Fd)
+  PlatformReadWholeFile = Size
+End Function
+
+'Returns one of the user's regional settings that Format follows (Formatting), as text in Windows' form; Which is
+'UBE's own number, the same on every system: 1 the decimal separator, 2 the thousands separator, 3 the grouping
+'of digits ("3;0": groups of three), 4 the currency symbol, 5 and 6 the currency's decimal and thousands
+'separators, 7 its grouping, 8 its count of decimals, 9 and 10 the order of a positive and a negative amount
+'(Windows' ICURRENCY 0 to 3 and INEGCURR 0 to 15), 11 the date separator, 12 the time separator, 13 the short date,
+'14 the long date and 15 the long time (Windows' patterns: d M y H h m s t and 'text'), 16 and 17 the morning and
+'evening designators (AM, PM), and 18 to 23 the words of Format's "Yes/No", "True/False" and "On/Off": English on
+'Linux (owner, 2026-12-16). From glibc's locale (nl_langinfo_l); the C locale's when the user's cannot be made.
+'Linux has no long date: 14 is "" (Format uses the short date then). "" also when a setting is not given.
+Public Function PlatformRegionalText(ByVal Which As Long) As String
+  Dim Digits As Long
+
+  Select Case Which
+    Case 1
+      PlatformRegionalText = PlatformLocaleText(ITEM_DECIMAL_POINT)
+    Case 2
+      PlatformRegionalText = PlatformLocaleText(ITEM_THOUSANDS_SEP)
+    Case 3
+      PlatformRegionalText = PlatformGrouping(ITEM_GROUPING)
+    Case 4
+      PlatformRegionalText = PlatformLocaleText(ITEM_CURRENCY_SYMBOL)
+    Case 5
+      PlatformRegionalText = PlatformLocaleText(ITEM_MON_DECIMAL_POINT)
+    Case 6
+      PlatformRegionalText = PlatformLocaleText(ITEM_MON_THOUSANDS_SEP)
+    Case 7
+      PlatformRegionalText = PlatformGrouping(ITEM_MON_GROUPING)
+    Case 8
+      Digits = PlatformLocaleByte(ITEM_FRAC_DIGITS)
+      If ((Digits >= 0) And (Digits <= 99)) Then PlatformRegionalText = CStr(Digits)
+    Case 9
+      PlatformRegionalText = PlatformMoneyPositive()
+    Case 10
+      PlatformRegionalText = PlatformMoneyNegative()
+    Case 11
+      PlatformRegionalText = PlatformSeparatorOf(PlatformPatternOf(PlatformLocaleText(ITEM_D_FMT), 0), "/")
+    Case 12
+      PlatformRegionalText = PlatformSeparatorOf(PlatformPatternOf(PlatformLocaleText(ITEM_T_FMT), 0), ":")
+    Case 13
+      PlatformRegionalText = PlatformPatternOf(PlatformLocaleText(ITEM_D_FMT), 0)
+    Case 15
+      PlatformRegionalText = PlatformPatternOf(PlatformLocaleText(ITEM_T_FMT), 0)
+    Case 16
+      PlatformRegionalText = PlatformLocaleText(ITEM_AM_STR)
+    Case 17
+      PlatformRegionalText = PlatformLocaleText(ITEM_PM_STR)
+    Case 18
+      PlatformRegionalText = "Yes"
+    Case 19
+      PlatformRegionalText = "No"
+    Case 20
+      PlatformRegionalText = "True"
+    Case 21
+      PlatformRegionalText = "False"
+    Case 22
+      PlatformRegionalText = "On"
+    Case 23
+      PlatformRegionalText = "Off"
+  End Select
+End Function
+
+'Returns a grouping of digits (Item: GROUPING or MON_GROUPING, bytes of group sizes from the right, the last
+'repeated, ending in 0; 127 or more: no more groups) in Windows' form: the sizes separated by ";", with ";0"
+'after them when the last repeats ("3;0"). "" for no grouping.
+Private Function PlatformGrouping(ByVal Item As Long) As String
+  Dim Address As LongPtr
+  Dim Index As Long
+  Dim Size As Long
+  Dim Result As String
+
+  If (PlatformLocale() = 0) Then Exit Function
+  Address = LibcLangInfo(Item, Locale)
+  If (Address = 0) Then Exit Function
+  Do While (Index < 32)
+    Size = PeekByte(Address + Index)
+    If (Size = 0) Then
+      If (Index > 0) Then Result = Result & ";0"
+      Exit Do
+    End If
+    If (Size >= 127) Then Exit Do
+    If (Index > 0) Then Result = Result & ";"
+    Result = Result & CStr(Size)
+    Index = (Index + 1)
+  Loop
+  PlatformGrouping = Result
+End Function
+
+'Returns the order of a positive amount as Windows' ICURRENCY (0 "$1", 1 "1$", 2 "$ 1", 3 "1 $"), from glibc's
+'p_cs_precedes, p_sep_by_space and p_sign_posn laid out as the C library lays out an amount (PlatformMoneyLayout,
+'with no sign: Windows shows none), or "" when the locale does not say. da_DK: "kr. 1.234,57" (2), as strfmon
+'gives it (measured 2026-12-16).
+Private Function PlatformMoneyPositive() As String
+  Dim Layout As String
+  Dim Order As Long
+
+  Layout = PlatformMoneyLayout(PlatformLocaleByte(ITEM_P_CS_PRECEDES), PlatformLocaleByte(ITEM_P_SEP_BY_SPACE), PlatformLocaleByte(ITEM_P_SIGN_POSN), "")
+  If (Len(Layout) = 0) Then Exit Function
+  For Order = 0 To 3
+    If (Layout = PlatformMoneyPattern(Order, False)) Then
+      PlatformMoneyPositive = CStr(Order)
+      Exit Function
+    End If
+  Next Order
+End Function
+
+'Returns the order of a negative amount as Windows' INEGCURR (0 to 15, Formatting's FormatMoney), from glibc's
+'n_cs_precedes, n_sep_by_space and n_sign_posn laid out as the C library lays out an amount (PlatformMoneyLayout,
+'with the sign "-"), or "" when the locale does not say or Windows has no such order. da_DK: "kr. -1.234,57" (12).
+Private Function PlatformMoneyNegative() As String
+  Dim Layout As String
+  Dim Order As Long
+
+  Layout = PlatformMoneyLayout(PlatformLocaleByte(ITEM_N_CS_PRECEDES), PlatformLocaleByte(ITEM_N_SEP_BY_SPACE), PlatformLocaleByte(ITEM_N_SIGN_POSN), "-")
+  If (Len(Layout) = 0) Then Exit Function
+  For Order = 0 To 15
+    If (Layout = PlatformMoneyPattern(Order, True)) Then
+      PlatformMoneyNegative = CStr(Order)
+      Exit Function
+    End If
+  Next Order
+End Function
+
+'Returns how the C library lays out the amount 1 with the symbol "$" and the sign Sign (C11 7.11.2.1): Precedes
+'1 puts the symbol first; Places (sign_posn) 0 puts both in parentheses, 1 the sign before both, 2 after both,
+'3 right before the symbol, 4 right after it; Gap (sep_by_space) 0 is no space, 1 a space between the symbol (with
+'the sign, when they are next to each other) and the amount, 2 a space between the symbol and the sign when they
+'are next to each other, else between the sign and the amount. A sign that is "" leaves no doubled space and none
+'at either end. "" for values outside these.
+Private Function PlatformMoneyLayout(ByVal Precedes As Long, ByVal Gap As Long, ByVal Places As Long, ByVal Sign As String) As String
+  Dim Text As String
+  Dim Space1 As String
+  Dim Space2 As String
+
+  If ((Precedes < 0) Or (Precedes > 1) Or (Gap < 0) Or (Gap > 2) Or (Places < 0) Or (Places > 4)) Then Exit Function
+  If (Gap = 1) Then Space1 = " "
+  If (Gap = 2) Then Space2 = " "
+  If (Places = 0) Then
+    If (Gap = 0) Then Space1 = "" Else Space1 = " "
+    If (Precedes = 1) Then Text = "($" & Space1 & "1)" Else Text = "(1" & Space1 & "$)"
+  ElseIf (Precedes = 1) Then
+    Select Case Places
+      Case 1, 3
+        Text = Sign & Space2 & "$" & Space1 & "1"
+      Case 2
+        Text = "$" & Space1 & "1" & Space2 & Sign
+      Case Else
+        Text = "$" & Space2 & Sign & Space1 & "1"
+    End Select
+  Else
+    Select Case Places
+      Case 1
+        Text = Sign & Space2 & "1" & Space1 & "$"
+      Case 3
+        Text = "1" & Space1 & Sign & Space2 & "$"
+      Case Else
+        Text = "1" & Space1 & "$" & Space2 & Sign
+    End Select
+  End If
+  Do While (InStr(Text, "  ") > 0)
+    Text = Replace(Text, "  ", " ")
+  Loop
+  PlatformMoneyLayout = Trim$(Text)
+End Function
+
+'Returns the pattern of Windows' order Order for the amount 1 with the symbol "$": ICURRENCY's four (Negative
+'False) or INEGCURR's sixteen (Negative True).
+Private Function PlatformMoneyPattern(ByVal Order As Long, ByVal Negative As Boolean) As String
+  If Negative Then
+    Select Case Order
+      Case 0: PlatformMoneyPattern = "($1)"
+      Case 1: PlatformMoneyPattern = "-$1"
+      Case 2: PlatformMoneyPattern = "$-1"
+      Case 3: PlatformMoneyPattern = "$1-"
+      Case 4: PlatformMoneyPattern = "(1$)"
+      Case 5: PlatformMoneyPattern = "-1$"
+      Case 6: PlatformMoneyPattern = "1-$"
+      Case 7: PlatformMoneyPattern = "1$-"
+      Case 8: PlatformMoneyPattern = "-1 $"
+      Case 9: PlatformMoneyPattern = "-$ 1"
+      Case 10: PlatformMoneyPattern = "1 $-"
+      Case 11: PlatformMoneyPattern = "$ 1-"
+      Case 12: PlatformMoneyPattern = "$ -1"
+      Case 13: PlatformMoneyPattern = "1- $"
+      Case 14: PlatformMoneyPattern = "($ 1)"
+      Case Else: PlatformMoneyPattern = "(1 $)"
+    End Select
+  Else
+    Select Case Order
+      Case 0: PlatformMoneyPattern = "$1"
+      Case 1: PlatformMoneyPattern = "1$"
+      Case 2: PlatformMoneyPattern = "$ 1"
+      Case Else: PlatformMoneyPattern = "1 $"
+    End Select
+  End If
+End Function
+
+'Returns the separator of a Windows date or time pattern (its first character that is no letter, quote or
+'space: "-" in "dd-MM-yyyy"), or Default when it has none.
+Private Function PlatformSeparatorOf(ByRef Pattern As String, ByVal Default As String) As String
+  Dim Position As Long
+  Dim Code As Long
+
+  For Position = 1 To Len(Pattern)
+    Code = AscW(Mid$(Pattern, Position, 1))
+    If Not (((Code >= 65) And (Code <= 90)) Or ((Code >= 97) And (Code <= 122)) Or (Code = 39) Or (Code = 32)) Then
+      PlatformSeparatorOf = Mid$(Pattern, Position, 1)
+      Exit Function
+    End If
+  Next Position
+  PlatformSeparatorOf = Default
+End Function
+
+'Returns a strftime pattern (glibc's D_FMT, T_FMT: "%d-%m-%Y") as Windows' pattern of the same (Formatting's
+'FormatWindowsDate: "dd-MM-yyyy"). %d dd, %e d, %m MM, %Y yyyy, %y yy, %b MMM, %B MMMM, %a ddd, %A dddd, %H HH, %k
+'H, %I hh, %l h, %M mm, %S ss, %p tt, %T %R %D %F as their parts, %r %x %X as the locale's patterns (Depth 0
+'only); the flag - drops the leading zero (%-d d); _ 0 ^ #, a width and E and O are passed over; a conversion
+'without a Windows form is left out. Letters that are text are put in quotes ('h'), a quote as ''''.
+Private Function PlatformPatternOf(ByRef Text As String, ByVal Depth As Long) As String
+  Dim Position As Long
+  Dim Length As Long
+  Dim Code As Long
+  Dim Mark As Long
+  Dim NoZero As Boolean
+  Dim Result As String
+
+  Length = Len(Text)
+  Position = 1
+  Do While (Position <= Length)
+    Code = AscW(Mid$(Text, Position, 1))
+    Position = (Position + 1)
+    If (Code = 37) Then
+      NoZero = False
+      Code = -1
+      Do While (Position <= Length)
+        Mark = AscW(Mid$(Text, Position, 1))
+        Position = (Position + 1)
+        If (Mark = 45) Then
+          NoZero = True
+        ElseIf Not ((Mark = 95) Or (Mark = 94) Or (Mark = 35) Or (Mark = 69) Or (Mark = 79) Or ((Mark >= 48) And (Mark <= 57))) Then
+          Code = Mark
+          Exit Do
+        End If
+      Loop
+      Result = Result & PlatformPatternPart(Code, NoZero, Depth)
+    ElseIf (((Code >= 65) And (Code <= 90)) Or ((Code >= 97) And (Code <= 122))) Then
+      Result = Result & "'" & ChrW$(Code) & "'"
+    ElseIf (Code = 39) Then
+      Result = Result & "''''"
+    Else
+      Result = Result & ChrW$(Code)
+    End If
+  Loop
+  PlatformPatternOf = Result
+End Function
+
+'Returns Windows' pattern for one strftime conversion (Code: the character after % and its flags; NoZero: the
+'flag -), for PlatformPatternOf; "" for one that has none.
+Private Function PlatformPatternPart(ByVal Code As Long, ByVal NoZero As Boolean, ByVal Depth As Long) As String
+  Select Case Code
+    Case 100
+      If NoZero Then PlatformPatternPart = "d" Else PlatformPatternPart = "dd"
+    Case 101
+      PlatformPatternPart = "d"
+    Case 109
+      If NoZero Then PlatformPatternPart = "M" Else PlatformPatternPart = "MM"
+    Case 89, 71
+      PlatformPatternPart = "yyyy"
+    Case 121, 103
+      PlatformPatternPart = "yy"
+    Case 98, 104
+      PlatformPatternPart = "MMM"
+    Case 66
+      PlatformPatternPart = "MMMM"
+    Case 97
+      PlatformPatternPart = "ddd"
+    Case 65
+      PlatformPatternPart = "dddd"
+    Case 72
+      If NoZero Then PlatformPatternPart = "H" Else PlatformPatternPart = "HH"
+    Case 107
+      PlatformPatternPart = "H"
+    Case 73
+      If NoZero Then PlatformPatternPart = "h" Else PlatformPatternPart = "hh"
+    Case 108
+      PlatformPatternPart = "h"
+    Case 77
+      If NoZero Then PlatformPatternPart = "m" Else PlatformPatternPart = "mm"
+    Case 83
+      If NoZero Then PlatformPatternPart = "s" Else PlatformPatternPart = "ss"
+    Case 112, 80
+      PlatformPatternPart = "tt"
+    Case 84
+      PlatformPatternPart = "HH:mm:ss"
+    Case 82
+      PlatformPatternPart = "HH:mm"
+    Case 68
+      PlatformPatternPart = "MM/dd/yy"
+    Case 70
+      PlatformPatternPart = "yyyy-MM-dd"
+    Case 114
+      If (Depth = 0) Then PlatformPatternPart = PlatformPatternOf(PlatformLocaleText(ITEM_T_FMT_AMPM), 1)
+      If (Len(PlatformPatternPart) = 0) Then PlatformPatternPart = "hh:mm:ss tt"
+    Case 120
+      If (Depth = 0) Then PlatformPatternPart = PlatformPatternOf(PlatformLocaleText(ITEM_D_FMT), 1)
+    Case 88
+      If (Depth = 0) Then PlatformPatternPart = PlatformPatternOf(PlatformLocaleText(ITEM_T_FMT), 1)
+    Case 110
+      PlatformPatternPart = " "
+    Case 116
+      PlatformPatternPart = ChrW$(9)
+    Case 37
+      PlatformPatternPart = "%"
+  End Select
+End Function
+
+'Returns the user's locale (newlocale of LC_NUMERIC, LC_TIME and LC_MONETARY, masks 2, 4 and 16, from LANG,
+'LC_ALL and LC_*), made at the first call; the "C" locale when the user's cannot be made (a locale that is not
+'installed); 0 when neither can. The program's own locale (setlocale) is not changed.
+Private Function PlatformLocale() As LongPtr
+  Dim Blank(0 To 1) As Byte
+  Dim Posix(0 To 1) As Byte
+
+  If Not LocaleTried Then
+    LocaleTried = True
+    Locale = LibcNewLocale(&H16&, VarPtr(Blank(0)), 0)
+    If (Locale = 0) Then
+      Posix(0) = 67
+      Locale = LibcNewLocale(&H16&, VarPtr(Posix(0)), 0)
+    End If
+  End If
+  PlatformLocale = Locale
+End Function
+
+'Returns a text item of the user's locale (nl_langinfo_l), or "" when there is none.
+Private Function PlatformLocaleText(ByVal Item As Long) As String
+  Dim Address As LongPtr
+
+  If (PlatformLocale() = 0) Then Exit Function
+  Address = LibcLangInfo(Item, Locale)
+  PlatformLocaleText = PlatformTextOfC(Address)
+End Function
+
+'Returns an item of the user's locale that is one number in a byte (frac_digits, p_cs_precedes, the first day of
+'the week), or -1 when there is none (CHAR_MAX, 127: not given).
+Private Function PlatformLocaleByte(ByVal Item As Long) As Long
+  Dim Address As LongPtr
+
+  PlatformLocaleByte = -1
+  If (PlatformLocale() = 0) Then Exit Function
+  Address = LibcLangInfo(Item, Locale)
+  If (Address = 0) Then Exit Function
+  PlatformLocaleByte = PeekByte(Address)
+  If (PlatformLocaleByte >= 127) Then PlatformLocaleByte = -1
+End Function
+
+'Fills Bytes with Text as UTF-8 and a 0 byte after it, a C string for libc. Returns False when Text holds
+'ChrW$(0), which a C string cannot.
+Private Function PlatformCText(ByRef Text As String, Bytes() As Byte) As Boolean
+  Dim High As Long
+  Dim Used As LongLong
+
+  If (InStr(1, Text, ChrW$(0)) > 0) Then Exit Function
+  ReDim Bytes(0 To ((Len(Text) * 3) + 7)) As Byte
+  Used = PlatformUtf8OfUnits(StrPtr(Text), Len(Text), Bytes, 0, High)
+  If (High <> 0) Then Used = PlatformPutUtf8(Bytes, Used, &HFFFD&)
+  Bytes(Used) = 0
+  PlatformCText = True
+End Function
+
+'Writes Count UTF-16 units from Address as UTF-8 into Bytes from Start on, which must have room for three bytes
+'a unit and three more; High carries a high surrogate whose low one may come with the next piece (0: none). A
+'surrogate without its other half becomes U+FFFD. Returns how many bytes it wrote.
+Private Function PlatformUtf8OfUnits(ByVal Address As LongPtr, ByVal Count As LongLong, Bytes() As Byte, ByVal Start As LongLong, ByRef High As Long) As LongLong
+  Dim Index As LongLong
+  Dim Unit As Long
+  Dim Used As LongLong
+
+  Used = Start
+  For Index = 0 To (Count - 1)
+    Unit = (PeekInteger(Address + (Index * 2)) And &HFFFF&)
+    If ((High <> 0) And (Unit >= &HDC00&) And (Unit <= &HDFFF&)) Then
+      Used = PlatformPutUtf8(Bytes, Used, (&H10000 + ((High - &HD800&) * 1024) + (Unit - &HDC00&)))
+      High = 0
+    Else
+      If (High <> 0) Then
+        Used = PlatformPutUtf8(Bytes, Used, &HFFFD&)
+        High = 0
+      End If
+      If ((Unit >= &HD800&) And (Unit <= &HDBFF&)) Then
+        High = Unit
+      ElseIf ((Unit >= &HDC00&) And (Unit <= &HDFFF&)) Then
+        Used = PlatformPutUtf8(Bytes, Used, &HFFFD&)
+      Else
+        Used = PlatformPutUtf8(Bytes, Used, Unit)
+      End If
+    End If
+  Next Index
+  PlatformUtf8OfUnits = (Used - Start)
+End Function
+
+'Writes the character Code (0 to &H10FFFF) as UTF-8 at Bytes(Used) on; returns the place after it.
+Private Function PlatformPutUtf8(Bytes() As Byte, ByVal Used As LongLong, ByVal Code As Long) As LongLong
+  If (Code < &H80&) Then
+    Bytes(Used) = Code
+    PlatformPutUtf8 = (Used + 1)
+  ElseIf (Code < &H800&) Then
+    Bytes(Used) = (&HC0& Or (Code \ 64))
+    Bytes(Used + 1) = (&H80& Or (Code And 63))
+    PlatformPutUtf8 = (Used + 2)
+  ElseIf (Code < &H10000) Then
+    Bytes(Used) = (&HE0& Or (Code \ 4096))
+    Bytes(Used + 1) = (&H80& Or ((Code \ 64) And 63))
+    Bytes(Used + 2) = (&H80& Or (Code And 63))
+    PlatformPutUtf8 = (Used + 3)
+  Else
+    Bytes(Used) = (&HF0& Or (Code \ 262144))
+    Bytes(Used + 1) = (&H80& Or ((Code \ 4096) And 63))
+    Bytes(Used + 2) = (&H80& Or ((Code \ 64) And 63))
+    Bytes(Used + 3) = (&H80& Or (Code And 63))
+    PlatformPutUtf8 = (Used + 4)
+  End If
+End Function
+
+'Decodes the UTF-8 of Count bytes at Address into UTF-16 units at Target (only counts them when Target is 0), at
+'most Most units, and returns how many; Used gives the bytes taken. As ConsoleStream reads UTF-8: a byte that
+'cannot start a character, a lead byte whose followers are missing (the byte that is no follower is read again),
+'a surrogate, an overlong form or a code above U+10FFFF is U+FFFD. With KeepTail a character cut off at the end
+'is not taken (its bytes wait for the rest). A character above U+FFFF that does not fit the last unit stays,
+'unless it is the first: then it is U+FFFD.
+Private Function PlatformUnitsOfUtf8(ByVal Address As LongPtr, ByVal Count As LongLong, ByVal Target As LongPtr, ByVal Most As LongLong, ByVal KeepTail As Boolean, ByRef Used As LongLong) As LongLong
+  Dim Position As LongLong
+  Dim Units As LongLong
+  Dim First As Long
+  Dim Follow As Long
+  Dim Need As Long
+  Dim Least As Long
+  Dim Code As Long
+  Dim Index As Long
+  Dim Taken As Long
+
+  Do While ((Position < Count) And (Units < Most))
+    First = PeekByte(Address + Position)
+    Need = 0
+    Least = 0
+    If (First < &H80&) Then
+      Code = First
+    ElseIf ((First >= &HC2&) And (First <= &HDF&)) Then
+      Code = (First And &H1F&)
+      Need = 1
+      Least = &H80&
+    ElseIf ((First >= &HE0&) And (First <= &HEF&)) Then
+      Code = (First And &HF&)
+      Need = 2
+      Least = &H800&
+    ElseIf ((First >= &HF0&) And (First <= &HF4&)) Then
+      Code = (First And 7)
+      Need = 3
+      Least = &H10000
+    Else
+      Code = &HFFFD&
+    End If
+    Taken = 1
+    For Index = 1 To Need
+      If ((Position + Index) >= Count) Then
+        If KeepTail Then
+          Used = Position
+          PlatformUnitsOfUtf8 = Units
+          Exit Function
+        End If
+        Code = &HFFFD&
+        Least = 0
+        Exit For
+      End If
+      Follow = PeekByte(Address + Position + Index)
+      If ((Follow And &HC0&) <> &H80&) Then
+        Code = &HFFFD&
+        Least = 0
+        Exit For
+      End If
+      Code = ((Code * 64) Or (Follow And 63))
+      Taken = (Taken + 1)
+    Next Index
+    If ((Code < Least) Or ((Code >= &HD800&) And (Code <= &HDFFF&)) Or (Code > &H10FFFF)) Then Code = &HFFFD&
+    If (Code >= &H10000) Then
+      If ((Units + 2) > Most) Then
+        If (Units > 0) Then Exit Do
+        Code = &HFFFD&
+      End If
+    End If
+    Position = (Position + Taken)
+    If (Code >= &H10000) Then
+      If (Target <> 0) Then
+        PlatformPutUnit Target, Units, (&HD800& + ((Code - &H10000) \ 1024))
+        PlatformPutUnit Target, (Units + 1), (&HDC00& + ((Code - &H10000) And 1023))
+      End If
+      Units = (Units + 2)
+    Else
+      If (Target <> 0) Then PlatformPutUnit Target, Units, Code
+      Units = (Units + 1)
+    End If
+  Loop
+  Used = Position
+  PlatformUnitsOfUtf8 = Units
+End Function
+
+'Writes the UTF-16 unit Code (0 to 65535) as the Index-th unit at Target.
+Private Sub PlatformPutUnit(ByVal Target As LongPtr, ByVal Index As LongLong, ByVal Code As Long)
+  Dim Unit As Integer
+
+  If (Code > 32767) Then Unit = (Code - 65536) Else Unit = Code
+  PokeInteger (Target + (Index * 2)), Unit
+End Sub
+
+'Returns the UTF-8 C string at Address (up to its 0 byte) as a String, "" for 0.
+Private Function PlatformTextOfC(ByVal Address As LongPtr) As String
+  Dim Count As LongLong
+
+  If (Address = 0) Then Exit Function
+  Do While (PeekByte(Address + Count) <> 0)
+    Count = (Count + 1)
+  Loop
+  PlatformTextOfC = PlatformTextOfBytes(Address, Count)
+End Function
+
+'Returns Count bytes of UTF-8 at Address as a String (broken UTF-8 as U+FFFD; a 0 byte is ChrW$(0)).
+Private Function PlatformTextOfBytes(ByVal Address As LongPtr, ByVal Count As LongLong) As String
+  Dim Units As LongLong
+  Dim Used As LongLong
+  Dim Result As String
+
+  If (Count <= 0) Then Exit Function
+  Units = PlatformUnitsOfUtf8(Address, Count, 0, Count, False, Used)
+  If (Units <= 0) Then Exit Function
+  Result = String$(Units, 0)
+  If (Len(Result) <> Units) Then Exit Function
+  Units = PlatformUnitsOfUtf8(Address, Count, StrPtr(Result), Units, False, Used)
+  PlatformTextOfBytes = Result
+End Function
+
+'Returns the byte, 0 to 255, that the UTF-16 unit Code is in Windows-1252, the closest character where 1252 has
+'none (U+0101 is "a"), else 63 ("?"), as Windows' WideCharToMultiByte gives them on a PC with code page 1252
+'(PlatformToAnsi). The same table as Strings.bas's StringAnsiByte (AscA), generated from VB6's Asc of all 65536
+'units on such a PC (measured 2026-12-13).
+Private Function PlatformAnsiByte(ByVal Code As Long) As Long
+  Select Case Code
+    Case 0 To 127, 129, 141, 143, 144, 157, 160 To 255
+      PlatformAnsiByte = Code
+    Case 8192 To 8198, 8200 To 8202, 12288
+      PlatformAnsiByte = 32
+    Case 451, 65281
+      PlatformAnsiByte = 33
+    Case 698, 782, 8223, 8243, 8246, 65282
+      PlatformAnsiByte = 34
+    Case 65283
+      PlatformAnsiByte = 35
+    Case 65284
+      PlatformAnsiByte = 36
+    Case 1642, 65285
+      PlatformAnsiByte = 37
+    Case 65286
+      PlatformAnsiByte = 38
+    Case 697, 700, 712, 8219, 8242, 65287
+      PlatformAnsiByte = 39
+    Case 8992, 65288
+      PlatformAnsiByte = 40
+    Case 8993, 65289
+      PlatformAnsiByte = 41
+    Case 8727, 65290
+      PlatformAnsiByte = 42
+    Case 9484, 9488, 9492, 9496, 9500, 9532, 9554 To 9565, 9578 To 9580, 65291
+      PlatformAnsiByte = 43
+    Case 65292
+      PlatformAnsiByte = 44
+    Case 8208 To 8210, 8213, 8722, 9472, 9516, 9524, 9552, 9572 To 9577, 65293
+      PlatformAnsiByte = 45
+    Case 65294
+      PlatformAnsiByte = 46
+    Case 8260, 8725, 65295
+      PlatformAnsiByte = 47
+    Case 8320, 65296
+      PlatformAnsiByte = 48
+    Case 8321, 65297
+      PlatformAnsiByte = 49
+    Case 8322, 65298
+      PlatformAnsiByte = 50
+    Case 8323, 65299
+      PlatformAnsiByte = 51
+    Case 8308, 8324, 65300
+      PlatformAnsiByte = 52
+    Case 8309, 8325, 65301
+      PlatformAnsiByte = 53
+    Case 8310, 8326, 65302
+      PlatformAnsiByte = 54
+    Case 8311, 8327, 65303
+      PlatformAnsiByte = 55
+    Case 8312, 8328, 8734, 65304
+      PlatformAnsiByte = 56
+    Case 8329, 65305
+      PlatformAnsiByte = 57
+    Case 1417, 8758, 65306
+      PlatformAnsiByte = 58
+    Case 894, 65307
+      PlatformAnsiByte = 59
+    Case 9001, 12296, 65308
+      PlatformAnsiByte = 60
+    Case 8215, 8801, 8804, 8805, 65309
+      PlatformAnsiByte = 61
+    Case 9002, 12297, 65310
+      PlatformAnsiByte = 62
+    Case 65312
+      PlatformAnsiByte = 64
+    Case 256, 258, 260, 461, 478, 65313
+      PlatformAnsiByte = 65
+    Case 8492, 65314
+      PlatformAnsiByte = 66
+    Case 262, 264, 266, 268, 8450, 8493, 65315
+      PlatformAnsiByte = 67
+    Case 270, 65316
+      PlatformAnsiByte = 68
+    Case 274, 276, 278, 280, 282, 8455, 8496, 65317
+      PlatformAnsiByte = 69
+    Case 934, 8497, 65318
+      PlatformAnsiByte = 70
+    Case 284, 286, 288, 290, 484, 486, 915, 65319
+      PlatformAnsiByte = 71
+    Case 292, 294, 8459 To 8461, 65320
+      PlatformAnsiByte = 72
+    Case 296, 298, 300, 302, 304, 407, 463, 8464, 8465, 65321
+      PlatformAnsiByte = 73
+    Case 308, 65322
+      PlatformAnsiByte = 74
+    Case 310, 488, 8490, 65323
+      PlatformAnsiByte = 75
+    Case 313, 315, 317, 321, 8466, 65324
+      PlatformAnsiByte = 76
+    Case 8499, 65325
+      PlatformAnsiByte = 77
+    Case 323, 325, 327, 8469, 65326
+      PlatformAnsiByte = 78
+    Case 332, 334, 336, 415, 416, 465, 490, 492, 937, 65327
+      PlatformAnsiByte = 79
+    Case 8359, 8472, 8473, 65328
+      PlatformAnsiByte = 80
+    Case 8474, 65329
+      PlatformAnsiByte = 81
+    Case 340, 342, 344, 8475 To 8477, 65330
+      PlatformAnsiByte = 82
+    Case 346, 348, 350, 931, 65331
+      PlatformAnsiByte = 83
+    Case 354, 356, 358, 430, 920, 65332
+      PlatformAnsiByte = 84
+    Case 360, 362, 364, 366, 368, 370, 431, 467, 469, 471, 473, 475, 65333
+      PlatformAnsiByte = 85
+    Case 65334
+      PlatformAnsiByte = 86
+    Case 372, 65335
+      PlatformAnsiByte = 87
+    Case 65336
+      PlatformAnsiByte = 88
+    Case 374, 65337
+      PlatformAnsiByte = 89
+    Case 377, 379, 8484, 8488, 65338
+      PlatformAnsiByte = 90
+    Case 12314, 65339
+      PlatformAnsiByte = 91
+    Case 8726, 65340
+      PlatformAnsiByte = 92
+    Case 12315, 65341
+      PlatformAnsiByte = 93
+    Case 708, 770, 8963, 65342
+      PlatformAnsiByte = 94
+    Case 717, 817, 818, 9604, 65343
+      PlatformAnsiByte = 95
+    Case 715, 768, 8245, 65344
+      PlatformAnsiByte = 96
+    Case 257, 259, 261, 462, 479, 945, 65345
+      PlatformAnsiByte = 97
+    Case 384, 65346
+      PlatformAnsiByte = 98
+    Case 263, 265, 267, 269, 65347
+      PlatformAnsiByte = 99
+    Case 271, 273, 948, 65348
+      PlatformAnsiByte = 100
+    Case 275, 277, 279, 281, 283, 949, 8494, 8495, 65349
+      PlatformAnsiByte = 101
+    Case 966, 65350
+      PlatformAnsiByte = 102
+    Case 285, 287, 289, 291, 485, 487, 609, 8458, 65351
+      PlatformAnsiByte = 103
+    Case 293, 295, 1211, 8462, 65352
+      PlatformAnsiByte = 104
+    Case 297, 299, 301, 303, 305, 464, 65353
+      PlatformAnsiByte = 105
+    Case 309, 496, 65354
+      PlatformAnsiByte = 106
+    Case 311, 489, 65355
+      PlatformAnsiByte = 107
+    Case 314, 316, 318, 322, 410, 8467, 65356
+      PlatformAnsiByte = 108
+    Case 65357
+      PlatformAnsiByte = 109
+    Case 324, 326, 328, 8319, 8745, 65358
+      PlatformAnsiByte = 110
+    Case 333, 335, 337, 417, 466, 491, 493, 8500, 65359
+      PlatformAnsiByte = 111
+    Case 960, 65360
+      PlatformAnsiByte = 112
+    Case 65361
+      PlatformAnsiByte = 113
+    Case 341, 343, 345, 65362
+      PlatformAnsiByte = 114
+    Case 347, 349, 351, 963, 65363
+      PlatformAnsiByte = 115
+    Case 355, 357, 359, 427, 964, 65364
+      PlatformAnsiByte = 116
+    Case 361, 363, 365, 367, 369, 371, 432, 468, 470, 472, 474, 476, 65365
+      PlatformAnsiByte = 117
+    Case 8730, 65366
+      PlatformAnsiByte = 118
+    Case 373, 65367
+      PlatformAnsiByte = 119
+    Case 65368
+      PlatformAnsiByte = 120
+    Case 375, 65369
+      PlatformAnsiByte = 121
+    Case 378, 380, 438, 65370
+      PlatformAnsiByte = 122
+    Case 65371
+      PlatformAnsiByte = 123
+    Case 448, 8739, 10072, 65372
+      PlatformAnsiByte = 124
+    Case 65373
+      PlatformAnsiByte = 125
+    Case 771, 8764, 65374
+      PlatformAnsiByte = 126
+    Case 8364
+      PlatformAnsiByte = 128
+    Case 8218
+      PlatformAnsiByte = 130
+    Case 401, 402
+      PlatformAnsiByte = 131
+    Case 8222
+      PlatformAnsiByte = 132
+    Case 8230
+      PlatformAnsiByte = 133
+    Case 8224
+      PlatformAnsiByte = 134
+    Case 8225
+      PlatformAnsiByte = 135
+    Case 710
+      PlatformAnsiByte = 136
+    Case 8240
+      PlatformAnsiByte = 137
+    Case 352
+      PlatformAnsiByte = 138
+    Case 8249
+      PlatformAnsiByte = 139
+    Case 338
+      PlatformAnsiByte = 140
+    Case 381
+      PlatformAnsiByte = 142
+    Case 8216
+      PlatformAnsiByte = 145
+    Case 8217
+      PlatformAnsiByte = 146
+    Case 8220
+      PlatformAnsiByte = 147
+    Case 8221
+      PlatformAnsiByte = 148
+    Case 8226
+      PlatformAnsiByte = 149
+    Case 8211
+      PlatformAnsiByte = 150
+    Case 8212
+      PlatformAnsiByte = 151
+    Case 732, 8776
+      PlatformAnsiByte = 152
+    Case 8482
+      PlatformAnsiByte = 153
+    Case 353
+      PlatformAnsiByte = 154
+    Case 8250
+      PlatformAnsiByte = 155
+    Case 339
+      PlatformAnsiByte = 156
+    Case 382
+      PlatformAnsiByte = 158
+    Case 376
+      PlatformAnsiByte = 159
+    Case 8199, 8239
+      PlatformAnsiByte = 160
+    Case 8353
+      PlatformAnsiByte = 162
+    Case 8356
+      PlatformAnsiByte = 163
+    Case 9788
+      PlatformAnsiByte = 164
+    Case 8962, 9474, 9508, 9553, 9566 To 9571, 9608, 9612, 9616 To 9619, 9632
+      PlatformAnsiByte = 166
+    Case 776
+      PlatformAnsiByte = 168
+    Case 8810, 12298
+      PlatformAnsiByte = 171
+    Case 8976
+      PlatformAnsiByte = 172
+    Case 713, 772, 773, 9600
+      PlatformAnsiByte = 175
+    Case 730, 778, 8304, 8728
+      PlatformAnsiByte = 176
+    Case 8723
+      PlatformAnsiByte = 177
+    Case 714, 769
+      PlatformAnsiByte = 180
+    Case 956
+      PlatformAnsiByte = 181
+    Case 8228, 8729, 8901, 12539
+      PlatformAnsiByte = 183
+    Case 807
+      PlatformAnsiByte = 184
+    Case 8811, 12299
+      PlatformAnsiByte = 187
+    Case 8491
+      PlatformAnsiByte = 197
+    Case 272, 393
+      PlatformAnsiByte = 208
+    Case 8709
+      PlatformAnsiByte = 216
+    Case 946
+      PlatformAnsiByte = 223
+    Case Else
+      PlatformAnsiByte = 63
+  End Select
+End Function
+
+'Returns the UTF-16 unit of the byte Code, 0 to 255, in Windows-1252 (PlatformFromAnsi): 128 to 159 hold the euro
+'sign, quotes, dashes and a few letters; the other bytes are the Unicode characters of the same code (as
+'Strings.bas's StringAnsiUnit, VB6's Chr on a PC with code page 1252, measured 2026-12-13).
+Private Function PlatformAnsiUnit(ByVal Code As Long) As Long
+  Select Case Code
+    Case 128
+      PlatformAnsiUnit = 8364
+    Case 130
+      PlatformAnsiUnit = 8218
+    Case 131
+      PlatformAnsiUnit = 402
+    Case 132
+      PlatformAnsiUnit = 8222
+    Case 133
+      PlatformAnsiUnit = 8230
+    Case 134
+      PlatformAnsiUnit = 8224
+    Case 135
+      PlatformAnsiUnit = 8225
+    Case 136
+      PlatformAnsiUnit = 710
+    Case 137
+      PlatformAnsiUnit = 8240
+    Case 138
+      PlatformAnsiUnit = 352
+    Case 139
+      PlatformAnsiUnit = 8249
+    Case 140
+      PlatformAnsiUnit = 338
+    Case 142
+      PlatformAnsiUnit = 381
+    Case 145
+      PlatformAnsiUnit = 8216
+    Case 146
+      PlatformAnsiUnit = 8217
+    Case 147
+      PlatformAnsiUnit = 8220
+    Case 148
+      PlatformAnsiUnit = 8221
+    Case 149
+      PlatformAnsiUnit = 8226
+    Case 150
+      PlatformAnsiUnit = 8211
+    Case 151
+      PlatformAnsiUnit = 8212
+    Case 152
+      PlatformAnsiUnit = 732
+    Case 153
+      PlatformAnsiUnit = 8482
+    Case 154
+      PlatformAnsiUnit = 353
+    Case 155
+      PlatformAnsiUnit = 8250
+    Case 156
+      PlatformAnsiUnit = 339
+    Case 158
+      PlatformAnsiUnit = 382
+    Case 159
+      PlatformAnsiUnit = 376
+    Case Else
+      PlatformAnsiUnit = Code
+  End Select
+End Function
