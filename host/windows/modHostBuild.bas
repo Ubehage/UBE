@@ -226,6 +226,7 @@ Public Function HostMakeProgram(IRParts() As String, ByVal OutputPath As String,
   HostMakeProgram = BuildInFolder(IRParts, OutputPath, IsConsole, ToolFolder, TempFolder, Problem)
   HostDeleteFile TempFolder & "program.ll"
   HostDeleteFile TempFolder & "program.obj"
+  HostDeleteFile TempFolder & "program.exe"
   HostDeleteFile TempFolder & "kernel32.def"
   HostDeleteFile TempFolder & "kernel32.lib"
   HostRemoveFolder TempFolder
@@ -249,8 +250,23 @@ Private Function BuildInFolder(IRParts() As String, ByVal OutputPath As String, 
   BuildInFolder = RunTool(ToolFolder & "clang.exe", "-c -O2 --target=x86_64-pc-windows-msvc -o " & Quote(TempFolder & "program.obj") & " " & Quote(TempFolder & "program.ll"), Problem)
   If (BuildInFolder <> 0) Then Exit Function
   If IsConsole Then Subsystem = "CONSOLE" Else Subsystem = "WINDOWS"
-  BuildInFolder = RunTool(ToolFolder & "lld-link.exe", "/NOLOGO /ENTRY:ube_start /SUBSYSTEM:" & Subsystem & " /NODEFAULTLIB /STACK:" & CStr(STACK_SIZE) & "," & CStr(STACK_COMMIT) & " /OUT:" & Quote(OutputPath) & " " & _
+  'The program is linked in the temporary folder and moved into place only when it is there: a link that fails
+  'halfway leaves an older program of that name untouched, and a linker that reports success without making the
+  'program is not taken at its word (T34 a9).
+  BuildInFolder = RunTool(ToolFolder & "lld-link.exe", "/NOLOGO /ENTRY:ube_start /SUBSYSTEM:" & Subsystem & " /NODEFAULTLIB /STACK:" & CStr(STACK_SIZE) & "," & CStr(STACK_COMMIT) & " /OUT:" & Quote(TempFolder & "program.exe") & " " & _
     Quote(TempFolder & "program.obj") & " " & Quote(TempFolder & "kernel32.lib"), Problem)
+  If (BuildInFolder <> 0) Then Exit Function
+  If (HostPathKind(TempFolder & "program.exe") <> PATH_FILE) Then
+    Problem = """" & ToolFolder & "lld-link.exe"" reported success, but the program it was to make is not there; check that LLVM works and " & _
+      "that nothing removes new programs from """ & TempFolder & """."
+    BuildInFolder = EXIT_CANNOT_RUN
+    Exit Function
+  End If
+  ErrorCode = HostMoveFile(TempFolder & "program.exe", OutputPath)
+  If (ErrorCode <> 0) Then
+    Problem = "The output program """ & OutputPath & """ cannot be written: " & HostErrorText(ErrorCode)
+    BuildInFolder = EXIT_CANNOT_RUN
+  End If
 End Function
 
 'Runs one LLVM tool. Returns 0, or EXIT_INTERNAL_ERROR with what went wrong in Problem.

@@ -1,5 +1,11 @@
 UBE: list of changes, newest first.
 
+- **0.0.205** (2026-12-16): the program is checked before it counts as made.
+  - The program is linked in the temporary folder, checked to be there, and only then moved to its place. When
+    LLVM's linker reports success but no program is there, the compiler says so (exit code 2) instead of
+    reporting success, and an older program of that name is left as it was. A link that fails halfway no longer
+    touches the older program either.
+
 - **0.0.204** (2026-12-16): modules named like VB6's functions.
   - A module named like one of VB6's functions hides it in every form, as in VB6: Left$ in a module named Left,
     and the library's Format, Now, Hex$ and the like, are refused there too (they were taken).

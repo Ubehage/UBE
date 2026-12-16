@@ -53,6 +53,9 @@
 #                    case's own folder (it must hold a UBECore.vbp, and win-lib\UBEWin.vbp)
 #   library-place  = up | next      where the library is: one folder up from the compiler, or in its own folder
 #                    (default: up, as in the repository)
+#   llvm           = system | no-program   the LLVM the compiler finds: the PC's, or stand-ins for clang,
+#                    lld-link and llvm-dlltool that report success and make nothing (made by this script; the
+#                    compiler finds them through ProgramW6432, set for that compile only)   (default: system)
 # The compiler runs as a copy in the script's work folder, so the library it finds is the one the case asks for.
 # The compiler's messages go to standard error; standard output must stay empty. A program made for a
 # case is run hidden. Exit code of this script: 0 when every case passed, 1 otherwise.
@@ -382,6 +385,21 @@ function Get-ConsoleHost {
     return $path
 }
 
+# Makes stand-ins for LLVM's tools in the work folder the first time a case needs them (llvm = no-program): each
+# ends at once with exit code 0 and makes nothing. Returns the folder to give as ProgramW6432 (LLVM\bin inside).
+function Get-NoProgramLlvm {
+    $base = Join-Path $Work 'no-program-llvm'
+    $bin = Join-Path $base 'LLVM\bin'
+    if (-not (Test-Path -LiteralPath (Join-Path $bin 'llvm-dlltool.exe'))) {
+        New-Item -ItemType Directory $bin -Force | Out-Null
+        $tool = Join-Path $bin 'clang.exe'
+        Add-Type -TypeDefinition 'public static class StandIn { public static int Main() { return 0; } }' -Language CSharp -OutputAssembly $tool -OutputType ConsoleApplication
+        Copy-Item -LiteralPath $tool -Destination (Join-Path $bin 'lld-link.exe')
+        Copy-Item -LiteralPath $tool -Destination (Join-Path $bin 'llvm-dlltool.exe')
+    }
+    return $base
+}
+
 # Returns a program's imports as "dll!function, ..." in the order the file lists them (llvm-readobj).
 function Get-Imports([string]$Program) {
     $readobj = Join-Path $env:ProgramW6432 'LLVM\bin\llvm-readobj.exe'
@@ -551,9 +569,22 @@ function Invoke-Case([string]$Folder) {
         }
     }
 
+    $llvmKind = Get-Value $case 'llvm' 'system'
+    $keptW6432 = $null
+    if ($llvmKind -eq 'no-program') {
+        $keptW6432 = $env:ProgramW6432
+        $standIns = Get-NoProgramLlvm
+    } elseif ($llvmKind -ne 'system') { throw "case.txt: unknown llvm '$llvmKind'" }
+
     $lock = $null
     if ((Get-Value $case 'lock-source' 'no') -eq 'yes') { $lock = [IO.File]::Open($source, 'Open', 'ReadWrite', 'None') }
-    try { $run = Invoke-Hidden $compilerCopy $arguments $limit } finally { if ($lock) { $lock.Close() } }
+    try {
+        if ($null -ne $keptW6432) { $env:ProgramW6432 = $standIns }
+        $run = Invoke-Hidden $compilerCopy $arguments $limit
+    } finally {
+        if ($lock) { $lock.Close() }
+        if ($null -ne $keptW6432) { $env:ProgramW6432 = $keptW6432 }
+    }
 
     if ($leftovers) {
         if (Test-Path -LiteralPath $leftovers['ended']) { [void]$reasons.Add('the work folder of a compiler that ended was left in the temporary folder') }

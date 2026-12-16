@@ -74,6 +74,7 @@ Private Declare Function CreateFileW Lib "kernel32" (ByVal lpFileName As LongPtr
 Private Declare Function GetFileSize Lib "kernel32" (ByVal hFile As LongPtr, ByRef lpFileSizeHigh As Long) As Long
 Private Declare Function CloseHandle Lib "kernel32" (ByVal hObject As LongPtr) As Long
 Private Declare Function DeleteFileW Lib "kernel32" (ByVal lpFileName As LongPtr) As Long
+Private Declare Function MoveFileExW Lib "kernel32" (ByVal lpExistingFileName As LongPtr, ByVal lpNewFileName As LongPtr, ByVal dwFlags As Long) As Long
 Private Declare Function FormatMessageW Lib "kernel32" (ByVal dwFlags As Long, ByVal lpSource As LongPtr, ByVal dwMessageId As Long, ByVal dwLanguageId As Long, ByVal lpBuffer As LongPtr, ByVal nSize As Long, ByVal Arguments As LongPtr) As Long
 Private Declare Sub ExitProcess Lib "kernel32" (ByVal uExitCode As Long)
 Private Declare Function ReadFile Lib "kernel32" (ByVal hFile As LongPtr, ByVal lpBuffer As LongPtr, ByVal nNumberOfBytesToRead As Long, ByRef lpNumberOfBytesRead As Long, ByVal lpOverlapped As LongPtr) As Long
@@ -104,6 +105,8 @@ Private Const PLATFORM_PROJECT As String = "win-lib\UBEWin.vbp"
 Private Const PATH_BUFFER As Long = 32768
 
 Private Const CREATE_ALWAYS As Long = 2
+Private Const MOVEFILE_REPLACE_EXISTING As Long = 1
+Private Const MOVEFILE_COPY_ALLOWED As Long = 2
 Private Const CP_ACP As Long = 0
 Private Const CP_UTF8 As Long = 65001
 Private Const HANDLE_FLAG_INHERIT As Long = 1
@@ -371,6 +374,12 @@ End Function
 Public Sub HostDeleteFile(ByVal Path As String)
   Call DeleteFileW(StrPtr(Path))
 End Sub
+
+'Moves a file to Target, replacing a file there, also onto another drive (it is copied then). Returns 0 or the
+'system's error code; Target is untouched when it fails.
+Public Function HostMoveFile(ByVal Source As String, ByVal Target As String) As Long
+  If (MoveFileExW(StrPtr(Source), StrPtr(Target), (MOVEFILE_REPLACE_EXISTING Or MOVEFILE_COPY_ALLOWED)) = 0) Then HostMoveFile = Err.LastDllError
+End Function
 
 'Creates a new, empty folder for temporary files and returns its path with \ at the end ("" when it fails).
 Public Function HostNewTempFolder() As String
