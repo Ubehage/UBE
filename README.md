@@ -30,6 +30,7 @@ The road ahead:
 ### "Hello World!" in UBE
 ```vb
 Option Explicit
+Option Console
 
 Function Main() As Long
   Dim Answer As String
