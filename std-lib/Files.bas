@@ -35,12 +35,14 @@ Private Numbers(1 To 512) As FileNumber
 'PlatformFileOpen takes it). Errors as VB6's (measured 2026-12-15): a number outside 1 to 512 52, one in use
 '55, an empty path 75, a file this program has open already when either Open writes 55 (VB6: File already
 'open; two Opens for Input are no error), else the system's (53 not found, 76 no such folder, 75 a folder or no
-'access, 70 open elsewhere in a way that excludes this, 52 a bad name).
+'access, 70 open elsewhere in a way that excludes this, 52 a bad name). Without memory: error 7, and the number
+'stays closed.
 Public Sub FileOpen(ByVal Path As String, ByVal Mode As Long, ByVal Share As Long, ByVal Number As Long)
   Dim Handle As LongPtr
   Dim Problem As Long
   Dim FullPath As String
 
+  On Error GoTo Failed
   If ((Number < 1) Or (Number > LAST_NUMBER)) Then Err.Raise 52
   If (Numbers(Number).Handle <> 0) Then Err.Raise 55
   If (Len(Path) = 0) Then Err.Raise 75
@@ -62,6 +64,13 @@ Public Sub FileOpen(ByVal Path As String, ByVal Mode As Long, ByVal Share As Lon
     ReDim Numbers(Number).Ahead(0 To (AHEAD_BYTES - 1)) As Byte
     Numbers(Number).IsUtf8 = IsUtf8File(Number)
   End If
+  Exit Sub
+Failed:
+  If (Handle <> 0) Then
+    Call PlatformFileClose(Handle)
+    Numbers(Number).Handle = 0
+  End If
+  Err.Raise Err.Number
 End Sub
 
 'Tells whether a number is open on the file FullPath (compared as text, in any case where the system's names are
@@ -380,10 +389,12 @@ End Function
 'number's file, without its line end (CR LF, LF or CR; owner, 2026-12-15), as UTF-8 or the PC's code page
 '(IsUtf8File); Ctrl-Z and NUL are characters as any other (owner, 2026-12-15). Past the end, error 62 (VB6:
 'Input past end of file); another mode 54 (VB6: Bad file mode).
+'Without memory: error 7 (Size is the array's size as it really is, so nothing is read past its end).
 Public Function FileLineInput(ByVal Number As Long) As String
   Dim Bytes() As Byte
   Dim Used As Long
   Dim Value As Long
+  Dim Size As Long
 
   If Not IsOpenNumber(Number) Then Err.Raise 52
   If (Numbers(Number).Mode <> 1) Then Err.Raise 54
@@ -391,26 +402,38 @@ Public Function FileLineInput(ByVal Number As Long) As String
   If (Value = -2) Then Err.Raise 57
   If (Value < 0) Then Err.Raise 62
   ReDim Bytes(0 To 255) As Byte
+  Size = -1
+  Size = UBound(Bytes)
+  If (Size <> 255) Then Err.Raise 7
   Do While (Value >= 0)
     If (Value = 13) Then
       If (PeekByte(Number) = 10) Then Call NextByte(Number)
       Exit Do
     End If
     If (Value = 10) Then Exit Do
-    If (Used > UBound(Bytes)) Then ReDim Preserve Bytes(0 To ((UBound(Bytes) * 2) + 1)) As Byte
+    If (Used > Size) Then
+      ReDim Preserve Bytes(0 To ((Size * 2) + 1)) As Byte
+      Size = -1
+      Size = UBound(Bytes)
+      If (Size < Used) Then Err.Raise 7
+    End If
     Bytes(Used) = Value
     Used = (Used + 1)
     Value = NextByte(Number)
   Loop
   If (Value = -2) Then Err.Raise 57
-  If (Used > 0) Then FileLineInput = BytesToText(Numbers(Number).IsUtf8, Bytes, Used)
+  If (Used > 0) Then
+    FileLineInput = BytesToText(Numbers(Number).IsUtf8, Bytes, Used)
+    'Used bytes are at least one character: "" is a text that could not be made.
+    If (Len(FileLineInput) = 0) Then Err.Raise 7
+  End If
 End Function
 
 'Returns Used bytes (more than 0) of a line read from a file as text: UTF-8 (each byte of a broken sequence, and
-'a sequence too long for its character, becomes U+FFFD) or, when IsUtf8 is False, the PC's code page.
+'a sequence too long for its character, becomes U+FFFD) or, when IsUtf8 is False, the PC's code page; "" when
+'it cannot be made (no memory; FileLineInput raises 7).
 Private Function BytesToText(ByVal IsUtf8 As Boolean, ByRef Bytes() As Byte, ByVal Used As Long) As String
   Dim Units() As Integer
-  Dim Text As String
   Dim Count As Long
   Dim Index As Long
   Dim Value As Long
@@ -422,12 +445,16 @@ Private Function BytesToText(ByVal IsUtf8 As Boolean, ByRef Bytes() As Byte, ByV
   If Not IsUtf8 Then
     Count = PlatformFromAnsi(VarPtr(Bytes(0)), Used, 0, 0)
     If (Count <= 0) Then Exit Function
-    Text = String$(Count, 0)
-    Call PlatformFromAnsi(VarPtr(Bytes(0)), Used, StrPtr(Text), Count)
-    BytesToText = Text
+    BytesToText = String$(Count, 0)
+    If (Len(BytesToText) <> Count) Then Exit Function
+    Call PlatformFromAnsi(VarPtr(Bytes(0)), Used, StrPtr(BytesToText), Count)
     Exit Function
   End If
   ReDim Units(0 To Used) As Integer
+  Count = -1
+  Count = UBound(Units)
+  If (Count <> Used) Then Exit Function
+  Count = 0
   Do While (Index < Used)
     Start = Index
     Value = Bytes(Index)
@@ -478,9 +505,9 @@ Private Function BytesToText(ByVal IsUtf8 As Boolean, ByRef Bytes() As Byte, ByV
       Count = (Count + 1)
     End If
   Loop
-  Text = String$(Count, 0)
-  Call PlatformCopy(StrPtr(Text), VarPtr(Units(0)), (Count * 2))
-  BytesToText = Text
+  BytesToText = String$(Count, 0)
+  If (Len(BytesToText) <> Count) Then Exit Function
+  Call PlatformCopy(StrPtr(BytesToText), VarPtr(Units(0)), (Count * 2))
 End Function
 
 'EOF(<Number>): True when an Input number's file has nothing more to read.

@@ -1,5 +1,15 @@
 UBE: list of changes, newest first.
 
+- **0.0.218** (2026-12-16): No crash when memory runs out in the library (T38, first part).
+  - `Environ`, `Command` and `Open` on Windows fail with error 7 when there is no memory for their text,
+    instead of copying it to address 0 and crashing.
+  - `Environ` fails with error 7 when Windows has no memory to give it the environment, instead of giving "" as
+    if there were no variables.
+  - `Line Input #`, `Console.ReadLine` and `Format` with numbers and dates check that their buffers and
+    Strings were really made before they copy into them or read from them: without memory the statement
+    fails with error 7.
+  - Self-build 19.5 s.
+
 - **0.0.217** (2026-12-16): Err with Variants, and Format of numbers beyond a Double.
   - A Variant can be the description of `Err.Description = V` and `Err.Raise N, , V`: its text, as in VB6
     (Empty is "", Null is error 94).

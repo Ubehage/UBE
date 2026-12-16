@@ -452,8 +452,8 @@ End Function
 'written (Output, Append) or read and write (Input); 1 lets them do anything (Shared), 2 lets them write only
 '(Lock Read), 3 read only (Lock Write), 4 nothing (Lock Read Write). Returns the file's handle, or 0 with
 'Problem the VB6 error: 53 not found, 76 path not found, 75 access denied or a folder, 70 open elsewhere in a
-'way that excludes this (VB6: Permission denied, measured 2026-12-15), 52 a bad name, 61 disk full, 75 anything
-'else.
+'way that excludes this (VB6: Permission denied, measured 2026-12-15), 52 a bad name, 61 disk full, 7 no memory,
+'75 anything else.
 Public Function PlatformFileOpen(ByRef Path As String, ByVal Kind As Long, ByVal Share As Long, ByRef Problem As Long) As LongPtr
   Dim Access As Long
   Dim Disposition As Long
@@ -464,6 +464,10 @@ Public Function PlatformFileOpen(ByRef Path As String, ByVal Kind As Long, ByVal
 
   Problem = 0
   Text = Path & ChrW$(0)
+  If (Len(Text) <> (Len(Path) + 1)) Then
+    Problem = 7
+    Exit Function
+  End If
   Select Case Kind
     Case 1
       Access = &H80000000
@@ -565,20 +569,24 @@ Public Sub PlatformFileSeek(ByVal Handle As LongPtr, ByVal Offset As LongLong)
 End Sub
 
 'Returns the full path of Path as PlatformFileOpen would open it (from the current folder), "" when it cannot be
-'found out; Files compares the files of two Opens by it.
+'found out; Files compares the files of two Opens by it. Without memory: error 7 (Windows is never given a
+'buffer that is not there).
 Public Function PlatformFullPath(ByRef Path As String) As String
   Dim Text As String
   Dim Result As String
   Dim Count As Long
 
   Text = Path & ChrW$(0)
+  If (Len(Text) <> (Len(Path) + 1)) Then Err.Raise 7
   Count = GetFullPathNameW(StrPtr(Text), 0, 0, 0)
   If (Count <= 0) Then Exit Function
   Result = String$(Count, 0)
+  If (Len(Result) <> Count) Then Err.Raise 7
   Count = GetFullPathNameW(StrPtr(Text), Count, StrPtr(Result), 0)
   If (Count <= 0) Then Exit Function
   If (Count > Len(Result)) Then Exit Function
   PlatformFullPath = Left$(Result, Count)
+  If (Len(PlatformFullPath) <> Count) Then Err.Raise 7
 End Function
 
 'Closes a file opened by PlatformFileOpen.
@@ -587,31 +595,35 @@ Public Sub PlatformFileClose(ByVal Handle As LongPtr)
 End Sub
 
 'Returns the program's environment as Windows keeps it: each variable as "NAME=value" followed by ChrW$(0),
-'in Windows' order, Windows' own hidden ones ("=C:=C:\...") included; "" when Windows gives none.
+'in Windows' order, Windows' own hidden ones ("=C:=C:\...") included; "" when Windows gives none. Without
+'memory: error 7 (the text is made in the result itself, and nothing is copied when it could not be made).
+'GetEnvironmentStringsW makes a copy of the block itself: it gives 0 only when it has no memory for it.
 Public Function PlatformEnvironment() As String
   Dim Block As LongPtr
   Dim Count As LongLong
-  Dim Text As String
 
   Block = GetEnvironmentStringsW()
-  If (Block = 0) Then Exit Function
+  If (Block = 0) Then Err.Raise 7
   'The block ends with an empty variable: two 0 characters in a row.
   Do Until ((PeekInteger(Block + (Count * 2)) = 0) And (PeekInteger(Block + ((Count + 1) * 2)) = 0))
     Count = (Count + 1)
   Loop
   If (Count > 0) Then
-    Text = String$((Count + 1), 0)
-    Call PlatformCopy(StrPtr(Text), Block, ((Count + 1) * 2))
+    PlatformEnvironment = String$((Count + 1), 0)
+    If (Len(PlatformEnvironment) <> (Count + 1)) Then
+      Call FreeEnvironmentStringsW(Block)
+      Err.Raise 7
+    End If
+    Call PlatformCopy(StrPtr(PlatformEnvironment), Block, ((Count + 1) * 2))
   End If
   Call FreeEnvironmentStringsW(Block)
-  PlatformEnvironment = Text
 End Function
 
-'Returns the program's command line as Windows gives it, the program's own name first.
+'Returns the program's command line as Windows gives it, the program's own name first. Without memory: error 7
+'(as PlatformEnvironment).
 Public Function PlatformCommandLine() As String
   Dim Address As LongPtr
   Dim Count As LongLong
-  Dim Text As String
 
   Address = GetCommandLineW()
   If (Address = 0) Then Exit Function
@@ -619,10 +631,10 @@ Public Function PlatformCommandLine() As String
     Count = (Count + 1)
   Loop
   If (Count > 0) Then
-    Text = String$(Count, 0)
-    Call PlatformCopy(StrPtr(Text), Address, (Count * 2))
+    PlatformCommandLine = String$(Count, 0)
+    If (Len(PlatformCommandLine) <> Count) Then Err.Raise 7
+    Call PlatformCopy(StrPtr(PlatformCommandLine), Address, (Count * 2))
   End If
-  PlatformCommandLine = Text
 End Function
 
 'Returns one of the PC's regional settings that Format follows (Formatting), as text; Which is UBE's own number,

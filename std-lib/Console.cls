@@ -49,15 +49,18 @@ Public Sub WriteLine(ByVal Text As String)
   Call StreamWrite(Text, True)
 End Sub
 
-'Reads a line from standard input, without its line end; past the end of the input it is error 62.
+'Reads a line from standard input, without its line end; past the end of the input it is error 62. Without
+'memory: error 7.
 Public Function ReadLine() As String
   Dim Ended As Boolean
-  Dim Line As String
 
   If Not Shown Then Err.Raise 91
-  Line = StreamReadLine(Ended)
+  On Error GoTo Failed
+  ReadLine = StreamReadLine(Ended)
   If Ended Then Err.Raise 62
-  ReadLine = Line
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns True when standard input has nothing more to read; from a console it waits for a line.

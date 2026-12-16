@@ -1021,8 +1021,8 @@ Private Function FormatNumberSection(Section As String, Digits As String, ByVal 
   'Room for every character it can write: the texts, % signs, the point, decimals, whole digits with separators.
   Bound = ((((CacheTextLength + CachePercentCount) + Len(DecimalMark)) + DecimalCount) + (((Last + WholeCount) + 1) * (1 + Len(GroupMark))) + 8)
   If (Bound > OutCapacity) Then
-    OutCapacity = (Bound + 64)
-    ReDim OutBuffer(0 To OutCapacity)
+    ReDim OutBuffer(0 To (Bound + 64))
+    FormatOutMeasure
   End If
   OutLength = 0
   For Index = 0 To (Count - 1)
@@ -1907,12 +1907,19 @@ Private Function FormatDateSection(Section As String, ByVal Number As Double, By
   FormatDateSection = FormatOutString()
 End Function
 
-'Makes room in OutBuffer for Count more characters.
+'Makes room in OutBuffer for Count more characters (without memory there is less: FormatOutString raises 7).
 Private Sub FormatOutRoom(ByVal Count As Long)
   If ((OutLength + Count) > OutCapacity) Then
-    OutCapacity = ((OutLength + Count) + 64)
-    ReDim Preserve OutBuffer(0 To OutCapacity)
+    ReDim Preserve OutBuffer(0 To ((OutLength + Count) + 64))
+    FormatOutMeasure
   End If
+End Sub
+
+'Sets OutCapacity to the last place OutBuffer really has after a ReDim (-1 for none: a ReDim that failed for
+'want of memory leaves it smaller than asked, and the next one tries again).
+Private Sub FormatOutMeasure()
+  OutCapacity = -1
+  OutCapacity = UBound(OutBuffer)
 End Sub
 
 'Writes Count characters of Text from Start into OutBuffer.
@@ -1931,10 +1938,13 @@ Private Sub FormatOutPart(Text As String, ByVal Start As Long, ByVal Count As Lo
   Next Index
 End Sub
 
-'Returns what was written into OutBuffer as a String ("" for nothing).
+'Returns what was written into OutBuffer as a String ("" for nothing). Without memory (OutBuffer could not grow
+'to hold it all, or the String could not be made): error 7, and nothing is read past OutBuffer's end.
 Private Function FormatOutString() As String
   If (OutLength > 0) Then
+    If (OutLength > (OutCapacity + 1)) Then Err.Raise 7
     FormatOutString = String$(OutLength, 0)
+    If (Len(FormatOutString) <> OutLength) Then Err.Raise 7
     Call PlatformCopy(StrPtr(FormatOutString), VarPtr(OutBuffer(0)), (OutLength * 2))
   End If
 End Function

@@ -88,12 +88,13 @@ End Function
 
 'Returns what the program was started with after its own name (VB6: Command, measured 2026-12-13): the rest of
 'the command line, the spaces before it left out and those after it kept; "" when there is none. The name is
-'the first word, or everything up to the next " when it starts with one.
+'the first word, or everything up to the next " when it starts with one. Without memory: error 7.
 Public Function Command() As String
   Dim Text As String
   Dim Position As LongLong
   Dim Code As Long
 
+  On Error GoTo Failed
   Text = PlatformCommandLine()
   Position = 1
   If (Left$(Text, 1) = """") Then
@@ -113,6 +114,9 @@ Public Function Command() As String
     Position = (Position + 1)
   Loop
   Command = Mid$(Text, Position)
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns the RGB value of a color (VB6: RGB, measured 2026-12-16): Red + Green * 256 + Blue * 65536. Each is

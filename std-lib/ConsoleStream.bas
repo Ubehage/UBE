@@ -180,7 +180,7 @@ End Sub
 
 'Reads a line from standard input and returns it without its line end (LF, or CR LF; a CR without an LF after
 'it is part of the line). The last line may have no line end. Past the end of the input Ended is True (the Console
-'raises error 62, VB6's Input past end of file).
+'raises error 62, VB6's Input past end of file). Without memory: error 7 (what was read of the line is gone).
 Public Function StreamReadLine(ByRef Ended As Boolean) As String
   Dim Units(0 To 4095) As Integer
   Dim Used As Long
@@ -191,6 +191,7 @@ Public Function StreamReadLine(ByRef Ended As Boolean) As String
   Dim Finished As Boolean
   Dim PendingReturn As Boolean
 
+  On Error GoTo Failed
   Do
     Code = ConsoleNextCode()
     If (Code < 0) And (Not Got) Then
@@ -227,6 +228,7 @@ Public Function StreamReadLine(ByRef Ended As Boolean) As String
       End If
       If (Used > 0) Then
         Piece = String$(Used, 0)
+        If (Len(Piece) <> Used) Then Err.Raise 7
         Call PlatformCopy(ConsoleAddress(Piece), VarPtr(Units(0)), (Used * 2))
         Line = Line & Piece
         Used = 0
@@ -234,6 +236,9 @@ Public Function StreamReadLine(ByRef Ended As Boolean) As String
     End If
   Loop Until Finished
   StreamReadLine = Line
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns True when standard input has nothing more to read. From a console it waits until a line is typed;
