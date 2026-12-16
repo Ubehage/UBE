@@ -1,5 +1,15 @@
 UBE: list of changes, newest first.
 
+- **0.0.222** (2026-12-17): The String functions pass their errors up (T38, third part: Strings).
+  - With the memory full, `Chr$`, `ChrA$`, `UCase$`, `LCase$`, `Trim$`, `LTrim$`, `RTrim$`, `Hex$`, `Oct$`,
+    `Error$`, `Err.Description`, `StrConv`, `CStr` of a Double, Single, Boolean or Long128, `Str` of every
+    type, and `CDbl`, `CSng` and `Val` of a long number fail with error 7. Before, they gave "" (or a wrong
+    number) and only set Err.
+  - `IsNumeric` of a long number fails with error 7 when there is no memory to tell.
+  - `Split` passes up the errors of its delimiter (94 for Null, as in VB6) and of its parts; before, it gave
+    the whole text as one part. Its positions are 64-bit, so a text over 2^31 characters is cut right.
+  - Self-build 19.6 s.
+
 - **0.0.221** (2026-12-16): Recording `LastError` costs less (T39).
   - 0.0.220 made programs up to 15% bigger: it recorded `LastError` with a call of its own in every error exit,
     and the compiler took those calls for ones that may raise, so it kept a check after every call it could

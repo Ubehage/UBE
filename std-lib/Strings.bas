@@ -8,10 +8,12 @@ Attribute VB_Name = "Strings"
 Option Explicit
 
 'A whole number of any size for StringReadFloat: Limbs(0) holds its lowest 16 bits; Count limbs are used (0
-'for zero).
+'for zero). Failed: a ReDim of its limbs failed without memory (StringBigSet, StringBigCopy, StringBigReserve),
+'so its value is wrong; it stays set, and what is worked out from it is thrown away (error 7, T38).
 Private Type StringBig
   Limbs() As Long
   Count As Long
+  Failed As Boolean
 End Type
 
 'Blocks of short Strings given back, kept to be used again (a block from the system costs more than the work
@@ -202,7 +204,9 @@ Private Function StringFromLong128(ByVal Number As Long128) As LongPtr
   Dim Index As Long
 
   If ((Number >= (-9223372036854775807 - 1)) And (Number <= 9223372036854775807)) Then
+    'StringFromWhole's error 7 skips only this statement: its 0 says it (it gives one digit at least).
     StringFromLong128 = StringFromWhole(Number)
+    If (StringFromLong128 = 0) Then Err.Raise 7
     Exit Function
   End If
   'The remainders keep the sign of Number, so the smallest Long128 needs no negation.
@@ -318,7 +322,9 @@ End Function
 'error 5 (VB6 for -1 and 256). Without memory: error 7.
 Private Function StringChr(ByVal Code As LongLong) As LongPtr
   If ((Code < 0) Or (Code > 65535)) Then Err.Raise 5
+  'StringChrW's error 7 skips only this statement: its 0 says it (its 5 cannot happen here).
   StringChr = StringChrW(Code)
+  If (StringChr = 0) Then Err.Raise 7
 End Function
 
 'Returns a String of the character that the byte Code, 0 to 255, is in Windows-1252 (ChrA$, UBE's own: VB6's
@@ -327,7 +333,9 @@ End Function
 'error 7.
 Private Function StringChrA(ByVal Code As LongLong) As LongPtr
   If ((Code < 0) Or (Code > 255)) Then Err.Raise 5
+  'StringChrW's error 7 skips only this statement: its 0 says it (its 5 cannot happen here).
   StringChrA = StringChrW(StringAnsiUnit(Code))
+  If (StringChrA = 0) Then Err.Raise 7
 End Function
 
 'Returns the byte, 0 to 255, that the first character of Text is in Windows-1252 (AscA, UBE's own: VB6's Asc
@@ -744,14 +752,17 @@ End Function
 'Returns Text in upper case (VB6: UCase$), unit by unit as StringUpperUnit maps it. Without memory: error 7.
 Private Function StringUpperCase(ByVal Text As LongPtr) As LongPtr
   StringUpperCase = StringCaseMap(Text, True)
+  If ((StringUpperCase = 0) And (Text <> 0)) Then Err.Raise 7
 End Function
 
 'Returns Text in lower case (VB6: LCase$), unit by unit as StringLowerUnit maps it. Without memory: error 7.
 Private Function StringLowerCase(ByVal Text As LongPtr) As LongPtr
   StringLowerCase = StringCaseMap(Text, False)
+  If ((StringLowerCase = 0) And (Text <> 0)) Then Err.Raise 7
 End Function
 
-'Returns a copy of Text with each UTF-16 unit in upper case (Upper) or lower case. Without memory: error 7.
+'Returns a copy of Text with each UTF-16 unit in upper case (Upper) or lower case. Without memory for a Text
+'that is not "": 0 (the caller raises error 7, as for StringMake).
 Private Function StringCaseMap(ByVal Text As LongPtr, ByVal Upper As Boolean) As LongPtr
   Dim Result As LongPtr
   Dim Length As LongLong
@@ -760,7 +771,9 @@ Private Function StringCaseMap(ByVal Text As LongPtr, ByVal Upper As Boolean) As
   Dim Mapped As Long
 
   If (Text = 0) Then Exit Function
-  Result = StringCopy(Text)
+  Result = StringMake(StringLength(Text))
+  If (Result = 0) Then Exit Function
+  Call PlatformCopy(Result, Text, (StringLength(Text) * 2))
   Length = StringLength(Result)
   For Index = 0 To (Length - 1)
     Code = StringUnitAt(Result, Index)
@@ -1343,23 +1356,32 @@ End Function
 'Returns Text without the spaces at both ends (VB6: Trim$): U+0020 and the ideographic space U+3000, not tabs
 '(VB6, measured 2026-12-12). Without memory: error 7.
 Private Function StringTrimSpaces(ByVal Text As LongPtr) As LongPtr
-  StringTrimSpaces = StringTrimEnds(Text, True, True)
+  Dim Fault As Long
+
+  StringTrimSpaces = StringTrimEnds(Text, True, True, Fault)
+  If (Fault <> 0) Then Err.Raise Fault
 End Function
 
 'Returns Text without the spaces at its start (VB6: LTrim$; spaces as StringTrimSpaces). Without memory:
 'error 7.
 Private Function StringTrimSpacesStart(ByVal Text As LongPtr) As LongPtr
-  StringTrimSpacesStart = StringTrimEnds(Text, True, False)
+  Dim Fault As Long
+
+  StringTrimSpacesStart = StringTrimEnds(Text, True, False, Fault)
+  If (Fault <> 0) Then Err.Raise Fault
 End Function
 
 'Returns Text without the spaces at its end (VB6: RTrim$; spaces as StringTrimSpaces). Without memory: error 7.
 Private Function StringTrimSpacesEnd(ByVal Text As LongPtr) As LongPtr
-  StringTrimSpacesEnd = StringTrimEnds(Text, False, True)
+  Dim Fault As Long
+
+  StringTrimSpacesEnd = StringTrimEnds(Text, False, True, Fault)
+  If (Fault <> 0) Then Err.Raise Fault
 End Function
 
 'Returns Text without the spaces (U+0020 and U+3000) at its start (AtStart) and its end (AtEnd). Without
-'memory: error 7.
-Private Function StringTrimEnds(ByVal Text As LongPtr, ByVal AtStart As Boolean, ByVal AtEnd As Boolean) As LongPtr
+'memory: 0 with Fault 7 (the caller raises it; 0 alone is also "", all spaces).
+Private Function StringTrimEnds(ByVal Text As LongPtr, ByVal AtStart As Boolean, ByVal AtEnd As Boolean, ByRef Fault As Long) As LongPtr
   Dim First As LongLong
   Dim Last As LongLong
   Dim Code As Long
@@ -1381,7 +1403,7 @@ Private Function StringTrimEnds(ByVal Text As LongPtr, ByVal AtStart As Boolean,
   End If
   If (Last < First) Then Exit Function
   StringTrimEnds = StringPart(Text, First, ((Last - First) + 1))
-  If (StringTrimEnds = 0) Then Err.Raise 7
+  If (StringTrimEnds = 0) Then Fault = 7
 End Function
 
 'Returns a String of Count spaces (VB6: Space$). A count below 0 is error 5 (VB6). Without memory: error 7.
@@ -1673,13 +1695,17 @@ End Function
 'Limit of 0 give an array without elements (LBound 0, UBound -1), but an empty Delimiter always gives one
 'part, the whole text. The lower bound is 0 also under Option Base 1 (VB6). Limit below -1 or a Compare other
 'than vbBinaryCompare: error 5, checked before the delimiter is read (a Null delimiter is error 94 after it).
+'Every error after that reaches the caller's statement (T38): the delimiter's (94 for Null, 13 for what is no
+'text), no memory (7), more parts than a Long holds (6). Positions are LongLong, so a text past 2^31
+'characters is cut right.
 Public Function Split(ByVal Expression As String, Optional ByVal Delimiter As Variant, Optional ByVal Limit As Long = -1, Optional ByVal Compare As Long = 0) As String()
   Dim Separator As String
-  Dim Length As Long
+  Dim Length As LongLong
   Dim Count As Long
-  Dim Found As Long
+  Dim Found As LongLong
 
   If ((Limit < -1) Or (Compare <> 0)) Then Err.Raise 5
+  On Error GoTo Failed
   If IsMissing(Delimiter) Then Separator = " " Else Separator = Delimiter
   Length = Len(Separator)
   If (Length = 0) Then
@@ -1696,15 +1722,19 @@ Public Function Split(ByVal Expression As String, Optional ByVal Delimiter As Va
   End If
   ReDim Split(0 To (Count - 1))
   If (Count > 0) Then Call StringSplitFill(Split, Expression, Separator, Count)
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Fills Parts (0 to Count - 1) with the pieces of Text between the first Count - 1 Separators, the last piece
-'holding the rest of Text (Split).
+'holding the rest of Text (Split). Without memory: error 7, for Split's statement.
 Private Sub StringSplitFill(Parts() As String, ByVal Text As String, ByVal Separator As String, ByVal Count As Long)
   Dim Index As Long
-  Dim Start As Long
-  Dim Found As Long
+  Dim Start As LongLong
+  Dim Found As LongLong
 
+  On Error GoTo Failed
   Start = 1
   For Index = 0 To (Count - 2)
     Found = InStr(Start, Text, Separator)
@@ -1712,6 +1742,9 @@ Private Sub StringSplitFill(Parts() As String, ByVal Text As String, ByVal Separ
     Start = (Found + Len(Separator))
   Next Index
   Parts(Count - 1) = Mid$(Text, Start)
+  Exit Sub
+Failed:
+  Err.Raise Err.Number
 End Sub
 
 'Returns the hex digits of a whole number (VB6: Hex$), upper case, without leading zeros ("0" for 0). A negative
@@ -1719,17 +1752,19 @@ End Sub
 'or calculated (owner, 2026-12-10). Without memory: error 7.
 Private Function StringHex(ByVal Number As LongLong, ByVal Bits As LongLong) As LongPtr
   StringHex = StringDigitsInBase(Number, Bits, 16)
+  If (StringHex = 0) Then Err.Raise 7
 End Function
 
 'Returns the octal digits of a whole number (VB6: Oct$), as StringHex does the hex digits: a negative number
 'shows Bits bits in two's complement (Oct$ of an Integer -1 is "177777", of a LongLong -1 22 digits).
 Private Function StringOct(ByVal Number As LongLong, ByVal Bits As LongLong) As LongPtr
   StringOct = StringDigitsInBase(Number, Bits, 8)
+  If (StringOct = 0) Then Err.Raise 7
 End Function
 
 'Returns the digits of a whole number in Base (8 or 16), for StringHex and StringOct: upper case, without
 'leading zeros ("0" for 0); a negative number shows Bits bits (8, 16, 32 or 64) in two's complement. Without
-'memory: error 7.
+'memory: 0 (the caller raises error 7, as for StringMake; a result has one digit at least).
 Private Function StringDigitsInBase(ByVal Number As LongLong, ByVal Bits As LongLong, ByVal Base As Long) As LongPtr
   Dim Digits(0 To 21) As Integer
   Dim Units(0 To 21) As Integer
@@ -1763,7 +1798,7 @@ Private Function StringDigitsInBase(ByVal Number As LongLong, ByVal Bits As Long
     Units(Count - 1 - Index) = Digits(Index)
   Next Index
   Text = StringMake(Count)
-  If (Text = 0) Then Err.Raise 7
+  If (Text = 0) Then Exit Function
   Call PlatformCopy(Text, VarPtr(Units(0)), (Count * 2))
   StringDigitsInBase = Text
 End Function
@@ -1772,15 +1807,17 @@ End Function
 'two's complement (32 digits). Without memory: error 7.
 Private Function StringHexLong128(ByVal Number As Long128) As LongPtr
   StringHexLong128 = StringDigitsInBaseLong128(Number, 16)
+  If (StringHexLong128 = 0) Then Err.Raise 7
 End Function
 
 'Returns the octal digits of a Long128 (Oct$ of one): a negative one shows its 128 bits (43 digits).
 Private Function StringOctLong128(ByVal Number As Long128) As LongPtr
   StringOctLong128 = StringDigitsInBaseLong128(Number, 8)
+  If (StringOctLong128 = 0) Then Err.Raise 7
 End Function
 
 'Returns the digits of a Long128 in Base (8 or 16), as StringDigitsInBase does in 64 bits; a negative number
-'shows 128 bits in two's complement. Without memory: error 7.
+'shows 128 bits in two's complement. Without memory: 0 (the caller raises error 7).
 Private Function StringDigitsInBaseLong128(ByVal Number As Long128, ByVal Base As Long) As LongPtr
   Dim Digits(0 To 42) As Integer
   Dim Units(0 To 42) As Integer
@@ -1806,7 +1843,7 @@ Private Function StringDigitsInBaseLong128(ByVal Number As Long128, ByVal Base A
     Units(Count - 1 - Index) = Digits(Index)
   Next Index
   Text = StringMake(Count)
-  If (Text = 0) Then Err.Raise 7
+  If (Text = 0) Then Exit Function
   Call PlatformCopy(Text, VarPtr(Units(0)), (Count * 2))
   StringDigitsInBaseLong128 = Text
 End Function
@@ -1821,15 +1858,20 @@ Private Function StringErrorOf(ByVal Number As LongLong) As String
   ElseIf (Number > 0) Then
     StringErrorOf = StringErrorText(Number)
   End If
+  'Every number but 0 has a text: "" means a copy or StringErrorText failed without memory (its error 7
+  'skipped only the statement).
+  If ((Number <> 0) And (Len(StringErrorOf) = 0)) Then Err.Raise 7
 End Function
 
 'Returns the standard text of an error number (VB6's texts, measured 2026-12-10 for 1 to 65535): "" for 0,
 '"Automation error" below 0, "Application-defined or object-defined error" for a number without a text of its
-'own (Err.Description; owner, 2026-12-10: the text matches the number).
+'own (Err.Description; owner, 2026-12-10: the text matches the number). Without memory: error 7 (each store
+'below copies its text, and its error 7 skips only that statement; every number but 0 has a text).
 Private Function StringErrorText(ByVal Number As LongLong) As String
   If (Number = 0) Then Exit Function
   If (Number < 0) Then
     StringErrorText = "Automation error"
+    If (Len(StringErrorText) = 0) Then Err.Raise 7
     Exit Function
   End If
   Select Case Number
@@ -2010,6 +2052,7 @@ Private Function StringErrorText(ByVal Number As LongLong) As String
     Case Else
       StringErrorText = "Application-defined or object-defined error"
   End Select
+  If (Len(StringErrorText) = 0) Then Err.Raise 7
 End Function
 
 'Returns the Long a String reads as (VB6: CLng of a String), by the rules of StringToWhole, the same on every
@@ -2455,16 +2498,20 @@ Private Function StringDigitAt(ByVal Text As LongPtr, ByVal IntStart As LongLong
 End Function
 
 'Returns a Double as a new String as VB6's CStr and & write it (StringFromFloat, 15 significant digits).
+'Without memory: error 7 (StringFromFloat's skips only the statement; its text is never "").
 Private Function StringFromDouble(ByVal Number As Double) As LongPtr
   StringFromDouble = StringFromFloat(Number, 15)
+  If (StringFromDouble = 0) Then Err.Raise 7
 End Function
 
 'Returns a Single as a new String as VB6's CStr and & write it (StringFromFloat, 7 significant digits).
+'Without memory: error 7, as StringFromDouble.
 Private Function StringFromSingle(ByVal Number As Single) As LongPtr
   Dim Wide As Double
 
   Wide = Number
   StringFromSingle = StringFromFloat(Wide, 7)
+  If (StringFromSingle = 0) Then Err.Raise 7
 End Function
 
 'Returns a floating-point number as a new String the way VB6 writes it (measured 2026-12-10), but always with
@@ -3072,10 +3119,12 @@ Private Function StringToDouble(ByVal Text As LongPtr) As Double
 End Function
 
 'Tells whether a String reads as a number (StringToDouble's rules, without raising: Variants.bas, IsNumeric).
+'Without memory to tell (a long number is read with big numbers): error 7.
 Public Function StringIsNumber(ByVal Text As String) As Boolean
   Dim Fault As Long
 
   Call StringReadFloat(StrPtr(Text), 53, -1074, 1023, Fault)
+  If (Fault = 7) Then Err.Raise 7
   StringIsNumber = (Fault = 0)
 End Function
 
@@ -3140,53 +3189,69 @@ Public Function StrConv(ByVal Text As String, ByVal Conversion As Long, Optional
     If (Len(Result) <> Count) Then Err.Raise 7
     Call PlatformFromAnsi(StrPtr(Text), Bytes, StrPtr(Result), Count)
   End If
+  'Result is not "" here: a copy that failed without memory left "".
   StrConv = Result
+  If (Len(StrConv) = 0) Then Err.Raise 7
 End Function
+
+'In the Str routines below, a statement that fails without memory (a copy, CStr, &) is skipped and leaves "":
+'as no text they give is "", that "" is raised as error 7.
 
 'Returns a whole number as Str writes it: a space before a number that is not below 0, else its minus sign.
 Public Function Str(ByVal Number As LongLong) As String
   If (Number >= 0) Then Str = " " & CStr(Number) Else Str = CStr(Number)
+  If (Len(Str) = 0) Then Err.Raise 7
 End Function
 
 'Returns a Long128 as Str writes it, as Str does a whole number.
 Private Function StringStrLong128(ByVal Number As Long128) As String
   If (Number >= 0) Then StringStrLong128 = " " & CStr(Number) Else StringStrLong128 = CStr(Number)
+  If (Len(StringStrLong128) = 0) Then Err.Raise 7
 End Function
 
 'Returns a Double as Str writes it (StringStrText).
 Private Function StringStrDouble(ByVal Number As Double) As String
   StringStrDouble = StringStrText(CStr(Number))
+  If (Len(StringStrDouble) = 0) Then Err.Raise 7
 End Function
 
 'Returns a Single as Str writes it (StringStrText).
 Private Function StringStrSingle(ByVal Number As Single) As String
   StringStrSingle = StringStrText(CStr(Number))
+  If (Len(StringStrSingle) = 0) Then Err.Raise 7
 End Function
 
 'Returns a Currency as Str writes it (StringStrText): " 1.5", "-.0001" (VB6, measured 2026-12-11).
 Private Function StringStrCurrency(ByVal Number As Currency) As String
   StringStrCurrency = StringStrText(CStr(Number))
+  If (Len(StringStrCurrency) = 0) Then Err.Raise 7
 End Function
 
 'Returns a Boolean as CStr writes it, "True" for any value but 0, else "False" (VB6), as a new String.
+'Without memory: error 7.
 Private Function StringFromBoolean(ByVal Value As LongLong) As LongPtr
   Dim Text As String
 
   If (Value <> 0) Then Text = "True" Else Text = "False"
   StringFromBoolean = StringCopy(StrPtr(Text))
+  If (StringFromBoolean = 0) Then Err.Raise 7
 End Function
 
 'Returns True or False as Str writes it: "True" or "False" (VB6).
 Private Function StringStrBoolean(ByVal Value As Boolean) As String
   If Value Then StringStrBoolean = "True" Else StringStrBoolean = "False"
+  If (Len(StringStrBoolean) = 0) Then Err.Raise 7
 End Function
 
 'Returns a floating-point number's CStr text as Str writes it: a space before a number that is not below 0
-'(also -0, which CStr writes as 0), and no 0 before the point (" .5", "-.5").
+'(also -0, which CStr writes as 0), and no 0 before the point (" .5", "-.5"). Its tests make no String, so
+'they cannot fail without memory and take the wrong branch; the text it gives is "" then (the caller raises
+'error 7).
 Private Function StringStrText(ByVal Text As String) As String
-  If (Left$(Text, 1) = "-") Then
-    If (Left$(Text, 3) = "-0.") Then StringStrText = "-" & Mid$(Text, 3) Else StringStrText = Text
-  ElseIf (Left$(Text, 2) = "0.") Then
+  If (Len(Text) = 0) Then Exit Function
+  If (AscW(Text) = 45) Then
+    If (InStr(Text, "-0.") = 1) Then StringStrText = "-" & Mid$(Text, 3) Else StringStrText = Text
+  ElseIf (InStr(Text, "0.") = 1) Then
     StringStrText = " " & Mid$(Text, 2)
   Else
     StringStrText = " " & Text
@@ -3377,9 +3442,9 @@ End Function
 
 'Reads a String as a floating-point number (StringToDouble's rules) of Precision bits whose lowest bit is never
 'below 2^Lowest and whose highest is at most 2^Highest. Returns it as the Double it is exactly, or sets Fault
-'to 13 or 6. Digits below 2^53 (2^24 for a Single) with a power of ten up to 22 (10) are worked out with one
-'exact multiplication or division, which IEEE rounds right; any other number with big whole numbers
-'(StringNearestBinary), its digits read a second time.
+'to 13 or 6, or to 7 without memory for its big numbers. Digits below 2^53 (2^24 for a Single) with a power of
+'ten up to 22 (10) are worked out with one exact multiplication or division, which IEEE rounds right; any other
+'number with big whole numbers (StringNearestBinary), its digits read a second time.
 Private Function StringReadFloat(ByVal Text As LongPtr, ByVal Precision As Long, ByVal Lowest As Long, ByVal Highest As Long, ByRef Fault As Long) As Double
   Dim First As LongLong
   Dim Last As LongLong
@@ -3538,7 +3603,11 @@ Private Function StringReadFloat(ByVal Text As LongPtr, ByVal Precision As Long,
         Exponent = (Exponent - 1)
       End If
     End If
-    If Not StringNearestBinary(Whole, Exponent, Precision, Lowest, Mantissa, Power) Then Exit Function
+    If Whole.Failed Then
+      Fault = 7
+      Exit Function
+    End If
+    If Not StringNearestBinary(Whole, Exponent, Precision, Lowest, Mantissa, Power, Fault) Then Exit Function
     If ((StringBigBits(Mantissa) + Power - 1) > Highest) Then
       Fault = 6
       Exit Function
@@ -3551,8 +3620,8 @@ End Function
 
 'Works out the nearest number Mantissa * 2^Power to Whole * 10^Exponent with at most Precision bits, halves to
 'even; Power is never below Lowest (smaller numbers lose bits, as IEEE's subnormal numbers do). Returns False
-'when it rounds to zero.
-Private Function StringNearestBinary(Whole As StringBig, ByVal Exponent As Long, ByVal Precision As Long, ByVal Lowest As Long, Mantissa As StringBig, ByRef Power As Long) As Boolean
+'when it rounds to zero, or with Fault 7 when a big number failed without memory (StringBig's Failed).
+Private Function StringNearestBinary(Whole As StringBig, ByVal Exponent As Long, ByVal Precision As Long, ByVal Lowest As Long, Mantissa As StringBig, ByRef Power As Long, ByRef Fault As Long) As Boolean
   Dim Top As StringBig
   Dim Bottom As StringBig
   Dim Scaled As StringBig
@@ -3566,6 +3635,10 @@ Private Function StringNearestBinary(Whole As StringBig, ByVal Exponent As Long,
   For Index = 1 To Abs(Exponent)
     If (Exponent > 0) Then Call StringBigMultiplySmall(Top, 10) Else Call StringBigMultiplySmall(Bottom, 10)
   Next Index
+  If (Top.Failed Or Bottom.Failed) Then
+    Fault = 7
+    Exit Function
+  End If
   'A first guess of the power of two that leaves Precision bits, then at most one step up.
   Power = (StringBigBits(Top) - StringBigBits(Bottom) - Precision)
   If (Power < Lowest) Then Power = Lowest
@@ -3574,6 +3647,10 @@ Private Function StringNearestBinary(Whole As StringBig, ByVal Exponent As Long,
     Call StringBigCopy(Divisor, Bottom)
     If (Power > 0) Then Call StringBigShiftLeft(Divisor, Power) Else Call StringBigShiftLeft(Scaled, -Power)
     Call StringBigDivide(Scaled, Divisor, Mantissa, Rest)
+    If (Scaled.Failed Or Divisor.Failed Or Mantissa.Failed Or Rest.Failed) Then
+      Fault = 7
+      Exit Function
+    End If
     If (StringBigBits(Mantissa) <= Precision) Then Exit Do
     Power = (Power + 1)
   Loop
@@ -3586,6 +3663,10 @@ Private Function StringNearestBinary(Whole As StringBig, ByVal Exponent As Long,
       Call StringBigShiftRightOne(Mantissa)
       Power = (Power + 1)
     End If
+  End If
+  If (Rest.Failed Or Mantissa.Failed) Then
+    Fault = 7
+    Exit Function
   End If
   StringNearestBinary = (Mantissa.Count > 0)
 End Function
@@ -3614,32 +3695,57 @@ Private Function StringBigToDouble(Mantissa As StringBig, ByVal Power As Long) A
   StringBigToDouble = Result
 End Function
 
-'Sets a big number to a small one (0 to 65535).
+'Sets a big number to a small one (0 to 65535). Without memory for its limbs: Failed.
 Private Sub StringBigSet(Number As StringBig, ByVal Value As Long)
   ReDim Number.Limbs(0 To 7) As Long
+  If (StringBigRoom(Number) < 8) Then
+    Number.Failed = True
+    Number.Count = 0
+    Exit Sub
+  End If
   Number.Limbs(0) = Value
   If (Value = 0) Then Number.Count = 0 Else Number.Count = 1
 End Sub
 
-'Copies a big number.
+'Copies a big number, and its Failed mark. Without memory for its limbs: Failed.
 Private Sub StringBigCopy(Target As StringBig, Source As StringBig)
   Dim Index As Long
 
+  If Source.Failed Then Target.Failed = True
   If (Source.Count = 0) Then
     Call StringBigSet(Target, 0)
     Exit Sub
   End If
   ReDim Target.Limbs(0 To (Source.Count - 1)) As Long
+  If (StringBigRoom(Target) < Source.Count) Then
+    Target.Failed = True
+    Target.Count = 0
+    Exit Sub
+  End If
   For Index = 0 To (Source.Count - 1)
     Target.Limbs(Index) = Source.Limbs(Index)
   Next Index
   Target.Count = Source.Count
 End Sub
 
-'Makes room for Count limbs, keeping those there.
+'Makes room for Count limbs, keeping those there. Without memory for them: Failed (the callers' stores past
+'the end then fail with error 9 inside, harmless: the number is thrown away).
 Private Sub StringBigReserve(Number As StringBig, ByVal Count As Long)
-  If (Count > (UBound(Number.Limbs) + 1)) Then ReDim Preserve Number.Limbs(0 To (Count + 15)) As Long
+  If (Count > StringBigRoom(Number)) Then
+    ReDim Preserve Number.Limbs(0 To (Count + 15)) As Long
+    If (StringBigRoom(Number) < Count) Then Number.Failed = True
+  End If
 End Sub
+
+'Returns how many limbs a big number has room for: 0 when its array has none (also after a ReDim that failed
+'without memory; UBound's error 9 there skips only its own statement).
+Private Function StringBigRoom(Number As StringBig) As Long
+  Dim Last As Long
+
+  Last = -1
+  Last = UBound(Number.Limbs)
+  StringBigRoom = (Last + 1)
+End Function
 
 'Multiplies a big number by a small one (0 to 32767).
 Private Sub StringBigMultiplySmall(Number As StringBig, ByVal Factor As Long)
