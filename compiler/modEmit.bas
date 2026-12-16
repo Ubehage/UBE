@@ -6,8 +6,10 @@ Attribute VB_Name = "modEmit"
 'and the routines of Peek and Poke: i64 @ube.memory.read<bits>(i64 address, i64 0, ptr ok) and
 '@ube.memory.write<bits>(i64 address, i64 value, ptr ok) for 8, 16, 32 and 64 bits, which store 0 at ok
 'instead of failing when there is no memory at the address, or none that may be written; and for large
-'arrays ptr @ube.heap.allocate(i64 bytes), which gives memory that is all 0 or null, @ube.heap.free(ptr), and
-'@ube.exit(i32 code), which ends the program.
+'arrays ptr @ube.heap.allocate(i64 bytes), which gives memory that is all 0 or null, @ube.heap.free(ptr),
+'ptr @ube.heap.reallocate(ptr, i64 bytes), which gives the block that size, where it is or moved, with any new
+'bytes 0, or null leaving it as it was, i64 @ube.heap.size(ptr), the size a block was last given (0 when unknown),
+'and @ube.exit(i32 code), which ends the program.
 'Every procedure gets the thread's context as its hidden first parameter (%ctx). Whole numbers are carried
 'as i128 and worked out in 64 bits with overflow checks. Each statement has its own exit: a run-time error stores its number
 'in the context and jumps there, so the statement is abandoned and the next one runs.
@@ -2252,10 +2254,41 @@ Private Sub EmitArrayRoutines(State As EmitState)
   AddLine State, "  %headdims = mul i64 %dims, 16"
   AddLine State, "  %head = add i64 %headdims, 48"
   AddLine State, "  %all = add i64 %head, %databytes"
-  AddLine State, "  %block = call ptr @ube.heap.allocate(i64 %all)"
-  AddLine State, "  %got = icmp ne ptr %block, null"
+  AddLine State, "  br i1 %keep, label %growcheck, label %fresh"
+  'Preserve that keeps or adds elements keeps the old block when it has room, else resizes it (its new bytes
+  'all 0) to half as much again as it had, or failing that to just enough, so adding one element at a time
+  'takes time in step with the number of elements (1,280,000 Longs and Strings: 3.2 s with just enough each
+  'time, measured 2026-12-16, as blocks over 512 KB move every time; VB6 1.6 s). The bytes after a block's
+  'elements are always 0: no block is written past its elements. Fewer elements are copied into a new block,
+  'because the caller gives back the Strings of the dropped ones from the old block first.
+  AddLine State, "growcheck:"
+  AddLine State, "  %growtotalp = getelementptr i8, ptr %old, i64 8"
+  AddLine State, "  %growtotal = load i64, ptr %growtotalp"
+  AddLine State, "  %grows = icmp uge i64 %t64, %growtotal"
+  AddLine State, "  br i1 %grows, label %roomcheck, label %fresh"
+  AddLine State, "roomcheck:"
+  AddLine State, "  %room = call i64 @ube.heap.size(ptr %old)"
+  AddLine State, "  %hasroom = icmp ule i64 %all, %room"
+  AddLine State, "  br i1 %hasroom, label %fill, label %regrow"
+  AddLine State, "regrow:"
+  AddLine State, "  %roomhalf = lshr i64 %room, 1"
+  AddLine State, "  %roommore = add i64 %room, %roomhalf"
+  AddLine State, "  %roomwide = icmp ugt i64 %roommore, %all"
+  AddLine State, "  %ask = select i1 %roomwide, i64 %roommore, i64 %all"
+  AddLine State, "  %moved = call ptr @ube.heap.reallocate(ptr %old, i64 %ask)"
+  AddLine State, "  %regot = icmp ne ptr %moved, null"
+  AddLine State, "  br i1 %regot, label %fill, label %regrowjust"
+  AddLine State, "regrowjust:"
+  AddLine State, "  %justmoved = call ptr @ube.heap.reallocate(ptr %old, i64 %all)"
+  AddLine State, "  %justgot = icmp ne ptr %justmoved, null"
+  AddLine State, "  br i1 %justgot, label %fill, label %nomemory"
+  AddLine State, "fresh:"
+  AddLine State, "  %new = call ptr @ube.heap.allocate(i64 %all)"
+  AddLine State, "  %got = icmp ne ptr %new, null"
   AddLine State, "  br i1 %got, label %fill, label %nomemory"
   AddLine State, "fill:"
+  AddLine State, "  %block = phi ptr [ %old, %roomcheck ], [ %moved, %regrow ], [ %justmoved, %regrowjust ], [ %new, %fresh ]"
+  AddLine State, "  %grown = phi i1 [ true, %roomcheck ], [ true, %regrow ], [ true, %regrowjust ], [ false, %fresh ]"
   AddLine State, "  store i64 %dims, ptr %block"
   AddLine State, "  %totalp = getelementptr i8, ptr %block, i64 8"
   AddLine State, "  store i64 %t64, ptr %totalp"
@@ -2288,7 +2321,9 @@ Private Sub EmitArrayRoutines(State As EmitState)
   AddLine State, "  store i64 %fnext, ptr %i"
   AddLine State, "  br label %fillloop"
   AddLine State, "copy:"
-  AddLine State, "  br i1 %keep, label %copyold, label %done"
+  AddLine State, "  %notgrown = xor i1 %grown, true"
+  AddLine State, "  %copies = and i1 %keep, %notgrown"
+  AddLine State, "  br i1 %copies, label %copyold, label %done"
   AddLine State, "copyold:"
   AddLine State, "  %oldtotalp = getelementptr i8, ptr %old, i64 8"
   AddLine State, "  %oldtotal = load i64, ptr %oldtotalp"

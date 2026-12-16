@@ -180,7 +180,7 @@ Private Function LibraryIR() As String
 End Function
 
 'Returns the IR of the routines for arrays' memory (modEmit): take memory from the process heap, all 0 (null
-'when there is none), give it back, and end the program. The process heap is about 100 times faster than
+'when there is none), resize it (new bytes 0), give it back, and end the program. The process heap is about 100 times faster than
 'VirtualAlloc for small blocks (31 ns against 3.2 microseconds, measured 2026-12-10), which every ReDim paid, and
 'it takes no 64 KB of address space per block; a large block is still given as fresh pages, not written (1 GB
 'all 0 as fast as VirtualAlloc). A program that has no dynamic or large array does not call them, so LLVM
@@ -190,11 +190,24 @@ Private Function HeapIR() As String
 
   Text = vbLf & "declare dllimport ptr @GetProcessHeap() nounwind" & vbLf
   Text = Text & "declare dllimport ptr @HeapAlloc(ptr, i32, i64) nounwind" & vbLf
-  Text = Text & "declare dllimport i32 @HeapFree(ptr, i32, ptr) nounwind" & vbLf & vbLf
+  Text = Text & "declare dllimport i32 @HeapFree(ptr, i32, ptr) nounwind" & vbLf
+  Text = Text & "declare dllimport ptr @HeapReAlloc(ptr, i32, ptr, i64) nounwind" & vbLf
+  Text = Text & "declare dllimport i64 @HeapSize(ptr, i32, ptr) nounwind" & vbLf & vbLf
   'HEAP_ZERO_MEMORY (8).
   Text = Text & "define internal ptr @ube.heap.allocate(i64 %bytes) nounwind {" & vbLf & "entry:" & vbLf
   Text = Text & "  %heap = call ptr @GetProcessHeap()" & vbLf
   Text = Text & "  %memory = call ptr @HeapAlloc(ptr %heap, i32 8, i64 %bytes)" & vbLf & "  ret ptr %memory" & vbLf & "}" & vbLf & vbLf
+  'HeapReAlloc with HEAP_ZERO_MEMORY gives the added bytes 0 and leaves the block as it was when it fails.
+  Text = Text & "define internal ptr @ube.heap.reallocate(ptr %memory, i64 %bytes) nounwind {" & vbLf & "entry:" & vbLf
+  Text = Text & "  %heap = call ptr @GetProcessHeap()" & vbLf
+  Text = Text & "  %moved = call ptr @HeapReAlloc(ptr %heap, i32 8, ptr %memory, i64 %bytes)" & vbLf & "  ret ptr %moved" & vbLf & "}" & vbLf & vbLf
+  'HeapSize gives the size the block was last given (all of it 0 past what was written), or -1 on failure:
+  'then 0, so the caller resizes it.
+  Text = Text & "define internal i64 @ube.heap.size(ptr %memory) nounwind {" & vbLf & "entry:" & vbLf
+  Text = Text & "  %heap = call ptr @GetProcessHeap()" & vbLf
+  Text = Text & "  %size = call i64 @HeapSize(ptr %heap, i32 0, ptr %memory)" & vbLf
+  Text = Text & "  %failed = icmp eq i64 %size, -1" & vbLf
+  Text = Text & "  %room = select i1 %failed, i64 0, i64 %size" & vbLf & "  ret i64 %room" & vbLf & "}" & vbLf & vbLf
   Text = Text & "define internal void @ube.heap.free(ptr %memory) nounwind {" & vbLf & "entry:" & vbLf
   Text = Text & "  %heap = call ptr @GetProcessHeap()" & vbLf
   Text = Text & "  %freed = call i32 @HeapFree(ptr %heap, i32 0, ptr %memory)" & vbLf & "  ret void" & vbLf & "}" & vbLf & vbLf
@@ -239,7 +252,7 @@ Private Function BuildInFolder(IRParts() As String, ByVal OutputPath As String, 
 
   ErrorCode = HostWriteTextParts(TempFolder & "program.ll", IRParts)
   If (ErrorCode = 0) Then ErrorCode = HostWriteTextFile(TempFolder & "kernel32.def", "LIBRARY kernel32.dll" & vbLf & "EXPORTS" & vbLf & "ExitProcess" & vbLf & _
-    "LoadLibraryW" & vbLf & "GetProcAddress" & vbLf & "GetLastError" & vbLf & "AddVectoredExceptionHandler" & vbLf & "GetProcessHeap" & vbLf & "HeapAlloc" & vbLf & "HeapFree" & vbLf)
+    "LoadLibraryW" & vbLf & "GetProcAddress" & vbLf & "GetLastError" & vbLf & "AddVectoredExceptionHandler" & vbLf & "GetProcessHeap" & vbLf & "HeapAlloc" & vbLf & "HeapFree" & vbLf & "HeapReAlloc" & vbLf & "HeapSize" & vbLf)
   If (ErrorCode <> 0) Then
     Problem = "A temporary file in """ & TempFolder & """ cannot be written: " & HostErrorText(ErrorCode)
     BuildInFolder = EXIT_CANNOT_RUN
