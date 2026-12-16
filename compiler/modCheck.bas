@@ -4280,11 +4280,13 @@ End Function
 
 'Checks a description of the program's own (Err.Description = <value>, Err.Raise's third argument): the
 'expression from First to Top, a String, or a number or Boolean that becomes one (marked on Holder, the
-'statement or the argument; any store converts, owner 2026-12-09). Returns False after recording an error.
+'statement or the argument; any store converts, owner 2026-12-09), or a Variant read as a String (VB6, measured
+'2026-12-16: Null is error 94). Returns False after recording an error.
 Private Function CheckErrText(Unit As SourceUnit, Scope As NameScope, ByVal Holder As Long, ByVal First As Long, ByVal Top As Long) As Boolean
   Dim Ok As Boolean
 
   Scope.StringValue = Top
+  Scope.VariantRead = TYPE_STRING
   Ok = CheckExpression(Unit, Scope, First, Top)
   Scope.StringValue = 0
   If Not Ok Then Exit Function

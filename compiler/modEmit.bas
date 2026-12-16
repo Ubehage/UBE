@@ -3386,8 +3386,9 @@ End Sub
 
 'Writes Err.Raise <number>[, , <description>] as the statement whose block is Prefix. The number must fit a
 'Long (else error 6, an ordinary error: nothing is raised); 0 and numbers over 65535 raise 5 (VB6, measured
-'2026-12-09). A description is worked out after the number and stored with it; without one, a description
-'of the program's own stays only when the number does (EmitKeepErrText). The
+'2026-12-09). A description is worked out after the number, before the number is tested (VB6, measured
+'2026-12-13: with a number that overflows, the description is worked out too), and stored with it; without
+'one, a description of the program's own stays only when the number does (EmitKeepErrText). The
 'error goes to the handler when one is set and not running; otherwise the procedure is left at once
 '(LANGUAGE.md), with the raising flag set so the caller's statement fails.
 Private Sub EmitErrRaise(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Prefix As String)
@@ -3398,6 +3399,7 @@ Private Sub EmitErrRaise(Unit As SourceUnit, State As EmitState, ByVal Statement
   EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Prefix
   Value = State.Values(Unit.Nodes(Statement).Extra)
   Carry = CarryOf(Unit, Unit.Nodes(Statement).Extra)
+  If (Unit.Nodes(Statement).Offset <> 0) Then EmitExpression Unit, State, Unit.Nodes(Statement).Member, Unit.Nodes(Unit.Nodes(Statement).Offset).FirstChild, Prefix
   Name = NewTemp(State)
   AddLine State, "  br i1 " & EmitFitsTest(State, Name, Value, Carry, TYPE_LONG) & ", label %" & Prefix & ".raise, label %" & Prefix & ".overflow"
   AddLine State, Prefix & ".raise:"
@@ -3407,7 +3409,6 @@ Private Sub EmitErrRaise(Unit As SourceUnit, State As EmitState, ByVal Statement
   AddLine State, "  " & Name & ".bad = or i1 " & Name & ".zero, " & Name & ".big"
   AddLine State, "  " & Name & ".number = select i1 " & Name & ".bad, i32 5, i32 " & Name & ".value"
   If (Unit.Nodes(Statement).Offset <> 0) Then
-    EmitExpression Unit, State, Unit.Nodes(Statement).Member, Unit.Nodes(Unit.Nodes(Statement).Offset).FirstChild, Prefix
     EmitErrTextStore Unit, State, Unit.Nodes(Statement).Offset, Unit.Nodes(Unit.Nodes(Statement).Offset).FirstChild, Prefix
   Else
     EmitKeepErrText State, Name & ".number"

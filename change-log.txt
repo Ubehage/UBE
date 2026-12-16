@@ -1,5 +1,14 @@
 UBE: list of changes, newest first.
 
+- **0.0.217** (2026-12-16): Err with Variants, and Format of numbers beyond a Double.
+  - A Variant can be the description of `Err.Description = V` and `Err.Raise N, , V`: its text, as in VB6
+    (Empty is "", Null is error 94).
+  - `Err.Raise` works out its description before it tests the number, as VB6 does: with a number that
+    overflows (error 6), the description's procedures still run.
+  - `Format("1e999")` (number text beyond a Double, with any style) gives the text as it is, as VB6 does,
+    instead of 0 with error 6.
+  - Self-build 20.9 s.
+
 - **0.0.216** (2026-12-16): Class_Terminate keeps Err.Description to itself.
   - An error in Class_Terminate stays there (UBE's rule); now Err.Description does too: Terminate sees the
     caller's description, and what it leaves there is freed and the caller's put back. Before, a description

@@ -714,6 +714,8 @@ Private Function FormatReadNumber(ByVal Text As String, ByVal Words As Boolean, 
   If (Bracket And Not Closed) Then Exit Function
   Whole = "0" & Whole
   If (Len(Fraction) > 0) Then Whole = Whole & "." & Fraction
+  'Beyond a Double ("1e999") it is no number: Format gives the text as it is (VB6, measured 2026-12-16).
+  If Not StringIsNumber((Whole & Power)) Then Exit Function
   Number = Val((Whole & Power))
   If ((Sign = -1) Or Bracket) Then Number = -Number
   FormatReadNumber = True
