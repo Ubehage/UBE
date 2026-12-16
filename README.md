@@ -143,9 +143,10 @@ The repository's folders:
 - `bootstrap`: the VB6 project that builds the seed (`UBE.vbp`), and the project UBE builds itself from
   (`UBE64.vbp`). Both list the same compiler modules; only the host differs.
 - `compiler`: the compiler itself, the part that works the same on every system.
-- `host\windows`: the small part that talks to Windows (command line, console, files) and runs LLVM:
-  `modHost.bas` for the seed, `modHost64.bas` for UBE, and `modHostBuild.bas`, which turns a program into an
-  EXE. Another system gets its own folder.
+- `compiler`'s `modBuild.bas`, `modTargetWindows.bas` and `modTargetLinux.bas` turn a program into one for the
+  system it is made for (`-target windows` or `-target linux`), whichever system UBE runs on.
+- `host\windows`: the small part that talks to Windows (command line, console, files, running LLVM):
+  `modHost.bas` for the seed, `modHost64.bas` for UBE. Another system gets its own folder.
 - `std-lib`: UBE's standard library, written in UBE and compiled into every program; what a program does
   not use is left out of it. `UBECore.vbp` lists the modules that are the same on every system, so the
   library is easy to open and edit (VB6 itself cannot run it). What is tied to one system is in its own

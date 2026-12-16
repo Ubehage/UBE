@@ -3,7 +3,7 @@ Attribute VB_Name = "modMain"
 'Portable: everything that talks to the operating system is in modHost.
 Option Explicit
 
-Public Const UBE_VERSION As String = "0.0.210"   'keep equal to MajorVer/MinorVer/RevisionVer in UBE.vbp
+Public Const UBE_VERSION As String = "0.0.211"   'keep equal to MajorVer/MinorVer/RevisionVer in UBE.vbp
 
 'Exit codes of ube.exe.
 Public Const EXIT_COMPILED As Long = 0         'the program was made
@@ -36,15 +36,30 @@ ReportFault:
   HostExit EXIT_INTERNAL_ERROR
 End Sub
 
-'Checks the arguments and files, then compiles the source into the output program. Returns an exit code.
+'Checks the arguments and files, then compiles the source into the output program. Returns an exit code. The
+'arguments: the source and the program, after them -target and the system the program is for (windows or
+'linux; the compiler's own system when it is left out).
 Private Function Compile(Arguments() As String, ByVal ArgumentCount As Long) As Long
   Dim SourcePath As String
   Dim OutputPath As String
   Dim Problem As String
+  Dim Target As Long
 
+  Target = TargetOfName(HostDefaultTarget())
+  If (ArgumentCount = 4) Then
+    If (Arguments(2) = "-target") Then
+      Target = TargetOfName(Arguments(3))
+      If (Target = 0) Then
+        HostWriteError "Error: The system " & Quoted(Arguments(3)) & " after -target is not one UBE makes programs for; it takes windows or linux."
+        Compile = EXIT_CANNOT_RUN
+        Exit Function
+      End If
+      ArgumentCount = 2
+    End If
+  End If
   If (ArgumentCount <> 2) Then
     HostWriteError "UBE " & UBE_VERSION & ": a compiler for the language of Visual Basic 6."
-    HostWriteError "Usage: ube <source file or project (.UBE)> <output program>"
+    HostWriteError "Usage: ube <source file or project (.UBE)> <output program> [-target windows|linux]"
     Compile = EXIT_CANNOT_RUN
     Exit Function
   End If
@@ -59,7 +74,7 @@ Private Function Compile(Arguments() As String, ByVal ArgumentCount As Long) As 
     Exit Function
   End If
 
-  Compile = CompileProgram(SourcePath, OutputPath)
+  Compile = CompileProgram(SourcePath, OutputPath, Target)
 End Function
 
 'Returns why the source file cannot be compiled, or "" when it can be read and is not empty.

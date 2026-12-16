@@ -1,5 +1,13 @@
 UBE: list of changes, newest first.
 
+- **0.0.211** (2026-12-16): the first step towards programs for Linux (T36 part 2).
+  - The part that makes the program from its IR is split by the system the program is for (its target), not
+    the system UBE runs on: modBuild for both, modTargetWindows and modTargetLinux. A new option chooses it:
+    `ube <source> <program> -target windows|linux`; without it UBE makes a program for the system it runs on.
+  - Windows programs are made exactly as before. `-target linux` cannot make programs yet: the Linux part of
+    the library (std-lib\lin-lib) comes next.
+  - Self-build 20.4 s (19.2 s before; stage 3 19.8 s).
+
 - **0.0.210** (2026-12-16): a Long128 works in every function and as an index.
   - Every built-in and library function that takes a number was called with a Long128: one that fits 64 bits
     gives what a LongLong gives, and one beyond gives the right answer (Abs, Int, Fix, Round, Sgn, Sqr, Str, Hex,

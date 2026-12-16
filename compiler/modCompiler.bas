@@ -2,14 +2,16 @@ Attribute VB_Name = "modCompiler"
 'Compiles a source file, or a project of several modules, into a program: read, decode, tokens, tree,
 'checks, LLVM IR, program. Each module is its own unit; the units only meet where one module's declarations
 'are copied into the others, in the project's order. The library's modules (std-lib\UBECore.vbp, then its
-'part for this system, std-lib\win-lib\UBEWin.vbp on Windows) follow the program's in every program; they see each other, and the program sees them, but they never see the program.
+'part for the program's system, std-lib\win-lib\UBEWin.vbp for Windows, std-lib\lin-lib\UBELin.vbp for Linux)
+'follow the program's in every program; they see each other, and the program sees them, but they never see the
+'program.
 Option Explicit
 
 Private Const NO_MAIN As String = "The program has no Sub Main() or Function Main() As Long to start in."
 
-'Compiles SourcePath (a .bas, or a .UBE or .vbp project) into the program OutputPath, writes the messages
-'and returns the exit code.
-Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As String) As Long
+'Compiles SourcePath (a .bas, or a .UBE or .vbp project) into the program OutputPath for a system (Target: a
+'TARGET_ value, modBuild), writes the messages and returns the exit code.
+Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As String, ByVal Target As Long) As Long
   Dim Project As SourceUnit
   Dim Library As SourceUnit
   Dim Modules() As ProjectModule
@@ -73,8 +75,8 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
     CompileProgram = LibraryRejected(Library)
     Exit Function
   End If
-  'Then the library's part for this system (std-lib\win-lib\UBEWin.vbp on Windows); its modules follow.
-  Platform.Path = HostPlatformLibrary(LibraryPath)
+  'Then the library's part for the program's system (std-lib\win-lib\UBEWin.vbp for Windows); its modules follow.
+  Platform.Path = HostPlatformLibrary(LibraryPath, TargetLibraryFolder(Target), TargetLibraryProject(Target))
   Result = ReadUnitText(Platform, "library file")
   If (Result <> 0) Then
     CompileProgram = Result
@@ -308,8 +310,8 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
   Next Index
   IRParts(1) = EmitShared(UsesDivide)
   IRParts(3) = vbLf & EmitProgramEnd() & vbLf
-  IRParts(4) = HostStartupIR(Units(MainUnit).Nodes(MainNode).Kind = NODE_FUNCTION, UsesMemory)
-  Result = HostMakeProgram(IRParts, OutputPath, Project.IsConsole, Problem)
+  IRParts(4) = StartupIR(Target, (Units(MainUnit).Nodes(MainNode).Kind = NODE_FUNCTION), UsesMemory)
+  Result = MakeProgram(Target, IRParts, OutputPath, Project.IsConsole, Problem)
   If (Result = EXIT_INTERNAL_ERROR) Then
     HostWriteError "Internal error in UBE: " & Problem
   ElseIf (Result <> 0) Then

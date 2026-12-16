@@ -99,8 +99,6 @@ Private Declare Function FindClose Lib "kernel32" (ByVal hFindFile As Long) As L
 
 'The library's project file (the list of its portable modules), from a folder the compiler looks in.
 Private Const LIBRARY_PROJECT As String = "std-lib\UBECore.vbp"
-'The project of the library's Windows part, in the library's folder.
-Private Const PLATFORM_PROJECT As String = "win-lib\UBEWin.vbp"
 'The longest path Windows gives back here (with the \\?\ form).
 Private Const PATH_BUFFER As Long = 32768
 
@@ -635,11 +633,31 @@ Public Function HostFindLibrary(ByRef Looked As String) As String
   End If
 End Function
 
-'Returns the path of the project of the library's part for this system (std-lib\win-lib\UBEWin.vbp on
-'Windows), from the path of the library's project file (HostFindLibrary). Whether it is there is checked by
-'reading it.
-Public Function HostPlatformLibrary(ByVal LibraryPath As String) As String
-  HostPlatformLibrary = ParentFolder(LibraryPath) & PLATFORM_PROJECT
+'Returns the path of the project of the library's part for a system (Folder and ProjectFile, such as win-lib
+'and UBEWin.vbp), from the path of the library's project file (HostFindLibrary). Whether it is there is checked
+'by reading it.
+Public Function HostPlatformLibrary(ByVal LibraryPath As String, ByVal Folder As String, ByVal ProjectFile As String) As String
+  HostPlatformLibrary = ParentFolder(LibraryPath) & Folder & "\" & ProjectFile
+End Function
+
+'Returns the name of the system the compiler runs on: a program is made for it unless the command line names
+'another (modBuild's TargetOfName).
+Public Function HostDefaultTarget() As String
+  HostDefaultTarget = "windows"
+End Function
+
+'Returns LLVM's bin folder with \ at the end. A 32-bit program finds the 64-bit Program Files in ProgramW6432.
+Public Function HostLlvmFolder() As String
+  Dim Base As String
+
+  Base = HostEnvironment("ProgramW6432")
+  If (Len(Base) = 0) Then Base = HostEnvironment("ProgramFiles")
+  HostLlvmFolder = Base & "\LLVM\bin\"
+End Function
+
+'Returns the path of one of LLVM's tools (its name, such as clang) in a folder: on Windows it ends in .exe.
+Public Function HostToolPath(ByVal Folder As String, ByVal Tool As String) As String
+  HostToolPath = Folder & Tool & ".exe"
 End Function
 
 'Tells whether a folder (with \ at the end) holds the library's project file; adds the path to Looked.

@@ -1,6 +1,6 @@
-Attribute VB_Name = "modHostBuild"
-'The Windows build of a program: the start-up code, then LLVM (llvm-dlltool, clang, lld-link) turns the IR
-'into a 64-bit EXE that needs no C library and no runtime DLL. Another system gets its own version.
+Attribute VB_Name = "modTargetWindows"
+'The Windows target (modBuild): the start-up code of a program for 64-bit Windows, then LLVM (llvm-dlltool, clang,
+'lld-link) turns its IR into an EXE that needs no C library and no runtime DLL.
 Option Explicit
 
 'The main thread's stack: its size, given to the linker, and the part kept free below the lowest address a
@@ -17,7 +17,7 @@ Private Const STACK_COMMIT As Long = 1048576    '1 MB
 'is the first thing on the stack, so its address is where the stack starts. The routines for procedures in
 'DLLs follow it (LibraryIR), then those for arrays' memory (HeapIR). When the program uses Peek or Poke (UsesMemory), their routines follow too
 '(MemoryIR), and the start registers the handler that catches their faults.
-Public Function HostStartupIR(ByVal MainIsFunction As Boolean, ByVal UsesMemory As Boolean) As String
+Public Function WindowsStartupIR(ByVal MainIsFunction As Boolean, ByVal UsesMemory As Boolean) As String
   Dim Text As String
 
   Text = "declare dllimport void @ExitProcess(i32) noreturn nounwind" & vbLf & vbLf
@@ -51,7 +51,7 @@ Public Function HostStartupIR(ByVal MainIsFunction As Boolean, ByVal UsesMemory 
   Text = Text & "  unreachable" & vbLf & "}" & vbLf
   Text = Text & LibraryIR() & HeapIR() & RuntimeIR()
   If UsesMemory Then Text = Text & MemoryIR()
-  HostStartupIR = Text
+  WindowsStartupIR = Text
 End Function
 
 'Returns the routines LLVM's code may call that a C library would have: memset, memcpy and memmove (for
@@ -83,16 +83,6 @@ Private Function RuntimeIR() As String
   '_fltused: a program that uses Singles or Doubles refers to it (the C library's sign that floating point is used).
   Text = Text & vbLf & "@_fltused = dso_local global i32 0" & vbLf
   RuntimeIR = Text
-End Function
-
-'Returns one line of module assembly: a label or a directive.
-Private Function AsmLine(ByVal Text As String) As String
-  AsmLine = "module asm """ & Text & """" & vbLf
-End Function
-
-'Returns one instruction of module assembly, indented.
-Private Function AsmCode(ByVal Instruction As String) As String
-  AsmCode = "module asm ""\09" & Instruction & """" & vbLf
 End Function
 
 'Returns the IR of Peek's and Poke's routines (modEmit): @ube.memory.read<bits>(rcx = address, rdx unused,
@@ -216,103 +206,25 @@ Private Function HeapIR() As String
   HeapIR = Text
 End Function
 
-'Makes the program OutputPath from its IR, the texts in IRParts one after the other (never joined into one String:
-'HostWriteTextParts): a console program (IsConsole: it uses the console it is started in,
-'or Windows gives it one) or a windowed one (no console until it opens one). Returns 0, or EXIT_CANNOT_RUN or
-'EXIT_INTERNAL_ERROR with the reason in Problem. Its temporary files are always removed.
-Public Function HostMakeProgram(IRParts() As String, ByVal OutputPath As String, ByVal IsConsole As Boolean, ByRef Problem As String) As Long
-  Dim ToolFolder As String
-  Dim TempFolder As String
 
-  ToolFolder = LlvmFolder()
-  If Not (HasTool(ToolFolder, "clang.exe") And HasTool(ToolFolder, "lld-link.exe") And HasTool(ToolFolder, "llvm-dlltool.exe")) Then
-    Problem = "LLVM was not found in """ & ToolFolder & """. UBE needs LLVM (clang, lld-link and llvm-dlltool) to make programs."
-    HostMakeProgram = EXIT_CANNOT_RUN
-    Exit Function
-  End If
-  TempFolder = HostNewTempFolder()
-  If (Len(TempFolder) = 0) Then
-    Problem = "No folder for temporary files could be made."
-    HostMakeProgram = EXIT_CANNOT_RUN
-    Exit Function
-  End If
-  HostMakeProgram = BuildInFolder(IRParts, OutputPath, IsConsole, ToolFolder, TempFolder, Problem)
-  HostDeleteFile TempFolder & "program.ll"
-  HostDeleteFile TempFolder & "program.obj"
-  HostDeleteFile TempFolder & "program.exe"
-  HostDeleteFile TempFolder & "kernel32.def"
-  HostDeleteFile TempFolder & "kernel32.lib"
-  HostRemoveFolder TempFolder
-End Function
-
-'Runs the LLVM tools in TempFolder. Returns 0, or an exit code with the reason in Problem.
-Private Function BuildInFolder(IRParts() As String, ByVal OutputPath As String, ByVal IsConsole As Boolean, ByVal ToolFolder As String, ByVal TempFolder As String, ByRef Problem As String) As Long
-  Dim ErrorCode As Long
+'Makes the program OutputPath in TempFolder with LLVM's tools in ToolFolder (modBuild): a console program
+'(IsConsole: it uses the console it is started in, or Windows gives it one) or a windowed one (no console until
+'it opens one). Returns 0, or an exit code with the reason in Problem.
+Public Function WindowsBuild(IRParts() As String, ByVal OutputPath As String, ByVal IsConsole As Boolean, ByVal ToolFolder As String, ByVal TempFolder As String, ByRef Problem As String) As Long
   Dim Subsystem As String
 
-  ErrorCode = HostWriteTextParts(TempFolder & "program.ll", IRParts)
-  If (ErrorCode = 0) Then ErrorCode = HostWriteTextFile(TempFolder & "kernel32.def", "LIBRARY kernel32.dll" & vbLf & "EXPORTS" & vbLf & "ExitProcess" & vbLf & _
-    "LoadLibraryW" & vbLf & "GetProcAddress" & vbLf & "GetLastError" & vbLf & "AddVectoredExceptionHandler" & vbLf & "GetProcessHeap" & vbLf & "HeapAlloc" & vbLf & "HeapFree" & vbLf & "HeapReAlloc" & vbLf & "HeapSize" & vbLf)
-  If (ErrorCode <> 0) Then
-    Problem = "A temporary file in """ & TempFolder & """ cannot be written: " & HostErrorText(ErrorCode)
-    BuildInFolder = EXIT_CANNOT_RUN
-    Exit Function
-  End If
-  BuildInFolder = RunTool(ToolFolder & "llvm-dlltool.exe", "-m i386:x86-64 -d " & Quote(TempFolder & "kernel32.def") & " -l " & Quote(TempFolder & "kernel32.lib"), Problem)
-  If (BuildInFolder <> 0) Then Exit Function
-  BuildInFolder = RunTool(ToolFolder & "clang.exe", "-c -O2 --target=x86_64-pc-windows-msvc -o " & Quote(TempFolder & "program.obj") & " " & Quote(TempFolder & "program.ll"), Problem)
-  If (BuildInFolder <> 0) Then Exit Function
+  WindowsBuild = WriteBuildFile(TempFolder, "program.ll", "", IRParts, Problem)
+  If (WindowsBuild <> 0) Then Exit Function
+  WindowsBuild = WriteBuildFile(TempFolder, "kernel32.def", "LIBRARY kernel32.dll" & vbLf & "EXPORTS" & vbLf & "ExitProcess" & vbLf & _
+    "LoadLibraryW" & vbLf & "GetProcAddress" & vbLf & "GetLastError" & vbLf & "AddVectoredExceptionHandler" & vbLf & "GetProcessHeap" & vbLf & "HeapAlloc" & vbLf & "HeapFree" & vbLf & "HeapReAlloc" & vbLf & "HeapSize" & vbLf, IRParts, Problem)
+  If (WindowsBuild <> 0) Then Exit Function
+  WindowsBuild = RunTool(ToolFolder, "llvm-dlltool", "-m i386:x86-64 -d " & QuotedPath(TempFolder & "kernel32.def") & " -l " & QuotedPath(TempFolder & "kernel32.lib"), Problem)
+  If (WindowsBuild <> 0) Then Exit Function
+  WindowsBuild = RunTool(ToolFolder, "clang", "-c -O2 --target=x86_64-pc-windows-msvc -o " & QuotedPath(TempFolder & "program.obj") & " " & QuotedPath(TempFolder & "program.ll"), Problem)
+  If (WindowsBuild <> 0) Then Exit Function
   If IsConsole Then Subsystem = "CONSOLE" Else Subsystem = "WINDOWS"
-  'The program is linked in the temporary folder and moved into place only when it is there: a link that fails
-  'halfway leaves an older program of that name untouched, and a linker that reports success without making the
-  'program is not taken at its word (T34 a9).
-  BuildInFolder = RunTool(ToolFolder & "lld-link.exe", "/NOLOGO /ENTRY:ube_start /SUBSYSTEM:" & Subsystem & " /NODEFAULTLIB /STACK:" & CStr(STACK_SIZE) & "," & CStr(STACK_COMMIT) & " /OUT:" & Quote(TempFolder & "program.exe") & " " & _
-    Quote(TempFolder & "program.obj") & " " & Quote(TempFolder & "kernel32.lib"), Problem)
-  If (BuildInFolder <> 0) Then Exit Function
-  If (HostPathKind(TempFolder & "program.exe") <> PATH_FILE) Then
-    Problem = """" & ToolFolder & "lld-link.exe"" reported success, but the program it was to make is not there; check that LLVM works and " & _
-      "that nothing removes new programs from """ & TempFolder & """."
-    BuildInFolder = EXIT_CANNOT_RUN
-    Exit Function
-  End If
-  ErrorCode = HostMoveFile(TempFolder & "program.exe", OutputPath)
-  If (ErrorCode <> 0) Then
-    Problem = "The output program """ & OutputPath & """ cannot be written: " & HostErrorText(ErrorCode)
-    BuildInFolder = EXIT_CANNOT_RUN
-  End If
-End Function
-
-'Runs one LLVM tool. Returns 0, or EXIT_INTERNAL_ERROR with what went wrong in Problem.
-Private Function RunTool(ByVal ToolPath As String, ByVal Arguments As String, ByRef Problem As String) As Long
-  Dim ErrorCode As Long
-  Dim ExitCode As Long
-  Dim Output As String
-
-  ErrorCode = HostRunProgram(ToolPath, Arguments, ExitCode, Output)
-  If (ErrorCode <> 0) Then
-    Problem = """" & ToolPath & """ could not be started: " & HostErrorText(ErrorCode)
-    RunTool = EXIT_INTERNAL_ERROR
-  ElseIf (ExitCode <> 0) Then
-    Problem = """" & ToolPath & """ failed with exit code " & CStr(ExitCode) & ": " & Output
-    RunTool = EXIT_INTERNAL_ERROR
-  End If
-End Function
-
-'Returns LLVM's bin folder with \ at the end. A 32-bit program finds the 64-bit Program Files in ProgramW6432.
-Private Function LlvmFolder() As String
-  Dim Base As String
-
-  Base = HostEnvironment("ProgramW6432")
-  If (Len(Base) = 0) Then Base = HostEnvironment("ProgramFiles")
-  LlvmFolder = Base & "\LLVM\bin\"
-End Function
-
-'Tells whether a tool exists in a folder.
-Private Function HasTool(ByVal Folder As String, ByVal FileName As String) As Boolean
-  HasTool = (HostPathKind(Folder & FileName) = PATH_FILE)
-End Function
-
-'Returns a path in double quotes, for a command line.
-Private Function Quote(ByVal Path As String) As String
-  Quote = """" & Path & """"
+  WindowsBuild = RunTool(ToolFolder, "lld-link", "/NOLOGO /ENTRY:ube_start /SUBSYSTEM:" & Subsystem & " /NODEFAULTLIB /STACK:" & CStr(STACK_SIZE) & "," & CStr(STACK_COMMIT) & " /OUT:" & QuotedPath(TempFolder & "program.exe") & " " & _
+    QuotedPath(TempFolder & "program.obj") & " " & QuotedPath(TempFolder & "kernel32.lib"), Problem)
+  If (WindowsBuild <> 0) Then Exit Function
+  WindowsBuild = PlaceProgram(ToolFolder, "lld-link", TempFolder, "program.exe", OutputPath, Problem)
 End Function

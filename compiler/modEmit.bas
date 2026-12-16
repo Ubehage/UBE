@@ -1,6 +1,6 @@
 Attribute VB_Name = "modEmit"
 'Writes a checked unit as LLVM IR text. Portable: the start-up code that ties the program to an
-'operating system comes from the host (modHostBuild), and so do the three routines a procedure in a DLL
+'operating system comes from the target (modBuild), and so do the three routines a procedure in a DLL
 'uses: @ube.library.load(ptr <UTF-16 name>) gives the DLL or null, @ube.library.find(ptr <DLL>, ptr <ASCII
 'name or ordinal>) the procedure's address or null, and i32 @ube.library.lasterror() the system's last error;
 'and the routines of Peek and Poke: i64 @ube.memory.read<bits>(i64 address, i64 0, ptr ok) and
@@ -48,7 +48,7 @@ Public Const OBJECT_HEADER As Long = 32
 'The stack a String routine of the library may need for its own calls, beyond its frame: a call of one needs
 'this much room above the stack limit (EmitStringCall), and freeing a String may go this far below the limit
 '(EmitFree). Far more than the routines and the system's routines behind them need, and a small part of the
-'spare kept below the limit (modHostBuild, 1 MB).
+'spare kept below the limit (modBuild, 1 MB).
 Private Const LIBRARY_STACK As Long = 65536
 'A call whose callee is in no cycle of calls with its caller is not checked when the depth it adds (the
 'callee's .frame, its room and StackSlack) is at most this many bytes: the caller's own check covers it, so a
@@ -82,7 +82,7 @@ Private Const META_VISIT As Long = 48
 'The thread's context (%ctx): the number of the last run-time error (i32, Err) at 0, WasError's flag (i8,
 '1 after an error until WasError reads it) at CONTEXT_WAS_ERROR, the raising flag (i8, 1 while a procedure
 'left by Err.Raise returns to its caller) at CONTEXT_RAISING, and at CONTEXT_STACK_LIMIT the lowest stack
-'address a call may start from (i64), set by the start-up code (modHostBuild), and at CONTEXT_LAST_DLL_ERROR
+'address a call may start from (i64), set by the start-up code (modBuild), and at CONTEXT_LAST_DLL_ERROR
 'the error the last call of a DLL procedure left (i32, Err.LastDllError); at CONTEXT_ERR_TEXT a description of
 'the program's own (a String, i64), which Err.Description gives while the i8 at CONTEXT_ERR_HAS_TEXT is 1
 '(EmitKeepErrText).
@@ -107,7 +107,7 @@ Private Type EmitState
   UsesDivide As Boolean  'a \ or Mod was written, so @ube.divide is added after the procedure
   ClassWritten As Boolean 'a class's tables and routines are written (EmitClassRoutines)
   LateBinding As Boolean  'the program calls members late somewhere, so classes get their tables of late binding
-  UsesMemory As Boolean  'a Peek or Poke was written, so the host adds its memory routines (modHostBuild)
+  UsesMemory As Boolean  'a Peek or Poke was written, so the host adds its memory routines (modBuild)
   FrameBytes As Long     'the bytes of the allocas of the procedure being written (AddFrame)
   EntryLine As Long      'the line kept free at the start of the procedure being written, for EntryAllocas
   EntryAllocas As String 'one alloca each for the copies passed to ByRef parameters and each For loop's end and step, so a loop does not grow the stack
@@ -4459,7 +4459,7 @@ End Sub
 'statement's checks follow: on an exit, at a procedure's end, for the String a variable had. Freeing must not
 'fail, also at the stack's limit, where StringFree's own calls would fail their stack check (error 28,
 'leaving the memory and the raising flag behind; found 2026-12-09 with a String in each of 800000 calls). So
-'for the call the limit is lowered by LIBRARY_STACK bytes, into the spare kept below it (modHostBuild), and then
+'for the call the limit is lowered by LIBRARY_STACK bytes, into the spare kept below it (modBuild), and then
 'put back.
 Private Sub EmitFree(State As EmitState, ByVal Value As String)
   AddLine State, "  notail call void @ube.string.free(ptr %ctx, i64 " & Value & ", ptr " & State.FreeName & ")"
