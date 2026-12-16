@@ -1,5 +1,16 @@
 UBE: list of changes, newest first.
 
+- **0.0.219** (2026-12-16): Err after library calls follows one rule (T38, second part).
+  - A library procedure the program calls that uses a handler (`On Error`) clears Err, as the program's own
+    procedures do, also when it succeeds (owner: a program reads Err before it calls the next
+    function). VB6 keeps Err there. Before, `Fix`, `Int`, `Abs`, `Sgn`, `Round`, `Str`, `Year` to `Weekday`,
+    `StrConv` and `TypeName` of a Variant kept it, from a list of names that is gone now.
+  - Operators and conversions, where the program writes no call (`V + 1`, `S = V`, `If V Then`), still keep
+    Err, as in VB6.
+  - `Console.Color` and `Console.ColorRGB` with a color out of range: the statement fails with error 5. Before,
+    only Err was set and the statement went on.
+  - Self-build 18.4 s.
+
 - **0.0.218** (2026-12-16): No crash when memory runs out in the library (T38, first part).
   - `Environ`, `Command` and `Open` on Windows fail with error 7 when there is no memory for their text,
     instead of copying it to address 0 and crashing.

@@ -1,0 +1,15 @@
+Environ name: 0 
+Environ number: 0 
+Command: 0 
+Format: 1000 outer text
+Open: 0 
+Print: 1000 outer text
+Close: 1000 outer text
+Line Input line: 1000 outer text
+Randomize: 0 
+Fix: 0 
+Variant +: 1000 outer text
+TypeName: 1000 outer text
+CStr: 1000 outer text
+ReadLine typed: 0 
+Color: 0 
