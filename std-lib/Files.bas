@@ -191,7 +191,7 @@ Private Function PrintText(ByRef Value As Variant) As String
       PrintText = "Null"
     Case 7
       PrintText = CStr(Value) & " "
-    Case 2, 3, 4, 5, 6, 14, 17, 20
+    Case 2, 3, 4, 5, 6, 14, 17, 20, 128
       If (Value < 0) Then PrintText = CStr(Value) & " " Else PrintText = " " & CStr(Value) & " "
     Case Else
       PrintText = CStr(Value)

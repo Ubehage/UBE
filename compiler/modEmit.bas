@@ -11801,6 +11801,16 @@ Private Function CarryOf(Unit As SourceUnit, ByVal Node As Long) As String
   Dim Numeric As Long
   Dim Wanted As Long
 
+  If (Unit.Nodes(Node).Kind = NODE_ARGUMENT) Then
+    'An argument with no parameter (an index, a dimension, a Poke's value: EmitMemoryArgument) passes its
+    'expression's value on; an address is made an i64. One with a parameter is made its type (EmitArgument).
+    If ((Unit.Nodes(Node).Link = 0) And (Unit.Nodes(Node).Flags <> ARGUMENT_ADDRESS) And (Unit.Nodes(Node).Flags <> ARGUMENT_BY_REFERENCE) And (Unit.Nodes(Node).Flags <> ARGUMENT_ARRAY)) Then
+      CarryOf = CarryOf(Unit, Unit.Nodes(Node).FirstChild)
+    Else
+      CarryOf = "i64"
+    End If
+    Exit Function
+  End If
   Numeric = Unit.Nodes(Node).Numeric
   Wanted = Unit.Nodes(Node).Wanted
   CarryOf = "i64"

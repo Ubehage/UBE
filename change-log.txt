@@ -1,5 +1,14 @@
 UBE: list of changes, newest first.
 
+- **0.0.210** (2026-12-16): a Long128 works in every function and as an index.
+  - Every built-in and library function that takes a number was called with a Long128: one that fits 64 bits
+    gives what a LongLong gives, and one beyond gives the right answer (Abs, Int, Fix, Round, Sgn, Sqr, Str, Hex,
+    Format and others) or error 6 where the function needs a smaller number, as a too-large LongLong does.
+  - Fixed: a Long128 as the index of a fixed-size array or as UBound's or LBound's dimension stopped the compiler
+    with an internal error (since 0.0.209). New case long128-index.
+  - Fixed: Print # wrote a Long128 as text, without the spaces a number gets (" 21 "). New case file-print-long128.
+  - Self-build 19.2 s.
+
 - **0.0.209** (2026-12-16): whole numbers carried in 64 bits; long procedures compile much faster.
   - The compiler carried every whole number as a 128-bit value between operations, and worked it out in 64 bits.
     Measured (T34 b6): that made LLVM's optimizer about four times slower on long procedures. Whole numbers are
