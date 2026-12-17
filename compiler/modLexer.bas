@@ -78,9 +78,9 @@ Public Sub ScanTokens(Unit As SourceUnit)
       Case 35&  ' #: a date (#12/11/2026#), else a symbol
         If Not ScanDate(Unit, Position, Line, LineStart) Then Exit Sub
         AtLineStart = False
-      Case 91&  ' [: VB6 allows a name in brackets in some places ([_First] in an Enum)
-        SetError Unit, "Names in brackets ([_First]) are not supported yet.", Line, ((Position - LineStart) + 1)
-        Exit Sub
+      Case 91&  ' [: a name in brackets ([Big Pear], [_First])
+        If Not ScanBracketedName(Unit, Position, Line, LineStart) Then Exit Sub
+        AtLineStart = False
       Case Else
         If IsNameStart(Code) Then
           Do While (Position < Unit.TextLength)
@@ -142,6 +142,50 @@ Public Sub ScanTokens(Unit As SourceUnit)
   AddToken Unit, TOKEN_END_OF_FILE, Position, 0, Line, ((Position - LineStart) + 1)
 End Sub
 
+'Scans a name in brackets, Position on its [: the text up to the ] on the same line is the name, as written
+'([Big Pear], [_First], [If]), and the token's Start and Length are that text; Bracketed marks it. VB6 refuses a [
+'without its ] on the line, [] and a type character right after the ] ([X]%; measured 2026-12-17). Returns False
+'after an error.
+Private Function ScanBracketedName(Unit As SourceUnit, ByRef Position As Long, ByVal Line As Long, ByVal LineStart As Long) As Boolean
+  Dim Closing As Long
+  Dim Code As Long
+  Dim Found As Boolean
+
+  Closing = (Position + 1)
+  Do While (Closing < Unit.TextLength)
+    Code = Unit.Text(Closing)
+    If (Code = 93&) Then
+      Found = True
+      Exit Do
+    End If
+    If ((Code = 13&) Or (Code = 10&)) Then Exit Do
+    If IsInvisible(Code) Then
+      SetError Unit, "The character " & CodePointName(Code) & " is invisible or a special space; it is never allowed in UBE source.", Line, ((Closing - LineStart) + 1)
+      Exit Function
+    End If
+    Closing = (Closing + 1)
+  Loop
+  If Not Found Then
+    SetError Unit, "This name in brackets has no ] on its line (VB6: Syntax error).", Line, ((Position - LineStart) + 1)
+    Exit Function
+  End If
+  If (Closing = (Position + 1)) Then
+    SetError Unit, "A name in brackets cannot be empty ([]) (VB6: External name not defined).", Line, ((Position - LineStart) + 1)
+    Exit Function
+  End If
+  If ((Closing + 1) < Unit.TextLength) Then
+    Select Case Unit.Text(Closing + 1)
+      Case 33&, 35&, 36&, 37&, 64&  ' ! # $ % @
+        SetError Unit, "A name in brackets takes no type character (VB6: Syntax error).", Line, (((Closing + 1) - LineStart) + 1)
+        Exit Function
+    End Select
+  End If
+  AddToken Unit, TOKEN_NAME, (Position + 1), ((Closing - Position) - 1), Line, ((Position - LineStart) + 1)
+  Unit.Tokens(Unit.TokenCount).Bracketed = True
+  Position = (Closing + 1)
+  ScanBracketedName = True
+End Function
+
 'Tells whether the dot at Position stands apart from what comes before it: no name, ) or dot ends right before it
 '(VB6: .X inside a With block; Bump .X too, with a space).
 Private Function IsDetachedDot(Unit As SourceUnit, ByVal Position As Long) As Boolean
@@ -150,7 +194,7 @@ Private Function IsDetachedDot(Unit As SourceUnit, ByVal Position As Long) As Bo
   IsDetachedDot = True
   If (Unit.TokenCount = 0) Then Exit Function
   Last = Unit.TokenCount
-  If ((Unit.Tokens(Last).Start + Unit.Tokens(Last).Length) <> Position) Then Exit Function
+  If (TokenSourceEnd(Unit, Last) <> Position) Then Exit Function
   If (Unit.Tokens(Last).Kind = TOKEN_NAME) Then
     IsDetachedDot = False
   ElseIf (Unit.Tokens(Last).Kind = TOKEN_SYMBOL) Then

@@ -805,6 +805,7 @@ Private Sub ParseType(Unit As SourceUnit, ByVal StartToken As Long)
       ReportInsideType Unit, Token
       Exit Sub
     End If
+    If RefuseBracketedName(Unit, Token, "member of a Type", "Expected: expression or end of statement") Then Exit Sub
     If (TypeCharacterType(Unit, Token) <> TYPE_NONE) Then
       'VB6 takes no type character on a member (X% As Integer, X%: Statement invalid inside Type block).
       SetErrorAt Unit, Token, "A member of a Type takes no type character; write " & TokenText(Unit, Token) & " As " & TypeTitle(TypeCharacterType(Unit, Token), False) & _
@@ -910,22 +911,22 @@ Private Sub ParseEnum(Unit As SourceUnit, ByVal StartToken As Long)
     End If
     Previous = Member
     If ((Unit.Tokens(Unit.Cursor).Kind <> TOKEN_END_OF_LINE) And (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_END_OF_FILE)) Then
-      If SymbolIs(Unit, Unit.Cursor, ":") Then
-        Call ExpectEnumLineEnd(Unit)
-      Else
+      If Not SymbolIs(Unit, Unit.Cursor, ":") Then
         ReportInsideEnum Unit, Unit.Cursor
+        Exit Sub
       End If
-      Exit Sub
+      Call TakeToken(Unit)
     End If
   Loop
 End Sub
 
-'Expects the end of a line in an Enum block and moves past it. A colon there would put more on the line, as
-'VB6 allows (Enum E: A: End Enum); that is not supported yet outside procedures. Returns False after an error.
+'Expects the end of a line in an Enum block and moves past it. A colon may put more on the line, as VB6 allows
+'(Enum Small: One = 1: Two: End Enum; measured 2026-12-17): the cursor then goes past it. Returns False after an
+'error.
 Private Function ExpectEnumLineEnd(Unit As SourceUnit) As Boolean
   If SymbolIs(Unit, Unit.Cursor, ":") Then
-    SetErrorAt Unit, Unit.Cursor, "A colon (:) between statements outside a Sub or Function is not supported yet; write each member of the Enum, " & _
-      "and its End Enum, on a line of its own."
+    Call TakeToken(Unit)
+    ExpectEnumLineEnd = True
     Exit Function
   End If
   ExpectEnumLineEnd = ExpectLineEnd(Unit)
@@ -2158,6 +2159,12 @@ Private Sub ParseStatement(Unit As SourceUnit, ByVal Container As Long)
     If Not HasError(Unit) Then ReserveStoreCall Unit, Node
   ElseIf StartsName(Unit, Token) Then
     'A call without Call: the name, then its arguments without parentheses (VB6).
+    If Unit.Tokens(Token).Bracketed Then
+      'VB6 gives a syntax error for [Go] and [Go] 1, and takes Call [Go] (measured 2026-12-17).
+      SetErrorAt Unit, Token, "A statement cannot start with a call of a name in brackets ([" & TokenText(Unit, Token) & "]); write Call [" & _
+        TokenText(Unit, Token) & "] (VB6: Syntax error)."
+      Exit Sub
+    End If
     ParseCallStatement Unit, Container, False
   ElseIf (TokenIs(Unit, Token, "len") Or TokenIs(Unit, Token, "lenb")) Then
     SetErrorAt Unit, Token, TokenText(Unit, Token) & " gives a value; it cannot be a statement or be set (VB6: Syntax error)."
@@ -2481,8 +2488,7 @@ Private Function QualifiedEnd(Unit As SourceUnit, ByVal Token As Long) As Long
     End If
     If (Unit.Tokens(Member).Length = 0) Then
       'The With's hidden name and its dot.
-    ElseIf ((Unit.Tokens(Dot).Start <> (Unit.Tokens(Member).Start + Unit.Tokens(Member).Length)) Or _
-        (Unit.Tokens(Dot + 1).Start <> (Unit.Tokens(Dot).Start + 1))) Then
+    ElseIf ((Unit.Tokens(Dot).Start <> TokenSourceEnd(Unit, Member)) Or (TokenSourceStart(Unit, (Dot + 1)) <> (Unit.Tokens(Dot).Start + 1))) Then
       SetErrorAt Unit, Dot, "No spaces may stand around the . between two names: " & TokenText(Unit, Member) & ".<name>."
       Exit Function
     End If
@@ -3290,7 +3296,10 @@ Private Function ParseArrayName(Unit As SourceUnit, ByVal Kind As Long, ByVal St
     SetErrorAt Unit, Token, "The name of an array was expected here, after " & Statement & "."
     Exit Function
   End If
-  If RefuseReservedWord(Unit, Token, "variable", "Syntax error") Then Exit Function
+  If Not Unit.Tokens(Token).Bracketed Then
+    'VB6 takes ReDim [A](3) and Erase [A] (measured 2026-12-17).
+    If RefuseReservedWord(Unit, Token, "variable", "Syntax error") Then Exit Function
+  End If
   Last = QualifiedEnd(Unit, Token)
   If (Last = 0) Then Exit Function
   Held = HeldArrayEnd(Unit, Last)
@@ -3465,12 +3474,38 @@ End Function
 'VB6Message). The library's modules may use them: the library gives some of these names (Abs, Array).
 Private Function RefuseReservedWord(Unit As SourceUnit, ByVal Token As Long, ByVal Kind As String, ByVal VB6Message As String) As Boolean
   If (Unit.Tokens(Token).Kind <> TOKEN_NAME) Then Exit Function
+  If Unit.Tokens(Token).Bracketed Then
+    RefuseReservedWord = RefuseBracketedName(Unit, Token, Kind, VB6Message)
+    Exit Function
+  End If
   If Not IsReservedWord(TokenFolded(Unit, Token)) Then Exit Function
   If ((Unit.FirstLibrary > 0) And (Unit.Index >= Unit.FirstLibrary)) Then Exit Function
   If (InStr(1, "AEIOU", UCase$(Left$(Kind, 1))) > 0) Then Kind = "an " & Kind Else Kind = "a " & Kind
   SetErrorAt Unit, Token, """" & TokenText(Unit, Token) & """ is a reserved word of the language; it cannot be the name of " & _
     Kind & " (VB6: " & VB6Message & ")."
   RefuseReservedWord = True
+End Function
+
+'Records an error and returns True when a name in brackets ([X]) is given to what the program declares (Kind:
+'"variable", "Sub"), as VB6 refuses it: only an Enum, its members and line labels may be declared with one (measured
+'2026-12-17). VB6 says Syntax error for a local variable or constant and Expected: identifier for the others (the
+'callers' VB6Message for variables and constants); for a Type it refuses the line after it.
+Private Function RefuseBracketedName(Unit As SourceUnit, ByVal Token As Long, ByVal Kind As String, ByVal VB6Message As String) As Boolean
+  Dim Note As String
+
+  If Not Unit.Tokens(Token).Bracketed Then Exit Function
+  If ((Kind = "Enum") Or (Kind = "member of an Enum")) Then Exit Function
+  If (Kind = "Type") Then
+    Note = "VB6 refuses it too"
+  ElseIf ((Kind = "variable") Or (Kind = "constant") Or (Kind = "member of a Type")) Then
+    Note = "VB6: " & VB6Message
+  Else
+    Note = "VB6: Expected: identifier"
+  End If
+  If (InStr(1, "AEIOU", UCase$(Left$(Kind, 1))) > 0) Then Kind = "an " & Kind Else Kind = "a " & Kind
+  SetErrorAt Unit, Token, "A name in brackets ([" & TokenText(Unit, Token) & "]) cannot be the name of " & Kind & _
+    "; only an Enum, its members and line labels can be declared with one (" & Note & ")."
+  RefuseBracketedName = True
 End Function
 
 'Parses Const <name> [As <type>] = <expression> [, ...]; the cursor is on Const. Each constant becomes a
@@ -3851,7 +3886,8 @@ Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
           Exit Function
         End If
         ParsePrimary = ParseNot(Unit, (Depth + 1))
-      ElseIf (TokenIs(Unit, Token, "len") Or TokenIs(Unit, Token, "lenb")) Then
+      ElseIf (TokenNameIs(Unit, Token, "len") Or TokenNameIs(Unit, Token, "lenb")) Then
+        'Len and LenB are functions in VB6, so [Len] is Len too (measured 2026-12-17).
         ParsePrimary = ParseLen(Unit, Depth)
       ElseIf TokenIs(Unit, Token, "nothing") Then
         ParsePrimary = AddNode(Unit, NODE_NOTHING, TakeToken(Unit), 0)
@@ -3963,7 +3999,7 @@ Private Function ParseLen(Unit As SourceUnit, ByVal Depth As Long) As Long
   Call TakeToken(Unit)
   Node = MakeNode(Unit, NODE_LEN, Token, Argument, 0)
   Unit.Nodes(Node).Extra = First
-  If TokenIs(Unit, Token, "lenb") Then Unit.Nodes(Node).Flags = 1
+  If TokenNameIs(Unit, Token, "lenb") Then Unit.Nodes(Node).Flags = 1
   ParseLen = Node
 End Function
 

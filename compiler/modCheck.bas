@@ -245,7 +245,7 @@ Public Function FindMain(Unit As SourceUnit) As Long
   Node = Unit.Nodes(Unit.Root).FirstChild
   Do While (Node <> 0)
     If IsProcedure(Unit, Node) Then
-      If TokenIs(Unit, Unit.Nodes(Node).Extra, "main") Then
+      If TokenNameIs(Unit, Unit.Nodes(Node).Extra, "main") Then
         FindMain = Node
         Exit Function
       End If
@@ -1464,7 +1464,7 @@ Private Function ResolveMemberType(Unit As SourceUnit, Types As NameTable, ByVal
     ResolveMemberType = True
     Exit Function
   End If
-  If TokenIs(Unit, TypeToken, TokenFolded(Unit, Unit.Nodes(TypeNode).Extra)) Then
+  If TokenNameIs(Unit, TypeToken, TokenFolded(Unit, Unit.Nodes(TypeNode).Extra)) Then
     SetErrorAt Unit, TypeToken, "A Type cannot contain itself: " & TokenText(Unit, Unit.Nodes(TypeNode).Extra) & " would never end (VB6: Circular dependencies between modules)."
     Exit Function
   End If
@@ -1474,20 +1474,20 @@ Private Function ResolveMemberType(Unit As SourceUnit, Types As NameTable, ByVal
       "; a member can only have a Type declared above it (VB6: Forward reference to user-defined type)."
     Exit Function
   End If
-  If ((Unit.Nodes(Member).Qualifier = 0) And TokenIs(Unit, TypeToken, "variant")) Then
+  If ((Unit.Nodes(Member).Qualifier = 0) And TokenNameIs(Unit, TypeToken, "variant")) Then
     'A Variant: the library's record, known once the Types are copied (ResolveVariantMembers).
     Unit.Nodes(Member).Flags = TYPE_RECORD
     Unit.Nodes(Member).Record = VARIANT_RECORD_PENDING
     ResolveMemberType = True
     Exit Function
   End If
-  If (TokenIs(Unit, TypeToken, "any") Or IsTypeNotSupportedYet(TokenFolded(Unit, TypeToken))) Then
+  If (TokenNameIs(Unit, TypeToken, "any") Or IsTypeNotSupportedYet(TokenFolded(Unit, TypeToken))) Then
     ResolveMemberType = ResolveType(Unit, Member, TypeToken)
     Exit Function
   End If
   'A class of the program (CopyClass came first), or Object: the member holds a reference to an object of it.
   If (Unit.Nodes(Member).Qualifier = 0) Then
-    If ((FindClassNode(Unit, TypeToken) <> 0) Or TokenIs(Unit, TypeToken, "object")) Then
+    If ((FindClassNode(Unit, TypeToken) <> 0) Or TokenNameIs(Unit, TypeToken, "object")) Then
       ResolveMemberType = ResolveType(Unit, Member, TypeToken)
       Exit Function
     End If
@@ -1704,7 +1704,7 @@ Public Function FindVariantRecord(Unit As SourceUnit) As Long
     Do While (Group <> 0)
       If (Unit.Nodes(Group).Kind = NODE_FOREIGN) Then
         If ((Unit.Nodes(Group).Flags >= Unit.FirstLibrary) And (Unit.Nodes(Group).Link = FOREIGN_PRIVATE)) Then
-          If TokenIs(Unit, Unit.Nodes(Group).Extra, "variants") Then Exit Do
+          If TokenNameIs(Unit, Unit.Nodes(Group).Extra, "variants") Then Exit Do
         End If
       End If
       Group = Unit.Nodes(Group).NextSibling
@@ -1714,7 +1714,7 @@ Public Function FindVariantRecord(Unit As SourceUnit) As Long
   Node = Unit.Nodes(Group).FirstChild
   Do While (Node <> 0)
     If (Unit.Nodes(Node).Kind = NODE_TYPE) Then
-      If TokenIs(Unit, Unit.Nodes(Node).Extra, "variantdata") Then
+      If TokenNameIs(Unit, Unit.Nodes(Node).Extra, "variantdata") Then
         FindVariantRecord = Node
         Exit Function
       End If
@@ -2745,7 +2745,7 @@ End Function
 'Tells whether a procedure (Procedure: a NODE_SUB or NODE_FUNCTION, or 0) is the library's Split.
 Private Function IsLibrarySplit(Unit As SourceUnit, ByVal Procedure As Long) As Boolean
   If (Procedure = 0) Then Exit Function
-  If Not TokenIs(Unit, Unit.Nodes(Procedure).Extra, "split") Then Exit Function
+  If Not TokenNameIs(Unit, Unit.Nodes(Procedure).Extra, "split") Then Exit Function
   IsLibrarySplit = (Procedure = FindLibraryProcedure(Unit, "strings", "split"))
 End Function
 
@@ -2872,6 +2872,23 @@ Private Function ModuleOf(Unit As SourceUnit, ByVal Copy As Long) As String
   ModuleOf = TokenText(Unit, Unit.Nodes(Group).Extra)
 End Function
 
+'Tells whether a name in brackets names no built-in: one with a keyword's text ([Date], [Not]) names only what the program
+'declares (an Enum's member), and so does one of the built-in functions VB6 has under another name, those with a r
+'form and Input, UBound and LBound ([Mid], [Left], [UBound]; External name not defined in VB6, measured for 122
+'built-ins 2026-12-17: the other 92 work in brackets, [Len] and [CInt] too).
+Private Function IsUnknownInBrackets(Unit As SourceUnit, ByVal Token As Long) As Boolean
+  If Not Unit.Tokens(Token).Bracketed Then Exit Function
+  Select Case TokenFolded(Unit, Token)
+    Case "len", "lenb"
+    Case "chr", "chrb", "chrw", "command", "curdir", "date", "environ", "error", "format", "hex", "input", "lbound", "lcase", "left", _
+         "leftb", "ltrim", "mid", "midb", "oct", "right", "rightb", "rtrim", "space", "str", "strconv", "string", "time", "trim", _
+         "ubound", "ucase"
+      IsUnknownInBrackets = True
+    Case Else
+      IsUnknownInBrackets = IsKeyword(TokenFolded(Unit, Token))
+  End Select
+End Function
+
 'Returns the procedure a token names: one of the module's own, else a Public one of another module; 0 when
 'there is none (nothing recorded) or the name is ambiguous (recorded). A name with the type character $ (only
 'those IsDollarName in modLexer lets through) names the library's procedure of the name without it, as Str$
@@ -2880,6 +2897,7 @@ Private Function LookUpProcedure(Unit As SourceUnit, Scope As NameScope, ByVal T
   Dim Found As Long
   Dim Folded As String
 
+  If IsUnknownInBrackets(Unit, Token) Then Exit Function
   Folded = TokenFolded(Unit, Token)
   Found = LookUp(Scope.Procedures, Folded)
   If (Found = 0) Then
@@ -3058,7 +3076,7 @@ Private Function FindQualified(Unit As SourceUnit, Scope As NameScope, ByVal Qua
         "), or give the class Attribute VB_PredeclaredId = True for an object under its own name (VB6: Variable not defined)."
       Exit Function
     End If
-    If TokenIs(Unit, Qualifier, "debug") Then
+    If TokenNameIs(Unit, Qualifier, "debug") Then
       'VB6's Debug object (Debug.Print, Debug.Assert) writes to the IDE's Immediate window.
       SetErrorAt Unit, Qualifier, "Debug." & TokenText(Unit, Token) & " is part of VB6 but not supported by UBE yet; Console.WriteLine writes text."
     Else
@@ -3278,11 +3296,11 @@ Private Function ResolveType(Unit As SourceUnit, ByVal Node As Long, ByVal TypeT
   End If
   If (Unit.Nodes(Node).Qualifier = 0) Then TypeCode = TypeFromName(TokenFolded(Unit, TypeToken))
   If (TypeCode = TYPE_NONE) Then
-    If TokenIs(Unit, TypeToken, "any") Then
+    If TokenNameIs(Unit, TypeToken, "any") Then
       SetErrorAt Unit, TypeToken, "As Any is not supported yet."
       Exit Function
     End If
-    If ((Unit.Nodes(Node).Qualifier = 0) And TokenIs(Unit, TypeToken, "variant")) Then
+    If ((Unit.Nodes(Node).Qualifier = 0) And TokenNameIs(Unit, TypeToken, "variant")) Then
       'A Variant: the library's record VariantData (std-lib\Variants.bas), which programs cannot name.
       Record = FindVariantRecord(Unit)
       If (Record = 0) Then
@@ -3299,7 +3317,7 @@ Private Function ResolveType(Unit As SourceUnit, ByVal Node As Long, ByVal TypeT
       Exit Function
     End If
     'Object: a reference to an object of any class (Record 0), whose class is checked when the program runs.
-    If ((Unit.Nodes(Node).Qualifier = 0) And TokenIs(Unit, TypeToken, "object")) Then
+    If ((Unit.Nodes(Node).Qualifier = 0) And TokenNameIs(Unit, TypeToken, "object")) Then
       If Not IsObjectAllowed(Unit, Node, TypeToken) Then Exit Function
       Unit.Nodes(Node).Record = 0
       Unit.Nodes(Node).Flags = TYPE_OBJECT
@@ -3378,7 +3396,7 @@ End Function
 'Returns what an object type's name (TypeToken: a class or Object) stands for, for messages: "<class> is a
 'class", "Object stands for an object".
 Private Function ObjectTypeTitle(Unit As SourceUnit, ByVal TypeToken As Long) As String
-  If TokenIs(Unit, TypeToken, "object") Then
+  If TokenNameIs(Unit, TypeToken, "object") Then
     ObjectTypeTitle = TokenText(Unit, TypeToken) & " stands for an object"
   Else
     ObjectTypeTitle = TokenText(Unit, TypeToken) & " is a class"
@@ -4090,7 +4108,8 @@ End Function
 Private Function IsBuiltIn(Unit As SourceUnit, Scope As NameScope, ByVal Token As Long, ByVal Name As String) As Boolean
   Dim Bare As String
 
-  If Not TokenIs(Unit, Token, Name) Then Exit Function
+  If Not TokenNameIs(Unit, Token, Name) Then Exit Function
+  If IsUnknownInBrackets(Unit, Token) Then Exit Function
   If (FindVariable(Unit, Scope, Token) <> 0) Then Exit Function
   If HasError(Unit) Then Exit Function
   If (LookUpProcedure(Unit, Scope, Token) <> 0) Then Exit Function
@@ -4325,7 +4344,7 @@ End Function
 Private Function IsErrMember(Unit As SourceUnit, ByVal Token As Long, ByVal Wanted As String, ByVal Usage As String) As Boolean
   Dim Name As String
 
-  If TokenIs(Unit, Token, Wanted) Then
+  If TokenNameIs(Unit, Token, Wanted) Then
     IsErrMember = True
     Exit Function
   End If
@@ -4423,7 +4442,7 @@ Private Function CheckErrStatement(Unit As SourceUnit, Scope As NameScope, ByVal
 
   CallNode = Unit.Nodes(Statement).Extra
   Token = Unit.Nodes(CallNode).Token
-  If TokenIs(Unit, Token, "raise") Then
+  If TokenNameIs(Unit, Token, "raise") Then
     'Each argument's place, in order or by VB6's names (Err.Raise Description:="x", Number:=5), and where its
     'expression starts: where the statement's does, or after the argument written before it. VB6 works named
     'arguments out in the parameters' order (measured 2026-12-13), and so does Err.Raise in UBE: the number,
@@ -4886,7 +4905,7 @@ Private Function CheckTypeOf(Unit As SourceUnit, ByVal Node As Long, Kinds() As 
     SetErrorAt Unit, ExpressionStart(Unit, Operand), "TypeOf tells the class of an object (TypeOf X Is Class1); this is no object (VB6: Type mismatch)."
     Exit Function
   End If
-  If Not TokenIs(Unit, Unit.Nodes(Node).Extra, "object") Then
+  If Not TokenNameIs(Unit, Unit.Nodes(Node).Extra, "object") Then
     Found = FindClassNode(Unit, Unit.Nodes(Node).Extra)
     If (Found = 0) Then
       If ReportVB6ClassNotSupportedYet(Unit, 0, Unit.Nodes(Node).Extra) Then Exit Function
@@ -5083,9 +5102,9 @@ End Function
 'Records "not supported yet" and returns True when a type's name that the program does not have is a class VB6
 'has built in: Collection, also as VBA.Collection (Qualifier is the token in front of it, or 0).
 Private Function ReportVB6ClassNotSupportedYet(Unit As SourceUnit, ByVal Qualifier As Long, ByVal Token As Long) As Boolean
-  If Not TokenIs(Unit, Token, "collection") Then Exit Function
+  If Not TokenNameIs(Unit, Token, "collection") Then Exit Function
   If (Qualifier <> 0) Then
-    If Not TokenIs(Unit, Qualifier, "vba") Then Exit Function
+    If Not TokenNameIs(Unit, Qualifier, "vba") Then Exit Function
   End If
   SetErrorAt Unit, Token, "VB6's Collection is not supported yet."
   ReportVB6ClassNotSupportedYet = True
@@ -5564,7 +5583,7 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
   Token = Unit.Nodes(Statement).Token
   If (Unit.Nodes(Statement).Qualifier <> 0) Then
     If IsBuiltIn(Unit, Scope, Unit.Nodes(Statement).Qualifier, "err") Then
-      If TokenIs(Unit, Token, "description") Then
+      If TokenNameIs(Unit, Token, "description") Then
         'A description of the program's own (owner, 2026-12-10: "allow for full customization").
         Unit.Nodes(Statement).Kind = NODE_ERR_TEXT_SET
         CheckAssignment = CheckErrText(Unit, Scope, Statement, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra)
@@ -6431,7 +6450,7 @@ Private Sub ReportNotVariable(Unit As SourceUnit, Scope As NameScope, ByVal Toke
     ReportMemberNoVariable Unit, Token, Found
   ElseIf (Unit.Nodes(Found).Kind = NODE_FUNCTION) Then
     SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Function; its value can only be set inside it."
-  ElseIf TokenIs(Unit, Token, "main") Then
+  ElseIf TokenNameIs(Unit, Token, "main") Then
     SetErrorAt Unit, Token, "Sub Main has no value; write Function Main() As Long to give the program an exit code."
   Else
     SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Sub; it has no value."
@@ -8466,12 +8485,12 @@ Private Function IsArrayArgument(Unit As SourceUnit, Scope As NameScope, ByVal N
   If (Unit.Nodes(Argument).Qualifier <> 0) Then
     'Named: only Join's SourceArray (Join(Delimiter:="-", SourceArray:=A)), which ArrangeLibraryArguments puts
     'first when the call is checked.
-    If TokenIs(Unit, Unit.Nodes(Argument).Qualifier, "varname") Then
+    If TokenNameIs(Unit, Unit.Nodes(Argument).Qualifier, "varname") Then
       'IsArray(VarName:=A).
       IsArrayArgument = IsArrayTestCall(Unit, Scope, (Last + 1))
       Exit Function
     End If
-    If Not TokenIs(Unit, Unit.Nodes(Argument).Qualifier, "sourcearray") Then Exit Function
+    If Not TokenNameIs(Unit, Unit.Nodes(Argument).Qualifier, "sourcearray") Then Exit Function
     IsArrayArgument = (StringFunctionOf(Unit, Scope, (Last + 1)) = STRING_FUNCTION_JOIN)
     Exit Function
   End If
@@ -8711,12 +8730,12 @@ Private Function CheckArrayBound(Unit As SourceUnit, ByVal CallNode As Long) As 
   Token = Unit.Nodes(CallNode).Token
   Name = TokenText(Unit, Token)
   'IsArray may be a statement, which does nothing (VB6, measured 2026-12-13: IsArray D).
-  If ((Unit.Nodes(CallNode).Flags = 1) And Not TokenIs(Unit, Token, "isarray")) Then
+  If ((Unit.Nodes(CallNode).Flags = 1) And Not TokenNameIs(Unit, Token, "isarray")) Then
     SetErrorAt Unit, Token, Name & " gives a value; it cannot be a statement. Use its value, as in X = " & Name & "(A)."
     Exit Function
   End If
   Given = CountArguments(Unit, CallNode)
-  If ((Given = 0) And TokenIs(Unit, Token, "isarray")) Then
+  If ((Given = 0) And TokenNameIs(Unit, Token, "isarray")) Then
     SetErrorAt Unit, Token, Name & " needs the value it tests, as in " & Name & "(A) (VB6: Argument not optional)."
     Exit Function
   End If
@@ -8724,7 +8743,7 @@ Private Function CheckArrayBound(Unit As SourceUnit, ByVal CallNode As Long) As 
     ReportBoundArguments Unit, Token, Given
     Exit Function
   End If
-  If TokenIs(Unit, Token, "isarray") Then
+  If TokenNameIs(Unit, Token, "isarray") Then
     If (Given <> 1) Then
       SetErrorAt Unit, Token, Name & " takes one argument, as in " & Name & "(A); " & CStr(Given) & " are given here (VB6: Wrong number of arguments or invalid property assignment)."
       Exit Function
@@ -8733,7 +8752,7 @@ Private Function CheckArrayBound(Unit As SourceUnit, ByVal CallNode As Long) As 
   Argument = Unit.Nodes(CallNode).FirstChild
   Top = Unit.Nodes(Argument).FirstChild
   DimNode = ArgumentArrayOf(Unit, Argument)
-  If ((DimNode = 0) And (Not TokenIs(Unit, Token, "isarray"))) Then
+  If ((DimNode = 0) And (Not TokenNameIs(Unit, Token, "isarray"))) Then
     If IsUnreadVariant(Unit, Top) Then
       'The array a Variant holds, when the program runs.
       CheckArrayBound = MakeVariantBound(Unit, CallNode, Given)
@@ -8770,7 +8789,7 @@ Private Function CheckArrayBound(Unit As SourceUnit, ByVal CallNode As Long) As 
   Unit.Nodes(CallNode).Link = 0
   If TokenIs(Unit, Token, "ubound") Then
     Unit.Nodes(CallNode).Flags = 1
-  ElseIf TokenIs(Unit, Token, "isarray") Then
+  ElseIf TokenNameIs(Unit, Token, "isarray") Then
     If (Unit.Nodes(DimNode).Flags = TYPE_RECORD) Then
       If Not IsVariantRecord(Unit, Unit.Nodes(DimNode).Record) Then
         ReportRecordIsArray Unit, Token
@@ -8837,7 +8856,7 @@ Private Function IsArrayTestCall(Unit As SourceUnit, Scope As NameScope, ByVal C
 
   If (Unit.Nodes(CallNode).Qualifier <> 0) Then Exit Function
   Token = Unit.Nodes(CallNode).Token
-  If Not TokenIs(Unit, Token, "isarray") Then Exit Function
+  If Not TokenNameIs(Unit, Token, "isarray") Then Exit Function
   If (FindVariable(Unit, Scope, Token) <> 0) Then Exit Function
   If HasError(Unit) Then Exit Function
   Found = LookUpProcedure(Unit, Scope, Token)
@@ -9956,7 +9975,7 @@ End Function
 
 'Returns the start of the message that VarPtr or StrPtr (its name is CallToken) needs a variable.
 Private Function AddressNeeds(Unit As SourceUnit, ByVal CallToken As Long) As String
-  If TokenIs(Unit, CallToken, "strptr") Then
+  If TokenNameIs(Unit, CallToken, "strptr") Then
     AddressNeeds = TokenText(Unit, CallToken) & " needs a String variable"
   Else
     AddressNeeds = TokenText(Unit, CallToken) & " needs a variable"
@@ -10011,7 +10030,7 @@ Private Function FindProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Tok
   If (FindProcedure = 0) Then
     If ReportHidden(Unit, Scope, Token) Then
       'Recorded.
-    ElseIf IsVB6LibraryName(FoldName(TokenText(Unit, Token))) Then
+    ElseIf IsVB6LibraryName(FoldName(TokenText(Unit, Token))) And Not IsUnknownInBrackets(Unit, Token) Then
       SetErrorAt Unit, Token, """" & TokenText(Unit, Token) & """ is part of VB6 but not supported by UBE yet."
     Else
       SetErrorAt Unit, Token, "There is no Sub or Function called """ & TokenText(Unit, Token) & """."
@@ -10348,7 +10367,7 @@ Private Function CheckVariantReDim(Unit As SourceUnit, Scope As NameScope, ByVal
       'on 2026-12-15: VarType 8201, TypeName of an element "Nothing", W(1).Count = 5 is error 91).
       If (FindClassNode(Unit, Named) = 0) Then
         If HasError(Unit) Then Exit Function
-        If ((TypeFromName(TokenFolded(Unit, Named)) <> TYPE_NONE) Or TokenIs(Unit, Named, "object") Or TokenIs(Unit, Named, "variant") Or _
+        If ((TypeFromName(TokenFolded(Unit, Named)) <> TYPE_NONE) Or TokenNameIs(Unit, Named, "object") Or TokenNameIs(Unit, Named, "variant") Or _
             (FindEnum(Unit, Scope, Named) <> 0)) Then
           SetErrorAt Unit, Named, "As New needs a class; " & TokenText(Unit, Named) & " is none (VB6: Invalid use of New keyword)."
         ElseIf ReportVB6ClassNotSupportedYet(Unit, Unit.Nodes(Node).Qualifier, Named) Then
@@ -10372,9 +10391,9 @@ Private Function CheckVariantReDim(Unit As SourceUnit, Scope As NameScope, ByVal
       Case TYPE_DATE
         Wanted = VARIANT_DATE
       Case TYPE_NONE
-        If TokenIs(Unit, Named, "variant") Then
+        If TokenNameIs(Unit, Named, "variant") Then
           Wanted = VARIANT_VARIANT
-        ElseIf (TokenIs(Unit, Named, "object") Or (FindClassNode(Unit, Named) <> 0)) Then
+        ElseIf (TokenNameIs(Unit, Named, "object") Or (FindClassNode(Unit, Named) <> 0)) Then
           Wanted = VARIANT_OBJECT
         ElseIf (FindEnum(Unit, Scope, Named) <> 0) Then
           Wanted = VARIANT_LONG
@@ -10563,20 +10582,20 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
           If Not CheckErrDescription(Unit, Node) Then Exit Function
         ElseIf (Unit.Nodes(Node).Qualifier <> 0) Then
           If IsBuiltIn(Unit, Scope, Unit.Nodes(Node).Qualifier, "err") Then
-            If TokenIs(Unit, Token, "lastdllerror") Then
+            If TokenNameIs(Unit, Token, "lastdllerror") Then
               Unit.Nodes(Node).Kind = NODE_LAST_DLL_ERROR
-            ElseIf TokenIs(Unit, Token, "description") Then
+            ElseIf TokenNameIs(Unit, Token, "description") Then
               If Not CheckErrDescription(Unit, Node) Then Exit Function
             Else
               If Not IsErrMember(Unit, Token, "number", "value") Then Exit Function
               Unit.Nodes(Node).Kind = NODE_ERR
             End If
           ElseIf IsBuiltIn(Unit, Scope, Unit.Nodes(Node).Qualifier, "lasterror") Then
-            If TokenIs(Unit, Token, "number") Then
+            If TokenNameIs(Unit, Token, "number") Then
               Unit.Nodes(Node).Kind = NODE_LAST_ERROR
-            ElseIf TokenIs(Unit, Token, "description") Then
+            ElseIf TokenNameIs(Unit, Token, "description") Then
               If Not CheckLastErrorDescription(Unit, Node) Then Exit Function
-            ElseIf (TokenIs(Unit, Token, "clear") Or TokenIs(Unit, Token, "raise")) Then
+            ElseIf (TokenNameIs(Unit, Token, "clear") Or TokenNameIs(Unit, Token, "raise")) Then
               ReportLastErrorReadOnly Unit, Unit.Nodes(Node).Qualifier
               Exit Function
             Else
@@ -12557,7 +12576,7 @@ Private Function FindName(Unit As SourceUnit, Scope As NameScope, ByVal Token As
         "(VB6: Type mismatch)."
     ElseIf HasError(Unit) Then
       'Recorded.
-    ElseIf IsVB6LibraryName(FoldName(TokenText(Unit, Token))) Then
+    ElseIf IsVB6LibraryName(FoldName(TokenText(Unit, Token))) And Not IsUnknownInBrackets(Unit, Token) Then
       SetErrorAt Unit, Token, """" & TokenText(Unit, Token) & """ is part of VB6 but not supported by UBE yet."
     Else
       SetErrorAt Unit, Token, """" & TokenText(Unit, Token) & """ is not declared. Declare it with Dim before it is used."

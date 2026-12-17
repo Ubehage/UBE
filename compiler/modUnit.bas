@@ -445,6 +445,8 @@ Public Type TokenInfo
   WithNode As Long  'of the hidden name before a detached dot (.X inside a With): its With block (the parser marks it)
   TypeCharacter As Long 'a name written with a type character right after it (A%, F$): the TYPE_ code it gives; made
                         'negative once the checks found that it fits what the name stands for (TypeCharacterType)
+  Bracketed As Boolean 'a name written in brackets ([Big Pear]): Start and Length are the text inside them, and the name is
+                       'never a keyword (TokenIs)
 End Type
 
 'A node of the tree. Nodes are counted from 1; 0 means none (node 0 exists and stays empty, NoneIsEmpty).
@@ -584,6 +586,7 @@ Public Sub AddToken(Unit As SourceUnit, ByVal Kind As Long, ByVal Start As Long,
     .Column = Column
     .WithNode = 0
     .TypeCharacter = 0
+    .Bracketed = False
   End With
   'Room in the cache of folded names, once there is one (StartFoldedNames), for the tokens added since.
   If (Unit.FoldedRoom > 0) Then
@@ -865,7 +868,7 @@ Public Function FindLibraryProcedure(Unit As SourceUnit, ByVal ModuleName As Str
     Node = Unit.Nodes(Unit.Root).FirstChild
     Do While (Node <> 0)
       If ((Unit.Nodes(Node).Kind = NODE_SUB) Or (Unit.Nodes(Node).Kind = NODE_FUNCTION)) Then
-        If TokenIs(Unit, Unit.Nodes(Node).Extra, Name) Then
+        If TokenNameIs(Unit, Unit.Nodes(Node).Extra, Name) Then
           FindLibraryProcedure = Node
           Exit Function
         End If
@@ -878,11 +881,11 @@ Public Function FindLibraryProcedure(Unit As SourceUnit, ByVal ModuleName As Str
   Do While (Group <> 0)
     If (Unit.Nodes(Group).Kind = NODE_FOREIGN) Then
       If ((Unit.Nodes(Group).Flags >= Unit.FirstLibrary) And (Unit.FirstLibrary > 0)) Then
-        If TokenIs(Unit, Unit.Nodes(Group).Extra, ModuleName) Then
+        If TokenNameIs(Unit, Unit.Nodes(Group).Extra, ModuleName) Then
           Node = Unit.Nodes(Group).FirstChild
           Do While (Node <> 0)
             If ((Unit.Nodes(Node).Kind = NODE_SUB) Or (Unit.Nodes(Node).Kind = NODE_FUNCTION)) Then
-              If TokenIs(Unit, Unit.Nodes(Node).Extra, Name) Then
+              If TokenNameIs(Unit, Unit.Nodes(Node).Extra, Name) Then
                 FindLibraryProcedure = Node
                 Exit Function
               End If
@@ -1142,8 +1145,16 @@ Public Function StringFunctionGivesNumber(ByVal Which As Long) As Boolean
   End Select
 End Function
 
-'Tells whether a token is the given word, ignoring the case of A-Z. Word is lower case ASCII.
+'Tells whether a token is the given word, ignoring the case of A-Z. Word is lower case ASCII. A name in brackets is
+'never a keyword ([If], [True]), so it is never the word here; TokenNameIs compares names, brackets or not.
 Public Function TokenIs(Unit As SourceUnit, ByVal Token As Long, ByVal Word As String) As Boolean
+  If Unit.Tokens(Token).Bracketed Then Exit Function
+  TokenIs = TokenNameIs(Unit, Token, Word)
+End Function
+
+'Tells whether a token is the name Word, written with or without brackets ([Len] is Len), ignoring the case of
+'A-Z. Word is lower case.
+Public Function TokenNameIs(Unit As SourceUnit, ByVal Token As Long, ByVal Word As String) As Boolean
   Dim Index As Long
   Dim Code As Long
 
@@ -1154,7 +1165,19 @@ Public Function TokenIs(Unit As SourceUnit, ByVal Token As Long, ByVal Word As S
     If ((Code >= 65) And (Code <= 90)) Then Code = (Code + 32)
     If (Code <> AscW(Mid$(Word, (Index + 1), 1))) Then Exit Function
   Next Index
-  TokenIs = True
+  TokenNameIs = True
+End Function
+
+'Returns where a token ends in the text: right after its last character, or after the ] of a name in brackets.
+Public Function TokenSourceEnd(Unit As SourceUnit, ByVal Token As Long) As Long
+  TokenSourceEnd = (Unit.Tokens(Token).Start + Unit.Tokens(Token).Length)
+  If Unit.Tokens(Token).Bracketed Then TokenSourceEnd = (TokenSourceEnd + 1)
+End Function
+
+'Returns where a token starts in the text: at its first character, or at the [ of a name in brackets.
+Public Function TokenSourceStart(Unit As SourceUnit, ByVal Token As Long) As Long
+  TokenSourceStart = Unit.Tokens(Token).Start
+  If Unit.Tokens(Token).Bracketed Then TokenSourceStart = (TokenSourceStart - 1)
 End Function
 
 'Returns a token's text with A-Z made lower case, for comparing names.
@@ -1168,8 +1191,9 @@ Public Function TokenFolded(Unit As SourceUnit, ByVal Token As Long) As String
   End If
 End Function
 
-'Tells whether a token is a keyword (a word that cannot be a name).
+'Tells whether a token is a keyword (a word that cannot be a name). A name in brackets never is ([If]).
 Public Function TokenIsKeyword(Unit As SourceUnit, ByVal Token As Long) As Boolean
+  If Unit.Tokens(Token).Bracketed Then Exit Function
   If (Unit.Tokens(Token).Kind = TOKEN_NAME) Then TokenIsKeyword = IsKeyword(TokenFolded(Unit, Token))
 End Function
 

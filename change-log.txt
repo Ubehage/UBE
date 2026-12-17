@@ -1,5 +1,16 @@
 UBE: list of changes, newest first.
 
+- **0.0.234** (2026-12-17): Names in brackets and an Enum on one line, as in VB6 (T37 part 4).
+  - A name may be written in brackets, with any text inside on one line: `[_First]`, `[Big Pear]`, `[If]`. It is
+    never a keyword. As in VB6 (measured), it is the name wherever a name is used: in values (`[X]`,
+    `[Twice](4)`, `[Len]("abc")`, `Kinds.[Big Pear]`), as a target (`[X] = 4`, `For [X]`, `R.[Size]`, `.[Size]`),
+    after Call, As, GoTo, ReDim and Erase. Only an Enum, its members and line labels can be declared with one;
+    `Dim [X]`, `Const [K]`, `Sub [Go]`, a parameter, a Type or its member in brackets are refused, as are
+    `[Go]` as a statement, `[]`, a `[` without its `]` and a type character after the `]`, all as in VB6.
+    Before, every `[` was "not supported yet".
+  - An Enum on one line with colons: `Enum Small: One = 1: Two: End Enum`. Before, refused.
+  - Self-build 26.5 s.
+
 - **0.0.233** (2026-12-17): A Boolean as the counter of a For gets VB6's message (T37 part 4).
   - `For C = False To True` with C a Boolean says what VB6 says, Type mismatch, instead of "not supported yet":
     VB6 refuses it too (measured), so it is no gap.
