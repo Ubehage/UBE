@@ -114,6 +114,15 @@ Private HasColors As Boolean
 Private Locale As LongPtr
 Private LocaleTried As Boolean
 
+'The environment and the command line as PlatformEnvironment and PlatformCommandLine give them, read once
+'(EnvironmentRead, CommandLineRead): /proc/self/environ and /proc/self/cmdline always hold what the program was
+'started with, and reading them at every call made Environ slow in a large environment (measured 2026-12-17:
+'100,000 rounds took 20.9 s instead of 2.6 s with a 14.5 KB variable in the environment).
+Private EnvironmentText As String
+Private EnvironmentRead As Boolean
+Private CommandLineText As String
+Private CommandLineRead As Boolean
+
 'Returns errno, the error of the last libc call that failed. Read here, through __errno_location: the library's
 'own Declare calls leave Err.LastDllError as the program left it (modEmit), so it never holds their error.
 Private Function PlatformErrno() As Long
@@ -1073,15 +1082,21 @@ End Sub
 
 'Returns the program's environment as Linux gave it at the start (/proc/self/environ): each variable as
 '"NAME=value" followed by ChrW$(0), in Linux's order, as Windows' version gives it; "" when it cannot be read.
-'Names keep their case: on Linux PATH and Path are two variables. Without memory: error 7.
+'Names keep their case: on Linux PATH and Path are two variables. Read once (EnvironmentText). Without memory:
+'error 7.
 Public Function PlatformEnvironment() As String
   Dim Bytes() As Byte
   Dim Size As LongLong
 
   On Error GoTo Failed
-  Size = PlatformReadWholeFile("/proc/self/environ", Bytes)
-  If (Size <= 0) Then Exit Function
-  PlatformEnvironment = PlatformTextOfBytes(VarPtr(Bytes(0)), Size)
+  If Not EnvironmentRead Then
+    Size = PlatformReadWholeFile("/proc/self/environ", Bytes)
+    If (Size <= 0) Then Exit Function
+    EnvironmentText = PlatformTextOfBytes(VarPtr(Bytes(0)), Size)
+    EnvironmentRead = True
+  End If
+  PlatformEnvironment = EnvironmentText
+  If (Len(PlatformEnvironment) <> Len(EnvironmentText)) Then Err.Raise 7
   Exit Function
 Failed:
   Err.Raise Err.Number
@@ -1089,7 +1104,7 @@ End Function
 
 'Returns the program's command line in Windows' form, the program's own name first (/proc/self/cmdline: the
 'arguments, each ending in a 0 byte): the arguments joined with spaces, one that holds a space or a tab in double
-'quotes (owner, 2026-12-16). "" when it cannot be read. Without memory: error 7.
+'quotes (owner, 2026-12-16). "" when it cannot be read. Read once (CommandLineText). Without memory: error 7.
 Public Function PlatformCommandLine() As String
   Dim Bytes() As Byte
   Dim Size As LongLong
@@ -1100,6 +1115,11 @@ Public Function PlatformCommandLine() As String
   Dim Ends As Boolean
 
   On Error GoTo Failed
+  If CommandLineRead Then
+    PlatformCommandLine = CommandLineText
+    If (Len(PlatformCommandLine) <> Len(CommandLineText)) Then Err.Raise 7
+    Exit Function
+  End If
   Size = PlatformReadWholeFile("/proc/self/cmdline", Bytes)
   If (Size <= 0) Then Exit Function
   For Index = 0 To Size
@@ -1117,7 +1137,10 @@ Public Function PlatformCommandLine() As String
       Start = (Index + 1)
     End If
   Next Index
-  PlatformCommandLine = Result
+  CommandLineText = Result
+  CommandLineRead = True
+  PlatformCommandLine = CommandLineText
+  If (Len(PlatformCommandLine) <> Len(CommandLineText)) Then Err.Raise 7
   Exit Function
 Failed:
   Err.Raise Err.Number

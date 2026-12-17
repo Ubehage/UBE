@@ -1,5 +1,11 @@
 UBE: list of changes, newest first.
 
+- **0.0.229** (2026-12-17): `Environ` and `Command` are fast on Linux in a large environment.
+  - On Linux the environment and the command line are read once, when a program first asks for them. Before,
+    every `Environ` and `Command` read them again: 100,000 calls took 20.9 s instead of 2.6 s with one large
+    variable in the environment. What they give is the same: Linux keeps what a program was started with.
+  - Self-build 25.0 s.
+
 - **0.0.228** (2026-12-17): The system parts pass their errors up (T38, ninth part: Platform).
   - Programs ask for the user's locale once when they start, on Windows and on Linux. Before, a program whose
     first locale call came with the memory full kept a wrong locale for the rest of its run: English month
