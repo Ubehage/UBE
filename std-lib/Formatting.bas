@@ -8,8 +8,10 @@ Attribute VB_Name = "Formatting"
 'left, decides the kind. A format has up to four sections, split by ";". Not as VB6: no limits from VB6's
 'buffers (VB6 cuts text to 255 characters, keeps a run of literal characters only modulo 256, and fails with an
 '"Automation error" past a count of parts); text is read as a date as UBE reads it (ISO), as everywhere in UBE.
-'Errors are raised only by Format itself: a helper sets Fault (an error raised in a helper would only skip the
-'statement that called it).
+'A helper gives a value's error (13, 91, 438, 6) as Fault, which Format raises. A statement that fails (no memory)
+'goes to the helper's handler, which raises it again, and so up to Format, which forgets what it kept from the
+'call (its caches) and raises it: the program's statement fails, never with a cut or wrong text. The few helpers
+'without a handler cannot fail, or (the output buffer) are checked by FormatOutString.
 Option Explicit
 
 'The kinds of a format (FormatKind).
@@ -128,6 +130,7 @@ Public Function Format(Expression As Variant, Optional ByVal Style As Variant, O
   Dim Found As Long
   Dim Fault As Long
 
+  On Error GoTo Failed
   If ((FirstDayOfWeek < 0) Or (FirstDayOfWeek > 7) Or (FirstWeekOfYear < 0) Or (FirstWeekOfYear > 3)) Then Err.Raise 5
   If Not Loaded Then FormatLoad
   If Not IsMissing(Style) Then
@@ -147,10 +150,18 @@ Public Function Format(Expression As Variant, Optional ByVal Style As Variant, O
     Format = FormatStyled(Expression, Text, FirstDayOfWeek, FirstWeekOfYear, Fault)
   End If
   If (Fault <> 0) Then Err.Raise Fault
+  Exit Function
+Failed:
+  'A cache may be half made: read the format again next time.
+  Choice = 0
+  CacheReady = False
+  DateCacheReady = False
+  Err.Raise Err.Number
 End Function
 
-'Reads the PC's regional settings (Platform) into this module's variables.
+'Reads the PC's regional settings (Platform) into this module's variables; Loaded only when all were read.
 Private Sub FormatLoad()
+  On Error GoTo Failed
   DecimalMark = PlatformRegionalText(1)
   If (Len(DecimalMark) = 0) Then DecimalMark = "."
   GroupMark = PlatformRegionalText(2)
@@ -182,6 +193,9 @@ Private Sub FormatLoad()
   NulText = ChrW$(0)
   FormatLoadGroups
   Loaded = True
+  Exit Sub
+Failed:
+  Err.Raise Err.Number
 End Sub
 
 'Returns a setting's text read as a whole number of up to four digits, or Default when it is none.
@@ -213,6 +227,7 @@ Private Function FormatPlain(Value As Variant, ByVal General As Boolean, ByRef F
   Dim Money As Currency
   Dim Text As String
 
+  On Error GoTo Failed
   Select Case VarType(Value)
     Case 0, 1
       FormatPlain = ""
@@ -262,15 +277,22 @@ Private Function FormatPlain(Value As Variant, ByVal General As Boolean, ByRef F
     Case Else
       Fault = 13
   End Select
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns a number's text as CStr writes it (with ".") with the PC's decimal separator.
 Private Function FormatMarked(ByVal Text As String) As String
+  On Error GoTo Failed
   If (DecimalMark = ".") Then
     FormatMarked = Text
   Else
     FormatMarked = Replace(Text, ".", DecimalMark)
   End If
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns the error of an object given to Format: 91 for Nothing, 438 for an object (VB6: its default member is
@@ -285,9 +307,14 @@ End Function
 
 'Returns a value as text by a format that is not empty: a named format, else the format's own characters.
 Private Function FormatStyled(Value As Variant, Style As String, ByVal FirstDayOfWeek As Long, ByVal FirstWeekOfYear As Long, ByRef Fault As Long) As String
+  Dim Kind As Long
+
+  On Error GoTo Failed
   If ((Choice = 0) Or (Style <> ChosenStyle)) Then
-    Choice = FormatChoice(Style)
+    Choice = 0
+    Kind = FormatChoice(Style)
     ChosenStyle = Style
+    Choice = Kind
   End If
   Select Case Choice
     Case 1   'General Number
@@ -329,11 +356,15 @@ Private Function FormatStyled(Value As Variant, Style As String, ByVal FirstDayO
     Case Else
       FormatStyled = FormatNumberValue(Value, Style, Fault)
   End Select
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns what a format that is not empty is: 1 to NAMED_FORMATS a named format, in the order of FormatStyled's
 'cases (either case), else NAMED_FORMATS and its kind (FormatKind).
 Private Function FormatChoice(Style As String) As Long
+  On Error GoTo Failed
   Select Case LCase$(Style)
     Case "general number"
       FormatChoice = 1
@@ -370,6 +401,9 @@ Private Function FormatChoice(Style As String) As Long
     Case Else
       FormatChoice = (NAMED_FORMATS + FormatKind(Style))
   End Select
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns the kind of a format: the first number (0 #), text (@ & < > !) or date character (c d w m q y h n s, in
@@ -403,7 +437,7 @@ Private Function FormatKind(ByVal Style As String) As Long
         FormatKind = KIND_DATE
         Exit Function
       Case 84, 116
-        If (LCase$(Mid$(Style, Position, 5)) = "ttttt") Then
+        If FormatWordAt(Style, Position, "ttttt") Then
           FormatKind = KIND_DATE
           Exit Function
         End If
@@ -419,15 +453,30 @@ Private Function FormatKind(ByVal Style As String) As Long
 End Function
 
 'Returns how many characters an AM/PM part of a date format has at Position (AM/PM 5, AMPM 4, A/P 3, in either
-'case), 0 when there is none.
+'case), 0 when there is none. Makes no String, so it cannot fail.
 Private Function FormatAmPmLength(Style As String, ByVal Position As Long) As Long
-  If (LCase$(Mid$(Style, Position, 5)) = "am/pm") Then
+  If FormatWordAt(Style, Position, "am/pm") Then
     FormatAmPmLength = 5
-  ElseIf (LCase$(Mid$(Style, Position, 4)) = "ampm") Then
+  ElseIf FormatWordAt(Style, Position, "ampm") Then
     FormatAmPmLength = 4
-  ElseIf (LCase$(Mid$(Style, Position, 3)) = "a/p") Then
+  ElseIf FormatWordAt(Style, Position, "a/p") Then
     FormatAmPmLength = 3
   End If
+End Function
+
+'Tells whether a format has Word (in lower case) at Position, its letters A to Z in either case. Reads the
+'characters where they are, so it cannot fail.
+Private Function FormatWordAt(Style As String, ByVal Position As Long, Word As String) As Boolean
+  Dim Index As Long
+  Dim Code As Long
+
+  If (((Position + Len(Word)) - 1) > Len(Style)) Then Exit Function
+  For Index = 1 To Len(Word)
+    Code = AscW(Mid$(Style, ((Position + Index) - 1), 1))
+    If ((Code >= 65) And (Code <= 90)) Then Code = (Code + 32)
+    If (Code <> AscW(Mid$(Word, Index, 1))) Then Exit Function
+  Next Index
+  FormatWordAt = True
 End Function
 
 'Splits a format into its sections at each ";" outside quotes and not after \ or *: Sections(0) to (Count - 1),
@@ -438,6 +487,7 @@ Private Sub FormatSections(Style As String, Sections() As String, ByRef Count As
   Dim Start As Long
   Dim Code As Long
 
+  On Error GoTo Failed
   Length = Len(Style)
   Start = 1
   Count = 0
@@ -459,6 +509,9 @@ Private Sub FormatSections(Style As String, Sections() As String, ByRef Count As
   Loop
   Sections(Count) = Mid$(Style, Start)
   Count = (Count + 1)
+  Exit Sub
+Failed:
+  Err.Raise Err.Number
 End Sub
 
 'Reads a value as a number for a number format: returns VALUE_NUMBER and gives its decimal digits (Digits
@@ -474,6 +527,7 @@ Private Function FormatDigits(Value As Variant, ByRef Digits As String, ByRef Po
   Dim Number As Double
   Dim Money As Currency
 
+  On Error GoTo Failed
   FormatDigits = VALUE_NUMBER
   Select Case VarType(Value)
     Case 0, 1
@@ -515,6 +569,9 @@ Private Function FormatDigits(Value As Variant, ByRef Digits As String, ByRef Po
       Fault = 13
       FormatDigits = VALUE_NONE
   End Select
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Reads a number's text as CStr writes it ("-1234.5", "1.5E-07") into its digits, point and sign (FormatDigits).
@@ -529,6 +586,7 @@ Private Sub FormatDigitsOfText(Text As String, ByRef Digits As String, ByRef Poi
   Dim Zeros As Long
   Dim Last As Long
 
+  On Error GoTo Failed
   Point = 0
   Negative = False
   Length = Len(Text)
@@ -588,6 +646,9 @@ Private Sub FormatDigitsOfText(Text As String, ByRef Digits As String, ByRef Poi
     If ((Zeros > 0) Or (Last < Length)) Then Digits = Mid$(Digits, (Zeros + 1), (Last - Zeros))
     Point = ((Before - Zeros) + Power)
   End If
+  Exit Sub
+Failed:
+  Err.Raise Err.Number
 End Sub
 
 'Reads text as a number by the PC's regional settings, as VB6's Format does (measured 2026-12-13 on a Danish
@@ -609,6 +670,7 @@ Private Function FormatReadNumber(ByVal Text As String, ByVal Words As Boolean, 
   Dim Fraction As String
   Dim Power As String
 
+  On Error GoTo Failed
   Text = Trim$(Text)
   Length = Len(Text)
   If (Length = 0) Then Exit Function
@@ -719,6 +781,9 @@ Private Function FormatReadNumber(ByVal Text As String, ByVal Words As Boolean, 
   Number = Val((Whole & Power))
   If ((Sign = -1) Or Bracket) Then Number = -Number
   FormatReadNumber = True
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Rounds a number's digits to Decimals places after the point, halves away from zero, on its decimal digits (VB6:
@@ -728,6 +793,7 @@ Private Sub FormatRound(ByRef Digits As String, ByRef Point As Long, ByVal Decim
   Dim Index As Long
   Dim Up As Boolean
 
+  On Error GoTo Failed
   Keep = (Point + Decimals)
   If (Keep >= Len(Digits)) Then Exit Sub
   If (Keep < 0) Then
@@ -754,15 +820,22 @@ Private Sub FormatRound(ByRef Digits As String, ByRef Point As Long, ByVal Decim
     Digits = Left$(Digits, (Len(Digits) - 1))
   Loop
   If (Len(Digits) = 0) Then Point = 0
+  Exit Sub
+Failed:
+  Err.Raise Err.Number
 End Sub
 
 'Returns the digit at a place of a number's digits (1 the first), "0" outside them.
 Private Function FormatDigitAt(Digits As String, ByVal Place As Long) As String
+  On Error GoTo Failed
   If ((Place < 1) Or (Place > Len(Digits))) Then
     FormatDigitAt = "0"
   Else
     FormatDigitAt = Mid$(Digits, Place, 1)
   End If
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Tells whether a thousands separator goes before the last Count digits of a whole number, by a grouping as
@@ -806,6 +879,7 @@ Private Function FormatGrouped(ByVal Whole As String, ByVal Mark As String, ByVa
   Dim Index As Long
   Dim Length As Long
 
+  On Error GoTo Failed
   Length = Len(Whole)
   For Index = 1 To Length
     FormatGrouped = FormatGrouped & Mid$(Whole, Index, 1)
@@ -813,16 +887,23 @@ Private Function FormatGrouped(ByVal Whole As String, ByVal Mark As String, ByVa
       If FormatGroupAt(Sizes, (Length - Index)) Then FormatGrouped = FormatGrouped & Mark
     End If
   Next Index
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns the whole part of a number's digits ("" for less than 1).
 Private Function FormatWholeDigits(Digits As String, ByVal Point As Long) As String
+  On Error GoTo Failed
   If (Point <= 0) Then Exit Function
   If (Point <= Len(Digits)) Then
     FormatWholeDigits = Left$(Digits, Point)
   Else
     FormatWholeDigits = Digits & String$((Point - Len(Digits)), "0")
   End If
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns a value by a number format (its own characters): the section for its sign, rounded by that section;
@@ -842,6 +923,7 @@ Private Function FormatNumberValue(Value As Variant, Style As String, ByRef Faul
   Dim Zero As Boolean
   Dim Bare As Boolean
 
+  On Error GoTo Failed
   Select Case FormatDigits(Value, Digits, Point, Negative, Text, Fault)
     Case VALUE_TEXT
       FormatNumberValue = Text
@@ -879,6 +961,9 @@ Private Function FormatNumberValue(Value As Variant, Style As String, ByRef Faul
     FormatNumberValue = FormatNumberSection(Sections(Index), "", 0, Zero, Bare)
   End If
   If (Minus And Not Bare) Then FormatNumberValue = "-" & FormatNumberValue
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns a number (its digits and point, without sign) by one section of a number format; Zero tells whether it
@@ -909,6 +994,7 @@ Private Function FormatNumberSection(Section As String, Digits As String, ByVal 
   Dim Bound As Long
   Dim Inner As Long
 
+  On Error GoTo Failed
   Zero = False
   If Not CacheReady Then
     FormatParseSection Section
@@ -927,8 +1013,9 @@ Private Function FormatNumberSection(Section As String, Digits As String, ByVal 
   DecimalCount = CacheDecimalCount
   PointAt = CachePointAt
   If ((Length + 2) > DigitCapacity) Then
+    DigitCapacity = -1
+    ReDim DigitList(0 To (Length + 34))
     DigitCapacity = (Length + 34)
-    ReDim DigitList(0 To DigitCapacity)
   End If
   For Index = 1 To Length
     DigitList(Index) = (AscW(Mid$(Digits, Index, 1)) - 48)
@@ -971,9 +1058,10 @@ Private Function FormatNumberSection(Section As String, Digits As String, ByVal 
   Last = 0
   If (Point > 0) Then Last = Point
   If ((Count + 1) > PlaceCapacity) Then
+    PlaceCapacity = -1
+    ReDim PlaceShown(0 To (Count + 33))
+    ReDim PlaceFrom(0 To (Count + 33))
     PlaceCapacity = (Count + 33)
-    ReDim PlaceShown(0 To PlaceCapacity)
-    ReDim PlaceFrom(0 To PlaceCapacity)
   End If
   'Whole places from the right: PlaceShown how many digits, PlaceFrom the first (0: a "0" of a 0 place).
   Place = 0
@@ -1021,6 +1109,7 @@ Private Function FormatNumberSection(Section As String, Digits As String, ByVal 
   'Room for every character it can write: the texts, % signs, the point, decimals, whole digits with separators.
   Bound = ((((CacheTextLength + CachePercentCount) + Len(DecimalMark)) + DecimalCount) + (((Last + WholeCount) + 1) * (1 + Len(GroupMark))) + 8)
   If (Bound > OutCapacity) Then
+    OutCapacity = -1
     ReDim OutBuffer(0 To (Bound + 64))
     FormatOutMeasure
   End If
@@ -1073,6 +1162,9 @@ Private Function FormatNumberSection(Section As String, Digits As String, ByVal 
     End Select
   Next Index
   FormatNumberSection = FormatOutString()
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Writes a text's characters into OutBuffer.
@@ -1136,7 +1228,8 @@ Private Function FormatGroupMarkAt(ByVal Count As Long) As Boolean
   Next Index
 End Function
 
-'Reads a number section into its parts, kept for the next call with it (CacheSection and the rest).
+'Reads a number section into its parts, kept for the next call with it (CacheSection and the rest; CacheReady
+'only when all of it was read).
 Private Sub FormatParseSection(Section As String)
   Dim Count As Long
   Dim Length As Long
@@ -1149,6 +1242,8 @@ Private Sub FormatParseSection(Section As String)
   Dim Before As Long
   Dim Later As Boolean
 
+  On Error GoTo Failed
+  CacheReady = False
   Length = Len(Section)
   ReDim CacheParts(0 To (Length + 1))
   ReDim CacheTexts(0 To (Length + 1))
@@ -1282,6 +1377,9 @@ Private Sub FormatParseSection(Section As String)
   Next Index
   CacheSection = Section
   CacheReady = True
+  Exit Sub
+Failed:
+  Err.Raise Err.Number
 End Sub
 
 'Returns a number by a number section with an exponent (FormatNumberSection), on its parts read before; Point is
@@ -1300,6 +1398,7 @@ Private Function FormatNumberSectionPower(ByVal Digits As String, ByVal Point As
   Dim Shown() As String
   Dim Result As String
 
+  On Error GoTo Failed
   Count = CacheCount
   ExponentAt = CacheExponentAt
   PointAt = CachePointAt
@@ -1366,6 +1465,9 @@ Private Function FormatNumberSectionPower(ByVal Digits As String, ByVal Point As
     End Select
   Next Index
   FormatNumberSectionPower = Result
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Leaves out the zeros of decimal # places at the end (Shown: what each place writes; the decimal places are the
@@ -1397,6 +1499,7 @@ Private Function FormatMoney(Value As Variant, ByRef Fault As Long) As String
   Dim Amount As String
   Dim Place As Long
 
+  On Error GoTo Failed
   Select Case FormatDigits(Value, Digits, Point, Negative, Text, Fault)
     Case VALUE_TEXT
       FormatMoney = Text
@@ -1462,6 +1565,9 @@ Private Function FormatMoney(Value As Variant, ByRef Fault As Long) As String
     Case Else
       FormatMoney = "-" & MoneySymbol & Amount
   End Select
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns a value by "Yes/No", "True/False" or "On/Off": the first word for a number that is not zero, the second
@@ -1473,12 +1579,16 @@ Private Function FormatTruth(Value As Variant, ByVal Yes As String, ByVal No As 
   Dim Negative As Boolean
   Dim Text As String
 
+  On Error GoTo Failed
   Select Case FormatDigits(Value, Digits, Point, Negative, Text, Fault)
     Case VALUE_TEXT
       FormatTruth = Text
     Case VALUE_NUMBER
       If (Len(Digits) = 0) Then FormatTruth = No Else FormatTruth = Yes
   End Select
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns a value by a text format: a number, Boolean or Date is first written as without a format. The 1st
@@ -1489,6 +1599,7 @@ Private Function FormatTextValue(Value As Variant, Style As String, ByRef Fault 
   Dim Sections(0 To 3) As String
   Dim Count As Long
 
+  On Error GoTo Failed
   Text = FormatPlain(Value, False, Fault)
   If (Fault <> 0) Then Exit Function
   FormatSections Style, Sections, Count
@@ -1499,6 +1610,9 @@ Private Function FormatTextValue(Value As Variant, Style As String, ByRef Fault 
   Else
     FormatTextValue = FormatTextSection(Sections(0), Text)
   End If
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns text by one section of a text format, as VB6 does (measured 2026-12-13): @ a character or a space, & a
@@ -1520,6 +1634,7 @@ Private Function FormatTextSection(ByVal Section As String, ByVal Text As String
   Dim Place As Long
   Dim Result As String
 
+  On Error GoTo Failed
   Length = Len(Section)
   Position = 1
   Do While (Position <= Length)
@@ -1583,6 +1698,9 @@ Private Function FormatTextSection(ByVal Section As String, ByVal Text As String
     Result = UCase$(Result)
   End If
   FormatTextSection = Result
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns a value by a date format: a Date, a number as the Date it is, text that is a number or a date; other
@@ -1594,6 +1712,7 @@ Private Function FormatDateValue(Value As Variant, Style As String, ByVal FirstD
   Dim Sections(0 To 3) As String
   Dim Count As Long
 
+  On Error GoTo Failed
   Select Case VarType(Value)
     Case 0, 1
       Exit Function
@@ -1616,6 +1735,7 @@ Private Function FormatDateValue(Value As Variant, Style As String, ByVal FirstD
   End Select
   'The first section and whether it has AM/PM, kept for the next call with this format.
   If ((Not DateCacheReady) Or (Style <> DateCacheStyle)) Then
+    DateCacheReady = False
     FormatSections Style, Sections, Count
     DateCacheSection = Sections(0)
     DateCacheTwelve = FormatHasAmPm(DateCacheSection)
@@ -1623,6 +1743,9 @@ Private Function FormatDateValue(Value As Variant, Style As String, ByVal FirstD
     DateCacheReady = True
   End If
   FormatDateValue = FormatDateSection(DateCacheSection, Number, FirstDayOfWeek, FirstWeekOfYear, Fault)
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns a Date as without a format (VB6: the PC's short date and long time; the date alone at midnight, the
@@ -1634,20 +1757,28 @@ Private Function FormatGeneralDate(ByVal Number As Double, ByRef Fault As Long) 
   Dim CalendarMonth As Long
   Dim CalendarDay As Long
 
+  On Error GoTo Failed
   If Not DateFields(Number, Days, Seconds, CalendarYear, CalendarMonth, CalendarDay) Then
     Fault = 6
     Exit Function
   End If
   FormatGeneralDate = FormatDateGeneralText(Days, Seconds, CalendarYear, CalendarMonth, CalendarDay)
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns the text of a Date without a format from its parts (FormatGeneralDate).
 Private Function FormatDateGeneralText(ByVal Days As Long, ByVal Seconds As Long, ByVal CalendarYear As Long, ByVal CalendarMonth As Long, ByVal CalendarDay As Long) As String
+  On Error GoTo Failed
   If (Days <> 0) Then FormatDateGeneralText = FormatWindowsDate(ShortDatePattern, Days, Seconds, CalendarYear, CalendarMonth, CalendarDay)
   If ((Seconds <> 0) Or (Days = 0)) Then
     If (Days <> 0) Then FormatDateGeneralText = FormatDateGeneralText & " "
     FormatDateGeneralText = FormatDateGeneralText & FormatWindowsDate(LongTimePattern, Days, Seconds, CalendarYear, CalendarMonth, CalendarDay)
   End If
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns a Date by one of Windows' date or time patterns (the PC's short date, long date and long time): d dd
@@ -1664,6 +1795,7 @@ Private Function FormatWindowsDate(Pattern As String, ByVal Days As Long, ByVal 
   Dim HourValue As Long
   Dim Result As String
 
+  On Error GoTo Failed
   HourValue = (Seconds \ 3600)
   Length = Len(Pattern)
   Position = 1
@@ -1728,14 +1860,21 @@ Private Function FormatWindowsDate(Pattern As String, ByVal Days As Long, ByVal 
     Position = (Position + Run)
   Loop
   FormatWindowsDate = Result
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns a whole number with zeros in front up to Count digits (at least as many as it has).
 Private Function FormatPadded(ByVal Number As Long, ByVal Count As Long) As String
+  On Error GoTo Failed
   FormatPadded = CStr(Number)
   Do While (Len(FormatPadded) < Count)
     FormatPadded = "0" & FormatPadded
   Loop
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns an hour of the day (0 to 23) on a 12-hour clock (1 to 12).
@@ -1749,9 +1888,13 @@ End Function
 Private Function FormatDayName(ByVal Days As Long, ByVal Abbreviate As Boolean) As String
   Dim Monday As Long
 
+  On Error GoTo Failed
   'Monday is 1 to Sunday 7 for Platform; day 0 is a Saturday (6).
   Monday = ((((Days + 5) Mod 7) + 7) Mod 7)
   FormatDayName = PlatformDayName((Monday + 1), Abbreviate)
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns a Date (Number) by one section of a date format, as VB6 reads it (measured 2026-12-13); the letters in
@@ -1780,6 +1923,7 @@ Private Function FormatDateSection(Section As String, ByVal Number As Double, By
   Dim HourValue As Long
   Dim Moment As Date
 
+  On Error GoTo Failed
   If Not DateFields(Number, Days, Seconds, CalendarYear, CalendarMonth, CalendarDay) Then
     Fault = 6
     Exit Function
@@ -1905,6 +2049,9 @@ Private Function FormatDateSection(Section As String, ByVal Number As Double, By
     Position = (Position + Run)
   Loop
   FormatDateSection = FormatOutString()
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Makes room in OutBuffer for Count more characters (without memory there is less: FormatOutString raises 7).
@@ -2016,6 +2163,7 @@ End Function
 'Returns what an AM/PM part writes for an hour (0 to 23): AM/PM "AM" or "PM", A/P "A" or "P", in lower case when
 'the part is written all in lower case (VB6: "Am/pM" writes "AM"); AMPM the PC's designators.
 Private Function FormatAmPmText(ByVal Part As String, ByVal HourValue As Long) As String
+  On Error GoTo Failed
   Select Case Len(Part)
     Case 4
       If (HourValue < 12) Then FormatAmPmText = MorningMark Else FormatAmPmText = EveningMark
@@ -2026,4 +2174,7 @@ Private Function FormatAmPmText(ByVal Part As String, ByVal HourValue As Long) A
       If (HourValue < 12) Then FormatAmPmText = "A" Else FormatAmPmText = "P"
   End Select
   If (Part = LCase$(Part)) Then FormatAmPmText = LCase$(FormatAmPmText)
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function

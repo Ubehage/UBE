@@ -1,5 +1,14 @@
 UBE: list of changes, newest first.
 
+- **0.0.224** (2026-12-17): Format passes its errors up (T38, fifth part: Formatting).
+  - With the memory full, `Format`, `FormatNumber`, `FormatCurrency`, `FormatPercent` and `FormatDateTime` fail
+    with error 7. Before, they could give "", a cut text or a wrong number, keep a half-read regional setting or
+    format for later calls, or loop for as long as the memory stayed full.
+  - Once memory is back, every format gives what it gave before: a format or setting that could not be read
+    whole is read again.
+  - The words of "Yes/No", "True/False" and "On/Off" are read from Windows whole or not at all.
+  - Self-build SELFBUILD s.
+
 - **0.0.223** (2026-12-17): The date functions pass their errors up (T38, fourth part: Dates).
   - With the memory full, `Date$`, `Time$`, the text of a Date (`CStr`, `&`), `MonthName` and `WeekdayName`
     fail with error 7. Before, they gave "", a date with digits missing or part of a name, and `Date$` could

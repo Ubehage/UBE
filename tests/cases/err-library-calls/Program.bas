@@ -1,11 +1,11 @@
 Option Explicit
 
 'A library procedure the program calls that uses a handler (On Error) clears Err, number and description, also
-'when it succeeds, as the program's own procedures do: Environ, Command, Open, Randomize, Fix of a Variant,
-'Console.ReadLine and Console.Color (owner, 2026-12-16: "If usercode calls a function while it still has not
-'read the previous error, that is their own problem"; VB6 keeps Err for all of them, measured 2026-12-16).
-'One without a handler leaves Err as it was (Format, Print #, Close, Line Input #, TypeName of a number),
-'and so do operators and conversions, where the program writes no call (Variant +, CStr).
+'when it succeeds, as the program's own procedures do: Environ, Command, Format (since 0.0.224), Open,
+'Randomize, Fix of a Variant, Console.ReadLine and Console.Color (owner, 2026-12-16: "If usercode calls a
+'function while it still has not read the previous error, that is their own problem"; VB6 keeps Err for all of
+'them, measured 2026-12-16). One without a handler leaves Err as it was (Print #, Close, Line Input #, TypeName of
+'a number), and so do operators and conversions, where the program writes no call (Variant +, CStr).
 
 Sub SetErr()
   Err.Number = 1000

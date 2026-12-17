@@ -2618,7 +2618,7 @@ End Function
 'or times 5^-Power with the point moved, in limbs of 9 digits, so no digit is guessed.
 'Gives a Double's significant digits as CStr writes them (15; without zeros at either end, "" for zero), its
 'point (the value is 0.Digits times 10 ^ Point) and its sign, without writing it as text (Format). Returns False
-'for an infinity or NaN, which have no digits.
+'for an infinity or NaN, which have no digits. Without memory: error 7.
 Public Function StringDoubleDigits(ByVal Number As Double, ByRef Digits As String, ByRef Point As Long, ByRef Negative As Boolean) As Boolean
   Dim Bits As LongLong
   Dim Field As LongLong
@@ -2641,7 +2641,9 @@ Public Function StringDoubleDigits(ByVal Number As Double, ByRef Digits As Strin
     Exit Function
   End If
   Call StringFloatDigits(Field, Mantissa, 15, Significand, Used, Exponent)
+  Digits = ""
   Digits = CStr(Significand)
+  If (Len(Digits) = 0) Then Err.Raise 7
   Point = (Exponent + 1)
 End Function
 

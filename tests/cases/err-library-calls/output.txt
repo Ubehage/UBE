@@ -1,7 +1,7 @@
 Environ name: 0 
 Environ number: 0 
 Command: 0 
-Format: 1000 outer text
+Format: 0 
 Open: 0 
 Print: 1000 outer text
 Close: 1000 outer text

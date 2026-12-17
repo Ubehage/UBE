@@ -414,23 +414,31 @@ Public Function PlatformSetLocalTime(ByVal CalendarYear As Long, ByVal CalendarM
 End Function
 
 'Returns the name of a month (1 to 12) in the PC's language, or its short form (LOCALE_SMONTHNAME1 and
-'LOCALE_SABBREVMONTHNAME1 on), as VB6's MonthName gives it.
+'LOCALE_SABBREVMONTHNAME1 on), as VB6's MonthName gives it. Without memory: error 7.
 Public Function PlatformMonthName(ByVal CalendarMonth As Long, ByVal Abbreviate As Boolean) As String
+  On Error GoTo Failed
   If Abbreviate Then
     PlatformMonthName = PlatformLocaleText((&H44& + (CalendarMonth - 1)))
   Else
     PlatformMonthName = PlatformLocaleText((&H38& + (CalendarMonth - 1)))
   End If
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns the name of a day of the week (1 Monday to 7 Sunday) in the PC's language, or its short form
-'(LOCALE_SDAYNAME1 and LOCALE_SABBREVDAYNAME1 on), as VB6's WeekdayName gives it.
+'(LOCALE_SDAYNAME1 and LOCALE_SABBREVDAYNAME1 on), as VB6's WeekdayName gives it. Without memory: error 7.
 Public Function PlatformDayName(ByVal DayOfWeek As Long, ByVal Abbreviate As Boolean) As String
+  On Error GoTo Failed
   If Abbreviate Then
     PlatformDayName = PlatformLocaleText((&H31& + (DayOfWeek - 1)))
   Else
     PlatformDayName = PlatformLocaleText((&H2A& + (DayOfWeek - 1)))
   End If
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Writes Count UTF-16 characters (at Source) as bytes of the PC's ANSI code page at Target, at most Bytes of
@@ -646,6 +654,7 @@ End Function
 'PM), and 18 to 23 the words of Format's "Yes/No", "True/False" and "On/Off" (Yes, No, True, False, On, Off) in
 'the PC's language, as VB6 writes them (Windows' OLE Automation has them: "Ja" and "Nej" on a Danish PC).
 Public Function PlatformRegionalText(ByVal Which As Long) As String
+  On Error GoTo Failed
   Select Case Which
     Case 1
       PlatformRegionalText = PlatformLocaleText(&HE&)
@@ -694,53 +703,56 @@ Public Function PlatformRegionalText(ByVal Which As Long) As String
     Case 23
       PlatformRegionalText = PlatformTruthWord("On/Off", False, "Off")
   End Select
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns the word OLE Automation writes for a Boolean with one of its named formats (Style: "Yes/No",
-'"True/False" or "On/Off"; VarFormat with the user's language), or Fallback when it gives none.
+'"True/False" or "On/Off"; VarFormat with the user's language), or Fallback when it gives none. Without memory:
+'error 7 (never a part of it).
 Private Function PlatformTruthWord(ByVal Style As String, ByVal Value As Boolean, ByVal Fallback As String) As String
   Dim Data(0 To 2) As LongLong
   Dim Units(0 To 15) As Integer
   Dim Result As LongPtr
   Dim Count As Long
-  Dim Unit As Integer
   Dim Index As Long
 
-  For Index = 1 To Len(Style)
-    Units(Index - 1) = AscW(Mid$(Style, Index, 1))
+  'Read in place: nothing is made, so nothing can fail.
+  For Index = 0 To (Len(Style) - 1)
+    Units(Index) = PeekInteger(StrPtr(Style) + (Index * 2))
   Next Index
   'A VARIANT: VT_BOOL (11), then its 16 bits (VARIANT_TRUE is all ones).
   Data(0) = 11
   If Value Then Data(1) = 65535
   If (VarFormat(VarPtr(Data(0)), VarPtr(Units(0)), 1, 1, 0, Result) <> 0) Then Result = 0
-  If (Result = 0) Then
-    PlatformTruthWord = Fallback
-    Exit Function
+  If (Result <> 0) Then
+    'A BSTR: its length in bytes is the Long before its characters.
+    Call PlatformCopy(VarPtr(Count), (Result - 4), 4)
+    Count = (Count \ 2)
+    If (Count > 0) Then
+      PlatformTruthWord = String$(Count, 0)
+      If (Len(PlatformTruthWord) = Count) Then Call PlatformCopy(StrPtr(PlatformTruthWord), Result, (Count * 2))
+    End If
+    SysFreeString Result
+    If (Len(PlatformTruthWord) <> Count) Then Err.Raise 7
   End If
-  'A BSTR: its length in bytes is the Long before its characters.
-  Call PlatformCopy(VarPtr(Count), (Result - 4), 4)
-  For Index = 0 To ((Count \ 2) - 1)
-    Call PlatformCopy(VarPtr(Unit), (Result + (Index * 2)), 2)
-    PlatformTruthWord = PlatformTruthWord & ChrW$((Unit And 65535))
-  Next Index
-  SysFreeString Result
   If (Len(PlatformTruthWord) = 0) Then PlatformTruthWord = Fallback
+  If (Len(PlatformTruthWord) = 0) Then Err.Raise 7
 End Function
 
-'Returns a text setting of the user's locale (Kind: a LOCALE_ value), or "" when Windows has none or there is no
-'memory for it (never a part of it).
+'Returns a text setting of the user's locale (Kind: a LOCALE_ value), or "" when Windows has none. Without
+'memory: error 7 (never a part of it).
 Private Function PlatformLocaleText(ByVal Kind As Long) As String
   Dim Text(0 To 127) As Integer
   Dim Count As Long
-  Dim Result As String
 
   Count = GetLocaleInfoW(&H400&, Kind, VarPtr(Text(0)), 128)
   'Count includes the 0 at the end.
   If (Count < 2) Then Exit Function
-  Result = String$((Count - 1), 0)
-  If (Len(Result) <> (Count - 1)) Then Exit Function
-  PlatformCopy StrPtr(Result), VarPtr(Text(0)), ((Count - 1) * 2)
-  PlatformLocaleText = Result
+  PlatformLocaleText = String$((Count - 1), 0)
+  If (Len(PlatformLocaleText) <> (Count - 1)) Then Err.Raise 7
+  Call PlatformCopy(StrPtr(PlatformLocaleText), VarPtr(Text(0)), ((Count - 1) * 2))
 End Function
 
 'Returns the one-digit number of a setting of the user's locale (Kind: a LOCALE_ value), or -1.
