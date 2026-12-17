@@ -1,5 +1,16 @@
 UBE: list of changes, newest first.
 
+- **0.0.235** (2026-12-17): Constants between text and numbers, as in VB6 (WORK-MISSED item 6).
+  - A String for a constant of a number type or a Boolean is read as a program reads text when it runs:
+    `Const L As Long = "12"`, `Const D As Double = " 2.5E3 "`, `Const B As Boolean = "True"`, `&H` and `&O` too.
+    Text that is no number is refused (VB6: Type mismatch), as is one too large for the type (VB6: Overflow).
+    Before, refused as not supported. VB6 does the same by the PC's regional settings (measured).
+  - A number or Boolean for a String constant is its text as CStr writes it: `Const S As String = 1 / 3` is
+    "0.333333333333333", `= 2.5@` "2.5", `= False` "False". A Single or Double joined with & in a constant
+    joins its text too (`"a" & 0.5` is "a0.5"). Before, both refused as not supported. A Date is not yet.
+  - The same holds for an Optional parameter's default.
+  - Self-build 20.9 s.
+
 - **0.0.234** (2026-12-17): Names in brackets and an Enum on one line, as in VB6 (T37 part 4).
   - A name may be written in brackets, with any text inside on one line: `[_First]`, `[Big Pear]`, `[If]`. It is
     never a keyword. As in VB6 (measured), it is the name wherever a name is used: in values (`[X]`,

@@ -1,4 +1,4 @@
-# VB6 makes the number a String ("5"); UBE does not yet, as for a String constant.
-compiler-exit = 1
-message = {source}(1,30): error:
-message = not supported yet
+# A number as a String parameter's default is its text, as VB6 makes it ("5"). Refused before 0.0.235.
+compiler-exit = 0
+program-exit = 0
+program-output = output.txt

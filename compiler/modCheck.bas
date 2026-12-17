@@ -4125,7 +4125,7 @@ Private Function IsBuiltIn(Unit As SourceUnit, Scope As NameScope, ByVal Token A
 End Function
 
 'Returns the constant a name stands for when it is one of UBE's built-in constants (VB6's vbCr, vbLf, vbCrLf,
-'vbNullChar, vbTab, vbBinaryCompare and vbTextCompare, measured 2026-12-10; vbNewLine, vbBack, vbFormFeed,
+'vbNullChar, ChrW$(9), vbBinaryCompare and vbTextCompare, measured 2026-12-10; vbNewLine, vbBack, vbFormFeed,
 'vbVerticalTab, vbNullString (the empty String, a null pointer as VB6's) and vbObjectError, measured 2026-12-13; the days of the week vbSunday to
 'vbSaturday 1 to 7, vbUseSystem and vbUseSystemDayOfWeek 0, vbFirstJan1, vbFirstFourDays and vbFirstFullWeek 1
 'to 3, VarType's vbEmpty to vbArray (VarTypeConstantValue), all Long, as VB6's) and the program has nothing of that name (its own names win, as in VB6), else 0.
@@ -11712,8 +11712,8 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
     End If
     Kinds(Node) = VALUE_NUMBER
     'A Single, Double (its value: its bits, FloatBits) or Currency (its 1/10000ths) is rounded to a whole number
-    'for the operators that work on whole numbers, as in a program (2.5 is 2); & of a Currency joins its text,
-    'of a Single or Double would need its text, not supported here yet.
+    'for the operators that work on whole numbers, as in a program (2.5 is 2); & joins its text as CStr writes
+    'it; of a Date that is not supported here yet.
     Select Case Unit.Nodes(Node).Kind
       Case NODE_INT_DIVIDE, NODE_MOD, NODE_NOT, NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP
         If IsFloatType(LeftNumeric) Then
@@ -11739,11 +11739,20 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
           RightValue = "$" & CurrencyText(RightValue)
           RightKind = VALUE_STRING
         End If
-        If (IsFloatType(LeftNumeric) Or IsFloatType(RightNumeric)) Then
-          If IsFloatType(LeftNumeric) Then Wrong = Unit.Nodes(Node).FirstChild Else Wrong = Unit.Nodes(Node).LastChild
-          SetErrorAt Unit, ExpressionStart(Unit, Wrong), "A Single or Double joined with & in " & ValueOwner(Unit, Constant, False) & _
+        If ((LeftNumeric = TYPE_DATE) Or (RightNumeric = TYPE_DATE)) Then
+          If (LeftNumeric = TYPE_DATE) Then Wrong = Unit.Nodes(Node).FirstChild Else Wrong = Unit.Nodes(Node).LastChild
+          SetErrorAt Unit, ExpressionStart(Unit, Wrong), "A Date joined with & in " & ValueOwner(Unit, Constant, False) & _
             " is not supported yet; write its text in quotes."
           Exit Function
+        End If
+        'A Single or Double joins its text as CStr writes it in a program (0.0.236).
+        If IsFloatType(LeftNumeric) Then
+          LeftValue = "$" & FloatToText(LeftValue, FloatDigits(LeftNumeric))
+          LeftKind = VALUE_STRING
+        End If
+        If IsFloatType(RightNumeric) Then
+          RightValue = "$" & FloatToText(RightValue, FloatDigits(RightNumeric))
+          RightKind = VALUE_STRING
         End If
     End Select
     If ((LeftKind = VALUE_STRING) Or (RightKind = VALUE_STRING)) Then
@@ -11996,18 +12005,29 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
         Exit Function
       End If
     End If
-    If ((TypeCode <> TYPE_NONE) And (TypeCode <> TYPE_STRING)) Then
-      SetErrorAt Unit, ExpressionStart(Unit, Top), ConstantTitle(Unit, Constant) & " is " & TypeTitle(TypeCode, True) & " constant; this is a " & _
-        "String. VB6 would read it as a number; that is not supported yet."
+    If (TypeCode = TYPE_DATE) Then
+      SetErrorAt Unit, ExpressionStart(Unit, Top), ConstantTitle(Unit, Constant) & " is a Date constant; this is a String. VB6 would read it " & _
+        "as a date; that is not supported yet."
+      Exit Function
+    ElseIf ((TypeCode = TYPE_NONE) Or (TypeCode = TYPE_STRING)) Then
+      Unit.Nodes(Constant).Flags = TYPE_STRING
+      Unit.Nodes(Constant).Value = Values(Top)
+      EvaluateConstant = True
+      Exit Function
+    End If
+    'Text for a number or a Boolean: read as a program reads it, then made the constant's type below.
+    If Not ConstantFromText(Unit, Constant, Top, Mid$(Values(Top), 2), TypeCode, Values(Top), Numerics(Top), Kinds(Top)) Then Exit Function
+  ElseIf (TypeCode = TYPE_STRING) Then
+    'A number or Boolean for a String constant: its text as CStr writes it in a program (0.0.236; VB6 does the
+    'same by the PC's regional settings, measured 2026-12-17: Const S As String = 1 / 3).
+    If (Numerics(Top) = TYPE_DATE) Then
+      SetErrorAt Unit, ExpressionStart(Unit, Top), ConstantTitle(Unit, Constant) & " is a String constant; this is a Date. VB6 would " & _
+        "turn it into a String; that is not supported yet. Write it in quotes."
       Exit Function
     End If
     Unit.Nodes(Constant).Flags = TYPE_STRING
-    Unit.Nodes(Constant).Value = Values(Top)
+    Unit.Nodes(Constant).Value = ConstantNumberText(Values(Top), Numerics(Top), Kinds(Top))
     EvaluateConstant = True
-    Exit Function
-  ElseIf (TypeCode = TYPE_STRING) Then
-    SetErrorAt Unit, ExpressionStart(Unit, Top), ConstantTitle(Unit, Constant) & " is a String constant; this is a number. VB6 would turn it " & _
-      "into a String; that is not supported yet. Write it in quotes (""5"")."
     Exit Function
   End If
   If (Numerics(Top) = TYPE_CURRENCY) Then
@@ -12093,6 +12113,232 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
   Unit.Nodes(Constant).Flags = TypeCode
   Unit.Nodes(Constant).Value = Values(Top)
   EvaluateConstant = True
+End Function
+
+'Reads the text of a constant's value (Top) as a number for a constant of a number type or a Boolean (TypeCode),
+'by the rules a program reads a String with when it runs (Strings.StringToWhole, StringToDouble and the others;
+'VB6 does the same, measured 2026-12-17, but by the PC's regional settings): spaces or tabs around, a sign, then
+'decimal digits with a point and an exponent E, or &H or &O digits with a type character; for a Boolean also True
+'or False. Sets Value, Numeric and Kind as a number of the expression has them: a whole number (Numeric 0), a
+'Single's or Double's bits, a Currency's 1/10000ths; Kind VALUE_BOOLEAN for True and False. Returns False after
+'recording an error (VB6: Type mismatch, Overflow).
+Private Function ConstantFromText(Unit As SourceUnit, ByVal Constant As Long, ByVal Top As Long, ByVal Text As String, ByVal TypeCode As Long, ByRef Value As String, ByRef Numeric As Long, ByRef Kind As Long) As Boolean
+  Dim Body As String
+  Dim Negative As Boolean
+  Dim Raw As String
+  Dim Bits As String
+  Dim Overflow As Boolean
+  Dim Shown As String
+  Dim Fault As Long
+
+  Shown = "The value of " & ConstantTitle(Unit, Constant) & ", the text """ & Shortened(Text) & ""","
+  Body = Text
+  Do While ((Left$(Body, 1) = " ") Or (Left$(Body, 1) = ChrW$(9)))
+    Body = Mid$(Body, 2)
+  Loop
+  Do While ((Right$(Body, 1) = " ") Or (Right$(Body, 1) = ChrW$(9)))
+    Body = Left$(Body, (Len(Body) - 1))
+  Loop
+  Kind = VALUE_NUMBER
+  Numeric = 0
+  If (TypeCode = TYPE_BOOLEAN) Then
+    If ((LCase$(Body) = "true") Or (LCase$(Body) = "false")) Then
+      Value = WholeFromBoolean(LCase$(Body) = "true")
+      Kind = VALUE_BOOLEAN
+      ConstantFromText = True
+      Exit Function
+    End If
+  End If
+  If Not NumberTextBody(Body, Negative) Then
+    If (TypeCode = TYPE_BOOLEAN) Then
+      SetErrorAt Unit, ExpressionStart(Unit, Top), Shown & " is neither a number nor True or False (VB6: Type mismatch)."
+    Else
+      SetErrorAt Unit, ExpressionStart(Unit, Top), Shown & " is no number (VB6: Type mismatch)."
+    End If
+    Exit Function
+  End If
+  If (Left$(Body, 1) = "&") Then
+    'As a program reads &H and &O: a whole number by its size, made the constant's type below.
+    Fault = BasedTextWhole(Body, Negative, Value)
+    If (Fault <> 0) Then
+      SetErrorAt Unit, ExpressionStart(Unit, Top), Shown & " is too large: beyond 64 bits (VB6: Overflow)."
+      Exit Function
+    End If
+  ElseIf IsFloatType(TypeCode) Then
+    If (TypeCode = TYPE_SINGLE) Then
+      If (Len(FloatBits(Body & "!", Bits)) > 0) Then
+        SetErrorAt Unit, ExpressionStart(Unit, Top), Shown & " is too large for a Single (about 3.4E+38 at most) (VB6: Overflow)."
+        Exit Function
+      End If
+    ElseIf (Len(FloatBits(Body, Bits)) > 0) Then
+      SetErrorAt Unit, ExpressionStart(Unit, Top), Shown & " is too large for a Double (about 1.8E+308 at most) (VB6: Overflow)."
+      Exit Function
+    End If
+    If Negative Then Bits = FloatNegate(Bits)
+    Value = Bits
+    Numeric = TypeCode
+  ElseIf (TypeCode = TYPE_CURRENCY) Then
+    If DecimalTextScaled(Body, 4, Raw) Then
+      If Negative Then Raw = "-" & Raw
+      Value = WholeFromDecimal(Raw, Overflow)
+      If Not Overflow Then Overflow = Not WholeIsBetween(Value, TypeSmallest(TYPE_LONGLONG), TypeLargest(TYPE_LONGLONG))
+    Else
+      Overflow = True
+    End If
+    If Overflow Then
+      SetErrorAt Unit, ExpressionStart(Unit, Top), Shown & " is too large for a Currency (922337203685477.5807 at most) (VB6: Overflow)."
+      Exit Function
+    End If
+    Numeric = TYPE_CURRENCY
+  Else
+    If DecimalTextScaled(Body, 0, Raw) Then
+      If Negative Then Raw = "-" & Raw
+      Value = WholeFromDecimal(Raw, Overflow)
+    Else
+      Overflow = True
+    End If
+    If (TypeCode = TYPE_LONG128) Then
+      If Overflow Then
+        SetErrorAt Unit, ExpressionStart(Unit, Top), Shown & " is too large: beyond 128 bits (VB6: Overflow)."
+        Exit Function
+      End If
+    Else
+      'Beyond a LongLong a program gives error 6 for every type but a Long128 (Strings.StringReadWhole).
+      If Not Overflow Then Overflow = Not WholeIsBetween(Value, TypeSmallest(TYPE_LONGLONG), TypeLargest(TYPE_LONGLONG))
+      If Overflow Then
+        SetErrorAt Unit, ExpressionStart(Unit, Top), Shown & " is too large: beyond 64 bits (VB6: Overflow)."
+        Exit Function
+      End If
+    End If
+  End If
+  ConstantFromText = True
+End Function
+
+'Checks the text of a number read from a String (ConstantFromText, its spaces and tabs around taken away) and
+'takes off its sign, with the spaces or tabs after it: Body is then &H or &O, digits and maybe a type character
+'(&&, & or %), or decimal digits with a point and an exponent E (at least one digit before or after the point),
+'as Strings.StringReadScaled reads them. Returns False for anything else.
+Private Function NumberTextBody(ByRef Body As String, ByRef Negative As Boolean) As Boolean
+  Dim Position As Long
+  Dim Count As Long
+  Dim Char As String
+  Dim Allowed As String
+
+  If ((Left$(Body, 1) = "+") Or (Left$(Body, 1) = "-")) Then
+    Negative = (Left$(Body, 1) = "-")
+    Body = Mid$(Body, 2)
+    Do While ((Left$(Body, 1) = " ") Or (Left$(Body, 1) = ChrW$(9)))
+      Body = Mid$(Body, 2)
+    Loop
+  End If
+  If (Len(Body) = 0) Then Exit Function
+  If (Left$(Body, 1) = "&") Then
+    Select Case UCase$(Mid$(Body, 2, 1))
+      Case "H"
+        Allowed = "0123456789ABCDEF"
+      Case "O"
+        Allowed = "01234567"
+      Case Else
+        Exit Function
+    End Select
+    Count = Len(Body)
+    If (Right$(Body, 2) = "&&") Then
+      Count = (Count - 2)
+    ElseIf ((Right$(Body, 1) = "&") Or (Right$(Body, 1) = "%")) Then
+      Count = (Count - 1)
+    End If
+    If (Count < 3) Then Exit Function
+    For Position = 3 To Count
+      If (InStr(1, Allowed, UCase$(Mid$(Body, Position, 1))) = 0) Then Exit Function
+    Next Position
+    NumberTextBody = True
+    Exit Function
+  End If
+  'Digits, a point and digits.
+  Position = 1
+  Do While (Position <= Len(Body))
+    Char = Mid$(Body, Position, 1)
+    If ((Char >= "0") And (Char <= "9")) Then
+      Count = (Count + 1)
+    ElseIf (Char <> ".") Then
+      Exit Do
+    ElseIf (InStr(1, Left$(Body, (Position - 1)), ".") > 0) Then
+      Exit Function
+    End If
+    Position = (Position + 1)
+  Loop
+  If (Count = 0) Then Exit Function
+  If (Position <= Len(Body)) Then
+    'The exponent: E, a sign, digits.
+    If (UCase$(Mid$(Body, Position, 1)) <> "E") Then Exit Function
+    Position = (Position + 1)
+    If ((Mid$(Body, Position, 1) = "+") Or (Mid$(Body, Position, 1) = "-")) Then Position = (Position + 1)
+    If (Position > Len(Body)) Then Exit Function
+    Do While (Position <= Len(Body))
+      Char = Mid$(Body, Position, 1)
+      If ((Char < "0") Or (Char > "9")) Then Exit Function
+      Position = (Position + 1)
+    Loop
+  End If
+  NumberTextBody = True
+End Function
+
+'Works out the whole number of &H or &O digits (Body, checked by NumberTextBody) as a program reads them from
+'text (Strings.StringReadBased): by the type character's size (&& 64 bits, & 32, % 16), else the smallest of 16,
+'32 and 64 bits that holds the digits, as two's complement, then the sign. Sets Value and returns 0, or 6 when
+'it does not fit.
+Private Function BasedTextWhole(ByVal Body As String, ByVal Negative As Boolean, ByRef Value As String) As Long
+  Dim Base As String
+  Dim Size As Long
+  Dim Position As Long
+  Dim Digit As Long
+  Dim Overflow As Boolean
+  Dim Limit As String
+
+  BasedTextWhole = 6
+  If (UCase$(Mid$(Body, 2, 1)) = "H") Then Base = WholeFromDecimal("16", Overflow) Else Base = WholeFromDecimal("8", Overflow)
+  If (Right$(Body, 2) = "&&") Then
+    Size = 64
+    Body = Left$(Body, (Len(Body) - 2))
+  ElseIf (Right$(Body, 1) = "&") Then
+    Size = 32
+    Body = Left$(Body, (Len(Body) - 1))
+  ElseIf (Right$(Body, 1) = "%") Then
+    Size = 16
+    Body = Left$(Body, (Len(Body) - 1))
+  End If
+  Limit = WholeFromDecimal("18446744073709551616", Overflow)
+  Value = WholeZero()
+  For Position = 3 To Len(Body)
+    Digit = InStr(1, "0123456789ABCDEF", UCase$(Mid$(Body, Position, 1))) - 1
+    Value = WholeAdd(WholeMultiply(Value, Base, Overflow), WholeFromDecimal(CStr(Digit), Overflow), Overflow)
+    If (WholeCompare(Value, Limit) >= 0) Then Exit Function
+  Next Position
+  If (Size = 0) Then
+    If (WholeCompare(Value, WholeFromDecimal("65535", Overflow)) <= 0) Then
+      Size = 16
+    ElseIf (WholeCompare(Value, WholeFromDecimal("4294967295", Overflow)) <= 0) Then
+      Size = 32
+    Else
+      Size = 64
+    End If
+  ElseIf (Size = 16) Then
+    If (WholeCompare(Value, WholeFromDecimal("65535", Overflow)) > 0) Then Exit Function
+  ElseIf (Size = 32) Then
+    If (WholeCompare(Value, WholeFromDecimal("4294967295", Overflow)) > 0) Then Exit Function
+  End If
+  If (Size = 16) Then
+    If (WholeCompare(Value, WholeFromDecimal("32767", Overflow)) > 0) Then Value = WholeSubtract(Value, WholeFromDecimal("65536", Overflow), Overflow)
+  ElseIf (Size = 32) Then
+    If (WholeCompare(Value, WholeFromDecimal("2147483647", Overflow)) > 0) Then Value = WholeSubtract(Value, WholeFromDecimal("4294967296", Overflow), Overflow)
+  ElseIf (WholeCompare(Value, WholeFromDecimal("9223372036854775807", Overflow)) > 0) Then
+    Value = WholeSubtract(Value, Limit, Overflow)
+  End If
+  If Negative Then
+    If (WholeCompare(Value, WholeFromDecimal(TypeSmallest(TYPE_LONGLONG), Overflow)) = 0) Then Exit Function
+    Value = WholeNegate(Value, Overflow)
+  End If
+  BasedTextWhole = 0
 End Function
 
 'Makes Value, the value of a node of a constant's expression (Node) of the kind Numeric (modUnit), a Single or
@@ -12330,6 +12576,25 @@ Private Function StringTokenValue(Unit As SourceUnit, ByVal Token As Long) As St
     Mid$(Text, (Index + 2), 1) = ChrW$(Units(Index))
   Next Index
   StringTokenValue = Text
+End Function
+
+'Returns a number or Boolean of a constant's expression (Numeric, Kind) as CStr writes it in a program: True or
+'False, a Currency or a Single or Double (not a Date) as its text, a whole number in decimal. With the "$" in front.
+Private Function ConstantNumberText(ByVal Value As String, ByVal Numeric As Long, ByVal Kind As Long) As String
+  If (Kind = VALUE_BOOLEAN) Then
+    If WholeIsZero(Value) Then ConstantNumberText = "$False" Else ConstantNumberText = "$True"
+  ElseIf (Numeric = TYPE_CURRENCY) Then
+    ConstantNumberText = "$" & CurrencyText(Value)
+  ElseIf IsFloatType(Numeric) Then
+    ConstantNumberText = "$" & FloatToText(Value, FloatDigits(Numeric))
+  Else
+    ConstantNumberText = "$" & WholeToDecimal(Value)
+  End If
+End Function
+
+'Returns how many significant digits CStr writes of a Single (7) or Double (15).
+Private Function FloatDigits(ByVal Numeric As Long) As Long
+  If (Numeric = TYPE_SINGLE) Then FloatDigits = 7 Else FloatDigits = 15
 End Function
 
 'Returns a value of a constant's expression (Kind: a VALUE_) as a String joined with & makes it: a String as

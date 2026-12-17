@@ -1,4 +1,5 @@
-# A Single or Double joined with & in a constant is not supported yet (VB6 joins its text: "a0,5" by the regional settings).
-compiler-exit = 1
-message = {source}(1,17): error:
-message = A Single or Double joined with & in a constant's value 
+# A Single or Double joined with & in a constant joins its text as CStr writes it in a program (VB6 does the same
+# by the regional settings: "a0,5", measured). Refused before 0.0.235.
+compiler-exit = 0
+program-exit = 0
+program-output = output.txt

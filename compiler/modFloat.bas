@@ -70,6 +70,49 @@ Public Function CurrencyValue(ByVal Text As String, ByRef Raw As String) As Stri
   CurrencyValue = ""
 End Function
 
+'Rounds a number's text (digits, an optional point and digits, an optional exponent E with a sign; no sign of its
+'own) times 10^Places half to even to a whole number, as a program reads text into a whole number (Places 0) or
+'a Currency (Places 4; Strings.StringReadScaled), and sets Raw to its decimal digits. Returns False when it has more
+'than 40 digits (far beyond 128 bits).
+Public Function DecimalTextScaled(ByVal Text As String, ByVal Places As Long, ByRef Raw As String) As Boolean
+  Dim Digits As String
+  Dim Exponent As Long
+  Dim Kept As Long
+  Dim Dropped As String
+  Dim Up As Boolean
+  Dim Position As Long
+
+  If Not ReadFloatText(Text, Digits, Exponent) Then Exit Function
+  Exponent = (Exponent + Places)
+  If (Len(Digits) = 0) Then
+    Raw = "0"
+  ElseIf (Exponent >= 0) Then
+    If ((Len(Digits) + Exponent) > 40) Then Exit Function
+    Raw = Digits & String$(Exponent, "0")
+  Else
+    Kept = (Len(Digits) + Exponent)
+    If (Kept <= 0) Then
+      Raw = "0"
+    Else
+      Raw = Left$(Digits, Kept)
+    End If
+    If (Kept >= 0) Then
+      'Up when the digits dropped are more than half, or just half and the last digit kept is odd.
+      Dropped = Mid$(Digits, (Kept + 1))
+      If (Left$(Dropped, 1) > "5") Then
+        Up = True
+      ElseIf (Left$(Dropped, 1) = "5") Then
+        For Position = 2 To Len(Dropped)
+          If (Mid$(Dropped, Position, 1) <> "0") Then Up = True
+        Next Position
+        If ((InStr("13579", Right$(Raw, 1)) > 0)) Then Up = True
+      End If
+      If Up Then Raw = DigitsPlusOne(Raw)
+    End If
+  End If
+  DecimalTextScaled = True
+End Function
+
 'Returns decimal digits (no sign) plus 1.
 Private Function DigitsPlusOne(ByVal Digits As String) As String
   Dim Position As Long
@@ -524,6 +567,80 @@ End Function
 'more than 64 bits (it is far outside a LongLong).
 Public Function FloatToDecimal(ByVal A As String, ByRef Text As String) As Boolean
   FloatToDecimal = FloatScaledToDecimal(A, 1, Text)
+End Function
+
+'Writes a Single or Double (as FloatBits writes it) as CStr does in a program (Strings.StringFromFloat): its
+'exact value rounded halves away from zero to Precision significant digits (15 for a Double, 7 for a Single),
+'without zeros at the end; with an exponent (1E+15, 1.5E-07) from 10^Precision up, and below 1 when the digits
+'would reach past Precision places after the point. Zero (also -0) is "0".
+Public Function FloatToText(ByVal A As String, ByVal Precision As Long) As String
+  Dim Negative As Boolean
+  Dim Mantissa As BigNumber
+  Dim Power As Long
+  Dim Digits As String
+  Dim Exponent As Long
+  Dim Index As Long
+  Dim Used As Long
+  Dim Text As String
+  Dim ExponentText As String
+
+  UnpackFloat A, Negative, Mantissa, Power
+  If (Mantissa.Count = 0) Then
+    FloatToText = "0"
+    Exit Function
+  End If
+  'The exact value as Digits times 10^(Exponent - Len(Digits) + 1): Mantissa * 2^Power is Mantissa * 5^-Power
+  'divided by 10^-Power when Power is below 0.
+  If (Power >= 0) Then
+    BigShiftLeft Mantissa, Power
+    Digits = BigToDecimal(Mantissa)
+    Exponent = (Len(Digits) - 1)
+  Else
+    For Index = 1 To -Power
+      BigMultiplySmall Mantissa, 5
+    Next Index
+    Digits = BigToDecimal(Mantissa)
+    Exponent = ((Len(Digits) - 1) + Power)
+  End If
+  If (Len(Digits) > Precision) Then
+    If (AscW(Mid$(Digits, (Precision + 1), 1)) >= 53) Then
+      Digits = DigitsPlusOne(Left$(Digits, Precision))
+      If (Len(Digits) > Precision) Then
+        Digits = Left$(Digits, Precision)
+        Exponent = (Exponent + 1)
+      End If
+    Else
+      Digits = Left$(Digits, Precision)
+    End If
+  End If
+  Used = Len(Digits)
+  Do While ((Used > 1) And (Mid$(Digits, Used, 1) = "0"))
+    Used = (Used - 1)
+  Loop
+  Digits = Left$(Digits, Used)
+  If ((Exponent >= Precision) Or ((Exponent < 0) And (((-Exponent - 1) + Used) > Precision))) Then
+    Text = Left$(Digits, 1)
+    If (Used > 1) Then Text = Text & "." & Mid$(Digits, 2)
+    If (Exponent < 0) Then
+      Text = Text & "E-"
+      Exponent = -Exponent
+    Else
+      Text = Text & "E+"
+    End If
+    ExponentText = CStr(Exponent)
+    If (Len(ExponentText) < 2) Then ExponentText = "0" & ExponentText
+    Text = Text & ExponentText
+  ElseIf (Exponent >= 0) Then
+    If (Used > (Exponent + 1)) Then
+      Text = Left$(Digits, (Exponent + 1)) & "." & Mid$(Digits, (Exponent + 2))
+    Else
+      Text = Digits & String$(((Exponent + 1) - Used), "0")
+    End If
+  Else
+    Text = "0." & String$((-Exponent - 1), "0") & Digits
+  End If
+  If Negative Then Text = "-" & Text
+  FloatToText = Text
 End Function
 
 'Rounds a Single or Double (as FloatBits writes it) to a Currency as a program does: its exact value in

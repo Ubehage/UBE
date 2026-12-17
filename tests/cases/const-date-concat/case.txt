@@ -1,0 +1,3 @@
+# A Date joined with & in a constant: not supported yet (a Single or Double is, since 0.0.235).
+compiler-exit = 1
+message = {source}(1,17): error: A Date joined with & in a constant's value is not supported yet; write its text in quotes.
