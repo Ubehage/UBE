@@ -147,6 +147,158 @@ Public Function DateBits(ByVal Days As Long, ByVal Seconds As Long) As String
   DateBits = Result
 End Function
 
+'Reads text as a Date the way a program reads a String into one when it runs (Dates.DateRead, UBE's CDate): an
+'ISO date ("2026-12-11", the month and day with one or two digits), maybe followed by spaces and a time
+'("14:30:05" or "14:30"), or a time alone, with spaces around. Returns True and sets Bits (as FloatBits writes a
+'Double), or False when it is no such date, or a date or time that does not exist.
+Public Function DateTextBits(ByVal Text As String, ByRef Bits As String) As Boolean
+  Dim Position As Long
+  Dim Digits As String
+  Dim HourDigits As String
+  Dim YearValue As Long
+  Dim MonthValue As Long
+  Dim DayValue As Long
+  Dim Days As Long
+  Dim Hours As Long
+  Dim Minutes As Long
+  Dim Seconds As Long
+  Dim HasTime As Boolean
+
+  Do While (Right$(Text, 1) = " ")
+    Text = Left$(Text, (Len(Text) - 1))
+  Loop
+  Position = 1
+  SkipSpaces Text, Position
+  Digits = ReadDigits(Text, Position)
+  If (Len(Digits) = 0) Then Exit Function
+  If (Mid$(Text, Position, 1) = "-") Then
+    'Year-month-day.
+    If (Len(Digits) <> 4) Then Exit Function
+    YearValue = DigitsValue(Digits)
+    Position = (Position + 1)
+    Digits = ReadDigits(Text, Position)
+    If ((Len(Digits) = 0) Or (Len(Digits) > 2)) Then Exit Function
+    MonthValue = DigitsValue(Digits)
+    If (Mid$(Text, Position, 1) <> "-") Then Exit Function
+    Position = (Position + 1)
+    Digits = ReadDigits(Text, Position)
+    If ((Len(Digits) = 0) Or (Len(Digits) > 2)) Then Exit Function
+    DayValue = DigitsValue(Digits)
+    If ((YearValue < 100) Or Not IsDayOfMonth(YearValue, MonthValue, DayValue)) Then Exit Function
+    Days = DayNumber(YearValue, MonthValue, DayValue)
+    If (Position <= Len(Text)) Then
+      If (Mid$(Text, Position, 1) <> " ") Then Exit Function
+      SkipSpaces Text, Position
+      HourDigits = ReadDigits(Text, Position)
+      If (Len(HourDigits) = 0) Then Exit Function
+      HasTime = True
+    End If
+  Else
+    HourDigits = Digits
+    HasTime = True
+  End If
+  If HasTime Then
+    If ((Len(HourDigits) > 2) Or (Mid$(Text, Position, 1) <> ":")) Then Exit Function
+    Hours = DigitsValue(HourDigits)
+    Position = (Position + 1)
+    Digits = ReadDigits(Text, Position)
+    If ((Len(Digits) = 0) Or (Len(Digits) > 2)) Then Exit Function
+    Minutes = DigitsValue(Digits)
+    If (Mid$(Text, Position, 1) = ":") Then
+      Position = (Position + 1)
+      Digits = ReadDigits(Text, Position)
+      If ((Len(Digits) = 0) Or (Len(Digits) > 2)) Then Exit Function
+      Seconds = DigitsValue(Digits)
+    End If
+    If ((Hours > 23) Or (Minutes > 59) Or (Seconds > 59)) Then Exit Function
+  End If
+  If (Position <= Len(Text)) Then Exit Function
+  Bits = DateBits(Days, (((Hours * 3600) + (Minutes * 60)) + Seconds))
+  DateTextBits = True
+End Function
+
+'Writes a Date (its bits, as FloatBits writes a Double; a date from the year 100 to 9999) as CStr does in a
+'program (Dates.StringFromDate): "2026-12-11 14:30:05", the date alone when the time is 0, the time alone on
+'1899-12-30. The time is rounded to whole seconds as Dates.DateParts does it, with the same Double steps: half a
+'second added away from zero, then cut; a whole day of it moves to the next day, but not past 9999-12-31.
+Public Function DateBitsText(ByVal Bits As String) As String
+  Dim Days As Long
+  Dim Seconds As Long
+  Dim Half As String
+  Dim Rounded As String
+  Dim DaysBits As String
+  Dim Fraction As String
+  Dim Scaled As String
+  Dim Text As String
+  Dim YearValue As Long
+  Dim MonthValue As Long
+  Dim DayValue As Long
+
+  Call FloatTruncatedToDecimal(Bits, Text)
+  Days = CLng(Text)
+  Call FloatArithmetic("/", FloatFromDecimal("5", False), FloatFromDecimal("864000", False), False, Half)
+  If (FloatCompare(Bits, FloatFromDecimal("0", False)) < 0) Then
+    Call FloatArithmetic("-", Bits, Half, False, Rounded)
+  Else
+    Call FloatArithmetic("+", Bits, Half, False, Rounded)
+  End If
+  Call FloatTruncatedToDecimal(Rounded, Text)
+  If (CLng(Text) <> Days) Then
+    Seconds = 86400
+  Else
+    DaysBits = FloatFromDecimal(CStr(Days), False)
+    Call FloatArithmetic("-", Rounded, DaysBits, False, Fraction)
+    If (FloatCompare(Fraction, FloatFromDecimal("0", False)) < 0) Then Fraction = FloatNegate(Fraction)
+    Call FloatArithmetic("*", Fraction, FloatFromDecimal("86400", False), False, Scaled)
+    Call FloatTruncatedToDecimal(Scaled, Text)
+    Seconds = CLng(Text)
+  End If
+  If (Seconds >= 86400) Then
+    If (Days < 2958465) Then
+      Days = (Days + 1)
+      Seconds = 0
+    Else
+      Seconds = 86399
+    End If
+  End If
+  Text = TwoDigits(Seconds \ 3600) & ":" & TwoDigits((Seconds \ 60) Mod 60) & ":" & TwoDigits(Seconds Mod 60)
+  If (Days = 0) Then
+    DateBitsText = Text
+    Exit Function
+  End If
+  DayFromNumber Days, YearValue, MonthValue, DayValue
+  DateBitsText = Right$("000" & CStr(YearValue), 4) & "-" & TwoDigits(MonthValue) & "-" & TwoDigits(DayValue)
+  If (Seconds > 0) Then DateBitsText = DateBitsText & " " & Text
+End Function
+
+'Returns a number from 0 to 99 as two digits.
+Private Function TwoDigits(ByVal Number As Long) As String
+  TwoDigits = Right$("0" & CStr(Number), 2)
+End Function
+
+'Works out the year, month and day of the month of a day (days since 1899-12-30, from year 100 to 9999), as
+'Dates.DateFromDay does.
+Private Sub DayFromNumber(ByVal Days As Long, ByRef YearValue As Long, ByRef MonthValue As Long, ByRef DayValue As Long)
+  Dim Count As Long
+  Dim Era As Long
+  Dim InEra As Long
+  Dim YearOfEra As Long
+  Dim DayOfYear As Long
+  Dim Shifted As Long
+
+  'Days from 0000-03-01, in eras of 400 years; years counted from March, so the leap day is the last.
+  Count = (Days + 693899)
+  Era = (Count \ 146097)
+  InEra = (Count - (Era * 146097))
+  YearOfEra = ((((InEra - (InEra \ 1460)) + (InEra \ 36524)) - (InEra \ 146096)) \ 365)
+  DayOfYear = (InEra - (((YearOfEra * 365) + (YearOfEra \ 4)) - (YearOfEra \ 100)))
+  Shifted = (((DayOfYear * 5) + 2) \ 153)
+  DayValue = ((DayOfYear - (((Shifted * 153) + 2) \ 5)) + 1)
+  If (Shifted < 10) Then MonthValue = (Shifted + 3) Else MonthValue = (Shifted - 9)
+  YearValue = (YearOfEra + (Era * 400))
+  If (MonthValue <= 2) Then YearValue = (YearValue + 1)
+End Sub
+
 'Returns the number of days from 1899-12-30 to a day of the Gregorian calendar (year 100 to 9999).
 Public Function DayNumber(ByVal YearValue As Long, ByVal MonthValue As Long, ByVal DayValue As Long) As Long
   Dim Shifted As Long

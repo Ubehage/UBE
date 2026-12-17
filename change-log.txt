@@ -1,5 +1,15 @@
 UBE: list of changes, newest first.
 
+- **0.0.236** (2026-12-17): Dates and text in constants, as in VB6 (WORK-MISSED item 6).
+  - A String for a Date constant is read as a program reads text into a Date (ISO, as UBE's CDate):
+    `Const D As Date = "2026-12-17 14:30"`, a time alone too. Text that is no such date, or a day that does not
+    exist, is refused (VB6: Type mismatch). Before, refused as not supported.
+  - A Date for a String constant, or joined with & in a constant, is its text as CStr writes it:
+    `Const S As String = #1/2/2000#` is "2000-01-02", with the time rounded to whole seconds as a program
+    rounds it. Before, refused as not supported. VB6 does both by the PC's regional settings (measured).
+  - The same holds for an Optional parameter's default.
+  - Self-build 21.1 s.
+
 - **0.0.235** (2026-12-17): Constants between text and numbers, as in VB6 (WORK-MISSED item 6).
   - A String for a constant of a number type or a Boolean is read as a program reads text when it runs:
     `Const L As Long = "12"`, `Const D As Double = " 2.5E3 "`, `Const B As Boolean = "True"`, `&H` and `&O` too.

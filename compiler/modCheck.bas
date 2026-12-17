@@ -11713,7 +11713,7 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
     Kinds(Node) = VALUE_NUMBER
     'A Single, Double (its value: its bits, FloatBits) or Currency (its 1/10000ths) is rounded to a whole number
     'for the operators that work on whole numbers, as in a program (2.5 is 2); & joins its text as CStr writes
-    'it; of a Date that is not supported here yet.
+    'it, as it does of a Date.
     Select Case Unit.Nodes(Node).Kind
       Case NODE_INT_DIVIDE, NODE_MOD, NODE_NOT, NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP
         If IsFloatType(LeftNumeric) Then
@@ -11739,19 +11739,13 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
           RightValue = "$" & CurrencyText(RightValue)
           RightKind = VALUE_STRING
         End If
-        If ((LeftNumeric = TYPE_DATE) Or (RightNumeric = TYPE_DATE)) Then
-          If (LeftNumeric = TYPE_DATE) Then Wrong = Unit.Nodes(Node).FirstChild Else Wrong = Unit.Nodes(Node).LastChild
-          SetErrorAt Unit, ExpressionStart(Unit, Wrong), "A Date joined with & in " & ValueOwner(Unit, Constant, False) & _
-            " is not supported yet; write its text in quotes."
-          Exit Function
-        End If
-        'A Single or Double joins its text as CStr writes it in a program (0.0.236).
+        'A Single, Double or Date joins its text as CStr writes it in a program (0.0.235, a Date 0.0.236).
         If IsFloatType(LeftNumeric) Then
-          LeftValue = "$" & FloatToText(LeftValue, FloatDigits(LeftNumeric))
+          LeftValue = ConstantNumberText(LeftValue, LeftNumeric, LeftKind)
           LeftKind = VALUE_STRING
         End If
         If IsFloatType(RightNumeric) Then
-          RightValue = "$" & FloatToText(RightValue, FloatDigits(RightNumeric))
+          RightValue = ConstantNumberText(RightValue, RightNumeric, RightKind)
           RightKind = VALUE_STRING
         End If
     End Select
@@ -12006,8 +12000,17 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
       End If
     End If
     If (TypeCode = TYPE_DATE) Then
-      SetErrorAt Unit, ExpressionStart(Unit, Top), ConstantTitle(Unit, Constant) & " is a Date constant; this is a String. VB6 would read it " & _
-        "as a date; that is not supported yet."
+      'Read as a program reads a String into a Date (0.0.236; UBE's CDate, ISO; VB6 the same by the PC's regional
+      'settings, measured 2026-12-17: Const D As Date = "2000-01-02", "x" and "2000-02-30" Type mismatch).
+      If Not DateTextBits(Mid$(Values(Top), 2), Text) Then
+        SetErrorAt Unit, ExpressionStart(Unit, Top), "The value of " & ConstantTitle(Unit, Constant) & ", the text """ & _
+          Shortened(Mid$(Values(Top), 2)) & """, is no date: a date is read as ISO (""2026-12-11"", maybe with a time " & _
+          """14:30:05""), or a time alone (VB6: Type mismatch)."
+        Exit Function
+      End If
+      Unit.Nodes(Constant).Flags = TYPE_DATE
+      Unit.Nodes(Constant).Value = Text
+      EvaluateConstant = True
       Exit Function
     ElseIf ((TypeCode = TYPE_NONE) Or (TypeCode = TYPE_STRING)) Then
       Unit.Nodes(Constant).Flags = TYPE_STRING
@@ -12018,13 +12021,9 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
     'Text for a number or a Boolean: read as a program reads it, then made the constant's type below.
     If Not ConstantFromText(Unit, Constant, Top, Mid$(Values(Top), 2), TypeCode, Values(Top), Numerics(Top), Kinds(Top)) Then Exit Function
   ElseIf (TypeCode = TYPE_STRING) Then
-    'A number or Boolean for a String constant: its text as CStr writes it in a program (0.0.236; VB6 does the
-    'same by the PC's regional settings, measured 2026-12-17: Const S As String = 1 / 3).
-    If (Numerics(Top) = TYPE_DATE) Then
-      SetErrorAt Unit, ExpressionStart(Unit, Top), ConstantTitle(Unit, Constant) & " is a String constant; this is a Date. VB6 would " & _
-        "turn it into a String; that is not supported yet. Write it in quotes."
-      Exit Function
-    End If
+    'A number, Boolean or Date for a String constant: its text as CStr writes it in a program (0.0.235, a Date
+    '0.0.236; VB6 does the same by the PC's regional settings, measured 2026-12-17: Const S As String = 1 / 3,
+    '= #1/2/2000#).
     Unit.Nodes(Constant).Flags = TYPE_STRING
     Unit.Nodes(Constant).Value = ConstantNumberText(Values(Top), Numerics(Top), Kinds(Top))
     EvaluateConstant = True
@@ -12578,13 +12577,15 @@ Private Function StringTokenValue(Unit As SourceUnit, ByVal Token As Long) As St
   StringTokenValue = Text
 End Function
 
-'Returns a number or Boolean of a constant's expression (Numeric, Kind) as CStr writes it in a program: True or
-'False, a Currency or a Single or Double (not a Date) as its text, a whole number in decimal. With the "$" in front.
+'Returns a number, Boolean or Date of a constant's expression (Numeric, Kind) as CStr writes it in a program:
+'True or False, a Currency, Single, Double or Date as its text, a whole number in decimal. With the "$" in front.
 Private Function ConstantNumberText(ByVal Value As String, ByVal Numeric As Long, ByVal Kind As Long) As String
   If (Kind = VALUE_BOOLEAN) Then
     If WholeIsZero(Value) Then ConstantNumberText = "$False" Else ConstantNumberText = "$True"
   ElseIf (Numeric = TYPE_CURRENCY) Then
     ConstantNumberText = "$" & CurrencyText(Value)
+  ElseIf (Numeric = TYPE_DATE) Then
+    ConstantNumberText = "$" & DateBitsText(Value)
   ElseIf IsFloatType(Numeric) Then
     ConstantNumberText = "$" & FloatToText(Value, FloatDigits(Numeric))
   Else

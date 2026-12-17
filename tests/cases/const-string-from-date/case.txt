@@ -1,3 +1,4 @@
-# A Date for a String constant: VB6 writes it as a date; not supported yet (0.0.235 takes numbers and Booleans).
-compiler-exit = 1
-message = {source}(1,21): error: S is a String constant; this is a Date. VB6 would turn it into a String; that is not supported yet. Write it in quotes.
+# A Date for a String constant: its ISO text (VB6: "02-01-2000" by the regional settings). Refused in 0.0.235.
+compiler-exit = 0
+program-exit = 0
+program-output = output.txt

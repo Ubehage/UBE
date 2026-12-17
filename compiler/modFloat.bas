@@ -643,6 +643,28 @@ Public Function FloatToText(ByVal A As String, ByVal Precision As Long) As Strin
   FloatToText = Text
 End Function
 
+'Cuts a Single or Double (as FloatBits writes it) to a whole number toward zero (2.9 is 2, -2.9 is -2), and sets
+'Text to it as decimal text ("-" in front when it is below 0). Returns False when it has more than 64 bits.
+Public Function FloatTruncatedToDecimal(ByVal A As String, ByRef Text As String) As Boolean
+  Dim Negative As Boolean
+  Dim Mantissa As BigNumber
+  Dim Power As Long
+  Dim Quotient As BigNumber
+  Dim Rest As BigNumber
+
+  UnpackFloat A, Negative, Mantissa, Power
+  If (Power >= 0) Then
+    If ((BitLength(Mantissa) + Power) > 64) Then Exit Function
+    BigShiftLeft Mantissa, Power
+  Else
+    BigSplit Mantissa, -Power, Quotient, Rest
+    BigCopy Mantissa, Quotient
+  End If
+  Text = BigToDecimal(Mantissa)
+  If (Negative And (Text <> "0")) Then Text = "-" & Text
+  FloatTruncatedToDecimal = True
+End Function
+
 'Rounds a Single or Double (as FloatBits writes it) to a Currency as a program does: its exact value in
 '1/10000ths, rounded half to even (VB6: 0.00015 is 0.0001, that Double being just below the half), and sets Text
 'to that whole number as decimal text. Returns False when it has more than 64 bits (far outside a Currency).
