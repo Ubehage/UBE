@@ -195,9 +195,10 @@ Public Sub PlatformWriteBytes(ByVal Address As LongPtr, ByVal Count As LongLong)
   Loop
 End Sub
 
-'Returns the system's line end: CR LF.
+'Returns the system's line end: CR LF. Without memory: error 7.
 Public Function PlatformLineEnd() As String
   PlatformLineEnd = ChrW$(13) & ChrW$(10)
+  If (Len(PlatformLineEnd) <> 2) Then Err.Raise 7
 End Function
 
 'Returns True when standard input is a console, which gives UTF-16 text (PlatformReadConsole); otherwise it is
@@ -512,6 +513,9 @@ Public Function PlatformFileOpen(ByRef Path As String, ByVal Kind As Long, ByVal
         Problem = 52
       Case 39, 112
         Problem = 61
+      Case 8, 14
+        'ERROR_NOT_ENOUGH_MEMORY (measured 2026-12-17 with the memory nearly full) and ERROR_OUTOFMEMORY.
+        Problem = 7
       Case Else
         Problem = 75
     End Select
@@ -522,7 +526,7 @@ Public Function PlatformFileOpen(ByRef Path As String, ByVal Kind As Long, ByVal
 End Function
 
 'Writes Count bytes from Address to a file opened by PlatformFileOpen; returns 0, or the VB6 error: 61 when
-'the disk is full, 57 for any other failure (Device I/O error).
+'the disk is full, 7 when Windows has no memory for it, 57 for any other failure (Device I/O error).
 Public Function PlatformFileWrite(ByVal Handle As LongPtr, ByVal Address As LongPtr, ByVal Count As LongLong) As Long
   Dim Piece As Long
   Dim Written As Long
@@ -533,6 +537,9 @@ Public Function PlatformFileWrite(ByVal Handle As LongPtr, ByVal Address As Long
       Select Case GetLastError()
         Case 39, 112
           PlatformFileWrite = 61
+        Case 8, 14
+          'ERROR_NOT_ENOUGH_MEMORY and ERROR_OUTOFMEMORY, as PlatformFileOpen.
+          PlatformFileWrite = 7
         Case Else
           PlatformFileWrite = 57
       End Select

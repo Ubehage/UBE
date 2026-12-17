@@ -1,5 +1,7 @@
 # A deep copy of nested arrays that runs out of memory part way: error 7, no crash, no leak (0.0.188).
+# On Linux the limit is on address space (ulimit -v): since 0.0.228 a program maps glibc's locale archive at its
+# start (8.3 MB, measured 2026-12-17; modTargetLinux), so the Linux limit is 9 MB more than the 3 it had before.
 compiler-exit = 0
 program-exit = 0
 program-memory-limit = 16
-linux-program-memory-limit = 3
+linux-program-memory-limit = 12

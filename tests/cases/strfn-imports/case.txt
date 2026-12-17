@@ -2,4 +2,5 @@
 compiler-exit = 0
 no-message = yes
 program-exit = 1
-program-imports = kernel32.dll!ExitProcess, kernel32.dll!GetProcAddress, kernel32.dll!LoadLibraryW
+# GetLocaleInfoW: every program asks for the user's locale once at its start (since 0.0.228; modTargetWindows).
+program-imports = kernel32.dll!ExitProcess, kernel32.dll!GetLocaleInfoW, kernel32.dll!GetProcAddress, kernel32.dll!LoadLibraryW

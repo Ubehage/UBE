@@ -1,5 +1,22 @@
 UBE: list of changes, newest first.
 
+- **0.0.228** (2026-12-17): The system parts pass their errors up (T38, ninth part: Platform).
+  - Programs ask for the user's locale once when they start, on Windows and on Linux. Before, a program whose
+    first locale call came with the memory full kept a wrong locale for the rest of its run: English month
+    names on Windows; the "C" locale on Linux (English names, $ amounts, Sunday as the first day).
+  - On Linux, with the memory full, month and day names, Format's regional settings, Environ$, Command$,
+    CurDir, Open and reading a whole file fail with error 7 and keep their target. Before, they could give "",
+    a cut or English text, or open the wrong file.
+  - An Open or a write that fails for want of memory gives error 7. Before: 75 (Path/File access error) for
+    Open, 57 (Device I/O error) for a write.
+  - `Print #` and the dates that need the first day of the week or year fail with error 7 when even the line
+    end or that setting cannot be made. Before, a line could be written without its line end.
+  - Every Windows program now imports `GetLocaleInfoW` (for the locale request at its start); on Linux the locale
+    archive is mapped from the start (address space only, shared and read from the file).
+  - Tests: run-tests.sh gives a memory-limited case its `program-input` too (as run-tests.ps1 since 0.0.225);
+    `variant-array-nested-copy-fails` has 9 MB more address space on Linux for the locale archive.
+  - Self-build 26.9 s.
+
 - **0.0.227** (2026-12-17): The Variant functions pass their errors up (T38, eighth part: Variants).
   - With the memory full, `TypeName`, `CVar`, `Array`, `IsNumeric` and `Mid` on a Variant fail with error 7.
     Before, TypeName gave "", CVar and Array gave Empty, IsNumeric("12") gave False, and a Variant holding a

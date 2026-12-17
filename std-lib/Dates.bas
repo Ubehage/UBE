@@ -97,6 +97,7 @@ Public Function Weekday(ByVal D As Date, Optional ByVal FirstDayOfWeek As Long =
   Dim Seconds As Long
 
   If (FirstDayOfWeek = 0) Then FirstDayOfWeek = PlatformFirstDayOfWeek()
+  If (FirstDayOfWeek = 0) Then Err.Raise 7
   If ((FirstDayOfWeek < 1) Or (FirstDayOfWeek > 7)) Then Err.Raise 5
   If DateIsOutside(D) Then Err.Raise 5
   DateParts D, Days, Seconds
@@ -224,6 +225,7 @@ Public Function WeekdayName(ByVal DayOfWeek As Long, Optional ByVal Abbreviate A
 
   If ((DayOfWeek < 1) Or (DayOfWeek > 7)) Then Err.Raise 5
   If (FirstDayOfWeek = 0) Then FirstDayOfWeek = PlatformFirstDayOfWeek()
+  If (FirstDayOfWeek = 0) Then Err.Raise 7
   If ((FirstDayOfWeek < 1) Or (FirstDayOfWeek > 7)) Then Err.Raise 5
   'The day as VB6 numbers it (1 Sunday), then as Platform does (1 Monday).
   Sunday1 = ((((FirstDayOfWeek - 1) + (DayOfWeek - 1)) Mod 7) + 1)
@@ -502,6 +504,7 @@ Public Function DateDiff(ByVal Interval As String, ByVal Date1 As Date, ByVal Da
   Kind = DateIntervalKind(Interval)
   If (Kind = 0) Then Err.Raise 5
   If (FirstDayOfWeek = 0) Then FirstDayOfWeek = PlatformFirstDayOfWeek()
+  If (FirstDayOfWeek = 0) Then Err.Raise 7
   If ((FirstDayOfWeek < 1) Or (FirstDayOfWeek > 7)) Then Err.Raise 5
   If ((FirstWeekOfYear < 0) Or (FirstWeekOfYear > 3)) Then Err.Raise 5
   If DateIsOutside(Date1) Then Err.Raise 5
@@ -554,8 +557,10 @@ Public Function DatePart(ByVal Interval As String, ByVal D As Date, Optional ByV
   Kind = DateIntervalKind(Interval)
   If (Kind = 0) Then Err.Raise 5
   If (FirstDayOfWeek = 0) Then FirstDayOfWeek = PlatformFirstDayOfWeek()
+  If (FirstDayOfWeek = 0) Then Err.Raise 7
   If ((FirstDayOfWeek < 1) Or (FirstDayOfWeek > 7)) Then Err.Raise 5
   If (FirstWeekOfYear = 0) Then FirstWeekOfYear = PlatformFirstWeekOfYear()
+  If (FirstWeekOfYear = 0) Then Err.Raise 7
   If ((FirstWeekOfYear < 1) Or (FirstWeekOfYear > 3)) Then Err.Raise 5
   If DateIsOutside(D) Then Err.Raise 5
   DateParts D, Days, Seconds

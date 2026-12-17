@@ -39,6 +39,7 @@ Private Declare Function LibcErrnoPlace Lib "libc.so.6" Alias "__errno_location"
 Private Const ERRNO_EPERM As Long = 1
 Private Const ERRNO_ENOENT As Long = 2
 Private Const ERRNO_EINTR As Long = 4
+Private Const ERRNO_ENOMEM As Long = 12
 Private Const ERRNO_ENOTDIR As Long = 20
 Private Const ERRNO_ETXTBSY As Long = 26
 Private Const ERRNO_ENOSPC As Long = 28
@@ -109,7 +110,7 @@ Private PipeQuiet As Boolean
 Private HasColors As Boolean
 
 'The user's locale (LC_NUMERIC, LC_TIME and LC_MONETARY from LANG, LC_ALL and LC_*), made at the first use
-'(LocaleTried); 0 when not even the "C" locale could be made.
+'(LocaleTried, set once it is made or found missing); 0 when not even the "C" locale could be made.
 Private Locale As LongPtr
 Private LocaleTried As Boolean
 
@@ -228,9 +229,10 @@ Private Sub PlatformQuietPipe()
   PipeQuiet = True
 End Sub
 
-'Returns the system's line end: LF.
+'Returns the system's line end: LF. Without memory: error 7.
 Public Function PlatformLineEnd() As String
   PlatformLineEnd = ChrW$(10)
+  If (Len(PlatformLineEnd) <> 1) Then Err.Raise 7
 End Function
 
 'Returns True when standard input is a terminal (isatty), which PlatformReadConsole and PlatformReadKey read;
@@ -624,11 +626,12 @@ End Sub
 
 'Returns the first day of the week of the user's locale as VB6 numbers it (1 Sunday to 7 Saturday). glibc gives
 'it as _NL_TIME_FIRST_WEEKDAY (1 the first day of _NL_TIME_WEEK_1STDAY's week, a date: 19971130 a Sunday,
-'19971201 a Monday). Monday (as ISO) when Linux does not say.
+'19971201 a Monday). Monday (as ISO) when Linux does not say. Without memory: error 7.
 Public Function PlatformFirstDayOfWeek() As Long
   Dim First As Long
   Dim Origin As LongLong
 
+  On Error GoTo Failed
   PlatformFirstDayOfWeek = 2
   If (PlatformLocale() = 0) Then Exit Function
   First = PlatformLocaleByte(ITEM_FIRST_WEEKDAY)
@@ -640,12 +643,16 @@ Public Function PlatformFirstDayOfWeek() As Long
   Else
     PlatformFirstDayOfWeek = First
   End If
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns the first week of the year of the user's locale as VB6 numbers it (1 the week of January 1, 2 the first
 'with four days, 3 the first full week), from glibc's _NL_TIME_WEEK_1STWEEK (the days the first week has at
-'least: 1, 4 or 7). The first four-day week (as ISO) when Linux does not say.
+'least: 1, 4 or 7). The first four-day week (as ISO) when Linux does not say. Without memory: error 7.
 Public Function PlatformFirstWeekOfYear() As Long
+  On Error GoTo Failed
   Select Case PlatformLocaleByte(ITEM_WEEK_1STWEEK)
     Case 1
       PlatformFirstWeekOfYear = 1
@@ -654,6 +661,9 @@ Public Function PlatformFirstWeekOfYear() As Long
     Case Else
       PlatformFirstWeekOfYear = 2
   End Select
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Gives the PC's local date and time now (clock_gettime of CLOCK_REALTIME, then localtime_r): the year, month and
@@ -717,10 +727,11 @@ End Function
 'Returns the name of a month (1 to 12) in the user's language, or its short form, as VB6's MonthName gives it:
 'the form that stands alone (strftime's %OB and %Ob, glibc's alternative names, which differ from %B in
 'languages that inflect, such as Russian); MON_1 and ABMON_1 on when strftime does not know %OB (glibc before
-'2.27). "" for another number.
+'2.27). "" for another number. Without memory: error 7.
 Public Function PlatformMonthName(ByVal CalendarMonth As Long, ByVal Abbreviate As Boolean) As String
   Dim Text As String
 
+  On Error GoTo Failed
   If ((CalendarMonth < 1) Or (CalendarMonth > 12)) Then Exit Function
   If Abbreviate Then
     Text = PlatformMonthText("%Ob", CalendarMonth)
@@ -730,18 +741,26 @@ Public Function PlatformMonthName(ByVal CalendarMonth As Long, ByVal Abbreviate 
     If ((Len(Text) = 0) Or (Left$(Text, 1) = "%")) Then Text = PlatformLocaleText((ITEM_MON_1 + (CalendarMonth - 1)))
   End If
   PlatformMonthName = Text
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns what strftime_l writes by Style for a day in the month CalendarMonth (1 to 12) in the user's locale, or
-'"" when it writes nothing.
+'"" when it writes nothing. Without memory: error 7.
 Private Function PlatformMonthText(ByVal Style As String, ByVal CalendarMonth As Long) As String
   Dim Parts(0 To 15) As Long
   Dim Buffer(0 To 255) As Byte
   Dim Pattern() As Byte
+  Dim Fault As Long
   Dim Count As LongPtr
 
+  On Error GoTo Failed
   If (PlatformLocale() = 0) Then Exit Function
-  If Not PlatformCText(Style, Pattern) Then Exit Function
+  If Not PlatformCText(Style, Pattern, Fault) Then
+    If (Fault <> 0) Then Err.Raise Fault
+    Exit Function
+  End If
   'struct tm: the 1st (tm_mday) of the month (tm_mon, 0 to 11) in 2000 (tm_year 100).
   Parts(3) = 1
   Parts(4) = (CalendarMonth - 1)
@@ -749,18 +768,25 @@ Private Function PlatformMonthText(ByVal Style As String, ByVal CalendarMonth As
   Count = LibcStrFTime(VarPtr(Buffer(0)), 256, VarPtr(Pattern(0)), VarPtr(Parts(0)), Locale)
   If ((Count <= 0) Or (Count > 255)) Then Exit Function
   PlatformMonthText = PlatformTextOfBytes(VarPtr(Buffer(0)), Count)
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns the name of a day of the week (1 Monday to 7 Sunday) in the user's language, or its short form
 '(nl_langinfo's DAY_1 and ABDAY_1 on, which start with Sunday), as VB6's WeekdayName gives it. "" for another
-'number.
+'number. Without memory: error 7.
 Public Function PlatformDayName(ByVal DayOfWeek As Long, ByVal Abbreviate As Boolean) As String
+  On Error GoTo Failed
   If ((DayOfWeek < 1) Or (DayOfWeek > 7)) Then Exit Function
   If Abbreviate Then
     PlatformDayName = PlatformLocaleText((ITEM_ABDAY_1 + (DayOfWeek Mod 7)))
   Else
     PlatformDayName = PlatformLocaleText((ITEM_DAY_1 + (DayOfWeek Mod 7)))
   End If
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Writes Count UTF-16 characters (at Source) as bytes of the PC's ANSI code page at Target, at most Bytes of
@@ -806,17 +832,19 @@ End Function
 'used: Linux enforces no such locks, so they never fail (owner, 2026-12-16). Returns the file's handle (its
 'descriptor + 1, so that descriptor 0 is not taken for "none"), or 0 with Problem the VB6 error: 53 not found,
 '76 path not found, 75 access denied, a folder or a read-only disk, 70 a program that runs is the file, 52 a bad
-'name (too long, or holding ChrW$(0)), 61 disk full, 75 anything else.
+'name (too long, or holding ChrW$(0)), 61 disk full, 7 out of memory, 75 anything else.
 Public Function PlatformFileOpen(ByRef Path As String, ByVal Kind As Long, ByVal Share As Long, ByRef Problem As Long) As LongPtr
   Dim CPath() As Byte
+  Dim Fault As Long
   Dim Flags As Long
   Dim Fd As Long
   Dim Folder As Long
   Dim Failure As Long
 
   Problem = 0
-  If Not PlatformCText(Path, CPath) Then
-    Problem = 52
+  On Error GoTo Failed
+  If Not PlatformCText(Path, CPath, Fault) Then
+    If (Fault <> 0) Then Problem = Fault Else Problem = 52
     Exit Function
   End If
   Select Case Kind
@@ -841,6 +869,9 @@ Public Function PlatformFileOpen(ByRef Path As String, ByVal Kind As Long, ByVal
         Problem = 52
       Case ERRNO_ENOSPC, ERRNO_EDQUOT
         Problem = 61
+      Case ERRNO_ENOMEM
+        'As on Windows (ERROR_NOT_ENOUGH_MEMORY, measured 2026-12-17): no memory, not a refused path.
+        Problem = 7
       Case Else
         'EACCES, EISDIR, EROFS, EPERM and the rest.
         Problem = 75
@@ -860,26 +891,38 @@ Public Function PlatformFileOpen(ByRef Path As String, ByVal Kind As Long, ByVal
     Call LibcSeek(Fd, 0, 2)
   End If
   PlatformFileOpen = (Fd + 1)
+  Exit Function
+Failed:
+  'Only PlatformFolderExists can fail (error 7), before any file is open.
+  Problem = Err.Number
 End Function
 
 'Tells whether the folder Path is in exists (access with F_OK): the text before its last "/", "/" for a path
-'right under it, the current folder for a path without "/".
+'right under it, the current folder for a path without "/". Without memory: error 7.
 Private Function PlatformFolderExists(ByRef Path As String) As Boolean
   Dim Position As Long
   Dim Last As Long
   Dim Folder As String
   Dim CFolder() As Byte
+  Dim Fault As Long
 
+  On Error GoTo Failed
   For Position = 1 To Len(Path)
-    If (AscW(Mid$(Path, Position, 1)) = 47) Then Last = Position
+    If (PeekInteger(StrPtr(Path) + ((Position - 1) * 2)) = 47) Then Last = Position
   Next Position
   If (Last = 0) Then
     PlatformFolderExists = True
     Exit Function
   End If
   If (Last = 1) Then Folder = "/" Else Folder = Left$(Path, (Last - 1))
-  If Not PlatformCText(Folder, CFolder) Then Exit Function
+  If Not PlatformCText(Folder, CFolder, Fault) Then
+    If (Fault <> 0) Then Err.Raise Fault
+    Exit Function
+  End If
   PlatformFolderExists = (LibcAccess(VarPtr(CFolder(0)), 0) = 0)
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Writes Count bytes from Address to a file opened by PlatformFileOpen; returns 0, or the VB6 error: 61 when
@@ -952,7 +995,7 @@ End Sub
 'Returns the full path of Path as PlatformFileOpen would open it, "" when it cannot be found out; Files
 'compares the files of two Opens by it. A path not starting with "/" is from the current folder (getcwd). "."
 'parts and repeated "/" are left out and ".." takes the part before it away, by the text alone: symbolic links
-'are not followed.
+'are not followed. Without memory: error 7.
 Public Function PlatformFullPath(ByRef Path As String) As String
   Dim Whole As String
   Dim Parts() As String
@@ -963,9 +1006,10 @@ Public Function PlatformFullPath(ByRef Path As String) As String
   Dim Result As String
   Dim Index As Long
 
+  On Error GoTo Failed
   If (Len(Path) = 0) Then Exit Function
-  If (InStr(1, Path, ChrW$(0)) > 0) Then Exit Function
-  If (Left$(Path, 1) = "/") Then
+  If PlatformHoldsZero(Path) Then Exit Function
+  If (PeekInteger(StrPtr(Path)) = 47) Then
     Whole = Path
   Else
     Whole = PlatformCurrentFolder()
@@ -995,14 +1039,18 @@ Public Function PlatformFullPath(ByRef Path As String) As String
     Next Index
   End If
   PlatformFullPath = Result
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns the current folder (getcwd, with a larger buffer while it does not fit: ERANGE), "" when it cannot be
-'found out.
+'found out. Without memory: error 7.
 Private Function PlatformCurrentFolder() As String
   Dim Buffer() As Byte
   Dim Size As Long
 
+  On Error GoTo Failed
   Size = 4096
   Do While (Size <= 1048576)
     ReDim Buffer(0 To (Size - 1)) As Byte
@@ -1013,6 +1061,9 @@ Private Function PlatformCurrentFolder() As String
     If (PlatformErrno() <> ERRNO_ERANGE) Then Exit Function
     Size = (Size * 2)
   Loop
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Closes a file opened by PlatformFileOpen.
@@ -1022,19 +1073,23 @@ End Sub
 
 'Returns the program's environment as Linux gave it at the start (/proc/self/environ): each variable as
 '"NAME=value" followed by ChrW$(0), in Linux's order, as Windows' version gives it; "" when it cannot be read.
-'Names keep their case: on Linux PATH and Path are two variables.
+'Names keep their case: on Linux PATH and Path are two variables. Without memory: error 7.
 Public Function PlatformEnvironment() As String
   Dim Bytes() As Byte
   Dim Size As LongLong
 
+  On Error GoTo Failed
   Size = PlatformReadWholeFile("/proc/self/environ", Bytes)
   If (Size <= 0) Then Exit Function
   PlatformEnvironment = PlatformTextOfBytes(VarPtr(Bytes(0)), Size)
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns the program's command line in Windows' form, the program's own name first (/proc/self/cmdline: the
 'arguments, each ending in a 0 byte): the arguments joined with spaces, one that holds a space or a tab in double
-'quotes (owner, 2026-12-16). "" when it cannot be read.
+'quotes (owner, 2026-12-16). "" when it cannot be read. Without memory: error 7.
 Public Function PlatformCommandLine() As String
   Dim Bytes() As Byte
   Dim Size As LongLong
@@ -1044,6 +1099,7 @@ Public Function PlatformCommandLine() As String
   Dim Result As String
   Dim Ends As Boolean
 
+  On Error GoTo Failed
   Size = PlatformReadWholeFile("/proc/self/cmdline", Bytes)
   If (Size <= 0) Then Exit Function
   For Index = 0 To Size
@@ -1062,17 +1118,26 @@ Public Function PlatformCommandLine() As String
     End If
   Next Index
   PlatformCommandLine = Result
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Reads the whole file at Path into Bytes (from Bytes(0)) and returns how many bytes it holds, 0 when it cannot
-'be read. Made for files of /proc, whose size is not known before they are read.
+'be read. Made for files of /proc, whose size is not known before they are read. Without memory: error 7.
 Private Function PlatformReadWholeFile(ByVal Path As String, Bytes() As Byte) As LongLong
   Dim CPath() As Byte
+  Dim Fault As Long
   Dim Fd As Long
   Dim Size As LongLong
   Dim Got As LongPtr
 
-  If Not PlatformCText(Path, CPath) Then Exit Function
+  Fd = -1
+  On Error GoTo Failed
+  If Not PlatformCText(Path, CPath, Fault) Then
+    If (Fault <> 0) Then Err.Raise Fault
+    Exit Function
+  End If
   Fd = LibcOpen(VarPtr(CPath(0)), OPEN_NO_INHERIT, 0)
   If (Fd < 0) Then Exit Function
   ReDim Bytes(0 To 65535) As Byte
@@ -1089,6 +1154,11 @@ Private Function PlatformReadWholeFile(ByVal Path As String, Bytes() As Byte) As
   Loop
   Call LibcClose(Fd)
   PlatformReadWholeFile = Size
+  Exit Function
+Failed:
+  Fault = Err.Number
+  If (Fd >= 0) Then Call LibcClose(Fd)
+  Err.Raise Fault
 End Function
 
 'Returns one of the user's regional settings that Format follows (Formatting), as text in Windows' form; Which is
@@ -1099,10 +1169,12 @@ End Function
 '14 the long date and 15 the long time (Windows' patterns: d M y H h m s t and 'text'), 16 and 17 the morning and
 'evening designators (AM, PM), and 18 to 23 the words of Format's "Yes/No", "True/False" and "On/Off": English on
 'Linux (owner, 2026-12-16). From glibc's locale (nl_langinfo_l); the C locale's when the user's cannot be made.
-'Linux has no long date: 14 is "" (Format uses the short date then). "" also when a setting is not given.
+'Linux has no long date: 14 is "" (Format uses the short date then). "" also when a setting is not given. Without
+'memory: error 7.
 Public Function PlatformRegionalText(ByVal Which As Long) As String
   Dim Digits As Long
 
+  On Error GoTo Failed
   Select Case Which
     Case 1
       PlatformRegionalText = PlatformLocaleText(ITEM_DECIMAL_POINT)
@@ -1150,17 +1222,21 @@ Public Function PlatformRegionalText(ByVal Which As Long) As String
     Case 23
       PlatformRegionalText = "Off"
   End Select
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns a grouping of digits (Item: GROUPING or MON_GROUPING, bytes of group sizes from the right, the last
 'repeated, ending in 0; 127 or more: no more groups) in Windows' form: the sizes separated by ";", with ";0"
-'after them when the last repeats ("3;0"). "" for no grouping.
+'after them when the last repeats ("3;0"). "" for no grouping. Without memory: error 7.
 Private Function PlatformGrouping(ByVal Item As Long) As String
   Dim Address As LongPtr
   Dim Index As Long
   Dim Size As Long
   Dim Result As String
 
+  On Error GoTo Failed
   If (PlatformLocale() = 0) Then Exit Function
   Address = LibcLangInfo(Item, Locale)
   If (Address = 0) Then Exit Function
@@ -1176,16 +1252,20 @@ Private Function PlatformGrouping(ByVal Item As Long) As String
     Index = (Index + 1)
   Loop
   PlatformGrouping = Result
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns the order of a positive amount as Windows' ICURRENCY (0 "$1", 1 "1$", 2 "$ 1", 3 "1 $"), from glibc's
 'p_cs_precedes, p_sep_by_space and p_sign_posn laid out as the C library lays out an amount (PlatformMoneyLayout,
 'with no sign: Windows shows none), or "" when the locale does not say. da_DK: "kr. 1.234,57" (2), as strfmon
-'gives it (measured 2026-12-16).
+'gives it (measured 2026-12-16). Without memory: error 7.
 Private Function PlatformMoneyPositive() As String
   Dim Layout As String
   Dim Order As Long
 
+  On Error GoTo Failed
   Layout = PlatformMoneyLayout(PlatformLocaleByte(ITEM_P_CS_PRECEDES), PlatformLocaleByte(ITEM_P_SEP_BY_SPACE), PlatformLocaleByte(ITEM_P_SIGN_POSN), "")
   If (Len(Layout) = 0) Then Exit Function
   For Order = 0 To 3
@@ -1194,15 +1274,20 @@ Private Function PlatformMoneyPositive() As String
       Exit Function
     End If
   Next Order
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns the order of a negative amount as Windows' INEGCURR (0 to 15, Formatting's FormatMoney), from glibc's
 'n_cs_precedes, n_sep_by_space and n_sign_posn laid out as the C library lays out an amount (PlatformMoneyLayout,
 'with the sign "-"), or "" when the locale does not say or Windows has no such order. da_DK: "kr. -1.234,57" (12).
+'Without memory: error 7.
 Private Function PlatformMoneyNegative() As String
   Dim Layout As String
   Dim Order As Long
 
+  On Error GoTo Failed
   Layout = PlatformMoneyLayout(PlatformLocaleByte(ITEM_N_CS_PRECEDES), PlatformLocaleByte(ITEM_N_SEP_BY_SPACE), PlatformLocaleByte(ITEM_N_SIGN_POSN), "-")
   If (Len(Layout) = 0) Then Exit Function
   For Order = 0 To 15
@@ -1211,6 +1296,9 @@ Private Function PlatformMoneyNegative() As String
       Exit Function
     End If
   Next Order
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns how the C library lays out the amount 1 with the symbol "$" and the sign Sign (C11 7.11.2.1): Precedes
@@ -1218,12 +1306,13 @@ End Function
 '3 right before the symbol, 4 right after it; Gap (sep_by_space) 0 is no space, 1 a space between the symbol (with
 'the sign, when they are next to each other) and the amount, 2 a space between the symbol and the sign when they
 'are next to each other, else between the sign and the amount. A sign that is "" leaves no doubled space and none
-'at either end. "" for values outside these.
+'at either end. "" for values outside these. Without memory: error 7.
 Private Function PlatformMoneyLayout(ByVal Precedes As Long, ByVal Gap As Long, ByVal Places As Long, ByVal Sign As String) As String
   Dim Text As String
   Dim Space1 As String
   Dim Space2 As String
 
+  On Error GoTo Failed
   If ((Precedes < 0) Or (Precedes > 1) Or (Gap < 0) Or (Gap > 2) Or (Places < 0) Or (Places > 4)) Then Exit Function
   If (Gap = 1) Then Space1 = " "
   If (Gap = 2) Then Space2 = " "
@@ -1253,11 +1342,15 @@ Private Function PlatformMoneyLayout(ByVal Precedes As Long, ByVal Gap As Long, 
     Text = Replace(Text, "  ", " ")
   Loop
   PlatformMoneyLayout = Trim$(Text)
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns the pattern of Windows' order Order for the amount 1 with the symbol "$": ICURRENCY's four (Negative
-'False) or INEGCURR's sixteen (Negative True).
+'False) or INEGCURR's sixteen (Negative True). Without memory: error 7.
 Private Function PlatformMoneyPattern(ByVal Order As Long, ByVal Negative As Boolean) As String
+  On Error GoTo Failed
   If Negative Then
     Select Case Order
       Case 0: PlatformMoneyPattern = "($1)"
@@ -1285,29 +1378,37 @@ Private Function PlatformMoneyPattern(ByVal Order As Long, ByVal Negative As Boo
       Case Else: PlatformMoneyPattern = "1 $"
     End Select
   End If
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns the separator of a Windows date or time pattern (its first character that is no letter, quote or
-'space: "-" in "dd-MM-yyyy"), or Default when it has none.
+'space: "-" in "dd-MM-yyyy"), or Default when it has none. Without memory: error 7.
 Private Function PlatformSeparatorOf(ByRef Pattern As String, ByVal Default As String) As String
   Dim Position As Long
   Dim Code As Long
 
+  On Error GoTo Failed
   For Position = 1 To Len(Pattern)
-    Code = AscW(Mid$(Pattern, Position, 1))
+    Code = (PeekInteger(StrPtr(Pattern) + ((Position - 1) * 2)) And &HFFFF&)
     If Not (((Code >= 65) And (Code <= 90)) Or ((Code >= 97) And (Code <= 122)) Or (Code = 39) Or (Code = 32)) Then
       PlatformSeparatorOf = Mid$(Pattern, Position, 1)
       Exit Function
     End If
   Next Position
   PlatformSeparatorOf = Default
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns a strftime pattern (glibc's D_FMT, T_FMT: "%d-%m-%Y") as Windows' pattern of the same (Formatting's
 'FormatWindowsDate: "dd-MM-yyyy"). %d dd, %e d, %m MM, %Y yyyy, %y yy, %b MMM, %B MMMM, %a ddd, %A dddd, %H HH, %k
 'H, %I hh, %l h, %M mm, %S ss, %p tt, %T %R %D %F as their parts, %r %x %X as the locale's patterns (Depth 0
 'only); the flag - drops the leading zero (%-d d); _ 0 ^ #, a width and E and O are passed over; a conversion
-'without a Windows form is left out. Letters that are text are put in quotes ('h'), a quote as ''''.
+'without a Windows form is left out. Letters that are text are put in quotes ('h'), a quote as ''''. Without memory:
+'error 7.
 Private Function PlatformPatternOf(ByRef Text As String, ByVal Depth As Long) As String
   Dim Position As Long
   Dim Length As Long
@@ -1316,16 +1417,17 @@ Private Function PlatformPatternOf(ByRef Text As String, ByVal Depth As Long) As
   Dim NoZero As Boolean
   Dim Result As String
 
+  On Error GoTo Failed
   Length = Len(Text)
   Position = 1
   Do While (Position <= Length)
-    Code = AscW(Mid$(Text, Position, 1))
+    Code = (PeekInteger(StrPtr(Text) + ((Position - 1) * 2)) And &HFFFF&)
     Position = (Position + 1)
     If (Code = 37) Then
       NoZero = False
       Code = -1
       Do While (Position <= Length)
-        Mark = AscW(Mid$(Text, Position, 1))
+        Mark = (PeekInteger(StrPtr(Text) + ((Position - 1) * 2)) And &HFFFF&)
         Position = (Position + 1)
         If (Mark = 45) Then
           NoZero = True
@@ -1344,11 +1446,15 @@ Private Function PlatformPatternOf(ByRef Text As String, ByVal Depth As Long) As
     End If
   Loop
   PlatformPatternOf = Result
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns Windows' pattern for one strftime conversion (Code: the character after % and its flags; NoZero: the
-'flag -), for PlatformPatternOf; "" for one that has none.
+'flag -), for PlatformPatternOf; "" for one that has none. Without memory: error 7.
 Private Function PlatformPatternPart(ByVal Code As Long, ByVal NoZero As Boolean, ByVal Depth As Long) As String
+  On Error GoTo Failed
   Select Case Code
     Case 100
       If NoZero Then PlatformPatternPart = "d" Else PlatformPatternPart = "dd"
@@ -1404,60 +1510,94 @@ Private Function PlatformPatternPart(ByVal Code As Long, ByVal NoZero As Boolean
     Case 37
       PlatformPatternPart = "%"
   End Select
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns the user's locale (newlocale of LC_NUMERIC, LC_TIME and LC_MONETARY, masks 2, 4 and 16, from LANG,
 'LC_ALL and LC_*), made at the first call; the "C" locale when the user's cannot be made (a locale that is not
-'installed); 0 when neither can. The program's own locale (setlocale) is not changed.
+'installed); 0 when neither can. The program's own locale (setlocale) is not changed. Without memory: error 7.
 Private Function PlatformLocale() As LongPtr
   Dim Blank(0 To 1) As Byte
   Dim Posix(0 To 1) As Byte
 
   If Not LocaleTried Then
-    LocaleTried = True
     Locale = LibcNewLocale(&H16&, VarPtr(Blank(0)), 0)
     If (Locale = 0) Then
+      'Only a locale that is not there falls back to "C": one that could not be made for lack of memory is
+      'tried again at the next call.
+      If (PlatformErrno() = ERRNO_ENOMEM) Then Err.Raise 7
       Posix(0) = 67
       Locale = LibcNewLocale(&H16&, VarPtr(Posix(0)), 0)
+      If (Locale = 0) Then
+        If (PlatformErrno() = ERRNO_ENOMEM) Then Err.Raise 7
+      End If
     End If
+    LocaleTried = True
   End If
   PlatformLocale = Locale
 End Function
 
-'Returns a text item of the user's locale (nl_langinfo_l), or "" when there is none.
+'Returns a text item of the user's locale (nl_langinfo_l), or "" when there is none. Without memory: error 7.
 Private Function PlatformLocaleText(ByVal Item As Long) As String
   Dim Address As LongPtr
 
+  On Error GoTo Failed
   If (PlatformLocale() = 0) Then Exit Function
   Address = LibcLangInfo(Item, Locale)
   PlatformLocaleText = PlatformTextOfC(Address)
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Returns an item of the user's locale that is one number in a byte (frac_digits, p_cs_precedes, the first day of
-'the week), or -1 when there is none (CHAR_MAX, 127: not given).
+'the week), or -1 when there is none (CHAR_MAX, 127: not given). Without memory: error 7.
 Private Function PlatformLocaleByte(ByVal Item As Long) As Long
   Dim Address As LongPtr
 
+  On Error GoTo Failed
   PlatformLocaleByte = -1
   If (PlatformLocale() = 0) Then Exit Function
   Address = LibcLangInfo(Item, Locale)
   If (Address = 0) Then Exit Function
   PlatformLocaleByte = PeekByte(Address)
   If (PlatformLocaleByte >= 127) Then PlatformLocaleByte = -1
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Tells whether Text holds ChrW$(0) (read in place: nothing is made).
+Private Function PlatformHoldsZero(ByRef Text As String) As Boolean
+  Dim Position As Long
+
+  For Position = 0 To (Len(Text) - 1)
+    If (PeekInteger(StrPtr(Text) + (Position * 2)) = 0) Then
+      PlatformHoldsZero = True
+      Exit Function
+    End If
+  Next Position
 End Function
 
 'Fills Bytes with Text as UTF-8 and a 0 byte after it, a C string for libc. Returns False when Text holds
-'ChrW$(0), which a C string cannot.
-Private Function PlatformCText(ByRef Text As String, Bytes() As Byte) As Boolean
+'ChrW$(0), which a C string cannot (Fault 0), or when there is no memory for Bytes (Fault 7).
+Private Function PlatformCText(ByRef Text As String, Bytes() As Byte, ByRef Fault As Long) As Boolean
   Dim High As Long
   Dim Used As LongLong
 
-  If (InStr(1, Text, ChrW$(0)) > 0) Then Exit Function
+  Fault = 0
+  If PlatformHoldsZero(Text) Then Exit Function
+  On Error GoTo Failed
   ReDim Bytes(0 To ((Len(Text) * 3) + 7)) As Byte
   Used = PlatformUtf8OfUnits(StrPtr(Text), Len(Text), Bytes, 0, High)
   If (High <> 0) Then Used = PlatformPutUtf8(Bytes, Used, &HFFFD&)
   Bytes(Used) = 0
   PlatformCText = True
+  Exit Function
+Failed:
+  Fault = Err.Number
 End Function
 
 'Writes Count UTF-16 units from Address as UTF-8 into Bytes from Start on, which must have room for three bytes
@@ -1604,30 +1744,34 @@ Private Sub PlatformPutUnit(ByVal Target As LongPtr, ByVal Index As LongLong, By
   PokeInteger (Target + (Index * 2)), Unit
 End Sub
 
-'Returns the UTF-8 C string at Address (up to its 0 byte) as a String, "" for 0.
+'Returns the UTF-8 C string at Address (up to its 0 byte) as a String, "" for 0. Without memory: error 7.
 Private Function PlatformTextOfC(ByVal Address As LongPtr) As String
   Dim Count As LongLong
 
+  On Error GoTo Failed
   If (Address = 0) Then Exit Function
   Do While (PeekByte(Address + Count) <> 0)
     Count = (Count + 1)
   Loop
   PlatformTextOfC = PlatformTextOfBytes(Address, Count)
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
-'Returns Count bytes of UTF-8 at Address as a String (broken UTF-8 as U+FFFD; a 0 byte is ChrW$(0)).
+'Returns Count bytes of UTF-8 at Address as a String (broken UTF-8 as U+FFFD; a 0 byte is ChrW$(0)). Without memory:
+'error 7.
 Private Function PlatformTextOfBytes(ByVal Address As LongPtr, ByVal Count As LongLong) As String
   Dim Units As LongLong
   Dim Used As LongLong
-  Dim Result As String
 
   If (Count <= 0) Then Exit Function
   Units = PlatformUnitsOfUtf8(Address, Count, 0, Count, False, Used)
   If (Units <= 0) Then Exit Function
-  Result = String$(Units, 0)
-  If (Len(Result) <> Units) Then Exit Function
-  Units = PlatformUnitsOfUtf8(Address, Count, StrPtr(Result), Units, False, Used)
-  PlatformTextOfBytes = Result
+  'The text is made in the result itself, so nothing is copied after it.
+  PlatformTextOfBytes = String$(Units, 0)
+  If (Len(PlatformTextOfBytes) <> Units) Then Err.Raise 7
+  Units = PlatformUnitsOfUtf8(Address, Count, StrPtr(PlatformTextOfBytes), Units, False, Used)
 End Function
 
 'Returns the byte, 0 to 255, that the UTF-16 unit Code is in Windows-1252, the closest character where 1252 has

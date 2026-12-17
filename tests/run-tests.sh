@@ -242,8 +242,9 @@ run_case() {
         if [ -n "${cfg[program-memory-limit]+x}" ]; then
           # Address space, not committed memory as on Windows: the limit plus 16 MB for the program's code, libc and
           # the loader (a UBE program starts in about 4 MB; measured 2026-12-16).
+          # Its standard input is its program-input, as in run-tests.ps1 (since 0.0.225; /dev/null without one).
           ulimit -v $(( (${cfg[program-memory-limit]} + 16) * 1024 ))
-          timeout -s KILL 10 "$output" "$@" < /dev/null > /dev/null 2>&1
+          timeout -s KILL 10 "$output" "$@" < "$input" > /dev/null 2>&1
           echo $? > "$dir/ube-program-exit"
         elif [ "$(get program-output-closed no)" = yes ]; then
           timeout -s KILL 10 "$output" "$@" < "$input" 2>/dev/null | true

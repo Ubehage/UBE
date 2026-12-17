@@ -16,11 +16,17 @@ Private Const STACK_COMMIT As Long = 1048576    '1 MB
 'that calls check), calls Main with it and ends the process with Main's value (0 for Sub Main). The context
 'is the first thing on the stack, so its address is where the stack starts. The routines for procedures in
 'DLLs follow it (LibraryIR), then those for arrays' memory (HeapIR). When the program uses Peek or Poke (UsesMemory), their routines follow too
-'(MemoryIR), and the start registers the handler that catches their faults.
+'(MemoryIR), and the start registers the handler that catches their faults. Before Main it asks Windows once for
+'a setting of the user's locale (the name of January, into a buffer of its own): made for the first time with
+'the memory full, Windows falls back to English names of months for the rest of the process, while the other
+'settings stay the user's (measured 2026-12-17: MonthName(3) "March" instead of "marts"); asked once at the start,
+'they stay right.
 Public Function WindowsStartupIR(ByVal MainIsFunction As Boolean, ByVal UsesMemory As Boolean) As String
   Dim Text As String
 
-  Text = "declare dllimport void @ExitProcess(i32) noreturn nounwind" & vbLf & vbLf
+  Text = "declare dllimport void @ExitProcess(i32) noreturn nounwind" & vbLf
+  Text = Text & "declare dllimport i32 @GetLocaleInfoW(i32, i32, ptr, i32) nounwind" & vbLf
+  Text = Text & "@ube.locale.text = internal global [80 x i16] zeroinitializer" & vbLf & vbLf
   Text = Text & "define void @ube_start() noreturn nounwind {" & vbLf & "entry:" & vbLf
   If UsesMemory Then Text = Text & "  %handler = call ptr @AddVectoredExceptionHandler(i32 1, ptr @ube.memory.handler)" & vbLf
   Text = Text & "  %ctx = alloca [64 x i8], align 16" & vbLf
@@ -39,6 +45,8 @@ Public Function WindowsStartupIR(ByVal MainIsFunction As Boolean, ByVal UsesMemo
   Text = Text & "  call void @ExitProcess(i32 28)" & vbLf
   Text = Text & "  unreachable" & vbLf
   Text = Text & "run:" & vbLf
+  'LOCALE_USER_DEFAULT (&H400), LOCALE_SMONTHNAME1 (&H38).
+  Text = Text & "  %located = call i32 @GetLocaleInfoW(i32 1024, i32 56, ptr @ube.locale.text, i32 80)" & vbLf
   If MainIsFunction Then
     Text = Text & "  %code = call i32 " & IR_MAIN_NAME & "(ptr %ctx)" & vbLf
     Text = Text & "  call void @ube.program.end(ptr %ctx)" & vbLf
@@ -215,7 +223,7 @@ Public Function WindowsBuild(IRParts() As String, ByVal OutputPath As String, By
 
   WindowsBuild = WriteBuildFile(TempFolder, "program.ll", "", IRParts, Problem)
   If (WindowsBuild <> 0) Then Exit Function
-  WindowsBuild = WriteBuildFile(TempFolder, "kernel32.def", "LIBRARY kernel32.dll" & vbLf & "EXPORTS" & vbLf & "ExitProcess" & vbLf & _
+  WindowsBuild = WriteBuildFile(TempFolder, "kernel32.def", "LIBRARY kernel32.dll" & vbLf & "EXPORTS" & vbLf & "ExitProcess" & vbLf & "GetLocaleInfoW" & vbLf & _
     "LoadLibraryW" & vbLf & "GetProcAddress" & vbLf & "GetLastError" & vbLf & "AddVectoredExceptionHandler" & vbLf & "GetProcessHeap" & vbLf & "HeapAlloc" & vbLf & "HeapFree" & vbLf & "HeapReAlloc" & vbLf & "HeapSize" & vbLf, IRParts, Problem)
   If (WindowsBuild <> 0) Then Exit Function
   WindowsBuild = RunTool(ToolFolder, "llvm-dlltool", "-m i386:x86-64 -d " & QuotedPath(TempFolder & "kernel32.def") & " -l " & QuotedPath(TempFolder & "kernel32.lib"), Problem)
