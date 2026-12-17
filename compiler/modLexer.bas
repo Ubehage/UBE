@@ -36,6 +36,10 @@ Public Sub ScanTokens(Unit As SourceUnit)
         Line = (Line + 1)
         LineStart = Position
         AtLineStart = True
+        'Asm alone on its line: the lines up to End Asm are instructions (T40).
+        If IsAsmStart(Unit) Then
+          If Not ScanAsmLines(Unit, Position, Line, LineStart) Then Exit Sub
+        End If
       Case 39&  ' a comment: '
         If Not SkipComment(Unit, Position, Line, LineStart) Then Exit Sub
       Case 34&  ' a string: "
@@ -139,8 +143,247 @@ Public Sub ScanTokens(Unit As SourceUnit)
   If (Unit.TokenCount > 0) Then
     If (Unit.Tokens(Unit.TokenCount).Kind <> TOKEN_END_OF_LINE) Then AddToken Unit, TOKEN_END_OF_LINE, Position, 0, Line, ((Position - LineStart) + 1)
   End If
+  If IsAsmStart(Unit) Then
+    'Asm on the file's last line.
+    If Not ScanAsmLines(Unit, Position, Line, LineStart) Then Exit Sub
+  End If
   AddToken Unit, TOKEN_END_OF_FILE, Position, 0, Line, ((Position - LineStart) + 1)
 End Sub
+
+'Tells whether the line just scanned is Asm alone (a comment may follow it), the start of an Asm block (T40):
+'its last token is that line's end.
+Private Function IsAsmStart(Unit As SourceUnit) As Boolean
+  Dim Token As Long
+
+  Token = (Unit.TokenCount - 1)
+  If (Token < 1) Then Exit Function
+  If (Unit.Tokens(Token + 1).Kind <> TOKEN_END_OF_LINE) Then Exit Function
+  If (Unit.Tokens(Token).Kind <> TOKEN_NAME) Then Exit Function
+  If Unit.Tokens(Token).Bracketed Then Exit Function
+  If (Unit.Tokens(Token).Length <> 3) Then Exit Function
+  If (FoldName(CodePointsToText(Unit.Text, Unit.Tokens(Token).Start, 3)) <> "asm") Then Exit Function
+  If (Token > 1) Then
+    If (Unit.Tokens(Token - 1).Kind <> TOKEN_END_OF_LINE) Then Exit Function
+  End If
+  IsAsmStart = True
+End Function
+
+'Scans the lines of an Asm block (T40), Position at the start of the line after Asm, up to the line that holds
+'End Asm, where it stops (Position at that line's start, which is scanned as any line). Each instruction line
+'gives a TOKEN_ASM_LINE and the names in it (ScanAsmLine), each line its end. Returns False after an error.
+Private Function ScanAsmLines(Unit As SourceUnit, ByRef Position As Long, ByRef Line As Long, ByRef LineStart As Long) As Boolean
+  Dim AsmToken As Long
+
+  AsmToken = (Unit.TokenCount - 1)
+  Do
+    If (Position >= Unit.TextLength) Then
+      SetErrorAt Unit, AsmToken, "This Asm block has no End Asm; End Asm stands on a line of its own after the block's last instruction."
+      Exit Function
+    End If
+    If IsAsmEnd(Unit, Position) Then Exit Do
+    If Not ScanAsmLine(Unit, Position, Line, LineStart) Then Exit Function
+    AddToken Unit, TOKEN_END_OF_LINE, Position, 1, Line, ((Position - LineStart) + 1)
+    Position = PastLineEnd(Unit, Position)
+    Line = (Line + 1)
+    LineStart = Position
+  Loop
+  ScanAsmLines = True
+End Function
+
+'Tells whether the line that starts at Position is End Asm: the two words, spaces or tabs around and between them,
+'maybe a comment after them.
+Private Function IsAsmEnd(Unit As SourceUnit, ByVal Position As Long) As Boolean
+  Dim Word As Long
+  Dim Start As Long
+
+  For Word = 1 To 2
+    Do While (Position < Unit.TextLength)
+      If ((Unit.Text(Position) <> 32&) And (Unit.Text(Position) <> 9&)) Then Exit Do
+      Position = (Position + 1)
+    Loop
+    Start = Position
+    Do While (Position < Unit.TextLength)
+      If Not IsNamePart(Unit.Text(Position)) Then Exit Do
+      Position = (Position + 1)
+    Loop
+    If (Word = 1) Then
+      If (FoldName(CodePointsToText(Unit.Text, Start, (Position - Start))) <> "end") Then Exit Function
+      If (Position >= Unit.TextLength) Then Exit Function
+      If ((Unit.Text(Position) <> 32&) And (Unit.Text(Position) <> 9&)) Then Exit Function
+    ElseIf (FoldName(CodePointsToText(Unit.Text, Start, (Position - Start))) <> "asm") Then
+      Exit Function
+    End If
+  Next Word
+  Do While (Position < Unit.TextLength)
+    If ((Unit.Text(Position) <> 32&) And (Unit.Text(Position) <> 9&)) Then Exit Do
+    Position = (Position + 1)
+  Loop
+  If (Position >= Unit.TextLength) Then
+    IsAsmEnd = True
+  Else
+    Select Case Unit.Text(Position)
+      Case 13&, 10&, 39&
+        IsAsmEnd = True
+    End Select
+  End If
+End Function
+
+'Scans one line of an Asm block (T40) from Position to its end (where Position stops: its CR or LF, or the text's
+'end). Its text up to a comment (' or ;), without the spaces around it, is a TOKEN_ASM_LINE (none for a line of
+'only spaces or a comment). The words in it that can be names of the program follow it as tokens: every word where
+'an operand stands (a name written with dots, R.B, as its names with a . between them), except inside { } and
+'words that start with a dot (directives and local labels); not the instruction, nor prefixes before it (rep,
+'lock), nor numbers. A word followed by : at the line's start is a label (TOKEN_ASM_LABEL). The parser tells the
+'registers and the assembler's words among them (modAsm). Returns False after an error.
+Private Function ScanAsmLine(Unit As SourceUnit, ByRef Position As Long, ByVal Line As Long, ByVal LineStart As Long) As Boolean
+  Dim Code As Long
+  Dim Start As Long
+  Dim Finish As Long
+  Dim Scan As Long
+  Dim WordStart As Long
+  Dim SegmentStart As Long
+  Dim Braces As Long
+  Dim Look As Long
+  Dim AtInstruction As Boolean
+  Dim Folded As String
+
+  Do While (Position < Unit.TextLength)
+    If ((Unit.Text(Position) <> 32&) And (Unit.Text(Position) <> 9&)) Then Exit Do
+    Position = (Position + 1)
+  Loop
+  Start = Position
+  Finish = Start
+  'The instruction's text, up to a comment or the line's end; every character is checked, the comment's too.
+  Do While (Position < Unit.TextLength)
+    Code = Unit.Text(Position)
+    If ((Code = 13&) Or (Code = 10&)) Then Exit Do
+    If IsInvisible(Code) Then
+      SetError Unit, "The character " & CodePointName(Code) & " is invisible or a special space; it is never allowed in UBE source.", Line, ((Position - LineStart) + 1)
+      Exit Function
+    End If
+    If ((Code = 39&) Or (Code = 59&)) Then
+      Do While (Position < Unit.TextLength)
+        Code = Unit.Text(Position)
+        If ((Code = 13&) Or (Code = 10&)) Then Exit Do
+        If IsInvisible(Code) Then
+          SetError Unit, "The character " & CodePointName(Code) & " is invisible or a special space; it is never allowed in UBE source, not even in a comment.", Line, ((Position - LineStart) + 1)
+          Exit Function
+        End If
+        Position = (Position + 1)
+      Loop
+      Exit Do
+    End If
+    If ((Code <> 32&) And (Code <> 9&)) Then Finish = (Position + 1)
+    Position = (Position + 1)
+  Loop
+  If (Finish = Start) Then
+    ScanAsmLine = True
+    Exit Function
+  End If
+  AddToken Unit, TOKEN_ASM_LINE, Start, (Finish - Start), Line, ((Start - LineStart) + 1)
+  AtInstruction = True
+  Scan = Start
+  Do While (Scan < Finish)
+    Code = Unit.Text(Scan)
+    If ((Code = 32&) Or (Code = 9&)) Then
+      Scan = (Scan + 1)
+    ElseIf (Code = 34&) Then
+      SetError Unit, "Asm takes no text in quotes.", Line, ((Scan - LineStart) + 1)
+      Exit Function
+    ElseIf ((Code >= 48&) And (Code <= 57&)) Then
+      'A number (12, 0x1F, 0FFh, 1.5): the assembler reads it.
+      Do While (Scan < Finish)
+        If Not (IsAsmWordPart(Unit.Text(Scan)) And (Unit.Text(Scan) < 128&)) Then Exit Do
+        Scan = (Scan + 1)
+      Loop
+      AtInstruction = False
+    ElseIf (Code = 123&) Then
+      Braces = (Braces + 1)
+      Scan = (Scan + 1)
+    ElseIf (Code = 125&) Then
+      Braces = (Braces - 1)
+      Scan = (Scan + 1)
+    ElseIf IsAsmSymbol(Code) Then
+      Scan = (Scan + 1)
+    ElseIf (IsNameStart(Code) Or (Code = 95&) Or (Code = 46&) Or (Code = 64&) Or (Code = 63&)) Then
+      WordStart = Scan
+      Do While (Scan < Finish)
+        If Not IsAsmWordPart(Unit.Text(Scan)) Then Exit Do
+        Scan = (Scan + 1)
+      Loop
+      Folded = FoldName(CodePointsToText(Unit.Text, WordStart, (Scan - WordStart)))
+      If AtInstruction Then
+        If Not IsAsciiText(Unit, WordStart, Scan) Then
+          SetError Unit, "An instruction or label in Asm is written in ASCII letters, digits and _ . @ ?.", Line, ((WordStart - LineStart) + 1)
+          Exit Function
+        End If
+        Look = Scan
+        Do While (Look < Finish)
+          If ((Unit.Text(Look) <> 32&) And (Unit.Text(Look) <> 9&)) Then Exit Do
+          Look = (Look + 1)
+        Loop
+        If ((Look < Finish) And (Unit.Text(WordStart) <> 46&) And (InStr(Folded, ".") = 0)) Then
+          If (Unit.Text(Look) = 58&) Then
+            'A label: the instruction may follow it.
+            AddToken Unit, TOKEN_ASM_LABEL, WordStart, (Scan - WordStart), Line, ((WordStart - LineStart) + 1)
+            Scan = (Look + 1)
+          ElseIf Not IsAsmPrefix(Folded) Then
+            AtInstruction = False
+          End If
+        ElseIf Not IsAsmPrefix(Folded) Then
+          AtInstruction = False
+        End If
+      ElseIf ((Braces = 0) And (Unit.Text(WordStart) <> 46&)) Then
+        'A name, maybe written with dots: its names with a . between them, as anywhere else.
+        SegmentStart = WordStart
+        For Look = WordStart To Scan
+          If (Look = Scan) Then
+            AddToken Unit, TOKEN_NAME, SegmentStart, (Look - SegmentStart), Line, ((SegmentStart - LineStart) + 1)
+          ElseIf (Unit.Text(Look) = 46&) Then
+            AddToken Unit, TOKEN_NAME, SegmentStart, (Look - SegmentStart), Line, ((SegmentStart - LineStart) + 1)
+            AddToken Unit, TOKEN_SYMBOL, Look, 1, Line, ((Look - LineStart) + 1)
+            SegmentStart = (Look + 1)
+          End If
+        Next Look
+      ElseIf Not IsAsciiText(Unit, WordStart, Scan) Then
+        SetError Unit, "A word in Asm that is no name of the program is written in ASCII letters, digits and _ . @ ?.", Line, ((WordStart - LineStart) + 1)
+        Exit Function
+      End If
+    Else
+      SetError Unit, "The character " & CodePointsToText(Unit.Text, Scan, 1) & " (" & CodePointName(Code) & ") cannot be used in Asm.", Line, ((Scan - LineStart) + 1)
+      Exit Function
+    End If
+  Loop
+  ScanAsmLine = True
+End Function
+
+'Tells whether a code point can be part of a word in Asm: a name's character, or . @ ? $ (the assembler's).
+Private Function IsAsmWordPart(ByVal Code As Long) As Boolean
+  Select Case Code
+    Case 46&, 64&, 63&, 36&
+      IsAsmWordPart = True
+    Case Else
+      IsAsmWordPart = IsNamePart(Code)
+  End Select
+End Function
+
+'Tells whether a code point is a symbol the assembler reads in Asm: [ ] ( ) + - * / , : < > = ! ~ & | ^ % $.
+Private Function IsAsmSymbol(ByVal Code As Long) As Boolean
+  Select Case Code
+    Case 91&, 93&, 40&, 41&, 43&, 45&, 42&, 47&, 44&, 58&, 60&, 62&, 61&, 33&, 126&, 38&, 124&, 94&, 37&, 36&
+      IsAsmSymbol = True
+  End Select
+End Function
+
+'Tells whether the text from Start to before Finish is ASCII.
+Private Function IsAsciiText(Unit As SourceUnit, ByVal Start As Long, ByVal Finish As Long) As Boolean
+  Dim Position As Long
+
+  For Position = Start To (Finish - 1)
+    If (Unit.Text(Position) >= 128&) Then Exit Function
+  Next Position
+  IsAsciiText = True
+End Function
 
 'Scans a name in brackets, Position on its [: the text up to the ] on the same line is the name, as written
 '([Big Pear], [_First], [If]), and the token's Start and Length are that text; Bracketed marks it. VB6 refuses a [

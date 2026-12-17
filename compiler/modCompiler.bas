@@ -36,6 +36,8 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
   Dim Looked As String
   Dim Result As Long
   Dim Last As Long
+  Dim Token As Long
+  Dim Reason As String
 
   'Which modules make the program.
   If IsProjectPath(SourcePath) Then
@@ -312,6 +314,20 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
   IRParts(3) = vbLf & EmitProgramEnd() & vbLf
   IRParts(4) = StartupIR(Target, (Units(MainUnit).Nodes(MainNode).Kind = NODE_FUNCTION), UsesMemory)
   Result = MakeProgram(Target, IRParts, OutputPath, Project.IsConsole, Problem)
+  If (Result = EXIT_INTERNAL_ERROR) Then
+    'An instruction of an Asm block that the assembler refuses: its line (modAsm, AsmErrorPlace).
+    If AsmErrorPlace(Problem, Index, Token, Reason) Then
+      If ((Index >= 1) And (Index <= Count)) Then
+        If ((Token >= 1) And (Token <= Units(Index).TokenCount)) Then
+          If (Units(Index).Tokens(Token).Kind = TOKEN_ASM_LINE) Then
+            SetErrorAt Units(Index), Token, "The assembler refuses this instruction: " & Reason & "."
+            CompileProgram = Rejected(Units(Index))
+            Exit Function
+          End If
+        End If
+      End If
+    End If
+  End If
   If (Result = EXIT_INTERNAL_ERROR) Then
     HostWriteError "Internal error in UBE: " & Problem
   ElseIf (Result <> 0) Then

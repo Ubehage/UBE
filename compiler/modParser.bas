@@ -196,6 +196,8 @@ Private Sub ParseTopLevel(Unit As SourceUnit, ByRef AfterProcedure As Boolean)
     SetErrorAt Unit, Token, "This End has no Sub or Function to end."
   ElseIf IsLabelStart(Unit, Token) Then
     SetErrorAt Unit, Token, "A line label can only be inside a Sub or Function (VB6: Invalid outside procedure)."
+  ElseIf TokenIs(Unit, Token, "asm") Then
+    SetErrorAt Unit, Token, "Asm can stand only inside a Sub, Function or Property."
   Else
     SetErrorAt Unit, Token, "Only a Sub or a Function can be written here; statements belong inside them."
   End If
@@ -1237,6 +1239,8 @@ Private Sub ParseLine(Unit As SourceUnit, ByVal Procedure As Long, Blocks As Blo
         ParseExit Unit, Procedure, Blocks
       ElseIf TokenIs(Unit, Token, "with") Then
         ParseWith Unit, Procedure, Blocks
+      ElseIf TokenIs(Unit, Token, "asm") Then
+        ParseAsm Unit, Procedure, Blocks
       Else
         ParseStatement Unit, CurrentContainer(Unit, Procedure, Blocks)
         If Not HasError(Unit) Then CheckStatementEnd Unit, Blocks
@@ -2464,6 +2468,120 @@ Private Sub ParseWith(Unit As SourceUnit, ByVal Procedure As Long, Blocks As Blo
   PushBlock Unit, Blocks, WithNode
   CheckStatementEnd Unit, Blocks
 End Sub
+
+'Parses an Asm block (T40; LANGUAGE.md), the cursor on Asm, which stands alone on its line; its lines (TOKEN_ASM_LINE,
+'modLexer) follow up to End Asm. It becomes a call statement of a NODE_CALL at Asm, which the checks make a NODE_ASM.
+'The names its instructions use are that call's arguments, each a NODE_NAME (written with dots too: Module2.N,
+'R.B) and a NODE_ARGUMENT above it, in the order they are written; a name of one of the block's labels is that label
+'(its token becomes a TOKEN_ASM_LABEL), a register or a word of the assembler is neither (modAsm, IsAsmReserved).
+Private Sub ParseAsm(Unit As SourceUnit, ByVal Procedure As Long, Blocks As BlockStack)
+  Dim AsmToken As Long
+  Dim Statement As Long
+  Dim CallNode As Long
+  Dim FirstArgument As Long
+  Dim LastArgument As Long
+  Dim Token As Long
+  Dim Last As Long
+  Dim Labels As String
+  Dim Top As Long
+  Dim Start As Long
+
+  AsmToken = Unit.Cursor
+  If (Unit.Tokens(AsmToken + 1).Kind <> TOKEN_END_OF_LINE) Then
+    Token = 0
+  ElseIf (AsmToken = 1) Then
+    Token = 1
+  ElseIf (Unit.Tokens(AsmToken - 1).Kind = TOKEN_END_OF_LINE) Then
+    Token = 1
+  End If
+  If (Token = 0) Then
+    SetErrorAt Unit, AsmToken, "Asm stands alone on its line; its instructions follow on the lines after it, up to End Asm on a line of its own."
+    Exit Sub
+  End If
+  'The block's labels, which its names may use before they are defined.
+  Token = (AsmToken + 2)
+  Do While Not IsAsmBlockEnd(Unit, Token)
+    If (Unit.Tokens(Token).Kind = TOKEN_END_OF_FILE) Then
+      SetErrorAt Unit, AsmToken, "This Asm block has no End Asm; End Asm stands on a line of its own after the block's last instruction."
+      Exit Sub
+    End If
+    If (Unit.Tokens(Token).Kind = TOKEN_ASM_LABEL) Then Labels = Labels & "|" & TokenFolded(Unit, Token) & "|"
+    Token = (Token + 1)
+  Loop
+  Last = Token
+  Statement = AddNode(Unit, NODE_CALL_STATEMENT, AsmToken, CurrentContainer(Unit, Procedure, Blocks))
+  Unit.Nodes(Statement).Flags = (Unit.NodeCount + 1)
+  Token = (AsmToken + 2)
+  Do While (Token < Last)
+    If (Unit.Tokens(Token).Kind <> TOKEN_NAME) Then
+      Token = (Token + 1)
+    ElseIf SymbolIs(Unit, (Token + 1), ".") Then
+      Start = Token
+      Top = ParseAsmName(Unit, Token)
+      If HasError(Unit) Then Exit Sub
+      AddArgumentNode Unit, MakeNode(Unit, NODE_ARGUMENT, Start, Top, 0), FirstArgument, LastArgument
+    ElseIf (InStr(Labels, "|" & TokenFolded(Unit, Token) & "|") > 0) Then
+      Unit.Tokens(Token).Kind = TOKEN_ASM_LABEL
+      Token = (Token + 1)
+    ElseIf IsAsmReserved(TokenFolded(Unit, Token)) Then
+      Token = (Token + 1)
+    Else
+      Start = Token
+      Top = ParseAsmName(Unit, Token)
+      If HasError(Unit) Then Exit Sub
+      AddArgumentNode Unit, MakeNode(Unit, NODE_ARGUMENT, Start, Top, 0), FirstArgument, LastArgument
+    End If
+  Loop
+  CallNode = AddNode(Unit, NODE_CALL, AsmToken, 0)
+  Unit.Nodes(CallNode).Flags = 1
+  Unit.Nodes(CallNode).FirstChild = FirstArgument
+  Unit.Nodes(CallNode).LastChild = LastArgument
+  Unit.Nodes(Statement).Extra = CallNode
+  Unit.Cursor = (Last + 2)
+  CheckStatementEnd Unit, Blocks
+End Sub
+
+'Tells whether End Asm starts at Token, at the start of its line.
+Private Function IsAsmBlockEnd(Unit As SourceUnit, ByVal Token As Long) As Boolean
+  If Not TokenIs(Unit, Token, "end") Then Exit Function
+  If Not TokenIs(Unit, (Token + 1), "asm") Then Exit Function
+  IsAsmBlockEnd = (Unit.Tokens(Token - 1).Kind = TOKEN_END_OF_LINE)
+End Function
+
+'Parses a name in an Asm block's instruction (ParseAsm), Token on it, maybe written with dots (Module2.N, R.B), as
+'ParsePrimary parses a name: the checks find out what it is. Moves Token past it. Returns its NODE_NAME, or 0 after
+'recording an error.
+Private Function ParseAsmName(Unit As SourceUnit, ByRef Token As Long) As Long
+  Dim Member As Long
+  Dim Reserved As Long
+  Dim Node As Long
+  Dim Index As Long
+
+  If Not StartsName(Unit, Token) Then
+    SetErrorAt Unit, Token, "In Asm, " & TokenText(Unit, Token) & " is a keyword, not the name of a variable or constant."
+    Exit Function
+  End If
+  Member = QualifiedEnd(Unit, Token)
+  If (Member = 0) Then Exit Function
+  'Room for the steps of X.Other.Name (ReserveChain), right before it.
+  Reserved = 0
+  If (Member <> Token) Then
+    Reserved = (Unit.NodeCount + 1)
+    For Index = 1 To DotCount(Token, Member)
+      Call AddNode(Unit, NODE_UNUSED, Member, 0)
+    Next Index
+  End If
+  Node = AddNode(Unit, NODE_NAME, Member, 0)
+  If (Member <> Token) Then Unit.Nodes(Node).Qualifier = Token
+  If (Reserved <> 0) Then
+    Unit.Nodes(Node).Chain = Reserved
+    For Index = Reserved To (Node - 1)
+      Unit.Nodes(Index).Holder = Node
+    Next Index
+  End If
+  Token = (Member + 1)
+  ParseAsmName = Node
+End Function
 
 'Returns the token of the name a reference ends in: the name token itself, or the last name of a reference
 'written with dots: <module>.<name>, <record>.<member>, Module2.N.A.L. The names are every second token

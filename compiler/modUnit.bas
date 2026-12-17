@@ -11,6 +11,10 @@ Public Const TOKEN_NUMBER As Long = 4
 Public Const TOKEN_STRING As Long = 5
 Public Const TOKEN_SYMBOL As Long = 6
 Public Const TOKEN_FLOAT As Long = 7      'a number with a point or an exponent, or ending in ! or # (modFloat)
+Public Const TOKEN_ASM_LINE As Long = 8   'one instruction line of an Asm block: its text up to a comment, without the spaces
+                                          'around it; the names in it follow as tokens of their own (modLexer, ScanAsmLine)
+Public Const TOKEN_ASM_LABEL As Long = 9  'a label of an Asm block, where it is defined (again:) or used (jnz again; the
+                                          'parser makes the name tokens of its uses this kind)
 
 'Node kinds.
 Public Const NODE_MODULE As Long = 1
@@ -206,6 +210,11 @@ Public Const NODE_ARRAY_TAKE As Long = 85 '<dynamic array> = <call of a Function
                                           'takes the block the call gives
 Public Const NODE_LAST_ERROR As Long = 86 'LastError or LastError.Number in an expression: the number of the last
                                           'run-time error that reached the program (T39)
+Public Const NODE_ASM As Long = 87        'an Asm block (T40), made from the NODE_CALL of its NODE_CALL_STATEMENT by the checks:
+                                          'Token = Asm, whose lines (TOKEN_ASM_LINE) follow up to End Asm; its children are
+                                          'the names its instructions use, each a NODE_ARGUMENT right after its NODE_NAME
+                                          '(Link = 0), in the order they are written; a variable's argument has Flags =
+                                          'ARGUMENT_BY_REFERENCE (its place), a constant's 0 (its value)
 
 'Numeric of an expression node, set by the checks: what kind of number it gives. 0 is a whole number of type
 'Long or larger (UBE works out every whole number in 64 bits); NUMERIC_SMALL a whole number of type Byte,

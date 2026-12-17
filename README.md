@@ -45,8 +45,9 @@ own. A program starts in `Sub Main()` or in `Function Main() As Long`, whose val
 - **Real programs:** several modules in one project, files, and calls into Windows DLLs.
 - **A console** for text, input, keys and colors (QBasic's 16, or any RGB color).
 - **Linux:** UBE runs on Linux and makes Linux programs, and UBE on Windows can make them too.
+- **Inline assembly:** x86-64 instructions between `Asm` and `End Asm`, using the program's variables by name.
 
-Almost 2,500 test cases guard all of this, along with a test that feeds the compiler thousands of damaged
+Over 3,000 test cases guard all of this, along with a test that feeds the compiler thousands of damaged
 files. UBE never crashes on them.
 
 ## Roadmap
@@ -55,7 +56,7 @@ files. UBE never crashes on them.
 - [x] The core of VB6's language and library
 - [x] Linux
 - [ ] The rest of VB6's syntax, and UBE's additions: threads (`CallNew`, `SyncLock`), types that contain
-      themselves, extensible native types and inline assembly
+      themselves and extensible native types
 - [ ] An IDE, as simple to use as VB6's
 - [ ] macOS
 

@@ -4755,7 +4755,7 @@ End Function
 
 'Checks where the objects among a checked node's operands go (Node; its operands' Kinds are set): only Is, an
 'argument for an object parameter (its class is checked with the call, CheckObjectArgument) and a call
-'through the object (Make().Twice(2): a NODE_MEMBER with Holder) take one. Returns False after recording an
+'through the object (Make().Twice(2): a NODE_MEMBER with Holder) take one; an Asm block names places, not values. Returns False after recording an
 'error.
 Private Function CheckObjectOperands(Unit As SourceUnit, ByVal Node As Long, Kinds() As Long) As Boolean
   Dim Operand As Long
@@ -4764,7 +4764,7 @@ Private Function CheckObjectOperands(Unit As SourceUnit, ByVal Node As Long, Kin
 
   CheckObjectOperands = True
   Select Case Unit.Nodes(Node).Kind
-    Case NODE_IS, NODE_ARGUMENT, NODE_TYPEOF
+    Case NODE_IS, NODE_ARGUMENT, NODE_TYPEOF, NODE_ASM
       Exit Function
     Case NODE_MEMBER
       If (Unit.Nodes(Node).Holder <> 0) Then Exit Function
@@ -8552,7 +8552,7 @@ End Function
 
 'Records that a call a whole array is an argument of (CallNode, or 0) names nothing the program, the language or
 'the library has, and returns True then: the name is what is wrong, not the array (V = Filter(A, "a") before UBE
-'has Filter said "A is an array"). Asks what the call's own check asks, in its order (the array-bound tests, the
+'has Filter said "A is an array"). Asks what the call's own check asks, in its order (Asm, the array-bound tests, the
 'string functions, the memory functions, a variable, a procedure), so a known name keeps the array's message.
 Private Function ReportUnknownCallee(Unit As SourceUnit, Scope As NameScope, ByVal CallNode As Long) As Boolean
   Dim Token As Long
@@ -8562,6 +8562,7 @@ Private Function ReportUnknownCallee(Unit As SourceUnit, Scope As NameScope, ByV
   If (Unit.Nodes(CallNode).Qualifier <> 0) Then Exit Function
   If (Unit.Nodes(CallNode).Flags = CALL_TARGET) Then Exit Function
   Token = Unit.Nodes(CallNode).Token
+  If TokenIs(Unit, Token, "asm") Then Exit Function
   If (IsArrayBoundCall(Unit, Scope, CallNode) Or IsWholeArrayTest(Unit, Scope, CallNode)) Then Exit Function
   If HasError(Unit) Then Exit Function
   If (StringFunctionOf(Unit, Scope, CallNode) <> 0) Then Exit Function
@@ -9931,6 +9932,106 @@ Private Function CheckMemoryCall(Unit As SourceUnit, ByVal CallNode As Long, ByV
   CheckMemoryCall = True
 End Function
 
+'Checks an Asm block (T40; LANGUAGE.md), the NODE_CALL that ParseAsm made at Asm, its names (its arguments) checked
+'already, and turns it into a NODE_ASM: each name is a variable, whose place the instruction uses (its argument
+'gets ARGUMENT_BY_REFERENCE), or a constant of a whole number, whose value it uses; a whole array, a procedure or
+'a field of another object is none. A variable in [ ] is added there with + ([R + 8]), once in a [ ] at most. A
+'register or a word of the assembler (IsAsmReserved) is no name in Asm, so the procedure may not see a variable or
+'constant of that name (it would silently not be used). Returns False after recording an error.
+Private Function CheckAsm(Unit As SourceUnit, Scope As NameScope, ByVal CallNode As Long) As Boolean
+  Dim Argument As Long
+  Dim Top As Long
+  Dim Found As Long
+  Dim Token As Long
+  Dim First As Long
+  Dim Line As Long
+  Dim Opening As Long
+  Dim Closing As Long
+  Dim Taken As String
+  Dim Key As String
+  Dim What As String
+
+  Argument = Unit.Nodes(CallNode).FirstChild
+  Do While (Argument <> 0)
+    Top = Unit.Nodes(Argument).FirstChild
+    First = Unit.Nodes(Argument).Token
+    Found = 0
+    If (Unit.Nodes(Top).Kind = NODE_NAME) Then
+      If (Unit.Nodes(Top).Holder = 0) Then Found = Unit.Nodes(Top).Link
+    End If
+    If (Found <> 0) Then
+      Select Case Unit.Nodes(Found).Kind
+        Case NODE_DIM, NODE_CONST
+        Case Else
+          Found = 0
+      End Select
+    End If
+    If (Found = 0) Then
+      SetErrorAt Unit, First, "In Asm, " & TokenText(Unit, Unit.Nodes(Top).Token) & " must be a variable or a constant: an instruction uses a variable's place or a constant's value."
+      Exit Function
+    End If
+    If (Unit.Nodes(Found).Kind = NODE_CONST) Then
+      Select Case Unit.Nodes(Found).Flags
+        Case TYPE_BYTE, TYPE_INTEGER, TYPE_LONG, TYPE_LONGLONG, TYPE_LONGPTR, TYPE_BOOLEAN, TYPE_LONG128
+        Case Else
+          What = TypeTitle(Unit.Nodes(Found).Flags, True)
+          If (Len(What) = 0) Then What = "no whole number"
+          SetErrorAt Unit, First, "In Asm, a constant stands for its value, which must be a whole number; " & TokenText(Unit, Unit.Nodes(Top).Token) & " is " & What & "."
+          Exit Function
+      End Select
+    Else
+      If ((Unit.Nodes(Top).Member = 0) And (Unit.Nodes(Found).Bounds <> 0)) Then
+        SetErrorAt Unit, First, "In Asm, " & TokenText(Unit, Unit.Nodes(Top).Token) & " is a whole array, which has no single place; take the address of an element " & _
+          "with VarPtr before the block."
+        Exit Function
+      End If
+      If (Unit.Nodes(Top).Member <> 0) Then
+        If (Unit.Nodes(Unit.Nodes(Top).Member).Bounds <> 0) Then
+          SetErrorAt Unit, First, "In Asm, " & TokenText(Unit, Unit.Nodes(Top).Token) & " is a whole array, which has no single place; take the address of an element " & _
+            "with VarPtr before the block."
+          Exit Function
+        End If
+      End If
+      'In [ ]: added with +, and alone there.
+      Line = AsmLineOf(Unit, First)
+      Opening = AsmBracketOpen(Unit, Line, TokenSourceStart(Unit, First))
+      If (Opening >= 0) Then
+        Closing = AsmBracketClose(Unit, Line, Opening)
+        Key = "|" & CStr(Opening) & "|"
+        If ((InStr(Taken, Key) > 0) Or Not IsAsmAddedInBrackets(Unit, Opening, Closing, TokenSourceStart(Unit, First), TokenSourceEnd(Unit, Unit.Nodes(Top).Token))) Then
+          SetErrorAt Unit, First, "In Asm, a variable stands in [ ] once at most, added with +: [R + 8] and [R + rax*4] are R's place moved by that much."
+          Exit Function
+        End If
+        Taken = Taken & Key
+      End If
+      Unit.Nodes(Argument).Flags = ARGUMENT_BY_REFERENCE
+    End If
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+  'The registers and words of the assembler in the block: no variable or constant of the name.
+  Token = (Unit.Nodes(CallNode).Token + 2)
+  Do While Not (TokenIs(Unit, Token, "end") And (Unit.Tokens(Token - 1).Kind = TOKEN_END_OF_LINE))
+    If (Unit.Tokens(Token).Kind = TOKEN_NAME) Then
+      If Not (SymbolIs(Unit, (Token - 1), ".") Or SymbolIs(Unit, (Token + 1), ".")) Then
+        If IsAsmReserved(TokenFolded(Unit, Token)) Then
+          If (FindVariable(Unit, Scope, Token) <> 0) Then
+            If IsAsmRegister(TokenFolded(Unit, Token)) Then What = "a register" Else What = "a word of the assembler"
+            SetErrorAt Unit, Token, "In Asm, " & TokenText(Unit, Token) & " is " & What & ", so the variable or constant " & TokenText(Unit, Token) & _
+              " cannot be named there; give it another name."
+            Exit Function
+          End If
+          If HasError(Unit) Then Exit Function
+        End If
+      End If
+    End If
+    Token = (Token + 1)
+  Loop
+  Unit.Nodes(CallNode).Kind = NODE_ASM
+  'Link stays 0: the node refers to no declaration (ReferenceType).
+  Unit.Nodes(CallNode).Link = 0
+  CheckAsm = True
+End Function
+
 'Tells whether an expression node is the built-in constant vbNullString alone (a name found as it).
 Private Function IsNullStringConstant(Unit As SourceUnit, ByVal Node As Long) As Boolean
   If (Node = 0) Then Exit Function
@@ -10548,6 +10649,13 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
           End If
         End If
         If HasError(Unit) Then Exit Function
+        If ((Kind = 0) And (Unit.Nodes(Node).Qualifier = 0)) Then
+          If TokenIs(Unit, Unit.Nodes(Node).Token, "asm") Then
+            'An Asm block (ParseAsm); Asm is a keyword, so no name of the program is called so.
+            If Not CheckAsm(Unit, Scope, Node) Then Exit Function
+            Kind = -1
+          End If
+        End If
         If (Kind <> 0) Then
           'Done.
         ElseIf (Unit.Nodes(Node).Qualifier = 0) Then
@@ -11405,7 +11513,7 @@ Private Function CheckStringUses(Unit As SourceUnit, Scope As NameScope, ByVal F
         Allowed = (Unit.Nodes(User).Size = 1)
       ElseIf ((Unit.Nodes(User).Kind = NODE_ARGUMENT) And (Users(User) <> 0)) Then
         Select Case Unit.Nodes(Users(User)).Kind
-          Case NODE_VARPTR, NODE_STRPTR, NODE_STRING_FUNCTION, NODE_MID_TARGET, NODE_VARIANT_OPERATION
+          Case NODE_VARPTR, NODE_STRPTR, NODE_STRING_FUNCTION, NODE_MID_TARGET, NODE_VARIANT_OPERATION, NODE_ASM
             Allowed = True
           Case NODE_CALL
             'A String parameter of a procedure, or a ByVal number parameter that reads it (CheckArgumentKind).
@@ -11479,6 +11587,12 @@ Private Sub ReportWholeArray(Unit As SourceUnit, ByVal Node As Long, ByVal DimNo
   Dim Token As Long
 
   If (Unit.Nodes(Node).Kind = NODE_MEMBER) Then Token = Unit.Nodes(Node).Extra Else Token = Unit.Nodes(Node).Token
+  If IsInAsmLine(Unit, Token) Then
+    'Named in an Asm block (CheckAsm), where no element can be written.
+    SetErrorAt Unit, FirstToken(Unit, Node), "In Asm, " & TokenText(Unit, Token) & " is a whole array, which has no single place; take the address of an " & _
+      "element with VarPtr before the block."
+    Exit Sub
+  End If
   SetErrorAt Unit, FirstToken(Unit, Node), TokenText(Unit, Token) & " is an array; use one of its elements, as in " & _
     FirstElement(Unit, DimNode, Token) & " (VB6: Type mismatch)."
 End Sub

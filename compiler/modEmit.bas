@@ -122,6 +122,7 @@ Private Type EmitState
   ClassWritten As Boolean 'a class's tables and routines are written (EmitClassRoutines)
   LateBinding As Boolean  'the program calls members late somewhere, so classes get their tables of late binding
   UsesMemory As Boolean  'a Peek or Poke was written, so the host adds its memory routines (modBuild)
+  HasAsm As Boolean      'the procedure being written has an Asm block (EmitAsm), so it keeps its frame pointer, has no red zone and is never inlined
   FrameBytes As Long     'the bytes of the allocas of the procedure being written (AddFrame)
   EntryLine As Long      'the line kept free at the start of the procedure being written, for EntryAllocas
   EntryAllocas As String 'one alloca each for the copies passed to ByRef parameters and each For loop's end and step, so a loop does not grow the stack
@@ -2625,6 +2626,7 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   State.EntryAllocas = ""
   State.FrameBytes = 0
   State.TempSlots = ""
+  State.HasAsm = False
   State.VariantTemps = ""
   State.LockSlots = ""
   State.SlotsMade = " "
@@ -2769,6 +2771,12 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   'its own callers checked for.
   If IsMain Then AddDepth State, FrameName(Unit, Procedure), State.FrameBytes, 2 Else AddDepth State, FrameName(Unit, Procedure), State.FrameBytes, 1
   If (State.FrameBytes >= LARGE_FRAME) Then State.Lines(DefineLine) = Left$(State.Lines(DefineLine), Len(State.Lines(DefineLine)) - 2) & " noinline {"
+  If State.HasAsm Then
+    'An Asm block (EmitAsm): its operands stay in the frame, at rbp, while it pushes; it is never inlined into a
+    'procedure without a frame pointer.
+    If (Right$(State.Lines(DefineLine), 10) <> " noinline {") Then State.Lines(DefineLine) = Left$(State.Lines(DefineLine), Len(State.Lines(DefineLine)) - 2) & " noinline {"
+    State.Lines(DefineLine) = Left$(State.Lines(DefineLine), Len(State.Lines(DefineLine)) - 2) & " noredzone ""frame-pointer""=""all"" {"
+  End If
 End Sub
 
 'Tells whether a node of a procedure is a large local: an array or a record of more than LARGE_ARRAY bytes,
@@ -8103,6 +8111,8 @@ Private Sub EmitExpressionPart(Unit As SourceUnit, State As EmitState, ByVal Fir
         Else
           EmitArgument Unit, State, Node, Prefix
         End If
+      Case NODE_ASM
+        EmitAsm Unit, State, Node
       Case NODE_VARPTR
         Operation = NewTemp(State)
         AddLine State, "  " & Operation & " = ptrtoint " & State.Values(Unit.Nodes(Node).FirstChild) & " to i64"
@@ -9532,6 +9542,133 @@ Private Sub EmitBlockItem(State As EmitState, ByVal Block As String, ByVal Index
   AddLine State, "  " & Block & ".i" & CStr(Index) & " = getelementptr i64, ptr " & Block & ", i64 " & CStr(Index)
   AddLine State, "  store i64 " & Value & ", ptr " & Block & ".i" & CStr(Index)
 End Sub
+
+'Writes an Asm block (T40, NODE_ASM; LANGUAGE.md) as LLVM's inline assembly in Intel's form (modAsm's AsmBlockText
+'makes its text). Each variable it names is an operand (*m), one for each variable however often it is named: a
+'variable that stays where it is for the whole call (the module's, @, or one in the procedure's frame, %v) is used
+'where it is; one reached through an address (a ByRef parameter, a class's field, a large local, a With's record, a
+'field of another object) is copied into the frame before the block and back after it, because the block may
+'change every register, so none can hold that address. A member (R.B) is its variable's operand moved to it. A
+'constant is its value. Every register but rsp and rbp counts as changed, with the flags and memory; the
+'procedure keeps its frame pointer, has no red zone and is never inlined (EmitProcedure), so a push in the block
+'leaves the operands where they are.
+Private Sub EmitAsm(Unit As SourceUnit, State As EmitState, ByVal Node As Long)
+  Dim Argument As Long
+  Dim Top As Long
+  Dim Found As Long
+  Dim Count As Long
+  Dim Index As Long
+  Dim Firsts() As Long
+  Dim Lasts() As Long
+  Dim Texts() As String
+  Dim IsPlace() As Boolean
+  Dim SizeWords() As String
+  Dim Offsets() As Long
+  Dim Keys As String
+  Dim Key As String
+  Dim Operands As String
+  Dim Constraints As String
+  Dim OperandCount As Long
+  Dim Address As String
+  Dim Copy As String
+  Dim Bytes As Long
+  Dim CopiesBack As String
+  Dim Number As Long
+  Dim Mark As Long
+  Dim Register As Long
+
+  Argument = Unit.Nodes(Node).FirstChild
+  Do While (Argument <> 0)
+    Count = (Count + 1)
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+  If (Count = 0) Then Index = 1 Else Index = Count
+  ReDim Firsts(1 To Index) As Long
+  ReDim Lasts(1 To Index) As Long
+  ReDim Texts(1 To Index) As String
+  ReDim IsPlace(1 To Index) As Boolean
+  ReDim SizeWords(1 To Index) As String
+  ReDim Offsets(1 To Index) As Long
+  Index = 0
+  Argument = Unit.Nodes(Node).FirstChild
+  Do While (Argument <> 0)
+    Index = (Index + 1)
+    Top = Unit.Nodes(Argument).FirstChild
+    Found = Unit.Nodes(Top).Link
+    Firsts(Index) = Unit.Nodes(Argument).Token
+    Lasts(Index) = Unit.Nodes(Top).Token
+    If (Unit.Nodes(Found).Kind = NODE_CONST) Then
+      Texts(Index) = WholeToDecimal(Unit.Nodes(Found).Value)
+    Else
+      IsPlace(Index) = True
+      SizeWords(Index) = AsmSizeWord(ReferenceType(Unit, Top))
+      If IsClassMember(Unit, Unit.Nodes(Top).Member) Then
+        'A field of another object (X.Count): a copy of its own.
+        Key = "|n" & CStr(Top) & "|"
+        Address = Mid$(State.Values(Argument), 5)
+        Bytes = PlaceBytes(Unit, Unit.Nodes(Top).Member)
+      Else
+        Key = "|d" & CStr(Found) & "|"
+        Offsets(Index) = Unit.Nodes(Top).Offset
+        Bytes = PlaceBytes(Unit, Found)
+        Address = ""
+      End If
+      Mark = InStr(Keys, Key)
+      If (Mark > 0) Then
+        Mark = (Mark + Len(Key))
+        Number = CLng(Mid$(Keys, Mark, (InStr(Mark, Keys, ";") - Mark)))
+      Else
+        If (Len(Address) = 0) Then Address = VariablePlace(Unit, State, Found, 0)
+        If Not IsFixedPlace(Unit, Found, Address) Then
+          Copy = "%asm" & CStr(Node) & "." & CStr(OperandCount)
+          State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Copy & " = alloca [" & CStr(Bytes) & " x i8], align 16"
+          AddFrame State, Bytes
+          AddLine State, "  call void @llvm.memmove.p0.p0.i64(ptr " & Copy & ", ptr " & Address & ", i64 " & CStr(Bytes) & ", i1 false)"
+          CopiesBack = CopiesBack & "  call void @llvm.memmove.p0.p0.i64(ptr " & Address & ", ptr " & Copy & ", i64 " & CStr(Bytes) & ", i1 false)" & vbLf
+          Address = Copy
+        End If
+        Number = OperandCount
+        OperandCount = (OperandCount + 1)
+        Operands = Operands & ", ptr elementtype([" & CStr(Bytes) & " x i8]) " & Address
+        Constraints = Constraints & "*m,"
+        Keys = Keys & Key & CStr(Number) & ";"
+      End If
+      Texts(Index) = "$" & CStr(Number)
+    End If
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+  'Every register but rsp and rbp (the frame).
+  Constraints = Constraints & "~{rax},~{rcx},~{rdx},~{rbx},~{rsi},~{rdi},~{r8},~{r9},~{r10},~{r11},~{r12},~{r13},~{r14},~{r15},"
+  For Register = 0 To 15
+    Constraints = Constraints & "~{xmm" & CStr(Register) & "},"
+  Next Register
+  Constraints = Constraints & "~{flags},~{dirflag},~{fpsr},~{memory}"
+  AddLine State, "  call void asm sideeffect inteldialect """ & AsmBlockText(Unit, Unit.Nodes(Node).Token, Firsts, Lasts, Texts, IsPlace, SizeWords, Offsets, Count) & _
+    """, """ & Constraints & """(" & Mid$(Operands, 3) & ")"
+  If (Len(CopiesBack) > 0) Then AddLine State, Left$(CopiesBack, (Len(CopiesBack) - 1))
+  State.HasAsm = True
+End Sub
+
+'Tells whether a variable's place (Address, from VariablePlace) stays where it is while its procedure runs, so an
+'Asm block can use it where it is (EmitAsm): the module's (@), or the frame's own (%v, not a large local's memory
+'from the system).
+Private Function IsFixedPlace(Unit As SourceUnit, ByVal DimNode As Long, ByVal Address As String) As Boolean
+  If (Left$(Address, 1) = "@") Then
+    IsFixedPlace = True
+  ElseIf (Address = ("%v" & CStr(DimNode))) Then
+    IsFixedPlace = Not IsLargeLocal(Unit, DimNode)
+  End If
+End Function
+
+'Returns the bytes of a variable or member that is no array (its Dim): a record's size, else its type's.
+Private Function PlaceBytes(Unit As SourceUnit, ByVal DimNode As Long) As Long
+  If (Unit.Nodes(DimNode).Flags = TYPE_RECORD) Then
+    PlaceBytes = Unit.Nodes(Unit.Nodes(DimNode).Record).Size
+  Else
+    PlaceBytes = (TypeBits(Unit.Nodes(DimNode).Flags) \ 8)
+  End If
+  If (PlaceBytes < 1) Then PlaceBytes = 16
+End Function
 
 'Writes an argument of VarPtr, StrPtr, a Peek, a Poke or Join's array (it has no parameter): VarPtr's and
 'StrPtr's pass the address of its variable ("ptr <address>"); an address must fit a LongPtr (else error 6: the statement ends before the next

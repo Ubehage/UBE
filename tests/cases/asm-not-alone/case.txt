@@ -1,0 +1,4 @@
+# Asm (T40): Asm stands alone on its line; after a colon it is an error.
+compiler-exit = 1
+message = {source}(3,10): error:
+message = alone on its line

@@ -1,5 +1,17 @@
 UBE: list of changes, newest first.
 
+- **0.0.240** (2026-12-17): inline assembly, `Asm ... End Asm` (the owner's choices: variables by name, Intel's
+  form).
+  - x86-64 instructions in a Sub, Function or Property, one per line up to `End Asm`. A variable's name stands
+    for its place (`mov eax, Count`, with the size of its type; `[R + rdx*4]` moves it), a constant's for its
+    value; labels belong to their block. `'` and `;` start comments.
+  - Every register except rsp and rbp counts as changed by a block. A ByRef parameter, a class's field and other
+    places reached through an address are copied in before the block and back after it.
+  - Mistakes are errors at their place: an unknown name, an array, a register's name used for a variable, two
+    variables in one `[ ]`, a missing `End Asm`, and an instruction the assembler refuses, with its reason.
+  - 25 new test cases (asm-*), one of them 20000 instructions in one block, which compiles in under a second.
+  - Self-build 22.6 s.
+
 - **0.0.239** (2026-12-17): `^` in a constant always gives what the program gives (owner's rule: math is the
   same everywhere, constants included).
   - A whole power in a constant (`Const K = 1.1 ^ 20`) is now worked out with the program's own steps too, as
