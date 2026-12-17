@@ -5,7 +5,8 @@
 #
 # Usage: tests/run-tests.sh -c <path to ube> [-o <name, may use * and ?>] [-j <jobs>] [-l <locale>] [-t <factor>]
 # -j: how many cases run at once (default: the processors). -l: the locale the made programs run with (LANG and
-# LC_ALL; default da_DK.UTF-8, as the expected outputs were made with Danish regional settings). -t: a case's
+# LC_ALL; default da_DK.UTF-8, as the expected outputs were made with Danish regional settings; a locale the system
+# lacks is made in the work folder with localedef, no install needed). -t: a case's
 # own time-limit is multiplied by this (default 1), for a machine slower than the owner's PC (a VM).
 # A case's own library (library = <folder>) made for Windows alone (a win-lib and no lin-lib) gets the
 # repository's lin-lib; one that tests the platform part has a lin-lib of its own.
@@ -46,6 +47,18 @@ mkdir -p "$work/shared/ube"
 cp "$compiler" "$work/shared/ube/ube"
 cp -r "$root/std-lib" "$work/shared/std-lib"
 export UBE_TESTS_WORK="$work" UBE_TESTS_CASES="$cases" UBE_TESTS_ROOT="$root" UBE_TESTS_LOCALE="$locale_name" UBE_TESTS_FACTOR="$factor"
+# A locale the system does not have (locale writes a warning for it) is made in the work folder from glibc's own
+# definitions (localedef: no install, no sudo), and the programs find it there through LOCPATH.
+if [ -n "$(LC_ALL="$locale_name" locale 2>&1 >/dev/null)" ]; then
+  locale_charset="${locale_name#*.}"
+  [ "$locale_charset" = "$locale_name" ] && locale_charset='UTF-8'
+  mkdir -p "$work/locale"
+  if ! localedef -i "${locale_name%%.*}" -f "$locale_charset" "$work/locale/$locale_name" >/dev/null 2>&1; then
+    echo "the locale $locale_name is not on this system and localedef cannot make it" >&2
+    exit 2
+  fi
+  export LOCPATH="$work/locale"
+fi
 
 run_case() {
   local name="$1"

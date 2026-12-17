@@ -5,7 +5,8 @@
 #
 # Usage: powershell -NoProfile -File tests/cross-linux.ps1 -Compiler <path to ube.exe> -Vm <VM name> -User <account>
 #        -Password <password> [-Only <name, may use * and ?>] [-Jobs <n>] [-Work <folder>] [-Locale <name>]
-# The programs run with LANG and LC_ALL set to -Locale (default da_DK.UTF-8, which the VM must have: locale-gen),
+# The programs run with LANG and LC_ALL set to -Locale (default da_DK.UTF-8; when the VM lacks it, it is made in
+# the run's folder with localedef and LOCPATH, no install needed),
 # because the expected outputs were made on a PC with Danish regional settings.
 # The password is only passed on to VBoxManage; it is never written anywhere. The VM needs bash, tar, timeout
 # and xargs (Linux Mint has them). Each run uses a new folder in the account's home folder (ube-cross-<id>).
@@ -183,7 +184,15 @@ if ($LASTEXITCODE -ne 0) { throw 'tar failed' }
 $null = Invoke-Guest "mkdir -p '$GuestFolder'"
 $null = Invoke-VBox 'copyto' @('copyto', '--username', $User, '--password', $Password, '--target-directory', ($GuestFolder + '/'), $tarFile.Replace('\', '/'))
 $started.Restart()
-$null = Invoke-Guest ("cd '$GuestFolder' && mkdir run && tar -m -xf bundle.tar -C run && cd run && xargs -P 4 -n 1 -a ube-cases bash ube-run-one.sh; " +
+# A locale the VM does not have (locale writes a warning for it) is made in the run's folder from glibc's own
+# definitions (localedef: no install, no sudo); the programs find it through LOCPATH.
+$localeBase = $Locale.Split('.')[0]
+$localeCharset = 'UTF-8'
+if ($Locale.Contains('.')) { $localeCharset = $Locale.Substring($Locale.IndexOf('.') + 1) }
+# (No double quotes in it: PowerShell 5.1 passes them to VBoxManage badly.)
+$makeLocale = "if LC_ALL='$Locale' locale 2>&1 >/dev/null | grep -q . ; then mkdir -p '$GuestFolder/locale' && " +
+    "localedef -i '$localeBase' -f '$localeCharset' '$GuestFolder/locale/$Locale' >/dev/null 2>&1 && export LOCPATH='$GuestFolder/locale'; fi; "
+$null = Invoke-Guest ($makeLocale + "cd '$GuestFolder' && mkdir run && tar -m -xf bundle.tar -C run && cd run && xargs -P 4 -n 1 -a ube-cases bash ube-run-one.sh; " +
     "tar --exclude=./*/program -cf ../back.tar .")
 Write-Output "Ran in the VM in $([int]$started.Elapsed.TotalSeconds) s."
 $backFolder = Join-Path $Work 'back'
