@@ -10,17 +10,19 @@ Option Explicit
 Private Const STACK_SIZE As Long = 67108864     '64 MB
 Private Const STACK_SPARE As Long = 1048576     '1 MB
 'The functions of the C library the start-up code and the routines here call.
-Private Const LIBC_FUNCTIONS As String = "__libc_start_main exit getrlimit setrlimit calloc realloc free memset memcpy memmove memcmp bcmp dlopen dlsym __errno_location sigaction signal newlocale freelocale"
+Private Const LIBC_FUNCTIONS As String = "__libc_start_main exit getrlimit setrlimit calloc realloc free memset memcpy memmove memcmp bcmp dlopen dlsym __errno_location sigaction signal newlocale"
 
 'Returns the IR of the program's start: _start hands the program to the C library's __libc_start_main, which
 'calls @ube_main once the library is ready and ends the process with what it returns. @ube_main asks for a
 '64 MB stack (Linux lets the main stack grow up to its limit, 8 MB unless set), makes the main thread's context
 '(zeroed, with the stack limit that calls check) and calls Main with it, as on Windows. Before Main it makes the
-'user's locale once and frees it (the library's PlatformLocale makes it again when it needs it): glibc keeps the
-'locale's data it loaded, so making it later needs only a little memory, and a failure for lack of memory can be
-'tried again. Made for the first time with the memory full, glibc may find the locale missing and remember that
-'for the rest of the process (measured 2026-12-17), so the program would use the "C" locale. The routines for
-'procedures in libraries (Declare), for arrays' memory and, when the program uses Peek or Poke, theirs follow.
+'user's locale once and keeps it, never freed (the library's PlatformLocale makes its own when it needs it): while
+'one locale holds them, glibc keeps the locale's data loaded, so making it later needs only a little memory, and a
+'failure for lack of memory can be tried again. Loaded with the memory nearly full, glibc may answer that the
+'locale is missing (ENOENT), and the program would use the "C" locale for the rest of the run (measured
+'2026-12-17). Freed again at the start, the data of a locale loaded from files (LOCPATH, not the system's
+'locale-archive) went with it, and the library loaded it anew later, with the memory full (measured 2026-12-17). The routines
+'for procedures in libraries (Declare), for arrays' memory and, when the program uses Peek or Poke, theirs follow.
 Public Function LinuxStartupIR(ByVal MainIsFunction As Boolean, ByVal UsesMemory As Boolean) As String
   Dim Text As String
 
@@ -33,7 +35,6 @@ Public Function LinuxStartupIR(ByVal MainIsFunction As Boolean, ByVal UsesMemory
   Text = Text & "declare i32 @getrlimit(i32, ptr) nounwind" & vbLf
   Text = Text & "declare i32 @setrlimit(i32, ptr) nounwind" & vbLf
   Text = Text & "declare ptr @newlocale(i32, ptr, ptr) nounwind" & vbLf
-  Text = Text & "declare void @freelocale(ptr) nounwind" & vbLf
   Text = Text & "@ube.locale.name = private unnamed_addr constant [1 x i8] zeroinitializer" & vbLf & vbLf
   Text = Text & "define i32 @ube_main(i32 %argc, ptr %argv, ptr %envp) nounwind {" & vbLf & "entry:" & vbLf
   If UsesMemory Then Text = Text & "  call void @ube.memory.install()" & vbLf
@@ -80,12 +81,7 @@ Public Function LinuxStartupIR(ByVal MainIsFunction As Boolean, ByVal UsesMemory
   Text = Text & "run:" & vbLf
   'The locale of LC_NUMERIC, LC_TIME and LC_MONETARY (masks 2, 4 and 16), as PlatformLocale makes it.
   Text = Text & "  %locale = call ptr @newlocale(i32 22, ptr @ube.locale.name, ptr null)" & vbLf
-  Text = Text & "  %located = icmp ne ptr %locale, null" & vbLf
-  Text = Text & "  br i1 %located, label %unlocale, label %begin" & vbLf
-  Text = Text & "unlocale:" & vbLf
-  Text = Text & "  call void @freelocale(ptr %locale)" & vbLf
-  Text = Text & "  br label %begin" & vbLf
-  Text = Text & "begin:" & vbLf
+  'Kept, never freed: its data stays loaded for the whole run (see above).
   If MainIsFunction Then
     Text = Text & "  %code = call i32 " & IR_MAIN_NAME & "(ptr %ctx)" & vbLf
     Text = Text & "  call void @ube.program.end(ptr %ctx)" & vbLf
