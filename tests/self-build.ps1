@@ -1,5 +1,5 @@
 # Builds the 64-bit compiler three times and checks that it builds itself: the seed (ube.exe made by VB6 from
-# bootstrap/UBE.vbp) compiles bootstrap/UBE64.vbp into stage 1, stage 1 compiles it into stage 2, stage 2 into
+# bootstrap/UBE.vbp) compiles bootstrap/UBE64.ube into stage 1, stage 1 compiles it into stage 2, stage 2 into
 # stage 3. The three must be the same program, byte for byte apart from the link time in the header. Reports
 # how long each build took; stage 2's time is the self-build time (UBE built by UBE).
 #
@@ -11,7 +11,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
-$Project = Join-Path $Root 'bootstrap\UBE64.vbp'
+$Project = Join-Path $Root 'bootstrap\UBE64.ube'
 $Compiler = (Resolve-Path $Compiler).Path
 $Work = Join-Path ([IO.Path]::GetTempPath()) ('ube-self-' + [guid]::NewGuid().ToString('N'))
 

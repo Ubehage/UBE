@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs UBE's test cases on Linux and reports every failure and the total: the Linux version of run-tests.ps1,
-# for a compiler built for Linux (bootstrap/UBELinux.vbp). It reads the same case.txt keys (run-tests.ps1's
+# for a compiler built for Linux (bootstrap/UBELinux.ube). It reads the same case.txt keys (run-tests.ps1's
 # head says what each means).
 #
 # Usage: tests/run-tests.sh -c <path to ube> [-o <name, may use * and ?>] [-j <jobs>] [-l <locale>] [-t <factor>]

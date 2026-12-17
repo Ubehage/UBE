@@ -1,5 +1,5 @@
 Attribute VB_Name = "modHost"
-'The Windows host of the 64-bit compiler, which UBE builds from bootstrap\UBE64.vbp: the only module that
+'The Windows host of the 64-bit compiler, which UBE builds from bootstrap\UBE64.ube: the only module that
 'talks to the operating system (command line, console, files, exit). It has the same public procedures as
 'modHost.bas, the seed's 32-bit host for VB6; here pointers and handles are LongPtr and records go to Windows
 'by their address (VarPtr), sized by LenB as laid out on 64-bit Windows.

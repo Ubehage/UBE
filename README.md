@@ -84,7 +84,7 @@ You need VB6 and [LLVM](https://llvm.org) (clang and lld, installed in `C:\Progr
 2. **UBE.** The seed compiles the same source again into the native 64-bit compiler:
 
    ```
-   bootstrap\ube.exe bootstrap\UBE64.vbp ube.exe
+   bootstrap\ube.exe bootstrap\UBE64.ube ube.exe
    ```
 
 That `ube.exe` is UBE, and the compiler to use. It is faster than the seed, which you only need again to start
@@ -98,7 +98,7 @@ powershell -NoProfile -File tests\self-build.ps1 -Compiler bootstrap\ube.exe
 **On Linux.** UBE on Windows makes the Linux compiler:
 
 ```
-ube.exe bootstrap\UBELinux.vbp ube -target linux
+ube.exe bootstrap\UBELinux.ube ube -target linux
 ```
 
 Copy that `ube` and the repository to Linux, with `std-lib` beside it or one folder up. It needs LLVM's `clang`
@@ -106,7 +106,7 @@ and `ld.lld` in `/usr/bin` (on Debian, Ubuntu or Mint: `sudo apt install clang l
 the same way and makes Linux programs:
 
 ```
-./ube bootstrap/UBELinux.vbp ube2
+./ube bootstrap/UBELinux.ube ube2
 ./ube Program.bas Program
 ```
 
@@ -114,7 +114,7 @@ the same way and makes Linux programs:
 
 | Folder | Contents |
 |---|---|
-| `bootstrap` | The projects: `UBE.vbp` (the seed, built by VB6), `UBE64.vbp` (UBE on Windows), `UBELinux.vbp` (UBE on Linux). All list the same compiler modules. |
+| `bootstrap` | The projects: `UBE.vbp` (the seed, built by VB6), `UBE64.ube` (UBE on Windows), `UBELinux.ube` (UBE on Linux). All list the same compiler modules; `.ube` is UBE's own project file, which VB6 does not open. |
 | `compiler` | The compiler itself, the same on every system. |
 | `host` | The small part that talks to each system: command line, console, files, running LLVM. |
 | `std-lib` | The standard library, written in UBE. `win-lib` and `lin-lib` hold what is tied to one system. |

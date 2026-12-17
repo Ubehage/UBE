@@ -1,5 +1,12 @@
 UBE: list of changes, newest first.
 
+- **0.0.238** (2026-12-17): UBE's own projects are `.ube` files.
+  - `bootstrap\UBE64.vbp` and `bootstrap\UBELinux.vbp` are now `bootstrap\UBE64.ube` and `bootstrap\UBELinux.ube`,
+    so it is clear that they are UBE's projects, not VB6's (VB6 never built them). Only `bootstrap\UBE.vbp`, the
+    seed that VB6 builds, stays a `.vbp`. The Building steps in the README use the new names. UBE read `.ube`
+    project files already; nothing in the language changes.
+  - Self-build 22.0 s.
+
 - **0.0.237** (2026-12-17): `^` with any power in a constant, as in VB6 (WORK-MISSED item 19).
   - A constant may use `^` with a power that is no whole number: `Const R = 2 ^ 0.5` is 1.4142135623731, as in
     VB6. It is worked out with the very Double steps of the program's `^` (the library's Power), so the constant

@@ -1,5 +1,5 @@
 Attribute VB_Name = "modHost"
-'The Linux host of the 64-bit compiler, which UBE builds from bootstrap\UBELinux.vbp: the only module that talks
+'The Linux host of the 64-bit compiler, which UBE builds from bootstrap\UBELinux.ube: the only module that talks
 'to the operating system (command line, standard output and error, files, running LLVM, exit). It has the same
 'public procedures as host\windows\modHost64.bas and talks to the system's C library (libc.so.6) through
 'Declare. Linux's paths and texts are UTF-8: a String goes to libc as UTF-8 bytes ending in a 0 (CText), and
