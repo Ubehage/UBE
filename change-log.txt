@@ -1,5 +1,17 @@
 UBE: list of changes, newest first.
 
+- **0.0.225** (2026-12-17): The Console passes its errors up (T38, sixth part: ConsoleStream and Console).
+  - With the memory full, `Console.WriteText`, `WriteLine`, `InKey` and `ReadKey` fail with error 7 and write or
+    take nothing. Before, the first `WriteLine` could leave its line end out without an error, and `ReadKey` gave
+    "" (no key) with the error lost.
+  - When they succeed they leave `Err` as it was, as before: they have no error handler of their own, which in UBE
+    would clear `Err` (as one would in VB6).
+  - The colors a terminal gets (Windows' ANSI colors and Linux's) are written from a fixed array of codes, so
+    setting a color cannot fail for want of memory; the sequences are the same as before (676 color pairs
+    compared).
+  - Tests: a case with a memory limit can now have a `program-input` (its standard input).
+  - Self-build 24.4 s.
+
 - **0.0.224** (2026-12-17): Format passes its errors up (T38, fifth part: Formatting).
   - With the memory full, `Format`, `FormatNumber`, `FormatCurrency`, `FormatPercent` and `FormatDateTime` fail
     with error 7. Before, they could give "", a cut text or a wrong number, keep a half-read regional setting or

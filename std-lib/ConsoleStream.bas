@@ -29,6 +29,10 @@ Private ForeNow As Long
 Private BackNow As Long
 Private ColorsKnown As Boolean
 
+'The system's line end (PlatformLineEnd), read at the first line written and kept, so writing a line makes no
+'String.
+Private LineEndText As String
+
 'Marks a color that is an RGB value, for PlatformSetColors (bit 24, above every RGB value).
 Private Const COLOR_RGB As Long = &H1000000
 
@@ -59,21 +63,25 @@ Public Sub StreamClose()
   End If
 End Sub
 
-'Writes Text, and the system's line end when LineEnd is True. Output that cannot be written (a closed pipe,
-'no standard output) is dropped.
-Public Sub StreamWrite(ByRef Text As String, ByVal LineEnd As Boolean)
-  Dim Ending As String
-
+'Writes Text, and the system's line end when LineEnd is True, and returns 0. Output that cannot be written (a
+'closed pipe, no standard output) is dropped. Without memory for the line end, the first time: returns 7, and
+'nothing is written. It returns the error instead of raising it, and uses no error handler, so Console's
+'members can pass it up and leave Err alone when they succeed (an On Error statement clears Err).
+Public Function StreamWrite(ByRef Text As String, ByVal LineEnd As Boolean) As Long
+  If LineEnd Then
+    If (Len(LineEndText) = 0) Then LineEndText = PlatformLineEnd()
+    If (Len(LineEndText) = 0) Then
+      StreamWrite = 7
+      Exit Function
+    End If
+  End If
   If PlatformOutputIsConsole() Then
     Call PlatformWriteConsole(ConsoleAddress(Text), Len(Text))
-    If LineEnd Then
-      Ending = PlatformLineEnd()
-      Call PlatformWriteConsole(ConsoleAddress(Ending), Len(Ending))
-    End If
+    If LineEnd Then Call PlatformWriteConsole(ConsoleAddress(LineEndText), Len(LineEndText))
   Else
     Call ConsoleWriteUtf8(Text, LineEnd)
   End If
-End Sub
+End Function
 
 'Returns the address of Text's characters (0 when it is empty).
 Private Function ConsoleAddress(ByRef Text As String) As LongPtr
@@ -83,12 +91,11 @@ Private Function ConsoleAddress(ByRef Text As String) As LongPtr
   ConsoleAddress = Address
 End Function
 
-'Writes Text (and the line end) as UTF-8, a piece at a time. A surrogate pair becomes one character of four
-'bytes; a surrogate without its other half becomes U+FFFD, the replacement character.
+'Writes Text (and the line end, LineEndText) as UTF-8, a piece at a time. A surrogate pair becomes one character
+'of four bytes; a surrogate without its other half becomes U+FFFD, the replacement character.
 Private Sub ConsoleWriteUtf8(ByRef Text As String, ByVal LineEnd As Boolean)
   Dim Units(0 To 4095) As Integer
   Dim Bytes(0 To 12299) As Byte
-  Dim Ending As String
   Dim Part As Long
   Dim Address As LongPtr
   Dim Total As LongLong
@@ -109,9 +116,8 @@ Private Sub ConsoleWriteUtf8(ByRef Text As String, ByVal LineEnd As Boolean)
       Total = Len(Text)
     Else
       If Not LineEnd Then Exit For
-      Ending = PlatformLineEnd()
-      Address = ConsoleAddress(Ending)
-      Total = Len(Ending)
+      Address = ConsoleAddress(LineEndText)
+      Total = Len(LineEndText)
     End If
     Done = 0
     Do While (Done < Total)
@@ -363,23 +369,27 @@ End Function
 
 'Returns the last key pressed, or "" when none is waiting; it never waits (owner, 2026-12-09; QBasic's INKEY$).
 'A key without a character (an arrow, F1) is ChrW$(0) and its scan code, as in QBasic (up is ChrW$(0) & "H").
-'From a pipe or a file each character is a key, and "" is the end, or a pipe with nothing in it yet.
-Public Function StreamInKey() As String
+'From a pipe or a file each character is a key, and "" is the end, or a pipe with nothing in it yet. The key is
+'put in Key; returns 0, or 7 without memory (the key is gone). No error handler, as StreamWrite.
+Public Function StreamInKey(ByRef Key As String) As Long
   Dim Ended As Boolean
 
-  StreamInKey = ConsoleKey(False, Ended)
+  StreamInKey = ConsoleKey(False, Ended, Key)
 End Function
 
-'Waits for a key and returns it, as StreamInKey does. Past the end of the input Ended is True.
-Public Function StreamReadKey(ByRef Ended As Boolean) As String
-  StreamReadKey = ConsoleKey(True, Ended)
+'Waits for a key and puts it in Key, as StreamInKey does; returns 0, or 7 without memory. Past the end of the
+'input Ended is True.
+Public Function StreamReadKey(ByRef Ended As Boolean, ByRef Key As String) As Long
+  StreamReadKey = ConsoleKey(True, Ended, Key)
 End Function
 
-'Returns the next key (for StreamInKey and StreamReadKey): from the console's keys, or the next character of a pipe, a
-'file or a console line read before. Ended is True when there is none and none can come.
-Private Function ConsoleKey(ByVal Wait As Boolean, ByRef Ended As Boolean) As String
+'Puts the next key in Key (for StreamInKey and StreamReadKey): from the console's keys, or the next character of a
+'pipe, a file or a console line read before; "" for none. Ended is True when there is none and none can come.
+'Returns 0, or 7 without memory (never "" for a key that came).
+Private Function ConsoleKey(ByVal Wait As Boolean, ByRef Ended As Boolean, ByRef Key As String) As Long
   Dim Code As Long
 
+  Key = ""
   If (InKind = 0) Then
     If PlatformInputIsConsole() Then InKind = 1 Else InKind = 2
   End If
@@ -388,9 +398,11 @@ Private Function ConsoleKey(ByVal Wait As Boolean, ByRef Ended As Boolean) As St
     If (Code < 0) Then
       Ended = Wait
     ElseIf (Code >= &H10000) Then
-      ConsoleKey = ChrW$(0) & ChrW$(Code - &H10000)
+      Key = ChrW$(0) & ChrW$(Code - &H10000)
+      If (Len(Key) <> 2) Then ConsoleKey = 7
     Else
-      ConsoleKey = ChrW$(Code)
+      Key = ChrW$(Code)
+      If (Len(Key) <> 1) Then ConsoleKey = 7
     End If
     Exit Function
   End If
@@ -402,9 +414,11 @@ Private Function ConsoleKey(ByVal Wait As Boolean, ByRef Ended As Boolean) As St
     Ended = True
   ElseIf (Code >= &H10000) Then
     Code = (Code - &H10000)
-    ConsoleKey = ChrW$(&HD800& + (Code \ 1024)) & ChrW$(&HDC00& + (Code And 1023))
+    Key = ChrW$(&HD800& + (Code \ 1024)) & ChrW$(&HDC00& + (Code And 1023))
+    If (Len(Key) <> 2) Then ConsoleKey = 7
   Else
-    ConsoleKey = ChrW$(Code)
+    Key = ChrW$(Code)
+    If (Len(Key) <> 1) Then ConsoleKey = 7
   End If
 End Function
 
@@ -500,27 +514,69 @@ Private Function ColorDistance(ByVal First As Long, ByVal Other As Long) As Long
   ColorDistance = ((Red * Red) + (Green * Green) + (Blue * Blue))
 End Function
 
-'Returns ANSI's SGR sequence (Esc [ ... m) that sets the colors Fore and Back as StreamColor keeps them: -1 the
-'terminal's own (39, 49), QBasic's 0 to 15 (30 to 37 or 90 to 97, 40 to 47 or 100 to 107: ANSI's colors are 1
-'red, 2 green, 4 blue, QBasic's 1 blue, 2 green, 4 red), COLOR_RGB plus an RGB value (38;2;r;g;b, 48;2;r;g;b).
-Public Function StreamColorSequence(ByVal Fore As Long, ByVal Back As Long) As String
-  StreamColorSequence = ChrW$(27) & "[" & SequencePart(Fore, 30, 90, 38) & ";" & SequencePart(Back, 40, 100, 48) & "m"
+'Writes ANSI's SGR sequence (Esc [ ... m) that sets the colors Fore and Back as StreamColor keeps them into Units
+'(from Units(0); it needs at most 40) and returns how many units it has: -1 the terminal's own (39, 49), QBasic's 0
+'to 15 (30 to 37 or 90 to 97, 40 to 47 or 100 to 107: ANSI's colors are 1 red, 2 green, 4 blue, QBasic's 1 blue,
+'2 green, 4 red), COLOR_RGB plus an RGB value (38;2;r;g;b, 48;2;r;g;b). Makes no String, so it cannot fail.
+Public Function StreamColorSequence(ByVal Fore As Long, ByVal Back As Long, Units() As Integer) As Long
+  Dim Count As Long
+
+  Units(0) = 27
+  Units(1) = 91
+  Count = 2
+  SequencePart Fore, 30, 90, 38, Units, Count
+  Units(Count) = 59
+  Count = (Count + 1)
+  SequencePart Back, 40, 100, 48, Units, Count
+  Units(Count) = 109
+  StreamColorSequence = (Count + 1)
 End Function
 
-'Returns the part of StreamColorSequence for one color: Dark plus ANSI's color for 0 to 7, Bright plus it for 8 to
-'15, Dark plus 9 for the terminal's own, Full;2;r;g;b for an RGB value.
-Private Function SequencePart(ByVal Color As Long, ByVal Dark As Long, ByVal Bright As Long, ByVal Full As Long) As String
+'Writes the part of StreamColorSequence for one color into Units at Count, and moves Count past it: Dark plus
+'ANSI's color for 0 to 7, Bright plus it for 8 to 15, Dark plus 9 for the terminal's own, Full;2;r;g;b for an RGB
+'value.
+Private Sub SequencePart(ByVal Color As Long, ByVal Dark As Long, ByVal Bright As Long, ByVal Full As Long, _
+                         Units() As Integer, ByRef Count As Long)
   Dim Index As Long
 
   If (Color < 0) Then
-    SequencePart = CStr(Dark + 9)
+    SequenceNumber (Dark + 9), Units, Count
   ElseIf (Color >= COLOR_RGB) Then
-    SequencePart = CStr(Full) & ";2;" & CStr(Color And &HFF&) & ";" & CStr((Color \ &H100&) And &HFF&) & ";" & CStr((Color \ &H10000) And &HFF&)
+    SequenceNumber Full, Units, Count
+    Units(Count) = 59
+    Units(Count + 1) = 50
+    Units(Count + 2) = 59
+    Count = (Count + 3)
+    SequenceNumber (Color And &HFF&), Units, Count
+    Units(Count) = 59
+    Count = (Count + 1)
+    SequenceNumber ((Color \ &H100&) And &HFF&), Units, Count
+    Units(Count) = 59
+    Count = (Count + 1)
+    SequenceNumber ((Color \ &H10000) And &HFF&), Units, Count
   Else
     Index = (((Color And 1) * 4) + (Color And 2) + ((Color And 4) \ 4))
-    If ((Color And 8) <> 0) Then SequencePart = CStr(Bright + Index) Else SequencePart = CStr(Dark + Index)
+    If ((Color And 8) <> 0) Then
+      SequenceNumber (Bright + Index), Units, Count
+    Else
+      SequenceNumber (Dark + Index), Units, Count
+    End If
   End If
-End Function
+End Sub
+
+'Writes a number (0 to 999) in decimal digits into Units at Count, and moves Count past them.
+Private Sub SequenceNumber(ByVal Value As Long, Units() As Integer, ByRef Count As Long)
+  If (Value >= 100) Then
+    Units(Count) = (48 + (Value \ 100))
+    Count = (Count + 1)
+  End If
+  If (Value >= 10) Then
+    Units(Count) = (48 + ((Value \ 10) Mod 10))
+    Count = (Count + 1)
+  End If
+  Units(Count) = (48 + (Value Mod 10))
+  Count = (Count + 1)
+End Sub
 
 'Goes back to the colors the console had before the first StreamColor.
 Public Sub StreamResetColor()

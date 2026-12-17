@@ -601,22 +601,25 @@ End Function
 'own, QBasic's 0 to 15, or an RGB value), written as ANSI's SGR sequence (StreamColorSequence). To a pipe or a
 'file nothing happens.
 Public Sub PlatformSetColors(ByVal Fore As Long, ByVal Back As Long)
-  Dim Text As String
+  Dim Units(0 To 63) As Integer
 
   If Not PlatformOutputIsConsole() Then Exit Sub
-  Text = StreamColorSequence(Fore, Back)
-  Call PlatformWriteConsole(StrPtr(Text), Len(Text))
+  Call PlatformWriteConsole(VarPtr(Units(0)), StreamColorSequence(Fore, Back, Units))
   HasColors = True
 End Sub
 
-'Gives the terminal back its own colors (Esc [ 0 m), when PlatformSetColors changed them.
+'Gives the terminal back its own colors (Esc [ 0 m), when PlatformSetColors changed them. Makes no String, so it
+'cannot fail.
 Public Sub PlatformResetColors()
-  Dim Text As String
+  Dim Units(0 To 3) As Integer
 
   If Not HasColors Then Exit Sub
   If Not PlatformOutputIsConsole() Then Exit Sub
-  Text = ChrW$(27) & "[0m"
-  Call PlatformWriteConsole(StrPtr(Text), Len(Text))
+  Units(0) = 27
+  Units(1) = 91
+  Units(2) = 48
+  Units(3) = 109
+  Call PlatformWriteConsole(VarPtr(Units(0)), 4)
 End Sub
 
 'Returns the first day of the week of the user's locale as VB6 numbers it (1 Sunday to 7 Saturday). glibc gives

@@ -45,8 +45,9 @@
 #   program-imports = <the made program's imports: "dll!function, ...">; "" for none
 #   program-memory-limit = <MB>  the made program runs in a job that lets it commit at most this much memory,
 #                    so running out of memory can be tested without touching the PC's own; its output is not
-#                    read then (program-output cannot be used with it). It gets no standard handles: a windowed
-#                    program (no Console=Yes) that shows the console would open a console window.
+#                    read then (program-output cannot be used with it). It gets no standard handles, only
+#                    program-input as standard input when the case has one: a windowed program (no Console=Yes)
+#                    that shows the console would open a console window.
 #   temp-leftovers = yes   work folders that stopped compilers left in the system's temporary folder are planted
 #                    first: the compiler must remove the one of an ended process and keep the others
 #   time-limit     = <milliseconds the compiler may take>                              (default: 20000)
@@ -148,7 +149,8 @@ Add-Type -Namespace UbeTests -Name ErrorMode -MemberDefinition '[DllImport("kern
 [void][UbeTests.ErrorMode]::SetErrorMode(3)
 
 # Runs a program hidden in a job of its own that limits the memory it may commit (program-memory-limit). It
-# starts suspended, so the limit holds from its first instruction. Returns its exit code, or $null when it was
+# starts suspended, so the limit holds from its first instruction. Its standard input is the file inputPath (a
+# case's program-input), else it has none; its output goes nowhere. Returns its exit code, or $null when it was
 # stopped after the time limit.
 Add-Type -TypeDefinition @'
 using System;
@@ -178,7 +180,13 @@ namespace UbeTests {
     [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr process, out int code);
     [DllImport("kernel32.dll")] static extern bool TerminateProcess(IntPtr process, uint code);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
-    public static int? Run(string path, long limitBytes, int ms) {
+    [DllImport("kernel32.dll")] static extern bool SetHandleInformation(IntPtr handle, uint mask, uint flags);
+    public static int? Run(string path, long limitBytes, int ms, string inputPath) {
+      System.IO.FileStream input = null;
+      if (!string.IsNullOrEmpty(inputPath)) input = System.IO.File.OpenRead(inputPath);  // PowerShell passes $null as ""
+      try { return RunWith(path, limitBytes, ms, input); } finally { if (input != null) input.Dispose(); }
+    }
+    static int? RunWith(string path, long limitBytes, int ms, System.IO.FileStream input) {
       IntPtr job = CreateJobObjectW(IntPtr.Zero, null);
       if (job == IntPtr.Zero) throw new Exception("CreateJobObject failed: " + Marshal.GetLastWin32Error());
       try {
@@ -188,9 +196,16 @@ namespace UbeTests {
         if (!SetInformationJobObject(job, 9, ref limits, Marshal.SizeOf(limits))) throw new Exception("SetInformationJobObject failed: " + Marshal.GetLastWin32Error());
         StartupInfo startup = new StartupInfo();
         startup.cb = Marshal.SizeOf(startup);
+        if (input != null) {
+          // The file's handle, inheritable (HANDLE_FLAG_INHERIT), as standard input (STARTF_USESTDHANDLES).
+          IntPtr handle = input.SafeFileHandle.DangerousGetHandle();
+          SetHandleInformation(handle, 1, 1);
+          startup.flags = 0x100;
+          startup.input = handle;
+        }
         ProcessInfo info;
         // CREATE_SUSPENDED | CREATE_NO_WINDOW
-        if (!CreateProcessW(path, "\"" + path + "\"", IntPtr.Zero, IntPtr.Zero, false, 0x4 | 0x08000000, IntPtr.Zero, System.IO.Path.GetDirectoryName(path), ref startup, out info)) throw new Exception("CreateProcess failed: " + Marshal.GetLastWin32Error());
+        if (!CreateProcessW(path, "\"" + path + "\"", IntPtr.Zero, IntPtr.Zero, input != null, 0x4 | 0x08000000, IntPtr.Zero, System.IO.Path.GetDirectoryName(path), ref startup, out info)) throw new Exception("CreateProcess failed: " + Marshal.GetLastWin32Error());
         try {
           if (!AssignProcessToJobObject(job, info.process)) { TerminateProcess(info.process, 1); throw new Exception("AssignProcessToJobObject failed: " + Marshal.GetLastWin32Error()); }
           ResumeThread(info.thread);
@@ -647,7 +662,9 @@ function Invoke-Case([string]$Folder) {
             [void]$reasons.Add('the compiler reported success but made no program')
         } else {
             if ($case.ContainsKey('program-memory-limit')) {
-                $code = [UbeTests.Limited]::Run($output, [long]$case['program-memory-limit'] * 1MB, 10000)
+                $inputPath = $null
+                if ($case.ContainsKey('program-input')) { $inputPath = Join-Path $Folder $case['program-input'] }
+                $code = [UbeTests.Limited]::Run($output, [long]$case['program-memory-limit'] * 1MB, 10000, $inputPath)
                 $program = @{ Exit = $code; Out = ''; Stopped = ($null -eq $code) }
             } else {
                 $inputBytes = $null

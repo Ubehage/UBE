@@ -317,7 +317,7 @@ End Function
 'happens.
 Public Sub PlatformSetColors(ByVal Fore As Long, ByVal Back As Long)
   Dim Screen As ConsoleScreen
-  Dim Text As String
+  Dim Units(0 To 63) As Integer
 
   If Not PlatformOutputIsConsole() Then Exit Sub
   If Not HasColors Then
@@ -328,8 +328,7 @@ Public Sub PlatformSetColors(ByVal Fore As Long, ByVal Back As Long)
   If ((Fore >= 0) And (Fore <= 15) And (Back >= 0) And (Back <= 15)) Then
     Call SetConsoleTextAttribute(OutputHandle, (Fore + (Back * 16)))
   Else
-    Text = StreamColorSequence(Fore, Back)
-    PlatformWriteConsole StrPtr(Text), Len(Text)
+    Call PlatformWriteConsole(VarPtr(Units(0)), StreamColorSequence(Fore, Back, Units))
   End If
 End Sub
 

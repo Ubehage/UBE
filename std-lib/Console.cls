@@ -37,16 +37,24 @@ Private Sub Class_Terminate()
   Call Close
 End Sub
 
-'Writes Text to standard output, without a line end.
+'Writes Text to standard output, without a line end. It leaves Err as it was when it succeeds (no error handler:
+'writing is what a program does while it looks at Err).
 Public Sub WriteText(ByVal Text As String)
+  Dim Fault As Long
+
   If Not Shown Then Err.Raise 91
-  Call StreamWrite(Text, False)
+  Fault = StreamWrite(Text, False)
+  If (Fault <> 0) Then Err.Raise Fault
 End Sub
 
-'Writes Text and a line end (CR LF on Windows) to standard output.
+'Writes Text and a line end (CR LF on Windows) to standard output. Without memory (for the line end, the first
+'time): error 7, and nothing is written. It leaves Err as it was when it succeeds, as WriteText.
 Public Sub WriteLine(ByVal Text As String)
+  Dim Fault As Long
+
   If Not Shown Then Err.Raise 91
-  Call StreamWrite(Text, True)
+  Fault = StreamWrite(Text, True)
+  If (Fault <> 0) Then Err.Raise Fault
 End Sub
 
 'Reads a line from standard input, without its line end; past the end of the input it is error 62. Without
@@ -69,21 +77,32 @@ Public Function AtEnd() As Boolean
   AtEnd = StreamAtEnd()
 End Function
 
-'Returns the last key pressed, or "" when none is waiting; it never waits.
+'Returns the last key pressed, or "" when none is waiting; it never waits. Without memory: error 7. It leaves Err
+'as it was when it succeeds, as WriteText.
 Public Function InKey() As String
+  Dim Key As String
+  Dim Fault As Long
+
   If Not Shown Then Err.Raise 91
-  InKey = StreamInKey()
+  Fault = StreamInKey(Key)
+  If (Fault <> 0) Then Err.Raise Fault
+  InKey = Key
+  If (Len(InKey) <> Len(Key)) Then Err.Raise 7
 End Function
 
-'Waits for a key and returns it; past the end of the input it is error 62.
+'Waits for a key and returns it; past the end of the input it is error 62. Without memory: error 7. It leaves Err
+'as it was when it succeeds, as WriteText.
 Public Function ReadKey() As String
   Dim Ended As Boolean
   Dim Key As String
+  Dim Fault As Long
 
   If Not Shown Then Err.Raise 91
-  Key = StreamReadKey(Ended)
+  Fault = StreamReadKey(Ended, Key)
+  If (Fault <> 0) Then Err.Raise Fault
   If Ended Then Err.Raise 62
   ReadKey = Key
+  If (Len(ReadKey) <> Len(Key)) Then Err.Raise 7
 End Function
 
 'Sets the colors of the text written from now on, with QBasic's 16 numbers (0 to 15; another is error 5): Fore
