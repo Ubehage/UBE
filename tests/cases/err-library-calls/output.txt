@@ -12,5 +12,8 @@ Fix: 0
 Variant +: 1000 outer text
 TypeName: 1000 outer text
 CStr: 1000 outer text
+CVar: 1000 outer text
+Array: 1000 outer text
+TypeName Variant(): 1000 outer text
 ReadLine typed: 0 
 Color: 0 

@@ -1,5 +1,17 @@
 UBE: list of changes, newest first.
 
+- **0.0.227** (2026-12-17): The Variant functions pass their errors up (T38, eighth part: Variants).
+  - With the memory full, `TypeName`, `CVar`, `Array`, `IsNumeric` and `Mid` on a Variant fail with error 7.
+    Before, TypeName gave "", CVar and Array gave Empty, IsNumeric("12") gave False, and a Variant holding a
+    number could be left "".
+  - A LongLong too large for a Currency compares with a Currency in a Variant. Before: error 6.
+  - `TypeName`, `CVar` and `Array` leave Err as it was when they succeed, as in VB6: they have no error handler
+    and find a failed store by their result (a name is never "", an array is never Empty). `IsNumeric` has a
+    handler and clears Err when it succeeds (the rule of 0.0.219).
+  - Tests: `typename-clears-err` is `typename-keeps-err` again, and it and `object-type` expect VB6's output again
+    (as before 0.0.219).
+  - Self-build 22.2 s.
+
 - **0.0.226** (2026-12-17): The file statements pass their errors up (T38, seventh part: Files).
   - With the memory full, `Print #` fails with error 7 and writes nothing. Before, a line whose text could not
     be made was written in part, without an error.

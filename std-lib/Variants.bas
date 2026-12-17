@@ -50,24 +50,39 @@ End Function
 'Returns the name of what a Variant holds (VB6: TypeName): "Empty", "Null", "Integer", "Long", "Single",
 '"Double", "Currency", "Date", "String", "Boolean", "Byte" or "LongLong"; for an object its class's name, or
 '"Nothing" (VB6, measured 2026-12-12); for an array its elements' name and "()", as "Long()" or "Variant()"
-'(VB6, measured 2026-12-14; an array of objects is "Object()", whatever their class).
+'(VB6, measured 2026-12-14; an array of objects is "Object()", whatever their class). Without memory: error 7.
+'It has no error handler, so when it succeeds it leaves Err as it was, as VB6 does: a name is never "", so an
+'empty result is a store that failed for want of memory.
 Public Function TypeName(Value As Variant) As String
   If (Value.Kind = 9) Then
     If (Value.Number = 0) Then
       TypeName = "Nothing"
     Else
-      'The object's first place points into its class's table, whose place before holds the class's entry,
-      'whose first place holds the class's name (modEmit: EmitClassRoutines).
-      TypeName = TextAt(PeekLongLong(PeekLongLong(PeekLongLong(Value.Number) - 8)))
+      TypeName = ClassName(Value.Number)
     End If
   ElseIf (Value.Kind >= 8192) Then
     TypeName = KindName(HeldKind(Value) - 8192) & "()"
   Else
     TypeName = KindName(Value.Kind)
   End If
+  If (Len(TypeName) = 0) Then Err.Raise 7
 End Function
 
-'Returns the name of a VarType (TypeName), "Object" for an object and "Variant" for an array's Variants.
+'Returns the name of an object's class (TypeName), or "" without memory; it has no error handler, so TypeName
+'keeps Err. The object's first place points into its class's table, whose place before holds the class's entry,
+'whose first place holds the class's name (modEmit: EmitClassRoutines). The name is read through a Variant that
+'borrows it, cleared after the read also when the read failed (a failed statement is skipped).
+Private Function ClassName(ByVal Object As LongLong) As String
+  Dim Borrowed As Variant
+
+  Borrowed.Kind = 8
+  PokeLongLong VarPtr(Borrowed) + 16, PeekLongLong(PeekLongLong(PeekLongLong(Object) - 8))
+  ClassName = Borrowed.Text
+  PokeLongLong VarPtr(Borrowed) + 16, 0
+End Function
+
+'Returns the name of a VarType (TypeName), "Object" for an object and "Variant" for an array's Variants; ""
+'without memory (it has no error handler, so TypeName keeps Err).
 Private Function KindName(ByVal Kind As Long) As String
   Select Case Kind
     Case 0
@@ -137,29 +152,37 @@ End Function
 
 'Returns a value as a Variant (VB6: CVar): it keeps its type (CVar(1) an Integer, CVar(1.5) a Double), Null
 'and Empty stay, an object stays the object (VarType 9; VB6, measured 2026-12-13). The conversion is the
-'parameter's store.
+'parameter's store. Without memory (a String's copy): error 7. It has no error handler, so when it succeeds it
+'leaves Err as it was, as VB6 does: a store that failed is skipped, so the result is then still Empty.
 Public Function CVar(ByVal Value As Variant) As Variant
   If IsObject(Value) Then
     Set CVar = Value
   Else
     CVar = Value
+    If (CVar.Kind <> Value.Kind) Then Err.Raise 7
   End If
 End Function
 
 'Returns its values as an array of Variants in a Variant (VB6: Array, measured 2026-12-14): VarType 8204, from
-'0, so Array() has no elements (UBound -1). A module with Option Base 1 gets ArrayFromOne instead.
+'0, so Array() has no elements (UBound -1). A module with Option Base 1 gets ArrayFromOne instead. Without
+'memory: error 7. It has no error handler, so when it succeeds it leaves Err as it was, as VB6 does: a store
+'that failed is skipped, so the result is then still Empty.
 Public Function Array(ParamArray Items() As Variant) As Variant
   Array = Items
+  If (Array.Kind < 8192) Then Err.Raise 7
 End Function
 
 'Array in a module with Option Base 1 (VB6: Array follows the calling module's Option Base, measured
-'2026-12-14): the same array, from 1; Array() then has UBound 0.
+'2026-12-14): the same array, from 1; Array() then has UBound 0. Without memory: error 7; no error handler, as
+'Array.
 Public Function ArrayFromOne(ParamArray Items() As Variant) As Variant
   Dim Result As Variant
 
   Result = Items
+  If (Result.Kind < 8192) Then Err.Raise 7
   If (Result.Number <> 0) Then PokeLongLong (Result.Number + 48), 1
   ArrayFromOne = Result
+  If (ArrayFromOne.Kind < 8192) Then Err.Raise 7
 End Function
 
 'Raises an error when a Variant holds an object or an array, whose value is asked for: 438 for an object (VB6:
@@ -192,8 +215,10 @@ End Function
 
 'Tells whether a Variant holds a number (VB6: IsNumeric, measured 2026-12-11): Empty, a number and a Boolean
 'do; Null, a Date and an object do not; a String does when UBE reads it as one ("&H10", " 12 ", "1e5"; not ""
-'or "12abc"). UBE reads text by its own rules, not the PC's (owner, 2026-12-11).
+'or "12abc"). UBE reads text by its own rules, not the PC's (owner, 2026-12-11). Without memory to read a String:
+'error 7.
 Public Function IsNumeric(Value As Variant) As Boolean
+  On Error GoTo Failed
   'An array is no number (VB6, measured 2026-12-14).
   If (Value.Kind >= 8192) Then Exit Function
   Select Case Value.Kind
@@ -204,6 +229,9 @@ Public Function IsNumeric(Value As Variant) As Boolean
     Case Else
       IsNumeric = True
   End Select
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Tells whether a Variant holds a Date (VB6: IsDate, measured 2026-12-11): a Date does, a String that reads as
@@ -507,14 +535,19 @@ End Function
 
 'Makes a Variant hold its value as text, for the Mid statement that changes its characters (VB6, measured
 '2026-12-12): 12345 becomes "12345", True "True", Empty ""; Null is error 94 and stays Null. Returns the VarType
-'it had.
+'it had. Without memory: error 7, and the Variant keeps its value.
 Private Function VariantMakeText(Value As Variant) As Long
   Dim Text As String
+  Dim Old As Variant
+  Dim Changed As Boolean
 
   On Error GoTo Failed
   VariantMakeText = Value.Kind
   If (Value.Kind = 8) Then Exit Function
   Text = VariantToString(Value)
+  'What it held is a number, a Boolean, a Date or Empty (VariantToString refuses the rest): kept without memory.
+  Old = Value
+  Changed = True
   'A Long128's high bits are where Text goes: no String to free. Storing a whole value leaves them unfreed
   'and puts 0 there (VarPtr would tell LLVM the Variant may change behind the caller's back).
   If (Value.Kind = 128) Then Value = 0
@@ -523,6 +556,7 @@ Private Function VariantMakeText(Value As Variant) As Long
   Value.Text = Text
   Exit Function
 Failed:
+  If Changed Then Value = Old
   Err.Raise Err.Number
 End Function
 
@@ -1434,15 +1468,13 @@ Private Function IsSingleOrder(ByVal FirstClass As Long, ByVal SecondClass As Lo
 End Function
 
 'Returns -1, 0 or 1 as the number in First is smaller than, equal to or larger than the one in Other: whole
-'numbers (and Booleans) exactly, a Currency with a whole number or a Currency as Currencies (with a Long128 as
-'Doubles, which a Long128 always fits, where a Currency may not), a Single with a
+'numbers (and Booleans) exactly, a Currency with a whole number or a Currency exactly as ten-thousandths (also a
+'LongLong beyond a Currency's range; with a Long128 as Doubles, which a Long128 always fits), a Single with a
 'Single, Double or Currency as Singles when both fit one (VB6, measured 2026-12-11: Single 5.4 = Double 5.4),
 'else as Doubles.
 Private Function NumberOrder(First As Variant, Other As Variant) As Long
   Dim A As LongLong
   Dim B As LongLong
-  Dim CA As Currency
-  Dim CB As Currency
   Dim DA As Double
   Dim DB As Double
   Dim SA As Single
@@ -1473,11 +1505,11 @@ Private Function NumberOrder(First As Variant, Other As Variant) As Long
       NumberOrder = 1
     End If
   ElseIf (((FirstClass = 6) Or IsWholeClass(FirstClass)) And ((SecondClass = 6) Or IsWholeClass(SecondClass)) And (FirstClass <> 128) And (SecondClass <> 128)) Then
-    CA = VariantToCurrency(First)
-    CB = VariantToCurrency(Other)
-    If (CA < CB) Then
+    WA = ScaledNumber(First, FirstClass)
+    WB = ScaledNumber(Other, SecondClass)
+    If (WA < WB) Then
       NumberOrder = -1
-    ElseIf (CA > CB) Then
+    ElseIf (WA > WB) Then
       NumberOrder = 1
     End If
   Else
@@ -1498,6 +1530,16 @@ Private Function NumberOrder(First As Variant, Other As Variant) As Long
   Exit Function
 Failed:
   Err.Raise Err.Number
+End Function
+
+'Returns a Currency or a whole number (not a Long128) in a Variant as ten-thousandths in a Long128 (Class: its
+'VariantClass), so the two compare exactly, also a LongLong beyond a Currency's range (NumberOrder).
+Private Function ScaledNumber(Value As Variant, ByVal Class As Long) As Long128
+  If (Class = 6) Then
+    ScaledNumber = Value.Number
+  Else
+    ScaledNumber = (CLng128(VariantToWhole(Value)) * 10000)
+  End If
 End Function
 
 'Tells whether a String reads as a number (as a store into a Double reads it).

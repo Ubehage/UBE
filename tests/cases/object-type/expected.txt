@@ -36,7 +36,7 @@ takekid other err 13
   end kid 
 kidref Kid err 0
   end kid fromref
-kidref other Other err 0
+kidref other Other err 13
 setnew Other Kid
 field Other
   end other 

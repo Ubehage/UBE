@@ -5,8 +5,8 @@ Option Explicit
 'Print # (since 0.0.226), Randomize, Fix of a Variant, Console.ReadLine and Console.Color (owner,
 '2026-12-16: "If usercode calls a function while it still has not read the previous error, that is their own
 'problem"; VB6 keeps Err for all of them, measured 2026-12-16). One without a handler leaves Err as it was
-'(Close and FreeFile, which check their numbers without one since 0.0.226; Line Input #; TypeName of a
-'number), and so do operators and conversions, where the program writes no call (Variant +, CStr).
+'(Close and FreeFile, which check their numbers without one since 0.0.226; TypeName, CVar and Array, which
+'check their results, since 0.0.227; Line Input #), and so do operators and conversions, where the program writes no call (Variant +, CStr).
 
 Sub SetErr()
   Err.Number = 1000
@@ -68,6 +68,15 @@ Sub Main()
   SetErr
   S = CStr(V)
   Show "CStr"
+  SetErr
+  V = CVar(S)
+  Show "CVar"
+  SetErr
+  V = Array(1, "a")
+  Show "Array"
+  SetErr
+  S = TypeName(V)
+  Show "TypeName " & S
   SetErr
   S = Console.ReadLine()
   Show "ReadLine " & S
