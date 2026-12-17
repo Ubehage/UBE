@@ -493,6 +493,306 @@ Public Function FloatPower(ByVal A As String, ByVal B As String, ByRef Result As
   If Not PackFloat(Negative, Mantissa, Power, (Rest.Count > 0), False, Result) Then FloatPower = 6
 End Function
 
+'Works out A ^ B of two Doubles (as FloatBits writes them) as a program does when it runs: the same Double steps
+'as the library's Power (std-lib\Math.bas: e^(B * log A) with twice the digits, MathLog and MathExp), each one
+'rounded as IEEE rounds it (FloatArithmetic), so a constant has the very bits the program would work out.
+'Returns 0 and sets Result, or the error a program would get: 5 for 0 to a negative power or a negative number
+'to a power that is not whole, 6 when the result is too large for a Double.
+Public Function FloatPowerAsProgram(ByVal A As String, ByVal B As String, ByRef Result As String) As Long
+  Dim Size As String
+  Dim Negative As Boolean
+  Dim Half As String
+  Dim LogHigh As String
+  Dim LogLow As String
+  Dim High As String
+  Dim Low As String
+  Dim Total As String
+  Dim Overflow As Boolean
+  Dim Text As String
+
+  If FloatIsZero(B) Then
+    Result = "0x3FF0000000000000"
+    Exit Function
+  End If
+  If FloatIsZero(A) Then
+    If (FloatCompare(B, FloatZero()) < 0) Then
+      FloatPowerAsProgram = 5
+      Exit Function
+    End If
+    Result = FloatZero()
+    Exit Function
+  End If
+  Size = A
+  If (FloatCompare(A, FloatZero()) < 0) Then
+    If Not FloatIsWhole(B, Text) Then
+      FloatPowerAsProgram = 5
+      Exit Function
+    End If
+    Size = FloatNegate(A)
+    'Odd whole powers keep the sign; from 2^53 up every Double is even.
+    If ((FloatCompare(B, ProgramDouble("9007199254740992#")) < 0) And (FloatCompare(B, FloatNegate(ProgramDouble("9007199254740992#"))) > 0)) Then
+      Half = DoubleStep("*", B, ProgramDouble("0.5"))
+      Negative = Not FloatIsWhole(Half, Text)
+    End If
+  End If
+  If (FloatCompare(Size, ProgramDouble("1")) = 0) Then
+    If Negative Then Result = "0xBFF0000000000000" Else Result = "0x3FF0000000000000"
+    Exit Function
+  End If
+  If Not ((FloatCompare(B, ProgramDouble("1E+19")) < 0) And (FloatCompare(B, FloatNegate(ProgramDouble("1E+19"))) > 0)) Then
+    If ((FloatCompare(Size, ProgramDouble("1")) > 0) = (FloatCompare(B, FloatZero()) > 0)) Then
+      FloatPowerAsProgram = 6
+      Exit Function
+    End If
+    Result = FloatZero()
+    Exit Function
+  End If
+  DoubleLog Size, LogHigh, LogLow
+  DoubleProduct B, LogHigh, High, Low
+  Low = DoubleStep("+", Low, DoubleStep("*", B, LogLow))
+  Total = DoubleStep("+", High, Low)
+  Low = DoubleStep("+", DoubleStep("-", High, Total), Low)
+  High = Total
+  If Not (FloatCompare(High, ProgramDouble("709.78271289338397")) <= 0) Then
+    FloatPowerAsProgram = 6
+    Exit Function
+  End If
+  If (FloatCompare(High, FloatNegate(ProgramDouble("745.2"))) < 0) Then
+    Result = FloatZero()
+    Exit Function
+  End If
+  Total = DoubleExp(High, Low, Overflow)
+  If Overflow Then
+    FloatPowerAsProgram = 6
+    Exit Function
+  End If
+  If Negative Then Result = FloatNegate(Total) Else Result = Total
+End Function
+
+'Returns the bits of +0 as FloatBits writes them.
+Private Function FloatZero() As String
+  FloatZero = "0x0000000000000000"
+End Function
+
+'Returns the bits of a Double written in the library's source (as the compiler reads it there).
+Private Function ProgramDouble(ByVal Text As String) As String
+  Dim Bits As String
+
+  Call FloatBits(Text, Bits)
+  ProgramDouble = Bits
+End Function
+
+'Returns A + B, A - B, A * B or A / B of two Doubles, rounded as a program rounds it (FloatArithmetic). The
+'steps of FloatPowerAsProgram stay far from overflow, as the library's do.
+Private Function DoubleStep(ByVal Operation As String, ByVal A As String, ByVal B As String) As String
+  Dim Result As String
+
+  Call FloatArithmetic(Operation, A, B, False, Result)
+  DoubleStep = Result
+End Function
+
+'Returns a whole number (a Long) as the bits of a Double.
+Private Function DoubleOfLong(ByVal Number As Long) As String
+  DoubleOfLong = FloatFromDecimal(CStr(Number), False)
+End Function
+
+'Returns the 11 bits of a Double's exponent (0 for 0 and the numbers below the normal ones).
+Private Function DoubleField(ByVal Bits As String) As Long
+  DoubleField = ((((HexDigitValue(Mid$(Bits, 3, 1)) * 256) + (HexDigitValue(Mid$(Bits, 4, 1)) * 16)) + HexDigitValue(Mid$(Bits, 5, 1))) And 2047)
+End Function
+
+'Returns 2^Exponent as a Double (Exponent from -1022 to 1023), as the library's MathTwo.
+Private Function DoubleTwo(ByVal Exponent As Long) As String
+  DoubleTwo = "0x" & Right$("00" & Hex$(Exponent + 1023), 3) & "0000000000000"
+End Function
+
+'Works out a series as the library writes it, from the inside out: Start, then for each coefficient in turn
+'(written as in the library, separated by spaces) that coefficient + X * the value so far.
+Private Function DoubleSeries(ByVal Coefficients As String, ByVal X As String, ByVal Start As String) As String
+  Dim Position As Long
+  Dim Gap As Long
+  Dim Value As String
+
+  Value = Start
+  Position = 1
+  Do While (Position <= Len(Coefficients))
+    Gap = InStr(Position, Coefficients, " ")
+    If (Gap = 0) Then Gap = (Len(Coefficients) + 1)
+    Value = DoubleStep("+", ProgramDouble(Mid$(Coefficients, Position, (Gap - Position))), DoubleStep("*", X, Value))
+    Position = (Gap + 1)
+  Loop
+  DoubleSeries = Value
+End Function
+
+'As the library's MathSum: A + B exactly as High + Low.
+Private Sub DoubleSum(ByVal A As String, ByVal B As String, ByRef High As String, ByRef Low As String)
+  Dim Back As String
+
+  High = DoubleStep("+", A, B)
+  Back = DoubleStep("-", High, A)
+  Low = DoubleStep("+", DoubleStep("-", A, DoubleStep("-", High, Back)), DoubleStep("-", B, Back))
+End Sub
+
+'As the library's MathProduct: A * B exactly as High + Low (Dekker).
+Private Sub DoubleProduct(ByVal A As String, ByVal B As String, ByRef High As String, ByRef Low As String)
+  Dim Splitter As String
+  Dim Big As String
+  Dim AHigh As String
+  Dim ALow As String
+  Dim BHigh As String
+  Dim BLow As String
+
+  Splitter = ProgramDouble("134217729#")
+  Big = DoubleStep("*", Splitter, A)
+  AHigh = DoubleStep("-", Big, DoubleStep("-", Big, A))
+  ALow = DoubleStep("-", A, AHigh)
+  Big = DoubleStep("*", Splitter, B)
+  BHigh = DoubleStep("-", Big, DoubleStep("-", Big, B))
+  BLow = DoubleStep("-", B, BHigh)
+  High = DoubleStep("*", A, B)
+  Low = DoubleStep("-", DoubleStep("*", AHigh, BHigh), High)
+  Low = DoubleStep("+", Low, DoubleStep("*", AHigh, BLow))
+  Low = DoubleStep("+", Low, DoubleStep("*", ALow, BHigh))
+  Low = DoubleStep("+", Low, DoubleStep("*", ALow, BLow))
+End Sub
+
+'As the library's MathAddDouble: (AHigh + ALow) + (BHigh + BLow) into High + Low.
+Private Sub DoubleAddTwice(ByVal AHigh As String, ByVal ALow As String, ByVal BHigh As String, ByVal BLow As String, ByRef High As String, ByRef Low As String)
+  Dim Sum As String
+  Dim Rest As String
+
+  DoubleSum AHigh, BHigh, Sum, Rest
+  Rest = DoubleStep("+", Rest, DoubleStep("+", ALow, BLow))
+  High = DoubleStep("+", Sum, Rest)
+  Low = DoubleStep("+", DoubleStep("-", Sum, High), Rest)
+End Sub
+
+'As the library's MathMultiply: (AHigh + ALow) * (BHigh + BLow) into High + Low.
+Private Sub DoubleMultiplyTwice(ByVal AHigh As String, ByVal ALow As String, ByVal BHigh As String, ByVal BLow As String, ByRef High As String, ByRef Low As String)
+  Dim Product As String
+  Dim Rest As String
+
+  DoubleProduct AHigh, BHigh, Product, Rest
+  Rest = DoubleStep("+", Rest, DoubleStep("+", DoubleStep("*", AHigh, BLow), DoubleStep("*", ALow, BHigh)))
+  High = DoubleStep("+", Product, Rest)
+  Low = DoubleStep("+", DoubleStep("-", Product, High), Rest)
+End Sub
+
+'As the library's MathDivide: (AHigh + ALow) / (BHigh + BLow) into High + Low.
+Private Sub DoubleDivideTwice(ByVal AHigh As String, ByVal ALow As String, ByVal BHigh As String, ByVal BLow As String, ByRef High As String, ByRef Low As String)
+  Dim Quotient As String
+  Dim Product As String
+  Dim Rest As String
+  Dim Remainder As String
+
+  Quotient = DoubleStep("/", AHigh, BHigh)
+  DoubleProduct Quotient, BHigh, Product, Rest
+  Remainder = DoubleStep("-", DoubleStep("-", AHigh, Product), Rest)
+  Remainder = DoubleStep("-", DoubleStep("+", Remainder, ALow), DoubleStep("*", Quotient, BLow))
+  Rest = DoubleStep("/", Remainder, BHigh)
+  High = DoubleStep("+", Quotient, Rest)
+  Low = DoubleStep("+", DoubleStep("-", Quotient, High), Rest)
+End Sub
+
+'As the library's MathLog: the natural logarithm of a Double above 0 as High + Low.
+Private Sub DoubleLog(ByVal Number As String, ByRef High As String, ByRef Low As String)
+  Dim Field As Long
+  Dim Exponent As Long
+  Dim Scaled As String
+  Dim Part As String
+  Dim BottomHigh As String
+  Dim BottomLow As String
+  Dim SHigh As String
+  Dim SLow As String
+  Dim SquareHigh As String
+  Dim SquareLow As String
+  Dim CubeHigh As String
+  Dim CubeLow As String
+  Dim Square As String
+  Dim Series As String
+  Dim TermHigh As String
+  Dim TermLow As String
+  Dim SumHigh As String
+  Dim SumLow As String
+
+  Field = DoubleField(Number)
+  If (Field = 0) Then
+    Number = DoubleStep("*", Number, ProgramDouble("18014398509481984#"))
+    Field = DoubleField(Number)
+    Exponent = -54
+  End If
+  Exponent = (Exponent + (Field - 1023))
+  'Its bits with the exponent of 1 (the mantissa from 1 to below 2).
+  Scaled = "0x3FF" & Mid$(Number, 6)
+  If (FloatCompare(Scaled, ProgramDouble("1.4142135623730951")) > 0) Then
+    Scaled = DoubleStep("*", Scaled, ProgramDouble("0.5"))
+    Exponent = (Exponent + 1)
+  End If
+  Part = DoubleStep("-", Scaled, ProgramDouble("1"))
+  DoubleSum ProgramDouble("2"), Part, BottomHigh, BottomLow
+  DoubleDivideTwice Part, FloatZero(), BottomHigh, BottomLow, SHigh, SLow
+  DoubleMultiplyTwice SHigh, SLow, SHigh, SLow, SquareHigh, SquareLow
+  DoubleMultiplyTwice SquareHigh, SquareLow, SHigh, SLow, CubeHigh, CubeLow
+  DoubleMultiplyTwice CubeHigh, CubeLow, ProgramDouble("0.66666666666666663"), ProgramDouble("3.7007434154171886E-17"), TermHigh, TermLow
+  Square = SquareHigh
+  Series = DoubleSeries("0.080000000000000002 0.086956521739130432 0.095238095238095233 0.10526315789473684 0.11764705882352941 " & _
+    "0.13333333333333333 0.15384615384615385 0.18181818181818182 0.22222222222222221 0.2857142857142857 0.40000000000000002", _
+    Square, ProgramDouble("0.07407407407407407"))
+  DoubleAddTwice DoubleStep("+", SHigh, SHigh), DoubleStep("+", SLow, SLow), TermHigh, TermLow, SumHigh, SumLow
+  DoubleAddTwice SumHigh, SumLow, DoubleStep("*", DoubleStep("*", CubeHigh, Square), Series), FloatZero(), SumHigh, SumLow
+  DoubleAddTwice DoubleStep("*", DoubleOfLong(Exponent), ProgramDouble("0.69314718055920821")), _
+    DoubleStep("*", DoubleOfLong(Exponent), ProgramDouble("7.3710025651677989E-13")), SumHigh, SumLow, High, Low
+End Sub
+
+'As the library's MathExp: e^(High + Low), High from -745.2 to 709.78; sets Overflow at 2^1024 or more.
+Private Function DoubleExp(ByVal High As String, ByVal Low As String, ByRef Overflow As Boolean) As String
+  Dim Whole As Long
+  Dim WholeBits As String
+  Dim Part As String
+  Dim Rest As String
+  Dim RestLow As String
+  Dim Square As String
+  Dim SquareLow As String
+  Dim Series As String
+  Dim Sum As String
+  Dim SumLow As String
+  Dim Total As String
+  Dim TotalLow As String
+  Dim Value As String
+  Dim Text As String
+
+  'Storing a Double in a Long rounds it half to even.
+  Call FloatToDecimal(DoubleStep("*", High, ProgramDouble("1.4426950408889634")), Text)
+  Whole = CLng(Text)
+  WholeBits = DoubleOfLong(Whole)
+  Part = DoubleStep("-", High, DoubleStep("*", WholeBits, ProgramDouble("0.69314718055920821")))
+  Rest = DoubleStep("-", Part, DoubleStep("*", WholeBits, ProgramDouble("7.3710025651677989E-13")))
+  RestLow = DoubleStep("+", DoubleStep("-", DoubleStep("-", Part, Rest), DoubleStep("*", WholeBits, ProgramDouble("7.3710025651677989E-13"))), Low)
+  DoubleProduct Rest, Rest, Square, SquareLow
+  Series = DoubleSeries("2.08767569878681E-09 2.505210838544172E-08 2.7557319223985888E-07 2.7557319223985893E-06 " & _
+    "2.4801587301587302E-05 0.00019841269841269841 0.0013888888888888889 0.0083333333333333332 0.041666666666666664 " & _
+    "0.16666666666666666", Rest, ProgramDouble("1.6059043836821613E-10"))
+  Series = DoubleStep("*", DoubleStep("*", Square, Rest), Series)
+  DoubleSum ProgramDouble("1"), Rest, Sum, SumLow
+  DoubleSum Sum, DoubleStep("*", Square, ProgramDouble("0.5")), Total, TotalLow
+  Series = DoubleStep("+", Series, DoubleStep("*", SquareLow, ProgramDouble("0.5")))
+  Value = DoubleStep("+", DoubleStep("+", ProgramDouble("1"), Rest), DoubleStep("*", Square, ProgramDouble("0.5")))
+  Value = DoubleStep("*", RestLow, DoubleStep("+", Value, Series))
+  Value = DoubleStep("+", DoubleStep("+", TotalLow, SumLow), DoubleStep("+", Series, Value))
+  Value = DoubleStep("+", Total, Value)
+  If (Whole > 1023) Then
+    If Not (FloatCompare(Value, ProgramDouble("1")) < 0) Then
+      Overflow = True
+      Exit Function
+    End If
+    DoubleExp = DoubleStep("*", DoubleStep("*", Value, ProgramDouble("2")), DoubleTwo(Whole - 1))
+  ElseIf (Whole < -1022) Then
+    DoubleExp = DoubleStep("*", DoubleStep("*", Value, DoubleTwo(Whole + 54)), ProgramDouble("5.5511151231257827E-17"))
+  Else
+    DoubleExp = DoubleStep("*", Value, DoubleTwo(Whole))
+  End If
+End Function
+
 'Returns -1, 0 or 1 as A is below, equal to or above B (Singles or Doubles as FloatBits writes them; -0 is 0).
 Public Function FloatCompare(ByVal A As String, ByVal B As String) As Long
   Dim NegativeA As Boolean

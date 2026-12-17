@@ -1,5 +1,14 @@
 UBE: list of changes, newest first.
 
+- **0.0.237** (2026-12-17): `^` with any power in a constant, as in VB6 (WORK-MISSED item 19).
+  - A constant may use `^` with a power that is no whole number: `Const R = 2 ^ 0.5` is 1.4142135623731, as in
+    VB6. It is worked out with the very Double steps of the program's `^` (the library's Power), so the constant
+    has the bits the program would get (226 random and chosen ones checked). The same for a whole power beyond
+    -1100 to 1100. A whole power from -1100 to 1100 stays the exact nearest Double, as before.
+  - A number below 0 to a power that is no whole number is refused (VB6: Invalid procedure call), a result too
+    large too (VB6: Overflow). Before, both refused as not supported.
+  - Self-build 23.5 s.
+
 - **0.0.236** (2026-12-17): Dates and text in constants, as in VB6 (WORK-MISSED item 6).
   - A String for a Date constant is read as a program reads text into a Date (ISO, as UBE's CDate):
     `Const D As Date = "2026-12-17 14:30"`, a time alone too. Text that is no such date, or a day that does not

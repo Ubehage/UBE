@@ -12499,13 +12499,16 @@ End Function
 'Works out a + - * / or ^ (Operation) of two Singles or Doubles (their bits, FloatBits; both of the kind Numeric,
 '^ of two Doubles) in a constant's expression (Node: the operator) as a program would, and sets Result. Refuses
 'what a program would fail on (VB6 refuses it when compiling: Overflow, Division by zero, Invalid procedure
-'call), and a ^ whose power is no whole number (not supported yet). Returns False after recording an error.
+'call). ^ with a whole-number power from -1100 to 1100 is the exact power rounded once (FloatPower, 0.0.79);
+'any other ^ is worked out with the library's own steps (FloatPowerAsProgram, 0.0.237), so it gets the bits the
+'program would. Returns False after recording an error.
 Private Function ConstantFloatStep(Unit As SourceUnit, ByVal Constant As Long, ByVal Node As Long, ByVal Operation As String, _
     ByVal LeftValue As String, ByVal RightValue As String, ByVal Numeric As Long, ByRef Result As String) As Boolean
   Dim Code As Long
 
   If (Operation = "^") Then
     Code = FloatPower(LeftValue, RightValue, Result)
+    If (Code = -1) Then Code = FloatPowerAsProgram(LeftValue, RightValue, Result)
   Else
     Code = FloatArithmetic(Operation, LeftValue, RightValue, (Numeric = TYPE_SINGLE), Result)
   End If
@@ -12515,11 +12518,13 @@ Private Function ConstantFloatStep(Unit As SourceUnit, ByVal Constant As Long, B
     Case 11
       SetErrorAt Unit, Unit.Nodes(Node).Token, "Division by zero in the value of " & ConstantTitle(Unit, Constant) & "."
     Case 5
-      SetErrorAt Unit, Unit.Nodes(Node).Token, "0 ^ a power below 0 in the value of " & ConstantTitle(Unit, Constant) & _
-        " (VB6: Invalid procedure call or argument)."
-    Case -1
-      SetErrorAt Unit, Unit.Nodes(Node).Token, "^ in " & ValueOwner(Unit, Constant, False) & " works only with a whole-number power from -1100 to " & _
-        "1100 so far (and a result it can work out exactly); work it out in the program instead."
+      If FloatIsZero(LeftValue) Then
+        SetErrorAt Unit, Unit.Nodes(Node).Token, "0 ^ a power below 0 in the value of " & ConstantTitle(Unit, Constant) & _
+          " (VB6: Invalid procedure call or argument)."
+      Else
+        SetErrorAt Unit, Unit.Nodes(Node).Token, "A number below 0 ^ a power that is no whole number in the value of " & _
+          ConstantTitle(Unit, Constant) & " (VB6: Invalid procedure call or argument)."
+      End If
     Case Else
       If (Operation = "/") And FloatIsZero(LeftValue) Then
         SetErrorAt Unit, Unit.Nodes(Node).Token, "0 / 0 in the value of " & ConstantTitle(Unit, Constant) & " (VB6: Overflow)."
