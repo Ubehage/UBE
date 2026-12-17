@@ -1487,6 +1487,7 @@ Private Function StringFind(ByVal Start As LongLong, ByVal Text As LongPtr, ByVa
   Dim Index As LongLong
   Dim Last As LongLong
   Dim First As Long
+  Dim Found As LongLong
 
   If (Start < 1) Then Err.Raise 5
   TextLength = StringLength(Text)
@@ -1499,16 +1500,63 @@ Private Function StringFind(ByVal Start As LongLong, ByVal Text As LongPtr, ByVa
   If (PartLength > TextLength) Then Exit Function
   Last = (TextLength - PartLength)
   If ((Start - 1) > Last) Then Exit Function
-  'Where the first character matches, the system compares the rest.
+  'Where the first character matches (StringScanUnit, 8 characters a step), the system compares the rest.
   First = StringUnitAt(Part, 0)
-  For Index = (Start - 1) To Last
-    If (StringUnitAt(Text, Index) = First) Then
-      If (PlatformCompare((Text + (Index * 2)), Part, (PartLength * 2)) = (PartLength * 2)) Then
-        StringFind = (Index + 1)
-        Exit Function
-      End If
+  Index = (Start - 1)
+  Do While (Index <= Last)
+    Found = StringScanUnit((Text + (Index * 2)), ((Last - Index) + 1), First)
+    If (Found < 0) Then Exit Function
+    Index = (Index + Found)
+    If (PlatformCompare((Text + (Index * 2)), Part, (PartLength * 2)) = (PartLength * 2)) Then
+      StringFind = (Index + 1)
+      Exit Function
     End If
-  Next Index
+    Index = (Index + 1)
+  Loop
+End Function
+
+'Returns where the character Unit (0 to 65535) is first found among the Count characters at Address, counted
+'from 0, or -1 (StringFind). SSE2 compares 8 characters a step while 8 are left, then one at a time, so it never
+'reads past the last character (T41, measured 2026-12-17: InStr over 200 characters 0.39 s for 2,000,000 one at
+'a time; VB6 does it one at a time too, with repne scasw).
+Private Function StringScanUnit(ByVal Address As LongPtr, ByVal Count As LongLong, ByVal Unit As Long) As LongLong
+  Asm
+    mov rsi, Address
+    mov rcx, Count
+    movd xmm1, Unit
+    punpcklwd xmm1, xmm1
+    pshufd xmm1, xmm1, 0
+    xor eax, eax
+  ScanWide:
+    mov rdx, rcx
+    sub rdx, rax
+    cmp rdx, 8
+    jb ScanNarrow
+    movdqu xmm0, [rsi + rax*2]
+    pcmpeqw xmm0, xmm1
+    pmovmskb edx, xmm0
+    test edx, edx
+    jnz ScanFoundWide
+    add rax, 8
+    jmp ScanWide
+  ScanFoundWide:
+    bsf edx, edx
+    shr edx, 1
+    add rax, rdx
+    jmp ScanDone
+  ScanNarrow:
+    cmp rax, rcx
+    jae ScanNotFound
+    movzx edx, word ptr [rsi + rax*2]
+    cmp edx, Unit
+    je ScanDone
+    inc rax
+    jmp ScanNarrow
+  ScanNotFound:
+    mov rax, -1
+  ScanDone:
+    mov StringScanUnit, rax
+  End Asm
 End Function
 
 'Returns where Part is last found in Text, ending at or before character Start (1 is the first; -1 is the

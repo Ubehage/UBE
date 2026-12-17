@@ -598,28 +598,40 @@ End Function
 'Returns a Date as a new String, as VB6 writes it but in ISO: "2026-12-11 14:30:05", the date alone when the
 'time is 0, the time alone ("14:30:05") on 1899-12-30. The time is rounded to whole seconds, halves up, and a
 'whole day of it moves to the next day, but not past 9999-12-31 (VB6, measured 2026-12-11). Without memory:
-'error 7.
+'error 7. The text is one String of its final length, its characters written in place (T41, measured
+'2026-12-17: 1,000,000 dates with a time took 0.5 s joined from about 20 small Strings; VB6 0.26 s).
 Private Function StringFromDate(ByVal Value As Double) As String
   Dim Days As Long
   Dim Seconds As Long
   Dim CalendarYear As Long
   Dim CalendarMonth As Long
   Dim CalendarDay As Long
+  Dim Length As Long
+  Dim Address As LongPtr
 
   If DateIsOutside(Value) Then Err.Raise 5
   DateParts Value, Days, Seconds
   If (Days = 0) Then
-    StringFromDate = DateTimeText(Seconds)
-    If (Len(StringFromDate) <> 8) Then Err.Raise 7
-    Exit Function
+    Length = 8
+  ElseIf (Seconds > 0) Then
+    Length = 19
+  Else
+    Length = 10
   End If
-  DateFromDay Days, CalendarYear, CalendarMonth, CalendarDay
-  StringFromDate = DateDigits(CalendarYear, 4) & "-" & DateDigits(CalendarMonth, 2) & "-" & DateDigits(CalendarDay, 2)
-  If (Len(StringFromDate) <> 10) Then Err.Raise 7
-  If (Seconds > 0) Then
-    StringFromDate = StringFromDate & " " & DateTimeText(Seconds)
-    If (Len(StringFromDate) <> 19) Then Err.Raise 7
+  StringFromDate = Space$(Length)
+  If (Len(StringFromDate) <> Length) Then Err.Raise 7
+  Address = StrPtr(StringFromDate)
+  If (Days <> 0) Then
+    '"2026-12-11", then a space and the time at character 11.
+    DateFromDay Days, CalendarYear, CalendarMonth, CalendarDay
+    DatePutDigits Address, CalendarYear, 4
+    PokeInteger (Address + 8), 45
+    DatePutDigits (Address + 10), CalendarMonth, 2
+    PokeInteger (Address + 14), 45
+    DatePutDigits (Address + 16), CalendarDay, 2
+    Address = (Address + 22)
   End If
+  If (Length <> 10) Then DatePutTime Address, Seconds
 End Function
 
 'Returns a String read as a Date (VB6: storing a String in a Date, CDate): an ISO date ("2026-12-11", the month
@@ -943,6 +955,27 @@ End Function
 Private Function DateDigits(ByVal Number As Long, ByVal Count As Long) As String
   DateDigits = Right$(String$(Count, "0") & CStr(Number), Count)
 End Function
+
+'Writes a number (0 or more, at most Count digits) as Count digits, with zeros before it, at Address (a String's
+'characters, which have room for them; StringFromDate).
+Private Sub DatePutDigits(ByVal Address As LongPtr, ByVal Number As Long, ByVal Count As Long)
+  Dim Index As Long
+
+  For Index = (Count - 1) To 0 Step -1
+    PokeInteger (Address + (Index * 2)), (48 + (Number Mod 10))
+    Number = (Number \ 10)
+  Next Index
+End Sub
+
+'Writes the time of a day (seconds since midnight, below 86400) as "14:30:05" at Address (a String's characters,
+'which have room for 8; StringFromDate).
+Private Sub DatePutTime(ByVal Address As LongPtr, ByVal Seconds As Long)
+  DatePutDigits Address, (Seconds \ 3600), 2
+  PokeInteger (Address + 4), 58
+  DatePutDigits (Address + 6), ((Seconds \ 60) Mod 60), 2
+  PokeInteger (Address + 10), 58
+  DatePutDigits (Address + 12), (Seconds Mod 60), 2
+End Sub
 
 'Works out the year, month and day of the month of a day (days since 1899-12-30, from year 100 to 9999).
 Private Sub DateFromDay(ByVal Days As Long, ByRef CalendarYear As Long, ByRef CalendarMonth As Long, ByRef CalendarDay As Long)

@@ -1142,38 +1142,133 @@ End Function
 'Bytes and Integers, error 11 for 0); ^ is a Double.
 'The common cases are worked out here, without the many Variants of VariantArithmeticAll (which gives the
 'same results): + - * And Or Xor of two Longs whose result fits a Long, and Len of a String (0.0.162; measured
-'2026-12-14: 3,000,000 rounds of + - * And Or Xor Len took 1.7 s, VB6 0.28 s).
+'2026-12-14: 3,000,000 rounds of + - * And Or Xor Len took 1.7 s, VB6 0.28 s); since 0.0.242 (T41) also
+'+ - * / and the six comparisons of any two Bytes, Integers, Longs and Doubles, and Not, And, Or, Xor, Eqv and
+'Imp of the whole ones (VariantLogic's rule): a whole result takes FitWhole's kind, a Double one stays a Double
+'(/ always gives one, by 0 error 6), and the numbers compare as Doubles, which hold every Long exactly, as
+'NumberOrder does (measured 2026-12-17: 5,000,000 Integer + took 0.31 s through VariantArithmeticAll, 0.06 s
+'here; VB6 0.05 s).
 Private Function VariantArithmetic(ByVal Operation As Long, LeftValue As Variant, RightValue As Variant) As Variant
   Dim W As LongLong
   Dim L As Long
+  Dim I As Integer
+  Dim By As Byte
   Dim Text As LongLong
+  Dim LeftKind As Long
+  Dim RightKind As Long
+  Dim Order As Long
+  Dim DA As Double
+  Dim DB As Double
+  Dim D As Double
 
   On Error GoTo Failed
-  If (LeftValue.Kind = 3) Then
-    If (RightValue.Kind = 3) Then
+  LeftKind = LeftValue.Kind
+  RightKind = RightValue.Kind
+  'Two Longs first, as before 0.0.242 (the checks of the wider path below cost them 15%, measured 2026-12-17).
+  If ((LeftKind = 3) And (RightKind = 3)) Then
+    Select Case Operation
+      Case 9
+        W = (LeftValue.Number + RightValue.Number)
+      Case 10
+        W = (LeftValue.Number - RightValue.Number)
+      Case 11
+        W = (LeftValue.Number * RightValue.Number)
+      Case 16
+        W = (LeftValue.Number And RightValue.Number)
+      Case 17
+        W = (LeftValue.Number Or RightValue.Number)
+      Case 18
+        W = (LeftValue.Number Xor RightValue.Number)
+      Case Else
+        W = 2147483648#
+    End Select
+    If ((W >= (-2147483647 - 1)) And (W <= 2147483647)) Then
+      L = W
+      VariantArithmetic = L
+      Exit Function
+    End If
+  End If
+  If (((LeftKind = 2) Or (LeftKind = 3) Or (LeftKind = 5) Or (LeftKind = 17)) And ((RightKind = 2) Or (RightKind = 3) Or (RightKind = 5) Or (RightKind = 17))) Then
+    If ((LeftKind = 5) Or (RightKind = 5) Or (Operation = 75) Or (Operation >= 100)) Then
+      If (LeftKind = 5) Then DA = VariantBits(LeftValue) Else DA = LeftValue.Number
+      If (RightKind = 5) Then DB = VariantBits(RightValue) Else DB = RightValue.Number
+      If (Operation >= 100) Then
+        If (DA < DB) Then
+          Order = -1
+        ElseIf (DA > DB) Then
+          Order = 1
+        End If
+        Select Case (Operation Mod 10)
+          Case 1
+            VariantArithmetic = (Order = 0)
+          Case 2
+            VariantArithmetic = (Order <> 0)
+          Case 3
+            VariantArithmetic = (Order < 0)
+          Case 4
+            VariantArithmetic = (Order > 0)
+          Case 5
+            VariantArithmetic = (Order <= 0)
+          Case Else
+            VariantArithmetic = (Order >= 0)
+        End Select
+        Exit Function
+      End If
       Select Case Operation
         Case 9
-          W = (LeftValue.Number + RightValue.Number)
+          D = (DA + DB)
         Case 10
-          W = (LeftValue.Number - RightValue.Number)
+          D = (DA - DB)
         Case 11
-          W = (LeftValue.Number * RightValue.Number)
-        Case 16
-          W = (LeftValue.Number And RightValue.Number)
-        Case 17
-          W = (LeftValue.Number Or RightValue.Number)
-        Case 18
-          W = (LeftValue.Number Xor RightValue.Number)
+          D = (DA * DB)
+        Case 75
+          If (DB = 0) Then Err.Raise 6
+          D = (DA / DB)
         Case Else
           GoTo Other
       End Select
-      If ((W >= (-2147483647 - 1)) And (W <= 2147483647)) Then
-        L = W
-        VariantArithmetic = L
-        Exit Function
-      End If
+      VariantArithmetic = D
+      Exit Function
     End If
-  ElseIf (LeftValue.Kind = 8) Then
+    Select Case Operation
+      Case 9
+        W = (LeftValue.Number + RightValue.Number)
+      Case 10
+        W = (LeftValue.Number - RightValue.Number)
+      Case 11
+        W = (LeftValue.Number * RightValue.Number)
+      Case 15
+        W = (Not LeftValue.Number)
+      Case 16
+        W = (LeftValue.Number And RightValue.Number)
+      Case 17
+        W = (LeftValue.Number Or RightValue.Number)
+      Case 18
+        W = (LeftValue.Number Xor RightValue.Number)
+      Case 19
+        W = (LeftValue.Number Eqv RightValue.Number)
+      Case 20
+        W = (LeftValue.Number Imp RightValue.Number)
+      Case Else
+        GoTo Other
+    End Select
+    'VariantLogic's rule: the bits of two Bytes stay a Byte (Not 5 is 250).
+    If ((LeftKind = 17) And (RightKind = 17) And (Operation >= 15) And (Operation <= 20)) Then W = (W And 255)
+    'FitWhole's rule for the larger kind of the two: a Byte while it fits, then an Integer, a Long, a LongLong.
+    If ((LeftKind = 17) And (RightKind = 17) And (W >= 0) And (W <= 255)) Then
+      By = W
+      VariantArithmetic = By
+    ElseIf ((LeftKind <> 3) And (RightKind <> 3) And (W >= -32768) And (W <= 32767)) Then
+      I = W
+      VariantArithmetic = I
+    ElseIf ((W >= (-2147483647 - 1)) And (W <= 2147483647)) Then
+      L = W
+      VariantArithmetic = L
+    Else
+      VariantArithmetic = W
+    End If
+    Exit Function
+  ElseIf (LeftKind = 8) Then
     If (Operation = 54) Then
       Text = PeekLongLong(VarPtr(LeftValue) + 16)
       If (Text <> 0) Then L = PeekLongLong(Text - 8)

@@ -1,5 +1,17 @@
 UBE: list of changes, newest first.
 
+- **0.0.242** (2026-12-17): faster Variant arithmetic, InStr and dates as text (T41, measured against VB6).
+  - Variant `+ - * /`, the six comparisons, and `Not And Or Xor Eqv Imp` of Bytes, Integers, Longs and Doubles
+    are worked out at once, without the general routine that handles every type: 4 to 5 times faster, about
+    VB6's speed (20,000,000 Integer `+` took 1.27 s, now 0.26 s; VB6 0.20 s). The results and their types are
+    unchanged.
+  - `InStr` looks for the first character of what it finds 8 characters at a time (SSE2, the library's first
+    inline assembly): 2,000,000 finds over 200 characters took 0.39 s, now well under 0.25 s; about twice VB6's
+    speed.
+  - A Date as text (`CStr`, `&`) is written into one String instead of being joined from about 20 small ones:
+    2,000,000 dates with a time took 1.1 s, now 0.15 s (VB6 0.52 s). The text is unchanged.
+  - New cases variant-kinds-fast, instr-scan and date-text-fast check the results against VB6 and the speed.
+
 - **0.0.241** (2026-12-17): on Linux, a program keeps its regional settings when the memory runs full.
   - A program makes the user's locale at its start, before Main. It used to free it again at once. For a locale
     loaded from files (not the system's locale archive), glibc then let go of its data, and the library loaded it
