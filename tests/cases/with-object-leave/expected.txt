@@ -7,10 +7,7 @@ after exit for 1
 after goto out
   end k2
   init k3
-inside
-jumped in run err 91
-jumped in name err 91
-jump in end
+  run k3
   end k3
   init k4
   run k4
@@ -18,11 +15,8 @@ jump in end
   init k5
   run k5
   end k5
-  init k6
-  run k6
-  end k6
 again end
-  init k7
+  init k6
 in failed with
 failed with run err 91
 failed with end err 0

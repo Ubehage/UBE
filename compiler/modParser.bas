@@ -1612,6 +1612,11 @@ Private Sub ParseLoopEnd(Unit As SourceUnit, Blocks As BlockStack)
     Exit Sub
   End If
   LoopNode = Blocks.Nodes(Blocks.Count)
+  If TokenIs(Unit, Unit.Cursor, "else") Then
+    'VB6 refuses Else right after a bare Loop (Syntax error, measured 2026-12-17; the owner chose to refuse it).
+    SetErrorAt Unit, Unit.Cursor, "Else cannot come right after Loop; write Loop: Else (VB6: Syntax error)."
+    Exit Sub
+  End If
   If (TokenIs(Unit, Unit.Cursor, "while") Or TokenIs(Unit, Unit.Cursor, "until")) Then
     First = Unit.Nodes(LoopNode).FirstChild
     If (First <> 0) Then
@@ -1729,6 +1734,11 @@ Private Sub ParseNext(Unit As SourceUnit, Blocks As BlockStack)
   Dim Counted As String
 
   Token = TakeToken(Unit)
+  If TokenIs(Unit, Unit.Cursor, "else") Then
+    'VB6 refuses Else right after a bare Next (Syntax error, measured 2026-12-17; the owner chose to refuse it).
+    SetErrorAt Unit, Unit.Cursor, "Else cannot come right after Next; write Next: Else, or name the counter (Next N Else) (VB6: Syntax error)."
+    Exit Sub
+  End If
   Do
     Place = Token
     If (Unit.Tokens(Unit.Cursor).Kind = TOKEN_NAME) Then Place = Unit.Cursor

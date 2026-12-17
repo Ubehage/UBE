@@ -29,22 +29,6 @@ Done:
   Console.WriteLine "after goto out"
 End Sub
 
-Private Sub JumpIn()
-  Dim K As Kid
-  On Error Resume Next
-  Set K = New Kid
-  GoTo Inside
-  With K
-Inside:
-    Console.WriteLine "inside"
-    .Run
-    Report "jumped in run"
-    Console.WriteLine "name " & .Name
-    Report "jumped in name"
-  End With
-  Console.WriteLine "jump in end"
-End Sub
-
 Private Sub Again()
   Dim I As Long
   For I = 1 To 3
@@ -71,7 +55,6 @@ Sub Main()
   On Error Resume Next
   LeaveLoop
   LeaveByGoTo
-  JumpIn
   Again
   ErrorInWith
   Console.WriteLine "end of main"

@@ -1,5 +1,15 @@
 UBE: list of changes, newest first.
 
+- **0.0.231** (2026-12-17): Two refusals the owner chose (each measured in VB6 first).
+  - Else right after a bare `Next` or `Loop` in a one-line If is refused, as VB6 refuses it: `If C Then For N =
+    1 To 2: Next Else N = 0`. `Next N Else`, `Next: Else`, `Loop: Else`, `Loop While <condition> Else` and
+    `Wend Else` stay accepted, as in VB6. Before, `Next Else` gave the puzzling "This Next names "Else"", and a
+    bare `Loop Else` was accepted.
+  - A GoTo from outside a With block to a label inside it is refused when compiling: there the With is not
+    set (VB6 compiles it and gives error 91 when it runs; so did UBE until now). Jumps inside a With and out
+    of it work as before.
+  - Self-build 23.7 s.
+
 - **0.0.230** (2026-12-17): Three forms of VB6 that UBE refused (T37 part 4), each measured in VB6 first.
   - A procedure's statements may follow its first line after a colon, and `End Sub`, `End Function` and `End
     Property` may follow other statements on their line: `Sub A(): X = 1: End Sub`. Inside a one-line If such

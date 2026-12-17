@@ -3535,6 +3535,7 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
       Case NODE_GOTO
         Unit.Nodes(Statement).Link = FindLabel(Unit, Scope, Unit.Nodes(Statement).Token)
         If (Unit.Nodes(Statement).Link = 0) Then Exit Function
+        If Not CheckJumpIntoWith(Unit, Statement) Then Exit Function
       Case NODE_LOOP
         If (Unit.Nodes(Statement).Flags = LOOP_FOR) Then
           If Not CheckCounter(Unit, Scope, Statement) Then Exit Function
@@ -6303,6 +6304,30 @@ Private Function LabelKey(Unit As SourceUnit, ByVal Token As Long) As String
   Else
     LabelKey = TokenFolded(Unit, Token)
   End If
+End Function
+
+'Checks that a GoTo (Statement) does not jump from outside a With block to a label inside it, where the With
+'is not set: refused when compiling (the owner, 2026-12-17; VB6 compiles it and gives error 91 at the first
+'member, measured the same day). Returns False after recording an error.
+Private Function CheckJumpIntoWith(Unit As SourceUnit, ByVal Statement As Long) As Boolean
+  Dim Block As Long
+  Dim Inside As Long
+
+  Block = Unit.Nodes(Unit.Nodes(Statement).Link).Parent
+  Do While (Block <> 0)
+    If (Unit.Nodes(Block).Kind = NODE_WITH) Then
+      Inside = Unit.Nodes(Statement).Parent
+      Do While ((Inside <> 0) And (Inside <> Block))
+        Inside = Unit.Nodes(Inside).Parent
+      Loop
+      If (Inside = 0) Then
+        SetErrorAt Unit, Unit.Nodes(Statement).Token, "This GoTo jumps into a With block from outside it, where the With is not set; jump to the With line instead (VB6: error 91 when it runs)."
+        Exit Function
+      End If
+    End If
+    Block = Unit.Nodes(Block).Parent
+  Loop
+  CheckJumpIntoWith = True
 End Function
 
 'Returns the NODE_LABEL a GoTo (or later On Error GoTo, Resume) names, or 0 after recording that the
