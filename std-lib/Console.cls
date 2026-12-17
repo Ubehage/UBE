@@ -47,9 +47,10 @@ Public Sub WriteText(ByVal Text As String)
   If (Fault <> 0) Then Err.Raise Fault
 End Sub
 
-'Writes Text and a line end (CR LF on Windows) to standard output. Without memory (for the line end, the first
-'time): error 7, and nothing is written. It leaves Err as it was when it succeeds, as WriteText.
-Public Sub WriteLine(ByVal Text As String)
+'Writes Text and a line end (CR LF on Windows) to standard output. Without Text it writes an empty line.
+'Without memory (for the line end, the first time): error 7, and nothing is written. It leaves Err as it was
+'when it succeeds, as WriteText.
+Public Sub WriteLine(Optional ByVal Text As String = "")
   Dim Fault As Long
 
   If Not Shown Then Err.Raise 91

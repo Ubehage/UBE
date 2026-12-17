@@ -445,8 +445,13 @@ Private Sub ParseProcedure(Unit As SourceUnit, ByVal StartToken As Long)
       End If
     End If
   End If
-  If Not ExpectLineEnd(Unit) Then Exit Sub
-  If Not ParseProcedureAttributes(Unit, Node, Title) Then Exit Sub
+  If SymbolIs(Unit, Unit.Cursor, ":") Then
+    'Statements may follow the first line after a colon (Sub A(): X = 1: End Sub; VB6, measured 2026-12-17).
+    Call TakeToken(Unit)
+  Else
+    If Not ExpectLineEnd(Unit) Then Exit Sub
+    If Not ParseProcedureAttributes(Unit, Node, Title) Then Exit Sub
+  End If
 
   If IsReadWhenNeeded(Unit) Then
     'A library module's statements are read when the program first needs the procedure (ReadLibraryBody).
@@ -531,10 +536,11 @@ Private Function IsReadWhenNeeded(Unit As SourceUnit) As Boolean
 End Function
 
 'Moves past a procedure's statements without reading them (IsReadWhenNeeded): to the line after its End Sub,
-'End Function or End Property, which comes first at the start of a line, as ParseStatements finds it; or to a
-'line that starts another procedure, where ParseStatements would stop with an error (it gives that error when
-'the statements are read). Notes where they start in the procedure's node (Body; negative in a Static
-'procedure). A procedure without its End is refused now, as when its statements are read.
+'End Function or End Property, which comes at the start of a line or after a colon, as ParseStatements finds
+'it; or to a line that starts another procedure, where ParseStatements would stop with an error (it gives that
+'error when the statements are read, as it does for an End inside a one-line If). Notes where they start in
+'the procedure's node (Body; negative in a Static procedure). A procedure without its End is refused now, as
+'when its statements are read.
 Private Sub SkipStatements(Unit As SourceUnit, ByVal Node As Long, ByVal StartToken As Long, ByVal Title As String, ByVal Kind As String)
   Dim Token As Long
 
@@ -545,7 +551,7 @@ Private Sub SkipStatements(Unit As SourceUnit, ByVal Node As Long, ByVal StartTo
     If (Unit.Tokens(Token).Kind = TOKEN_END_OF_FILE) Then
       SetErrorAt Unit, StartToken, Title & " has no End " & Kind & "."
       Exit Sub
-    ElseIf (TokenIs(Unit, Token, "end") And (TokenIs(Unit, (Token + 1), "sub") Or TokenIs(Unit, (Token + 1), "function") Or TokenIs(Unit, (Token + 1), "property"))) Then
+    ElseIf IsProcedureEnd(Unit, Token) Then
       Unit.Cursor = (Token + 2)
       Call ExpectLineEnd(Unit)
       Exit Sub
@@ -553,10 +559,23 @@ Private Sub SkipStatements(Unit As SourceUnit, ByVal Node As Long, ByVal StartTo
       Exit Sub
     End If
     Do While ((Unit.Tokens(Unit.Cursor).Kind <> TOKEN_END_OF_LINE) And (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_END_OF_FILE))
+      If SymbolIs(Unit, Unit.Cursor, ":") Then
+        If IsProcedureEnd(Unit, (Unit.Cursor + 1)) Then
+          Unit.Cursor = (Unit.Cursor + 3)
+          Call ExpectLineEnd(Unit)
+          Exit Sub
+        End If
+      End If
       Unit.Cursor = (Unit.Cursor + 1)
     Loop
   Loop
 End Sub
+
+'Tells whether End Sub, End Function or End Property starts at Token.
+Private Function IsProcedureEnd(Unit As SourceUnit, ByVal Token As Long) As Boolean
+  If Not TokenIs(Unit, Token, "end") Then Exit Function
+  IsProcedureEnd = (TokenIs(Unit, (Token + 1), "sub") Or TokenIs(Unit, (Token + 1), "function") Or TokenIs(Unit, (Token + 1), "property"))
+End Function
 
 'Reads the statements of a library procedure that SkipStatements moved past (its Body), when the program first
 'needs it: as ParseProcedure would have, with the module's state as it was there (a Static procedure's Dims are
@@ -1139,14 +1158,19 @@ Private Function InLoop(Unit As SourceUnit, Blocks As BlockStack, ByVal LoopKind
 End Function
 
 'Parses the statements of one line, separated by colons, and moves past the line's end, which also ends
-'every one-line If that is open. A loop inside a one-line If must end on the same line.
+'every one-line If that is open. A loop inside a one-line If must end on the same line. It starts after a
+'procedure's first line, or after the colon that ends it (where no label can stand: a label starts its line).
+'It stops before End Sub, End Function or End Property after a colon, for ParseStatements (VB6, measured
+'2026-12-17), except in a one-line If (VB6: Syntax error).
 Private Sub ParseLine(Unit As SourceUnit, ByVal Procedure As Long, Blocks As BlockStack)
   Dim Token As Long
   Dim Node As Long
 
-  If IsLabelStart(Unit, Unit.Cursor) Then
-    ParseLabel Unit, Procedure, Blocks
-    If HasError(Unit) Then Exit Sub
+  If Not SymbolIs(Unit, (Unit.Cursor - 1), ":") Then
+    If IsLabelStart(Unit, Unit.Cursor) Then
+      ParseLabel Unit, Procedure, Blocks
+      If HasError(Unit) Then Exit Sub
+    End If
   End If
   Do
     Token = Unit.Cursor
@@ -1168,6 +1192,20 @@ Private Sub ParseLine(Unit As SourceUnit, ByVal Procedure As Long, Blocks As Blo
     ElseIf (InSelectBeforeCase(Unit, Blocks) And Not (TokenIs(Unit, Token, "case") Or (TokenIs(Unit, Token, "end") And TokenIs(Unit, (Token + 1), "select")))) Then
       SetErrorAt Unit, Token, "A Case was expected here: nothing can come between Select Case and its first Case."
       Exit Sub
+    ElseIf IsProcedureEnd(Unit, Token) Then
+      If InOneLineIf(Unit, Blocks) Then
+        SetErrorAt Unit, Token, "End " & TokenText(Unit, (Token + 1)) & " cannot be part of a one-line If; give it a line of its own (VB6: Syntax error)."
+      End If
+      Exit Sub
+    ElseIf ((Unit.Tokens(Token).Kind = TOKEN_NUMBER) And (TokenIs(Unit, (Token - 1), "then") Or (TokenIs(Unit, (Token - 1), "else") And Not TokenIs(Unit, (Token - 2), "case")))) Then
+      'A line number after Then or Else jumps there, as GoTo does (VB6, measured 2026-12-17).
+      If Not IsLineNumber(Unit, Token) Then
+        SetErrorAt Unit, Token, "A line number is written with digits only, without &H, &O or a type character."
+        Exit Sub
+      End If
+      Call AddNode(Unit, NODE_GOTO, TakeToken(Unit), CurrentContainer(Unit, Procedure, Blocks))
+      CheckStatementEnd Unit, Blocks
+      If HasError(Unit) Then Exit Sub
     Else
       If Not MarkWithNames(Unit, Token) Then Exit Sub
       If TokenIs(Unit, Token, "if") Then
@@ -1919,8 +1957,8 @@ Private Function HasElse(Unit As SourceUnit, ByVal IfNode As Long) As Boolean
   HasElse = (Unit.Nodes(Unit.Nodes(IfNode).LastChild).Flags = 0)
 End Function
 
-'Parses End If, which ends the innermost block If. End Sub and End Function are only understood at the start
-'of a line (ParseProcedure).
+'Parses End If, End Select or End With, which end the innermost block. End Sub, End Function and End Property
+'end the procedure (ParseLine stops before them, for ParseStatements).
 Private Sub ParseEnd(Unit As SourceUnit, Blocks As BlockStack)
   Dim Token As Long
 
@@ -1962,8 +2000,6 @@ Private Sub ParseEnd(Unit As SourceUnit, Blocks As BlockStack)
     PopBlock Unit, Blocks
     Unit.Cursor = (Token + 2)
     CheckStatementEnd Unit, Blocks
-  ElseIf (TokenIs(Unit, (Token + 1), "sub") Or TokenIs(Unit, (Token + 1), "function")) Then
-    SetErrorAt Unit, Token, "End " & TokenText(Unit, (Token + 1)) & " after other statements on its line is not supported yet; give it a line of its own."
   Else
     SetErrorAt Unit, Token, "End without Sub or Function is not supported yet."
   End If

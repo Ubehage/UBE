@@ -1,5 +1,13 @@
 UBE: list of changes, newest first.
 
+- **0.0.230** (2026-12-17): Three forms of VB6 that UBE refused (T37 part 4), each measured in VB6 first.
+  - A procedure's statements may follow its first line after a colon, and `End Sub`, `End Function` and `End
+    Property` may follow other statements on their line: `Sub A(): X = 1: End Sub`. Inside a one-line If such
+    an End stays refused, as in VB6 (Syntax error).
+  - A line number after Then or Else jumps there, as GoTo does: `If X = 1 Then 10 Else 20`.
+  - `Console.WriteLine` without text writes an empty line.
+  - Self-build 20.9 s.
+
 - **0.0.229** (2026-12-17): `Environ` and `Command` are fast on Linux in a large environment.
   - On Linux the environment and the command line are read once, when a program first asks for them. Before,
     every `Environ` and `Command` read them again: 100,000 calls took 20.9 s instead of 2.6 s with one large
