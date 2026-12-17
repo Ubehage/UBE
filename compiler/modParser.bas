@@ -2653,7 +2653,10 @@ Private Sub ParseOpen(Unit As SourceUnit, ByVal Container As Long)
   Unit.Nodes(Statement).Extra = AddFileCall(Unit, OpenToken, FILE_OPEN, True, FirstArgument, LastArgument)
 End Sub
 
-'Parses Close [[#]<number>[, [#]<number>]...] into a call FileClose(<number>, ...) (ParseFileStatement).
+'Parses Close [[#]<number>[, [#]<number>]...] into calls of FileClose (ParseFileStatement): FileClose() for a
+'Close alone, else a statement FileClose(<number>) for each number, in order. So each number is closed as if it
+'were a Close of its own, as in VB6 (measured 2026-12-17: Close #1, "abc", 2 closes 1, fails with 13, and under
+'Resume Next closes 2 too; owner, 2026-12-17: "People expect it to functionally work like 3 separate calls.").
 Private Sub ParseClose(Unit As SourceUnit, ByVal Container As Long)
   Dim CloseToken As Long
   Dim Statement As Long
@@ -2661,17 +2664,23 @@ Private Sub ParseClose(Unit As SourceUnit, ByVal Container As Long)
   Dim LastArgument As Long
 
   CloseToken = TakeToken(Unit)
-  Statement = AddNode(Unit, NODE_CALL_STATEMENT, CloseToken, Container)
-  Unit.Nodes(Statement).Flags = (Unit.NodeCount + 1)
-  If Not IsStatementEnd(Unit, Unit.Cursor) Then
-    Do
-      If SymbolIs(Unit, Unit.Cursor, "#") Then Call TakeToken(Unit)
-      If Not AddFileArgument(Unit, FirstArgument, LastArgument) Then Exit Sub
-      If Not SymbolIs(Unit, Unit.Cursor, ",") Then Exit Do
-      Call TakeToken(Unit)
-    Loop
+  If IsStatementEnd(Unit, Unit.Cursor) Then
+    Statement = AddNode(Unit, NODE_CALL_STATEMENT, CloseToken, Container)
+    Unit.Nodes(Statement).Flags = (Unit.NodeCount + 1)
+    Unit.Nodes(Statement).Extra = AddFileCall(Unit, CloseToken, FILE_CLOSE, True, 0, 0)
+    Exit Sub
   End If
-  Unit.Nodes(Statement).Extra = AddFileCall(Unit, CloseToken, FILE_CLOSE, True, FirstArgument, LastArgument)
+  Do
+    Statement = AddNode(Unit, NODE_CALL_STATEMENT, CloseToken, Container)
+    Unit.Nodes(Statement).Flags = (Unit.NodeCount + 1)
+    FirstArgument = 0
+    LastArgument = 0
+    If SymbolIs(Unit, Unit.Cursor, "#") Then Call TakeToken(Unit)
+    If Not AddFileArgument(Unit, FirstArgument, LastArgument) Then Exit Sub
+    Unit.Nodes(Statement).Extra = AddFileCall(Unit, CloseToken, FILE_CLOSE, True, FirstArgument, LastArgument)
+    If Not SymbolIs(Unit, Unit.Cursor, ",") Then Exit Do
+    Call TakeToken(Unit)
+  Loop
 End Sub
 
 'Parses Print #<number>[, <items>] into a call FilePrint(<number>, <codes and values>) (ParseFileStatement; the

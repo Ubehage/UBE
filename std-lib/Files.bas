@@ -82,6 +82,7 @@ Private Function IsOpenAlready(ByRef FullPath As String, ByVal Mode As Long) As 
   Dim Other As String
   Dim Fold As Boolean
 
+  On Error GoTo Failed
   If (Len(FullPath) = 0) Then Exit Function
   Fold = PlatformNamesFoldCase()
   If Fold Then Folded = LCase$(FullPath) Else Folded = FullPath
@@ -96,14 +97,22 @@ Private Function IsOpenAlready(ByRef FullPath As String, ByVal Mode As Long) As 
       End If
     End If
   Next Number
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Close [#n, ...]: closes the numbers given, or every open one when none is given. A number that is not open, 0
 'too, is no error; one below 0 or over 512 is 52 (VB6, measured 2026-12-15; VB6 gives 6 for one past an
-'Integer).
+'Integer), text 13, Null 94 (VB6, measured 2026-12-17). The compiler calls it once for each number of a Close
+'(ParseClose), so each is closed as by a Close of its own, as in VB6; given several, it closes them in order up to
+'the first that fails, as those Close statements would. It has no error handler, so when it succeeds it leaves
+'Err as it was, as VB6 does: a number that cannot be converted is found by converting it twice, from two
+'different starting values (a failed conversion is skipped and leaves them apart; owner's idea, 2026-12-17).
 Public Sub FileClose(ParamArray Given() As Variant)
   Dim Index As Long
   Dim Number As Long
+  Dim Other As Long
 
   If (UBound(Given) < LBound(Given)) Then
     For Number = 1 To LAST_NUMBER
@@ -112,7 +121,11 @@ Public Sub FileClose(ParamArray Given() As Variant)
     Exit Sub
   End If
   For Index = LBound(Given) To UBound(Given)
+    Number = -1
     Number = Given(Index)
+    Other = 0
+    Other = Given(Index)
+    If (Number <> Other) Then Err.Raise Err.Number
     If ((Number < 0) Or (Number > LAST_NUMBER)) Then Err.Raise 52
     If (Number > 0) Then
       If (Numbers(Number).Handle <> 0) Then CloseNumber Number
@@ -140,8 +153,12 @@ End Function
 'Print #<Number>, <items>: Items holds codes, each followed by what it needs: 1 and a value (written as VB6
 'writes it: a number with a space after it, and one before it when it is not negative; a Date its text and a
 'space; True or False; Empty nothing; Null "Null"), 2 and a count (Spc), 3 and a column (Tab(n)), 4 alone (a
-'comma, or Tab: the next zone of 14 columns), 5 alone (the line end). The whole text goes to the file at once,
-'after every item is worked out. A file opened for Input raises 54 (VB6: Bad file mode).
+'comma, or Tab: the next zone of 14 columns), 5 alone (the line end). A file opened for Input raises 54 (VB6: Bad
+'file mode). As VB6 does (measured 2026-12-17; owner, 2026-12-17: "Let's do that like VB6 does it."): the
+'numbers of Spc and Tab are worked out first, and one that fails (text 13) fails the statement before anything
+'is written; a value that cannot be written (an object without a default member 438, Nothing 91) fails it after
+'the items before it are written, and those after it are not. Without memory (7) nothing is written: the text
+'goes to the file at once, after the items are worked out.
 Public Sub FilePrint(ByVal Number As Long, ParamArray Items() As Variant)
   Dim Text As String
   Dim Part As String
@@ -150,16 +167,31 @@ Public Sub FilePrint(ByVal Number As Long, ParamArray Items() As Variant)
   Dim Count As LongLong
   Dim Target As LongLong
   Dim Problem As Long
+  Dim Failure As Long
 
+  On Error GoTo Failed
   If Not IsOpenNumber(Number) Then Err.Raise 52
   If (Numbers(Number).Mode = 1) Then Err.Raise 54
+  Index = LBound(Items)
+  Do While (Index <= UBound(Items))
+    Select Case Items(Index)
+      Case 1
+        Index = (Index + 1)
+      Case 2, 3
+        Index = (Index + 1)
+        Count = Items(Index)
+    End Select
+    Index = (Index + 1)
+  Loop
   Column = Numbers(Number).Column
   Index = LBound(Items)
   Do While (Index <= UBound(Items))
     Select Case Items(Index)
       Case 1
         Index = (Index + 1)
-        Part = PrintText(Items(Index))
+        Failure = PrintTextError(Items(Index), Part)
+        If (Failure = 7) Then Err.Raise 7
+        If (Failure <> 0) Then Exit Do
         Text = Text & Part
         Column = (Column + Len(Part))
       Case 2
@@ -194,10 +226,25 @@ Public Sub FilePrint(ByVal Number As Long, ParamArray Items() As Variant)
   Problem = WriteText(Number, Text)
   If (Problem <> 0) Then Err.Raise Problem
   Numbers(Number).Column = Column
+  If (Failure <> 0) Then Err.Raise Failure
+  Exit Sub
+Failed:
+  Err.Raise Err.Number
 End Sub
 
-'Returns the text Print # writes for a value (FilePrint).
+'Puts the text Print # writes for Value in Part (PrintText) and returns 0, or the error making it failed with.
+Private Function PrintTextError(ByRef Value As Variant, ByRef Part As String) As Long
+  On Error GoTo Failing
+  Part = PrintText(Value)
+  Exit Function
+Failing:
+  PrintTextError = Err.Number
+End Function
+
+'Returns the text Print # writes for a value (FilePrint): an object's error as CStr gives it (Nothing 91, an
+'object 438).
 Private Function PrintText(ByRef Value As Variant) As String
+  On Error GoTo Failed
   Select Case VarType(Value)
     Case 0
       PrintText = ""
@@ -210,6 +257,9 @@ Private Function PrintText(ByRef Value As Variant) As String
     Case Else
       PrintText = CStr(Value)
   End Select
+  Exit Function
+Failed:
+  Err.Raise Err.Number
 End Function
 
 'Writes Text to an open number's file as UTF-8 (a surrogate without its other half as U+FFFD, the replacement
@@ -305,7 +355,8 @@ Private Function IsUtf8File(ByVal Number As Long) As Boolean
     If IsFirst Then
       IsFirst = False
       If (Count >= 3) Then
-        If ((Numbers(Number).Ahead(0) = &HEF) And (Numbers(Number).Ahead(1) = &HBB) And (Numbers(Number).Ahead(2) = &HBF)) Then
+        If ((Numbers(Number).Ahead(0) = &HEF) And (Numbers(Number).Ahead(1) = &HBB) And _
+            (Numbers(Number).Ahead(2) = &HBF)) Then
           Call PlatformFileSeek(Numbers(Number).Handle, 3)
           Numbers(Number).Taken = 3
           Exit Function
@@ -544,16 +595,25 @@ Public Function Loc(ByVal Number As Long) As LongLong
 End Function
 
 'FreeFile[(Range)]: the lowest free number, 1 to 255 (Range 0, or none) or 256 to 511 (any other Range, VB6,
-'measured 2026-12-15); none free raises 67 (VB6: Too many files).
+'measured 2026-12-15); none free raises 67 (VB6: Too many files). A Range of text is 13, Null 94 (VB6, measured
+'2026-12-17). It has no error handler, so when it succeeds it leaves Err as it was, as VB6 does; a Range that cannot
+'be converted is found as in FileClose.
 Public Function FreeFile(Optional ByVal Range As Variant) As Integer
   Dim First As Long
   Dim Last As Long
   Dim Number As Long
+  Dim Which As Double
+  Dim Other As Double
 
   First = 1
   Last = 255
   If Not IsMissing(Range) Then
-    If (Range <> 0) Then
+    Which = 0
+    Which = Range
+    Other = 1
+    Other = Range
+    If (Which <> Other) Then Err.Raise Err.Number
+    If (Which <> 0) Then
       First = 256
       Last = 511
     End If

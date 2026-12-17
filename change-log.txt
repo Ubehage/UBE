@@ -1,5 +1,20 @@
 UBE: list of changes, newest first.
 
+- **0.0.226** (2026-12-17): The file statements pass their errors up (T38, seventh part: Files).
+  - With the memory full, `Print #` fails with error 7 and writes nothing. Before, a line whose text could not
+    be made was written in part, without an error.
+  - `Close` and `FreeFile` with text or Null, `Spc` and `Tab` with text, and `Print #` of an object or Nothing
+    give their errors to the program. Before, the library lost them.
+  - As in VB6 (owner: "People expect it to functionally work like 3 separate calls."): `Close #1, V, 2` closes
+    each number as a `Close` of its own, so with a bad V it closes 1, fails, and under `On Error Resume Next`
+    closes 2 too. `Print #` writes the items before an object or Nothing and fails there; a bad `Spc` or `Tab`
+    fails before anything is written.
+  - `Close` and `FreeFile` leave Err as it was when they succeed, as in VB6: they have no error handler (they
+    find a number that cannot be converted by converting it twice, from two different starting values). So
+    after `Close #1, V, 2` under Resume Next, Err is 13, as in VB6. `Print #` now clears Err when it succeeds,
+    as every library call with an error handler does (the rule of 0.0.219).
+  - Self-build 23.4 s.
+
 - **0.0.225** (2026-12-17): The Console passes its errors up (T38, sixth part: ConsoleStream and Console).
   - With the memory full, `Console.WriteText`, `WriteLine`, `InKey` and `ReadKey` fail with error 7 and write or
     take nothing. Before, the first `WriteLine` could leave its line end out without an error, and `ReadKey` gave
