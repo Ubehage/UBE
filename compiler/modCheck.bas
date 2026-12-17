@@ -12499,16 +12499,15 @@ End Function
 'Works out a + - * / or ^ (Operation) of two Singles or Doubles (their bits, FloatBits; both of the kind Numeric,
 '^ of two Doubles) in a constant's expression (Node: the operator) as a program would, and sets Result. Refuses
 'what a program would fail on (VB6 refuses it when compiling: Overflow, Division by zero, Invalid procedure
-'call). ^ with a whole-number power from -1100 to 1100 is the exact power rounded once (FloatPower, 0.0.79);
-'any other ^ is worked out with the library's own steps (FloatPowerAsProgram, 0.0.237), so it gets the bits the
-'program would. Returns False after recording an error.
+'call). ^ is worked out with the library's own steps (FloatPowerAsProgram), so it gets the bits the program
+'would: math is the same in constants as in the program (owner, 2026-12-17; whole powers too since 0.0.239).
+'Returns False after recording an error.
 Private Function ConstantFloatStep(Unit As SourceUnit, ByVal Constant As Long, ByVal Node As Long, ByVal Operation As String, _
     ByVal LeftValue As String, ByVal RightValue As String, ByVal Numeric As Long, ByRef Result As String) As Boolean
   Dim Code As Long
 
   If (Operation = "^") Then
-    Code = FloatPower(LeftValue, RightValue, Result)
-    If (Code = -1) Then Code = FloatPowerAsProgram(LeftValue, RightValue, Result)
+    Code = FloatPowerAsProgram(LeftValue, RightValue, Result)
   Else
     Code = FloatArithmetic(Operation, LeftValue, RightValue, (Numeric = TYPE_SINGLE), Result)
   End If

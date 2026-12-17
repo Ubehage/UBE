@@ -1,5 +1,13 @@
 UBE: list of changes, newest first.
 
+- **0.0.239** (2026-12-17): `^` in a constant always gives what the program gives (owner's rule: math is the
+  same everywhere, constants included).
+  - A whole power in a constant (`Const K = 1.1 ^ 20`) is now worked out with the program's own steps too, as
+    other powers have been since 0.0.237, so the constant always equals the same `^` when the program runs.
+    Before, it was the exact nearest Double, which the program's `^` misses by one last bit now and then
+    (2 of 150 checked).
+  - Self-build 22.2 s.
+
 - **0.0.238** (2026-12-17): UBE's own projects are `.ube` files.
   - `bootstrap\UBE64.vbp` and `bootstrap\UBELinux.vbp` are now `bootstrap\UBE64.ube` and `bootstrap\UBELinux.ube`,
     so it is clear that they are UBE's projects, not VB6's (VB6 never built them). Only `bootstrap\UBE.vbp`, the

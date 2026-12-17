@@ -1,0 +1,8 @@
+# 150 constants a ^ n (whole n from -40 to 40, scratchpad cbulk/genpow.ps1 -Seed 1), each shown as its bits and
+# compared with X ^ Y worked out when the program runs: since 0.0.239 a constant is worked out with the program's
+# own steps (owner, 2026-12-17: "Math operations must be identical across the entire program, including
+# constants."). 148 of the 150 are the exact nearest Double; P12 and P126 are one last bit off it, as the
+# program's ^ is (until 0.0.238 these constants were exact and differed from the program there).
+compiler-exit = 0
+program-exit = 0
+program-output = expected.txt
