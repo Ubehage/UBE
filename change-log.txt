@@ -1,5 +1,12 @@
 UBE: list of changes, newest first.
 
+- **0.0.232** (2026-12-17): Type characters on the built-in functions, as VB6 (the owner's choice).
+  - Measured in VB6 for 122 built-in functions: any type character on those the language handles itself (`Len@`,
+    `CInt@`, `Abs%`, `InStr@`), only the one of the declared type on the others (`Asc%`, `Val#`, `Rnd!`,
+    `InStrRev&`), none on those VB6 declares As Variant (`Now`, `Day`, `Split`), and only `$` on those with a `$`
+    form (`Mid%` is refused). Before, UBE took any of them (`Asc@`, `Now#`). UBE's own built-ins take any.
+  - Self-build 25.8 s.
+
 - **0.0.231** (2026-12-17): Two refusals the owner chose (each measured in VB6 first).
   - Else right after a bare `Next` or `Loop` in a one-line If is refused, as VB6 refuses it: `If C Then For N =
     1 To 2: Next Else N = 0`. `Next N Else`, `Next: Else`, `Loop: Else`, `Loop While <condition> Else` and

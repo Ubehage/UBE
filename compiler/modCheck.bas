@@ -665,9 +665,9 @@ End Function
 'data type); a declaration that took its type from one has marked it already (modParser: UseDefaultType).
 'Elsewhere VB6 takes it and ignores it, and so does UBE (owner, 2026-12-10, for constants: "UBE should accept
 'those too. But refuse double typing."; 2026-12-15: "UBE should accept those suffix-characters."): on a Sub
-'(S%), a label (L&:), a keyword (Dim% A: the lexer drops it), the language's procedures and the library's
-'(Len%, Abs%). Only $ on one of those that gives no String is refused (Asc$, Now$), as VB6 does. Returns False
-'after recording an error.
+'(S%), a label (L&:), a keyword (Dim% A: the lexer drops it). On the built-in functions VB6 takes only some
+'(CheckBuiltInTypeCharacter; the owner chose to refuse the others like VB6, 2026-12-17), and $ only on one that
+'gives a String (Asc$ and Now$ are refused). Returns False after recording an error.
 Private Function CheckTypeCharacters(Unit As SourceUnit) As Boolean
   Dim Node As Long
   Dim Token As Long
@@ -675,6 +675,7 @@ Private Function CheckTypeCharacters(Unit As SourceUnit) As Boolean
   Dim Has As Long
   Dim Wanted As Long
   Dim IsCompared As Boolean
+  Dim OnBuiltIn As Boolean
 
   For Node = 1 To Unit.NodeCount
     Token = Unit.Nodes(Node).Token
@@ -690,11 +691,13 @@ Private Function CheckTypeCharacters(Unit As SourceUnit) As Boolean
         Wanted = TypeCharacterType(Unit, Token)
         Has = Wanted
         IsCompared = False
+        OnBuiltIn = False
         Select Case Unit.Nodes(Node).Kind
           Case NODE_STRING_FUNCTION, NODE_LEN, NODE_ARRAY_BOUND, NODE_VARPTR, NODE_STRPTR, NODE_PEEK, NODE_POKE, NODE_ERR, NODE_WAS_ERROR, NODE_LAST_DLL_ERROR, NODE_LAST_ERROR
             'The compiler's own built-ins: those that give a String keep $ in their name (Mid$), so $ on one of
             'these is on one that gives a number (Asc$, InStrRev$; VB6: Type-declaration character does not match
             'declared data type).
+            OnBuiltIn = True
             If (Wanted = TYPE_STRING) Then Has = TYPE_NONE
           Case NODE_LOOP
             Found = Unit.Nodes(Node).Link
@@ -720,20 +723,27 @@ Private Function CheckTypeCharacters(Unit As SourceUnit) As Boolean
               IsCompared = True
             ElseIf (Found = 0) Then
               'One of the language's own procedures or names (Len%, Now$).
+              OnBuiltIn = True
               If ((Wanted = TYPE_STRING) And ((Unit.Nodes(Node).Kind = NODE_NAME) Or (Unit.Nodes(Node).Kind = NODE_CALL))) Then Has = TYPE_NONE
             ElseIf (Unit.Nodes(Found).Kind = NODE_SUB) Then
               'A Sub (S%): VB6 ignores it.
             ElseIf IsOwnDeclaration(Unit, Found) Then
               Has = ReferenceType(Unit, Node)
               IsCompared = True
-            ElseIf (Wanted = TYPE_STRING) Then
-              'The library's: $ only on one that gives a String, not an array of them (Split$: VB6 has none).
-              If ((ReferenceType(Unit, Node) <> TYPE_STRING) Or (ArrayCallValue(Unit, Node) <> 0)) Then Has = TYPE_NONE
+            Else
+              OnBuiltIn = True
+              If (Wanted = TYPE_STRING) Then
+                'The library's: $ only on one that gives a String, not an array of them (Split$: VB6 has none).
+                If ((ReferenceType(Unit, Node) <> TYPE_STRING) Or (ArrayCallValue(Unit, Node) <> 0)) Then Has = TYPE_NONE
+              End If
             End If
         End Select
         If (Has <> Wanted) Then
           ReportTypeCharacter Unit, Token, Has
           Exit Function
+        End If
+        If (OnBuiltIn And (Wanted <> TYPE_STRING)) Then
+          If Not CheckBuiltInTypeCharacter(Unit, Token) Then Exit Function
         End If
         'Marked only once compared with a declaration: another node of the same token is checked as well.
         If IsCompared Then ConfirmTypeCharacter Unit, Token
@@ -741,6 +751,62 @@ Private Function CheckTypeCharacters(Unit As SourceUnit) As Boolean
     End If
   Next Node
   CheckTypeCharacters = True
+End Function
+
+'Checks a type character other than $ on one of the built-in functions (Token, its name): VB6 takes any on those
+'the language handles itself (Len@, CInt@), only the character of its declared type on the others (Asc%, Val#),
+'none on those declared As Variant (Now, Day), and only $ on those whose name with $ is a function of its own
+'(Mid: VB6 says Sub or Function not defined). Measured in VB6 on 2026-12-17 for 122 built-ins
+'(BuiltInTypeCharacters); refused like VB6 (the owner, the same day). UBE's own built-ins (Peek, ChrA, CLngLng)
+'take any, as before. Returns False after recording an error.
+Private Function CheckBuiltInTypeCharacter(Unit As SourceUnit, ByVal Token As Long) As Boolean
+  Dim Allowed As String
+  Dim Written As String
+  Dim Name As String
+
+  Allowed = BuiltInTypeCharacters(TokenFolded(Unit, Token))
+  Written = TypeCharacterText(TypeCharacterType(Unit, Token))
+  Name = TokenText(Unit, Token)
+  If ((Allowed = "*") Or (Allowed = "?")) Then
+    CheckBuiltInTypeCharacter = True
+  ElseIf (Allowed = "-") Then
+    SetErrorAt Unit, Token, Name & " takes no type character other than $ (" & Name & "$) (VB6: Sub or Function not defined)."
+  ElseIf (Len(Allowed) = 0) Then
+    SetErrorAt Unit, Token, Name & " takes no type character (VB6: Type-declaration character does not match declared data type)."
+  ElseIf (Allowed <> Written) Then
+    SetErrorAt Unit, Token, Name & " takes only the type character " & Allowed & " (VB6: Type-declaration character does not match declared data type)."
+  Else
+    CheckBuiltInTypeCharacter = True
+  End If
+End Function
+
+'Returns the type character other than $ that VB6 takes on one of its built-in functions (Name, folded), as
+'measured on 2026-12-17: "*" for any, the character of its declared type ("%" for Asc), "" for none, "-" for
+'only $, and "?" for a name that is no built-in function of VB6.
+Private Function BuiltInTypeCharacters(ByVal Name As String) As String
+  Select Case Name
+    Case "abs", "cbool", "cbyte", "ccur", "cdate", "cdbl", "cint", "clng", "csng", "cstr", "cvar", "cverr", "fix", "input", "instr", "instrb", _
+      "int", "len", "lenb", "sgn", "strcomp", "string", "ubound", "lbound"
+      BuiltInTypeCharacters = "*"
+    Case "asc", "ascw", "doevents", "freefile"
+      BuiltInTypeCharacters = "%"
+    Case "atn", "cos", "exp", "log", "sin", "sqr", "tan", "val", "shell"
+      BuiltInTypeCharacters = "#"
+    Case "fileattr", "filelen", "instrrev", "loc", "lof", "rgb", "qbcolor", "strptr", "varptr", "objptr", "seek"
+      BuiltInTypeCharacters = "&"
+    Case "rnd", "timer"
+      BuiltInTypeCharacters = "!"
+    Case "array", "ascb", "cdec", "dateadd", "datediff", "datepart", "dateserial", "datevalue", "day", "dir", "eof", "filedatetime", "filter", _
+      "formatcurrency", "formatdatetime", "formatnumber", "formatpercent", "hour", "iif", "isarray", "isdate", "isempty", "iserror", "isnull", _
+      "isnumeric", "isobject", "join", "minute", "month", "monthname", "now", "replace", "round", "second", "split", "strreverse", "switch", _
+      "choose", "timeserial", "timevalue", "typename", "vartype", "weekday", "weekdayname", "year", "partition"
+      BuiltInTypeCharacters = ""
+    Case "chr", "chrb", "chrw", "command", "curdir", "date", "environ", "error", "format", "hex", "lcase", "left", "leftb", "ltrim", "mid", "midb", _
+      "oct", "right", "rightb", "rtrim", "space", "str", "strconv", "time", "trim", "ucase"
+      BuiltInTypeCharacters = "-"
+    Case Else
+      BuiltInTypeCharacters = "?"
+  End Select
 End Function
 
 'Tells whether a declaration (a Dim, constant or Function the checks found for a name) is the program's own:
