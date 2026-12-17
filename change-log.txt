@@ -1,5 +1,10 @@
 UBE: list of changes, newest first.
 
+- **0.0.233** (2026-12-17): A Boolean as the counter of a For gets VB6's message (T37 part 4).
+  - `For C = False To True` with C a Boolean says what VB6 says, Type mismatch, instead of "not supported yet":
+    VB6 refuses it too (measured), so it is no gap.
+  - Self-build 22.6 s.
+
 - **0.0.232** (2026-12-17): Type characters on the built-in functions, as VB6 (the owner's choice).
   - Measured in VB6 for 122 built-in functions: any type character on those the language handles itself (`Len@`,
     `CInt@`, `Abs%`, `InStr@`), only the one of the declared type on the others (`Asc%`, `Val#`, `Rnd!`,

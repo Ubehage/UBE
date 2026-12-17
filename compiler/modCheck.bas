@@ -10059,7 +10059,7 @@ Private Function CheckCounter(Unit As SourceUnit, Scope As NameScope, ByVal Loop
     Exit Function
   End If
   If (Unit.Nodes(Unit.Nodes(LoopNode).Link).Flags = TYPE_BOOLEAN) Then
-    SetErrorAt Unit, Counter, "A Boolean as the counter of a For is not supported yet."
+    SetErrorAt Unit, Counter, TokenText(Unit, Counter) & " is a Boolean; only a variable of a number type can be the counter of a For (VB6: Type mismatch)."
     Exit Function
   End If
   If (Unit.Nodes(Unit.Nodes(LoopNode).Link).Flags = TYPE_STRING) Then
