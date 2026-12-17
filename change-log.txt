@@ -7,7 +7,9 @@ UBE: list of changes, newest first.
   - Once memory is back, every format gives what it gave before: a format or setting that could not be read
     whole is read again.
   - The words of "Yes/No", "True/False" and "On/Off" are read from Windows whole or not at all.
-  - Self-build SELFBUILD s.
+  - `Format` now clears Err when it succeeds, as every library call with an error handler does (the rule of
+    0.0.219); the case err-library-calls says so.
+  - Self-build 21.9 s (the same as 0.0.223 measured alike; another VM ran on the PC).
 
 - **0.0.223** (2026-12-17): The date functions pass their errors up (T38, fourth part: Dates).
   - With the memory full, `Date$`, `Time$`, the text of a Date (`CStr`, `&`), `MonthName` and `WeekdayName`
