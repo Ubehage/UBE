@@ -2680,12 +2680,13 @@ Private Function IsUnsupportedStatement(Unit As SourceUnit, ByVal Token As Long)
 End Function
 
 'Parses a statement for files that UBE has and returns True when the statement at the cursor is one (also
-'when it records an error in it): Open ... For Input|Output|Append ... As ..., Close, Print # and Line Input #.
-'Each becomes a call of a procedure of the library's module Files (FileOpen, FileClose, FilePrint,
-'FileLineInput), whose NODE_CALL has minus its FILE_ number as Bounds; the checks find the procedure there
+'when it records an error in it): Open ... For Input|Output|Append ... As ..., Close, Print #, Line Input # and
+'UBE's Flush #. Each becomes a call of a procedure of the library's module Files (FileOpen, FileClose, FilePrint,
+'FileLineInput, Flush), whose NODE_CALL has minus its FILE_ number as Bounds; the checks find the procedure there
 '(CheckCall). Open, Close and Print are VB6's keywords (measured 2026-12-15), so Close at the start of a
 'statement always closes files, as in VB6: a procedure of the program named Close is called with Call Close.
-'Line is a name, Line Input # a statement.
+'Line is a name, Line Input # a statement. Flush is a name too: only Flush # is the statement (owner, 2026-12-17),
+'so Flush alone or Flush 1 calls a procedure named Flush, the program's own before the library's.
 Private Function ParseFileStatement(Unit As SourceUnit, ByVal Container As Long) As Boolean
   Dim Token As Long
   Dim Other As Long
@@ -2712,7 +2713,10 @@ Private Function ParseFileStatement(Unit As SourceUnit, ByVal Container As Long)
           If (SymbolIs(Unit, (Other + 1), "=") Or SymbolIs(Unit, (Other + 1), ".") Or SymbolIs(Unit, (Other + 1), "(")) Then Exit Function
         End If
       End If
-      ParseClose Unit, Container
+      ParseClose Unit, Container, FILE_CLOSE
+    Case "flush"
+      If Not SymbolIs(Unit, (Token + 1), "#") Then Exit Function
+      ParseClose Unit, Container, FILE_FLUSH
     Case "print"
       If Not SymbolIs(Unit, (Token + 1), "#") Then Exit Function
       ParsePrintFile Unit, Container
@@ -2827,7 +2831,8 @@ End Sub
 'Close alone, else a statement FileClose(<number>) for each number, in order. So each number is closed as if it
 'were a Close of its own, as in VB6 (measured 2026-12-17: Close #1, "abc", 2 closes 1, fails with 13, and under
 'Resume Next closes 2 too; owner, 2026-12-17: "People expect it to functionally work like 3 separate calls.").
-Private Sub ParseClose(Unit As SourceUnit, ByVal Container As Long)
+'Flush #<number>[, ...] is parsed the same way into calls of Flush (Which: FILE_FLUSH; FILE_CLOSE for Close).
+Private Sub ParseClose(Unit As SourceUnit, ByVal Container As Long, ByVal Which As Long)
   Dim CloseToken As Long
   Dim Statement As Long
   Dim FirstArgument As Long
@@ -2837,7 +2842,7 @@ Private Sub ParseClose(Unit As SourceUnit, ByVal Container As Long)
   If IsStatementEnd(Unit, Unit.Cursor) Then
     Statement = AddNode(Unit, NODE_CALL_STATEMENT, CloseToken, Container)
     Unit.Nodes(Statement).Flags = (Unit.NodeCount + 1)
-    Unit.Nodes(Statement).Extra = AddFileCall(Unit, CloseToken, FILE_CLOSE, True, 0, 0)
+    Unit.Nodes(Statement).Extra = AddFileCall(Unit, CloseToken, Which, True, 0, 0)
     Exit Sub
   End If
   Do
@@ -2847,7 +2852,7 @@ Private Sub ParseClose(Unit As SourceUnit, ByVal Container As Long)
     LastArgument = 0
     If SymbolIs(Unit, Unit.Cursor, "#") Then Call TakeToken(Unit)
     If Not AddFileArgument(Unit, FirstArgument, LastArgument) Then Exit Sub
-    Unit.Nodes(Statement).Extra = AddFileCall(Unit, CloseToken, FILE_CLOSE, True, FirstArgument, LastArgument)
+    Unit.Nodes(Statement).Extra = AddFileCall(Unit, CloseToken, Which, True, FirstArgument, LastArgument)
     If Not SymbolIs(Unit, Unit.Cursor, ",") Then Exit Do
     Call TakeToken(Unit)
   Loop

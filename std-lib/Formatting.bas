@@ -1633,6 +1633,8 @@ Private Function FormatTextSection(ByVal Section As String, ByVal Text As String
   Dim Used As Long
   Dim Place As Long
   Dim Result As String
+  Dim Count As Long
+  Dim Index As Long
 
   On Error GoTo Failed
   Length = Len(Section)
@@ -1663,6 +1665,9 @@ Private Function FormatTextSection(ByVal Section As String, ByVal Text As String
   ElseIf (Len(Text) < Places) Then
     Blank = (Places - Len(Text))
   End If
+  'Each character of the section writes at most one, into Result made at the section's length (T41: joining a
+  'new String for each took 40% of Format "@@@@@@@@", measured 2026-12-17); then the text left over.
+  Result = Space$(Length)
   Position = 1
   Do While (Position <= Length)
     Code = AscW(Mid$(Section, Position, 1))
@@ -1670,27 +1675,30 @@ Private Function FormatTextSection(ByVal Section As String, ByVal Text As String
       Case 34
         Found = InStr((Position + 1), Section, """")
         If (Found = 0) Then Found = (Length + 1)
-        Result = Result & Mid$(Section, (Position + 1), ((Found - Position) - 1))
+        For Index = (Position + 1) To (Found - 1)
+          FormatPutUnit Result, Count, AscW(Mid$(Section, Index, 1))
+        Next Index
         Position = Found
       Case 92
-        If (Position < Length) Then Result = Result & Mid$(Section, (Position + 1), 1)
+        If (Position < Length) Then FormatPutUnit Result, Count, AscW(Mid$(Section, (Position + 1), 1))
         Position = (Position + 1)
       Case 42
         Position = (Position + 1)
       Case 64, 38
         Place = (Place + 1)
         If ((Place <= Blank) Or (Used >= Len(Text))) Then
-          If (Code = 64) Then Result = Result & " "
+          If (Code = 64) Then FormatPutUnit Result, Count, 32
         Else
           Used = (Used + 1)
-          Result = Result & Mid$(Text, Used, 1)
+          FormatPutUnit Result, Count, AscW(Mid$(Text, Used, 1))
         End If
       Case 33, 60, 62
       Case Else
-        Result = Result & ChrW$(Code)
+        FormatPutUnit Result, Count, Code
     End Select
     Position = (Position + 1)
   Loop
+  Result = Left$(Result, Count)
   If (Used < Len(Text)) Then Result = Result & Mid$(Text, (Used + 1))
   If (Lower And Not Upper) Then
     Result = LCase$(Result)
@@ -1702,6 +1710,13 @@ Private Function FormatTextSection(ByVal Section As String, ByVal Text As String
 Failed:
   Err.Raise Err.Number
 End Function
+
+'Writes one character (its code as AscW gives it) at place Count (from 0) of Text, which has room for it, and
+'counts it (FormatTextSection).
+Private Sub FormatPutUnit(ByRef Text As String, ByRef Count As Long, ByVal Unit As Integer)
+  PokeInteger (StrPtr(Text) + (Count * 2)), Unit
+  Count = (Count + 1)
+End Sub
 
 'Returns a value by a date format: a Date, a number as the Date it is, text that is a number or a date; other
 'text is returned as it is; Empty and Null give "". Only the 1st section is used (VB6). A value outside the

@@ -1,5 +1,23 @@
 UBE: list of changes, newest first.
 
+- **0.0.243** (2026-12-17): Print # writes through a buffer as VB6 does, a new `Flush #` statement, faster Sin,
+  Cos and Tan, faster Format of text (T41, measured against VB6).
+  - What `Print #` writes waits in a buffer of 512 bytes per file and goes to the file when the buffer is full,
+    at `Close`, before `LOF`, and when the program ends (also for files it never closed), as in VB6. 300,000
+    lines took 1.2 s, now 0.34 s (VB6 0.28 s). `Loc`, `LOF` and the files' text are unchanged. VB6 buffers each
+    item of a `Print #`, UBE each statement: another program reading the file while it is written may see a few
+    bytes more than with VB6.
+  - New statement `Flush #n[, #m ...]`, and `Flush` alone for every open file: writes what waits in the buffers
+    to the files at once and leaves them open. `Flush` is no reserved word: a program's own procedure named
+    Flush is called by `Flush` and `Flush x`; only `Flush #` is the statement.
+  - Sin, Cos and Tan work out only the half they need of the sine and cosine: a million Sin took 320 ms, now
+    180 ms. The results are bit for bit the same (checked over a million values of each).
+  - Format of text with `@` and `&` (`Format(S, "@@@@@@@@")`) builds its result in one String: about 20% faster.
+  - New cases file-print-buffered (VB6's sizes on the disk), file-flush-forms, file-flush-own-sub,
+    file-print-fast and math-circle-fast.
+  - The case variant-array-nested-copy-fails copies 18 MB at a time instead of 6, so its memory limit no longer
+    depends on how Linux loads the locale data (it failed after the Linux VM went back to its snapshot).
+
 - **0.0.242** (2026-12-17): faster Variant arithmetic, InStr and dates as text (T41, measured against VB6).
   - Variant `+ - * /`, the six comparisons, and `Not And Or Xor Eqv Imp` of Bytes, Integers, Longs and Doubles
     are worked out at once, without the general routine that handles every type: 4 to 5 times faster, about

@@ -230,6 +230,9 @@ End Type
 'The unit where reading or checking a library procedure's statements (ReadLibraryProcedure) recorded an error,
 'else 0: EmitProgram then stops, and the caller reports it (EmitFailedUnit).
 Private FailedUnit As Long
+'The calls @ube.program.end makes after it ends the objects (EmitProgramEnd): the library's FilesEnd when the
+'program opens files (EmitFilesEnd), else nothing.
+Private ProgramEndCalls As String
 
 'Returns the LLVM IR of the program's modules and the library's (Units(1 To Count); the library's from
 'FirstLibrary): each module's variables, strings and procedures. Every procedure of the program's modules is
@@ -250,6 +253,7 @@ Public Function EmitProgram(Units() As SourceUnit, ByVal Count As Long, ByVal Fi
   Dim Late As Boolean
 
   FailedUnit = 0
+  ProgramEndCalls = ""
   ReDim States(1 To Count) As EmitState
   ReDim Scanned(1 To Count) As Long
   'Without a call of late binding anywhere, no class needs its table of late binding nor the hidden procedures
@@ -289,10 +293,37 @@ Public Function EmitProgram(Units() As SourceUnit, ByVal Count As Long, ByVal Fi
         End If
       Loop
     Next Index
+    If Not Found Then
+      Found = EmitFilesEnd(Units, States, Count, FirstLibrary)
+      If (FailedUnit <> 0) Then Exit Function
+    End If
   Loop While Found
   StackDepths States, Count
   For Index = 1 To Count
     EmitProgram = EmitProgram & FinishModule(Units(Index), States(Index), UsesDivide, UsesMemory)
+  Next Index
+End Function
+
+'When the program opens files (the library's FileOpen is written), writes the library's FilesEnd, which
+'@ube.program.end calls (EmitProgramEnd, ProgramEndCalls) to write out what waits in the buffers of files left
+'open, as VB6 does when a program ends. Returns True when it wrote it now (what it calls is written next).
+Private Function EmitFilesEnd(Units() As SourceUnit, States() As EmitState, ByVal Count As Long, ByVal FirstLibrary As Long) As Boolean
+  Dim Index As Long
+  Dim Node As Long
+
+  If (Len(ProgramEndCalls) > 0) Then Exit Function
+  For Index = FirstLibrary To Count
+    If (FoldName(Units(Index).ModuleName) = "files") Then
+      Node = FindLibraryProcedure(Units(Index), "files", "fileopen")
+      If (Node = 0) Then Exit Function
+      If Not States(Index).Emitted(Node) Then Exit Function
+      Node = FindLibraryProcedure(Units(Index), "files", "filesend")
+      If (Node = 0) Then Exit Function
+      EmitModuleProcedure Units(Index), States(Index), Node
+      ProgramEndCalls = "  call void " & ProcedureName(Units(Index), Node, False) & "(ptr %ctx)" & vbLf
+      EmitFilesEnd = True
+      Exit Function
+    End If
   Next Index
 End Function
 
@@ -12051,10 +12082,11 @@ End Sub
 'Returns the IR that ends the program's objects after Main and its own (@ube.program.end, called by the
 'start-up code): every object still there ends newest first, also one that another still holds, whatever
 'module variable or array holds it (VB6, measured 2026-12-12: an object made after the one holding it ends
-'before it), through @ube.obj.leftovers; that includes objects that hold each other.
+'before it), through @ube.obj.leftovers; that includes objects that hold each other. Then what EmitProgram noted
+'(ProgramEndCalls): the files' buffers are written out, after the objects, which may still write to them.
 Public Function EmitProgramEnd() As String
   EmitProgramEnd = "define void @ube.program.end(ptr %ctx) {" & vbLf & "entry:" & vbLf & "  call void @ube.obj.leftovers(ptr %ctx)" & vbLf & _
-    "  ret void" & vbLf & "}" & vbLf
+    ProgramEndCalls & "  ret void" & vbLf & "}" & vbLf
 End Function
 
 'Returns the IR type of an array: its elements in a row (Size bytes in all).

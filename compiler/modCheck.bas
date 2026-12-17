@@ -7247,7 +7247,7 @@ Private Function CheckClockSetting(Unit As SourceUnit, Scope As NameScope, ByVal
 End Function
 
 'Returns the procedure of the library's module Files that a file statement's call stands for (Which:
-'FILE_OPEN, FILE_CLOSE, FILE_PRINT or FILE_LINE_INPUT; modParser's ParseFileStatement), or 0 when the library
+'FILE_OPEN, FILE_CLOSE, FILE_PRINT, FILE_LINE_INPUT or FILE_FLUSH; modParser's ParseFileStatement), or 0 when the library
 'has none.
 Private Function FileProcedure(Unit As SourceUnit, ByVal Which As Long) As Long
   Select Case Which
@@ -7259,6 +7259,8 @@ Private Function FileProcedure(Unit As SourceUnit, ByVal Which As Long) As Long
       FileProcedure = FindLibraryProcedure(Unit, "files", "fileprint")
     Case FILE_LINE_INPUT
       FileProcedure = FindLibraryProcedure(Unit, "files", "filelineinput")
+    Case FILE_FLUSH
+      FileProcedure = FindLibraryProcedure(Unit, "files", "flush")
   End Select
 End Function
 

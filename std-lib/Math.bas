@@ -350,17 +350,14 @@ End Function
 
 'Returns the 1/10000ths a Currency holds, as a whole number.
 Private Function MathUnits(ByVal Number As Currency) As LongLong
-  Dim Units As LongLong
-
-  Call PlatformCopy(VarPtr(Units), VarPtr(Number), 8)
-  MathUnits = Units
+  MathUnits = PeekLongLong(VarPtr(Number))
 End Function
 
 'Returns the Currency that holds these 1/10000ths.
 Private Function MathFromUnits(ByVal Units As LongLong) As Currency
   Dim Number As Currency
 
-  Call PlatformCopy(VarPtr(Number), VarPtr(Units), 8)
+  PokeLongLong VarPtr(Number), Units
   MathFromUnits = Number
 End Function
 
@@ -700,8 +697,9 @@ Private Function MathCircle(ByVal Number As Double, ByVal Which As Long) As Doub
   If (Which = 2) Then
     Quarter = ((Quarter + 1) Mod 4)
   End If
-  Call MathSine(High, Low, SineHigh, SineLow)
-  Call MathCosine(High, Low, CosineHigh, CosineLow)
+  'Only what is used: Sin and Cos need the sine in even quarters, the cosine in odd ones; Tan both.
+  If ((Which = 3) Or ((Quarter Mod 2) = 0)) Then Call MathSine(High, Low, SineHigh, SineLow)
+  If ((Which = 3) Or ((Quarter Mod 2) = 1)) Then Call MathCosine(High, Low, CosineHigh, CosineLow)
   If (Which = 3) Then
     If ((Quarter Mod 2) = 0) Then
       Call MathDivide(SineHigh, SineLow, CosineHigh, CosineLow, Value, Turn)
@@ -874,14 +872,9 @@ Private Function MathTwoOverPi(ByVal Index As Long) As LongLong
   End Select
 End Function
 
-'Returns 2^Exponent as a whole number (Exponent 0 to 24).
+'Returns 2^Exponent as a whole number (Exponent 0 to 24): MathTwo's Double, which holds it exactly.
 Private Function MathPowerWhole(ByVal Exponent As Long) As LongLong
-  Dim Index As Long
-
-  MathPowerWhole = 1
-  For Index = 1 To Exponent
-    MathPowerWhole = (MathPowerWhole * 2)
-  Next Index
+  MathPowerWhole = MathTwo(Exponent)
 End Function
 
 'Returns 2^Exponent as a Double (Exponent from -1022 to 1023), made from its bits.
@@ -891,17 +884,14 @@ End Function
 
 'Returns the 64 bits of a Double.
 Private Function MathBits(ByVal Number As Double) As LongLong
-  Dim Bits As LongLong
-
-  Call PlatformCopy(VarPtr(Bits), VarPtr(Number), 8)
-  MathBits = Bits
+  MathBits = PeekLongLong(VarPtr(Number))
 End Function
 
 'Returns the Double whose 64 bits these are.
 Private Function MathFromBits(ByVal Bits As LongLong) As Double
   Dim Number As Double
 
-  Call PlatformCopy(VarPtr(Number), VarPtr(Bits), 8)
+  PokeLongLong VarPtr(Number), Bits
   MathFromBits = Number
 End Function
 

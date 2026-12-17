@@ -1,15 +1,16 @@
 Attribute VB_Name = "Files"
 'VB6's files (VBA.FileSystem), as UBE library code: the file numbers 1 to 512 that Open gives a file, and what
 'the file statements do with them. The compiler makes each file statement one call of a procedure here (Open
-'FileOpen, Close FileClose, Print # FilePrint, Line Input # FileLineInput); EOF, LOF, Loc and FreeFile are
-'VB6's own names. Text is written as UTF-8 and read as UTF-8 or the PC's code page (owner, 2026-12-15). What is
+'FileOpen, Close FileClose, Print # FilePrint, Line Input # FileLineInput, Flush # Flush); EOF, LOF, Loc, FreeFile
+'and Flush are the names a program calls. Text is written as UTF-8 and read as UTF-8 or the PC's code page (owner, 2026-12-15). What is
 'tied to the system comes from Platform.
 Option Explicit
 
 'One file number: its file's handle (0 when the number is free), how it was opened (1 Input, 2 Output, 3
 'Append), the column Print # writes at next (from 1), and for reading: whether the text is UTF-8, the bytes
 'read ahead (Ahead, Count of them, Place the next one), the bytes taken so far, and whether the file is used up;
-'for writing, the bytes written since it was opened. FullPath: the file's full path (PlatformFullPath).
+'for writing, the bytes written since it was opened (those still in Pending too) and the bytes that wait in Pending to
+'be written (PendingCount; BufferBytes). FullPath: the file's full path (PlatformFullPath).
 Private Type FileNumber
   Handle As LongPtr
   Mode As Long
@@ -22,12 +23,16 @@ Private Type FileNumber
   Taken As LongLong
   Ended As Boolean
   Written As LongLong
+  Pending() As Byte
+  PendingCount As Long
 End Type
 
 'VB6 takes 512 too, although FreeFile never gives it (measured 2026-12-15).
 Private Const LAST_NUMBER As Long = 512
 Private Const AHEAD_BYTES As Long = 65536
 Private Const ZONE_WIDTH As Long = 14
+'What Print # writes waits in a buffer of 512 bytes per number, as in VB6 (BufferBytes).
+Private Const BUFFER_BYTES As Long = 512
 
 Private Numbers(1 To 512) As FileNumber
 
@@ -60,9 +65,12 @@ Public Sub FileOpen(ByVal Path As String, ByVal Mode As Long, ByVal Share As Lon
   Numbers(Number).Written = 0
   Numbers(Number).Ended = False
   Numbers(Number).IsUtf8 = False
+  Numbers(Number).PendingCount = 0
   If (Mode = 1) Then
     ReDim Numbers(Number).Ahead(0 To (AHEAD_BYTES - 1)) As Byte
     Numbers(Number).IsUtf8 = IsUtf8File(Number)
+  Else
+    ReDim Numbers(Number).Pending(0 To (BUFFER_BYTES - 1)) As Byte
   End If
   Exit Sub
 Failed:
@@ -102,7 +110,8 @@ Failed:
   Err.Raise Err.Number
 End Function
 
-'Close [#n, ...]: closes the numbers given, or every open one when none is given. A number that is not open, 0
+'Close [#n, ...]: closes the numbers given, or every open one when none is given, after writing what waits in
+'their buffers; a write that fails raises its error after the number is closed (Close without numbers: the first). A number that is not open, 0
 'too, is no error; one below 0 or over 512 is 52 (VB6, measured 2026-12-15; VB6 gives 6 for one past an
 'Integer), text 13, Null 94 (VB6, measured 2026-12-17). The compiler calls it once for each number of a Close
 '(ParseClose), so each is closed as by a Close of its own, as in VB6; given several, it closes them in order up to
@@ -113,11 +122,17 @@ Public Sub FileClose(ParamArray Given() As Variant)
   Dim Index As Long
   Dim Number As Long
   Dim Other As Long
+  Dim Problem As Long
+  Dim First As Long
 
   If (UBound(Given) < LBound(Given)) Then
     For Number = 1 To LAST_NUMBER
-      If (Numbers(Number).Handle <> 0) Then CloseNumber Number
+      If (Numbers(Number).Handle <> 0) Then
+        Problem = CloseNumber(Number)
+        If (First = 0) Then First = Problem
+      End If
     Next Number
+    If (First <> 0) Then Err.Raise First
     Exit Sub
   End If
   For Index = LBound(Given) To UBound(Given)
@@ -128,19 +143,119 @@ Public Sub FileClose(ParamArray Given() As Variant)
     If (Number <> Other) Then Err.Raise Err.Number
     If ((Number < 0) Or (Number > LAST_NUMBER)) Then Err.Raise 52
     If (Number > 0) Then
-      If (Numbers(Number).Handle <> 0) Then CloseNumber Number
+      If (Numbers(Number).Handle <> 0) Then
+        Problem = CloseNumber(Number)
+        If (Problem <> 0) Then Err.Raise Problem
+      End If
     End If
   Next Index
 End Sub
 
-'Closes an open number and frees it.
-Private Sub CloseNumber(ByVal Number As Long)
+'Flush [#n, ...] (UBE's own; owner, 2026-12-17: "introduce a new keyword/function that flush the buffer
+'immediately on command"): writes what waits in the buffers of the numbers given, or of every open one when none
+'is given, to the file at once, as Close would, and leaves them open. The compiler calls it once for each number
+'of a Flush # statement, as for Close; Flush without #, or Flush 1, is an ordinary call of this Sub, so a
+'program's own Flush wins over it. The numbers are checked as Close checks them: one that is not open, or open for
+'Input, is no error; below 0 or over 512 52, text 13, Null 94. A write that fails raises its error (Flush
+'without numbers: the first, after trying every number). It has no error handler, so it leaves Err as it was
+'when it succeeds.
+Public Sub Flush(ParamArray Given() As Variant)
+  Dim Index As Long
+  Dim Number As Long
+  Dim Other As Long
+  Dim Problem As Long
+  Dim First As Long
+
+  If (UBound(Given) < LBound(Given)) Then
+    For Number = 1 To LAST_NUMBER
+      If (Numbers(Number).Handle <> 0) Then
+        Problem = WriteOut(Number)
+        If (First = 0) Then First = Problem
+      End If
+    Next Number
+    If (First <> 0) Then Err.Raise First
+    Exit Sub
+  End If
+  For Index = LBound(Given) To UBound(Given)
+    Number = -1
+    Number = Given(Index)
+    Other = 0
+    Other = Given(Index)
+    If (Number <> Other) Then Err.Raise Err.Number
+    If ((Number < 0) Or (Number > LAST_NUMBER)) Then Err.Raise 52
+    If (Number > 0) Then
+      If (Numbers(Number).Handle <> 0) Then
+        Problem = WriteOut(Number)
+        If (Problem <> 0) Then Err.Raise Problem
+      End If
+    End If
+  Next Index
+End Sub
+
+'Writes out what waits in every open number's buffer when the program ends (the compiler calls it from
+'@ube.program.end when the program opens files), as VB6 does for files left open. Errors are lost: nothing is
+'left to report them to.
+Private Sub FilesEnd()
+  Dim Number As Long
+
+  For Number = 1 To LAST_NUMBER
+    If (Numbers(Number).Handle <> 0) Then Call WriteOut(Number)
+  Next Number
+End Sub
+
+'Writes what waits in an open number's buffer to its file and empties the buffer, also when the write fails.
+'Returns 0, or the VB6 error of the write (PlatformFileWrite).
+Private Function WriteOut(ByVal Number As Long) As Long
+  Dim Count As Long
+
+  Count = Numbers(Number).PendingCount
+  If (Count = 0) Then Exit Function
+  Numbers(Number).PendingCount = 0
+  WriteOut = PlatformFileWrite(Numbers(Number).Handle, VarPtr(Numbers(Number).Pending(0)), Count)
+End Function
+
+'Takes Count bytes at Address for an open number's file, as VB6 does (measured 2026-12-17): they wait in its
+'buffer while they fit there (a full buffer waits too); else the buffer is filled up and written, and what is left
+'is written at once when it is 512 bytes or more, else it waits. VB6 does this for each item and line end of a
+'Print #; UBE for each statement's text (in pieces of 4096 characters, WriteText), so a file read by another
+'program while this one writes it may hold a few bytes more than VB6's would. Returns 0, or the VB6 error of a
+'write that failed (PlatformFileWrite): the bytes it was to write are lost.
+Private Function BufferBytes(ByVal Number As Long, ByVal Address As LongPtr, ByVal Count As Long) As Long
+  Dim Pending As Long
+  Dim Room As Long
+
+  Pending = Numbers(Number).PendingCount
+  If ((Pending + Count) <= BUFFER_BYTES) Then
+    Call PlatformCopy((VarPtr(Numbers(Number).Pending(0)) + Pending), Address, Count)
+    Numbers(Number).PendingCount = (Pending + Count)
+    Exit Function
+  End If
+  Room = (BUFFER_BYTES - Pending)
+  Call PlatformCopy((VarPtr(Numbers(Number).Pending(0)) + Pending), Address, Room)
+  Numbers(Number).PendingCount = 0
+  BufferBytes = PlatformFileWrite(Numbers(Number).Handle, VarPtr(Numbers(Number).Pending(0)), BUFFER_BYTES)
+  If (BufferBytes <> 0) Then Exit Function
+  Address = (Address + Room)
+  Count = (Count - Room)
+  If (Count >= BUFFER_BYTES) Then
+    BufferBytes = PlatformFileWrite(Numbers(Number).Handle, Address, Count)
+  Else
+    Call PlatformCopy(VarPtr(Numbers(Number).Pending(0)), Address, Count)
+    Numbers(Number).PendingCount = Count
+  End If
+End Function
+
+'Closes an open number and frees it, after writing what waits in its buffer. Returns 0, or the VB6 error of that
+'write (the number is closed all the same).
+Private Function CloseNumber(ByVal Number As Long) As Long
+  CloseNumber = WriteOut(Number)
   Call PlatformFileClose(Numbers(Number).Handle)
   Numbers(Number).Handle = 0
   Numbers(Number).Mode = 0
   Numbers(Number).FullPath = ""
   Erase Numbers(Number).Ahead
-End Sub
+  Erase Numbers(Number).Pending
+End Function
 
 'Tells whether Number is an open file's; when it is not, the Public procedures raise 52 (VB6: Bad file name or
 'number). Every raise is in a Public procedure itself: in UBE a raise goes up one level only, so one in a helper
@@ -158,7 +273,8 @@ End Function
 'numbers of Spc and Tab are worked out first, and one that fails (text 13) fails the statement before anything
 'is written; a value that cannot be written (an object without a default member 438, Nothing 91) fails it after
 'the items before it are written, and those after it are not. Without memory (7) nothing is written: the text
-'goes to the file at once, after the items are worked out.
+'is written after the items are worked out, into the number's buffer (BufferBytes), which goes to the file when it
+'is full, at Close, LOF, Flush and the program's end.
 Public Sub FilePrint(ByVal Number As Long, ParamArray Items() As Variant)
   Dim Text As String
   Dim Part As String
@@ -263,7 +379,9 @@ Failed:
 End Function
 
 'Writes Text to an open number's file as UTF-8 (a surrogate without its other half as U+FFFD, the replacement
-'character), in pieces of at most 4096 characters. Returns 0, or the VB6 error when writing failed
+'character), in pieces of at most 4096 characters, through its buffer (BufferBytes) as one write of VB6's: a text of
+'more pieces than one overflows the buffer, which its first piece fills, and VB6 writes the rest of such a write at
+'once, so the pieces after the first are written at once. Returns 0, or the VB6 error when writing failed
 '(PlatformFileWrite).
 Private Function WriteText(ByVal Number As Long, ByRef Text As String) As Long
   Dim Units(0 To 4096) As Integer
@@ -325,7 +443,11 @@ Private Function WriteText(ByVal Number As Long, ByRef Text As String) As Long
       End If
       Index = (Index + 1)
     Loop
-    Problem = PlatformFileWrite(Numbers(Number).Handle, VarPtr(Bytes(0)), Used)
+    If (Done = 0) Then
+      Problem = BufferBytes(Number, VarPtr(Bytes(0)), Used)
+    Else
+      Problem = PlatformFileWrite(Numbers(Number).Handle, VarPtr(Bytes(0)), Used)
+    End If
     If (Problem <> 0) Then
       WriteText = Problem
       Exit Function
@@ -575,9 +697,14 @@ Public Function EOF(ByVal Number As Long) As Boolean
   EOF = (Value < 0)
 End Function
 
-'LOF(<Number>): the size of an open number's file in bytes.
+'LOF(<Number>): the size of an open number's file in bytes, after what waits in its buffer is written, as VB6
+'does (measured 2026-12-17); a write that fails raises its error.
 Public Function LOF(ByVal Number As Long) As LongLong
+  Dim Problem As Long
+
   If Not IsOpenNumber(Number) Then Err.Raise 52
+  Problem = WriteOut(Number)
+  If (Problem <> 0) Then Err.Raise Problem
   LOF = PlatformFileSize(Numbers(Number).Handle)
 End Function
 

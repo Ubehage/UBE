@@ -1,6 +1,6 @@
 ' A copy of arrays nested 150 deep in a Variant that runs out of memory part way (0.0.188: past 64 levels the
 ' copy waits for the outermost one): error 7, the copy keeps what it made and nothing is shared or lost, so
-' freeing both is safe; 20 times within 16 MB. A wrong error is the exit code.
+' freeing both is safe; 20 times within 46 MB (each copy about 18 MB). A wrong error is the exit code.
 Option Explicit
 Dim Depth As Long
 Dim Wrong As Long
@@ -12,7 +12,7 @@ End Sub
 
 Sub Nest(V As Variant)
   Depth = (Depth + 1)
-  V = Array(Empty, String$(20000, "x"))
+  V = Array(Empty, String$(60000, "x"))
   If (Depth < 150) Then Nest V(0)
 End Sub
 

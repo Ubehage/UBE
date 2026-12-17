@@ -412,6 +412,7 @@ Public Const FILE_OPEN As Long = 1
 Public Const FILE_CLOSE As Long = 2
 Public Const FILE_PRINT As Long = 3
 Public Const FILE_LINE_INPUT As Long = 4
+Public Const FILE_FLUSH As Long = 5
 'The most dimensions an array may have (VB6: 60).
 Public Const MAX_DIMENSIONS As Long = 60
 'Bounds of the Dim of a dynamic array (Dim A() As Long): an array whose bounds are set when the program runs
