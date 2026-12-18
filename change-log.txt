@@ -1,5 +1,17 @@
 UBE: list of changes, newest first.
 
+- **0.0.262** (2026-12-19): a ByRef String in a Declare (the owner's choice, 2026-12-18; refused until now).
+  - The DLL gets the address of the String variable, which holds the address of its UTF-16 text (a 0 after it).
+    The DLL may change the text in place. When it points the variable at new text, UBE copies the text found
+    there (0 gives "") and frees the variable's old String; the DLL's memory stays the DLL's. VB6 passes the
+    address of a variable that points at an ANSI copy (measured 2026-12-18).
+  - An element, a record's member: as a variable. An expression goes as a copy, so nothing comes back.
+  - A library without StringTakeUnits (std-lib\Strings.bas, new) gives a message that names it. The check that
+    refused it (IsStringAllowed) is gone: a String is now taken everywhere a type is.
+  - Cases: string-declare-byref (was the refusal; with a Linux version), string-declare-byref-no-leak (200000
+    calls in 32 MB, with an error handler: without one a failed statement is silent, and a library that kept the
+    old Strings still passed), string-declare-byref-library-old.
+
 - **0.0.261** (2026-12-18): a Declare may give a String (the owner's choice, 2026-12-18; refused until now).
   - The address the DLL gives is read as UTF-16 text up to its 0 and copied into a new String; 0 gives "". The
     DLL's memory stays the DLL's: UBE cannot know how it was made. VB6 takes an ANSI BSTR, converts it and frees

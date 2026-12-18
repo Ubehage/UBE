@@ -4191,6 +4191,8 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
   Dim KeptEnd As Long
   Dim CallLine As Long
   Dim Callees As String
+  Dim Takes As String
+  Dim Old As String
 
   If (Unit.Nodes(CallNode).Holder <> 0) Then
     'A procedure of the object a variable holds (X.Run): that object, loaded after the stack check (EmitHeldObject).
@@ -4254,8 +4256,22 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
     If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
     AddTempSlot State, "%c" & CStr(CallNode)
   End If
-  If IsDeclareStringValue(Unit, Procedure) Then
-    'Room for the library's StringFromUnits too, called after it without a check of its own (below).
+  'A Declare's ByRef String: what its variable (or its copy's slot) holds as the call starts, after every argument
+  'is worked out, for its call of StringTakeUnits after it (Takes, its lines; below).
+  Argument = Unit.Nodes(CallNode).FirstChild
+  Do While (Argument <> 0)
+    If IsDeclareStringByRef(Unit, Argument) Then
+      Old = NewTemp(State)
+      AddLine State, "  " & Old & " = load i64, " & State.Values(Argument)
+      AddLine State, "  " & Old & ".at = ptrtoint " & State.Values(Argument) & " to i64"
+      Takes = Takes & vbLf & "  notail call void " & CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringtakeunits"), False) & _
+        "(ptr %ctx, i64 " & Old & ".at, i64 " & Old & ")"
+    End If
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+  If (IsDeclareStringValue(Unit, Procedure) Or (Len(Takes) > 0)) Then
+    'Room for the library's StringFromUnits or StringTakeUnits too, called after it without a check of their own
+    '(below).
     EmitStackCheck Unit, State, Procedure, Name, Prefix, LIBRARY_STACK
   Else
     EmitStackCheck Unit, State, Procedure, Name, Prefix, 0
@@ -4303,6 +4319,10 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
     AddLine State, "  " & EmitCall & " = notail call i64 " & CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfromunits"), False) & "(ptr %ctx, i64 " & Name & ")"
     AddLine State, "  store i64 " & EmitCall & ", ptr %c" & CStr(CallNode)
   End If
+  'A Declare's ByRef String the DLL pointed somewhere new gets a copy of the text there, its old String freed
+  '(StringTakeUnits; also after a failed call, where nothing changed); before the arrays are unlocked and the
+  'copies' slots freed. Its error 7 joins the call's flag.
+  If (Len(Takes) > 0) Then AddLine State, Mid$(Takes, 2)
   If ((Unit.Nodes(CallNode).Kind = NODE_CALL) Or (Unit.Nodes(CallNode).FirstChild <> 0)) Then
     'The arrays whose elements it got are unlocked, also when it left by Err.Raise.
     Argument = Unit.Nodes(CallNode).FirstChild
@@ -4465,8 +4485,9 @@ Private Sub EmitStringArgumentsDone(Unit As SourceUnit, State As EmitState, ByVa
   Loop
 End Sub
 
-'Tells whether an argument (its NODE_ARGUMENT) is for a String parameter of a Declare: always ByVal there (the
-'checks refuse ByRef), passed as the address of the UTF-16 characters (the owner's decision, 2026-12-11).
+'Tells whether an argument (its NODE_ARGUMENT) is for a ByVal String parameter of a Declare, passed as the
+'address of the UTF-16 characters (the owner's decision, 2026-12-11). A ByRef one is passed as for the program's
+'own procedures (the address of the variable, or of a copy's slot), and StringTakeUnits follows (EmitCall).
 Private Function IsDeclareString(Unit As SourceUnit, ByVal Argument As Long) As Boolean
   Dim Parameter As Long
   Dim Procedure As Long
@@ -4474,6 +4495,7 @@ Private Function IsDeclareString(Unit As SourceUnit, ByVal Argument As Long) As 
   Parameter = Unit.Nodes(Argument).Link
   If (Parameter = 0) Then Exit Function
   If (Unit.Nodes(Parameter).Flags <> TYPE_STRING) Then Exit Function
+  If (Unit.Nodes(Parameter).Link = PARAMETER_BYREF) Then Exit Function
   Procedure = Unit.Nodes(Parameter).Parent
   If (Procedure = 0) Then Exit Function
   If (Unit.Nodes(Procedure).LastChild = 0) Then Exit Function
@@ -4487,6 +4509,23 @@ Private Function IsDeclareStringValue(Unit As SourceUnit, ByVal Procedure As Lon
   If (Unit.Nodes(Procedure).LastChild = 0) Then Exit Function
   If (Unit.Nodes(Unit.Nodes(Procedure).LastChild).Kind <> NODE_LIBRARY) Then Exit Function
   IsDeclareStringValue = (Unit.Nodes(Unit.Nodes(Procedure).Link).Flags = TYPE_STRING)
+End Function
+
+'Tells whether an argument (its NODE_ARGUMENT) is for a ByRef String parameter of a Declare: the DLL may point
+'the variable at new text, which StringTakeUnits copies after the call (EmitCall; the owner's choice, 2026-12-18).
+Private Function IsDeclareStringByRef(Unit As SourceUnit, ByVal Argument As Long) As Boolean
+  Dim Parameter As Long
+  Dim Procedure As Long
+
+  If (Unit.Nodes(Argument).Kind <> NODE_ARGUMENT) Then Exit Function
+  Parameter = Unit.Nodes(Argument).Link
+  If (Parameter = 0) Then Exit Function
+  If (Unit.Nodes(Parameter).Flags <> TYPE_STRING) Then Exit Function
+  If (Unit.Nodes(Parameter).Link <> PARAMETER_BYREF) Then Exit Function
+  Procedure = Unit.Nodes(Parameter).Parent
+  If (Procedure = 0) Then Exit Function
+  If (Unit.Nodes(Procedure).LastChild = 0) Then Exit Function
+  IsDeclareStringByRef = (Unit.Nodes(Unit.Nodes(Procedure).LastChild).Kind = NODE_LIBRARY)
 End Function
 
 'Returns the temporary slot that holds the String passed for a String parameter (Argument: its NODE_ARGUMENT,

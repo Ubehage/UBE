@@ -169,6 +169,36 @@ End Function
 'gives a String (the owner's choice, 2026-12-18; VB6 takes an ANSI BSTR). 0, or a 0 first, gives "". The memory
 'at Address stays the DLL's. Without memory: error 7.
 Private Function StringFromUnits(ByVal Address As LongPtr) As LongPtr
+  Dim Failed As Boolean
+
+  StringFromUnits = StringUnitsCopy(Address, Failed)
+  If Failed Then Err.Raise 7
+End Function
+
+'After a call of a DLL with a ByRef String (Place: the address of the String variable; Old: the String it held
+'before the call): when the DLL pointed the variable somewhere new, the variable gets a copy of the UTF-16 text
+'there, up to its first 0 (0 gives ""), and its old String is freed; the DLL's memory stays the DLL's (the
+'owner's choice, 2026-12-18; VB6 passes an ANSI copy). Text the DLL changed in place needs nothing. Without
+'memory: error 7, and the variable keeps its old String.
+Private Sub StringTakeUnits(ByVal Place As LongPtr, ByVal Old As LongPtr)
+  Dim Address As LongPtr
+  Dim Text As LongPtr
+  Dim Failed As Boolean
+
+  Address = PeekLongLong(Place)
+  If (Address = Old) Then Exit Sub
+  Text = StringUnitsCopy(Address, Failed)
+  If Failed Then
+    PokeLongLong Place, Old
+    Err.Raise 7
+  End If
+  PokeLongLong Place, Text
+  StringFree Old
+End Sub
+
+'Does the work of StringFromUnits: returns a new String with the UTF-16 text at Address up to its first 0 (0, or
+'a 0 first, gives 0, the empty String). Without memory: 0, with Failed set.
+Private Function StringUnitsCopy(ByVal Address As LongPtr, ByRef Failed As Boolean) As LongPtr
   Dim Length As LongLong
   Dim Text As LongPtr
 
@@ -178,9 +208,12 @@ Private Function StringFromUnits(ByVal Address As LongPtr) As LongPtr
   Loop
   If (Length = 0) Then Exit Function
   Text = StringMake(Length)
-  If (Text = 0) Then Err.Raise 7
+  If (Text = 0) Then
+    Failed = True
+    Exit Function
+  End If
   Call PlatformCopy(Text, Address, (Length * 2))
-  StringFromUnits = Text
+  StringUnitsCopy = Text
 End Function
 
 'Returns a new String of two joined (VB6: First & Other).
