@@ -1,0 +1,6 @@
+# AddressOf (T42, part 1): a callback on a thread the program did not start (CreateThread; Linux: pthread_create)
+# runs nothing yet and gives 0, never a crash. To change with T42 part 2 (each thread a context of its own).
+compiler-exit = 0
+program-exit = 0
+program-output = output.txt
+linux-source = ProgramLinux.bas

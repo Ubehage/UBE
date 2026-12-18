@@ -106,6 +106,9 @@ Public Const CONTEXT_LAST_HAS_TEXT As Long = 40
 Public Const CONTEXT_LAST_OWNS_TEXT As Long = 41
 Public Const CONTEXT_LAST_TEXT As Long = 48
 Public Const CONTEXT_LAST_WAITING As Long = 56
+'The main thread's stack below its limit that calls never use (STACK_SPARE of modTargetWindows and
+'modTargetLinux): a callback entry that runs this far below the limit still runs on that stack (EmitCallbackEntries).
+Private Const CALLBACK_STACK_SPARE As Long = 1048576
 
 'Errors of a procedure in a DLL (Declare), when it is called the first time (VB6, measured 2026-12-09).
 Private Const ERROR_FILE_NOT_FOUND As Long = 53     'the DLL is not there
@@ -160,6 +163,7 @@ Private Type EmitState
   'Records that hold Strings or dynamic arrays (RecordNeedsRoutines): the Types whose routines the module needs (RecordRoutine), and
   'the places of the procedure being written where a call puts the record its Function returns (EmitCall).
   RecordTypes As String  'their NODE_TYPEs, each with a space after it (a space first)
+  Callbacks As String    'the procedures AddressOf names (T42), whose entries for the system the module needs (CallbackEntry): their nodes, each with a space after it (a space first)
   ArrayCopies As String  'the arrays (Dims or members) whose copy routine the module needs (ArrayCopyRoutine), each with a space after it (a space first)
   ArrayTemps As String   'the Functions' values (Dims) whose arrays wait in temporary slots: each one's release routine (ArrayTempRoutine), each with a space after it (a space first)
   ResultPlaces As String 'each "%r<call>:<NODE_TYPE>" with a space after it (a space first)
@@ -233,6 +237,9 @@ Private FailedUnit As Long
 'The calls @ube.program.end makes after it ends the objects (EmitProgramEnd): the library's FilesEnd when the
 'program opens files (EmitFilesEnd), else nothing.
 Private ProgramEndCalls As String
+'The entries the system calls that a module writes already (CallbackEntry): their names, each with a space after it (a space
+'first), so each procedure has one entry and one address whichever modules name it.
+Private CallbackNames As String
 
 'Returns the LLVM IR of the program's modules and the library's (Units(1 To Count); the library's from
 'FirstLibrary): each module's variables, strings and procedures. Every procedure of the program's modules is
@@ -254,6 +261,7 @@ Public Function EmitProgram(Units() As SourceUnit, ByVal Count As Long, ByVal Fi
 
   FailedUnit = 0
   ProgramEndCalls = ""
+  CallbackNames = " "
   ReDim States(1 To Count) As EmitState
   ReDim Scanned(1 To Count) As Long
   'Without a call of late binding anywhere, no class needs its table of late binding nor the hidden procedures
@@ -367,6 +375,7 @@ Private Sub StartModule(Unit As SourceUnit, State As EmitState)
   State.FirstLibrary = Unit.FirstLibrary
   State.Unrecorded = " "
   State.RecordTypes = " "
+  State.Callbacks = " "
   State.ArrayCopies = " "
   State.ArrayTemps = " "
   'The module's variables, and the Static ones of its procedures, live as long as the program and start at 0;
@@ -482,6 +491,7 @@ Private Function FinishModule(Unit As SourceUnit, State As EmitState, ByRef Uses
   'Before the records' routines: the release of an array of records notes its Type's (RecordRoutine).
   EmitArrayTempRoutines Unit, State
   EmitRecordRoutines Unit, State
+  EmitCallbackEntries Unit, State
   DropUnusedExits State, First
   If State.UsesDivide Then UsesDivide = True
   If State.UsesMemory Then UsesMemory = True
@@ -5439,6 +5449,123 @@ Private Sub EmitRecordRoutines(Unit As SourceUnit, State As EmitState)
   Loop
 End Sub
 
+'Returns the IR name of the entry the system calls for a procedure that AddressOf names (Procedure: its node
+'here, or its copy under a NODE_FOREIGN; T42): named after the procedure in its own module, so it has one
+'address wherever it is named. The first module that names it notes it, and writes it after its procedures
+'(EmitCallbackEntries); the procedure is noted as called now (Refer), while called procedures are still written.
+Private Function CallbackEntry(Unit As SourceUnit, State As EmitState, ByVal Procedure As Long) As String
+  CallbackEntry = CallbackName(Unit, Procedure)
+  If (InStr(CallbackNames, " " & CallbackEntry & " ") = 0) Then
+    CallbackNames = CallbackNames & CallbackEntry & " "
+    State.Callbacks = State.Callbacks & CStr(Procedure) & " "
+    Refer Unit, State, Procedure
+  End If
+End Function
+
+'Returns the IR name of a procedure's entry for the system (CallbackEntry).
+Private Function CallbackName(Unit As SourceUnit, ByVal Procedure As Long) As String
+  CallbackName = "@" & ModulePrefix(Unit, Procedure) & ".cb" & CStr(NumberInModule(Unit, Procedure))
+End Function
+
+'Writes the entries the system calls for the procedures AddressOf names in the module (CallbackEntry; T42). An
+'entry takes the parameters as the system passes them (no context: Windows x64's convention, or System V's on
+'Linux, as the target says), finds the main thread's context (@ube.main.ctx, stored by the start-up code) and
+'calls the procedure with it. A result narrower than 32 bits is widened to 32 (a C BOOL or int reads eax whole;
+'Byte without a sign). Before the call:
+'- the entry must run on the main thread's stack (between the stack limit less its spare and the context, which
+'  is at the top of that stack); a call from another thread gives 0 (or nothing) and runs nothing, until each
+'  thread gets a context of its own (T42 part 2, with T43);
+'- the procedure's frame must fit above the stack limit, else the call is not made, Err and LastError get
+'  error 28 (out of stack space), and the entry gives 0.
+'After the call, an Err.Raise that left the procedure ends there (it was recorded where it was raised): the
+'raising flag is cleared, as a statement's raised exit does, and the error stays in Err and LastError.
+Private Sub EmitCallbackEntries(Unit As SourceUnit, State As EmitState)
+  Dim Start As Long
+  Dim Finish As Long
+  Dim Procedure As Long
+  Dim Name As String
+  Dim Node As Long
+  Dim Parameters As String
+  Dim Arguments As String
+  Dim Returns As String
+  Dim Given As String
+  Dim Zero As String
+  Dim TypeCode As Long
+
+  Start = 2
+  Do While (Start <= Len(State.Callbacks))
+    Finish = InStr(Start, State.Callbacks, " ")
+    If (Finish = 0) Then Exit Do
+    Procedure = CLng(Mid$(State.Callbacks, Start, (Finish - Start)))
+    Start = (Finish + 1)
+    Name = CallbackName(Unit, Procedure)
+    Parameters = ""
+    Arguments = ""
+    Node = Unit.Nodes(Procedure).FirstChild
+    Do While (Node <> 0)
+      If IsParameter(Unit, Node) Then
+        If (Len(Parameters) > 0) Then Parameters = Parameters & ", "
+        Parameters = Parameters & ParameterType(Unit, Node) & " %a" & CStr(Node)
+        Arguments = Arguments & ", " & ParameterType(Unit, Node) & " %a" & CStr(Node)
+      End If
+      Node = Unit.Nodes(Node).NextSibling
+    Loop
+    Returns = ReturnType(Unit, Procedure)
+    Given = Returns
+    TypeCode = 0
+    If (Returns <> "void") Then
+      TypeCode = Unit.Nodes(Unit.Nodes(Procedure).Link).Flags
+      If ((Returns = "i8") Or (Returns = "i16")) Then Given = "i32"
+    End If
+    If ((Given = "float") Or (Given = "double")) Then Zero = "0.0" Else Zero = "0"
+    AddLine State, ""
+    AddLine State, "define internal " & Given & " " & Name & "(" & Parameters & ") noinline {"
+    AddLine State, "entry:"
+    AddLine State, "  %ctx = load ptr, ptr @ube.main.ctx"
+    AddLine State, "  %sp = call ptr @llvm.frameaddress.p0(i32 0)"
+    AddLine State, "  %at = ptrtoint ptr %sp to i64"
+    AddLine State, "  %top = ptrtoint ptr %ctx to i64"
+    AddLine State, "  %limitp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_STACK_LIMIT)
+    AddLine State, "  %limit = load i64, ptr %limitp"
+    AddLine State, "  %bottom = sub i64 %limit, " & CStr(CALLBACK_STACK_SPARE)
+    AddLine State, "  %under = icmp ult i64 %at, %top"
+    AddLine State, "  %over = icmp uge i64 %at, %bottom"
+    AddLine State, "  %main = and i1 %under, %over"
+    AddLine State, "  br i1 %main, label %fits, label %refused"
+    AddLine State, "fits:"
+    AddLine State, "  %frame = load i64, ptr " & FrameName(Unit, Procedure)
+    AddLine State, "  %need = add i64 %limit, %frame"
+    AddLine State, "  %deep = icmp ult i64 %at, %need"
+    AddLine State, "  br i1 %deep, label %stack, label %run"
+    AddLine State, "stack:"
+    EmitSetError State, ERROR_OUT_OF_STACK
+    AddLine State, "  br label %refused"
+    AddLine State, "refused:"
+    If (Given = "void") Then AddLine State, "  ret void" Else AddLine State, "  ret " & Given & " " & Zero
+    AddLine State, "run:"
+    If (Returns = "void") Then
+      AddLine State, "  notail call void " & ProcedureName(Unit, Procedure, TokenIs(Unit, Unit.Nodes(Procedure).Extra, "main")) & "(ptr %ctx" & Arguments & ")"
+    Else
+      AddLine State, "  %value = notail call " & Returns & " " & ProcedureName(Unit, Procedure, TokenIs(Unit, Unit.Nodes(Procedure).Extra, "main")) & "(ptr %ctx" & Arguments & ")"
+    End If
+    AddLine State, "  %raisingp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
+    AddLine State, "  store i8 0, ptr %raisingp"
+    If (Returns = "void") Then
+      AddLine State, "  ret void"
+    ElseIf (Given <> Returns) Then
+      If TypeIsSigned(TypeCode) Then
+        AddLine State, "  %wide = sext " & Returns & " %value to i32"
+      Else
+        AddLine State, "  %wide = zext " & Returns & " %value to i32"
+      End If
+      AddLine State, "  ret i32 %wide"
+    Else
+      AddLine State, "  ret " & Returns & " %value"
+    End If
+    AddLine State, "}"
+  Loop
+End Sub
+
 'Writes, inside a record routine (EmitRecordRoutines), the work on every String of a record (TypeNode) at
 'Base: its String members, the elements of its String arrays, and those of the records and arrays of records
 'it holds, one after the other in loops. IsCopy: copy each (EmitStringCopyInPlace), else free it. A Variant that
@@ -8147,6 +8274,10 @@ Private Sub EmitExpressionPart(Unit As SourceUnit, State As EmitState, ByVal Fir
       Case NODE_VARPTR
         Operation = NewTemp(State)
         AddLine State, "  " & Operation & " = ptrtoint " & State.Values(Unit.Nodes(Node).FirstChild) & " to i64"
+        State.Values(Node) = Operation
+      Case NODE_ADDRESS_OF
+        Operation = NewTemp(State)
+        AddLine State, "  " & Operation & " = ptrtoint ptr " & CallbackEntry(Unit, State, Unit.Nodes(Node).Link) & " to i64"
         State.Values(Node) = Operation
       Case NODE_STRPTR
         'The String variable holds the address of its characters (0 when it is empty). An argument passed as a

@@ -10,6 +10,9 @@ Private Const MAX_CONSTANT_STRING As Long = 1048576   'the most characters a Str
 'number only when it is stored. The text names no document: users do not have LANGUAGE.md.
 Private Const STRING_USES As String = "a String becomes a number only when it is stored in a number variable (N = S). VB6 " & _
   "would read it as a number here when the program runs."
+'What AddressOf's procedure may take and give (CheckAddressOf).
+Private Const CALLBACK_TYPES As String = "A procedure the system calls takes numbers (Byte, Integer, Long, LongLong, LongPtr, Boolean, " & _
+  "Single, Double, Currency, Date) ByVal or ByRef, and Long128s and records of numbers ByRef; a Function gives one of those numbers."
 
 'The variables a procedure has declared so far, found by name: an open-addressing hash table.
 Private Type NameTable
@@ -4918,6 +4921,124 @@ Private Function CheckTypeOf(Unit As SourceUnit, ByVal Node As Long, Kinds() As 
   CheckTypeOf = True
 End Function
 
+'Checks AddressOf <procedure> (Node: NODE_ADDRESS_OF, T42): the name is a Sub or Function of a module of the
+'program (Module1.Name for another module's), not a class's, a Property, a Declare or the library's, and the
+'system can pass its parameters and result: each parameter a number (Byte, Integer, Long, LongLong, LongPtr,
+'Boolean, Single, Double, Currency, Date) ByVal or ByRef, a Long128 ByRef, or a record of numbers ByRef; the
+'result one of those numbers. Links the node to the procedure (Link). Returns False after recording an error.
+Private Function CheckAddressOf(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long) As Boolean
+  Dim Token As Long
+  Dim Found As Long
+  Dim Member As Long
+  Dim Offset As Long
+  Dim Parameter As Long
+  Dim Problem As String
+
+  Token = Unit.Nodes(Node).Extra
+  If (Unit.Nodes(Node).Qualifier <> 0) Then
+    Found = FindPath(Unit, Scope, Unit.Nodes(Node).Qualifier, Token, Member, Offset)
+    If HasError(Unit) Then Exit Function
+    If ((Found <> 0) And (Member <> 0)) Then
+      SetErrorAt Unit, Token, "AddressOf takes a Sub or Function of a module; " & TokenText(Unit, Unit.Nodes(Node).Qualifier) & "." & TokenText(Unit, Token) & _
+        " is a member of an object or record, which has no address the system can call."
+      Exit Function
+    End If
+  Else
+    Found = LookUpProcedure(Unit, Scope, Token)
+    If HasError(Unit) Then Exit Function
+    If (Found = 0) Then
+      If (FindVariable(Unit, Scope, Token) <> 0) Then
+        SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a variable or constant here; AddressOf takes a Sub or Function."
+      ElseIf Not HasError(Unit) Then
+        Call FindProcedure(Unit, Scope, Token)
+      End If
+      Exit Function
+    End If
+  End If
+  If (Found = 0) Then Exit Function
+  If Not IsProcedure(Unit, Found) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is no Sub or Function; AddressOf takes a Sub or Function of a module."
+    Exit Function
+  End If
+  If (Unit.Nodes(Unit.Nodes(Found).Parent).Kind = NODE_CLASS) Or (Unit.IsClass And (Unit.Nodes(Found).Parent = Unit.Root)) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a procedure of a class: it works on an object, so the system cannot call it. " & _
+      "AddressOf takes a Sub or Function of a module."
+    Exit Function
+  End If
+  If (Unit.Nodes(Found).Accessor <> 0) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a Property; AddressOf takes a Sub or Function of a module."
+    Exit Function
+  End If
+  If (Unit.Nodes(Found).LastChild <> 0) Then
+    If (Unit.Nodes(Unit.Nodes(Found).LastChild).Kind = NODE_LIBRARY) Then
+      SetErrorAt Unit, Token, TokenText(Unit, Token) & " is a procedure of a DLL (Declare); AddressOf takes a Sub or Function of the program's own " & _
+        "(VB6: Invalid use of AddressOf operator)."
+      Exit Function
+    End If
+  End If
+  If IsLibraryProcedure(Unit, Found) Then
+    SetErrorAt Unit, Token, TokenText(Unit, Token) & " is part of UBE's library; AddressOf takes a Sub or Function of the program's own."
+    Exit Function
+  End If
+  Parameter = NextParameter(Unit, Unit.Nodes(Found).FirstChild)
+  Do While (Parameter <> 0)
+    If (Unit.Nodes(Parameter).Member <> 0) Then
+      Problem = "its parameter " & TokenText(Unit, Unit.Nodes(Parameter).Token) & " is Optional, and the system passes every parameter"
+    ElseIf IsParamArray(Unit, Parameter) Then
+      Problem = "it takes a ParamArray, which the system cannot pass"
+    Else
+      Problem = CallbackTypeProblem(Unit, Parameter, (Unit.Nodes(Parameter).Link = PARAMETER_BYREF))
+      If (Len(Problem) > 0) Then Problem = "its parameter " & TokenText(Unit, Unit.Nodes(Parameter).Token) & " is " & Problem
+    End If
+    If (Len(Problem) > 0) Then
+      SetErrorAt Unit, Token, TokenText(Unit, Token) & " cannot be called by the system: " & Problem & ". " & CALLBACK_TYPES
+      Exit Function
+    End If
+    Parameter = NextParameter(Unit, Unit.Nodes(Parameter).NextSibling)
+  Loop
+  If (Unit.Nodes(Found).Kind = NODE_FUNCTION) Then
+    Problem = CallbackTypeProblem(Unit, Unit.Nodes(Found).Link, False)
+    If (Len(Problem) > 0) Then
+      SetErrorAt Unit, Token, TokenText(Unit, Token) & " cannot be called by the system: its result is " & Problem & ". " & CALLBACK_TYPES
+      Exit Function
+    End If
+  End If
+  Unit.Nodes(Node).Link = Found
+  CheckAddressOf = True
+End Function
+
+'Returns why the system cannot pass a callback's parameter or result (Dim: its Dim; ByReference: passed by
+'address), as "a String" and so on, or "" when it can (CheckAddressOf).
+Private Function CallbackTypeProblem(Unit As SourceUnit, ByVal Declared As Long, ByVal ByReference As Boolean) As String
+  Dim TypeCode As Long
+
+  If (Unit.Nodes(Declared).Bounds <> 0) Then
+    CallbackTypeProblem = "an array"
+    Exit Function
+  End If
+  TypeCode = Unit.Nodes(Declared).Flags
+  Select Case TypeCode
+    Case TYPE_BYTE, TYPE_INTEGER, TYPE_LONG, TYPE_LONGLONG, TYPE_LONGPTR, TYPE_BOOLEAN, TYPE_SINGLE, TYPE_DOUBLE, TYPE_CURRENCY, TYPE_DATE
+      'A number: as the system passes it.
+    Case TYPE_LONG128
+      If Not ByReference Then CallbackTypeProblem = "a Long128 passed ByVal (only ByRef, as its address)"
+    Case TYPE_RECORD
+      If IsVariantRecord(Unit, Unit.Nodes(Declared).Record) Then
+        CallbackTypeProblem = "a Variant"
+      ElseIf Not ByReference Then
+        CallbackTypeProblem = "a record passed ByVal (only ByRef, as its address)"
+      ElseIf RecordNeedsRoutines(Unit, Unit.Nodes(Declared).Record) Then
+        CallbackTypeProblem = "a record that holds a String, an object or a dynamic array"
+      End If
+    Case TYPE_STRING
+      CallbackTypeProblem = "a String"
+    Case TYPE_OBJECT
+      CallbackTypeProblem = "an object"
+    Case Else
+      CallbackTypeProblem = "of a type the system cannot pass"
+  End Select
+End Function
+
 'Reads a checked expression node that is a Variant whose value is not read yet (IsUnreadVariant) as an object
 '(READ_VARIANT_OBJECT): what it gives becomes VALUE_OBJECT in Kinds. Any other node stays as it is.
 Private Sub ReadAsObject(Unit As SourceUnit, ByVal Node As Long, Kinds() As Long)
@@ -6143,6 +6264,9 @@ Private Function VariantKindOf(Unit As SourceUnit, ByVal First As Long, ByVal To
         End If
       Case NODE_BOOLEAN, NODE_WAS_ERROR, NODE_COMPARE
         Kind = VARIANT_BOOLEAN
+      Case NODE_ADDRESS_OF
+        'A LongPtr (T42; VB6's 32-bit address is a Long).
+        Kind = VARIANT_LONGLONG
       Case NODE_ARRAY_BOUND
         'IsArray of a whole array is a Boolean.
         If (Unit.Nodes(Node).Flags = 2) Then Kind = VARIANT_BOOLEAN
@@ -10843,6 +10967,8 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
         If Not CheckIs(Unit, Node, Kinds) Then Exit Function
       Case NODE_TYPEOF
         If Not CheckTypeOf(Unit, Node, Kinds) Then Exit Function
+      Case NODE_ADDRESS_OF
+        If Not CheckAddressOf(Unit, Scope, Node) Then Exit Function
       Case NODE_MEMBER
         If (Unit.Nodes(Node).Token = Unit.Nodes(Node).Extra) Then
           'A member of the object a Variant gives (Make("x").Thing.Name, A(1).Name for an array of Variants; late

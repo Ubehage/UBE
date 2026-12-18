@@ -1,5 +1,24 @@
 UBE: list of changes, newest first.
 
+- **0.0.244** (2026-12-18): `AddressOf` and callbacks from the system, on Windows and Linux (T42 part 1).
+  - `AddressOf Proc` (or `AddressOf Module1.Proc`) gives the address of a procedure that Windows or Linux can
+    call: EnumWindows, a window procedure, SetTimer through a message loop, qsort and bsearch, and so on. It is a
+    LongPtr and may stand anywhere a LongPtr fits (stored, in a record, in a Variant as a LongLong, compared,
+    passed), where VB6 allows it only as an argument. Before, it was "AddressOf is not supported yet".
+  - The procedure may take numbers ByVal or ByRef, and records of numbers and Long128s ByRef; a Function gives
+    a number. Anything else the system cannot pass (String, Variant, object, array, Optional, ParamArray), a
+    class's procedure, a Property, a Declare, the library's procedures and unknown names are refused when
+    compiling, with the reason.
+  - Errors inside a callback never crash: a statement that fails is skipped, an `Err.Raise` that leaves the
+    procedure ends there and stays in Err and LastError, and a callback whose frame does not fit the stack is
+    not run (error 28). Callbacks may nest.
+  - Callbacks run on the program's own thread. One from another thread runs nothing yet and gives 0, until
+    each thread gets a context of its own (T42 part 2, after the library is made safe for threads, T43).
+  - New cases addressof-types (every parameter and result type, called through Asm the way both systems call),
+    addressof-forms, addressof-errors, addressof-system (Windows' callbacks; Linux: qsort and bsearch),
+    addressof-other-thread and 23 cases of refused forms. The case vb6-addressof now gets the argument count
+    message.
+
 - **0.0.243** (2026-12-17): Print # writes through a buffer as VB6 does, a new `Flush #` statement, faster Sin,
   Cos and Tan, faster Format of text (T41, measured against VB6).
   - What `Print #` writes waits in a buffer of 512 bytes per file and goes to the file when the buffer is full,

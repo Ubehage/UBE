@@ -35,7 +35,8 @@ Public Function LinuxStartupIR(ByVal MainIsFunction As Boolean, ByVal UsesMemory
   Text = Text & "declare i32 @getrlimit(i32, ptr) nounwind" & vbLf
   Text = Text & "declare i32 @setrlimit(i32, ptr) nounwind" & vbLf
   Text = Text & "declare ptr @newlocale(i32, ptr, ptr) nounwind" & vbLf
-  Text = Text & "@ube.locale.name = private unnamed_addr constant [1 x i8] zeroinitializer" & vbLf & vbLf
+  Text = Text & "@ube.locale.name = private unnamed_addr constant [1 x i8] zeroinitializer" & vbLf
+  Text = Text & "@ube.main.ctx = internal global ptr null" & vbLf & vbLf
   Text = Text & "define i32 @ube_main(i32 %argc, ptr %argv, ptr %envp) nounwind {" & vbLf & "entry:" & vbLf
   If UsesMemory Then Text = Text & "  call void @ube.memory.install()" & vbLf
   'RLIMIT_STACK (3): {current, largest}; raised to 64 MB when it is less and the largest allows (else as much as
@@ -69,6 +70,8 @@ Public Function LinuxStartupIR(ByVal MainIsFunction As Boolean, ByVal UsesMemory
   Text = Text & "  %stack.limit = sub i64 %stack.top, %usable" & vbLf
   Text = Text & "  %stack.limitp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_STACK_LIMIT) & vbLf
   Text = Text & "  store i64 %stack.limit, ptr %stack.limitp" & vbLf
+  'The main thread's context, for the entries the system calls (modEmit EmitCallbackEntries, T42).
+  Text = Text & "  store ptr %ctx, ptr @ube.main.ctx" & vbLf
   'Main's frame must fit above the limit too; else the program ends at once with exit code 28 (out of stack
   'space), as on Windows.
   Text = Text & "  %main.frame = load i64, ptr @ube.main.frame" & vbLf

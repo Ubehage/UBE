@@ -215,6 +215,10 @@ Public Const NODE_ASM As Long = 87        'an Asm block (T40), made from the NOD
                                           'the names its instructions use, each a NODE_ARGUMENT right after its NODE_NAME
                                           '(Link = 0), in the order they are written; a variable's argument has Flags =
                                           'ARGUMENT_BY_REFERENCE (its place), a constant's 0 (its value)
+Public Const NODE_ADDRESS_OF As Long = 88 'AddressOf <procedure> (T42): Token = AddressOf, Extra = the procedure's name
+                                          'token, Qualifier = the module's name token (AddressOf Module1.Proc) or 0;
+                                          'Link = the procedure's node (set by the checks): a LongPtr, the address of a
+                                          'routine the system can call (EmitCallbackEntry)
 
 'Numeric of an expression node, set by the checks: what kind of number it gives. 0 is a whole number of type
 'Long or larger (UBE works out every whole number in 64 bits); NUMERIC_SMALL a whole number of type Byte,

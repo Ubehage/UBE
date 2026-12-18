@@ -4029,8 +4029,11 @@ Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
       ElseIf TokenIs(Unit, Token, "typeof") Then
         ParsePrimary = ParseTypeOf(Unit, Depth)
       ElseIf (TokenIs(Unit, Token, "addressof") And (Unit.Tokens(Token + 1).Kind = TOKEN_NAME)) Then
-        'VB6's AddressOf <procedure>, for a Declare's callback.
-        SetErrorAt Unit, Token, "AddressOf is not supported yet."
+        'AddressOf <procedure> or AddressOf <module>.<procedure> (T42): the address of a routine the system can
+        'call; anywhere a LongPtr fits (owner, 2026-12-18), where VB6 allows it only as an argument.
+        ParsePrimary = ParseAddressOf(Unit)
+      ElseIf TokenIs(Unit, Token, "addressof") Then
+        SetErrorAt Unit, Token, "AddressOf needs the name of a Sub or Function after it, as in AddressOf MyProc."
       ElseIf (TokenIs(Unit, Token, "string") And SymbolIs(Unit, (Token + 1), "(")) Then
         'VB6's String(n, S): a call (the checks make it UBE's string function), although String is a keyword.
         ParsePrimary = ParseCall(Unit, Token, Token, Depth)
@@ -4086,6 +4089,32 @@ Private Function ParsePrimary(Unit As SourceUnit, ByVal Depth As Long) As Long
     Case Else
       SetErrorAt Unit, Token, "A value was expected here."
   End Select
+End Function
+
+'Parses AddressOf <procedure> or AddressOf <module>.<procedure>, the cursor on AddressOf (a name follows). Returns
+'its NODE_ADDRESS_OF; the checks find the procedure.
+Private Function ParseAddressOf(Unit As SourceUnit) As Long
+  Dim Token As Long
+  Dim Member As Long
+  Dim Node As Long
+
+  Token = TakeToken(Unit)
+  Member = QualifiedEnd(Unit, Unit.Cursor)
+  If (Member = 0) Then Exit Function
+  If (Member > (Unit.Cursor + 2)) Then
+    SetErrorAt Unit, (Unit.Cursor + 2), "AddressOf takes a Sub or Function, or one of a module written Module1.Name; " & _
+      "a procedure of a class or an object has no address the system can call."
+    Exit Function
+  End If
+  If SymbolIs(Unit, (Member + 1), "(") Then
+    SetErrorAt Unit, (Member + 1), "AddressOf takes the name of a Sub or Function alone, without parentheses or arguments."
+    Exit Function
+  End If
+  Node = AddNode(Unit, NODE_ADDRESS_OF, Token, 0)
+  Unit.Nodes(Node).Extra = Member
+  If (Member <> Unit.Cursor) Then Unit.Nodes(Node).Qualifier = Unit.Cursor
+  Unit.Cursor = (Member + 1)
+  ParseAddressOf = Node
 End Function
 
 'Parses Len(X) or LenB(X), the cursor on Len: X is parsed as any expression (the checks say what it may be)

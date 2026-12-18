@@ -1,0 +1,6 @@
+# AddressOf (T42): a run-time error or Err.Raise in a procedure the system calls never crashes: the statement is
+# skipped, Err.Raise leaves it with what it has, Err and LastError keep the error, a handler works as anywhere;
+# callbacks nest, and endless nesting ends with error 28. Called through Asm (one source for both systems).
+compiler-exit = 0
+program-exit = 0
+program-output = output.txt

@@ -26,7 +26,8 @@ Public Function WindowsStartupIR(ByVal MainIsFunction As Boolean, ByVal UsesMemo
 
   Text = "declare dllimport void @ExitProcess(i32) noreturn nounwind" & vbLf
   Text = Text & "declare dllimport i32 @GetLocaleInfoW(i32, i32, ptr, i32) nounwind" & vbLf
-  Text = Text & "@ube.locale.text = internal global [80 x i16] zeroinitializer" & vbLf & vbLf
+  Text = Text & "@ube.locale.text = internal global [80 x i16] zeroinitializer" & vbLf
+  Text = Text & "@ube.main.ctx = internal global ptr null" & vbLf & vbLf
   Text = Text & "define void @ube_start() noreturn nounwind {" & vbLf & "entry:" & vbLf
   If UsesMemory Then Text = Text & "  %handler = call ptr @AddVectoredExceptionHandler(i32 1, ptr @ube.memory.handler)" & vbLf
   Text = Text & "  %ctx = alloca [64 x i8], align 16" & vbLf
@@ -35,6 +36,8 @@ Public Function WindowsStartupIR(ByVal MainIsFunction As Boolean, ByVal UsesMemo
   Text = Text & "  %stack.limit = sub i64 %stack.top, " & CStr(STACK_SIZE - STACK_SPARE) & vbLf
   Text = Text & "  %stack.limitp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_STACK_LIMIT) & vbLf
   Text = Text & "  store i64 %stack.limit, ptr %stack.limitp" & vbLf
+  'The main thread's context, for the entries the system calls (modEmit EmitCallbackEntries, T42).
+  Text = Text & "  store ptr %ctx, ptr @ube.main.ctx" & vbLf
   'Main's frame must fit above the limit too; else the program ends at once with exit code 28 (out of stack
   'space), as a call that does not fit fails with error 28.
   Text = Text & "  %main.frame = load i64, ptr @ube.main.frame" & vbLf
