@@ -6993,7 +6993,12 @@ Private Function LowerChain(Unit As SourceUnit, Scope As NameScope, ByVal Owner 
     LowerChain = False
     Exit Function
   End If
-  If ((BaseEnd = 0) Or (BaseEnd >= Last)) Then Exit Function
+  If (BaseEnd = 0) Then
+    'No object in front: maybe a Function that returns a record, without parentheses (MakeR.L).
+    LowerChain = LowerRecordCall(Unit, Scope, Owner, Chain, First, Last)
+    Exit Function
+  End If
+  If (BaseEnd >= Last) Then Exit Function
   'A variable's object with one member after it (X.Name, R.First.Name) needs no steps.
   If ((BaseKind <> NODE_CALL) And ((BaseEnd + 2) >= Last)) Then Exit Function
   'Each member before the last gives an object; else the reference's own checks say what is wrong.
@@ -7030,6 +7035,114 @@ Private Function LowerChain(Unit As SourceUnit, Scope As NameScope, ByVal Owner 
     Unit.Nodes(Place).Flags = CALL_TARGET
     Unit.Nodes(Owner).Index = Place
   End If
+End Function
+
+'Makes a reference written with dots that starts with a Function that returns a record, without parentheses
+'(Owner: a NODE_NAME, MakeB.Inner.L, or a NODE_CALL, MakeB.A(2); First to Last its names), what the parser
+'makes of MakeB().Inner.L and MakeB().A(2), as VB6 reads it (measured 2026-12-18): the first reserved node
+'(Chain on, ReserveChain) the call, and the members after it a NODE_MEMBER over the call (the name itself, or
+'for an element the last reserved node, with the element after it). The reserved nodes between are left for
+'the member's own steps (LowerMemberRun), when an object stands in the record. A reference that does not start
+'so is left as it is. Returns False after recording an error.
+Private Function LowerRecordCall(Unit As SourceUnit, Scope As NameScope, ByVal Owner As Long, ByVal Chain As Long, ByVal First As Long, ByVal Last As Long) As Boolean
+  Dim BaseEnd As Long
+  Dim Reserved As Long
+  Dim Member As Long
+  Dim Index As Long
+
+  If ((Unit.Nodes(Owner).Kind <> NODE_NAME) And (Unit.Nodes(Owner).Kind <> NODE_CALL)) Then
+    LowerRecordCall = True
+    Exit Function
+  End If
+  If (FindRecordFunctionBase(Unit, Scope, First, Last, BaseEnd) = 0) Then
+    LowerRecordCall = Not HasError(Unit)
+    Exit Function
+  End If
+  'The nodes reserved for it, from Chain on.
+  Reserved = 0
+  Do While ((Chain + Reserved) < Owner)
+    If (Unit.Nodes(Chain + Reserved).Kind <> NODE_UNUSED) Then Exit Do
+    If (Unit.Nodes(Chain + Reserved).Holder <> Owner) Then Exit Do
+    Reserved = (Reserved + 1)
+  Loop
+  If ((Reserved < 1) Or ((Unit.Nodes(Owner).Kind = NODE_CALL) And (Reserved < 2))) Then
+    SetErrorAt Unit, First, "Internal error: no room for the call of " & TokenText(Unit, BaseEnd) & " (LowerRecordCall)."
+    Exit Function
+  End If
+  'The call, without arguments (CheckCall adds the Optional ones left out, or says which are missing).
+  Unit.Nodes(Chain).Kind = NODE_CALL
+  Unit.Nodes(Chain).Token = BaseEnd
+  If (BaseEnd <> First) Then Unit.Nodes(Chain).Qualifier = First Else Unit.Nodes(Chain).Qualifier = 0
+  Unit.Nodes(Chain).Holder = 0
+  Unit.Nodes(Chain).Flags = 0
+  Unit.Nodes(Chain).Extra = 0
+  SetChildren Unit, Chain, 0, 0
+  If (Unit.Nodes(Owner).Kind = NODE_NAME) Then
+    Member = Owner
+  Else
+    'The element after the members (MakeB.A(2)): the last reserved node is the members, the element its Index.
+    Member = (Chain + Reserved - 1)
+    Unit.Nodes(Member).Holder = 0
+    Unit.Nodes(Member).Flags = 0
+    Unit.Nodes(Member).Index = Owner
+    Unit.Nodes(Owner).Extra = Member
+    Reserved = (Reserved - 1)
+  End If
+  Unit.Nodes(Member).Kind = NODE_MEMBER
+  Unit.Nodes(Member).Token = (BaseEnd + 2)
+  Unit.Nodes(Member).Extra = Last
+  Unit.Nodes(Member).Qualifier = 0
+  Unit.Nodes(Owner).Qualifier = 0
+  SetChildren Unit, Member, Chain, 0
+  Unit.Nodes(Chain).Parent = Member
+  'The nodes between, for the member's own steps.
+  If (Reserved > 1) Then
+    For Index = (Chain + 1) To (Chain + Reserved - 1)
+      Unit.Nodes(Index).Holder = Member
+    Next Index
+    Unit.Nodes(Member).Chain = (Chain + 1)
+  End If
+  LowerRecordCall = True
+End Function
+
+'Finds a Function that returns a record (not a Variant) at the start of a reference written with dots (First to
+'Last, the names every second token), maybe after a module's name (Module2.MakeR.L), with members after it:
+'BaseEnd = its name. A variable of that name wins (VB6: inside MakeR, MakeR.L is its own value). Returns the
+'Function, or 0.
+Private Function FindRecordFunctionBase(Unit As SourceUnit, Scope As NameScope, ByVal First As Long, ByVal Last As Long, ByRef BaseEnd As Long) As Long
+  Dim Found As Long
+  Dim Group As Long
+  Dim Part As Long
+  Dim Value As Long
+
+  BaseEnd = 0
+  If TokenIs(Unit, First, "me") Then Exit Function
+  If (FindVariable(Unit, Scope, First) <> 0) Then Exit Function
+  If HasError(Unit) Then Exit Function
+  Part = First
+  Found = LookUpProcedure(Unit, Scope, First)
+  If HasError(Unit) Then Exit Function
+  If (Found = 0) Then
+    Group = LookUp(Scope.Modules, TokenFolded(Unit, First))
+    If (Group = 0) Then Exit Function
+    Part = (First + 2)
+    If (Part >= Last) Then Exit Function
+    If (Group = Unit.Root) Then
+      Found = LookUp(Scope.Procedures, TokenFolded(Unit, Part))
+    Else
+      Found = LookUp(Scope.Members, TokenFolded(Unit, First) & "." & TokenFolded(Unit, Part))
+    End If
+    If (Found = 0) Then Exit Function
+  End If
+  If (Part >= Last) Then Exit Function
+  If Not IsProcedure(Unit, Found) Then Exit Function
+  If (Unit.Nodes(Found).Kind <> NODE_FUNCTION) Then Exit Function
+  Value = Unit.Nodes(Found).Link
+  If (Value = 0) Then Exit Function
+  If (Unit.Nodes(Value).Flags <> TYPE_RECORD) Then Exit Function
+  If IsVariantRecord(Unit, Unit.Nodes(Value).Record) Then Exit Function
+  BaseEnd = Part
+  FindRecordFunctionBase = Found
 End Function
 
 'Makes a reserved node (Place) the member Part (a name token) of the object Previous gives.

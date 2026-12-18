@@ -1,5 +1,16 @@
 UBE: list of changes, newest first.
 
+- **0.0.254** (2026-12-18): a member of a Function's record without parentheses (WORK-MISSED section 3,
+  item 8).
+  - `MakeR.L`, `MakeB.Inner.L`, `MakeB.A(2)`, `UBound(MakeB.A)`, `Program.MakeR.L`, and through an object the
+    record holds (`MakeP.First.Name`, `MakeP.First.Twice(4)`) call the Function, as `MakeR().L` does, as in VB6
+    (measured); they were refused ("MakeR is a Function here, not a module"). Inside MakeR, `MakeR.L` is still
+    its own value. `MakeS.L` for a Function that needs an argument says so (VB6: Argument not optional).
+  - `MakeB.A(1) = 5` now calls MakeB and the store goes nowhere, as in VB6; the other stores into a Function's
+    record (`MakeR.L = 5`, `MakeR().A(1) = 5`, `MakeS(5).L = 6`) are still refused (WORK-MISSED section 3, item 23).
+  - Cases record-function-member-no-parentheses and record-function-member-object (VB6's output),
+    record-function-member-argument-missing.
+
 - **0.0.253** (2026-12-18): a Function that returns a record, called as a statement (WORK-MISSED section 3,
   item 7).
   - `MakeS 1000`, `Call MakeS(5)`, `MakeS (5)`, `MakeR` and `Call MakeR` run the Function and drop its record,
