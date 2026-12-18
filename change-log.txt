@@ -1,5 +1,12 @@
 UBE: list of changes, newest first.
 
+- **0.0.253** (2026-12-18): a Function that returns a record, called as a statement (WORK-MISSED section 3,
+  item 7).
+  - `MakeS 1000`, `Call MakeS(5)`, `MakeS (5)`, `MakeR` and `Call MakeR` run the Function and drop its record,
+    as VB6 does (measured); they were refused ("a record is no value"). Its Strings and Variants are given
+    back as for any call. `MakeR()` alone stays refused, as in VB6.
+  - Cases record-function-statement (VB6's output) and record-function-statement-memory.
+
 - **0.0.252** (2026-12-18): `Empty` written out where no Variant takes it (WORK-MISSED section 3, item 5).
   - `L = Empty`, `S = Empty`, `A(1) = Empty`, `R.S = Empty`, `TakeLong Empty`, `F = Empty` in a Function,
     `Empty + 1`, `Left$(Empty, 1)`, `If Empty = "" Then` and `Case Empty` work as in VB6 (measured): Empty is

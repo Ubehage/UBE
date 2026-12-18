@@ -2694,6 +2694,13 @@ Private Function CheckRecordUse(Unit As SourceUnit, Scope As NameScope, ByVal No
       If (Unit.Nodes(Node + 1).FirstChild = Node) Then Exit Function
     End If
   End If
+  'A call statement of the Function (MakeS 1000, Call MakeS(5), MakeR): it runs and its record is dropped
+  '(VB6, measured 2026-12-18).
+  If ((Node = Top) And (Unit.Nodes(Node).Flags = 1) And ((Unit.Nodes(Node).Kind = NODE_CALL) Or (Unit.Nodes(Node).Kind = NODE_NAME))) Then
+    If (Unit.Nodes(Node).Link <> 0) Then
+      If (Unit.Nodes(Unit.Nodes(Node).Link).Kind = NODE_FUNCTION) Then Exit Function
+    End If
+  End If
   If (Unit.Nodes(Node).Kind = NODE_MEMBER) Then
     ReportRecordValue Unit, FirstToken(Unit, Unit.Nodes(Node).FirstChild), ReferenceRecord(Unit, Node)
   Else
