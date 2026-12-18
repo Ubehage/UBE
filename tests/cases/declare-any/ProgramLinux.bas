@@ -18,6 +18,7 @@ Sub Main()
   Dim T1 As TP, T2 As TP
   Dim A(3) As Long, C(3) As Long
   Dim Bo As Boolean, Cu As Currency, Dt As Date, W As String
+  Dim V As Variant, VW As Variant
   L1 = 123456
   CopyMemory L2, L1, 4
   Console.WriteLine "a " & L2
@@ -41,6 +42,9 @@ Sub Main()
   D = 1.5
   CopyMemory L2, D, 4
   Console.WriteLine "i " & L2
+  V = 3.25
+  CopyMemory VW, V, 16
+  Console.WriteLine "j " & VW & " " & VarType(VW)
   CopyMemory L2, L1 + 1, 4
   Console.WriteLine "k " & L2
   W = ChrW$(&H6261) & ChrW$(&H6463)

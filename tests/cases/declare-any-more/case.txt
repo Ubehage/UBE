@@ -3,7 +3,8 @@
 # the call); a whole number that is no variable goes ByRef as a LongLong copy (UBE keeps whole numbers in 64
 # bits; VB6 copies a Long and reads past it); a Function's Long and record, a record's member, an element of a
 # dynamic array, a Long128; ByVal before a ByRef Integer (ByVal StrPtr(S), ByVal 0&); an Optional As Any given;
-# a Public Declare of another module.
+# a Public Declare of another module. A Variant ByRef (0.0.260): its address, its VarType in its first 2 bytes and a Long
+# at byte 8, as a 64-bit VARIANT; an expression's copy; an element of a Variant array.
 source = Program.UBE
 compiler-exit = 0
 program-exit = 0

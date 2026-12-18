@@ -10,3 +10,7 @@ big 123456789012345678901234567890
 lenw 2 0
 zero 0
 public 4
+variant 3 70000
+vcopy 70000 3
+vexpr 3
+velem 2

@@ -1,5 +1,19 @@
 UBE: list of changes, newest first.
 
+- **0.0.260** (2026-12-18): a Variant passed ByRef `As Any` to a Declare gives its address, as in VB6 (the
+  owner's choice, 2026-12-18; refused in 0.0.259).
+  - A Variant variable, element or member passes itself; a Variant expression passes a copy. Its 24 bytes are
+    laid out as Windows' 64-bit VARIANT for its VarType (2 bytes at the start) and for whole numbers, Booleans,
+    Doubles, Currency and Dates (at byte 8; whole numbers always as 64 bits). A Single (held as a Double), a
+    String (UBE's own, at byte 16), an object (no COM object) and an array (no SAFEARRAY) are UBE's own, so a
+    DLL that reads those as a VARIANT gets them wrong.
+  - A Variant passed ByVal (declared, or written) is refused with a message that says so; the 0.0.259 message
+    said UBE's Variant was laid out unlike VB6's, which was true only of 32-bit Windows.
+  - Found and fixed with it: a Variant argument for a Declare got the link that the program's own procedures
+    get beside a ByRef Variant, so the DLL got its arguments shifted (a crash; IsLinkedParameter).
+  - Cases: declare-any (VB6's Variant copy), declare-any-more (VarType and number read through the address, an
+    expression's copy, an element), declare-any-variant (ByVal), declare-any-variant-byref-long.
+
 - **0.0.259** (2026-12-18): `As Any` in a Declare, and `ByVal` written before an argument, as VB6 takes them
   (WORK-MISSED section 3, item 14; VB6 measured 2026-12-18).
   - A parameter of a Declare may be `As Any`. ByRef, it takes the address of what is passed: a variable, an

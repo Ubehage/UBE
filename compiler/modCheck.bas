@@ -2599,7 +2599,8 @@ End Function
 
 'Tells whether a parameter (its Dim) takes a variable of a type passed itself (IsLinkedArgument): a ByRef
 'Variant (not ByVal, not a ParamArray) of one of the program's own procedures. Such a parameter gets a link to
-'the variable besides its Variant (modEmit: EmitLinkedStore); the library's procedures only read theirs.
+'the variable besides its Variant (modEmit: EmitLinkedStore); the library's procedures only read theirs, and a
+'DLL's procedure (Declare) gets a Variant passed As Any as its address alone (CheckDeclareArgument).
 Public Function IsLinkedParameter(Unit As SourceUnit, ByVal Parameter As Long) As Boolean
   If (Parameter = 0) Then Exit Function
   If (Unit.Nodes(Parameter).Kind <> NODE_DIM) Then Exit Function
@@ -2609,6 +2610,7 @@ Public Function IsLinkedParameter(Unit As SourceUnit, ByVal Parameter As Long) A
   If (Unit.Nodes(Parameter).Length <> 0) Then Exit Function
   If Not IsVariantRecord(Unit, Unit.Nodes(Parameter).Record) Then Exit Function
   If IsLibraryProcedure(Unit, Unit.Nodes(Parameter).Parent) Then Exit Function
+  If IsDeclareProcedure(Unit, Unit.Nodes(Parameter).Parent) Then Exit Function
   IsLinkedParameter = True
 End Function
 
@@ -8664,9 +8666,9 @@ End Function
 'parameter of its own: a Dim outside the tree (Parent the procedure, Holder the real parameter; kept in the
 'argument's Holder for a call checked again) that the checks after this and the emitter use as its parameter:
 '- ByRef As Any: of the argument's own type. A variable (an element, a member) passes its address, anything else
-'  the address of a copy of its value (AnyCopyType). Not a String (ByVal S passes its characters), a Variant (UBE's
-'  is laid out unlike VB6's), an object or a record with Strings, arrays or objects (a whole array is refused by
-'  the expression's checks).
+'  the address of a copy of its value (AnyCopyType); a Variant too (its 24 bytes; a copy's for an expression). Not a
+'  String (ByVal S passes its characters), an object or a record with Strings, arrays or objects (a whole array is
+'  refused by the expression's checks).
 '- ByVal (declared, or written before the argument): a whole number or a Boolean as a LongPtr; for As Any also a
 '  String, as the address of its UTF-16 characters (the owner's rule for a Declare's Strings, 2026-12-11).
 '- ByVal written before a ByRef parameter of a type: a whole number, which goes as the address (ByVal 0&, ByVal
@@ -8713,10 +8715,21 @@ Private Function CheckDeclareArgument(Unit As SourceUnit, ByVal Argument As Long
     Exit Function
   End If
   If IsUnreadVariant(Unit, Top) Then
-    SetErrorAt Unit, Start, "This is a Variant, which UBE lays out unlike VB6, so a DLL cannot read it; " & Described & " takes it as a type, such as CLng(...) or CStr(...)."
-    Exit Function
-  End If
-  If ((ByValToken <> 0) Or (Unit.Nodes(Parameter).Link = PARAMETER_BYVAL)) Then
+    If Not IsAny Then
+      SetErrorAt Unit, Start, "ByVal before " & Described & ", a ByRef " & TokenText(Unit, Unit.Nodes(Parameter).Extra) & ", passes a whole number as the address; this is a " & _
+        "Variant (CLng(...) reads its value)."
+      Exit Function
+    ElseIf ((ByValToken <> 0) Or (Unit.Nodes(Parameter).Link = PARAMETER_BYVAL)) Then
+      SetErrorAt Unit, Start, "This is a Variant; " & Described & " is passed ByVal, which takes a whole number, a Boolean or a String. Pass the Variant ByRef for " & _
+        "its address, or its value as a type, such as CLng(...) or CStr(...)."
+      Exit Function
+    End If
+    'ByRef As Any: the Variant's own address (a copy's for an expression; CheckVariantArgument), its 24 bytes laid
+    'out as a 64-bit VARIANT for its VarType and numbers (the owner, 2026-12-18; LANGUAGE.md).
+    Passing = PARAMETER_BYREF
+    TypeCode = TYPE_RECORD
+    Record = FindVariantRecord(Unit)
+  ElseIf ((ByValToken <> 0) Or (Unit.Nodes(Parameter).Link = PARAMETER_BYVAL)) Then
     'Passed ByVal: a whole number or Boolean as a LongPtr, a String's characters.
     Passing = PARAMETER_BYVAL
     If (Kinds(Top) = VALUE_STRING) Then

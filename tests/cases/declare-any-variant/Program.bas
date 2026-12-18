@@ -9,6 +9,7 @@ Sub Plain(X As Long)
 End Sub
 
 Sub Main()
-  Dim V As Variant, W As Variant
-  CopyMemory W, V, 16
+  Dim V As Variant
+  Console.Show
+  Console.WriteLine CStr(lstrlenW(V))
 End Sub

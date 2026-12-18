@@ -53,4 +53,16 @@ Sub Main()
   L = 9
   PublicCopy L, 4&, 4
   Console.WriteLine "public " & L
+  Dim V As Variant, VW As Variant, VA(2) As Variant, I As Integer
+  V = 70000&
+  CopyMemory I, V, 2
+  CopyMemory LL, ByVal (VarPtr(V) + 8), 8
+  Console.WriteLine "variant " & I & " " & LL
+  CopyMemory VW, V, 16
+  Console.WriteLine "vcopy " & VW & " " & VarType(VW)
+  CopyMemory I, V + 1, 2
+  Console.WriteLine "vexpr " & I
+  VA(1) = 5
+  CopyMemory L, VA(1), 4
+  Console.WriteLine "velem " & L
 End Sub
