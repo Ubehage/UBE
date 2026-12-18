@@ -8720,6 +8720,16 @@ Private Function EmitStoreExpression(Unit As SourceUnit, State As EmitState, ByV
       End If
     End If
   End If
+  If ((Inner = 0) And Not LeaveTarget) Then
+    If IsValueFirstStore(Unit, Statement) Then
+      'A Variant element or member (VA(I) = X, T(I).V = X, MakeQ().V = X): VB6 works out the value first, then
+      'the target's indexes and calls (measured 2026-12-18; owner, 2026-12-18: like VB6). An index outside the
+      'bounds is error 9 after the value.
+      EmitExpressionPart Unit, State, (Target + 1), Value, Value, Prefix
+      EmitExpressionPart Unit, State, First, Target, Value, Prefix
+      Exit Function
+    End If
+  End If
   If ((Inner < First) Or (Target > Value)) Then
     EmitExpression Unit, State, First, Value, Prefix
     Exit Function
@@ -8749,6 +8759,24 @@ Private Function EmitStoreExpression(Unit As SourceUnit, State As EmitState, ByV
   End If
   EmitStoredTarget Unit, State, Target, Value, Prefix
   EmitNodeConversion Unit, State, Value, Value, Prefix
+End Function
+
+'Tells whether a store (Statement: an assignment, not a Set) works out its value before its target: a Variant
+'that is an array's element or a record's member, with indexes or a call to work out (VA(I) = X, R.VA(I) = X,
+'T(I).V = X, MakeQ.V = X; VB6, measured 2026-12-18). Not a field of an object (HA(I).V = X) nor an element of
+'the array a Variant holds (VH(I) = X), which VB6 works out after their target, as any other store.
+Private Function IsValueFirstStore(Unit As SourceUnit, ByVal Statement As Long) As Boolean
+  Dim Target As Long
+
+  Target = Unit.Nodes(Statement).Index
+  If (Target = 0) Then Exit Function
+  If ((Unit.Nodes(Target).Kind <> NODE_INDEX) And (Unit.Nodes(Target).Kind <> NODE_MEMBER)) Then Exit Function
+  If (Unit.Nodes(Target).Holder <> 0) Then Exit Function
+  If IsClassMember(Unit, Unit.Nodes(Statement).Member) Then Exit Function
+  If IsClassMember(Unit, Unit.Nodes(Target).Member) Then Exit Function
+  If ((Unit.Nodes(Statement).Flags > Target) Or (Target >= Unit.Nodes(Statement).Extra)) Then Exit Function
+  If (ReferenceType(Unit, Statement) <> TYPE_RECORD) Then Exit Function
+  IsValueFirstStore = IsVariantRecord(Unit, ReferenceRecord(Unit, Statement))
 End Function
 
 'Finds the element of the array a call gives that a store's value goes into (Target: the NODE_INDEX, its
