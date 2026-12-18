@@ -11973,11 +11973,19 @@ End Function
 'as in VB6. Its expression may use numbers, True, False, strings in quotes and constants: those above it in
 'its procedure or module, and Public ones of other modules. Strings may be joined (&, also with numbers and
 'Booleans as a program joins them; + of two Strings) and compared, nothing else (VB6, measured 2026-12-09); a
-'String's value is "$" and its UTF-16 characters (IsConstantString). When one of those has no value yet, the
-'constant is left without one (EvaluateConstants tries again). Returns False after recording an error.
+'String's value is "$" and its UTF-16 characters (IsConstantString). The default of an Optional parameter may
+'also call some built-in functions, and use Len (ConstantCall). A constant without a type gets the type a program
+'gives its value in a Variant (VariantKindOf; VB6 types it the same way, measured 2026-12-18): a number written
+'with a type character that type (5& a Long), a typed constant its type, Booleans joined by Not, And and the like
+'a Boolean, a whole number the largest type of its operands; one that does not fit it, the next larger that holds
+'it (VB6 refuses it: Overflow). When one of those has no value yet, the constant is left without one
+'(EvaluateConstants tries again). Returns False after recording an error.
 Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal Constant As Long) As Boolean
   Dim Values() As String
   Dim Kinds() As Long
+  Dim Types() As Long
+  Dim LeftType As Long
+  Dim RightType As Long
   Dim Top As Long
   Dim Node As Long
   Dim Found As Long
@@ -12007,8 +12015,10 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
   End If
   Top = Unit.Nodes(Constant).Extra
   For Node = (Constant + 1) To Top
-    'Len and VarPtr come after their variable; they are the reason, not the variable.
+    'Len and VarPtr come after their variable; they are the reason, not the variable. A default may use Len
+    'of a String (VB6, measured 2026-12-18).
     IsReason = (Unit.Nodes(Node).Kind = NODE_LEN)
+    If IsReason Then IsReason = Not IsDefaultValue(Unit, Constant)
     If (Unit.Nodes(Node).Kind = NODE_CALL) Then IsReason = ((MemoryKind(Unit, Unit.Nodes(Node).Token, TypeCode) = NODE_VARPTR) Or (MemoryKind(Unit, Unit.Nodes(Node).Token, TypeCode) = NODE_STRPTR))
     If IsReason Then
       SetErrorAt Unit, Unit.Nodes(Node).Token, ValueOwner(Unit, Constant, True) & " cannot use " & TokenText(Unit, Unit.Nodes(Node).Token) & _
@@ -12019,6 +12029,7 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
   ReDim Values((Constant + 1) To Top) As String
   ReDim Kinds((Constant + 1) To Top) As Long
   ReDim Numerics((Constant + 1) To Top) As Long
+  ReDim Types((Constant + 1) To Top) As Long
   For Node = (Constant + 1) To Top
     LeftValue = ""
     RightValue = ""
@@ -12026,15 +12037,19 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
     RightKind = VALUE_NUMBER
     LeftNumeric = 0
     RightNumeric = 0
+    LeftType = 0
+    RightType = 0
     If (Unit.Nodes(Node).FirstChild <> 0) Then
       LeftValue = Values(Unit.Nodes(Node).FirstChild)
       LeftKind = Kinds(Unit.Nodes(Node).FirstChild)
       LeftNumeric = Numerics(Unit.Nodes(Node).FirstChild)
+      LeftType = Types(Unit.Nodes(Node).FirstChild)
     End If
     If (Unit.Nodes(Node).LastChild <> 0) Then
       RightValue = Values(Unit.Nodes(Node).LastChild)
       RightKind = Kinds(Unit.Nodes(Node).LastChild)
       RightNumeric = Numerics(Unit.Nodes(Node).LastChild)
+      RightType = Types(Unit.Nodes(Node).LastChild)
     End If
     Kinds(Node) = VALUE_NUMBER
     'A Single, Double (its value: its bits, FloatBits) or Currency (its 1/10000ths) is rounded to a whole number
@@ -12079,7 +12094,8 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
       'Only &, + and comparisons take a String here (VB6: Type mismatch for the others).
       If (LeftKind = VALUE_STRING) Then Wrong = Unit.Nodes(Node).FirstChild Else Wrong = Unit.Nodes(Node).LastChild
       Select Case Unit.Nodes(Node).Kind
-        Case NODE_CONCAT
+        Case NODE_CONCAT, NODE_ARGUMENT, NODE_CALL, NODE_LEN
+          'A call and Len take their String themselves (ConstantCall).
         Case NODE_ADD
           If ((LeftKind <> VALUE_STRING) Or (RightKind <> VALUE_STRING)) Then
             SetErrorAt Unit, ExpressionStart(Unit, Wrong), "+ of a String and a number is refused (VB6: Type mismatch). Join them with & " & _
@@ -12146,6 +12162,7 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
         Values(Node) = WholeFromDecimal(Text, Overflow)
         If (Code = TYPE_INTEGER) Then Numeric = NUMERIC_SMALL
         If (Code = TYPE_LONG128) Then Numeric = TYPE_LONG128
+        Types(Node) = Code
       Case NODE_FLOAT
         If IsCurrencyText(TokenText(Unit, Unit.Nodes(Node).Token)) Then
           'Its 1/10000ths (the lexer checked that it fits).
@@ -12168,6 +12185,7 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
         Values(Node) = WholeFromBoolean(Unit.Nodes(Node).Flags <> 0)
         Kinds(Node) = VALUE_BOOLEAN
         Numeric = NUMERIC_SMALL
+        Types(Node) = TYPE_BOOLEAN
       Case NODE_NAME
         Found = FindConstant(Unit, Scope, Constant, Node)
         If (Found = 0) Then Exit Function
@@ -12185,6 +12203,7 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
           Kinds(Node) = VALUE_BOOLEAN
         End If
         Numeric = NumericOfType(Unit.Nodes(Found).Flags)
+        Types(Node) = WholeTypeOf(Unit.Nodes(Found).Flags)
       Case NODE_STRING
         Values(Node) = StringTokenValue(Unit, Unit.Nodes(Node).Token)
         Kinds(Node) = VALUE_STRING
@@ -12208,11 +12227,31 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
         Kinds(Node) = VALUE_STRING
         If Not IsConstantLengthFine(Unit, Constant, Values(Node)) Then Exit Function
       Case NODE_ARGUMENT
-        'Its call is refused below.
+        'An argument of a call: its value, which the call takes (ConstantCall checks how it is written).
+        Values(Node) = LeftValue
+        Kinds(Node) = LeftKind
+        Numeric = LeftNumeric
+        Types(Node) = LeftType
       Case NODE_CALL
-        SetErrorAt Unit, Unit.Nodes(Node).Token, ValueOwner(Unit, Constant, True) & " cannot call " & TokenText(Unit, Unit.Nodes(Node).Token) & _
-          "; it can only use numbers and other constants (VB6: Constant expression required)."
-        Exit Function
+        If Not ConstantCall(Unit, Scope, Constant, Node, LeftValue, LeftKind, LeftNumeric, LeftType) Then Exit Function
+        Values(Node) = LeftValue
+        Kinds(Node) = LeftKind
+        Numeric = LeftNumeric
+        Types(Node) = LeftType
+      Case NODE_LEN
+        'In a default (the first loop refused it elsewhere): Len or LenB of a String, a Long (VB6, measured
+        '2026-12-18). Of a number VB6 says what a program's Len of a value says: no variable.
+        If (LeftKind <> VALUE_STRING) Then
+          SetErrorAt Unit, ExpressionStart(Unit, Unit.Nodes(Node).FirstChild), TokenText(Unit, Unit.Nodes(Node).Token) & " in a default value " & _
+            "takes a String; this is a number (VB6: Variable required - can't assign to this expression)."
+          Exit Function
+        End If
+        If (Unit.Nodes(Node).Flags = 1) Then
+          Values(Node) = WholeFromDecimal(CStr(((Len(LeftValue) - 1) * 2)), Overflow)
+        Else
+          Values(Node) = WholeFromDecimal(CStr((Len(LeftValue) - 1)), Overflow)
+        End If
+        Types(Node) = TYPE_LONG
       Case NODE_NEGATE
         If IsFloatType(Numeric) Then
           Values(Node) = FloatNegate(LeftValue)
@@ -12291,6 +12330,23 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
         Exit Function
     End Select
     Numerics(Node) = Numeric
+    'The type a whole number or Boolean gets, as VariantKindOf gives it in a program (0: none of those).
+    Select Case Unit.Nodes(Node).Kind
+      Case NODE_COMPARE
+        Types(Node) = TYPE_BOOLEAN
+      Case NODE_NOT
+        Types(Node) = LeftType
+      Case NODE_AND, NODE_OR, NODE_XOR, NODE_EQV, NODE_IMP
+        If ((LeftType = TYPE_BOOLEAN) And (RightType = TYPE_BOOLEAN)) Then
+          Types(Node) = TYPE_BOOLEAN
+        Else
+          Types(Node) = LargerWholeType(LeftType, RightType)
+        End If
+      Case NODE_NEGATE
+        Types(Node) = LargerWholeType(LeftType, TYPE_INTEGER)
+      Case NODE_ADD, NODE_SUBTRACT, NODE_MULTIPLY, NODE_INT_DIVIDE, NODE_MOD
+        Types(Node) = LargerWholeType(LeftType, RightType)
+    End Select
     If ((Numeric = TYPE_DATE) And (Unit.Nodes(Node).Kind <> NODE_FLOAT) And (Unit.Nodes(Node).Kind <> NODE_NAME)) Then
       If Not IsConstantDateFine(Unit, Constant, Node, Values(Node)) Then Exit Function
     End If
@@ -12412,16 +12468,15 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
     Exit Function
   End If
   If (TypeCode = TYPE_NONE) Then
-    If ((Unit.Nodes(Top).Kind = NODE_COMPARE) Or (Unit.Nodes(Top).Kind = NODE_BOOLEAN)) Then
-      TypeCode = TYPE_BOOLEAN
-    ElseIf WholeIsBetween(Values(Top), TypeSmallest(TYPE_INTEGER), TypeLargest(TYPE_INTEGER)) Then
-      TypeCode = TYPE_INTEGER
-    ElseIf WholeIsBetween(Values(Top), TypeSmallest(TYPE_LONG), TypeLargest(TYPE_LONG)) Then
-      TypeCode = TYPE_LONG
-    ElseIf WholeIsBetween(Values(Top), TypeSmallest(TYPE_LONGLONG), TypeLargest(TYPE_LONGLONG)) Then
-      TypeCode = TYPE_LONGLONG
-    Else
-      TypeCode = TYPE_LONG128
+    'The type of its value (Types), or the next larger one that holds it, as a program stores it into a Variant
+    '(VB6: Overflow when compiling, Const K = 32767 + 1).
+    TypeCode = Types(Top)
+    If (TypeCode = 0) Then TypeCode = TYPE_LONG
+    If (TypeCode <> TYPE_BOOLEAN) Then
+      Do While (TypeCode <> TYPE_LONG128)
+        If WholeIsBetween(Values(Top), TypeSmallest(TypeCode), TypeLargest(TypeCode)) Then Exit Do
+        TypeCode = NextWholeType(TypeCode)
+      Loop
     End If
   End If
   If (TypeCode = TYPE_BOOLEAN) Then
@@ -12438,6 +12493,271 @@ Private Function EvaluateConstant(Unit As SourceUnit, Scope As NameScope, ByVal 
   Unit.Nodes(Constant).Flags = TypeCode
   Unit.Nodes(Constant).Value = Values(Top)
   EvaluateConstant = True
+End Function
+
+'Works out a call (Node, a NODE_CALL) in the default of an Optional parameter as a program would. VB6 lets a
+'default call Abs, CBool, CByte, CCur, CDate, CDbl, CInt, CLng, CSng, CStr, CVar, CVErr, Fix, Int and Sgn (and
+'use Len and LenB, NODE_LEN), with one argument written in order that is constant itself; it refuses every other
+'function, and every function in a constant's value (Constant expression required; measured 2026-12-18). UBE has
+'no CVErr yet. A Function of the program named like one of them is no built-in function. The results are those
+'of the program (Math.bas): a conversion's value, Abs, Fix and Int of a whole number keep its type (a Boolean's
+'an Integer), Sgn is an Integer, a Date stays a Date; text is read as a program reads it (ConstantFromText; CDate
+'as ISO). Value, Kind, Numeric and TypeCode (the type of a whole number or Boolean, EvaluateConstant's Types)
+'come in as the argument's and go out as the result's. Returns False after recording an error.
+Private Function ConstantCall(Unit As SourceUnit, Scope As NameScope, ByVal Constant As Long, ByVal Node As Long, ByRef Value As String, _
+    ByRef Kind As Long, ByRef Numeric As Long, ByRef TypeCode As Long) As Boolean
+  Dim Name As String
+  Dim Allowed As Boolean
+  Dim Found As Long
+  Dim Argument As Long
+  Dim Written As Long
+  Dim Text As String
+  Dim Wanted As Long
+  Dim Whole As String
+  Dim Quotient As String
+  Dim Remainder As String
+  Dim Failed As Boolean
+  Dim Overflow As Boolean
+  Dim Sign As Long
+  Dim Zero As String
+
+  Name = TokenFolded(Unit, Unit.Nodes(Node).Token)
+  Select Case Name
+    Case "abs", "cbool", "cbyte", "ccur", "cdate", "cdbl", "cint", "clng", "csng", "cstr", "cvar", "cverr", "fix", "int", "sgn"
+      Allowed = (IsDefaultValue(Unit, Constant) And (Unit.Nodes(Node).Qualifier = 0))
+  End Select
+  If Allowed Then
+    'A variable or a procedure of the program by that name is the program's own.
+    Found = FindVariable(Unit, Scope, Unit.Nodes(Node).Token)
+    If HasError(Unit) Then Exit Function
+    If (Found = 0) Then
+      Found = LookUpProcedure(Unit, Scope, Unit.Nodes(Node).Token)
+      If HasError(Unit) Then Exit Function
+      If (Found <> 0) Then
+        If IsLibraryProcedure(Unit, Found) Then Found = 0
+      End If
+    End If
+    Allowed = (Found = 0)
+  End If
+  If Not Allowed Then
+    SetErrorAt Unit, Unit.Nodes(Node).Token, ValueOwner(Unit, Constant, True) & " cannot call " & TokenText(Unit, Unit.Nodes(Node).Token) & _
+      "; it can only use numbers and other constants (VB6: Constant expression required)."
+    Exit Function
+  End If
+  If (Name = "cverr") Then
+    SetErrorAt Unit, Unit.Nodes(Node).Token, """" & TokenText(Unit, Unit.Nodes(Node).Token) & """ is part of VB6 but not supported by UBE yet."
+    Exit Function
+  End If
+  Argument = Unit.Nodes(Node).FirstChild
+  If (Argument <> 0) Then
+    If (Unit.Nodes(Argument).Qualifier <> 0) Then
+      SetErrorAt Unit, Unit.Nodes(Argument).Qualifier, TokenText(Unit, Unit.Nodes(Node).Token) & " in a default value takes its argument only in " & _
+        "order; VB6 does not let it be named there (VB6: Expected: )). Write " & TokenText(Unit, Unit.Nodes(Node).Token) & "(X)."
+      Exit Function
+    End If
+    Written = Unit.Nodes(Argument).FirstChild
+  End If
+  If ((Written = 0) Or (Argument <> Unit.Nodes(Node).LastChild)) Then
+    SetErrorAt Unit, Unit.Nodes(Node).Token, TokenText(Unit, Unit.Nodes(Node).Token) & " takes 1 argument."
+    Exit Function
+  End If
+  Zero = FloatFromDecimal("0", False)
+  If ((Kind = VALUE_STRING) And (Name <> "cstr") And (Name <> "cvar")) Then
+    'Text: read as a program reads it into the type the function takes (Abs, Fix, Int and Sgn a Double).
+    Text = Mid$(Value, 2)
+    If (Name = "cdate") Then
+      If Not DateTextBits(Text, Value) Then
+        SetErrorAt Unit, ExpressionStart(Unit, Written), "The text """ & Shortened(Text) & """ in " & ValueOwner(Unit, Constant, False) & _
+          " is no date: a date is read as ISO (""2026-12-11"", maybe with a time ""14:30:05""), or a time alone (VB6: Type mismatch)."
+        Exit Function
+      End If
+      Kind = VALUE_NUMBER
+      Numeric = TYPE_DATE
+      TypeCode = 0
+      ConstantCall = True
+      Exit Function
+    End If
+    Select Case Name
+      Case "cbool"
+        Wanted = TYPE_BOOLEAN
+      Case "cbyte"
+        Wanted = TYPE_BYTE
+      Case "ccur"
+        Wanted = TYPE_CURRENCY
+      Case "cint"
+        Wanted = TYPE_INTEGER
+      Case "clng"
+        Wanted = TYPE_LONG
+      Case "csng"
+        Wanted = TYPE_SINGLE
+      Case Else
+        Wanted = TYPE_DOUBLE
+    End Select
+    If Not ConstantFromText(Unit, Constant, Written, Text, Wanted, Value, Numeric, Kind) Then Exit Function
+    If (Kind = VALUE_BOOLEAN) Then TypeCode = TYPE_BOOLEAN Else TypeCode = TYPE_LONGLONG
+  End If
+  Select Case Name
+    Case "cvar"
+      'The value itself.
+    Case "cstr"
+      If (Kind <> VALUE_STRING) Then
+        Value = ConstantNumberText(Value, Numeric, Kind)
+        Kind = VALUE_STRING
+        Numeric = 0
+        TypeCode = 0
+      End If
+    Case "cbool"
+      If IsFloatType(Numeric) Then
+        Value = WholeFromBoolean(Not FloatIsZero(Value))
+      Else
+        Value = WholeFromBoolean(Not WholeIsZero(Value))
+      End If
+      Kind = VALUE_BOOLEAN
+      Numeric = NUMERIC_SMALL
+      TypeCode = TYPE_BOOLEAN
+    Case "cbyte", "cint", "clng"
+      'Rounded half to even, as a program does; True is 255 in a Byte (LANGUAGE.md).
+      If IsFloatType(Numeric) Then
+        If Not ConstantWhole(Unit, Constant, Written, Value) Then Exit Function
+      ElseIf (Numeric = TYPE_CURRENCY) Then
+        Value = CurrencyRounded(Value)
+      End If
+      If (Name = "cbyte") Then
+        Wanted = TYPE_BYTE
+        If ((Kind = VALUE_BOOLEAN) And Not WholeIsZero(Value)) Then Value = WholeFromDecimal("255", Overflow)
+      ElseIf (Name = "cint") Then
+        Wanted = TYPE_INTEGER
+      Else
+        Wanted = TYPE_LONG
+      End If
+      If Not WholeIsBetween(Value, TypeSmallest(Wanted), TypeLargest(Wanted)) Then
+        SetErrorAt Unit, Unit.Nodes(Node).Token, TokenText(Unit, Unit.Nodes(Node).Token) & " of " & Shortened(WholeToDecimal(Value)) & _
+          " does not fit in " & TypeTitle(Wanted, True) & " (" & TypeSmallest(Wanted) & " to " & TypeLargest(Wanted) & ") in " & _
+          ValueOwner(Unit, Constant, False) & " (VB6: Overflow)."
+        Exit Function
+      End If
+      Kind = VALUE_NUMBER
+      If (Wanted = TYPE_LONG) Then Numeric = 0 Else Numeric = NUMERIC_SMALL
+      TypeCode = Wanted
+    Case "cdbl", "csng", "cdate"
+      If (Name = "csng") Then Wanted = TYPE_SINGLE Else Wanted = TYPE_DOUBLE
+      If (Numeric = TYPE_DATE) Then Numeric = TYPE_DOUBLE
+      If Not ConstantFloat(Unit, Constant, Written, Value, Numeric, Wanted) Then Exit Function
+      If (Name = "cdate") Then Numeric = TYPE_DATE Else Numeric = Wanted
+      Kind = VALUE_NUMBER
+      TypeCode = 0
+    Case "ccur"
+      If Not ConstantCurrency(Unit, Constant, Written, Value, Numeric) Then Exit Function
+      Kind = VALUE_NUMBER
+      Numeric = TYPE_CURRENCY
+      TypeCode = 0
+    Case "sgn"
+      If IsFloatType(Numeric) Then
+        Sign = FloatCompare(Value, Zero)
+      Else
+        Sign = WholeCompare(Value, WholeZero())
+      End If
+      Value = WholeFromDecimal(CStr(Sign), Overflow)
+      Kind = VALUE_NUMBER
+      Numeric = NUMERIC_SMALL
+      TypeCode = TYPE_INTEGER
+    Case "abs"
+      If IsFloatType(Numeric) Then
+        If (FloatCompare(Value, Zero) < 0) Then Value = FloatNegate(Value)
+      ElseIf (Numeric = TYPE_CURRENCY) Then
+        If WholeIsNegative(Value) Then
+          If Not ConstantCurrencyStep(Unit, Constant, Node, "-", WholeZero(), Value, Value) Then Exit Function
+        End If
+      ElseIf WholeIsNegative(Value) Then
+        Value = WholeNegate(Value, Overflow)
+        'The smallest LongLong has no positive counterpart (Math's Abs: error 6).
+        If (Numeric <> TYPE_LONG128) Then Overflow = (Overflow Or Not WholeIsBetween(Value, TypeSmallest(TYPE_LONGLONG), TypeLargest(TYPE_LONGLONG)))
+        If Overflow Then
+          SetErrorAt Unit, Unit.Nodes(Node).Token, "The value of " & ConstantTitle(Unit, Constant) & " is too large: it goes beyond 64 bits " & _
+            "(128 with a Long128) while it is worked out (VB6: Overflow)."
+          Exit Function
+        End If
+      End If
+      Kind = VALUE_NUMBER
+      If (TypeCode = TYPE_BOOLEAN) Then TypeCode = TYPE_INTEGER
+    Case "fix", "int"
+      If IsFloatType(Numeric) Then
+        'Cut toward 0 as Math's FixDouble does (-0.5 is -0); Int then one lower below a fraction. From 2^64 up the
+        'number has no fraction.
+        If FloatTruncatedToDecimal(Value, Text) Then
+          Whole = FloatFromDecimal(Text, (Numeric = TYPE_SINGLE))
+          If ((Text = "0") And (FloatCompare(Value, Zero) < 0)) Then Whole = FloatNegate(Zero)
+          If ((Name = "int") And (FloatCompare(Value, Whole) < 0)) Then
+            Call FloatArithmetic("-", Whole, FloatFromDecimal("1", False), (Numeric = TYPE_SINGLE), Whole)
+          End If
+          Value = Whole
+        End If
+      ElseIf (Numeric = TYPE_CURRENCY) Then
+        'Its 1/10000ths without the rest, as Math's FixCurrency and IntCurrency.
+        WholeDivide Value, WholeFromDecimal("10000", Overflow), Quotient, Remainder, Failed, Overflow
+        Value = WholeSubtract(Value, Remainder, Overflow)
+        If ((Name = "int") And WholeIsNegative(Remainder)) Then Value = WholeSubtract(Value, WholeFromDecimal("10000", Overflow), Overflow)
+        If Not WholeIsBetween(Value, TypeSmallest(TYPE_CURRENCY), TypeLargest(TYPE_CURRENCY)) Then
+          SetErrorAt Unit, Unit.Nodes(Node).Token, "The value of " & ConstantTitle(Unit, Constant) & " is too large for a Currency while it is " & _
+            "worked out (922337203685477.5807 at most; VB6: Overflow)."
+          Exit Function
+        End If
+      End If
+      Kind = VALUE_NUMBER
+      If (TypeCode = TYPE_BOOLEAN) Then TypeCode = TYPE_INTEGER
+  End Select
+  If (Kind = VALUE_STRING) Then
+    If Not IsConstantLengthFine(Unit, Constant, Value) Then Exit Function
+  End If
+  ConstantCall = True
+End Function
+
+'Returns the type a constant of this type (TYPE_) gives a whole number or Boolean of a constant's expression, as
+'VariantKindOfType counts it (a LongPtr a LongLong); 0 for another type.
+Private Function WholeTypeOf(ByVal TypeCode As Long) As Long
+  Select Case TypeCode
+    Case TYPE_BYTE, TYPE_INTEGER, TYPE_LONG, TYPE_LONGLONG, TYPE_LONG128, TYPE_BOOLEAN
+      WholeTypeOf = TypeCode
+    Case TYPE_LONGPTR
+      WholeTypeOf = TYPE_LONGLONG
+  End Select
+End Function
+
+'Returns the type of an operator on two whole numbers of these types (TYPE_, 0 for none known: a Long), as
+'LargerWholeKind: the larger, a Boolean counted as an Integer; two Bytes stay a Byte.
+Private Function LargerWholeType(ByVal LeftType As Long, ByVal RightType As Long) As Long
+  If ((LeftType = TYPE_BOOLEAN) Or (LeftType = TYPE_NONE)) Then
+    If (LeftType = TYPE_BOOLEAN) Then LeftType = TYPE_INTEGER Else LeftType = TYPE_LONG
+  End If
+  If ((RightType = TYPE_BOOLEAN) Or (RightType = TYPE_NONE)) Then
+    If (RightType = TYPE_BOOLEAN) Then RightType = TYPE_INTEGER Else RightType = TYPE_LONG
+  End If
+  If ((LeftType = TYPE_LONG128) Or (RightType = TYPE_LONG128)) Then
+    LargerWholeType = TYPE_LONG128
+  ElseIf ((LeftType = TYPE_LONGLONG) Or (RightType = TYPE_LONGLONG)) Then
+    LargerWholeType = TYPE_LONGLONG
+  ElseIf ((LeftType = TYPE_LONG) Or (RightType = TYPE_LONG)) Then
+    LargerWholeType = TYPE_LONG
+  ElseIf ((LeftType = TYPE_INTEGER) Or (RightType = TYPE_INTEGER)) Then
+    LargerWholeType = TYPE_INTEGER
+  Else
+    LargerWholeType = TYPE_BYTE
+  End If
+End Function
+
+'Returns the next larger whole-number type (Byte, Integer, Long, LongLong, Long128), for a value that does not
+'fit the one before.
+Private Function NextWholeType(ByVal TypeCode As Long) As Long
+  Select Case TypeCode
+    Case TYPE_BYTE
+      NextWholeType = TYPE_INTEGER
+    Case TYPE_INTEGER
+      NextWholeType = TYPE_LONG
+    Case TYPE_LONG
+      NextWholeType = TYPE_LONGLONG
+    Case Else
+      NextWholeType = TYPE_LONG128
+  End Select
 End Function
 
 'Reads the text of a constant's value (Top) as a number for a constant of a number type or a Boolean (TypeCode),

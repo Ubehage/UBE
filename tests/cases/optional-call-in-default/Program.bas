@@ -1,4 +1,4 @@
-Sub P(Optional A As Long = Len("ab"))
+Sub P(Optional A As String = Chr(65))
 End Sub
 Sub Main()
   P

@@ -1,5 +1,20 @@
 UBE: list of changes, newest first.
 
+- **0.0.249** (2026-12-18): the default of an Optional parameter may call the built-in functions VB6 lets it
+  call, and constants keep the types VB6 gives them (WORK-MISSED section 3, item 17).
+  - A default may call Abs, CBool, CByte, CCur, CDate, CDbl, CInt, CLng, CSng, CStr, CVar, Fix, Int and Sgn
+    with one constant argument, nested too, and use Len and LenB of a String (`Optional N = Len(Title)`). VB6
+    measured: these and CVErr are the only ones; every other function, and every function in a `Const`, is
+    "Constant expression required", as before. The result is the program's (CByte(True) is 255, Int(-2.5) is
+    -3, CStr(2.5) is "2.5"); Len of a number, text that is no number, a value too large for its type and a
+    named argument are refused as in VB6. CVErr is still "not supported by UBE yet".
+  - An untyped constant, and the default of a Variant parameter, now get the type a program gives the value
+    in a Variant (VB6 measured the same): `Const K = 5&` and a typed `Long` constant used in another are
+    Longs, `Not True` and `True And False` Booleans, `-32768` a Long, a `Byte` constant plus 1 an Integer, and
+    Abs, Fix and Int keep their argument's type. Until now UBE typed them by their value alone (all of those
+    were Integers). A whole number that does not fit its type becomes the next larger one, as in a program
+    (VB6 refuses `Const K = 32767 + 1` with Overflow; UBE gives a Long, as before).
+
 - **0.0.248** (2026-12-18): `Exp`, `Log` and `^` give the nearest Double, always (T41 part 3; owner: "Maths
   should be accurate in UBE").
   - Until now a result could be one last bit off: the run-time `^` in about 1 of 130 powers (and since 0.0.239
