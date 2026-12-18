@@ -1,4 +1,6 @@
+Option Console
 Option Explicit
 Sub Main()
-  Console.WriteLine Left$(Empty, 1)
+  Console.Show
+  Console.WriteLine "[" & Left$(Empty, 1) & "]"
 End Sub

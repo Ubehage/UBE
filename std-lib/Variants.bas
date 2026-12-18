@@ -163,6 +163,12 @@ Public Function CVar(ByVal Value As Variant) As Variant
   End If
 End Function
 
+'Returns an empty Variant: the word Empty where no Variant takes it directly (L = Empty, Empty + 1,
+'Left$(Empty, 1)), under that name (the compiler's alias, modCheck AddLibraryAliases), so it is read as VB6 reads
+'an empty Variant (measured 2026-12-18): 0, "" or False. It cannot fail.
+Private Function VariantEmpty() As Variant
+End Function
+
 'Returns its values as an array of Variants in a Variant (VB6: Array, measured 2026-12-14): VarType 8204, from
 '0, so Array() has no elements (UBound -1). A module with Option Base 1 gets ArrayFromOne instead. Without
 'memory: error 7. It has no error handler, so when it succeeds it leaves Err as it was, as VB6 does: a store

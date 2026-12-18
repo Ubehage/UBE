@@ -1169,7 +1169,8 @@ End Function
 'Dates.DateToday, Date$ Dates.DateTodayText and Time$ Dates.DateClockText (a String, where Time is a Date);
 'and the procedures that set the clock, under the name with = after it (Date = X is DateSetToday, Time = X
 'DateSetClock, Date$ = X DateSetTodayText, Time$ = X DateSetClockText; CheckClockSetting); Error(n) and
-'Error$(n) are Strings.StringErrorOf (Error alone is Err.Description). No program can declare those names, so
+'Error$(n) are Strings.StringErrorOf (Error alone is Err.Description);
+'Empty, where no Variant takes it directly, is Variants.VariantEmpty. No program can declare those names, so
 'they clash with none; the procedures' own names stay unseen.
 Private Sub AddLibraryAliases(Unit As SourceUnit, Scope As NameScope, ByVal Group As Long)
   Dim Copy As Long
@@ -1177,7 +1178,7 @@ Private Sub AddLibraryAliases(Unit As SourceUnit, Scope As NameScope, ByVal Grou
   Dim ModuleFolded As String
 
   ModuleFolded = TokenFolded(Unit, Unit.Nodes(Group).Extra)
-  If ((ModuleFolded <> "dates") And (ModuleFolded <> "strings")) Then Exit Sub
+  If ((ModuleFolded <> "dates") And (ModuleFolded <> "strings") And (ModuleFolded <> "variants")) Then Exit Sub
   Copy = Unit.Nodes(Group).FirstChild
   Do While (Copy <> 0)
     Alias = ""
@@ -1198,6 +1199,9 @@ Private Sub AddLibraryAliases(Unit As SourceUnit, Scope As NameScope, ByVal Grou
         Alias = "date$="
       Case "datesetclocktext"
         Alias = "time$="
+      Case "variantempty"
+        'Empty where no Variant takes it directly (CheckVariantStore and the others take it as a plain 0).
+        Alias = "empty"
     End Select
     If (Len(Alias) > 0) Then
       If IsProcedure(Unit, Copy) Then
@@ -6258,13 +6262,15 @@ Private Function ArrayVarType(Unit As SourceUnit, ByVal Source As Long, ByVal To
 End Function
 
 'Records that Empty or Null (Node, made a plain 0) stands where no Variant takes it. Null is refused for good there:
-'VB6 fails on it when the program runs (owner, 2026-12-15, LANGUAGE.md); Empty is a gap (VB6 reads it as 0 or "").
+'VB6 fails on it when the program runs (owner, 2026-12-15, LANGUAGE.md). Empty is the library's empty Variant
+'there (Variants.VariantEmpty, AddLibraryAliases), so it comes here only with a library that has none.
 Private Sub ReportEmptyOrNull(Unit As SourceUnit, ByVal Node As Long)
   If TokenIs(Unit, Unit.Nodes(Node).Token, "null") Then
     SetErrorAt Unit, Unit.Nodes(Node).Token, "Null can only be stored into a Variant or passed for a Variant parameter; written anywhere else " & _
       "it is refused (where VB6 needs a value of another type, it fails there with Invalid use of Null, error 94)."
   Else
-    SetErrorAt Unit, Unit.Nodes(Node).Token, TokenText(Unit, Unit.Nodes(Node).Token) & " can only be stored into a Variant so far."
+    SetErrorAt Unit, Unit.Nodes(Node).Token, TokenText(Unit, Unit.Nodes(Node).Token) & " needs VariantEmpty in the module Variants of UBE's " & _
+      "library, and the library has none or an older one. Use the library that comes with this version of UBE."
   End If
 End Sub
 
@@ -6478,12 +6484,15 @@ Private Function CheckElementAssignment(Unit As SourceUnit, Scope As NameScope, 
     If HasError(Unit) Then Exit Function
   End If
   Value = Unit.Nodes(Statement).Extra
-  'Empty or Null alone, for a Variant element (checked below): a plain 0 to work out.
+  'Null alone, for a Variant element (checked below): a plain 0 to work out. Empty is the library's empty Variant
+  'here (AddLibraryAliases), which an element of any type takes, as VB6 reads it (0, "" or False).
   Word = VARIANT_LONG
   If IsEmptyOrNull(Unit, Scope, Value) Then
-    If TokenIs(Unit, Unit.Nodes(Value).Token, "null") Then Word = VARIANT_NULL Else Word = VARIANT_EMPTY
-    Unit.Nodes(Value).Kind = NODE_BOOLEAN
-    Unit.Nodes(Value).Flags = 0
+    If TokenIs(Unit, Unit.Nodes(Value).Token, "null") Then
+      Word = VARIANT_NULL
+      Unit.Nodes(Value).Kind = NODE_BOOLEAN
+      Unit.Nodes(Value).Flags = 0
+    End If
   ElseIf HasError(Unit) Then
     Exit Function
   End If

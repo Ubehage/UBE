@@ -1,5 +1,12 @@
 UBE: list of changes, newest first.
 
+- **0.0.252** (2026-12-18): `Empty` written out where no Variant takes it (WORK-MISSED section 3, item 5).
+  - `L = Empty`, `S = Empty`, `A(1) = Empty`, `R.S = Empty`, `TakeLong Empty`, `F = Empty` in a Function,
+    `Empty + 1`, `Left$(Empty, 1)`, `If Empty = "" Then` and `Case Empty` work as in VB6 (measured): Empty is
+    an empty Variant there, read as 0, "" or False, and in an operator it has VB6's types (`Empty * 2` an
+    Integer, `Empty + "3"` the String "3"). Until now: "Empty can only be stored into a Variant so far".
+  - `Const K = Empty` is not built yet (UBE has no constants of type Variant).
+
 - **0.0.251** (2026-12-18): `Err.Source`, `Err.HelpFile` and `Err.HelpContext`, and all five arguments of
   `Err.Raise` (WORK-MISSED section 3, item 15; the owner's choices of 2026-12-18).
   - `Err.Raise 5, "Parser", "text", "help.chm", 10` and `Err.Source = "x"` work, and so does reading them. An
