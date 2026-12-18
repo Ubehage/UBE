@@ -1,0 +1,3 @@
+# A record with a String for As Any: not supported yet, as for a Declare's record parameter.
+compiler-exit = 1
+message = Program.bas(13,14): error: Records with Strings or dynamic arrays in a Declare are not supported yet.

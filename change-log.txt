@@ -1,5 +1,26 @@
 UBE: list of changes, newest first.
 
+- **0.0.259** (2026-12-18): `As Any` in a Declare, and `ByVal` written before an argument, as VB6 takes them
+  (WORK-MISSED section 3, item 14; VB6 measured 2026-12-18).
+  - A parameter of a Declare may be `As Any`. ByRef, it takes the address of what is passed: a variable, an
+    element or a member itself, anything else as a copy of its own type (`5` an Integer, `L + 1` a LongLong,
+    as UBE keeps whole numbers in 64 bits; VB6 copies a Long). ByVal, it takes a whole number or a Boolean as a
+    LongPtr, or a String as the address of its UTF-16 characters (UBE's rule for a Declare's Strings; VB6 passes
+    ANSI).
+  - `ByVal` written before an argument of a Declare: for As Any as above (`CopyMemory ByVal VarPtr(A), B, 4`,
+    `CopyMemory L, ByVal S, 4`); before a ByRef parameter of a type, a whole number goes as the address
+    (`ByVal 0&`, `ByVal VarPtr(X)`); before a ByVal parameter it changes nothing. Before an argument of any other
+    procedure it is refused (VB6: Type mismatch), and in a built-in function or an array's index (VB6: Syntax
+    error).
+  - Refused: As Any anywhere but a Declare's parameter (a variable, a Sub's parameter, a Declare's value, a
+    Type's member, as VB6); a String, Variant or object for ByRef As Any (`ByVal S` passes a String's
+    characters; UBE's Variant is laid out unlike VB6's); a Single, Double, Currency, Date, Long128 or record
+    passed ByVal; a record with Strings or dynamic arrays (not supported yet, as for a Declare's records); a
+    call that leaves out an Optional As Any (VB6's compiler fails on one).
+  - Cases: declare-any (VB6's output; it expected the refusal before), declare-any-more, declare-any-dim,
+    -sub-param, -value, -member, -string, -variant, -byval-double, -object, -array, -record-strings,
+    -optional-left-out, byval-written-own-sub, -library, -builtin, -index, -string-byref, -double-byref.
+
 - **0.0.258** (2026-12-18): the project's name in front of a name, as VB6 takes it (WORK-MISSED section 3,
   item 13; VB6 measured 2026-12-18).
   - With `Name="RF"` in the project, `RF.Program.Total`, `RF.Total`, `RF.Program.Twice(3)`, `Call RF.Other`,

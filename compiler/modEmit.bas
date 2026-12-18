@@ -9599,7 +9599,25 @@ End Sub
 'a Boolean parameter any value but 0 is True. Sets the node's value to "<type> <value>", ready for the call.
 'For a ByRef parameter the address is passed: the variable's own (ARGUMENT_BY_REFERENCE), or else that of a
 'copy made for this argument (%c<node>, allocated once at the start of the procedure).
+'An argument of a DLL's procedure that has a parameter of its own (As Any, or written ByVal; modCheck:
+'CheckDeclareArgument) is written for that one; a value passed ByVal where the DLL's procedure takes an address
+'(ByVal 0&, ByVal VarPtr(X), ByVal S for ByRef As Any) goes as that address.
 Private Sub EmitArgument(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
+  Dim Own As String
+  Dim Parameter As Long
+
+  EmitArgumentValue Unit, State, Node, Prefix
+  Parameter = Unit.Nodes(Node).Link
+  If ((Parameter = 0) Or (Unit.Nodes(Node).Holder <> Parameter)) Then Exit Sub
+  If (Unit.Nodes(Parameter).Link <> PARAMETER_BYVAL) Then Exit Sub
+  If (Unit.Nodes(Unit.Nodes(Parameter).Holder).Link <> PARAMETER_BYREF) Then Exit Sub
+  Own = NewTemp(State)
+  AddLine State, "  " & Own & " = inttoptr " & State.Values(Node) & " to ptr"
+  State.Values(Node) = "ptr " & Own
+End Sub
+
+'Writes an argument's value for its parameter (EmitArgument).
+Private Sub EmitArgumentValue(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
   Dim Name As String
   Dim Value As String
   Dim TypeCode As Long

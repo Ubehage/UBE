@@ -660,6 +660,7 @@ Public Function CheckModule(Unit As SourceUnit) As Boolean
     BuildScope Unit, Scope
     If Not CheckProcedures(Unit, Scope) Then Exit Function
   End If
+  If Not CheckWrittenByVal(Unit) Then Exit Function
   CheckModule = CheckTypeCharacters(Unit)
 End Function
 
@@ -3316,7 +3317,7 @@ Private Function ResolveType(Unit As SourceUnit, ByVal Node As Long, ByVal TypeT
   If (Unit.Nodes(Node).Qualifier = 0) Then TypeCode = TypeFromName(TokenFolded(Unit, TypeToken))
   If (TypeCode = TYPE_NONE) Then
     If TokenNameIs(Unit, TypeToken, "any") Then
-      SetErrorAt Unit, TypeToken, "As Any is not supported yet."
+      ResolveType = ResolveAny(Unit, Node, TypeToken)
       Exit Function
     End If
     If ((Unit.Nodes(Node).Qualifier = 0) And TokenNameIs(Unit, TypeToken, "variant")) Then
@@ -3378,6 +3379,50 @@ Private Function ResolveType(Unit As SourceUnit, ByVal Node As Long, ByVal TypeT
   End If
   Unit.Nodes(Node).Flags = TypeCode
   ResolveType = True
+End Function
+
+'Sets the type of a Dim declared As Any (TypeToken): only a parameter of a DLL's procedure (Declare) may be, as in
+'VB6 (measured 2026-12-18): it becomes a LongPtr's place marked PASSED_AS_ANY, which takes the address of what
+'the caller passes, or ByVal a whole number or a String's characters (CheckDeclareArgument). Returns False after
+'recording an error.
+Private Function ResolveAny(Unit As SourceUnit, ByVal Node As Long, ByVal TypeToken As Long) As Boolean
+  Dim Parent As Long
+  Dim IsDeclare As Boolean
+
+  Parent = Unit.Nodes(Node).Parent
+  If (Parent <> 0) Then
+    If IsProcedure(Unit, Parent) Then
+      If (Unit.Nodes(Parent).LastChild <> 0) Then IsDeclare = (Unit.Nodes(Unit.Nodes(Parent).LastChild).Kind = NODE_LIBRARY)
+    End If
+    If (Unit.Nodes(Parent).Kind = NODE_TYPE) Then
+      SetErrorAt Unit, TypeToken, "As Any is only for a parameter of a DLL's procedure (Declare); a Type's member needs a type (VB6: Expected: New or type name)."
+      Exit Function
+    End If
+  End If
+  If (IsDeclare And (Unit.Nodes(Node).Kind = NODE_DIM) And IsParameter(Unit, Node)) Then
+    If (Unit.Nodes(Node).Bounds <> 0) Then
+      SetErrorAt Unit, TypeToken, "As Any is a place for one address or value; it cannot be an array."
+      Exit Function
+    End If
+    Unit.Nodes(Node).Flags = TYPE_LONGPTR
+    Unit.Nodes(Node).Length = PASSED_AS_ANY
+    ResolveAny = True
+    Exit Function
+  End If
+  If IsDeclare Then
+    If (Unit.Nodes(Parent).Link = Node) Then
+      SetErrorAt Unit, TypeToken, "As Any is only for a parameter of a DLL's procedure; what it gives needs a type, such as As Long or As LongPtr (VB6: Expected: type name)."
+      Exit Function
+    End If
+  End If
+  SetErrorAt Unit, TypeToken, "As Any is only for a parameter of a DLL's procedure (Declare); here it names no type (VB6: Syntax error)."
+End Function
+
+'Tells whether a node is the Dim of a parameter of a DLL's procedure declared As Any (PASSED_AS_ANY).
+Private Function IsAnyParameter(Unit As SourceUnit, ByVal Node As Long) As Boolean
+  If (Node = 0) Then Exit Function
+  If (Unit.Nodes(Node).Kind <> NODE_DIM) Then Exit Function
+  IsAnyParameter = (IsParameter(Unit, Node) And (Unit.Nodes(Node).Length = PASSED_AS_ANY))
 End Function
 
 'Tells whether an object variable (As <class>) may be declared here: a variable or array of a procedure or
@@ -8000,12 +8045,14 @@ Private Function CheckCall(Unit As SourceUnit, Scope As NameScope, ByVal CallNod
     ElseIf (Unit.Nodes(Argument).FirstChild > Argument) Then
       'A default given already (the call is checked again).
     Else
+      If Not CheckDeclareArgument(Unit, Argument, Found, Kinds) Then Exit Function
       If Not CheckArgumentKind(Unit, Scope, Argument, Found, Kinds) Then Exit Function
       If Not CheckByReference(Unit, Argument, Found) Then Exit Function
     End If
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
   AddDefaultArguments Unit, CallNode, Parameter
+  If Not CheckAnyGiven(Unit, CallNode, Found) Then Exit Function
   If Not CheckArgumentGiven(Unit, CallNode, Found) Then Exit Function
   If IsLibraryProcedure(Unit, Found) Then
     If Not CheckLibraryCompare(Unit, CallNode, Found) Then Exit Function
@@ -8603,6 +8650,201 @@ Private Function CheckCallElement(Unit As SourceUnit, ByVal CallNode As Long) As
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
   CheckCallElement = CheckIndex(Unit, CallNode, 0, Value, 0)
+End Function
+
+'Tells whether a procedure is a DLL's procedure (Declare): its last child is its NODE_LIBRARY.
+Private Function IsDeclareProcedure(Unit As SourceUnit, ByVal Procedure As Long) As Boolean
+  If (Procedure = 0) Then Exit Function
+  If (Unit.Nodes(Procedure).LastChild = 0) Then Exit Function
+  IsDeclareProcedure = (Unit.Nodes(Unit.Nodes(Procedure).LastChild).Kind = NODE_LIBRARY)
+End Function
+
+'Checks an argument (Argument, linked to its parameter, its expression checked) for a parameter As Any of a DLL's
+'procedure (Declare), or written ByVal, as VB6 takes them (measured 2026-12-18). Such an argument gets a
+'parameter of its own: a Dim outside the tree (Parent the procedure, Holder the real parameter; kept in the
+'argument's Holder for a call checked again) that the checks after this and the emitter use as its parameter:
+'- ByRef As Any: of the argument's own type. A variable (an element, a member) passes its address, anything else
+'  the address of a copy of its value (AnyCopyType). Not a String (ByVal S passes its characters), a Variant (UBE's
+'  is laid out unlike VB6's), an object or a record with Strings, arrays or objects (a whole array is refused by
+'  the expression's checks).
+'- ByVal (declared, or written before the argument): a whole number or a Boolean as a LongPtr; for As Any also a
+'  String, as the address of its UTF-16 characters (the owner's rule for a Declare's Strings, 2026-12-11).
+'- ByVal written before a ByRef parameter of a type: a whole number, which goes as the address (ByVal 0&, ByVal
+'  VarPtr(X); modEmit: EmitArgument).
+'ByVal written before a ByVal parameter of a type changes nothing; before an argument of any other procedure (the
+'program's, the library's) it is refused (VB6: Type mismatch). Returns False after recording an error.
+Private Function CheckDeclareArgument(Unit As SourceUnit, ByVal Argument As Long, ByVal Procedure As Long, Kinds() As Long) As Boolean
+  Dim Parameter As Long
+  Dim Top As Long
+  Dim ByValToken As Long
+  Dim IsAny As Boolean
+  Dim TypeCode As Long
+  Dim Record As Long
+  Dim Passing As Long
+  Dim Own As Long
+  Dim Start As Long
+  Dim Described As String
+
+  Parameter = Unit.Nodes(Argument).Link
+  Top = Unit.Nodes(Argument).FirstChild
+  ByValToken = Unit.Nodes(Argument).Extra
+  If (ByValToken < 0) Then ByValToken = -ByValToken
+  IsAny = IsAnyParameter(Unit, Parameter)
+  If ((ByValToken = 0) And Not IsAny) Then
+    CheckDeclareArgument = True
+    Exit Function
+  End If
+  Described = TokenText(Unit, Unit.Nodes(Parameter).Token) & " of " & TokenText(Unit, Unit.Nodes(Procedure).Extra)
+  Start = ExpressionStart(Unit, Top)
+  If (ByValToken <> 0) Then
+    If Not IsDeclareProcedure(Unit, Procedure) Then
+      SetErrorAt Unit, ByValToken, "ByVal before an argument is only for a DLL's procedure (Declare); " & TokenText(Unit, Unit.Nodes(Procedure).Extra) & _
+        " is none, and its parameter says how the argument is passed (VB6: Type mismatch)."
+      Exit Function
+    End If
+    Unit.Nodes(Argument).Extra = -ByValToken
+    If ((Unit.Nodes(Parameter).Link = PARAMETER_BYVAL) And Not IsAny) Then
+      CheckDeclareArgument = True
+      Exit Function
+    End If
+  End If
+  If (Kinds(Top) = VALUE_OBJECT) Then
+    SetErrorAt Unit, Start, "This is an object; a DLL (Declare) cannot take the program's objects, so " & Described & " cannot be given one."
+    Exit Function
+  End If
+  If IsUnreadVariant(Unit, Top) Then
+    SetErrorAt Unit, Start, "This is a Variant, which UBE lays out unlike VB6, so a DLL cannot read it; " & Described & " takes it as a type, such as CLng(...) or CStr(...)."
+    Exit Function
+  End If
+  If ((ByValToken <> 0) Or (Unit.Nodes(Parameter).Link = PARAMETER_BYVAL)) Then
+    'Passed ByVal: a whole number or Boolean as a LongPtr, a String's characters.
+    Passing = PARAMETER_BYVAL
+    If (Kinds(Top) = VALUE_STRING) Then
+      If Not IsAny Then
+        SetErrorAt Unit, Start, "ByVal before " & Described & ", a ByRef " & TokenText(Unit, Unit.Nodes(Parameter).Extra) & ", passes a whole number as the address; this is a String."
+        Exit Function
+      End If
+      TypeCode = TYPE_STRING
+    ElseIf (Kinds(Top) = VALUE_BOOLEAN) Then
+      TypeCode = TYPE_LONGPTR
+    Else
+      TypeCode = AnyCopyType(Unit, Top, Kinds)
+      If ((TypeCode = TYPE_RECORD) Or IsFloatType(TypeCode) Or (TypeCode = TYPE_CURRENCY) Or (TypeCode = TYPE_DATE) Or (TypeCode = TYPE_LONG128)) Then
+        If IsAny Then
+          SetErrorAt Unit, Start, Described & " is passed ByVal, which takes a whole number, a Boolean or a String; this is " & TypeArticleTitle(TypeCode) & _
+            " (pass it ByRef for its address, or declare the parameter with its type)."
+        Else
+          SetErrorAt Unit, Start, "ByVal before " & Described & ", a ByRef " & TokenText(Unit, Unit.Nodes(Parameter).Extra) & ", passes a whole number as the address; this is " & _
+            TypeArticleTitle(TypeCode) & "."
+        End If
+        Exit Function
+      End If
+      TypeCode = TYPE_LONGPTR
+    End If
+  Else
+    'ByRef As Any: the address of the variable, or of a copy of the value, of its own type.
+    Passing = PARAMETER_BYREF
+    If (Kinds(Top) = VALUE_STRING) Then
+      SetErrorAt Unit, Start, "This is a String; " & Described & " is ByRef As Any, which would get the address of UBE's String. Write ByVal before it to pass the address of " & _
+        "its characters (UTF-16, ending in a 0)."
+      Exit Function
+    End If
+    TypeCode = AnyCopyType(Unit, Top, Kinds)
+    If (TypeCode = TYPE_RECORD) Then
+      Record = ReferenceRecord(Unit, Top)
+      If RecordHasObjects(Unit, Record) Then
+        SetErrorAt Unit, Start, "This record holds objects of the program's classes; a DLL (Declare) cannot take or give them."
+        Exit Function
+      ElseIf RecordNeedsRoutines(Unit, Record) Then
+        SetErrorAt Unit, Start, "Records with Strings or dynamic arrays in a Declare are not supported yet."
+        Exit Function
+      End If
+    End If
+  End If
+  Own = Unit.Nodes(Argument).Holder
+  If (Own = 0) Then
+    Own = AddNode(Unit, NODE_DIM, Unit.Nodes(Parameter).Token, 0)
+    Unit.Nodes(Argument).Holder = Own
+  End If
+  Unit.Nodes(Own).Parent = Procedure
+  Unit.Nodes(Own).Extra = Unit.Nodes(Parameter).Extra
+  Unit.Nodes(Own).Holder = Parameter
+  Unit.Nodes(Own).Flags = TypeCode
+  Unit.Nodes(Own).Record = Record
+  Unit.Nodes(Own).Link = Passing
+  Unit.Nodes(Argument).Link = Own
+  CheckDeclareArgument = True
+End Function
+
+'Returns the type an argument (Top, checked) for a ByRef As Any has (CheckDeclareArgument): a variable's, an
+'element's, a member's, a constant's or a Function's own; a Boolean; else the kind of number: Integer for a small
+'one (VB6 makes 5 an Integer), the type of a Single, Double, Currency, Date or Long128, and LongLong for any other
+'whole number, whose low bytes are VB6's Long (UBE keeps whole numbers in 64 bits).
+Private Function AnyCopyType(Unit As SourceUnit, ByVal Top As Long, Kinds() As Long) As Long
+  Select Case Unit.Nodes(Top).Kind
+    Case NODE_NAME, NODE_CALL, NODE_INDEX, NODE_MEMBER
+      AnyCopyType = ReferenceType(Unit, Top)
+      If (AnyCopyType <> 0) Then Exit Function
+  End Select
+  If (Kinds(Top) = VALUE_BOOLEAN) Then
+    AnyCopyType = TYPE_BOOLEAN
+  ElseIf (Unit.Nodes(Top).Numeric = NUMERIC_SMALL) Then
+    AnyCopyType = TYPE_INTEGER
+  ElseIf (Unit.Nodes(Top).Numeric <> 0) Then
+    AnyCopyType = Unit.Nodes(Top).Numeric
+  Else
+    AnyCopyType = TYPE_LONGLONG
+  End If
+End Function
+
+'Returns a type's name with a or an, for messages (a Double, an Integer, a record).
+Private Function TypeArticleTitle(ByVal TypeCode As Long) As String
+  If (TypeCode = TYPE_RECORD) Then
+    TypeArticleTitle = "a record"
+  ElseIf (TypeCode = TYPE_INTEGER) Then
+    TypeArticleTitle = "an Integer"
+  Else
+    TypeArticleTitle = "a " & TypeTitle(TypeCode, False)
+  End If
+End Function
+
+'Checks that a call (CallNode, its arguments linked, defaults added) of a DLL's procedure gives every parameter
+'As Any: VB6's compiler fails on a call that leaves out an Optional As Any (measured 2026-12-18), so UBE asks for
+'it. Returns False after recording an error.
+Private Function CheckAnyGiven(Unit As SourceUnit, ByVal CallNode As Long, ByVal Procedure As Long) As Boolean
+  Dim Argument As Long
+  Dim Parameter As Long
+
+  Argument = Unit.Nodes(CallNode).FirstChild
+  Do While (Argument <> 0)
+    Parameter = Unit.Nodes(Argument).Link
+    If IsAnyParameter(Unit, Parameter) Then
+      If ((Unit.Nodes(Argument).FirstChild = 0) Or (Unit.Nodes(Argument).FirstChild > Argument)) Then
+        SetErrorAt Unit, Unit.Nodes(CallNode).Token, TokenText(Unit, Unit.Nodes(Parameter).Token) & " of " & TokenText(Unit, Unit.Nodes(Procedure).Extra) & _
+          " is Optional As Any, which every call must give (ByVal 0& for no address): VB6's compiler fails on a call that leaves it out."
+        Exit Function
+      End If
+    End If
+    Argument = Unit.Nodes(Argument).NextSibling
+  Loop
+  CheckAnyGiven = True
+End Function
+
+'Checks that ByVal is written only before an argument of a DLL's procedure (Declare): CheckDeclareArgument takes
+'it there (its token in the NODE_ARGUMENT's Extra made negative); one left anywhere else (a built-in function, an
+'array's index) is refused, as in VB6 (Syntax error). Returns False after recording an error.
+Private Function CheckWrittenByVal(Unit As SourceUnit) As Boolean
+  Dim Node As Long
+
+  For Node = 1 To Unit.NodeCount
+    If (Unit.Nodes(Node).Kind = NODE_ARGUMENT) Then
+      If (Unit.Nodes(Node).Extra > 0) Then
+        SetErrorAt Unit, Unit.Nodes(Node).Extra, "ByVal before an argument is only for a DLL's procedure (Declare) (VB6: Syntax error)."
+        Exit Function
+      End If
+    End If
+  Next Node
+  CheckWrittenByVal = True
 End Function
 
 'Returns the first parameter from Node on among a procedure's children, or 0.

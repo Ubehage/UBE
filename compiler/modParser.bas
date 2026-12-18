@@ -3273,13 +3273,15 @@ End Function
 'Optional parameter) an argument may be left out before a comma: its NODE_ARGUMENT has no child (the checks
 'refuse it where it cannot be). A named argument (B:=5) keeps its name's token in Qualifier (its Token is its
 'value's first, as for any argument); after one, every
-'argument must be named. Returns the first and last NODE_ARGUMENT (0 for none), linked as siblings.
+'argument must be named. ByVal written before an argument puts its token in Extra (the checks make it negative once
+'they took it). Returns the first and last NODE_ARGUMENT (0 for none), linked as siblings.
 Private Function ParseArguments(Unit As SourceUnit, ByVal Depth As Long, ByVal InParentheses As Boolean, ByVal LeavesOut As Boolean, ByRef FirstArgument As Long, ByRef LastArgument As Long) As Boolean
   Dim StartToken As Long
   Dim NameToken As Long
   Dim SeenNamed As Boolean
   Dim Top As Long
   Dim Argument As Long
+  Dim ByValToken As Long
 
   If InParentheses Then
     If SymbolIs(Unit, Unit.Cursor, ")") Then
@@ -3301,6 +3303,14 @@ Private Function ParseArguments(Unit As SourceUnit, ByVal Depth As Long, ByVal I
       SetErrorAt Unit, Unit.Cursor, "After a named argument (B:=5) every argument must be named; none can be left out (VB6: Syntax error)."
       Exit Function
     End If
+    ByValToken = 0
+    If TokenIs(Unit, Unit.Cursor, "byval") Then
+      'ByVal written before an argument (VB6): only for a DLL's procedure (Declare); the checks take it there
+      '(CheckDeclareArgument) and refuse it anywhere else (CheckWrittenByVal).
+      ByValToken = Unit.Cursor
+      Call TakeToken(Unit)
+      StartToken = Unit.Cursor
+    End If
     If ((NameToken = 0) And LeavesOut And SymbolIs(Unit, Unit.Cursor, ",")) Then
       Top = 0
     Else
@@ -3314,6 +3324,7 @@ Private Function ParseArguments(Unit As SourceUnit, ByVal Depth As Long, ByVal I
     End If
     Argument = MakeNode(Unit, NODE_ARGUMENT, StartToken, Top, 0)
     Unit.Nodes(Argument).Qualifier = NameToken
+    Unit.Nodes(Argument).Extra = ByValToken
     If (FirstArgument = 0) Then FirstArgument = Argument Else Unit.Nodes(LastArgument).NextSibling = Argument
     LastArgument = Argument
     If SymbolIs(Unit, Unit.Cursor, ",") Then

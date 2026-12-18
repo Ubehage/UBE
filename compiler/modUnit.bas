@@ -354,6 +354,10 @@ Public Const PASSED_AS_COPY As Long = 1
 'arguments from there on, from 0 (VB6), each a NODE_ARGUMENT linked to it with Index = its call and Offset =
 'its place in the array (EmitCall). The procedure only reads its elements so far.
 Public Const PASSED_AS_ARGUMENTS As Long = 2
+'Length of a parameter of a DLL's procedure declared As Any (VB6): a LongPtr's place for the address of what the
+'caller passes, or (ByVal) a whole number or a String's characters; each argument gets a parameter of its own
+'type in its NODE_ARGUMENT's Holder (modCheck: CheckDeclareArgument).
+Public Const PASSED_AS_ANY As Long = 3
 
 'What a Variant holds (its VarType, VB6's numbers; the Kind of the library's VariantData, std-lib\Variants.bas).
 Public Const VARIANT_EMPTY As Long = 0
