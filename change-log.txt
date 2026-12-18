@@ -1,5 +1,12 @@
 UBE: list of changes, newest first.
 
+- **0.0.255** (2026-12-18): a store into a member of a Function's record (WORK-MISSED section 3, item 23).
+  - `MakeR.L = 5`, `MakeB.Inner.L = 5`, `MakeS(5).L = 6`, `MakeR().A(1) = 5`, `MakeB.Inner = Y` and
+    `Set MakeQ.O = Nothing` call the Function, then work out an index, then the value, and the store goes into
+    the record the call gave, which is dropped, as in VB6 (measured); they were refused. A failed call skips
+    the value; an index out of bounds is error 9 before the value. `MakeS(5) = Y` stays refused, as in VB6.
+  - Cases record-function-store (VB6's output) and record-function-store-memory.
+
 - **0.0.254** (2026-12-18): a member of a Function's record without parentheses (WORK-MISSED section 3,
   item 8).
   - `MakeR.L`, `MakeB.Inner.L`, `MakeB.A(2)`, `UBound(MakeB.A)`, `Program.MakeR.L`, and through an object the

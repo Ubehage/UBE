@@ -7038,10 +7038,11 @@ Private Function LowerChain(Unit As SourceUnit, Scope As NameScope, ByVal Owner 
 End Function
 
 'Makes a reference written with dots that starts with a Function that returns a record, without parentheses
-'(Owner: a NODE_NAME, MakeB.Inner.L, or a NODE_CALL, MakeB.A(2); First to Last its names), what the parser
-'makes of MakeB().Inner.L and MakeB().A(2), as VB6 reads it (measured 2026-12-18): the first reserved node
-'(Chain on, ReserveChain) the call, and the members after it a NODE_MEMBER over the call (the name itself, or
-'for an element the last reserved node, with the element after it). The reserved nodes between are left for
+'(Owner: a NODE_NAME, MakeB.Inner.L, a NODE_CALL, MakeB.A(2), or a store, MakeB.Inner.L = 5; First to Last
+'its names), what the parser makes of MakeB().Inner.L, MakeB().A(2) and MakeB().Inner.L = 5, as VB6 reads it
+'(measured 2026-12-18): the first reserved node (Chain on, ReserveChain) the call, and the members after it a
+'NODE_MEMBER over the call (the name itself, or for an element or a store the last reserved node, with the
+'element after it or as the store's target). The reserved nodes between are left for
 'the member's own steps (LowerMemberRun), when an object stands in the record. A reference that does not start
 'so is left as it is. Returns False after recording an error.
 Private Function LowerRecordCall(Unit As SourceUnit, Scope As NameScope, ByVal Owner As Long, ByVal Chain As Long, ByVal First As Long, ByVal Last As Long) As Boolean
@@ -7050,7 +7051,8 @@ Private Function LowerRecordCall(Unit As SourceUnit, Scope As NameScope, ByVal O
   Dim Member As Long
   Dim Index As Long
 
-  If ((Unit.Nodes(Owner).Kind <> NODE_NAME) And (Unit.Nodes(Owner).Kind <> NODE_CALL)) Then
+  If ((Unit.Nodes(Owner).Kind <> NODE_NAME) And (Unit.Nodes(Owner).Kind <> NODE_CALL) And (Unit.Nodes(Owner).Kind <> NODE_ASSIGNMENT) And _
+      (Unit.Nodes(Owner).Kind <> NODE_SET)) Then
     LowerRecordCall = True
     Exit Function
   End If
@@ -7058,14 +7060,15 @@ Private Function LowerRecordCall(Unit As SourceUnit, Scope As NameScope, ByVal O
     LowerRecordCall = Not HasError(Unit)
     Exit Function
   End If
-  'The nodes reserved for it, from Chain on.
+  'The nodes reserved for it, from Chain on (before a name or call, after a store's node).
   Reserved = 0
-  Do While ((Chain + Reserved) < Owner)
+  Do While ((Chain + Reserved) <= Unit.NodeCount)
+    If ((Chain + Reserved) = Owner) Then Exit Do
     If (Unit.Nodes(Chain + Reserved).Kind <> NODE_UNUSED) Then Exit Do
     If (Unit.Nodes(Chain + Reserved).Holder <> Owner) Then Exit Do
     Reserved = (Reserved + 1)
   Loop
-  If ((Reserved < 1) Or ((Unit.Nodes(Owner).Kind = NODE_CALL) And (Reserved < 2))) Then
+  If ((Reserved < 1) Or ((Unit.Nodes(Owner).Kind <> NODE_NAME) And (Reserved < 2))) Then
     SetErrorAt Unit, First, "Internal error: no room for the call of " & TokenText(Unit, BaseEnd) & " (LowerRecordCall)."
     Exit Function
   End If
@@ -7079,13 +7082,23 @@ Private Function LowerRecordCall(Unit As SourceUnit, Scope As NameScope, ByVal O
   SetChildren Unit, Chain, 0, 0
   If (Unit.Nodes(Owner).Kind = NODE_NAME) Then
     Member = Owner
-  Else
+  ElseIf (Unit.Nodes(Owner).Kind = NODE_CALL) Then
     'The element after the members (MakeB.A(2)): the last reserved node is the members, the element its Index.
     Member = (Chain + Reserved - 1)
     Unit.Nodes(Member).Holder = 0
     Unit.Nodes(Member).Flags = 0
     Unit.Nodes(Member).Index = Owner
     Unit.Nodes(Owner).Extra = Member
+    Reserved = (Reserved - 1)
+  Else
+    'A store's target (MakeR.L = 5, Set MakeQ.O = X): the last reserved node is the members, the store's target (Index), as an
+    'element's member is (T(1).L = 5); the store goes into the call's record, which is dropped (VB6, measured
+    '2026-12-18).
+    Member = (Chain + Reserved - 1)
+    Unit.Nodes(Member).Holder = 0
+    Unit.Nodes(Member).Flags = CALL_TARGET
+    Unit.Nodes(Member).Index = 0
+    Unit.Nodes(Owner).Index = Member
     Reserved = (Reserved - 1)
   End If
   Unit.Nodes(Member).Kind = NODE_MEMBER
@@ -7571,6 +7584,36 @@ Private Function IsHeldTargetCall(Unit As SourceUnit, Scope As NameScope, ByVal 
     End If
   End If
   IsHeldTargetCall = (StaticObjectClass(Unit, Scope, Node) <> 0)
+End Function
+
+'Tells whether a call in a store's target (Node: Flags = CALL_TARGET) is a call of a Function that returns a
+'record, with members of that record after it (MakeS(5).L = 6, MakeR().A(1) = 5), rather than an array's
+'element (T(1).L = 5): an array or variable of the name wins, as in a value.
+Private Function IsRecordTargetCall(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long) As Boolean
+  Dim Found As Long
+  Dim After As Long
+
+  If (Unit.Nodes(Node).Extra <> 0) Then Exit Function
+  If (Unit.Nodes(Node).Qualifier <> 0) Then
+    If SymbolIs(Unit, Unit.Nodes(Node).Qualifier, ".") Then Exit Function
+    'Module2.MakeS(5).L = 6: the module's Function.
+    If (LookUp(Scope.Modules, TokenFolded(Unit, Unit.Nodes(Node).Qualifier)) = 0) Then Exit Function
+    If ((Unit.Nodes(Node).Token - 2) <> Unit.Nodes(Node).Qualifier) Then Exit Function
+  Else
+    If (FindVariable(Unit, Scope, Unit.Nodes(Node).Token) <> 0) Then Exit Function
+    If HasError(Unit) Then Exit Function
+  End If
+  If (FindRecordFunctionBase(Unit, Scope, FirstOfCall(Unit, Node), (Unit.Nodes(Node).Token + 2), Found) = 0) Then Exit Function
+  'Members of its record follow it.
+  After = NodeAfter(Unit, Node)
+  If (After = 0) Then Exit Function
+  If (Unit.Nodes(After).Kind <> NODE_MEMBER) Then Exit Function
+  IsRecordTargetCall = (Unit.Nodes(After).FirstChild = Node)
+End Function
+
+'Returns the first token of a call's name: its module's name in front, or the name itself.
+Private Function FirstOfCall(Unit As SourceUnit, ByVal Node As Long) As Long
+  If (Unit.Nodes(Node).Qualifier <> 0) Then FirstOfCall = Unit.Nodes(Node).Qualifier Else FirstOfCall = Unit.Nodes(Node).Token
 End Function
 
 'Finds the Let or Set (Accessor) of the property Token of the object that Inner gives, the node before a
@@ -11007,9 +11050,14 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
         'of its own like that (which wins); an array's element as the target of an assignment.
         Kind = 0
         If (Unit.Nodes(Node).Flags = CALL_TARGET) Then
-          'A call that gives the object whose field a store goes into (Make().Name = "a"): a value.
+          'A call that gives the object whose field a store goes into (Make().Name = "a"), or the record whose
+          'member it goes into (MakeS(5).L = 6; VB6, measured 2026-12-18): a value.
           If IsHeldTargetCall(Unit, Scope, Node) Then Unit.Nodes(Node).Flags = 0
           If HasError(Unit) Then Exit Function
+          If (Unit.Nodes(Node).Flags = CALL_TARGET) Then
+            If IsRecordTargetCall(Unit, Scope, Node) Then Unit.Nodes(Node).Flags = 0
+            If HasError(Unit) Then Exit Function
+          End If
         End If
         If (Unit.Nodes(Node).Flags <> CALL_TARGET) Then
           'Named arguments of VB6's library functions, put in their places.
