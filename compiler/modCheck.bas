@@ -2207,9 +2207,13 @@ Private Function FindPath(Unit As SourceUnit, Scope As NameScope, ByVal First As
             End If
           End If
         End If
-        If (LookUp(Scope.Modules, TokenFolded(Unit, Part)) <> 0) Then
-          SetErrorAt Unit, (Part + 1), "Only one module's name can stand in front of a name (Module.Name); " & _
-            "the project's name in front is not supported yet."
+        If ((LookUp(Scope.Modules, TokenFolded(Unit, Part)) <> 0) And (LookUp(Scope.Modules, TokenFolded(Unit, First)) <> 0)) Then
+          SetErrorAt Unit, (Part + 1), "Only one module's name can stand in front of a name (Module.Name)."
+          Exit Function
+        ElseIf (LookUp(Scope.Modules, TokenFolded(Unit, Part)) <> 0) Then
+          SetErrorAt Unit, First, TokenText(Unit, First) & " is not this program's name: only the program's name (its project's Name=, else its " & _
+            "file's name) and one module's name can stand in front of a name (RF.Module.Name), and the program's name only when the program " & _
+            "uses it for nothing else (VB6: Variable not defined)."
           Exit Function
         End If
       End If

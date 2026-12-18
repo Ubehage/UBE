@@ -1,5 +1,19 @@
 UBE: list of changes, newest first.
 
+- **0.0.258** (2026-12-18): the project's name in front of a name, as VB6 takes it (WORK-MISSED section 3,
+  item 13; VB6 measured 2026-12-18).
+  - With `Name="RF"` in the project, `RF.Program.Total`, `RF.Total`, `RF.Program.Twice(3)`, `Call RF.Other`,
+    `Dim K As RF.Kid`, `New RF.Kid`, `As RF.TP`, `As RF.Program.TP` and `RF.Colors.Green` mean what they mean
+    without `RF.`, in any case. The program's name is the project's Name=, else its file's name, as for
+    Err.Source; a program whose name is also a module's (Program.UBE with a module Program) has none in front.
+  - The name is taken as the program's only where the program uses it for nothing else: after `Dim RF` (or any
+    use of RF alone), `RF.X` is RF's member, as in VB6 (Invalid qualifier). A module or class named like the
+    program, while the program writes `RF.<name>`, is refused (VB6: Name conflicts with existing module).
+  - Another name in front of a module's (`Other.Module2.S`) says it is not the program's name (VB6: Variable not
+    defined); until now the message said the project's name was not supported yet.
+  - Cases: project-name-front (VB6's output), project-name-variable, project-name-module-clash, qualify-other-name;
+    qualify-project-name, which expected the refusal, now compiles and runs.
+
 - **0.0.257** (2026-12-18): `ReDim Q(3) As Long` declares a new array, as VB6 does (WORK-MISSED section 3,
   item 9; VB6 measured 2026-12-18).
   - A ReDim of a name that no variable has there declares a local dynamic array, also with Option Explicit:

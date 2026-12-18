@@ -39,6 +39,7 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
   Dim Token As Long
   Dim Reason As String
   Dim ContextSize As Long
+  Dim ProjectTitle As String
 
   'Which modules make the program.
   If IsProjectPath(SourcePath) Then
@@ -98,9 +99,15 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
   For Index = 1 To Count
     Units(Index).FirstLibrary = (ModuleCount + 1)
   Next Index
-  Result = LoadModules(Units, 1, Modules, ModuleCount, Project)
-  If (Result = 0) Then Result = LoadModules(Units, (ModuleCount + 1), LibraryModules, LibraryCount, Library)
-  If (Result = 0) Then Result = LoadModules(Units, (ModuleCount + LibraryCount + 1), PlatformModules, PlatformCount, Platform)
+  'The program's name (its project's Name=, else the file's name) may stand in front of the program's names, as
+  'VB6's project name does (RF.Program.Total, RF.Kid); not when a module has it (Program.UBE with a module Program).
+  ProjectTitle = Project.ProjectName
+  If (Len(ProjectTitle) = 0) Then ProjectTitle = FileTitle(SourcePath)
+  If (NamesModule(ProjectTitle, Modules, ModuleCount) Or NamesModule(ProjectTitle, LibraryModules, LibraryCount) Or _
+      NamesModule(ProjectTitle, PlatformModules, PlatformCount)) Then ProjectTitle = ""
+  Result = LoadModules(Units, 1, Modules, ModuleCount, Project, ProjectTitle)
+  If (Result = 0) Then Result = LoadModules(Units, (ModuleCount + 1), LibraryModules, LibraryCount, Library, "")
+  If (Result = 0) Then Result = LoadModules(Units, (ModuleCount + LibraryCount + 1), PlatformModules, PlatformCount, Platform, "")
   If (Result = 0) Then
     'A module of the library's part for this system needs a name no other module of the library has.
     For Index = 1 To PlatformCount
@@ -348,13 +355,15 @@ End Function
 
 'Reads, decodes, scans and parses the modules Modules(1 To Count) into Units(First ...), and names them. List
 'is the project file that names them (its Path is "" for a single source file given on the command line).
-'Two modules of one name among them are refused. Returns 0, or the exit code after writing the message.
-Private Function LoadModules(Units() As SourceUnit, ByVal First As Long, Modules() As ProjectModule, ByVal Count As Long, List As SourceUnit) As Long
+'Two modules of one name among them are refused. ProjectTitle is the program's name when it may stand in front
+'of names (the program's modules), else "": all modules are scanned before any is parsed, and it is dropped
+'there (DropProjectName). Returns 0, or the exit code after writing the message.
+Private Function LoadModules(Units() As SourceUnit, ByVal First As Long, Modules() As ProjectModule, ByVal Count As Long, List As SourceUnit, ByVal ProjectTitle As String) As Long
   Dim Index As Long
   Dim Other As Long
   Dim Unit As Long
-  Dim Problem As String
   Dim What As String
+  Dim Dropped As Boolean
 
   If (Len(List.Path) = 0) Then
     What = "source file"
@@ -363,22 +372,19 @@ Private Function LoadModules(Units() As SourceUnit, ByVal First As Long, Modules
   Else
     What = "library file"
   End If
+  If (Len(ProjectTitle) > 0) Then
+    For Index = 1 To Count
+      LoadModules = ScanModule(Units, First, Index, Modules, List, What)
+      If (LoadModules <> 0) Then Exit Function
+    Next Index
+    Dropped = DropProjectName(Units, First, Count, ProjectTitle)
+  End If
   For Index = 1 To Count
     Unit = ((First + Index) - 1)
-    Units(Unit).Path = Modules(Index).Path
-    Units(Unit).Index = Unit
-    Units(Unit).IsClass = Modules(Index).IsClass
-    If (Len(List.Path) > 0) Then
-      Problem = ModuleFileProblem(Modules(Index).Path)
-      If (Len(Problem) > 0) Then
-        SetError List, Problem, Modules(Index).Line, Modules(Index).Column
-        LoadModules = ListRejected(List, First)
-        Exit Function
-      End If
+    If (Len(ProjectTitle) = 0) Then
+      LoadModules = ScanModule(Units, First, Index, Modules, List, What)
+      If (LoadModules <> 0) Then Exit Function
     End If
-    LoadModules = ReadUnitText(Units(Unit), What)
-    If (LoadModules <> 0) Then Exit Function
-    If Not HasError(Units(Unit)) Then ScanTokens Units(Unit)
     If Not HasError(Units(Unit)) Then ParseModule Units(Unit)
     If HasError(Units(Unit)) Then
       LoadModules = Rejected(Units(Unit))
@@ -398,7 +404,116 @@ Private Function LoadModules(Units() As SourceUnit, ByVal First As Long, Modules
         Exit Function
       End If
     Next Other
+    If Dropped Then
+      'A module (or class) named in its file like the program: then the name in front is not the program's alone.
+      If (FoldName(Units(Unit).ModuleName) = FoldName(ProjectTitle)) Then
+        SetError List, "The module " & Units(Unit).ModuleName & " has the program's name, which the program also writes in front of names (" & _
+          ProjectTitle & ".<name>); give the module or the program another name (VB6: Name conflicts with existing module, project, or object library).", _
+          Modules(Index).Line, Modules(Index).Column
+        LoadModules = ListRejected(List, First)
+        Exit Function
+      End If
+    End If
   Next Index
+End Function
+
+'Reads, decodes and scans module Index of Modules into Units(First + Index - 1). Returns 0, or the exit code
+'after writing the message (a scan error is recorded in the unit and found by the caller).
+Private Function ScanModule(Units() As SourceUnit, ByVal First As Long, ByVal Index As Long, Modules() As ProjectModule, List As SourceUnit, ByVal What As String) As Long
+  Dim Unit As Long
+  Dim Problem As String
+
+  Unit = ((First + Index) - 1)
+  Units(Unit).Path = Modules(Index).Path
+  Units(Unit).Index = Unit
+  Units(Unit).IsClass = Modules(Index).IsClass
+  If (Len(List.Path) > 0) Then
+    Problem = ModuleFileProblem(Modules(Index).Path)
+    If (Len(Problem) > 0) Then
+      SetError List, Problem, Modules(Index).Line, Modules(Index).Column
+      ScanModule = ListRejected(List, First)
+      Exit Function
+    End If
+  End If
+  ScanModule = ReadUnitText(Units(Unit), What)
+  If (ScanModule <> 0) Then Exit Function
+  If Not HasError(Units(Unit)) Then ScanTokens Units(Unit)
+End Function
+
+'Tells whether one of Modules(1 To Count) has the name Title (case ignored).
+Private Function NamesModule(ByVal Title As String, Modules() As ProjectModule, ByVal Count As Long) As Boolean
+  Dim Index As Long
+
+  For Index = 1 To Count
+    If (FoldName(Modules(Index).Name) = FoldName(Title)) Then
+      NamesModule = True
+      Exit Function
+    End If
+  Next Index
+End Function
+
+'Drops the program's name (Title) and its dot where it stands in front of a name in the scanned modules
+'Units(First To First + Count - 1): RF.Program.Total becomes Program.Total, RF.Kid Kid (VB6, measured
+'2026-12-18: the project's name may stand in front of any module, class, Type, Enum, variable, constant or
+'procedure of the project, in any case). Only when every one of its uses in them is that: a name the program
+'declares or uses alone (Dim RF, RF = 3, X.RF, RF%) keeps every use as written, and RF.X is then RF's member.
+'Returns whether any was dropped.
+Private Function DropProjectName(Units() As SourceUnit, ByVal First As Long, ByVal Count As Long, ByVal Title As String) As Boolean
+  Dim Folded As String
+  Dim Unit As Long
+  Dim Token As Long
+  Dim Kept As Long
+  Dim Found As Long
+
+  Folded = FoldName(Title)
+  For Unit = First To ((First + Count) - 1)
+    For Token = 1 To Units(Unit).TokenCount
+      If IsTitleToken(Units(Unit), Token, Folded) Then
+        If Not IsTitleInFront(Units(Unit), Token) Then Exit Function
+        Found = (Found + 1)
+      End If
+    Next Token
+  Next Unit
+  If (Found = 0) Then Exit Function
+  For Unit = First To ((First + Count) - 1)
+    Kept = 0
+    Token = 1
+    Do While (Token <= Units(Unit).TokenCount)
+      If IsTitleToken(Units(Unit), Token, Folded) Then
+        Token = (Token + 2)
+      Else
+        Kept = (Kept + 1)
+        If (Kept < Token) Then Units(Unit).Tokens(Kept) = Units(Unit).Tokens(Token)
+        Token = (Token + 1)
+      End If
+    Loop
+    Units(Unit).TokenCount = Kept
+    If (Units(Unit).FoldedRoom > 0) Then StartFoldedNames Units(Unit)
+  Next Unit
+  DropProjectName = True
+End Function
+
+'Tells whether a token is a name written as Folded (not in brackets; a type character on it still counts, so
+'that RF% keeps the name from being dropped).
+Private Function IsTitleToken(Unit As SourceUnit, ByVal Token As Long, ByVal Folded As String) As Boolean
+  If (Unit.Tokens(Token).Kind <> TOKEN_NAME) Then Exit Function
+  If Unit.Tokens(Token).Bracketed Then Exit Function
+  If (Unit.Tokens(Token).Length <> Len(Folded)) Then Exit Function
+  IsTitleToken = (FoldName(TokenText(Unit, Token)) = Folded)
+End Function
+
+'Tells whether the name at Token stands in front of another name as the program's name: no type character, not
+'after a dot, and a dot touching it and a name touching the dot after it.
+Private Function IsTitleInFront(Unit As SourceUnit, ByVal Token As Long) As Boolean
+  If (Unit.Tokens(Token).TypeCharacter <> 0) Then Exit Function
+  If (Token > 1) Then
+    If SymbolIs(Unit, (Token - 1), ".") Then Exit Function
+  End If
+  If ((Token + 2) > Unit.TokenCount) Then Exit Function
+  If Not SymbolIs(Unit, (Token + 1), ".") Then Exit Function
+  If (Unit.Tokens(Token + 2).Kind <> TOKEN_NAME) Then Exit Function
+  If (Unit.Tokens(Token + 1).Start <> TokenSourceEnd(Unit, Token)) Then Exit Function
+  IsTitleInFront = (TokenSourceStart(Unit, (Token + 2)) = (Unit.Tokens(Token + 1).Start + 1))
 End Function
 
 'Gives each class among Units(First To Last) with Attribute VB_PredeclaredId = True its object under the class's
