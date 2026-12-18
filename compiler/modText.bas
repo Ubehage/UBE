@@ -171,8 +171,8 @@ Public Function IsKeyword(ByVal Folded As String) As Boolean
     Case "and", "as", "asm", "boolean", "byref", "byte", "byval", "call", "callnew", "case", "const", "currency", _
          "date", "declare", "dim", "do", "double", "each", "else", "elseif", "end", "enum", "eqv", "erase", "error", _
          "event", "exit", "false", "for", "friend", "function", "get", "global", "gosub", "goto", "if", "imp", _
-         "implements", "in", "integer", "intrinsic", "is", "len", "lenb", "let", "like", "long", "longlong", "longptr", _
-         "loop", "lset", "me", "mod", "native", "new", "next", "not", "nothing", "on", "option", "optional", "or", _
+         "implements", "in", "integer", "is", "len", "lenb", "let", "like", "long", "longlong", "longptr", _
+         "loop", "lset", "me", "mod", "new", "next", "not", "nothing", "on", "option", "optional", "or", _
          "paramarray", "preserve", "private", "public", "raiseevent", "redim", "rem", "resume", _
          "return", "rset", "select", "set", "single", "static", "stop", "string", "sub", "synclock", _
          "then", "to", "true", "type", "typeof", "until", "variant", "wend", "while", "with", "withevents", "xor"

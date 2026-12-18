@@ -1,5 +1,10 @@
 UBE: list of changes, newest first.
 
+- **0.0.247** (2026-12-18): `Native` and `Intrinsic` are names, as in VB6 (T41 part 2; owner's decision).
+  - The owner reviewed every way UBE differs from VB6 and kept them all. Two additions planned from the start
+    and never designed were dropped: `Native Type` and `Intrinsic` procedures. Their words were reserved for
+    them; now a program may use them as names (`Dim Native As Long`, `Sub Intrinsic()`), as VB6 allows.
+  - New case name-native-intrinsic (VB6's output).
 - **0.0.246** (2026-12-18): Asm blocks follow the system's rules for a call (T44; owner's decision).
   - A block may now change the system's volatile registers freely (Windows: rax, rcx, rdx, r8 to r11, xmm0 to
     xmm5; Linux also rsi, rdi, xmm6 to xmm15), the flags and memory. Any other register it changes must be named
