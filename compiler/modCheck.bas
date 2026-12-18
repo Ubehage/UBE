@@ -881,10 +881,33 @@ Private Function CheckProcedures(Unit As SourceUnit, Scope As NameScope) As Bool
       If (Unit.Nodes(Node).Body = 0) Then
         If Not CheckProcedure(Unit, Scope, Node) Then Exit Function
       End If
+      If Not CheckDeclareStringValue(Unit, Node) Then Exit Function
     End If
     Node = Unit.Nodes(Node).NextSibling
   Loop
   CheckProcedures = True
+End Function
+
+'Checks that UBE's library has StringFromUnits when a procedure (Procedure) is a Declare that gives a String:
+'the UTF-16 text at the address it gives is copied with it (modEmit: EmitCall; the owner's choice,
+'2026-12-18). The library is there only once the procedures are checked, not when their types are read.
+'Returns False after recording an error.
+Private Function CheckDeclareStringValue(Unit As SourceUnit, ByVal Procedure As Long) As Boolean
+  Dim Value As Long
+  Dim Token As Long
+
+  CheckDeclareStringValue = True
+  If (Unit.Nodes(Procedure).Kind <> NODE_FUNCTION) Then Exit Function
+  If Not IsDeclareProcedure(Unit, Procedure) Then Exit Function
+  Value = Unit.Nodes(Procedure).Link
+  If (Value = 0) Then Exit Function
+  If (Unit.Nodes(Value).Flags <> TYPE_STRING) Then Exit Function
+  If (FindLibraryProcedure(Unit, "strings", "stringfromunits") <> 0) Then Exit Function
+  Token = Unit.Nodes(Value).Extra
+  If (Token = 0) Then Token = Unit.Nodes(Procedure).Token
+  SetErrorAt Unit, Token, "A Declare that gives a String needs StringFromUnits in the module Strings of UBE's library " & _
+    "(std-lib\Strings.bas), and the library has none or an older one. Use the library that comes with this version of UBE."
+  CheckDeclareStringValue = False
 End Function
 
 'Reads and checks the statements of a library procedure (Node, in Unit) that waited until the program needs
@@ -3470,8 +3493,8 @@ Private Function ObjectTypeTitle(Unit As SourceUnit, ByVal TypeToken As Long) As
 End Function
 
 'Tells whether a String may be declared here: anywhere (a variable, an array of them, a parameter, a
-'Function's value, a constant, a Type's member) but in a Declare (VB6 passes ANSI text to a DLL). Otherwise
-'records why not.
+'Function's value, a constant, a Type's member); in a Declare a ByVal parameter and its value, as UTF-16 text
+'(VB6 passes ANSI text to a DLL). Otherwise records why not.
 Private Function IsStringAllowed(Unit As SourceUnit, ByVal Node As Long, ByVal TypeToken As Long) As Boolean
   Dim Parent As Long
   Dim IsValue As Boolean
@@ -3484,9 +3507,10 @@ Private Function IsStringAllowed(Unit As SourceUnit, ByVal Node As Long, ByVal T
     If (Unit.Nodes(Unit.Nodes(Parent).LastChild).Kind = NODE_LIBRARY) Then
       'A ByVal String goes to the DLL as the address of its UTF-16 characters, which end in a 0 (the owner's
       'decision, 2026-12-11: Unicode, not VB6's ANSI copy); an empty String as 0.
+      'A String it gives is the address of UTF-16 text, copied (CheckDeclareStringValue; the owner's choice,
+      '2026-12-18).
       If IsValue Then
-        SetErrorAt Unit, TypeToken, "A Declare that gives a String is not supported yet; declare it As LongPtr (the address of the characters)."
-        Exit Function
+        'Taken.
       ElseIf (Unit.Nodes(Node).Link <> PARAMETER_BYVAL) Then
         SetErrorAt Unit, TypeToken, "A ByRef String in a Declare is not supported yet; declare it ByVal: the DLL then gets the address of " & _
           "its characters (UTF-16, ending in a 0)."

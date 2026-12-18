@@ -4254,7 +4254,12 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
     If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
     AddTempSlot State, "%c" & CStr(CallNode)
   End If
-  EmitStackCheck Unit, State, Procedure, Name, Prefix, 0
+  If IsDeclareStringValue(Unit, Procedure) Then
+    'Room for the library's StringFromUnits too, called after it without a check of its own (below).
+    EmitStackCheck Unit, State, Procedure, Name, Prefix, LIBRARY_STACK
+  Else
+    EmitStackCheck Unit, State, Procedure, Name, Prefix, 0
+  End If
   If (Len(Held) > 0) Then EmitHeldObject Unit, State, Unit.Nodes(CallNode).Holder, Unit.Nodes(CallNode).Offset, (Unit.Nodes(CallNode).HeldInVariant <> 0), Held, Prefix
   Returns = ReturnType(Unit, Procedure)
   CallLine = State.Count
@@ -4268,7 +4273,8 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
   ElseIf (IsNewString(Unit, CallNode) And (VariantReadType(Unit, CallNode) = 0)) Then
     'A String is the address of its characters (0 when the callee left by Err.Raise), not widened.
     AddLine State, "  " & Name & " = notail call i64 " & CalledName(Unit, State, Procedure, IsMain) & "(ptr %ctx" & Arguments & ")"
-    AddLine State, "  store i64 " & Name & ", ptr %c" & CStr(CallNode)
+    'A Declare's is the DLL's text, copied below.
+    If Not IsDeclareStringValue(Unit, Procedure) Then AddLine State, "  store i64 " & Name & ", ptr %c" & CStr(CallNode)
     EmitCall = Name
   ElseIf (Unit.Nodes(Unit.Nodes(Procedure).Link).Flags = TYPE_OBJECT) Then
     'An object, with a reference that is the caller's now (0 when the callee left by Err.Raise): the Set's,
@@ -4289,6 +4295,14 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
   AddLine State, "  " & Kept & " = load i8, ptr " & Kept & ".p"
   AddLine State, "  store i8 0, ptr " & Kept & ".p"
   KeptEnd = State.Count
+  If (IsDeclareStringValue(Unit, Procedure) And IsNewString(Unit, CallNode) And (VariantReadType(Unit, CallNode) = 0)) Then
+    'The UTF-16 text whose address a Declare gives becomes a new String (the library's StringFromUnits), before
+    'the arguments' new Strings are freed: the address may be one of theirs. 0 (also after a failed call) gives
+    '"". Its error 7 joins the call's flag; the stack check before the call made room for it.
+    EmitCall = NewTemp(State)
+    AddLine State, "  " & EmitCall & " = notail call i64 " & CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfromunits"), False) & "(ptr %ctx, i64 " & Name & ")"
+    AddLine State, "  store i64 " & EmitCall & ", ptr %c" & CStr(CallNode)
+  End If
   If ((Unit.Nodes(CallNode).Kind = NODE_CALL) Or (Unit.Nodes(CallNode).FirstChild <> 0)) Then
     'The arrays whose elements it got are unlocked, also when it left by Err.Raise.
     Argument = Unit.Nodes(CallNode).FirstChild
@@ -4464,6 +4478,15 @@ Private Function IsDeclareString(Unit As SourceUnit, ByVal Argument As Long) As 
   If (Procedure = 0) Then Exit Function
   If (Unit.Nodes(Procedure).LastChild = 0) Then Exit Function
   IsDeclareString = (Unit.Nodes(Unit.Nodes(Procedure).LastChild).Kind = NODE_LIBRARY)
+End Function
+
+'Tells whether a procedure is a Declare that gives a String: the address of UTF-16 text, which the caller copies
+'(EmitCall; the owner's choice, 2026-12-18).
+Private Function IsDeclareStringValue(Unit As SourceUnit, ByVal Procedure As Long) As Boolean
+  If (Unit.Nodes(Procedure).Kind <> NODE_FUNCTION) Then Exit Function
+  If (Unit.Nodes(Procedure).LastChild = 0) Then Exit Function
+  If (Unit.Nodes(Unit.Nodes(Procedure).LastChild).Kind <> NODE_LIBRARY) Then Exit Function
+  IsDeclareStringValue = (Unit.Nodes(Unit.Nodes(Procedure).Link).Flags = TYPE_STRING)
 End Function
 
 'Returns the temporary slot that holds the String passed for a String parameter (Argument: its NODE_ARGUMENT,

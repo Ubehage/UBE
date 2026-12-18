@@ -165,6 +165,24 @@ Private Function StringMake(ByVal Length As LongLong) As LongPtr
   StringMake = (Block + 8)
 End Function
 
+'Returns a new String with a copy of the UTF-16 text at Address, up to its first 0: the value of a Declare that
+'gives a String (the owner's choice, 2026-12-18; VB6 takes an ANSI BSTR). 0, or a 0 first, gives "". The memory
+'at Address stays the DLL's. Without memory: error 7.
+Private Function StringFromUnits(ByVal Address As LongPtr) As LongPtr
+  Dim Length As LongLong
+  Dim Text As LongPtr
+
+  If (Address = 0) Then Exit Function
+  Do Until (PeekInteger(Address + (Length * 2)) = 0)
+    Length = (Length + 1)
+  Loop
+  If (Length = 0) Then Exit Function
+  Text = StringMake(Length)
+  If (Text = 0) Then Err.Raise 7
+  Call PlatformCopy(Text, Address, (Length * 2))
+  StringFromUnits = Text
+End Function
+
 'Returns a new String of two joined (VB6: First & Other).
 Private Function StringJoin(ByVal First As LongPtr, ByVal Other As LongPtr) As LongPtr
   Dim FirstLength As LongLong

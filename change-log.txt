@@ -1,5 +1,16 @@
 UBE: list of changes, newest first.
 
+- **0.0.261** (2026-12-18): a Declare may give a String (the owner's choice, 2026-12-18; refused until now).
+  - The address the DLL gives is read as UTF-16 text up to its 0 and copied into a new String; 0 gives "". The
+    DLL's memory stays the DLL's: UBE cannot know how it was made. VB6 takes an ANSI BSTR, converts it and frees
+    it (measured 2026-12-18). A BSTR a 64-bit DLL gives holds UTF-16, so its text comes out right, but UBE does
+    not free it.
+  - The copy is made before the call's own new Strings are freed, since a DLL may give back the address of one
+    of its arguments (CharUpperW of an expression).
+  - A library without StringFromUnits (std-lib\Strings.bas, new) gives a message that names it.
+  - Cases: string-declare-result (now a working program, with a Linux version), string-declare-result-library-old,
+    declare-string-value (GetCommandLineW, was the refusal).
+
 - **0.0.260** (2026-12-18): a Variant passed ByRef `As Any` to a Declare gives its address, as in VB6 (the
   owner's choice, 2026-12-18; refused in 0.0.259).
   - A Variant variable, element or member passes itself; a Variant expression passes a copy. Its 24 bytes are
