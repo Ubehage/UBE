@@ -3297,8 +3297,25 @@ End Function
 'Sub or Function, keeps its value between calls (VARIABLE_STATIC). The types are checked later (modCheck).
 Private Sub ParseDim(Unit As SourceUnit, ByVal Procedure As Long, ByVal IsStatic As Boolean)
   Dim Node As Long
+  Dim PerThread As Boolean
 
   Call TakeToken(Unit)
+  'PerThread (UBE's own, T43; owner, 2026-12-18): each thread has its own copy of the module's variables on this
+  'line. It is the word only when a name follows it; Private PerThread As Long names a variable PerThread.
+  If TokenIs(Unit, Unit.Cursor, "perthread") Then
+    If ((Unit.Tokens(Unit.Cursor + 1).Kind = TOKEN_NAME) And Not TokenIs(Unit, (Unit.Cursor + 1), "as")) Then
+      If ((Procedure <> Unit.Root) Or IsStatic) Then
+        SetErrorAt Unit, Unit.Cursor, "PerThread is only for the variables of a standard module, written before its first Sub or Function; a procedure's own variables already belong to the thread that runs it."
+        Exit Sub
+      End If
+      If Unit.IsClass Then
+        SetErrorAt Unit, Unit.Cursor, "PerThread is only for the variables of a standard module; a class's variables belong to each of its objects."
+        Exit Sub
+      End If
+      PerThread = True
+      Call TakeToken(Unit)
+    End If
+  End If
   Do
     If (Unit.Tokens(Unit.Cursor).Kind <> TOKEN_NAME) Then
       SetErrorAt Unit, Unit.Cursor, "The name of a variable was expected here."
@@ -3315,6 +3332,7 @@ Private Sub ParseDim(Unit As SourceUnit, ByVal Procedure As Long, ByVal IsStatic
     End If
     Node = AddNode(Unit, NODE_DIM, TakeToken(Unit), Procedure)
     If (IsStatic Or (Unit.InStaticProcedure <> 0)) Then Unit.Nodes(Node).Link = VARIABLE_STATIC
+    If PerThread Then Unit.Nodes(Node).PerThread = 1
     If SymbolIs(Unit, Unit.Cursor, "(") Then
       If Not ParseBounds(Unit, Node, False) Then Exit Sub
     End If

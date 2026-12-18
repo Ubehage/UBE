@@ -36,6 +36,11 @@ Private Const BUFFER_BYTES As Long = 512
 
 Private Numbers(1 To 512) As FileNumber
 
+'Lets one thread at a time take a number (FileOpen) or free one (CloseNumber), and look through the open ones
+'(IsOpenAlready), T43 (LockEnter). Using one number from two threads at once is the program's to keep
+'apart, as it is in other languages.
+Private NumbersLock As Long
+
 'Open <Path> For <Mode> [Access ...] [Lock ...] As #<Number> (Mode 1 Input, 2 Output, 3 Append; Share as
 'PlatformFileOpen takes it). Errors as VB6's (measured 2026-12-15): a number outside 1 to 512 52, one in use
 '55, an empty path 75, a file this program has open already when either Open writes 55 (VB6: File already
@@ -46,12 +51,18 @@ Public Sub FileOpen(ByVal Path As String, ByVal Mode As Long, ByVal Share As Lon
   Dim Handle As LongPtr
   Dim Problem As Long
   Dim FullPath As String
+  Dim Locked As Boolean
 
   On Error GoTo Failed
   If ((Number < 1) Or (Number > LAST_NUMBER)) Then Err.Raise 52
+  'Looked at here for the order of the errors, as before (55 before 75 and before the path's own), and again
+  'under the lock, where it counts.
   If (Numbers(Number).Handle <> 0) Then Err.Raise 55
   If (Len(Path) = 0) Then Err.Raise 75
   FullPath = PlatformFullPath(Path)
+  LockEnter VarPtr(NumbersLock)
+  Locked = True
+  If (Numbers(Number).Handle <> 0) Then Err.Raise 55
   If IsOpenAlready(FullPath, Mode) Then Err.Raise 55
   Handle = PlatformFileOpen(Path, Mode, Share, Problem)
   If (Handle = 0) Then Err.Raise Problem
@@ -72,12 +83,15 @@ Public Sub FileOpen(ByVal Path As String, ByVal Mode As Long, ByVal Share As Lon
   Else
     ReDim Numbers(Number).Pending(0 To (BUFFER_BYTES - 1)) As Byte
   End If
+  Locked = False
+  LockLeave VarPtr(NumbersLock)
   Exit Sub
 Failed:
   If (Handle <> 0) Then
     Call PlatformFileClose(Handle)
     Numbers(Number).Handle = 0
   End If
+  If Locked Then LockLeave VarPtr(NumbersLock)
   Err.Raise Err.Number
 End Sub
 
@@ -246,8 +260,14 @@ Private Function BufferBytes(ByVal Number As Long, ByVal Address As LongPtr, ByV
 End Function
 
 'Closes an open number and frees it, after writing what waits in its buffer. Returns 0, or the VB6 error of that
-'write (the number is closed all the same).
+'write (the number is closed all the same). Under NumbersLock, where it is looked at again: a number another
+'thread closed meanwhile is left alone. Nothing here raises an error.
 Private Function CloseNumber(ByVal Number As Long) As Long
+  LockEnter VarPtr(NumbersLock)
+  If (Numbers(Number).Handle = 0) Then
+    LockLeave VarPtr(NumbersLock)
+    Exit Function
+  End If
   CloseNumber = WriteOut(Number)
   Call PlatformFileClose(Numbers(Number).Handle)
   Numbers(Number).Handle = 0
@@ -255,6 +275,7 @@ Private Function CloseNumber(ByVal Number As Long) As Long
   Numbers(Number).FullPath = ""
   Erase Numbers(Number).Ahead
   Erase Numbers(Number).Pending
+  LockLeave VarPtr(NumbersLock)
 End Function
 
 'Tells whether Number is an open file's; when it is not, the Public procedures raise 52 (VB6: Bad file name or

@@ -28,13 +28,43 @@ Public Function TargetLibraryProject(ByVal Target As Long) As String
 End Function
 
 'Returns the IR of a target's start-up code and the routines the program's IR calls (WindowsStartupIR,
-'LinuxStartupIR).
-Public Function StartupIR(ByVal Target As Long, ByVal MainIsFunction As Boolean, ByVal UsesMemory As Boolean) As String
+'LinuxStartupIR); ContextSize: the bytes of a thread's context (modCheck LayoutPerThread).
+Public Function StartupIR(ByVal Target As Long, ByVal MainIsFunction As Boolean, ByVal UsesMemory As Boolean, ByVal ContextSize As Long) As String
   If (Target = TARGET_LINUX) Then
-    StartupIR = LinuxStartupIR(MainIsFunction, UsesMemory)
+    StartupIR = LinuxStartupIR(MainIsFunction, UsesMemory, ContextSize)
   Else
-    StartupIR = WindowsStartupIR(MainIsFunction, UsesMemory)
+    StartupIR = WindowsStartupIR(MainIsFunction, UsesMemory, ContextSize)
   End If
+End Function
+
+'Returns the start of a target's @ube.thread.context (T43): when the caller's frame is on the main thread's stack
+'(below its context, at the top of that stack, and above its stack limit less Spare), it returns the main thread's
+'context; else it goes on at the block %other.
+Public Function MainStackTest(ByVal Spare As Long) As String
+  MainStackTest = "  %main = load ptr, ptr @ube.main.ctx" & vbLf & _
+    "  %sp = call ptr @llvm.frameaddress.p0(i32 0)" & vbLf & _
+    "  %at = ptrtoint ptr %sp to i64" & vbLf & _
+    "  %top = ptrtoint ptr %main to i64" & vbLf & _
+    "  %mainlimitp = getelementptr i8, ptr %main, i64 " & CStr(CONTEXT_STACK_LIMIT) & vbLf & _
+    "  %mainlimit = load i64, ptr %mainlimitp" & vbLf & _
+    "  %bottom = sub i64 %mainlimit, " & CStr(Spare) & vbLf & _
+    "  %under = icmp ult i64 %at, %top" & vbLf & _
+    "  %over = icmp uge i64 %at, %bottom" & vbLf & _
+    "  %onmain = and i1 %under, %over" & vbLf & _
+    "  br i1 %onmain, label %ismain, label %other" & vbLf & _
+    "ismain:" & vbLf & "  ret ptr %main" & vbLf
+End Function
+
+'Returns the IR that stores the stack limit of a new thread's context (Context, T43): its lowest stack address
+'(Low) plus a quarter of its stack (up to High), at most Most, kept free for the system's own calls.
+Public Function ThreadLimit(ByVal Low As String, ByVal High As String, ByVal Context As String, ByVal Most As Long) As String
+  ThreadLimit = "  %stacksize = sub i64 " & High & ", " & Low & vbLf & _
+    "  %quarter = lshr i64 %stacksize, 2" & vbLf & _
+    "  %large = icmp ugt i64 %quarter, " & CStr(Most) & vbLf & _
+    "  %spare = select i1 %large, i64 " & CStr(Most) & ", i64 %quarter" & vbLf & _
+    "  %limit = add i64 " & Low & ", %spare" & vbLf & _
+    "  %limitp = getelementptr i8, ptr " & Context & ", i64 " & CStr(CONTEXT_STACK_LIMIT) & vbLf & _
+    "  store i64 %limit, ptr %limitp" & vbLf
 End Function
 
 'Makes the program OutputPath for a target from its IR, the texts in IRParts one after the other (never joined

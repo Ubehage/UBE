@@ -123,6 +123,10 @@ Private EnvironmentRead As Boolean
 Private CommandLineText As String
 Private CommandLineRead As Boolean
 
+'Lets one thread at a time make or read the locale, the environment and the command line above (T43,
+'LockEnter), so two threads never make them both or read one while it is made.
+Private ReadOnceLock As Long
+
 'Returns errno, the error of the last libc call that failed. Read here, through __errno_location: the library's
 'own Declare calls leave Err.LastDllError as the program left it (modEmit), so it never holds their error.
 Private Function PlatformErrno() As Long
@@ -1087,18 +1091,25 @@ End Sub
 Public Function PlatformEnvironment() As String
   Dim Bytes() As Byte
   Dim Size As LongLong
+  Dim Locked As Boolean
 
   On Error GoTo Failed
+  LockEnter VarPtr(ReadOnceLock)
+  Locked = True
   If Not EnvironmentRead Then
     Size = PlatformReadWholeFile("/proc/self/environ", Bytes)
-    If (Size <= 0) Then Exit Function
-    EnvironmentText = PlatformTextOfBytes(VarPtr(Bytes(0)), Size)
-    EnvironmentRead = True
+    If (Size > 0) Then
+      EnvironmentText = PlatformTextOfBytes(VarPtr(Bytes(0)), Size)
+      EnvironmentRead = True
+    End If
   End If
   PlatformEnvironment = EnvironmentText
   If (Len(PlatformEnvironment) <> Len(EnvironmentText)) Then Err.Raise 7
+  Locked = False
+  LockLeave VarPtr(ReadOnceLock)
   Exit Function
 Failed:
+  If Locked Then LockLeave VarPtr(ReadOnceLock)
   Err.Raise Err.Number
 End Function
 
@@ -1113,13 +1124,21 @@ Public Function PlatformCommandLine() As String
   Dim Argument As String
   Dim Result As String
   Dim Ends As Boolean
+  Dim Locked As Boolean
 
   On Error GoTo Failed
+  LockEnter VarPtr(ReadOnceLock)
+  Locked = True
   If CommandLineRead Then
     PlatformCommandLine = CommandLineText
     If (Len(PlatformCommandLine) <> Len(CommandLineText)) Then Err.Raise 7
+    Locked = False
+    LockLeave VarPtr(ReadOnceLock)
     Exit Function
   End If
+  'Made without the lock; a thread that made it meanwhile has kept its own, which is the same.
+  Locked = False
+  LockLeave VarPtr(ReadOnceLock)
   Size = PlatformReadWholeFile("/proc/self/cmdline", Bytes)
   If (Size <= 0) Then Exit Function
   For Index = 0 To Size
@@ -1137,12 +1156,20 @@ Public Function PlatformCommandLine() As String
       Start = (Index + 1)
     End If
   Next Index
-  CommandLineText = Result
-  CommandLineRead = True
+  LockEnter VarPtr(ReadOnceLock)
+  Locked = True
+  If Not CommandLineRead Then
+    CommandLineText = Result
+    If (Len(CommandLineText) <> Len(Result)) Then Err.Raise 7
+    CommandLineRead = True
+  End If
   PlatformCommandLine = CommandLineText
   If (Len(PlatformCommandLine) <> Len(CommandLineText)) Then Err.Raise 7
+  Locked = False
+  LockLeave VarPtr(ReadOnceLock)
   Exit Function
 Failed:
+  If Locked Then LockLeave VarPtr(ReadOnceLock)
   Err.Raise Err.Number
 End Function
 
@@ -1544,22 +1571,30 @@ End Function
 Private Function PlatformLocale() As LongPtr
   Dim Blank(0 To 1) As Byte
   Dim Posix(0 To 1) As Byte
+  Dim Fault As Long
 
+  'Under ReadOnceLock, which is left before an error is raised.
+  LockEnter VarPtr(ReadOnceLock)
   If Not LocaleTried Then
     Locale = LibcNewLocale(&H16&, VarPtr(Blank(0)), 0)
     If (Locale = 0) Then
       'Only a locale that is not there falls back to "C": one that could not be made for lack of memory is
       'tried again at the next call.
-      If (PlatformErrno() = ERRNO_ENOMEM) Then Err.Raise 7
-      Posix(0) = 67
-      Locale = LibcNewLocale(&H16&, VarPtr(Posix(0)), 0)
-      If (Locale = 0) Then
-        If (PlatformErrno() = ERRNO_ENOMEM) Then Err.Raise 7
+      If (PlatformErrno() = ERRNO_ENOMEM) Then
+        Fault = 7
+      Else
+        Posix(0) = 67
+        Locale = LibcNewLocale(&H16&, VarPtr(Posix(0)), 0)
+        If (Locale = 0) Then
+          If (PlatformErrno() = ERRNO_ENOMEM) Then Fault = 7
+        End If
       End If
     End If
-    LocaleTried = True
+    If (Fault = 0) Then LocaleTried = True
   End If
   PlatformLocale = Locale
+  LockLeave VarPtr(ReadOnceLock)
+  If (Fault <> 0) Then Err.Raise Fault
 End Function
 
 'Returns a text item of the user's locale (nl_langinfo_l), or "" when there is none. Without memory: error 7.

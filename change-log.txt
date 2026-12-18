@@ -1,5 +1,29 @@
 UBE: list of changes, newest first.
 
+- **0.0.245** (2026-12-18): Threads: the library and the run time are safe for several threads at once (T43), and
+  the system may call the program back on any thread (T42 part 2).
+  - New declaration `PerThread` for a standard module's variables, before its first procedure
+    (`Private PerThread Cache As String`, `Public PerThread Count As Long`): each thread has its own copy, empty
+    when the thread first runs the program's code, and what it holds is given back when the thread ends. In a
+    procedure or a class it is refused with the reason.
+  - A callback on a thread the system started (CreateThread, pthread_create, a thread pool) now runs: the thread
+    gets its own Err, LastError, stack limit and PerThread variables at its first call, kept until it ends.
+    Before, such a callback ran nothing and gave 0.
+  - The library: Strings and Format keep their free blocks, tables and regional settings per thread. Console
+    output and input take a lock, so a line written by one statement stays whole. Open and Close take and free
+    file numbers under a lock; using one file number from two threads at once stays the program's to keep apart.
+    `Rnd` and `Randomize` share one sequence for the whole program, as in VB6, under a lock (owner, 2026-12-18).
+    On Linux the locale, the environment and the command line are read once under a lock.
+  - The cycle collector runs only while the main thread alone runs the program's code; cycles made meanwhile
+    wait for the next collection (owner, 2026-12-18).
+  - The run time's counts of objects were safe for threads already; its other shared state (the Variant and
+    object release depths, the address of each Declare) is now per thread or atomic.
+  - What it costs one thread, measured: `Rnd` about 3.5 ns more a call (20 million calls 0.026 s, now 0.096 s),
+    joining and cutting Strings about 5% slower, `CStr` of a Double about 11%; Format as before.
+  - New cases perthread-basic, perthread-threads, perthread-in-procedure, perthread-in-class, lock-names-program,
+    lock-names-unknown, and thread-strings, thread-format, thread-rnd, thread-objects, thread-console and
+    thread-files, which run 8 threads at once (each also passed 50 runs in a row).
+
 - **0.0.244** (2026-12-18): `AddressOf` and callbacks from the system, on Windows and Linux (T42 part 1).
   - `AddressOf Proc` (or `AddressOf Module1.Proc`) gives the address of a procedure that Windows or Linux can
     call: EnumWindows, a window procedure, SetTimer through a message loop, qsort and bsearch, and so on. It is a

@@ -1,5 +1,5 @@
-'AddressOf (T42, part 1), Linux's version: a thread of pthread_create (in the C library since glibc 2.34) calls
-'the procedure, which runs nothing yet and gives 0, never a crash.
+'AddressOf (T42), Linux's version: a thread of pthread_create (in the C library since glibc 2.34) calls the
+'procedure, which runs with a context of that thread's own and gives its result.
 Option Explicit
 
 Private Declare Function pthread_create Lib "libc.so.6" (ByRef Thread As LongPtr, ByVal Attributes As LongPtr, ByVal Start As LongPtr, ByVal Param As LongPtr) As Long

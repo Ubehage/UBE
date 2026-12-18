@@ -1,7 +1,11 @@
 Attribute VB_Name = "ConsoleStream"
-'Standard output and standard input, for the Console class (Console.cls), whose objects all share them. Text
-'goes to standard output: to a console as it is (UTF-16, through Platform), to a pipe or a file as UTF-8 made here. It comes
-'from standard input in the same two ways (the UTF-8 read here).
+'Standard output and standard input, for the Console class (Console.cls), whose objects all share them, on every
+'thread. Text goes to standard output: to a console as it is (UTF-16, through Platform), to a pipe or a file as
+'UTF-8 made here. It comes from standard input in the same two ways (the UTF-8 read here). Two locks keep threads
+'apart (T43): OutputLock for the output, its colors and the console's opening and closing, InputLock for the
+'input, so a thread waiting for a line does not stop another's output. A locked part never raises an error: it is left first (StreamReadLine's
+'handler, ConsoleKey makes its String after it). StreamOpen and StreamClose take OutputLock, then InputLock, when
+'the console comes or goes; nothing takes them the other way round.
 Option Explicit
 
 'Input read and not used yet: UTF-16 units from a console (InUnits) or UTF-8 bytes from a pipe or a file
@@ -36,22 +40,36 @@ Private LineEndText As String
 'Marks a color that is an RGB value, for PlatformSetColors (bit 24, above every RGB value).
 Private Const COLOR_RGB As Long = &H1000000
 
+'The locks (LockEnter): 0 free, 1 taken.
+Private OutputLock As Long
+Private InputLock As Long
+
 'A Console object is shown: the first makes sure there is a console (PlatformOpenConsole), which in a windowed
 'program started on its own opens a window.
 Public Sub StreamOpen()
+  LockEnter VarPtr(OutputLock)
   If (ShownCount = 0) Then
+    'A new console changes the input too; no thread reads now, as no Console is shown.
+    LockEnter VarPtr(InputLock)
     Opened = PlatformOpenConsole()
     ColorsKnown = False
+    LockLeave VarPtr(InputLock)
   End If
   ShownCount = (ShownCount + 1)
+  LockLeave VarPtr(OutputLock)
 End Sub
 
 'A Console object is closed (or ends): after the last, a window opened for them closes, and what was read from
 'it is forgotten.
 Public Sub StreamClose()
-  If (ShownCount = 0) Then Exit Sub
+  LockEnter VarPtr(OutputLock)
+  If (ShownCount = 0) Then
+    LockLeave VarPtr(OutputLock)
+    Exit Sub
+  End If
   ShownCount = (ShownCount - 1)
   If ((ShownCount = 0) And Opened) Then
+    LockEnter VarPtr(InputLock)
     Call PlatformCloseConsole
     Opened = False
     InCount = 0
@@ -60,7 +78,9 @@ Public Sub StreamClose()
     InEnded = False
     InStarted = False
     InHasBack = False
+    LockLeave VarPtr(InputLock)
   End If
+  LockLeave VarPtr(OutputLock)
 End Sub
 
 'Writes Text, and the system's line end when LineEnd is True, and returns 0. Output that cannot be written (a
@@ -68,9 +88,11 @@ End Sub
 'nothing is written. It returns the error instead of raising it, and uses no error handler, so Console's
 'members can pass it up and leave Err alone when they succeed (an On Error statement clears Err).
 Public Function StreamWrite(ByRef Text As String, ByVal LineEnd As Boolean) As Long
+  LockEnter VarPtr(OutputLock)
   If LineEnd Then
     If (Len(LineEndText) = 0) Then LineEndText = PlatformLineEnd()
     If (Len(LineEndText) = 0) Then
+      LockLeave VarPtr(OutputLock)
       StreamWrite = 7
       Exit Function
     End If
@@ -81,6 +103,7 @@ Public Function StreamWrite(ByRef Text As String, ByVal LineEnd As Boolean) As L
   Else
     Call ConsoleWriteUtf8(Text, LineEnd)
   End If
+  LockLeave VarPtr(OutputLock)
 End Function
 
 'Returns the address of Text's characters (0 when it is empty).
@@ -196,11 +219,15 @@ Public Function StreamReadLine(ByRef Ended As Boolean) As String
   Dim Got As Boolean
   Dim Finished As Boolean
   Dim PendingReturn As Boolean
+  Dim Locked As Boolean
 
   On Error GoTo Failed
+  LockEnter VarPtr(InputLock)
+  Locked = True
   Do
     Code = ConsoleNextCode()
     If (Code < 0) And (Not Got) Then
+      LockLeave VarPtr(InputLock)
       Ended = True
       Exit Function
     End If
@@ -241,18 +268,23 @@ Public Function StreamReadLine(ByRef Ended As Boolean) As String
       End If
     End If
   Loop Until Finished
+  Locked = False
+  LockLeave VarPtr(InputLock)
   StreamReadLine = Line
   Exit Function
 Failed:
+  If Locked Then LockLeave VarPtr(InputLock)
   Err.Raise Err.Number
 End Function
 
 'Returns True when standard input has nothing more to read. From a console it waits until a line is typed;
 'Ctrl+Z at the start of a line ends the input there.
 Public Function StreamAtEnd() As Boolean
-  If InHasBack Then Exit Function
-  If (InPlace < InCount) Then Exit Function
-  StreamAtEnd = Not ConsoleFill()
+  LockEnter VarPtr(InputLock)
+  If Not InHasBack Then
+    If (InPlace >= InCount) Then StreamAtEnd = Not ConsoleFill()
+  End If
+  LockLeave VarPtr(InputLock)
 End Function
 
 'Returns the next character of standard input (a code point; from a console a UTF-16 unit), or -1 at the end.
@@ -385,16 +417,29 @@ End Function
 
 'Puts the next key in Key (for StreamInKey and StreamReadKey): from the console's keys, or the next character of a
 'pipe, a file or a console line read before; "" for none. Ended is True when there is none and none can come.
-'Returns 0, or 7 without memory (never "" for a key that came).
+'Returns 0, or 7 without memory (never "" for a key that came). The key is read under InputLock and made a String
+'after it is left, so an error there cannot leave the lock taken.
 Private Function ConsoleKey(ByVal Wait As Boolean, ByRef Ended As Boolean, ByRef Key As String) As Long
   Dim Code As Long
+  Dim FromConsole As Boolean
 
   Key = ""
+  LockEnter VarPtr(InputLock)
   If (InKind = 0) Then
     If PlatformInputIsConsole() Then InKind = 1 Else InKind = 2
   End If
   If (InKind = 1) And (InPlace >= InCount) Then
     Code = PlatformReadKey(Wait)
+    FromConsole = True
+  Else
+    Code = -3
+    If (InKind = 2) And (Not Wait) And (InPlace >= InCount) And (Not InEnded) Then
+      If Not PlatformBytesWaiting() Then Code = -2
+    End If
+    If (Code = -3) Then Code = ConsoleNextCode()
+  End If
+  LockLeave VarPtr(InputLock)
+  If FromConsole Then
     If (Code < 0) Then
       Ended = Wait
     ElseIf (Code >= &H10000) Then
@@ -406,10 +451,7 @@ Private Function ConsoleKey(ByVal Wait As Boolean, ByRef Ended As Boolean, ByRef
     End If
     Exit Function
   End If
-  If (InKind = 2) And (Not Wait) And (InPlace >= InCount) And (Not InEnded) Then
-    If Not PlatformBytesWaiting() Then Exit Function
-  End If
-  Code = ConsoleNextCode()
+  If (Code = -2) Then Exit Function
   If (Code < 0) Then
     Ended = True
   ElseIf (Code >= &H10000) Then
@@ -442,14 +484,18 @@ Public Sub StreamColor(ByVal Fore As Variant, ByVal Back As Variant, ByVal IsRGB
   If Not (HasFore Or HasBack) Then Err.Raise 449
   If HasFore Then NewFore = ColorInRange(Fore, IsRGB)
   If HasBack Then NewBack = ColorInRange(Back, IsRGB)
-  If Not PlatformOutputIsConsole() Then Exit Sub
-  If Not ColorsKnown Then
-    Call PlatformCurrentColors(ForeNow, BackNow)
-    ColorsKnown = True
+  'Nothing from here raises an error, so OutputLock needs no handler.
+  LockEnter VarPtr(OutputLock)
+  If PlatformOutputIsConsole() Then
+    If Not ColorsKnown Then
+      Call PlatformCurrentColors(ForeNow, BackNow)
+      ColorsKnown = True
+    End If
+    If HasFore Then ForeNow = ShownColor(NewFore, IsRGB)
+    If HasBack Then BackNow = ShownColor(NewBack, IsRGB)
+    Call PlatformSetColors(ForeNow, BackNow)
   End If
-  If HasFore Then ForeNow = ShownColor(NewFore, IsRGB)
-  If HasBack Then BackNow = ShownColor(NewBack, IsRGB)
-  Call PlatformSetColors(ForeNow, BackNow)
+  LockLeave VarPtr(OutputLock)
   Exit Sub
 Failed:
   Err.Raise Err.Number
@@ -580,6 +626,8 @@ End Sub
 
 'Goes back to the colors the console had before the first StreamColor.
 Public Sub StreamResetColor()
+  LockEnter VarPtr(OutputLock)
   Call PlatformResetColors
   ColorsKnown = False
+  LockLeave VarPtr(OutputLock)
 End Sub

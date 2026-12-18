@@ -19,11 +19,12 @@ End Type
 'Blocks of short Strings given back, kept to be used again (a block from the system costs more than the work
 'of most String routines): for each length below REUSE_LENGTHS up to REUSE_DEPTH blocks, FreeBlocks(Length *
 'REUSE_DEPTH + n) for n below FreeCounts(Length). A block is never smaller than its length says (a String is
-'only ever shortened in place), so it serves that length again. At most about 150 KB is kept.
+'only ever shortened in place), so it serves that length again. At most about 150 KB is kept. Each thread keeps its
+'own (PerThread, T43), so no lock is needed; ThreadEnded gives them back as a thread ends.
 Private Const REUSE_LENGTHS As Long = 64
 Private Const REUSE_DEPTH As Long = 32
-Private FreeBlocks(0 To 2047) As LongPtr
-Private FreeCounts(0 To 63) As Long
+Private PerThread FreeBlocks(0 To 2047) As LongPtr
+Private PerThread FreeCounts(0 To 63) As Long
 
 'Blocks of longer Strings given back (REUSE_LENGTHS to below STEP_LIMIT characters), kept by steps of
 'STEP_CHARACTERS: a String of Length characters is in step Length \ STEP_CHARACTERS, and its block is made with
@@ -34,16 +35,16 @@ Private FreeCounts(0 To 63) As Long
 Private Const STEP_CHARACTERS As Long = 64
 Private Const STEP_LIMIT As Long = 2048
 Private Const STEP_DEPTH As Long = 4
-Private StepBlocks(0 To 127) As LongPtr
-Private StepCounts(0 To 31) As Long
+Private PerThread StepBlocks(0 To 127) As LongPtr
+Private PerThread StepCounts(0 To 31) As Long
 
 'Powers of ten for StringFloatDigitsFast: 10^Scale is (FloatPowerHigh + FloatPowerLow) * 2^FloatPowerShift at
 'index Scale + 330, for Scale from -330 to 345, made once at the first use (StringFloatPowersMake) and never
-'changed after.
-Private FloatPowersReady As Boolean
-Private FloatPowerHigh(0 To 675) As Double
-Private FloatPowerLow(0 To 675) As Double
-Private FloatPowerShift(0 To 675) As Long
+'changed after; each thread makes its own (PerThread, T43: no lock; about 14 KB).
+Private PerThread FloatPowersReady As Boolean
+Private PerThread FloatPowerHigh(0 To 675) As Double
+Private PerThread FloatPowerLow(0 To 675) As Double
+Private PerThread FloatPowerShift(0 To 675) As Long
 
 'Returns a new copy of a String (an empty one stays 0). Without memory for it: error 7 (Out of memory).
 Private Function StringCopy(ByVal Text As LongPtr) As LongPtr
@@ -85,6 +86,27 @@ Private Sub StringFree(ByVal Text As LongPtr)
     End If
   End If
   Call PlatformFree(Text - 8)
+End Sub
+
+'Gives the blocks this thread keeps (FreeBlocks, StepBlocks) back to the system as the thread ends (T43: the
+'compiler calls a library module's ThreadEnded then, Strings' last, after every String the thread held is freed).
+Private Sub ThreadEnded()
+  Dim Length As Long
+  Dim Place As Long
+  Dim Index As Long
+
+  For Length = 0 To (REUSE_LENGTHS - 1)
+    For Index = 0 To (FreeCounts(Length) - 1)
+      Call PlatformFree(FreeBlocks(((Length * REUSE_DEPTH) + Index)))
+    Next Index
+    FreeCounts(Length) = 0
+  Next Length
+  For Place = 0 To ((STEP_LIMIT \ STEP_CHARACTERS) - 1)
+    For Index = 0 To (StepCounts(Place) - 1)
+      Call PlatformFree(StepBlocks(((Place * STEP_DEPTH) + Index)))
+    Next Index
+    StepCounts(Place) = 0
+  Next Place
 End Sub
 
 'Returns a block for a String of Length characters (with its length in front and the 0 after them): one kept

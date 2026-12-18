@@ -479,6 +479,7 @@ Private Function CopyDeclaration(Target As SourceUnit, Source As SourceUnit, ByV
     Target.Nodes(Copy).Link = Source.Nodes(Node).Link
     Target.Nodes(Copy).Length = Source.Nodes(Node).Length
     Target.Nodes(Copy).MadeAtUse = Source.Nodes(Node).MadeAtUse
+    Target.Nodes(Copy).PerThread = Source.Nodes(Node).PerThread
     Target.Nodes(Copy).Extra = CopyToken(Target, Source, Source.Nodes(Node).Extra)
     If (Source.Nodes(Node).Flags = TYPE_RECORD) Then Target.Nodes(Copy).Record = RecordInTarget(Target, Source, Source.Nodes(Node).Record)
     'An object variable: Target's own NODE_CLASS of its class; a class's field: its place in the object.
@@ -696,7 +697,7 @@ Private Function CheckTypeCharacters(Unit As SourceUnit) As Boolean
         IsCompared = False
         OnBuiltIn = False
         Select Case Unit.Nodes(Node).Kind
-          Case NODE_STRING_FUNCTION, NODE_LEN, NODE_ARRAY_BOUND, NODE_VARPTR, NODE_STRPTR, NODE_PEEK, NODE_POKE, NODE_ERR, NODE_WAS_ERROR, NODE_LAST_DLL_ERROR, NODE_LAST_ERROR
+          Case NODE_STRING_FUNCTION, NODE_LEN, NODE_ARRAY_BOUND, NODE_VARPTR, NODE_STRPTR, NODE_PEEK, NODE_POKE, NODE_LOCK, NODE_ERR, NODE_WAS_ERROR, NODE_LAST_DLL_ERROR, NODE_LAST_ERROR
             'The compiler's own built-ins: those that give a String keep $ in their name (Mid$), so $ on one of
             'these is on one that gives a number (Asc$, InStrRev$; VB6: Type-declaration character does not match
             'declared data type).
@@ -5581,6 +5582,70 @@ Public Sub LayoutClassStatics(Units() As SourceUnit, ByVal Count As Long)
   Next Index
 End Sub
 
+'Lays out the PerThread variables of every standard module (T43) in each thread's context, after the
+'context's own fields (CONTEXT_FIXED bytes, modEmit), as LayoutClass lays out fields: each at a multiple of its
+'alignment. Its place goes in its Dim's PerThread, and in the copies other modules have of it. Returns the
+'size of a thread's context, a multiple of 16.
+Public Function LayoutPerThread(Units() As SourceUnit, ByVal Count As Long) As Long
+  Dim Index As Long
+  Dim Node As Long
+  Dim Group As Long
+  Dim Size As Long
+  Dim Alignment As Long
+  Dim Total As Long
+
+  Total = CONTEXT_FIXED
+  For Index = 1 To Count
+    If Not Units(Index).IsClass Then
+      Node = Units(Index).Nodes(Units(Index).Root).FirstChild
+      Do While (Node <> 0)
+        If (Units(Index).Nodes(Node).Kind = NODE_DIM) Then
+          If (Units(Index).Nodes(Node).PerThread <> 0) Then
+            If (Units(Index).Nodes(Node).Flags = TYPE_RECORD) Then
+              Alignment = Units(Index).Nodes(Units(Index).Nodes(Node).Record).Offset
+              Size = Units(Index).Nodes(Units(Index).Nodes(Node).Record).Size
+            Else
+              Alignment = (TypeBits(Units(Index).Nodes(Node).Flags) \ 8)
+              Size = Alignment
+            End If
+            If (Units(Index).Nodes(Node).Bounds = DYNAMIC_BOUNDS) Then
+              Alignment = 8
+              Size = 8
+            ElseIf (Units(Index).Nodes(Node).Bounds <> 0) Then
+              'A fixed array, aligned as a module's (EmitLastingVariable: 16).
+              Alignment = 16
+              Size = Units(Index).Nodes(Node).Size
+            End If
+            If (Alignment < 1) Then Alignment = 1
+            Total = RoundUp(Total, Alignment)
+            Units(Index).Nodes(Node).PerThread = Total
+            Total = (Total + Size)
+          End If
+        End If
+        Node = Units(Index).Nodes(Node).NextSibling
+      Loop
+    End If
+  Next Index
+  For Index = 1 To Count
+    Group = FirstAddedNode(Units(Index))
+    Do While (Group <> 0)
+      If (Units(Index).Nodes(Group).Kind = NODE_FOREIGN) Then
+        Node = Units(Index).Nodes(Group).FirstChild
+        Do While (Node <> 0)
+          If (Units(Index).Nodes(Node).Kind = NODE_DIM) Then
+            If (Units(Index).Nodes(Node).PerThread <> 0) Then
+              Units(Index).Nodes(Node).PerThread = Units(Units(Index).Nodes(Group).Flags).Nodes(Units(Index).Nodes(Node).Origin).PerThread
+            End If
+          End If
+          Node = Units(Index).Nodes(Node).NextSibling
+        Loop
+      End If
+      Group = Units(Index).Nodes(Group).NextSibling
+    Loop
+  Next Index
+  LayoutPerThread = RoundUp(Total, 16)
+End Function
+
 'Lays out the fields of a class (its module variables; with Statics, the Static variables of its procedures
 'after them: NextClassField) after the object's header (OBJECT_HEADER bytes: its class's table, its count and
 'two links, modEmit), each at a multiple of its alignment: a single value its size, a record (also a Variant)
@@ -9947,8 +10012,9 @@ Private Function FirstElement(Unit As SourceUnit, ByVal DimNode As Long, ByVal T
   FirstElement = TokenText(Unit, Token) & "(" & Text & ")"
 End Function
 
-'Returns the node kind of UBE's memory access a name means (NODE_VARPTR, NODE_STRPTR, NODE_PEEK or NODE_POKE), with the
-'type a Peek or Poke reads or writes in TypeCode; 0 when it means none of them. Whether the program has a name
+'Returns the node kind of UBE's memory access a name means (NODE_VARPTR, NODE_STRPTR, NODE_PEEK or NODE_POKE, or in
+'the library NODE_LOCK), with the type a Peek or Poke reads or writes in TypeCode (a lock's LOCK_ENTER or
+'LOCK_LEAVE); 0 when it means none of them. Whether the program has a name
 'of its own like that, which wins, is checked apart (IsBuiltIn).
 Private Function MemoryKind(Unit As SourceUnit, ByVal Token As Long, ByRef TypeCode As Long) As Long
   Dim Name As String
@@ -9961,6 +10027,16 @@ Private Function MemoryKind(Unit As SourceUnit, ByVal Token As Long, ByRef TypeC
   End If
   If (Name = "strptr") Then
     MemoryKind = NODE_STRPTR
+    Exit Function
+  End If
+  'The library's locks (T43): names only the library's own units have; a program's are its own.
+  If ((Name = "lockenter") Or (Name = "lockleave")) Then
+    If (Unit.FirstLibrary <> 0) Then
+      If (Unit.Index >= Unit.FirstLibrary) Then
+        MemoryKind = NODE_LOCK
+        If (Name = "lockenter") Then TypeCode = LOCK_ENTER Else TypeCode = LOCK_LEAVE
+      End If
+    End If
     Exit Function
   End If
   Select Case Mid$(Name, 5)
@@ -9999,7 +10075,13 @@ Private Function CheckMemoryCall(Unit As SourceUnit, ByVal CallNode As Long, ByV
   Dim Top As Long
 
   Token = Unit.Nodes(CallNode).Token
-  If (Kind = NODE_POKE) Then
+  If (Kind = NODE_LOCK) Then
+    If (Unit.Nodes(CallNode).Flags <> 1) Then
+      SetErrorAt Unit, Token, TokenText(Unit, Token) & " gives no value; write it as a statement: " & TokenText(Unit, Token) & " <address>."
+      Exit Function
+    End If
+    Wanted = 1
+  ElseIf (Kind = NODE_POKE) Then
     If (Unit.Nodes(CallNode).Flags <> 1) Then
       SetErrorAt Unit, Token, TokenText(Unit, Token) & " writes to memory and gives no value; write it as a statement: " & _
         TokenText(Unit, Token) & " <address>, <value>."
@@ -10240,6 +10322,8 @@ Private Sub ReportMemoryArguments(Unit As SourceUnit, ByVal Token As Long, ByVal
       Needed = " takes 1 argument: the String variable whose characters' address it gives, as in StrPtr(S)"
     Case NODE_PEEK
       Needed = " takes 1 argument: the address it reads, as in " & TokenText(Unit, Token) & "(VarPtr(X))"
+    Case NODE_LOCK
+      Needed = " takes 1 argument: the address of the lock, as in " & TokenText(Unit, Token) & " VarPtr(L)"
     Case Else
       Needed = " takes 2 arguments: the address and the value it writes there, as in " & TokenText(Unit, Token) & " VarPtr(X), 5"
   End Select

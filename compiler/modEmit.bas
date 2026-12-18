@@ -93,8 +93,20 @@ Private Const META_STRING_COPY As Long = 64
 'description of the program's own (i8) at CONTEXT_LAST_HAS_TEXT, that text (i64, 0 for none) at
 'CONTEXT_LAST_TEXT, whether the text is LastError's own (i8, else it is Err's) at CONTEXT_LAST_OWNS_TEXT, and
 'a text of its own that a newer error replaced, waiting to be freed (i64, 0 for none), at CONTEXT_LAST_WAITING
-'(EmitLastErrorRoutines). The
-'context is 64 bytes, all 0 at the start (modTargetWindows, modTargetLinux).
+'(EmitLastErrorRoutines). Each thread's lists of what waits to be given back or copied while it works through
+'arrays in arrays or objects that end inside each other, too deep for its stack (T43: each thread has its own):
+'how deep it is (i64) and the first that waits (ptr), at CONTEXT_FREE_DEPTH and CONTEXT_FREE_WAITING
+'(@ube.vararray.release), CONTEXT_COPY_DEPTH and CONTEXT_COPY_WAITING (@ube.vararray.copy), CONTEXT_OBJECT_DEPTH
+'and CONTEXT_OBJECT_WAITING (@ube.obj.release.some). These fields are CONTEXT_FIXED bytes; the thread's own
+'PerThread variables (T43) follow them (modCheck LayoutPerThread, PerThreadPlaces). The context is all 0 at the
+'start (modTargetWindows, modTargetLinux).
+Public Const CONTEXT_FREE_DEPTH As Long = 64
+Public Const CONTEXT_FREE_WAITING As Long = 72
+Public Const CONTEXT_COPY_DEPTH As Long = 80
+Public Const CONTEXT_COPY_WAITING As Long = 88
+Public Const CONTEXT_OBJECT_DEPTH As Long = 96
+Public Const CONTEXT_OBJECT_WAITING As Long = 104
+Public Const CONTEXT_FIXED As Long = 112
 Public Const CONTEXT_WAS_ERROR As Long = 4
 Public Const CONTEXT_RAISING As Long = 5
 Public Const CONTEXT_STACK_LIMIT As Long = 8
@@ -106,9 +118,6 @@ Public Const CONTEXT_LAST_HAS_TEXT As Long = 40
 Public Const CONTEXT_LAST_OWNS_TEXT As Long = 41
 Public Const CONTEXT_LAST_TEXT As Long = 48
 Public Const CONTEXT_LAST_WAITING As Long = 56
-'The main thread's stack below its limit that calls never use (STACK_SPARE of modTargetWindows and
-'modTargetLinux): a callback entry that runs this far below the limit still runs on that stack (EmitCallbackEntries).
-Private Const CALLBACK_STACK_SPARE As Long = 1048576
 
 'Errors of a procedure in a DLL (Declare), when it is called the first time (VB6, measured 2026-12-09).
 Private Const ERROR_FILE_NOT_FOUND As Long = 53     'the DLL is not there
@@ -163,6 +172,8 @@ Private Type EmitState
   'Records that hold Strings or dynamic arrays (RecordNeedsRoutines): the Types whose routines the module needs (RecordRoutine), and
   'the places of the procedure being written where a call puts the record its Function returns (EmitCall).
   RecordTypes As String  'their NODE_TYPEs, each with a space after it (a space first)
+  ThreadPlaces As String 'the lines that make the places of the PerThread variables the module sees, in the context (PerThreadPlaces)
+  ThreadEndWritten As Boolean 'its routine for a thread's end is written, or it needs none (EmitThreadEnds)
   Callbacks As String    'the procedures AddressOf names (T42), whose entries for the system the module needs (CallbackEntry): their nodes, each with a space after it (a space first)
   ArrayCopies As String  'the arrays (Dims or members) whose copy routine the module needs (ArrayCopyRoutine), each with a space after it (a space first)
   ArrayTemps As String   'the Functions' values (Dims) whose arrays wait in temporary slots: each one's release routine (ArrayTempRoutine), each with a space after it (a space first)
@@ -240,6 +251,13 @@ Private ProgramEndCalls As String
 'The entries the system calls that a module writes already (CallbackEntry): their names, each with a space after it (a space
 'first), so each procedure has one entry and one address whichever modules name it.
 Private CallbackNames As String
+'What a thread's end does (EmitThreadEnds, EmitThreadEnd; T43): whether it is started, StringFree's IR name ("" when the
+'program has none), the calls of the modules' routines, of the library's ThreadEnded procedures, and of Strings' last.
+Private ThreadEndStarted As Boolean
+Private ThreadFreeName As String
+Private ThreadEndCalls As String
+Private ThreadHookCalls As String
+Private ThreadLastCalls As String
 
 'Returns the LLVM IR of the program's modules and the library's (Units(1 To Count); the library's from
 'FirstLibrary): each module's variables, strings and procedures. Every procedure of the program's modules is
@@ -262,6 +280,11 @@ Public Function EmitProgram(Units() As SourceUnit, ByVal Count As Long, ByVal Fi
   FailedUnit = 0
   ProgramEndCalls = ""
   CallbackNames = " "
+  ThreadEndStarted = False
+  ThreadFreeName = ""
+  ThreadEndCalls = ""
+  ThreadHookCalls = ""
+  ThreadLastCalls = ""
   ReDim States(1 To Count) As EmitState
   ReDim Scanned(1 To Count) As Long
   'Without a call of late binding anywhere, no class needs its table of late binding nor the hidden procedures
@@ -304,6 +327,8 @@ Public Function EmitProgram(Units() As SourceUnit, ByVal Count As Long, ByVal Fi
     If Not Found Then
       Found = EmitFilesEnd(Units, States, Count, FirstLibrary)
       If (FailedUnit <> 0) Then Exit Function
+      If Not Found Then Found = EmitThreadEnds(Units, States, Count, FirstLibrary)
+      If (FailedUnit <> 0) Then Exit Function
     End If
   Loop While Found
   StackDepths States, Count
@@ -333,6 +358,168 @@ Private Function EmitFilesEnd(Units() As SourceUnit, States() As EmitState, ByVa
       Exit Function
     End If
   Next Index
+End Function
+
+'When the program has entries the system may call on threads of its own (AddressOf, CallbackNames), writes what
+'a thread's end needs (@ube.thread.end, EmitThreadEnd; T43): for each module with PerThread variables, the
+'program's and the library's in use, the routine that gives back what they hold (EmitModuleThreadEnd); the
+'library's ThreadEnded procedures, which give back what a library module keeps for a thread (Strings' last:
+'the others give it Strings); StringFree, for the texts of Err and LastError. Called while nothing new is to be
+'written; returns True when it wrote something now (what that calls is written next).
+Private Function EmitThreadEnds(Units() As SourceUnit, States() As EmitState, ByVal Count As Long, ByVal FirstLibrary As Long) As Boolean
+  Dim Index As Long
+  Dim Node As Long
+  Dim Name As String
+
+  If (CallbackNames = " ") Then Exit Function
+  If Not ThreadEndStarted Then
+    ThreadEndStarted = True
+    Node = FindLibraryProcedure(Units(1), "strings", "stringfree")
+    If (Node <> 0) Then ThreadFreeName = CalledName(Units(1), States(1), Node, False)
+    EmitThreadEnds = True
+  End If
+  For Index = 1 To Count
+    If Not States(Index).ThreadEndWritten Then
+      If (Index < FirstLibrary) Or ModuleInUse(Units(Index), States(Index)) Then
+        States(Index).ThreadEndWritten = True
+        If HasPerThread(Units(Index)) Then
+          EmitModuleThreadEnd Units(Index), States(Index)
+          ThreadEndCalls = ThreadEndCalls & "  call void @m" & CStr(Index) & ".threadend(ptr %ctx)" & vbLf
+        End If
+        If (Index >= FirstLibrary) Then
+          Node = FindLibraryProcedure(Units(Index), FoldName(Units(Index).ModuleName), "threadended")
+          If (Node <> 0) Then
+            EmitModuleProcedure Units(Index), States(Index), Node
+            Name = "  call void " & ProcedureName(Units(Index), Node, False) & "(ptr %ctx)" & vbLf
+            If (FoldName(Units(Index).ModuleName) = "strings") Then ThreadLastCalls = Name Else ThreadHookCalls = ThreadHookCalls & Name
+          End If
+        End If
+        EmitThreadEnds = True
+      End If
+    End If
+  Next Index
+End Function
+
+'Tells whether any procedure of a module is written (a library module the program uses).
+Private Function ModuleInUse(Unit As SourceUnit, State As EmitState) As Boolean
+  Dim Node As Long
+
+  For Node = 1 To UBound(State.Emitted)
+    If State.Emitted(Node) Then
+      ModuleInUse = True
+      Exit Function
+    End If
+  Next Node
+End Function
+
+'Tells whether a module declares PerThread variables of its own.
+Private Function HasPerThread(Unit As SourceUnit) As Boolean
+  Dim Node As Long
+
+  If Unit.IsClass Then Exit Function
+  Node = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Node <> 0)
+    If (Unit.Nodes(Node).Kind = NODE_DIM) Then
+      If (Unit.Nodes(Node).PerThread <> 0) Then
+        HasPerThread = True
+        Exit Function
+      End If
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+End Function
+
+'Writes @m<unit>.threadend(ctx): gives back what the module's PerThread variables hold in a thread's context as
+'the thread ends (T43), as a procedure gives back its own variables: each String, each object's reference (its
+'Class_Terminate may run), what records and Variants hold, the elements and block of each dynamic array.
+Private Sub EmitModuleThreadEnd(Unit As SourceUnit, State As EmitState)
+  Dim Node As Long
+  Dim Slot As String
+  Dim TypeNode As Long
+  Dim Temp As String
+
+  AddLine State, ""
+  AddLine State, "define internal void @m" & CStr(Unit.Index) & ".threadend(ptr %ctx) {"
+  AddLine State, "entry:"
+  If (Len(State.ThreadPlaces) > 0) Then AddLine State, State.ThreadPlaces
+  Node = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Node <> 0)
+    If (Unit.Nodes(Node).Kind = NODE_DIM) Then
+      If (Unit.Nodes(Node).PerThread <> 0) Then
+        Slot = VariableName(Unit, Node)
+        TypeNode = 0
+        If (Unit.Nodes(Node).Flags = TYPE_RECORD) Then TypeNode = Unit.Nodes(Node).Record
+        If (Unit.Nodes(Node).Flags = TYPE_OBJECT) Then
+          If (Unit.Nodes(Node).Bounds = DYNAMIC_BOUNDS) Then
+            EmitReleaseDynamicElements Unit, State, Node, Slot
+          ElseIf (Unit.Nodes(Node).Bounds <> 0) Then
+            EmitReleaseElements Unit, State, Node, Slot, "0", CStr(Unit.Nodes(Node).Size \ 8), True
+          Else
+            Temp = NewTemp(State)
+            AddLine State, "  " & Temp & " = load i64, ptr " & Slot
+            AddLine State, "  store i64 0, ptr " & Slot
+            AddLine State, "  call void @ube.obj.release(ptr %ctx, i64 " & Temp & ")"
+          End If
+        ElseIf (TypeNode <> 0) Then
+          If RecordNeedsRoutines(Unit, TypeNode) Then
+            Call StartFreeing(Unit, State, False)
+            EmitFreeLocalRecords Unit, State, Node, TypeNode, Slot
+          End If
+        ElseIf (Unit.Nodes(Node).Flags = TYPE_STRING) Then
+          Call StartFreeing(Unit, State, False)
+          If (Unit.Nodes(Node).Bounds = DYNAMIC_BOUNDS) Then
+            EmitReleaseDynamicElements Unit, State, Node, Slot
+          ElseIf (Unit.Nodes(Node).Bounds <> 0) Then
+            EmitFreeArrayStrings State, Slot, (Unit.Nodes(Node).Size \ 8)
+          Else
+            Temp = NewTemp(State)
+            AddLine State, "  " & Temp & " = load i64, ptr " & Slot
+            AddLine State, "  store i64 0, ptr " & Slot
+            EmitFree State, Temp
+          End If
+        End If
+        If (Unit.Nodes(Node).Bounds = DYNAMIC_BOUNDS) Then AddLine State, "  call i32 @ube.array.erase(ptr " & Slot & ", ptr null)"
+      End If
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+  AddLine State, "  ret void"
+  AddLine State, "}"
+End Sub
+
+'Returns the IR of @ube.thread.end(ctx), which a thread's end calls (the target's @ube.thread.ended) with the
+'thread's context before its memory goes back (T43): it counts as a thread that runs the program's code while it
+'gives back what the PerThread variables hold (EmitThreadEnds wrote the routines), then the texts of Err and
+'LastError, and last what the library keeps for the thread (ThreadEnded; Strings' last of all).
+Public Function EmitThreadEnd() As String
+  Dim Text As String
+
+  Text = "define internal void @ube.thread.end(ptr %ctx) {" & vbLf & "entry:" & vbLf
+  Text = Text & "  call void @ube.thread.enter(i64 1)" & vbLf
+  Text = Text & ThreadEndCalls
+  If (Len(ThreadFreeName) > 0) Then
+    'Err's description (LastError may keep it: @ube.errtext.drop), then LastError's own, then one waiting.
+    Text = Text & "  %errtextp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_TEXT) & vbLf
+    Text = Text & "  %errtext = load i64, ptr %errtextp" & vbLf
+    Text = Text & "  store i64 0, ptr %errtextp" & vbLf
+    Text = Text & "  call void @ube.errtext.drop(ptr %ctx, i64 %errtext, ptr " & ThreadFreeName & ")" & vbLf
+    Text = Text & "  %ownsp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_LAST_OWNS_TEXT) & vbLf
+    Text = Text & "  %owns = load i8, ptr %ownsp" & vbLf
+    Text = Text & "  %lasttextp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_LAST_TEXT) & vbLf
+    Text = Text & "  %lasttext = load i64, ptr %lasttextp" & vbLf
+    Text = Text & "  %owned = icmp ne i8 %owns, 0" & vbLf
+    Text = Text & "  %drop = select i1 %owned, i64 %lasttext, i64 0" & vbLf
+    Text = Text & "  store i64 0, ptr %lasttextp" & vbLf
+    Text = Text & "  store i8 0, ptr %ownsp" & vbLf
+    Text = Text & "  call void @ube.string.free(ptr %ctx, i64 %drop, ptr " & ThreadFreeName & ")" & vbLf
+    Text = Text & "  %waitp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_LAST_WAITING) & vbLf
+    Text = Text & "  %waiting = load i64, ptr %waitp" & vbLf
+    Text = Text & "  store i64 0, ptr %waitp" & vbLf
+    Text = Text & "  call void @ube.string.free(ptr %ctx, i64 %waiting, ptr " & ThreadFreeName & ")" & vbLf
+  End If
+  Text = Text & ThreadHookCalls & ThreadLastCalls
+  Text = Text & "  %out = atomicrmw sub ptr @ube.threads.running, i64 1 seq_cst" & vbLf
+  EmitThreadEnd = Text & "  ret void" & vbLf & "}" & vbLf
 End Function
 
 'Writes every procedure of a module (those written already are left); a class's hidden procedures of late
@@ -399,8 +586,36 @@ Private Sub StartModule(Unit As SourceUnit, State As EmitState)
     End If
     Node = Unit.Nodes(Node).NextSibling
   Loop
+  State.ThreadPlaces = PerThreadPlaces(Unit)
   EmitStringConstants Unit, State
 End Sub
+
+'Returns the lines that make the place of each PerThread variable (T43) a module sees, its own and the Public
+'ones of other modules it uses (their copies under its NODE_FOREIGNs): %pt<node>, at its offset in the thread's
+'context (modCheck LayoutPerThread). Every procedure starts with them (EmitProcedure); LLVM drops those it does
+'not use.
+Private Function PerThreadPlaces(Unit As SourceUnit) As String
+  Dim Node As Long
+  Dim Group As Long
+  Dim Text As String
+
+  Node = Unit.Nodes(Unit.Root).FirstChild
+  Do While (Node <> 0)
+    If (Unit.Nodes(Node).Kind = NODE_DIM) Then
+      If (Unit.Nodes(Node).PerThread <> 0) Then Text = Text & vbLf & "  %pt" & CStr(Node) & " = getelementptr i8, ptr %ctx, i64 " & CStr(Unit.Nodes(Node).PerThread)
+    ElseIf (Unit.Nodes(Node).Kind = NODE_FOREIGN) Then
+      Group = Unit.Nodes(Node).FirstChild
+      Do While (Group <> 0)
+        If (Unit.Nodes(Group).Kind = NODE_DIM) Then
+          If (Unit.Nodes(Group).PerThread <> 0) Then Text = Text & vbLf & "  %pt" & CStr(Group) & " = getelementptr i8, ptr %ctx, i64 " & CStr(Unit.Nodes(Group).PerThread)
+        End If
+        Group = Unit.Nodes(Group).NextSibling
+      Loop
+    End If
+    Node = Unit.Nodes(Node).NextSibling
+  Loop
+  If (Len(Text) > 0) Then PerThreadPlaces = Mid$(Text, 2)
+End Function
 
 'Writes one procedure of a module (Node; nothing for a node that is no procedure or is written already).
 Private Sub EmitModuleProcedure(Unit As SourceUnit, State As EmitState, ByVal Node As Long)
@@ -501,9 +716,11 @@ Private Function FinishModule(Unit As SourceUnit, State As EmitState, ByRef Uses
 End Function
 
 'Writes the memory of a variable that lives as long as the program (a module's, or a Static one of a
-'procedure), all 0.
+'procedure), all 0. A PerThread one (T43) lives in each thread's context instead (PerThreadPlaces).
 Private Sub EmitLastingVariable(Unit As SourceUnit, State As EmitState, ByVal Node As Long)
-  If (Unit.Nodes(Node).Bounds = DYNAMIC_BOUNDS) Then
+  If (Unit.Nodes(Node).PerThread <> 0) Then
+    Exit Sub
+  ElseIf (Unit.Nodes(Node).Bounds = DYNAMIC_BOUNDS) Then
     'A dynamic array: the address of its block, null until ReDim (EmitArrayRoutines).
     AddLine State, VariableName(Unit, Node) & " = internal global ptr null, align 8"
   ElseIf (Unit.Nodes(Node).Bounds <> 0) Then
@@ -602,6 +819,10 @@ Public Function EmitShared(ByVal UsesDivide As Boolean) As String
   AddLine State, "declare double @llvm.copysign.f64(double, double)"
   AddLine State, "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)"
   AddLine State, "declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)"
+  'How many threads run the program's code (T43): the main thread from the start, another while the system calls
+  'the program on it (EmitCallbackEntries) or while it ends (@ube.thread.end). The collector runs only at 1.
+  AddLine State, "@ube.threads.running = internal global i64 1, align 8"
+  EmitThreadRoutines State
   EmitStringFreeRoutine State
   EmitSetErrorRoutine State
   EmitLastErrorRoutines State
@@ -721,7 +942,7 @@ End Sub
 'copy are the library's StringFree and StringCopy, passed in. LLVM drops those a program does not call.
 '@ube.vararray.drop(ctx, block, kind, free) gives back a block (nothing for 0) with what its elements hold
 '(@ube.vararray.release, not inlined): Strings, objects, and Variants (@ube.variant.clear, so arrays in arrays).
-'Arrays in arrays more than ARRAY_NESTING deep wait in a list (@ube.vararray.freewaiting, linked through the
+'Arrays in arrays more than ARRAY_NESTING deep wait in a list (the thread's, in its context at CONTEXT_FREE_WAITING, linked through the
 'block's first i64, its kind in its flags) that the outermost release gives back (@ube.vararray.release.one
 'does one block), so freeing a nest of any depth uses little stack.
 '@ube.variant.clear(ctx, variant, free) makes a Variant Empty and lets go of what it held: its String (not a
@@ -731,7 +952,7 @@ End Sub
 'so nothing is shared or lost. @ube.vararray.copy(ctx, variant, copy, failed) gives its array a copy of its own
 '(@ube.array.clone, the elements copied in turn, @ube.vararray.copy.one). Without memory the array has no block
 '(no elements), failed is set and error 7 raised; a String that fails is left empty (its raise stays), as in a
-'record's copy. Arrays in arrays more than ARRAY_NESTING deep wait in a list (@ube.vararray.copywaiting: the
+'record's copy. Arrays in arrays more than ARRAY_NESTING deep wait in a list (the thread's, at CONTEXT_COPY_WAITING: the
 'Variants whose array is still the original's, linked through their Text, which an array's Variant leaves 0)
 'that the outermost copy works through; one waiting when failed is set is made Empty, as @ube.variant.dup does.
 '@ube.vararray.copy is noinline: inlined, it made the frames of procedures that store an array in a Variant larger
@@ -756,50 +977,49 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "  ret void"
   AddLine State, "}"
   AddLine State, ""
-  AddLine State, "@ube.vararray.freedepth = internal global i64 0"
-  AddLine State, "@ube.vararray.freewaiting = internal global ptr null"
-  AddLine State, ""
   AddLine State, "define internal void @ube.vararray.release(ptr %ctx, i64 %bits, i16 %kind, ptr %free) noinline cold {"
   AddLine State, "entry:"
+  AddLine State, "  %freedepthp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_FREE_DEPTH)
+  AddLine State, "  %freewaitingp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_FREE_WAITING)
   AddLine State, "  %block = inttoptr i64 %bits to ptr"
   AddLine State, "  %locksp = getelementptr i8, ptr %block, i64 40"
   AddLine State, "  %locks = load i64, ptr %locksp"
   AddLine State, "  %unlocked = icmp eq i64 %locks, 0"
-  AddLine State, "  %depth = load i64, ptr @ube.vararray.freedepth"
+  AddLine State, "  %depth = load i64, ptr %freedepthp"
   AddLine State, "  %nested = icmp uge i64 %depth, " & CStr(ARRAY_NESTING)
   AddLine State, "  %later = and i1 %unlocked, %nested"
   AddLine State, "  br i1 %later, label %wait, label %now"
   'Too deep: it waits for the outermost release (a locked block is only marked, which needs no stack).
   AddLine State, "wait:"
-  AddLine State, "  %waiting = load ptr, ptr @ube.vararray.freewaiting"
+  AddLine State, "  %waiting = load ptr, ptr %freewaitingp"
   AddLine State, "  store ptr %waiting, ptr %block"
   AddLine State, "  %kindwide = zext i16 %kind to i64"
   AddLine State, "  %flagsp = getelementptr i8, ptr %block, i64 24"
   AddLine State, "  store i64 %kindwide, ptr %flagsp"
-  AddLine State, "  store ptr %block, ptr @ube.vararray.freewaiting"
+  AddLine State, "  store ptr %block, ptr %freewaitingp"
   AddLine State, "  ret void"
   AddLine State, "now:"
   AddLine State, "  %deeper = add i64 %depth, 1"
-  AddLine State, "  store i64 %deeper, ptr @ube.vararray.freedepth"
+  AddLine State, "  store i64 %deeper, ptr %freedepthp"
   AddLine State, "  call void @ube.vararray.release.one(ptr %ctx, i64 %bits, i16 %kind, ptr %free)"
-  AddLine State, "  store i64 %depth, ptr @ube.vararray.freedepth"
+  AddLine State, "  store i64 %depth, ptr %freedepthp"
   AddLine State, "  %outermost = icmp eq i64 %depth, 0"
   AddLine State, "  br i1 %outermost, label %drain, label %done"
   AddLine State, "drain:"
-  AddLine State, "  %next = load ptr, ptr @ube.vararray.freewaiting"
+  AddLine State, "  %next = load ptr, ptr %freewaitingp"
   AddLine State, "  %empty = icmp eq ptr %next, null"
   AddLine State, "  br i1 %empty, label %done, label %one"
   AddLine State, "one:"
   AddLine State, "  %nextnext = load ptr, ptr %next"
-  AddLine State, "  store ptr %nextnext, ptr @ube.vararray.freewaiting"
+  AddLine State, "  store ptr %nextnext, ptr %freewaitingp"
   AddLine State, "  %nflagsp = getelementptr i8, ptr %next, i64 24"
   AddLine State, "  %nkindwide = load i64, ptr %nflagsp"
   AddLine State, "  store i64 0, ptr %nflagsp"
   AddLine State, "  %nkind = trunc i64 %nkindwide to i16"
   AddLine State, "  %nbits = ptrtoint ptr %next to i64"
-  AddLine State, "  store i64 1, ptr @ube.vararray.freedepth"
+  AddLine State, "  store i64 1, ptr %freedepthp"
   AddLine State, "  call void @ube.vararray.release.one(ptr %ctx, i64 %nbits, i16 %nkind, ptr %free)"
-  AddLine State, "  store i64 0, ptr @ube.vararray.freedepth"
+  AddLine State, "  store i64 0, ptr %freedepthp"
   AddLine State, "  br label %drain"
   AddLine State, "done:"
   AddLine State, "  ret void"
@@ -983,37 +1203,36 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "  ret void"
   AddLine State, "}"
   AddLine State, ""
-  AddLine State, "@ube.vararray.copydepth = internal global i64 0"
-  AddLine State, "@ube.vararray.copywaiting = internal global ptr null"
-  AddLine State, ""
   AddLine State, "define internal void @ube.vararray.copy(ptr %ctx, ptr %v, ptr %copy, ptr %failed) noinline {"
   AddLine State, "entry:"
-  AddLine State, "  %depth = load i64, ptr @ube.vararray.copydepth"
+  AddLine State, "  %copydepthp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_COPY_DEPTH)
+  AddLine State, "  %copywaitingp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_COPY_WAITING)
+  AddLine State, "  %depth = load i64, ptr %copydepthp"
   AddLine State, "  %nested = icmp uge i64 %depth, " & CStr(ARRAY_NESTING)
   AddLine State, "  br i1 %nested, label %wait, label %now"
   AddLine State, "wait:"
-  AddLine State, "  %waiting = load ptr, ptr @ube.vararray.copywaiting"
+  AddLine State, "  %waiting = load ptr, ptr %copywaitingp"
   AddLine State, "  %waitingbits = ptrtoint ptr %waiting to i64"
   AddLine State, "  %textp = getelementptr i8, ptr %v, i64 16"
   AddLine State, "  store i64 %waitingbits, ptr %textp"
-  AddLine State, "  store ptr %v, ptr @ube.vararray.copywaiting"
+  AddLine State, "  store ptr %v, ptr %copywaitingp"
   AddLine State, "  ret void"
   AddLine State, "now:"
   AddLine State, "  %deeper = add i64 %depth, 1"
-  AddLine State, "  store i64 %deeper, ptr @ube.vararray.copydepth"
+  AddLine State, "  store i64 %deeper, ptr %copydepthp"
   AddLine State, "  call void @ube.vararray.copy.one(ptr %ctx, ptr %v, ptr %copy, ptr %failed)"
-  AddLine State, "  store i64 %depth, ptr @ube.vararray.copydepth"
+  AddLine State, "  store i64 %depth, ptr %copydepthp"
   AddLine State, "  %outermost = icmp eq i64 %depth, 0"
   AddLine State, "  br i1 %outermost, label %drain, label %done"
   AddLine State, "drain:"
-  AddLine State, "  %next = load ptr, ptr @ube.vararray.copywaiting"
+  AddLine State, "  %next = load ptr, ptr %copywaitingp"
   AddLine State, "  %none = icmp eq ptr %next, null"
   AddLine State, "  br i1 %none, label %done, label %one"
   AddLine State, "one:"
   AddLine State, "  %ntextp = getelementptr i8, ptr %next, i64 16"
   AddLine State, "  %nextnextbits = load i64, ptr %ntextp"
   AddLine State, "  %nextnext = inttoptr i64 %nextnextbits to ptr"
-  AddLine State, "  store ptr %nextnext, ptr @ube.vararray.copywaiting"
+  AddLine State, "  store ptr %nextnext, ptr %copywaitingp"
   AddLine State, "  store i64 0, ptr %ntextp"
   AddLine State, "  %f = load i8, ptr %failed"
   AddLine State, "  %isf = icmp ne i8 %f, 0"
@@ -1025,9 +1244,9 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "  store i64 0, ptr %nnumberp"
   AddLine State, "  br label %drain"
   AddLine State, "again:"
-  AddLine State, "  store i64 1, ptr @ube.vararray.copydepth"
+  AddLine State, "  store i64 1, ptr %copydepthp"
   AddLine State, "  call void @ube.vararray.copy.one(ptr %ctx, ptr %next, ptr %copy, ptr %failed)"
-  AddLine State, "  store i64 0, ptr @ube.vararray.copydepth"
+  AddLine State, "  store i64 0, ptr %copydepthp"
   AddLine State, "  br label %drain"
   AddLine State, "done:"
   AddLine State, "  ret void"
@@ -1360,7 +1579,7 @@ End Sub
 '@ube.obj.addref(object) gives it one more reference (nothing for Nothing).
 '@ube.obj.release(ctx, object) takes one away; when that was the last, the object leaves the list of objects and
 'ends (@ube.obj.end). An object whose last reference goes while the stack is nearly used up (a long chain of
-'objects that each hold the next) waits in a list of its own instead, and the outermost release ends it, so
+'objects that each hold the next) waits in a list of its own instead (the thread's, at CONTEXT_OBJECT_WAITING), and the outermost release ends it, so
 'ending objects never runs out of stack. After the program's end (@ube.obj.ending) it does nothing.
 '@ube.obj.end(ctx, object, terminate) runs its Class_Terminate when terminate is true (@ube.obj.terminate),
 'empties its fields and gives its memory back. The raising flag is kept aside meanwhile, so the library's
@@ -1384,16 +1603,17 @@ End Sub
 'is given back (an address may come again). Such objects are rare: the list is searched from the start.
 Private Sub EmitObjectRoutines(State As EmitState)
   AddLine State, "@ube.obj.head = internal global ptr null"
-  AddLine State, "@ube.obj.waiting = internal global ptr null"
-  AddLine State, "@ube.obj.depth = internal global i64 0"
   AddLine State, "@ube.obj.ending = internal global i8 0"
   AddLine State, "@ube.obj.live = internal global i64 0"
   AddLine State, "@ube.obj.failed = internal global ptr null"
   AddLine State, "@ube.obj.failedcount = internal global i64 0"
   AddLine State, "@ube.obj.failedsize = internal global i64 0"
+  AddLine State, "@ube.obj.lock = internal global i32 0, align 4"
+  AddLine State, "@ube.obj.failedlock = internal global i32 0, align 4"
   AddLine State, ""
   AddLine State, "define internal i1 @ube.obj.isfailed(ptr %p) nounwind {"
   AddLine State, "entry:"
+  AddLine State, "  call void @ube.lock.enter(ptr @ube.obj.failedlock)"
   AddLine State, "  %count = load i64, ptr @ube.obj.failedcount"
   AddLine State, "  %list = load ptr, ptr @ube.obj.failed"
   AddLine State, "  br label %loop"
@@ -1410,23 +1630,27 @@ Private Sub EmitObjectRoutines(State As EmitState)
   AddLine State, "  %next = add i64 %i, 1"
   AddLine State, "  br label %loop"
   AddLine State, "yes:"
+  AddLine State, "  call void @ube.lock.leave(ptr @ube.obj.failedlock)"
   AddLine State, "  ret i1 true"
   AddLine State, "no:"
+  AddLine State, "  call void @ube.lock.leave(ptr @ube.obj.failedlock)"
   AddLine State, "  ret i1 false"
   AddLine State, "}"
   AddLine State, ""
   AddLine State, "define internal void @ube.obj.forget(ptr %p) nounwind {"
   AddLine State, "entry:"
-  AddLine State, "  %count = load i64, ptr @ube.obj.failedcount"
-  AddLine State, "  %any = icmp ne i64 %count, 0"
+  AddLine State, "  %quick = load atomic i64, ptr @ube.obj.failedcount monotonic, align 8"
+  AddLine State, "  %any = icmp ne i64 %quick, 0"
   AddLine State, "  br i1 %any, label %start, label %done"
   AddLine State, "start:"
+  AddLine State, "  call void @ube.lock.enter(ptr @ube.obj.failedlock)"
+  AddLine State, "  %count = load i64, ptr @ube.obj.failedcount"
   AddLine State, "  %list = load ptr, ptr @ube.obj.failed"
   AddLine State, "  br label %loop"
   AddLine State, "loop:"
   AddLine State, "  %i = phi i64 [ 0, %start ], [ %next, %step ]"
   AddLine State, "  %end = icmp eq i64 %i, %count"
-  AddLine State, "  br i1 %end, label %done, label %look"
+  AddLine State, "  br i1 %end, label %unlock, label %look"
   AddLine State, "look:"
   AddLine State, "  %ip = getelementptr ptr, ptr %list, i64 %i"
   AddLine State, "  %q = load ptr, ptr %ip"
@@ -1440,7 +1664,10 @@ Private Sub EmitObjectRoutines(State As EmitState)
   AddLine State, "  %lastp = getelementptr ptr, ptr %list, i64 %fewer"
   AddLine State, "  %last = load ptr, ptr %lastp"
   AddLine State, "  store ptr %last, ptr %ip"
-  AddLine State, "  store i64 %fewer, ptr @ube.obj.failedcount"
+  AddLine State, "  store atomic i64 %fewer, ptr @ube.obj.failedcount monotonic, align 8"
+  AddLine State, "  br label %unlock"
+  AddLine State, "unlock:"
+  AddLine State, "  call void @ube.lock.leave(ptr @ube.obj.failedlock)"
   AddLine State, "  br label %done"
   AddLine State, "done:"
   AddLine State, "  ret void"
@@ -1448,6 +1675,7 @@ Private Sub EmitObjectRoutines(State As EmitState)
   AddLine State, ""
   AddLine State, "define internal i1 @ube.obj.markfailed(ptr %p) {"
   AddLine State, "entry:"
+  AddLine State, "  call void @ube.lock.enter(ptr @ube.obj.failedlock)"
   AddLine State, "  %count = load i64, ptr @ube.obj.failedcount"
   AddLine State, "  %size = load i64, ptr @ube.obj.failedsize"
   AddLine State, "  %full = icmp eq i64 %count, %size"
@@ -1489,9 +1717,11 @@ Private Sub EmitObjectRoutines(State As EmitState)
   AddLine State, "  %at = getelementptr ptr, ptr %list, i64 %count"
   AddLine State, "  store ptr %p, ptr %at"
   AddLine State, "  %more = add i64 %count, 1"
-  AddLine State, "  store i64 %more, ptr @ube.obj.failedcount"
+  AddLine State, "  store atomic i64 %more, ptr @ube.obj.failedcount monotonic, align 8"
+  AddLine State, "  call void @ube.lock.leave(ptr @ube.obj.failedlock)"
   AddLine State, "  ret i1 true"
   AddLine State, "nomemory:"
+  AddLine State, "  call void @ube.lock.leave(ptr @ube.obj.failedlock)"
   AddLine State, "  ret i1 false"
   AddLine State, "}"
   AddLine State, ""
@@ -1510,6 +1740,7 @@ Private Sub EmitObjectRoutines(State As EmitState)
   AddLine State, ""
   AddLine State, "define internal void @ube.obj.link(ptr %p) nounwind {"
   AddLine State, "entry:"
+  AddLine State, "  call void @ube.lock.enter(ptr @ube.obj.lock)"
   AddLine State, "  %head = load ptr, ptr @ube.obj.head"
   AddLine State, "  %prevp = getelementptr i8, ptr %p, i64 16"
   AddLine State, "  store ptr null, ptr %prevp"
@@ -1525,15 +1756,17 @@ Private Sub EmitObjectRoutines(State As EmitState)
   AddLine State, "  store ptr %p, ptr @ube.obj.head"
   AddLine State, "  %live = load i64, ptr @ube.obj.live"
   AddLine State, "  %more = add i64 %live, 1"
-  AddLine State, "  store i64 %more, ptr @ube.obj.live"
+  AddLine State, "  store atomic i64 %more, ptr @ube.obj.live monotonic, align 8"
+  AddLine State, "  call void @ube.lock.leave(ptr @ube.obj.lock)"
   AddLine State, "  ret void"
   AddLine State, "}"
   AddLine State, ""
   AddLine State, "define internal void @ube.obj.unlink(ptr %p) nounwind {"
   AddLine State, "entry:"
+  AddLine State, "  call void @ube.lock.enter(ptr @ube.obj.lock)"
   AddLine State, "  %live = load i64, ptr @ube.obj.live"
   AddLine State, "  %fewer = sub i64 %live, 1"
-  AddLine State, "  store i64 %fewer, ptr @ube.obj.live"
+  AddLine State, "  store atomic i64 %fewer, ptr @ube.obj.live monotonic, align 8"
   AddLine State, "  %prevp = getelementptr i8, ptr %p, i64 16"
   AddLine State, "  %prev = load ptr, ptr %prevp"
   AddLine State, "  %nextp = getelementptr i8, ptr %p, i64 24"
@@ -1550,15 +1783,17 @@ Private Sub EmitObjectRoutines(State As EmitState)
   AddLine State, "fixprev:"
   AddLine State, "  %prevnextp = getelementptr i8, ptr %prev, i64 24"
   AddLine State, "  store ptr %next, ptr %prevnextp"
+  AddLine State, "  call void @ube.lock.leave(ptr @ube.obj.lock)"
   AddLine State, "  ret void"
   AddLine State, "fixhead:"
   AddLine State, "  store ptr %next, ptr @ube.obj.head"
+  AddLine State, "  call void @ube.lock.leave(ptr @ube.obj.lock)"
   AddLine State, "  ret void"
   AddLine State, "}"
   AddLine State, ""
   AddLine State, "define internal void @ube.obj.terminate(ptr %ctx, ptr %p) {"
   AddLine State, "entry:"
-  AddLine State, "  %failedcount = load i64, ptr @ube.obj.failedcount"
+  AddLine State, "  %failedcount = load atomic i64, ptr @ube.obj.failedcount monotonic, align 8"
   AddLine State, "  %anyfailed = icmp ne i64 %failedcount, 0"
   AddLine State, "  br i1 %anyfailed, label %checkfailed, label %find"
   AddLine State, "checkfailed:"
@@ -1675,6 +1910,8 @@ Private Sub EmitObjectRoutines(State As EmitState)
   AddLine State, ""
   AddLine State, "define internal void @ube.obj.release.some(ptr %ctx, i64 %object) {"
   AddLine State, "entry:"
+  AddLine State, "  %objdepthp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_OBJECT_DEPTH)
+  AddLine State, "  %objwaitingp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_OBJECT_WAITING)
   AddLine State, "  %none = icmp eq i64 %object, 0"
   AddLine State, "  br i1 %none, label %done, label %count"
   AddLine State, "count:"
@@ -1684,7 +1921,7 @@ Private Sub EmitObjectRoutines(State As EmitState)
   AddLine State, "  %last = icmp eq i64 %old, 1"
   AddLine State, "  br i1 %last, label %ending, label %done"
   AddLine State, "ending:"
-  AddLine State, "  %ended = load i8, ptr @ube.obj.ending"
+  AddLine State, "  %ended = load atomic i8, ptr @ube.obj.ending monotonic, align 1"
   AddLine State, "  %after = icmp ne i8 %ended, 0"
   AddLine State, "  br i1 %after, label %done, label %unlink"
   AddLine State, "unlink:"
@@ -1698,34 +1935,34 @@ Private Sub EmitObjectRoutines(State As EmitState)
   'Also when objects end inside objects ending more than OBJECT_NESTING deep: a program whose memory is
   'limited (a job) may not get the stack pages a long chain would use (found 2026-12-12: a chain of 300000
   'in 64 MB crashed).
-  AddLine State, "  %depth = load i64, ptr @ube.obj.depth"
+  AddLine State, "  %depth = load i64, ptr %objdepthp"
   AddLine State, "  %nested = icmp uge i64 %depth, " & CStr(OBJECT_NESTING)
   AddLine State, "  %deep = or i1 %low, %nested"
   AddLine State, "  br i1 %deep, label %wait, label %now"
   AddLine State, "wait:"
-  AddLine State, "  %waiting = load ptr, ptr @ube.obj.waiting"
+  AddLine State, "  %waiting = load ptr, ptr %objwaitingp"
   AddLine State, "  %waitnextp = getelementptr i8, ptr %p, i64 24"
   AddLine State, "  store ptr %waiting, ptr %waitnextp"
-  AddLine State, "  store ptr %p, ptr @ube.obj.waiting"
+  AddLine State, "  store ptr %p, ptr %objwaitingp"
   AddLine State, "  br label %done"
   AddLine State, "now:"
   AddLine State, "  %deeper = add i64 %depth, 1"
-  AddLine State, "  store i64 %deeper, ptr @ube.obj.depth"
+  AddLine State, "  store i64 %deeper, ptr %objdepthp"
   AddLine State, "  call void @ube.obj.end(ptr %ctx, ptr %p, i1 true)"
-  AddLine State, "  store i64 %depth, ptr @ube.obj.depth"
+  AddLine State, "  store i64 %depth, ptr %objdepthp"
   AddLine State, "  %outermost = icmp eq i64 %depth, 0"
   AddLine State, "  br i1 %outermost, label %drain, label %done"
   AddLine State, "drain:"
-  AddLine State, "  %next = load ptr, ptr @ube.obj.waiting"
+  AddLine State, "  %next = load ptr, ptr %objwaitingp"
   AddLine State, "  %empty = icmp eq ptr %next, null"
   AddLine State, "  br i1 %empty, label %done, label %one"
   AddLine State, "one:"
   AddLine State, "  %nextnextp = getelementptr i8, ptr %next, i64 24"
   AddLine State, "  %nextnext = load ptr, ptr %nextnextp"
-  AddLine State, "  store ptr %nextnext, ptr @ube.obj.waiting"
-  AddLine State, "  store i64 1, ptr @ube.obj.depth"
+  AddLine State, "  store ptr %nextnext, ptr %objwaitingp"
+  AddLine State, "  store i64 1, ptr %objdepthp"
   AddLine State, "  call void @ube.obj.end(ptr %ctx, ptr %next, i1 true)"
-  AddLine State, "  store i64 0, ptr @ube.obj.depth"
+  AddLine State, "  store i64 0, ptr %objdepthp"
   AddLine State, "  br label %drain"
   AddLine State, "done:"
   AddLine State, "  ret void"
@@ -1759,7 +1996,89 @@ Private Sub EmitObjectRoutines(State As EmitState)
   AddLine State, "  %qnext = load ptr, ptr %qnextp"
   AddLine State, "  br label %walk"
   AddLine State, "done:"
-  AddLine State, "  store i8 1, ptr @ube.obj.ending"
+  AddLine State, "  store atomic i8 1, ptr @ube.obj.ending monotonic, align 1"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+End Sub
+
+'Writes the routines that keep the run time's shared state safe with several threads (T43):
+'@ube.thread.enter(count) counts a thread that starts to run the program's code (count 1; 0 for the main thread,
+'which counts from the start) in @ube.threads.running, then waits while the cycle collector runs
+'(@ube.gc.running): the collector runs only while the main thread alone runs the program's code, and both sides
+'write their own flag before they read the other's, so one of them always sees the other (@ube.gc.collect).
+'@ube.lock.enter(lock) takes a lock (an i32, 0 when free): it tries again with a pause, after 64 tries letting
+'other threads run (@ube.thread.yield, the target's), after 256 sleeping 1 ms between tries (@ube.thread.sleep), so
+'a thread that waits long (for a lock the library holds while another thread waits for typed input) uses no CPU.
+'@ube.lock.leave(lock) frees it. The run time's own locks are held for a few instructions; the library's
+'(LockEnter, NODE_LOCK) longer, never while it calls the program's code.
+Private Sub EmitThreadRoutines(State As EmitState)
+  AddLine State, ""
+  AddLine State, "define internal void @ube.thread.enter(i64 %count) noinline nounwind {"
+  AddLine State, "entry:"
+  AddLine State, "  %in = atomicrmw add ptr @ube.threads.running, i64 %count seq_cst"
+  AddLine State, "  br label %look"
+  AddLine State, "look:"
+  AddLine State, "  %collecting = load atomic i8, ptr @ube.gc.running seq_cst, align 1"
+  AddLine State, "  %wait = icmp ne i8 %collecting, 0"
+  AddLine State, "  br i1 %wait, label %yield, label %done"
+  AddLine State, "yield:"
+  AddLine State, "  call void @ube.thread.yield()"
+  AddLine State, "  br label %look"
+  AddLine State, "done:"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+  AddLine State, ""
+  AddLine State, "define internal void @ube.lock.enter(ptr %lock) nounwind alwaysinline {"
+  AddLine State, "entry:"
+  AddLine State, "  %pair = cmpxchg ptr %lock, i32 0, i32 1 acquire monotonic, align 4"
+  AddLine State, "  %got = extractvalue { i32, i1 } %pair, 1"
+  AddLine State, "  br i1 %got, label %done, label %wait"
+  AddLine State, "wait:"
+  AddLine State, "  call void @ube.lock.wait(ptr %lock)"
+  AddLine State, "  br label %done"
+  AddLine State, "done:"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+  AddLine State, ""
+  AddLine State, "define internal void @ube.lock.wait(ptr %lock) noinline cold nounwind {"
+  AddLine State, "entry:"
+  AddLine State, "  br label %try"
+  AddLine State, "try:"
+  AddLine State, "  %tries = phi i32 [ 0, %entry ], [ %more, %paused ], [ %more, %yielded ]"
+  AddLine State, "  %now = load atomic i32, ptr %lock monotonic, align 4"
+  AddLine State, "  %free = icmp eq i32 %now, 0"
+  AddLine State, "  br i1 %free, label %take, label %busy"
+  AddLine State, "take:"
+  AddLine State, "  %pair = cmpxchg ptr %lock, i32 0, i32 1 acquire monotonic, align 4"
+  AddLine State, "  %got = extractvalue { i32, i1 } %pair, 1"
+  AddLine State, "  br i1 %got, label %done, label %busy"
+  AddLine State, "busy:"
+  AddLine State, "  %more = add i32 %tries, 1"
+  AddLine State, "  %long = icmp ugt i32 %more, 64"
+  AddLine State, "  br i1 %long, label %slow, label %pause"
+  AddLine State, "pause:"
+  AddLine State, "  call void asm sideeffect ""pause"", """"()"
+  AddLine State, "  br label %paused"
+  AddLine State, "paused:"
+  AddLine State, "  br label %try"
+  AddLine State, "slow:"
+  AddLine State, "  %verylong = icmp ugt i32 %more, 256"
+  AddLine State, "  br i1 %verylong, label %sleep, label %yield"
+  AddLine State, "sleep:"
+  AddLine State, "  call void @ube.thread.sleep()"
+  AddLine State, "  br label %yielded"
+  AddLine State, "yield:"
+  AddLine State, "  call void @ube.thread.yield()"
+  AddLine State, "  br label %yielded"
+  AddLine State, "yielded:"
+  AddLine State, "  br label %try"
+  AddLine State, "done:"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+  AddLine State, ""
+  AddLine State, "define internal void @ube.lock.leave(ptr %lock) nounwind alwaysinline {"
+  AddLine State, "entry:"
+  AddLine State, "  store atomic i32 0, ptr %lock release, align 4"
   AddLine State, "  ret void"
   AddLine State, "}"
 End Sub
@@ -1777,10 +2096,11 @@ End Sub
 'objects not marked are cycles nothing reaches: out of the list, held (COLLECT_HOLD), their Class_Terminates run
 '(newest first, as at the program's end), then their fields are emptied (their objects lose a reference), then
 'each is freed; one whose Terminate made it reachable again (stored Me) keeps living, emptied. It does nothing
-'while it runs already, or once the program is ending (@ube.obj.leftovers).
+'while it runs already, or once the program is ending (@ube.obj.leftovers), or while a thread other than the main one runs the program's code (T43: @ube.threads.running; it holds @ube.gc.running meanwhile, which @ube.thread.enter waits for).
 Private Sub EmitCollectorRoutines(State As EmitState)
   AddLine State, ""
   AddLine State, "@ube.gc.busy = internal global i8 0"
+  AddLine State, "@ube.gc.running = internal global i8 0, align 1"
   AddLine State, "@ube.gc.failed = internal global i8 0"
   AddLine State, "@ube.gc.next = internal global i64 " & CStr(COLLECT_START)
   AddLine State, "@ube.gc.stack = internal global ptr null"
@@ -1884,6 +2204,15 @@ Private Sub EmitCollectRoutine(State As EmitState)
   AddLine State, "  %skip = icmp ne i8 %either, 0"
   AddLine State, "  br i1 %skip, label %out, label %start"
   AddLine State, "start:"
+  'Only while the main thread alone runs the program's code (@ube.thread.enter waits meanwhile).
+  AddLine State, "  store atomic i8 1, ptr @ube.gc.running seq_cst, align 1"
+  AddLine State, "  %threads = load atomic i64, ptr @ube.threads.running seq_cst, align 8"
+  AddLine State, "  %alone = icmp eq i64 %threads, 1"
+  AddLine State, "  br i1 %alone, label %begin, label %notalone"
+  AddLine State, "notalone:"
+  AddLine State, "  store atomic i8 0, ptr @ube.gc.running seq_cst, align 1"
+  AddLine State, "  br label %out"
+  AddLine State, "begin:"
   AddLine State, "  store i8 1, ptr @ube.gc.busy"
   AddLine State, "  store i8 0, ptr @ube.gc.failed"
   AddLine State, "  store i64 0, ptr @ube.gc.top"
@@ -1891,7 +2220,7 @@ Private Sub EmitCollectRoutine(State As EmitState)
   AddLine State, "  br label %down"
   'Every reference an object in the list holds of another is taken away.
   AddLine State, "down:"
-  AddLine State, "  %d = phi ptr [ %first, %start ], [ %dnext, %downone ]"
+  AddLine State, "  %d = phi ptr [ %first, %begin ], [ %dnext, %downone ]"
   AddLine State, "  %dnone = icmp eq ptr %d, null"
   AddLine State, "  br i1 %dnone, label %roots, label %downone"
   AddLine State, "downone:"
@@ -2071,8 +2400,9 @@ Private Sub EmitCollectRoutine(State As EmitState)
   AddLine State, "  %twice = shl i64 %live, 1"
   AddLine State, "  %low = icmp ult i64 %twice, " & CStr(COLLECT_START)
   AddLine State, "  %nextat = select i1 %low, i64 " & CStr(COLLECT_START) & ", i64 %twice"
-  AddLine State, "  store i64 %nextat, ptr @ube.gc.next"
+  AddLine State, "  store atomic i64 %nextat, ptr @ube.gc.next monotonic, align 8"
   AddLine State, "  store i8 0, ptr @ube.gc.busy"
+  AddLine State, "  store atomic i8 0, ptr @ube.gc.running seq_cst, align 1"
   AddLine State, "  br label %out"
   AddLine State, "out:"
   AddLine State, "  ret void"
@@ -2682,6 +3012,7 @@ Private Sub EmitProcedure(Unit As SourceUnit, State As EmitState, ByVal Procedur
   State.OwnedTop = 0
   AddLine State, ""
   If IsClassProcedure(Unit, Procedure) Then EmitFieldPlaces Unit, State
+  If (Len(State.ThreadPlaces) > 0) Then AddLine State, State.ThreadPlaces
   Statement = Unit.Nodes(Procedure).FirstChild
   Do While (Statement <> 0)
     If (Unit.Nodes(Statement).Kind = NODE_WITH) Then
@@ -3196,7 +3527,7 @@ Private Sub EmitLibraryProcedure(Unit As SourceUnit, State As EmitState, ByVal P
     End If
     Node = Unit.Nodes(Node).NextSibling
   Loop
-  AddLine State, "  %known = load ptr, ptr " & Name & ".address"
+  AddLine State, "  %known = load atomic ptr, ptr " & Name & ".address monotonic, align 8"
   AddLine State, "  %isknown = icmp ne ptr %known, null"
   AddLine State, "  br i1 %isknown, label %call, label %load"
   AddLine State, "load:"
@@ -3208,7 +3539,7 @@ Private Sub EmitLibraryProcedure(Unit As SourceUnit, State As EmitState, ByVal P
   AddLine State, "  %isfound = icmp ne ptr %found, null"
   AddLine State, "  br i1 %isfound, label %keep, label %noentry"
   AddLine State, "keep:"
-  AddLine State, "  store ptr %found, ptr " & Name & ".address"
+  AddLine State, "  store atomic ptr %found, ptr " & Name & ".address monotonic, align 8"
   AddLine State, "  br label %call"
   AddLine State, "nolibrary:"
   EmitCallFailure State, ERROR_FILE_NOT_FOUND
@@ -5469,14 +5800,14 @@ End Function
 
 'Writes the entries the system calls for the procedures AddressOf names in the module (CallbackEntry; T42). An
 'entry takes the parameters as the system passes them (no context: Windows x64's convention, or System V's on
-'Linux, as the target says), finds the main thread's context (@ube.main.ctx, stored by the start-up code) and
-'calls the procedure with it. A result narrower than 32 bits is widened to 32 (a C BOOL or int reads eax whole;
-'Byte without a sign). Before the call:
-'- the entry must run on the main thread's stack (between the stack limit less its spare and the context, which
-'  is at the top of that stack); a call from another thread gives 0 (or nothing) and runs nothing, until each
-'  thread gets a context of its own (T42 part 2, with T43);
-'- the procedure's frame must fit above the stack limit, else the call is not made, Err and LastError get
-'  error 28 (out of stack space), and the entry gives 0.
+'Linux, as the target says), finds the context of the thread it runs on (@ube.thread.context, the target's: the
+'main thread's, or one of the thread's own, made the first time with its own stack limit, Err and PerThread
+'variables, all empty, and kept until the thread ends; T42 part 2, T43) and calls the procedure with it. A
+'thread other than the main one counts in @ube.threads.running while it runs. A result narrower than 32 bits is
+'widened to 32 (a C BOOL or int reads eax whole; Byte without a sign). Before the call:
+'- without memory for a new thread's context the entry gives 0 (or nothing) and runs nothing;
+'- the procedure's frame must fit above the thread's stack limit, else the call is not made, Err and LastError
+'  get error 28 (out of stack space), and the entry gives 0.
 'After the call, an Err.Raise that left the procedure ends there (it was recorded where it was raised): the
 'raising flag is cleared, as a statement's raised exit does, and the error stays in Err and LastError.
 Private Sub EmitCallbackEntries(Unit As SourceUnit, State As EmitState)
@@ -5521,24 +5852,26 @@ Private Sub EmitCallbackEntries(Unit As SourceUnit, State As EmitState)
     AddLine State, ""
     AddLine State, "define internal " & Given & " " & Name & "(" & Parameters & ") noinline {"
     AddLine State, "entry:"
-    AddLine State, "  %ctx = load ptr, ptr @ube.main.ctx"
+    AddLine State, "  %ctx = call ptr @ube.thread.context()"
+    AddLine State, "  %none = icmp eq ptr %ctx, null"
+    AddLine State, "  br i1 %none, label %refused, label %found"
+    AddLine State, "found:"
+    'A thread other than the main one counts while it runs the program's code (@ube.threads.running).
+    AddLine State, "  %mainctx = load ptr, ptr @ube.main.ctx"
+    AddLine State, "  %other = icmp ne ptr %ctx, %mainctx"
+    AddLine State, "  %count = zext i1 %other to i64"
+    AddLine State, "  call void @ube.thread.enter(i64 %count)"
     AddLine State, "  %sp = call ptr @llvm.frameaddress.p0(i32 0)"
     AddLine State, "  %at = ptrtoint ptr %sp to i64"
-    AddLine State, "  %top = ptrtoint ptr %ctx to i64"
     AddLine State, "  %limitp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_STACK_LIMIT)
     AddLine State, "  %limit = load i64, ptr %limitp"
-    AddLine State, "  %bottom = sub i64 %limit, " & CStr(CALLBACK_STACK_SPARE)
-    AddLine State, "  %under = icmp ult i64 %at, %top"
-    AddLine State, "  %over = icmp uge i64 %at, %bottom"
-    AddLine State, "  %main = and i1 %under, %over"
-    AddLine State, "  br i1 %main, label %fits, label %refused"
-    AddLine State, "fits:"
     AddLine State, "  %frame = load i64, ptr " & FrameName(Unit, Procedure)
     AddLine State, "  %need = add i64 %limit, %frame"
     AddLine State, "  %deep = icmp ult i64 %at, %need"
     AddLine State, "  br i1 %deep, label %stack, label %run"
     AddLine State, "stack:"
     EmitSetError State, ERROR_OUT_OF_STACK
+    AddLine State, "  %outstack = atomicrmw sub ptr @ube.threads.running, i64 %count seq_cst"
     AddLine State, "  br label %refused"
     AddLine State, "refused:"
     If (Given = "void") Then AddLine State, "  ret void" Else AddLine State, "  ret " & Given & " " & Zero
@@ -5550,6 +5883,7 @@ Private Sub EmitCallbackEntries(Unit As SourceUnit, State As EmitState)
     End If
     AddLine State, "  %raisingp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
     AddLine State, "  store i8 0, ptr %raisingp"
+    AddLine State, "  %out = atomicrmw sub ptr @ube.threads.running, i64 %count seq_cst"
     If (Returns = "void") Then
       AddLine State, "  ret void"
     ElseIf (Given <> Returns) Then
@@ -8291,6 +8625,8 @@ Private Sub EmitExpressionPart(Unit As SourceUnit, State As EmitState, ByVal Fir
         End If
       Case NODE_PEEK, NODE_POKE
         EmitMemoryAccess Unit, State, Node, Prefix
+      Case NODE_LOCK
+        EmitLibraryLock Unit, State, Node
       Case NODE_INDEX
         EmitIndex Unit, State, Node, Top, Prefix
       Case NODE_ARRAY_BOUND
@@ -9938,6 +10274,21 @@ Private Sub EmitLibraryMemoryAccess(Unit As SourceUnit, State As EmitState, ByVa
   State.Values(Node) = Widened(State, Name & ".value", TypeCode)
 End Sub
 
+'Writes the library's LockEnter or LockLeave (NODE_LOCK, T43) as a call of the run time's @ube.lock.enter or
+'@ube.lock.leave, which LLVM puts in place: one lock cmpxchg to take a free lock, one store to free it. Neither
+'can fail.
+Private Sub EmitLibraryLock(Unit As SourceUnit, State As EmitState, ByVal Node As Long)
+  Dim Name As String
+
+  Name = NewTemp(State)
+  AddLine State, "  " & Name & " = inttoptr i64 " & State.Values(Unit.Nodes(Node).FirstChild) & " to ptr"
+  If (Unit.Nodes(Node).Extra = LOCK_ENTER) Then
+    AddLine State, "  call void @ube.lock.enter(ptr " & Name & ")"
+  Else
+    AddLine State, "  call void @ube.lock.leave(ptr " & Name & ")"
+  End If
+End Sub
+
 'Writes an array's element (NODE_INDEX; its indexes worked out just before, Top: the top node of the
 'expression): every index must be inside its dimension's bounds, else the statement ends with error 9
 '(Prefix.bounds); the first index runs fastest (VB6, measured). Its value is the element's address when a value
@@ -11072,6 +11423,9 @@ Private Function VariableName(Unit As SourceUnit, ByVal Declaration As Long) As 
   ElseIf (Unit.IsClass And ((Parent = Unit.Root) Or (Unit.Nodes(Declaration).Link = VARIABLE_STATIC))) Then
     'A field of a class, or a Static variable of its procedures: in the object, Me (EmitFieldPlaces).
     VariableName = "%f" & CStr(Declaration)
+  ElseIf (Unit.Nodes(Declaration).PerThread <> 0) Then
+    'A PerThread variable (T43): in the thread's context (PerThreadPlaces).
+    VariableName = "%pt" & CStr(Declaration)
   ElseIf ((Parent = Unit.Root) Or (Unit.Nodes(Parent).Kind = NODE_FOREIGN)) Then
     VariableName = "@" & ModulePrefix(Unit, Declaration) & ".g" & CStr(NumberInModule(Unit, Declaration))
   ElseIf (Unit.Nodes(Declaration).Link = VARIABLE_STATIC) Then
@@ -11989,8 +12343,8 @@ Private Sub EmitClassRoutines(Unit As SourceUnit, State As EmitState)
   AddLine State, "define internal i64 " & Prefix & ".new(ptr %ctx) {"
   AddLine State, "entry:"
   'A collection first, when as many objects are alive as @ube.gc.next says (EmitCollectorRoutines).
-  AddLine State, "  %live = load i64, ptr @ube.obj.live"
-  AddLine State, "  %due = load i64, ptr @ube.gc.next"
+  AddLine State, "  %live = load atomic i64, ptr @ube.obj.live monotonic, align 8"
+  AddLine State, "  %due = load atomic i64, ptr @ube.gc.next monotonic, align 8"
   AddLine State, "  %collect = icmp uge i64 %live, %due"
   AddLine State, "  br i1 %collect, label %collecting, label %allocate"
   AddLine State, "collecting:"

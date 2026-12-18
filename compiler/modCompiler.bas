@@ -38,6 +38,7 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
   Dim Last As Long
   Dim Token As Long
   Dim Reason As String
+  Dim ContextSize As Long
 
   'Which modules make the program.
   If IsProjectPath(SourcePath) Then
@@ -291,6 +292,8 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
   Next Index
   'The places of the Static variables of the classes' procedures, now that their types are known.
   LayoutClassStatics Units, Count
+  'The places of the PerThread variables in each thread's context (T43), and the context's size.
+  ContextSize = LayoutPerThread(Units, Count)
 
   'The IR: every procedure of the program, and of the library those it calls (EmitProgram), whose statements
   'are read and checked then.
@@ -311,8 +314,8 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
     End If
   Next Index
   IRParts(1) = EmitShared(UsesDivide)
-  IRParts(3) = vbLf & EmitProgramEnd() & vbLf
-  IRParts(4) = StartupIR(Target, (Units(MainUnit).Nodes(MainNode).Kind = NODE_FUNCTION), UsesMemory)
+  IRParts(3) = vbLf & EmitProgramEnd() & vbLf & EmitThreadEnd() & vbLf
+  IRParts(4) = StartupIR(Target, (Units(MainUnit).Nodes(MainNode).Kind = NODE_FUNCTION), UsesMemory, ContextSize)
   Result = MakeProgram(Target, IRParts, OutputPath, Project.IsConsole, Problem)
   If (Result = EXIT_INTERNAL_ERROR) Then
     'An instruction of an Asm block that the assembler refuses: its line (modAsm, AsmErrorPlace).

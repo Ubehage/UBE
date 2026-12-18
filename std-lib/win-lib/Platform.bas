@@ -73,8 +73,11 @@ Private Declare Function GetFileSizeEx Lib "kernel32" (ByVal Handle As LongPtr, 
 Private Declare Function CloseHandle Lib "kernel32" (ByVal Handle As LongPtr) As Long
 Private Declare Function GetFullPathNameW Lib "kernel32" (ByVal Name As LongPtr, ByVal Count As Long, ByVal Buffer As LongPtr, ByVal FilePart As LongPtr) As Long
 
-'The process heap, found at the first block asked for.
+'The process heap, found at the first block asked for. Threads that ask at once all store the same value, so it
+'needs no lock (T43); a thread that frees a block got it from one that had set Heap.
 Private Heap As LongPtr
+
+'The console's fields below are used only under ConsoleStream's locks (OutputLock, InputLock; T43).
 
 'Standard output and what it is (0 not looked at yet, 1 a console, 2 a pipe, a file or nothing), found at the
 'first write.

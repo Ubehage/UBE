@@ -10,7 +10,7 @@ Option Explicit
 Private Const STACK_SIZE As Long = 67108864     '64 MB
 Private Const STACK_SPARE As Long = 1048576     '1 MB
 'The functions of the C library the start-up code and the routines here call.
-Private Const LIBC_FUNCTIONS As String = "__libc_start_main exit getrlimit setrlimit calloc realloc free memset memcpy memmove memcmp bcmp dlopen dlsym __errno_location sigaction signal newlocale"
+Private Const LIBC_FUNCTIONS As String = "__libc_start_main exit getrlimit setrlimit calloc realloc free memset memcpy memmove memcmp bcmp dlopen dlsym __errno_location sigaction signal newlocale pthread_key_create pthread_key_delete pthread_getspecific pthread_setspecific pthread_self pthread_getattr_np pthread_attr_getstack pthread_attr_destroy sched_yield usleep"
 
 'Returns the IR of the program's start: _start hands the program to the C library's __libc_start_main, which
 'calls @ube_main once the library is ready and ends the process with what it returns. @ube_main asks for a
@@ -23,7 +23,7 @@ Private Const LIBC_FUNCTIONS As String = "__libc_start_main exit getrlimit setrl
 '2026-12-17). Freed again at the start, the data of a locale loaded from files (LOCPATH, not the system's
 'locale-archive) went with it, and the library loaded it anew later, with the memory full (measured 2026-12-17). The routines
 'for procedures in libraries (Declare), for arrays' memory and, when the program uses Peek or Poke, theirs follow.
-Public Function LinuxStartupIR(ByVal MainIsFunction As Boolean, ByVal UsesMemory As Boolean) As String
+Public Function LinuxStartupIR(ByVal MainIsFunction As Boolean, ByVal UsesMemory As Boolean, ByVal ContextSize As Long) As String
   Dim Text As String
 
   'The System V start: no return address, argc then argv on the stack; rdx is the loader's exit routine.
@@ -64,8 +64,10 @@ Public Function LinuxStartupIR(ByVal MainIsFunction As Boolean, ByVal UsesMemory
   Text = Text & "  %large = icmp ugt i64 %known, " & CStr(STACK_SIZE) & vbLf
   Text = Text & "  %size = select i1 %large, i64 " & CStr(STACK_SIZE) & ", i64 %known" & vbLf
   Text = Text & "  %usable = sub i64 %size, " & CStr(STACK_SPARE) & vbLf
-  Text = Text & "  %ctx = alloca [64 x i8], align 16" & vbLf
-  Text = Text & "  store [64 x i8] zeroinitializer, ptr %ctx" & vbLf
+  Text = Text & "  %ctx = alloca [" & CStr(ContextSize) & " x i8], align 16" & vbLf
+  'Zeroed by memset: a store of a whole [n x i8] made clang take 4 s on any program once PerThread arrays made the
+  'context 31 KB (LLVM split it into a store per byte).
+  Text = Text & "  call void @llvm.memset.p0.i64(ptr align 16 %ctx, i8 0, i64 " & CStr(ContextSize) & ", i1 false)" & vbLf
   Text = Text & "  %stack.top = ptrtoint ptr %ctx to i64" & vbLf
   Text = Text & "  %stack.limit = sub i64 %stack.top, %usable" & vbLf
   Text = Text & "  %stack.limitp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_STACK_LIMIT) & vbLf
@@ -94,9 +96,120 @@ Public Function LinuxStartupIR(ByVal MainIsFunction As Boolean, ByVal UsesMemory
     Text = Text & "  call void @ube.program.end(ptr %ctx)" & vbLf
     Text = Text & "  ret i32 0" & vbLf & "}" & vbLf
   End If
-  Text = Text & LinuxLibraryIR() & LinuxHeapIR()
+  Text = Text & LinuxLibraryIR() & LinuxHeapIR() & LinuxThreadIR(ContextSize)
   If UsesMemory Then Text = Text & LinuxMemoryIR()
   LinuxStartupIR = Text
+End Function
+
+'Returns the IR that finds the context of the thread a callback runs on (T42 part 2, T43), as on Windows
+'(modTargetWindows ThreadIR) but with the C library's thread-specific data: a key made the first time any thread
+'needs it (pthread_key_create; two threads at once: one keeps its key, the other deletes its own), its stack
+'from pthread_getattr_np (when that fails, the limit is 64 KB below where the callback runs). When the thread
+'ends, the C library calls @ube.thread.ended with the context: it is put back under the key while what the
+'thread holds goes back (a callback then finds it), then taken away and its memory freed.
+Private Function LinuxThreadIR(ByVal ContextSize As Long) As String
+  Dim Text As String
+
+  Text = vbLf & "declare i32 @pthread_key_create(ptr, ptr) nounwind" & vbLf
+  Text = Text & "declare i32 @pthread_key_delete(i32) nounwind" & vbLf
+  Text = Text & "declare ptr @pthread_getspecific(i32) nounwind" & vbLf
+  Text = Text & "declare i32 @pthread_setspecific(i32, ptr) nounwind" & vbLf
+  Text = Text & "declare i64 @pthread_self() nounwind" & vbLf
+  Text = Text & "declare i32 @pthread_getattr_np(i64, ptr) nounwind" & vbLf
+  Text = Text & "declare i32 @pthread_attr_getstack(ptr, ptr, ptr) nounwind" & vbLf
+  Text = Text & "declare i32 @pthread_attr_destroy(ptr) nounwind" & vbLf
+  Text = Text & "declare i32 @sched_yield() nounwind" & vbLf
+  Text = Text & "declare i32 @usleep(i32) nounwind" & vbLf
+  '-1 until a key is made (a key is an unsigned int).
+  Text = Text & "@ube.thread.slot = internal global i64 -1, align 8" & vbLf & vbLf
+  Text = Text & "define internal ptr @ube.thread.context() noinline nounwind {" & vbLf & "entry:" & vbLf
+  Text = Text & "  %keyp = alloca i32, align 4" & vbLf
+  'pthread_attr_t is 56 bytes on x86-64.
+  Text = Text & "  %attr = alloca [64 x i8], align 16" & vbLf
+  Text = Text & "  %addrp = alloca i64, align 8" & vbLf
+  Text = Text & "  %sizep = alloca i64, align 8" & vbLf
+  Text = Text & MainStackTest(STACK_SPARE)
+  Text = Text & "other:" & vbLf
+  Text = Text & "  %slot = load atomic i64, ptr @ube.thread.slot acquire, align 8" & vbLf
+  Text = Text & "  %noslot = icmp eq i64 %slot, -1" & vbLf
+  Text = Text & "  br i1 %noslot, label %makeslot, label %look" & vbLf
+  Text = Text & "makeslot:" & vbLf
+  Text = Text & "  %made.key = call i32 @pthread_key_create(ptr %keyp, ptr @ube.thread.ended)" & vbLf
+  Text = Text & "  %failed = icmp ne i32 %made.key, 0" & vbLf
+  Text = Text & "  br i1 %failed, label %none, label %claim" & vbLf
+  Text = Text & "claim:" & vbLf
+  Text = Text & "  %key = load i32, ptr %keyp" & vbLf
+  Text = Text & "  %new = zext i32 %key to i64" & vbLf
+  Text = Text & "  %pair = cmpxchg ptr @ube.thread.slot, i64 -1, i64 %new acq_rel acquire" & vbLf
+  Text = Text & "  %won = extractvalue { i64, i1 } %pair, 1" & vbLf
+  Text = Text & "  %seen = extractvalue { i64, i1 } %pair, 0" & vbLf
+  Text = Text & "  br i1 %won, label %look, label %lost" & vbLf
+  Text = Text & "lost:" & vbLf
+  Text = Text & "  %deleted = call i32 @pthread_key_delete(i32 %key)" & vbLf
+  Text = Text & "  br label %look" & vbLf
+  Text = Text & "look:" & vbLf
+  Text = Text & "  %index.wide = phi i64 [ %slot, %other ], [ %new, %claim ], [ %seen, %lost ]" & vbLf
+  Text = Text & "  %index = trunc i64 %index.wide to i32" & vbLf
+  Text = Text & "  %ctx = call ptr @pthread_getspecific(i32 %index)" & vbLf
+  Text = Text & "  %has = icmp ne ptr %ctx, null" & vbLf
+  Text = Text & "  br i1 %has, label %found, label %make" & vbLf
+  Text = Text & "found:" & vbLf
+  Text = Text & "  ret ptr %ctx" & vbLf
+  Text = Text & "make:" & vbLf
+  Text = Text & "  %made = call ptr @ube.heap.allocate(i64 " & CStr(ContextSize) & ")" & vbLf
+  Text = Text & "  %nomemory = icmp eq ptr %made, null" & vbLf
+  Text = Text & "  br i1 %nomemory, label %none, label %stack" & vbLf
+  Text = Text & "stack:" & vbLf
+  Text = Text & "  %self = call i64 @pthread_self()" & vbLf
+  Text = Text & "  %gotattr = call i32 @pthread_getattr_np(i64 %self, ptr %attr)" & vbLf
+  Text = Text & "  %noattr = icmp ne i32 %gotattr, 0" & vbLf
+  Text = Text & "  br i1 %noattr, label %guess, label %read" & vbLf
+  Text = Text & "read:" & vbLf
+  Text = Text & "  %gotstack = call i32 @pthread_attr_getstack(ptr %attr, ptr %addrp, ptr %sizep)" & vbLf
+  Text = Text & "  %destroyed = call i32 @pthread_attr_destroy(ptr %attr)" & vbLf
+  Text = Text & "  %nostack = icmp ne i32 %gotstack, 0" & vbLf
+  Text = Text & "  br i1 %nostack, label %guess, label %known" & vbLf
+  Text = Text & "guess:" & vbLf
+  Text = Text & "  %near = sub i64 %at, 65536" & vbLf
+  Text = Text & "  %guesslimitp = getelementptr i8, ptr %made, i64 " & CStr(CONTEXT_STACK_LIMIT) & vbLf
+  Text = Text & "  store i64 %near, ptr %guesslimitp" & vbLf
+  Text = Text & "  br label %keep" & vbLf
+  Text = Text & "known:" & vbLf
+  Text = Text & "  %low = load i64, ptr %addrp" & vbLf
+  Text = Text & "  %size = load i64, ptr %sizep" & vbLf
+  Text = Text & "  %high = add i64 %low, %size" & vbLf
+  Text = Text & ThreadLimit("%low", "%high", "%made", STACK_SPARE)
+  Text = Text & "  br label %keep" & vbLf
+  Text = Text & "keep:" & vbLf
+  Text = Text & "  %set = call i32 @pthread_setspecific(i32 %index, ptr %made)" & vbLf
+  Text = Text & "  %unset = icmp ne i32 %set, 0" & vbLf
+  Text = Text & "  br i1 %unset, label %drop, label %done" & vbLf
+  Text = Text & "drop:" & vbLf
+  Text = Text & "  call void @ube.heap.free(ptr %made)" & vbLf
+  Text = Text & "  br label %none" & vbLf
+  Text = Text & "done:" & vbLf
+  Text = Text & "  ret ptr %made" & vbLf
+  Text = Text & "none:" & vbLf
+  Text = Text & "  ret ptr null" & vbLf & "}" & vbLf & vbLf
+  Text = Text & "define internal void @ube.thread.ended(ptr %ctx) {" & vbLf & "entry:" & vbLf
+  Text = Text & "  %none = icmp eq ptr %ctx, null" & vbLf
+  Text = Text & "  br i1 %none, label %done, label %end" & vbLf
+  Text = Text & "end:" & vbLf
+  Text = Text & "  %slot = load atomic i64, ptr @ube.thread.slot acquire, align 8" & vbLf
+  Text = Text & "  %index = trunc i64 %slot to i32" & vbLf
+  Text = Text & "  %back = call i32 @pthread_setspecific(i32 %index, ptr %ctx)" & vbLf
+  Text = Text & "  call void @ube.thread.end(ptr %ctx)" & vbLf
+  Text = Text & "  %away = call i32 @pthread_setspecific(i32 %index, ptr null)" & vbLf
+  Text = Text & "  call void @ube.heap.free(ptr %ctx)" & vbLf
+  Text = Text & "  br label %done" & vbLf
+  Text = Text & "done:" & vbLf
+  Text = Text & "  ret void" & vbLf & "}" & vbLf
+  'Lets another thread run (@ube.lock.wait, @ube.thread.enter).
+  Text = Text & vbLf & "define internal void @ube.thread.yield() noinline nounwind {" & vbLf & "entry:" & vbLf
+  Text = Text & "  %yielded = call i32 @sched_yield()" & vbLf & "  ret void" & vbLf & "}" & vbLf
+  Text = Text & vbLf & "define internal void @ube.thread.sleep() noinline nounwind {" & vbLf & "entry:" & vbLf
+  Text = Text & "  %slept = call i32 @usleep(i32 1000)" & vbLf & "  ret void" & vbLf & "}" & vbLf
+  LinuxThreadIR = Text
 End Function
 
 'Returns the IR of Peek's and Poke's routines (modEmit), as on Windows but with System V's registers:

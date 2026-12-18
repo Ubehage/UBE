@@ -219,6 +219,11 @@ Public Const NODE_ADDRESS_OF As Long = 88 'AddressOf <procedure> (T42): Token = 
                                           'token, Qualifier = the module's name token (AddressOf Module1.Proc) or 0;
                                           'Link = the procedure's node (set by the checks): a LongPtr, the address of a
                                           'routine the system can call (EmitCallbackEntry)
+Public Const NODE_LOCK As Long = 89       'LockEnter <address> or LockLeave <address> (T43), statements only the
+                                          'library can write (MemoryKind): Extra = LOCK_ENTER or LOCK_LEAVE; its argument
+                                          '(Flags = ARGUMENT_ADDRESS) is the address of the lock, a Long, 0 while free
+Public Const LOCK_ENTER As Long = 1
+Public Const LOCK_LEAVE As Long = 2
 
 'Numeric of an expression node, set by the checks: what kind of number it gives. 0 is a whole number of type
 'Long or larger (UBE works out every whole number in 64 bits); NUMERIC_SMALL a whole number of type Byte,
@@ -521,6 +526,9 @@ Public Type NodeInfo
                        'at, negative for a Static procedure; 0 once they are read, and for every other node
   NeedsArgument As Long 'a procedure marked Attribute <name>.UBE_ArgumentNeeded = True (modParser): 1, and a call
                        'must give at least one of its arguments (modCheck: CheckArgumentGiven); else 0
+  PerThread As Long    'a module variable declared PerThread (T43), of which each thread has its own: 1 from the
+                       'parser, then its place in each thread's context, in bytes from the context's start
+                       '(modCheck: LayoutPerThread; a copy under a NODE_FOREIGN gets it too); else 0
 End Type
 
 'A source file and everything the compiler has found in it.
@@ -570,7 +578,7 @@ Public Function NoneIsEmpty(Unit As SourceUnit) As Boolean
     With Unit.Nodes(0)
       If ((.Kind Or .Token Or .Extra Or .Flags Or .Link Or .FirstChild Or .LastChild Or .NextSibling Or .Parent Or .Origin) <> 0) Then Exit Function
       If ((.Qualifier Or .Record Or .Member Or .Offset Or .Size Or .Length Or .Bounds Or .Index Or .Numeric Or .Wanted) <> 0) Then Exit Function
-      If ((.Holder Or .HeldInVariant Or .Accessor Or .MadeAtUse Or .Chain Or .Body Or .NeedsArgument) <> 0) Then Exit Function
+      If ((.Holder Or .HeldInVariant Or .Accessor Or .MadeAtUse Or .Chain Or .Body Or .NeedsArgument Or .PerThread) <> 0) Then Exit Function
       If (Len(.Value) > 0) Then Exit Function
     End With
   End If

@@ -7,7 +7,10 @@ Attribute VB_Name = "Math"
 Option Explicit
 
 'Rnd's seed (24 bits) Xor 327680, VB6's first seed, so that it starts as 0.
+'One sequence for the whole program, as in VB6 (owner, 2026-12-18): every thread's Rnd takes the next number of
+'it, and Randomize seeds it for all; RandomLock (LockEnter) lets one thread at a time read and change it.
 Private RandomState As LongLong
+Private RandomLock As Long
 
 'Returns the next of VB6's random numbers, 0 or more and below 1 (VB6: Rnd, measured 2026-12-13: the same
 'numbers in the same order): the seed becomes (seed * &H43FD43FD + &HC39EC3) And &HFFFFFF, and the number is
@@ -17,13 +20,13 @@ Public Function Rnd(Optional ByVal Number As Single = 1) As Single
   Dim Seed As LongLong
   Dim Bits As LongLong
 
+  If (Number < 0) Then Bits = (PeekLong(VarPtr(Number)) And 4294967295)
+  LockEnter VarPtr(RandomLock)
   Seed = (RandomState Xor 327680)
-  If (Number < 0) Then
-    Bits = (PeekLong(VarPtr(Number)) And 4294967295)
-    Seed = ((Bits + (Bits \ 16777216)) And 16777215)
-  End If
+  If (Number < 0) Then Seed = ((Bits + (Bits \ 16777216)) And 16777215)
   If (Number <> 0) Then Seed = (((Seed * 1140671485) + 12820163) And 16777215)
   RandomState = (Seed Xor 327680)
+  LockLeave VarPtr(RandomLock)
   Rnd = (Seed / 16777216)
 End Function
 
@@ -39,9 +42,11 @@ Public Sub Randomize(Optional ByVal Number As Variant)
   If IsMissing(Number) Then Value = Timer() Else Value = Number
   High = (PeekLong(VarPtr(Value) + 4) And 4294967295)
   High = (((High \ 65536) Xor High) And 65535)
+  LockEnter VarPtr(RandomLock)
   Seed = (RandomState Xor 327680)
   Seed = ((Seed And 255) Or (High * 256))
   RandomState = (Seed Xor 327680)
+  LockLeave VarPtr(RandomLock)
   Exit Sub
 Failed:
   Err.Raise Err.Number

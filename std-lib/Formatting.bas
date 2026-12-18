@@ -11,7 +11,9 @@ Attribute VB_Name = "Formatting"
 'A helper gives a value's error (13, 91, 438, 6) as Fault, which Format raises. A statement that fails (no memory)
 'goes to the helper's handler, which raises it again, and so up to Format, which forgets what it kept from the
 'call (its caches) and raises it: the program's statement fails, never with a cut or wrong text. The few helpers
-'without a handler cannot fail, or (the output buffer) are checked by FormatOutString.
+'without a handler cannot fail, or (the output buffer) are checked by FormatOutString. Every variable of the
+'module is PerThread (T43): each thread reads the settings once and keeps its own caches and buffers, so threads
+'never share one and need no lock.
 Option Explicit
 
 'The kinds of a format (FormatKind).
@@ -38,83 +40,83 @@ Private Const PART_PERCENT As Long = 7
 Private Const PART_POWER As Long = 8
 
 'The PC's regional settings, read at the first Format (FormatLoad).
-Private Loaded As Boolean
-Private DecimalMark As String
-Private GroupMark As String
-Private GroupSizes As String
-Private MoneySymbol As String
-Private MoneyMark As String
-Private MoneyGroupMark As String
-Private MoneyGroupSizes As String
-Private MoneyDigits As Long
-Private MoneyPositive As Long
-Private MoneyNegative As Long
-Private DateMark As String
-Private TimeMark As String
-Private ShortDatePattern As String
-Private LongDatePattern As String
-Private LongTimePattern As String
-Private MorningMark As String
-Private EveningMark As String
-Private YesWord As String
-Private NoWord As String
-Private TrueWord As String
-Private FalseWord As String
-Private OnWord As String
-Private OffWord As String
+Private PerThread Loaded As Boolean
+Private PerThread DecimalMark As String
+Private PerThread GroupMark As String
+Private PerThread GroupSizes As String
+Private PerThread MoneySymbol As String
+Private PerThread MoneyMark As String
+Private PerThread MoneyGroupMark As String
+Private PerThread MoneyGroupSizes As String
+Private PerThread MoneyDigits As Long
+Private PerThread MoneyPositive As Long
+Private PerThread MoneyNegative As Long
+Private PerThread DateMark As String
+Private PerThread TimeMark As String
+Private PerThread ShortDatePattern As String
+Private PerThread LongDatePattern As String
+Private PerThread LongTimePattern As String
+Private PerThread MorningMark As String
+Private PerThread EveningMark As String
+Private PerThread YesWord As String
+Private PerThread NoWord As String
+Private PerThread TrueWord As String
+Private PerThread FalseWord As String
+Private PerThread OnWord As String
+Private PerThread OffWord As String
 
 'The last format FormatStyled was given and what it is (FormatChoice), so a format used again is not read again.
-Private ChosenStyle As String
-Private Choice As Long
+Private PerThread ChosenStyle As String
+Private PerThread Choice As Long
 
 'A Chr(0), which ends a format (Format).
-Private NulText As String
+Private PerThread NulText As String
 
 'The last date format and what FormatDateValue reads from it each time: its first section and whether that has
 'an AM/PM part.
-Private DateCacheReady As Boolean
-Private DateCacheStyle As String
-Private DateCacheSection As String
-Private DateCacheTwelve As Boolean
+Private PerThread DateCacheReady As Boolean
+Private PerThread DateCacheStyle As String
+Private PerThread DateCacheSection As String
+Private PerThread DateCacheTwelve As Boolean
 
 'The last number section FormatNumberSection was given (CacheSection), read into its parts (FormatParseSection):
 'the parts and their literal texts, their count, where the point and the exponent are, the counts of whole,
 'decimal and exponent places, whether it groups thousands, how far % and dividing commas move the point, the
 'length of its literal texts and its count of %.
-Private CacheSection As String
-Private CacheReady As Boolean
-Private CacheParts() As Long
-Private CacheTexts() As String
-Private CacheCount As Long
-Private CacheHasExponent As Boolean
-Private CachePointAt As Long
-Private CacheExponentAt As Long
-Private CacheWholeCount As Long
-Private CacheDecimalCount As Long
-Private CachePowerCount As Long
-Private CacheGrouping As Boolean
-Private CacheShift As Long
-Private CacheTextLength As Long
-Private CachePercentCount As Long
+Private PerThread CacheSection As String
+Private PerThread CacheReady As Boolean
+Private PerThread CacheParts() As Long
+Private PerThread CacheTexts() As String
+Private PerThread CacheCount As Long
+Private PerThread CacheHasExponent As Boolean
+Private PerThread CachePointAt As Long
+Private PerThread CacheExponentAt As Long
+Private PerThread CacheWholeCount As Long
+Private PerThread CacheDecimalCount As Long
+Private PerThread CachePowerCount As Long
+Private PerThread CacheGrouping As Boolean
+Private PerThread CacheShift As Long
+Private PerThread CacheTextLength As Long
+Private PerThread CachePercentCount As Long
 
 'The PC's grouping of thousands (GroupSizes) as numbers, read once (FormatLoad): GroupList(0) is the group
 'nearest the point; a 0 repeats the one before it.
-Private GroupList(0 To 63) As Long
-Private GroupListCount As Long
+Private PerThread GroupList(0 To 63) As Long
+Private PerThread GroupListCount As Long
 
 'The result of a number or date section as it is written: OutLength character codes in OutBuffer (OutCapacity
 'of them fit), made a String once at the end (FormatOutString).
-Private OutBuffer() As Integer
-Private OutCapacity As Long
-Private OutLength As Long
+Private PerThread OutBuffer() As Integer
+Private PerThread OutCapacity As Long
+Private PerThread OutLength As Long
 
 'FormatNumberSection's work: the number's digits (DigitList(1) the first) and for each part what it writes
 '(PlaceShown, PlaceFrom), kept so they are not made again for every call.
-Private DigitList() As Long
-Private DigitCapacity As Long
-Private PlaceShown() As Long
-Private PlaceFrom() As Long
-Private PlaceCapacity As Long
+Private PerThread DigitList() As Long
+Private PerThread DigitCapacity As Long
+Private PerThread PlaceShown() As Long
+Private PerThread PlaceFrom() As Long
+Private PerThread PlaceCapacity As Long
 
 'Returns a value as text by a format (VB6: Format and Format$, which are the same here: the result is always a
 'String in VB6 too). Without a format (or an empty one) a number is written as CStr writes it but with the PC's

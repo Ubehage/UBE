@@ -21,7 +21,7 @@ Private Const STACK_COMMIT As Long = 1048576    '1 MB
 'the memory full, Windows falls back to English names of months for the rest of the process, while the other
 'settings stay the user's (measured 2026-12-17: MonthName(3) "March" instead of "marts"); asked once at the start,
 'they stay right.
-Public Function WindowsStartupIR(ByVal MainIsFunction As Boolean, ByVal UsesMemory As Boolean) As String
+Public Function WindowsStartupIR(ByVal MainIsFunction As Boolean, ByVal UsesMemory As Boolean, ByVal ContextSize As Long) As String
   Dim Text As String
 
   Text = "declare dllimport void @ExitProcess(i32) noreturn nounwind" & vbLf
@@ -30,8 +30,10 @@ Public Function WindowsStartupIR(ByVal MainIsFunction As Boolean, ByVal UsesMemo
   Text = Text & "@ube.main.ctx = internal global ptr null" & vbLf & vbLf
   Text = Text & "define void @ube_start() noreturn nounwind {" & vbLf & "entry:" & vbLf
   If UsesMemory Then Text = Text & "  %handler = call ptr @AddVectoredExceptionHandler(i32 1, ptr @ube.memory.handler)" & vbLf
-  Text = Text & "  %ctx = alloca [64 x i8], align 16" & vbLf
-  Text = Text & "  store [64 x i8] zeroinitializer, ptr %ctx" & vbLf
+  Text = Text & "  %ctx = alloca [" & CStr(ContextSize) & " x i8], align 16" & vbLf
+  'Zeroed by memset: a store of a whole [n x i8] made clang take 4 s on any program once PerThread arrays made the
+  'context 31 KB (LLVM split it into a store per byte).
+  Text = Text & "  call void @llvm.memset.p0.i64(ptr align 16 %ctx, i8 0, i64 " & CStr(ContextSize) & ", i1 false)" & vbLf
   Text = Text & "  %stack.top = ptrtoint ptr %ctx to i64" & vbLf
   Text = Text & "  %stack.limit = sub i64 %stack.top, " & CStr(STACK_SIZE - STACK_SPARE) & vbLf
   Text = Text & "  %stack.limitp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_STACK_LIMIT) & vbLf
@@ -60,9 +62,93 @@ Public Function WindowsStartupIR(ByVal MainIsFunction As Boolean, ByVal UsesMemo
     Text = Text & "  call void @ExitProcess(i32 0)" & vbLf
   End If
   Text = Text & "  unreachable" & vbLf & "}" & vbLf
-  Text = Text & LibraryIR() & HeapIR() & RuntimeIR()
+  Text = Text & LibraryIR() & HeapIR() & RuntimeIR() & ThreadIR(ContextSize)
   If UsesMemory Then Text = Text & MemoryIR()
   WindowsStartupIR = Text
+End Function
+
+'Returns the IR that finds the context of the thread a callback runs on (T42 part 2, T43; modEmit's entries call
+'@ube.thread.context). On the main thread's stack (between its limit less STACK_SPARE and its context, at the top
+'of that stack) it is the main thread's. Another thread's is kept in a fiber-local slot of Windows (FlsAlloc,
+'taken the first time any thread needs it; two threads at once: one keeps its slot, the other frees its own): the
+'first callback on a thread makes it (ContextSize bytes, all 0), with the stack limit at the thread's lowest
+'stack address plus a quarter of its stack, at most STACK_SPARE (GetCurrentThreadStackLimits). Without memory or
+'a slot it gives null. When the thread ends, Windows calls @ube.thread.ended with it: what its PerThread
+'variables and Err hold goes back (@ube.thread.end, modEmit), then its memory. A program without AddressOf calls
+'none of this, so LLVM leaves it and its imports out.
+Private Function ThreadIR(ByVal ContextSize As Long) As String
+  Dim Text As String
+
+  Text = vbLf & "declare dllimport i32 @FlsAlloc(ptr) nounwind" & vbLf
+  Text = Text & "declare dllimport ptr @FlsGetValue(i32) nounwind" & vbLf
+  Text = Text & "declare dllimport i32 @FlsSetValue(i32, ptr) nounwind" & vbLf
+  Text = Text & "declare dllimport i32 @FlsFree(i32) nounwind" & vbLf
+  Text = Text & "declare dllimport void @GetCurrentThreadStackLimits(ptr, ptr) nounwind" & vbLf
+  Text = Text & "declare dllimport i32 @SwitchToThread() nounwind" & vbLf
+  Text = Text & "declare dllimport void @Sleep(i32) nounwind" & vbLf
+  'FLS_OUT_OF_INDEXES (-1) until a slot is taken.
+  Text = Text & "@ube.thread.slot = internal global i32 -1, align 4" & vbLf & vbLf
+  Text = Text & "define internal ptr @ube.thread.context() noinline nounwind {" & vbLf & "entry:" & vbLf
+  Text = Text & "  %lowp = alloca i64, align 8" & vbLf
+  Text = Text & "  %highp = alloca i64, align 8" & vbLf
+  Text = Text & MainStackTest(STACK_SPARE)
+  Text = Text & "other:" & vbLf
+  Text = Text & "  %slot = load atomic i32, ptr @ube.thread.slot acquire, align 4" & vbLf
+  Text = Text & "  %noslot = icmp eq i32 %slot, -1" & vbLf
+  Text = Text & "  br i1 %noslot, label %makeslot, label %look" & vbLf
+  Text = Text & "makeslot:" & vbLf
+  Text = Text & "  %new = call i32 @FlsAlloc(ptr @ube.thread.ended)" & vbLf
+  Text = Text & "  %failed = icmp eq i32 %new, -1" & vbLf
+  Text = Text & "  br i1 %failed, label %none, label %claim" & vbLf
+  Text = Text & "claim:" & vbLf
+  Text = Text & "  %pair = cmpxchg ptr @ube.thread.slot, i32 -1, i32 %new acq_rel acquire" & vbLf
+  Text = Text & "  %won = extractvalue { i32, i1 } %pair, 1" & vbLf
+  Text = Text & "  %seen = extractvalue { i32, i1 } %pair, 0" & vbLf
+  Text = Text & "  br i1 %won, label %look, label %lost" & vbLf
+  Text = Text & "lost:" & vbLf
+  Text = Text & "  %freed = call i32 @FlsFree(i32 %new)" & vbLf
+  Text = Text & "  br label %look" & vbLf
+  Text = Text & "look:" & vbLf
+  Text = Text & "  %index = phi i32 [ %slot, %other ], [ %new, %claim ], [ %seen, %lost ]" & vbLf
+  Text = Text & "  %ctx = call ptr @FlsGetValue(i32 %index)" & vbLf
+  Text = Text & "  %has = icmp ne ptr %ctx, null" & vbLf
+  Text = Text & "  br i1 %has, label %found, label %make" & vbLf
+  Text = Text & "found:" & vbLf
+  Text = Text & "  ret ptr %ctx" & vbLf
+  Text = Text & "make:" & vbLf
+  Text = Text & "  %made = call ptr @ube.heap.allocate(i64 " & CStr(ContextSize) & ")" & vbLf
+  Text = Text & "  %nomemory = icmp eq ptr %made, null" & vbLf
+  Text = Text & "  br i1 %nomemory, label %none, label %limits" & vbLf
+  Text = Text & "limits:" & vbLf
+  Text = Text & "  call void @GetCurrentThreadStackLimits(ptr %lowp, ptr %highp)" & vbLf
+  Text = Text & "  %low = load i64, ptr %lowp" & vbLf
+  Text = Text & "  %high = load i64, ptr %highp" & vbLf
+  Text = Text & ThreadLimit("%low", "%high", "%made", STACK_SPARE)
+  Text = Text & "  %set = call i32 @FlsSetValue(i32 %index, ptr %made)" & vbLf
+  Text = Text & "  %unset = icmp eq i32 %set, 0" & vbLf
+  Text = Text & "  br i1 %unset, label %drop, label %done" & vbLf
+  Text = Text & "drop:" & vbLf
+  Text = Text & "  call void @ube.heap.free(ptr %made)" & vbLf
+  Text = Text & "  br label %none" & vbLf
+  Text = Text & "done:" & vbLf
+  Text = Text & "  ret ptr %made" & vbLf
+  Text = Text & "none:" & vbLf
+  Text = Text & "  ret ptr null" & vbLf & "}" & vbLf & vbLf
+  Text = Text & "define internal void @ube.thread.ended(ptr %ctx) {" & vbLf & "entry:" & vbLf
+  Text = Text & "  %none = icmp eq ptr %ctx, null" & vbLf
+  Text = Text & "  br i1 %none, label %done, label %end" & vbLf
+  Text = Text & "end:" & vbLf
+  Text = Text & "  call void @ube.thread.end(ptr %ctx)" & vbLf
+  Text = Text & "  call void @ube.heap.free(ptr %ctx)" & vbLf
+  Text = Text & "  br label %done" & vbLf
+  Text = Text & "done:" & vbLf
+  Text = Text & "  ret void" & vbLf & "}" & vbLf
+  'Lets another thread run (@ube.lock.wait, @ube.thread.enter).
+  Text = Text & vbLf & "define internal void @ube.thread.yield() noinline nounwind {" & vbLf & "entry:" & vbLf
+  Text = Text & "  %switched = call i32 @SwitchToThread()" & vbLf & "  ret void" & vbLf & "}" & vbLf
+  Text = Text & vbLf & "define internal void @ube.thread.sleep() noinline nounwind {" & vbLf & "entry:" & vbLf
+  Text = Text & "  call void @Sleep(i32 1)" & vbLf & "  ret void" & vbLf & "}" & vbLf
+  ThreadIR = Text
 End Function
 
 'Returns the routines LLVM's code may call that a C library would have: memset, memcpy and memmove (for
@@ -227,7 +313,8 @@ Public Function WindowsBuild(IRParts() As String, ByVal OutputPath As String, By
   WindowsBuild = WriteBuildFile(TempFolder, "program.ll", "", IRParts, Problem)
   If (WindowsBuild <> 0) Then Exit Function
   WindowsBuild = WriteBuildFile(TempFolder, "kernel32.def", "LIBRARY kernel32.dll" & vbLf & "EXPORTS" & vbLf & "ExitProcess" & vbLf & "GetLocaleInfoW" & vbLf & _
-    "LoadLibraryW" & vbLf & "GetProcAddress" & vbLf & "GetLastError" & vbLf & "AddVectoredExceptionHandler" & vbLf & "GetProcessHeap" & vbLf & "HeapAlloc" & vbLf & "HeapFree" & vbLf & "HeapReAlloc" & vbLf & "HeapSize" & vbLf, IRParts, Problem)
+    "LoadLibraryW" & vbLf & "GetProcAddress" & vbLf & "GetLastError" & vbLf & "AddVectoredExceptionHandler" & vbLf & "GetProcessHeap" & vbLf & "HeapAlloc" & vbLf & "HeapFree" & vbLf & "HeapReAlloc" & vbLf & "HeapSize" & vbLf & _
+    "FlsAlloc" & vbLf & "FlsGetValue" & vbLf & "FlsSetValue" & vbLf & "FlsFree" & vbLf & "GetCurrentThreadStackLimits" & vbLf & "SwitchToThread" & vbLf & "Sleep" & vbLf, IRParts, Problem)
   If (WindowsBuild <> 0) Then Exit Function
   WindowsBuild = RunTool(ToolFolder, "llvm-dlltool", "-m i386:x86-64 -d " & QuotedPath(TempFolder & "kernel32.def") & " -l " & QuotedPath(TempFolder & "kernel32.lib"), Problem)
   If (WindowsBuild <> 0) Then Exit Function

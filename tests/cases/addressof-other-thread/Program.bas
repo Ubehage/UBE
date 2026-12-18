@@ -1,6 +1,6 @@
-'AddressOf (T42, part 1): a procedure called by the system on a thread the program did not start runs nothing
-'yet and gives 0, never a crash (each thread gets a context of its own with T42 part 2 and T43). Windows: a thread
-'of CreateThread; Linux's version: one of pthread_create.
+'AddressOf (T42): a procedure called by the system on a thread the program did not start runs on it, with a
+'context of that thread's own (T42 part 2, T43), and gives its result. Windows: a thread of CreateThread; Linux's
+'version: one of pthread_create.
 Option Explicit
 
 Private Declare Function CreateThread Lib "kernel32" (ByVal Security As LongPtr, ByVal StackSize As LongPtr, ByVal Start As LongPtr, ByVal Param As LongPtr, ByVal Flags As Long, ByVal ThreadId As LongPtr) As LongPtr
