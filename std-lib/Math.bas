@@ -420,26 +420,65 @@ Public Function Sqr(ByVal Number As Double) As Double
 End Function
 
 'Returns e to the power of a number (VB6: Exp, a Double): above about 709.78 the result is too large, error 6
-'(Overflow); below about -745.1 it is 0 (VB6).
+'(Overflow); below about -745.1 it is 0 (VB6). First the quick way (MathExpQuick), which nearly always settles it;
+'otherwise worked out with twice the digits (MathExp) and rounded once (MathRound), so the result is the nearest
+'Double; where that is too close to call, the slow exact check decides (MathExpDecide; e^x of a Double other than 0
+'is never exactly halfway).
 Public Function Exp(ByVal Number As Double) As Double
+  Dim High As Double
+  Dim Low As Double
+  Dim Shift As Long
+  Dim Other As Double
+  Dim Unsure As Boolean
   Dim Overflow As Boolean
   Dim Value As Double
 
   If Not (Number <= 709.78271289338397) Then Err.Raise 6
   If (Number < -745.2) Then Exit Function
-  Value = MathExp(Number, 0, Overflow)
+  If MathExpQuick(Number, 0, 5.4210108624275222E-20, Value) Then
+    Exp = Value
+    Exit Function
+  End If
+  Call MathExp(Number, 0, High, Low, Shift)
+  Value = MathRound(High, Low, Shift, Other, Unsure, Overflow)
   If Overflow Then Err.Raise 6
+  If Unsure Then
+    Value = MathExpDecide(Number, Value, Other)
+    If Not (Value <= 1.7976931348623157E+308) Then Err.Raise 6
+  End If
   Exp = Value
 End Function
 
 'Returns the natural logarithm of a number (VB6: Log, a Double): 0 and below is error 5 (Invalid procedure call).
+'First the quick way (MathLogQuick, settled when moving High + Low by 2^-65 of it either way rounds to the same
+'Double); otherwise worked out with twice the digits (MathLog) and rounded once, so the result is the nearest
+'Double; where that is too close to call, the slow exact check decides (MathLogDecide).
 Public Function Log(ByVal Number As Double) As Double
   Dim High As Double
   Dim Low As Double
+  Dim Other As Double
+  Dim Unsure As Boolean
+  Dim Overflow As Boolean
+  Dim Value As Double
+  Dim Margin As Double
 
   If Not (Number > 0) Then Err.Raise 5
+  Call MathLogQuick(Number, High, Low)
+  If (High < 0) Then Margin = -High Else Margin = High
+  Margin = (Margin * 2.710505431213761E-20)
+  If (((High + (Low + Margin)) = High) And ((High + (Low - Margin)) = High)) Then
+    Log = High
+    Exit Function
+  End If
   Call MathLog(Number, High, Low)
-  Log = (High + Low)
+  If (High < 0) Then
+    Value = -MathRound(-High, -Low, 0, Other, Unsure, Overflow)
+    Other = -Other
+  Else
+    Value = MathRound(High, Low, 0, Other, Unsure, Overflow)
+  End If
+  If Unsure Then Value = MathLogDecide(Number, Value, Other)
+  Log = Value
 End Function
 
 'Returns the sine of an angle in radians (VB6: Sin, a Double). From 2^63 up it is error 5, as in VB6 (whose
@@ -527,7 +566,11 @@ End Function
 
 'Returns a number to a power (VB6: X ^ Y, a Double): Y = 0 gives 1, also for X = 0 (VB6); 0 to a negative
 'power is error 5, a negative number to a power that is not whole too; a result too large is error 6. Worked
-'out as e^(Y * log X) with twice the digits (MathLog, MathExp), so whole results (2 ^ 10) come out exact.
+'out as e^(Y * log X): first the quick way (MathLogQuick, MathExpQuick), which nearly always settles it; otherwise
+'with twice the digits (MathLog, MathExp: at most about 2^-96 of it off) and rounded once
+'(MathRound), so the result is the nearest Double. Where even that is too close to call, the power is exactly
+'halfway between two Doubles or nearly so: MathIsHalfway tells exactly whether it is halfway (then the even one),
+'and if not, the slow exact check decides (MathPowerDecide).
 Private Function Power(ByVal Base As Double, ByVal Exponent As Double) As Double
   Dim Size As Double
   Dim Negative As Boolean
@@ -537,7 +580,11 @@ Private Function Power(ByVal Base As Double, ByVal Exponent As Double) As Double
   Dim High As Double
   Dim Low As Double
   Dim Total As Double
+  Dim Shift As Long
+  Dim Other As Double
+  Dim Unsure As Boolean
   Dim Overflow As Boolean
+  Dim Margin As Double
 
   If (Exponent = 0) Then
     Power = 1
@@ -566,6 +613,21 @@ Private Function Power(ByVal Base As Double, ByVal Exponent As Double) As Double
     If ((Size > 1) = (Exponent > 0)) Then Err.Raise 6
     Exit Function
   End If
+  Call MathLogQuick(Size, LogHigh, LogLow)
+  Call MathProduct(Exponent, LogHigh, High, Low)
+  Low = (Low + (Exponent * LogLow))
+  Total = (High + Low)
+  Low = ((High - Total) + Low)
+  High = Total
+  'The quick way first: Y * log X is off by less than 2^-65.9 of it (MathLogQuick: 2^-66, and the product), so e^ of
+  'it by less than |High| * 2^-64 of Total (Total below 2.02).
+  If ((High < 709) And (High > -707)) Then
+    If (High < 0) Then Margin = -High Else Margin = High
+    If MathExpQuick(High, Low, (5.4210108624275222E-20 + (Margin * 5.4210108624275222E-20)), Total) Then
+      If Negative Then Power = -Total Else Power = Total
+      Exit Function
+    End If
+  End If
   Call MathLog(Size, LogHigh, LogLow)
   Call MathProduct(Exponent, LogHigh, High, Low)
   Low = (Low + (Exponent * LogLow))
@@ -574,80 +636,165 @@ Private Function Power(ByVal Base As Double, ByVal Exponent As Double) As Double
   High = Total
   If Not (High <= 709.78271289338397) Then Err.Raise 6
   If (High < -745.2) Then Exit Function
-  Total = MathExp(High, Low, Overflow)
+  Call MathExp(High, Low, High, Low, Shift)
+  Total = MathRound(High, Low, Shift, Other, Unsure, Overflow)
   If Overflow Then Err.Raise 6
+  If Unsure Then
+    If MathIsHalfway(Size, Exponent, Total, Other) Then
+      If ((MathBits(Total) And 1) <> 0) Then Total = Other
+    Else
+      Total = MathPowerDecide(Size, Exponent, Total, Other)
+      If Not (Total <= 1.7976931348623157E+308) Then Err.Raise 6
+    End If
+  End If
   If Negative Then Power = -Total Else Power = Total
 End Function
 
-'Returns e^(High + Low) (High from -745.2 to 709.78, Low much smaller): High is split into k*ln(2) and a rest
-'of at most ln(2)/2 (ln(2) in two parts, so k*ln(2)'s high part is exact), e^rest by its series, then
-'times 2^k (MathTwo, rounded once also below the normal numbers). At the very top (2^1024 or more) it sets
-'Overflow and returns 0 instead, so the caller raises error 6 (a helper's raise would not reach the program).
-Private Function MathExp(ByVal High As Double, ByVal Low As Double, ByRef Overflow As Boolean) As Double
-  Dim Whole As Long
+'Works out e^(High + Low) as MathExp does, the quick way (plain Doubles and one exact product), and returns True
+'with the nearest Double in Value when that is sure: Total + Small is off by less than 2^-65 (Total from about 0.99
+'to 2.02), and by less than Margin (at least 2^-64) with what High + Low itself is off, so when moving it that far
+'either way rounds to the same Double, that Double is the nearest (rounding never goes backwards). Otherwise, and
+'when the result would not be a normal number, it returns False and the caller takes the long way (MathExp).
+Private Function MathExpQuick(ByVal High As Double, ByVal Low As Double, ByVal Margin As Double, ByRef Value As Double) As Boolean
+  Dim Steps As Long
+  Dim Index As Long
+  Dim Shift As Long
+  Dim Part As Double
+  Dim Cut As Double
+  Dim Sum As Double
+  Dim Back As Double
   Dim Rest As Double
   Dim RestLow As Double
-  Dim Part As Double
-  Dim Square As Double
-  Dim SquareLow As Double
   Dim Series As Double
-  Dim Sum As Double
-  Dim SumLow As Double
+  Dim TableHigh As Double
+  Dim TableLow As Double
+  Dim Big As Double
+  Dim TableTop As Double
+  Dim TableBottom As Double
+  Dim RestTop As Double
+  Dim RestBottom As Double
+  Dim ProductHigh As Double
+  Dim ProductLow As Double
+  Dim Lead As Double
+  Dim Small As Double
   Dim Total As Double
-  Dim TotalLow As Double
-  Dim Value As Double
 
-  Whole = (High * 1.4426950408889634)
-  Part = (High - (Whole * 0.69314718055920821))
-  Rest = (Part - (Whole * 7.3710025651677989E-13))
-  RestLow = (((Part - Rest) - (Whole * 7.3710025651677989E-13)) + Low)
-  'e^r = 1 + r + r^2/2 (with twice the digits) + r^3 * (1/3! + r/4! + ... + r^10/13!).
-  Call MathProduct(Rest, Rest, Square, SquareLow)
-  Series = (0.00019841269841269841 + (Rest * (2.4801587301587302E-05 + (Rest * (2.7557319223985893E-06 + (Rest * (2.7557319223985888E-07 + _
-    (Rest * (2.505210838544172E-08 + (Rest * (2.08767569878681E-09 + (Rest * 1.6059043836821613E-10))))))))))))
-  Series = ((Square * Rest) * (0.16666666666666666 + (Rest * (0.041666666666666664 + (Rest * (0.0083333333333333332 + _
-    (Rest * (0.0013888888888888889 + (Rest * Series)))))))))
-  Call MathSum(1, Rest, Sum, SumLow)
-  Call MathSum(Sum, (Square * 0.5), Total, TotalLow)
-  'RestLow (with the caller's Low, up to half the last bit of High) adds RestLow * e^r, not RestLow * (1 + r).
-  Series = (Series + (SquareLow * 0.5))
-  Value = (Total + ((TotalLow + SumLow) + (Series + (RestLow * (((1 + Rest) + (Square * 0.5)) + Series)))))
-  If (Whole > 1023) Then
-    If Not (Value < 1) Then
-      Overflow = True
-      Exit Function
-    End If
-    MathExp = ((Value * 2) * MathTwo(Whole - 1))
-  ElseIf (Whole < -1022) Then
-    MathExp = ((Value * MathTwo(Whole + 54)) * 5.5511151231257827E-17)
+  Steps = (High * 92.33248261689366)
+  Index = (Steps And 63)
+  Shift = ((Steps - Index) \ 64)
+  If ((Shift < -1021) Or (Shift > 1022)) Then Exit Function
+  'Rest + RestLow = High + Low - Steps * ln(2)/64 (Steps times the first two parts exact, two exact sums).
+  Part = (High - (Steps * 0.010830424695996044))
+  Cut = -(Steps * 2.5310172166025705E-13)
+  Sum = (Part + Cut)
+  Back = (Sum - Part)
+  RestLow = ((Part - (Sum - Back)) + (Cut - Back))
+  If (Low = 0) Then
+    Rest = Sum
   Else
-    MathExp = (Value * MathTwo(Whole))
+    Rest = (Sum + Low)
+    Back = (Rest - Sum)
+    RestLow = (RestLow + ((Sum - (Rest - Back)) + (Low - Back)))
   End If
+  RestLow = (RestLow - (Steps * 6.251695855647999E-24))
+  'e^(Rest + RestLow) - 1 - Rest = Rest^2 * (1/2 + Rest/6 + ... + Rest^5/7!) + RestLow * (1 + Rest), near enough.
+  Series = ((Rest * Rest) * (0.5 + (Rest * (0.16666666666666666 + (Rest * (0.041666666666666664 + (Rest * (0.0083333333333333332 + _
+    (Rest * (0.0013888888888888889 + (Rest * 0.00019841269841269841)))))))))))
+  Series = (Series + (RestLow + (RestLow * Rest)))
+  Call MathExpTable(Index, TableHigh, TableLow)
+  'TableHigh * Rest exactly as ProductHigh + ProductLow (as MathProduct).
+  Big = (134217729# * TableHigh)
+  TableTop = (Big - (Big - TableHigh))
+  TableBottom = (TableHigh - TableTop)
+  Big = (134217729# * Rest)
+  RestTop = (Big - (Big - Rest))
+  RestBottom = (Rest - RestTop)
+  ProductHigh = (TableHigh * Rest)
+  ProductLow = (((((TableTop * RestTop) - ProductHigh) + (TableTop * RestBottom)) + (TableBottom * RestTop)) + (TableBottom * RestBottom))
+  Lead = (TableHigh + ProductHigh)
+  Small = (((TableHigh - Lead) + ProductHigh) + (ProductLow + ((TableHigh * Series) + (TableLow * (1 + Rest)))))
+  Total = (Lead + Small)
+  Small = ((Lead - Total) + Small)
+  If ((Total + (Small + Margin)) <> Total) Then Exit Function
+  If ((Total + (Small - Margin)) <> Total) Then Exit Function
+  Value = (Total * MathTwo(Shift))
+  MathExpQuick = True
 End Function
 
-'Works out the natural logarithm of a number above 0 with twice the digits: High + Low. The number is m * 2^e
-'with m from 1/sqrt(2) to sqrt(2); log(m) = log(1 + f) = 2 atanh(s) with s = f / (2 + f), whose first terms
-'are worked out with extra digits (MathDivide, MathProduct); e * ln(2) in two parts.
-Private Sub MathLog(ByVal Number As Double, ByRef High As Double, ByRef Low As Double)
+'Works out e^(High + Low) (High from -745.2 to 709.79, Low much smaller) as (ValueHigh + ValueLow) * 2^Shift,
+'ValueHigh + ValueLow from about 0.99 to 2 with twice the digits. High + Low is Steps * ln(2)/64 + r (ln(2)/64 in
+'three parts, Steps times the first two exact), so e^(High + Low) = 2^(Steps \ 64) * 2^(Index / 64) * e^r with
+'Index = Steps And 63 and r at most ln(2)/128: 2^(Index / 64) from a table (MathExpTable), e^r by its series to
+'r^10, the terms to r^5 with twice the digits.
+Private Sub MathExp(ByVal High As Double, ByVal Low As Double, ByRef ValueHigh As Double, ByRef ValueLow As Double, ByRef Shift As Long)
+  Dim Steps As Long
+  Dim Index As Long
+  Dim Part As Double
+  Dim Sum As Double
+  Dim Rest As Double
+  Dim RestHigh As Double
+  Dim RestLow As Double
+  Dim Tail As Double
+  Dim SeriesHigh As Double
+  Dim SeriesLow As Double
+  Dim TableHigh As Double
+  Dim TableLow As Double
+
+  Steps = (High * 92.33248261689366)
+  Part = (High - (Steps * 0.010830424695996044))
+  Call MathSum(Part, -(Steps * 2.5310172166025705E-13), Sum, Rest)
+  Rest = (Rest + (Low - (Steps * 6.251695855647999E-24)))
+  RestHigh = (Sum + Rest)
+  RestLow = ((Sum - RestHigh) + Rest)
+  Index = (Steps And 63)
+  Shift = ((Steps - Index) \ 64)
+  'e^r - 1 = r * (1 + r * (1/2 + r * (1/6 + r * (1/24 + r * (1/120 + r * (1/720 + ... + r * 1/10!)))))).
+  Tail = (0.001388888888888889 + (RestHigh * (0.0001984126984126984 + (RestHigh * (2.48015873015873E-05 + _
+    (RestHigh * (2.7557319223985893E-06 + (RestHigh * 2.755731922398589E-07))))))))
+  Call MathAddDouble(0.008333333333333333, 1.1564823173178714E-19, (RestHigh * Tail), 0, SeriesHigh, SeriesLow)
+  Call MathTimes(SeriesHigh, SeriesLow, RestHigh, SeriesHigh, SeriesLow)
+  Call MathAddDouble(0.041666666666666664, 2.3129646346357427E-18, SeriesHigh, SeriesLow, SeriesHigh, SeriesLow)
+  Call MathTimes(SeriesHigh, SeriesLow, RestHigh, SeriesHigh, SeriesLow)
+  Call MathAddDouble(0.16666666666666666, 9.25185853854297E-18, SeriesHigh, SeriesLow, SeriesHigh, SeriesLow)
+  Call MathTimes(SeriesHigh, SeriesLow, RestHigh, SeriesHigh, SeriesLow)
+  Call MathAddDouble(0.5, 0, SeriesHigh, SeriesLow, SeriesHigh, SeriesLow)
+  Call MathTimes(SeriesHigh, SeriesLow, RestHigh, SeriesHigh, SeriesLow)
+  Call MathAddDouble(1, 0, SeriesHigh, SeriesLow, SeriesHigh, SeriesLow)
+  Call MathTimes(SeriesHigh, SeriesLow, RestHigh, SeriesHigh, SeriesLow)
+  'e^(RestHigh + RestLow) - 1 = (e^RestHigh - 1) + RestLow * e^RestHigh (RestLow^2 is far too small to count).
+  Call MathAddDouble(SeriesHigh, SeriesLow, (RestLow + (RestLow * SeriesHigh)), 0, SeriesHigh, SeriesLow)
+  Call MathExpTable(Index, TableHigh, TableLow)
+  Call MathMultiply(TableHigh, TableLow, SeriesHigh, SeriesLow, SeriesHigh, SeriesLow)
+  Call MathAddDouble(TableHigh, TableLow, SeriesHigh, SeriesLow, ValueHigh, ValueLow)
+End Sub
+
+'Works out the natural logarithm of a number above 0 the quick way, as High + Low, off by less than 2^-66 of it.
+'The number is m * 2^e with m from 1/sqrt(2) to sqrt(2) and c = Index / 128 the nearest point to m, so log(m) =
+'log(c) + log(1 + r) with log(c) from a table (MathLogTable), r = (m - c) / c as Rest + RestLow (the remainder of
+'the division exact) and log(1 + r) = r - r^2/2 + r^3/3 - ... to r^9 (r^2 exact); e * ln(2) in three parts.
+Private Sub MathLogQuick(ByVal Number As Double, ByRef High As Double, ByRef Low As Double)
   Dim Bits As LongLong
   Dim Field As Long
   Dim Exponent As Long
   Dim Scaled As Double
-  Dim Part As Double
-  Dim BottomHigh As Double
-  Dim BottomLow As Double
-  Dim SHigh As Double
-  Dim SLow As Double
+  Dim Index As Long
+  Dim Point As Double
+  Dim Gap As Double
+  Dim Rest As Double
+  Dim Big As Double
+  Dim Top As Double
+  Dim Bottom As Double
+  Dim RestLow As Double
   Dim SquareHigh As Double
   Dim SquareLow As Double
-  Dim CubeHigh As Double
-  Dim CubeLow As Double
-  Dim Square As Double
   Dim Series As Double
-  Dim TermHigh As Double
-  Dim TermLow As Double
-  Dim SumHigh As Double
-  Dim SumLow As Double
+  Dim TableHigh As Double
+  Dim TableLow As Double
+  Dim Part As Double
+  Dim Sum As Double
+  Dim Back As Double
+  Dim Half As Double
+  Dim Small As Double
 
   Bits = MathBits(Number)
   Field = (Bits \ 4503599627370496)
@@ -662,20 +809,1206 @@ Private Sub MathLog(ByVal Number As Double, ByRef High As Double, ByRef Low As D
     Scaled = (Scaled * 0.5)
     Exponent = (Exponent + 1)
   End If
-  Part = (Scaled - 1)
-  'log(1 + f) = 2s + 2s^3/3 + 2s^5/5 + ...: 2s and 2s^3/3 with twice the digits, the rest as Doubles.
-  Call MathSum(2, Part, BottomHigh, BottomLow)
-  Call MathDivide(Part, 0, BottomHigh, BottomLow, SHigh, SLow)
+  Index = (Scaled * 128)
+  Point = (Index * 0.0078125)
+  Gap = (Scaled - Point)
+  Rest = (Gap / Point)
+  'The remainder Gap - Rest * Point exactly: Rest in two halves of 26 bits, each times Point (8 bits) exact.
+  Big = (134217729# * Rest)
+  Top = (Big - (Big - Rest))
+  Bottom = (Rest - Top)
+  RestLow = (((Gap - (Top * Point)) - (Bottom * Point)) / Point)
+  SquareHigh = (Rest * Rest)
+  SquareLow = ((((Top * Top) - SquareHigh) + ((Top * Bottom) * 2)) + (Bottom * Bottom))
+  'r^3/3 - r^4/4 + ... + r^9/9 = r^3 * (1/3 - r/4 + r^2/5 - ... + r^6/9).
+  Series = ((SquareHigh * Rest) * (0.33333333333333331 + (Rest * (-0.25 + (Rest * (0.20000000000000001 + (Rest * (-0.16666666666666666 + _
+    (Rest * (0.14285714285714285 + (Rest * (-0.125 + (Rest * 0.1111111111111111)))))))))))))
+  Call MathLogTable(Index, TableHigh, TableLow)
+  'e * ln(2) + log(c) + Rest - Rest^2/2 with exact sums; what they leave out, and the small parts, go to Small.
+  Part = (Exponent * 0.6931471805582987)
+  Sum = (Part + TableHigh)
+  Back = (Sum - Part)
+  Small = ((Part - (Sum - Back)) + (TableHigh - Back))
+  Part = Sum
+  Sum = (Part + Rest)
+  Back = (Sum - Part)
+  Small = (Small + ((Part - (Sum - Back)) + (Rest - Back)))
+  Half = -(SquareHigh * 0.5)
+  Part = Sum
+  Sum = (Part + Half)
+  Back = (Sum - Part)
+  Small = (Small + ((Part - (Sum - Back)) + (Half - Back)))
+  'log(1 + Rest + RestLow) = log(1 + Rest) + RestLow * (1 - Rest), near enough.
+  Small = ((Small + (((TableLow + (Exponent * 1.6465949582866463E-12)) + (Exponent * 3.061840736018652E-24)) + _
+    ((RestLow * (1 - Rest)) - (SquareLow * 0.5)))) + Series)
+  High = (Sum + Small)
+  Low = ((Sum - High) + Small)
+End Sub
+
+'Works out the natural logarithm of a number above 0 with twice the digits: High + Low. The number is m * 2^e
+'with m from 1/sqrt(2) to sqrt(2), and c = Index / 128 the nearest point to m, so log(m) = log(c) + log(m / c)
+'with log(c) from a table (MathLogTable) and log(m / c) = 2 atanh(s), s = (m - c) / (m + c) at most 1/362:
+'2s + 2s^3/3 + 2s^5/5 + ... to s^15, the terms to s^5 with twice the digits; e * ln(2) in three parts.
+Private Sub MathLog(ByVal Number As Double, ByRef High As Double, ByRef Low As Double)
+  Dim Bits As LongLong
+  Dim Field As Long
+  Dim Exponent As Long
+  Dim Scaled As Double
+  Dim Index As Long
+  Dim Point As Double
+  Dim BottomHigh As Double
+  Dim BottomLow As Double
+  Dim SHigh As Double
+  Dim SLow As Double
+  Dim SquareHigh As Double
+  Dim SquareLow As Double
+  Dim Tail As Double
+  Dim SeriesHigh As Double
+  Dim SeriesLow As Double
+  Dim TableHigh As Double
+  Dim TableLow As Double
+  Dim Sum As Double
+  Dim Rest As Double
+
+  Bits = MathBits(Number)
+  Field = (Bits \ 4503599627370496)
+  If (Field = 0) Then
+    Bits = MathBits(Number * 18014398509481984#)
+    Field = (Bits \ 4503599627370496)
+    Exponent = -54
+  End If
+  Exponent = (Exponent + (Field - 1023))
+  Scaled = MathFromBits((Bits And 4503599627370495) + 4607182418800017408)
+  If (Scaled > 1.4142135623730951) Then
+    Scaled = (Scaled * 0.5)
+    Exponent = (Exponent + 1)
+  End If
+  Index = (Scaled * 128)
+  Point = (Index * 0.0078125)
+  Call MathSum(Scaled, Point, BottomHigh, BottomLow)
+  Call MathDivide((Scaled - Point), 0, BottomHigh, BottomLow, SHigh, SLow)
   Call MathMultiply(SHigh, SLow, SHigh, SLow, SquareHigh, SquareLow)
-  Call MathMultiply(SquareHigh, SquareLow, SHigh, SLow, CubeHigh, CubeLow)
-  Call MathMultiply(CubeHigh, CubeLow, 0.66666666666666663, 3.7007434154171886E-17, TermHigh, TermLow)
-  Square = SquareHigh
-  Series = (0.40000000000000002 + (Square * (0.2857142857142857 + (Square * (0.22222222222222221 + (Square * (0.18181818181818182 + _
-    (Square * (0.15384615384615385 + (Square * (0.13333333333333333 + (Square * (0.11764705882352941 + (Square * (0.10526315789473684 + _
-    (Square * (0.095238095238095233 + (Square * (0.086956521739130432 + (Square * (0.080000000000000002 + (Square * 0.07407407407407407))))))))))))))))))))))
-  Call MathAddDouble(SHigh + SHigh, SLow + SLow, TermHigh, TermLow, SumHigh, SumLow)
-  Call MathAddDouble(SumHigh, SumLow, (CubeHigh * Square) * Series, 0, SumHigh, SumLow)
-  Call MathAddDouble(Exponent * 0.69314718055920821, Exponent * 7.3710025651677989E-13, SumHigh, SumLow, High, Low)
+  '2 atanh(s) = s * (2 + s^2 * (2/3 + s^2 * (2/5 + s^2 * (2/7 + s^2 * (2/9 + ... + s^2 * 2/15))))).
+  Tail = (0.2857142857142857 + (SquareHigh * (0.2222222222222222 + (SquareHigh * (0.18181818181818182 + _
+    (SquareHigh * (0.15384615384615385 + (SquareHigh * 0.13333333333333333))))))))
+  Call MathTimes(SquareHigh, SquareLow, Tail, SeriesHigh, SeriesLow)
+  Call MathAddDouble(0.4, -2.2204460492503132E-17, SeriesHigh, SeriesLow, SeriesHigh, SeriesLow)
+  Call MathMultiply(SquareHigh, SquareLow, SeriesHigh, SeriesLow, SeriesHigh, SeriesLow)
+  Call MathAddDouble(0.6666666666666666, 3.700743415417188E-17, SeriesHigh, SeriesLow, SeriesHigh, SeriesLow)
+  Call MathMultiply(SquareHigh, SquareLow, SeriesHigh, SeriesLow, SeriesHigh, SeriesLow)
+  Call MathAddDouble(2, 0, SeriesHigh, SeriesLow, SeriesHigh, SeriesLow)
+  Call MathMultiply(SHigh, SLow, SeriesHigh, SeriesLow, SeriesHigh, SeriesLow)
+  Call MathLogTable(Index, TableHigh, TableLow)
+  Call MathAddDouble(TableHigh, TableLow, SeriesHigh, SeriesLow, SeriesHigh, SeriesLow)
+  Call MathSum((Exponent * 0.6931471805582987), (Exponent * 1.6465949582866463E-12), Sum, Rest)
+  Rest = (Rest + (Exponent * 3.061840736018652E-24))
+  Call MathAddDouble(Sum, Rest, SeriesHigh, SeriesLow, High, Low)
+End Sub
+
+'Rounds (High + Low) * 2^Shift to the nearest Double, once, also below the normal numbers (High + Low from about
+'0.99 to 2, with twice the digits). Sets Unsure when High + Low is so close to halfway between the result and its
+'neighbour Other (within 2^-88 of it, more than MathLog and MathExp can be off) that the last bit is not sure,
+'and Overflow at 2^1024 or more (the result is then 0).
+Private Function MathRound(ByVal High As Double, ByVal Low As Double, ByVal Shift As Long, ByRef Other As Double, ByRef Unsure As Boolean, ByRef Overflow As Boolean) As Double
+  Dim Total As Double
+  Dim Magnitude As Long
+  Dim Half As Double
+  Dim Bound As Double
+  Dim Value As Double
+  Dim Big As Double
+  Dim Nearest As Double
+  Dim Rest As Double
+
+  Total = (High + Low)
+  Low = ((High - Total) + Low)
+  High = Total
+  Magnitude = (((MathBits(High) \ 4503599627370496) - 1023) + Shift)
+  If (Magnitude >= 1024) Then
+    Overflow = True
+    Exit Function
+  End If
+  If (Magnitude >= -1022) Then
+    If (Shift >= 1024) Then
+      Value = ((High * 2) * MathTwo(Shift - 1))
+    ElseIf (Shift <= -1022) Then
+      Value = ((High * MathTwo(Shift + 54)) * 5.551115123125783E-17)
+    Else
+      Value = (High * MathTwo(Shift))
+    End If
+    Bound = (High * 3.2311742677852644E-27)
+    Half = ((MathFromBits(MathBits(High) + 1) - High) * 0.5)
+    If (((Low - Half) <= Bound) And ((Low - Half) >= -Bound)) Then
+      Unsure = True
+      Other = MathFromBits(MathBits(Value) + 1)
+    Else
+      Half = ((High - MathFromBits(MathBits(High) - 1)) * 0.5)
+      If (((Low + Half) <= Bound) And ((Low + Half) >= -Bound)) Then
+        Unsure = True
+        Other = MathFromBits(MathBits(Value) - 1)
+      End If
+    End If
+    MathRound = Value
+    Exit Function
+  End If
+  'Below the normal numbers the steps are 2^-1074: High rounded to them once, then what is left (with Low) moves
+  'it one step when it is more than half a step (2^-1021 here, all times 2^(Shift + 54)).
+  Big = (High * MathTwo(Shift + 54))
+  Nearest = (Big * 5.551115123125783E-17)
+  Rest = ((Big - (Nearest * 18014398509481984#)) + (Low * MathTwo(Shift + 54)))
+  Bound = (Big * 3.2311742677852644E-27)
+  Value = Nearest
+  If (Rest > 4.450147717014403E-308) Then
+    Value = (Nearest + 4.94065645841247E-324)
+  ElseIf (Rest < -4.450147717014403E-308) Then
+    Value = (Nearest - 4.94065645841247E-324)
+  End If
+  If (((Rest - 4.450147717014403E-308) <= Bound) And ((Rest - 4.450147717014403E-308) >= -Bound)) Then
+    Unsure = True
+    Other = ((Nearest + (Nearest + 4.94065645841247E-324)) - Value)
+  ElseIf (((Rest + 4.450147717014403E-308) <= Bound) And ((Rest + 4.450147717014403E-308) >= -Bound)) Then
+    Unsure = True
+    Other = ((Nearest + (Nearest - 4.94065645841247E-324)) - Value)
+  End If
+  MathRound = Value
+End Function
+
+'Returns whether Size ^ Exponent (Size above 0) is exactly halfway between the Doubles A and B (neighbours, A above
+'0), with whole numbers only. Halfway points have an odd part of 54 bits or fewer, so Size must be a power of two,
+'or t^(2^k) (t odd, at least 3) with Exponent = p / 2^k and t^p that halfway point's odd part: p at most 40, k at
+'most 6.
+Private Function MathIsHalfway(ByVal Size As Double, ByVal Exponent As Double, ByVal A As Double, ByVal B As Double) As Boolean
+  Dim Odd As LongLong
+  Dim Twos As Long
+  Dim OddB As LongLong
+  Dim TwosB As Long
+  Dim Base As LongLong
+  Dim BaseTwos As Long
+  Dim Top As LongLong
+  Dim TopTwos As Long
+  Dim Roots As Long
+  Dim Root As LongLong
+  Dim Value As LongLong
+  Dim Index As Long
+  Dim High As Double
+  Dim Low As Double
+
+  'The halfway point as Odd * 2^Twos.
+  If ((A = 0) Or (B = 0)) Then
+    Call MathOddPart((A + B), Odd, Twos)
+  Else
+    Call MathOddPart(A, Odd, Twos)
+    Call MathOddPart(B, OddB, TwosB)
+    Do While (Twos > TwosB)
+      Odd = (Odd * 2)
+      Twos = (Twos - 1)
+    Loop
+    Do While (TwosB > Twos)
+      OddB = (OddB * 2)
+      TwosB = (TwosB - 1)
+    Loop
+    Odd = (Odd + OddB)
+  End If
+  Twos = (Twos - 1)
+  Do While ((Odd And 1) = 0)
+    Odd = (Odd \ 2)
+    Twos = (Twos + 1)
+  Loop
+  Call MathOddPart(Size, Base, BaseTwos)
+  If (Base = 1) Then
+    If (Odd <> 1) Then Exit Function
+    Call MathProduct(BaseTwos, Exponent, High, Low)
+    MathIsHalfway = ((Low = 0) And (High = Twos))
+    Exit Function
+  End If
+  If Not ((Exponent > 0) And (Exponent <= 40)) Then Exit Function
+  Call MathOddPart(Exponent, Top, TopTwos)
+  If (TopTwos < -6) Then Exit Function
+  If (TopTwos < 0) Then
+    Roots = -TopTwos
+  Else
+    Top = (Top * MathPowerWhole(TopTwos))
+  End If
+  Root = Base
+  For Index = 1 To Roots
+    Value = Sqr(Root)
+    If ((Value * Value) > Root) Then Value = (Value - 1)
+    If (((Value + 1) * (Value + 1)) <= Root) Then Value = (Value + 1)
+    If ((Value * Value) <> Root) Then Exit Function
+    Root = Value
+  Next Index
+  Value = 1
+  For Index = 1 To CLng(Top)
+    If (Value > (36028797018963968 \ Root)) Then Exit Function
+    Value = (Value * Root)
+  Next Index
+  If (Value <> Odd) Then Exit Function
+  MathIsHalfway = ((BaseTwos * CLng(Top)) = (Twos * CLng(MathPowerWhole(Roots))))
+End Function
+
+'Sets Odd * 2^Twos to a Double above 0, Odd odd.
+Private Sub MathOddPart(ByVal Number As Double, ByRef Odd As LongLong, ByRef Twos As Long)
+  Dim Bits As LongLong
+  Dim Field As Long
+
+  Bits = MathBits(Number)
+  Field = (Bits \ 4503599627370496)
+  Odd = (Bits And 4503599627370495)
+  If (Field = 0) Then
+    Twos = -1074
+  Else
+    Odd = (Odd + 4503599627370496)
+    Twos = (Field - 1075)
+  End If
+  Do While ((Odd And 1) = 0)
+    Odd = (Odd \ 2)
+    Twos = (Twos + 1)
+  Loop
+End Sub
+
+'The slow, exact check, used only when the fast steps cannot tell which way to round (MathRound's Unsure): the
+'value is worked out again with numbers of 336 bits after the point (MathWide...), less than 2^-250 of it off,
+'and compared with the halfway point between the two Doubles it lies between. The compiler does the very same
+'whole-number steps for a ^ constant (compiler\modFloat.bas, WideDecide), so both pick the same Double.
+'
+'A wide number is a fixed-point number never below 0 in 13 pieces of 28 bits (LongLong): Piece(0) the whole
+'part, Piece(1) the first 28 bits after the point, Piece(12) the last. Every step is exact whole-number arithmetic
+'on the number times 2^336, rounded down where bits fall off.
+
+'Returns Value or Other (two neighbouring Doubles, at least 0, or 2^1024 written as the infinite Double) whichever
+'is nearer to Wide * 2^Scaling. Where even the exact steps cannot tell (closer than 2^-200 of it to halfway), Value.
+'The published worst cases of exp and log (Lefevre and Muller) are far from that: about 2^-158 at the closest.
+Private Function MathWideDecide(Wide() As LongLong, ByVal Scaling As Long, ByVal Value As Double, ByVal Other As Double) As Double
+  Dim Twice(0 To 12) As LongLong
+  Dim Sum(0 To 12) As LongLong
+  Dim Part(0 To 12) As LongLong
+  Dim Margin(0 To 12) As LongLong
+  Dim Larger As Double
+  Dim Smaller As Double
+
+  MathWideDecide = Value
+  If (Value > Other) Then
+    Larger = Value
+    Smaller = Other
+  Else
+    Larger = Other
+    Smaller = Value
+  End If
+  'Twice the value against Value + Other (twice the halfway point), both times 2^-Scaling.
+  Call MathWideCopy(Twice, Wide)
+  Call MathWideAdd(Twice, Wide)
+  Call MathWideFromDouble(Sum, Value, -Scaling)
+  Call MathWideFromDouble(Part, Other, -Scaling)
+  Call MathWideAdd(Sum, Part)
+  Call MathWideCopy(Margin, Wide)
+  Call MathWideShiftDown(Margin, 199)
+  Call MathWideCopy(Part, Sum)
+  Call MathWideAdd(Part, Margin)
+  If (MathWideCompare(Twice, Part) > 0) Then
+    MathWideDecide = Larger
+    Exit Function
+  End If
+  Call MathWideCopy(Part, Twice)
+  Call MathWideAdd(Part, Margin)
+  If (MathWideCompare(Part, Sum) < 0) Then MathWideDecide = Smaller
+End Function
+
+'Sets Wide and Scaling to e^Number (Number from -745.2 to 709.79) as Wide * 2^Scaling, Wide from 1 to 2.
+Private Sub MathWideExpOf(ByVal Number As Double, Wide() As LongLong, ByRef Scaling As Long)
+  Dim Size(0 To 12) As LongLong
+
+  If (Number < 0) Then
+    Call MathWideFromDouble(Size, -Number, 0)
+  Else
+    Call MathWideFromDouble(Size, Number, 0)
+  End If
+  Call MathWideExp(Size, (Number < 0), Wide, Scaling)
+End Sub
+
+'Sets Wide and Scaling to e^Size (e^-Size when Negative), Size at most 746, as Wide * 2^Scaling with Wide from 1 to
+'2: Size is Steps * ln(2) + r with r from 0 to ln(2) (Steps found exactly), e^r = (e^(r / 2^10))^(2^10) with
+'e^(r / 2^10) by its series to the 25th power. Off by less than 2^-320 of it.
+Private Sub MathWideExp(Size() As LongLong, ByVal Negative As Boolean, Wide() As LongLong, ByRef Scaling As Long)
+  Dim Two(0 To 12) As LongLong
+  Dim Whole(0 To 12) As LongLong
+  Dim Rest(0 To 12) As LongLong
+  Dim Term(0 To 12) As LongLong
+  Dim Product(0 To 12) As LongLong
+  Dim Steps As Long
+  Dim Index As Long
+
+  Call MathWideLn2(Two)
+  'Steps * ln(2) at most Size, and (Steps + 1) * ln(2) above it; when Negative, Steps * ln(2) at least Size and
+  '(Steps - 1) * ln(2) below it.
+  Steps = Int((Size(0) + (Size(1) * 3.7252902984619141E-09)) * 1.4426950408889634)
+  Call MathWideCopy(Whole, Two)
+  Call MathWideMultiplySmall(Whole, Steps)
+  Do While (MathWideCompare(Whole, Size) > 0)
+    Steps = (Steps - 1)
+    Call MathWideSubtract(Whole, Two)
+  Loop
+  Do
+    Call MathWideCopy(Rest, Whole)
+    Call MathWideAdd(Rest, Two)
+    If (MathWideCompare(Rest, Size) > 0) Then Exit Do
+    Steps = (Steps + 1)
+    Call MathWideCopy(Whole, Rest)
+  Loop
+  If Negative Then
+    If (MathWideCompare(Whole, Size) < 0) Then
+      Steps = (Steps + 1)
+      Call MathWideAdd(Whole, Two)
+    End If
+    Call MathWideCopy(Rest, Whole)
+    Call MathWideSubtract(Rest, Size)
+    Scaling = -Steps
+  Else
+    Call MathWideCopy(Rest, Size)
+    Call MathWideSubtract(Rest, Whole)
+    Scaling = Steps
+  End If
+  Call MathWideShiftDown(Rest, 10)
+  Call MathWideSet(Wide, 1)
+  Call MathWideSet(Term, 1)
+  For Index = 1 To 25
+    Call MathWideMultiply(Term, Rest, Product)
+    Call MathWideCopy(Term, Product)
+    Call MathWideDivideSmall(Term, Index)
+    Call MathWideAdd(Wide, Term)
+  Next Index
+  For Index = 1 To 10
+    Call MathWideMultiply(Wide, Wide, Product)
+    Call MathWideCopy(Wide, Product)
+  Next Index
+End Sub
+
+'Sets Wide to the size of the natural logarithm of a number above 0 (and Negative when the logarithm is below 0).
+'The number is m * 2^e with m from 1/sqrt(2) to sqrt(2) as in MathLog; log(m) from MathLog is made exact to far
+'beyond its own digits by two Newton steps, y + m * e^-y - 1 (for log(m) below 0, a = -log(m): a + 1 - m * e^a);
+'then e * ln(2) is added. Off by less than 2^-310: less than 2^-250 of it, as the logarithm of a Double other than
+'1 is at least 2^-54 in size.
+Private Sub MathWideLog(ByVal Number As Double, Wide() As LongLong, ByRef Negative As Boolean)
+  Dim Bits As LongLong
+  Dim Field As Long
+  Dim Exponent As Long
+  Dim Scaled As Double
+  Dim High As Double
+  Dim Low As Double
+  Dim Below As Boolean
+  Dim Part(0 To 12) As LongLong
+  Dim Rise(0 To 12) As LongLong
+  Dim Product(0 To 12) As LongLong
+  Dim Scaling As Long
+  Dim Pass As Long
+
+  Bits = MathBits(Number)
+  Field = (Bits \ 4503599627370496)
+  If (Field = 0) Then
+    Bits = MathBits(Number * 18014398509481984#)
+    Field = (Bits \ 4503599627370496)
+    Exponent = -54
+  End If
+  Exponent = (Exponent + (Field - 1023))
+  Scaled = MathFromBits((Bits And 4503599627370495) + 4607182418800017408)
+  If (Scaled > 1.4142135623730951) Then
+    Scaled = (Scaled * 0.5)
+    Exponent = (Exponent + 1)
+  End If
+  Call MathLog(Scaled, High, Low)
+  Call MathWideSet(Wide, 0)
+  If (High <> 0) Then
+    'y (or a) from High + Low, then the Newton steps.
+    Below = (High < 0)
+    If Below Then
+      High = -High
+      Low = -Low
+    End If
+    Call MathWideFromDouble(Wide, High, 0)
+    If (Low < 0) Then
+      Call MathWideFromDouble(Part, -Low, 0)
+      Call MathWideSubtract(Wide, Part)
+    Else
+      Call MathWideFromDouble(Part, Low, 0)
+      Call MathWideAdd(Wide, Part)
+    End If
+    For Pass = 1 To 2
+      Call MathWideExp(Wide, Not Below, Rise, Scaling)
+      Call MathWideFromDouble(Part, Scaled, 0)
+      Call MathWideMultiply(Part, Rise, Product)
+      If (Scaling < 0) Then
+        Call MathWideShiftDown(Product, -Scaling)
+      ElseIf (Scaling > 0) Then
+        Call MathWideShiftUp(Product, Scaling)
+      End If
+      'Product is m * e^-y (or m * e^a), near 1.
+      Call MathWideSet(Part, 1)
+      If ((MathWideCompare(Product, Part) >= 0) <> Below) Then
+        'y + (Product - 1), or a + (1 - Product): the step adds.
+        If Below Then
+          Call MathWideSubtract(Part, Product)
+          Call MathWideAdd(Wide, Part)
+        Else
+          Call MathWideSubtract(Product, Part)
+          Call MathWideAdd(Wide, Product)
+        End If
+      Else
+        If Below Then
+          Call MathWideSubtract(Product, Part)
+          Call MathWideSubtract(Wide, Product)
+        Else
+          Call MathWideSubtract(Part, Product)
+          Call MathWideSubtract(Wide, Part)
+        End If
+      End If
+    Next Pass
+  End If
+  'Then e * ln(2): log(m) is below ln(2) / 2, so the sign is e's when e is not 0.
+  Negative = Below
+  If (Exponent = 0) Then Exit Sub
+  Call MathWideLn2(Rise)
+  If (Exponent > 0) Then
+    Call MathWideMultiplySmall(Rise, Exponent)
+  Else
+    Call MathWideMultiplySmall(Rise, -Exponent)
+  End If
+  If (Below = (Exponent < 0)) Then
+    Call MathWideAdd(Wide, Rise)
+  Else
+    Call MathWideSubtract(Rise, Wide)
+    Call MathWideCopy(Wide, Rise)
+  End If
+  Negative = (Exponent < 0)
+End Sub
+
+'Returns Value or Other, whichever is nearer to e^Number (MathRound was not sure).
+Private Function MathExpDecide(ByVal Number As Double, ByVal Value As Double, ByVal Other As Double) As Double
+  Dim Wide(0 To 12) As LongLong
+  Dim Scaling As Long
+
+  Call MathWideExpOf(Number, Wide, Scaling)
+  MathExpDecide = MathWideDecide(Wide, Scaling, Value, Other)
+End Function
+
+'Returns Value or Other (both of the logarithm's sign), whichever is nearer to log(Number).
+Private Function MathLogDecide(ByVal Number As Double, ByVal Value As Double, ByVal Other As Double) As Double
+  Dim Wide(0 To 12) As LongLong
+  Dim Negative As Boolean
+
+  Call MathWideLog(Number, Wide, Negative)
+  If Negative Then
+    MathLogDecide = -MathWideDecide(Wide, 0, -Value, -Other)
+  Else
+    MathLogDecide = MathWideDecide(Wide, 0, Value, Other)
+  End If
+End Function
+
+'Returns Value or Other (above 0), whichever is nearer to Size ^ Exponent (Size above 0): Exponent * log(Size)
+'exactly enough (Exponent is cut to 28 bits before the point and the product moved back), then e to it.
+Private Function MathPowerDecide(ByVal Size As Double, ByVal Exponent As Double, ByVal Value As Double, ByVal Other As Double) As Double
+  Dim Wide(0 To 12) As LongLong
+  Dim Factor(0 To 12) As LongLong
+  Dim Product(0 To 12) As LongLong
+  Dim Negative As Boolean
+  Dim Bits As LongLong
+  Dim Field As Long
+  Dim Shift As Long
+  Dim Scaling As Long
+
+  Call MathWideLog(Size, Wide, Negative)
+  Bits = (MathBits(Exponent) And 9223372036854775807)
+  Field = (Bits \ 4503599627370496)
+  If (Field = 0) Then Field = 1
+  'Exponent is below 2^(Field - 1022); times 2^-Shift it is below 2^28.
+  Shift = ((Field - 1022) - 28)
+  If (Shift < 0) Then Shift = 0
+  If (Exponent < 0) Then
+    Call MathWideFromDouble(Factor, -Exponent, -Shift)
+  Else
+    Call MathWideFromDouble(Factor, Exponent, -Shift)
+  End If
+  Call MathWideMultiply(Wide, Factor, Product)
+  Call MathWideShiftUp(Product, Shift)
+  Call MathWideExp(Product, (Negative <> (Exponent < 0)), Wide, Scaling)
+  MathPowerDecide = MathWideDecide(Wide, Scaling, Value, Other)
+End Function
+
+'Sets a wide number to ln(2), rounded down.
+Private Sub MathWideLn2(Wide() As LongLong)
+  Wide(0) = 0
+  Wide(1) = 186065279
+  Wide(2) = 131190649
+  Wide(3) = 180133435
+  Wide(4) = 60294130
+  Wide(5) = 258667535
+  Wide(6) = 54732402
+  Wide(7) = 160129752
+  Wide(8) = 168630107
+  Wide(9) = 146452386
+  Wide(10) = 199735414
+  Wide(11) = 34004666
+  Wide(12) = 211309973
+End Sub
+
+'Sets a wide number to a whole number (0 or above).
+Private Sub MathWideSet(Wide() As LongLong, ByVal Whole As Long)
+  Dim Index As Long
+
+  Wide(0) = Whole
+  For Index = 1 To 12
+    Wide(Index) = 0
+  Next Index
+End Sub
+
+'Copies a wide number.
+Private Sub MathWideCopy(Target() As LongLong, Source() As LongLong)
+  Dim Index As Long
+
+  For Index = 0 To 12
+    Target(Index) = Source(Index)
+  Next Index
+End Sub
+
+'Sets a wide number to Number * 2^Scaling (Number at least 0; the infinite Double counts as 2^1024), rounded down.
+Private Sub MathWideFromDouble(Wide() As LongLong, ByVal Number As Double, ByVal Scaling As Long)
+  Dim Bits As LongLong
+  Dim Field As Long
+  Dim Mantissa As LongLong
+  Dim Place As Long
+  Dim Count As Long
+  Dim Index As Long
+
+  Call MathWideSet(Wide, 0)
+  Bits = MathBits(Number)
+  Field = (Bits \ 4503599627370496)
+  Mantissa = (Bits And 4503599627370495)
+  If (Field = 0) Then
+    Place = -1074
+  Else
+    Mantissa = (Mantissa + 4503599627370496)
+    Place = (Field - 1075)
+  End If
+  'The number times 2^336 is Mantissa * 2^Place.
+  Place = ((Place + Scaling) + 336)
+  Do While ((Place < 0) And (Mantissa > 0))
+    Count = -Place
+    If (Count > 28) Then Count = 28
+    Mantissa = (Mantissa \ MathPowerWhole(Count))
+    Place = (Place + Count)
+  Loop
+  If (Mantissa = 0) Then Exit Sub
+  If (Place >= 336) Then
+    'A whole number: all of it in the whole part.
+    Wide(0) = (Mantissa * MathPowerWhole(Place - 336))
+    Exit Sub
+  End If
+  Index = (12 - (Place \ 28))
+  Count = (Place Mod 28)
+  Wide(Index) = ((Mantissa And (MathPowerWhole(28 - Count) - 1)) * MathPowerWhole(Count))
+  Mantissa = (Mantissa \ MathPowerWhole(28 - Count))
+  Do While (Mantissa > 0)
+    Index = (Index - 1)
+    If (Index = 0) Then
+      Wide(0) = Mantissa
+      Exit Sub
+    End If
+    Wide(Index) = (Mantissa And 268435455)
+    Mantissa = (Mantissa \ 268435456)
+  Loop
+End Sub
+
+'Adds B to A.
+Private Sub MathWideAdd(A() As LongLong, B() As LongLong)
+  Dim Index As Long
+  Dim Carry As LongLong
+
+  For Index = 12 To 1 Step -1
+    A(Index) = ((A(Index) + B(Index)) + Carry)
+    Carry = (A(Index) \ 268435456)
+    A(Index) = (A(Index) And 268435455)
+  Next Index
+  A(0) = ((A(0) + B(0)) + Carry)
+End Sub
+
+'Subtracts B from A (A is not below B).
+Private Sub MathWideSubtract(A() As LongLong, B() As LongLong)
+  Dim Index As Long
+  Dim Borrow As LongLong
+
+  For Index = 12 To 1 Step -1
+    A(Index) = ((A(Index) - B(Index)) - Borrow)
+    If (A(Index) < 0) Then
+      A(Index) = (A(Index) + 268435456)
+      Borrow = 1
+    Else
+      Borrow = 0
+    End If
+  Next Index
+  A(0) = ((A(0) - B(0)) - Borrow)
+End Sub
+
+'Returns -1, 0 or 1 as A is below, equal to or above B.
+Private Function MathWideCompare(A() As LongLong, B() As LongLong) As Long
+  Dim Index As Long
+
+  For Index = 0 To 12
+    If (A(Index) <> B(Index)) Then
+      If (A(Index) < B(Index)) Then MathWideCompare = -1 Else MathWideCompare = 1
+      Exit Function
+    End If
+  Next Index
+End Function
+
+'Sets Product to A * B, rounded down: every piece times every piece (each below 2^56, the whole parts small), the
+'sums carried from the lowest place up, then the places below the last piece dropped.
+Private Sub MathWideMultiply(A() As LongLong, B() As LongLong, Product() As LongLong)
+  Dim Sums(0 To 24) As LongLong
+  Dim Index As Long
+  Dim Other As Long
+  Dim Carry As LongLong
+
+  For Index = 0 To 12
+    For Other = 0 To 12
+      Sums(Index + Other) = (Sums(Index + Other) + (A(Index) * B(Other)))
+    Next Other
+  Next Index
+  For Index = 24 To 1 Step -1
+    Sums(Index) = (Sums(Index) + Carry)
+    Carry = (Sums(Index) \ 268435456)
+    Sums(Index) = (Sums(Index) And 268435455)
+  Next Index
+  Product(0) = (Sums(0) + Carry)
+  For Index = 1 To 12
+    Product(Index) = Sums(Index)
+  Next Index
+End Sub
+
+'Multiplies a wide number by a whole number from 0 to 2^28.
+Private Sub MathWideMultiplySmall(Wide() As LongLong, ByVal Factor As Long)
+  Dim Index As Long
+  Dim Carry As LongLong
+
+  For Index = 12 To 1 Step -1
+    Wide(Index) = ((Wide(Index) * Factor) + Carry)
+    Carry = (Wide(Index) \ 268435456)
+    Wide(Index) = (Wide(Index) And 268435455)
+  Next Index
+  Wide(0) = ((Wide(0) * Factor) + Carry)
+End Sub
+
+'Divides a wide number by a whole number from 1 to 2^28, rounded down.
+Private Sub MathWideDivideSmall(Wide() As LongLong, ByVal Divisor As Long)
+  Dim Index As Long
+  Dim Rest As LongLong
+  Dim Value As LongLong
+
+  For Index = 0 To 12
+    Value = ((Rest * 268435456) + Wide(Index))
+    Wide(Index) = (Value \ Divisor)
+    Rest = (Value - (Wide(Index) * Divisor))
+  Next Index
+End Sub
+
+'Divides a wide number by 2^Count, rounded down.
+Private Sub MathWideShiftDown(Wide() As LongLong, ByVal Count As Long)
+  Dim Part As Long
+
+  Do While (Count > 0)
+    Part = Count
+    If (Part > 28) Then Part = 28
+    Call MathWideDivideSmall(Wide, CLng(MathPowerWhole(Part)))
+    Count = (Count - Part)
+  Loop
+End Sub
+
+'Multiplies a wide number by 2^Count.
+Private Sub MathWideShiftUp(Wide() As LongLong, ByVal Count As Long)
+  Dim Part As Long
+
+  Do While (Count > 0)
+    Part = Count
+    If (Part > 28) Then Part = 28
+    Call MathWideMultiplySmall(Wide, CLng(MathPowerWhole(Part)))
+    Count = (Count - Part)
+  Loop
+End Sub
+
+'Sets High + Low to log(Index / 128) with twice the digits (Index 90 to 181).
+Private Sub MathLogTable(ByVal Index As Long, ByRef High As Double, ByRef Low As Double)
+  Select Case Index
+    Case 90
+      High = -0.3522205935893521
+      Low = -5.7233316949182485E-18
+    Case 91
+      High = -0.34117075740276714
+      Low = 1.9366790062602867E-17
+    Case 92
+      High = -0.33024168687057687
+      Low = 1.0828321637483858E-17
+    Case 93
+      High = -0.3194307707663612
+      Low = -1.354256857264811E-18
+    Case 94
+      High = -0.3087354816496133
+      Low = 1.6199186085148102E-17
+    Case 95
+      High = -0.29815337231907635
+      Low = 1.720695867445866E-17
+    Case 96
+      High = -0.2876820724517809
+      Low = -2.607160616442564E-17
+    Case 97
+      High = -0.27731928541623435
+      Low = 7.44528405583513E-18
+    Case 98
+      High = -0.26706278524904525
+      Low = 7.32891532732017E-18
+    Case 99
+      High = -0.2569104137850272
+      Low = -2.502843296152504E-17
+    Case 100
+      High = -0.24686007793152578
+      Low = -1.361743371748368E-17
+    Case 101
+      High = -0.2369097470783577
+      Low = -1.9682402978398164E-18
+    Case 102
+      High = -0.22705745063534608
+      Low = -9.551415762738488E-18
+    Case 103
+      High = -0.2173012756899814
+      Low = -1.6168452453763015E-18
+    Case 104
+      High = -0.2076393647782445
+      Low = -1.2053243216686129E-17
+    Case 105
+      High = -0.1980699137620938
+      Low = -3.742843482461439E-18
+    Case 106
+      High = -0.18859116980755003
+      Low = 7.432164219196925E-18
+    Case 107
+      High = -0.179201429457711
+      Low = 1.0785017454858423E-17
+    Case 108
+      High = -0.16989903679539747
+      Low = 4.868008764439071E-19
+    Case 109
+      High = -0.16068238169047347
+      Low = 3.650183553047837E-18
+    Case 110
+      High = -0.15154989812720093
+      Low = -5.1669593684615594E-18
+    Case 111
+      High = -0.14250006260728304
+      Low = 9.926388234225749E-18
+    Case 112
+      High = -0.13353139262452263
+      Low = 3.664457663660085E-18
+    Case 113
+      High = -0.1246424452072766
+      Low = 5.808912678940971E-18
+    Case 114
+      High = -0.1158318155251217
+      Low = -4.338484369808096E-18
+    Case 115
+      High = -0.1070981355563671
+      Low = 1.73705104015906E-18
+    Case 116
+      High = -0.09844007281325252
+      Low = 4.439009633675136E-18
+    Case 117
+      High = -0.08985632912186105
+      Low = 6.273760163689594E-19
+    Case 118
+      High = -0.0813456394539524
+      Low = -5.07707635593117E-18
+    Case 119
+      High = -0.07290677080808779
+      Low = 6.306860257532778E-18
+    Case 120
+      High = -0.06453852113757118
+      Low = 6.470486661692933E-18
+    Case 121
+      High = -0.05623971832287608
+      Low = 3.2835149805605613E-18
+    Case 122
+      High = -0.048009219186360606
+      Low = -1.4390903347292205E-18
+    Case 123
+      High = -0.039845908547199674
+      Low = 3.129547680315208E-18
+    Case 124
+      High = -0.0317486983145803
+      Low = -3.0382263084680858E-18
+    Case 125
+      High = -0.023716526617316044
+      Low = 1.5774243488668215E-18
+    Case 126
+      High = -0.015748356968139168
+      Low = -1.0021578630528974E-18
+    Case 127
+      High = -0.007843177461025893
+      Low = -2.764708154124904E-19
+    Case 128
+      High = 0
+      Low = 0
+    Case 129
+      High = 0.007782140442054949
+      Low = -1.2819179123343845E-20
+    Case 130
+      High = 0.015504186535965254
+      Low = -3.278321022892429E-19
+    Case 131
+      High = 0.02316705928153438
+      Low = -1.1769544932063305E-18
+    Case 132
+      High = 0.030771658666753687
+      Low = 1.0431732029005968E-18
+    Case 133
+      High = 0.0383188643021366
+      Low = -2.357996157351286E-18
+    Case 134
+      High = 0.0458095360312942
+      Low = 1.902959866474257E-18
+    Case 135
+      High = 0.053244514518812285
+      Low = -1.665575816973663E-18
+    Case 136
+      High = 0.06062462181643484
+      Low = 2.6424025938726934E-18
+    Case 137
+      High = 0.06795066190850775
+      Low = -1.2802141240611733E-18
+    Case 138
+      High = 0.07522342123758753
+      Low = -5.930604196293241E-18
+    Case 139
+      High = 0.08244366921107459
+      Low = 5.700437773813987E-18
+    Case 140
+      High = 0.08961215868968714
+      Low = -5.4268129336647135E-18
+    Case 141
+      High = 0.09672962645855111
+      Low = -5.597397486289965E-19
+    Case 142
+      High = 0.10379679368164356
+      Low = 5.47772415726659E-18
+    Case 143
+      High = 0.11081436634029011
+      Low = 1.183748342825649E-18
+    Case 144
+      High = 0.11778303565638346
+      Low = -1.1971685747593677E-18
+    Case 145
+      High = 0.12470347850095724
+      Low = -4.6522609636496624E-18
+    Case 146
+      High = 0.13157635778871926
+      Low = 1.1123000879729588E-17
+    Case 147
+      High = 0.13840232285911913
+      Low = 4.447777301357527E-18
+    Case 148
+      High = 0.1451820098444979
+      Low = 8.242418783022475E-18
+    Case 149
+      High = 0.15191604202584197
+      Low = 6.4838631244022194E-18
+    Case 150
+      High = 0.15860503017663857
+      Low = 1.1257003872182592E-17
+    Case 151
+      High = 0.16524957289530717
+      Low = -1.0094935622322628E-17
+    Case 152
+      High = 0.17185025692665923
+      Low = -6.0224538210113705E-18
+    Case 153
+      High = 0.1784076574728183
+      Low = -1.2432553788701131E-17
+    Case 154
+      High = 0.184922338494012
+      Low = 3.0236614153574064E-18
+    Case 155
+      High = 0.19139485299962947
+      Low = -1.2129496905792884E-17
+    Case 156
+      High = 0.19782574332991987
+      Low = 1.2821194372980142E-17
+    Case 157
+      High = 0.2042155414286909
+      Low = 2.7338281018722773E-18
+    Case 158
+      High = 0.21056476910734964
+      Low = -4.249405314729895E-18
+    Case 159
+      High = 0.21687393830061436
+      Low = 4.551026193234283E-18
+    Case 160
+      High = 0.22314355131420976
+      Low = -9.091270597324799E-18
+    Case 161
+      High = 0.22937410106484582
+      Low = 9.927671823978025E-18
+    Case 162
+      High = 0.2355660713127669
+      Low = -2.3943371495187355E-18
+    Case 163
+      High = 0.24171993688714516
+      Low = 8.900990022166643E-18
+    Case 164
+      High = 0.24783616390458127
+      Low = -1.2432209578702523E-17
+    Case 165
+      High = 0.25391520998096345
+      Low = -8.048097394424201E-18
+    Case 166
+      High = 0.25995752443692605
+      Low = 2.069806938978935E-17
+    Case 167
+      High = 0.26596354849713794
+      Low = 5.3393802761314314E-18
+    Case 168
+      High = 0.27193371548364176
+      Low = 7.83319637697442E-19
+    Case 169
+      High = 0.2778684510034563
+      Low = -9.16018294909263E-19
+    Case 170
+      High = 0.2837681731306446
+      Low = -2.032665581126656E-17
+    Case 171
+      High = 0.28963329258304266
+      Low = 2.0535953219858174E-17
+    Case 172
+      High = 0.2954642128938359
+      Low = -2.16461086040599E-17
+    Case 173
+      High = 0.3012613305781618
+      Low = -9.048511144048564E-18
+    Case 174
+      High = 0.3070250352949119
+      Low = -1.2319916200101964E-17
+    Case 175
+      High = 0.3127557100038969
+      Low = -1.451808353098951E-17
+    Case 176
+      High = 0.3184537311185346
+      Low = 2.7114779367326236E-17
+    Case 177
+      High = 0.324119468654212
+      Low = -7.958214381893813E-18
+    Case 178
+      High = 0.329753286372468
+      Low = 2.122020616196946E-18
+    Case 179
+      High = 0.3353555419211378
+      Low = 1.834564437059473E-17
+    Case 180
+      High = 0.3409265869705932
+      Low = 1.7467136443544747E-17
+    Case Else
+      High = 0.34646676734620857
+      Low = 1.028583585496265E-17
+  End Select
+End Sub
+
+'Sets High + Low to 2^(Index / 64) with twice the digits (Index 0 to 63).
+Private Sub MathExpTable(ByVal Index As Long, ByRef High As Double, ByRef Low As Double)
+  Select Case Index
+    Case 0
+      High = 1
+      Low = 0
+    Case 1
+      High = 1.0108892860517005
+      Low = -1.5234778603368577E-17
+    Case 2
+      High = 1.0218971486541166
+      Low = 5.109225028973444E-17
+    Case 3
+      High = 1.0330248790212284
+      Low = 7.600838874027088E-18
+    Case 4
+      High = 1.0442737824274138
+      Low = 8.551889705537965E-17
+    Case 5
+      High = 1.0556451783605572
+      Low = 1.759325738772092E-18
+    Case 6
+      High = 1.0671404006768237
+      Low = -7.899853966841582E-17
+    Case 7
+      High = 1.0787607977571199
+      Low = -6.656660436056593E-17
+    Case 8
+      High = 1.0905077326652577
+      Low = -3.046782079812471E-17
+    Case 9
+      High = 1.102382583307841
+      Low = 5.2660368715706944E-17
+    Case 10
+      High = 1.1143867425958924
+      Low = 1.0410278456845571E-16
+    Case 11
+      High = 1.1265216186082418
+      Low = 5.165856758795457E-17
+    Case 12
+      High = 1.1387886347566916
+      Low = 8.912812676025408E-17
+    Case 13
+      High = 1.1511892299529827
+      Low = 3.250710218863827E-17
+    Case 14
+      High = 1.1637248587775775
+      Low = 3.8292048369240935E-17
+    Case 15
+      High = 1.1763969916502812
+      Low = 5.554203254218079E-17
+    Case 16
+      High = 1.189207115002721
+      Low = 3.982015231465646E-17
+    Case 17
+      High = 1.202156731452703
+      Low = 6.644981499252301E-17
+    Case 18
+      High = 1.215247359980469
+      Low = -7.712630692681488E-17
+    Case 19
+      High = 1.22848053610687
+      Low = -1.89878163130253E-17
+    Case 20
+      High = 1.241857812073484
+      Low = 4.658027591836937E-17
+    Case 21
+      High = 1.255380757024691
+      Low = -6.7113898212968784E-18
+    Case 22
+      High = 1.2690509571917332
+      Low = 2.667932131342186E-18
+    Case 23
+      High = 1.2828700160787783
+      Low = 1.713594918243561E-17
+    Case 24
+      High = 1.2968395546510096
+      Low = 2.5382502794888315E-17
+    Case 25
+      High = 1.3109612115247644
+      Low = -7.181536135519454E-17
+    Case 26
+      High = 1.3252366431597413
+      Low = -2.8587312100388614E-17
+    Case 27
+      High = 1.339667524053303
+      Low = 8.927282594831732E-17
+    Case 28
+      High = 1.3542555469368927
+      Low = 7.70094837980299E-17
+    Case 29
+      High = 1.3690024229745905
+      Low = 9.593797919118849E-17
+    Case 30
+      High = 1.383909881963832
+      Low = -6.770511658794786E-17
+    Case 31
+      High = 1.3989796725383112
+      Low = -9.614213209051323E-17
+    Case 32
+      High = 1.4142135623730951
+      Low = -9.667293313452913E-17
+    Case 33
+      High = 1.42961333839197
+      Low = -1.2031642489053655E-17
+    Case 34
+      High = 1.4451808069770467
+      Low = -3.0237581349939873E-17
+    Case 35
+      High = 1.460917794180647
+      Low = -5.600377186075216E-17
+    Case 36
+      High = 1.4768261459394993
+      Low = -3.483994556892796E-17
+    Case 37
+      High = 1.4929077282912648
+      Low = 1.4192920154284036E-17
+    Case 38
+      High = 1.5091644275934228
+      Low = -1.016455327754295E-16
+    Case 39
+      High = 1.5255981507445384
+      Low = -1.1024941712342561E-16
+    Case 40
+      High = 1.5422108254079407
+      Low = 7.949834809697621E-17
+    Case 41
+      High = 1.559004400237837
+      Low = 3.7812070533575275E-17
+    Case 42
+      High = 1.5759808451078865
+      Low = -1.0136916471278304E-17
+    Case 43
+      High = 1.593142151342267
+      Low = -1.0094406542311964E-16
+    Case 44
+      High = 1.6104903319492543
+      Low = 2.4707192569797888E-17
+    Case 45
+      High = 1.6280274218573478
+      Low = -6.712955084707084E-17
+    Case 46
+      High = 1.645755478153965
+      Low = -1.0125679913674773E-16
+    Case 47
+      High = 1.6636765803267364
+      Low = 5.8909926967131E-17
+    Case 48
+      High = 1.681792830507429
+      Low = 8.199010020581497E-17
+    Case 49
+      High = 1.7001063537185235
+      Low = -8.0237193703977E-18
+    Case 50
+      High = 1.718619298122478
+      Low = -1.851380418263111E-17
+    Case 51
+      High = 1.7373338352737062
+      Low = 3.164389299292957E-17
+    Case 52
+      High = 1.7562521603732995
+      Low = 2.960140695448873E-17
+    Case 53
+      High = 1.7753764925265212
+      Low = 6.429731796556572E-17
+    Case 54
+      High = 1.7947090750031072
+      Low = 1.8227458427912087E-17
+    Case 55
+      High = 1.8142521755003989
+      Low = -9.969531538920349E-17
+    Case 56
+      High = 1.8340080864093424
+      Low = 3.283107224245627E-17
+    Case 57
+      High = 1.8539791250833855
+      Low = 9.761887490727594E-17
+    Case 58
+      High = 1.8741676341103
+      Low = -6.122763413004143E-17
+    Case 59
+      High = 1.8945759815869656
+      Low = 3.4034035352165297E-17
+    Case 60
+      High = 1.9152065613971474
+      Low = -1.0619946056195963E-16
+    Case 61
+      High = 1.9360617934922943
+      Low = 1.0332385960676326E-16
+    Case 62
+      High = 1.9571441241754002
+      Low = 8.960767791036668E-17
+    Case Else
+      High = 1.978456026387951
+      Low = 4.0388753109278167E-17
+  End Select
 End Sub
 
 'Works out Sin (Which 1), Cos (2) or Tan (3) of a number below 2^63 (checked by the caller). The angle is brought to
@@ -877,7 +2210,7 @@ Private Function MathTwoOverPi(ByVal Index As Long) As LongLong
   End Select
 End Function
 
-'Returns 2^Exponent as a whole number (Exponent 0 to 24): MathTwo's Double, which holds it exactly.
+'Returns 2^Exponent as a whole number (Exponent 0 to 62): MathTwo's Double, which holds it exactly.
 Private Function MathPowerWhole(ByVal Exponent As Long) As LongLong
   MathPowerWhole = MathTwo(Exponent)
 End Function
@@ -946,6 +2279,17 @@ Private Sub MathMultiply(ByVal AHigh As Double, ByVal ALow As Double, ByVal BHig
 
   Call MathProduct(AHigh, BHigh, Product, Rest)
   Rest = (Rest + ((AHigh * BLow) + (ALow * BHigh)))
+  High = (Product + Rest)
+  Low = ((Product - High) + Rest)
+End Sub
+
+'Multiplies a number of twice the digits (AHigh + ALow) by a Double into High + Low.
+Private Sub MathTimes(ByVal AHigh As Double, ByVal ALow As Double, ByVal B As Double, ByRef High As Double, ByRef Low As Double)
+  Dim Product As Double
+  Dim Rest As Double
+
+  Call MathProduct(AHigh, B, Product, Rest)
+  Rest = (Rest + (ALow * B))
   High = (Product + Rest)
   Low = ((Product - High) + Rest)
 End Sub

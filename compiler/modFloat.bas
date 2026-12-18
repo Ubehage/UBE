@@ -387,8 +387,9 @@ Public Function FloatArithmetic(ByVal Operation As String, ByVal A As String, By
 End Function
 
 'Works out A ^ B of two Doubles (as FloatBits writes them) as a program does when it runs: the same Double steps
-'as the library's Power (std-lib\Math.bas: e^(B * log A) with twice the digits, MathLog and MathExp), each one
-'rounded as IEEE rounds it (FloatArithmetic), so a constant has the very bits the program would work out.
+'as the library's Power (std-lib\Math.bas: e^(B * log A) with twice the digits, MathLog and MathExp, rounded once
+'by MathRound, an exact halfway check), each one rounded as IEEE rounds it (FloatArithmetic), so a constant has
+'the very bits the program would work out.
 'Returns 0 and sets Result, or the error a program would get: 5 for 0 to a negative power or a negative number
 'to a power that is not whole, 6 when the result is too large for a Double.
 Public Function FloatPowerAsProgram(ByVal A As String, ByVal B As String, ByRef Result As String) As Long
@@ -401,6 +402,9 @@ Public Function FloatPowerAsProgram(ByVal A As String, ByVal B As String, ByRef 
   Dim Low As String
   Dim Total As String
   Dim Overflow As Boolean
+  Dim Shift As Long
+  Dim Other As String
+  Dim Unsure As Boolean
   Dim Text As String
 
   If FloatIsZero(B) Then
@@ -454,10 +458,22 @@ Public Function FloatPowerAsProgram(ByVal A As String, ByVal B As String, ByRef 
     Result = FloatZero()
     Exit Function
   End If
-  Total = DoubleExp(High, Low, Overflow)
+  DoubleExp High, Low, High, Low, Shift
+  Total = DoubleRound(High, Low, Shift, Other, Unsure, Overflow)
   If Overflow Then
     FloatPowerAsProgram = 6
     Exit Function
+  End If
+  If Unsure Then
+    If DoubleIsHalfway(Size, B, Total, Other) Then
+      If ((HexDigitValue(Right$(Total, 1)) And 1) <> 0) Then Total = Other
+    Else
+      Total = WidePowerDecide(Size, B, Total, Other)
+      If (Total = "0x7FF0000000000000") Then
+        FloatPowerAsProgram = 6
+        Exit Function
+      End If
+    End If
   End If
   If Negative Then Result = FloatNegate(Total) Else Result = Total
 End Function
@@ -587,26 +603,83 @@ Private Sub DoubleDivideTwice(ByVal AHigh As String, ByVal ALow As String, ByVal
   Low = DoubleStep("+", DoubleStep("-", Quotient, High), Rest)
 End Sub
 
+'Returns the bits of a Double written in the library's source with a minus sign or none (the library negates
+'the literal, exactly).
+Private Function SignedDouble(ByVal Text As String) As String
+  If (Left$(Text, 1) = "-") Then
+    SignedDouble = FloatNegate(ProgramDouble(Mid$(Text, 2)))
+  Else
+    SignedDouble = ProgramDouble(Text)
+  End If
+End Function
+
+'Returns the bits of the Double next to A (above 0): above it for Delta 1, below it for -1, as the library's
+'MathFromBits(MathBits(A) + Delta).
+Private Function DoubleNext(ByVal A As String, ByVal Delta As Long) As String
+  Dim Parts(0 To 3) As Long
+  Dim Index As Long
+  Dim Position As Long
+  Dim Text As String
+
+  For Index = 0 To 3
+    For Position = 1 To 4
+      Parts(Index) = ((Parts(Index) * 16) + HexDigitValue(Mid$(A, (2 + (Index * 4) + Position), 1)))
+    Next Position
+  Next Index
+  Parts(3) = (Parts(3) + Delta)
+  For Index = 3 To 1 Step -1
+    If (Parts(Index) > 65535) Then
+      Parts(Index) = (Parts(Index) - 65536)
+      Parts(Index - 1) = (Parts(Index - 1) + 1)
+    ElseIf (Parts(Index) < 0) Then
+      Parts(Index) = (Parts(Index) + 65536)
+      Parts(Index - 1) = (Parts(Index - 1) - 1)
+    End If
+  Next Index
+  Text = "0x"
+  For Index = 0 To 3
+    Text = Text & Right$("000" & Hex$(Parts(Index)), 4)
+  Next Index
+  DoubleNext = Text
+End Function
+
+'Returns whether Gap is from -Bound to Bound.
+Private Function DoubleWithin(ByVal Gap As String, ByVal Bound As String) As Boolean
+  DoubleWithin = ((FloatCompare(Gap, Bound) <= 0) And (FloatCompare(Gap, FloatNegate(Bound)) >= 0))
+End Function
+
+'As the library's MathTimes: (AHigh + ALow) * B into High + Low.
+Private Sub DoubleTimes(ByVal AHigh As String, ByVal ALow As String, ByVal B As String, ByRef High As String, ByRef Low As String)
+  Dim Product As String
+  Dim Rest As String
+
+  DoubleProduct AHigh, B, Product, Rest
+  Rest = DoubleStep("+", Rest, DoubleStep("*", ALow, B))
+  High = DoubleStep("+", Product, Rest)
+  Low = DoubleStep("+", DoubleStep("-", Product, High), Rest)
+End Sub
+
 'As the library's MathLog: the natural logarithm of a Double above 0 as High + Low.
 Private Sub DoubleLog(ByVal Number As String, ByRef High As String, ByRef Low As String)
   Dim Field As Long
   Dim Exponent As Long
   Dim Scaled As String
-  Dim Part As String
+  Dim Index As Long
+  Dim Point As String
   Dim BottomHigh As String
   Dim BottomLow As String
   Dim SHigh As String
   Dim SLow As String
   Dim SquareHigh As String
   Dim SquareLow As String
-  Dim CubeHigh As String
-  Dim CubeLow As String
-  Dim Square As String
-  Dim Series As String
-  Dim TermHigh As String
-  Dim TermLow As String
-  Dim SumHigh As String
-  Dim SumLow As String
+  Dim Tail As String
+  Dim SeriesHigh As String
+  Dim SeriesLow As String
+  Dim TableHigh As String
+  Dim TableLow As String
+  Dim Sum As String
+  Dim Rest As String
+  Dim Text As String
 
   Field = DoubleField(Number)
   If (Field = 0) Then
@@ -621,70 +694,819 @@ Private Sub DoubleLog(ByVal Number As String, ByRef High As String, ByRef Low As
     Scaled = DoubleStep("*", Scaled, ProgramDouble("0.5"))
     Exponent = (Exponent + 1)
   End If
-  Part = DoubleStep("-", Scaled, ProgramDouble("1"))
-  DoubleSum ProgramDouble("2"), Part, BottomHigh, BottomLow
-  DoubleDivideTwice Part, FloatZero(), BottomHigh, BottomLow, SHigh, SLow
+  'Storing a Double in a Long rounds it half to even.
+  Call FloatToDecimal(DoubleStep("*", Scaled, ProgramDouble("128")), Text)
+  Index = CLng(Text)
+  Point = DoubleStep("*", DoubleOfLong(Index), ProgramDouble("0.0078125"))
+  DoubleSum Scaled, Point, BottomHigh, BottomLow
+  DoubleDivideTwice DoubleStep("-", Scaled, Point), FloatZero(), BottomHigh, BottomLow, SHigh, SLow
   DoubleMultiplyTwice SHigh, SLow, SHigh, SLow, SquareHigh, SquareLow
-  DoubleMultiplyTwice SquareHigh, SquareLow, SHigh, SLow, CubeHigh, CubeLow
-  DoubleMultiplyTwice CubeHigh, CubeLow, ProgramDouble("0.66666666666666663"), ProgramDouble("3.7007434154171886E-17"), TermHigh, TermLow
-  Square = SquareHigh
-  Series = DoubleSeries("0.080000000000000002 0.086956521739130432 0.095238095238095233 0.10526315789473684 0.11764705882352941 " & _
-    "0.13333333333333333 0.15384615384615385 0.18181818181818182 0.22222222222222221 0.2857142857142857 0.40000000000000002", _
-    Square, ProgramDouble("0.07407407407407407"))
-  DoubleAddTwice DoubleStep("+", SHigh, SHigh), DoubleStep("+", SLow, SLow), TermHigh, TermLow, SumHigh, SumLow
-  DoubleAddTwice SumHigh, SumLow, DoubleStep("*", DoubleStep("*", CubeHigh, Square), Series), FloatZero(), SumHigh, SumLow
-  DoubleAddTwice DoubleStep("*", DoubleOfLong(Exponent), ProgramDouble("0.69314718055920821")), _
-    DoubleStep("*", DoubleOfLong(Exponent), ProgramDouble("7.3710025651677989E-13")), SumHigh, SumLow, High, Low
+  Tail = DoubleSeries("0.15384615384615385 0.18181818181818182 0.2222222222222222 0.2857142857142857", SquareHigh, _
+    ProgramDouble("0.13333333333333333"))
+  DoubleTimes SquareHigh, SquareLow, Tail, SeriesHigh, SeriesLow
+  DoubleAddTwice ProgramDouble("0.4"), SignedDouble("-2.2204460492503132E-17"), SeriesHigh, SeriesLow, SeriesHigh, SeriesLow
+  DoubleMultiplyTwice SquareHigh, SquareLow, SeriesHigh, SeriesLow, SeriesHigh, SeriesLow
+  DoubleAddTwice ProgramDouble("0.6666666666666666"), ProgramDouble("3.700743415417188E-17"), SeriesHigh, SeriesLow, SeriesHigh, SeriesLow
+  DoubleMultiplyTwice SquareHigh, SquareLow, SeriesHigh, SeriesLow, SeriesHigh, SeriesLow
+  DoubleAddTwice ProgramDouble("2"), FloatZero(), SeriesHigh, SeriesLow, SeriesHigh, SeriesLow
+  DoubleMultiplyTwice SHigh, SLow, SeriesHigh, SeriesLow, SeriesHigh, SeriesLow
+  DoubleLogTable Index, TableHigh, TableLow
+  DoubleAddTwice TableHigh, TableLow, SeriesHigh, SeriesLow, SeriesHigh, SeriesLow
+  DoubleSum DoubleStep("*", DoubleOfLong(Exponent), ProgramDouble("0.6931471805582987")), _
+    DoubleStep("*", DoubleOfLong(Exponent), ProgramDouble("1.6465949582866463E-12")), Sum, Rest
+  Rest = DoubleStep("+", Rest, DoubleStep("*", DoubleOfLong(Exponent), ProgramDouble("3.061840736018652E-24")))
+  DoubleAddTwice Sum, Rest, SeriesHigh, SeriesLow, High, Low
 End Sub
 
-'As the library's MathExp: e^(High + Low), High from -745.2 to 709.78; sets Overflow at 2^1024 or more.
-Private Function DoubleExp(ByVal High As String, ByVal Low As String, ByRef Overflow As Boolean) As String
-  Dim Whole As Long
-  Dim WholeBits As String
+'As the library's MathExp: e^(High + Low) (High from -745.2 to 709.79) as (ValueHigh + ValueLow) * 2^Shift.
+Private Sub DoubleExp(ByVal High As String, ByVal Low As String, ByRef ValueHigh As String, ByRef ValueLow As String, ByRef Shift As Long)
+  Dim Steps As Long
+  Dim StepsBits As String
+  Dim Index As Long
   Dim Part As String
-  Dim Rest As String
-  Dim RestLow As String
-  Dim Square As String
-  Dim SquareLow As String
-  Dim Series As String
   Dim Sum As String
-  Dim SumLow As String
-  Dim Total As String
-  Dim TotalLow As String
-  Dim Value As String
+  Dim Rest As String
+  Dim RestHigh As String
+  Dim RestLow As String
+  Dim Tail As String
+  Dim SeriesHigh As String
+  Dim SeriesLow As String
+  Dim TableHigh As String
+  Dim TableLow As String
   Dim Text As String
 
   'Storing a Double in a Long rounds it half to even.
-  Call FloatToDecimal(DoubleStep("*", High, ProgramDouble("1.4426950408889634")), Text)
-  Whole = CLng(Text)
-  WholeBits = DoubleOfLong(Whole)
-  Part = DoubleStep("-", High, DoubleStep("*", WholeBits, ProgramDouble("0.69314718055920821")))
-  Rest = DoubleStep("-", Part, DoubleStep("*", WholeBits, ProgramDouble("7.3710025651677989E-13")))
-  RestLow = DoubleStep("+", DoubleStep("-", DoubleStep("-", Part, Rest), DoubleStep("*", WholeBits, ProgramDouble("7.3710025651677989E-13"))), Low)
-  DoubleProduct Rest, Rest, Square, SquareLow
-  Series = DoubleSeries("2.08767569878681E-09 2.505210838544172E-08 2.7557319223985888E-07 2.7557319223985893E-06 " & _
-    "2.4801587301587302E-05 0.00019841269841269841 0.0013888888888888889 0.0083333333333333332 0.041666666666666664 " & _
-    "0.16666666666666666", Rest, ProgramDouble("1.6059043836821613E-10"))
-  Series = DoubleStep("*", DoubleStep("*", Square, Rest), Series)
-  DoubleSum ProgramDouble("1"), Rest, Sum, SumLow
-  DoubleSum Sum, DoubleStep("*", Square, ProgramDouble("0.5")), Total, TotalLow
-  Series = DoubleStep("+", Series, DoubleStep("*", SquareLow, ProgramDouble("0.5")))
-  Value = DoubleStep("+", DoubleStep("+", ProgramDouble("1"), Rest), DoubleStep("*", Square, ProgramDouble("0.5")))
-  Value = DoubleStep("*", RestLow, DoubleStep("+", Value, Series))
-  Value = DoubleStep("+", DoubleStep("+", TotalLow, SumLow), DoubleStep("+", Series, Value))
-  Value = DoubleStep("+", Total, Value)
-  If (Whole > 1023) Then
-    If Not (FloatCompare(Value, ProgramDouble("1")) < 0) Then
-      Overflow = True
-      Exit Function
-    End If
-    DoubleExp = DoubleStep("*", DoubleStep("*", Value, ProgramDouble("2")), DoubleTwo(Whole - 1))
-  ElseIf (Whole < -1022) Then
-    DoubleExp = DoubleStep("*", DoubleStep("*", Value, DoubleTwo(Whole + 54)), ProgramDouble("5.5511151231257827E-17"))
-  Else
-    DoubleExp = DoubleStep("*", Value, DoubleTwo(Whole))
+  Call FloatToDecimal(DoubleStep("*", High, ProgramDouble("92.33248261689366")), Text)
+  Steps = CLng(Text)
+  StepsBits = DoubleOfLong(Steps)
+  Part = DoubleStep("-", High, DoubleStep("*", StepsBits, ProgramDouble("0.010830424695996044")))
+  DoubleSum Part, FloatNegate(DoubleStep("*", StepsBits, ProgramDouble("2.5310172166025705E-13"))), Sum, Rest
+  Rest = DoubleStep("+", Rest, DoubleStep("-", Low, DoubleStep("*", StepsBits, ProgramDouble("6.251695855647999E-24"))))
+  RestHigh = DoubleStep("+", Sum, Rest)
+  RestLow = DoubleStep("+", DoubleStep("-", Sum, RestHigh), Rest)
+  Index = (Steps And 63)
+  Shift = ((Steps - Index) \ 64)
+  Tail = DoubleSeries("2.7557319223985893E-06 2.48015873015873E-05 0.0001984126984126984 0.001388888888888889", RestHigh, _
+    ProgramDouble("2.755731922398589E-07"))
+  DoubleAddTwice ProgramDouble("0.008333333333333333"), ProgramDouble("1.1564823173178714E-19"), DoubleStep("*", RestHigh, Tail), _
+    FloatZero(), SeriesHigh, SeriesLow
+  DoubleTimes SeriesHigh, SeriesLow, RestHigh, SeriesHigh, SeriesLow
+  DoubleAddTwice ProgramDouble("0.041666666666666664"), ProgramDouble("2.3129646346357427E-18"), SeriesHigh, SeriesLow, SeriesHigh, SeriesLow
+  DoubleTimes SeriesHigh, SeriesLow, RestHigh, SeriesHigh, SeriesLow
+  DoubleAddTwice ProgramDouble("0.16666666666666666"), ProgramDouble("9.25185853854297E-18"), SeriesHigh, SeriesLow, SeriesHigh, SeriesLow
+  DoubleTimes SeriesHigh, SeriesLow, RestHigh, SeriesHigh, SeriesLow
+  DoubleAddTwice ProgramDouble("0.5"), FloatZero(), SeriesHigh, SeriesLow, SeriesHigh, SeriesLow
+  DoubleTimes SeriesHigh, SeriesLow, RestHigh, SeriesHigh, SeriesLow
+  DoubleAddTwice ProgramDouble("1"), FloatZero(), SeriesHigh, SeriesLow, SeriesHigh, SeriesLow
+  DoubleTimes SeriesHigh, SeriesLow, RestHigh, SeriesHigh, SeriesLow
+  DoubleAddTwice SeriesHigh, SeriesLow, DoubleStep("+", RestLow, DoubleStep("*", RestLow, SeriesHigh)), FloatZero(), SeriesHigh, SeriesLow
+  DoubleExpTable Index, TableHigh, TableLow
+  DoubleMultiplyTwice TableHigh, TableLow, SeriesHigh, SeriesLow, SeriesHigh, SeriesLow
+  DoubleAddTwice TableHigh, TableLow, SeriesHigh, SeriesLow, ValueHigh, ValueLow
+End Sub
+
+'As the library's MathRound: (High + Low) * 2^Shift rounded once to a Double; Unsure and Other as there.
+Private Function DoubleRound(ByVal High As String, ByVal Low As String, ByVal Shift As Long, ByRef Other As String, ByRef Unsure As Boolean, ByRef Overflow As Boolean) As String
+  Dim Total As String
+  Dim Power As Long
+  Dim Half As String
+  Dim Bound As String
+  Dim Value As String
+  Dim Big As String
+  Dim Nearest As String
+  Dim Rest As String
+  Dim Step As String
+  Dim HalfStep As String
+
+  Total = DoubleStep("+", High, Low)
+  Low = DoubleStep("+", DoubleStep("-", High, Total), Low)
+  High = Total
+  Power = ((DoubleField(High) - 1023) + Shift)
+  If (Power >= 1024) Then
+    Overflow = True
+    Exit Function
   End If
+  If (Power >= -1022) Then
+    If (Shift >= 1024) Then
+      Value = DoubleStep("*", DoubleStep("*", High, ProgramDouble("2")), DoubleTwo(Shift - 1))
+    ElseIf (Shift <= -1022) Then
+      Value = DoubleStep("*", DoubleStep("*", High, DoubleTwo(Shift + 54)), ProgramDouble("5.551115123125783E-17"))
+    Else
+      Value = DoubleStep("*", High, DoubleTwo(Shift))
+    End If
+    Bound = DoubleStep("*", High, ProgramDouble("3.2311742677852644E-27"))
+    Half = DoubleStep("*", DoubleStep("-", DoubleNext(High, 1), High), ProgramDouble("0.5"))
+    If DoubleWithin(DoubleStep("-", Low, Half), Bound) Then
+      Unsure = True
+      Other = DoubleNext(Value, 1)
+    Else
+      Half = DoubleStep("*", DoubleStep("-", High, DoubleNext(High, -1)), ProgramDouble("0.5"))
+      If DoubleWithin(DoubleStep("+", Low, Half), Bound) Then
+        Unsure = True
+        Other = DoubleNext(Value, -1)
+      End If
+    End If
+    DoubleRound = Value
+    Exit Function
+  End If
+  Step = ProgramDouble("4.94065645841247E-324")
+  HalfStep = ProgramDouble("4.450147717014403E-308")
+  Big = DoubleStep("*", High, DoubleTwo(Shift + 54))
+  Nearest = DoubleStep("*", Big, ProgramDouble("5.551115123125783E-17"))
+  Rest = DoubleStep("-", Big, DoubleStep("*", Nearest, ProgramDouble("18014398509481984#")))
+  Rest = DoubleStep("+", Rest, DoubleStep("*", Low, DoubleTwo(Shift + 54)))
+  Bound = DoubleStep("*", Big, ProgramDouble("3.2311742677852644E-27"))
+  Value = Nearest
+  If (FloatCompare(Rest, HalfStep) > 0) Then
+    Value = DoubleStep("+", Nearest, Step)
+  ElseIf (FloatCompare(Rest, FloatNegate(HalfStep)) < 0) Then
+    Value = DoubleStep("-", Nearest, Step)
+  End If
+  If DoubleWithin(DoubleStep("-", Rest, HalfStep), Bound) Then
+    Unsure = True
+    Other = DoubleStep("-", DoubleStep("+", Nearest, DoubleStep("+", Nearest, Step)), Value)
+  ElseIf DoubleWithin(DoubleStep("+", Rest, HalfStep), Bound) Then
+    Unsure = True
+    Other = DoubleStep("-", DoubleStep("+", Nearest, DoubleStep("-", Nearest, Step)), Value)
+  End If
+  DoubleRound = Value
 End Function
+
+'As the library's MathIsHalfway: whether Size ^ Exponent (Size above 0) is exactly halfway between the Doubles A
+'and B (neighbours, A above 0). The same test with big numbers: both are exact, so they always agree.
+Private Function DoubleIsHalfway(ByVal Size As String, ByVal Exponent As String, ByVal A As String, ByVal B As String) As Boolean
+  Dim Odd As BigNumber
+  Dim Power As Long
+  Dim OddB As BigNumber
+  Dim PowerB As Long
+  Dim Base As BigNumber
+  Dim BasePower As Long
+  Dim Top As BigNumber
+  Dim TopPower As Long
+  Dim TopCount As Long
+  Dim Roots As Long
+  Dim Root As BigNumber
+  Dim Value As BigNumber
+  Dim Product As BigNumber
+  Dim Lowest As Long
+  Dim Highest As Long
+  Dim Candidate As Long
+  Dim Found As Boolean
+  Dim Index As Long
+  Dim High As String
+  Dim Low As String
+  Dim Text As String
+
+  If (FloatIsZero(A) Or FloatIsZero(B)) Then
+    If FloatIsZero(A) Then OddPart B, Odd, Power Else OddPart A, Odd, Power
+  Else
+    OddPart A, Odd, Power
+    OddPart B, OddB, PowerB
+    If (Power > PowerB) Then
+      BigShiftLeft Odd, (Power - PowerB)
+      Power = PowerB
+    ElseIf (PowerB > Power) Then
+      BigShiftLeft OddB, (PowerB - Power)
+    End If
+    BigAdd Odd, OddB
+  End If
+  Power = (Power - 1)
+  Do While Not IsOdd(Odd)
+    BigShiftRightOne Odd
+    Power = (Power + 1)
+  Loop
+  OddPart Size, Base, BasePower
+  If (BitLength(Base) = 1) Then
+    If (BitLength(Odd) <> 1) Then Exit Function
+    DoubleProduct DoubleOfLong(BasePower), Exponent, High, Low
+    DoubleIsHalfway = (FloatIsZero(Low) And (FloatCompare(High, DoubleOfLong(Power)) = 0))
+    Exit Function
+  End If
+  If Not ((FloatCompare(Exponent, FloatZero()) > 0) And (FloatCompare(Exponent, ProgramDouble("40")) <= 0)) Then Exit Function
+  OddPart Exponent, Top, TopPower
+  If (TopPower < -6) Then Exit Function
+  TopCount = CLng(BigToDecimal(Top))
+  If (TopPower < 0) Then
+    Roots = -TopPower
+  Else
+    TopCount = (TopCount * PowerOfTwo(TopPower))
+  End If
+  BigCopy Root, Base
+  For Index = 1 To Roots
+    'The whole square root, if Root (below 2^54) is a square: a search from 1 to 2^27.
+    Lowest = 1
+    Highest = 134217728
+    Found = False
+    Do While ((Lowest <= Highest) And Not Found)
+      Candidate = ((Lowest + Highest) \ 2)
+      BigFromDecimal Value, CStr(Candidate)
+      BigMultiply Value, Value, Product
+      Select Case BigCompare(Product, Root)
+        Case 0
+          BigCopy Root, Value
+          Found = True
+        Case -1
+          Lowest = (Candidate + 1)
+        Case Else
+          Highest = (Candidate - 1)
+      End Select
+    Loop
+    If Not Found Then Exit Function
+  Next Index
+  BigSetSmall Value, 1
+  For Index = 1 To TopCount
+    BigMultiply Value, Root, Product
+    BigCopy Value, Product
+    If (BitLength(Value) > 56) Then Exit Function
+  Next Index
+  If (BigCompare(Value, Odd) <> 0) Then Exit Function
+  DoubleIsHalfway = ((BasePower * TopCount) = (Power * PowerOfTwo(Roots)))
+End Function
+
+'Sets Odd * 2^Power to a Double above 0, Odd odd.
+Private Sub OddPart(ByVal A As String, Odd As BigNumber, ByRef Power As Long)
+  Dim Negative As Boolean
+
+  UnpackFloat A, Negative, Odd, Power
+  Do While Not IsOdd(Odd)
+    BigShiftRightOne Odd
+    Power = (Power + 1)
+  Loop
+End Sub
+
+'As the library's slow, exact check (std-lib\Math.bas, MathWideDecide and the MathWide... steps): a wide number is
+'a whole number, the value times 2^336, and every step is the same exact whole-number step, rounded down where the
+'library's drops bits, so both pick the same Double.
+
+'As the library's MathPowerDecide: Value or Other (above 0), whichever is nearer to Size ^ Exponent.
+Private Function WidePowerDecide(ByVal Size As String, ByVal Exponent As String, ByVal Value As String, ByVal Other As String) As String
+  Dim Wide As BigNumber
+  Dim Factor As BigNumber
+  Dim Product As BigNumber
+  Dim Negative As Boolean
+  Dim Field As Long
+  Dim Shift As Long
+  Dim Scaling As Long
+  Dim Below As Boolean
+
+  WideLog Size, Wide, Negative
+  Field = DoubleField(Exponent)
+  If (Field = 0) Then Field = 1
+  Shift = ((Field - 1022) - 28)
+  If (Shift < 0) Then Shift = 0
+  Below = (FloatCompare(Exponent, FloatZero()) < 0)
+  If Below Then
+    WideFromDouble FloatNegate(Exponent), -Shift, Factor
+  Else
+    WideFromDouble Exponent, -Shift, Factor
+  End If
+  WideMultiply Wide, Factor, Product
+  BigShiftLeft Product, Shift
+  WideExp Product, (Negative <> Below), Wide, Scaling
+  WidePowerDecide = WideDecide(Wide, Scaling, Value, Other)
+End Function
+
+'As the library's MathWideDecide: Value or Other, whichever is nearer to Wide * 2^Scaling (Value when closer than
+'2^-200 of it to halfway).
+Private Function WideDecide(Wide As BigNumber, ByVal Scaling As Long, ByVal Value As String, ByVal Other As String) As String
+  Dim Twice As BigNumber
+  Dim Sum As BigNumber
+  Dim Part As BigNumber
+  Dim Margin As BigNumber
+  Dim Rest As BigNumber
+  Dim Larger As String
+  Dim Smaller As String
+
+  WideDecide = Value
+  If (FloatCompare(Value, Other) > 0) Then
+    Larger = Value
+    Smaller = Other
+  Else
+    Larger = Other
+    Smaller = Value
+  End If
+  BigCopy Twice, Wide
+  BigAdd Twice, Wide
+  WideFromDouble Value, -Scaling, Sum
+  WideFromDouble Other, -Scaling, Part
+  BigAdd Sum, Part
+  BigSplit Wide, 199, Margin, Rest
+  BigCopy Part, Sum
+  BigAdd Part, Margin
+  If (BigCompare(Twice, Part) > 0) Then
+    WideDecide = Larger
+    Exit Function
+  End If
+  BigCopy Part, Twice
+  BigAdd Part, Margin
+  If (BigCompare(Part, Sum) < 0) Then WideDecide = Smaller
+End Function
+
+'As the library's MathWideExp: e^Size (e^-Size when Negative) as Wide * 2^Scaling, Wide from 1 to 2.
+Private Sub WideExp(Size As BigNumber, ByVal Negative As Boolean, Wide As BigNumber, ByRef Scaling As Long)
+  Dim Two As BigNumber
+  Dim Whole As BigNumber
+  Dim Rest As BigNumber
+  Dim Term As BigNumber
+  Dim Product As BigNumber
+  Dim Count As BigNumber
+  Dim Steps As Long
+  Dim Index As Long
+
+  WideLn2 Two
+  'Steps: the most whole times ln(2) that are at most Size (the library finds the same one from a guess).
+  BigDivide Size, Two, Count, Rest
+  Steps = CLng(BigToDecimal(Count))
+  BigCopy Whole, Two
+  BigMultiplySmall Whole, Steps
+  If Negative Then
+    If (BigCompare(Whole, Size) < 0) Then
+      Steps = (Steps + 1)
+      BigAdd Whole, Two
+    End If
+    BigCopy Rest, Whole
+    BigSubtract Rest, Size
+    Scaling = -Steps
+  Else
+    BigCopy Rest, Size
+    BigSubtract Rest, Whole
+    Scaling = Steps
+  End If
+  BigSplit Rest, 10, Product, Count
+  BigCopy Rest, Product
+  WideSet Wide, 1
+  WideSet Term, 1
+  For Index = 1 To 25
+    WideMultiply Term, Rest, Product
+    BigSetSmall Count, Index
+    BigDivide Product, Count, Term, Whole
+    BigAdd Wide, Term
+  Next Index
+  For Index = 1 To 10
+    WideMultiply Wide, Wide, Product
+    BigCopy Wide, Product
+  Next Index
+End Sub
+
+'As the library's MathWideLog: the size of the natural logarithm of a Double above 0 (Negative when it is below 0).
+Private Sub WideLog(ByVal Number As String, Wide As BigNumber, ByRef Negative As Boolean)
+  Dim Field As Long
+  Dim Exponent As Long
+  Dim Scaled As String
+  Dim High As String
+  Dim Low As String
+  Dim Below As Boolean
+  Dim Part As BigNumber
+  Dim Rise As BigNumber
+  Dim Product As BigNumber
+  Dim Rest As BigNumber
+  Dim Scaling As Long
+  Dim Pass As Long
+
+  Field = DoubleField(Number)
+  If (Field = 0) Then
+    Number = DoubleStep("*", Number, ProgramDouble("18014398509481984#"))
+    Field = DoubleField(Number)
+    Exponent = -54
+  End If
+  Exponent = (Exponent + (Field - 1023))
+  Scaled = "0x3FF" & Mid$(Number, 6)
+  If (FloatCompare(Scaled, ProgramDouble("1.4142135623730951")) > 0) Then
+    Scaled = DoubleStep("*", Scaled, ProgramDouble("0.5"))
+    Exponent = (Exponent + 1)
+  End If
+  DoubleLog Scaled, High, Low
+  WideSet Wide, 0
+  If Not FloatIsZero(High) Then
+    Below = (FloatCompare(High, FloatZero()) < 0)
+    If Below Then
+      High = FloatNegate(High)
+      Low = FloatNegate(Low)
+    End If
+    WideFromDouble High, 0, Wide
+    If (FloatCompare(Low, FloatZero()) < 0) Then
+      WideFromDouble FloatNegate(Low), 0, Part
+      BigSubtract Wide, Part
+    Else
+      WideFromDouble Low, 0, Part
+      BigAdd Wide, Part
+    End If
+    For Pass = 1 To 2
+      WideExp Wide, Not Below, Rise, Scaling
+      WideFromDouble Scaled, 0, Part
+      WideMultiply Part, Rise, Product
+      If (Scaling < 0) Then
+        BigSplit Product, -Scaling, Part, Rest
+        BigCopy Product, Part
+      ElseIf (Scaling > 0) Then
+        BigShiftLeft Product, Scaling
+      End If
+      WideSet Part, 1
+      If ((BigCompare(Product, Part) >= 0) <> Below) Then
+        If Below Then
+          BigSubtract Part, Product
+          BigAdd Wide, Part
+        Else
+          BigSubtract Product, Part
+          BigAdd Wide, Product
+        End If
+      Else
+        If Below Then
+          BigSubtract Product, Part
+          BigSubtract Wide, Product
+        Else
+          BigSubtract Part, Product
+          BigSubtract Wide, Part
+        End If
+      End If
+    Next Pass
+  End If
+  Negative = Below
+  If (Exponent = 0) Then Exit Sub
+  WideLn2 Rise
+  If (Exponent > 0) Then
+    BigMultiplySmall Rise, Exponent
+  Else
+    BigMultiplySmall Rise, -Exponent
+  End If
+  If (Below = (Exponent < 0)) Then
+    BigAdd Wide, Rise
+  Else
+    BigSubtract Rise, Wide
+    BigCopy Wide, Rise
+  End If
+  Negative = (Exponent < 0)
+End Sub
+
+'Sets a wide number to ln(2) times 2^336, rounded down (the library's MathWideLn2).
+Private Sub WideLn2(Wide As BigNumber)
+  BigFromDecimal Wide, "97029547075906663113399169169657249852468808957681793420204833414125851958256514691306339555671037333"
+End Sub
+
+'Sets a wide number to a whole number (0 to 32767).
+Private Sub WideSet(Wide As BigNumber, ByVal Whole As Long)
+  BigSetSmall Wide, Whole
+  BigShiftLeft Wide, 336
+End Sub
+
+'Sets a wide number to a Double (at least 0, as FloatBits writes it; the infinite Double counts as 2^1024) times
+'2^Scaling, rounded down.
+Private Sub WideFromDouble(ByVal Bits As String, ByVal Scaling As Long, Wide As BigNumber)
+  Dim Negative As Boolean
+  Dim Mantissa As BigNumber
+  Dim Rest As BigNumber
+  Dim Power As Long
+
+  UnpackFloat Bits, Negative, Mantissa, Power
+  Power = ((Power + Scaling) + 336)
+  If (Power >= 0) Then
+    BigCopy Wide, Mantissa
+    BigShiftLeft Wide, Power
+  Else
+    BigSplit Mantissa, -Power, Wide, Rest
+  End If
+End Sub
+
+'Sets Product to A * B of two wide numbers, rounded down.
+Private Sub WideMultiply(A As BigNumber, B As BigNumber, Product As BigNumber)
+  Dim Whole As BigNumber
+  Dim Rest As BigNumber
+
+  BigMultiply A, B, Whole
+  BigSplit Whole, 336, Product, Rest
+End Sub
+
+'As the library's MathLogTable: log(Index / 128) with twice the digits (Index 90 to 181), the same literals.
+Private Sub DoubleLogTable(ByVal Index As Long, ByRef High As String, ByRef Low As String)
+  Dim Pair As String
+
+  Select Case Index
+    Case 90
+      Pair = "-0.3522205935893521 -5.7233316949182485E-18"
+    Case 91
+      Pair = "-0.34117075740276714 1.9366790062602867E-17"
+    Case 92
+      Pair = "-0.33024168687057687 1.0828321637483858E-17"
+    Case 93
+      Pair = "-0.3194307707663612 -1.354256857264811E-18"
+    Case 94
+      Pair = "-0.3087354816496133 1.6199186085148102E-17"
+    Case 95
+      Pair = "-0.29815337231907635 1.720695867445866E-17"
+    Case 96
+      Pair = "-0.2876820724517809 -2.607160616442564E-17"
+    Case 97
+      Pair = "-0.27731928541623435 7.44528405583513E-18"
+    Case 98
+      Pair = "-0.26706278524904525 7.32891532732017E-18"
+    Case 99
+      Pair = "-0.2569104137850272 -2.502843296152504E-17"
+    Case 100
+      Pair = "-0.24686007793152578 -1.361743371748368E-17"
+    Case 101
+      Pair = "-0.2369097470783577 -1.9682402978398164E-18"
+    Case 102
+      Pair = "-0.22705745063534608 -9.551415762738488E-18"
+    Case 103
+      Pair = "-0.2173012756899814 -1.6168452453763015E-18"
+    Case 104
+      Pair = "-0.2076393647782445 -1.2053243216686129E-17"
+    Case 105
+      Pair = "-0.1980699137620938 -3.742843482461439E-18"
+    Case 106
+      Pair = "-0.18859116980755003 7.432164219196925E-18"
+    Case 107
+      Pair = "-0.179201429457711 1.0785017454858423E-17"
+    Case 108
+      Pair = "-0.16989903679539747 4.868008764439071E-19"
+    Case 109
+      Pair = "-0.16068238169047347 3.650183553047837E-18"
+    Case 110
+      Pair = "-0.15154989812720093 -5.1669593684615594E-18"
+    Case 111
+      Pair = "-0.14250006260728304 9.926388234225749E-18"
+    Case 112
+      Pair = "-0.13353139262452263 3.664457663660085E-18"
+    Case 113
+      Pair = "-0.1246424452072766 5.808912678940971E-18"
+    Case 114
+      Pair = "-0.1158318155251217 -4.338484369808096E-18"
+    Case 115
+      Pair = "-0.1070981355563671 1.73705104015906E-18"
+    Case 116
+      Pair = "-0.09844007281325252 4.439009633675136E-18"
+    Case 117
+      Pair = "-0.08985632912186105 6.273760163689594E-19"
+    Case 118
+      Pair = "-0.0813456394539524 -5.07707635593117E-18"
+    Case 119
+      Pair = "-0.07290677080808779 6.306860257532778E-18"
+    Case 120
+      Pair = "-0.06453852113757118 6.470486661692933E-18"
+    Case 121
+      Pair = "-0.05623971832287608 3.2835149805605613E-18"
+    Case 122
+      Pair = "-0.048009219186360606 -1.4390903347292205E-18"
+    Case 123
+      Pair = "-0.039845908547199674 3.129547680315208E-18"
+    Case 124
+      Pair = "-0.0317486983145803 -3.0382263084680858E-18"
+    Case 125
+      Pair = "-0.023716526617316044 1.5774243488668215E-18"
+    Case 126
+      Pair = "-0.015748356968139168 -1.0021578630528974E-18"
+    Case 127
+      Pair = "-0.007843177461025893 -2.764708154124904E-19"
+    Case 128
+      Pair = "0 0"
+    Case 129
+      Pair = "0.007782140442054949 -1.2819179123343845E-20"
+    Case 130
+      Pair = "0.015504186535965254 -3.278321022892429E-19"
+    Case 131
+      Pair = "0.02316705928153438 -1.1769544932063305E-18"
+    Case 132
+      Pair = "0.030771658666753687 1.0431732029005968E-18"
+    Case 133
+      Pair = "0.0383188643021366 -2.357996157351286E-18"
+    Case 134
+      Pair = "0.0458095360312942 1.902959866474257E-18"
+    Case 135
+      Pair = "0.053244514518812285 -1.665575816973663E-18"
+    Case 136
+      Pair = "0.06062462181643484 2.6424025938726934E-18"
+    Case 137
+      Pair = "0.06795066190850775 -1.2802141240611733E-18"
+    Case 138
+      Pair = "0.07522342123758753 -5.930604196293241E-18"
+    Case 139
+      Pair = "0.08244366921107459 5.700437773813987E-18"
+    Case 140
+      Pair = "0.08961215868968714 -5.4268129336647135E-18"
+    Case 141
+      Pair = "0.09672962645855111 -5.597397486289965E-19"
+    Case 142
+      Pair = "0.10379679368164356 5.47772415726659E-18"
+    Case 143
+      Pair = "0.11081436634029011 1.183748342825649E-18"
+    Case 144
+      Pair = "0.11778303565638346 -1.1971685747593677E-18"
+    Case 145
+      Pair = "0.12470347850095724 -4.6522609636496624E-18"
+    Case 146
+      Pair = "0.13157635778871926 1.1123000879729588E-17"
+    Case 147
+      Pair = "0.13840232285911913 4.447777301357527E-18"
+    Case 148
+      Pair = "0.1451820098444979 8.242418783022475E-18"
+    Case 149
+      Pair = "0.15191604202584197 6.4838631244022194E-18"
+    Case 150
+      Pair = "0.15860503017663857 1.1257003872182592E-17"
+    Case 151
+      Pair = "0.16524957289530717 -1.0094935622322628E-17"
+    Case 152
+      Pair = "0.17185025692665923 -6.0224538210113705E-18"
+    Case 153
+      Pair = "0.1784076574728183 -1.2432553788701131E-17"
+    Case 154
+      Pair = "0.184922338494012 3.0236614153574064E-18"
+    Case 155
+      Pair = "0.19139485299962947 -1.2129496905792884E-17"
+    Case 156
+      Pair = "0.19782574332991987 1.2821194372980142E-17"
+    Case 157
+      Pair = "0.2042155414286909 2.7338281018722773E-18"
+    Case 158
+      Pair = "0.21056476910734964 -4.249405314729895E-18"
+    Case 159
+      Pair = "0.21687393830061436 4.551026193234283E-18"
+    Case 160
+      Pair = "0.22314355131420976 -9.091270597324799E-18"
+    Case 161
+      Pair = "0.22937410106484582 9.927671823978025E-18"
+    Case 162
+      Pair = "0.2355660713127669 -2.3943371495187355E-18"
+    Case 163
+      Pair = "0.24171993688714516 8.900990022166643E-18"
+    Case 164
+      Pair = "0.24783616390458127 -1.2432209578702523E-17"
+    Case 165
+      Pair = "0.25391520998096345 -8.048097394424201E-18"
+    Case 166
+      Pair = "0.25995752443692605 2.069806938978935E-17"
+    Case 167
+      Pair = "0.26596354849713794 5.3393802761314314E-18"
+    Case 168
+      Pair = "0.27193371548364176 7.83319637697442E-19"
+    Case 169
+      Pair = "0.2778684510034563 -9.16018294909263E-19"
+    Case 170
+      Pair = "0.2837681731306446 -2.032665581126656E-17"
+    Case 171
+      Pair = "0.28963329258304266 2.0535953219858174E-17"
+    Case 172
+      Pair = "0.2954642128938359 -2.16461086040599E-17"
+    Case 173
+      Pair = "0.3012613305781618 -9.048511144048564E-18"
+    Case 174
+      Pair = "0.3070250352949119 -1.2319916200101964E-17"
+    Case 175
+      Pair = "0.3127557100038969 -1.451808353098951E-17"
+    Case 176
+      Pair = "0.3184537311185346 2.7114779367326236E-17"
+    Case 177
+      Pair = "0.324119468654212 -7.958214381893813E-18"
+    Case 178
+      Pair = "0.329753286372468 2.122020616196946E-18"
+    Case 179
+      Pair = "0.3353555419211378 1.834564437059473E-17"
+    Case 180
+      Pair = "0.3409265869705932 1.7467136443544747E-17"
+    Case Else
+      Pair = "0.34646676734620857 1.028583585496265E-17"
+  End Select
+  High = SignedDouble(Left$(Pair, (InStr(Pair, " ") - 1)))
+  Low = SignedDouble(Mid$(Pair, (InStr(Pair, " ") + 1)))
+End Sub
+
+'As the library's MathExpTable: 2^(Index / 64) with twice the digits (Index 0 to 63), the same literals.
+Private Sub DoubleExpTable(ByVal Index As Long, ByRef High As String, ByRef Low As String)
+  Dim Pair As String
+
+  Select Case Index
+    Case 0
+      Pair = "1 0"
+    Case 1
+      Pair = "1.0108892860517005 -1.5234778603368577E-17"
+    Case 2
+      Pair = "1.0218971486541166 5.109225028973444E-17"
+    Case 3
+      Pair = "1.0330248790212284 7.600838874027088E-18"
+    Case 4
+      Pair = "1.0442737824274138 8.551889705537965E-17"
+    Case 5
+      Pair = "1.0556451783605572 1.759325738772092E-18"
+    Case 6
+      Pair = "1.0671404006768237 -7.899853966841582E-17"
+    Case 7
+      Pair = "1.0787607977571199 -6.656660436056593E-17"
+    Case 8
+      Pair = "1.0905077326652577 -3.046782079812471E-17"
+    Case 9
+      Pair = "1.102382583307841 5.2660368715706944E-17"
+    Case 10
+      Pair = "1.1143867425958924 1.0410278456845571E-16"
+    Case 11
+      Pair = "1.1265216186082418 5.165856758795457E-17"
+    Case 12
+      Pair = "1.1387886347566916 8.912812676025408E-17"
+    Case 13
+      Pair = "1.1511892299529827 3.250710218863827E-17"
+    Case 14
+      Pair = "1.1637248587775775 3.8292048369240935E-17"
+    Case 15
+      Pair = "1.1763969916502812 5.554203254218079E-17"
+    Case 16
+      Pair = "1.189207115002721 3.982015231465646E-17"
+    Case 17
+      Pair = "1.202156731452703 6.644981499252301E-17"
+    Case 18
+      Pair = "1.215247359980469 -7.712630692681488E-17"
+    Case 19
+      Pair = "1.22848053610687 -1.89878163130253E-17"
+    Case 20
+      Pair = "1.241857812073484 4.658027591836937E-17"
+    Case 21
+      Pair = "1.255380757024691 -6.7113898212968784E-18"
+    Case 22
+      Pair = "1.2690509571917332 2.667932131342186E-18"
+    Case 23
+      Pair = "1.2828700160787783 1.713594918243561E-17"
+    Case 24
+      Pair = "1.2968395546510096 2.5382502794888315E-17"
+    Case 25
+      Pair = "1.3109612115247644 -7.181536135519454E-17"
+    Case 26
+      Pair = "1.3252366431597413 -2.8587312100388614E-17"
+    Case 27
+      Pair = "1.339667524053303 8.927282594831732E-17"
+    Case 28
+      Pair = "1.3542555469368927 7.70094837980299E-17"
+    Case 29
+      Pair = "1.3690024229745905 9.593797919118849E-17"
+    Case 30
+      Pair = "1.383909881963832 -6.770511658794786E-17"
+    Case 31
+      Pair = "1.3989796725383112 -9.614213209051323E-17"
+    Case 32
+      Pair = "1.4142135623730951 -9.667293313452913E-17"
+    Case 33
+      Pair = "1.42961333839197 -1.2031642489053655E-17"
+    Case 34
+      Pair = "1.4451808069770467 -3.0237581349939873E-17"
+    Case 35
+      Pair = "1.460917794180647 -5.600377186075216E-17"
+    Case 36
+      Pair = "1.4768261459394993 -3.483994556892796E-17"
+    Case 37
+      Pair = "1.4929077282912648 1.4192920154284036E-17"
+    Case 38
+      Pair = "1.5091644275934228 -1.016455327754295E-16"
+    Case 39
+      Pair = "1.5255981507445384 -1.1024941712342561E-16"
+    Case 40
+      Pair = "1.5422108254079407 7.949834809697621E-17"
+    Case 41
+      Pair = "1.559004400237837 3.7812070533575275E-17"
+    Case 42
+      Pair = "1.5759808451078865 -1.0136916471278304E-17"
+    Case 43
+      Pair = "1.593142151342267 -1.0094406542311964E-16"
+    Case 44
+      Pair = "1.6104903319492543 2.4707192569797888E-17"
+    Case 45
+      Pair = "1.6280274218573478 -6.712955084707084E-17"
+    Case 46
+      Pair = "1.645755478153965 -1.0125679913674773E-16"
+    Case 47
+      Pair = "1.6636765803267364 5.8909926967131E-17"
+    Case 48
+      Pair = "1.681792830507429 8.199010020581497E-17"
+    Case 49
+      Pair = "1.7001063537185235 -8.0237193703977E-18"
+    Case 50
+      Pair = "1.718619298122478 -1.851380418263111E-17"
+    Case 51
+      Pair = "1.7373338352737062 3.164389299292957E-17"
+    Case 52
+      Pair = "1.7562521603732995 2.960140695448873E-17"
+    Case 53
+      Pair = "1.7753764925265212 6.429731796556572E-17"
+    Case 54
+      Pair = "1.7947090750031072 1.8227458427912087E-17"
+    Case 55
+      Pair = "1.8142521755003989 -9.969531538920349E-17"
+    Case 56
+      Pair = "1.8340080864093424 3.283107224245627E-17"
+    Case 57
+      Pair = "1.8539791250833855 9.761887490727594E-17"
+    Case 58
+      Pair = "1.8741676341103 -6.122763413004143E-17"
+    Case 59
+      Pair = "1.8945759815869656 3.4034035352165297E-17"
+    Case 60
+      Pair = "1.9152065613971474 -1.0619946056195963E-16"
+    Case 61
+      Pair = "1.9360617934922943 1.0332385960676326E-16"
+    Case 62
+      Pair = "1.9571441241754002 8.960767791036668E-17"
+    Case Else
+      Pair = "1.978456026387951 4.0388753109278167E-17"
+  End Select
+  High = SignedDouble(Left$(Pair, (InStr(Pair, " ") - 1)))
+  Low = SignedDouble(Mid$(Pair, (InStr(Pair, " ") + 1)))
+End Sub
 
 'Returns -1, 0 or 1 as A is below, equal to or above B (Singles or Doubles as FloatBits writes them; -0 is 0).
 Public Function FloatCompare(ByVal A As String, ByVal B As String) As Long

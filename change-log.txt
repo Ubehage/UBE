@@ -1,5 +1,27 @@
 UBE: list of changes, newest first.
 
+- **0.0.248** (2026-12-18): `Exp`, `Log` and `^` give the nearest Double, always (T41 part 3; owner: "Maths
+  should be accurate in UBE").
+  - Until now a result could be one last bit off: the run-time `^` in about 1 of 130 powers (and since 0.0.239
+    the constants with it), `Exp` and `Log` more rarely. Exactly halfway powers such as 12^34 now go to the
+    even Double, as IEEE rounding asks.
+  - Three steps, each used only when the one before cannot tell: a quick pass with plain Doubles and a proven
+    error bound (MathExpQuick, MathLogQuick: off by less than 2^-65 and 2^-66), accepted when moving it that far
+    either way rounds to the same Double (about 99% of calls); then twice the digits with tables (MathExp,
+    MathLog, MathRound, from the handover of 0.0.240, its claims re-checked); then a slow exact check in 336
+    bits (MathWideDecide and the MathWide... steps) for values within 2^-88 of halfway, and an exact
+    whole-number test for powers exactly halfway (MathIsHalfway). The compiler works constants out with the
+    same steps (modFloat: DoubleExp, DoubleLog, DoubleRound, DoubleIsHalfway and the Wide... mirror), so a
+    constant still has the bits the program gets.
+  - Faster than 0.0.247 as well (best of 7 rounds of 4M calls): `^` 148 -> 109 ns, `Log` 92 -> 45 ns, `Exp`
+    38 -> 37 ns.
+  - Checked: every quick result against the long way on 2M random inputs (no difference); the quick passes'
+    errors against exact values on 5300 inputs (worst 2^-66.7 for Exp, 2^-70.4 for Log); the slow check forced
+    on 3880 results (no difference).
+  - New cases math-correctly-rounded (1000 values and 400 constants against exact results), power-exact-halfway
+    and math-slow-check (values that reach the slow check). VB6, measured, is one last bit off in 70, 12 and 22
+    of their values; UBE follows the exact value (owner's rule). Changed expectations: power-run-time-exact (3
+    powers), const-power-whole (2 constants), math-functions-bits (Exp(2^-53) is 1 + 2^-52).
 - **0.0.247** (2026-12-18): `Native` and `Intrinsic` are names, as in VB6 (T41 part 2; owner's decision).
   - The owner reviewed every way UBE differs from VB6 and kept them all. Two additions planned from the start
     and never designed were dropped: `Native Type` and `Intrinsic` procedures. Their words were reserved for
